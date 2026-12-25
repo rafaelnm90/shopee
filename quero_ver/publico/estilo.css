@@ -495,6 +495,9 @@ option { background: var(--mesa); color: var(--texto); }
 .ajustes section:last-child { border: 0; }
 .avisos { display: grid; gap: 12px; justify-items: start; }
 .ajustes .formulario, .ajustes .chave, .escolha-de-streamings { width: 100%; }
+.ajudante { display: grid; gap: 10px; width: 100%; padding: 12px 14px; border-radius: var(--raio); background: var(--mesa); }
+.ajudante .apoio { display: block; }
+.passos .botao { display: flex; width: fit-content; margin-top: 10px; }
 .placas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 /* A lista de todos os streamings: a busca no alto e a saída embaixo ficam sempre à vista; só as linhas rolam. */
 .todos-os-streamings { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: env(safe-area-inset-top) var(--margem) 0; border: 0; background: linear-gradient(var(--parede), var(--chao) 900px); color: var(--texto); }

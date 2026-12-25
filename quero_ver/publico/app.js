@@ -8,6 +8,7 @@
  * de baixo.
  */
 
+import { ajudanteFaltou } from "./js/ajudante.js";
 import { aoResponderNoAviso, desligarAvisos, respostasDosAvisos } from "./js/avisos.js";
 import { ErroDaFonte, avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
@@ -25,7 +26,7 @@ import { criarTelaEstante } from "./js/tela_estante.js";
 import { criarTelaLista } from "./js/tela_lista.js";
 import { criarTelaSorteio } from "./js/tela_sorteio.js";
 import { fonteTmdb } from "./js/tmdb.js";
-import { esquecer, respondeuNoAviso } from "./js/vendo.js";
+import { conferirNaTv, esquecer, respondeuNoAviso } from "./js/vendo.js";
 
 const VERSAO = "2.0";
 /** Se a chave do TMDB já foi posta, para o app abrir sem internet do mesmo jeito que abre com ela. */
@@ -156,6 +157,7 @@ async function perguntar() {
   }
   sabeAsRespostas = true;
   pergunta.desenhar();
+  if (!estado.noClaude) conferirNaTv();
 }
 
 let jaEstavaPronto = false;
@@ -258,9 +260,13 @@ function iniciarNoCelular() {
   ouvir(() => estado.nuvem?.situacao === "entrar" && !porta.aberta() && abrirPorta());
   abrirPorta().then(() => {
     const nome = nomeCompartilhado(location.search);
-    if (!nome) return;
+    // O celular volta por este endereço quando o toque chama o ajudante e ele não está instalado.
+    const semAjudante = new URLSearchParams(location.search).has("ajudante");
+    if (!nome && !semAjudante) return;
     history.replaceState(null, "", location.pathname + location.hash);
-    telas.lista.procurarPor(nome);
+    if (nome) return telas.lista.procurarPor(nome);
+    ajudanteFaltou();
+    avisar("Não achei o ajudante neste celular. Baixe-o de novo aqui nos ajustes.");
   });
 }
 

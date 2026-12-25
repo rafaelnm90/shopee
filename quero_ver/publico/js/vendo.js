@@ -1,11 +1,14 @@
 /**
  * O que a pessoa foi ver. Nenhum streaming conta a outro aplicativo o que está tocando nele; então o app guarda a hora em que
  * ela tocou em Abrir, ou disse que ia ver na TV, e as horas em que cada parte acaba. Daí saem o aviso no celular (avisos.js) e
- * a pergunta de quando ela volta ao app (README.md, Decisões do Rafael).
+ * a pergunta de quando ela volta ao app (README.md, Decisões do Rafael). Na TV, com o ajudante ligado, quem sabe se ela viu é
+ * ele (ajudante.js), e o app só pergunta pelo que ele perdeu.
  */
 
+import { acompanharNaTv, comoVaiOToque, conferirAjudante, naTvAgora, ondeNaTv, pararNaTv, temAjudante } from "./ajudante.js";
 import { avisarNoFim, avisosAgora, cancelarAvisos, ligarAvisos } from "./avisos.js";
 import { PARTE_VISTA, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
+import { ondeDeGraca } from "./filtros.js";
 import { mudou, naLista, temporadaDe } from "./nucleo.js";
 
 const NO_CELULAR = "quero-ver:vendo";
@@ -29,8 +32,9 @@ function lerDoCelular() {
 }
 
 /**
- * {t, em, partes, feitas, soNoAviso}: o título, a hora do toque, as partes na ordem ({de, ate}, e na série também o episódio de
- * cada uma), quantas já têm resposta e se quem pergunta pelas outras é só o aviso do celular.
+ * {t, em, partes, feitas, soNoAviso, comAjudante}: o título, a hora do toque, as partes na ordem ({de, ate}, e na série também o
+ * episódio de cada uma), quantas já têm resposta, se quem pergunta pelas outras é só o aviso do celular e se o ajudante está
+ * olhando a TV.
  */
 let vendo = lerDoCelular();
 
@@ -64,7 +68,7 @@ function partesDe(t, episodio, em, deGraca) {
 /** Se há o que marcar depois. Não há no que a pessoa já viu, nem na série de que não se sabem os episódios. */
 export const temOQueVer = (t) => (t.tipo === "serie" ? Boolean(andamento(t).proximo) : t.estado !== "visto");
 
-/** A pessoa tocou em Abrir, num streaming `deGraca` ou num que ela assina, ou disse que vai ver na TV. */
+/** A pessoa tocou em Abrir, num streaming `deGraca` ou num que ela assina. */
 export function foiVer(titulo, { deGraca = false, agora = Date.now() } = {}) {
   const t = naLista(titulo) || titulo;
   if (!temOQueVer(t)) return;
@@ -76,12 +80,34 @@ export function foiVer(titulo, { deGraca = false, agora = Date.now() } = {}) {
   avisarNoFim(vendo);
 }
 
-/** Não há mais o que perguntar, nem aqui nem no aviso do celular. */
+/** Ela disse que vai ver na TV. O ajudante, se houver, conta o tempo de verdade, e cada toque começa de novo. */
+export function foiVerNaTv(titulo, agora = Date.now()) {
+  if (!temAjudante()) return foiVer(titulo, { agora });
+  const t = naLista(titulo) || titulo;
+  const deGraca = ondeDeGraca(t).map((s) => s.s);
+  const lugares = ondeNaTv(t);
+  guardar({ t, em: agora, partes: partesDe(t, andamento(t).proximo, agora, lugares.length > 0 && lugares.every(({ s }) => deGraca.includes(s))), feitas: 0, comAjudante: true });
+  avisarNoFim(vendo);
+  acompanharNaTv(vendo);
+}
+
+/** Não há mais o que perguntar, nem aqui, nem no aviso do celular, nem pelo ajudante. */
 export function esquecer() {
   if (!vendo) return;
+  if (vendo.comAjudante) pararNaTv(vendo.t.id);
   guardar(null);
   cancelarAvisos();
 }
+
+/** O Cancelar da ficha: também do que o ajudante achou sozinho na TV. */
+export function cancelar(t) {
+  if (vendo && oTitulo().id === t.id) esquecer();
+  if (naTvAgora()?.id === t.id) pararNaTv(t.id);
+  mudou();
+}
+
+/** Ao abrir o app e a cada volta a ele, pergunta como vai na TV. */
+export const conferirNaTv = () => conferirAjudante(vendo?.comAjudante ? vendo.em : undefined);
 
 /** O Ainda não na pergunta do app: a de antes do fim volta no aviso do celular, quando acabar mesmo. */
 export function aindaNao(agora = Date.now()) {
@@ -105,6 +131,14 @@ export function vendoEste(t, agora = Date.now()) {
 export function paraPerguntar(agora = Date.now()) {
   if (!vendo) return null;
   const t = oTitulo();
+  if (vendo.comAjudante) {
+    const situacao = comoVaiOToque(vendo.em);
+    if (situacao === "acabou") guardar(null);
+    if (situacao !== "perdeu") return null;
+    // O ajudante que se perdeu no meio já marcou os primeiros: a pergunta é dos outros.
+    const jaMarcados = vendo.partes.filter((p) => p.episodio && quemViu(t)(p)).length;
+    if (jaMarcados > vendo.feitas && jaMarcados < vendo.partes.length) guardar({ ...vendo, feitas: jaMarcados });
+  }
   const abertas = vendo.partes.slice(vendo.feitas);
   if (agora - vendo.em > VALIDADE || (abertas[0].episodio ? quemViu(t)(abertas[0]) : t.estado === "visto")) {
     esquecer();

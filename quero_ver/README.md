@@ -66,13 +66,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   TMDB sabe. Por isso o onde assistir mostra também os lugares grátis que só a API dos links conhece. O TMDB continua mandando
   nos que ele conhece, porque é conferido todo dia, e achar um lugar desses não conta como "Chegou": ele já estava lá.
 
-Em aberto:
-
 - 25/12/2026: "não teria como fazer um aplicativo no estilo do trakt vip para ele monitorar e marcar sozinho os filmes e
-  episódios de séries q eu assisti não?" Esta página não enxerga os outros aplicativos do celular; um aplicativo de Android,
-  com o acesso às notificações, enxerga o que toca nele (`MediaSessionManager`), quando o streaming conta, e nunca o que passa
-  direto na TV. O Trakt VIP copia o histórico de cada conta uma vez por dia, e dos streamings do Rafael só tem a HBO Max e o
-  YouTube. Ele escolhe entre fazer esse ajudante, ficar só com o aviso ou assinar o Trakt VIP.
+  episódios de séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande
+  maioria pela tv e não celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a
+  dele. Por isso o ajudante, um aplicativo pequeno de Android que vê pela rede de casa o que a TV mostra: ele conta ao servidor,
+  que marca sozinho com 80% e deixa o Desfazer no aviso. O toque no Vou ver na TV diz o que é; quando a TV conta o título do que
+  está tocando, nem ele é preciso. A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
+  antes. O que passa no próprio celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca
+  nos outros. A Google TV é a primeira; faltam a LG, a Samsung e o Fire TV Stick.
 
 ## Onde fica cada coisa
 
@@ -80,6 +81,9 @@ Em aberto:
   que nunca vão ao celular.
 - `servidor/avisos.js`: os avisos no celular. Guarda o que cada aparelho foi ver e a que horas acaba, e o relógio do Worker, que
   bate a cada minuto, manda a pergunta.
+- `servidor/ajudante.js`: o ajudante que olha a TV, pelo lado de quem sabe das coisas: soma o que passou, marca e escreve os
+  avisos que ele mostra. O que a TV conta fica guardado no banco (`tv-contou` e `tv-cru`, nos `segredos`), para aprender como
+  cada aplicativo dela fala.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
@@ -99,8 +103,12 @@ Em aberto:
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
   - `vendo.js` e `pergunta.js`: o que a pessoa foi ver, a que horas acaba e a pergunta de quando ela volta.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
+  - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV e mostrar como vai.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
+- `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha a TV, conta ao
+  servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir instalar de novo. Cada marca de TV é uma classe em
+  `tv/`. O `quero_ver_ajudante.yml`, no GitHub, o confere com TVs e celulares emulados.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a pasta da versão do Claude e os ícones.
 
 ## Mexer e conferir

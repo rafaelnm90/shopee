@@ -27,8 +27,9 @@ const ESPERA_TROCAR = 10 * UM_MINUTO;
 const VOLTA_AO_MEIO = 14 * 24 * 60 * UM_MINUTO;
 /** O que a pessoa mandou parar não recomeça sozinho enquanto continua na TV, por este tempo. */
 const SEM_RECOMECAR = 6 * 60 * UM_MINUTO;
-/** Sem notícia por este tempo, o ajudante se perdeu: quem pergunta é o app, ou o aviso do celular. */
+/** Sem notícia por este tempo, o ajudante se perdeu: quem pergunta é o app, ou o aviso do celular. A primeira pode demorar mais, quando ele está em outro celular e só olha a TV na hora marcada. */
 const SEM_NOTICIA = 10 * UM_MINUTO;
+const SEM_A_PRIMEIRA = 20 * UM_MINUTO;
 /** O toque no Vou ver na TV chama o ajudante, que pode falar com o servidor antes do app. */
 const ESPERA_O_APP = 2 * UM_MINUTO;
 /** Depois disto, o pedido de abrir o título na TV já não vale: a pessoa seguiu em frente. */
@@ -82,22 +83,26 @@ const minutos = (ms) => emHoras(Math.round(ms / UM_MINUTO)) || "1 min";
 
 /* Ligar e desligar. */
 
-/** O convite com que o aplicativo se liga a este app: o Quero Ver o entrega a ele no próprio celular, e vale uma vez só. */
+/** O convite com que o aplicativo se liga a este app, e a hora dele: o Quero Ver o entrega no próprio celular, e vale uma vez só. */
 export async function convidar(gaveta, agora = Date.now()) {
   const convite = sortear(16);
   await gaveta.guardar("ajudante-convite", JSON.stringify({ convite, ate: agora + VALIDADE_DO_CONVITE }));
-  return convite;
+  return { convite, em: agora };
 }
 
-/** Troca o convite pelo passe do ajudante, que só serve para contar o que a TV mostra. Null é o convite que não vale. */
-export async function ligar(banco, gaveta, { convite, nome }, agora = Date.now()) {
+/** Troca o convite pelo passe do ajudante, que só serve para contar o que a TV mostra. Null é o convite que não vale. `antes` é a marca de quem já estava ligado e se liga de novo. */
+export async function ligar(banco, gaveta, antes, { convite, nome }, agora = Date.now()) {
   const guardado = await lerJson(gaveta, "ajudante-convite");
   if (typeof convite !== "string" || !guardado || guardado.ate < agora || !iguais(convite, guardado.convite)) return null;
   await gaveta.guardar("ajudante-convite", "null");
   const passe = sortear(32);
   await banco.prepare("INSERT INTO ajudantes (marca, nome, desde) VALUES (?1, ?2, ?3)").bind(await marcaDo(passe), texto(nome, 60) || "Celular", agora).run();
+  if (antes) await sair(banco, antes);
   return passe;
 }
+
+/** A pessoa desligou o ajudante no próprio aplicativo. */
+export const sair = (banco, quem) => banco.prepare("DELETE FROM ajudantes WHERE marca = ?1").bind(quem).run();
 
 /** A marca de quem está falando, se for um ajudante ligado. */
 export async function ajudanteDo(banco, pedido) {
@@ -107,18 +112,19 @@ export async function ajudanteDo(banco, pedido) {
 }
 
 export const ajudantes = async (banco) => (await banco.prepare("SELECT nome, tv, versao, desde, noticia FROM ajudantes ORDER BY desde").all()).results;
-export const desligar = (banco) => banco.prepare("DELETE FROM ajudantes").run();
+/** Desliga pelo app o ajudante que se ligou na hora `desde`. */
+export const desligar = (banco, { desde }) => banco.prepare("DELETE FROM ajudantes WHERE desde = ?1").bind(inteiro(desde)).run();
 
 /* O que a pessoa foi ver. */
 
 /**
  * O que ela foi ver na TV, no lugar do que estivesse guardado: {em, t, servicos: [{s, nome}], partes: [{temporada, episodio,
  * ms}], abrir}, uma parte só no filme e uma para cada episódio na série. O `abrir` é o endereço do título no streaming, para a
- * TV o abrir. Sem o título, ela desistiu. Devolve false para o pedido torto.
+ * TV o abrir. Sem o título, ela desistiu do que tem o `id`. Devolve false para o pedido torto.
  */
-export async function foiVerNaTv(gaveta, { em, t, servicos, partes, abrir }, agora = Date.now()) {
+export async function foiVerNaTv(gaveta, { em, t, id, servicos, partes, abrir }, agora = Date.now()) {
   if (t === null) {
-    await parar(gaveta, agora);
+    await parar(gaveta, agora, id);
     return true;
   }
   const certas = (Array.isArray(partes) ? partes : []).slice(0, MAIS_PARTES).map((p) => ({ ...(p?.episodio && { temporada: p.temporada, episodio: p.episodio }), ms: p?.ms }));
@@ -138,10 +144,10 @@ function comecar(antes, { em, t, servicos, partes }, agora) {
   return { em, desde: agora, t, servicos, partes, parte: 0, visto: noMeio ? antes.visto : 0, marcada: false };
 }
 
-/** Ela não está mais vendo: o ajudante para na próxima olhada, e ninguém pergunta nada depois. */
-async function parar(gaveta, agora) {
+/** Ela não está mais vendo: o ajudante para na próxima olhada, e ninguém pergunta nada depois. Com o `id`, só se for ele o que está na TV. */
+async function parar(gaveta, agora, id) {
   const vendo = await lerJson(gaveta, "vendo");
-  if (vendo) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, fim: "acabou", largouEm: agora }));
+  if (vendo && (!id || vendo.t.id === id)) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, fim: "acabou", largouEm: agora }));
 }
 
 /* O que a TV conta. */
@@ -354,7 +360,7 @@ async function desfazer(banco, gaveta, n, agora) {
   await gaveta.guardar("marcas", JSON.stringify(marcas.filter((m) => m !== marca)));
   const t = await lerItem(banco, marca.id);
   if (t) await guardarItem(banco, marca.id, marca.entrou ? null : marca.episodio ? comEpisodios(t, [marca.episodio], false, agora) : { ...t, estado: "quero", vistoEm: null }, agora);
-  if (marca.id === `titulos/${(await lerJson(gaveta, "vendo"))?.t.id}`) await parar(gaveta, agora);
+  await parar(gaveta, agora, marca.id.slice("titulos/".length));
 }
 
 /** O toque num botão dos avisos que o ajudante mostra. */
@@ -384,6 +390,7 @@ function comoATvEsta(olhada) {
 function comoEsta(vendo) {
   const parte = vendo.partes[vendo.parte] || vendo.partes.at(-1);
   const onde = vendo.servicos.map(({ s, nome }) => noServico(s, nome)).join(" ou ") || "no streaming";
+  if (!vendo.noticia) return "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
   if (vendo.certo && vendo.marcada) return "Já marquei. Se vier outro episódio, sigo contando.";
   if (vendo.certo) return `${vendo.visto < UM_MINUTO ? "Começou agora" : `${minutos(vendo.visto)} de ${minutos(parte.ms)}`}. Marco sozinho daqui a ${minutos(parte.ms * PARTE_VISTA - vendo.visto)}.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
@@ -418,7 +425,7 @@ async function acompanhar(banco, gaveta, sessao, olhadas, ultima, agora) {
   const seguindo = vendo && !vendo.fim;
   // Também no meio de um título, a TV pode dizer que a pessoa já está em outro da lista.
   const achado = seguindo && ehEste(vendo.t, ultima) ? null : await descobrir(banco, vendo, ultima, agora);
-  if (achado && (!seguindo || vendo.certoEm || ultima.em - vendo.em > ESPERA_TROCAR)) vendo = comecar(vendo, { ...achado, em: ultima.em }, agora);
+  if (achado && (!seguindo || vendo.certoEm || ultima.em - vendo.em > ESPERA_TROCAR)) vendo = { ...comecar(vendo, { ...achado, em: ultima.em }, agora), trocou: seguindo ? vendo.em : null };
   else if (!seguindo) return NADA;
   else ultima.deOutro = Boolean(achado);
   // O que já tinha sido olhado antes do toque não conta: a TV podia estar em qualquer coisa.
@@ -447,13 +454,14 @@ async function acompanhar(banco, gaveta, sessao, olhadas, ultima, agora) {
 }
 
 /**
- * Como vai o que ela foi ver no toque `em` ou, sem ele, o que estiver na TV: {situacao, id, texto}. A situação é "vendo",
- * "acabou" (o ajudante viu até onde deu, ou ela parou) ou "perdeu" (ele não viu nada ou sumiu, e quem pergunta é o app ou o
- * aviso do celular).
+ * Como vai o que ela foi ver no toque `em`, e o que está na TV agora: {situacao, naTv: {id, titulo, episodio, texto}}.
+ * A situação é "vendo", "acabou" (o ajudante viu até onde deu, ou ela parou ou trocou) ou "perdeu" (ele não viu nada ou
+ * sumiu, e quem pergunta é o app ou o aviso do celular).
  */
 export async function comoVai(gaveta, em, agora = Date.now()) {
   const vendo = await lerJson(gaveta, "vendo");
-  if (!vendo || (em ?? vendo.em) !== vendo.em) return { situacao: "perdeu" };
-  if (vendo.fim) return { situacao: vendo.fim, id: vendo.t.id };
-  return agora - Math.max(vendo.noticia || 0, vendo.desde) < SEM_NOTICIA ? { situacao: "vendo", id: vendo.t.id, texto: comoEsta(vendo) } : { situacao: "perdeu", id: vendo.t.id };
+  const seguindo = vendo && !vendo.fim && agora - Math.max(vendo.noticia || 0, vendo.desde) < (vendo.noticia ? SEM_NOTICIA : SEM_A_PRIMEIRA);
+  const doToque = vendo?.em === em ? vendo.fim || (seguindo && "vendo") : vendo?.trocou === em && "acabou";
+  const parte = vendo?.partes[vendo.parte];
+  return { situacao: doToque || "perdeu", naTv: seguindo ? { id: vendo.t.id, titulo: vendo.t.titulo, episodio: parte?.episodio ? sigla(vendo.t, parte) : "", texto: comoEsta(vendo) } : null };
 }

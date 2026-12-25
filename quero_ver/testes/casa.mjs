@@ -11,15 +11,15 @@ import { bancoDeMentira } from "./banco_de_mentira.mjs";
 import { responderLinks, responderTmdb } from "./tmdb_de_mentira.mjs";
 
 /**
- * Sobe a casa. No meio do teste, `mundo.mudar` troca um título do TMDB, `mundo.fora` tira a internet do celular,
- * `mundo.pedidos` e `mundo.respondidos` são os que chegaram e os que já tiveram resposta, `mundo.arquivos` são os arquivos do
- * app que estão no ar, `mundo.relogio(hora)` é a batida do relógio do Worker e `mundo.aoAvisar(corpo)` recebe o que o
- * servidor manda ao serviço de avisos do celular.
+ * Sobe a casa, com o `aplicativo` do ajudante que o celular baixa, {corpo, versao}, se houver. No meio do teste, `mundo.mudar`
+ * troca um título do TMDB, `mundo.fora` tira a internet do celular, `mundo.pedidos` e `mundo.respondidos` são os que chegaram e
+ * os que já tiveram resposta, `mundo.arquivos` são os arquivos do app que estão no ar, `mundo.relogio(hora)` é a batida do
+ * relógio do Worker e `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço de avisos do celular.
  */
-export async function abrirCasa({ porta = 0, convite } = {}) {
+export async function abrirCasa({ porta = 0, convite, aplicativo } = {}) {
   const mundo = { mudar: {}, fora: false, pedidos: [], respondidos: [], arquivos: arquivosDoApp() };
   const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite };
-  const servidor = montar(mundo.arquivos);
+  const servidor = montar(mundo.arquivos, aplicativo);
   mundo.relogio = (hora) => servidor.scheduled({ scheduledTime: hora }, ambiente);
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${http.address().port}`);

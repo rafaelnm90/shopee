@@ -1,13 +1,14 @@
 /** Os ajustes: os streamings da pessoa, o nome na placa, os avisos, a lista guardada na internet, as chaves, a cópia de segurança e os créditos. */
 
+import { abrirAjudante, ajudantes, desligarAjudante, ligarAjudante } from "./ajudante.js";
 import { avisosAgora, desligarAvisos, testarAvisos } from "./avisos.js";
-import { avisar, h, icone, plural } from "./base.js";
+import { asHoras, avisar, h, icone, plural, quando } from "./base.js";
 import { MAIOR_PLACA, casarComTmdb, estado, exportar, importar, lista, salvarAjustes } from "./nucleo.js";
 import { temOriginais } from "./originais.js";
 import { eloDeFora, explicar } from "./pecas.js";
 import { pedirAoServidor } from "./servidor.js";
 import { escolhaDeStreamings } from "./streamings.js";
-import { perguntarPeloCelular } from "./vendo.js";
+import { conferirNaTv, perguntarPeloCelular } from "./vendo.js";
 
 const secao = (titulo, ...conteudo) => h("section", null, h("h2", null, titulo), ...conteudo.filter(Boolean));
 
@@ -116,6 +117,46 @@ function secaoDosAvisos() {
   }
 
   return { el: secao("Avisos no celular", corpo), atualizar };
+}
+
+/** O aplicativo que olha a TV: como pôr no celular, e como estão os que já foram ligados. */
+function secaoDoAjudante() {
+  const corpo = h("div", { class: "avisos" });
+  const el = secao("Marcar sozinho pela TV", corpo);
+  const botao = (rotulo, acao, classe = "botao") => h("button", { type: "button", class: classe, onclick: () => Promise.resolve(acao()).catch((erro) => avisar(explicar(erro))) }, rotulo);
+  const baixar = (rotulo, classe) => h("a", { class: classe, href: "/api/ajudante/aplicativo" }, icone("baixar"), rotulo);
+  let desenhada = "";
+
+  const comoPor = () => /Android/.test(navigator.userAgent)
+    ? h("ol", { class: "passos" },
+      h("li", null, "Baixe o aplicativo. Quando terminar, toque em Abrir.", baixar("Baixar o ajudante", "botao forte")),
+      h("li", null, "Na primeira vez, o celular pergunta se o Chrome pode instalar aplicativos: permita, volte e toque em Instalar."),
+      h("li", null, "Com a TV ligada e o celular no mesmo Wi-Fi que ela, ligue o ajudante. Ele mostra o resto.", botao("Ligar o ajudante", ligarAjudante, "botao forte")))
+    : h("p", { class: "apoio" }, "Ele só existe para Android: abra o Quero Ver num celular Android para pôr o ajudante nele.");
+
+  const linha = (a, daqui) => h("div", { class: "ajudante" },
+    h("p", null, h("strong", null, daqui ? `${a.nome} (este celular)` : a.nome),
+      h("span", { class: "apoio" }, a.tv ? `TV: ${a.tv}. Última olhada: ${quando(a.noticia)}, ${asHoras(a.noticia)}.` : "Ainda não achou a TV. Abra o ajudante para escolher a sua.")),
+    h("div", { class: "botoes" }, daqui && botao("Abrir o ajudante", abrirAjudante), botao("Desligar", () => desligarAjudante(a).then(conferirNaTv))));
+
+  function atualizar() {
+    const agora = ajudantes();
+    const chave = JSON.stringify(agora);
+    if (chave === desenhada) return;
+    desenhada = chave;
+    const { ligados, versao, daqui } = agora;
+    el.hidden = !versao && !ligados.length;
+    corpo.replaceChildren(...[
+      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno que vê, pela rede de casa, o que está aberto na sua TV e marca sozinho o filme ou o episódio que passou de 80%. Por enquanto, conhece as TVs com Google TV e Android TV. O que ela mostra fica só no seu Quero Ver."),
+      ...ligados.map((a) => linha(a, a === daqui)),
+      daqui && versao > daqui.versao && daqui.versao > 0 && h("div", { class: "avisos" }, h("p", null, "Saiu uma versão nova do ajudante. É só instalar por cima."), baixar("Atualizar o ajudante", "botao forte")),
+      !daqui && versao && ligados.length > 0 && h("p", null, "Para pôr o ajudante também neste celular:"),
+      !daqui && versao && comoPor(),
+    ].filter(Boolean));
+  }
+
+  conferirNaTv();
+  return { el, atualizar };
 }
 
 function secaoDaCopia() {
@@ -227,6 +268,7 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
   const el = h("section", { class: "tela ajustes", "aria-label": "Ajustes" });
   let nuvem = null;
   let avisos = null;
+  let ajudante = null;
 
   function montar() {
     const partes = [
@@ -237,6 +279,8 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
     if (!estado.noClaude) {
       avisos = avisosAgora() && secaoDosAvisos();
       if (avisos) partes.push(avisos.el);
+      ajudante = secaoDoAjudante();
+      partes.push(ajudante.el);
       nuvem = secaoDaNuvem({ aoSair });
       partes.push(nuvem.el);
       // A API dos links conhece os títulos pelo número do TMDB: sem a chave dele, a dela não serve para nada.
@@ -274,6 +318,7 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
   function atualizar() {
     nuvem?.atualizar();
     avisos?.atualizar();
+    ajudante?.atualizar();
   }
 
   return { el, nome: "Ajustes", aoEntrar: montar, aoMudar: atualizar };

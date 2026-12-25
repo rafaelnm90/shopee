@@ -4,6 +4,7 @@
  * estante.
  */
 
+import { naTvAgora, temAjudante } from "./ajudante.js";
 import { podeOferecerAvisos, recusarAvisos } from "./avisos.js";
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
@@ -21,6 +22,7 @@ const NA_PRATELEIRA = 24;
 export function criarTelaLista({ aoVerTudo }) {
   const topo = letreiro();
   topo.el.classList.add("da-casa");
+  const naTv = h("p", { class: "novidades", hidden: true });
   const novidades = h("p", { class: "novidades", hidden: true });
   /** Uma vez só: depois do sim ou do não, os avisos ficam nos ajustes. */
   const ofertaDosAvisos = h("div", { class: "novidades", hidden: true },
@@ -37,7 +39,7 @@ export function criarTelaLista({ aoVerTudo }) {
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
   const sugestoes = criarSugestoes();
 
-  const minha = h("div", null, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, naTv, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -48,6 +50,13 @@ export function criarTelaLista({ aoVerTudo }) {
     h("div", { class: "cabeceira" }, busca.formulario, h("a", { class: "botao-icone", href: "#ajustes", "aria-label": "Ajustes" }, icone("ajustes"))),
     busca.el,
     minha);
+
+  /** O que o ajudante está acompanhando, para a pessoa ver que ele está contando. */
+  function mostrarNaTv() {
+    const agora = naTvAgora();
+    naTv.hidden = !agora;
+    if (agora) naTv.replaceChildren("Na TV: ", h("a", { href: `#t-${agora.id}` }, [agora.titulo, agora.episodio].filter(Boolean).join(" ")), `. ${agora.texto}`);
+  }
 
   function mostrarNovidades(titulos) {
     const chegaram = titulos.map((t) => [t, novidadeDe(t)]).filter(([, n]) => n);
@@ -71,8 +80,9 @@ export function criarTelaLista({ aoVerTudo }) {
     const todos = ordenar(lista(), "recentes");
     const quer = todos.filter((t) => t.estado === "quero");
     const viu = todos.filter((t) => t.estado === "visto").sort((a, b) => (b.vistoEm || 0) - (a.vistoEm || 0));
+    mostrarNaTv();
     mostrarNovidades(quer);
-    ofertaDosAvisos.hidden = !quer.length || !podeOferecerAvisos();
+    ofertaDosAvisos.hidden = !quer.length || !podeOferecerAvisos() || temAjudante();
     // As que estão à espera de um episódio novo não têm o que ver agora.
     const comecadas = quer.filter((t) => t.vistos && andamento(t).proximo);
     assistindo.el.hidden = !comecadas.length;

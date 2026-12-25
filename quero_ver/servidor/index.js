@@ -14,7 +14,7 @@
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
 
-import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, tocou } from "./ajudante.js";
+import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, sair, tocou } from "./ajudante.js";
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
@@ -65,6 +65,14 @@ class Recusa extends Error {
     this.status = status;
     this.veio = veio;
   }
+}
+
+/** O aplicativo do ajudante, para o celular baixar e instalar. */
+function entregarAplicativo(aplicativo) {
+  if (!aplicativo) throw new Recusa(404, "sumiu");
+  return new Response(aplicativo.corpo, {
+    headers: { "content-type": "application/vnd.android.package-archive", "content-disposition": 'attachment; filename="ajudante-do-quero-ver.apk"', "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  });
 }
 
 const responder = (dados, status = 200, cabecalhos = {}) =>
@@ -312,7 +320,7 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   return responder({ desde, parados });
 }
 
-async function atender(pedido, ambiente) {
+async function atender(pedido, ambiente, aplicativo) {
   const url = new URL(pedido.url);
   const banco = ambiente.BANCO;
   await prepararBanco(banco);
@@ -332,7 +340,7 @@ async function atender(pedido, ambiente) {
       await conferirSenha(banco, (await corpoDo(pedido)).senha);
       return comPasse(banco);
     case "POST /api/ajudante/ligar": {
-      const passe = await ligar(banco, segredos(banco), await corpoDo(pedido));
+      const passe = await ligar(banco, segredos(banco), await ajudanteDo(banco, pedido), await corpoDo(pedido));
       if (!passe) throw new Recusa(403, "convite");
       return responder({ passe });
     }
@@ -345,6 +353,9 @@ async function atender(pedido, ambiente) {
     case "POST /api/ajudante/tocou":
       await exigirAjudante(pedido, banco);
       await tocou(banco, segredos(banco), await corpoDo(pedido));
+      return responder({ ok: true });
+    case "POST /api/ajudante/sair":
+      await sair(banco, await exigirAjudante(pedido, banco));
       return responder({ ok: true });
   }
   const passe = await exigirPasse(pedido, banco);
@@ -370,17 +381,17 @@ async function atender(pedido, ambiente) {
       return responder({ ok: true });
     }
     case "GET /api/ajudante":
-      return responder({ ligados: await ajudantes(banco) });
+      return responder({ ligados: await ajudantes(banco), versao: aplicativo?.versao ?? null, ...(await comoVai(segredos(banco), Number(url.searchParams.get("em")))) });
+    case "GET /api/ajudante/aplicativo":
+      return entregarAplicativo(aplicativo);
     case "POST /api/ajudante/convite":
-      return responder({ convite: await convidar(segredos(banco)) });
+      return responder(await convidar(segredos(banco)));
     case "POST /api/ajudante/desligar":
-      await desligar(banco);
+      await desligar(banco, await corpoDo(pedido));
       return responder({ ok: true });
     case "PUT /api/vendo":
       if (!(await foiVerNaTv(segredos(banco), await corpoDo(pedido)))) throw new Recusa(400, "pedido");
       return responder({ ok: true });
-    case "GET /api/vendo":
-      return responder(await comoVai(segredos(banco), url.searchParams.has("em") ? Number(url.searchParams.get("em")) : null));
     case "POST /api/senha": {
       // Senha nova tira o passe dos outros aparelhos: é o jeito de fechar a porta de um celular perdido.
       const { atual, nova } = await corpoDo(pedido);
@@ -400,12 +411,12 @@ async function atender(pedido, ambiente) {
   throw new Recusa(404, "sumiu");
 }
 
-/** O Worker inteiro, com os arquivos do app; quem os põe é o ferramentas/empacotar.mjs. */
-export const montar = (arquivos) => ({
+/** O Worker inteiro, com os arquivos do app e o aplicativo do ajudante, {corpo, versao}; quem os põe é o ferramentas/empacotar.mjs. */
+export const montar = (arquivos, aplicativo = null) => ({
   async fetch(pedido, ambiente) {
     if (!new URL(pedido.url).pathname.startsWith("/api/")) return entregar(arquivos, pedido);
     try {
-      return await atender(pedido, ambiente);
+      return await atender(pedido, ambiente, aplicativo);
     } catch (erro) {
       if (erro instanceof Recusa) return responder({ erro: erro.message, veio: erro.veio }, erro.status);
       console.error("erro no servidor:", erro?.message);

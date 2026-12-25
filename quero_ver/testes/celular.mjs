@@ -27,10 +27,11 @@ function acusarPalavraDePrograma() {
 /**
  * Cada celular tem a própria memória: um novo é como o de antes resetado. `erros` junta o que a página reclamou. `capas`
  * é a lista das capas originais que vão com a versão do Claude; sem ela, a pasta não existe. `permissoes` são as que a pessoa
- * já deu ao app.
+ * já deu ao app, e `android` é o Chrome que se apresenta como o do Android.
  */
-export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, capas = null, semInternet = false, movimento = false, noCaminho = "/", permissoes = [] } = {}) {
+export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, capas = null, semInternet = false, movimento = false, noCaminho = "/", permissoes = [], android = false } = {}) {
   const contexto = await navegador.newContext({
+    ...(android && { userAgent: `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${navegador.version().split(".")[0]}.0.0.0 Mobile Safari/537.36` }),
     viewport: { width: tela[0], height: tela[1] }, isMobile: tela[0] < 700, hasTouch: tela[0] < 700, locale: "pt-BR", timezoneId: "America/Sao_Paulo",
     reducedMotion: movimento ? "no-preference" : "reduce", serviceWorkers: semInternet ? "allow" : "block", permissions: ["clipboard-read", "clipboard-write", ...permissoes],
   });
