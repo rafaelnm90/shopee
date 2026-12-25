@@ -67,12 +67,13 @@ function conferir(oQue, certo, ...mais) {
   if (!certo) falhas++;
   dizer(certo ? "certo:" : "ERRADO:", oQue, ...mais);
 }
-/** Espera a `funcao` dar algo que valha, olhando de 3 em 3 segundos. */
+/** Espera a `funcao` dar algo que valha, olhando de 3 em 3 segundos. Sem isso, a parte do caminho acaba ali. */
 async function ate(oQue, funcao, segundos) {
-  let deu;
-  for (const fim = Date.now() + segundos * 1000; !deu && Date.now() < fim; deu || (await esperar(3000))) deu = await funcao();
-  conferir(oQue, Boolean(deu), deu || `(nada em ${segundos} s)`);
-  return deu;
+  for (const fim = Date.now() + segundos * 1000; Date.now() < fim; await esperar(3000)) {
+    const deu = await funcao();
+    if (deu) return dizer("certo:", oQue, deu);
+  }
+  throw new Error(`${oQue}: nada em ${segundos} s`);
 }
 /** Os avisos do ajudante que estão no celular, "título: texto". */
 const avisos = () => celular.shell("dumpsys notification --noredact").split(/NotificationRecord\(/).slice(1).filter((r) => r.includes(`pkg=${AJUDANTE}`))
@@ -126,20 +127,26 @@ function fimDaPagina() {
   return Math.min(...partes.filter(Boolean).map((no) => no.embaixo));
 }
 
-/** O que a pessoa lê na página como `oQue`, trazido para o meio dela, com o lugar na tela do celular. */
+/**
+ * O que a pessoa lê na página como `oQue`, trazido para o meio dela, com o lugar na tela do celular. O que ainda está chegando na
+ * página empurra o que já está nela, e ler a tela do Android demora: só vale o lugar que se repete.
+ */
 async function acharNaPagina(oQue, segundos = 90) {
-  let porque;
-  for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(1500)) {
-    const achado = await naPagina((fonte) => {
-      const lido = (no) => (no.getAttribute("aria-label") || no.innerText).replace(/\s+/g, " ").trim();
-      const no = [...document.querySelectorAll("a, button, p, strong")].find((n) => n.checkVisibility() && new RegExp(fonte).test(lido(n)));
-      no?.scrollIntoView({ block: "center" });
-      const { x, y, width, height } = no?.getBoundingClientRect() || {};
-      // A altura conta de baixo para cima: em cima, a barra do Chrome entra e sai.
-      return no && { texto: lido(no), x: (x + width / 2) * devicePixelRatio, y: (y + height / 2 - innerHeight) * devicePixelRatio };
-    }, oQue.source).catch((erro) => void (porque = erro));
+  let porque, antes;
+  for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {
     try {
-      if (achado) return { texto: achado.texto, x: Math.round(achado.x), y: Math.round(fimDaPagina() + achado.y) };
+      const fim = fimDaPagina();
+      const achado = await naPagina((fonte) => {
+        const lido = (no) => (no.getAttribute("aria-label") || no.innerText).replace(/\s+/g, " ").trim();
+        const no = [...document.querySelectorAll("a, button, p, strong")].find((n) => n.checkVisibility() && new RegExp(fonte).test(lido(n)));
+        no?.scrollIntoView({ block: "center" });
+        const { x, y, width, height } = no?.getBoundingClientRect() || {};
+        // A altura conta de baixo para cima: em cima, a barra do Chrome entra e sai.
+        return no && { texto: lido(no), x: Math.round((x + width / 2) * devicePixelRatio), y: Math.round((y + height / 2 - innerHeight) * devicePixelRatio) };
+      }, oQue.source);
+      const lugar = achado && { ...achado, y: fim + achado.y };
+      if (lugar && lugar.x === antes?.x && lugar.y === antes.y) return lugar;
+      antes = lugar;
     } catch (erro) {
       porque = erro;
     }
@@ -214,7 +221,31 @@ async function instalar() {
   return false;
 }
 
-try {
+/**
+ * Uma parte do caminho. A que falha conta o que havia nas telas, e as seguintes ainda são conferidas: uma rodada leva uns
+ * quinze minutos. Devolve se ela chegou ao fim.
+ */
+async function parte(nome, fazer) {
+  dizer(`== ${nome}`);
+  try {
+    await fazer();
+    return true;
+  } catch (erro) {
+    falhas++;
+    dizer("PAROU:", erro);
+    dizer("no celular:", celular.escrito());
+    dizer("na página:", portaDoChrome(), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
+    dizer("no servidor:", JSON.stringify(await dono("GET", "ajudante").catch(String)));
+    dizer("na TV:", tv.escrito());
+    dizer("avisos:", avisos().join(" | "));
+    celular.foto("celular parou");
+    tv.foto("tv parou");
+    celular.shell("cmd statusbar collapse; input keyevent WAKEUP; wm dismiss-keyguard");
+    return false;
+  }
+}
+
+await parte("baixar e instalar pelo Chrome", async () => {
   tunel();
   dizer("Android", celular.shell("getprop ro.build.version.release"), "e", tv.shell("getprop ro.build.version.release"), "|", celular.shell("getprop persist.sys.locale"));
   dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", await ligarOWifi());
@@ -240,17 +271,16 @@ try {
   /* Baixar e instalar. */
   await elo("Baixar o ajudante").click();
   await esperar(5000);
-  if (!(await instalar())) {
-    conferir("instalou pelo Chrome", false, celular.shell("ls -la /sdcard/Download"));
-    celular.adb("install", "-r", APK);
-  }
+  await instalar();
   await contexto.close().catch(() => {});
-  await celular.achar(/^App instalado/, 20).catch(() => {});
-  dizer("instalado:", celular.escrito());
+  await celular.achar(/^App instalado/, 20);
   celular.foto("instalado");
-  await celular.tocar(/^Concluído$/, 5).catch(() => {});
+  await celular.tocar(/^Concluído$/, 5);
+});
+if (falhas) celular.adb("install", "-r", APK);
 
-  /* Ligar: o convite, a TV, o código e as permissões. O Chrome, que o Android fechou, abre de novo na mesma página. */
+// O Chrome, que o Android fechou na instalação, abre de novo na mesma página.
+const ligou = await parte("ligar: o convite, a TV, o código e as permissões", async () => {
   await chromeNaFrente();
   await tocarNaPagina(/^Ligar o ajudante$/);
   await celular.achar("Eu marco sozinho o que você vê na TV");
@@ -286,15 +316,18 @@ try {
   celular.foto("tudo ligado");
   dizer("no servidor:", JSON.stringify(await ajudante()));
 
-  /* O Vou ver na TV. */
   await celular.tocar(/^Voltar ao Quero Ver$/);
   await esperar(3000);
   dizer("nos ajustes:", (await acharNaPagina(/\(este celular\)/)).texto);
   celular.foto("ajustes ligado");
+});
+
+const vendo = ligou && await parte("o Vou ver na TV", async () => {
   await tocarNaPagina(/^Minha lista$/);
   await tocarNaPagina(/^Duna,/);
   await tocarNaPagina(/^Vou ver na TV$/);
-  await esperar(2500);
+  celular.foto("ficha chamando");
+  await esperar(1500);
   conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
   await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
@@ -305,58 +338,73 @@ try {
   await esperar(2000);
   celular.foto("aviso fixo");
   celular.shell("cmd statusbar collapse");
+});
 
-  /* O celular bloqueado e parado, como quem o largou no sofá. */
-  celular.shell("input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable all > /dev/null; dumpsys deviceidle force-idle");
-  dizer("dormindo:", celular.shell("dumpsys deviceidle get deep; dumpsys power | grep -m1 mWakefulness="));
-  await ate("marcou sozinho", temAviso(/^Duna foi para Já vi:/), 420);
-  dizer("ainda dormindo:", celular.shell("dumpsys deviceidle get deep"));
-  conferir("está em Já vi", (await naLista("filme-438631")).estado === "visto");
-  conferir("o aviso fixo saiu", !avisos().some((a) => / na TV: /.test(a)), avisos().join(" | "));
-  celular.shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard");
-  await tocarNoAviso("Duna foi para Já vi", /^Desfazer$/);
-  await ate("desfez", async () => (await naLista("filme-438631")).estado === "quero", 20);
-  conferir("o aviso saiu com o Desfazer", !avisos().some((a) => /Já vi/.test(a)));
-  celular.shell("cmd statusbar collapse");
+// O celular bloqueado e parado, como quem o largou no sofá.
+if (vendo) {
+  await parte("marcar sozinho, com o celular dormindo, e desfazer", async () => {
+    celular.shell("input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable all > /dev/null; dumpsys deviceidle force-idle");
+    dizer("dormindo:", celular.shell("dumpsys deviceidle get deep; dumpsys power | grep -m1 mWakefulness="));
+    await ate("marcou sozinho", temAviso(/^Duna foi para Já vi:/), 420);
+    dizer("ainda dormindo:", celular.shell("dumpsys deviceidle get deep"));
+    conferir("está em Já vi", (await naLista("filme-438631")).estado === "visto");
+    conferir("o aviso fixo saiu", !avisos().some((a) => / na TV: /.test(a)), avisos().join(" | "));
+    celular.shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard");
+    await tocarNoAviso("Duna foi para Já vi", /^Desfazer$/);
+    await ate("desfez", async () => (await naLista("filme-438631")).estado === "quero", 20);
+    conferir("o aviso saiu com o Desfazer", !avisos().some((a) => /Já vi/.test(a)));
+    celular.shell("cmd statusbar collapse");
+  });
+}
 
-  /* A TV que se apaga, e o Parar no aviso. */
-  tv.shell("input keyevent HOME");
-  await chromeNaFrente();
-  await tocarNaPagina(/^Vou ver na TV$/);
-  await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
-  tv.shell("input keyevent SLEEP");
-  await ate("sabe que a TV apagou", async () => (await dono("GET", "ajudante")).naTv?.texto, 80);
-  await tocarNoAviso("Duna na TV", /^Parar$/);
-  await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
-  celular.shell("cmd statusbar collapse");
-  tv.shell("input keyevent WAKEUP");
+if (ligou) {
+  await parte("a TV que se apaga, e o Parar no aviso", async () => {
+    tv.shell("input keyevent HOME");
+    // Quem sai do Quero Ver e volta o encontra com o que mudou enquanto isso.
+    celular.shell("input keyevent HOME");
+    await chromeNaFrente();
+    if (!avisos().some((a) => /^Duna na TV:/.test(a))) await tocarNaPagina(/^Vou ver na TV$/);
+    await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
+    tv.shell("input keyevent SLEEP");
+    celular.shell(`am start -n ${AJUDANTE}/.Tela`);
+    await celular.achar("Desligada.", 100);
+    celular.foto("a TV apagada");
+    await tocarNoAviso("Duna na TV", /^Parar$/);
+    await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
+    celular.shell("cmd statusbar collapse");
+    tv.shell("input keyevent WAKEUP");
+  });
 
-  /* Reiniciado, o celular volta a olhar sem ninguém abrir nada. */
-  const { noticia } = await ajudante();
-  celular.adb("reboot");
-  await esperar(20_000);
-  await ate("reiniciou", () => {
-    try {
-      return celular.shell("getprop sys.boot_completed") === "1";
-    } catch {
-      return false;
-    }
-  }, 300);
-  tunel();
-  dizer("no Wi-Fi:", await ligarOWifi());
-  tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
-  await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
+  await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
+    const { noticia } = await ajudante();
+    celular.adb("reboot");
+    await esperar(20_000);
+    await ate("reiniciou", () => {
+      try {
+        return celular.shell("getprop sys.boot_completed") === "1";
+      } catch {
+        return false;
+      }
+    }, 300);
+    tunel();
+    dizer("no Wi-Fi:", await ligarOWifi());
+    tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
+    await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
+  });
 
-  /* Desligar pelo aplicativo. */
-  celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
-  await celular.achar("Tudo ligado", 60);
-  celular.shell("input swipe 500 1500 500 500");
-  await celular.tocar(/^Desligar o ajudante$/);
-  await celular.achar("Falta ligar ao Quero Ver");
-  celular.foto("desligado");
-  await ate("o servidor sabe que desligou", async () => !(await ajudante()), 15);
+  await parte("desligar pelo aplicativo", async () => {
+    celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
+    await celular.achar("Tudo ligado", 60);
+    celular.shell("input swipe 500 1500 500 500");
+    await celular.tocar(/^Desligar o ajudante$/);
+    await celular.achar("Falta ligar ao Quero Ver");
+    celular.foto("desligado");
+    await ate("o servidor sabe que desligou", async () => !(await ajudante()), 15);
+  });
+}
 
-  /* O assinado, que é o que vai para os celulares, instala, abre e só aceita um Quero Ver com https. Para o Android ele não é o mesmo dos testes, que sai antes. */
+// É o que vai para os celulares. Para o Android ele não é o mesmo dos testes, que sai antes.
+await parte("o assinado instala, abre e só aceita um Quero Ver com https", async () => {
   celular.adb("uninstall", AJUDANTE);
   celular.adb("install", join(PRONTOS, `ajudante-${versaoPronta()}.apk`));
   const convidar = (outraCasa) => celular.shell(`am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://ligar?casa=${outraCasa}&convite=nenhum' ${AJUDANTE}`);
@@ -365,16 +413,10 @@ try {
   convidar("https://quero-ver.example");
   await celular.achar("O que a TV mostra vai só para o seu Quero Ver: quero-ver.example.");
   celular.foto("o assinado");
-} catch (erro) {
-  falhas++;
-  dizer("PAROU:", erro);
-  dizer("no celular:", celular.escrito());
-  dizer("na página:", portaDoChrome(), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
-  dizer("na TV:", tv.escrito());
-  dizer("avisos:", avisos().join(" | "));
-  celular.foto("celular parou");
-  tv.foto("tv parou");
-}
-dizer("registro do ajudante:\n" + celular.shell("logcat -d -s QueroVer:V AndroidRuntime:E | tail -60"));
+});
+
+dizer("registro do ajudante:\n" + celular.shell("logcat -d -s QueroVer:V AndroidRuntime:E | tail -80"));
 dizer(falhas ? `${falhas} falhas` : "tudo certo");
+// O que ainda não saiu para o registro se perderia com o fim.
+await new Promise((pronto) => process.stdout.write("", pronto));
 process.exit(falhas ? 1 : 0);
