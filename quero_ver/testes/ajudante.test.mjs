@@ -396,6 +396,28 @@ test("outro filme no mesmo streaming não conta; o mesmo com o nome em inglês, 
   assert.equal((await acompanhar(70, 80, (m) => tocando(NA_NETFLIX, "Segredos", m - 69, 50), { sessao: 70 })).fixo.texto, "11 min de 50 min. Marco sozinho daqui a 29 min.");
 });
 
+test("a LG e a Samsung dizem o nome do aplicativo: é por ele que o streaming conta, e as partes da própria TV não são um", async () => {
+  await foiVer(DUNA);
+  const parado = "Esperando a TV entrar na HBO Max.";
+  for (const [minuto, tv] of [
+    [0, { ligada: true, app: "com.webos.app.hdmi1", nome: "HDMI 1" }],
+    [5, { ligada: true, app: "com.webos.app.browser", nome: "Navegador da web" }],
+    [10, { ligada: true, app: "netflix", nome: "Netflix", tocando: true }],
+    [15, { ligada: true, app: "", nome: "" }],
+    [20, { ligada: false, app: "", nome: "" }],
+  ]) assert.equal((await acompanhar(minuto, minuto + 4, tv, { sessao: 0 })).fixo.texto, parado, tv.nome);
+  assert.equal((await acompanhar(25, 35, { ligada: true, app: "3202301029760", nome: "HBO Max" })).fixo.texto, "10 min de 2h35. Marco sozinho daqui a 1h54.");
+});
+
+test("a Fire TV diz o ponto sem dizer de quanto: vale o tempo do título, e o ponto sem pé nem cabeça não conta", async () => {
+  const naFire = (minuto) => ({ ligada: true, app: "com.wbd.stream", tocando: true, posicao: minuto * UM_MINUTO });
+  await foiVer(DUNA);
+  assert.equal((await olhar(0, naFire(60), { sessao: 0 })).fixo.texto, "1h de 2h35. Marco sozinho daqui a 1h04.");
+  // O canal ao vivo conta o ponto desde 1970.
+  assert.equal((await olhar(1, naFire(29_000_000))).fixo.texto, "1h01 de 2h35. Marco sozinho daqui a 1h03.");
+  assert.deepEqual((await olhar(2, naFire(125))).avisos.map((a) => a.titulo), ["Duna foi para Já vi"]);
+});
+
 test("a pessoa passou para outro título da lista: segue o que está na TV, sem perder o que ela acabou de tocar", async () => {
   const senhor = { ...DUNA, id: "filme-120", tmdb: 120, titulo: "O Senhor dos Anéis", original: "The Lord of the Rings", duracao: 158 };
   await porNaLista(DUNA, senhor);
@@ -436,6 +458,9 @@ test("diz como a TV está, para a tela do ajudante", async () => {
     [{ ...tocando(NA_NETFLIX, "Dark", 1, 50), tocando: false }, "Ligada, na Netflix: Dark, em pausa."],
     [{ ligada: true, app: "br.com.netmovies.tv", nome: "NetMovies" }, "Ligada, em NetMovies."],
     [{ ligada: true, app: "com.exemplo.tv" }, "Ligada, num aplicativo que ainda não conheço."],
+    [{ ligada: true, app: "com.webos.app.browser", nome: "Navegador da web" }, "Ligada, fora dos streamings."],
+    [{ ligada: true, app: "3201907018807", nome: "Netflix" }, "Ligada, na Netflix."],
+    [{ ligada: true, app: "", nome: "" }, "Ligada, sem nenhum streaming que eu conheça na tela."],
     [{ erro: "java.net.ConnectException" }, "Não achei a TV no Wi-Fi. Ela está ligada?"],
     [{ erro: "sem-wifi" }, "O celular está sem Wi-Fi, e é por ele que falo com a TV."],
     [{ erro: "nao-conhece" }, "A TV esqueceu este celular. Abra o ajudante, toque em Trocar de TV e ligue de novo."],

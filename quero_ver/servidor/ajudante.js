@@ -52,7 +52,7 @@ export const TABELAS_DO_AJUDANTE = [
   "CREATE TABLE IF NOT EXISTS ajudantes (marca TEXT PRIMARY KEY, nome TEXT NOT NULL, desde INTEGER NOT NULL, tv TEXT NOT NULL DEFAULT '', tipo TEXT NOT NULL DEFAULT '', versao INTEGER NOT NULL DEFAULT 0, noticia INTEGER NOT NULL DEFAULT 0)",
 ];
 
-/** O streaming de cada aplicativo que a TV só diz pelo código, como a Google TV. O que vem com nome não precisa estar aqui. */
+/** O streaming de cada aplicativo que a TV só diz pelo código, como a Google TV e a Fire TV. O que vem com nome, como na LG e na Samsung, não precisa estar aqui. */
 const APLICATIVOS = {
   "com.netflix.ninja": "netflix",
   "com.amazon.amazonvideo.livingroom": "prime",
@@ -71,8 +71,8 @@ const APLICATIVOS = {
   "com.google.android.videos": "google",
 };
 
-/** O que a TV mostra sem ser streaming: a tela inicial, o protetor de tela, os ajustes, os canais, as entradas e a música. */
-const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify/i;
+/** O que a TV mostra sem ser streaming: a tela inicial, o protetor de tela, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
+const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|venezia|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify|^com\.webos\.app\./i;
 
 const texto = (v, limite) => (typeof v === "string" ? v.slice(0, limite) : "");
 const inteiro = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
@@ -280,10 +280,12 @@ function conferirPartes(vendo) {
 
 const irPara = (vendo, parte, visto = 0) => Object.assign(vendo, { parte, visto, marcada: false });
 
-/** A TV contou em que ponto está: vale mais que a soma do tempo, que não sabe onde a pessoa retomou nem o que ela pulou. */
-function pelaPosicao(vendo, { posicao, duracao }) {
+/** A TV contou em que ponto está: vale mais que a soma do tempo, que não sabe onde a pessoa retomou nem o que ela pulou. A Fire TV não diz de quanto, e vale o tempo do título. */
+function pelaPosicao(vendo, { posicao, duracao: dita }) {
   const parte = vendo.partes[vendo.parte];
-  if (!parte || !posicao || !duracao || posicao > duracao || duracao < parte.ms * 0.5 || duracao > parte.ms * 2) return false;
+  if (!parte || !posicao) return false;
+  const duracao = dita || parte.ms;
+  if (posicao > duracao || duracao < parte.ms * 0.5 || duracao > parte.ms * 2) return false;
   // O aplicativo que repete o mesmo ponto não está contando nada.
   if (posicao === vendo.posicao) return false;
   vendo.posicao = posicao;
@@ -389,6 +391,7 @@ function comoATvEsta(olhada) {
   if (olhada.erro) return porqueSemTv(olhada.erro);
   if (olhada.ligada === false) return "Desligada.";
   if (NAO_E_STREAMING.test(olhada.app)) return "Ligada, fora dos streamings.";
+  if (!olhada.app && !olhada.nome) return "Ligada, sem nenhum streaming que eu conheça na tela.";
   const s = servicoDa(olhada);
   const onde = s ? `Ligada, ${noServico(s, olhada.nome || dadosDoServico(s).nome)}` : "Ligada, num aplicativo que ainda não conheço";
   return olhada.titulo ? `${onde}: ${olhada.titulo}${olhada.tocando === false ? ", em pausa" : ""}.` : `${onde}.`;
