@@ -66,8 +66,9 @@ BUSCAS_POR_CAMPEAO, RESULTADOS = 3, 60
 LINKS_ABERTOS, LINKS_JUNTOS = 30, 3
 PARECIDO = 0.35                   # quanto das palavras do nome do campeão o outro anúncio também tem (_parecido)
 RESPIRO = 2.0                     # s entre uma busca no Telegram e outra
-# Cada vídeo olhado são dois pedidos à IA com o vídeo: poucos por dia, para não tirar a vez dos vídeos que ele pede.
-OLHADOS_POR_CAMPEAO, OLHADOS_POR_DIA = 4, 16
+# Quase todo vídeo olhado para nos quadros dele, um pedido pequeno à IA (_pode_ser). Até 25/12/2026, com o vídeo inteiro em cada um,
+# eram 16 por dia: 48 olhados em três dias, um só do campeão, e a busca acabava antes dos últimos produtos.
+OLHADOS_POR_CAMPEAO, OLHADOS_POR_DIA = 8, 48
 POR_CAMPEAO_NO_DIA, POR_DIA = 2, 6
 GUARDADOS_POR_CAMPEAO = 3
 SEM_RESPOSTA_SEGUIDAS = 2         # a IA sem cota: a busca segue amanhã
@@ -83,7 +84,7 @@ FORMATO = "%Y-%m-%d %H:%M:%S"
 ID_DE_CAMPEAO = re.compile(r"(?:^|[^a-z])campeao_")
 # Os produtos das lojas que convidaram a conta dele: poucos, e vídeo do mesmo produto é mais raro. Os limites são à parte para
 # eles terem a vez, porque os campeões gastam sempre os do dia.
-OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS, LOJAS_NA_FRENTE = 6, 2, 2
+OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS, LOJAS_NA_FRENTE = 18, 2, 2
 ID_DE_EXCLUSIVA = re.compile(r"(?:^|[^a-z])exclusiva_")
 # Os dos produtos da próxima data do comércio (videos_da_epoca). NO_COMECO: quantos daqui vão na frente da fila, ao todo.
 DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 7
@@ -612,8 +613,8 @@ async def _olhar(post, campeao, oferta, foto, agora):
 def _na_ordem_da_busca(lista, procurados):
     """
     Os campeões (campeoes) na ordem da busca: antes, o que está há mais tempo sem ser procurado (procurados: {id: quando}),
-    e, no empate, o que mais rendeu. Os vídeos que a IA olha no dia (OLHADOS_POR_DIA) só dão para uns quatro, e, sempre do
-    que mais rendeu para baixo, os outros seis nunca teriam a vez (a busca de 23/12, 16h31).
+    e, no empate, o que mais rendeu. Os vídeos que a IA olha no dia (OLHADOS_POR_DIA) podem acabar antes dos últimos, e, sempre
+    do que mais rendeu para baixo, eles nunca teriam a vez (a busca de 23/12, 16h31).
     """
     return sorted(lista, key=lambda campeao: procurados.get(campeao["id"], ""))
 
