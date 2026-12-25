@@ -10,11 +10,14 @@ import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 import { responderLinks, responderTmdb } from "./tmdb_de_mentira.mjs";
 
-/** Sobe a casa. `mundo.mudar` troca um título do TMDB no meio do teste; `mundo.fora` tira a internet do celular. */
+/**
+ * Sobe a casa. No meio do teste, `mundo.mudar` troca um título do TMDB, `mundo.fora` tira a internet do celular e
+ * `mundo.arquivos` são os arquivos do app que estão no ar.
+ */
 export async function abrirCasa({ porta = 0, convite } = {}) {
-  const mundo = { mudar: {}, fora: false, pedidos: [] };
+  const mundo = { mudar: {}, fora: false, pedidos: [], arquivos: arquivosDoApp() };
   const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite };
-  const servidor = montar(arquivosDoApp());
+  const servidor = montar(mundo.arquivos);
   const http = createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${http.address().port}`);
     mundo.pedidos.push(`${req.method} ${url.pathname}${url.search}`);

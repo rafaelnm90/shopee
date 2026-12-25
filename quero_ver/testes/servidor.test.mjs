@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { arquivosDoApp } from "../ferramentas/empacotar.mjs";
+import { marcaDe } from "../ferramentas/versao.mjs";
 import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 import { CHAVE_DOS_LINKS, responderLinks } from "./tmdb_de_mentira.mjs";
@@ -335,9 +336,10 @@ test("os arquivos do app saem daqui mesmo, cada um com o seu tipo e só com o qu
   assert.equal((await pedir("/", { method: "POST" })).status, 405);
 });
 
-test("tudo o que o celular guarda para abrir sem internet existe no pacote", () => {
-  const lista = readFileSync(new URL("../publico/sw.js", import.meta.url), "utf8").match(/^const ARQUIVOS = (\[[\s\S]*?\]);$/m)[1];
-  const guardados = JSON.parse(lista.replace(/,\s*\]$/, "]"));
+test("tudo o que o celular guarda para abrir sem internet existe no pacote, com a marca que ele vai conferir", () => {
+  const lista = readFileSync(new URL("../publico/sw.js", import.meta.url), "utf8").match(/^const ARQUIVOS = (\{[\s\S]*?\});$/m)[1];
+  const guardados = Object.entries(JSON.parse(lista.replace(/,\s*\}$/, "}")));
+  const pacote = arquivosDoApp();
   assert.ok(guardados.length > 20);
-  assert.deepEqual(guardados.filter((g) => !Object.hasOwn(arquivosDoApp(), g)), []);
+  assert.deepEqual(guardados.filter(([endereco, marca]) => marcaDe(pacote[endereco]?.corpo ?? "") !== marca), []);
 });

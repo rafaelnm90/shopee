@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { marcaDe } from "../ferramentas/versao.mjs";
 import { abrirCasa } from "./casa.mjs";
 import { CHAVE, SENHA, abrirCelular, chromium, primeiraVez } from "./celular.mjs";
 import { CHAVE_DOS_LINKS } from "./tmdb_de_mentira.mjs";
@@ -264,6 +265,47 @@ describe("no celular", { concurrency: 4 }, () => {
     casa.mundo.fora = false;
     await pagina.evaluate(() => dispatchEvent(new Event("online")));
     await pagina.getByText("Tudo salvo.").waitFor();
+    await c.fechar();
+  });
+
+  naCasa("publicação pela metade: o celular não guarda arquivos de duas versões, e troca quando a nova chega inteira", async (casa, abrir) => {
+    const c = await abrir({ semInternet: true });
+    const { pagina } = c;
+    const { arquivos } = casa.mundo;
+    await primeiraVez(c);
+    await tudoSalvo(pagina);
+    await pagina.evaluate(() => navigator.serviceWorker.ready);
+    const cheias = () => pagina.evaluate(async () => {
+      const cascas = (await caches.keys()).filter((nome) => nome.startsWith("casca-"));
+      const quantos = await Promise.all(cascas.map(async (nome) => (await (await caches.open(nome)).keys()).length));
+      return cascas.filter((_, i) => quantos[i]);
+    });
+    /** O que o Chrome faz quando a pessoa abre o app de novo: procura versão nova. Devolve se ela entrou ou foi desfeita. */
+    const procurar = () => pagina.evaluate(async () => {
+      const registro = await navigator.serviceWorker.ready;
+      return new Promise((fim) => {
+        registro.addEventListener("updatefound", () => {
+          const nova = registro.installing;
+          nova.addEventListener("statechange", () => ["activated", "redundant"].includes(nova.state) && fim(nova.state));
+        }, { once: true });
+        registro.update();
+      });
+    });
+    const [antes] = await cheias();
+
+    const velho = arquivos["/js/vendo.js"].corpo;
+    const novo = Buffer.concat([velho, Buffer.from("// a versão nova\n")]);
+    const sw = arquivos["/sw.js"].corpo.toString().replace(marcaDe(velho), marcaDe(novo)).replace(antes.replace("casca-", ""), "nova");
+    arquivos["/sw.js"] = { corpo: Buffer.from(sw), marca: "sw-novo" };
+    assert.equal(await procurar(), "redundant");
+    assert.deepEqual(await cheias(), [antes]);
+
+    arquivos["/js/vendo.js"] = { corpo: novo, marca: "vendo-novo" };
+    assert.equal(await procurar(), "activated");
+    assert.deepEqual(await cheias(), ["casca-nova"]);
+    casa.mundo.fora = true;
+    await pagina.reload();
+    await c.elo("Ajustes").waitFor();
     await c.fechar();
   });
 
