@@ -1,0 +1,18 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.bolha{position:absolute;border-radius:50%;background:rgba(255,255,255,.07)}
+.pilula{position:absolute;left:50%;top:968px;transform-origin:50% 50%;white-space:nowrap;background:#0A1B38;border-radius:34px;padding:16px 46px 22px;font-size:74px;font-weight:700;box-shadow:0 14px 40px rgba(0,0,0,.38);border:4px solid rgba(255,255,255,.16)}
+.pilula span{color:#fff}
+.passo{position:absolute;left:0;top:0;width:640px;height:640px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:470px;line-height:1;box-shadow:0 30px 80px rgba(0,0,0,.28)}
+.passo b{font-weight:800;transform:translateY(-2%)}
+.trilha{position:absolute;left:34px;top:30px;height:136px;padding:16px 40px 0 146px;border-radius:68px;background:#0A1B38;border:4px solid rgba(255,255,255,.16);box-shadow:0 14px 40px rgba(0,0,0,.38);font-size:52px;font-weight:700;line-height:1.1;white-space:nowrap}
+.trilha i{display:inline-block;width:62px;height:16px;border-radius:8px;margin-right:10px;background:rgba(255,255,255,.30);vertical-align:middle}
+.pe{position:absolute;left:0;right:0;bottom:0;height:240px;z-index:40}
+.cartao{position:absolute;left:0;top:0;background:#fff;color:#10223F;border-radius:44px;box-shadow:0 34px 80px rgba(0,0,0,.30);display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.marca{position:relative;z-index:0}
+.marca i{position:absolute;left:-.1em;right:-.1em;top:.06em;bottom:.02em;border-radius:.16em;background:#FFD43B;z-index:-1;transform-origin:0 50%}
+</style>
+<body><svg width="0" height="0" style="position:absolute"><defs>
+<filter id="bh1" x="-10%" width="120%" y="0" height="100%"><feGaussianBlur stdDeviation="26 0"/></filter><filter id="bh2" x="-10%" width="120%" y="0" height="100%"><feGaussianBlur stdDeviation="60 0"/></filter>
+<filter id="bv1" y="-10%" height="120%" x="0" width="100%"><feGaussianBlur stdDeviation="0 22"/></filter><filter id="bv2" y="-10%" height="120%" x="0" width="100%"><feGaussianBlur stdDeviation="0 48"/></filter>
+</defs></svg><div id="palco"></div><script src="base.js"></script><script src="dinamico.js"></script></body></html>

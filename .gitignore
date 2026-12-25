@@ -25,3 +25,9 @@ variantes/
 # A cópia do código de um ramo para as amostras (video_ia.yml, estilos-amostras), apagada no fim
 .ensaio/
 .ensaio-tutorial*/
+# Os tutoriais do YouTube: o que sai do pacote cifrado (as telas do celular e a voz) e o vídeo pronto nunca vão abertos
+.claude/tutoriais/*/telas.py
+.claude/tutoriais/*/cenas/telas/
+.claude/tutoriais/*/vozes*/
+.claude/tutoriais/*/voz.wav
+.claude/tutoriais/*/saida/

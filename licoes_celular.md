@@ -239,6 +239,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    tela vista antes da seguinte, abriram o site em 13 min, sem nenhum toque às cegas. O preço: a vez do curso ficou 11 min
    parada depois da última, até a volta do agendador. Agora ela volta sozinha 5 min depois
    (`cursos_robo.ESPERA_DEPOIS_DO_EXPLORAR`).
+38. **A letra e o tema do celular mudados e devolvidos (24/12, o 1º tutorial do YouTube).** Gravar o aumento da letra muda o
+   celular inteiro. O relógio solto no próprio celular, que devolve a letra se a ligação cair, prendia o adb até acabar, e a
+   vez parava no tempo limite do comando. Agora quem diz se ele ligou é o celular (`pgrep`), e não a volta do comando. De noite
+   o celular fica no tema escuro, que lê pior no vídeo: a vez liga o claro e devolve o de antes. As sugestões do alto das
+   Configurações mudam a cada abertura e empurram a lista. **Regra:** programa solto no celular se confere no celular; o que a
+   vez muda (a letra, o tema) é anotado antes e devolvido também na falha (`tutorial_celular.py`); na lista das Configurações,
+   tocar pelo texto, nunca pelo lugar.
 
 ## O que deu certo e vale repetir
 

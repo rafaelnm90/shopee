@@ -581,3 +581,33 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
     proxy. **Regra:** quadros de prova pela linha de comando ou tirados do render inteiro.
+
+## Tutoriais do celular no YouTube (deitado, para quem tem dificuldade)
+
+Os tutoriais (DECISOES.md, Tutoriais do celular no YouTube) não usam a skill: são cenas nossas, em HTML, fotografadas
+quadro a quadro no Chromium. As lições deles têm número próprio, T1 em diante.
+
+T1. **A página aberta pelo toque sumia antes de ser vista (24/12).** A voz dizia "Toque em Tela" e já emendava a frase
+    seguinte: a tela nova ficava menos de 1 s. **Regra:** depois de cada "Toque em", 2 s de pausa na voz, a página abrindo
+    logo depois do toque e parada até a frase seguinte.
+T2. **A letra do celular atrás da legenda.** Com a câmera dentro da tela, o texto do celular aparecia por trás da legenda e
+    da etiqueta do passo. **Regra:** a legenda e a etiqueta numa caixa escura inteira, e o pé da tela escurecendo atrás
+    delas.
+T3. **O "antes e agora" que mente.** Os dois celulares estavam em tamanhos diferentes, e a letra parecia crescer mais do que
+    cresce. **Regra:** os dois sempre no mesmo tamanho, lado a lado, e a etiqueta sem cobrir a tela.
+T4. **A letra que cresce embolava.** Uma tela sumindo por cima da outra deixava os dois textos misturados. **Regra:** a troca
+    por uma linha que desce e deixa a tela nova atrás dela.
+T5. **O que importa é pequeno demais no celular inteiro.** Num quadro deitado, o celular em pé deixa a letra dele com uns
+    20 px. **Regra:** o botão da vez sempre cresce (a câmera entra na tela ou ele salta dela) com o resto escurecido, e a mão
+    sai de cima dele depois do toque.
+T6. **As cores saíam uns 3 tons mais escuras.** A passagem dos quadros para o vídeo, na conta rápida do ffmpeg, escurece tudo.
+    **Regra:** `flags=accurate_rnd+full_chroma_int+full_chroma_inp` no `scale`; e, mudada a conta, o vídeo inteiro de novo,
+    para um pedaço não ficar de outra cor.
+T7. **O fim quase mudo.** O acorde final da música já é baixinho, e, com a música baixa sob a voz, o último segundo ficava em
+    silêncio. **Regra:** no fim, sem ninguém falando, a música sobe até ser ouvida, medida no arquivo pronto.
+T8. **A cota da voz não era a do dia.** O modelo de voz da chave grátis recusou por cota e voltou uns 3 min depois. **Regra:**
+    esperar uma vez e passar ao modelo seguinte (`tutorial_celular.modelos_de_voz`), sem dizer que a cota do dia acabou.
+T9. **A palavra repetida que a folha pequena escondeu (25/12).** Na versão calma, a lupa do "Toque em Tela" parava um pouco acima
+    da linha dela, e a palavra Tela ficava escrita duas vezes, na lupa e na lista logo abaixo. Nas folhas de quadros de 320 px
+    não se via, e o vídeo já tinha ido ao Rafael. **Regra:** a lupa sempre em cima da própria linha; e, antes de mandar, além do
+    vídeo inteiro em folhas pequenas, 3 quadros grandes de cada frase (`.claude/tutoriais/letra/olhar_grande.py`).
