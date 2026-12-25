@@ -1,18 +1,23 @@
 /**
- * O sorteio: para quando a pessoa quer ver algo e não sabe o quê. As caixinhas correm na prateleira e param na sorteada.
- * Quando ela é a continuação de um filme que a pessoa ainda não viu, a fita volta até ele: as sequências são vistas na
- * ordem (README.md, Decisões do Rafael).
+ * O sorteio: para quando a pessoa quer ver algo e não sabe o quê. As caixinhas correm na prateleira e param na sorteada,
+ * que sai da lista dela ou do catálogo inteiro de um streaming, sempre com os filtros que ela escolher. Quando a sorteada
+ * é a continuação de um filme que a pessoa ainda não viu, a fita volta até ele: as sequências são vistas na ordem
+ * (README.md, Decisões do Rafael).
  */
 
 import { ErroDaFonte, avisar, esperar, h, icone, linhaCurta, plural, semMovimento } from "./base.js";
 import { caixinha } from "./capa.js";
-import { cartazesDaFita, filtrar, oQueTemNaLista, ondeVer, porVerNaOrdem, sortear } from "./filtros.js";
-import { NOMES_DOS_GENEROS } from "./generos.js";
+import { cartazesDaFita, escolhasDeAno, filtrar, oQueTemNaLista, ondeVer, porVerNaOrdem, sortear } from "./filtros.js";
+import { generosDe } from "./generos.js";
 import { acharPaginas, aprenderSequencias, comPaginas, estado, lista, marcarVisto, naLista } from "./nucleo.js";
-import { conhecidos, eloDeFora, explicar, lembrar, letreiro, recado, segmentos, seletor } from "./pecas.js";
+import { botaoJaVi, botaoQuero, conhecidos, eloDeFora, explicar, lembrar, letreiro, recado, segmentos, seletor } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
+import { criarTrilho } from "./trilho.js";
 
 const TEMPOS = [["", "Qualquer duração"], ["30", "Até 30 min"], ["60", "Até 1 hora"], ["100", "Até 1h40"], ["130", "Até 2h10"]];
+const NOTAS = [["", "Qualquer nota"], ["6", "Nota 6 ou mais"], ["7", "Nota 7 ou mais"], ["8", "Nota 8 ou mais"]];
+/** Quantas vezes o sorteio procura um título que a pessoa ainda não tenha e que ainda não tenha saído. */
+const TENTATIVAS = 4;
 /** Quantas caixinhas passam pela moldura até a sorteada, e quantas a fita mostra de cada lado dela. */
 const PASSAM = 22;
 const AO_LADO = 4;
@@ -25,8 +30,11 @@ export function criarTelaSorteio() {
   const topo = letreiro({ maximo: 3, altura: 36 });
   // Com a altura já reservada, a fita não pula quando o nome sorteado aparece.
   topo.el.classList.add("alto");
-  const filtro = { tipo: "", genero: "", ate: "", servico: "" };
+  const filtro = { tipo: "", genero: "", anos: "", ate: "", nota: "", servico: "" };
+  /** De onde se sorteia: da "lista" ou do "streaming" escolhido no trilho. */
   let deOnde = "lista";
+  /** O catálogo do streaming com os filtros de agora: {chave, chegou}, e depois {total, itens, aoAcaso} ou {erro}. */
+  let catalogo = null;
   const sairam = new Set();
   /** O que saiu no sorteio: os filmes por ver antes do sorteado, na ordem, e ele no fim. Vazio, ainda não houve sorteio. */
   let saiu = [];
@@ -36,15 +44,14 @@ export function criarTelaSorteio() {
   let girando = false;
   /** O número do sorteio que vale: quem muda um filtro no meio dele começa de novo, e o que ainda ia chegar é ignorado. */
   let vez = 0;
-  let pedido = null;
   /** O que deu errado no último sorteio: fica na tela até a pessoa tentar de novo, mesmo que a lista mude por trás. */
   let falha = "";
   let naFita = "";
   /** De quem a ficha já foi pedida neste sorteio. */
   const perguntados = new Set();
 
-  const trilho = h("div", { class: "fita-trilho" });
-  const fita = h("div", { class: "fita", "aria-hidden": "true" }, trilho);
+  const correia = h("div", { class: "fita-trilho" });
+  const fita = h("div", { class: "fita", "aria-hidden": "true" }, correia);
   const acoes = h("div", { class: "acoes-do-sorteio" });
   const aviso = h("div", { role: "status" });
   const botao = h("button", { type: "button", class: "botao forte grande", onclick: girar }, icone("dado"), h("span", null, "Sortear"));
@@ -53,28 +60,54 @@ export function criarTelaSorteio() {
     filtro[campo] = valor;
     voltarAoComeco();
   };
-  const fontes = segmentos({ rotulo: "Sortear de onde", opcoes: [["lista", "Da minha lista"], ["catalogos", "Dos catálogos"]], valor: "lista", aoMudar: (v) => {
+  const fontes = segmentos({ rotulo: "Sortear de onde", opcoes: [["lista", "Da minha lista"], ["streaming", "Dos streamings"]], valor: "lista", aoMudar: (v) => {
     deOnde = v;
     voltarAoComeco();
   } });
   const tipo = seletor({ rotulo: "Tipo", opcoes: [["", "Filme e série"], ["filme", "Filmes"], ["serie", "Séries"]], aoMudar: mudar("tipo") });
   const genero = seletor({ rotulo: "Gênero", opcoes: [["", "Qualquer gênero"]], aoMudar: mudar("genero") });
+  const ano = seletor({ rotulo: "Ano de lançamento", opcoes: [["", "Qualquer ano"]], aoMudar: mudar("anos") });
+  const nota = seletor({ rotulo: "Nota", opcoes: NOTAS, aoMudar: mudar("nota") });
   const tempo = seletor({ rotulo: "Duração", opcoes: TEMPOS, aoMudar: mudar("ate") });
   const soOsMeus = seletor({ rotulo: "Streaming", opcoes: [["", "Em qualquer lugar"], ["meus", "Só no que eu assino"]], aoMudar: mudar("servico") });
+  const trilho = criarTrilho({ aoEscolher: voltarAoComeco, aoSaber: () => desenhar() });
   const el = h("section", { class: "tela", "aria-label": "Sorteio" },
-    topo.el, fita, h("div", { class: "comando" }, botao), aviso, acoes, fontes.el,
-    h("div", { class: "trilho filtros" }, tipo.el, soOsMeus.el, tempo.el, genero.el));
+    topo.el, fita, h("div", { class: "comando" }, botao), aviso, acoes, fontes.el, trilho.el,
+    h("div", { class: "filtros-do-sorteio" }, tipo.el, genero.el, ano.el, nota.el, tempo.el, soOsMeus.el));
 
-  const candidatos = () => filtrar(lista(), { ...filtro, estado: "quero", ate: Number(filtro.ate) || 0 }, estado.ajustes.meus);
+  const daLista = () => deOnde === "lista";
+  const paraVer = () => lista().filter((t) => t.estado === "quero");
+  /** O que vale nos dois: o tipo, o gênero, os anos e o tempo. */
+  const escolhas = () => ({ tipo: filtro.tipo, genero: filtro.genero, anos: filtro.anos, ate: Number(filtro.ate) });
+  const candidatos = () => {
+    const { meus } = estado.ajustes;
+    return filtrar(paraVer(), { ...escolhas(), servico: meus.length ? filtro.servico : "" }, meus);
+  };
+
+  /** Abre o catálogo da escolha de agora, se ele ainda não estiver aberto. */
+  function abrirCatalogo() {
+    const escolha = { ids: trilho.ids(), ...escolhas(), nota: Number(filtro.nota) };
+    const chave = JSON.stringify(escolha);
+    if (catalogo?.chave === chave) return;
+    catalogo?.parar.abort();
+    const este = (catalogo = { chave, parar: new AbortController() });
+    este.chegou = estado.fonte.catalogoInteiro(escolha, { sinal: este.parar.signal })
+      .then((aberto) => Object.assign(este, aberto), (erro) => Object.assign(este, { erro }))
+      .then(() => este === catalogo && desenhar());
+  }
+
+  function tentarDeNovo() {
+    catalogo = null;
+    voltarAoComeco();
+  }
 
   function voltarAoComeco() {
     vez++;
     saiu = [];
     falha = "";
     girando = botao.disabled = false;
-    pedido?.abort();
     topo.el.classList.remove("correndo");
-    for (const corrida of trilho.getAnimations()) corrida.cancel();
+    for (const corrida of correia.getAnimations()) corrida.cancel();
     desenhar();
   }
 
@@ -82,17 +115,17 @@ export function criarTelaSorteio() {
   const noMeio = (i) => `translateX(calc(var(--passo) * ${-i} - var(--caixa) / 2))`;
 
   async function levarAte(i, { ms = 0, ritmo = "ease-in-out" } = {}) {
-    const passos = [{ transform: trilho.style.transform }, { transform: noMeio(i) }];
-    trilho.style.transform = noMeio(i);
-    if (ms && !semMovimento()) await trilho.animate(passos, { duration: ms, easing: ritmo }).finished.catch(() => {});
+    const passos = [{ transform: correia.style.transform }, { transform: noMeio(i) }];
+    correia.style.transform = noMeio(i);
+    if (ms && !semMovimento()) await correia.animate(passos, { duration: ms, easing: ritmo }).finished.catch(() => {});
   }
 
   /** Acende, na moldura, o de número `i` do que saiu. */
   function porNaMoldura(i, opcoes) {
     naMoldura = i;
     fita.classList.add("parada");
-    trilho.querySelector(".escolhido")?.classList.remove("escolhido");
-    trilho.children[comeco + i].classList.add("escolhido");
+    correia.querySelector(".escolhido")?.classList.remove("escolhido");
+    correia.children[comeco + i].classList.add("escolhido");
     return levarAte(comeco + i, opcoes);
   }
 
@@ -102,41 +135,56 @@ export function criarTelaSorteio() {
     if (chave === naFita) return;
     naFita = chave;
     levarAte(AO_LADO);
-    trilho.replaceChildren(...titulos.map((t) => h("span", { class: "fita-item" }, caixinha(t))));
+    correia.replaceChildren(...titulos.map((t) => h("span", { class: "fita-item" }, caixinha(t))));
+  }
+
+  /** Os filtros que valem para de onde se sorteia, cada um só com o que acha alguma coisa. */
+  function arrumarFiltros() {
+    const doSorteio = Boolean(estado.fonte?.catalogoInteiro);
+    fontes.el.hidden = !doSorteio;
+    if (!doSorteio && !daLista()) {
+      deOnde = "lista";
+      fontes.marcar(deOnde);
+    }
+    trilho.el.hidden = nota.el.hidden = daLista();
+    soOsMeus.el.hidden = !daLista() || !estado.ajustes.meus.length;
+    const tem = daLista() ? oQueTemNaLista(paraVer()) : { generos: generosDe(filtro.tipo), anos: null };
+    filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...tem.generos.map((g) => [g, g])], filtro.genero);
+    filtro.anos = ano.oferecer(escolhasDeAno(tem.anos), filtro.anos);
+  }
+
+  /** O que há para sortear agora: os títulos que enchem a fita, o que o letreiro diz deles e, sem nenhum, o recado. */
+  function noSorteio() {
+    if (daLista()) {
+      const titulos = candidatos();
+      if (titulos.length) return { titulos, conta: `${plural(titulos.length, "título", "títulos")} no sorteio` };
+      return { titulos, conta: "Nada no sorteio", vazio: paraVer().length
+        ? recado("Nada com esses filtros", "Mude os filtros aqui embaixo para voltar a sortear.")
+        : recado("Sua lista está vazia", "O sorteio tira um título do que você quer ver. Ponha alguns primeiro.", ["Ver os catálogos", "#catalogos"]) };
+    }
+    const { total, itens = [], erro } = catalogo;
+    if (erro) return { titulos: [], conta: trilho.nome(), vazio: recado("", explicar(erro), ["Tentar de novo", tentarDeNovo]) };
+    if (total) return { titulos: itens, conta: `${plural(total, "título", "títulos")} ${trilho.em()}` };
+    if (total === undefined) return { titulos: [], conta: "Contando os títulos…" };
+    return { titulos: [], conta: "Nada no sorteio", vazio: trilho.acompanhado()
+      ? recado("Nada com esses filtros", "Mude os filtros aqui embaixo ou escolha outro streaming.")
+      : recado("Sem catálogo aqui", "O TMDB, de onde vêm os catálogos, não acompanha esse streaming.") };
   }
 
   function desenhar() {
-    fontes.el.hidden = !estado.fonte?.aoAcaso;
-    if (!estado.fonte?.aoAcaso && deOnde === "catalogos") {
-      deOnde = "lista";
-      fontes.marcar("lista");
-    }
-    const daLista = deOnde === "lista";
-    tempo.el.hidden = !daLista;
-    soOsMeus.el.hidden = !daLista || !estado.ajustes.meus.length;
-    const generos = daLista ? oQueTemNaLista(lista().filter((t) => t.estado === "quero")).generos : NOMES_DOS_GENEROS;
-    filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...generos.map((g) => [g, g])], filtro.genero);
+    if (!daLista()) trilho.entrar();
+    arrumarFiltros();
     if (girando) return;
+    if (!daLista()) abrirCatalogo();
     if (saiu.length) return mostrarResultado();
-
+    const { titulos, conta, vazio } = noSorteio();
+    topo.escrever({ nome: "O que ver hoje?", baixo: conta });
     acoes.replaceChildren();
-    aviso.replaceChildren(...(falha ? [recado("", falha)] : []));
+    aviso.replaceChildren(...[vazio || (falha && recado("", falha))].filter(Boolean));
     botao.lastChild.textContent = "Sortear";
-    const valendo = daLista ? candidatos() : [];
-    const temLista = lista().some((t) => t.estado === "quero");
-    botao.hidden = daLista && !valendo.length;
-    fita.hidden = daLista && !valendo.length;
+    botao.hidden = fita.hidden = Boolean(vazio);
     fita.classList.remove("parada");
-    topo.escrever({ nome: "O que ver hoje?", baixo: daLista ? (valendo.length ? `${plural(valendo.length, "título", "títulos")} no sorteio` : "Nada no sorteio") : "Entre os bem avaliados do que você assina" });
-    if (daLista && !valendo.length) {
-      aviso.replaceChildren(temLista
-        ? recado("Nada com esses filtros", "Mude os filtros aqui embaixo para voltar a sortear.")
-        : recado("Sua lista está vazia", "O sorteio tira um título do que você quer ver. Ponha alguns primeiro.", ["Ver os catálogos", "#catalogos"]));
-      return;
-    }
-    const titulos = daLista ? valendo : lista();
-    encherFita(titulos.length ? Array.from({ length: AO_LADO * 2 + 1 }, (_, i) => titulos[i % titulos.length]) : []);
-    if (!titulos.length) fita.hidden = true;
+    if (titulos.length) encherFita(Array.from({ length: AO_LADO * 2 + 1 }, (_, i) => titulos[i % titulos.length]));
   }
 
   /** O tempo e o streaming do filme que não está na lista: o TMDB responde na hora, e o resultado se completa. */
@@ -158,11 +206,19 @@ export function criarTelaSorteio() {
     avisar(filmes.length > 1 ? `Os ${filmes.length} foram para Já vi.` : `${filmes[0].titulo} foi para Já vi.`, ["Desfazer", () => desfazer.reverse().forEach((volta) => volta())]);
   };
 
+  /** Onde ver o indicado: no streaming de que se sorteia ou, sem ele, no melhor para a pessoa. */
+  function ondeVerO(t) {
+    const doTrilho = daLista() ? [] : trilho.ids();
+    const primeiro = ondeVer(t, doTrilho)[0];
+    return doTrilho.includes(primeiro?.s) ? primeiro : ondeVer(t, estado.ajustes.meus)[0];
+  }
+
   /** Por que o indicado não é o que saiu, ou o que faltou saber do que saiu. */
   function porque(t, antes, sorteado) {
     if (antes.length) {
-      const foraDosFiltros = deOnde === "lista" && naLista(t) && !candidatos().some((c) => c.id === t.id);
-      return ["Saiu ", h("a", { class: "elo", href: `#t-${sorteado.id}` }, sorteado.titulo), `, mas este vem antes${foraDosFiltros ? ", mesmo fora dos filtros" : ""}.`];
+      const foraDosFiltros = daLista() && naLista(t) && !candidatos().some((c) => c.id === t.id);
+      const foraDoStreaming = !daLista() && t.onde && !ondeVer(t).some((s) => trilho.ids().includes(s.s));
+      return ["Saiu ", h("a", { class: "elo", href: `#t-${sorteado.id}` }, sorteado.titulo), `, mas este vem antes${foraDosFiltros ? ", mesmo fora dos filtros" : foraDoStreaming ? `, e não está ${trilho.em()}` : ""}.`];
     }
     return t.tipo === "filme" && !t.sequencia ? ["Não consegui ver se ele é continuação de outro filme."] : [];
   }
@@ -178,7 +234,7 @@ export function criarTelaSorteio() {
     sairam.add(t.id);
     perguntarPor(saiu[lugar]);
     acharPaginas([t]);
-    const melhor = ondeVer(t, estado.ajustes.meus)[0];
+    const melhor = ondeVerO(t);
     const caminho = melhor && caminhoNoServico(melhor, t.titulo);
     // Cada dado fica inteiro na linha: "3 temporadas" não se parte no meio.
     const dados = [...linhaCurta(t).split(" · "), melhor?.nome].filter(Boolean).map((dado) => dado.replaceAll(" ", "\u00a0"));
@@ -186,8 +242,9 @@ export function criarTelaSorteio() {
     acoes.replaceChildren(
       ...[
         caminho && caminho.como !== "fora" && eloDeFora(caminho.href, "botao aceso", `Abrir ${melhor.nome}`, icone("abrir")),
+        !daLista() && botaoQuero(t),
         // Quem já viu o que a lista ainda não sabe diz aqui, e a fita anda para o seguinte.
-        antes.length && h("button", { type: "button", class: "botao", onclick: jaVi([t]) }, icone("olho"), "Já vi este"),
+        antes.length ? h("button", { type: "button", class: "botao", onclick: jaVi([t]) }, icone("olho"), "Já vi este") : botaoJaVi(t),
         antes.length > 1 && h("button", { type: "button", class: "botao", onclick: jaVi(antes) }, `Já vi os ${antes.length} de antes`),
         h("a", { class: "botao", href: `#t-${t.id}` }, "Ver a ficha"),
       ].filter(Boolean));
@@ -205,7 +262,7 @@ export function criarTelaSorteio() {
     naFita = "";
     const ultimo = saiu.length - 1;
     comeco = AO_LADO + Math.max(0, PASSAM - ultimo);
-    trilho.replaceChildren(...cartazesDaFita(titulos, saiu, comeco, AO_LADO).map((t, i) => {
+    correia.replaceChildren(...cartazesDaFita(titulos, saiu, comeco, AO_LADO).map((t, i) => {
       // O que saiu também abre a ficha, no toque; no teclado, quem abre é o botão de baixo.
       const q = i >= comeco && i <= comeco + ultimo
         ? h("a", { class: "fita-item", href: `#t-${t.id}`, tabindex: "-1" }, caixinha(t))
@@ -232,11 +289,26 @@ export function criarTelaSorteio() {
     navigator.vibrate?.(35);
   }
 
-  /** O sorteado com o que ainda falta saber para valer: de que filmes ele é continuação e, no do catálogo, a ficha. */
+  /** O que a continuação faz aparecer: o primeiro filme ainda por ver, ou ela mesma. */
+  const indicado = (t) => porVerNaOrdem(t, naLista)[0].id;
+
+  /** Um punhado de títulos ao acaso do streaming, sem os que a pessoa já pôs na lista ou já viu. */
+  async function doCatalogo() {
+    const este = catalogo;
+    await este.chegou;
+    if (este.erro) throw este.erro;
+    for (let i = 0; i < TENTATIVAS; i++) {
+      const novos = (await este.aoAcaso({ sinal: este.parar.signal })).filter((t) => !naLista(t));
+      if (novos.length) return novos.map(juntarAoConhecido);
+    }
+    throw new ErroDaFonte("nada");
+  }
+
+  /** O sorteado com o que ainda falta saber para valer: de que filmes ele é continuação e, no do streaming, a ficha. */
   async function conhecer(t) {
-    if (deOnde === "catalogos") {
+    if (!daLista()) {
       perguntados.add(t.id);
-      return juntarAoConhecido({ ...t, ...(await estado.fonte.detalhar(t, { sinal: pedido.signal }).catch(() => null)) });
+      return juntarAoConhecido({ ...t, ...(await estado.fonte.detalhar(t, { sinal: catalogo.parar.signal }).catch(() => null)) });
     }
     if (t.tipo === "filme" && !t.sequencia) {
       topo.escrever({ nome: "Um instante", baixo: "Vendo se é continuação de outro" });
@@ -245,28 +317,30 @@ export function criarTelaSorteio() {
     return estado.titulos.get(t.id) || t;
   }
 
+  /** Tira um deles, já conhecido. A continuação que levaria a um filme que já saiu dá a vez a outro título. */
+  async function escolher(titulos) {
+    for (let i = 1; ; i++) {
+      const t = await conhecer(sortear(titulos, sairam, { quem: indicado }));
+      if (i === TENTATIVAS || indicado(t) === t.id || !sairam.has(indicado(t))) return t;
+    }
+  }
+
   async function girar() {
     if (girando) return;
-    const { fonte } = estado;
     const minha = ++vez;
     const aindaVale = () => minha === vez;
-    let titulos = candidatos();
     girando = botao.disabled = true;
     falha = "";
     perguntados.clear();
     acoes.replaceChildren();
     aviso.replaceChildren();
+    // Quem estava lá embaixo, nos filtros, sobe até o letreiro, onde o nome vai aparecer.
+    if (topo.el.getBoundingClientRect().top < 0) scrollTo({ top: 0, behavior: semMovimento() ? "auto" : "smooth" });
     try {
-      if (deOnde === "catalogos") {
-        topo.escrever({ nome: "Procurando", baixo: "Entre os bem avaliados do que você assina" });
-        pedido = new AbortController();
-        const daLista = new Set(lista().map((t) => t.id));
-        const achados = await fonte.aoAcaso({ ids: estado.ajustes.meus, tipo: filtro.tipo || "tudo", genero: filtro.genero || null }, { sinal: pedido.signal });
-        if (!aindaVale()) return;
-        titulos = achados.filter((t) => !daLista.has(t.id));
-        if (!titulos.length) throw new ErroDaFonte("nada");
-      }
-      const sorteado = await conhecer(sortear(titulos, sairam, { quem: (t) => porVerNaOrdem(t, naLista)[0].id }));
+      if (!daLista()) topo.escrever({ nome: "Procurando", baixo: trilho.nome() });
+      const titulos = daLista() ? candidatos() : await doCatalogo();
+      if (!aindaVale()) return;
+      const sorteado = await escolher(titulos);
       if (!aindaVale()) return;
       saiu = porVerNaOrdem(sorteado, naLista).map(juntarAoConhecido);
       perguntarPor(saiu[0]);
@@ -279,7 +353,7 @@ export function criarTelaSorteio() {
       if (!aindaVale()) return;
       girando = botao.disabled = false;
       saiu = [];
-      falha = erro.motivo === "nada" ? "Não achei nada bem avaliado com esses filtros. Tente outro gênero." : explicar(erro);
+      falha = erro.motivo === "nada" ? "O que saiu com esses filtros já está na sua lista. Sorteie de novo ou mude os filtros." : explicar(erro);
       desenhar();
     }
   }

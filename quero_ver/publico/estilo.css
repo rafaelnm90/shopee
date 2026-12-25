@@ -392,6 +392,11 @@ option { background: var(--mesa); color: var(--texto); }
 .fita.parada .fita-item { opacity: .25; transform: scale(.94); }
 .fita.parada .escolhido { opacity: 1; transform: none; pointer-events: auto; }
 .comando { max-width: 480px; margin: 16px auto 12px; }
+.comando ~ .segmentos { max-width: 480px; margin-inline: auto; }
+/* Dois por linha, para todos ficarem à vista de uma vez; o que sobra enche a linha dele. */
+.filtros-do-sorteio { display: flex; flex-wrap: wrap; gap: 8px; max-width: 480px; margin: 8px auto 14px; }
+.filtros-do-sorteio .seletor { flex: 1 1 calc(50% - 8px); }
+.filtros-do-sorteio select { width: 100%; max-width: none; padding: 0 28px 0 12px; font-stretch: 78%; font-size: 17px; }
 .acoes-do-sorteio { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 14px; }
 .acoes-do-sorteio:empty { display: none; }
 /* Por que o sorteio indica o filme de antes, e não o que saiu. */

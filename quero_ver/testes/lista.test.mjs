@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { achadosDeAntes, cartazesDaFita, contar, filtrar, jaAchados, lugarDo, oQueTemNaLista, ondeVer, ordenar, porGosto, porNomeParecido, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
+import { achadosDeAntes, cartazesDaFita, contar, escolhasDeAno, filtrar, jaAchados, lugarDo, oQueTemNaLista, ondeVer, ordenar, porGosto, porNomeParecido, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
 import { mesmaObra, semOsDe, semRepetirObra, tituloConferido } from "../publico/js/titulo.js";
@@ -260,9 +260,21 @@ test("os filtros da lista", () => {
   assert.deepEqual(nomes({ texto: "dune" }), ["Duna", "Visto"]);
   assert.deepEqual(filtrar([{ ...duna, duracao: undefined }], { ate: 200 }), [], "sem duração conhecida, fica fora do filtro de tempo");
   assert.deepEqual(contar(lista), { filmes: 2, series: 1 });
-  assert.deepEqual(oQueTemNaLista(lista), { servicos: [{ id: "hbomax", nome: "hbomax", quantos: 2 }, { id: "netflix", nome: "netflix", quantos: 1 }], generos: ["Ficção científica", "Mistério"] });
+  assert.deepEqual(oQueTemNaLista(lista), { servicos: [{ id: "hbomax", nome: "hbomax", quantos: 2 }, { id: "netflix", nome: "netflix", quantos: 1 }], generos: ["Ficção científica", "Mistério"], anos: [2021, 2017] });
   assert.deepEqual(ordenar(lista, "curtos").map((t) => t.titulo), ["Dark", "Duna", "Visto"]);
   assert.deepEqual(ordenar(lista, "nota").map((t) => t.titulo), ["Dark", "Duna", "Visto"]);
+});
+
+test("o filtro de ano: por época ou um ano só, e, na lista, só o que acha alguma coisa", () => {
+  const lista = [duna, dark, { ...duna, id: "x", titulo: "Sem ano", ano: undefined }];
+  const nomes = (anos) => filtrar(lista, { anos }).map((t) => t.titulo);
+  assert.deepEqual([nomes("2010-2019"), nomes("2021-2021"), nomes("1-1969"), nomes("")], [["Dark"], ["Duna"], [], ["Duna", "Dark", "Sem ano"]]);
+  const [todos, epocas, anos] = escolhasDeAno(null, 2026);
+  assert.deepEqual(todos, ["", "Qualquer ano"]);
+  assert.deepEqual(epocas.opcoes.map(([, nome]) => nome), ["De 2025 para cá", "Anos 2020", "Anos 2010", "Anos 2000", "Anos 90", "Anos 80", "Anos 70", "Antes de 1970"]);
+  assert.deepEqual([epocas.opcoes[0], epocas.opcoes[4], anos.opcoes[0], anos.opcoes.at(-1)], [["2025-2026", "De 2025 para cá"], ["1990-1999", "Anos 90"], ["2026-2026", "2026"], ["1970-1970", "1970"]]);
+  const daLista = escolhasDeAno([2021, 2017], 2026).slice(1).map((g) => g.opcoes.map(([, nome]) => nome));
+  assert.deepEqual(daLista, [["Anos 2020", "Anos 2010"], ["2021", "2017"]]);
 });
 
 test("os streamings da pessoa vêm primeiro no onde assistir", () => {

@@ -101,7 +101,7 @@ export function duracao(minutos) {
 export const nota = (valor) => (valor ? valor.toFixed(1).replace(".", ",") : "");
 
 export function plural(quantos, um, varios) {
-  return `${quantos} ${quantos === 1 ? um : varios}`;
+  return `${quantos.toLocaleString("pt-BR")} ${quantos === 1 ? um : varios}`;
 }
 
 /** A linha curta do título: "2021 · Filme · 2h35" ou "2019 · Série · 5 temporadas". */

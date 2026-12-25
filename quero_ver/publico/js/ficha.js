@@ -3,11 +3,11 @@
  * está, e o voltar do celular fecha, porque ela tem endereço próprio.
  */
 
-import { avisar, duracao, h, icone, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
+import { duracao, h, icone, nomeDoTipo, normalizar, nota, plural, quando } from "./base.js";
 import { IMAGENS, caixinha } from "./capa.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
-import { acharPaginas, adicionar, comPaginas, completar, editar, estado, marcarVisto, naLista, novidadeDe, procurandoPagina, remover, vendoOnde } from "./nucleo.js";
-import { cartaoDoCatalogo, conhecidos, eloDeFora, explicar, lembrar, prateleira } from "./pecas.js";
+import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
+import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, explicar, lembrar, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina } from "./servicos.js";
 
 const VALIDADE = 30 * 60 * 1000;
@@ -81,23 +81,6 @@ export function criarFicha(raiz, { aoFechar }) {
       situacao = explicar(erro);
     }
     if (meu === id) desenhar();
-  }
-
-  function botoesDaLista(t) {
-    const item = naLista(t);
-    const quer = item?.estado === "quero";
-    const viu = item?.estado === "visto";
-    const aoQuerer = () => {
-      if (quer) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
-      else avisar(viu ? `${t.titulo} voltou para a lista.` : `${t.titulo} entrou na lista.`, ["Desfazer", adicionar(doTitulo())]);
-    };
-    const aoVer = () => {
-      if (viu) avisar(`${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
-      else avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(doTitulo())]);
-    };
-    return h("div", { class: "ficha-acoes" },
-      h("button", { type: "button", class: quer ? "botao aceso" : viu ? "botao" : "botao forte", "aria-pressed": String(quer), onclick: aoQuerer }, icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : "Quero ver"),
-      h("button", { type: "button", class: viu ? "botao aceso" : "botao", "aria-pressed": String(viu), onclick: aoVer }, icone(viu ? "feito" : "olho"), "Já vi"));
   }
 
   function linhaDoServico(t, s, texto) {
@@ -188,7 +171,7 @@ export function criarFicha(raiz, { aoFechar }) {
         h("p", { class: "ficha-beirada" },
           [nomeDoTipo(t.tipo), t.ano, tamanho].filter(Boolean).map((dado) => h("span", { class: "dado" }, String(dado))),
           t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao))),
-      botoesDaLista(t),
+      h("div", { class: "ficha-acoes" }, botaoQuero(t, { destaque: true }), botaoJaVi(t)),
       chegou && h("p", { class: "novidades" }, `Chegou em ${dadosDoServico(chegou.s, ondeVer(t).find((s) => s.s === chegou.s)?.nome).nome} em ${quando(chegou.em)}.`),
       situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),
       ondeAssistir(t),

@@ -3,7 +3,7 @@
 import { ErroDaFonte, avisar, h, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
 import { DO_NEON, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
-import { adicionar, estado, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
+import { adicionar, estado, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
@@ -146,6 +146,30 @@ function botaoDaLista(t, { escrito = false } = {}) {
   return { el: botao, atualizar };
 }
 
+/** Na ficha e no sorteio: põe na lista, ou tira dela. `destaque` é para onde este é o botão principal. */
+export function botaoQuero(t, { destaque = false } = {}) {
+  const item = naLista(t);
+  const quer = item?.estado === "quero";
+  const viu = item?.estado === "visto";
+  const aoTocar = () => {
+    if (quer) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
+    else avisar(viu ? `${t.titulo} voltou para a lista.` : `${t.titulo} entrou na lista.`, ["Desfazer", adicionar(t)]);
+  };
+  return h("button", { type: "button", class: quer ? "botao aceso" : destaque && !viu ? "botao forte" : "botao", "aria-pressed": String(quer), onclick: aoTocar },
+    icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : "Quero ver");
+}
+
+/** Na ficha e no sorteio: manda para Já vi, ou traz de volta. */
+export function botaoJaVi(t) {
+  const item = naLista(t);
+  const viu = item?.estado === "visto";
+  const aoTocar = () => {
+    if (viu) avisar(`${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
+    else avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(t)]);
+  };
+  return h("button", { type: "button", class: viu ? "botao aceso" : "botao", "aria-pressed": String(viu), onclick: aoTocar }, icone(viu ? "feito" : "olho"), "Já vi");
+}
+
 /** A caixinha do catálogo: abre a ficha, e a etiqueta da beirada põe na lista sem sair da tela. */
 export function cartaoDoCatalogo(t) {
   lembrar(t);
@@ -266,7 +290,9 @@ const caixinhaVazia = () => h("span", null, h("span", { class: "caixinha" }, h("
 /** As caixinhas apagadas que seguram o lugar enquanto as de verdade chegam, na estante ou numa prateleira só. */
 export const caixinhasVazias = (quantas, classe = "grade") => h("div", { class: `${classe} esperando`, "aria-hidden": "true" }, Array.from({ length: quantas }, caixinhaVazia));
 
-/** Um seletor do próprio celular; aceso quando está filtrando. `opcoes` é [[valor, nome], ...]. */
+const opcao = ([valor, nome]) => h("option", { value: valor }, nome);
+
+/** Um seletor do próprio celular; aceso quando está filtrando. `opcoes` é [[valor, nome], ...], com {grupo, opcoes} no meio para as que andam juntas. */
 export function seletor({ rotulo, opcoes, valor = "", aoMudar }) {
   const campo = h("select", { "aria-label": rotulo, onchange: () => {
     marcar();
@@ -274,10 +300,13 @@ export function seletor({ rotulo, opcoes, valor = "", aoMudar }) {
   } });
   const el = h("span", { class: "seletor" }, campo);
   const marcar = () => el.classList.toggle("aceso", campo.selectedIndex > 0);
+  let oferecidas = "";
   const oferecer = (novas, escolhido = campo.value) => {
-    const iguais = campo.options.length === novas.length && novas.every(([v, n], i) => campo.options[i].value === v && campo.options[i].text === n);
-    if (!iguais) campo.replaceChildren(...novas.map(([v, nome]) => h("option", { value: v }, nome)));
-    campo.value = novas.some(([v]) => v === escolhido) ? escolhido : novas[0][0];
+    const quais = JSON.stringify(novas);
+    // Trocar as opções fecharia o seletor que a pessoa está com ele aberto: só quando mudam de verdade.
+    if (quais !== oferecidas) campo.replaceChildren(...novas.filter((o) => !o.grupo || o.opcoes.length).map((o) => (o.grupo ? h("optgroup", { label: o.grupo }, o.opcoes.map(opcao)) : opcao(o))));
+    oferecidas = quais;
+    campo.value = [...campo.options].some((o) => o.value === escolhido) ? escolhido : campo.options[0].value;
     marcar();
     return campo.value;
   };

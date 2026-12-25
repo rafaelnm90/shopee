@@ -83,8 +83,9 @@ export async function escolherStreamings({ pagina, botao }, assina) {
 }
 
 /**
- * O que atrapalha quem usa no dedo, em qualquer tela: página que rola para o lado, letra miúda, botão pequeno demais e
- * botão tampado pela barra de baixo com a tela rolada até o fim. O aviso do rodapé não conta: ele some no toque seguinte.
+ * O que atrapalha quem usa no dedo, em qualquer tela: página que rola para o lado, letra miúda, texto cortado no seletor,
+ * botão pequeno demais e botão tampado pela barra de baixo com a tela rolada até o fim. O aviso do rodapé não conta: ele
+ * some no toque seguinte.
  */
 export async function fiscalizar(pagina, nome) {
   const queixas = await pagina.evaluate(() => {
@@ -107,6 +108,15 @@ export async function fiscalizar(pagina, nome) {
       const { width, height } = el.getBoundingClientRect();
       if (width < 43.9 || height < 43.9) achadas.add(`alvo de ${Math.round(width)}x${Math.round(height)}: ${quem(el)}`);
       if (el.matches("input, select, textarea") && parseFloat(getComputedStyle(el).fontSize) < 16) achadas.add(`campo que faz o celular dar zoom: ${quem(el)}`);
+    }
+    for (const el of tocaveis.filter((el) => el.matches("select"))) {
+      const estilo = getComputedStyle(el);
+      const regua = Object.assign(document.createElement("span"), { textContent: el.selectedOptions[0]?.text });
+      Object.assign(regua.style, { position: "absolute", whiteSpace: "nowrap", font: estilo.font, fontStretch: estilo.fontStretch, letterSpacing: estilo.letterSpacing });
+      document.body.append(regua);
+      const cabe = el.clientWidth - parseFloat(estilo.paddingLeft) - parseFloat(estilo.paddingRight);
+      if (regua.getBoundingClientRect().width > cabe + 0.5) achadas.add(`texto cortado no seletor: ${regua.textContent} (${Math.round(regua.getBoundingClientRect().width)} em ${Math.round(cabe)})`);
+      regua.remove();
     }
     const antes = rolo.scrollTop;
     rolo.scrollTop = 1e6;

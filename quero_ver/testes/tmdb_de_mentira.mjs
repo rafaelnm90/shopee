@@ -35,6 +35,9 @@ const TITULOS = [
   [240411, "tv", "Dan Da Dan", "ダンダダン", "2024-10-04", [16, 35, 10765], 2, 8.6, [8, 283], [], "16"],
 ];
 
+/** As marcas que o TMDB dá à obra, por título: o terror e o suspense das séries só vêm por aqui. */
+const PALAVRAS = { 70523: [{ id: 316362, name: "thriller" }, { id: 4379, name: "time travel" }], 95396: [{ id: 288394, name: "suspense" }] };
+
 /** Só aparecem na busca, para não mudar a ordem dos catálogos. */
 const SO_NA_BUSCA = [
   [603, "movie", "Matrix", "The Matrix", "1999-03-31", [28, 878], 136, 8.2, [1899], [2], "14"],
@@ -46,8 +49,11 @@ const SO_NA_BUSCA = [
   [900002, "movie", "O Farol Sumido", "O Farol Sumido", "2020-02-10", [18], 100, 7.0, [1899], [], "12"],
 ];
 
-/** As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. */
-const COLECOES = { 726871: [693134, 438631], 2344: [605, 603, 624860, 604] };
+/**
+ * As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. A cópia da Duna: Parte
+ * Dois do ACERVO também leva à Duna: são duas continuações do mesmo filme no mesmo catálogo.
+ */
+const COLECOES = { 726871: [693134, 438631], 726872: [10_693134, 438631], 2344: [605, 603, 624860, 604] };
 const POR_VIR = { id: 9, title: "Uma parte que ainda não estreou", release_date: "2099-01-01", genre_ids: [] };
 
 /** O item do Wikidata de cada título é o número do TMDB com um Q na frente. */
@@ -106,13 +112,19 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   }
   if (/^watch\/providers\/(movie|tv)$/.test(caminho)) return [200, { results: Object.keys(PROVEDORES).map((id) => provedor(Number(id))) }];
   if ((casa = caminho.match(/^discover\/(movie|tv)$/))) {
-    const quais = (p.get("with_watch_providers") || "").split("|").filter(Boolean).map(Number);
-    const generos = (p.get("with_genres") || "").split("|").filter(Boolean).map(Number);
-    const todos = ACERVO.filter((t) => t[1] === casa[1] && (!quais.length || t[8].some((s) => quais.includes(s))) && (!generos.length || t[5].some((g) => generos.includes(g))) && t[7] >= Number(p.get("vote_average.gte") || 0));
-    const campo = { "vote_average.desc": 7, "popularity.desc": null }[p.get("sort_by")];
-    if (campo) todos.sort((a, b) => b[campo] - a[campo]);
+    const numeros = (nome) => (p.get(nome) || "").split("|").filter(Boolean).map(Number);
+    const algum = (nome, tem) => !numeros(nome).length || numeros(nome).some((n) => tem.includes(n));
+    const entre = (nome, valor) => valor >= (p.get(`${nome}.gte`) || valor) && valor <= (p.get(`${nome}.lte`) || valor);
+    const todos = ACERVO.filter((t) => t[1] === casa[1] && algum("with_watch_providers", t[8]) && algum("with_genres", t[5])
+      && algum("with_keywords", (PALAVRAS[t[0] % 10_000_000] || []).map((k) => k.id))
+      && entre(casa[1] === "movie" ? "primary_release_date" : "first_air_date", t[4])
+      && t[7] >= Number(p.get("vote_average.gte") || 0)
+      && (!p.get("with_runtime.lte") || (casa[1] === "movie" ? t[6] : 50) <= Number(p.get("with_runtime.lte"))));
+    if (p.get("sort_by") === "vote_average.desc") todos.sort((a, b) => b[7] - a[7]);
+    if (p.get("sort_by") === "popularity.asc") todos.reverse();
     const pagina = Number(p.get("page") || 1);
-    return [200, { page: pagina, total_pages: Math.ceil(todos.length / 20), results: todos.slice((pagina - 1) * 20, pagina * 20).map(resumo) }];
+    if (pagina > 500) return [400, { status_code: 22 }];
+    return [200, { page: pagina, total_pages: Math.ceil(todos.length / 20), total_results: todos.length, results: todos.slice((pagina - 1) * 20, pagina * 20).map(resumo) }];
   }
   if ((casa = caminho.match(/^(movie|tv)\/(\d+)\/watch\/providers$/))) {
     const t = achar(casa[1], casa[2]);
@@ -138,7 +150,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }] } }
-        : { number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], last_episode_to_air: { runtime: 52 }, status: "Ended", content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
+        : { number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], last_episode_to_air: { runtime: 74 }, "season/1/episode/2": { runtime: 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: "Ended", content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },
       videos: { results: [{ site: "YouTube", type: "Trailer", key: "n9xhJrPXop4", iso_639_1: "en", official: true }, { site: "YouTube", type: "Trailer", key: "8g18jFHCLXk", iso_639_1: "pt" }] },
       "watch/providers": onde(t),

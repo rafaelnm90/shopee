@@ -36,6 +36,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   escolhido, com o que está nos outros logo embaixo.
 - 25/12/2026: "Pode colocar na Cloudflare, na conta grátis separada", depois de perguntar se o app não ocuparia o espaço de
   outro projeto dele. Cada conta da Cloudflare tem os próprios limites, então um não encosta no outro.
+- 25/12/2026: "poder aleatorizar também, além dos selecionados, [...] filmes ou séries de um aplicativo inteiro. Sendo que
+  eu posso escolher o gênero do filme ou série, se eu quero ver apenas filme ou apenas série, e o ano de lançamento [...] e
+  em qual aplicativo". Por isso o sorteio tem o Dos streamings, que tira do catálogo inteiro: sem escolher uma nota, sai
+  qualquer título, e não só os bem avaliados. Só não sai o que já está na lista ou em Já vi.
 
 ## Onde fica cada coisa
 
@@ -53,7 +57,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
     frente e o onde depois; o que a pessoa pôs na lista antes do onde chegar, o `nucleo.js` pergunta depois.
   - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras e as sugestões
     (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
-  - `pecas.js`, `capa.js` e `streamings.js`: o que as telas dividem, como o letreiro, a prateleira e a caixinha.
+  - `pecas.js`, `capa.js`, `streamings.js` e `trilho.js`: o que as telas dividem, como o letreiro, a prateleira, a caixinha
+    e a fila dos streamings.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a pasta da versão do Claude e os ícones.

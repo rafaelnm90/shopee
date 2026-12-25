@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ErroDaFonte } from "../publico/js/base.js";
 import { fichasProntas, fonteClaude, juntarOnde, tituloDoClaude } from "../publico/js/claude.js";
-import { GENEROS, nomesDosGeneros, numerosDoGenero } from "../publico/js/generos.js";
+import { GENEROS, generosDe, generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "../publico/js/generos.js";
 import { conferidas, paginaConferida } from "../publico/js/paginas.js";
 import { SERVICOS, caminhoNoServico, dadosDoServico, doServico, exemploDaPagina, noServico, paginaNoServico, semRepetir, servicoPeloNome } from "../publico/js/servicos.js";
 import { fonteTmdb, ondeNoBrasil } from "../publico/js/tmdb.js";
@@ -121,9 +121,16 @@ test("toda página conferida é do streaming dela e abre pelo ano com qualquer u
   }
 });
 
-test("cada gênero do app tem número no TMDB, e cada número volta com o nome dele", () => {
-  for (const g of GENEROS) for (const tipo of ["filme", "serie"]) for (const numero of numerosDoGenero(g.nome, tipo) || []) assert.ok(nomesDosGeneros([numero]).includes(g.nome), `${g.nome} ${numero}`);
-  assert.equal(numerosDoGenero("Romance", "serie"), null);
+test("cada gênero do app tem número ou palavra no TMDB, e cada um deles volta com o nome dele", () => {
+  for (const g of GENEROS) {
+    for (const tipo of ["filme", "serie"]) for (const numero of g[tipo]) assert.ok(nomesDosGeneros([numero]).includes(g.nome), `${g.nome} ${numero}`);
+    for (const id of g.palavras || []) assert.deepEqual(generosPelasPalavras([{ id }]), [g.nome]);
+    assert.ok(["filme", "serie"].some((tipo) => pedidoDoGenero(g.nome, tipo)), g.nome);
+  }
+  assert.deepEqual(pedidoDoGenero("Ação", "filme"), { with_genres: "28" });
+  assert.deepEqual(pedidoDoGenero("Romance", "serie"), { with_keywords: "9840" }, "o TMDB só tem o gênero romance em filme");
+  assert.equal(pedidoDoGenero("Reality", "filme"), null);
+  assert.ok(generosDe("serie").includes("Terror") && !generosDe("filme").includes("Reality") && generosDe("").includes("Reality"));
 });
 
 test("a busca do TMDB traz filme e série, sem pessoas, uma página por vez", async () => {
@@ -151,7 +158,8 @@ test("a ficha do TMDB: tempo, classificação do Brasil, trailer em português, 
   assert.deepEqual(filme.onde.aluguel.map((s) => s.s), ["apple", "google", "prime"]);
   assert.ok(filme.parecidos.length > 3);
   const serie = await fonte.detalhar({ id: "serie-76331" });
-  assert.deepEqual([serie.temporadas, serie.duracao, serie.terminou, serie.direcao], [4, 52, true, ["Denis Villeneuve"]]);
+  assert.deepEqual([serie.temporadas, serie.duracao, serie.terminou, serie.direcao], [4, 52, true, ["Denis Villeneuve"]], "a duração é a de um episódio comum, e não a do último");
+  assert.ok((await fonte.detalhar({ id: "serie-70523" })).generos.includes("Suspense"), "o gênero que a série só tem pela palavra");
   await assert.rejects(fonte.detalhar({ id: "filme-1" }), { motivo: "sumiu" });
   await assert.rejects(fonte.detalhar({ id: "manual-x" }), { motivo: "sumiu" });
 });
@@ -215,16 +223,58 @@ test("o catálogo pede pelos números de todos os nomes do streaming e mistura f
   assert.equal(filmes.watch_region, "BR");
   assert.ok(itens.some((t) => t.tipo === "filme") && itens.some((t) => t.tipo === "serie"));
   assert.equal(temMais, true);
-  assert.deepEqual((await fonte.catalogo({ ids: ["netflix"], tipo: "serie", genero: "Romance" })).itens, [], "série não tem romance no TMDB");
+  assert.equal((await fonte.catalogo({ ids: ["netflix"], tipo: "serie", genero: "Suspense" })).itens[0].titulo, "Dark");
+  assert.deepEqual((await fonte.catalogo({ ids: ["netflix"], tipo: "filme", genero: "Reality" })).itens, []);
   assert.deepEqual((await fonte.catalogo({ ids: ["x-nao-existe"], tipo: "filme" })).itens, []);
 });
 
-test("o sorteio dos catálogos só traz os bem avaliados dos streamings pedidos", async () => {
+test("o sorteio de um streaming conta o catálogo inteiro, e todo título dele pode sair", async () => {
   const { fonte, pedidos } = doTmdb();
-  const itens = await fonte.aoAcaso({ ids: ["netflix"], tipo: "filme" }, { sorte: () => 0.99 });
-  assert.ok(itens.length && itens.every((t) => t.nota >= 6.8));
-  assert.ok(pedidos.some((x) => x.p["vote_average.gte"] === "6.8"));
-  assert.deepEqual(await fonte.aoAcaso({ ids: ["netflix"], tipo: "serie", genero: "Música" }), []);
+  const catalogo = await fonte.catalogoInteiro({ ids: ["netflix"] });
+  assert.equal(catalogo.total, 56);
+  assert.ok(["filme", "serie"].every((tipo) => catalogo.itens.some((t) => t.tipo === tipo)));
+  const sairam = new Set();
+  for (let numero = 0; numero < 56; numero++) {
+    const pagina = await catalogo.aoAcaso({ sorte: () => (numero + 0.5) / 56 });
+    assert.ok(pagina.length === 20 || pagina.length === 8);
+    // Dos 28 de cada tipo, os 20 primeiros estão numa página, e os 8 últimos, na outra.
+    assert.equal(pagina.length, numero % 28 < 20 ? 20 : 8);
+    assert.ok(pagina.every((t) => t.tipo === (numero < 28 ? "filme" : "serie")));
+    for (const t of pagina) sairam.add(t.id);
+  }
+  assert.equal(sairam.size, 56);
+  assert.ok(pedidos.every((x) => !x.p["vote_average.gte"]), "sem pedir nota, vale qualquer uma");
+  assert.equal((await fonte.catalogoInteiro({ ids: ["netflix"], tipo: "serie" })).total, 28);
+});
+
+test("os filtros do sorteio vão no pedido do catálogo: o gênero, os anos, o tempo e a nota", async () => {
+  const { fonte, pedidos } = doTmdb();
+  const nomes = async (escolha) => [...new Set((await fonte.catalogoInteiro({ ids: ["netflix"], ...escolha })).itens.map((t) => t.titulo.replace(/ \d$/, "")))].sort();
+  assert.deepEqual(await nomes({ anos: "2000-2009" }), ["A Viagem de Chihiro", "Breaking Bad: A Química do Mal", "Cidade de Deus"]);
+  assert.deepEqual(await nomes({ anos: "2024-2024", tipo: "filme" }), ["Duna: Parte Dois", "Robô Selvagem"]);
+  assert.deepEqual(await nomes({ genero: "Crime", anos: "2000-2009", tipo: "filme" }), ["Cidade de Deus"]);
+  assert.deepEqual(await nomes({ tipo: "filme", ate: 130, nota: 8.4 }), ["A Viagem de Chihiro", "Cidade de Deus"]);
+  assert.deepEqual(await nomes({ anos: "1-1969" }), []);
+  const { p } = pedidos.at(-2);
+  assert.deepEqual([p["primary_release_date.gte"], p["primary_release_date.lte"]], ["0001-01-01", "1969-12-31"]);
+  assert.deepEqual(await (await fonte.catalogoInteiro({ ids: ["netflix"], anos: "1-1969" })).aoAcaso(), []);
+});
+
+test("o catálogo maior do que o TMDB mostra: o fim dele vem pela ordem contrária", async () => {
+  const perguntas = [];
+  const fonte = fonteTmdb({ perguntar: async (caminho, params) => {
+    if (caminho.startsWith("watch")) return { results: [{ provider_id: 119, provider_name: "Amazon Prime Video" }] };
+    perguntas.push(params);
+    return { results: [{ id: params.page, title: "x" }], total_pages: 507, total_results: 10_129 };
+  } });
+  const catalogo = await fonte.catalogoInteiro({ ids: ["prime"], tipo: "filme" });
+  const onde = async (numero) => {
+    await catalogo.aoAcaso({ sorte: () => (numero + 0.5) / 10_129 });
+    return [perguntas.at(-1).page, perguntas.at(-1).sort_by];
+  };
+  assert.deepEqual(await onde(9_999), [500, "popularity.desc"]);
+  assert.deepEqual(await onde(10_000), [7, "popularity.asc"]);
+  assert.deepEqual(await onde(10_128), [1, "popularity.asc"]);
 });
 
 test("as sugestões do TMDB: as mais recomendadas, com as dos streamings da pessoa na frente e sem o que ela já tem", async () => {

@@ -5,8 +5,8 @@
  */
 
 import { ErroDaFonte, esperar, hoje } from "./base.js";
-import { ondeVer } from "./filtros.js";
-import { nomesDosGeneros, numerosDoGenero } from "./generos.js";
+import { anosDe, ondeVer } from "./filtros.js";
+import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { pedirAoServidor } from "./servidor.js";
 import { SERVICOS, paginaNoServico, semRepetir, servicoPeloNome } from "./servicos.js";
 
@@ -18,6 +18,15 @@ const CAMINHO = { filme: "movie", serie: "tv" };
 const PALPITEIROS = 6;
 const PALPITES = 20;
 const SEQUENCIAS_POR_VEZ = 20;
+
+const POR_PAGINA = 20;
+/** O TMDB não mostra mais que isto de um catálogo, em qualquer ordem. */
+const ATE_ONDE_MOSTRA = 500 * POR_PAGINA;
+/** Com menos votos que isto, a nota é a opinião de meia dúzia: não serve para quem pede uma nota mínima. */
+const VOTOS_QUE_VALEM = 20;
+
+/** Um episódio comum de uma série, na mesma pergunta da ficha. */
+const UM_COMUM = "season/1/episode/2";
 
 const WIKIDATA = "https://query.wikidata.org/sparql";
 /** O número de um título em cada streaming: a propriedade do Wikidata que o guarda e a página que ele vira. */
@@ -85,15 +94,25 @@ function trailer(videos) {
   return doYoutube.sort((a, b) => peso(b) - peso(a))[0]?.key || null;
 }
 
+/** O que só a série tem. */
+function daSerie(item, generos) {
+  return {
+    // O último episódio costuma ser mais comprido: o segundo diz melhor quanto dura um comum.
+    duracao: item.episode_run_time?.[0] || item[UM_COMUM]?.runtime || item.last_episode_to_air?.runtime || null,
+    temporadas: item.number_of_seasons || null,
+    episodios: item.number_of_episodes || null,
+    terminou: ["Ended", "Canceled"].includes(item.status),
+    generos: [...new Set([...generos, ...generosPelasPalavras(item.keywords?.results)])],
+  };
+}
+
 /** A ficha completa, a partir da resposta com tudo junto (append_to_response). */
 function fichaDoItem(item, tipo) {
   const equipe = item.credits?.crew || [];
+  const resumo = resumoDoItem(item, tipo);
   return {
-    ...resumoDoItem(item, tipo),
-    duracao: tipo === "filme" ? item.runtime || null : item.episode_run_time?.[0] || item.last_episode_to_air?.runtime || null,
-    temporadas: tipo === "serie" ? item.number_of_seasons || null : null,
-    episodios: tipo === "serie" ? item.number_of_episodes || null : null,
-    terminou: tipo === "serie" ? ["Ended", "Canceled"].includes(item.status) : null,
+    ...resumo,
+    ...(tipo === "serie" ? daSerie(item, resumo.generos) : { duracao: item.runtime || null }),
     classificacao: classificacao(item, tipo),
     direcao: tipo === "filme" ? nomes(equipe.filter((p) => p.job === "Director"), 3) : nomes(item.created_by, 3),
     elenco: nomes(item.credits?.cast, 8),
@@ -107,6 +126,7 @@ function fichaDoItem(item, tipo) {
 
 const ORDENS = {
   alta: { filme: "popularity.desc", serie: "popularity.desc" },
+  baixa: { filme: "popularity.asc", serie: "popularity.asc" },
   nota: { filme: "vote_average.desc", serie: "vote_average.desc" },
   novos: { filme: "primary_release_date.desc", serie: "first_air_date.desc" },
 };
@@ -177,10 +197,10 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
 
   /** Uma página do catálogo de um lado (filme ou série). `servicos` são os ids do app; vazio é qualquer lugar. */
   async function paginaDoCatalogo(tipo, { ids, genero, ordem, pagina, extra }, sinal) {
-    const generos = genero ? numerosDoGenero(genero, tipo) : null;
-    if (genero && !generos) return { itens: [], paginas: 0 };
+    const doGenero = genero ? pedidoDoGenero(genero, tipo) : {};
+    if (!doGenero) return { itens: [], paginas: 0, total: 0 };
     const numeros = ids.length ? (await servicos()).filter((s) => ids.includes(s.s)).flatMap((s) => s.numeros) : [];
-    if (ids.length && !numeros.length) return { itens: [], paginas: 0 };
+    if (ids.length && !numeros.length) return { itens: [], paginas: 0, total: 0 };
     const estreia = tipo === "filme" ? "primary_release_date.lte" : "first_air_date.lte";
     const resposta = await pedir(`discover/${CAMINHO[tipo]}`, {
       language: LINGUA,
@@ -188,7 +208,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       watch_region: PAIS,
       with_watch_providers: numeros.join("|"),
       with_watch_monetization_types: "flatrate|free|ads",
-      with_genres: generos?.join("|"),
+      ...doGenero,
       // Sem gênero escolhido, os programas de entrevista e os jornais ficam de fora: tomavam a frente das séries.
       without_genres: tipo === "serie" && !genero ? "10763,10767" : null,
       sort_by: ORDENS[ordem][tipo],
@@ -197,7 +217,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       page: pagina,
       ...extra,
     }, sinal);
-    return { itens: (resposta.results || []).map((i) => resumoDoItem(i, tipo)), paginas: Math.min(500, resposta.total_pages || 0) };
+    return { itens: (resposta.results || []).map((i) => resumoDoItem(i, tipo)), paginas: Math.min(500, resposta.total_pages || 0), total: resposta.total_results || 0 };
   }
 
   /** Filmes e séries juntos numa lista só, na mesma ordem que cada lado pediu. */
@@ -205,6 +225,17 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     const criterio = { alta: (t) => t.popularidade, nota: (t) => t.nota || 0, novos: (t) => t.estreia };
     const valor = criterio[ordem];
     return lados.flat().sort((a, b) => (valor(b) > valor(a) ? 1 : valor(b) < valor(a) ? -1 : 0));
+  }
+
+  /** Uma página do catálogo com as escolhas do sorteio: {ids, tipo, genero, anos, ate, nota}, como no `filtrar` da lista. */
+  function paginaDoSorteio(tipo, { ids = [], genero, anos, ate, nota }, { pagina = 1, ordem = "alta" }, sinal) {
+    const estreia = tipo === "filme" ? "primary_release_date" : "first_air_date";
+    const [de, fim] = anosDe(anos);
+    return paginaDoCatalogo(tipo, { ids, genero, ordem, pagina, extra: {
+      ...(anos && { [`${estreia}.gte`]: `${String(de).padStart(4, "0")}-01-01`, [`${estreia}.lte`]: `${fim}-12-31` }),
+      ...(ate && { "with_runtime.gte": 1, "with_runtime.lte": ate }),
+      ...(nota && { "vote_average.gte": nota, "vote_count.gte": VOTOS_QUE_VALEM }),
+    } }, sinal);
   }
 
   return {
@@ -233,7 +264,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       if (!CAMINHO[tipo] || !/^\d+$/.test(numero || "")) throw new ErroDaFonte("sumiu");
       const item = await pedir(`${CAMINHO[tipo]}/${numero}`, {
         language: LINGUA,
-        append_to_response: `watch/providers,videos,credits,recommendations,external_ids,${tipo === "filme" ? "release_dates" : "content_ratings"}`,
+        append_to_response: `watch/providers,videos,credits,recommendations,external_ids,${tipo === "filme" ? "release_dates" : `content_ratings,keywords,${UM_COMUM}`}`,
         include_video_language: "pt,en",
       }, sinal);
       const ficha = fichaDoItem(item, tipo);
@@ -303,18 +334,30 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       return [...palpites.filter(nosMeus), ...palpites.filter((t) => !nosMeus(t))];
     },
 
-    /** Um título bom ao acaso dos catálogos, para quando a lista da pessoa não ajuda. */
-    async aoAcaso({ ids = [], tipo = "tudo", genero = null }, { sinal, sorte = Math.random } = {}) {
-      const lados = tipo === "tudo" ? (sorte() < 0.6 ? ["filme", "serie"] : ["serie", "filme"]) : [tipo];
-      for (const lado of lados) {
-        const pedido = { ids, genero, ordem: "alta", extra: { "vote_average.gte": 6.8, "vote_count.gte": 150 } };
-        const primeira = await paginaDoCatalogo(lado, { ...pedido, pagina: 1 }, sinal);
-        if (!primeira.itens.length) continue;
-        const pagina = 1 + Math.floor(sorte() * Math.min(primeira.paginas, 15));
-        const itens = pagina === 1 ? primeira.itens : (await paginaDoCatalogo(lado, { ...pedido, pagina }, sinal)).itens;
-        return itens.length ? itens : primeira.itens;
-      }
-      return [];
+    /**
+     * O catálogo inteiro com as escolhas do sorteio: quantos títulos tem, os mais vistos deles e `aoAcaso()`, que tira uma
+     * página. Todo título tem a mesma chance: a página sai pelo número de um deles, contados os filmes e as séries juntos.
+     */
+    async catalogoInteiro(escolha, { sinal } = {}) {
+      const lados = await Promise.all((escolha.tipo ? [escolha.tipo] : ["filme", "serie"]).map(async (tipo) => ({ tipo, ...(await paginaDoSorteio(tipo, escolha, {}, sinal)) })));
+      const total = lados.reduce((soma, lado) => soma + lado.total, 0);
+      return {
+        total,
+        itens: intercalar("alta", ...lados.map((lado) => lado.itens)),
+        async aoAcaso({ sinal: agora, sorte = Math.random } = {}) {
+          let numero = Math.floor(sorte() * total);
+          let lado = lados[0];
+          if (numero >= lado.total && lados.length > 1) {
+            numero -= lado.total;
+            lado = lados[1];
+          }
+          // O fim de um catálogo grande demais para o TMDB mostrar inteiro vem pela ordem contrária.
+          const doFim = numero >= ATE_ONDE_MOSTRA;
+          const pagina = 1 + Math.floor((doFim ? lado.total - 1 - numero : numero) / POR_PAGINA);
+          if (pagina === 1 && !doFim) return lado.itens;
+          return (await paginaDoSorteio(lado.tipo, escolha, { pagina, ordem: doFim ? "baixa" : "alta" }, agora)).itens;
+        },
+      };
     },
   };
 }

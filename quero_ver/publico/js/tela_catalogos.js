@@ -7,30 +7,33 @@
 import { ErroDaFonte, h, normalizar, plural, quando } from "./base.js";
 import { criarBusca } from "./busca.js";
 import { jaAchados } from "./filtros.js";
-import { GENEROS } from "./generos.js";
+import { generosDe } from "./generos.js";
 import { estado, lista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDoCatalogo, explicar, grade, letreiro, nomeDoRecorte, recado, segmentos, seletor, semFonte } from "./pecas.js";
-import { SERVICOS, dadosDoServico, doServico, noServico } from "./servicos.js";
 import { semOsDe } from "./titulo.js";
+import { criarTrilho } from "./trilho.js";
 
 const ORDENS = [["alta", "Em alta"], ["nota", "Melhor nota"], ["novos", "Mais novos"]];
-/** Os streamings que ficam no trilho; os outros, dezenas deles, vão no seletor do fim. */
-const NO_TRILHO = 10;
 const LIMITE_DO_GUARDADO = 240;
 
 export function criarTelaCatalogos() {
   // Uma linha só: o letreiro não muda de altura quando a pessoa passa de um streaming para outro.
   const topo = letreiro({ maximo: 1 });
-  const filtro = { servico: "", tipo: "tudo", genero: "", ordem: "alta" };
-  /** Enquanto a pessoa não toca num streaming, valem os que ela assina. */
-  let escolheu = false;
-  const trilho = h("div", { class: "trilho servicos", role: "group", "aria-label": "Streaming" });
+  const filtro = { tipo: "tudo", genero: "", ordem: "alta" };
+  const trilho = criarTrilho({
+    aoEscolher() {
+      busca.aoTrocarEscopo();
+      // Com a lupa aberta, o catálogo do outro streaming espera ela fechar.
+      if (!busca.aberta()) recomecar();
+    },
+    aoSaber() {
+      busca.aoTrocarEscopo();
+      desenharTopo();
+    },
+  });
   const grid = grade(cartaoDoCatalogo, { rotulo: "Títulos do catálogo" });
   const pe = h("div", { class: "pe-do-catalogo" });
 
-  /** Os streamings que a fonte conhece, na ordem dela; até ela responder, os da lista do app. */
-  let servicos = SERVICOS.map((s) => ({ s: s.id, nome: s.nome }));
-  let pediuServicos = false;
   let vez = 0;
   let pedido = null;
   let carregando = false;
@@ -47,27 +50,22 @@ export function criarTelaCatalogos() {
 
   const mudar = (campo) => (valor) => {
     filtro[campo] = valor;
+    oferecerGeneros();
     recomecar();
   };
   const tipo = segmentos({ rotulo: "Tipo", opcoes: [["tudo", "Tudo"], ["filme", "Filmes"], ["serie", "Séries"]], valor: "tudo", aoMudar: mudar("tipo") });
   const genero = seletor({ rotulo: "Gênero", opcoes: [["", "Qualquer gênero"]], aoMudar: mudar("genero") });
   const ordem = seletor({ rotulo: "Ordem", opcoes: ORDENS, valor: "alta", aoMudar: mudar("ordem") });
-  const outros = seletor({ rotulo: "Outros streamings", opcoes: [["", "Outros"]], aoMudar: (id) => id && escolher(id) });
   const filtros = h("div", { class: "trilho filtros" }, tipo.el, genero.el, ordem.el);
+  const oferecerGeneros = () => (filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...generosDe(filtro.tipo).map((g) => [g, g])], filtro.genero));
+  oferecerGeneros();
 
-  const nomeDo = (id) => servicos.find((s) => s.s === id)?.nome || dadosDoServico(id, estado.ajustes.nomes?.[id]).nome;
-  const meus = () => estado.ajustes.meus;
-  const idsPedidos = () => (filtro.servico === "meus" ? meus() : [filtro.servico]);
   /** Tudo o que decide o que está na tela: mudou, o catálogo começa de novo. */
-  const escolha = () => [estado.procurandoFonte, estado.fonte?.nome, filtro.servico, filtro.tipo, filtro.genero, filtro.ordem, ...meus()].join("|");
+  const escolha = () => [estado.procurandoFonte, estado.fonte?.nome, trilho.qual(), filtro.tipo, filtro.genero, filtro.ordem, ...estado.ajustes.meus].join("|");
 
   const busca = criarBusca({
     nome: "catalogos",
-    escopo: () => ({
-      ids: idsPedidos(),
-      nomes: idsPedidos().map(nomeDo),
-      em: filtro.servico === "meus" ? "nos seus streamings" : noServico(filtro.servico, nomeDo(filtro.servico)),
-    }),
+    escopo: () => ({ ids: trilho.ids(), nomes: trilho.ids().map(trilho.nomeDo), em: trilho.em() }),
     // Os streamings continuam à vista: tocar em outro mostra o que há com esse nome nele.
     aoAbrir(aberta) {
       for (const parte of [topo.el, filtros, grid.el, pe]) parte.hidden = aberta;
@@ -75,51 +73,10 @@ export function criarTelaCatalogos() {
     },
   });
   const el = h("section", { class: "tela", "aria-label": "Catálogos" },
-    topo.el, h("div", { class: "cabeceira" }, busca.formulario), trilho, busca.el, filtros, grid.el, pe);
-
-  function escolher(id) {
-    escolheu = true;
-    if (filtro.servico === id) return;
-    filtro.servico = id;
-    desenharServicos();
-    // Com a lupa aberta, o catálogo do outro streaming espera ela fechar.
-    if (!busca.aberta()) recomecar();
-  }
-
-  function desenharServicos() {
-    const doDono = meus();
-    if (!escolheu || (filtro.servico === "meus" && doDono.length < 2)) filtro.servico = doDono.length > 1 ? "meus" : doDono[0] || servicos[0].s;
-    const resto = servicos.map((s) => s.s).filter((s) => !doDono.includes(s));
-    const visiveis = [...doDono, ...resto.slice(0, Math.max(3, NO_TRILHO - doDono.length))];
-    const botao = (id, nome, cores) => h("button", {
-      type: "button", class: "placa-botao", "aria-pressed": String(filtro.servico === id), onclick: () => escolher(id),
-      estilo: { "--cor": cores.cor, "--tinta": cores.tinta },
-    }, nome);
-    trilho.replaceChildren(
-      ...(doDono.length > 1 ? [botao("meus", "Os meus", { cor: "var(--anil)", tinta: "#fff" })] : []),
-      ...visiveis.map((id) => botao(id, nomeDo(id), dadosDoServico(id))),
-      outros.el);
-    const nosOutros = resto.slice(Math.max(3, NO_TRILHO - doDono.length)).sort((a, b) => nomeDo(a).localeCompare(nomeDo(b), "pt-BR"));
-    outros.oferecer([["", "Outros"], ...nosOutros.map((id) => [id, nomeDo(id)])], filtro.servico);
-    outros.el.hidden = !nosOutros.length;
-    busca.aoTrocarEscopo();
-  }
+    topo.el, h("div", { class: "cabeceira" }, busca.formulario), trilho.el, busca.el, filtros, grid.el, pe);
 
   function desenharTopo() {
-    const nome = filtro.servico === "meus" ? "Meus streamings" : nomeDo(filtro.servico);
-    topo.escrever({ nome, baixo: [nomeDoRecorte(filtro.tipo), filtro.genero].filter(Boolean).join(" · ") });
-  }
-
-  async function pedirServicos() {
-    if (pediuServicos || !estado.fonte?.servicos) return;
-    pediuServicos = true;
-    try {
-      servicos = await estado.fonte.servicos();
-      desenharServicos();
-      desenharTopo();
-    } catch {
-      pediuServicos = false;
-    }
+    topo.escrever({ nome: trilho.nome(), baixo: [nomeDoRecorte(filtro.tipo), filtro.genero].filter(Boolean).join(" · ") });
   }
 
   function recomecar() {
@@ -146,7 +103,7 @@ export function criarTelaCatalogos() {
     pedido = new AbortController();
     desenharPe();
     try {
-      const resposta = await estado.fonte.catalogo({ ids: idsPedidos(), tipo: filtro.tipo, genero: filtro.genero || null, ordem: filtro.ordem, pagina: pagina + 1 }, { sinal: pedido.signal });
+      const resposta = await estado.fonte.catalogo({ ids: trilho.ids(), tipo: filtro.tipo, genero: filtro.genero || null, ordem: filtro.ordem, pagina: pagina + 1 }, { sinal: pedido.signal });
       if (minha !== vez) return;
       pagina++;
       itens = [...itens, ...resposta.itens];
@@ -163,7 +120,7 @@ export function criarTelaCatalogos() {
 
   /** Onde o catálogo montado pelo Claude fica guardado: um por escolha de streaming, tipo e gênero. */
   function chave() {
-    const quem = filtro.servico === "meus" ? `meus.${[...meus()].sort().join(".")}` : filtro.servico;
+    const quem = trilho.todosOsMeus() ? `meus.${[...trilho.ids()].sort().join(".")}` : trilho.qual();
     return [quem, filtro.tipo, normalizar(filtro.genero).replace(/ /g, "_") || "todos"].join("-").slice(0, 180);
   }
 
@@ -174,7 +131,7 @@ export function criarTelaCatalogos() {
     const guardados = await estado.guarda.lerCatalogos().catch(() => new Map());
     if (minha !== vez) return;
     carregando = false;
-    ({ daqui, deFora } = jaAchados(guardados, chave(), { ids: idsPedidos(), tipo: filtro.tipo, genero: filtro.genero }));
+    ({ daqui, deFora } = jaAchados(guardados, chave(), { ids: trilho.ids(), tipo: filtro.tipo, genero: filtro.genero }));
     itens = [...daqui, ...deFora];
     montadoEm = daqui.length ? guardados.get(chave()).em : null;
     grid.mostrar(itens);
@@ -194,7 +151,7 @@ export function criarTelaCatalogos() {
     desenharPe();
     try {
       const novos = await estado.fonte.catalogo({
-        servicos: idsPedidos().map(nomeDo), tipo: filtro.tipo, genero: filtro.genero || null,
+        servicos: trilho.ids().map(trilho.nomeDo), tipo: filtro.tipo, genero: filtro.genero || null,
         menos: [...antes, ...lista()].map((t) => t.titulo),
       }, {
         sinal: meu.signal,
@@ -231,9 +188,9 @@ export function criarTelaCatalogos() {
     if (erro) return [recado("", explicar(erro), erro.motivo === "chave" ? ["Abrir os ajustes", "#ajustes"] : ["Tentar de novo", carregar])];
     if (carregando) return itens.length ? [h("p", { class: "apoio" }, "Carregando mais…")] : [caixinhasVazias(12)];
     if (!itens.length) {
-      const quem = filtro.servico === "meus" ? "Os seus streamings não têm" : `${nomeDo(filtro.servico)} não tem`;
-      // Há streaming que o TMDB não acompanha: dizer que ele "não tem título" enganaria quem o assina.
-      if (!idsPedidos().some((id) => servicos.some((s) => s.s === id)))
+      const quem = trilho.todosOsMeus() ? "Os seus streamings não têm" : `${trilho.nome()} não tem`;
+      // Dizer que o streaming "não tem título" enganaria quem assina um que o TMDB não acompanha.
+      if (!trilho.acompanhado())
         return [recado(`${quem} catálogo aqui`, "O TMDB, de onde vêm os catálogos, não acompanha esse streaming. Os títulos dele você acha pelo nome, na lupa.")];
       return [recado("Nada por aqui", `${quem} título com esses filtros.`)];
     }
@@ -251,8 +208,7 @@ export function criarTelaCatalogos() {
     }
     const queda = erro && h("p", { class: "apoio", role: "status" }, explicar(erro));
     if (!itens.length) {
-      const quem = filtro.servico === "meus" ? "dos seus streamings" : doServico(filtro.servico, nomeDo(filtro.servico));
-      return [queda, recado("Este catálogo ainda não foi montado", `O Claude pesquisa na internet e traz até 20 títulos ${quem} por vez. Leva um ou dois minutos, usa o limite do seu plano e fica guardado.`, ["Montar o catálogo", () => montar()])].filter(Boolean);
+      return [queda, recado("Este catálogo ainda não foi montado", `O Claude pesquisa na internet e traz até 20 títulos ${trilho.de()} por vez. Leva um ou dois minutos, usa o limite do seu plano e fica guardado.`, ["Montar o catálogo", () => montar()])].filter(Boolean);
     }
     return [
       queda,
@@ -275,9 +231,8 @@ export function criarTelaCatalogos() {
 
   function entrar() {
     ordem.el.hidden = !estado.fonte?.automatica;
-    genero.oferecer([["", "Qualquer gênero"], ...GENEROS.map((g) => [g.nome, g.nome])]);
-    pedirServicos();
-    desenharServicos();
+    trilho.entrar();
+    busca.aoTrocarEscopo();
     if (busca.aberta()) busca.aoMudar();
     else if (escolha() !== mostrado || (!itens.length && !carregando)) recomecar();
   }

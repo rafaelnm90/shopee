@@ -21,22 +21,43 @@ const estaNosMeus = (t, meus) => ondeVer(t).some((s) => meus.includes(s.s));
 /** Onde está um achado da busca: "aqui" (num dos streamings `ids`), "outros", "fora" (só aluguel, ou em nenhum) ou "sem-saber". */
 export const lugarDo = (t, ids) => (estaNosMeus(t, ids) ? "aqui" : ondeVer(t).length ? "outros" : t.onde ? "fora" : "sem-saber");
 
+/** O primeiro e o último ano de uma escolha como "1990-1999"; sem escolha, qualquer um serve. */
+export const anosDe = (escolha) => (escolha ? escolha.split("-").map(Number) : [0, Infinity]);
+
 /**
- * `filtro`: {estado, tipo, genero, servico, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; o `ate` é o
- * tempo máximo em minutos (o do episódio, em série), e o título sem duração conhecida fica de fora dele.
+ * `filtro`: {estado, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos` é
+ * uma das escolhasDeAno; o `ate` é o tempo máximo em minutos (o do episódio, em série). O título sem ano ou sem duração
+ * conhecida fica de fora do filtro dele.
  */
 export function filtrar(titulos, filtro, meus = []) {
   const texto = normalizar(filtro.texto);
+  const [doAno, aoAno] = anosDe(filtro.anos);
   return titulos.filter((t) => {
     if (filtro.estado && t.estado !== filtro.estado) return false;
     if (filtro.tipo && filtro.tipo !== "tudo" && t.tipo !== filtro.tipo) return false;
     if (filtro.genero && !(t.generos || []).includes(filtro.genero)) return false;
     if (filtro.servico === "meus" && !estaNosMeus(t, meus)) return false;
     if (filtro.servico && filtro.servico !== "meus" && !ondeVer(t).some((s) => s.s === filtro.servico)) return false;
+    if (filtro.anos && !(t.ano >= doAno && t.ano <= aoAno)) return false;
     if (filtro.ate && !(t.duracao && t.duracao <= filtro.ate)) return false;
     if (texto && !normalizar(`${t.titulo} ${t.original || ""}`).includes(texto)) return false;
     return true;
   });
+}
+
+/**
+ * As escolhas do filtro de ano: as épocas e, depois, um ano só. `tem` são os anos que existem na lista, para só oferecer o
+ * que acha alguma coisa; sem ele, vêm todas.
+ */
+export function escolhasDeAno(tem = null, agora = new Date().getFullYear()) {
+  const existe = ([valor]) => {
+    const [de, ate] = anosDe(valor);
+    return !tem || tem.some((ano) => ano >= de && ano <= ate);
+  };
+  const decadas = Array.from({ length: Math.floor(agora / 10) - 196 }, (_, i) => Math.floor(agora / 10) * 10 - i * 10);
+  const epocas = [[`${agora - 1}-${agora}`, `De ${agora - 1} para cá`], ...decadas.map((d) => [`${d}-${d + 9}`, `Anos ${d < 2000 ? d - 1900 : d}`]), ["1-1969", "Antes de 1970"]];
+  const anos = Array.from({ length: agora - 1969 }, (_, i) => [`${agora - i}-${agora - i}`, String(agora - i)]);
+  return [["", "Qualquer ano"], { grupo: "Época", opcoes: epocas.filter(existe) }, { grupo: "Um ano só", opcoes: anos.filter(existe) }];
 }
 
 const porNome = (a, b) => a.titulo.localeCompare(b.titulo, "pt-BR", { sensitivity: "base", numeric: true });
@@ -57,7 +78,7 @@ export function contar(titulos) {
   return { filmes: titulos.length - series, series };
 }
 
-/** Os streamings e os gêneros que aparecem na lista, do mais comum ao mais raro, para os filtros só oferecerem o que existe. */
+/** Os streamings (do mais comum ao mais raro), os gêneros e os anos que aparecem na lista, para os filtros só oferecerem o que existe. */
 export function oQueTemNaLista(titulos) {
   const servicos = new Map();
   const generos = new Map();
@@ -68,6 +89,7 @@ export function oQueTemNaLista(titulos) {
   return {
     servicos: [...servicos.values()].sort((a, b) => b.quantos - a.quantos || a.nome.localeCompare(b.nome)),
     generos: [...generos].sort((a, b) => a[0].localeCompare(b[0], "pt-BR")).map(([nome]) => nome),
+    anos: [...new Set(titulos.map((t) => t.ano).filter(Boolean))],
   };
 }
 
