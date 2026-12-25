@@ -16,9 +16,7 @@ const { _android } = createRequire(import.meta.url)("playwright");
 const [, , CELULAR, TV, APK] = process.argv;
 const PORTA = 8787;
 const AJUDANTE = "quero.ver.ajudante";
-/** A parte da tela do Chrome em que um toque cai na página, sem a barra do endereço em cima nem as abas do app embaixo. */
-const ALTO = 330;
-const BAIXO = 1980;
+const PORTA_DO_CHROME = 9333;
 const comecou = Date.now();
 const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000)}s]`, ...o);
@@ -27,14 +25,14 @@ const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000
 function aparelho(nome) {
   const adb = (...args) => execFileSync("adb", ["-s", nome, ...args], { maxBuffer: 64e6, timeout: 60_000 });
   const shell = (comando) => adb("shell", comando).toString().trim();
-  /** O que está escrito na tela, com o lugar de cada coisa: [{texto, classe, x, y, marcado}]. */
+  /** O que está escrito na tela, com o meio e o fim de cada coisa: [{texto, classe, x, y, embaixo, marcado}]. */
   function tela() {
     try {
       const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
       return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
         const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replaceAll("&#10;", " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
         const [a, b, c, d] = de("bounds").match(/\d+/g).map(Number);
-        return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), marcado: de("checked") === "true" };
+        return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), embaixo: d, marcado: de("checked") === "true" };
       });
     } catch {
       // A tela que está mudando não se deixa ler: fica para a próxima vez.
@@ -42,35 +40,22 @@ function aparelho(nome) {
     }
   }
   const escrito = () => tela().map((no) => no.texto).filter(Boolean).join(" | ").slice(0, 900);
-  const serve = (oQue) => (no) => (oQue instanceof RegExp ? oQue.test(no.texto) : no.texto.includes(oQue));
   /** Espera aparecer `oQue`, um pedaço do texto ou uma expressão, e devolve o lugar. */
   async function achar(oQue, segundos = 40) {
     for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {
-      const no = tela().find(serve(oQue));
+      const no = tela().find(({ texto }) => (oQue instanceof RegExp ? oQue.test(texto) : texto.includes(oQue)));
       if (no) return no;
     }
     throw new Error(`${nome}: não apareceu ${oQue}`);
   }
   const tocarEm = async ({ x, y }) => (shell(`input tap ${x} ${y}`), esperar(1500));
   const tocar = async (oQue, segundos) => tocarEm(await achar(oQue, segundos));
-  /** Rola a página do Chrome até `oQue` ficar livre, e devolve o lugar. */
-  async function rolarAte(oQue, segundos = 90) {
-    for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(1200)) {
-      const nos = tela();
-      const no = nos.find(serve(oQue));
-      if (no && no.y > ALTO && no.y < BAIXO) return no;
-      // O Chrome leva um tempo para contar o que há dentro da página, e até lá só a barra dele aparece.
-      if (nos.some((n) => n.texto === "Minha lista")) shell(no && no.y <= ALTO ? "input swipe 540 900 540 1500 500" : "input swipe 540 1500 540 900 500");
-    }
-    throw new Error(`${nome}: a página não tem ${oQue}`);
-  }
-  const tocarNaPagina = async (oQue, segundos) => tocarEm(await rolarAte(oQue, segundos));
   /** A tela vai pequena para o registro, que é o único lugar de onde se pode vê-la depois. */
   function foto(titulo) {
     const pequena = execFileSync("convert", ["png:-", "-resize", "360x", "-quality", "45", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
     console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
   }
-  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, rolarAte, tocarNaPagina, foto };
+  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, foto };
 }
 
 const celular = aparelho(CELULAR);
@@ -107,6 +92,44 @@ const ajudante = async () => (await dono("GET", "ajudante")).ligados[0];
 const naLista = async (id) => (await dono("POST", "trocar", { desde: 0, mudancas: [] })).itens.find((i) => i.id === `titulos/${id}`)?.dados;
 
 const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
+
+/**
+ * Roda `funcao` dentro da página do Quero Ver aberta no celular, pela porta que o Chrome abre a quem programa. A leitura da
+ * tela do Android às vezes só enxerga a barra dele, e com o Playwright a página se acharia sempre à vista.
+ */
+async function naPagina(funcao, ...args) {
+  celular.adb("forward", `tcp:${PORTA_DO_CHROME}`, "localabstract:chrome_devtools_remote");
+  const abas = await (await fetch(`http://127.0.0.1:${PORTA_DO_CHROME}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
+  const linha = new WebSocket(abas.find((a) => a.type === "page" && a.url.startsWith(casa.endereco)).webSocketDebuggerUrl);
+  try {
+    return await new Promise((pronto, falhou) => {
+      setTimeout(falhou, 5000, new Error("a página não respondeu"));
+      linha.onerror = linha.onclose = () => falhou(new Error("a página não atendeu"));
+      linha.onopen = () => linha.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(${funcao})(...${JSON.stringify(args)})`, returnByValue: true } }));
+      linha.onmessage = ({ data }) => pronto(JSON.parse(data).result.result.value);
+    });
+  } finally {
+    linha.close();
+  }
+}
+
+/** O que a pessoa lê na página como `oQue`, trazido para o meio dela, com o lugar na tela do celular. */
+async function acharNaPagina(oQue, segundos = 90) {
+  for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(1500)) {
+    const achado = await naPagina((fonte) => {
+      const lido = (no) => (no.getAttribute("aria-label") || no.innerText).replace(/\s+/g, " ").trim();
+      const no = [...document.querySelectorAll("a, button, p, strong")].find((n) => n.checkVisibility() && new RegExp(fonte).test(lido(n)));
+      no?.scrollIntoView({ block: "center" });
+      const { x, y, width, height } = no?.getBoundingClientRect() || {};
+      // A altura conta de baixo para cima: em cima, a barra do Chrome entra e sai.
+      return no && { texto: lido(no), x: (x + width / 2) * devicePixelRatio, y: (y + height / 2 - innerHeight) * devicePixelRatio };
+    }, oQue.source).catch(() => null);
+    const pagina = achado && celular.tela().find((no) => no.texto === "Visualização na Web");
+    if (pagina) return { texto: achado.texto, x: Math.round(achado.x), y: Math.round(pagina.embaixo + achado.y) };
+  }
+  throw new Error(`a página não tem ${oQue}`);
+}
+const tocarNaPagina = async (oQue) => celular.tocarEm(await acharNaPagina(oQue));
 
 /** O Chrome novo em folha faz as perguntas dele antes de mostrar a primeira página. Os avisos, quem já o usa já respondeu. */
 async function estrearOChrome() {
@@ -194,7 +217,7 @@ try {
 
   /* Ligar: o convite, a TV, o código e as permissões. O Chrome, que o Android fechou, abre de novo na mesma página. */
   await chromeNaFrente();
-  await celular.tocarNaPagina(/^Ligar o ajudante$/);
+  await tocarNaPagina(/^Ligar o ajudante$/);
   await celular.achar("Eu marco sozinho o que você vê na TV");
   celular.foto("ligar");
   await celular.tocar(/^Ligar$/);
@@ -231,17 +254,17 @@ try {
   /* O Vou ver na TV. */
   await celular.tocar(/^Voltar ao Quero Ver$/);
   await esperar(3000);
-  await celular.rolarAte("(este celular)");
+  dizer("nos ajustes:", (await acharNaPagina(/\(este celular\)/)).texto);
   celular.foto("ajustes ligado");
-  await celular.tocar(/^Minha lista$/);
-  await celular.tocarNaPagina(/^Duna,/);
-  await celular.tocarNaPagina(/^Vou ver na TV$/);
+  await tocarNaPagina(/^Minha lista$/);
+  await tocarNaPagina(/^Duna,/);
+  await tocarNaPagina(/^Vou ver na TV$/);
   await esperar(2500);
   conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
   await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
   await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho daqui a/), 90);
-  await celular.achar("Marco sozinho daqui a", 60);
+  dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho daqui a/)).texto);
   celular.foto("ficha contando");
   celular.shell("cmd statusbar expand-notifications");
   await esperar(2000);
@@ -267,7 +290,7 @@ try {
   /* A TV que se apaga, e o Parar no aviso. */
   tv.shell("input keyevent HOME");
   await chromeNaFrente();
-  await celular.tocarNaPagina(/^Vou ver na TV$/);
+  await tocarNaPagina(/^Vou ver na TV$/);
   await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
   tv.shell("input keyevent SLEEP");
   await ate("sabe que a TV apagou", async () => (await dono("GET", "ajudante")).naTv?.texto, 80);
@@ -300,6 +323,7 @@ try {
   falhas++;
   dizer("PAROU:", erro.stack);
   dizer("no celular:", celular.escrito());
+  dizer("na página:", await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch(String));
   dizer("na TV:", tv.escrito());
   dizer("avisos:", avisos().join(" | "));
   celular.foto("celular parou");
