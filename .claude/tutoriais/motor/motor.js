@@ -81,6 +81,7 @@ function ir(t) {
     s.display = vis ? '' : 'none';
     if (!vis) continue;
     c.bolhas.forEach(([b, x, y], n) => { b.style.transform = `translate(${x - 260 + 40 * Math.sin(t * .35 + n * 2)}px,${y - 260 + 30 * Math.cos(t * .3 + n)}px)`; });
+    s.transform = '';                        // o lugar da mão é medido na tela: com a cena já deslizando, ele sairia errado
     c.anima(t, c);
     let tr = '', fi = '', cp = '', o = 1;
     if (c.d && t < c.de + c.d / 2) {

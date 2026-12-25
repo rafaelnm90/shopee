@@ -75,6 +75,17 @@ class Fone {
   desenho(nome, html, css = {}) {
     return this.t[nome] = el(this.tela, '', html, { position: 'absolute', left: 0, top: 0, width: '1080px', ...css });
   }
+  /* A grossura do celular, para ele poder virar: devolve a borda da direita e a da esquerda, cada uma com `tecla([y1, y2], cor)`,
+   * que põe um botão nela, na altura da tela. A câmera só mostra a borda que está de frente para quem olha (com peças atrás, o
+   * navegador desenha ora uma, ora outra na frente), e cada borda são três peças: numa só, alta, a ponta às vezes não é desenhada. */
+  lados(grosso = 220) {
+    this.raiz.style.transformStyle = 'preserve-3d'; this.botao.style.display = 'none'; this.corpo.style.boxShadow = 'inset 0 0 0 5px #4a5160';
+    return this.bordas = [[1114, '0 50%', 90], [-34 - grosso, '100% 50%', -90]].map(([x, eixo, g]) => {
+      const partes = [[116, 472], [1288, 2404], [470, 1290]].map(([a, b]) => el(this.raiz, '', '', { position: 'absolute', left: x + 'px', top: a + 'px', width: grosso + 'px', height: b - a + 'px', transformOrigin: eixo, transform: `rotateY(${g}deg)`, background: 'linear-gradient(90deg,#3A4356,#667189 22%,#4A546A 60%,#2A3140)' }));
+      const tecla = ([y1, y2], cor) => { const n = y1 < 1290 ? 2 : 1; return el(partes[n], '', '', { position: 'absolute', left: grosso / 4 + 'px', top: y1 - [116, 1288, 470][n] + 'px', width: grosso / 2 + 'px', height: y2 - y1 + 'px', borderRadius: '40px', background: cor, boxShadow: '0 0 0 6px rgba(0,0,0,.35), inset 0 8px 0 rgba(255,255,255,.35)' }); };
+      return { partes, tecla };
+    });
+  }
   /* a tela apagando: 0 acesa, 1 apagada */
   apagar(k) {
     this.noite.style.opacity = k;
@@ -84,7 +95,8 @@ class Fone {
   camera(c) {
     this.c = c;
     this.raiz.style.transform = `translate(${c.x}px,${c.y}px) perspective(2600px) rotateX(${c.rx || 0}deg) rotateY(${c.ry || 0}deg) `
-      + `rotateZ(${c.rz || 0}deg) scale(${c.l / 1080}) translate(${-c.px}px,${-c.py}px)`;
+      + `rotateZ(${c.rz || 0}deg) ${this.bordas ? `scale3d(${[1, 1, 1].fill(c.l / 1080)})` : `scale(${c.l / 1080})`} translate(${-c.px}px,${-c.py}px)`;
+    if (this.bordas) { const olho = c.px - 2600 * Math.sin((c.ry || 0) * Math.PI / 180) * 1080 / c.l; this.bordas.forEach((b, i) => b.partes.forEach(x => { x.style.visibility = (i ? olho < -34 : olho > 1114) ? 'visible' : 'hidden'; })); }
     this.raiz.style.opacity = c.o === undefined ? 1 : c.o;
   }
   ponto(px, py) {
@@ -163,23 +175,26 @@ class Mao {
 /* O dedo apertando entre `de` e `ate`. */
 const aperto = (t, de, ate = de + .16) => Math.min(sv(en(t, de - .18, de)), 1 - sv(en(t, ate, ate + .22)));
 
-/* Uma frase em que cada palavra salta na hora dela: [[texto, instante, {cor, tam}], ...]; '|' quebra a linha. */
+/* Uma frase em que cada palavra salta na hora dela: [[texto, instante, {cor, tam, bate}], ...]; '|' quebra a linha. `bate` é a
+ * hora em que a palavra que já estava na tela cresce um pouco, só para a direita, sem encostar na de antes: com ele, a frase
+ * inteira pode estar lá desde o começo. */
 class Palavras {
   constructor(pai, itens, css = {}) {
     this.e = el(pai, 'palavras', '', css);
     this.itens = itens.map(([texto, em, op = {}]) => {
       if (texto === '|') { el(this.e, '', '', { flexBasis: '100%', height: '0' }); return null; }
       const s = el(this.e, 'palavra', texto, { color: op.cor || '', fontSize: op.tam ? op.tam + 'px' : '', ...(op.css || {}) });
+      if (op.bate !== undefined) s.dataset.cresce = .12;           // para o conferir.js ver até onde ela chega
       return { s, em, op };
     }).filter(Boolean);
   }
   em(t, ate = 1e9) {
     let algum = false;
-    for (const { s, em } of this.itens) {
-      const k = salto(t, em, ate, .38);
+    for (const { s, em, op } of this.itens) {
+      const k = salto(t, em, ate, .38), b = op.bate === undefined ? 0 : .12 * Math.sin(Math.PI * en(t, op.bate, op.bate + .42));
       s.style.opacity = k.o;
       s.style.visibility = k.o <= .003 ? 'hidden' : 'visible';
-      s.style.transform = `translateY(${(1 - Math.min(1, k.o)) * 40}px) scale(${k.s})`;
+      s.style.transform = `translate(${b * 50}%, ${(1 - Math.min(1, k.o)) * 40}px) scale(${k.s + b})`;
       algum = algum || k.o > 0;
     }
     this.e.style.visibility = algum ? 'visible' : 'hidden';

@@ -4,8 +4,8 @@
 #   .claude/tutoriais/motor/celular.sh passos ARQUIVO PASTA   os passos do arquivo no Motorola (tutorial_celular.py), entre
 #                                                             uma aula do curso e outra, das 4h em diante; a filmagem, as
 #                                                             fotos e o passos.json vão, abertos, à PASTA
-#   .claude/tutoriais/motor/celular.sh vozes VIDEO            as falas do roteiro na voz do canal, só pela chave grátis,
-#                                                             vão a VIDEO/vozes/
+#   .claude/tutoriais/motor/celular.sh vozes VIDEO [PEDIDO...]  as falas do roteiro (todas ou só esses pedidos) na voz do
+#                                                             canal, só pela chave grátis, vão a VIDEO/vozes/
 #
 # O servidor roda o código do ramo de agora: mudou o tutorial_celular.py, git push antes. O pacote dos casos é o mesmo da
 # conversa da Shopee: aqui só abrem os do tutorial, e só eles saem do servidor (tutorial-apagar). O apagar do
@@ -41,7 +41,7 @@ traz() { # PASTA → os casos do tutorial, abertos, e o servidor limpo
 }
 case "${1:-}" in
   passos) corpo "$RAMO" acao=tutorial "passos=$(cat "$2")"; DESTINO=$3;;
-  vozes) python3 "$AQUI/voz.py" "$2" "$T/falas.json"; python3 narracao_shopee_video.py cifrar-falas "$T/falas.json" > "$T/falas.cifrado"
+  vozes) python3 "$AQUI/voz.py" "$2" "$T/falas.json" "${@:3}"; python3 narracao_shopee_video.py cifrar-falas "$T/falas.json" > "$T/falas.cifrado"
     corpo "$RAMO" acao=tutorial-vozes "passos=$(cat "$T/falas.cifrado")"; DESTINO=$2/vozes;;
   *) sed -n '2,12p' "$0"; exit 1;;
 esac

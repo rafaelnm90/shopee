@@ -134,16 +134,18 @@ def filtrar(x, filtros, taxa=TAXA):
     return y if canais == 1 else y.reshape(-1, canais)
 
 
-def tom(x, taxa=TAXA):
-    """A altura mediana da voz (Hz)."""
-    N, saida = int(0.04 * taxa), []
-    for i in range(0, len(x) - 2 * N, int(0.03 * taxa)):
-        s = x[i:i + 2 * N] * np.hanning(2 * N)
-        if np.sqrt((s ** 2).mean()) < 0.02:
+def melodia(x, taxa=TAXA):
+    """A altura da voz (Hz): a baixa, a do meio e a alta (quartis, pelo YIN). Voz sem melodia tem as três perto uma da outra."""
+    passo = taxa // 16000
+    x, janela, saida = x[:len(x) // passo * passo].reshape(-1, passo).mean(axis=1), 640, []
+    atrasos = np.arange(1, 229)                                   # de 70 Hz para cima, a 16 mil amostras por segundo
+    for i in range(0, len(x) - janela - 229, 640):
+        s = x[i:i + janela + 229]
+        if np.sqrt((s[:janela] ** 2).mean()) < 0.015:
             continue
-        f = np.fft.irfft(np.abs(np.fft.rfft(s, 4 * N)) ** 2)
-        lo, hi = int(taxa / 350), int(taxa / 70)
-        k = lo + int(np.argmax(f[lo:hi]))
-        if f[k] / f[0] > 0.45:
-            saida.append(taxa / k)
-    return float(np.median(saida)) if saida else 0.0
+        d = ((np.lib.stride_tricks.sliding_window_view(s, janela)[1:229] - s[:janela]) ** 2).sum(axis=1)
+        d = d * atrasos / np.maximum(np.cumsum(d), 1e-9)
+        bons = [k for k in range(39, 227) if d[k] < 0.12 and d[k] <= d[k + 1]]
+        if bons:
+            saida.append(16000 / atrasos[bons[0]])
+    return [round(float(v)) for v in np.percentile(saida, [25, 50, 75])] if saida else [0, 0, 0]
