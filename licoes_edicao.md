@@ -621,6 +621,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       bancada e o tênis de listras, e o olho não achava o tênis. A luz de janela fica do tamanho da janela, com o produto quase todo
       numa luz só;
     - o arquivo pede o Rótulo de IA: a cena em volta é feita por computador.
+72. **A 1ª análise de vários vídeos juntos (25/12, 4h52).** O Rafael pediu que cada vídeo feito ou editado seja analisado para o
+    próximo sair melhor. Lado a lado, inteiros, os oito mais novos mostraram o que se repete. **Regras**:
+    - o texto entra no quadro em que a coisa já aparece, e nunca antes: "Coloquei as correntes nos ganchinhos" ficou 3 s na tela com a
+      caixa vazia. Marcar no plano o segundo em que a mão termina a ação, e pôr o texto dali em diante;
+    - a miniatura não fica em cima do nome do produto: no livro, ela cobriu o título o vídeo inteiro. Olhar o canto dela em todas as
+      cenas e, quando cobre, tirar (`"miniatura": "sem"`) ou pôr só depois (`miniatura_em`);
+    - trecho parado de mais de 4 s pede um acontecimento (um contorno, um texto, uma aproximação): o livro ficou uns 9 s igual;
+    - o que deu certo e vale repetir: a abertura e o fim feitos do próprio produto, o texto exato do que a mão mostra na hora em que
+      mostra, e o contorno que acompanha a frase lida.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

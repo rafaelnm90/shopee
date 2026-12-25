@@ -290,6 +290,29 @@ def test_folhas_de_quadros_espalhados_para_o_claude(tmp_path):
     assert videos.folha_de_quadros(str(tmp_path / "nao_existe.mp4"), str(tmp_path / "outra.jpg")) is False
 
 
+def test_as_folhas_do_video_inteiro_nao_pulam_nada(tmp_path):
+    # Pedido do Rafael (25/12/2026, 4h52): cada vídeo visto do começo ao fim, 2 quadros de cada segundo, 40 por folha.
+    import shutil
+    import subprocess
+    assert videos.folhas_do_video_inteiro(str(tmp_path / "nao_existe.mp4"), str(tmp_path / "f")) == []
+    if not shutil.which("ffmpeg"):
+        return
+    video = tmp_path / "v.mp4"
+    # Cinza nos 20 s da 1ª folha e branco nos 5 s da 2ª: nenhum pedaço fica de fora.
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=90x160:r=10:d=25", "-vf",
+                    "drawbox=c=white:t=fill:enable='gte(t,20)'", str(video)], check=True)
+    folhas = videos.folhas_do_video_inteiro(str(video), str(tmp_path / "f"), largura=40)
+    assert [nome.rsplit("/", 1)[1] for nome in folhas] == ["f_1.jpg", "f_2.jpg"]
+    from PIL import Image
+    with Image.open(folhas[0]) as folha:
+        assert folha.size[0] == 10 * 40 and 100 < folha.convert("L").getpixel((395, folha.size[1] - 5)) < 150
+    with Image.open(folhas[1]) as folha:
+        assert folha.convert("L").getpixel((20, 10)) > 220
+    curto = tmp_path / "curto.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-t", "3", str(curto)], check=True)
+    assert len(videos.folhas_do_video_inteiro(str(curto), str(tmp_path / "c"), largura=40)) == 1
+
+
 def test_abertura_do_exemplo_com_a_passagem_de_uma_capa_para_a_outra(tmp_path):
     # P175 1: só a abertura, para o exemplo do painel; o 1º quadro é a capa da grade inteira e, em
     # `passagem` segundos, ela se desfaz na do vídeo aberto.

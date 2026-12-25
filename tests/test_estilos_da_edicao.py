@@ -965,9 +965,13 @@ def _momento(numero, vista, texto, verbo="", **mais):
 
 
 def _resposta(*versoes):
-    """A resposta da IA ao PROMPT_DOS_MOMENTOS: o que ela viu em cada imagem e as versões da historinha, listas de _momento."""
+    """
+    A resposta da IA ao PROMPT_DOS_MOMENTOS: o que ela viu em cada imagem (igual nos três instantes, ou um de cada vez, numa tupla)
+    e as versões da historinha, listas de _momento.
+    """
     vistas = {linha["numero"]: linha["na_imagem"] for versao in versoes for linha in versao}
-    return {"imagens": [{"numero": numero, "na_imagem": vista} for numero, vista in vistas.items()], "historinhas": [
+    vistas = {numero: (vista, "igual", "igual") if isinstance(vista, str) else vista for numero, vista in vistas.items()}
+    return {"imagens": [{"numero": numero, **dict(zip("abc", vista))} for numero, vista in vistas.items()], "historinhas": [
         {"ideia": "...", "textos": [{k: v for k, v in linha.items() if k != "na_imagem"} for linha in versao]} for versao in versoes]}
 
 
@@ -1012,6 +1016,31 @@ def test_o_texto_sai_da_imagem_do_momento_dele(conferencia, monkeypatch):
     assert conferencia.anotados == [(ee.PROCESSO_DOS_MOMENTOS, ee.DINAMICO,
                                      "3 texto(s) em 10 momento(s), da versão 1 de 1; 1 de outra cor, 1 não serve, 1 repete, "
                                      "1 sem o que dizer, 2 só descreve, 1 verbo solto")]
+
+
+def test_a_linha_so_entra_quando_a_imagem_ja_mostra_o_que_ela_diz(conferencia, monkeypatch):
+    # O porta-joias de 25/12/2026: "Coloquei as correntes nos ganchinhos" ficou 3 s na tela com a caixa ainda vazia.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [4.0, 8.0, 12.0, 14.0])
+    conferencia.resposta = _resposta([
+        _momento(1, ("a caixa fechada", "a mão abre a caixa", "igual"), "Agora cabe tudo num lugar só", "cabe", desde="A"),
+        _momento(2, ("a caixa vazia", "as correntes nos ganchos", "igual"), "Pendurei as três correntes ali", "Pendurei", desde="B"),
+        _momento(3, ("os anéis", "igual", "a caixa na bolsa"), "Ela vai comigo na bolsa", "vai", desde="C"),
+        _momento(4, ("a caixa rosa", "igual", "a caixa verde"), "Essa minha irmã já pediu", "pediu", desde="b"),
+        _momento(5, ("a caixa rosa", "a caixa verde", "igual"), "A verde eu dei pra minha mãe", "dei", desde="A")])
+    diario = []
+    textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 18.0, "Cansei de perder brinco", True, diario=diario)
+    assert [(t["inicio"], t["fim"], t["texto"]) for t in textos] == [
+        (0.5, 4.0, "Agora cabe tudo num lugar só"), (5.8, 8.0, "Pendurei as três correntes ali"),
+        # O texto que diz a cor espera a cor, mesmo com a IA dizendo que ela já está à vista.
+        (15.8, 18.0, "A verde eu dei pra minha mãe")]
+    # O que só aparece no fim do momento, ou no meio de um curto, não dá tempo de ler: a linha não entra adiantada.
+    assert [linha[-1] for linha in diario] == ["", "", ee.APARECE_TARDE, ee.APARECE_TARDE, ""]
+    assert diario[1][3] == "A: a caixa vazia; B: as correntes nos ganchos; C: as correntes nos ganchos"
+    assert conferencia.anotados[-1][2].endswith("; 2 aparece tarde, 2 espera(m) a imagem")
+    # Os três instantes de cada momento, com a letra de cada um em cima do quadro.
+    assert [round(t, 2) for t in conferencia.tempos[0][:6]] == [0.78, 2.08, 3.37, 4.32, 5.8, 7.28]
+    pedido, imagens = conferencia.pedidos[0]
+    assert '"desde"' in pedido and "A, B e C" in pedido and len(imagens) == 5
 
 
 def test_a_edicao_normal_leva_a_historinha_sem_a_frase_do_comeco(conferencia, monkeypatch):
@@ -1170,6 +1199,13 @@ def test_cada_imagem_leva_o_numero_dela():
     assert 200 < escuros[0] < escuros[1]                # o número está escrito na faixa branca, e o quadro começa embaixo dela
     vermelho, verde, _azul = imagens[0].getpixel((120, 60))
     assert vermelho > 150 > verde
+    # Com as letras, cada quadro leva a dele no canto direito da faixa, em cima dele.
+    com_letras = Image.open(io.BytesIO(ee._imagem_do_texto([quadro] * 3, 2, tuple(ee.INSTANTES)))).convert("L")
+    sem_letras = Image.open(io.BytesIO(ee._imagem_do_texto([quadro] * 3, 2))).convert("L")
+    for i in range(3):
+        canto = (246 * i + 200, 0, 246 * i + 240, 46)
+        escuros = [sum(ponto < 90 for ponto in folha.crop(canto).tobytes()) for folha in (com_letras, sem_letras)]
+        assert escuros[0] > 60 and escuros[1] < 20, i
 
 
 @pytest.mark.parametrize("texto, repete", [

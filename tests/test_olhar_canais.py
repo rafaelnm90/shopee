@@ -277,6 +277,52 @@ def test_o_video_que_nao_da_os_quadros_aparece_na_contagem(monkeypatch):
     assert "3 vídeo(s) sem os quadros" in oc.contagens(contas)
 
 
+def _folhas_falsas(caminho, prefixo, **_mais):
+    with open(f"{prefixo}_1.jpg", "wb") as folha:
+        folha.write(_foto())
+    return [f"{prefixo}_1.jpg"]
+
+
+def test_os_videos_feitos_pelo_robo_vem_inteiros_para_a_analise(monkeypatch, tmp_path):
+    # Pedido do Rafael (25/12/2026, 4h52): analisar cada vídeo gerado ou editado, do começo ao fim. Com os 5 quadros de cada um,
+    # o texto que aparece antes da imagem passava.
+    monkeypatch.setattr(oc.videos, "quadros", _quadros_falsos)
+    monkeypatch.setattr(oc.videos, "folhas_do_video_inteiro", _folhas_falsas)
+    monkeypatch.setattr(oc.videos, "duracao", lambda _v: 22.3)
+    monkeypatch.setattr(oc.videos, "cortes", lambda _v, limiar=0.3: [4.0, 9.5])
+    monkeypatch.setattr(oc.videos, "volume_do_som", lambda caminho: None if "rascunho" in caminho else -16.04)
+    _cadastrar(("-100500", "Acervo Viral"), ("-100700", "Os amigos"))
+    db.salvar_config("grupo_dos_amigos", {"grupo": -100700})
+    rascunho = tmp_path / "rascunho_3.mp4"
+    rascunho.write_bytes(b"video")
+    with db.conexao() as conexao:
+        conexao.execute("CREATE TABLE shopee_video_rascunhos (id INTEGER, criado_em TEXT, arquivo TEXT)")
+        conexao.executemany("INSERT INTO shopee_video_rascunhos VALUES (?, ?, ?)", [
+            (3, f"{oc._agora():%Y-%m-%d %H:%M:%S}", str(rascunho)), (2, f"{oc._agora():%Y-%m-%d %H:%M:%S}", "/apagado.mp4"),
+            (1, "2026-01-01 10:00:00", str(rascunho))])
+    muitos = [_msg(n, "Mochila", video=True) for n in range(60, 60 - oc.INTEIROS_POR_OLHADA - 2, -1)]
+    conta = Conta({-100500: [_msg(12, "Vestido", video=True)], -100700: [_msg(20, "Tênis", video=True)], BOT: muitos})
+    numero = oc.pedir()
+    assert rodar(oc.atender(conta)) == oc.PRONTO
+    texto, guardados = _canais_md(), set(os.listdir(oc.PASTA))
+    assert "Vídeo inteiro: 02_inteiro_20_1.jpg (22.3 s, 2 troca(s) de cena, som a -16.0 LUFS)" in texto
+    assert "Rascunho do robô, inteiro: rascunho_3_1.jpg (22.3 s, 2 troca(s) de cena, sem som)" in texto
+    assert texto.count("Vídeo inteiro: 03_inteiro_") == oc.INTEIROS_POR_OLHADA and texto.count("Rascunho do robô") == 1
+    # Nos canais, seguem os 5 quadros dos mais novos; o vídeo baixado nunca fica.
+    assert "01_video_12.jpg" in guardados and "02_video_20.jpg" not in guardados
+    assert not [nome for nome in guardados if nome.startswith("_") or nome.endswith(".mp4")]
+    contas = oc.esperar(numero)["contas"]
+    assert contas["sem_quadros"] == 0 and contas["imagens"] >= oc.INTEIROS_POR_OLHADA + 3
+
+
+def test_o_video_que_nao_abre_inteiro_aparece_na_contagem(monkeypatch):
+    monkeypatch.setattr(oc.videos, "folhas_do_video_inteiro", lambda *_a, **_k: [])
+    conta = Conta({BOT: [_msg(5, "Mochila", video=True), _msg(4, "sem vídeo")]})
+    numero = oc.pedir()
+    rodar(oc.atender(conta))
+    assert oc.esperar(numero)["contas"]["sem_quadros"] == 1 and "Vídeo inteiro" not in _canais_md()
+
+
 def test_o_ffmpeg_do_sistema_entra_no_path_do_servico(monkeypatch):
     monkeypatch.setenv("PATH", "/home/ubuntu/shopee/venv/bin")
     oc.alcancar_o_ffmpeg()

@@ -81,6 +81,9 @@ LETRAS_DO_TEXTO = 1200
 # comentário e o Rótulo de IA: 23/12); os lembretes de hora em hora, que repetem a pergunta, só com o começo.
 LETRAS_NO_PRIVADO, LETRAS_DO_LEMBRETE = 4096, 160
 QUADROS_POR_CONVERSA, QUADROS_POR_VIDEO = 3, 5
+# Os vídeos que o robô e o Claude fizeram (na conversa com o bot, no grupo dos amigos e nos rascunhos) vêm inteiros, com as
+# medidas, para a ficha de cada um. Pedido do Rafael (25/12/2026, 4h52): DECISOES.md, Trabalho com o Claude.
+INTEIROS_POR_OLHADA, TAMANHO_DOS_INTEIROS, TROCA_DE_CENA = 8, 250 * 1024 * 1024, 0.25
 # Os vídeos novos guardados para o Rafael postar: os dos campeões e os do pack.
 CAMPEOES_POR_OLHADA, DO_PACK_POR_OLHADA = 6, 4
 TAMANHO_DO_VIDEO = 25 * 1024 * 1024
@@ -326,11 +329,15 @@ async def _membros(client, entidade):
         return getattr(entidade, "participants_count", None)
 
 
-def em_texto(nome, resumos, membros=None, folhas=()):
-    """A conversa no canais.md: o que salta aos olhos primeiro e as mensagens, da mais velha para a mais nova."""
+def em_texto(nome, resumos, membros=None, folhas=(), inteiros=()):
+    """
+    A conversa no canais.md: os vídeos inteiros (_inteiro), o que salta aos olhos primeiro e as mensagens, da mais velha para a
+    mais nova.
+    """
     linhas = [f"## {nome}" + (f" ({membros} membros)" if membros else "") + f": {len(resumos)} mensagem(ns)"]
     if folhas:
         linhas.append("Imagens: " + ", ".join(folhas))
+    linhas += [f"Vídeo inteiro: {inteiro}" for inteiro in inteiros]
     achadas = suspeitas(resumos)
     if achadas:
         linhas.append("Olhar primeiro: " + "; ".join(f"#{ident} {porque}" for ident, porque in achadas))
@@ -440,6 +447,57 @@ async def _quadros(client, mensagens, pasta, apelido, sobra):
     return folhas, gastos, sem_quadros
 
 
+def _inteiro(caminho, pasta, nome):
+    """As folhas do vídeo inteiro (videos.folhas_do_video_inteiro) e as medidas dele, numa linha do canais.md; "" sem elas."""
+    folhas = videos.folhas_do_video_inteiro(caminho, os.path.join(pasta, nome))
+    if not folhas:
+        return ""
+    volume = videos.volume_do_som(caminho)
+    return (f"{', '.join(os.path.basename(folha) for folha in folhas)} ({videos.duracao(caminho):.1f} s, "
+            f"{len(videos.cortes(caminho, TROCA_DE_CENA))} troca(s) de cena, "
+            + ("sem som" if volume is None else f"som a {volume:.1f} LUFS") + ")")
+
+
+async def _inteiros(client, mensagens, pasta, apelido):
+    """
+    Os vídeos mais novos da conversa, cada um visto inteiro (_inteiro), até INTEIROS_POR_OLHADA e TAMANHO_DOS_INTEIROS. Devolve
+    (as linhas deles, quantos não deram as folhas).
+    """
+    linhas, sobra, sem_folhas = [], TAMANHO_DOS_INTEIROS, 0
+    for m in mensagens:
+        tamanho = getattr(getattr(m, "file", None), "size", None) or 0
+        if len(linhas) + sem_folhas >= INTEIROS_POR_OLHADA:
+            break
+        if not getattr(m, "video", None) or not tamanho or tamanho > sobra:
+            continue
+        temporaria, linha = os.path.join(pasta, f"_{apelido}_{m.id}"), ""
+        os.makedirs(temporaria, exist_ok=True)
+        try:
+            sobra -= tamanho
+            caminho = await client.download_media(m, file=os.path.join(temporaria, "video.mp4"))
+            linha = await asyncio.to_thread(_inteiro, caminho, pasta, f"{apelido}_inteiro_{m.id}") if caminho else ""
+        except Exception as erro:
+            logger.warning(f"⚠️ [Olhar] Não consegui ver um vídeo inteiro: {type(erro).__name__}")
+        finally:
+            shutil.rmtree(temporaria, ignore_errors=True)
+        linhas += [linha] * bool(linha)
+        sem_folhas += not linha
+    return linhas, sem_folhas
+
+
+async def _dos_rascunhos(pasta, desde):
+    """As linhas (_inteiro) dos vídeos dos rascunhos do robô feitos de desde (AAAA-MM-DD HH:MM:SS) em diante, os mais novos antes."""
+    try:
+        with db.conexao() as conexao:
+            feitos = conexao.execute("SELECT id, arquivo FROM shopee_video_rascunhos WHERE criado_em >= ? ORDER BY id DESC LIMIT ?",
+                                     (desde, INTEIROS_POR_OLHADA)).fetchall()
+    except db.sqlite3.OperationalError:         # o robô ainda não criou a tabela
+        return []
+    linhas = [await asyncio.to_thread(_inteiro, arquivo, pasta, f"rascunho_{ident}")
+              for ident, arquivo in feitos if arquivo and os.path.exists(arquivo)]
+    return [linha for linha in linhas if linha]
+
+
 async def _dos_guardados(pasta, desde):
     """
     As folhas dos vídeos guardados para o Rafael postar que entraram de desde (AAAA-MM-DD HH:MM:SS) em diante, uma por vídeo: os
@@ -505,7 +563,7 @@ async def olhar(client, horas, pasta):
     if bot:
         conversas.append((bot, "A conversa do Rafael com o bot", True))
     contas = {"conversas": 0, "mensagens": 0, "imagens": 0, "suspeitas": 0, "sem_quadros": 0, "sem_abrir": 0}
-    partes, sobra, fotos = [], TAMANHO_DE_TODOS, []
+    partes, sobra, fotos, dos_amigos = [], TAMANHO_DE_TODOS, [], (db.ler_config("grupo_dos_amigos", {}) or {}).get("grupo")
     for i, (chat_id, nome, no_privado) in enumerate(conversas, 1):
         apelido = f"{i:02d}"
         try:
@@ -521,22 +579,27 @@ async def olhar(client, horas, pasta):
         resumos = [resumir(m, getattr(eu, "id", None), topicos, no_privado) for m in mensagens]
         # A imagem da mensagem com dado de acesso também fica de fora.
         visiveis = [m for m, r in zip(mensagens, resumos) if r["texto"] != FORA_DO_PACOTE]
-        folhas = await _capas(client, visiveis, pasta, apelido)
-        dos_videos, gastos, sem_quadros = await _quadros(client, visiveis, pasta, apelido, sobra)
-        sobra -= gastos
-        folhas += dos_videos
-        partes.append(em_texto(f"{apelido}. {nome}", resumos, await _membros(client, entidade), folhas))
+        folhas, inteiros = await _capas(client, visiveis, pasta, apelido), []
+        if no_privado or chat_id == dos_amigos:
+            inteiros, sem_quadros = await _inteiros(client, visiveis, pasta, apelido)
+        else:
+            dos_videos, gastos, sem_quadros = await _quadros(client, visiveis, pasta, apelido, sobra)
+            sobra -= gastos
+            folhas += dos_videos
+        partes.append(em_texto(f"{apelido}. {nome}", resumos, await _membros(client, entidade), folhas, inteiros))
         contas["conversas"] += 1
         contas["mensagens"] += len(resumos)
-        contas["imagens"] += len(folhas)
+        contas["imagens"] += len(folhas) + len(inteiros)
         contas["suspeitas"] += len(suspeitas(resumos))
         contas["sem_quadros"] += sem_quadros
     if fotos:   # como a pessoa vê cada canal e grupo na busca e na prévia do convite
         contas["imagens"] += bool(await asyncio.to_thread(_juntar, fotos, os.path.join(pasta, "fotos_dos_canais.jpg"),
                                                           LARGURA_DA_FOTO, COLUNAS))
-    novos = await _dos_guardados(pasta, (_agora() - timedelta(hours=horas)).strftime(videos_dos_campeoes.FORMATO))
-    contas["imagens"] += len(novos)
+    comeco = (_agora() - timedelta(hours=horas)).strftime(videos_dos_campeoes.FORMATO)
+    novos, rascunhos = await _dos_guardados(pasta, comeco), await _dos_rascunhos(pasta, comeco)
+    contas["imagens"] += len(novos) + len(rascunhos)
     dos_guardados = "Vídeos novos guardados para ele postar: " + ", ".join(novos) + "\n" if novos else ""
+    dos_guardados += "".join(f"Rascunho do robô, inteiro: {linha}\n" for linha in rascunhos)
     with open(os.path.join(pasta, "canais.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Os canais e grupos do Rafael, as últimas {horas} h (até {_agora():%d/%m %H:%M})\n\n"
                       + "\n".join(partes + [pack_de_videos.para_o_claude(), videos_dos_campeoes.para_o_claude(), dos_guardados]))
