@@ -9,7 +9,7 @@ import { andamento } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
-import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, explicar, lembrar, prateleira } from "./pecas.js";
+import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina } from "./servicos.js";
 
 const VALIDADE = 30 * 60 * 1000;
@@ -94,7 +94,7 @@ export function criarFicha(raiz, { aoFechar }) {
     const achando = como !== "pagina" && procurandoPagina(t) && exemploDaPagina(s);
     return h("li", null, marca,
       h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, [texto, achando ? "achando a página…" : AONDE_ABRE[como]].filter(Boolean).join(" · "))),
-      eloDeFora(href, como === "pagina" ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
+      eloParaVer(t, href, como === "pagina" ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }
 
   function ondeAssistir(t) {

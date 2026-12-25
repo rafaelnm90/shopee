@@ -45,6 +45,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   série tem a lista dos episódios, a começada fica na prateleira Assistindo e o sorteio diz de qual continuar. O próximo é o
   que vem depois do último visto: quem pulou um episódio não volta a ele. A série em dia, à espera de episódio novo, fica
   fora do sorteio, e a que ele viu inteira e não vai ter mais episódios vai sozinha para Já vi.
+- 25/12/2026: "a partir do momento que eu assisti o filme por completo, ou pelo menos 80% do filme, ele marca automaticamente
+  no aplicativo que foi assistido. E a mesma coisa para a série", "não sei se tem como". Nenhum streaming conta a outro
+  aplicativo o que está tocando nele. Por isso o app guarda a hora do toque no Abrir e, quando ele volta depois de 80% do
+  tempo do filme ou do episódio, pergunta se viu até o fim, e um toque marca. Sozinho ele não marca: quem abriu e não viu
+  perderia o título da lista sem notar.
 
 ## Onde fica cada coisa
 
@@ -65,6 +70,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `pecas.js`, `capa.js`, `streamings.js` e `trilho.js`: o que as telas dividem, como o letreiro, a prateleira, a caixinha
     e a fila dos streamings.
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
+  - `vendo.js` e `pergunta.js`: o que a pessoa foi ver no streaming e a pergunta de quando ela volta.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a pasta da versão do Claude e os ícones.

@@ -96,14 +96,16 @@ export async function fiscalizar(pagina, nome) {
     if (raiz.id !== "casca" && getComputedStyle(document.documentElement).overflowY !== "hidden") achadas.add("a página de trás rola junto");
     const visivel = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest(".so-leitor, [aria-hidden=true]");
     const quem = (el) => `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}"`;
-    const andador = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
-    for (let no; (no = andador.nextNode());) {
-      if (!no.data.trim() || !visivel(no.parentElement) || no.parentElement.closest("option, .capa")) continue;
-      const letra = parseFloat(getComputedStyle(no.parentElement).fontSize);
-      if (letra < 13) achadas.add(`letra de ${letra}px: ${quem(no.parentElement)}`);
-    }
+    // A pergunta de quem volta do streaming fica por cima da tela.
+    const partes = [raiz, document.getElementById("pergunta")];
+    for (const andador of partes.map((parte) => document.createTreeWalker(parte, NodeFilter.SHOW_TEXT)))
+      for (let no; (no = andador.nextNode());) {
+        if (!no.data.trim() || !visivel(no.parentElement) || no.parentElement.closest("option, .capa")) continue;
+        const letra = parseFloat(getComputedStyle(no.parentElement).fontSize);
+        if (letra < 13) achadas.add(`letra de ${letra}px: ${quem(no.parentElement)}`);
+      }
     // O link no meio de uma frase segue a altura da frase.
-    const tocaveis = [...raiz.querySelectorAll("a[href], button, select, input, textarea")].filter((el) => visivel(el) && !el.matches(".elo, .novidades a, [type=checkbox], [tabindex='-1']"));
+    const tocaveis = partes.flatMap((parte) => [...parte.querySelectorAll("a[href], button, select, input, textarea")]).filter((el) => visivel(el) && !el.matches(".elo, .novidades a, [type=checkbox], [tabindex='-1']"));
     for (const el of tocaveis) {
       const { width, height } = el.getBoundingClientRect();
       if (width < 43.9 || height < 43.9) achadas.add(`alvo de ${Math.round(width)}x${Math.round(height)}: ${quem(el)}`);

@@ -611,6 +611,68 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("quem volta do streaming depois de dar o tempo diz num toque o que viu", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, contexto, botao, elo } = c;
+    // O streaming abre em outra janela; aqui, vazia.
+    await contexto.route(/^https:\/\/(www\.netflix|play\.hbomax)\.com\//, (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Dark");
+    const pergunta = pagina.locator("#pergunta");
+    const iraoStreaming = async () => {
+      const [janela] = await Promise.all([contexto.waitForEvent("page"), elo(/^Abrir/, pagina.locator("#ficha")).first().click()]);
+      await janela.close();
+    };
+    /** A pessoa volta para o app `minutos` depois. */
+    const voltarDepoisDe = (minutos) => pagina.evaluate((ms) => {
+      const antes = Date.now;
+      Date.now = () => antes() + ms;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, minutos * 60_000);
+
+    await elo(/^Duna,/).click();
+    await iraoStreaming();
+    await voltarDepoisDe(60);
+    assert.equal(await pergunta.isHidden(), true, "no meio do filme, não pergunta");
+    await voltarDepoisDe(65);
+    await pergunta.getByText("Viu Duna até o fim?").waitFor();
+    await c.fiscalizar("a pergunta por cima da ficha");
+    await botao("Voltar").click();
+    await c.fiscalizar("a pergunta por cima da lista");
+    await botao("Vi", pergunta).click();
+    await pagina.getByText("Duna foi para Já vi.").waitFor();
+    assert.equal(await pergunta.isHidden(), true);
+    assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
+
+    // Na série, a ficha aberta já sabe qual é a vez, e o tempo que passou deu para dois.
+    await elo(/^Dark,/).click();
+    await botao("Vi este").click();
+    await iraoStreaming();
+    await voltarDepoisDe(100);
+    await pergunta.getByText("Dark: até qual você viu?").waitFor();
+    assert.deepEqual(await pergunta.getByRole("button").allTextContents(), ["T1 E2", "T1 E3", "Nenhum"]);
+    await c.fiscalizar("a pergunta da série");
+    await botao("T1 E3", pergunta).click();
+    await pagina.getByText("Dark: T1 E2 a T1 E3 vistos.").waitFor();
+    await daVez(pagina, "Você viu 3 de 27");
+
+    // O app fechado e aberto de novo ainda pergunta; quem não acabou responde uma vez só.
+    await iraoStreaming();
+    // Aberta de novo, a página volta ao relógio de verdade.
+    await pagina.evaluate(() => {
+      const vendo = JSON.parse(localStorage.getItem("quero-ver:vendo"));
+      localStorage.setItem("quero-ver:vendo", JSON.stringify({ ...vendo, em: performance.timeOrigin - 50 * 60_000 }));
+    });
+    await pagina.reload();
+    await pergunta.getByText("Viu Dark T1 E4 até o fim?").waitFor();
+    await botao("Ainda não", pergunta).click();
+    assert.equal(await pergunta.isHidden(), true);
+    await pagina.reload();
+    await daVez(pagina, "T1 E4");
+    assert.equal(await pergunta.isHidden(), true);
+    await c.fechar();
+  });
+
   naCasa("mudar o filtro com a fita correndo começa de novo, sem mostrar o que ia sair", async (casa, abrir) => {
     const c = await abrir({ movimento: true });
     const { pagina, botao, elo } = c;

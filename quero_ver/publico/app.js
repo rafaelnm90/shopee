@@ -15,6 +15,7 @@ import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
 import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ouvir, procurarOQueFalta } from "./js/nucleo.js";
 import { lerCapas } from "./js/originais.js";
 import { explicar } from "./js/pecas.js";
+import { criarPergunta } from "./js/pergunta.js";
 import { criarPorta } from "./js/porta.js";
 import { pedirAoServidor } from "./js/servidor.js";
 import { criarTelaAjustes } from "./js/tela_ajustes.js";
@@ -23,6 +24,7 @@ import { criarTelaEstante } from "./js/tela_estante.js";
 import { criarTelaLista } from "./js/tela_lista.js";
 import { criarTelaSorteio } from "./js/tela_sorteio.js";
 import { fonteTmdb } from "./js/tmdb.js";
+import { esquecer } from "./js/vendo.js";
 
 const VERSAO = "2.0";
 /** Se a chave do TMDB já foi posta, para o app abrir sem internet do mesmo jeito que abre com ela. */
@@ -41,6 +43,7 @@ const telas = {
   ajustes: criarTelaAjustes({ aoVoltar, aoSair: sair, aoMudarChave: () => ligarTmdb(true), versao: VERSAO }),
 };
 const ficha = criarFicha(document.getElementById("ficha"), { aoFechar: () => voltar(`#${atual}`) });
+const pergunta = criarPergunta(document.getElementById("pergunta"));
 
 for (const tela of Object.values(telas)) {
   tela.el.hidden = true;
@@ -144,7 +147,10 @@ ouvir(() => {
   else if (atual) telas[atual].aoMudar();
   jaEstavaPronto = estado.pronto;
   ficha.aoMudar();
+  if (estado.pronto) pergunta.desenhar();
 });
+// Quem volta do streaming encontra a pergunta na tela em que estava.
+document.addEventListener("visibilitychange", () => !document.hidden && estado.pronto && pergunta.desenhar());
 
 /* Instalado pelo Chrome. */
 
@@ -202,6 +208,7 @@ async function sair() {
   if (guarda.nuvem().faltam) return avisar("Ainda há mudança por salvar. Saia quando a internet voltar.");
   await pedirAoServidor("POST", "sair").catch(() => {});
   guarda.esquecer();
+  esquecer();
   localStorage.removeItem(TEM_CHAVE);
   location.replace(location.pathname);
 }

@@ -1,0 +1,49 @@
+/** A pergunta de quem volta do streaming, "Viu Duna até o fim?": fica embaixo, por cima de qualquer tela, até a resposta. */
+
+import { avisar, h } from "./base.js";
+import { sigla } from "./episodios.js";
+import { marcarEpisodios, marcarVisto } from "./nucleo.js";
+import { avisarEpisodios } from "./pecas.js";
+import { esquecer, paraPerguntar } from "./vendo.js";
+
+export function criarPergunta(el) {
+  let feita = "";
+
+  function responder(acao) {
+    esquecer();
+    acao?.();
+    desenhar();
+  }
+
+  const viu = (t, episodios) => () => {
+    if (!episodios.length) return avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(t)]);
+    const quais = sigla(t, episodios[0]) + (episodios.length > 1 ? ` a ${sigla(t, episodios.at(-1))}` : "");
+    avisarEpisodios(t, marcarEpisodios(t, episodios), `${t.titulo}: ${quais} ${episodios.length > 1 ? "vistos" : "visto"}.`);
+  };
+
+  const botao = (rotulo, acao, classe = "botao") => h("button", { type: "button", class: classe, onclick: () => responder(acao) }, rotulo);
+
+  function desenhar() {
+    const agora = paraPerguntar();
+    const chave = agora ? [agora.t.id, ...agora.episodios.map((e) => sigla(agora.t, e))].join() : "";
+    if (chave === feita) return;
+    feita = chave;
+    el.hidden = !agora;
+    el.replaceChildren(...(agora ? oQueDizer(agora) : []));
+    // O fim da tela, ou da ficha, rola até aparecer inteiro por cima dela.
+    document.documentElement.style.setProperty("--da-pergunta", `${el.offsetHeight}px`);
+  }
+
+  function oQueDizer({ t, episodios }) {
+    // Quem ficou bastante tempo pode ter visto mais de um: um toque diz até qual.
+    const varios = episodios.length > 1;
+    return [
+      h("p", null, varios ? [h("strong", null, t.titulo), ": até qual você viu?"] : ["Viu ", h("strong", null, t.titulo), episodios.length ? ` ${sigla(t, episodios[0])}` : "", " até o fim?"]),
+      h("div", { class: "botoes" },
+        varios ? episodios.map((e, i) => botao(sigla(t, e), viu(t, episodios.slice(0, i + 1)), "botao aceso")) : botao("Vi", viu(t, episodios), "botao aceso"),
+        botao(varios ? "Nenhum" : "Ainda não")),
+    ];
+  }
+
+  return { desenhar };
+}

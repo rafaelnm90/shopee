@@ -87,7 +87,7 @@ button:disabled { opacity: .45; cursor: default; }
 .so-leitor { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* A luz do letreiro e as tábuas passam das beiradas: o corte segura a página, sem virar um rolo próprio. */
-.tela { padding: calc(34px + env(safe-area-inset-top)) var(--margem) calc(var(--altura-da-barra) + 44px); overflow-x: clip; }
+.tela { padding: calc(34px + env(safe-area-inset-top)) var(--margem) calc(var(--altura-da-barra) + 44px + var(--da-pergunta, 0px)); overflow-x: clip; }
 
 /* O letreiro de neon, pendurado por dois fios. */
 
@@ -416,7 +416,7 @@ option { background: var(--mesa); color: var(--texto); }
   #ficha::before { content: ""; position: fixed; z-index: 1; inset: 0 0 auto; height: calc(92px + env(safe-area-inset-top)); background: linear-gradient(var(--parede) 68%, transparent); pointer-events: none; animation: cobrir linear both !important; animation-timeline: --ficha !important; animation-range: 120px 300px !important; }
   @keyframes cobrir { from { opacity: 0; } }
 }
-.ficha-corpo { --meia-largura: 344px; --margem: max(var(--lado), calc(50vw - var(--meia-largura))); padding: 0 var(--margem) calc(40px + env(safe-area-inset-bottom)); display: grid; gap: 24px; }
+.ficha-corpo { --meia-largura: 344px; --margem: max(var(--lado), calc(50vw - var(--meia-largura))); padding: 0 var(--margem) calc(40px + var(--da-pergunta, 0px) + env(safe-area-inset-bottom)); display: grid; gap: 24px; }
 .ficha-corpo > * { min-width: 0; }
 .ficha-fundo { height: calc(70px + env(safe-area-inset-top)); margin: 0 calc(var(--margem) * -1) -24px; }
 .ficha-fundo:has(img) { height: min(56vw, 400px); margin-bottom: -116px; }
@@ -515,6 +515,10 @@ option { background: var(--mesa); color: var(--texto); }
 #aviso span { padding: 8px 8px 8px 0; }
 #aviso button { min-height: 44px; flex: none; padding: 0 12px; border: 0; background: none; color: #a8136d; font-weight: 740; }
 .com-ficha #aviso { bottom: calc(20px + env(safe-area-inset-bottom)); }
+/* A pergunta de quem volta do streaming: uma placa acesa, que fica até a resposta. */
+#pergunta { position: fixed; z-index: 15; left: 50%; bottom: calc(var(--altura-da-barra) + 34px); transform: translateX(-50%); display: grid; gap: 10px; width: min(480px, calc(100vw - 24px)); padding: 14px 16px 16px; border: 2px solid var(--aceso); border-radius: 14px; background: var(--parede); box-shadow: 0 0 5px var(--ciano), 0 0 18px rgb(0 183 255 / .7), 0 8px 30px rgb(0 0 0 / .6); font-size: 17px; }
+#pergunta .botao { flex: 1 1 auto; }
+.com-ficha #pergunta { bottom: calc(20px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 560px) {
   :root { --lado: 24px; }

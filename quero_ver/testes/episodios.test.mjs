@@ -1,4 +1,4 @@
-/** As séries episódio por episódio, e qual é o próximo de cada uma. */
+/** As séries episódio por episódio, o próximo de cada uma, e a pergunta de quem volta do streaming. */
 
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
@@ -6,9 +6,11 @@ import { ErroDaFonte, diaMarcado } from "../publico/js/base.js";
 import { andamento, anotar, daTemporada, emDia, numeroDo, pulados, sigla } from "../publico/js/episodios.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { tituloConferido } from "../publico/js/titulo.js";
+import { esquecer, foiVer, paraPerguntar, quantosCouberam } from "../publico/js/vendo.js";
 
 const { estado } = nucleo;
-const UM_DIA = 86_400_000;
+const UM_MINUTO = 60_000;
+const UM_DIA = 1440 * UM_MINUTO;
 const eps = (temporada, ...quais) => quais.map((episodio) => ({ temporada, episodio }));
 const office = { id: "serie-2316", tmdb: 2316, tipo: "serie", titulo: "The Office", duracao: 22, porTemporada: [[1, 6], [2, 4]], terminou: true, completo: true };
 const noAr = { ...office, id: "serie-9", tmdb: 9, titulo: "A do momento", terminou: false };
@@ -26,6 +28,7 @@ beforeEach(() => {
   estado.ajustes = { meus: [], nomes: {}, comecou: true };
   estado.fonte = null;
   estado.guarda = { salvar: (t) => guardados.set(t.id, t), apagar: (id) => guardados.delete(id), salvarAjustes() {} };
+  esquecer();
 });
 
 test("os vistos ficam em faixas, e desmarcar um abre um buraco na faixa dele", () => {
@@ -196,4 +199,63 @@ test("o dia do próximo episódio leva o ano só quando está longe", () => {
   const natal = new Date("2026-12-25T12:00:00").getTime();
   assert.equal(diaMarcado("2027-01-07", natal), "07/01");
   assert.equal(diaMarcado("2027-09-01", natal), "01/09/2027");
+});
+
+/* Decisão do Rafael: README.md, marcar o que foi visto. */
+
+test("conta como visto a partir de 80% do tempo; dos seguidos, cada um depois do outro", () => {
+  assert.equal(quantosCouberam([100], 79.9), 0);
+  assert.equal(quantosCouberam([100], 80), 1);
+  assert.equal(quantosCouberam([20, 20, 20], 35), 1);
+  assert.equal(quantosCouberam([20, 20, 20], 36), 2);
+  assert.equal(quantosCouberam([20, 20, 20], 600), 3);
+});
+
+test("na volta do filme, só pergunta depois de dar o tempo dele, e por uma semana", () => {
+  nucleo.adicionar(duna);
+  const em = 1_000_000_000_000;
+  assert.equal(paraPerguntar(em), null);
+  foiVer(duna, em);
+  assert.equal(paraPerguntar(em + 123 * UM_MINUTO), null);
+  assert.deepEqual([paraPerguntar(em + 124 * UM_MINUTO).t.id, paraPerguntar(em + 6 * UM_DIA).episodios], [duna.id, []]);
+  assert.equal(paraPerguntar(em + 8 * UM_DIA), null);
+  assert.equal(paraPerguntar(em + 124 * UM_MINUTO), null, "passada a semana, ela esquece");
+  foiVer(duna, em);
+  nucleo.marcarVisto(duna);
+  assert.equal(paraPerguntar(em + UM_DIA), null, "a pessoa já marcou por conta própria");
+  foiVer(duna, em);
+  assert.equal(paraPerguntar(em + UM_DIA), null, "rever o que já está em Já vi não tem o que marcar");
+});
+
+test("quem para no meio e abre o mesmo de novo segue contando do primeiro toque; o que já deu o tempo começa outra vez", () => {
+  const em = 1_000_000_000_000;
+  foiVer(duna, em);
+  foiVer(duna, em + 60 * UM_MINUTO);
+  assert.ok(paraPerguntar(em + 130 * UM_MINUTO));
+  foiVer(duna, em + 130 * UM_MINUTO);
+  assert.equal(paraPerguntar(em + 140 * UM_MINUTO), null);
+  assert.ok(paraPerguntar(em + 260 * UM_MINUTO));
+  foiVer({ ...duna, id: "filme-2", tmdb: 2, titulo: "Outro" }, em + 130 * UM_MINUTO);
+  assert.equal(paraPerguntar(em + 260 * UM_MINUTO).t.titulo, "Outro", "vale o último que a pessoa abriu");
+});
+
+test("na volta da série, pergunta do episódio da vez e dos seguintes que deu tempo de ver", async () => {
+  nucleo.marcarEpisodios(office, eps(1, 1, 2, 3, 4));
+  const em = 1_000_000_000_000;
+  const quais = (minutos) => paraPerguntar(em + minutos * UM_MINUTO)?.episodios.map((e) => sigla(office, e)) ?? null;
+  // A tela pode ter ficado com o título de antes: vale o que está na lista.
+  foiVer(office, em);
+  assert.equal(quais(17), null);
+  assert.deepEqual(quais(18), ["T1 E5"]);
+  assert.deepEqual(quais(45), ["T1 E5", "T1 E6"]);
+  assert.deepEqual(quais(600), ["T1 E5", "T1 E6", "T2 E1", "T2 E2", "T2 E3"], "nunca mais do que cinco");
+  estado.fonte = { temporada: async () => Array.from({ length: 6 }, (_, i) => ({ minutos: i === 4 ? 50 : 22 })) };
+  quais(18);
+  await new Promise(setImmediate);
+  assert.equal(quais(18), null, "com o tempo de cada episódio, vale o dele");
+  assert.deepEqual(quais(40), ["T1 E5"]);
+  nucleo.marcarEpisodios(office, eps(1, 5));
+  assert.equal(quais(600), null);
+  foiVer({ ...office, id: "serie-1", tmdb: 1, titulo: "Sem episódios", porTemporada: undefined }, em);
+  assert.equal(quais(600), null, "sem saber os episódios, não há o que marcar");
 });

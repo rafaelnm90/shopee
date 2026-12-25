@@ -6,6 +6,7 @@ import { andamento, sigla } from "./episodios.js";
 import { ondeAlugar, ondeVer } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
+import { foiVer } from "./vendo.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
@@ -411,6 +412,13 @@ export function semFonte(paraQue) {
 
 /** Um endereço de fora do app, que abre no navegador ou no aplicativo do serviço. */
 export const eloDeFora = (href, classe, ...filhos) => h("a", { class: classe, href, target: "_blank", rel: "noopener noreferrer" }, ...filhos);
+
+/** O Abrir de um streaming: leva a pessoa até lá e guarda que ela foi ver o título, para o app perguntar na volta. */
+export function eloParaVer(t, href, classe, ...filhos) {
+  const elo = eloDeFora(href, classe, ...filhos);
+  elo.addEventListener("click", () => foiVer(t));
+  return elo;
+}
 
 export const contagem = ({ filmes, series }) =>
   [filmes && plural(filmes, "filme", "filmes"), series && plural(series, "série", "séries")].filter(Boolean).join(" · ");
