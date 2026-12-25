@@ -587,6 +587,11 @@ def test_o_texto_embaixo_da_miniatura_nao_fecha_o_pacote(tmp_path, chave, monkey
     assert lidos == [("fonte_a.mp4", "direita", 2.5), ("fonte_a.mp4", "esquerda", 2.5), ("ia_2026-12-25.mp4", "direita", None)]
     nos_dois[0] = False
     assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 0 and volta.exists()
+    # As letras impressas no produto (a capa do livro) não seguram o pacote: o Claude viu e disse.
+    nos_dois[0] = True
+    volta.unlink()
+    (editados / "opcoes.json").write_text(json.dumps({"fonte_a": {"miniatura_em": 2.5, "letras_do_produto": True}}), encoding="utf-8")
+    assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 0 and volta.exists()
 
 
 def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path, chave, monkeypatch):

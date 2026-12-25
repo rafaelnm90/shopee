@@ -118,7 +118,8 @@ def main():
     print(f"A chamada do robô: {(guardado.get('textos') or {}).get('chamada') or 'nenhuma'}")
     canto, porque, detalhe = edicao_video.canto_no_corpo(pedido.corpo, edicao_video.escolhas_certas(guardado.get("escolhas")))
     if canto != edicao_video.MINIATURA_A_DIREITA or detalhe:
-        print(f"⚠️ A miniatura: {porque} ({detalhe}). Os textos dão lugar a ela: refazer com o canto dela livre.")
+        print(f"⚠️ A miniatura: {porque} ({detalhe}). Se são os textos da edição, eles dão lugar a ela: refazer com o canto dela "
+              "livre. Se são as letras impressas no produto, letras_do_produto no opcoes.json.")
     for folha in folhas(pedido.saida, os.path.splitext(pedido.saida)[0]):
         print(folha)
     print("Assistir a todas as folhas, do começo ao fim, antes de devolver.")

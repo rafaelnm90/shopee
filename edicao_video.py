@@ -3240,7 +3240,7 @@ def miniatura_no_video(textos, lado=MINIATURA_A_DIREITA):
 # DECISOES.md, Shopee Vídeo.
 PROCESSO_DAS_LETRAS_NO_CANTO = "edição do vídeo: letras no canto da miniatura"
 SEM_LETRAS_NO_CANTO, NO_CANTO_SEM_LETRAS = "canto livre", "no outro canto, sem letras"
-FORA_PELAS_LETRAS, SEM_LER_O_CANTO = "de fora: letras nos dois cantos", "sem o leitor"
+COM_LETRAS_NOS_DOIS, SEM_LER_O_CANTO = "letras nos dois cantos: fica no dela", "sem o leitor"
 LETRAS_NO_CANTO = 1.0                   # s: menos que isso é uma leitura solta
 
 
@@ -3258,7 +3258,9 @@ def letras_no_canto(corpo, escolhas):
 def canto_no_corpo(corpo, escolhas):
     """
     (o canto da miniatura no corpo que o Claude editou, o resultado fixo, o detalhe): o das escolhas; o outro canto de cima, quando
-    nele ela taparia letras; ou nenhum (SEM_MINIATURA), com letras nos dois.
+    nele ela taparia letras; ou, com letras nos dois, o das escolhas mesmo assim: a miniatura vai em todo vídeo (pedido do Rafael de
+    25/12/2026, 10h47), e as letras dos dois cantos são as impressas no produto, como a capa do livro. As da edição não chegam aqui: o
+    pacote do Claude não fecha com elas embaixo da miniatura (edicao_claude.onde_a_miniatura_nao_cabe).
     """
     lado, ditas = escolhas["miniatura"], []
     outro = MINIATURA_A_ESQUERDA if lado == MINIATURA_A_DIREITA else MINIATURA_A_DIREITA
@@ -3267,7 +3269,7 @@ def canto_no_corpo(corpo, escolhas):
         if segundos is None or segundos < LETRAS_NO_CANTO:
             return canto, SEM_LER_O_CANTO if segundos is None else resultado, "; ".join(ditas)
         ditas.append(f"{segundos:.1f} s com letras à {canto}")
-    return SEM_MINIATURA, FORA_PELAS_LETRAS, "; ".join(ditas)
+    return lado, COM_LETRAS_NOS_DOIS, "; ".join(ditas)
 
 
 def _canto_no_corpo(corpo, escolhas):

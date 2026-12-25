@@ -198,6 +198,8 @@ ARQUIVO_DOS_AVISOS = "avisos.json"
 ARQUIVO_DAS_OPCOES = "opcoes.json"
 SEM_A_CHAMADA, MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "sem_a_chamada", "miniatura_em", 6.0
 SOM_DA_CAPA = "som_da_capa"         # o som do corpo já traz, no começo, o da capa (edicao_video, som_da_abertura)
+# As letras embaixo da miniatura são as impressas no produto (a capa de um livro), e não as da edição: o Claude viu, e ela vai por cima.
+LETRAS_DO_PRODUTO = "letras_do_produto"
 
 # O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
 # "ia_2026-12-19"); o que volta do Claude passa pela mesma régua.
@@ -707,7 +709,7 @@ def _opcoes_certas(opcoes):
         if not NOME_DO_VIDEO.fullmatch(str(nome)) or not isinstance(quais, dict):
             continue
         espera = quais.get(MINIATURA_EM)
-        certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SOM_DA_CAPA) if quais.get(escolha) is True},
+        certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SOM_DA_CAPA, LETRAS_DO_PRODUTO) if quais.get(escolha) is True},
                  **({MINIATURA_EM: round(float(espera), 2)} if isinstance(espera, (int, float))
                     and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM else {})}
         if certa:
@@ -979,8 +981,8 @@ def _opcoes_da_pasta(pasta, nomes):
 def cifrar_editados(pasta, valor_chave):
     """
     Os <nome>.mp4 da pasta (os editados pelo Claude), o avisos.json dela ({nome: porquê}: o que não deu para fazer, com
-    ou sem o editado, P430 1), o opcoes.json (sem_a_chamada, miniatura_em, som_da_capa) e as duas partes de cada recorte_*
-    num zip cifrado com a chave. Devolve (texto, nomes dos editados, nomes dos avisos). A opção que não serve e o recorte sem uma
+    ou sem o editado, P430 1), o opcoes.json (sem_a_chamada, miniatura_em, som_da_capa, letras_do_produto) e as duas partes de
+    cada recorte_* num zip cifrado com a chave. Devolve (texto, nomes dos editados, nomes dos avisos). A opção que não serve e o recorte sem uma
     das partes levantam ValueError com o porquê: o pacote não é feito.
     """
     recortes = _recortes(sorted(os.listdir(pasta)))
@@ -1014,18 +1016,18 @@ SEM_AS_PECAS_DO_ROBO = ("rafael_", "amigo_", "mudanca_")
 def onde_a_miniatura_nao_cabe(pasta, nomes, opcoes):
     """
     Os vídeos da pasta dos editados com letras nos dois cantos de cima, onde a miniatura do robô taparia uma delas
-    (edicao_video.canto_no_corpo), em palavras; [] com o lugar dela livre em todos.
+    (edicao_video.canto_no_corpo), em palavras; [] com o lugar dela livre em todos. O de LETRAS_DO_PRODUTO passa.
     """
     os.environ.setdefault("GEMINI_API_KEY", "x")        # os módulos do robô a pedem ao abrir; aqui ninguém chama a IA
     import edicao_video
     achados = []
     for nome in nomes:
-        if nome.startswith(SEM_AS_PECAS_DO_ROBO):
+        if nome.startswith(SEM_AS_PECAS_DO_ROBO) or (opcoes.get(nome) or {}).get(LETRAS_DO_PRODUTO):
             continue
         espera = (opcoes.get(nome) or {}).get(MINIATURA_EM)
         escolhas = edicao_video.escolhas_certas({edicao_video.MINIATURA_EM: espera} if espera else {})
-        canto, _resultado, detalhe = edicao_video.canto_no_corpo(os.path.join(pasta, f"{nome}.mp4"), escolhas)
-        if canto == edicao_video.SEM_MINIATURA:
+        _canto, resultado, detalhe = edicao_video.canto_no_corpo(os.path.join(pasta, f"{nome}.mp4"), escolhas)
+        if resultado == edicao_video.COM_LETRAS_NOS_DOIS:
             achados.append(f"{nome}: {detalhe}")
     return achados
 
@@ -1073,7 +1075,8 @@ def _cifrar(pasta, destino):
     tapados = onde_a_miniatura_nao_cabe(pasta, nomes, _opcoes_da_pasta(pasta, nomes))
     if tapados:
         print("❌ Nada foi cifrado. A miniatura vai em todo vídeo, e taparia o texto em " + "; ".join(tapados)
-              + ". Os textos dão lugar a ela: refazer com o canto dela livre.")
+              + ". Os textos dão lugar a ela: refazer com o canto dela livre. As letras são as impressas no produto, e não as da "
+              f"edição? {LETRAS_DO_PRODUTO} no {ARQUIVO_DAS_OPCOES}.")
         return 1
     with open(destino, "w", encoding="ascii") as arquivo:
         arquivo.write(texto)
