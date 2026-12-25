@@ -1096,6 +1096,11 @@ O Buscador fica no tópico General da Central de Achadinhos VIP (`BUSCA_GRUPO_ID
   - O Claude decide sozinho o assunto, o roteiro, o jeito, a voz, o título e a edição, e estuda os vídeos e os comentários dos canais que já ensinam celular. Vale o limite da P449 1: perguntar antes só o que mexe em gasto, conta ou senha, rede nova, apagar algo, publicar ou mostrar uma coisa dele.
   - Ele não disse qual dos dois jeitos prefere. Decisão do Claude: o dinâmico é o modelo dos próximos, e o calmo fica guardado; uma palavra dele troca.
   - O que o estudo mostrou (25/12; os números e a fila dos assuntos no `.claude/tutoriais/ASSUNTOS.md`): o vídeo com o nome do problema ("a tela apaga sozinha") é muito mais visto que o "celular para idosos, aula 1"; quem assiste elogia a calma e pede para ir direto ao ponto, repetir os passos no fim e dizer o nome que o botão tem no celular das outras marcas. **Regra:** o título é o problema, um assunto por vídeo, uns 2 a 3 min, o passo 1 nos primeiros 20 s, e o nome do Samsung dito no passo em que ele muda.
+- **25/12/2026 (02:07):** "pode ir fazendo o do celular q não toca tbm". **Regra:** o 3º vídeo (o celular não toca quando ligam) é feito junto com o 2º, sem esperar o OK de um para começar o outro. Os dois são testes, vistos na conversa.
+- **25/12/2026 (02:16):** "Lembre-se as configurações não pode atrapalhar nenhum robô que esteja trabalhando nesse celular viu, se vc algo que pode ser útil e ajudar q esteja desativado, pode ativar". **Regra:**
+  - No celular, o tutorial muda só o que o vídeo mostra, entre um trabalho e outro dos robôs, e no fim tudo volta como estava, também na falha (`tutorial_celular.py`).
+  - O que faz som ou cala o celular (o volume, o Não perturbe, o Modo avião) nunca é tocado nele: no vídeo, é desenhado.
+  - O que estiver desligado no celular e ajudar, o Claude pode ligar, contando ao Rafael o antes e o depois.
 
 ## Monitor, deploy e servidor
 

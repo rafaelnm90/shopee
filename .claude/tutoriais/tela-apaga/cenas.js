@@ -143,7 +143,7 @@ function montar() {
     const f = new Fone(e); f.camada('home'); const gv = f.camada('gaveta'), luz = new Holofote(f), abre = f.camada('lista'), m = new Mao(e);
     const ar = diz('b3', 'arraste') - .1, ini = diz('b3', 'baixo') - .35, fim = disse('b3', 'cima') + .25, tudo = diz('b3', 'aparece') - .06, z = F('b4').de - .1, tq = diz('b4', 'toque') + .42, ab = F('b4').ate + .55;
     const w = titulo(e, [['Não está', diz('b3', 'nao') - .05], ['|'], ['na sua tela?', diz('b3', 'sua') - .05, { cor: AMARELO }]], 1090, 300, 134, 800);
-    const w2 = titulo(e, [['Arraste', ar + .02], ['|'], ['de baixo', diz('b3', 'baixo') - .2], ['|'], ['para cima', diz('b3', 'cima') - .2, { cor: AMARELO }]], 1290, 250, 128, 620);
+    const w2 = titulo(e, [['Arraste', ar + .02], ['|'], ['de baixo', diz('b3', 'baixo') - .2], ['|'], ['para cima', diz('b3', 'cima') - .2, { cor: AMARELO }]], 1290, 260, 112, 600);
     const w3 = titulo(e, [['Aparece', tudo], ['|'], ['tudo!', diz('b3', 'tudo') - .05, { cor: AMARELO, tam: 230 }]], 1290, 270, 142, 620);
     const sobe = seta(e, { alto: 400 }), selo = el(e, 'peca', '1 vez<br>só!', { width: '330px', height: '330px', borderRadius: '50%', background: AMARELO, color: NOITE, fontSize: '104px', lineHeight: '1', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 24px 60px rgba(0,0,0,.35)' });
     som(diz('b3', 'sua') - .05, 'pop', .8); som(ini, 'arrasta', 1); som(diz('b3', 'tudo') - .05, 'pop', 1); som(tq, 'toc', 1.1); som(diz('b4', 'uma') - .05, 'pop', .9); som(ab, 'abre', .9);

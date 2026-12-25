@@ -39,7 +39,7 @@ BLOCOS = {
     ],
     "pronto": [
         ("f1", "Vamos repetir?|Engrenagem.|Som e vibração.|Volume do toque,|para a direita.", 0.7),
-        ("f2", "E, no alto da tela,|o Não perturbe|e o aviãozinho, apagados.", 1.1),
+        ("f2", "E, no alto da tela,|o Não perturbe|e o aviãozinho, apagados.", 1.9),
         ("f3", "Se este vídeo te ajudou,|mande para aquela pessoa|que nunca atende|a sua ligação!", 1.8),
         ("f4", "E escreva aqui embaixo:|o seu voltou a tocar?", 0.6),
         ("f5", "Um abraço,|e até o próximo!", 2.5),

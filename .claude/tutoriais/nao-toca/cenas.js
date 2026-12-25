@@ -186,7 +186,7 @@ function montar() {
       const s = salto(t, c.de + .02, 1e9, .45), q = salto(t, ab, 1e9, .5), n = salto(t, diz('c6', 'samsung') - .1), k = valor(t, [[ab + .3, .02], [ab + .85, 1]], io), z = io(en(t, ab - .1, ab + .4));
       lugar(a, mix(960, 480, z), 530, { s: s.s, o: s.o, g: -1.5 }); lugar(d, 1440, 530, { s: q.s, o: q.o, g: 1.5 }); lugar(marca, 960, 130, { s: n.s, o: n.o }); lugar(st, 960, 530, { s: q.s, o: q.o, g: 90 });
       alvo.style.background = `rgba(255,212,59,${sv(en(t, v, v + .25))})`; cheio.style.width = k * 100 + '%'; bola.style.left = k * 100 + '%';
-      dedoToca(m, [mix(960, 480, z) + 60, 560], t, tq, ab + .1, { de: v - .35, tam: 300 });
+      dedoToca(m, [mix(960, 480, z) + 270, 590], t, tq, ab + .1, { de: v - .35, tam: 300 });
     };
   });
   cena('c7', F('c7').de - .12, 'teal', 'sobe', .5, (e) => {
@@ -207,13 +207,13 @@ function montar() {
   cena('d1', F('d1').de - .2, 'roxo', 'circulo', .5, (e) => {
     const f = new Fone(e); f.camada('home'); const escuro = el(f.tela, '', '', { position: 'absolute', inset: 0, background: '#0A1220' }), p = painel(f), m = new Mao(e);
     const n = diz('d1', 'tres') + .65, ini = diz('d1', 'alto') - .1, fim = disse('d1', 'baixo') + .35;
-    const w = titulo(e, [['Do alto', diz('d1', 'alto') - .1], ['|'], ['da tela', diz('d1', 'tela') - .06], ['|'], ['para baixo', diz('d1', 'baixo') - .25, { cor: AMARELO }]], 1290, 220, 104, 600), d = seta(e, { alto: 380 }), de_novo = etiqueta(e, 'Não achou?<br>Arraste de novo!', 72, { textAlign: 'center', lineHeight: 1.15, padding: '14px 40px 22px' });
+    const w = titulo(e, [['Do alto', diz('d1', 'alto') - .1], ['|'], ['da tela', diz('d1', 'tela') - .06], ['|'], ['para baixo', diz('d1', 'baixo') - .25, { cor: AMARELO }]], 1290, 220, 104, 600), d = seta(e, { alto: 360 }), de_novo = etiqueta(e, 'Não achou?<br>Arraste de novo!', 68, { textAlign: 'center', lineHeight: 1.15, padding: '14px 40px 22px' });
     som(n, 'sopro', .5); som(ini, 'arrasta', 1); som(fim - .1, 'abre', .7); som(F('d1').ate + .5, 'pop', .8);
     return t => {
-      f.camera(camera(t, [[n - .1, { x: 830, y: 2250, px: 540, py: 900, l: 560, rx: 10 }], [n + .7, { y: 490, rx: 0 }], [fim + .3, { l: 580 }], [fim + 1.1, { l: 740, py: 700, y: 480, x: 800 }], [F('d1').ate + 2.1, { l: 770 }]]));
+      f.camera(camera(t, [[n - .1, { x: 830, y: 2250, px: 540, py: 900, l: 560, rx: 10 }], [n + .7, { y: 490, rx: 0 }], [fim + .3, { l: 580 }], [fim + 1.1, { l: 690, py: 700, y: 490, x: 880 }], [F('d1').ate + 2.1, { l: 715 }]]));
       const k = io(en(t, ini + .05, fim)); p.desce(k); escuro.style.opacity = .55 * k;
       const [x, y] = f.ponto(560, mix(40, 1290, k)), c = io(en(t, ini - .7, ini - .05)); m.por(mix(x + 240, x, c), mix(y + 340, y, c), { o: Math.min(sv(en(t, ini - .7, ini - .35)), 1 - sv(en(t, fim + .1, fim + .4))), aperto: Math.min(sv(en(t, ini - .15, ini + .05)), 1 - sv(en(t, fim, fim + .2))), tam: 300 });
-      w.em(t); const u = aparece(t, diz('d1', 'arraste') - .05, fim + .5), v = (t * 1.1) % 1; lugar(d, 1190, 330 + 110 * v, { o: u * (1 - .55 * v), g: 180 }); const z = salto(t, F('d1').ate + .5); lugar(de_novo, 1560, 700, { s: z.s, o: z.o, g: -2 });
+      w.em(t); const u = aparece(t, diz('d1', 'arraste') - .05, fim + .5), v = (t * 1.1) % 1; lugar(d, 1172, 330 + 110 * v, { s: .82, o: u * (1 - .55 * v), g: 180 }); const z = salto(t, F('d1').ate + .5); lugar(de_novo, 1575, 700, { s: z.s, o: z.o, g: -2 });
     };
   });
   cena('d2', F('d2').de - .12, 'roxo', 'chicote', .5, (e) => {
@@ -292,7 +292,7 @@ function montar() {
     const linhas = [['desligar', '#D63A2F', 'Desligue'], ['desligar', '#12A56B', 'Ligue de novo'], ['fone', '#2A74F0', 'Tente outra vez']].map(([i, cor, x]) => el(e, 'cartao', `<i style="flex:none;width:170px;height:170px;border-radius:50%;background:${cor};display:flex;align-items:center;justify-content:center">${icone(i, 112, '#fff')}</i><span>${x}</span>`, { width: '980px', height: '218px', borderRadius: '109px', justifyContent: 'flex-start', gap: '36px', padding: '0 30px 0 24px', fontSize: '94px' }));
     const off = q[0] + .35, on = q[1] + .3, casa = on + .75; som(diz('e3', 'tocou') - .05, 'pop', .7); som(q[0], 'pop', .9); som(off, 'apaga', 1); som(q[1], 'pop', .9); som(on, 'acende', .8); som(q[2], 'pop', .9); som(F('e3').ate - .04, 'trim', .7);
     return (t, c) => {
-      f.camera(camera(t, [[c.de - .3, { x: 520, y: 560, px: 540, py: 1130, l: 500, ry: 16, rz: -2 }], [F('e3').ate, { l: 540, ry: 5, rz: 0 }]], sv)); w.em(t, q[0] - .1);
+      f.camera(camera(t, [[c.de - .3, { x: 520, y: 640, px: 540, py: 1130, l: 480, ry: 16, rz: -2 }], [F('e3').ate, { l: 510, ry: 5, rz: 0 }]], sv)); w.em(t, q[0] - .1);
       const tem = t >= q[2] + .5; lig.style.visibility = tem ? 'visible' : 'hidden'; f.apagar(t < off ? 0 : t < casa ? apagando(t, off) : 1 - sv(en(t, casa, casa + .3))); if (tem) f.raiz.style.transform += ` rotate(${2 * Math.sin(t * 55)}deg)`;
       const [x, y] = f.ponto(540, 1100); lugar(gira, x, y, { o: Math.min(sv(en(t, on, on + .15)), 1 - sv(en(t, casa - .1, casa + .1))), g: t * 300 });
       linhas.forEach((l, i) => { const s = salto(t, q[i], 1e9, .45); lugar(l, 1340, 250 + 250 * i, { s: s.s * (1 + .03 * aparece(t, q[i], q[i] + .9, .2, .5)), o: s.o }); });
@@ -301,14 +301,14 @@ function montar() {
   cena('e4', F('e4').de - .12, 'teal', 'sobe', .5, (e) => {
     el(e, 'peca', '', { left: 0, top: '736px', width: '1920px', height: '400px', background: 'linear-gradient(#E0A974,#B87A47)', borderTop: '16px solid #F2C596' });
     const f = new Fone(e, { brilho: false }), v = new Fone(e, { brilho: false }); f.desenho('bloq', BLOQUEIO); v.desenho('costas', COSTAS); v.botao.style.display = 'none';
-    const mo = diz('e4', 'motorola') - .15, vi = diz('e4', 'virar') - .1, ti = diz('e4', 'tirar') - .1, volta = F('e4').ate + .1, chip = etiqueta(e, 'Motorola', 100), sinos = ['bell', 'bell-with-slash'].map(x => desenho(e, x, 330)), certo = desenho(e, 'check-mark-button', 190);
+    const mo = diz('e4', 'motorola') - .15, vi = diz('e4', 'virar') - .1, ti = diz('e4', 'tirar') - .1, volta = F('e4').ate + .1, chip = etiqueta(e, 'Motorola', 100), sinos = ['bell', 'bell-with-slash'].map(x => desenho(e, x, 300)), certo = desenho(e, 'check-mark-button', 190);
     const w = titulo(e, [['Tela', diz('e4', 'tela') - .05], ['sempre', diz('e4', 'sempre') - .05], ['|'], ['para cima!', diz('e4', 'cima') - .2, { cor: AMARELO, tam: 190 }]], 110, 210, 150, 1000), w2 = titulo(e, [['Virado', vi], ['|'], ['para baixo,', diz('e4', 'baixo') - .15], ['|'], ['pode ficar mudo', ti, { cor: AMARELO, tam: 120 }]], 110, 220, 150, 1050);
     som(diz('e4', 'cima') - .2, 'pop', .8); som(mo, 'pop', .9); som(vi, 'sopro', .9); som(vi + .5, 'toc', 1); som(ti, 'apaga', 1); som(volta, 'sopro', .8); som(volta + .45, 'sino', .8);
     return (t, c) => {
       const g = valor(t, [[vi, 0], [vi + .6, 180], [volta, 180], [volta + .5, 360]], io), n = ((g + 90) % 360) - 90, lado = { x: 1390, y: 500, px: 540, py: 1260, l: 350 + 26 * Math.sin(Math.PI * (g % 180) / 180), rx: 8 };
       f.camera({ ...lado, ry: n > 90 ? 0 : n }); f.raiz.style.visibility = n > 90 ? 'hidden' : 'visible'; v.camera({ ...lado, ry: n - 180 }); v.raiz.style.visibility = n > 90 ? 'visible' : 'hidden'; v.tela.style.visibility = v.raiz.style.visibility;
       w.em(t, mo - .1); w2.em(t, volta); const s = salto(t, mo, vi - .05); lugar(chip, 470, 430, { s: s.s * 1.25, o: s.o, g: -3 });
-      const k = t >= ti && t < volta + .3 ? 1 : 0, b = salto(t, c.de + .2, 1e9, .45), fora = Math.exp(-3 * Math.max(0, t - ti)); lugar(sinos[0], 1740, 250, { s: b.s, o: b.o * (1 - k), g: 13 * Math.sin(t * 14) }); lugar(sinos[1], 1740, 250, { s: 1 + .25 * fora, o: k });
+      const k = t >= ti && t < volta + .3 ? 1 : 0, b = salto(t, c.de + .2, 1e9, .45), fora = Math.exp(-3 * Math.max(0, t - ti)); lugar(sinos[0], 1715, 250, { s: b.s, o: b.o * (1 - k), g: 13 * Math.sin(t * 14) }); lugar(sinos[1], 1715, 250, { s: 1 + .2 * fora, o: k });
       const q = salto(t, diz('e4', 'cima') + .1, vi - .1), q2 = salto(t, volta + .4); lugar(certo, 1195, 640, { s: Math.max(q.s * q.o, q2.s * q2.o), o: Math.max(q.o, q2.o) });
     };
   });

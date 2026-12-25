@@ -627,3 +627,13 @@ T14. **O mostrador transparente em cima da receita.** O tempo por cima de outro 
     uma tela, só com o fundo inteiro.
 T15. **O acorde final fora da hora.** O fim da música caía 1 s antes do fim do vídeo. A mistura agora conta a música do fim para
     o começo, e o último acorde soa logo depois da última palavra (`motor/mistura.py`).
+T16. **A letra que o olho deixava passar (25/12, o vídeo do celular que não toca).** Vistas todas as folhas, ainda sobravam o "para
+    cima" a 20 px da borda da tela, a seta encostada no "da tela" e o nome da filha atrás da etiqueta do passo. **Regra:** depois
+    de cada mudança nas cenas, `node motor/conferir.js V` (3 s): ele mede cada letra do vídeo inteiro. As folhas vêm depois.
+T17. **A palavra solta em cima da tela do celular.** "Mudo!" e "Até o fim!" se misturavam com os textos da página atrás deles.
+    **Regra:** o que se escreve por cima do celular vai numa etiqueta de fundo inteiro (`etiqueta`), com a página escurecida.
+T18. **O passo que abre com a cena já montada.** As pessoas do teste apareciam atrás do "Passo 4" ainda na tela. **Regra:** as
+    peças do passo entram 1 s depois de o número dele ser dito, quando ele já foi para o canto.
+T19. **O toque do telefone em cima da voz.** O sinal da ligação tocava junto com a última palavra, e o "Atendeu!" ficava meio
+    segundo. **Regra:** som que conta a história entra na pausa depois da fala (a pausa cresce para ele caber), e palavra nova
+    na tela fica 1 s ou mais.
