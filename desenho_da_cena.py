@@ -4,8 +4,9 @@ O desenho da cena da frase do começo (cena_da_frase.py), quadro a quadro, num p
 A frase vai sozinha, em letra com serifa: "Achei na Shopee" pequeno e espaçado, um fio dourado, o meio inclinado e branco e
 a parte forte grande, dourada, com um brilho que passa por ela. Atrás dela, o 1º quadro do vídeo escondido de um destes
 jeitos, que se revela quando ela acaba: a luz que acende, a cortina na cor do produto que abre, a imagem embaçada que fica
-nítida, o holofote que acha o produto e se abre, a lâmina de luz que corta a tela, e a frase junto, em duas, ou a caixa de
-presente com o lacre dourado, que se parte, e as abas se abrem. O último quadro é o 1º do vídeo, para um emendar no outro.
+nítida, o holofote que acha o produto e se abre, a lâmina de luz que corta a tela, e a frase junto, em duas, a caixa de
+presente com o lacre dourado, que se parte, e as abas se abrem, ou, nos livros e cadernos, a capa dura que vira com as folhas
+atrás dela. O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -33,12 +34,12 @@ import videos
 LARGURA, ALTURA, QUADROS, E = base.LARGURA, base.ALTURA, base.QUADROS, base.E
 MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
-LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA = "luz", "cortina", "embacado", "holofote", "corte", "caixa"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA)
+LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO)
 # Quanto dura a revelação de cada uma, em segundos.
-REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90}
+REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
-CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05}
+CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05}
 
 # --- A frase ---
 
@@ -47,7 +48,8 @@ MIUDA = "Montserrat-SemiBold.ttf"
 MEIO_DA_FRASE = 522                     # o centro dela na altura: 41% da tela, longe da seta e do que o app cobre
 MEIO_NO_ALTO = 292                      # o dela no holofote, para o produto ficar com a luz: onde a capa pôs o título
 MEIO_NA_CAIXA = 330                     # o dela na caixa: no meio da aba de cima, longe do lacre
-LARGURA_DA_FRASE = 604
+MEIO_NO_LIVRO = 455                     # o dela na capa do livro: em cima do selo dourado
+LARGURA_DA_FRASE, LARGURA_NO_LIVRO = 604, 528           # a do livro é a de dentro da moldura
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
 LETRA_DE_CIMA = 21
@@ -66,9 +68,9 @@ def _fonte(arquivo, tamanho, peso=0):
     return letra
 
 
-def _que_cabe(texto, arquivo, peso, tamanho, menor):
-    """O maior tamanho, até `tamanho`, em que o texto cabe em LARGURA_DA_FRASE."""
-    while tamanho > menor and _fonte(arquivo, tamanho, peso).getlength(texto) > LARGURA_DA_FRASE:
+def _que_cabe(texto, arquivo, peso, tamanho, menor, larga=LARGURA_DA_FRASE):
+    """O maior tamanho, até `tamanho`, em que o texto cabe em `larga`."""
+    while tamanho > menor and _fonte(arquivo, tamanho, peso).getlength(texto) > larga:
         tamanho -= 2
     return tamanho
 
@@ -118,12 +120,12 @@ class Frase:
     contas do lugar são na tela menor, e de e ate (a faixa que ela ocupa) também.
     """
 
-    def __init__(self, frase, revela, meio=MEIO_DA_FRASE):
+    def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE):
         self.revela = revela
         linhas = [linha for linha in frase.get("linhas") or () if linha]
         forte = frase["forte"]
-        tamanho = _que_cabe(forte, SERIFA, 700, LETRA_DA_FORTE, MENOR_DA_FORTE)
-        do_meio = min([LETRA_DO_MEIO] + [_que_cabe(linha, SERIFA, 500, LETRA_DO_MEIO, MENOR_DO_MEIO) for linha in linhas])
+        tamanho = _que_cabe(forte, SERIFA, 700, LETRA_DA_FORTE, MENOR_DA_FORTE, larga)
+        do_meio = min([LETRA_DO_MEIO] + [_que_cabe(linha, SERIFA, 500, LETRA_DO_MEIO, MENOR_DO_MEIO, larga) for linha in linhas])
         # As alturas, de cima para baixo: a linha miúda, o fio, o meio e a parte forte.
         altura_de_cima = (LETRA_DE_CIMA + 14) if frase.get("cima") else 0
         altura = altura_de_cima + 12 + len(linhas) * do_meio * 1.12 + tamanho * 1.10
@@ -447,6 +449,23 @@ def _estrela(xx, yy):
     return cv2.resize(mascara, (lado, lado), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
 
 
+def _por_o_selo(tela, x, y):
+    """O selo dourado, com a estrela em relevo e a sombra dele, com o meio em x, y da tela (float32, px do vídeo). Devolve a parte dela."""
+    lado = videos.px(RAIO_DO_LACRE) + 48
+    parte = tela[y - lado:y + lado, x - lado:x + lado]
+    yy, xx = np.mgrid[-lado:lado, -lado:lado].astype(np.float32)
+    raio, angulo = np.hypot(xx, yy), np.arctan2(yy, xx)
+    parte *= (1 - 0.62 * np.clip(1.6 * np.clip(1 - np.hypot(xx - 5, yy - 9) / (lado - 14), 0, 1) ** 0.8, 0, 1))[..., None]
+    cheio = np.clip(E * RAIO_DO_LACRE + 4.5 * np.cos(angulo * 28) - raio, 0, 1)
+    aro = E * (RAIO_DO_LACRE - 13)
+    brilho = 0.56 + 0.20 * np.cos(2 * angulo + 0.9) + 0.10 * np.cos(5 * angulo - 0.6) - 0.13 * (xx + yy) / 150
+    brilho += 0.20 * np.exp(-((raio - aro) / 2.6) ** 2) - 0.24 * np.exp(-((raio - aro + 6) / 2.6) ** 2)
+    alto = cv2.GaussianBlur(_estrela(xx, yy), (0, 0), 2.2)
+    brilho += 0.10 * alto + 0.34 * (cv2.Sobel(alto, cv2.CV_32F, 1, 0, ksize=3) + cv2.Sobel(alto, cv2.CV_32F, 0, 1, ksize=3))
+    parte[:] = parte * (1 - cheio[..., None]) + _metal(brilho) * cheio[..., None]
+    return parte, yy, raio
+
+
 def _a_tampa(cor):
     """A caixa fechada, vista de cima, no tamanho do vídeo: escura, puxada para a cor do produto, com o fio e o lacre dourados."""
     base_ = np.array((21, 19, 23), np.float32) + np.array(cor or (96, 74, 84), np.float32) * 0.15
@@ -466,19 +485,7 @@ def _a_tampa(cor):
         fora = np.maximum(np.maximum(margem - x, x - (LARGURA - margem)), np.maximum(cima - y, y - baixo))
         fio = 0.9 * np.exp(-(fora / 1.7) ** 2)[..., None]
         tampa = tampa * (1 - fio) + _metal(0.52 + 0.30 * np.sin(x / 210 + y / 330)) * fio
-    lado = videos.px(RAIO_DO_LACRE) + 48
-    de_x, de_y = LARGURA // 2 - lado, juncao - lado
-    parte = tampa[de_y:de_y + 2 * lado, de_x:de_x + 2 * lado]
-    yy, xx = np.mgrid[-lado:lado, -lado:lado].astype(np.float32)
-    raio, angulo = np.hypot(xx, yy), np.arctan2(yy, xx)
-    parte *= (1 - 0.62 * np.clip(1.6 * np.clip(1 - np.hypot(xx - 5, yy - 9) / (lado - 14), 0, 1) ** 0.8, 0, 1))[..., None]
-    cheio = np.clip(E * RAIO_DO_LACRE + 4.5 * np.cos(angulo * 28) - raio, 0, 1)
-    aro = E * (RAIO_DO_LACRE - 13)
-    brilho = 0.56 + 0.20 * np.cos(2 * angulo + 0.9) + 0.10 * np.cos(5 * angulo - 0.6) - 0.13 * (xx + yy) / 150
-    brilho += 0.20 * np.exp(-((raio - aro) / 2.6) ** 2) - 0.24 * np.exp(-((raio - aro + 6) / 2.6) ** 2)
-    alto = cv2.GaussianBlur(_estrela(xx, yy), (0, 0), 2.2)
-    brilho += 0.10 * alto + 0.34 * (cv2.Sobel(alto, cv2.CV_32F, 1, 0, ksize=3) + cv2.Sobel(alto, cv2.CV_32F, 0, 1, ksize=3))
-    parte[:] = parte * (1 - cheio[..., None]) + _metal(brilho) * cheio[..., None]
+    parte, yy, raio = _por_o_selo(tampa, LARGURA // 2, juncao)
     parte *= (1 - 0.5 * np.exp(-(yy / 1.6) ** 2) * (raio < E * RAIO_DO_LACRE))[..., None]       # o picote dele, na junção
     return np.clip(tampa, 0, 255).astype(np.uint8)
 
@@ -541,6 +548,111 @@ def _com_a_caixa(imagem, tampa, p):
     return pronta
 
 
+# --- O livro ---
+
+LOMBADA = 49                            # a dobra da capa, à esquerda
+SELO_DO_LIVRO = 790                     # a altura do meio do selo na capa
+FOLHAS, ENTRE_AS_FOLHAS = 3, 0.13       # as folhas atrás da capa, e em que parte da revelação cada uma sai depois da outra
+OLHO_DO_LIVRO = 1800                    # do olho até o livro: a perspectiva da capa e das folhas
+VIRA_ATE = math.radians(100)            # aí, ela já passou da beirada da tela
+
+
+def _textura(sorte, raio):
+    """Um relevo macio do tamanho do vídeo, com média 0 e desvio 1; o de raio grande sai na tela menor."""
+    menor = raio >= 6
+    forma = MENOR[::-1] if menor else (ALTURA, LARGURA)
+    pontos = cv2.GaussianBlur(sorte.standard_normal(forma).astype(np.float32), (0, 0), raio / E if menor else raio)
+    pontos /= pontos.std()
+    return cv2.resize(pontos, (LARGURA, ALTURA), interpolation=cv2.INTER_LINEAR) if menor else pontos
+
+
+def _capa_dura(cor):
+    """A capa fechada, no tamanho do vídeo: o couro na cor do produto, a lombada, a moldura dupla, os cantos e o selo dourados."""
+    sorte = np.random.default_rng(5)
+    x, y = np.arange(LARGURA, dtype=np.float32)[None, :], np.arange(ALTURA, dtype=np.float32)[:, None]
+    lombada = E * LOMBADA
+    luz = 1 + 0.10 * np.tanh(_textura(sorte, 2.1) * 1.3) + 0.035 * _textura(sorte, 0.8) + 0.045 * _textura(sorte, 24)
+    luz *= 1.34 - 0.74 * np.clip(np.hypot((x - 430) / 1450, (y - 520) / 2000), 0, 1)
+    # A lombada: o vinco fundo e a luz que sobe ao lado dele.
+    luz *= ((1 - 0.55 * np.exp(-((x - lombada) / 9) ** 2) - 0.20 * np.exp(-((x - lombada - 6) / 26) ** 2))
+            * (1 + 0.30 * np.exp(-((x - lombada - 34) / 15) ** 2))
+            * np.where(x < lombada, 0.72 + 0.34 * np.sin(np.clip(x / lombada, 0, 1) * math.pi), 1.0))
+    capa = (_tom_da_cortina(cor) * 0.62 + np.array((10, 6, 12), np.float32)) * luz[..., None]
+    brilho = 0.52 + 0.30 * np.sin(x / 210 + y / 330)
+    esquerda, direita, cima, baixo = lombada + 62, LARGURA - 48, 60, ALTURA - 60
+    cantos = [(cx, cy) for cx in (esquerda, direita) for cy in (cima, baixo)]
+    for recuo, grossura, forca in ((0, 2.6, 0.95), (17, 1.2, 0.85)):
+        fora = np.maximum(np.maximum(esquerda + recuo - x, x - direita + recuo), np.maximum(cima + recuo - y, y - baixo + recuo))
+        # Nos cantos, a moldura recua numa curva, como nas capas antigas.
+        for cx, cy in cantos:
+            dentro_x, dentro_y = (recuo if cx == esquerda else -recuo), (recuo if cy == cima else -recuo)
+            fora = np.maximum(fora, 74 - np.hypot(x - cx - dentro_x, y - cy - dentro_y))
+        fio = (np.exp(-(fora / grossura) ** 2) * forca)[..., None]
+        capa = capa * (1 - fio) + _metal(brilho) * fio
+    for cx, cy in cantos:
+        px, py = round(cx + (8 if cx == esquerda else -8)), round(cy + (8 if cy == cima else -8))
+        parte = capa[py - 18:py + 18, px - 18:px + 18]
+        yy, xx = np.mgrid[-18:18, -18:18].astype(np.float32)
+        ponto = 0.95 * np.clip(15 - np.hypot(xx, yy), 0, 1)[..., None]
+        parte[:] = parte * (1 - ponto) + _metal(0.62 - (xx + yy) / 44) * ponto
+    _por_o_selo(capa, round((esquerda + direita) / 2), videos.px(SELO_DO_LIVRO))
+    return np.clip(capa, 0, 255).astype(np.uint8)
+
+
+@lru_cache(None)
+def _folha(k):
+    """A folha k do livro, no tamanho do vídeo: o papel creme, com a sombra da dobra e as linhas de um texto que não dá para ler."""
+    sorte = np.random.default_rng(20 + k)
+    x = np.arange(LARGURA, dtype=np.float32)[None, :]
+    luz = 1 + 0.012 * _textura(sorte, 1.2) - 0.30 * np.exp(-x / 120)
+    tinta, y = np.zeros((ALTURA, LARGURA), np.float32), 250
+    while y < ALTURA - 230:
+        fim = 960 if sorte.random() > 0.16 else sorte.uniform(420, 820)
+        onde = 150 + (60 if sorte.random() < 0.12 else 0)
+        while onde < fim:
+            palavra = min(sorte.uniform(28, 120), fim - onde)
+            tinta[y:y + 13, int(onde):int(onde + palavra)] = sorte.uniform(0.55, 0.8)
+            onde += palavra + 15
+        y += 46 if fim > 900 else 82
+    tinta = 0.72 * cv2.GaussianBlur(tinta, (0, 0), 1.7)[..., None]
+    papel = np.array((244, 236, 219), np.float32) * luz[..., None]
+    return np.clip(papel * (1 - tinta) + np.array((60, 52, 50), np.float32) * tinta, 0, 255).astype(np.uint8)
+
+
+def _com_o_livro(imagem, capa, p):
+    """O vídeo por baixo do livro (capa, já com a frase): ela vira, as folhas passam atrás dela, e ele aparece."""
+    if p <= 0:
+        return capa.astype(np.float32)
+
+    def virada(k):
+        """Quanto a folha k já virou, de 0 a 1: a capa (0) sai na frente."""
+        return base.suave((p - ENTRE_AS_FOLHAS * k) / (1 - ENTRE_AS_FOLHAS * FOLHAS))
+    pronta = imagem.astype(np.float32) * (0.55 + 0.45 * virada(FOLHAS))
+    olho, meio = E * OLHO_DO_LIVRO, ALTURA / 2
+    for k in range(FOLHAS, -1, -1):                 # da última folha à capa, que fica por cima
+        virou = virada(k)
+        if virou >= 1:
+            continue
+        angulo = VIRA_ATE * virou
+
+        def na_tela(x, y):
+            """O ponto da folha a x da lombada, com ela já virada deste tanto."""
+            perto = olho / (olho - x * math.sin(angulo))
+            return [LARGURA / 2 + (x * math.cos(angulo) - LARGURA / 2) * perto, meio + (y - meio) * perto]
+        de = np.float32([[0, 0], [LARGURA, 0], [LARGURA, ALTURA], [0, ALTURA]])
+        folha = capa if k == 0 else _folha(k)
+        folha = cv2.warpPerspective(np.dstack([folha, np.full(folha.shape[:2], 255, np.uint8)]),
+                                    cv2.getPerspectiveTransform(de, np.float32([na_tela(x, y) for x, y in de])),
+                                    (LARGURA, ALTURA), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+        # A sombra que ela deixa no que está embaixo, e a luz que cai nela conforme gira.
+        sombra = cv2.GaussianBlur(cv2.resize(folha[..., 3], (LARGURA // 4, ALTURA // 4), interpolation=cv2.INTER_AREA), (0, 0), 16)
+        sombra = np.clip(cv2.resize(sombra, (LARGURA, ALTURA)).astype(np.float32) * (1.2 / 255), 0, 1)
+        pronta *= (1 - 0.42 * min(1.0, virou * 6) * sombra)[..., None]
+        alfa = folha[..., 3:].astype(np.float32) / 255
+        pronta = pronta * (1 - alfa) + folha[..., :3].astype(np.float32) * (alfa * (1 - (0.55 if k == 0 else 0.34) * math.sin(angulo)))
+    return pronta
+
+
 class Cena:
     def __init__(self, plano):
         self.cena, self.revela, self.duracao = plano["cena"], float(plano["revela"]), float(plano["duracao"])
@@ -549,9 +661,11 @@ class Cena:
         # A imagem no escuro, feita uma vez: a cada quadro, só a câmera chega perto dela.
         escura = ESCURIDAO.get(self.cena)
         self.no_escuro = _no_escuro(_na_menor(self.quadro), escura) if escura else None
-        self.tampa = _a_tampa(plano.get("cor")) if self.cena == CAIXA else None
-        # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa, o do lacre.
-        self.frase = Frase(plano["frase"], self.revela, {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA}.get(self.cena, MEIO_DA_FRASE))
+        self.tampa = {CAIXA: _a_tampa, LIVRO: _capa_dura}.get(self.cena, lambda cor: None)(plano.get("cor"))
+        # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
+        # selo dourado.
+        meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO}.get(self.cena, MEIO_DA_FRASE)
+        self.frase = Frase(plano["frase"], self.revela, meio, LARGURA_NO_LIVRO if self.cena == LIVRO else LARGURA_DA_FRASE)
 
     def _atras_da_frase(self, t):
         """Por linha da tela menor, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
@@ -581,12 +695,18 @@ class Cena:
             tampa = self.tampa.copy()
             self.frase.no_quadro(tampa, t, fica=True)
             pronta = _com_a_caixa(imagem, tampa, p)
+        elif self.cena == LIVRO:
+            # A frase vai gravada na capa, no meio dela, que a lombada empurra para a direita.
+            desvio = round(E * LOMBADA / 2)
+            capa = np.roll(self.tampa, -desvio, axis=1)
+            self.frase.no_quadro(capa, t, fica=True)
+            pronta = _com_o_livro(imagem, np.roll(capa, desvio, axis=1), p)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
-        if self.cena not in (CORTE, CAIXA):
+        if self.cena not in (CORTE, CAIXA, LIVRO):
             self.frase.no_quadro(quadro, t)
         return quadro
 

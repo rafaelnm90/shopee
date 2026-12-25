@@ -231,6 +231,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    relatório de cliques (`report/click_report`) abrem direto. Resolvido com o passo `afiliado:PÁGINA`, que abre sempre na
    guia do robô (cada olhada pela barra de endereço deixava uma guia a mais) e em que o Editar, o Salvar e o Sacar são
    recusados.
+   À noite, das 21h48 às 22h09, a página dos relatórios pulou para dentro do app da Shopee três vezes, logo ao abrir, e o menu
+   do Chrome não estava mais na tela. O cadastro não pula: com ele aberto, o ⋮ e o "Para computador", o site inteiro passou à
+   versão de computador, os relatórios abriram e a tabela veio com todas as colunas. **Regra:** no site que pula para o app,
+   pedir a versão de computador numa página que não pula, e só depois ir à que se quer.
 37. **Ver, pensar e tocar em exploradas seguidas (24/12).** Nove exploradas curtas, uma atrás da outra, cada uma com a foto da
    tela vista antes da seguinte, abriram o site em 13 min, sem nenhum toque às cegas. O preço: a vez do curso ficou 11 min
    parada depois da última, até a volta do agendador. Agora ela volta sozinha 5 min depois
