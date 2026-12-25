@@ -26,9 +26,9 @@ def _linhas(consulta):
         return conexao.execute(consulta).fetchall()
 
 
-def _no(texto, caixa, ident="", descricao="", pacote="com.android.chrome", marcado="false"):
+def _no(texto, caixa, ident="", descricao="", pacote="com.android.chrome", marcado="false", classe="view.View"):
     x1, y1, x2, y2 = caixa
-    return (f'<node text="{texto}" content-desc="{descricao}" resource-id="{ident}" class="android.view.View" clickable="true" '
+    return (f'<node text="{texto}" content-desc="{descricao}" resource-id="{ident}" class="android.{classe}" clickable="true" '
             f'checked="{marcado}" package="{pacote}" bounds="[{x1},{y1}][{x2},{y2}]" />')
 
 
@@ -38,11 +38,17 @@ class Celular:
     def __init__(self, computador=True, login=False, arquivo=ARQUIVO, demora=0):
         self.computador, self.login, self.arquivo, self.demora = computador, login, arquivo, demora
         self.pagina, self.menu, self.toques, self.baixados = "", False, [], {}
+        self.datas, self.campo, self.pesquisado, self.mudo_ao_teclado = ["21/12/2026", "27/12/2026"], None, None, False
 
     def shell(self, comando):
         saida = ""
         if comando[:2] == ["am", "start"]:
             self.pagina, self.menu = comando[5].replace(ps.SITE_DO_AFILIADO, ""), False
+        elif comando[:2] == ["input", "keyevent"] and self.campo is not None and not self.mudo_ao_teclado:
+            for tecla in comando[2:]:
+                self.datas[self.campo] = self.datas[self.campo][:-1] if tecla == "KEYCODE_DEL" else self.datas[self.campo]
+        elif comando[:2] == ["input", "text"] and self.campo is not None and not self.mudo_ao_teclado:
+            self.datas[self.campo] += comando[2]
         elif comando[0] == "find":
             saida = "".join(f"1798465800 {len(conteudo)} {nome}\n" for nome, conteudo in self.baixados.items())
         elif comando[:2] == ["rm", "-f"]:
@@ -59,7 +65,10 @@ class Celular:
         elif self.login:
             nos += [_no("Faça Login", (100, 500, 400, 560))]
         elif self.pagina == cliques.RELATORIO and self.computador:
-            nos += [_no("Relatório de cliques", (79, 372, 1080, 402)), _no("Exportar", (988, 567, 1080, 604))]
+            nos += [_no("Relatório de cliques", (79, 372, 1080, 402)), _no("Exportar", (988, 567, 1080, 604)),
+                    _no(self.datas[1], (296, 441, 386, 467), classe="widget.EditText"),
+                    _no(self.datas[0], (197, 441, 286, 467), classe="widget.EditText"),
+                    _no("Pesquisar", (977, 488, 1080, 526)), _no("23/12/2026", (244, 700, 378, 720))]
         elif self.pagina == cliques.RELATORIO:
             nos = [_no("Início", (0, 2200, 200, 2300), pacote="com.shopee.br")]
         elif self.pagina == cliques.EXPORTADOS:
@@ -77,6 +86,10 @@ class Celular:
             self.computador, self.menu = not self.computador, False
         elif (x, y) == (1017, 193):
             self.menu = True
+        elif self.pagina == cliques.RELATORIO and y == 454:
+            self.campo = int(x > 290)
+        elif self.pagina == cliques.RELATORIO and (x, y) == (1028, 507):
+            self.pesquisado = tuple(self.datas)
         elif self.pagina == cliques.RELATORIO and (x, y) == (1034, 585):
             self.pagina = cliques.EXPORTADOS
         elif self.pagina == cliques.EXPORTADOS:
@@ -214,3 +227,42 @@ def test_o_erro_da_leitura_fica_no_registro_e_a_rodada_segue(monkeypatch):
     robo._ler_os_cliques_junto(None, AGORA)
     assert _linhas("SELECT processo, resultado FROM registro_processos") == [(cliques.PROCESSO, "erro (TimeoutError)")]
     assert not cliques.pendente(AGORA)
+
+
+def test_o_periodo_escrito_nos_campos_traz_os_dias_de_antes():
+    celular, periodo = Celular(), ("01/12/2026", "27/12/2026")
+    assert _ler(celular, periodo=periodo) == 5 and celular.pesquisado == periodo
+    # Os dias que não são do período: o relatório saiu sem ele, e nada é guardado.
+    with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
+        _ler(Celular(), periodo=("22/12/2026", "27/12/2026"))
+    assert _linhas("SELECT SUM(cliques) FROM cliques_do_site") == [(5,)]
+    # O campo que não recebe o texto para antes do Pesquisar e do Exportar.
+    celular = Celular()
+    celular.mudo_ao_teclado = True
+    with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
+        _ler(celular, periodo=periodo)
+    assert celular.pesquisado is None and celular.pagina == cliques.RELATORIO
+
+
+def test_o_explorar_le_um_periodo_e_guarda_a_tela_em_que_parou(monkeypatch):
+    casos = []
+    monkeypatch.setattr(casos_robo, "guardar", lambda d, *a, **k: casos.append(a[:3]) or "")
+    monkeypatch.setattr(cursos_robo, "anotar_o_sinal", lambda: None)
+    monkeypatch.setattr(ps.time, "sleep", lambda s: None)
+    monkeypatch.setattr(cliques, "_agora", lambda agora=None: agora or AGORA)
+    [(passo, argumento)] = ps.separar_passos("cliques:01/12/2026-27/12/2026")
+    assert ps.fazer_passo(Celular(), passo, argumento) == (True, "5 clique(s) lido(s)") and not casos
+    assert not ps.fazer_passo(Celular(), "cliques", "01/12-27/12")[0] and not casos
+    assert ps.fazer_passo(Celular(login=True), passo, argumento) == (False, cliques.SEM_O_LOGIN)
+    assert casos == [("explorar", "parou", cliques.SEM_O_LOGIN)]
+
+
+def test_o_relatorio_diz_semana_a_semana_os_cliques_e_os_pedidos():
+    _ler(Celular())
+    video = {"data": "2026-12-27", "status": "PENDING", "etiqueta": "", "itens": [{"tipo": vendas.ORIGEM_DO_VIDEO}]}
+    canal = {"data": "2026-12-26", "status": "COMPLETED", "etiqueta": "viral", "itens": []}
+    # A de 25/12 fica de fora (nenhum clique lido nesse dia), como a cancelada e a que não é de vídeo nem de link com etiqueta.
+    pedidos = {"1": video, "2": dict(video, data="2026-12-25"), "3": dict(video, status="CANCELLED"), "4": canal,
+               "5": dict(canal, etiqueta="")}
+    # Lidos os dias 21, 26 e 27, da semana de 21/12: 3 cliques na Shopee Vídeo e 2 nos canais.
+    assert "| 21/12 | 3 | 3 | 1 | 33,3 | 2 | 1 | 50,0 |" in cliques.texto(pedidos, AGORA)

@@ -5,7 +5,8 @@ e de onde a pessoa veio. A API de afiliado e o app só dizem quem comprou.
 Uma vez por semana, o robô abre o relatório no Chrome do Motorola, toca no Exportar e traz o arquivo dos últimos 7 dias (ler),
 sem mexer em mais nada do site. Do arquivo ficam só contagens por dia, hora, etiqueta e origem (tabela cliques_do_site,
 DIAS_GUARDADOS dias), e ele sai do celular e do servidor logo depois. O relatório cifrado das vendas as mostra ao lado dos
-pedidos (texto), para a análise de segunda.
+pedidos (texto), para a análise de segunda. Os dias de antes da 1ª leitura vêm pelo período escrito nos campos do relatório
+(escolher_o_periodo), a pedido do Claude no explorar.
 
 No celular, as páginas dos relatórios abrem o app da Shopee no lugar do site, a não ser com o Para computador do menu do Chrome
 ligado (ligar_o_modo_computador), que vale para a guia do robô.
@@ -37,7 +38,8 @@ DIAS_DO_RELATORIO = 7
 DIAS_GUARDADOS = 180
 
 RELATORIO, EXPORTADOS, PAGINA_QUE_FICA_NO_CHROME = "report/click_report", "export_management", "payment_setting"
-EXPORTAR = "exportar"
+EXPORTAR, PESQUISAR = "exportar", "pesquisar"
+UMA_DATA = re.compile(r"\d{2}/\d{2}/\d{4}")
 # Na Gestão de exportação (mapeada em 24/12/2026), cada arquivo é um cartão: o nome com a data e a hora do Exportar, a situação
 # embaixo e o ícone de baixar no fim da linha.
 ARQUIVO = re.compile(r"WebsiteClickReport(\d{12})\.csv")
@@ -51,6 +53,7 @@ SEM_A_PAGINA = "o relatório de cliques não abriu no Chrome"
 SEM_O_LOGIN = "o site do afiliado pediu o login"
 SEM_O_ARQUIVO = "o arquivo do Exportar não ficou pronto"
 SEM_AS_COLUNAS = "o arquivo dos cliques veio com outras colunas"
+SEM_O_PERIODO = "o período não entrou no relatório de cliques"
 
 DATA_E_HORA = re.compile(r"(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})/(\d{2})/(\d{4}))[ T](\d{2}):\d{2}")
 DA_SHOPEE_VIDEO = "shopeevideo"
@@ -171,10 +174,46 @@ def _chrome_pronto(d, pausa):
         pausa(3)
 
 
-def baixar(d, pasta, agora=None, pausa=None):
+def _datas(lista):
+    """Os campos do período do relatório, o do começo e o do fim."""
+    return sorted((el for el in lista if el["classe"] == "EditText" and UMA_DATA.fullmatch(el["texto"].strip())),
+                  key=lambda el: el["caixa"][0])
+
+
+def _dias_do_periodo(periodo):
+    """Os dias do período ("AAAA-MM-DD")."""
+    de, ate = (datetime.strptime(data, "%d/%m/%Y") for data in periodo)
+    return {(de + timedelta(days=n)).strftime("%Y-%m-%d") for n in range((ate - de).days + 1)}
+
+
+def escolher_o_periodo(d, pausa, periodo):
     """
-    O relatório dos últimos 7 dias exportado agora e trazido do celular para a pasta. O caminho do arquivo; SemOsCliques com o
-    motivo quando para.
+    O período do relatório (as duas datas, dd/mm/aaaa), escrito nos campos dele tecla por tecla, e o Pesquisar. Só o filtro da
+    página muda, até ela ser aberta de novo.
+    """
+    for numero, data in enumerate(periodo):
+        campos = _datas(_tela(d))
+        if len(campos) != 2:
+            raise SemOsCliques(SEM_O_PERIODO)
+        _tocar(d, campos[numero])
+        pausa(2)
+        d.shell(["input", "keyevent", "KEYCODE_MOVE_END"] + ["KEYCODE_DEL"] * len("dd/mm/aaaa"))
+        d.shell(["input", "text", data])
+        pausa(1)
+        d.shell(["input", "keyevent", "KEYCODE_ENTER"])
+        pausa(2)
+    lista = _tela(d)
+    botao = _com(lista, PESQUISAR)
+    if not botao or [campo["texto"].strip() for campo in _datas(lista)] != list(periodo):
+        raise SemOsCliques(SEM_O_PERIODO)
+    _tocar(d, botao)
+    pausa(8)
+
+
+def baixar(d, pasta, agora=None, pausa=None, periodo=()):
+    """
+    O relatório dos últimos 7 dias, ou o do período (dd/mm/aaaa, dd/mm/aaaa), exportado agora e trazido do celular para a pasta. O
+    caminho do arquivo; SemOsCliques com o motivo quando para.
     """
     import cursos_robo
     pausa, comeco = pausa or time.sleep, _agora(agora)
@@ -187,6 +226,9 @@ def baixar(d, pasta, agora=None, pausa=None):
         botao = _esperar(d, pausa, lambda lista: _com(lista, EXPORTAR), ESPERA_DA_PAGINA)
     if not botao:
         raise SemOsCliques(SEM_A_PAGINA)
+    if periodo:
+        escolher_o_periodo(d, pausa, periodo)
+        comeco = _agora(agora)
     _tocar(d, botao)
 
     def o_de_agora(lista):
@@ -254,11 +296,11 @@ def guardar(contagens, agora=None):
     db.atualizar_config(CHAVE, lambda dados: dados.update(lido_em=_agora(agora).strftime(FORMATO)))
 
 
-def ler(d, agora=None, tentativa_do_dia=True, pausa=None, copiar_para=""):
+def ler(d, agora=None, tentativa_do_dia=True, pausa=None, copiar_para="", periodo=()):
     """
     A leitura inteira: exporta, traz, conta e apaga o arquivo. Devolve quantos cliques. A tentativa conta como a do dia mesmo quando
     para; a do passo do explorar (tentativa_do_dia=False) só quando lê. copiar_para: uma pasta que fica com uma cópia do arquivo (o
-    caso do explorar, para o Claude ver as colunas).
+    caso do explorar, para o Claude ver as colunas). periodo: os dias de antes (escolher_o_periodo), no lugar dos últimos 7.
     """
     import celular_robo
     import cursos_robo
@@ -266,10 +308,12 @@ def ler(d, agora=None, tentativa_do_dia=True, pausa=None, copiar_para=""):
         db.atualizar_config(CHAVE, lambda dados: dados.update(tentado_em=_agora(agora).strftime(FORMATO)))
     pasta = tempfile.mkdtemp(prefix="cliques_")
     try:
-        caminho = baixar(d, pasta, agora, pausa)
+        caminho = baixar(d, pasta, agora, pausa, periodo)
         if copiar_para:
             shutil.copy(caminho, os.path.join(copiar_para, "cliques.csv"))
         contagens = contar(caminho)
+        if periodo and not {chave[0] for chave in contagens} <= _dias_do_periodo(periodo):
+            raise SemOsCliques(SEM_O_PERIODO)
         guardar(contagens, agora)
     except SemOsCliques as e:
         registro_processos.registrar("shopee_video", PROCESSO, "parou", str(e), ok=False, agora=agora)
@@ -307,12 +351,38 @@ def _guardados():
         return []
 
 
+def _a_cada_100(pedidos, cliques):
+    return f"{pedidos * 100 / cliques:.1f}".replace(".", ",") if cliques else "-"
+
+
+def _pelo_video(pedido):
+    from vendas import ORIGEM_DO_VIDEO
+    return any(item.get("tipo") == ORIGEM_DO_VIDEO for item in pedido.get("itens") or [])
+
+
+def _por_semana(linhas, pedidos):
+    """
+    Os cliques e os pedidos de cada semana (de segunda), só dos dias lidos, da Shopee Vídeo e dos links com etiqueta: menos vendas
+    com os mesmos cliques é outra coisa que menos gente clicando.
+    """
+    from vendas import _semana_de, _vale
+    semanas, lidos = {}, {linha[0] for linha in linhas}
+    for dia, _hora, etiqueta, origem, cliques in linhas:
+        semanas.setdefault(_semana_de(dia), [0] * 4)[0 if lugar(etiqueta, origem) == SHOPEE_VIDEO else 2] += cliques
+    for pedido in pedidos.values():
+        if pedido.get("data") in lidos and _vale(pedido) and (_pelo_video(pedido) or pedido.get("etiqueta")):
+            semanas[_semana_de(pedido["data"])][1 if _pelo_video(pedido) else 3] += 1
+    return [(f"{semana[8:]}/{semana[5:7]}", sum(_semana_de(dia) == semana for dia in lidos), da_shopee, vendas_dela,
+             _a_cada_100(vendas_dela, da_shopee), dos_canais, vendas_deles, _a_cada_100(vendas_deles, dos_canais))
+            for semana, (da_shopee, vendas_dela, dos_canais, vendas_deles) in sorted(semanas.items())]
+
+
 def texto(pedidos, agora=None):
     """
-    Os cliques em Markdown: por lugar nos últimos 7 dias lidos e nos 7 de antes, com os pedidos dos mesmos dias, e por hora, os da
-    Shopee Vídeo e os dos canais. Vai só no relatório cifrado das vendas.
+    Os cliques em Markdown: por lugar nos últimos 7 dias lidos e nos 7 de antes, com os pedidos dos mesmos dias, semana a semana e
+    por hora, os da Shopee Vídeo e os dos canais. Vai só no relatório cifrado das vendas.
     """
-    from vendas import NOMES_DOS_CANAIS, ORIGEM_DO_VIDEO, _tabela as em_tabela, _vale, canal
+    from vendas import NOMES_DOS_CANAIS, _tabela as em_tabela, _vale, canal
     titulo, linhas = "## Cliques (relatório do site do afiliado)", _guardados()
     if not linhas:
         return f"{titulo}\n\nNenhuma leitura ainda.\n"
@@ -332,8 +402,7 @@ def texto(pedidos, agora=None):
     sem_lugar = 0
     for pedido in pedidos.values():
         if comeco <= (pedido.get("data") or "") <= fim and _vale(pedido):
-            pelo_video = any(item.get("tipo") == ORIGEM_DO_VIDEO for item in pedido.get("itens") or [])
-            nome = SHOPEE_VIDEO if pelo_video else canal(pedido.get("etiqueta") or "")
+            nome = SHOPEE_VIDEO if _pelo_video(pedido) else canal(pedido.get("etiqueta") or "")
             if nome in lugares:
                 lugares[nome][2] += 1
             else:
@@ -343,9 +412,11 @@ def texto(pedidos, agora=None):
     partes = [titulo, "", f"De {comeco[8:]}/{comeco[5:7]} a {fim[8:]}/{fim[5:7]}, ao lado dos 7 dias de antes. O clique de um dia "
               f"pode virar compra em outro. Pedidos desses dias de um lugar sem clique: {sem_lugar}.", ""]
     partes += em_tabela(("lugar", "cliques", "nos 7 de antes", "pedidos", "pedidos a cada 100 cliques"),
-                        [(NOMES_DOS_CANAIS.get(nome, nome), agora_, antes_, vendas_,
-                          f"{vendas_ * 100 / agora_:.1f}".replace(".", ",") if agora_ else "-")
+                        [(NOMES_DOS_CANAIS.get(nome, nome), agora_, antes_, vendas_, _a_cada_100(vendas_, agora_))
                          for nome, (agora_, antes_, vendas_) in na_ordem])
+    partes += ["", "### Por semana (de segunda), só os dias lidos", ""]
+    partes += em_tabela(("semana", "dias lidos", "cliques na Shopee Vídeo", "pedidos", "a cada 100 cliques", "cliques nos canais",
+                         "pedidos", "a cada 100 cliques"), _por_semana(linhas, pedidos))
     partes += ["", f"### Por hora do clique, em todos os dias lidos ({len(por_dia)})", ""]
     partes += em_tabela(("hora", "Shopee Vídeo", "%", "canais", "%"),
                         [(f"{hora:02d}h", sv, f"{sv * 100 / da_shopee:.0f}%" if da_shopee else "-", canais,

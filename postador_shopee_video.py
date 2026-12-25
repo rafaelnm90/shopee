@@ -20,6 +20,8 @@ Passos, separados por ponto e vírgula:
     abrir            abre o app da Shopee (fechar: fecha); abrir:flow abre o Google Flow
     afiliado:PÁGINA  abre no Chrome uma página do site do afiliado, em que a conta do Google do Rafael já entrou
                      (ex.: afiliado:report/click_report), só para olhar: o que edita, salva ou saca é recusado
+    cliques          lê o relatório de cliques desse site, como o robô uma vez por semana (cliques:arquivo guarda uma
+                     cópia num caso; cliques:dd/mm/aaaa-dd/mm/aaaa lê os dias desse período)
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
                      Gerar só com "0 créditos de IA" na tela (a imagem do modo Imagem, que não gasta)
     xy:X,Y           toca nesse ponto da tela
@@ -3382,22 +3384,28 @@ def exclusivas_no_explorar(d):
     return bool(lidas), f"{lidas} loja(s) lida(s)"
 
 
+DO_PERIODO = re.compile(r"\d{2}/\d{2}/\d{4}-\d{2}/\d{2}/\d{4}")
+
+
 def cliques_no_explorar(d, argumento=""):
     """
     O passo cliques do explorar: o relatório de cliques do site do afiliado lido como o robô lê uma vez por semana
-    (cliques_do_site.ler). Com cliques:arquivo, uma cópia do arquivo vai num caso, para o Claude ver as colunas. No log, só quantos
-    cliques e os motivos fixos do código.
+    (cliques_do_site.ler). Com cliques:arquivo, uma cópia do arquivo vai num caso, para o Claude ver as colunas; com cliques:DE-ATÉ
+    (dd/mm/aaaa), os dias desse período, no lugar dos últimos 7. No log, só quantos cliques e os motivos fixos do código; a tela em
+    que ela parou vai num caso.
     """
-    if argumento not in ("", "arquivo"):
-        return False, "cliques, ou cliques:arquivo para guardar uma cópia do arquivo num caso"
-    pasta = casos_robo.guardar(d, "explorar", "tela", "cliques do site", passo="cliques") if argumento else ""
+    periodo = tuple(argumento.split("-")) if DO_PERIODO.fullmatch(argumento) else ()
+    if argumento not in ("", "arquivo") and not periodo:
+        return False, "cliques, cliques:arquivo (uma cópia do arquivo num caso) ou cliques:dd/mm/aaaa-dd/mm/aaaa"
+    pasta = casos_robo.guardar(d, "explorar", "tela", "cliques do site", passo="cliques") if argumento == "arquivo" else ""
 
     def esperar(segundos):
         cursos_robo.anotar_o_sinal()   # a leitura passa do tempo que o sinal do celular vale
         time.sleep(segundos)
     try:
-        lidos = cliques_do_site.ler(d, tentativa_do_dia=False, pausa=esperar, copiar_para=pasta or "")
+        lidos = cliques_do_site.ler(d, tentativa_do_dia=False, pausa=esperar, copiar_para=pasta or "", periodo=periodo)
     except cliques_do_site.SemOsCliques as e:
+        casos_robo.guardar(d, "explorar", "parou", str(e), passo="cliques")
         return False, str(e)
     return bool(lidos), f"{lidos} clique(s) lido(s)"
 
