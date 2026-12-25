@@ -125,7 +125,7 @@ def test_a_mudanca_viaja_cifrada_com_a_foto_e_os_videos(monkeypatch, tmp_path, c
     assert saida.strip() == "✅ Mudança 1 guardada e enviada ao Rafael."
     assert [o[0] for o in ordem] == ["foto", "vídeo", "texto"]                # o vídeo que não existe não segura o texto
     assert ordem[0][1] == b"\xff\xd8foto" and "à esquerda, o antes" in ordem[0][2]
-    assert ordem[1][1:] == (str(tmp_path / "a.mp4"), "🔧 Mudança 1: o antes.")
+    assert ordem[1][1:] == (str(tmp_path / "a.mp4"), "🔧 Mudança 1: o antes. É só uma amostra, não é para postar.")
     assert not (tmp_path / "a.mp4").exists() and mr.da_mensagem(501) == 1
 
 

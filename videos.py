@@ -447,7 +447,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                              outras=(), troca=0.0, capa_do_resto=None, moldura=None, espera_da_moldura=0.0,
                              passagem=0.0, sem_seta=(), sem_moldura=(), ganho=0.0, espera_da_seta=0.0,
                              surgir_da_seta=0.0, espera_da_miniatura=0.0, cena=None, taxa=0, letreiros=(),
-                             som_da_abertura=None, toque=None):
+                             som_da_abertura=None):
     """
     O ffmpeg da edição: a foto em tela cheia (fundo preto) por `segundos`, ou a `capa` no
     lugar dela, quando vier (uma imagem já montada, como a da bebida alcoólica com os
@@ -479,8 +479,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
     ({"video", "som", "segundos", "revela"}, a cena da frase do começo: cena_da_frase.fazer), ela vai entre a abertura e o
     corpo, com o som dela, e a miniatura espera o fim dela; com a `musica`, a música vai abafada até ela se revelar. A `taxa`
     (kbit/s, taxa_que_cabe) é a máxima do vídeo; 0, sem limite. Os `letreiros` ([(imagem, início, fim, x, y)]:
-    _letreiros_por_cima) vão por cima do corpo, por baixo da miniatura, nos segundos dele. O `toque` (o arquivo de um som
-    curto, o segundo do vídeo pronto, o volume em dB) entra por cima do som do vídeo; no vídeo sem som, não.
+    _letreiros_por_cima) vão por cima do corpo, por baixo da miniatura, nos segundos dele.
     """
     na_cena = float(cena["segundos"]) if cena else 0.0
     if cena and cena.get("desde_a_foto"):
@@ -610,14 +609,6 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         dos_letreiros, por_cima = _letreiros_por_cima(letreiros, entradas.count("-i"), "t0", do_corpo)
         entradas += dos_letreiros
         filtro += ";" + por_cima
-    if toque and "[a]" in saida:
-        som_do_toque, instante, volume = toque
-        espera = round(instante * 1000)
-        filtro += (f";[{entradas.count('-i')}:a]aresample=44100,aformat=channel_layouts=stereo,volume={volume:g}dB,"
-                   f"adelay={espera}|{espera}[toque];[a][toque]amix=inputs=2:normalize=0:duration=first,"
-                   f"alimiter=limit={PICO_DO_SOM}:level=disabled[com_o_toque]")
-        entradas += ["-i", som_do_toque]
-        saida[saida.index("[a]")] = "[com_o_toque]"
     limite = ["-maxrate", f"{taxa}k", "-bufsize", f"{2 * taxa}k"] if taxa else []
     return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", filtro] + saida
             + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *limite, *ETIQUETA_DAS_CORES, "-movflags", "+faststart",
@@ -628,7 +619,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                          centro_seta=None, espera=300, pulso_da_seta=(0, 1), capa=None, musica=None, outras=(),
                          moldura=None, espera_da_moldura=0.0, passagem=0.0, sem_seta=(),
                          sem_moldura=(), ganho=0.0, espera_da_seta=0.0, surgir_da_seta=0.0, espera_da_miniatura=0.0,
-                         cena=None, letreiros=(), som_da_abertura=None, toque=None):
+                         cena=None, letreiros=(), som_da_abertura=None):
     """
     Grava em destino o vídeo com a foto (bytes) no começo e em miniatura por cima, e a seta
     (caminho de uma animação APNG com fundo transparente), se vier. Com a `capa` (bytes de
@@ -645,8 +636,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
     `sem_moldura` (P218 1). Com o `ganho` (dB), o som do vídeo
     sobe ou desce esse tanto, sem estourar (P222 1). A `cena` da frase do começo (cena_da_frase.fazer) vai entre a
     abertura e o vídeo. Os `letreiros` (imagem PNG em bytes, parada ou animada, início, fim, x, y) vão por cima do vídeo,
-    nos segundos dele. O `som_da_abertura` vai por baixo da foto e da cena, no vídeo que tem som, e o `toque`, um som curto,
-    por cima do som dele, num instante só (comando_foto_e_miniatura).
+    nos segundos dele. O `som_da_abertura` vai por baixo da foto e da cena, no vídeo que tem som (comando_foto_e_miniatura).
     Devolve "" quando
     deu certo, ou o motivo fixo de não ter dado (o destino não fica pela metade).
     """
@@ -700,8 +690,7 @@ def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro
                                            caminhos_das_outras if troca else (), troca, caminho_do_resto,
                                            caminho_da_moldura, espera_da_moldura, passagem, sem_seta,
                                            sem_moldura, ganho, espera_da_seta, surgir_da_seta, espera_da_miniatura, cena,
-                                           taxa_que_cabe(inteiro), _gravar_os_letreiros(letreiros, pasta), som_da_abertura,
-                                           toque)
+                                           taxa_que_cabe(inteiro), _gravar_os_letreiros(letreiros, pasta), som_da_abertura)
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
         except subprocess.TimeoutExpired:
