@@ -2377,6 +2377,78 @@ def manchete_no_vidro(texto, largura_maxima=None, linhas_maximas=2):
     return saida.getvalue()
 
 
+# A letra dos textos do momento (momentos_nos_vaos), a do vídeo da mochila que o Rafael preferiu (25/12): grossa e condensada,
+# em CAIXA ALTA, branca com o contorno preto e a palavra forte na cor do produto, clara. Todos do mesmo tamanho no vídeo: o
+# maior em que o mais comprido deles cabe em duas linhas. Com a miniatura à esquerda, do outro lado.
+FONTE_DO_MOMENTO = os.path.join(PASTA_DA_MIDIA, "estilos", "letras", "Anton-Regular.ttf")
+LETRA_DO_MOMENTO, LARGURA_DO_MOMENTO, X_DO_MOMENTO = (54, 38), 396, 56
+CONTORNO_DO_MOMENTO, LINHA_DO_MOMENTO, FOLGA_DO_MOMENTO = 0.085, 1.30, 12      # em vezes a letra; e px do PNG em volta
+COR_DA_FORTE = (255, 214, 64)           # no produto sem cor
+
+
+def cor_do_momento(textos):
+    """A cor (RGB) da palavra forte dos textos do momento: a 2ª cor do produto ou a dele, num tom claro e vivo; sem cor, o amarelo."""
+    import colorsys
+    for nome in (textos.get("cor_2"), textos.get("cor")):
+        cor = VERMELHO_DO_DESTAQUE if nome == "vermelho" else cor_do_produto(nome)
+        if cor and nome not in SEM_COR:
+            matiz, saturacao, _brilho = colorsys.rgb_to_hsv(*(canal / 255 for canal in cor))
+            return tuple(round(255 * canal) for canal in colorsys.hsv_to_rgb(matiz, min(max(saturacao, 0.45), 0.62), 1.0))
+    return COR_DA_FORTE
+
+
+def _linhas_do_momento(texto, tamanho, quantas=2):
+    """As linhas do texto do momento nesse tamanho de letra (px da TELA), ou None quando ele não cabe em tantas."""
+    from PIL import ImageFont
+    medir = ImageFont.truetype(FONTE_DO_MOMENTO, tamanho).getlength
+    return _linhas_da_manchete(texto.upper().split(), medir, LARGURA_DO_MOMENTO, quantas)
+
+
+def tamanho_dos_momentos(momentos):
+    """O maior tamanho de letra em que todos os textos do momento cabem em duas linhas; o menor, quando algum não cabe."""
+    maior, menor = LETRA_DO_MOMENTO
+    return next((tamanho for tamanho in range(maior, menor, -2)
+                 if all(_linhas_do_momento(momento["texto"], tamanho) for momento in momentos)), menor)
+
+
+def letreiro_do_momento(momento, tamanho, cor=COR_DA_FORTE):
+    """O texto do momento em PNG (bytes), no tamanho de letra dos momentos do vídeo, com a palavra forte (momento["forte"]) na cor."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+    # O que nem na menor letra cabe em duas linhas vai em três.
+    linhas = (_linhas_do_momento(momento["texto"], tamanho) or _linhas_do_momento(momento["texto"], tamanho, 3)
+              or [momento["texto"].upper()])
+    fortes = {"".join(filter(str.isalnum, palavra)) for palavra in str(momento.get("forte") or "").upper().split()}
+    fonte, px = ImageFont.truetype(FONTE_DO_MOMENTO, videos.px(tamanho)), videos.px
+    contorno, passo, folga = px(tamanho * CONTORNO_DO_MOMENTO), px(tamanho * LINHA_DO_MOMENTO), px(FOLGA_DO_MOMENTO)
+    largura = round(max(fonte.getlength(linha) for linha in linhas))
+    letras = Image.new("RGBA", (largura + 2 * folga, passo * len(linhas) + 2 * folga), (0, 0, 0, 0))
+    desenho = ImageDraw.Draw(letras)
+    # O contorno de todas as palavras primeiro, para o de uma não cair em cima da outra.
+    for so_o_contorno in (True, False):
+        for i, linha in enumerate(linhas):
+            x = folga + (largura - fonte.getlength(linha)) / 2
+            for palavra in linha.split():
+                forte = "".join(filter(str.isalnum, palavra)) in fortes
+                desenho.text((x, folga + passo * (i + 0.5)), palavra, font=fonte, anchor="lm",
+                             fill=(0, 0, 0, 255) if so_o_contorno else (*(cor if forte else (255, 255, 255)), 255),
+                             **({"stroke_width": contorno, "stroke_fill": (0, 0, 0, 255)} if so_o_contorno else {}))
+                x += fonte.getlength(palavra + " ")
+    saida = io.BytesIO()
+    _com_sombra(letras, px(5), (0, px(3)), 170).save(saida, format="PNG")
+    return saida.getvalue()
+
+
+def _momento_no_lugar(momento, tamanho, cor, lado=MINIATURA_A_DIREITA):
+    """(imagem, x, y) do texto do momento no alto, do lado oposto ao da miniatura (lado), como o _letreiro_no_lugar."""
+    imagem = letreiro_do_momento(momento, tamanho, cor)
+    x = X_DO_MOMENTO - FOLGA_DO_MOMENTO
+    if lado == MINIATURA_A_ESQUERDA:
+        x = TELA[0] - x - _medidas_do_png(imagem)[0]
+    return imagem, x, LUGARES_DOS_TEXTOS[LUGAR_PADRAO][1] - FOLGA_DO_MOMENTO
+
+
 def letreiro_da_chamada(texto, largura_maxima=None, linhas_maximas=2):
     """
     A caixa da chamada para o produto (a última mensagem): vermelha, com o texto em CAIXA ALTA e a
@@ -2671,9 +2743,10 @@ def partes_na_tela(textos):
 
 # No vídeo em que ninguém fala, a edição normal leva, no lugar da vantagem do meio, um texto curto na hora de cada coisa: a
 # historinha de quem comprou, que a IA escreve com os quadros de cada momento na mão, como no Dinâmico
-# (estilos_da_edicao.textos_da_normal). No vidro e no lugar dos nossos textos, um de cada vez, só nos vãos da frase do
-# começo e da chamada; o que, na hora dele, cobriria o produto, um rosto ou o que o criador pôs por cima não entra, como os
-# outros (P220 1). O jeito do vídeo que o Rafael preferiu em 25/12: DECISOES.md, Shopee Vídeo.
+# (estilos_da_edicao.textos_da_normal): {"inicio", "fim", "texto", "forte"}. No lugar dos nossos textos, um de cada vez, só
+# nos vãos da frase do começo e da chamada; o que, na hora dele, cobriria o produto, um rosto ou o que o criador pôs por cima
+# não entra, como os outros (P220 1). O jeito e a letra (letreiro_do_momento) do vídeo que o Rafael preferiu em 25/12:
+# DECISOES.md, Shopee Vídeo.
 FICA_O_DO_MOMENTO, MINIMO_DO_DO_MOMENTO, ENTRE_OS_TEXTOS = 3.2, 1.3, 0.25      # s
 PROCESSO_DOS_TEXTOS_DO_MOMENTO = "edição do vídeo: textos do momento na normal"
 COM_OS_DO_MOMENTO, SEM_OS_DO_MOMENTO = "com a historinha", "a vantagem no lugar"
@@ -2681,22 +2754,22 @@ COM_OS_DO_MOMENTO, SEM_OS_DO_MOMENTO = "com a historinha", "a vantagem no lugar"
 
 def momentos_nos_vaos(momentos, ocupados, duracao):
     """
-    [(texto, início, fim, livre)] dos textos do momento ([início, fim, texto] ou, conferidos, [início, fim, texto, livre]) que
-    cabem entre os ocupados ([(início, fim)], a frase do começo e a chamada), com ENTRE_OS_TEXTOS de folga: cada um até
-    FICA_O_DO_MOMENTO, e o que ficaria menos de MINIMO_DO_DO_MOMENTO na tela sai. livre: o alto na hora dele, ou None.
+    Os textos do momento que cabem entre os ocupados ([(início, fim)], a frase do começo e a chamada), com ENTRE_OS_TEXTOS de
+    folga e o "inicio" e o "fim" em que cada um fica na tela: até FICA_O_DO_MOMENTO, e o que ficaria menos de
+    MINIMO_DO_DO_MOMENTO sai.
     """
-    momentos, prontos = sorted(momentos or (), key=lambda m: m[0]), []
-    for n, (inicio, fim, texto, *livre) in enumerate(momentos):
-        inicio, fim = max(0.0, float(inicio)), min(float(fim), duracao - 0.1)
+    momentos, prontos = sorted(momentos or (), key=lambda m: m["inicio"]), []
+    for n, momento in enumerate(momentos):
+        inicio, fim = max(0.0, float(momento["inicio"])), min(float(momento["fim"]), duracao - 0.1)
         if n + 1 < len(momentos):
-            fim = min(fim, float(momentos[n + 1][0]) - ENTRE_OS_TEXTOS)
+            fim = min(fim, float(momentos[n + 1]["inicio"]) - ENTRE_OS_TEXTOS)
         for comeco, termino in ocupados:
             if inicio < termino + ENTRE_OS_TEXTOS and fim > comeco - ENTRE_OS_TEXTOS:
                 # O texto fica do lado do vão em que sobra mais dele.
                 antes, depois = comeco - ENTRE_OS_TEXTOS - inicio, fim - termino - ENTRE_OS_TEXTOS
                 inicio, fim = (inicio, comeco - ENTRE_OS_TEXTOS) if antes >= depois else (termino + ENTRE_OS_TEXTOS, fim)
         if fim - inicio >= MINIMO_DO_DO_MOMENTO:
-            prontos.append((texto, round(inicio, 2), round(min(fim, inicio + FICA_O_DO_MOMENTO), 2), livre[0] if livre else None))
+            prontos.append(dict(momento, inicio=round(inicio, 2), fim=round(min(fim, inicio + FICA_O_DO_MOMENTO), 2)))
     return prontos
 
 
@@ -2839,7 +2912,7 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
         if texto is not None:
             escritos.append(str(texto or ""))
             fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else manchete)
-    caixas = [_caixa_no_alto(texto, fundo, lado) for texto, fundo in zip(escritos, fundos) if texto]
+    caixas = [_caixa_no_alto(_letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado)) for texto, fundo in zip(escritos, fundos) if texto]
     if not all(escritos) or len(set(escritos)) < len(escritos):
         x1, y1, x2, y2 = caixa_do_alto(lado)
         # Com a frase do começo em 3 linhas, o retângulo dos maiores desce até o pé dela.
@@ -2848,9 +2921,9 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
     return caixas
 
 
-def _caixa_no_alto(texto, fundo, lado):
-    """O retângulo (x1, y1, x2, y2) de um texto da tela no alto, com a FOLGA_DA_CAIXA_DO_ALTO."""
-    imagem, x, y = _letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado)
+def _caixa_no_alto(letreiro):
+    """O retângulo (x1, y1, x2, y2) de um texto da tela já no lugar dele (imagem, x, y), com a FOLGA_DA_CAIXA_DO_ALTO."""
+    imagem, x, y = letreiro
     largura, altura = _medidas_do_png(imagem)
     return (max(0, x - FOLGA_DA_CAIXA_DO_ALTO), max(0, y - FOLGA_DA_CAIXA_DO_ALTO),
             min(TELA[0], x + largura + FOLGA_DA_CAIXA_DO_ALTO), min(TELA[1], y + altura + FOLGA_DA_CAIXA_DO_ALTO))
@@ -2893,7 +2966,7 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
     nos quadros, "ocupado": dados como ocupados e livres nos quadros}; sem a resposta, {"motivo":
     ALTO_SEM_OS_QUADROS, ALTO_SEM_A_IA ou ALTO_FORA_DO_FORMATO}); (0, 0, {}) sem nada a conferir. Cada texto do momento
     (textos["momentos"], momentos_nos_vaos; na_cena: a frase do começo já passou antes do vídeo) é conferido na mesma pergunta e
-    leva a resposta com ele: [início, fim, texto, livre].
+    leva a resposta com ele ("livre").
     """
     alto = "alto_direita" if lado == MINIATURA_A_ESQUERDA else "alto_esquerda"
     momentos = []
@@ -2925,14 +2998,14 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
     das_partes = len(conferidos)
     if textos.get("momentos"):
         duracao = videos.duracao(video)
-        do_momento = [[inicio, fim, texto] for texto, inicio, fim, _livre in momentos_nos_vaos(
-            textos["momentos"], _tempos_das_partes(textos, duracao, na_cena), duracao)]
-        textos["momentos"] = do_momento
-        conferidos += [(momento, _caixa_no_alto(momento[2], VIDRO, lado)) for momento in do_momento]
+        do_momento = momentos_nos_vaos(textos["momentos"], _tempos_das_partes(textos, duracao, na_cena), duracao)
+        textos["momentos"], tamanho = do_momento, tamanho_dos_momentos(do_momento)
+        conferidos += [(momento, _caixa_no_alto(_momento_no_lugar(momento, tamanho, COR_DA_FORTE, lado))) for momento in do_momento]
     if not conferidos:
         return 0, 0, {}
     imagens = []
-    for (inicio, fim, _livres), caixa in conferidos:
+    for momento, caixa in conferidos:
+        inicio, fim = (momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]
         imagem = _quadros_do_momento(video, inicio, fim, caixa)
         if imagem is None:
             return len(conferidos), None, {"motivo": ALTO_SEM_OS_QUADROS}
@@ -2946,7 +3019,7 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
         return len(conferidos), None, {"motivo": ALTO_FORA_DO_FORMATO}
     discordou = {"livre": 0, "ocupado": 0}
     for (momento, _caixa), coberto in zip(conferidos[das_partes:], cobre[das_partes:]):
-        momento.append(not coberto)
+        momento["livre"] = not coberto
     for (momento, _caixa), coberto in zip(conferidos[:das_partes], cobre):
         if coberto and alto in momento[2]:
             momento[2] = [lugar for lugar in momento[2] if lugar != alto]
@@ -4875,7 +4948,7 @@ def com_pulinho(letreiro):
 
 
 def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, por_cima=(), anotar=None,
-               nos_momentos=None, momentos=()):
+               nos_momentos=None, momentos=(), cor_da_forte=COR_DA_FORTE):
     """
     ([(imagem, início, fim, x, y)], textos que entraram): os textos ([(texto, fundo)], na ordem; vazios e
     repetidos saem; o texto None deixa a parte dele vazia, e os outros ficam no tempo da parte deles: a parte do
@@ -4885,9 +4958,9 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
     pôs por cima do vídeo (por_cima, as que têm o tempo: _por_cima_do_video) ou cairia em cima do produto ou de
     um rosto (o lugar fora dos livres do momento dele, nos_momentos: lugares_nos_momentos; sem eles, dos livres
     na maior parte do vídeo, lugares: lugares_dos_textos) não aparece, e os outros aparecem no tempo deles
-    (escolha do Rafael, 13/11, P220 1: DECISOES.md, Shopee Vídeo). momentos: os textos do momento (textos["momentos"]), no
-    vidro, nos vãos dos outros (momentos_nos_vaos). anotar (dict) recebe quantos não entraram "pelo_criador" e
-    "pelo_produto" (o produto ou um rosto), quando algum.
+    (escolha do Rafael, 13/11, P220 1: DECISOES.md, Shopee Vídeo). momentos: os textos do momento (textos["momentos"]), na
+    letra deles, nos vãos dos outros (momentos_nos_vaos), com a palavra forte na cor_da_forte. anotar (dict) recebe quantos
+    não entraram "pelo_criador" e "pelo_produto" (o produto ou um rosto), quando algum.
     """
     fundos, ordem = {}, []
     for texto, fundo in textos:
@@ -4903,16 +4976,19 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
     do_criador = [coisa for coisa in por_cima or () if len(coisa) >= 6]
     letreiros, postos, pelo_criador, pelo_produto = [], [], 0, 0
     das_partes = horarios_dos_textos(ordem, duracao)
-    do_momento = [item for item in momentos_nos_vaos(momentos, [(inicio, fim) for _texto, inicio, fim in das_partes], duracao)
-                  if item[0] not in fundos]
-    fundos.update((item[0], VIDRO) for item in do_momento)
-    livres = {(texto, inicio): livre for texto, inicio, _fim, livre in do_momento if livre is not None}
-    for texto, inicio, fim in sorted(das_partes + [item[:3] for item in do_momento], key=lambda item: item[1]):
-        imagem, x, y = _letreiro_no_lugar(texto, fundos[texto], lugar, lado)
+    do_momento = [momento for momento in momentos_nos_vaos(momentos, [(inicio, fim) for _texto, inicio, fim in das_partes], duracao)
+                  if momento["texto"] not in fundos]
+    tamanho = tamanho_dos_momentos(do_momento)
+    todos = [(texto, inicio, fim, None) for texto, inicio, fim in das_partes]
+    todos += [(momento["texto"], momento["inicio"], momento["fim"], momento) for momento in do_momento]
+    for texto, inicio, fim, momento in sorted(todos, key=lambda item: item[1]):
+        imagem, x, y = _momento_no_lugar(momento, tamanho, cor_da_forte, lado) if momento \
+            else _letreiro_no_lugar(texto, fundos[texto], lugar, lado)
         largura, altura = _medidas_do_png(imagem)
+        livre = momento.get("livre") if momento else None
         if _cobre_o_criador((x, y, x + largura, y + altura), inicio, fim, do_criador):
             pelo_criador += 1
-        elif not livres.get((texto, inicio), _livre_na_hora(lugar, inicio, fim, nos_momentos, lugares)):
+        elif not (_livre_na_hora(lugar, inicio, fim, nos_momentos, lugares) if livre is None else livre):
             pelo_produto += 1
         else:
             letreiros.append((imagem, inicio, fim, x, y))
@@ -4925,7 +5001,7 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
 def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None, avisos=False, musica=None,
              capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False, cor=None, escolhas=None,
              lugares=None, por_cima=(), nos_momentos=None, segundos=None, vidro=False, cena=None, som_da_abertura=None,
-             momentos=()):
+             momentos=(), cor_da_forte=COR_DA_FORTE):
     """
     O Editor 2 em destino: o vídeo original, inteiro, na ordem e na velocidade dele, com os
     textos da tela por cima, e depois o Editor 1 (com avisos=True, a capa dos avisos da bebida
@@ -4946,7 +5022,7 @@ def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None,
     lugares_nos_momentos; sem eles, dos livres na maior parte do vídeo, lugares: lugares_dos_textos) não
     aparece (P220 1, _letreiros). A foto abre o vídeo por segundos (sem eles, SEGUNDOS_DA_FOTO, P221 1), e a cena da
     frase do começo, quando vem (P463 1: cena_da_frase), vai depois dela; o som_da_abertura, por baixo da foto (editar).
-    momentos: os textos do momento, no vídeo em que ninguém fala (_letreiros).
+    momentos: os textos do momento, no vídeo em que ninguém fala, com a palavra forte na cor_da_forte (_letreiros).
     Devolve (motivo, resumo {original, lugar, textos, legendas}): motivo "" quando deu certo.
     """
     original = videos.duracao(video)
@@ -4956,13 +5032,13 @@ def editar_2(video, foto, destino, nome="", vantagem="", chamada="", lugar=None,
                                  musica, capa, miniatura, outras_fotos, legendas, rotulo_de_ia, cor, escolhas,
                                  lugares, por_cima, nos_momentos, segundos, vidro, **({"cena": cena} if cena else {}),
                                  **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}),
-                                 **({"momentos": momentos} if momentos else {}))
+                                 **({"momentos": momentos, "cor_da_forte": cor_da_forte} if momentos else {}))
 
 
 def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamada, lugar, avisos=False,
                           musica=None, capa=None, miniatura=True, outras_fotos=(), legendas=(), rotulo_de_ia=False,
                           cor=None, escolhas=None, lugares=None, por_cima=(), nos_momentos=None, segundos=None,
-                          vidro=False, cena=None, som_da_abertura=None, momentos=()):
+                          vidro=False, cena=None, som_da_abertura=None, momentos=(), cor_da_forte=COR_DA_FORTE):
     """
     O Editor 2 em destino, com a duração do vídeo já medida (editar_2_e_versoes usa no 1º vídeo). nome, vantagem
     e chamada são os textos das 3 partes do vídeo, como no editar_2 (P442 1: a frase do começo, a vantagem e a
@@ -4976,7 +5052,7 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     caixa = VIDRO if vidro else caixa_dos_textos(cor)
     fora = {}
     letreiros, textos = _letreiros([(nome, caixa), (vantagem, caixa), (chamada, FUNDO_DA_CHAMADA)], lugar, original,
-                                   escolhas["miniatura"], lugares, por_cima, fora, nos_momentos, momentos)
+                                   escolhas["miniatura"], lugares, por_cima, fora, nos_momentos, momentos, cor_da_forte)
     # As caixas do alto entram com o pulinho e saem sumindo (P240 1); a legenda da fala fica parada.
     letreiros = [com_pulinho(letreiro) for letreiro in letreiros]
     subida = SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0
@@ -5592,7 +5668,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                                     nos_momentos=lugares_nos_momentos(textos, canto),
                                     vidro=manchetes_no_vidro(textos), **({"cena": cena} if cena else {}),
                                     **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}),
-                                    **({"momentos": textos["momentos"]} if textos.get("momentos") and not corpo else {}))
+                                    **({"momentos": textos["momentos"], "cor_da_forte": cor_do_momento(textos)}
+                                       if textos.get("momentos") and not corpo else {}))
     except Exception as e:
         # O erro no meio do Editor 2 também deixa o vídeo ir com o Editor 1.
         motivo_2, resumo = f"erro ({type(e).__name__})", {}
@@ -5747,7 +5824,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     # Os textos do momento do rascunho; com a miniatura do outro lado, o lugar deles ali não foi conferido.
     momentos = textos.get("momentos") or ()
     if canto != escolhas_certas((guardado or {}).get("escolhas"))["miniatura"]:
-        momentos = [momento[:3] for momento in momentos]
+        momentos = [{chave: valor for chave, valor in momento.items() if chave != "livre"} for momento in momentos]
     miniatura = miniatura_no_video(textos, canto)
     # O rascunho do corpo editado pelo Claude (edicao_claude): o vídeo guardado é o corpo, com a legenda e os textos da
     # skill; por cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
@@ -5780,7 +5857,8 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
                               nos_momentos=lugares_nos_momentos(textos, canto),
                               segundos=segundos, vidro=manchetes_no_vidro(textos), **({"cena": cena} if cena else {}),
                               **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}),
-                              **({"momentos": momentos} if momentos and not da_skill else {}))
+                              **({"momentos": momentos, "cor_da_forte": cor_do_momento(textos)}
+                                 if momentos and not da_skill else {}))
     _largar_a_cena(pasta_da_cena)
     if motivo:
         return motivo, ""

@@ -742,7 +742,7 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
     def editar(video, foto, destino, produto="", estilo="", tem_musica=False, anotar=None):
         assert api_gemini._pressa.get() is not None
         if anotar is not None:
-            anotar["refazer"] = {"textos": {"momentos": [[4.0, 7.0, "Acende no toque"]]}}
+            anotar["refazer"] = {"textos": {"momentos": [{"texto": "Acende no toque"}]}}
         edicoes.append((os.path.basename(video), estilo, tem_musica))
         ee.ULTIMO.update(porque="", segundos=21.4, na_ia=6.2, plano={"duracao": 9})
         open(destino, "wb").write(b"editado")
@@ -981,15 +981,17 @@ def test_a_edicao_normal_leva_a_historinha_sem_a_frase_do_comeco(conferencia, mo
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0])
     revisados = []
     monkeypatch.setattr(ee, "_revisados", lambda curtos: revisados.append(len(curtos)) or curtos)
-    conferencia.resposta = _resposta([_momento(1, "a caixa", "Chegou tudo na mesma caixa", "Chegou"),
+    conferencia.resposta = _resposta([_momento(1, "a caixa", "Chegou tudo na mesma caixa", "Chegou", forte="caixa"),
                                       _momento(2, "o frasco", "Esse eu passo antes", "passo"),
                                       _momento(3, "o kit", "Hoje eu nem saio do box", "saio")])
     textos = {"gancho": "Meu cabelo pediu socorro", "marcas": []}
     # Com a frase na cena de antes do vídeo, os textos começam logo; sem ela, depois da frase, que a edição já põe.
     assert ee.textos_da_normal("v.mp4", "Kit de cabelo", 12.0, textos, True) == [
-        [0.5, 3.0, "Chegou tudo na mesma caixa"], [3.0, 6.0, "Esse eu passo antes"], [6.0, 9.0, "Hoje eu nem saio do box"]]
+        {"inicio": 0.5, "fim": 3.0, "texto": "Chegou tudo na mesma caixa", "forte": "caixa"},
+        {"inicio": 3.0, "fim": 6.0, "texto": "Esse eu passo antes", "forte": ""},
+        {"inicio": 6.0, "fim": 9.0, "texto": "Hoje eu nem saio do box", "forte": ""}]
     sem_a_cena = ee.textos_da_normal("v.mp4", "Kit de cabelo", 12.0, textos, False)
-    assert [texto for _inicio, _fim, texto in sem_a_cena][0] == "Chegou tudo na mesma caixa" and sem_a_cena[0][0] >= ee.A_FRASE_ABRE
+    assert sem_a_cena[0]["texto"] == "Chegou tudo na mesma caixa" and sem_a_cena[0]["inicio"] >= ee.A_FRASE_ABRE
     assert revisados == [3, 3] and conferencia.anotados[0][:2] == (ee.PROCESSO_DOS_MOMENTOS, ee.NORMAL)
     # Sem a resposta da IA, nenhum, e a edição fica com a vantagem.
     conferencia.resposta = {}

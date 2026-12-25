@@ -812,13 +812,14 @@ def _revisados(curtos):
 
 def textos_da_normal(video, nome, duracao, textos, na_cena=False):
     """
-    Os textos do momento da edição normal do vídeo em que ninguém fala (edicao_video.momentos_nos_vaos): [[início, fim, texto]], a
-    historinha dos textos_dos_momentos revisada, sem a frase do começo, que a edição já põe; [] sem ela.
+    Os textos do momento da edição normal do vídeo em que ninguém fala (edicao_video.momentos_nos_vaos): [{"inicio", "fim",
+    "texto", "forte"}], a historinha dos textos_dos_momentos revisada, sem a frase do começo, que a edição já põe; [] sem ela.
     """
     frase = (textos or {}).get("gancho") or ""
     escritos = textos_dos_momentos(video, NORMAL, nome, duracao, frase, na_cena, (textos or {}).get("marcas") or (), ())
     escritos = _revisados([texto for texto in escritos or [] if texto["texto"] != frase])
-    return [[texto["inicio"], texto.get("fim", texto["inicio"] + MOMENTO_LONGO[DINAMICO]), texto["texto"]] for texto in escritos]
+    return [{"inicio": texto["inicio"], "fim": texto.get("fim", texto["inicio"] + MOMENTO_LONGO[DINAMICO]),
+             "texto": texto["texto"], "forte": texto["forte"]} for texto in escritos]
 
 
 def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
