@@ -1,7 +1,7 @@
 /**
  * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
- * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, reiniciar e desligar. Quem liga os dois
- * e abre as portas entre eles é o quero_ver_ajudante.yml.
+ * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, reiniciar e desligar. No fim, o
+ * aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
  * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk, os dois primeiros pelo nome que o adb lhes dá.
  */
@@ -9,6 +9,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
+import { PRONTOS, versaoPronta } from "../../ferramentas/empacotar.mjs";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
 
@@ -25,14 +27,14 @@ const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000
 function aparelho(nome) {
   const adb = (...args) => execFileSync("adb", ["-s", nome, ...args], { maxBuffer: 64e6, timeout: 60_000 });
   const shell = (comando) => adb("shell", comando).toString().trim();
-  /** O que está escrito na tela, com o meio e o fim de cada coisa: [{texto, classe, x, y, embaixo, marcado}]. */
+  /** O que está escrito na tela, com o meio e o fim de cada coisa: [{texto, classe, id, x, y, embaixo, marcado}]. */
   function tela() {
     try {
       const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
       return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
         const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replaceAll("&#10;", " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
         const [a, b, c, d] = de("bounds").match(/\d+/g).map(Number);
-        return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), embaixo: d, marcado: de("checked") === "true" };
+        return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), embaixo: d, marcado: de("checked") === "true" };
       });
     } catch {
       // A tela que está mudando não se deixa ler: fica para a próxima vez.
@@ -52,7 +54,7 @@ function aparelho(nome) {
   const tocar = async (oQue, segundos) => tocarEm(await achar(oQue, segundos));
   /** A tela vai pequena para o registro, que é o único lugar de onde se pode vê-la depois. */
   function foto(titulo) {
-    const pequena = execFileSync("convert", ["png:-", "-resize", "360x", "-quality", "45", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
+    const pequena = execFileSync("convert", ["png:-", "-resize", "540x", "-quality", "60", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
     console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
   }
   return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, foto };
@@ -116,8 +118,17 @@ async function naPagina(funcao, ...args) {
   }
 }
 
+/** Onde a página do Chrome acaba na tela do celular. O nome da área dela é o título da página, ou um genérico enquanto o Android ainda não a leu. */
+function fimDaPagina() {
+  const tela = celular.tela();
+  const partes = [tela.find((no) => no.classe === "WebView" || no.texto === "Visualização na Web"), tela.find((no) => no.id === "android:id/content")];
+  if (!partes[0]) throw new Error("o Chrome não está na tela");
+  return Math.min(...partes.filter(Boolean).map((no) => no.embaixo));
+}
+
 /** O que a pessoa lê na página como `oQue`, trazido para o meio dela, com o lugar na tela do celular. */
 async function acharNaPagina(oQue, segundos = 90) {
+  let porque;
   for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(1500)) {
     const achado = await naPagina((fonte) => {
       const lido = (no) => (no.getAttribute("aria-label") || no.innerText).replace(/\s+/g, " ").trim();
@@ -126,11 +137,14 @@ async function acharNaPagina(oQue, segundos = 90) {
       const { x, y, width, height } = no?.getBoundingClientRect() || {};
       // A altura conta de baixo para cima: em cima, a barra do Chrome entra e sai.
       return no && { texto: lido(no), x: (x + width / 2) * devicePixelRatio, y: (y + height / 2 - innerHeight) * devicePixelRatio };
-    }, oQue.source).catch(() => null);
-    const pagina = achado && celular.tela().find((no) => no.texto === "Visualização na Web");
-    if (pagina) return { texto: achado.texto, x: Math.round(achado.x), y: Math.round(pagina.embaixo + achado.y) };
+    }, oQue.source).catch((erro) => void (porque = erro));
+    try {
+      if (achado) return { texto: achado.texto, x: Math.round(achado.x), y: Math.round(fimDaPagina() + achado.y) };
+    } catch (erro) {
+      porque = erro;
+    }
   }
-  throw new Error(`a página não tem ${oQue}`);
+  throw new Error(`a página não tem ${oQue}`, { cause: porque });
 }
 const tocarNaPagina = async (oQue) => celular.tocarEm(await acharNaPagina(oQue));
 
@@ -321,8 +335,13 @@ try {
   const { noticia } = await ajudante();
   celular.adb("reboot");
   await esperar(20_000);
-  celular.adb("wait-for-device");
-  await ate("reiniciou", () => celular.shell("getprop sys.boot_completed") === "1", 240);
+  await ate("reiniciou", () => {
+    try {
+      return celular.shell("getprop sys.boot_completed") === "1";
+    } catch {
+      return false;
+    }
+  }, 300);
   tunel();
   dizer("no Wi-Fi:", await ligarOWifi());
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
@@ -336,9 +355,19 @@ try {
   await celular.achar("Falta ligar ao Quero Ver");
   celular.foto("desligado");
   await ate("o servidor sabe que desligou", async () => !(await ajudante()), 15);
+
+  /* O assinado, que é o que vai para os celulares, instala, abre e só aceita um Quero Ver com https. Para o Android ele não é o mesmo dos testes, que sai antes. */
+  celular.adb("uninstall", AJUDANTE);
+  celular.adb("install", join(PRONTOS, `ajudante-${versaoPronta()}.apk`));
+  const convidar = (outraCasa) => celular.shell(`am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://ligar?casa=${outraCasa}&convite=nenhum' ${AJUDANTE}`);
+  convidar(casa.endereco);
+  await celular.achar("Falta ligar ao Quero Ver");
+  convidar("https://quero-ver.example");
+  await celular.achar("O que a TV mostra vai só para o seu Quero Ver: quero-ver.example.");
+  celular.foto("o assinado");
 } catch (erro) {
   falhas++;
-  dizer("PAROU:", erro.stack);
+  dizer("PAROU:", erro);
   dizer("no celular:", celular.escrito());
   dizer("na página:", portaDoChrome(), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
   dizer("na TV:", tv.escrito());
