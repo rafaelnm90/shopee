@@ -4025,7 +4025,8 @@ def de_onde_veio_o_video(video, fonte):
         exclusiva = (" É de uma loja das suas Ofertas Exclusivas, com a comissão maior."
                      if videos_dos_campeoes.das_exclusivas(video.get("id")) else "")
         if videos_dos_campeoes.eh_comercial(video.get("id")):
-            exclusiva += " Não há vídeo deste produto nos grupos: eu fiz este comercial com a foto do anúncio."
+            qual = "novo dele" if videos_dos_campeoes.eh_de_campeao(video.get("id")) else "deste produto"
+            exclusiva += f" Não há vídeo {qual} nos grupos: eu fiz este comercial com a foto do anúncio."
         epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1", video.get("cupom"),
                                video.get("campeao"))
         do_dia = ("Vídeo: um novo de um produto que já vendeu pelos seus vídeos, o campeão do dia" if video.get("do_dia") else

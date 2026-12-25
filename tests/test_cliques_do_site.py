@@ -42,6 +42,8 @@ class Celular:
         # O calendário do período: o dia marcado nele (None com ele fechado) e o começo já escolhido.
         self.datas, self.marcado, self.comeco = ["21/12/2026", "27/12/2026"], None, None
         self.pesquisado, self.mudo_ao_teclado, self.so_ouve_as_setas = None, False, False
+        # O "Download concluído" do Chrome, por cima do campo do período depois de cada arquivo, e os períodos já exportados.
+        self.aviso, self.exportados, self.sem_o_filtro = False, [], False
 
     def shell(self, comando):
         saida = ""
@@ -80,6 +82,8 @@ class Celular:
 
     def dump_hierarchy(self):
         nos = [_no("", (954, 120, 1080, 267), "com.android.chrome:id/menu_button")]
+        if self.aviso:
+            nos.append(_no("", (41, 246, 1038, 435), "com.android.chrome:id/message_banner"))
         if self.menu:
             nos += [_no("", (350, 2120, 1062, 2252), "com.android.chrome:id/request_desktop_site_id"),
                     _no("Para computador", (480, 2160, 900, 2212), "com.android.chrome:id/menu_item_text"),
@@ -109,14 +113,26 @@ class Celular:
         elif (x, y) == (1017, 193):
             self.menu = True
         elif self.pagina == cliques.RELATORIO and y == 454:
-            self.marcado, self.comeco = datetime.strptime(self.datas[0], "%d/%m/%Y"), None
+            if not self.aviso:
+                self.marcado, self.comeco = datetime.strptime(self.datas[0], "%d/%m/%Y"), None
         elif self.pagina == cliques.RELATORIO and (x, y) == (1028, 507):
             self.pesquisado = tuple(self.datas)
         elif self.pagina == cliques.RELATORIO and (x, y) == (1034, 585):
-            self.pagina = cliques.EXPORTADOS
+            de, ate = (datetime.strptime(data, "%d/%m/%Y") for data in self.datas)
+            if (ate - de).days < 7:              # mais que isso, o site só avisa do limite, e nenhum arquivo aparece
+                self.pagina = cliques.EXPORTADOS
+                self.exportados.append(tuple(self.datas))
         elif self.pagina == cliques.EXPORTADOS:
             assert (x, y) == (1017, 553)           # só o arquivo de agora, nunca o de um dia anterior
-            self.baixados[cursos_robo.PASTA_DOS_BAIXADOS + "/WebsiteClickReport202612281050.csv"] = self.arquivo
+            de, ate = (datetime.strptime(data, "%d/%m/%Y").strftime("%Y-%m-%d") for data in self.datas)
+            self.baixados[cursos_robo.PASTA_DOS_BAIXADOS + "/WebsiteClickReport202612281050.csv"] = "".join(
+                linha for n, linha in enumerate(self.arquivo.splitlines(True))
+                if not n or self.sem_o_filtro or de <= linha.split(",")[1][:10] <= ate)
+            self.aviso = True
+
+    def swipe(self, x1, y1, x2, y2, _duracao):
+        if self.aviso and 246 <= y1 <= 435 and y2 < 100:
+            self.aviso = False
 
     def press(self, tecla):
         assert tecla == "back" and self.menu
@@ -210,8 +226,20 @@ def test_o_relatorio_poe_os_cliques_ao_lado_dos_pedidos():
     assert "| Shopee Vídeo | 3 | 0 | 1 | 33,3 |" in texto
     assert "| Viral (Espião) | 1 | 0 | 1 | 100,0 |" in texto and "| Isca de cupons do Viral | 1 | 0 | 0 | 0,0 |" in texto
     assert "De 21/12 a 27/12" in texto and "de um lugar sem clique: 1" in texto
-    assert "| 21h | 3 | 100% | 0 | 0% |" in texto and "| 27/12 | 3 |" in texto
+    assert "| 21h | 3 | 100% | 0 | 0% |" in texto and "| 27/12 | 2 | 1 |" in texto
     assert "Shopee Vídeo | 3" in vendas._parte_dos_cliques(pedidos, AGORA)
+
+
+def test_o_relatorio_diz_que_lugar_parou_de_ser_clicado_e_desde_quando():
+    # Em 25/12/2026, os cliques dos canais tinham caído de 185 por dia para 47 em seis semanas, e o total não dizia em qual deles.
+    cliques.guardar({("2026-12-14", 10, "", "Shopeevideo-Shopee"): 40, ("2026-12-15", 10, "", "Shopeevideo-Shopee"): 20,
+                     ("2026-12-14", 9, "viral", "Telegram"): 30, ("2026-12-15", 9, "viral", "Telegram"): 5,
+                     ("2026-12-15", 9, "busca", "Telegram"): 1, ("2026-12-21", 8, "viral", "Telegram"): 4,
+                     ("2026-12-21", 8, "", "Shopeevideo-Shopee"): 12}, AGORA)
+    semanas, linhas = cliques._lugares_por_semana(cliques._guardados())
+    assert semanas == ["14/12", "21/12"]
+    assert linhas == [("Shopee Vídeo", "30", "12"), ("Viral (Espião)", "18", "4,0")]     # o do Buscador, menos de um por dia, fica fora
+    assert "| lugar | 14/12 | 21/12 |" in cliques.texto({}, AGORA) and "| 14/12 | 40 | 30 |" in cliques.texto({}, AGORA)
 
 
 def test_o_explorar_guarda_o_arquivo_num_caso_so_quando_pedido(monkeypatch, tmp_path):
@@ -257,33 +285,77 @@ def test_o_erro_da_leitura_fica_no_registro_e_a_rodada_segue(monkeypatch):
     assert not cliques.pendente(AGORA)
 
 
+@pytest.fixture
+def varios_arquivos(monkeypatch):
+    """O mesmo arquivo de mentira vale em cada pedaço do período: no site, cada um tem a hora dele no nome."""
+    class NenhumTrazido(set):
+        def add(self, _em):
+            pass
+    monkeypatch.setattr(cliques, "_JA_TRAZIDOS", NenhumTrazido())
+
+
+def test_o_periodo_longo_vem_em_um_arquivo_por_semana(varios_arquivos):
+    # Em 25/12/2026, o de 54 dias e o de 24 não viraram arquivo: "Limite por exportação de dados é de no máximo 7 dias".
+    celular = Celular()
+    assert _ler(celular, periodo=("10/12/2026", "27/12/2026")) == 5
+    assert celular.exportados == [("21/12/2026", "27/12/2026"), ("14/12/2026", "20/12/2026"), ("10/12/2026", "13/12/2026")]
+    assert not celular.aviso or celular.baixados == {}                  # o aviso de cada download saiu antes do período seguinte
+    assert _linhas("SELECT resultado, detalhe FROM registro_processos") == [("lida", "5 clique(s) em 3 dia(s)")]
+    assert _linhas("SELECT SUM(cliques) FROM cliques_do_site") == [(5,)]
+
+
+def test_a_semana_que_para_no_meio_nao_perde_as_de_antes(monkeypatch, varios_arquivos):
+    escolher, celular = cliques.escolher_o_periodo, Celular()
+
+    def so_a_primeira(d, pausa, periodo, so_as_setas=False):
+        if periodo[0] != "21/12/2026":
+            raise cliques.SemOsCliques(cliques.SEM_O_PERIODO)
+        escolher(d, pausa, periodo, so_as_setas)
+    monkeypatch.setattr(cliques, "escolher_o_periodo", so_a_primeira)
+    with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
+        _ler(celular, periodo=("10/12/2026", "27/12/2026"))
+    assert _linhas("SELECT SUM(cliques) FROM cliques_do_site") == [(5,)]
+
+
+@pytest.mark.parametrize("periodo, partes", [
+    (("21/12/2026", "27/12/2026"), 1), (("20/12/2026", "27/12/2026"), 2), (("01/11/2026", "24/12/2026"), 8),
+    (("27/12/2026", "27/12/2026"), 1)])
+def test_as_partes_cobrem_o_periodo_inteiro_sem_repetir_dia(periodo, partes):
+    feitas = cliques.partes_do_periodo(periodo)
+    dias = [dia for parte in feitas for dia in cliques._dias_do_periodo(parte)]
+    assert len(feitas) == partes and len(dias) == len(set(dias)) and set(dias) == cliques._dias_do_periodo(periodo)
+    assert all(len(cliques._dias_do_periodo(parte)) <= cliques.DIAS_DO_RELATORIO for parte in feitas)
+
+
 def test_o_periodo_escolhido_no_calendario_traz_os_dias_de_antes():
-    celular, periodo = Celular(), ("01/12/2026", "27/12/2026")
+    celular, periodo = Celular(), ("21/12/2026", "27/12/2026")
     assert _ler(celular, periodo=periodo) == 5 and celular.pesquisado == periodo
     # Logo depois, outro período: o arquivo da leitura de antes não vale como o de agora.
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_ARQUIVO):
         _ler(celular, logo_depois=True, periodo=periodo)
     # Os dias que não são do período: o relatório saiu sem ele, e nada é guardado.
+    celular = Celular()
+    celular.sem_o_filtro = True
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
-        _ler(Celular(), periodo=("22/12/2026", "27/12/2026"))
+        _ler(celular, periodo=("22/12/2026", "27/12/2026"))
     assert _linhas("SELECT SUM(cliques) FROM cliques_do_site") == [(5,)]
     # O calendário que não recebe as teclas para antes do Pesquisar e do Exportar.
     celular = Celular()
     celular.mudo_ao_teclado = True
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
-        _ler(celular, periodo=periodo)
+        _ler(celular, periodo=("20/12/2026", "26/12/2026"))
     assert celular.pesquisado is None and celular.pagina == cliques.RELATORIO
     # O dia que ainda não chegou não se escolhe.
     celular = Celular()
     with pytest.raises(cliques.SemOsCliques, match=cliques.SEM_O_PERIODO):
-        _ler(celular, periodo=("01/12/2026", "31/12/2026"))
+        _ler(celular, periodo=("26/12/2026", "31/12/2026"))
     assert celular.datas == ["21/12/2026", "27/12/2026"] and celular.pesquisado is None
 
 
 def test_sem_as_teclas_do_mes_o_periodo_vai_so_pelas_setas():
-    celular, periodo = Celular(), ("01/12/2026", "27/12/2026")
+    celular, periodo = Celular(), ("21/12/2026", "26/12/2026")
     celular.so_ouve_as_setas = True
-    assert _ler(celular, periodo=periodo) == 5 and celular.pesquisado == periodo
+    assert _ler(celular, periodo=periodo) == 2 and celular.pesquisado == periodo
 
 
 @pytest.mark.parametrize("periodo", [("01/11/2026", "24/12/2026"), ("15/10/2026", "31/10/2026"), ("26/12/2026", "27/12/2026"),
@@ -301,7 +373,7 @@ def test_o_explorar_le_um_periodo_e_guarda_a_tela_em_que_parou(monkeypatch):
     monkeypatch.setattr(cursos_robo, "anotar_o_sinal", lambda: None)
     monkeypatch.setattr(ps.time, "sleep", lambda s: None)
     monkeypatch.setattr(cliques, "_agora", lambda agora=None: agora or AGORA)
-    [(passo, argumento)] = ps.separar_passos("cliques:01/12/2026-27/12/2026")
+    [(passo, argumento)] = ps.separar_passos("cliques:21/12/2026-27/12/2026")
     assert ps.fazer_passo(Celular(), passo, argumento) == (True, "5 clique(s) lido(s)") and not casos
     assert not ps.fazer_passo(Celular(), "cliques", "01/12-27/12")[0] and not casos
     assert ps.fazer_passo(Celular(login=True), passo, argumento) == (False, cliques.SEM_O_LOGIN)

@@ -2875,7 +2875,8 @@ def test_na_hora_a_ia_escreve_enquanto_o_servidor_edita_e_o_tempo_fica_no_regist
     _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"),
           ("velho", LEGENDA.replace("/abc", "/def"), "archive/velho.mp4", "2026-10-01 10:00"))
     assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
-    assert ordem[0] == "ia" and ordem[-1] == "junto"
+    # A IA é chamada mais de uma vez: a edição pode acabar entre a 1ª e a 2ª, conforme a vez que o processador dá a cada uma.
+    assert ordem[0] == "ia" and ordem.count("junto") == 1 and "sozinha" not in ordem
     resultado, detalhe, ok = consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?",
                                        asv.PROCESSO_DO_TEMPO)
     assert (resultado, ok) == (asv.NO_TEMPO, 1) and " s ao todo (" in detalhe and "1 vídeo(s) olhado(s)" in detalhe

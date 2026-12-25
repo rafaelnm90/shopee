@@ -267,6 +267,15 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    dizer que a tela mudou. **Regra:** antes de acusar uma tela nova, ver se ela não é a de um caso que acontece na loja (esgotado,
    férias, anúncio que mudou de nome), e testar o caminho com mais de um produto.
 
+41. **O site que não faz o que foi pedido quase sempre diz por quê, na tela (25/12).** Com as datas certas no relatório de cliques, o
+   Exportar de 54 dias e o de 24 não criaram arquivo nenhum, e o programa só sabia dizer "o arquivo não ficou pronto". Uma foto da
+   tela em cada passo mostrou a janela do site: "Limite por exportação de dados é de no máximo 7 dias". Na semana seguinte da
+   leitura, o "Download concluído" do Chrome, no alto da tela, cobria o campo da data, e o toque caía nele. Resolvido: o período longo
+   vai em pedaços de 7 dias, um arquivo cada (`cliques_do_site.partes_do_periodo`), e o aviso do Chrome sai arrastado para cima antes
+   de mexer na página (`_tirar_o_aviso`). Dois arquivos pedidos no mesmo minuto saem com o mesmo nome: o segundo espera o minuto
+   virar. **Regra:** o botão tocado que não dá em nada pede a foto da tela **logo depois do toque**, e
+   não a da página em que o programa desistiu.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

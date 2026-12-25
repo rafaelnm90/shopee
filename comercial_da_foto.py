@@ -1,9 +1,10 @@
 """
 O comercial feito com a foto do anúncio, para o produto que paga bem e não tem vídeo pronto nos grupos.
 
-A comissão das lojas das Ofertas Exclusivas é a maior que o Rafael recebe, e quase nenhum produto delas aparece em vídeo nos
-grupos dele. Uma vez por dia, depois da busca da madrugada (videos_dos_campeoes), o servidor escolhe um deles, ou, sem nenhum que
-sirva, um dos produtos em alta da Shopee, e faz um comercial de uns 13 s com a foto do anúncio: o produto recortado (recorte_da_foto),
+Os campeões, os produtos que já venderam pelos vídeos do Rafael, rendem quase toda a comissão dele, e a das lojas das Ofertas
+Exclusivas é a maior que ele recebe; e quase nenhum desses produtos aparece em vídeo novo nos grupos. Uma vez por dia, depois da busca
+da madrugada (videos_dos_campeoes), o servidor escolhe um campeão sem vídeo por usar, ou um produto delas, ou, sem nenhum que sirva, um
+dos produtos em alta da Shopee, e faz um comercial de uns 13 s com a foto do anúncio: o produto recortado (recorte_da_foto),
 de pé numa bancada, com sol, sombra de folhas ou de janela e a câmera andando, de longe e nos detalhes (desenho_do_comercial). O
 produto é a própria foto, e nada dele muda. O vídeo sai sem texto e sem som e entra na fila dos vídeos que o Rafael posta, como os
 outros: a edição põe a capa, a frase, os textos, a música e a chamada.
@@ -52,13 +53,14 @@ PROCESSO = "campeões: comercial da foto"
 FORMATO = "%Y-%m-%d %H:%M:%S"
 # Depois da busca dos vídeos (3h), com a cota grátis da IA já virada, e antes do 1º vídeo do dia.
 HORA = 4
-GUARDADOS = 2                               # quantos comerciais por usar já bastam
+GUARDADOS = 2                               # quantos comerciais por usar já bastam, fora os dos campeões, um de cada
 MINUTOS_SEM_MEDIDA = 10
 _UM_POR_VEZ = asyncio.Lock()                # o do dia e o pedido desenham com o servidor inteiro
 FOTOS_POR_DIA, PELA_IA = 60, 12             # as fotos olhadas no dia, e quantas delas podem ir à IA
 POR_LOJA, DAS_LOJAS = 15, 80                # os anúncios de cada loja das Ofertas Exclusivas, e quantos ao todo
 # O mesmo produto ganha outro comercial, com outros cenários, depois deste tempo; a foto que não serve é olhada de novo depois do outro.
 DIAS_DO_MESMO, DIAS_DO_RECUSADO, FEITOS_GUARDADOS = 21, 30, 60
+DIAS_DO_CAMPEAO = 7                         # o campeão pode voltar até 3 vezes em 7 dias (P323 1): por semana, um comercial dele
 ESPERA_DO_RECORTE, ESPERA_DA_PROVA, ESPERA_DO_DESENHO = 300, 300, 75 * 60     # s, no servidor
 AQUI = os.path.dirname(os.path.abspath(__file__))
 # O que os programas do recorte e do desenho usam, sem trazer o OpenCV para a memória do robô (o teste confere).
@@ -161,12 +163,15 @@ def tem_o_modelo():
 DO_PRODUTO = ("nome", "link", "imagem", "valor", "vendas", "nota", "loja")
 
 
-def _fora(agora):
-    """Os produtos que não ganham um comercial agora: o postado há menos de 7 dias, o que já tem vídeo na fila e os olhados há pouco."""
+def _fora(agora, dias=DIAS_DO_MESMO):
+    """
+    Os produtos que não ganham um comercial agora: o postado que ainda não volta, o que já tem vídeo na fila, o que ganhou um há menos
+    de tantos dias e os de foto olhada há pouco.
+    """
     import robo_shopee_video as robo
     import videos_dos_campeoes
     estado = ler()
-    corte = (agora - timedelta(days=DIAS_DO_MESMO)).strftime(FORMATO)
+    corte = (agora - timedelta(days=dias)).strftime(FORMATO)
     recusa = (agora - timedelta(days=DIAS_DO_RECUSADO)).strftime(FORMATO)
     return (set(robo.produtos_que_nao_voltam(agora)) | {video["item"] for video in videos_dos_campeoes.por_usar()}
             | {feito["item"] for feito in estado.get("feitos") or [] if feito["em"] >= corte}
@@ -186,12 +191,19 @@ def _em_alta(agora, fora):
         return []
 
 
-async def candidatos(agora=None):
+async def candidatos(agora=None, so_campeoes=False):
     """
-    Os produtos sem vídeo, um a um: antes, os das lojas das Ofertas Exclusivas e, depois, os em alta da Shopee, os mesmos do vídeo de
-    IA do robô. {"item", "nome", "link", "imagem", "valor", "vendas", "nota", "loja"}, com o que houver.
+    Os produtos sem vídeo, um a um: antes, os campeões (videos_dos_campeoes.para_o_comercial), depois os das lojas das Ofertas
+    Exclusivas e, por fim, os em alta da Shopee, os mesmos do vídeo de IA do robô. {"item", "nome", "link", "imagem", "valor", "vendas",
+    "nota", "loja"}, com o que houver; no campeão, também "campeao", "unidades" e "comissao".
     """
+    import videos_dos_campeoes
     agora = _agora(agora)
+    dos_campeoes = await asyncio.to_thread(_fora, agora, DIAS_DO_CAMPEAO)
+    async for produto in videos_dos_campeoes.para_o_comercial(agora, dos_campeoes):
+        yield produto
+    if so_campeoes:
+        return
     fora = await asyncio.to_thread(_fora, agora)
     for produto in await ofertas_exclusivas.anuncios_bons(agora, POR_LOJA, DAS_LOJAS):
         if produto["id"] not in fora and produto.get("imagem"):
@@ -523,13 +535,15 @@ async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
     return FEITO, list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"]))
 
 
-async def fazer_um(destino, agora=None, ultimos=()):
+async def fazer_um(destino, agora=None, ultimos=(), so_campeoes=False, menos=()):
     """
-    O comercial do primeiro candidato que serve: (o produto ou None, os cenários, [(produto, resultado) de cada foto olhada]). Para
-    com FOTOS_POR_DIA fotos, com PELA_IA vistas por ela ou, no meio, sem a resposta dela ou sem o desenho.
+    O comercial do primeiro candidato que serve, sem os itens de menos: (o produto ou None, os cenários, [(produto, resultado) de cada
+    foto olhada]). Para com FOTOS_POR_DIA fotos, com PELA_IA vistas por ela ou, no meio, sem a resposta dela ou sem o desenho.
     """
     olhados, pela_ia = [], 0
-    async for produto in candidatos(agora):
+    async for produto in candidatos(agora, so_campeoes):
+        if produto["item"] in menos:
+            continue
         resultado, cenarios = await fazer(produto, destino, ultimos)
         olhados.append((produto, resultado))
         if resultado == FEITO:
@@ -547,7 +561,7 @@ def _guardar(produto, arquivo, cenarios, agora, minutos):
     """
     import assistente_shopee_video as assistente
     import videos_dos_campeoes
-    tipo = "pedido_" if produto.get("pedido") else "exclusiva_" if produto.get("loja") else ""
+    tipo = "pedido_" if produto.get("pedido") else "campeao_" if produto.get("campeao") else "exclusiva_" if produto.get("loja") else ""
     ident = f"{tipo}comercial_{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(videos_dos_campeoes.PASTA, exist_ok=True)
     caminho = os.path.join(videos_dos_campeoes.PASTA, f"{ident}.mp4")
@@ -556,10 +570,11 @@ def _guardar(produto, arquivo, cenarios, agora, minutos):
     else:
         shutil.move(arquivo, caminho)
     video = {
-        "id": ident, "item": produto["item"], "nome": produto["nome"], "unidades": 0, "comissao": produto["valor"],
+        "id": ident, "item": produto["item"], "nome": produto["nome"], "unidades": produto.get("unidades") or 0,
+        "comissao": produto.get("comissao") or produto["valor"],
         "caminho_video": caminho, "link_original": produto["link"], "marca": videos.calcular_hash_video(caminho),
         "assinatura": assistente._assinatura_do({"arquivo": caminho}), "imagem": produto["imagem"], "chat_origem": "", "nome_origem": "",
-        "msg_id": 0, "comercial": True, **{campo: produto[campo] for campo in ("loja", "pedido") if produto.get(campo)}}
+        "msg_id": 0, "comercial": True, **{campo: produto[campo] for campo in ("loja", "pedido", "campeao") if produto.get(campo)}}
     videos_dos_campeoes.guardar(video, agora)
     feito = {"item": produto["item"], "em": agora.strftime(FORMATO), "cenarios": cenarios, "minutos": round(minutos, 1)}
     db.atualizar_config(CHAVE, lambda dados: dados.update(feitos=[*(dados.get("feitos") or []), feito][-FEITOS_GUARDADOS:]))
@@ -588,27 +603,30 @@ def contas_dos_olhados(olhados):
 
 async def do_dia(agora=None):
     """
-    A vez do dia, da HORA em diante: um comercial, quando há menos de GUARDADOS por usar. As fotos que não servem são anotadas e
-    passam a vez à seguinte. True quando a vez rodou.
+    A vez do dia, da HORA em diante: um comercial, do campeão sem vídeo por usar que mais rendeu ou, sem nenhum que sirva, dos outros
+    produtos, quando há menos de GUARDADOS deles por usar. As fotos que não servem são anotadas e passam a vez à seguinte. True quando
+    a vez rodou.
     """
     import videos_dos_campeoes
     agora, hoje = _agora(agora), _agora(agora).strftime("%Y-%m-%d")
     if not LIGADO or agora.hour < HORA or ler().get("dia") == hoje or not tem_o_modelo():
         return False
     db.atualizar_config(CHAVE, lambda dados: dados.update(dia=hoje))        # antes: a vez que cai no meio não recomeça a cada olhada
-    if sum(1 for video in videos_dos_campeoes.por_usar() if video.get("comercial") and not video.get("pedido")) >= GUARDADOS:
-        registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
-        return False
+    cheia = sum(1 for video in videos_dos_campeoes.por_usar()
+                if video.get("comercial") and not (video.get("pedido") or video.get("campeao"))) >= GUARDADOS
     os.makedirs(PASTA, exist_ok=True)
     comeco, destino = time.monotonic(), os.path.join(PASTA, "fazendo.mp4")
     async with _UM_POR_VEZ:
-        produto, cenarios, olhados = await fazer_um(destino, agora, _os_ultimos_cenarios())
+        produto, cenarios, olhados = await fazer_um(destino, agora, _os_ultimos_cenarios(), cheia)
         minutos = (time.monotonic() - comeco) / 60
         if produto:
             await asyncio.to_thread(_guardar, produto, destino, cenarios, agora, minutos)
     _anotar_os_recusados(olhados, agora)
+    if cheia and not olhados:
+        registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
+        return False
     if produto:
-        de_onde = "das Ofertas Exclusivas" if produto.get("loja") else "dos produtos em alta"
+        de_onde = "de um campeão" if produto.get("campeao") else "das Ofertas Exclusivas" if produto.get("loja") else "dos produtos em alta"
         registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; a {len(olhados)}ª foto; em {minutos:.0f} min", ok=True)
         return True
     falhou = any(resultado in (SEM_DESENHO, SEM_RECORTE) for _produto, resultado in olhados)
@@ -671,12 +689,13 @@ def fotos_para_o_claude():
 
 
 async def _fazer_as_amostras(quantas):
-    """Até quantas comerciais dos primeiros candidatos que servem, nos casos, sem entrar na fila. Diz só os números de cada uma."""
+    """Até quantas comerciais dos primeiros candidatos que servem, um de cada, nos casos, sem entrar na fila. Diz só os números."""
     pasta = casos_robo.guardar(None, "comerciais", "amostra", "comerciais feitos com a foto do anúncio, para o Claude")
     feitos, todos, ultimos = 0, [], ()
     for numero in range(1, quantas + 1):
         comeco = time.monotonic()
-        produto, ultimos, olhados = await fazer_um(os.path.join(pasta, f"comercial_{numero:02d}.mp4"), None, ultimos)
+        vistos = {olhado["item"] for olhado in todos}
+        produto, ultimos, olhados = await fazer_um(os.path.join(pasta, f"comercial_{numero:02d}.mp4"), None, ultimos, menos=vistos)
         print(f"Comercial {numero}: {contas_dos_olhados(olhados)}; em {time.monotonic() - comeco:.0f} s", flush=True)
         todos += [dict(olhado, resultado=resultado) for olhado, resultado in olhados]
         feitos += produto is not None
