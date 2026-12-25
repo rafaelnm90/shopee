@@ -72,6 +72,7 @@ PAUSA_DA_ESPERA = 10
 PRAZO_DA_VEZ = 10 * 60
 RELOGIO_DO_CELULAR = 15 * 60
 VOLTA_DO_RELOGIO = 10
+MARCAS_DO_RELOGIO = "/data/local/tmp/tutorial_letra_"
 
 # A filmagem do tutorial: a tela inteira, com mais quadros que a das aulas (a rolagem tem de sair lisa).
 TAXA_DO_VIDEO = "10M"
@@ -149,6 +150,19 @@ def script_da_volta(letra, marca):
             f"if [ -f {marca} ]; then settings put system {CONFIG_DA_LETRA} {letra}; rm -f {marca}; fi")
 
 
+def ligar_o_relogio(alvo, letra, marca):
+    """
+    Liga no celular o relógio que devolve a letra sozinho, e desliga o de uma vez anterior, que a mudaria no meio desta.
+    O adb pode ficar preso ao programa solto: quem diz se ele ligou é o celular, e não a resposta do comando.
+    """
+    av._rodar("adb", "-s", alvo, "shell",
+              f"rm -f {MARCAS_DO_RELOGIO}*; touch {marca}; "
+              f"nohup sh -c '{script_da_volta(letra, marca)}' > /dev/null 2>&1 < /dev/null &", timeout=15)
+    # Com a última letra da marca entre colchetes, o pgrep não conta o próprio comando da conferência.
+    r = av._rodar("adb", "-s", alvo, "shell", f"[ -f {marca} ] && pgrep -f '{marca[:-1]}[{marca[-1]}]' | wc -l", timeout=15)
+    return av._ok(r) and r[1].strip().isdigit() and int(r[1]) > 0
+
+
 def guardar_letra(d, alvo, marca):
     """
     Antes de tudo: devolve a letra que uma vez anterior deixou mudada, guarda a de agora no servidor e liga o relógio do
@@ -163,12 +177,14 @@ def guardar_letra(d, alvo, marca):
         dizer("letra: a de uma vez anterior voltou ao tamanho de antes")
     antes = ler_letra(d)
     if antes is None:
+        dizer("letra: o tamanho de agora não foi lido")
         return None
     with open(LETRA_DE_ANTES, "w", encoding="utf-8") as arquivo:
         arquivo.write(antes)
-    ligado = av._rodar("adb", "-s", alvo, "shell",
-                       f"touch {marca} && nohup sh -c '{script_da_volta(antes, marca)}' > /dev/null 2>&1 &", timeout=15)
-    return antes if av._ok(ligado) else None
+    if not ligar_o_relogio(alvo, antes, marca):
+        dizer("letra: o relógio do celular não ligou")
+        return None
+    return antes
 
 
 def devolver_letra(d, antes, marca, tentativas=6, pausa=time.sleep):
@@ -503,7 +519,7 @@ def no_celular(passos, conectar=None, pausa=time.sleep):
     celular_robo.esconder_as_notificacoes(d)
     # O Menu de acessibilidade do curso põe um botão por cima da tela: sai antes, e a vez do curso o liga de novo.
     celular_robo.desligar_o_menu(d)
-    marca = f"/data/local/tmp/tutorial_letra_{int(time.time())}"
+    marca = f"{MARCAS_DO_RELOGIO}{int(time.time())}"
     antes = guardar_letra(d, alvo, marca)
     if antes is None:
         dizer("letra: não deu para guardar o tamanho de antes; nada foi tocado")

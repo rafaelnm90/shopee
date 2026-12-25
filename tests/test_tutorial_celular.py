@@ -4,6 +4,7 @@ Configurações e na tela inicial, a vez pedida entre as aulas do curso e o resu
 """
 import json
 import os
+import re
 import subprocess
 from types import SimpleNamespace
 
@@ -95,7 +96,13 @@ def ligado(monkeypatch, pasta):
     monkeypatch.setattr(celular_robo, "deixar_a_tela_em_pe", lambda d: celular_robo.JA_EM_PE)
     monkeypatch.setattr(celular_robo, "esconder_as_notificacoes", lambda d: celular_robo.JA_ESCONDIDAS)
     monkeypatch.setattr(celular_robo, "desligar_o_menu", lambda d: "")
-    monkeypatch.setattr(av, "_rodar", lambda *partes, timeout=0: adb.append(partes) or (0, ""))
+
+
+    def _rodar(*partes, timeout=0):
+        adb.append(partes)
+        # O adb que fica preso ao relógio solto passa do tempo (None), e quem conta o relógio ligado é o celular.
+        return None if "nohup" in partes[-1] else (0, "1")
+    monkeypatch.setattr(av, "_rodar", _rodar)
     return adb
 
 
@@ -117,8 +124,39 @@ def test_a_letra_volta_no_fim_e_o_relogio_do_celular_sai(ligado):
     assert not os.path.exists(tc.LETRA_DE_ANTES)
     armado = [c for c in ligado if "nohup" in c[-1]]
     assert len(armado) == 1 and "font_scale 1.15" in armado[0][-1]
-    marca = armado[0][-1].split()[1]
+    marca = re.search(r"touch (\S+);", armado[0][-1]).group(1)
+    assert armado[0][-1].startswith(f"rm -f {tc.MARCAS_DO_RELOGIO}*;") and marca.startswith(tc.MARCAS_DO_RELOGIO)
     assert ["rm", "-f", marca] in d.comandos
+
+
+def test_sem_o_relogio_do_celular_nada_e_tocado(ligado, monkeypatch, capsys):
+    d = Celular([tela(no("Tela"))])
+    monkeypatch.setattr(av, "_rodar", lambda *partes, timeout=0: (0, "0"))
+    assert rodar(d, "tocar:Tela; letra:1.3") is False
+    assert d.toques == [] and d.letra == "1.0"
+    assert "o relógio do celular não ligou" in capsys.readouterr().out
+
+
+def test_o_relogio_ligado_e_contado_e_o_de_antes_sai(tmp_path, monkeypatch):
+    # Os comandos de verdade, no shell daqui: a conferência não conta a si mesma, e a vez nova desliga o relógio velho.
+    monkeypatch.setattr(tc, "MARCAS_DO_RELOGIO", str(tmp_path / "tutorial_letra_"))
+    monkeypatch.setattr(tc, "VOLTA_DO_RELOGIO", 1)
+
+    def _rodar(*partes, timeout=0):
+        r = subprocess.run(["sh", "-c", partes[-1]], capture_output=True, text=True, timeout=10)
+        return r.returncode, r.stdout.strip()
+    monkeypatch.setattr(av, "_rodar", _rodar)
+    velha, nova = f"{tc.MARCAS_DO_RELOGIO}111", f"{tc.MARCAS_DO_RELOGIO}222"
+    try:
+        assert tc.ligar_o_relogio("x", "1.0", velha) is True
+        assert tc.ligar_o_relogio("x", "1.0", nova) is True
+        assert not os.path.exists(velha) and os.path.exists(nova)
+        fora = f"[ -f {nova} ] && pgrep -f '{nova[:-1]}[3]' | wc -l"
+        assert _rodar(fora) == (0, "0")
+    finally:
+        for marca in (velha, nova):
+            if os.path.exists(marca):
+                os.remove(marca)
 
 
 @pytest.mark.parametrize("erro", [RuntimeError, SystemExit])
