@@ -43,7 +43,7 @@ PARA_UM_AMIGO = {
 CUPONS_PARA_UM_AMIGO = "Os cupons do dia na Shopee 🎟️ É só tocar e pegar os seus:"
 # O botão que abre o link do post, em cima do Mandar no WhatsApp (teclados.com_o_botao_de_abrir): na isca de cupons e nos
 # avisos das datas duplas, e em cada Achadinho. Pedido do Rafael (25/12/2026): DECISOES.md, Canal principal.
-BOTAO_DOS_CUPONS = "Resgatar os cupons 🎟️"
+BOTAO_DOS_CUPONS = "Resgatar os cupons 🏷️"
 BOTAO_DA_OFERTA = "Ver na Shopee 🛒"
 # Quem recebe de um amigo uma oferta dos Achadinhos ou os cupons é alguém que compra: embaixo do link vai também o convite
 # da Central de Achadinhos VIP, o grupo das ofertas, para ela não depender do amigo da próxima vez (aula 314 do curso 25).

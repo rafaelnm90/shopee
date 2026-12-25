@@ -3198,7 +3198,7 @@ async def texto_da_isca_de_cupons(tipo):
 
 async def botoes_da_isca(tipo, do_post, texto=rotinas.CUPONS_PARA_UM_AMIGO):
     """
-    Os botões embaixo da isca de cupons do canal do tipo: o Resgatar os cupons 🎟️, que abre o link do próprio post
+    Os botões embaixo da isca de cupons do canal do tipo: o Resgatar os cupons 🏷️, que abre o link do próprio post
     (do_post), e o Mandar no WhatsApp 💬, com o texto pronto e o mesmo link da página dos cupons, com a etiqueta de quem veio
     por um amigo (rotinas.ETIQUETA_DO_AMIGO), e o convite da Central embaixo. Sem a conversão do link do amigo, vai só o de
     abrir.
