@@ -115,6 +115,8 @@ PROMPT_DA_FOTO = (
     "toalha, tapete, joia, capa de celular, bolsa ou mochila de frente, ferramenta, talher, kit de peças lado a lado. false para o que "
     "a foto mostra de três quartos, com a profundidade dele aparecendo, ou que só existe em pé: panela, garrafa, luminária, móvel, "
     "eletrônico, caixa.\n"
+    '- "no_chao": é um móvel ou outra coisa que fica no chão da casa, e não em cima de uma mesa ou bancada (cadeira, banqueta, cômoda, '
+    "rack, sapateira, berço, bicicleta, mala grande)?\n"
     '- "graus": de quanto acima a câmera o vê: 0 bem de frente, na altura dele; 15 um pouco de cima; 45 bem de cima; 90 de cima.\n'
     '- "personagem": há nele personagem de desenho, filme ou jogo, time de futebol, ou o logo de uma marca famosa que parece cópia?\n'
     '- "detalhes": os dois pontos do produto que mais dão vontade de comprar, vistos de perto (o acabamento, a costura, o painel, o '
@@ -122,8 +124,8 @@ PROMPT_DA_FOTO = (
     '- "cenario" e "segundo": os dois lugares que mais combinam com ele, diferentes um do outro, entre estes: {cenarios}.\n'
     'Responda só com um JSON: {{"so_o_produto": true ou false, "da_para_tirar": true ou false, "por_cima": true ou false, '
     '"em_volta": true ou false, "caixa": [y1, x1, y2, x2], "transparente": true ou false, '
-    '"fica_de_pe": true ou false, "deitado": true ou false, "graus": número, "personagem": true ou false, "detalhes": [[y, x], [y, x]], "cenario": "...", '
-    '"segundo": "..."}}')
+    '"fica_de_pe": true ou false, "deitado": true ou false, "no_chao": true ou false, "graus": número, "personagem": true ou false, '
+    '"detalhes": [[y, x], [y, x]], "cenario": "...", "segundo": "..."}}')
 
 PROMPT_DA_PROVA = (
     'A 1ª imagem é a foto do anúncio de "{nome}". As outras são quadros de um comercial feito com ela: o produto foi recortado do fundo '
@@ -133,7 +135,7 @@ PROMPT_DA_PROVA = (
     '- "sobra": ficou nele, em volta ou nos vãos (a alça, entre as pernas), um pedaço do fundo branco da foto, o reflexo dele no chão '
     "da foto ou algo que não é dele?\n"
     '- "apoiado": ele parece mesmo apoiado ali, sem flutuar nem afundar?\n'
-    '- "de_verdade": a cena parece uma foto de verdade, com o produto do jeito que ele fica numa mesa?\n'
+    '- "de_verdade": a cena parece uma foto de verdade, com o produto num lugar em que ele ficaria mesmo?\n'
     'Responda só com um JSON: {{"inteiro": true ou false, "sobra": true ou false, "apoiado": true ou false, "de_verdade": true ou '
     'false}}')
 
@@ -290,7 +292,8 @@ def so_ele(foto, saida, visto):
         return {"motivo": porque}
     y1, x1, y2, x2 = cortada
     try:
-        visto["detalhes"] = [[(float(y) - y1) / (y2 - y1) * 1000, (float(x) - x1) / (x2 - x1) * 1000] for y, x in visto.get("detalhes") or []]
+        visto["detalhes"] = [[(float(y) - y1) / (y2 - y1) * 1000, (float(x) - x1) / (x2 - x1) * 1000]
+                             for y, x in visto.get("detalhes") or []]
     except (TypeError, ValueError):
         visto["detalhes"] = []
     return recortar(foto, saida, True)
@@ -301,7 +304,7 @@ async def ver_a_foto(foto, nome):
     cenarios = "; ".join(f'"{chave}" ({como})' for chave, como in CENARIOS.items())
     visto = await _perguntar(PROMPT_DA_FOTO.format(nome=nome, cenarios=cenarios), [foto],
                              ("so_o_produto", "da_para_tirar", "por_cima", "em_volta", "transparente", "fica_de_pe", "deitado",
-                              "personagem"))
+                              "no_chao", "personagem"))
     try:
         return visto and dict(visto, graus=float(visto["graus"]))
     except (KeyError, TypeError, ValueError):
@@ -345,18 +348,37 @@ def parede_que_combina(cenario, cores, menos=()):
     return max(opcoes, key=separa)
 
 
-def _os_cenarios(visto, ultimos, cores=()):
+# Os roteiros da câmera: o de sempre (DETALHES) e os outros, sorteados. Com um só, todo comercial parecia o mesmo (pedido do Rafael,
+# 25/12/2026, 12h45: o roteiro de antes fica, e os novos entram ao lado dele).
+DETALHES, DE_PERTO, LUGARES, LUZ, PASSEIO, CORTES = "detalhes", "de_perto", "lugares", "luz", "passeio", "cortes"
+ROTEIROS = {DETALHES: "de longe, os dois detalhes e de longe de novo",
+            DE_PERTO: "começa nos detalhes, e a câmera recua até o produto inteiro",
+            LUGARES: "o produto parado e o lugar trocando em volta dele, três vezes",
+            LUZ: "o sol entrando na cena, como de manhã",
+            PASSEIO: "um plano só, sem corte: a câmera passeia pelo produto",
+            CORTES: "cortes curtos, de um lado, de perto e do outro"}
+SEM_REPETIR = 3                             # quantos comerciais seguidos têm roteiros diferentes
+DE_TRES_LUGARES, MACIA = (LUGARES, CORTES), {"macia": True}
+
+
+def roteiro_da_vez(ultimos, sorteio=random):
+    """O roteiro do próximo comercial, sorteado entre os que não saíram nos SEM_REPETIR últimos. ultimos: os feitos, o mais novo no fim."""
+    usados = [feito.get("roteiro") or DETALHES for feito in ultimos[-SEM_REPETIR:]]
+    return sorteio.choice([roteiro for roteiro in ROTEIROS if roteiro not in usados])
+
+
+def _os_cenarios(visto, ultimos, cores=(), quantos=2):
     """
-    Os dois cenários do comercial: os que a IA escolheu, sem repetir como primeiro o do último comercial. cores: as do produto deitado,
-    que não vai numa mesa da cor dele.
+    Os cenários do comercial: os que a IA escolheu e, faltando, os outros, sem repetir como primeiro o do último comercial. cores: as do
+    produto deitado, que não vai numa mesa da cor dele.
     """
     escolhidos = [c for c in (visto.get("cenario"), visto.get("segundo")) if c in CENARIOS]
     escolhidos = list(dict.fromkeys(escolhidos + list(CENARIOS)))
     if cores:
         separa = {c: math.dist(_lab([int(MESAS[c][i:i + 2], 16) for i in (1, 3, 5)]), _lab(cores[0][:3])) for c in CENARIOS}
         escolhidos.sort(key=lambda c: separa[c] < DA_COR_DELE)
-    escolhidos = escolhidos[:2]
-    return escolhidos[::-1] if ultimos and ultimos[0] == escolhidos[0] else escolhidos
+    escolhidos = escolhidos[:quantos]
+    return [escolhidos[1], escolhidos[0], *escolhidos[2:]] if ultimos and ultimos[0] == escolhidos[0] else escolhidos
 
 
 def os_detalhes(visto, medidas, unidade):
@@ -378,20 +400,21 @@ def os_detalhes(visto, medidas, unidade):
     return pontos[:2] if len(pontos) >= 2 and math.dist(pontos[0], pontos[1]) >= LONGE_UM_DO_OUTRO else []
 
 
-def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random):
+def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random, roteiro=DETALHES):
     """
-    O plano do desenho_do_comercial: o produto chegando, dois detalhes de perto, o segundo cenário e o produto inteiro de novo.
+    O plano do desenho_do_comercial, num dos ROTEIROS: as tomadas do produto inteiro, em dois ou três cenários, e as dos dois detalhes.
     De perto, a câmera vai aos pontos que a IA apontou (os_detalhes); sem eles, vê o produto largo de lado a lado, e o alto e
-    estreito, de cima para baixo. O que vai deitado (vai_deitado) é visto de cima, com a câmera virando devagar.
+    estreito, de cima para baixo. O que vai deitado (vai_deitado) é visto de cima, com a câmera virando devagar. ultimos: os cenários
+    do comercial anterior.
     """
     largo, alto = medidas["largura"] * medidas["foto"][0], medidas["altura"] * medidas["foto"][1]
     unidade = max(largo, alto / ALTURA_DO_PRODUTO)      # px da foto do anúncio
     largura, altura, deitado = largo / unidade, alto / unidade, vai_deitado(visto)
-    primeiro, segundo = _os_cenarios(visto, ultimos, medidas["cores"] if deitado else ())
-    lado, semente = sorteio.choice((1, -1)), sorteio.randrange(1, 9999)
-    parede = parede_que_combina(primeiro, medidas["cores"])
-    a, b = ({"cenario": primeiro, "parede": parede, "lado": lado, "semente": semente},
-            {"cenario": segundo, "parede": parede_que_combina(segundo, medidas["cores"], (parede,)), "lado": -lado, "semente": semente + 1})
+    lado, semente, cenas = sorteio.choice((1, -1)), sorteio.randrange(1, 9999), []
+    for k, cenario in enumerate(_os_cenarios(visto, ultimos, medidas["cores"] if deitado else (), 3 if roteiro in DE_TRES_LUGARES else 2)):
+        parede = parede_que_combina(cenario, medidas["cores"], [cena["parede"] for cena in cenas])
+        cenas.append({"cenario": cenario, "parede": parede, "lado": lado * (-1) ** k, "semente": semente + k})
+    a, b, c = (*cenas, None)[:3]
     inclina = 0.0 if deitado else math.tan(math.radians(min(24, max(8, visto["graus"]))))
 
     def olhar(distancia, x=0.0, y=None):
@@ -406,16 +429,17 @@ def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random):
             y = (pe - 960) * distancia / FOCO
         return [round(x, 4), round(y, 4)]
 
-    def camera(x, distancia, olha, sobe):
+    # Cada ponto da câmera: (o x dela, a distância, para onde olha, quanto sobe para ver de cima, quantos graus vira).
+    def lugar_da_camera(ponto):
+        x, distancia, olha, sobe, _giro = ponto
         return [round(x, 4), round(olha[1] + distancia * inclina * sobe, 4), round(distancia, 4)]
 
-    tomadas = []
+    def inteiro(x, distancia, giro=0.0):
+        return x * lado, distancia, olhar(distancia), 1.0, giro * lado
 
-    def tomada(cena, dura, de, ate, sobe=1.0, giro=(0, 0)):
-        """de e ate: (o x da câmera, a distância, para onde ela olha)."""
-        comeca = tomadas[-1]["fim"] if tomadas else 0
-        tomadas.append(dict(cena, comeca=comeca, fim=round(comeca + dura, 2), de=camera(de[0], de[1], de[2], sobe),
-                            ate=camera(ate[0], ate[1], ate[2], sobe), olha=de[2], olha_ate=ate[2], giro=giro[0], giro_ate=giro[1]))
+    def de_longe(x, vezes, giro):
+        """O produto inteiro. vezes: a distância em que ele enche a largura da tela. O deitado quase não sai do lugar, e a câmera vira."""
+        return inteiro(x * 0.2, longe * vezes, giro) if deitado else inteiro(x, longe * vezes)
 
     def no_detalhe(ponto, deriva, vezes):
         """A câmera num ponto do produto, com ele um pouco acima do meio da tela e o pé nunca acima da seta."""
@@ -436,21 +460,59 @@ def montar_o_plano(foto, medidas, visto, ultimos=(), sorteio=random):
         cima, meio = altura - 0.16 * perto, max(75 / FOCO * perto, altura * 0.40)
         um = [(-0.10, perto * 1.04, olhar(perto, 0, cima)), (0.06, perto * 0.96, olhar(perto, 0, (cima + meio) / 2))]
         outro = [(0.12, perto, olhar(perto, 0, meio)), (-0.06, perto * 0.95, olhar(perto))]
-    if deitado:
-        # Quanto mais estreito, mais perto: a câmera de cima não corta nada dele.
-        longe = round(min(2.92, max(2.45, 2.92 * largura)), 2)
-        tomada(a, 2.8, (-0.05 * lado, longe * 1.16, olhar(longe * 1.16)), (0.02 * lado, longe, olhar(longe)), giro=(-9 * lado, -3 * lado))
-        tomada(a, 2.5, um[0], um[1], giro=(-6 * lado, -2.5 * lado))
-        tomada(a, 2.5, outro[0], outro[1], giro=(5 * lado, 1.5 * lado))
-        tomada(b, 2.7, (0.06 * lado, longe * 1.08, olhar(longe * 1.08)), (0.0, longe, olhar(longe)), giro=(8 * lado, 2.5 * lado))
-        tomada(a, 2.6, (0.0, longe, olhar(longe)), (0.0, longe * 1.14, olhar(longe * 1.14)), giro=(-2 * lado, 2.5 * lado))
+    um = [(*lugar, 0.7, giro * lado) for lugar, giro in zip(um, (-6, -2.5) if deitado else (-2.0, -0.4))]
+    outro = [(*lugar, 0.5, giro * lado) for lugar, giro in zip(outro, (5, 1.5) if deitado else (1.4, 0))]
+    # Quanto mais estreito, mais perto: a câmera de cima não corta nada dele.
+    longe = round(min(2.92, max(2.45, 2.92 * largura)), 2) if deitado else 2.92
+    if roteiro == DETALHES and deitado:
+        filme = [(a, 2.8, inteiro(-0.05, longe * 1.16, -9), inteiro(0.02, longe, -3)), (a, 2.5, *um), (a, 2.5, *outro),
+                 (b, 2.7, inteiro(0.06, longe * 1.08, 8), inteiro(0.0, longe, 2.5)),
+                 (a, 2.6, inteiro(0.0, longe, -2), inteiro(0.0, longe * 1.14, 2.5))]
+    elif roteiro == DETALHES:
+        filme = [(a, 2.8, inteiro(-0.24, 3.40), inteiro(0.12, 2.92)), (a, 2.5, *um), (a, 2.5, *outro),
+                 (b, 2.7, inteiro(0.60, 3.0), inteiro(0.14, 2.78)), (a, 2.6, inteiro(0.16, 2.92), inteiro(0.0, 3.42))]
+    elif roteiro == DE_PERTO:
+        filme = [(a, 2.4, *um), (a, 2.4, *outro), (a, 3.4, outro[1], de_longe(-0.10, 1.03, -3), MACIA),
+                 (b, 2.7, de_longe(0.55, 1.08, 8), de_longe(0.14, 1.0, 2.5)), (a, 2.4, de_longe(0.16, 1.0, -2), de_longe(0.0, 1.16, 2.5))]
+    elif roteiro == LUGARES:
+        meio, chega = de_longe(-0.11, 1.10, -5), de_longe(0.0, 1.05, -1)
+        filme = [(a, 2.0, de_longe(-0.22, 1.15, -9), meio), (b, 2.0, meio, chega), (c, 2.0, chega, de_longe(0.11, 1.0, 3)),
+                 (a, 2.3, *um), (b, 2.3, *outro), (c, 2.6, de_longe(0.16, 1.0, -2), de_longe(0.0, 1.16, 2.5))]
+    elif roteiro == LUZ:
+        filme = [(a, 2.5, de_longe(-0.24, 1.16, -9), de_longe(0.08, 1.01, -3)), (a, 2.3, *um),
+                 (b, 3.6, de_longe(0.42, 1.07, 8), de_longe(0.10, 1.0, 2.5), {"luz": {"chega": [5.05, 2.3]}}), (b, 2.3, *outro),
+                 (b, 2.5, de_longe(0.10, 1.0, 2.5), de_longe(-0.06, 1.16, -2.5))]
+    elif roteiro == PASSEIO:
+        filme = [(a, 2.8, de_longe(-0.34, 1.15, -8), um[0], MACIA), (a, 1.7, *um, MACIA), (a, 2.3, um[1], outro[0], MACIA),
+                 (a, 1.7, *outro, MACIA), (a, 3.0, outro[1], de_longe(0.26, 1.0, -2), MACIA),
+                 (a, 1.8, de_longe(0.26, 1.0, -2), de_longe(0.05, 1.10, 1.5), MACIA)]
     else:
-        tomada(a, 2.8, (-0.24 * lado, 3.40, olhar(3.40)), (0.12 * lado, 2.92, olhar(2.92)))
-        tomada(a, 2.5, um[0], um[1], sobe=0.7, giro=(-2.0 * lado, -0.4 * lado))
-        tomada(a, 2.5, outro[0], outro[1], sobe=0.5, giro=(1.4 * lado, 0))
-        tomada(b, 2.7, (0.60 * lado, 3.0, olhar(3.0)), (0.14 * lado, 2.78, olhar(2.78)))
-        tomada(a, 2.6, (0.16 * lado, 2.92, olhar(2.92)), (0.0, 3.42, olhar(3.42)))
-    return {"foto": foto, "inclinacao": visto["graus"], "deitado": deitado, "duracao": tomadas[-1]["fim"], "tomadas": tomadas}
+        filme = [(a, 1.7, de_longe(-0.55, 1.07, -10), de_longe(-0.40, 1.02, -6)), (a, 1.7, *um),
+                 (b, 1.7, de_longe(0.55, 1.06, 10), de_longe(0.38, 1.01, 6)), (b, 1.7, *outro),
+                 (c, 1.7, de_longe(0.10, 1.04, -4), de_longe(0.0, 1.0, -0.5)), (a, 1.7, um[1], um[0]),
+                 (b, 2.6, de_longe(0.16, 1.0, -2), de_longe(0.0, 1.16, 2.5))]
+    tomadas, comeca = [], 0
+    for cena, dura, de, ate, *mais in filme:
+        tomadas.append(dict(cena, comeca=comeca, fim=round(comeca + dura, 2), de=lugar_da_camera(de), ate=lugar_da_camera(ate),
+                            olha=de[2], olha_ate=ate[2], giro=de[4], giro_ate=ate[4], **(mais[0] if mais else {})))
+        comeca = tomadas[-1]["fim"]
+    return {"foto": foto, "inclinacao": visto["graus"], "deitado": deitado, "no_chao": visto["no_chao"] and not deitado,
+            "roteiro": roteiro, "duracao": comeca, "tomadas": tomadas}
+
+
+def segundos_da_prova(tomadas):
+    """Os segundos que a IA confere antes do desenho: o produto inteiro em cada cenário e os dois detalhes de perto."""
+    pontas = [(ponta[2], quando, tomada) for tomada in tomadas
+              for ponta, quando in ((tomada["de"], tomada["comeca"] + 0.04), (tomada["ate"], tomada["fim"] - 0.04))]
+    # A ponta em que o sol ainda não chegou mostraria o produto no escuro.
+    pontas = [ponta for ponta in pontas if not ("luz" in ponta[2] and ponta[1] < ponta[2]["fim"] - 1)]
+    inteiros = {}
+    for ponta in pontas:
+        cenario = ponta[2]["cenario"]
+        inteiros[cenario] = max(inteiros.get(cenario, ponta), ponta, key=lambda uma: uma[0])
+    de_perto = sorted(pontas, key=lambda ponta: ponta[0])
+    outro = next((ponta for ponta in de_perto if math.dist(ponta[2]["olha"], de_perto[0][2]["olha"]) > LONGE_UM_DO_OUTRO), de_perto[1])
+    return sorted(round(quando, 2) for _longe, quando, _tomada in [*inteiros.values(), de_perto[0], outro])
 
 
 # --- Fazer ---
@@ -474,15 +536,15 @@ async def a_prova_ficou_boa(plano, foto, nome, pasta):
     A IA olha uns quadros do comercial, menores, antes do desenho inteiro: (True ou False, "" ou por que ele não vai). O recorte que
     comeu um pedaço ou deixou o fundo num vão só aparece aqui.
     """
-    provas = os.path.join(pasta, "prova")
-    meios = [round((tomada["comeca"] + tomada["fim"]) / 2, 2) for tomada in plano["tomadas"][:4]]
-    if not await asyncio.to_thread(_desenhar, dict(plano, escala=ESCALA_DA_PROVA), provas, *meios, espera=ESPERA_DA_PROVA):
+    provas, quando = os.path.join(pasta, "prova"), segundos_da_prova(plano["tomadas"])
+    if not await asyncio.to_thread(_desenhar, dict(plano, escala=ESCALA_DA_PROVA), provas, *quando, espera=ESPERA_DA_PROVA):
         return False, SEM_DESENHO
     quadros = []
     for nome_do_quadro in sorted(os.listdir(provas)):
         with open(os.path.join(provas, nome_do_quadro), "rb") as arquivo:
             quadros.append(arquivo.read())
-    onde = "deitado numa mesa e visto de cima" if plano.get("deitado") else "numa bancada"
+    onde = ("deitado numa mesa e visto de cima" if plano.get("deitado") else "de pé no chão de uma sala" if plano.get("no_chao")
+            else "numa bancada")
     visto = await _perguntar(PROMPT_DA_PROVA.format(nome=nome, onde=onde), [foto, *quadros], ("inteiro", "sobra", "apoiado", "de_verdade"))
     if not visto:
         return False, SEM_RESPOSTA
@@ -492,11 +554,12 @@ async def a_prova_ficou_boa(plano, foto, nome, pasta):
 
 async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
     """
-    O comercial do produto em destino. Devolve (FEITO ou por que não, os cenários dele). O que não gasta a IA vem primeiro: a foto
-    passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho. A que tem letras em
-    volta do produto é cortada na caixa dele e recortada de novo (so_ele). foto_dele: o arquivo da foto ou do print que o Rafael
-    mandou, no lugar da do anúncio, com o fundo que ela tiver. insistir: no produto que ele pediu, a foto que o recorte recusa também
-    vai à IA.
+    O comercial do produto em destino. Devolve (FEITO ou por que não, {"cenarios", "roteiro"} dele). O que não gasta a IA vem primeiro: a
+    foto passa pelo recorte e, servindo, pela IA (ver_a_foto), pela prova (a_prova_ficou_boa) e só então pelo desenho. A que tem letras
+    em volta do produto é cortada na caixa dele e recortada de novo (so_ele). ultimos: os comerciais já feitos, o mais novo no fim, para
+    o cenário e o roteiro não repetirem os deles. foto_dele: o arquivo da foto ou do print que o Rafael
+    mandou, no lugar da do anúncio, com o fundo que ela tiver. insistir: no produto que ele pediu e no campeão, a foto que o recorte
+    recusa também vai à IA.
     """
     with tempfile.TemporaryDirectory(dir=os.path.dirname(destino)) as pasta:
         do_produto, recorte = os.path.join(pasta, "foto"), os.path.join(pasta, "produto.png")
@@ -504,57 +567,60 @@ async def fazer(produto, destino, ultimos=(), foto_dele="", insistir=False):
             shutil.copyfile(foto_dele, do_produto)
             motivo = await cortar_a_dele(do_produto, produto["nome"])
             if motivo:
-                return motivo, []
+                return motivo, {}
             with open(do_produto, "rb") as arquivo:
                 foto = arquivo.read()
         else:
             foto = await asyncio.to_thread(_foto, produto["imagem"])
             if not foto:
-                return SEM_FOTO, []
+                return SEM_FOTO, {}
             with open(do_produto, "wb") as arquivo:
                 arquivo.write(foto)
         medidas = await asyncio.to_thread(recortar, do_produto, recorte, bool(foto_dele))
         if "foto" not in medidas and not (insistir and medidas.get("motivo")):
-            return medidas.get("motivo") or SEM_RECORTE, []
+            return medidas.get("motivo") or SEM_RECORTE, {}
         visto = await ver_a_foto(foto, produto["nome"])
         if not visto:
-            return SEM_RESPOSTA, []
+            return SEM_RESPOSTA, {}
         motivo = por_que_a_foto_nao_serve(visto, insistir)
         if motivo:
-            return motivo, []
+            return motivo, {}
         if visto["em_volta"] or "foto" not in medidas:
             medidas = await asyncio.to_thread(so_ele, do_produto, recorte, visto)
             if "foto" not in medidas:
-                return medidas.get("motivo") or SEM_RECORTE, []
-        plano = montar_o_plano(recorte, medidas, visto, ultimos)
+                return medidas.get("motivo") or SEM_RECORTE, {}
+        do_ultimo = (ultimos[-1].get("cenarios") or []) if ultimos else []
+        plano = montar_o_plano(recorte, medidas, visto, do_ultimo, roteiro=roteiro_da_vez(ultimos))
         boa, motivo = await a_prova_ficou_boa(plano, foto, produto["nome"], pasta)
         if not boa:
-            return motivo, []
+            return motivo, {}
         if not await asyncio.to_thread(_desenhar, plano, destino) or abs(videos.duracao(destino) - plano["duracao"]) > 0.5:
-            return SEM_DESENHO, []
-    return FEITO, list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"]))
+            return SEM_DESENHO, {}
+    return FEITO, {"cenarios": list(dict.fromkeys(tomada["cenario"] for tomada in plano["tomadas"])), "roteiro": plano["roteiro"]}
 
 
 async def fazer_um(destino, agora=None, ultimos=(), so_campeoes=False, menos=()):
     """
-    O comercial do primeiro candidato que serve, sem os itens de menos: (o produto ou None, os cenários, [(produto, resultado) de cada
-    foto olhada]). Para com FOTOS_POR_DIA fotos, com PELA_IA vistas por ela ou, no meio, sem a resposta dela ou sem o desenho.
+    O comercial do primeiro candidato que serve, sem os itens de menos: (o produto ou None, os cenários e o roteiro, [(produto,
+    resultado) de cada foto olhada]). Para com FOTOS_POR_DIA fotos, com PELA_IA vistas por ela ou, no meio, sem a resposta dela ou sem
+    o desenho.
     """
     olhados, pela_ia = [], 0
     async for produto in candidatos(agora, so_campeoes):
         if produto["item"] in menos:
             continue
-        resultado, cenarios = await fazer(produto, destino, ultimos)
+        # Dos nove campeões de 25/12/2026, só a foto de um tinha o fundo liso, e os dois que mais rendem ficavam de fora.
+        resultado, feito = await fazer(produto, destino, ultimos, insistir=bool(produto.get("campeao")))
         olhados.append((produto, resultado))
         if resultado == FEITO:
-            return produto, cenarios, olhados
+            return produto, feito, olhados
         pela_ia += resultado in DA_IA
         if resultado in (SEM_RESPOSTA, SEM_DESENHO) or pela_ia >= PELA_IA or len(olhados) >= FOTOS_POR_DIA:
             break
-    return None, [], olhados
+    return None, {}, olhados
 
 
-def _guardar(produto, arquivo, cenarios, agora, minutos):
+def _guardar(produto, arquivo, feito, agora, minutos):
     """
     O comercial na fila dos vídeos do Rafael (videos_dos_campeoes), com o link do anúncio, e anotado como feito, com os minutos que ele
     levou. Devolve o vídeo guardado.
@@ -574,15 +640,17 @@ def _guardar(produto, arquivo, cenarios, agora, minutos):
         "comissao": produto.get("comissao") or produto["valor"],
         "caminho_video": caminho, "link_original": produto["link"], "marca": videos.calcular_hash_video(caminho),
         "assinatura": assistente._assinatura_do({"arquivo": caminho}), "imagem": produto["imagem"], "chat_origem": "", "nome_origem": "",
-        "msg_id": 0, "comercial": True, **{campo: produto[campo] for campo in ("loja", "pedido", "campeao") if produto.get(campo)}}
+        "msg_id": 0, "comercial": True, "roteiro": feito["roteiro"],
+        **{campo: produto[campo] for campo in ("loja", "pedido", "campeao") if produto.get(campo)}}
     videos_dos_campeoes.guardar(video, agora)
-    feito = {"item": produto["item"], "em": agora.strftime(FORMATO), "cenarios": cenarios, "minutos": round(minutos, 1)}
+    feito = dict(feito, item=produto["item"], em=agora.strftime(FORMATO), minutos=round(minutos, 1))
     db.atualizar_config(CHAVE, lambda dados: dados.update(feitos=[*(dados.get("feitos") or []), feito][-FEITOS_GUARDADOS:]))
     return video
 
 
-def _os_ultimos_cenarios():
-    return (ler().get("feitos") or [{}])[-1].get("cenarios") or []
+def _os_ultimos():
+    """Os comerciais já feitos, o mais novo no fim."""
+    return ler().get("feitos") or []
 
 
 def _anotar_os_recusados(olhados, agora):
@@ -617,17 +685,18 @@ async def do_dia(agora=None):
     os.makedirs(PASTA, exist_ok=True)
     comeco, destino = time.monotonic(), os.path.join(PASTA, "fazendo.mp4")
     async with _UM_POR_VEZ:
-        produto, cenarios, olhados = await fazer_um(destino, agora, _os_ultimos_cenarios(), cheia)
+        produto, feito, olhados = await fazer_um(destino, agora, _os_ultimos(), cheia)
         minutos = (time.monotonic() - comeco) / 60
         if produto:
-            await asyncio.to_thread(_guardar, produto, destino, cenarios, agora, minutos)
+            await asyncio.to_thread(_guardar, produto, destino, feito, agora, minutos)
     _anotar_os_recusados(olhados, agora)
     if cheia and not olhados:
         registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
         return False
     if produto:
         de_onde = "de um campeão" if produto.get("campeao") else "das Ofertas Exclusivas" if produto.get("loja") else "dos produtos em alta"
-        registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; a {len(olhados)}ª foto; em {minutos:.0f} min", ok=True)
+        registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; roteiro {feito['roteiro']}; a {len(olhados)}ª foto; "
+                                                                f"em {minutos:.0f} min", ok=True)
         return True
     falhou = any(resultado in (SEM_DESENHO, SEM_RECORTE) for _produto, resultado in olhados)
     registro_processos.registrar("espiao", PROCESSO, "nenhum", contas_dos_olhados(olhados), ok=False if falhou else None)
@@ -645,10 +714,10 @@ async def fazer_o_pedido(pedido, agora=None):
     os.makedirs(PASTA, exist_ok=True)
     destino, foto = os.path.join(PASTA, "pedido.mp4"), pedido.get("foto") or ""
     async with _UM_POR_VEZ:
-        resultado, cenarios = await fazer(pedido, destino, _os_ultimos_cenarios(), foto, insistir=True)
+        resultado, feito = await fazer(pedido, destino, _os_ultimos(), foto, insistir=True)
         if resultado != FEITO:
             return None, resultado
-        return await asyncio.to_thread(_guardar, dict(pedido, pedido=True), destino, cenarios, agora,
+        return await asyncio.to_thread(_guardar, dict(pedido, pedido=True), destino, feito, agora,
                                        (time.monotonic() - comeco) / 60), FEITO
 
 
@@ -688,15 +757,30 @@ def fotos_para_o_claude():
     return asyncio.run(_guardar_as_fotos())
 
 
+def _mais_leve(video):
+    """A amostra numa cópia leve, no lugar dela: três das inteiras, de uns 37 MB cada, não cabem no pacote dos casos."""
+    leve = video + ".leve.mp4"
+    comando = ["ffmpeg", "-y", "-v", "error", "-i", video, "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-an", leve]
+    if subprocess.run(comando, capture_output=True, timeout=ESPERA_DA_PROVA).returncode == 0:
+        os.replace(leve, video)
+    elif os.path.exists(leve):
+        os.remove(leve)
+
+
 async def _fazer_as_amostras(quantas):
     """Até quantas comerciais dos primeiros candidatos que servem, um de cada, nos casos, sem entrar na fila. Diz só os números."""
     pasta = casos_robo.guardar(None, "comerciais", "amostra", "comerciais feitos com a foto do anúncio, para o Claude")
-    feitos, todos, ultimos = 0, [], ()
+    feitos, todos, ultimos = 0, [], _os_ultimos()
     for numero in range(1, quantas + 1):
         comeco = time.monotonic()
         vistos = {olhado["item"] for olhado in todos}
-        produto, ultimos, olhados = await fazer_um(os.path.join(pasta, f"comercial_{numero:02d}.mp4"), None, ultimos, menos=vistos)
-        print(f"Comercial {numero}: {contas_dos_olhados(olhados)}; em {time.monotonic() - comeco:.0f} s", flush=True)
+        destino = os.path.join(pasta, f"comercial_{numero:02d}.mp4")
+        produto, feito, olhados = await fazer_um(destino, None, ultimos, menos=vistos)
+        if produto:
+            ultimos = [*ultimos, feito]
+            await asyncio.to_thread(_mais_leve, destino)
+        print(f"Comercial {numero}: {contas_dos_olhados(olhados)}; roteiro {feito.get('roteiro') or 'nenhum'}; "
+              f"em {time.monotonic() - comeco:.0f} s", flush=True)
         todos += [dict(olhado, resultado=resultado) for olhado, resultado in olhados]
         feitos += produto is not None
         if not produto:

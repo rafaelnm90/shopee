@@ -26,7 +26,7 @@ TENIS = {"area": 0.25, "largura": 0.93, "altura": 0.41, "esquerda": 0.03, "alto"
          "foto": [1000, 1000], "cores": [[211, 200, 178, 0.6], [133, 112, 88, 0.4]]}
 GARRAFA = dict(TENIS, largura=0.26, altura=0.90, esquerda=0.37, alto=0.05, cores=[[30, 60, 140, 1.0]])
 BOA = {"so_o_produto": True, "da_para_tirar": True, "por_cima": False, "em_volta": False, "caixa": [280, 20, 720, 970],
-       "transparente": False, "fica_de_pe": True, "deitado": False, "graus": 10, "personagem": False,
+       "transparente": False, "fica_de_pe": True, "deitado": False, "no_chao": False, "graus": 10, "personagem": False,
        "detalhes": [[600, 200], [450, 800]], "cenario": "madeira", "segundo": "cimento"}
 # Um par de chinelos fotografado de cima.
 CHINELO = {"area": 0.44, "largura": 0.66, "altura": 0.81, "esquerda": 0.17, "alto": 0.085, "cortado": False, "pedacos": 1,
@@ -71,6 +71,7 @@ def base(bm, monkeypatch, tmp_path):
             with open(destino, "wb") as arquivo:
                 arquivo.write(b"video")
         return True
+    monkeypatch.setattr(comercial, "roteiro_da_vez", lambda ultimos: comercial.DETALHES)       # o sorteio tem os testes dele
     monkeypatch.setattr(comercial.ofertas_exclusivas, "anuncios_bons", das_lojas)
     monkeypatch.setattr(comercial, "_em_alta", lambda agora, fora: [p for p in feito["em_alta"] if p["item"] not in fora])
     monkeypatch.setattr(robo, "produtos_que_nao_voltam", lambda agora=None: {"21"})
@@ -103,7 +104,7 @@ def test_o_comercial_do_dia_entra_na_fila_dos_videos_do_rafael(base):
     assert campeoes.eh_comercial(f"viral:{video['id']}") and campeoes.das_exclusivas(video["id"]) and campeoes.so_do_rafael(video["id"])
     assert base["pedidos"] == [("foto", "20"), ("prova", "20")]
     resultado, detalhe, certo = _registro()
-    assert (resultado, certo) == ("feito", 1) and detalhe.startswith("das Ofertas Exclusivas; a 1ª foto; em ")
+    assert (resultado, certo) == ("feito", 1) and detalhe.startswith("das Ofertas Exclusivas; roteiro detalhes; a 1ª foto; em ")
     assert comercial.ler()["feitos"][0]["cenarios"] == ["madeira", "cimento"]
     # Uma vez por dia; no dia seguinte, o mesmo produto não: ele já tem o vídeo por usar.
     assert rodar(comercial.do_dia(AGORA + timedelta(hours=3))) is False
@@ -297,6 +298,74 @@ def test_o_plano_tem_o_produto_inteiro_acima_da_seta_e_dois_detalhes_de_perto(me
     assert all(tomada["ate"][2] < tomadas[0]["ate"][2] * 0.75 for tomada in tomadas[1:3])
 
 
+# --- Os roteiros da câmera (o Rafael, 25/12/2026, 12h45: os vídeos de IA saíam todos no mesmo padrão) ---
+
+DEITADO = dict(BOA, graus=90, fica_de_pe=False, deitado=True, detalhes=[[330, 370], [620, 620]])
+
+
+def _plano(roteiro, medidas=TENIS, visto=BOA, semente=3):
+    return comercial.montar_o_plano("p.png", medidas, visto, sorteio=random.Random(semente), roteiro=roteiro)
+
+
+def test_o_roteiro_de_sempre_fica_e_os_outros_entram_no_sorteio_sem_repetir():
+    feitos, sorteio = [{"cenarios": ["pedra"]}], random.Random(5)       # o de antes do sorteio, sem o roteiro anotado, foi o de sempre
+    assert comercial.DETALHES in comercial.ROTEIROS and len(comercial.ROTEIROS) == 6
+    for _ in range(60):
+        roteiro = comercial.roteiro_da_vez(feitos, sorteio)
+        assert roteiro not in [feito.get("roteiro", comercial.DETALHES) for feito in feitos[-comercial.SEM_REPETIR:]]
+        feitos.append({"roteiro": roteiro})
+    assert {feito["roteiro"] for feito in feitos[1:]} == set(comercial.ROTEIROS)
+    assert comercial.roteiro_da_vez([]) in comercial.ROTEIROS
+
+
+@pytest.mark.parametrize("roteiro", comercial.ROTEIROS)
+@pytest.mark.parametrize("medidas, visto", [(TENIS, BOA), (GARRAFA, dict(BOA, detalhes=[])), (CHINELO, DEITADO),
+                                            (TENIS, dict(DEITADO, detalhes=[]))])
+def test_em_todo_roteiro_o_produto_aparece_inteiro_e_de_perto_sem_entrar_no_lugar_dos_textos(roteiro, medidas, visto):
+    plano = _plano(roteiro, medidas, visto)
+    tomadas, deitado = plano["tomadas"], plano["deitado"]
+    assert plano["roteiro"] == roteiro and tomadas[0]["comeca"] == 0 and 12.5 < plano["duracao"] == tomadas[-1]["fim"] < 14
+    assert all(antes["fim"] == depois["comeca"] for antes, depois in zip(tomadas, tomadas[1:]))
+    unidade = max(medidas["largura"], medidas["altura"] / desenho.ALTURA_DO_PRODUTO)
+    alto, meia, inteiros, de_perto = medidas["altura"] / unidade, medidas["largura"] / unidade / 2, 0, 0
+    for tomada in tomadas:
+        for quando in ("de", "ate"):
+            if tomada[quando][2] < 2.4:                  # de perto, nos detalhes
+                de_perto += 1
+                continue
+            inteiros += 1
+            esquerda, pe = _na_tela(tomada, (-meia, 0), quando)
+            direita, topo = _na_tela(tomada, (meia, alto), quando)
+            assert topo > PE_DOS_TEXTOS and 1000 < pe < (1260 if deitado else 1240) and esquerda > 40 and direita < 1040
+    assert inteiros >= 3 and de_perto >= 4
+    # O filme acaba no produto inteiro, e a IA vê, antes do desenho, ele inteiro em cada lugar e os dois detalhes.
+    assert tomadas[-1]["ate"][2] > 2.4
+    provas = comercial.segundos_da_prova(tomadas)
+    assert len(provas) == len({tomada["cenario"] for tomada in tomadas}) + 2 == len(set(provas))
+    assert provas == sorted(provas) and 0 <= provas[0] and provas[-1] < plano["duracao"]
+
+
+def test_cada_roteiro_tem_o_jeito_dele():
+    planos = {roteiro: _plano(roteiro)["tomadas"] for roteiro in comercial.ROTEIROS}
+    cenarios = {roteiro: list(dict.fromkeys(tomada["cenario"] for tomada in tomadas)) for roteiro, tomadas in planos.items()}
+    assert planos[comercial.DE_PERTO][0]["ate"][2] < 2.4 < planos[comercial.DETALHES][0]["ate"][2]
+    # Nos três lugares, a câmera segue de onde estava: só o cenário troca em volta do produto.
+    lugares = planos[comercial.LUGARES][:3]
+    assert len({tomada["cenario"] for tomada in lugares}) == 3 == len(cenarios[comercial.CORTES])
+    assert all(antes["ate"] == depois["de"] and antes["olha_ate"] == depois["olha"] for antes, depois in zip(lugares, lugares[1:]))
+    # O passeio é um plano só: a mesma cena, a câmera sem pulo e parando macia em cada ponto.
+    passeio = planos[comercial.PASSEIO]
+    assert len({(tomada["cenario"], tomada["parede"], tomada["semente"], tomada["lado"]) for tomada in passeio}) == 1
+    assert all(antes[um] == depois[outro] for antes, depois in zip(passeio, passeio[1:])
+               for um, outro in (("ate", "de"), ("olha_ate", "olha"), ("giro_ate", "giro"))) and all(tomada["macia"] for tomada in passeio)
+    # O sol entra já com o vídeo andando: o 1º quadro escuro tiraria a cena da frase.
+    (com_luz,) = [tomada for tomada in planos[comercial.LUZ] if "luz" in tomada]
+    chega, dura = com_luz["luz"]["chega"]
+    assert com_luz is not planos[comercial.LUZ][0] and com_luz["comeca"] < chega and chega + dura < com_luz["fim"]
+    assert not [prova for prova in comercial.segundos_da_prova(planos[comercial.LUZ]) if com_luz["comeca"] <= prova < chega + dura]
+    assert len(planos[comercial.CORTES]) == 7 and max(t["fim"] - t["comeca"] for t in planos[comercial.CORTES][:-1]) < 1.8
+
+
 @pytest.mark.parametrize("medidas", [CHINELO, TENIS])
 def test_o_deitado_e_visto_de_cima_inteiro_e_com_a_camera_virando(medidas):
     # 25/12/2026: o chinelo das Ofertas Exclusivas não ganhava vídeo, porque ele não fica de pé.
@@ -334,6 +403,29 @@ def test_a_prova_diz_a_ia_se_ele_esta_de_pe_ou_deitado(base):
     assert "deitado numa mesa e visto de cima" in base["textos"][-1] and base["desenhos"][-1][0]["deitado"] is True
     rodar(comercial.fazer_o_pedido(_pedido("30"), AGORA))
     assert "posto numa bancada" in base["textos"][-1] and base["desenhos"][-1][0]["deitado"] is False
+
+
+def test_o_movel_vai_no_chao_e_nao_em_cima_de_uma_bancada(base):
+    # Na 1ª amostra dos campeões (25/12/2026), a cadeira em cima da bancada parecia de brinquedo.
+    base["ia"] = {"77": dict(BOA, no_chao=True), "30": dict(BOA, no_chao=True, fica_de_pe=False, deitado=True)}
+    rodar(comercial.fazer_o_pedido(_pedido(), AGORA))
+    assert "de pé no chão de uma sala" in base["textos"][-1] and base["desenhos"][-1][0]["no_chao"] is True
+    rodar(comercial.fazer_o_pedido(_pedido("30"), AGORA))
+    assert base["desenhos"][-1][0]["no_chao"] is False and "deitado numa mesa" in base["textos"][-1]       # o tapete, visto de cima
+
+
+def test_a_foto_do_campeao_que_o_recorte_recusa_tambem_vai_a_ia(base, monkeypatch):
+    # Dos nove campeões de 25/12/2026, só a foto de um tinha o fundo liso: os dois que mais rendem ficavam de fora.
+    _campeoes(monkeypatch, ("11", 304, 1000.0))
+    base["recorte"], base["ia"] = {"11": {"motivo": recorte.FUNDO}}, {"11": dict(BOA, so_o_produto=False)}
+    monkeypatch.setattr(comercial, "so_ele", lambda foto, saida, visto: TENIS)
+    assert rodar(comercial.do_dia(AGORA)) is True
+    assert [video["item"] for video in campeoes.por_usar()] == ["11"] and base["pedidos"][0] == ("foto", "11")
+    # O dos outros segue passando a vez: há muitos.
+    monkeypatch.setattr(campeoes, "campeoes", lambda agora=None: [])
+    base["recorte"] = {"20": {"motivo": recorte.FUNDO}}
+    base["pedidos"].clear()
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=1))) is True and ("foto", "20") not in base["pedidos"]
 
 
 def test_a_foto_com_letras_em_volta_e_cortada_no_produto_e_recortada_de_novo(base, monkeypatch):
@@ -409,14 +501,19 @@ def test_a_amostra_vai_so_aos_casos_e_o_log_diz_so_os_numeros(base, capsys):
     base["recorte"] = {"20": {"motivo": recorte.SOLTO}}
     assert comercial.main(["amostra", "1"]) == 0
     dito = capsys.readouterr().out
-    assert f"Comercial 1: 1 {recorte.SOLTO}, 1 feito; em " in dito and "Comerciais: 1 nos casos" in dito and "Produto" not in dito
+    assert f"Comercial 1: 1 {recorte.SOLTO}, 1 feito; roteiro detalhes; em " in dito
+    assert "Comerciais: 1 nos casos" in dito and "Produto" not in dito
     caso = os.path.join(casos_robo.PASTA, os.listdir(casos_robo.PASTA)[0])
     assert "comercial_01.mp4" in os.listdir(caso) and not campeoes.por_usar() and not db.ler_config(comercial.CHAVE, {})
     assert comercial.main([]) == 2
 
 
-def test_cada_amostra_e_de_um_produto(base, capsys):
+def test_cada_amostra_e_de_um_produto(base, capsys, monkeypatch):
+    # Três amostras inteiras, de uns 37 MB cada, não couberam no pacote dos casos: vai a cópia leve de cada uma.
+    leves = []
+    monkeypatch.setattr(comercial, "_mais_leve", lambda video: leves.append(os.path.basename(video)))
     assert comercial.main(["amostra", "2"]) == 0 and "Comerciais: 2 nos casos" in capsys.readouterr().out
+    assert leves == ["comercial_01.mp4", "comercial_02.mp4"]
     assert [item for tipo, item in base["pedidos"] if tipo == "foto"] == ["20", "30"]
 
 
