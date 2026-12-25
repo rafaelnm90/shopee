@@ -7213,6 +7213,32 @@ def soltar_o_pedido_entre_as_aulas():
     _anotar(entre_as_aulas_em="", entre_as_aulas_por="")
 
 
+def entre_as_aulas(fazer, espera, passo):
+    """
+    fazer(), com a trava do celular na mão, na folga entre uma aula e outra, sem cortar nenhuma: a vez que grava para no fim da aula
+    dela, e a seguinte só começa depois. None, sem fazer nada, quando a aula não acaba em espera s.
+    """
+    import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
+    pedir_entre_as_aulas(quem=DO_EXPLORAR)
+    usou = False
+    try:
+        for tentativa in range(espera // passo + 1):
+            if not gravando():
+                with celular_robo.trava() as livre:
+                    if livre:
+                        usou = True
+                        return fazer()
+            elif tentativa == 0:
+                print(f"celular: esperando a aula acabar (até {espera // 60} min)")
+            time.sleep(passo)
+        print("celular: a aula não acabou a tempo; nada foi tocado")
+        return None
+    finally:
+        soltar_o_pedido_entre_as_aulas()
+        if usou:
+            anotar_o_fim_do_explorar()
+
+
 def subir_o_volume(d):
     """
     O volume de mídia no meio para a aula (P291 1), guardando o de antes no banco: ele volta no fim da aula

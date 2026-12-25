@@ -2594,6 +2594,78 @@ def test_amostra_da_propaganda_com_a_pessoa_sorteada_vai_so_ao_privado(celular, 
     assert flow.main(["amostra", "--tv", "--pessoa", "--personagem"]) == 2
 
 
+CENAS_DO_STORYBOARD = {"luz": "a sunny terrace by the sea, warm light", "cena": "Uma mulher usa o vestido num terraço",
+                       "quadros": [f"shot number {n} of the dress" for n in range(1, 7)],
+                       "planos": [f"slow push-in number {n}" for n in range(1, 7)], "fala": FALA_DO_LOCUTOR}
+STORYBOARD_CERTO = '{"quadros": 6, "mesmo_produto": true, "mesma_pessoa": true, "diferencas": "", "defeitos": ""}'
+QUEM_VESTE = '{"quem": "mulher", "veste": true, "acao": "wearing the dress", "cena": "on a terrace"}'
+
+
+def _do_storyboard(monkeypatch, celular, respostas):
+    """A amostra pelo storyboard, com o produto escolhido e as respostas da IA; devolve os pedidos a ela."""
+    escolha = {"link": "https://s.shopee.com.br/curto77", "nome": "Vestido Longo", "foto": _jpeg(), "estilo": flow.ESTILO_DA_PROPAGANDA,
+               "formato": flow.ESTILO_DA_PROPAGANDA, "prompt": "Premium TV commercial of the exact dress.", "fala": "x", "cena": "y",
+               "item": "77", "valor": 8.45, "posicao": 2, "origem": "os das suas Ofertas Exclusivas"}
+    monkeypatch.setattr(flow.storyboard_do_flow, "escolher", lambda fora=(): dict(escolha))
+    monkeypatch.setattr(flow, "sortear_a_pessoa", lambda aleatorio=None, sexo="": dict(PESSOA_DO_TESTE, sexo=sexo))
+    _duracoes(monkeypatch, celular, estendida=8)
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    return _ia_da_imagem(monkeypatch, respostas)
+
+
+def test_amostra_pelo_storyboard_vai_so_ao_privado_com_a_imagem_das_cenas(celular, monkeypatch, capsys):
+    # Pedido do Rafael (25/12/2026, 3h36): o ensaio do Reel, uma imagem só com as cenas e, dela, o vídeo, misturado ao nosso
+    # roteiro. A imagem é feita no modo Imagem, sem crédito, e refeita quando a IA não a confirma.
+    errado = STORYBOARD_CERTO.replace('"mesma_pessoa": true', '"mesma_pessoa": false')
+    pedidos = _do_storyboard(monkeypatch, celular, [QUEM_VESTE, json.dumps(CENAS_DO_STORYBOARD), errado, STORYBOARD_CERTO])
+    assert flow.main(["amostra", "--tv", "--storyboard"]) == 0
+    assert celular.fotos_das_imagens == [True, True] and celular.geracoes == 1 and len(pedidos) == 4
+    # O vídeo sai do storyboard, com o pedido dele.
+    assert "The reference image is its storyboard, 6 panels" in celular.texto and FALA_DO_LOCUTOR in celular.texto
+    (_caminho, legenda), = celular.mandados
+    for trecho in ("o ensaio do Reel que você mandou, misturado ao nosso roteiro", "🎞️ Storyboard: 6 cenas numa imagem só",
+                   PESSOA_DO_TESTE["descricao"], "Vestido Longo", "Nada foi postado"):
+        assert trecho in legenda, trecho
+    # Depois da foto do anúncio, o storyboard também vai, para ele ver as cenas.
+    assert [caminho.endswith("amostra_storyboard.jpg") for caminho, _legenda in celular.fotos] == [False, True]
+    atual = flow.amostra_guardada()
+    assert atual["com_storyboard"] and atual["imagem"]["tentativas"] == 2 and atual["foto_do_video"].endswith("amostra_storyboard.jpg")
+    saida = capsys.readouterr().out
+    assert "Vestido" not in saida and "storyboard mandado" in saida
+
+
+def test_sem_o_storyboard_confirmado_nenhum_video_e_gerado(celular, monkeypatch, capsys):
+    errado = STORYBOARD_CERTO.replace('"mesmo_produto": true', '"mesmo_produto": false')
+    _do_storyboard(monkeypatch, celular, [QUEM_VESTE, json.dumps(CENAS_DO_STORYBOARD), errado, errado])
+    assert flow.main(["amostra", "--tv", "--storyboard"]) == 1
+    assert celular.fotos_das_imagens == [True, True] and celular.geracoes == 0 and celular.mandados == []
+    assert "sem o storyboard; nada foi gerado" in capsys.readouterr().out
+    # Sem a resposta da IA sobre quem usa o produto ou sobre as cenas, nem a imagem é feita.
+    for respostas in ([None], [QUEM_VESTE, None]):
+        flow.guardar(amostra=None)
+        _do_storyboard(monkeypatch, celular, respostas)
+        assert flow.main(["amostra", "--tv", "--storyboard"]) == 1 and celular.fotos_das_imagens == [True, True]
+    # Só com a propaganda de TV, e um jeito de cada vez.
+    assert flow.main(["amostra", "--storyboard"]) == flow.main(["amostra", "--tv", "--storyboard", "--pessoa"]) == 2
+
+
+def test_a_amostra_espera_a_folga_entre_as_aulas_do_curso(celular, monkeypatch):
+    # P448 3: enquanto os cursos rodam, o Motorola é deles; com o --entre-aulas, a amostra usa a folga sem cortar nenhuma.
+    folgas = []
+
+    def entre(fazer, espera, passo):
+        folgas.append((espera, passo))
+        return fazer() if len(folgas) == 1 else None
+    monkeypatch.setattr(flow.cursos_robo, "entre_as_aulas", entre)
+    monkeypatch.setattr(flow.cursos_robo, "liberar_para_o_robo", lambda *_a, **_k: pytest.fail("a aula seria cortada"))
+    _do_storyboard(monkeypatch, celular, [QUEM_VESTE, json.dumps(CENAS_DO_STORYBOARD), STORYBOARD_CERTO])
+    assert flow.main(["amostra", "--tv", "--storyboard", "--entre-aulas"]) == 0 and len(celular.mandados) == 1
+    assert folgas == [(flow.ps.ESPERA_ENTRE_AULAS, flow.ps.PAUSA_DA_ESPERA)]
+    # A aula que não acaba a tempo: nada é gerado.
+    _do_storyboard(monkeypatch, celular, [])
+    assert flow.main(["amostra", "--tv", "--storyboard", "--entre-aulas"]) == 1 and celular.geracoes == 1
+
+
 def test_amostra_da_propaganda_com_personagem_pede_a_fala_curta_que_cabe_nos_8_s(celular, monkeypatch, tmp_path):
     # Escolha do Rafael (21/11, P275 1): na amostra nº 9, a fala do locutor (14 palavras) ocupou 7,6 s dos 7,9 s e saiu
     # embolada e cortada no fim. A próxima amostra com personagem pede até 10 palavras, com calma, até por volta dos
