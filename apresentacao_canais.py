@@ -10,11 +10,18 @@ apresentacao_canais e, as fotos, fotos_dos_canais), e o que o Rafael mudou, tiro
 a foto e a descrição vão sem o nome e o logotipo da Shopee, que os termos do programa de afiliados não deixam na mídia do
 afiliado (item 2.3 a); os endereços são os de sempre. Os nomes são a escolha do Rafael na P454, e as fotos, as descrições e a
 mensagem fixada, decisões do Claude pela P449 1: DECISOES.md, Canal principal.
+
+O link de indicação do Rafael (o Indique e Ganhe da Shopee) fica só no banco (chave link_de_indicacao): quem o põe é o Claude, cifrado,
+pelo avisar.yml (acao=link-indicacao):
+    python3 rotinas.py cifrar ARQUIVO.json              (no Claude: o JSON com "link")
+    python3 apresentacao_canais.py guardar TEXTO        (no servidor)
 """
 import base64
 import hashlib
+import json
 import logging
 import os
+import sys
 from datetime import datetime, timedelta
 
 import db
@@ -97,6 +104,29 @@ COMECO = {
         "🛍️ Ofertas do dia e buscador de produtos: t.me/centraldeachadinhosvip\n\n"
         "Conhece alguém que divulga? Mande o canal para essa pessoa 👇"),
 }
+# O programa Indique e Ganhe da Shopee (artigo 151487 da Central do Afiliado): R$ 20 por pessoa que entra no programa pelo convite dele e
+# faz 5 vendas em 30 dias. Quem entra nos canais quer ser afiliado, e parte ainda não é. A mensagem diz que ele ganha uma ajuda. Sem o
+# link guardado, a linha e o botão não aparecem. Decisão do Claude pela P449 1 (24/12/2026): DECISOES.md, Canal principal.
+CHAVE_DA_INDICACAO = "link_de_indicacao"
+BOTAO_DA_INDICACAO = "Quero ser afiliado da Shopee 🌱"
+LINHA_DA_INDICACAO = ("🌱 <b>Ainda não é afiliado?</b> O cadastro é de graça, no último botão aqui embaixo. A Shopee me dá uma "
+                      "ajuda quando você começa a vender.")
+ANTES_DA_INDICACAO = "Conhece alguém que divulga?"
+
+
+def link_da_indicacao():
+    """O link do convite dele, ou "" sem ele."""
+    return str((db.ler_config(CHAVE_DA_INDICACAO, {}) or {}).get("link") or "")
+
+
+def texto_do_comeco(lugar):
+    """A mensagem fixada do canal, com a linha do convite para ser afiliado quando há o link dele."""
+    texto = COMECO[lugar]
+    if link_da_indicacao() and ANTES_DA_INDICACAO in texto:
+        texto = texto.replace(ANTES_DA_INDICACAO, f"{LINHA_DA_INDICACAO}\n\n{ANTES_DA_INDICACAO}", 1)
+    return texto
+
+
 # No Viral, o Autoexcluir do Telegram que o Rafael ligou em 16/10/2026 apaga cada post com 7 dias (DECISOES.md, Canal Viral):
 # a mensagem fixada dá lugar a uma nova antes disso.
 RENOVA_COM = {"viral": timedelta(days=6)}
@@ -231,8 +261,8 @@ async def fixar_o_comeco(bot, lugares, teclado_de, agora=None):
     Autoexcluir apagar. Com outra mensagem fixada (a do Rafael), nada é posto; a que ele tirou não volta mais.
     """
     agora, estados = agora or datetime.now(fuso_horario), {}
-    for lugar, texto in COMECO.items():
-        chat, item = lugares.get(lugar), f"{lugar}:comeco"
+    for lugar in COMECO:
+        texto, chat, item = texto_do_comeco(lugar), lugares.get(lugar), f"{lugar}:comeco"
         guardado = (db.ler_config(CHAVE, {}) or {}).get(item) or {}
         if not chat or guardado.get("estado") == TIRADA_A_MAO:
             continue
@@ -268,3 +298,32 @@ async def fixar_o_comeco(bot, lugares, teclado_de, agora=None):
                                      ok=False if estado == RECUSADA else None if estado in (OUTRA_FIXADA, TIRADA_A_MAO) else True)
         logger.info(f"📌 [Apresentação] {item}: {estado}.")
     return estados
+
+
+def guardar_a_indicacao(texto_cifrado, valor_chave):
+    """O link de indicação mandado pelo Claude, aberto, conferido e guardado. "" ou o porquê da recusa, sem o dado."""
+    from cryptography.fernet import Fernet
+    import links_shopee
+    dados = json.loads(Fernet(valor_chave).decrypt(texto_cifrado.strip().encode()).decode())
+    link = links_shopee.primeiro_link(str(dados.get("link") or "")) if isinstance(dados, dict) else None
+    if not link:
+        return "sem um link curto da Shopee"
+    guardado = {"link": link, "em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M")}
+    return "" if db.salvar_config(CHAVE_DA_INDICACAO, guardado) else "o link não foi gravado no banco"
+
+
+def main(argumentos):
+    if len(argumentos) != 2 or argumentos[0] != "guardar":
+        print("uso: apresentacao_canais.py guardar TEXTO_CIFRADO")
+        return 2
+    import registro_privado
+    try:
+        porque = guardar_a_indicacao(argumentos[1], registro_privado.chave())
+    except Exception as e:
+        porque = type(e).__name__   # a mensagem de erro pode trazer o dado
+    print(f"❌ Recusado: {porque}" if porque else "✅ Link de indicação guardado; entra na mensagem fixada dos canais em até 1 dia.")
+    return 1 if porque else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

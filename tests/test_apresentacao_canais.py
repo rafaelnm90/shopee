@@ -2,6 +2,7 @@
 mão fica."""
 import base64
 import io
+import json
 import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -362,3 +363,40 @@ def test_o_bot_fixa_o_comeco_nos_dois_canais(bm, monkeypatch):
     monkeypatch.setattr(ap, "fixar_o_comeco", fixar)
     rodar(bm.por_o_comeco_dos_canais())
     assert pedidos == [({"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID}, bm.teclado_do_comeco)]
+
+
+CONVITE = "https://s.shopee.com.br/CONVITE"
+
+
+def _guardar_o_convite(dados):
+    from cryptography.fernet import Fernet
+    chave = Fernet.generate_key()
+    return ap.guardar_a_indicacao(Fernet(chave).encrypt(json.dumps(dados).encode()).decode(), chave)
+
+
+@pytest.mark.parametrize("dados, guarda", [
+    ({"link": CONVITE}, True), ({"link": "https://outro.site/abc"}, False), ({}, False), ([CONVITE], False)])
+def test_so_um_link_da_shopee_vira_o_convite(dados, guarda):
+    assert (_guardar_o_convite(dados) == "") is guarda
+    assert ap.link_da_indicacao() == (CONVITE if guarda else "")
+
+
+@pytest.mark.parametrize("lugar", sorted(ap.COMECO))
+def test_o_convite_para_ser_afiliado_diz_que_ele_ganha_e_so_aparece_com_o_link(lugar):
+    assert ap.texto_do_comeco(lugar) == ap.COMECO[lugar]
+    _guardar_o_convite({"link": CONVITE})
+    texto = ap.texto_do_comeco(lugar)
+    assert "me dá uma ajuda" in texto and texto.count("<b>") == texto.count("</b>") and len(texto) < 1200
+    # O link vai só no botão, e a linha fica antes do pedido de mandar o canal a alguém.
+    assert CONVITE not in texto and texto.index("Ainda não é afiliado") < texto.index("Conhece alguém que divulga?")
+
+
+def test_o_convite_entra_na_mensagem_que_ja_esta_fixada_e_no_ultimo_botao(bm, monkeypatch):
+    bot = _BotDoAlto()
+    _fixar(bot)
+    _guardar_o_convite({"link": CONVITE})
+    assert _fixar(bot, dias=1) == {"canal": ap.ACERTADA, "viral": ap.ACERTADA} and len(bot.mensagens) == 2
+    assert all("Ainda não é afiliado" in texto for texto, _teclado in bot.mensagens.values()) and _fixar(bot, dias=2) == {}
+    monkeypatch.setattr(bm, "link_da_isca", lambda tipo: "")
+    ultimo = rodar(bm.teclado_do_comeco("canal")).inline_keyboard[-1][0]
+    assert (ultimo.text, ultimo.url) == (ap.BOTAO_DA_INDICACAO, CONVITE)

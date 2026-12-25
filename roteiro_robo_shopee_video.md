@@ -756,7 +756,8 @@ visto só lendo, entre duas aulas do curso, em 10 min (os passos do explorar, co
 - **Conversão:** os pedidos por situação (Não pago, Pendente, Concluído, Cancelado); **Renda:** as Comissões Validadas por dia
   e o Histórico de Pagamento (na 1ª abertura, uma janela explica o pagamento: sai rolando ou pelo Entendido);
 - **Conta:** Minhas Amostras, **Vitrine do Afiliado** (acima), Perfil em Shopee Vídeo, Link de Conversão, Indique um Amigo e
-  Central de Ajuda.
+  Central de Ajuda. O **Indique um Amigo** (visto em 24/12, às 23:27) mostra só o link e o código de indicação da conta, cada um com
+  o copiar ao lado, e o **Indique Agora** embaixo, que abre o compartilhar e não é tocado.
 
 Os **Vídeos em Destaque** da página do produto (`destaque:3`) foram contados no Motorola na mesma passada: uns 60 s por
 produto, com a lista chegando ao fim nos três (P461 1).
