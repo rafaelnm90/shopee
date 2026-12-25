@@ -12,7 +12,8 @@
 import { pedirAoServidor } from "./servidor.js";
 
 const NO_CELULAR = "quero-ver:";
-const POR_VEZ = 200;
+/** O servidor não aceita mais que isto de uma vez (ITENS_POR_VEZ, no servidor/index.js); o resto vai na volta seguinte. */
+const POR_VEZ = 100;
 const AJUSTES = "ajustes/geral";
 
 const emListas = (pares, confirmado) => {

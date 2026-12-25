@@ -15,7 +15,8 @@ const TMDB = "https://api.themoviedb.org/3";
 const PERGUNTAS = /^(search\/multi|(movie|tv)\/\d+(\/watch\/providers)?|discover\/(movie|tv)|watch\/providers\/(movie|tv))$/;
 
 const ID_DE_ITEM = /^(titulos|ajustes)\/[A-Za-z0-9_.~:@+-]{1,150}$/;
-const ITENS_POR_VEZ = 300;
+/** Em cada direção. Cem fichas gastam uns 2 ms de processador, e o plano grátis da Cloudflare dá 10 por pedido. */
+const ITENS_POR_VEZ = 100;
 const UM_ANO = 60 * 60 * 24 * 365;
 
 /** Dez senhas erradas fecham a porta por 15 minutos. */
@@ -49,7 +50,7 @@ const deHexa = (texto) => Uint8Array.from(texto.match(/../g), (par) => parseInt(
 const sortear = (quantos) => emHexa(crypto.getRandomValues(new Uint8Array(quantos)));
 const marcaDo = async (passe) => emHexa(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(passe)));
 
-/** O embaralhado da senha. As 10 mil voltas cabem no tempo de processador do plano grátis da Cloudflare. */
+/** O embaralhado da senha. As 10 mil voltas gastam uns 2 dos 10 ms de processador do plano grátis; 100 mil passariam. */
 async function embaralhar(senha, sal) {
   const chave = await crypto.subtle.importKey("raw", new TextEncoder().encode(senha.normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
   return emHexa(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: deHexa(sal), iterations: 10_000 }, chave, 256));

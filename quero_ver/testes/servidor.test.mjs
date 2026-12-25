@@ -75,8 +75,8 @@ test("a mudança mais nova vale, e o que foi tirado chega como tirado", async ()
 test("uma lista grande chega em partes, sem faltar nada", async () => {
   const um = aparelho();
   await um("POST", "/api/comecar", { senha: "pipoca doce" });
-  for (const comeco of [0, 300]) {
-    const leva = Array.from({ length: 300 }, (_, i) => titulo(`filme-${comeco + i}`, "Título", 1));
+  for (const comeco of [0, 100, 200]) {
+    const leva = Array.from({ length: 100 }, (_, i) => titulo(`filme-${comeco + i}`, "Título", 1));
     assert.equal((await um("POST", "/api/trocar", { desde: 0, mudancas: leva })).status, 200);
   }
   const vistos = new Set();
@@ -87,9 +87,9 @@ test("uma lista grande chega em partes, sem faltar nada", async () => {
     dados.itens.forEach((i) => vistos.add(i.id));
     ({ ate: desde, temMais } = dados);
   }
-  assert.equal(vistos.size, 600);
-  assert.ok(voltas <= 3);
-  assert.equal((await um("POST", "/api/trocar", { desde: 0, mudancas: Array(301).fill(titulo("filme-1", "x", 1)) })).status, 400);
+  assert.equal(vistos.size, 300);
+  assert.ok(voltas <= 4);
+  assert.equal((await um("POST", "/api/trocar", { desde: 0, mudancas: Array(101).fill(titulo("filme-1", "x", 1)) })).status, 400);
 });
 
 test("a senha só é criada uma vez, e a errada fecha a porta depois de dez vezes", async () => {
