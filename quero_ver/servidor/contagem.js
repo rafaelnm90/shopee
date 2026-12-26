@@ -131,7 +131,8 @@ function pelaPosicao(vendo, olhada) {
   const ponto = pontoDa(vendo, olhada);
   // O aplicativo que repete o mesmo ponto não está contando nada.
   if (ponto === null || olhada.posicao === vendo.posicao) return false;
-  vendo.posicao = olhada.posicao;
+  // O ponto escrito na tela some com os controles: dali em diante, é a soma do tempo que vale.
+  if (!olhada.lido) vendo.posicao = olhada.posicao;
   // Nunca o tempo todo: quem passa para o episódio seguinte é a TV, e não o fim deste, que fica na tela com os créditos.
   const { ms } = vendo.partes[vendo.parte];
   vendo.visto = Math.min(ms - 1, Math.round(ponto * ms));

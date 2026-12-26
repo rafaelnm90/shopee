@@ -17,6 +17,7 @@
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
 
+import { TABELAS_DAS_LEITURAS } from "./a_fundo.js";
 import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, sair, tocou } from "./ajudante.js";
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
@@ -67,6 +68,7 @@ const TABELAS = [
   "CREATE TABLE IF NOT EXISTS links (titulo TEXT PRIMARY KEY, opcoes TEXT NOT NULL, em INTEGER NOT NULL)",
   ...TABELAS_DOS_AVISOS,
   ...TABELAS_DO_AJUDANTE,
+  ...TABELAS_DAS_LEITURAS,
   ...TABELAS_DAS_SINOPSES,
 ];
 

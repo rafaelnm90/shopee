@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "c1dd0ffbf6";
+const VERSAO = "c1b8f9ac08";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -42,7 +42,7 @@ const ARQUIVOS = {
   "/js/servidor.js": "sha256-TC2a/0wIyusmZ3B3bnkPt8RdW/MpC80h17pIFGfXk7Q=",
   "/js/streamings.js": "sha256-NldVXXOUn1078zu3f7QemglipbfB0gKK5ETNFK4Wmc4=",
   "/js/sugestoes.js": "sha256-j/WNnyPMou0601sctQn+Z4SjUlCSYwDQazpZaLDD2Lc=",
-  "/js/tela_ajustes.js": "sha256-+9knzKf3m0kM4fM871jwfrlOuYLgfN8AtgNZO6VmNsg=",
+  "/js/tela_ajustes.js": "sha256-G2guvS6g1Kcy+6+Ml5m8DfLU32ljtMuCvbk/KFHERBA=",
   "/js/tela_catalogos.js": "sha256-QYGLmZGDtCa4npEkqI6FqgCmf4EEPdlHF60S9Va1P18=",
   "/js/tela_estante.js": "sha256-FnPvp0CkP7R9n8qr42qFAisCp64SCRwewFhLkH1UbEc=",
   "/js/tela_lista.js": "sha256-typC2MOesrPhAL4TXaMX0pAhbI7erdDtSkZdqfGAW8Q=",

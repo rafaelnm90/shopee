@@ -154,9 +154,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   vem depois de uns 12 minutos, o tempo de escolher, e diz só o que a TV disse: "A TV está na HBO Max. É você que voltou a ver…?".
   E a Fire TV que já contou o que tocava num aplicativo e se cala está no menu dele: esse tempo não conta.
 - 26/12/2026: "Aqui ele está falando [que] não reconhece, sendo que eu tô assistindo tv ao vivo dentro do claro tv+" e "[quando] eu
-  for ver filme dentro do streaming de filme da claro tv+ ele deveria reconhecer". O aplicativo se reconhece também pela marca que
-  leva no código. Do canal ao vivo, a TV não conta nem o canal nem o programa: no Claro tv+ e na Pluto TV, o app para de perguntar
-  o que ele viu depois de ouvir duas vezes seguidas que não foi nada da lista, até ele dizer que vai ver algo neles.
+  for ver filme dentro do streaming de filme da claro tv+ ele deveria reconhecer [...] para saber em [qual] episódio eu estou". O
+  aplicativo se reconhece também pela marca que leva no código. Do canal ao vivo, a TV não conta nem o canal nem o programa: no
+  Claro tv+ e na Pluto TV, o app para de perguntar o que ele viu depois de ouvir duas vezes seguidas que não foi nada da lista, até
+  ele dizer que vai ver algo neles. O filme e a série, na Fire TV, o ajudante lê: pelo som, se o aplicativo toca ou está em pausa;
+  e, com os controles do vídeo na tela, o nome, o episódio e o ponto. O nome some com eles: dali em diante, vale o tempo em que o
+  aplicativo toca. Um cartaz do catálogo ou um horário da grade dos canais não valem.
 - 26/12/2026, com o print do sorteio no Dragon Ball Super: Beerus: "em anime tem muito isso, temos séries na qual tem uma série
   segunda que seria continuação da outra [...] e além [também] filmes, que são continuações das séries, teria como colocar isso?
   Se tiver filmes e séries colocar a ordem correta?" e, com o Duna, "sempre [que] tiver filme, série, desenho misturado de uma
@@ -189,6 +192,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
   guardado no banco, em `tv-contou` e `tv-cru`, nos `segredos`, para aprender como cada aplicativo dela fala); quanto do que a
   pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
+- `servidor/a_fundo.js`: o aplicativo da Fire TV que não conta o que toca. O que o ajudante deve ler nele e o que se tira disso. As
+  leituras ficam na tabela `leituras`, para aprender como cada aplicativo se mostra.
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
   fica guardado até ela dizer que era ela, com o ponto em que parou em cada um; e as perguntas, no aviso do celular e no app, com o
   que cada resposta faz. As horas que ela lê saem do `brasilia.js`.
@@ -227,12 +232,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
-- `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha as TVs, conta
-  ao servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
-  `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em
-  `tv/`, que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca; a Google TV e a Fire TV, também o
-  título e o ponto, nos streamings que os dizem. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um
-  celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas pelo
+- `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha as TVs, conta ao
+  servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
+  `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em `tv/`,
+  que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca; a Google TV e a Fire TV, também o título e o
+  ponto, nos streamings que os dizem. Nos outros, a `AFundo.java` lê na Fire TV o som, as partes do aplicativo e o que está
+  escrito na tela dele, só com os comandos que já vêm nela. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV
+  e um celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas pelo
   protocolo delas. Em `pronto/` fica a versão assinada, a que vai para os celulares.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
   pasta da versão do Claude e os ícones.

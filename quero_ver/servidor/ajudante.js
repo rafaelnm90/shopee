@@ -12,12 +12,13 @@
 
 import { MAIS_SEGUIDOS, mesmoEpisodio, sigla } from "../publico/js/episodios.js";
 import { tituloConferido } from "../publico/js/titulo.js";
+import { lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
 import { MESMA_VEZ, UM_MINUTO, passar, saiu, tvDaVez } from "./contagem.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
 import { aMistura, aindaNaoEEle, comoEstaAMistura, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
 import { botoesDe, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
-import { calado, comecar, daquiEmDiante, descalar, encerrar, ficouNele, guardarQuemVia, guardouDemais, lerQuemVia, naoAdivinhar, ondeEle, ondeFicou, ouvirOSilencio, soOLugar } from "./quem_via.js";
+import { calado, comOEscrito, comecar, daquiEmDiante, descalar, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeEle, ondeFicou, ouvirOSilencio, soOLugar } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
 import { anotarNoDiario, comoATvEsta, ehEste, inteiro, nomeDoServico, olhadaCerta, porqueSemTv, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
@@ -40,6 +41,10 @@ const MAIS_TVS = 20;
 const LOGO = 5;
 const DE_NOVO = 60;
 const DORMIR = 15 * 60;
+/** O mesmo no streaming que não conta o que toca: o nome só fica na tela com os controles do vídeo, e é preciso olhar mais para o achar. */
+const LENDO = 5 * 60;
+/** A primeira versão do ajudante que lê a tela da TV. */
+const SABE_LER = 6;
 
 export const TABELAS_DO_AJUDANTE = [
   "CREATE TABLE IF NOT EXISTS ajudantes (marca TEXT PRIMARY KEY, nome TEXT NOT NULL, desde INTEGER NOT NULL, tv TEXT NOT NULL DEFAULT '', tipo TEXT NOT NULL DEFAULT '', versao INTEGER NOT NULL DEFAULT 0, noticia INTEGER NOT NULL DEFAULT 0)",
@@ -209,8 +214,8 @@ function avisosDeQueParou({ t, partes, parte, marcada, duvida, visto }) {
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
  * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o endereço para abrir numa TV, se houver (`abrirNaTv`: {tv,
- * link}, com o lugar dela na última rodada), e como está cada uma dessa rodada, para a tela dele (`tvs` e, para as versões até a 3,
- * `naTv`). Null é o pedido torto.
+ * link}, com o lugar dela na última rodada), como está cada uma dessa rodada, para a tela dele (`tvs` e, para as versões até a 3,
+ * `naTv`), e o que ler, da próxima vez, no aplicativo que não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
  */
 export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, tv, tipo, tvs: ligadas, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !(brutas.length || Array.isArray(ligadas)) || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
@@ -221,10 +226,13 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
   const juntas = (oQue) => daVez.map(oQue).join(", ").slice(0, 200);
   await banco.prepare("UPDATE ajudantes SET nome = COALESCE(NULLIF(?6, ''), nome), tv = ?2, tipo = ?3, versao = ?4, noticia = ?5 WHERE marca = ?1")
     .bind(quem, juntas((o) => o.apelido || o.tv), juntas((o) => o.tipo), inteiro(versao) ?? 0, agora, texto(celular, 60)).run();
+  await lerAFundo(banco, brutas, olhadas);
   await anotarNoDiario(gaveta, brutas, olhadas);
   await largarATvDesligada(gaveta, quem, daVez, agora);
-  const tvs = rodada.map(comoATvEsta);
-  return { ...(rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : NADA), tvs, naTv: tvs[0] };
+  const resposta = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : NADA;
+  // Quem já está sendo acompanhado não precisa mostrar o nome de novo.
+  const tvs = rodada.map((olhada) => comoATvEsta(olhada, !resposta.fixo));
+  return { ...resposta, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
 }
 
 /** A pessoa não quer mais que o ajudante `quem` olhe a TV em que ela via algo: aquela vez acabou. */
@@ -244,6 +252,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   if (sessao !== null && sessao > (vendo?.em ?? 0) && em - sessao < ESPERA_O_APP) return { ...NADA, fixo: fixo("Quero Ver na TV", "Começando…"), espera: LOGO };
   const quemVia = await lerQuemVia(gaveta, agora);
   ouvirOSilencio(quemVia, rodadas.flat());
+  lembrarDoEscrito(quemVia, rodadas.flat());
   const avisos = vendo?.avisos || [];
   // O que passa agora, depois de muito tempo sem ninguém olhar a TV, já é outra vez.
   const seguinte = rodadas.map(([o]) => o.em).find((hora) => hora > (vendo?.ultima ?? 0));
@@ -263,7 +272,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     await guardarQuemVia(gaveta, quemVia);
     // Os do que ela viu antes de mandar parar ainda não tinham saído.
     if (avisos.length) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, avisos: [] }));
-    return { ...NADA, avisos };
+    return { ...NADA, avisos, dormir: rodada.some(({ lido }) => lido) ? DE_NOVO : rodada.some(({ aFundo }) => aFundo) ? LENDO : DORMIR };
   }
 
   ultima.deOutro = Boolean(achado) && !trocou;
@@ -310,9 +319,12 @@ const quantasFeitas = ({ parte, marcada }) => parte + (marcada ? 1 : 0);
 async function oQuePassa(banco, quemVia, vendo, rodada) {
   const seguindo = emAndamento(vendo);
   const ultima = tvDaVez(seguindo ? vendo : null, rodada);
-  if (seguindo) return { achado: ehEste(vendo.t, ultima) ? null : await descobrir(banco, quemVia, ultima), ultima };
+  // O que ela disse que ia ver, ou o que já se sabe que está na TV, vale mais que o que estava escrito nela antes disso.
+  const comONome = (olhada) => comOEscrito(quemVia, olhada, vendo?.em ?? 0);
+  if (seguindo) return { achado: ehEste(vendo.t, comONome(ultima)) ? null : await descobrir(banco, quemVia, comONome(ultima)), ultima };
   let achado = null;
-  for (const procurar of [descobrir, retomar]) for (const olhada of rodada) achado ||= await procurar(banco, quemVia, olhada);
+  for (const olhada of rodada) achado ||= await descobrir(banco, quemVia, comONome(olhada));
+  for (const olhada of rodada) achado ||= await retomar(banco, quemVia, olhada);
   return { achado, ultima };
 }
 

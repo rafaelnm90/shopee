@@ -45,6 +45,8 @@ const MARCAS = [
 ];
 const daMarca = (app) => MARCAS.find(([marca]) => marca.test(app.toLowerCase())) || [];
 const peloCodigo = (app) => APLICATIVOS[app] || daMarca(app)[1] || null;
+/** Os aplicativos em que pode ser preciso ler a tela da TV para saber o que toca (a_fundo.js): os da lista e os destas olhadas. No YouTube não adianta: nele se vê de tudo. */
+export const paraLer = (olhadas) => [...Object.keys(APLICATIVOS), ...olhadas.map(({ app }) => app)].filter((app) => ![null, "youtube"].includes(peloCodigo(app)));
 
 /** A tela a que a TV volta quando o aplicativo se fecha: a inicial ou a de descanso. */
 const TELA_INICIAL = /launcher|dream|backdrop|screensaver/i;
@@ -73,19 +75,33 @@ export function olhadaCerta(o) {
 
 export const oQueToca = ({ titulo, mais }) => [titulo, mais].filter(Boolean).join(" | ");
 
-/** "T1 E3", "S01E03" ou "Temporada 1, episódio 3", com o número que a série dá ao episódio. */
-const EPISODIO = /\b(?:[ts]|temporada|season)\s*0*(\d{1,3})[^\p{L}\d]{0,4}(?:e|ep\.?|epis[oó]dio|episode)\s*0*(\d{1,4})(?!\d)/iu;
+/** "T1 E3", "S01E03", "Temporada 1, episódio 3" ou "1ª temporada, ep. 3", com o número que a série dá ao episódio; e só "Episódio 3". */
+const EPISODIO = /(?:\b(?:[ts]|temp\.?|temporada|season)\s*0*(\d{1,3})|\b0*(\d{1,3})ª?\s*(?:temp\.|temporada))[^\p{L}\d]{0,4}(?:e|ep\.?|epis[oó]dio|episode)\s*0*(\d{1,4})(?!\d)/iu;
+const SO_O_EPISODIO = /\b(?:ep\.?|epis[oó]dio|episode)\s*0*(\d{1,4})(?!\d)/iu;
 
-/** O episódio que a TV diz estar tocando, na posição dele na temporada, se a série o tiver. */
-export function episodioDa(olhada, t) {
-  const [, temporada, numero] = (olhada.episodio ? [null, olhada.temporada, olhada.episodio] : oQueToca(olhada).match(EPISODIO)) || [];
-  return numero ? episodiosDe(t).find((e) => e.temporada === Number(temporada) && [e.episodio, numeroDo(t, e)].includes(Number(numero))) || null : null;
+/** O episódio escrito no meio de outras palavras, {temporada, episodio}, com a temporada null se ela não estiver, ou null. */
+export function episodioEm(dizeres) {
+  const [, umJeito, outroJeito, daTemporada] = dizeres.match(EPISODIO) || [];
+  const episodio = daTemporada ?? dizeres.match(SO_O_EPISODIO)?.[1];
+  return episodio ? { temporada: daTemporada ? Number(umJeito ?? outroJeito) : null, episodio: Number(episodio) } : null;
 }
+
+/** O episódio que a TV diz estar tocando, na posição dele na temporada, se a série o tiver. Sem a temporada, só dá para saber na série que tem uma. */
+export function episodioDa(olhada, t) {
+  const { temporada, episodio } = (olhada.episodio ? olhada : episodioEm(oQueToca(olhada))) || {};
+  if (!episodio) return null;
+  const todos = episodiosDe(t);
+  const qual = temporada ?? (new Set(todos.map((e) => e.temporada)).size === 1 ? todos[0].temporada : null);
+  return todos.find((e) => e.temporada === qual && [e.episodio, numeroDo(t, e)].includes(episodio)) || null;
+}
+
+/** O que se diz numa linha e cada parte dela: "Dark: Segredos" e "Dark T1 E3" também dizem "Dark". */
+export const pedacosDe = (dito) => [dito, dito.slice(0, Math.max(0, dito.search(EPISODIO))), ...dito.split(/\s*[:|•·,]\s+|\s+[–—-]\s+/)];
 
 /** Se a TV diz o nome deste título. O da série pode vir no meio de outras palavras ("Dark: T1 E3"); o do filme, só inteiro: "Duna" não é "Duna: Parte 2". */
 export function ehEste(t, { titulo, mais }) {
   const ditos = [titulo, mais].filter(Boolean);
-  const pedacos = t.tipo === "serie" ? ditos.flatMap((dito) => [dito, ...dito.split(/\s*[:|•·,]\s+|\s+[–—-]\s+/)]) : ditos;
+  const pedacos = t.tipo === "serie" ? ditos.flatMap(pedacosDe) : ditos;
   const nomes = [t.titulo, t.original].filter(Boolean).map(normalizar);
   return pedacos.map(normalizar).some((dito) => dito && nomes.includes(dito));
 }
@@ -97,8 +113,8 @@ export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIA
 /** As TVs que abrem um episódio quando o ajudante manda. */
 export const abreSozinha = ({ tipo }) => tipo === "google";
 export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !NAO_E_STREAMING.test(app);
-/** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. */
-export const contaOQueToca = (olhada) => olhada.tocando !== null || olhada.posicao !== null || Boolean(oQueToca(olhada));
+/** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. O que estava escrito na tela some com os controles do vídeo, e não conta. */
+export const contaOQueToca = (olhada) => olhada.tocando !== null || (!olhada.lido && (olhada.posicao !== null || Boolean(oQueToca(olhada))));
 
 const SEM_TV = {
   "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",
@@ -107,15 +123,21 @@ const SEM_TV = {
 };
 export const porqueSemTv = (erro) => SEM_TV[erro] || "Não achei a TV no Wi-Fi. Ela está ligada?";
 
-/** Como a TV está agora, em uma frase, para a tela do ajudante. Diz sempre "a TV", porque ao lado há a chave que liga e desliga o olhar dele para ela. */
-export function comoATvEsta(olhada) {
+/**
+ * Como a TV está agora, para a tela do ajudante. Diz sempre "a TV", porque ao lado há a chave que liga e desliga o olhar dele para
+ * ela. Com a `dica`, diz também o que fazer para ele ler o nome do que toca.
+ */
+export function comoATvEsta(olhada, dica = false) {
   if (olhada.erro) return porqueSemTv(olhada.erro);
   if (olhada.ligada === false) return "A TV está desligada.";
   if (NAO_E_STREAMING.test(olhada.app)) return "A TV está ligada, fora dos streamings.";
   if (!olhada.app && !olhada.nome) return "A TV está ligada, sem nenhum streaming que eu conheça na tela.";
+  const { titulo, temporada, episodio, tocando, aFundo } = olhada;
   const s = servicoDa(olhada);
   const onde = s ? `A TV está ligada, ${noServico(s, nomeDoServico(olhada))}` : "A TV está ligada, num aplicativo que ainda não conheço";
-  return olhada.titulo ? `${onde}: ${olhada.titulo}${olhada.tocando === false ? ", em pausa" : ""}.` : `${onde}.`;
+  if (titulo) return `${onde}: ${titulo}${temporada && episodio ? ` T${temporada} E${episodio}` : ""}${tocando === false ? ", em pausa" : ""}.`;
+  if (!dica || !aFundo || tocando === null) return `${onde}.`;
+  return tocando ? `${onde}. Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio.` : `${onde}, em pausa. Não li na tela o nome de nada da sua lista.`;
 }
 
 /** O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */

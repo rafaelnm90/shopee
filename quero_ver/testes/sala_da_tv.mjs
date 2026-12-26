@@ -83,11 +83,11 @@ export const foiVer = (t, { em = 0, servicos = t.onde.assinatura, partes = [{ ms
 export const episodios = (...lista) => lista.map(([temporada, episodio]) => ({ temporada, episodio, ms: 50 * UM_MINUTO }));
 
 /** O ajudante olha a TV agora. Sem a `sessao`, ele acordou sozinho. Com uma lista, são as TVs da casa, cada uma com o nome dela em `tv`. */
-export async function olhar(minuto, tv, { sessao = null } = {}) {
+export async function olhar(minuto, tv, { sessao = null, versao = 3 } = {}) {
   relogio(minuto);
   const olhadas = [tv].flat().map((uma) => ({ em: as(minuto), ...uma }));
   // Até a versão 3, ele só conhecia uma TV, e o nome dela vinha fora da olhada.
-  const { status, dados } = await ajudante("olhou", { versao: 3, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), olhadas });
+  const { status, dados } = await ajudante("olhou", { versao, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), olhadas });
   assert.equal(status, 200);
   return dados;
 }

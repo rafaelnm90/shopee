@@ -14,7 +14,8 @@
  * - `calados`: o que ela já disse que não era com ela, por TV, e até que horas ninguém pergunta;
  * - `contam`: os aplicativos em que uma Fire TV já disse se algo tocava: {em, caladaEm}, a última vez e a primeira olhada depois
  *   dela sem dizer nada;
- * - `nada`: quantas vezes seguidas ela disse, de um streaming com canais ao vivo, que não viu nele nada da lista.
+ * - `nada`: quantas vezes seguidas ela disse, de um streaming com canais ao vivo, que não viu nele nada da lista;
+ * - `leu`: o que estava escrito por último na tela de cada TV (a_fundo.js): {em, titulo, temporada, episodio, posicao, duracao}.
  */
 
 import { MAIS_SEGUIDOS, PARTE_VISTA, mesmoEpisodio, quemViu } from "../publico/js/episodios.js";
@@ -50,7 +51,7 @@ const COM_CANAIS = ["claro", "pluto"];
 const DE_TUDO = ["youtube"];
 
 export async function lerQuemVia(gaveta, agora) {
-  const { parou = {}, passou = {}, ficou = [], calados = {}, contam = {}, nada = {} } = (await lerJson(gaveta, "quem-via")) || (await daUltimaVez(gaveta));
+  const { parou = {}, passou = {}, ficou = [], calados = {}, contam = {}, nada = {}, leu = {} } = (await lerJson(gaveta, "quem-via")) || (await daUltimaVez(gaveta));
   const soOs = (mapa, vale) => Object.fromEntries(Object.entries(mapa).filter(([, v]) => vale(v)));
   return {
     parou: soOs(parou, ({ em }) => agora - em < LEMBRAR),
@@ -59,6 +60,7 @@ export async function lerQuemVia(gaveta, agora) {
     calados: soOs(calados, (ate) => ate > agora),
     contam: soOs(contam, ({ em }) => agora - em < LEMBRAR_DE_QUEM_CONTA),
     nada,
+    leu,
   };
 }
 
@@ -94,14 +96,14 @@ export const esperaResposta = ({ passou }, id) => Boolean(passou[id]) && (!passo
 /**
  * O começo do que está sendo visto; quem tinha parado no meio do mesmo segue de onde estava. Quando ninguém disse que é ela, o
  * `porque` diz de onde veio a dúvida, e a que já havia dele, sem resposta, continua; na que só sabe o lugar, o `nele` é desde
- * quando a TV está ali, como no `ficou`. O `segue` é ela dizer que vai ver o que a TV já está passando, e o `sinal`, a última vez
- * em que se soube dela.
+ * quando a TV está ali, como no `ficou`. O `segue` é ela dizer que vai ver o que a TV já está passando, o `sinal`, a última vez
+ * em que se soube dela, e o `ponto`, quanto já tinha passado, quando a TV o disse.
  */
-export function comecar(quemVia, { em, t, servicos, partes, porque = null, segue = false, sinal = em, nele }, agora) {
+export function comecar(quemVia, { em, t, servicos, partes, porque = null, segue = false, sinal = em, nele, ponto }, agora) {
   const pendente = quemVia.passou[t.id];
   const lugar = [(porque || segue) && pendente?.seguinte, quemVia.parou[t.id]].find((l) => l && mesmoEpisodio(l, partes[0]));
   if (pendente && (porque || !pendente.partes.length)) delete quemVia.passou[t.id];
-  const visto = lugar?.visto || 0;
+  const visto = ponto ?? lugar?.visto ?? 0;
   const { n, de, partes: guardadas, perguntadas } = pendente || { ...novaDuvida(porque, em), ...(nele && { de: nele.de }) };
   quemVia.ficou = quemVia.ficou.filter((f) => f !== nele);
   return {
@@ -196,6 +198,19 @@ export function ouvirOSilencio({ contam }, olhadas) {
     else if (antes?.caladaEm < olhada.em) olhada.noMenu = true;
     else if (antes) antes.caladaEm = olhada.em;
   }
+}
+
+/* O nome escrito na tela. */
+
+/** O nome do título só fica na tela com os controles do vídeo, e some com eles: guarda o que cada TV mostrou por último. */
+export function lembrarDoEscrito({ leu }, olhadas) {
+  for (const { lido, tv, app, em, titulo, temporada, episodio, posicao, duracao } of olhadas) if (lido) leu[chaveDe(tv, app)] = { em, titulo, temporada, episodio, posicao, duracao };
+}
+
+/** A olhada na TV que toca sem nada escrito, com o que estava escrito nela há pouco, se foi depois de `desde`. As outras voltam como são. */
+export function comOEscrito({ leu }, olhada, desde) {
+  const { em, posicao: ponto, ...lido } = leu[chaveDe(olhada.tv, olhada.app)] || {};
+  return em > desde && olhada.em - em <= EM_SEGUIDA && olhada.tocando && !oQueToca(olhada) ? { ...olhada, ...lido, ponto } : olhada;
 }
 
 /* O streaming aberto na TV que não diz o que toca. */

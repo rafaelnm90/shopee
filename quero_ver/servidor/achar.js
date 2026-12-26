@@ -2,15 +2,15 @@
  * O que está na TV sem ninguém ter avisado: um título da lista, pelo nome que a TV diz, ou, na que só diz o streaming, o que a
  * pessoa parou no meio nele. Quem sabe se é ela que está vendo é ela mesma (perguntas.js).
  *
- * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, sinal, nele} (comecar, no quem_via.js),
- * ou null.
+ * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, sinal, nele, ponto} (comecar, no
+ * quem_via.js), ou null.
  */
 
 import { TEMPO_COMUM, andamento, quemViu } from "../publico/js/episodios.js";
 import { ondeVer } from "../publico/js/filtros.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { SEM_SINAL, UM_MINUTO, partesDaqui } from "./contagem.js";
-import { lerItem } from "./lista.js";
+import { lerItem, nomesDaLista } from "./lista.js";
 import { calado, esperaResposta, jaEscolheu, lugarDe, soOLugar } from "./quem_via.js";
 import { ehEste, episodioDa, mostrando, oQueToca, servicoDa } from "./tv.js";
 
@@ -32,8 +32,7 @@ const filaDe = (t, primeiro, ms) => partesDaqui(t, primeiro.episodio ? primeiro 
  */
 export async function descobrir(banco, quemVia, olhada) {
   if (!oQueToca(olhada) || !mostrando(olhada)) return null;
-  const { results } = await banco.prepare("SELECT dados ->> 'id' AS id, dados ->> 'tipo' AS tipo, dados ->> 'titulo' AS titulo, dados ->> 'original' AS original FROM itens WHERE id LIKE 'titulos/%' AND dados <> 'null'").all();
-  for (const { id } of results.filter((linha) => ehEste(linha, olhada))) {
+  for (const { id } of (await nomesDaLista(banco)).filter((linha) => ehEste(linha, olhada))) {
     if (calado(quemVia, olhada, id) || esperaResposta(quemVia, id)) continue;
     const t = await daLista(banco, id);
     const primeiro = t && oQueFalta(quemVia, t, episodioDa(olhada, t));
@@ -48,7 +47,7 @@ export async function descobrir(banco, quemVia, olhada) {
     if (aberto && servicos.length && !servicos.some(({ s }) => s === aberto) && !mesmoTempo) continue;
     const parou = quemVia.parou[id];
     const elaDeNovo = parou?.tv === olhada.tv && olhada.em - parou.sinal < SEM_SINAL;
-    return { t, servicos, partes: filaDe(t, primeiro, ms), porque: elaDeNovo ? null : "nome", sinal: elaDeNovo ? parou.sinal : olhada.em };
+    return { t, servicos, partes: filaDe(t, primeiro, ms), porque: elaDeNovo ? null : "nome", sinal: elaDeNovo ? parou.sinal : olhada.em, ponto: olhada.ponto };
   }
   return null;
 }
