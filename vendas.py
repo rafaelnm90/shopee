@@ -1291,18 +1291,39 @@ def _parte_da_atribuicao(agora):
 # Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
 TITULO_DOS_NUMEROS = "# Os posts do robô em números, um por linha"
 IDADES_DOS_NUMEROS = (1, 3, 7)
+# As unidades que os produtos do post venderam pelos vídeos dele nos dias seguintes, ao lado das visualizações: na aula 78 do curso 26
+# (26/12/2026), o "produto inútil" é o que dá muita visualização e quase nenhuma venda. O que está em dois posts conta nos dois.
+DIAS_DAS_VENDAS_DO_POST = (7, 30)
 
 
-def texto_dos_posts_em_numeros(posts):
-    """Os posts do robô (robo_shopee_video.posts_em_numeros) em CSV, com as visualizações 1, 3 e 7 dias depois e a última."""
+def _vendidos_depois_do_post(post, pedidos):
+    """As unidades dos produtos do post vendidas pelos vídeos (vendidos_pelos_videos) nos DIAS_DAS_VENDAS_DO_POST depois dele."""
+    try:
+        dia = datetime.strptime((post["postado_em"] or "")[:10], "%Y-%m-%d")
+    except ValueError:
+        return [None] * len(DIAS_DAS_VENDAS_DO_POST)
+    contas = []
+    for dias in DIAS_DAS_VENDAS_DO_POST:
+        vendidos = vendidos_pelos_videos(pedidos, f"{dia:%Y-%m-%d}", f"{dia + timedelta(days=dias):%Y-%m-%d}")
+        contas.append(sum(vendidos.get(item, 0) for item in post.get("da_sacolinha") or ()))
+    return contas
+
+
+def texto_dos_posts_em_numeros(posts, pedidos=None):
+    """
+    Os posts do robô (robo_shopee_video.posts_em_numeros) em CSV, com as visualizações 1, 3 e 7 dias depois, a última e o que os
+    produtos deles venderam pelos vídeos nos dias seguintes (pedidos: os guardados).
+    """
     import visualizacoes_shopee_video as visualizacoes
     linhas = [TITULO_DOS_NUMEROS, "", "momento;segundos;" + ";".join(f"vistas_{d}d" for d in IDADES_DOS_NUMEROS)
-              + ";ultima;valor;itens;fonte;ia;rotulo_ia;em_uso;rosto;narracao;abertura;chamada;letras;destaques;produto"]
+              + ";ultima;" + ";".join(f"vendidos_{d}d" for d in DIAS_DAS_VENDAS_DO_POST)
+              + ";valor;itens;fonte;ia;rotulo_ia;em_uso;rosto;narracao;abertura;chamada;letras;destaques;produto"]
     for post in posts:
         leituras = post["leituras"] or []
         campos = [(post["postado_em"] or "")[:16], post["segundos"],
                   *(visualizacoes.vistas_com_a_idade(post["postado_em"], leituras, dias) for dias in IDADES_DOS_NUMEROS),
-                  leituras[-1][1] if leituras else None, post["valor"], post["itens"], post["fonte"],
+                  leituras[-1][1] if leituras else None, *_vendidos_depois_do_post(post, pedidos or {}),
+                  post["valor"], post["itens"], post["fonte"],
                   int(post["video_ia"]), int(post["rotulo"]),
                   *(post.get(c) for c in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras", "destaques")),
                   str(post["produto"] or "")[:60]]
@@ -1329,7 +1350,7 @@ def texto_das_punicoes(punicoes):
                       *sorted(linhas)]) + "\n"
 
 
-def _parte_dos_numeros():
+def _parte_dos_numeros(pedidos=None):
     """
     Os posts do robô em números e as punições; o que der errado vira uma linha com o tipo do erro, e o relatório sai
     mesmo assim.
@@ -1339,7 +1360,7 @@ def _parte_dos_numeros():
         with contextlib.redirect_stdout(sys.stderr):
             import apelacoes_shopee_video
             import robo_shopee_video
-            return (texto_dos_posts_em_numeros(robo_shopee_video.posts_em_numeros()) + "\n"
+            return (texto_dos_posts_em_numeros(robo_shopee_video.posts_em_numeros(), pedidos) + "\n"
                     + texto_das_punicoes(apelacoes_shopee_video.todas()))
     except Exception as e:
         return f"{TITULO_DOS_NUMEROS}\n\nNão entrou: {type(e).__name__}.\n"
@@ -1525,7 +1546,7 @@ def cifrado():
              + _parte_do_tamanho(pedidos, agora) + "\n"
              + _parte_dos_campeoes(pedidos, agora) + "\n"
              + _parte_do_caminho(agora) + "\n" + _parte_da_atribuicao(agora) + "\n"
-             + _parte_dos_cliques(pedidos, agora) + "\n" + _parte_dos_numeros())
+             + _parte_dos_cliques(pedidos, agora) + "\n" + _parte_dos_numeros(pedidos))
     return Fernet(registro_privado.chave()).encrypt(texto.encode("utf-8")).decode("ascii")
 
 
