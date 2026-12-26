@@ -143,6 +143,27 @@ def test_o_comercial_do_dia_entra_na_fila_dos_videos_do_rafael(base):
     assert _registro()[0] == "já há comerciais na fila" and len(base["desenhos"]) == 4
 
 
+def test_as_lojas_que_mais_pagam_vem_antes_dos_produtos_em_alta(base, monkeypatch):
+    # 26/12/2026: sem vídeo nos grupos, o produto que paga R$ 30 por venda ganha o comercial antes do que paga R$ 5.
+    base["lojas"] = []
+    db.salvar_config(comercial.lojas_pela_comissao.CHAVE, {"produtos": [
+        _produto(item, valor=33.19, pela_comissao=True) for item in ("21", "40", "41")]})
+    servem = {"41": True}
+
+    async def ainda_serve(item):
+        return servem.get(item, False)
+    monkeypatch.setattr(campeoes, "anuncio_ainda_serve", ainda_serve)
+
+    async def todos():
+        return [produto async for produto in comercial.candidatos(AGORA)]
+    # O 21 foi postado há pouco, e o anúncio do 40 saiu do ar.
+    assert [produto["item"] for produto in rodar(todos())] == ["41", "30", "31"]
+    assert rodar(comercial.do_dia(AGORA)) is True
+    (video,) = campeoes.por_usar()
+    assert video["item"] == "41" and video["pela_comissao"] is True and video["id"].startswith("comissao_comercial_")
+    assert _registro()[1].startswith("das lojas que mais pagam; ") and campeoes.das_que_mais_pagam(video["id"])
+
+
 def _campeoes(monkeypatch, *lista):
     """Os campeões (o item, as unidades e a comissão), com o anúncio de cada um na API; o item sem a nota boa está em ruins."""
     ruins = set()

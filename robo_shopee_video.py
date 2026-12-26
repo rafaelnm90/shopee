@@ -4026,7 +4026,9 @@ def de_onde_veio_o_video(video, fonte):
     if video.get("valor") is not None:
         vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
         exclusiva = (" É de uma loja das suas Ofertas Exclusivas, com a comissão maior."
-                     if videos_dos_campeoes.das_exclusivas(video.get("id")) else "")
+                     if videos_dos_campeoes.das_exclusivas(video.get("id")) else
+                     " É de uma das lojas que mais pagam comissão na Shopee."
+                     if videos_dos_campeoes.das_que_mais_pagam(video.get("id")) else "")
         if videos_dos_campeoes.eh_comercial(video.get("id")):
             qual = "novo dele" if videos_dos_campeoes.eh_de_campeao(video.get("id")) else "deste produto"
             exclusiva += f" Não há vídeo {qual} nos grupos: montei este com a foto do anúncio, sem o Flow."

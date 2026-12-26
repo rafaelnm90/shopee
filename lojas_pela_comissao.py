@@ -1,52 +1,85 @@
 """
-As lojas que mais pagam de comissão entre todas as da Shopee, pela lista que a API de afiliado dá (no site do afiliado, Oferta → Oferta
-de loja, em ordem da comissão). Num vídeo da Shopee Vídeo, a comissão é 1,5% mais a extra do vendedor: a loja que dá uma extra grande
-paga, numa venda, várias vezes o que as outras pagam.
+Os produtos das lojas que mais pagam de comissão entre todas as da Shopee, pela lista que a API de afiliado dá (no site do afiliado,
+Oferta → Oferta de loja, em ordem da comissão).
 
-Por enquanto, só a medição (sonda), pela aula que mostrou essa lista (26/12/2026): quantas dessas lojas têm anúncio bom, como na escolha
-do robô (nota, vendidos e o mínimo por venda), e quanto cada um paga. No log, só contagens; a lista vai num caso cifrado (casos_robo),
-para o Claude olhar os produtos antes de o robô os usar.
+Num vídeo da Shopee Vídeo, a comissão é 1,5% mais a extra do vendedor: a loja que dá uma extra grande paga, numa venda, várias vezes o
+que as outras pagam, e o vídeo é o mesmo trabalho. De DIAS_ENTRE_LEITURAS em DIAS_ENTRE_LEITURAS dias, na busca da madrugada, a API diz
+quais são essas lojas e os anúncios bons delas (produtos_para_a_busca); os que pagam PAGA_BEM ou mais ficam guardados, e o
+videos_dos_campeoes procura vídeos deles nos grupos, como faz com os das Ofertas Exclusivas. O que não tem vídeo pode virar um comercial
+com a foto do anúncio (comercial_da_foto).
 
-    python3 lojas_pela_comissao.py sonda
+No banco (chave lojas_pela_comissao), os produtos. No registro e no log, só contagens.
+
+    python3 lojas_pela_comissao.py sonda     mede agora: as contagens no log, e a lista num caso cifrado, para o Claude ver
+
+Usado por: videos_dos_campeoes, comercial_da_foto e video_ia (a sonda). Decisão do Claude pela P449 1 (26/12/2026):
+DECISOES.md, Shopee Vídeo.
 """
 import asyncio
 import json
 import os
 import sys
+from datetime import datetime, timedelta
 
 import api_shopee
+import db
+import ofertas_exclusivas
+from fuso import fuso_horario
 
-PAGINAS, LOJAS_OLHADAS, POR_LOJA = 4, 120, 3
+CHAVE = "lojas_pela_comissao"
+LIGADO = True
+FORMATO = "%Y-%m-%d %H:%M:%S"
+# A leitura faz umas 120 consultas, e a API erra muitas: leva uns 10 min, só de madrugada. As comissões mudam pouco de um dia para o outro.
+DIAS_ENTRE_LEITURAS = 3
+PAGINAS, LOJAS_OLHADAS = 4, 120
+POR_LOJA, PRODUTOS = 2, 24
+PAGA_BEM = 8.0                    # R$ por venda: menos do que isso, a fonte de sempre já traz
 FAIXAS = ((5, "de R$ 2 a R$ 5"), (10, "de R$ 5 a R$ 10"), (20, "de R$ 10 a R$ 20"), (float("inf"), "acima de R$ 20"))
 
 
-async def anuncios_bons(loja, por_loja=POR_LOJA):
-    """
-    Os anúncios da loja que servem para um vídeo, até por_loja, do que mais vale para o que menos: [{"id", "nome", "loja", "porcento",
-    "valor", "preco", "nota", "vendas", "imagem", "link"}].
-    """
-    import robo_shopee_video as robo    # ele importa o assistente, que importa meio projeto
-    servem = []
-    for oferta in await api_shopee.ofertas_da_loja(loja["shopId"]):
-        porcento, (nota, vendas) = api_shopee.porcento_no_video(oferta), robo.nota_e_vendas(oferta)
-        preco = float(oferta.get("priceMin") or 0)
-        valor = robo.valor_por_venda(preco, porcento)
-        if oferta.get("productLink") and robo.anuncio_bom(nota, vendas) and valor >= robo.MINIMO_POR_VENDA:
-            servem.append((valor * robo.peso_dos_vendidos(vendas), {
-                "id": str(oferta["itemId"]), "nome": oferta.get("productName") or "", "loja": loja.get("shopName") or "",
-                "porcento": porcento, "valor": round(valor, 2), "preco": preco, "nota": nota, "vendas": vendas,
-                "imagem": oferta.get("imageUrl") or "", "link": oferta["productLink"]}))
-    return [produto for _peso, produto in sorted(servem, key=lambda par: -par[0])[:por_loja]]
+def _agora(agora=None):
+    return agora or datetime.now(fuso_horario)
 
 
-async def _medir():
-    lojas = await api_shopee.lojas_pela_comissao(PAGINAS)
-    achados, com_algum = [], 0
+def ler():
+    return db.ler_config(CHAVE, {}) or {}
+
+
+def guardados():
+    """Os produtos da última leitura, do que mais vale para o que menos."""
+    return (ler().get("produtos") or []) if LIGADO else []
+
+
+async def anuncios_bons(por_loja=POR_LOJA, minimo=PAGA_BEM):
+    """
+    (as lojas da lista, quantas das LOJAS_OLHADAS têm anúncio bom, os anúncios): os bons de cada loja (ofertas_exclusivas.bons_da_loja) que
+    pagam o mínimo ou mais por venda, sem repetir, do que mais vale para o que menos, com "pela_comissao" no lugar do nome da loja, que é
+    a marca dos das Ofertas Exclusivas.
+    """
+    lojas, todos, com_algum = await api_shopee.lojas_pela_comissao(PAGINAS), {}, 0
     for loja in lojas[:LOJAS_OLHADAS]:
-        bons = await anuncios_bons(loja)
+        bons = await ofertas_exclusivas.bons_da_loja(loja["shopId"], "", por_loja)
         com_algum += bool(bons)
-        achados += bons
-    return lojas, achados, com_algum
+        for peso, produto in bons:
+            if produto["valor"] >= minimo:
+                todos.setdefault(produto["id"], (peso, {
+                    **{campo: valor for campo, valor in produto.items() if campo != "loja"}, "pela_comissao": True}))
+    return lojas, com_algum, [produto for _peso, produto in sorted(todos.values(), key=lambda par: -par[0])]
+
+
+async def produtos_para_a_busca(agora=None):
+    """
+    Os PRODUTOS que mais valem, lidos de novo quando os guardados têm DIAS_ENTRE_LEITURAS dias; sem a resposta da API, ficam os de antes.
+    """
+    agora, de_antes = _agora(agora), guardados()
+    if not LIGADO or de_antes and ler()["lido_em"][:10] > (agora - timedelta(days=DIAS_ENTRE_LEITURAS)).strftime("%Y-%m-%d"):
+        return de_antes
+    lojas, _com_algum, produtos = await anuncios_bons()
+    if not produtos:
+        return de_antes
+    db.atualizar_config(CHAVE, lambda dados: dados.update(lojas=min(len(lojas), LOJAS_OLHADAS), produtos=produtos[:PRODUTOS],
+                                                          lido_em=agora.strftime(FORMATO)))
+    return produtos[:PRODUTOS]
 
 
 def _em_faixas(achados):
@@ -58,9 +91,10 @@ def _em_faixas(achados):
 
 
 def sonda():
-    """A medição, com as contagens no log e a lista dos anúncios num caso cifrado."""
+    """A medição, com as contagens no log e a lista dos anúncios num caso cifrado (casos_robo)."""
     import casos_robo
-    lojas, achados, com_algum = asyncio.run(_medir())
+    import robo_shopee_video as robo
+    lojas, com_algum, achados = asyncio.run(anuncios_bons(por_loja=3, minimo=robo.MINIMO_POR_VENDA))
     taxas = sorted((float(loja.get("commissionRate") or 0) * 100 for loja in lojas), reverse=True)
     print(f"Lojas na lista: {len(lojas)}; comissão da 1ª, da do meio e da última: "
           + ", ".join(f"{taxa:.0f}%" for taxa in (taxas[:1] + taxas[len(taxas) // 2:len(taxas) // 2 + 1] + taxas[-1:])))
