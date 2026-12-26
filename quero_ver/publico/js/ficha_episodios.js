@@ -4,10 +4,10 @@
  */
 
 import { avisosAgora } from "./avisos.js";
-import { avisar, duracao, h, hoje, icone, noDia, plural } from "./base.js";
+import { avisar, duracao, h, hoje, icone, plural } from "./base.js";
 import { andamento, daTemporada, mesmoEpisodio, numeroDo, pulados, quemViu, sigla } from "./episodios.js";
 import { marcarEpisodios, naLista, temporadaDe } from "./nucleo.js";
-import { avisarEpisodios, seletor, viEpisodio } from "./pecas.js";
+import { avisarEpisodios, quandoSai, seletor, viEpisodio } from "./pecas.js";
 
 /** A temporada comprida, de novela ou de anime, vem em pedaços deste tamanho: inteira, não acabaria mais de rolar. */
 const POR_PARTE = 50;
@@ -17,7 +17,7 @@ const POR_SAIR = 3;
 const partesDe = (t) => t.porTemporada.flatMap(([temporada, quantos]) =>
   Array.from({ length: Math.ceil(quantos / POR_PARTE) }, (_, i) => daTemporada(t, temporada).slice(i * POR_PARTE, (i + 1) * POR_PARTE)));
 
-/** O tempo do episódio e, no dia dele, que estreia hoje: o TMDB diz o dia, e não a hora em que o streaming o põe no ar. */
+/** O tempo do episódio e, no dia dele, que estreia hoje: do streaming que não espera a noite, ninguém diz a hora. */
 const dadosDo = (sobre) => [duracao(sobre?.minutos), sobre?.estreia === hoje() && "estreia hoje"].filter(Boolean);
 
 /** Uma parte se chama pelo primeiro episódio dela. */
@@ -64,7 +64,7 @@ export function criarEpisodios() {
     const quantos = vistos ? `Você viu ${vistos} de ${total}` : plural(total, "episódio", "episódios");
     if (!proximo) {
       const vem = t.terminou ? "A série acabou."
-        : `${t.proximoEm >= hoje() ? `O próximo sai ${noDia(t.proximoEm)}.` : "Ainda não há data para o próximo."} Quando ele sair, ${avisosAgora() === "ligados" ? "o celular avisa e " : ""}ela volta sozinha para Assistindo, no alto da lista.`;
+        : `${t.proximoEm >= hoje() ? `O próximo sai ${quandoSai(t)}.` : "Ainda não há data para o próximo."} Quando ele sair, ${avisosAgora() === "ligados" ? "o celular avisa e " : ""}ela volta sozinha para Assistindo, no alto da lista.`;
       return daVez.replaceChildren(h("p", { class: "linha-texto" }, h("strong", null, total === 1 ? "Você viu o episódio que saiu" : `Você viu os ${total} episódios`), h("span", { class: "apoio" }, vem)));
     }
     const sobre = temporadaDe(t, proximo.temporada)?.[proximo.episodio - 1];
@@ -98,7 +98,7 @@ export function criarEpisodios() {
 
   const linhaPorSair = (episodio, sobre) => h("li", { class: "por-sair" },
     h("span", { class: "episodio-numero" }, String(numeroDo(t, episodio))),
-    h("span", { class: "linha-texto" }, h("strong", null, sobre.nome || `Episódio ${numeroDo(t, episodio)}`), h("span", { class: "apoio" }, sobre.estreia ? `Sai ${noDia(sobre.estreia)}` : "Ainda sem data")));
+    h("span", { class: "linha-texto" }, h("strong", null, sobre.nome || `Episódio ${numeroDo(t, episodio)}`), h("span", { class: "apoio" }, sobre.estreia ? `Sai ${quandoSai({ ...t, proximoEm: sobre.estreia })}` : "Ainda sem data")));
 
   function desenharTemporadas({ proximo }) {
     const viu = quemViu(t);

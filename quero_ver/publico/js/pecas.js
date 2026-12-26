@@ -119,13 +119,24 @@ function rodapeDoCartaz(t) {
 
 const SEM_DATA = "Sem data";
 
+/**
+ * Quando sai o próximo episódio de uma série: "hoje", "hoje à noite" ou "em 07/01". O de hoje que a conferência de hoje ainda
+ * não contou é o que o streaming só solta à noite (NOITE_DA_HBO, no tmdb.js); os outros já contam desde cedo.
+ */
+export function quandoSai({ proximoEm, ondeEm }) {
+  const aNoite = proximoEm === hoje() && hoje(new Date(ondeEm || 0)) === hoje();
+  return `${noDia(proximoEm)}${aNoite ? " à noite" : ""}`;
+}
+
 /** O que a fita colada na capa conta da série que a pessoa segue, ou que o título chegou num streaming dela. */
 function seloDo(t) {
   if (t.tipo !== "serie" || !t.vistos) return novidadeDe(t) ? "Chegou" : "";
   if (t.estado === "visto") return "";
   const { proximo } = andamento(t);
   if (proximo) return `Ver ${sigla(t, proximo)}`;
-  return t.proximoEm >= hoje() ? `Sai ${t.proximoEm === hoje() ? "hoje" : diaMarcado(t.proximoEm)}` : SEM_DATA;
+  if (!(t.proximoEm >= hoje())) return SEM_DATA;
+  if (t.proximoEm > hoje()) return `Sai ${diaMarcado(t.proximoEm)}`;
+  return quandoSai(t) === "hoje" ? "Sai hoje" : "Hoje à noite";
 }
 
 /** Tudo o que o cartaz mostra, dito em palavras para quem usa leitor de tela. */
@@ -211,9 +222,9 @@ export function botaoQuero(t, { destaque = false } = {}) {
 }
 
 /** Para onde foi o que a pessoa acabou de ver: a série que ainda pode ter outro episódio fica na lista. */
-function ondeFicou({ titulo, estado: onde, proximoEm }) {
-  if (onde === "visto") return `${titulo} foi para Já vi.`;
-  return `${titulo} fica na lista${proximoEm >= hoje() ? `. O próximo episódio sai ${noDia(proximoEm)}.` : " até sair outro episódio."}`;
+function ondeFicou(t) {
+  if (t.estado === "visto") return `${t.titulo} foi para Já vi.`;
+  return `${t.titulo} fica na lista${t.proximoEm >= hoje() ? `. O próximo episódio sai ${quandoSai(t)}.` : " até sair outro episódio."}`;
 }
 
 /** Na ficha e no sorteio: marca como visto, ou traz de volta para ver de novo. */

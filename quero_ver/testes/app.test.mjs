@@ -1274,6 +1274,50 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("no dia do episódio da semana, o da HBO só sai à noite: a capa e a ficha dizem isso, e às dez ele entra", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const sao = (hora, dia = 0) => pagina.clock.setSystemTime(new Date(`${haDias(dia)}T${hora}:00-03:00`));
+    await sao("22:00", 1);
+    await primeiraVez(c, { assina: ["HBO Max"] });
+    casa.mundo.mudar[900003] = { noAr: { porTemporada: [8], ultimo: [1, 2], proximo: haDias(0) } };
+    await porNaLista(c, "Estreia da Semana");
+    await elo(/^Estreia da Semana,/).click();
+    await botao("Já vi tudo").click();
+    await daVez(pagina, `O próximo sai em ${diaEMes(0)}.`);
+    await botao("Voltar").click();
+    await tudoSalvo(pagina);
+
+    // De manhã, antes de conferir, o app só sabe que é hoje.
+    casa.mundo.fora = true;
+    await sao("09:00");
+    await voltarDepoisDe(pagina, 0);
+    await elo(/^Estreia da Semana,/).click();
+    await daVez(pagina, "O próximo sai hoje. Quando ele sair");
+    await botao("Voltar").click();
+    await elo(/^Estreia da Semana, .*, sai hoje$/).waitFor();
+    casa.mundo.fora = false;
+    await voltarDepoisDe(pagina, 0);
+    await elo(/^Estreia da Semana, .*, hoje à noite$/).click();
+    await daVez(pagina, "O próximo sai hoje à noite. Quando ele sair");
+    await botao("Ver os episódios").click();
+    assert.equal(await pagina.locator("#ficha .por-sair .apoio").first().textContent(), "Sai hoje à noite");
+    await botao("Já vi tudo").click();
+    await pagina.getByText("Estreia da Semana: episódios desmarcados.").waitFor();
+    await botao("Já vi tudo").click();
+    await pagina.getByText("Estreia da Semana fica na lista. O próximo episódio sai hoje à noite.").waitFor();
+    await c.fiscalizar("a série no dia do episódio da noite");
+    await botao("Voltar").click();
+    assert.deepEqual(await c.cartazes("Esperando episódio novo"), ["Estreia da Semana"]);
+    await c.fiscalizar("a lista no dia do episódio da noite");
+
+    await sao("22:00");
+    await voltarDepoisDe(pagina, 0);
+    await botao("Vi T1 E3 de Estreia da Semana").waitFor();
+    assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
+    await c.fechar();
+  });
+
   naCasa("o Compartilhar de outro aplicativo abre a busca com o nome", async (casa, abrir) => {
     const c = await abrir();
     await primeiraVez(c);

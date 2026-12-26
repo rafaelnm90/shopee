@@ -204,7 +204,8 @@ Potter, com dois no ar e nenhum no app. Por isso, no dia, o app lê a temporada 
 (`pelasDatas`, no `tmdb.js`), com um "estreia hoje" ao lado: o TMDB não diz a hora em que o streaming os solta.
 
 A HBO é a única que espera a noite (`NOITE_DA_HBO`): os da semana do Harry Potter saem às 22h, e os do The Pitt saíram às 22h ou
-às 23h. A temporada que estreia conta pela data, porque pode vir a qualquer hora: a do Harry Potter veio de madrugada, no Natal.
+às 23h. Até lá, a capa e a ficha dizem "hoje à noite" (`quandoSai`, no `pecas.js`). A temporada que estreia conta pela data,
+porque pode vir a qualquer hora: a do Harry Potter veio de madrugada, no Natal.
 
 O episódio que sai lá fora nem sempre chega aqui no mesmo dia. O aviso promete o streaming quando ele é o da emissora
 (`EMISSORAS` e `COM_STREAMING`, no `tmdb.js`) ou quando é anime, que a Crunchyroll solta junto com o Japão. Das 56 séries do Hulu

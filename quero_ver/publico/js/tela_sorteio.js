@@ -5,13 +5,13 @@
  * série começada continua do próximo episódio (README.md, Decisões do Rafael).
  */
 
-import { ErroDaFonte, avisar, duracao, esperar, h, hoje, icone, linhaCurta, noDia, plural, semMovimento } from "./base.js";
+import { ErroDaFonte, avisar, duracao, esperar, h, hoje, icone, linhaCurta, plural, semMovimento } from "./base.js";
 import { caixinha } from "./capa.js";
 import { andamento, emDia, sigla } from "./episodios.js";
 import { cartazesDaFita, escolhasDeAno, filtrar, oQueTemNaLista, ondeVer, porVerNaOrdem, sortear } from "./filtros.js";
 import { generosDe } from "./generos.js";
 import { acharPaginas, aprenderSequencias, comPaginas, estado, lista, marcarVisto, naLista, procurandoPagina, temporadaDe } from "./nucleo.js";
-import { botaoJaVi, botaoQuero, conhecidos, eloParaVer, explicar, lembrar, letreiro, naTv, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
+import { botaoJaVi, botaoQuero, conhecidos, eloParaVer, explicar, lembrar, letreiro, naTv, quandoSai, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
 import { criarTrilho } from "./trilho.js";
 
@@ -239,7 +239,7 @@ export function criarTelaSorteio() {
   function daSerie(t) {
     const { proximo, vistos, total, sobre } = episodioDe(t);
     if (!total) return [];
-    if (!proximo) return ["Você está em dia.", t.proximoEm >= hoje() && ` O próximo episódio sai ${noDia(t.proximoEm)}.`].filter(Boolean);
+    if (!proximo) return ["Você está em dia.", t.proximoEm >= hoje() && ` O próximo episódio sai ${quandoSai(t)}.`].filter(Boolean);
     return [`${vistos ? "Continue no" : "Comece pelo"} ${sigla(t, proximo)}${sobre?.nome ? `, “${sobre.nome}”` : ""}.`];
   }
 

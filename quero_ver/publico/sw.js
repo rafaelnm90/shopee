@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "f4963e3f1b";
+const VERSAO = "c4079cae66";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -19,14 +19,14 @@ const ARQUIVOS = {
   "/js/claude.js": "sha256-rFhW+R8hvFEknrL13AiHlEnjT3fq+IUlYKEQ5x4yC38=",
   "/js/episodios.js": "sha256-awqHV8H/Z7XyvGc8vS0FA79C82CjwBJNPHIidsn2QLY=",
   "/js/ficha.js": "sha256-qQOPvwjVvKTGuZ6dCxaSz0MwcHjHniGgbOJKxl9FXNc=",
-  "/js/ficha_episodios.js": "sha256-C9NGj9rcED7G6GaKDPAyf3BK5yXLDV101MnDTkRyNeE=",
+  "/js/ficha_episodios.js": "sha256-oGE/zHqWeCw4lnZABOhtqfSOoPY1zF5lRn2dybIlOkA=",
   "/js/filtros.js": "sha256-DxjZR0xG0JcrLhVmENtqP2epm5bxtOi125hij/rop/A=",
   "/js/generos.js": "sha256-VVC790YxR2xbNoT/bSQAigPJXjG4Z6tPstfEyN7fYRI=",
   "/js/guarda.js": "sha256-52BaXbVWC6Kd29GKVpNRqpCGvui9KNVy/nKJSFb+8vM=",
   "/js/nucleo.js": "sha256-DIfWOul/0Z2XNLY7VLs0hco4KzJFqgnzzU3Vav/buxI=",
   "/js/originais.js": "sha256-X+Duh67TaaeOr/eHVcVTWWuL3hCXsiTjdvL0ljHGcI8=",
   "/js/paginas.js": "sha256-4mIbLJQmOHvGxoRtQm/jowECi23SxSZFkHZEAAklY4M=",
-  "/js/pecas.js": "sha256-9deLtvogDvpK2bKWKoPKjySgKZFqkgZkWwo6AkwvFLI=",
+  "/js/pecas.js": "sha256-xg+mzFKmHuC+3F0CsC5GJel3EI3Id55ML6qqpv9TX10=",
   "/js/pergunta.js": "sha256-OmFATKbAyjY31Jbsyk+mb0uNOfuukNSIXNPtHWjXPKU=",
   "/js/porta.js": "sha256-Ij8EeIf4VLi419/6wBtcODpgt+vQHratnah3ZX4dmH4=",
   "/js/servicos.js": "sha256-4ll9Boxyf4W1ADR3fJNf6IcIa3xx3k4U35VD4dGBLWw=",
@@ -37,7 +37,7 @@ const ARQUIVOS = {
   "/js/tela_catalogos.js": "sha256-nxa30Q+FoUM264Q4orBYE/3bg73jcGZHfqgi0TCuMCE=",
   "/js/tela_estante.js": "sha256-sPId92RwY1dAKy+bbpgLtPyBf5v4Z0JdEhjpyKnq0E4=",
   "/js/tela_lista.js": "sha256-lR6tIvpC6Qg8ixy4rf1fd8YYPi2ZUMNp7hmANxUXQSE=",
-  "/js/tela_sorteio.js": "sha256-3a9rjIc6hKDxVIAh73Q0dmg06DX/CnY44m0iCRSer4w=",
+  "/js/tela_sorteio.js": "sha256-Uu0WyBMEBwZnsZJN4f1c47Qslasu/Oc8J4nJNQpZZO4=",
   "/js/titulo.js": "sha256-YQfS3f1kOaxm2Pxi8Y8I70GbrfVvUiTVMKAkvR6nB38=",
   "/js/tmdb.js": "sha256-vCU29detVKo6e6hE28ZqO0tAOQkHEDLzGJmk5OLdybs=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",
