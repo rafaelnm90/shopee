@@ -380,6 +380,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    nunca tocar com a bolha por cima e tentar de novo na tela seguinte.
 61. **A ligação que cai no meio de uma leitura longa (25/12, 23h45).** A queda da leitura da tela na 1ª das seis listas encerrou o
    explorar inteiro. **Regra:** o que só lê ou abre uma página é feito de novo, do começo, 30 s depois, uma vez; a gravação, nunca.
+62. **O módulo vazio que corta o caminho (26/12, 0h08).** Num site de curso, o botão da aula seguinte some na aula antes de um módulo
+   "0/0", como se fosse a última: a lista parou na 25ª das 33. Quem mostrou foi a conta das aulas. **Regra:** a lista feita de andar só
+   vale conferida com a conta do próprio site, e o que falta é aberto pela lista dele, com o toque na linha da aula, longe da caixinha
+   que a marca como vista.
 
 ## O que deu certo e vale repetir
 
