@@ -118,7 +118,7 @@ CAIXA_DAS_SETINHAS = (69, 691, 234, 831)
 # confere); a seta fica acima do cartão, sem encostar nele (P365 1).
 VISIVEL_NO_APP = (47, 673)
 FIM_DA_BARRA_DE_BUSCA = 140
-COMECO_DO_CARTAO_DO_PRODUTO = 870
+COMECO_DO_CARTAO_DO_PRODUTO, FIM_DO_CARTAO_DO_PRODUTO = 870, 1100
 # A miniatura em cima à esquerda (escolha do painel, P192 1): o canto de cima à esquerda dela no espelho
 # do de sempre, na mesma distância da borda que o app mostra e logo abaixo da barra de busca.
 CANTO_DA_ESQUERDA = (VISIVEL_NO_APP[0] + VISIVEL_NO_APP[1] - CANTO_DA_MINIATURA[0], CANTO_DA_MINIATURA[1])
@@ -4980,6 +4980,24 @@ def caixa_das_setinhas(subida=0):
     return x1, y1 - subida, x2, y2 - subida
 
 
+def o_que_o_app_tapa(largura, rotulo_de_ia=False):
+    """
+    O filtro do ffmpeg que mostra, num quadro dessa largura, o que o app da Shopee corta (as tiras escuras dos lados) e tapa: a barra de
+    busca e o cartão do produto, claros, e a coluna dos ícones, vermelha. Com o Rótulo de IA, o cartão e os ícones ficam mais altos. Só
+    para as folhas que o Claude vê antes de um vídeo ir ao Rafael, nunca no vídeo: em 26/12/2026, dois foram com a legenda embaixo do
+    cartão, e as folhas não mostravam. DECISOES.md, Trabalho com o Claude.
+    """
+    vezes, subida = largura / TELA[0], SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0
+    esquerda, direita = (round(x * vezes) for x in VISIVEL_NO_APP)
+    x1, x2 = (round(CARTAO_DO_PRODUTO[lado] * vezes) for lado in (0, 2))
+    y1, y2 = (round((y - subida) * vezes) for y in (COMECO_DO_CARTAO_DO_PRODUTO, FIM_DO_CARTAO_DO_PRODUTO))
+    icones, alto = round(COLUNA_DOS_ICONES * vezes), round((ALTO_DOS_ICONES + SUBIDA_COM_O_ROTULO_DE_IA - subida) * vezes)
+    caixas = ((0, 0, esquerda, "ih", "black@0.65"), (direita, 0, largura - direita, "ih", "black@0.65"),
+              (esquerda, 0, direita - esquerda, round(FIM_DA_BARRA_DE_BUSCA * vezes), "white@0.4"),
+              (x1, y1, x2 - x1, y2 - y1, "white@0.5"), (icones, alto, direita - icones, "ih", "red@0.35"))
+    return ",".join(f"drawbox=x={x}:y={y}:w={w}:h={h}:color={cor}:t=fill" for x, y, w, h, cor in caixas)
+
+
 def linhas_da_moldura(subida=0):
     """As 4 linhas da moldura do cartão (x1, y1, x2, y2, em px do vídeo de 720x1280): em cima, embaixo e dos lados."""
     x1, y1, x2, y2 = CARTAO_DO_PRODUTO
@@ -5384,7 +5402,8 @@ def _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, na_
     """
     (arquivo, nome do estilo, plano) do corpo do vídeo feito pelo servidor no estilo (estilos_da_edicao.corpo), ao lado do
     destino; ("", "", None) quando o vídeo vai com a edição de sempre: o Normal, o que não serve ou o que não saiu.
-    na_cena: a frase do começo abre sozinha, antes do vídeo, e os textos dele seguem dela.
+    na_cena: a frase do começo abre sozinha, antes do vídeo, e os textos dele seguem dela. rotulo_de_ia: o vídeo vai com o
+    Rótulo de IA ligado, a seta sobe, e os textos sobem com ela.
     """
     import estilos_da_edicao
     if estilo not in (estilos_da_edicao.ZOEIRA, estilos_da_edicao.DINAMICO):

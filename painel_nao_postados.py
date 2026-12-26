@@ -34,6 +34,7 @@ import api_shopee
 import apelacoes_shopee_video as apelacoes
 import assistente_shopee_video as assistente
 import casos_robo
+import edicao_video
 import mudancas_rafael
 import nao_postados
 import painel_shopee_video as painel
@@ -471,8 +472,10 @@ def _guardar_o_caso(atual):
             nao_postados.mudar(video["id_unico"], estado=FORA, porque=NO_PERFIL)
             continue
         segundos = videos.duracao(arquivo) or 1
+        # Com o que o app da Shopee tapa por cima, para o Claude o ver como o Rafael vai ver.
+        com_o_rotulo = bool(video["passos"].get("narrado") or video["passos"].get("feito_por_ia"))
         folhas = videos.folhas_do_video_inteiro(arquivo, os.path.join(pasta, video["chave"]), por_segundo=min(2, 40 / segundos),
-                                                largura=200)
+                                                largura=200, por_cima=edicao_video.o_que_o_app_tapa(200, com_o_rotulo))
         texto, _botoes = os_passos(video)
         lista.append({"chave": video["chave"], "enviado_em": video["enviado_em"], "id": video["id_unico"], "passos": video["passos"],
                       "segundos": round(segundos, 1), "segunda_versao": arquivo != nao_postados.arquivo(video["chave"]),

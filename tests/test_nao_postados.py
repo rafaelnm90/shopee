@@ -246,11 +246,13 @@ def test_o_claude_olha_antes_e_so_libera_o_que_presta(base, monkeypatch, tmp_pat
     conversa, caso = [], tmp_path / "caso"
     caso.mkdir()
     _mandado("viral:joias", "22", 20, conversa, 10)
-    _mandado("viral:tenis", "11", 9, conversa, 20)
+    _mandado("viral:tenis", "11", 9, conversa, 20, narrado=True)
     _mandado("viral:mochila", "44", 8, conversa, 30)
     monkeypatch.setattr(tela.casos_robo, "guardar", lambda *_a, **_k: str(caso))
     monkeypatch.setattr(tela.videos, "duracao", lambda _arquivo: 20)
-    monkeypatch.setattr(tela.videos, "folhas_do_video_inteiro", lambda _arquivo, prefixo, **_k: [prefixo + "_1.jpg"])
+    tapado = []
+    monkeypatch.setattr(tela.videos, "folhas_do_video_inteiro",
+                        lambda _arquivo, prefixo, por_cima, **_k: tapado.append(por_cima) or [prefixo + "_1.jpg"])
     conta = Conta(conversa)
     np.pedir(tela.os_mandados(AGORA), segurar=True, agora=AGORA)
     for _ in range(8):
@@ -260,6 +262,8 @@ def test_o_claude_olha_antes_e_so_libera_o_que_presta(base, monkeypatch, tmp_pat
     lista = json.loads((caso / "lista.json").read_text(encoding="utf-8"))
     assert [video["id"] for video in lista] == ["viral:tenis", "viral:joias", "viral:mochila"] and base.bot.videos == []
     assert np.pedido()["caso"] and "🔁 Te mandei" in lista[0]["mensagem"] and lista[0]["folhas"]
+    # As folhas mostram o que o app tapa: no narrado, que vai com o Rótulo de IA, o cartão do produto fica mais alto.
+    assert tapado == [tela.edicao_video.o_que_o_app_tapa(200, rotulo) for rotulo in (True, False, False)]
     tenis, _joias, mochila = (video["chave"] for video in lista)
     assert tela.do_claude({"mandar": [tenis], "de_lado": {mochila: "texto cortado"}, "textos": {tenis: {"titulo": "Tênis novo 👟"}}}
                           ) == (1, 1, 1)
