@@ -100,7 +100,7 @@ ID_DE_PEDIDO = re.compile(r"(?:^|[^a-z])pedido_")
 PROCESSO_DO_PEDIDO = "campeões: busca do produto pedido"
 OLHADOS_DO_PEDIDO, DE_CADA_VEZ = 6, 3       # quantos a IA olha, e quantos ao mesmo tempo: ele está esperando
 
-GUARDADO, OUTRO_PRODUTO = "guardado", "outro produto no vídeo"
+GUARDADO, OUTRO_PRODUTO, SEM_OS_PRODUTOS = "guardado", "outro produto no vídeo", "sem os produtos"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
 NAO_BAIXOU, SEM_RESPOSTA = "não baixou", "sem resposta da IA"
 # Os que ficam para olhar de novo no dia seguinte.
@@ -736,7 +736,8 @@ async def procurar(client, agora=None):
     try:
         das_lojas = _para_procurar(await ofertas_exclusivas.produtos_para_a_busca(agora), ids)
     except Exception as erro:
-        _sem_os_produtos(PROCESSO_DAS_LOJAS, erro)
+        registro_processos.registrar("espiao", PROCESSO_DAS_LOJAS, SEM_OS_PRODUTOS, type(erro).__name__, ok=False)
+        logger.warning(f"⚠️ [Campeões] Sem os produtos das ofertas exclusivas: {type(erro).__name__}")
     ficam = ids | {produto["id"] for produto in das_lojas + lojas_pela_comissao.guardados()}
     contas, a_ia_responde = await _procurar(client, os_campeoes, ficam, agora, OLHADOS_POR_DIA, POR_DIA)
     _guardar(contas=contas, feita_em=agora.strftime(FORMATO))
@@ -755,17 +756,13 @@ def _para_procurar(produtos, fora):
     return [dict(produto, unidades=0, comissao=produto["valor"]) for produto in produtos if produto["id"] not in fora]
 
 
-def _sem_os_produtos(processo, erro):
-    registro_processos.registrar("espiao", processo, "sem os produtos", type(erro).__name__, ok=False)
-    logger.warning(f"⚠️ [Campeões] Uma lista de produtos não veio: {type(erro).__name__}")
-
-
 async def _procurar_os_da_comissao(client, fora, ficam, agora):
     """Os produtos das lojas que mais pagam, por último: ler a lista delas leva uns 10 min, e as outras buscas não esperam por ela."""
     try:
         produtos = _para_procurar(await lojas_pela_comissao.produtos_para_a_busca(agora), fora)
     except Exception as erro:
-        _sem_os_produtos(PROCESSO_DA_COMISSAO, erro)
+        registro_processos.registrar("espiao", PROCESSO_DA_COMISSAO, SEM_OS_PRODUTOS, type(erro).__name__, ok=False)
+        logger.warning(f"⚠️ [Campeões] Sem os produtos das lojas que mais pagam: {type(erro).__name__}")
         return
     if produtos:
         contas, _ = await _procurar(client, produtos, ficam | {produto["id"] for produto in produtos}, agora, OLHADOS_DAS_LOJAS,

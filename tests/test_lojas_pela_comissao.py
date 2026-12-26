@@ -33,7 +33,8 @@ def _oferta(item, preco, taxa_do_vendedor, vendas=500, nota="4.8"):
 def api(monkeypatch):
     """A API de afiliado de mentira: a lista das lojas e os produtos de cada uma."""
     feito = {"lojas": [_loja(1, 0.83), _loja(2), _loja(3, 0.35)], "leituras": 0, "ofertas": {
-        1: [_oferta(11, 57.72, 0.56, vendas=773), _oferta(12, 20, 0.56, vendas=5000), _oferta(13, 30, 0.56), _oferta(14, 60, 0.56, nota="4.2")],
+        1: [_oferta(11, 57.72, 0.56, vendas=773), _oferta(12, 20, 0.56, vendas=5000), _oferta(13, 30, 0.56),
+            _oferta(14, 60, 0.56, nota="4.2")],
         2: [_oferta(21, 59.99, 0.45, vendas=1179), _oferta(22, 9, 0.45)],
         3: [_oferta(31, 300, 0.33, vendas=40)]}}
 
