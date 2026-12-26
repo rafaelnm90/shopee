@@ -167,6 +167,47 @@ def _tela_do_quadro(aula, posicao=0, descida=0, player=True, barra=True, campo_e
     return _xml(nos + BARRA_DO_OUTRO_SITE + ([_barra(aula["endereco"])] if barra else []))
 
 
+def _tela_do_produto(modulos, abertos, em_lista, descida=0, botao="Continuar assistindo"):
+    """A página do produto do 2º site: a conta dos conteúdos, o botão que abre a aula e os módulos, em galeria ou em lista."""
+    total = sum(len(aulas) for _nome, aulas in modulos)
+    # A tela inteira, cujo meio cai na página, passa do pé dela: o módulo cortado no pé não é tocado.
+    nos = [_no("FrameLayout", (0, 0, LARGURA, 2520)), _no("WebView", (0, ALTO, LARGURA, PE)),
+           _no("Button", (0, ALTO, LARGURA, PE), descricao="Close menu", clicavel=True)]
+
+    def por(classe, caixa, texto="", descricao="", clicavel=False, rid=""):
+        x1, y1, x2, y2 = caixa
+        y1, y2 = max(ALTO, y1 - descida), min(PE, y2 - descida)
+        if y2 - y1 >= 1:
+            nos.append(_no(classe, (x1, y1, x2, y2), texto, descricao, clicavel, rid))
+    por("Button", (42, 456, 147, 561), "Voltar", clicavel=True)
+    por("TextView", (52, 668, 1026, 765), "O produto")
+    por("TextView", (343, 1122, 609, 1170), f"2/{total} conteúdos" if botao != "Assistir" else f"{total} conteúdos")
+    por("Button", (52, 1222, 1026, 1332), botao, clicavel=True)
+    por("View", (52, 1495, 315, 1590), "Conteúdos", clicavel=True, rid="radix-:r1m:-trigger-content")
+    por("View", (312, 1495, 485, 1590), "Sobre", clicavel=True, rid="radix-:r1m:-trigger-about")
+    por("Button", (803, 1668, 913, 1779), descricao="Mostrar em lista", clicavel=True)
+    por("Button", (918, 1668, 1026, 1779), descricao="Mostrar em galeria", clicavel=True)
+    por("EditText", (52, 1815, 1026, 1926), clicavel=True, rid="club-search-v1-playlist")
+    y = 2004
+    for numero, (nome, aulas) in enumerate(modulos, 1):
+        if not em_lista:
+            por("View", (52, y, 514, y + 390), descricao=f"Módulo {len(aulas)} aulas Progresso do módulo {nome}", clicavel=True)
+            y += 430
+            continue
+        por("Button", (52, y, 1026, y + 174), f"{numero} {nome} Progresso do módulo {nome}", clicavel=True)
+        y += 172
+        if numero in abertos:
+            por("View", (52, y, 1026, y + 220 * len(aulas)), rid=f"sectionId_{numero}")
+            for tempo, aula in aulas:
+                por("View", (84, y + 34, 997, y + 183), descricao=f"{tempo} {aula}", clicavel=True)
+                y += 220
+        y += 51
+    return _xml(nos + [_barra(PRODUTO)])
+
+
+PRODUTO = "https://outro.exemplo/pt/club/x/products/1"
+MODULOS_DO_PRODUTO = [("Comece por aqui", [("01:35", "Boas-vindas")]), ("Módulo dois", [("11:28", "Os cortes")]),
+                      ("Extras", [("1:02:07", "Ao vivo"), ("16:39", "Os sons")])]
 AULAS_DAS_ABAS = [
     {"modulo": "COMECE AQUI", "nome": "Aula um", "segundos": 348, "textos": ["O texto da aula um"],
      "links": ["https://exemplo.com/guia"], "endereco": "https://site.exemplo/curso-a/modulo-1/aula-1?club=1234"},
@@ -196,10 +237,11 @@ class Site:
         self.posicoes = {}
         self.cheia = self.tocando = self.deitada = self.sem_sessao = False
         self.recarregada = 0
+        self.no_produto, self.em_lista, self.modulos_abertos, self.toques_nos_modulos = False, False, {1}, []
         self.ir(aberta)
 
     def ir(self, indice):
-        self.aberta, self.descida, self.leituras = indice, 0, 0
+        self.aberta, self.descida, self.leituras, self.no_produto = indice, 0, 0, False
         self.abertas.append(indice)
         self.tocando = bool(self.aula.get("segundos"))
 
@@ -214,6 +256,8 @@ class Site:
     def dump_hierarchy(self):
         self.leituras += 1
         chegou = self.leituras > self.atraso
+        if self.no_produto:
+            return _tela_do_produto(MODULOS_DO_PRODUTO, self.modulos_abertos, self.em_lista, self.descida)
         if self.tela is _tela_das_abas:
             return _tela_das_abas(self.aula, self.aberta > 0, self.aberta < len(self.aulas) - 1, self.posicao, self.descida, chegou,
                                   self.cheia)
@@ -226,6 +270,15 @@ class Site:
         rotulo = no["descricao"] or no["texto"]
         if cursos_guardados.proibido(no) or no["id"].startswith("headlessui-popover") or rotulo.startswith("ZIP"):
             self.proibidos.append(rotulo or no["id"])
+        elif self.no_produto:
+            if rotulo == "Continuar assistindo":
+                self.ir(self.aberta)
+            elif rotulo == "Mostrar em lista":
+                self.em_lista = True
+            elif "Progresso do módulo" in rotulo:
+                numero = int(rotulo.split()[0])
+                self.toques_nos_modulos.append(numero)
+                self.modulos_abertos ^= {numero}      # tocado de novo, o módulo fecha
         elif rotulo in ("Anterior", "Próximo") or (self.tela is _tela_das_abas and no["classe"] == "Button" and 520 <= y <= 620):
             passo = -1 if rotulo == "Anterior" or (not rotulo and x < 540) else 1
             if 0 <= self.aberta + passo < len(self.aulas):
@@ -258,6 +311,9 @@ def site(bm, monkeypatch, tmp_path):
 
     def escrever(d, endereco, pausa):
         d.escritos = getattr(d, "escritos", []) + [endereco]
+        if endereco == PRODUTO:
+            d.no_produto, d.descida = True, 0
+            return True, "", ""
         achada = next((i for i, aula in enumerate(d.aulas) if aula["endereco"] == endereco), None)
         if achada is None:
             return False, "a barra não apareceu", ""
@@ -369,10 +425,10 @@ def test_o_dialogo_do_curso_abre_pelo_botao_dele_e_a_caixinha_nunca_e_tocada():
         def click(self, x, y):
             self.toques.append((x, y))
     xml, celular = _xml(DIALOGO), Celular()
-    assert cursos_guardados._botao_do_dialogo(xml) == (225, 790)
+    assert cursos_guardados._botao_que_abre(xml) == (225, 790)
     assert cursos_guardados._tocar(celular, xml, (225, 790)) and celular.toques == [(225, 790)]
     assert not cursos_guardados._tocar(celular, xml, (69, 1260))
-    assert cursos_guardados._botao_do_dialogo(_tela_das_abas(AULAS_DAS_ABAS[0], False, True)) is None
+    assert cursos_guardados._botao_que_abre(_tela_das_abas(AULAS_DAS_ABAS[0], False, True)) is None
 
 
 def test_o_que_nunca_e_tocado_e_a_barra_de_baixo_por_cima_do_campo():
@@ -421,7 +477,8 @@ def test_as_entradas_cifradas_sao_conferidas_e_o_curso_que_nao_veio_fica(bm):
     for errada, porque in (
             ({}, "nenhum curso"), ({"26": boa}, "vão de 32 a 39"), ({"32": dict(boa, entradas=[])}, "de 1 a"),
             ({"32": dict(boa, entradas=["http://site.exemplo/curso"])}, "de 1 a"), ({"32": dict(boa, guardado=0)}, "número dele"),
-            ({"32": dict(boa, duracoes={"Aula": 0})}, "duração"), ({"32": dict(boa, aulas=-1)}, "conta de aulas")):
+            ({"32": dict(boa, duracoes={"Aula": 0})}, "duração"), ({"32": dict(boa, aulas=-1)}, "conta de aulas"),
+            ({"32": dict(boa, paginas=["site.exemplo"])}, "página para olhar")):
         with pytest.raises(cursos_guardados.EntradasRecusadas, match=porque):
             cursos_guardados.guardar_as_entradas(_cifrar(chave, errada), chave)
     with pytest.raises(cursos_guardados.EntradasRecusadas, match="não abre"):
@@ -456,7 +513,7 @@ def test_a_lista_sai_de_andar_da_primeira_a_ultima_com_o_player_que_demora(site)
 
 def test_a_lista_do_site_do_quadro_traz_a_barra_do_endereco_e_as_duracoes_da_lista_dele(site):
     d = site(AULAS_DO_QUADRO, _tela_do_quadro, barra=False)
-    aulas, porque = cursos_guardados.andar(d, 38, AULAS_DO_QUADRO[0]["endereco"], _nada, {"Boas-vindas": 95, "Os cortes": 688})
+    aulas, porque = cursos_guardados.andar(d, 38, AULAS_DO_QUADRO[0]["endereco"], _nada, {"boas-vindas": 95, "os cortes": 688})
     assert porque == "" and [aula["segundos"] for aula in aulas] == [95, 688]
     assert [aula["endereco"] for aula in aulas] == [aula["endereco"] for aula in AULAS_DO_QUADRO]
     assert "abas" not in aulas[0] and aulas[1]["abas"] == ["Materiais"]
@@ -482,6 +539,36 @@ def test_a_lista_so_fica_guardada_com_a_conta_do_site_e_o_bonus_repetido_fica_de
     # Sem as entradas, a lista não sai, e o porquê diz o que falta.
     lida, texto = cursos_guardados.preparar_a_lista(d, 34, _nada)
     assert not lida and cursos_guardados.SEM_AS_ENTRADAS in texto
+
+
+def test_a_pagina_do_produto_da_as_duracoes_e_a_conta_e_abre_a_aula_pelo_botao(site):
+    d = site(AULAS_DO_QUADRO, _tela_do_quadro, aberta=1)
+    duracoes, total = cursos_guardados.ler_as_duracoes(d, 38, PRODUTO, _nada)
+    assert total == 4 and duracoes == {"boas-vindas": 95, "os cortes": 688, "ao vivo": 3727, "os sons": 999}
+    # Cada módulo fechado é aberto uma vez, e o que já vem aberto (o 1º) não é tocado, porque o toque o fecharia.
+    assert d.toques_nos_modulos == [2, 3] and d.proibidos == [] and d.recarregada == 0
+    # Na página de uma aula, nada a ler; e a página do produto abre a aula pelo Continuar assistindo.
+    assert cursos_guardados.ler_as_duracoes(d, 38, AULAS_DO_QUADRO[0]["endereco"], _nada) == ({}, None)
+    assert cursos_guardados.abrir_o_endereco(d, 38, PRODUTO, _nada) == "" and d.aberta == 0 and not d.no_produto
+
+
+def test_o_modulo_cortado_no_pe_da_pagina_espera_a_rolagem():
+    fechados = cursos_guardados._modulos_por_abrir(_tela_do_produto(MODULOS_DO_PRODUTO, {1}, True), set())
+    assert fechados == []                                       # o 2º começa a 7 px do pé da página
+    fechados = cursos_guardados._modulos_por_abrir(_tela_do_produto(MODULOS_DO_PRODUTO, {1}, True, descida=600), set())
+    assert [numero for numero, _ponto in fechados] == ["2", "3"]
+    assert cursos_guardados._modulos_por_abrir(_tela_do_produto(MODULOS_DO_PRODUTO, {1}, True, descida=600), {"2", "3"}) == []
+
+
+def test_a_lista_do_produto_confere_a_conta_da_pagina_dele(site, monkeypatch):
+    d = site(AULAS_DO_QUADRO, _tela_do_quadro)
+    _com_as_entradas({"38": {"guardado": 3, "entradas": [PRODUTO]}})
+    lida, texto = cursos_guardados.preparar_a_lista(d, 38, _nada)
+    assert not lida and texto == "a lista do curso 38 não bateu: 2 aula(s), e o site diz 4"
+    monkeypatch.setattr(cursos_guardados, "conteudos_do_produto", lambda xml: 2)
+    lida, texto = cursos_guardados.preparar_a_lista(d, 38, _nada)
+    assert lida and [aula["segundos"] for aula in cursos_robo.lista_do_curso(38)] == [95, 688]
+    assert texto == "curso 38: 2 aula(s) (2 vídeo), 13 min de vídeo por gravar, 1 com outra aba além do texto"
 
 
 def test_as_entradas_de_um_produto_somam_as_aulas_sem_repetir(site):
@@ -797,6 +884,17 @@ def test_o_passo_do_explorar_cala_o_celular_e_diz_so_numeros(site, monkeypatch):
                    ["guardado", "lista", "a"]):
         assert not cursos_robo._passo_do_curso(d, partes, _nada)[0], partes
     assert "curso 32: 3 aula(s)" in cursos_guardados.resumo() and "curso 38: sem a lista" in cursos_guardados.resumo()
+
+
+def test_a_pagina_so_para_olhar_abre_pelo_endereco_guardado_e_vai_aos_casos(site, monkeypatch):
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, resultado, passo: casos.append((motivo, passo)))
+    _com_as_entradas({"38": {"guardado": 3, "entradas": [AULAS_DO_QUADRO[0]["endereco"]], "paginas": [PRODUTO]}})
+    d = site(AULAS_DO_QUADRO, _tela_do_quadro)
+    ok, texto = cursos_robo._passo_do_curso(d, ["guardado", "ver", "38", "1"], _nada)
+    assert ok and texto == "página 1 do curso 38: aberta, com a tela nos casos" and casos == [("página aberta", "ver a página")]
+    assert d.no_produto and d.toques == [] and not d.tocando
+    assert cursos_robo._passo_do_curso(d, ["guardado", "ver", "38", "2"], _nada) == (False, "o curso 38 tem 1 página(s) para olhar")
 
 
 def test_os_cursos_guardados_vao_ao_check_e_ao_mapa_sem_o_endereco(bm):
