@@ -92,9 +92,12 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await voltarDepoisDe(pagina, 0);
     await pagina.getByText("Ainda não achou a TV.").waitFor();
     assert.equal(await elo("Baixar o ajudante").count(), 0);
+    await pagina.getByText("Ele não acha a sua TV? A versão de agora pode conhecer mais marcas.").waitFor();
+    await elo("Atualizar o ajudante").waitFor();
     await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
     await voltarDepoisDe(pagina, 0);
     await pagina.getByText(/^TV: da sala\. Última olhada: \d\d\/\d\d, às? \d+h/).waitFor();
+    assert.equal(await elo("Atualizar o ajudante").count(), 0, "a versão dele é a de agora");
     await c.fiscalizar("o ajudante ligado");
     await botao("Abrir o ajudante").click();
     assert.deepEqual((await c.chamada()).dados, {});
@@ -109,6 +112,17 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await pagina.getByText("Xiaomi 14T").waitFor({ state: "hidden" });
     assert.equal(await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null), 401);
   }, { tela: [360, 640] }));
+
+  test("a versão nova do ajudante é oferecida a quem tem a de antes", () => noCelular(async (c, casa) => {
+    const { pagina, elo } = c;
+    const ajudante = await ligar(c, casa);
+    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    await elo("Ajustes").click();
+    await voltarDepoisDe(pagina, 0);
+    await pagina.getByText("Saiu uma versão nova do ajudante. É só instalar por cima.").waitFor();
+    await elo("Atualizar o ajudante").waitFor();
+    await c.fiscalizar("a versão nova do ajudante");
+  }, { versao: 2 }));
 
   test("o Vou ver na TV chama o ajudante, a ficha diz como vai e o filme marcado chega sozinho", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;

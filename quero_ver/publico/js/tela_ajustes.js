@@ -151,7 +151,10 @@ function secaoDoAjudante() {
     corpo.replaceChildren(...[
       h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que passou de 80%. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV. O que ela mostra fica só no seu Quero Ver."),
       ...ligados.map((a) => linha(a, a === daqui)),
-      daqui && versao > daqui.versao && daqui.versao > 0 && h("div", { class: "avisos" }, h("p", null, "Saiu uma versão nova do ajudante. É só instalar por cima."), baixar("Atualizar o ajudante", "botao forte")),
+      daqui && versao > daqui.versao && h("div", { class: "avisos" },
+        // O ajudante só conta que versão ele é quando olha uma TV: antes da primeira, não dá para saber se é a de agora.
+        h("p", null, daqui.versao ? "Saiu uma versão nova do ajudante. É só instalar por cima." : "Ele não acha a sua TV? A versão de agora pode conhecer mais marcas. É só instalar por cima."),
+        baixar("Atualizar o ajudante", daqui.versao ? "botao forte" : "botao")),
       !daqui && versao && ligados.length > 0 && h("p", null, "Para pôr o ajudante também neste celular:"),
       !daqui && versao && comoPor(),
     ].filter(Boolean));
