@@ -2524,11 +2524,12 @@ def _numeros_dos_links(links, abertos):
 # --- Os anexos da aula ---
 # Mapa de 25/12/2026, na aula 34 do curso 26: embaixo dos botões da IA da plataforma, o título "Anexos" e um cartão por arquivo, com o
 # nome, o tamanho e o Baixar, que a leitura da tela dá só como um texto. O arquivo vem inteiro à pasta da aula (documento_N), como o
-# e-book, e os links de dentro dele são abertos como os da página (a regra do Rafael: ver tudo de cada aula). O de outro tipo, como o
-# compactado, fica só anotado no texto.txt.
+# e-book, e os links de dentro dele são abertos como os da página (a regra do Rafael: ver tudo de cada aula). O ZIP também vem (a aula
+# 82 traz o material dela num), e só o Claude o abre, na máquina dele; os outros dois cursos guardados têm a própria lista, sem ele
+# (cursos_guardados.anexos_na_tela). O de outro tipo fica só anotado no texto.txt.
 ROTULO_DO_BAIXAR = "Baixar"
 ARQUIVO_ANEXO = re.compile(r".+\.[a-z][a-z0-9]{1,4}", re.I)
-ANEXO_QUE_VEM = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|webp)", re.I)
+ANEXO_QUE_VEM = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|webp|zip)", re.I)
 TAMANHO_DO_ANEXO = re.compile(r"[\d.,]+\s*[KMG]?B", re.I)
 ALTURA_DO_CARTAO = 500              # px: em volta do Baixar, o nó mais alto que isso já não é o cartão de um arquivo
 SO_ANOTADO = "só anotado (este tipo de arquivo não vem)"

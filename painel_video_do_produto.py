@@ -238,6 +238,8 @@ async def _link_do_nome(nome):
     mostra, sem o link. "" sem nenhum.
     """
     comeco = " ".join(nome.split()).casefold()
+    if not comeco:
+        return ""
     conhecidos = (ofertas_exclusivas.ler().get("produtos") or []) + videos_dos_campeoes.campeoes()
     achado = next((produto for produto in conhecidos if " ".join(produto["nome"].split()).casefold().startswith(comeco)), None)
     return (achado.get("link") or await api_shopee.link_do_item(achado["id"]) or "") if achado else ""

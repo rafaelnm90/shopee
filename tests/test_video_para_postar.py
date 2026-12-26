@@ -26,7 +26,7 @@ def base(monkeypatch, tmp_path):
     feito.arquivo.write_bytes(b"video")
 
     async def pediu(dados):
-        feito.pedidos.append(dados["link"])
+        feito.pedidos.append(dados["link"] or (None, dados["nome"]))
         return feito.produto, "" if feito.produto else "aviso"
 
     async def medidas(_arquivo):
@@ -85,6 +85,32 @@ def test_o_video_com_meme_conta_num_estilo_a_parte(base):
 def test_faltando_alguma_coisa_nada_vai(base, mudou, motivo):
     assert rodar(vpp.mandar(base.bot, 7, dict(DADOS, **mudou), agora=AGORA)) == motivo
     assert not base.videos and not base.mensagens and not base.pedidos and base.arquivo.exists()
+
+
+def test_o_video_de_um_campeao_vai_so_com_o_comeco_do_nome_do_anuncio(base, monkeypatch):
+    """Os vídeos dos campeões ficam prontos dias antes, e o link é o do anúncio que vale na hora de mandar: o servidor acha pelo nome."""
+    import videos_dos_campeoes
+    monkeypatch.undo()
+    monkeypatch.setattr(videos_dos_campeoes, "campeoes", lambda: [{"id": "77", "nome": "Vestido  Feminino Longo Soltinho"}])
+    monkeypatch.setattr(painel_video_do_produto.ofertas_exclusivas, "ler", lambda: {})
+
+    async def link_do_item(item):
+        return f"https://shopee.com.br/product/9/{item}"
+
+    async def o_produto(link):
+        return dict(VESTIDO, link=link), ""
+    monkeypatch.setattr(painel_video_do_produto.api_shopee, "link_do_item", link_do_item)
+    monkeypatch.setattr(painel_video_do_produto, "_o_produto", o_produto)
+    pediu = painel_video_do_produto.o_que_o_claude_pediu
+    assert rodar(pediu({"link": None, "nome": "vestido feminino longo"}))[0]["link"].endswith("/77")
+    # Sem o link e sem o nome do anúncio, nenhum produto: o nome vazio começa todos os nomes.
+    assert rodar(pediu({"link": None, "nome": ""})) == (None, painel_video_do_produto.SEM_O_LINK)
+
+
+def test_o_nome_do_cartao_nunca_vira_o_do_anuncio(base):
+    dados = {campo: valor for campo, valor in DADOS.items() if campo != "link"}
+    assert rodar(vpp.mandar(base.bot, 7, dict(dados, anuncio="Vestido Feminino Longo"), agora=AGORA)) == vpp.MANDADO
+    assert base.pedidos == [(None, "Vestido Feminino Longo")]
 
 
 def test_sem_o_anuncio_o_video_fica_para_outra_vez(base):

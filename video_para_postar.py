@@ -15,9 +15,9 @@ O caminho:
 
     python3 video_para_postar.py mandar TEXTO_CIFRADO     # no servidor (avisar.yml)
 
-O JSON: {"video": "mudanca_x.mp4", "link": "o do produto" (ou "nome", o começo do nome de um produto das Ofertas Exclusivas ou dos
-campeões), "titulo", "comentario", "nome" (o do cartão do vídeo), "porque" (a escolha do produto) e, opcionais, "feito_por_ia" e
-"narrado" (os dois pedem o Rótulo de IA), "com_memes" e "nota"}. O log diz só se foi.
+O JSON: {"video": "mudanca_x.mp4", "link": "o do produto" (ou "anuncio", o começo do nome do anúncio de um produto dos campeões ou das
+Ofertas Exclusivas, que o servidor acha sozinho), "titulo", "comentario", "nome" (o do cartão do vídeo), "porque" (a escolha do
+produto) e, opcionais, "feito_por_ia" e "narrado" (os dois pedem o Rótulo de IA), "com_memes" e "nota"}. O log diz só se foi.
 """
 import asyncio
 import json
@@ -57,7 +57,8 @@ async def mandar(bot, admin_id, dados, agora=None):
     agora = agora or datetime.now(fuso_horario)
     arquivo = os.path.join(mudancas_rafael.PASTA_DOS_VIDEOS, os.path.basename(str(dados.get("video") or "")))
     porque = o_que_falta(dados, arquivo)
-    produto = None if porque else (await painel_video_do_produto.o_que_o_claude_pediu(dados))[0]
+    produto = None if porque else (await painel_video_do_produto.o_que_o_claude_pediu(
+        {"link": dados.get("link"), "nome": dados.get("anuncio") or ""}))[0]
     if porque or not produto:
         return porque or SEM_O_PRODUTO
     ident = f"{assistente.DO_CLAUDE}:{agora:%Y%m%d%H%M%S}"
