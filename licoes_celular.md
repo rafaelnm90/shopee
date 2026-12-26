@@ -384,6 +384,15 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    "0/0", como se fosse a última: a lista parou na 25ª das 33. Quem mostrou foi a conta das aulas. **Regra:** a lista feita de andar só
    vale conferida com a conta do próprio site, e o que falta é aberto pela lista dele, com o toque na linha da aula, longe da caixinha
    que a marca como vista.
+63. **O botão que ainda não chegou não é o fim da lista** (26/12, às 2h07 e às 2h12, os cursos 34 e 37). A volta até a 1ª aula parou no
+    meio porque a tela era lida logo que o nome da aula mudava, e a faixa dos botões, que vem com o player, só chegava depois; e, nesse
+    site, a aula sem vídeo nunca tem os botões. Quando a aba levou de volta a uma aula já lida, a leitura acabou ali. **Regra:** antes de
+    dizer que o botão não existe, esperar por ele; a aula já lida acaba só aquele pedaço do caminho; e o que falta sai da lista do site,
+    aula por aula, comparando os nomes lidos com os dela. A lista que não bate fica à parte, no pacote, para dizer qual aula falta.
+64. **O que está por cima na tela não é do mesmo quadro** (26/12, a mesma leitura). Com os controles do player à vista, o tempo do vídeo
+    ("00:00") cai em cima do quadro com o módulo e o nome da aula: ele virou o módulo, e o módulo, o nome, em 5 das 29 telas guardadas, e
+    a lista do curso 32 foi aceita assim. **Regra:** os textos de um quadro são os de dentro dele na árvore, na margem dele, e não os que
+    só caem no mesmo lugar da tela; e toda lista lida ganha uma olhada nos nomes, além da conta das aulas.
 
 ## O que deu certo e vale repetir
 

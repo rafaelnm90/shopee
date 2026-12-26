@@ -115,6 +115,7 @@ INICIO_DO_ID_DA_SECAO = "sectionId_"
 ABA_DAS_AULAS, ID_DA_LISTA, TRECHO_DO_ID_DO_MODULO = "Aulas", "lesson__tab__description", "-disclosure-button-"
 MODULO_DA_ABA = re.compile(r"(?P<nome>.+) \d+/(?P<total>\d+)")
 ALTURA_DO_MODULO = 80       # px: o botão do módulo tem uns 118; cortado no alto ou no pé da página, ele espera a rolagem
+ALTURA_DA_LINHA = 60        # px: a linha de uma aula, embaixo do módulo aberto, tem uns 108; menor, está cortada
 TEMPO_DO_PLAYER = re.compile(r"(?P<resta>-)?(?:(?:\d+):)?\d{1,2}:\d{2}")
 # O nome do anexo, com o tipo na frente e o tamanho no fim ("PDF Guia.pdf 0.11 MB"): só estes vêm ao servidor. O compactado nunca.
 ANEXO = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g)\s+[\d.,]+\s*[KMG]?B", re.I)
@@ -215,10 +216,13 @@ def aula_na_pagina(xml):
     embaixo do Voltar. None sem a página de uma aula ou com ela descida.
     """
     nos = _nos(xml)
-    dados = next((no for no in nos if no["id"] == ID_DOS_DADOS), None)
-    if dados:
-        textos = [no for no in nos if no["classe"] == "TextView" and _texto(no)
-                  and nova._dentro(cursos_robo._centro(no["caixa"]), dados["caixa"])]
+    lugar = next((lugar for lugar, no in enumerate(nos) if no["id"] == ID_DOS_DADOS), None)
+    if lugar is not None:
+        dados = nos[lugar]
+        # Com os controles do player à vista, o tempo do vídeo fica por cima do quadro dos dados (26/12/2026: "00:00" virou o módulo de
+        # três aulas): os textos da aula são os de dentro do quadro na árvore, na mesma margem dele.
+        textos = [no for no in nos[lugar + 1:] if no["classe"] == "TextView" and _texto(no)
+                  and nova._dentro(cursos_robo._centro(no["caixa"]), dados["caixa"]) and abs(no["caixa"][0] - dados["caixa"][0]) <= 20]
         if len(textos) < 2 or textos[1]["caixa"][3] - textos[1]["caixa"][1] < ALTURA_DO_NOME:
             return None
         return {"modulo": _texto(textos[0]), "nome": _texto(textos[1])}
@@ -250,6 +254,12 @@ def botao_vizinho(xml, para_tras=False):
         return next((ponto for ponto in botoes if (ponto[0] < meio) == para_tras), None)
     no = _rotulado(nos, ANTERIOR if para_tras else PROXIMO)
     return cursos_robo._centro(no["caixa"]) if no else None
+
+
+def _com_as_vizinhas(xml):
+    """A página já mostra os botões das aulas vizinhas (a faixa em cima do player do 1º site, a barra de baixo do 2º)?"""
+    nos = _nos(xml)
+    return any(no["id"] == ID_DA_NAVEGACAO for no in nos) or bool(_rotulado(nos, ANTERIOR) or _rotulado(nos, PROXIMO))
 
 
 def anexos_na_tela(xml):
@@ -485,6 +495,9 @@ def _para_a_vizinha(d, pausa, para_tras=False):
     """A aula seguinte (ou a de antes) pelo botão da página: a tela nova, ou "" quando a aula não mudou (a última, ou a 1ª)."""
     cursos_robo.anotar_o_sinal()
     xml = d.dump_hierarchy()
+    if not _com_as_vizinhas(xml):
+        # Os botões do 1º site chegam com o player, depois do nome da aula; a aula sem vídeo de lá nunca os tem.
+        xml = _esperar(d, pausa, _com_as_vizinhas, ESPERA_DO_PLAYER)[1]
     antes = (aula_na_pagina(xml), endereco_na_barra(xml))
     if not _tocar(d, xml, botao_vizinho(xml, para_tras)):
         return ""
@@ -534,57 +547,115 @@ def modulos_da_aba(xml):
     return achados
 
 
-def _primeira_aula_do_modulo(xml, caixa):
-    """O centro da linha da 1ª aula, logo embaixo do botão (caixa) do módulo aberto; None com ele fechado ou com ela fora da tela."""
-    pe = (_caixa_da_pagina(xml) or (0, 0, 0, 0))[3]
-    return next((cursos_robo._centro(no["caixa"]) for no in _nos(xml) if no["classe"] == "View" and no["clicavel"]
-                 and no["descricao"].strip() and abs(no["caixa"][1] - caixa[3]) <= 10 and no["caixa"][3] <= pe - 1), None)
-
-
-def abrir_o_modulo_que_falta(d, pausa, ja):
+def aulas_da_aba(xml, de_cima=""):
     """
-    Pela aba Aulas do 1º site, a 1ª aula do 1º módulo que tem aulas e não está em ja (os nomes normalizados): (a tela dela, []) ou, sem
-    nenhum por abrir, ("", os módulos do curso como a aba os mostra, [(nome, quantas aulas)]). No 2º site, sem essa aba, ("", []).
+    As aulas à vista na aba Aulas do 1º site, [(o módulo, o nome da aula, o centro da linha)], de cima para baixo. Cada linha é do último
+    botão de módulo em cima dela; as de antes do 1º botão à vista, do módulo de_cima, que a rolagem escondeu.
+    """
+    pagina, modulos, achadas = _caixa_da_pagina(xml) or (0, 0, 0, 0), modulos_da_aba(xml), []
+    for no in _nos(xml):
+        x1, y1, x2, y2 = no["caixa"]
+        linha = no["classe"] == "View" and no["clicavel"] and no["descricao"].strip() and x2 - x1 >= 0.9 * (pagina[2] - pagina[0])
+        if linha and y2 - y1 >= ALTURA_DA_LINHA and y2 < pagina[3]:
+            em_cima = [nome for nome, _total, caixa in modulos if caixa[3] - 10 <= y1]
+            achadas.append((em_cima[-1] if em_cima else de_cima, " ".join(no["descricao"].split()), cursos_robo._centro(no["caixa"])))
+    return achadas
 
-    O botão da aula seguinte não passa por cima de um módulo vazio: em 26/12/2026, às 0h08, a lista do curso 37 parou na 25ª das 33 aulas,
-    antes de um módulo "0/0".
+
+def _modulo_aberto(xml, caixa):
+    """Há a linha de uma aula, mesmo cortada, logo embaixo do botão (caixa) do módulo?"""
+    return any(no["classe"] == "View" and no["clicavel"] and no["descricao"].strip() and abs(no["caixa"][1] - caixa[3]) <= 10
+               for no in _nos(xml))
+
+
+def _o_de_cima(modulos, a_vista, ultimo):
+    """O módulo que a rolagem escondeu logo acima do 1º botão à vista; sem nenhum à vista, o último da tela de antes."""
+    if not a_vista:
+        return ultimo
+    lugar = modulos.index(a_vista[0][:2])
+    return modulos[lugar - 1][0] if lugar else ""
+
+
+def abrir_a_aula_que_falta(d, pausa, aulas, tocadas, linhas):
+    """
+    Pela aba Aulas do 1º site, a 1ª aula que falta em `aulas`, no 1º módulo que diz ter mais aulas do que as lidas dele: (a tela dela, [])
+    ou, sem nenhuma por abrir, ("", os módulos do curso como a aba os mostra, [(nome, quantas aulas)]). No 2º site, sem essa aba, ("", []).
+    tocadas guarda as linhas já tocadas, para nenhuma voltar, e linhas, os nomes de cada módulo aberto, na ordem da tela.
+
+    O botão da aula seguinte não passa por cima de um módulo vazio, e a aula sem vídeo nem o tem: em 26/12/2026, à 0h08, a lista do curso
+    37 parou na 25ª das 33 aulas, antes de um módulo "0/0".
     """
     xml = d.dump_hierarchy()
-    aba = _rotulado(_nos(xml), ABA_DAS_AULAS)
+    antes, aba = (aula_na_pagina(xml), endereco_na_barra(xml)), _rotulado(_nos(xml), ABA_DAS_AULAS)
     if not modulos_da_aba(xml) and not (aba and _tocar(d, xml, cursos_robo._centro(aba["caixa"]))
                                         and _esperar(d, pausa, modulos_da_aba, ESPERA_DO_PLAYER)[0]):
         return "", []
-    modulos, tocados, antes = [], set(), None
+    lidas = [(nova._normal(aula["modulo"]), nova._normal(aula["nome"])) for aula in aulas]
+    modulos, abertos, retrato_de_antes, de_cima = [], set(), None, ""
     for _ in range(TELAS_DA_PAGINA):
         xml = d.dump_hierarchy()
         pe, a_vista = _caixa_da_pagina(xml)[3], modulos_da_aba(xml)
         modulos += [(nome, total) for nome, total, _caixa in a_vista if (nome, total) not in modulos]
-        nome, caixa = next(((nome, caixa) for nome, total, caixa in a_vista if total and nova._normal(nome) not in ja), ("", None))
-        aula = _primeira_aula_do_modulo(xml, caixa) if nome else None
-        if aula and _tocar(d, xml, aula):
-            chegou, xml = _esperar(d, pausa, lambda tela: nova._normal((aula_na_pagina(tela) or {}).get("modulo")) == nova._normal(nome))
-            if chegou:
+        faltam = [nome for nome, total in modulos if total > sum(1 for modulo, _aula in lidas if modulo == nova._normal(nome))]
+        a_tocar = None
+        for modulo, nome, centro in aulas_da_aba(xml, _o_de_cima(modulos, a_vista, de_cima)):
+            chave = (nova._normal(modulo), nova._normal(nome))
+            daqui = linhas.setdefault(chave[0], [])
+            daqui += [chave[1]] if chave[1] not in daqui else []
+            if not a_tocar and modulo in faltam and chave not in lidas and chave not in tocadas:
+                a_tocar = (chave, centro)
+        de_cima = a_vista[-1][0] if a_vista else de_cima
+        if a_tocar and _tocar(d, xml, a_tocar[1]):
+            tocadas.add(a_tocar[0])
+
+            def chegou(tela, modulo=a_tocar[0][0]):
+                agora = aula_na_pagina(tela)
+                return agora and nova._normal(agora["modulo"]) == modulo and (agora, endereco_na_barra(tela)) != antes
+            achada, xml = _esperar(d, pausa, chegou)
+            if achada:
                 cursos_robo.pausar_o_que_toca(d, pausa)
-            return (xml if chegou else ""), []
-        inteiro = nome and caixa[3] - caixa[1] >= ALTURA_DO_MODULO and caixa[3] <= pe - nova.FOLGA_DA_BORDA
-        if inteiro and nome not in tocados and _tocar(d, xml, cursos_robo._centro(caixa)):
-            tocados.add(nome)
+            return (xml if achada else ""), []
+        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        no_fim = retrato == retrato_de_antes
+        # O botão sem lugar embaixo dele espera a rolagem: se o módulo já veio aberto (o da aula da página), o toque o fecharia.
+        fechado = next(((nome, caixa) for nome, _total, caixa in a_vista if nome in faltam and nome not in abertos
+                        and not _modulo_aberto(xml, caixa) and caixa[3] - caixa[1] >= ALTURA_DO_MODULO
+                        and (caixa[3] <= pe - nova.FOLGA_DA_BORDA or no_fim)), None)
+        if fechado and _tocar(d, xml, cursos_robo._centro(fechado[1])):
+            abertos.add(fechado[0])
             pausa(cursos_robo.PASSO_DA_ESPERA)
             continue
-        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
-        if retrato == antes:
+        if no_fim:
             break
-        antes = retrato
+        retrato_de_antes = retrato
         _rolar(d, pausa)
     return "", modulos
 
 
+def _na_ordem_da_aba(aulas, modulos, linhas):
+    """As aulas na ordem dos módulos da aba; dentro do módulo que ela mostrou inteiro, na ordem das linhas; no resto, na da leitura."""
+    ordem = [nova._normal(nome) for nome, _total in modulos]
+    nomes = {}
+    for aula in aulas:
+        nomes.setdefault(nova._normal(aula["modulo"]), []).append(nova._normal(aula["nome"]))
+
+    def lugar(aula):
+        modulo, nome = nova._normal(aula["modulo"]), nova._normal(aula["nome"])
+        daqui = linhas.get(modulo) or []
+        inteiro = all(outro in daqui for outro in nomes[modulo])
+        return ordem.index(modulo) if modulo in ordem else len(ordem), daqui.index(nome) if inteiro else 0
+    return sorted(aulas, key=lugar) if ordem else aulas
+
+
+def _a_mesma(aula, outra):
+    return all(aula[chave] == outra[chave] for chave in ("modulo", "nome", "endereco"))
+
+
 def andar(d, numero, entrada, pausa, duracoes=None):
     """
-    As aulas do curso da entrada, da 1ª à última: a página da entrada aberta, o botão da aula de antes até a 1ª e o da seguinte até a
-    última, e, no 1º site, os módulos que o botão não alcança pela aba Aulas (abrir_o_modulo_que_falta), na ordem dela. duracoes: {nome
-    normalizado: segundos}, do site cujo player não diz o tempo. ([aula], "", os módulos da aba, [(nome, quantas aulas)]) ou ([], o porquê
-    fixo, []).
+    As aulas do curso da entrada, da 1ª à última: a página da entrada aberta, o botão da aula de antes até onde ele leva e o da seguinte,
+    e, no 1º site, as aulas que os botões não alcançam pela aba Aulas (abrir_a_aula_que_falta), na ordem dela. duracoes: {nome normalizado:
+    segundos}, do site cujo player não diz o tempo. ([aula], "", os módulos da aba, [(nome, quantas aulas)]) ou ([], o porquê fixo, []).
     """
     porque = abrir_o_endereco(d, numero, entrada, pausa)
     if porque:
@@ -592,21 +663,22 @@ def andar(d, numero, entrada, pausa, duracoes=None):
     for _ in range(MAXIMO_DE_AULAS):
         if not _para_a_vizinha(d, pausa, para_tras=True):
             break
-    aulas, vistos, modulos, xml = [], set(), [], d.dump_hierarchy()
+    aulas, modulos, tocadas, linhas, comeco, xml = [], [], set(), {}, 0, d.dump_hierarchy()
     while xml and len(aulas) < MAXIMO_DE_AULAS:
         aula = _dados_da_aula(d, xml, duracoes or {}, pausa)
-        chave = (aula["modulo"], aula["nome"], aula["endereco"])
-        if chave in vistos:
-            break
-        vistos.add(chave)
-        aulas.append(aula)
-        xml = _para_a_vizinha(d, pausa)
+        ja_lida = next((lugar for lugar, outra in enumerate(aulas) if _a_mesma(aula, outra)), None)
+        if ja_lida is None:
+            aulas.append(aula)
+            xml = _para_a_vizinha(d, pausa)
+        else:
+            # A já lida acaba só este pedaço do caminho, que vem logo antes dela: ainda pode faltar aula.
+            if ja_lida < comeco:
+                aulas[ja_lida:] = aulas[comeco:] + aulas[ja_lida:comeco]
+            xml = ""
         if not xml:
-            xml, modulos = abrir_o_modulo_que_falta(d, pausa, {nova._normal(feita["modulo"]) for feita in aulas})
-    ordem = [nova._normal(nome) for nome, _total in modulos]
-    if ordem:
-        aulas.sort(key=lambda aula: ordem.index(nova._normal(aula["modulo"])) if nova._normal(aula["modulo"]) in ordem else len(ordem))
-    return aulas, "", modulos
+            xml, modulos = abrir_a_aula_que_falta(d, pausa, aulas, tocadas, linhas)
+            comeco = len(aulas)
+    return _na_ordem_da_aba(aulas, modulos, linhas), "", modulos
 
 
 # --- A lista das aulas no mapa ---
@@ -635,6 +707,7 @@ def guardar_a_lista(numero, lista, agora=None):
             antes = marcas.get((nova._normal(aula["modulo"]), nova._normal(aula["nome"]))) or {}
             aula.update({chave: antes[chave] for chave in ("gravada_em", "sem_video", "vista_em") if chave in antes})
         dados.update(lista=lista, lista_em=momento)
+        dados.pop("lista_sem_bater", None)
     cursos_robo._mudar_o_curso(numero, mudar)
     return sum(1 for aula in lista if aula.get(FORA))
 
@@ -674,6 +747,7 @@ def preparar_a_lista(d, numero, pausa):
     # A conta da aba do próprio curso vale mais que a que veio com as entradas.
     esperadas = sum(contas.values()) or esperadas
     if esperadas and len(lista) != esperadas:
+        nova.guardar_a_lista_sem_bater(numero, lista)      # à parte, para o Claude ver qual aula falta (o mapa.json do pacote)
         return False, f"a lista do curso {numero} não bateu: {len(lista)} aula(s), e o site diz {esperadas}"
     fora = guardar_a_lista(numero, lista)
     return True, descrever_a_lista(numero, cursos_robo.lista_do_curso(numero), fora)
