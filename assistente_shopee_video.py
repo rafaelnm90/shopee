@@ -761,17 +761,12 @@ def anotar_o_reenvio(id_unico, capa, agora=None, edicao=None):
                         (edicao.get("estilo") or edicao_claude.TOM_NORMAL, edicao.get("narracao") or "", id_unico))
 
 
-def para_voltar(textos, produtos, link, nomes=None, narrado=False, mudo=False, conferido=False):
-    """
-    Os textos do vídeo, como o nao_postados os lê da conversa (dos_passos): com eles, a mensagem dos passos é montada de novo.
-    conferido: a IA viu no vídeo o produto da foto do anúncio (_o_produto_confere), para o recurso de uma punição só dizer isso quando é
-    verdade.
-    """
+def para_voltar(textos, produtos, link, nomes=None, narrado=False, mudo=False):
+    """Os textos do vídeo, como o nao_postados os lê da conversa (dos_passos): com eles, a mensagem dos passos é montada de novo."""
     return {"titulo": textos.get("titulo") or "", "comentario": textos.get("comentario") or "", "link": link or "",
             "nomes": [nome for nome in [(nomes or {}).get(produtos[0].get("nome"))] if nome] if produtos else [],
             "produtos": [{campo: produto.get(campo) for campo in ("nome", "preco", "comissao")} for produto in produtos],
-            "narrado": bool(narrado), "feito_por_ia": bool(textos.get("feito_por_ia")), "mudo": bool(mudo),
-            "conferido": bool(conferido)}
+            "narrado": bool(narrado), "feito_por_ia": bool(textos.get("feito_por_ia")), "mudo": bool(mudo)}
 
 
 def guardar_o_mandado(id_unico, enviado, passos=None):
@@ -2719,8 +2714,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         await _mandar_ao_amigo(bot, amigo, arquivo, passos, estilo=vez_da_narracao.get("estilo") or "", botoes=botoes)
         registrar(video["id"], "enviado", "", agora, item=item, amigo=dono, assinatura=assinatura)
         return MANDADO_AO_AMIGO
-    # O que só o Claude disse ser o mesmo ("confere") não foi a IA quem viu.
-    voltam = para_voltar(textos, produtos, link, nomes, narrado, mudo, conferido=confere is True and not video.get("confere"))
+    voltam = para_voltar(textos, produtos, link, nomes, narrado, mudo)
     if video.get("de_volta"):
         # Só o preparo: a mensagem é montada na hora em que ele volta ao privado (refazer_este).
         await asyncio.to_thread(video["de_volta"], arquivo, dict(voltam, estilo=vez_da_narracao.get("estilo") or "",

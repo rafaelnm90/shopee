@@ -7,6 +7,7 @@ import shutil
 import time
 import unicodedata
 from datetime import datetime
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 import pytest
@@ -6358,8 +6359,7 @@ def test_o_recurso_do_video_que_ele_postou_a_mao_diz_o_produto_que_foi_junto(mon
                             (2, "Luminária de Mesa 💡 #luminaria #abajur #mesadecabeceira", "Luminária Touch")):
         assistente.registrar(f"viral:{n}", "enviado", agora=momento(f"2026-12-26 0{n}:00"), item=str(n))
         assistente.guardar_o_mandado(f"viral:{n}", SimpleNamespace(video=SimpleNamespace(file_id=f"arq{n}")),
-                                     assistente.para_voltar({"titulo": titulo, "comentario": "c"}, [{"nome": nome}], "https://x",
-                                                            conferido=n == 1))
+                                     assistente.para_voltar({"titulo": titulo, "comentario": "c"}, [{"nome": nome}], "https://x"))
     # O arquivo que não vem mais do Telegram: o recurso sai como antes, sem a comparação.
     monkeypatch.setattr(robo.avisar_rafael, "baixar", lambda arquivo, destino: False)
     # O app mostra o título com ".." no lugar do emoji.
@@ -6367,13 +6367,10 @@ def test_o_recurso_do_video_que_ele_postou_a_mao_diz_o_produto_que_foi_junto(mon
     texto, observacao = robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)
     assert texto and not observacao
     (pedido,) = ia_da_apelacao
-    assert "Cortina Trilho Suíço Blackout" in pedido and "Luminária" not in pedido and robo.COMPARADO_COM_O_ANUNCIO in pedido
-    # O que a IA não conferiu antes de ir a ele: o texto não diz que foi comparado.
-    robo._texto_da_apelacao("Produto Irrelevante", dict(detalhe, titulo="Luminária de Mesa .. #luminaria #abajur #mesadecabeceira"), None)
-    assert "Luminária Touch" in ia_da_apelacao[1] and robo.COMPARADO_COM_O_ANUNCIO not in ia_da_apelacao[1]
+    assert "Cortina Trilho Suíço Blackout" in pedido and "Luminária" not in pedido
     # O vídeo que ele postou sem os passos: só o título, como antes.
     robo._texto_da_apelacao("Produto Irrelevante", dict(detalhe, titulo="Outro vídeo meu #outro"), None)
-    assert robo.COMPARADO_COM_O_ANUNCIO not in ia_da_apelacao[2] and "Outro vídeo meu" in ia_da_apelacao[2]
+    assert "Outro vídeo meu" in ia_da_apelacao[1] and "Produto anexado ao vídeo: —" in ia_da_apelacao[1]
 
 
 def _comparado(monkeypatch, comparacao, quadros=(b"q1", b"q2"), foto=b"foto"):
@@ -6396,25 +6393,24 @@ def _punido_que_ele_postou():
     titulo = "Tênis Casual Feminino 👟 #tenis #calcados #conforto"
     robo.assistente.registrar("viral:1", "enviado", agora=momento("2026-12-26 11:00"), item="1")
     robo.assistente.guardar_o_mandado("viral:1", SimpleNamespace(video=SimpleNamespace(file_id="arq1")), robo.assistente.para_voltar(
-        {"titulo": titulo, "comentario": "c"}, [{"nome": "Tênis Casual"}], "https://s.shopee.com.br/x", conferido=True))
+        {"titulo": titulo, "comentario": "c"}, [{"nome": "Tênis Casual"}], "https://s.shopee.com.br/x"))
     return {"titulo": titulo.replace("👟", ".."), "explicacao": "o produto não combina", "pode_apelar": True}
 
 
 def test_o_recurso_de_produto_irrelevante_compara_o_video_com_a_foto_do_anuncio(monkeypatch, ia_da_apelacao):
-    # 26/12/2026: "Em ql parte do vídeo q a correspondência não bate ?". O que é igual vai ao texto do recurso; o que não bate, só ao aviso
-    # dele, e o texto não diz mais que o vídeo foi comparado e é o mesmo produto.
+    # 26/12/2026: "Em ql parte do vídeo q a correspondência não bate ?". O que é igual, com o segundo do vídeo, vai ao texto do recurso; o
+    # que não bate, só ao aviso dele.
     detalhe = _punido_que_ele_postou()
     igual, difere = "sola branca em ondas", "na língua, uma seta na foto e um nome no vídeo"
-    comparados, registrados = _comparado(monkeypatch, {"iguais": [igual], "diferentes": [difere]})
+    comparados, registrados = _comparado(monkeypatch, {"iguais": [igual], "diferentes": [difere], "segundo": 8})
     texto, observacao = robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)
     assert comparados == [([b"q1", b"q2"], b"foto", "Tênis Casual")]
-    assert f"Igual nos dois: {igual}. Não bate: {difere}." in ia_da_apelacao[0] and robo.COMPARADO_COM_O_ANUNCIO not in ia_da_apelacao[0]
-    assert observacao == f"Comparei o vídeo com a foto do anúncio. Igual nos dois: {igual}. Não bate: {difere}."
+    dito = f"De perto aos 8 s do vídeo. Igual nos dois: {igual}. Não bate: {difere}."
+    assert f"Comparação do vídeo com a foto do anúncio anexado: {dito}" in ia_da_apelacao[0]
+    assert observacao == f"Comparei o vídeo com a foto do anúncio. {dito}"
     assert (robo.PROCESSO_DA_COMPARACAO, robo.COM_DIFERENCA) in registrados
-    # Só o que é igual: o texto continua dizendo que a IA conferiu antes do post.
-    _comparado(monkeypatch, {"iguais": [igual], "diferentes": []})
-    robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)
-    assert robo.COMPARADO_COM_O_ANUNCIO in ia_da_apelacao[1] and f"Igual nos dois: {igual}." in ia_da_apelacao[1]
+    # Nada do que o robô leva à IA fala da conferência de antes do post, que quem lê o recurso não tem como conferir.
+    assert "antes do post, o vídeo foi comparado" not in ia_da_apelacao[0]
     # As outras punições não são do produto: nada é comparado.
     comparados, _ = _comparado(monkeypatch, {"iguais": [igual], "diferentes": []})
     assert robo._texto_da_apelacao("Diretrizes da Comunidade", detalhe, None)[1] == "" and not comparados
@@ -6455,6 +6451,15 @@ def test_a_comparacao_que_falha_nao_segura_o_recurso(monkeypatch, ia_da_apelacao
     monkeypatch.setattr(robo.ps, "foto_do_produto", deu_erro)
     assert robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)[0]
     assert (robo.PROCESSO_DA_COMPARACAO, "erro (OSError)") in registrados
+
+
+@pytest.mark.parametrize("postado, original, atraso", [(24.5, 21.0, 3.5), (21.0, 21.0, 0), (20.0, 21.0, None), (40.0, 21.0, None),
+                                                       (0, 21.0, None), (24.5, 0, None)])
+def test_o_atraso_da_edicao_so_vale_quando_os_dois_sao_o_mesmo_video(monkeypatch, postado, original, atraso):
+    # O recurso diz em que segundo olhar: no vídeo postado, o original começa depois da capa e da cena da frase.
+    monkeypatch.setattr(robo.videos, "duracao", {"postado.mp4": postado, "original.mp4": original}.get)
+    assert robo._atraso_da_edicao("postado.mp4", "original.mp4") == atraso
+    assert robo._atraso_da_edicao(None, "original.mp4") is None
 
 
 def test_o_video_postado_pelo_robo_deixa_os_quadros_e_a_foto_para_o_recurso(monkeypatch, avisos, caminho_do_rascunho, tmp_path,
@@ -7850,6 +7855,30 @@ def test_a_punicao_recusada_que_volta_com_outra_data_e_a_mesma(monkeypatch, avis
     assert len([a for a in avisos if "não aceitou o recurso" in a and "o robô o apaga sozinho" in a]) == 1
     assert [p["id"] for p in ap.para_apagar()] == [ident]
 
+
+def test_o_resultado_de_cada_recurso_fica_no_registro_e_a_tela_da_recusa_num_caso(monkeypatch, avisos, ia_da_apelacao):
+    # Pedido do Rafael (26/12/2026): "vai analisando sempre essas partes dos resumos e vai aprendendo". O resultado entra no registro, e a
+    # tela da punição depois da recusa, num caso, uma vez só: a punição já conhecida não é aberta de novo.
+    ap, anotados = robo.apelacoes, []
+    monkeypatch.setattr(robo.registro_processos, "registrar",
+                        lambda _robo, processo, resultado, detalhe="", **k: anotados.append((processo, resultado, detalhe)))
+    for tipo, quando in (("Produto Irrelevante", "23/10/2026 13:20:27"), ("Contrafeito", "06/10/2026 22:44:53")):
+        ident = ap.guardar(tipo, quando, "Não Recorrido", titulo=robo.ps.como_o_android_le(TITULO), postado_em="18:46:10 2026-10-23",
+                           agora=momento("2026-10-23 14:00"))
+        ap.marcar(ident, ap.RECORRIDA, momento("2026-10-23 15:11"))
+    robo.gravar_estado(saude_pontos=6, saude_lida_em="2026-10-23 14:00:00")
+    monkeypatch.setitem(TELAS_DA_SAUDE, "removido_1", _removido(robo.ps.como_o_android_le(TITULO), "18:46:10 2026-10-23", apelar=False))
+    original = TELAS_DA_SAUDE["saude"]
+    monkeypatch.setitem(TELAS_DA_SAUDE, "saude", original[:6]
+                        + _punicao_na_lista("Produto Irrelevante", "23/10/2026 16:40:02", "Recusado", 1950) + original[9:])
+    monkeypatch.setattr(robo, "apagar_os_recusados", lambda d, agora=None: None)
+    for hora in ("10:00", "11:00"):
+        robo.rodada(saude=True, d=AppDaSaude(), agora=momento(f"2026-10-24 {hora}"))
+    assert [vez[1:] for vez in anotados if vez[0] == robo.PROCESSO_DO_RESULTADO] == [
+        ("aceito", "Contrafeito, 19 h depois do envio"), ("recusado", "Produto Irrelevante, 19 h depois do envio")]
+    assert [vez[1] for vez in anotados if vez[0] == robo.PROCESSO_DA_RECUSA] == ["sem o Apelar aqui"]
+    casos = [json.loads(caso.read_text(encoding="utf-8")) for caso in Path(robo.casos_robo.PASTA).glob("*/caso.json")]
+    assert [caso["momento"] for caso in casos if caso["resultado"] == "recurso recusado"] == ["2026-10-24 10:00:00"]
 
 
 def test_depois_do_ja_recorri_a_saude_e_lida_de_hora_em_hora_ate_o_resultado(monkeypatch, avisos, ia_da_apelacao):
