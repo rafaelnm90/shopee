@@ -6,7 +6,7 @@
  * achou antes aparece na hora, e a pesquisa nova só sai de um toque.
  */
 
-import { avisar, h, icone, plural } from "./base.js";
+import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
 import { achadosDeAntes, filtrar, lugarDo, porNomeParecido } from "./filtros.js";
 import { adicionarAMao, estado, lista, naLista, procurarNaLupa, saberOnde, vendoOnde } from "./nucleo.js";
 import { conhecidos, explicar, grade, lembrar, linhaDeResultado, segmentos, semFonte } from "./pecas.js";
@@ -183,7 +183,7 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     const agora = partes.map((p) => p.textContent).join("|");
     if (agora === dito && partes.length === situacao.children.length) return;
     dito = agora;
-    situacao.replaceChildren(...partes);
+    trocarFilhos(situacao, partes);
   }
 
   function oQueDizer({ vazio, respondido }) {

@@ -4,7 +4,7 @@
  * pede. O que ele já achou fica guardado e aparece na hora em qualquer filtro em que sirva, sem outra pesquisa.
  */
 
-import { ErroDaFonte, h, normalizar, plural, quando } from "./base.js";
+import { ErroDaFonte, h, normalizar, plural, quando, trocarFilhos } from "./base.js";
 import { criarBusca } from "./busca.js";
 import { jaAchados } from "./filtros.js";
 import { generosDe } from "./generos.js";
@@ -223,7 +223,7 @@ export function criarTelaCatalogos() {
     const { fonte } = estado;
     if (!estado.pronto) pe.replaceChildren(caixinhasVazias(6));
     else if (!fonte) pe.replaceChildren(semFonte("trazer os catálogos"));
-    else pe.replaceChildren(...(fonte.automatica ? peDoTmdb(erro) : peDoClaude(erro, chegaram)));
+    else trocarFilhos(pe, fonte.automatica ? peDoTmdb(erro) : peDoClaude(erro, chegaram));
   }
 
   // Chegando perto do fim da página, a seguinte já vem; o botão fica para quando o celular não avisa.

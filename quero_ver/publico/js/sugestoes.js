@@ -5,7 +5,7 @@
  * Com a lista ainda vazia, a prateleira mostra o que os streamings da pessoa têm.
  */
 
-import { ErroDaFonte, h, plural } from "./base.js";
+import { ErroDaFonte, h, plural, trocarFilhos } from "./base.js";
 import { jaAchados, ordenar, porGosto } from "./filtros.js";
 import { estado, lista, naLista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDoCatalogo, convite, explicar, prateleira } from "./pecas.js";
@@ -45,10 +45,10 @@ export function criarSugestoes() {
     const titulo = temLista ? "Você também pode gostar" : meus().length ? "Nos seus streamings" : "Em alta nos streamings";
     caixas.mostrar(itens, { titulo, contagem: itens.length ? `— ${itens.length}` : "", vazia });
     pedir.hidden = !doClaude || !temLista || Boolean(andamento);
-    caixas.pe.replaceChildren(...(andamento && doClaude ? [
+    trocarFilhos(caixas.pe, andamento && doClaude ? [
       h("p", { class: "apoio pesquisando", role: "status" }, andamento),
       h("button", { type: "button", class: "botao", onclick: () => pedido?.abort() }, "Parar"),
-    ] : recado ? [h("p", { class: "apoio", role: "status" }, recado)] : []));
+    ] : recado ? [h("p", { class: "apoio", role: "status" }, recado)] : []);
   }
 
   function mostrar(novos) {

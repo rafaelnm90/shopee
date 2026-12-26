@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "38d4bb10e6";
+const VERSAO = "b5d3e75edc";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -13,8 +13,8 @@ const ARQUIVOS = {
   "/app.js": "sha256-gCJRgas9zUP+Ed3/3qdR7lOGpwzCTx+teAIWiX1ixt4=",
   "/js/ajudante.js": "sha256-nvCaT3jzYluxYXf2IzzTKe106wt2p1XP28IvUXT2uQY=",
   "/js/avisos.js": "sha256-mjUJrgrQjDInS8LcbLo4IHTpk+2kpgcLpIMLZqBlAKQ=",
-  "/js/base.js": "sha256-OOTwmohNnCDlIYFq//Fahusb8It1WJyqQ6scN8oyJik=",
-  "/js/busca.js": "sha256-B+nVmdYn/LEoG9jo/6+k6U+oN9/VZAy6g2HPem0XKTo=",
+  "/js/base.js": "sha256-+BX2M4uNxrCCNS6LPl3rfelipjEBPDPjD7sq0pAP+fk=",
+  "/js/busca.js": "sha256-mgx/aOH8o7+yNYQZBSGTgtrtc6MvW/pL5fD6riN/roY=",
   "/js/capa.js": "sha256-JVSeW8SJ5jnbkNXExZMU0UkAe5wSO4NMBh1VjQxKIDE=",
   "/js/claude.js": "sha256-rFhW+R8hvFEknrL13AiHlEnjT3fq+IUlYKEQ5x4yC38=",
   "/js/episodios.js": "sha256-YzjYT4lfRHiWTsuU0VvwpRSrwU28pniAphTGByzSiC8=",
@@ -36,9 +36,9 @@ const ARQUIVOS = {
   "/js/servicos.js": "sha256-4ll9Boxyf4W1ADR3fJNf6IcIa3xx3k4U35VD4dGBLWw=",
   "/js/servidor.js": "sha256-TC2a/0wIyusmZ3B3bnkPt8RdW/MpC80h17pIFGfXk7Q=",
   "/js/streamings.js": "sha256-NldVXXOUn1078zu3f7QemglipbfB0gKK5ETNFK4Wmc4=",
-  "/js/sugestoes.js": "sha256-cWm9NmDK/l+oAWpdZJs3nE9VAlHY+nNM2qWcaxlCb24=",
+  "/js/sugestoes.js": "sha256-j/WNnyPMou0601sctQn+Z4SjUlCSYwDQazpZaLDD2Lc=",
   "/js/tela_ajustes.js": "sha256-+9knzKf3m0kM4fM871jwfrlOuYLgfN8AtgNZO6VmNsg=",
-  "/js/tela_catalogos.js": "sha256-KcpQHahBd6nloNxWgw1XjyNibZVgUR+fO5r9dQtSC+4=",
+  "/js/tela_catalogos.js": "sha256-QYGLmZGDtCa4npEkqI6FqgCmf4EEPdlHF60S9Va1P18=",
   "/js/tela_estante.js": "sha256-FnPvp0CkP7R9n8qr42qFAisCp64SCRwewFhLkH1UbEc=",
   "/js/tela_lista.js": "sha256-typC2MOesrPhAL4TXaMX0pAhbI7erdDtSkZdqfGAW8Q=",
   "/js/tela_sorteio.js": "sha256-Xs6BOtogf10hMrna73Q5tnWQeZRUIGiHlr9ECdZhSFw=",

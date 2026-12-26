@@ -19,6 +19,16 @@ export function h(nome, props, ...filhos) {
   return el;
 }
 
+/** Troca os filhos de `el` sem mexer nos que já estão iguais no lugar: o botão refeito embaixo do dedo da pessoa perde o toque. */
+export function trocarFilhos(el, novos) {
+  novos.forEach((novo, i) => {
+    const antigo = el.childNodes[i];
+    if (!antigo) el.append(novo);
+    else if (!antigo.isEqualNode(novo)) antigo.replaceWith(novo);
+  });
+  while (el.childNodes.length > novos.length) el.lastChild.remove();
+}
+
 const TRACOS = {
   busca: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM15.3 15.3 20 20",
   ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M13 4.5v5M7 14.5v5",

@@ -120,7 +120,11 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await elo("Catálogos").click();
     await mandar(pagina, { demora: 400 });
     await botao("Trazer mais títulos").click();
-    await pagina.getByText(/títulos? até agora/).waitFor();
+    const antes = await pagina.getByText(/títulos? até agora/).textContent();
+    // O botão refeito a cada título que chega perderia o toque de quem já está com o dedo nele.
+    await botao("Parar").evaluate((el) => (el.marcado = true));
+    await pagina.waitForFunction((frase) => [...document.querySelectorAll(".pesquisando")].some((el) => /até agora/.test(el.textContent) && el.textContent !== frase), antes);
+    assert.equal(await botao("Parar").evaluate((el) => el.marcado), true);
     await botao("Parar").click();
     await pagina.getByRole("list", { name: "Títulos do catálogo" }).getByRole("link").first().waitFor();
     await mandar(pagina, { erro: "rate_limited", razao: "usage_limit", demora: 5 });
