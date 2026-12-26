@@ -8,9 +8,13 @@ import android.media.AudioTrack;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.os.Bundle;
 
-/** Diz ao Android que está tocando o que vier no pedido: `titulo`, `mais`, `posicao` e `duracao` em segundos, e `pausa`. */
+/**
+ * Diz ao Android que está tocando o que vier no pedido: `titulo`, `mais`, `posicao` e `duracao` em segundos, e `pausa`. Aberto por
+ * um endereço, https://tocador.example/ver?titulo=…&duracao=…, toca desde o começo.
+ */
 public final class Tocador extends Activity {
     private MediaSession sessao;
     private AudioTrack som;
@@ -29,6 +33,8 @@ public final class Tocador extends Activity {
 
     @Override protected void onNewIntent(Intent pedido) {
         super.onNewIntent(pedido);
+        Uri endereco = pedido.getData();
+        if (endereco != null) pedido.putExtra("titulo", endereco.getQueryParameter("titulo")).putExtra("duracao", Integer.parseInt(endereco.getQueryParameter("duracao"))).putExtra("posicao", 0);
         boolean pausa = pedido.getBooleanExtra("pausa", false);
         sessao.setMetadata(new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, pedido.getStringExtra("titulo"))

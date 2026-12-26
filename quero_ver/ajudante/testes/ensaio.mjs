@@ -1,8 +1,8 @@
 /**
  * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
- * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, pôr também uma LG de mentira, dar um nome a
- * ela, desligá-la e ligá-la pela chave, reiniciar, tirá-la e desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre.
- * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
+ * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha,
+ * pôr também uma LG de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, reiniciar, tirá-la e desligar. No fim, o
+ * aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
  * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk, os dois primeiros pelo nome que o adb lhes dá.
  */
@@ -393,6 +393,34 @@ if (ligou) {
     await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
     celular.shell("cmd statusbar collapse");
     tv.shell("input keyevent WAKEUP");
+  });
+
+  await parte("a mistura: na TV, um episódio abre sozinho atrás do outro", async () => {
+    // Na TV de verdade, quem abre o endereço é o streaming; aqui, o tocador, que precisa da licença que eles já têm.
+    const SITE = "tocador.example";
+    tv.shell(`pm set-app-links-allowed --user 0 --package quero.ver.tocador true; pm set-app-links-user-selection --user 0 --package quero.ver.tocador true ${SITE}`);
+    tv.shell("input keyevent HOME");
+    const series = [[60625, "Rick and Morty"], [2085, "Pingu"]].map(([tmdb, titulo]) => ({
+      id: `serie-${tmdb}`, tmdb, tipo: "serie", titulo, duracao: 2, porTemporada: [[1, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "netflix", nome: "Netflix" }] },
+    }));
+    const em = Date.now();
+    await dono("POST", "trocar", { desde: 0, mudancas: series.map((t) => ({ id: `titulos/${t.id}`, dados: t, mudou: em })) });
+    const fila = series.map((t) => ({
+      id: t.id, temporada: 1, episodio: 1, ms: 120_000, nome: `${t.titulo} T1 E1`, servico: t.onde.assinatura[0], link: `https://${SITE}/ver?titulo=${encodeURIComponent(t.titulo)}&duracao=120`,
+    }));
+    conferir("começou", (await dono("PUT", "mistura", { em, topico: "Desenho", fila })).ok);
+    celular.shell(`input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
+    const tocaNaTv = (titulo) => () => tv.shell("dumpsys media_session | grep -o 'description=[^,]*'; true").split("\n").find((d) => d.includes(titulo));
+    await ate("a TV abriu o primeiro", tocaNaTv("Rick and Morty"), 60);
+    await ate("contando", temAviso(/Rick and Morty/), 90);
+    await abrirAGaveta(/Rick and Morty/);
+    celular.foto("a mistura");
+    celular.shell("cmd statusbar collapse; input keyevent SLEEP");
+    await ate("a TV abriu o segundo sozinha", tocaNaTv("Pingu"), 240);
+    await ate("acabou", temAviso(/^A mistura .*acabou/), 240);
+    const vistos = await Promise.all(series.map(async (t) => (await naLista(t.id)).vistos));
+    conferir("marcou os dois", vistos.every((v) => v?.[1] === "1"), JSON.stringify(vistos));
+    celular.shell("input keyevent WAKEUP; wm dismiss-keyguard");
   });
 
   /** A tela do ajudante, no alto dela ou rolada até os últimos botões. */
