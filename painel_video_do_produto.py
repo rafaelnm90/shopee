@@ -243,8 +243,8 @@ async def _link_do_nome(nome):
     return (achado.get("link") or await api_shopee.link_do_item(achado["id"]) or "") if achado else ""
 
 
-async def _o_que_o_claude_pediu(dados):
-    """O produto do link ("link") ou o do começo do nome ("nome") e o aviso, como _o_produto."""
+async def o_que_o_claude_pediu(dados):
+    """O produto do link ("link") ou o do começo do nome ("nome") e o aviso, como _o_produto. O video_para_postar também usa."""
     link = dados.get("link") or await _link_do_nome(dados["nome"])
     return await _o_produto(link) if link else (None, SEM_O_LINK)
 
@@ -258,7 +258,7 @@ def main(argumentos):
     import registro_privado
     try:
         dados = json.loads(Fernet(registro_privado.chave()).decrypt(argumentos[1].strip().encode()))
-        produto, aviso = asyncio.run(_o_que_o_claude_pediu(dados))
+        produto, aviso = asyncio.run(o_que_o_claude_pediu(dados))
     except (InvalidToken, ValueError, KeyError) as erro:
         print(f"❌ Falhou: o texto cifrado não abriu ou veio sem o link e sem o nome ({type(erro).__name__})")
         return 1

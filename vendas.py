@@ -838,6 +838,7 @@ def _parte_do_rosto(pedidos, agora):
 # pesar mais o que vende mais, com o antes e o depois no privado dele.
 # Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
 TIPOS_DO_ESTILO = (("normal", "Normal"), ("zoeira", "Zoeira"), ("dinamico", "Dinâmico"), ("claude", "a edição do Claude"),
+                   ("claude_memes", "a edição do Claude com memes"),
                    ("as_duas", "as duas versões (não se sabe qual ele postou)"))
 TITULO_DO_ESTILO = "# Vídeos que o Rafael postou, pelo estilo da edição"
 

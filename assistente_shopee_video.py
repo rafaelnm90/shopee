@@ -402,7 +402,7 @@ QUANDO_FOI_AO_AR = "COALESCE(NULLIF(postado_em, ''), NULLIF(no_ar_em, ''), '')"
 DIAS_PARA_ACHAR_NA_GRADE, LEITURAS_DO_VIDEO = 30, 30
 # A edição do vídeo mandado, além dos estilos do servidor: a do Claude no lugar dela, ou as duas antes do Postei ✅ (não
 # dá para saber qual ele postou).
-EDICAO_DO_CLAUDE, AS_DUAS_VERSOES = "claude", "as_duas"
+EDICAO_DO_CLAUDE, EDICAO_DO_CLAUDE_COM_MEMES, AS_DUAS_VERSOES = "claude", "claude_memes", "as_duas"
 
 
 def _criar_tabela(con):
@@ -607,7 +607,10 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
 
 
 DOS_GRUPOS = "dos grupos"
-DA_FONTE = {"autorais": "dos seus Autorais", "principal": "do Canal Afiliados", "publico": "do Grupo Público"}
+# O começo do id do vídeo que o Claude fez e mandou pronto para postar (video_para_postar.py).
+DO_CLAUDE = "claude"
+DA_FONTE = {"autorais": "dos seus Autorais", "principal": "do Canal Afiliados", "publico": "do Grupo Público",
+            DO_CLAUDE: "feito pelo Claude para este produto"}
 
 
 def linha_de_onde_veio(id_unico, escolha=None):
@@ -919,7 +922,7 @@ def postados_pelo_estilo():
     versões): a comparação das vendas de cada estilo (vendas.texto_do_estilo).
     """
     return _postados_pela_coluna("estilo", (edicao_claude.TOM_NORMAL, edicao_claude.TOM_ZOEIRA, edicao_claude.TOM_DINAMICO,
-                                            EDICAO_DO_CLAUDE, AS_DUAS_VERSOES))
+                                            EDICAO_DO_CLAUDE, EDICAO_DO_CLAUDE_COM_MEMES, AS_DUAS_VERSOES))
 
 
 def postados_pela_narracao():
@@ -2634,6 +2637,13 @@ def _no_estilo(estilo):
     return f", no estilo {nome}" if nome else ""
 
 
+def _estilo_do_envio(envio):
+    """O estilo com que o vídeo foi ao Rafael, para a comparação das vendas: o do servidor ou a edição do Claude, com e sem memes."""
+    if envio.get("do_claude"):
+        return EDICAO_DO_CLAUDE_COM_MEMES if envio.get("com_memes") else EDICAO_DO_CLAUDE
+    return envio.get("estilo") or edicao_claude.TOM_NORMAL
+
+
 async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     """
     Manda o envio preparado com o vídeo (arquivo): no privado do Rafael, com os passos e o Postei ✅, e o mesmo vídeo no
@@ -2658,8 +2668,7 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
     registrar(envio["video_id"], "enviado", "", agora, cobrindo=registro.get("cobrindo", False),
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
               em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""),
-              contagem=registro.get("contagem"),
-              estilo=EDICAO_DO_CLAUDE if envio.get("do_claude") else envio.get("estilo") or edicao_claude.TOM_NORMAL,
+              contagem=registro.get("contagem"), estilo=_estilo_do_envio(envio),
               capa=await asyncio.to_thread(visualizacoes.marca_do_video, arquivo))
     guardar_o_mandado(envio["video_id"], enviado, envio.get("para_voltar"))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):
