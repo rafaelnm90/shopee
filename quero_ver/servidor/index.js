@@ -1,5 +1,5 @@
 /**
- * O servidor do Quero Ver, um Worker da Cloudflare. Faz sete coisas, quase todas em /api (o resto do endereço são os arquivos
+ * O servidor do Quero Ver, um Worker da Cloudflare. Faz oito coisas, quase todas em /api (o resto do endereço são os arquivos
  * do app, que o arquivos.js entrega):
  *
  * - guarda a lista na internet, para ela voltar inteira num celular novo ou resetado (POST /api/trocar);
@@ -8,6 +8,7 @@
  * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave);
  * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e os lugares que o TMDB não conhece
  *   (GET /api/links/..., PUT /api/links/chave);
+ * - escreve em português a sinopse que o TMDB só tem em inglês (GET e POST /api/sinopses/...; sinopses.js);
  * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
  * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js), e guarda o que passou
  *   sem ninguém dizer que era ela, até a resposta (perguntas.js);
@@ -22,6 +23,7 @@ import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marca
 import { conferirEpisodios } from "./episodios_novos.js";
 import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
+import { TABELAS_DAS_SINOPSES, escreverSinopse, sinopseGuardada } from "./sinopses.js";
 
 const TMDB = "https://api.themoviedb.org/3";
 /** A Streaming Availability API, do Movie of the Night. O plano grátis dá mil perguntas por mês e deixa guardar as respostas. */
@@ -60,6 +62,7 @@ const TABELAS = [
   "CREATE TABLE IF NOT EXISTS links (titulo TEXT PRIMARY KEY, opcoes TEXT NOT NULL, em INTEGER NOT NULL)",
   ...TABELAS_DOS_AVISOS,
   ...TABELAS_DO_AJUDANTE,
+  ...TABELAS_DAS_SINOPSES,
 ];
 
 /** O erro que o app sabe explicar: o número do HTTP e uma palavra, o `motivo`. Em `veio`, o número que o serviço de fora respondeu. */
@@ -332,6 +335,19 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   return responder({ desde, parados });
 }
 
+/** A sinopse em português de um título ("tv/711"): no GET, a que já está guardada; no POST, a que a IA escreve com os artigos que o celular leu. */
+async function sinopse(pedido, titulo, ambiente) {
+  const banco = ambiente.BANCO;
+  if (pedido.method === "GET") return responder({ sinopse: await sinopseGuardada(banco, titulo) });
+  const pedida = await corpoDo(pedido);
+  const escrita = await escreverSinopse(banco, ambiente.IA, titulo, pedida).catch((erro) => {
+    console.error("a sinopse não saiu:", erro?.message);
+    throw new Recusa(502, "fora");
+  });
+  if (!escrita) throw new Recusa(400, "pedido");
+  return responder({ sinopse: escrita });
+}
+
 async function atender(pedido, ambiente, aplicativo) {
   const url = new URL(pedido.url);
   const banco = ambiente.BANCO;
@@ -424,6 +440,8 @@ async function atender(pedido, ambiente, aplicativo) {
       return responder({ ok: true }, 200, { "set-cookie": cookieDo("", 0) });
   }
   if (pedido.method === "GET" && url.pathname.startsWith("/api/tmdb/")) return tmdb(url, ambiente);
+  const semSinopse = ["GET", "POST"].includes(pedido.method) && url.pathname.match(/^\/api\/sinopses\/((?:movie|tv)\/\d{1,9})$/)?.[1];
+  if (semSinopse) return sinopse(pedido, semSinopse, ambiente);
   const titulo = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/((?:movie|tv)\/\d{1,9})$/)?.[1];
   if (titulo) return links(titulo, (url.searchParams.get("falta") || "").split(",").filter(Boolean), ambiente);
   throw new Recusa(404, "sumiu");

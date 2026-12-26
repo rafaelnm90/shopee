@@ -2,7 +2,7 @@
  * O TMDB (themoviedb.org), a fonte dos dados do app instalado: busca, ficha, pôster, catálogo de cada streaming e onde
  * assistir no Brasil (que o TMDB recebe do JustWatch). Quem pergunta é o servidor do app, que guarda a chave. A página de
  * cada título dentro dos streamings vem do Wikidata, que é aberto e não pede chave, e, a que ele não tem, da API dos links,
- * também pelo servidor.
+ * também pelo servidor. E a sinopse que ele só tem em inglês sai em português da Wikipédia (wikipedia.js).
  */
 
 import { ErroDaFonte, esperar, hoje } from "./base.js";
@@ -10,6 +10,7 @@ import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { pedirAoServidor } from "./servidor.js";
 import { SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
+import { artigosDe } from "./wikipedia.js";
 
 const LINGUA = "pt-BR";
 const PAIS = "BR";
@@ -172,6 +173,8 @@ function fichaDoItem(item, tipo) {
     trailer: trailer(item.videos),
     ondeEm: Date.now(),
     wikidata: item.external_ids?.wikidata_id || null,
+    // Dito também quando não é: a ficha nova vale por cima da que o app já conhecia.
+    sinopseEmIngles: false,
     completo: true,
   };
 }
@@ -185,6 +188,8 @@ const ORDENS = {
 
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
 const pedirLinks = (titulo, falta, sinal) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(",") }, sinal });
+/** A sinopse em português que o servidor já tem ou, com os `artigos`, a que ele escreve. */
+const pedirSinopse = async (titulo, artigos, sinal) => (await pedirAoServidor(artigos ? "POST" : "GET", `sinopses/${titulo}`, { corpo: artigos && { artigos }, sinal })).sinopse;
 
 /** A estreia foi nesta semana, ou há no máximo `limite` dias, contada no relógio da pessoa. */
 function acabouDeEstrear(estreia, limite = DIAS_DA_ESTREIA) {
@@ -220,7 +225,7 @@ async function perguntarAoWikidata(consulta, sinal) {
   return resposta.json();
 }
 
-export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, pausa = esperar, relogio = noCelular } = {}) {
+export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, porSinopse = pedirSinopse, lerArtigo, pausa = esperar, relogio = noCelular } = {}) {
   let provedores = null;
 
   async function pedir(caminho, params, sinal) {
@@ -403,11 +408,26 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       // Sem a resposta da coleção, a ficha vale do mesmo jeito, e o sorteio pergunta de novo.
       if (tipo === "filme") ficha.sequencia = await anteriores(item, sinal).then((antes) => ({ antes }), () => null);
       if (!ficha.sinopse) {
-        // Título ainda sem tradução: a sinopse em inglês é melhor que nenhuma.
-        const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US" }, sinal).catch(() => null);
-        if (original?.overview) Object.assign(ficha, { sinopse: original.overview, sinopseEmIngles: true });
+        // Sem a do Brasil, serve a de Portugal; sem ela, a inglesa é melhor que nenhuma.
+        const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US", append_to_response: "translations" }, sinal).catch(() => null);
+        const dePortugal = original?.translations?.translations?.find((t) => t.iso_639_1 === "pt" && t.data?.overview)?.data.overview;
+        Object.assign(ficha, dePortugal ? { sinopse: dePortugal } : original?.overview && { sinopse: original.overview, sinopseEmIngles: true });
       }
       return ficha;
+    },
+
+    /**
+     * A sinopse em português do título que o TMDB só tem em inglês, {texto, artigo}, com o endereço do artigo da Wikipédia de onde ela
+     * saiu; null quando nenhum conta a história. Cada uma é escrita uma vez só: depois, o servidor já a tem.
+     */
+    async sinopse(t, { sinal } = {}) {
+      const titulo = `${CAMINHO[t.tipo]}/${t.tmdb}`;
+      let achada = await porSinopse(titulo, null, sinal);
+      if (!achada) {
+        const artigos = await artigosDe(t, { noWikidata, ler: lerArtigo, sinal });
+        achada = artigos.length ? await porSinopse(titulo, artigos, sinal) : null;
+      }
+      return achada?.texto ? achada : null;
     },
 
     /** Da série, só o que muda de um dia para o outro, o dia em que saiu o último episódio (`saiuEm`) e onde ele chega nesse dia (`noMesmoDia`). */

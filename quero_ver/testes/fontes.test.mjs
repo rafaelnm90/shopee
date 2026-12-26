@@ -356,11 +356,45 @@ test("no dia do episódio, a data dele vale mais que a marca do TMDB, que ainda 
     { porTemporada: [[1, 2]], proximoEm: depois, temporadas: [1] }, "a estreia não espera a noite");
 });
 
-test("sem sinopse em português, vem a inglesa com o aviso", async () => {
-  const { fonte } = doTmdb();
-  const ficha = await fonte.detalhar({ id: "serie-67070" });
-  assert.ok(ficha.sinopse);
-  assert.equal(ficha.sinopseEmIngles, true);
+test("sem a sinopse do Brasil, vem a de Portugal; sem ela, a inglesa com o aviso", async () => {
+  const detalhar = async (traducoes) => {
+    const fonte = fonteTmdb({ perguntar: async (caminho, { language, append_to_response: junto }) => {
+      if (language === "pt-BR") return { id: 7, name: "Série", overview: "" };
+      assert.deepEqual([caminho, language, junto], ["tv/7", "en-US", "translations"]);
+      return { id: 7, name: "Series", overview: "In English.", translations: { translations: traducoes } };
+    } });
+    const { sinopse, sinopseEmIngles } = await fonte.detalhar({ id: "serie-7" });
+    return [sinopse, sinopseEmIngles];
+  };
+  const em = (pais, overview) => ({ iso_3166_1: pais, iso_639_1: pais === "ES" ? "es" : "pt", data: { overview } });
+  assert.deepEqual(await detalhar([em("ES", "En español."), em("BR", ""), em("PT", "Em Portugal.")]), ["Em Portugal.", false]);
+  assert.deepEqual(await detalhar([em("ES", "En español."), em("PT", "")]), ["In English.", true]);
+  assert.deepEqual(await detalhar(undefined), ["In English.", true]);
+  const [sinopse, emIngles] = await doTmdb().fonte.detalhar({ id: "serie-67070" }).then((f) => [f.sinopse, f.sinopseEmIngles]);
+  assert.ok(sinopse && emIngles);
+  assert.equal((await doTmdb().fonte.detalhar({ id: "filme-27205" })).sinopseEmIngles, false, "a ficha nova desfaz o que o app sabia da de antes");
+});
+
+test("a sinopse em português: a que o servidor já tem, ou a que ele escreve com os artigos que o app leu", async () => {
+  const pedidos = [];
+  const montar = (guardada, escrita, artigo = "Uma série.\n\n== Enredo ==\n" + "Uma mulher toca um café. ".repeat(5)) => fonteTmdb({
+    noWikidata: async (consulta) => (pedidos.push(consulta.match(/wdt:P\d+ "\d+"|wd:Q\d+/)[0]), { results: { bindings: artigo ? [{ artigo: { value: "https://pt.wikipedia.org/wiki/Fleabag" } }] : [] } }),
+    lerArtigo: async (endereco) => (pedidos.push(endereco), artigo),
+    porSinopse: async (titulo, artigos) => (pedidos.push([titulo, artigos?.map((a) => a.artigo)]), artigos ? escrita : guardada),
+  });
+  const serie = { id: "serie-67070", tipo: "serie", tmdb: 67070, wikidata: "Q67070" };
+  const pronta = { texto: "Uma mulher toca um café.", artigo: "https://pt.wikipedia.org/wiki/Fleabag" };
+  assert.deepEqual(await montar(pronta).sinopse(serie), pronta);
+  assert.deepEqual(pedidos.splice(0), [["tv/67070", undefined]], "a que está pronta não pede mais nada");
+  assert.equal(await montar({ ...pronta, texto: "" }).sinopse(serie), null, "o servidor já sabe que os artigos não contam a história");
+  assert.deepEqual(pedidos.splice(0), [["tv/67070", undefined]]);
+
+  assert.deepEqual(await montar(null, pronta).sinopse(serie), pronta);
+  assert.deepEqual(pedidos.splice(0), [["tv/67070", undefined], "wd:Q67070", pronta.artigo, ["tv/67070", [pronta.artigo]]]);
+  assert.equal(await montar(null, { ...pronta, texto: "" }).sinopse({ ...serie, id: "filme-9", tipo: "filme", tmdb: 9, wikidata: null }), null);
+  assert.deepEqual(pedidos.splice(0), [["movie/9", undefined], 'wdt:P4947 "9"', pronta.artigo, ["movie/9", [pronta.artigo]]]);
+  assert.equal(await montar(null, pronta, "").sinopse(serie), null, "sem artigo nenhum, o servidor nem é chamado de novo");
+  assert.equal(pedidos.length, 2);
 });
 
 test("sem nada no Brasil, o onde assistir volta vazio, e não desconhecido", () => {

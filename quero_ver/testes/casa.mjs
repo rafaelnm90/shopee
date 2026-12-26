@@ -1,6 +1,6 @@
 /**
  * O app inteiro numa porta deste computador, para os testes: os arquivos de publico/, o servidor de verdade com um banco
- * de mentira, e o TMDB, a API dos links e o serviço de avisos de mentira. Para abrir à mão no navegador: node testes/casa.mjs
+ * de mentira, e o TMDB, a API dos links, a IA e o serviço de avisos de mentira. Para abrir à mão no navegador: node testes/casa.mjs
  */
 
 import { createServer } from "node:http";
@@ -10,15 +10,18 @@ import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 import { responderLinks, responderTmdb } from "./tmdb_de_mentira.mjs";
 
+export const DA_IA = "Em Londres, uma mulher toca um café que ninguém visita. Entre uma confusão e outra com a família, ela conta para a câmera tudo o que esconde dos outros.";
+
 /**
  * Sobe a casa, com o `aplicativo` do ajudante que o celular baixa, {corpo, versao}, se houver. No meio do teste, `mundo.mudar`
  * troca um título do TMDB, `mundo.fora` tira a internet do celular, `mundo.pedidos` e `mundo.respondidos` são os que chegaram e
  * os que já tiveram resposta, `mundo.arquivos` são os arquivos do app que estão no ar, `mundo.relogio(hora)` é a batida do
- * relógio do Worker e `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço de avisos do celular.
+ * relógio do Worker, `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço de avisos do celular e `mundo.ia(trecho)`
+ * é o que a IA responde.
  */
 export async function abrirCasa({ porta = 0, convite, aplicativo } = {}) {
-  const mundo = { mudar: {}, fora: false, pedidos: [], respondidos: [], arquivos: arquivosDoApp() };
-  const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite };
+  const mundo = { mudar: {}, fora: false, pedidos: [], respondidos: [], arquivos: arquivosDoApp(), ia: () => DA_IA };
+  const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite, IA: { run: async (_modelo, { messages }) => ({ choices: [{ message: { content: await mundo.ia(messages[1].content) } }] }) } };
   const servidor = montar(mundo.arquivos, aplicativo);
   mundo.relogio = (hora) => servidor.scheduled({ scheduledTime: hora }, ambiente);
   const http = createServer(async (req, res) => {

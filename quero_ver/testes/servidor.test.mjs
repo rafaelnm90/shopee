@@ -358,6 +358,32 @@ test("a chave certa com as perguntas do mês acabadas é guardada, e o app fica 
   assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota", "sem conferir, a de antes continua");
 });
 
+test("a sinopse em português: só para quem entrou, escrita uma vez, e a IA fora do ar não guarda nada", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  const artigos = [{ artigo: "https://en.wikipedia.org/wiki/Fleabag", texto: "A woman runs a small café in London that nobody visits." }];
+  const texto = "Em Londres, uma mulher toca um café que ninguém visita e conta para a câmera o que esconde da família.";
+  for (const metodo of ["GET", "POST"]) assert.equal((await aparelho()(metodo, "/api/sinopses/tv/67070", metodo === "POST" ? { artigos } : undefined)).status, 401, metodo);
+  assert.deepEqual((await dono("GET", "/api/sinopses/tv/67070")).dados, { sinopse: null });
+  assert.deepEqual(await dono("POST", "/api/sinopses/tv/67070", { artigos }), { status: 502, dados: { erro: "fora" }, cookie: null }, "sem a IA ligada");
+
+  const pedidos = [];
+  ambiente.IA = { run: async (modelo, pedido) => (pedidos.push({ modelo, pedido }), { choices: [{ message: { content: texto } }] }) };
+  const pronta = { sinopse: { texto, artigo: artigos[0].artigo } };
+  assert.deepEqual((await dono("POST", "/api/sinopses/tv/67070", { artigos })).dados, pronta);
+  assert.deepEqual((await dono("POST", "/api/sinopses/tv/67070", { artigos })).dados, pronta);
+  assert.deepEqual((await dono("GET", "/api/sinopses/tv/67070")).dados, pronta);
+  assert.equal(pedidos.length, 1);
+  const [{ modelo, pedido: { messages: [regras, trecho], chat_template_kwargs: jeito } }] = pedidos;
+  assert.match(modelo, /^@cf\//);
+  assert.deepEqual([regras.role, trecho], ["system", { role: "user", content: artigos[0].texto }], "o artigo não vai junto com as regras: dentro dele, ninguém manda na IA");
+  assert.equal(jeito.enable_thinking, false, "pensando, ela gasta a resposta toda antes de escrever");
+
+  for (const torto of [undefined, {}, { artigos: [] }, { artigos: [{ ...artigos[0], artigo: "https://golpe.exemplo/" }] }]) assert.equal((await dono("POST", "/api/sinopses/tv/1", torto)).status, 400, JSON.stringify(torto));
+  for (const [metodo, caminho] of [["GET", "person/1"], ["GET", "tv/x"], ["GET", "tv/1/2"], ["DELETE", "tv/67070"], ["PUT", "tv/67070"]]) assert.equal((await dono(metodo, `/api/sinopses/${caminho}`)).status, 404, `${metodo} ${caminho}`);
+  assert.equal(pedidos.length, 1);
+});
+
 test("pedido torto é recusado", async () => {
   const dono = aparelho();
   await dono("POST", "/api/comecar", { senha: "pipoca doce" });
@@ -371,7 +397,7 @@ test("os arquivos do app saem daqui mesmo, cada um com o seu tipo e só com o qu
     const resposta = await pedir(caminho);
     assert.equal(resposta.status, 200, caminho);
     assert.ok(resposta.headers.get("content-type").startsWith(tipo), caminho);
-    assert.match(resposta.headers.get("content-security-policy"), /default-src 'none'; script-src 'self'/);
+    assert.match(resposta.headers.get("content-security-policy"), /default-src 'none'; script-src 'self'.*; connect-src 'self' https:\/\/image\.tmdb\.org https:\/\/query\.wikidata\.org https:\/\/pt\.wikipedia\.org https:\/\/en\.wikipedia\.org;/);
     assert.equal(resposta.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(Buffer.from(await resposta.arrayBuffer()), readFileSync(new URL(`../publico${caminho === "/" ? "/index.html" : caminho}`, import.meta.url)), caminho);
   }

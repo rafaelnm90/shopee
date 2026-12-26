@@ -239,6 +239,8 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
     // O onde assistir troca inteiro, porque o streaming de que o título saiu não pode ficar; as páginas já achadas ficam.
     ...comOsDosLinks(comLinks(ficha.onde, (s) => s.link || linksDe(antes)[quemAbre(s)]), antes),
     sinopseEmIngles: ficha.sinopse ? ficha.sinopseEmIngles : antes.sinopseEmIngles,
+    // Quando a do TMDB chega, ela vale mais que a que o app tinha achado.
+    sinopseEmPortugues: ficha.sinopse && !ficha.sinopseEmIngles ? null : antes.sinopseEmPortugues,
     id: antes.id,
     estado: antes.estado,
     adicionado: antes.adicionado,

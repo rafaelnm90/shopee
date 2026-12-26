@@ -15,14 +15,14 @@ const TIPOS = {
   webmanifest: "application/manifest+json",
 };
 
-/** Tudo vem do próprio app, menos os cartazes, do TMDB, e as páginas dos títulos nos streamings, do Wikidata. */
+/** Tudo vem do próprio app, menos os cartazes, do TMDB, as páginas dos títulos nos streamings, do Wikidata, e os artigos das sinopses, da Wikipédia. */
 const SO_DAQUI = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' https://image.tmdb.org",
-  "connect-src 'self' https://image.tmdb.org https://query.wikidata.org",
+  "connect-src 'self' https://image.tmdb.org https://query.wikidata.org https://pt.wikipedia.org https://en.wikipedia.org",
   "manifest-src 'self'",
   "worker-src 'self'",
   "form-action 'self'",

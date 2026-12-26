@@ -124,6 +124,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   sorteio é entre o que pode aparecer, com a mesma chance para cada um: a sequência inteira conta como um. Ninguém volta antes de
   todos passarem, os últimos a sair esperam mais um pouco, e o que já saiu fica lembrado no celular, também de um dia para o
   outro. O filme que ainda vai estrear espera na lista, fora do sorteio.
+- 26/12/2026, com o print da ficha do Threat Matrix: "Uma coisa vc coloca as sinopses mas algumas estão em inglês, teria como
+  entregar eles traduzidos?" O TMDB não deixa uma IA trabalhar com os textos dele, nem para traduzir. Por isso, sem a sinopse do
+  Brasil, vale a de Portugal; sem ela, o app procura o artigo da Wikipédia, e a IA grátis da conta dele na Cloudflare escreve um
+  resumo em português, com o crédito embaixo. Enquanto procura, e quando não há artigo que conte a história, fica a inglesa.
 
 ## Onde fica cada coisa
 
@@ -143,12 +147,15 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
   fica guardado até ela dizer que era ela, com o ponto em que parou em cada um; e as perguntas, no aviso do celular e no app, com o
   que cada resposta faz. As horas que ela lê saem do `brasilia.js`.
+- `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, confere o que ela
+  escreveu e guarda, com o endereço do artigo.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
   - `nucleo.js`: a lista na memória e o que acontece quando se mexe nela. As telas só falam com ele.
   - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact).
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
+  - `wikipedia.js`: a sinopse em português, por este lado: acha o artigo do título e separa o trecho que vai à IA.
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
     diretos.
@@ -217,6 +224,16 @@ e guarda por um mês (na tabela `links`), ou até o dia em que um lugar grátis 
 procurado, por 4 dias, porque o título pode ter chegado lá depois, e a do título que o TMDB não acha também, porque só ela diz
 quando ele sai. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o Wikidata sozinhos sabem
 a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
+
+A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
+textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o
+celular acha pelo Wikidata e que é CC BY-SA, com o crédito e a licença na ficha. Da história vai só o começo, para o final não
+chegar nem à IA. Quem escreve é o Gemma, na [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/), que
+gasta de 3 a 6 neurons por sinopse. A conta grátis tem 10 mil por dia, e passar deles só dá erro. Medido em 26/12/2026: entre os
+títulos que estão nos streamings do Brasil, faltava a sinopse daqui em 39 de 180 séries antigas dos Estados Unidos, em 17 de 480
+séries e em 3 de 480 filmes populares. De cada 4, 3 têm a de Portugal ou um artigo. Com 7 artigos inventados para o teste, o Gemma
+acertou os 7; o Mistral errou 3 e gastou o triplo. Falta ver como ele se sai com os artigos de verdade, que só o celular lê: o que
+ele escreveu está na tabela `sinopses` do banco.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB

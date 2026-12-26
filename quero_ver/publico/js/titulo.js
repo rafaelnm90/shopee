@@ -6,6 +6,7 @@
 import { normalizar } from "./base.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
 import { paginaNoServico } from "./servicos.js";
+import { ARTIGO } from "./wikipedia.js";
 
 const texto = (limite) => (v) => (typeof v === "string" && v ? v.slice(0, limite) : null);
 const numero = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
@@ -54,6 +55,8 @@ const CAMPOS = {
   estreia: data,
   sinopse: texto(2000),
   sinopseEmIngles: simOuNao,
+  // A que o app achou quando o TMDB só tinha em inglês, com o artigo da Wikipédia de onde ela saiu.
+  sinopseEmPortugues: (v) => (texto(1000)(v?.texto) && ARTIGO.test(v.artigo) ? { texto: v.texto.slice(0, 1000), artigo: v.artigo } : null),
   nota: numero,
   generos: (v) => nomes(v).filter((g) => NOMES_DOS_GENEROS.includes(g)),
   poster: imagem,

@@ -108,7 +108,23 @@ const NO_WIKIDATA = {
   Q1396: { P1874: "isto não é um número" },
 };
 
+/** Os artigos que cada item do Wikidata tem, e o que a Wikipédia responde de cada um. O texto é inventado para os testes. */
+const ARTIGOS = { Q67070: ["https://en.wikipedia.org/wiki/Fleabag"], Q1396: ["https://pt.wikipedia.org/wiki/S%C3%A9rie_da_Qu%C3%ADmica"] };
+const TEXTOS = {
+  "https://en.wikipedia.org Fleabag": "Fleabag is a television series of two seasons.\n\n\n== Plot ==\nA woman runs a small café in London that nobody visits. She lives alone, steals a statue from her stepmother and tells the camera everything that she hides from her family.\n\n\n== Reception ==\nIt won many prizes.",
+};
+
+/** GET /w/api.php?action=query&prop=extracts&titles=Fleabag */
+export function responderWikipedia(url) {
+  const extract = TEXTOS[`${url.origin} ${url.searchParams.get("titles")}`];
+  return { batchcomplete: true, query: { pages: [extract ? { pageid: 1, ns: 0, title: url.searchParams.get("titles"), extract } : { ns: 0, title: url.searchParams.get("titles"), missing: true }] } };
+}
+
 export function responderWikidata(consulta) {
+  if (consulta.includes("schema:about")) {
+    const artigos = ARTIGOS[consulta.match(/wd:(Q\d+)/)?.[1]] || [];
+    return { head: { vars: ["artigo"] }, results: { bindings: artigos.map((value) => ({ artigo: { type: "uri", value } })) } };
+  }
   const pedidos = (letra) => [...consulta.matchAll(new RegExp(`${letra}:(\\w+)`, "g"))].map(([, nome]) => nome);
   const uri = (tipo, nome) => ({ type: "uri", value: `http://www.wikidata.org/${tipo}/${nome}` });
   const bindings = pedidos("wd").flatMap((q) => Object.entries(NO_WIKIDATA[q] || {})
@@ -139,10 +155,11 @@ export function responderLinks(url, chave) {
 }
 
 const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso do universo, o único que produz a substância mais valiosa que existe. Quando a traição chega, o herdeiro foge para o deserto e precisa ganhar a confiança do povo de lá.";
+const SINOPSE_EM_INGLES = "An important family agrees to look after the most dangerous planet in the universe, the only one that makes the most valuable substance there is.";
 const PESSOAS = ["Denis Villeneuve", "Timothée Chalamet", "Rebecca Ferguson", "Zendaya", "Oscar Isaac", "Jason Momoa", "Stellan Skarsgård", "Josh Brolin", "Javier Bardem"];
 
 const resumo = ([id, lado, nome, original, estreia, generos, , nota], i) => ({
-  id, overview: SINOPSE, vote_average: nota, vote_count: 9000 - i, popularity: 900 - i * 7, genre_ids: generos,
+  id, overview: nome === "Fleabag" ? "" : SINOPSE, vote_average: nota, vote_count: 9000 - i, popularity: 900 - i * 7, genre_ids: generos,
   poster_path: `/poster${id}.jpg`, backdrop_path: `/fundo${id}.jpg`,
   ...(lado === "movie" ? { title: nome, original_title: original, release_date: estreia } : { name: nome, original_name: original, first_air_date: estreia }),
 });
@@ -222,7 +239,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     const serie = !filme && episodiosDaSerie(t);
     return [200, {
       ...base,
-      overview: t[2] === "Fleabag" && p.get("language") === "pt-BR" ? "" : base.overview,
+      overview: p.get("language") !== "pt-BR" ? SINOPSE_EM_INGLES : t.sinopse ?? base.overview,
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }

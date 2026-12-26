@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { marcaDe } from "../ferramentas/versao.mjs";
-import { abrirCasa } from "./casa.mjs";
+import { DA_IA, abrirCasa } from "./casa.mjs";
 import { CHAVE, SENHA, abrirCelular, chromium, daVez, irAoStreaming, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
 import { CHAVE_DOS_LINKS, haDias } from "./tmdb_de_mentira.mjs";
 
@@ -1161,6 +1161,97 @@ describe("no celular", { concurrency: 4 }, () => {
     await irAoStreaming(c);
     const [{ de, ate }] = await pagina.evaluate(() => JSON.parse(localStorage.getItem("quero-ver:vendo")).partes);
     assert.equal(Math.round((ate - de) / 60_000), 148);
+    await c.fechar();
+  });
+
+  naCasa("a sinopse que só existe em inglês: a ficha a mostra, procura uma em português e a troca, com o crédito dela", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const ficha = pagina.locator("#ficha");
+    const pedidas = () => casa.mundo.pedidos.filter((p) => p.includes("/api/sinopses/"));
+    await primeiraVez(c);
+    // A IA só responde quando o teste deixa.
+    let responder;
+    const trechos = [];
+    casa.mundo.ia = (trecho) => (trechos.push(trecho), new Promise((pronto) => (responder = pronto)));
+    await pagina.getByRole("searchbox").fill("Fleabag");
+    await elo(/^Fleabag/).click();
+    await ficha.locator(".sinopse[lang=en]").waitFor();
+    assert.equal(await ficha.getByText("Procurando a sinopse em português…").count(), 1);
+    await c.fiscalizar("ficha procurando a sinopse");
+    while (!responder) await pagina.waitForTimeout(20);
+    responder(DA_IA);
+    await ficha.getByText(DA_IA).waitFor();
+    assert.equal(trechos.length, 1);
+    assert.match(trechos[0], /^Fleabag is a television series.+\n\nA woman runs a small café.+family\.$/s);
+    assert.match(await ficha.innerText(), /Resumo feito por IA a partir da Wikipédia, com a licença CC BY-SA\./);
+    assert.deepEqual([await elo("Wikipédia", ficha).getAttribute("href"), await ficha.locator(".sinopse").getAttribute("lang")], ["https://en.wikipedia.org/wiki/Fleabag", null]);
+    await c.fiscalizar("ficha com a sinopse da Wikipédia");
+
+    // Vai junto para a lista, e nem ela nem o servidor pedem de novo.
+    await botao("Quero ver", ficha).click();
+    await tudoSalvo(pagina);
+    await pagina.reload();
+    await ficha.getByText(DA_IA).waitFor();
+    assert.deepEqual(pedidas(), ["GET /api/sinopses/tv/67070", "POST /api/sinopses/tv/67070"]);
+    await botao("Voltar").click();
+    await ficha.waitFor({ state: "hidden" });
+
+    // Quem já tem a do TMDB nunca diz que procura, nem enquanto a ficha não chega.
+    await pagina.getByRole("searchbox").fill("Barbie");
+    let soltar;
+    await c.contexto.route("**/api/tmdb/movie/346698?**", async (rota) => (await new Promise((pronto) => (soltar = pronto)), rota.continue()));
+    await elo(/^Barbie/).click();
+    await ficha.locator(".sinopse").waitFor();
+    assert.equal(await ficha.getByText("Procurando a sinopse").count(), 0);
+    while (!soltar) await pagina.waitForTimeout(20);
+    soltar();
+    await ficha.locator(".creditos").waitFor();
+    assert.equal(await ficha.getByText(/em português/).count(), 0);
+    await botao("Voltar").click();
+    await botao("Limpar a busca").click();
+
+    // Quando a do TMDB chega, é ela que vale.
+    casa.mundo.mudar[67070] = { sinopse: "A sinopse que o TMDB traduziu." };
+    await voltarDepoisDe(pagina, 45);
+    await elo(/^Fleabag/).first().click();
+    await ficha.getByText("A sinopse que o TMDB traduziu.").waitFor();
+    assert.equal(await ficha.getByText("Wikipédia").count(), 0);
+    await c.fechar();
+  });
+
+  naCasa("sem artigo ou sem a IA, a sinopse fica em inglês, e a que falhou é procurada de novo na próxima vez", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const ficha = pagina.locator("#ficha");
+    casa.mundo.mudar[346698] = { sinopse: "" };
+    casa.mundo.ia = () => { throw new Error("a cota do dia acabou"); };
+    await primeiraVez(c);
+    await porNaLista(c, "Fleabag", "Barbie");
+    await elo(/^Barbie/).click();
+    await ficha.getByText("Ainda sem sinopse em português.").waitFor();
+    assert.match(await ficha.locator(".sinopse").innerText(), /^An important family/);
+    const pedidas = () => casa.mundo.pedidos.filter((p) => p.includes("/api/sinopses/"));
+    assert.deepEqual(pedidas(), ["GET /api/sinopses/movie/346698"], "o que não tem artigo não vai à IA");
+    await botao("Voltar").click();
+    await elo(/^Barbie/).click();
+    await ficha.getByText("Ainda sem sinopse em português.").waitFor();
+    await botao("Voltar").click();
+
+    await elo(/^Fleabag/).click();
+    await ficha.getByText("Ainda sem sinopse em português.").waitFor();
+    assert.equal(await ficha.locator(".sinopse").getAttribute("lang"), "en");
+    assert.deepEqual(pedidas().slice(1), ["GET /api/sinopses/tv/67070", "POST /api/sinopses/tv/67070"]);
+    await botao("Voltar").click();
+    casa.mundo.ia = () => DA_IA;
+    await elo(/^Fleabag/).click();
+    await ficha.getByText(DA_IA).waitFor();
+    // Fica na lista: da outra vez que o app abre, ela já vem.
+    await tudoSalvo(pagina);
+    await pagina.reload();
+    await ficha.getByText(DA_IA).waitFor();
+    await ficha.locator(".parecidos").waitFor();
+    assert.equal(pedidas().length, 5);
     await c.fechar();
   });
 

@@ -316,7 +316,7 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
     partes.push(secao("Sobre",
       h("p", { class: "apoio" }, estado.noClaude
         ? "Quem busca os títulos e os catálogos aqui é o Claude, pesquisando na internet, e só quando você pede. Confira no streaming antes de contar com um título."
-        : ["Os dados e os pôsteres vêm do ", eloDeFora("https://www.themoviedb.org", "elo", "TMDB"), ". O onde assistir vem do ", eloDeFora("https://www.justwatch.com/br", "elo", "JustWatch"), estado.links ? ", e os links diretos, do " : ".", estado.links && eloDeFora("https://www.movieofthenight.com/about/api", "elo", "Movie of the Night"), estado.links && "."]),
+        : ["Os dados e os pôsteres vêm do ", eloDeFora("https://www.themoviedb.org", "elo", "TMDB"), ". O onde assistir vem do ", eloDeFora("https://www.justwatch.com/br", "elo", "JustWatch"), estado.links ? ", e os links diretos, do " : ".", estado.links && eloDeFora("https://www.movieofthenight.com/about/api", "elo", "Movie of the Night"), estado.links && ".", " A sinopse que o TMDB só tem em inglês é escrita por uma IA a partir da ", eloDeFora("https://pt.wikipedia.org", "elo", "Wikipédia"), "."]),
       estado.noClaude && temOriginais() && h("p", { class: "apoio" }, "As capas originais vêm do ", eloDeFora("https://www.themoviedb.org", "elo", "TMDB"), ". O título que ainda não tem a dele aparece com uma capa desenhada."),
       !estado.noClaude && h("p", { class: "apoio menor", lang: "en" }, "This product uses the TMDB API but is not endorsed or certified by TMDB."),
       h("p", { class: "apoio menor" }, `Quero Ver ${versao}, com ${plural(lista().length, "título", "títulos")} na lista.`)));

@@ -139,6 +139,18 @@ test("a ficha nova troca o onde assistir inteiro, guarda o que é da pessoa e n�
   assert.ok(!depois.sinopseEmIngles);
 });
 
+test("a sinopse que o app achou em português fica até o TMDB ter a dele, e só com o artigo de onde ela saiu", () => {
+  const sinopseEmPortugues = { texto: "Uma família cuida de um deserto.", artigo: "https://pt.wikipedia.org/wiki/Duna" };
+  const antes = tituloConferido({ ...duna, estado: "quero", sinopse: "In English.", sinopseEmIngles: true, sinopseEmPortugues });
+  assert.deepEqual(antes.sinopseEmPortugues, sinopseEmPortugues);
+  assert.deepEqual(nucleo.juntarFicha(antes, { ...duna, sinopse: "In English.", sinopseEmIngles: true }, []).sinopseEmPortugues, sinopseEmPortugues);
+  assert.deepEqual(nucleo.juntarFicha(antes, { ...duna, sinopse: "" }, []).sinopseEmPortugues, sinopseEmPortugues);
+  assert.equal(nucleo.juntarFicha(antes, { ...duna, sinopse: "Em português." }, []).sinopseEmPortugues, null);
+  for (const artigo of ["javascript:alert(1)", "https://pt.wikipedia.org.golpe.exemplo/wiki/Duna", "https://es.wikipedia.org/wiki/Duna", undefined])
+    assert.ok(!tituloConferido({ ...duna, sinopseEmPortugues: { ...sinopseEmPortugues, artigo } }).sinopseEmPortugues, String(artigo));
+  assert.ok(!tituloConferido({ ...duna, sinopseEmPortugues: { artigo: sinopseEmPortugues.artigo } }).sinopseEmPortugues);
+});
+
 test("tudo é conferido uma vez por dia, a série com episódio hoje na frente, e a conferência para quando a internet cai", async () => {
   const pedidos = [];
   estado.fonte = { automatica: true, detalhar: async (t) => {
