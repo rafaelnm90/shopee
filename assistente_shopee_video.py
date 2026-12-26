@@ -40,6 +40,7 @@ Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 import asyncio
 import bisect
 import contextlib
+import difflib
 import hashlib
 import html
 import itertools
@@ -62,6 +63,7 @@ import apelacoes_shopee_video as apelacoes
 import db
 import destaques_shopee_video as destaques
 import edicao_claude
+import epocas
 import escolhas_da_edicao
 import espera_do_claude as espera
 import legendas
@@ -157,7 +159,7 @@ detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para po
 
 Responda SOMENTE com um JSON, sem nada antes ou depois, neste formato:
 {{"violacao": false, "motivo": "", "feito_por_ia": false, "sinal_ia": "", "bebida_alcoolica": false, \
-"em_uso": false, "rosto": false, "logo": "", "titulo": "...", "comentario": "..."}}
+"em_uso": false, "rosto": false, "logo": "", "mostra": "...", "titulo": "...", "comentario": "..."}}
 
 "titulo": o Título do Vídeo, com apenas o nome do produto (sem frase de gancho nem texto \
 criativo), seguido de emojis e do máximo possível de hashtags de alta performance e grande \
@@ -206,6 +208,9 @@ cortado, longe, borrado ou desenhado. Também só anota.
 "logo": o que está escrito ou desenhado por cima do vídeo em boa parte dele e não é o produto nem a legenda: \
 "loja" (o nome ou o logo de uma loja), "criador" (o @ ou o nome de quem gravou), "app" (a marca d'água de \
 outro aplicativo) ou "" (nada disso). A marca impressa no próprio produto não conta. Também só anota.
+
+"mostra": numa frase curta, sem marca, o que o vídeo mostra ou diz do produto: o que ele é, as partes e o que ele faz ali (ex.: \
+"ventilador de pé que dobra ao meio, com controle"). Só o que dá para ver ou ouvir; também só anota.
 
 {produto}Diretrizes da Shopee Vídeo:
 {diretrizes}"""
@@ -257,6 +262,10 @@ PROCESSO_DO_PRECO_NO_GRUPO = "cupom do vídeo: preço no comentário do grupo do
 PROCESSO_DO_COMENTARIO = "assistente: comentário para colar"
 PROCESSO_DO_TITULO = "título da IA: o produto do anúncio"
 PROCESSO_DA_PROMESSA_NO_TITULO = "título da IA: promessa"
+PROCESSO_DAS_HASHTAGS = "título da IA: hashtags"
+# O que o vídeo mostra ("mostra" do PROMPT), para o comentário não falar só pelo nome do anúncio: o ventilador de pé de 26/12/2026 ganhou
+# "cabe na bolsa", porque o anúncio dizia "portátil de mão". Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+LETRAS_DO_QUE_MOSTRA = 200
 
 
 # --- Quando mandar ---
@@ -1403,19 +1412,21 @@ def anotar_o_cupom_no_comentario(textos, amigo=False):
         registro_processos.registrar("shopee_video", PROCESSO_DO_CUPOM_NO_COMENTARIO, resultado, detalhe, ok=None)
 
 
-async def comentario_curto(produto, titulo, cupom="", com_minimo=None):
+async def comentario_curto(produto, titulo, cupom="", com_minimo=None, mostra=""):
     """
     O comentário para colar no padrão do comentário do robô depois do post (interacoes.gerar_proprio), diferente dos
     últimos dos vídeos do Rafael (a lista proprio_textos do robô), que passa a contar este também, para o seguinte não
     sair igual. Com o cupom (o cupom do vídeo que vale agora), fala dele; com o cupom com valor e mínimo que vale para
     o preço do produto (com_minimo, robo.cupom_para_o_preco), diz o preço com ele (P338 1), ou, restrito pelas
-    Condições a produtos selecionados, fala dele sem o preço (P360 1). None sem a resposta da IA.
+    Condições a produtos selecionados, fala dele sem o preço (P360 1). mostra: o que o vídeo mostra do produto (ler_resposta).
+    None sem a resposta da IA.
     """
     # O robô importa este módulo: os imports ficam aqui dentro.
     import interacoes_shopee_video as interacoes
     import robo_shopee_video as robo
     recentes = robo.ler_estado().get("proprio_textos") or []
-    texto = await interacoes.gerar_proprio(produto, titulo, recentes, **robo.cupons_para_a_ia(cupom, com_minimo))
+    texto = await interacoes.gerar_proprio(produto, titulo, recentes, **robo.cupons_para_a_ia(cupom, com_minimo),
+                                           **({"mostra": mostra} if mostra else {}))
     if texto:
         def juntar(dados):
             textos = (dados.get("proprio_textos") or []) + [texto]
@@ -1500,6 +1511,7 @@ def ler_resposta(texto):
             "bebida_alcoolica": alcool, "em_uso": em_uso if isinstance(em_uso, bool) else None,
             "rosto": rosto if isinstance(rosto, bool) else None,
             "logo": logo if isinstance(logo, str) and logo in LOGOS_POR_CIMA else None,
+            "mostra": " ".join(str(dados.get("mostra") or "").split())[:LETRAS_DO_QUE_MOSTRA],
             "titulo": titulo_com_avisos(titulo) if alcool and titulo.strip()
             else encaixar_titulo(sem_hashtag_repetida(com_os_acentos(titulo))),
             "comentario": str(dados.get("comentario") or "").strip()}
@@ -1691,9 +1703,61 @@ def titulo_com_avisos(titulo):
     return f"{encaixar_titulo(titulo, espaco)} {TEXTO_DOS_AVISOS}".strip()
 
 
+# As palavras que a hashtag junta sem contar como palavra dela, e o quanto uma escrita errada se parece com a certa. A curta fica de
+# fora: "sapatenis" se parece com "sapato" e "tênis" juntos, e está certa.
+_SOLTAS = {"de", "da", "do", "das", "dos", "com", "sem", "para", "pra", "por", "em", "no", "na", "um", "uma"}
+PARECIDA, LETRAS_PARA_CONFERIR = 0.88, 11
+
+
+def _com_final(palavra):
+    """O padrão da palavra com qualquer final e a ligação de depois: "piscinas de" na #piscinasdeplastico não é erro."""
+    return re.escape(palavra[:-1] if len(palavra) > 4 else palavra) + "[a-z]{0,5}"
+
+
+def _hashtag_certa(limpa, juntas):
+    """A hashtag (sem acento, sem o #) que a IA quis escrever, das juntas ({escrita: as palavras dela}), ou "" quando ela não tem erro."""
+    if len(limpa) < LETRAS_PARA_CONFERIR or not limpa.isalpha() or limpa in juntas:
+        return ""
+    nota, certa = max(((difflib.SequenceMatcher(None, limpa, junta).ratio(), junta) for junta in juntas), default=(0, ""))
+    if nota < PARECIDA or re.fullmatch("".join(map(_com_final, juntas[certa])), limpa):
+        return ""
+    return certa
+
+
+def com_as_hashtags_certas(titulo, anuncio="", agora=None):
+    """
+    O título sem a hashtag de uma data que não está perto (epocas.fora_da_hora: "#diadasmaes" em dezembro; a do produto que é dela, como a
+    árvore de Natal, fica) e com a escrita errada ("#piscinaesinfatil") no lugar certo, pelas palavras do nome do produto e do anúncio.
+    Decisão do Claude pela P449 1 (26/12/2026): DECISOES.md, Shopee Vídeo.
+    """
+    palavras_do_titulo = str(titulo or "").split()
+    nome = " ".join(palavra for palavra in palavras_do_titulo if not palavra.startswith("#"))
+    do_produto = list(dict.fromkeys(palavra for palavra in re.findall(r"[a-z]{3,}", _sem_acento(f"{nome} {anuncio}"))
+                                    if palavra not in _SOLTAS))[:16]
+    juntas = {palavra: (palavra,) for palavra in do_produto}
+    juntas.update({a + b: (a, b) for a in do_produto for b in do_produto if a != b})
+    tudo_junto, prontas, fora, erradas = "".join(re.findall(r"[a-z]+", _sem_acento(f"{nome} {anuncio}"))), [], 0, 0
+    for palavra in palavras_do_titulo:
+        if palavra.startswith("#"):
+            limpa = _sem_acento(palavra).lstrip("#")
+            if epocas.fora_da_hora(limpa, agora) and not epocas.fora_da_hora(tudo_junto, agora):
+                fora += 1
+                continue
+            certa = _hashtag_certa(limpa, juntas)
+            if certa:
+                erradas, palavra = erradas + 1, f"#{certa}"
+        prontas.append(palavra)
+    if fora or erradas:
+        registro_processos.registrar("shopee_video", PROCESSO_DAS_HASHTAGS, "corrigidas",
+                                     f"{fora} de data longe, {erradas} escrita(s) errado", ok=None)
+    return sem_hashtag_repetida(" ".join(prontas))
+
+
 async def gerar_textos(arquivo, nome_produto="", leves=False, cupom="", anuncio=""):
     textos = ler_resposta(await api_gemini.analisar_video_gemini(arquivo, montar_prompt(nome_produto, leves, cupom,
                                                                                        anuncio)))
+    if textos:
+        textos["titulo"] = com_as_hashtags_certas(textos["titulo"], anuncio or nome_produto)
     if textos and anuncio:
         textos["titulo"] = com_os_acentos(textos["titulo"], anuncio)
         certo = encaixar_titulo(com_o_comprimento_do_anuncio(textos["titulo"], anuncio))
@@ -2424,7 +2488,7 @@ async def _titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom):
         try:
             com_minimo = cupom_para_o_preco(produtos[0].get("preco") if produtos else 0, agora)
             textos["curto"] = await comentario_curto(_nome_do_produto(video, produtos), textos["titulo"], cupom,
-                                                     com_minimo)
+                                                     com_minimo, textos.get("mostra", ""))
         except Exception as e:
             # O título está pronto: o comentário é pedido de novo no fim, sem perder o que já veio.
             logger.warning(f"⚠️ [Shopee Vídeo] O comentário pedido junto com a edição não veio: {type(e).__name__}")
@@ -2563,7 +2627,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     # Com o cupom do vídeo com valor e mínimo valendo para o preço do produto, o comentário diz o preço com ele (P338
     # 1); o cupom é o do momento em que o vídeo é preparado, como o de frete grátis (P314 1).
     com_minimo = cupom_para_o_preco(produtos[0].get("preco") if produtos else 0, agora)
-    curto = textos.pop("curto", "") or await comentario_curto(nome_do_produto, textos["titulo"], cupom, com_minimo)
+    curto = textos.pop("curto", "") or await comentario_curto(nome_do_produto, textos["titulo"], cupom, com_minimo,
+                                                              textos.get("mostra", ""))
     if curto:
         textos = dict(textos, comentario=curto)
     anotar_o_comentario(curto, amigo=bool(amigo))

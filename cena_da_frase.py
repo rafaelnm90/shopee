@@ -50,7 +50,8 @@ SEM_A_CENA = "sem a cena"
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
 # format).
 NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo acaba: as que combinam com o que a frase diz e com "
-             "o produto, da que mais combina para a que menos, até três, e uma só quando só ela faz sentido: \"cortina\" (uma cortina de teatro na cor do produto: roupa, calçado, bolsa, beleza, o que se exibe), "
+             "o produto, da que mais combina para a que menos, até três, e uma só quando só ela faz sentido: \"cortina\" (uma "
+             "cortina de teatro na cor do produto: roupa, calçado, bolsa, beleza, o que se exibe, e a própria cortina), "
              "\"luz\" (a luz acende: eletrônico, cozinha, o que acende, mostra ou surpreende), \"embacado\" (o vidro embaçado fica "
              "nítido: limpeza, banho, bebida, o que era confuso e fica claro), \"holofote\" (a roda de luz acha o produto no "
              "escuro: um objeto só, um detalhe, um achado), \"corte\" (uma lâmina de luz corta a tela em duas: o que corta, "
@@ -59,7 +60,7 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "livro, caderno, agenda, álbum ou Bíblia), \"ziper\" (o tecido na cor do produto, com um zíper dourado que corre e "
              "abre a tela: só para o que fecha com zíper: mochila, bolsa, estojo, mala, necessaire, jaqueta), \"persiana\" (uma "
              "persiana na cor do produto vira as lâminas, deixa a luz entrar e sobe: só para o que é da casa: sala, quarto, móvel, "
-             "cama, tapete, cortina, decoração), \"azulejo\" (os azulejos de uma parede viram, um a um, e formam a imagem: só "
+             "cama, tapete, decoração), \"azulejo\" (os azulejos de uma parede viram, um a um, e formam a imagem: só "
              "para cozinha, banheiro, lavanderia, limpeza ou organização), \"tecido\" (o pano da roupa balança ao vento com a "
              "frase bordada, e uma rajada o leva: só para roupa leve: vestido, saia, blusa, camisa, pijama, saída de praia, "
              "lenço, lençol) ou \"fogos\" (fogos de artifício abrem no céu da noite, e o último mostra a imagem: só para festa: "
@@ -85,16 +86,22 @@ _DE_FESTA = r"\b(?:bexigas?|(?<!manga )(?<!mangas )(?<!saia )(?<!cal[çc]a )(?<!
             r"kit festas?|(?:decora[çc][ãa]o|painel|enfeites?) (?:de |para |da |pra )?festas?)\b"
 _DA_VIRADA = r"\b(?:taças?|espumantes?|champanhes?|champagnes?|balde de gelo|roupa branca)\b"
 DIA_DA_VIRADA = 10                      # de dezembro em diante
+# O produto que já é a abertura: a cortina abre a cortina, e a persiana sobe na persiana, com ou sem a escolha da IA. A cortina rolô e a
+# romana sobem; a de LED é luz; o biquíni, o top e o sutiã cortina são roupa. Decisão do Claude pela P449 1 (26/12/2026): DECISOES.md,
+# Shopee Vídeo.
+_DE_PERSIANA = r"\bpersianas?\b|\bcortinas? (?:tipo )?(?:rol[oôó]s?|romanas?|de rolo)\b"
+_DE_CORTINA = r"\bcortinas?\b(?! (?:de )?(?:led|luz|luzes|ar)\b)"
+_NAO_E_CORTINA = r"\b(?:biqu[ií]nis?|mai[oôó]s?|tops?|sutiãs?|calcinhas?|blus\w+|vestid\w+|pisca\w*|led|cascata)\b"
 # Sem a escolha da IA, pelo nome do produto e pela frase.
 _PELAS_PALAVRAS = (
     (LIVRO, _DE_FOLHEAR),
     (FOGOS, _DE_FESTA + "|" + _DA_VIRADA),
     (ZIPER, _DE_ZIPER),
     (TECIDO, _DE_VESTIR_LEVE),
-    (CORTE, r"\b(?:cort\w+|faca|facas|tesoura|serra|lâmina|fatiador|ralador|abridor|aparador|barbeador|nunca mais|chega de|adeus)\b"),
+    (CORTE, r"\b(?:cort(?!in)\w+|faca|facas|tesoura|serra|lâmina|fatiador|ralador|abridor|aparador|barbeador|nunca mais|chega de|adeus)\b"),
     (CORTINA, r"\b(?:vestido|blusa|camis\w+|calça|saia|short|bermuda|conjunto|macacão|biqu[ií]ni|maiô|tênis|sand[aá]lia|rasteirinha|"
               r"chinelo|sapato|bota|bolsa|mochila|colar|brinco|rel[oó]gio|óculos|batom|perfume|maquiagem|esmalte|cílios)\b"),
-    (PERSIANA, r"\b(?:persiana|cortinas?|tapetes?|sof[aá]s?|cadeiras?|poltronas?|puffs?|racks?|estantes?|camas?|colch(?:a|as|ão|ões)|"
+    (PERSIANA, r"\b(?:tapetes?|sof[aá]s?|cadeiras?|poltronas?|puffs?|racks?|estantes?|camas?|colch(?:a|as|ão|ões)|"
                r"len[çc](?:ol|óis)|edredo[mn]s?|mantas?|almofadas?|travesseiros?|quadros?|decora\w+|sala|quarto)\b"),
     (EMBACADO, r"\b(?:limp\w+|mop|rodo|esponja|sab[ãa]o|detergente|banho|banheiro|chuveiro|toalha|garrafa|copo|squeeze|espelho|vidro|"
                r"janela|box|desembaç\w+|umidificador|climatizador|ventilador)\b"),
@@ -251,6 +258,14 @@ def de_festa(nome, frase, agora=None):
     return bool(re.search(_DE_FESTA, texto, re.I) or perto_da_virada and re.search(_DA_VIRADA, texto, re.I))
 
 
+def a_do_produto(nome, frase):
+    """A cena que o próprio produto é: PERSIANA na persiana, CORTINA na cortina, "" nos outros. Pelo nome dele, como no zíper."""
+    texto = nome or frase or ""
+    if re.search(_DE_PERSIANA, texto, re.I):
+        return PERSIANA
+    return CORTINA if re.search(_DE_CORTINA, texto, re.I) and not re.search(_NAO_E_CORTINA, texto, re.I) else ""
+
+
 # As cenas que só servem num tipo de produto, com a pergunta que diz se é ele.
 SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa}
 # As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas para um sapato.
@@ -262,7 +277,7 @@ TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS)
 def pelas_palavras(nome, frase):
     """A cena que combina pelas palavras do produto e da frase; "" sem nenhuma."""
     texto = f"{nome or ''} {frase or ''}"
-    return next((cena for cena, padrao in _PELAS_PALAVRAS if re.search(padrao, texto, re.I)
+    return a_do_produto(nome, frase) or next((cena for cena, padrao in _PELAS_PALAVRAS if re.search(padrao, texto, re.I)
                  and (cena not in SO_NO_PRODUTO or SO_NO_PRODUTO[cena](nome, frase))), "")
 
 
@@ -286,11 +301,12 @@ def da_resposta(dados):
 
 def escolher(textos, nome="", sorte=random, onde=None):
     """
-    A cena do vídeo: das que a IA disse que combinam (textos["cenas"]), a feita do próprio produto (SO_NO_PRODUTO) ou a que está há
-    mais tempo sem aparecer; sem elas, a das palavras dele ou uma sorteada; e nunca a do vídeo anterior. onde: o produto no 1º
-    quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. O livro, o zíper, o tecido e os fogos só vão no que tem
-    capa e folhas, no que fecha com zíper, na roupa leve e no que é de festa, e as de um lugar da casa (SO_COM_MOTIVO) não entram no
-    sorteio. Com o texto do criador atrás da frase (do_criador_no_comeco), só as que tapam o quadro inteiro (TAPAM_TUDO).
+    A cena do vídeo: a que o próprio produto é (a_do_produto); das que a IA disse que combinam (textos["cenas"]), a feita do produto
+    (SO_NO_PRODUTO) ou a que está há mais tempo sem aparecer; sem elas, a das palavras dele ou uma sorteada; e nunca a do vídeo
+    anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. O livro, o zíper, o
+    tecido e os fogos só vão no que tem capa e folhas, no que fecha com zíper, na roupa leve e no que é de festa, e as de um lugar da
+    casa (SO_COM_MOTIVO) não entram no sorteio. Com o texto do criador atrás da frase (do_criador_no_comeco), só as que tapam o quadro
+    inteiro (TAPAM_TUDO).
     """
     podem = TAPAM_TUDO if do_criador_no_comeco(textos) else CENAS
     frase = (textos or {}).get("gancho")
@@ -298,7 +314,7 @@ def escolher(textos, nome="", sorte=random, onde=None):
               and (cena not in SO_NO_PRODUTO or SO_NO_PRODUTO[cena](nome, frase))]
     sorte.shuffle(outras)
     da_ia = [cena for cena in (textos or {}).get("cenas") or () if cena in outras]
-    grupos = [[cena for cena in da_ia if cena in SO_NO_PRODUTO], da_ia,
+    grupos = [[cena for cena in (a_do_produto(nome, frase),) if cena in outras], [cena for cena in da_ia if cena in SO_NO_PRODUTO], da_ia,
               [cena for cena in (pelas_palavras(nome, frase),) if cena in outras], [cena for cena in outras if cena not in SO_COM_MOTIVO]]
 
     def andar(dados):

@@ -1316,6 +1316,21 @@ def test_comentario_do_proprio_video_pede_de_novo_quando_repete_e_vai_sem_hashta
     assert asyncio.run(it.gerar_proprio("Vestido", TITULO_DO_POST, ja)) is None   # repetido nas duas vezes
 
 
+def test_o_comentario_no_proprio_video_fala_do_que_o_video_mostra(monkeypatch):
+    import api_gemini
+    pedidos = []
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return "Dobra e guarda em qualquer canto!"
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    asyncio.run(it.gerar_proprio("Ventilador de Mão", TITULO_DO_POST, [], mostra="ventilador de pé que dobra ao meio"))
+    asyncio.run(it.gerar_proprio("Ventilador de Mão", TITULO_DO_POST, []))
+    assert "O que o vídeo mostra: ventilador de pé que dobra ao meio." in pedidos[0] and "vale o que o vídeo mostra" in pedidos[0]
+    assert not any("O que o vídeo mostra:" in pedido for pedido in pedidos[1:] if "Título do vídeo" in pedido and pedido != pedidos[0])
+
+
 def test_o_comentario_no_proprio_video_nao_promete(monkeypatch):
     # O título e os textos do vídeo já passavam pela conferência (promessas), e o comentário do Rafael, não.
     respostas = iter(["Meu cabelo parou de cair com esse kit!", "Esse kit vem completo, corre no produto do vídeo"])

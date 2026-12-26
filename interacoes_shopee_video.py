@@ -998,11 +998,13 @@ SO_CURTIR = f"""
 Se o vídeo não for para PULAR, mas não houver nada específico para comentar sobre o que ele mostra (o produto, o resultado ou a ideia), escreva só: {CURTIR}"""
 
 
+# O que o vídeo mostra do produto (assistente_shopee_video.ler_resposta), quando se sabe: o nome do anúncio às vezes diz outra coisa.
+O_QUE_MOSTRA = "O que o vídeo mostra: {mostra}. Fale disto; se o nome do produto diz outra coisa, vale o que o vídeo mostra.\n"
 PROMPT_PROPRIO = """Você é o criador de um vídeo de achadinhos na Shopee Vídeo e vai deixar um comentário no seu próprio vídeo, para chamar quem assiste a comprar.
 
 Produto do vídeo: {produto}
 Título do vídeo: {titulo}
-Comentários que já estão no vídeo ou que você já escreveu (não repita nem escreva parecido com nenhum): {anteriores}
+{mostra}Comentários que já estão no vídeo ou que você já escreveu (não repita nem escreva parecido com nenhum): {anteriores}
 
 Escreva UM comentário curto, em português do Brasil, com no máximo {limite} caracteres:
 - natural e animado, chamando para comprar o produto do vídeo (exemplo do tom: "Esse aqui vale muito a pena! Ele está nos produtos do vídeo");
@@ -1206,7 +1208,7 @@ async def gerar_proprio(*args, **kwargs):
 
 
 async def _escrever_o_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco="",
-                              cupom_restrito="", cupom_sem_o_preco="", valores_do_cupom=()):
+                              cupom_restrito="", cupom_sem_o_preco="", valores_do_cupom=(), mostra=""):
     """
     O comentário do Rafael no próprio vídeo (P148 2): curto, sem hashtag, chamando para comprar,
     diferente dos que já estão no vídeo e dos últimos que o robô escreveu. Volta para a IA
@@ -1224,7 +1226,7 @@ async def _escrever_o_proprio(produto="", titulo="", anteriores=(), cupom="", cu
         return _gerar_proprio(pedido, anteriores, lambda texto: serve(texto) and not promessas.promessa(texto, produto))
 
     prompt = PROMPT_PROPRIO.format(produto=produto or "—", titulo=titulo or "—",
-                                   anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)
+                                   mostra=O_QUE_MOSTRA.format(mostra=mostra) if mostra else "", anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)
     if cupom:
         prompt += CUPOM_NO_PROPRIO.format(cupom=cupom)
     if cupom_com_o_preco and preco:

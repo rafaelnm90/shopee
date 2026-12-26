@@ -2,11 +2,13 @@
 As datas do comércio do ano que têm produtos próprios (a Volta às Aulas, a Páscoa, o Natal), e o que as pessoas procuram em cada uma.
 
 A escolha do vídeo dá preferência ao produto da próxima data (robo_shopee_video, P310 1 e P460 2). Com as PALAVRAS de cada uma, a
-conta do Espião procura vídeos desses produtos nos grupos (videos_da_epoca), e um achadinho por dia é um deles (bot_mestre).
+conta do Espião procura vídeos desses produtos nos grupos (videos_da_epoca), e um achadinho por dia é um deles (bot_mestre). E a
+hashtag de uma data longe não vai no título (assistente_shopee_video, fora_da_hora).
 
 As datas de promoção geral (a Black Friday, o 11.11, o Dia do Consumidor) ficam de fora: nelas, todo produto vende.
 Decisões: DECISOES.md, Shopee Vídeo.
 """
+import re
 from datetime import date, datetime, timedelta
 
 from fuso import fuso_horario
@@ -49,6 +51,13 @@ PALAVRAS = {
     "Natal": (("pisca pisca natal", "pisca"), ("árvore de natal", "árvore de natal"), ("enfeite de natal", "natal"),
               ("guirlanda natal", "guirlanda"), ("papai noel", "papai noel"), ("toalha de mesa natal", "toalha de mesa")),
 }
+# Como cada data aparece numa hashtag, sem acento e sem espaço: em 26/12/2026, um vídeo foi com #diadasmaes.
+NAS_HASHTAGS = {
+    "Ano Novo": r"anonovo|reveillon|viradadoano", "Volta às Aulas": r"voltaas?aulas?", "Carnaval": r"carnaval",
+    "Dia da Mulher": r"dia(?:internacional)?das?mulher", "Páscoa": r"pascoa", "Dia das Mães": r"dias?das?mae",
+    "Dia dos Namorados": r"dias?dos?namorad", "Festa Junina": r"festas?junina|saojoao|arraia", "Dia dos Pais": r"dias?dos?pa(?:i|is)$",
+    "Dia das Crianças": r"dias?das?crianca", "Halloween": r"halloween|diadasbruxas", "Natal": r"natal(?!i[ae]|idade)|natalin[oa]|papainoel"}
+DIAS_ANTES_NA_HASHTAG = 45
 
 
 def _hoje(agora=None):
@@ -113,6 +122,13 @@ def festas_que_passaram(agora=None):
     hoje = _hoje(agora)
     return [(data, nome) for data, nome in datas_do_comercio(hoje.year - 1) + datas_do_comercio(hoje.year)
             if nome in FESTAS_DE_UM_DIA and 0 <= (hoje - data).days <= DIAS_DEPOIS_DA_FESTA]
+
+
+def fora_da_hora(hashtag, agora=None):
+    """A hashtag (sem acento) fala de uma data do comércio que não é hoje nem nos próximos DIAS_ANTES_NA_HASHTAG dias?"""
+    limpa = re.sub(r"[^a-z]", "", hashtag)
+    dela = {nome for nome, padrao in NAS_HASHTAGS.items() if re.search(padrao, limpa)}
+    return bool(dela) and not dela & {nome for _data, nome in _entre(_hoje(agora), 0, DIAS_ANTES_NA_HASHTAG)}
 
 
 def na_shopee(nome):

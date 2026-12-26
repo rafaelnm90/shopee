@@ -274,6 +274,25 @@ def test_o_ziper_so_corre_no_que_fecha_com_ziper(banco):
     assert '\"ziper\"' in edicao_video.prompt_dos_textos("Mochila")
 
 
+def test_a_cortina_abre_com_a_propria_cortina_e_a_persiana_com_a_persiana(banco):
+    # 26/12/2026: um vídeo de cortina abriu com a persiana subindo, que é outro produto.
+    for nome in ("Cortina de Trilho Blackout com Linho", "Cortinas para Sala e Quarto", "Cortina Box Banheiro Antimofo",
+                 "Suporte para Cortina"):
+        assert cena_da_frase.a_do_produto(nome, "Olha isso") == cena_da_frase.pelas_palavras(nome, "Olha isso") == "cortina", nome
+    for nome in ("Persiana Horizontal de Alumínio", "Cortina Rolô Blackout", "Cortina Romana Translúcida"):
+        assert cena_da_frase.a_do_produto(nome, "Olha isso") == cena_da_frase.pelas_palavras(nome, "Olha isso") == "persiana", nome
+    for nome in ("Biquíni Cortininha com Bojo", "Biquíni Cortina", "Cortina de LED 3 metros", "Pisca Cortina de Natal", "Tapete para Sala"):
+        assert cena_da_frase.a_do_produto(nome, "Olha isso") == "", nome
+    assert cena_da_frase.pelas_palavras("Cortina de LED 3 metros", "") == "luz"
+    assert cena_da_frase.pelas_palavras("Tapete Felpudo", "") == "persiana"
+    assert cena_da_frase.pelas_palavras("Biquíni Cortininha com Bojo", "") == "cortina"      # a do que se veste, e não a lâmina do corte
+    # A frase que fala da cortina não faz do varal uma cortina.
+    assert cena_da_frase.a_do_produto("Varal de Chão", "Minha cortina secou rápido") == ""
+    # Ela vem antes das que a IA escolheu, e nunca em dois vídeos seguidos.
+    textos = {"gancho": FRASE, "cenas": ["persiana", "luz"]}
+    assert [cena_da_frase.escolher(textos, "Cortina Blackout") for _ in range(3)] == ["cortina", "persiana", "cortina"]
+
+
 def test_o_tecido_so_voa_na_roupa_leve(banco):
     """A abertura do vestido que o Rafael aprovou (26/12/2026): serve ao que é de pano leve, e não ao que só tem a palavra parecida."""
     for nome in ("Vestido Longo Soltinho", "Saia midi plissada", "Kit 3 Blusinhas Femininas", "Camisa de linho", "Kimono de praia",

@@ -208,7 +208,7 @@ def test_le_o_json_da_ia_mesmo_com_texto_em_volta():
     texto = ('```json\n{"violacao": false, "motivo": "", "titulo": "Garrafa Térmica 🧊 #garrafa", '
              '"comentario": "Mantém gelado o dia todo #casa"}\n```')
     assert asv.ler_resposta(texto) == {"violacao": False, "motivo": "", "feito_por_ia": False, "sinal_ia": "",
-                                       "bebida_alcoolica": False, "em_uso": None, "rosto": None, "logo": None,
+                                       "bebida_alcoolica": False, "em_uso": None, "rosto": None, "logo": None, "mostra": "",
                                        "titulo": "Garrafa Térmica 🧊 #garrafa",
                                        "comentario": "Mantém gelado o dia todo #casa"}
     assert asv.ler_resposta("não sei") is None
@@ -379,6 +379,51 @@ def test_o_nome_do_titulo_vai_com_o_acento(titulo, anuncio, certo):
     assert asv.com_os_acentos(titulo, anuncio) == certo
 
 
+@pytest.mark.parametrize("titulo, anuncio, certo", [
+    # 26/12/2026: "#piscinaesinfatil" numa piscina, com a certa já no título; e "#diadasmaes" em dezembro.
+    ("Piscina Inflável Infantil com Cobertura 🌊 #piscina #piscinainfantil #piscinaesinfatil #verao", "Piscina Cogumelo 45L",
+     "Piscina Inflável Infantil com Cobertura 🌊 #piscina #piscinainfantil #verao"),
+    ("Biquíni Cortininha com Bojo 👙 #biquini #diadasmaes #praia #halloween", "", "Biquíni Cortininha com Bojo 👙 #biquini #praia"),
+    ("Ventilador Dobrável com Controle 🌬️ #ventiladordobravle #casa", "", "Ventilador Dobrável com Controle 🌬️ #ventiladordobravel #casa"),
+    # A de uma data perto fica, e a do produto que é dela também.
+    ("Taça de Cristal 🥂 #anonovo #reveillon #volta", "", "Taça de Cristal 🥂 #anonovo #reveillon #volta"),
+    ("Fantasia de Coelho 🐰 #pascoa #fantasia", "Fantasia Infantil Coelho da Páscoa", "Fantasia de Coelho 🐰 #pascoa #fantasia"),
+    # O plural, o feminino, a palavra de ligação e a outra palavra parecida não são erro.
+    ("Sapato e Tênis Feminino 👟 #sapatenis #tenisfeminina #sapatosfemininos #sapatosdetenis #modafeminina", "",
+     "Sapato e Tênis Feminino 👟 #sapatenis #tenisfeminina #sapatosfemininos #sapatosdetenis #modafeminina"),
+    ("Copo 500ml #copo500ml #natalia #naturalidade", "", "Copo 500ml #copo500ml #natalia #naturalidade"), ("", "", "")])
+def test_a_hashtag_errada_ou_de_uma_data_longe_nao_vai_no_titulo(titulo, anuncio, certo):
+    assert asv.com_as_hashtags_certas(titulo, anuncio, datetime(2026, 12, 26, 12, 0)) == certo
+
+
+def test_o_titulo_da_ia_passa_pela_conferencia_das_hashtags(monkeypatch):
+    async def analisar(arquivo, pedido):
+        assert '"mostra"' in pedido
+        return ('{"titulo": "Ventilador Dobrável com Controle 🌬️ #ventiladordobravle #casa", "comentario": "Leve já", '
+                '"mostra": "ventilador de pé que\\n dobra ao meio, com controle"}')
+    monkeypatch.setattr(asv.api_gemini, "analisar_video_gemini", analisar)
+    textos = rodar(asv.gerar_textos("v.mp4", "Ventilador Portátil De Mão"))
+    assert textos["titulo"] == "Ventilador Dobrável com Controle 🌬️ #ventiladordobravel #casa"
+    assert textos["mostra"] == "ventilador de pé que dobra ao meio, com controle"
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", asv.PROCESSO_DAS_HASHTAGS) == (
+        "corrigidas", "0 de data longe, 1 escrita(s) errado")
+    assert asv.ler_resposta('{"titulo": "x"}')["mostra"] == "" and len(asv.ler_resposta('{"mostra": "' + "a" * 900 + '"}')["mostra"]) == 200
+
+
+def test_o_comentario_para_colar_sabe_o_que_o_video_mostra(monkeypatch):
+    # 26/12/2026: um ventilador de pé que dobra ganhou "cabe na bolsa", pelo "portátil de mão" do anúncio.
+    import interacoes_shopee_video as interacoes
+    pedidos = []
+
+    async def gerar_proprio(produto="", titulo="", anteriores=(), **mais):
+        pedidos.append(mais)
+        return "Dobra e guarda em qualquer canto!"
+    monkeypatch.setattr(interacoes, "gerar_proprio", gerar_proprio)
+    rodar(asv.comentario_curto("Ventilador Portátil De Mão", "Ventilador", mostra="ventilador de pé que dobra ao meio"))
+    rodar(asv.comentario_curto("Ventilador Portátil De Mão", "Ventilador"))
+    assert pedidos == [{"mostra": "ventilador de pé que dobra ao meio"}, {}]
+
+
 def test_o_titulo_que_a_ia_escreve_ja_vem_com_o_acento_e_do_mesmo_tamanho():
     textos = asv.ler_resposta('{"titulo": "Caixa Termica Portatil 🥤 #caixatermica #cooler", "comentario": "Leve já"}')
     assert textos["titulo"] == "Caixa Térmica Portátil 🥤 #caixatermica #cooler"
@@ -413,7 +458,7 @@ def test_na_hora_o_comentario_e_escrito_junto_com_a_edicao(monkeypatch):
         anuncios.append(anuncio)
         return dict(TEXTOS)
 
-    async def comentario_curto(produto, titulo, cupom="", com_minimo=None):
+    async def comentario_curto(produto, titulo, cupom="", com_minimo=None, mostra=""):
         ordem.append("comentário")
         escrito.set()
         return "Esse vale a pena!"

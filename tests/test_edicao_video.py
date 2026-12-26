@@ -5905,7 +5905,7 @@ def test_o_que_vai_ao_ar_tira_as_setinhas_sob_o_criador_e_o_registro_conta(monke
     folga, espera = edicao_video.FOLGA_NO_TEMPO_DO_CRIADOR, edicao_video.ESPERA_DEPOIS_DO_CRIADOR
     assert pedidos[-1] == ([(2.0 - folga, 9.0 + espera)], [])
     registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_SOB_O_CRIADOR, "2000-01-01 00:00:00")
-    assert [(r[2], r[3]) for r in registro] == [("as setinhas sumiram", "setinhas: 1 trecho(s), 8 s")]
+    assert [(r[2], r[3]) for r in registro] == [("as setinhas sumiram", "setinhas: 1 trecho(s), 8 s; na seta: 12-88% x 54-62%")]
     # Sem nada do criador no lugar delas, nada é anotado.
     _textos_da_tela(monkeypatch, dict(base, por_cima=[FRASE_NO_COMECO]))
     edicao_video.editar_para_postar("v.mp4", _foto_jpg(), destino, "Creme")
@@ -5919,6 +5919,51 @@ def test_o_que_vai_ao_ar_tira_as_setinhas_sob_o_criador_e_o_registro_conta(monke
     assert pedidos[-1] == ([], [(4.0 - folga, 6.0 + espera)])
     registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_SOB_O_CRIADOR, "2000-01-01 00:00:00")
     assert (registro[-1][2], registro[-1][3]) == ("a moldura sumiu", "moldura: 1 trecho(s)")
+
+
+def test_a_seta_so_some_o_video_inteiro_se_o_criador_colou_mesmo_algo_ali(monkeypatch, tmp_path):
+    # 26/12/2026: a piscina foi sem a seta os 11 s inteiros, com o texto do criador só no alto. Antes de sumir por boa parte do vídeo,
+    # o lugar dela é conferido nos quadros.
+    import json
+
+    import registro_processos as rp
+    editar = edicao_video.editar
+    _versoes_de_mentira(monkeypatch)
+    monkeypatch.setattr(edicao_video, "editar", editar)
+    pedidos, vistos, respostas = [], [], [[False], [True], None]
+    monkeypatch.setattr(edicao_video.videos, "com_foto_e_miniatura", lambda *args, **opcoes: pedidos.append(opcoes["sem_seta"]) or "")
+    monkeypatch.setattr(edicao_video, "_quadros_do_momento", lambda video, inicio, fim, caixa: vistos.append((inicio, fim, caixa)) or b"f")
+
+    def responder(pedido, imagens):
+        assert "seta nossa" in pedido and len(imagens) == 1
+        resposta = respostas.pop(0)
+        return json.dumps({"cobre": resposta}) if resposta is not None else ""
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", responder)
+    monkeypatch.setattr(edicao_video, "_conferir_o_alto_ao_lado", lambda *a, **k: None)
+    monkeypatch.setattr(edicao_video, "letras_da_foto", lambda foto: edicao_video.SEM_RESPOSTA_DAS_LETRAS)
+    base = {"nome": "Piscina", "vantagem": "Com cobertura", "chamada": "Garanta a sua", "lugares": ["alto_esquerda"],
+            "canto_ocupado": False, "outro_canto_ocupado": False}
+    o_video_todo = (5.0, 95.0, 10.0, 90.0, 0.0, 12.0)
+    _textos_da_tela(monkeypatch, dict(base, por_cima=[o_video_todo]))
+    destino, sumida = str(tmp_path / "rascunho.mp4"), [(0.0, 13.0)]
+    for esperado in ([], sumida, sumida):
+        anotado = {}
+        assert edicao_video.editar_para_postar("v.mp4", _foto_jpg(), destino, "Piscina", anotar=anotado)[0] == ""
+        assert pedidos[-1] == esperado and vistos[-1] == (0.0, 12.0, edicao_video.CAIXA_DAS_SETINHAS)
+        # O Editar ✏️ do rascunho refaz com a mesma resposta.
+        assert anotado["refazer"]["escolhas"].get(edicao_video.SETA_LIVRE) == (True if esperado == [] else None)
+    registro = [(r[2], r[3]) for r in rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_SETA, "2000-01-01 00:00:00")]
+    onde = "5-95% x 10-90%"
+    assert registro == [("livre", onde), ("ocupado", onde), (edicao_video.ALTO_SEM_RESPOSTA, f"{edicao_video.ALTO_SEM_A_IA}: {onde}")]
+    # A que some por pouco tempo segue a regra de sempre, sem gastar a pergunta.
+    _textos_da_tela(monkeypatch, dict(base, por_cima=[FRASE_SOBRE_AS_SETINHAS[:4] + (2.0, 4.0)]))
+    assert edicao_video.editar_para_postar("v.mp4", _foto_jpg(), destino, "Piscina")[0] == "" and len(vistos) == 3
+    assert pedidos[-1] and edicao_video.escolhas_certas({edicao_video.SETA_LIVRE: "sim"}) == edicao_video.escolhas_certas({})
+    # No corpo que o Claude editou, o lugar dela já ficou livre.
+    _textos_da_tela(monkeypatch, dict(base, por_cima=[o_video_todo]))
+    monkeypatch.setattr(edicao_video, "_canto_no_corpo", lambda corpo, escolhas: edicao_video.MINIATURA_A_DIREITA)
+    assert edicao_video.editar_para_postar("v.mp4", _foto_jpg(), destino, "Piscina", corpo_da_skill="corpo.mp4")[0] == ""
+    assert pedidos[-1] == [] and len(vistos) == 3
 
 
 # O texto que a criadora escreveu na altura da nossa legenda da fala, nos últimos segundos do vídeo: o "Corre pro
