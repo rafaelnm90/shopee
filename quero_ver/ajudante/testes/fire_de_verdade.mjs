@@ -27,14 +27,21 @@ const rodar = (pedido, aoDizer = () => {}) => new Promise((pronto, falhou) => {
   programa.on("close", (codigo) => (codigo ? falhou(new Error(erro || `saiu com ${codigo}`)) : pronto(escrito.trim())));
 });
 
+/** O que a TV anotou da pergunta: serve quando ela não aparece. */
+const daPergunta = () => tv.shell("logcat -d -t 4000").split("\n").filter((l) => /AdbDebugging|UsbDebugging|adbd/.test(l)).slice(-30).join("\n");
+
 /** Responde à pergunta da depuração, na tela da TV, com a caixa de lembrar deste celular marcada. */
 async function aceitar() {
-  await esperar(2000);
+  const SIM = /^(OK|Allow)$/i;
+  await tv.achar(SIM, 40).catch((erro) => {
+    dizer("na tela da TV:", tv.escrito());
+    throw new Error(`${erro.message}\n${daPergunta()}`);
+  });
   dizer("na tela da TV:", tv.escrito());
   tv.foto("a TV pergunta");
   const caixa = tv.tela().find((no) => no.classe === "CheckBox");
   if (caixa && !caixa.marcado) await tv.tocarEm(caixa);
-  await tv.tocar(/^(OK|Allow)$/i, 20);
+  await tv.tocar(SIM, 20);
 }
 
 const olhar = async () => {
@@ -47,7 +54,11 @@ const tocar = async (pedido) => {
   await esperar(5000);
 };
 
-dizer("Android", tv.shell("getprop ro.build.version.release"), "| pergunta antes de aceitar:", tv.shell("getprop ro.adb.secure") || "0");
+// Sem a depuração pela rede, que nas Fire TV é a única, o Android 11 fecha a pergunta por não ver um cabo USB.
+tv.adb("tcpip", "5555");
+await esperar(3000);
+tv.adb("wait-for-device");
+dizer("Android", tv.shell("getprop ro.build.version.release"), "| pergunta antes de aceitar:", tv.shell("getprop ro.adb.secure") || "0", "| pela rede:", tv.shell("getprop service.adb.tcp.port") || "não");
 tv.adb("install", "-r", "tocador.apk");
 let perguntou;
 dizer(await rodar("ligar", (dito) => (perguntou ||= /^na TV:/m.test(dito) && aceitar().catch((erro) => dizer("não aceitei:", erro.message)))));
