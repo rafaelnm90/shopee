@@ -183,8 +183,12 @@ Antes de responder, analise com rigor o vídeo e o texto que você gerou contra 
 da Shopee Vídeo abaixo. Se algo violar uma diretriz, responda "violacao": true e diga em \
 "motivo", em uma frase curta, qual regra. Se não, "violacao": false e "motivo": "".
 
-"feito_por_ia": true só se o vídeo for claramente gerado por IA (imagens geradas por IA, \
-avatar ou apresentador artificial, voz sintética narrando). Vídeo filmado de verdade, mesmo \
+"feito_por_ia": true se a imagem do vídeo foi gerada por IA (a cena inteira, o produto ou a pessoa, \
+avatar ou apresentador artificial) ou se a voz que narra é sintética. Muito vídeo de produto gerado \
+por IA parece filmado: antes de responder, procure nele um destes sinais: peças a mais (a pessoa calça \
+o par do tênis e segura um terceiro na mão), mão com dedos errados ou que atravessa o produto, letra ou \
+marca que embaralha ou muda de um corte para o outro, objeto que surge, some ou se deforma, parte do \
+produto que muda no meio do movimento. Visto um deles, true. Vídeo filmado de verdade, mesmo \
 com cortes, filtros, legendas, música ou imagens do anúncio, é false; na dúvida, false. Julgue \
 só o vídeo, nunca o nome do produto: produto artificial (planta, flor ou cabelo artificial) num \
 vídeo filmado não é conteúdo gerado por IA. Quando for true, diga em "sinal_ia", em uma frase \
