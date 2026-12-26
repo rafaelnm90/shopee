@@ -370,6 +370,16 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    "seguinte" virava o "de antes"; com a outra aba aberta, cada aula da lista contava como um link do texto; e uma aba da aula também.
    **Regra:** antes de levar uma leitura nova ao celular, rodá-la em todas as telas guardadas daquele site e conferir a tabela linha por
    linha; o teste escrito por mim só tem o que eu lembrei de pôr nele.
+59. **A página que já abre descida (25/12, 23h51).** A aula com um PDF e sem vídeo abriu com o nome dela no alto da tela e o módulo
+   escondido em cima, e o robô, que confere os dois, esperou 40 s e disse que a página não chegou. **Regra:** antes de dizer que uma
+   página não chegou, ver se ela está na frente com o alto para cima e subir até o nome, só enquanto ele não aparece (puxar a página já
+   no alto a recarrega).
+60. **O Baixar que é só um texto, e a bolha que passa por cima (25/12, 23h40).** O cartão do anexo não tem botão na leitura da tela: o
+   Baixar é um texto dentro de um cartão com o nome do arquivo e o tamanho, e o toque no meio dele vale. A bolha da conversa com o
+   suporte fica sempre no mesmo lugar da tela e, conforme a rolagem, cai em cima dele. **Regra:** achar o cartão pelo nome do arquivo,
+   nunca tocar com a bolha por cima e tentar de novo na tela seguinte.
+61. **A ligação que cai no meio de uma leitura longa (25/12, 23h45).** A queda da leitura da tela na 1ª das seis listas encerrou o
+   explorar inteiro. **Regra:** o que só lê ou abre uma página é feito de novo, do começo, 30 s depois, uma vez; a gravação, nunca.
 
 ## O que deu certo e vale repetir
 

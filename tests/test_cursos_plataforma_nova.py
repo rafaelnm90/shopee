@@ -1957,6 +1957,133 @@ def test_o_documento_sem_o_pdf_no_celular_nao_e_guardado_e_vai_aos_casos(bm, mon
     assert casos == ["o documento não apareceu no celular"] and not os.listdir(aulas)
 
 
+class PaginaComAnexos(DocumentoNaTela):
+    """
+    A página da videoaula com os anexos, como a do Motorola de 25/12/2026, às 23h39 (o caso do explorar), com nomes inventados: um
+    cartão por arquivo, com o nome, o tamanho e o Baixar, que é só um texto, sem o toque na leitura da tela.
+    """
+    BAIXADO, DE_ANTES = "/sdcard/Download/Guia da aula.pdf", "/sdcard/Download/nenhum.pdf"
+    ARQUIVOS = [("Guia da aula.pdf", "106 KB"), ("Modelos prontos.zip", "31,5 MB")]
+    BOLHA = (879, 2250, 1039, 2394)         # a da conversa com o suporte, sempre no mesmo lugar da tela
+    TOQUE = (943, 2095)
+
+    def dump_hierarchy(self):
+        if self.janela or self.abrir_com or self.branca:
+            return super().dump_hierarchy()
+        y = ALTO - self.rolagem
+        nos = [PAGINA, BARRA, _no("View", (0, y + 189, 1080, y + 798), rid="detail-cover-box"),
+               _no("TextView", (42, y + 963, 1000, y + 1018), "Módulo um • Conteúdo 3"),
+               _no("TextView", (42, y + 1015, 1000, y + 1102), "Aula com anexo"),
+               _no("Button", (42, y + 1236, 333, y + 1344), "Concluir", clicavel=True),
+               _no("TextView", (42, y + 1440, 1039, y + 1516), "Anexos")]
+        for vez, (nome, tamanho) in enumerate(self.ARQUIVOS):
+            c = y + 1698 + 290 * vez
+            nos += [_no("View", (42, c, 1039, c + 260)), _no("View", (84, c + 45, 191, c + 152)),
+                    _no("TextView", (210, c + 45, 745, c + 152), nome), _no("TextView", (262, c + 173, 364, c + 213), tamanho),
+                    _no("TextView", (892, c + 108, 994, c + 152), "Baixar")]
+        nos += [_no("Button", self.BOLHA, "Abrir conversa", clicavel=True),
+                _no("Button", (42, y + 2500, 1039, y + 2590), "Próximo conteúdo", clicavel=True)]
+        return _xml([no for no in nos if no[1][3] > ALTO and no[1][1] < PE])
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        assert self.toques == [self.TOQUE], "só o Baixar do que pode vir, uma vez, e nunca a bolha"
+        self.baixado = self.abrir_com = True
+
+
+def test_os_anexos_da_aula_sao_achados_pelo_cartao_de_cada_arquivo():
+    site = PaginaComAnexos()
+    # O 2º cartão, cortado no pé da tela, ainda sem o tamanho; com a página descida, inteiro.
+    assert nova.anexos_na_tela(site.dump_hierarchy()) == [("Guia da aula.pdf", True, (943, 2095), "Guia da aula.pdf (106 KB)"),
+                                                          ("Modelos prontos.zip", False, (943, 2385), "Modelos prontos.zip")]
+    site.rolagem = 300
+    assert nova.anexos_na_tela(site.dump_hierarchy())[1] == ("Modelos prontos.zip", False, (943, 2085), "Modelos prontos.zip (31,5 MB)")
+    # O Baixar sem o nome de um arquivo no mesmo cartão (o do leitor, o do aviso do app) nunca é anexo.
+    assert nova.anexos_na_tela(DocumentoNaTela().dump_hierarchy()) == []
+    solto = _xml([PAGINA, BARRA, _no("TextView", (892, 900, 994, 944), "Baixar"), _no("TextView", (42, 2000, 700, 2050), "Guia.pdf")])
+    assert nova.anexos_na_tela(solto) == []
+
+
+def test_o_anexo_da_aula_vem_inteiro_com_os_links_dele_e_o_compactado_so_e_anotado(bm, monkeypatch, tmp_path):
+    # Regra do Rafael (25/12/2026, às 17h11): "Vc tem q ver tudo". A aula 34 do curso 26 manda baixar um PDF que ficava só escrito.
+    import json
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
+    monkeypatch.setattr(cursos_robo, "links_do_documento",
+                        lambda caminho: ["https://exemplo.com/guia", "http://d/quebrado"] if caminho.endswith("documento_1.pdf") else [])
+    abertos = []
+    monkeypatch.setattr(cursos_robo, "_abrir_os_links", lambda d, pasta, links, *a, **k: (abertos.extend(links) or [], ""))
+    site = PaginaComAnexos()
+    pasta, info = nova.guardar_o_texto_do_video(site, 26, 3, "Aula com anexo", lambda s: None)
+    assert site.toques == [site.TOQUE] and site.voltas == 1 and site.apagados == [site.BAIXADO]
+    assert open(os.path.join(pasta, "documento_1.pdf"), "rb").read().startswith(b"%PDF")
+    texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
+    assert "\nAnexos da aula:\n- Guia da aula.pdf (106 KB): documento_1.pdf\n" in texto
+    assert f"- Modelos prontos.zip (31,5 MB): {nova.SO_ANOTADO}\n" in texto
+    assert [endereco for _texto, endereco in abertos] == ["https://exemplo.com/guia"]
+    guardado = json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))
+    assert guardado["anexos"] == 2 and guardado["anexos_sem_vir"] == 1 and guardado["documento"]["nome"] == "documento_1.pdf"
+    assert nova.anexos_em_palavras(info) == "2 anexo(s) (1 sem vir); " and nova.anexos_em_palavras({"anexos": 0}) == ""
+
+
+def test_o_anexo_que_nao_vem_fica_com_o_porque_e_nao_perde_a_pagina(bm, monkeypatch, tmp_path):
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
+    site = PaginaComAnexos()
+    site.click = lambda x, y: site.toques.append((x, y))   # o toque que não baixa nada
+    pasta, info = nova.guardar_o_texto_do_video(site, 26, 3, "Aula com anexo", lambda s: None)
+    assert site.toques == [site.TOQUE] and site.voltas == 0 and info["anexos_sem_vir"] == 2 and "documento" not in info
+    texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
+    assert "- Guia da aula.pdf (106 KB): o documento não apareceu no celular\n" in texto
+
+
+def test_o_anexo_embaixo_da_bolha_da_conversa_e_baixado_na_tela_seguinte(bm, monkeypatch, tmp_path):
+    # A bolha do suporte fica sempre no mesmo lugar da tela: o Baixar embaixo dela espera a página rolar, e o toque nunca cai na bolha.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
+    site = PaginaComAnexos()
+    site.BOLHA = (879, 2000, 1039, 2160)
+
+    def rolar(d, pausa, xml=None, **outros):
+        site.rolagem += 700
+        site.TOQUE = (943, 2095 - 700)
+    monkeypatch.setattr(nova, "_rolar", rolar)
+    pasta, info = nova.guardar_o_texto_do_video(site, 26, 3, "Aula com anexo", lambda s: None)
+    assert site.toques == [(943, 1395)] and info["anexos_sem_vir"] == 1 and os.path.exists(os.path.join(pasta, "documento_1.pdf"))
+    # Com a bolha por cima até o fim da página, ele fica anotado como não tocado.
+    site = PaginaComAnexos()
+    site.BOLHA = (879, 270, 1039, 2394)
+    monkeypatch.setattr(nova, "_rolar", lambda d, pausa, xml=None, **outros: None)
+    pasta, info = nova.guardar_o_texto_do_video(site, 26, 3, "Aula com anexo", lambda s: None)
+    assert site.toques == [] and nova.BAIXAR_NAO_TOCADO in open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
+
+
+def test_a_ligacao_que_cai_no_meio_da_leitura_nao_encerra_o_explorar(bm, monkeypatch):
+    # 25/12/2026, às 23h45: a queda (RemoteDisconnected) na lista de um curso deixou as outras cinco sem ler.
+    import http.client
+    chamadas, esperas = [], []
+
+    def passo(d, partes, pausa):
+        chamadas.append(partes)
+        if len(chamadas) in quedas:
+            raise http.client.RemoteDisconnected("caiu")
+        return True, "lida"
+    monkeypatch.setattr(nova, "passo_no_explorar", passo)
+    quedas = {1}
+    assert cursos_robo._passo_do_curso(None, ["nova", "lista", "27"], esperas.append) == (True, "lida")
+    assert chamadas == [["lista", "27"]] * 2 and esperas == [cursos_robo.ESPERA_DA_RELIGACAO]
+    # A 2ª queda é de verdade, a gravação nunca é refeita daqui, e o erro do código não é uma queda.
+    chamadas.clear()
+    quedas = {1, 2}
+    with pytest.raises(http.client.RemoteDisconnected):
+        cursos_robo._passo_do_curso(None, ["nova", "lista", "27"], esperas.append)
+    chamadas.clear()
+    with pytest.raises(http.client.RemoteDisconnected):
+        cursos_robo._passo_do_curso(None, ["nova", "gravar", "27", "1"], esperas.append)
+    assert len(chamadas) == 1
+    vezes = []
+    with pytest.raises(ValueError):
+        cursos_robo.com_a_ligacao_de_volta(lambda: vezes.append(1) or int("x"), esperas.append)
+    assert vezes == [1]
+
+
 def test_o_player_do_video_em_pe_sem_a_barra_do_chrome_e_reconhecido_pelo_tempo():
     # 19/12/2026, às 16:22: no canal de vídeos, o Assista levou a página ao player do vídeo em pé, sem a barra do
     # Chrome e sem o "Conteúdo N" à vista, e a espera do player não o reconhecia.
@@ -2173,7 +2300,7 @@ def test_o_texto_que_nao_veio_nunca_custa_a_aula(bm, monkeypatch, tmp_path):
     aula = cursos_robo.lista_do_curso(21)[0]
     abertas = []
 
-    def leitura(d, pasta, pausa):
+    def leitura(d, pasta, pausa, anexos):
         site.aberta = (0, 1)
         raise RuntimeError("quebrou")
 

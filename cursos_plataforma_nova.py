@@ -2128,7 +2128,8 @@ def _pagina_no_explorar(d, numero, indice, pausa):
         return False, f"a aula {indice} do curso {numero} não abriu ({porque})"
     _pasta, info = guardar_o_texto_do_video(d, numero, indice, lista[indice - 1].get("nome"), pausa, guardar_sempre=True)
     return True, (f"página da aula {indice} do curso {numero} guardada: {info['linhas']} linha(s), {info['links']} link(s), "
-                  f"{info['links_abertos']} aberto(s), {info['comentarios']} de {info['comentarios_na_conta']} comentário(s), "
+                  f"{info['links_abertos']} aberto(s), {anexos_em_palavras(info)}{info['comentarios']} de "
+                  f"{info['comentarios_na_conta']} comentário(s), "
                   f"até {info['parou']}; para ler: cursos_robo.yml exportar")
 
 
@@ -2361,6 +2362,109 @@ def _numeros_dos_links(links, abertos):
             "links_sem_endereco": sum(1 for _texto, endereco in links if not endereco)}
 
 
+# --- Os anexos da aula ---
+# Mapa de 25/12/2026, na aula 34 do curso 26: embaixo dos botões da IA da plataforma, o título "Anexos" e um cartão por arquivo, com o
+# nome, o tamanho e o Baixar, que a leitura da tela dá só como um texto. O arquivo vem inteiro à pasta da aula (documento_N), como o
+# e-book, e os links de dentro dele são abertos como os da página (a regra do Rafael: ver tudo de cada aula). O de outro tipo, como o
+# compactado, fica só anotado no texto.txt.
+ROTULO_DO_BAIXAR = "Baixar"
+ARQUIVO_ANEXO = re.compile(r".+\.[a-z][a-z0-9]{1,4}", re.I)
+ANEXO_QUE_VEM = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g|webp)", re.I)
+TAMANHO_DO_ANEXO = re.compile(r"[\d.,]+\s*[KMG]?B", re.I)
+ALTURA_DO_CARTAO = 500              # px: em volta do Baixar, o nó mais alto que isso já não é o cartão de um arquivo
+SO_ANOTADO = "só anotado (este tipo de arquivo não vem)"
+BAIXAR_NAO_TOCADO = "o Baixar não foi tocado"
+
+
+def anexos_na_tela(xml):
+    """
+    Os anexos à vista, [(o nome do arquivo, ele vem à pasta da aula?, o centro do Baixar, "nome (tamanho)")]: o cartão de cada um é o menor
+    nó em volta do Baixar que tem o nome de um arquivo. O cartão cortado no pé da tela vem sem o tamanho.
+    """
+    nos, achados = _nos_da_pagina(xml), []
+    for baixar in nos:
+        if " ".join(baixar["texto"].split()) != ROTULO_DO_BAIXAR:
+            continue
+        ponto = _centro(baixar["caixa"])
+        cartoes = [no["caixa"] for no in nos if _dentro(ponto, no["caixa"]) and no["caixa"][3] - no["caixa"][1] <= ALTURA_DO_CARTAO]
+        for caixa in sorted(cartoes, key=lambda c: (c[2] - c[0]) * (c[3] - c[1])):
+            textos = [" ".join(no["texto"].split()) for no in nos if _dentro(_centro(no["caixa"]), caixa)]
+            nome = next((texto for texto in textos if ARQUIVO_ANEXO.fullmatch(texto)), None)
+            if nome:
+                tamanho = next((f" ({texto})" for texto in textos if TAMANHO_DO_ANEXO.fullmatch(texto)), "")
+                achados.append((nome, bool(ANEXO_QUE_VEM.fullmatch(nome)), ponto, nome + tamanho))
+                break
+    return achados
+
+
+def trazer_os_anexos(d, xml, pasta, vistos, pausa, achar, tocar, na_aula, primeiro=1):
+    """
+    Cada anexo à vista, pelo botão dele, trazido à pasta da aula (documento_N) e tirado do celular, com a página da aula de volta na
+    frente. vistos: {o nome do arquivo: {"texto", "nome", "bytes", "problema"}}, na ordem da página; o que não foi tocado (a bolha da
+    conversa por cima dele) é tentado de novo na tela seguinte. achar(xml): [(o nome do arquivo, ele vem?, o centro do botão, o texto com o
+    tamanho)]; tocar(d, xml, ponto) e na_aula(xml): os do site. primeiro: o número do 1º documento_N (na página do e-book, o documento_1 é
+    o próprio livro).
+    """
+    tentados = set()
+    while True:
+        a_vista = achar(xml)
+        for arquivo, _vem, _ponto, texto in a_vista:
+            if len(texto) > len(vistos.get(arquivo, {}).get("texto", texto)):
+                vistos[arquivo]["texto"] = texto
+        falta = next((item for item in a_vista if item[0] not in tentados
+                      and (item[0] not in vistos or vistos[item[0]]["problema"] == BAIXAR_NAO_TOCADO)), None)
+        if not falta:
+            return
+        arquivo, vem, ponto, texto = falta
+        tentados.add(arquivo)
+        anexo = vistos.setdefault(arquivo, {"texto": texto, "nome": "", "bytes": 0, "problema": BAIXAR_NAO_TOCADO})
+        if not vem:
+            anexo["problema"] = SO_ANOTADO
+            continue
+        cursos_robo.marcar_antes_de_baixar(d)
+        if not tocar(d, xml, ponto):
+            continue
+        _baixar_de_novo_se_pedir(d, pausa)
+        nome, tamanho, porque = cursos_robo.trazer_o_baixado(d, pasta, primeiro + list(vistos).index(arquivo), pausa)
+        anexo.update(nome=nome or "", bytes=tamanho, problema=porque)
+        _voltar_ao_documento(d, pausa, lambda tela: bool(achar(tela)) or na_aula(tela))
+        xml = d.dump_hierarchy()
+
+
+def nomes_dos_trazidos(anexos):
+    """Os documento_N dos anexos que vieram à pasta da aula."""
+    return [anexo["nome"] for anexo in anexos if anexo["nome"]]
+
+
+def links_dos_documentos(pasta, nomes, links):
+    """Os links de dentro dos documentos trazidos à pasta (nomes), só os de site e os que a página ainda não tem: [(texto, endereço)]."""
+    import os
+    ja, novos = {endereco for _texto, endereco in links}, []
+    for nome in nomes:
+        for endereco in cursos_robo.links_do_documento(os.path.join(pasta, nome)):
+            if cursos_robo.endereco_de_site(endereco) and endereco not in ja:
+                ja.add(endereco)
+                novos.append((f"{cursos_robo.ROTULO_DO_LINK_DO_DOCUMENTO} {len(novos) + 1}", endereco))
+    return novos
+
+
+def numeros_dos_anexos(anexos):
+    """Os anexos em números, para o aula.json: quantos, quantos não vieram e o 1º que veio, no lugar do documento da aula."""
+    trazido = next((anexo for anexo in anexos if anexo["nome"]), None)
+    numeros = {"anexos": len(anexos), "anexos_sem_vir": len(anexos) - len(nomes_dos_trazidos(anexos))}
+    if trazido:
+        numeros["documento"] = {"nome": trazido["nome"], "bytes": trazido["bytes"], "aberto": ""}
+    return numeros
+
+
+def anexos_em_palavras(info):
+    """Os anexos do aula.json para o registro e o log, com o "; " do fim; "" sem nenhum."""
+    if not info.get("anexos"):
+        return ""
+    sem_vir = f" ({info['anexos_sem_vir']} sem vir)" if info["anexos_sem_vir"] else ""
+    return f"{info['anexos']} anexo(s){sem_vir}; "
+
+
 def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None, vigiar=None):
     """
     A publicação `indice` do curso novo aberta (ir_para_a_aula) e guardada na pasta das aulas, como as aulas sem vídeo:
@@ -2378,8 +2482,10 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None, vigiar=None)
         return None, {"problema": f"a aula não abriu ({porque})"}
     momento = cursos_robo._agora(agora)
     pasta = _pasta_da_aula(numero, indice, momento)
+    anexos = []
     try:
-        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa)
+        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa, anexos)
+        links += links_dos_documentos(pasta, nomes_dos_trazidos(anexos), links)
         abertos, porque = _abrir_os_links_da_aula(d, pasta, links if textos else [], pausa, vigiar, numero, indice, momento)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
@@ -2387,10 +2493,10 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None, vigiar=None)
     if not textos or porque:
         shutil.rmtree(pasta, ignore_errors=True)
         return None, {"problema": porque or SEM_O_TEXTO}
-    _escrever_o_texto(pasta, textos, links, abertos)
+    _escrever_o_texto(pasta, textos, links, abertos, anexos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos),
-            **_numeros_dos_links(links, abertos), **comentarios_lidos(textos)}
+            **_numeros_dos_links(links, abertos), **numeros_dos_anexos(anexos), **comentarios_lidos(textos)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
@@ -2429,25 +2535,27 @@ def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, gu
     import time
     pausa = pausa or time.sleep
     momento = cursos_robo._agora(agora)
-    pasta = _pasta_da_aula(numero, indice, momento)
+    pasta, anexos = _pasta_da_aula(numero, indice, momento), []
     try:
-        textos, links, telas, parou = _ler_a_pagina(d, pasta, pausa)
+        textos, links, telas, parou = _ler_a_pagina(d, pasta, pausa, anexos)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
     da_pagina, textos = textos, texto_embaixo_do_video(textos, nome)
     lido = {"telas": telas, "lidas": len(da_pagina), "parou": parou}
     comentarios = comentarios_lidos(textos)
-    sem_texto = sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links and not comentarios["comentarios"]
+    links += links_dos_documentos(pasta, nomes_dos_trazidos(anexos), links)
+    sem_texto = (sum(len(linha) for linha in textos) < LETRAS_DO_TEXTO and not links and not anexos
+                 and not comentarios["comentarios"])
     if sem_texto and not guardar_sempre:
         shutil.rmtree(pasta, ignore_errors=True)
         return None, lido
     textos = da_pagina if sem_texto else textos
     abertos, _porque = _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento)
-    _escrever_o_texto(pasta, textos, links, abertos)
+    _escrever_o_texto(pasta, textos, links, abertos, anexos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "problema": "", "sem_texto": sem_texto, "linhas": len(textos),
-            **_numeros_dos_links(links, abertos), **comentarios, **lido}
+            **_numeros_dos_links(links, abertos), **numeros_dos_anexos(anexos), **comentarios, **lido}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info
@@ -2468,7 +2576,8 @@ def _texto_do_video_antes_do_play(d, numero, indice, aula, pausa, vigiar=None):
             lidos = f" ({info['links_abertos']} aberto(s), {info['links_ja_lidos']} já lido(s))" if info["links"] else ""
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada",
                                          f"{qual}: {info['linhas']} linha(s) e {info['links']} link(s) embaixo do vídeo"
-                                         f"{lidos}; {info['comentarios']} de {info['comentarios_na_conta']} comentário(s)", ok=True)
+                                         f"{lidos}; {anexos_em_palavras(info)}{info['comentarios']} de "
+                                         f"{info['comentarios_na_conta']} comentário(s)", ok=True)
         else:
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, SEM_TEXTO_EMBAIXO,
                                          f"{qual}: {info['telas']} tela(s), {info['lidas']} linha(s), até "
@@ -2488,15 +2597,16 @@ def _pasta_da_aula(numero, indice, momento):
     return pasta
 
 
-def _ler_a_pagina(d, pasta, pausa):
+def _ler_a_pagina(d, pasta, pausa, anexos=None, primeiro=1):
     """
     A página da aula lida do lugar em que está até a lista dos módulos ou o fim (a rolagem que não muda a tela): uma
     foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links, [(texto, endereço)]: o escrito por extenso e o que só
     tem nome, com o endereço pelo menu do Chrome, com o dedo segurado nele, como na plataforma de antes ("" quando o menu não
-    abre). As respostas e o Ver mais dos comentários são abertos no caminho (botao_dos_comentarios). (textos, links, telas,
-    onde a leitura parou).
+    abre). As respostas e o Ver mais dos comentários são abertos no caminho (botao_dos_comentarios), e os anexos vêm à pasta, na lista
+    `anexos` de quem chama, a partir do documento_`primeiro` (trazer_os_anexos). (textos, links, telas, onde a leitura parou).
     """
     import os
+    vistos = {}
     textos, links, telas, antes, parou, toques = [], [], 0, None, NO_LIMITE_DE_TELAS, 0
     ate_aqui, abriu, tocada, abertos, sem_efeito = [], False, None, 0, 0
     for _ in range(TELAS_DA_PUBLICACAO + TOQUES_NOS_COMENTARIOS):
@@ -2519,6 +2629,7 @@ def _ler_a_pagina(d, pasta, pausa):
             achado = (texto, cursos_robo.endereco_do_link(d, ponto, pausa))
             if achado not in links:
                 links.append(achado)
+        trazer_os_anexos(d, xml, pasta, vistos, pausa, anexos_na_tela, _tocar, aula_na_frente, primeiro)
         # O toque que não muda a tela conta como sem efeito: com TOQUES_SEM_EFEITO, a leitura segue sem abrir mais nada.
         sem_efeito = sem_efeito + 1 if abriu and retrato == tocada else 0 if abriu else sem_efeito
         ponto = botao_dos_comentarios(xml) if abertos < TOQUES_NOS_COMENTARIOS and sem_efeito < TOQUES_SEM_EFEITO else None
@@ -2533,14 +2644,20 @@ def _ler_a_pagina(d, pasta, pausa):
             break
         antes = retrato
         _rolar(d, pausa, xml=xml)
+    if anexos is not None:
+        anexos += vistos.values()
     return textos, links, telas, parou
 
 
-def _escrever_o_texto(pasta, textos, links, abertos=()):
-    """O texto.txt da aula: as linhas na ordem e os links, com o que cada um abriu ou o porquê de não ser aberto."""
+def _escrever_o_texto(pasta, textos, links, abertos=(), anexos=()):
+    """O texto.txt da aula: as linhas na ordem, os anexos e os links, com o que cada um abriu ou o porquê de não ser aberto."""
     import os
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8") as saida:
         saida.write("\n".join(textos) + "\n")
+        if anexos:
+            saida.write("\nAnexos da aula:\n")
+        for anexo in anexos:
+            saida.write(f"- {anexo['texto']}: {anexo['nome'] or anexo['problema']}\n")
         if links:
             saida.write("\nLinks da página (as telas de cada um em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
         for texto, endereco in links:
@@ -2609,17 +2726,17 @@ def abrir_com_na_tela(xml):
                for no in raiz.iter("node"))
 
 
-def _voltar_ao_documento(d, pausa):
+def _voltar_ao_documento(d, pausa, na_pagina=leitor_na_tela):
     """
-    Depois do PDF baixado, a página do documento de volta na frente: a janela "Abrir com" do Android sai pela tecla
-    voltar, sem escolher nada; a "Abrir PDF?" do Chrome é respondida como o Rafael escolheu (P346 2) e a guia do PDF que
-    ele abre sai pela tecla voltar, como na aula sem vídeo de antes. Até VOLTAS_DO_DOCUMENTO voltas. True com o leitor na
-    tela.
+    Depois do PDF baixado, a página do documento (ou a da aula do anexo: na_pagina) de volta na frente: a janela "Abrir com" do
+    Android sai pela tecla voltar, sem escolher nada; a "Abrir PDF?" do Chrome é respondida como o Rafael escolheu (P346 2) e a guia do
+    PDF que ele abre sai pela tecla voltar, como na aula sem vídeo de antes. Até VOLTAS_DO_DOCUMENTO voltas. True com ela na tela.
     """
     for _ in range(VOLTAS_DO_DOCUMENTO):
         pausa(cursos_robo.PASSO_DA_ESPERA)
         xml, frente = d.dump_hierarchy(), cursos_robo.app_da_frente(d)
-        if frente == cursos_robo.PACOTE_DO_CHROME and leitor_na_tela(xml):
+        tampada = abrir_com_na_tela(xml) or cursos_robo.janela_do_abrir_pdf(xml) or cursos_robo.documento_aberto_na_frente(xml)
+        if frente == cursos_robo.PACOTE_DO_CHROME and na_pagina(xml) and not tampada:
             return True
         if frente == cursos_robo.PACOTE_DO_CHROME and cursos_robo.janela_do_abrir_pdf(xml):
             cursos_robo._responder_o_abrir_pdf(d, xml, pausa)
@@ -2627,7 +2744,7 @@ def _voltar_ao_documento(d, pausa):
               or cursos_robo.texto_da_barra(xml) == GUIA_EM_BRANCO
               or (frente and frente != cursos_robo.PACOTE_DO_CHROME)):
             d.press("back")
-    return bool(leitor_na_tela(d.dump_hierarchy()))
+    return bool(na_pagina(d.dump_hierarchy()))
 
 
 def _apagar_as_copias_de_antes(d):
@@ -2719,7 +2836,7 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
     leitor = leitor_na_tela(xml)
     momento = cursos_robo._agora(agora)
     pasta = _pasta_da_aula(numero, indice, momento)
-    copias = []
+    copias, anexos = [], []
     try:
         cursos_robo.marcar_antes_de_baixar(d)
         if not leitor or not _tocar(d, xml, leitor["abrir"]):
@@ -2739,11 +2856,8 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
             cursos_robo.guardar_o_caso(d, DOCUMENTO_NAO_VOLTOU, "plataforma nova", passo="guardar o documento")
             return None, {"problema": DOCUMENTO_NAO_VOLTOU}
         subir_ao_alto(d, pausa)
-        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa)
-        if nome:
-            links += [(f"{cursos_robo.ROTULO_DO_LINK_DO_DOCUMENTO} {vez}", endereco) for vez, endereco in
-                      enumerate(cursos_robo.links_do_documento(os.path.join(pasta, nome)), 1)
-                      if cursos_robo.endereco_de_site(endereco) and endereco not in [end for _texto, end in links]]
+        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa, anexos, primeiro=2)
+        links += links_dos_documentos(pasta, ([nome] if nome else []) + nomes_dos_trazidos(anexos), links)
         abertos, parada = _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
@@ -2751,10 +2865,10 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
     if parada:
         shutil.rmtree(pasta, ignore_errors=True)
         return None, {"problema": parada}
-    _escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos)
+    _escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos, anexos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento),
             "tipo": cursos_robo.SEM_VIDEO, "problema": "", "telas": telas, "linhas": len(textos),
-            **_numeros_dos_links(links, abertos), **comentarios_lidos(textos),
+            **_numeros_dos_links(links, abertos), **numeros_dos_anexos(anexos), **comentarios_lidos(textos),
             # O PDF grande demais para o pacote fica só anotado, como na aula sem vídeo de antes: a aula não volta à
             # fila a cada vez, e o Claude vê o tamanho no registro.
             "documento": ({"nome": nome, "bytes": tamanho, "aberto": ""} if nome
