@@ -12,8 +12,10 @@ tendência dos vídeos da fonte e a dos vídeos com o produto em uso e parado, d
 cifrado com a chave do registro_privado: "python3 vendas.py cifrado" no servidor, que o workflow
 vendas.yml grava no ramo vendas-cifradas.
 """
+import re
 import statistics
 import sys
+import unicodedata
 from datetime import datetime, timedelta
 
 # Os campos do relatório de vendas. A etiqueta (utmContent) e os produtos são o que diz
@@ -342,6 +344,46 @@ def vendidos_pelos_videos(pedidos, desde, ate=None):
             if numero and item.get("tipo") == ORIGEM_DO_VIDEO:
                 vendidos[numero] = vendidos.get(numero, 0) + int(item.get("qtd") or 1)
     return vendidos
+
+
+def _palavras_do_nome(nome):
+    """As palavras do nome de um produto, sem acento, maiúscula, emoji nem pontuação, na ordem dele."""
+    sem_acento = unicodedata.normalize("NFKD", str(nome or "")).encode("ascii", "ignore").decode().lower()
+    return re.findall(r"[a-z0-9]+", sem_acento)
+
+
+# O nome no cartão do vídeo pode vir cortado, e o do relatório é guardado com até 120 letras.
+LETRAS_DO_NOME_CORTADO, PALAVRAS_EM_COMUM, MINIMO_DE_PALAVRAS = 18, 0.8, 4
+
+
+def item_pelo_nome(pedidos, nome, desde):
+    """
+    O número (itemId) do produto que os vídeos do Rafael venderam desde `desde` com esse nome, o do cartão embaixo do vídeo; "" sem
+    nenhum. O nome cortado vale pelo começo, e o escrito um pouco diferente, com quase todas as palavras em comum; entre dois, o que
+    mais vendeu.
+    """
+    procurado = _palavras_do_nome(nome)
+    junto = "".join(procurado)
+    if not junto:
+        return ""
+    vendidos = vendidos_pelos_videos(pedidos, desde)
+    nomes = {}
+    for pedido in pedidos.values():
+        for item in pedido.get("itens") or []:
+            if str(item.get("id") or "") in vendidos and item.get("nome"):
+                nomes.setdefault(str(item["id"]), set()).add(str(item["nome"]))
+    achados = []
+    for ident, dele in nomes.items():
+        for outro in map(_palavras_do_nome, dele):
+            letras = "".join(outro)
+            if letras == junto:
+                achados.append((3, vendidos[ident], ident))
+            elif min(len(letras), len(junto)) >= LETRAS_DO_NOME_CORTADO and (letras.startswith(junto) or junto.startswith(letras)):
+                achados.append((2, vendidos[ident], ident))
+            elif min(len(set(outro)), len(set(procurado))) >= MINIMO_DE_PALAVRAS and (
+                    len(set(outro) & set(procurado)) >= PALAVRAS_EM_COMUM * max(len(set(outro)), len(set(procurado)))):
+                achados.append((1, vendidos[ident], ident))
+    return max(achados, default=(0, 0, ""))[2]
 
 
 def _semana_de(data):

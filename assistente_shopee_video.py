@@ -703,6 +703,15 @@ def para_achar_na_grade(agora=None):
                            "ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC", (desde,)).fetchall()
 
 
+def item_da_capa(marca):
+    """O produto (itemId) do vídeo mandado ao Rafael com essa capa (a marca dela), o mais novo; "" sem ele."""
+    with db.conexao() as con:
+        _criar_tabela(con)
+        linhas = con.execute("SELECT capa, item FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(amigo, '') = '' "
+                             "AND COALESCE(capa, '') != '' AND COALESCE(item, '') != '' ORDER BY enviado_em DESC").fetchall()
+    return next((item for capa, item in linhas if visualizacoes.diferenca(capa, marca) <= visualizacoes.MARCA_PARECIDA), "")
+
+
 def sem_postei(desde=""):
     """
     [(id_unico, chave do botão, enviado_em, item)] dos vídeos mandados ao Rafael de desde em diante que ele não marcou com o
