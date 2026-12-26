@@ -691,9 +691,10 @@ Regras:
 - Só fatos que estão abaixo. Nunca invente nada (marca, autorização, que o vídeo é original) que não esteja aqui.
 - Use o espaço para os fatos que mostram que o vídeo cumpre a regra da punição: o que o vídeo mostra, as peças, a cor e o material do \
 produto, o produto anexado e para que ele serve.
-- Com a comparação do vídeo com a foto do anúncio, comece pelo segundo em que o produto aparece de perto, quando ele estiver nela ("Aos \
-8 s, de perto: ..."), e diga os detalhes iguais, um por um: são eles que mostram que o produto anexado é o do vídeo. O que a comparação \
-diz que não bate fica fora do texto, e então ele não diz que o produto é idêntico nem o mesmo em tudo.
+- Com a comparação do vídeo com a foto do anúncio, comece pelo segundo em que o produto aparece de perto, quando ele estiver nela, diga \
+os detalhes iguais, um por um, e que eles são os da foto do anúncio, como "Aos 8 s, de perto: recortes cinza, etiqueta rosa e sola branca \
+com frisos, como na foto do anúncio." São eles que mostram que o produto anexado é o do vídeo. O que a comparação diz que não bate fica \
+fora do texto, e então ele não diz que o produto é idêntico nem o mesmo em tudo.
 - Quando a comparação disser que não há outro produto em destaque no vídeo, diga isso também, em poucas palavras, no espaço que sobrar.
 - A Shopee confere também o produto citado na fala, nas letras e na legenda do post: o título que diz o produto anexado é um fato que \
 serve.
@@ -976,6 +977,22 @@ def em_palavras(comparacao):
     # Nos recursos que o Rafael escrevia à mão até agosto de 2026, todos diziam isto: a regra é do vídeo com um produto e o link de outro.
     partes += [SO_ELE] if comparacao.get("so_ele") else []
     return " ".join(partes)
+
+
+def texto_da_comparacao(comparacao):
+    """
+    O texto do recurso só com o que a comparação achou, sem a IA, para quando ela não responde na hora de escrever: o segundo, os
+    detalhes iguais que cabem no campo e o produto sozinho no vídeo. "" sem nenhum detalhe igual.
+    """
+    iguais = comparacao.get("iguais") or []
+    comeco = f"Aos {comparacao['segundo']} s, de perto: " if comparacao.get("segundo") else "O vídeo mostra: "
+    for quantos in range(len(iguais), 0, -1):
+        detalhes = " e ".join(filter(None, [", ".join(iguais[:quantos - 1]), iguais[quantos - 1]]))
+        for sozinho in ([f" {SO_ELE}"] if comparacao.get("so_ele") else []) + [""]:
+            texto = f"{comeco}{detalhes}, como na foto do anúncio.{sozinho}"
+            if len(texto) <= TAMANHO_DO_TEXTO:
+                return texto
+    return ""
 
 
 # --- A tela Saúde da Shopee Vídeo ---

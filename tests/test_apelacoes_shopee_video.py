@@ -480,13 +480,26 @@ def test_a_comparacao_diz_quando_nenhum_outro_produto_aparece_no_video(monkeypat
     assert "não há outro produto em destaque no vídeo, diga isso também" in pedidos[0][0]
 
 
+def test_o_texto_sem_a_ia_cabe_no_campo_com_o_maximo_de_detalhes():
+    longos = ["branco com recortes cinza claro nas laterais", "detalhe rosa no topo do calcanhar", "sola branca com frisos nas pontas",
+              "etiqueta rosa inclinada na lateral"]
+    texto = ap.texto_da_comparacao({"iguais": longos, "segundo": 6, "so_ele": True})
+    # Os detalhes valem mais que a frase do produto sozinho, que só vai quando ainda cabe.
+    assert texto == f"Aos 6 s, de perto: {', '.join(longos[:3])} e {longos[3]}, como na foto do anúncio." and len(texto) <= 200
+    maior = "a" * ap.LETRAS_DO_DETALHE
+    assert ap.texto_da_comparacao({"iguais": [maior] * 3}) == f"O vídeo mostra: {maior}, como na foto do anúncio."
+    assert ap.texto_da_comparacao({"iguais": ["sola branca"], "so_ele": True}) == \
+        f"O vídeo mostra: sola branca, como na foto do anúncio. {ap.SO_ELE}"
+    assert ap.texto_da_comparacao({}) == ap.texto_da_comparacao({"iguais": [], "diferentes": ["a língua"], "so_ele": True}) == ""
+
+
 def test_o_texto_do_recurso_leva_o_que_e_igual_e_nunca_diz_que_e_identico_com_o_que_nao_bate(monkeypatch):
     pedidos = _ia_que_compara(monkeypatch, TEXTO, TEXTO)
     rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"], comparacao="Igual nos dois: sola branca em ondas."))
     rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"]))
     com, sem = (prompt for prompt, _ in pedidos)
     assert "Comparação do vídeo com a foto do anúncio anexado: Igual nos dois: sola branca em ondas." in com
-    assert "não diz que o produto é idêntico" in com
+    assert "não diz que o produto é idêntico" in com and "como na foto do anúncio" in com
     assert "Comparação do vídeo com a foto do anúncio anexado: —" in sem
 
 

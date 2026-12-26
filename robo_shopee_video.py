@@ -3141,10 +3141,16 @@ def _mandado_punido(titulo):
         mesma_legenda(titulo, mandado) or mesma_legenda(titulo, ps.como_o_android_le(mandado))))
 
 
+# A IA escreve o recurso com o celular parado na tela da punição: cada modelo tem o tempo dos vídeos pedidos na hora
+# (api_gemini.com_pressa), e os pedidos juntos, este prazo. Na amostra de 26/12/2026, modelos lentos levaram o texto a 10 minutos.
+PRAZO_DA_IA_NO_RECURSO = 5 * 60
+
+
 def _texto_da_apelacao(tipo, detalhe, rascunho):
     """
     O texto do recurso pela IA, com o que o robô sabe do vídeo: o do rascunho dele ou o do vídeo que o Rafael postou com os passos do
-    assistente. Na punição de produto, com o que é igual entre o vídeo e a foto do anúncio. Devolve (texto, observação).
+    assistente. Na punição de produto, com o que é igual entre o vídeo e a foto do anúncio, e só com isso quando a IA não responde na
+    hora de escrever. Devolve (texto, observação).
     """
     if not detalhe["pode_apelar"]:
         return "", "A Shopee não mostra mais o Apelar aqui nesta punição: o prazo do recurso acabou."
@@ -3159,12 +3165,16 @@ def _texto_da_apelacao(tipo, detalhe, rascunho):
     else:
         mandado = _mandado_punido(detalhe["titulo"])
         produtos = [produto["nome"] for produto in mandado.get("produtos") or [] if produto.get("nome")]
-    comparacao = _comparar_com_o_anuncio(rascunho, mandado, produtos[0]) if produtos and apelacoes.de_produto(tipo) else {}
-    if comparacao.get("diferentes") or comparacao and not comparacao["iguais"]:
-        # A comparação de agora vê o que a de antes do post não viu: o texto não diz mais que é o mesmo produto em tudo.
-        conferencia = ""
-    texto, observacao = asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia, fonte,
-                                                          comparacao=apelacoes.em_palavras(comparacao)))
+    with ps.api_gemini.com_pressa(PRAZO_DA_IA_NO_RECURSO):
+        comparacao = _comparar_com_o_anuncio(rascunho, mandado, produtos[0]) if produtos and apelacoes.de_produto(tipo) else {}
+        if comparacao.get("diferentes") or comparacao and not comparacao["iguais"]:
+            # A comparação de agora vê o que a de antes do post não viu: o texto não diz mais que é o mesmo produto em tudo.
+            conferencia = ""
+        ps.api_gemini.mais_tempo()
+        texto, observacao = asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia, fonte,
+                                                              comparacao=apelacoes.em_palavras(comparacao)))
+    if not texto and apelacoes.texto_da_comparacao(comparacao):
+        texto, observacao = apelacoes.texto_da_comparacao(comparacao), ""
     if apelacoes.em_palavras(comparacao):
         observacao = " ".join(filter(None, [observacao, "Comparei o vídeo com a foto do anúncio. "
                                             + apelacoes.em_palavras(comparacao)]))

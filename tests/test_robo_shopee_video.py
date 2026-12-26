@@ -6416,6 +6416,26 @@ def test_o_recurso_de_produto_irrelevante_compara_o_video_com_a_foto_do_anuncio(
     assert robo._texto_da_apelacao("Diretrizes da Comunidade", detalhe, None)[1] == "" and not comparados
 
 
+def test_a_ia_que_nao_responde_na_hora_do_texto_nao_deixa_o_recurso_sem_ele(monkeypatch):
+    # 26/12/2026: na amostra, modelos lentos levaram o texto a 10 minutos, com o celular parado na tela da punição. Agora os pedidos vão com
+    # pressa, e, sem a resposta, o texto sai só com o que a comparação achou.
+    from api_gemini import _pressa
+    detalhe, prazos = _punido_que_ele_postou(), []
+
+    async def sem_resposta(prompt):
+        prazos.append(_pressa.get().prazo)
+    monkeypatch.setattr(robo.ps.api_gemini, "gerar_texto_gemini", sem_resposta)
+    _comparado(monkeypatch, {"iguais": ["sola branca", "etiqueta rosa"], "diferentes": [], "segundo": 8, "so_ele": True})
+    texto, observacao = robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)
+    assert texto == "Aos 8 s, de perto: sola branca e etiqueta rosa, como na foto do anúncio. Nenhum outro produto em destaque no vídeo."
+    assert observacao.startswith("Comparei o vídeo com a foto do anúncio.") and prazos == [robo.PRAZO_DA_IA_NO_RECURSO] * 2
+    assert _pressa.get() is None
+    # Sem nada igual para dizer, o recurso espera o Gerar Apelação, como antes.
+    _comparado(monkeypatch, {"iguais": [], "diferentes": ["a língua"]})
+    texto, observacao = robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)
+    assert texto == "" and "Gerar Apelação" in observacao
+
+
 def test_a_amostra_do_recurso_refaz_o_texto_da_ultima_punicao_so_num_caso(monkeypatch, ia_da_apelacao, capsys):
     detalhe = _punido_que_ele_postou()
     for quando, tipo, titulo in (("25/12/2026 10:00:00", "Diretrizes da Comunidade", detalhe["titulo"]),
