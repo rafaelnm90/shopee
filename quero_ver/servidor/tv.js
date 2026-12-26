@@ -16,6 +16,7 @@ const TIPOS = ["google", "lg", "samsung", "fire"];
 
 /** O streaming de cada aplicativo que a TV só diz pelo código, como a Google TV e a Fire TV. O que vem com nome, como na LG e na Samsung, não precisa estar aqui. */
 const APLICATIVOS = {
+  "br.com.claro.now.smarttvclient": "claro",
   "com.netflix.ninja": "netflix",
   "com.amazon.amazonvideo.livingroom": "prime",
   "com.amazon.firebat": "prime",
@@ -35,7 +36,15 @@ const APLICATIVOS = {
   "com.amazon.firetv.youtube": "youtube",
   "com.google.android.videos": "google",
 };
-export const conhece = (s) => Object.values(APLICATIVOS).includes(s);
+
+/** Quase todo streaming põe a marca no código do aplicativo, e por ela se reconhece o que ainda não se viu numa TV: [a marca, o streaming, o nome do que não está na lista do app]. */
+const MARCAS = [
+  [/netflix/, "netflix"], [/amazonvideo|primevideo/, "prime"], [/\b(hbo|wbd)/, "hbomax"], [/disneyplus/, "disney"], [/globoplay|globotv/, "globoplay"], [/paramount/, "paramount"],
+  [/crunchyroll/, "crunchyroll"], [/telecine/, "telecine"], [/\.(claro|netcombo)\b/, "claro"], [/\bmubi\b/, "mubi"], [/\blooke\b/, "looke"], [/mercado(play|libre|livre)/, "mercadoplay"],
+  [/\bpluto/, "pluto"], [/youtube/, "youtube"], [/netmovies/, "x-netmovies", "NetMovies"], [/\bplex/, "x-plex", "Plex"],
+];
+const daMarca = (app) => MARCAS.find(([marca]) => marca.test(app.toLowerCase())) || [];
+const peloCodigo = (app) => APLICATIVOS[app] || daMarca(app)[1] || null;
 
 /** A tela a que a TV volta quando o aplicativo se fecha: a inicial ou a de descanso. */
 const TELA_INICIAL = /launcher|dream|backdrop|screensaver/i;
@@ -57,7 +66,7 @@ export function olhadaCerta(o) {
     posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200),
   };
   // A Google TV conta o que tocou por último, que pode estar em pausa atrás do aplicativo da frente.
-  const [naFrente, deQuem] = [APLICATIVOS[olhada.app], servicoPeloNome(olhada.nome)?.s];
+  const [naFrente, deQuem] = [peloCodigo(olhada.app), servicoPeloNome(olhada.nome)?.s];
   const deOutro = naFrente && deQuem && !deQuem.startsWith("x-") && naFrente !== deQuem;
   return deOutro ? { ...olhada, nome: "", tocando: null, titulo: "", mais: "", temporada: null, episodio: null, posicao: null, duracao: null } : olhada;
 }
@@ -81,11 +90,15 @@ export function ehEste(t, { titulo, mais }) {
   return pedacos.map(normalizar).some((dito) => dito && nomes.includes(dito));
 }
 
-export const servicoDa = ({ app, nome }) => APLICATIVOS[app] || servicoPeloNome(nome)?.s || null;
+export const servicoDa = ({ app, nome }) => peloCodigo(app) || servicoPeloNome(nome)?.s || null;
+/** O nome do streaming em que ela está, para uma frase. */
+export const nomeDoServico = (olhada) => dadosDoServico(servicoDa(olhada), olhada.nome || daMarca(olhada.app)[2]).nome;
 export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIAL.test(app);
 /** As TVs que abrem um episódio quando o ajudante manda. */
 export const abreSozinha = ({ tipo }) => tipo === "google";
-export const mostrando = ({ ligada, tocando, app, nome }) => ligada !== false && tocando !== false && Boolean(app || nome) && !NAO_E_STREAMING.test(app);
+export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !NAO_E_STREAMING.test(app);
+/** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. */
+export const contaOQueToca = (olhada) => olhada.tocando !== null || olhada.posicao !== null || Boolean(oQueToca(olhada));
 
 const SEM_TV = {
   "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",
@@ -101,7 +114,7 @@ export function comoATvEsta(olhada) {
   if (NAO_E_STREAMING.test(olhada.app)) return "A TV está ligada, fora dos streamings.";
   if (!olhada.app && !olhada.nome) return "A TV está ligada, sem nenhum streaming que eu conheça na tela.";
   const s = servicoDa(olhada);
-  const onde = s ? `A TV está ligada, ${noServico(s, olhada.nome || dadosDoServico(s).nome)}` : "A TV está ligada, num aplicativo que ainda não conheço";
+  const onde = s ? `A TV está ligada, ${noServico(s, nomeDoServico(olhada))}` : "A TV está ligada, num aplicativo que ainda não conheço";
   return olhada.titulo ? `${onde}: ${olhada.titulo}${olhada.tocando === false ? ", em pausa" : ""}.` : `${onde}.`;
 }
 

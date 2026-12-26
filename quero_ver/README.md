@@ -149,6 +149,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   nova quando é aberto. O ajudante também, da versão 5 em diante, e, com a tela fechada, procura uma de 6 em 6 horas, mas nunca
   se troca enquanto ele está vendo algo. O Android pede para isso uma permissão, uma vez só, com um botão na tela do ajudante; o
   de antes do 12, e o celular que fizer questão, ainda pede um toque a cada versão.
+- 26/12/2026: "Eu liguei a TV e liguei ao aplicativo da HBO, mas não estou assistindo nada [e] já apareceu falando que eu estou
+  assistindo". Abrir o streaming não é ver algo nele. Na TV que só diz o streaming, a pergunta sobre o que ele tinha parado ali só
+  vem depois de uns 12 minutos, o tempo de escolher, e diz só o que a TV disse: "A TV está na HBO Max. É você que voltou a ver…?".
+  E a Fire TV que já contou o que tocava num aplicativo e se cala está no menu dele: esse tempo não conta.
+- 26/12/2026: "Aqui ele está falando [que] não reconhece, sendo que eu tô assistindo tv ao vivo dentro do claro tv+" e "[quando] eu
+  for ver filme dentro do streaming de filme da claro tv+ ele deveria reconhecer". O aplicativo se reconhece também pela marca que
+  leva no código. Do canal ao vivo, a TV não conta nem o canal nem o programa: no Claro tv+ e na Pluto TV, o app para de perguntar
+  o que ele viu depois de ouvir duas vezes seguidas que não foi nada da lista, até ele dizer que vai ver algo neles.
 
 ## Onde fica cada coisa
 

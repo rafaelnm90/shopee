@@ -3,11 +3,11 @@
  * resposta. O que fica guardado enquanto ela não responde é do quem_via.js.
  */
 
-import { emFrase } from "../publico/js/episodios.js";
+import { emFrase, sigla } from "../publico/js/episodios.js";
 import { deQuandoAQuando, emBrasilia } from "./brasilia.js";
 import { lerItem } from "./lista.js";
 import { marcar, porVer } from "./marcas.js";
-import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, ondeEle, parouEm, seguiuNele, semResposta } from "./quem_via.js";
+import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, ondeEle, parouEm, seguiuNele, semResposta, viuAlgoNele } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 
 const AGORA = [["Sou eu", "sou"], ["Outra coisa", "outra"], ["Não sou eu", "nao"]];
@@ -22,16 +22,20 @@ export const botoesDe = ({ n, respostas }) => respostas.map(([rotulo, resposta])
 
 /* Perguntar. */
 
-/** A pergunta de enquanto está passando, para o aviso que fica no celular e para o app: {n, texto, respostas}. */
+/**
+ * A pergunta de enquanto está passando, para o aviso que fica no celular e para o app: {n, onde, texto, respostas}. O `onde`, uma
+ * frase sem o ponto, só vem quando a TV disse apenas o streaming: o título é um palpite, e ninguém afirma que ele está nela.
+ */
 export function perguntaDeAgora(vendo) {
-  const { t, duvida: { n, porque, partes } } = vendo;
+  const { t, parte, duvida: { n, porque, partes } } = vendo;
+  const daVez = vendo.partes[parte] || vendo.partes.at(-1);
   const pergunta = {
-    lugar: `A TV está ${ondeEle(vendo)}, onde você parou. É você que voltou a ver?`,
+    lugar: `É você que voltou a ver ${t.titulo}?${daVez.episodio ? ` Se for, já deve estar no ${sigla(t, daVez)}.` : ""}`,
     nome: "É você que está vendo?",
     tempo: "Já faz mais de 4 horas. Ainda é você que está vendo?",
   }[porque];
   const guardei = partes.length ? `Já guardei ${emFrase(t, partes)}, e pergunto no fim.` : "Sem resposta, guardo o que passar e pergunto no fim.";
-  return { n, texto: `${pergunta} ${guardei}`, respostas: comOutra(AGORA, porque) };
+  return { n, onde: porque === "lugar" ? `A TV está ${ondeEle(vendo)}` : null, texto: `${pergunta} ${guardei}`, respostas: comOutra(AGORA, porque) };
 }
 
 /**
@@ -144,6 +148,7 @@ function disseOQueViu(quemVia, n, resposta, agora) {
   const lugar = quemVia.ficou.find((f) => f.n === n);
   if (!lugar) return;
   if (resposta === "nao" && seguiuNele(quemVia, { tv: lugar.tv, em: agora }, lugar.s) === lugar) calar(quemVia, lugar.tv, lugar.s, agora);
+  viuAlgoNele(quemVia, lugar.s, resposta !== "nao");
   quemVia.ficou = quemVia.ficou.filter((f) => f !== lugar);
 }
 

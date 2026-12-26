@@ -572,9 +572,10 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await ajudante.passou(em, 55, NA_NETFLIX);
     await voltarDepoisDe(pagina, 600);
     const agora = Date.now() - 145 * UM_MINUTO;
-    await ajudante.olhar(agora, 0, 10, NA_NETFLIX, null);
+    await ajudante.olhar(agora, 0, 0, NA_NETFLIX, null);
+    await ajudante.olhar(agora, 14, 14, NA_NETFLIX, null);
     await voltarDepoisDe(pagina, 0);
-    const recado = pagina.getByText("Na TV: Dark T1 E2. A TV está na Netflix, onde você parou. É você que voltou a ver? Sem resposta, guardo o que passar e pergunto no fim.");
+    const recado = pagina.getByText("A TV está na Netflix. É você que voltou a ver Dark? Se for, já deve estar no T1 E2. Sem resposta, guardo o que passar e pergunto no fim.");
     await recado.waitFor();
     // Enquanto a resposta é a mesma, o recado não se refaz embaixo do dedo dela.
     await recado.evaluate((el) => (el.marcado = true));

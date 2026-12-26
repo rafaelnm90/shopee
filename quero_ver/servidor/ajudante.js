@@ -17,9 +17,9 @@ import { MESMA_VEZ, UM_MINUTO, passar, saiu, tvDaVez } from "./contagem.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
 import { aMistura, aindaNaoEEle, comoEstaAMistura, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
 import { botoesDe, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
-import { calado, comecar, daquiEmDiante, descalar, encerrar, ficouNele, guardarQuemVia, guardouDemais, lerQuemVia, ondeEle, ondeFicou, soOLugar } from "./quem_via.js";
+import { calado, comecar, daquiEmDiante, descalar, encerrar, ficouNele, guardarQuemVia, guardouDemais, lerQuemVia, naoAdivinhar, ondeEle, ondeFicou, ouvirOSilencio, soOLugar } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
-import { anotarNoDiario, comoATvEsta, ehEste, inteiro, olhadaCerta, porqueSemTv, texto } from "./tv.js";
+import { anotarNoDiario, comoATvEsta, ehEste, inteiro, nomeDoServico, olhadaCerta, porqueSemTv, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
 
 /** Quanto o ajudante espera a TV chegar ao streaming. Depois, ele espera que ela volte (MESMA_VEZ), e menos quando nem sabe se é a pessoa que está vendo. */
@@ -175,7 +175,7 @@ function comoEsta(vendo) {
   if (vendo.certo) return `${vendo.visto < UM_MINUTO ? "Começou agora" : `${minutos(vendo.visto)} de ${minutos(parte.ms)}`}. Marco sozinho quando acabar.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
   if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
-  if (vendo.visto < UM_MINUTO) return `Esperando a TV entrar ${ondeEle(vendo)}.`;
+  if (vendo.visto < UM_MINUTO) return vendo.pausado ? `Esperando começar ${ondeEle(vendo)}.` : `Esperando a TV entrar ${ondeEle(vendo)}.`;
   return `Parado em ${minutos(vendo.visto)}. Volto a contar quando ${vendo.pausado ? "você der o play" : `a TV estiver ${ondeEle(vendo)}`}.`;
 }
 
@@ -189,7 +189,9 @@ function oFixo(vendo) {
   const parte = partes[vendo.parte];
   // Sem a TV dizer o episódio, vale a ordem deles, e só a pessoa sabe se pulou algum.
   const seForOutro = parte?.episodio && certo && !duvida && !marcada && !disse ? " Se for outro episódio, toque aqui." : "";
-  return fixo(`${comNome(t, parte)} na TV${duvida ? "?" : ""}`, comoEsta(vendo) + seForOutro, { ...(duvida && { botoes: botoesDe(perguntaDeAgora(vendo)) }), abrir: `#t-${t.id}` });
+  const pergunta = duvida && perguntaDeAgora(vendo);
+  const titulo = (!vendo.saiuEm && pergunta?.onde) || `${comNome(t, parte)} na TV${duvida ? "?" : ""}`;
+  return fixo(titulo, comoEsta(vendo) + seForOutro, { ...(pergunta && { botoes: botoesDe(pergunta) }), abrir: `#t-${t.id}` });
 }
 
 /** Ela parou no meio, e a TV não voltou. */
@@ -241,6 +243,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   // As horas de quem olha e a do toque são do mesmo relógio, o do celular.
   if (sessao !== null && sessao > (vendo?.em ?? 0) && em - sessao < ESPERA_O_APP) return { ...NADA, fixo: fixo("Quero Ver na TV", "Começando…"), espera: LOGO };
   const quemVia = await lerQuemVia(gaveta, agora);
+  ouvirOSilencio(quemVia, rodadas.flat());
   const avisos = vendo?.avisos || [];
   // O que passa agora, depois de muito tempo sem ninguém olhar a TV, já é outra vez.
   const seguinte = rodadas.map(([o]) => o.em).find((hora) => hora > (vendo?.ultima ?? 0));
@@ -255,7 +258,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     vendo = comecarSozinho(quemVia, vendo, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora);
   }
   if (!emAndamento(vendo)) {
-    anotarLugares(quemVia, rodadas.flat());
+    anotarLugares(quemVia, rodadas.flat(), true);
     avisos.push(...(await perguntar(banco, quemVia, null, agora)));
     await guardarQuemVia(gaveta, quemVia);
     // Os do que ela viu antes de mandar parar ainda não tinham saído.
@@ -289,6 +292,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo));
   } else Object.assign(resposta, { fixo: oFixo(vendo), espera: DE_NOVO });
   avisos.push(...(await perguntar(banco, quemVia, !vendo.fim && saiu(vendo, em) ? vendo : null, agora)));
+  naoAdivinhar(quemVia, vendo.tv);
   anotarLugares(quemVia, rodada.filter((olhada) => olhada.tv !== vendo.tv || emOutraCoisa(vendo, em)));
   if (vendo.tv && rodada.some(({ tv }) => tv === vendo.tv)) vendo.ajudante = quem;
   delete vendo.avisos;
@@ -328,11 +332,11 @@ function comecarSozinho(quemVia, antes, achado, agora) {
   return { ...comecar(quemVia, achado, agora), achado: true, trocou, semVer };
 }
 
-/** O tempo de cada TV que só diz o streaming, sem ninguém dizer o que vê nele. */
-function anotarLugares(quemVia, olhadas) {
+/** O tempo de cada TV que só diz o streaming, sem ninguém dizer o que vê nele. O `adivinhar` é como no `ficou` (quem_via.js). */
+function anotarLugares(quemVia, olhadas, adivinhar) {
   for (const olhada of olhadas) {
     const s = soOLugar(olhada);
-    if (s && !calado(quemVia, olhada, s)) ficouNele(quemVia, olhada, { s, nome: olhada.nome });
+    if (s && !calado(quemVia, olhada, s)) ficouNele(quemVia, olhada, { s, nome: nomeDoServico(olhada) }, adivinhar);
   }
 }
 
@@ -355,17 +359,17 @@ export async function comoVaiOToque(gaveta, em, agora = Date.now()) {
 
 function oQueEstaNaTv(vendo) {
   const { t, partes, parte, duvida, mistura } = vendo;
-  const { n, respostas } = duvida ? perguntaDeAgora(vendo) : {};
+  const { n, onde = null, respostas } = duvida ? perguntaDeAgora(vendo) : {};
   return {
-    id: t.id, titulo: t.titulo, episodio: partes[parte]?.episodio ? sigla(t, partes[parte]) : "", texto: comoEsta(vendo),
+    id: t.id, titulo: t.titulo, episodio: partes[parte]?.episodio ? sigla(t, partes[parte]) : "", onde, texto: comoEsta(vendo),
     duvida: respostas ? { n, respostas } : null, mistura: mistura ? aMistura(vendo) : null,
   };
 }
 
 /**
- * O que o app quer saber: a `situacao` do toque `em`; o que está na TV agora, `naTv` ({id, titulo, episodio, texto, duvida,
- * mistura}, com a pergunta, {n, respostas}, quando ninguém disse que é ela, e a mistura de que ele faz parte, se houver); e o que
- * ela ainda pode responder: o que `passou` (perguntas.js) e onde a TV `ficou` (quem_via.js).
+ * O que o app quer saber: a `situacao` do toque `em`; o que está na TV agora, `naTv` ({id, titulo, episodio, onde, texto, duvida,
+ * mistura}, com a pergunta, {n, respostas}, quando ninguém disse que é ela, o `onde` dela (perguntaDeAgora) e a mistura de que ele
+ * faz parte, se houver); e o que ela ainda pode responder: o que `passou` (perguntas.js) e onde a TV `ficou` (quem_via.js).
  */
 export async function comoVai(banco, gaveta, em, agora = Date.now()) {
   const vendo = await lerJson(gaveta, "vendo");

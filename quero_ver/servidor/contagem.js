@@ -204,14 +204,14 @@ export function passar(vendo, olhada) {
   const daVez = vendo.parte;
   const vistas = [];
   vendo.semTv = olhada.erro;
-  vendo.pausado = olhada.tocando === false;
+  const noStreaming = !olhada.erro && noLugar(vendo, { ...olhada, tocando: null, noMenu: false });
+  vendo.pausado = noStreaming && (olhada.tocando === false || Boolean(olhada.noMenu));
   // O celular sem Wi-Fi não sabe nada da TV, nem que a pessoa saiu dela.
   if (olhada.erro !== "sem-wifi") {
     // A TV que não respondeu agora não diz que saiu do streaming: a olhada seguinte conta as duas.
     if (!olhada.erro) vistas.push(...separar(vendo, somar(vendo, olhada)));
     vendo.falhou = Boolean(olhada.erro);
-    const nele = !olhada.erro && noLugar(vendo, { ...olhada, tocando: null });
-    vendo.saiuEm = nele ? null : (vendo.saiuEm ?? olhada.em);
+    vendo.saiuEm = noStreaming && !olhada.noMenu ? null : (vendo.saiuEm ?? olhada.em);
     if (saiu(vendo, olhada.em)) vistas.push(...largar(vendo));
   }
   if (olhada.em - (vendo.ultima ?? vendo.em) > maiorPulo(vendo)) vendo.certo = false;

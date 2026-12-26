@@ -21,9 +21,10 @@ const DE_NOVO = 30_000;
  */
 let sei = { ligados: [], versao: null, daqui: 0, convite: 0, ...lerDoCelular() };
 /**
- * O que está na TV agora, {id, titulo, episodio, texto, duvida, mistura}: a `duvida`, {n, respostas}, é a pergunta de se é a pessoa
- * que está vendo, e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular ou
- * Continuar, que não vale enquanto se espera a resposta ao último toque.
+ * O que está na TV agora, {id, titulo, episodio, onde, texto, duvida, mistura}: a `duvida`, {n, respostas}, é a pergunta de se é a
+ * pessoa que está vendo, com o `onde`, "A TV está na HBO Max", quando ela só disse o streaming e o título é um palpite; e a
+ * `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular ou Continuar, que não vale
+ * enquanto se espera a resposta ao último toque.
  */
 let agora = null;
 /** O que ela ainda pode responder: o que passou na TV sem ninguém dizer que era ela, e o streaming que ficou aberto sem se saber no quê (servidor/perguntas.js e quem_via.js). */

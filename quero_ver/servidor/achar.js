@@ -2,7 +2,8 @@
  * O que está na TV sem ninguém ter avisado: um título da lista, pelo nome que a TV diz, ou, na que só diz o streaming, o que a
  * pessoa parou no meio nele. Quem sabe se é ela que está vendo é ela mesma (perguntas.js).
  *
- * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, sinal}, ou null.
+ * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, sinal, nele} (comecar, no quem_via.js),
+ * ou null.
  */
 
 import { TEMPO_COMUM, andamento, quemViu } from "../publico/js/episodios.js";
@@ -10,7 +11,7 @@ import { ondeVer } from "../publico/js/filtros.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { SEM_SINAL, UM_MINUTO, partesDaqui } from "./contagem.js";
 import { lerItem } from "./lista.js";
-import { calado, esperaResposta, lugarDe, seguiuNele, soOLugar } from "./quem_via.js";
+import { calado, esperaResposta, jaEscolheu, lugarDe, soOLugar } from "./quem_via.js";
 import { ehEste, episodioDa, mostrando, oQueToca, servicoDa } from "./tv.js";
 
 const daLista = async (banco, id) => tituloConferido(await lerItem(banco, `titulos/${id}`));
@@ -53,19 +54,22 @@ export async function descobrir(banco, quemVia, olhada) {
 }
 
 /**
- * O que a pessoa parou por último no streaming que a TV abriu sem dizer o que toca. A TV que costuma dizer o nome dele, e agora não
- * diz, não está nele; e a que já estava no streaming antes, com ela vendo ou não outra coisa, também não.
+ * O que a pessoa parou por último no streaming que a TV mostra sem dizer o que toca. É só um palpite, e espera o tempo de ela
+ * escolher o que ver. A TV que costuma dizer o nome dele, e agora não diz, não está nele; e a que já estava no streaming antes, com
+ * ela vendo ou não outra coisa, também não.
  */
 export async function retomar(banco, quemVia, olhada) {
   const s = soOLugar(olhada);
-  if (!s || calado(quemVia, olhada, s) || seguiuNele(quemVia, olhada, s)) return null;
+  const nele = s && !calado(quemVia, olhada, s) ? jaEscolheu(quemVia, olhada, s) : null;
+  if (!nele) return null;
+  const ali = ({ aberto, servicos }) => (aberto === undefined ? servicos.some((servico) => servico.s === s) : aberto === s);
   const pontos = [quemVia.parou, Object.fromEntries(Object.entries(quemVia.passou).map(([id, { seguinte }]) => [id, seguinte]))]
-    .flatMap(Object.entries).filter(([, ponto]) => ponto?.servicos.some((servico) => servico.s === s)).sort(([, a], [, b]) => b.em - a.em);
+    .flatMap(Object.entries).filter(([, ponto]) => ponto && ali(ponto)).sort(([, a], [, b]) => b.em - a.em);
   for (const [id, { servicos, ms, tv, dizONome }] of pontos) {
     if ((dizONome && tv === olhada.tv) || esperaResposta(quemVia, id)) continue;
     const t = await daLista(banco, id);
     const primeiro = t && oQueFalta(quemVia, t);
-    if (primeiro) return { t, servicos, partes: filaDe(t, primeiro, ms), porque: "lugar", sinal: olhada.em };
+    if (primeiro) return { t, servicos, partes: filaDe(t, primeiro, ms), porque: "lugar", sinal: olhada.em, nele };
   }
   return null;
 }

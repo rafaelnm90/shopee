@@ -101,7 +101,7 @@ test("conta como vai no aviso do celular e no app, com o que vem depois", async 
   const { fixo, espera, abrirNaTv } = await olhar(5.5, NA_HBO, { sessao: 0 });
   assert.deepEqual([fixo.texto, espera, abrirNaTv], ["5 min de 22 min. Depois: BoJack Horseman T1 E1.", 60, null]);
   assert.deepEqual((await dono("GET", "ajudante")).naTv, {
-    id: RICK.id, titulo: "Rick and Morty", episodio: "T1 E1", texto: "5 min de 22 min. Depois: BoJack Horseman T1 E1.", duvida: null, mistura: { topico: "Desenho", vez: 1, total: 4, seguir: "Pular" },
+    id: RICK.id, titulo: "Rick and Morty", episodio: "T1 E1", onde: null, texto: "5 min de 22 min. Depois: BoJack Horseman T1 E1.", duvida: null, mistura: { topico: "Desenho", vez: 1, total: 4, seguir: "Pular" },
   });
   // A TV que não respondeu uma vez não some da conta. O celular sem Wi-Fi não sabe dela, e diz isso.
   assert.equal((await olhar(5.7, { erro: "calada" }, { sessao: 0 })).fixo.texto, "5 min de 22 min. Depois: BoJack Horseman T1 E1.");

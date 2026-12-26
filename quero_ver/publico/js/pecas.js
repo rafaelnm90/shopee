@@ -465,7 +465,7 @@ const naMistura = (t) => naTvAgora()?.id === t.id && Boolean(naTvAgora().mistura
 /** Como vai o que a pessoa foi ver, em uma frase: o que o ajudante conta da TV ou quando vem a pergunta. Null é que não está contando. */
 export function contando(t) {
   const pelaTv = naTvAgora();
-  if (pelaTv?.id === t.id && pelaTv.duvida) return `Na TV: ${[t.titulo, pelaTv.episodio].filter(Boolean).join(" ")}. ${pelaTv.texto}`;
+  if (pelaTv?.id === t.id && pelaTv.duvida) return `${pelaTv.onde || `Na TV: ${[t.titulo, pelaTv.episodio].filter(Boolean).join(" ")}`}. ${pelaTv.texto}`;
   if (pelaTv?.id === t.id) return [pelaTv.episodio, pelaTv.texto].filter(Boolean).join(": ");
   const vez = vendoEste(t);
   if (!vez) return null;
@@ -504,8 +504,8 @@ export function recadoVivo(partes) {
 }
 
 /** O que o ajudante acompanha, como o naTvAgora o conta: a pessoa vê que ele está contando, diz se é ela, e pula ou para a mistura. */
-export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, texto, duvida, mistura }) => [
-  h("p", null, "Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" ")), `. ${texto}`),
+export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, onde, texto, duvida, mistura }) => [
+  h("p", null, onde || ["Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" "))], `. ${texto}`),
   duvida && respostasDaTv(duvida),
   mistura && h("p", { class: "apoio" }, `Mistura${mistura.topico && ` de ${mistura.topico}`}: ${mistura.vez} de ${mistura.total}.`),
   mistura && h("div", { class: "botoes" },

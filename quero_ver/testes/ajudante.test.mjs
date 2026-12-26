@@ -78,7 +78,7 @@ test("no filme, conta o tempo em que a TV fica no streaming certo e marca sozinh
   await acompanhar(1, 4, NO_INICIO);
   assert.equal((await olhar(5, NA_HBO)).fixo.texto, "Começou agora. Marco sozinho quando acabar.");
   assert.equal((await acompanhar(6, 50, NA_HBO)).fixo.texto, "45 min de 2h35. Marco sozinho quando acabar.");
-  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", texto: "45 min de 2h35. Marco sozinho quando acabar.", duvida: null, mistura: null });
+  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", onde: null, texto: "45 min de 2h35. Marco sozinho quando acabar.", duvida: null, mistura: null });
   assert.equal((await daLista(DUNA)).estado, "quero");
 
   const fim = await acompanhar(51, 160, NA_HBO);
@@ -569,6 +569,11 @@ test("diz como a TV está, para a tela do ajudante", async () => {
     [tocando({ ...NA_HBO, nome: "Max" }, "Duna", 1, 155), "A TV está ligada, na HBO Max: Duna."],
     [{ ...tocando(NA_NETFLIX, "Dark", 1, 50), tocando: false }, "A TV está ligada, na Netflix: Dark, em pausa."],
     [{ ligada: true, app: "br.com.netmovies.tv", nome: "NetMovies" }, "A TV está ligada, em NetMovies."],
+    [{ ligada: true, app: "br.com.netmovies.tv" }, "A TV está ligada, em NetMovies."],
+    [{ ligada: true, app: "br.com.claro.now.smarttvclient" }, "A TV está ligada, no Claro tv+."],
+    [{ ligada: true, app: "br.com.netcombo.now" }, "A TV está ligada, no Claro tv+."],
+    [{ ligada: true, app: "com.MercadoLibre.tv" }, "A TV está ligada, no Mercado Play."],
+    [{ ligada: true, app: "com.google.android.youtube.tvmusic" }, "A TV está ligada, fora dos streamings."],
     [{ ligada: true, app: "com.exemplo.tv" }, "A TV está ligada, num aplicativo que ainda não conheço."],
     [{ ligada: true, app: "com.webos.app.browser", nome: "Navegador da web" }, "A TV está ligada, fora dos streamings."],
     [{ ligada: true, app: "3201907018807", nome: "Netflix" }, "A TV está ligada, na Netflix."],
