@@ -400,9 +400,10 @@ def test_no_grupo_o_video_do_amigo_liberado_ganha_a_pergunta_com_a_mencao(grupo,
     assert pedido["escolhas"] == {"legenda": True, "narracao": False, "musica": True, "fala": True, "tom": "aleatorio"}
 
 
-def test_no_grupo_as_escolhas_do_painel_vao_ao_claude_e_valem_no_ajuste(bot, grupo, fonte_de_mentira):
+def test_no_grupo_as_escolhas_do_painel_vao_ao_claude_e_valem_no_ajuste(bot, grupo, fonte_de_mentira, monkeypatch):
     # P440 1: as escolhas mudam só os botões; o Editar assim ✂️ é o Editar com o tom e as escolhas, que vão no pacote
-    # do Claude, na legenda do editado e no ajuste.
+    # do Claude, na legenda do editado e no ajuste. Com a conta na faixa da suspensão, os memes do pack não podem (P435 1).
+    monkeypatch.setattr(edicao_claude, "pack_pode", lambda agora=None: False)
     mensagem, pedido = _pedir_no_grupo()
     for acao in ("tom-zoeira", "legenda", "novo"):
         clique = _clique(f"editor:op-{acao}:{pedido['id']}", quem=7)

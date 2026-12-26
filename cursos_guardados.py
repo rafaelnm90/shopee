@@ -243,8 +243,8 @@ def botao_vizinho(xml, para_tras=False):
 
 
 def anexos_na_tela(xml):
-    """Os anexos da aula que vêm ao servidor, [(texto do botão, centro)]: o nome do arquivo, com o tipo e o tamanho."""
-    return [(_texto(no), cursos_robo._centro(no["caixa"])) for no in _nos(xml)
+    """Os anexos da aula que vêm ao servidor, como os da plataforma nova: o texto do botão tem o nome do arquivo, o tipo e o tamanho."""
+    return [(_texto(no), True, cursos_robo._centro(no["caixa"]), _texto(no)) for no in _nos(xml)
             if no["classe"] == "Button" and ANEXO.fullmatch(_texto(no))]
 
 
@@ -316,15 +316,48 @@ ESPERA_DO_PLAYER = 12       # s, pelo player e pela duração dele, que chegam d
 SEM_O_ALTO = "a página não voltou ao alto da aula"
 
 
+# A aula sem vídeo do 1º site abre, às vezes, já descida até o nome dela, com o módulo escondido em cima (25/12/2026, às 23h51: a lista do
+# curso 35 não foi lida, "a página da aula não chegou"). Depois de LEITURAS_DA_DESCIDA leituras seguidas assim, a página sobe, uma vez.
+LEITURAS_DA_DESCIDA = 2
+
+
+def _descida(xml):
+    """A página de uma aula na frente, com o nome ou o texto dela à vista e o alto para cima, sem dar para dizer que aula é?"""
+    nos = _nos(xml)
+    if aula_na_pagina(xml) or em_tela_cheia(xml):
+        return False
+    do_1o_site = any(no["id"] in (ID_DOS_DADOS, ID_DO_TEXTO) for no in nos)
+    do_2o_site = bool(_na_barra_de_baixo(nos)) and not _rotulado(nos, VOLTAR) and any(_texto(no) for no in nos if no["classe"] == "TextView")
+    return do_1o_site or do_2o_site
+
+
+def _subir_ate_o_nome(d, pausa):
+    """A página da aula rolada até o nome dela aparecer ou até ela não andar mais: no alto, o Chrome a recarregaria."""
+    antes = None
+    for _ in range(TELAS_DA_PAGINA):
+        xml = d.dump_hierarchy()
+        retrato = [(no["classe"], no["caixa"]) for no in _nos(xml)]
+        if aula_na_pagina(xml) or retrato == antes:
+            return
+        antes = retrato
+        _rolar(d, pausa, para_cima=True)
+
+
 def _esperar(d, pausa, achou, espera=cursos_robo.ESPERA_DA_PAGINA * 2):
-    """A tela lida de tempos em tempos até achou(tela) dar algo: (o que deu ou None, a última tela)."""
-    xml = ""
+    """
+    A tela lida de tempos em tempos até achou(tela) dar algo: (o que deu ou None, a última tela). A página da aula que abriu descida sobe
+    (_descida).
+    """
+    xml, descidas = "", 0
     for _ in range(max(1, espera // cursos_robo.PASSO_DA_ESPERA)):
         pausa(cursos_robo.PASSO_DA_ESPERA)
         xml = d.dump_hierarchy()
         achado = achou(xml)
         if achado:
             return achado, xml
+        descidas = descidas + 1 if _descida(xml) else 0
+        if descidas == LEITURAS_DA_DESCIDA:
+            _subir_ate_o_nome(d, pausa)
     return None, xml
 
 
@@ -666,7 +699,6 @@ QUANDO_COMENTOU = re.compile(r"(?:há )?(?:um|uma|\d+) (?:ano|mês|mes|semana|di
 DE_UM_COMENTARIO = "Comentário, há"
 CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "ImageView", "EditText", "CheckBox", "SeekBar", "ProgressBar")
 SEM_O_TEXTO = nova.SEM_O_TEXTO
-BAIXADO_SEM_VOLTAR = "a página não voltou depois do anexo baixado"
 
 
 def textos_da_pagina(xml):
@@ -718,32 +750,6 @@ def _ir_ao_texto(d, pausa):
         pausa(cursos_robo.PASSO_DA_ESPERA)
 
 
-def _baixar_os_anexos(d, xml, pasta, ja, pausa):
-    """Cada anexo à vista ainda não baixado, pelo botão dele, trazido à pasta: a lista de {"nome", "bytes", "problema"}."""
-    trazidos = []
-    for texto, ponto in anexos_na_tela(xml):
-        if texto in ja:
-            continue
-        ja.add(texto)
-        cursos_robo.marcar_antes_de_baixar(d)
-        if not _tocar(d, xml, ponto):
-            continue
-        nova._baixar_de_novo_se_pedir(d, pausa)
-        nome, tamanho, porque = cursos_robo.trazer_o_baixado(d, pasta, len(ja), pausa)
-        trazidos.append({"nome": nome or "", "bytes": tamanho, "problema": porque})
-        for _ in range(nova.VOLTAS_DO_DOCUMENTO):
-            tela = d.dump_hierarchy()
-            if cursos_robo.app_da_frente(d) == cursos_robo.PACOTE_DO_CHROME and _nos(tela) and not nova.abrir_com_na_tela(tela) \
-                    and not cursos_robo.documento_aberto_na_frente(tela):
-                break
-            if cursos_robo.janela_do_abrir_pdf(tela):
-                cursos_robo._responder_o_abrir_pdf(d, tela, pausa)
-            else:
-                d.press("back")
-            pausa(cursos_robo.PASSO_DA_ESPERA)
-    return trazidos
-
-
 def _rolar(d, pausa, para_cima=False):
     """A página rolada pela margem esquerda, sem o embalo, com o dedo longe da barra de baixo e do player."""
     de_y, ate_y = (900, 1900) if para_cima else (1900, 900)
@@ -756,7 +762,7 @@ def _ler_a_pagina(d, pasta, pausa):
     A página da aula lida do alto ao fim: uma foto de cada tela, o texto na ordem (com os comentários, sem os nomes), os links com o
     endereço, os anexos e quantos comentários o site diz. (textos, [(texto, endereço)], telas, anexos, a conta ou None).
     """
-    textos, links, telas, anexos, ja, antes, ditos = [], [], 0, [], set(), None, None
+    textos, links, telas, anexos, antes, ditos = [], [], 0, {}, None, None
     for _ in range(TELAS_DA_PAGINA):
         xml = d.dump_hierarchy()
         retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
@@ -771,9 +777,9 @@ def _ler_a_pagina(d, pasta, pausa):
             if any(lido == texto for lido, _endereco in links):
                 continue
             links.append((texto, endereco or cursos_robo.endereco_do_link(d, ponto, pausa)))
-        anexos += _baixar_os_anexos(d, xml, pasta, ja, pausa)
+        nova.trazer_os_anexos(d, xml, pasta, anexos, pausa, anexos_na_tela, _tocar, pagina_de_aula)
         _rolar(d, pausa)
-    return textos, links, telas, anexos, ditos
+    return textos, links, telas, list(anexos.values()), ditos
 
 
 def _voltar_ao_alto(d, pausa, aula):
@@ -812,6 +818,7 @@ def guardar_a_aula_sem_video(d, numero, indice, pausa=None, agora=None, vigiar=N
     try:
         _ir_ao_texto(d, pausa)
         textos, links, telas, anexos, ditos = _ler_a_pagina(d, pasta, pausa)
+        links += nova.links_dos_documentos(pasta, nova.nomes_dos_trazidos(anexos), links)
         abertos, porque = nova._abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento, pagina_de_aula)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
@@ -822,14 +829,11 @@ def guardar_a_aula_sem_video(d, numero, indice, pausa=None, agora=None, vigiar=N
         # A página só com o nome da aula não diz nada que a lista já não diga.
         shutil.rmtree(pasta, ignore_errors=True)
         return None, {"problema": porque or SEM_O_TEXTO}
-    nova._escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos)
+    nova._escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos, anexos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento), "tipo": tipo, "problema": "",
             "telas": telas, "linhas": len(textos), **nova._numeros_dos_links(links, abertos),
             "comentarios": sum(1 for linha in textos if linha.startswith(DE_UM_COMENTARIO)), "comentarios_no_site": ditos or 0,
-            "anexos": len(anexos), "anexos_sem_vir": sum(1 for anexo in anexos if not anexo["nome"])}
-    trazido = next((anexo for anexo in anexos if anexo["nome"]), None)
-    if trazido:
-        info["documento"] = {"nome": trazido["nome"], "bytes": trazido["bytes"], "aberto": ""}
+            **nova.numeros_dos_anexos(anexos)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     return pasta, info

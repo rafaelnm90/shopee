@@ -3843,16 +3843,32 @@ def curso_no_explorar(d, argumento, pausa=time.sleep):
     return ok, (f"{texto} ({em_pe})" if em_pe else texto)
 
 
+def com_a_ligacao_de_volta(ler, pausa):
+    """
+    ler() e, quando a ligação com a leitura da tela do celular cai no meio (ligacao_caiu), ler() mais uma vez, do começo, depois de
+    ESPERA_DA_RELIGACAO segundos: em 25/12/2026, às 23:45, a queda na 1ª lista encerrou o explorar com outras cinco por ler. Só para o que
+    lê ou abre uma página, que pode ser feito de novo.
+    """
+    try:
+        return ler()
+    except Exception as e:
+        if not ligacao_caiu(e):
+            raise
+        print(f"a ligação com a leitura da tela caiu ({type(e).__name__}); de novo em {ESPERA_DA_RELIGACAO} s")
+        pausa(ESPERA_DA_RELIGACAO)
+        return ler()
+
+
 def _passo_do_curso(d, partes, pausa):
     """O passo curso:... do explorar (curso_no_explorar), já com o Chrome da frente em pé."""
-    if partes[0] == "nova":
-        # Os cursos da plataforma nova (P403 1): o preparo de dia e o teste (cursos_plataforma_nova).
-        import cursos_plataforma_nova
-        return cursos_plataforma_nova.passo_no_explorar(d, partes[1:], pausa)
-    if partes[0] == "guardado":
-        # Os produtos dos outros dois cursos guardados (cursos_guardados).
+    if partes[0] in ("nova", "guardado"):
+        # Os cursos da plataforma nova (P403 1) e os produtos dos outros dois cursos guardados: o preparo e o teste.
         import cursos_guardados
-        return cursos_guardados.passo_no_explorar(d, partes[1:], pausa)
+        import cursos_plataforma_nova
+        modulo = cursos_plataforma_nova if partes[0] == "nova" else cursos_guardados
+        if "gravar" in partes:
+            return modulo.passo_no_explorar(d, partes[1:], pausa)
+        return com_a_ligacao_de_volta(lambda: modulo.passo_no_explorar(d, partes[1:], pausa), pausa)
     if partes == ["proximo"]:
         return _proxima_no_explorar(d, pausa)
     if partes == ["guardar"]:

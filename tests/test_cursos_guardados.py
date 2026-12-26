@@ -231,8 +231,8 @@ class Site:
     """
     serial = "celular"
 
-    def __init__(self, aulas, tela, aberta=0, atraso=0, barra=True):
-        self.aulas, self.tela, self.atraso, self.barra = aulas, tela, atraso, barra
+    def __init__(self, aulas, tela, aberta=0, atraso=0, barra=True, abre_em=0):
+        self.aulas, self.tela, self.atraso, self.barra, self.abre_em = aulas, tela, atraso, barra, abre_em
         self.toques, self.teclas, self.arrastos, self.abertas, self.proibidos = [], [], [], [], []
         self.posicoes = {}
         self.cheia = self.tocando = self.deitada = self.sem_sessao = False
@@ -241,7 +241,9 @@ class Site:
         self.ir(aberta)
 
     def ir(self, indice):
+        # abre_em: a altura em que o site abre a aula sem vídeo, às vezes já no nome dela.
         self.aberta, self.descida, self.leituras, self.no_produto = indice, 0, 0, False
+        self.descida = 0 if self.aula.get("segundos") else self.abre_em
         self.abertas.append(indice)
         self.tocando = bool(self.aula.get("segundos"))
 
@@ -366,7 +368,7 @@ def test_a_aula_do_site_das_abas_e_lida_pelos_ids():
     assert cursos_guardados.botao_vizinho(ultima, True) == (52, 569) and cursos_guardados.botao_vizinho(ultima) is None
     assert not cursos_guardados.tem_video(ultima)
     # Os anexos: o PDF vem, e o compactado, que pode ser a skill do curso, nunca.
-    assert [texto for texto, _ponto in cursos_guardados.anexos_na_tela(ultima)] == ["PDF Guia_do_curso.pdf 0.11 MB"]
+    assert [anexo[0] for anexo in cursos_guardados.anexos_na_tela(ultima)] == ["PDF Guia_do_curso.pdf 0.11 MB"]
 
 
 def test_so_o_link_do_texto_conta_e_nunca_a_aula_da_lista_nem_a_aba():
@@ -577,6 +579,22 @@ def test_as_entradas_de_um_produto_somam_as_aulas_sem_repetir(site):
     assert cursos_guardados.preparar_a_lista(d, 32, _nada)[0] and len(cursos_robo.lista_do_curso(32)) == 3
 
 
+def test_a_aula_que_o_site_abre_descida_ate_o_nome_sobe_e_entra_na_lista(site):
+    # 25/12/2026, às 23h51: a única aula do curso 35, um PDF, abriu com o nome no alto da tela e o módulo escondido, e a lista não saiu.
+    d = site(AULAS_DAS_ABAS, _tela_das_abas, abre_em=212)
+    d.ir(2)
+    assert cursos_guardados.aula_na_pagina(d.dump_hierarchy()) is None and cursos_guardados._descida(d.dump_hierarchy())
+    _com_as_entradas({"32": dict(ENTRADAS["32"], entradas=[AULAS_DAS_ABAS[2]["endereco"]])})
+    lida, _texto_dela = cursos_guardados.preparar_a_lista(d, 32, _nada)
+    assert lida and [aula["nome"] for aula in cursos_robo.lista_do_curso(32)] == [aula["nome"] for aula in AULAS_DAS_ABAS]
+    assert d.recarregada == 0
+    # Com o alto à vista, na tela cheia ou fora de uma aula, não há o que subir.
+    for tela in (_tela_das_abas(AULAS_DAS_ABAS[0], False, True), _tela_das_abas(AULAS_DAS_ABAS[0], False, True, cheia=True),
+                 _tela_do_quadro(AULAS_DO_QUADRO[0]), _tela_do_produto(MODULOS_DO_PRODUTO, {1}, True, 0)):
+        assert not cursos_guardados._descida(tela)
+    assert cursos_guardados._descida(_tela_do_quadro(AULAS_DO_QUADRO[0], descida=1500))
+
+
 # --- O caminho até cada aula ---
 def _com_a_lista(site, aulas, tela, numero, **outros):
     d = site(aulas, tela, **outros)
@@ -666,7 +684,8 @@ def test_a_aula_sem_video_fica_guardada_com_o_texto_e_so_o_anexo_que_pode_vir(si
     assert info["tipo"] == cursos_robo.SEM_VIDEO and info["anexos"] == 1 and info["documento"]["nome"] == "documento_1.pdf"
     assert paginas["baixados"] == [1] and d.proibidos == []
     texto = _texto_guardado(pasta)
-    assert "Baixe o guia" in texto and "Anexos" not in texto and "Voltar" not in texto
+    assert "Baixe o guia" in texto and "Voltar" not in texto
+    assert texto.endswith("\nAnexos da aula:\n- PDF Guia_do_curso.pdf 0.11 MB: documento_1.pdf\n") and texto.count("Anexos") == 1
     with open(os.path.join(pasta, "aula.json"), encoding="utf-8") as arquivo:
         assert json.load(arquivo)["aula"] == 3
     assert cursos_guardados.em_numeros(info).endswith("1 anexo(s), 0 de 0 comentário(s)")
