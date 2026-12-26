@@ -6374,6 +6374,84 @@ def test_recurso_com_o_contador_parado_cola_o_texto_e_so_envia_contado(monkeypat
     assert robo.contador_do_recurso(_xml(_no("Razão para apelar *"))) is None
 
 
+class AppSemOApelo(AppDaSaude):
+    """
+    O Enviar que manda o recurso e deixa o app na tela do Recurso, com o texto no campo, como no Motorola em 26/12/2026. reabrindo: a lista
+    só mostra o recurso com a Saúde aberta de novo. entra=False: ele não entrou de verdade.
+    """
+
+    def __init__(self, reabrindo=False, entra=True):
+        super().__init__()
+        self.reabrindo, self.entra = reabrindo, entra
+        self.aberta, self.enviados, self.na_lista = "", set(), set()
+
+    def _nos(self):
+        nos = super()._nos()
+        if self.atual != "saude":
+            return nos
+        # O status de cada punição na lista: o 9º nó é o da 1ª (Produto Irrelevante) e o último, o da 3ª.
+        trocados = {n: nos[n].replace("Não Recorrido", "Em andamento")
+                    for n, tela in ((8, "removido_1"), (len(nos) - 1, "removido_3")) if tela in self.na_lista}
+        return [trocados.get(n, no) for n, no in enumerate(nos)]
+
+    def click(self, x, y):
+        antes = self.atual
+        super().click(x, y)
+        if self.atual == "recurso" and antes != "recurso":
+            self.aberta = antes
+        elif self.atual == "apelo":
+            self.atual = "recurso"
+            if self.entra:
+                self.enviados.add(self.aberta)
+        elif antes == "centro" and self.atual == "saude":
+            self.na_lista = set(self.enviados)
+
+    def press(self, tecla, meta=None):
+        antes = self.atual
+        super().press(tecla, meta)
+        if antes == "recurso" and self.atual == "saude" and not self.reabrindo:
+            self.na_lista = set(self.enviados)
+
+
+@pytest.mark.parametrize("reabrindo, onde", [(False, ", visto na lista da Saúde"), (True, ", visto na Saúde aberta de novo")])
+def test_recurso_que_entrou_sem_a_confirmacao_do_app_conta_pela_lista(monkeypatch, avisos, ia_da_apelacao, reabrindo, onde):
+    # 26/12/2026, 15h11: o robô mandou o recurso de um vídeo do Rafael, o app ficou na tela do Recurso, e o robô disse que não tinha
+    # conseguido. O aviso pediu a ele para recorrer à mão, e o print dele já mostrava "Status da Apelação: Em andamento".
+    _postado_pelo_robo()
+    registrados, registrar = [], robo.registro_processos.registrar
+    monkeypatch.setattr(robo.registro_processos, "registrar",
+                        lambda *a, **k: registrados.append(a[1:4]) or registrar(*a, **k))
+    app = AppSemOApelo(reabrindo=reabrindo)
+    robo.rodada(saude=True, d=app, agora=momento("2026-10-24 10:00"))
+    punicoes = {p["tipo"]: p for p in robo.apelacoes.todas()}
+    for tipo in ("Produto Irrelevante", "Violação de Propriedade Intelectual"):
+        assert punicoes[tipo]["situacao"] == "recorrida" and punicoes[tipo]["recorrida_por"] == "robô"
+        assert "recorra pelo app" not in punicoes[tipo]["observacao"]
+    # Um Enviar só para cada uma, nenhum lembrete para recorrer à mão, e o aviso do recurso, uma vez.
+    assert len(app.recursos) == 2 and app.toques.count("Enviar") == 2
+    assert robo.apelacoes.vencidas(momento("2026-10-24 12:00")) == []
+    assert sum("recorri sozinho" in aviso for aviso in avisos) == 2
+    resultados = [r[1:] for r in registrados if r[0] == robo.PROCESSO_DO_RECURSO]
+    assert resultados == [("enviado", f"{len(texto)} de 200 caracteres{onde}") for texto in app.recursos]
+    # Visto logo na lista, não é falha: o caso guardado sai.
+    assert any(caso.endswith("-recurso") for caso in robo.casos_robo.casos()) is reabrindo
+    assert robo.ler_estado()["saude_punicoes"] == 3 and punicoes["Contrafeito"]["situacao"] == "aceita"
+
+
+def test_recurso_que_nem_a_lista_mostra_fica_para_ele_com_o_caso_guardado(monkeypatch, avisos, ia_da_apelacao):
+    _postado_pelo_robo()
+    monkeypatch.setattr(robo.ps, "fotos_do_toque", lambda d: _print_das_chaves((CHAVE_DO_REUSO, False)))
+    app = AppSemOApelo(entra=False)
+    robo.rodada(saude=True, d=app, agora=momento("2026-10-24 10:00"))
+    pendentes = robo.apelacoes.vencidas(momento("2026-10-24 10:30"))
+    assert len(pendentes) == 2 and all(robo.SEM_O_APELO in p["observacao"] for p in pendentes)
+    assert not any("recorri sozinho" in aviso for aviso in avisos)
+    # O caso leva as telas de logo depois do Enviar: o aviso que o app mostra some em uns 3 s.
+    casos = [caso for caso in robo.casos_robo.casos() if caso.rstrip("+").endswith("-recurso")]
+    assert len(casos) == 2 and all(
+        os.path.exists(os.path.join(robo.casos_robo.PASTA, caso, "depois_do_enviar.jpg")) for caso in casos)
+
+
 # --- O vídeo de Produto Irrelevante que o robô apaga (P183 2; o caminho do vídeo do Rafael de 30/11/2026) ---
 
 LEGENDA_DO_VESTIDO = "Vestido Infantil Estampado Gatinho .. #vestidoinf... Veja mais"

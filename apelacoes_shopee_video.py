@@ -567,7 +567,7 @@ def aviso_do_recurso(p):
         linhas.append(f"📅 Postado em: {p['postado_em']}")
     texto = texto_para_copiar(p)
     linhas += ["", f"✍️ O que escrevi em Razão para apelar ({len(texto)} de {TAMANHO_DO_TEXTO} caracteres):", texto,
-               "", "A Shopee confirmou com o Apelo em Progresso. Eu leio o resultado na Saúde do Vídeo e te conto."]
+               "", "O recurso já está com a Shopee. Eu leio o resultado na Saúde do Vídeo e te conto."]
     if de_produto(p["tipo"]):
         linhas += ["", "🗑️ O vídeo fica no Perfil enquanto o recurso está em análise. "
                    + ("Se a Shopee recusar, eu o apago sozinho, conferindo o título." if robo_apaga(p) else

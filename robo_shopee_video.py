@@ -3107,6 +3107,11 @@ RAZAO_PARA_APELAR = "Razão para apelar"
 ENVIAR_O_RECURSO = "Enviar"
 APELO_EM_PROGRESSO = "Apelo em Progresso"
 ESPERA_DO_RECURSO = 12
+# O Enviar que não mostra o "Apelo em Progresso" pode ter enviado: em 26/12/2026, o app ficou na tela do Recurso com o texto no campo, e a
+# lista já dizia "Em andamento" (o print do Rafael, minutos depois). O robô deu o recurso como não enviado, e o aviso pediu ao Rafael um
+# que já tinha ido. Quem diz é a lista: a de logo depois (tentar_o_recurso) e, sem o recurso nela, a Saúde aberta de novo no fim da
+# leitura (_recursos_que_entraram). Só o que nem assim aparece fica pendente, com o aviso. DECISOES.md, Shopee Vídeo.
+SEM_O_APELO = "o Apelo em Progresso não apareceu depois do Enviar"
 CONTADOR_DO_RECURSO = re.compile(r"(\d{1,3})\s*/\s*" + str(apelacoes.TAMANHO_DO_TEXTO))
 VOLTAS_ATE_A_LISTA = 5
 PROCESSO_DO_RECURSO = "punição: recurso automático"
@@ -3160,11 +3165,20 @@ def _escrever_o_recurso(d, campo, texto):
     return f"{SEM_O_CONTADOR} ({contador} de {len(texto)} letras)"
 
 
-def _recorrer(d, texto):
+def _fotos_do_enviar(d):
+    """As telas de logo depois do Enviar numa imagem (o aviso que o app mostra some em uns 3 s, e a leitura da tela não o vê), ou None."""
+    try:
+        return ps.fotos_do_toque(d)
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Sem as fotos de depois do Enviar: {type(e).__name__}")
+        return None
+
+
+def _recorrer(d, texto, fotos):
     """
     Na tela Removido de uma punição: Apelar aqui → Recurso → o texto na Razão para apelar → Enviar, e espera o "Apelo
     em Progresso". Devolve "" quando ele apareceu; senão, o motivo (texto fixo, com números). Sem o texto contado no
-    campo, nunca toca no Enviar.
+    campo, nunca toca no Enviar. fotos: a lista que recebe as telas de logo depois dele.
     """
     xml = tela(d)
     ponto = ps.achar(xml, APELAR_AQUI)
@@ -3190,9 +3204,10 @@ def _recorrer(d, texto):
     if ps.proibido_no_ponto(xml, *enviar):
         return ps.RECUSA
     d.click(*enviar)
-    pausa(3)
+    fotos.append(_fotos_do_enviar(d))
+    pausa(1)
     if not esperar_na_tela(d, APELO_EM_PROGRESSO, ESPERA_DO_RECURSO):
-        return "o Apelo em Progresso não apareceu depois do Enviar"
+        return SEM_O_APELO
     return ""
 
 
@@ -3207,22 +3222,72 @@ def _voltar_a_lista_da_saude(d):
         raise Parada("não voltei à lista da Saúde do Vídeo depois do recurso")
 
 
-def tentar_o_recurso(d, texto, agora=None):
+def _a_punicao_na_tela(xml, punicao):
+    """A mesma punição (o tipo e a data) na lista da tela, com o status de agora, ou None."""
+    procurada = apelacoes.chave(punicao["tipo"], punicao["data"])
+    return next((p for p in punicoes_na_tela(xml) if apelacoes.chave(p["tipo"], p["data"]) == procurada), None)
+
+
+def _recorrida_na_lista(xml, punicao):
+    """A lista na tela já mostra o recurso dessa punição como enviado (o status não é mais Não Recorrido)?"""
+    na_lista = _a_punicao_na_tela(xml, punicao)
+    return bool(na_lista) and apelacoes.recorrida_no_app(na_lista["status"])
+
+
+def _registrar_o_recurso(texto, motivo, onde="", agora=None):
+    """O resultado do recurso automático: só o resultado, o motivo fixo, o tamanho do texto e onde ele foi visto."""
+    registro_processos.registrar(REGISTRO, PROCESSO_DO_RECURSO, "não enviado" if motivo else "enviado",
+                                 motivo or f"{len(texto)} de {apelacoes.TAMANHO_DO_TEXTO} caracteres{onde}",
+                                 ok=not motivo, agora=agora)
+
+
+def tentar_o_recurso(d, texto, punicao, agora=None):
     """
     O recurso automático de uma punição, da tela Removido (_recorrer), e a volta à lista. Devolve "" quando o recurso
-    foi enviado; senão, o motivo, com o caso guardado. O registro diz só o resultado, o motivo fixo e o tamanho.
+    foi enviado; senão, o motivo, com o caso guardado. Com o SEM_O_APELO e a lista ainda sem o recurso, o resultado só
+    vai ao registro depois da conferência do fim da leitura (_recursos_que_entraram).
     """
+    fotos = []
     try:
-        motivo = _recorrer(d, texto)
+        motivo = _recorrer(d, texto, fotos)
     except Parada as e:
         motivo = e.motivo
-    if motivo:
-        _guardar_caso(d, "recurso", "não enviado", motivo, agora=agora)
-    registro_processos.registrar(REGISTRO, PROCESSO_DO_RECURSO, "não enviado" if motivo else "enviado",
-                                 motivo or f"{len(texto)} de {apelacoes.TAMANHO_DO_TEXTO} caracteres",
-                                 ok=not motivo, agora=agora)
+    caso = _guardar_caso(d, "recurso", "não enviado", motivo, agora=agora) if motivo else None
+    if caso and fotos and fotos[0]:
+        fotos[0].save(os.path.join(caso, "depois_do_enviar.jpg"), quality=85)
+    if motivo != SEM_O_APELO:
+        _registrar_o_recurso(texto, motivo, agora=agora)
     _voltar_a_lista_da_saude(d)
+    if motivo == SEM_O_APELO and _recorrida_na_lista(tela(d), punicao):
+        casos_robo.tirar(caso)
+        _registrar_o_recurso(texto, "", ", visto na lista da Saúde", agora)
+        return ""
     return motivo
+
+
+def _recursos_que_entraram(d, punicoes, agora=None):
+    """
+    As chaves das punições que a Saúde do Vídeo, aberta de novo, mostra com o recurso enviado. A Saúde que não abre de novo não diz nada, e
+    cada uma fica pendente.
+    """
+    faltam, entraram = {apelacoes.chave(p["tipo"], p["data"]) for p in punicoes}, set()
+    try:
+        abrir_saude(d, agora)
+    except Parada as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] A Saúde não abriu de novo para conferir o recurso: {e.motivo}")
+        return entraram
+    for _ in range(ROLADAS_NA_SAUDE + 1):
+        for p in punicoes_na_tela(tela(d)):
+            chave = apelacoes.chave(p["tipo"], p["data"])
+            if chave in faltam:
+                faltam.discard(chave)
+                if apelacoes.recorrida_no_app(p["status"]):
+                    entraram.add(chave)
+        if not faltam:
+            break
+        ps.rolar(d)
+        pausa(3)
+    return entraram
 
 
 # --- O vídeo de Produto Irrelevante que o robô apaga (P183 2, P185 1 e P351 1; o caminho do vídeo de 30/11/2026) ---
@@ -3617,6 +3682,22 @@ def abrir_saude(d, agora=None):
     return saude
 
 
+def _guardar_a_punicao(punicao, detalhe, rascunho, texto, observacao, motivo, agora=None):
+    """
+    Guarda uma punição lida. motivo: "" com o recurso enviado (com o aviso, uma vez, no privado), o porquê de ele não ter saído (a
+    observação do aviso para recorrer à mão) ou None, sem recurso a mandar.
+    """
+    if motivo:
+        observacao = " ".join(filter(None, [observacao, "O robô tentou recorrer sozinho e não conseguiu "
+                                            f"({motivo}): recorra pelo app com o texto abaixo."]))
+    ident = apelacoes.guardar(punicao["tipo"], punicao["data"], punicao["status"], detalhe["titulo"],
+                              detalhe["postado_em"], rascunho["id"] if rascunho else None,
+                              (rascunho or {}).get("fonte") or "", texto, observacao,
+                              pode_apelar=detalhe["pode_apelar"], agora=agora, recorrida_pelo_robo=motivo == "")
+    if motivo == "":
+        avisar(apelacoes.aviso_do_recurso(apelacoes.pegar(ident)))
+
+
 def ler_saude(d, agora=None):
     """
     Lê a Saúde do Vídeo: a suspensão, os pontos de penalidade e cada punição. Punição nova:
@@ -3645,7 +3726,7 @@ def ler_saude(d, agora=None):
     else:
         # Sem o bloqueio na Saúde: se o robô esperava a suspensão, ela saiu antes do prazo.
         suspensao_acabou_antes(agora)
-    vistas, novas, completa, aceitas, recusadas = set(), 0, False, [], []
+    vistas, novas, completa, aceitas, recusadas, por_conferir = set(), 0, False, [], [], []
     for _ in range(ROLADAS_NA_SAUDE + 1):
         andou = False
         while True:
@@ -3677,7 +3758,7 @@ def ler_saude(d, agora=None):
                 continue
             detalhe = ler_removido(xml)
             rascunho = rascunho_do_post(detalhe["titulo"], detalhe["postado_em"])
-            texto, observacao, motivo = "", "", None
+            texto, observacao, motivo = "", "", None     # None: sem recurso a mandar
             if not ja_recorrida:
                 texto, observacao = _texto_da_apelacao(punicao["tipo"], detalhe, rascunho)
                 texto = apelacoes.texto_para_copiar({"texto": texto, "tipo": punicao["tipo"],
@@ -3685,20 +3766,15 @@ def ler_saude(d, agora=None):
                                                      "fonte": (rascunho or {}).get("fonte") or ""})
             if texto and detalhe["pode_apelar"]:
                 # Pedido do Rafael (30/11/2026): o robô recorre sozinho. Volta à lista com ou sem o recurso enviado.
-                motivo = tentar_o_recurso(d, texto, agora)
-                if motivo:
-                    observacao = " ".join(filter(None, [observacao, "O robô tentou recorrer sozinho e não conseguiu "
-                                                        f"({motivo}): recorra pelo app com o texto abaixo."]))
+                motivo = tentar_o_recurso(d, texto, punicao, agora)
             else:
                 d.press("back")
                 pausa(4)
-            ident = apelacoes.guardar(punicao["tipo"], punicao["data"], punicao["status"], detalhe["titulo"],
-                                      detalhe["postado_em"], rascunho["id"] if rascunho else None,
-                                      (rascunho or {}).get("fonte") or "", texto, observacao,
-                                      pode_apelar=detalhe["pode_apelar"], agora=agora,
-                                      recorrida_pelo_robo=motivo == "")
-            if motivo == "":
-                avisar(apelacoes.aviso_do_recurso(apelacoes.pegar(ident)))
+            if motivo == SEM_O_APELO:
+                # Só é guardada depois da conferência do fim: pendente, o aviso para recorrer à mão já sairia.
+                por_conferir.append((punicao, detalhe, rascunho, texto, observacao))
+            else:
+                _guardar_a_punicao(punicao, detalhe, rascunho, texto, observacao, motivo, agora)
             if ja_recorrida:
                 continue
             novas += 1
@@ -3709,6 +3785,11 @@ def ler_saude(d, agora=None):
             break
         ps.rolar(d)
         pausa(3)
+    entraram = _recursos_que_entraram(d, [vez[0] for vez in por_conferir], agora) if por_conferir else set()
+    for punicao, detalhe, rascunho, texto, observacao in por_conferir:
+        entrou = apelacoes.chave(punicao["tipo"], punicao["data"]) in entraram
+        _registrar_o_recurso(texto, "" if entrou else SEM_O_APELO, ", visto na Saúde aberta de novo", agora)
+        _guardar_a_punicao(punicao, detalhe, rascunho, texto, observacao, "" if entrou else SEM_O_APELO, agora)
     if completa:
         aceitas += apelacoes.retirar_ausentes(vistas, agora)
     for p in aceitas:
@@ -6061,8 +6142,8 @@ def _guardar_caso(d, acao, resultado, motivo, video=None, ident=None, agora=None
     tela), cifrado para o checkup do Claude e apagado depois (casos_robo). Pedido do
     Rafael: DECISOES.md, Shopee Vídeo.
     """
-    casos_robo.guardar(d, acao, resultado, motivo, passo_do_motivo(motivo), video,
-                       pegar(ident) if ident else None, agora)
+    return casos_robo.guardar(d, acao, resultado, motivo, passo_do_motivo(motivo), video,
+                              pegar(ident) if ident else None, agora)
 
 
 def _desfazer_reserva(ident, id_video, motivo, do_video):
