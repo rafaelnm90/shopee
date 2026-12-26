@@ -13107,6 +13107,100 @@ def posicao_do_topo(lidas, topo):
                 None)
 
 
+# As Notificações guardam por meses o que a Shopee avisou: o resultado de cada recurso ("O recurso para o vídeo em "26-12-2026
+# 15:11:14" foi analisado. ..."), as punições e os comentários. A Saúde do Vídeo só mostra os últimos 30 dias. O passo avisos do
+# explorar lê a lista para trás, só rolando, para o Claude aprender com os recursos antigos. Pedido do Rafael (26/12/2026, 18h18):
+# DECISOES.md, Shopee Vídeo.
+AVISO_DE_ROTINA = re.compile(r"\bcurtiu seu v[ií]deo\b|\bvisitou seu perfil\b", re.I)
+MINUTOS_DOS_AVISOS = 25
+ARRASTO_DOS_AVISOS = (0.86, 0.34)
+# A volta depois de uma rolada que passou do lugar: aos poucos, até aparecer uma linha já lida.
+VOLTA_DOS_AVISOS, VOLTAS_DO_SALTO = (0.4, 0.6), 8
+# O fim da lista carrega pela rede: os segundos que cada nova leitura espera antes de dar a lista por acabada.
+ESPERAS_DO_FIM_DOS_AVISOS = (2, 5, 10)
+# Indo direto aos mais velhos, os arrastos entre uma leitura e outra.
+ARRASTOS_DO_ATALHO = 4
+
+
+def ler_os_avisos_antigos(d, desde, a_partir_de="", continuar=lambda: True, agora=None):
+    """
+    As Notificações (filtro Lives, Vídeos e ...) lidas de cima para baixo, só rolando, até a data desde, o fim da lista ou
+    MINUTOS_DOS_AVISOS. Com a_partir_de, a lista desce depressa até essa data, lendo por alto. Datas em "AAAA-MM-DD".
+    continuar, chamado a cada tela, diz se o celular ainda é de quem lê. Devolve {"avisos", "comentarios" (cada um [a hora,
+    o texto]; a curtida e a visita ao perfil só contam), "linhas", "ate" (a hora da linha mais velha), "saltos" (as roladas
+    que passaram do lugar e foram voltadas), "fim" (por que parou)}.
+    """
+    _ir_as_notificacoes(d)
+    lidas, lido = {}, {"avisos": [], "comentarios": [], "saltos": 0, "ate": ""}
+
+    def ler_a_tela():
+        """As chaves das linhas à vista, com as novas guardadas."""
+        chaves = set()
+        for linha in interacoes.linhas_das_notificacoes(tela(d), FILTRO_DOS_VIDEOS):
+            texto, chave = linha["texto"], interacoes.chave_da_linha(linha["texto"], linha["hora"], agora)
+            chaves.add(chave)
+            if chave in lidas:
+                continue
+            quando = interacoes.momento_da_hora(linha["hora"], agora)
+            lidas[chave] = f"{quando:%Y-%m-%d %H:%M}" if quando else ""
+            if lidas[chave] and (not lido["ate"] or lidas[chave] < lido["ate"]):
+                lido["ate"] = lidas[chave]
+            if not AVISO_DE_ROTINA.search(texto):
+                onde = "comentarios" if interacoes.comentario_da_notificacao(texto) else "avisos"
+                lido[onde].append([lidas[chave] or linha["hora"], texto])
+        return chaves
+
+    def rolar(arrasto=ARRASTO_DOS_AVISOS, vezes=1):
+        largura, altura = d.window_size()
+        de, ate = (int(altura * parte) for parte in arrasto)
+        for _ in range(vezes):
+            d.swipe(largura // 2, de, largura // 2, ate, 0.4)
+            time.sleep(random.uniform(0.5, 1.0))
+
+    acaba, esperas = time.monotonic() + MINUTOS_DOS_AVISOS * 60, 0
+    ler_a_tela()
+    while True:
+        if lido["ate"] and lido["ate"] < desde:
+            lido["fim"] = "a data pedida"
+        elif not continuar():
+            lido["fim"] = "o robô pediu o celular"
+        elif time.monotonic() >= acaba:
+            lido["fim"] = f"{MINUTOS_DOS_AVISOS} minutos"
+        elif esperas > len(ESPERAS_DO_FIM_DOS_AVISOS):
+            lido["fim"] = "o fim da lista"
+        if lido.get("fim"):
+            return dict(lido, linhas=len(lidas))
+        no_atalho = bool(a_partir_de) and (not lido["ate"] or lido["ate"][:10] > a_partir_de)
+        conhecidas = set(lidas)
+        rolar(vezes=ARRASTOS_DO_ATALHO if no_atalho else 1)
+        a_vista = ler_a_tela()
+        if a_vista and conhecidas and not no_atalho and not a_vista & conhecidas:
+            # A rolada passou do lugar, e uma linha pode ter ficado sem ser lida: volta aos poucos até uma já lida, lendo.
+            lido["saltos"] += 1
+            for _volta in range(VOLTAS_DO_SALTO):
+                rolar(VOLTA_DOS_AVISOS)
+                if ler_a_tela() & conhecidas:
+                    break
+        if len(lidas) > len(conhecidas):
+            esperas = 0
+        else:
+            esperas += 1
+            if esperas <= len(ESPERAS_DO_FIM_DOS_AVISOS):
+                time.sleep(ESPERAS_DO_FIM_DOS_AVISOS[esperas - 1])
+
+
+def guardar_os_avisos_antigos(lido):
+    """Os avisos e os comentários lidos (ler_os_avisos_antigos) num caso, um por linha, para o Claude ler. True quando guardou."""
+    pasta = casos_robo.guardar(None, "avisos", "para olhar", "os avisos antigos da Shopee nas Notificações, para o Claude ler",
+                               passo="avisos")
+    if not pasta:
+        return False
+    for nome in ("avisos", "comentarios"):
+        with open(os.path.join(pasta, f"{nome}.txt"), "w", encoding="utf-8") as f:
+            f.writelines(f"{hora} | {' '.join(texto.split())}\n" for hora, texto in lido[nome])
+    return True
+
+
 def responder_comentarios(d, agora=None):
     """
     Responde os comentários novos dos vídeos do Rafael: lê as Notificações até a linha do

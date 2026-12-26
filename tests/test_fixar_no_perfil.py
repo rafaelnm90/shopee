@@ -109,6 +109,9 @@ def test_momento_da_hora_nos_jeitos_que_o_app_escreve():
     assert it.momento_da_hora("09:38", AGORA) == AGORA.replace(hour=9, minute=38)
     assert it.momento_da_hora("Hoje 07:05", AGORA) == AGORA.replace(hour=7, minute=5)
     assert it.momento_da_hora("Ontem 21:40", AGORA) == AGORA.replace(day=20, hour=21, minute=40)
+    # O app de dezembro de 2026 põe uma vírgula depois do Ontem e o ano na data (visto no Motorola em 26/12/2026).
+    assert it.momento_da_hora("Ontem, 21:40", AGORA) == AGORA.replace(day=20, hour=21, minute=40)
+    assert it.momento_da_hora("20/11/2026 18:38", AGORA) == AGORA.replace(day=20, hour=18, minute=38)
     assert it.momento_da_hora("20-11 18:38", AGORA) == AGORA.replace(day=20, hour=18, minute=38)
     assert it.momento_da_hora("há 5 min", AGORA) == AGORA - timedelta(minutes=5)
     assert it.momento_da_hora("há 2 h", AGORA) == AGORA - timedelta(hours=2)
