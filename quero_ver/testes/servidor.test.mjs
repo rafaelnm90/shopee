@@ -175,9 +175,9 @@ test("o TMDB só responde a quem entrou, com a chave guardada no servidor", asyn
   assert.equal(url.searchParams.get("query"), "duna parte");
   assert.deepEqual(url.searchParams.getAll("api_key"), [CHAVE]);
   assert.equal((await dono("GET", "/api/tmdb/movie/404")).dados.erro, "sumiu");
-  assert.equal((await dono("GET", "/api/tmdb/tv/70523/recommendations?page=1")).status, 200);
-  assert.equal((await dono("GET", "/api/tmdb/collection/2344")).status, 200);
-  assert.equal((await dono("GET", "/api/tmdb/tv/70523/season/2?language=pt-BR")).status, 200);
+  for (const caminho of ["tv/70523/recommendations?page=1", "collection/2344", "tv/70523/season/2?language=pt-BR", "search/tv?query=duna", "search/movie?query=duna"])
+    assert.equal((await dono("GET", `/api/tmdb/${caminho}`)).status, 200, caminho);
+  assert.equal((await dono("GET", "/api/tmdb/search/person?query=duna")).status, 404);
 });
 
 test("o Token de leitura do TMDB vai no cabeçalho, e não no endereço", async () => {

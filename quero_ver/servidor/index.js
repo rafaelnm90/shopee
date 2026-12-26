@@ -32,7 +32,7 @@ const TMDB = "https://api.themoviedb.org/3";
 const LINKS = "https://api.movieofthenight.com/v4";
 
 /** O que o app pergunta ao TMDB; qualquer outro caminho é recusado. */
-const PERGUNTAS = /^(search\/multi|(movie|tv)\/\d+(\/watch\/providers|\/recommendations)?|tv\/\d+\/season\/\d+|collection\/\d+|discover\/(movie|tv)|watch\/providers\/(movie|tv))$/;
+const PERGUNTAS = /^(search\/(multi|movie|tv)|(movie|tv)\/\d+(\/watch\/providers|\/recommendations)?|tv\/\d+\/season\/\d+|collection\/\d+|discover\/(movie|tv)|watch\/providers\/(movie|tv))$/;
 
 const ID_DE_ITEM = /^(titulos|ajustes)\/[A-Za-z0-9_.~:@+-]{1,150}$/;
 /** Em cada direção. Cem fichas gastam uns 2 ms de processador, e o plano grátis da Cloudflare dá 10 por pedido. */

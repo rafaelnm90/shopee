@@ -207,24 +207,33 @@ test("os episódios de uma série no TMDB: os que já saíram em cada temporada,
   assert.equal((await ficha({})).porTemporada, undefined);
 });
 
-test("a sequência de um filme no TMDB: os que vêm antes, na ordem da estreia e sem o que ainda não estreou", async () => {
+test("a ordem de assistir pelo TMDB: antes, só o que faz falta, com o streaming de cada um; na prateleira da ficha, tudo", async () => {
   const { fonte, pedidos } = doTmdb();
-  const antes = async (numero) => (await fonte.detalhar({ id: `filme-${numero}` })).sequencia?.antes.map((f) => f.titulo);
-  assert.deepEqual(await antes(624860), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
-  assert.deepEqual(await antes(603), []);
-  assert.deepEqual(await antes(27205), [], "sem coleção, não há nada antes");
-  assert.equal((await fonte.detalhar({ id: "serie-70523" })).sequencia, undefined);
-  const { sequencia } = await fonte.detalhar({ id: "filme-693134" });
-  assert.deepEqual(sequencia.antes, [{ id: "filme-438631", tmdb: 438631, titulo: "Duna", ano: 2021, poster: "/poster438631.jpg" }]);
-  assert.ok(pedidos.some((p) => p.caminho === "collection/726871"));
+  const t = (id) => ({ id, tmdb: Number(id.split("-")[1]), tipo: id.split("-")[0] });
+  const nomes = (lista) => lista.map((f) => `${f.opcional ? "~" : ""}${f.titulo}`);
+  const antes = async (id) => nomes((await fonte.sequencias([t(id)])).get(id));
+  assert.deepEqual(await antes("filme-624860"), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
+  assert.deepEqual([await antes("filme-603"), await antes("filme-27205"), await antes("serie-70523")], [[], [], []]);
+  assert.equal(pedidos.filter((p) => p.caminho === "collection/2344").length, 1);
+  const doMatrix = (await fonte.sequencias([t("filme-624860")])).get("filme-624860");
+  assert.deepEqual(doMatrix[0], { id: "filme-603", tmdb: 603, tipo: "filme", titulo: "Matrix", ano: 1999, poster: "/poster603.jpg", em: ["hbomax"] });
+  assert.deepEqual([doMatrix[2].em, doMatrix[2].semOnde], [undefined, undefined], "o que só se aluga não está em streaming, mas está em algum lugar");
 
-  const achadas = await fonte.sequencias([{ id: "filme-604", tmdb: 604 }, { id: "filme-1", tmdb: 1 }, { id: "manual-fita" }]);
-  assert.deepEqual([...achadas].map(([id, lista]) => [id, lista.map((f) => f.titulo)]), [["filme-604", ["Matrix"]]], "o que o TMDB não respondeu fica por saber");
+  // Uma saga que nenhuma coleção junta: a série, o filme do meio da segunda temporada e a continuação.
+  const luz = (await fonte.sequencias([t("filme-900102")])).get("filme-900102");
+  assert.deepEqual(luz.map((f) => [f.id, f.tipo, f.titulo, f.ate, f.em]), [["serie-900101", "serie", "Esferas", { temporada: 2, episodio: 9 }, ["hbomax"]]]);
+  const { antes: atras, depois } = await fonte.naOrdem(t("filme-900102"));
+  assert.deepEqual([nomes(atras), nomes(depois)], [["Esferas"], ["Esferas Z"]]);
+  assert.deepEqual(await antes("filme-559969"), ["Breaking Bad: A Química do Mal"], "a tabela das franquias junta filme e série");
+
+  // De vários de uma vez, vem o que cada um respondeu; o que o TMDB não achou fica por saber.
+  const achadas = await fonte.sequencias([t("filme-604"), t("filme-1"), { id: "manual-fita", tipo: "filme" }]);
+  assert.deepEqual([...achadas].map(([id, lista]) => [id, nomes(lista)]), [["filme-604", ["Matrix"]]]);
   const semColecao = doTmdb({ antes: (_, caminho) => {
     if (caminho.startsWith("collection/")) throw new ErroDaFonte("fora");
   } });
-  const ficha = await semColecao.fonte.detalhar({ id: "filme-604" });
-  assert.deepEqual([ficha.titulo, ficha.sequencia], ["Matrix Reloaded", null], "a ficha vale mesmo sem a resposta da coleção");
+  assert.equal((await semColecao.fonte.sequencias([t("filme-604")])).size, 0);
+  assert.equal((await semColecao.fonte.detalhar({ id: "filme-604" })).titulo, "Matrix Reloaded", "a ficha não espera por ela");
 });
 
 test("a página nos streamings pelo Wikidata: só a que tem o jeito da página de um título", async () => {

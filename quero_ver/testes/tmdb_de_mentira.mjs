@@ -76,6 +76,12 @@ const SO_NA_BUSCA = [
   [604, "movie", "Matrix Reloaded", "The Matrix Reloaded", "2003-05-15", [28, 878], 138, 7.1, [1899], [2], "14"],
   [605, "movie", "Matrix Revolutions", "The Matrix Revolutions", "2003-11-05", [28, 878], 129, 6.7, [], [2, 3], "14"],
   [624860, "movie", "Matrix Resurrections", "The Matrix Resurrections", "2021-12-16", [28, 878], 148, 5.7, [8], [2], "14"],
+  // Continua a série, sem coleção nenhuma: quem os junta é a tabela das franquias.
+  [559969, "movie", "El Camino: Um Filme de Breaking Bad", "El Camino: A Breaking Bad Movie", "2019-10-11", [80, 18], 122, 7.0, [8], [], "16"],
+  // Uma saga de anime inventada, que só o começo do nome original junta. O filme é do meio da segunda temporada da série.
+  [900101, "tv", "Esferas", "エスフェラス", "2001-04-01", [16, 10759], 3, 8.0, [1899], [], "12"],
+  [900102, "movie", "Esferas: A Última Luz", "エスフェラス 最後の光", "2001-07-20", [16, 28], 80, 7.0, [8], [], "12"],
+  [900103, "tv", "Esferas Z", "エスフェラスZ", "2004-04-04", [16, 10759], 2, 8.0, [8], [], "12"],
   // Inventados: nunca vão estar entre as páginas que o app sabe de cor.
   [900001, "movie", "O Farol Achado", "O Farol Achado", "2020-01-10", [18], 100, 7.0, [1899], [], "12"],
   [900002, "movie", "O Farol Sumido", "O Farol Sumido", "2020-02-10", [18], 100, 7.0, [1899], [], "12"],
@@ -181,7 +187,7 @@ const PESSOAS = ["Denis Villeneuve", "Timothée Chalamet", "Rebecca Ferguson", "
 
 const resumo = ([id, lado, nome, original, estreia, generos, , nota], i) => ({
   id, overview: nome === "Fleabag" ? "" : SINOPSE, vote_average: nota, vote_count: 9000 - i, popularity: 900 - i * 7, genre_ids: generos,
-  poster_path: `/poster${id}.jpg`, backdrop_path: `/fundo${id}.jpg`,
+  poster_path: `/poster${id}.jpg`, backdrop_path: `/fundo${id}.jpg`, original_language: /[\u3040-\u30ff]/.test(original) ? "ja" : "en",
   ...(lado === "movie" ? { title: nome, original_title: original, release_date: estreia } : { name: nome, original_name: original, first_air_date: estreia }),
 });
 const provedor = (id) => ({ provider_id: id, provider_name: PROVEDORES[id], logo_path: `/logo${id}.jpg`, display_priority: id % 50, display_priorities: { BR: id % 50 } });
@@ -202,12 +208,15 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     const t = [...ACERVO, ...SO_NA_BUSCA].find((x) => x[1] === lado && x[0] === Number(id));
     return t && mudar[t[0]] ? Object.assign([...t], mudar[t[0]]) : t;
   };
+  const comONome = () => {
+    const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return [...TITULOS, ...SO_NA_BUSCA].filter((t) => limpo(`${t[2]} ${t[3]}`).includes(limpo(p.get("query"))));
+  };
   let casa;
   if (caminho === "configuration") return [200, { images: {} }];
+  if ((casa = caminho.match(/^search\/(movie|tv)$/))) return [200, { page: 1, total_pages: 1, results: comONome().filter((t) => t[1] === casa[1]).map(resumo) }];
   if (caminho === "search/multi") {
-    const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    const busca = limpo(p.get("query"));
-    const achados = [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...[...TITULOS, ...SO_NA_BUSCA].filter((t) => limpo(`${t[2]} ${t[3]}`).includes(busca)).map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))];
+    const achados = [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...comONome().map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))];
     const pagina = Number(p.get("page") || 1);
     // Páginas curtas, para haver uma segunda sem precisar de muitos títulos.
     return [200, { page: pagina, total_pages: Math.ceil(achados.length / 5), results: achados.slice((pagina - 1) * 5, pagina * 5) }];
@@ -264,7 +273,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }
-        : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [EMISSORAS[t[0] % 10_000_000]].filter(Boolean).map(([id, name]) => ({ id, name })), original_language: /[\u3040-\u30ff]/.test(t[3]) ? "ja" : "en", number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: t.minutos ?? 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
+        : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [EMISSORAS[t[0] % 10_000_000]].filter(Boolean).map(([id, name]) => ({ id, name })), number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: t.minutos ?? 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
           last_episode_to_air: serie.naFicha[0], next_episode_to_air: serie.naFicha[1],
           seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },

@@ -8,6 +8,7 @@
 import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
+import { SAGAS_DESDE, criarSagas } from "./saga.js";
 import { pedirAoServidor } from "./servidor.js";
 import { SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
 import { artigosDe } from "./wikipedia.js";
@@ -254,18 +255,16 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     }
   }
 
-  /** Os filmes da mesma coleção que estrearam antes deste (`item`, a resposta de movie/ID), do primeiro ao último. */
-  async function anteriores(item, sinal) {
-    if (!item.belongs_to_collection) return [];
-    const { parts = [] } = await pedir(`collection/${item.belongs_to_collection.id}`, { language: LINGUA }, sinal);
-    return parts
-      .filter((p) => p.id !== item.id && p.release_date && !(item.release_date && p.release_date >= item.release_date) && p.release_date <= hoje())
-      .sort((a, b) => (a.release_date < b.release_date ? -1 : 1))
-      .map((p) => {
-        const { id, tmdb, titulo, ano, poster } = resumoDoItem(p, "filme");
-        return { id, tmdb, titulo, ano, poster };
-      });
+  /** Um dos outros da mesma história, com o que o sorteio e a prateleira da ficha usam: `em` são os streamings, e `semOnde` é que nem para alugar. */
+  function naOrdemDeVer({ item, tipo }) {
+    const { id, tmdb, titulo, ano, poster } = resumoDoItem(item, tipo);
+    const onde = item["watch/providers"] && ondeNoBrasil(item["watch/providers"]);
+    const em = onde ? ondeVer({ onde }).map((s) => s.s) : [];
+    return { id, tmdb, tipo, titulo, ano, poster, ...(em.length && { em }), ...(onde && semLugar({ onde }) && { semOnde: true }) };
   }
+
+  const sagaDe = criarSagas({ pedir, resumir: naOrdemDeVer, lingua: LINGUA });
+  const soOItem = ({ tipo, tmdb }, sinal) => pedir(`${CAMINHO[tipo]}/${tmdb}`, { language: LINGUA }, sinal);
 
   /** Os serviços que o TMDB conhece no Brasil: cada um com os números dele, para pedir o catálogo, e o logo. */
   async function servicos() {
@@ -420,8 +419,6 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         .slice(0, 12)
         .map((i) => recomendado(i, tipo));
       ficha.onde = await ondeEsta(item, tipo);
-      // Sem a resposta da coleção, a ficha vale do mesmo jeito, e o sorteio pergunta de novo.
-      if (tipo === "filme") ficha.sequencia = await anteriores(item, sinal).then((antes) => ({ antes }), () => null);
       if (!ficha.sinopse) {
         // Sem a do Brasil, serve a de Portugal; sem ela, a inglesa é melhor que nenhuma.
         const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US", append_to_response: "translations" }, sinal).catch(() => null);
@@ -458,11 +455,19 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       return episodes.map((e) => ({ nome: e.name || "", minutos: e.runtime || null, estreia: e.air_date || null }));
     },
 
-    /** De cada filme, os que vêm antes dele: um Map de id para a lista. Serve aos que ficaram sem essa resposta na ficha. */
-    async sequencias(filmes, { sinal } = {}) {
-      const respostas = await Promise.allSettled(filmes.filter((t) => t.tmdb).slice(0, SEQUENCIAS_POR_VEZ).map(async (t) =>
-        [t.id, await anteriores(await pedir(`movie/${t.tmdb}`, { language: LINGUA }, sinal), sinal)]));
+    /** Desde quando vale a ordem que este app monta: a que foi guardada antes é conferida de novo. */
+    sequenciasDesde: SAGAS_DESDE,
+
+    /** De cada título, os que é preciso ver antes dele, sem os opcionais: um Map de id para a lista. O que ficou sem resposta não vem. */
+    async sequencias(titulos, { sinal } = {}) {
+      const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).slice(0, SEQUENCIAS_POR_VEZ).map(async (t) =>
+        [t.id, (await sagaDe(await soOItem(t, sinal), t.tipo, sinal)).antes.filter((outro) => !outro.opcional)]));
       return new Map(respostas.filter((r) => r.status === "fulfilled").map((r) => r.value));
+    },
+
+    /** Tudo o que há da mesma história antes e depois de um título, na ordem, para a prateleira da ficha: {antes, depois}. */
+    async naOrdem(t, { sinal } = {}) {
+      return sagaDe(await soOItem(t, sinal), t.tipo, sinal);
     },
 
     /**

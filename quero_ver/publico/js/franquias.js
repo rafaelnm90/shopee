@@ -1,0 +1,353 @@
+/**
+ * As franquias que misturam filmes, séries e desenhos, com os números do TMDB: quem é de cada uma e de quem cada um precisa. A ordem é a
+ * da estreia, a que os guias recomendam, e a conta dela fica no saga.js, que acha sozinho as que não estão aqui. Só a tabela sabe quem é
+ * da mesma história com outro nome, quem é um complemento e quem conta tudo de novo.
+ *
+ * Cada linha é uma franquia. `s1396` é uma série, `f559969` um filme, e `c10` uma coleção de filmes do TMDB, com os que ela ainda vai
+ * ganhar. `~`: os outros não precisam dele. `!`: ele não precisa dos outros. `^`: a ordem dele é a de outra linha, e aqui ele só aparece.
+ * Os parênteses juntam os que têm uma história só deles: com `~` na frente, ela complementa a maior, e dentro dela um precisa do outro.
+ * Quem está sozinho numa linha não tem ordem com ninguém, por mais que o nome se pareça.
+ */
+
+const FRANQUIAS = `
+  Duna: c726871 s90228
+  Duna, as minisséries: s19566 s9156
+  Star Wars: c10 ~(f330459 s83867) ~f348350 ~(f12180 s4194 ~(s60554 s114461) ~s105971 ~(s203085 s251091 s288055) ~s289219)
+    ~(s82856 s115036 ~s114461 f1228710) ~s92830 ~s79093 ~s114479 ~s202879 ~s114478 ~f1417668
+  Star Wars, os curtas de 2003: s3122
+  X-Men: c748 c453993 ~c448150 ~f340102 ~s67195 ~s69629 ~^s84958
+  X-Men, o desenho: s4574 s138502
+  Demolidor e os Defensores: s61889 s38472 s62126 s62127 s62285 s67178 s202555 f1439930
+  Marvel: f1726 f1724 f10138 f10195 f1771 f24428 f68721 f76338 f100402 f118340 f99861 f102899 f271110 f284052 f283995 f315635 f284053 f284054
+    f299536 f363088 f299537 f299534 s85271 s88396 s84958 f429617 f497698 f566525 f524434 ~s88329 f634649 ~s92749 f453395 s92782 f616037
+    ~s92783 f505642 ~f774752 f640146 f447365 ~s114472 f609681 ~(s88329 s122226) ~s138501 ^f533535 f822119 f986056 ~s114471 f617126
+    ~s198178 f969681 ~s213375 f1003596 f1003598 ~s91363 ~!s232125 ~!f894205 ~s241388 ~s138505 ~!s138503 ~(s1403 ~s69088) ~s61550
+    ~!s68716 ~!s67466 ~!s66190 ~!s88987 ~^s202555 ~^c748
+  Homem-Aranha no Aranhaverso: c573436
+  Os Vingadores, o desenho de 2010: s33623
+  Os Vingadores, o desenho de 2013: s59427
+  Esquadrão Suicida: f297761 ~f495764 f436969 s110492
+  Superman e o DCU: ~^f436969 ~^s110492 ~s219543 c1540907 f1081003 ~s95350 ~f1400940
+  Liga da Justiça: f49521 f209112 ~^f297761 c468552 f141052 ~!f791373 c573693 ~c724848 ~^f495764 ~^f436969 ~f436270 f298618 ~f565770
+  Batman de Matt Reeves: f414906 s194764 f806704
+  Arrow e Flash: s1412 s60735 ~s62688 ~s62643 ~s89247
+  Batman, Superman e Liga da Justiça, os desenhos: s2098 f14919 s4303 s4625 ~f15805 ~(s513 f16234) ~s1487 ~s4508 s1618 ~f21683 s84200
+    ~f408648 ~f537059
+  Liga da Justiça, os desenhos de 2013 a 2020: f183011 f217993 f251519 f297556 f321528 f379291 f408220 f408647 ~f487242 ~f539517 f487670
+    f487672 ~f537055 f618344 ~f791348
+  Liga da Justiça, os desenhos de 2020 a 2024: f618354 f736069 c785583 f887357 f1003580 f1003581 c1178688
+  Liga da Justiça, A Legião do Mal: f76589
+  Superman e Batman, os desenhos: c290933
+  Jovens Titãs: s604 f16237
+  Jovens Titãs em Ação: ~s45140 c689974
+
+  Breaking Bad: s1396 ~s60059 f559969
+  Game of Thrones: s1399 ~s94997 ~s224372
+  O Senhor dos Anéis: c119 ~c121938 ~!s84773 ~f839033 ~f1090869
+  O Senhor dos Anéis de 1978: f123
+  Harry Potter: c1241 ~c435259
+  Harry Potter, a série: s224377
+  Matrix: c2344 ~f55931
+  The Walking Dead, o resumo: s129035
+  The Walking Dead: s1402 ~s62286 ~s94305 ~s136248 ~s194583 ~s211684 ~s206586
+  Diários de um Vampiro: s18165 s46896 s79460
+  Dexter: s1405 s131927 ~s219937 s259909
+  The Witcher: s71912 ~f666243 ~s106541 ~f1203329
+  The Boys: s76479 ~s152483 s205715 ~s259878
+  Stranger Things: s66732 ~s224263
+  O Conto da Aia: s69478 s287527
+  Yellowstone: s73586 ~(s118357 s157744) ~s290856 ~s299167 ~!s225891
+  Power: s54650 s97890 ~s124394 ~s119845
+  Filhos da Anarquia: s1409 s76231
+  Peaky Blinders: s60574 f875828
+  Downton Abbey: s33907 c925006
+  Luther: s1426 f722149
+  Sherlock: s19885 f379170
+  Vikings: s44217 ~s116135
+  The Last Kingdom: s63333 f948713
+  Spartacus: s46296 s240459
+  Outlander: s56570 ~s207484
+  Bridgerton: s91239 ~s196454
+  Lobo Adolescente: s34524 f877703
+  Buffy: s95 ~s2426
+  Sobrenatural: s1622 ~s128113
+  Era Uma Vez: s39272 ~s57754
+  Jack Ryan: s73375 f1380291
+  24 Horas: s1973 ~s66789
+  Prison Break: s2288 f176241
+  Heroes: s1639 s60858
+  Arquivo X: s4087 c19387 ~s4330 ~s5715
+  Twin Peaks: s1920 f1923
+  Firefly: s1437 f16320
+  Battlestar Galactica: s71365 s1972 ~f69315 ~f105077 ~s877 ~f257368
+  Stargate: f2164 s4629 s2290 c44215 s5148 ~s72925
+  Farscape: s4271 s224784
+  Star Trek de 2009: c115575
+  Jornada nas Estrelas, a série clássica: s253 ~s1992 c151
+  Jornada nas Estrelas, a nova geração: ~^s253 ~^c151 s655 c115570 ~!s580 ~!s1855 ~!s314 s85949
+  Star Trek de hoje: s67198 ~s103516 ~s223530 ~f1114894 ~s82491 ~!s85948
+  Star Trek Prodigy: ^s1855 s106393
+  Doctor Who: ~!s121 ~(s57243 ~s424 ~s203 ~s64073 ~f313106) ~(s239770 ~s259886)
+  O Guardião e os Bibliotecários: c85890 s61599 s226749
+  Highlander: f8009 ~s4414
+  Hércules e Xena: ~s4615 ~s4616
+  La Casa de Papel: s71446 ~s146176
+  Narcos: s63351 ~s80968
+  Kingdom: s70593 f845222
+  Invasão Zumbi: c619537 ~f389868
+  Gomorra: s61068 f599845 ~s293550
+  Suburra: ~f356296 s73671 s235350
+  Família Soprano: s1398 f524369
+  Deadwood: s1406 f538225
+  Entourage: s1940 f188222
+  Ray Donovan: s1423 f800425
+  Justified: s1436 s201304
+  Leverage: s7482 s106502
+  Monk: s1695 f1100795
+  Psych: s1447 c718934
+  Veronica Mars: s1432 f177494
+  Suits: s37680 ~s85950 ~s259453
+  The Good Wife: s1435 ~s69158 ~s226285
+  Law & Order: ~!s549 s2734 ~!s4601 ~s106158
+  NCIS: ~!s4376 s4614 ~!s17610 ~!s61387 ~!s124271 ~!s243006 ~s247732
+  Elite: s76669 ~(s126531 s126526 s126528 s126525) ~!s137569 ~!s137570 ~!s137571
+  Grey's Anatomy: s1416 ~s3172 ~s76773
+  Maldosas: s31917 ~s46958 ~s79863
+  Barrados no Baile: s2025 ~s4349 ~s5917 ~s89235
+  Gossip Girl: s1395 ~s95249
+  The L Word: s3475 s89630
+  Sex and the City: s105 c50457 s116450
+  Gilmore Girls: s4586 s68799
+  Friends: s1668 ~s1466
+  Big Bang: ~(s1418 s287620) ~(s71728 s243875)
+  How I Met Your Mother: ~s1100 ~s124010
+  Frasier: ~s141 s3452 s195241
+  Três é Demais: s4313 s63623
+  De Volta aos Anos 70: s52 ~s135959
+  Roseanne: s2706 s80550
+  Malcolm: s2004 s279471
+  Scrubs: s4556 s295778
+  The Office: ~s2316 s253941
+  Todo Mundo Odeia o Chris: s252 s207318
+  Mr. Bean: ~s4327 c103372 ~!s2530
+  The Inbetweeners: s7317 c279959
+  Mais um Verão Americano: f2171 s61967 s73132
+  O Que Fazemos nas Sombras: ~f246741 s83631
+  Esquadrão de Polícia: ~s6024 c37139
+  Betty, a Feia: s16286 ~s73481 s230424
+
+  Karatê Kid de 2010: f38575
+  Karatê Kid: f1885 f8856 f10495 ~f11231 s77169 ~^f38575 f1011477
+  Rocky e Creed: c1575 c553717
+  007 de Daniel Craig: f36557 f10764 f37724 f206647 f370172
+  007: ~!c645
+  Alien: c8091 ~c135416 ~c1434946 ~s157239
+  Predador: c399 ~f1376434
+  O Exterminador do Futuro: f218 f280 ~(f296 f534) ~f87101 ~f290859 ~s433 ~s239287
+  Jurassic Park: c328 ~(s93741 s237512)
+  Godzilla e Kong: c535313 c1767969 c1539140 ~s117678 ~s202411
+  John Wick: c404609 ~s72710 ~f541671
+  Velozes e Furiosos: c9485 ~s95594
+  Bourne: c31562 ~s83949
+  Onze Homens e um Segredo: c304 ~f402900
+  Jogos Vorazes: c131635 c1701563
+  Blade Runner: c422837 ~f475946 ~s84553 ~s171802
+  Tron: c63043 ~s34356
+  Willow: f847 s111837
+  A Lenda do Tesouro Perdido: c52984 s137437
+  Sem Limites: f51876 s62687
+  Minority Report: f180 s63175
+  Fargo: ~f275 s60622
+  O Barco, o filme: f387
+  O Barco, a minissérie: s156249
+  Freddy's Nightmares: s4346
+  Ted: c266672 ~s201834
+  Legalmente Loira: c86024 ~s254420
+  A Escolha Perfeita: c306031 ~s156332
+  Para Todos os Garotos: c569738 ~s195670
+  Com Amor, Simon: f449176 ~s97186
+  Transformers, os filmes: c8650 ~f424783 ~f667538
+  Sonic: c720879 ~s158300
+  Resident Evil, as animações: c133352 ~s110642
+
+  Invocação do Mal: c313086 ~c402074 ~c968052 ~c1533646
+  Halloween: f948 ~(f11281 ~(f11357 f11361 f10987) ~(f11675 f11442)) ~!f10676 ~(f424139 f610253 f616820)
+  O Exorcista: f9552 ~f11586 ~f11587 ~f11026 ~f12700 ~f807172 ~f1297467 ~s67135
+  Uma Noite Alucinante: c1960 ~s62264
+  Brinquedo Assassino: c10455 s90462
+  Uma Noite de Crime: c256322 ~s80213
+  It, A Coisa: c477962 ~s200875
+
+  Meu Papai é Noel: c53159 s155631
+  Nós Somos os Campeões: c10709 s114621
+  High School Musical: c87253 ~f60405 ~s85801
+  Hannah Montana: s4610 f18126
+  Os Feiticeiros de Waverly Place: s3498 c413935 s245026
+  Lizzie McGuire: s4575 f18736
+  Zack e Cody: s4605 s15079 f60803
+  As Visões da Raven: s4602 ~s119 s72027
+  O Mundo é dos Jovens: s1777 ~s46028
+  iCarly: s5371 ~(s31251 s45666) s119243
+  Zoey 101: s1778 f1073170
+  Drake e Josh: s2038 c1800171
+  Big Time Rush: s31356 f95754
+  Os Thundermans: s58981 c1762706 s254653
+  Henry Danger: s61852 ~s99583 f926670
+  Violetta: s61720 f360365
+
+  Avatar, A Lenda de Aang: s246 ~(s33880 s284833) ~f980431
+  Avatar, A Lenda de Aang com atores: s82452
+  O Último Mestre do Ar: f10196
+  Caçadores de Trolls: s68267 s84154 s105797 f730840
+  Castlevania: s71024 s123548
+  Mestres do Universo: s96658 s234721
+  Transformers, o desenho de 1984: s4269 f1857
+  Transformers Prime: s32910 f268092 ~s63090
+  Transformers, War for Cybertron: s100617 s117682 s128255
+  Tartarugas Ninja de 2003: s2284 f34003
+  O Despertar das Tartarugas Ninja: s81026 f765172
+  As Tartarugas Ninja, Caos Mutante: c1156855 ~s231394
+  Miraculous: s65334 ~c822306
+  Miraculous, o filme que conta de novo: c1241422
+  Ninjago: s38693 s212989
+  My Little Pony: s33765 ~f335360
+  My Little Pony, a nova geração: f597316 s158691
+  Ben 10: s4686 ~f15403 ~f16000 s6040 ~f25642 s31109 ~f96826 s46922
+  Ben 10 de 2016: s68295 f724475
+  Hora de Aventura: s15260 s94810 ~s131378
+  Steven Universo: s61175 f537061 s94280
+  Apenas um Show: s31132 f354857 ~s256695
+  Ursos Sem Curso: s63401 f677638 ~!s117030
+  O Incrível Mundo de Gumball: s37606 s291904
+  As Meninas Superpoderosas: ~s607 ~!f59387
+  Big Mouth: s74204 ~s94252
+  Os Simpsons: ~s456 c1554359
+  Futurama: s615 c13800
+  South Park: ~s2190 ~f9473 ~c913392 ~c993732 ~f1190012 ~f1219926 ~f1290938
+  Bob's Burgers: ~s32726 f504827
+  Beavis e Butt-Head: ~s13943 c939227 ~s203489
+  Aqua Teen: ~s251 c823573
+  Metalocalypse: s653 c1112141
+  Os Irmãos Aventura: s2418 f828898
+  Rick e Morty: ~s60625 ~s202282
+  Festa da Salsicha: f223702 s213249
+  Bob Esponja: ~s387 ~c275402 ~!s99588 ~!s126824 ~f831815 ~f1104845
+  Invasor Zim: s3793 f472983
+  A Vida Moderna de Rocko: ~s657 f439059
+  Ei Arnold!: s537 c725600
+  Rugrats: ~s3022 ~c57129 ~s130
+  Os Padrinhos Mágicos: ~s4630 ~s247246
+  Jimmy Neutron: f12589 s2129
+  The Loud House: ~s68073 ~c1280862 ~(s93260 f1216512)
+  Patrulha Canina: ~s57532 c893731
+  Shaun, o Carneiro: ~s3902 ~c899158
+  Wallace e Gromit: c529 f533 f929204
+  Kim Possible: s2345 c761546
+  Phineas e Ferb: s1877 f71689 f594328 ~s67549
+  Hora do Recreio: ~s1546 c421084
+  DuckTales: ~s720 f10837
+  Tico e Teco: ~s1615 f420821
+  Pateta: ~s2235 c410261
+  Aladdin: c86027 s2745
+  Hércules: c978459 ~s2567
+  A Pequena Sereia: c33085 ~s2675
+  Enrolados: c1268789 s70047
+  A Nova Onda do Imperador: c178117 ~s4623
+  O Rei Leão: c94032 ~(f359983 s64752) ~s4429
+  O Rei Leão de 2019: c762512
+  A Casa do Mickey: s3934
+  Mickey Mouse, os curtas: s46879
+  Tarzan: c106768 ~s2395
+  Lilo e Stitch: c97461 s2355
+  Lilo e Stitch com atores: c1504372
+  Atlantis: c100965
+  Toy Story: c10194 ~f213121 ~f256835 ~s323849 ~!f718789 ~!(f16187 s3744)
+  Monstros S.A.: c137696 ~s90461
+  Carros: c87118 ~s114502
+  Up: f14160 ~s114501
+  Divertida Mente: c1022790 ~s255868
+  Zootopia: c1084247 ~s114463
+  Operação Big Hero: f177572 ~s68665 ~s114466
+  Como Treinar o Seu Dragão: c89137 ~(s44305 s78173) ~s136322
+  Como Treinar o Seu Dragão com atores: c1458864
+  Kung Fu Panda: c77816 ~s39898 ~s82747 ~s129959
+  Madagascar: c14740 ~s7869 ~f270946 ~s61751
+  Shrek: c2150 ~(c94602 ~s61886)
+  Trolls: c489724 ~s76205 ~s113378
+  O Poderoso Chefinho: c519457 ~s77606 ~s197429
+  Os Croods: c464577 ~s64783 ~s132559
+  Meu Malvado Favorito: c86066 ~c544669
+  Os Caras Malvados: c1231053 ~s302540
+  Megamente: f38055 ~f1239251 ~s157432
+  Capitão Cueca: c732397 ~s80805
+  Hotel Transilvânia: c185103 ~s72442 ~s256322
+  A Era do Gelo: c8354 ~s158307
+  Tá Chovendo Hambúrguer: c177467 ~s70967
+
+  Cidade de Deus: f598 s223397
+  Cidade dos Homens: s3317 f7343
+  Tropa de Elite: c119581
+  Irmandade: s94696 f1426964
+  Carcereiros: s74175 f631360
+  Sob Pressão: f252164 s73010
+  Os Normais: ~s15166 c646622
+  A Grande Família: ~s16183 f56049
+  Sai de Baixo: ~s20724 f573660
+  Vai Que Cola: ~s64503 c1045393
+  Os Caras de Pau: ~s38882 f228184
+  Meu Passado Me Condena: ~s65486 c403001
+  Os Homens São de Marte: c1045378 ~s80108
+  Ó Paí, Ó: c1203106 s218090
+  O Auto da Compadecida, a minissérie: s91630
+  Turma da Mônica: c809460 s157485
+  Castelo Rá-Tim-Bum: ~s35254 f82142
+  Detetives do Prédio Azul: ~s71171 c666935
+  Carrossel: s46150 ~s95509 c915536
+`;
+
+/** O lugar na ordem de quem o TMDB data errado: o filme que abriu a série aparece lá como se tivesse saído depois dela. */
+export const LUGAR_CERTO = {
+  "filme-15969": "1994-02-01", // O Retorno de Jafar.
+  "filme-359983": "2015-11-22", // A Guarda do Leão: Um Novo Rugido.
+};
+
+const TIPO = { s: "serie", f: "filme", c: "colecao" };
+
+/**
+ * Uma linha da tabela, lida: cada um que ela cita é {id, visita, vaga}, e a `vaga` diz quem precisa dele e de quem ele precisa: {livre,
+ * sozinho, grupos: [{id, livre}]}. A coleção é um grupo dela mesma.
+ */
+function ler(texto) {
+  const [grupos, citados] = [[], []];
+  let quantos = 0;
+  for (const [tudo, marcas, abre, letra, numero] of texto.matchAll(/\)|([~!^]*)(?:(\()|([cfs])(\d+))/g)) {
+    if (tudo === ")") {
+      grupos.pop();
+      continue;
+    }
+    const livre = marcas.includes("~");
+    const sozinho = marcas.includes("!") || grupos.some((g) => g.sozinho);
+    if (abre) {
+      grupos.push({ id: ++quantos, livre, sozinho });
+      continue;
+    }
+    const id = `${TIPO[letra]}-${numero}`;
+    const vaga = letra === "c" ? { livre: false, sozinho, grupos: [...grupos, { id, livre }] } : { livre, sozinho, grupos: [...grupos] };
+    citados.push({ id, visita: marcas.includes("^"), vaga });
+  }
+  return citados;
+}
+
+/** As linhas, na ordem da tabela: {chave, nome, citados}. O que é comprido segue embaixo, mais para dentro. */
+export const franquias = [...FRANQUIAS.matchAll(/^ {2}(\S[^:\n]*):([^:\n]*(?:\n {4}[^:\n]*)*)/gm)]
+  .map(([, nome, texto], i) => ({ chave: `franquia-${i}`, nome, citados: ler(texto) }));
+
+/** De que linha é cada título e cada coleção: a primeira em que ele não está de visita. */
+const LINHA_DE = new Map(franquias.toReversed().flatMap((linha) => linha.citados.filter((c) => !c.visita).map((c) => [c.id, linha])));
+
+/** A franquia de um título ("serie-1396"), pelo número dele ou pelo da coleção. Null, ele não está na tabela. */
+export const franquiaDe = (id, colecao) => LINHA_DE.get(id) || LINHA_DE.get(`colecao-${colecao}`) || null;
+
+/** Se quem acompanha a história de `este` precisa de `outro`: ele não é livre, nem de uma história à parte em que `este` não está. */
+export const fazParte = (outro, este) => outro.vagas.some(({ livre, grupos }) => !livre
+  && grupos.every((g) => !g.livre || este.vagas.some((minha) => minha.grupos.some(({ id }) => id === g.id))));
