@@ -391,7 +391,7 @@ def _comprido(texto, tempo=TEMPO_DO_COMPRIDO):
 def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
     """
     [{"inicio", "texto", "forte", "emoji"}] do vídeo sem fala, só os certos: em português, sem preço, promessa (nome é o do
-    produto: promessas.promessa) nem o nome de uma marca (do_produto: as que a IA viu, edicao_video.marcas_do_produto) e com
+    produto: promessas.promessa e sem_prova) nem o nome de uma marca (do_produto: as que a IA viu, edicao_video.marcas_do_produto) e com
     tempo para ler (o seguinte só começa MINIMO_PARA_LER depois). Até a 1ª resposta errada não derruba as outras.
     """
     import edicao_video
@@ -404,7 +404,7 @@ def _textos_curtos(bruto, duracao, do_produto=(), emojis=EMOJIS, nome=""):
         if inicio is None or not texto or _comprido(texto) or PRECO_OU_COMPRA.search(texto) or SEM_PROVA.search(texto) \
                 or edicao_video.letras_fora_do_portugues(texto) \
                 or edicao_video.tem_marca(texto, do_produto) or edicao_video.fala_de_promocao(texto) \
-                or promessas.promessa(texto, nome) \
+                or promessas.promessa(texto, nome) or promessas.sem_prova(texto, nome, a_imagem_confere=True) \
                 or edicao_video.PALAVRAS_GENERICAS & set(edicao_video._sem_acento(texto)):
             continue
         achados.append({"inicio": round(inicio, 2), "texto": texto, "forte": str(item.get("forte") or ""),

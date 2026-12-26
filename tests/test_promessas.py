@@ -4,6 +4,7 @@ Zoeira e do Dinâmico e a narração por voz de IA).
 """
 import edicao_video
 import estilos_da_edicao
+import narracao_shopee_video
 import promessas
 
 
@@ -34,7 +35,10 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                           ("O tecido estica sem apertar nada", promessas.PROMETE_DEMAIS),
                           ("As alças não machucam os ombros", promessas.PROMETE_DEMAIS),
                           ("Nenhum elástico marca a minha pele", promessas.PROMETE_DEMAIS),
-                          ("O fundo aguenta até tijolo", promessas.PROMETE_DEMAIS)):
+                          ("O fundo aguenta até tijolo", promessas.PROMETE_DEMAIS),
+                          # As do perfume de 26/12/2026.
+                          ("Achei o perfume que fixa o dia todo", promessas.PROMETE_DEMAIS), ("Alta fixação", promessas.PROMETE_DEMAIS),
+                          ("Fica cheirosa a noite toda", promessas.PROMETE_DEMAIS), ("Esse batom não sai", promessas.PROMETE_DEMAIS)):
         assert promessas.promessa(texto) == porque, texto
     for texto in ("Já sei com que roupa eu vou na festa", "Garanta o seu aqui embaixo", "Arruma tudo sem dor de cabeça",
                   "Seca até o chão molhado", "Durante a chuva, a roupa seca", "Conforto o dia todo", "", None,
@@ -42,7 +46,8 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                   "Segura firme o celular", "Vem com a trava de segurança para o armário", "Prepare com menos óleo",
                   "Aguenta 20 kg na parede", "Aguenta até 20 kg", "Liga sem apertar o botão", "Marca a página do livro",
                   "A alça segura a bolsa no ombro", "Tira a mancha do sofá", "Aperta o botão e pronto", "Não amassa na mala",
-                  "Não marca a roupa por baixo", "A cor que não sai de moda", "O pó gruda no pano", "Uma cor para cada roupa"):
+                  "Não marca a roupa por baixo", "A cor que não sai de moda", "O pó gruda no pano", "Uma cor para cada roupa",
+                  "Fixa na parede sem furo", "Fixa em segundos", "Um cheirinho bom na casa", "Combina com o batom"):
         assert promessas.promessa(texto) == "", texto
 
 
@@ -101,6 +106,42 @@ def test_a_frase_do_comeco_a_vantagem_e_a_capa_nao_prometem(monkeypatch):
         {"vantagem": "Alivia o cansaço", "gancho": "O pé fica livre", "chamada": "Garanta o seu"}, "Chinelo")
     assert textos == {"vantagem": "", "gancho": "O pé fica livre", "chamada": "Garanta o seu"}
     assert anotados == [(edicao_video.PROCESSO_DA_PROMESSA, edicao_video.PROMESSA_TIRADA, "a vantagem")]
+
+
+def test_a_frase_so_afirma_o_que_alguem_disse_ou_mostrou():
+    # O vestido de tecido fluido de 26/12/2026 abriu com "o vestido com fenda que estica", e ninguém tinha dito nem mostrado isso.
+    vestido = "Vestido Longo Feminino Fenda Plus Size Acinturado Forro Tecido Fluido"
+    frase, porque = "Achei na Shopee o vestido com fenda que estica", edicao_video.por_que_a_frase_do_comeco_nao_serve
+    assert porque(frase, vestido, True) == promessas.AFIRMA_SEM_PROVA
+    assert porque(frase, vestido + " Malha Canelada", True) == "" == porque(frase, vestido, True, dito=vestido + " ele estica bem")
+    assert porque(frase, vestido, True, visto="as mãos puxam o tecido") == ""
+    for texto, prova in (("Impermeável de verdade", "Bolsa Impermeável"), ("Não fica transparente", "Calça com Forro"),
+                         ("Seca rápido no varal", "Toalha Dry Fit"), ("À prova d'água", "Caixa de Som À Prova d'Água")):
+        assert promessas.sem_prova(texto, "Produto Novo") == promessas.AFIRMA_SEM_PROVA and promessas.sem_prova(texto, prova) == "", texto
+    assert promessas.sem_prova("O vestido para a festa", vestido) == "" == promessas.sem_prova(None)
+    # O material e o que imagem nenhuma prova: só com o nome ou a fala dizendo.
+    for texto, prova in (("Bolsa de couro de verdade", "Bolsa Feminina Couro Ecológico"), ("Tecido 100% algodão", "Camiseta de Algodao"),
+                         ("Água gelada por 24 horas", "Garrafa Térmica 24 horas"), ("Fica fresquinha a noite toda", "Pijama 12h Fresco"),
+                         ("Não vaza na mochila", "Pote Hermético"), ("Dispensa ferro", "Camisa Que Não Amassa")):
+        assert promessas.sem_prova(texto, "Produto Novo") == promessas.AFIRMA_SEM_PROVA and promessas.sem_prova(texto, prova) == "", texto
+    for texto in ("Conforto o dia todo", "Estojo com elásticos", "Corta piso e cerâmica", "Guarda sem amarrotar", "Vazio cabe na gaveta"):
+        assert promessas.sem_prova(texto, "Produto Novo") == "", texto
+    # A da 1ª resposta e a vantagem também saem; com a fala dizendo, ficam.
+    textos = {"gancho": "O tecido estica", "vantagem": "Estica e volta"}
+    assert edicao_video._sem_promessa_nos_textos(dict(textos), vestido) == {"gancho": "", "vantagem": ""}
+    com_a_fala = dict(textos, legendas=[(0.0, 2.0, "ele estica bastante")])
+    assert edicao_video._sem_promessa_nos_textos(dict(com_a_fala), vestido) == com_a_fala
+
+
+def test_os_outros_textos_tambem_pedem_a_prova():
+    # A capa só tem o nome; os textos dos estilos e a voz passam depois pelos quadros da hora deles, que provam o tecido esticando,
+    # mas não o que imagem nenhuma mostra.
+    assert edicao_video.por_que_a_frase_nao_serve("Vestido Que Estica", "Vestido Longo") == promessas.AFIRMA_SEM_PROVA
+    assert edicao_video.por_que_a_frase_nao_serve("Vestido Que Estica", "Vestido Longo Canelado") == ""
+    curtos = [{"inicio": n * 3, "texto": texto} for n, texto in enumerate(("Estica de verdade", "Seca rápido no varal", "Bolsa de couro"))]
+    assert [texto["texto"] for texto in estilos_da_edicao._textos_curtos(curtos, 15, nome="Vestido Longo")] == ["Estica de verdade"]
+    assert narracao_shopee_video.por_que_a_voz_nao_diz("Olha só, seca rápido.", "Vestido") == promessas.AFIRMA_SEM_PROVA
+    assert promessas.AFIRMA_SEM_PROVA in narracao_shopee_video.PROIBIDAS
 
 
 def test_os_textos_dos_estilos_nao_prometem():

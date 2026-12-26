@@ -1,7 +1,8 @@
 """
 O que nenhum texto nosso dos vídeos da Shopee Vídeo promete, porque quem assiste não tem como conferir: saúde e bem-estar
 ("massageia", "alivia o cansaço", "meu pé não cansa"), resultado no corpo de quem usa ("meu cabelo parou de cair", "clareia a
-pele") e que o produto dura, não estraga, não machuca ou não escorrega.
+pele") e que o produto dura, não estraga, não machuca ou não escorrega (promessa). E o que ele só pode afirmar com prova, no nome do
+anúncio, na fala ou na imagem do vídeo: que o tecido estica, que é impermeável, que é de couro (sem_prova).
 
 Usado pela frase do começo, pela vantagem e pela frase da capa (edicao_video), pelos textos da Zoeira e do Dinâmico
 (estilos_da_edicao), pela narração por voz de IA (narracao_shopee_video) e pela chamada dos Achadinhos (bot_mestre). Os
@@ -12,10 +13,12 @@ saúde, só o que ele comprovadamente faz, e nada que o vídeo não mostra. Deci
 DECISOES.md, Shopee Vídeo.
 """
 import re
+import unicodedata
 
 PROMETE_SAUDE = "promete saúde ou bem-estar"
 PROMETE_NO_CORPO = "promete resultado no corpo"
 PROMETE_DEMAIS = "promete o que o vídeo não mostra"
+AFIRMA_SEM_PROVA = "afirma o que ninguém mostra nem diz"           # sem_prova
 
 _CORPO = (r"(?:o|os|a|as|(?:a |o )?(?:seu|sua|meu|minha)s?) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna"
           r"|mente|pele)")
@@ -60,6 +63,11 @@ _PROMESSAS = (
         r"|\b(?:sem|nem) (?:uma|nenhuma) gota\b|\bzero (?:[óo]leo|gordura)\b"
         r"|\bcor(?:es)? firmes?\b|\bcor(?:es)? (?:\w+ ){0,3}n[ãa]o (?:sai|saem|some|somem|solta|soltam)\b(?! d[ae] )"
         r"|\bn[ãa]o solta (?:a )?(?:cor|tinta)\b"
+        # O perfume de 26/12/2026 abriu com "Achei o perfume que fixa o dia todo".
+        r"|\bfixa(?:m|r|ndo)? (?:\w+ ){0,2}(?:o dia|a noite|por horas|\w+ horas|na pele)\b"
+        r"|\b(?:alta|boa|[óo]tima|muita|mais) fixa[çc][ãa]o\b"
+        r"|\b(?:cheir\w+|perfum\w+|exala\w*|fragr[âa]ncias?|batom|maquiagem|esmalte) (?:\w+ ){0,5}"
+        r"(?:o dia (?:todo|inteiro)|a noite (?:toda|inteira)|por horas|\w+ horas|n[ãa]o sai)\b"
         r"|\bsola (?:\w+ ){0,2}gruda\w*|\bgrud\w+ no ch[ãa]o\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
 )
@@ -68,6 +76,47 @@ _PROMESSAS = (
 # faz o cabelo crescer, nunca.
 _O_QUE_ELE_FAZ = re.compile(r"\b(massag|relax|postur|ortop[ée]d|crav|espinh|olheir|model(?=a))"
                             r"|\b(?:n[ãa]o|sem) (manch|marc|apert|encolh)", re.I)
+
+
+# O que a IA costuma afirmar do produto sem ninguém ter dito nem mostrado: (o que a frase afirma, o que o nome do anúncio ou a fala do
+# vídeo precisa dizer, o que a imagem precisa mostrar). O vestido de tecido fluido de 26/12/2026 abriu com "o vestido com fenda que estica".
+_NUNCA = r"(?!)"
+_PEDE_PROVA = tuple(tuple(re.compile(padrao, re.I) for padrao in padroes) for padroes in (
+    (r"\bestic(?:a|am|ar|ando)\b|\b(?:tecido|super|bem|muito) el[áa]stic[oa]s?\b|\belasticidade\b|\bstretch\b",
+     r"estic|el[áa]st|stretch|lycra|suplex|canelad|ribana|malha", r"estic|pux|el[áa]st"),
+    (r"\bimperme[áa]ve(?:l|is)\b|\b[àa] prova d\W?e? ?[áa]gua\b|\bn[ãa]o (?:deixa )?(?:passa\w*|entra\w*) [áa]gua\b"
+     r"|\bn[ãa]o molha por dentro\b",
+     r"imperme|prova d|repele|resistente [àa] [áa]gua", r"\b[áa]gua\b|molh"),
+    (r"\b(?:n[ãa]o|sem) (?:\w+ ){0,2}transpar\w+", r"transpar|forr", r"transpar"),
+    (r"\bsec(?:a|am|agem) (?:\w+ ){0,2}r[áa]pid\w*", r"\bsec|\bdry|tactel|microfibra", _NUNCA),
+    (r"\b(?:n[ãa]o|sem) amassa\w*|\bdispensa (?:o )?ferro\b|\bn[ãa]o precisa (?:de |passar )?ferro\b",
+     r"amass|ferro|r[íi]gid", r"amass|r[íi]gid"),
+    (r"\b(?:n[ãa]o|sem|nem) (?:\w+ ){0,2}vaz(?:a|am|ar|amentos?)\b", r"vaz|veda|herm[ée]tic|imperme", r"cabe[çc]a (?:para|pra) baixo|vaz"),
+    (r"\b(?:gelad|quent|fri|fres[cq]|temperatura)\w* (?:\w+ ){0,4}"
+     r"(?:o dia (?:todo|inteiro)|a noite (?:toda|inteira)|por horas|\w+ horas)\b",
+     r"\bhoras?\b|\d ?h\b|dia (?:todo|inteiro)", _NUNCA),
+))
+# As palavras do material e do que se compra por causa delas: só com a mesma palavra no nome do anúncio, na fala ou no que a imagem mostra.
+_SO_COM_A_PALAVRA = re.compile(r"\b(leg[íi]tim|hipoal|antial|antibac|antimof|antiodor|uv|algod|linho|couro|inox|viscose|bambu"
+                               r"|silicon)\w*", re.I)
+
+
+def _sem_acento(texto):
+    return unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower()
+
+
+def sem_prova(texto, dito="", visto="", a_imagem_confere=False):
+    """
+    AFIRMA_SEM_PROVA quando o texto afirma do produto o que nem o nome do anúncio nem a fala do vídeo (dito) dizem, nem a imagem (visto, o
+    que a IA vê nele) mostra; "" quando serve. a_imagem_confere: a frase ainda passa pelos quadros do vídeo na hora dela, e aqui só não
+    vai a que imagem nenhuma prova (que seca rápido, que fica gelado o dia todo, o material).
+    """
+    provas = _sem_acento(f"{dito} {visto}")
+    if any(_sem_acento(achado.group(1)) not in provas for achado in _SO_COM_A_PALAVRA.finditer(texto or "")):
+        return AFIRMA_SEM_PROVA
+    return AFIRMA_SEM_PROVA if any(
+        afirma.search(texto or "") and not no_dito.search(dito or "") and not no_visto.search(visto or "")
+        for afirma, no_dito, no_visto in _PEDE_PROVA if not a_imagem_confere or no_visto.pattern == _NUNCA) else ""
 
 
 def _faz(texto):
