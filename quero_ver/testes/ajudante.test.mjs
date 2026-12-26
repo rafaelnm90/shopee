@@ -238,9 +238,16 @@ test("a pessoa diz que o episódio é outro: o tempo que já passou é dele, e o
   // Só troca o que está mesmo na TV.
   await eOutro(44, [1, 1]);
   assert.equal((await olhar(45, NA_NETFLIX)).fixo, null, "a série já tinha acabado de contar");
-  await foiVer(DUNA, { em: 50 });
-  await eOutro(51, [1, 1]);
-  assert.equal((await olhar(52, NA_HBO)).fixo.titulo, "Duna na TV");
+
+  // Vendo de novo o que o ajudante marcou da outra vez: aquele continua visto.
+  await foiVer(DARK, { em: 100, partes: episodios([2, 1], [1, 1]) });
+  assert.deepEqual((await acompanhar(100, 141, NA_NETFLIX, { sessao: 100 })).avisos, []);
+  await eOutro(142, [1, 1], [1, 2]);
+  assert.deepEqual((await olhar(143, NA_NETFLIX)).avisos.map((a) => a.titulo), ["Dark T1 E1 visto"]);
+  assert.deepEqual((await daLista(DARK)).vistos, { 1: "1", 2: "1" });
+  await foiVer(DUNA, { em: 200 });
+  await eOutro(201, [1, 1]);
+  assert.equal((await olhar(202, NA_HBO)).fixo.titulo, "Duna na TV");
 });
 
 test("o Desfazer devolve o título como estava e o ajudante para de contar aquilo; o Parar também", async () => {

@@ -160,7 +160,9 @@ function comecar(antes, { em, t, servicos, partes }, agora) {
 async function trocarPartes(banco, gaveta, vendo, partes, agora) {
   if (vendo.marcada) {
     const marcas = (await lerJson(gaveta, "marcas")) || [];
-    await desmarcar(banco, gaveta, marcas, marcas.findLast((m) => m.id === `titulos/${vendo.t.id}` && mesmoEpisodio(m.episodio, vendo.partes[vendo.parte])), agora);
+    // Só a de agora: o episódio que ela já tinha visto noutro dia continua visto.
+    const deAgora = marcas.findLast((m) => m.n >= vendo.desde && m.id === `titulos/${vendo.t.id}` && mesmoEpisodio(m.episodio, vendo.partes[vendo.parte]));
+    await desmarcar(banco, gaveta, marcas, deAgora, agora);
   }
   await gaveta.guardar("vendo", JSON.stringify({ ...vendo, partes, parte: 0, marcada: false }));
 }
