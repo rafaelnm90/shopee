@@ -964,7 +964,7 @@ Respostas que você já deu hoje (não repita nenhuma): {anteriores}
 
 Escreva UMA resposta curta, em português do Brasil, com no máximo {limite} caracteres:
 - simpática, natural e a favor do vídeo e do produto, puxando para a compra e para compartilhar (exemplo do tom: "Pronta para arrasar! Gostou? Compartilha com aquela amiga que vai amar");
-- responda ao que a pessoa disse; numa dúvida, diga só o que dá para saber pelo produto e pela legenda e convide a ver os detalhes no produto do vídeo; numa reclamação, responda com educação e sem prometer nada;
+- responda ao que a pessoa disse; numa dúvida, diga só o que dá para saber pelo produto e pela legenda (se o nome do anúncio diz a voltagem, a medida, a cor, o material ou as peças que a pessoa perguntou, responda com isso) e, no que eles não dizem, não invente: convide a ver os detalhes no produto do vídeo; numa reclamação, responda com educação e sem prometer nada;
 - sem o nome da pessoa, sem nome de marca, sem link, sem preço, sem desconto ou promessa que o produto e a legenda não mostram, sem pedir dados e sem chamar para fora da Shopee;
 - quando couber, termine com uma pergunta curta e fácil de responder sobre o uso ou a escolha da pessoa (ex.: "Vai usar em qual cômodo?"), para a conversa continuar; numa reclamação, não;
 - com palavras que não mostram o gênero de quem responde (ex.: "Valeu!" em vez de "Obrigado" ou "Obrigada");

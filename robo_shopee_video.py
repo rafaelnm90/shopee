@@ -15045,6 +15045,26 @@ def _escrever_e_enviar(d, texto):
     return terminou
 
 
+def _com_o_nome_do_anuncio(produto, legenda):
+    """
+    O nome do cartão do vídeo com o nome inteiro do anúncio ao lado, quando o banco sabe qual é (o post do robô ou o vídeo que o
+    assistente mandou, achados pela legenda). O do cartão é curto, e é no do anúncio que estão a voltagem, a medida, a cor e as peças
+    que as pessoas perguntam. Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
+    """
+    def e_o_titulo(titulo):
+        return bool(titulo and legenda) and interacoes.parecidos(titulo, legenda)
+    try:
+        post = next((r for r in reversed(listar("postado")) if e_o_titulo(r["titulo"])), None)
+        nomes = anuncios_do(post) if post else [p.get("nome") for p in assistente.mandado_com_o_titulo(e_o_titulo).get("produtos") or []]
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Nome do anúncio do vídeo comentado: {type(e).__name__}")
+        return produto
+    anuncio = next((nome for nome in nomes if nome), "")
+    if len(anuncio) <= len(produto):
+        return produto
+    return f"{produto} (o nome inteiro no anúncio: {anuncio})" if produto else anuncio
+
+
 def ensaiar_a_resposta(d, agora=None):
     """
     O caminho da resposta a um comentário a pedido do Claude, pelo explorar, sem escrever nem enviar nada, para ver antes da volta
@@ -15107,7 +15127,7 @@ def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""
             return "já respondido"
         legenda = next((c["texto"] or c["nome"] for c in painel if c["criador"] and not c["resposta"]), "")
         anteriores = ler_estado().get("respostas_textos") or []
-        resposta = asyncio.run(interacoes.gerar_resposta(comentario, produto, legenda, anteriores))
+        resposta = asyncio.run(interacoes.gerar_resposta(comentario, _com_o_nome_do_anuncio(produto, legenda), legenda, anteriores))
         if resposta is None:
             raise Parada("a IA não escreveu a resposta")
         if not resposta:

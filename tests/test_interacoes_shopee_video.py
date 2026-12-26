@@ -667,6 +667,34 @@ def test_na_volta_de_uma_pausa_o_video_do_comentario_antigo_e_aberto_e_o_que_nao
     assert robo.ler_estado()["respostas_continuar"] and robo.ler_estado()["respostas_desde"] == "2026-10-10 12:00:00"
 
 
+def test_quem_pergunta_um_detalhe_e_respondido_com_o_nome_inteiro_do_anuncio(avisos, ia):
+    """
+    "Qual a voltagem?", num comentário de 16/12/2026: o cartão do vídeo leva um nome curto, e a voltagem está no nome do anúncio, que o
+    banco sabe pelo post do robô ou pelos textos do vídeo que o assistente mandou.
+    """
+    from types import SimpleNamespace
+    curto, inteiro = "Vestido Infantil Gatinho Estampado", "Vestido Infantil Gatinho Estampado Algodão Do 1 Ao 10 Anos Menina"
+    legenda = "Vestido lindo ✨"                                 # a do vídeo aberto no celular de mentira
+    robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
+    assert robo._com_o_nome_do_anuncio(curto, legenda) == curto and robo._com_o_nome_do_anuncio(curto, "") == curto
+    ident = robo.criar("video:1", None)
+    robo.atualizar(ident, estado="postado", postado_em="2026-10-20 10:00:00", titulo=legenda, produtos=[curto], anuncios=[inteiro])
+    app = CelularDosComentarios(linhas=(NOTIFICACAO, "Ana curtiu seu vídeo."))
+    assert robo.responder_comentarios(app, momento("2026-10-24 10:00")) == "respostas: 1 respondido"
+    assert ia == [("Amei esse vestido, tem tamanho 10?", f"{curto} (o nome inteiro no anúncio: {inteiro})")]
+    # O aviso no privado do Rafael segue com o nome curto.
+    assert curto in avisos[-1] and inteiro not in avisos[-1]
+    # O vídeo que o Rafael postou à mão, com os textos do assistente.
+    outro = "Garrafa térmica que não vaza #garrafa"
+    asv = robo.assistente
+    asv.registrar("viral:9", "enviado", agora=momento("2026-10-20 10:00"))
+    asv.guardar_o_mandado("viral:9", SimpleNamespace(video=SimpleNamespace(file_id="arq")), asv.para_voltar(
+        {"titulo": outro, "comentario": "x"}, [{"nome": "Garrafa Térmica Inox 500ml Bivolt"}], "https://exemplo.com"))
+    assert robo._com_o_nome_do_anuncio("🧊 Garrafa que não vaza", outro + " ... mais").endswith("(o nome inteiro no anúncio: Garrafa Térmica "
+                                                                                               "Inox 500ml Bivolt)")
+    assert "não invente" in it.PROMPT_RESPOSTA and "a voltagem, a medida" in it.PROMPT_RESPOSTA
+
+
 def test_o_ensaio_da_resposta_vai_ate_o_responder_sem_escrever_nada(ia, monkeypatch):
     import postador_shopee_video as ps
     agora = momento("2026-10-24 12:00")
