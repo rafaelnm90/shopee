@@ -59,7 +59,7 @@ final class Lg extends Tv {
     static String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException, JSONException {
         Lg tv = new Lg(rede, identidade, new JSONObject().put("endereco", endereco));
         try (Conversa conversa = tv.conversar()) {
-            return new String[] {"TV LG", tv.apresentar(conversa).getString("deviceUUID")};
+            return new String[] {"TV LG", tv.apresentar(conversa).optString("deviceUUID")};
         }
     }
 

@@ -153,7 +153,7 @@ public final class Tela extends Activity {
 
     private void achadas(List<JSONObject> tvs) {
         if (tvs == null) limpar("O celular está sem Wi-Fi", "A TV só atende quem está no mesmo Wi-Fi que ela. Ligue o Wi-Fi do celular e tente de novo.");
-        else if (tvs.isEmpty()) limpar("Não achei a TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG, as da Samsung e a Fire TV.");
+        else if (tvs.isEmpty()) limpar("Não achei a TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV.");
         else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
         if (tvs != null && tvs.isEmpty()) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Minha Fire TV, Opções do desenvolvedor.");
         if (tvs != null) for (JSONObject tv : tvs) botao(tv.optString("nome"), () -> ligar(tv));

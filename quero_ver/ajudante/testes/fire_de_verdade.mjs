@@ -28,8 +28,8 @@ const rodar = (pedido, aoDizer = () => {}) => new Promise((pronto, falhou) => {
   programa.on("close", (codigo) => (codigo ? falhou(new Error(erro || `saiu com ${codigo}`)) : pronto(escrito.trim())));
 });
 
-/** O que a TV anotou da pergunta: serve quando ela não aparece. */
-const daPergunta = () => tv.shell("logcat -d -t 4000").split("\n").filter((l) => /AdbDebugging|UsbDebugging|adbd/.test(l)).slice(-30).join("\n");
+/** O que a TV anotou da pergunta: serve quando ela não aparece ou não vale. */
+const daPergunta = () => tv.shell("logcat -d").split("\n").filter((l) => /AdbDebugging|UsbDebugging/.test(l)).slice(-30).join("\n");
 
 /** Responde que sim à pergunta da depuração, na tela da TV. Na segunda vez, com a caixinha de lembrar deste celular marcada. */
 async function aceitar(vez) {
@@ -58,6 +58,15 @@ const tocar = async (pedido) => {
   await esperar(5000);
 };
 
+// Quem escreve a lista dos celulares que a TV emulada conhece é o emulador, e o Android dela não consegue pôr mais ninguém ali:
+// numa TV de verdade, a lista é dele.
+const LISTA = "/data/misc/adb/adb_keys";
+dizer(tv.adb("root").toString().trim());
+await esperar(3000);
+tv.adb("wait-for-device");
+dizer("a lista de quem ela conhece:", tv.shell(`ls -lZ ${LISTA} 2>&1`));
+tv.shell(`chown system:shell ${LISTA}; chmod 640 ${LISTA}; restorecon ${LISTA}`);
+dizer("e agora:", tv.shell(`ls -lZ ${LISTA} 2>&1`));
 // Sem a depuração pela rede, que nas Fire TV é a única, o Android 11 fecha a pergunta por não ver um cabo USB.
 tv.adb("tcpip", "5555");
 await esperar(3000);
