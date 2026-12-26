@@ -25,6 +25,9 @@ Passos, separados por ponto e vírgula:
     grade            lê a grade do Perfil até o fim, só rolando: as visualizações de cada vídeo e quantos têm produto (a
                      sacolinha no canto da capa) e quantos não têm
     perfil:N         abre N vídeos do Perfil, ao acaso, só olhando, e guarda num caso os prints de cada um dentro do app
+    avisos:DESDE     lê as Notificações para trás, só rolando, até a data (AAAA-MM-DD), e guarda num caso os avisos da
+                     Shopee (o resultado dos recursos, as punições) e os comentários; avisos:DESDE:A_PARTIR_DE vai
+                     depressa até a 2ª data e lê dali para trás
     treino           faz o caminho do robô até a tela final, sem salvar nem postar, e guarda num caso a tela que a
                      Shopee mudou (sem contar como o treino da semana nem avisar o Rafael)
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
@@ -3622,6 +3625,32 @@ def perfil_no_explorar(d, argumento=""):
                   f"{sum(v['rotulo_de_ia'] for v in olhados)} com o Rótulo de IA")
 
 
+def avisos_no_explorar(d, argumento=""):
+    """
+    O passo avisos:DESDE[:A_PARTIR_DE] do explorar: as Notificações da Shopee lidas para trás, só rolando, e os avisos e os
+    comentários num caso (robo_shopee_video.ler_os_avisos_antigos). No log, só os números.
+    """
+    import robo_shopee_video as robo
+    desde, _, a_partir_de = argumento.partition(":")
+    data = re.compile(r"20\d\d-\d\d-\d\d")
+    if not data.fullmatch(desde) or a_partir_de and not data.fullmatch(a_partir_de):
+        return False, "avisos:AAAA-MM-DD ou avisos:AAAA-MM-DD:AAAA-MM-DD"
+    comeco = cursos_robo.agora_em_texto()
+
+    def continuar():
+        cursos_robo.anotar_o_sinal()
+        return not cursos_robo.pediram_o_celular(comeco, menos_de="explorar")
+    try:
+        lido = robo.ler_os_avisos_antigos(d, desde, a_partir_de, continuar)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    return robo.guardar_os_avisos_antigos(lido), (
+        f"{lido['linhas']} linha(s) lida(s), até {lido['ate'][:10] or '?'}; {len(lido['avisos'])} aviso(s) da Shopee e "
+        f"{len(lido['comentarios'])} comentário(s) no caso; {lido['saltos']} salto(s); parou por: {lido['fim']}")
+
+
 # O passo destaque:N do explorar conta, na hora, os Vídeos em Destaque de até N produtos dos próximos vídeos da fonte, como o
 # robô faz nas folgas (robo_shopee_video.contar_os_destaques), e guarda cada contagem, que a escolha do vídeo olha. A última
 # tela de cada um vai aos casos. Resposta do Rafael (24/12/2026, P461 1): DECISOES.md, Shopee Vídeo.
@@ -3771,6 +3800,8 @@ def fazer_passo(d, nome, argumento):
         return fixados_no_explorar(d)
     if nome == "perfil":
         return perfil_no_explorar(d, argumento)
+    if nome == "avisos":
+        return avisos_no_explorar(d, argumento)
     if nome == "vitrine":
         return vitrine_no_explorar(d, argumento)
     if nome == "destaque":

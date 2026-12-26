@@ -537,6 +537,110 @@ def test_chave_da_linha_e_a_mesma_de_um_dia_para_o_outro():
     assert it.chave_da_linha(ana, "20:55", hoje) != it.chave_da_linha(ana, "20:56", hoje)
 
 
+class ListaComprida(CelularDosComentarios):
+    """
+    As Notificações de meses, com a lista rolando de verdade: linhas = [(aviso, hora, altura)], da mais nova para a mais velha;
+    embalo: quanto a lista anda por px do arrasto; de_cada_vez: quantas linhas a rede traz quando a lista chega ao fim dela.
+    """
+    TOPO, FUNDO = 522, 2255
+
+    def __init__(self, linhas, embalo=1.0, de_cada_vez=1000):
+        super().__init__(linhas=[texto for texto, _hora, _altura in linhas])
+        self.todas, self.embalo, self.de_cada_vez = linhas, embalo, de_cada_vez
+        self.carregadas, self.rolado, self.leituras = de_cada_vez, 0, 0
+
+    def _altura(self):
+        return sum(altura for _texto, _hora, altura in self.todas[:self.carregadas])
+
+    def dump_hierarchy(self):
+        if self.atual != "lista":
+            return super().dump_hierarchy()
+        self.leituras += 1
+        nos, y = [_el("Notificações", caixa=(400, 160, 680, 220)), FILTRO], self.TOPO + 20 - self.rolado
+        for texto, hora, altura in self.todas[:self.carregadas]:
+            if y + altura > 240 and y < self.FUNDO:
+                nos += [_el(texto, caixa=(160, y + 40, 1040, y + altura - 90)),
+                        _el(hora, caixa=(160, y + altura - 80, 400, y + altura - 45))]
+            y += altura
+        if self.rolado >= self._altura() - (self.FUNDO - self.TOPO):
+            self.carregadas += self.de_cada_vez          # o que falta chega pela rede, e só aparece na leitura seguinte
+        return _xml(*(nos + BARRA))
+
+    def swipe(self, _x1, y1, _x2, y2, _segundos=0.4):
+        fim = max(0, self._altura() - (self.FUNDO - self.TOPO) + 40)
+        self.rolado = int(min(fim, max(0, self.rolado + (y1 - y2) * self.embalo)))
+
+
+RECURSO = ('O recurso para o vídeo em "{} 10:00:00" foi analisado. O vídeo não pode ser restaurado porque viola as Diretrizes da '
+           'Comunidade da Shopee Video.')
+
+
+def _meses_de_avisos(dias=60):
+    """Uma lista de 2 meses, do dia 24/10/2026 para trás: por dia, 3 curtidas, 1 visita e, de 10 em 10, um recurso e um comentário."""
+    linhas = []
+    for dia in range(dias):
+        data = momento("2026-10-24 09:00") - timedelta(days=dia)
+        escrita = "" if not dia else "Ontem, " if dia == 1 else f"{data:%d/%m/%Y} "
+        linhas += [(f"Pessoa {dia}-{n} curtiu seu vídeo.", f"{escrita}0{8 - n}:30", 190) for n in range(3)]
+        linhas.append((f"@Pessoa {dia} visitou seu perfil da Shopee Video. Venha conferir!", f"{escrita}05:02", 243))
+        if dia % 10 == 5:
+            linhas.append((RECURSO.format(f"{data:%d-%m-%Y}"), f"{escrita}04:21", 350))
+            linhas.append((f'Pessoa {dia} comentou no seu vídeo: "Qual a voltagem?".', f"{escrita}03:17", 243))
+    return linhas
+
+
+@pytest.mark.parametrize("embalo", [1.0, 1.9])
+def test_os_avisos_antigos_sao_lidos_sem_pular_nenhum_ate_a_data(embalo):
+    app = ListaComprida(_meses_de_avisos(), embalo=embalo, de_cada_vez=20)
+    lido = robo.ler_os_avisos_antigos(app, "2026-09-01", agora=momento("2026-10-24 12:00"))
+    assert lido["fim"] == "a data pedida" and lido["ate"].startswith("2026-08-3")
+    # O recurso e o comentário dos dias 5, 15, 25, 35 e 45 antes de 24/10, com a hora de cada um: nenhum ficou no meio de duas roladas.
+    dias = [f"{momento('2026-10-24 09:00') - timedelta(days=n):%Y-%m-%d}" for n in (5, 15, 25, 35, 45)]
+    assert [hora for hora, _texto in lido["avisos"]] == [f"{dia} 04:21" for dia in dias]
+    assert [hora for hora, _texto in lido["comentarios"]] == [f"{dia} 03:17" for dia in dias]
+    assert all("foi analisado" in texto for _hora, texto in lido["avisos"])
+    # A rolada que passou do lugar foi voltada, e nada mais foi tocado depois do filtro.
+    assert bool(lido["saltos"]) == (embalo > 1) and app.toques[-1] == "Lives, Vídeos e Afiliados"
+
+
+def test_os_avisos_antigos_param_no_fim_da_lista_no_pedido_do_robo_e_no_tempo(monkeypatch):
+    agora = momento("2026-10-24 12:00")
+    curta = robo.ler_os_avisos_antigos(ListaComprida(_meses_de_avisos(8), de_cada_vez=9), "2026-01-01", agora=agora)
+    assert curta["fim"] == "o fim da lista" and curta["linhas"] == 8 * 4 + 2 and len(curta["avisos"]) == 1
+    respostas = iter([True, True, False])
+    pedido = robo.ler_os_avisos_antigos(ListaComprida(_meses_de_avisos()), "2026-01-01", continuar=lambda: next(respostas), agora=agora)
+    assert pedido["fim"] == "o robô pediu o celular" and pedido["linhas"] < 30
+    relogio = iter(range(0, 10 ** 6, 600))
+    monkeypatch.setattr(robo.time, "monotonic", lambda: next(relogio))
+    assert robo.ler_os_avisos_antigos(ListaComprida(_meses_de_avisos()), "2026-01-01", agora=agora)["fim"] == "25 minutos"
+
+
+def test_os_avisos_antigos_vao_depressa_ate_a_data_de_onde_ler():
+    agora = momento("2026-10-24 12:00")
+    inteira, atalho = ListaComprida(_meses_de_avisos()), ListaComprida(_meses_de_avisos())
+    tudo = robo.ler_os_avisos_antigos(inteira, "2026-09-01", agora=agora)
+    parte = robo.ler_os_avisos_antigos(atalho, "2026-09-01", "2026-09-25", agora=agora)
+    assert atalho.leituras < inteira.leituras * 0.7
+    assert [a for a in tudo["avisos"] if a[0] < "2026-09-15"] == [a for a in parte["avisos"] if a[0] < "2026-09-15"] != []
+
+
+def test_o_passo_avisos_guarda_os_textos_num_caso_e_so_diz_numeros(monkeypatch, tmp_path):
+    import postador_shopee_video as ps
+    monkeypatch.setattr(ps.cursos_robo, "anotar_o_sinal", lambda: None)
+    monkeypatch.setattr(ps.cursos_robo, "pediram_o_celular", lambda desde, menos_de="": False)
+    monkeypatch.setattr(robo.casos_robo, "PASTA", str(tmp_path / "casos"))
+    monkeypatch.setattr(it, "_agora", lambda agora=None: agora or momento("2026-10-24 12:00"))
+    for errado in ("", "ontem", "2026-09-01:hoje"):
+        assert ps.fazer_passo(ListaComprida([]), "avisos", errado) == (False, "avisos:AAAA-MM-DD ou avisos:AAAA-MM-DD:AAAA-MM-DD")
+    ok, dito = ps.fazer_passo(ListaComprida(_meses_de_avisos()), "avisos", "2026-10-10")
+    assert ok and dito.endswith("1 aviso(s) da Shopee e 1 comentário(s) no caso; 0 salto(s); parou por: a data pedida")
+    assert "Pessoa" not in dito and "voltagem" not in dito
+    (caso,) = (tmp_path / "casos").iterdir()
+    assert (caso / "comentarios.txt").read_text(encoding="utf-8") == (
+        '2026-10-19 03:17 | Pessoa 5 comentou no seu vídeo: "Qual a voltagem?".\n')
+    assert (caso / "avisos.txt").read_text(encoding="utf-8").startswith("2026-10-19 04:21 | O recurso para o vídeo em")
+
+
 def test_painel_que_abre_sozinho_tambem_serve_e_o_aviso_de_penalidade_pede_a_saude(avisos, ia):
     robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
     penalidade = "[Esta ação gerou pontos de penalidade] O produto adicionado ao seu vídeo foi identificado"
