@@ -422,6 +422,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     texto que o app pode trocar: antes de dizer que ela sumiu, procurar a mesma pelo que não muda (o vídeo, a hora do post). E a boa notícia
     só sai com a prova dela na tela (o status, os pontos que caíram), nunca pela falta de alguma coisa.
 
+72. **O Chrome se atualizou sozinho no meio de uma aula** (26/12, 17h31, Motorola). Passou da versão 158 para a 159 e fechou, com a aula
+    aos 14 minutos. O robô a apagou e a gravou de novo do começo, e a página seguiu legível com a versão nova. O explorar que esperava essa
+    aula acabar desistiu aos 28 minutos, porque ela tinha recomeçado. **Regra:** a queda perto de uma mudança de versão (o registro anota as
+    duas) não é defeito do site nem do código: a aula volta inteira, e nada é mudado por causa dela. E antes de mandar o explorar esperar
+    uma aula, ver no diagnóstico quando ela começou mesmo.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
