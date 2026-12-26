@@ -206,12 +206,19 @@ async function abrirAGaveta(aviso, vezes = 3) {
   }
 }
 
-/** Toca num botão de um aviso. Na gaveta, só o primeiro aviso mostra os botões: os outros se abrem puxando para baixo. */
+/**
+ * Toca num botão de um aviso. Na gaveta, só o primeiro aviso mostra os botões: os outros se abrem puxando para baixo. Quando há
+ * vários do ajudante, eles vêm num monte: a primeira puxada abre o monte e, a segunda, o aviso.
+ */
 async function tocarNoAviso(aviso, qual) {
-  const { x, y } = await abrirAGaveta(aviso);
+  let lugar = await abrirAGaveta(aviso);
   dizer("avisos:", celular.escrito());
   celular.foto("avisos");
-  if (!celular.tela().some((no) => qual.test(no.texto))) celular.shell(`input swipe ${x} ${y} ${x} ${y + 500} 300`);
+  for (let vez = 1; vez <= 2 && !celular.tela().some((no) => qual.test(no.texto)); vez++) {
+    if (vez > 1) lugar = await celular.achar(aviso, 12);
+    celular.shell(`input swipe ${lugar.x} ${lugar.y} ${lugar.x} ${lugar.y + 500} 300`);
+    await esperar(2000);
+  }
   await celular.tocar(qual, 20);
 }
 
