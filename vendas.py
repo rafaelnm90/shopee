@@ -1441,6 +1441,67 @@ def texto_dos_perdidos(pedidos, agora):
     return "\n".join(linhas) + "\n"
 
 
+# --- A parte dos pedidos que fica ---
+
+# De setembro a dezembro de 2026, 6 de cada 10 pedidos de produto acima de R$ 200 foram cancelados ou ficaram sem pagar; abaixo disso, de
+# 2 a 3. Na escolha dos vídeos, o valor por venda conta só a parte dos pedidos que costuma ficar no preço do produto, medida todo dia nos
+# pedidos do Rafael: o caro continua na fila, sem passar na frente só pelo preço. O mínimo por venda e o valor que as mensagens dizem são
+# os cheios. Escolha dele (26/12/2026, P473 1): DECISOES.md, Shopee Vídeo.
+CHAVE_DA_PARTE_QUE_FICA = "vendas_parte_que_fica"
+# Com menos pedidos que isso nos últimos DIAS_DA_API dias, vale a medida de quando ele respondeu.
+PEDIDOS_PARA_MEDIR = 40
+CAROS, BARATOS = "caros", "baratos"
+QUANDO_ELE_RESPONDEU = {CAROS: 0.4, BARATOS: 0.75}
+
+
+def medir_a_parte_que_fica(pedidos, agora):
+    """
+    {CAROS: a parte, BARATOS: a parte} dos pedidos dos últimos DIAS_DA_API dias que não foram cancelados nem ficaram sem pagar, os de
+    produto acima de FAIXAS_DE_PRECO[-1] e os outros; com menos de PEDIDOS_PARA_MEDIR, a de QUANDO_ELE_RESPONDEU.
+    """
+    ate, desde = ((agora - timedelta(days=dias)).strftime("%Y-%m-%d") for dias in (1, DIAS_DA_API))
+    contas = {CAROS: [0, 0], BARATOS: [0, 0]}
+    for pedido in pedidos.values():
+        if desde <= (pedido.get("data") or "") <= ate:
+            for item in pedido.get("itens") or []:
+                if item.get("preco"):
+                    conta = contas[CAROS if item["preco"] > FAIXAS_DE_PRECO[-1] else BARATOS]
+                    conta[0] += 1
+                    conta[1] += _vale(pedido)
+    return {grupo: round(ficaram / todos, 2) if todos >= PEDIDOS_PARA_MEDIR else QUANDO_ELE_RESPONDEU[grupo]
+            for grupo, (todos, ficaram) in contas.items()}
+
+
+def parte_que_fica(preco, agora=None):
+    """A parte dos pedidos de um produto deste preço que costuma ficar, medida uma vez por dia; sem o preço, a dos baratos."""
+    import db
+    from fuso import fuso_horario
+    agora = agora or datetime.now(fuso_horario)
+    dia, medida = agora.strftime("%Y-%m-%d"), db.ler_config(CHAVE_DA_PARTE_QUE_FICA, {}) or {}
+    if medida.get("dia") != dia:
+        medida = dict(medir_a_parte_que_fica(db.ler_config("banco_pedidos", {}) or {}, agora), dia=dia)
+        db.salvar_config(CHAVE_DA_PARTE_QUE_FICA, medida)
+    return medida[CAROS if (preco or 0) > FAIXAS_DE_PRECO[-1] else BARATOS]
+
+
+def contagem_dos_caros(opcoes, escolhida):
+    """Quantas opções da escolha são de produto caro e se a escolhida é, para o registro (só números); "" sem nenhuma."""
+    caras = [opcao for opcao in opcoes if (opcao.get("preco") or 0) > FAIXAS_DE_PRECO[-1]]
+    return (f"; acima de R$ {FAIXAS_DE_PRECO[-1]}: {len(caras)} de {len(opcoes)}, o escolhido "
+            + ("também" if (escolhida.get("preco") or 0) > FAIXAS_DE_PRECO[-1] else "não") if caras else "")
+
+
+# Abaixo disto, a mensagem do vídeo diz que a escolha descontou os pedidos que caem.
+MUITOS_CAEM = 0.6
+
+
+def frase_do_que_fica(preco):
+    """Quantos pedidos caem no preço do produto, para a mensagem do vídeo, com o espaço na frente; "" sem o preço ou quando poucos caem."""
+    parte = parte_que_fica(preco) if preco else 1
+    return (f" Nesse preço, uns {round(10 * (1 - parte))} de cada 10 pedidos são cancelados ou ficam sem pagar, e já descontei isso na "
+            "escolha." if parte < MUITOS_CAEM else "")
+
+
 def cifrado():
     """
     O relatório privado (as vendas, a comissão que se perde, a comparação da tendência da P135, a dos vídeos com o produto em uso

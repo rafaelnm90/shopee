@@ -3500,11 +3500,11 @@ def test_so_videos_sem_oferta_param_a_rodada_sem_tocar_no_celular(monkeypatch, a
     assert robo.estado_do_dia(robo.ler_config(), momento("2026-10-22 23:59"))["repetir"] is True
 
 
-def _videos_com_valor(monkeypatch, valores, padrao=5.99, anuncios=None):
+def _videos_com_valor(monkeypatch, valores, padrao=5.99, anuncios=None, precos=None):
     """
     Vídeos da fonte mais novos que o a1, do mais novo para o mais velho, cada um com o produto do link que
     paga valores[i] reais por venda (o preço 100 e a comissão valores[i]%); o do a1 paga padrao. anuncios:
-    {i: (vendidos, nota)} do anúncio de cada um (P308 1); sem ele, 0 vendidos e sem nota.
+    {i: (vendidos, nota)} do anúncio de cada um (P308 1); sem ele, 0 vendidos e sem nota. precos: {i: o preço} do que não custa 100.
     """
     for i, _valor in enumerate(valores):
         with open(f"archive/v{i}.mp4", "wb") as f:
@@ -3515,8 +3515,8 @@ def _videos_com_valor(monkeypatch, valores, padrao=5.99, anuncios=None):
     async def produtos_do_link(link):
         for i, valor in enumerate(valores):
             if link.endswith(f"/valor{i}"):
-                vendas, nota = (anuncios or {}).get(i, (0, 0.0))
-                return [{"nome": VESTIDO, "preco": 100.0, "comissao": valor, "item": f"9{i}", "vendas": vendas,
+                (vendas, nota), preco = (anuncios or {}).get(i, (0, 0.0)), (precos or {}).get(i, 100.0)
+                return [{"nome": VESTIDO, "preco": preco, "comissao": valor * 100 / preco, "item": f"9{i}", "vendas": vendas,
                          "nota": nota}], link
         return [{"nome": VESTIDO, "preco": 100.0, "comissao": padrao, "item": "2"}], link
 
@@ -3546,6 +3546,26 @@ def test_robo_escolhe_entre_os_proximos_o_produto_que_paga_mais_por_venda(monkey
     assert robo.proximo_video(robo.ler_config(), robo.evitar_hoje(robo.ler_config(), agora), agora)["id"] == "v1"
     # No dia seguinte, o de baixo é visto de novo (o preço e a comissão mudam).
     assert "v0" not in robo.evitar_hoje(robo.ler_config(), momento("2026-10-23 12:00"))
+
+
+def test_escolha_conta_so_os_pedidos_que_costumam_ficar_no_preco_do_produto(monkeypatch):
+    # Escolha do Rafael (26/12/2026, P473 1): acima de R$ 200, 6 de cada 10 pedidos dele são cancelados ou ficam sem pagar; abaixo, de 2 a
+    # 3. O capacete de R$ 320 paga R$ 33 e valia mais que o tênis de R$ 120, que paga R$ 17 e vende mais. Contando só o que fica, vai o
+    # tênis, e o capacete continua na fila.
+    _fonte(monkeypatch)
+    _videos_com_valor(monkeypatch, [33.0, 17.0], anuncios={0: (150, 4.9), 1: (1200, 4.9)}, precos={0: 320.0, 1: 120.0})
+    config, hoje = {**robo.PADRAO, "fonte": "autorais"}, momento("2026-10-22 12:00")
+    detalhe = lambda: consultar("SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY id DESC", robo.PROCESSO_DA_ESCOLHA)[0]
+    video, _porque = robo.escolher_o_video(config, (), hoje)
+    assert (video["id"], video["valor"], video["preco"]) == ("v1", 17.0, 120.0)
+    assert detalhe().endswith("; acima de R$ 200: 1 de 3, o escolhido não")
+    assert "cancelados" not in robo.de_onde_veio_o_video(video, "autorais")
+    # Sem o tênis, ele vai, com o valor cheio e o porquê do desconto na mensagem.
+    video, _porque = robo.escolher_o_video(config, ("v1",), hoje)
+    assert (video["id"], video["valor"]) == ("v0", 33.0) and detalhe().endswith("; acima de R$ 200: 1 de 2, o escolhido também")
+    linha = robo.de_onde_veio_o_video(video, "autorais")
+    assert "R$ 33,00 por venda" in linha
+    assert "Nesse preço, uns 6 de cada 10 pedidos são cancelados ou ficam sem pagar, e já descontei isso na escolha." in linha
 
 
 def test_escolha_pesa_os_vendidos_e_a_nota_do_anuncio(monkeypatch, avisos):
@@ -12040,7 +12060,7 @@ def test_video_de_ia_escolhe_primeiro_pelo_segundo_nivel(monkeypatch):
     # Escolha do Rafael (18/11, P252 1): dos produtos que passam no 1º nível (o de hoje), vêm primeiro os que já
     # venderam 1.000 ou mais, custam a partir de R$ 20 (sem preço máximo) e apareceram em até 2 canais do Espião em 3
     # dias; entre eles, o que paga mais por venda. Sem nenhum que sirva, vale o 1º nível.
-    ofertas = [_oferta_da_lista("20", preco=300.0, comissao=0.04, vendas=500),     # R$ 12,00: vende pouco
+    ofertas = [_oferta_da_lista("20", preco=150.0, comissao=0.08, vendas=500),     # R$ 12,00: vende pouco
                _oferta_da_lista("21", preco=200.0, comissao=0.05, vendas=5000),    # R$ 10,00: 3 canais do Espião
                _oferta_da_lista("22", preco=15.0, comissao=0.5, vendas=9000),      # R$ 7,50: barato demais
                _oferta_da_lista("23", preco=800.0, comissao=0.008, vendas=1000),   # R$ 6,40: passa (preço alto)
@@ -12062,6 +12082,14 @@ def test_video_de_ia_escolhe_primeiro_pelo_segundo_nivel(monkeypatch):
     assert _registro_do_video_de_ia()[-1] == (
         "produto escolhido", f"{EM_ALTA}: 5 da lista; 5 com a nota; 5 pagam o mínimo; 3 novos; 0 no 2º nível; o 1º; "
         "do 1º nível; estilo fala")
+
+
+def test_video_de_ia_tambem_conta_so_os_pedidos_que_ficam(monkeypatch):
+    # P473 1: o de R$ 300 paga mais por venda, mas 6 de cada 10 pedidos caem nesse preço: rende menos que o de R$ 60.
+    foram = _lista_da_api(monkeypatch, [_oferta_da_lista("30", preco=300.0, comissao=0.04), _oferta_da_lista("31", preco=60.0, comissao=0.15)])
+    _canais_do_espiao(monkeypatch, {})
+    escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(momento("2026-10-22 08:05"))
+    assert foram == ["31"] and escolhido["item"] == "31"
 
 
 def _irmao(item, valor, vendas=500, irmao=304, nota=4.8, preco=60.0):

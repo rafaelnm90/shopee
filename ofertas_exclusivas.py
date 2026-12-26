@@ -148,7 +148,7 @@ def o_que_serve(oferta):
     valor = robo.valor_por_venda(float(oferta.get("priceMin") or 0), porcento)
     if not oferta.get("productLink") or not robo.anuncio_bom(nota, vendas) or valor < robo.MINIMO_POR_VENDA:
         return None
-    return valor * robo.peso_dos_vendidos(vendas), {
+    return robo.valor_na_escolha(valor, float(oferta.get("priceMin") or 0), vendas), {
         "id": str(oferta["itemId"]), "nome": oferta.get("productName") or "", "porcento": porcento, "valor": round(valor, 2),
         "preco": float(oferta.get("priceMin") or 0), "nota": nota, "vendas": vendas, "imagem": oferta.get("imageUrl") or "",
         "link": oferta["productLink"]}

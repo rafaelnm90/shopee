@@ -900,6 +900,15 @@ def test_quando_nenhum_paga_bem_vai_o_que_paga_mais_e_os_passos_dizem():
     assert asv.linha_da_escolha(None) == asv.linha_da_escolha(dict(escolha, entre=1)) == ""
 
 
+def test_a_mensagem_do_produto_caro_diz_que_a_escolha_descontou_os_pedidos_que_caem():
+    # P473 1 (26/12/2026): o valor dito é o cheio, e a frase explica por que o caro não passou na frente só pelo preço.
+    escolha = {"valor": 33.0, "preco": 320.0, "vendas": 1234, "nota": 4.8, "entre": 6}
+    assert asv.linha_da_escolha(escolha) == (
+        "💰 Escolhido entre os próximos 6 vídeos por pagar e vender mais: uns R$ 33,00 por venda, 1.234 vendidos, nota 4,8. Nesse preço, "
+        "uns 6 de cada 10 pedidos são cancelados ou ficam sem pagar, e já descontei isso na escolha.\n")
+    assert "cancelados" not in asv.linha_da_escolha(dict(escolha, preco=120.0))
+
+
 def test_a_mensagem_diz_de_onde_o_video_veio():
     # 25/12/2026, 19h08: "Eu te perguntei pq esse do chineloq eu mandei foi gerado lá né? Mas não era no estilo de vídeo q o meu prompt
     # entregava". O chinelo tinha sido montado com a foto do anúncio, e a mensagem que voltou dos não postados não dizia.

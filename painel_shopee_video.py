@@ -2051,7 +2051,7 @@ def texto_video_ia(config, agora=None):
         f"a mais), ficam os de nota {nota} ou mais, que pagam pelo menos {minimo} por venda, "
         f"{robo.SEM_POST_NEM_VIDEO_DE_IA}. No 2º, desses, vêm primeiro os que {segundo_nivel} (os que poucos afiliados "
         "divulgam), e o robô pega o que paga mais por venda entre eles; se nenhum deles servir, vale o 1º nível: o "
-        f"que paga mais por venda. A IA olha a foto do anúncio antes (se não servir, vai para o próximo), {roteiro} e "
+        f"que paga mais por venda, já sem os pedidos que costumam ser cancelados no preço dele. A IA olha a foto do anúncio antes (se não servir, vai para o próximo), {roteiro} e "
         "confere o vídeo pronto com a foto; o servidor ouve a fala, e o rascunho avisa se ela saiu embolada ou "
         f"cortada. {silencio} Ele vira um dos rascunhos do dia, no lugar de um da fonte, com "
         f"a nossa edição, os produtos e o Rótulo de IA ligado, e chega em {BOTAO_RASCUNHOS} para você aprovar (com a "
