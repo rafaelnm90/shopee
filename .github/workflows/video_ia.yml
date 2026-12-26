@@ -83,7 +83,7 @@ on:
                   amostra-tv-json, personagens, aprovar-personagens, imagem-teste, narracao-instalar, narracao-amostras, separacao-instalar,
                   separacao-amostras, estilos-amostras, textos-amostras, conferencia-amostras, para-o-claude,
                   vozes-para-o-claude, comercial-instalar, comercial-amostra, fotos-dos-anuncios,
-                  roteiros-amostras]
+                  roteiros-amostras, lojas-sonda]
         default: modelos
       quais:
         description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10). No estilos-amostras: só estas (ex.: dinamico-sem-fala); vazio = todas. No comercial-amostra: quantos (vazio = 1)"
@@ -143,7 +143,7 @@ jobs:
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
-              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras)
+              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda)
                 case "${{ inputs.acao }}" in
                   estilos-amostras) set -- estilos_da_edicao.py amostras "$QUAIS" ;;
                   textos-amostras) set -- edicao_video.py textos-amostras ;;
@@ -151,6 +151,7 @@ jobs:
                   comercial-instalar) set -- comercial_da_foto.py instalar ;;
                   comercial-amostra) set -- comercial_da_foto.py amostra "$QUAIS" ;;
                   roteiros-amostras) set -- flow_shopee_video.py roteiros ;;
+                  lojas-sonda) set -- lojas_pela_comissao.py sonda ;;
                   *) set -- postador_shopee_video.py conferencia-amostras ;;
                 esac
                 if [ "$RAMO" = main ]; then

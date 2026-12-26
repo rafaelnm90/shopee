@@ -464,7 +464,10 @@ def test_o_claude_pede_mais_no_mesmo_pedido(base, grupos, monkeypatch):
     assert casos == [["11", "22"]] and [video["item"] for video in np.na_lista(np.NA_FILA)] == ["44"]
     # O que saiu com um defeito da edição, já consertada, passa por ela de novo, num caso novo (25/12/2026, 19h: a miniatura).
     quantos = len(grupos.editados)
-    assert tela.do_claude({"de_novo": [np.na_lista(np.BAIXADO)[0]["chave"], "outra"]}) == (0, 0, 0)
+    de_novo = np.na_lista(np.BAIXADO)[0]["chave"]
+    assert tela.do_claude({"de_novo": [de_novo, "outra"], "textos": {de_novo: {"feito_por_ia": True}}}) == (0, 0, 1)
+    # O que é feito por IA vai com essa marca à edição, que sobe a legenda para o rótulo.
+    assert [video["passos"].get("feito_por_ia") for video in np.na_lista(np.NOS_GRUPOS)] == [True]
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(casos) == 2)
     assert casos.pop() == ["11", "22"] and grupos.editados[quantos:] == ["cru 4"]
     assert tela.do_claude({"mandar": [np.na_lista(np.BAIXADO)[0]["chave"]]})[0] == 1

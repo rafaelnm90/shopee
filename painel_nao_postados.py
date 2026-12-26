@@ -517,8 +517,11 @@ def do_claude(dados):
         nao_postados.mudar_o_pedido(caso=False)
     for chave in dados.get("de_novo") or ():
         if chave in seguros and seguros[chave]["passos"].get("refeito"):
-            # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo.
-            nao_postados.mudar(seguros.pop(chave)["id_unico"], estado=NOS_GRUPOS)
+            # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo. Se ele é feito por IA, a
+            # edição precisa saber antes: com o Rótulo de IA, a legenda e a seta sobem.
+            video, por_ia = seguros.pop(chave), ((dados.get("textos") or {}).get(chave) or {}).get("feito_por_ia")
+            passos = video["passos"] if por_ia is None else dict(video["passos"], feito_por_ia=bool(por_ia))
+            nao_postados.mudar(video["id_unico"], estado=NOS_GRUPOS, passos=passos)
             nao_postados.mudar_o_pedido(caso=False)
     for chave in dados.get("de_lado") or {}:
         if chave in seguros:

@@ -398,11 +398,68 @@ def test_os_produtos_das_ofertas_exclusivas_tem_a_vez_deles_na_busca(base, monke
     assert _registros(campeoes.PROCESSO_DAS_LOJAS) == ["feita", "sem os produtos"]
 
 
+def _que_mais_pagam(monkeypatch, *itens):
+    """Os produtos das lojas que mais pagam da busca do dia: [(id, nome, valor por venda)]."""
+    pedidos = []
+
+    async def produtos(agora):
+        pedidos.append(agora)
+        return [{"id": item, "nome": nome, "porcento": 57.5, "valor": valor, "vendas": 773, "pela_comissao": True}
+                for item, nome, valor in itens]
+    monkeypatch.setattr(campeoes.lojas_pela_comissao, "produtos_para_a_busca", produtos)
+    return pedidos
+
+
+def test_os_produtos_das_lojas_que_mais_pagam_sao_os_ultimos_da_busca(base, monkeypatch):
+    # Decisão do Claude pela P449 1 (26/12/2026): num curso, a lista das lojas pela comissão; os anúncios bons delas pagam até dez vezes
+    # o que os de sempre pagam.
+    monkeypatch.setattr(campeoes, "OLHADOS_POR_DIA", 1)
+    monkeypatch.setattr(campeoes, "GUARDADOS_DAS_LOJAS", 1)
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(buscas={"22": ["capacete"], "71": ["tênis"], "91": ["vestido"]}))
+    base.respostas = {"vídeo 1": False}
+    _das_lojas(monkeypatch, ("71", "Tênis Casual", 32.66))
+    # O 71 já está entre os das Ofertas Exclusivas: não entra duas vezes.
+    pedidos = _que_mais_pagam(monkeypatch, ("71", "Tênis Casual", 32.66), ("91", "Vestido Curto Rodado", 33.19))
+    rodar(campeoes.procurar(_Conta(_Post(1, texto="capacete"), _Post(2, texto="tênis"), _Post(3, texto="vestido")), AGORA))
+    das_exclusivas, da_comissao = campeoes.guardados()
+    assert (das_exclusivas["item"], da_comissao["item"]) == ("71", "91") and pedidos == [AGORA]
+    assert da_comissao["pela_comissao"] is True and "loja" not in da_comissao and da_comissao["comissao"] == 33.19
+    ident = f"viral:{da_comissao['id']}"
+    assert ident.startswith("viral:comissao_") and campeoes.das_que_mais_pagam(ident) and not campeoes.das_exclusivas(ident)
+    assert campeoes.so_do_rafael(ident) and not campeoes.eh_de_campeao(ident)
+    assert _registros(campeoes.PROCESSO_DA_COMISSAO) == ["feita"] and campeoes.ler()["contas_da_comissao"]["guardados"] == 1
+    assert "Vestido" not in str(consultar("SELECT GROUP_CONCAT(resultado || COALESCE(detalhe, '')) FROM registro_processos"))
+    # Sem a lista delas, as outras buscas já foram.
+
+    async def caiu(_agora):
+        raise ConnectionError("caiu")
+    monkeypatch.setattr(campeoes.lojas_pela_comissao, "produtos_para_a_busca", caiu)
+    # O que já foi procurado não perde o lugar na ordem da busca: a lista dele só é lida depois das outras.
+    db.salvar_config(campeoes.lojas_pela_comissao.CHAVE, {"produtos": [{"id": "91", "valor": 33.19}], "lido_em": "2026-12-23 03:00:00"})
+    rodar(campeoes.procurar(_Conta(), AGORA + timedelta(days=1)))
+    assert _registros(campeoes.PROCESSO_DA_COMISSAO) == ["feita", "sem os produtos"] and "91" in campeoes.ler()["procurados"]
+
+
+def test_o_video_da_loja_que_mais_paga_divide_a_vez_com_os_das_exclusivas(monkeypatch):
+    _guardado("exclusiva_1", "71", 32.66, loja="Loja do Tênis")
+    _guardado("comissao_1", "91", 33.19, pela_comissao=True)
+    _guardado("comissao_2", "92", 27.9, pela_comissao=True)
+    _guardado("comissao_comercial_3", "93", 41.0, pela_comissao=True, comercial=True)
+    _guardado("comercial_4", "94", 5.0, comercial=True)
+    _guardado("campeao_1", "11", 20.0)
+    # As duas de maior valor entre todas as das lojas, também o comercial; o do produto em alta segue à parte.
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["campeao_1", "comissao_comercial_3", "comissao_1", "comercial_4"]
+    ordem = [_opcao("viral:comissao_1", 33.19), _opcao("viral:campeao_1", 4.0)]
+    assert [o["video"]["id"] for o in campeoes.com_o_do_dia(ordem, AGORA)] == ["viral:campeao_1", "viral:comissao_1"]
+    assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == []
+
+
 def test_a_busca_das_lojas_espera_quando_a_ia_nao_responde(base, monkeypatch):
     base.respostas = {f"vídeo {n}": None for n in range(9)}
     _das_lojas(monkeypatch, ("71", "Tênis Casual", 32.66))
+    pedidos = _que_mais_pagam(monkeypatch, ("91", "Vestido", 33.19))
     rodar(campeoes.procurar(_Conta(*[_Post(n, horas=n) for n in range(4)]), AGORA))
-    assert _registros(campeoes.PROCESSO_DAS_LOJAS) == [] and base.ofertas == ["22"]
+    assert _registros(campeoes.PROCESSO_DAS_LOJAS) == [] and base.ofertas == ["22"] and not pedidos
 
 
 def test_o_video_das_ofertas_exclusivas_vai_depois_dos_campeoes_e_nunca_e_o_do_dia(monkeypatch):
@@ -634,6 +691,12 @@ def test_o_painel_e_o_pacote_do_claude_mostram_os_campeoes(monkeypatch):
     texto = campeoes.para_o_claude()
     assert "## As ofertas exclusivas: 1 loja(s), a tela lida em 2026-12-24 08:10:00" in texto
     assert "- Tênis Casual | Loja do Tênis, 16.5%, R$ 32.66 por venda | buscas: nenhuma | por usar: 0" in texto
+    assert "lojas que mais pagam" not in texto
+    db.salvar_config(campeoes.lojas_pela_comissao.CHAVE, {"lojas": 120, "lido_em": "2026-12-27 03:20:00", "produtos": [
+        {"id": "91", "nome": "Vestido Curto", "porcento": 57.5, "valor": 33.19, "vendas": 773}]})
+    texto = campeoes.para_o_claude()
+    assert "## As lojas que mais pagam: 120 olhada(s) em 2026-12-27 03:20:00" in texto
+    assert "- Vestido Curto | 57.5%, R$ 33.19 por venda, 773 vendidos | buscas: nenhuma | por usar: 0" in texto
 
 
 def test_o_grupo_do_pack_so_vale_com_ele_liberado(monkeypatch):

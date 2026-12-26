@@ -2895,6 +2895,58 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     assert recebidos[2]["da_foto"] is True
 
 
+@pytest.mark.parametrize("vez, no_arquivo, dito, sobe", [
+    ("voz", b"..", False, True), ("musica", b"..AIGC..{'Label':'1','ContentProducer':'x'}..", False, True), ("", b"..", True, True),
+    ("musica", b"..", False, False)])
+def test_com_o_rotulo_de_ia_a_legenda_sobe_com_o_cartao_do_app(monkeypatch, tmp_path, vez, no_arquivo, dito, sobe):
+    # Os passos pedem o rótulo no vídeo narrado e no feito por IA, e com ele o cartão do produto sobe: a segunda linha da legenda ficava
+    # embaixo dele (visto em 26/12/2026, no vestido que o Rafael não postou).
+    import edicao_video
+    import postador_shopee_video as ps
+    recebidos, video = [], tmp_path / "v.mp4"
+    video.write_bytes(no_arquivo)
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    monkeypatch.setattr(asv.narracao, "narrar_para_postar", lambda *a, **k: vez)
+    monkeypatch.setattr(asv.separacao, "separar_para_postar", lambda video, destino: "sem fala")
+    monkeypatch.setattr(edicao_video, "editar_para_postar", lambda *a, **k: recebidos.append(k.get("rotulo_de_ia")) or (
+        "", edicao_video.COM_LEGENDAS, ""))
+    produtos = [{"nome": "Vestido", "imagem": "https://cf.shopee.com.br/v"}]
+    assert asv._editar({"arquivo": str(video), "feito_por_ia": dito}, produtos, "b.mp4", narrar=True) == ""
+    assert recebidos == [True if sobe else None]
+
+
+def test_o_video_que_volta_e_que_o_claude_viu_ser_de_ia_leva_o_rotulo(monkeypatch, tmp_path):
+    import db
+    import edicao_video
+    import postador_shopee_video as ps
+    db.salvar_config("shopee_video", {"edicao_ligada": True})
+    recebidos = []
+
+    def editar_para_postar(video, foto, destino, produto="", **opcoes):
+        recebidos.append(opcoes.get("rotulo_de_ia"))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        return "", edicao_video.COM_LEGENDAS, ""
+
+    async def produtos(link):
+        return [{"nome": "Vestido", "preco": 79.9, "comissao": 9.5, "imagem": "https://cf.shopee.com.br/v", "item": "11"}], link
+
+    async def gerar(arquivo, nome="", **_k):
+        return TEXTOS
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    monkeypatch.setattr(asv, "produtos_do_link", produtos)
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar_para_postar)
+    monkeypatch.setattr(asv.narracao, "narrar_para_postar", lambda *a, **k: "")
+    monkeypatch.setattr(asv.separacao, "separar_para_postar", lambda video, destino: "sem fala")
+    cru, pronto = tmp_path / "cru.mp4", tmp_path / "pronto.mp4"
+    cru.write_bytes(b"cru")
+    for dito in (None, True):
+        video = {"chave": "c1", "passos": {"link": "https://s.shopee.com.br/abc", "feito_por_ia": dito}}
+        resultado, textos = rodar(asv.refazer_este(BotDoGrupo(), 42, video, str(cru), str(pronto), _as("14:00")))
+        assert (resultado, textos["feito_por_ia"], recebidos.pop()) == (asv.DE_VOLTA, bool(dito), dito)
+
+
 def test_o_video_com_defeito_num_estilo_e_refeito_na_edicao_normal(monkeypatch):
     # Pedido do Rafael (23/12/2026, 22h11): o vídeo pronto é medido do começo ao fim antes de ir.
     import edicao_video

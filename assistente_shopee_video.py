@@ -612,6 +612,7 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
         exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]),
+        que_mais_paga=videos_dos_campeoes.das_que_mais_pagam(opcao["video"]["id"]),
         comercial=videos_dos_campeoes.eh_comercial(opcao["video"]["id"]))) for opcao in ordem]
 
 
@@ -668,7 +669,8 @@ def linha_da_escolha(escolha):
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else
               "é um dos que mais cresceram na semana na Shopee Vídeo" if escolha.get("tendencia") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
-              "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else "",
+              "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else
+              "é de uma das lojas que mais pagam comissão na Shopee" if escolha.get("que_mais_paga") else "",
               "" if do_dia else f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
@@ -2237,7 +2239,8 @@ async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=F
     """
     O vídeo que já foi ao Rafael e saiu da conversa (painel_nao_postados), editado de novo do original (bruto, o que veio do grupo)
     com a edição de hoje, sem mandar nada: o editado fica em destino. Devolve (a frase fixa do que aconteceu, os textos dele); no de
-    outro produto, os textos são só o que a IA viu ("a_ia_viu"). O que o Claude já comparou ("confere") não passa por ela.
+    outro produto, os textos são só o que a IA viu ("a_ia_viu"). O que o Claude já comparou ("confere") não passa por ela, e o que é
+    feito por IA ("feito_por_ia", dito por ela ou por ele) continua assim.
     """
     feito, vistos = {}, []
 
@@ -2247,7 +2250,8 @@ async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=F
 
     de_volta = {"id": f"volta_{video['chave']}", "arquivo": bruto, "link": video["passos"]["link"],
                 "nome": (video["passos"].get("hoje") or {}).get("nome") or "", "pedido": True, "de_volta": guardar,
-                "vistos": vistos, "confere": video["passos"].get("confere")}
+                "vistos": vistos, "confere": video["passos"].get("confere"),
+                "feito_por_ia": bool(video["passos"].get("feito_por_ia"))}
     with tempfile.TemporaryDirectory() as pasta:
         resultado = await _preparar_e_enviar(bot, admin_id, de_volta, agora, fonte, pasta)
     if resultado == OUTRO_PRODUTO and vistos:
@@ -2383,7 +2387,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original. tem_musica: ele já
     # leva a nossa música por baixo da narração, ou a dele, separada da fala, e nenhuma outra entra (P447 1). O vídeo do
     # pack em que ninguém fala entra sem a música dele (sem_musica), como um vídeo mudo (pack_de_videos).
-    original, som_refeito, sem_musica, tem_musica = video["arquivo"], None, "", False
+    original, som_refeito, sem_musica, tem_musica, narrado = video["arquivo"], None, "", False, False
     if (narrar or do_amigo) and not avisos:
         sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), original,
                                                       os.path.splitext(destino)[0] + "_sem_a_musica.mp4")
@@ -2393,12 +2397,17 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
                                           **({"sorteada": True} if do_amigo else {}))
         if anotar is not None:
             anotar["narracao"] = vez
-        if vez == narracao.COM_A_VOZ:
+        narrado = vez == narracao.COM_A_VOZ
+        if narrado:
             som_refeito, tem_musica = caminho, bool(estilo) and narracao.com_a_nossa_musica(original)
         elif not vez and not do_amigo:
             caminho = os.path.splitext(destino)[0] + "_separado.mp4"
             if separacao.separar_para_postar(original, caminho) == separacao.SEPARADO:
                 som_refeito, tem_musica = caminho, True
+
+    # Os passos pedem o Rótulo de IA no vídeo narrado e no feito por IA: com ele, o cartão do app sobe e tapava a legenda da fala. Ela e
+    # a seta sobem junto, como nos rascunhos do robô (pedido do Rafael de 03/11/2026: DECISOES.md, Shopee Vídeo).
+    com_o_rotulo = bool(narrado or video.get("feito_por_ia") or videos.marca_de_ia(video["arquivo"]))
 
     def editar(estilo):
         # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade
@@ -2407,6 +2416,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
                                                avisos=avisos, **({"cupom": cupom} if cupom else {}),
                                                **({"medir_a_abertura": True} if narrar and not avisos else {}),
                                                **({"da_foto": True} if videos_dos_campeoes.eh_comercial(video.get("id")) else {}),
+                                               **({"rotulo_de_ia": True} if com_o_rotulo else {}),
                                                **({"anotar": anotar} if anotar is not None else {}),
                                                **({"estilo": estilo, "tem_musica": tem_musica}
                                                   if estilo and not avisos else {}))
@@ -2587,6 +2597,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if not textos or not textos["titulo"]:
         registrar(video["id"], "erro", "a IA não respondeu", agora, amigo=dono)
         return SEM_TEXTO_DA_IA
+    if video.get("feito_por_ia"):
+        textos = dict(textos, feito_por_ia=True)
     if textos["violacao"]:
         registrar(video["id"], "violacao", textos["motivo"], agora, amigo=dono)
         if not video.get("de_volta"):

@@ -5966,6 +5966,24 @@ def test_a_seta_so_some_o_video_inteiro_se_o_criador_colou_mesmo_algo_ali(monkey
     assert pedidos[-1] == [] and len(vistos) == 3
 
 
+def test_a_resposta_por_quadro_ou_fora_do_formato_nao_tira_a_seta(monkeypatch):
+    # 26/12/2026, 7h40: com um lugar só, a IA respondeu por quadro, e a piscina ficou outra vez sem a seta.
+    respostas, pedidos = [], []
+    monkeypatch.setattr(edicao_video, "_quadros_do_momento", lambda *_a: b"f")
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", lambda _pedido, imagens: pedidos.append(len(imagens)) or respostas.pop(0))
+
+    def cobrem(quantos, *textos):
+        respostas[:] = textos
+        return edicao_video._o_que_cobrem("v.mp4", [(0.0, 9.0, (1, 2, 3, 4))] * quantos, pedido=edicao_video.PROMPT_DA_SETA)
+    assert cobrem(1, '{"cobre": [false, false, false]}') == cobrem(1, '{"cobre": false}') == ([False], "")
+    assert cobrem(1, '{"cobre": [false, true, false]}') == cobrem(1, '{"cobre": [true]}') == ([True], "")
+    assert cobrem(2, '{"cobre": [false, true]}') == ([False, True], "") and len(pedidos) == 5
+    # Fora do formato, ela é pedida mais uma vez; calada, não.
+    assert cobrem(2, '{"cobre": [false, false, true]}', '{"cobre": [true, false]}') == ([True, False], "") and pedidos[5:] == [2, 2]
+    assert cobrem(1, "Não dá para ver.", '{"cobre": "não"}') == (None, edicao_video.ALTO_FORA_DO_FORMATO) and not respostas
+    assert cobrem(1, " ") == (None, edicao_video.ALTO_SEM_A_IA) and len(pedidos) == 10
+
+
 # O texto que a criadora escreveu na altura da nossa legenda da fala, nos últimos segundos do vídeo: o "Corre pro
 # carrinho" do vídeo do quadro do leão (vídeo do Rafael de 14/11, 08:15).
 TEXTO_NA_ALTURA_DA_LEGENDA = (30.0, 90.0, 63.0, 68.0, 10.8, 12.0)
@@ -6169,7 +6187,7 @@ def test_o_alto_de_cada_momento_e_conferido_nos_quadros(monkeypatch):
     # Sem a resposta (ou com outro número de respostas), vale a 1ª, e o registro diz por quê: a IA calada, a
     # resposta fora do formato ou um quadro que não saiu.
     for resposta, motivo in ((None, edicao_video.ALTO_SEM_A_IA), ("  ", edicao_video.ALTO_SEM_A_IA),
-                             ('{"cobre": [false, false]}', edicao_video.ALTO_FORA_DO_FORMATO),
+                             ('{"cobre": []}', edicao_video.ALTO_FORA_DO_FORMATO),
                              ('{"cobre": "não"}', edicao_video.ALTO_FORA_DO_FORMATO),
                              ("Não dá para ver os quadros.", edicao_video.ALTO_FORA_DO_FORMATO)):
         textos = {"nome": "Organizador", "lugares_nos_momentos": [[0.3, 2.4, ["meio"]]]}
