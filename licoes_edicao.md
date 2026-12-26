@@ -754,6 +754,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - antes de mandar refazer, perguntar que história essa frase começa;
     - o servidor agora compara o cômodo que o texto diz com o que a IA vê, como faz com a cor (`_outro_comodo`).
 
+85. **A viseira do capacete (26/12, 11h).** O vídeo de um capacete, feito com a foto do anúncio, abre por dentro da viseira escura, com a
+    estrada da noite, e ela sobe para o produto na luz. A mesma abertura foi para o robô (`desenho_da_viseira.py`). **O que aprendi:**
+    - um plano por ideia, em pergunta e resposta ("Sol na cara? abaixa a escura", "Caiu a noite? troca pela clara"), com a luz da cena
+      mudando do dia para a noite no plano da noite: a imagem conta o que o texto diz;
+    - o anel dourado na peça de que o texto fala, dentro do que o app mostra (até x 990 de 1080);
+    - a peça que importa fica longe da seta: o produto foi para a direita porque a viseira clara está embaixo, à esquerda;
+    - a frase fica acima do ponto de onde as luzes vêm: em cima dele, elas passam por dentro das letras;
+    - a cor de 0 a 255 multiplicada de novo por 255 vira quadrado branco: as luzes se somam em 0 a 1.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

@@ -50,6 +50,12 @@ def suave(p):
     return p * p * (3 - 2 * p)
 
 
+def curva(de, ate, valor):
+    """De 0, em `de`, a 1, em `ate`, como a suave, num número ou num quadro inteiro (numpy)."""
+    p = np.clip((valor - de) / (ate - de), 0, 1)
+    return p * p * (3 - 2 * p)
+
+
 def pulo(p, c=2.2):
     """A entrada que passa um pouco do tamanho e volta."""
     p = min(max(p, 0.0), 1.0)

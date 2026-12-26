@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício e da onda na areia
-(cena_da_frase.py). Os três primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0): os pacotes do
-Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos e o mar são feitos aqui, do zero. Cada pancada cai na hora em que
-a lâmina, o azulejo, o pano, o fogo ou a água se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido;
-desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os
-guarda em FLAC; nenhum robô importa este arquivo.
+Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia e da viseira do
+capacete (cena_da_frase.py). Os três primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0): os pacotes
+do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto e a trava são feitos aqui, do zero. Cada pancada
+cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água ou a viseira se mexe no desenho (desenho_da_cena._com_a_persiana e
+_com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu): mudou o
+tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -174,8 +174,45 @@ def onda(_pacote):
     return np.tanh(som * 1.25) * np.clip((t + ANTES_DA_ONDA) / 0.03, 0, 1) * np.clip((t[-1] - t) / 0.45, 0, 1) ** 1.3
 
 
+ANTES_DA_VISEIRA = 1.30                         # s do som antes de ela subir: a moto que passa ao longe
+DENTES_DA_TRAVA, PAROU = (0.08, 0.17, 0.27, 0.39, 0.56), 0.80   # s, desde ela: quando prende em cada dente e quando para (o desenho)
+
+
+def viseira(_pacote):
+    """A moto que passa ao longe e, na hora, a unha na aba, os dentes da trava, cada vez mais espaçados, e a batida do fim."""
+    dura = ANTES_DA_VISEIRA + PAROU + 0.35
+    t = np.arange(int(dura * R)) / R
+    # O motor de um cilindro, com a nota que sobe, passa e desce, por cima do vento.
+    passa, corre, perto = 0.86, 26.0, 7.0
+    longe = np.sqrt(((t - passa) * corre) ** 2 + perto ** 2)
+    volta = np.cumsum(62 / (1 + (t - passa) * corre ** 2 / longe / 340)) / R
+    motor = np.exp(-(volta % 1) / 0.16) + 0.55 * np.exp(-(volta * 2 % 1) / 0.12)
+    motor = filtrado(motor - motor.mean(), 60, 620)
+    vento = filtrado(SORTE.standard_normal(len(t)), 260, 1500)
+    som = (motor / np.abs(motor).max() * 0.9 + vento / vento.std() * 0.10) * (perto / longe) ** 1.15
+    som *= np.clip(t / 0.22, 0, 1) * np.clip((ANTES_DA_VISEIRA + 0.25 - t) / 0.45, 0, 1) * 0.72
+
+    def plastico(notas, dura, volume):
+        """Um estalo de plástico duro: (a nota, quanto dura, a força) de cada uma, com o raspão do começo."""
+        s = np.arange(int(dura * R)) / R
+        estalo = sum(forca * np.sin(2 * np.pi * nota * s + SORTE.uniform(0, 6)) * np.exp(-s / some) for nota, some, forca in notas)
+        return (estalo + SORTE.standard_normal(len(s)) * np.exp(-s / 0.0022) * 0.9) * volume
+
+    por(som, plastico(((1650, 0.010, 0.8), (2900, 0.007, 0.6), (4700, 0.004, 0.3)), 0.09, 0.40), ANTES_DA_VISEIRA, 1)
+    for k, dente in enumerate(DENTES_DA_TRAVA):
+        por(som, plastico(((980 + 40 * k, 0.013, 0.9), (2150 + 60 * k, 0.008, 0.55), (3600, 0.004, 0.25)), 0.08, 0.26 + 0.02 * k),
+            ANTES_DA_VISEIRA + dente, 1)
+    batida = plastico(((430, 0.045, 1.0), (890, 0.028, 0.8), (1720, 0.016, 0.4), (2600, 0.008, 0.2)), 0.22, 0.50)
+    por(som, batida, ANTES_DA_VISEIRA + PAROU, 1)
+    # O plástico correndo entre um dente e outro.
+    corre = filtrado(SORTE.standard_normal(len(t)), 1200, 4200)
+    correndo = np.clip((t - ANTES_DA_VISEIRA) / 0.06, 0, 1) * np.clip((ANTES_DA_VISEIRA + PAROU - t) / 0.12, 0, 1)
+    return som + corre / corre.std() * correndo * 0.022
+
+
 def main(pacote, pasta):
-    for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda)):
+    for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
+                      ("viseira", viseira)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

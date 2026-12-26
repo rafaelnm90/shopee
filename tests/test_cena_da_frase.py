@@ -465,6 +465,68 @@ def test_o_som_da_onda_e_mais_forte_quando_ela_cobre_a_tela():
     assert volumes[0] < 0.15 * max(volumes) and volumes[-1] < 0.1 * max(volumes) and comeca < cena_da_frase.FICA
 
 
+def test_a_viseira_so_sobe_no_que_e_de_moto(banco):
+    """A abertura que nasceu no vídeo do capacete (26/12/2026): só onde ela faz sentido."""
+    for nome in ("Capacete Fechado Preto Fosco", "Viseira Fumê", "Viseira para Capacete", "Luva para Moto", "Capa de Chuva Moto e Bagageiro",
+                 "Suporte de Celular para Moto", "Intercomunicador Bluetooth", "Balaclava Motoqueiro", "Capacete Infantil"):
+        assert cena_da_frase.de_moto(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "viseira", nome
+    for nome in ("Capacete de Obra com Jugular", "Capacete Bike com Luz", "Capacete Capilar de LED", "Viseira Feminina de Praia",
+                 "Capinha para Moto G54", "Celular Moto G 5G", "Película Moto Edge 40", "Motosserra a Bateria", "Moto Serra Elétrica",
+                 "Moto de Brinquedo a Fricção", "Controle Remoto", "Tapete de Sala"):
+        assert not cena_da_frase.de_moto(nome, "Olha isso"), nome
+    assert "viseira" not in {cena_da_frase.escolher({"cenas": ["viseira"], "gancho": "Pra quem anda de moto"}, "Panela") for _ in range(20)}
+    # No capacete, ela passa na frente das outras que a IA deu, e nunca em dois vídeos seguidos.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["luz", "viseira"], "por_cima": []}
+    assert [cena_da_frase.escolher(textos, "Capacete Fechado") for _ in range(4)] == ["viseira", "luz", "viseira", "luz"]
+    # O vidro escuro tapa a tela: ela também serve com o texto de quem gravou atrás da frase.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    do_criador = {"gancho": FRASE, "cenas": ["viseira"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    assert cena_da_frase.escolher(do_criador, "Capacete Fechado") == "viseira"
+    assert '\"viseira\"' in edicao_video.prompt_dos_textos("Capacete")
+
+
+def test_a_viseira_sobe_com_a_frase_e_mostra_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_viseira
+    cena, revela = _desenho(tmp_path, "viseira")
+    dura, viseira = cena_da_frase.REVELACAO["viseira"], cena.viseira
+    # Fechada, a tela é o vidro escuro da noite, com a frase acesa nele e as luzes da estrada passando, sem encostar no que ela diz.
+    fechada, antes = _no_tempo(cena, revela - 0.05).astype(int), _no_tempo(cena, revela - 0.25).astype(int)
+    assert fechada[700:].mean() < 60 and 0.02 < (fechada[int(cena.frase.de):int(cena.frase.ate), 60:660].sum(2) > 560).mean() < 0.35
+    assert cena.frase.ate < desenho_da_viseira.HORIZONTE[1] - 40 and numpy.abs(fechada - antes)[560:900].max() > 90
+    # Ela só sobe: a beirada do meio vai na frente da dos lados, e a frase vai com ela, sem sumir no lugar.
+    meio = [viseira.beirada(revela + parte * dura) for parte in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)]
+    assert [linha[540] for linha in meio] == sorted((linha[540] for linha in meio), reverse=True) and meio[0].min() > 1280 > meio[1][540]
+    assert meio[3][540] < meio[3][10] - 60 and meio[-1].max() < 0
+    subindo = _no_tempo(cena, revela + 0.07 * dura).astype(int)
+    acesas = [numpy.flatnonzero((quadro[:640, 60:660].sum(2) > 640).sum(1) > 12) for quadro in (fechada, subindo)]
+    assert len(acesas[1]) and acesas[1].max() < acesas[0].max() - 40
+    # O vídeo aparece de baixo para cima, e no fim só ele fica.
+    no_fim = _no_tempo(cena, revela + dura).astype(int)
+    falta = [numpy.abs(_no_tempo(cena, revela + parte * dura).astype(int) - no_fim).mean() for parte in (0.1, 0.3, 0.5, 0.8, 1.0)]
+    assert falta == sorted(falta, reverse=True) and falta[-1] == 0
+    mudou = numpy.abs(_no_tempo(cena, revela + 0.2 * dura).astype(int) - fechada)
+    assert mudou[1000:].mean() > 5 * mudou[:100].mean()
+
+
+@SEM_FFMPEG
+def test_a_moto_passa_antes_e_a_trava_estala_quando_a_viseira_sobe():
+    numpy = pytest.importorskip("numpy")
+    nome, comeca, _volume = cena_da_frase.SONS["viseira"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    # A moto cresce enquanto a frase está na tela e vai embora antes de a viseira subir.
+    assert forca(0.0, 0.1) < 0.2 * forca(0.8, 0.2) and forca(comeca - 0.05, 0.05) < 0.6 * forca(0.8, 0.2)
+    # A batida do fim é o mais forte, com ela já lá em cima; e o som começa com a frase, não antes da cena.
+    pico = int(numpy.abs(som).argmax()) / taxa
+    assert 0.6 * cena_da_frase.REVELACAO["viseira"] < pico - comeca < cena_da_frase.REVELACAO["viseira"] and comeca < cena_da_frase.FICA
+    assert forca(len(som) / taxa - 0.1, 0.1) < 0.02
+
+
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
     pytest.importorskip("numpy")
     pytest.importorskip("cv2")
