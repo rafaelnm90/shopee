@@ -1320,8 +1320,9 @@ def test_a_lista_do_curso_seguinte_espera_as_aulas_que_faltam_do_curso_da_vez(bm
 class EbookNaTela:
     """O produto sem o Assista, de mentira: a página dele, com um cartão do módulo, e a página Conteúdos do cartão."""
 
-    def __init__(self, linhas=((1, "Livro um"), (2, "Livro dois"))):
-        self.tela, self.toques, self.linhas = "produto", [], linhas
+    def __init__(self, linhas=((1, "Livro um"), (2, "Livro dois")), atraso=0):
+        # atraso: quantas leituras da página Conteúdos vêm antes de as linhas chegarem.
+        self.tela, self.toques, self.linhas, self.atraso = "produto", [], linhas, atraso
 
     def dump_hierarchy(self):
         if self.tela == "produto":
@@ -1333,7 +1334,8 @@ class EbookNaTela:
         nos = [PAGINA, BARRA, _no("Button", (879, 309, 1039, 414), "R", clicavel=True),
                _no("TextView", (42, 561, 309, 637), nova.TITULO_DOS_CONTEUDOS),
                _no("Spinner", (42, 673, 462, 784), "Livros", clicavel=True)]
-        for posicao, (numero, nome) in enumerate(self.linhas):
+        self.atraso -= 1
+        for posicao, (numero, nome) in enumerate(self.linhas if self.atraso < 0 else ()):
             y = 820 + posicao * 330
             nos += [_no("View", (42, y, 1039, y + 308), descricao=f"{numero} {nome}", clicavel=True),
                     _no("TextView", (63, y + 121, 118, y + 189), str(numero)),
@@ -1369,6 +1371,16 @@ def test_o_produto_sem_o_assista_tem_a_lista_pelos_cartoes_dos_modulos(bm, monke
     lista = cursos_robo.lista_do_curso(23)
     assert [(aula["modulo"], aula["nome"], aula["tipo"]) for aula in lista] == [
         ("Livros", "Livro um", nova.DOCUMENTO), ("Livros", "Livro dois", nova.DOCUMENTO)]
+
+
+def test_as_aulas_do_modulo_que_chegam_depois_do_titulo_entram_na_lista(bm, monkeypatch):
+    # 26/12/2026, às 2h19: a página Conteúdos do curso 28 foi lida só com o título, e a lista não saiu.
+    _livros_escolhidos(monkeypatch)
+    ok, texto = nova.preparar_a_lista(EbookNaTela(atraso=4), 23, lambda s: None)
+    assert ok and "2 aula(s)" in texto
+    # O módulo que segue vazio continua barrando a lista.
+    ok, texto = nova.preparar_a_lista(EbookNaTela(linhas=()), 23, lambda s: None)
+    assert not ok and nova.SEM_AULAS in texto
 
 
 def test_o_aviso_sem_conteudo_que_some_com_o_assista_nao_e_o_produto_sem_o_assista(bm, monkeypatch):
@@ -1606,6 +1618,47 @@ def test_o_curso_com_o_assista_e_cartoes_de_imagem_abre_pelo_assista(bm, monkeyp
         dump_hierarchy = staticmethod(tela)
         click = staticmethod(lambda x, y: site.toques.append((x, y)))
     assert nova.abrir_o_player(Celular(), 23, lambda s: None) == "" and site.toques == [(540, 1360)]
+
+
+class ProdutoQueCarrega:
+    """A página de um produto, de mentira: o Assista só no alto dela, e só depois de `atraso` leituras, na abertura `na_abertura`."""
+
+    def __init__(self, atraso=0, na_abertura=1):
+        self.atraso, self.na_abertura, self.aberturas, self.leituras = atraso, na_abertura, 0, 0
+        self.descida, self.toques, self.arrastos = 0, [], 0
+
+    def abrir(self, *_args):
+        self.aberturas, self.leituras, self.descida = self.aberturas + 1, 0, 0
+        return ""
+
+    def dump_hierarchy(self):
+        self.leituras += 1
+        if self.toques:
+            return PLAYER_DEITADO
+        nos = [PAGINA, BARRA, _no("Button", (879, 663, 1039, 771), "R", clicavel=True),
+               _no("TextView", (42, 1600 - self.descida, 249, 1676 - self.descida), "Módulos")]
+        if self.leituras > self.atraso and self.aberturas == self.na_abertura and not self.descida:
+            nos.append(_no("Button", (42, 1300, 1039, 1420), "Assista", clicavel=True))
+        return _xml(nos)
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+
+    def swipe_points(self, pontos, tempo=None):
+        self.arrastos += 1
+        self.descida = min(500, self.descida + 250)
+
+
+@pytest.mark.parametrize("atraso, na_abertura, porque, aberturas", [(3, 1, "", 1), (0, 2, "", 2), (0, 9, nova.SEM_O_ASSISTA, 3)])
+def test_o_assista_que_demora_nao_passa_com_a_rolagem(bm, monkeypatch, atraso, na_abertura, porque, aberturas):
+    # 26/12/2026, às 2h43: a página do curso 30 foi rolada até o pé antes de o alto dela chegar, e a lista não saiu.
+    _livros_escolhidos(monkeypatch)
+    site = ProdutoQueCarrega(atraso, na_abertura)
+    monkeypatch.setattr(nova, "abrir_o_produto", site.abrir)
+    assert nova.abrir_o_player(site, 23, lambda s: None) == porque and site.aberturas == aberturas
+    assert site.toques == ([] if porque else [(540, 1360)]) and (aberturas > 1 or not site.arrastos)
+    # Sem o Assista em nenhuma, o caso que vem depois mostra o alto da página, e não o pé dela.
+    assert not site.descida
 
 
 def test_o_painel_nao_liga_a_vez_so_para_parar_no_conteudo_sem_caminho(bm, monkeypatch):
