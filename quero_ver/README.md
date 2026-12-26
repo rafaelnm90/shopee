@@ -231,9 +231,13 @@ celular acha pelo Wikidata e que é CC BY-SA, com o crédito e a licença na fic
 chegar nem à IA. Quem escreve é o Gemma, na [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/), que
 gasta de 3 a 6 neurons por sinopse. A conta grátis tem 10 mil por dia, e passar deles só dá erro. Medido em 26/12/2026: entre os
 títulos que estão nos streamings do Brasil, faltava a sinopse daqui em 39 de 180 séries antigas dos Estados Unidos, em 17 de 480
-séries e em 3 de 480 filmes populares. De cada 4, 3 têm a de Portugal ou um artigo. Com 7 artigos inventados para o teste, o Gemma
-acertou os 7; o Mistral errou 3 e gastou o triplo. Falta ver como ele se sai com os artigos de verdade, que só o celular lê: o que
-ele escreveu está na tabela `sinopses` do banco.
+séries e em 3 de 480 filmes populares. De cada 4, 3 têm a de Portugal ou um artigo.
+
+O Gemma foi escolhido com textos de obras inventadas para o teste. Em 16 trechos em inglês, cheios de parentes e de nomes que não
+dizem se é homem ou mulher, um terceiro modelo não achou erro nas 16 sinopses dele, e achou em 7 das do Qwen 3.8, que recusou 5 com
+história. O Mistral recusou 3 de 7. Pedir que ele confira a própria resposta não melhorou, e deixá-lo pensar antes levou até um
+minuto. O ponto fraco é a frase invertida em português, em que ele ainda troca quem fez o quê. Falta ver como se sai com os
+artigos de verdade, que só o celular lê: o que ele escreveu está na tabela `sinopses` do banco.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB
