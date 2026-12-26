@@ -191,6 +191,7 @@ const CONFERIDAS = {
       "show/2537da31-ff99-4195-a53e-e0e1ddb1d67e": [2022, "The Gilded Age", "A Idade Dourada"],
       "show/67e940b7-aab2-46ce-a62b-c7308cde9de7": [2021, "Hacks"],
       "show/dc3552e4-32ed-4719-b3fb-7938b59b4658": [2019, "Harley Quinn", "Arlequina"],
+      "show/9d3f89d6-da94-4780-88d1-d12a36887992": [2026, "Harry Potter"],
       "show/50cd4e99-04ee-427b-a3b4-da721ed05d9c": [2025, "Heated Rivalry", "Rivalidade Ardente"],
       "show/c68e69d7-9317-428a-a615-cdf8fe5a2e06": [2022, "House of the Dragon", "A Casa do Dragão"],
       "show/9e51c88c-7a28-40ee-8269-e16572e02a07": [2020, "Industry"],

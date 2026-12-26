@@ -116,6 +116,7 @@ test("as páginas conferidas valem para o nome em português e para o original, 
   assert.equal(paginaConferida(hbo, { tipo: "filme", titulo: "DUNA!" }), filme);
   assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "The Office: Vida de Escritório", original: "The Office" }), serie);
   assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "Duna" }), null);
+  assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "Harry Potter", original: "Harry Potter", ano: 2026 }), `${casa}show/9d3f89d6-da94-4780-88d1-d12a36887992`);
   assert.equal(paginaConferida(servicoPeloNome("Globoplay"), { tipo: "filme", titulo: "Duna" }), null);
   assert.equal(paginaConferida(servicoPeloNome("HBO Max Amazon Channel"), { tipo: "filme", titulo: "Conclave" }), null, "o canal do Prime Video não abre na HBO Max");
 });
