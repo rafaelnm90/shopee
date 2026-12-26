@@ -104,7 +104,8 @@ ABA_DO_TEXTO, ANEXOS = "Conteúdo", "Anexos"
 # O diálogo de um curso do 1º site (o cartão tocado) e a página do produto do 2º abrem a aula pelo botão deles. A página do produto diz
 # quantos conteúdos ele tem ("10 conteúdos", ou "2/12 conteúdos" depois de começado) e mostra em lista os módulos, um botão cada, com as
 # aulas do aberto logo embaixo, cada uma com a duração na frente do nome.
-INICIO_DO_ID_DO_DIALOGO, BOTOES_DO_DIALOGO = "headlessui-dialog", ("Acessar", "Play", "Continuar")
+# No 1º site, o botão da janela do curso vira "Retomar" depois que a aula dela já foi aberta (26/12/2026, às 3h24, o curso 34).
+INICIO_DO_ID_DO_DIALOGO, BOTOES_DO_DIALOGO = "headlessui-dialog", ("Acessar", "Retomar", "Play", "Continuar")
 CONTA_DOS_CONTEUDOS, BOTOES_DO_PRODUTO = re.compile(r"(?:\d+/)?(?P<total>\d+) conteúdos?"), ("Assistir", "Continuar assistindo")
 MOSTRAR_EM_LISTA = "Mostrar em lista"
 MODULO_DA_LISTA = re.compile(r"(?P<numero>\d+) .+ Progresso do módulo .+")

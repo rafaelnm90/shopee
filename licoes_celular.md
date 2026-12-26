@@ -397,6 +397,8 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     aulas dele, e o alto da página de um produto, depois dos cartões do pé: lidas logo, uma parecia vazia, e a outra foi rolada para longe
     do botão que faltava. **Regra:** esperar pelo que se procura (a linha, o botão), e não só pelo título; se ele não vier, abrir a página
     de novo antes de desistir; e o caso guarda o alto dela.
+66. **O botão muda de nome depois da 1ª vez** (26/12, às 3h24, o curso 34). "Assistir" vira "Continuar assistindo" num site, e "Acessar"
+    vira "Retomar" no outro, porque a aula já foi aberta. **Regra:** ao mapear uma página, abri-la duas vezes e guardar os dois nomes.
 
 ## O que deu certo e vale repetir
 

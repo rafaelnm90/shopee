@@ -500,6 +500,8 @@ def test_o_dialogo_do_curso_abre_pelo_botao_dele_e_a_caixinha_nunca_e_tocada():
     assert cursos_guardados._tocar(celular, xml, (225, 790)) and celular.toques == [(225, 790)]
     assert not cursos_guardados._tocar(celular, xml, (69, 1260))
     assert cursos_guardados._botao_que_abre(_tela_das_abas(AULAS_DAS_ABAS[0], False, True)) is None
+    # A aula que já foi aberta uma vez muda o nome do botão.
+    assert cursos_guardados._botao_que_abre(xml.replace("Acessar", "Retomar")) == (225, 790)
 
 
 def test_o_que_nunca_e_tocado_e_a_barra_de_baixo_por_cima_do_campo():
