@@ -125,3 +125,29 @@ def test_o_produto_vem_antes_das_ofertas_exclusivas_e_o_que_a_ia_muda_fica_de_fo
     monkeypatch.setattr(st, "PRODUTOS_OLHADOS", 1)
     olhados.clear()
     assert st.escolher() is None and olhados == ["3"]
+
+
+def test_o_campeao_pedido_pela_posicao_e_os_irmaos_depois_deles(monkeypatch):
+    import irmaos_dos_campeoes
+    import videos_dos_campeoes
+    pedidos = []
+
+    async def campeoes(_agora, fora):
+        assert fora == set()
+        for item in ("1", "2"):
+            yield {"item": item, "nome": f"Campeão {item}", "link": f"https://s.shopee.com.br/{item}", "imagem": "https://foto",
+                   "valor": 4.0}
+
+    def pedido(link, nome, foto, propaganda=False, variacao=None):
+        pedidos.append(variacao)
+        return ({"link": link, "nome": nome}, True)
+    monkeypatch.setattr(videos_dos_campeoes, "para_o_comercial", campeoes)
+    monkeypatch.setattr(irmaos_dos_campeoes, "guardados", lambda: [
+        {"id": "7", "nome": "Irmão 7", "link": "https://s.shopee.com.br/7", "imagem": "https://foto", "valor": 3.0}])
+    monkeypatch.setattr(comercial_da_foto, "_foto", lambda _endereco: b"foto")
+    monkeypatch.setattr(flow, "pedido_para_o_anuncio", pedido)
+    variacao = {"roteiro": "sem_corte"}
+    achados = [st.escolher(campeao=posicao, variacao=variacao) for posicao in (1, 2, 3)]
+    assert [(achado["item"], achado["posicao"], achado["origem"]) for achado in achados] == [
+        ("1", 1, "os campeões dos vídeos"), ("2", 2, "os campeões dos vídeos"), ("7", 3, "os irmãos dos campeões")]
+    assert pedidos == [variacao] * 3 and st.escolher(campeao=4) is None

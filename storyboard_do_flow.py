@@ -254,28 +254,49 @@ def o_da_anterior(anterior):
     return dict({campo: anterior.get(campo) for campo in DO_PRODUTO}, foto=foto)
 
 
-def escolher(fora=(), serve=None):
+async def _o_campeao(posicao, agora):
+    """
+    [O campeão dessa posição] (de 1 em diante) entre os que ainda têm um anúncio bom, do que mais rendeu para o que menos, e, depois
+    deles, os irmãos (videos_dos_campeoes e irmaos_dos_campeoes); [] sem ele.
+    """
+    import irmaos_dos_campeoes   # ele e o videos_dos_campeoes importam o robô, que importa este módulo
+    import videos_dos_campeoes
+    quantos = 0
+    async for produto in videos_dos_campeoes.para_o_comercial(agora, set()):
+        quantos += 1
+        if quantos == posicao:
+            return [dict(produto, origem="os campeões dos vídeos")]
+    return [dict(irmao, item=irmao["id"], origem="os irmãos dos campeões")
+            for irmao in irmaos_dos_campeoes.guardados()[posicao - quantos - 1:][:1]]
+
+
+def escolher(fora=(), serve=None, campeao=0, variacao=None):
     """
     O produto da amostra: o 1º, na ordem das lojas das Ofertas Exclusivas e depois dos em alta, que a IA diz que serve e que a IA de
     vídeo não muda (sem letras nem marca no corpo dele): o pedido de flow.pedido_para_o_anuncio com "item", "valor", "origem" e
-    "posicao", ou None. serve(pedido): só o produto que passa por ela (a amostra do espelho, flow.se_mostra_no_espelho).
+    "posicao", ou None. serve(pedido): só o produto que passa por ela (a amostra do espelho, flow.se_mostra_no_espelho). campeao: só o
+    campeão dessa posição (_o_campeao), que pode ganhar vários vídeos; variacao: o roteiro do pedido (roteiros_do_flow).
     """
     import comercial_da_foto     # ele importa o recorte e o desenho, que o robô não usa
     import robo_shopee_video as robo
     flow, agora = _flow(), ofertas_exclusivas._agora()
-    fora = {str(item) for item in fora} | set(robo.produtos_que_nao_voltam(agora))
-    das_lojas = [dict(produto, item=produto["id"], origem="os das suas Ofertas Exclusivas")
-                 for produto in asyncio.run(ofertas_exclusivas.anuncios_bons(agora, comercial_da_foto.POR_LOJA,
-                                                                             comercial_da_foto.DAS_LOJAS))]
+    if campeao:
+        fora, produtos = set(), asyncio.run(_o_campeao(campeao, agora))
+    else:
+        fora = {str(item) for item in fora} | set(robo.produtos_que_nao_voltam(agora))
+        produtos = [dict(produto, item=produto["id"], origem="os das suas Ofertas Exclusivas")
+                    for produto in asyncio.run(ofertas_exclusivas.anuncios_bons(agora, comercial_da_foto.POR_LOJA,
+                                                                                comercial_da_foto.DAS_LOJAS))]
+        produtos += [dict(produto, origem="os em alta da Shopee") for produto in comercial_da_foto._em_alta(agora, fora)]
     olhados = 0
-    for produto in das_lojas + [dict(produto, origem="os em alta da Shopee") for produto in comercial_da_foto._em_alta(agora, fora)]:
+    for produto in produtos:
         if str(produto["item"]) in fora or not produto.get("imagem"):
             continue
         if olhados >= PRODUTOS_OLHADOS:
             break
         olhados += 1
         pedido, _serve = flow.pedido_para_o_anuncio(produto["link"], produto["nome"], comercial_da_foto._foto(produto["imagem"]),
-                                                    propaganda=True)
+                                                    propaganda=True, **({"variacao": variacao} if variacao else {}))
         if pedido and (not serve or serve(pedido)):
-            return dict(pedido, item=str(produto["item"]), valor=produto["valor"], origem=produto["origem"], posicao=olhados)
+            return dict(pedido, item=str(produto["item"]), valor=produto["valor"], origem=produto["origem"], posicao=campeao or olhados)
     return None

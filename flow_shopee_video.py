@@ -4808,6 +4808,40 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
     return "\n".join(linhas)[:1000]
 
 
+def entregar_a_amostra():
+    """A amostra baixada vai ao privado do Rafael; a de um campeão, num caso, para o Claude editar. 0 deu certo, 1 não."""
+    return amostra_para_o_claude() if amostra_guardada().get("do_campeao") else mandar_a_amostra()
+
+
+def amostra_para_o_claude():
+    """
+    O vídeo de IA de um campeão num caso (o casos_robo.yml o leva cifrado), para o Claude ver inteiro, editar e guardar no estoque: o
+    vídeo, a foto do anúncio, a imagem de que ele saiu e os dados, com a conferência da IA e a fala ouvida. 0 guardado, 1 não.
+    """
+    import shutil   # aqui dentro: só estas cópias usam
+    atual = amostra_guardada()
+    if atual.get("estado") != "baixado" or not os.path.exists(atual.get("arquivo") or ""):
+        print("Amostra: o vídeo baixado não está no servidor")
+        return 1
+    conferencia = conferir_o_video(atual["arquivo"], atual["foto"])
+    print(f"Amostra: conferência da IA: {ROTULOS_DA_CONFERENCIA[conferencia['mesmo']]}")
+    fala_ouvida = conferir_a_fala(atual["arquivo"], atual["fala"], videos.palavras_faladas(atual["arquivo"])) if atual.get("fala") else None
+    pasta = casos_robo.guardar(None, "video de IA", "amostra", "o vídeo de IA de um campeão, para o Claude editar")
+    if not pasta:
+        print("Amostra: o caso não foi guardado; a próxima amostra guarda")
+        return 1
+    for campo, nome in (("arquivo", "video.mp4"), ("foto", "foto.jpg"), ("foto_do_video", "imagem.jpg")):
+        if os.path.isfile(atual.get(campo) or ""):
+            shutil.copy(atual[campo], os.path.join(pasta, nome))
+    with open(os.path.join(pasta, "amostra.json"), "w", encoding="utf-8") as arquivo:
+        json.dump({**{campo: atual.get(campo) for campo in ("numero", "nome", "link", "item", "valor", "fala", "cena", "prompt", "pessoa",
+                                                            "variacao", "modelo", "custo")},
+                   "conferencia": conferencia, "fala_ouvida": fala_ouvida}, arquivo, ensure_ascii=False, indent=1, default=str)
+    marcar_amostra(estado="enviado", enviado_em=agora(), mesmo_produto=conferencia["mesmo"])
+    print(f"Amostra nº {atual.get('numero', 1)}: nos casos, para o Claude editar")
+    return 0
+
+
 def mandar_a_amostra():
     """
     Confere a amostra baixada pela IA e manda no privado do Rafael (sem o celular), e logo depois a foto do anúncio
@@ -4934,7 +4968,7 @@ def _amostra_em_json_da_anterior(anterior):
 
 def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_e_voz=False, tv=False,
             personagem=False, como_hoje=False, em_json=False, pessoa=False, storyboard=False, espelho=False,
-            entre_as_aulas=False):
+            entre_as_aulas=False, campeao=0):
     """
     A próxima amostra do vídeo de IA (P236 1): escolhe o produto como a produção, gera no MODELO_DA_PRODUCAO, baixa
     e manda no privado do Rafael. A que já foi gerada só é baixada e mandada (nunca dois Gerar para a mesma amostra).
@@ -4952,8 +4986,10 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     sorteada, como o robô faz desde a P433 1; sem a imagem, nada é gerado. storyboard (só com tv): o vídeo sai de uma
     imagem com as cenas de um ensaio do produto, como no Reel que o Rafael mandou (storyboard_do_flow.py); sem ela,
     nada é gerado. espelho (só com tv): a pessoa sorteada se filmando no espelho com uma roupa, um calçado ou uma bolsa
-    (roteiros_do_flow.ESPELHO). entre_as_aulas: o celular é usado na folga entre uma aula do curso e outra, sem cortar nenhuma. 0
-    deu certo, 1 parou. Só rótulos fixos e números no log.
+    (roteiros_do_flow.ESPELHO). entre_as_aulas: o celular é usado na folga entre uma aula do curso e outra, sem cortar nenhuma.
+    campeao (só com tv, sozinho ou com espelho): o vídeo de um dos produtos que mais venderam pelos vídeos dele, o dessa posição, com o
+    roteiro sorteado e a pessoa nova, como o do dia; ele não vai ao Rafael, e sim num caso, para o Claude editar e guardar no estoque
+    dos campeões (amostra_para_o_claude). 0 deu certo, 1 parou. Só rótulos fixos e números no log.
     """
     fala_inteira = fala_inteira and longa
     maos_e_voz = maos_e_voz and longa and not fala_inteira
@@ -4964,10 +5000,11 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     pessoa = (pessoa or espelho) and tv and not personagem
     como_hoje = como_hoje and tv and not (personagem or pessoa)
     em_json = em_json and tv and not (personagem or como_hoje or pessoa)
+    campeao = campeao if tv and not (personagem or storyboard or como_hoje or em_json) else 0
     atual = amostra_guardada()
     if atual.get("estado") == "baixado" and os.path.exists(atual.get("arquivo") or ""):
         print(f"Amostra nº {atual.get('numero', 1)}: já baixada; falta mandar")
-        return mandar_a_amostra()
+        return entregar_a_amostra()
     so_baixar = atual.get("estado") == "gerando"
     if atual.get("estado") == "estendendo":
         print(f"Amostra nº {atual.get('numero', 1)}: já estendida; falta baixar e mandar")
@@ -4997,11 +5034,19 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
                 print("Amostra: sem a amostra anterior ou sem o pedido novo da IA para o mesmo produto; "
                       "nada foi tocado")
                 return 1
-        elif storyboard or espelho:
-            escolhido = (storyboard_do_flow.escolher(amostras_feitas(), serve=se_mostra_no_espelho) if espelho
-                         else storyboard_do_flow.escolher(amostras_feitas()))
+        elif storyboard or espelho or campeao:
+            if campeao:
+                variacao = roteiros_do_flow.do_espelho(variacoes_recentes()) if espelho else sortear_a_variacao()
+                storyboard = variacao["roteiro"] == roteiros_do_flow.STORYBOARD
+                escolhido = storyboard_do_flow.escolher(serve=se_mostra_no_espelho if espelho else None, campeao=campeao,
+                                                        variacao=variacao)
+            elif espelho:
+                escolhido = storyboard_do_flow.escolher(amostras_feitas(), serve=se_mostra_no_espelho)
+            else:
+                escolhido = storyboard_do_flow.escolher(amostras_feitas())
             if not escolhido:
-                print(f"Amostra: nenhum produto serviu agora para o {'espelho' if espelho else 'storyboard'}; nada foi tocado")
+                print("Amostra: nenhum produto serviu agora para o "
+                      + ("campeão pedido" if campeao else "espelho" if espelho else "storyboard") + "; nada foi tocado")
                 return 1
             origem = escolhido["origem"]
         else:
@@ -5044,7 +5089,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
             atual.update(formato=ESTILO_DA_PROPAGANDA, fala=escolhido.get("fala", ""),
                          **({"com_personagem": True} if personagem or pessoa else {}),
                          **({"pessoa_sorteada": True} if pessoa else {}),
-                         **({"variacao": roteiros_do_flow.do_espelho(variacoes_recentes())} if espelho else {}),
+                         **({"variacao": escolhido.get("variacao") or variacao, "do_campeao": True} if campeao else
+                            {"variacao": roteiros_do_flow.do_espelho(variacoes_recentes())} if espelho else {}),
                          **({"com_storyboard": True} if storyboard else {}),
                          **({"como_hoje": True} if como_hoje else {}))
             guardar(amostra=atual)
@@ -5067,7 +5113,7 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     if entre_as_aulas:
         codigo = cursos_robo.entre_as_aulas(lambda: _amostra_no_celular(atual, sem_gerar, so_baixar), ps.ESPERA_ENTRE_AULAS,
                                             ps.PAUSA_DA_ESPERA)
-        return 1 if codigo is None else mandar_a_amostra() if codigo == 0 and not sem_gerar else codigo
+        return 1 if codigo is None else entregar_a_amostra() if codigo == 0 and not sem_gerar else codigo
     # A gravação do curso de madrugada solta o celular, como para o robô (pedido de 22/11/2026).
     cursos_robo.liberar_para_o_robo("flow")
     tentativas = ps.ESPERA_DO_CELULAR // ps.PAUSA_DA_ESPERA + 1
@@ -5086,7 +5132,7 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
         return 1
     # A conferência da IA e o envio ao privado vêm com o celular já solto para o robô automático.
     if codigo == 0 and not sem_gerar:
-        return mandar_a_amostra()
+        return entregar_a_amostra()
     return codigo
 
 
@@ -5112,6 +5158,10 @@ def _amostra_no_celular(atual, sem_gerar, so_baixar):
             if not atual.get("foto_do_video"):
                 print("Amostra: sem o storyboard; nada foi gerado")
                 return 1
+        if atual.get("do_campeao") and not (sem_gerar or so_baixar or atual.get("imagem") or atual.get("com_personagem")
+                                            or atual.get("com_storyboard")):
+            # Como no vídeo de IA do dia (P278 1 e P433 1): a pessoa que usa o produto ou, sem a imagem dela, a foto do anúncio.
+            atual = _imagem_do_personagem(d, atual, marcar_amostra, amostra_guardada, "amostra", "Amostra", sorteada=True)
         if atual.get("como_hoje") and not (sem_gerar or so_baixar or atual.get("imagem")):
             # Como na propaganda do robô (P278 1): a IA escolhe pelo produto se ela mostra um personagem; sem a imagem
             # dele, o vídeo sai pela foto do anúncio (P385 1).
@@ -5129,6 +5179,9 @@ def _amostra_no_celular(atual, sem_gerar, so_baixar):
         casos_robo.guardar(d, "flow", "parou", str(e), passo="flow")
         print(f"Amostra: parou: {e}")
         return 1
+    if feito and atual.get("do_campeao"):
+        # O próximo vídeo, o do dia ou outro do estoque, não repete o roteiro deste.
+        lembrar_a_variacao(amostra_guardada().get("variacao"))
     return 0 if feito else 1
 
 
@@ -5320,6 +5373,12 @@ def main(argumentos):
         finally:
             logging.disable(logging.NOTSET)
     opcoes = set(argumentos[1:])
+    # O campeão da posição N (--campeao=N): com a propaganda, sozinho ou se filmando no espelho.
+    campeao = next((int(opcao.split("=")[1]) for opcao in opcoes if re.fullmatch(r"--campeao=[1-9]\d?", opcao)), 0)
+    if campeao:
+        opcoes.discard(f"--campeao={campeao}")
+        if not (argumentos[0] == "amostra" and {"--tv"} <= opcoes <= {"--tv", "--espelho", "--entre-aulas", "--sem-gerar"}):
+            opcoes.add("--campeao")     # noutro jeito, não roda
     # O formato mãos e voz (P261 1) é só da amostra de 16 s e tem a voz dele: nem sem o --longa, nem com a fala inteira.
     # A propaganda de TV (P268 1) é a de 8 s, com o locutor dela: sozinha, só com o --sem-gerar.
     # As duas da P385 1 também são só da propaganda, uma de cada vez e sem o personagem forçado.
@@ -5345,7 +5404,7 @@ def main(argumentos):
                            tv="--tv" in opcoes, personagem="--personagem" in opcoes,
                            como_hoje="--como-hoje" in opcoes, em_json="--json" in opcoes,
                            pessoa="--pessoa" in opcoes, storyboard="--storyboard" in opcoes, espelho="--espelho" in opcoes,
-                           entre_as_aulas="--entre-aulas" in opcoes)
+                           entre_as_aulas="--entre-aulas" in opcoes, campeao=campeao)
         except Exception as e:
             # Só o tipo: a mensagem de um erro inesperado pode trazer o nome do arquivo do vídeo.
             print(f"Flow: erro inesperado ({type(e).__name__})")
