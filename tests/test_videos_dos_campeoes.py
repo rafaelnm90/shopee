@@ -398,6 +398,59 @@ def test_os_produtos_das_ofertas_exclusivas_tem_a_vez_deles_na_busca(base, monke
     assert _registros(campeoes.PROCESSO_DAS_LOJAS) == ["feita", "sem os produtos"]
 
 
+def _irmaos(monkeypatch, *itens):
+    """Os irmãos dos campeões da busca do dia: [(id, nome, valor por venda)]."""
+    async def produtos(_agora):
+        return [{"id": item, "nome": nome, "porcento": 17.5, "valor": valor, "preco": 60.0, "vendas": 1234, "irmao": 304, "do_campeao": "11"}
+                for item, nome, valor in itens]
+    monkeypatch.setattr(campeoes.irmaos_dos_campeoes, "produtos_para_a_busca", produtos)
+
+
+def test_os_irmaos_dos_campeoes_vem_logo_depois_deles_na_busca(base, monkeypatch):
+    # Decisão do Claude pela P449 1 (26/12/2026): dois produtos rendem quase toda a comissão dos vídeos, e há dezenas de anúncios bons
+    # do mesmo tipo, que pagam o mesmo ou mais.
+    monkeypatch.setattr(campeoes, "OLHADOS_POR_DIA", 1)
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(buscas={"22": ["capacete"], "61": ["papete"], "71": ["tênis"]}))
+    base.respostas = {"vídeo 1": False}
+    # O 11 já é campeão: não é procurado de novo como irmão; e o irmão não é procurado de novo entre os das lojas.
+    _irmaos(monkeypatch, ("61", "Papete Masculina", 12.23), ("11", "Chinelo Adulto Confortável", 4.0))
+    _das_lojas(monkeypatch, ("71", "Tênis Casual", 32.66), ("61", "Papete Masculina", 12.23))
+    rodar(campeoes.procurar(_Conta(_Post(1, texto="capacete"), _Post(2, texto="papete"), _Post(3, texto="tênis")), AGORA))
+    do_irmao, da_loja = campeoes.guardados()
+    assert (do_irmao["item"], da_loja["item"]) == ("61", "71") and do_irmao["irmao"] == 304 and do_irmao["comissao"] == 12.23
+    ident = f"viral:{do_irmao['id']}"
+    assert ident.startswith("viral:irmao_") and campeoes.irmao_de(ident) == 304 and campeoes.irmao_de(f"viral:{da_loja['id']}") == 0
+    assert campeoes.so_do_rafael(ident) and not campeoes.eh_de_campeao(ident) and not campeoes.das_exclusivas(ident)
+    assert _registros(campeoes.PROCESSO_DOS_IRMAOS) == ["feita"] and campeoes.ler()["contas_dos_irmaos"]["guardados"] == 1
+    assert "Papete" not in str(consultar("SELECT GROUP_CONCAT(resultado || COALESCE(detalhe, '')) FROM registro_processos"))
+    assert set(campeoes.ler()["procurados"]) == {"22", "61", "71"}
+    # Sem os irmãos, a busca dos outros segue.
+
+    async def caiu(_agora):
+        raise ConnectionError("caiu")
+    monkeypatch.setattr(campeoes.irmaos_dos_campeoes, "produtos_para_a_busca", caiu)
+    rodar(campeoes.procurar(_Conta(), AGORA + timedelta(days=1)))
+    assert _registros(campeoes.PROCESSO_DOS_IRMAOS) == ["feita", "sem os produtos"]
+    assert _registros(campeoes.PROCESSO_DAS_LOJAS) == ["feita", "feita"]
+
+
+def test_dois_irmaos_vao_na_frente_depois_dos_campeoes_e_antes_das_lojas(monkeypatch):
+    for numero, valor in ((1, 12.2), (2, 60.0), (3, 32.6)):
+        _guardado(f"irmao_{numero}", f"6{numero}", valor, irmao=304)
+    _guardado("irmao_comercial_4", "64", 50.0, irmao=22, comercial=True)
+    _guardado("exclusiva_1", "71", 32.66, loja="Loja do Tênis")
+    _guardado("comercial_5", "94", 5.0, comercial=True)
+    _guardado("campeao_1", "11", 20.0)
+    # O comercial feito com a foto do anúncio de um irmão conta entre os irmãos.
+    assert [v["id"] for v in campeoes.na_frente(AGORA)] == ["campeao_1", "irmao_2", "irmao_comercial_4", "exclusiva_1", "comercial_5"]
+    # Com os pontos perto de zerar, os campeões esperam, e os irmãos não.
+    monkeypatch.setattr(campeoes.apelacoes, "falta_pouco_para_zerar", lambda agora=None: True)
+    assert [v["id"] for v in campeoes.na_frente(AGORA)][:2] == ["irmao_2", "irmao_comercial_4"]
+    ordem = [_opcao("viral:irmao_2", 60.0), _opcao("viral:campeao_1", 4.0)]
+    assert [o["video"]["id"] for o in campeoes.com_o_do_dia(ordem, AGORA)] == ["viral:campeao_1", "viral:irmao_2"]
+    assert [v["id"] for v in asv._proximos_videos("viral", para_outro=True)] == []
+
+
 def _que_mais_pagam(monkeypatch, *itens):
     """Os produtos das lojas que mais pagam da busca do dia: [(id, nome, valor por venda)]."""
     pedidos = []
@@ -697,6 +750,15 @@ def test_o_painel_e_o_pacote_do_claude_mostram_os_campeoes(monkeypatch):
     texto = campeoes.para_o_claude()
     assert "## As lojas que mais pagam: 120 olhada(s) em 2026-12-27 03:20:00" in texto
     assert "- Vestido Curto | 57.5%, R$ 33.19 por venda, 773 vendidos | buscas: nenhuma | por usar: 0" in texto
+    assert "irmãos" not in texto and "Irmãos" not in campeoes.linha_do_painel()
+    db.salvar_config(campeoes.irmaos_dos_campeoes.CHAVE, {"campeoes": 6, "lido_em": "2026-12-27 03:05:00", "produtos": [
+        {"id": "61", "nome": "Papete Masculina", "porcento": 17.5, "valor": 12.23, "preco": 69.9, "vendas": 1234, "irmao": 304,
+         "do_campeao": "11"}]})
+    texto = campeoes.para_o_claude()
+    assert "## Os irmãos dos campeões, lidos em 2026-12-27 03:05:00 (de 6 campeões)" in texto
+    assert ("- Papete Masculina | 17.5%, R$ 12.23 por venda, R$ 69.90, 1234 vendidos, irmão do 11 | buscas: nenhuma | por usar: 0") in texto
+    assert ("🧬 <b>Irmãos dos campeões:</b> procuro também vídeos de 1 produtos do mesmo tipo dos que já venderam pelos seus vídeos, que "
+            "pagam de R$ 12,23 a R$ 12,23 por venda: 0 na fila.") in campeoes.linha_do_painel()
 
 
 def test_o_grupo_do_pack_so_vale_com_ele_liberado(monkeypatch):

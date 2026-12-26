@@ -39,6 +39,7 @@ from datetime import datetime, timedelta
 
 import casos_robo
 import db
+import irmaos_dos_campeoes
 import lojas_pela_comissao
 import ofertas_exclusivas
 import postador_shopee_video as ps
@@ -175,7 +176,7 @@ def tem_o_modelo():
 
 # --- Os candidatos ---
 
-DO_PRODUTO = ("nome", "link", "imagem", "valor", "vendas", "nota", "loja", "pela_comissao")
+DO_PRODUTO = ("nome", "link", "imagem", "valor", "vendas", "nota", "irmao", "loja", "pela_comissao")
 
 
 def _fora(agora, dias=DIAS_DO_MESMO):
@@ -208,10 +209,10 @@ def _em_alta(agora, fora):
 
 async def candidatos(agora=None, so_campeoes=False):
     """
-    Os produtos sem vídeo, um a um: antes, os campeões (videos_dos_campeoes.para_o_comercial), depois os das lojas das Ofertas
-    Exclusivas, os das lojas que mais pagam (lojas_pela_comissao, com a oferta de agora) e, por fim, os em alta da Shopee, os mesmos do
-    vídeo de IA do robô. {"item", "nome", "link", "imagem", "valor", "vendas", "nota", "loja", "pela_comissao"}, com o que houver; no
-    campeão, também "campeao", "unidades" e "comissao".
+    Os produtos sem vídeo, um a um: antes, os campeões (videos_dos_campeoes.para_o_comercial), depois os irmãos deles
+    (irmaos_dos_campeoes, com a oferta de agora), os das lojas das Ofertas Exclusivas, os das lojas que mais pagam (lojas_pela_comissao,
+    idem) e, por fim, os em alta da Shopee, os mesmos do vídeo de IA do robô. {"item", "nome", "link", "imagem", "valor", "vendas",
+    "nota", "irmao", "loja", "pela_comissao"}, com o que houver; no campeão, também "campeao", "unidades" e "comissao".
     """
     import videos_dos_campeoes
     agora = _agora(agora)
@@ -221,6 +222,10 @@ async def candidatos(agora=None, so_campeoes=False):
     if so_campeoes:
         return
     fora = await asyncio.to_thread(_fora, agora)
+    for produto in irmaos_dos_campeoes.guardados():
+        if produto["id"] not in fora and produto.get("imagem") and await videos_dos_campeoes.anuncio_ainda_serve(produto["id"]):
+            fora.add(produto["id"])
+            yield {"item": produto["id"], **{campo: produto.get(campo) for campo in DO_PRODUTO}}
     for produto in await ofertas_exclusivas.anuncios_bons(agora, POR_LOJA, DAS_LOJAS):
         if produto["id"] not in fora and produto.get("imagem"):
             fora.add(produto["id"])
@@ -700,7 +705,7 @@ def _guardar(produto, arquivo, feito, agora, minutos):
     """
     import assistente_shopee_video as assistente
     import videos_dos_campeoes
-    tipo = next((nome for nome, campo in (("pedido_", "pedido"), ("campeao_", "campeao"), ("exclusiva_", "loja"),
+    tipo = next((nome for nome, campo in (("pedido_", "pedido"), ("campeao_", "campeao"), ("irmao_", "irmao"), ("exclusiva_", "loja"),
                                           ("comissao_", "pela_comissao")) if produto.get(campo)), "")
     ident = f"{tipo}comercial_{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(videos_dos_campeoes.PASTA, exist_ok=True)
@@ -715,7 +720,7 @@ def _guardar(produto, arquivo, feito, agora, minutos):
         "caminho_video": caminho, "link_original": produto["link"], "marca": videos.calcular_hash_video(caminho),
         "assinatura": assistente._assinatura_do({"arquivo": caminho}), "imagem": produto["imagem"], "chat_origem": "", "nome_origem": "",
         "msg_id": 0, "comercial": True, "roteiro": feito["roteiro"],
-        **{campo: produto[campo] for campo in ("loja", "pela_comissao", "pedido", "campeao") if produto.get(campo)}}
+        **{campo: produto[campo] for campo in ("irmao", "loja", "pela_comissao", "pedido", "campeao") if produto.get(campo)}}
     videos_dos_campeoes.guardar(video, agora)
     feito = dict(feito, item=produto["item"], em=agora.strftime(FORMATO), minutos=round(minutos, 1))
     db.atualizar_config(CHAVE, lambda dados: dados.update(feitos=[*(dados.get("feitos") or []), feito][-FEITOS_GUARDADOS:]))
@@ -781,7 +786,8 @@ async def _a_vez_do_dia(agora):
         registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
         return False
     if produto:
-        de_onde = ("de um campeão" if produto.get("campeao") else "das Ofertas Exclusivas" if produto.get("loja")
+        de_onde = ("de um campeão" if produto.get("campeao") else "de um irmão dos campeões" if produto.get("irmao")
+                   else "das Ofertas Exclusivas" if produto.get("loja")
                    else "das lojas que mais pagam" if produto.get("pela_comissao") else "dos produtos em alta")
         de_onde += ", recortado à mão" if feito.get("a_mao") else ""
         registro_processos.registrar("espiao", PROCESSO, FEITO, f"{de_onde}; roteiro {feito['roteiro']}; a {len(olhados)}ª foto; "

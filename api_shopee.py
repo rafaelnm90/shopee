@@ -405,6 +405,8 @@ CAMPOS_DA_COMISSAO = "commissionRate sellerCommissionRate shopeeCommissionRate"
 # O que a busca de ofertas e a lista dos produtos em alta pedem de cada produto.
 CAMPOS_DA_OFERTA = ("itemId productName price priceMin priceMax priceDiscountRate ratingStar sales shopName "
                     "imageUrl productLink " + CAMPOS_DA_COMISSAO)
+# O número da loja e as categorias do anúncio, da mais larga para a mais certa.
+CAMPOS_DA_LOJA = "shopId productCatIds"
 
 
 def _taxa(valor):
@@ -543,12 +545,35 @@ async def lojas_pela_comissao(paginas=3):
 async def ofertas_da_loja(loja):
     """
     Os produtos com comissão do vendedor da loja (o número dela), até OFERTAS_POR_PAGINA, os mais vendidos primeiro, com os
-    CAMPOS_DA_OFERTA; lista vazia em qualquer erro. Sem o isAMSOffer, a API deu erro de sistema em metade das lojas (a sonda de
-    24/12/2026).
+    CAMPOS_DA_OFERTA e as categorias; lista vazia em qualquer erro. Sem o isAMSOffer, a API deu erro de sistema em metade das lojas (a
+    sonda de 24/12/2026).
     """
-    consulta = (f"query {{ productOfferV2(shopId: {int(loja)}, isAMSOffer: true, sortType: 2, limit: {OFERTAS_POR_PAGINA}) "
-                f"{{ nodes {{ {CAMPOS_DA_OFERTA} }} }} }}")
+    return await _ofertas_com_extra(f"shopId: {int(loja)}")
+
+
+async def ofertas_da_categoria(categoria):
+    """Como as da loja (ofertas_da_loja), com os produtos de uma categoria da Shopee (o número dela), de todas as lojas."""
+    return await _ofertas_com_extra(f"productCatId: {int(categoria)}")
+
+
+async def _ofertas_com_extra(filtro):
+    consulta = (f"query {{ productOfferV2({filtro}, isAMSOffer: true, sortType: 2, limit: {OFERTAS_POR_PAGINA}) "
+                f"{{ nodes {{ {CAMPOS_DA_OFERTA} {CAMPOS_DA_LOJA} }} }} }}")
     return await _pedir_ofertas({"query": consulta}, None, None, False)
+
+
+async def oferta_com_a_loja(item):
+    """
+    A oferta do produto de id item (oferta_do_item), com o número da loja (shopId) e as categorias do anúncio (productCatIds, da mais
+    larga para a mais certa). None quando a API não acha o produto, não responde ou devolve outro. Usado pelos irmãos dos campeões
+    (irmaos_dos_campeoes).
+    """
+    if not str(item or "").isdigit():
+        return None
+    _, no = await _consultar_um_produto(None, item, f"{CAMPOS_DA_OFERTA} {CAMPOS_DA_LOJA}")
+    if not no or str(no.get("itemId") or "") != str(item) or not no.get("shopId"):
+        return None
+    return dict(no, productCatIds=[numero for numero in no.get("productCatIds") or [] if numero])
 
 
 async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_proxima=False):

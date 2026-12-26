@@ -172,6 +172,25 @@ def test_loja_das_ofertas_exclusivas_achada_pelo_nome_e_os_produtos_dela(monkeyp
     sessao.corpo_post = {"data": {"productOfferV2": {"nodes": [{"itemId": 1, "productName": "Tênis", "priceMin": "90"}]}}}
     assert [oferta["itemId"] for oferta in rodar(api_shopee.ofertas_da_loja(7))] == [1]
     assert "productOfferV2(shopId: 7, isAMSOffer: true, sortType: 2, limit: 50)" in sessao.postados[-1]["query"]
+    assert [oferta["itemId"] for oferta in rodar(api_shopee.ofertas_da_categoria(110))] == [1]
+    assert "productOfferV2(productCatId: 110, isAMSOffer: true, sortType: 2, limit: 50)" in sessao.postados[-1]["query"]
+    assert "shopId productCatIds" in sessao.postados[-1]["query"]
+
+
+def test_a_oferta_com_a_loja_traz_as_categorias_e_confere_o_produto(monkeypatch):
+    no = {"itemId": 1, "productName": "Tênis", "priceMin": "90", "shopId": 7, "productCatIds": [100, 110, 111, 0]}
+    sessao = _Sessao(corpo_post={"data": {"productOfferV2": {"nodes": [no]}}})
+    monkeypatch.setattr(api_shopee.aiohttp, "ClientSession", sessao)
+    monkeypatch.setattr(api_shopee, "_consultar_um_produto", CONSULTAR_UM_PRODUTO)
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_ID", "1")
+    monkeypatch.setattr(api_shopee, "SHOPEE_APP_SECRET", "2")
+    oferta = rodar(api_shopee.oferta_com_a_loja("1"))
+    assert oferta["shopId"] == 7 and oferta["productCatIds"] == [100, 110, 111] and oferta["priceMin"] == "90"
+    assert "itemId: 1" in sessao.postados[0]["query"] and "commissionRate" in sessao.postados[0]["query"]
+    # A API que devolve outro produto, ou o produto sem a loja, não serve.
+    assert rodar(api_shopee.oferta_com_a_loja("2")) is None and rodar(api_shopee.oferta_com_a_loja("abc")) is None
+    no.pop("shopId")
+    assert rodar(api_shopee.oferta_com_a_loja("1")) is None
 
 
 def test_inventario_mostra_so_o_tipo_de_cada_salto(bm, monkeypatch, capsys):

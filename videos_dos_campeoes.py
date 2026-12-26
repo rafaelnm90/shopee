@@ -11,9 +11,9 @@ Um vídeo de cada campeão vai na frente da fila em que o robô e o modo assiste
 mesma: o que paga e vende mais, sem repetir o produto antes da hora (P307 e P323 1) nem o mesmo vídeo. Eles são só do Rafael: o
 grupo dos amigos não os recebe.
 
-Do mesmo jeito, e com limites próprios, entram os vídeos dos produtos das lojas que convidaram a conta dele com uma comissão maior
-(ofertas_exclusivas) e os das lojas que mais pagam entre todas (lojas_pela_comissao): vão perto do começo da fila, e a escolha decide
-se algum ganha dos outros. E os dos produtos da próxima data do comércio (videos_da_epoca). O do produto que ele escolhe pelo link
+Do mesmo jeito, e com limites próprios, entram os vídeos dos irmãos dos campeões, outros produtos do mesmo tipo (irmaos_dos_campeoes),
+os dos produtos das lojas que convidaram a conta dele com uma comissão maior (ofertas_exclusivas) e os das lojas que mais pagam entre
+todas (lojas_pela_comissao): vão perto do começo da fila, e a escolha decide se algum ganha dos outros. E os dos produtos da próxima data do comércio (videos_da_epoca). O do produto que ele escolhe pelo link
 (procurar_um) vai só ao pedido dele (video_do_produto).
 
 No banco (chave videos_dos_campeoes), as buscas de cada campeão, os posts já olhados e os vídeos guardados. No registro, só
@@ -38,6 +38,7 @@ import apelacoes_shopee_video as apelacoes
 import api_shopee
 import convites_nos_grupos
 import db
+import irmaos_dos_campeoes
 import lojas_pela_comissao
 import ofertas_exclusivas
 import pack_de_videos
@@ -55,6 +56,7 @@ LIGADO = True
 PASTA = os.path.expanduser("~/shopee_video/campeoes")
 PROCESSO_DA_BUSCA = "campeões: busca de vídeos"
 PROCESSO_DO_VIDEO = "campeões: vídeo"
+PROCESSO_DOS_IRMAOS = "campeões: busca dos irmãos"
 PROCESSO_DAS_LOJAS = "campeões: busca das ofertas exclusivas"
 PROCESSO_DA_COMISSAO = "campeões: busca das lojas que mais pagam"
 
@@ -85,12 +87,15 @@ NA_FRENTE = 4
 ESPERA_DO_PRODUTO = timedelta(days=2)         # entre um vídeo e outro do mesmo campeão mandados ao Rafael
 FORMATO = "%Y-%m-%d %H:%M:%S"
 ID_DE_CAMPEAO = re.compile(r"(?:^|[^a-z])campeao_")
+# Os irmãos dos campeões: outros produtos do mesmo tipo dos que já venderam pelos vídeos dele, com os limites à parte.
+OLHADOS_DOS_IRMAOS, GUARDADOS_DOS_IRMAOS, IRMAOS_NA_FRENTE = 24, 3, 2
+ID_DE_IRMAO = re.compile(r"(?:^|[^a-z])irmao_")
 # Os produtos das lojas que convidaram a conta dele e os das que mais pagam: poucos, e vídeo do mesmo produto é mais raro. Os limites
 # são à parte, e de cada lista, para eles terem a vez, porque os campeões gastam sempre os do dia. LOJAS_NA_FRENTE conta as duas juntas.
 OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS, LOJAS_NA_FRENTE = 18, 2, 2
 ID_DE_EXCLUSIVA, ID_DA_COMISSAO = re.compile(r"(?:^|[^a-z])exclusiva_"), re.compile(r"(?:^|[^a-z])comissao_")
 # Os dos produtos da próxima data do comércio (videos_da_epoca). NO_COMECO: quantos daqui vão na frente da fila, ao todo.
-DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 7
+DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 8
 ID_DA_EPOCA = re.compile(r"(?:^|[^a-z])epoca_")
 # O comercial que o servidor faz com a foto do anúncio (comercial_da_foto): o das Ofertas Exclusivas entra na vez delas, e o dos
 # produtos em alta, um por vez, depois dos outros.
@@ -225,6 +230,13 @@ def eh_de_campeao(id_video):
     return bool(ID_DE_CAMPEAO.search(str(id_video or "")))
 
 
+def irmao_de(id_video):
+    """Quantas unidades já vendeu o campeão de que o produto do vídeo é irmão (irmaos_dos_campeoes); 0 no que não é de um irmão."""
+    if not ID_DE_IRMAO.search(str(id_video or "")):
+        return 0
+    return next((video.get("irmao") or 0 for video in ler().get("videos") or [] if str(id_video).endswith(video["id"])), 0)
+
+
 def das_exclusivas(id_video):
     """O id é de um vídeo achado para o produto de uma loja das Ofertas Exclusivas, sozinho ou com a fonte na frente?"""
     return bool(ID_DE_EXCLUSIVA.search(str(id_video or "")))
@@ -243,15 +255,16 @@ def eh_comercial(id_video):
 def so_do_rafael(id_video):
     """O vídeo foi achado, ou feito, aqui para o Rafael postar, e não vai a outra pessoa?"""
     return (eh_de_campeao(id_video) or das_exclusivas(id_video) or das_que_mais_pagam(id_video) or eh_comercial(id_video)
-            or any(marca.search(str(id_video or "")) for marca in (ID_DA_EPOCA, ID_DE_PEDIDO)))
+            or any(marca.search(str(id_video or "")) for marca in (ID_DA_EPOCA, ID_DE_PEDIDO, ID_DE_IRMAO)))
 
 
 def _do_campeao(video):
     """
-    O vídeo guardado é de um produto que já vendeu, achado nos grupos ou feito com a foto do anúncio dele ("campeao"), e não de uma
-    loja (_de_loja), da época, de um pedido nem o comercial de outro produto?
+    O vídeo guardado é de um produto que já vendeu, achado nos grupos ou feito com a foto do anúncio dele ("campeao"), e não de um
+    irmão dele, de uma loja (_de_loja), da época, de um pedido nem o comercial de outro produto?
     """
-    return bool(video.get("campeao")) or not (_de_loja(video) or any(video.get(campo) for campo in ("epoca", "comercial", "pedido")))
+    return bool(video.get("campeao")) or not (
+        _de_loja(video) or any(video.get(campo) for campo in ("irmao", "epoca", "comercial", "pedido")))
 
 
 def _de_loja(video):
@@ -298,8 +311,9 @@ def por_usar():
 def na_frente(agora=None):
     """
     Os vídeos que vão na frente da fila da escolha, até NO_COMECO: os DA_EPOCA_NA_FRENTE da próxima data do comércio que mais
-    valem, um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, e depois um de cada produto das ofertas exclusivas e das
-    lojas que mais pagam, dos LOJAS_NA_FRENTE de maior valor por venda, e um comercial de um produto em alta; o achado nos grupos, com o
+    valem, um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, um de cada um dos IRMAOS_NA_FRENTE irmãos deles que mais
+    pagam, e depois um de cada produto das ofertas exclusivas e das lojas que mais pagam, dos LOJAS_NA_FRENTE de maior valor por venda, e
+    um comercial de um produto em alta; o achado nos grupos, com o
     produto em uso,
     antes do comercial feito com a foto do mesmo produto; sem o produto que ainda não volta (P307 e
     P323 1) nem o de que o Rafael recebeu um vídeo há menos de ESPERA_DO_PRODUTO: o vídeo escolhido antes da hora seria descartado
@@ -327,8 +341,10 @@ def _na_frente(agora):
     em_ordem = sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))
     quantos = 0 if apelacoes.falta_pouco_para_zerar(agora or _agora()) else NA_FRENTE
     return (videos_da_epoca.da_vez(em_ordem, agora)[:DA_EPOCA_NA_FRENTE] + [video for video in em_ordem if _do_campeao(video)][:quantos]
+            + [video for video in em_ordem if video.get("irmao")][:IRMAOS_NA_FRENTE]
             + [video for video in em_ordem if _de_loja(video)][:LOJAS_NA_FRENTE]
-            + [video for video in em_ordem if video.get("comercial") and not (_de_loja(video) or video.get("campeao"))][:1])[:NO_COMECO]
+            + [video for video in em_ordem if video.get("comercial") and not (
+                _de_loja(video) or video.get("campeao") or video.get("irmao"))][:1])[:NO_COMECO]
 
 
 # Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
@@ -609,8 +625,8 @@ async def _olhar(post, campeao, oferta, foto, agora):
     import assistente_shopee_video as assistente
     link, do_pack = oferta["productLink"], str(post.chat_id) == pack_de_videos.grupo_liberado()
     # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
-    tipo = next((nome for nome, campo in (("pedido", "pedido"), ("exclusiva", "loja"), ("comissao", "pela_comissao"), ("epoca", "epoca"))
-                 if campeao.get(campo)), "campeao")
+    tipo = next((nome for nome, campo in (("pedido", "pedido"), ("irmao", "irmao"), ("exclusiva", "loja"), ("comissao", "pela_comissao"),
+                                          ("epoca", "epoca")) if campeao.get(campo)), "campeao")
     ident = f"{tipo}_{'pack_' if do_pack else ''}{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(PASTA, exist_ok=True)
     try:
@@ -639,7 +655,7 @@ async def _olhar(post, campeao, oferta, foto, agora):
                  "marca": marca, "assinatura": assinatura, "imagem": oferta.get("imageUrl") or "", "chat_origem": str(post.chat_id),
                  "nome_origem": getattr(getattr(post, "chat", None), "title", None) or "", "msg_id": post.id,
                  "data_captura": agora.strftime(FORMATO),
-                 **{campo: campeao[campo] for campo in ("loja", "pela_comissao", "epoca", "ate", "pedido") if campeao.get(campo)}}
+                 **{campo: campeao[campo] for campo in ("irmao", "loja", "pela_comissao", "epoca", "ate", "pedido") if campeao.get(campo)}}
         db.atualizar_config(CHAVE, lambda dados: dados.setdefault("videos", []).append(video))
         ficou = True
         return GUARDADO
@@ -706,7 +722,8 @@ async def _procurar(client, lista, ficam, agora, olhados, guardados):
             if lugares <= 0 or contas["guardados"] >= guardados or contas["olhados"] >= olhados:
                 break
             resultado = await _olhar(post, campeao, oferta, foto, agora)
-            registro_processos.registrar("espiao", PROCESSO_DO_VIDEO, resultado, "das ofertas exclusivas" if campeao.get("loja")
+            registro_processos.registrar("espiao", PROCESSO_DO_VIDEO, resultado, "dos irmãos" if campeao.get("irmao")
+                                         else "das ofertas exclusivas" if campeao.get("loja")
                                          else "das lojas que mais pagam" if campeao.get("pela_comissao") else "",
                                          ok=True if resultado == GUARDADO else None)
             contas["olhados"] += 1
@@ -727,12 +744,18 @@ def _em_palavras(contas):
 
 async def procurar(client, agora=None):
     """
-    A busca do dia: os campeões e, com a IA ainda respondendo, os produtos das lojas que convidaram a conta dele e os das lojas que mais
-    pagam. Devolve as contagens dos campeões; as de cada lista vão ao registro.
+    A busca do dia: os campeões e, com a IA ainda respondendo, os irmãos deles, os produtos das lojas que convidaram a conta dele e os
+    das lojas que mais pagam. Devolve as contagens dos campeões; as de cada lista vão ao registro.
     """
     agora = agora or _agora()
-    os_campeoes, das_lojas = campeoes(agora), []
+    os_campeoes, irmaos, das_lojas = campeoes(agora), [], []
     ids = {campeao["id"] for campeao in os_campeoes}
+    try:
+        irmaos = _para_procurar(await irmaos_dos_campeoes.produtos_para_a_busca(agora), ids)
+    except Exception as erro:
+        registro_processos.registrar("espiao", PROCESSO_DOS_IRMAOS, SEM_OS_PRODUTOS, type(erro).__name__, ok=False)
+        logger.warning(f"⚠️ [Campeões] Sem os irmãos dos campeões: {type(erro).__name__}")
+    ids |= {produto["id"] for produto in irmaos}
     try:
         das_lojas = _para_procurar(await ofertas_exclusivas.produtos_para_a_busca(agora), ids)
     except Exception as erro:
@@ -742,6 +765,10 @@ async def procurar(client, agora=None):
     contas, a_ia_responde = await _procurar(client, os_campeoes, ficam, agora, OLHADOS_POR_DIA, POR_DIA)
     _guardar(contas=contas, feita_em=agora.strftime(FORMATO))
     registro_processos.registrar("espiao", PROCESSO_DA_BUSCA, "feita", _em_palavras(contas), ok=True)
+    if irmaos and a_ia_responde:
+        dos_irmaos, a_ia_responde = await _procurar(client, irmaos, ficam, agora, OLHADOS_DOS_IRMAOS, GUARDADOS_DOS_IRMAOS)
+        _guardar(contas_dos_irmaos=dos_irmaos)
+        registro_processos.registrar("espiao", PROCESSO_DOS_IRMAOS, "feita", _em_palavras(dos_irmaos), ok=True)
     if das_lojas and a_ia_responde:
         das_exclusivas_de_hoje, a_ia_responde = await _procurar(client, das_lojas, ficam, agora, OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS)
         _guardar(contas_das_lojas=das_exclusivas_de_hoje)
@@ -907,6 +934,11 @@ def linha_do_painel():
         maior = f"{lojas[0]['comissao']:.1f}".replace(".", ",")
         linhas.append(f"🤝 <b>Ofertas Exclusivas:</b> {convite}, com até {maior}% de comissão. Procuro vídeos dos produtos delas "
                       f"todo dia: {das_lojas} na fila.")
+    dos_irmaos = [produto["valor"] for produto in irmaos_dos_campeoes.guardados()]
+    if dos_irmaos:
+        linhas.append(f"🧬 <b>Irmãos dos campeões:</b> procuro também vídeos de {len(dos_irmaos)} produtos do mesmo tipo dos que já "
+                      f"venderam pelos seus vídeos, que pagam de {assistente._reais(min(dos_irmaos))} a "
+                      f"{assistente._reais(max(dos_irmaos))} por venda: {sum(1 for video in livres if video.get('irmao'))} na fila.")
     pagam = [produto["valor"] for produto in lojas_pela_comissao.guardados()]
     if pagam:
         linhas.append(f"💸 <b>Lojas que mais pagam:</b> procuro também vídeos de {len(pagam)} produtos das lojas de maior comissão da "
@@ -939,6 +971,12 @@ def para_o_claude():
 
     linhas = [f"## Os campeões, a busca de {estado['feita_em']}: {_em_palavras(estado.get('contas') or {})}"]
     linhas += [linha(campeao, f"{campeao['unidades']} vendidas") for campeao in campeoes()]
+    irmaos = irmaos_dos_campeoes.ler()
+    if irmaos.get("produtos"):
+        linhas.append(f"\n## Os irmãos dos campeões, lidos em {irmaos.get('lido_em')} (de {irmaos.get('campeoes') or 0} campeões); "
+                      f"{_em_palavras(estado.get('contas_dos_irmaos') or {})}")
+        linhas += [linha(produto, f"{produto['porcento']}%, R$ {produto['valor']:.2f} por venda, R$ {produto['preco']:.2f}, "
+                                  f"{produto['vendas']} vendidos, irmão do {produto['do_campeao']}") for produto in irmaos["produtos"]]
     exclusivas = ofertas_exclusivas.ler()
     if exclusivas.get("lojas"):
         linhas.append(f"\n## As ofertas exclusivas: {len(ofertas_exclusivas.lojas())} loja(s), a tela lida em "
