@@ -3259,6 +3259,25 @@ def test_explorar_so_toca_no_gerar_do_flow_sem_custo():
     assert ps.fazer_passo(aparelho, "xy", "100,100") == (True, "tocado em (100,100)")
 
 
+def test_o_passo_toque_fotografa_a_tela_logo_depois_e_segue_as_mesmas_recusas(monkeypatch, tmp_path):
+    # 26/12/2026: os botões do player de um dos cursos somem antes de o passo caso ver a tela.
+    from PIL import Image
+    esperas, pastas = [], [str(tmp_path)]
+    monkeypatch.setattr(ps.time, "sleep", esperas.append)
+    monkeypatch.setattr(ps.casos_robo, "guardar", lambda *a, **k: pastas[0])
+    aparelho = Aparelho(tela=_pedido_do_flow(24))
+    aparelho.screenshot = lambda: Image.new("RGB", (1080, 2520), (10 * len(esperas), 0, 0))
+    assert ps.separar_passos("toque:100,100") == [("toque", "100,100")]
+    assert ps.fazer_passo(aparelho, "toque", "100,100") == (True, "tocado em (100,100)")
+    folha = Image.open(tmp_path / "toque.jpg")
+    assert folha.size == (720 * len(ps.INSTANTES_DO_TOQUE), 1680) and len(esperas) == len(ps.INSTANTES_DO_TOQUE)
+    assert folha.getpixel((10, 10)) != folha.getpixel((720 * 3 + 10, 10))        # cada foto no lugar dela
+    aparelho.toques.clear()
+    assert ps.fazer_passo(aparelho, "toque", "951,1508") == (False, ps.RECUSA_DO_GERAR) and aparelho.toques == []
+    pastas[0] = None
+    assert ps.fazer_passo(aparelho, "toque", "100,100") == (False, "tocado em (100,100), sem as fotos guardadas")
+
+
 # --- O nome e o cupom do produto na janela do Adicionar (P265 1) ---
 
 def _janela_do_produto(campo="", aviso="", com_teclado=False):

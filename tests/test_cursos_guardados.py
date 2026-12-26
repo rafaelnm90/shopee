@@ -41,10 +41,12 @@ def _tempo(segundos):
 
 
 # --- As telas do 1º site (as abas, os ids lesson__...) ---
-def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=True, cheia=False, na_aba_das_aulas=False):
+def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=True, cheia=False, na_aba_das_aulas=False,
+                   modulos=()):
     """
     A página da aula do 1º site com `descida` px já rolados. aula: {"modulo", "nome", "segundos", "endereco", "textos", "anexos",
-    "links"}; a sem "segundos" não tem o player.
+    "links"}; a sem "segundos" não tem o player. modulos: a lista da aba Aulas, [(nome, quantas aulas, os nomes delas quando ele está
+    aberto)], copiada da do Motorola de 25/12/2026, às 21h39.
     """
     if cheia:
         return _xml([_no("WebView", (0, 0, 2400, 1080)),
@@ -88,7 +90,16 @@ def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=Tru
     por("Button", (952, meio + 254, 1039, meio + 341), clicavel=True, rid="headlessui-popover-button-v-1-2")
     y = meio + 391
     if na_aba_das_aulas:
-        por("View", (42, y, 1039, y + 120), descricao="1. Uma aula da lista", clicavel=True)
+        por("NavigationView", (0, y - 32, LARGURA, y + 2400), rid="lesson__tab__description")
+        por("View", (42, y, 1039, y + 1), descricao="1. Uma aula da lista" if not modulos else "", clicavel=not modulos)
+        for vez, (nome, total, abertas) in enumerate(modulos):
+            por("Button", (0, y, LARGURA, y + 118), f"{nome} 0/{total}", clicavel=True, rid=f"headlessui-disclosure-button-v-1-{vez}")
+            y += 115
+            for da_lista in abertas:
+                por("View", (0, y, LARGURA, y + 108), descricao=da_lista, clicavel=True)
+                por("TextView", (112, y + 32, 945, y + 76), da_lista)
+                por("CheckBox", (42, y + 27, 97, y + 82), clicavel=True)
+                y += 105
     else:
         por("View", (42, y - 32, 1039, y + 2400), rid="lesson__tab__content__description")
         for texto in aula.get("textos", ()):
@@ -231,7 +242,9 @@ class Site:
     """
     serial = "celular"
 
-    def __init__(self, aulas, tela, aberta=0, atraso=0, barra=True, abre_em=0):
+    def __init__(self, aulas, tela, aberta=0, atraso=0, barra=True, abre_em=0, vazios=()):
+        # vazios: {a posição da 1ª aula depois dele: o nome do módulo sem aulas}, que o botão da seguinte não atravessa.
+        self.vazios, self.na_aba, self.modulo_na_aba = dict(vazios), False, ""
         self.aulas, self.tela, self.atraso, self.barra, self.abre_em = aulas, tela, atraso, barra, abre_em
         self.toques, self.teclas, self.arrastos, self.abertas, self.proibidos = [], [], [], [], []
         self.posicoes = {}
@@ -261,9 +274,24 @@ class Site:
         if self.no_produto:
             return _tela_do_produto(MODULOS_DO_PRODUTO, self.modulos_abertos, self.em_lista, self.descida)
         if self.tela is _tela_das_abas:
-            return _tela_das_abas(self.aula, self.aberta > 0, self.aberta < len(self.aulas) - 1, self.posicao, self.descida, chegou,
-                                  self.cheia)
+            return _tela_das_abas(self.aula, self.tem_vizinha(-1), self.tem_vizinha(1), self.posicao, self.descida, chegou,
+                                  self.cheia, self.na_aba, self.modulos_da_aba())
         return _tela_do_quadro(self.aula, self.posicao, self.descida, chegou, self.barra)
+
+    def tem_vizinha(self, passo):
+        """Há a aula de antes (-1) ou a seguinte (1), sem um módulo vazio no meio?"""
+        return 0 <= self.aberta + passo < len(self.aulas) and max(self.aberta, self.aberta + passo) not in self.vazios
+
+    def modulos_da_aba(self):
+        modulos = []
+        for i, aula in enumerate(self.aulas):
+            if i in self.vazios:
+                modulos.append((self.vazios[i], 0, []))
+            nome = aula["modulo"].capitalize()
+            if not modulos or modulos[-1][0] != nome:
+                daqui = [outra["nome"] for outra in self.aulas if outra["modulo"] == aula["modulo"]]
+                modulos.append((nome, len(daqui), daqui if nome == self.modulo_na_aba else []))
+        return modulos
 
     def click(self, x, y):
         self.toques.append((x, y))
@@ -281,9 +309,16 @@ class Site:
                 numero = int(rotulo.split()[0])
                 self.toques_nos_modulos.append(numero)
                 self.modulos_abertos ^= {numero}      # tocado de novo, o módulo fecha
+        elif self.tela is _tela_das_abas and rotulo in ("Aulas", "Conteúdo"):
+            self.na_aba = rotulo == "Aulas"
+        elif no["id"].startswith("headlessui-disclosure-button"):
+            nome = rotulo.rsplit(" ", 1)[0]
+            self.modulo_na_aba = "" if self.modulo_na_aba == nome else nome
+        elif self.na_aba and rotulo in [aula["nome"] for aula in self.aulas]:
+            self.ir(next(i for i, aula in enumerate(self.aulas) if aula["nome"] == rotulo))
         elif rotulo in ("Anterior", "Próximo") or (self.tela is _tela_das_abas and no["classe"] == "Button" and 520 <= y <= 620):
             passo = -1 if rotulo == "Anterior" or (not rotulo and x < 540) else 1
-            if 0 <= self.aberta + passo < len(self.aulas):
+            if self.tem_vizinha(passo):
                 self.ir(self.aberta + passo)
         elif rotulo == "Entrar em Tela Cheia":
             self.cheia = True
@@ -505,7 +540,8 @@ def test_a_lista_sai_de_andar_da_primeira_a_ultima_com_o_player_que_demora(site)
     # O player chega 2 leituras depois da página: sem a espera, a aula em vídeo ficaria como um texto.
     d = site(AULAS_DAS_ABAS, _tela_das_abas, atraso=2)
     d.posicoes[1] = 248
-    aulas, porque = cursos_guardados.andar(d, 32, AULAS_DAS_ABAS[1]["endereco"], _nada)
+    aulas, porque, modulos = cursos_guardados.andar(d, 32, AULAS_DAS_ABAS[1]["endereco"], _nada)
+    assert modulos == [("Comece aqui", 2), ("Os documentos", 1)]
     assert porque == "" and [(aula["nome"], aula["tipo"], aula.get("segundos")) for aula in aulas] == [
         ("Aula um", nova.VIDEO, 348), ("Aula dois", nova.VIDEO, 3198), ("O guia", nova.DOCUMENTO, None)]
     assert [aula["endereco"] for aula in aulas] == [aula["endereco"] for aula in AULAS_DAS_ABAS]
@@ -515,7 +551,8 @@ def test_a_lista_sai_de_andar_da_primeira_a_ultima_com_o_player_que_demora(site)
 
 def test_a_lista_do_site_do_quadro_traz_a_barra_do_endereco_e_as_duracoes_da_lista_dele(site):
     d = site(AULAS_DO_QUADRO, _tela_do_quadro, barra=False)
-    aulas, porque = cursos_guardados.andar(d, 38, AULAS_DO_QUADRO[0]["endereco"], _nada, {"boas-vindas": 95, "os cortes": 688})
+    aulas, porque, modulos = cursos_guardados.andar(d, 38, AULAS_DO_QUADRO[0]["endereco"], _nada, {"boas-vindas": 95, "os cortes": 688})
+    assert modulos == []            # este site não tem a aba das aulas
     assert porque == "" and [aula["segundos"] for aula in aulas] == [95, 688]
     assert [aula["endereco"] for aula in aulas] == [aula["endereco"] for aula in AULAS_DO_QUADRO]
     assert "abas" not in aulas[0] and aulas[1]["abas"] == ["Materiais"]
@@ -523,10 +560,11 @@ def test_a_lista_do_site_do_quadro_traz_a_barra_do_endereco_e_as_duracoes_da_lis
 
 
 def test_a_lista_so_fica_guardada_com_a_conta_do_site_e_o_bonus_repetido_fica_de_fora(site):
+    # No site sem a aba das aulas nem a página do produto, a conta é a que veio com as entradas.
+    _com_as_entradas({"38": dict(ENTRADAS["38"], aulas=4)})
+    lida, texto = cursos_guardados.preparar_a_lista(site(AULAS_DO_QUADRO, _tela_do_quadro), 38, _nada)
+    assert not lida and texto == "a lista do curso 38 não bateu: 2 aula(s), e o site diz 4" and cursos_robo.lista_do_curso(38) == []
     d = site(AULAS_DAS_ABAS, _tela_das_abas)
-    _com_as_entradas({"32": dict(ENTRADAS["32"], aulas=4)})
-    lida, texto = cursos_guardados.preparar_a_lista(d, 32, _nada)
-    assert not lida and texto == "a lista do curso 32 não bateu: 3 aula(s), e o site diz 4" and cursos_robo.lista_do_curso(32) == []
     _com_as_entradas()
     lida, texto = cursos_guardados.preparar_a_lista(d, 32, _nada)
     assert lida and texto == "curso 32: 3 aula(s) (2 vídeo, 1 documento), 59 min de vídeo por gravar"
@@ -593,6 +631,35 @@ def test_a_aula_que_o_site_abre_descida_ate_o_nome_sobe_e_entra_na_lista(site):
                  _tela_do_quadro(AULAS_DO_QUADRO[0]), _tela_do_produto(MODULOS_DO_PRODUTO, {1}, True, 0)):
         assert not cursos_guardados._descida(tela)
     assert cursos_guardados._descida(_tela_do_quadro(AULAS_DO_QUADRO[0], descida=1500))
+
+
+COM_O_VAZIO = AULAS_DAS_ABAS + [
+    {"modulo": "O MÓDULO DO FIM", "nome": f"Do fim {vez}", "segundos": 60 + vez,
+     "endereco": f"https://site.exemplo/curso-a/modulo-4/aula-{vez}?club=1234"} for vez in range(1, 4)]
+
+
+def test_o_modulo_depois_do_vazio_entra_na_lista_pela_aba_das_aulas(site):
+    # 26/12/2026, às 0h08: a lista do curso 37 parou na 25ª das 33 aulas, porque o botão da seguinte não passa por um módulo "0/0".
+    d = site(COM_O_VAZIO, _tela_das_abas, aberta=1, vazios={3: "Ainda sem aulas"})
+    _com_as_entradas({"32": dict(ENTRADAS["32"], aulas=0)})
+    lida, _dela = cursos_guardados.preparar_a_lista(d, 32, _nada)
+    assert lida and [aula["nome"] for aula in cursos_robo.lista_do_curso(32)] == [aula["nome"] for aula in COM_O_VAZIO]
+    assert d.proibidos == [] and d.recarregada == 0
+    # A entrada depois do vazio: os módulos de antes entram do mesmo jeito, e a lista fica na ordem da aba.
+    d = site(COM_O_VAZIO, _tela_das_abas, vazios={3: "Ainda sem aulas"})
+    aulas, porque, modulos = cursos_guardados.andar(d, 32, COM_O_VAZIO[4]["endereco"], _nada)
+    assert porque == "" and [aula["nome"] for aula in aulas] == [aula["nome"] for aula in COM_O_VAZIO]
+    assert modulos == [("Comece aqui", 2), ("Os documentos", 1), ("Ainda sem aulas", 0), ("O módulo do fim", 3)]
+
+
+def test_a_conta_da_aba_do_curso_vale_mais_que_a_que_veio_com_as_entradas(site, monkeypatch):
+    d = site(AULAS_DAS_ABAS, _tela_das_abas)
+    _com_as_entradas({"32": dict(ENTRADAS["32"], aulas=7)})       # contada errado de fora
+    assert cursos_guardados.preparar_a_lista(d, 32, _nada)[0]
+    # A aula que o site conta e a leitura não alcança continua barrando a lista.
+    monkeypatch.setattr(cursos_guardados, "_para_a_vizinha", lambda d, pausa, para_tras=False: "")
+    lida, porque = cursos_guardados.preparar_a_lista(site(AULAS_DAS_ABAS, _tela_das_abas), 32, _nada)
+    assert not lida and porque == "a lista do curso 32 não bateu: 2 aula(s), e o site diz 3"
 
 
 # --- O caminho até cada aula ---

@@ -30,6 +30,7 @@ Passos, separados por ponto e vírgula:
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
                      Gerar só com "0 créditos de IA" na tela (a imagem do modo Imagem, que não gasta)
     xy:X,Y           toca nesse ponto da tela
+    toque:X,Y        o mesmo toque, com quatro fotos da tela logo depois dele, num caso (os botões de um player somem em uns 3 s)
     voltar, inicio   as teclas do Android
     rolar:baixo      arrasta a tela (rolar:cima)
     arrastar:X1,Y1,X2,Y2  arrasta de um ponto ao outro (mover um texto na tela de edição)
@@ -3276,9 +3277,26 @@ def link_copiado(d):
     return links_shopee.primeiro_link(texto_copiado(d), links_shopee.PADRAO_LINK_QUALQUER) or ""
 
 
+INSTANTES_DO_TOQUE = (0.2, 0.9, 1.6, 2.6)     # s depois do toque
+
+
+def fotos_do_toque(d):
+    """As telas de INSTANTES_DO_TOQUE, lado a lado numa imagem só, para o Claude ver o que o toque mostra e some logo."""
+    from PIL import Image
+    comeco, fotos = time.monotonic(), []
+    for instante in INSTANTES_DO_TOQUE:
+        time.sleep(max(0, instante - (time.monotonic() - comeco)))
+        foto = d.screenshot().convert("RGB")
+        fotos.append(foto.resize((foto.width * 2 // 3, foto.height * 2 // 3)))
+    folha = Image.new("RGB", (sum(foto.width for foto in fotos), max(foto.height for foto in fotos)))
+    for vez, foto in enumerate(fotos):
+        folha.paste(foto, (sum(outra.width for outra in fotos[:vez]), 0))
+    return folha
+
+
 def separar_passos(texto):
     """Lista de (nome, argumento). Passo desconhecido vira ValueError antes de tocar em qualquer coisa."""
-    conhecidos = {"abrir", "fechar", "tocar", "xy", "voltar", "inicio", "rolar", "arrastar", "aumentar", "esperar",
+    conhecidos = {"abrir", "fechar", "tocar", "xy", "toque", "voltar", "inicio", "rolar", "arrastar", "aumentar", "esperar",
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
@@ -3636,7 +3654,7 @@ def fazer_passo(d, nome, argumento):
                 return False, resultado
         d.click(x, y)
         return True, f"tocado em {ponto}"
-    if nome == "xy":
+    if nome in ("xy", "toque"):
         x, y = (int(n) for n in argumento.split(","))
         tela = d.dump_hierarchy()
         if proibido_no_ponto(tela, x, y):
@@ -3650,6 +3668,12 @@ def fazer_passo(d, nome, argumento):
             if not ok:
                 return False, resultado
         d.click(x, y)
+        if nome == "toque":
+            folha = fotos_do_toque(d)
+            pasta = casos_robo.guardar(d, "explorar", "toque", "as telas logo depois do toque", passo="explorar")
+            if not pasta:
+                return False, f"tocado em ({x},{y}), sem as fotos guardadas"
+            folha.save(os.path.join(pasta, "toque.jpg"), quality=85)
         return True, f"tocado em ({x},{y})"
     if nome in ("voltar", "inicio"):
         d.press("back" if nome == "voltar" else "home")
@@ -3824,10 +3848,10 @@ PAUSA_DA_ESPERA = 15
 # curso não termina (cursos_robo.CURSO_EM_ANDAMENTO) e até as 3h45 (cursos_robo.na_madrugada): o 1º passo abre o
 # curso ou o Chrome, só estes passos valem, e os que mexem no que está na tela conferem antes que o Chrome está na
 # frente. A Shopee continua sem ser aberta de madrugada, como desde 18/10, e o celular fica mudo enquanto isso.
-PASSOS_DA_MADRUGADA = {"abrir", "entrar", "gravar", "volume", "midia", "caso", "esperar", "tela", "xy", "tocar",
-                       "rolar", "arrastar", "voltar", "inicio", "curso"}
+PASSOS_DA_MADRUGADA = {"abrir", "entrar", "gravar", "volume", "midia", "caso", "esperar", "tela", "xy", "toque", "tocar",
+                       "rolar", "arrastar", "aumentar", "voltar", "inicio", "curso"}
 APPS_DA_MADRUGADA = {"curso", "chrome"}
-MEXEM_NA_TELA = {"entrar", "xy", "tocar", "rolar", "arrastar", "voltar"}
+MEXEM_NA_TELA = {"entrar", "xy", "toque", "tocar", "rolar", "arrastar", "aumentar", "voltar"}
 
 
 def recusa_da_madrugada(passos, agora=None):

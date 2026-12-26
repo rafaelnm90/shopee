@@ -110,6 +110,11 @@ MOSTRAR_EM_LISTA = "Mostrar em lista"
 MODULO_DA_LISTA = re.compile(r"(?P<numero>\d+) .+ Progresso do módulo .+")
 AULA_DA_LISTA = re.compile(r"(?P<tempo>(?:\d+:)?\d{1,2}:\d{2}) (?P<nome>.+)")
 INICIO_DO_ID_DA_SECAO = "sectionId_"
+# A aba Aulas do 1º site: um botão por módulo, com as vistas e o total de aulas no fim do nome ("Os cortes 0/11"), e, embaixo do aberto, uma
+# linha por aula, com a caixinha que a marca como vista na frente (nunca tocada).
+ABA_DAS_AULAS, ID_DA_LISTA, TRECHO_DO_ID_DO_MODULO = "Aulas", "lesson__tab__description", "-disclosure-button-"
+MODULO_DA_ABA = re.compile(r"(?P<nome>.+) \d+/(?P<total>\d+)")
+ALTURA_DO_MODULO = 80       # px: o botão do módulo tem uns 118; cortado no alto ou no pé da página, ele espera a rolagem
 TEMPO_DO_PLAYER = re.compile(r"(?P<resta>-)?(?:(?:\d+):)?\d{1,2}:\d{2}")
 # O nome do anexo, com o tipo na frente e o tamanho no fim ("PDF Guia.pdf 0.11 MB"): só estes vêm ao servidor. O compactado nunca.
 ANEXO = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g)\s+[\d.,]+\s*[KMG]?B", re.I)
@@ -326,7 +331,7 @@ def _descida(xml):
     nos = _nos(xml)
     if aula_na_pagina(xml) or em_tela_cheia(xml):
         return False
-    do_1o_site = any(no["id"] in (ID_DOS_DADOS, ID_DO_TEXTO) for no in nos)
+    do_1o_site = any(no["id"] in (ID_DOS_DADOS, ID_DO_TEXTO, ID_DA_LISTA) for no in nos)
     do_2o_site = bool(_na_barra_de_baixo(nos)) and not _rotulado(nos, VOLTAR) and any(_texto(no) for no in nos if no["classe"] == "TextView")
     return do_1o_site or do_2o_site
 
@@ -514,19 +519,76 @@ def _dados_da_aula(d, xml, duracoes, pausa):
     return dict(aula, **({"segundos": segundos} if segundos else {}), **({"abas": outras_abas(tela)} if outras_abas(tela) else {}))
 
 
+def modulos_da_aba(xml):
+    """Os módulos à vista na aba Aulas do 1º site, [(nome, quantas aulas ele tem, a caixa do botão)], na ordem da tela."""
+    achados = []
+    for no in _nos(xml):
+        modulo = MODULO_DA_ABA.fullmatch(_texto(no)) if no["classe"] == "Button" and TRECHO_DO_ID_DO_MODULO in no["id"] else None
+        if modulo:
+            achados.append((modulo["nome"], int(modulo["total"]), no["caixa"]))
+    return achados
+
+
+def _primeira_aula_do_modulo(xml, caixa):
+    """O centro da linha da 1ª aula, logo embaixo do botão (caixa) do módulo aberto; None com ele fechado ou com ela fora da tela."""
+    pe = (_caixa_da_pagina(xml) or (0, 0, 0, 0))[3]
+    return next((cursos_robo._centro(no["caixa"]) for no in _nos(xml) if no["classe"] == "View" and no["clicavel"]
+                 and no["descricao"].strip() and abs(no["caixa"][1] - caixa[3]) <= 10 and no["caixa"][3] <= pe - 1), None)
+
+
+def abrir_o_modulo_que_falta(d, pausa, ja):
+    """
+    Pela aba Aulas do 1º site, a 1ª aula do 1º módulo que tem aulas e não está em ja (os nomes normalizados): (a tela dela, []) ou, sem
+    nenhum por abrir, ("", os módulos do curso como a aba os mostra, [(nome, quantas aulas)]). No 2º site, sem essa aba, ("", []).
+
+    O botão da aula seguinte não passa por cima de um módulo vazio: em 26/12/2026, às 0h08, a lista do curso 37 parou na 25ª das 33 aulas,
+    antes de um módulo "0/0".
+    """
+    xml = d.dump_hierarchy()
+    aba = _rotulado(_nos(xml), ABA_DAS_AULAS)
+    if not modulos_da_aba(xml) and not (aba and _tocar(d, xml, cursos_robo._centro(aba["caixa"]))
+                                        and _esperar(d, pausa, modulos_da_aba, ESPERA_DO_PLAYER)[0]):
+        return "", []
+    modulos, tocados, antes = [], set(), None
+    for _ in range(TELAS_DA_PAGINA):
+        xml = d.dump_hierarchy()
+        pe, a_vista = _caixa_da_pagina(xml)[3], modulos_da_aba(xml)
+        modulos += [(nome, total) for nome, total, _caixa in a_vista if (nome, total) not in modulos]
+        nome, caixa = next(((nome, caixa) for nome, total, caixa in a_vista if total and nova._normal(nome) not in ja), ("", None))
+        aula = _primeira_aula_do_modulo(xml, caixa) if nome else None
+        if aula and _tocar(d, xml, aula):
+            chegou, xml = _esperar(d, pausa, lambda tela: nova._normal((aula_na_pagina(tela) or {}).get("modulo")) == nova._normal(nome))
+            if chegou:
+                cursos_robo.pausar_o_que_toca(d, pausa)
+            return (xml if chegou else ""), []
+        inteiro = nome and caixa[3] - caixa[1] >= ALTURA_DO_MODULO and caixa[3] <= pe - nova.FOLGA_DA_BORDA
+        if inteiro and nome not in tocados and _tocar(d, xml, cursos_robo._centro(caixa)):
+            tocados.add(nome)
+            pausa(cursos_robo.PASSO_DA_ESPERA)
+            continue
+        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        if retrato == antes:
+            break
+        antes = retrato
+        _rolar(d, pausa)
+    return "", modulos
+
+
 def andar(d, numero, entrada, pausa, duracoes=None):
     """
     As aulas do curso da entrada, da 1ª à última: a página da entrada aberta, o botão da aula de antes até a 1ª e o da seguinte até a
-    última. duracoes: {nome normalizado: segundos}, do site cujo player não diz o tempo. ([aula], "") ou ([as que deu], o porquê fixo).
+    última, e, no 1º site, os módulos que o botão não alcança pela aba Aulas (abrir_o_modulo_que_falta), na ordem dela. duracoes: {nome
+    normalizado: segundos}, do site cujo player não diz o tempo. ([aula], "", os módulos da aba, [(nome, quantas aulas)]) ou ([], o porquê
+    fixo, []).
     """
     porque = abrir_o_endereco(d, numero, entrada, pausa)
     if porque:
-        return [], porque
+        return [], porque, []
     for _ in range(MAXIMO_DE_AULAS):
         if not _para_a_vizinha(d, pausa, para_tras=True):
             break
-    aulas, vistos, xml = [], set(), d.dump_hierarchy()
-    for _ in range(MAXIMO_DE_AULAS):
+    aulas, vistos, modulos, xml = [], set(), [], d.dump_hierarchy()
+    while xml and len(aulas) < MAXIMO_DE_AULAS:
         aula = _dados_da_aula(d, xml, duracoes or {}, pausa)
         chave = (aula["modulo"], aula["nome"], aula["endereco"])
         if chave in vistos:
@@ -535,8 +597,11 @@ def andar(d, numero, entrada, pausa, duracoes=None):
         aulas.append(aula)
         xml = _para_a_vizinha(d, pausa)
         if not xml:
-            break
-    return aulas, ""
+            xml, modulos = abrir_o_modulo_que_falta(d, pausa, {nova._normal(feita["modulo"]) for feita in aulas})
+    ordem = [nova._normal(nome) for nome, _total in modulos]
+    if ordem:
+        aulas.sort(key=lambda aula: ordem.index(nova._normal(aula["modulo"])) if nova._normal(aula["modulo"]) in ordem else len(ordem))
+    return aulas, "", modulos
 
 
 # --- A lista das aulas no mapa ---
@@ -590,16 +655,19 @@ def preparar_a_lista(d, numero, pausa):
     dados = entradas_dos_cursos().get(str(numero))
     if not dados:
         return False, f"a lista do curso {numero} não foi lida ({SEM_AS_ENTRADAS})"
-    lista, esperadas = [], dados.get("aulas") or 0
+    lista, esperadas, contas = [], dados.get("aulas") or 0, {}
     duracoes = {nova._normal(nome): segundos for nome, segundos in (dados.get("duracoes") or {}).items()}
     for vez, entrada in enumerate(dados["entradas"], 1):
         lidas, total = ({}, None) if duracoes else ler_as_duracoes(d, numero, entrada, pausa)
         esperadas = esperadas or total or 0
-        aulas, porque = andar(d, numero, entrada, pausa, {**lidas, **duracoes})
+        aulas, porque, modulos = andar(d, numero, entrada, pausa, {**lidas, **duracoes})
         if porque or not aulas:
             return False, f"a lista do curso {numero} não foi lida (a entrada {vez}: {porque or 'nenhuma aula'})"
+        contas[tuple(modulos)] = sum(total for _nome, total in modulos)
         ja = {(aula["modulo"], aula["nome"]) for aula in lista}
         lista += [aula for aula in aulas if (aula["modulo"], aula["nome"]) not in ja]
+    # A conta da aba do próprio curso vale mais que a que veio com as entradas.
+    esperadas = sum(contas.values()) or esperadas
     if esperadas and len(lista) != esperadas:
         return False, f"a lista do curso {numero} não bateu: {len(lista)} aula(s), e o site diz {esperadas}"
     fora = guardar_a_lista(numero, lista)
