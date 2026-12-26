@@ -1442,7 +1442,7 @@ class CursoDosCartoes:
         self.modulos, self.demora, self.nome_parado = modulos, demora, nome_parado
         self.tela, self.rolada, self.toques = "produto", 0, []
         self.modulo, self.lista, self.faltam, self.de_antes = 0, None, 0, 0
-        self.aula = None
+        self.aula, self.com_nome = None, False      # com_nome: os cartões dizem o nome do módulo
 
     # --- a tela
     def _aulas(self):
@@ -1453,7 +1453,9 @@ class CursoDosCartoes:
             nos = [_no("Image", (0, 120, 1080, 697), descricao="CAPA.jpg")]
             for vez, (_modulo, y) in enumerate(self.CARTOES):
                 nos += [_no("TextView", (42, y - 105, 532, y - 29), f"SEÇÃO {vez}")]
-                for x, arquivo in ((42, f"{vez} img.jpg"), (577, "ChatGPT Image 30 de jul. de 2026.png")):
+                nomes = (self.modulos[_modulo][0], self.modulos[_modulo + 1][0]) if self.com_nome else (
+                    f"{vez} img.jpg", "ChatGPT Image 30 de jul. de 2026.png")
+                for x, arquivo in zip((42, 577), nomes):
                     nos += [_no("View", (x, y, x + 519, y + 864), descricao=arquivo, clicavel=True),
                             _no("View", (x, y, x + 519, y + 864), rid=nova.ID_DO_CARTAO)]
             return nos, (663, 771), 3100
@@ -1561,6 +1563,15 @@ def test_o_curso_de_cartoes_so_com_imagem_tem_a_lista_pela_escolha_do_modulo(cur
         "22 módulo(s), 1 sem aula"
 
 
+def test_os_cartoes_com_nome_em_fila_tambem_saem_da_escolha_do_modulo(curso_dos_cartoes, monkeypatch):
+    # 26/12/2026: a página do curso 28 mostra dois cartões com o nome, numa fila que anda para o lado, e o 1º módulo dele é vazio: a lista
+    # pelos cartões seria só a dos dois.
+    curso_dos_cartoes.com_nome = True
+    monkeypatch.setattr(nova, "abrir_o_player", lambda d, numero, pausa: nova.abrir_o_produto(d, "", pausa) or nova.SO_OS_CARTOES)
+    ok, texto = nova.preparar_a_lista(curso_dos_cartoes, 26, lambda s: None)
+    assert ok and "53 aula(s)" in texto and nova.curso(26)["pela_escolha"] is True
+
+
 def test_as_aulas_do_modulo_de_antes_nao_entram_no_seguinte(curso_dos_cartoes):
     # O nome do módulo muda na hora, e as aulas dele chegam depois.
     curso_dos_cartoes.demora = 5
@@ -1623,8 +1634,9 @@ def test_o_curso_com_o_assista_e_cartoes_de_imagem_abre_pelo_assista(bm, monkeyp
 class ProdutoQueCarrega:
     """A página de um produto, de mentira: o Assista só no alto dela, e só depois de `atraso` leituras, na abertura `na_abertura`."""
 
-    def __init__(self, atraso=0, na_abertura=1):
-        self.atraso, self.na_abertura, self.aberturas, self.leituras = atraso, na_abertura, 0, 0
+    def __init__(self, atraso=0, na_abertura=1, cartoes=False):
+        # cartoes: no pé da página, a fila dos cartões dos módulos.
+        self.atraso, self.na_abertura, self.aberturas, self.leituras, self.cartoes = atraso, na_abertura, 0, 0, cartoes
         self.descida, self.toques, self.arrastos = 0, [], 0
 
     def abrir(self, *_args):
@@ -1639,6 +1651,9 @@ class ProdutoQueCarrega:
                _no("TextView", (42, 1600 - self.descida, 249, 1676 - self.descida), "Módulos")]
         if self.leituras > self.atraso and self.aberturas == self.na_abertura and not self.descida:
             nos.append(_no("Button", (42, 1300, 1039, 1420), "Assista", clicavel=True))
+        if self.cartoes and self.descida >= 500:
+            for x1, x2, nome in ((42, 561, "Módulo um"), (577, 1080, "Módulo dois")):
+                nos += [_no("View", (x1, 1200, x2, 2060), descricao=nome, clicavel=True), _no("View", (x1, 1200, x2, 2060), rid=nova.ID_DO_CARTAO)]
         return _xml(nos)
 
     def click(self, x, y):
@@ -1659,6 +1674,15 @@ def test_o_assista_que_demora_nao_passa_com_a_rolagem(bm, monkeypatch, atraso, n
     assert site.toques == ([] if porque else [(540, 1360)]) and (aberturas > 1 or not site.arrastos)
     # Sem o Assista em nenhuma, o caso que vem depois mostra o alto da página, e não o pé dela.
     assert not site.descida
+
+
+def test_o_produto_sem_o_assista_e_sem_o_aviso_vai_pelos_cartoes_do_pe_da_pagina(bm, monkeypatch):
+    # 26/12/2026, às 3h37: a página do curso 30 tem a capa, os grupos e, embaixo, a fila dos cartões, sem o Assista nem o aviso dos e-books.
+    _livros_escolhidos(monkeypatch)
+    site = ProdutoQueCarrega(na_abertura=9, cartoes=True)
+    monkeypatch.setattr(nova, "abrir_o_produto", site.abrir)
+    assert nova.abrir_o_player(site, 23, lambda s: None) == nova.SO_OS_CARTOES and not site.toques and not site.descida
+    assert nova._ate_os_cartoes(site, lambda s: None) and site.descida == 500
 
 
 def test_o_painel_nao_liga_a_vez_so_para_parar_no_conteudo_sem_caminho(bm, monkeypatch):
