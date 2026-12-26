@@ -859,7 +859,8 @@ Olhe só o produto, nunca a pessoa, o fundo nem a arrumação da foto, e respond
 - "diferentes": os detalhes do produto que se veem nos dois e não são iguais, com o que cada um mostra, em até 12 palavras, como \
 "na língua, uma seta na foto e um nome no vídeo". Lista vazia sem nenhum. Seja honesto: o que parece diferente precisa estar aqui, e o \
 que não dá para ver não entra em nenhuma das duas.
-- "perto": o número do quadro em que mais desses detalhes iguais se veem bem, com o produto grande na tela; 0 quando nenhum serve.
+- "perto": o número do quadro em que o produto aparece inteiro e grande na tela, como na foto, com mais desses detalhes iguais à vista; 0 \
+quando nenhum serve.
 - "so_ele": true quando nenhum outro produto aparece em destaque nos quadros (quem mostra, a roupa da pessoa, os móveis e o cenário não \
 contam); false quando aparece.
 Responda só com um JSON: {{"iguais": ["..."], "diferentes": ["..."], "perto": 0, "so_ele": true}}"""
