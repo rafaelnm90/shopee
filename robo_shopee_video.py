@@ -13235,25 +13235,40 @@ def _vendidos_dos_fixados(marcas, posts, agora=None):
     return vendidos, set(quadro_do_post.values())
 
 
+# O cartão do produto no vídeo aberto (Motorola, 25/12/2026, às 22h40, nos três fixados): o painel, que só tem o id, com a foto,
+# o nome do anúncio, a nota, o preço e o Comprar, e, embaixo dele, a barra com o cupom ("R$15 de desconto") e o "Ver Produtos
+# (4)". No vídeo de vários produtos, o painel mostra o 1º. A leitura procurava o painel pela descrição, só via a barra, e o cupom
+# virou o nome dos três: eles contaram 0 vendidos, e são os produtos que mais vendem.
+PAINEL_DO_PRODUTO, BARRA_DO_PRODUTO = "product tip panel", "video product icon"
+LETRAS_DE_UM_NOME = 8          # o "-35%" e o preço do cartão não são o nome
+NAO_E_O_NOME = re.compile(r"ver produtos|comprar|r\$|-?\d+ ?%|frete gratis")
+
+
+def _parece_nome(texto):
+    """O texto do cartão é o nome de um produto (e não o cupom, o preço, o Comprar nem o "Ver Produtos (N)")?"""
+    return len(texto) >= LETRAS_DE_UM_NOME and not NAO_E_O_NOME.match(ps._normal(texto))
+
+
 def nome_no_cartao(xml):
     """
-    O nome do produto no cartão embaixo do vídeo aberto (a barra dos produtos, ps.barra_dos_produtos): o texto mais
-    comprido dentro dele. "" no vídeo sem produto e no de vários, em que a barra só diz "Ver Produtos (N)".
+    O nome do produto no cartão embaixo do vídeo aberto: o texto mais comprido dentro dele que é um nome, sem as letras invisíveis
+    que alguns anúncios põem entre as outras nem o "0" do selo da loja colado na frente. "" no vídeo sem produto e no que só mostra
+    a barra.
     """
     lista = ps.elementos(xml)
-    caixas = [el["caixa"] for el in lista if ps._normal(el["descricao"]).endswith(("video product icon", "product tip panel"))]
-    textos = [el["texto"].strip() for el in lista if el["texto"].strip()
-              and any(ps._dentro(ps._centro(el), caixa) for caixa in caixas)]
-    nome = max(textos, key=len, default="")
-    return "" if len(nome) < LETRAS_DE_UM_NOME or ps._normal(nome).startswith("ver produtos") else nome
-
-
-LETRAS_DE_UM_NOME = 8          # o "-35%" e o preço do cartão não são o nome
+    caixas = [el["caixa"] for el in lista
+              if el["id"] == PAINEL_DO_PRODUTO or ps._normal(el["descricao"]).endswith((BARRA_DO_PRODUTO, PAINEL_DO_PRODUTO))]
+    textos = ["".join(letra for letra in el["texto"] if unicodedata.category(letra) != "Cf").strip() for el in lista
+              if any(ps._dentro(ps._centro(el), caixa) for caixa in caixas)]
+    return re.sub(r"^0(?=[^\W\d_])", "", max(filter(_parece_nome, textos), key=len, default=""))
 
 
 def _produtos_guardados():
-    """Os nomes já lidos nos cartões dos fixados postados à mão: [{"marca", "nome", "em"}], o mais novo no fim."""
-    return (db.ler_config(CHAVE_DOS_FIXADOS, {}) or {}).get("produtos") or []
+    """
+    Os nomes já lidos nos cartões dos fixados postados à mão: [{"marca", "nome", "em"}], o mais novo no fim. O que não é um nome (o
+    cupom, lido antes de 25/12/2026) não conta: o fixado é aberto de novo.
+    """
+    return [p for p in (db.ler_config(CHAVE_DOS_FIXADOS, {}) or {}).get("produtos") or [] if not p["nome"] or _parece_nome(p["nome"])]
 
 
 def _nome_guardado(marca):
@@ -13320,6 +13335,10 @@ def conhecer_os_fixados(d, fixados, marcas, posts, agora=None):
                                      ok=None, agora=agora)
         if not nome:
             casos_robo.guardar(d, "fixados", "sem o nome", "o cartão do produto do fixado não disse o nome", passo="cartão")
+        elif not _item_do_nome(nome, agora):
+            # O nome pode ter sido lido no lugar errado do cartão: a tela fica para o Claude conferir.
+            casos_robo.guardar(d, "fixados", "fora das vendas", "o nome do cartão do fixado não está nas vendas pelos vídeos",
+                               passo="cartão")
     if abertos:
         _fixados_do_perfil(d)
     return abertos

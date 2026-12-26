@@ -202,10 +202,16 @@ def test_o_promover_nunca_e_tocado():
 def _player(legenda, curtidas, curtido=False, cartao=()):
     """
     O vídeo do Rafael aberto pela curtida, como no Motorola (20/11/2026): o número dentro do coração e o
-    Promover embaixo do compartilhar. cartao: os textos do cartão do produto (o desconto, o nome); sem eles, sem produto.
+    Promover embaixo do compartilhar. cartao: os textos do painel do produto (o desconto, o nome), que só tem o id, em cima da
+    barra com o cupom (25/12/2026, 22h40); só o "Ver Produtos (N)", a barra sem o painel; sem eles, sem produto.
     """
-    do_cartao = [_el(desc="click video product icon", classe="ViewGroup", caixa=(35, 1933, 817, 2009), clicavel=True)] if cartao else []
-    do_cartao += [_el(texto, caixa=(60 + 90 * i, 1945, 140 + 90 * i, 1995)) for i, texto in enumerate(cartao)]
+    painel = [texto for texto in cartao if not texto.startswith("Ver Produtos")]
+    do_cartao = [_el(ident="product tip panel", classe="ViewGroup", caixa=(35, 1678, 817, 1972), clicavel=True)] if painel else []
+    do_cartao += [_el(texto, caixa=(246, 1690 + 40 * i, 749, 1728 + 40 * i)) for i, texto in enumerate(painel)]
+    do_cartao += [_el("Comprar com cupom", caixa=(472, 1900, 754, 1941))] if painel else []
+    do_cartao += [_el(desc="click video product icon", ident="anchor button", classe="ViewGroup", caixa=(35, 1996, 694, 2072),
+                      clicavel=True), _el("R$15 de desconto", caixa=(129, 2013, 389, 2056)),
+                  _el("Ver Produtos (4)", caixa=(417, 2015, 627, 2054))] if cartao else []
     return _xml(_el(ident="rn_vod_player_view_with_text", classe="FrameLayout", caixa=(0, 0, 1080, 2263)),
                 _el(desc="click top right create icon", classe="ViewGroup", caixa=(980, 136, 1043, 199), clicavel=True),
                 _el(desc="click other profile avatar icon", classe="ViewGroup", caixa=(944, 1375, 1059, 1491),
@@ -1301,10 +1307,31 @@ def test_o_cartao_sem_o_nome_do_produto_guarda_a_tela_e_espera(monkeypatch):
         fixados, marcas = robo.anotar_os_fixados(app, agora)
         return robo.conhecer_os_fixados(app, fixados, marcas, [], agora)
     monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: setattr(d, "atual", "perfil"))
-    assert conhecer(AGORA) == 3 and casos == [("fixados", "sem o nome")] * 2 and app.atual == "perfil"
+    # O nome lido que não está nas vendas também deixa a tela: pode ter sido lido no lugar errado.
+    assert conhecer(AGORA) == 3 and app.atual == "perfil"
+    assert casos == [("fixados", "sem o nome"), ("fixados", "fora das vendas"), ("fixados", "sem o nome")]
     assert conhecer(AGORA + timedelta(days=1)) == 0 and conhecer(AGORA + timedelta(days=8)) == 2
     assert robo.nome_no_cartao(_player("x", 1, cartao=("-35%", CHINELO))) == CHINELO
     assert robo.nome_no_cartao(_player("x", 1)) == robo.nome_no_cartao(_player("x", 1, cartao=("Ver Produtos (3)",))) == ""
+    # As letras invisíveis entre as outras e o "0" do selo da loja, como no capacete fixado; o nome que começa com número fica.
+    com_o_selo = "0" + "\u200b".join(CAPACETE)
+    assert robo.nome_no_cartao(_player("x", 1, cartao=("-25%", com_o_selo, "4.9", "284,91", "no Pix"))) == CAPACETE
+    assert robo.nome_no_cartao(_player("x", 1, cartao=("3 Potes Herméticos",))) == "3 Potes Herméticos"
+
+
+def test_o_cupom_guardado_como_nome_nao_vale_e_o_fixado_e_aberto_de_novo(monkeypatch):
+    # O teste no Motorola de 25/12/2026, às 22h20: o robô guardou "R$15 de desconto" como o nome dos três, e eles contaram 0.
+    app = CelularDasCurtidas([TOPO], capas=True, cartoes={"T1": (CHINELO,), "T2": ("Ver Produtos (3)",), "T3": (CAPACETE,)})
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: setattr(d, "atual", "perfil"))
+    monkeypatch.setattr(robo.casos_robo, "guardar", lambda *a, **k: None)
+    app.atual = "perfil"
+    fixados, marcas = robo.anotar_os_fixados(app, AGORA)
+    for marca, nome in zip(marcas, ("R$15 de desconto", "", "Comprar com cupom")):
+        robo.guardar_o_produto(marca, nome, AGORA)
+    # O que abriu e não disse o nome segue esperando os 7 dias.
+    assert robo.conhecer_os_fixados(app, fixados, marcas, [], AGORA + timedelta(hours=1)) == 2 and app.abertos == ["T1", "T3"]
+    _vendas_com_nome({"900": (CHINELO, 5), "901": (CAPACETE, 1)})
+    assert robo._vendidos_dos_fixados(marcas, [], AGORA)[0] == [5, 0, 1]
 
 
 def test_lugar_vazio_recebe_primeiro_o_post_que_mais_vendeu(avisos, comentarios, monkeypatch):
