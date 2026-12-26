@@ -403,6 +403,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     botão que abre as aulas, o aviso com um cartão só, ou a capa, os grupos e uma fila de cartões que anda para o lado, em que só os dois
     primeiros aparecem: a lista por eles sairia com 2 módulos de 8. **Regra:** contar quantos cartões cabem na tela não diz quantos há;
     com mais de um, a lista sai da escolha do módulo, que mostra todos, e o módulo vazio é contado e pulado.
+68. **A aula que o site ainda não liberou é outra linha** (26/12, às 4h32, o curso 30). O produto solta um dia do plano por dia depois da
+    compra, e a linha da aula presa tem a etiqueta "Disponível em 2 dias" por cima da miniatura, sem a duração nem o tipo embaixo do
+    título. A leitura não a reconhecia: 3 módulos pareceram vazios, e, com a página descida num deles, o botão da escolha não foi achado.
+    **Regra:** módulo vazio no fim de um curso pede uma olhada na foto antes de valer; a aula presa entra na lista com a hora em que abre,
+    e a vez segue para as outras até lá.
+69. **A leitura longa guarda o que já leu** (a mesma, 55 módulos). A falha no 28º jogou fora 20 minutos do celular, e nove cursos ficariam
+    esperando por ela. **Regra:** tarefa de mais de uns 10 minutos anota cada pedaço pronto e segue de onde parou; e a lista que falhou
+    espera a vez dela sem segurar os cursos seguintes.
 
 ## O que deu certo e vale repetir
 
