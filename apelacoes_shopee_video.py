@@ -72,6 +72,7 @@ ROTULOS = {PENDENTE: "⏳ não recorrida (lembrando de hora em hora)", RECORRIDA
 # (escolha do Rafael em 24/10, P6), por até estes dias: o Já recorri tocado sem o recurso
 # enviado não deixa o robô olhando para sempre.
 DIAS_ESPERANDO_O_RESULTADO = 7
+HORAS_PARA_APAGAR = 48                  # o Telegram só deixa apagar a mensagem até aí
 # A escala dos pontos de penalidade na Saúde do Vídeo (0 a 15, Motorola em 24/10/2026) e,
 # como o Rafael explicou (24/10/2026), com quantos a Shopee suspende as postagens: com 5
 # não há suspensão, com 6 há; o recurso aceito tira os pontos da punição.
@@ -319,7 +320,8 @@ def guardar(tipo, data_punicao, status_app, titulo="", postado_em="", rascunho=N
     """
     Guarda uma punição nova, ou atualiza o status do app de uma conhecida. A que já foi
     recorrida no app nunca é lembrada; a pendente que o app mostra recorrida para de
-    ser lembrada; a que não tem mais o Apelar aqui (prazo acabou) também não é lembrada.
+    ser lembrada, e o robô passa a esperar o resultado dela, como no Já recorri; a que
+    não tem mais o Apelar aqui (prazo acabou) também não é lembrada.
     A nova que o robô acabou de recorrer (recorrida_pelo_robo) entra já recorrida, com a
     hora, e nunca é lembrada: o robô a guarda depois do Enviar, e o bot_mestre não chega
     a ver a punição pendente. Devolve o id.
@@ -336,8 +338,9 @@ def guardar(tipo, data_punicao, status_app, titulo="", postado_em="", rascunho=N
                 situacao = ACEITA
             elif recusada_no_app(status_app) and situacao in (PENDENTE, RECORRIDA):
                 situacao = RECUSADA
-            con.execute("UPDATE shopee_video_punicoes SET status_app = ?, situacao = ?, lida_em = ? WHERE id = ?",
-                        (status_app, situacao, _momento(agora), ident))
+            con.execute("UPDATE shopee_video_punicoes SET status_app = ?, situacao = ?, lida_em = ?, "
+                        "recorrida_em = COALESCE(recorrida_em, ?) WHERE id = ?",
+                        (status_app, situacao, _momento(agora), _momento(agora) if situacao == RECORRIDA else None, ident))
             return ident
         situacao = (ACEITA if aceita_no_app(status_app) else RECUSADA if recusada_no_app(status_app)
                     else RECORRIDA if recorrida_no_app(status_app) or recorrida_pelo_robo
@@ -493,6 +496,16 @@ def vencidas(agora=None):
     limite = _momento((agora or datetime.now(fuso_horario)) - INTERVALO)
     return [p for p in todas()[::-1]
             if p["situacao"] == PENDENTE and (not p["ultimo_aviso"] or p["ultimo_aviso"] <= limite)]
+
+
+def resolvidas_com_avisos(agora=None):
+    """
+    As que a leitura da Saúde viu resolvidas (o recurso já no app, o resultado dele) e ainda têm no privado avisos que pedem para
+    recorrer, das últimas HORAS_PARA_APAGAR (o que o Telegram deixa apagar). A decidida num botão não guarda mais nenhum.
+    """
+    limite = _momento((agora or datetime.now(fuso_horario)) - timedelta(hours=HORAS_PARA_APAGAR))
+    return [p for p in todas()[::-1]
+            if p["situacao"] != PENDENTE and (p["ultimo_aviso"] or "") >= limite and json.loads(p["mensagens"] or "[]")]
 
 
 def marcar_aviso(ident, agora=None, mensagem=None):

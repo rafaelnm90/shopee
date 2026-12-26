@@ -495,9 +495,12 @@ BOTAO_GERAR_APELACAO = "Gerar Apelação ⚖️"
 async def lembrar_apelacoes():
     """
     Volta do agendador: o aviso de cada punição nova sem recurso e o lembrete de hora em
-    hora, a qualquer hora, até o Rafael tocar em Já recorri ou Não vou recorrer.
+    hora, a qualquer hora, até o Rafael tocar em Já recorri ou Não vou recorrer, ou até a
+    leitura da Saúde achar o recurso já no app (limpar_os_resolvidos).
     Pedido do Rafael: DECISOES.md, Shopee Vídeo.
     """
+    await limpar_os_resolvidos()
+
     async def enviar(texto, p):
         mensagem = await bot_instance.send_message(ADMIN_ID, texto, parse_mode="HTML",
                                                    reply_markup=apelacoes.botoes(p), disable_web_page_preview=True)
@@ -511,6 +514,8 @@ async def lembrar_apelacoes():
 
 
 LEMBRETE_RESOLVIDO = "✅ Punição resolvida: este lembrete não vale mais."
+RECURSO_JA_NO_APP = ("✅ O recurso do vídeo <b>{titulo}</b> já está na Shopee ({status}). Você não precisa fazer nada: apaguei daqui os "
+                     "avisos que pediam para recorrer, e eu te conto quando sair o resultado.")
 
 
 # O Postei ✅ dos vídeos do modo assistente (assistente_shopee_video.botoes_da_postagem). Escolha do Rafael
@@ -602,6 +607,24 @@ async def decisao_da_apelacao(callback: types.CallbackQuery):
         await callback.message.answer(resposta + (f"\n\n{apagar}" if apagar else ""))
 
 
+async def limpar_os_resolvidos():
+    """
+    A leitura da Saúde achou o recurso já no app (ou o resultado dele): os avisos que pediam para recorrer saem do privado, e uma
+    linha diz que não falta nada. Em 26/12/2026, o robô mandou o recurso sem ver a confirmação, e o Rafael foi lembrado de recorrer
+    com ele já "Em andamento". Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+    """
+    for p in apelacoes.resolvidas_com_avisos():
+        await limpar_lembretes(p["id"], None)
+        if p["situacao"] != apelacoes.RECORRIDA:
+            continue                    # o resultado do recurso já tem o aviso dele
+        titulo = html_escape((p["titulo"] or "").split("#")[0][:60].strip(" .")) or "marcado com a punição"
+        try:
+            await bot_instance.send_message(ADMIN_ID, RECURSO_JA_NO_APP.format(titulo=titulo, status=html_escape(p["status_app"] or "")),
+                                            parse_mode="HTML")
+        except Exception as e:
+            logger.warning(f"⚠️ [Apelação Shopee Vídeo] O aviso do recurso já no app não saiu: {type(e).__name__}")
+
+
 async def limpar_lembretes(ident, tocada):
     """
     Tocou num dos botões: os outros avisos e lembretes da punição saem do privado, e fica
@@ -619,7 +642,7 @@ async def limpar_lembretes(ident, tocada):
                 await bot_instance.edit_message_text(text=LEMBRETE_RESOLVIDO, chat_id=ADMIN_ID, message_id=mensagem)
             except Exception:
                 pass
-    apelacoes.guardar_mensagens(ident, [tocada] if tocada else [])
+    apelacoes.guardar_mensagens(ident, [])
 
 
 def teclado_saude():

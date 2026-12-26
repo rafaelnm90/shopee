@@ -1773,9 +1773,50 @@ def test_saude_em_relatorio_geral_lembra_as_punicoes_e_os_botoes_param(bm, Msg, 
     assert sv.apelacoes.pegar(ident)["situacao"] == "recorrida"
     # Escolha do Rafael (24/10, P7): os lembretes de antes saem do privado; fica a tocada.
     assert apagadas == [902] and editadas == [(901, sv.LEMBRETE_RESOLVIDO)]
-    assert sv.apelacoes.mensagens_de(ident) == [903]
+    assert sv.apelacoes.mensagens_de(ident) == []
     rodar(sv.lembrar_apelacoes())
-    assert len(enviados) == 3
+    assert len(enviados) == 3 and apagadas == [902]
+
+
+def test_o_recurso_ja_no_app_tira_do_privado_os_avisos_que_pediam_para_recorrer(bm, monkeypatch):
+    # 26/12/2026: o robô mandou o recurso sem ver a confirmação, e às 16h18 o Rafael foi lembrado de recorrer com ele já "Em andamento".
+    from types import SimpleNamespace
+    sv = _painel(bm)
+    enviados, apagadas = [], []
+
+    class Bot:
+        async def send_message(self, chat, texto, **kwargs):
+            enviados.append(texto)
+            return SimpleNamespace(message_id=900 + len(enviados))
+
+        async def delete_message(self, chat, mensagem):
+            apagadas.append(mensagem)
+    monkeypatch.setattr(sv, "bot_instance", Bot())
+    punicao = ("Produto Irrelevante", "26/12/2026 13:20:27")
+    ident = sv.apelacoes.guardar(*punicao, "Não Recorrido", titulo="Tênis <Casual> ..✨ #tenis", texto="O vídeo mostra o tênis.")
+    rodar(sv.lembrar_apelacoes())
+    with sv.db.conexao() as con:
+        con.execute("UPDATE shopee_video_punicoes SET ultimo_aviso = datetime(ultimo_aviso, '-1 hour')")
+    rodar(sv.lembrar_apelacoes())
+    assert len(enviados) == 2 and "Lembrete 2" in enviados[1] and not apagadas
+    # A leitura seguinte da Saúde acha o recurso no app: os dois avisos saem, e uma linha diz que não falta nada.
+    sv.apelacoes.guardar(*punicao, "Em andamento")
+    rodar(sv.lembrar_apelacoes())
+    assert apagadas == [901, 902] and len(enviados) == 3
+    assert "<b>Tênis &lt;Casual&gt; ..✨</b> já está na Shopee (Em andamento)" in enviados[2] and "não precisa fazer nada" in enviados[2]
+    assert sv.apelacoes.mensagens_de(ident) == [] and [p["id"] for p in sv.apelacoes.esperando_resultado()] == [ident]
+    rodar(sv.lembrar_apelacoes())
+    assert len(enviados) == 3 and apagadas == [901, 902]
+    # Com o resultado, que já tem o aviso dele, os avisos só saem; e os de mais de 48 h, que o Telegram não deixa apagar, ficam.
+    for data, horas in (("25/12/2026 10:00:00", 0), ("20/12/2026 10:00:00", 60)):
+        outra = sv.apelacoes.guardar("Contrafeito", data, "Não Recorrido", titulo="Caneca")
+        rodar(sv.lembrar_apelacoes())
+        sv.apelacoes.guardar("Contrafeito", data, "Bem-sucedido")
+        with sv.db.conexao() as con:
+            con.execute("UPDATE shopee_video_punicoes SET ultimo_aviso = datetime(ultimo_aviso, ?) WHERE id = ?", (f"-{horas} hour", outra))
+        ate_aqui, saem = len(enviados), [] if horas else [900 + len(enviados)]
+        rodar(sv.lembrar_apelacoes())
+        assert len(enviados) == ate_aqui and apagadas[2:] == ([904] if horas else saem)
 
 
 def test_nao_vou_recorrer_no_produto_irrelevante_pede_para_apagar(bm, Msg, monkeypatch):
