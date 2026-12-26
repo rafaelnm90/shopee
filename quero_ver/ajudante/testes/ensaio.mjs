@@ -228,6 +228,8 @@ async function estrearOChrome() {
 async function instalar() {
   let permitido = 0;
   const passos = [
+    // A máquina emprestada às vezes se atrasa, e o Android tampa a tela para dizer que algo dele demorou.
+    [/^(Aguarde|Wait)$/],
     [/^(Fazer (o )?download mesmo assim|Baixar mesmo assim|Fazer download)$/i],
     [/^Configurações$/i],
     // Ao permitir, o Android fecha o Chrome e, logo depois, põe a pergunta de instalar na frente: voltar antes a tiraria.
@@ -612,10 +614,11 @@ if (ligou && TRECHO === "versoes") {
       tv.shell("input keyevent HOME");
       celular.shell("input keyevent HOME; pm set-silent-updates-policy --reset; true");
       sairVersao();
-      const naHora = () => celular.shell(`su 0 am broadcast -a ${AJUDANTE}.HORA -n ${AJUDANTE}/.Despertar`);
       // O Android também só troca de novo sem perguntar meio minuto depois da última vez.
       await esperar(40_000);
-      dizer("a hora marcada:", naHora());
+      // A hora marcada. O comando só volta quando o ajudante acaba, e ele fala com o servidor, que é este mesmo programa: esperar pelo
+      // comando aqui deixaria os dois parados.
+      celular.shell(`nohup su 0 am broadcast -a ${AJUDANTE}.HORA -n ${AJUDANTE}/.Despertar > /dev/null 2>&1 &`);
       await ate("trocou-se", entrou, 60);
       await ate("o Quero Ver sabe qual é a versão", oServidorSabe, 60);
       conferir("sem aviso nenhum", !avisos().some((a) => /[Aa]judante/.test(a)), avisos().join(" | "));
