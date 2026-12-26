@@ -1,7 +1,7 @@
 /**
  * O ajudante, por este lado: o aplicativo pequeno (ajudante/) que olha a TV pela rede de casa e, com o servidor
- * (servidor/ajudante.js), marca sozinho o que a pessoa viu. Daqui o app o liga, o chama no Vou ver na TV, pergunta ao
- * servidor como vai e leva a ele as respostas dela: se era ela que estava vendo o que passou sem ninguém avisar.
+ * (servidor/ajudante.js), marca sozinho o que a pessoa viu. Daqui o app o liga, o chama no Vou ver na TV e na mistura, pergunta
+ * ao servidor como vai e leva a ele as respostas dela: se era ela que estava vendo o que passou sem ninguém avisar.
  */
 
 import { avisar, h } from "./base.js";
@@ -16,11 +16,15 @@ const NO_CELULAR = "quero-ver:ajudante";
 const DE_NOVO = 30_000;
 
 /**
- * O que se sabe dos ajudantes, também sem internet: os `ligados` ({nome, tv, versao, desde, noticia}), a `versao` que há para
+ * O que se sabe dos ajudantes, também sem internet: os `ligados` ({nome, tv, tipo, versao, desde, noticia}), a `versao` que há para
  * baixar, o `daqui`, que é a hora em que se ligou o deste celular, e o `convite`, a hora do que ainda não foi usado.
  */
 let sei = { ligados: [], versao: null, daqui: 0, convite: 0, ...lerDoCelular() };
-/** O que está na TV agora, {id, titulo, episodio, texto, duvida}: a `duvida`, {n, respostas}, é a pergunta de se é a pessoa que está vendo. */
+/**
+ * O que está na TV agora, {id, titulo, episodio, texto, duvida, mistura}: a `duvida`, {n, respostas}, é a pergunta de se é a pessoa
+ * que está vendo, e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular ou
+ * Continuar, que não vale enquanto se espera a resposta ao último toque.
+ */
 let agora = null;
 /** O que ela ainda pode responder: o que passou na TV sem ninguém dizer que era ela, e o streaming que ficou aberto sem se saber no quê (servidor/perguntas.js e quem_via.js). */
 let passou = [];
@@ -54,6 +58,8 @@ function guardar(novo) {
 /** O que os ajustes mostram: {ligados, versao, daqui}, o `daqui` é o deste celular, se houver. */
 export const ajudantes = () => ({ ligados: sei.ligados, versao: sei.versao, daqui: sei.ligados.find((a) => a.desde === sei.daqui) || null });
 export const temAjudante = () => !estado.noClaude && sei.ligados.length > 0;
+/** Se algum deles olha uma TV que abre sozinha o que o celular manda: só a Google TV deixa (servidor/tv.js). */
+export const abreNaTv = () => sei.ligados.some(({ tipo }) => tipo?.includes("google"));
 export const naTvAgora = () => agora;
 /** As perguntas do que já passou, sem o que a pessoa marcou na lista enquanto isso. */
 export const oQuePassou = () => passou.flatMap((p) => {
@@ -150,10 +156,36 @@ export function trocarNaTv(t, partes) {
   contar("PUT", "vendo", { trocar: true, ...oQueVai(t, partes) });
 }
 
-/** Ela não vai mais ver o título `id`: o ajudante para na próxima olhada, se é isso que está na TV. */
+/**
+ * Começa uma mistura (mistura.js) na hora `em`: a `fila` são os episódios sorteados, na ordem, como o servidor/mistura.js os recebe.
+ * A promessa traz o erro de quando ela não chegou lá.
+ */
+export function misturarNaTv({ em, topico, fila }) {
+  const [{ id, nome }] = fila;
+  agora = { id, titulo: nome, episodio: "", texto: "Chamando o ajudante…", mistura: { topico, vez: 1, total: fila.length, seguir: "Pular", esperando: true } };
+  const foi = contar("PUT", "mistura", { em, topico, fila });
+  if (sei.daqui) chamar("acompanhar", { em });
+  mudou();
+  return foi.catch((erro) => {
+    agora = null;
+    throw erro;
+  }).finally(() => conferirAjudante());
+}
+
+/** O Pular e o Continuar da mistura. O botão só volta a valer quando o servidor responde: dois toques seguidos pulariam dois episódios. */
+export function seguirNaTv(em = Date.now()) {
+  agora = { ...agora, texto: "Avisando o ajudante…", mistura: { ...agora.mistura, esperando: true } };
+  contar("PUT", "mistura", { em });
+  if (sei.daqui) chamar("acompanhar", { em });
+  mudou();
+  conferirAjudante();
+}
+
+/** Ela não vai mais ver o título `id` ou, sem ele, o que estiver na TV, como a mistura inteira: o ajudante para na próxima olhada. */
 export function pararNaTv(id) {
-  if (agora?.id === id) agora = null;
+  if (!id || agora?.id === id) agora = null;
   contar("PUT", "vendo", { t: null, id });
+  mudou();
   conferirAjudante();
 }
 
@@ -168,7 +200,9 @@ export function responder({ n, resposta, marcou }) {
   contar("POST", "ajudante/era", { n, resposta, marcou });
 }
 
-/** Conta ao servidor o que ela disse, uma coisa depois da outra, mesmo que o app saia da tela logo depois. */
+/** Conta ao servidor o que ela disse, uma coisa depois da outra, mesmo que o app saia da tela logo depois. Quem quiser saber se chegou espera a promessa. */
 function contar(metodo, caminho, corpo) {
-  indo = indo.then(() => pedirAoServidor(metodo, caminho, { corpo, mesmoSaindo: true })).catch(() => {});
+  const foi = indo.then(() => pedirAoServidor(metodo, caminho, { corpo, mesmoSaindo: true }));
+  indo = foi.catch(() => {});
+  return foi;
 }

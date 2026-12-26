@@ -1,6 +1,6 @@
 /** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
-import { naTvAgora, temAjudante } from "./ajudante.js";
+import { naTvAgora, pararNaTv, seguirNaTv, temAjudante } from "./ajudante.js";
 import { avisosAgora, ligarAvisos, podeOferecerAvisos } from "./avisos.js";
 import { ErroDaFonte, asHoras, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
@@ -460,6 +460,8 @@ export function eloParaVer(t, s, { href, como }, classe, ...filhos) {
 /** A pergunta de se é a pessoa que está vendo o que está na TV, se for este título: {n, respostas}. */
 export const duvidaDe = (t) => (naTvAgora()?.id === t.id ? naTvAgora().duvida : null);
 
+const naMistura = (t) => naTvAgora()?.id === t.id && Boolean(naTvAgora().mistura);
+
 /** Como vai o que a pessoa foi ver, em uma frase: o que o ajudante conta da TV ou quando vem a pergunta. Null é que não está contando. */
 export function contando(t) {
   const pelaTv = naTvAgora();
@@ -485,6 +487,32 @@ export const respostasDaTv = ({ n, respostas }) => h("div", { class: "botoes" },
     if (DEPOIS_DO_NAO[resposta]) avisar(DEPOIS_DO_NAO[resposta]);
   } }, rotulo)));
 
+/** Um recado no alto de uma tela, que some com null e só se refaz quando muda: o botão em que a pessoa está tocando não sai do lugar. */
+export function recadoVivo(partes) {
+  const el = h("div", { class: "novidades", hidden: true });
+  let dito = "";
+  return {
+    el,
+    mostrar(oQue) {
+      const agora = JSON.stringify(oQue);
+      if (agora === dito) return;
+      dito = agora;
+      el.hidden = !oQue;
+      el.replaceChildren(...(oQue ? partes(oQue).filter(Boolean) : []));
+    },
+  };
+}
+
+/** O que o ajudante acompanha, como o naTvAgora o conta: a pessoa vê que ele está contando, diz se é ela, e pula ou para a mistura. */
+export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, texto, duvida, mistura }) => [
+  h("p", null, "Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" ")), `. ${texto}`),
+  duvida && respostasDaTv(duvida),
+  mistura && h("p", { class: "apoio" }, `Mistura${mistura.topico && ` de ${mistura.topico}`}: ${mistura.vez} de ${mistura.total}.`),
+  mistura && h("div", { class: "botoes" },
+    h("button", { type: "button", class: "botao", disabled: mistura.esperando, onclick: () => seguirNaTv() }, mistura.seguir),
+    h("button", { type: "button", class: "botao", onclick: () => pararNaTv() }, "Parar")),
+]);
+
 /**
  * Quem vê na TV não passa pelo Abrir: diz aqui, e o tempo conta do mesmo jeito. Contando, por aqui ou pelo Abrir, no lugar do
  * botão fica como vai, com o `eOutro`, na série, para a pessoa dizer que o episódio não é aquele. Quando ninguém disse que é ela,
@@ -496,7 +524,7 @@ export function naTv(t, eOutro) {
   if (duvida) return h("div", { class: "contando" }, h("p", { role: "status" }, frase), respostasDaTv(duvida));
   if (frase) return h("div", { class: "contando" },
     h("p", { role: "status" }, frase),
-    h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, "Cancelar"),
+    h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, naMistura(t) ? "Parar a mistura" : "Cancelar"),
     eOutro && t.porTemporada && h("button", { type: "button", class: "botao", onclick: eOutro }, "É outro episódio"));
   if (!temOQueVer(t) || t.estreia > hoje()) return null;
   return h("button", { type: "button", class: "botao", onclick: async () => {

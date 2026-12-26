@@ -152,6 +152,7 @@ function secaoDoAjudante() {
     el.hidden = !versao && !ligados.length;
     corpo.replaceChildren(...[
       h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que você foi ver, quando ele acaba. O que passar sem você ter avisado fica guardado, e ele pergunta se era você. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV, e pode olhar mais de uma. O que elas mostram fica só no seu Quero Ver."),
+      h("p", { class: "apoio" }, "Na TV com Google TV, ele também passa os episódios de um tópico misturados, um atrás do outro: abra o tópico na sua lista e toque em Misturar na TV."),
       ...ligados.map((a) => linha(a, a === daqui)),
       daqui && versao > daqui.versao && h("div", { class: "avisos" },
         // O ajudante só conta que versão ele é quando olha uma TV: antes da primeira, não dá para saber se é a de agora.

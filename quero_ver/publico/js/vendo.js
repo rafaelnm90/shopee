@@ -5,7 +5,7 @@
  * ele (ajudante.js), e o app só pergunta pelo que ele perdeu.
  */
 
-import { acompanharNaTv, comoVaiOToque, conferirAjudante, naTvAgora, ondeNaTv, pararNaTv, responder, temAjudante, trocarNaTv } from "./ajudante.js";
+import { acompanharNaTv, comoVaiOToque, conferirAjudante, misturarNaTv, naTvAgora, ondeNaTv, pararNaTv, responder, temAjudante, trocarNaTv } from "./ajudante.js";
 import { avisarNoFim, avisosAgora, cancelarAvisos, ligarAvisos } from "./avisos.js";
 import { MAIS_SEGUIDOS, PARTE_VISTA, TEMPO_COMUM, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
 import { ondeDeGraca } from "./filtros.js";
@@ -50,6 +50,12 @@ function guardar(novo) {
 const oTitulo = () => naLista(vendo.t) || vendo.t;
 const deuOTempo = ({ de, ate }, agora) => agora >= de + (ate - de) * PARTE_VISTA;
 
+/** Quanto dura, em ms, o filme ou o `episodio` da série, com os intervalos de onde ele é de graça. */
+export function tempoDe(t, episodio, deGraca) {
+  const minutos = (episodio && temporadaDe(t, episodio.temporada)?.[episodio.episodio - 1]?.minutos) || t.duracao || TEMPO_COMUM[t.tipo];
+  return Math.round(minutos * UM_MINUTO * (deGraca ? COM_INTERVALOS : 1));
+}
+
 /** As horas em que o filme, ou cada episódio a partir de `episodio`, começa e acaba. */
 function partesDe(t, episodio, em, deGraca) {
   const todos = episodio ? episodiosDe(t) : [{}];
@@ -58,8 +64,7 @@ function partesDe(t, episodio, em, deGraca) {
   for (const e of todos.slice(daqui, daqui + MAIS_SEGUIDOS)) {
     const de = partes.at(-1)?.ate ?? em;
     if (de - em >= EMENDADOS) break;
-    const minutos = (e.episodio && temporadaDe(t, e.temporada)?.[e.episodio - 1]?.minutos) || t.duracao || TEMPO_COMUM[t.tipo];
-    partes.push({ ...e, de, ate: de + Math.round(minutos * UM_MINUTO * (deGraca ? COM_INTERVALOS : 1)) });
+    partes.push({ ...e, de, ate: de + tempoDe(t, episodio && e, deGraca) });
   }
   return partes;
 }
@@ -91,6 +96,15 @@ export function foiVerNaTv(titulo, agora = Date.now()) {
   acompanharNaTv(vendo);
 }
 
+/** Ela pediu uma mistura na TV, {topico, fila} (mistura.js), no lugar do que estivesse vendo nela: o de antes, o servidor encerra. */
+export function misturar(mistura, agora = Date.now()) {
+  if (vendo?.comAjudante) {
+    guardar(null);
+    cancelarAvisos();
+  }
+  return misturarNaTv({ em: agora, ...mistura });
+}
+
 /**
  * O app imagina que a pessoa vê o episódio seguinte dela, e ela diz que é outro: a conta passa a ser dele e dos que vêm depois,
  * com o tempo que já passou.
@@ -115,11 +129,11 @@ export function esquecer() {
   cancelarAvisos();
 }
 
-/** O Cancelar da ficha: também do que o ajudante achou sozinho na TV. */
+/** O Cancelar da ficha: também do que o ajudante achou sozinho na TV, e da mistura inteira, que já pode estar noutro título. */
 export function cancelar(t) {
   if (vendo && oTitulo().id === t.id) esquecer();
-  if (naTvAgora()?.id === t.id) pararNaTv(t.id);
-  mudou();
+  const naTv = naTvAgora();
+  if (naTv?.id === t.id) pararNaTv(naTv.mistura ? undefined : t.id);
 }
 
 /** Ao abrir o app e a cada volta a ele, pergunta como vai na TV. */

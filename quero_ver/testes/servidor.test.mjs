@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { arquivosDoApp } from "../ferramentas/empacotar.mjs";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { montar } from "../servidor/index.js";
@@ -14,7 +15,7 @@ const CHAVE = "chave-de-mentira-para-o-teste";
 const servidor = montar(arquivosDoApp());
 let ambiente;
 let perguntas;
-/** O que a API dos links responde no lugar do de sempre: [status, dados], um por pergunta. */
+/** O que a API dos links responde no lugar do de sempre: [status, dados] ou a resposta pronta, um por pergunta. */
 let recusas;
 const fetchDeVerdade = globalThis.fetch;
 
@@ -26,8 +27,8 @@ beforeEach(() => {
     const url = new URL(endereco);
     perguntas.push({ url, opcoes });
     if (url.hostname === "api.movieofthenight.com") {
-      const [status, dados] = recusas.shift() || responderLinks(url, opcoes.headers["x-api-key"]);
-      return new Response(JSON.stringify(dados), { status });
+      const resposta = recusas.shift() || responderLinks(url, opcoes.headers["x-api-key"]);
+      return resposta instanceof Response ? resposta : new Response(JSON.stringify(resposta[1]), { status: resposta[0] });
     }
     const chave = url.searchParams.get("api_key") || opcoes.headers.authorization?.slice(7);
     if (chave !== CHAVE && !chave?.startsWith("eyJ")) return new Response("{}", { status: 401 });
@@ -303,6 +304,45 @@ test("do título que o TMDB não acha no Brasil, a resposta dos links vale 4 dia
   agora = comeco + 5 * dia;
   assert.equal(await vale("onde"), 9);
   assert.equal(perguntas.length, 2, "ele pode ter saído de lá, e o TMDB não vai dizer");
+});
+
+test("os endereços dos episódios de uma série passam direto da API para o celular, que os guarda por uma semana", async () => {
+  const dono = await comLinks();
+  const passe = (await dono("POST", "/api/entrar", { senha: "pipoca doce" })).cookie.split(";")[0];
+  const pedir = (titulo, headers = { cookie: passe }) => servidor.fetch(new Request(`${CASA}/api/links/${titulo}/episodios`, { headers }), ambiente);
+  assert.equal((await pedir("tv/76331", {})).status, 401);
+  assert.equal(perguntas.length, 0);
+
+  // A resposta vem comprimida, e abri-la no servidor gastaria o tempo de processador dele.
+  const comprimida = gzipSync(JSON.stringify(responderLinks(new URL("https://exemplo.invalid/shows/tv%2F76331?series_granularity=episode"), CHAVE_DOS_LINKS)[1]));
+  recusas = [new Response(comprimida, { headers: { "content-encoding": "gzip", "set-cookie": "de=fora" } })];
+  const resposta = await pedir("tv/76331");
+  assert.equal(perguntas[0].url.href, "https://api.movieofthenight.com/v4/shows/tv%2F76331?country=br&series_granularity=episode");
+  assert.equal(perguntas[0].opcoes.headers["x-api-key"], CHAVE_DOS_LINKS);
+  assert.deepEqual(["content-type", "content-encoding", "cache-control", "set-cookie"].map((nome) => resposta.headers.get(nome)), ["application/json; charset=utf-8", "gzip", "private, max-age=604800", null]);
+  const corpo = Buffer.from(await resposta.arrayBuffer());
+  assert.ok(corpo.equals(comprimida), "do jeito que veio");
+  const { seasons } = JSON.parse(gunzipSync(corpo));
+  assert.deepEqual([seasons.length, seasons[1].title, seasons[1].episodes[2].streamingOptions.br[0].videoLink], [4, "Season 2", "https://play.hbomax.com/video/watch/76331203"]);
+
+  assert.deepEqual((await dono("GET", "/api/links/tv/1/episodios")).dados, {}, "a série que ela não conhece");
+  for (const torto of ["movie/900002", "tv/x", "tv/1234567890"]) assert.equal((await pedir(torto)).status, 404, torto);
+  assert.equal(perguntas.length, 2);
+
+  // As recusas são as mesmas dos outros links, com a mesma pausa.
+  recusas = [[429, {}], [429, {}]];
+  assert.deepEqual([await dono("GET", "/api/links/tv/76331/episodios")].map(({ status, dados }) => [status, dados.erro]), [[429, "cota"]]);
+  assert.equal((await dono("GET", "/api/links/tv/70523/episodios")).status, 429);
+  assert.equal((await dono("GET", "/api/links/tv/70523")).status, 429);
+  assert.equal(perguntas.length, 4);
+  assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota");
+});
+
+test("sem a chave dos links, ninguém pergunta pelos episódios", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.deepEqual([await dono("GET", "/api/links/tv/76331/episodios")].map(({ status, dados }) => [status, dados.erro]), [[424, "chave"]]);
+  assert.equal(perguntas.length, 0);
 });
 
 test("com as perguntas do mês acabadas, vale o que já foi achado, e o servidor não insiste", async (t) => {

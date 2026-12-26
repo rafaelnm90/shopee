@@ -734,3 +734,41 @@ test("de que filme cada um é continuação, pelo Claude: num pedido só e sem p
   assert.deepEqual(ficha.sequencia, { antes: [{ id: "claude-rio-2011", titulo: "Rio", ano: 2011 }] });
   assert.equal(tituloDoClaude({ titulo: "Rio 2", tipo: "filme" }).sequencia, null, "sem o campo, ainda não se sabe");
 });
+
+test("o endereço de cada episódio sai do lugar dele na temporada, e só dos streamings em que não se paga à parte", async () => {
+  const lugar = (id, type, link, videoLink) => ({ service: { id }, type, link, ...(videoLink && { videoLink }) });
+  const temporada = (title, quantos, lugares) => ({ title, episodes: Array.from({ length: quantos }, (_, i) => ({ title: "Outro nome", streamingOptions: { br: lugares(i + 1) } })) });
+  const naNetflix = (n) => (i) => [lugar("netflix", "subscription", "https://www.netflix.com/title/1", `https://www.netflix.com/watch/${n}0${i}`)];
+  const perguntadas = [];
+  const enderecos = async (porTemporada, ...seasons) => {
+    const { fonte } = doTmdb({ porEpisodios: async (n) => (perguntadas.push(n), seasons.length ? { seasons } : {}) });
+    const abre = await fonte.enderecosDosEpisodios({ tmdb: 1396, porTemporada });
+    return (temporada, episodio) => abre({ temporada, episodio });
+  };
+  const video = (lugares) => lugares.map((l) => l.video).join();
+
+  const foraDeOrdem = await enderecos([[1, 2], [2, 3]], temporada("Specials", 4, naNetflix(0)), temporada("Season 2", 3, naNetflix(2)), temporada("Season 1", 2, naNetflix(1)));
+  assert.deepEqual(foraDeOrdem(1, 2), [{ s: "netflix", link: "https://www.netflix.com/title/1", video: "https://www.netflix.com/watch/102", deGraca: false }]);
+  assert.deepEqual([video(foraDeOrdem(2, 3)), foraDeOrdem(2, 4), foraDeOrdem(3, 1)], ["https://www.netflix.com/watch/203", [], []]);
+  assert.deepEqual(perguntadas, [1396]);
+
+  // Sem o número no nome, vale o lugar dela, que nem sempre começa na primeira.
+  const comNomes = await enderecos([[2, 2], [3, 2]], temporada("Livro Dois: Terra", 2, naNetflix(2)), temporada("Livro Três: Fogo", 2, naNetflix(3)));
+  assert.deepEqual([video(comNomes(2, 1)), video(comNomes(3, 2)), comNomes(1, 1)], ["https://www.netflix.com/watch/201", "https://www.netflix.com/watch/302", []]);
+
+  // A que conta outra quantidade pode estar repartida de outro jeito. Na última, é só o episódio novo que ainda não chegou.
+  const repartida = await enderecos([[1, 2], [2, 2], [3, 3]], temporada("Season 1", 4, naNetflix(1)), temporada("Season 2", 2, naNetflix(2)), temporada("Season 3", 2, naNetflix(3)));
+  assert.deepEqual([repartida(1, 1), video(repartida(2, 2)), video(repartida(3, 2)), repartida(3, 3)], [[], "https://www.netflix.com/watch/202", "https://www.netflix.com/watch/302", []]);
+
+  const misturados = await enderecos([[1, 1]], temporada("Season 1", 1, () => [
+    lugar("prime", "rent", "https://www.primevideo.com/detail/1"), lugar("prime", "buy", "https://www.primevideo.com/detail/1"), lugar("prime", "addon", "https://www.primevideo.com/detail/2"),
+    lugar("plutotv", "free", "https://pluto.tv/br/shows/x"), lugar("hbo", "subscription", "https://play.hbomax.com/show/x", "https://play.hbomax.com/video/watch/x"),
+    lugar("outro", "subscription", "https://outro.exemplo/x"), lugar("disney", "subscription", "http://www.disneyplus.com/x"), {},
+  ]));
+  assert.deepEqual(misturados(1, 1), [
+    { s: "pluto", link: "https://pluto.tv/br/shows/x", video: null, deGraca: true },
+    { s: "hbomax", link: "https://play.hbomax.com/show/x", video: "https://play.hbomax.com/video/watch/x", deGraca: false },
+  ]);
+  assert.deepEqual((await enderecos([[1, 1]]))(1, 1), [], "a série que a API não conhece");
+  assert.deepEqual((await enderecos(null, temporada("Season 1", 1, naNetflix(1))))(1, 1), [], "a série que o TMDB ainda não repartiu");
+});

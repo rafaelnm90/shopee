@@ -188,8 +188,23 @@ const ORDENS = {
 
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
 const pedirLinks = (titulo, falta, sinal) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(",") }, sinal });
+/** O que a API dos links sabe de cada episódio da série de número `n`: {seasons: [{title, episodes: [{streamingOptions}]}]}. O navegador guarda a resposta por uns dias. */
+const pedirEpisodios = (n, sinal) => pedirAoServidor("GET", `links/tv/${n}/episodios`, { sinal });
 /** A sinopse em português que o servidor já tem ou, com os `artigos`, a que ele escreve. */
 const pedirSinopse = async (titulo, artigos, sinal) => (await pedirAoServidor(artigos ? "POST" : "GET", `sinopses/${titulo}`, { corpo: artigos && { artigos }, sinal })).sinopse;
+
+/**
+ * As temporadas da API dos links pelo número que o TMDB dá a elas: um Map para os episódios de cada uma. Ela não diz número nenhum:
+ * o da temporada vem do nome ("Season 2") ou do lugar dela, e o do episódio é o lugar na lista. A temporada que lá tem outra
+ * quantidade pode estar contada de outro jeito, e fica de fora, menos a última: o episódio novo não chega às duas no mesmo dia.
+ */
+function temporadasDosLinks(seasons, porTemporada) {
+  const comuns = seasons.filter(({ title }) => !/^(specials?|season 0)$/i.test(title));
+  const numeros = comuns.map(({ title }) => Number(String(title).match(/^season (\d+)$/i)?.[1]));
+  const achadas = comuns.map(({ episodes = [] }, i) => [numeros.every(Boolean) ? numeros[i] : porTemporada[i]?.[0], episodes]);
+  const ultima = porTemporada.at(-1)?.[0];
+  return new Map(achadas.filter(([n, episodes]) => n === ultima || porTemporada.some(([outra, quantos]) => outra === n && quantos === episodes.length)));
+}
 
 /** A estreia foi nesta semana, ou há no máximo `limite` dias, contada no relógio da pessoa. */
 function acabouDeEstrear(estreia, limite = DIAS_DA_ESTREIA) {
@@ -225,7 +240,7 @@ async function perguntarAoWikidata(consulta, sinal) {
   return resposta.json();
 }
 
-export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, porSinopse = pedirSinopse, lerArtigo, pausa = esperar, relogio = noCelular } = {}) {
+export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, porEpisodios = pedirEpisodios, porSinopse = pedirSinopse, lerArtigo, pausa = esperar, relogio = noCelular } = {}) {
   let provedores = null;
 
   async function pedir(caminho, params, sinal) {
@@ -491,6 +506,18 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         }
       }));
       return achadas;
+    },
+
+    /**
+     * Onde cada episódio de uma série passa por assinatura ou de graça: uma função que recebe {temporada, episodio} e devolve [{s,
+     * link, video, deGraca}], a página dele em cada streaming e, quando há, o endereço que já o abre tocando (`video`).
+     */
+    async enderecosDosEpisodios(t, { sinal } = {}) {
+      const { seasons = [] } = await porEpisodios(t.tmdb, sinal);
+      const temporadas = temporadasDosLinks(seasons, t.porTemporada || []);
+      return ({ temporada, episodio }) => (temporadas.get(temporada)?.[episodio - 1]?.streamingOptions?.br || [])
+        .filter(({ service, type, link }) => NOS_LINKS[service?.id] && ["subscription", "free"].includes(type) && /^https:/.test(link))
+        .map(({ service, type, link, videoLink }) => ({ s: NOS_LINKS[service.id], link, video: videoLink || null, deGraca: type === "free" }));
     },
 
     /** O catálogo de um ou mais serviços. `tipo`: "tudo", "filme" ou "serie"; `ordem`: "alta", "nota" ou "novos". */

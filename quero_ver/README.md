@@ -134,6 +134,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   entra em quantos ele quiser, e só entra quando ele põe. O app só ajuda a escolher: na hora de pôr, mostra primeiro o que parece ser
   dele, pelo nome do tópico e pelos gêneros, e, na página do tópico, diz quando chega na lista outro que parece ser de lá. Cada tópico
   tem o próprio Sortear.
+- 26/12/2026: "e aí eu gostaria de ver tudo misturado, ou seja ele sorteia um, acabou o episódio ele sorteia outro, e por aí em
+  diante, porém invés de eu ficar colocando [manualmente] o episódio pra tocar ele faz sozinho, teria como?" Por isso cada tópico tem
+  o Misturar na TV: o app sorteia uma fila com os próximos episódios das séries dele, cada uma de onde ele parou, e, quando um acaba, o
+  ajudante abre o seguinte na TV. Só a Google TV deixa o celular abrir um episódio nela. A TV nunca é tomada dele: se ele puser
+  outra coisa no meio, a mistura acaba; se sair do episódio, ela espera, com o Continuar no aviso; e, com 4 horas sem nenhum
+  toque, pergunta se ele ainda está vendo. O episódio que ele pula não conta como visto.
 
 ## Onde fica cada coisa
 
@@ -147,6 +153,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
 - `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: o que a pessoa foi ver, o que responder
   a cada olhada e os avisos que ele mostra.
+- `servidor/mistura.js`: a mistura de episódios na TV: a fila que o app sorteou, a hora de abrir o seguinte e o que fazer quando a
+  pessoa sai no meio. O `vendo.js`, que ela e o ajudante dividem, guarda e encerra o que está sendo visto.
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
   guardado no banco, em `tv-contou` e `tv-cru`, nos `segredos`, para aprender como cada aplicativo dela fala); quanto do que a
   pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
@@ -177,6 +185,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
   - `vendo.js`, `pergunta.js` e `o_que_viu.js`: o que a pessoa foi ver e a que horas acaba; a pergunta de quando ela volta, e a do
     que passou na TV; e a lista onde ela conta o que viu num streaming que ficou aberto.
+  - `mistura.js` e `mistura_na_tela.js`: que séries de um tópico a TV pode passar uma atrás da outra, por que as outras ficam de
+    fora, e o sorteio da fila, com o endereço de cada episódio.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
   - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV, mostrar como vai e levar as respostas dela.
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.

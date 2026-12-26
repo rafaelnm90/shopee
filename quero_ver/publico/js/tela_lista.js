@@ -12,7 +12,7 @@ import { andamento } from "./episodios.js";
 import { ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
 import { lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
-import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, respostasDaTv } from "./pecas.js";
+import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, recadoDaTv, recadoVivo } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
 import { criarTrilhoDeTopicos } from "./topicos_na_tela.js";
@@ -20,31 +20,11 @@ import { perguntarPeloCelular, responderDaTv } from "./vendo.js";
 
 const NA_PRATELEIRA = 24;
 
-/** Um recado do alto da lista, que só se refaz quando muda: o botão em que a pessoa está tocando não some do lugar. */
-function recadoVivo(partes) {
-  const el = h("div", { class: "novidades", hidden: true });
-  let dito = "";
-  return {
-    el,
-    mostrar(oQue) {
-      const agora = JSON.stringify(oQue);
-      if (agora === dito) return;
-      dito = agora;
-      el.hidden = !oQue;
-      el.replaceChildren(...(oQue ? partes(oQue).filter(Boolean) : []));
-    },
-  };
-}
-
 /** `aoVerTudo` abre a estante no que a pessoa quer ver ("quero") ou no que já viu ("visto") e, com um tópico, só no que é dele. */
 export function criarTelaLista({ aoVerTudo }) {
   const topo = letreiro();
   topo.el.classList.add("da-casa");
-  /** O que o ajudante está acompanhando, para a pessoa ver que ele está contando, ou dizer se é ela. */
-  const naTv = recadoVivo(({ id, titulo, episodio, texto, duvida }) => [
-    h("p", null, "Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" ")), `. ${texto}`),
-    duvida && respostasDaTv(duvida),
-  ]);
+  const naTv = recadoDaTv();
   /** O que falta ela dizer: o que viu enquanto um streaming ficou aberto na TV. */
   const faltaDizer = recadoVivo((lugar) => [
     h("p", null, lugar.texto, " O que você viu?"),

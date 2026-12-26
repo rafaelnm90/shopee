@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { abrirCasa } from "./casa.mjs";
 import { SENHA, abrirCelular, chromium, daVez, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
+import { CHAVE_DOS_LINKS } from "./tmdb_de_mentira.mjs";
 
 const UM_MINUTO = 60_000;
 const NO_INICIO = { ligada: true, app: "com.google.android.apps.tv.launcherx" };
 const NA_HBO = { ligada: true, app: "com.wbd.stream" };
 const NA_NETFLIX = { ligada: true, app: "com.netflix.ninja" };
 const DESLIGADA = { ligada: false };
+const A_LG = { ...NO_INICIO, tv: "LG do quarto", tipo: "lg" };
 /** A TV que diz o nome e o ponto do que passa na HBO Max, um atrás do outro, cada um com `duracao` minutos. */
 const passando = (titulo, duracao, desde = 0) => (m) => ({ ...NA_HBO, tocando: true, titulo, posicao: (desde + (m % duracao) + 1) * UM_MINUTO, duracao: duracao * UM_MINUTO });
 
@@ -74,9 +76,11 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     ({ passe } = await pedir("ligar", { convite, nome }));
     /** O toque num botão do aviso que ele mostrou. */
     const tocar = (acao) => pedir("tocou", { acao });
-    /** Olha a TV de minuto em minuto, do minuto `de` ao `ate` depois da hora `desde`, e conta tudo de uma vez. */
-    const olhar = (desde, de, ate, tv, sessao = desde) =>
-      pedir("olhou", { versao: 1, sessao, tv: "da sala", tipo: "google", olhadas: Array.from({ length: ate - de + 1 }, (_, i) => ({ em: desde + (de + i) * UM_MINUTO, ...(typeof tv === "function" ? tv(de + i) : tv) })) });
+    /** Olha a TV, ou uma lista delas, de minuto em minuto, do minuto `de` ao `ate` depois da hora `desde`, e conta tudo de uma vez. */
+    const olhar = (desde, de, ate, tv, sessao = desde) => {
+      const noMinuto = (m) => [typeof tv === "function" ? tv(m) : tv].flat().map((uma) => ({ em: desde + m * UM_MINUTO, ...uma }));
+      return pedir("olhou", { versao: 1, sessao, tv: "da sala", tipo: "google", olhadas: Array.from({ length: ate - de + 1 }, (_, i) => noMinuto(de + i)).flat() });
+    };
     /** O que passou na TV por `minutos`, desde a hora `desde`, contado aos poucos, como o ajudante de verdade; depois, ela foi desligada. */
     const passou = async (desde, minutos, tv, passo = 5) => {
       for (let m = 0; m <= minutos; m += passo) await olhar(desde, m, m, tv, null);
@@ -571,6 +575,273 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao(/^Dark/, escolha).click();
     // Entre uma olhada e outra passam 15 minutos: as duas horas que o celular viu podem ser quase duas e meia.
     assert.equal(await escolha.getByRole("combobox", { name: "Dark: até qual" }).locator("option:checked").textContent(), "T1 E4");
+  }));
+
+  /** Põe os títulos na lista e num tópico, e fica na tela inicial. */
+  async function comTopico(c, topico, ...titulos) {
+    const { pagina, botao } = c;
+    await porNaLista(c, ...titulos);
+    await botao("Novo tópico").click();
+    await botao(topico).click();
+    const linhas = pagina.getByRole("dialog", { name: /^Pôr em / });
+    for (const titulo of titulos) await botao(new RegExp(`^${titulo}`), linhas).click();
+    await botao("Pronto").click();
+    await tudoSalvo(pagina);
+  }
+  const comLinks = async (pagina) => {
+    await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
+    await pagina.reload();
+  };
+  /** As linhas de uma das listas da tela da mistura: o título e o que ela diz dele. */
+  const linhasDe = (pagina, lista) => pagina.getByRole("dialog", { name: "Misturar na TV" }).getByRole("list", { name: lista }).getByRole("listitem").allInnerTexts().then((linhas) => linhas.map((l) => l.replace(/\s+/g, " ").trim()));
+
+  test("a mistura diz o que falta para a TV, quem entra e por que as outras ficam de fora", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    const tela = pagina.getByRole("dialog", { name: "Misturar na TV" });
+    const comecar = botao("Começar na TV", tela);
+    await comTopico(c, "Sitcom", "Robô Selvagem", "Dan Da Dan", "O Urso", "Succession", "Dark");
+    await botao("Sitcom 5").click();
+    await botao("Misturar na TV").click();
+    // Sem a chave dos links, ninguém sabe o endereço dos episódios.
+    await tela.getByText("Nenhuma série deste tópico pode passar agora.").waitFor();
+    assert.deepEqual(await linhasDe(pagina, "Ficam de fora"), [
+      "Dark Falta a chave dos links diretos, que é quem diz o endereço dos episódios.", "Succession Falta a chave dos links diretos, que é quem diz o endereço dos episódios.",
+      "O Urso Está no Disney+, que você não acendeu nos seus streamings.", "Dan Da Dan Falta a chave dos links diretos, que é quem diz o endereço dos episódios.",
+    ]);
+    await c.fiscalizar("a mistura sem ninguém");
+    await botao("Voltar", tela).click();
+    await tela.waitFor({ state: "hidden" });
+
+    await botao("Voltar").click();
+    await comLinks(pagina);
+    await botao("Sitcom 5").click();
+    await botao("Misturar na TV").click();
+    await tela.getByText("Quem abre os episódios na TV é o ajudante, um aplicativo pequeno para o celular, e ele ainda não está ligado.").waitFor();
+    await tela.getByText("Não achei T1 E1 nos seus streamings.").waitFor();
+    assert.deepEqual(await linhasDe(pagina, "Entram na mistura"), ["Dark A partir do T1 E1 · Netflix", "Succession A partir do T1 E1 · HBO Max"]);
+    assert.deepEqual(await linhasDe(pagina, "Ficam de fora"), ["O Urso Está no Disney+, que você não acendeu nos seus streamings.", "Dan Da Dan Não achei T1 E1 nos seus streamings."]);
+    await tela.getByText("1 filme: a mistura é só de episódios.").waitFor();
+    await elo("Abrir os ajustes", tela).waitFor();
+    assert.equal(await comecar.isEnabled(), false, "sem o ajudante, ninguém abre nada na TV");
+    await c.fiscalizar("a mistura sem o ajudante");
+    const perguntadas = casa.mundo.pedidos.filter((p) => p.includes("series_granularity=episode")).map((p) => p.match(/tv%2F(\d+)/i)[1]);
+    assert.deepEqual(perguntadas.sort(), ["240411", "70523", "76331"], "a cota não se gasta com o que não pode entrar");
+
+    await elo("Ligar o ajudante", tela).click();
+    await botao("Ligar o ajudante").click();
+    const ajudante = await ajudanteDeMentira(casa, (await c.chamada()).dados.convite);
+    await ajudante.olhar(Date.now(), 0, 0, A_LG, null);
+    await voltarDepoisDe(pagina, 0);
+    await pagina.getByText("Xiaomi 14T (este celular)").waitFor();
+    await botao("Voltar").click();
+    await botao("Misturar na TV").click();
+    await tela.getByText("Só a TV com Google TV deixa o celular abrir um episódio nela, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra o ajudante e toque em Pôr outra TV.").waitFor();
+    await tela.getByText("Não achei T1 E1 nos seus streamings.").waitFor();
+    assert.equal(await comecar.isEnabled(), false);
+    await c.fiscalizar("a mistura com o ajudante de outra TV");
+    await botao("Abrir o ajudante", tela).click();
+    assert.equal((await c.chamada()).onde, "ligar");
+
+    // Ela põe a Google TV no ajudante e volta: a tela que estava aberta já deixa começar.
+    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    await voltarDepoisDe(pagina, 0);
+    await tela.getByText("Só a TV com Google TV").waitFor({ state: "hidden" });
+    assert.equal(await comecar.isEnabled(), true);
+    await botao(/^Dark/, tela).click();
+    await botao(/^Succession/, tela).click();
+    assert.equal(await comecar.isEnabled(), false, "sem nenhuma acesa, não há o que sortear");
+    await botao(/^Succession/, tela).click();
+    await c.fiscalizar("a mistura pronta para começar");
+    const [pedido] = await Promise.all([pagina.waitForRequest("**/api/mistura"), comecar.click()]);
+    const { topico, fila } = pedido.postDataJSON();
+    assert.deepEqual([topico, new Set(fila.map((e) => e.id)), fila[1].nome, fila[1].video], ["Sitcom", new Set(["serie-76331"]), "Succession T1 E2", "https://play.hbomax.com/video/watch/76331102"]);
+    await tela.waitFor({ state: "hidden" });
+    await pagina.locator(".estante").getByText("Mistura de Sitcom: 1 de").waitFor();
+  }, { tela: [360, 640] }));
+
+  test("a mistura passa sozinha de um episódio ao outro na TV, e pelo app a pessoa pula, volta a ele e para", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    const naEstante = pagina.locator(".estante .novidades");
+    const diz = (frase) => naEstante.getByText(frase).waitFor();
+    await comTopico(c, "Sitcom", "Dark", "Succession");
+    await comLinks(pagina);
+    const ajudante = await ligar(c, casa);
+    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    // A TV conta horas que já passaram, para o servidor, que segue o relógio de verdade.
+    await voltarDepoisDe(pagina, -120);
+    // O sorteio tira sempre a primeira que pode sair: a Succession, a última a entrar na lista, e depois uma e outra.
+    await pagina.evaluate(() => (Math.random = () => 0));
+    await botao("Sitcom 2").click();
+    await botao("Misturar na TV").click();
+    await botao("Começar na TV").click();
+    const { onde, dados } = await c.chamada();
+    const em = Number(dados.em);
+    assert.equal(onde, "acompanhar");
+    await diz("Na TV: Succession T1 E1. Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.");
+    await diz("Mistura de Sitcom: 1 de ");
+    assert.equal(await botao("Misturar na TV").count(), 0, "com ela na TV, no lugar do botão fica como vai");
+    await c.fiscalizar("a página do tópico, com a mistura começando");
+
+    /** O que o ajudante recebe, a cada olhada, para abrir na TV. */
+    const abriu = async (minuto, tv, sessao = em) => (await ajudante.olhar(em, minuto, minuto, tv, sessao)).abrirNaTv?.link ?? null;
+    assert.equal(await abriu(0, NO_INICIO), "https://play.hbomax.com/video/watch/76331101");
+    await voltarDepoisDe(pagina, 0);
+    await diz("Na TV: Succession T1 E1. Abrindo na HBO Max.");
+    const succession = (posicao) => ({ ...NA_HBO, tocando: true, titulo: "Succession", posicao: posicao * UM_MINUTO, duracao: 60 * UM_MINUTO });
+    assert.equal(await abriu(1, succession(1)), null);
+    assert.equal(await abriu(30, succession(30)), null);
+    await voltarDepoisDe(pagina, 30);
+    await diz(/^Na TV: Succession T1 E1\. \d+ min de .*\. Depois: Dark T1 E1\.$/);
+
+    // Acabou: o seguinte abre sem ninguém tocar em nada, e o que passou já está visto na lista.
+    const dark = (posicao) => ({ ...NA_NETFLIX, tocando: true, titulo: "Dark", posicao: posicao * UM_MINUTO, duracao: 50 * UM_MINUTO });
+    assert.equal(await abriu(60, succession(59.99)), "https://www.netflix.com/watch/70523101");
+    assert.equal(await abriu(62, dark(0.5)), null);
+    await voltarDepoisDe(pagina, 32);
+    await diz("Na TV: Dark T1 E1. Começou agora. Depois: Succession T1 E2.");
+    await diz("Mistura de Sitcom: 2 de ");
+    await c.fiscalizar("a página do tópico, com a mistura na TV");
+
+    // O recado que não mudou não se refaz: o botão não some debaixo do dedo.
+    await botao("Pular", naEstante).evaluate((el) => (el.id = "o-mesmo"));
+    await Promise.all([pagina.waitForResponse("**/api/ajudante*"), voltarDepoisDe(pagina, 0)]);
+    await pagina.waitForTimeout(100);
+    assert.equal(await botao("Pular", naEstante).getAttribute("id"), "o-mesmo");
+    // Pular abre o seguinte na hora, e dois toques não pulam dois.
+    await botao("Pular", naEstante).dblclick();
+    const pulou = Number((await c.chamada()).dados.em);
+    await diz("Na TV: Succession T1 E2. Abrindo na HBO Max.");
+    assert.equal((await ajudante.olhar(pulou, 0, 0, dark(2))).abrirNaTv.link, "https://play.hbomax.com/video/watch/76331102");
+    await ajudante.olhar(pulou, 1, 1, succession(1));
+    await ajudante.olhar(pulou, 10, 10, succession(10));
+    // A pessoa foi ver outra coisa: a mistura espera ela, sem tomar a TV.
+    for (const m of [12, 15]) assert.equal((await ajudante.olhar(pulou, m, m, NO_INICIO)).abrirNaTv, null);
+    await voltarDepoisDe(pagina, 15);
+    await diz(/^Na TV: Succession T1 E2\. Parei em 1\d min, porque a TV saiu do episódio\. Toque em Continuar para voltar a ele\.$/);
+    await botao("Continuar", naEstante).click();
+    const continuou = Number((await c.chamada()).dados.em);
+    await botao("Pular", naEstante).waitFor();
+    assert.equal((await ajudante.olhar(continuou, 0, 0, NO_INICIO)).abrirNaTv.link, "https://play.hbomax.com/video/watch/76331102");
+    await ajudante.olhar(continuou, 1, 1, succession(11));
+
+    // A inicial e a ficha dizem o mesmo, e de qualquer uma se para tudo.
+    await voltarDepoisDe(pagina, 1);
+    await diz(/^Na TV: Succession T1 E2\. 1\d min de /);
+    await botao("Voltar").click();
+    const naInicial = pagina.getByRole("region", { name: "Minha lista" }).locator(".novidades");
+    await naInicial.getByText(/^Mistura de Sitcom: 3 de \d+\.$/).waitFor();
+    await c.fiscalizar("a tela inicial com a mistura na TV");
+    await elo("Succession T1 E2", naInicial).click();
+    await daVez(pagina, "Você viu 1 de ");
+    await c.fiscalizar("a ficha com a mistura na TV");
+    // O app ainda não soube que a TV já passou ao seguinte: para do mesmo jeito.
+    assert.equal((await ajudante.olhar(continuou, 2, 2, succession(60))).abrirNaTv.link, "https://www.netflix.com/watch/70523102");
+    await Promise.all([pagina.waitForResponse("**/api/vendo"), botao("Parar a mistura").click()]);
+    await botao("Vou ver na TV").waitFor();
+    assert.equal((await ajudante.olhar(continuou, 4, 4, dark(1))).fixo, null);
+    await botao("Voltar").click();
+    await naInicial.getByText("Na TV:").waitFor({ state: "hidden" });
+    await botao("Sitcom 2").click();
+    await botao("Misturar na TV").waitFor();
+  }));
+
+  /** Segura na rede o que o app pedir ao caminho, até a função devolvida ser chamada. */
+  async function segurar(pagina, caminho) {
+    let soltar;
+    const solto = new Promise((pronto) => (soltar = pronto));
+    await pagina.route(caminho, async (rota) => (await solto, rota.continue()));
+    return async () => {
+      const resposta = pagina.waitForResponse(caminho);
+      soltar();
+      await resposta;
+      await pagina.unroute(caminho);
+    };
+  }
+
+  test("a mistura que não chegou ao servidor avisa e não fica na tela; o Parar encerra a que começou, também com a TV já no seguinte", () => noCelular(async (c, casa) => {
+    const { pagina, botao } = c;
+    const naEstante = pagina.locator(".estante .novidades");
+    const comecar = botao("Começar na TV");
+    await comTopico(c, "Sitcom", "Dark", "Succession");
+    await comLinks(pagina);
+    const ajudante = await ligar(c, casa);
+    // Ele olha duas TVs, e basta uma que abra o episódio.
+    await ajudante.olhar(Date.now(), 0, 0, [A_LG, NO_INICIO], null);
+    await voltarDepoisDe(pagina, -120);
+    await pagina.evaluate(() => (Math.random = () => 0));
+    await botao("Sitcom 2").click();
+    await botao("Misturar na TV").click();
+    await pagina.getByText("A partir do T1 E1 · Netflix").waitFor();
+    await pagina.getByText("A partir do T1 E1 · HBO Max").waitFor();
+    casa.mundo.fora = true;
+    await comecar.click();
+    await pagina.getByText("Sem internet").first().waitFor();
+    await naEstante.getByText("Na TV:").waitFor({ state: "hidden" });
+    await c.chamada();
+    casa.mundo.fora = false;
+
+    await botao("Misturar na TV").click();
+    const chegar = await segurar(pagina, "**/api/mistura");
+    await comecar.click();
+    await naEstante.getByText("Na TV: Succession T1 E1. Chamando o ajudante…").waitFor();
+    assert.ok(await botao("Pular", naEstante).isDisabled(), "ainda não há o que pular");
+    const em = Number((await c.chamada()).dados.em);
+    await chegar();
+    await naEstante.getByText("Se ele estiver em outro celular, leva até 15 minutos.").waitFor();
+    assert.ok(await botao("Pular", naEstante).isEnabled());
+
+    // O app ainda não soube que a TV já passou ao Dark, e a pessoa para tudo.
+    await ajudante.olhar(em, 0, 0, NO_INICIO);
+    const noFim = { ...NA_HBO, tocando: true, titulo: "Succession", posicao: 60 * UM_MINUTO, duracao: 60 * UM_MINUTO };
+    assert.equal((await ajudante.olhar(em, 1, 1, noFim)).abrirNaTv.link, "https://www.netflix.com/watch/70523101");
+    assert.equal((await ajudante.olhar(em, 3, 3, NA_NETFLIX)).fixo.titulo, "Dark T1 E1 na TV");
+    const parar = await segurar(pagina, "**/api/vendo");
+    await botao("Parar", naEstante).click();
+    await naEstante.getByText("Na TV:").waitFor({ state: "hidden" });
+    await botao("Misturar na TV").waitFor();
+    await parar();
+    assert.equal((await ajudante.olhar(em, 4, 4, NA_NETFLIX)).fixo, null);
+  }));
+
+  test("a mistura é só de séries por ver, e toma o lugar do que a pessoa via", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    const estante = pagina.locator(".estante");
+    const ficha = pagina.locator("#ficha");
+    await comTopico(c, "Sitcom", "Duna", "Robô Selvagem");
+    await comLinks(pagina);
+    const ajudante = await ligar(c, casa);
+    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    await botao("Sitcom 2").click();
+    await botao("Pôr títulos").waitFor();
+    assert.equal(await botao("Misturar na TV").count(), 0, "nos filmes, não há episódio atrás do outro");
+    await elo(/^Duna,/, estante).click();
+    await botao("Já vi", ficha).click();
+    await botao("Voltar", ficha).click();
+    await botao("Voltar", estante).click();
+    await porNaLista(c, "Dark");
+    await botao("Sitcom 2").click();
+    await botao("Pôr títulos").click();
+    await botao(/^Dark/, pagina.getByRole("dialog")).click();
+    await botao("Pronto").click();
+
+    // O que está na TV sem ser desta mistura não tira o botão dela, nem aparece aqui.
+    await elo(/^Dark,/, estante).click();
+    await botao("Vou ver na TV", ficha).click();
+    await c.chamada();
+    await ficha.getByText("Chamando o ajudante. ").waitFor();
+    await botao("Voltar", ficha).click();
+    await botao("Misturar na TV").click();
+    assert.equal(await estante.getByText("Na TV:").count(), 0);
+    await pagina.getByText("A partir do T1 E1 · Netflix").waitFor();
+    await pagina.getByText("1 filme: a mistura é só de episódios.").waitFor();
+    assert.deepEqual(await linhasDe(pagina, "Ficam de fora"), []);
+    await c.fiscalizar("a mistura com um filme no tópico");
+    await botao("Começar na TV").click();
+    await estante.getByText("Mistura de Sitcom: 1 de").waitFor();
+    // Passou a hora do fim do que ela via, e ninguém pergunta por ele.
+    await Promise.all([pagina.waitForResponse("**/api/ajudante*"), voltarDepoisDe(pagina, 60)]);
+    await pagina.waitForTimeout(300);
+    assert.ok(await pagina.locator("#pergunta").isHidden());
   }));
 
   test("sem o aplicativo no servidor, nada aparece; fora do Android, diz que ele não serve", async () => {

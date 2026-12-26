@@ -32,8 +32,11 @@ const APLICATIVOS = {
   "com.amazon.firetv.youtube": "youtube",
   "com.google.android.videos": "google",
 };
+export const conhece = (s) => Object.values(APLICATIVOS).includes(s);
 
-/** O que a TV mostra sem ser streaming: a tela inicial, o protetor de tela, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
+/** A tela a que a TV volta quando o aplicativo se fecha: a inicial ou a de descanso. */
+const TELA_INICIAL = /launcher|dream|backdrop|screensaver/i;
+/** O que ela mostra sem ser streaming: essas duas, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
 const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|venezia|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify|^com\.webos\.app\./i;
 
 export const texto = (v, limite) => (typeof v === "string" ? v.slice(0, limite) : "");
@@ -76,6 +79,9 @@ export function ehEste(t, { titulo, mais }) {
 }
 
 export const servicoDa = ({ app, nome }) => APLICATIVOS[app] || servicoPeloNome(nome)?.s || null;
+export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIAL.test(app);
+/** As TVs que abrem um episódio quando o ajudante manda. */
+export const abreSozinha = ({ tipo }) => tipo === "google";
 export const mostrando = ({ ligada, tocando, app, nome }) => ligada !== false && tocando !== false && Boolean(app || nome) && !NAO_E_STREAMING.test(app);
 
 const SEM_TV = {

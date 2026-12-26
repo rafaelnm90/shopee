@@ -16,7 +16,7 @@ export const APP = "https://app.exemplo.invalid";
 /** Oito da noite de Brasília. */
 export const OITO = Date.parse("2026-12-25T20:00:00-03:00");
 /** Tantos minutos depois das oito, em milissegundos. */
-export const as = (minuto) => OITO + minuto * UM_MINUTO;
+export const as = (minuto) => Math.round(OITO + minuto * UM_MINUTO);
 
 export const HBO = { s: "hbomax", nome: "HBO Max" };
 export const NETFLIX = { s: "netflix", nome: "Netflix" };
@@ -111,4 +111,4 @@ export async function tocar(minuto, acao) {
 export const acaoDe = ({ botoes }, rotulo) => botoes.find(([nome]) => nome === rotulo)[1];
 
 /** O que a TV conta quando sabe o que está tocando, no ponto `minuto` de um vídeo de `total` minutos. */
-export const tocando = (tv, titulo, minuto, total, resto = {}) => ({ ...tv, tocando: true, titulo, posicao: minuto * UM_MINUTO, duracao: total * UM_MINUTO, ...resto });
+export const tocando = (tv, titulo, minuto, total, resto = {}) => ({ ...tv, tocando: true, titulo, posicao: Math.round(minuto * UM_MINUTO), duracao: total * UM_MINUTO, ...resto });

@@ -4,7 +4,7 @@
  */
 
 import { PARTE_VISTA, episodiosDe, mesmoEpisodio } from "../publico/js/episodios.js";
-import { ehEste, episodioDa, mostrando, servicoDa } from "./tv.js";
+import { abreSozinha, ehEste, episodioDa, mostrando, naTelaInicial, servicoDa } from "./tv.js";
 
 export const UM_MINUTO = 60_000;
 /** Até quanto o tempo entre duas olhadas na TV conta. Quando ela não respondeu no meio, pode ter sido desligada e ligada de novo. */
@@ -21,6 +21,13 @@ const EMENDADO = 0.95;
 export const SEM_SINAL = 4 * 60 * UM_MINUTO;
 /** De quantos em quantos episódios a fila cresce. */
 const SEGUIDOS = 5;
+/** Na mistura, a TV que não diz o ponto passa ao seguinte só este tanto depois do fim: mostrar os créditos é melhor do que cortar o final. */
+const FOLGA_DA_MISTURA = UM_MINUTO;
+/** Daqui em diante, de 0 a 1, do episódio só faltam os créditos: a TV que sai dele sozinha chegou ao fim. */
+export const CREDITOS = 0.9;
+/** O episódio acabou quando falta isto para o fim: em milésimos de segundo ou, com a TV parada, de 0 a 1. */
+const NO_FIM = 5000;
+const PAROU_NO_FIM = 0.03;
 
 /**
  * O que passa na TV sem ninguém ter dito que é a pessoa quem vê. O `porque` diz de onde veio: a TV conta o "nome" do título, só
@@ -56,7 +63,8 @@ function noLugar(vendo, olhada) {
 
 /**
  * Das TVs olhadas na mesma hora, a que vale para o que a pessoa foi ver: uma em que ele está com certeza, de preferência
- * tocando e a mesma de antes. Se não está em nenhuma, a que mais tem a dizer; no empate, a primeira da lista do celular.
+ * tocando e a mesma de antes. Se não está em nenhuma, a que mais tem a dizer; no empate, a primeira da lista do celular. A
+ * mistura só passa numa que abre o episódio sozinha: começa numa em que ninguém esteja vendo nada e segue nela até o fim.
  */
 export function tvDaVez(vendo, rodada) {
   const pontos = (olhada) => {
@@ -64,24 +72,25 @@ export function tvDaVez(vendo, rodada) {
     const aDeAntes = Boolean(vendo) && vendo.tv === olhada.tv;
     // A de antes que não respondeu agora não diz que a pessoa saiu dali (passar).
     const calada = aDeAntes && vendo.certo && Boolean(olhada.erro);
-    return [nele && certeza(vendo, olhada), calada, nele && olhada.tocando !== false, nele && aDeAntes, nele && ehEste(vendo.t, olhada),
+    const abre = Boolean(vendo?.mistura) && abreSozinha(olhada);
+    return [abre, abre && (vendo.tv ? aDeAntes : olhada.tocando !== true), nele && certeza(vendo, olhada), calada, nele && olhada.tocando !== false, nele && aDeAntes, nele && ehEste(vendo.t, olhada),
       mostrando(olhada), olhada.ligada === true, !olhada.erro, olhada.erro !== "outro-wifi"].map(Number).join("");
   };
   return rodada.reduce((melhor, olhada) => (pontos(olhada) > pontos(melhor) ? olhada : melhor));
 }
 
 /** O filme, ou este episódio e os seguintes, cada um com o mesmo tempo. */
-export function partesDaqui(t, primeiro, ms) {
+export function partesDaqui(t, primeiro, ms, quantas = SEGUIDOS) {
   if (!primeiro) return [{ ms }];
   const todos = episodiosDe(t);
   const daqui = todos.findIndex((e) => mesmoEpisodio(e, primeiro));
-  return todos.slice(daqui, daqui + SEGUIDOS).map((e) => ({ ...e, ms }));
+  return todos.slice(daqui, daqui + quantas).map((e) => ({ ...e, ms }));
 }
 
 const irPara = (vendo, parte, visto = 0) => Object.assign(vendo, { parte, visto, marcada: false });
 
 /** Quanto tempo leva a parte da vez. O ponto que a TV diz já conta o que o streaming pulou. */
-const tempoDa = ({ partes, parte, posicao }) => partes[parte].ms * (parte && !posicao ? EMENDADO : 1);
+const tempoDa = ({ partes, parte, posicao, mistura }) => partes[parte].ms * (parte && !posicao ? EMENDADO : 1) + (mistura && !posicao ? FOLGA_DA_MISTURA : 0);
 
 /** Se da parte da vez falta só o fim, que muita gente não vê: os créditos. */
 const quaseToda = (vendo) => Boolean(vendo.partes[vendo.parte]) && vendo.visto >= tempoDa(vendo) * PARTE_VISTA;
@@ -103,10 +112,10 @@ function fecharAsQueAcabaram(vendo) {
   return vistas;
 }
 
-/** A série segue enquanto a pessoa emendar os episódios: a fila tem sempre um a mais que o da vez, até acabarem todos. */
+/** A série segue enquanto a pessoa emendar os episódios: a fila tem sempre um a mais que o da vez, até acabarem todos. Na mistura, o seguinte é de outra. */
 function porAsSeguintes(vendo) {
   const ultima = vendo.partes.at(-1);
-  if (ultima.episodio && vendo.parte >= vendo.partes.length - 1) vendo.partes.push(...partesDaqui(vendo.t, ultima, ultima.ms).slice(1));
+  if (!vendo.mistura && ultima.episodio && vendo.parte >= vendo.partes.length - 1) vendo.partes.push(...partesDaqui(vendo.t, ultima, ultima.ms).slice(1));
 }
 
 /** Quanto da parte da vez já passou, de 0 a 1, pelo ponto que a TV diz. Null é que ela não disse, ou que o ponto é de outra coisa, como um anúncio. A Fire TV não diz de quanto, e vale o tempo do título. */
@@ -142,7 +151,7 @@ function mudarDeParte(vendo, olhada, voltou) {
   if (na ? mesmoEpisodio(na, vendo.partes[vendo.parte]) : !acabou) return [];
   const vistas = fechar(vendo);
   const lugar = na ? vendo.partes.findIndex((p) => mesmoEpisodio(p, na)) : vendo.parte + 1;
-  if (lugar < 0) vendo.partes = partesDaqui(vendo.t, na, vendo.partes[0].ms);
+  if (lugar < 0) vendo.partes = partesDaqui(vendo.t, na, vendo.partes[0].ms, vendo.mistura ? 1 : SEGUIDOS);
   irPara(vendo, Math.max(0, lugar));
   return vistas;
 }
@@ -209,4 +218,27 @@ export function passar(vendo, olhada) {
   const comecouOutro = vendo.parte > daVez && Boolean(vendo.partes[vendo.parte]);
   if (comecouOutro && !vendo.duvida && !vendo.peloNome && !vendo.posicao && olhada.em - vendo.sinal > SEM_SINAL) vendo.duvida = novaDuvida("tempo", olhada.em);
   return vistas;
+}
+
+/** Se do episódio da vez só faltam os créditos. */
+export const nosCreditos = ({ partes, parte, visto }) => Boolean(partes[parte]) && visto >= partes[parte].ms * CREDITOS;
+
+/**
+ * Como o episódio da mistura acabou nesta olhada, depois de ela passar: "ali", quando a TV chegou ao fim dele e já pode abrir o
+ * seguinte; "fora", quando ele valeu, mas a pessoa saiu antes; null é que não acabou. Sem dizer o fim, a TV mostra que chegou a ele
+ * quando, nos créditos, volta sozinha à tela inicial ou começa outro título no mesmo streaming. `vistas` são as partes que
+ * acabaram.
+ */
+export function comoAcabou(vendo, vistas, olhada) {
+  if (!vendo.certoEm) return null;
+  const naInicial = naTelaInicial(olhada);
+  const noStreaming = olhada.ligada !== false && servicoDa(olhada) === vendo.aberto;
+  const ali = (vendo.certo || naInicial || noStreaming) && !saiu(vendo, olhada.em);
+  const parada = olhada.tocando === false && !naInicial;
+  const parte = vendo.partes[vendo.parte];
+  const ponto = ali ? pontoDa(vendo, olhada) : null;
+  const chegou = ponto !== null && ((1 - ponto) * (olhada.duracao || parte.ms) <= NO_FIM || (parada && 1 - ponto <= PAROU_NO_FIM));
+  const passouAdiante = ali && !vendo.certo && !parada && nosCreditos(vendo);
+  if (!vistas.length && !chegou && !passouAdiante) return null;
+  return ali ? "ali" : "fora";
 }

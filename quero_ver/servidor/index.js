@@ -10,8 +10,8 @@
  *   (GET /api/links/..., PUT /api/links/chave);
  * - escreve em português a sinopse que o TMDB só tem em inglês (GET e POST /api/sinopses/...; sinopses.js);
  * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
- * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js), e guarda o que passou
- *   sem ninguém dizer que era ela, até a resposta (perguntas.js);
+ * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js), guarda o que passou
+ *   sem ninguém dizer que era ela, até a resposta (perguntas.js), e põe na TV um episódio atrás do outro (/api/mistura; mistura.js);
  * - confere todo dia as séries que esperam episódio, e avisa quando sai (episodios_novos.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
@@ -21,6 +21,7 @@ import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { conferirEpisodios } from "./episodios_novos.js";
+import { comecarMistura, seguirMistura } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 import { TABELAS_DAS_SINOPSES, escreverSinopse, sinopseGuardada } from "./sinopses.js";
@@ -41,12 +42,15 @@ const UMA_HORA = 60 * 60 * 1000;
 /** As páginas de um título valem por um mês; sem a do streaming em que o app o procura, só por uns dias. */
 const VALIDADE_DOS_LINKS = 30 * 24 * UMA_HORA;
 const VALIDADE_SEM_A_PROCURADA = 4 * 24 * UMA_HORA;
+/** As dos episódios de uma série, que ficam só no celular, em segundos. */
+const VALIDADE_DOS_EPISODIOS = 7 * 24 * 60 * 60;
 /** Os jeitos de ver que a API dos links conhece, do melhor ao pior: a mesma página pode vir em mais de um. */
 const JEITOS_DE_VER = ["free", "subscription", "addon", "rent", "buy"];
 /** Com as perguntas do mês acabadas ou a chave recusada, o servidor espera isto para perguntar de novo. */
 const PAUSA_DOS_LINKS = UMA_HORA;
-/** Quanto uma pergunta dos links pode demorar, e a espera antes de repetir a que foi recusada pela pressa. */
+/** Quanto uma pergunta dos links pode demorar, a dos episódios, que vem com a resposta inteira para o celular, e a espera antes de repetir a que foi recusada pela pressa. */
 const ESPERA_DOS_LINKS = 10_000;
+const ESPERA_DOS_EPISODIOS = 60_000;
 const FOLGA_DOS_LINKS = 1500;
 
 /** Dez senhas erradas fecham a porta por 15 minutos. */
@@ -244,15 +248,12 @@ async function estadoDosLinks(gaveta) {
   return { desde: guardada.desde, parados: pausa?.ate > Date.now() ? pausa.porque : null };
 }
 
-/**
- * As páginas de um título ("movie/2565") nos streamings do Brasil, que a API devolve todas de uma vez: [{servico, link, tipo,
- * ate}], o `tipo` é o jeito de ver, e o `ate`, quando ele sai de lá, se ela souber. Null é o título que ela não conhece.
- */
-async function perguntarPelosLinks(ambiente, chave, titulo) {
-  const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?country=br&series_granularity=show`;
+/** O que a API dos links responde sobre um título ("movie/2565") no Brasil, com os episódios ou só ele inteiro ("show"). Null é o que ela não conhece. */
+async function perguntarAosLinks(ambiente, chave, titulo, ate = "show") {
+  const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?country=br&series_granularity=${ate}`;
   // O Worker não se apresenta sozinho, e há serviço que recusa quem chega sem User-Agent.
   const headers = { accept: "application/json", "user-agent": "lista-de-filmes/1.0", "x-api-key": chave };
-  const pedir = () => fetch(endereco, { headers, signal: AbortSignal.timeout(ESPERA_DOS_LINKS) }).catch(() => {
+  const pedir = () => fetch(endereco, { headers, signal: AbortSignal.timeout(ate === "episode" ? ESPERA_DOS_EPISODIOS : ESPERA_DOS_LINKS) }).catch(() => {
     throw new Recusa(502, "fora");
   });
   let resposta = await pedir();
@@ -262,20 +263,57 @@ async function perguntarPelosLinks(ambiente, chave, titulo) {
     resposta = await pedir();
   }
   if (resposta.status === 404) return null;
-  const dados = await resposta.json().catch(() => null);
-  if (!resposta.ok) {
-    // A documentação não diz o número de cada recusa: o motivo que vem escrito desempata.
-    const motivo = String(dados?.message ?? "");
-    if ([402, 429].includes(resposta.status) || /quota|limit/i.test(motivo)) throw new Recusa(429, "cota");
-    if ([401, 403].includes(resposta.status) || /api.?key/i.test(motivo)) throw new Recusa(424, "chave");
-  }
-  if (!resposta.ok || !dados) throw new Recusa(502, "fora", resposta.status);
+  if (resposta.ok) return resposta;
+  // A documentação não diz o número de cada recusa: o motivo que vem escrito desempata.
+  const motivo = String((await resposta.json().catch(() => null))?.message ?? "");
+  if ([402, 429].includes(resposta.status) || /quota|limit/i.test(motivo)) throw new Recusa(429, "cota");
+  if ([401, 403].includes(resposta.status) || /api.?key/i.test(motivo)) throw new Recusa(424, "chave");
+  throw new Recusa(502, "fora", resposta.status);
+}
+
+/** Faz a pergunta aos links com a chave guardada. Depois de uma recusa, ninguém pergunta de novo por um tempo. */
+async function comAChaveDosLinks(ambiente, perguntar) {
+  const gaveta = segredos(ambiente.BANCO);
+  const agora = Date.now();
+  const { chave } = (await lerJson(gaveta, "links")) || {};
+  if (!chave) throw new Recusa(424, "chave");
+  const pausa = await lerJson(gaveta, "links-pausa");
+  if (pausa?.ate > agora) throw new Recusa(pausa.porque === "cota" ? 429 : 424, pausa.porque);
+  return perguntar(chave).catch(async (erro) => {
+    if (erro instanceof Recusa && erro.motivo !== "fora") await gaveta.guardar("links-pausa", JSON.stringify({ porque: erro.motivo, ate: agora + PAUSA_DOS_LINKS }));
+    throw erro;
+  });
+}
+
+/**
+ * As páginas de um título nos streamings, que a API devolve todas de uma vez: [{servico, link, tipo, ate}], o `tipo` é o jeito de
+ * ver, e o `ate`, quando ele sai de lá, se ela souber. Null é o título que ela não conhece.
+ */
+async function paginasDoTitulo(ambiente, chave, titulo) {
+  const resposta = await perguntarAosLinks(ambiente, chave, titulo);
+  if (!resposta) return null;
+  const dados = await resposta.json().catch(() => {
+    throw new Recusa(502, "fora", resposta.status);
+  });
   const unicas = new Map();
-  for (const { service, link, type: tipo, expiresOn } of (dados.streamingOptions?.br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
+  for (const { service, link, type: tipo, expiresOn } of (dados?.streamingOptions?.br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
     const chave = `${service?.id} ${link}`;
     if (typeof service?.id === "string" && /^https:\/\/\S+$/.test(link) && !unicas.has(chave)) unicas.set(chave, { servico: service.id, link, tipo: tipo ?? null, ...(expiresOn && { ate: expiresOn * 1000 }) });
   }
   return [...unicas.values()];
+}
+
+/**
+ * Os endereços de cada episódio de uma série ("tv/2190") nos streamings, como a API os manda: {seasons: [...]}. Numa série longa
+ * é mais de 1 MB, e o Worker, que no plano grátis tem 10 ms de processador, só passa adiante: quem lê e guarda é o celular.
+ */
+async function linksDosEpisodios(titulo, ambiente) {
+  const resposta = await comAChaveDosLinks(ambiente, (chave) => perguntarAosLinks(ambiente, chave, titulo, "episode"));
+  const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": `private, max-age=${VALIDADE_DOS_EPISODIOS}` });
+  // Sem dizer que vai comprimida, o Worker a abriria.
+  const comprimida = resposta?.headers.get("content-encoding");
+  if (comprimida) headers.set("content-encoding", comprimida);
+  return new Response(resposta ? resposta.body : "{}", { headers });
 }
 
 /** Até quando vale a resposta que veio `em`: um mês ou, sem a página que o app procura, uns dias; e só até um lugar grátis dela sair. */
@@ -299,16 +337,8 @@ async function links(titulo, falta, ambiente) {
   const deAntes = linha && { opcoes: JSON.parse(linha.opcoes) };
   if (deAntes) deAntes.ate = valeAte(deAntes.opcoes, linha.em, falta);
   if (deAntes?.ate > agora) return responder(deAntes);
-  const gaveta = segredos(banco);
   try {
-    const { chave } = (await lerJson(gaveta, "links")) || {};
-    if (!chave) throw new Recusa(424, "chave");
-    const pausa = await lerJson(gaveta, "links-pausa");
-    if (pausa?.ate > agora) throw new Recusa(pausa.porque === "cota" ? 429 : 424, pausa.porque);
-    const opcoes = (await perguntarPelosLinks(ambiente, chave, titulo).catch(async (erro) => {
-      if (erro instanceof Recusa && erro.motivo !== "fora") await gaveta.guardar("links-pausa", JSON.stringify({ porque: erro.motivo, ate: agora + PAUSA_DOS_LINKS }));
-      throw erro;
-    })) || [];
+    const opcoes = (await comAChaveDosLinks(ambiente, (chave) => paginasDoTitulo(ambiente, chave, titulo))) || [];
     await banco.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em").bind(titulo, JSON.stringify(opcoes), agora).run();
     return responder({ opcoes, ate: valeAte(opcoes, agora, falta) });
   } catch (erro) {
@@ -322,10 +352,10 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   let parados = null;
   // O Poderoso Chefão serve de prova: se nem ele a API conhece, os endereços dela mudaram, e a chave não adiantaria nada. A
   // chave certa com as perguntas do mês acabadas também vale.
-  const prova = await perguntarPelosLinks(ambiente, chave, "movie/238").catch((erro) => {
+  const prova = await perguntarAosLinks(ambiente, chave, "movie/238").catch((erro) => {
     if (erro.motivo !== "cota") throw erro.motivo === "chave" ? new Recusa(422, "chave") : erro;
     parados = "cota";
-    return [];
+    return true;
   });
   if (!prova) throw new Recusa(502, "fora", 404);
   const desde = Date.now();
@@ -426,6 +456,11 @@ async function atender(pedido, ambiente, aplicativo) {
     case "PUT /api/vendo":
       if (!(await foiVerNaTv(banco, segredos(banco), await corpoDo(pedido)))) throw new Recusa(400, "pedido");
       return responder({ ok: true });
+    case "PUT /api/mistura": {
+      const pedida = await corpoDo(pedido);
+      if (!(await (pedida.fila ? comecarMistura : seguirMistura)(banco, segredos(banco), pedida))) throw new Recusa(pedida.fila ? 400 : 409, "pedido");
+      return responder({ ok: true });
+    }
     case "POST /api/senha": {
       // Senha nova tira o passe dos outros aparelhos: é o jeito de fechar a porta de um celular perdido.
       const { atual, nova } = await corpoDo(pedido);
@@ -444,6 +479,8 @@ async function atender(pedido, ambiente, aplicativo) {
   if (semSinopse) return sinopse(pedido, semSinopse, ambiente);
   const titulo = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/((?:movie|tv)\/\d{1,9})$/)?.[1];
   if (titulo) return links(titulo, (url.searchParams.get("falta") || "").split(",").filter(Boolean), ambiente);
+  const serie = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/(tv\/\d{1,9})\/episodios$/)?.[1];
+  if (serie) return linksDosEpisodios(serie, ambiente);
   throw new Recusa(404, "sumiu");
 }
 

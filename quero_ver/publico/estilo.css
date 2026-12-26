@@ -374,6 +374,7 @@ option { background: var(--mesa); color: var(--texto); }
 .placa-botao.nova .icone { width: 19px; height: 19px; }
 .pe-da-prateleira .topicos { width: calc(100% + 2 * var(--margem)); }
 .do-topico { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 8px; }
+.do-topico .largo { grid-column: 1 / -1; }
 .tela > .filtros { margin-bottom: 14px; }
 /* Os botões do tipo dividem a linha com os seletores, na mesma altura. */
 .filtros .segmentos { flex: none; grid-auto-columns: auto; margin: 0; padding: 0; }
@@ -528,6 +529,11 @@ option { background: var(--mesa); color: var(--texto); }
 .dos-titulos .rolo { display: grid; align-content: start; gap: 14px; border-top: 1px solid var(--risca); }
 .dos-titulos .quadro { width: 48px; flex: none; border-radius: 4px; }
 .dos-titulos .linha-texto { flex: 1; }
+.dos-titulos .novidades { margin: 8px 0 0; }
+/* Na mistura, as séries que não entram, cada uma com o porquê. */
+.ficam-de-fora { display: grid; gap: 10px; justify-items: start; }
+.ficam-de-fora ul { width: 100%; }
+.ficam-de-fora .divisa { margin: 0; padding: 14px 0 0; }
 .divisa { padding: 22px 0 8px; color: var(--ciano); font-size: 15px; font-weight: 760; letter-spacing: .13em; text-transform: uppercase; }
 .do-nome .rolo { display: grid; align-content: start; justify-items: start; gap: 18px; }
 .do-nome .placas { margin: 0; }

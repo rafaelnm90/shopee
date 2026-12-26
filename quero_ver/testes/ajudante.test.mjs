@@ -11,7 +11,7 @@ import {
 } from "./sala_da_tv.mjs";
 
 test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que a TV mostra, e a senha nova o desliga", async () => {
-  assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", versao: 0, desde: OITO, noticia: 0 }]);
+  assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", tipo: "", versao: 0, desde: OITO, noticia: 0 }]);
   const { convite } = await dono("POST", "ajudante/convite");
   assert.equal((await pedir("POST", "ajudante/ligar", { convite: "outro", nome: "x" })).status, 403);
   assert.equal((await pedir("POST", "ajudante/ligar", { convite })).status, 200);
@@ -23,7 +23,7 @@ test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que 
   for (const caminho of ["ajudante", "ajudante/aplicativo"]) assert.equal((await pedir("GET", caminho)).status, 401);
 
   await olhar(20, NO_INICIO);
-  assert.deepEqual((await dono("GET", "ajudante")).ligados[0], { nome: "Celular da Ana", tv: "TV da sala", versao: 3, desde: OITO, noticia: OITO + 20 * UM_MINUTO });
+  assert.deepEqual((await dono("GET", "ajudante")).ligados[0], { nome: "Celular da Ana", tv: "TV da sala", tipo: "google", versao: 3, desde: OITO, noticia: OITO + 20 * UM_MINUTO });
   for (const torto of [{}, { olhadas: [] }, { olhadas: [{ em: "agora" }] }, { sessao: "ontem", olhadas: [{ em: 1 }] }]) assert.equal((await ajudante("olhou", torto)).status, 400);
   assert.equal((await pedir("POST", "senha", { atual: SENHA, nova: "outra senha" }, { cookie: "" })).status, 401);
   await dono("POST", "senha", { atual: SENHA, nova: "outra senha" });
@@ -67,7 +67,7 @@ test("no filme, conta o tempo em que a TV fica no streaming certo e marca sozinh
   await acompanhar(1, 4, NO_INICIO);
   assert.equal((await olhar(5, NA_HBO)).fixo.texto, "Começou agora. Marco sozinho quando acabar.");
   assert.equal((await acompanhar(6, 50, NA_HBO)).fixo.texto, "45 min de 2h35. Marco sozinho quando acabar.");
-  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", texto: "45 min de 2h35. Marco sozinho quando acabar.", duvida: null });
+  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", texto: "45 min de 2h35. Marco sozinho quando acabar.", duvida: null, mistura: null });
   assert.equal((await daLista(DUNA)).estado, "quero");
 
   const fim = await acompanhar(51, 160, NA_HBO);
@@ -548,19 +548,6 @@ test("a pessoa passou para outro título da lista: segue o que está na TV, sem 
   assert.equal(await doToque(), "perdeu", "do que ela disse que ia ver, o celular ainda pergunta");
   await tocar(71, acaoDe(fixo, "Sou eu"));
   assert.equal(await doToque(), "acabou", "quem pôs outro não é perguntado sobre o do toque");
-});
-
-test("o endereço do título vai uma vez só para a TV abrir, e só enquanto a pessoa espera por ele", async () => {
-  const abrir = "https://play.hbomax.com/movie/duna";
-  const pedirPara = (em, link) => (relogio(em), dono("PUT", "vendo", { em: OITO + em * UM_MINUTO, t: DUNA, servicos: [HBO], partes: [{ ms: 9_300_000 }], abrir: link }));
-  await pedirPara(0, abrir);
-  assert.equal((await olhar(0, { ligada: false }, { sessao: 0 })).abrirNaTv, null, "desligada, ela não abre nada");
-  assert.deepEqual((await olhar(1, [{ ...QUARTO, ligada: false }, { ...SALA, ...NO_INICIO }], { sessao: 0 })).abrirNaTv, { tv: 1, link: abrir }, "na que está ligada");
-  assert.equal((await olhar(1, NO_INICIO, { sessao: 0 })).abrirNaTv, null);
-  await pedirPara(10, abrir);
-  assert.equal((await olhar(13, NO_INICIO, { sessao: 10 })).abrirNaTv, null, "tarde demais");
-  await pedirPara(20, "javascript:alert(1)");
-  assert.equal((await olhar(20, NO_INICIO, { sessao: 20 })).abrirNaTv, null);
 });
 
 test("diz como a TV está, para a tela do ajudante", async () => {

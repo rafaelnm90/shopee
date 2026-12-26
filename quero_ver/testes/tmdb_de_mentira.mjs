@@ -146,12 +146,33 @@ const NOS_LINKS = {
   "movie/496243": [["prime", "subscription", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.66666666-2222-3333-4444-555555555555"]],
 };
 
-/** O que a API responde a GET /shows/movie%2F900002. A resposta de verdade traz bem mais do que o app usa. */
+/** Os episódios que ela conhece, por série: [serviço, jeito de ver, a página de cada um, o endereço que já abre tocando], com o número do episódio no lugar do #. */
+const NOS_EPISODIOS = {
+  "tv/76331": [["hbo", "subscription", "https://play.hbomax.com/show/77777777-2222-3333-4444-555555555555", "https://play.hbomax.com/video/watch/#"]],
+  "tv/100088": [["hbo", "subscription", "https://play.hbomax.com/show/66666666-2222-3333-4444-555555555555", "https://play.hbomax.com/video/watch/#"]],
+  "tv/70523": [["netflix", "subscription", "https://www.netflix.com/title/80100172", "https://www.netflix.com/watch/#"]],
+  "tv/1396": [["netflix", "subscription", "https://www.netflix.com/title/70143836", "https://www.netflix.com/watch/#"]],
+  "tv/136315": [["disney", "subscription", "https://www.disneyplus.com/browse/entity-55555555-2222-3333-4444-555555555555", "https://www.disneyplus.com/play/#"]],
+  "tv/240411": [["prime", "buy", "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0003"], ["crunchyroll", "subscription", "https://www.crunchyroll.com/watch/#"]],
+};
+
+const nosStreamings = (lugares) => ({ br: lugares.map(([id, type, link, videoLink, sai]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, ...(videoLink && { videoLink }), expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) });
+
+/** O que a API responde a GET /shows/movie%2F900002, e, com series_granularity=episode, o de cada episódio. A resposta de verdade traz bem mais do que o app usa. */
 export function responderLinks(url, chave) {
   if (chave !== CHAVE_DOS_LINKS) return [401, { message: "Invalid API key" }];
   const titulo = decodeURIComponent(url.pathname.split("/shows/")[1] || "");
-  if (!NOS_LINKS[titulo]) return [404, { message: "Show not found" }];
-  return [200, { itemType: "show", tmdbId: titulo, streamingOptions: { br: NOS_LINKS[titulo].map(([id, type, link, sai]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) } }];
+  if (url.searchParams.get("series_granularity") !== "episode") {
+    if (!NOS_LINKS[titulo]) return [404, { message: "Show not found" }];
+    return [200, { itemType: "show", tmdbId: titulo, streamingOptions: nosStreamings(NOS_LINKS[titulo].map(([id, type, link, sai]) => [id, type, link, null, sai])) }];
+  }
+  const lugares = NOS_EPISODIOS[titulo];
+  if (!lugares) return [404, { message: "Show not found" }];
+  const { porTemporada } = episodiosDaSerie(TITULOS.find(([id]) => titulo === `tv/${id}`));
+  const doEpisodio = (temporada, i) => nosStreamings(lugares.map(([id, type, ...enderecos]) => [id, type, ...enderecos.map((endereco) => endereco.replace("#", `${titulo.slice(3)}${temporada}${String(i).padStart(2, "0")}`))]));
+  return [200, { itemType: "show", tmdbId: titulo, streamingOptions: nosStreamings(lugares.map(([id, type, link]) => [id, type, link])), seasons: porTemporada.map((quantos, i) => ({
+    itemType: "season", title: `Season ${i + 1}`, episodes: Array.from({ length: quantos }, (_, n) => ({ itemType: "episode", title: `Episode ${n + 1}`, streamingOptions: doEpisodio(i + 1, n + 1) })),
+  })) }];
 }
 
 const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso do universo, o único que produz a substância mais valiosa que existe. Quando a traição chega, o herdeiro foge para o deserto e precisa ganhar a confiança do povo de lá.";

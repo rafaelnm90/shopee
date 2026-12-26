@@ -1,0 +1,146 @@
+/** A mistura pelo lado do app: que séries entram, por que as outras ficam de fora e a fila sorteada. Quem a faz andar está no mistura.test.mjs. */
+
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { setTimeout as esperar } from "node:timers/promises";
+import { ErroDaFonte } from "../publico/js/base.js";
+import { ABREM_NA_TV, comoEntra, pedirOsTempos, podemPassar, sortearFila } from "../publico/js/mistura.js";
+import { estado } from "../publico/js/nucleo.js";
+import { conhece } from "../servidor/tv.js";
+
+const UM_MINUTO = 60_000;
+const HBO = { s: "hbomax", nome: "HBO Max" };
+const NETFLIX = { s: "netflix", nome: "Netflix" };
+const DISNEY = { s: "disney", nome: "Disney+" };
+const MERCADO = { s: "mercadoplay", nome: "Mercado Play" };
+const serie = (n, titulo, porTemporada, lugares, mais) => ({ id: `serie-${n}`, tmdb: n, tipo: "serie", titulo, duracao: 22, porTemporada, estado: "quero", onde: { assinatura: lugares }, ...mais });
+const rick = serie(60625, "Rick and Morty", [[1, 3], [2, 2]], [HBO]);
+const bojack = serie(61222, "BoJack Horseman", [[1, 4]], [NETFLIX]);
+const bobs = serie(32726, "Bob's Burgers", [[1, 2]], [DISNEY]);
+
+/** Os endereços de uma série que está inteira no streaming `s`, menos os episódios que o `falta` diz. */
+const em = (s, falta = () => false) => (e) => (falta(e) ? [] : [{ s, link: `https://${s}.exemplo/${e.temporada}/${e.episodio}`, video: null, deGraca: false }]);
+const quais = (episodios) => episodios.map(({ temporada, episodio }) => `T${temporada} E${episodio}`).join(", ");
+
+beforeEach(() => {
+  estado.titulos = new Map();
+  estado.ajustes = { meus: ["hbomax", "netflix"], nomes: {} };
+  estado.fonte = { enderecosDosEpisodios: async (t) => em(t.onde.assinatura[0].s) };
+});
+
+test("todo streaming em que a fila manda a TV entrar, o servidor reconhece na tela dela", () => {
+  assert.deepEqual(ABREM_NA_TV.filter((s) => !conhece(s)), []);
+  assert.equal(conhece("mercadoplay"), false);
+});
+
+test("a série passa do próximo dela em diante, sem o que a pessoa já viu, sem o que falta no streaming, e para na temporada que ele não tem", () => {
+  assert.equal(quais(podemPassar(rick, em("hbomax"))), "T1 E1, T1 E2, T1 E3, T2 E1, T2 E2");
+  assert.equal(quais(podemPassar({ ...rick, vistos: { 1: "1-2" } }, em("hbomax"))), "T1 E3, T2 E1, T2 E2");
+  assert.equal(quais(podemPassar({ ...rick, vistos: { 1: "1,3" } }, em("hbomax"))), "T2 E1, T2 E2", "o que ela pulou continua pulado");
+  assert.equal(quais(podemPassar({ ...rick, vistos: { 1: "2", 2: "1-2" } }, em("hbomax"))), "T1 E1, T1 E3", "sem nada adiante, é a vez dele");
+  assert.equal(quais(podemPassar(rick, em("hbomax", ({ temporada, episodio }) => temporada === 1 && episodio === 2))), "T1 E1, T1 E3, T2 E1, T2 E2");
+  const longa = { ...rick, porTemporada: [[1, 2], [2, 2], [3, 2]] };
+  assert.equal(quais(podemPassar(longa, em("hbomax", ({ temporada }) => temporada === 2))), "T1 E1, T1 E2", "a história não pula uma temporada");
+  const semAPrimeira = em("hbomax", ({ temporada }) => temporada === 1);
+  assert.equal(quais(podemPassar(rick, semAPrimeira)), "");
+  assert.equal(quais(podemPassar({ ...rick, vistos: { 1: "1-3" } }, semAPrimeira)), "T2 E1, T2 E2", "a que ela já viu não faz falta");
+});
+
+test("cada episódio abre num streaming da pessoa que a TV abre: antes o sem intervalos, e o que já abre tocando", () => {
+  const lugar = (s, deGraca, video) => ({ s, link: `https://${s}.exemplo/pagina`, video: video ? `https://${s}.exemplo/tocar` : null, deGraca });
+  const em4 = () => [lugar("pluto", true, true), lugar("netflix", false, false), lugar("hbomax", false, true), lugar("mercadoplay", false, true)];
+  const abreEm = (...meus) => {
+    estado.ajustes.meus = meus;
+    return podemPassar(bojack, em4)[0]?.lugar.s;
+  };
+  assert.equal(abreEm("pluto", "netflix", "hbomax", "mercadoplay"), "hbomax");
+  assert.equal(abreEm("pluto", "netflix"), "netflix");
+  assert.equal(abreEm("pluto", "mercadoplay"), "pluto");
+  assert.equal(abreEm("mercadoplay"), undefined);
+  assert.equal(abreEm(), "hbomax", "quem não disse o que assina pode ter qualquer um");
+});
+
+test("a série que fica de fora diz por quê, e só pergunta aos links quando ainda pode entrar", async () => {
+  let pedidos = 0;
+  const fora = async (t, responder = () => em(t.onde.assinatura[0].s)) => {
+    estado.fonte = { enderecosDosEpisodios: async () => (pedidos++, responder()) };
+    const { porque, nosAjustes, episodios } = await comoEntra(t);
+    assert.equal(episodios, undefined);
+    return [porque, Boolean(nosAjustes)];
+  };
+  assert.deepEqual(await fora({ ...rick, porTemporada: null }), ["Ainda não tem episódio para ver.", false]);
+  assert.deepEqual(await fora({ ...rick, vistos: { 1: "1-3", 2: "1-2" } }), ["Você já viu tudo o que saiu.", false]);
+  assert.deepEqual(await fora({ ...rick, onde: { assinatura: [], aluguel: [{ s: "apple", nome: "Apple TV" }] } }), ["Não está em nenhum streaming do Brasil agora.", false]);
+  assert.deepEqual(await fora(bobs), ["Está no Disney+, que você não acendeu nos seus streamings.", true]);
+  assert.deepEqual(await fora({ ...bobs, onde: { assinatura: [DISNEY, { s: "prime", nome: "Prime Video" }, { s: "globoplay", nome: "Globoplay" }] } }), ["Está no Disney+, no Prime Video e no Globoplay, que você não acendeu nos seus streamings.", true]);
+  assert.deepEqual(await fora({ ...rick, tmdb: null }), ["Não sei o endereço dos episódios dela.", false]);
+  const nosDois = { ...rick, onde: { assinatura: [HBO, MERCADO] } };
+  estado.ajustes.meus = ["mercadoplay"];
+  assert.deepEqual(await fora(nosDois), ["Só está no Mercado Play, que ainda não sei abrir na TV.", false]);
+  assert.equal(pedidos, 0, "a cota dos links é para as que podem entrar");
+
+  estado.ajustes.meus = ["hbomax"];
+  const falha = (motivo) => () => { throw new ErroDaFonte(motivo); };
+  assert.deepEqual(await fora({ ...rick, vistos: { 1: "1" } }, () => em("netflix")), ["Não achei T1 E2 nos seus streamings.", false]);
+  assert.deepEqual(await fora(rick, falha("cota")), ["As consultas grátis do mês aos links acabaram. Elas voltam sozinhas.", false]);
+  assert.deepEqual(await fora(rick, falha("chave")), ["Falta a chave dos links diretos, que é quem diz o endereço dos episódios.", true]);
+  assert.deepEqual(await fora(rick, falha("rede")), ["Não consegui perguntar onde estão os episódios. Volte e tente de novo.", false]);
+  assert.equal(pedidos, 4);
+  estado.fonte = { enderecosDosEpisodios: async () => em("hbomax") };
+  estado.ajustes.meus = ["hbomax", "mercadoplay"];
+  assert.equal(quais((await comoEntra(nosDois)).episodios).split(", ").length, 5, "basta um que a TV abra");
+});
+
+const entram = (...titulos) => Promise.all(titulos.map(comoEntra));
+const nomes = (fila) => fila.map((e) => e.nome);
+
+test("a fila reveza as séries, cada uma na ordem dela, até acabarem os episódios", async () => {
+  assert.deepEqual(nomes(sortearFila(await entram(rick, bojack), { sorte: () => 0 })), [
+    "Rick and Morty T1 E1", "BoJack Horseman T1 E1", "Rick and Morty T1 E2", "BoJack Horseman T1 E2", "Rick and Morty T1 E3", "BoJack Horseman T1 E3",
+    "Rick and Morty T2 E1", "BoJack Horseman T1 E4", "Rick and Morty T2 E2",
+  ]);
+  const de = (n, quantos) => serie(n, `Série ${n}`, [[1, quantos]], [HBO]);
+  const muitas = await entram(de(1, 12), de(2, 12), de(3, 12));
+  for (let vez = 0; vez < 30; vez++) {
+    // No fim da fila, pode só restar uma.
+    const ids = sortearFila(muitas).slice(0, 24).map((e) => e.id);
+    assert.ok(ids.every((id, i) => id !== ids[i - 1]), `a mesma série duas vezes seguidas: ${ids}`);
+  }
+  assert.ok(new Set(Array.from({ length: 20 }, () => sortearFila(muitas)[0].id)).size > 1, "nem sempre começa pela mesma");
+  assert.deepEqual(nomes(sortearFila(await entram(bojack))), [1, 2, 3, 4].map((n) => `BoJack Horseman T1 E${n}`), "uma série só passa na ordem");
+  assert.equal(quais(muitas[0].episodios).split(", ").length, 12, "sortear não gasta os episódios: dá para começar outra");
+});
+
+test("cada episódio vai na fila do jeito que o servidor o recebe", async () => {
+  const [primeiro] = sortearFila(await entram(bojack));
+  assert.deepEqual(primeiro, { id: "serie-61222", temporada: 1, episodio: 1, ms: 22 * UM_MINUTO, nome: "BoJack Horseman T1 E1", servico: { s: "netflix", nome: "Netflix" }, link: "https://netflix.exemplo/1/1", video: null });
+});
+
+test("a fila para em 40 episódios ou em doze horas, o que vier primeiro", async () => {
+  const longa = (duracao) => ({ ...rick, duracao, porTemporada: [[1, 100]] });
+  assert.equal(sortearFila(await entram(longa(11))).length, 40);
+  const fila = sortearFila(await entram(longa(50)));
+  assert.equal(fila.length, 15);
+  assert.equal(fila.reduce((soma, { ms }) => soma + ms, 0), 750 * UM_MINUTO);
+});
+
+test("o tempo de cada um é o do episódio, com os intervalos de onde ele é de graça, e se pede antes do toque", async () => {
+  const pedidas = [];
+  estado.fonte.temporada = async (t, qual) => (pedidas.push(`${t.titulo} T${qual}`), Array.from({ length: 30 }, (_, i) => ({ minutos: 30 + i })));
+  const longa = (n) => serie(n, `Série ${n}`, [[1, 8], [2, 30], [3, 30]], [HBO]);
+  const uma = await entram(longa(101));
+  const sem = sortearFila(uma).map((e) => e.ms / UM_MINUTO);
+  assert.equal(sem[0], 22, "sem saber o tempo dele, vale o da série");
+  pedirOsTempos(uma);
+  await esperar(0);
+  assert.deepEqual(new Set(pedidas), new Set(["Série 101 T1", "Série 101 T2", "Série 101 T3"]));
+  assert.deepEqual(sortearFila(uma).slice(0, 2).map((e) => e.ms / UM_MINUTO), [30, 31]);
+  pedidas.length = 0;
+  pedirOsTempos(await entram(longa(102), longa(103)));
+  assert.deepEqual(pedidas, ["Série 102 T1", "Série 102 T2", "Série 103 T1", "Série 103 T2"], "só das temporadas que cabem na fila");
+
+  estado.ajustes.meus = ["pluto"];
+  estado.fonte = { enderecosDosEpisodios: async () => () => [{ s: "pluto", link: "https://pluto.exemplo/1", video: null, deGraca: true }] };
+  const [deGraca] = sortearFila(await entram({ ...rick, duracao: 20, onde: { gratis: [{ s: "pluto", nome: "Pluto TV" }] } }));
+  assert.equal(deGraca.ms, 23 * UM_MINUTO);
+});

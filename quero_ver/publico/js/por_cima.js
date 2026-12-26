@@ -25,16 +25,18 @@ export function abrirPorCima({ aoFechar, ...opcoes }, ...partes) {
   return el;
 }
 
+const capaENome = (t, apoio) => [h("span", { class: "quadro" }, cartaz(t, "w185")), h("span", { class: "linha-texto" }, h("strong", null, t.titulo), h("span", { class: "apoio" }, apoio))];
+
+/** A linha de um título que não dá para tocar. */
+export const tituloParado = (t, apoio) => h("div", { class: "streaming" }, capaENome(t, apoio));
+
 /** O botão de um título, com a capa: acende e apaga no toque, e o `aoTocar` recebe se ele ficou aceso. */
 export function botaoDoTitulo(t, { aceso = false, apoio, aoTocar }) {
   const botao = h("button", { type: "button", class: "streaming", "aria-pressed": String(aceso), onclick: () => {
     aceso = !aceso;
     botao.setAttribute("aria-pressed", String(aceso));
     aoTocar(aceso);
-  } },
-  h("span", { class: "quadro" }, cartaz(t, "w185")),
-  h("span", { class: "linha-texto" }, h("strong", null, t.titulo), h("span", { class: "apoio" }, apoio)),
-  h("span", { class: "bolinha" }, icone("feito")));
+  } }, capaENome(t, apoio), h("span", { class: "bolinha" }, icone("feito")));
   return botao;
 }
 
