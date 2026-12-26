@@ -889,3 +889,32 @@ def test_a_consulta_do_relatorio_so_vale_sem_erro(monkeypatch):
     assert rodar(api_shopee._consultar("query { x }")) is None
     monkeypatch.setattr(api_shopee, "SHOPEE_APP_SECRET", "")
     assert rodar(api_shopee._consultar("query { x }")) is None
+
+
+def test_a_comissao_que_se_perde_por_mes_preco_hora_e_produto():
+    # 26/12/2026: de um terço à metade da comissão de cada mês fica em pedido cancelado ou sem pagar, e o relatório só contava quantos.
+    def pedido(data, hora, status, comissao, *itens, etiqueta=""):
+        return {"data": data, "hora": hora, "status": status, "comissao_total": comissao, "etiqueta": etiqueta,
+                "itens": [{"id": ident, "nome": nome, "qtd": 1, "comissao": 0.0, "tipo": "Shopee Video", "preco": preco}
+                          for ident, nome, preco in itens]}
+    capacete, chinelo = ("58", "Capacete Fechado", 319.9), ("23", "Chinelo Leve", 29.9)
+    pedidos = {
+        "a": pedido("2026-12-20", "02:10", "CANCELLED", 40.0, capacete),
+        "b": pedido("2026-12-21", "13:00", "COMPLETED", 40.0, capacete),
+        "c": pedido("2026-12-21", "14:30", "PENDING", 4.0, chinelo, etiqueta="viral"),
+        "d": pedido("2026-12-21", "14:40", "UNPAID", 44.0, capacete, chinelo),       # sem a comissão de cada um, em partes iguais
+        "e": pedido("2026-08-05", "10:00", "COMPLETED", 10.0, chinelo),              # antes dos 90 dias: só no mês
+        "f": pedido("2026-12-24", "10:00", "CANCELLED", 99.0, capacete)}             # hoje: fica de fora
+    agora = datetime(2026, 12, 24, 15, 0)
+    por_produto = vendas.comissao_por_produto(pedidos, "2026-12-01", "2026-12-23")
+    assert por_produto["58"] == {"nome": "Capacete Fechado", "preco": 319.9, "pedidos": 3, "perdidos": 2, "valeu": 40.0, "perdeu": 62.0}
+    assert por_produto["23"]["pedidos"] == 2 and por_produto["23"]["perdeu"] == 22.0
+    texto = vendas.texto_dos_perdidos(pedidos, agora)
+    assert "| 08/2026 | 1 | 0 | 0% | R$ 10,00 | R$ 0,00 | 0% |" in texto
+    assert "| 12/2026 | 4 | 2 | 50% | R$ 44,00 | R$ 84,00 | 66% |" in texto and texto.index("08/2026") < texto.index("12/2026")
+    assert "por estado: CANCELLED 1, COMPLETED 1, PENDING 1, UNPAID 1" in texto
+    assert "| acima de R$ 200 | 3 | 2 | 67% | R$ 40,00 | R$ 62,00 | 61% |" in texto
+    assert "| 00h às 03h | 1 | 1 | 100% | R$ 0,00 | R$ 40,00 | 100% |" in texto
+    assert "| viral | 1 | 0 | 0% | R$ 4,00 | R$ 0,00 | 0% |" in texto
+    assert "| Capacete Fechado | R$ 319,90 | 3 | 2 | 67% | R$ 40,00 | R$ 62,00 | 61% |" in texto
+    assert vendas.texto_dos_perdidos({}, agora).count("(nenhum)") == 7

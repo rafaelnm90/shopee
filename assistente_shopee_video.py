@@ -225,7 +225,10 @@ BUSCA_NO_TITULO = (
     "os sinônimos e as buscas mais longas dele), pelo que o vídeo mostra do produto. O nome do post, quando vem, só "
     "ajuda a identificar o produto; as palavras do título são as da busca. No nome e nas hashtags, as regras de "
     "sempre: nada de marca, logo, slogan, personagem, time, filme, desenho, artista ou nome de loja (use o termo "
-    "genérico, como abaixo).\n")
+    "genérico, como abaixo).\n"
+    "Cada hashtag é uma busca de quem quer este produto (num vestido longo de festa: #vestidolongo #vestidodefesta "
+    "#vestidomadrinha). A que serve para qualquer produto não ajuda ninguém a achar este e fica de fora: #estilo, #elegancia, "
+    "#tendencia, #moda, #lookdodia, #praticidade, #utilidades, #oferta, #promocao, #shopee e as parecidas.\n")
 
 # O título não contradiz o produto que vai ligado ao vídeo: em 21/12/2026, dois vestidos longos do anúncio foram com
 # "Vestido Midi" e #vestidomidi, e um fatiador de legumes, com "Faca". Quem busca "vestido longo" não acha o vídeo, e o
@@ -776,6 +779,18 @@ def guardar_o_mandado(id_unico, enviado, passos=None):
         _criar_tabela(con)
         con.execute("UPDATE shopee_video_enviados SET arquivo_tg = ?, passos = COALESCE(?, passos) WHERE id_unico = ?",
                     (arquivo, json.dumps(passos, ensure_ascii=False) if passos else None, id_unico))
+
+
+def mandado_com_o_titulo(e_o_titulo):
+    """
+    Os textos (para_voltar) do vídeo mandado ao Rafael com o título que e_o_titulo reconhece, o mais novo; {} sem ele. O recurso da
+    punição de um vídeo que ele postou à mão diz qual produto foi junto (robo_shopee_video._texto_da_apelacao).
+    """
+    with db.conexao() as con:
+        _criar_tabela(con)
+        linhas = con.execute("SELECT passos FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(amigo, '') = '' "
+                             "AND COALESCE(passos, '') != '' ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC").fetchall()
+    return next((passos for passos in (json.loads(texto) for (texto,) in linhas) if e_o_titulo(passos.get("titulo") or "")), {})
 
 
 def guardados_dos_mandados(ids):

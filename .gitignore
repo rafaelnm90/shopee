@@ -24,3 +24,4 @@ log_divulgacao.txt
 variantes/
 # A cópia do código de um ramo para as amostras (video_ia.yml, estilos-amostras), apagada no fim
 .ensaio/
+.ensaio_vendas/
