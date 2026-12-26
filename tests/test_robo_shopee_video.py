@@ -6427,7 +6427,8 @@ def test_a_ia_que_nao_responde_na_hora_do_texto_nao_deixa_o_recurso_sem_ele(monk
     monkeypatch.setattr(robo.ps.api_gemini, "gerar_texto_gemini", sem_resposta)
     _comparado(monkeypatch, {"iguais": ["sola branca", "etiqueta rosa"], "diferentes": [], "segundo": 8, "so_ele": True})
     texto, observacao = robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)
-    assert texto == "Aos 8 s, de perto: sola branca e etiqueta rosa, como na foto do anúncio. Nenhum outro produto em destaque no vídeo."
+    assert texto == ("Aos 8 s dá para ver de perto: sola branca e etiqueta rosa, como na foto do anúncio. Nenhum outro produto em destaque "
+                     "no vídeo. Quem compra pelo link recebe o que viu no vídeo.")
     assert observacao.startswith("Comparei o vídeo com a foto do anúncio.") and prazos == [robo.PRAZO_DA_IA_NO_RECURSO] * 2
     assert _pressa.get() is None
     # Sem nada igual para dizer, o recurso espera o Gerar Apelação, como antes.

@@ -29,10 +29,16 @@ relatório cifrado das vendas, "# As punições").
 3. **Explica o que é e para que serve** quando o nome do produto pode enganar quem lê. Dois dos três recursos aceitos com
    o texto conhecido fizeram isso.
 4. **Diz que nenhum outro produto aparece**, quando é verdade e cabe: é a própria regra da punição.
-5. **Só o que se vê.** Fora: que o vídeo foi conferido antes do post, a certeza de quem posta, que foi engano ou falso
+5. **Fecha com o porquê da regra**, quando nada difere e cabe: quem compra pelo link recebe o que viu no vídeo.
+6. **Só o que se vê.** Fora: que o vídeo foi conferido antes do post, a certeza de quem posta, que foi engano ou falso
    positivo, o pedido de revisão, o olá e o obrigado. Nada disso prova alguma coisa, e o campo só tem 200 letras.
-6. **O que não bate fica fora do texto e vai ao Rafael**, no aviso do recurso. Com um detalhe trocado de verdade, a chance
+7. **O que não bate fica fora do texto e vai ao Rafael**, no aviso do recurso. Com um detalhe trocado de verdade, a chance
    é pequena com qualquer texto, e o melhor é o vídeo não ter ido.
+8. **Um parágrafo só, com frases curtas e no tom de gente.**
+
+Os argumentos que o Rafael pedia à outra IA (mensagem dele de 26/12, 18h59) são os de cima: o produto do vídeo é o do link, a
+oferta não induz ninguém ao erro, até 200 letras, tom breve e humano, sem pedir a revisão. Só um ficou de fora: dizer que o
+vídeo não violou as diretrizes. É o que a pessoa da Shopee está julgando, e as letras valem mais com um detalhe.
 
 ## Cada recurso e o que ensinou
 

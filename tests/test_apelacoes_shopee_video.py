@@ -485,11 +485,14 @@ def test_o_texto_sem_a_ia_cabe_no_campo_com_o_maximo_de_detalhes():
               "etiqueta rosa inclinada na lateral"]
     texto = ap.texto_da_comparacao({"iguais": longos, "segundo": 6, "so_ele": True})
     # Os detalhes valem mais que a frase do produto sozinho, que só vai quando ainda cabe.
-    assert texto == f"Aos 6 s, de perto: {', '.join(longos[:3])} e {longos[3]}, como na foto do anúncio." and len(texto) <= 200
+    assert texto == f"Aos 6 s dá para ver de perto: {longos[0]}, {longos[1]} e {longos[2]}, como na foto do anúncio." and len(texto) <= 200
     maior = "a" * ap.LETRAS_DO_DETALHE
-    assert ap.texto_da_comparacao({"iguais": [maior] * 3}) == f"O vídeo mostra: {maior}, como na foto do anúncio."
+    assert ap.texto_da_comparacao({"iguais": [maior] * 3}) == f"O vídeo mostra: {maior}, como na foto do anúncio. {ap.QUEM_COMPRA}"
     assert ap.texto_da_comparacao({"iguais": ["sola branca"], "so_ele": True}) == \
-        f"O vídeo mostra: sola branca, como na foto do anúncio. {ap.SO_ELE}"
+        f"O vídeo mostra: sola branca, como na foto do anúncio. {ap.SO_ELE} {ap.QUEM_COMPRA}"
+    # Com um detalhe diferente, quem compra não recebe exatamente o que viu: o texto não diz isso.
+    assert ap.texto_da_comparacao({"iguais": ["sola branca"], "diferentes": ["a língua"]}) == \
+        "O vídeo mostra: sola branca, como na foto do anúncio."
     assert ap.texto_da_comparacao({}) == ap.texto_da_comparacao({"iguais": [], "diferentes": ["a língua"], "so_ele": True}) == ""
 
 
@@ -498,6 +501,12 @@ def test_o_texto_do_recurso_leva_o_que_e_igual_e_nunca_diz_que_e_identico_com_o_
     rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"], comparacao="Igual nos dois: sola branca em ondas."))
     rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"]))
     com, sem = (prompt for prompt, _ in pedidos)
+    # Os argumentos que o Rafael pedia à outra IA (mensagem dele de 26/12/2026): o parágrafo só, o tom de gente e ninguém enganado, este só
+    # quando nada difere.
+    assert "num parágrafo só" in com and "no tom de uma pessoa falando" in com and ap.QUEM_COMPRA in com and ap.QUEM_COMPRA not in sem
+    pedidos = _ia_que_compara(monkeypatch, TEXTO)
+    rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"], comparacao="Igual nos dois: sola branca. Não bate: a língua."))
+    assert ap.QUEM_COMPRA not in pedidos[0][0]
     assert "Comparação do vídeo com a foto do anúncio anexado: Igual nos dois: sola branca em ondas." in com
     assert "não diz que o produto é idêntico" in com and "como na foto do anúncio" in com
     assert "Comparação do vídeo com a foto do anúncio anexado: —" in sem

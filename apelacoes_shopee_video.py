@@ -687,14 +687,14 @@ Ele vai no campo "Razão para apelar", que aceita no máximo {limite} caracteres
 abertos e pouco tempo: ela só aceita o que consegue conferir na tela, e recusa a justificativa vaga.
 
 Regras:
-- No máximo {limite} caracteres, contando espaços. Uma ou duas frases, educadas e diretas.
+- No máximo {limite} caracteres, contando espaços, num parágrafo só, com frases curtas e educadas, no tom de uma pessoa falando.
 - Só fatos que estão abaixo. Nunca invente nada (marca, autorização, que o vídeo é original) que não esteja aqui.
 - Use o espaço para os fatos que mostram que o vídeo cumpre a regra da punição: o que o vídeo mostra, as peças, a cor e o material do \
 produto, o produto anexado e para que ele serve.
 - Com a comparação do vídeo com a foto do anúncio, comece pelo segundo em que o produto aparece de perto, quando ele estiver nela, diga \
-os detalhes iguais, um por um, e que eles são os da foto do anúncio, como "Aos 8 s, de perto: recortes cinza, etiqueta rosa e sola branca \
-com frisos, como na foto do anúncio." São eles que mostram que o produto anexado é o do vídeo. O que a comparação diz que não bate fica \
-fora do texto, e então ele não diz que o produto é idêntico nem o mesmo em tudo.
+os detalhes iguais, um por um, e que eles são os da foto do anúncio, como "Aos 8 s dá para ver de perto: recortes cinza, etiqueta rosa e \
+sola branca com frisos, como na foto do anúncio." São eles que mostram que o produto anexado é o do vídeo. O que a comparação diz que não \
+bate fica fora do texto, e então ele não diz que o produto é idêntico nem o mesmo em tudo.{fecho}
 - Quando a comparação disser que não há outro produto em destaque no vídeo, diga isso também, em poucas palavras, no espaço que sobrar.
 - A Shopee confere também o produto citado na fala, nas letras e na legenda do post: o título que diz o produto anexado é um fato que \
 serve.
@@ -713,6 +713,14 @@ O que a IA viu no vídeo antes de postar: {conferencia}
 Comparação do vídeo com a foto do anúncio anexado: {comparacao}
 De onde veio o vídeo: {origem}
 """
+
+
+# Os argumentos que o Rafael pedia à outra IA, de abril a agosto de 2026 (mensagem dele de 26/12): o produto do vídeo é o do link, e a
+# oferta não induz ninguém ao erro. O segundo é o porquê da regra e fecha o texto, só quando a comparação não achou nada diferente.
+QUEM_COMPRA = "Quem compra pelo link recebe o que viu no vídeo."
+FECHO = f"""
+- No espaço que sobrar, feche com o que a regra protege: ninguém é enganado, porque quem compra pelo link recebe o que viu no vídeo, como \
+"{QUEM_COMPRA}\""""
 
 
 # A frase que pede a revisão (ou agradece) só gasta os 200 caracteres do campo: quem recorre já
@@ -813,7 +821,8 @@ async def gerar_texto(tipo, explicacao="", titulo="", produtos=(), conferencia="
                                                                            if fonte else "não se sabe")
     prompt = PROMPT.format(limite=TAMANHO_DO_TEXTO, tipo=tipo, explicacao=explicacao or "—", titulo=titulo or "—",
                            produtos=", ".join(produtos) or "—", conferencia=conferencia or "—", origem=origem,
-                           comparacao=comparacao or "—", exemplos=exemplos_dos_recursos(tipo))
+                           comparacao=comparacao or "—", exemplos=exemplos_dos_recursos(tipo),
+                           fecho=FECHO if comparacao and NAO_BATE not in comparacao else "")
     # A resposta que pede a revisão, ou que diz o que ninguém confere, vai de novo à IA; na última, sai só essa frase.
     respostas = []
     for _ in range(tentativas):
@@ -967,13 +976,14 @@ async def comparar(quadros, foto, nome):
     return {**detalhes, **({} if segundo is None else {"segundo": segundo}), **({"so_ele": True} if dados.get("so_ele") is True else {})}
 
 
+NAO_BATE = "Não bate"
 SO_ELE = "Nenhum outro produto em destaque no vídeo."
 
 
 def em_palavras(comparacao):
     """A comparação em frases, para o texto do recurso e para o aviso do Rafael; "" sem nenhum detalhe."""
     partes = [f"De perto aos {comparacao['segundo']} s do vídeo."] if comparacao.get("segundo") else []
-    partes += [f"{rotulo}: {'; '.join(comparacao[chave])}." for chave, rotulo in (("iguais", "Igual nos dois"), ("diferentes", "Não bate"))
+    partes += [f"{rotulo}: {'; '.join(comparacao[chave])}." for chave, rotulo in (("iguais", "Igual nos dois"), ("diferentes", NAO_BATE))
                if comparacao.get(chave)]
     # Nos recursos que o Rafael escrevia à mão até agosto de 2026, todos diziam isto: a regra é do vídeo com um produto e o link de outro.
     partes += [SO_ELE] if comparacao.get("so_ele") else []
@@ -986,11 +996,12 @@ def texto_da_comparacao(comparacao):
     detalhes iguais que cabem no campo e o produto sozinho no vídeo. "" sem nenhum detalhe igual.
     """
     iguais = comparacao.get("iguais") or []
-    comeco = f"Aos {comparacao['segundo']} s, de perto: " if comparacao.get("segundo") else "O vídeo mostra: "
+    comeco = f"Aos {comparacao['segundo']} s dá para ver de perto: " if comparacao.get("segundo") else "O vídeo mostra: "
+    sozinho, recebe = SO_ELE if comparacao.get("so_ele") else "", "" if comparacao.get("diferentes") else QUEM_COMPRA
     for quantos in range(len(iguais), 0, -1):
         detalhes = " e ".join(filter(None, [", ".join(iguais[:quantos - 1]), iguais[quantos - 1]]))
-        for sozinho in ([f" {SO_ELE}"] if comparacao.get("so_ele") else []) + [""]:
-            texto = f"{comeco}{detalhes}, como na foto do anúncio.{sozinho}"
+        for fim in ((sozinho, recebe), (recebe,), (sozinho,), ()):
+            texto = " ".join(filter(None, [f"{comeco}{detalhes}, como na foto do anúncio.", *fim]))
             if len(texto) <= TAMANHO_DO_TEXTO:
                 return texto
     return ""
