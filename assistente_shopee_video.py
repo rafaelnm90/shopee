@@ -781,6 +781,18 @@ def guardar_o_mandado(id_unico, enviado, passos=None):
                     (arquivo, json.dumps(passos, ensure_ascii=False) if passos else None, id_unico))
 
 
+def mandado_com_o_titulo(e_o_titulo):
+    """
+    Os textos (para_voltar) do vídeo mandado ao Rafael com o título que e_o_titulo reconhece, o mais novo; {} sem ele. O recurso da
+    punição de um vídeo que ele postou à mão diz qual produto foi junto (robo_shopee_video._texto_da_apelacao).
+    """
+    with db.conexao() as con:
+        _criar_tabela(con)
+        linhas = con.execute("SELECT passos FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(amigo, '') = '' "
+                             "AND COALESCE(passos, '') != '' ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC").fetchall()
+    return next((passos for passos in (json.loads(texto) for (texto,) in linhas) if e_o_titulo(passos.get("titulo") or "")), {})
+
+
 def guardados_dos_mandados(ids):
     """{id_unico: os textos, com o arquivo do Telegram em "arquivo_tg" e a marca da capa} dos vídeos com os dois guardados."""
     with db.conexao() as con:

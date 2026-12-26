@@ -6320,6 +6320,27 @@ def test_gerar_apelacao_le_a_saude_acha_o_video_e_recorre_sozinho_so_com_o_que_e
     assert len(ia_da_apelacao) == 1 and len(robo.apelacoes.todas()) == 3
 
 
+def test_o_recurso_do_video_que_ele_postou_a_mao_diz_o_produto_que_foi_junto(ia_da_apelacao):
+    # 26/12/2026: o Rafael postou um vídeo com os passos do assistente, e a Shopee o marcou como Produto Irrelevante. Sem o rascunho do
+    # robô, o recurso ia só com o título.
+    from types import SimpleNamespace
+    assistente = robo.assistente
+    for n, titulo, nome in ((1, "Cortina Blackout 🪟 #cortina #cortinasala #blackout", "Cortina Trilho Suíço Blackout"),
+                            (2, "Luminária de Mesa 💡 #luminaria #abajur #mesadecabeceira", "Luminária Touch")):
+        assistente.registrar(f"viral:{n}", "enviado", agora=momento(f"2026-12-26 0{n}:00"), item=str(n))
+        assistente.guardar_o_mandado(f"viral:{n}", SimpleNamespace(video=SimpleNamespace(file_id=f"arq{n}")),
+                                     assistente.para_voltar({"titulo": titulo, "comentario": "c"}, [{"nome": nome}], "https://x"))
+    # O app mostra o título com ".." no lugar do emoji.
+    detalhe = {"titulo": "Cortina Blackout .. #cortina #cortinasala #blackout", "explicacao": "o produto não combina", "pode_apelar": True}
+    texto, observacao = robo._texto_da_apelacao("Produto Irrelevante", detalhe, None)
+    assert texto and not observacao
+    (pedido,) = ia_da_apelacao
+    assert "Cortina Trilho Suíço Blackout" in pedido and "Luminária" not in pedido and robo.COMPARADO_COM_O_ANUNCIO in pedido
+    # O vídeo que ele postou sem os passos: só o título, como antes.
+    robo._texto_da_apelacao("Produto Irrelevante", dict(detalhe, titulo="Outro vídeo meu #outro"), None)
+    assert robo.COMPARADO_COM_O_ANUNCIO not in ia_da_apelacao[1] and "Outro vídeo meu" in ia_da_apelacao[1]
+
+
 def test_recurso_que_nao_sai_fica_pendente_com_o_texto_para_colar(monkeypatch, avisos, ia_da_apelacao):
     # O Apelar aqui que não abre o Recurso: nada é enviado, a punição fica pendente com o porquê, e o aviso de
     # sempre (o texto para colar e os lembretes) vai ao privado; o caso fica guardado e a leitura segue.

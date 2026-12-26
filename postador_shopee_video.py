@@ -3337,7 +3337,7 @@ def separar_passos(texto):
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
-                  "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
+                  "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "saude", "ajudante", "vitrine", "destaque",
                   "grade", "fixar", "fixados", "perfil", "afiliado", "cliques", "treino"}
     passos = []
     for pedaco in (texto or "").split(";"):
@@ -3476,6 +3476,22 @@ def exclusivas_no_explorar(d):
     except robo.Parada as e:
         return False, str(e)
     return bool(lidas), f"{lidas} loja(s) lida(s)"
+
+
+def saude_no_explorar(d):
+    """
+    O passo saude do explorar: a Saúde do Vídeo lida na hora, como na leitura do dia (robo_shopee_video.ler_saude), com o recurso de cada
+    punição nova enviado e o aviso no privado do Rafael. Para a punição que chega depois da leitura da manhã, com o robô pausado pelo
+    curso: a de 26/12/2026 só seria vista no dia seguinte. No log, só os números.
+    """
+    import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    try:
+        novas, total, pontos = robo.ler_saude(d)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    return True, f"Saúde lida: {novas} punição(ões) nova(s), {total} na lista, {pontos} ponto(s)"
 
 
 def treino_no_explorar(d):
@@ -3740,6 +3756,8 @@ def fazer_passo(d, nome, argumento):
         return campanhas_no_explorar(d)
     if nome == "exclusivas":
         return exclusivas_no_explorar(d)
+    if nome == "saude":
+        return saude_no_explorar(d)
     if nome == "treino":
         return treino_no_explorar(d)
     if nome == "cliques":

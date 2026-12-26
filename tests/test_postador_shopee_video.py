@@ -3735,6 +3735,20 @@ def test_passo_das_campanhas_no_explorar_so_no_horario_do_robo(de_madrugada):
         "de madrugada, só os passos do Chrome do curso (o passo campanhas não)")
 
 
+def test_passo_da_saude_no_explorar_le_e_recorre_como_o_robo(monkeypatch):
+    # 26/12/2026: a punição chegou depois da leitura da manhã, com o robô pausado pelo curso.
+    import robo_shopee_video as robo
+    monkeypatch.setattr(robo, "ler_saude", lambda d: (1, 3, 8))
+    assert ps.separar_passos("saude; voltar") == [("saude", ""), ("voltar", "")]
+    assert ps.fazer_passo(None, "saude", "") == (True, "Saúde lida: 1 punição(ões) nova(s), 3 na lista, 8 ponto(s)")
+
+    def parou(d):
+        raise robo.Parada(robo.MOTIVO_SEM_OS_PONTOS)
+    monkeypatch.setattr(robo, "ler_saude", parou)
+    assert ps.fazer_passo(None, "saude", "") == (False, robo.MOTIVO_SEM_OS_PONTOS)
+    assert ps.recusa_da_madrugada([("saude", "")])
+
+
 def test_passo_das_exclusivas_no_explorar_le_como_o_robo(monkeypatch):
     import robo_shopee_video as robo
     pedidos = []

@@ -3063,8 +3063,15 @@ def rascunho_do_post(titulo, postado_em):
     return None
 
 
+# O assistente só manda ao Rafael o vídeo em que a IA vê o produto da foto do anúncio (_o_produto_confere).
+COMPARADO_COM_O_ANUNCIO = "antes do post, o vídeo foi comparado com a foto do anúncio: é o mesmo produto"
+
+
 def _texto_da_apelacao(tipo, detalhe, rascunho):
-    """O texto do recurso pela IA, com o que o robô sabe do vídeo. Devolve (texto, observação)."""
+    """
+    O texto do recurso pela IA, com o que o robô sabe do vídeo: o do rascunho dele ou o do vídeo que o Rafael postou com os passos do
+    assistente. Devolve (texto, observação).
+    """
     if not detalhe["pode_apelar"]:
         return "", "A Shopee não mostra mais o Apelar aqui nesta punição: o prazo do recurso acabou."
     produtos, conferencia, fonte = [], "", ""
@@ -3075,6 +3082,13 @@ def _texto_da_apelacao(tipo, detalhe, rascunho):
             conferencia = "; ".join(str(v) for v in json.loads(rascunho.get("conferencia") or "[]"))[:400]
         except (TypeError, ValueError):
             conferencia = ""
+    else:
+        punido = detalhe["titulo"]
+        mandado = assistente.mandado_com_o_titulo(
+            lambda titulo: bool(punido and titulo) and (mesma_legenda(punido, titulo)
+                                                        or mesma_legenda(punido, ps.como_o_android_le(titulo))))
+        produtos = [produto["nome"] for produto in mandado.get("produtos") or [] if produto.get("nome")]
+        conferencia = COMPARADO_COM_O_ANUNCIO if produtos else ""
     return asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia,
                                              fonte))
 
