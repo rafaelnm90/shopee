@@ -143,7 +143,9 @@ export function comoATvEsta(olhada, dica = false) {
 /** O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */
 export async function anotarNoDiario(gaveta, brutas, olhadas) {
   const diario = (await lerJson(gaveta, "tv-contou")) || [];
-  const igual = (a, b) => a && ["app", "nome", "titulo", "mais", "episodio", "ligada", "tocando", "erro"].every((campo) => a[campo] === b[campo]);
+  // O erro de uma TV fora de alcance traz a porta por onde o celular saiu, outra a cada vez: sem os números, é o mesmo.
+  const semNumeros = ({ erro }) => String(erro).replace(/\d+/g, "");
+  const igual = (a, b) => a && semNumeros(a) === semNumeros(b) && ["app", "nome", "titulo", "mais", "episodio", "ligada", "tocando"].every((campo) => a[campo] === b[campo]);
   const antes = new Map(diario.map((o) => [o.tv, o]));
   const novas = olhadas.filter((o) => {
     const mudou = !igual(antes.get(o.tv), o);

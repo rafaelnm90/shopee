@@ -616,6 +616,11 @@ test("guarda o que a TV foi contando, uma linha a cada mudança, para descobrir 
   await acompanhar(16, 18, [cru({ ...SALA, ...NA_NETFLIX }), cru({ ...QUARTO, ligada: false })]);
   assert.deepEqual((await ler("tv-contou")).slice(3).map((o) => [(o.em - OITO) / UM_MINUTO, o.tv, o.ligada]), [[13, "TV da sala", true], [13, "TV do quarto", true], [16, "TV do quarto", false]]);
   assert.deepEqual((await ler("tv-cru")).slice(3).map(([, { cru: guardado }]) => JSON.parse(guardado).tipo), ["google", "fire", "fire"], "o mesmo aplicativo fala de outro jeito noutra marca");
+
+  // A TV fora de alcance é uma notícia só, mesmo com o celular saindo de outra porta a cada vez.
+  await acompanhar(19, 25, (minuto) => ({ ...QUARTO, erro: `failed to connect to /192.168.0.9 (port 3000) from /192.168.0.7 (port ${38000 + minuto})` }));
+  await acompanhar(26, 27, { ...QUARTO, erro: "outro-wifi" });
+  assert.deepEqual((await ler("tv-contou")).slice(6).map((o) => (o.em - OITO) / UM_MINUTO), [19, 26]);
 });
 
 test("longe de casa, conta a TV que está perto do celular, e diz como está cada uma", async () => {
