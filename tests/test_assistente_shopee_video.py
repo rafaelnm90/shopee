@@ -2640,6 +2640,7 @@ def test_o_registro_guarda_a_edicao_do_video_mandado_para_comparar_as_vendas(tmp
     monkeypatch.setattr(asv.visualizacoes, "marca_do_video", lambda caminho: "f0" * 8)
     base = {"tipo": asv.espera.DO_RAFAEL, "passos": "passos"}
     for ident, a_mais in (("z", {"estilo": "zoeira"}), ("n", {"estilo": ""}), ("c", {"estilo": "", "do_claude": True}),
+                          ("m", {"estilo": "", "do_claude": True, "com_memes": True}),
                           ("d", {"estilo": "dinamico"}), ("p", {"estilo": "dinamico"})):
         envio = dict(base, video_id=ident, registro={"item": f"item_{ident}"}, **a_mais)
         rodar(asv.entregar_o_envio(BotDoGrupo(), 42, envio, str(arquivo), _as("14:00")))
@@ -2648,11 +2649,11 @@ def test_o_registro_guarda_a_edicao_do_video_mandado_para_comparar_as_vendas(tmp
     asv.marcar_postado(asv.chave_do_envio("p"), _as("15:00"))
     for ident in ("d", "p"):                    # a 2ª versão do "p" só chega depois do Postei
         rodar(asv.entregar_a_segunda_versao(BotDoGrupo(), dict(segunda, video_id=ident), str(arquivo), admin_id=42))
-    for ident in ("z", "n", "c", "d"):
+    for ident in ("z", "n", "c", "d", "m"):
         asv.marcar_postado(asv.chave_do_envio(ident), _as("16:00"))
     assert {itens[0]: estilo for _dia, estilo, itens in asv.postados_pelo_estilo()} == {
         "item_z": "zoeira", "item_n": "normal", "item_c": asv.EDICAO_DO_CLAUDE, "item_d": asv.AS_DUAS_VERSOES,
-        "item_p": "dinamico"}
+        "item_p": "dinamico", "item_m": asv.EDICAO_DO_CLAUDE_COM_MEMES}
     # A capa é a mesma nas duas versões: a leitura da grade continua achando o vídeo (P457 1).
     assert consultar("SELECT capa FROM shopee_video_enviados WHERE id_unico = 'd'") == ("f0" * 8,)
 

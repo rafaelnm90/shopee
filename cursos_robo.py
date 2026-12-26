@@ -109,7 +109,9 @@ FLUXO_DE_MIDIA = 3
 ESTADOS_DA_MIDIA = {0: "sem vídeo", 1: "parado", 2: "pausado", 3: "tocando", 6: "carregando", 7: "com erro"}
 TOCANDO = 3
 CARREGANDO = 6
-TECLAS_DA_MIDIA = {"pausar": "KEYCODE_MEDIA_PAUSE", "tocar": "KEYCODE_MEDIA_PLAY"}
+TECLAS_DA_MIDIA = {"pausar": "KEYCODE_MEDIA_PAUSE", "tocar": "KEYCODE_MEDIA_PLAY", "voltar": "KEYCODE_MEDIA_REWIND"}
+# O que a sessão de mídia aceita, pelos números do Android (as ações do PlaybackState).
+ACOES_DA_MIDIA = {8: "voltar uns segundos", 16: "a de antes", 32: "a seguinte", 64: "avançar uns segundos", 256: "ir a um ponto"}
 
 # O que o scrcpy escreve no erro vira um motivo fixo: a saída dele traz o endereço do celular.
 MOTIVOS_DO_GRAVADOR = (
@@ -540,6 +542,19 @@ def estado_da_midia(texto, agora_ms=None, pacote=PACOTE_DO_CHROME):
     return {"estado": ESTADOS_DA_MIDIA.get(escolhida["codigo"], "outro"), "posicao": int(posicao) // 1000}
 
 
+def acoes_da_midia(texto, pacote=PACOTE_DO_CHROME):
+    """O que a sessão de mídia do Chrome aceita, na saída do dumpsys media_session: os nomes do ACOES_DA_MIDIA; [] sem nenhum."""
+    do_pacote, todas = False, 0
+    for linha in (texto or "").splitlines():
+        achado = re.match(r"\s*package=(\S+)", linha)
+        if achado:
+            do_pacote = achado.group(1) == pacote
+        achado = re.search(r"state=PlaybackState \{.*\bactions=(\d+)", linha)
+        if achado and do_pacote:
+            todas |= int(achado.group(1))
+    return [nome for numero, nome in ACOES_DA_MIDIA.items() if todas & numero]
+
+
 def relogio_do_celular(d):
     """O tempo desde que o celular ligou, em ms (o relógio que a sessão de mídia usa); None sem ele."""
     achado = re.match(r"\s*(\d+(?:\.\d+)?)\s", _saida(d, ["cat", "/proc/uptime"]))
@@ -586,14 +601,19 @@ def volume_no_explorar(d, argumento):
 
 
 def midia_no_explorar(d, argumento, pausa=time.sleep):
-    """O passo midia do explorar: o estado do vídeo no Chrome e, com pausar ou tocar, a tecla de mídia antes."""
+    """
+    O passo midia do explorar: o estado do vídeo no Chrome e o que a sessão dele aceita; com pausar, tocar ou voltar, a tecla de mídia
+    antes.
+    """
     if argumento:
         tecla = TECLAS_DA_MIDIA.get(argumento.lower())
         if not tecla:
-            return False, "midia lê o vídeo do Chrome (midia), pausa (midia:pausar) ou toca (midia:tocar)"
+            return False, "midia lê o vídeo do Chrome (midia), pausa (midia:pausar), toca (midia:tocar) ou volta (midia:voltar)"
         _saida(d, ["input", "keyevent", tecla])
         pausa(2)
-    return True, descrever_a_midia(midia_do_chrome(d))
+    midia = midia_do_chrome(d)
+    aceita = acoes_da_midia(_saida(d, ["dumpsys", "media_session"])) if midia else []
+    return True, descrever_a_midia(midia) + (f"; a sessão aceita {', '.join(aceita)}" if aceita else "")
 
 
 def descrever_a_midia(midia):

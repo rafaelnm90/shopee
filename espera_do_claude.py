@@ -309,7 +309,7 @@ async def _entregar(ident, envio, vez, agora=None):
                                      agora=agora)
         return NAO_SAIU
     # O estilo na legenda é o da edição do servidor: a do Claude tem o dela.
-    levar = dict(envio, estilo="", do_claude=True) if como == COM_O_CLAUDE else envio
+    levar = dict(envio, estilo="", do_claude=True, com_memes=edicao_claude.com_memes(ident)) if como == COM_O_CLAUDE else envio
     # O que o Claude viu no vídeo e a pessoa precisa saber antes de postar (P430 1), também quando ele não o editou.
     nota = edicao_claude.nao_deu(ident) or edicao_claude.aviso_do_claude(ident)
     try:

@@ -200,6 +200,9 @@ SEM_A_CHAMADA, MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "sem_a_chamada", "miniatur
 SOM_DA_CAPA = "som_da_capa"         # o som do corpo já traz, no começo, o da capa (edicao_video, som_da_abertura)
 # As letras embaixo da miniatura são as impressas no produto (a capa de um livro), e não as da edição: o Claude viu, e ela vai por cima.
 LETRAS_DO_PRODUTO = "letras_do_produto"
+# O corpo tem um meme do pack do Rafael (26/12/2026): só para as medições separarem os vídeos com e sem meme.
+# DECISOES.md, Trabalho com o Claude.
+COM_MEMES = "com_memes"
 
 # O nome da pasta de cada vídeo: só letras, números, hífen e sublinhado (o id do vídeo de IA, "ia:2026-12-19", vira
 # "ia_2026-12-19"); o que volta do Claude passa pela mesma régua.
@@ -620,6 +623,11 @@ def som_da_capa(ident):
     return bool(_opcoes_do_editado(ident).get(SOM_DA_CAPA))
 
 
+def com_memes(ident):
+    """O corpo do Claude tem um meme do pack: o estilo dele nas contas das vendas e das visualizações."""
+    return bool(_opcoes_do_editado(ident).get(COM_MEMES))
+
+
 def cifrado(agora=None):
     """O pacote dos que esperam, cifrado com a chave do servidor (a do registro_privado); "" sem nenhum."""
     import registro_privado   # aqui dentro: o robô não precisa dele para guardar
@@ -709,7 +717,7 @@ def _opcoes_certas(opcoes):
         if not NOME_DO_VIDEO.fullmatch(str(nome)) or not isinstance(quais, dict):
             continue
         espera = quais.get(MINIATURA_EM)
-        certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SOM_DA_CAPA, LETRAS_DO_PRODUTO) if quais.get(escolha) is True},
+        certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SOM_DA_CAPA, LETRAS_DO_PRODUTO, COM_MEMES) if quais.get(escolha) is True},
                  **({MINIATURA_EM: round(float(espera), 2)} if isinstance(espera, (int, float))
                     and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM else {})}
         if certa:
