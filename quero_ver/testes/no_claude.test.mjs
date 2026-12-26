@@ -136,6 +136,23 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  test("abrir direto nos catálogos, com a lista ainda por chegar: nada aparece como sendo de um streaming que a pessoa não escolheu", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Globoplay", "HBO Max"]);
+    await elo("Catálogos").click();
+    await botao("Montar o catálogo").click();
+    await botao("Trazer mais títulos").waitFor();
+    await c.contexto.addInitScript(() => (window.mentira.demoraDoBanco = 1200));
+    await pagina.reload();
+    await pagina.locator(".letreiro:visible").waitFor();
+    assert.match(await c.letreiro(), /^CATÁLOGOS/);
+    assert.equal(await botao("Montar o catálogo").count(), 0);
+    await botao("Trazer mais títulos").waitFor();
+    assert.match(await c.letreiro(), /^MEUS STREAMINGS/);
+    await c.fechar();
+  });
+
   test("o que o Claude já achou aparece na hora nos outros filtros, sem outra pesquisa", async () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;

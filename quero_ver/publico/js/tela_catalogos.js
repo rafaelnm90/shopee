@@ -76,7 +76,8 @@ export function criarTelaCatalogos() {
     topo.el, h("div", { class: "cabeceira" }, busca.formulario), trilho.el, busca.el, filtros, grid.el, pe);
 
   function desenharTopo() {
-    topo.escrever({ nome: trilho.nome(), baixo: [nomeDoRecorte(filtro.tipo), filtro.genero].filter(Boolean).join(" · ") });
+    // Antes de a lista chegar não se sabe quais são os streamings da pessoa, e o do trilho é um qualquer.
+    topo.escrever({ nome: estado.pronto ? trilho.nome() : "Catálogos", baixo: [nomeDoRecorte(filtro.tipo), filtro.genero].filter(Boolean).join(" · ") });
   }
 
   function recomecar() {
@@ -90,7 +91,7 @@ export function criarTelaCatalogos() {
     mostrado = escolha();
     grid.mostrar([]);
     desenharTopo();
-    if (!estado.fonte) desenharPe();
+    if (!estado.fonte || !estado.pronto) desenharPe();
     else if (estado.fonte.automatica) carregar();
     else abrirGuardado();
   }
@@ -220,7 +221,8 @@ export function criarTelaCatalogos() {
 
   function desenharPe(erro, chegaram) {
     const { fonte } = estado;
-    if (!fonte) pe.replaceChildren(semFonte("trazer os catálogos"));
+    if (!estado.pronto) pe.replaceChildren(caixinhasVazias(6));
+    else if (!fonte) pe.replaceChildren(semFonte("trazer os catálogos"));
     else pe.replaceChildren(...(fonte.automatica ? peDoTmdb(erro) : peDoClaude(erro, chegaram)));
   }
 

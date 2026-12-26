@@ -2,12 +2,13 @@
  * O window.claude de mentira, para abrir nos testes a versão que roda dentro do Claude. Entra na página antes do app.
  * O banco fica no localStorage, para a lista sobreviver ao recarregar; a pesquisa devolve fichas prontas, aos pedaços,
  * como a resposta de verdade vai chegando. O window.mentira deixa o teste mandar: demora, erro e o que foi pedido; o
- * demoraDoOnde e o erroDoOnde são só da metade da busca que pesquisa onde assistir. O que o app pergunta por conta
- * própria fica à parte dos `pedidos`: as páginas dos títulos em `procuras`, e o onde dos da lista em `ondes`.
+ * demoraDoOnde e o erroDoOnde são só da metade da busca que pesquisa onde assistir, e a demoraDoBanco, da lista, ao
+ * abrir. O que o app pergunta por conta própria fica à parte dos `pedidos`: as páginas dos títulos em `procuras`, e o
+ * onde dos da lista em `ondes`.
  */
 
 (() => {
-  const mentira = (window.mentira = { pedidos: [], procuras: [], ondes: [], demoraDaPagina: 30, erro: null, razao: undefined, resposta: null, demora: 30, demoraDoOnde: null, erroDoOnde: null, semBanco: false, semPesquisa: false });
+  const mentira = (window.mentira = { pedidos: [], procuras: [], ondes: [], demoraDaPagina: 30, erro: null, razao: undefined, resposta: null, demora: 30, demoraDoOnde: null, erroDoOnde: null, demoraDoBanco: null, semBanco: false, semPesquisa: false });
   /** Quem para a pesquisa não espera o resto dela. */
   const esperar = (tempo, signal) => new Promise((pronto) => {
     setTimeout(pronto, tempo);
@@ -26,7 +27,7 @@
   const foto = (caminho, dados) => ({ id: caminho.split("/").pop(), exists: caminho in dados, data: () => congelar(dados[caminho]), metadata: { fromCache: false, hasPendingWrites: false } });
   const assinar = (funcao) => {
     ouvintes.add(funcao);
-    setTimeout(funcao, mentira.demora);
+    setTimeout(funcao, mentira.demoraDoBanco ?? mentira.demora);
     return () => ouvintes.delete(funcao);
   };
   const db = {
