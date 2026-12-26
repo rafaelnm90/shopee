@@ -365,6 +365,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    o id. O teste passava, porque a tela de mentira foi escrita como eu imaginava, e não copiada do app. **Regra:** leitura nova de uma
    tela é escrita e testada com a árvore de verdade dela na mão (um caso), com o id, a descrição e a classe de cada nó; e o que ela
    lê é conferido com algo que já se sabe (aqui, os nomes nas vendas), com a tela guardada quando não bate.
+58. **As 58 telas guardadas antes do celular (25/12, 23h).** A leitura de dois sites novos passou nos testes e, rodada nas telas de
+   verdade guardadas nos casos, errou em três: na 1ª e na última aula, a faixa dos botões encolhe até o tamanho do único que sobra, e o
+   "seguinte" virava o "de antes"; com a outra aba aberta, cada aula da lista contava como um link do texto; e uma aba da aula também.
+   **Regra:** antes de levar uma leitura nova ao celular, rodá-la em todas as telas guardadas daquele site e conferir a tabela linha por
+   linha; o teste escrito por mim só tem o que eu lembrei de pôr nele.
 
 ## O que deu certo e vale repetir
 

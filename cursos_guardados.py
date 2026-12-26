@@ -1,0 +1,1077 @@
+"""
+As aulas dos outros dois cursos da lista dos guardados para depois (Acessos do Servidor 🔐), cada um num site, gravadas pelo celular
+do robô como as dos cursos de antes e depois de todos eles. Os produtos desses dois sites entram no mesmo mapa das aulas
+(cursos_robo.mapa_das_aulas), com os números de cursos_robo.CURSOS_GUARDADOS. De cada um, o Claude manda cifradas as entradas (o
+endereço de uma aula de cada curso do produto, cursos_robo.yml com `entradas`), que ficam só no banco, e a lista das aulas sai de
+andar por elas: da 1ª à última pelo botão da aula seguinte, com o módulo, o nome, o endereço, o tipo e a duração que o player diz
+(andar). Cada aula abre depois pelo endereço dela.
+
+Os dois sites (mapa de 25/12/2026, casos do explorar): num, a página da aula tem ids, os botões do player têm nome, e o texto e os
+anexos ficam na aba Conteúdo; no outro, o player é um quadro fechado, sem botões na leitura da tela, com o Anterior e o Próximo numa
+barra embaixo e os comentários dos alunos depois do texto; a duração de cada aula dele sai da página do produto (ler_as_duracoes). O
+noite() do cursos_robo chama a vez daqui com as mesmas funções da plataforma nova (cursos_plataforma_nova), e os passos
+curso:guardado:... do explorar fazem o preparo e o teste de dia.
+
+Nunca tocados, em nenhuma tela (as regras dos sites dos cursos, DECISOES.md, Trabalho com o Claude): o Concluir e a caixinha que
+marcam a aula como vista, o campo e o Responder dos comentários, a estrela, os produtos à venda e o arquivo compactado, que pode ser a
+skill de edição do curso (a licença dela não deixa que venha ao servidor). Os nomes e os endereços ficam só no banco; o log diz só
+números.
+"""
+import json
+import os
+import re
+import shutil
+import time
+
+import cursos_plataforma_nova as nova
+import cursos_robo
+import db
+import registro_processos
+
+ORDEM = cursos_robo.CURSOS_GUARDADOS
+REGISTRO_DO_CURSO = "curso"
+PROCESSO_DA_TELA = "tela do celular"
+PROCESSO_DA_AULA = "aula do curso"
+VIDEO, DOCUMENTO, PUBLICACAO = nova.VIDEO, nova.DOCUMENTO, nova.PUBLICACAO
+CONTEUDO_SEM_CAMINHO = nova.CONTEUDO_SEM_CAMINHO
+FORA = nova.FORA
+
+# --- As entradas, só no banco ---
+# {"32": {"guardado": o número do curso na lista dos guardados (de onde vem o login), "entradas": [endereço, ...], "aulas": quantas o
+# site diz que o produto tem, "duracoes": {nome da aula: segundos}, "paginas": [endereço, ...]}}: as durações são do site cujo player não
+# diz o tempo (sem elas, ler_as_duracoes as lê da página do produto), e as páginas, as que o Claude quer só olhar pelo explorar (ver). A
+# lista das aulas só fica guardada com a conta do site.
+CHAVE_DAS_ENTRADAS = "cursos_guardados_entradas"
+ENDERECO = re.compile(r"https://[\w.-]+/[^\s]{8,400}")
+MAXIMO_DE_ENTRADAS = 12
+MAXIMO_DE_AULAS = 120
+
+
+class EntradasRecusadas(ValueError):
+    """As entradas que vieram cifradas não valem (a mensagem é fixa, sem o endereço nem o nome)."""
+
+
+def entradas_dos_cursos():
+    return db.ler_config(CHAVE_DAS_ENTRADAS, {}) or {}
+
+
+def guardar_as_entradas(texto_cifrado, valor_chave=None):
+    """
+    As entradas que o Claude mandou cifradas com a chave do servidor, conferidas antes de gravar; os cursos que vieram trocam os de
+    antes, e os outros ficam. Devolve {curso: quantas entradas}.
+    """
+    from cryptography.fernet import Fernet, InvalidToken
+    import registro_privado
+    try:
+        dados = json.loads(Fernet(valor_chave or registro_privado.chave()).decrypt((texto_cifrado or "").strip().encode()))
+    except (InvalidToken, ValueError):
+        raise EntradasRecusadas("o texto não abre com a chave do servidor") from None
+    if not isinstance(dados, dict) or not dados:
+        raise EntradasRecusadas("nenhum curso no texto")
+    novas = {}
+    for numero, curso in dados.items():
+        if not str(numero).isdigit() or int(numero) not in ORDEM or not isinstance(curso, dict):
+            raise EntradasRecusadas(f"os cursos daqui vão de {ORDEM[0]} a {ORDEM[-1]}")
+        entradas, guardado, duracoes = curso.get("entradas"), curso.get("guardado"), curso.get("duracoes") or {}
+        aulas, paginas = curso.get("aulas") or 0, curso.get("paginas") or []
+        if (not isinstance(entradas, list) or not 1 <= len(entradas) <= MAXIMO_DE_ENTRADAS
+                or not all(isinstance(e, str) and ENDERECO.fullmatch(e) for e in entradas)):
+            raise EntradasRecusadas(f"o curso {numero} precisa ter de 1 a {MAXIMO_DE_ENTRADAS} endereços")
+        if not isinstance(guardado, int) or guardado < 1:
+            raise EntradasRecusadas(f"o curso {numero} sem o número dele na lista dos guardados")
+        if not isinstance(duracoes, dict) or not all(isinstance(s, int) and 0 < s < 6 * 3600 for s in duracoes.values()):
+            raise EntradasRecusadas(f"o curso {numero} com uma duração que não vale")
+        if not isinstance(aulas, int) or not 0 <= aulas <= MAXIMO_DE_AULAS:
+            raise EntradasRecusadas(f"o curso {numero} com uma conta de aulas que não vale")
+        if not isinstance(paginas, list) or not all(isinstance(e, str) and ENDERECO.fullmatch(e) for e in paginas[:MAXIMO_DE_ENTRADAS + 1]):
+            raise EntradasRecusadas(f"o curso {numero} com uma página para olhar que não vale")
+        novas[str(int(numero))] = {"entradas": entradas, "guardado": guardado, "duracoes": duracoes, "aulas": aulas, "paginas": paginas}
+    db.atualizar_config(CHAVE_DAS_ENTRADAS, lambda guardadas: guardadas.update(novas))
+    return {int(numero): len(curso["entradas"]) for numero, curso in novas.items()}
+
+
+# --- A leitura das telas dos dois sites ---
+ID_DOS_DADOS, ID_DA_NAVEGACAO, INICIO_DO_ID_DA_BARRA = "lesson__metadata", "lesson__navigate", "plyr-seek"
+FIM_DO_ID_DO_QUADRO = "-player-embed"
+VOLTAR, ANTERIOR, PROXIMO, LISTA = "Voltar", "Anterior", "Próximo", "Lista"
+ID_DA_AULA, ID_DO_TEXTO = "lesson", "lesson__tab__content__description"
+ALTURA_DO_NOME = 30         # px: com a página descida, o nome da aula fica na leitura da tela, cortado no alto
+PARTE_A_VISTA = 0.95        # do player, para a página contar como no alto
+TRECHO_DO_ID_DA_ABA, DESCRICAO = "-trigger-", "Descrição"
+TITULO_DOS_COMENTARIOS = "Comentários"
+TOCAR_O_VIDEO, ENTRAR_NA_TELA_CHEIA, SAIR_DA_TELA_CHEIA = "Play", "Entrar em Tela Cheia", "Sair da Tela Cheia"
+ABA_DO_TEXTO, ANEXOS = "Conteúdo", "Anexos"
+# O diálogo de um curso do 1º site (o cartão tocado) e a página do produto do 2º abrem a aula pelo botão deles. A página do produto diz
+# quantos conteúdos ele tem ("10 conteúdos", ou "2/12 conteúdos" depois de começado) e mostra em lista os módulos, um botão cada, com as
+# aulas do aberto logo embaixo, cada uma com a duração na frente do nome.
+INICIO_DO_ID_DO_DIALOGO, BOTOES_DO_DIALOGO = "headlessui-dialog", ("Acessar", "Play", "Continuar")
+CONTA_DOS_CONTEUDOS, BOTOES_DO_PRODUTO = re.compile(r"(?:\d+/)?(?P<total>\d+) conteúdos?"), ("Assistir", "Continuar assistindo")
+MOSTRAR_EM_LISTA = "Mostrar em lista"
+MODULO_DA_LISTA = re.compile(r"(?P<numero>\d+) .+ Progresso do módulo .+")
+AULA_DA_LISTA = re.compile(r"(?P<tempo>(?:\d+:)?\d{1,2}:\d{2}) (?P<nome>.+)")
+INICIO_DO_ID_DA_SECAO = "sectionId_"
+TEMPO_DO_PLAYER = re.compile(r"(?P<resta>-)?(?:(?:\d+):)?\d{1,2}:\d{2}")
+# O nome do anexo, com o tipo na frente e o tamanho no fim ("PDF Guia.pdf 0.11 MB"): só estes vêm ao servidor. O compactado nunca.
+ANEXO = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g)\s+[\d.,]+\s*[KMG]?B", re.I)
+PROIBIDOS = ("Concluir", "Concluída", "Responder", "Gostei", "Comprar", "Comprar agora", "Seja um Afiliado", "Seja um afiliado")
+PROIBIDOS_NO_COMECO = ("Marcar aula",)
+CLASSES_PROIBIDAS = ("CheckBox", "EditText")
+ID_DA_ESTRELA = "lesson__actions"
+
+
+def _caixa_da_pagina(xml):
+    """A caixa da página (o WebView) na tela; None sem ela."""
+    return next((no["caixa"] for no in cursos_robo._nos(xml) if no["classe"] == "WebView"), None)
+
+
+def _nos(xml):
+    """Os nós com o meio na página, sem a barra do Chrome nem a do Android."""
+    pagina = _caixa_da_pagina(xml)
+    return [no for no in cursos_robo._nos(xml) if nova._dentro(cursos_robo._centro(no["caixa"]), pagina)] if pagina else []
+
+
+def _texto(no):
+    return " ".join(no["texto"].split())
+
+
+def _rotulado(nos, *rotulos):
+    """O maior nó que aceita toque com um desses rótulos no texto ou na descrição; None sem ele."""
+    achados = [no for no in nos if no["clicavel"] and (_texto(no) in rotulos or no["descricao"].strip() in rotulos)]
+    return max(achados, key=lambda no: (no["caixa"][2] - no["caixa"][0]) * (no["caixa"][3] - no["caixa"][1]), default=None)
+
+
+def proibido(no):
+    """O nó é um dos que nunca são tocados?"""
+    rotulos = (_texto(no), no["descricao"].strip())
+    return (no["classe"] in CLASSES_PROIBIDAS or no["id"] == ID_DA_ESTRELA or any(rotulo in PROIBIDOS for rotulo in rotulos)
+            or any(rotulo.startswith(PROIBIDOS_NO_COMECO) for rotulo in rotulos))
+
+
+def _tocar(d, xml, ponto):
+    """
+    O toque só dentro da página e fora de tudo o que nunca é tocado. True se tocou. Na leitura da tela, o de cima vem depois: a barra de
+    baixo do 2º site passa por cima do campo dos comentários, e o que o dedo pega é o último botão naquele ponto.
+    """
+    nos = [no for no in _nos(xml) if nova._dentro(ponto, no["caixa"])] if ponto else []
+    de_cima = max((lugar for lugar, no in enumerate(nos) if no["clicavel"] and not proibido(no)), default=-1)
+    if not nos or any(no["id"] == ID_DA_ESTRELA for no in nos) or any(map(proibido, nos[de_cima + 1:])):
+        return False
+    d.click(*ponto)
+    return True
+
+
+def quadro_do_video(xml):
+    """A caixa [x1, y1, x2, y2] do vídeo: a página inteira na tela cheia, o player nos outros casos; None sem vídeo."""
+    nos = _nos(xml)
+    if em_tela_cheia(xml):
+        return list(_caixa_da_pagina(xml))
+    quadro = next((no for no in nos if no["id"].endswith(FIM_DO_ID_DO_QUADRO)), None)
+    if quadro:
+        return list(quadro["caixa"])
+    if not any(no["id"].startswith(INICIO_DO_ID_DA_BARRA) for no in nos):
+        return None
+    # No outro site, o player é o texto vazio que ocupa o alto da página, por baixo da barra dos botões.
+    pagina = _caixa_da_pagina(xml)
+    vazios = [no["caixa"] for no in nos if no["classe"] == "TextView" and not no["texto"]
+              and no["caixa"][2] - no["caixa"][0] >= 0.9 * (pagina[2] - pagina[0])]
+    return list(max(vazios, key=lambda c: c[3] - c[1])) if vazios else None
+
+
+def em_tela_cheia(xml):
+    """
+    O vídeo em tela cheia: a página sem a barra do Chrome, com o botão de sair dela ou deitada. Tocando, os botões do player somem da
+    leitura da tela, e só a página deitada diz (fora da tela cheia, o celular fica travado em pé).
+    """
+    if cursos_robo.texto_da_barra(xml) is not None:
+        return False
+    pagina = _caixa_da_pagina(xml)
+    return bool(pagina) and (pagina[2] - pagina[0] > pagina[3] - pagina[1] or bool(_rotulado(_nos(xml), SAIR_DA_TELA_CHEIA)))
+
+
+def _na_barra_de_baixo(nos):
+    """Os botões da barra de baixo do 2º site (o Anterior, a Lista e o Próximo)."""
+    return [no for no in nos if no["classe"] == "Button" and no["descricao"].strip() in (ANTERIOR, LISTA, PROXIMO)]
+
+
+def pagina_de_aula(xml):
+    """Uma aula de um dos dois sites na frente, em qualquer altura da página (para onde o robô volta depois de cada link)."""
+    nos = _nos(xml)
+    return any(no["id"] == ID_DA_AULA for no in nos) or bool(_na_barra_de_baixo(nos))
+
+
+def aula_na_pagina(xml):
+    """
+    {"modulo", "nome"} da aula aberta, com a página no alto: no 1º site, os dois textos do quadro dos dados; no 2º, os dois textos logo
+    embaixo do Voltar. None sem a página de uma aula ou com ela descida.
+    """
+    nos = _nos(xml)
+    dados = next((no for no in nos if no["id"] == ID_DOS_DADOS), None)
+    if dados:
+        textos = [no for no in nos if no["classe"] == "TextView" and _texto(no)
+                  and nova._dentro(cursos_robo._centro(no["caixa"]), dados["caixa"])]
+        if len(textos) < 2 or textos[1]["caixa"][3] - textos[1]["caixa"][1] < ALTURA_DO_NOME:
+            return None
+        return {"modulo": _texto(textos[0]), "nome": _texto(textos[1])}
+    voltar = _rotulado(nos, VOLTAR)
+    if not voltar or not _na_barra_de_baixo(nos):
+        return None
+    pe = voltar["caixa"][3]
+    textos = sorted((no["caixa"][1], _texto(no)) for no in nos if no["classe"] == "TextView" and _texto(no)
+                    and pe <= no["caixa"][1] and abs(no["caixa"][0] - voltar["caixa"][0]) <= 20)[:2]
+    return {"modulo": textos[0][1], "nome": textos[1][1]} if len(textos) == 2 and textos[1][0] - pe <= 300 else None
+
+
+def e_a_aula(xml, aula):
+    """A aula na página é essa, pelo nome e pelo módulo (o site escreve o módulo em maiúsculas na página)?"""
+    na_tela = aula_na_pagina(xml)
+    return bool(na_tela and aula) and all(nova._normal(na_tela[chave]) == nova._normal(aula.get(chave)) for chave in ("modulo", "nome"))
+
+
+def botao_vizinho(xml, para_tras=False):
+    """O centro do botão da aula seguinte (ou da de antes); None sem ele."""
+    nos = _nos(xml)
+    faixa = next((no["caixa"] for no in nos if no["id"] == ID_DA_NAVEGACAO), None)
+    if faixa:
+        # Na 1ª e na última aula, a faixa fica do tamanho do único botão: o lado sai do meio da página.
+        pagina = _caixa_da_pagina(xml)
+        meio = (pagina[0] + pagina[2]) / 2
+        botoes = [cursos_robo._centro(no["caixa"]) for no in nos if no["classe"] == "Button" and no["clicavel"]
+                  and nova._dentro(cursos_robo._centro(no["caixa"]), faixa)]
+        return next((ponto for ponto in botoes if (ponto[0] < meio) == para_tras), None)
+    no = _rotulado(nos, ANTERIOR if para_tras else PROXIMO)
+    return cursos_robo._centro(no["caixa"]) if no else None
+
+
+def anexos_na_tela(xml):
+    """Os anexos da aula que vêm ao servidor, [(texto do botão, centro)]: o nome do arquivo, com o tipo e o tamanho."""
+    return [(_texto(no), cursos_robo._centro(no["caixa"])) for no in _nos(xml)
+            if no["classe"] == "Button" and ANEXO.fullmatch(_texto(no))]
+
+
+def tem_video(xml):
+    return any(no["id"].startswith(INICIO_DO_ID_DA_BARRA) or no["id"].endswith(FIM_DO_ID_DO_QUADRO) for no in _nos(xml))
+
+
+def player_inteiro(xml):
+    """O vídeo inteiro à vista (a altura dele nos dois sites é a da tela larga, 16 por 9)? A página descida corta o player no alto."""
+    quadro = quadro_do_video(xml)
+    return bool(quadro) and quadro[3] - quadro[1] >= PARTE_A_VISTA * (quadro[2] - quadro[0]) * 9 / 16
+
+
+def outras_abas(xml):
+    """As abas da aula no 2º site além da Descrição (os materiais): a leitura de hoje só abre a do texto."""
+    return [_texto(no) or no["descricao"].strip() for no in _nos(xml)
+            if TRECHO_DO_ID_DA_ABA in no["id"] and (_texto(no) or no["descricao"].strip()) != DESCRICAO]
+
+
+def conta_dos_comentarios(xml):
+    """Quantos comentários o 2º site diz que a aula tem, o número ao lado do título; None sem ele na tela."""
+    nos = _nos(xml)
+    titulo = next((no["caixa"] for no in nos if _texto(no) == TITULO_DOS_COMENTARIOS), None)
+    if not titulo:
+        return None
+    return next((int(_texto(no)) for no in nos if _texto(no).isdigit() and abs(no["caixa"][1] - titulo[1]) <= 20
+                 and 0 <= no["caixa"][0] - titulo[2] + 20 <= 60), None)
+
+
+def tempo_no_player(xml):
+    """
+    (segundos, se é o que falta) do tempo que o player mostra: o vídeo ainda não tocado diz a duração ("05:48"), e o já começado, o
+    que falta ("-49:10"). O "00:00" em cima da barra é o da ponta do dedo. None sem ele.
+    """
+    for no in _nos(xml):
+        texto = _texto(no)
+        if no["classe"] == "View" and TEMPO_DO_PLAYER.fullmatch(texto):
+            return cursos_robo.segundos_do_tempo(texto.lstrip("-")), texto.startswith("-")
+    return None
+
+
+def duracao(d, xml):
+    """A duração do vídeo aberto, em segundos: a que o player diz ou o que falta mais onde ele está; None sem as duas."""
+    tempo = tempo_no_player(xml)
+    if not tempo:
+        return None
+    segundos, falta = tempo
+    if not falta:
+        return segundos or None
+    midia = cursos_robo.midia_do_chrome(d)
+    return segundos + int(midia["posicao"]) if midia else None
+
+
+def endereco_na_barra(xml):
+    """O endereço da aula na barra do Chrome, com o https; "" sem ele."""
+    texto = (cursos_robo.texto_da_barra(xml) or "").strip()
+    texto = texto if texto.startswith("https://") else f"https://{texto}"
+    # A aba das aulas aberta deixa o /classes no caminho: sem ele, o endereço abre no texto da aula.
+    return texto.replace("/classes?", "?") if ENDERECO.fullmatch(texto) else ""
+
+
+# --- O caminho até cada aula ---
+OUTRA_AULA = nova.OUTRA_AULA
+SEM_A_PAGINA = "a página da aula não chegou"
+SEM_O_LOGIN = "o site pediu o login, e ele não passou"
+SEM_AS_ENTRADAS = "sem as entradas do curso (cursos_robo.yml, entradas)"
+VEZES_NO_ENDERECO = 3
+ESPERA_DO_PLAYER = 12       # s, pelo player e pela duração dele, que chegam depois da página
+SEM_O_ALTO = "a página não voltou ao alto da aula"
+
+
+def _esperar(d, pausa, achou, espera=cursos_robo.ESPERA_DA_PAGINA * 2):
+    """A tela lida de tempos em tempos até achou(tela) dar algo: (o que deu ou None, a última tela)."""
+    xml = ""
+    for _ in range(max(1, espera // cursos_robo.PASSO_DA_ESPERA)):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+        xml = d.dump_hierarchy()
+        achado = achou(xml)
+        if achado:
+            return achado, xml
+    return None, xml
+
+
+def _entrar(d, numero, pausa):
+    """O login do site com o acesso do curso guardado dele (cursos_robo.entrar_no_curso)."""
+    import postador_shopee_video as ps   # aqui dentro: o postador importa o cursos_robo
+    guardado = (entradas_dos_cursos().get(str(numero)) or {}).get("guardado")
+    return cursos_robo.entrar_no_curso(d, ps.escrever, ps.achar, pausa, numero=guardado)
+
+
+def _pede_login(xml):
+    return bool(cursos_robo.campos_do_login(xml) or cursos_robo.etapa_do_login(xml))
+
+
+def conteudos_do_produto(xml):
+    """Quantos conteúdos a página do produto diz que ele tem; None fora dela."""
+    return next((int(CONTA_DOS_CONTEUDOS.fullmatch(_texto(no))["total"]) for no in _nos(xml)
+                 if CONTA_DOS_CONTEUDOS.fullmatch(_texto(no))), None)
+
+
+def _botao_que_abre(xml):
+    """O centro do botão que abre a aula no diálogo do curso ou na página do produto; None sem os dois."""
+    nos = _nos(xml)
+    if any(no["id"].startswith(INICIO_DO_ID_DO_DIALOGO) for no in nos):
+        no = _rotulado(nos, *BOTOES_DO_DIALOGO)
+    else:
+        no = _rotulado(nos, *BOTOES_DO_PRODUTO) if conteudos_do_produto(xml) else None
+    return cursos_robo._centro(no["caixa"]) if no else None
+
+
+def _na_pagina(d, numero, endereco, pausa, chegou):
+    """
+    O endereço aberto na guia da frente do Chrome até chegou(tela), com o que tocar pausado: a página de login recebe o acesso guardado,
+    uma vez, e o endereço vai de novo. ("", a tela) ou (o porquê fixo, a última tela).
+    """
+    logado, porque, xml = False, SEM_A_PAGINA, ""
+    for _ in range(VEZES_NO_ENDERECO):
+        escrito, porque, _tela = cursos_robo.escrever_o_endereco(d, endereco, pausa)
+        if not escrito:
+            continue
+        achado, xml = _esperar(d, pausa, lambda tela: _pede_login(tela) or chegou(tela))
+        if achado and _pede_login(xml):
+            if logado or not _entrar(d, numero, pausa)[0]:
+                return SEM_O_LOGIN, xml
+            logado = True
+            continue
+        if achado:
+            # O vídeo começa sozinho com a página: ele espera, mudo, a gravação.
+            cursos_robo.pausar_o_que_toca(d, pausa)
+            return "", xml
+        porque = SEM_A_PAGINA
+    return porque, xml
+
+
+def abrir_o_endereco(d, numero, endereco, pausa):
+    """
+    O endereço aberto até a página de uma aula (_na_pagina): o diálogo do curso e a página do produto abrem a aula pelo botão deles. ""
+    ou o porquê fixo.
+    """
+    porque, xml = _na_pagina(d, numero, endereco, pausa, lambda tela: aula_na_pagina(tela) or _botao_que_abre(tela))
+    if porque or aula_na_pagina(xml):
+        return porque
+    _tocar(d, xml, _botao_que_abre(xml))
+    achado, xml = _esperar(d, pausa, aula_na_pagina)
+    if not achado:
+        return SEM_A_PAGINA
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    return ""
+
+
+def _modulos_por_abrir(xml, abertos):
+    """Os módulos fechados da lista do produto, inteiros à vista, [(número, centro)]: o aberto tem as aulas logo embaixo."""
+    nos = _nos(xml)
+    pe = (_caixa_da_pagina(xml) or (0, 0, 0, 0))[3]
+    secoes = {no["id"].removeprefix(INICIO_DO_ID_DA_SECAO) for no in nos if no["id"].startswith(INICIO_DO_ID_DA_SECAO)}
+    achados = [(MODULO_DA_LISTA.fullmatch(_texto(no)), no) for no in nos if no["classe"] == "Button"]
+    return [(modulo["numero"], cursos_robo._centro(no["caixa"])) for modulo, no in achados
+            if modulo and modulo["numero"] not in secoes | abertos and no["caixa"][3] <= pe - nova.FOLGA_DA_BORDA]
+
+
+def ler_as_duracoes(d, numero, endereco, pausa):
+    """
+    A duração de cada aula do 2º site, lida da página do produto em lista, com cada módulo aberto uma vez: ({nome: segundos}, quantos
+    conteúdos ele diz ter). ({}, None) quando o endereço não é o da página de um produto.
+    """
+    porque, xml = _na_pagina(d, numero, endereco, pausa, lambda tela: aula_na_pagina(tela) or _botao_que_abre(tela))
+    total = conteudos_do_produto(xml)
+    if porque or not total:
+        return {}, None
+    lista = _rotulado(_nos(xml), MOSTRAR_EM_LISTA)
+    if lista and _tocar(d, xml, cursos_robo._centro(lista["caixa"])):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+    duracoes, abertos, antes = {}, set(), None
+    for _ in range(TELAS_DA_PAGINA):
+        xml = d.dump_hierarchy()
+        for no in _nos(xml):
+            aula = AULA_DA_LISTA.fullmatch(" ".join(no["descricao"].split())) if no["classe"] == "View" and no["clicavel"] else None
+            if aula:
+                duracoes[nova._normal(aula["nome"])] = cursos_robo.segundos_do_tempo(aula["tempo"])
+        fechados = _modulos_por_abrir(xml, abertos)
+        if fechados:
+            abertos.add(fechados[0][0])
+            _tocar(d, xml, fechados[0][1])
+            pausa(cursos_robo.PASSO_DA_ESPERA)
+            continue
+        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        if retrato == antes:
+            break
+        antes = retrato
+        _rolar(d, pausa)
+    return duracoes, total
+
+
+def _para_a_vizinha(d, pausa, para_tras=False):
+    """A aula seguinte (ou a de antes) pelo botão da página: a tela nova, ou "" quando a aula não mudou (a última, ou a 1ª)."""
+    cursos_robo.anotar_o_sinal()
+    xml = d.dump_hierarchy()
+    antes = (aula_na_pagina(xml), endereco_na_barra(xml))
+    if not _tocar(d, xml, botao_vizinho(xml, para_tras)):
+        return ""
+
+    def mudou(tela):
+        agora = aula_na_pagina(tela)
+        return agora and (agora, endereco_na_barra(tela)) != antes
+    achado, xml = _esperar(d, pausa, mudou)
+    if not achado:
+        return ""
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    return xml
+
+
+def _com_a_barra(d, pausa, xml):
+    """A tela com a barra do endereço à vista: a página de um site a esconde, e um puxão curto para baixo a traz de volta."""
+    if endereco_na_barra(xml) or em_tela_cheia(xml):
+        return xml
+    cursos_robo.arrastar_sem_embalo(d, nova.X_DO_ARRASTO, 1500, 1750, nova.TEMPO_DO_ARRASTO)
+    pausa(1)
+    return d.dump_hierarchy()
+
+
+def _dados_da_aula(d, xml, duracoes, pausa):
+    """
+    A aula aberta como ela fica na lista: o módulo, o nome, o endereço, o tipo e a duração. O player chega depois da página, e a duração,
+    depois dele: sem a espera, a aula em vídeo viraria um texto.
+    """
+    aula = aula_na_pagina(xml)
+    da_lista = duracoes.get(nova._normal(aula["nome"]))
+    com_o_player, tela = _esperar(d, pausa, tem_video, ESPERA_DO_PLAYER) if not tem_video(xml) else (True, xml)
+    if com_o_player and not da_lista and not duracao(d, tela):
+        tela = _esperar(d, pausa, lambda agora: duracao(d, agora), ESPERA_DO_PLAYER)[1]
+    tela = _com_a_barra(d, pausa, tela)
+    aula.update(endereco=endereco_na_barra(tela), tipo=VIDEO if com_o_player else DOCUMENTO if anexos_na_tela(tela) else PUBLICACAO)
+    segundos = (duracao(d, tela) or da_lista) if com_o_player else None
+    return dict(aula, **({"segundos": segundos} if segundos else {}), **({"abas": outras_abas(tela)} if outras_abas(tela) else {}))
+
+
+def andar(d, numero, entrada, pausa, duracoes=None):
+    """
+    As aulas do curso da entrada, da 1ª à última: a página da entrada aberta, o botão da aula de antes até a 1ª e o da seguinte até a
+    última. duracoes: {nome normalizado: segundos}, do site cujo player não diz o tempo. ([aula], "") ou ([as que deu], o porquê fixo).
+    """
+    porque = abrir_o_endereco(d, numero, entrada, pausa)
+    if porque:
+        return [], porque
+    for _ in range(MAXIMO_DE_AULAS):
+        if not _para_a_vizinha(d, pausa, para_tras=True):
+            break
+    aulas, vistos, xml = [], set(), d.dump_hierarchy()
+    for _ in range(MAXIMO_DE_AULAS):
+        aula = _dados_da_aula(d, xml, duracoes or {}, pausa)
+        chave = (aula["modulo"], aula["nome"], aula["endereco"])
+        if chave in vistos:
+            break
+        vistos.add(chave)
+        aulas.append(aula)
+        xml = _para_a_vizinha(d, pausa)
+        if not xml:
+            break
+    return aulas, ""
+
+
+# --- A lista das aulas no mapa ---
+MESMA_DURACAO = 3           # s, entre o mesmo vídeo em dois produtos
+
+
+def _repetida(aula, de_antes):
+    """O mesmo bônus já está na lista de um curso guardado de antes: o nome igual e a duração também?"""
+    return any(nova._normal(aula["nome"]) == nova._normal(outra.get("nome")) and aula.get("tipo") == outra.get("tipo")
+               and abs((aula.get("segundos") or 0) - (outra.get("segundos") or 0)) <= MESMA_DURACAO for outra in de_antes)
+
+
+def guardar_a_lista(numero, lista, agora=None):
+    """
+    A lista das aulas do curso no mapa, com as marcas das de antes (gravada, vista) pelo módulo e pelo nome. A que repete a de um curso
+    guardado de antes (o mesmo bônus em dois produtos) fica de fora da gravação. Devolve quantas ficaram de fora.
+    """
+    momento = cursos_robo._texto(cursos_robo._agora(agora))
+    mapa = cursos_robo.mapa_das_aulas()
+    de_antes = [aula for outro in ORDEM if outro < numero for aula in cursos_robo.lista_do_curso(outro, mapa) if not aula.get(FORA)]
+    lista = [dict(aula, **({FORA: True} if _repetida(aula, de_antes) else {})) for aula in lista]
+
+    def mudar(dados):
+        marcas = {(nova._normal(aula.get("modulo")), nova._normal(aula.get("nome"))): aula for aula in dados.get("lista") or []}
+        for aula in lista:
+            antes = marcas.get((nova._normal(aula["modulo"]), nova._normal(aula["nome"]))) or {}
+            aula.update({chave: antes[chave] for chave in ("gravada_em", "sem_video", "vista_em") if chave in antes})
+        dados.update(lista=lista, lista_em=momento)
+    cursos_robo._mudar_o_curso(numero, mudar)
+    return sum(1 for aula in lista if aula.get(FORA))
+
+
+def descrever_a_lista(numero, lista, fora):
+    """A lista do curso só em números: as aulas, os tipos, os minutos de vídeo e as de fora."""
+    tipos = ", ".join(f"{sum(1 for aula in lista if aula['tipo'] == tipo)} {tipo}" for tipo in (VIDEO, DOCUMENTO, PUBLICACAO)
+                      if any(aula["tipo"] == tipo for aula in lista))
+    minutos = sum(aula.get("segundos") or 0 for aula in lista if not aula.get(FORA)) // 60
+    sem = sum(1 for aula in lista if aula["tipo"] == VIDEO and not aula.get("segundos"))
+    sem_endereco = sum(1 for aula in lista if not aula.get("endereco"))
+    abas = sum(1 for aula in lista if aula.get("abas"))
+    return (f"curso {numero}: {len(lista)} aula(s) ({tipos}), {minutos} min de vídeo por gravar"
+            + (f", {sem} vídeo(s) sem a duração" if sem else "") + (f", {sem_endereco} sem o endereço" if sem_endereco else "")
+            + (f", {abas} com outra aba além do texto" if abas else "") + (f", {fora} de fora (já noutro produto)" if fora else ""))
+
+
+def preparar_a_lista(d, numero, pausa):
+    """
+    A lista das aulas do curso lida pela vez, quando ela chega a ele, ou pelo explorar: cada entrada andada da 1ª à última aula. Só a
+    inteira é guardada. (True, a lista em números) ou (False, o porquê fixo).
+    """
+    dados = entradas_dos_cursos().get(str(numero))
+    if not dados:
+        return False, f"a lista do curso {numero} não foi lida ({SEM_AS_ENTRADAS})"
+    lista, esperadas = [], dados.get("aulas") or 0
+    duracoes = {nova._normal(nome): segundos for nome, segundos in (dados.get("duracoes") or {}).items()}
+    for vez, entrada in enumerate(dados["entradas"], 1):
+        lidas, total = ({}, None) if duracoes else ler_as_duracoes(d, numero, entrada, pausa)
+        esperadas = esperadas or total or 0
+        aulas, porque = andar(d, numero, entrada, pausa, {**lidas, **duracoes})
+        if porque or not aulas:
+            return False, f"a lista do curso {numero} não foi lida (a entrada {vez}: {porque or 'nenhuma aula'})"
+        ja = {(aula["modulo"], aula["nome"]) for aula in lista}
+        lista += [aula for aula in aulas if (aula["modulo"], aula["nome"]) not in ja]
+    if esperadas and len(lista) != esperadas:
+        return False, f"a lista do curso {numero} não bateu: {len(lista)} aula(s), e o site diz {esperadas}"
+    fora = guardar_a_lista(numero, lista)
+    return True, descrever_a_lista(numero, cursos_robo.lista_do_curso(numero), fora)
+
+
+def tipo_da(aula):
+    return (aula or {}).get("tipo")
+
+
+def _por_gravar(aula):
+    return not aula.get("gravada_em") and not aula.get("vista_em") and not aula.get(FORA)
+
+
+def _cursos_com_entradas():
+    """Os cursos daqui que o Claude já mandou, na ordem: os outros ainda não entram na fila."""
+    entradas = entradas_dos_cursos()
+    return [numero for numero in ORDEM if str(numero) in entradas]
+
+
+def aula_por_gravar(pular=(), mapa=None):
+    """(curso, aula) da 1ª aula daqui por gravar, na ordem; para no curso da vez sem a lista. None sem nada."""
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    for numero in _cursos_com_entradas():
+        lista = cursos_robo.lista_do_curso(numero, mapa)
+        if not lista:
+            return None
+        for indice, aula in enumerate(lista, 1):
+            if _por_gravar(aula) and (numero, indice) not in pular:
+                return numero, indice
+    return None
+
+
+def curso_sem_a_lista(mapa=None, agora=None):
+    """O curso da vez ainda sem a lista das aulas, que a própria vez lê; None sem ele ou na espera da leitura que falhou."""
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    for numero in _cursos_com_entradas():
+        lista = cursos_robo.lista_do_curso(numero, mapa)
+        if not lista:
+            return None if nova._lista_na_espera(numero, agora) else numero
+        if any(map(_por_gravar, lista)):
+            return None
+    return None
+
+
+def curso_sem_preparo(mapa=None):
+    """O porquê fixo de a vez parar aqui (o curso da vez sem a lista das aulas); "" sem isso."""
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    for numero in _cursos_com_entradas():
+        lista = cursos_robo.lista_do_curso(numero, mapa)
+        if not lista:
+            return f"o curso {numero} sem a lista das aulas (curso:guardado:lista:{numero})"
+        if any(map(_por_gravar, lista)):
+            return ""
+    return ""
+
+
+anotar_a_lista_nao_lida = nova.anotar_a_lista_nao_lida
+
+
+def tem_caminho(numero, indice, mapa=None):
+    """A aula tem o caminho da gravação? Todas daqui têm."""
+    lista = cursos_robo.lista_do_curso(numero, mapa or cursos_robo.mapa_das_aulas())
+    return 0 < indice <= len(lista) and tipo_da(lista[indice - 1]) in (VIDEO, DOCUMENTO, PUBLICACAO)
+
+
+def ir_para_a_aula(d, numero, indice, pausa):
+    """
+    A aula `indice` da lista aberta, com a página no alto e o vídeo pausado: a que já está na tela, a seguinte à da tela, pelo botão, ou
+    pelo endereço dela. (True, "") ou (False, o porquê fixo).
+    """
+    lista = cursos_robo.lista_do_curso(numero)
+    if not 1 <= indice <= len(lista):
+        return False, cursos_robo.FORA_DA_LISTA
+    aula, xml = lista[indice - 1], d.dump_hierarchy()
+    if em_tela_cheia(xml):
+        sair_da_tela_cheia(d, pausa)
+        xml = d.dump_hierarchy()
+    if not e_a_aula(xml, aula) and indice > 1 and e_a_aula(xml, lista[indice - 2]):
+        xml = _para_a_vizinha(d, pausa) or xml
+    if not e_a_aula(xml, aula):
+        porque = abrir_o_endereco(d, numero, aula.get("endereco") or "", pausa)
+        if porque:
+            return False, porque
+        xml = d.dump_hierarchy()
+    if not e_a_aula(xml, aula):
+        return False, OUTRA_AULA
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    return (True, "") if _voltar_ao_alto(d, pausa, aula) else (False, SEM_O_ALTO)
+
+
+# --- O texto, os links, os anexos e os comentários da página ---
+TELAS_DA_PAGINA = 40
+FIXO_DA_PAGINA = re.compile(r"Current page:.*|Aulas|Conteúdo|Anexos|Voltar|Lista|Concluir|Concluída|Anterior|Próximo|Descrição|logo"
+                            r"|\+ \d+|Informações da aula|-?(?:\d+:)?\d{1,2}:\d{2}|\w|•|⏤|—|\d+ Curtidas?|\s*", re.I)
+QUANDO_COMENTOU = re.compile(r"(?:há )?(?:um|uma|\d+) (?:ano|mês|mes|semana|dia|hora|minuto|segundo)(?:s|es)?(?: atrás)?|agora", re.I)
+DE_UM_COMENTARIO = "Comentário, há"
+CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "ImageView", "EditText", "CheckBox", "SeekBar", "ProgressBar")
+SEM_O_TEXTO = nova.SEM_O_TEXTO
+BAIXADO_SEM_VOLTAR = "a página não voltou depois do anexo baixado"
+
+
+def textos_da_pagina(xml):
+    """
+    Os textos da página na tela, na ordem: sem os botões (e, com eles, os nomes de quem comentou), sem o player e sem o que toda página
+    tem. O "4 meses" de um comentário diz onde ele começa.
+    """
+    nos, player = _nos(xml), quadro_do_video(xml)
+    textos, nos_comentarios = [], False
+    for no in nos:
+        if no["classe"] in CLASSES_SEM_TEXTO or (player and nova._dentro(cursos_robo._centro(no["caixa"]), player)):
+            continue
+        for valor in (_texto(no), " ".join(no["descricao"].split())):
+            if QUANDO_COMENTOU.fullmatch(valor):
+                valor = f"{DE_UM_COMENTARIO} {valor.removeprefix('há ')}"
+            elif not valor or FIXO_DA_PAGINA.fullmatch(valor):
+                continue
+            nos_comentarios = nos_comentarios or valor == TITULO_DOS_COMENTARIOS
+            if not textos or textos[-1] != valor:
+                textos.append(valor)
+    return textos
+
+
+def links_na_tela(xml):
+    """Os links à vista e livres para o dedo, [(texto, endereço escrito ou "", centro)], sem o Voltar, as abas e a barra de baixo."""
+    links, nos = [], _nos(xml)
+    barra = min((no["caixa"][1] for no in _na_barra_de_baixo(nos)), default=None)
+    # No site das abas, só os do texto: com a outra aba aberta, cada aula da lista também é um link.
+    do_texto = next((no["caixa"] for no in nos if no["id"] == ID_DO_TEXTO), None)
+    if do_texto is None and any(no["id"] == ID_DA_AULA for no in nos):
+        return []
+    for no in nos:
+        texto, ponto = " ".join((no["descricao"] or no["texto"]).split()), cursos_robo._centro(no["caixa"])
+        if do_texto and not nova._dentro(ponto, do_texto):
+            continue
+        if (no["classe"] != "View" or not no["clicavel"] or not texto or FIXO_DA_PAGINA.fullmatch(texto) or proibido(no)
+                or TRECHO_DO_ID_DA_ABA in no["id"] or (barra is not None and ponto[1] >= barra - 20)):
+            continue
+        achado = nova.LINK.search(texto)
+        links.append((texto, achado.group(0) if achado else "", ponto))
+    return links
+
+
+def _ir_ao_texto(d, pausa):
+    """No site das abas, a aba do texto aberta (a de Aulas mostra a lista)."""
+    xml = d.dump_hierarchy()
+    aba = _rotulado(_nos(xml), ABA_DO_TEXTO)
+    if aba and _tocar(d, xml, cursos_robo._centro(aba["caixa"])):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+
+
+def _baixar_os_anexos(d, xml, pasta, ja, pausa):
+    """Cada anexo à vista ainda não baixado, pelo botão dele, trazido à pasta: a lista de {"nome", "bytes", "problema"}."""
+    trazidos = []
+    for texto, ponto in anexos_na_tela(xml):
+        if texto in ja:
+            continue
+        ja.add(texto)
+        cursos_robo.marcar_antes_de_baixar(d)
+        if not _tocar(d, xml, ponto):
+            continue
+        nova._baixar_de_novo_se_pedir(d, pausa)
+        nome, tamanho, porque = cursos_robo.trazer_o_baixado(d, pasta, len(ja), pausa)
+        trazidos.append({"nome": nome or "", "bytes": tamanho, "problema": porque})
+        for _ in range(nova.VOLTAS_DO_DOCUMENTO):
+            tela = d.dump_hierarchy()
+            if cursos_robo.app_da_frente(d) == cursos_robo.PACOTE_DO_CHROME and _nos(tela) and not nova.abrir_com_na_tela(tela) \
+                    and not cursos_robo.documento_aberto_na_frente(tela):
+                break
+            if cursos_robo.janela_do_abrir_pdf(tela):
+                cursos_robo._responder_o_abrir_pdf(d, tela, pausa)
+            else:
+                d.press("back")
+            pausa(cursos_robo.PASSO_DA_ESPERA)
+    return trazidos
+
+
+def _rolar(d, pausa, para_cima=False):
+    """A página rolada pela margem esquerda, sem o embalo, com o dedo longe da barra de baixo e do player."""
+    de_y, ate_y = (900, 1900) if para_cima else (1900, 900)
+    cursos_robo.arrastar_sem_embalo(d, nova.X_DO_ARRASTO, de_y, ate_y, nova.TEMPO_DO_ARRASTO)
+    pausa(1)
+
+
+def _ler_a_pagina(d, pasta, pausa):
+    """
+    A página da aula lida do alto ao fim: uma foto de cada tela, o texto na ordem (com os comentários, sem os nomes), os links com o
+    endereço, os anexos e quantos comentários o site diz. (textos, [(texto, endereço)], telas, anexos, a conta ou None).
+    """
+    textos, links, telas, anexos, ja, antes, ditos = [], [], 0, [], set(), None, None
+    for _ in range(TELAS_DA_PAGINA):
+        xml = d.dump_hierarchy()
+        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        if retrato == antes:
+            break
+        antes = retrato
+        telas += 1
+        ditos = conta_dos_comentarios(xml) if ditos is None else ditos
+        cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
+        textos = cursos_robo.juntar_os_textos(textos, textos_da_pagina(xml))
+        for texto, endereco, ponto in links_na_tela(xml):
+            if any(lido == texto for lido, _endereco in links):
+                continue
+            links.append((texto, endereco or cursos_robo.endereco_do_link(d, ponto, pausa)))
+        anexos += _baixar_os_anexos(d, xml, pasta, ja, pausa)
+        _rolar(d, pausa)
+    return textos, links, telas, anexos, ditos
+
+
+def _voltar_ao_alto(d, pausa, aula):
+    """
+    A página subida até o alto da aula: o nome dela à vista e, na aula em vídeo, o player inteiro. No alto, ela nunca é puxada para
+    baixo, porque o Chrome a recarregaria. Sem isso, False (quem chama a abre de novo pelo endereço).
+    """
+    antes = None
+    for _ in range(TELAS_DA_PAGINA):
+        xml = d.dump_hierarchy()
+        no_alto = e_a_aula(xml, aula)
+        if no_alto and (tipo_da(aula) != VIDEO or player_inteiro(xml)):
+            return True
+        retrato = [(no["classe"], no["caixa"]) for no in _nos(xml)]
+        if no_alto and retrato == antes:
+            # A página não anda mais: o player dela é que é mais baixo que o de costume.
+            return tem_video(xml)
+        antes = retrato
+        _rolar(d, pausa, para_cima=True)
+    return False
+
+
+def guardar_a_aula_sem_video(d, numero, indice, pausa=None, agora=None, vigiar=None, tipo=cursos_robo.SEM_VIDEO, aberta=False):
+    """
+    A página da aula guardada na pasta das aulas, como as dos cursos de antes: as telas, o texto com os comentários, os links abertos só
+    para ver, os anexos e o aula.json de números. Também a página da aula em vídeo (tipo=PAGINA_DA_VIDEOAULA, já aberta). (pasta,
+    aula.json) ou (None, {"problema": o porquê}): a pasta pela metade sai.
+    """
+    pausa = pausa or time.sleep
+    if not aberta:
+        abriu, porque = ir_para_a_aula(d, numero, indice, pausa)
+        if not abriu:
+            return None, {"problema": f"a aula não abriu ({porque})"}
+    momento = cursos_robo._agora(agora)
+    pasta = nova._pasta_da_aula(numero, indice, momento)
+    try:
+        _ir_ao_texto(d, pausa)
+        textos, links, telas, anexos, ditos = _ler_a_pagina(d, pasta, pausa)
+        abertos, porque = nova._abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento, pagina_de_aula)
+    except Exception:
+        shutil.rmtree(pasta, ignore_errors=True)
+        raise
+    aula = cursos_robo.lista_do_curso(numero)[indice - 1]
+    do_alto = {nova._normal(aula.get(chave)) for chave in ("modulo", "nome")}
+    if porque or not (anexos or any(nova._normal(texto) not in do_alto for texto in textos)):
+        # A página só com o nome da aula não diz nada que a lista já não diga.
+        shutil.rmtree(pasta, ignore_errors=True)
+        return None, {"problema": porque or SEM_O_TEXTO}
+    nova._escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos)
+    info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento), "tipo": tipo, "problema": "",
+            "telas": telas, "linhas": len(textos), **nova._numeros_dos_links(links, abertos),
+            "comentarios": sum(1 for linha in textos if linha.startswith(DE_UM_COMENTARIO)), "comentarios_no_site": ditos or 0,
+            "anexos": len(anexos), "anexos_sem_vir": sum(1 for anexo in anexos if not anexo["nome"])}
+    trazido = next((anexo for anexo in anexos if anexo["nome"]), None)
+    if trazido:
+        info["documento"] = {"nome": trazido["nome"], "bytes": trazido["bytes"], "aberto": ""}
+    with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+        json.dump(info, saida, ensure_ascii=False, indent=1)
+    return pasta, info
+
+
+guardar_a_publicacao = guardar_o_documento = guardar_a_aula_sem_video
+
+
+def em_numeros(info):
+    """A página guardada, só em números, para o registro e o log."""
+    sem_vir = f" ({info['anexos_sem_vir']} sem vir)" if info["anexos_sem_vir"] else ""
+    return (f"{info['telas']} tela(s), {info['linhas']} linha(s), {info['links']} link(s) ({info['links_abertos']} aberto(s)), "
+            f"{info['anexos']} anexo(s){sem_vir}, {info['comentarios']} de {info['comentarios_no_site']} comentário(s)")
+
+
+# --- O vídeo ---
+def tocar_o_video(d, pausa):
+    """
+    O vídeo tocando, conferido pela sessão de mídia do Chrome: o pausado volta pela tecla de mídia, sem toque na tela; o que ainda não
+    tem sessão, pelo play da página (no site do quadro fechado, o meio dele). True com ele tocando.
+    """
+    tocado = False
+    for _ in range(cursos_robo.ESPERA_DO_PLAY // cursos_robo.PASSO_DA_ESPERA):
+        midia = cursos_robo.midia_do_chrome(d)
+        if midia and midia["estado"] == "tocando":
+            return True
+        if not tocado and not cursos_robo._tocando_ou_carregando(midia):
+            tocado = True
+            if midia:
+                cursos_robo._saida(d, ["input", "keyevent", cursos_robo.TECLAS_DA_MIDIA["tocar"]])
+            else:
+                xml = d.dump_hierarchy()
+                play, quadro = _rotulado(_nos(xml), TOCAR_O_VIDEO), quadro_do_video(xml)
+                _tocar(d, xml, cursos_robo._centro(play["caixa"] if play else quadro) if play or quadro else None)
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+    return False
+
+
+def voltar_ao_comeco(d, pausa):
+    """
+    O vídeo que o site retoma de onde parou volta ao começo, pausado, pela ponta esquerda da barra do tempo. True com a sessão de mídia
+    no começo; no site do quadro fechado, a barra não aparece na leitura da tela, e a resposta é False.
+    """
+    if not cursos_robo.pausar_o_que_toca(d, pausa):
+        return False
+    xml = d.dump_hierarchy()
+    barra = next((no["caixa"] for no in _nos(xml) if no["id"].startswith(INICIO_DO_ID_DA_BARRA)), None)
+    if not barra or not _tocar(d, xml, (barra[0] + 1, (barra[1] + barra[3]) // 2)):
+        return False
+    pausa(cursos_robo.PASSO_DA_ESPERA)
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    midia = cursos_robo.midia_do_chrome(d)
+    return bool(midia) and midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR
+
+
+def entrar_na_tela_cheia(d, pausa):
+    """
+    Com o vídeo pausado: o botão da tela cheia do player tocado e a tela deitada. "" com a tela cheia conferida; o porquê fixo sem ela,
+    com a tela de volta em pé.
+    """
+    xml = d.dump_hierarchy()
+    botao = _rotulado(_nos(xml), ENTRAR_NA_TELA_CHEIA)
+    if not botao:
+        return cursos_robo.SEM_O_BOTAO_DA_TELA_CHEIA
+    if not _tocar(d, xml, cursos_robo._centro(botao["caixa"])):
+        return cursos_robo.BOTAO_FORA_DO_LUGAR
+    pausa(cursos_robo.ESPERA_DA_TELA_CHEIA)
+    cursos_robo._saida(d, cursos_robo.DEITAR_A_TELA)
+    for _ in range(cursos_robo.VEZES_DA_TELA_CHEIA):
+        pausa(cursos_robo.ESPERA_DA_TELA_CHEIA)
+        if em_tela_cheia(d.dump_hierarchy()) and cursos_robo.rotacao_da_tela(d) in cursos_robo.TELA_DEITADA:
+            return ""
+    sair_da_tela_cheia(d, pausa)
+    return "o player não ficou em tela cheia"
+
+
+def sair_da_tela_cheia(d, pausa):
+    """O vídeo pausado, fora da tela cheia (a tecla voltar, só com ela conferida) e a tela em pé. True com a página de volta."""
+    import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    if em_tela_cheia(d.dump_hierarchy()):
+        d.press("back")
+        pausa(cursos_robo.ESPERA_DA_TELA_CHEIA)
+    cursos_robo._saida(d, cursos_robo.TRAVAR_EM_PE)
+    celular_robo.deixar_a_tela_em_pe(d)
+    pausa(cursos_robo.ESPERA_DA_TELA_EM_PE)
+    voltou = not em_tela_cheia(d.dump_hierarchy()) and cursos_robo.rotacao_da_tela(d) not in cursos_robo.TELA_DEITADA
+    if not voltou:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, cursos_robo.TELA_CHEIA_SEM_SAIR,
+                                     "a página do curso guardado", ok=False)
+    return voltou
+
+
+def _guardar_a_pagina_antes(d, numero, indice, aula, pausa, vigiar):
+    """
+    A página da aula em vídeo (o texto, os links, os anexos e os comentários) guardada antes do play: no fim do vídeo, o site pode abrir
+    a aula seguinte sozinho. A que falha nunca custa a gravação. True com a aula de volta no alto da página.
+    """
+    qual = cursos_robo.qual_aula(numero, indice)
+    try:
+        pasta, info = guardar_a_aula_sem_video(d, numero, indice, pausa, vigiar=vigiar, tipo=cursos_robo.PAGINA_DA_VIDEOAULA,
+                                               aberta=True)
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página guardada" if pasta else nova.SEM_TEXTO_EMBAIXO,
+                                     f"{qual}: {em_numeros(info) if pasta else info['problema']}", ok=True if pasta else None)
+    except Exception as e:
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "página não guardada", f"{qual}: {type(e).__name__}", ok=None)
+    return _voltar_ao_alto(d, pausa, aula) or ir_para_a_aula(d, numero, indice, pausa)[0]
+
+
+def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **outros):
+    """
+    A aula em vídeo gravada do começo ao fim, como as dos cursos de antes (cursos_robo.gravar_a_aula): aberta antes, muda e pausada, com
+    a página dela guardada, a duração do player anotada e o vídeo em tela cheia no site em que o player tem o botão. (aberta,
+    inteira, motivo fixo).
+    """
+    pausa = pausa or time.sleep
+    lista = cursos_robo.lista_do_curso(numero)
+    if not 1 <= indice <= len(lista):
+        return False, False, cursos_robo.FORA_DA_LISTA
+    aula = lista[indice - 1]
+    if tipo_da(aula) != VIDEO:
+        return False, False, CONTEUDO_SEM_CAMINHO
+    aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
+    if not aberta:
+        return False, False, f"a aula não abriu ({porque})"
+    exata = duracao(d, d.dump_hierarchy())
+    if exata:
+        nova.anotar_a_aula_aberta(numero, indice, segundos=exata)
+    if not _guardar_a_pagina_antes(d, numero, indice, aula, pausa, vigiar):
+        return False, False, nova.SAIU_NA_LEITURA_DO_TEXTO
+    cursos_robo.pausar_o_que_toca(d, pausa)   # a página aberta de novo começa a tocar sozinha
+    midia = cursos_robo.midia_do_chrome(d)
+    if midia and midia["posicao"] > cursos_robo.COMECO_DO_REINICIAR:
+        voltar_ao_comeco(d, pausa)
+    porque = entrar_na_tela_cheia(d, pausa) if cursos_robo.VIDEO_DEITADO else "desligada"
+    cursos_robo._anotar_a_tela_cheia(not porque, porque)
+    conferida = []
+
+    def na_aula(celular, depois_do_play=False):
+        # Na tela cheia, nada na página diz a aula: vale a conferência de antes dela, porque nada navega no meio.
+        tela = celular.dump_hierarchy()
+        if e_a_aula(tela, aula) or (em_tela_cheia(tela) and not depois_do_play):
+            conferida.append(True)
+            return True
+        return depois_do_play and bool(conferida) and em_tela_cheia(tela)
+    try:
+        return cursos_robo.gravar_a_aula(
+            d, getattr(d, "serial", ""), destino,
+            lambda celular: (cursos_robo.COM_VIDEO, "") if na_aula(celular) else (None, OUTRA_AULA),
+            lambda celular: tocar_o_video(celular, pausa), pausa=pausa, duracao=exata or aula.get("segundos"),
+            na_aula_certa=lambda celular: na_aula(celular, depois_do_play=True),
+            reiniciar=lambda celular: voltar_ao_comeco(celular, pausa), caixa_do_video=quadro_do_video, **outros)
+    finally:
+        if not porque:
+            sair_da_tela_cheia(d, pausa)
+
+
+# --- Os passos curso:guardado:... do explorar (o preparo e o teste de dia, com o celular mudo) ---
+def resumo(mapa=None):
+    """Os cursos daqui em números: as aulas da lista, as vistas, as gravadas e as de fora."""
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    partes = []
+    for numero in _cursos_com_entradas():
+        lista = cursos_robo.lista_do_curso(numero, mapa)
+        partes.append(f"curso {numero}: sem a lista das aulas" if not lista else
+                      f"{descrever_a_lista(numero, lista, sum(1 for aula in lista if aula.get(FORA)))}; "
+                      f"{sum(1 for aula in lista if aula.get('vista_em'))} vista(s)")
+    return "; ".join(partes) or "nenhum curso guardado com as entradas"
+
+
+def _ver_no_explorar(d, numero, indice, pausa):
+    """curso:guardado:ver:N:K: a página K das que o Claude quer só olhar do curso, aberta pelo endereço, e a tela nos casos."""
+    paginas = (entradas_dos_cursos().get(str(numero)) or {}).get("paginas") or []
+    if not 1 <= indice <= len(paginas):
+        return False, f"o curso {numero} tem {len(paginas)} página(s) para olhar"
+    leituras = []
+
+    def chegou(tela):
+        leituras.append([no["caixa"] for no in _nos(tela)])
+        return len(leituras) > 1 and leituras[-1] and leituras[-1] == leituras[-2]
+    porque, _xml = _na_pagina(d, numero, paginas[indice - 1], pausa, chegou)
+    cursos_robo.guardar_o_caso(d, porque or "página aberta", "curso guardado", passo="ver a página")
+    return not porque, f"página {indice} do curso {numero}: {porque or 'aberta, com a tela nos casos'}"
+
+
+def _abrir_no_explorar(d, numero, indice, pausa):
+    """curso:guardado:abrir:N:K: a aula aberta como a vez abre, pausada, e a tela nos casos."""
+    aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
+    cursos_robo.guardar_o_caso(d, "aula aberta" if aberta else porque, "curso guardado", passo="abrir a aula")
+    if not aberta:
+        return False, f"a aula {indice} do curso {numero} não abriu ({porque})"
+    xml = d.dump_hierarchy()
+    return True, (f"aula {indice} do curso {numero} aberta: {'com vídeo' if tem_video(xml) else 'sem vídeo'}, duração "
+                  f"{duracao(d, xml) or '?'} s, {len(anexos_na_tela(xml))} anexo(s) à vista; "
+                  f"{cursos_robo.descrever_a_midia(cursos_robo.midia_do_chrome(d))}")
+
+
+def _pagina_no_explorar(d, numero, indice, pausa):
+    """curso:guardado:pagina:N:K: só a página da aula guardada no pacote das aulas, sem o vídeo e sem o check."""
+    pasta, info = guardar_a_aula_sem_video(d, numero, indice, pausa)
+    if not pasta:
+        cursos_robo.guardar_o_caso(d, info["problema"], "curso guardado", passo="guardar a página")
+        return False, f"a página da aula {indice} do curso {numero} não ficou guardada ({info['problema']})"
+    return True, f"página da aula {indice} do curso {numero}: {em_numeros(info)}"
+
+
+def _gravar_no_explorar(d, numero, indice, pausa):
+    """curso:guardado:gravar:N:K, o teste de dia: a aula gravada como a vez grava, por até GRAVACAO_DO_TESTE s, e lida como a 0:0."""
+    if cursos_robo._madrugada_agora() and not cursos_robo.curso_o_dia_todo():
+        return False, "de madrugada, quem grava as aulas é a vez"
+    os.makedirs(cursos_robo.PASTA_DAS_GRAVACOES, exist_ok=True)
+    destino = os.path.join(cursos_robo.PASTA_DAS_GRAVACOES, f"{cursos_robo._agora():%Y%m%d-%H%M%S}.mkv")
+    aberta, inteira, fim = gravar_a_aula_da_vez(d, numero, indice, destino, pausa, madrugada=lambda: True,
+                                                maximo=nova.GRAVACAO_DO_TESTE)
+    cursos_robo.calar_o_celular(d)
+    if not aberta or not os.path.exists(destino) or not os.path.getsize(destino):
+        cursos_robo.apagar_a_gravacao(destino)
+        cursos_robo.guardar_o_caso(d, fim, "teste da gravação", passo="gravar a aula do curso guardado")
+        return False, f"a gravação parou ({fim}) e saiu sem ser lida"
+    _pasta, info = cursos_robo.guardar_a_aula(destino, 0, 0, fim)
+    return not info.get("problema"), (
+        f"aula {indice} do curso {numero} gravada {'inteira' if inteira else 'pela metade'} ({fim}): {info.get('segundos')} s, som "
+        f"{info.get('som')} LUFS, {info.get('palavras')} palavra(s), {info.get('fotos')} foto(s) da tela"
+        + (f"; problema: {info['problema']}" if info.get("problema") else ""))
+
+
+def passo_no_explorar(d, partes, pausa):
+    """
+    O passo curso:guardado:... : sozinho, os cursos em números; lista:N, a lista das aulas do curso; abrir:N:K, pagina:N:K e
+    gravar:N:K, uma aula; ver:N:K, uma página do site, só para olhar. No log, só números e palavras fixas.
+    """
+    if not partes:
+        return True, resumo()
+    acoes = {"abrir": _abrir_no_explorar, "pagina": _pagina_no_explorar, "gravar": _gravar_no_explorar, "ver": _ver_no_explorar}
+    numeros = [int(parte) for parte in partes[1:] if parte.isdigit()]
+    if len(numeros) != len(partes) - 1 or not numeros or numeros[0] not in ORDEM:
+        return False, f"curso:guardado:PASSO:N, com N de {ORDEM[0]} a {ORDEM[-1]}"
+    if partes[0] == "lista" and len(numeros) == 1:
+        lida, texto = preparar_a_lista(d, numeros[0], pausa)
+        if not lida:
+            cursos_robo.guardar_o_caso(d, texto, "lista não lida", passo="ler a lista do curso guardado")
+        return lida, texto
+    if partes[0] in acoes and len(numeros) == 2:
+        return acoes[partes[0]](d, *numeros, pausa)
+    return False, "o passo do curso guardado é lista:N, abrir:N:K, pagina:N:K, gravar:N:K ou ver:N:K"
