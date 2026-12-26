@@ -19,10 +19,10 @@ relatório cifrado das vendas, "# As punições").
   26/06/2026). Com mais da metade dos produtos do vídeo irrelevantes, 1 ponto; com menos, só os links saem (14/04/2026).
 - No vídeo feito por IA, um detalhe pequeno trocado (cor, logo, estampa, costura, peça) já conta como outro produto
   (224504).
-- O resultado chega em **Notificações → Lives, Vídeos e Prêmios**, com a data e a hora do post: "O recurso para o vídeo em
-  "..." foi analisado. O vídeo não pode ser restaurado porque viola as Diretrizes da Comunidade". **O porquê não vem em
-  lugar nenhum**: nem ali, nem na Saúde do Vídeo, nem por e-mail. Os de meses atrás se leem com o passo `avisos:DESDE` do
-  explorar (`postador_shopee_video.py`).
+- O resultado chega em **Notificações → Lives, Vídeos e Prêmios**, com a data e a hora em que o recurso foi enviado (não as
+  do post): "O recurso para o vídeo em "..." foi analisado. O vídeo não pode ser restaurado porque viola as Diretrizes da
+  Comunidade". **O porquê não vem em lugar nenhum**: nem ali, nem na Saúde do Vídeo, nem por e-mail. Os de meses atrás se
+  leem com o passo `avisos:DESDE` do explorar (`postador_shopee_video.py`).
 
 ## Como o texto sai
 
