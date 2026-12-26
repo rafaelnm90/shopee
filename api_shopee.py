@@ -500,6 +500,9 @@ async def ofertas_em_alta_shopee(paginas=PAGINAS_EM_ALTA, app_id=None, app_secre
     return ofertas
 
 
+LOJAS_POR_PAGINA, MAIOR_COMISSAO = 50, 2          # o sortType do shopOfferV2
+
+
 async def loja_pelo_nome(nome):
     """
     O número da loja com este nome, igual ao do app, pela API de afiliado: 0 quando ela não acha nenhuma e None quando não
@@ -514,6 +517,27 @@ async def loja_pelo_nome(nome):
         return None
     achadas = (dados.get("shopOfferV2") or {}).get("nodes") or []
     return next((int(loja["shopId"]) for loja in achadas if simples(loja.get("shopName")) == simples(nome)), 0)
+
+
+async def lojas_pela_comissao(paginas=3):
+    """
+    As lojas com oferta de afiliado, da que mais paga para a que menos (a "Oferta de loja" do site do afiliado): [{"shopId", "shopName",
+    "commissionRate", "ratingStar", "periodEndTime"}], até LOJAS_POR_PAGINA de cada página. A página que a API nega encerra a lista.
+    """
+    lojas = []
+    for pagina in range(1, paginas + 1):
+        dados = None
+        for vez in range(TENTATIVAS_NO_ERRO_DE_SISTEMA):
+            dados = await _consultar(f"query {{ shopOfferV2(sortType: {MAIOR_COMISSAO}, limit: {LOJAS_POR_PAGINA}, page: {pagina}) "
+                                     "{ nodes { shopId shopName commissionRate ratingStar periodEndTime } } }")
+            if dados is not None:
+                break
+            await asyncio.sleep(ESPERA_NO_ERRO_DE_SISTEMA * (vez + 1))
+        da_pagina = ((dados or {}).get("shopOfferV2") or {}).get("nodes") or []
+        lojas += da_pagina
+        if len(da_pagina) < LOJAS_POR_PAGINA:
+            break
+    return lojas
 
 
 async def ofertas_da_loja(loja):
