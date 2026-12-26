@@ -3107,9 +3107,11 @@ def _comparar_com_o_anuncio(rascunho, mandado, nome):
     O vídeo punido como Produto Irrelevante comparado com a foto do anúncio (apelacoes.comparar): o que é igual vai ao texto do recurso, e
     o que não bate, só ao aviso do Rafael. {} sem os quadros, sem a foto ou sem a resposta da IA: o recurso sai como sempre.
     """
-    comparacao, porque = {}, "sem os quadros do vídeo"
+    comparacao, porque, comeco = {}, "sem os quadros do vídeo", time.monotonic()
+    ate_a_foto = 0
     try:
         quadros, foto = _quadros_e_foto(rascunho, mandado)
+        ate_a_foto = time.monotonic() - comeco
         if quadros and foto:
             comparacao = asyncio.run(apelacoes.comparar(quadros, foto, nome))
         porque = "sem a resposta da IA" if quadros and foto else "sem a foto do anúncio" if quadros else porque
@@ -3117,7 +3119,8 @@ def _comparar_com_o_anuncio(rascunho, mandado, nome):
         logger.warning(f"⚠️ [Robô Shopee Vídeo] O vídeo punido não foi comparado com o anúncio: {type(e).__name__}")
         porque = f"erro ({type(e).__name__})"
     resultado = COM_DIFERENCA if comparacao.get("diferentes") else SO_IGUAIS if comparacao.get("iguais") else porque
-    registro_processos.registrar(REGISTRO, PROCESSO_DA_COMPARACAO, resultado, ok=bool(comparacao) or None)
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_COMPARACAO, resultado, f"{ate_a_foto:.0f} s até ter os quadros e a foto, "
+                                 f"{time.monotonic() - comeco - ate_a_foto:.0f} s na IA", ok=bool(comparacao) or None)
     return comparacao
 
 
@@ -3170,15 +3173,19 @@ def amostra_do_recurso(maximo=AMOSTRAS_DO_RECURSO):
     """
     pasta = casos_robo.guardar(None, "recurso", "amostra", "o texto do recurso, para o Claude ver")
     feitas = []
+    tempos = [0.0, 0.0]
     for p in apelacoes.todas() if pasta else ():
         if len(feitas) >= maximo:
             break
+        comeco = time.monotonic()
         rascunho = pegar(p["rascunho"]) if p["rascunho"] else None
         quadros, foto = _quadros_e_foto(rascunho, {} if rascunho else _mandado_punido(p["titulo"])) if apelacoes.de_produto(p["tipo"]) \
             else ([], None)
         if not quadros or not foto:
             continue
+        com_os_dois = time.monotonic()
         texto, observacao = _texto_da_apelacao(p["tipo"], {"titulo": p["titulo"], "explicacao": "", "pode_apelar": True}, rascunho)
+        tempos = [tempos[0] + com_os_dois - comeco, tempos[1] + time.monotonic() - com_os_dois]
         feitas.append({"titulo": p["titulo"], "enviado_antes": p["texto"], "texto": texto, "observacao": observacao})
         for n, imagem in enumerate([foto, *quadros]):
             with open(os.path.join(pasta, f"recurso_{len(feitas)}_{f'quadro_{n}' if n else 'anuncio'}.jpg"), "wb") as saida:
@@ -3187,7 +3194,8 @@ def amostra_do_recurso(maximo=AMOSTRAS_DO_RECURSO):
         with open(os.path.join(pasta, "recurso.json"), "w", encoding="utf-8") as saida:
             json.dump(feitas, saida, ensure_ascii=False, indent=1)
     print(f"Recurso: {len(feitas)} texto(s) de novo, com {', '.join(str(len(feita['texto'])) for feita in feitas) or '0'} caracteres; "
-          f"{sum('Não bate' in feita['observacao'] for feita in feitas)} com algo que não bate")
+          f"{sum('Não bate' in feita['observacao'] for feita in feitas)} com algo que não bate; {tempos[0]:.0f} s até ter os quadros e a "
+          f"foto, {tempos[1]:.0f} s até o texto (com os quadros e a foto de novo)")
     return 0 if feitas else 1
 
 

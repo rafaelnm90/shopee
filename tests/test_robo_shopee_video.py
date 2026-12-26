@@ -6358,7 +6358,7 @@ def _comparado(monkeypatch, comparacao, quadros=(b"q1", b"q2"), foto=b"foto"):
     monkeypatch.setattr(robo.apelacoes, "quadros_do_video", lambda arquivo: list(quadros) if open(arquivo, "rb").read() == b"arq1" else [])
     monkeypatch.setattr(robo.ps, "foto_do_produto", lambda video: foto if video["link"] else None)
     monkeypatch.setattr(robo.apelacoes, "comparar", comparar)
-    monkeypatch.setattr(robo.registro_processos, "registrar", lambda *a, **k: registrados.append(a[1:]))
+    monkeypatch.setattr(robo.registro_processos, "registrar", lambda *a, **k: registrados.append(a[1:3]))
     return comparados, registrados
 
 
