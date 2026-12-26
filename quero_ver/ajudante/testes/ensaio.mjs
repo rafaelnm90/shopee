@@ -165,11 +165,22 @@ async function ligarOWifi() {
 /** As redes do celular, como o Android as vê e como o sistema por baixo dele as usa. */
 const redes = () => celular.shell("dumpsys connectivity | grep -o 'NetworkAgentInfo{.*' | cut -c1-900; ip route show table all | grep '^default\\|^10\\.'; true");
 
+/** Abre a gaveta e devolve o lugar do `aviso` nela. Aberta logo depois de o celular acordar, ela às vezes vem vazia, com o aviso lá. */
+async function abrirAGaveta(aviso, vezes = 3) {
+  celular.shell("cmd statusbar collapse; sleep 1; cmd statusbar expand-notifications");
+  await esperar(2500);
+  try {
+    return await celular.achar(aviso, 12);
+  } catch (erro) {
+    if (vezes === 1) throw erro;
+    dizer("a gaveta veio sem o aviso:", celular.escrito());
+    return abrirAGaveta(aviso, vezes - 1);
+  }
+}
+
 /** Toca num botão de um aviso. Na gaveta, só o primeiro aviso mostra os botões: os outros se abrem puxando para baixo. */
 async function tocarNoAviso(aviso, qual) {
-  celular.shell("cmd statusbar expand-notifications");
-  await esperar(2500);
-  const { x, y } = await celular.achar(aviso);
+  const { x, y } = await abrirAGaveta(aviso);
   dizer("avisos:", celular.escrito());
   celular.foto("avisos");
   if (!celular.tela().some((no) => qual.test(no.texto))) celular.shell(`input swipe ${x} ${y} ${x} ${y + 500} 300`);
