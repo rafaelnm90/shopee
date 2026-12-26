@@ -181,6 +181,8 @@ final class GoogleTv extends Tv {
             // Há TV que só diz o aplicativo quando ele muda: o que ela contou até aqui já serve.
             if (!vista.containsKey("ligada")) throw e;
         } catch (SSLException e) {
+            // Outra TV também recusa este celular, e não é esta que o esqueceu.
+            conferirQuemE(nomeEId(rede, identidade, endereco)[1]);
             throw new NaoConhece(e);
         }
     }

@@ -75,6 +75,12 @@ public abstract class Tv {
         }
     }
 
+    /** Outra casa pode ter outra TV neste mesmo endereço: a que diz um número diferente do desta não é ela. */
+    protected final void conferirQuemE(String id) throws IOException {
+        String meu = ficha.optString("id");
+        if (!meu.isEmpty() && !id.isEmpty() && !meu.equals(id)) throw new IOException("quem atende neste endereço é outra TV");
+    }
+
     /** Liga o celular a ela, com a ajuda da pessoa. Devolve false se ela desistiu. */
     public abstract boolean ligar(Pessoa pessoa) throws IOException, InterruptedException;
 

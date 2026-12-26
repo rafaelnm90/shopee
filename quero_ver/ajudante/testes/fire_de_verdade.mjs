@@ -92,7 +92,7 @@ if (tv.shell("getprop ro.adb.secure") === "1") {
   dizer(dito);
   await Promise.all(perguntas);
   // Ela aceita as três, mas não lembra de ninguém: o ajudante percebe, pede a caixinha e, na terceira, para de incomodar.
-  assert.deepEqual([perguntas.length, dito.match(/marque a caixinha Sempre permitir antes do OK/g)?.length, dito.split("\n").at(-1)], [3, 2, "desistiu"], daPergunta());
+  assert.deepEqual([perguntas.length, dito.match(/marque a caixinha Sempre permitir antes de aceitar/g)?.length, dito.split("\n").at(-1)], [3, 2, "desistiu"], daPergunta());
 }
 assert.match(await rodar(conhecido, "ligar"), /^ligada /, "quem ela já conhece entra sem pergunta nenhuma");
 

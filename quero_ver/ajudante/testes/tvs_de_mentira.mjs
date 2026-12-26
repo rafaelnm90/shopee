@@ -1,15 +1,21 @@
 /**
  * Uma TV da LG, uma da Samsung e uma Fire TV de mentira, para os testes do ajudante: atendem nas mesmas portas e com as mesmas
- * conversas das de verdade, tiradas das bibliotecas abertas que falam com elas (aiowebostv, samsungtvws e adb-shell).
+ * conversas das de verdade, tiradas das bibliotecas abertas que falam com elas (aiowebostv, samsungtvws e adb-shell). Da Google
+ * TV, só a recusa a quem ela não conhece: o resto se testa com a emulada (ensaio.mjs).
  *
  * Cada uma recebe o endereço em que fica e devolve a TV: o que ela mostra são os campos dela, que o teste muda à vontade.
  */
 
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey, publicDecrypt, randomBytes, constants } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
 /** O sal que a RFC 6455 manda misturar à chave de quem pede uma conversa por WebSocket. */
@@ -17,8 +23,8 @@ const SAL = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const [TEXTO, FIM, PING, PONG] = [1, 8, 9, 10];
 
 /** O certificado que a própria TV assina, como o das de verdade: {key, cert}. */
-function certificado() {
-  const pem = execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "-", "-out", "-", "-days", "30", "-subj", "/CN=TV"], { stdio: ["ignore", "pipe", "ignore"] });
+function certificado(quem = "TV") {
+  const pem = execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "-", "-out", "-", "-days", "30", "-subj", `/CN=${quem.replaceAll("/", "\\/")}`], { stdio: ["ignore", "pipe", "ignore"] });
   return { key: pem, cert: pem };
 }
 
@@ -72,7 +78,7 @@ const ouvir = (servidor, porta, endereco) => new Promise((pronto, falhou) => ser
 async function atender(tv, endereco, portas) {
   const abertas = new Set();
   for (const [servidor, porta] of portas) {
-    servidor.on(servidor instanceof https.Server ? "secureConnection" : "connection", (ligacao) => {
+    servidor.on(servidor instanceof tls.Server ? "secureConnection" : "connection", (ligacao) => {
       abertas.add(ligacao);
       ligacao.on("close", () => abertas.delete(ligacao)).on("error", () => {});
     });
@@ -159,6 +165,26 @@ export async function abrirSamsung(endereco, { nova = true } = {}) {
   const aberta = http.createServer(porHttp).on("upgrade", (pedido, ligacao) => (nova ? ligacao.destroy() : porConversa(pedido, ligacao)));
   const cifrada = nova && https.createServer(certificado(), porHttp).on("upgrade", porConversa);
   return atender(tv, endereco, [[aberta, 8001], ...(nova ? [[cifrada, 8002]] : [])]);
+}
+
+/**
+ * A Google TV que não conhece o celular: na porta do código, diz quem é no certificado; na do controle, recusa o do celular com
+ * um alerta no meio da ligação cifrada. O servidor do Node só desliga, sem o alerta, e quem o manda aqui é o do openssl.
+ */
+export async function abrirGoogle(endereco) {
+  const quemE = certificado("atvremote/modelo/modelo/TV da sala/AA:BB:CC:DD:EE:FF");
+  const pasta = mkdtempSync(join(tmpdir(), "google-"));
+  writeFileSync(join(pasta, "tv.pem"), quemE.key);
+  const recusa = spawn("openssl", ["s_server", "-accept", `${endereco}:6466`, "-cert", join(pasta, "tv.pem"), "-Verify", "1", "-verify_return_error"], { stdio: ["pipe", "pipe", "ignore"] });
+  await once(recusa.stdout, "data");
+  rmSync(pasta, { recursive: true });
+  const tv = await atender({}, endereco, [[tls.createServer(quemE), 6467]]);
+  const fechar = tv.fechar;
+  tv.fechar = () => {
+    recusa.kill();
+    fechar();
+  };
+  return tv;
 }
 
 const letras = (quatro) => Buffer.from(quatro).readUInt32LE();

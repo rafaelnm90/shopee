@@ -85,7 +85,8 @@ final class Lg extends Tv {
 
     /** Pede para entrar, com a chave que ela deu ou, com alguém na frente dela, sem chave nenhuma. Devolve false para quem ouviu um não. */
     private boolean entrar(Conversa conversa, Pessoa pessoa) throws IOException, JSONException {
-        apresentar(conversa);
+        // Antes do pedido: ele faria a pergunta aparecer na tela de outra pessoa.
+        conferirQuemE(apresentar(conversa).optString("deviceUUID"));
         String chave = pessoa == null ? ficha.optString("chave") : "";
         JSONObject resposta = pedirParaEntrar(conversa, chave, true);
         if (resposta.optString("type").equals("error")) resposta = pedirParaEntrar(conversa, chave, false);

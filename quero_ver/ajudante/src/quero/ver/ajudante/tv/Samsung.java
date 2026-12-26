@@ -51,7 +51,11 @@ final class Samsung extends Tv {
     /** O nome e o número dela, que ela diz a quem perguntar. */
     static String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException, JSONException {
         JSONObject quem = new Samsung(rede, identidade, new JSONObject().put("endereco", endereco)).aparelho();
-        return new String[] {quem.optString("name", "TV Samsung").replaceFirst("^\\[TV\\]\\s*", ""), quem.optString("duid", quem.optString("id"))};
+        return new String[] {quem.optString("name", "TV Samsung").replaceFirst("^\\[TV\\]\\s*", ""), numero(quem)};
+    }
+
+    private static String numero(JSONObject aparelho) {
+        return aparelho.optString("duid", aparelho.optString("id"));
     }
 
     private JSONObject aparelho() throws IOException, JSONException {
@@ -130,7 +134,9 @@ final class Samsung extends Tv {
     @Override public Map<String, Object> olhar() throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
         try {
-            String forca = aparelho().optString("PowerState");
+            JSONObject quem = aparelho();
+            conferirQuemE(numero(quem));
+            String forca = quem.optString("PowerState");
             // As mais antigas não dizem como estão, e só respondem ligadas.
             boolean ligada = forca.isEmpty() || forca.equals("on");
             JSONObject app = ligada ? naTela() : null;

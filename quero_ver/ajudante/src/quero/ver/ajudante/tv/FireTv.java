@@ -34,8 +34,8 @@ final class FireTv extends Tv {
     private static final int PAUSADA = 2;
     private static final int TOCANDO = 3;
 
-    private static final String MARQUE = "Ela está perguntando se permite a depuração. Com o controle dela, marque primeiro a caixinha Sempre permitir e só depois escolha OK.";
-    private static final String FALTOU_MARCAR = "Ela aceitou só por esta vez, e está perguntando de novo. Desta vez, marque a caixinha Sempre permitir antes do OK.";
+    private static final String MARQUE = "Ela está perguntando se permite a depuração. Com o controle dela, marque primeiro a caixinha Sempre permitir e só depois escolha OK ou Permitir.";
+    private static final String FALTOU_MARCAR = "Ela aceitou só por esta vez, e está perguntando de novo. Desta vez, marque a caixinha Sempre permitir antes de aceitar.";
     /** Quantas vezes a pergunta aparece na TV, para quem escolhe OK sem marcar a caixinha, e quanto tempo a marca leva para valer. */
     private static final int PERGUNTAS = 3;
     private static final int ESPERA_DA_MARCA = 700;

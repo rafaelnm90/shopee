@@ -89,6 +89,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   a série que acabou. A que ainda pode ter episódio, vista até onde vai pelo Já vi tudo ou um por um, fica na lista, na
   prateleira Esperando episódio novo, com a data do próximo na capa, e volta sozinha para Assistindo no dia em que ele sai.
   E, nesse dia, o celular avisa a partir das 10h, mesmo com o app fechado.
+- 25/12/2026: "estou longe da minha tv com Google tv e sim estou perto de uma tv com firetv", "mais tarde vou estar perto de uma
+  LG antiga" e, com a Depuração ADB já ligada nela, "Tá ativado mas ainda não acha". Por isso o ajudante guarda quantas TVs a
+  pessoa ligar e olha todas de uma vez: vale a que está no que ela foi ver, e o que outra pessoa vê noutra TV não conta. A
+  procura pergunta na rede e, como há TV que não responde, bate na porta dela em cada endereço da casa; se nem assim, a pessoa
+  digita o endereço que a TV mostra.
 
 ## Onde fica cada coisa
 
@@ -99,8 +104,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/episodios_novos.js`: a conferência diária das séries que ainda podem ter episódio, uma a cada batida do relógio, a
   partir das 10h de Brasília: o que saiu entra na lista, e, se não havia mais nada dela para ver, o celular avisa.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
-- `servidor/ajudante.js`: o ajudante que olha a TV, pelo lado de quem sabe das coisas: soma o que passou, marca e escreve os
-  avisos que ele mostra. O que a TV conta fica guardado no banco (`tv-contou` e `tv-cru`, nos `segredos`), para aprender como
+- `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: escolhe a que vale, soma o que passou,
+  marca e escreve os avisos que ele mostra. O que a TV conta fica guardado no banco (`tv-contou` e `tv-cru`, nos `segredos`), para aprender como
   cada aplicativo dela fala.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
@@ -125,7 +130,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
-- `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha a TV, conta ao
+- `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha as TVs, conta ao
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir instalar de novo. Cada marca de TV é uma classe em
   `tv/`, que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca; a Google TV e a Fire TV, também o
   título e o ponto, nos streamings que os dizem. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um

@@ -7,12 +7,12 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { compilar } from "./compilar.mjs";
-import { abrirFire, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
+import { abrirFire, abrirGoogle, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 /** As TVs que a procura escreveu, uma por linha. */
 const as = (escrito) => escrito.split("\n").filter(Boolean).map((linha) => JSON.parse(linha));
@@ -28,8 +28,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   after(() => rmSync(classes, { recursive: true }));
 
   /**
-   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, ficha, procurar,
-   * em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma.
+   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, ficha, mudarFicha,
+   * procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -38,6 +38,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       execFile("java", ["-cp", caminho, "quero.ver.ajudante.tv.Olhar", ...args], { cwd: pasta, timeout: 60_000, env: { ...process.env, LC_ALL: "C.UTF-8" } }, (_, escrito, erro) => pronto({ escrito, erro: erro.split("\n").filter((linha) => !linha.startsWith("Picked up")).join("\n") }));
     });
     const tv = abrir && (await abrir(endereco, opcoes));
+    const guardada = join(pasta, `${tipo}-${endereco}.json`);
     const celular = {
       ligar: async () => {
         const { escrito, erro } = await rodar("ligar", tipo, endereco);
@@ -50,7 +51,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         assert.ok(cru, "a resposta como veio vai junto");
         return vista;
       },
-      ficha: () => JSON.parse(readFileSync(join(pasta, `${tipo}-${endereco}.json`), "utf8")),
+      ficha: () => (existsSync(guardada) ? JSON.parse(readFileSync(guardada, "utf8")) : { tipo, endereco }),
+      mudarFicha: (campos) => writeFileSync(guardada, JSON.stringify({ ...celular.ficha(), ...campos })),
       procurar: async () => as((await rodar("procurar", `${rede}.1`)).escrito),
       em: async (onde = endereco) => as((await rodar("em", onde)).escrito),
       endereco,
@@ -128,6 +130,36 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await celular.olhar(), { ligada: true, app: "3201907018807", nome: "Netflix" });
   }));
 
+  // Os roteadores dão os mesmos endereços em todas as casas: no da TV dele, pode estar a de outra pessoa.
+  test("no endereço da LG está a de outra casa: nada aparece na tela dela", com("lg", abrirLg, {}, async (tv, celular) => {
+    await celular.ligar();
+    tv.chaves.clear();
+    celular.mudarFicha({ id: "a de casa" });
+    assert.match((await celular.olhar()).erro, /quem atende neste endereço é outra TV/);
+    assert.equal(tv.perguntou, 1);
+    celular.mudarFicha({ id: "lg-de-mentira" });
+    assert.match((await celular.olhar()).erro, /NaoConhece/);
+  }));
+
+  test("no endereço da Samsung está a de outra casa: o que ela mostra não vale", com("samsung", abrirSamsung, {}, async (tv, celular) => {
+    await celular.ligar();
+    celular.mudarFicha({ id: "a de casa" });
+    tv.perguntas.length = 0;
+    assert.match((await celular.olhar()).erro, /quem atende neste endereço é outra TV/);
+    assert.deepEqual(tv.perguntas, ["/api/v2/"]);
+    celular.mudarFicha({ id: "uuid:samsung-de-mentira" });
+    assert.equal((await celular.olhar()).nome, "Netflix");
+  }));
+
+  test("a Google TV que recusa o celular o esqueceu ou, com outro número, é a de outra casa", com("google", abrirGoogle, {}, async (tv, celular) => {
+    const [achada] = await celular.em();
+    assert.deepEqual(achada, { tipo: "google", nome: "TV da sala", id: "AA:BB:CC:DD:EE:FF", endereco: celular.endereco });
+    celular.mudarFicha(achada);
+    assert.match((await celular.olhar()).erro, /NaoConhece/);
+    celular.mudarFicha({ id: "a de casa" });
+    assert.match((await celular.olhar()).erro, /quem atende neste endereço é outra TV/);
+  }));
+
   test("a Fire TV: aceita na tela, conta o aplicativo, o título e o ponto", com("fire", abrirFire, {}, async (tv, celular) => {
     assert.match(await celular.ligar(), /^na TV: Ela está perguntando se permite a depuração\. .*marque primeiro a caixinha Sempre permitir.*\nligada /);
     assert.deepEqual([celular.ficha().nome, celular.ficha().id, tv.donos], ["Fire TV do quarto", "FIRE123", ["Quero Ver"]]);
@@ -167,7 +199,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
 
   test("a Fire TV aceita sem a caixinha de lembrar pergunta de novo, até a pessoa marcar", com("fire", abrirFire, {}, async (tv, celular) => {
     tv.marcada = (vez) => vez === 2;
-    assert.match(await celular.ligar(), /^na TV: Ela está perguntando .*\nna TV: Ela aceitou só por esta vez, .*marque a caixinha Sempre permitir antes do OK\.\nligada /);
+    assert.match(await celular.ligar(), /^na TV: Ela está perguntando .*\nna TV: Ela aceitou só por esta vez, .*marque a caixinha Sempre permitir antes de aceitar\.\nligada /);
     assert.equal(tv.perguntou, 2);
     assert.equal((await celular.olhar()).ligada, true);
   }));

@@ -1,6 +1,6 @@
 /**
- * O ajudante: um aplicativo pequeno no celular da pessoa (ajudante/), que olha pela rede de casa o que a TV está mostrando e
- * conta aqui. Ele só olha, mostra os avisos que vêm prontos daqui e devolve o toque nos botões deles. Quem sabe o que ela foi
+ * O ajudante: um aplicativo pequeno no celular da pessoa (ajudante/), que olha pela rede de casa o que cada TV dela está
+ * mostrando e conta aqui. Ele só olha, mostra os avisos que vêm prontos daqui e devolve o toque nos botões deles. Quem sabe o que ela foi
  * ver, conta quanto passou na TV e marca sozinho com 80% visto é esta parte: assim ela melhora sem ninguém instalar o
  * aplicativo de novo.
  *
@@ -156,12 +156,12 @@ async function parar(gaveta, agora, id) {
 /* O que a TV conta. */
 
 /**
- * Uma olhada na TV, conferida. Toda TV diz se está ligada e o aplicativo aberto, pelo código (`app`) ou pelo nome (`nome`);
+ * Uma olhada numa TV, conferida. Toda TV diz se está ligada e o aplicativo aberto, pelo código (`app`) ou pelo nome (`nome`);
  * algumas contam também o que está tocando: `titulo`, `mais` (a linha de baixo), o episódio, a `posicao` e a `duracao`, em ms.
  */
 function olhadaCerta(o) {
   const olhada = {
-    em: o.em, app: texto(o.app, 100), nome: texto(o.nome, 100), ligada: simOuNao(o.ligada), tocando: simOuNao(o.tocando),
+    em: o.em, tv: texto(o.tv, 80), tipo: texto(o.tipo, 20), app: texto(o.app, 100), nome: texto(o.nome, 100), ligada: simOuNao(o.ligada), tocando: simOuNao(o.tocando),
     titulo: texto(o.titulo, 200), mais: texto(o.mais, 200), temporada: inteiro(o.temporada), episodio: inteiro(o.episodio),
     posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200),
   };
@@ -202,15 +202,34 @@ function ehOutro({ t, peloNome }, olhada) {
   return t.tipo === "serie" ? Boolean(peloNome) : Boolean(t.duracao && olhada.duracao) && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) > 0.06;
 }
 
+/** Se a TV está com certeza num streaming dele, ou diz o nome dele. */
+const certeza = ({ t, servicos }, olhada) => ehEste(t, olhada) || servicos.some(({ s }) => s === servicoDa(olhada));
+
 /**
  * Se a TV está no que a pessoa foi ver. O aplicativo que ninguém conhece vale: ela acabou de dizer que ia ver, e os que se
- * sabe que são outra coisa ficam de fora.
+ * sabe que são outra coisa ficam de fora. Só não vale noutra TV que não a de antes: ali pode ser outra pessoa.
  */
 function noLugar(vendo, olhada) {
-  const { t, servicos } = vendo;
   if (!mostrando(olhada) || olhada.deOutro || ehOutro(vendo, olhada)) return false;
+  if (certeza(vendo, olhada)) return true;
   const aberto = servicoDa(olhada);
-  return !aberto || aberto.startsWith("x-") || ehEste(t, olhada) || !servicos.length || servicos.some(({ s }) => s === aberto);
+  return (!aberto || aberto.startsWith("x-") || !vendo.servicos.length) && (!vendo.tv || vendo.tv === olhada.tv);
+}
+
+/**
+ * Das TVs olhadas na mesma hora, a que vale para o que a pessoa foi ver: uma em que ele está com certeza, de preferência
+ * tocando e a mesma de antes. Se não está em nenhuma, a que mais tem a dizer; no empate, a primeira da lista do celular.
+ */
+function tvDaVez(vendo, rodada) {
+  const pontos = (olhada) => {
+    const nele = Boolean(vendo) && noLugar(vendo, { ...olhada, tocando: null });
+    const aDeAntes = Boolean(vendo) && vendo.tv === olhada.tv;
+    // A de antes que não respondeu agora não diz que a pessoa saiu dali (passar).
+    const calada = aDeAntes && vendo.certo && Boolean(olhada.erro);
+    return [nele && certeza(vendo, olhada), calada, nele && olhada.tocando !== false, nele && aDeAntes, nele && ehEste(vendo.t, olhada),
+      mostrando(olhada), olhada.ligada === true, !olhada.erro, olhada.erro !== "outro-wifi"].map(Number).join("");
+  };
+  return rodada.reduce((melhor, olhada) => (pontos(olhada) > pontos(melhor) ? olhada : melhor));
 }
 
 /**
@@ -247,18 +266,23 @@ function partesDaqui(t, primeiro, ms) {
   return todos.slice(daqui, daqui + SEGUIDOS).map((e) => ({ ...e, ms }));
 }
 
-/** O que a TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */
+/** O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */
 async function anotarNoDiario(gaveta, brutas, olhadas) {
   const diario = (await lerJson(gaveta, "tv-contou")) || [];
   const igual = (a, b) => a && ["app", "nome", "titulo", "mais", "episodio", "ligada", "tocando", "erro"].every((campo) => a[campo] === b[campo]);
-  const novas = olhadas.filter((o, i) => !igual(olhadas[i - 1] || diario.at(-1), o));
+  const antes = new Map(diario.map((o) => [o.tv, o]));
+  const novas = olhadas.filter((o) => {
+    const mudou = !igual(antes.get(o.tv), o);
+    antes.set(o.tv, o);
+    return mudou;
+  });
   if (!novas.length) return;
   await gaveta.guardar("tv-contou", JSON.stringify([...diario, ...novas].slice(-LINHAS_DO_DIARIO)));
   const crus = new Map((await lerJson(gaveta, "tv-cru")) || []);
   brutas.forEach(({ cru }, i) => {
     if (typeof cru !== "string" || !cru || !novas.includes(olhadas[i])) return;
-    const { em, app, nome, titulo, tocando } = olhadas[i];
-    const chave = [app, nome, Boolean(titulo), tocando].join("|");
+    const { em, tipo, app, nome, titulo, tocando } = olhadas[i];
+    const chave = [tipo, app, nome, Boolean(titulo), tocando].join("|");
     crus.delete(chave);
     crus.set(chave, { em, cru: cru.slice(0, 4000) });
   });
@@ -323,6 +347,7 @@ function passar(vendo, olhada) {
   vendo.outro = mostrando(olhada) && ehOutro(vendo, olhada);
   if (vendo.certo) {
     vendo.certoEm = olhada.em;
+    vendo.tv = olhada.tv;
     vendo.naTv = oQueToca(olhada);
     vendo.peloNome = ehEste(vendo.t, olhada);
     peloEpisodio(vendo, olhada);
@@ -374,7 +399,8 @@ export async function tocou(banco, gaveta, { acao }, agora = Date.now()) {
 
 const SEM_TV = {
   "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",
-  "nao-conhece": "A TV esqueceu este celular. Abra o ajudante, toque em Trocar de TV e ligue de novo.",
+  "outro-wifi": "O celular está em outro Wi-Fi, longe desta TV.",
+  "nao-conhece": "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo.",
 };
 const porqueSemTv = (erro) => SEM_TV[erro] || "Não achei a TV no Wi-Fi. Ela está ligada?";
 
@@ -407,34 +433,45 @@ const NADA = { fixo: null, avisos: [], espera: null, dormir: DORMIR, abrirNaTv: 
 const fixo = (titulo, dizeres) => ({ titulo, texto: dizeres, botoes: [["Parar", "parar"]] });
 
 /**
- * O ajudante olhou a TV: {versao, sessao, tv, tipo, olhadas}, a versão dele, a hora do Vou ver na TV que o chamou (null quando
- * ele acordou sozinho), o nome e a marca da TV e as olhadas na ordem, com as que ficaram sem internet para mandar. A resposta
- * traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
- * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o endereço para abrir na TV, se houver (`abrirNaTv`), e
- * como ela está, para a tela dele (`naTv`). Null é o pedido torto.
+ * O ajudante olhou as TVs: {versao, sessao, olhadas}, a versão dele, a hora do Vou ver na TV que o chamou (null quando ele
+ * acordou sozinho) e as olhadas na ordem, com as que ficaram sem internet para mandar. Cada uma traz o nome e a marca da TV
+ * (`tv` e `tipo`), que nas versões até a 3 vêm fora delas, e as que têm a mesma hora são de uma rodada, uma de cada TV. A
+ * resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora,
+ * em quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o endereço para abrir numa TV, se houver (`abrirNaTv`:
+ * {tv, link}, com o lugar dela na última rodada), e como está cada uma dessa rodada, para a tela dele (`tvs` e, para as versões
+ * até a 3, `naTv`). Null é o pedido torto.
  */
 export async function olhou(banco, gaveta, quem, { versao, sessao = null, tv, tipo, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !brutas.length || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
-  const olhadas = brutas.map(olhadaCerta);
-  const ultima = olhadas.at(-1);
-  await banco.prepare("UPDATE ajudantes SET tv = ?2, tipo = ?3, versao = ?4, noticia = ?5 WHERE marca = ?1").bind(quem, texto(tv, 80), texto(tipo, 20), inteiro(versao) ?? 0, agora).run();
+  const olhadas = brutas.map((o) => olhadaCerta({ tv, tipo, ...o }));
+  const rodadas = [...Map.groupBy(olhadas, ({ em }) => em).values()];
+  const rodada = rodadas.at(-1);
+  const juntas = (campo) => rodada.map((o) => o[campo]).join(", ").slice(0, 200);
+  await banco.prepare("UPDATE ajudantes SET tv = ?2, tipo = ?3, versao = ?4, noticia = ?5 WHERE marca = ?1").bind(quem, juntas("tv"), juntas("tipo"), inteiro(versao) ?? 0, agora).run();
   await anotarNoDiario(gaveta, brutas, olhadas);
-  return { ...(await acompanhar(banco, gaveta, sessao, olhadas, ultima, agora)), naTv: comoATvEsta(ultima) };
+  const tvs = rodada.map(comoATvEsta);
+  return { ...(await acompanhar(banco, gaveta, sessao, rodadas, agora)), tvs, naTv: tvs[0] };
 }
 
-async function acompanhar(banco, gaveta, sessao, olhadas, ultima, agora) {
+async function acompanhar(banco, gaveta, sessao, rodadas, agora) {
   let vendo = await lerJson(gaveta, "vendo");
+  const rodada = rodadas.at(-1);
+  const [{ em }] = rodada;
   // As horas de quem olha e a do toque são do mesmo relógio, o do celular.
-  if (sessao !== null && vendo?.em !== sessao && ultima.em - sessao < ESPERA_O_APP) return { ...NADA, fixo: fixo("Quero Ver na TV", "Começando…"), espera: LOGO };
+  if (sessao !== null && vendo?.em !== sessao && em - sessao < ESPERA_O_APP) return { ...NADA, fixo: fixo("Quero Ver na TV", "Começando…"), espera: LOGO };
   const seguindo = vendo && !vendo.fim;
-  // Também no meio de um título, a TV pode dizer que a pessoa já está em outro da lista.
-  const achado = seguindo && ehEste(vendo.t, ultima) ? null : await descobrir(banco, vendo, ultima, agora);
-  if (achado && (!seguindo || vendo.certoEm || ultima.em - vendo.em > ESPERA_TROCAR)) vendo = { ...comecar(vendo, { ...achado, em: ultima.em }, agora), trocou: seguindo ? vendo.em : null };
+  const ultima = tvDaVez(seguindo ? vendo : null, rodada);
+  // Também no meio de um título, a TV pode dizer que a pessoa já está em outro da lista. Sem nenhum, qualquer TV pode dizer.
+  let achado = null;
+  if (!seguindo || !ehEste(vendo.t, ultima)) for (const olhada of seguindo ? [ultima] : rodada) achado ||= await descobrir(banco, vendo, olhada, agora);
+  // Noutra TV pode ser outra pessoa: ela só toma o lugar da que contava depois de um tempo sem esta voltar.
+  const logo = seguindo && vendo.certoEm && vendo.tv === ultima.tv;
+  if (achado && (!seguindo || logo || em - (vendo.certoEm ?? vendo.em) > ESPERA_TROCAR)) vendo = { ...comecar(vendo, { ...achado, em }, agora), trocou: seguindo ? vendo.em : null };
   else if (!seguindo) return NADA;
   else ultima.deOutro = Boolean(achado);
   // O que já tinha sido olhado antes do toque não conta: a TV podia estar em qualquer coisa.
-  const vistas = olhadas.filter((o) => o.em >= vendo.em && o.em > (vendo.ultima ?? 0)).flatMap((olhada) => passar(vendo, olhada));
-  if (ultima.em - (vendo.ultima ?? vendo.em) > MAIOR_PULO) vendo.certo = false;
+  const vistas = rodadas.filter(([o]) => o.em >= vendo.em && o.em > (vendo.ultima ?? 0)).flatMap((olhadas) => passar(vendo, tvDaVez(vendo, olhadas)));
+  if (em - (vendo.ultima ?? vendo.em) > MAIOR_PULO) vendo.certo = false;
   vendo.noticia = agora;
   const avisos = [];
   for (const parte of vistas) avisos.push(await marcar(banco, gaveta, vendo.t, parte, agora));
@@ -444,11 +481,11 @@ async function acompanhar(banco, gaveta, sessao, olhadas, ultima, agora) {
   // A série que a TV diz pelo nome segue enquanto a pessoa emendar. Só pelo tempo, não: ela podia ter dormido com a TV ligada.
   if (marcadas >= vendo.partes.length && vendo.peloNome) vendo.partes.push(...partesDaqui(vendo.t, vendo.partes.at(-1), vendo.partes.at(-1).ms).slice(1));
   const acabou = marcadas >= vendo.partes.length;
-  const desistiu = ultima.em - (vendo.certoEm ?? vendo.em) > (vendo.certoEm ? ESPERA_VOLTAR : ESPERA_COMECAR);
+  const desistiu = em - (vendo.certoEm ?? vendo.em) > (vendo.certoEm ? ESPERA_VOLTAR : ESPERA_COMECAR);
   if (acabou || desistiu) vendo.fim = vendo.certoEm ? "acabou" : "perdeu";
   const resposta = { ...NADA, avisos: avisos.filter(Boolean) };
   if (vendo.abrir && (ultima.ligada === true || agora - vendo.desde > VALIDADE_DO_ABRIR)) {
-    if (agora - vendo.desde <= VALIDADE_DO_ABRIR) resposta.abrirNaTv = vendo.abrir;
+    if (agora - vendo.desde <= VALIDADE_DO_ABRIR) resposta.abrirNaTv = { tv: rodada.indexOf(ultima), link: vendo.abrir };
     delete vendo.abrir;
   }
   await gaveta.guardar("vendo", JSON.stringify(vendo));

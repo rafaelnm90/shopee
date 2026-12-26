@@ -24,17 +24,19 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Consumer;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import quero.ver.ajudante.tv.Procura;
 import quero.ver.ajudante.tv.Tv;
 
 /**
- * A tela do ajudante: liga o celular ao Quero Ver e à TV, uma vez só, e depois diz como está. O Quero Ver a abre em
+ * A tela do ajudante: liga o celular ao Quero Ver e às TVs, uma vez só, e depois diz como estão. O Quero Ver a abre em
  * quero-ver-ajudante://ligar, com o endereço dele e um convite; pelo ícone, ela continua do ponto em que parou.
  */
 public final class Tela extends Activity {
@@ -44,6 +46,7 @@ public final class Tela extends Activity {
     private static final String DESISTIU = "";
 
     private Guardado guardado;
+    private ScrollView rolagem;
     private LinearLayout coluna;
     /** Muda a cada tela nova: o que foi pedido numa e só chegou depois dela não vale mais. */
     private int vez;
@@ -51,6 +54,8 @@ public final class Tela extends Activity {
     private Uri convite;
     private boolean pediuPermissoes;
     private boolean saiu;
+    /** O que a tela de agora faz quando a pessoa volta a ela. Null é a que fica como estava. */
+    private Runnable aoVoltar;
     /** Se foi o Quero Ver que a abriu, e a pessoa não saiu dela desde então: para voltar a ele, basta sair da frente. */
     private boolean chamada;
     private boolean nasInformacoes;
@@ -58,7 +63,7 @@ public final class Tela extends Activity {
     @Override protected void onCreate(Bundle antes) {
         super.onCreate(antes);
         guardado = new Guardado(this);
-        ScrollView rolagem = new ScrollView(this);
+        rolagem = new ScrollView(this);
         rolagem.setFillViewport(true);
         coluna = new LinearLayout(this);
         coluna.setOrientation(LinearLayout.VERTICAL);
@@ -75,8 +80,7 @@ public final class Tela extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        // Na volta das informações do aplicativo ou do Quero Ver, o que ela diz pode ter mudado.
-        if (saiu && convite == null && guardado.pronto()) continuar();
+        if (saiu && aoVoltar != null) aoVoltar.run();
         saiu = false;
     }
 
@@ -111,7 +115,7 @@ public final class Tela extends Activity {
     private void continuar() {
         if (convite != null) apresentar();
         else if (!guardado.ligado()) semConvite();
-        else if (guardado.tv() == null) procurar();
+        else if (guardado.tvs().isEmpty()) procurar();
         else if (!pediuPermissoes && faltaPermissao()) permissoes();
         else pronto();
     }
@@ -154,13 +158,20 @@ public final class Tela extends Activity {
     }
 
     private void achadas(List<JSONObject> tvs) {
+        boolean nenhumaNova = tvs != null && tvs.stream().allMatch(guardado::tem);
         if (tvs == null) limpar("O celular está sem Wi-Fi", "A TV só atende quem está no mesmo Wi-Fi que ela. Ligue o Wi-Fi do celular e tente de novo.");
-        else if (tvs.isEmpty()) limpar("Não achei a TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV.");
+        else if (nenhumaNova) limpar(tvs.isEmpty() ? "Não achei a TV" : "Não achei outra TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV.");
         else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
-        if (tvs != null && tvs.isEmpty()) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
-        if (tvs != null) for (JSONObject tv : tvs) botao(tv.optString("nome"), () -> ligar(tv));
+        if (nenhumaNova) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
+        if (tvs != null) for (JSONObject tv : tvs) botao(tv.optString("nome") + (guardado.tem(tv) ? " (já ligada)" : ""), () -> ligar(tv));
         leve("Procurar de novo", this::procurar);
         if (tvs != null) leve("Digitar o endereço da TV", this::pedirEndereco);
+        deixarVoltar();
+    }
+
+    /** Quem já tem uma TV ligada pode desistir de pôr outra. */
+    private void deixarVoltar() {
+        if (guardado.pronto()) leve("Voltar", this::continuar);
     }
 
     /** Para a TV que a procura não acha, e a pessoa sabe onde está. */
@@ -186,6 +197,7 @@ public final class Tela extends Activity {
         campo.setText(wifi.endereco.substring(0, wifi.endereco.lastIndexOf('.') + 1));
         campo.setSelection(campo.length());
         leve("Procurar de novo", this::procurar);
+        deixarVoltar();
     }
 
     private void respondeu(List<JSONObject> tvs) {
@@ -196,6 +208,7 @@ public final class Tela extends Activity {
         limpar("Ninguém respondeu nesse endereço", "Confira o endereço na tela da TV e se ela está ligada. Na Fire TV, a Depuração ADB também tem de estar ligada.");
         botao("Digitar de novo", this::pedirEndereco);
         leve("Procurar de novo", this::procurar);
+        deixarVoltar();
     }
 
     /** As da Google dão um código para a pessoa digitar aqui; as outras perguntam na tela delas. */
@@ -209,7 +222,9 @@ public final class Tela extends Activity {
         int desta = ocupar(google ? "Pedindo o código à TV…" : "Chamando a TV…", null);
         LinkedBlockingQueue<String> digitado = new LinkedBlockingQueue<>();
         trabalhar(() -> {
-            boolean ligou = Tv.de(tv, wifi(), guardado.identidade()).ligar(new Tv.Pessoa() {
+            Wifi wifi = Wifi.agora(this);
+            if (wifi == null) throw new IOException("sem Wi-Fi");
+            boolean ligou = Tv.de(tv, wifi, guardado.identidade()).ligar(new Tv.Pessoa() {
                 @Override public String codigo(boolean errado) throws InterruptedException {
                     naTela(desta, () -> Tela.this.codigo(desta, errado, digitado));
                     String codigo = digitado.take();
@@ -224,7 +239,7 @@ public final class Tela extends Activity {
                 }
             });
             if (ligou) {
-                guardado.guardarTv(tv);
+                guardado.guardarTv(tv.put("deOnde", wifi.endereco));
                 Despertar.marcar(this, Despertar.SOZINHO);
             }
             // Quem desistiu de digitar o código volta à procura; o não na tela da TV pode ter sido sem querer.
@@ -240,12 +255,7 @@ public final class Tela extends Activity {
         limpar(titulo, dizeres);
         botao(rotulo, () -> ligar(tv));
         leve("Procurar de novo", this::procurar);
-    }
-
-    private Wifi wifi() throws IOException {
-        Wifi wifi = Wifi.agora(this);
-        if (wifi == null) throw new IOException("sem Wi-Fi");
-        return wifi;
+        deixarVoltar();
     }
 
     /** Esta tela faz parte da vez da `ligar`, que espera por ela. */
@@ -302,6 +312,7 @@ public final class Tela extends Activity {
         texto("Notificações: para eu contar o que marquei, com um botão para desfazer.");
         texto("Bateria: para eu continuar olhando a TV com o celular bloqueado.");
         botao("Permitir", this::pedirPermissoes);
+        aoVoltar = this::continuar;
     }
 
     private void pedirPermissoes() {
@@ -328,7 +339,9 @@ public final class Tela extends Activity {
 
     private void pronto() {
         limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando você tiver visto 80%.");
-        contarATv(vez, cartao(guardado.tv().optString("nome"), "Vendo como ela está…"));
+        List<TextView> cartoes = new ArrayList<>();
+        for (JSONObject tv : guardado.tvs()) cartoes.add(cartao(tv.optString("nome"), "Vendo como ela está…"));
+        contarAsTvs(vez, cartoes);
         if (faltaPermissao()) {
             texto("Falta permitir " + (semAvisos() ? semBateria() ? "as notificações e a bateria" : "as notificações" : "a bateria") + ": sem isso, posso parar no meio do filme.");
             leve("Permitir", semAvisos() && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ? this::informacoes : this::pedirPermissoes);
@@ -340,11 +353,20 @@ public final class Tela extends Activity {
         botao("Voltar ao Quero Ver", () -> {
             if (!chamada || !moveTaskToBack(true)) abrir(guardado.casa());
         });
-        leve("Trocar de TV", () -> {
-            guardado.esquecerTv();
+        leve("Pôr outra TV", this::procurar);
+        leve("Tirar uma TV", this::tirar);
+        leve("Desligar o ajudante", this::desligar);
+        // Na volta das informações do aplicativo ou do Quero Ver, o que ela diz pode ter mudado.
+        aoVoltar = this::continuar;
+    }
+
+    private void tirar() {
+        limpar("Qual TV você quer tirar?", "Paro de olhar para ela. Se mudar de ideia, é só ligá-la de novo.");
+        for (JSONObject tv : guardado.tvs()) leve(tv.optString("nome"), () -> {
+            guardado.tirarTv(tv);
             continuar();
         });
-        leve("Desligar o ajudante", this::desligar);
+        botao("Voltar", this::continuar);
     }
 
     /** Desliga na hora, também sem internet; o Quero Ver fica sabendo se der. */
@@ -357,8 +379,8 @@ public final class Tela extends Activity {
         continuar();
     }
 
-    /** Mostra o que a TV está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. */
-    private void contarATv(int desta, TextView agora) {
+    /** Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. */
+    private void contarAsTvs(int desta, List<TextView> cartoes) {
         trabalhar(() -> {
             JSONObject resposta = Vigia.olhar(this, false);
             naTela(desta, () -> {
@@ -366,10 +388,11 @@ public final class Tela extends Activity {
                     continuar();
                     return;
                 }
-                agora.setText(resposta == null ? "Sem internet para falar com o Quero Ver." : resposta.optString("naTv"));
+                JSONArray tvs = resposta == null ? null : resposta.optJSONArray("tvs");
+                for (int i = 0; i < cartoes.size(); i++) cartoes.get(i).setText(tvs == null ? "Sem internet para falar com o Quero Ver." : tvs.optString(i));
                 if (resposta != null && resposta.optInt("espera") > 0 && !Olheiro.olhando) Olheiro.acordar(this);
-                agora.postDelayed(() -> {
-                    if (vez == desta && !saiu) contarATv(desta, agora);
+                coluna.postDelayed(() -> {
+                    if (vez == desta && !saiu) contarAsTvs(desta, cartoes);
                 }, OLHAR_DE_NOVO);
             });
         }, falhou -> {});
@@ -388,6 +411,8 @@ public final class Tela extends Activity {
 
     private void limpar(String titulo, String dizeres) {
         vez++;
+        aoVoltar = null;
+        rolagem.scrollTo(0, 0);
         coluna.removeAllViews();
         TextView marca = letras("Quero Ver", 24, R.color.aceso);
         marca.setTypeface(getResources().getFont(R.font.neon));

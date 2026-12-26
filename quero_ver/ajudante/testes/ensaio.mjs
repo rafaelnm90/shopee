@@ -1,8 +1,8 @@
 /**
  * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
- * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, reiniciar, trocar por uma LG de mentira e
- * desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é o
- * quero_ver_ajudante.yml.
+ * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, pôr também uma LG de mentira, reiniciar,
+ * tirá-la e desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é
+ * o quero_ver_ajudante.yml.
  *
  * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk, os dois primeiros pelo nome que o adb lhes dá.
  */
@@ -399,13 +399,14 @@ if (ligou) {
     celular.shell("input swipe 500 1500 500 500");
   };
 
-  await parte("trocar por uma LG, que não dá código e pergunta na tela dela", async () => {
+  await parte("pôr também uma LG, que não dá código e pergunta na tela dela", async () => {
     const lg = await abrirLg("127.0.0.1");
     await abrirSamsung("127.0.0.1");
     lg.demora = 8000;
     await abrirOAjudante();
-    await celular.tocar(/^Trocar de TV$/);
+    await celular.tocar(/^Pôr outra TV$/);
     await celular.achar("Qual é a sua TV?", 90);
+    const { texto: aDeAntes } = await celular.achar(/ \(já ligada\)$/, 5);
     celular.foto("as TVs da casa");
     // O endereço já vem com o começo, que é o mesmo do celular.
     await celular.tocar(/^Digitar o endereço da TV$/);
@@ -418,8 +419,12 @@ if (ligou) {
     await celular.achar("Olhe para a TV");
     celular.foto("olhe para a TV");
     await celular.achar("Tudo ligado", 40);
-    await ate("a LG conta o que mostra", () => celular.tela().find((no) => /Netflix/.test(no.texto))?.texto, 30);
-    celular.foto("ligado na LG");
+    await ate("cada TV conta o que mostra", () => {
+      const cartoes = celular.escrito();
+      return /TV LG \| [^|]*Netflix/.test(cartoes) && cartoes.includes(aDeAntes.replace(" (já ligada)", "")) && !/Vendo como ela está/.test(cartoes) && cartoes;
+    }, 40);
+    celular.foto("duas TVs ligadas");
+    dizer("no servidor:", JSON.stringify(await ajudante()));
   });
 
   await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
@@ -439,7 +444,14 @@ if (ligou) {
     await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
   });
 
-  await parte("desligar pelo aplicativo", async () => {
+  await parte("tirar a LG e desligar pelo aplicativo", async () => {
+    await abrirOAjudante();
+    await celular.tocar(/^Tirar uma TV$/);
+    await celular.achar("Qual TV você quer tirar?");
+    celular.foto("tirar uma TV");
+    await celular.tocar(/^TV LG$/);
+    await celular.achar("Tudo ligado");
+    conferir("a LG saiu", !celular.escrito().includes("TV LG"), celular.escrito());
     await abrirOAjudante();
     await celular.tocar(/^Desligar o ajudante$/);
     await celular.achar("Falta ligar ao Quero Ver");
