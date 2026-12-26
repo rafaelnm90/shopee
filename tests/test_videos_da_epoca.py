@@ -220,8 +220,11 @@ def test_os_da_data_que_a_escolha_prefere_vao_na_frente_e_os_da_outra_esperam():
         _guardado(f"campeao_{n}", f"1{n}", comissao=20.0 - n)
         _guardado(f"exclusiva_{n}", f"2{n}", comissao=30.0 - n, loja="Loja")
     na_fila = [v["id"] for v in campeoes.na_frente(AGORA)]
-    assert na_fila == ["epoca_1", "epoca_2", "campeao_0", "campeao_1", "campeao_2", "campeao_3", "exclusiva_0"]
+    assert na_fila == ["epoca_1", "epoca_2", "campeao_0", "campeao_1", "campeao_2", "campeao_3", "exclusiva_0", "exclusiva_1"]
     assert len(na_fila) == campeoes.NO_COMECO
+    # Os irmãos dos campeões vêm antes dos produtos das lojas.
+    _guardado("irmao_1", "31", comissao=12.0, irmao=304)
+    assert [v["id"] for v in campeoes.na_frente(AGORA)][-2:] == ["irmao_1", "exclusiva_0"]
     # Antes de 02/01, a preferência ainda não é da Volta às Aulas; em 30/01, já é do Carnaval.
     assert "epoca_1" not in [v["id"] for v in campeoes.na_frente(datetime(2026, 12, 31, 9, 0, tzinfo=campeoes.fuso_horario))]
     assert campeoes.na_frente(datetime(2027, 1, 30, 9, 0, tzinfo=campeoes.fuso_horario))[0]["id"] == "epoca_3"
