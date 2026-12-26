@@ -443,7 +443,7 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-corpo h2 { color: var(--ciano); font-size: 15px; font-weight: 760; font-stretch: 100%; letter-spacing: .13em; text-transform: uppercase; }
 .sinopse { font-size: 17px; line-height: 1.5; }
 /* O tempo contando do que a pessoa foi ver, no lugar do Vou ver na TV. */
-.contando { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
+.contando { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
 .contando p { flex: 1; }
 .contando .botao { flex: none; }
 .onde { display: grid; gap: 4px; }
@@ -480,6 +480,9 @@ option { background: var(--mesa); color: var(--texto); }
 .bolinha .icone { width: 20px; height: 20px; stroke-width: 3; opacity: 0; }
 [aria-pressed="true"] > .bolinha { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); }
 [aria-pressed="true"] > .bolinha .icone { opacity: 1; }
+/* Quem está dizendo qual episódio vê não está marcando nenhum. A tela rola até a pergunta, sem a pôr embaixo do Voltar. */
+.escolhendo .bolinha { display: none; }
+.dos-episodios { scroll-margin-top: 80px; }
 /* Os créditos, como no verso da caixinha: letra alta e estreita, tudo junto. */
 .creditos { padding: 6px 0; text-align: center; text-transform: uppercase; font-size: 23px; font-weight: 460; font-stretch: 62%; line-height: 1.12; white-space: pre-wrap; text-wrap: balance; }
 .creditos span { color: var(--apoio); text-transform: lowercase; font-size: 17px; }

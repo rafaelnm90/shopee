@@ -84,6 +84,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
   qual viu. Com o ajudante, cada um é marcado na hora dele. A série que a TV diz pelo nome é seguida até onde ele for; a que ela
   não diz, só por essas horas, porque ele podia ter dormido com a TV ligada.
+  A LG dele diz o aplicativo, mas não o episódio, e o app imagina que é o seguinte dele. Quando é outro, o É outro episódio, na
+  ficha, troca sem perder o tempo que já passou, e o que tinha sido marcado por engano volta a não visto.
 - 25/12/2026, com a ficha do Harry Potter: "essa série lançou 2 EP hj, eu assisti tudo e marquei assisti tudo, porém ao
   assistir tudo já desmarcou como visto já e saiu da lista, mas e quando aparecer os episódios novo?" Por isso só vai para Já vi
   a série que acabou. A que ainda pode ter episódio, vista até onde vai pelo Já vi tudo ou um por um, fica na lista, na

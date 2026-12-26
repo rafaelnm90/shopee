@@ -231,6 +231,43 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal((await ajudante.olhar(outro, 4, 4, NA_HBO, null)).fixo, null);
   }));
 
+  test("quem está vendo outro episódio diz qual, e o tempo que já passou é dele", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await porNaLista(c, "Dark");
+    const ajudante = await ligar(c, casa);
+    await elo(/^Dark,/).click();
+    await botao("Vou ver na TV").click();
+    const em = Number((await c.chamada()).dados.em);
+    await ajudante.olhar(em, 0, 9, NA_NETFLIX);
+    await voltarDepoisDe(pagina, 0);
+    await c.contando(/^T1 E1: 9 min de /);
+    await c.fiscalizar("a série na TV, com o episódio para trocar");
+    const rolado = await pagina.locator("#ficha").evaluate((ficha) => (ficha.scrollTop = 40, ficha.scrollTop));
+    await botao("É outro episódio").click();
+    const pergunta = pagina.getByText("Qual você está vendo?");
+    await pergunta.waitFor();
+    const [voltar, embaixo] = await Promise.all([botao("Voltar").boundingBox(), pergunta.boundingBox()]);
+    assert.ok(embaixo.y >= voltar.y + voltar.height, "a pergunta não fica embaixo do Voltar");
+    await c.fiscalizar("a escolha do episódio que está na TV");
+    await botao("Não trocar").click();
+    await pergunta.waitFor({ state: "hidden" });
+    await c.contando(/^T1 E1: 9 min de /);
+
+    await botao("É outro episódio").click();
+    await pagina.getByRole("combobox", { name: "Temporada" }).selectOption({ label: "Temporada 2" });
+    await botao(/^T2 E3,/).click();
+    await pagina.getByText("Contando o T2 E3.").waitFor();
+    await c.contando(/^T2 E3: 9 min de /);
+    assert.equal(await pagina.locator("#ficha").evaluate((ficha) => ficha.scrollTop), rolado, "a tela volta ao que era");
+    assert.equal(await botao("Ver os episódios").getAttribute("aria-expanded"), "false");
+    assert.deepEqual(await pagina.evaluate(() => window.chamadas), [], "o ajudante segue na mesma vez, sem ser chamado de novo");
+    const { avisos } = await ajudante.olhar(em, 10, 60, NA_NETFLIX);
+    assert.deepEqual(avisos.map((a) => a.titulo), ["Dark T2 E3 visto"]);
+    await voltarDepoisDe(pagina, 0);
+    await c.contando(/^T2 E4: /);
+    await pagina.getByText("Você viu 1 de ").waitFor();
+  }));
+
   test("o ajudante que se perdeu no meio da série deixa a pergunta só dos episódios que ele não marcou", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     await porNaLista(c, "Dark");

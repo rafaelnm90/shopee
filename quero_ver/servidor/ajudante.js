@@ -123,9 +123,10 @@ export const desligar = (banco, { desde }) => banco.prepare("DELETE FROM ajudant
 /**
  * O que ela foi ver na TV, no lugar do que estivesse guardado: {em, t, servicos: [{s, nome}], partes: [{temporada, episodio,
  * ms}], abrir}, uma parte só no filme e uma para cada episódio na série. O `abrir` é o endereço do título no streaming, para a
- * TV o abrir. Sem o título, ela desistiu do que tem o `id`. Devolve false para o pedido torto.
+ * TV o abrir. Com o `trocar`, no lugar do `em`, as partes são o que passa de verdade na série que já está na TV. Sem o título,
+ * ela desistiu do que tem o `id`. Devolve false para o pedido torto.
  */
-export async function foiVerNaTv(gaveta, { em, t, id, servicos, partes, abrir }, agora = Date.now()) {
+export async function foiVerNaTv(banco, gaveta, { em, t, id, servicos, partes, abrir, trocar }, agora = Date.now()) {
   if (t === null) {
     await parar(gaveta, agora, id);
     return true;
@@ -133,9 +134,14 @@ export async function foiVerNaTv(gaveta, { em, t, id, servicos, partes, abrir },
   const certas = (Array.isArray(partes) ? partes : []).slice(0, MAIS_SEGUIDOS).map((p) => ({ ...(p?.episodio && { temporada: p.temporada, episodio: p.episodio }), ms: p?.ms }));
   const certa = (p) => Object.values(p).every((n) => inteiro(n) !== null) && p.ms >= UM_MINUTO;
   const conferido = tituloConferido(t);
-  if (!conferido || !Number.isInteger(em) || !certas.length || !certas.every(certa)) return false;
+  if (!conferido || !(trocar || Number.isInteger(em)) || !certas.length || !certas.every(certa)) return false;
+  const antes = await lerJson(gaveta, "vendo");
+  if (trocar) {
+    if (antes && !antes.fim && antes.t.id === conferido.id) await trocarPartes(banco, gaveta, antes, certas, agora);
+    return true;
+  }
   const lugares = (Array.isArray(servicos) ? servicos : []).slice(0, 12).map((s) => ({ s: texto(s?.s, 60), nome: texto(s?.nome, 60) })).filter((s) => s.s && s.nome);
-  const vendo = comecar(await lerJson(gaveta, "vendo"), { em, t: conferido, servicos: lugares, partes: certas }, agora);
+  const vendo = comecar(antes, { em, t: conferido, servicos: lugares, partes: certas }, agora);
   if (/^https:\/\/\S{1,500}$/.test(abrir)) vendo.abrir = abrir;
   await gaveta.guardar("vendo", JSON.stringify(vendo));
   return true;
@@ -145,6 +151,18 @@ export async function foiVerNaTv(gaveta, { em, t, id, servicos, partes, abrir },
 function comecar(antes, { em, t, servicos, partes }, agora) {
   const noMeio = antes && !antes.marcada && antes.t.id === t.id && mesmoEpisodio(antes.partes[antes.parte], partes[0]) && agora - antes.desde < VOLTA_AO_MEIO;
   return { em, desde: agora, t, servicos, partes, parte: 0, visto: noMeio ? antes.visto : 0, marcada: false };
+}
+
+/**
+ * A maioria das TVs não diz o episódio, e o app imagina que é o seguinte da pessoa. Ela diz que é outro: o tempo que passou é
+ * deste, e o imaginado, se já estava marcado, volta a não visto.
+ */
+async function trocarPartes(banco, gaveta, vendo, partes, agora) {
+  if (vendo.marcada) {
+    const marcas = (await lerJson(gaveta, "marcas")) || [];
+    await desmarcar(banco, gaveta, marcas, marcas.findLast((m) => m.id === `titulos/${vendo.t.id}` && mesmoEpisodio(m.episodio, vendo.partes[vendo.parte])), agora);
+  }
+  await gaveta.guardar("vendo", JSON.stringify({ ...vendo, partes, parte: 0, marcada: false }));
 }
 
 /** Ela não está mais vendo: o ajudante para na próxima olhada, e ninguém pergunta nada depois. Com o `id`, só se for ele o que está na TV. */
@@ -379,15 +397,20 @@ async function marcar(banco, gaveta, t, parte, agora) {
   };
 }
 
-/** A pessoa não viu o que o ajudante marcou: volta como estava, e ele para de contar aquilo. */
-async function desfazer(banco, gaveta, n, agora) {
-  const marcas = (await lerJson(gaveta, "marcas")) || [];
-  const marca = marcas.find((m) => m.n === n);
-  if (!marca) return;
+/** Tira uma das `marcas` do ajudante, e o título volta como estava. Devolve false se ela já não existe. */
+async function desmarcar(banco, gaveta, marcas, marca, agora) {
+  if (!marca) return false;
   await gaveta.guardar("marcas", JSON.stringify(marcas.filter((m) => m !== marca)));
   const t = await lerItem(banco, marca.id);
   if (t) await guardarItem(banco, marca.id, marca.entrou ? null : marca.episodio ? comEpisodios(t, [marca.episodio], false, agora) : { ...t, estado: "quero", vistoEm: null }, agora);
-  await parar(gaveta, agora, marca.id.slice("titulos/".length));
+  return true;
+}
+
+/** A pessoa não viu o que o ajudante marcou: ele desmarca e para de contar aquilo. */
+async function desfazer(banco, gaveta, n, agora) {
+  const marcas = (await lerJson(gaveta, "marcas")) || [];
+  const marca = marcas.find((m) => m.n === n);
+  if (await desmarcar(banco, gaveta, marcas, marca, agora)) await parar(gaveta, agora, marca.id.slice("titulos/".length));
 }
 
 /** O toque num botão dos avisos que o ajudante mostra. */

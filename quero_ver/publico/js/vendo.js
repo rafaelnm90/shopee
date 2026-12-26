@@ -5,7 +5,7 @@
  * ele (ajudante.js), e o app só pergunta pelo que ele perdeu.
  */
 
-import { acompanharNaTv, comoVaiOToque, conferirAjudante, naTvAgora, ondeNaTv, pararNaTv, temAjudante } from "./ajudante.js";
+import { acompanharNaTv, comoVaiOToque, conferirAjudante, naTvAgora, ondeNaTv, pararNaTv, temAjudante, trocarNaTv } from "./ajudante.js";
 import { avisarNoFim, avisosAgora, cancelarAvisos, ligarAvisos } from "./avisos.js";
 import { MAIS_SEGUIDOS, PARTE_VISTA, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
 import { ondeDeGraca } from "./filtros.js";
@@ -32,9 +32,9 @@ function lerDoCelular() {
 }
 
 /**
- * {t, em, partes, feitas, soNoAviso, comAjudante}: o título, a hora do toque, as partes na ordem ({de, ate}, e na série também o
- * episódio de cada uma), quantas já têm resposta, se quem pergunta pelas outras é só o aviso do celular e se o ajudante está
- * olhando a TV.
+ * {t, em, partes, deGraca, feitas, soNoAviso, comAjudante}: o título, a hora do toque, as partes na ordem ({de, ate}, e na série
+ * também o episódio de cada uma), se há intervalos no meio, quantas já têm resposta, se quem pergunta pelas outras é só o aviso
+ * do celular e se o ajudante está olhando a TV.
  */
 let vendo = lerDoCelular();
 
@@ -77,7 +77,7 @@ export function foiVer(titulo, { deGraca = false, agora = Date.now() } = {}) {
   const daVez = vendo?.partes[vendo.feitas];
   // Quem parou no meio e abriu o mesmo de novo segue contando do primeiro toque.
   if (vendo?.t.id === t.id && mesmoEpisodio(daVez, proximo) && !deuOTempo(daVez, agora)) return;
-  guardar({ t, em: agora, partes: partesDe(t, proximo, agora, deGraca), feitas: 0 });
+  guardar({ t, em: agora, partes: partesDe(t, proximo, agora, deGraca), deGraca, feitas: 0 });
   avisarNoFim(vendo);
 }
 
@@ -85,11 +85,28 @@ export function foiVer(titulo, { deGraca = false, agora = Date.now() } = {}) {
 export function foiVerNaTv(titulo, agora = Date.now()) {
   if (!temAjudante()) return foiVer(titulo, { agora });
   const t = naLista(titulo) || titulo;
-  const deGraca = ondeDeGraca(t).map((s) => s.s);
+  const osDeGraca = ondeDeGraca(t).map((s) => s.s);
   const lugares = ondeNaTv(t);
-  guardar({ t, em: agora, partes: partesDe(t, andamento(t).proximo, agora, lugares.length > 0 && lugares.every(({ s }) => deGraca.includes(s))), feitas: 0, comAjudante: true });
+  const deGraca = lugares.length > 0 && lugares.every(({ s }) => osDeGraca.includes(s));
+  guardar({ t, em: agora, partes: partesDe(t, andamento(t).proximo, agora, deGraca), deGraca, feitas: 0, comAjudante: true });
   avisarNoFim(vendo);
   acompanharNaTv(vendo);
+}
+
+/**
+ * O app imagina que a pessoa vê o episódio seguinte dela, e ela diz que é outro: a conta passa a ser dele e dos que vêm depois,
+ * com o tempo que já passou.
+ */
+export function trocarEpisodio(titulo, episodio, agora = Date.now()) {
+  const t = naLista(titulo) || titulo;
+  const daqui = vendo && oTitulo().id === t.id ? vendo : null;
+  const partes = partesDe(t, episodio, vendoEste(t, agora)?.de ?? agora, daqui?.deGraca);
+  if (naTvAgora()?.id === t.id || daqui?.comAjudante) trocarNaTv(t, partes);
+  if (daqui) {
+    guardar({ ...daqui, partes, feitas: 0, soNoAviso: false });
+    avisarNoFim(vendo);
+  }
+  conferirNaTv();
 }
 
 /** Não há mais o que perguntar, nem aqui, nem no aviso do celular, nem pelo ajudante. */
@@ -138,8 +155,8 @@ export function paraPerguntar(agora = Date.now()) {
     if (situacao === "acabou") guardar(null);
     if (situacao !== "perdeu") return null;
     // O ajudante que se perdeu no meio já marcou os primeiros: a pergunta é dos outros.
-    const jaMarcados = vendo.partes.filter((p) => p.episodio && quemViu(t)(p)).length;
-    if (jaMarcados > vendo.feitas && jaMarcados < vendo.partes.length) guardar({ ...vendo, feitas: jaMarcados });
+    const jaMarcados = vendo.partes.findIndex((p) => !p.episodio || !quemViu(t)(p));
+    if (jaMarcados > vendo.feitas) guardar({ ...vendo, feitas: jaMarcados });
   }
   const abertas = vendo.partes.slice(vendo.feitas);
   if (agora - vendo.em > VALIDADE || (abertas[0].episodio ? quemViu(t)(abertas[0]) : t.estado === "visto")) {

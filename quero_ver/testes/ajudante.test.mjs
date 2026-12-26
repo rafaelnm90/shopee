@@ -217,6 +217,32 @@ test("na série, marca cada episódio na hora dele, e a que acaba vai para Já v
   assert.deepEqual([estado, vistos], ["visto", { 1: "1-2", 2: "1" }]);
 });
 
+test("a pessoa diz que o episódio é outro: o tempo que já passou é dele, e o imaginado, se já estava marcado, sai", async () => {
+  const eOutro = (minuto, ...quais) => (relogio(minuto), dono("PUT", "vendo", { trocar: true, t: DARK, partes: episodios(...quais) }));
+  await porNaLista(DARK);
+  await foiVer(DARK, { partes: episodios([1, 1], [1, 2]) });
+  await acompanhar(0, 10, NA_NETFLIX, { sessao: 0 });
+  await eOutro(10, [1, 2], [2, 1]);
+  const { ligados, ...agora } = await dono("GET", `ajudante?em=${OITO}`);
+  assert.deepEqual([agora.situacao, agora.naTv.episodio, agora.naTv.texto], ["vendo", "T1 E2", "10 min de 50 min. Marco sozinho daqui a 30 min."]);
+  assert.deepEqual((await acompanhar(11, 41, NA_NETFLIX)).avisos, [[40, "Dark T1 E2 visto"]]);
+
+  // O aviso do que ele marcou é que faz a pessoa ver que era outro.
+  const desfazer = `desfazer-${OITO + 40 * UM_MINUTO}`;
+  await eOutro(42, [2, 1]);
+  assert.equal(andamento(await daLista(DARK)).vistos, 0);
+  assert.deepEqual((await olhar(43, NA_NETFLIX)).avisos.map((a) => a.titulo), ["Dark T2 E1 visto"]);
+  await ajudante("tocou", { acao: desfazer });
+  assert.deepEqual((await daLista(DARK)).vistos, { 2: "1" }, "o Desfazer do que já saiu não mexe em mais nada");
+
+  // Só troca o que está mesmo na TV.
+  await eOutro(44, [1, 1]);
+  assert.equal((await olhar(45, NA_NETFLIX)).fixo, null, "a série já tinha acabado de contar");
+  await foiVer(DUNA, { em: 50 });
+  await eOutro(51, [1, 1]);
+  assert.equal((await olhar(52, NA_HBO)).fixo.titulo, "Duna na TV");
+});
+
 test("o Desfazer devolve o título como estava e o ajudante para de contar aquilo; o Parar também", async () => {
   await porNaLista(DUNA, DARK);
   await foiVer(DARK, { partes: episodios([1, 1], [1, 2]) });

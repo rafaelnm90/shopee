@@ -5,6 +5,7 @@
  */
 
 import { avisar, h } from "./base.js";
+import { sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { estado, mudou } from "./nucleo.js";
 import { dadosDoServico, quemAbre, semRepetir } from "./servicos.js";
@@ -116,12 +117,21 @@ export function ondeNaTv(t) {
   return semRepetir(lugares.map((s) => dadosDoServico(quemAbre(s), s.nome)).map(({ id, nome }) => ({ s: id, nome })));
 }
 
-/** A pessoa foi ver na TV o título `t`; as `partes` são as do vendo.js. O ajudante de outro celular fica sabendo na próxima olhada dele. */
+/** O título e o tempo de cada parte, como o servidor os recebe. As `partes` são as do vendo.js. */
+const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, de, ate }) => ({ temporada, episodio, ms: ate - de })) });
+
+/** A pessoa foi ver na TV o título `t`. O ajudante de outro celular fica sabendo na próxima olhada dele. */
 export async function acompanharNaTv({ t, em, partes }) {
   agora = { id: t.id, titulo: t.titulo, episodio: "", texto: "Chamando o ajudante…" };
-  contar({ em, t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, de, ate }) => ({ temporada, episodio, ms: ate - de })) });
+  contar({ em, ...oQueVai(t, partes) });
   if (sei.daqui) chamar("acompanhar", { em });
   await conferirAjudante(em);
+}
+
+/** O que passa na TV é outro episódio de `t`: o primeiro das `partes`, e depois dele os outros. */
+export function trocarNaTv(t, partes) {
+  if (agora?.id === t.id) agora = { ...agora, episodio: sigla(t, partes[0]) };
+  contar({ trocar: true, ...oQueVai(t, partes) });
 }
 
 /** Ela não vai mais ver o título `id`: o ajudante para na próxima olhada, se é isso que está na TV. */

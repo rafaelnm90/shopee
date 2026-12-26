@@ -117,7 +117,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (!procurandoPagina(t) && (lista.length ? lista : pagos).some((s) => caminhoNoServico(s, t.titulo)?.como === "inicio"))
       partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
     if (lista.length && pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
-    const tv = naTv(t);
+    const tv = naTv(t, episodios.escolherOutro);
     partes.push(tv, tv?.matches(".botao") && h("p", { class: "apoio" }, depoisDaTv()));
 
     if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));

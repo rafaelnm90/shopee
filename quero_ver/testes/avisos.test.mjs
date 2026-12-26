@@ -384,6 +384,28 @@ describe("no celular", { concurrency: 3 }, () => {
     await c.telaVazia();
   }));
 
+  test("sem o ajudante, quem está vendo outro episódio também diz qual, e é por ele que o celular pergunta, na mesma hora", () => comAvisos(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Dark");
+    await botao("Ligar os avisos").click();
+    await pagina.getByText("Avisos ligados neste celular.").waitFor();
+    const comeco = Date.now();
+    await elo(/^Dark,/).click();
+    await botao("Vou ver na TV").click();
+    await marcados(casa, 1);
+    await voltarDepoisDe(pagina, 20);
+    await botao("É outro episódio").click();
+    await pagina.getByRole("combobox", { name: "Temporada" }).selectOption({ label: "Temporada 3" });
+    await botao(/^T3 E2,/).click();
+    await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu o T3 E2 até o fim\. /).waitFor();
+    await marcados(casa, 2);
+    await casa.mundo.relogio(comeco + 53 * UM_MINUTO);
+    assert.deepEqual(await c.naTela(), ["Viu Dark T3 E2 até o fim?"], "os 20 minutos que já tinham passado são dele");
+    await c.tocar("vi");
+    await pagina.getByText("Dark: T3 E2 visto.").waitFor();
+  }));
+
   test("nos ajustes: o aviso de teste, desligar e ligar de novo; e quem sai do app deixa de receber", () => comAvisos(async (c, casa) => {
     const { pagina, botao, elo } = c;
     await primeiraVez(c);

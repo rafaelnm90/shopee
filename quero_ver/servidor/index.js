@@ -403,7 +403,7 @@ async function atender(pedido, ambiente, aplicativo) {
       await desligar(banco, await corpoDo(pedido));
       return responder({ ok: true });
     case "PUT /api/vendo":
-      if (!(await foiVerNaTv(segredos(banco), await corpoDo(pedido)))) throw new Recusa(400, "pedido");
+      if (!(await foiVerNaTv(banco, segredos(banco), await corpoDo(pedido)))) throw new Recusa(400, "pedido");
       return responder({ ok: true });
     case "POST /api/senha": {
       // Senha nova tira o passe dos outros aparelhos: é o jeito de fechar a porta de um celular perdido.

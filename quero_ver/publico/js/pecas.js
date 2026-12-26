@@ -470,11 +470,15 @@ export function contando(t) {
 
 /**
  * Quem vê na TV não passa pelo Abrir: diz aqui, e o tempo conta do mesmo jeito. Contando, por aqui ou pelo Abrir, no lugar do
- * botão fica como vai. Null é que não há o que marcar depois.
+ * botão fica como vai, com o `eOutro`, na série, para a pessoa dizer que o episódio não é aquele. Null é que não há o que
+ * marcar depois.
  */
-export function naTv(t) {
+export function naTv(t, eOutro) {
   const frase = contando(t);
-  if (frase) return h("div", { class: "contando", role: "status" }, h("p", null, frase), h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, "Cancelar"));
+  if (frase) return h("div", { class: "contando" },
+    h("p", { role: "status" }, frase),
+    h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, "Cancelar"),
+    eOutro && t.porTemporada && h("button", { type: "button", class: "botao", onclick: eOutro }, "É outro episódio"));
   if (!temOQueVer(t) || t.estreia > hoje()) return null;
   return h("button", { type: "button", class: "botao", onclick: async () => {
     if (!temAjudante() && podeOferecerAvisos()) await ligarAvisos();
