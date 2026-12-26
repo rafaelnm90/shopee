@@ -1,6 +1,7 @@
 /**
  * Os avisos no celular, por este lado: ligar, desligar e contar ao servidor o que a pessoa foi ver, para ele perguntar na hora
- * em que acaba (servidor/avisos.js). Quem mostra o aviso e recebe o toque nele é o sw.js, mesmo com o app fechado.
+ * em que acaba (servidor/avisos.js). Os dos episódios novos ele manda sozinho a cada celular que ligou os avisos. Quem mostra
+ * o aviso e recebe o toque nele é o sw.js, mesmo com o app fechado.
  */
 
 import { avisar, esperar } from "./base.js";
@@ -42,6 +43,14 @@ async function inscrever() {
 
 const desinscrever = async () => (await (await registro()).pushManager.getSubscription())?.unsubscribe();
 
+/** Conta ao servidor se este celular quer os avisos dos episódios novos. */
+const querEpisodiosNovos = async (quer) => pedirAoServidor("PUT", "avisos/celular", { corpo: { inscricao: await inscrever(), quer } });
+
+/** A cada abertura do app, porque o navegador troca a inscrição sem contar a ninguém. */
+export async function lembrarDesteCelular() {
+  if (avisosAgora() === "ligados") await querEpisodiosNovos(true);
+}
+
 /** Pede a permissão do celular e se inscreve. Só no toque de um botão. */
 export async function ligarAvisos() {
   if ((await Notification.requestPermission()) !== "granted") {
@@ -51,7 +60,7 @@ export async function ligarAvisos() {
   try {
     // Uma que deixou de funcionar também se conserta desligando e ligando: cada ligar começa outra.
     await desinscrever();
-    await inscrever();
+    await querEpisodiosNovos(true);
   } catch {
     return avisar("O celular não conseguiu ligar os avisos. Confira a internet e tente de novo.");
   }
@@ -65,6 +74,7 @@ export async function desligarAvisos() {
   decidir("nao");
   if (!estavam) return;
   await contar(null);
+  await querEpisodiosNovos(false).catch(() => {});
   await desinscrever();
 }
 

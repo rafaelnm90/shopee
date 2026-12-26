@@ -1,6 +1,6 @@
 /**
- * O servidor do Quero Ver, um Worker da Cloudflare. Faz seis coisas, todas em /api (o resto do endereço são os arquivos do
- * app, que o arquivos.js entrega):
+ * O servidor do Quero Ver, um Worker da Cloudflare. Faz sete coisas, quase todas em /api (o resto do endereço são os arquivos
+ * do app, que o arquivos.js entrega):
  *
  * - guarda a lista na internet, para ela voltar inteira num celular novo ou resetado (POST /api/trocar);
  * - confere quem entra: o app tem um dono só, que cria a senha na primeira vez (/api/comecar, /api/entrar, /api/senha), e,
@@ -9,14 +9,16 @@
  * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e onde ele está de graça (GET /api/links/...,
  *   PUT /api/links/chave);
  * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
- * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js).
+ * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js);
+ * - confere todo dia as séries que esperam episódio, e avisa quando sai (episodios_novos.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
  */
 
 import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, sair, tocou } from "./ajudante.js";
 import { entregar } from "./arquivos.js";
-import { TABELAS_DOS_AVISOS, chaveDosAvisos, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
+import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
+import { conferirEpisodios } from "./episodios_novos.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
@@ -58,11 +60,12 @@ const TABELAS = [
   ...TABELAS_DO_AJUDANTE,
 ];
 
-/** O erro que o app sabe explicar: o número do HTTP e uma palavra. Em `veio`, o número que o serviço de fora respondeu. */
+/** O erro que o app sabe explicar: o número do HTTP e uma palavra, o `motivo`. Em `veio`, o número que o serviço de fora respondeu. */
 class Recusa extends Error {
-  constructor(status, erro, veio) {
-    super(erro);
+  constructor(status, motivo, veio) {
+    super(motivo);
     this.status = status;
+    this.motivo = motivo;
     this.veio = veio;
   }
 }
@@ -189,16 +192,22 @@ function perguntarAoTmdb(ambiente, chave, caminho, params = new URLSearchParams(
   });
 }
 
-async function tmdb(url, ambiente) {
-  const caminho = url.pathname.slice("/api/tmdb/".length);
-  if (!PERGUNTAS.test(caminho)) throw new Recusa(404, "sumiu");
+/** A pergunta ao TMDB com a chave guardada, e a resposta dele quando é uma que serve. */
+async function comAChaveDele(ambiente, caminho, params) {
   const chave = await segredos(ambiente.BANCO).ler("tmdb");
   if (!chave) throw new Recusa(424, "chave");
-  const resposta = await perguntarAoTmdb(ambiente, chave, caminho, url.searchParams);
+  const resposta = await perguntarAoTmdb(ambiente, chave, caminho, params);
   if (resposta.status === 401) throw new Recusa(424, "chave");
   if (resposta.status === 404) throw new Recusa(404, "sumiu");
   if (resposta.status === 429) throw new Recusa(429, "devagar");
   if (!resposta.ok) throw new Recusa(502, "fora");
+  return resposta;
+}
+
+async function tmdb(url, ambiente) {
+  const caminho = url.pathname.slice("/api/tmdb/".length);
+  if (!PERGUNTAS.test(caminho)) throw new Recusa(404, "sumiu");
+  const resposta = await comAChaveDele(ambiente, caminho, url.searchParams);
   // O próprio celular guarda a resposta: voltar à mesma tela é na hora e não pergunta de novo.
   const validade = caminho.startsWith("watch/providers/") ? 86_400 : 3_600;
   return new Response(resposta.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": `private, max-age=${validade}` } });
@@ -291,7 +300,7 @@ async function links(titulo, falta, ambiente) {
     const pausa = await lerJson(gaveta, "links-pausa");
     if (pausa?.ate > agora) throw new Recusa(pausa.porque === "cota" ? 429 : 424, pausa.porque);
     const opcoes = (await perguntarPelosLinks(ambiente, chave, titulo).catch(async (erro) => {
-      if (erro instanceof Recusa && erro.message !== "fora") await gaveta.guardar("links-pausa", JSON.stringify({ porque: erro.message, ate: agora + PAUSA_DOS_LINKS }));
+      if (erro instanceof Recusa && erro.motivo !== "fora") await gaveta.guardar("links-pausa", JSON.stringify({ porque: erro.motivo, ate: agora + PAUSA_DOS_LINKS }));
       throw erro;
     })) || [];
     await banco.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em").bind(titulo, JSON.stringify(opcoes), agora).run();
@@ -308,7 +317,7 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   // O Poderoso Chefão serve de prova: se nem ele a API conhece, os endereços dela mudaram, e a chave não adiantaria nada. A
   // chave certa com as perguntas do mês acabadas também vale.
   const prova = await perguntarPelosLinks(ambiente, chave, "movie/238").catch((erro) => {
-    if (erro.message !== "cota") throw erro.message === "chave" ? new Recusa(422, "chave") : erro;
+    if (erro.motivo !== "cota") throw erro.motivo === "chave" ? new Recusa(422, "chave") : erro;
     parados = "cota";
     return [];
   });
@@ -371,6 +380,9 @@ async function atender(pedido, ambiente, aplicativo) {
     case "PUT /api/avisos":
       if (!(await marcarAvisos(banco, await corpoDo(pedido)))) throw new Recusa(400, "pedido");
       return responder({ ok: true });
+    case "PUT /api/avisos/celular":
+      if (!(await lembrarCelular(banco, await corpoDo(pedido)))) throw new Recusa(400, "pedido");
+      return responder({ ok: true });
     case "POST /api/avisos/resposta":
       await responderAviso(banco, await corpoDo(pedido));
       return responder({ ok: true });
@@ -398,7 +410,7 @@ async function atender(pedido, ambiente, aplicativo) {
       senhaDo(nova);
       await conferirSenha(banco, atual);
       await segredos(banco).guardar("senha", await senhaNova(nova));
-      await banco.batch(["passes", "avisos", "ajudantes"].map((tabela) => banco.prepare(`DELETE FROM ${tabela}`)));
+      await banco.batch(["passes", "avisos", "celulares", "ajudantes"].map((tabela) => banco.prepare(`DELETE FROM ${tabela}`)));
       return comPasse(banco);
     }
     case "POST /api/sair":
@@ -418,14 +430,17 @@ export const montar = (arquivos, aplicativo = null) => ({
     try {
       return await atender(pedido, ambiente, aplicativo);
     } catch (erro) {
-      if (erro instanceof Recusa) return responder({ erro: erro.message, veio: erro.veio }, erro.status);
+      if (erro instanceof Recusa) return responder({ erro: erro.motivo, veio: erro.veio }, erro.status);
       console.error("erro no servidor:", erro?.message);
       return responder({ erro: "fora" }, 500);
     }
   },
   /** O relógio, que bate a cada minuto (wrangler.jsonc). */
-  async scheduled({ scheduledTime }, { BANCO: banco }) {
+  async scheduled({ scheduledTime }, ambiente) {
+    const { BANCO: banco } = ambiente;
+    const gaveta = segredos(banco);
     await prepararBanco(banco);
-    await mandarAvisos(banco, segredos(banco), scheduledTime);
+    await mandarAvisos(banco, gaveta, scheduledTime);
+    await conferirEpisodios(banco, gaveta, async (caminho, params) => (await comAChaveDele(ambiente, caminho, new URLSearchParams(params))).json(), scheduledTime);
   },
 });

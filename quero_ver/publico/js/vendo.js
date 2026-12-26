@@ -155,7 +155,8 @@ export function paraPerguntar(agora = Date.now()) {
  * que viu, {t, episodios}, ou null.
  */
 export function respondeuNoAviso({ acao, em, desde, feitas }) {
-  if (vendo?.em !== em) return null;
+  // O aviso pode ser de antes, ou de episódio novo, que não é resposta a nada que ela foi ver.
+  if (!vendo || vendo.em !== em) return null;
   if (acao === "vi") {
     const visto = { t: oTitulo(), episodios: vendo.partes.slice(desde, feitas).filter((p) => p.episodio) };
     // Quem vê vários seguidos é perguntado de novo no fim do próximo, mas só no aviso: aqui, quem parou neste não acha pergunta.

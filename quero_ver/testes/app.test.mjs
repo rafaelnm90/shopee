@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { abrirCasa } from "./casa.mjs";
-import { CHAVE, SENHA, abrirCelular, chromium, irAoStreaming, porNaLista, primeiraVez, voltarDepoisDe } from "./celular.mjs";
+import { CHAVE, SENHA, abrirCelular, chromium, daVez, irAoStreaming, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
 import { CHAVE_DOS_LINKS, haDias } from "./tmdb_de_mentira.mjs";
 
 const UM_DIA = 86_400_000;
@@ -23,14 +23,8 @@ const naCasa = (nome, funcao, opcoesDaCasa) => test(nome, async () => {
   }
 });
 
-/** Espera o painel do episódio da vez, na ficha, dizer isto. */
-const daVez = (pagina, frase) => pagina.waitForFunction((f) => document.querySelector("#ficha .da-vez")?.innerText.replace(/\s+/g, " ").includes(f), frase);
-
 /** O dia de `n` dias atrás como o app o escreve: "25/12". */
 const diaEMes = (n) => haDias(n).split("-").slice(1).reverse().join("/");
-
-/** Espera a mudança chegar ao servidor. */
-const tudoSalvo = (pagina) => pagina.waitForFunction(() => localStorage.getItem("quero-ver:saida") === "[]");
 
 describe("no celular", { concurrency: 4 }, () => {
   for (const tela of [[360, 640], [393, 852], [1280, 800]]) {

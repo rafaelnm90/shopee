@@ -93,6 +93,12 @@ export async function porNaLista({ pagina, botao }, ...nomes) {
   await botao("Limpar a busca").click();
 }
 
+/** Espera o painel do episódio da vez, na ficha, dizer isto. */
+export const daVez = (pagina, frase) => pagina.waitForFunction((f) => document.querySelector("#ficha .da-vez")?.innerText.replace(/\s+/g, " ").includes(f), frase);
+
+/** Espera a mudança chegar ao servidor. */
+export const tudoSalvo = (pagina) => pagina.waitForFunction(() => localStorage.getItem("quero-ver:saida") === "[]");
+
 /** A pessoa toca no Abrir da ficha, vai ao streaming, que aqui é uma janela vazia, e fecha. */
 export async function irAoStreaming({ pagina, contexto, elo }) {
   await contexto.route(/^https:\/\/(www\.netflix\.com|play\.hbomax\.com|pluto\.tv)\//, (rota) => rota.fulfill({ contentType: "text/html", body: "" }));

@@ -131,6 +131,13 @@ function osEpisodios({ seasons = [], last_episode_to_air: ultimo }) {
   return quantos.size ? { porTemporada: [...quantos], segueContando } : {};
 }
 
+/** O que muda numa série de um dia para o outro: os episódios que já saíram, o dia do próximo e se ela acabou. */
+const oQueMuda = (item) => ({
+  ...osEpisodios(item),
+  proximoEm: item.next_episode_to_air?.air_date || null,
+  terminou: ["Ended", "Canceled"].includes(item.status),
+});
+
 /** O que só a série tem. */
 function daSerie(item, generos) {
   return {
@@ -138,9 +145,7 @@ function daSerie(item, generos) {
     duracao: item.episode_run_time?.[0] || item[UM_COMUM]?.runtime || item.last_episode_to_air?.runtime || null,
     temporadas: item.number_of_seasons || null,
     episodios: item.number_of_episodes || null,
-    terminou: ["Ended", "Canceled"].includes(item.status),
-    ...osEpisodios(item),
-    proximoEm: item.next_episode_to_air?.air_date || null,
+    ...oQueMuda(item),
     generos: [...new Set([...generos, ...generosPelasPalavras(item.keywords?.results)])],
   };
 }
@@ -200,7 +205,7 @@ async function perguntarAoWikidata(consulta, sinal) {
   return resposta.json();
 }
 
-export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, pausa = esperar } = {}) {
+export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, pausa = esperar, dia = hoje } = {}) {
   let provedores = null;
 
   async function pedir(caminho, params, sinal) {
@@ -288,11 +293,11 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
    * seguinte, e a data de cada um, na temporada, já diz quais saíram. Vazio é que vale o que ele disse.
    */
   async function pelasDatas({ id, first_air_date: estreia, seasons = [], last_episode_to_air: ultimo, next_episode_to_air: proximo }, sinal) {
-    const jaSaiu = (oQue) => Boolean(oQue?.air_date) && oQue.air_date <= hoje();
+    const jaSaiu = (oQue) => Boolean(oQue?.air_date) && oQue.air_date <= dia();
     const atrasado = proximo ? jaSaiu(proximo) : !ultimo && jaSaiu({ air_date: estreia });
     const temporada = atrasado && (proximo || seasons.findLast((s) => s.season_number && jaSaiu(s)))?.season_number;
     if (!temporada) return {};
-    const { episodes = [] } = await pedir(`tv/${id}/season/${temporada}`, { language: LINGUA }, sinal).catch(() => ({}));
+    const { episodes = [] } = await pedir(`tv/${id}/season/${temporada}`, { language: LINGUA }, sinal);
     const oUltimo = episodes.findLast(jaSaiu);
     return oUltimo ? { last_episode_to_air: { ...oUltimo, season_number: temporada }, next_episode_to_air: episodes.find((e) => e.air_date && !jaSaiu(e)) } : {};
   }
@@ -369,7 +374,8 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         append_to_response: `watch/providers,videos,credits,recommendations,external_ids,${tipo === "filme" ? "release_dates" : `content_ratings,keywords,${UM_COMUM}`}`,
         include_video_language: "pt,en",
       }, sinal);
-      if (tipo === "serie") Object.assign(item, await pelasDatas(item, sinal));
+      // Sem a resposta da temporada, a ficha vale com o que o TMDB disse.
+      if (tipo === "serie") Object.assign(item, await pelasDatas(item, sinal).catch(() => ({})));
       const ficha = fichaDoItem(item, tipo);
       ficha.parecidos = (item.recommendations?.results || [])
         .filter((i) => i.poster_path)
@@ -384,6 +390,13 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         if (original?.overview) Object.assign(ficha, { sinopse: original.overview, sinopseEmIngles: true });
       }
       return ficha;
+    },
+
+    /** Da série, só o que muda de um dia para o outro, e o dia em que saiu o último episódio (`saiuEm`). */
+    async oQueSaiu({ tmdb }) {
+      const item = await pedir(`tv/${tmdb}`, { language: LINGUA });
+      Object.assign(item, await pelasDatas(item));
+      return { ...oQueMuda(item), saiuEm: item.last_episode_to_air?.air_date };
     },
 
     /** Os episódios de uma temporada, na ordem, também os que ainda vão sair: [{nome, minutos, estreia}, ...]. */

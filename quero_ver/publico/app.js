@@ -9,7 +9,7 @@
  */
 
 import { ajudanteFaltou } from "./js/ajudante.js";
-import { aoResponderNoAviso, desligarAvisos, respostasDosAvisos } from "./js/avisos.js";
+import { aoResponderNoAviso, desligarAvisos, lembrarDesteCelular, respostasDosAvisos } from "./js/avisos.js";
 import { ErroDaFonte, avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
@@ -153,8 +153,10 @@ async function perguntar() {
   for (const resposta of await respostasDosAvisos()) {
     const visto = respondeuNoAviso(resposta);
     if (visto) marcarOQueViu(visto);
-    // Quem tocou no próprio aviso veio responder aqui, na ficha do título.
-    if (resposta.acao === "abrir") location.hash = `t-${resposta.id}`;
+    if (resposta.acao !== "abrir") continue;
+    // Quem tocou no próprio aviso veio à ficha do título: responder aqui, ou ver o episódio novo, que o servidor pôs na lista.
+    location.hash = `t-${resposta.id}`;
+    conferirALista();
   }
   sabeAsRespostas = true;
   pergunta.desenhar();
@@ -279,6 +281,7 @@ function iniciarNoCelular() {
   window.addEventListener("online", conferirALista);
   ouvir(() => estado.nuvem?.situacao === "entrar" && !porta.aberta() && abrirPorta());
   abrirPorta().then(() => {
+    lembrarDesteCelular().catch(() => {});
     const nome = nomeCompartilhado(location.search);
     // O celular volta por este endereço quando o toque chama o ajudante e ele não está instalado.
     const semAjudante = new URLSearchParams(location.search).has("ajudante");

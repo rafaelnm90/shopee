@@ -84,18 +84,21 @@ O mesmo código (`publico/`) abre de dois jeitos:
   minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
   qual viu. Com o ajudante, cada um é marcado na hora dele. A série que a TV diz pelo nome é seguida até onde ele for; a que ela
   não diz, só por essas horas, porque ele podia ter dormido com a TV ligada.
-
 - 25/12/2026, com a ficha do Harry Potter: "essa série lançou 2 EP hj, eu assisti tudo e marquei assisti tudo, porém ao
   assistir tudo já desmarcou como visto já e saiu da lista, mas e quando aparecer os episódios novo?" Por isso só vai para Já vi
   a série que acabou. A que ainda pode ter episódio, vista até onde vai pelo Já vi tudo ou um por um, fica na lista, na
   prateleira Esperando episódio novo, com a data do próximo na capa, e volta sozinha para Assistindo no dia em que ele sai.
+  E, nesse dia, o celular avisa a partir das 10h, mesmo com o app fechado.
 
 ## Onde fica cada coisa
 
 - `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB e à API dos links diretos com as chaves,
   que nunca vão ao celular.
 - `servidor/avisos.js`: os avisos no celular. Guarda o que cada aparelho foi ver e a que horas acaba, e o relógio do Worker, que
-  bate a cada minuto, manda a pergunta.
+  bate a cada minuto, manda a pergunta. Sabe também que celulares querem ouvir dos episódios novos.
+- `servidor/episodios_novos.js`: a conferência diária das séries que ainda podem ter episódio, uma a cada batida do relógio, a
+  partir das 10h de Brasília: o que saiu entra na lista, e, se não havia mais nada dela para ver, o celular avisa.
+- `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
 - `servidor/ajudante.js`: o ajudante que olha a TV, pelo lado de quem sabe das coisas: soma o que passou, marca e escreve os
   avisos que ele mostra. O que a TV conta fica guardado no banco (`tv-contou` e `tv-cru`, nos `segredos`), para aprender como
   cada aplicativo dela fala.
@@ -168,8 +171,8 @@ página de cada título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Cr
 Brasil, e onde ele está de graça. O plano grátis dá mil consultas por mês, sem cobrar o que passar, e deixa guardar as
 respostas: por isso o servidor pergunta uma vez por título, só dos que a pessoa quer ver ou abre, e guarda por um mês (na tabela
 `links`), ou até o dia em que um lugar grátis dela sai; a resposta sem a página do streaming procurado, por 4 dias, porque o
-título pode ter chegado lá depois. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de
-102 das 1.769 séries (contados em 25/12/2026).
+título pode ter chegado lá depois. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o
+Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB
@@ -195,7 +198,7 @@ conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na l
 
 - `npm run publicar` manda o servidor com os arquivos dentro. O banco D1 é criado sozinho na primeira vez, e o número dele,
   que o wrangler escreve no `wrangler.jsonc`, não precisa ir para o repositório.
-- O relógio dos avisos (`triggers`, no `wrangler.jsonc`) vai junto. Cada celular liga os avisos uma vez, e quem entrega é o
+- O relógio dos avisos e dos episódios novos (`triggers`, no `wrangler.jsonc`) vai junto. Cada celular liga os avisos uma vez, e quem entrega é o
   serviço do navegador dele (no Chrome, o do Google), que recebe a mensagem cifrada, sem saber do filme. A chave com que o app
   se apresenta a esse serviço nasce sozinha no banco; sem ela, todo celular teria de ligar os avisos de novo.
 - O ajudante vai junto, o de `ajudante/pronto/`, e o app o entrega para baixar. Mudou o `ajudante/`? O `node

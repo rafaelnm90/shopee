@@ -1,7 +1,7 @@
 /** Os ajustes: os streamings da pessoa, o nome na placa, os avisos, a lista guardada na internet, as chaves, a cópia de segurança e os créditos. */
 
 import { abrirAjudante, ajudantes, desligarAjudante, ligarAjudante } from "./ajudante.js";
-import { avisosAgora, desligarAvisos, testarAvisos } from "./avisos.js";
+import { avisosAgora, desligarAvisos, lembrarDesteCelular, testarAvisos } from "./avisos.js";
 import { asHoras, avisar, h, icone, plural, quando } from "./base.js";
 import { MAIOR_PLACA, casarComTmdb, estado, exportar, importar, lista, salvarAjustes } from "./nucleo.js";
 import { temOriginais } from "./originais.js";
@@ -103,10 +103,12 @@ function secaoDosAvisos() {
     corpo.replaceChildren(...({
       desligados: [
         h("p", { class: "apoio" }, "Na hora em que acaba o filme ou o episódio que você foi ver, o celular pergunta se você viu até o fim. O Vi e o Ainda não vêm no próprio aviso."),
+        h("p", { class: "apoio" }, "E, no dia em que sai episódio novo de uma série que você viu até onde vai, ele avisa a partir das 10h."),
         botao("Ligar os avisos", perguntarPeloCelular),
       ],
       ligados: [
         h("p", { class: "apoio" }, "Ligados neste celular: na hora em que acaba o filme ou o episódio que você foi ver, ele pergunta se você viu até o fim."),
+        h("p", { class: "apoio" }, "E, no dia em que sai episódio novo de uma série que você viu até onde vai, ele avisa a partir das 10h."),
         h("div", { class: "botoes" }, botao("Mandar um de teste", testar), botao("Desligar", desligarAvisos)),
         teste,
       ],
@@ -147,7 +149,7 @@ function secaoDoAjudante() {
     const { ligados, versao, daqui } = agora;
     el.hidden = !versao && !ligados.length;
     corpo.replaceChildren(...[
-      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que passou de 80%. Conhece as TVs com Google TV e Android TV, as da LG, as da Samsung e a Fire TV. O que ela mostra fica só no seu Quero Ver."),
+      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que passou de 80%. Por enquanto, conhece as TVs com Google TV e Android TV. O que ela mostra fica só no seu Quero Ver."),
       ...ligados.map((a) => linha(a, a === daqui)),
       daqui && versao > daqui.versao && daqui.versao > 0 && h("div", { class: "avisos" }, h("p", null, "Saiu uma versão nova do ajudante. É só instalar por cima."), baixar("Atualizar o ajudante", "botao forte")),
       !daqui && versao && ligados.length > 0 && h("p", null, "Para pôr o ajudante também neste celular:"),
@@ -230,6 +232,8 @@ function secaoDaNuvem({ aoSair }) {
       evento.preventDefault();
       try {
         await pedirAoServidor("POST", "senha", { corpo: { atual: atual.value, nova: nova.value } });
+        // A senha nova tira os avisos de todos os celulares; os deste continuam.
+        lembrarDesteCelular().catch(() => {});
         atual.value = nova.value = "";
         troca.hidden = true;
         avisar("Senha trocada. Os outros aparelhos vão pedir a nova.");

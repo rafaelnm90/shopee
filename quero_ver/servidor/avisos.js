@@ -1,7 +1,8 @@
 /**
  * Os avisos no celular: quando acaba o filme ou o episódio que a pessoa foi ver, "Viu Duna até o fim?", com o Vi e o Ainda
  * não no próprio aviso (README.md, Decisões do Rafael). O app diz o que ela foi ver e a que horas cada parte acaba, e o
- * relógio do Worker, que bate a cada minuto, manda a pergunta na hora.
+ * relógio do Worker, que bate a cada minuto, manda a pergunta na hora. Os dos episódios novos saem daqui também, para todos os
+ * celulares que ligaram os avisos (episodios_novos.js).
  *
  * Quem leva o aviso até o celular é o serviço de avisos do navegador dele (Web Push). O servidor entrega lá uma mensagem que
  * só aquele aparelho abre (RFC 8291), assinada com a chave do app (VAPID, RFC 8292), que nasce aqui na primeira vez.
@@ -23,6 +24,7 @@ const ESPERA_O_AJUDANTE = 5 * UM_MINUTO;
 export const TABELAS_DOS_AVISOS = [
   "CREATE TABLE IF NOT EXISTS avisos (aparelho TEXT PRIMARY KEY, chaves TEXT NOT NULL, em INTEGER NOT NULL, sessao TEXT NOT NULL, feitas INTEGER NOT NULL, quando INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS avisos_por_hora ON avisos (quando)",
+  "CREATE TABLE IF NOT EXISTS celulares (aparelho TEXT PRIMARY KEY, chaves TEXT NOT NULL)",
 ];
 
 const bytesDe = (texto) => new TextEncoder().encode(texto);
@@ -77,8 +79,8 @@ async function entregar(aparelho, chaves, aviso, app) {
     "content-type": "application/octet-stream",
     ttl: String(VALIDADE / 1000),
     urgency: "high",
-    // O que ainda não chegou ao celular dá lugar ao mais novo.
-    topic: "quero-ver",
+    // O que ainda não chegou ao celular dá lugar ao mais novo do mesmo assunto. O serviço aceita até 32 letras.
+    topic: aviso.tag.slice(0, 32),
   };
   const resposta = await fetch(aparelho, { method: "POST", headers, body: await cifrar(JSON.stringify(aviso), chaves), signal: AbortSignal.timeout(10_000) }).catch(() => null);
   return resposta?.status ?? 0;
@@ -171,6 +173,28 @@ export async function mandarAvisos(banco, gaveta, agora) {
     if (seguinte) await banco.prepare("UPDATE avisos SET quando = ?3 WHERE aparelho = ?1 AND em = ?2").bind(linha.aparelho, linha.em, seguinte.ate).run();
     else await banco.prepare("DELETE FROM avisos WHERE aparelho = ?1 AND em = ?2").bind(linha.aparelho, linha.em).run();
   }
+}
+
+/** Este celular quer os avisos que não dependem do que ele foi ver ou, com `quer` falso, não quer mais. Devolve false para o pedido torto. */
+export async function lembrarCelular(banco, { inscricao, quer }) {
+  const [aparelho, chaves] = inscricaoCerta(inscricao) || [];
+  if (!aparelho) return false;
+  if (quer) await banco.prepare("INSERT INTO celulares (aparelho, chaves) VALUES (?1, ?2) ON CONFLICT (aparelho) DO UPDATE SET chaves = excluded.chaves WHERE chaves <> excluded.chaves").bind(aparelho, JSON.stringify(chaves)).run();
+  else await banco.prepare("DELETE FROM celulares WHERE aparelho = ?1").bind(aparelho).run();
+  return true;
+}
+
+/** Manda um aviso a todos os celulares que os querem. Devolve false se nenhum recebeu e vale tentar de novo. */
+export async function avisarCelulares(banco, gaveta, aviso) {
+  const { results } = await banco.prepare("SELECT aparelho, chaves FROM celulares").all();
+  if (!results.length) return true;
+  const app = JSON.parse(await gaveta.ler("avisos"));
+  const respostas = await Promise.all(results.map(({ aparelho, chaves }) => entregar(aparelho, JSON.parse(chaves), aviso, app)));
+  for (const [i, status] of respostas.entries()) {
+    if (!deuCerto(status)) console.error("aviso não entregue:", status);
+    if (sumiu(status)) await banco.prepare("DELETE FROM celulares WHERE aparelho = ?1").bind(results[i].aparelho).run();
+  }
+  return respostas.some(deuCerto) || respostas.every(sumiu);
 }
 
 /** Um aviso agora, para a pessoa ver que eles chegam. Devolve o número que o serviço de avisos respondeu, ou null no pedido torto. */

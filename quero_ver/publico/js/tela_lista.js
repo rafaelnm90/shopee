@@ -24,9 +24,10 @@ export function criarTelaLista({ aoVerTudo }) {
   topo.el.classList.add("da-casa");
   const naTv = h("p", { class: "novidades", hidden: true });
   const novidades = h("p", { class: "novidades", hidden: true });
+  const paraOsAvisos = h("p");
   /** Uma vez só: depois do sim ou do não, os avisos ficam nos ajustes. */
   const ofertaDosAvisos = h("div", { class: "novidades", hidden: true },
-    h("p", null, "Quer que o celular pergunte se você viu até o fim, na hora em que o filme ou o episódio acaba?"),
+    paraOsAvisos,
     h("div", { class: "botoes" },
       h("button", { type: "button", class: "botao forte", onclick: perguntarPeloCelular }, "Ligar os avisos"),
       h("button", { type: "button", class: "botao", onclick: recusarAvisos }, "Agora não")));
@@ -69,6 +70,13 @@ export function criarTelaLista({ aoVerTudo }) {
     ]), chegaram.length > 3 ? ` e mais ${chegaram.length - 3}` : "");
   }
 
+  /** Com o ajudante, quem sabe se a pessoa viu até o fim é ele; o episódio novo, só o servidor. */
+  function mostrarOferta({ quer, espera }) {
+    const doFim = quer.length && !temAjudante();
+    ofertaDosAvisos.hidden = !(doFim || espera.length) || !podeOferecerAvisos();
+    paraOsAvisos.textContent = `Quer que o celular ${doFim ? "pergunte se você viu até o fim, na hora em que acaba, e " : ""}avise quando sair episódio novo das suas séries?`;
+  }
+
   function vaziaDaVez(todos) {
     if (!estado.pronto) return caixinhasVazias(6, "vagas");
     if (todos.length) return convite("Você já viu tudo da lista", "Hora de pôr mais títulos.", ["Ver os catálogos", "#catalogos"]);
@@ -85,7 +93,7 @@ export function criarTelaLista({ aoVerTudo }) {
     const viu = naParte("visto").sort((a, b) => (b.vistoEm || 0) - (a.vistoEm || 0));
     mostrarNaTv();
     mostrarNovidades(quer);
-    ofertaDosAvisos.hidden = !quer.length || !podeOferecerAvisos() || temAjudante();
+    mostrarOferta({ quer, espera });
     const comecadas = quer.filter((t) => t.vistos && andamento(t).proximo);
     assistindo.el.hidden = !comecadas.length;
     assistindo.mostrar(comecadas, { contagem: `— ${comecadas.length}` });

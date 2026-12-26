@@ -6,7 +6,8 @@ import { montar } from "../servidor/index.js";
 import { aparelhoDeMentira, conferirAssinatura } from "./avisos_de_mentira.mjs";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 import { abrirCasa } from "./casa.mjs";
-import { SENHA, abrirCelular, chromium, irAoStreaming, porNaLista, primeiraVez, voltarDepoisDe } from "./celular.mjs";
+import { SENHA, abrirCelular, chromium, daVez, irAoStreaming, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
+import { haDias } from "./tmdb_de_mentira.mjs";
 
 const UM_MINUTO = 60_000;
 const APP = "https://app.exemplo.invalid";
@@ -213,14 +214,14 @@ describe("no celular", { concurrency: 3 }, () => {
         };
       });
       const mostrados = () => noSw(() => self.mostrados);
-      /** As perguntas que estão na tela. */
-      const naTela = () => noSw(async () => (await registration.getNotifications({ tag: "quero-ver" })).map((a) => a.title));
+      /** Os avisos de um assunto que estão na tela: as perguntas ou, com o id dela na `tag`, os de uma série. */
+      const naTela = (tag = "quero-ver") => noSw(async (tag) => (await registration.getNotifications({ tag })).map((a) => a.title), tag);
       Object.assign(c, {
         avisos: [],
         noSw,
         mostrados,
         naTela,
-        telaVazia: () => expectativa(async () => !(await naTela()).length),
+        telaVazia: (tag) => expectativa(async () => !(await naTela(tag)).length),
         /** Volta quando o aviso já está na tela: olhar para ela no meio disso faz o Chrome descartar o que está chegando. */
         async entregar(aviso) {
           const { length } = await mostrados();
@@ -228,9 +229,9 @@ describe("no celular", { concurrency: 3 }, () => {
           await expectativa(async () => (await mostrados()).length > length);
         },
         /** O toque num botão do aviso que está na tela ou, sem dizer qual, no próprio aviso. Devolve para onde ele levou. */
-        async tocar(acao = "") {
-          const foi = await noSw(async (action) => {
-            const [notification] = await registration.getNotifications({ tag: "quero-ver" });
+        async tocar(acao = "", tag = "quero-ver") {
+          const foi = await noSw(async ([action, tag]) => {
+            const [notification] = await registration.getNotifications({ tag });
             const foi = [];
             clients.openWindow = async (endereco) => void foi.push(endereco);
             WindowClient.prototype.focus = async () => void foi.push("a janela aberta");
@@ -241,9 +242,9 @@ describe("no celular", { concurrency: 3 }, () => {
             dispatchEvent(toque);
             await acabou;
             return foi;
-          }, acao);
+          }, [acao, tag]);
           // O aviso some um instante depois do toque, e levaria junto o seguinte, que toma o lugar dele.
-          await c.telaVazia();
+          await c.telaVazia(tag);
           return foi;
         },
       });
@@ -430,6 +431,94 @@ describe("no celular", { concurrency: 3 }, () => {
     const antes = c.avisos.length;
     await casa.mundo.relogio(comeco + 9999 * UM_MINUTO);
     assert.equal(c.avisos.length, antes, "quem saiu não recebe mais nada");
+  }));
+
+  /** As dez da manhã, daqui a tantos dias. */
+  const asDez = (dias) => Date.parse(`${haDias(-dias)}T10:00:00-03:00`);
+  /** O que o TMDB diz de uma série no ar: os episódios de cada temporada e, da última, quantos já saíram. */
+  const saiu = (porTemporada, quantos) => ({ noAr: { porTemporada, ultimo: [porTemporada.length, quantos], proximo: null } });
+
+  test("no dia em que sai episódio da série que ela viu até onde ia, o celular avisa, e o toque leva a ele", () => comAvisos(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    const id = "serie-900003";
+    await primeiraVez(c);
+    await porNaLista(c, "Estreia da Semana");
+    await elo(/^Estreia da Semana,/).click();
+    await botao("Já vi tudo").click();
+    await daVez(pagina, ". Quando ele sair, ela volta sozinha para Assistindo, no alto da lista.");
+    await botao("Voltar").click();
+    await botao("Ligar os avisos").click();
+    await pagina.getByText("Avisos ligados neste celular.").waitFor();
+    await elo(/^Estreia da Semana,/).click();
+    await daVez(pagina, ". Quando ele sair, o celular avisa e ela volta sozinha para Assistindo, no alto da lista.");
+    await c.fiscalizar("a série que espera episódio, com os avisos ligados");
+    await tudoSalvo(pagina);
+    await pagina.goto("about:blank");
+
+    casa.mundo.mudar[900003] = saiu([8], 3);
+    await casa.mundo.relogio(asDez(1));
+    assert.deepEqual(await c.naTela(id), ["Saiu episódio novo de Estreia da Semana"]);
+    const [endereco] = await c.tocar("", id);
+    await pagina.goto(casa.endereco + endereco);
+    await daVez(pagina, "O próximo é o T1 E3");
+    await botao("Voltar").click();
+    assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
+
+    // Na semana seguinte, com o app aberto noutra tela.
+    await botao("Vi T1 E3 de Estreia da Semana").click();
+    await elo("Sortear").click();
+    await tudoSalvo(pagina);
+    casa.mundo.mudar[900003] = saiu([8], 5);
+    await casa.mundo.relogio(asDez(8));
+    assert.deepEqual(await c.naTela(id), ["Saíram 2 episódios novos de Estreia da Semana"]);
+    assert.deepEqual(await c.tocar("", id), ["a janela aberta"]);
+    await daVez(pagina, "O próximo é o T1 E4");
+  }, { tela: [360, 640] }));
+
+  test("quem troca a senha continua recebendo os avisos de episódio novo; quem os desliga ou sai do app, não", () => comAvisos(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Estreia da Semana", "Dan Da Dan", "The Last of Us", "One Piece: A Série");
+    for (const nome of ["Estreia da Semana", "Dan Da Dan", "The Last of Us", "One Piece: A Série"]) {
+      await elo(new RegExp(`^${nome},`)).click();
+      await botao("Já vi tudo").click();
+      await botao("Voltar").click();
+    }
+    await botao("Ligar os avisos").click();
+    await pagina.getByText("Avisos ligados neste celular.").waitFor();
+    await tudoSalvo(pagina);
+    let dia = 0;
+    /** Os avisos do dia em que sai um episódio da série. */
+    const noDiaDe = async (tmdb, porTemporada, quantos) => {
+      const antes = c.avisos.length;
+      casa.mundo.mudar[tmdb] = saiu(porTemporada, quantos);
+      dia++;
+      for (let i = 0; i < 4; i++) await casa.mundo.relogio(asDez(dia) + i * UM_MINUTO);
+      return c.avisos.slice(antes).filter((a) => a.tag.startsWith("serie-")).map((a) => a.titulo);
+    };
+    const lembrados = (vezes) => expectativa(() => casa.mundo.respondidos.filter((p) => p === "PUT /api/avisos/celular").length === vezes);
+
+    await elo("Ajustes").click();
+    await botao("Trocar a senha").first().click();
+    await pagina.getByLabel("Senha atual").fill(SENHA);
+    await pagina.getByLabel("Senha nova").fill("outra senha");
+    await pagina.getByLabel("Senha nova").press("Enter");
+    await pagina.getByText("Senha trocada.").waitFor();
+    await lembrados(2);
+    assert.deepEqual(await noDiaDe(900003, [8], 3), ["Saiu episódio novo de Estreia da Semana"]);
+    await botao("Desligar").click();
+    await lembrados(3);
+    await botao("Ligar os avisos").waitFor();
+    assert.deepEqual(await noDiaDe(240411, [12, 10, 8], 1), []);
+    await botao("Ligar os avisos").click();
+    await lembrados(4);
+    assert.deepEqual(await noDiaDe(100088, [9, 7, 8], 1), ["Saiu episódio novo de The Last of Us"]);
+    // A cada abertura do app, a inscrição de agora vai ao servidor: o navegador a troca sem contar a ninguém.
+    await pagina.reload();
+    await lembrados(5);
+    await botao("Sair deste celular").click();
+    await pagina.getByLabel("Senha", { exact: true }).waitFor();
+    assert.deepEqual(await noDiaDe(111110, [120, 8], 1), []);
   }));
 
   test("com os avisos bloqueados, o app ensina a liberar e pergunta na volta", () => comAvisos(async (c) => {

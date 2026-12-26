@@ -3,6 +3,7 @@
  * mostra onde está. Só existe para a série de que se sabem os episódios, e isso vem do TMDB.
  */
 
+import { avisosAgora } from "./avisos.js";
 import { avisar, duracao, h, hoje, icone, noDia, plural } from "./base.js";
 import { andamento, daTemporada, mesmoEpisodio, numeroDo, pulados, quemViu, sigla } from "./episodios.js";
 import { marcarEpisodios, naLista, temporadaDe } from "./nucleo.js";
@@ -63,7 +64,7 @@ export function criarEpisodios() {
     const quantos = vistos ? `Você viu ${vistos} de ${total}` : plural(total, "episódio", "episódios");
     if (!proximo) {
       const vem = t.terminou ? "A série acabou."
-        : `${t.proximoEm >= hoje() ? `O próximo sai ${noDia(t.proximoEm)}.` : "Ainda não há data para o próximo."} Quando ele sair, ela volta sozinha para Assistindo, no alto da lista.`;
+        : `${t.proximoEm >= hoje() ? `O próximo sai ${noDia(t.proximoEm)}.` : "Ainda não há data para o próximo."} Quando ele sair, ${avisosAgora() === "ligados" ? "o celular avisa e " : ""}ela volta sozinha para Assistindo, no alto da lista.`;
       return daVez.replaceChildren(h("p", { class: "linha-texto" }, h("strong", null, total === 1 ? "Você viu o episódio que saiu" : `Você viu os ${total} episódios`), h("span", { class: "apoio" }, vem)));
     }
     const sobre = temporadaDe(t, proximo.temporada)?.[proximo.episodio - 1];
