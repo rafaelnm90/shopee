@@ -352,7 +352,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
 55. **O código que o site diz que mandou, e não chega (25/12).** Às 19h58, o Gmail do Motorola tinha 5 e-mails e nenhum depois do login, e
    a busca não achou o campo dela na tela. Agora o robô procura também pelo pedido de busca do Android, toca uma vez no "receber
    novamente" do site e diz há quanto tempo chegou o e-mail mais novo e se o celular sincroniza sozinho. **Regra:** o que não chegou pede
-   a 2ª tentativa pelo próprio site, e o registro diz se a caixa está parada ou só não recebeu aquele.
+   a 2ª tentativa pelo próprio site, e o registro diz se a caixa está parada ou só não recebeu aquele. Às 21h28, com a busca pelo Android, o
+   código foi lido na 1ª vez e o login passou.
+
+56. **O arrasto que virou toque longo (25/12).** Às 21h31, para rolar a lista de cursos de um site, o passo foi o `arrastar`, que segura
+   o dedo na tela enquanto anda. Em cima de uma imagem, o Chrome entendeu um toque longo e abriu o menu dela (baixar, copiar,
+   compartilhar); em cima de um texto, selecionou a página. Nada foi tocado no menu, e as 7 telas saíram iguais. **Regra:** em página de
+   site, rolar é com o `rolar`, que é rápido; o `arrastar` fica para puxar uma barra ou um mapa, a partir de um ponto sem imagem, link
+   nem texto. E a volta que tira várias fotos da mesma tela confere a 2ª antes de seguir.
 
 ## O que deu certo e vale repetir
 
