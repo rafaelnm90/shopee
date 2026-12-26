@@ -182,6 +182,11 @@ def quadro_do_video(xml):
     return list(max(vazios, key=lambda c: c[3] - c[1])) if vazios else None
 
 
+def quadro_fechado(xml):
+    """O player do 2º site, um quadro sem nada dentro na leitura da tela: nem a barra do tempo nem os botões aparecem."""
+    return any(no["id"].endswith(FIM_DO_ID_DO_QUADRO) for no in _nos(xml))
+
+
 def em_tela_cheia(xml):
     """
     O vídeo em tela cheia: a página sem a barra do Chrome, com o botão de sair dela ou deitada. Tocando, os botões do player somem da
@@ -918,6 +923,11 @@ def em_numeros(info):
 
 
 # --- O vídeo ---
+# As teclas que os players de vídeo dos sites costumam aceitar, com o player em foco: 0 e Home, o começo; f, a tela cheia.
+TECLAS_DO_COMECO, TECLA_DA_TELA_CHEIA = ("KEYCODE_0", "KEYCODE_MOVE_HOME"), "KEYCODE_F"
+VOLTAS_PELA_MIDIA = 60      # vezes que a tecla de mídia volta uns segundos, no máximo
+
+
 def tocar_o_video(d, pausa):
     """
     O vídeo tocando, conferido pela sessão de mídia do Chrome: o pausado volta pela tecla de mídia, sem toque na tela; o que ainda não
@@ -940,34 +950,66 @@ def tocar_o_video(d, pausa):
     return False
 
 
+def _no_comeco(d):
+    midia = cursos_robo.midia_do_chrome(d)
+    return bool(midia) and midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR
+
+
+def _ao_comeco_pelas_teclas(d, xml, pausa):
+    """
+    No site do quadro fechado, a barra do tempo não aparece na leitura da tela: a tecla 0, que os players costumam aceitar com o player em
+    foco (o toque que liga o som o põe em foco), e, sem ela, a tecla de mídia que volta uns segundos, até o começo. True com o vídeo lá.
+    """
+    if not quadro_fechado(xml) or cursos_robo.campo_em_foco(xml) is not None:
+        return False
+    for tecla in TECLAS_DO_COMECO:
+        cursos_robo._saida(d, ["input", "keyevent", tecla])
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+        if _no_comeco(d):
+            return True
+    antes = None
+    for _ in range(VOLTAS_PELA_MIDIA):
+        midia = cursos_robo.midia_do_chrome(d)
+        if not midia or antes is not None and midia["posicao"] >= antes:
+            return False
+        if midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR:
+            return True
+        antes = midia["posicao"]
+        cursos_robo._saida(d, ["input", "keyevent", cursos_robo.TECLAS_DA_MIDIA["voltar"]])
+        pausa(1)
+    return False
+
+
 def voltar_ao_comeco(d, pausa):
     """
-    O vídeo que o site retoma de onde parou volta ao começo, pausado, pela ponta esquerda da barra do tempo. True com a sessão de mídia
-    no começo; no site do quadro fechado, a barra não aparece na leitura da tela, e a resposta é False.
+    O vídeo que o site retoma de onde parou volta ao começo, pausado, pela ponta esquerda da barra do tempo ou, no site do quadro fechado,
+    pelas teclas. True com a sessão de mídia no começo.
     """
     if not cursos_robo.pausar_o_que_toca(d, pausa):
         return False
     xml = d.dump_hierarchy()
     barra = next((no["caixa"] for no in _nos(xml) if no["id"].startswith(INICIO_DO_ID_DA_BARRA)), None)
-    if not barra or not _tocar(d, xml, (barra[0] + 1, (barra[1] + barra[3]) // 2)):
+    if not (_tocar(d, xml, (barra[0] + 1, (barra[1] + barra[3]) // 2)) if barra else _ao_comeco_pelas_teclas(d, xml, pausa)):
         return False
     pausa(cursos_robo.PASSO_DA_ESPERA)
     cursos_robo.pausar_o_que_toca(d, pausa)
-    midia = cursos_robo.midia_do_chrome(d)
-    return bool(midia) and midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR
+    return _no_comeco(d)
 
 
 def entrar_na_tela_cheia(d, pausa):
     """
-    Com o vídeo pausado: o botão da tela cheia do player tocado e a tela deitada. "" com a tela cheia conferida; o porquê fixo sem ela,
-    com a tela de volta em pé.
+    Com o vídeo pausado: o botão da tela cheia do player tocado (no quadro fechado, a tecla f) e a tela deitada. "" com a tela cheia
+    conferida; o porquê fixo sem ela, com a tela de volta em pé.
     """
     xml = d.dump_hierarchy()
     botao = _rotulado(_nos(xml), ENTRAR_NA_TELA_CHEIA)
-    if not botao:
+    if botao:
+        if not _tocar(d, xml, cursos_robo._centro(botao["caixa"])):
+            return cursos_robo.BOTAO_FORA_DO_LUGAR
+    elif quadro_fechado(xml) and cursos_robo.campo_em_foco(xml) is None:
+        cursos_robo._saida(d, ["input", "keyevent", TECLA_DA_TELA_CHEIA])
+    else:
         return cursos_robo.SEM_O_BOTAO_DA_TELA_CHEIA
-    if not _tocar(d, xml, cursos_robo._centro(botao["caixa"])):
-        return cursos_robo.BOTAO_FORA_DO_LUGAR
     pausa(cursos_robo.ESPERA_DA_TELA_CHEIA)
     cursos_robo._saida(d, cursos_robo.DEITAR_A_TELA)
     for _ in range(cursos_robo.VEZES_DA_TELA_CHEIA):
@@ -1033,6 +1075,9 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
     if not _guardar_a_pagina_antes(d, numero, indice, aula, pausa, vigiar):
         return False, False, nova.SAIU_NA_LEITURA_DO_TEXTO
     cursos_robo.pausar_o_que_toca(d, pausa)   # a página aberta de novo começa a tocar sozinha
+    if quadro_fechado(d.dump_hierarchy()) and not cursos_robo.midia_do_chrome(d) and tocar_o_video(d, pausa):
+        # Este player começa sozinho e mudo, sem a sessão de mídia: o toque nele liga o som (o celular está mudo) e o põe em foco.
+        cursos_robo.pausar_o_que_toca(d, pausa)
     midia = cursos_robo.midia_do_chrome(d)
     if midia and midia["posicao"] > cursos_robo.COMECO_DO_REINICIAR:
         voltar_ao_comeco(d, pausa)

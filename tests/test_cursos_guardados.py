@@ -249,6 +249,8 @@ class Site:
         self.toques, self.teclas, self.arrastos, self.abertas, self.proibidos = [], [], [], [], []
         self.posicoes = {}
         self.cheia = self.tocando = self.deitada = self.sem_sessao = False
+        # O player do quadro fechado: as teclas que ele aceita com o foco nele, que vem do toque que liga o som.
+        self.aceita, self.som_ligado, self.do_player = {"KEYCODE_0", "KEYCODE_F"}, False, []
         self.recarregada = 0
         self.no_produto, self.em_lista, self.modulos_abertos, self.toques_nos_modulos = False, False, {1}, []
         self.ir(aberta)
@@ -276,6 +278,8 @@ class Site:
         if self.tela is _tela_das_abas:
             return _tela_das_abas(self.aula, self.tem_vizinha(-1), self.tem_vizinha(1), self.posicao, self.descida, chegou,
                                   self.cheia, self.na_aba, self.modulos_da_aba())
+        if self.cheia:
+            return _xml([_no("WebView", (0, 0, 2400, 1080)), _no("View", (0, 0, 2400, 1080), rid="site-player-embed")])
         return _tela_do_quadro(self.aula, self.posicao, self.descida, chegou, self.barra)
 
     def tem_vizinha(self, passo):
@@ -324,6 +328,8 @@ class Site:
             self.cheia = True
         elif no["id"].startswith("plyr-seek"):
             self.posicoes[self.aberta] = 0
+        elif cursos_guardados.quadro_fechado(self.dump_hierarchy()) and 831 <= y <= 1395:
+            self.som_ligado, self.sem_sessao, self.tocando = True, False, True
 
     def swipe_points(self, pontos, tempo=None):
         self.arrastos.append(pontos)
@@ -368,6 +374,15 @@ def site(bm, monkeypatch, tmp_path):
             d.deitada = True
         elif partes == cursos_robo.TRAVAR_EM_PE:
             d.deitada = False
+        elif partes[:2] == ["input", "keyevent"]:
+            d.do_player.append(partes[2])
+            if d.som_ligado and partes[2] in d.aceita:
+                if partes[2] == "KEYCODE_0":
+                    d.posicoes[d.aberta] = 0
+                elif partes[2] == "KEYCODE_F":
+                    d.cheia = True
+                elif partes[2] == cursos_robo.TECLAS_DA_MIDIA["voltar"]:
+                    d.posicoes[d.aberta] = max(0, d.posicao - 10)
         return ""
     monkeypatch.setattr(cursos_robo, "escrever_o_endereco", escrever)
     monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", pausar)
@@ -819,6 +834,31 @@ def test_no_site_do_quadro_a_aula_e_gravada_na_pagina_com_a_duracao_da_lista(sit
     assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
     assert not anotado["cheia"] and anotado["duracao"] == 95 and anotado["quadro"] == [42, 831, 1039, 1395]
     assert anotado["certa"] and d.teclas == [] and d.proibidos == []
+
+
+def test_no_site_do_quadro_o_toque_liga_o_som_e_as_teclas_voltam_o_video_e_abrem_a_tela_cheia(site, paginas, monkeypatch):
+    """O teste de 26/12/2026, 0h20: o vídeo retomado aos 74 s de 95 s foi recusado, porque nada voltava ao começo."""
+    d = _com_a_lista(site, AULAS_DO_QUADRO, _tela_do_quadro, 38)
+    d.posicoes[0], d.sem_sessao = 74, True      # começa sozinho e mudo, sem a sessão de mídia, de onde parou
+    anotado = _gravador(monkeypatch, d)
+    assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
+    assert anotado["posicao"] == 0 and anotado["cheia"] and anotado["deitada"] and anotado["tocou"] and anotado["certa"]
+    assert d.do_player == ["KEYCODE_0", "KEYCODE_F"] and d.toques.count((540, 1113)) == 1 and d.proibidos == []
+
+
+def test_sem_a_tecla_do_player_o_video_volta_pela_tecla_de_midia(site):
+    d = site(AULAS_DO_QUADRO, _tela_do_quadro)
+    d.posicoes[0], d.som_ligado, d.aceita = 35, True, {cursos_robo.TECLAS_DA_MIDIA["voltar"]}
+    assert cursos_guardados.voltar_ao_comeco(d, _nada) and d.posicao == 0
+    assert d.do_player == [*cursos_guardados.TECLAS_DO_COMECO, *[cursos_robo.TECLAS_DA_MIDIA["voltar"]] * 4]
+    # O player que não aceita nada: a resposta é não, sem insistir.
+    d.posicoes[0], d.aceita, d.do_player = 35, set(), []
+    assert not cursos_guardados.voltar_ao_comeco(d, _nada) and len(d.do_player) == 3
+    # Com o cursor num campo (o do comentário), nenhuma tecla: ela seria escrita nele.
+    d.aceita, d.do_player = {"KEYCODE_0"}, []
+    com_cursor = d.dump_hierarchy().replace('class="android.widget.EditText"', 'class="android.widget.EditText" focused="true"')
+    assert cursos_robo.campo_em_foco(com_cursor) is False
+    assert not cursos_guardados._ao_comeco_pelas_teclas(d, com_cursor, _nada) and d.do_player == []
 
 
 def test_a_aula_sem_video_ou_de_outro_nome_nao_vai_ao_gravador(site, paginas, monkeypatch):

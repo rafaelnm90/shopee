@@ -31,6 +31,7 @@ Passos, separados por ponto e vírgula:
                      Gerar só com "0 créditos de IA" na tela (a imagem do modo Imagem, que não gasta)
     xy:X,Y           toca nesse ponto da tela
     toque:X,Y        o mesmo toque, com quatro fotos da tela logo depois dele, num caso (os botões de um player somem em uns 3 s)
+    tecla:0          uma tecla do player de vídeo aberto no Chrome (0, inicio, esquerda ou f), com as mesmas quatro fotos
     voltar, inicio   as teclas do Android
     rolar:baixo      arrasta a tela (rolar:cima)
     arrastar:X1,Y1,X2,Y2  arrasta de um ponto ao outro (mover um texto na tela de edição)
@@ -3294,9 +3295,37 @@ def fotos_do_toque(d):
     return folha
 
 
+def _com_as_fotos(d, frase):
+    """As fotos de logo depois do que acabou de ser feito, num caso; o resultado do passo."""
+    folha = fotos_do_toque(d)
+    pasta = casos_robo.guardar(d, "explorar", "toque", "as telas logo depois do toque", passo="explorar")
+    if not pasta:
+        return False, f"{frase}, sem as fotos guardadas"
+    folha.save(os.path.join(pasta, "toque.jpg"), quality=85)
+    return True, frase
+
+
+# As teclas que os players de vídeo dos sites costumam aceitar com o player em foco: 0 e inicio voltam ao começo, esquerda volta uns
+# segundos e f abre a tela cheia. O player do quadro fechado de um dos cursos não mostra botão nenhum à leitura da tela.
+TECLAS_DO_PLAYER = {"0": "KEYCODE_0", "inicio": "KEYCODE_MOVE_HOME", "esquerda": "KEYCODE_DPAD_LEFT", "f": "KEYCODE_F"}
+
+
+def tecla_no_player(d, argumento):
+    """O passo tecla:0 do explorar: uma das TECLAS_DO_PLAYER e as fotos. Só no Chrome e sem um campo de texto em foco, que a escreveria."""
+    tecla = TECLAS_DO_PLAYER.get(argumento.lower())
+    if not tecla:
+        return False, "tecla pede uma destas: " + ", ".join(TECLAS_DO_PLAYER)
+    if not chrome_na_frente(d):
+        return False, "o Chrome não está na frente"
+    if cursos_robo.campo_em_foco(d.dump_hierarchy()) is not None:
+        return False, "um campo de texto está em foco"
+    cursos_robo._saida(d, ["input", "keyevent", tecla])
+    return _com_as_fotos(d, f"tecla {argumento.lower()} apertada")
+
+
 def separar_passos(texto):
     """Lista de (nome, argumento). Passo desconhecido vira ValueError antes de tocar em qualquer coisa."""
-    conhecidos = {"abrir", "fechar", "tocar", "xy", "toque", "voltar", "inicio", "rolar", "arrastar", "aumentar", "esperar",
+    conhecidos = {"abrir", "fechar", "tocar", "xy", "toque", "tecla", "voltar", "inicio", "rolar", "arrastar", "aumentar", "esperar",
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
@@ -3668,13 +3697,9 @@ def fazer_passo(d, nome, argumento):
             if not ok:
                 return False, resultado
         d.click(x, y)
-        if nome == "toque":
-            folha = fotos_do_toque(d)
-            pasta = casos_robo.guardar(d, "explorar", "toque", "as telas logo depois do toque", passo="explorar")
-            if not pasta:
-                return False, f"tocado em ({x},{y}), sem as fotos guardadas"
-            folha.save(os.path.join(pasta, "toque.jpg"), quality=85)
-        return True, f"tocado em ({x},{y})"
+        return _com_as_fotos(d, f"tocado em ({x},{y})") if nome == "toque" else (True, f"tocado em ({x},{y})")
+    if nome == "tecla":
+        return tecla_no_player(d, argumento)
     if nome in ("voltar", "inicio"):
         d.press("back" if nome == "voltar" else "home")
         return True, "tecla apertada"
@@ -3848,10 +3873,10 @@ PAUSA_DA_ESPERA = 15
 # curso não termina (cursos_robo.CURSO_EM_ANDAMENTO) e até as 3h45 (cursos_robo.na_madrugada): o 1º passo abre o
 # curso ou o Chrome, só estes passos valem, e os que mexem no que está na tela conferem antes que o Chrome está na
 # frente. A Shopee continua sem ser aberta de madrugada, como desde 18/10, e o celular fica mudo enquanto isso.
-PASSOS_DA_MADRUGADA = {"abrir", "entrar", "gravar", "volume", "midia", "caso", "esperar", "tela", "xy", "toque", "tocar",
+PASSOS_DA_MADRUGADA = {"abrir", "entrar", "gravar", "volume", "midia", "caso", "esperar", "tela", "xy", "toque", "tecla", "tocar",
                        "rolar", "arrastar", "aumentar", "voltar", "inicio", "curso"}
 APPS_DA_MADRUGADA = {"curso", "chrome"}
-MEXEM_NA_TELA = {"entrar", "xy", "toque", "tocar", "rolar", "arrastar", "aumentar", "voltar"}
+MEXEM_NA_TELA = {"entrar", "xy", "toque", "tecla", "tocar", "rolar", "arrastar", "aumentar", "voltar"}
 
 
 def recusa_da_madrugada(passos, agora=None):
