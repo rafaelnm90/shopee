@@ -1158,6 +1158,31 @@ def test_a_conferencia_e_a_mesma_dos_rascunhos_do_robo(monkeypatch, do_robo, res
     assert anotados == ((1, anotado) if anotado else (0, None))
 
 
+def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_nao_passa_por_ela(monkeypatch, tmp_path):
+    # 26/12/2026: o recusado dos que o Rafael não postou chega ao Claude com o porquê, e ele decide.
+    import postador_shopee_video as ps
+    pedidos = []
+
+    def confere(video, vistos=None, avisar=True, capa=None):
+        pedidos.append(video["id"])
+        vistos.append("a alça é outra")
+        return False, ps.MOTIVO_OUTRO_PRODUTO + " (1ª vez)"
+
+    async def preparar(_bot, _admin, video, *_resto):
+        if not await CONFERIR_DE_VERDADE(video):
+            return asv.OUTRO_PRODUTO
+        video["de_volta"](video["arquivo"], {"titulo": "Bolsa"})
+        return asv.DE_VOLTA
+    monkeypatch.setattr(ps, "ia_confere_produto", confere)
+    monkeypatch.setattr(asv, "_preparar_e_enviar", preparar)
+    (tmp_path / "cru.mp4").write_text("cru", encoding="utf-8")
+    video = {"chave": "c1", "passos": {"link": "x"}}
+    refazer = lambda: rodar(asv.refazer_este(None, 1, video, str(tmp_path / "cru.mp4"), str(tmp_path / "pronto.mp4")))
+    assert refazer() == (asv.OUTRO_PRODUTO, {"a_ia_viu": "a alça é outra"}) and pedidos == ["volta_c1"]
+    video["passos"]["confere"] = True
+    assert refazer() == (asv.DE_VOLTA, {"titulo": "Bolsa"}) and pedidos == ["volta_c1"]
+
+
 def test_o_logo_por_cima_do_video_so_e_contado_uma_vez_por_video(monkeypatch):
     # 22/12/2026: o vídeo das 18h52 tinha o logo de uma loja o tempo todo; só medindo, para decidir com números.
     curto = '{"titulo": "Copo #copo", "comentario": "Amei", "logo": "%s"}'

@@ -164,6 +164,11 @@ def arquivo_cru(chave):
     return os.path.join(PASTA, f"{chave}_cru.mp4")
 
 
+def folha_da_recusa(chave):
+    """Os quadros do vídeo que a IA disse ser de outro produto: o Claude compara com a foto do anúncio (painel_nao_postados)."""
+    return os.path.join(PASTA, f"{chave}_recusado.jpg")
+
+
 def pegado_em(id_unico):
     """A hora (UTC) em que o Espião pegou o vídeo, pelo id do clone; None no que não veio dele."""
     achado = _DO_CLONE.search(id_unico or "")
