@@ -64,10 +64,12 @@ PENDENTE, RECORRIDA, NAO_VAI, ENCERRADA = "pendente", "recorrida", "nao_vai", "e
 # (com isso os pontos baixam, e a suspensão que dependia deles some). Saiu da lista por ter
 # mais de 30 dias: fora da janela.
 ACEITA, RETIRADA, FORA_DA_JANELA, RECUSADA = "aceita", "retirada", "fora_da_janela", "recusada"
+SUMIU = "sumiu"                         # saiu da lista, e os pontos não caíram: não dá para dizer que o recurso deu certo
 ROTULOS = {PENDENTE: "⏳ não recorrida (lembrando de hora em hora)", RECORRIDA: "✅ recorrida",
            NAO_VAI: "🚫 você escolheu não recorrer", ENCERRADA: "⌛ o prazo do recurso acabou",
            ACEITA: "🎉 recurso aceito", RETIRADA: "🎉 a Shopee tirou a punição (recurso aceito)",
-           FORA_DA_JANELA: "📅 saiu dos últimos 30 dias", RECUSADA: "❌ a Shopee não aceitou o recurso"}
+           FORA_DA_JANELA: "📅 saiu dos últimos 30 dias", RECUSADA: "❌ a Shopee não aceitou o recurso",
+           SUMIU: "🔎 saiu da lista da Shopee, sem o resultado do recurso"}
 # Depois do Já recorri, o robô olha a Saúde do Vídeo de hora em hora até sair o resultado
 # (escolha do Rafael em 24/10, P6), por até estes dias: o Já recorri tocado sem o recurso
 # enviado não deixa o robô olhando para sempre.
@@ -112,7 +114,7 @@ PUNICAO_DE_PRODUTO = "irrelevante"
 # espera o recurso ou teve o recurso aceito: o vídeo pode voltar. Depois de TENTATIVAS_DE_APAGAR
 # tentativas sem apagar, o robô para e pede ao Rafael. Pedido do Rafael: DECISOES.md, Shopee Vídeo.
 SITUACOES_PARA_APAGAR = (RECUSADA, NAO_VAI)
-SITUACOES_QUE_GUARDAM_O_VIDEO = (PENDENTE, RECORRIDA, ACEITA, RETIRADA)
+SITUACOES_QUE_GUARDAM_O_VIDEO = (PENDENTE, RECORRIDA, ACEITA, RETIRADA, SUMIU)
 TENTATIVAS_DE_APAGAR = 3
 CAMINHO_PARA_APAGAR = ("Perfil em Shopee Vídeo → Vídeos → o vídeo com \"Removido por violar as diretrizes da "
                        "comunidade\" → Excluir → Confirmar")
@@ -293,7 +295,7 @@ def aceita_no_app(status_app):
 
 
 def recusada_no_app(status_app):
-    """O recurso que a Shopee não aceitou (o texto exato do app ainda não foi visto: as formas comuns)."""
+    """O recurso que a Shopee não aceitou: "Recusado" (visto em 26/12/2026) ou as outras formas comuns."""
     texto = (status_app or "").casefold()
     return any(palavra in texto for palavra in ("malsucedid", "mal-sucedid", "recusad", "rejeitad", "negad",
                                                 "reprovad", "falhou", "não aceit"))
@@ -332,6 +334,8 @@ def guardar(tipo, data_punicao, status_app, titulo="", postado_em="", rascunho=N
         linha = con.execute("SELECT id, situacao FROM shopee_video_punicoes WHERE chave = ?", (k,)).fetchone()
         if linha:
             ident, situacao = linha
+            if situacao == SUMIU:
+                situacao = PENDENTE         # voltou para a lista
             if situacao == PENDENTE and recorrida_no_app(status_app):
                 situacao = RECORRIDA
             if aceita_no_app(status_app) and situacao not in (RETIRADA, FORA_DA_JANELA):
@@ -468,12 +472,36 @@ def _data(data_punicao):
         return None
 
 
-def retirar_ausentes(vistas, agora=None):
+def juntar_as_renovadas(vistas, agora=None):
+    """
+    A Shopee, ao recusar o recurso, troca a data da punição na lista pela da recusa: a de antes some, e a mesma volta como se fosse nova.
+    Em 26/12/2026, a que sumiu virou "deu certo" no privado do Rafael, com o recurso recusado. Depois de uma leitura completa da lista
+    (vistas: as chaves dela), as duas viram uma só: a guardada leva a data, o status e a situação de agora, e a repetida sai. Devolve
+    as que mudaram, para o aviso do resultado.
+    """
+    lista, renovadas = todas(), []
+    for nova in lista:
+        if nova["chave"] not in vistas or nova["situacao"] not in (RECUSADA, ACEITA, RECORRIDA):
+            continue
+        antiga = next((p for p in lista if p["id"] < nova["id"] and p["chave"] not in vistas and p["tipo"] == nova["tipo"]
+                       and p["situacao"] in (PENDENTE, RECORRIDA, RETIRADA, SUMIU) and mesmo_video(p, nova)), None)
+        if not antiga:
+            continue
+        with db.conexao() as con:
+            con.execute("DELETE FROM shopee_video_punicoes WHERE id = ?", (nova["id"],))
+            con.execute("UPDATE shopee_video_punicoes SET chave = ?, data_punicao = ?, status_app = ?, situacao = ?, lida_em = ? "
+                        "WHERE id = ?", (nova["chave"], nova["data_punicao"], nova["status_app"], nova["situacao"], _momento(agora),
+                                         antiga["id"]))
+        renovadas.append(pegar(antiga["id"]))
+    return renovadas
+
+
+def retirar_ausentes(vistas, agora=None, cairam=True):
     """
     Depois de uma leitura completa da Saúde do Vídeo: a punição guardada que não está
-    mais na lista saiu. Com menos de 30 dias, a Shopee a tirou (recurso aceito); com mais,
-    saiu da janela. Devolve as que o Rafael esperava (pendentes ou recorridas) e que a
-    Shopee tirou, para o aviso.
+    mais na lista saiu. Com menos de 30 dias, a Shopee a tirou (recurso aceito), se os pontos
+    caíram (cairam); sem eles caírem, ela só sumiu (SUMIU). Com mais, saiu da janela. Devolve
+    as que o Rafael esperava (pendentes ou recorridas) e que saíram, para o aviso.
     """
     agora = agora or datetime.now(fuso_horario)
     retiradas = []
@@ -482,12 +510,12 @@ def retirar_ausentes(vistas, agora=None):
             continue
         data = _data(p["data_punicao"])
         recente = data is None or agora - data < timedelta(days=DIAS_DA_SAUDE - 1)
-        nova = RETIRADA if recente else FORA_DA_JANELA
+        nova = (RETIRADA if cairam else SUMIU) if recente else FORA_DA_JANELA
         with db.conexao() as con:
             con.execute("UPDATE shopee_video_punicoes SET situacao = ?, lida_em = ? WHERE id = ?",
                         (nova, _momento(agora), p["id"]))
         if recente and p["situacao"] in (PENDENTE, RECORRIDA):
-            retiradas.append(p)
+            retiradas.append(dict(p, situacao=nova))
     return retiradas
 
 
