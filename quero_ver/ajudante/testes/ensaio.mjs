@@ -277,6 +277,7 @@ async function parte(nome, fazer) {
     dizer("na TV:", tv.escrito());
     dizer("avisos:", avisos().join(" | "));
     dizer("redes:", redes());
+    dizer("no registro:\n" + celular.shell("logcat -d -v time -t 6000 | grep -E 'QueroVer|PackageInstaller|quero.ver.ajudante|AndroidRuntime' | grep -v 'adbd\\|dumpsys\\|uiautomator' | tail -60 | cut -c1-260"));
     celular.foto("celular parou");
     tv.foto("tv parou");
     celular.shell("cmd statusbar collapse; input keyevent WAKEUP; wm dismiss-keyguard");
@@ -548,7 +549,9 @@ if (ligou && TRECHO === "tvs") {
 
 if (ligou && TRECHO === "versoes") {
   const instalada = () => Number(celular.shell(`dumpsys package ${AJUDANTE} | grep -m1 -o 'versionCode=[0-9]*'`).split("=")[1]);
-  const entrou = (versao) => () => instalada() === versao && `versão ${versao}`;
+  /** A última versão que saiu já está no lugar da outra. */
+  const entrou = () => instalada() === aplicativo.versao && `versão ${aplicativo.versao}`;
+  const oServidorSabe = async () => (await ajudante()).versao === aplicativo.versao && String(aplicativo.versao);
   /** Abre o ajudante, que acha a versão nova e diz que vai se trocar por ela. É tela de poucos segundos, e ler uma leva quase isso: ficam as fotos. */
   const abrirNaVersaoNova = async () => {
     celular.shell(`input keyevent HOME; am start -n ${AJUDANTE}/.Tela`);
@@ -580,9 +583,9 @@ if (ligou && TRECHO === "versoes") {
 
     sairVersao();
     await abrirNaVersaoNova();
-    await ate("trocou-se", entrou(2), 60);
+    await ate("trocou-se", entrou, 60);
     await ate("avisou que já pode ser aberto", temAviso(/^Ajudante atualizado: Toque para abrir de novo\.$/), 30);
-    await ate("o Quero Ver sabe qual é a versão", async () => (await ajudante()).versao === 2 && "2", 60);
+    await ate("o Quero Ver sabe qual é a versão", oServidorSabe, 60);
     await celular.tocarEm(await abrirAGaveta(/^Ajudante atualizado$/));
     await celular.achar("Tudo ligado");
     conferir("a TV continua lá, com o nome", /Sala/.test(celular.escrito()) && chaves().length === 1, celular.escrito());
@@ -592,7 +595,8 @@ if (ligou && TRECHO === "versoes") {
   if (podeSeTrocar) {
     await parte("a troca em que o Android pergunta: a pessoa não quer e, depois, quer", async () => {
       // Logo depois de uma troca sem pergunta, o Android faz questão de perguntar. Aqui, esse logo dura uma hora.
-      dizer("no Android:", celular.shell("pm help | grep -A 7 set-silent-updates-policy; pm set-silent-updates-policy --throttle-time 3600"));
+      // O comando que muda isso acaba com o número 1 mesmo quando dá certo.
+      dizer("no Android:", celular.shell("pm help | grep -A 7 set-silent-updates-policy; pm set-silent-updates-policy --throttle-time 3600; echo acabou com $?"));
       sairVersao();
       await abrirNaVersaoNova();
       await responderAoAndroid(/^Cancelar$/i);
@@ -601,20 +605,19 @@ if (ligou && TRECHO === "versoes") {
       await celular.tocar(/^Atualizar$/);
       await responderAoAndroid(/^(Atualizar|Instalar)$/i);
       dizer("depois do sim:", celular.escrito());
-      await ate("trocou-se", entrou(3), 60);
-      celular.shell("pm set-silent-updates-policy --reset");
+      await ate("trocou-se", entrou, 60);
     });
 
     await parte("a versão nova que entra sem ninguém abrir o ajudante", async () => {
       tv.shell("input keyevent HOME");
-      celular.shell("input keyevent HOME");
+      celular.shell("input keyevent HOME; pm set-silent-updates-policy --reset; true");
       sairVersao();
       const naHora = () => celular.shell(`su 0 am broadcast -a ${AJUDANTE}.HORA -n ${AJUDANTE}/.Despertar`);
       // O Android também só troca de novo sem perguntar meio minuto depois da última vez.
       await esperar(40_000);
       dizer("a hora marcada:", naHora());
-      await ate("trocou-se", entrou(4), 60);
-      await ate("o Quero Ver sabe qual é a versão", async () => (await ajudante()).versao === 4 && "4", 60);
+      await ate("trocou-se", entrou, 60);
+      await ate("o Quero Ver sabe qual é a versão", oServidorSabe, 60);
       conferir("sem aviso nenhum", !avisos().some((a) => /[Aa]judante/.test(a)), avisos().join(" | "));
     });
   }
