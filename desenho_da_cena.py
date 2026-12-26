@@ -7,9 +7,9 @@ jeitos, que se revela quando ela acaba: a luz que acende, a cortina na cor do pr
 nítida, o holofote que acha o produto e se abre, a lâmina de luz que corta a tela, e a frase junto, em duas, a caixa de
 presente com o lacre dourado, que se parte, e as abas se abrem, ou, nos livros e cadernos, a capa dura que vira com as folhas
 atrás dela, e, nas mochilas, bolsas e estojos, o tecido na cor do produto com o zíper dourado que corre e abre a tela; no que é da
-casa, a persiana que vira as lâminas e sobe; na cozinha, no banheiro e na limpeza, os azulejos que viram um a um; e, na roupa leve, o
-pano dela ao vento, com a frase bordada, que a rajada leva (desenho_do_tecido.py). O último quadro é o 1º do vídeo, para um emendar no
-outro.
+casa, a persiana que vira as lâminas e sobe; na cozinha, no banheiro e na limpeza, os azulejos que viram um a um; na roupa leve, o
+pano dela ao vento, com a frase bordada, que a rajada leva (desenho_do_tecido.py); e, no produto de festa, o céu da noite com os fogos,
+em que o último abre a imagem (desenho_dos_fogos.py). O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -33,20 +33,21 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import desenho_do_tecido
 import desenho_dos_estilos as base
+import desenho_dos_fogos
 import videos
 
 LARGURA, ALTURA, QUADROS, E = base.LARGURA, base.ALTURA, base.QUADROS, base.E
 MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
-ZIPER, PERSIANA, AZULEJO, TECIDO = "ziper", "persiana", "azulejo", "tecido"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO)
+ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS = "ziper", "persiana", "azulejo", "tecido", "fogos"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
-             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95}
+             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: desenho_dos_fogos.REVELACAO}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
-                PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05}
+                PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05}
 
 # --- A frase ---
 
@@ -1021,6 +1022,7 @@ class Cena:
         # selo dourado; no tecido, o do zíper.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER}.get(self.cena, MEIO_DA_FRASE)
         self.frase = Frase(plano["frase"], self.revela, meio, LARGURA_NO_LIVRO if self.cena == LIVRO else LARGURA_DA_FRASE, tinta)
+        self.fogos = desenho_dos_fogos.Fogos(self.revela, E * self.frase.de, E * self.frase.ate) if self.cena == FOGOS else None
 
     def _atras_da_frase(self, t):
         """Por linha da tela menor, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
@@ -1072,6 +1074,8 @@ class Cena:
             estampa = self.tampa.copy()
             self.frase.no_quadro(estampa, t, fica=True)
             pronta = self.pano.na_brisa(estampa, t) if p <= 0 else self.pano.no_voo(imagem, estampa, t)
+        elif self.cena == FOGOS:
+            pronta = self.fogos.no_ceu(t) if p <= 0 else self.fogos.no_video(imagem, t)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)

@@ -9,8 +9,9 @@ pouco, dois vídeos do mesmo produto, o que já está no Perfil) e o envio, um p
 O Claude também abre um pedido (avisar.yml, acao=nao-postados: painel_nao_postados.py claude levantar) que fica seguro até ele olhar cada
 vídeo: as folhas e os textos vão num caso (casos_robo), e ele devolve o que vai, o que fica de lado, o texto que mudou e o vídeo que ele
 refez (o mudanca_*.mp4 do pacote dos editados), cifrado (rotinas.py cifrar): {"mandar": [chaves] ou "todos", "de_lado": {chave: porquê},
-"textos": {chave: {"titulo", "comentario", "nome", "narrado", "feito_por_ia"}}, "refeitos": {chave: arquivo}}. Com "mais:N", os N
-seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo.
+"textos": {chave: {"titulo", "comentario", "nome", "narrado", "feito_por_ia"}}, "refeitos": {chave: arquivo}, "de_novo": [chaves],
+"e_o_mesmo": [chaves]}. Com "mais:N", os N seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo. O que a IA
+disse ser de outro produto vai ao caso com os quadros, a foto do anúncio e o que ela viu: quando ela errou, o "e_o_mesmo" o traz de volta.
 
 Usado por: bot_mestre (router e tarefa) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
 """
@@ -360,7 +361,9 @@ async def _editar_de_novo(video, agora):
     if resultado == assistente.DE_VOLTA:
         nao_postados.mudar(video["id_unico"], estado=BAIXADO, passos=dict(video["passos"], **textos, refeito=True))
     else:
-        nao_postados.mudar(video["id_unico"], estado=FORA, porque=resultado)
+        if resultado == assistente.OUTRO_PRODUTO:
+            await asyncio.to_thread(videos.folha_de_quadros, cru, nao_postados.folha_da_recusa(video["chave"]))
+        nao_postados.mudar(video["id_unico"], estado=FORA, porque=resultado, passos=dict(video["passos"], **textos))
     if os.path.exists(cru):
         os.remove(cru)
     registro_processos.registrar("shopee_video", PROCESSO, "editado de novo" if resultado == assistente.DE_VOLTA else "não editado",
@@ -439,6 +442,19 @@ async def _baixar_os_do_telegram():
                 logger.warning(f"⚠️ [Não postados] Um vídeo não veio do Telegram para o Claude ver: {type(erro).__name__}")
 
 
+def _o_recusado(video, pasta):
+    """No que a IA disse ser de outro produto, o que o Claude precisa para conferir: os quadros, a foto do anúncio e o que ela viu."""
+    folha = nao_postados.folha_da_recusa(video["chave"])
+    if not os.path.exists(folha):
+        return {}
+    shutil.move(folha, os.path.join(pasta, os.path.basename(folha)))
+    foto = robo.ps.foto_do_produto({"link": video["passos"].get("link")})
+    if foto:
+        with open(os.path.join(pasta, f"{video['chave']}_anuncio.jpg"), "wb") as saida:
+            saida.write(foto)
+    return {"nome": (video["passos"].get("hoje") or {}).get("nome"), "a_ia_viu": video["passos"].get("a_ia_viu")}
+
+
 def _guardar_o_caso(atual):
     """As folhas de cada vídeo e a lista com os textos, para o Claude ver antes de liberar (o casos_robo.yml leva cifrado)."""
     pasta = casos_robo.guardar(None, "nao-postados", "para olhar", "os vídeos que o Rafael não postou, para o Claude ver antes")
@@ -461,8 +477,8 @@ def _guardar_o_caso(atual):
         lista.append({"chave": video["chave"], "enviado_em": video["enviado_em"], "id": video["id_unico"], "passos": video["passos"],
                       "segundos": round(segundos, 1), "segunda_versao": arquivo != nao_postados.arquivo(video["chave"]),
                       "folhas": [os.path.basename(folha) for folha in folhas], "mensagem": texto, "com_a_marca": bool(marca)})
-    lista += [{"chave": video["chave"], "enviado_em": video["enviado_em"], "id": video["id_unico"], "fora": video["porque"]}
-              for video in nao_postados.na_lista(FORA)]
+    lista += [dict({"chave": video["chave"], "enviado_em": video["enviado_em"], "id": video["id_unico"], "fora": video["porque"]},
+                   **_o_recusado(video, pasta)) for video in nao_postados.na_lista(FORA)]
     with open(os.path.join(pasta, "lista.json"), "w", encoding="utf-8") as escrito:
         json.dump(lista, escrito, ensure_ascii=False, indent=1)
     nao_postados.mudar_o_pedido(caso=True)
@@ -488,9 +504,17 @@ def mais(quantos, agora=None):
 def do_claude(dados):
     """
     O que o Claude decidiu depois de olhar: o que fica de lado, o que passa de novo pela edição do servidor, que ele acabou de
-    consertar ("de_novo"), os textos que mudam e o que vai agora. Devolve as contagens.
+    consertar ("de_novo"), o que a IA disse ser de outro produto e é o mesmo ("e_o_mesmo"), os textos que mudam e o que vai agora.
+    Devolve as contagens.
     """
     seguros = {video["chave"]: video for video in nao_postados.na_lista(BAIXADO, NA_FILA, BAIXAR)}
+    recusados = {video["chave"]: video for video in nao_postados.na_lista(FORA) if video["porque"] == assistente.OUTRO_PRODUTO}
+    e_o_mesmo = set(dados.get("e_o_mesmo") or ())
+    for chave in recusados.keys() & (e_o_mesmo | set(dados.get("de_novo") or ())):
+        # Vem de novo do grupo; o que o Claude já comparou com o anúncio não passa pela IA, e o do "de_novo", sim.
+        nao_postados.mudar(recusados[chave]["id_unico"], estado=NOS_GRUPOS, porque="",
+                           passos=dict(recusados[chave]["passos"], confere=chave in e_o_mesmo))
+        nao_postados.mudar_o_pedido(caso=False)
     for chave in dados.get("de_novo") or ():
         if chave in seguros and seguros[chave]["passos"].get("refeito"):
             # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo.

@@ -475,6 +475,47 @@ def test_o_claude_pede_mais_no_mesmo_pedido(base, grupos, monkeypatch):
     assert casos[1] == ["22", "44"]
 
 
+def test_o_que_a_ia_disse_ser_de_outro_produto_chega_ao_claude_para_conferir(base, grupos, monkeypatch, tmp_path):
+    # 26/12/2026: ela recusou 6 de 9 vídeos que ele já tinha recebido, e não havia como saber se estava certa.
+    pastas, pedidos = [], []
+
+    def guardar(*_a, **_k):
+        pastas.append(tmp_path / f"caso{len(pastas)}")
+        pastas[-1].mkdir()
+        return str(pastas[-1])
+    refazer = asv.refazer_este
+
+    async def refazer_anotando(bot, admin, video, cru, destino, agora):
+        pedidos.append((video["item"], video["passos"].get("confere")))
+        resultado, textos = await refazer(bot, admin, video, cru, destino, agora)
+        return resultado, dict(textos, **({"a_ia_viu": "a alça é outra"} if resultado == asv.OUTRO_PRODUTO else {}))
+    monkeypatch.setattr(asv, "refazer_este", refazer_anotando)
+    monkeypatch.setattr(tela.casos_robo, "guardar", guardar)
+    monkeypatch.setattr(tela.videos, "duracao", lambda _arquivo: 20)
+    monkeypatch.setattr(tela.videos, "folhas_do_video_inteiro", lambda _arquivo, prefixo, **_k: [prefixo + "_1.jpg"])
+    monkeypatch.setattr(tela.videos, "folha_de_quadros", lambda _arquivo, destino: open(destino, "w", encoding="utf-8").close())
+    monkeypatch.setattr(robo.ps, "foto_do_produto", lambda video: b"foto" if video["link"].endswith("/11") else None)
+    for item in ("11", "44"):
+        asv.registrar(_do_clone(item), "enviado", agora=AGORA - timedelta(days=15), item=item)
+    base.recusas = [asv.OUTRO_PRODUTO, asv.COM_LOGO]
+    np.pedir(tela.os_mandados(AGORA), segurar=True, agora=AGORA)
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(pastas) == 1)
+    lista = {video["fora"]: video for video in json.loads((pastas[0] / "lista.json").read_text(encoding="utf-8"))}
+    recusado = lista[asv.OUTRO_PRODUTO]
+    assert recusado["a_ia_viu"] == "a alça é outra" and recusado["nome"] == ANUNCIOS["11"][0] and "a_ia_viu" not in lista[asv.COM_LOGO]
+    assert {arquivo.name for arquivo in pastas[0].iterdir()} == {
+        "lista.json", f"{recusado['chave']}_recusado.jpg", f"{recusado['chave']}_anuncio.jpg"}
+    # É o mesmo produto: ele volta do grupo e não passa de novo pela IA; o do logo não volta por aqui.
+    assert tela.do_claude({"e_o_mesmo": [recusado["chave"], lista[asv.COM_LOGO]["chave"], "outra"]}) == (0, 0, 0)
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(pastas) == 2)
+    assert pedidos == [("11", None), ("44", None), ("11", True)]
+    assert [video["item"] for video in np.na_lista(np.BAIXADO)] == ["11"]
+    # O recusado de antes de haver os quadros passa de novo pela IA, para eles chegarem.
+    np.mudar(np.na_lista(np.BAIXADO)[0]["id_unico"], estado=np.FORA, porque=asv.OUTRO_PRODUTO)
+    tela.do_claude({"de_novo": [recusado["chave"]]})
+    assert [video["passos"]["confere"] for video in np.na_lista(np.NOS_GRUPOS)] == [False] and not np.pedido()["caso"]
+
+
 def test_o_mandado_de_agora_em_diante_volta_sem_a_conversa(base, monkeypatch):
     # O banco guarda o arquivo do Telegram e os textos: nada é baixado, e a conta não precisa achar a mensagem.
     html, botoes = _passos("viral:clone_1", "11")

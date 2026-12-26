@@ -2172,18 +2172,22 @@ DE_VOLTA = "vídeo não postado editado de novo"
 async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=FONTE_PADRAO):
     """
     O vídeo que já foi ao Rafael e saiu da conversa (painel_nao_postados), editado de novo do original (bruto, o que veio do grupo)
-    com a edição de hoje, sem mandar nada: o editado fica em destino. Devolve (a frase fixa do que aconteceu, os textos dele).
+    com a edição de hoje, sem mandar nada: o editado fica em destino. Devolve (a frase fixa do que aconteceu, os textos dele); no de
+    outro produto, os textos são só o que a IA viu ("a_ia_viu"). O que o Claude já comparou ("confere") não passa por ela.
     """
-    feito = {}
+    feito, vistos = {}, []
 
     def guardar(arquivo, passos):
         shutil.copyfile(arquivo, destino)
         feito.update(passos)
 
     de_volta = {"id": f"volta_{video['chave']}", "arquivo": bruto, "link": video["passos"]["link"],
-                "nome": (video["passos"].get("hoje") or {}).get("nome") or "", "pedido": True, "de_volta": guardar}
+                "nome": (video["passos"].get("hoje") or {}).get("nome") or "", "pedido": True, "de_volta": guardar,
+                "vistos": vistos, "confere": video["passos"].get("confere")}
     with tempfile.TemporaryDirectory() as pasta:
         resultado = await _preparar_e_enviar(bot, admin_id, de_volta, agora, fonte, pasta)
+    if resultado == OUTRO_PRODUTO and vistos:
+        feito["a_ia_viu"] = vistos[-1]
     return resultado, feito
 
 
@@ -2390,12 +2394,15 @@ def _nome_do_produto(video, produtos):
 async def _o_produto_confere(video):
     """
     O produto do link é o do vídeo? True quando a IA confirma, com a foto do anúncio e as mesmas vezes dos rascunhos do
-    robô (postador_shopee_video.ia_confere_produto); False quando ela vê outro; None sem a resposta dela.
+    robô (postador_shopee_video.ia_confere_produto); False quando ela vê outro; None sem a resposta dela. No vídeo que volta
+    (refazer_este), o Claude pode já ter comparado os dois ("confere"), e o que a IA viu fica em "vistos", para ele conferir.
     """
+    if video.get("confere"):
+        return True
     # O postador importa este módulo: o import fica aqui dentro.
     import postador_shopee_video as ps
     try:
-        confere, motivo = await asyncio.to_thread(ps.ia_confere_produto, video, None, False)
+        confere, motivo = await asyncio.to_thread(ps.ia_confere_produto, video, video.get("vistos"), False)
     except Exception as e:
         logger.warning(f"⚠️ [Shopee Vídeo] A conferência do produto deu erro: {type(e).__name__}")
         confere, motivo = False, ""

@@ -237,7 +237,13 @@ essas peças), só um acessório dele, ou um vídeo em que o produto da foto nã
     + DETALHES_QUE_A_IA_MUDA + " " \
     + VARIAS_CORES_NA_FOTO + " " \
     + SO_O_QUE_SE_VE + """
-Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum"}}"""
+Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum", \
+"mudou": null quando confere; senão, uma destas palavras: "cor", "estampa", "modelo", "peça", "detalhe", "acessório", \
+"não aparece" ou "outro produto"}}"""
+# O que mudou em cada recusa, para o checkup contar (só a palavra fixa): em 26/12/2026, a conferência recusou mais da metade dos
+# vídeos do dia, e não havia como saber se pela cor, pelo modelo ou por engano da IA.
+PROCESSO_DO_QUE_MUDOU = "conferência da IA: o que mudou"
+O_QUE_MUDOU = ("cor", "estampa", "modelo", "peça", "detalhe", "acessório", "não aparece", "outro produto")
 # O anúncio de outra loja, na troca de loja e nos produtos a mais, vale quando é o mesmo
 # produto do vídeo, mesmo com outra foto de capa (cada loja usa a sua): a capa do anúncio do
 # post vai junto só para mostrar à IA qual é o produto do post. O Rafael confere no álbum das
@@ -1985,6 +1991,8 @@ def ia_confere_produto(video, vistos=None, avisar=True, capa=None):
         if not isinstance(dados, dict):
             return False, f"a IA não respondeu à conferência ({vez}ª vez): parado"
         if dados.get("confere") is not True:
+            registro_processos.registrar("shopee_video", PROCESSO_DO_QUE_MUDOU,
+                                         dados.get("mudou") if dados.get("mudou") in O_QUE_MUDOU else "não disse", f"{vez}ª vez", ok=None)
             if avisar:
                 avisar_rafael.mandar_texto(f"{AVISO_IA}\n\nProduto do link: {nome}\nO que a IA viu: "
                                            f"{str(dados.get('motivo') or '').strip()}")

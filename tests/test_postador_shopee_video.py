@@ -2727,6 +2727,26 @@ def test_aviso_da_ia_diz_que_o_video_fica_de_lado_e_nao_que_parou(monkeypatch):
     assert len(avisos) == 1 and "Parei aqui" not in avisos[0] and "Este vídeo fica de lado." in avisos[0]
 
 
+def test_o_que_mudou_em_cada_recusa_vai_ao_registro_so_com_a_palavra_fixa(monkeypatch):
+    # 26/12/2026: a conferência recusou mais da metade dos vídeos de um dia, e o checkup não dizia por quê.
+    respostas = ['{"confere": false, "motivo": "a bolsa é azul", "mudou": "cor"}', '{"confere": true, "motivo": "igual", "mudou": null}',
+                 '{"confere": false, "motivo": "x", "mudou": "a alça da bolsa da marca tal"}']
+
+    async def analisar(_arquivo, prompt, imagens=None):
+        assert '"mudou"' in prompt and all(f'"{palavra}"' in prompt for palavra in ps.O_QUE_MUDOU)
+        return respostas.pop(0)
+    monkeypatch.setattr(ps.api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(ps, "nome_do_produto", lambda video: "Bolsa")
+    monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"\xff\xd8foto")
+    anotados = []
+    monkeypatch.setattr(ps.registro_processos, "registrar", lambda *dados, **_mais: anotados.append(dados[1:]))
+    assert not ps.ia_confere_produto({"arquivo": "v.mp4", "link": "x"}, [], avisar=False)[0]
+    assert not ps.ia_confere_produto({"arquivo": "v.mp4", "link": "x"}, [], avisar=False)[0]
+    assert anotados == [(ps.PROCESSO_DO_QUE_MUDOU, "cor", "1ª vez"), (ps.PROCESSO_DO_QUE_MUDOU, "não disse", "2ª vez")]
+    import checkup
+    assert checkup.classificado("shopee_video", ps.PROCESSO_DO_QUE_MUDOU)
+
+
 def test_outra_capacidade_ou_medida_e_outro_modelo_na_troca_e_nos_produtos_a_mais(monkeypatch):
     # O Rafael recusou (31/10, vídeo das 07:54) um rascunho com uma air fryer de 12 L anexada
     # como a mesma de 17 L do vídeo: a IA passa a comparar a capacidade e as medidas, pelos

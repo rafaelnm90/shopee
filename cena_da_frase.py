@@ -5,8 +5,8 @@ Depois da capa, uns 2 segundos com a frase sozinha na tela, em letra dourada com
 vídeo escondido, que se revela quando ela acaba: a luz acende, a cortina na cor do produto abre, a imagem desembaça, o
 holofote acha o produto, a lâmina de luz corta a tela, a caixa de presente se abre ou, nos livros e cadernos, a capa dura vira
 e, nas mochilas, bolsas e estojos, o zíper corre no tecido na cor do produto; no que é da casa, a persiana vira as lâminas e sobe, e, no
-da cozinha, do banheiro ou da limpeza, os azulejos da parede viram, um a um; e, na roupa leve, uma rajada leva o pano dela, com a frase
-bordada (desenho_da_cena.CENAS). A música vai
+da cozinha, do banheiro ou da limpeza, os azulejos da parede viram, um a um; na roupa leve, uma rajada leva o pano dela, com a frase
+bordada; e, no produto de festa, os fogos abrem no céu da noite, e o último mostra o vídeo (desenho_da_cena.CENAS). A música vai
 abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O
 padrão que o Rafael aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
 
@@ -25,10 +25,12 @@ import sys
 import tempfile
 import threading
 from collections import OrderedDict
+from datetime import datetime
 
 import db
 import registro_processos
 import videos
+from fuso import fuso_horario
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +39,12 @@ CHAVE = "cena_da_frase"                 # as cenas dos últimos vídeos, da mais
 USADAS_GUARDADAS, DA_IA = 12, 3         # quantas ficam guardadas, e até quantas a IA dá para cada vídeo
 PROCESSO = "edição do vídeo: cena da frase"
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
-ZIPER, PERSIANA, AZULEJO, TECIDO = "ziper", "persiana", "azulejo", "tecido"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO)
+ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS = "ziper", "persiana", "azulejo", "tecido", "fogos"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre", LIVRO: "a capa de livro que vira",
          ZIPER: "o zíper que corre", PERSIANA: "a persiana que sobe", AZULEJO: "os azulejos que viram",
-         TECIDO: "o tecido que o vento leva"}
+         TECIDO: "o tecido que o vento leva", FOGOS: "os fogos no céu"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -58,9 +60,10 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "abre a tela: só para o que fecha com zíper: mochila, bolsa, estojo, mala, necessaire, jaqueta), \"persiana\" (uma "
              "persiana na cor do produto vira as lâminas, deixa a luz entrar e sobe: só para o que é da casa: sala, quarto, móvel, "
              "cama, tapete, cortina, decoração), \"azulejo\" (os azulejos de uma parede viram, um a um, e formam a imagem: só "
-             "para cozinha, banheiro, lavanderia, limpeza ou organização) ou \"tecido\" (o pano da roupa balança ao vento com a "
+             "para cozinha, banheiro, lavanderia, limpeza ou organização), \"tecido\" (o pano da roupa balança ao vento com a "
              "frase bordada, e uma rajada o leva: só para roupa leve: vestido, saia, blusa, camisa, pijama, saída de praia, "
-             "lenço, lençol);\n"
+             "lenço, lençol) ou \"fogos\" (fogos de artifício abrem no céu da noite, e o último mostra a imagem: só para festa: "
+             "balão, decoração de festa ou de aniversário, Ano Novo, taça para o brinde da virada);\n"
              "- \"produto_em\": onde está o centro do produto no 1º quadro do vídeo: {{\"x\": de 0 a 100, \"y\": de 0 a 100}} "
              "(x: 0 é a esquerda; y: 0 é o alto), ou null se ele não aparece nesse quadro;\n")
 # O que tem capa e folhas: só nele a capa dura vira (LIVRO), escolhida pela IA ou pelas palavras.
@@ -75,9 +78,17 @@ _DE_VESTIR_LEVE = r"\b(?:vestid(?:o|os|inho|inhos|ão)|saias?|saída de praia|ca
                   r"macaquinhos?|linho|voil|echarpes?|xales?|pashminas?|" \
                   r"len[çc]os?(?! (?:umedecid|de papel|demaquil|removedor)))\b"
 _DE_TECIDO_LEVE = _DE_VESTIR_LEVE + r"|\blen[çc](?:ol|óis)\b"
+# O que é de festa: só nele os fogos abrem (FOGOS). A manga balão é roupa, e o "presente de aniversário" no nome de uma caneca não faz
+# dela um produto de festa. O que vai à mesa da virada, só em dezembro, até o Ano Novo.
+_DE_FESTA = r"\b(?:bexigas?|(?<!manga )(?<!mangas )(?<!saia )(?<!cal[çc]a )(?<!blusa )(?<!short )(?<!cortina )bal(?:ão|ões)|confetes?|" \
+            r"serpentinas?|r[eé]veillon|ano[- ]novo|(?<!presente )(?<!presente de )(?<!presente para )(?<!presentes )anivers[áa]rios?|" \
+            r"kit festas?|(?:decora[çc][ãa]o|painel|enfeites?) (?:de |para |da |pra )?festas?)\b"
+_DA_VIRADA = r"\b(?:taças?|espumantes?|champanhes?|champagnes?|balde de gelo|roupa branca)\b"
+DIA_DA_VIRADA = 10                      # de dezembro em diante
 # Sem a escolha da IA, pelo nome do produto e pela frase.
 _PELAS_PALAVRAS = (
     (LIVRO, _DE_FOLHEAR),
+    (FOGOS, _DE_FESTA + "|" + _DA_VIRADA),
     (ZIPER, _DE_ZIPER),
     (TECIDO, _DE_VESTIR_LEVE),
     (CORTE, r"\b(?:cort\w+|faca|facas|tesoura|serra|lâmina|fatiador|ralador|abridor|aparador|barbeador|nunca mais|chega de|adeus)\b"),
@@ -164,7 +175,7 @@ def partes_da_frase(frase):
 FICA, FICA_NO_MAXIMO, LETRAS_NO_MOLDE, POR_LETRA = 1.45, 2.05, 40, 0.025
 # As do desenho_da_cena.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
-             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95}
+             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15}
 SOBRA = 0.05
 SEM_FRASE, TEXTO_DO_CRIADOR = "a IA não deu a frase do começo", "o vídeo já tem o texto do criador"
 LONGO_DEMAIS = "passaria do tempo que a Shopee Vídeo aceita"
@@ -233,12 +244,19 @@ def de_tecido_leve(nome, frase):
     return bool(re.search(_DE_TECIDO_LEVE, nome or frase or "", re.I))
 
 
+def de_festa(nome, frase, agora=None):
+    """O produto é de festa (balão, decoração, aniversário, Ano Novo) ou, perto da virada, do brinde dela? Pelo nome dele, como no zíper."""
+    texto, hoje = nome or frase or "", agora or datetime.now(fuso_horario)
+    perto_da_virada = hoje.month == 12 and hoje.day >= DIA_DA_VIRADA
+    return bool(re.search(_DE_FESTA, texto, re.I) or perto_da_virada and re.search(_DA_VIRADA, texto, re.I))
+
+
 # As cenas que só servem num tipo de produto, com a pergunta que diz se é ele.
-SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve}
+SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa}
 # As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas para um sapato.
 SO_COM_MOTIVO = (PERSIANA, AZULEJO)
 # As que tapam o quadro inteiro até a frase acabar.
-TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO)
+TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS)
 
 
 def pelas_palavras(nome, frase):
@@ -270,9 +288,9 @@ def escolher(textos, nome="", sorte=random, onde=None):
     """
     A cena do vídeo: das que a IA disse que combinam (textos["cenas"]), a feita do próprio produto (SO_NO_PRODUTO) ou a que está há
     mais tempo sem aparecer; sem elas, a das palavras dele ou uma sorteada; e nunca a do vídeo anterior. onde: o produto no 1º
-    quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. O livro, o zíper e o tecido só vão no que tem capa e
-    folhas, no que fecha com zíper e na roupa leve, e as de um lugar da casa (SO_COM_MOTIVO) não entram no sorteio. Com o texto do
-    criador atrás da frase (do_criador_no_comeco), só as que tapam o quadro inteiro (TAPAM_TUDO).
+    quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. O livro, o zíper, o tecido e os fogos só vão no que tem
+    capa e folhas, no que fecha com zíper, na roupa leve e no que é de festa, e as de um lugar da casa (SO_COM_MOTIVO) não entram no
+    sorteio. Com o texto do criador atrás da frase (do_criador_no_comeco), só as que tapam o quadro inteiro (TAPAM_TUDO).
     """
     podem = TAPAM_TUDO if do_criador_no_comeco(textos) else CENAS
     frase = (textos or {}).get("gancho")
@@ -321,7 +339,7 @@ PASTA_DOS_SONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia
 SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("sopro", 0.10, 0.42),
         HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60), CAIXA: ("caixa", 0.0, 0.46), LIVRO: ("livro", 0.0, 0.44),
         ZIPER: ("ziper", 0.0, 0.42), PERSIANA: ("persiana", 0.0, 0.32), AZULEJO: ("azulejo", 0.0, 0.40),
-        TECIDO: ("tecido", 0.25, 0.44)}
+        TECIDO: ("tecido", 0.25, 0.44), FOGOS: ("fogos", 1.36, 0.50)}
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10

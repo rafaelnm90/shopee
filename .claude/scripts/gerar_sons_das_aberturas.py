@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Os sons da persiana que sobe, dos azulejos que viram e do tecido que o vento leva (cena_da_frase.py), montados com pancadinhas gravadas
-de madeira, louça, vidro e pano, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento é feito aqui,
-do zero. Cada pancada cai na hora em que a lâmina, o azulejo ou o pano se mexe no desenho (desenho_da_cena._com_a_persiana e
-_com_os_azulejos; desenho_do_tecido): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC;
-nenhum robô importa este arquivo.
+Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva e dos fogos de artifício (cena_da_frase.py). Os três
+primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0): os pacotes do Kenney que vêm no
+`game-sound-effects@0.2.5`, do npm; o vento e os fogos são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o
+pano ou o fogo se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS): mudou
+o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -106,8 +106,42 @@ def tecido(pacote):
     return np.tanh(som * 1.3)
 
 
+ANTES_DOS_FOGOS = 1.36                          # s: do começo do som à revelação (cena_da_frase.SONS)
+
+
+def fogos(_pacote):
+    """Quatro estouros de longe, o foguete do último subindo e ele, grave e mais perto, com o chiado das faíscas que caem."""
+    dura = ANTES_DOS_FOGOS + 1.75
+    som = np.zeros(int(dura * R))
+
+    def estouro(segundos, grave, forte, ar, chiado, demora):
+        t = np.arange(int(segundos * R)) / R
+        pancada = np.sin(2 * np.pi * (grave * t + 34 * (1 - np.exp(-t * 26)) / 26)) * np.exp(-t * 8.5) * forte
+        perto = filtrado(SORTE.standard_normal(len(t)), 60, 1500) * np.exp(-t * 9) * ar
+        rebate = filtrado(SORTE.standard_normal(len(t)), 50, 500) * np.exp(-t * 2.6) * ar * 0.35
+        estalos = np.zeros(len(t))
+        for _ in range(int(230 * segundos)):
+            onde, quantos = int((demora + SORTE.exponential(0.42)) * R), int(R * SORTE.uniform(0.003, 0.011))
+            if onde + quantos < len(t):
+                estalos[onde:onde + quantos] += (SORTE.standard_normal(quantos) * np.exp(-np.arange(quantos) / (quantos * 0.28))
+                                                 * SORTE.uniform(0.25, 1.0))
+        tudo = pancada + perto + rebate + chiado * filtrado(estalos, 2500, 9000)
+        return tudo * np.clip(t / 0.004, 0, 1) * np.clip((segundos - t) / 0.35, 0, 1)
+
+    for antes, volume in ((1.32, 0.34), (0.98, 0.30), (0.64, 0.36), (0.40, 0.32)):
+        por(som, estouro(1.3, 62, 0.8, 0.55, 0.30, 0.34), ANTES_DOS_FOGOS - antes, volume)
+    t = np.arange(int(0.55 * R)) / R
+    sobe, passo = np.zeros(len(t)), len(t) // 24
+    for k in range(24):
+        de, ate, tom = max(0, (k - 1) * passo), min(len(t), (k + 2) * passo), 900 + 2400 * (k / 23) ** 1.4
+        sobe[de:ate] += filtrado(SORTE.standard_normal(ate - de), tom * 0.8, tom * 1.25) * np.hanning(ate - de)
+    por(som, sobe / np.abs(sobe).max() * np.sin(np.pi * t / 0.55) ** 1.3, ANTES_DOS_FOGOS - 0.55, 0.16)
+    por(som, estouro(1.7, 48, 1.2, 0.8, 0.42, 0.24), ANTES_DOS_FOGOS, 1.0)
+    return np.tanh(som * 1.2)
+
+
 def main(pacote, pasta):
-    for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido)):
+    for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

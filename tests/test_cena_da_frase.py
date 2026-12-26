@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 
 import pytest
 
@@ -18,6 +19,7 @@ import olhar_critico
 import separacao_shopee_video
 import videos
 from conftest import na_tela_menor
+from fuso import fuso_horario
 
 SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
 FRASE = "Achei na Shopee o vestido que rouba a cena"
@@ -312,6 +314,69 @@ def test_o_tecido_claro_leva_a_frase_no_ouro_fundo_e_voa_com_ela(tmp_path):
     tapado = [numpy.abs(_no_tempo(cena, revela + parte * voo).astype(int) - _no_tempo(cena, revela + voo).astype(int)).mean()
               for parte in (0.2, 0.55, 0.8, 0.98)]
     assert tapado == sorted(tapado, reverse=True) and tapado[-1] < 2 < tapado[1]
+
+
+def test_os_fogos_so_abrem_no_que_e_de_festa(banco, monkeypatch):
+    """A abertura do Ano Novo (26/12/2026): só onde ela faz sentido, e o que vai à mesa da virada, só perto dela."""
+    dia = lambda mes, qual: datetime(2026, mes, qual, 15, tzinfo=fuso_horario)
+    for nome in ("Balão Metalizado 2027", "Kit 100 Bexigas", "Kit Decoração de Festa", "Vela de Aniversário", "Vestido Branco Réveillon"):
+        assert cena_da_frase.de_festa(nome, "Olha isso", dia(7, 3)), nome
+    for nome in ("Blusa Manga Balão", "Saia Balão", "Caneca Presente de Aniversário", "Vestido de Festa Longo", "Chaveiro"):
+        assert not cena_da_frase.de_festa(nome, "Olha isso", dia(12, 26)), nome
+    # A taça é do brinde só de 10 de dezembro até o Ano Novo; no resto do ano, ela é da cozinha.
+    assert [cena_da_frase.de_festa("Kit 6 Taças", "", dia(*quando)) for quando in ((12, 9), (12, 10), (12, 31), (1, 2), (6, 20))] == \
+        [False, True, True, False, False]
+    # Nem a escolha da IA nem o sorteio põem os fogos num sapato; no balão, eles passam na frente e nunca vão em dois vídeos seguidos.
+    assert "fogos" not in {cena_da_frase.escolher({"cenas": ["fogos"], "gancho": FRASE}, "Sapato") for _ in range(20)}
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["luz", "fogos"], "por_cima": []}
+    assert [cena_da_frase.escolher(textos, "Balão de Festa") for _ in range(4)] == ["fogos", "luz", "fogos", "luz"]
+    # O céu tapa a tela: ele também serve com o texto de quem gravou atrás da frase.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    do_criador = {"gancho": FRASE, "cenas": ["fogos"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    assert cena_da_frase.escolher(do_criador, "Kit 100 Bexigas") == "fogos"
+    assert '\"fogos\"' in edicao_video.prompt_dos_textos("Balão")
+
+
+def test_os_fogos_abrem_em_volta_da_frase_e_o_ultimo_mostra_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_dos_fogos
+    cena, revela = _desenho(tmp_path, "fogos", frase=cena_da_frase.partes_da_frase("Achei na Shopee o balão que enche a festa de cor"))
+    # Cada fogo do céu tem a hora dele, longe das letras, e o primeiro cabe na frase mais curta.
+    antes, onde = [fogo[0] for fogo in desenho_dos_fogos.FOGOS], [fogo[2] for fogo in desenho_dos_fogos.FOGOS[:-1]]
+    assert antes == sorted(antes, reverse=True) and antes[-1] == 0 and antes[0] < cena_da_frase.FICA
+    assert all(not cena.frase.de - 60 < y < cena.frase.ate + 60 for y in onde)
+    escuro = _no_tempo(cena, 0.0)
+    for quanto, x, y, raio, _cor in desenho_dos_fogos.FOGOS[:-1]:
+        aberto = _no_tempo(cena, revela - quanto + 0.12)
+        em_volta = (slice(max(0, y - 90), y + 90), slice(max(0, x - 90), min(720, x + 90)))
+        assert aberto[em_volta].mean() > escuro[em_volta].mean() + 12, (quanto, aberto[em_volta].mean(), escuro[em_volta].mean())
+    # O último abre o vídeo do meio para fora: no começo dele, o meio já é o vídeo, e o canto de baixo ainda é a noite.
+    dura = cena_da_frase.REVELACAO["fogos"]
+    no_fim, abrindo = _no_tempo(cena, revela + dura), _no_tempo(cena, revela + 0.14 * dura)
+    assert numpy.abs(abrindo[1150:1270, 20:160] - no_fim[1150:1270, 20:160]).mean() > 60
+    # Na metade da cena, o clarão já passou: o vídeo está inteiro na tela, e a câmera acaba de voltar ao lugar.
+    aberto, quase = (numpy.abs(_no_tempo(cena, revela + parte * dura) - no_fim).mean() for parte in (0.70, 0.97))
+    assert aberto < 12 and quase < 3
+
+
+@SEM_FFMPEG
+def test_o_som_dos_fogos_estoura_na_hora_de_cada_um():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_dos_fogos
+    nome, comeca, _volume = cena_da_frase.SONS["fogos"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, ate: float(numpy.sqrt((som[int(max(0, de) * taxa):int(ate * taxa)] ** 2).mean()))
+    for antes, *_resto in desenho_dos_fogos.FOGOS:
+        hora = comeca - antes
+        assert forca(hora, hora + 0.10) > 1.4 * forca(hora - 0.08, hora - 0.01), antes
+    # O último, o que mostra o vídeo, é o mais forte, e o som inteiro cabe na frase mais curta.
+    assert forca(comeca, comeca + 0.25) > max(forca(comeca - antes, comeca - antes + 0.25) for antes, *_resto in desenho_dos_fogos.FOGOS[:-1])
+    assert comeca < cena_da_frase.FICA
 
 
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
