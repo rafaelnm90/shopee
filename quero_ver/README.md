@@ -144,6 +144,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   gostaria de renomear as [TVs] q vão ficar ligado ou não, pq ele vai ficar procurando ou não?" Por isso, na tela do ajudante, cada TV
   tem o nome que ele quiser e uma chave. A que está com a chave desligada ele não procura nem olha, e, se era nela que ele via algo,
   para de contar. O aviso dos celulares da Xiaomi só aparece nos dela, e some quando ele diz que já fez o ajuste.
+- 26/12/2026: "Poderia colocar para que o aplicativo tivesse um autoreconhecimento de atualização e ele mesmo atualiza
+  automaticamente [quando] eu abro ele? Como se fosse um aplicativo abrindo pela Playstore". O Quero Ver já se troca pela versão
+  nova quando é aberto. O ajudante também, da versão 5 em diante, e, com a tela fechada, procura uma de 6 em 6 horas, mas nunca
+  se troca enquanto ele está vendo algo. O Android pede para isso uma permissão, uma vez só, com um botão na tela do ajudante; o
+  de antes do 12, e o celular que fizer questão, ainda pede um toque a cada versão.
 
 ## Onde fica cada coisa
 
@@ -196,8 +201,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
-- `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha as TVs, conta ao
-  servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir instalar de novo. Cada marca de TV é uma classe em
+- `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha as TVs, conta
+  ao servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
+  `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em
   `tv/`, que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca; a Google TV e a Fire TV, também o
   título e o ponto, nos streamings que os dizem. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um
   celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas pelo
@@ -297,10 +303,11 @@ conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na l
 
 - `npm run publicar` manda o servidor com os arquivos dentro. O banco D1 é criado sozinho na primeira vez, e o número dele,
   que o wrangler escreve no `wrangler.jsonc`, não precisa ir para o repositório.
-- O relógio dos avisos e dos episódios novos (`triggers`, no `wrangler.jsonc`) vai junto. Cada celular liga os avisos uma vez, e quem entrega é o
-  serviço do navegador dele (no Chrome, o do Google), que recebe a mensagem cifrada, sem saber do filme. A chave com que o app
-  se apresenta a esse serviço nasce sozinha no banco; sem ela, todo celular teria de ligar os avisos de novo.
-- O ajudante vai junto, o de `ajudante/pronto/`, e o app o entrega para baixar. Mudou o `ajudante/`? O `node
+- O relógio dos avisos e dos episódios novos (`triggers`, no `wrangler.jsonc`) vai junto. Cada celular liga os avisos uma vez, e
+  quem entrega é o serviço do navegador dele (no Chrome, o do Google), que recebe a mensagem cifrada, sem saber do filme. A chave
+  com que o app se apresenta a esse serviço nasce sozinha no banco; sem ela, todo celular teria de ligar os avisos de novo.
+- O ajudante vai junto, o de `ajudante/pronto/`, e chega sozinho aos celulares que já o têm: só publicar uma versão dele com o
+  `quero_ver_ajudante.yml` verde no GitHub. Quem ainda não o tem o baixa pelo app. Mudou o `ajudante/`? O `node
   ferramentas/ajudante.mjs` monta a versão seguinte e a assina com a chave que fica no banco do app (`ajudante-chave`, nos
   `segredos`). O celular só aceita a versão nova com a mesma assinatura: sem essa chave, todos teriam de tirar o ajudante e pôr
   outro.

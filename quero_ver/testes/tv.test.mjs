@@ -87,7 +87,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
       for (const m of [1, 3]) await olhar(desde + minutos * UM_MINUTO, m, m, DESLIGADA, null);
     };
     /** As TVs que a pessoa quer que ele olhe daqui em diante. */
-    const escolher = (tvs) => pedir("olhou", { versao: 1, tvs, olhadas: [] });
+    const escolher = (tvs, versao = 1) => pedir("olhou", { versao, tvs, olhadas: [] });
     return { olhar, tocar, passou, escolher };
   }
 
@@ -151,10 +151,18 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
     await elo("Ajustes").click();
     await voltarDepoisDe(pagina, 0);
-    await pagina.getByText("Saiu uma versão nova do ajudante. É só instalar por cima.").waitFor();
+    await pagina.getByText("Saiu uma versão nova do ajudante. É só instalar por cima. Dela em diante, ele se atualiza sozinho.").waitFor();
     await elo("Atualizar o ajudante").waitFor();
     await c.fiscalizar("a versão nova do ajudante");
-  }, { versao: 2 }));
+    // A partir da versão 5, ele se troca sozinho.
+    await ajudante.escolher([{ tv: "da sala", tipo: "google" }], 5);
+    await voltarDepoisDe(pagina, 0);
+    await pagina.getByText("Saiu uma versão nova do ajudante. Para ele se atualizar já, é só abri-lo. Se não der certo, instale por cima.").waitFor();
+    await elo("Atualizar o ajudante").waitFor();
+    await ajudante.escolher([{ tv: "da sala", tipo: "google" }], 6);
+    await voltarDepoisDe(pagina, 0);
+    await elo("Atualizar o ajudante").waitFor({ state: "detached" });
+  }, { versao: 6 }));
 
   test("o Vou ver na TV chama o ajudante, a ficha diz como vai e o filme marcado chega sozinho", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;

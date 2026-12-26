@@ -32,28 +32,45 @@ final class Casa {
     }
 
     static JSONObject pedir(String casa, String passe, String oQue, JSONObject corpo) throws IOException, JSONException {
-        HttpURLConnection ligacao = (HttpURLConnection) new URL(casa + "/api/ajudante/" + oQue).openConnection();
+        HttpURLConnection ligacao = chamar(casa, passe, oQue);
         try {
-            ligacao.setConnectTimeout(ESPERA);
-            ligacao.setReadTimeout(ESPERA);
-            ligacao.setInstanceFollowRedirects(false);
             ligacao.setRequestProperty("Content-Type", "application/json");
-            ligacao.setRequestProperty("User-Agent", "quero-ver-ajudante");
-            if (!passe.isEmpty()) ligacao.setRequestProperty("Authorization", "Bearer " + passe);
             ligacao.setDoOutput(true);
             ligacao.getOutputStream().write(corpo.toString().getBytes(StandardCharsets.UTF_8));
-            int resposta = ligacao.getResponseCode();
-            if (resposta != HttpURLConnection.HTTP_OK) throw new Recusou(resposta);
-            return new JSONObject(tudo(ligacao.getInputStream()));
+            return new JSONObject(new String(resposta(ligacao), StandardCharsets.UTF_8));
         } finally {
             ligacao.disconnect();
         }
     }
 
-    private static String tudo(InputStream entrada) throws IOException {
+    /** O ajudante numa versão depois da `tem`, se houver, ou null. */
+    static Atualizacao versaoNova(String casa, String passe, int tem) throws IOException {
+        HttpURLConnection ligacao = chamar(casa, passe, "novo?tem=" + tem);
+        try {
+            if (ligacao.getResponseCode() == HttpURLConnection.HTTP_NO_CONTENT) return null;
+            return new Atualizacao(ligacao.getHeaderFieldInt("x-versao", 0), resposta(ligacao));
+        } finally {
+            ligacao.disconnect();
+        }
+    }
+
+    private static HttpURLConnection chamar(String casa, String passe, String oQue) throws IOException {
+        HttpURLConnection ligacao = (HttpURLConnection) new URL(casa + "/api/ajudante/" + oQue).openConnection();
+        ligacao.setConnectTimeout(ESPERA);
+        ligacao.setReadTimeout(ESPERA);
+        ligacao.setInstanceFollowRedirects(false);
+        ligacao.setRequestProperty("User-Agent", "quero-ver-ajudante");
+        if (!passe.isEmpty()) ligacao.setRequestProperty("Authorization", "Bearer " + passe);
+        return ligacao;
+    }
+
+    private static byte[] resposta(HttpURLConnection ligacao) throws IOException {
+        int resposta = ligacao.getResponseCode();
+        if (resposta != HttpURLConnection.HTTP_OK) throw new Recusou(resposta);
+        InputStream entrada = ligacao.getInputStream();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         byte[] pedaco = new byte[8192];
         for (int n = entrada.read(pedaco); n >= 0; n = entrada.read(pedaco)) bytes.write(pedaco, 0, n);
-        return bytes.toString("UTF-8");
+        return bytes.toByteArray();
     }
 }

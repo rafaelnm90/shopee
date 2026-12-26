@@ -56,6 +56,17 @@ test("o celular baixa o aplicativo daqui, e o app sabe qual é a versão dele", 
   assert.equal((await baixar(montar({}))).status, 404);
 });
 
+test("o ajudante busca aqui a versão nova dele, com o próprio passe, e nada vem quando a que ele tem é a última", async () => {
+  const { convite } = await dono("POST", "ajudante/convite");
+  const { passe } = (await pedir("POST", "ajudante/ligar", { convite, nome: "Celular da Ana" })).dados;
+  const buscar = async (tem, cabecalhos = { authorization: `Bearer ${passe}` }, deQuem = servidor) => deQuem.fetch(new Request(`${APP}/api/ajudante/novo?tem=${tem}`, { headers: cabecalhos }), ambiente);
+  const nova = await buscar(2);
+  assert.deepEqual([nova.status, nova.headers.get("x-versao"), await nova.text()], [200, "3", "o aplicativo"]);
+  for (const tem of [3, 4]) assert.equal((await buscar(tem)).status, 204, `quem tem a ${tem}`);
+  assert.equal((await buscar(2, undefined, montar({}))).status, 204, "sem o aplicativo no servidor, não há versão nova");
+  for (const semPasse of [{}, { authorization: `Bearer ${"0".repeat(64)}` }, { cookie: passeDoDono }]) assert.equal((await buscar(2, semPasse)).status, 401);
+});
+
 test("no filme, conta o tempo em que a TV fica no streaming certo e marca sozinho quando ele acaba", async () => {
   await porNaLista(DUNA);
   await foiVer(DUNA);

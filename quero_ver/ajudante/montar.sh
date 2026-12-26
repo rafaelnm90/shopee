@@ -8,7 +8,7 @@
 #
 # Assina com a chave de CHAVE (um .p12) e a senha de SENHA_DA_CHAVE. O celular só troca um aplicativo pela versão nova quando
 # as duas têm a mesma assinatura. Sem a chave, faz uma na hora, que só serve para os testes, e deixa o aplicativo falar com o
-# servidor de mentira, sem https.
+# servidor de mentira, sem https. Em CHAVE_DE_TESTE, essa fica guardada, para montar depois a versão que vai no lugar desta.
 set -euo pipefail
 PASTA="$(realpath "$1")"
 SAIDA="$(realpath -m "$2")"
@@ -26,9 +26,9 @@ d8() { if [ -n "${R8_JAR:-}" ]; then java -cp "$R8_JAR" com.android.tools.r8.D8 
 cp "$PASTA/AndroidManifest.xml" "$TRABALHO/AndroidManifest.xml"
 TESTE=()
 if [ -z "${CHAVE:-}" ]; then
-  SENHA_DA_CHAVE="$(openssl rand -hex 16)"
-  CHAVE="$TRABALHO/chave.p12"
-  keytool -genkeypair -storetype PKCS12 -keystore "$CHAVE" -storepass "$SENHA_DA_CHAVE" -alias ajudante -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Teste" > /dev/null 2>&1
+  SENHA_DA_CHAVE="so-para-testes"
+  CHAVE="${CHAVE_DE_TESTE:-$TRABALHO/chave.p12}"
+  [ -f "$CHAVE" ] || keytool -genkeypair -storetype PKCS12 -keystore "$CHAVE" -storepass "$SENHA_DA_CHAVE" -alias ajudante -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Teste" > /dev/null 2>&1
   sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$TRABALHO/AndroidManifest.xml"
   TESTE=(--debug-mode)
 fi

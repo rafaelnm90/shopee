@@ -123,6 +123,9 @@ function secaoDosAvisos() {
   return { el: secao("Avisos no celular", corpo), atualizar };
 }
 
+/** A primeira versão do ajudante que se troca sozinha pela seguinte. */
+const TROCA_SOZINHO = 5;
+
 /** O aplicativo que olha a TV: como pôr no celular, e como estão os que já foram ligados. */
 function secaoDoAjudante() {
   const corpo = h("div", { class: "avisos" });
@@ -156,8 +159,10 @@ function secaoDoAjudante() {
       ...ligados.map((a) => linha(a, a === daqui)),
       daqui && versao > daqui.versao && h("div", { class: "avisos" },
         // O ajudante só conta que versão ele é quando olha uma TV: antes da primeira, não dá para saber se é a de agora.
-        h("p", null, daqui.versao ? "Saiu uma versão nova do ajudante. É só instalar por cima." : "Ele não acha a sua TV? A versão de agora pode conhecer mais marcas. É só instalar por cima."),
-        baixar("Atualizar o ajudante", daqui.versao ? "botao forte" : "botao")),
+        h("p", null, !daqui.versao ? "Ele não acha a sua TV? A versão de agora pode conhecer mais marcas. É só instalar por cima."
+          : daqui.versao >= TROCA_SOZINHO ? "Saiu uma versão nova do ajudante. Para ele se atualizar já, é só abri-lo. Se não der certo, instale por cima."
+            : "Saiu uma versão nova do ajudante. É só instalar por cima. Dela em diante, ele se atualiza sozinho."),
+        baixar("Atualizar o ajudante", daqui.versao && daqui.versao < TROCA_SOZINHO ? "botao forte" : "botao")),
       h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que você foi ver, quando ele acaba. O que passar sem você ter avisado fica guardado, e ele pergunta se era você. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV. Pode olhar mais de uma: nele, você dá um nome a cada TV e escolhe quais ele olha. O que elas mostram fica só no seu Quero Ver."),
       h("p", { class: "apoio" }, "Na TV com Google TV, ele também passa os episódios de um tópico misturados, um atrás do outro: abra o tópico na sua lista e toque em Misturar na TV."),
       !daqui && versao && ligados.length > 0 && h("p", null, "Para pôr o ajudante também neste celular:"),

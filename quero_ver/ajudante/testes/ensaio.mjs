@@ -1,10 +1,12 @@
 /**
  * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
  * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha,
- * pôr também uma LG de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, reiniciar, tirá-la e desligar. No fim, o
- * aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
+ * pôr também uma LG de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, trocar-se três vezes por uma versão nova,
+ * reiniciar, tirar a LG e desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas
+ * entre eles é o quero_ver_ajudante.yml.
  *
- * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk, os dois primeiros pelo nome que o adb lhes dá.
+ * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o adb lhes
+ * dá e, os outros, as versões 1 a 4 dele, com a mesma assinatura.
  */
 
 import { readFileSync } from "node:fs";
@@ -17,7 +19,7 @@ import { aparelho, dizer, esperar } from "./aparelho.mjs";
 import { abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 const { _android } = createRequire(import.meta.url)("playwright");
-const [, , CELULAR, TV, APK] = process.argv;
+const [, , CELULAR, TV, APK, ...SEGUINTES] = process.argv;
 const PORTA = 8787;
 const AJUDANTE = "quero.ver.ajudante";
 const PORTA_DO_CHROME = 9333;
@@ -41,7 +43,10 @@ const avisos = () => celular.shell("dumpsys notification --noredact").split(/Not
   .map((r) => [r.match(/android\.title=\w+ \((.*)\)/)?.[1], r.match(/android\.text=\w+ \((.*)\)/)?.[1]].join(": "));
 const temAviso = (qual) => () => avisos().find((a) => qual.test(a));
 
-const casa = await abrirCasa({ porta: PORTA, aplicativo: { corpo: readFileSync(APK), versao: 1 } });
+const aplicativo = { corpo: readFileSync(APK), versao: 1 };
+const casa = await abrirCasa({ porta: PORTA, aplicativo });
+/** O Quero Ver passa a ter a versão seguinte do ajudante. */
+const sairVersao = () => Object.assign(aplicativo, { corpo: readFileSync(SEGUINTES[aplicativo.versao - 1]), versao: aplicativo.versao + 1 });
 // Um filme de seis minutos: o fim dele dá para esperar.
 casa.mundo.mudar[438631] = { 6: 6 };
 const tunel = () => celular.adb("reverse", `tcp:${PORTA}`, `tcp:${PORTA}`);
@@ -501,6 +506,77 @@ if (ligou) {
     }
     await celular.achar("Tudo ligado", 5);
   });
+
+  const instalada = () => Number(celular.shell(`dumpsys package ${AJUDANTE} | grep -m1 -o 'versionCode=[0-9]*'`).split("=")[1]);
+  const entrou = (versao) => () => instalada() === versao && `versão ${versao}`;
+  /** Abre o ajudante, que acha a versão nova e diz que vai se trocar por ela. É tela de poucos segundos, e ler uma leva quase isso: ficam as fotos. */
+  const abrirNaVersaoNova = async () => {
+    celular.shell(`input keyevent HOME; am start -n ${AJUDANTE}/.Tela`);
+    for (let vez = 1; vez <= 3; vez++) {
+      await esperar(700);
+      celular.foto(`atualizando ${vez}`);
+    }
+  };
+  /** A pergunta do próprio Android, e não a tela do ajudante. */
+  const responderAoAndroid = async (resposta) => {
+    await celular.achar(/^Cancelar$/i, 30);
+    dizer("a pergunta:", celular.escrito());
+    celular.foto("a pergunta do Android");
+    await celular.tocar(resposta);
+  };
+
+  const podeSeTrocar = await parte("a permissão de se atualizar, e a versão nova que entra sozinha quando ele é aberto", async () => {
+    await abrirOAjudante();
+    celular.foto("a permissão que falta");
+    await celular.tocar(/^Permitir que eu me atualize$/);
+    await celular.achar(/^Permitir (desta|dessa) fonte$/i);
+    await celular.tocarEm(celular.tela().find((no) => no.classe === "Switch"));
+    celular.foto("a permissão dada");
+    // O Android fecha o ajudante quando ele ganha a permissão: na volta, a tela é refeita, e o convite de quando ele se ligou já não vale.
+    celular.shell("input keyevent BACK");
+    await celular.achar("Tudo ligado");
+    conferir("não pede mais a permissão", !/Permitir que eu/.test(celular.escrito()), celular.escrito());
+
+    sairVersao();
+    await abrirNaVersaoNova();
+    await ate("trocou-se", entrou(2), 60);
+    await ate("avisou que já pode ser aberto", temAviso(/^Ajudante atualizado: Toque para abrir de novo\.$/), 30);
+    await ate("o Quero Ver sabe qual é a versão", async () => (await ajudante()).versao === 2 && "2", 60);
+    await celular.tocarEm(await abrirAGaveta(/^Ajudante atualizado$/));
+    await celular.achar("Tudo ligado");
+    conferir("as TVs continuam lá, com os nomes", /Quarto/.test(celular.escrito()) && celular.tela().filter((no) => no.classe === "Switch").length === 2, celular.escrito());
+    conferir("o aviso saiu", !avisos().some((a) => /^Ajudante atualizado/.test(a)));
+  });
+
+  if (podeSeTrocar) {
+    await parte("a troca em que o Android pergunta: a pessoa não quer e, depois, quer", async () => {
+      // Logo depois de uma troca sem pergunta, o Android faz questão de perguntar. Aqui, esse logo dura uma hora.
+      dizer("no Android:", celular.shell("pm help | grep -A 7 set-silent-updates-policy; pm set-silent-updates-policy --throttle-time 3600"));
+      sairVersao();
+      await abrirNaVersaoNova();
+      await responderAoAndroid(/^Cancelar$/i);
+      await celular.achar("Saiu uma versão nova, mas ela não foi instalada.", 20);
+      celular.foto("a versão nova que não entrou");
+      await celular.tocar(/^Atualizar$/);
+      await responderAoAndroid(/^(Atualizar|Instalar)$/i);
+      dizer("depois do sim:", celular.escrito());
+      await ate("trocou-se", entrou(3), 60);
+      celular.shell("pm set-silent-updates-policy --reset");
+    });
+
+    await parte("a versão nova que entra sem ninguém abrir o ajudante", async () => {
+      tv.shell("input keyevent HOME");
+      celular.shell("input keyevent HOME");
+      sairVersao();
+      const naHora = () => celular.shell(`su 0 am broadcast -a ${AJUDANTE}.HORA -n ${AJUDANTE}/.Despertar`);
+      // O Android também só troca de novo sem perguntar meio minuto depois da última vez.
+      await esperar(40_000);
+      dizer("a hora marcada:", naHora());
+      await ate("trocou-se", entrou(4), 60);
+      await ate("o Quero Ver sabe qual é a versão", async () => (await ajudante()).versao === 4 && "4", 60);
+      conferir("sem aviso nenhum", !avisos().some((a) => /[Aa]judante/.test(a)), avisos().join(" | "));
+    });
+  }
 
   await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
     const { noticia } = await ajudante();

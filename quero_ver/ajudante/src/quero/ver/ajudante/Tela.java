@@ -40,7 +40,7 @@ import quero.ver.ajudante.tv.Tv;
 /**
  * A tela do ajudante: liga o celular ao Quero Ver e às TVs, uma vez só, e depois diz como estão e deixa escolher para quais ele
  * olha e com que nome. O Quero Ver a abre em quero-ver-ajudante://ligar, com o endereço dele e um convite; pelo ícone, ela
- * continua do ponto em que parou.
+ * continua do ponto em que parou. Aberta, procura também uma versão nova do ajudante e já se troca por ela.
  */
 public final class Tela extends Activity {
     private static final int AVISOS = 1;
@@ -52,6 +52,12 @@ public final class Tela extends Activity {
     /** O roteador é um aparelho da rede, e está em todas. */
     private static final int SO_O_ROTEADOR = 1;
     private static final String DESISTIU = "";
+    /** O bastante para a pessoa ler por que ele vai se fechar e, depois, para o Android o trocar. */
+    private static final int TEMPO_DE_LER = 2500;
+    private static final int TEMPO_DE_TROCAR = 12_000;
+
+    /** A que a pessoa está vendo, ou null. */
+    private static volatile Tela naFrente;
 
     private Guardado guardado;
     private ScrollView rolagem;
@@ -68,7 +74,23 @@ public final class Tela extends Activity {
     private Runnable paraTras;
     /** Se foi o Quero Ver que a abriu, e a pessoa não saiu dela desde então: para voltar a ele, basta sair da frente. */
     private boolean chamada;
-    private boolean nasInformacoes;
+    private boolean nasConfiguracoes;
+    /** A versão nova do ajudante, quando há uma. */
+    private Atualizacao nova;
+    /** Se a tela de agora é a de sempre, com tudo ligado, em que ele pode se trocar sem atrapalhar a pessoa. */
+    private boolean naDeSempre;
+    /** A vez da tela em que ele estava se trocando. */
+    private int naTroca;
+
+    static boolean aberta() {
+        return naFrente != null;
+    }
+
+    /** A versão nova não entrou, ou a pessoa não quis: quem espera por ela volta à tela de sempre. */
+    static void naoTrocou() {
+        Tela tela = naFrente;
+        if (tela != null) tela.naTela(tela.naTroca, tela::continuar);
+    }
 
     @Override protected void onCreate(Bundle antes) {
         super.onCreate(antes);
@@ -80,18 +102,25 @@ public final class Tela extends Activity {
         coluna.setPadding(dp(24), dp(48), dp(24), dp(32));
         rolagem.addView(coluna);
         setContentView(rolagem);
-        chegou(getIntent());
+        chegou(getIntent(), antes != null);
     }
 
     @Override protected void onNewIntent(Intent pedido) {
         super.onNewIntent(pedido);
-        chegou(pedido);
+        chegou(pedido, false);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        naFrente = this;
+        Avisos.tirarODaVersao(this);
     }
 
     @Override protected void onResume() {
         super.onResume();
         if (saiu && aoVoltar != null) aoVoltar.run();
         saiu = false;
+        procurarVersao();
     }
 
     @Override protected void onPause() {
@@ -100,8 +129,9 @@ public final class Tela extends Activity {
     }
 
     @Override protected void onStop() {
-        chamada &= nasInformacoes;
-        nasInformacoes = false;
+        chamada &= nasConfiguracoes;
+        nasConfiguracoes = false;
+        naFrente = null;
         super.onStop();
     }
 
@@ -111,10 +141,11 @@ public final class Tela extends Activity {
         else paraTras.run();
     }
 
-    private void chegou(Intent pedido) {
+    private void chegou(Intent pedido, boolean refeita) {
         Uri endereco = pedido.getData();
-        // Reaberta pelos aplicativos recentes, ela traz de novo o pedido antigo: aquele convite já foi usado.
-        boolean deNovo = (pedido.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        // Reaberta pelos aplicativos recentes, ou refeita depois de o Android fechar o aplicativo por trás dela, como faz quando ele
+        // ganha a permissão de instalar, ela traz de novo o pedido antigo: aquele convite já foi usado.
+        boolean deNovo = refeita || (pedido.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         chamada = endereco != null && !deNovo;
         convite = chamada && casaDe(endereco) != null ? endereco : null;
         continuar();
@@ -380,6 +411,11 @@ public final class Tela extends Activity {
     /* Tudo ligado. */
 
     private void pronto() {
+        boolean podeTrocar = Atualizacao.pode(this);
+        if (nova != null && podeTrocar && !tentouANova() && !Olheiro.olhando) {
+            trocarPelaNova();
+            return;
+        }
         List<JSONObject> tvs = guardado.tvs();
         if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
         else limpar("Não estou olhando nenhuma TV", "Ligue a chave de uma delas para eu voltar a marcar sozinho o que você vê.");
@@ -390,6 +426,15 @@ public final class Tela extends Activity {
         }
         contarAsTvs(vez, cartoes);
         texto("Só procuro as TVs com a chave ligada. Para trocar o nome de uma, toque nele.");
+        if (!podeTrocar) {
+            texto((nova == null ? "Quando sair uma versão nova, posso" : "Saiu uma versão nova, e posso") + " me atualizar sozinho. Só preciso da sua permissão, uma vez: na tela que abrir, ligue a chave.");
+            leve("Permitir que eu me atualize", () -> configurar(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
+        } else if (tentouANova()) {
+            texto("Saiu uma versão nova, mas ela não foi instalada. Se o celular não deixar, baixe-a no Quero Ver, em Ajustes.");
+            leve("Atualizar", this::trocarPelaNova);
+        } else if (nova != null) {
+            texto("Saiu uma versão nova. Eu me atualizo quando acabar o que você está vendo.");
+        }
         if (faltaPermissao()) {
             texto("Falta permitir " + (semAvisos() ? semBateria() ? "as notificações e a bateria" : "as notificações" : "a bateria") + ": sem isso, posso parar no meio do filme.");
             leve("Permitir", semAvisos() && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ? this::informacoes : this::pedirPermissoes);
@@ -407,8 +452,36 @@ public final class Tela extends Activity {
         });
         leve("Pôr outra TV", this::procurar);
         leve("Desligar o ajudante", this::desligar);
-        // Na volta das informações do aplicativo ou do Quero Ver, o que ela diz pode ter mudado.
+        texto("Versão " + guardado.versao() + "." + (podeTrocar ? " Quando sair outra, eu me atualizo." : ""));
+        // Na volta das configurações do celular ou do Quero Ver, o que ela diz pode ter mudado.
         aoVoltar = this::continuar;
+        naDeSempre = true;
+    }
+
+    /** Pergunta ao Quero Ver se há uma versão nova. Quem já foi fazer outra coisa a encontra ao voltar à tela de sempre. */
+    private void procurarVersao() {
+        if (!guardado.ligado()) return;
+        trabalhar(() -> {
+            Atualizacao achada = Atualizacao.procurar(guardado);
+            runOnUiThread(() -> {
+                nova = achada;
+                if (nova != null && naDeSempre && !isDestroyed()) deNovo();
+            });
+        }, falhou -> {});
+    }
+
+    /** Se já tentou se trocar por ela com a pessoa olhando. */
+    private boolean tentouANova() {
+        return nova != null && guardado.tentouNaFrente() && nova.versao <= guardado.versaoTentada();
+    }
+
+    /** O Android fecha o aplicativo para o trocar. Quando quer perguntar antes, a pergunta dele vem por cima desta tela. */
+    private void trocarPelaNova() {
+        int desta = ocupar("Estou me atualizando", "Saiu uma versão nova. Se o celular perguntar, confirme. Vou me fechar por uns segundos: depois, é só me abrir de novo.");
+        naTroca = desta;
+        // Quem confirmou a pergunta volta para cá antes da troca. Quem saiu sem responder também, e para ela a troca não vem.
+        aoVoltar = () -> depois(desta, tentouANova() ? TEMPO_DE_TROCAR : 0, this::continuar);
+        depois(desta, TEMPO_DE_LER, () -> trabalhar(() -> nova.instalar(this, true), falhou -> naTela(desta, this::continuar)));
     }
 
     /** A mesma tela, com o que mudou nela, sem tirar a pessoa de onde está. */
@@ -422,10 +495,7 @@ public final class Tela extends Activity {
     private void olhar(JSONObject tv, boolean olha) {
         guardado.olhar(tv, olha);
         mudaramAsTvs();
-        int desta = vez;
-        coluna.postDelayed(() -> {
-            if (vez == desta) deNovo();
-        }, CHAVE_CORRENDO);
+        depois(vez, CHAVE_CORRENDO, this::deNovo);
     }
 
     /** Quem está olhando olha já, que a TV pode ser a que a pessoa via. E, sem nenhuma para olhar, ele tinha parado de acordar sozinho. */
@@ -485,16 +555,19 @@ public final class Tela extends Activity {
                 JSONArray tvs = resposta == null ? null : resposta.optJSONArray("tvs");
                 for (int i = 0; i < cartoes.size(); i++) cartoes.get(i).setText(tvs == null ? "Sem internet para falar com o Quero Ver." : tvs.optString(i));
                 if (resposta != null && resposta.optInt("espera") > 0 && !Olheiro.olhando) Olheiro.acordar(this);
-                if (!cartoes.isEmpty()) coluna.postDelayed(() -> {
-                    if (vez == desta && !saiu) contarAsTvs(desta, cartoes);
-                }, OLHAR_DE_NOVO);
+                if (!cartoes.isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
             });
         }, falhou -> {});
     }
 
     private void informacoes() {
-        nasInformacoes = true;
-        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        configurar(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+    }
+
+    /** Abre, nas configurações do celular, uma tela que é só deste aplicativo. */
+    private void configurar(String tela) {
+        nasConfiguracoes = true;
+        startActivity(new Intent(tela, Uri.parse("package:" + getPackageName())));
     }
 
     private void abrir(String endereco) {
@@ -507,6 +580,7 @@ public final class Tela extends Activity {
         vez++;
         aoVoltar = null;
         paraTras = null;
+        naDeSempre = false;
         if (coluna.hasFocus()) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(coluna.getWindowToken(), 0);
         rolagem.scrollTo(0, 0);
         coluna.removeAllViews();
@@ -633,6 +707,13 @@ public final class Tela extends Activity {
                 falha.contar(e);
             }
         }, "trabalho").start();
+    }
+
+    /** Daqui a tantos milissegundos, se a pessoa ainda estiver vendo a mesma tela. */
+    private void depois(int desta, int espera, Runnable acao) {
+        coluna.postDelayed(() -> {
+            if (vez == desta && !saiu) acao.run();
+        }, espera);
     }
 
     /** Mostra o resultado, se a pessoa ainda está na tela que o pediu. */

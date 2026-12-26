@@ -20,6 +20,9 @@ final class Avisos {
     private static final int SOLTO = 2;
     private static final String OLHANDO = "olhando";
     private static final String MARCOU = "marcou";
+    private static final String SAIU = "saiu";
+    private static final String TROCOU = "trocou";
+    private static final String VERSAO = "versao";
 
     private Avisos() {}
 
@@ -46,23 +49,50 @@ final class Avisos {
         }
     }
 
-    /** O único que não vem do servidor: ele não atende mais este ajudante. */
+    /* Os que não vêm do servidor. */
+
+    /** Ele não atende mais este ajudante. */
     static void desligado(Context contexto) {
-        try {
-            mostrar(contexto, new JSONArray().put(new JSONObject().put("id", "desligado").put("titulo", "O ajudante foi desligado")
-                    .put("texto", "Para ligar de novo, abra o Quero Ver, vá em Ajustes e toque em Ligar o ajudante.")));
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
-        }
+        mostrar(contexto, new JSONArray().put(dizeres("desligado", "O ajudante foi desligado", "Para ligar de novo, abra o Quero Ver, vá em Ajustes e toque em Ligar o ajudante.")));
+    }
+
+    /** Há uma versão nova, e a troca precisa da pessoa. Não toca: pode ser de madrugada. */
+    static void saiuVersao(Context contexto) {
+        daVersao(contexto, SAIU, "Saiu uma versão nova do ajudante", "Toque para atualizar.");
+    }
+
+    /** O ajudante, que se fechou na frente da pessoa para se trocar, já pode ser aberto. */
+    static void trocouDeVersao(Context contexto) {
+        daVersao(contexto, TROCOU, "Ajudante atualizado", "Toque para abrir de novo.");
+    }
+
+    /** O toque abre o próprio ajudante. */
+    private static void daVersao(Context contexto, String canal, String titulo, String texto) {
+        PendingIntent abrir = PendingIntent.getActivity(contexto, 0, new Intent(contexto, Tela.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
+        gerente(contexto).notify(VERSAO, SOLTO, montar(contexto, canal, VERSAO, dizeres(VERSAO, titulo, texto)).setContentIntent(abrir).setAutoCancel(true).build());
+    }
+
+    static void tirarODaVersao(Context contexto) {
+        tirar(contexto, VERSAO);
     }
 
     static void tirar(Context contexto, String id) {
         gerente(contexto).cancel(id, SOLTO);
     }
 
+    private static JSONObject dizeres(String id, String titulo, String texto) {
+        try {
+            return new JSONObject().put("id", id).put("titulo", titulo).put("texto", texto);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static Notification.Builder montar(Context contexto, String canal, String id, JSONObject aviso) {
         gerente(contexto).createNotificationChannel(new NotificationChannel(OLHANDO, "Enquanto olha a TV", NotificationManager.IMPORTANCE_LOW));
         gerente(contexto).createNotificationChannel(new NotificationChannel(MARCOU, "O que foi marcado", NotificationManager.IMPORTANCE_DEFAULT));
+        gerente(contexto).createNotificationChannel(new NotificationChannel(SAIU, "Versão nova do ajudante", NotificationManager.IMPORTANCE_LOW));
+        gerente(contexto).createNotificationChannel(new NotificationChannel(TROCOU, "Ajudante atualizado", NotificationManager.IMPORTANCE_HIGH));
         String texto = aviso.optString("texto");
         Notification.Builder montado = new Notification.Builder(contexto, canal)
                 .setSmallIcon(R.drawable.aviso)

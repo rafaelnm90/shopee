@@ -196,6 +196,30 @@ final class Guardado {
         gaveta.edit().putLong("procurouEm", System.currentTimeMillis()).apply();
     }
 
+    /** Quando o Quero Ver disse pela última vez se há uma versão nova do ajudante. */
+    long procurouVersaoEm() {
+        return gaveta.getLong("procurouVersaoEm", 0);
+    }
+
+    void procurouVersao() {
+        gaveta.edit().putLong("procurouVersaoEm", System.currentTimeMillis()).apply();
+    }
+
+    /** A última versão nova que ele tentou pôr no lugar desta, ou de que avisou a pessoa. */
+    int versaoTentada() {
+        return gaveta.getInt("versaoTentada", 0);
+    }
+
+    /** Se a tentativa foi com a pessoa olhando para ele. */
+    boolean tentouNaFrente() {
+        return gaveta.getBoolean("tentouNaFrente", false);
+    }
+
+    void tentouVersao(int versao, boolean naFrente) {
+        // Quando dá certo, este processo acaba logo em seguida: isto tem de estar gravado antes.
+        gaveta.edit().putInt("versaoTentada", versao).putBoolean("tentouNaFrente", naFrente).commit();
+    }
+
     Identidade identidade() throws GeneralSecurityException, IOException {
         return Identidade.em(new File(contexto.getFilesDir(), "identidade.p12"));
     }

@@ -80,11 +80,17 @@ class Recusa extends Error {
   }
 }
 
-/** O aplicativo do ajudante, para o celular baixar e instalar. */
+/** O aplicativo do ajudante, para o celular baixar e instalar. A `x-versao` é para o próprio ajudante, quando se atualiza. */
 function entregarAplicativo(aplicativo) {
   if (!aplicativo) throw new Recusa(404, "sumiu");
   return new Response(aplicativo.corpo, {
-    headers: { "content-type": "application/vnd.android.package-archive", "content-disposition": 'attachment; filename="ajudante-do-quero-ver.apk"', "cache-control": "no-store", "x-content-type-options": "nosniff" },
+    headers: {
+      "content-type": "application/vnd.android.package-archive",
+      "content-disposition": 'attachment; filename="ajudante-do-quero-ver.apk"',
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "x-versao": String(aplicativo.versao),
+    },
   });
 }
 
@@ -416,6 +422,10 @@ async function atender(pedido, ambiente, aplicativo) {
       await exigirAjudante(pedido, banco);
       await anotarProcura(segredos(banco), await corpoDo(pedido));
       return responder({ ok: true });
+    case "GET /api/ajudante/novo":
+      // O ajudante quer se trocar pela versão nova dele: vai junto na resposta, ou nada, quando a que ele tem é a última.
+      await exigirAjudante(pedido, banco);
+      return aplicativo?.versao > Number(url.searchParams.get("tem")) ? entregarAplicativo(aplicativo) : new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
     case "POST /api/ajudante/sair":
       await sair(banco, await exigirAjudante(pedido, banco));
       return responder({ ok: true });

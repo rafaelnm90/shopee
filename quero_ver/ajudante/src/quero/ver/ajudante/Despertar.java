@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -14,10 +15,16 @@ import java.io.IOException;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** O que acorda o ajudante fora da tela: a hora marcada, o celular que acabou de ligar e o toque num botão dos avisos. */
+/**
+ * O que acorda o ajudante fora da tela: a hora marcada, o celular que acabou de ligar, o toque num botão dos avisos e a versão nova
+ * dele, na hora em que entra no lugar da antiga.
+ */
 public final class Despertar extends BroadcastReceiver {
     static final String BOTAO = "quero.ver.ajudante.BOTAO";
     private static final String HORA = "quero.ver.ajudante.HORA";
+    /** Como foi a troca pela versão nova, que vem junto, em VERSAO. */
+    static final String TROCOU = "quero.ver.ajudante.TROCOU";
+    static final String VERSAO = "quero.ver.ajudante.VERSAO";
     /** De quanto em quanto tempo ele dá uma olhada sozinho, em segundos, se o servidor não disser outra coisa. */
     static final int SOZINHO = 15 * 60;
     /** O celular que acabou de ligar ainda vai entrar no Wi-Fi. */
@@ -34,24 +41,52 @@ public final class Despertar extends BroadcastReceiver {
         PendingResult ainda = goAsync();
         new Thread(() -> {
             try {
-                if (BOTAO.equals(pedido.getAction())) tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment());
-                else if (Intent.ACTION_BOOT_COMPLETED.equals(pedido.getAction())) marcar(contexto, DEPOIS_DE_LIGAR);
-                else olharSozinho(contexto);
+                switch (String.valueOf(pedido.getAction())) {
+                    case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); break;
+                    case TROCOU: comoFoiATroca(contexto, pedido); break;
+                    case Intent.ACTION_BOOT_COMPLETED: marcar(contexto, DEPOIS_DE_LIGAR); break;
+                    case Intent.ACTION_MY_PACKAGE_REPLACED: estreou(contexto); break;
+                    default: if (new Guardado(contexto).pronto() && !olhar(contexto, true)) Atualizacao.porTras(contexto);
+                }
             } finally {
                 ainda.finish();
             }
         }, "despertar").start();
     }
 
-    private static void olharSozinho(Context contexto) {
-        if (!new Guardado(contexto).pronto()) return;
+    /** Olha e marca a próxima vez. Devolve se há alguém vendo algo que ele acompanha. O `sozinho` é o do Vigia. */
+    private static boolean olhar(Context contexto, boolean sozinho) {
         // Antes de olhar: aconteça o que acontecer, há uma próxima vez.
         marcar(contexto, SOZINHO);
-        JSONObject resposta = Vigia.olhar(contexto, true);
-        if (resposta == null) return;
+        JSONObject resposta = Vigia.olhar(contexto, sozinho);
+        if (resposta == null) return false;
         int espera = resposta.optInt("espera");
         if (espera > 0 && !Olheiro.acordar(contexto)) marcar(contexto, espera);
         if (espera <= 0) marcar(contexto, resposta.optInt("dormir", SOZINHO));
+        return espera > 0;
+    }
+
+    /** Esta versão acabou de entrar no lugar da antiga. */
+    private static void estreou(Context contexto) {
+        Guardado guardado = new Guardado(contexto);
+        if (guardado.tentouNaFrente() && guardado.versaoTentada() == guardado.versao()) Avisos.trocouDeVersao(contexto);
+        // Também com as TVs apagadas: o Quero Ver, que mostra a versão que está em cada celular, já fica sabendo desta.
+        olhar(contexto, false);
+    }
+
+    /** O que o Android fez com o pedido de troca. Do que deu certo cuida o `estreou`, já na versão nova. */
+    @SuppressWarnings("deprecation") // O jeito novo de ler a pergunta só existe a partir do Android 13.
+    private static void comoFoiATroca(Context contexto, Intent resposta) {
+        int como = resposta.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (como == PackageInstaller.STATUS_SUCCESS) return;
+        if (como == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent pergunta = resposta.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (Tela.aberta()) contexto.startActivity(pergunta.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            else Atualizacao.esperarPorEla(contexto, resposta.getIntExtra(VERSAO, 0));
+            return;
+        }
+        Log.w(Vigia.REGISTRO, "a versão nova não entrou: " + como + " " + resposta.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+        Tela.naoTrocou();
     }
 
     /** O toque num botão de um aviso: quem sabe o que fazer com ele é o servidor. O aviso só sai da tela quando o toque chega lá. */
