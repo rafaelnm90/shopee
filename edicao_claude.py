@@ -158,9 +158,9 @@ EXPLICACOES_DOS_TONS = {TOM_NORMAL: "Normal 🎬: a edição de antes, sem zoeir
                         TOM_DINAMICO: "Dinâmico 🎥: uma cena nova a cada frase, com passagens de cinema.",
                         TOM_PACK: "Pack de memes 🎭: com os memes do pack.",
                         TOM_ALEATORIO: "Aleatório 🎲: o Claude escolhe."}
-# Os memes do pacote (P435 1): o Rafael compra o pacote e o põe no Drive, o Claude o lê e liga aqui. Mesmo comprado,
-# ele para enquanto a conta está na faixa da suspensão (6 pontos ou mais na Saúde do Vídeo), até os pontos zerarem.
-PACK_COMPRADO = False
+# Os memes do pacote (P435 1): comprado e posto no Drive pelo Rafael em 25/12/2026 (DECISOES.md, Trabalho com o Claude). Mesmo
+# assim, ele para enquanto a conta está na faixa da suspensão (6 pontos ou mais na Saúde do Vídeo), até os pontos zerarem.
+PACK_COMPRADO = True
 
 # A vez do vídeo (vez): o editado chegou, ainda espera, passou do prazo ou não está no caminho. E, no rascunho, o
 # vídeo que o Rafael pediu agora no De IA ✨ antes de o editado voltar, e o corpo do Claude que não saiu na edição.
