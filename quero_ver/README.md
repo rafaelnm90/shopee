@@ -347,6 +347,10 @@ conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na l
   ferramentas/ajudante.mjs` monta a versão seguinte e a assina com a chave que fica no banco do app (`ajudante-chave`, nos
   `segredos`). O celular só aceita a versão nova com a mesma assinatura: sem essa chave, todos teriam de tirar o ajudante e pôr
   outro.
+- A regra do Google para aplicativos de fora da Play Store: em 2027, instalar um deles num celular com os serviços do Google passa
+  a exigir que quem o fez esteja registrado (a [verificação de desenvolvedor](https://developer.android.com/developer-verification/guides/faq),
+  vista em 26/12/2026; no Brasil, até lá, só vale para as lojas participantes). Há uma conta grátis para até 50 aparelhos. O
+  registro do ajudante é na conta do Google do Rafael: só com o sim dele, quando estiver perto.
 - O convite: antes de alguém criar a senha, o app não tem dono. Por isso o Worker tem o segredo `CONVITE` (32 letras e
   números, de 0 a 9 e de a a f, por `wrangler deploy --secrets-file`), e a senha só nasce pelo link `/#convite-<segredo>`.
   Depois dela, o convite não abre mais nada, e o celular novo entra só com a senha.
