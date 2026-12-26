@@ -1,4 +1,5 @@
 """O comercial feito com a foto do anúncio (comercial_da_foto): os candidatos, a foto que serve, o plano, a prova e a vez do dia."""
+import asyncio
 import json
 import math
 import os
@@ -95,6 +96,31 @@ def _registro():
 
 
 # --- A vez do dia ---
+
+def test_o_comercial_cortado_por_um_reinicio_volta_no_mesmo_dia(base, monkeypatch):
+    de_verdade, vezes = comercial.fazer_um, []
+
+    async def cortado(*args, **outros):
+        vezes.append(1)
+        if len(vezes) == 1:
+            raise asyncio.CancelledError
+        return await de_verdade(*args, **outros)
+    monkeypatch.setattr(comercial, "fazer_um", cortado)
+    with pytest.raises(asyncio.CancelledError):
+        rodar(comercial.do_dia(AGORA))
+    assert campeoes.por_usar() == []
+    assert rodar(comercial.do_dia(AGORA + timedelta(minutes=30))) is True and len(campeoes.por_usar()) == 1
+    assert rodar(comercial.do_dia(AGORA + timedelta(hours=1))) is False and len(vezes) == 2
+
+
+def test_o_comercial_que_cai_com_um_erro_espera_o_dia_seguinte(base, monkeypatch):
+    async def cai(*_a, **_k):
+        raise OSError("o disco")
+    monkeypatch.setattr(comercial, "fazer_um", cai)
+    with pytest.raises(OSError):
+        rodar(comercial.do_dia(AGORA))
+    assert rodar(comercial.do_dia(AGORA + timedelta(minutes=30))) is False
+
 
 def test_o_comercial_do_dia_entra_na_fila_dos_videos_do_rafael(base):
     # Pedido do Rafael de 25/12/2026: "às vezes podemos fazer um vídeo para poder postar um produto específico no qual não temos

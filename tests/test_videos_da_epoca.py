@@ -1,4 +1,5 @@
 """Os vídeos dos produtos da próxima data do comércio (videos_da_epoca): a busca do dia, a vez na fila e a saída quando a data passa."""
+import asyncio
 import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace as N
@@ -149,6 +150,24 @@ def test_o_post_ja_olhado_nao_gasta_o_link_de_novo_e_sem_a_ia_os_bons_voltam(bas
     base.combinam = {"1"}
     assert um_dia() == {"posts": 1, "links": 1, "anúncio bom": 1, "da data": 1, "guardados": 1, "por usar": 1}
     assert um_dia()["posts"] == 0
+
+
+def test_a_busca_da_epoca_cortada_por_um_reinicio_volta_no_mesmo_dia(monkeypatch):
+    vezes = []
+
+    async def de_uma_data(_client, _data, nome, _liberados, _agora):
+        vezes.append(nome)
+        if len(vezes) == 1:
+            raise asyncio.CancelledError
+        return {"guardados": 0}
+    monkeypatch.setattr(da_epoca, "_de_uma_data", de_uma_data)
+    with pytest.raises(asyncio.CancelledError):
+        rodar(da_epoca.do_dia(None, AGORA))
+    assert rodar(da_epoca.do_dia(None, AGORA + timedelta(minutes=30))) and vezes == ["Volta às Aulas", *DE_JANEIRO]
+    assert not rodar(da_epoca.do_dia(None, AGORA + timedelta(hours=1)))
+    # O dia guardado antes de o fim ser anotado conta como feito.
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.pop("acabada_da_epoca"))
+    assert not rodar(da_epoca.do_dia(None, AGORA + timedelta(hours=2))) and len(vezes) == 3
 
 
 def test_o_limite_do_dia_e_o_dos_guardados(base, monkeypatch):

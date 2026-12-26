@@ -139,10 +139,10 @@ async def do_dia(client, agora):
     """A busca de cada data que está perto, uma vez por dia. True quando rodou."""
     dia = agora.strftime("%Y-%m-%d")
     datas = epocas.epocas_da_busca(agora)
-    if not datas or campeoes.ler().get("dia_da_epoca") == dia:
+    comeco = campeoes.vez_do_dia(campeoes.ler(), dia, "_da_epoca") if datas else None
+    if not comeco:
         return False
-    # Anotado antes: a busca que cai no meio não recomeça a cada olhada.
-    campeoes._guardar(dia_da_epoca=dia)
+    campeoes._guardar(**comeco)
     liberados, de_cada = campeoes._liberados(), {}
     for data, nome in datas:
         try:
@@ -151,7 +151,7 @@ async def do_dia(client, agora):
         except Exception as erro:
             registro_processos.registrar("espiao", PROCESSO, "não terminou", f"{nome}: {type(erro).__name__}", ok=False)
             logger.warning(f"⚠️ [Época] A busca de {nome} não terminou: {type(erro).__name__}")
-    campeoes._guardar(contas_da_epoca=de_cada)
+    campeoes._guardar(contas_da_epoca=de_cada, acabada_da_epoca=dia)
     return True
 
 

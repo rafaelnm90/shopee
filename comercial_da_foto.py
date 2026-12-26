@@ -744,9 +744,22 @@ async def do_dia(agora=None):
     """
     import videos_dos_campeoes
     agora, hoje = _agora(agora), _agora(agora).strftime("%Y-%m-%d")
-    if not LIGADO or agora.hour < HORA or ler().get("dia") == hoje or not tem_o_modelo():
+    comeco = videos_dos_campeoes.vez_do_dia(ler(), hoje) if LIGADO and agora.hour >= HORA and tem_o_modelo() else None
+    if not comeco:
         return False
-    db.atualizar_config(CHAVE, lambda dados: dados.update(dia=hoje))        # antes: a vez que cai no meio não recomeça a cada olhada
+    db.atualizar_config(CHAVE, lambda dados: dados.update(comeco))
+    try:
+        rodou = await _a_vez_do_dia(agora)
+    except Exception:
+        db.atualizar_config(CHAVE, lambda dados: dados.update(acabada=hoje))
+        raise
+    db.atualizar_config(CHAVE, lambda dados: dados.update(acabada=hoje))
+    return rodou
+
+
+async def _a_vez_do_dia(agora):
+    """O comercial do dia (do_dia), da escolha do produto ao registro. True quando a vez rodou."""
+    import videos_dos_campeoes
     cheia = sum(1 for video in videos_dos_campeoes.por_usar()
                 if video.get("comercial") and not (video.get("pedido") or video.get("campeao"))) >= GUARDADOS
     os.makedirs(PASTA, exist_ok=True)
