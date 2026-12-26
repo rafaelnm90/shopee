@@ -6,7 +6,7 @@ import { setTimeout as esperar } from "node:timers/promises";
 import { ErroDaFonte } from "../publico/js/base.js";
 import { ABREM_NA_TV, comoEntra, pedirOsTempos, podemPassar, sortearFila } from "../publico/js/mistura.js";
 import { estado } from "../publico/js/nucleo.js";
-import { conhece } from "../servidor/tv.js";
+import { servicoDa } from "../servidor/tv.js";
 
 const UM_MINUTO = 60_000;
 const HBO = { s: "hbomax", nome: "HBO Max" };
@@ -29,8 +29,9 @@ beforeEach(() => {
 });
 
 test("todo streaming em que a fila manda a TV entrar, o servidor reconhece na tela dela", () => {
-  assert.deepEqual(ABREM_NA_TV.filter((s) => !conhece(s)), []);
-  assert.equal(conhece("mercadoplay"), false);
+  const naGoogleTv = ["com.netflix.ninja", "com.amazon.amazonvideo.livingroom", "com.wbd.stream", "com.disney.disneyplus", "com.globo.globotv", "com.apple.atve.androidtv.appletv",
+    "com.cbs.ott", "com.crunchyroll.crunchyroid", "com.mubi", "tv.pluto.android"];
+  assert.deepEqual(naGoogleTv.map((app) => servicoDa({ app, nome: "" })), ABREM_NA_TV);
 });
 
 test("a série passa do próximo dela em diante, sem o que a pessoa já viu, sem o que falta no streaming, e para na temporada que ele não tem", () => {
