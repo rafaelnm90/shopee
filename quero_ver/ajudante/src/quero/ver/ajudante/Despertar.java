@@ -57,7 +57,7 @@ public final class Despertar extends BroadcastReceiver {
                 switch (String.valueOf(pedido.getAction())) {
                     case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); break;
                     case TROCOU: comoFoiATroca(contexto, pedido); break;
-                    case Intent.ACTION_BOOT_COMPLETED: marcar(contexto, DEPOIS_DE_LIGAR); break;
+                    case Intent.ACTION_BOOT_COMPLETED: ligou(contexto); break;
                     case Intent.ACTION_MY_PACKAGE_REPLACED: estreou(contexto); break;
                     default: if (new Guardado(contexto).pronto() && !vendo(olhar(contexto, true))) Atualizacao.porTras(contexto);
                 }
@@ -83,6 +83,12 @@ public final class Despertar extends BroadcastReceiver {
     /** Se há alguém vendo algo que ele acompanha. */
     private static boolean vendo(JSONObject resposta) {
         return resposta != null && resposta.optInt("espera") > 0;
+    }
+
+    /** O celular ligou. O que se reinicia de madrugada só o diz quando a pessoa o desbloqueia: as horas até ali não são de ninguém. */
+    private static void ligou(Context contexto) {
+        new Guardado(contexto).esquecerHora();
+        marcar(contexto, DEPOIS_DE_LIGAR);
     }
 
     /** Esta versão acabou de entrar no lugar da antiga. */

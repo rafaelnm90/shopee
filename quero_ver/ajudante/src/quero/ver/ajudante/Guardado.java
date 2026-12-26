@@ -180,9 +180,12 @@ final class Guardado {
 
     /** A hora marcada para ele acordar, no relógio do SystemClock.elapsedRealtime. Sem uma TV para olhar, tanto faz se ele acorda. */
     void guardarHora(long em) {
-        SharedPreferences.Editor nova = gaveta.edit();
-        if (pronto()) nova.putLong("hora", em).putInt("ligadas", vezesQueLigou()).apply();
-        else nova.remove("hora").apply();
+        if (pronto()) gaveta.edit().putLong("hora", em).putInt("ligadas", vezesQueLigou()).apply();
+        else esquecerHora();
+    }
+
+    void esquecerHora() {
+        gaveta.edit().remove("hora").apply();
     }
 
     /** Há quantos milissegundos ele já devia ter acordado. Zero ou menos é que não há atraso. */

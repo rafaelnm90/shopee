@@ -680,8 +680,15 @@ if (ligou && TRECHO === "versoes") {
     conferir("uns minutos parado não são motivo de aviso", !/deixou parado/.test(celular.escrito()), celular.escrito());
 
     // Esperar uma noite não dá: a hora em que ele devia ter acordado passa a ser de três horas antes de o celular ligar.
-    celular.shell(`input keyevent HOME; am force-stop ${AJUDANTE}; run-as ${AJUDANTE} sed -i 's/name="hora" value="[0-9]*"/name="hora" value="-10800000"/' shared_prefs/ajudante.xml`);
-    celular.shell(`nohup su 0 am broadcast --include-stopped-packages -a ${AJUDANTE}.HORA -n ${AJUDANTE}/.Despertar > /dev/null 2>&1 &`);
+    const acordarAtrasado = (porque) => {
+      celular.shell(`input keyevent HOME; am force-stop ${AJUDANTE}; run-as ${AJUDANTE} sed -i 's/name="hora" value="[0-9]*"/name="hora" value="-10800000"/' shared_prefs/ajudante.xml`);
+      celular.shell(`nohup su 0 am broadcast --include-stopped-packages -a ${porque} -n ${AJUDANTE}/.Despertar > /dev/null 2>&1 &`);
+    };
+    // O celular que se reinicia de madrugada só avisa os aplicativos quando a pessoa o desbloqueia.
+    acordarAtrasado("android.intent.action.BOOT_COMPLETED");
+    await ate("ligado o celular, a hora está marcada", marcada, 30);
+    conferir("e as horas até o desbloquearem não contam", !avisos().some((a) => /deixou parado/.test(a)));
+    acordarAtrasado(`${AJUDANTE}.HORA`);
     await ate("avisou", temAviso(/^O celular me deixou parado: /), 60);
     await celular.tocarEm(await abrirAGaveta(/^O celular me deixou parado$/));
     dizer("na tela:", (await celular.achar(/^O celular me deixou parado por [34] horas, até hoje às \d+h\d\d\. Nesse tempo, não olhei a TV\.$/)).texto);
