@@ -4,37 +4,52 @@
  */
 
 import { PARTE_VISTA, episodiosDe, mesmoEpisodio } from "../publico/js/episodios.js";
-import { ehEste, episodioDa, mostrando, oQueToca, servicoDa } from "./tv.js";
+import { ehEste, episodioDa, mostrando, servicoDa } from "./tv.js";
 
 export const UM_MINUTO = 60_000;
-/** Duas olhadas mais longe que isto uma da outra não dizem o que a TV mostrou entre elas. */
-export const MAIOR_PULO = 5 * UM_MINUTO;
+/** Até quanto o tempo entre duas olhadas na TV conta. Quando ela não respondeu no meio, pode ter sido desligada e ligada de novo. */
+const MAIOR_FALHA = 5 * UM_MINUTO;
+/** Quando ninguém olhou no meio, foi o celular que dormiu: sem o aviso fixo, o Android só o acorda de 15 em 15 minutos. */
+const MAIOR_SONO = 20 * UM_MINUTO;
 /** Fora do streaming, ou com a TV desligada, por este tempo, a pessoa saiu: se faltava só o fim, ela já tinha visto. */
 const SAIU = 2 * UM_MINUTO;
+/** Quem volta dentro deste tempo ainda está na mesma vez: foi só jantar. */
+export const MESMA_VEZ = 40 * UM_MINUTO;
 /** Entre um episódio e o seguinte, o streaming pula os créditos e, muitas vezes, a abertura. Sem descontar isso, a conta de quem emenda vários se atrasaria a cada um, e o último não seria marcado. */
 const EMENDADO = 0.95;
-/** De quantos em quantos episódios o ajudante segue na série que a TV diz qual é. */
+/** Sem nenhum sinal da pessoa por este tempo, na TV que não diz se toca alguma coisa, ela pode ter dormido. */
+export const SEM_SINAL = 4 * 60 * UM_MINUTO;
+/** De quantos em quantos episódios a fila cresce. */
 const SEGUIDOS = 5;
 
 /**
- * Se a TV diz outro nome, e a pessoa pôs outro. Só o nome não basta, porque ele pode vir em inglês, ou ser o do episódio: o
- * filme precisa ter também outro tempo, e a série, já ter aparecido com o nome dela.
+ * O que passa na TV sem ninguém ter dito que é a pessoa quem vê. O `porque` diz de onde veio: a TV conta o "nome" do título, só
+ * se sabe o "lugar", que é o streaming em que ela parou nele, ou faz muito "tempo" que ela não dá sinal. O `n` é o número da
+ * pergunta, que volta com a resposta; as `partes`, as que acabaram enquanto isso, e `perguntadas`, quantas o último aviso já disse.
  */
-function ehOutro({ t, peloNome }, olhada) {
+export const novaDuvida = (porque, em) => ({ n: em, porque, de: em, partes: [], perguntadas: 0 });
+
+/**
+ * Se a TV diz outro nome, e a pessoa pôs outro. Quando ela disse o que ia ver, só o nome não basta, porque ele pode vir em
+ * inglês, ou ser o do episódio: o título já precisa ter aparecido com o nome dele, ou o filme, ter outro tempo.
+ */
+function ehOutro({ t, peloNome, duvida }, olhada) {
   if (!olhada.titulo || ehEste(t, olhada)) return false;
-  return t.tipo === "serie" ? Boolean(peloNome) : Boolean(t.duracao && olhada.duracao) && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) > 0.06;
+  const outroTempo = t.tipo === "filme" && t.duracao && olhada.duracao && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) > 0.06;
+  return Boolean(peloNome || outroTempo) || duvida?.porque === "lugar";
 }
 
 /** Se a TV está com certeza num streaming dele, ou diz o nome dele. */
 const certeza = ({ t, servicos }, olhada) => ehEste(t, olhada) || servicos.some(({ s }) => s === servicoDa(olhada));
 
 /**
- * Se a TV está no que a pessoa foi ver. O aplicativo que ninguém conhece vale: ela acabou de dizer que ia ver, e os que se
- * sabe que são outra coisa ficam de fora. Só não vale noutra TV que não a de antes: ali pode ser outra pessoa.
+ * Se a TV está no que a pessoa foi ver. O aplicativo que ninguém conhece vale quando ela disse que ia ver, e os que se sabe que
+ * são outra coisa ficam de fora. Só não vale noutra TV que não a de antes: ali pode ser outra pessoa.
  */
-export function noLugar(vendo, olhada) {
+function noLugar(vendo, olhada) {
   if (!mostrando(olhada) || olhada.deOutro || ehOutro(vendo, olhada)) return false;
   if (certeza(vendo, olhada)) return true;
+  if (vendo.duvida && vendo.duvida.porque !== "tempo") return false;
   const aberto = servicoDa(olhada);
   return (!aberto || aberto.startsWith("x-") || !vendo.servicos.length) && (!vendo.tv || vendo.tv === olhada.tv);
 }
@@ -71,8 +86,8 @@ const tempoDa = ({ partes, parte, posicao }) => partes[parte].ms * (parte && !po
 /** Se da parte da vez falta só o fim, que muita gente não vê: os créditos. */
 const quaseToda = (vendo) => Boolean(vendo.partes[vendo.parte]) && vendo.visto >= tempoDa(vendo) * PARTE_VISTA;
 
-/** A parte da vez acabou, ou a pessoa parou nela. Devolve o que há para marcar: ela, se foi vista, ou nada. */
-export function fechar(vendo) {
+/** A parte da vez acabou, ou a pessoa parou nela. Devolve ela, se foi vista, ou nada. */
+function fechar(vendo) {
   if (vendo.marcada || !quaseToda(vendo)) return [];
   vendo.marcada = true;
   return [vendo.partes[vendo.parte]];
@@ -88,10 +103,10 @@ function fecharAsQueAcabaram(vendo) {
   return vistas;
 }
 
-/** A série que a TV diz pelo nome segue enquanto a pessoa emendar. Só pelo tempo, não: ela podia ter dormido com a TV ligada. */
+/** A série segue enquanto a pessoa emendar os episódios: a fila tem sempre um a mais que o da vez, até acabarem todos. */
 function porAsSeguintes(vendo) {
   const ultima = vendo.partes.at(-1);
-  if (vendo.peloNome && vendo.parte >= vendo.partes.length) vendo.partes.push(...partesDaqui(vendo.t, ultima, ultima.ms).slice(1));
+  if (ultima.episodio && vendo.parte >= vendo.partes.length - 1) vendo.partes.push(...partesDaqui(vendo.t, ultima, ultima.ms).slice(1));
 }
 
 /** Quanto da parte da vez já passou, de 0 a 1, pelo ponto que a TV diz. Null é que ela não disse, ou que o ponto é de outra coisa, como um anúncio. A Fire TV não diz de quanto, e vale o tempo do título. */
@@ -132,6 +147,8 @@ function mudarDeParte(vendo, olhada, voltou) {
   return vistas;
 }
 
+const maiorPulo = ({ falhou }) => (falhou ? MAIOR_FALHA : MAIOR_SONO);
+
 /** Soma ao que está sendo visto o que uma TV respondeu. Devolve as partes que acabaram. */
 function somar(vendo, olhada) {
   const vistas = [];
@@ -143,25 +160,53 @@ function somar(vendo, olhada) {
   if (vendo.certo) {
     vendo.certoEm = olhada.em;
     vendo.tv = olhada.tv;
-    vendo.naTv = oQueToca(olhada);
+    vendo.aberto = servicoDa(olhada);
     vendo.peloNome = ehEste(vendo.t, olhada);
     vistas.push(...mudarDeParte(vendo, olhada, !estava));
   }
   const contada = vendo.certo && pelaPosicao(vendo, olhada);
-  if (!contada && estava && passou > 0 && passou <= MAIOR_PULO) vendo.visto += passou;
+  if (!contada && estava && passou > 0 && passou <= maiorPulo(vendo)) vendo.visto += passou;
   vistas.push(...fecharAsQueAcabaram(vendo));
   porAsSeguintes(vendo);
   return vistas;
 }
 
-/** Passa uma olhada pelo que está sendo visto. Devolve as partes para marcar: as que acabaram e a que a pessoa largou no fim. */
+/** O que acabou vai para a lista. Na dúvida, fica guardado até a pessoa dizer que era ela. */
+function separar(vendo, vistas) {
+  if (!vendo.duvida) return vistas;
+  const { partes } = vendo.duvida;
+  partes.push(...vistas.filter((p) => !partes.some((guardada) => mesmoEpisodio(guardada, p))));
+  return [];
+}
+
+/** A pessoa parou, ou foi ver outra coisa: se da parte da vez faltava só o fim, ela já tinha visto. Devolve o que há para marcar. */
+export const largar = (vendo) => (vendo.certoEm ? separar(vendo, fechar(vendo)) : []);
+
+/** Se a pessoa saiu do que via há tempo bastante para não ser só uma troca de episódio. */
+export const saiu = ({ certoEm, saiuEm }, em) => Boolean(certoEm && saiuEm) && em - saiuEm >= SAIU;
+
+/**
+ * Passa uma olhada pelo que está sendo visto. Devolve as partes para marcar: as que acabaram e a que a pessoa largou no fim.
+ *
+ * Na TV que não diz o que toca nem em que ponto está, depois de horas sem sinal dela, o episódio que começa pode estar passando
+ * para quem dormiu: daí em diante, há dúvida.
+ */
 export function passar(vendo, olhada) {
+  const daVez = vendo.parte;
+  const vistas = [];
   vendo.semTv = olhada.erro;
   vendo.pausado = olhada.tocando === false;
-  // A TV que não respondeu agora não diz que saiu do streaming: a olhada seguinte conta as duas.
-  const vistas = olhada.erro ? [] : somar(vendo, olhada);
-  const nele = !olhada.erro && noLugar(vendo, { ...olhada, tocando: null });
-  vendo.saiuEm = nele ? null : (vendo.saiuEm ?? olhada.em);
-  if (vendo.certoEm && !nele && olhada.em - vendo.saiuEm >= SAIU) vistas.push(...fechar(vendo));
+  // O celular sem Wi-Fi não sabe nada da TV, nem que a pessoa saiu dela.
+  if (olhada.erro !== "sem-wifi") {
+    // A TV que não respondeu agora não diz que saiu do streaming: a olhada seguinte conta as duas.
+    if (!olhada.erro) vistas.push(...separar(vendo, somar(vendo, olhada)));
+    vendo.falhou = Boolean(olhada.erro);
+    const nele = !olhada.erro && noLugar(vendo, { ...olhada, tocando: null });
+    vendo.saiuEm = nele ? null : (vendo.saiuEm ?? olhada.em);
+    if (saiu(vendo, olhada.em)) vistas.push(...largar(vendo));
+  }
+  if (olhada.em - (vendo.ultima ?? vendo.em) > maiorPulo(vendo)) vendo.certo = false;
+  const comecouOutro = vendo.parte > daVez && Boolean(vendo.partes[vendo.parte]);
+  if (comecouOutro && !vendo.duvida && !vendo.peloNome && !vendo.posicao && olhada.em - vendo.sinal > SEM_SINAL) vendo.duvida = novaDuvida("tempo", olhada.em);
   return vistas;
 }

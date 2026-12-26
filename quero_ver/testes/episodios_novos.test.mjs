@@ -146,7 +146,7 @@ test("com o app fechado, o ajudante reconhece na TV o episódio que saiu hoje, t
     (await pedir("POST", "ajudante/olhou", { versao: 3, sessao: null, tv: "TV da sala", tipo: "google", olhadas: [{ em: Date.now(), ligada: true, app: "com.wbd.stream", tocando: true, titulo }] }, { authorization: `Bearer ${passe}` })).dados.fixo?.titulo;
   assert.equal(await olhar("Harry Potter"), undefined, "sem saber do episódio novo, não há o que contar");
   for (const hora of ["10:00", "10:01", "22:00"]) await relogio(hora);
-  assert.equal(await olhar("Harry Potter"), "Harry Potter T1 E3 na TV");
+  assert.equal(await olhar("Harry Potter"), "Harry Potter T1 E3 na TV?");
   assert.deepEqual((await daLista("serie-111110")).dados.porTemporada, [[1, 3]]);
   assert.deepEqual(osDe("um").map(([titulo]) => titulo), ["Hoje tem episódio novo de Harry Potter"], "da que tem o que ver, ele não avisa");
 });

@@ -9,7 +9,7 @@
  */
 
 import { MAIS_SEGUIDOS } from "../publico/js/episodios.js";
-import { comoVai } from "./ajudante.js";
+import { comoVaiOToque } from "./ajudante.js";
 
 const UM_MINUTO = 60_000;
 /** O celular desligado ou sem internet ainda recebe a pergunta por este tempo. */
@@ -157,7 +157,7 @@ export async function mandarAvisos(banco, gaveta, agora) {
   const app = JSON.parse(await gaveta.ler("avisos"));
   for (const linha of results) {
     const sessao = JSON.parse(linha.sessao);
-    const { situacao } = await comoVai(gaveta, linha.em, agora);
+    const situacao = await comoVaiOToque(gaveta, linha.em, agora);
     if (situacao !== "perdeu") {
       if (situacao === "vendo") await banco.prepare("UPDATE avisos SET quando = ?3 WHERE aparelho = ?1 AND em = ?2").bind(linha.aparelho, linha.em, agora + ESPERA_O_AJUDANTE).run();
       else await banco.prepare("DELETE FROM avisos WHERE aparelho = ?1 AND em = ?2").bind(linha.aparelho, linha.em).run();

@@ -9,7 +9,8 @@
  * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e os lugares que o TMDB não conhece
  *   (GET /api/links/..., PUT /api/links/chave);
  * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
- * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js);
+ * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js), e guarda o que passou
+ *   sem ninguém dizer que era ela, até a resposta (perguntas.js);
  * - confere todo dia as séries que esperam episódio, e avisa quando sai (episodios_novos.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
@@ -19,6 +20,7 @@ import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { conferirEpisodios } from "./episodios_novos.js";
+import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
@@ -394,11 +396,14 @@ async function atender(pedido, ambiente, aplicativo) {
       return responder({ ok: true });
     }
     case "GET /api/ajudante":
-      return responder({ ligados: await ajudantes(banco), versao: aplicativo?.versao ?? null, ...(await comoVai(segredos(banco), Number(url.searchParams.get("em")))) });
+      return responder({ ligados: await ajudantes(banco), versao: aplicativo?.versao ?? null, ...(await comoVai(banco, segredos(banco), Number(url.searchParams.get("em")))) });
     case "GET /api/ajudante/aplicativo":
       return entregarAplicativo(aplicativo);
     case "POST /api/ajudante/convite":
       return responder(await convidar(segredos(banco)));
+    case "POST /api/ajudante/era":
+      if (!(await respondeu(banco, segredos(banco), await corpoDo(pedido)))) throw new Recusa(400, "pedido");
+      return responder({ ok: true });
     case "POST /api/ajudante/desligar":
       await desligar(banco, await corpoDo(pedido));
       return responder({ ok: true });

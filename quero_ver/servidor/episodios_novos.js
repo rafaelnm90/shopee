@@ -13,11 +13,10 @@ import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { NOITE_DA_HBO, fonteTmdb } from "../publico/js/tmdb.js";
 import { avisarCelulares } from "./avisos.js";
+import { emBrasilia } from "./brasilia.js";
 import { atualizarItem, lerItem } from "./lista.js";
 import { lerJson } from "./segredos.js";
 
-/** O relógio do Worker conta em UTC; o dia em que um episódio sai aqui é o de Brasília. */
-const FUSO_DE_BRASILIA = -3 * 60 * 60_000;
 const DEZ_DA_MANHA = 10;
 /** As recusas do TMDB que serão as mesmas daqui a um minuto: a série que ele não tem mais e a chave que não vale. */
 const SEM_VOLTA = ["sumiu", "chave"];
@@ -84,7 +83,8 @@ async function conferir(banco, gaveta, fonte, id, { dia, agora, insiste }) {
  * (`faltam`) e só à noite (`deNoite`).
  */
 export async function conferirEpisodios(banco, gaveta, perguntar, agora) {
-  const la = new Date(agora + FUSO_DE_BRASILIA);
+  // O dia em que um episódio sai aqui é o de Brasília.
+  const la = emBrasilia(agora);
   const hora = la.getUTCHours();
   if (hora < DEZ_DA_MANHA) return;
   const dia = la.toISOString().slice(0, 10);
