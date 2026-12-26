@@ -3939,7 +3939,7 @@ def ler_saude(d, agora=None):
 # (licoes_recursos.md), e a tela da punição depois da recusa num caso: o que a Shopee escreve nela, e se ainda dá para recorrer.
 # Pedido do Rafael (26/12/2026): DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_RESULTADO = "punição: resultado do recurso"
-PROCESSO_DA_RECUSA = "punição: tela do recurso recusado"
+PROCESSO_DA_TELA_DA_RECUSA = "punição: tela do recurso recusado"
 
 
 def _anotar_os_resultados(aceitas, recusadas, agora=None):
@@ -3956,8 +3956,8 @@ def _anotar_os_resultados(aceitas, recusadas, agora=None):
 def _guardar_a_tela_da_recusa(d, detalhe, agora=None):
     """A tela da punição com o recurso recusado, aberta na leitura da Saúde: vai a um caso, e o registro diz se ainda há o Apelar aqui."""
     casos_robo.guardar(d, "saude", "recurso recusado", "a tela da punição depois da recusa, para o Claude ler", passo="saude", agora=agora)
-    registro_processos.registrar(REGISTRO, PROCESSO_DA_RECUSA, "ainda com o Apelar aqui" if detalhe["pode_apelar"] else "sem o Apelar aqui",
-                                 ok=None, agora=agora)
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA_DA_RECUSA,
+                                 "ainda com o Apelar aqui" if detalhe["pode_apelar"] else "sem o Apelar aqui", ok=None, agora=agora)
 
 
 def _apagar_junto(d, agora=None):

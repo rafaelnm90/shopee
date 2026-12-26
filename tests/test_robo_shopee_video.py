@@ -7876,7 +7876,7 @@ def test_o_resultado_de_cada_recurso_fica_no_registro_e_a_tela_da_recusa_num_cas
         robo.rodada(saude=True, d=AppDaSaude(), agora=momento(f"2026-10-24 {hora}"))
     assert [vez[1:] for vez in anotados if vez[0] == robo.PROCESSO_DO_RESULTADO] == [
         ("aceito", "Contrafeito, 19 h depois do envio"), ("recusado", "Produto Irrelevante, 19 h depois do envio")]
-    assert [vez[1] for vez in anotados if vez[0] == robo.PROCESSO_DA_RECUSA] == ["sem o Apelar aqui"]
+    assert [vez[1] for vez in anotados if vez[0] == robo.PROCESSO_DA_TELA_DA_RECUSA] == ["sem o Apelar aqui"]
     casos = [json.loads(caso.read_text(encoding="utf-8")) for caso in Path(robo.casos_robo.PASTA).glob("*/caso.json")]
     assert [caso["momento"] for caso in casos if caso["resultado"] == "recurso recusado"] == ["2026-10-24 10:00:00"]
 
