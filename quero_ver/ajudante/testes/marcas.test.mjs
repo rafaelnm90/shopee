@@ -48,8 +48,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         const { escrito, erro } = await rodar("ligar", tipo, endereco);
         return escrito + erro;
       },
-      olhar: async () => {
-        const { escrito, erro } = await rodar("olhar", tipo, endereco);
+      olhar: async (leituras = {}) => {
+        const { escrito, erro } = await rodar("olhar", tipo, endereco, JSON.stringify(leituras));
         if (!escrito) return { erro };
         const { cru, ...vista } = JSON.parse(escrito);
         assert.ok(cru, "a resposta como veio vai junto");
@@ -188,6 +188,43 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.netflix.ninja" });
     tv.forca = "Asleep";
     assert.equal((await celular.olhar()).ligada, false);
+  }));
+
+  test("a Fire TV num aplicativo que não conta o que toca: o celular lê o som, as partes dele e o que está escrito", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    Object.assign(tv, { app: "br.com.claro.now.smarttvclient", som: "started", escrito: [["nome", 'Dark & "Cia"'], ["episodio", "T1 E2\nMentiras", "Episódio 2"], ["vazio", " "], ["", "12:34", "12:34"]] });
+    const pedidas = { [tv.app]: ["som", "partes", "tela", "reboot"], "com.netflix.ninja": ["som"] };
+    assert.deepEqual(await celular.olhar(pedidas), {
+      ligada: true,
+      app: tv.app,
+      aFundo: {
+        som: [
+          "4242",
+          "AudioPlaybackConfiguration piid:15 type:android.media.SoundPool u/pid:1000/1480 state:idle attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x0 tags= bundle=null",
+          "AudioPlaybackConfiguration piid:127 type:android.media.AudioTrack u/pid:10057/4242 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null",
+        ].join("\n  "),
+        partes: "Tocador{1b2c3d} (… id=0x7f0a0123)\nmArguments=Bundle[{titulo=Dark, chave=…, episodio=2}]\ntela video aviso",
+        tela: '60,0,600,40\tnome\tDark & "Cia"\n60,40,600,80\tepisodio\tT1 E2 Mentiras\n60,40,600,80\tepisodio\tEpisódio 2\n60,120,600,160\t\t12:34',
+        feita: "FrameLayout TextView",
+      },
+    });
+    // A página da internet acorda com a primeira leitura, e a segunda já vem na mesma olhada.
+    tv.pagina = "calada";
+    const daPagina = (await celular.olhar(pedidas)).aFundo;
+    assert.deepEqual([daPagina.tela.split("\n").length, daPagina.feita], [4, "FrameLayout TextView WebView"]);
+    tv.pagina = "";
+    // A tela que não para quieta não se deixa ler, e o resto vale do mesmo jeito.
+    Object.assign(tv, { som: "", escrito: null });
+    const { aFundo } = await celular.olhar({ [tv.app]: ["som", "tela"] });
+    assert.deepEqual([aFundo.som.split("\n").length, aFundo.tela, aFundo.feita, aFundo.partes], [2, "ERROR: could not get idle state.", "", undefined]);
+    // Só o que foi pedido, no aplicativo pedido, com a TV ligada e sem o título na sessão dele.
+    assert.equal((await celular.olhar({ "com.netflix.ninja": ["som"] })).aFundo, undefined);
+    tv.sessao = { app: tv.app, tocando: true, posicao: 60_000, ha: 0, titulo: "Dark, null, null" };
+    assert.equal((await celular.olhar(pedidas)).aFundo, undefined);
+    Object.assign(tv, { sessao: { ...tv.sessao, titulo: "null, null, null" }, som: "paused" });
+    assert.match((await celular.olhar(pedidas)).aFundo.som, /state:paused/);
+    tv.forca = "Asleep";
+    assert.equal((await celular.olhar(pedidas)).aFundo, undefined);
   }));
 
   test("a Fire TV que não responde na rede é achada pela porta da depuração, ou pelo endereço digitado", com("fire", abrirFire, { rede: "127.0.9" }, async (tv, celular) => {

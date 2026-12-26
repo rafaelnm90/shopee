@@ -187,6 +187,19 @@ final class Guardado {
         gaveta.edit().putLong("sessao", em == null ? SEM_SESSAO : em).apply();
     }
 
+    /** O que o servidor quer que ele leia nos aplicativos que não contam o que toca (tv/AFundo.java): {código: [leituras]}. */
+    JSONObject leituras() {
+        try {
+            return new JSONObject(gaveta.getString("leituras", "{}"));
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    void guardarLeituras(JSONObject leituras) {
+        gaveta.edit().putString("leituras", String.valueOf(leituras)).apply();
+    }
+
     /** Quando o ajudante procurou pela última vez uma TV que mudou de endereço. */
     long procurouEm() {
         return gaveta.getLong("procurouEm", 0);

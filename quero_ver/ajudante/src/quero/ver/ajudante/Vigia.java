@@ -61,6 +61,7 @@ final class Vigia {
                     .put("olhadas", new JSONArray(porMandar));
             JSONObject resposta = Casa.pedir(guardado.casa(), guardado.passe(), "olhou", corpo);
             porMandar.clear();
+            if (resposta.has("aFundo")) guardado.guardarLeituras(resposta.getJSONObject("aFundo"));
             // Sem o aviso fixo, acabou o que ele acompanhava: dali em diante, só o que a TV contar sozinha.
             if (resposta.isNull("fixo")) guardado.guardarSessao(null);
             Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
@@ -78,6 +79,8 @@ final class Vigia {
         } catch (IOException | GeneralSecurityException | JSONException e) {
             Log.w(REGISTRO, "sem servidor: " + e);
         }
+        // O que ficou para a próxima vez pode ser muito: das leituras, compridas, só a mais nova interessa.
+        for (JSONObject vista : porMandar) vista.remove("aFundo");
         return null;
     }
 
@@ -119,7 +122,7 @@ final class Vigia {
         // Em outra casa, o endereço pode ser o de outro aparelho qualquer: nem se pergunta.
         if (!wifi.alcanca(ficha.optString("endereco")) && !wifi.alcanca(ficha.optString("deOnde"))) return Map.of("erro", OUTRO_WIFI);
         String antes = ficha.toString();
-        Map<String, Object> vista = Tv.de(ficha, wifi, identidade).olhar();
+        Map<String, Object> vista = Tv.de(ficha, wifi, identidade).olhar(guardado.leituras());
         if (!ficha.toString().equals(antes)) guardado.aprender(ficha);
         return vista;
     }

@@ -11,8 +11,9 @@ import org.json.JSONObject;
 
 /**
  * A Fire TV, da Amazon: um Android que só conta o que mostra a quem entra pela depuração, que vem desligada. Diz se está
- * ligada, o aplicativo da frente e, da sessão de mídia dele, se toca, o ponto e, nos que contam, o título; a duração, não. As
- * que vêm com o sistema novo da Amazon, o Vega, não são Android, e não respondem.
+ * ligada, o aplicativo da frente e, da sessão de mídia dele, se toca, o ponto e, nos que contam, o título; a duração, não. Nos
+ * que não contam o título, o AFundo lê o que der. As que vêm com o sistema novo da Amazon, o Vega, não são Android, e não
+ * respondem.
  *
  * As perguntas são as da biblioteca androidtv (https://pypi.org/project/androidtv/).
  */
@@ -98,8 +99,15 @@ final class FireTv extends Tv {
     }
 
     @Override public Map<String, Object> olhar() throws IOException {
+        return olhar(new JSONObject());
+    }
+
+    @Override public Map<String, Object> olhar(JSONObject leituras) throws IOException {
         try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, null)) {
-            return contar(adb.rodar(O_QUE_MOSTRA));
+            Map<String, Object> vista = contar(adb.rodar(O_QUE_MOSTRA));
+            String app = (String) vista.get("app");
+            if (leituras.has(app) && Boolean.TRUE.equals(vista.get("ligada")) && !vista.containsKey("titulo")) vista.put("aFundo", AFundo.ler(adb, app, leituras.getJSONArray(app)));
+            return vista;
         } catch (JSONException e) {
             throw new IOException(e);
         }

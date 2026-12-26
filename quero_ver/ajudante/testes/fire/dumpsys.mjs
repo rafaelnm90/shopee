@@ -1,7 +1,7 @@
-/** O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está no FORCA, no NA_FRENTE e no SESSAO. */
+/** O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está no FORCA, no NA_FRENTE, no SESSAO e no SOM. */
 import { readFileSync } from "node:fs";
 
-const { FORCA, NA_FRENTE, SESSAO } = process.env;
+const { FORCA, NA_FRENTE, SESSAO, SOM } = process.env;
 const ligadaHa = Math.round(readFileSync("/proc/uptime", "utf8").split(" ")[0] * 1000);
 const sessao = ({ app, tocando, posicao, ha, titulo }) => `    Sessão ${app}/Sessão (userId=0)
       ownerPid=4242, ownerUid=10057, userId=0
@@ -45,6 +45,32 @@ Record for full_user=0
   Last MediaButtonReceiver: com.amazon.outra/.Receptor
   Sessions Stack - have ${SESSAO ? 2 : 0} sessions:
 ${SESSAO ? sessao({ app: "com.outra.musica", tocando: true, posicao: 10, ha: 0, titulo: "Outra coisa, null, null" }) + sessao(JSON.parse(SESSAO)) : ""}Audio playback (lastly played comes first)
+`,
+  audio: () => `PlaybackActivityMonitor dump time: 8:01:12 PM
+
+  playback listeners:
+
+  players:
+  AudioPlaybackConfiguration piid:15 type:android.media.SoundPool u/pid:1000/1480 state:idle attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x0 tags= bundle=null
+${SOM ? `  AudioPlaybackConfiguration piid:127 type:android.media.AudioTrack u/pid:10057/4242 state:${SOM} attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n` : ""}
+  ducked players piids:
+`,
+  activity: () => `TASK ${NA_FRENTE} id=2424 userId=0
+  ACTIVITY ${process.argv[3]}/.TelaPrincipal c4d9aa pid=4242
+    Local FragmentActivity 5d6e7f State:
+      mCreated=true mResumed=true mStopped=false
+      Active Fragments:
+        Tocador{1b2c3d} (0b6c1f0e-7a52-4a3e-9d1c-3f2a1b0c9d8e id=0x7f0a0123)
+          mFragmentId=#7f0a0123 mContainerId=#7f0a0123 mTag=null
+          mArguments=Bundle[{titulo=Dark, chave=${"eyJhbGciOi".repeat(6)}, episodio=2}]
+    View Hierarchy:
+      DecorView@9a8b7c[TelaPrincipal]
+        android.widget.FrameLayout{8c5f06 V.E...... ........ 0,0-1920,1080 #7f0a0123 app:id/tela}
+          android.view.SurfaceView{7d6e5f V.E...... ........ 0,0-1920,1080 #7f0a0124 app:id/video}
+          android.widget.LinearLayout{6c5b4a G.E...... ......I. 0,0-0,0 #7f0a0125 app:id/controles}
+            android.widget.TextView{5b4a39 V.ED..... ......ID 0,0-0,0 #7f0a0126 app:id/nome}
+          android.widget.TextView{4a3928 V.ED..... ........ 60,40-600,100 #7f0a0127 app:id/aviso}
+    Looper (main, tid 2) {1f2e3d}
 `,
 };
 process.stdout.write(partes[process.argv[2]]?.() || "");

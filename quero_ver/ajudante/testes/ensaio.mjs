@@ -2,22 +2,25 @@
  * O caminho do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar, ligar e
  * digitar o código. Daí ele segue por um de dois trechos, porque inteiro levaria quase meia hora:
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha, pôr também uma LG
- *   de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, tirá-la e desligar o ajudante;
+ *   de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na tela de uma Fire TV de mentira,
+ *   tirar as duas e desligar o ajudante;
  * - "versoes": trocar-se três vezes por uma versão nova, reiniciar e, no fim, abrir o aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
  * Uso: TRECHO=tvs node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o
- * adb lhes dá e, os outros, as versões 1 a 4 dele, com a mesma assinatura.
+ * adb lhes dá e, os outros, as versões 101 a 104 dele, com a mesma assinatura: o servidor trata as antigas de outro jeito, e estas
+ * são sempre mais novas que a de verdade.
  */
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { PRONTOS, versaoPronta } from "../../ferramentas/empacotar.mjs";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
 import { aparelho, dizer, esperar } from "./aparelho.mjs";
-import { abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
+import { abrirFire, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 const { _android } = createRequire(import.meta.url)("playwright");
 const [, , CELULAR, TV, APK, ...SEGUINTES] = process.argv;
@@ -47,10 +50,11 @@ const avisos = () => celular.shell("dumpsys notification --noredact").split(/Not
   .map((r) => [r.match(/android\.title=\w+ \((.*)\)/)?.[1], r.match(/android\.text=\w+ \((.*)\)/)?.[1]].join(": "));
 const temAviso = (qual) => () => avisos().find((a) => qual.test(a));
 
-const aplicativo = { corpo: readFileSync(APK), versao: 1 };
+const PRIMEIRA = 101;
+const aplicativo = { corpo: readFileSync(APK), versao: PRIMEIRA };
 const casa = await abrirCasa({ porta: PORTA, aplicativo });
 /** O Quero Ver passa a ter a versão seguinte do ajudante. */
-const sairVersao = () => Object.assign(aplicativo, { corpo: readFileSync(SEGUINTES[aplicativo.versao - 1]), versao: aplicativo.versao + 1 });
+const sairVersao = () => Object.assign(aplicativo, { corpo: readFileSync(SEGUINTES[aplicativo.versao - PRIMEIRA]), versao: aplicativo.versao + 1 });
 // Um filme de seis minutos: o fim dele dá para esperar.
 casa.mundo.mudar[438631] = { 6: 6 };
 const tunel = () => celular.adb("reverse", `tcp:${PORTA}`, `tcp:${PORTA}`);
@@ -532,15 +536,47 @@ if (ligou && TRECHO === "tvs") {
     await celular.achar("Tudo ligado", 5);
   });
 
-  await parte("tirar a LG e desligar pelo aplicativo", async () => {
+  /** Tira uma TV do ajudante, pelo nome dela. */
+  const tirarTv = async (nome) => {
     await abrirOAjudante({ rolar: false });
-    await celular.tocar(/^Quarto$/);
+    await celular.tocar(new RegExp(`^${nome}$`));
     await celular.tocar(/^Tirar esta TV$/);
     await celular.achar("Tirar esta TV?");
-    celular.foto("tirar a TV");
-    await celular.tocar(/^Tirar Quarto$/);
+    celular.foto(`tirar ${nome}`);
+    await celular.tocar(new RegExp(`^Tirar ${nome}$`));
     await celular.achar("Tudo ligado");
-    conferir("a LG saiu", !celular.escrito().includes("Quarto"), celular.escrito());
+    conferir(`${nome} saiu`, !celular.escrito().includes(nome), celular.escrito());
+  };
+
+  await parte("a Fire TV num aplicativo que não conta o que toca: o ajudante lê a tela dela", async () => {
+    // A depuração da TV emulada já ocupa a porta das Fire TV no endereço de dentro desta máquina: esta atende no da rede.
+    const endereco = Object.values(networkInterfaces()).flat().find((rede) => rede.family === "IPv4" && !rede.internal).address;
+    const fire = await abrirFire(endereco);
+    Object.assign(fire, { app: "br.com.claro.now.smarttvclient", som: "started", escrito: [["nome", "Dark"], ["qual", "T1 E2"], ["passou", "12:00"], ["total", "50:00"]] });
+    const dark = { id: "serie-70523", tmdb: 70523, tipo: "serie", titulo: "Dark", duracao: 50, porTemporada: [[1, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "claro", nome: "Claro tv+" }] } };
+    await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${dark.id}`, dados: dark, mudou: Date.now() }] });
+    await abrirOAjudante();
+    await celular.tocar(/^Pôr outra TV$/);
+    await celular.tocar(/^Digitar o endereço da TV$/, 90);
+    await celular.achar("Qual é o endereço da TV?");
+    celular.shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${"KEYCODE_DEL ".repeat(15)}; input text ${endereco}`);
+    await celular.tocar(/^Pronto$/);
+    await celular.tocar(/^Fire TV/, 40);
+    await celular.achar("no Claro tv+: Dark T1 E2.", 90);
+    celular.foto("o que ele leu na Fire TV");
+    await ate("pergunta se é a pessoa", temAviso(/^Dark T1 E2 na TV\?/), 60);
+    dizer("no Quero Ver:", JSON.stringify((await dono("GET", "ajudante")).naTv));
+    // Os controles somem da tela, e ele continua contando.
+    fire.escrito = [["marca", "claro"]];
+    await ate("segue contando sem nada escrito", async () => /T1 E2/.test((await dono("GET", "ajudante")).naTv?.episodio) && !/Dark/.test(celular.escrito()) && celular.escrito(), 120);
+    await tocarNoAviso("Dark T1 E2 na TV?", /^Não sou eu$/);
+    celular.shell("cmd statusbar collapse");
+    await tirarTv("Fire TV do quarto");
+    fire.fechar();
+  });
+
+  await parte("tirar a LG e desligar pelo aplicativo", async () => {
+    await tirarTv("Quarto");
     await abrirOAjudante();
     await celular.tocar(/^Desligar o ajudante$/);
     await celular.achar("Falta ligar ao Quero Ver");

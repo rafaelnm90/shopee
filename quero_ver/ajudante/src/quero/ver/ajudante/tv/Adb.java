@@ -92,6 +92,12 @@ final class Adb implements Closeable {
 
     /** O que o comando escreve na TV, com um "\n" no fim de cada linha. */
     String rodar(String comando) throws IOException {
+        return rodar(comando, ESPERA);
+    }
+
+    /** O mesmo, com o comando que pode ficar calado mais tempo, em milésimos de segundo. */
+    String rodar(String comando, int espera) throws IOException {
+        tv.setSoTimeout(espera);
         int canal = ++canais;
         ByteArrayOutputStream escrito = new ByteArrayOutputStream();
         mandar(ABRIR, canal, 0, ("shell:" + comando + "\0").getBytes(StandardCharsets.UTF_8));

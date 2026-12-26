@@ -171,7 +171,7 @@ public final class Tela extends Activity {
 
     private void apresentar() {
         String casa = casaDe(convite);
-        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. Não leio nada do seu celular.");
+        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. Na Fire TV, leio também o que está escrito na tela dos streamings. Não leio nada do seu celular.");
         texto("O que a TV mostra vai só para o seu Quero Ver: " + Uri.parse(casa).getHost() + ".");
         botao("Ligar", () -> {
             int desta = ocupar("Ligando ao Quero Ver…", null);

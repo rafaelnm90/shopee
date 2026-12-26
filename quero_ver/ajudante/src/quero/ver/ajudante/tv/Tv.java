@@ -87,6 +87,11 @@ public abstract class Tv {
     /** O que a TV está mostrando agora. */
     public abstract Map<String, Object> olhar() throws IOException;
 
+    /** O mesmo e, no aplicativo que não conta o que toca, em `aFundo`, o que o servidor pediu para ler nele: {código: [leituras]}. As que não sabem ler só olham. */
+    public Map<String, Object> olhar(JSONObject leituras) throws IOException {
+        return olhar();
+    }
+
     /** Abre na TV o endereço de um título, que ela entrega ao aplicativo do streaming dele. As que não sabem fazer isso não fazem nada. */
     public void abrir(String link) throws IOException {}
 }

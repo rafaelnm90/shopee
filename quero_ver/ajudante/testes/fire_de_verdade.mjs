@@ -1,7 +1,7 @@
 /**
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
  * baseiam. Responde à pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e, já conhecido, confere o que ela
- * conta tocando, em pausa, na tela inicial e apagada.
+ * conta tocando, em pausa, na tela inicial, num aplicativo que não diz nada ao Android e apagada.
  *
  * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
  * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
@@ -35,8 +35,8 @@ function celularConhecido() {
 }
 
 /** Roda o ajudante de fora do celular, na pasta dele. O `aoDizer` recebe cada pedaço do que ele escreve. */
-const rodar = (pasta, pedido, aoDizer = () => {}) => new Promise((pronto, falhou) => {
-  const programa = spawn("java", ["-cp", classes, "quero.ver.ajudante.tv.Olhar", pedido, "fire", "127.0.0.1"], { cwd: pasta, timeout: 90_000 });
+const rodar = (pasta, pedido, { aoDizer = () => {}, leituras = {} } = {}) => new Promise((pronto, falhou) => {
+  const programa = spawn("java", ["-cp", classes, "quero.ver.ajudante.tv.Olhar", pedido, "fire", "127.0.0.1", JSON.stringify(leituras)], { cwd: pasta, timeout: 90_000 });
   let escrito = "";
   let erro = "";
   programa.stdout.on("data", (pedaco) => {
@@ -68,8 +68,8 @@ async function aceitar(vez) {
 }
 
 const conhecido = celularConhecido();
-const olhar = async () => {
-  const vista = JSON.parse(await rodar(conhecido, "olhar"));
+const olhar = async (leituras) => {
+  const vista = JSON.parse(await rodar(conhecido, "olhar", { leituras }));
   dizer(JSON.stringify(vista).slice(0, 1500));
   return vista;
 };
@@ -86,8 +86,10 @@ dizer("Android", tv.shell("getprop ro.build.version.release"), "| pergunta antes
 tv.adb("install", "-r", "tocador.apk");
 if (tv.shell("getprop ro.adb.secure") === "1") {
   const perguntas = [];
-  const dito = await rodar(celularNovo(), "ligar", (pedaco) => {
-    if (/^na TV:/m.test(pedaco)) perguntas.push(aceitar(perguntas.length + 1).catch((erro) => dizer("não aceitei:", erro.message)));
+  const dito = await rodar(celularNovo(), "ligar", {
+    aoDizer: (pedaco) => {
+      if (/^na TV:/m.test(pedaco)) perguntas.push(aceitar(perguntas.length + 1).catch((erro) => dizer("não aceitei:", erro.message)));
+    },
   });
   dizer(dito);
   await Promise.all(perguntas);
@@ -111,6 +113,38 @@ vista = await olhar();
 assert.equal(vista.ligada, true);
 assert.notEqual(vista.app, "quero.ver.tocador");
 assert.equal(vista.titulo, undefined, "o que ficou em pausa não é o que ela mostra");
+
+// O aplicativo que não diz nada ao Android: o celular lê por fora se ele toca e o que está escrito na tela.
+const LEITURAS = { "quero.ver.tocador": ["som", "partes", "tela"] };
+/** O estado do som do aplicativo da frente, que é o do número da primeira linha. */
+const somDele = ({ som }) => som.match(new RegExp(`/${som.split("\n")[0]} state:(\\w+)`))?.[1];
+tv.shell("am force-stop quero.ver.tocador");
+await tocar("--ez calado true");
+vista = await olhar(LEITURAS);
+assert.deepEqual([vista.app, vista.tocando, vista.titulo, somDele(vista.aFundo)], ["quero.ver.tocador", undefined, undefined, "started"]);
+assert.match(vista.aFundo.tela, /^[\d,]+\ttitle\tDark\n[\d,]+\tsummary\tSegredos$/m);
+assert.match(vista.aFundo.partes, /\btitle summary\b/);
+tv.foto("o aplicativo calado");
+await tocar("--ez calado true --ez pausa true");
+assert.equal(somDele((await olhar(LEITURAS)).aFundo), "paused");
+
+// O que é uma página da internet por dentro só diz o que tem a quem já a leu uma vez. Há TV emulada sem o que abre páginas.
+const comPaginas = tv.shell("pm list packages").match(/\S*webview\S*/)?.[0];
+dizer("quem abre páginas:", comPaginas || "ninguém");
+if (comPaginas) {
+  const naPagina = async () => {
+    tv.shell("am force-stop quero.ver.tocador");
+    await tocar("--ez calado true --ez pagina true --ez pausa true");
+  };
+  await naPagina();
+  const lida = () => tv.shell("uiautomator dump /data/local/tmp/pagina.xml; cat /data/local/tmp/pagina.xml").includes("Segredos");
+  dizer("três leituras seguidas da mesma página:", lida(), lida(), lida());
+  await naPagina();
+  const { aFundo } = await olhar(LEITURAS);
+  tv.foto("a página da internet");
+  assert.match(aFundo.tela, /\tDark\n.*\tSegredos$/);
+  assert.match(aFundo.feita, /\bWebView\b/);
+}
 
 tv.shell("input keyevent SLEEP");
 await esperar(4000);
