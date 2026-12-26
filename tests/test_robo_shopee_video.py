@@ -11873,6 +11873,52 @@ def test_video_de_ia_escolhe_primeiro_pelo_segundo_nivel(monkeypatch):
         "do 1º nível; estilo fala")
 
 
+def _irmao(item, valor, vendas=500, irmao=304, nota=4.8, preco=60.0):
+    """Um anúncio do mesmo tipo de um campeão, como o irmaos_dos_campeoes guarda."""
+    return {"id": item, "nome": f"Produto {item}", "porcento": 0.1, "valor": valor, "preco": preco, "nota": nota, "vendas": vendas,
+            "imagem": f"https://fotos/{item}", "link": f"https://shopee.com.br/product/9/{item}", "irmao": irmao,
+            "do_campeao": "1", "vendedor": 0.1, "promete": valor}
+
+
+def test_irmao_de_um_campeao_entra_na_escolha_do_video_de_ia(monkeypatch, tmp_path):
+    # 26/12/2026: os produtos do mesmo tipo dos que já venderam pelos vídeos dele também entram na escolha do vídeo de IA do dia, contando
+    # como se pagassem 50% a mais, como o campeão. O já postado, o de foto recusada e o de nota baixa ficam de fora.
+    ofertas = [_oferta_da_lista("70", comissao=0.055, vendas=50),     # R$ 4,00
+               _oferta_da_lista("73", comissao=0.035, vendas=50)]     # R$ 2,00, e também é do mesmo tipo de um campeão
+    foram = _lista_da_api(monkeypatch, ofertas)
+    ident = robo.criar("outro", momento("2026-10-21 10:00"))
+    robo.atualizar(ident, estado="postado", itens_do_video=["74"], postado_em="2026-10-21 11:00:00")
+    robo.flow.lembrar_foto_recusada("75")
+    monkeypatch.setattr(robo.irmaos_dos_campeoes, "guardados", lambda: [
+        _irmao("71", 3.0), _irmao("72", 2.5), _irmao("73", 2.0, irmao=60), _irmao("74", 9.0), _irmao("75", 9.0),
+        _irmao("76", 9.0, nota=4.4), dict(_irmao("77", 9.0), imagem="")])
+    escolhido, origem, restam = robo.escolher_para_o_video_de_ia(momento("2026-10-22 08:05"))
+    # O 71 paga R$ 3,00 e conta como R$ 4,50: vai na frente do 70.
+    assert foram == ["71"] and origem == EM_ALTA and restam
+    assert (escolhido["item"], escolhido["nome"], escolhido["irmao"], escolhido["valor"]) == ("71", "Produto 71", 304, 3.0)
+    assert escolhido["link"] == "https://s.shopee.com.br/curto71" and escolhido["origem"] == robo.ORIGEM_DOS_IRMAOS
+    assert _registro_do_video_de_ia()[-1] == (
+        "produto escolhido", f"{EM_ALTA}: 2 da lista; 2 com a nota; 2 pagam o mínimo; 2 novos; 0 no 2º nível; irmãos dos "
+        "campeões: 3 de 4; o 1º; do 1º nível; irmão de um campeão; estilo fala")
+    # O aviso do vídeo pronto e o do rascunho dizem por que ele foi escolhido.
+    monkeypatch.setattr(robo.flow, "PASTA", str(tmp_path))
+    atual = robo.flow.comecar_producao("2026-10-22", escolhido, 1)
+    frase = "É do mesmo tipo de um produto que já vendeu 304 unidades pelos seus vídeos: conta como se pagasse 50% a mais."
+    assert atual["irmao"] == 304 and frase in robo.de_onde_veio_o_produto_do_video_de_ia(atual)
+    assert robo.ORIGEM_DOS_IRMAOS in robo.de_onde_veio_o_produto_do_video_de_ia(atual)
+    assert frase in robo.de_onde_veio_o_video({"video_ia": atual, "valor": 3.0}, "autorais")
+
+
+def test_irmao_que_ja_esta_na_lista_em_alta_nao_repete(monkeypatch):
+    # O produto que está na lista em alta e é do mesmo tipo de um campeão é um só, com a origem da lista, e conta a mais.
+    foram = _lista_da_api(monkeypatch, [_oferta_da_lista("70", comissao=0.055, vendas=50),
+                                        _oferta_da_lista("73", comissao=0.045, vendas=50)], recusadas={"73"})
+    monkeypatch.setattr(robo.irmaos_dos_campeoes, "guardados", lambda: [_irmao("73", 3.0, vendas=50)])
+    escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(momento("2026-10-22 08:05"))
+    assert foram == ["73", "70"] and (escolhido["item"], escolhido["irmao"], escolhido["origem"]) == ("70", 0, EM_ALTA)
+    assert "irmãos dos campeões: 1 de 2" in _registro_do_video_de_ia()[-1][1]
+
+
 def test_numeros_do_segundo_nivel_vem_do_painel(monkeypatch):
     # P252 1: "Os números mudam no painel" (Vídeo de IA ✨), nas chaves de shopee_video; o que falta fica o de começo.
     assert robo.filtros_do_video_de_ia({}) == {"video_ia_vendidos_minimos": 1000, "video_ia_preco_minimo": 20.0,

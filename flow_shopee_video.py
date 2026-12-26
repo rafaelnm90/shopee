@@ -3106,6 +3106,9 @@ def comecar_producao(dia, escolhido, tentativas_de_gerar, do_botao=False):
                      **({"mais_vendido": True} if escolhido.get("mais_vendido") else {}),
                      **({"tendencia": True} if escolhido.get("tendencia") else {}),
                      **({"cupom": True} if escolhido.get("cupom") else {}),
+                     **({"campeao": True} if escolhido.get("campeao") else {}),
+                     # E se é do mesmo tipo de um campeão dos vídeos dele (irmaos_dos_campeoes): quanto esse já vendeu.
+                     **({"irmao": escolhido["irmao"]} if escolhido.get("irmao") else {}),
                      # A marca do produto, que fica muda se o locutor a falar no vídeo pronto (P444 1).
                      **({"marca": escolhido["marca"]} if escolhido.get("marca") else {}),
                      # O roteiro sorteado da propaganda (25/12/2026), para a imagem, o pedido e o aviso.
