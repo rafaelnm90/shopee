@@ -14,6 +14,9 @@ curto (prompt).
 O do Reel que ele mandou (STORYBOARD, uma imagem só com as cenas: storyboard_do_flow) está no sorteio com os outros desde a P471 1
 (25/12/2026), depois da amostra do vestido; STORYBOARD_NO_SORTEIO o tira.
 
+E o do espelho (ESPELHO), só na roupa, no calçado e na bolsa que a pessoa leva no corpo: ela se filma no espelho, com o celular na frente do
+rosto, como quem mostra a compra para uma amiga (no_que_se_veste). Fora do sorteio até a amostra ser vista (ESPELHO_NO_SORTEIO).
+
 Só dados e sorteio: nada aqui fala com a IA, com o celular ou com o banco.
 
 Usado por: flow_shopee_video (o pedido e o aviso), robo_shopee_video (o sorteio, uma vez por vídeo) e painel_shopee_video (a tela do
@@ -64,6 +67,22 @@ ROTEIROS = {
                   "acompanhando de perto; depois, ela segue o dia, satisfeita, com ele",
         "ingles": "Documentary-style everyday moment, natural handheld camera following one simple gesture"},
 }
+# O do espelho é o jeito que o professor da aula 78 do curso 26 (26/12/2026) mais usa para roupa: o produto inteiro, no corpo, e o celular
+# tapando o rosto, onde a IA de vídeo mais erra (a boca, os olhos). A imagem é a de um vídeo de celular, e não a de um comercial, e a voz é
+# a de quem aparece. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+ESPELHO = "espelho"
+ESPELHO_NO_SORTEIO = False
+UMA_VEZ_EM = 2                          # dos vídeos em que ele serve
+DE_VESTIR = {
+    ESPELHO: {
+        "nome": "se filmando no espelho",
+        "pessoa": "um plano só, sem nenhum corte, com a câmera do celular da pessoa quase parada: ela se filma no espelho de corpo "
+                  "inteiro, com o celular na frente do rosto o tempo todo, vira devagar de lado para mostrar o caimento do produto, volta "
+                  "de frente e dá um passo para mais perto do espelho",
+        "ingles": "One continuous take, a real mirror video filmed by the person on a smartphone"},
+}
+LUZES_DO_ESPELHO = ("manha", "tarde", "clara")
+VOZES_DE = {"mulher": ("mulher_calma", "mulher_animada"), "homem": ("homem_grave", "homem_jovem")}
 # (como o aviso diz, o que vai no pedido, em inglês). O dia que passa já traz a luz dele.
 LUZES = {
     "manha": ("luz da manhã", "soft morning sunlight"),
@@ -121,7 +140,14 @@ O_PRODUTO = "Exactly the product from the photo in every shot, never floating in
 NO_CORPO = "The same person wears the exact item from the photo in every shot, same cut, print and color, never on a hanger"
 BOCA_FECHADA, NINGUEM_FALA = "The person keeps lips closed, no one speaks on camera", "No one speaks on camera"
 COMERCIAL = "Premium photorealistic TV commercial, cinema camera, shallow depth of field"
+DE_CELULAR = "Photorealistic smartphone video, natural light, real home, no studio look"
+CELULAR_NO_ROSTO = "The phone covers the face the whole time, no one speaks on camera"
 LOCUTOR = "Off-screen Brazilian announcer, {voz}, unhurried, clear diction, done by second 6: \"{fala}\""
+QUEM_SE_FILMA = "Voice-over in Brazilian Portuguese, {voz}, like telling a friend, unhurried, clear diction, done by second 6: \"{fala}\""
+# O começo do pedido à IA descreve o comercial de TV; no espelho, é um vídeo de celular.
+CARA_DE_TV = re.compile(r"com cara de propaganda de TV de verdade.*?travelling\)\. ", re.S)
+CARA_DE_CELULAR = ("com cara de vídeo de celular de verdade, gravado em casa pela própria pessoa no espelho, e não de comercial nem de "
+                   "vídeo feito por IA. ")
 SEM_TEXTO = "No text, no subtitles, no logo"
 
 
@@ -147,9 +173,38 @@ def sortear(ultimas=(), sorteio=random, roteiro=""):
     return dict(variacao, voz=_sorteada(VOZES, usadas("voz"), sorteio), trilha=_sorteada(TRILHAS, usadas("trilha"), sorteio))
 
 
+def no_que_se_veste(variacao, ultimas=(), sexo="", sorteio=random):
+    """
+    O roteiro do vídeo em que a pessoa leva o produto no corpo: em 1 de cada UMA_VEZ_EM, o do espelho, na voz de quem aparece (sexo:
+    "mulher" ou "homem"), nunca perto de outro igual; nos outros, a variacao já sorteada. Com ESPELHO_NO_SORTEIO desligado, sempre ela.
+    """
+    perto = [ultima.get("roteiro") for ultima in list(ultimas)[-SEM_REPETIR["roteiro"]:]]
+    if not ESPELHO_NO_SORTEIO or ESPELHO in perto or sorteio.randrange(UMA_VEZ_EM):
+        return variacao
+    return do_espelho(ultimas, sexo, sorteio)
+
+
+def do_espelho(ultimas=(), sexo="", sorteio=random):
+    """A variação do espelho: a luz de casa, a voz de quem aparece e a trilha, sem repetir as dos últimos quando dá."""
+    def outra(opcoes, parte):
+        return _sorteada(opcoes, [ultima.get(parte) for ultima in list(ultimas)[-SEM_REPETIR[parte]:]], sorteio)
+    return {"roteiro": ESPELHO, "luz": outra(LUZES_DO_ESPELHO, "luz"), "voz": outra(VOZES_DE.get(sexo) or tuple(VOZES), "voz"),
+            "trilha": outra(tuple(TRILHAS), "trilha")}
+
+
+def no_espelho(variacao):
+    return (variacao or {}).get("roteiro") == ESPELHO
+
+
+def _roteiro(variacao):
+    """Os textos do roteiro da variação; {} no que não tem (o storyboard, um nome que saiu daqui)."""
+    chave = (variacao or {}).get("roteiro")
+    return ROTEIROS.get(chave) or DE_VESTIR.get(chave) or {}
+
+
 def muda(variacao):
     """O roteiro sorteado muda o pedido? O de sempre e o do storyboard, que tem o pedido dele, não."""
-    return (variacao or {}).get("roteiro") in ROTEIROS and variacao["roteiro"] != DE_SEMPRE
+    return bool(_roteiro(variacao)) and variacao["roteiro"] != DE_SEMPRE
 
 
 def com_a_luz(variacao, escolhida):
@@ -174,9 +229,9 @@ def _com_as_linhas(pedido, o_que_se_ve, palavras, luzes=()):
 
 def no_pedido_da_foto(pedido, variacao, palavras):
     """O pedido à IA da propaganda que sai da foto do anúncio, com o roteiro sorteado; no de sempre, fica como é."""
-    if not muda(variacao):
+    if not muda(variacao) or no_espelho(variacao):          # o espelho é só da imagem da pessoa
         return pedido
-    planos = f"Os planos deste comercial: {ROTEIROS[variacao['roteiro']]['foto']}.{QUEM_PASSA}"
+    planos = f"Os planos deste comercial: {_roteiro(variacao)['foto']}.{QUEM_PASSA}"
     return _com_as_linhas(pedido.replace(PLANOS_DE_SEMPRE, planos), NA_FOTO, palavras, variacao.get("luzes") or ())
 
 
@@ -184,7 +239,9 @@ def no_pedido_da_pessoa(pedido, variacao, palavras):
     """O pedido à IA da propaganda que sai da imagem da pessoa com o produto, com o roteiro sorteado; no de sempre, fica como é."""
     if not muda(variacao):
         return pedido
-    roteiro = f"O roteiro deste comercial: {ROTEIROS[variacao['roteiro']]['pessoa']}. "
+    roteiro = f"O roteiro deste comercial: {_roteiro(variacao)['pessoa']}. "
+    if no_espelho(variacao):
+        pedido = CARA_DE_TV.sub(CARA_DE_CELULAR, pedido, count=1)
     pedido = pedido.replace("{fim}", FIM_DO_ROTEIRO).replace(RESPONDA, roteiro + RESPONDA, 1)
     return _com_as_linhas(pedido, NA_IMAGEM, palavras)
 
@@ -194,10 +251,11 @@ def prompt(planos, fala, variacao, com_pessoa=False, no_corpo=False, letras=1000
     O pedido ao Flow num dos roteiros novos: os planos que a IA escreveu e, sempre inteiro, o que o servidor põe no fim: o jeito do
     roteiro, a luz, as regras do produto e da boca fechada, a fala na voz sorteada e a trilha. O que passar das letras sai dos planos.
     """
-    luz = LUZES.get(variacao.get("luz"))
+    luz, espelho = LUZES.get(variacao.get("luz")), no_espelho(variacao)
     fim = ". ".join(parte for parte in (
-        ROTEIROS[variacao["roteiro"]]["ingles"], f"Light: {luz[1]}" if luz else "", COMERCIAL, NO_CORPO if no_corpo else O_PRODUTO,
-        BOCA_FECHADA if com_pessoa else NINGUEM_FALA, LOCUTOR.format(voz=VOZES[variacao["voz"]][1], fala=fala),
+        _roteiro(variacao)["ingles"], f"Light: {luz[1]}" if luz else "", DE_CELULAR if espelho else COMERCIAL,
+        NO_CORPO if no_corpo else O_PRODUTO, CELULAR_NO_ROSTO if espelho else BOCA_FECHADA if com_pessoa else NINGUEM_FALA,
+        (QUEM_SE_FILMA if espelho else LOCUTOR).format(voz=VOZES[variacao["voz"]][1], fala=fala),
         f"Music: {TRILHAS[variacao['trilha']][1]}", SEM_TEXTO) if parte) + "."
     # A fala só vai uma vez, no lugar dela, e nenhum texto entre aspas aparece escrito no vídeo.
     planos = " ".join(re.sub(r"[\"“][^\"”]*[\"”]", "", str(planos or "")).split())
@@ -217,6 +275,7 @@ def luz_da_imagem(variacao):
 def nomes():
     """Os roteiros do sorteio, fora o de sempre, como a tela do Vídeo de IA ✨ os diz."""
     return [roteiro["nome"] for chave, roteiro in ROTEIROS.items() if chave != DE_SEMPRE] \
+        + ([f"{DE_VESTIR[ESPELHO]['nome']} (roupa, calçado e bolsa)"] if ESPELHO_NO_SORTEIO else []) \
         + (["o do Reel, com as cenas numa imagem só"] if STORYBOARD_NO_SORTEIO else [])
 
 
@@ -225,7 +284,7 @@ def linha(variacao):
     variacao = variacao or {}
     if variacao.get("roteiro") == STORYBOARD:
         return "🎬 Roteiro: o do Reel, com as cenas numa imagem só"
-    if variacao.get("roteiro") not in ROTEIROS:
+    if not _roteiro(variacao):
         return ""
     partes = [de[variacao[parte]][0] for parte, de in (("luz", LUZES), ("voz", VOZES), ("trilha", TRILHAS)) if variacao.get(parte) in de]
-    return f"🎬 Roteiro: {ROTEIROS[variacao['roteiro']]['nome']}" + (f" ({', '.join(partes)})" if partes else "")
+    return f"🎬 Roteiro: {_roteiro(variacao)['nome']}" + (f" ({', '.join(partes)})" if partes else "")

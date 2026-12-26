@@ -410,6 +410,11 @@ def _a_cada_100(pedidos, cliques):
     return f"{pedidos * 100 / cliques:.1f}".replace(".", ",") if cliques else "-"
 
 
+def _por_clique(comissao, cliques):
+    """Quanto rendeu cada clique: a comissão dos pedidos dos mesmos dias. O anúncio pago só vale se o clique dele custar menos."""
+    return f"R$ {comissao / cliques:.3f}".replace(".", ",") if cliques else "-"
+
+
 def _pelo_video(pedido):
     from vendas import ORIGEM_DO_VIDEO
     return any(item.get("tipo") == ORIGEM_DO_VIDEO for item in pedido.get("itens") or [])
@@ -418,18 +423,21 @@ def _pelo_video(pedido):
 def _por_semana(linhas, pedidos):
     """
     Os cliques e os pedidos de cada semana (de segunda), só dos dias lidos, da Shopee Vídeo e dos links com etiqueta: menos vendas
-    com os mesmos cliques é outra coisa que menos gente clicando.
+    com os mesmos cliques é outra coisa que menos gente clicando. E quanto rendeu cada clique (_por_clique).
     """
     from vendas import _semana_de, _vale
     semanas, lidos = {}, {linha[0] for linha in linhas}
     for dia, _hora, etiqueta, origem, cliques in linhas:
-        semanas.setdefault(_semana_de(dia), [0] * 4)[0 if lugar(etiqueta, origem) == SHOPEE_VIDEO else 2] += cliques
+        semanas.setdefault(_semana_de(dia), ([0, 0, 0.0], [0, 0, 0.0]))[0 if lugar(etiqueta, origem) == SHOPEE_VIDEO else 1][0] += cliques
     for pedido in pedidos.values():
         if pedido.get("data") in lidos and _vale(pedido) and (_pelo_video(pedido) or pedido.get("etiqueta")):
-            semanas[_semana_de(pedido["data"])][1 if _pelo_video(pedido) else 3] += 1
-    return [(f"{semana[8:]}/{semana[5:7]}", sum(_semana_de(dia) == semana for dia in lidos), da_shopee, vendas_dela,
-             _a_cada_100(vendas_dela, da_shopee), dos_canais, vendas_deles, _a_cada_100(vendas_deles, dos_canais))
-            for semana, (da_shopee, vendas_dela, dos_canais, vendas_deles) in sorted(semanas.items())]
+            conta = semanas[_semana_de(pedido["data"])][0 if _pelo_video(pedido) else 1]
+            conta[1] += 1
+            conta[2] += float(pedido.get("comissao_total") or 0)
+    return [(f"{semana[8:]}/{semana[5:7]}", sum(_semana_de(dia) == semana for dia in lidos),
+             *(celula for cliques, vendidos, comissao in contas
+               for celula in (cliques, vendidos, _a_cada_100(vendidos, cliques), _por_clique(comissao, cliques))))
+            for semana, contas in sorted(semanas.items())]
 
 
 def _lugares_por_semana(linhas):
@@ -468,7 +476,7 @@ def texto(pedidos, agora=None):
     lugares, horas, por_dia = {}, {}, {}
     for dia, hora, etiqueta, origem, cliques in linhas:
         nome = lugar(etiqueta, origem)
-        conta = lugares.setdefault(nome, [0, 0, 0])
+        conta = lugares.setdefault(nome, [0, 0, 0, 0.0])
         if dia >= comeco:
             conta[0] += cliques
         elif dia >= antes:
@@ -481,18 +489,20 @@ def texto(pedidos, agora=None):
             nome = SHOPEE_VIDEO if _pelo_video(pedido) else canal(pedido.get("etiqueta") or "")
             if nome in lugares:
                 lugares[nome][2] += 1
+                lugares[nome][3] += float(pedido.get("comissao_total") or 0)
             else:
                 sem_lugar += 1
     na_ordem = sorted(lugares.items(), key=lambda x: (-x[1][0], -x[1][1], x[0]))
     da_shopee, dos_canais = (sum(conta[n] for conta in horas.values()) for n in (0, 1))
     partes = [titulo, "", f"De {comeco[8:]}/{comeco[5:7]} a {fim[8:]}/{fim[5:7]}, ao lado dos 7 dias de antes. O clique de um dia "
               f"pode virar compra em outro. Pedidos desses dias de um lugar sem clique: {sem_lugar}.", ""]
-    partes += em_tabela(("lugar", "cliques", "nos 7 de antes", "pedidos", "pedidos a cada 100 cliques"),
-                        [(NOMES_DOS_CANAIS.get(nome, nome), agora_, antes_, vendas_, _a_cada_100(vendas_, agora_))
-                         for nome, (agora_, antes_, vendas_) in na_ordem])
+    partes += em_tabela(("lugar", "cliques", "nos 7 de antes", "pedidos", "pedidos a cada 100 cliques", "comissão por clique"),
+                        [(NOMES_DOS_CANAIS.get(nome, nome), agora_, antes_, vendas_, _a_cada_100(vendas_, agora_),
+                          _por_clique(valor, agora_))
+                         for nome, (agora_, antes_, vendas_, valor) in na_ordem])
     partes += ["", "### Por semana (de segunda), só os dias lidos", ""]
-    partes += em_tabela(("semana", "dias lidos", "cliques na Shopee Vídeo", "pedidos", "a cada 100 cliques", "cliques nos canais",
-                         "pedidos", "a cada 100 cliques"), _por_semana(linhas, pedidos))
+    partes += em_tabela(("semana", "dias lidos", "cliques na Shopee Vídeo", "pedidos", "a cada 100 cliques", "por clique",
+                         "cliques nos canais", "pedidos", "a cada 100 cliques", "por clique"), _por_semana(linhas, pedidos))
     semanas, dos_lugares = _lugares_por_semana(linhas)
     partes += ["", "### Por lugar, os cliques por dia em cada semana (de segunda)", ""]
     partes += em_tabela(("lugar", *semanas), dos_lugares)

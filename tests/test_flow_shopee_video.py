@@ -3810,6 +3810,112 @@ def _quem_usa(quem="qualquer", veste=True, acao=VESTINDO, cena=NA_PRAIA):
     return json.dumps({"quem": quem, "veste": veste, "acao": acao, "cena": cena})
 
 
+DO_ESPELHO = json.dumps(dict(json.loads(_quem_usa("mulher")), espelho=True))
+
+
+@pytest.mark.parametrize("resposta, espelho", [(DO_ESPELHO, True), (_quem_usa("mulher"), False)])
+def test_producao_do_que_se_veste_pode_ser_a_pessoa_se_filmando_no_espelho(celular, monkeypatch, resposta, espelho):
+    # Aula 78 do curso 26 (26/12/2026). Os óculos e o boné, que o celular taparia, seguem no roteiro sorteado.
+    pedidos = _ia_da_imagem(monkeypatch, [resposta, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    _galeria(monkeypatch)
+    monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    monkeypatch.setattr(flow.roteiros_do_flow, "ESPELHO_NO_SORTEIO", True)
+    monkeypatch.setattr(flow.roteiros_do_flow, "UMA_VEZ_EM", 1)
+    flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
+    sorteada = {"roteiro": "sem_corte", "luz": "noite", "voz": "homem_grave", "trilha": "bossa"}
+    atual = flow.comecar_producao("2026-12-30", dict(_escolhido_da_propaganda(variacao=sorteada), nome=VESTIDO), 1)
+    assert flow.producao_no_celular(celular, atual) is True
+    (imagem,), conferencia, variacao = celular.textos_das_imagens, pedidos[1][0], flow.producao()["variacao"]
+    assert ("full-length mirror" in imagem) == (flow.CONFERE_NO_ESPELHO in conferencia) == espelho
+    assert flow.variacoes_recentes() == [variacao] and (variacao == sorteada) != espelho
+    if espelho:
+        assert "covers the face" in imagem and "Brazilian woman" in imagem and VESTINDO not in imagem
+        assert flow.roteiros_do_flow.CELULAR_NO_ROSTO in celular.texto and "female voice" in celular.texto
+        assert "se filmando no espelho" in flow.legenda_da_producao(flow.producao())
+
+
+def test_amostra_do_espelho_so_com_produto_que_se_mostra_nele(celular, monkeypatch):
+    fora, escolhido = [], dict(_escolhido_da_propaganda(), nome=VESTIDO, item="77", valor=9.0, origem="as suas lojas", posicao=2)
+
+    def escolher(ja_feitas, serve=None):
+        fora.append(serve(dict(escolhido)))
+        return dict(escolhido) if fora[-1] else None
+    monkeypatch.setattr(flow.storyboard_do_flow, "escolher", escolher)
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    _duracoes(monkeypatch, celular, estendida=8)
+    _galeria(monkeypatch)
+    _ia_da_imagem(monkeypatch, [_quem_usa("mulher")])
+    assert flow.main(["amostra", "--tv", "--espelho"]) == 1 and fora == [False] and celular.geracoes == 0
+    _ia_da_imagem(monkeypatch, [DO_ESPELHO, DO_ESPELHO, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    assert flow.main(["amostra", "--tv", "--espelho"]) == 0 and fora == [False, True]
+    atual = flow.amostra_guardada()
+    assert atual["variacao"]["roteiro"] == flow.roteiros_do_flow.ESPELHO and atual["variacao"]["voz"].startswith("mulher")
+    (_caminho, legenda), = celular.mandados
+    assert "se filmando no espelho" in legenda and celular.geracoes == 1
+    assert flow.main(["amostra", "--tv", "--espelho", "--storyboard"]) == 2
+
+
+def _um_campeao(monkeypatch, celular, respostas):
+    """A escolha do campeão, o vídeo ouvido e as respostas da IA; devolve os pedidos à escolha."""
+    pedidos = []
+    escolhido = dict(_escolhido_da_propaganda(), nome=VESTIDO, item="77", valor=9.0, origem="os campeões dos vídeos", posicao=2)
+
+    def escolher(fora=(), serve=None, campeao=0, variacao=None):
+        pedidos.append((list(fora), campeao, variacao["roteiro"]))
+        return dict(escolhido, **({} if flow.roteiros_do_flow.no_espelho(variacao) else {"variacao": dict(variacao, luz="manha")})) \
+            if serve is None or serve(dict(escolhido)) else None
+    def guardar(*_dados, **_opcoes):
+        pasta = os.path.join(flow.casos_robo.PASTA, f"caso_{len(pedidos)}")
+        os.makedirs(pasta, exist_ok=True)
+        return pasta
+    monkeypatch.setattr(flow.storyboard_do_flow, "escolher", escolher)
+    monkeypatch.setattr(flow.casos_robo, "guardar", guardar)
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    _duracoes(monkeypatch, celular, estendida=8)
+    _galeria(monkeypatch)
+    _ia_da_imagem(monkeypatch, respostas)
+    return pedidos
+
+
+def test_video_de_ia_de_um_campeao_vai_num_caso_ao_claude_e_nao_ao_rafael(celular, monkeypatch, capsys):
+    # O estoque dos campeões para quando a conta volta (26/12/2026): o Claude edita cada um antes de ele ir ao Rafael.
+    pedidos = _um_campeao(monkeypatch, celular, [_quem_usa("mulher"), IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    monkeypatch.setattr(flow, "sortear_a_variacao", lambda: {"roteiro": "sem_corte", "voz": "homem_grave", "trilha": "bossa"})
+    assert flow.main(["amostra", "--tv", "--campeao=2"]) == 0
+    assert pedidos == [([], 2, "sem_corte")] and celular.geracoes == 1 and celular.mandados == celular.fotos == []
+    pasta = os.path.join(flow.casos_robo.PASTA, "caso_1")
+    assert set(os.listdir(pasta)) == {"video.mp4", "foto.jpg", "imagem.jpg", "amostra.json"}
+    dados = json.load(open(os.path.join(pasta, "amostra.json"), encoding="utf-8"))
+    assert (dados["nome"], dados["variacao"]["roteiro"], dados["fala_ouvida"]["situacao"]) == (VESTIDO, "sem_corte", "igual")
+    # O roteiro entra nos lembrados, o produto não sai das amostras, e o log não diz qual é.
+    assert flow.variacoes_recentes()[-1]["roteiro"] == "sem_corte" and flow.amostras_feitas() == []
+    saida = capsys.readouterr().out
+    assert "nos casos, para o Claude editar" in saida and "Vestido" not in saida
+    # O que a rodada não acabou de entregar continua indo ao Claude.
+    flow.marcar_amostra(estado="baixado")
+    assert flow.main(["amostra"]) == 0 and celular.geracoes == 1 and celular.mandados == []
+
+
+def test_campeao_se_filmando_no_espelho(celular, monkeypatch, capsys):
+    pedidos = _um_campeao(monkeypatch, celular, [_quem_usa("mulher")])
+    assert flow.main(["amostra", "--tv", "--espelho", "--campeao=1"]) == 1 and celular.geracoes == 0
+    assert "nenhum produto serviu agora para o campeão pedido" in capsys.readouterr().out
+    _um_campeao(monkeypatch, celular, [DO_ESPELHO, DO_ESPELHO, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    assert flow.main(["amostra", "--tv", "--espelho", "--campeao=1"]) == 0
+    assert pedidos == [([], 1, flow.roteiros_do_flow.ESPELHO)] and celular.mandados == []
+    assert flow.amostra_guardada()["variacao"]["roteiro"] == flow.roteiros_do_flow.ESPELHO
+    for errado in (["--campeao=1"], ["--tv", "--campeao=0"], ["--tv", "--campeao=1", "--pessoa"], ["--tv", "--campeao=1", "--mesmo"],
+                   ["--tv", "--campeao=x"]):
+        assert flow.main(["amostra", *errado]) == 2, errado
+
+
+def test_campeao_com_o_roteiro_do_reel_sorteado_sai_da_imagem_das_cenas(celular, monkeypatch):
+    _um_campeao(monkeypatch, celular, [QUEM_VESTE, json.dumps(CENAS_DO_STORYBOARD), STORYBOARD_CERTO])
+    monkeypatch.setattr(flow, "sortear_a_variacao", lambda: {"roteiro": flow.roteiros_do_flow.STORYBOARD})
+    assert flow.main(["amostra", "--tv", "--campeao=1"]) == 0 and celular.mandados == []
+    assert flow.amostra_guardada()["com_storyboard"] and "6 panels" in celular.texto
+
+
 def test_no_vestido_quem_aparece_e_uma_mulher_com_ele_no_corpo_ate_o_fim(celular, monkeypatch):
     # O Rafael (25/12/2026), com a propaganda de um vestido na mão de um homem: "se é um vestido quem deveria estar no
     # vídeo era uma mulher, vc não concorda?". O sexo saía no sorteio, sem olhar o produto; e o vestido ainda mudava de

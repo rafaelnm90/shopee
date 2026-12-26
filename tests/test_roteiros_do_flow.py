@@ -102,6 +102,46 @@ def test_a_luz_e_a_que_a_ia_escolheu_entre_as_sorteadas():
     assert r.luz_da_imagem(_variacao("o_dia_passa")) == r.luz_da_imagem(None) == r.luz_da_imagem({"roteiro": r.DE_SEMPRE}) == ""
 
 
+def test_o_espelho_so_vai_no_que_se_veste_e_fora_do_sorteio_ate_a_amostra(monkeypatch):
+    # Aula 78 do curso 26 (26/12/2026): a pessoa se filmando no espelho, com o celular tapando o rosto, onde a IA mais erra.
+    sorteio, sorteada = random.Random(5), _variacao(luz="noite")
+    assert not r.ESPELHO_NO_SORTEIO and r.no_que_se_veste(sorteada, (), "mulher", sorteio) is sorteada
+    assert "espelho" not in " ".join(r.nomes())
+    monkeypatch.setattr(r, "ESPELHO_NO_SORTEIO", True)
+    assert any("espelho" in nome for nome in r.nomes()) and r.ESPELHO not in {r.sortear((), sorteio)["roteiro"] for _ in range(80)}
+    ultimas, saidas = [], []
+    for _ in range(400):
+        saida = r.no_que_se_veste(sorteada, ultimas, "homem", sorteio)
+        assert not (r.no_espelho(saida) and r.ESPELHO in [ultima["roteiro"] for ultima in ultimas[-r.SEM_REPETIR["roteiro"]:]])
+        ultimas.append(saida)
+        saidas.append(saida)
+    do_espelho = [saida for saida in saidas if r.no_espelho(saida)]
+    assert 60 < len(do_espelho) < 140 and all(saida is sorteada for saida in saidas if not r.no_espelho(saida))
+    # A voz é a de quem aparece, e a luz, a de casa.
+    assert {saida["voz"] for saida in do_espelho} == set(r.VOZES_DE["homem"])
+    assert {saida["luz"] for saida in do_espelho} == set(r.LUZES_DO_ESPELHO) <= set(r.LUZES)
+    assert set(sum(r.VOZES_DE.values(), ())) == set(r.VOZES)
+    assert r.do_espelho((), "", sorteio)["voz"] in r.VOZES
+
+
+def test_o_pedido_do_espelho_e_o_de_um_video_de_celular():
+    variacao = {"roteiro": r.ESPELHO, "luz": "manha", "voz": "mulher_animada", "trilha": "pop"}
+    # Só na imagem da pessoa: pela foto do anúncio, fica o pedido de sempre.
+    assert r.muda(variacao) and r.no_pedido_da_foto(flow.PEDIDO_DA_PROPAGANDA, variacao, 10) == flow.PEDIDO_DA_PROPAGANDA
+    pronto = r.no_pedido_da_pessoa(flow.PEDIDO_DA_PROPAGANDA_PELA_IMAGEM, variacao, 10).format(
+        nome="Vestido", quem="a pessoa da imagem", em_cada_plano=", com ela")
+    assert r.DE_VESTIR[r.ESPELHO]["pessoa"] in pronto and "vídeo de celular de verdade" in pronto and r.FIM_DO_ROTEIRO in pronto
+    assert "propaganda de TV de verdade" not in pronto and "travelling" not in pronto and "2 ou 3 planos" not in pronto
+    fala = "Olha o caimento desse vestido. Garanta o seu."
+    pedido = r.prompt("The person turns slowly in front of the mirror, " * 30, fala, variacao, com_pessoa=True, no_corpo=True)
+    assert len(pedido) <= flow.LETRAS_DO_PROMPT and pedido.count(f'"{fala}"') == 1
+    for trecho in (r.DE_CELULAR, r.CELULAR_NO_ROSTO, r.NO_CORPO, "like telling a friend", "young cheerful female voice", "mirror video"):
+        assert trecho in pedido, trecho
+    for trecho in (r.COMERCIAL, r.BOCA_FECHADA, "announcer", "cinema"):
+        assert trecho not in pedido, trecho
+    assert r.linha(variacao) == "🎬 Roteiro: se filmando no espelho (luz da manhã, mulher animada, pop leve)"
+
+
 def test_o_aviso_diz_o_roteiro():
     assert r.linha(_variacao("sem_corte")) == "🎬 Roteiro: um plano só, sem corte (fim de tarde dourado, mulher de voz calma, violão)"
     assert r.linha({"roteiro": r.DE_SEMPRE}) == "🎬 Roteiro: o de sempre: o produto surge, alguém usa e ele sozinho no fim"
