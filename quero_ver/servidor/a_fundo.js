@@ -58,11 +58,12 @@ export async function lerAFundo(banco, brutas, olhadas) {
 
 /**
  * Se o aplicativo toca alguma coisa: true, false, em pausa, ou null, sem saber. A primeira linha é o número dele, e cada uma das
- * outras, um som da TV, com o dono e o estado. Os cliques dos menus não contam: a TV os dá por tocando para sempre.
+ * outras, um som da TV, com o dono e o estado, separados por espaços ou, até o Android 9, por traços. Os cliques dos menus não
+ * contam: a TV os dá por tocando para sempre.
  */
-function peloSom(som) {
+export function peloSom(som) {
   const [numeros, ...linhas] = som.split("\n");
-  const sons = linhas.map((linha) => linha.match(/type:(.+?) u\/pid:(\d+)\/(\d+) state:(\w+)(.*)/)).filter(Boolean)
+  const sons = linhas.map((linha) => linha.match(/type:(\S+).*?u\/pid:(\d+)\/(\d+)\D*?state:(\w+)(.*)/)).filter(Boolean)
     .map(([, tipo, dono, numero, estado, resto]) => ({ dono, numero, estado, clique: /SoundPool|SONIFICATION/.test(tipo + resto) }));
   const dono = sons.find(({ numero }) => numeros.split(" ").includes(numero))?.dono;
   const estados = sons.filter((umSom) => umSom.dono === dono && !umSom.clique).map(({ estado }) => estado);

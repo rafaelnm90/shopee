@@ -12,6 +12,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { peloSom } from "../../servidor/a_fundo.js";
 import { aparelho, dizer, esperar } from "./aparelho.mjs";
 import { compilar } from "./compilar.mjs";
 
@@ -116,17 +117,15 @@ assert.equal(vista.titulo, undefined, "o que ficou em pausa não é o que ela mo
 
 // O aplicativo que não diz nada ao Android: o celular lê por fora se ele toca e o que está escrito na tela.
 const LEITURAS = { "quero.ver.tocador": ["som", "partes", "tela"] };
-/** O estado do som do aplicativo da frente, que é o do número da primeira linha. */
-const somDele = ({ som }) => som.match(new RegExp(`/${som.split("\n")[0]} state:(\\w+)`))?.[1];
 tv.shell("am force-stop quero.ver.tocador");
 await tocar("--ez calado true");
 vista = await olhar(LEITURAS);
-assert.deepEqual([vista.app, vista.tocando, vista.titulo, somDele(vista.aFundo)], ["quero.ver.tocador", undefined, undefined, "started"]);
+assert.deepEqual([vista.app, vista.tocando, vista.titulo, peloSom(vista.aFundo.som)], ["quero.ver.tocador", undefined, undefined, true]);
 assert.match(vista.aFundo.tela, /^[\d,]+\ttitle\tDark\n[\d,]+\tsummary\tSegredos$/m);
 assert.match(vista.aFundo.partes, /\btitle summary\b/);
 tv.foto("o aplicativo calado");
 await tocar("--ez calado true --ez pausa true");
-assert.equal(somDele((await olhar(LEITURAS)).aFundo), "paused");
+assert.equal(peloSom((await olhar(LEITURAS)).aFundo.som), false);
 
 // O que é uma página da internet por dentro só diz o que tem a quem já a leu uma vez. Há TV emulada sem o que abre páginas.
 const comPaginas = tv.shell("pm list packages").match(/\S*webview\S*/)?.[0];

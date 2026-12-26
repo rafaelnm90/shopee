@@ -33,6 +33,21 @@ test("o ajudante que sabe ler recebe o que ler nos aplicativos de streaming; a t
   assert.equal((await olhar(22, NO_CLARO, { sessao: 10, versao: 5 })).aFundo, undefined, "a versão que não sabe ler não recebe nada");
 });
 
+test("o som diz se o aplicativo toca ou está em pausa, também no Android 9, que o escreve de outro jeito", async () => {
+  await porNaLista(ESFERAS);
+  const umDoNove = (dono, estado, tipo = "AudioTrack", uso = "USAGE_MEDIA") => `  ID:55 -- type:android.media.${tipo} -- u/pid:${dono} -- state:${estado} -- attr:AudioAttributes: usage=${uso} content=CONTENT_TYPE_MOVIE flags=0x0`;
+  const doNove = (estado) => [
+    "4104", umDoNove("1000/1927", "idle", "SoundPool", "USAGE_ASSISTANCE_SONIFICATION"), umDoNove("10051/4104", "started", "SoundPool", "USAGE_ASSISTANCE_SONIFICATION"),
+    ...(estado ? [umDoNove("10051/4104", estado)] : []), "12-26 22:56:10:223 setForceUse(FOR_VIBRATE_RINGING, FORCE_NONE) due to muteRingerModeStreams() from u/pid:1000/1927",
+  ].join("\n");
+  for (const escrever of [som, doNove]) {
+    const frase = async (estado) => (await olhar(0, { ...NO_CLARO, aFundo: { som: escrever(estado) } })).tvs[0].replace("A TV está ligada, no Claro tv+", "");
+    assert.match(await frase("started"), /^\. Se for um filme ou série da sua lista/);
+    assert.match(await frase("paused"), /^, em pausa\./);
+    assert.equal(await frase(""), ".", "só com o clique dos menus, não sabe");
+  }
+});
+
 test("com os controles do vídeo à vista, o nome, o episódio e o ponto escritos na tela valem; sem eles, conta o tempo do som", async () => {
   await porNaLista(ESFERAS);
   const noMenu = await olhar(0, lendo("", "Início", "Esferas", "20:00"));
