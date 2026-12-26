@@ -20,7 +20,7 @@ import hashlib
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import cursos_robo
 import db
@@ -299,16 +299,69 @@ def pagina_dos_conteudos(xml):
 def linhas_dos_conteudos(xml):
     """
     As aulas da página Conteúdos à vista, cada uma com o número da linha dela (a linha tocável "N título" em volta do
-    título): [{"numero", "nome", "segundos", "tipo", "caixa"}], de cima para baixo; a aula sem o número fica de fora.
+    título): [{"numero", "nome", "segundos", "tipo", "caixa"}], de cima para baixo; a aula sem o número fica de fora. A
+    que a plataforma ainda não liberou vem com a etiqueta dela em "presa" (_aula_presa).
     """
-    linhas = [(int(achado["numero"]), no["caixa"]) for no in cursos_robo._nos(xml)
+    nos = cursos_robo._nos(xml)
+    linhas = [(int(achado["numero"]), no["caixa"]) for no in nos
               for achado in [NUMERO_DA_LINHA.match(no["descricao"].strip())] if no["clicavel"] and achado]
     aulas = []
     for aula in aulas_na_tela(xml):
         numero = next((numero for numero, caixa in linhas if _dentro(aula["centro"], caixa)), None)
         if numero is not None:
             aulas.append(dict(aula, numero=numero))
-    return aulas
+    ainda_presas = [_aula_presa(nos, numero, caixa) for numero, caixa in linhas]
+    aulas += [aula for aula in ainda_presas if aula]
+    return sorted(aulas, key=lambda aula: aula["centro"][1])
+
+
+# A aula que a plataforma ainda não liberou (mapa de 26/12/2026, o curso 30, que solta um dia do plano por dia depois da
+# compra): a etiqueta "Disponível em 12h" ou "Disponível em 2 dias" por cima da miniatura, sem a duração nem o rótulo
+# embaixo do título. Ela fica na lista com a hora em que abre (PRESA_ATE), e a vez só a grava depois dela.
+ETIQUETA_DA_PRESA = "Disponível em"
+TEMPO_DA_PRESA = re.compile(r"(?P<quantos>\d+)\s*(?P<unidade>[a-zê]+)", re.I)
+UNIDADES_DA_PRESA = (("min", timedelta(minutes=1)), ("me", timedelta(days=31)), ("mê", timedelta(days=31)),
+                     ("m", timedelta(minutes=1)), ("sem", timedelta(days=7)), ("d", timedelta(days=1)),
+                     ("h", timedelta(hours=1)))
+PRESA_ATE = "presa_ate"
+
+
+def _aula_presa(nos, numero, linha):
+    """A aula ainda não liberada da linha: como as de aulas_na_tela, com a etiqueta em "presa"; None na liberada."""
+    dentro = [no for no in nos if no["texto"].strip() and no["classe"] == "TextView" and _dentro(_centro(no["caixa"]), linha)]
+    etiqueta = next((no for no in dentro if no["texto"].strip().startswith(ETIQUETA_DA_PRESA)), None)
+    titulos = [no for no in dentro if no is not etiqueta and no["texto"].strip() != str(numero)]
+    if not etiqueta or not titulos:
+        return None
+    titulo = max(titulos, key=lambda no: no["caixa"][0])
+    arquivos = [ARQUIVO_DA_AULA.fullmatch(no["descricao"].strip()) for no in nos
+                if no["classe"] == "Image" and _dentro(_centro(no["caixa"]), linha)]
+    extensoes = {arquivo["extensao"].lower() for arquivo in arquivos if arquivo}
+    tipo = VIDEO if extensoes & set(EXTENSOES_DE_VIDEO) else DOCUMENTO if "pdf" in extensoes else PUBLICACAO
+    return {"numero": numero, "nome": titulo["texto"].strip(), "segundos": None, "tipo": tipo, "rotulo": "",
+            "centro": _centro(titulo["caixa"]), "caixa": titulo["caixa"], "presa": etiqueta["texto"].strip()}
+
+
+def quando_abre(etiqueta, agora=None):
+    """
+    A hora em que a aula presa já abriu com certeza: a etiqueta arredonda para baixo ("em 1 dia" pode ser quase dois).
+    Sem o tempo na etiqueta, um dia.
+    """
+    achado = TEMPO_DA_PRESA.search(etiqueta.removeprefix(ETIQUETA_DA_PRESA))
+    passo = next((tempo for comeco, tempo in UNIDADES_DA_PRESA if achado and achado["unidade"].casefold().startswith(comeco)),
+                 timedelta(days=1))
+    return cursos_robo._texto(cursos_robo._agora(agora) + (int(achado["quantos"]) + 1 if achado else 1) * passo)
+
+
+def presa(aula, agora=None):
+    """A plataforma ainda não liberou a aula da lista?"""
+    return bool(aula.get(PRESA_ATE)) and cursos_robo._texto(cursos_robo._agora(agora)) < aula[PRESA_ATE]
+
+
+def _para_a_lista(modulo, aula):
+    """A aula lida da página Conteúdos como ela fica na lista do curso."""
+    guardada = {"modulo": modulo, "nome": aula["nome"], "segundos": aula["segundos"], "tipo": aula["tipo"]}
+    return dict(guardada, **({PRESA_ATE: quando_abre(aula["presa"])} if aula.get("presa") else {}))
 
 
 # O curso em que os cartões são só imagens (mapa de 25/12/2026, o curso 26): a página do produto não tem o Assista nem o NENHUM_CONTEUDO,
@@ -627,19 +680,28 @@ def escolher_o_produto(numero, posicao):
 def aula_por_gravar(pular=(), mapa=None):
     """
     (curso, aula) da 1ª aula dos cursos novos ainda não gravada nem vista, na ordem (P403 1) e na ordem da lista de
-    cada curso; as de fora (a formação antiga sem as aulas da edição nova) e as de `pular` ficam de lado. O curso da
-    vez sem o produto escolhido ou sem a lista das aulas para a vez (curso_sem_preparo): nenhum é pulado. None sem nada.
+    cada curso; as de fora (a formação antiga sem as aulas da edição nova), as que a plataforma ainda não liberou e as de
+    `pular` ficam de lado. O curso da vez sem o produto escolhido ou sem a lista das aulas para a vez (curso_sem_preparo);
+    só o da lista que falhou há pouco espera sem segurar os seguintes (_lista_na_espera). None sem nada.
     """
     mapa = mapa or cursos_robo.mapa_das_aulas()
     for numero in ORDEM:
         lista = cursos_robo.lista_do_curso(numero, mapa)
-        if not lista or not produto_do_curso(numero, mapa):
+        if not produto_do_curso(numero, mapa):
+            return None
+        if not lista:
+            if _lista_na_espera(numero):
+                continue
             return None
         for indice, aula in enumerate(lista, 1):
-            if aula.get("gravada_em") or aula.get("vista_em") or aula.get(FORA) or (numero, indice) in pular:
-                continue
-            return numero, indice
+            if _por_gravar(aula) and (numero, indice) not in pular:
+                return numero, indice
     return None
+
+
+def _por_gravar(aula):
+    """A aula da lista ainda não gravada nem vista, que não é de fora e que a plataforma já liberou?"""
+    return not (aula.get("gravada_em") or aula.get("vista_em") or aula.get(FORA) or presa(aula))
 
 
 def tipo_da(aula):
@@ -664,15 +726,16 @@ def curso_sem_preparo(mapa=None):
         if not produto_do_curso(numero, mapa):
             return f"o curso {numero} sem o produto escolhido (curso:nova:escolher)"
         lista = cursos_robo.lista_do_curso(numero, mapa)
-        if not lista:
+        if not lista and not _lista_na_espera(numero):
             return f"o curso {numero} sem a lista das aulas (curso:nova:lista:{numero})"
-        if any(not aula.get("gravada_em") and not aula.get("vista_em") and not aula.get(FORA) for aula in lista):
+        if any(map(_por_gravar, lista)):
             return ""
     return ""
 
 
 # A lista que a vez não conseguiu ler espera ESPERA_DA_LISTA antes de outra tentativa: sem isso, o painel ligaria uma
-# vez a cada 15 min só para a lista que não abre, com um caso guardado em cada uma.
+# vez a cada 15 min só para a lista que não abre, com um caso guardado em cada uma. Na espera, os cursos seguintes não
+# param: em 26/12/2026, a lista do curso 30 falhou no 28º dos 55 módulos, e nove cursos vinham depois dele.
 ESPERA_DA_LISTA = 60 * 60
 
 
@@ -687,8 +750,10 @@ def curso_sem_a_lista(mapa=None, agora=None):
         if not produto_do_curso(numero, mapa):
             return None
         if not lista:
-            return None if _lista_na_espera(numero, agora) else numero
-        if any(not aula.get("gravada_em") and not aula.get("vista_em") and not aula.get(FORA) for aula in lista):
+            if _lista_na_espera(numero, agora):
+                continue
+            return numero
+        if any(map(_por_gravar, lista)):
             return None
     return None
 
@@ -744,12 +809,16 @@ CURSO_DOS_ENCONTROS = 3
 NO_CURSO_DOS_ENCONTROS = "no curso 3"
 MESMA_DURACAO = 60
 _DIGITOS_SEPARADOS = re.compile(r"(?<=\d) (?=\d)")
+_ZERO_NA_FRENTE = re.compile(r"\b0+(?=\d)")
 
 
 def _nome_para_o_curso_3(texto):
-    """O nome para comparar com o curso 3: o _nome_para_comparar sem o "com" solto e com a data junta (08072025)."""
+    """
+    O nome para comparar com o curso 3: o _nome_para_comparar sem o "com" solto, com a data junta (08072025) e sem o zero
+    na frente do número ("Dia 08" e "Dia 8").
+    """
     palavras = [palavra for palavra in _nome_para_comparar(texto).split() if palavra != "com"]
-    return _DIGITOS_SEPARADOS.sub("", " ".join(palavras))
+    return _ZERO_NA_FRENTE.sub("", _DIGITOS_SEPARADOS.sub("", " ".join(palavras)))
 
 
 def _duracoes_do_curso_3(mapa):
@@ -899,6 +968,7 @@ def guardar_a_lista(numero, lista, agora=None, pela_escolha=False):
             nova.append(aula)
         dados.update(lista=nova, lista_em=momento, pela_escolha=bool(pela_escolha))
         dados.pop("lista_sem_bater", None)
+        dados.pop(PELA_METADE, None)
     cursos_robo._mudar_o_curso(numero, mudar)
     return fora
 
@@ -927,7 +997,17 @@ def descrever_a_lista(numero, lista, fora=0):
     segundos = sum(aula.get("segundos") or 0 for aula in lista)
     return (f"curso {numero}: {modulos} módulo(s), {len(lista)} aula(s) ({videos} vídeo(s), "
             f"{len(lista) - videos} documento(s)), {segundos // 3600} h {segundos % 3600 // 60} min"
-            + (f"; {fora} aula(s) de fora (já vistas noutro curso)" if fora else ""))
+            + (f"; {fora} aula(s) de fora (já vistas noutro curso)" if fora else "") + _as_presas_em_numeros(lista))
+
+
+def _as_presas_em_numeros(lista):
+    """As aulas que a plataforma ainda não liberou, para o log: quantas são novas e até quando; vazio sem elas."""
+    presas = [aula for aula in lista if presa(aula)]
+    novas = sorted(aula[PRESA_ATE] for aula in presas if not aula.get(FORA))
+    if not presas:
+        return ""
+    return f"; {len(presas)} ainda não liberada(s) pela plataforma, {len(novas)} nova(s)" + (
+        f", a última até {novas[-1][8:10]}/{novas[-1][5:7]}" if novas else "")
 
 
 # --- Os toques no celular ---
@@ -1528,8 +1608,7 @@ def ler_a_lista_dos_cartoes(d, numero, pausa):
         aulas, porque = _ler_os_conteudos(d, pausa)
         if not aulas:
             return [], f"o módulo {indice}: {porque}"
-        lista += [{"modulo": nome, "nome": aula["nome"], "segundos": aula["segundos"], "tipo": aula["tipo"]}
-                  for aula in aulas]
+        lista += [_para_a_lista(nome, aula) for aula in aulas]
     return lista, ""
 
 
@@ -1641,11 +1720,37 @@ def por_o_modulo(d, nomes, indice, pausa, de_antes=()):
     return ""
 
 
-def ler_a_lista_pela_escolha(d, pausa):
+# O curso de muitos módulos (o 30 tem 55) leva perto de meia hora na escolha: cada módulo lido fica guardado no curso, e a leitura que parou
+# no meio segue dali, por até PELA_METADE_VALE segundos, com os mesmos módulos na escolha.
+PELA_METADE = "lista_pela_metade"
+PELA_METADE_VALE = 12 * 60 * 60
+
+
+def _modulos_ja_lidos(numero, nomes, agora=None):
+    """{a posição do módulo: as aulas dele}, da leitura do curso que parou no meio; {} sem ela."""
+    metade = (cursos_robo.mapa_das_aulas()["cursos"].get(str(numero)) or {}).get(PELA_METADE) or {}
+    limite = cursos_robo._texto(cursos_robo._agora(agora) - timedelta(seconds=PELA_METADE_VALE))
+    if metade.get("nomes") != nomes or (metade.get("lida_em") or "") < limite:
+        return {}
+    return {int(indice): aulas for indice, aulas in metade["modulos"].items()}
+
+
+def _guardar_o_modulo_lido(numero, nomes, indice, aulas):
+    momento = cursos_robo._texto(cursos_robo._agora())
+
+    def mudar(dados):
+        metade = dados.get(PELA_METADE) or {}
+        modulos = metade["modulos"] if metade.get("nomes") == nomes else {}
+        dados[PELA_METADE] = {"nomes": nomes, "modulos": dict(modulos, **{str(indice): aulas}), "lida_em": momento}
+    cursos_robo._mudar_o_curso(numero, mudar)
+
+
+def ler_a_lista_pela_escolha(d, numero, pausa):
     """
     A lista do curso em que os cartões são só imagens, com a página do produto na tela: a página Conteúdos aberta por um cartão e, módulo
-    por módulo da escolha dela, as aulas de cada um, do alto ao fim. O módulo sem nenhuma aula em VEZES_DO_MODULO leituras fica de fora,
-    contado no registro. (a lista [{"modulo", "nome", "segundos", "tipo"}] ou [], o porquê fixo).
+    por módulo da escolha dela, as aulas de cada um, do alto ao fim, menos os que uma leitura que parou no meio já leu. O módulo sem
+    nenhuma aula em VEZES_DO_MODULO leituras fica de fora, contado no registro. (a lista [{"modulo", "nome", "segundos", "tipo"}] ou [],
+    o porquê fixo).
     """
     if not _abrir_os_conteudos(d, pausa):
         return [], SEM_OS_CONTEUDOS
@@ -1653,8 +1758,12 @@ def ler_a_lista_pela_escolha(d, pausa):
     nomes = modulos_da_escolha(d, pausa)
     if not nomes:
         return [], SEM_A_ESCOLHA
-    lista, vazios = [], 0
+    lista, vazios, ja_lidos = [], 0, _modulos_ja_lidos(numero, nomes)
     for indice, nome in enumerate(nomes):
+        if indice in ja_lidos:
+            vazios += not ja_lidos[indice]
+            lista += ja_lidos[indice]
+            continue
         for _vez in range(VEZES_DO_MODULO):
             porque = por_o_modulo(d, nomes, indice, pausa, de_antes)
             aulas, porque = ([], porque) if porque else _ler_os_conteudos(d, pausa)
@@ -1664,9 +1773,12 @@ def ler_a_lista_pela_escolha(d, pausa):
             return [], f"o módulo {indice + 1}: {porque}"
         vazios += not aulas
         de_antes = [aula["nome"] for aula in aulas]
-        lista += [{"modulo": nome, "nome": aula["nome"], "segundos": aula["segundos"], "tipo": aula["tipo"]} for aula in aulas]
+        aulas = [_para_a_lista(nome, aula) for aula in aulas]
+        _guardar_o_modulo_lido(numero, nomes, indice, aulas)
+        lista += aulas
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "lista pela escolha do módulo",
-                                 f"{len(nomes)} módulo(s), {vazios} sem aula", ok=bool(lista))
+                                 f"{len(nomes)} módulo(s), {vazios} sem aula"
+                                 + (f", {len(ja_lidos)} de uma leitura que parou no meio" if ja_lidos else ""), ok=bool(lista))
     return lista, "" if lista else SEM_AULAS
 
 
@@ -2025,7 +2137,7 @@ def preparar_a_lista(d, numero, pausa):
     porque = abrir_o_player(d, numero, pausa)
     pela_escolha = porque == SO_OS_CARTOES and _ate_os_cartoes(d, pausa)
     if pela_escolha:
-        lista, porque = ler_a_lista_pela_escolha(d, pausa)
+        lista, porque = ler_a_lista_pela_escolha(d, numero, pausa)
     elif porque == SO_OS_CARTOES:
         lista, porque = ler_a_lista_dos_cartoes(d, numero, pausa)
     elif porque:

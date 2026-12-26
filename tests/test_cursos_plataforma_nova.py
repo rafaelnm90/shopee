@@ -642,7 +642,9 @@ def test_as_aulas_que_repetem_o_curso_3_pelo_nome_e_pela_duracao_ficam_de_fora(b
     assert fora == 3
     assert [aula.get(nova.FORA) for aula in lista] == [nova.NO_CURSO_DOS_ENCONTROS] * 3 + [None, None]
     assert nova._nome_para_o_curso_3("Tutoria de Tráfego com Ana Lima - 08/07/2025") == \
-        nova._nome_para_o_curso_3("Tutoria de Tráfego Ana Lima 08072025") == "tutoria de trafego ana lima 08072025"
+        nova._nome_para_o_curso_3("Tutoria de Tráfego Ana Lima 08072025") == "tutoria de trafego ana lima 8072025"
+    # Em 26/12/2026, o curso 28 dizia "Dia 8", e o de antes, "Dia 08".
+    assert nova._nome_para_o_curso_3("Dia 08") == nova._nome_para_o_curso_3("Dia 8") != nova._nome_para_o_curso_3("Dia 80")
 
 
 def test_a_lista_guardada_antes_e_remarcada_tambem_pelo_curso_3(bm):
@@ -1265,7 +1267,8 @@ def test_a_lista_que_nao_foi_lida_para_a_vez_sem_tentar_de_novo(vez_da_plataform
     monkeypatch.setattr(nova, "preparar_a_lista", preparar)
     resumo, _ajudante = vez_da_plataforma_nova()
     assert lidas == [22] and vez_da_plataforma_nova.gravadas == []
-    assert "o curso 22 sem a lista das aulas" in resumo
+    # Na espera, a vez segue para o curso seguinte, que aqui ainda não tem o produto escolhido.
+    assert "o curso 23 sem o produto escolhido" in resumo
     linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
     assert [(resultado, detalhe) for _m, _p, resultado, detalhe, _o in linhas] == [
         (cursos_robo.LISTA_NAO_LIDA, "a lista do curso 22 não foi lida (RuntimeError)")]
@@ -1443,6 +1446,7 @@ class CursoDosCartoes:
         self.tela, self.rolada, self.toques = "produto", 0, []
         self.modulo, self.lista, self.faltam, self.de_antes = 0, None, 0, 0
         self.aula, self.com_nome = None, False      # com_nome: os cartões dizem o nome do módulo
+        self.presas = {}                            # {posição do módulo: a etiqueta das aulas dele ainda não liberadas}
 
     # --- a tela
     def _aulas(self):
@@ -1469,8 +1473,16 @@ class CursoDosCartoes:
             return nos, (162, 267), 2700
         nos = [_no("TextView", (42, 1464, 309, 1542), nova.TITULO_DOS_CONTEUDOS),
                _no("Spinner", (42, 1579, 462, 1689), self.modulos[self.de_antes if self.nome_parado else self.modulo][0], clicavel=True)]
+        etiqueta = self.presas.get(self.de_antes if self.faltam else self.modulo)
         for posicao, nome in enumerate(self._aulas()):
             y = 1726 + posicao * 300
+            if etiqueta:
+                nos += [_no("View", (42, y, 1039, y + 220), descricao=f"{posicao + 1} {etiqueta} {nome}.mp4 {nome}", clicavel=True),
+                        _no("TextView", (65, y + 79, 123, y + 144), str(posicao + 1)),
+                        _no("TextView", (238, y + 55, 441, y + 142), etiqueta),
+                        _no("Image", (168, y + 24, 464, y + 202), descricao=f"{nome}.mp4"),
+                        _no("TextView", (504, y + 79, 782, y + 144), nome)]
+                continue
             nos += [_no("View", (42, y, 1039, y + 263), descricao=f"{posicao + 1} {nome}.mp4 {nome} 04 min", clicavel=True),
                     _no("TextView", (65, y + 100, 123, y + 165), str(posicao + 1)),
                     _no("Image", (168, y + 24, 464, y + 202), descricao=f"{nome}.mp4"),
@@ -1583,6 +1595,78 @@ def test_o_modulo_que_nao_abre_nao_deixa_a_lista_pela_metade(curso_dos_cartoes, 
     curso_dos_cartoes.click = lambda x, y, tocar=curso_dos_cartoes.click: None if curso_dos_cartoes.lista is not None else tocar(x, y)
     ok, texto = nova.preparar_a_lista(curso_dos_cartoes, 26, lambda s: None)
     assert not ok and nova.SEM_O_MODULO in texto and not cursos_robo.lista_do_curso(26)
+
+
+def test_a_aula_ainda_nao_liberada_entra_na_lista_com_a_hora_em_que_abre(curso_dos_cartoes, relogio):
+    # Em 26/12/2026, às 4h32, o curso 30 soltava um dia do plano por dia: as linhas sem a duração pareciam módulos vazios, e, com a página
+    # descida num deles, a escolha do módulo seguinte não abria.
+    relogio("04:32")
+    agora = cursos_robo._agora()
+    curso_dos_cartoes.presas = {12: "Disponível em 2 dias", 21: "Disponível em 12h"}
+    ok, texto = nova.preparar_a_lista(curso_dos_cartoes, 26, lambda s: None)
+    assert ok and "53 aula(s)" in texto
+    lista = cursos_robo.lista_do_curso(26)
+    presas = [aula for aula in lista if aula.get(nova.PRESA_ATE)]
+    assert {aula["modulo"] for aula in presas} == {MODULOS_DO_26[12][0], MODULOS_DO_26[21][0]}
+    assert {(aula["segundos"], aula["tipo"]) for aula in presas} == {(None, nova.VIDEO)}
+    # "Em 2 dias" pode ser quase três, e "em 12h", quase treze.
+    for aula in presas:
+        ate = agora + (timedelta(days=3) if aula["modulo"] == MODULOS_DO_26[12][0] else timedelta(hours=13))
+        assert cursos_robo._texto(ate) <= aula[nova.PRESA_ATE] <= cursos_robo._texto(ate + timedelta(minutes=2)), aula
+    ultima = f"{agora + timedelta(days=3):%d/%m}"
+    assert f"{len(presas)} ainda não liberada(s) pela plataforma, {len(presas)} nova(s), a última até {ultima}" in texto
+
+
+def test_a_etiqueta_diz_quando_a_aula_abre():
+    agora = cursos_robo._agora()
+    for etiqueta, espera in (("Disponível em 12h", timedelta(hours=13)), ("Disponível em 1 dia", timedelta(days=2)),
+                             ("Disponível em 30 min", timedelta(minutes=31)), ("Disponível em 1 mês", timedelta(days=62)),
+                             ("Disponível em breve", timedelta(days=1))):
+        assert nova.quando_abre(etiqueta, agora) == cursos_robo._texto(agora + espera), etiqueta
+
+
+def test_a_leitura_que_parou_no_meio_segue_dos_modulos_que_faltam(curso_dos_cartoes, monkeypatch):
+    # Em 26/12/2026, a lista do curso 30 parou no 28º dos 55 módulos, com 20 minutos de leitura perdidos.
+    site, abertos, de_verdade = curso_dos_cartoes, [], nova.por_o_modulo
+
+    def por_o_modulo(d, nomes, indice, pausa, de_antes=()):
+        abertos.append(indice)
+        return "a escolha do módulo não abriu" if indice == 14 and abertos.count(14) <= nova.VEZES_DO_MODULO else de_verdade(
+            d, nomes, indice, pausa, de_antes)
+    monkeypatch.setattr(nova, "por_o_modulo", por_o_modulo)
+    ok, texto = nova.preparar_a_lista(site, 26, lambda s: None)
+    assert not ok and "o módulo 15" in texto and not cursos_robo.lista_do_curso(26)
+    abertos.clear()
+    abertos.extend([14] * nova.VEZES_DO_MODULO)
+    ok, texto = nova.preparar_a_lista(site, 26, lambda s: None)
+    assert ok and "53 aula(s)" in texto and min(abertos) == 14
+    assert [(aula["modulo"], aula["nome"]) for aula in cursos_robo.lista_do_curso(26)] == [
+        (nome, aula) for nome, aulas in MODULOS_DO_26 for aula in aulas]
+    # A lista guardada leva a leitura pela metade; e a de ontem não vale mais.
+    assert nova.PELA_METADE not in nova.curso(26)
+    nova._guardar_o_modulo_lido(26, ["Módulo A"], 0, [])
+    assert nova._modulos_ja_lidos(26, ["Módulo A"]) == {0: []} and nova._modulos_ja_lidos(26, ["Módulo B"]) == {}
+    depois = cursos_robo._agora() + timedelta(seconds=nova.PELA_METADE_VALE + 60)
+    assert nova._modulos_ja_lidos(26, ["Módulo A"], depois) == {}
+
+
+def test_a_aula_ainda_nao_liberada_espera_sem_segurar_os_cursos_seguintes(bm):
+    nova.guardar_os_produtos(["Curso Um", "Curso Dois"])
+    nova.escolher_o_produto(21, 1)
+    nova.escolher_o_produto(22, 2)
+    ate = cursos_robo._texto(cursos_robo._agora() + timedelta(days=2))
+    aulas = [{"modulo": "M", "nome": "Um", "segundos": 60, "tipo": nova.VIDEO},
+             {"modulo": "M", "nome": "Dois", "segundos": None, "tipo": nova.VIDEO, nova.PRESA_ATE: ate}]
+    nova.guardar_a_lista(21, aulas)
+    assert nova.aula_por_gravar() == (21, 1)
+    cursos_robo.conferir_as_aulas(21, [1])
+    assert nova.aula_por_gravar() is None and nova.curso_sem_a_lista() == 22        # o curso seguinte, sem a lista
+    nova.guardar_a_lista(22, aulas[:1])
+    assert nova.aula_por_gravar() == (22, 1)
+    # A hora dela chegou: ela volta à frente, na ordem dos cursos.
+    aulas[1][nova.PRESA_ATE] = cursos_robo._texto(cursos_robo._agora() - timedelta(minutes=1))
+    nova.guardar_a_lista(21, aulas)
+    assert nova.aula_por_gravar() == (21, 2)
 
 
 @pytest.mark.parametrize("modulo, aula", [("Módulo A", "Aula A1"), ("Módulo M", "Aula M14"), ("Módulo V", "Aula V1")])
