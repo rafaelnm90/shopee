@@ -1071,6 +1071,25 @@ def test_a_cor_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
         assert ee._outra_cor(texto, na_imagem) is outra
 
 
+def test_o_comodo_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
+    # A cortina de 26/12/2026: "Quarto de hotel moderno" em cima da sala de jantar, com a conferência ligada.
+    curtos = [_curto(0.0, "Parece suíte de hotel caro"), _curto(3.0, "Café da manhã na suíte"), _curto(6.0, "Quarto de hotel moderno"),
+              _curto(9.0, "A sala ganhou outra cara")]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "cortina branca na sala de jantar", "combina": True},
+        {"numero": 2, "na_imagem": "a mesa da sala de jantar", "combina": True, "outro": "Café da manhã na sala nova", "forte": "sala"},
+        {"numero": 3, "na_imagem": "sala de jantar com a cortina", "combina": True, "outro": "O quarto ficou chique"},
+        {"numero": 4, "na_imagem": "sala com cozinha aberta", "combina": True}]}
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Cortina", curtos, 12.0)
+    # A comparação fica; o cômodo errado dá lugar ao certo, e o que troca um erro por outro sai.
+    assert [t["texto"] for t in prontos] == ["Parece suíte de hotel caro", "Café da manhã na sala nova", "A sala ganhou outra cara"]
+    for texto, na_imagem, outro in [("O quarto fica escuro", "sala de jantar acesa", True), ("Meu quarto novo", "cama no quarto", False),
+                                    ("Cabe na cozinha", "pia de cozinha e sala", False), ("Meu quarto novo", "cortina bege", False),
+                                    ("Leve pra varanda", "banheiro branco", True), ("Tem cara de sala de hotel", "quarto de casal", False)]:
+        assert ee._outro_comodo(texto, na_imagem) is outro, texto
+    assert ee._porque_o_texto_sai("O quarto ficou outro", "ficou", "sala de jantar", ee.DINAMICO, []) == ee.DE_OUTRO_COMODO
+
+
 def test_sem_a_resposta_da_ia_os_textos_ficam_e_os_errados_nao_voltam(conferencia, monkeypatch):
     curtos = [_curto(0.0, "Pisa macio na calçada"), _curto(4.0, "Dobra inteiro e volta"), _curto(8.0, "Cabe na mochila")]
     for resposta in ({}, {"textos": "x"}, {"textos": [{"combina": False}]}, {"textos": [{"numero": 9, "combina": False}]}):

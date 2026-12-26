@@ -461,7 +461,8 @@ QUADROS_DA_CONFERENCIA = (0.1, 0.6)     # as do texto na tela: ele já tem de ba
 PROMPT_DA_IMAGEM = (
     "As imagens são de um vídeo do produto \"{nome}\". Cada uma tem um número em cima e mostra dois momentos seguidos, enquanto o "
     "texto daquele número está na tela. Os textos:\n{textos}\n\nFaça um número de cada vez. Primeiro, em \"na_imagem\", diga o que "
-    "se vê na imagem dele: a cor do produto, a parte que aparece e o que a mão ou a pessoa faz. Só depois compare com o texto. "
+    "se vê na imagem dele: a cor do produto, a parte que aparece, o que a mão ou a pessoa faz e, quando dá para ver, o cômodo da "
+    "casa (sala de jantar, quarto, cozinha). Só depois compare com o texto. "
     "\"combina\": false quando ele fala de uma cor, uma parte, uma ação ou um lugar que não está em \"na_imagem\"; true quando "
     "está, e também na frase de opinião ou de sentimento, que não descreve a imagem. Quando for false, escreva em \"outro\" o texto "
     "certo para essa imagem: troque só a palavra que não bate, quando dá (\"O preto combina com tudo\", na imagem do azul, vira \"O "
@@ -479,18 +480,36 @@ ELOGIO_VAZIO = re.compile(r"\b(?:bonit|lind|estilos|maravilhos|incr[ií]ve|perfe
 CORES = tuple(re.compile(rf"\b(?:{nomes})\b") for nomes in (
     "branc[oa]s?|cinzas?", "pret[oa]s?|cinzas?|grafite|chumbo", "azu(?:l|is)|marinho", "verdes?", "vermelh[oa]s?",
     "rosa|lilas|rox[oa]s?", "marro(?:m|ns)|caramelo|terracota|beges?|castanhos?", "amarel[oa]s?|dourad[oa]s?"))
+# O cômodo da casa, do mesmo jeito: na cortina refeita em 26/12/2026, "Quarto de hotel moderno" foi para a tela em cima de uma
+# sala de jantar, e a IA disse que combinava. A comparação ("parece suíte de hotel") não diz onde o produto está. Decisão do
+# Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+COMODOS = tuple(re.compile(rf"\b(?:{nomes})\b") for nomes in (
+    "quartos?|suites?|dormitorios?|closets?", "salas?", "cozinhas?|area gourmet", "banheiros?|lavabos?",
+    "varandas?|sacadas?|quintal|quintais|jardi(?:m|ns)|area externa", "escritorios?|home office", "lavanderias?|area de servico",
+    "garage(?:m|ns)"))
+COMPARA = re.compile(r"\b(?:parec\w+|cara de|jeito de|clima de|igual|tipo)\b")
 
 
-def _cores(texto):
+def _quais(grupos, texto):
     import edicao_video
     simples = " ".join(edicao_video._sem_acento(texto))
-    return {i for i, cor in enumerate(CORES) if cor.search(simples)}
+    return {i for i, grupo in enumerate(grupos) if grupo.search(simples)}
 
 
 def _outra_cor(texto, na_imagem):
     """O texto diz uma cor, e a IA viu outra na imagem dele?"""
-    dita, vista = _cores(texto), _cores(na_imagem)
+    dita, vista = _quais(CORES, texto), _quais(CORES, na_imagem)
     return bool(dita and vista and not dita & vista)
+
+
+def _outro_comodo(texto, na_imagem):
+    """O texto diz que é um cômodo da casa, e a IA viu outro na imagem dele?"""
+    dito, visto = _quais(COMODOS, texto), _quais(COMODOS, na_imagem)
+    return bool(dito and visto and not dito & visto) and not _quais((COMPARA,), texto)
+
+
+def _de_outra_imagem(texto, na_imagem):
+    return _outra_cor(texto, na_imagem) or _outro_comodo(texto, na_imagem)
 
 
 def _imagem_do_texto(quadros, numero, letras=()):
@@ -585,14 +604,14 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     for numero, texto in enumerate(olhados, 1):
         resposta = respostas.get(str(numero)) or {}
         vista = str(resposta.get("na_imagem") or "")
-        if resposta.get("combina") is not False and not _outra_cor(texto["texto"], vista):
+        if resposta.get("combina") is not False and not _de_outra_imagem(texto["texto"], vista):
             certos.append(texto)
             continue
         novo = _textos_curtos([{"inicio": texto["inicio"], "texto": resposta.get("outro"), "forte": resposta.get("forte")}],
                               duracao, do_produto, nome=nome)
         ditos = {outro["texto"].lower() for outro in curtos + certos}
         if novo and novo[0]["texto"].lower() not in ditos and not ELOGIO_VAZIO.search(novo[0]["texto"]) \
-                and not _outra_cor(novo[0]["texto"], vista):
+                and not _de_outra_imagem(novo[0]["texto"], vista):
             certos.append(dict(novo[0], **({"fim": texto["fim"]} if texto.get("fim") else {})))
             trocados += 1
         else:
@@ -662,17 +681,19 @@ PROMPT_DOS_MOMENTOS = (
     "{tom}{frase}" + _NUNCA + "\n\nO jeito, em outros produtos (não copie nenhuma linha daqui):\n{exemplo}\n\n"
     "Responda só com um JSON, com duas listas.\n"
     "\"imagens\": para cada número, {{\"numero\": 1, \"a\": \"...\", \"b\": \"...\", \"c\": \"...\"}}, com o que se vê em cada instante, "
-    "sem aspas: a cor do produto, a parte dele que aparece (por cima, por baixo, de lado, por dentro), o que a mão ou a pessoa faz e "
-    "como ele está (a caixa ainda vazia, a caixa já cheia). No instante igual ao de antes, \"igual\".\n"
+    "sem aspas: a cor do produto, a parte dele que aparece (por cima, por baixo, de lado, por dentro), o que a mão ou a pessoa faz, "
+    "como ele está (a caixa ainda vazia, a caixa já cheia) e, quando dá para ver, o cômodo da casa (sala de jantar, quarto, cozinha). "
+    "No instante igual ao de antes, \"igual\".\n"
     "\"historinhas\": " + str(HISTORINHAS) + " versões completas e bem diferentes, a melhor primeiro. Cada uma tem \"ideia\", uma "
     "frase com o que quem comprou contaria, e \"textos\", com a linha de cada número, na ordem: {{\"numero\": 1, \"texto\": \"...\", "
     "\"desde\": \"A\", \"verbo\": \"...\", \"forte\": \"...\", \"emoji\": \"\"}}.\n\n"
     "Cada linha diz {o_que_diz}. Ela continua a de antes: a 1ª abre a história, as do meio contam o que a pessoa foi descobrindo, e a "
     "última é o arremate, sem mandar comprar. Leia a versão inteira em voz alta: tem de soar como uma pessoa contando, e não como a "
     "etiqueta do produto. É uma frase com verbo e com os artigos, de 3 a 7 palavras (até {limite} letras), em português certo e sem "
-    "emoji. Só vale o que está em \"imagens\" no mesmo número: nem a cor, nem a parte, nem a ação de outro, nem dizer que cabe "
-    "ou que serve o que não aparece ali (o notebook que ninguém pôs na mochila). A linha entra na tela no instante de \"desde\", a "
-    "letra do primeiro em que já se vê o que ela diz: A, sempre que der, ou B. O que só aparece em C é da linha do número seguinte, "
+    "emoji. Só vale o que está em \"imagens\" no mesmo número: nem a cor, nem a parte, nem a ação de outro, nem outro cômodo da "
+    "casa (o quarto, numa sala de jantar), nem dizer que cabe ou que serve o que não aparece ali (o notebook que ninguém pôs na "
+    "mochila). A linha entra na tela no instante de \"desde\", a letra do primeiro em que já se vê o que ela diz: A, sempre que "
+    "der, ou B. O que só aparece em C é da linha do número seguinte, "
     "porque a pessoa nunca lê o que ainda não aconteceu: com a caixa ainda vazia, \"Guardei tudo no lugar\" está errado, e \"Tem lugar "
     "até pra corrente\", certo. Se nenhum dos três mostra o que a linha diz, \"desde\": \"\". Nunca uma ordem "
     "(\"Lave com ele\", \"Abra para ver\"), um verbo solto (\"Segurar firme\"), a descrição da imagem ou do que a mão faz, que a "
@@ -683,7 +704,7 @@ PROMPT_DOS_MOMENTOS = (
     "própria coisa que a linha diz, ou \"\": {emojis}.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
-DE_OUTRA_COR, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "repete", "etiqueta"
+DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
 APARECE_TARDE, NAO_APARECE = "aparece tarde", "não aparece"
 COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
 OUTRA_VERSAO, SERVIA = "outra versão", "servia"
@@ -738,6 +759,8 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
         return E_ELOGIO
     if _outra_cor(texto, na_imagem):
         return DE_OUTRA_COR
+    if _outro_comodo(texto, na_imagem):
+        return DE_OUTRO_COMODO
     if any(len(_ideias(dito) & _ideias(texto)) >= 2 or _ideias(dito) == _ideias(texto) for dito in ditos):
         return REPETE_A_IDEIA
     return E_ETIQUETA if estilo == DINAMICO and ETIQUETA.search(texto) else ""
@@ -754,13 +777,13 @@ def _o_que_a_ia_viu(item):
 
 def _instante_da_linha(linha, texto, vista):
     """
-    A letra do instante em que a linha entra: a do "desde" da IA (A, sem o campo), ou a seguinte, quando a cor que o texto diz só
-    aparece depois; "" quando a IA diz que nenhum dos três mostra aquilo.
+    A letra do instante em que a linha entra: a do "desde" da IA (A, sem o campo), ou a seguinte, quando a cor ou o cômodo que o
+    texto diz só aparece depois; "" quando a IA diz que nenhum dos três mostra aquilo.
     """
     letra = str(linha.get("desde", "A") or "").strip().upper()[:1]
     if letra not in INSTANTES:
         return ""
-    return next((outra for outra in INSTANTES if outra >= letra and not _outra_cor(texto, vista.get(outra, ""))), letra)
+    return next((outra for outra in INSTANTES if outra >= letra and not _de_outra_imagem(texto, vista.get(outra, ""))), letra)
 
 
 def _historinhas(resposta, quantos):

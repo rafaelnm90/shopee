@@ -747,6 +747,13 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o que nunca para na tela, como a água, pode ser desenhado em 720x1280 e aumentado; a areia, a frase e o produto ficam no tamanho do
       vídeo. A cena passou de 29 s para 7 s, sem diferença no tamanho real.
 
+84. **A frase do começo puxa a história inteira (26/12, 11h30).** A cortina refeita saiu com "O quarto fica bem escuro" em cima de uma sala
+    de jantar acesa: a frase que escolhi ("A luz da rua não me acorda mais") levou a IA para o quarto. Na 2ª, "Parece suíte de hotel" e
+    "Quarto de hotel moderno", ainda sem quarto na imagem. Na 3ª, com "a cortina que veste a sala", as linhas seguiram a sala. **Regras:**
+    - a frase do começo diz o que a imagem mostra, também o lugar: os textos curtos vêm todos dela;
+    - antes de mandar refazer, perguntar que história essa frase começa;
+    - o servidor agora compara o cômodo que o texto diz com o que a IA vê, como faz com a cor (`_outro_comodo`).
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
