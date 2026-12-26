@@ -770,6 +770,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o que revela passa primeiro no alto, depois no meio, onde está o produto, e por último embaixo: o olho segue a mão;
     - os desenhos em volta ficam fora da seta, dos ícones e do cartão, e mais fracos que a frase.
 
+87. **A porta de casa e o pé de chinelo que some (26/12, 13h).** A porta de entrada, com a frase nela, que se abre para o que é da casa
+    (`desenho_da_porta.py`), e um vídeo de humor feito só com a foto do produto. **O que aprendi:**
+    - porta, tampa e capa: girar um plano de verdade, com a câmera andando para a frente; a folha sai da tela sozinha, sem truque no fim;
+    - o que faz parecer real é a luz: a ponta da folha acesa, a claridade que vaza pela fresta e a casa que chega clara e assenta;
+    - a peça que se mexe antes (a maçaneta, 0,3 s) avisa o olho do que vem, e o som dela também;
+    - o humor sem ator: o próprio produto faz a graça (um pé puxado duas vezes some) e a figurinha entra no lugar que ele deixou vazio;
+    - com dois produtos iguais na cena, fazer um quadro com os dois e um com cada um: o recorte e a sombra do que se mexe saem daí;
+    - o texto escuro no alto pede o chão claro: subir a luz do céu da cena clareia a sombra da janela sem lavar o produto.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

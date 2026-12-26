@@ -15,7 +15,7 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `letras/Montserrat-SemiBold.ttf` | a letra Montserrat, só no peso 600 e com as letras do latim | The Montserrat Project Authors (JulietaUla/Montserrat) | SIL Open Font License 1.1 |
 | `emojis/*.png` | os emojis Noto, do Google | googlefonts/noto-emoji, pelo pacote `@iconify-json/noto` | Apache License 2.0 |
 | `tecido.npz` | o movimento do pano ao vento | calculado por nós (`.claude/scripts/gerar_tecido.py`) | nosso |
-| `sons/persiana.flac`, `sons/azulejo.flac` e `sons/tecido.flac` | os sons de três aberturas | montados por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com pancadas e panos dos pacotes do Kenney (kenney.nl), pelo `game-sound-effects` do npm | CC0 1.0 |
+| `sons/persiana.flac`, `sons/azulejo.flac`, `sons/tecido.flac` e `sons/porta.flac` | os sons de quatro aberturas | montados por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com pancadas, panos, um trinco e uma porta dos pacotes do Kenney (kenney.nl), pelo `game-sound-effects` do npm | CC0 1.0 |
 | `sons/fogos.flac`, `sons/onda.flac`, `sons/viseira.flac` e `sons/lousa.flac` | os sons dos fogos, da onda, da viseira e da lousa | feitos por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nossos |
 | `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 

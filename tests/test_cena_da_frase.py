@@ -587,6 +587,67 @@ def test_o_som_do_giz_vem_antes_e_o_do_apagador_em_tres_passadas():
     assert forca(len(som) / taxa - 0.1, 0.1) < 0.02
 
 
+def test_a_porta_so_vai_no_que_e_da_casa_e_nunca_por_sorteio(banco):
+    """A porta de entrada que se abre (26/12/2026): no que é da casa ou se calça ao chegar nela."""
+    for nome in ("Fechadura Digital Biométrica", "Capacho Bem Vindo", "Maçaneta Preta Fosca", "Campainha Sem Fio", "Tapete de Porta Entrada"):
+        assert cena_da_frase.a_do_produto(nome, "") == "porta" == cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, nome), nome
+        db.salvar_config(cena_da_frase.CHAVE, {})
+    for nome in ("Pantufa de Unicórnio", "Sapateira 5 Andares", "Porta-chaves de Parede", "Aparador de Sala Industrial"):
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "porta", nome
+    for nome in ("Campainha para Bicicleta", "Trinco do Carro", "Porta Temperos Giratório", "Porta Retrato 10x15", "Aparador de Pelos"):
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") != "porta", nome
+    # A escolha da IA vale no móvel e no chinelo, e não no tênis; e, sem ela, a porta nunca é sorteada.
+    da_ia = {"cenas": ["porta"], "gancho": "Olha isso"}
+    for nome, vai in (("Sofá Retrátil", True), ("Chinelo Nuvem", True), ("Tênis de Corrida", False), ("Vestido Longo", False)):
+        db.salvar_config(cena_da_frase.CHAVE, {})
+        assert (cena_da_frase.escolher(da_ia, nome) == "porta") is vai, nome
+    assert "porta" not in {cena_da_frase.escolher({"cenas": [], "gancho": "Olha isso"}, "Panela") for _ in range(40)}
+    assert '\"porta\"' in edicao_video.prompt_dos_textos("Sofá") and "porta" in cena_da_frase.TAPAM_TUDO
+
+
+def test_a_macaneta_desce_e_a_porta_se_abre_da_direita_para_a_esquerda(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_porta
+    cena, revela = _desenho(tmp_path, "porta")
+    dura, no_fim = cena_da_frase.REVELACAO["porta"], _no_tempo(cena, 99).astype(int)
+    antes, abaixada = (_no_tempo(cena, t).astype(int) for t in (revela - 0.4, revela - 0.02))
+    # Embaixo da alavanca parada só há porta; abaixada, ela brilha ali.
+    onde = (slice(686, 712), slice(538, 580))
+    assert abaixada[onde].max(2).mean() > antes[onde].max(2).mean() + 25
+    diferenca = lambda quadro, lado: float(numpy.abs(quadro - no_fim)[300:620, lado].mean())
+    meio = _no_tempo(cena, revela + 0.42 * dura).astype(int)
+    assert diferenca(abaixada, slice(560, 640)) > 25                                   # a porta tapa tudo até o fim da frase
+    assert diferenca(meio, slice(600, 640)) < 0.6 * diferenca(abaixada, slice(600, 640)) and diferenca(meio, slice(80, 200)) > 25
+    assert numpy.abs(_no_tempo(cena, revela + 0.999 * dura).astype(int) - no_fim).mean() < 3
+    # Ela só gira para dentro, e a câmera só anda para a frente, até a folha e o batente saírem da tela.
+    jeito = [cena.porta.como_esta(revela + dura * k / 20) for k in range(21)]
+    assert jeito[0] == (0.0, 0.0) and jeito[-1] == pytest.approx((desenho_da_porta.ABERTA, desenho_da_porta.ENTRA))
+    assert all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(jeito, jeito[1:]))
+
+
+def test_a_porta_vai_na_cor_do_produto_escura_para_o_ouro_aparecer():
+    pytest.importorskip("cv2")
+    import desenho_da_porta
+    for sem_cor in (None, (240, 240, 238), (30, 30, 30)):
+        assert desenho_da_porta.tom_da_porta(sem_cor) == desenho_da_porta.PINTURA
+    vermelha, amarela = desenho_da_porta.tom_da_porta((220, 40, 60)), desenho_da_porta.tom_da_porta((250, 210, 60))
+    assert max(vermelha) <= 84 and vermelha[0] > 2 * vermelha[1] and max(amarela) <= 84 and min(amarela[:2]) > 1.5 * amarela[2]
+
+
+@SEM_FFMPEG
+def test_o_trinco_da_porta_estala_na_hora_em_que_ela_se_abre():
+    numpy = pytest.importorskip("numpy")
+    nome, comeca, _volume = cena_da_frase.SONS["porta"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    pico = float(numpy.argmax(numpy.abs(som)) / taxa)
+    assert comeca - 0.05 < pico < comeca + 0.10
+    assert forca(0.07, 0.08) > 4 * forca(0.0, 0.05) and forca(comeca + 0.3, 0.4) > 3 * forca(len(som) / taxa - 0.12, 0.12)
+
+
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
     pytest.importorskip("numpy")
     pytest.importorskip("cv2")
