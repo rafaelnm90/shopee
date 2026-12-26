@@ -121,9 +121,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   partir das 10h de Brasília, e de novo às 22h a que solta à noite o do dia: o que saiu entra na lista, e, se não havia mais nada
   dela para ver, o celular avisa.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
-- `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: escolhe a que vale, soma o que passou,
-  marca e escreve os avisos que ele mostra. O que a TV conta fica guardado no banco (`tv-contou` e `tv-cru`, nos `segredos`), para aprender como
-  cada aplicativo dela fala.
+- `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: o que a pessoa foi ver, o que responder
+  a cada olhada e os avisos que ele mostra.
+- `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
+  guardado no banco, em `tv-contou` e `tv-cru`, nos `segredos`, para aprender como cada aplicativo dela fala); quanto do que a
+  pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:

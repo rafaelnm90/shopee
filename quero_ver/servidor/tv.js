@@ -1,0 +1,120 @@
+/**
+ * O que uma TV conta quando o ajudante a olha: conferir a resposta, reconhecer nela o streaming, o título e o episódio, e dizer
+ * em palavras como ela está. Quem soma o tempo e marca é o ajudante.js.
+ */
+
+import { normalizar } from "../publico/js/base.js";
+import { episodiosDe, numeroDo } from "../publico/js/episodios.js";
+import { dadosDoServico, noServico, servicoPeloNome } from "../publico/js/servicos.js";
+import { lerJson } from "./segredos.js";
+
+const LINHAS_DO_DIARIO = 80;
+const CRUS_GUARDADOS = 15;
+
+/** O streaming de cada aplicativo que a TV só diz pelo código, como a Google TV e a Fire TV. O que vem com nome, como na LG e na Samsung, não precisa estar aqui. */
+const APLICATIVOS = {
+  "com.netflix.ninja": "netflix",
+  "com.amazon.amazonvideo.livingroom": "prime",
+  "com.amazon.firebat": "prime",
+  "com.amazon.avod": "prime",
+  "com.amazon.avod.thirdpartyclient": "prime",
+  "com.wbd.stream": "hbomax",
+  "com.hbo.hbonow": "hbomax",
+  "com.disney.disneyplus": "disney",
+  "com.globo.globotv": "globoplay",
+  "com.apple.atve.androidtv.appletv": "apple",
+  "com.apple.atve.amazon.appletv": "apple",
+  "com.crunchyroll.crunchyroid": "crunchyroll",
+  "com.mubi": "mubi",
+  "com.cbs.ott": "paramount",
+  "tv.pluto.android": "pluto",
+  "com.google.android.youtube.tv": "youtube",
+  "com.amazon.firetv.youtube": "youtube",
+  "com.google.android.videos": "google",
+};
+
+/** O que a TV mostra sem ser streaming: a tela inicial, o protetor de tela, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
+const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|venezia|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify|^com\.webos\.app\./i;
+
+export const texto = (v, limite) => (typeof v === "string" ? v.slice(0, limite) : "");
+export const inteiro = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+const simOuNao = (v) => (typeof v === "boolean" ? v : null);
+
+/**
+ * Uma olhada numa TV, conferida. Toda TV diz se está ligada e o aplicativo aberto, pelo código (`app`) ou pelo nome (`nome`);
+ * algumas contam também o que está tocando: `titulo`, `mais` (a linha de baixo), o episódio, a `posicao` e a `duracao`, em ms.
+ */
+export function olhadaCerta(o) {
+  const olhada = {
+    em: o.em, tv: texto(o.tv, 80), tipo: texto(o.tipo, 20), app: texto(o.app, 100), nome: texto(o.nome, 100), ligada: simOuNao(o.ligada), tocando: simOuNao(o.tocando),
+    titulo: texto(o.titulo, 200), mais: texto(o.mais, 200), temporada: inteiro(o.temporada), episodio: inteiro(o.episodio),
+    posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200),
+  };
+  // A Google TV conta o que tocou por último, que pode estar em pausa atrás do aplicativo da frente.
+  const [naFrente, deQuem] = [APLICATIVOS[olhada.app], servicoPeloNome(olhada.nome)?.s];
+  const deOutro = naFrente && deQuem && !deQuem.startsWith("x-") && naFrente !== deQuem;
+  return deOutro ? { ...olhada, nome: "", tocando: null, titulo: "", mais: "", temporada: null, episodio: null, posicao: null, duracao: null } : olhada;
+}
+
+export const oQueToca = ({ titulo, mais }) => [titulo, mais].filter(Boolean).join(" | ");
+
+/** "T1 E3", "S01E03" ou "Temporada 1, episódio 3", com o número que a série dá ao episódio. */
+const EPISODIO = /\b(?:[ts]|temporada|season)\s*0*(\d{1,3})[^\p{L}\d]{0,4}(?:e|ep\.?|epis[oó]dio|episode)\s*0*(\d{1,4})(?!\d)/iu;
+
+/** O episódio que a TV diz estar tocando, na posição dele na temporada, se a série o tiver. */
+export function episodioDa(olhada, t) {
+  const [, temporada, numero] = (olhada.episodio ? [null, olhada.temporada, olhada.episodio] : oQueToca(olhada).match(EPISODIO)) || [];
+  return numero ? episodiosDe(t).find((e) => e.temporada === Number(temporada) && [e.episodio, numeroDo(t, e)].includes(Number(numero))) || null : null;
+}
+
+/** Se a TV diz o nome deste título. O da série pode vir no meio de outras palavras ("Dark: T1 E3"); o do filme, só inteiro: "Duna" não é "Duna: Parte 2". */
+export function ehEste(t, { titulo, mais }) {
+  const ditos = [titulo, mais].filter(Boolean);
+  const pedacos = t.tipo === "serie" ? ditos.flatMap((dito) => [dito, ...dito.split(/\s*[:|•·,]\s+|\s+[–—-]\s+/)]) : ditos;
+  const nomes = [t.titulo, t.original].filter(Boolean).map(normalizar);
+  return pedacos.map(normalizar).some((dito) => dito && nomes.includes(dito));
+}
+
+export const servicoDa = ({ app, nome }) => APLICATIVOS[app] || servicoPeloNome(nome)?.s || null;
+export const mostrando = ({ ligada, tocando, app, nome }) => ligada !== false && tocando !== false && Boolean(app || nome) && !NAO_E_STREAMING.test(app);
+
+const SEM_TV = {
+  "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",
+  "outro-wifi": "O celular está em outro Wi-Fi, longe desta TV.",
+  "nao-conhece": "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo.",
+};
+export const porqueSemTv = (erro) => SEM_TV[erro] || "Não achei a TV no Wi-Fi. Ela está ligada?";
+
+/** Como a TV está agora, em uma frase, para a tela do ajudante. */
+export function comoATvEsta(olhada) {
+  if (olhada.erro) return porqueSemTv(olhada.erro);
+  if (olhada.ligada === false) return "Desligada.";
+  if (NAO_E_STREAMING.test(olhada.app)) return "Ligada, fora dos streamings.";
+  if (!olhada.app && !olhada.nome) return "Ligada, sem nenhum streaming que eu conheça na tela.";
+  const s = servicoDa(olhada);
+  const onde = s ? `Ligada, ${noServico(s, olhada.nome || dadosDoServico(s).nome)}` : "Ligada, num aplicativo que ainda não conheço";
+  return olhada.titulo ? `${onde}: ${olhada.titulo}${olhada.tocando === false ? ", em pausa" : ""}.` : `${onde}.`;
+}
+
+/** O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */
+export async function anotarNoDiario(gaveta, brutas, olhadas) {
+  const diario = (await lerJson(gaveta, "tv-contou")) || [];
+  const igual = (a, b) => a && ["app", "nome", "titulo", "mais", "episodio", "ligada", "tocando", "erro"].every((campo) => a[campo] === b[campo]);
+  const antes = new Map(diario.map((o) => [o.tv, o]));
+  const novas = olhadas.filter((o) => {
+    const mudou = !igual(antes.get(o.tv), o);
+    antes.set(o.tv, o);
+    return mudou;
+  });
+  if (!novas.length) return;
+  await gaveta.guardar("tv-contou", JSON.stringify([...diario, ...novas].slice(-LINHAS_DO_DIARIO)));
+  const crus = new Map((await lerJson(gaveta, "tv-cru")) || []);
+  brutas.forEach(({ cru }, i) => {
+    if (typeof cru !== "string" || !cru || !novas.includes(olhadas[i])) return;
+    const { em, tipo, app, nome, titulo, tocando } = olhadas[i];
+    const chave = [tipo, app, nome, Boolean(titulo), tocando].join("|");
+    crus.delete(chave);
+    crus.set(chave, { em, cru: cru.slice(0, 4000) });
+  });
+  await gaveta.guardar("tv-cru", JSON.stringify([...crus].slice(-CRUS_GUARDADOS)));
+}
