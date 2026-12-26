@@ -31,6 +31,8 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - **O vídeo divertido, com memes:** bichos, pessoas, efeitos sonoros, trechos com voz e a música da biblioteca grátis do pacote dele, à
   vontade ("eu qro q os vídeos fiquem legais e divertidos e que com isso reverta em vendas", 26/12, 0h49). O meme entra na hora da
   piada que o texto ou a voz conta, e o produto continua sendo o assunto.
+- **O texto também no produto que enche a tela:** numa cortina, num tapete ou numa colcha, ele vai no alto, em cima de um pedaço liso,
+  onde só há pano; nunca em cima de um rosto nem do detalhe que o vídeo mostra, como a argola ou a barra (P472 1, 26/12, 10h33).
 - **A miniatura do anúncio no canto, em todo vídeo:** "é importante ter a miniatura no vídeo tbm" (25/12, 10h47). Os textos ficam ao lado
   dela, inteiros, e o produto começa embaixo dos dois.
 

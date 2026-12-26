@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva e dos fogos de artifício (cena_da_frase.py). Os três
-primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0): os pacotes do Kenney que vêm no
-`game-sound-effects@0.2.5`, do npm; o vento e os fogos são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o
-pano ou o fogo se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS): mudou
-o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
+Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício e da onda na areia
+(cena_da_frase.py). Os três primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0): os pacotes do
+Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos e o mar são feitos aqui, do zero. Cada pancada cai na hora em que
+a lâmina, o azulejo, o pano, o fogo ou a água se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido;
+desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os
+guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -140,8 +141,41 @@ def fogos(_pacote):
     return np.tanh(som * 1.2)
 
 
+ANTES_DA_ONDA = 0.45                            # s: do começo do som à hora em que a onda chega à tela (cena_da_frase.SONS)
+COBRE_A_TELA, RECUA, ACABA = 0.54, 0.63, 1.35   # s, desde ela: os tempos do desenho (desenho_da_onda.COBRE, FERVE e REVELACAO)
+
+
+def onda(_pacote):
+    """A água que chega, a pancada mole quando ela cobre a tela, e a espuma que chia e estala enquanto ela recua."""
+    dura = ANTES_DA_ONDA + ACABA + 0.75
+    t = np.arange(int(dura * R)) / R - ANTES_DA_ONDA
+    som = np.zeros(len(t))
+
+    def agua(de, ate, chega, forte, some, quanto):
+        """O ruído da água numa faixa: cresce de `chega` até `forte` e some aos poucos, com um tremor lento."""
+        sobe = np.clip((t - chega) / (forte - chega), 0, 1) ** 1.9
+        desce = np.exp(-np.clip(t - forte, 0, None) / some)
+        ruido = filtrado(SORTE.standard_normal(len(t)), de, ate)
+        treme = np.interp(t, np.linspace(t[0], t[-1], 22), SORTE.uniform(0.72, 1.0, 22))
+        return ruido / np.abs(ruido).max() * sobe * desce * treme * quanto
+
+    som += agua(70, 420, -0.45, COBRE_A_TELA * 0.75, 0.34, 1.05) + agua(300, 1900, -0.40, COBRE_A_TELA * 0.95, 0.42, 0.95)
+    som += agua(1500, 7500, -0.20, RECUA, 0.52, 0.60)
+    # A espuma: milhares de bolhas que estouram, mais agudas e mais raras com o tempo.
+    bolhas = np.zeros(len(t))
+    for _ in range(4200):
+        segundo = COBRE_A_TELA * 0.3 + SORTE.gamma(2.2, 0.24)
+        onde, quantos = int((segundo + ANTES_DA_ONDA) * R), int(R * SORTE.uniform(0.0012, 0.0050))
+        if onde + quantos < len(t):
+            tom = SORTE.uniform(1500, 5200) * (1 + 0.5 * segundo)
+            bolhas[onde:onde + quantos] += (np.sin(2 * np.pi * tom * np.arange(quantos) / R) * np.exp(-np.arange(quantos) / (quantos * 0.3))
+                                            * SORTE.uniform(0.15, 1.0) ** 2)
+    som += filtrado(bolhas, 1200, 9500) * 0.16
+    return np.tanh(som * 1.25) * np.clip((t + ANTES_DA_ONDA) / 0.03, 0, 1) * np.clip((t[-1] - t) / 0.45, 0, 1) ** 1.3
+
+
 def main(pacote, pasta):
-    for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos)):
+    for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

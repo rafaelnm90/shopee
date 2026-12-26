@@ -737,6 +737,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o que divide o mesmo pedaço da tela (a seta, a legenda, a moldura) sobe e desce junto: mudou um, procurar os outros;
     - procurar na palavra mais comprida e na que tem "g", "ç" ou acento: é nela que o encosto aparece primeiro;
     - achado um defeito, voltar aos que já foram antes dele: o mesmo erro costuma estar em mais de um.
+83. **A onda na areia (26/12, 10h).** O vídeo do chinelo na praia abre com a frase escrita na areia molhada; a 2ª onda cobre a tela, leva a
+    frase e, ao recuar, mostra o par por baixo da água. A abertura entrou nas do robô (`desenho_da_onda.py`). **Regras**:
+    - produto que se vê de cima (chinelo, toalha, canga): a câmera de cima, o par recortado com uns 60% da largura, embaixo dos textos, e a
+      aproximação girando a cena uns 75°, para o alto continuar livre;
+    - areia com grãos de um tamanho só e uma ondulação bem larga por baixo; ruído de vários tamanhos somados vira reboco;
+    - a água convence por três coisas: a cor que muda com a fundura (clara na beirada, azul atrás), a espuma em renda, cheia na frente e
+      rala atrás, e a sombra da beirada no chão; e o chão que ela molhou fica mais escuro;
+    - o que nunca para na tela, como a água, pode ser desenhado em 720x1280 e aumentado; a areia, a frase e o produto ficam no tamanho do
+      vídeo. A cena passou de 29 s para 7 s, sem diferença no tamanho real.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

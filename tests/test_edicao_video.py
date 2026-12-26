@@ -3322,7 +3322,7 @@ def test_a_miniatura_sai_quando_a_legenda_do_criador_passa_por_ela(monkeypatch, 
         miniaturas.append((miniatura, escolhas.get(edicao_video.MINIATURA_ABAIXO)))
         return ""
     monkeypatch.setattr(edicao_video, "editar", editar)
-    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda _v, lugares, _n, _o: ([False] * len(lugares), ""))
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda _v, lugares, _n, _o, **_k: ([False] * len(lugares), ""))
     for base, desce in ((14.0, 60), (42.0, None)):
         _textos_da_tela(monkeypatch, {"nome": "Clipe de Unha", "vantagem": "Tira o gel sem esforço", "lugar": "alto",
                                       "texto_no_video": True, "canto_ocupado": False, "por_cima": [(29.0, 69.0, 11.0, base)]})
@@ -6283,6 +6283,48 @@ def test_o_alto_que_a_ia_deu_como_livre_tambem_e_conferido_e_o_texto_no_rosto_sa
     assert "lugares_nos_momentos" not in textos
 
 
+def test_no_produto_que_enche_a_tela_o_texto_vai_no_pedaco_liso_dele(monkeypatch):
+    # Escolha do Rafael (26/12/2026, P472 1): a cortina foi sem nenhum texto nosso, porque o alto era sempre dela. O texto pode ir onde só
+    # há pano, e nunca em cima de um rosto nem do detalhe que o vídeo está mostrando, como a argola ou a barra.
+    import json
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda video, *a, **k: 9.0)
+    rostos_vistos = []
+    monkeypatch.setattr(edicao_video.rostos, "do_video", lambda video: rostos_vistos)
+    monkeypatch.setattr(edicao_video.rostos, "cobertos", lambda achados, lugares: [n in achados for n in range(len(lugares))])
+
+    def conferida(cobre, dentro, liso, no_rosto=()):
+        rostos_vistos[:] = no_rosto
+        pedidos, _quadros = _ia_do_alto(monkeypatch, json.dumps({"cobre": cobre, "dentro": dentro, "liso": liso}))
+        textos = {"nome": "Cortina", "vantagem": "Olha o caimento dela", "chamada": "Toque aqui embaixo", "lugares": ["meio"],
+                  "lugares_nos_momentos": [[0.3, 2.4, []], [3.2, 5.3, ["meio"]], [6.3, 8.4, []]]}
+        dita = edicao_video.conferir_o_alto("v.mp4", textos, edicao_video.MINIATURA_A_DIREITA, "Cortina de linho")
+        return dita, ["alto_esquerda" in livres for _inicio, _fim, livres in textos["lugares_nos_momentos"]], pedidos[0][0]
+
+    # O pano liso fica livre; a argola e a barra, não, mesmo com o "liso" da IA, que também pode dizer o que não há ali.
+    dita, no_alto, prompt = conferida([True, True, True], ["pano liso da cortina, sem argolas nem barra", "argolas e trilho", "pano"],
+                                      [True, True, False])
+    assert no_alto == [True, False, False] and dita == (3, 1, {"livre": 0, "ocupado": 1, "liso": 1})
+    assert "\"liso\"" in prompt and "\"dentro\"" in prompt and "vai de um lado ao outro" in prompt
+    assert edicao_video.resultado_do_alto(*dita) == (
+        edicao_video.ALTO_NO_LISO, "1 de 3 momento(s) com o alto livre nos quadros; 1 num pedaço liso do produto que enche a tela; "
+                                   "1 ocupado(s) pela 1ª resposta e livre(s) nos quadros")
+    # O rosto que o servidor mede vale mais que tudo.
+    dita, no_alto, _ = conferida([True, True, True], ["pano", "pano", "pano"], [True, True, True], no_rosto=[1])
+    assert no_alto == [True, False, True] and dita[2]["liso"] == 2
+    # Fora do pedaço liso, nada muda: o produto coberto continua sem o texto, e o lugar livre não conta como liso.
+    dita, no_alto, _ = conferida([True, False, True], ["a bolsa", "parede", "a alça"], [False, True, True])
+    assert no_alto == [False, True, False] and "liso" not in dita[2]
+    # Sem o que há ali, fora do formato ou respondido por quadro, só vale o que veio inteiro.
+    lisos = edicao_video._lisos_na_resposta
+    assert lisos('{"cobre": [true], "dentro": ["pano", "pano", "pano"], "liso": [true, true, true]}', 1) == [True]
+    assert lisos('{"cobre": [true], "dentro": ["pano", "a barra", "pano"], "liso": [true, true, true]}', 1) == [False]
+    assert lisos('{"cobre": true, "dentro": "o tapete", "liso": true}', 1) == [True]
+    for resposta in ('{"cobre": [true, true]}', '{"cobre": [true, true], "liso": [true, true]}', "nada",
+                     '{"cobre": [true, true], "dentro": ["pano"], "liso": [true, true]}',
+                     '{"cobre": [true, true], "dentro": ["", " "], "liso": [true, "sim"]}'):
+        assert lisos(resposta, 2) == [False, False], resposta
+
+
 def test_o_retangulo_de_cada_texto_e_o_do_tamanho_dele_no_lugar_dele():
     # A 2ª pergunta do alto vê o retângulo do texto de cada momento onde ele fica, do tamanho dele, com a folga, e
     # dentro do retângulo dos maiores; quando falta ou se repete um dos 3, cada momento leva o dos maiores.
@@ -6702,7 +6744,7 @@ def test_no_que_vai_ao_ar_ela_vai_embaixo_do_texto_do_criador_e_o_editar_a_repet
                 "outro_canto_ocupado": True, "por_cima": [POV_NO_MEIO_DO_ALTO]}
     _textos_da_tela(monkeypatch, dos_dois)
     perguntas, recebidos = [], []
-    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda video, lugares, nome, o_que: perguntas.append(o_que)
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda video, lugares, nome, o_que, **_k: perguntas.append(o_que)
                         or ([True, False, False] if o_que == edicao_video.A_FOTO_DO_ANUNCIO else [False] * len(lugares), ""))
 
     def editar_2(*_a, escolhas=None, **_mais):
