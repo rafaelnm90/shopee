@@ -30,6 +30,9 @@ LUGAR_DA_ISCA = {"isca_cupons": "canalafiliados", "isca_cupons_viral": "viral",
                  "isca_cupons_publico": "grupopublico"}
 NOME_DO_LUGAR_DA_ISCA = {"isca_cupons": "Canal Afiliados", "isca_cupons_viral": "Canal Viral",
                          "isca_cupons_publico": "Grupo Público"}
+# A Central de Achadinhos VIP, o grupo de quem compra, não tem a isca do dia, mas recebe os avisos das datas duplas, no tópico das ofertas do
+# dia e no lugar de um achadinho cada um. Decisão do Claude pela P449 1 (26/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+CENTRAL = "central"
 CHAVE_DA_ISCA = "isca_cupons"
 TEXTO_DA_ISCA = "Cupons do dia na Shopee 🎟️ Pegue os seus antes de comprar"
 # O texto que vai pronto quando quem lê toca em Mandar no WhatsApp 💬 (ou no Telegram ✈️) embaixo do convite do próprio canal
@@ -177,6 +180,11 @@ def conhecida(tipo):
 def eh_isca(tipo):
     """A rotina é a isca de cupons de um dos canais?"""
     return tipo in LUGAR_DA_ISCA
+
+
+def lugar_da_isca(tipo):
+    """A etiqueta do lugar da isca do tipo no link; a da CENTRAL é o próprio nome."""
+    return LUGAR_DA_ISCA.get(tipo, tipo)
 
 
 def link_da_isca(dados, tipo):

@@ -3194,8 +3194,10 @@ def anotar_o_disparo(tipo, agora):
 
 
 def link_da_isca(tipo):
-    """O link da página dos cupons do dia que o Rafael guardou no painel do robô da isca do tipo; "" sem ele."""
-    return rotinas.link_da_isca(db.ler_config(rotinas.CHAVE_DA_ISCA, {}), tipo)
+    """O link da página dos cupons do dia que o Rafael guardou no painel do robô da isca do tipo; "" sem ele. Na Central, o 1º dos outros."""
+    dados = db.ler_config(rotinas.CHAVE_DA_ISCA, {})
+    guardados = [rotinas.link_da_isca(dados, lugar) for lugar in (rotinas.LUGAR_DA_ISCA if tipo == rotinas.CENTRAL else [tipo])]
+    return next((guardado for guardado in guardados if guardado), "")
 
 
 async def texto_da_isca_de_cupons(tipo):
@@ -3226,7 +3228,7 @@ async def botoes_da_isca(tipo, do_post, texto=rotinas.CUPONS_PARA_UM_AMIGO):
     """
     link = link_da_isca(tipo)
     convertido = await api_shopee.converter_link_shopee(
-        link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo], rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
+        link, [api_shopee.ETIQUETA_ISCA, rotinas.lugar_da_isca(tipo), rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
     para_o_amigo = (botoes_para_um_amigo(texto, convertido, depois=convite_da_central())
                     if convertido and convertido != link else None)
     return com_o_botao_de_abrir(rotinas.BOTAO_DOS_CUPONS, do_post, para_o_amigo)
@@ -3288,8 +3290,10 @@ def aviso_da_data_dupla_devido(agora):
 
 
 def destinos_da_isca(tipo):
-    """(chat, [tópicos]) da isca do tipo, como as rotinas dela: o Público vai a cada tópico das rotinas. chat None no
-    Grupo Público ainda não configurado."""
+    """(chat, [tópicos]) da isca do tipo, como as rotinas dela: o Público vai a cada tópico das rotinas, e a Central, ao das ofertas do
+    dia. chat None no Grupo Público ainda não configurado."""
+    if tipo == rotinas.CENTRAL:
+        return int(ESPELHO_ACHADINHOS_DESTINO), [int(ESPELHO_ACHADINHOS_TOPICO) or None]
     canal = rotinas.canal_da_rotina(tipo)
     if canal == "Viral":
         return GRUPO_VIRAL_ID, [None]
@@ -3348,7 +3352,9 @@ async def por_o_comeco_dos_canais():
 
 
 def isca_pausada(tipo, dados_rotina):
-    """As rotinas do canal da isca estão pausadas (a mesma pausa que segura a isca do dia)?"""
+    """As rotinas do canal da isca estão pausadas (a mesma pausa que segura a isca do dia)? Na Central, sem o garimpo das ofertas."""
+    if tipo == rotinas.CENTRAL:
+        return not ler_achadinhos_config().get("nichos")
     canal = rotinas.canal_da_rotina(tipo)
     if canal == "Viral":
         return bool(dados_rotina.get("pausado_viral"))
@@ -3365,7 +3371,7 @@ async def avisos_da_data_dupla(agora=None):
     meio-dia, o lembrete do carrinho (rotinas.TEXTO_DO_LEMBRETE, 24/12/2026). O link é o da isca do
     lugar (Link dos Cupons 🔗), convertido com as etiquetas dela e a da data dupla; sem o link, sem a conversão ou
     com as rotinas do lugar pausadas, ali não sai. Cada aviso sai uma vez por lugar; o que o bot desligado perdeu
-    ainda sai até a janela do atrasado.
+    ainda sai até a janela do atrasado. Também na Central de Achadinhos (rotinas.CENTRAL), no lugar de um achadinho.
     """
     agora = agora or datetime.now(fuso_horario)
     devido = aviso_da_data_dupla_devido(agora)
@@ -3375,7 +3381,7 @@ async def avisos_da_data_dupla(agora=None):
     chave_do_dia = f"{agora.strftime('%Y-%m-%d')} {qual}"
     feitos = db.ler_config(CHAVE_DOS_AVISOS_DA_DATA_DUPLA, {})
     dados_rotina = ler_config_rotina()
-    for tipo in rotinas.LUGAR_DA_ISCA:
+    for tipo in [*rotinas.LUGAR_DA_ISCA, *([rotinas.CENTRAL] if ESPELHO_ACHADINHOS_DESTINO else [])]:
         if tipo in feitos.get(chave_do_dia, []):
             continue
         if isca_pausada(tipo, dados_rotina):
@@ -3389,7 +3395,7 @@ async def avisos_da_data_dupla(agora=None):
             registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"não saiu ({qual}: {motivo})", tipo)
             continue
         convertido = await api_shopee.converter_link_shopee(
-            link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo], rotinas.ETIQUETA_DA_DATA_DUPLA])
+            link, [api_shopee.ETIQUETA_ISCA, rotinas.lugar_da_isca(tipo), rotinas.ETIQUETA_DA_DATA_DUPLA])
         if not convertido or convertido == link:
             registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA,
                                          f"não saiu ({qual}: o link da página dos cupons não converteu)", tipo, ok=False)
@@ -3407,6 +3413,8 @@ async def avisos_da_data_dupla(agora=None):
             registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"não saiu ({qual}: o Telegram recusou)",
                                          tipo, ok=False)
             continue
+        if tipo == rotinas.CENTRAL:
+            db.atualizar_config(CHAVE_DOS_ACHADINHOS_CEDIDOS, lambda dados: dados.update(quantos=int(dados.get("quantos") or 0) + 1))
         registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"enviado ({qual})", tipo, ok=True)
         logger.info(f"🎟️ [Data dupla] Aviso ({qual}) do {data} enviado em {tipo}.")
         limite = (agora - timedelta(days=3)).strftime("%Y-%m-%d")
@@ -8538,6 +8546,17 @@ async def ciclo_garimpo_automatico():
         agendar_proximo_garimpo()
 
 
+CHAVE_DOS_ACHADINHOS_CEDIDOS = "achadinhos_cedidos"
+
+
+def ceder_um_achadinho():
+    """Um aviso da data dupla saiu na Central no lugar de um achadinho que ainda não foi descontado? Desconta e diz True."""
+    if not (db.ler_config(CHAVE_DOS_ACHADINHOS_CEDIDOS, {}) or {}).get("quantos"):
+        return False
+    db.atualizar_config(CHAVE_DOS_ACHADINHOS_CEDIDOS, lambda dados: dados.update(quantos=int(dados.get("quantos") or 1) - 1))
+    return True
+
+
 async def processar_garimpo_automatico(forcado=False):
     """
     Um ciclo do garimpo: para cada nicho sorteado, busca ofertas pelas palavras-chave,
@@ -8569,6 +8588,9 @@ async def processar_garimpo_automatico(forcado=False):
     # Sorteio com peso: dá para repetir o mesmo nicho duas vezes seguidas, como faz
     # quem acha duas ofertas boas da mesma categoria.
     nichos_da_vez = sortear_nichos_organico(nichos, config)
+    if not forcado and ceder_um_achadinho():
+        nichos_da_vez = nichos_da_vez[:-1]
+        logger.info("🎟️ [Achadinhos] Um achadinho a menos: o aviso da data dupla saiu no lugar dele.")
 
     nomes = ", ".join(n.get("nome", "?") for n in nichos_da_vez)
     logger.info(f"🎲 [Achadinhos] Sorteio: {len(nichos_da_vez)} de {len(nichos)} nicho(s) → {nomes}")
