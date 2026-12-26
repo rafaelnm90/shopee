@@ -110,6 +110,7 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
                           ("A palmilha tem ranhuras que firmam o passo.", narracao.SO_DESCREVE),
                           ("As tiras são largas e trazem detalhes modernos.", narracao.SO_DESCREVE),
                           ("Na parte de cima aparecem os botões.", narracao.SO_DESCREVE),
+                          ("Tem cem mililitros de líquido rosado num frasco de vidro bem bonito.", narracao.SO_DESCREVE),
                           ("A lateral traz o nome escrito em destaque.", narracao.FALA_DA_MARCA),
                           ("Na frente ficam o ano e o nome gravados.", narracao.FALA_DA_MARCA),
                           ("Ajuda a evitar escorregões.", promessas.PROMETE_DEMAIS)):
@@ -118,6 +119,7 @@ def test_a_voz_nao_promete_nao_fala_da_marca_e_nao_diz_que_comprou():
                   "Dá pra arrumar tudo sem dor de cabeça.", "Durante a chuva, a roupa seca dentro de casa.",
                   "Não marca a roupa por baixo.", "Pra relaxar no sofá no fim do dia.", "Por fora, a casca é dura.",
                   "Cabe até o celular.", "Ele tem bolso, dá pra levar até o seu celular.", "Toque no produto aqui embaixo.",
+                  "Tem dia que a bolsa pesa mais que a gente.", "Tem espaço até pro carregador, você nem precisa de outra bolsa.",
                   "O chato é quando o chinelo aperta o pé ou escorrega no chão molhado."):
         assert narracao.por_que_a_voz_nao_diz(frase, "Chinelo slide") == "", frase
     # O que o produto faz, pelo nome dele, a voz pode dizer; a promessa por cima disso, não.

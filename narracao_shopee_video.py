@@ -255,10 +255,12 @@ _NAO_DIZ = (
         r"|\bpossu(?:i|em)\b|\boferece\w*|\bapresenta\w*|\bconta com\b|\btoque especial\b|\bo problema [ée]\b", re.I)),
 )
 # "A palmilha tem ranhuras que firmam o passo", "Na frente aparecem as luzes": diz o que o produto tem ou é, ou o que se vê, e não
-# fala com a amiga. "Ele tem bolso, cabe até o seu celular" fala, e "O chato é quando aperta" não é do produto.
+# fala com a amiga. "Ele tem bolso, cabe até o seu celular" fala, e "O chato é quando aperta" não é do produto. No perfume de 26/12/2026,
+# a voz disse "Tem cem mililitros de líquido rosado num frasco de vidro bem bonito".
 _DESCREVE = re.compile(r"^(?:est[ea]s?|ess[ea]s?|[oa]s?|el[ea]s?) (?!chato|ruim|pior|dif[íi]cil|legal|bom|melhor|mais|jeito)"
-                       r"(?:[\w-]+ ){0,5}(?:tem|t[êe]m|vem|v[êe]m|é|s[ãa]o) |\b(?:traz|trazem|mostra|mostram|aparecem?|exibem?)\b",
-                       re.I)
+                       r"(?:[\w-]+ ){0,5}(?:tem|t[êe]m|vem|v[êe]m|é|s[ãa]o) "
+                       r"|^t[êe]m (?!(?:gente|horas?|dias?|vez(?:es)?|coisas?|jeito|quem|que)\b)"
+                       r"|\b(?:traz|trazem|mostra|mostram|aparecem?|exibem?)\b", re.I)
 _COM_A_AMIGA = re.compile(r"\b(?:voc[êe]s?|seus?|suas?|pra|d[áa]|cabem?|gente|nem|olha)\b", re.I)
 CHAMADA_DA_VOZ = "Toque no produto aqui embaixo."
 # A chamada que a IA escreve mesmo assim sai, para não ser dita duas vezes.
