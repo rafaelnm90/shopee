@@ -611,6 +611,7 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
                                                "do_dia", "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
+        irmao=videos_dos_campeoes.irmao_de(opcao["video"]["id"]),
         exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]),
         que_mais_paga=videos_dos_campeoes.das_que_mais_pagam(opcao["video"]["id"]),
         comercial=videos_dos_campeoes.eh_comercial(opcao["video"]["id"]))) for opcao in ordem]
@@ -669,6 +670,7 @@ def linha_da_escolha(escolha):
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else
               "é um dos que mais cresceram na semana na Shopee Vídeo" if escolha.get("tendencia") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
+              f"é do mesmo tipo de um produto que já vendeu {escolha['irmao']} unidades pelos seus vídeos" if escolha.get("irmao") else
               "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else
               "é de uma das lojas que mais pagam comissão na Shopee" if escolha.get("que_mais_paga") else "",
               "" if do_dia else f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")

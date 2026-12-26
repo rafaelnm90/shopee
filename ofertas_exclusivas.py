@@ -138,22 +138,28 @@ async def _numero_da_loja(loja):
     return numero or None
 
 
-async def bons_da_loja(numero, nome, por_loja=POR_LOJA):
+def o_que_serve(oferta):
     """
-    Os anúncios de uma loja (o número dela na API) que servem para um vídeo, como na escolha do robô (nota, vendidos e o mínimo por
-    venda), até por_loja, do que mais vale para o que menos: [(o peso na escolha, {"id", "nome", "loja", "porcento", "valor", "preco",
-    "nota", "vendas", "imagem", "link"})]. Também para as lojas que mais pagam (lojas_pela_comissao).
+    (o peso na escolha, {"id", "nome", "porcento", "valor", "preco", "nota", "vendas", "imagem", "link"}) do anúncio da API que serve
+    para um vídeo, como na escolha do robô (nota, vendidos e o mínimo por venda); None no que não serve.
     """
     import robo_shopee_video as robo    # ele importa o assistente, que importa o videos_dos_campeoes
-    servem = []
-    for oferta in await api_shopee.ofertas_da_loja(numero):
-        porcento, (nota, vendas) = api_shopee.porcento_no_video(oferta), robo.nota_e_vendas(oferta)
-        valor = robo.valor_por_venda(float(oferta.get("priceMin") or 0), porcento)
-        if oferta.get("productLink") and robo.anuncio_bom(nota, vendas) and valor >= robo.MINIMO_POR_VENDA:
-            servem.append((valor * robo.peso_dos_vendidos(vendas), {
-                "id": str(oferta["itemId"]), "nome": oferta.get("productName") or "", "loja": nome,
-                "porcento": porcento, "valor": round(valor, 2), "preco": float(oferta.get("priceMin") or 0),
-                "nota": nota, "vendas": vendas, "imagem": oferta.get("imageUrl") or "", "link": oferta["productLink"]}))
+    porcento, (nota, vendas) = api_shopee.porcento_no_video(oferta), robo.nota_e_vendas(oferta)
+    valor = robo.valor_por_venda(float(oferta.get("priceMin") or 0), porcento)
+    if not oferta.get("productLink") or not robo.anuncio_bom(nota, vendas) or valor < robo.MINIMO_POR_VENDA:
+        return None
+    return valor * robo.peso_dos_vendidos(vendas), {
+        "id": str(oferta["itemId"]), "nome": oferta.get("productName") or "", "porcento": porcento, "valor": round(valor, 2),
+        "preco": float(oferta.get("priceMin") or 0), "nota": nota, "vendas": vendas, "imagem": oferta.get("imageUrl") or "",
+        "link": oferta["productLink"]}
+
+
+async def bons_da_loja(numero, nome, por_loja=POR_LOJA):
+    """
+    Os anúncios de uma loja (o número dela na API) que servem para um vídeo (o_que_serve), com "loja", até por_loja, do que mais vale
+    para o que menos: [(o peso na escolha, o produto)]. Também para as lojas que mais pagam (lojas_pela_comissao).
+    """
+    servem = [(serve[0], dict(serve[1], loja=nome)) for serve in map(o_que_serve, await api_shopee.ofertas_da_loja(numero)) if serve]
     return sorted(servem, key=lambda par: -par[0])[:por_loja]
 
 

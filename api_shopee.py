@@ -405,6 +405,8 @@ CAMPOS_DA_COMISSAO = "commissionRate sellerCommissionRate shopeeCommissionRate"
 # O que a busca de ofertas e a lista dos produtos em alta pedem de cada produto.
 CAMPOS_DA_OFERTA = ("itemId productName price priceMin priceMax priceDiscountRate ratingStar sales shopName "
                     "imageUrl productLink " + CAMPOS_DA_COMISSAO)
+# O número da loja e as categorias do anúncio, da mais larga para a mais certa.
+CAMPOS_DA_LOJA = "shopId productCatIds"
 
 
 def _taxa(valor):
@@ -556,21 +558,22 @@ async def ofertas_da_categoria(categoria):
 
 async def _ofertas_com_extra(filtro):
     consulta = (f"query {{ productOfferV2({filtro}, isAMSOffer: true, sortType: 2, limit: {OFERTAS_POR_PAGINA}) "
-                f"{{ nodes {{ {CAMPOS_DA_OFERTA} productCatIds }} }} }}")
+                f"{{ nodes {{ {CAMPOS_DA_OFERTA} {CAMPOS_DA_LOJA} }} }} }}")
     return await _pedir_ofertas({"query": consulta}, None, None, False)
 
 
-async def loja_e_categorias(item):
+async def oferta_com_a_loja(item):
     """
-    (o número da loja, as categorias do anúncio, da mais larga para a mais certa) do produto de id item; None quando a API não acha o
-    produto, não responde ou devolve outro. Usado pelos irmãos dos campeões (irmaos_dos_campeoes).
+    A oferta do produto de id item (oferta_do_item), com o número da loja (shopId) e as categorias do anúncio (productCatIds, da mais
+    larga para a mais certa). None quando a API não acha o produto, não responde ou devolve outro. Usado pelos irmãos dos campeões
+    (irmaos_dos_campeoes).
     """
     if not str(item or "").isdigit():
         return None
-    _, no = await _consultar_um_produto(None, item, "itemId shopId productCatIds")
+    _, no = await _consultar_um_produto(None, item, f"{CAMPOS_DA_OFERTA} {CAMPOS_DA_LOJA}")
     if not no or str(no.get("itemId") or "") != str(item) or not no.get("shopId"):
         return None
-    return int(no["shopId"]), [int(numero) for numero in no.get("productCatIds") or [] if numero]
+    return dict(no, productCatIds=[numero for numero in no.get("productCatIds") or [] if numero])
 
 
 async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_proxima=False):

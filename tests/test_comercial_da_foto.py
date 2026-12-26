@@ -164,6 +164,24 @@ def test_as_lojas_que_mais_pagam_vem_antes_dos_produtos_em_alta(base, monkeypatc
     assert _registro()[1].startswith("das lojas que mais pagam; ") and campeoes.das_que_mais_pagam(video["id"])
 
 
+def test_os_irmaos_dos_campeoes_ganham_o_comercial_antes_das_lojas(base, monkeypatch):
+    # 26/12/2026: o produto do mesmo tipo do que já vendeu pelos vídeos dele vem logo depois dos campeões.
+    db.salvar_config(comercial.irmaos_dos_campeoes.CHAVE, {"produtos": [_produto(item, valor=12.23, irmao=304) for item in ("21", "60", "61")]})
+
+    async def ainda_serve(item):
+        return item != "60"
+    monkeypatch.setattr(campeoes, "anuncio_ainda_serve", ainda_serve)
+
+    async def todos():
+        return [produto["item"] async for produto in comercial.candidatos(AGORA)]
+    # O 21 foi postado há pouco, e o anúncio do 60 saiu do ar.
+    assert rodar(todos())[:2] == ["61", "20"]
+    assert rodar(comercial.do_dia(AGORA)) is True
+    (video,) = campeoes.por_usar()
+    assert video["item"] == "61" and video["irmao"] == 304 and video["id"].startswith("irmao_comercial_")
+    assert _registro()[1].startswith("de um irmão dos campeões; ") and campeoes.irmao_de(f"viral:{video['id']}") == 304
+
+
 def _campeoes(monkeypatch, *lista):
     """Os campeões (o item, as unidades e a comissão), com o anúncio de cada um na API; o item sem a nota boa está em ruins."""
     ruins = set()

@@ -4025,7 +4025,10 @@ def de_onde_veio_o_video(video, fonte):
                 f"{flow.legenda_da_producao(video['video_ia'])}")
     if video.get("valor") is not None:
         vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
-        exclusiva = (" É de uma loja das suas Ofertas Exclusivas, com a comissão maior."
+        irmao = videos_dos_campeoes.irmao_de(video.get("id"))
+        exclusiva = (f" É do mesmo tipo de um produto que já vendeu {_milhar(irmao)} unidades pelos seus vídeos."
+                     if irmao else
+                     " É de uma loja das suas Ofertas Exclusivas, com a comissão maior."
                      if videos_dos_campeoes.das_exclusivas(video.get("id")) else
                      " É de uma das lojas que mais pagam comissão na Shopee."
                      if videos_dos_campeoes.das_que_mais_pagam(video.get("id")) else "")
