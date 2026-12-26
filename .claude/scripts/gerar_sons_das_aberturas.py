@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Os sons da persiana que sobe e dos azulejos que viram (cena_da_frase.py), montados com pancadinhas gravadas de madeira, louça e
-vidro, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm. Cada pancada cai na hora em que a lâmina
-ou o azulejo se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos): mudou o tempo lá, muda aqui. Saem em WAV mono de
-48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
+Os sons da persiana que sobe, dos azulejos que viram e do tecido que o vento leva (cena_da_frase.py), montados com pancadinhas gravadas
+de madeira, louça, vidro e pano, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento é feito aqui,
+do zero. Cada pancada cai na hora em que a lâmina, o azulejo ou o pano se mexe no desenho (desenho_da_cena._com_a_persiana e
+_com_os_azulejos; desenho_do_tecido): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC;
+nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -87,8 +88,26 @@ def azulejo(pacote):
     return np.tanh(filtrado(som, 260, 6500) * 1.6)
 
 
+ANTES_DA_RAJADA = 0.25                          # s: o vento chega um pouco antes de o pano se soltar (cena_da_frase.SONS)
+
+
+def tecido(pacote):
+    """A rajada que chega, o pano que se solta e bate três vezes no ar, e o vento que vai embora com ele."""
+    som, t = np.zeros(int(1.45 * R)), np.arange(int(1.45 * R)) / R - ANTES_DA_RAJADA
+    chega, vai = np.clip((t + ANTES_DA_RAJADA) / 0.34, 0, 1) ** 1.6, np.clip((1.12 - t) / 0.72, 0, 1) ** 1.4
+    # O vento: grave na chegada e mais agudo enquanto o pano sobe, com um tremor lento.
+    for de, ate, quanto in ((130, 900, 1.0 - 0.45 * np.clip(t / 0.5, 0, 1)), (500, 3000, 0.25 + 0.60 * np.clip(t / 0.45, 0, 1))):
+        ar = filtrado(SORTE.standard_normal(len(som)), de, ate)
+        treme = np.interp(t, np.linspace(t[0], t[-1], 16), SORTE.uniform(0.7, 1.0, 16))
+        som += ar / np.abs(ar).max() * 0.50 * quanto * chega * vai * treme
+    panos = [ler(pacote, f"rpg-audio/cloth{k}") for k in (1, 3, 2, 4)]
+    for pano, tom, segundo, volume in zip(panos, (0.78, 0.86, 0.92, 1.0), (0.02, 0.21, 0.39, 0.56), (0.95, 0.72, 0.50, 0.30)):
+        por(som, filtrado(curta(no_tom(pano, tom), 0.42, 0.20), 110, 5200), ANTES_DA_RAJADA + segundo, volume)
+    return np.tanh(som * 1.3)
+
+
 def main(pacote, pasta):
-    for nome, faz in (("persiana", persiana), ("azulejo", azulejo)):
+    for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
