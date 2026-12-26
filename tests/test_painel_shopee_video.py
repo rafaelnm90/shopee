@@ -2834,8 +2834,8 @@ def test_video_de_ia_liga_e_desliga_pelo_painel_e_diz_o_do_dia(bm, Msg, Est, mon
     monkeypatch.setattr(sv.robo.flow, "SO_A_PROPAGANDA_NA_PRODUCAO", True)
     # Escolha do Rafael (15/11, P234 1): o produto vem da API de afiliado da Shopee, sem depender da fonte.
     for trecho in ("sem depender dos vídeos da fonte", "ficam os de nota 4,5 ou mais, que pagam pelo menos R$ 2,00 por "
-                   "venda e que você ainda não postou", "o que paga mais por venda",
-                   "os mais vendidos dos nichos dos seus Achadinhos", "não ganha outro"):
+                   "venda, sem post nem vídeo de IA nos últimos 7 dias", "o que paga mais por venda",
+                   "os mais vendidos dos nichos dos seus Achadinhos", "os do mesmo tipo dos que já venderam pelos seus vídeos"):
         assert trecho in msg.saidas[-1]
     # Escolha do Rafael (18/11, P252 1): o 2º nível, com os números de agora e os botões que os mudam.
     for trecho in ("em 2 níveis", "No 2º, desses, vêm primeiro os que já venderam 1.000 ou mais, custam a partir de "

@@ -108,6 +108,7 @@ import epocas
 import espera_do_claude
 import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
+import irmaos_dos_campeoes
 import narracao_shopee_video as narracao
 import ofertas_exclusivas
 import pack_de_videos
@@ -4033,9 +4034,10 @@ def de_onde_veio_o_video(video, fonte):
         epoca = frase_do_bonus(video["video_ia"].get("epoca"), video["video_ia"].get("mais_vendido"), "P311 1",
                                video["video_ia"].get("cupom"), video["video_ia"].get("campeao"),
                                video["video_ia"].get("tendencia"))
+        do_tipo = frase_do_irmao(video["video_ia"].get("irmao"))
         return (f"Vídeo: o vídeo de IA do dia, feito no Google Flow com o produto que paga mais por venda "
                 f"({assistente._reais(video.get('valor') or 0)}){f' entre {origem}' if origem else ''}, "
-                f"{SEM_POST_NEM_VIDEO_DE_IA} (P232 1, P234 1 e P312 1).{epoca}\n"
+                f"{SEM_POST_NEM_VIDEO_DE_IA} (P232 1, P234 1 e P312 1).{epoca}{do_tipo}\n"
                 f"{flow.legenda_da_producao(video['video_ia'])}")
     if video.get("valor") is not None:
         vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
@@ -4171,6 +4173,12 @@ def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False, campeao=False, te
                   " Já vendeu pelos seus vídeos nesta semana: conta como se pagasse "
                   f"{round((BONUS_DO_CAMPEAO - 1) * 100)}% a mais.")
     return frase
+
+
+def frase_do_irmao(vendidos):
+    """A frase do aviso do vídeo de IA de um irmão dos campeões (irmaos_para_o_video_de_ia); "" sem ser um."""
+    return (f" É do mesmo tipo de um produto que já vendeu {_milhar(vendidos)} unidades pelos seus vídeos: conta como se pagasse "
+            f"{round((BONUS_DO_CAMPEAO - 1) * 100)}% a mais.") if vendidos else ""
 
 
 def ler_a_epoca(resposta, quantos):
@@ -4727,6 +4735,7 @@ ROTULO_DA_NARRACAO = "a narração do vídeo é uma voz de IA (P355 1)"
 # Escolha do Rafael (15/11/2026, P234 1, e 26/11/2026, P312 1): DECISOES.md, Shopee Vídeo.
 NOTA_MINIMA_DO_VIDEO_DE_IA = 4.5
 ORIGEM_EM_ALTA = "os produtos em alta da Shopee"
+ORIGEM_DOS_IRMAOS = "os do mesmo tipo dos produtos que já venderam pelos seus vídeos"
 ORIGEM_DOS_NICHOS = "os mais vendidos dos nichos dos Achadinhos"
 # Na busca pelos nichos: quantas palavras-chave por vez e quantos produtos de cada uma (os 40 do garimpo deles).
 PALAVRAS_DOS_NICHOS_POR_VEZ = 6
@@ -4947,6 +4956,19 @@ def candidatos_do_video_de_ia(ofertas, ja_postados, fora=()):
     return sorted(bons, key=lambda bom: (-bom["valor"], -bom["vendas"])), contagem
 
 
+def irmaos_para_o_video_de_ia(fora):
+    """
+    Os irmãos dos campeões (irmaos_dos_campeoes, a última leitura) na forma dos candidatos do vídeo de IA, sem os itens de fora, com
+    "irmao": quantas unidades o campeão do mesmo tipo já vendeu pelos vídeos. Decisão do Claude pela P449 1 (26/12/2026): DECISOES.md,
+    Shopee Vídeo.
+    """
+    return [{"item": produto["id"], "link": produto["link"], "nome": produto["nome"], "imagem": produto["imagem"],
+             "valor": produto["valor"], "vendas": produto["vendas"], "preco": produto["preco"], "irmao": produto["irmao"],
+             "origem": ORIGEM_DOS_IRMAOS}
+            for produto in irmaos_dos_campeoes.guardados()
+            if produto["id"] not in fora and produto["imagem"] and produto["nota"] >= NOTA_MINIMA_DO_VIDEO_DE_IA]
+
+
 def pela_epoca(bons, agora=None):
     """
     (os candidatos do vídeo de IA na ordem com a época, a época ou None) (P311 1): o que combina com a próxima data do
@@ -4958,12 +4980,13 @@ def pela_epoca(bons, agora=None):
     """
     combinam, epoca = combinam_com_a_epoca(bons, agora) if len(bons) > 1 else ({}, None)
     passados = so_da_festa_que_passou(bons, agora) if len(bons) > 1 else set()
-    # O que custa o mínimo do cupom do vídeo com valor e mínimo (P338 1) e o que já vendeu pelos vídeos nos últimos 7
-    # dias também valem mais, sem somar.
+    # O que custa o mínimo do cupom do vídeo com valor e mínimo (P338 1), o que já vendeu pelos vídeos nos últimos 7 dias e
+    # o do mesmo tipo de um campeão (irmaos_para_o_video_de_ia) também valem mais, sem somar.
     marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "")
                 for bom in marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(bons, agora), agora), agora)]
     return sorted(marcados, key=lambda bom: (-bom["valor"] * bonus_da_escolha(bom["epoca"], bom["mais_vendido"],
-                                                                              bom["cupom"], bom["campeao"],
+                                                                              bom["cupom"],
+                                                                              bom["campeao"] or bom.get("irmao"),
                                                                               bom["tendencia"])
                                              * (PESO_DEPOIS_DA_FESTA if bom["item"] in passados else 1),
                                              -bom["vendas"])), epoca
@@ -5046,8 +5069,10 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
     # que voltam assim (os de vídeo de IA mais antigo), para a conferência pelos números.
     recentes = flow.itens_gerados(inicio_do_prazo(agora))
     de_volta = set(flow.itens_gerados()) - set(recentes)
-    bons, contagem = candidatos_do_video_de_ia(ofertas, produtos_ja_postados(agora),
-                                               recentes + flow.fotos_recusadas() + list(fora))
+    nao_voltam = set(produtos_ja_postados(agora)) | set(recentes + flow.fotos_recusadas() + list(fora))
+    bons, contagem = candidatos_do_video_de_ia(ofertas, nao_voltam)
+    dos_irmaos = {irmao["item"]: irmao for irmao in irmaos_para_o_video_de_ia(nao_voltam)}
+    bons = [dict(bom, irmao=(dos_irmaos.pop(bom["item"], None) or {}).get("irmao", 0)) for bom in bons] + list(dos_irmaos.values())
     # O que combina com a próxima data do comércio vale BONUS_DA_EPOCA vezes mais; os 2 níveis da P252 1 continuam,
     # cada um nessa ordem (P311 1).
     bons, epoca = pela_epoca(bons, agora)
@@ -5065,6 +5090,8 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                   if any(bom["tendencia"] for bom in bons) else "")
                + (f"; mínimo do cupom: {sum(1 for bom in bons if bom['cupom'])} de {len(bons)}"
                   if any(bom["cupom"] for bom in bons) else "")
+               + (f"; irmãos dos campeões: {sum(1 for bom in bons if bom.get('irmao'))} de {len(bons)}"
+                  if any(bom.get("irmao") for bom in bons) else "")
                + (f"; {sum(1 for bom in bons if bom['item'] in de_volta)} de volta depois de 7 dias"
                   if any(bom["item"] in de_volta for bom in bons) else ""))
     evitar = flow.evitar_os_recentes(flow.estilos_recentes())
@@ -5106,15 +5133,17 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                               + ("da tendência; " if bom["tendencia"] else "")
                               + ("com o mínimo do cupom; " if bom["cupom"] else "")
                               + ("já vendeu pelos vídeos; " if bom["campeao"] else "")
+                              + ("irmão de um campeão; " if bom.get("irmao") else "")
                               + ("de volta; " if bom["item"] in de_volta else "") + f"estilo {pedido['estilo']}"
                               + (f"; formato {formato}" if formato and formato != pedido["estilo"] else "")
                               + (f"; {pedido['duracao_pedida']} s" if pedido.get("duracao_pedida") else "")
                               + (f"; roteiro {variacao['roteiro']}" if variacao else "")
                               + (f"; {mudam} pulado(s) pelo que a IA de vídeo muda" if mudam else ""), agora)
             return (dict(pedido, id=f"ia:{agora_br(agora).strftime('%Y-%m-%d')}", item=bom["item"],
-                         valor=bom["valor"], posicao=posicao, origem=origem, nivel=bom["nivel"],
+                         valor=bom["valor"], posicao=posicao, origem=bom.get("origem") or origem, nivel=bom["nivel"],
                          filtros=filtros, epoca=bom["epoca"], mais_vendido=bom["mais_vendido"],
-                         tendencia=bom["tendencia"], cupom=bom["cupom"], campeao=bom["campeao"]), origem, True)
+                         tendencia=bom["tendencia"], cupom=bom["cupom"], campeao=bom["campeao"],
+                         irmao=bom.get("irmao") or 0), origem, True)
         if serve is False:
             recusadas += 1
             flow.lembrar_foto_recusada(bom["item"])
@@ -5328,7 +5357,7 @@ def de_onde_veio_o_produto_do_video_de_ia(atual):
         return ""
     valor = assistente._reais(atual.get("valor") or 0)
     epoca = frase_do_bonus(atual.get("epoca"), atual.get("mais_vendido"), "P311 1", atual.get("cupom"),
-                           atual.get("campeao"), atual.get("tendencia"))
+                           atual.get("campeao"), atual.get("tendencia")) + frase_do_irmao(atual.get("irmao"))
     if atual.get("nivel") == 2 and atual.get("filtros"):
         return (f"Escolha: o que paga mais por venda ({valor}) entre {atual['origem']} que "
                 f"{texto_dos_filtros(atual['filtros'])}, {SEM_POST_NEM_VIDEO_DE_IA}.{epoca}\n")
