@@ -113,3 +113,27 @@ def test_o_log_do_avisar_diz_so_se_foi(base, monkeypatch, capsys):
         f"✅ {vpp.MANDADO}", f"❌ Falhou: {vpp.SEM_O_PRODUTO}", "❌ Falhou: TimeoutError"]
     assert vpp.main(["mandar", "nada"]) == 1 and vpp.main([]) == 2
     assert consultar("SELECT COUNT(*) FROM registro_processos WHERE processo = ?", vpp.PROCESSO) == (3,)
+
+
+def test_no_servidor_o_bot_abre_com_a_chave_do_env(base, monkeypatch, capsys):
+    """O 1º vídeo de verdade (26/12, 1h25) parou antes de ir: a chave do bot no .env do servidor é a TELEGRAM_TOKEN."""
+    import aiogram
+
+    import registro_privado
+    chaves, fechados = [], []
+
+    class NoServidor(type(base.bot)):
+        def __init__(self, token):
+            chaves.append(token)
+            self.session = N(close=self.fechar)
+
+        async def fechar(self):
+            fechados.append(True)
+    chave = Fernet.generate_key()
+    monkeypatch.setattr(registro_privado, "chave", lambda: chave)
+    monkeypatch.setattr(aiogram, "Bot", NoServidor)
+    monkeypatch.setenv("TELEGRAM_TOKEN", "1:de-mentira")
+    monkeypatch.delenv("BOT_TOKEN", raising=False)
+    assert vpp.main(["mandar", Fernet(chave).encrypt(json.dumps(DADOS).encode()).decode()]) == 0
+    assert chaves == ["1:de-mentira"] and fechados == [True] and len(base.videos) == len(base.mensagens) == 1
+    assert capsys.readouterr().out.splitlines() == [f"✅ {vpp.MANDADO}"]

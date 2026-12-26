@@ -26,6 +26,11 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   anúncio, né? ... ficou uma pegada boa, que eu gosto", 25/12).
 - **O produto o tempo todo à vista,** usado de verdade, com a legenda pequena embaixo e a palavra forte na cor de destaque (12/11).
 - **O detalhe que acompanha a fala:** o contorno que anda com a frase lida, o ícone fino, o brilho do próprio produto (24/12).
+- **O vídeo feito por IA com a edição por cima:** o vestido do Flow com a abertura do próprio tecido ao vento, a frase bordada nele, a
+  legenda em cima da cena que mostra o que a voz diz e o traço no detalhe que ela conta; ele quis postar na hora (26/12, 0h34).
+- **O vídeo divertido, com memes:** bichos, pessoas, efeitos sonoros, trechos com voz e a música da biblioteca grátis do pacote dele, à
+  vontade ("eu qro q os vídeos fiquem legais e divertidos e que com isso reverta em vendas", 26/12, 0h49). O meme entra na hora da
+  piada que o texto ou a voz conta, e o produto continua sendo o assunto.
 - **A miniatura do anúncio no canto, em todo vídeo:** "é importante ter a miniatura no vídeo tbm" (25/12, 10h47). Os textos ficam ao lado
   dela, inteiros, e o produto começa embaixo dos dois.
 
@@ -54,6 +59,7 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - A pergunta dele não é ordem de parar: ele quer entender, e muitas vezes concorda (24/12, 21h08).
 - Ele percebe o vídeo que não foi visto por inteiro como chegou a ele ("vc revisou esse vídeo? acredito q não", 25/12, 10h25): abrir o que
   está no privado dele, e não só o arquivo de casa.
+- O vídeo que serve para postar chega com o link do produto, os textos e os botões, sem ele pedir (26/12, 0h34).
 - A amostra que mostra só um detalhe parece uma versão do vídeo do dia: dizer nela que não é para postar (25/12).
 - O pedido dele costuma ser um detalhe a mais num vídeo que já está bom ("oq vc está fazendo já é uns 90%", 24/12, 23h07): fazer o
   detalhe sem mexer no resto.
