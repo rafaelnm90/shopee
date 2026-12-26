@@ -268,7 +268,7 @@ describe("no celular", { concurrency: 3 }, () => {
     await elo(/^Duna,/).click();
     await pagina.getByText("Toque na hora de começar, e o celular pergunta no fim se você viu.").waitFor();
     await botao("Vou ver na TV").click();
-    await pagina.getByText(/^O celular pergunta às \d+h\d* se você viu até o fim\.$/).waitFor();
+    await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu até o fim\.$/).waitFor();
     await pagina.getByText("Avisos ligados neste celular.").waitFor();
     await marcados(casa, 1);
     await c.fiscalizar("a ficha, contando");
@@ -306,7 +306,7 @@ describe("no celular", { concurrency: 3 }, () => {
     const comeco = Date.now();
     await elo(/^Dark,/).click();
     await irAoStreaming(c);
-    await pagina.getByText(/^O celular pergunta às \d+h\d* se você viu o T1 E1 até o fim\. Se emendar os próximos, ele pergunta até qual\.$/).waitFor();
+    await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu o T1 E1 até o fim\. Se emendar os próximos, ele pergunta até qual\.$/).waitFor();
     await botao("Voltar").click();
     // O segundo aviso toma o lugar do primeiro. Cada episódio tem 52 minutos.
     for (const [minutos, titulo] of [[53, "Viu Dark T1 E1 até o fim?"], [105, "Dark: viu até o T1 E2?"]]) {
