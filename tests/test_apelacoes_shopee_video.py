@@ -440,6 +440,8 @@ def test_a_comparacao_do_video_punido_diz_o_que_e_igual_e_o_que_nao_bate(monkeyp
     assert [dados for dados, _ in imagens[:6]] == quadros and len(imagens) == 7
     assert imagens[6][0][:2] == b"\xff\xd8" and {tipo for _, tipo in imagens} == {"image/jpeg"}
     assert "As 6 primeiras imagens" in prompt and '"Tênis Casual"' in prompt and "Seja honesto" in prompt
+    # A etiqueta de mesma cor e letras trocadas ia ao recurso como igual, e era justamente o que não batia.
+    assert "Cada parte do produto entra numa lista só" in prompt
     assert ap.em_palavras(comparacao) == ("Igual nos dois: cinza com o contorno rosa; sola branca em ondas. "
                                           "Não bate: na língua, uma seta na foto e um nome no vídeo.")
 

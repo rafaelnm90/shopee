@@ -867,7 +867,8 @@ Olhe só o produto, nunca a pessoa, o fundo nem a arrumação da foto, e respond
 "cinza com o contorno rosa" ou "sola branca em ondas", nunca só "a mesma cor". Lista vazia quando o produto é outro.
 - "diferentes": os detalhes do produto que se veem nos dois e não são iguais, com o que cada um mostra, em até 12 palavras, como \
 "na língua, uma seta na foto e um nome no vídeo". Lista vazia sem nenhum. Seja honesto: o que parece diferente precisa estar aqui, e o \
-que não dá para ver não entra em nenhuma das duas.
+que não dá para ver não entra em nenhuma das duas. Cada parte do produto entra numa lista só: a etiqueta da mesma cor com outras letras \
+é um detalhe diferente, e não um igual.
 - "perto": o número do quadro em que o produto aparece inteiro e grande na tela, como na foto, com mais desses detalhes iguais à vista; 0 \
 quando nenhum serve.
 - "so_ele": true quando nenhum outro produto aparece em destaque nos quadros (quem mostra, a roupa da pessoa, os móveis e o cenário não \
