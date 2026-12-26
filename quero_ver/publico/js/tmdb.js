@@ -53,6 +53,13 @@ const EMISSORAS = {
   49: "hbomax", 3186: "hbomax", 3618: "hbomax", 6783: "hbomax", 8304: "hbomax", 213: "netflix", 1024: "prime", 2739: "disney",
   2552: "apple", 4330: "paramount", 6631: "paramount", 3290: "globoplay", 1112: "crunchyroll",
 };
+/** As que não são, mas têm o delas: a série do Hulu que vem para o Brasil sai no Disney+, e a da TV Globo, no Globoplay. */
+const COM_STREAMING = { 453: "disney", 60: "globoplay" };
+const dasEmissoras = ({ networks }, tabela = EMISSORAS) => (networks || []).map((n) => tabela[n.id]).filter(Boolean);
+/** Os streamings em que o episódio de uma série chega no dia em que sai: os das emissoras dela e, com os animes, a Crunchyroll. */
+const noMesmoDia = (item) => [...dasEmissoras(item, { ...EMISSORAS, ...COM_STREAMING }), ...(item.original_language === "ja" ? ["crunchyroll"] : [])];
+/** A hora em que a HBO solta aqui o episódio da semana. O dos outros streamings, de manhã, quase sempre já saiu. */
+export const NOITE_DA_HBO = 22;
 /** Os streamings que têm estreia própria: só o nome de um deles vale, anotado na data de lançamento de um filme. */
 const DE_ESTREIA = new Set(["mubi", ...Object.values(EMISSORAS)]);
 /** Os lançamentos do TMDB em que o filme chega à casa das pessoas: o digital e o da TV. */
@@ -204,13 +211,16 @@ function anotadosNoLancamento({ release_date: estreia, release_dates: datas }, c
   return deFora.length > 1 && quais.size === 1 ? [...quais] : [];
 }
 
+/** O dia e a hora no relógio de quem usa o app. */
+const noCelular = () => ({ dia: hoje(), hora: new Date().getHours() });
+
 async function perguntarAoWikidata(consulta, sinal) {
   const resposta = await fetch(`${WIKIDATA}?${new URLSearchParams({ format: "json", query: consulta })}`, { signal: sinal });
   if (!resposta.ok) throw new ErroDaFonte("fora");
   return resposta.json();
 }
 
-export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, pausa = esperar, dia = hoje } = {}) {
+export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, pausa = esperar, relogio = noCelular } = {}) {
   let provedores = null;
 
   async function pedir(caminho, params, sinal) {
@@ -287,7 +297,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     if (ondeVer({ onde }).length) return onde;
     const calado = semLugar({ onde }) && Object.keys(lugares?.results || {}).length < PAISES_QUE_BASTAM;
     const daEstreia = tipo === "filme" ? anotadosNoLancamento(item, calado)
-      : calado && estaEstreando(item) ? (item.networks || []).map((n) => EMISSORAS[n.id]) : [];
+      : calado && estaEstreando(item) ? dasEmissoras(item) : [];
     if (!daEstreia.length) return onde;
     const assinatura = (await servicos().catch(() => [])).filter((s) => daEstreia.includes(s.s)).map(({ s, nome, logo }) => ({ s, nome, logo }));
     return assinatura.length ? { ...onde, assinatura, pelaEstreia: true } : onde;
@@ -297,8 +307,11 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
    * O último episódio que saiu e o próximo, no dia em que sai algum: o TMDB só passa um episódio de próximo a último no dia
    * seguinte, e a data de cada um, na temporada, já diz quais saíram. Vazio é que vale o que ele disse.
    */
-  async function pelasDatas({ id, first_air_date: estreia, seasons = [], last_episode_to_air: ultimo, next_episode_to_air: proximo }, sinal) {
-    const jaSaiu = (oQue) => Boolean(oQue?.air_date) && oQue.air_date <= dia();
+  async function pelasDatas({ id, networks, first_air_date: estreia, seasons = [], last_episode_to_air: ultimo, next_episode_to_air: proximo }, sinal) {
+    const { dia, hora } = relogio();
+    // Só o episódio da semana espera a noite: a temporada que estreia pode vir a qualquer hora, como a do Harry Potter no Natal.
+    const esperaANoite = hora < NOITE_DA_HBO && proximo?.episode_number > 1 && dasEmissoras({ networks }).includes("hbomax");
+    const jaSaiu = (oQue) => Boolean(oQue?.air_date) && (oQue.air_date < dia || (oQue.air_date === dia && !esperaANoite));
     const atrasado = proximo ? jaSaiu(proximo) : !ultimo && jaSaiu({ air_date: estreia });
     const temporada = atrasado && (proximo || seasons.findLast((s) => s.season_number && jaSaiu(s)))?.season_number;
     if (!temporada) return {};
@@ -397,11 +410,11 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       return ficha;
     },
 
-    /** Da série, só o que muda de um dia para o outro, e o dia em que saiu o último episódio (`saiuEm`). */
+    /** Da série, só o que muda de um dia para o outro, o dia em que saiu o último episódio (`saiuEm`) e onde ele chega nesse dia (`noMesmoDia`). */
     async oQueSaiu({ tmdb }) {
       const item = await pedir(`tv/${tmdb}`, { language: LINGUA });
       Object.assign(item, await pelasDatas(item));
-      return { ...oQueMuda(item), saiuEm: item.last_episode_to_air?.air_date };
+      return { ...oQueMuda(item), saiuEm: item.last_episode_to_air?.air_date, noMesmoDia: noMesmoDia(item) };
     },
 
     /** Os episódios de uma temporada, na ordem, também os que ainda vão sair: [{nome, minutos, estreia}, ...]. */

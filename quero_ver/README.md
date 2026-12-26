@@ -88,7 +88,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   assistir tudo já desmarcou como visto já e saiu da lista, mas e quando aparecer os episódios novo?" Por isso só vai para Já vi
   a série que acabou. A que ainda pode ter episódio, vista até onde vai pelo Já vi tudo ou um por um, fica na lista, na
   prateleira Esperando episódio novo, com a data do próximo na capa, e volta sozinha para Assistindo no dia em que ele sai.
-  E, nesse dia, o celular avisa a partir das 10h, mesmo com o app fechado.
+  E, nesse dia, o celular avisa mesmo com o app fechado: a partir das 10h ou, na série da HBO, às 22h, quando ela solta o da
+  semana. O aviso só diz o streaming se o episódio chega nele no mesmo dia; senão, diz que saiu lá fora e aqui pode demorar.
 - 25/12/2026: "estou longe da minha tv com Google tv e sim estou perto de uma tv com firetv", "mais tarde vou estar perto de uma
   LG antiga" e, com a Depuração ADB já ligada nela, "Tá ativado mas ainda não acha". Por isso o ajudante guarda quantas TVs a
   pessoa ligar e olha todas de uma vez: vale a que está no que ela foi ver, e o que outra pessoa vê noutra TV não conta. A
@@ -102,7 +103,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/avisos.js`: os avisos no celular. Guarda o que cada aparelho foi ver e a que horas acaba, e o relógio do Worker, que
   bate a cada minuto, manda a pergunta. Sabe também que celulares querem ouvir dos episódios novos.
 - `servidor/episodios_novos.js`: a conferência diária das séries que ainda podem ter episódio, uma a cada batida do relógio, a
-  partir das 10h de Brasília: o que saiu entra na lista, e, se não havia mais nada dela para ver, o celular avisa.
+  partir das 10h de Brasília, e de novo às 22h a que solta à noite o do dia: o que saiu entra na lista, e, se não havia mais nada
+  dela para ver, o celular avisa.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
 - `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: escolhe a que vale, soma o que passou,
   marca e escreve os avisos que ele mostra. O que a TV conta fica guardado no banco (`tv-contou` e `tv-cru`, nos `segredos`), para aprender como
@@ -200,6 +202,14 @@ E o TMDB só passa um episódio de "próximo" a "último que saiu" no dia seguin
 populares e as que estão no ar), 109 tinham episódio com a data do dia, e nenhum estava virado. O Rafael viu isso no Harry
 Potter, com dois no ar e nenhum no app. Por isso, no dia, o app lê a temporada e conta pela data de cada episódio
 (`pelasDatas`, no `tmdb.js`), com um "estreia hoje" ao lado: o TMDB não diz a hora em que o streaming os solta.
+
+A HBO é a única que espera a noite (`NOITE_DA_HBO`): os da semana do Harry Potter saem às 22h, e os do The Pitt saíram às 22h ou
+às 23h. A temporada que estreia conta pela data, porque pode vir a qualquer hora: a do Harry Potter veio de madrugada, no Natal.
+
+O episódio que sai lá fora nem sempre chega aqui no mesmo dia. O aviso promete o streaming quando ele é o da emissora
+(`EMISSORAS` e `COM_STREAMING`, no `tmdb.js`) ou quando é anime, que a Crunchyroll solta junto com o Japão. Das 56 séries do Hulu
+que estrearam de outubro de 2025 a dezembro de 2026, o TMDB acha 29 no Brasil, e 28 delas no Disney+; das 14 da TV Globo, acha
+11, todas no Globoplay. O Hulu não vale para a semana da estreia, porque metade do que ele solta não vem para cá.
 
 ## Publicar na Cloudflare
 

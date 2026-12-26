@@ -76,11 +76,13 @@ async function daLista(id) {
 const serie = (tmdb, titulo, resto = {}) => ({ id: `serie-${tmdb}`, tmdb, tipo: "serie", titulo, porTemporada: [[1, 2]], vistos: { 1: "1-2" }, onde: { assinatura: [HBO] }, completo: true, estado: "quero", adicionado: 1, ...resto });
 /** O que o TMDB diz de uma série de oito episódios: o número do último que saiu e o dia do próximo. */
 const noAr = (ultimo, proximo) => ({ noAr: { porTemporada: [8], ultimo: [1, ultimo], proximo } });
-const SEMANAL = serie(900003, "Harry Potter", { fundo: "/fundo1.jpg", proximoEm: haDias(0) });
+const SEMANAL = serie(900008, "Toda Sexta", { fundo: "/fundo1.jpg", onde: { assinatura: [PRIME] }, proximoEm: haDias(0) });
+/** A da HBO, que só solta à noite o episódio da semana. */
+const DA_NOITE = serie(900003, "Harry Potter", { proximoEm: haDias(0) });
 
 test("às dez da manhã do dia, o episódio novo entra na lista e cada celular recebe um aviso só", async () => {
   await guardar(1, SEMANAL);
-  mudar[900003] = noAr(2, haDias(0));
+  mudar[900008] = noAr(2, haDias(0));
   await relogio("00:01");
   await relogio("09:59");
   assert.deepEqual([perguntadas, chegaram], [[], []]);
@@ -88,35 +90,54 @@ test("às dez da manhã do dia, o episódio novo entra na lista e cada celular r
   assert.deepEqual(chegaram.map((a) => a.em).sort(), ["dois", "um"]);
   const { em, ...aviso } = chegaram[0];
   assert.deepEqual(aviso, {
-    titulo: "Hoje tem episódio novo de Harry Potter",
-    body: "T1 E3, na HBO Max. Toque para abrir.",
+    titulo: "Hoje tem episódio novo de Toda Sexta",
+    body: "T1 E3, no Prime Video. Toque para abrir.",
     image: "https://image.tmdb.org/t/p/w780/fundo1.jpg",
-    tag: "serie-900003",
+    tag: "serie-900008",
     renotify: true,
-    data: { id: "serie-900003" },
+    data: { id: "serie-900008" },
   });
-  const { dados } = await daLista("serie-900003");
+  const { dados } = await daLista("serie-900008");
   assert.deepEqual([dados.estado, dados.porTemporada, dados.vistos, andamento(dados).proximo], ["quero", [[1, 3]], { 1: "1-2" }, { temporada: 1, episodio: 3 }]);
   for (const hora of ["10:01", "10:02", "23:59"]) await relogio(hora);
-  assert.deepEqual(perguntadas, [900003], "uma vez por dia");
+  assert.deepEqual(perguntadas, [900008], "uma vez por dia");
   await relogio("10:00", 1);
   assert.deepEqual([perguntadas.length, chegaram.length], [2, 2], "o episódio de ontem não é novidade hoje");
 });
 
+test("o da semana da HBO só conta às dez da noite, e o aviso vai nessa hora", async () => {
+  await guardar(1, DA_NOITE, SEMANAL);
+  mudar[900003] = noAr(2, haDias(0));
+  mudar[900008] = noAr(2, null);
+  for (const hora of ["10:00", "10:01", "10:02", "21:59"]) await relogio(hora);
+  const { dados } = await daLista("serie-900003");
+  assert.deepEqual([perguntadas, chegaram, dados.porTemporada, dados.proximoEm], [[900003, 900008], [], [[1, 2]], haDias(0)]);
+  // Sem o serviço de avisos, ela tenta de novo por uma hora, como de manhã.
+  recusas.avisos = [503, 503];
+  for (const hora of ["22:00", "22:01", "22:02", "23:59"]) await relogio(hora);
+  assert.deepEqual(osDe("um"), [["Hoje tem episódio novo de Harry Potter", "T1 E3, na HBO Max. Toque para abrir."]]);
+  assert.deepEqual((await daLista("serie-900003")).dados.porTemporada, [[1, 3]]);
+  assert.deepEqual(perguntadas, [900003, 900008, 900003, 900003]);
+  // A que mudou de dia sai da fila da noite e espera o dia novo.
+  mudar[900003] = noAr(3, haDias(-7));
+  for (const hora of ["10:00", "10:01", "22:00", "22:01"]) await relogio(hora, 1);
+  assert.deepEqual([perguntadas.length, chegaram.length], [6, 2]);
+});
+
 test("quem vê pela TV e não abre o app é avisado também na semana seguinte", async () => {
   await guardar(1, SEMANAL);
-  mudar[900003] = noAr(2, haDias(0));
+  mudar[900008] = noAr(2, haDias(0));
   await relogio("10:00");
-  const { dados, mudou } = await daLista("serie-900003");
+  const { dados, mudou } = await daLista("serie-900008");
   await guardar(mudou + 1, { ...dados, vistos: { 1: "1-3" } });
-  mudar[900003] = noAr(3, haDias(-7));
+  mudar[900008] = noAr(3, haDias(-7));
   for (let dias = 1; dias <= 7; dias++) await relogio("10:00", dias);
-  assert.deepEqual(osDe("um").map(([, body]) => body), ["T1 E3, na HBO Max. Toque para abrir.", "T1 E4, na HBO Max. Toque para abrir."]);
-  assert.equal((await daLista("serie-900003")).dados.proximoEm, undefined, "ainda sem data para o seguinte");
+  assert.deepEqual(osDe("um").map(([, body]) => body), ["T1 E3, no Prime Video. Toque para abrir.", "T1 E4, no Prime Video. Toque para abrir."]);
+  assert.equal((await daLista("serie-900008")).dados.proximoEm, undefined, "ainda sem data para o seguinte");
 });
 
 test("com o app fechado, o ajudante reconhece na TV o episódio que saiu hoje, também o da série que ela vê com atraso", async () => {
-  await guardar(1, SEMANAL, serie(111110, "Atrasada", { vistos: { 1: "1" } }));
+  await guardar(1, DA_NOITE, serie(111110, "Atrasada", { vistos: { 1: "1" } }));
   mudar[900003] = noAr(2, haDias(0));
   mudar[111110] = noAr(3, null);
   const { convite } = (await dono("POST", "ajudante/convite")).dados;
@@ -124,20 +145,23 @@ test("com o app fechado, o ajudante reconhece na TV o episódio que saiu hoje, t
   const olhar = async (titulo) =>
     (await pedir("POST", "ajudante/olhou", { versao: 3, sessao: null, tv: "TV da sala", tipo: "google", olhadas: [{ em: Date.now(), ligada: true, app: "com.wbd.stream", tocando: true, titulo }] }, { authorization: `Bearer ${passe}` })).dados.fixo?.titulo;
   assert.equal(await olhar("Harry Potter"), undefined, "sem saber do episódio novo, não há o que contar");
-  await relogio("10:00");
-  await relogio("10:01");
+  for (const hora of ["10:00", "10:01", "22:00"]) await relogio(hora);
   assert.equal(await olhar("Harry Potter"), "Harry Potter T1 E3 na TV");
   assert.deepEqual((await daLista("serie-111110")).dados.porTemporada, [[1, 3]]);
   assert.deepEqual(osDe("um").map(([titulo]) => titulo), ["Hoje tem episódio novo de Harry Potter"], "da que tem o que ver, ele não avisa");
 });
 
-test("o aviso diz a estreia, quantos saíram, se foi hoje e o streaming da pessoa", async () => {
+test("o aviso diz a estreia, quantos saíram, se foi hoje e o streaming, que só promete quando o episódio chega nele no mesmo dia", async () => {
   const semNada = { porTemporada: undefined, vistos: undefined };
   const casos = [
     [serie(900006, "Nova", semNada), { noAr: { porTemporada: [8], ultimo: [1, 2], proximo: haDias(-7), atrasada: true } }, ["Hoje estreia Nova", "T1 E1 e T1 E2, na HBO Max. Toque para abrir."]],
     [serie(900004, "Nova do Mês", { ...semNada, onde: undefined }), noAr(8, null), ["Estreou Nova do Mês", "Do T1 E1 ao T1 E8. Toque para abrir."]],
-    [serie(111110, "De Ontem"), noAr(3, haDias(-6)), ["Saiu episódio novo de De Ontem", "T1 E3, na HBO Max. Toque para abrir."]],
-    [serie(95396, "Inteira", { onde: { assinatura: [HBO, PRIME] } }), { noAr: { porTemporada: [2, 6], ultimo: [2, 6], proximo: null } }, ["Saíram 6 episódios novos de Inteira", "Do T2 E1 ao T2 E6, no Prime Video. Toque para abrir."]],
+    [serie(900008, "De Ontem", { onde: { assinatura: [HBO, PRIME] } }), noAr(3, haDias(-6)), ["Saiu episódio novo de De Ontem", "T1 E3, no Prime Video. Toque para abrir."]],
+    // A pessoa assina o Prime Video, mas quem tem o episódio no dia é o streaming da emissora.
+    [serie(100088, "Inteira", { onde: { assinatura: [PRIME, HBO] } }), { noAr: { porTemporada: [2, 6], ultimo: [2, 6], proximo: null } }, ["Saíram 6 episódios novos de Inteira", "Do T2 E1 ao T2 E6, na HBO Max. Toque para abrir."]],
+    [serie(1396, "Da TV dos Estados Unidos", { onde: { assinatura: [HBO, PRIME] } }), noAr(3, haDias(-6)), ["Saiu episódio novo de Da TV dos Estados Unidos", "T1 E3, lá fora. No Prime Video pode demorar a chegar."]],
+    [serie(136315, "Do Hulu", { onde: { assinatura: [HBO, { s: "disney", nome: "Disney+" }] } }), noAr(3, haDias(-6)), ["Saiu episódio novo de Do Hulu", "T1 E3, no Disney+. Toque para abrir."]],
+    [serie(240411, "Anime", { onde: { assinatura: [HBO, { s: "crunchyroll", nome: "Crunchyroll" }] } }), noAr(3, haDias(-6)), ["Saiu episódio novo de Anime", "T1 E3, na Crunchyroll. Toque para abrir."]],
   ];
   await dono("POST", "trocar", { desde: 0, mudancas: [{ id: "ajustes/geral", dados: { meus: ["prime"] }, mudou: 1 }] });
   await guardar(1, ...casos.map(([t], i) => ({ ...t, proximoEm: haDias(9 - i) })));
@@ -175,10 +199,10 @@ test("a série que acabou sem mais episódios vai para Já vi, sem aviso nenhum"
 test("o que a pessoa faz na lista vale mais do que o que o servidor soube", async () => {
   // Num celular sem internet, ela viu o terceiro antes das dez; a mudança só chega depois.
   await guardar(1, SEMANAL);
-  mudar[900003] = noAr(2, haDias(0));
+  mudar[900008] = noAr(2, haDias(0));
   await relogio("10:00");
   await guardar(horas("09:00"), { ...SEMANAL, porTemporada: [[1, 3]], vistos: { 1: "1-3" } });
-  assert.deepEqual((await daLista("serie-900003")).dados.vistos, { 1: "1-3" });
+  assert.deepEqual((await daLista("serie-900008")).dados.vistos, { 1: "1-3" });
 
   // A outra saiu da lista enquanto esperava a vez, e a terceira, no meio da pergunta ao TMDB.
   await guardar(1, serie(111110, "Outra", { proximoEm: haDias(-1) }), serie(900004, "Terceira"));
@@ -197,12 +221,12 @@ test("o que a pessoa faz na lista vale mais do que o que o servidor soube", asyn
 
 test("a que o TMDB não responde vai para o fim da fila e volta; a que ele não tem mais, só no dia seguinte", async () => {
   await guardar(1, SEMANAL, serie(999, "Sumida", { proximoEm: haDias(-1) }), serie(100088, "Outra", { porTemporada: [[1, 9], [2, 7]], vistos: { 1: "1-9", 2: "1-7" } }));
-  mudar[900003] = noAr(2, haDias(0));
+  mudar[900008] = noAr(2, haDias(0));
   // A ficha vem, a temporada não.
   recusas.tmdb = [0, 500];
   for (const hora of ["10:00", "10:01", "10:02", "10:03", "10:04"]) await relogio(hora);
-  assert.deepEqual(perguntadas, [900003, 999, 100088, 900003]);
-  assert.deepEqual(osDe("um"), [["Hoje tem episódio novo de Harry Potter", "T1 E3, na HBO Max. Toque para abrir."]]);
+  assert.deepEqual(perguntadas, [900008, 999, 100088, 900008]);
+  assert.deepEqual(osDe("um"), [["Hoje tem episódio novo de Toda Sexta", "T1 E3, no Prime Video. Toque para abrir."]]);
 });
 
 test("a batida cortada no meio não segura as outras séries", async () => {
@@ -214,24 +238,24 @@ test("a batida cortada no meio não segura as outras séries", async () => {
   globalThis.fetch = fetch;
   await relogio("10:01");
   await relogio("10:02");
-  assert.deepEqual(perguntadas, [100088, 900003]);
+  assert.deepEqual(perguntadas, [100088, 900008]);
 });
 
 test("com o serviço de avisos fora do ar, tenta por uma hora; depois, a lista não espera mais por ele", async () => {
   await guardar(1, SEMANAL);
-  mudar[900003] = noAr(2, haDias(0));
+  mudar[900008] = noAr(2, haDias(0));
   recusas.avisos = [503, 429];
   await relogio("10:00");
-  assert.deepEqual([chegaram.length, (await daLista("serie-900003")).dados.porTemporada], [0, [[1, 2]]]);
+  assert.deepEqual([chegaram.length, (await daLista("serie-900008")).dados.porTemporada], [0, [[1, 2]]]);
   await relogio("10:01");
   assert.deepEqual(chegaram.map((a) => a.em).sort(), ["dois", "um"]);
 
   await guardar(horas("12:00"), SEMANAL);
   recusas.avisos = [503, 503, 503, 503];
   await relogio("10:59", 1);
-  assert.deepEqual((await daLista("serie-900003")).dados.porTemporada, [[1, 2]]);
+  assert.deepEqual((await daLista("serie-900008")).dados.porTemporada, [[1, 2]]);
   await relogio("11:00", 1);
-  assert.deepEqual([chegaram.length, (await daLista("serie-900003")).dados.porTemporada], [2, [[1, 3]]]);
+  assert.deepEqual([chegaram.length, (await daLista("serie-900008")).dados.porTemporada], [2, [[1, 3]]]);
   // Com um dos dois celulares fora, o outro recebe, e não duas vezes.
   await guardar(horas("12:00", 1), SEMANAL);
   recusas.avisos = [503];
@@ -242,7 +266,7 @@ test("com o serviço de avisos fora do ar, tenta por uma hora; depois, a lista n
 
 test("quem desliga os avisos não recebe mais; a inscrição desfeita sai na hora, e a senha nova tira todas", async () => {
   const [um, dois] = celulares;
-  mudar[900003] = noAr(2, haDias(0));
+  mudar[900008] = noAr(2, haDias(0));
   let dia = 0;
   /** Os celulares avisados num dia em que sai episódio. */
   const avisados = async () => {
@@ -258,14 +282,14 @@ test("quem desliga os avisos não recebe mais; a inscrição desfeita sai na hor
   assert.deepEqual(await avisados(), ["dois", "um"]);
   recusas.avisos = [410, 410];
   assert.deepEqual(await avisados(), []);
-  assert.deepEqual((await daLista("serie-900003")).dados.porTemporada, [[1, 3]], "sem celular nenhum, a lista segue certa");
+  assert.deepEqual((await daLista("serie-900008")).dados.porTemporada, [[1, 3]], "sem celular nenhum, a lista segue certa");
   assert.deepEqual(await avisados(), []);
   await lembrar(dois);
   assert.deepEqual(await avisados(), ["dois"]);
   await dono("POST", "senha", { atual: SENHA, nova: "outra senha" });
   assert.equal((await lembrar(um)).status, 401);
   chegaram = [];
-  await ambiente.BANCO.prepare("UPDATE itens SET dados = ?1 WHERE id = 'titulos/serie-900003'").bind(JSON.stringify(tituloConferido(SEMANAL))).run();
+  await ambiente.BANCO.prepare("UPDATE itens SET dados = ?1 WHERE id = 'titulos/serie-900008'").bind(JSON.stringify(tituloConferido(SEMANAL))).run();
   await relogio("10:00", ++dia);
   assert.deepEqual(chegaram, []);
 });
@@ -276,7 +300,7 @@ test("o pedido torto é recusado, e a sigla é a que a série usa", async () => 
   await guardar(1, serie(240411, "Dan Da Dan", { porTemporada: [[1, 12], [2, 10]], segueContando: true, vistos: { 1: "1-12", 2: "1-10" } }));
   mudar[240411] = { noAr: { porTemporada: [12, 12], ultimo: [2, 22], proximo: haDias(0) } };
   await relogio("10:00");
-  assert.equal(chegaram[0].body, "T2 E23, na HBO Max. Toque para abrir.");
+  assert.equal(chegaram[0].body, "T2 E23, lá fora. Na HBO Max pode demorar a chegar.");
   const { dados } = await daLista("serie-240411");
   assert.equal(sigla(dados, andamento(dados).proximo), "T2 E23");
 });

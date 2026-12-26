@@ -38,6 +38,9 @@ const TITULOS = [
   [240411, "tv", "Dan Da Dan", "ダンダダン", "2024-10-04", [16, 35, 10765], 2, 8.6, [8, 283], [], "16"],
 ];
 
+/** A emissora de cada série, que também é o streaming daqui, menos no Breaking Bad, no Fleabag e no anime. */
+const EMISSORAS = { 76331: [49, "HBO"], 70523: [213, "Netflix"], 95396: [2552, "Apple TV"], 136315: [453, "Hulu"], 1396: [174, "AMC"], 100088: [49, "HBO"], 67070: [3, "BBC Three"], 111110: [213, "Netflix"], 240411: [94, "MBS"], 900008: [1024, "Prime Video"] };
+
 /** As marcas que o TMDB dá à obra, por título: o terror e o suspense das séries só vêm por aqui. */
 const PALAVRAS = { 70523: [{ id: 316362, name: "thriller" }, { id: 4379, name: "time travel" }], 95396: [{ id: 288394, name: "suspense" }] };
 
@@ -81,6 +84,7 @@ const SO_NA_BUSCA = [
   [900005, "movie", "Estreia do Mês que Vem", "Estreia do Mês que Vem", haDias(-30), [18], 100, 7.0, [], [], "14"],
   [900006, "tv", "Estreia de Hoje", "Estreia de Hoje", haDias(0), [18], 1, 7.0, [], [], "14"],
   [900007, "movie", "Filme de Hoje", "Filme de Hoje", haDias(0), [18], 100, 7.0, [], [], "14"],
+  [900008, "tv", "Toda Sexta", "Toda Sexta", haDias(30), [18], 1, 7.0, [119], [], "14"],
 ];
 
 /** Os títulos que o TMDB ainda não acha no Brasil: a emissora de cada um, se é série, e de quantos outros países ele já sabe. */
@@ -222,7 +226,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }
-        : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [], number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: t.minutos ?? 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
+        : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [EMISSORAS[t[0] % 10_000_000]].filter(Boolean).map(([id, name]) => ({ id, name })), original_language: /[\u3040-\u30ff]/.test(t[3]) ? "ja" : "en", number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: t.minutos ?? 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
           last_episode_to_air: serie.naFicha[0], next_episode_to_air: serie.naFicha[1],
           seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),
       credits: { crew: [{ job: "Director", name: PESSOAS[0] }], cast: PESSOAS.slice(1).map((name) => ({ name })) },

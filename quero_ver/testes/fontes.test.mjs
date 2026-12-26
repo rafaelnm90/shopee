@@ -317,7 +317,7 @@ test("no dia do episódio, a data dele vale mais que a marca do TMDB, que ainda 
   const numerados = (temporada, ...datas) => datas.map((air_date, i) => ({ season_number: temporada, episode_number: i + 1, air_date }));
   const episodio = (season_number, episode_number, air_date) => ({ season_number, episode_number, air_date });
   /** O que o app fica sabendo de uma série, e que temporadas ele precisou perguntar. */
-  const conferir = async (campos, episodes) => {
+  const conferir = async (campos, episodes, hora = 0) => {
     const temporadas = [];
     const perguntar = async (caminho) => {
       const temporada = caminho.split("/season/")[1];
@@ -326,7 +326,7 @@ test("no dia do episódio, a data dele vale mais que a marca do TMDB, que ainda 
       if (!episodes) throw new ErroDaFonte("fora");
       return { episodes };
     };
-    const { porTemporada, proximoEm } = await fonteTmdb({ perguntar }).detalhar({ id: "serie-5" });
+    const { porTemporada, proximoEm } = await fonteTmdb({ perguntar, relogio: () => ({ dia: hoje, hora }) }).detalhar({ id: "serie-5" });
     return { porTemporada, proximoEm, temporadas };
   };
   const seasons = [{ season_number: 0, episode_count: 3, air_date: antes }, { season_number: 1, episode_count: 5, air_date: antes }, { season_number: 2, episode_count: 3, air_date: hoje }];
@@ -346,6 +346,14 @@ test("no dia do episódio, a data dele vale mais que a marca do TMDB, que ainda 
     { porTemporada: undefined, proximoEm: depois, temporadas: [] }, "antes da estreia, também não");
   assert.deepEqual(await conferir({ seasons: [seasons[1]], last_episode_to_air: episodio(1, 3, antes), next_episode_to_air: episodio(1, 4, hoje) }),
     { porTemporada: [[1, 3]], proximoEm: hoje, temporadas: [1] }, "sem a resposta da temporada, vale o que o TMDB disse");
+
+  // A HBO solta à noite o episódio da semana; a temporada que estreia pode vir de madrugada, inteira ou não.
+  const daHbo = { networks: [{ id: 49, name: "HBO" }], seasons: [seasons[1]] };
+  const daSemana = { ...daHbo, last_episode_to_air: episodio(1, 3, antes), next_episode_to_air: episodio(1, 4, hoje) };
+  assert.deepEqual(await conferir(daSemana, null, 21), { porTemporada: [[1, 3]], proximoEm: hoje, temporadas: [] }, "de dia, ele ainda vai sair");
+  assert.deepEqual(await conferir(daSemana, numerados(1, antes, antes, antes, hoje, depois), 22), { porTemporada: [[1, 4]], proximoEm: depois, temporadas: [1] }, "à noite, saiu");
+  assert.deepEqual(await conferir({ ...daHbo, first_air_date: hoje, next_episode_to_air: episodio(1, 1, hoje) }, numerados(1, hoje, hoje, depois), 5),
+    { porTemporada: [[1, 2]], proximoEm: depois, temporadas: [1] }, "a estreia não espera a noite");
 });
 
 test("sem sinopse em português, vem a inglesa com o aviso", async () => {
