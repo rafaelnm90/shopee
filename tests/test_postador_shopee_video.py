@@ -3923,7 +3923,16 @@ def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeyp
     monkeypatch.setattr(ps, "anuncio_do_produto", lambda video: (
         {} if video["link"].endswith("/2") else {"foto": b"foto", "nome": "Manta Segredo"}))
     folhas = []
-    monkeypatch.setattr(ps.videos, "folha_de_quadros", lambda arquivo, destino: folhas.append(os.path.basename(destino)))
+    monkeypatch.setattr(ps.videos, "folha_de_quadros",
+                        lambda arquivo, destino, **mais: folhas.append(os.path.basename(destino)))
+    # A comparação dos quadros com a foto do anúncio: o 3º não abre.
+    monkeypatch.setattr(ps.apelacoes, "quadros_do_video",
+                        lambda arquivo: [] if arquivo.endswith("4.mp4") else [os.path.basename(arquivo).encode()])
+
+    async def comparar(quadros, foto, nome):
+        assert (foto, nome) == (b"foto", "Manta Segredo")
+        return {"iguais": ["azul"], "diferentes": ["a franja"] if quadros == [b"3.mp4"] else []}
+    monkeypatch.setattr(ps.apelacoes, "comparar", comparar)
     respostas = {"0": (True, "a IA confere 2 vezes"), "3": (False, f"{ps.MOTIVO_OUTRO_PRODUTO} (1ª vez)"),
                  "4": (False, "a IA não respondeu à conferência (1ª vez): parado")}
 
@@ -3935,7 +3944,7 @@ def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeyp
     async def textos(arquivo, nome=""):
         # O 2º fica contra as diretrizes, e o 3º, sem a resposta da IA.
         numero = os.path.basename(arquivo)[0]
-        return {"0": {"titulo": "Manta", "violacao": False, "motivo": ""},
+        return {"0": {"titulo": "Manta", "violacao": False, "motivo": "", "feito_por_ia": True, "sinal_ia": "seis dedos"},
                 "3": {"titulo": "", "violacao": True, "motivo": "produto proibido"}}.get(numero)
 
     monkeypatch.setattr(ps, "ia_confere_produto", conferir)
@@ -3950,4 +3959,7 @@ def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeyp
     log = capsys.readouterr().out
     assert [amostra["violacao"] for amostra in guardadas] == ["", "produto proibido", ""]
     assert "1 de 3 vídeo(s) com o produto do anúncio, 1 com outro produto, 1 sem resposta; 1 contra as diretrizes" in log
+    assert [(amostra["feito_por_ia"], amostra["sinal_ia"]) for amostra in guardadas] == [(True, "seis dedos"), (False, ""), (False, "")]
+    assert [amostra["comparacao"].get("diferentes") for amostra in guardadas] == [[], ["a franja"], None]
+    assert "1 feito(s) por IA; pelos quadros, 1 com algo que não bate com a foto, 1 sem a comparação" in log
     assert "Segredo" not in log
