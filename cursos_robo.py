@@ -9024,6 +9024,14 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                                              f"curso)", ok=None)
     except Exception as e:
         print(f"aulas de fora dos cursos novos: não foram remarcadas ({type(e).__name__})")
+    try:
+        import cursos_guardados
+        for numero, antes, depois in cursos_guardados.remarcar_as_de_fora():
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, FORA_REMARCADAS,
+                                         f"curso {numero}: {antes} → {depois} aula(s) de fora (já vistas noutro "
+                                         f"curso)", ok=None)
+    except Exception as e:
+        print(f"aulas de fora dos cursos guardados: não foram remarcadas ({type(e).__name__})")
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
     gravadas = metade = falhas = sem_video = sem_player = videos_gravados = 0
