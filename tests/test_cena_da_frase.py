@@ -285,7 +285,7 @@ def test_a_cortina_abre_com_a_propria_cortina_e_a_persiana_com_a_persiana(banco)
         assert cena_da_frase.a_do_produto(nome, "Olha isso") == "", nome
     assert cena_da_frase.pelas_palavras("Cortina de LED 3 metros", "") == "luz"
     assert cena_da_frase.pelas_palavras("Tapete Felpudo", "") == "persiana"
-    assert cena_da_frase.pelas_palavras("Biquíni Cortininha com Bojo", "") == "cortina"      # a do que se veste, e não a lâmina do corte
+    assert cena_da_frase.pelas_palavras("Biquíni Cortininha com Bojo", "") == "onda"         # a da praia, e não a lâmina do corte
     # A frase que fala da cortina não faz do varal uma cortina.
     assert cena_da_frase.a_do_produto("Varal de Chão", "Minha cortina secou rápido") == ""
     # Ela vem antes das que a IA escolheu, e nunca em dois vídeos seguidos.
@@ -398,6 +398,73 @@ def test_o_som_dos_fogos_estoura_na_hora_de_cada_um():
     assert comeca < cena_da_frase.FICA
 
 
+def test_a_onda_so_passa_no_que_vai_a_praia(banco):
+    """A abertura do verão (26/12/2026): só onde ela faz sentido."""
+    for nome in ("Biquíni Cortininha", "Maiô Feminino", "Toalha de Praia", "Chinelo Masculino Nuvem", "Óculos de Sol Polarizado",
+                 "Guarda-Sol Articulado", "Bóia Inflável", "Piscina Inflável com Bomba de Ar", "Caixa Térmica 32L", "Protetor Solar"):
+        assert cena_da_frase.de_praia(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "onda", nome
+    # Na saída de praia, na canga e na bolsa, ela vai quando a IA a escolhe; pelas palavras, vão o pano ao vento e o zíper.
+    assert [cena_da_frase.pelas_palavras(nome, "") for nome in ("Saída de Praia", "Canga de Praia", "Bolsa de Praia")] == \
+        ["tecido", "tecido", "ziper"] and all(map(lambda nome: cena_da_frase.de_praia(nome, ""), ("Canga", "Bolsa de Praia")))
+    for nome in ("Pantufa Chinelo de Pelúcia", "Chinelo de Quarto", "Cooler PC RGB", "Torneira Boia", "Boia para Caixa d'Água",
+                 "Piscina de Bolinhas", "Aspirador de Piscina", "Bomba de Piscina", "Prancha de Cabelo", "Vestido Verão", "Luz Solar"):
+        assert not cena_da_frase.de_praia(nome, "Olha isso"), nome
+    # A frase não leva à praia o que não é de lá, e a escolha da IA também não.
+    assert not cena_da_frase.de_praia("Luminária", "A luz que imita a praia")
+    assert "onda" not in {cena_da_frase.escolher({"cenas": ["onda"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    # No chinelo, ela passa na frente das outras que a IA deu, e nunca em dois vídeos seguidos.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["cortina", "onda"], "por_cima": []}
+    assert [cena_da_frase.escolher(textos, "Chinelo Slide") for _ in range(4)] == ["onda", "cortina", "onda", "cortina"]
+    # A areia tapa a tela: ela também serve com o texto de quem gravou atrás da frase.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    do_criador = {"gancho": FRASE, "cenas": ["onda"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    assert cena_da_frase.escolher(do_criador, "Biquíni") == "onda"
+    assert '\"onda\"' in edicao_video.prompt_dos_textos("Chinelo")
+
+
+def test_a_onda_leva_a_frase_da_areia_e_ao_recuar_mostra_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_onda
+    comprida = "Achei na Shopee o chinelo que aguenta o verão inteiro na areia"
+    cena, revela = _desenho(tmp_path, "onda", frase=cena_da_frase.partes_da_frase(comprida))
+    dura, onda = cena_da_frase.REVELACAO["onda"], cena.onda
+    # A 1ª onda chega perto e volta sem molhar a frase, nem na frase mais comprida.
+    mais_alta = min(onda.frente(k / 60) for k in range(int(revela * 60))) + float(onda.beirada.min())
+    assert cena.frase.ate + 20 < mais_alta < 1000
+    # A frase se lê na areia: o tom é o dela, com o dourado em cima.
+    lida = _no_tempo(cena, revela - 0.05)
+    areia, faixa = lida[150:300].reshape(-1, 3).mean(0), lida[int(cena.frase.de):int(cena.frase.ate), 60:660].astype(int)
+    assert areia[0] > areia[1] > areia[2] + 15 and 0.02 < (faixa.sum(2) > 560).mean() < 0.35
+    # A 2ª cobre a tela inteira de água e espuma, com a frase embaixo dela.
+    coberta = _no_tempo(cena, revela + dura * (desenho_da_onda.COBRE + desenho_da_onda.FERVE) / 2).astype(int)
+    assert (coberta[..., 2] > coberta[..., 0] - 12).mean() > 0.97
+    # Ao recuar, ela mostra o vídeo do alto para baixo, e no fim só ele fica.
+    no_fim = _no_tempo(cena, revela + dura).astype(int)
+    falta = [numpy.abs(_no_tempo(cena, revela + parte * dura).astype(int) - no_fim).mean() for parte in (0.60, 0.80, 0.90, 0.99)]
+    assert falta == sorted(falta, reverse=True) and falta[-1] < 3 < falta[1]
+    no_meio = numpy.abs(_no_tempo(cena, revela + 0.75 * dura).astype(int) - no_fim)
+    assert no_meio[:120].mean() < 0.4 * no_meio[1000:].mean()
+
+
+@SEM_FFMPEG
+def test_o_som_da_onda_e_mais_forte_quando_ela_cobre_a_tela():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_onda
+    nome, comeca, _volume = cena_da_frase.SONS["onda"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de: float(numpy.sqrt((som[int(de * taxa):int((de + 0.2) * taxa)] ** 2).mean()))
+    volumes = [forca(k / 10) for k in range(int(10 * len(som) / taxa) - 2)]
+    cobre = comeca + desenho_da_onda.COBRE * cena_da_frase.REVELACAO["onda"]
+    assert abs(volumes.index(max(volumes)) / 10 + 0.1 - cobre) < 0.25
+    # Ela chega baixinho e vai embora aos poucos, sem corte.
+    assert volumes[0] < 0.15 * max(volumes) and volumes[-1] < 0.1 * max(volumes) and comeca < cena_da_frase.FICA
+
+
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
     pytest.importorskip("numpy")
     pytest.importorskip("cv2")
@@ -447,6 +514,14 @@ def test_a_persiana_e_os_azulejos_so_vao_no_que_e_da_casa(banco):
     db.salvar_config(cena_da_frase.CHAVE, {})
     textos = {"gancho": FRASE, "cenas": ["azulejo", "persiana"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert [cena_da_frase.escolher(textos, "Mop") for _ in range(4)] == ["azulejo", "persiana"] * 2
+    # Menos no que se usa no corpo: em 26/12/2026, um tênis filmado num quarto abriu com a persiana.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["persiana", "luz"], "por_cima": []}
+    assert "persiana" not in {cena_da_frase.escolher(textos, "Tênis Casual Feminino") for _ in range(8)}
+    for nome in ("Kit 3 Blusas", "Perfume 100ml", "Bolsa Transversal", "Sapatilha"):
+        assert cena_da_frase.de_usar(nome, ""), nome
+    for nome in ("Organizador de Bolsas", "Sapateira", "Relógio de Parede", "Bolsa de Água Quente"):
+        assert not cena_da_frase.de_usar(nome, ""), nome
     prompt = edicao_video.prompt_dos_textos("Mop")
     assert '"persiana"' in prompt and '"azulejo"' in prompt
 

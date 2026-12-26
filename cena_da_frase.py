@@ -6,9 +6,10 @@ vídeo escondido, que se revela quando ela acaba: a luz acende, a cortina na cor
 holofote acha o produto, a lâmina de luz corta a tela, a caixa de presente se abre ou, nos livros e cadernos, a capa dura vira
 e, nas mochilas, bolsas e estojos, o zíper corre no tecido na cor do produto; no que é da casa, a persiana vira as lâminas e sobe, e, no
 da cozinha, do banheiro ou da limpeza, os azulejos da parede viram, um a um; na roupa leve, uma rajada leva o pano dela, com a frase
-bordada; e, no produto de festa, os fogos abrem no céu da noite, e o último mostra o vídeo (desenho_da_cena.CENAS). A música vai
-abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O
-padrão que o Rafael aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
+bordada; no produto de festa, os fogos abrem no céu da noite, e o último mostra o vídeo; e, no que é de praia, a frase vai escrita na
+areia, e a onda que a leva mostra o vídeo (desenho_da_cena.CENAS). A música vai abafada e abre no mesmo instante, com o som da coisa. O
+vídeo começa logo depois, inteiro, e a miniatura entra com ele. O padrão que o Rafael aprovou em três vídeos do Claude: DECISOES.md,
+Trabalho com o Claude.
 
 Vale nos três estilos (Normal, Zoeira e Dinâmico). Quem usa é o edicao_video, que põe a cena entre a capa e o vídeo
 (videos.com_foto_e_miniatura, cena). Sem a frase, com o texto do próprio criador na tela, sem o tempo que a Shopee Vídeo
@@ -39,12 +40,12 @@ CHAVE = "cena_da_frase"                 # as cenas dos últimos vídeos, da mais
 USADAS_GUARDADAS, DA_IA = 12, 3         # quantas ficam guardadas, e até quantas a IA dá para cada vídeo
 PROCESSO = "edição do vídeo: cena da frase"
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
-ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS = "ziper", "persiana", "azulejo", "tecido", "fogos"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS)
+ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre", LIVRO: "a capa de livro que vira",
          ZIPER: "o zíper que corre", PERSIANA: "a persiana que sobe", AZULEJO: "os azulejos que viram",
-         TECIDO: "o tecido que o vento leva", FOGOS: "os fogos no céu"}
+         TECIDO: "o tecido que o vento leva", FOGOS: "os fogos no céu", ONDA: "a onda na areia"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -63,8 +64,10 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "cama, tapete, decoração), \"azulejo\" (os azulejos de uma parede viram, um a um, e formam a imagem: só "
              "para cozinha, banheiro, lavanderia, limpeza ou organização), \"tecido\" (o pano da roupa balança ao vento com a "
              "frase bordada, e uma rajada o leva: só para roupa leve: vestido, saia, blusa, camisa, pijama, saída de praia, "
-             "lenço, lençol) ou \"fogos\" (fogos de artifício abrem no céu da noite, e o último mostra a imagem: só para festa: "
-             "balão, decoração de festa ou de aniversário, Ano Novo, taça para o brinde da virada);\n"
+             "lenço, lençol), \"fogos\" (fogos de artifício abrem no céu da noite, e o último mostra a imagem: só para festa: "
+             "balão, decoração de festa ou de aniversário, Ano Novo, taça para o brinde da virada) ou \"onda\" (a frase vai "
+             "escrita na areia da praia, e uma onda a leva e mostra a imagem: só para o que vai à praia ou à piscina: biquíni, "
+             "maiô, sunga, canga, chinelo, óculos de sol, boia, guarda-sol, cadeira ou bolsa de praia, cooler, protetor solar);\n"
              "- \"produto_em\": onde está o centro do produto no 1º quadro do vídeo: {{\"x\": de 0 a 100, \"y\": de 0 a 100}} "
              "(x: 0 é a esquerda; y: 0 é o alto), ou null se ele não aparece nesse quadro;\n")
 # O que tem capa e folhas: só nele a capa dura vira (LIVRO), escolhida pela IA ou pelas palavras.
@@ -86,18 +89,39 @@ _DE_FESTA = r"\b(?:bexigas?|(?<!manga )(?<!mangas )(?<!saia )(?<!cal[çc]a )(?<!
             r"kit festas?|(?:decora[çc][ãa]o|painel|enfeites?) (?:de |para |da |pra )?festas?)\b"
 _DA_VIRADA = r"\b(?:taças?|espumantes?|champanhes?|champagnes?|balde de gelo|roupa branca)\b"
 DIA_DA_VIRADA = 10                      # de dezembro em diante
+# O que vai à praia ou à piscina: só nele a onda passa (ONDA). A pantufa fica em casa; a boia da caixa d'água, o cooler do computador, a
+# prancha de cabelo e o que limpa a piscina não são de praia.
+_DE_PRAIA = r"\b(?:praias?|biqu[ií]nis?|mai[oôó]s?|sungas?|cangas?|chinel(?:o|os|inho|inhos|ão)|" \
+            r"[óo]culos (?:de |para |pra )?(?:sol|praia)|guarda[- ]?s[oó](?:l|is)|ombrelones?|bronzeador\w*|" \
+            r"(?:protetor|filtro|óleo|loção) (?:solar|bronzeador\w*)|chap[ée]us? (?:de )?(?:palha|sol)|" \
+            r"(?<!torneira )(?<!torneira de )(?<!chave )(?<!chave de )(?<!registro )b[oó]ias?(?! (?:de |da |para |pra |a )?(?:caixa|" \
+            r"n[ií]vel|el[ée]trica|torneira|descarga|reservat|água|aqu[aá]rio))|" \
+            r"caixas? t[ée]rmicas?|coolers? (?:t[ée]rmic\w+|(?:de |para |pra )?(?:cervejas?|bebidas?|latas?|latinhas?))|" \
+            r"pranchas? (?:de |para |pra )?(?:surfe?|bodyboard|stand)|bodyboard|snorkel|m[áa]scaras? de mergulho|" \
+            r"piscinas?(?! (?:de )?(?:bolinhas?|bolas?)))\b"
+_NAO_E_DE_PRAIA = r"\b(?:pantufas?|pel[uú]cias?|felpud\w+|plush|inverno|(?:de|para|pra) (?:quarto|dormir)|cloro|algicida|limpa\w*|" \
+                  r"limpeza|aspirador\w*|peneiras?|(?:bombas?|filtros?) (?:de |para |pra )?(?:piscinas?|água)|escovas?|" \
+                  r"quadros? decorativ\w+)\b"
 # O produto que já é a abertura: a cortina abre a cortina, e a persiana sobe na persiana, com ou sem a escolha da IA. A cortina rolô e a
 # romana sobem; a de LED é luz; o biquíni, o top e o sutiã cortina são roupa. Decisão do Claude pela P449 1 (26/12/2026): DECISOES.md,
 # Shopee Vídeo.
 _DE_PERSIANA = r"\bpersianas?\b|\bcortinas? (?:tipo )?(?:rol[oôó]s?|romanas?|de rolo)\b"
 _DE_CORTINA = r"\bcortinas?\b(?! (?:de )?(?:led|luz|luzes|ar)\b)"
 _NAO_E_CORTINA = r"\b(?:biqu[ií]nis?|mai[oôó]s?|tops?|sutiãs?|calcinhas?|blus\w+|vestid\w+|pisca\w*|led|cascata)\b"
+# O que se veste, se calça ou se usa no corpo: a persiana e os azulejos não vão nele, nem com a escolha da IA (num tênis filmado num quarto,
+# ela deu a persiana, 26/12/2026). O que guarda ou expõe essas coisas é da casa.
+_DE_USAR = r"\b(?:vestid(?:o|os|inho|inhos)|blus(?:a|as|inha|inhas)|camis(?:a|as|eta|etas|ola|olas|ão|ões)|calças?|saias?|shorts?|" \
+           r"bermudas?|macac(?:ão|ões|quinho)|biqu[ií]nis?|mai[oôó]s?|tênis|sand[aá]lias?|rasteirinhas?|chinelos?|botas?|" \
+           r"sapat(?:o|os|ilha|ilhas)|bolsas?(?! de (?:água|gelo))|mochilas?|colar(?:es)?|brincos?|pulseiras?|óculos|bat(?:om|ons)|" \
+           r"perfumes?|maquiagem|esmaltes?|cílios)\b"
+_DE_GUARDAR = r"\b(?:organizador\w*|cabides?|porta|suportes?|expositor\w*|sapateiras?|caixas?|cestos?|varal|gavetas?|passadeiras?|ferro)\b"
 # Sem a escolha da IA, pelo nome do produto e pela frase.
 _PELAS_PALAVRAS = (
     (LIVRO, _DE_FOLHEAR),
     (FOGOS, _DE_FESTA + "|" + _DA_VIRADA),
     (ZIPER, _DE_ZIPER),
     (TECIDO, _DE_VESTIR_LEVE),
+    (ONDA, _DE_PRAIA),
     (CORTE, r"\b(?:cort(?!in)\w+|faca|facas|tesoura|serra|lâmina|fatiador|ralador|abridor|aparador|barbeador|nunca mais|chega de|adeus)\b"),
     (CORTINA, r"\b(?:vestido|blusa|camis\w+|calça|saia|short|bermuda|conjunto|macacão|biqu[ií]ni|maiô|tênis|sand[aá]lia|rasteirinha|"
               r"chinelo|sapato|bota|bolsa|mochila|colar|brinco|rel[oó]gio|óculos|batom|perfume|maquiagem|esmalte|cílios)\b"),
@@ -182,7 +206,7 @@ def partes_da_frase(frase):
 FICA, FICA_NO_MAXIMO, LETRAS_NO_MOLDE, POR_LETRA = 1.45, 2.05, 40, 0.025
 # As do desenho_da_cena.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
-             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15}
+             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15, ONDA: 1.35}
 SOBRA = 0.05
 SEM_FRASE, TEXTO_DO_CRIADOR = "a IA não deu a frase do começo", "o vídeo já tem o texto do criador"
 LONGO_DEMAIS = "passaria do tempo que a Shopee Vídeo aceita"
@@ -258,6 +282,18 @@ def de_festa(nome, frase, agora=None):
     return bool(re.search(_DE_FESTA, texto, re.I) or perto_da_virada and re.search(_DA_VIRADA, texto, re.I))
 
 
+def de_praia(nome, frase):
+    """O produto vai à praia ou à piscina (biquíni, canga, chinelo, óculos de sol, boia, cooler)? Pelo nome dele, como no zíper."""
+    texto = nome or frase or ""
+    return bool(re.search(_DE_PRAIA, texto, re.I)) and not re.search(_NAO_E_DE_PRAIA, texto, re.I)
+
+
+def de_usar(nome, frase):
+    """O produto se veste, se calça ou vai no corpo (o tênis, a blusa, a bolsa, o perfume)? Pelo nome dele, como no zíper."""
+    texto = nome or frase or ""
+    return bool(re.search(_DE_USAR, texto, re.I)) and not re.search(_DE_GUARDAR, texto, re.I)
+
+
 def a_do_produto(nome, frase):
     """A cena que o próprio produto é: PERSIANA na persiana, CORTINA na cortina, "" nos outros. Pelo nome dele, como no zíper."""
     texto = nome or frase or ""
@@ -267,11 +303,11 @@ def a_do_produto(nome, frase):
 
 
 # As cenas que só servem num tipo de produto, com a pergunta que diz se é ele.
-SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa}
-# As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas para um sapato.
+SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa, ONDA: de_praia}
+# As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas nem num sapato (de_usar).
 SO_COM_MOTIVO = (PERSIANA, AZULEJO)
 # As que tapam o quadro inteiro até a frase acabar.
-TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS)
+TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA)
 
 
 def pelas_palavras(nome, frase):
@@ -304,14 +340,15 @@ def escolher(textos, nome="", sorte=random, onde=None):
     A cena do vídeo: a que o próprio produto é (a_do_produto); das que a IA disse que combinam (textos["cenas"]), a feita do produto
     (SO_NO_PRODUTO) ou a que está há mais tempo sem aparecer; sem elas, a das palavras dele ou uma sorteada; e nunca a do vídeo
     anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. O livro, o zíper, o
-    tecido e os fogos só vão no que tem capa e folhas, no que fecha com zíper, na roupa leve e no que é de festa, e as de um lugar da
-    casa (SO_COM_MOTIVO) não entram no sorteio. Com o texto do criador atrás da frase (do_criador_no_comeco), só as que tapam o quadro
-    inteiro (TAPAM_TUDO).
+    tecido, os fogos e a onda só vão no que tem capa e folhas, no que fecha com zíper, na roupa leve, no que é de festa e no que é de
+    praia, e as de um lugar da casa (SO_COM_MOTIVO) não entram no sorteio nem no que se usa no corpo (de_usar). Com o texto do criador
+    atrás da frase (do_criador_no_comeco), só as que tapam o quadro inteiro (TAPAM_TUDO).
     """
     podem = TAPAM_TUDO if do_criador_no_comeco(textos) else CENAS
     frase = (textos or {}).get("gancho")
     outras = [cena for cena in podem if (cena != HOLOFOTE or a_luz_alcanca(onde))
-              and (cena not in SO_NO_PRODUTO or SO_NO_PRODUTO[cena](nome, frase))]
+              and (cena not in SO_NO_PRODUTO or SO_NO_PRODUTO[cena](nome, frase))
+              and not (cena in SO_COM_MOTIVO and de_usar(nome, frase))]
     sorte.shuffle(outras)
     da_ia = [cena for cena in (textos or {}).get("cenas") or () if cena in outras]
     grupos = [[cena for cena in (a_do_produto(nome, frase),) if cena in outras], [cena for cena in da_ia if cena in SO_NO_PRODUTO], da_ia,
@@ -355,7 +392,7 @@ PASTA_DOS_SONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia
 SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("sopro", 0.10, 0.42),
         HOLOFOTE: ("sopro", 0.10, 0.42), CORTE: ("lamina", 0.0, 0.60), CAIXA: ("caixa", 0.0, 0.46), LIVRO: ("livro", 0.0, 0.44),
         ZIPER: ("ziper", 0.0, 0.42), PERSIANA: ("persiana", 0.0, 0.32), AZULEJO: ("azulejo", 0.0, 0.40),
-        TECIDO: ("tecido", 0.25, 0.44), FOGOS: ("fogos", 1.36, 0.50)}
+        TECIDO: ("tecido", 0.25, 0.44), FOGOS: ("fogos", 1.36, 0.50), ONDA: ("onda", 0.45, 0.40)}
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10
