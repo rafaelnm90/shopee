@@ -108,6 +108,59 @@ def test_a_resposta_da_ia_so_deixa_as_cenas_que_existem():
     assert cena_da_frase.da_resposta({"cenas": None}) == cena_da_frase.da_resposta({}) == cena_da_frase.da_resposta(None) == []
 
 
+DUAS_FALAS = "Eu: não tenho um tênis que combina com tudo"
+
+
+def test_a_frase_em_duas_falas_leva_a_resposta_da_shopee():
+    # Aula 78 do curso 26 (26/12/2026): a queixa de quem ainda não tem o produto, e ele aparecendo como a resposta da Shopee.
+    partes = cena_da_frase.partes_da_frase
+    assert partes(DUAS_FALAS) == {"cima": "", "linhas": ["Eu: não tenho", "um tênis que"], "forte": "combina com tudo",
+                                  "resposta": "A Shopee:"}
+    # Quem fala nunca vai na parte dourada, nem na frase curta, que iria inteira nela.
+    assert partes("eu : perdi tudo") == {"cima": "", "linhas": ["Eu: perdi"], "forte": "tudo", "resposta": "A Shopee:"}
+    assert partes("Eu: cansei")["linhas"] == ["Eu:"]
+    assert cena_da_frase.com_a_resposta(DUAS_FALAS) == DUAS_FALAS + "\nA Shopee:"
+    # Sem os dois pontos, é uma frase como as outras.
+    for frase in (FRASE, "Eu não sabia que precisava disso", "Meu eu: uma história", "Eu:", "", None):
+        assert not cena_da_frase.em_duas_falas(frase) and cena_da_frase.com_a_resposta(frase) == frase
+        assert "resposta" not in (partes(frase) or {})
+    # Ela fica mais tempo, para a resposta ser lida antes de o produto aparecer.
+    sem = "E u não tenho um tênis que combina com tudo"
+    assert cena_da_frase.tempos(DUAS_FALAS, "luz")[0] == pytest.approx(
+        cena_da_frase.tempos(sem, "luz")[0] + cena_da_frase.A_RESPOSTA_FICA, abs=0.001)
+
+
+def test_a_resposta_entra_embaixo_da_frase_pouco_antes_de_o_produto_aparecer():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_cena as desenho
+    revela, _duracao = cena_da_frase.tempos(DUAS_FALAS, "luz")
+    frase = desenho.Frase(cena_da_frase.partes_da_frase(DUAS_FALAS), revela)
+    sozinha = desenho.Frase({**cena_da_frase.partes_da_frase(DUAS_FALAS), "resposta": ""}, revela)
+    assert frase.ate - frase.de > sozinha.ate - sozinha.de + desenho.LETRA_DA_RESPOSTA
+
+    def claros(t, **como):
+        """Quanto há de letra branca na faixa da resposta."""
+        quadro = numpy.zeros((desenho.ALTURA, desenho.LARGURA, 3), numpy.uint8)
+        frase.no_quadro(quadro, t, **como)
+        faixa = quadro[round(desenho.E * (frase.ate - desenho.LETRA_DA_RESPOSTA)):round(desenho.E * frase.ate)]
+        return int((faixa.min(2) > 200).sum())
+    entra = revela - desenho.A_RESPOSTA_ENTRA[0]
+    assert claros(entra - 0.05) == 0 and claros(revela - 0.05) > 1500
+    # O giz escreve a frase inteira, com a resposta, antes da hora dela.
+    assert claros(entra - 0.3, inteira=True) > 1500
+
+
+@pytest.mark.parametrize("cena", cena_da_frase.CENAS)
+def test_a_frase_mais_comprida_em_duas_falas_cabe_em_cada_cena(cena, tmp_path):
+    comprida = "Eu: nunca acho nada nesta gaveta tão bagunçada"
+    assert len(comprida) == edicao_video.MAXIMO_DO_GANCHO
+    feita, _revela = _desenho(tmp_path, cena, frase=cena_da_frase.partes_da_frase(comprida))
+    # Embaixo da busca do app (y 210 de 1920) e em cima do lacre, do selo, do zíper e da seta.
+    embaixo = {"caixa": 636, "livro": 720, "ziper": 560}.get(cena, 760)
+    assert feita.frase.de >= 140 and feita.frase.ate <= embaixo, (cena, feita.frase.de, feita.frase.ate)
+
+
 def test_por_que_o_video_vai_sem_a_cena():
     porque = cena_da_frase.por_que_nao
     textos = {"gancho": FRASE, "lugar": "alto"}

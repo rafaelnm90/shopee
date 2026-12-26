@@ -792,6 +792,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       a variação de cor que está no anúncio), e os quadros comparados com a foto desempatam;
     - nunca dizer ao Rafael que a punição é falso positivo antes de olhar os quadros ao lado da foto do anúncio.
 
+89. **A frase do começo em duas falas (26/12, 17h).** Dos anúncios que ficam meses no ar, mostrados na aula 78 do curso 26: "EU: não tenho
+    um tênis branco que combina com tudo / SHOPEE:", e o tênis aparece. Na abertura, a frase sozinha é a pergunta, e a imagem que se
+    revela, a resposta. O robô já faz (`cena_da_frase.em_duas_falas`), e serve nas edições do Claude:
+    - a 1ª fala é a queixa ou a falta de quem ainda não tem o produto, com um pouco de graça, sem dizer o nome da solução;
+    - "A Shopee:" entra sozinha, embaixo, uns 0,6 s antes de a imagem se revelar, na mesma letra branca do "Eu:"; o dourado fica na parte
+      forte da queixa;
+    - o "Eu:" vai na mesma linha do começo da frase: miúdo em cima, como o "Achei na Shopee", ninguém o lê;
+    - o 1º quadro do vídeo tem de mostrar o produto inteiro, porque ele é a resposta: com uma mão ou uma sala vazia, a piada não fecha.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

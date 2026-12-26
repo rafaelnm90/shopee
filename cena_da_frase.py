@@ -168,6 +168,25 @@ _PELAS_PALAVRAS = (
     (CAIXA, r"\b(?:kit|jogo|presente\w*|brinquedo\w*|bonec[ao]|pel[uú]cia|quebra-cabeça|estojo|cesta|surpresa)\b"),
 )
 
+# --- A frase em duas falas ---
+
+# A frase que é a queixa de quem ainda não tem o produto ("Eu: não tenho um tênis que combina com tudo"), e a resposta da Shopee, que é a
+# imagem dele aparecendo logo depois. Dos anúncios que ficam meses no ar, mostrados na aula 78 do curso 26 (26/12/2026); na abertura, a
+# pergunta fica sozinha na tela, e a resposta entra pouco antes de a imagem se revelar. DECISOES.md, Shopee Vídeo.
+A_RESPOSTA = "A Shopee:"
+A_RESPOSTA_FICA = 0.55                  # s a mais, para ela ser lida antes de o produto aparecer
+
+
+def em_duas_falas(frase):
+    """A frase do começo é a queixa de quem ainda não tem o produto ("Eu: ...")? Sem os dois pontos ("Eu não sabia"), não."""
+    return bool(re.match(r"\s*eu\s*:\s*\w", str(frase or ""), re.I))
+
+
+def com_a_resposta(frase, junta="\n"):
+    """A frase como quem vê o vídeo a lê: as duas falas, uma embaixo da outra (junta: o que as separa); as outras, como são."""
+    return f"{frase}{junta}{A_RESPOSTA}" if em_duas_falas(frase) else frase
+
+
 # --- A frase em partes ---
 
 _ABERTURAS_FIXAS = ((r"^achei na shopee[,:]?\s+", "Achei na Shopee"), (r"^pov\s*[:,-]?\s+", "POV"))
@@ -216,7 +235,8 @@ def _em_linhas(palavras):
 def partes_da_frase(frase):
     """
     {"cima", "linhas", "forte"} da frase do começo: "Achei na Shopee" (ou "POV") pequeno em cima, o meio em até 2 linhas e a
-    parte forte, as últimas palavras, grande e dourada. None com a frase vazia.
+    parte forte, as últimas palavras, grande e dourada; na em_duas_falas, o "Eu:" abre o meio, e a "resposta" vai embaixo. None com a
+    frase vazia.
     """
     resto, cima = " ".join(str(frase or "").split()), ""
     for padrao, rotulo in _ABERTURAS_FIXAS:
@@ -224,13 +244,16 @@ def partes_da_frase(frase):
         if achado and resto[achado.end():]:
             cima, resto = rotulo, resto[achado.end():]
             break
-    palavras = resto.split()
+    palavras, duas = resto.split(), em_duas_falas(resto)
+    if duas and palavras[0].lower() != "eu:":
+        palavras = re.sub(r"^eu\s*:\s*", "Eu: ", resto, flags=re.I).split()
     if not palavras:
         return None
-    # A parte forte sempre no fim, onde a imagem se revela.
-    cortes = [k for k in range(len(palavras)) if _letras(palavras[k:]) <= MAXIMO_DA_FORTE] or [len(palavras) - 1]
+    # A parte forte sempre no fim, onde a imagem se revela, e quem fala ("Eu:") nunca nela.
+    cortes = [k for k in range(int(duas), len(palavras)) if _letras(palavras[k:]) <= MAXIMO_DA_FORTE] or [len(palavras) - 1]
     k = max(cortes, key=lambda i: (_nota_do_corte(palavras[:i], palavras[i:]), -i))
-    return {"cima": cima, "linhas": _em_linhas(palavras[:k]), "forte": " ".join(palavras[k:])}
+    return {"cima": cima, "linhas": _em_linhas(palavras[:k]), "forte": " ".join(palavras[k:]),
+            **({"resposta": A_RESPOSTA} if duas else {})}
 
 
 # --- A escolha e o tempo ---
@@ -251,7 +274,7 @@ LIMITE_DO_DESENHO = 90                  # s, com o servidor ocupado; o normal s�
 
 def tempos(frase, cena):
     """(o segundo em que a imagem se revela, a duração da cena)."""
-    revela = min(FICA_NO_MAXIMO, FICA + max(0, len(frase) - LETRAS_NO_MOLDE) * POR_LETRA)
+    revela = min(FICA_NO_MAXIMO, FICA + max(0, len(frase) - LETRAS_NO_MOLDE) * POR_LETRA) + (A_RESPOSTA_FICA if em_duas_falas(frase) else 0)
     # Em quadros inteiros, para o vídeo entrar no quadro seguinte ao último da cena.
     duracao = round((revela + REVELACAO[cena] + SOBRA) * videos.QUADROS_POR_SEGUNDO) / videos.QUADROS_POR_SEGUNDO
     return round(revela, 3), round(duracao, 3)

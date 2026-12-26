@@ -5252,12 +5252,13 @@ def test_a_frase_do_comeco_na_formula_so_na_vez_dela_e_a_de_hoje_fica_como_esta(
     assert "baratinho" in formula and "sem preço, desconto, promoção" in formula
     assert formula.replace(edicao_video._GANCHO_NA_FORMULA, edicao_video._GANCHO_NO_PROMPT) == hoje
     # Os exemplos cabem no tamanho da frase.
-    for exemplo in ("Achei na Shopee o mop que torce", "POV: você não torce mais pano"):
+    for exemplo in ("Achei na Shopee o mop que torce", "POV: você não torce mais pano", "Eu: cansei de torcer pano na mão"):
         assert exemplo in formula and len(exemplo) <= edicao_video.MAXIMO_DO_GANCHO
     # A fórmula pelo começo da frase, sem caixa nem acento; o resto fica fora dela.
     assert edicao_video.na_formula("Achei na Shopee o mop que torce")
     assert edicao_video.na_formula("achei na shopee: mop que torce") and edicao_video.na_formula("POV: Você não torce")
     assert edicao_video.na_formula("pov voce acorda descansada")
+    assert edicao_video.na_formula("Eu: cansei de torcer pano") and not edicao_video.na_formula("Eu não torço mais pano")
     assert not edicao_video.na_formula("Um detalhe simples muda a faxina")
     assert not edicao_video.na_formula("Achei o mop na Shopee") and not edicao_video.na_formula("POV: o mop torce")
     assert not edicao_video.na_formula("")
@@ -5268,6 +5269,72 @@ def test_a_frase_do_comeco_na_formula_so_na_vez_dela_e_a_de_hoje_fica_como_esta(
     assert edicao_video.abertura_dos_textos({"gancho": "Limpa tudo num instante"}, False) == "hoje"
     assert edicao_video.abertura_dos_textos({"gancho": ""}, True) == ""
     assert edicao_video.abertura_dos_textos({}, False) == ""
+
+
+def test_a_frase_em_duas_falas_e_a_3a_formula_e_nenhuma_se_repete_no_video_seguinte(monkeypatch):
+    # Decisão do Claude pela P449 1 (26/12/2026), da aula 78 do curso 26: "Eu: ..." e a resposta da Shopee, que é o produto.
+    import json
+
+    import api_gemini
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    achado, pov, eu = "Achei na Shopee o mop que torce", "POV: você não torce mais pano", "Eu: cansei de torcer pano na mão"
+    assert [edicao_video.qual_formula(frase) for frase in (achado, pov, eu, "Limpa tudo num instante", "")] == [
+        edicao_video.O_ACHADO, edicao_video.O_POV, edicao_video.AS_DUAS_FALAS, "", ""]
+    # A resposta é do robô: a que a IA escreve junto sai.
+    for junto in (eu + " / A Shopee:", eu + "\nShopee:", eu + ". a shopee :"):
+        assert edicao_video._frase_limpa(junto) == eu
+    assert edicao_video._frase_limpa("Todo mundo pergunta: Shopee:") == "Todo mundo pergunta: Shopee:"
+    # O vídeo não abre com a fórmula do anterior dela quando há outra que serve; na vez da frase de hoje, não muda nada.
+    opcoes = ["Achei na Shopee o mop perfeito", achado, pov, eu]
+
+    def escolhida(formula=True, das=opcoes):
+        return edicao_video._com_a_melhor_frase({"nome": "Mop"}, das, "Mop Giratório", formula)["gancho"]
+    assert escolhida() == achado
+    for abriu, vem in ((achado, pov), (pov, achado), (eu, achado)):
+        edicao_video._anotar_a_abertura(None, True, edicao_video.COM_A_FORMULA, abriu)
+        assert edicao_video.a_ultima_formula() == edicao_video.qual_formula(abriu) and escolhida() == vem
+    edicao_video._anotar_a_abertura(None, True, edicao_video.COM_A_FORMULA, achado)
+    assert escolhida(das=[achado]) == achado and escolhida(das=[achado, eu]) == eu
+    # A que não apareceu no vídeo e a frase de hoje não contam.
+    edicao_video._anotar_a_abertura(None, True, "", pov)
+    edicao_video._anotar_a_abertura(None, False, edicao_video.FRASE_DE_HOJE, "Limpa tudo num instante")
+    assert edicao_video.a_ultima_formula() == edicao_video.O_ACHADO
+    # Quem lê de novo vê as duas falas e sabe que a resposta é o produto.
+    pedidos = []
+
+    async def ia(pedido, imagens=None):
+        pedidos.append(pedido)
+        return json.dumps({"ordem": [2, 1]})
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia)
+    assert edicao_video._lidas_de_novo([pov, eu], "Mop", "torce o pano") == [eu, pov]
+    assert f"2. {eu} / A Shopee:" in pedidos[0] and "a resposta é o próprio produto" in pedidos[0]
+    edicao_video._lidas_de_novo([pov, achado], "Mop", "torce o pano")
+    assert "A Shopee:" not in pedidos[1]
+
+
+def test_sem_a_cena_a_resposta_da_shopee_vai_na_ultima_linha_do_vidro(monkeypatch):
+    textos = {"gancho": "Eu: não sei onde guardar as cobertas", "nome": "Baú", "vantagem": "", "chamada": "Toque aqui",
+              edicao_video.CHAVE_DAS_MANCHETES: edicao_video.MANCHETES_NO_VIDRO}
+    comeco = edicao_video.partes_na_tela(textos)[0]
+    assert comeco == "Eu: não sei onde guardar as cobertas\nA Shopee:"
+    assert edicao_video.partes_na_tela(dict(textos, gancho="Cabe a coberta inteira"))[0] == "Cabe a coberta inteira"
+    # Os rascunhos de antes, na caixa, ficam como saíram.
+    assert "\n" not in edicao_video.partes_na_tela({"gancho": textos["gancho"], "chamada": ""})[0]
+    from PIL import ImageDraw
+    escritas, escrever = [], ImageDraw.ImageDraw.text
+
+    def text(self, xy, texto, *resto, **como):
+        escritas.append(texto)
+        return escrever(self, xy, texto, *resto, **como)
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
+    _imagem, _x, _y = edicao_video._letreiro_no_lugar(comeco, edicao_video.VIDRO, "alto")
+    assert escritas == ["Eu: não sei onde", "guardar as cobertas", "A Shopee:"]
+    # A caixa que a IA confere no alto é a do texto com a resposta, e acaba onde a miniatura acaba, com a folga.
+    assert edicao_video.caixas_do_alto(textos)[0][3] <= 350
+    # A frase que precisa de todas as linhas vai sem ela.
+    escritas.clear()
+    edicao_video.manchete_no_vidro("Eu: nunca acho nada nesta gaveta tão bagunçada\nA Shopee:", 330, 3)
+    assert len(escritas) == 3 and "A Shopee:" not in escritas
 
 
 def test_a_vez_da_formula_anda_e_o_rascunho_anota_so_a_frase_que_apareceu(bm, monkeypatch, tmp_path):

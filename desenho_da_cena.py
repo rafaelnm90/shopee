@@ -64,6 +64,7 @@ CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE:
 
 SERIFA = "PlayfairDisplay-Italic.ttf"
 MIUDA = "Montserrat-SemiBold.ttf"
+TOPO_DA_FRASE = 146                     # nada dela embaixo da busca do app
 MEIO_DA_FRASE = 522                     # o centro dela na altura: 41% da tela, longe da seta e do que o app cobre
 MEIO_NO_ALTO = 292                      # o dela no holofote, para o produto ficar com a luz: onde a capa pôs o título
 MEIO_NA_CAIXA = 330                     # o dela na caixa: no meio da aba de cima, longe do lacre
@@ -77,6 +78,7 @@ LARGURA_DA_FRASE, LARGURA_NO_LIVRO, LARGURA_NA_PORTA = 580, 528, 482
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
 LETRA_DE_CIMA = 21
+LETRA_DA_RESPOSTA, FOLGA_DA_RESPOSTA = 50, 22           # a 2ª fala (cena_da_frase.A_RESPOSTA), embaixo da parte forte
 OURO = ((0.0, (255, 217, 140)), (0.34, (255, 227, 166)), (0.5, (255, 253, 246)), (0.66, (255, 227, 166)), (1.0, (255, 217, 140)))
 OURO_FUNDO = ((0.0, (117, 71, 10)), (0.34, (158, 100, 18)), (0.5, (246, 220, 152)), (0.66, (158, 100, 18)), (1.0, (117, 71, 10)))
 # As cores da frase: a de sempre, com a sombra preta, e a bordada no tecido claro, com um halo da cor do linho no lugar da sombra.
@@ -84,6 +86,7 @@ DE_SEMPRE = {"letra": (255, 255, 255), "fio": (246, 214, 146), "ouro": OURO, "so
 NO_CLARO = {"letra": (120, 74, 13), "fio": (154, 101, 22), "ouro": OURO_FUNDO, "sombra": (255, 252, 243)}
 # Quando cada parte entra, e em quanto tempo.
 ENTRADAS = {"cima": (0.04, 0.34), "fio": (0.12, 0.40), "meio": (0.20, 0.40), "forte": (0.40, 0.42)}
+A_RESPOSTA_ENTRA = (0.62, 0.24)         # a 2ª fala: quanto antes de a imagem se revelar, e em quanto tempo
 BRILHO = 0.62                           # s que o brilho leva para atravessar a parte forte
 SAIDA_DA_FRASE = 0.20
 
@@ -148,10 +151,12 @@ class Frase:
     """
     As partes da frase, já desenhadas no tamanho do vídeo, com o lugar de cada uma; no_quadro as põe no quadro, no tempo t. As
     contas do lugar são na tela menor, e de e ate (a faixa que ela ocupa) também. tinta: as cores dela (DE_SEMPRE ou NO_CLARO).
+    A frase em duas falas (cena_da_frase.em_duas_falas) tem a "resposta" embaixo, que entra pouco antes de a imagem se revelar.
     """
 
     def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE, tinta=None):
         self.revela, self.tinta = revela, tinta or DE_SEMPRE
+        self.entradas = dict(ENTRADAS, resposta=(max(0.0, revela - A_RESPOSTA_ENTRA[0]), A_RESPOSTA_ENTRA[1]))
         letra_dela, sombra = self.tinta["letra"], self.tinta["sombra"]
         linhas = [linha for linha in frase.get("linhas") or () if linha]
         forte = frase["forte"]
@@ -159,8 +164,9 @@ class Frase:
         do_meio = min([LETRA_DO_MEIO] + [_que_cabe(linha, SERIFA, 500, LETRA_DO_MEIO, MENOR_DO_MEIO, larga) for linha in linhas])
         # As alturas, de cima para baixo: a linha miúda, o fio, o meio e a parte forte.
         altura_de_cima = (LETRA_DE_CIMA + 14) if frase.get("cima") else 0
-        altura = altura_de_cima + 12 + len(linhas) * do_meio * 1.12 + tamanho * 1.10
-        y = meio - altura / 2
+        da_resposta = FOLGA_DA_RESPOSTA + LETRA_DA_RESPOSTA * 1.12 if frase.get("resposta") else 0
+        altura = altura_de_cima + 12 + len(linhas) * do_meio * 1.12 + tamanho * 1.10 + da_resposta
+        y = max(TOPO_DA_FRASE, meio - altura / 2)
         self.de, self.ate = y, y + altura           # a faixa da tela que ela ocupa
         self.partes = []
         suaves = ((1.6, 1, 0.6), (9, 3, 0.65))
@@ -180,13 +186,17 @@ class Frase:
         self.mascara_forte = mascara
         self.y_da_forte = E * (y + tamanho * 1.02 - tamanho * 0.12) - linha_de_base
         self.sombra_da_forte = _com_as_sombras(mascara, sombra, ((1.8, 2, 0.75), (11, 3, 0.75)), sombra)
+        if da_resposta:
+            mascara, linha_de_base, _largura = _mascara(frase["resposta"], _fonte(SERIFA, videos.px(LETRA_DA_RESPOSTA), 700))
+            self._por("resposta", _com_as_sombras(mascara, letra_dela, ((2.4, 2, 0.6), (13, 3, 0.7)), sombra),
+                      E * (self.ate - LETRA_DA_RESPOSTA * 0.26) - linha_de_base)
 
     def _por(self, nome, imagem, y, atraso=0.0):
         self.partes.append((nome, imagem, (LARGURA - imagem.shape[1]) / 2, y, atraso))
 
     def _entrada(self, nome, t, atraso=0.0):
         """De 0 a 1: rápida no começo e bem devagar no fim, como a do molde."""
-        inicio, dura = ENTRADAS[nome]
+        inicio, dura = self.entradas[nome]
         p = min(max((t - inicio - atraso) / dura, 0.0), 1.0)
         return 1 - (1 - p) ** 3.2
 
@@ -198,14 +208,14 @@ class Frase:
         """De 0 a 1: quanto dela está na tela (o fio da cortina se apaga atrás das letras)."""
         return self._entrada("meio", t) * self._some(t)
 
-    def no_quadro(self, quadro, t, fica=False):
-        """fica: a frase não some sozinha (na cena do corte, ela vai embora com as duas metades da tela)."""
+    def no_quadro(self, quadro, t, fica=False, inteira=False):
+        """fica: a frase não some sozinha (no corte, ela vai embora com as duas metades da tela); inteira: já com todas as partes."""
         some = 1.0 if fica else self._some(t)
         if some <= 0:
             return
         sobe = -15 * E * (1 - some)
         for nome, imagem, x, y, atraso in self.partes:
-            p = self._entrada(nome, t, atraso)
+            p = 1.0 if inteira else self._entrada(nome, t, atraso)
             if p > 0:
                 base.colar(quadro, imagem, x, y + 17 * E * (1 - p) + sobe, alfa=p * some, borrao=4 * E * (1 - p))
         p = self._entrada("fio", t)
@@ -1044,7 +1054,8 @@ class Cena:
         self.viseira = desenho_da_viseira.Viseira(self.revela, self.quadro) if self.cena == VISEIRA else None
         self.porta = desenho_da_porta.Porta(self.revela, desenho_da_porta.tom_da_porta(plano.get("cor"))) if self.cena == PORTA else None
         # O giz escreve a frase já pronta, antes do brilho que passa por ela nas outras.
-        self.lousa = desenho_da_lousa.Lousa(self.revela, lambda quadro: self.frase.no_quadro(quadro, self.revela - 0.5, fica=True)) \
+        self.lousa = desenho_da_lousa.Lousa(
+            self.revela, lambda quadro: self.frase.no_quadro(quadro, self.revela - 0.5, fica=True, inteira=True)) \
             if self.cena == GIZ else None
 
     def _atras_da_frase(self, t):

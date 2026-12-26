@@ -42,6 +42,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import cena_da_frase
 import db
 import promessas
 import registro_processos
@@ -318,7 +319,8 @@ def _pedido_sem_fala(estilo, nome, duracao, quantos, frase="", na_cena=False, tr
         f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". "
         f"Ninguém fala do produto nele, e ele vai no estilo {NOMES[estilo]}, com textos curtos na tela. "
         + (_REGRAS_DA_ZOEIRA if estilo == ZOEIRA else _REGRAS_DO_DINAMICO)
-        + (f"Antes do vídeo, esta frase abre sozinha na tela: \"{frase}\". Os textos seguem dela, sem repeti-la. "
+        + (f"Antes do vídeo, esta frase abre sozinha na tela: \"{cena_da_frase.com_a_resposta(frase, ' / ')}\". Os textos seguem dela, "
+           "sem repeti-la. "
            if frase and na_cena else
            f"O 1º texto é esta frase, e os outros seguem dela: \"{frase}\". " if frase else "") + _NUNCA
         + "Só vale o que o vídeo mostra.\n\nResponda só com um JSON com estas chaves:\n"
@@ -839,7 +841,8 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     momentos = momentos_do_video(video, duracao, estilo, DEPOIS_DA_CENA if na_cena else A_FRASE_ABRE if frase else 0.0, chamada)
     if not momentos:
         return None
-    depois_da_frase = f"Antes delas, a pessoa lê esta frase: \"{frase}\". As linhas seguem dela, sem repeti-la. " if frase else ""
+    depois_da_frase = (f"Antes delas, a pessoa lê esta frase: \"{cena_da_frase.com_a_resposta(frase, ' / ')}\". As linhas seguem dela, "
+                       "sem repeti-la. ") if frase else ""
     resposta = _perguntar_com_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
         nome=nome, estilo=NOMES[estilo], tom=_TOM_DOS_MOMENTOS[estilo], frase=depois_da_frase, limite=LIMITE_DO_TEXTO_CURTO,
         o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], emojis=", ".join(emojis),
