@@ -1359,10 +1359,11 @@ def folha_de_quadros(caminho, destino, quantos=6, largura=200, timeout=120):
     return os.path.exists(destino)
 
 
-def folhas_do_video_inteiro(caminho, prefixo, por_segundo=2, largura=236, colunas=10, linhas=4, timeout=120):
+def folhas_do_video_inteiro(caminho, prefixo, por_segundo=2, largura=236, colunas=10, linhas=4, timeout=120, por_cima=""):
     """
     O vídeo do começo ao fim em folhas JPG ({prefixo}_1.jpg, _2...), com por_segundo quadros de cada segundo, da esquerda para a
-    direita e de cima para baixo, para o Claude o ver inteiro. Devolve os caminhos, na ordem; [] quando ele não abre.
+    direita e de cima para baixo, para o Claude o ver inteiro. por_cima: o filtro que mostra em cada quadro o que o app tapa
+    (edicao_video.o_que_o_app_tapa). Devolve os caminhos, na ordem; [] quando ele não abre.
     """
     segundos = duracao(caminho)
     if segundos <= 0:
@@ -1370,7 +1371,8 @@ def folhas_do_video_inteiro(caminho, prefixo, por_segundo=2, largura=236, coluna
     folhas = math.ceil(max(1, segundos * por_segundo) / (colunas * linhas))
     try:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", caminho, "-an", "-vf",
-                        f"fps={por_segundo},scale={largura}:-2,tile={colunas}x{linhas}", "-frames:v", str(folhas), "-q:v", "4",
+                        f"fps={por_segundo},scale={largura}:-2,{por_cima + ',' if por_cima else ''}tile={colunas}x{linhas}",
+                        "-frames:v", str(folhas), "-q:v", "4",
                         f"{prefixo}_%d.jpg"], capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return []

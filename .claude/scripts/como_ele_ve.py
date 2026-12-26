@@ -57,25 +57,17 @@ def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, co
     return guardado
 
 
-def o_que_o_app_tapa():
-    """O filtro do ffmpeg que escurece o que o app corta dos lados e pinta o lugar da barra de busca, do cartão do produto e dos ícones."""
+def folhas(video, prefixo, rotulo_de_ia=False):
+    """
+    As folhas do vídeo inteiro, 12 quadros em cada uma, com o segundo de cada quadro e o que o app corta e tapa (com o Rótulo de IA, o
+    cartão do produto fica mais alto: edicao_video.o_que_o_app_tapa).
+    """
     import edicao_video
-    vezes = LARGURA / edicao_video.TELA[0]
-    esquerda, direita = (round(x * vezes) for x in edicao_video.VISIVEL_NO_APP)
-    x1, y1, x2, y2 = (round(medida * vezes) for medida in edicao_video.CARTAO_DO_PRODUTO)
-    icones, alto = round(edicao_video.COLUNA_DOS_ICONES * vezes), round(edicao_video.ALTO_DOS_ICONES * vezes)
-    caixas = ((0, 0, esquerda, "ih", "black@0.65"), (direita, 0, LARGURA - direita, "ih", "black@0.65"),
-              (esquerda, 0, direita - esquerda, round(edicao_video.FIM_DA_BARRA_DE_BUSCA * vezes), "white@0.4"),
-              (x1, y1, x2 - x1, y2 - y1, "white@0.5"), (icones, alto, direita - icones, "ih", "red@0.35"))
-    return ",".join(f"drawbox=x={x}:y={y}:w={largura}:h={altura}:color={cor}:t=fill" for x, y, largura, altura, cor in caixas)
-
-
-def folhas(video, prefixo):
-    """As folhas do vídeo inteiro, 12 quadros em cada uma, com o segundo de cada quadro e o que o app corta e tapa."""
+    tapa = edicao_video.o_que_o_app_tapa(LARGURA, rotulo_de_ia)
     for velha in glob.glob(f"{glob.escape(prefixo)}_ver_*.jpg"):
         os.remove(velha)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf",
-                    f"fps={QUADROS_POR_SEGUNDO},scale={LARGURA}:-2,{o_que_o_app_tapa()},drawtext=text='%{{pts\\:flt}}':x=6:y=6:fontsize=24:"
+                    f"fps={QUADROS_POR_SEGUNDO},scale={LARGURA}:-2,{tapa},drawtext=text='%{{pts\\:flt}}':x=6:y=6:fontsize=24:"
                     f"fontcolor=yellow:box=1:boxcolor=black,tile={COLUNAS}x{LINHAS}:padding=6", "-q:v", "3",
                     f"{prefixo}_ver_%02d.jpg"], check=True)
     return sorted(glob.glob(f"{glob.escape(prefixo)}_ver_*.jpg"))
@@ -122,7 +114,7 @@ def main():
     if canto != edicao_video.MINIATURA_A_DIREITA or detalhe:
         print(f"⚠️ A miniatura: {porque} ({detalhe}). Se são os textos da edição, eles dão lugar a ela: refazer com o canto dela "
               "livre. Se são as letras impressas no produto, letras_do_produto no opcoes.json.")
-    for folha in folhas(pedido.saida, os.path.splitext(pedido.saida)[0]):
+    for folha in folhas(pedido.saida, os.path.splitext(pedido.saida)[0], bool(guardado.get("rotulo_de_ia"))):
         print(folha)
     print("Assistir a todas as folhas, do começo ao fim, antes de devolver.")
     return 0

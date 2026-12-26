@@ -246,11 +246,13 @@ def test_o_claude_olha_antes_e_so_libera_o_que_presta(base, monkeypatch, tmp_pat
     conversa, caso = [], tmp_path / "caso"
     caso.mkdir()
     _mandado("viral:joias", "22", 20, conversa, 10)
-    _mandado("viral:tenis", "11", 9, conversa, 20)
+    _mandado("viral:tenis", "11", 9, conversa, 20, narrado=True)
     _mandado("viral:mochila", "44", 8, conversa, 30)
     monkeypatch.setattr(tela.casos_robo, "guardar", lambda *_a, **_k: str(caso))
     monkeypatch.setattr(tela.videos, "duracao", lambda _arquivo: 20)
-    monkeypatch.setattr(tela.videos, "folhas_do_video_inteiro", lambda _arquivo, prefixo, **_k: [prefixo + "_1.jpg"])
+    tapado = []
+    monkeypatch.setattr(tela.videos, "folhas_do_video_inteiro",
+                        lambda _arquivo, prefixo, por_cima, **_k: tapado.append(por_cima) or [prefixo + "_1.jpg"])
     conta = Conta(conversa)
     np.pedir(tela.os_mandados(AGORA), segurar=True, agora=AGORA)
     for _ in range(8):
@@ -260,6 +262,8 @@ def test_o_claude_olha_antes_e_so_libera_o_que_presta(base, monkeypatch, tmp_pat
     lista = json.loads((caso / "lista.json").read_text(encoding="utf-8"))
     assert [video["id"] for video in lista] == ["viral:tenis", "viral:joias", "viral:mochila"] and base.bot.videos == []
     assert np.pedido()["caso"] and "🔁 Te mandei" in lista[0]["mensagem"] and lista[0]["folhas"]
+    # As folhas mostram o que o app tapa: no narrado, que vai com o Rótulo de IA, o cartão do produto fica mais alto.
+    assert tapado == [tela.edicao_video.o_que_o_app_tapa(200, rotulo) for rotulo in (True, False, False)]
     tenis, _joias, mochila = (video["chave"] for video in lista)
     assert tela.do_claude({"mandar": [tenis], "de_lado": {mochila: "texto cortado"}, "textos": {tenis: {"titulo": "Tênis novo 👟"}}}
                           ) == (1, 1, 1)
@@ -476,6 +480,29 @@ def test_o_claude_pede_mais_no_mesmo_pedido(base, grupos, monkeypatch):
     assert tela.main(["claude", "mais:5"]) == 0
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(casos) == 2)
     assert casos[1] == ["22", "44"]
+
+
+def test_o_que_ja_foi_com_um_defeito_volta_com_a_versao_certa(base, grupos, monkeypatch):
+    # 26/12/2026: dois vídeos narrados chegaram a ele com a 2ª linha da legenda embaixo do cartão do produto, e o Claude só viu depois.
+    monkeypatch.setattr(tela, "_guardar_o_caso", lambda _atual: np.mudar_o_pedido(caso=True))
+    for item in ("11", "44", "22"):
+        asv.registrar(_do_clone(item), "enviado", agora=AGORA - timedelta(days=15), item=item)
+    np.pedir(tela.os_mandados(AGORA), quantos=2, segurar=True, agora=AGORA)
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: np.pedido().get("caso"))
+    chaves = [video["chave"] for video in np.na_lista(np.BAIXADO)]
+    assert tela.do_claude({"mandar": chaves}) == (2, 0, 0)
+    for _ in chaves:
+        rodar(tela.tarefa(AGORA))
+    assert [video["chave"] for video in np.na_lista(np.MANDADO)] == chaves and len(base.bot.videos) == 2
+    # O que ele já postou não volta; o outro passa de novo pela edição e vai com a nota.
+    asv.marcar_postado(chaves[1], AGORA)
+    tela.do_claude({"de_novo": [*chaves, "outra"]})
+    assert [video["chave"] for video in np.na_lista(np.NOS_GRUPOS)] == [chaves[0]] and not np.pedido()["caso"]
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: np.pedido()["caso"])
+    nota = "É a versão certa: na das 6h19, a legenda ficava embaixo do cartão."
+    assert tela.do_claude({"mandar": [chaves[0]], "textos": {chaves[0]: {"nota": nota}}}) == (1, 0, 1)
+    rodar(tela.tarefa(AGORA))
+    assert len(base.bot.videos) == 3 and f"<b>Nota do Claude:</b> {nota}" in base.bot.textos[-1][0]
 
 
 def test_o_que_a_ia_disse_ser_de_outro_produto_chega_ao_claude_para_conferir(base, grupos, monkeypatch, tmp_path):

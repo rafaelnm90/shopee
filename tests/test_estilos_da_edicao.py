@@ -223,6 +223,27 @@ def test_todo_texto_fica_no_lugar_livre_do_app(som_do_video, estilo, letra):
         assert emoji["y"] + emoji["tam"] / 2 <= edicao_video.CAIXA_DAS_SETINHAS[1]
 
 
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("letra", [0, 1, 2])
+def test_com_o_rotulo_de_ia_os_textos_sobem_com_a_seta(som_do_video, estilo, letra):
+    # O vestido de 26/12/2026: com o Rótulo de IA, o cartão do app e a seta ficam mais altos, e "ELEGÂNCIA?", empurrado para baixo
+    # pelo rosto da moça, encostou na plaquinha dela.
+    da_seta = edicao_video.caixa_das_setinhas(edicao_video.SUBIDA_COM_O_ROTULO_DE_IA)[1]
+    rosto = {"rostos": [(0.0, 9.0, 250, 440)], "produto": [(0, 400, 380)]}
+    for texto in (FALA, "sabe aquele vestido que valoriza e transmite elegância? para a família toda usar é esse aí"):
+        p = plano(estilo, texto, marcas=rosto, letra=ee.LETRAS[estilo][letra], textos={"chamada": "Toca aqui", "com_o_rotulo": True})
+        assert ee.defeitos_do_plano(p) == [] and p["textos"]
+        for bloco in p["textos"]:
+            linha = bloco["linhas"][-1]
+            frase = " ".join(w["texto"] for w in linha["palavras"])
+            assert linha["y"] + ee._tinta(frase, p["letra"], linha["tam"])[1] <= da_seta - 6, frase
+        assert all(emoji["y"] + emoji["tam"] / 2 <= da_seta for emoji in p["emojis"])
+        # Sem o rótulo, a faixa de sempre, e o plano que já ficava embaixo continua lá.
+        sem = plano(estilo, texto, marcas=rosto, letra=ee.LETRAS[estilo][letra])
+        assert {tuple(bloco["faixa"]) for bloco in sem["textos"]} == {(ee.TOPO, ee.PE)}
+        assert max(b["linhas"][-1]["y"] for b in p["textos"]) < max(b["linhas"][-1]["y"] for b in sem["textos"])
+
+
 def test_as_palavras_aparecem_quando_sao_ditas_e_todas(som_do_video):
     p = plano(ee.DINAMICO)
     na_tela = [(w["texto"], w["t"]) for t in p["textos"] for linha in t["linhas"] for w in linha["palavras"]]

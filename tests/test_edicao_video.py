@@ -6417,6 +6417,24 @@ def test_o_comercial_da_foto_vai_com_a_miniatura_e_os_textos_ao_lado_dela(monkey
     assert textos_do_estilo == [direita, None, esquerda]
 
 
+def test_o_estilo_sabe_que_o_video_vai_com_o_rotulo_de_ia(monkeypatch, tmp_path):
+    # O vestido de 26/12/2026: a seta subia com o cartão do app, e a legenda do estilo não.
+    import estilos_da_edicao
+    _versoes_de_mentira(monkeypatch)
+    pedidos = []
+
+    def corpo(video, estilo, nome, textos, destino, *resto):
+        pedidos.append(bool(textos.get("com_o_rotulo")))
+        return "", None
+    monkeypatch.setattr(estilos_da_edicao, "corpo", corpo)
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {"chamada": "Toque no produto", "lugar": "alto", "falas": []})
+    monkeypatch.setattr(edicao_video, "editar_2", lambda *_, **__: ("", {"textos": [], "legendas": 0}))
+    monkeypatch.setattr(edicao_video, "_largar_o_corpo", lambda corpo: None)
+    for rotulo in (True, False):
+        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Vestido", estilo="zoeira", rotulo_de_ia=rotulo)
+    assert pedidos == [True, False]
+
+
 def test_a_miniatura_nunca_tapa_as_letras_do_video_que_o_claude_editou(monkeypatch, tmp_path):
     # O chinelo de 25/12/2026, 10h25: ela tapou o fim de todos os textos do vídeo do Claude. "Pq o texto ficou cortado", escreveu o
     # Rafael. Com letras no canto dela, ela vai ao outro; com letras nos dois (a capa de um livro), fica no dela: "É importante ter
