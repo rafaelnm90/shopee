@@ -721,6 +721,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o som do Flow quase não tem música (só um toque no fim): separar a voz e pôr a nossa da capa ao fim, no compasso dos cortes (o
       tempo dela mudado em até 10%), com o ambiente da cena, como o mar, bem baixo;
     - a parte da música que ainda está no começo dela sobe uns 5 dB na capa e na frase (`antes_db`), ou os primeiros 3 s ficam baixos.
+81. **A abertura aprovada virou do robô (26/12, 1h45).** O Rafael quis postar o vestido do tecido ao vento, e a abertura entrou nas que o
+    robô usa sozinho nas roupas leves (`desenho_do_tecido.py`). Na 1ª prova, a folha de quadros parecia perfeita; no tamanho real, a
+    beirada das letras saía serrilhada, e os fios do pano sumiam de uma vez quando ele se soltava. **Regras**:
+    - além da folha, ver um pedaço de cada texto no tamanho real (um corte de 900x400, sem reduzir): serrilhado e borrão somem na folha;
+    - o `cv2.remap` só anda de 1/32 em 1/32 de casa: com uma malha de poucos pontos, aumentá-la antes pelo `cv2.resize`;
+    - o borrado do que voa sai de um desenho só, puxado no rumo em que cada ponto anda; a média de 5 desenhos deixava degraus na beirada;
+    - o que muda de um jeito de desenhar para outro (o pano preso e o solto) passa aos poucos, com um quadro de cada lado comparado;
+    - o movimento caro de calcular se faz uma vez e vai pronto num arquivo; o servidor só desenha.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
