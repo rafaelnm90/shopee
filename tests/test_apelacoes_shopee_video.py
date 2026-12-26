@@ -195,8 +195,47 @@ def test_recurso_nao_gasta_caracteres_pedindo_a_revisao(monkeypatch):
     # O texto guardado antes, com o pedido, vai para copiar sem ele; o que só pede fica como está.
     guardado = _punicao(texto="O vídeo mostra o garrafão térmico do anúncio. Solicito a revisão da punição.")
     assert ap.texto_para_copiar(ap.pegar(guardado)) == "O vídeo mostra o garrafão térmico do anúncio."
-    assert ap.sem_pedido_de_revisao("Peço a revisão.") == "Peço a revisão."
-    assert ap.sem_pedido_de_revisao(TEXTO) == TEXTO
+    assert ap.so_os_fatos("Peço a revisão.") == "Peço a revisão."
+    assert ap.so_os_fatos(TEXTO) == TEXTO
+
+
+def test_o_recurso_so_diz_o_que_quem_le_confere_na_tela(monkeypatch):
+    # 26/12/2026: metade do recurso recusado dizia que o vídeo "foi comparado com a foto do anúncio antes de ser publicado", o que a pessoa
+    # da Shopee não tem como conferir.
+    fato = "Aos 8 s, de perto: recortes cinza, etiqueta rosa e sola branca com frisos, iguais aos da foto do anúncio."
+    vagas = ("O vídeo foi comparado com a foto do anúncio.", "A publicação foi checada antes de ir ao ar.", "Tenho certeza de que é ele.",
+             "Houve um engano na punição.", "O produto foi olhado antes de o vídeo ser postado.", "A punição é injusta.")
+    for vaga in vagas:
+        assert ap.so_os_fatos(f"{fato} {vaga}") == fato, vaga
+    assert ap.so_os_fatos(fato) == fato
+    pedidos = _ia_que_compara(monkeypatch, f"{fato} {vagas[0]}", fato)
+    assert rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"])) == (fato, "") and len(pedidos) == 2
+    assert "quem lê é uma pessoa da shopee" in pedidos[0][0].casefold() and "que ninguém confere na tela" in pedidos[0][0]
+    # As duas com a frase: sai só ela.
+    _ia_que_compara(monkeypatch, *[f"{fato} {vagas[0]}"] * 2)
+    assert rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"])) == (fato, "")
+
+
+def test_os_recursos_ja_respondidos_ensinam_o_proximo(monkeypatch):
+    # Pedido do Rafael (26/12/2026): "é um aprendizado constante". A IA vê, da mesma regra, o que a Shopee aceitou e o que recusou.
+    assert ap.exemplos_dos_recursos("Produto Irrelevante") == ""
+    for dia, tipo, status, texto in ((1, "Produto Irrelevante", "Bem-sucedido", "O 1º aceito."),
+                                     (2, "Produto Irrelevante", "Bem-sucedido", "O 2º aceito."),
+                                     (3, "Produto Irrelevante", "Bem-sucedido", "O 3º  aceito."),
+                                     (4, "Produto Irrelevante", "Recusado", "O recusado."),
+                                     (5, "Produto Irrelevante", "Em andamento", "O sem resposta."),
+                                     (6, "Contrafeito", "Recusado", "O de outra regra."),
+                                     (7, "Produto Irrelevante", "Recusado", "")):
+        ap.guardar(tipo, f"0{dia}/10/2026 10:00:00", status, texto=texto, agora=AGORA)
+    linhas = ap.exemplos_dos_recursos("Produto Irrelevante").strip().splitlines()
+    assert linhas[1:] == ["- A Shopee aceitou: O 3º aceito.", "- A Shopee aceitou: O 2º aceito.", "- A Shopee recusou: O recusado."]
+    assert ap.exemplos_dos_recursos("contrafeito").strip().splitlines()[1:] == ["- A Shopee recusou: O de outra regra."]
+    assert ap.exemplos_dos_recursos("Diretrizes da Comunidade") == "" == ap.exemplos_dos_recursos(None)
+    pedidos = _ia_que_compara(monkeypatch, TEXTO, TEXTO)
+    rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"]))
+    rodar(ap.gerar_texto("Diretrizes da Comunidade", produtos=["Tênis"]))
+    assert "- A Shopee recusou: O recusado.\n\nPunição: Produto Irrelevante" in pedidos[0][0]
+    assert "já respondeu" not in pedidos[1][0]
 
 
 def test_escada_dos_posts_pelos_pontos_da_tabela_oficial():
@@ -401,6 +440,8 @@ def test_a_comparacao_do_video_punido_diz_o_que_e_igual_e_o_que_nao_bate(monkeyp
     assert [dados for dados, _ in imagens[:6]] == quadros and len(imagens) == 7
     assert imagens[6][0][:2] == b"\xff\xd8" and {tipo for _, tipo in imagens} == {"image/jpeg"}
     assert "As 6 primeiras imagens" in prompt and '"Tênis Casual"' in prompt and "Seja honesto" in prompt
+    # A etiqueta de mesma cor e letras trocadas ia ao recurso como igual, e era justamente o que não batia.
+    assert "Cada parte do produto entra numa lista só" in prompt
     assert ap.em_palavras(comparacao) == ("Igual nos dois: cinza com o contorno rosa; sola branca em ondas. "
                                           "Não bate: na língua, uma seta na foto e um nome no vídeo.")
 
@@ -412,13 +453,64 @@ def test_a_comparacao_sem_resposta_ou_sem_detalhe_fica_vazia(monkeypatch):
     assert ap.em_palavras({}) == ""
 
 
+def test_a_comparacao_diz_em_que_segundo_o_produto_aparece_de_perto(monkeypatch):
+    # Quem lê o recurso tem pouco tempo: o texto diz onde olhar. Sem o segundo do quadro, ou com um número que a IA inventou, não diz.
+    quadros = [ap.Quadro.no_segundo(_imagem((n, n, n)), 4 * n) for n in range(1, 4)]
+    respostas = {"2": 8, "0": None, "4": None, '"2"': None, "true": None, "null": None}
+    for perto, segundo in respostas.items():
+        _ia_que_compara(monkeypatch, f'{{"iguais": ["sola branca"], "diferentes": [], "perto": {perto}}}')
+        assert rodar(ap.comparar(quadros, _imagem(), "Tênis")).get("segundo") == segundo, perto
+    _ia_que_compara(monkeypatch, *['{"iguais": ["sola branca"], "diferentes": [], "perto": 2}',
+                                   '{"iguais": [], "diferentes": ["a língua"], "perto": 2}'])
+    assert "segundo" not in rodar(ap.comparar([_imagem()] * 3, _imagem(), "Tênis"))
+    assert "segundo" not in rodar(ap.comparar(quadros, _imagem(), "Tênis"))
+    assert ap.em_palavras({"iguais": ["sola branca"], "diferentes": [], "segundo": 8}) == \
+        "De perto aos 8 s do vídeo. Igual nos dois: sola branca."
+
+
+def test_a_comparacao_diz_quando_nenhum_outro_produto_aparece_no_video(monkeypatch):
+    # Os textos dos recursos que o Rafael escreveu à mão até agosto (mensagem dele de 26/12/2026) diziam todos que só aquele produto
+    # aparece no vídeo: é a regra da punição, e quem lê confere na tela. Só vai quando a IA viu isso.
+    for so_ele, dito in (("true", True), ("false", None), ('"sim"', None), ("null", None)):
+        _ia_que_compara(monkeypatch, f'{{"iguais": ["sola branca"], "diferentes": [], "perto": 0, "so_ele": {so_ele}}}')
+        comparacao = rodar(ap.comparar([_imagem()], _imagem(), "Tênis"))
+        assert comparacao.get("so_ele") is dito and (ap.SO_ELE in ap.em_palavras(comparacao)) is bool(dito)
+    _ia_que_compara(monkeypatch, '{"iguais": [], "diferentes": [], "so_ele": true}')
+    assert rodar(ap.comparar([_imagem()], _imagem(), "Tênis")) == {}
+    pedidos = _ia_que_compara(monkeypatch, TEXTO)
+    rodar(ap.gerar_texto("Produto Irrelevante", comparacao=f"Igual nos dois: sola branca. {ap.SO_ELE}"))
+    assert "não há outro produto em destaque no vídeo, diga isso também" in pedidos[0][0]
+
+
+def test_o_texto_sem_a_ia_cabe_no_campo_com_o_maximo_de_detalhes():
+    longos = ["branco com recortes cinza claro nas laterais", "detalhe rosa no topo do calcanhar", "sola branca com frisos nas pontas",
+              "etiqueta rosa inclinada na lateral"]
+    texto = ap.texto_da_comparacao({"iguais": longos, "segundo": 6, "so_ele": True})
+    # Os detalhes valem mais que a frase do produto sozinho, que só vai quando ainda cabe.
+    assert texto == f"Aos 6 s dá para ver de perto: {longos[0]}, {longos[1]} e {longos[2]}, como na foto do anúncio." and len(texto) <= 200
+    maior = "a" * ap.LETRAS_DO_DETALHE
+    assert ap.texto_da_comparacao({"iguais": [maior] * 3}) == f"O vídeo mostra: {maior}, como na foto do anúncio. {ap.QUEM_COMPRA}"
+    assert ap.texto_da_comparacao({"iguais": ["sola branca"], "so_ele": True}) == \
+        f"O vídeo mostra: sola branca, como na foto do anúncio. {ap.SO_ELE} {ap.QUEM_COMPRA}"
+    # Com um detalhe diferente, quem compra não recebe exatamente o que viu: o texto não diz isso.
+    assert ap.texto_da_comparacao({"iguais": ["sola branca"], "diferentes": ["a língua"]}) == \
+        "O vídeo mostra: sola branca, como na foto do anúncio."
+    assert ap.texto_da_comparacao({}) == ap.texto_da_comparacao({"iguais": [], "diferentes": ["a língua"], "so_ele": True}) == ""
+
+
 def test_o_texto_do_recurso_leva_o_que_e_igual_e_nunca_diz_que_e_identico_com_o_que_nao_bate(monkeypatch):
     pedidos = _ia_que_compara(monkeypatch, TEXTO, TEXTO)
     rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"], comparacao="Igual nos dois: sola branca em ondas."))
     rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"]))
     com, sem = (prompt for prompt, _ in pedidos)
+    # Os argumentos que o Rafael pedia à outra IA (mensagem dele de 26/12/2026): o parágrafo só, o tom de gente e ninguém enganado, este só
+    # quando nada difere.
+    assert "num parágrafo só" in com and "no tom de uma pessoa falando" in com and ap.QUEM_COMPRA in com and ap.QUEM_COMPRA not in sem
+    pedidos = _ia_que_compara(monkeypatch, TEXTO)
+    rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"], comparacao="Igual nos dois: sola branca. Não bate: a língua."))
+    assert ap.QUEM_COMPRA not in pedidos[0][0]
     assert "Comparação do vídeo com a foto do anúncio anexado: Igual nos dois: sola branca em ondas." in com
-    assert "não diz que o produto é idêntico" in com
+    assert "não diz que o produto é idêntico" in com and "como na foto do anúncio" in com
     assert "Comparação do vídeo com a foto do anúncio anexado: —" in sem
 
 
@@ -443,6 +535,9 @@ def test_os_quadros_do_post_ficam_15_dias_e_pulam_a_foto_do_comeco(tmp_path):
     assert ap.guardar_os_quadros(7, str(video), str(foto), AGORA) == 6
     quadros, do_anuncio = ap.quadros_guardados(7)
     assert len(quadros) == 6 and do_anuncio == foto.read_bytes()
+    # Cada quadro volta com o segundo dele no vídeo postado, para o recurso dizer onde olhar.
+    segundos = [quadro.segundo for quadro in quadros]
+    assert segundos == sorted(segundos) and 3 <= segundos[0] and segundos[-1] <= 10
     for quadro in quadros:
         vermelho, _verde, azul = Image.open(io.BytesIO(quadro)).convert("RGB").getpixel((100, 100))
         assert azul > 200 > 60 > vermelho
@@ -452,6 +547,15 @@ def test_os_quadros_do_post_ficam_15_dias_e_pulam_a_foto_do_comeco(tmp_path):
     os.utime(antiga, (AGORA.timestamp() - 16 * 86400,) * 2)
     assert ap.guardar_os_quadros(8, str(foto), agora=AGORA) == 0
     assert ap.quadros_guardados(7) == ([], None) and not os.path.exists(os.path.join(ap.PASTA_DOS_QUADROS, "8"))
+
+
+def test_os_quadros_guardados_contam_o_segundo_pelo_video_postado(monkeypatch):
+    # Os quadros saem do original, e a edição põe a capa e a cena da frase antes dele; sem saber quanto, o quadro fica sem o segundo.
+    monkeypatch.setattr(ap, "quadros_do_video", lambda arquivo: [ap.Quadro.no_segundo(b"a", 2), ap.Quadro.no_segundo(b"b", 11), b"c"])
+    for ident, atraso, segundos in ((1, 0, [2, 11, None]), (2, 3.6, [6, 15, None]), (3, None, [None] * 3)):
+        assert ap.guardar_os_quadros(ident, "v.mp4", agora=AGORA, atraso=atraso) == 3
+        quadros, foto = ap.quadros_guardados(ident)
+        assert [quadro.segundo for quadro in quadros] == segundos and quadros == [b"a", b"b", b"c"] and foto is None
 
 
 def test_video_com_o_recurso_recusado_e_sem_outro_em_andamento_e_apagado():

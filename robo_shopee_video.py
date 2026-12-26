@@ -3065,8 +3065,6 @@ def rascunho_do_post(titulo, postado_em):
     return None
 
 
-# Só no vídeo em que a IA viu o produto da foto do anúncio antes de ele ir ao Rafael (assistente.para_voltar, "conferido").
-COMPARADO_COM_O_ANUNCIO = "antes do post, o vídeo foi comparado com a foto do anúncio: é o mesmo produto"
 # O vídeo punido como Produto Irrelevante comparado com a foto do anúncio (apelacoes.comparar).
 PROCESSO_DA_COMPARACAO = "punição: vídeo comparado com o anúncio"
 SO_IGUAIS, COM_DIFERENCA = "só o que é igual", "com o que não bate"
@@ -3081,6 +3079,17 @@ def _quadros_do_mandado(mandado):
         return apelacoes.quadros_do_video(arquivo) if avisar_rafael.baixar(mandado["arquivo_tg"], arquivo) else []
 
 
+# Quanto a edição põe antes do vídeo, no máximo (a capa e a cena da frase): mais que isso, o arquivo não é o mesmo vídeo.
+ATRASO_MAXIMO_DA_EDICAO = 10
+
+
+def _atraso_da_edicao(postado, original):
+    """Quantos segundos o vídeo postado tem antes do começo do original (a edição não corta nada); None sem poder medir."""
+    duracoes = [videos.duracao(caminho) if caminho else 0 for caminho in (postado, original)]
+    atraso = duracoes[0] - duracoes[1]
+    return atraso if all(duracoes) and 0 <= atraso <= ATRASO_MAXIMO_DA_EDICAO else None
+
+
 def _guardar_os_quadros(rascunho, agora=None):
     """
     Os quadros do vídeo que acabou de ir ao ar (o original, quando há) e a foto do produto dele, para o recurso de uma punição que venha:
@@ -3091,7 +3100,9 @@ def _guardar_os_quadros(rascunho, agora=None):
         (edicao.get("original"), rascunho.get("arquivo")), (*(rascunho.get("capas") or [])[:1], edicao.get("foto"))))
     try:
         if arquivo:
-            apelacoes.guardar_os_quadros(rascunho["id"], arquivo, foto, agora)
+            postado = rascunho.get("arquivo")
+            apelacoes.guardar_os_quadros(rascunho["id"], arquivo, foto, agora,
+                                         0 if arquivo == postado else _atraso_da_edicao(postado, arquivo))
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] Os quadros do vídeo postado não foram guardados: {type(e).__name__}")
 
@@ -3130,10 +3141,16 @@ def _mandado_punido(titulo):
         mesma_legenda(titulo, mandado) or mesma_legenda(titulo, ps.como_o_android_le(mandado))))
 
 
+# A IA escreve o recurso com o celular parado na tela da punição: cada modelo tem o tempo dos vídeos pedidos na hora
+# (api_gemini.com_pressa), e os pedidos juntos, este prazo. Na amostra de 26/12/2026, modelos lentos levaram o texto a 10 minutos.
+PRAZO_DA_IA_NO_RECURSO = 5 * 60
+
+
 def _texto_da_apelacao(tipo, detalhe, rascunho):
     """
     O texto do recurso pela IA, com o que o robô sabe do vídeo: o do rascunho dele ou o do vídeo que o Rafael postou com os passos do
-    assistente. Na punição de produto, com o que é igual entre o vídeo e a foto do anúncio. Devolve (texto, observação).
+    assistente. Na punição de produto, com o que é igual entre o vídeo e a foto do anúncio, e só com isso quando a IA não responde na
+    hora de escrever. Devolve (texto, observação).
     """
     if not detalhe["pode_apelar"]:
         return "", "A Shopee não mostra mais o Apelar aqui nesta punição: o prazo do recurso acabou."
@@ -3148,13 +3165,16 @@ def _texto_da_apelacao(tipo, detalhe, rascunho):
     else:
         mandado = _mandado_punido(detalhe["titulo"])
         produtos = [produto["nome"] for produto in mandado.get("produtos") or [] if produto.get("nome")]
-        conferencia = COMPARADO_COM_O_ANUNCIO if produtos and mandado.get("conferido") else ""
-    comparacao = _comparar_com_o_anuncio(rascunho, mandado, produtos[0]) if produtos and apelacoes.de_produto(tipo) else {}
-    if comparacao.get("diferentes") or comparacao and not comparacao["iguais"]:
-        # A comparação de agora vê o que a de antes do post não viu: o texto não diz mais que é o mesmo produto em tudo.
-        conferencia = ""
-    texto, observacao = asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia, fonte,
-                                                          comparacao=apelacoes.em_palavras(comparacao)))
+    with ps.api_gemini.com_pressa(PRAZO_DA_IA_NO_RECURSO):
+        comparacao = _comparar_com_o_anuncio(rascunho, mandado, produtos[0]) if produtos and apelacoes.de_produto(tipo) else {}
+        if comparacao.get("diferentes") or comparacao and not comparacao["iguais"]:
+            # A comparação de agora vê o que a de antes do post não viu: o texto não diz mais que é o mesmo produto em tudo.
+            conferencia = ""
+        ps.api_gemini.mais_tempo()
+        texto, observacao = asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia, fonte,
+                                                              comparacao=apelacoes.em_palavras(comparacao)))
+    if not texto and apelacoes.texto_da_comparacao(comparacao):
+        texto, observacao = apelacoes.texto_da_comparacao(comparacao), ""
     if apelacoes.em_palavras(comparacao):
         observacao = " ".join(filter(None, [observacao, "Comparei o vídeo com a foto do anúncio. "
                                             + apelacoes.em_palavras(comparacao)]))
@@ -3862,6 +3882,8 @@ def ler_saude(d, agora=None):
                     apelacoes.guardar(punicao["tipo"], punicao["data"], punicao["status"], agora=agora)
                 continue
             detalhe = ler_removido(xml)
+            if apelacoes.recusada_no_app(punicao["status"]):
+                _guardar_a_tela_da_recusa(d, detalhe, agora)
             rascunho = rascunho_do_post(detalhe["titulo"], detalhe["postado_em"])
             texto, observacao, motivo = "", "", None     # None: sem recurso a mandar
             if not ja_recorrida:
@@ -3909,6 +3931,7 @@ def ler_saude(d, agora=None):
             else:
                 avisar(f"🔎 Robô da Shopee Vídeo: a punição {p['tipo']} ({p['data_punicao']}) saiu da lista da Saúde do Vídeo, mas os "
                        f"pontos não caíram ({pontos}). Ainda não sei o resultado do recurso: a próxima leitura confere de novo.")
+    _anotar_os_resultados(aceitas, recusadas, agora)
     for p in aceitas:
         avisar(f"🎉 Robô da Shopee Vídeo: o recurso da punição {p['tipo']} ({p['data_punicao']}) deu certo: a Shopee "
                "a tirou ou marcou como aceita na Saúde do Vídeo. Parei de lembrar dela.")
@@ -3920,6 +3943,31 @@ def ler_saude(d, agora=None):
     _apagar_junto(d, agora)
     _sair_sem_salvar(d)
     return novas, len(vistas), pontos
+
+
+# O resultado de cada recurso no registro (o checkup o mostra), para o Claude ler o texto dele, escrever a lição e melhorar o próximo
+# (licoes_recursos.md), e a tela da punição depois da recusa num caso: o que a Shopee escreve nela, e se ainda dá para recorrer.
+# Pedido do Rafael (26/12/2026): DECISOES.md, Shopee Vídeo.
+PROCESSO_DO_RESULTADO = "punição: resultado do recurso"
+PROCESSO_DA_TELA_DA_RECUSA = "punição: tela do recurso recusado"
+
+
+def _anotar_os_resultados(aceitas, recusadas, agora=None):
+    """O resultado de cada recurso, com a regra da punição e quanto a Shopee levou para responder, quando se sabe a hora do envio."""
+    for punicoes, resultado in ((aceitas, "aceito"), (recusadas, "recusado")):
+        for p in punicoes:
+            horas = ""
+            if p.get("recorrida_em"):
+                enviado = datetime.strptime(p["recorrida_em"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=fuso_horario)
+                horas = f", {(agora_br(agora) - enviado).total_seconds() / 3600:.0f} h depois do envio"
+            registro_processos.registrar(REGISTRO, PROCESSO_DO_RESULTADO, resultado, f"{p['tipo']}{horas}", ok=None, agora=agora)
+
+
+def _guardar_a_tela_da_recusa(d, detalhe, agora=None):
+    """A tela da punição com o recurso recusado, aberta na leitura da Saúde: vai a um caso, e o registro diz se ainda há o Apelar aqui."""
+    casos_robo.guardar(d, "saude", "recurso recusado", "a tela da punição depois da recusa, para o Claude ler", passo="saude", agora=agora)
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA_DA_RECUSA,
+                                 "ainda com o Apelar aqui" if detalhe["pode_apelar"] else "sem o Apelar aqui", ok=None, agora=agora)
 
 
 def _apagar_junto(d, agora=None):

@@ -24,9 +24,11 @@ O texto só diz o que é verdade: punição por propriedade intelectual de víde
 outro canal nunca ganha texto dizendo que o vídeo é dele; ganha o texto sem autoria
 (texto_sem_autoria: afiliado, o produto vendido na própria Shopee), e o aviso diz de onde
 veio o vídeo. Nenhum texto pede a revisão: o recurso já é o pedido, e os 200 caracteres vão
-para os fatos (sem_pedido_de_revisao). Na punição de Produto Irrelevante, a IA compara os quadros
-do vídeo com a foto do anúncio (comparar): o texto diz o que é igual, detalhe por detalhe, e o
-que não bate vai só ao aviso do Rafael.
+para os fatos que a pessoa da Shopee confere na tela (so_os_fatos). Na punição de Produto
+Irrelevante, a IA compara os quadros do vídeo com a foto do anúncio (comparar): o texto diz em
+que segundo o produto aparece de perto e o que é igual, detalhe por detalhe, e o que não bate vai
+só ao aviso do Rafael. Os recursos com resposta vão junto, para a IA aprender com eles
+(exemplos_dos_recursos). O que cada resposta da Shopee ensinou: licoes_recursos.md.
 
 Os pontos de penalidade também dizem quantos posts por dia o robô e o modo assistente fazem
 (a escada da P144 e da P145, faixa_pelos_pontos): de 0 a 3, a faixa do painel; acima, uma
@@ -564,12 +566,12 @@ def guardar_mensagens(ident, mensagens):
 
 def texto_para_copiar(p):
     """
-    O texto do recurso da punição: o guardado (sem a frase que pede a revisão, que os textos de
-    antes traziam) ou, na de propriedade intelectual de vídeo de outro canal guardada sem texto,
-    o texto sem autoria pelo título (P31).
+    O texto do recurso da punição: o guardado (so_os_fatos: os textos de antes pediam a revisão)
+    ou, na de propriedade intelectual de vídeo de outro canal guardada sem texto, o texto sem
+    autoria pelo título (P31).
     """
     if p.get("texto"):
-        return sem_pedido_de_revisao(p["texto"])
+        return so_os_fatos(p["texto"])
     if not so_com_autoria_verdadeira(p.get("tipo"), p.get("fonte")):
         return texto_sem_autoria(titulo=p.get("titulo") or "")
     return ""
@@ -681,19 +683,28 @@ async def lembrar(enviar, agora=None):
 # --- O texto da apelação ---
 
 PROMPT = """Você escreve o texto de um recurso (apelação) para a Shopee Vídeo, em português do Brasil.
-O criador vai copiar e colar o texto no campo "Razão para apelar", que aceita no máximo {limite} caracteres.
+Ele vai no campo "Razão para apelar", que aceita no máximo {limite} caracteres. Quem lê é uma pessoa da Shopee, com o vídeo e o anúncio \
+abertos e pouco tempo: ela só aceita o que consegue conferir na tela, e recusa a justificativa vaga.
 
 Regras:
-- No máximo {limite} caracteres, contando espaços. Uma ou duas frases, educadas e diretas.
+- No máximo {limite} caracteres, contando espaços, num parágrafo só, com frases curtas e educadas, no tom de uma pessoa falando.
 - Só fatos que estão abaixo. Nunca invente nada (marca, autorização, que o vídeo é original) que não esteja aqui.
-- Use o espaço para os fatos que mostram que o vídeo cumpre a regra da punição: o que o vídeo mostra, o produto anexado e para que ele serve.
-- Com a comparação do vídeo com a foto do anúncio, diga os detalhes iguais, um por um: são eles que mostram que o produto anexado \
-é o do vídeo. O que a comparação diz que não bate fica fora do texto, e então ele não diz que o produto é idêntico nem o mesmo em tudo.
+- Use o espaço para os fatos que mostram que o vídeo cumpre a regra da punição: o que o vídeo mostra, as peças, a cor e o material do \
+produto, o produto anexado e para que ele serve.
+- Com a comparação do vídeo com a foto do anúncio, comece pelo segundo em que o produto aparece de perto, quando ele estiver nela, diga \
+os detalhes iguais, um por um, e que eles são os da foto do anúncio, como "Aos 8 s dá para ver de perto: recortes cinza, etiqueta rosa e \
+sola branca com frisos, como na foto do anúncio." São eles que mostram que o produto anexado é o do vídeo. O que a comparação diz que não \
+bate fica fora do texto, e então ele não diz que o produto é idêntico nem o mesmo em tudo.{fecho}
+- Quando a comparação disser que não há outro produto em destaque no vídeo, diga isso também, em poucas palavras, no espaço que sobrar.
+- Sem a comparação, o título que diz o produto anexado é um fato que serve: a Shopee confere também o produto citado na fala, nas letras \
+e na legenda do post. Com ela, o espaço é dos detalhes, e não do título.
+- Nunca só "é o mesmo produto do anúncio": diga o que se vê de igual. E nada que ninguém confere na tela: que o vídeo foi comparado ou \
+conferido antes, que você tem certeza, que houve um engano.
 - Não peça a revisão nem a reconsideração e não agradeça: o recurso já é o pedido, e cada caractere vale mais com um fato.
 - Se o nome do produto puder ser confundido com outra coisa (ex.: "botijão térmico" com botijão de gás), deixe claro o que o produto é.
 - Escreva com a acentuação e a ortografia corretas do português, também no nome do produto, que pode vir sem acento.
 - Sem hashtags, emojis, aspas ou link. Devolva só o texto.
-
+{exemplos}
 Punição: {tipo}
 Explicação da Shopee: {explicacao}
 Título do vídeo: {titulo}
@@ -704,20 +715,52 @@ De onde veio o vídeo: {origem}
 """
 
 
+# Os argumentos que o Rafael pedia à outra IA, de abril a agosto de 2026 (mensagem dele de 26/12): o produto do vídeo é o do link, e a
+# oferta não induz ninguém ao erro. O segundo é o porquê da regra e fecha o texto, só quando a comparação não achou nada diferente.
+QUEM_COMPRA = "Quem compra pelo link recebe o que viu no vídeo."
+FECHO = f"""
+- No espaço que sobrar, feche com o que a regra protege: ninguém é enganado, porque quem compra pelo link recebe o que viu no vídeo, como \
+"{QUEM_COMPRA}\""""
+
+
 # A frase que pede a revisão (ou agradece) só gasta os 200 caracteres do campo: quem recorre já
 # está pedindo a revisão. Pedido do Rafael (03/11): DECISOES.md, Shopee Vídeo.
 PEDIDO_DE_REVISAO = re.compile(r"(revis[aã]o|revisar|revisem|reconsider|reavalia|rean[aá]lise|solicit|\bpe[çc]o\b|"
                                r"\bpedimos\b|\baguardo\b|\bgostaria\b|agrade[çc]o|obrigad[oa])", re.IGNORECASE)
 
 
-def sem_pedido_de_revisao(texto):
+# A frase que quem lê o recurso não tem como conferir na tela: metade do texto recusado em 26/12/2026 dizia que o vídeo tinha sido
+# comparado com o anúncio antes do post, e a Shopee recusa a justificativa insuficiente (artigo 163016 da Central de Ajuda).
+# Pedido do Rafael (26/12/2026): DECISOES.md, Shopee Vídeo.
+NINGUEM_CONFERE = re.compile(r"\b(?:comparad|conferid|verificad|checad)[oa]s?\b|\bconfirm\w+|\bcertezas?\b|\bengano\b|\bequ[ií]voc\w+"
+                             r"|\binjust\w+|\bantes d[eoa]s? (?:\w+ ){0,3}(?:public|post)\w*", re.IGNORECASE)
+
+
+def so_os_fatos(texto):
     """
-    O texto sem as frases que pedem a revisão da punição ou agradecem. Sem nenhuma frase de
-    fato, o texto volta como veio (melhor um texto que nenhum).
+    O texto sem as frases que pedem a revisão da punição ou agradecem nem as que quem lê não tem como conferir
+    (NINGUEM_CONFERE). Sem nenhuma frase de fato, o texto volta como veio (melhor um texto que nenhum).
     """
     frases = [f for f in re.split(r"(?<=[.!?])\s+", " ".join(str(texto or "").split())) if f]
-    fatos = [f for f in frases if not PEDIDO_DE_REVISAO.search(f)]
+    fatos = [f for f in frases if not PEDIDO_DE_REVISAO.search(f) and not NINGUEM_CONFERE.search(f)]
     return " ".join(fatos) if fatos else " ".join(frases)
+
+
+# Quantos recursos de cada resultado vão no pedido, do mais novo para o mais velho.
+EXEMPLOS_DE_CADA = 2
+
+
+def exemplos_dos_recursos(tipo):
+    """
+    Os textos dos recursos da mesma regra que a Shopee já respondeu, para a IA aprender com eles o que ela aceita e o que recusa; "" sem
+    nenhum. O robô melhora com cada resposta, sem esperar o Claude.
+    """
+    da_regra = [p for p in todas() if p["texto"] and (de_produto(p["tipo"]) if de_produto(tipo)
+                                                      else p["tipo"].casefold() == (tipo or "").casefold())]
+    linhas = [f"- A Shopee {verbo}: {' '.join(p['texto'].split())}" for situacao, verbo in ((ACEITA, "aceitou"), (RECUSADA, "recusou"))
+              for p in [p for p in da_regra if p["situacao"] == situacao][:EXEMPLOS_DE_CADA]]
+    return "\nRecursos desta regra que a Shopee já respondeu. Aprenda com eles, sem copiar as frases:\n" + "\n".join(linhas) + "\n" \
+        if linhas else ""
 
 
 def _encurtar(texto, limite=TAMANHO_DO_TEXTO):
@@ -778,16 +821,17 @@ async def gerar_texto(tipo, explicacao="", titulo="", produtos=(), conferencia="
                                                                            if fonte else "não se sabe")
     prompt = PROMPT.format(limite=TAMANHO_DO_TEXTO, tipo=tipo, explicacao=explicacao or "—", titulo=titulo or "—",
                            produtos=", ".join(produtos) or "—", conferencia=conferencia or "—", origem=origem,
-                           comparacao=comparacao or "—")
-    # A resposta que pede a revisão vai de novo à IA; na última, sai só a frase do pedido.
+                           comparacao=comparacao or "—", exemplos=exemplos_dos_recursos(tipo),
+                           fecho=FECHO if comparacao and NAO_BATE not in comparacao else "")
+    # A resposta que pede a revisão, ou que diz o que ninguém confere, vai de novo à IA; na última, sai só essa frase.
     respostas = []
     for _ in range(tentativas):
         resposta = await api_gemini.gerar_texto_gemini(prompt)
         texto = " ".join(str(resposta or "").replace('"', "").split())
-        if texto and len(texto) <= TAMANHO_DO_TEXTO and not PEDIDO_DE_REVISAO.search(texto):
+        if texto and len(texto) <= TAMANHO_DO_TEXTO and not (PEDIDO_DE_REVISAO.search(texto) or NINGUEM_CONFERE.search(texto)):
             return texto, ""
         if texto:
-            respostas.append(sem_pedido_de_revisao(texto))
+            respostas.append(so_os_fatos(texto))
     for texto in respostas:
         if len(texto) <= TAMANHO_DO_TEXTO:
             return texto, ""
@@ -823,8 +867,24 @@ Olhe só o produto, nunca a pessoa, o fundo nem a arrumação da foto, e respond
 "cinza com o contorno rosa" ou "sola branca em ondas", nunca só "a mesma cor". Lista vazia quando o produto é outro.
 - "diferentes": os detalhes do produto que se veem nos dois e não são iguais, com o que cada um mostra, em até 12 palavras, como \
 "na língua, uma seta na foto e um nome no vídeo". Lista vazia sem nenhum. Seja honesto: o que parece diferente precisa estar aqui, e o \
-que não dá para ver não entra em nenhuma das duas.
-Responda só com um JSON: {{"iguais": ["..."], "diferentes": ["..."]}}"""
+que não dá para ver não entra em nenhuma das duas. Cada parte do produto entra numa lista só: a etiqueta da mesma cor com outras letras \
+é um detalhe diferente, e não um igual.
+- "perto": o número do quadro em que o produto aparece inteiro e grande na tela, como na foto, com mais desses detalhes iguais à vista; 0 \
+quando nenhum serve.
+- "so_ele": true quando nenhum outro produto aparece em destaque nos quadros (quem mostra, a roupa da pessoa, os móveis e o cenário não \
+contam); false quando aparece.
+Responda só com um JSON: {{"iguais": ["..."], "diferentes": ["..."], "perto": 0, "so_ele": true}}"""
+
+
+class Quadro(bytes):
+    """Um quadro do vídeo (JPG, em bytes) com o segundo dele no vídeo postado, para o recurso dizer onde olhar; None sem saber."""
+    segundo = None
+
+    @classmethod
+    def no_segundo(cls, dados, segundo):
+        quadro = cls(dados)
+        quadro.segundo = segundo
+        return quadro
 
 
 def _tempos_dos_quadros(segundos):
@@ -834,20 +894,21 @@ def _tempos_dos_quadros(segundos):
 
 
 def quadros_do_video(arquivo):
-    """Os quadros (JPG, em bytes) do vídeo, na ordem dele; [] quando ele não abre."""
+    """Os quadros (Quadro) do vídeo, na ordem dele; [] quando ele não abre."""
     segundos = videos.duracao(arquivo)
-    quadros = []
-    for imagem in videos.quadros_dos_tempos(arquivo, _tempos_dos_quadros(segundos), LARGURA_DOS_QUADROS) if segundos > 0 else []:
+    tempos, quadros = _tempos_dos_quadros(segundos), []
+    for tempo, imagem in zip(tempos, videos.quadros_dos_tempos(arquivo, tempos, LARGURA_DOS_QUADROS) if segundos > 0 else []):
         saida = io.BytesIO()
         imagem.save(saida, "JPEG", quality=85)
-        quadros.append(saida.getvalue())
+        quadros.append(Quadro.no_segundo(saida.getvalue(), round(tempo)))
     return quadros
 
 
-def guardar_os_quadros(ident, arquivo, foto="", agora=None):
+def guardar_os_quadros(ident, arquivo, foto="", agora=None, atraso=0):
     """
     Os quadros do vídeo que o robô acabou de postar (ident: o rascunho dele) e a foto do produto do post (foto, o caminho dela), para o
-    recurso de uma punição que venha. Os de mais de DIAS_DOS_QUADROS dias saem aqui. Devolve quantos quadros ficaram.
+    recurso de uma punição que venha. Os de mais de DIAS_DOS_QUADROS dias saem aqui. atraso: quantos segundos o vídeo postado tem antes
+    do começo deste arquivo (a capa da edição); None sem saber, e então os quadros ficam sem o segundo. Devolve quantos quadros ficaram.
     """
     limite = (agora or datetime.now(fuso_horario)).timestamp() - DIAS_DOS_QUADROS * 86400
     for nome in os.listdir(PASTA_DOS_QUADROS) if os.path.isdir(PASTA_DOS_QUADROS) else []:
@@ -859,7 +920,9 @@ def guardar_os_quadros(ident, arquivo, foto="", agora=None):
         pasta = os.path.join(PASTA_DOS_QUADROS, str(ident))
         os.makedirs(pasta, exist_ok=True)
         for n, quadro in enumerate(quadros, 1):
-            with open(os.path.join(pasta, f"quadro_{n}.jpg"), "wb") as saida:
+            segundo = getattr(quadro, "segundo", None)
+            quando = "" if segundo is None or atraso is None else f"_{round(segundo + atraso)}s"
+            with open(os.path.join(pasta, f"quadro_{n}{quando}.jpg"), "wb") as saida:
                 saida.write(quadro)
         if foto:
             shutil.copyfile(foto, os.path.join(pasta, FOTO_DO_ANUNCIO))
@@ -871,8 +934,9 @@ def quadros_guardados(ident):
     pasta = os.path.join(PASTA_DOS_QUADROS, str(ident))
     lidos = {}
     for nome in sorted(os.listdir(pasta)) if os.path.isdir(pasta) else []:
+        segundo = re.search(r"_(\d+)s\.jpg$", nome)
         with open(os.path.join(pasta, nome), "rb") as imagem:
-            lidos[nome] = imagem.read()
+            lidos[nome] = Quadro.no_segundo(imagem.read(), int(segundo.group(1)) if segundo else None)
     foto = lidos.pop(FOTO_DO_ANUNCIO, None)
     return list(lidos.values()), foto
 
@@ -893,8 +957,9 @@ def _detalhes(valor):
 
 async def comparar(quadros, foto, nome):
     """
-    O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio, pela IA: {"iguais": [...], "diferentes": [...]}, ou {}
-    sem nenhum detalhe dela.
+    O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio, pela IA: {"iguais": [...], "diferentes": [...]}; com o
+    quadro em que os iguais se veem de perto, também "segundo", o do vídeo postado (Quadro), e, sem outro produto em destaque no vídeo,
+    "so_ele". {} sem nenhum detalhe dela.
     """
     import api_gemini
     prompt = PROMPT_DA_COMPARACAO.format(quadros=len(quadros), nome=nome, maximo=MAXIMO_DE_DETALHES)
@@ -905,14 +970,42 @@ async def comparar(quadros, foto, nome):
     except ValueError:
         dados = None
     detalhes = {lista: _detalhes(dados.get(lista)) for lista in ("iguais", "diferentes")} if isinstance(dados, dict) else {}
-    return detalhes if any(detalhes.values()) else {}
+    perto = dados.get("perto") if detalhes.get("iguais") else None
+    segundo = getattr(quadros[perto - 1], "segundo", None) if type(perto) is int and 1 <= perto <= len(quadros) else None
+    if not any(detalhes.values()):
+        return {}
+    return {**detalhes, **({} if segundo is None else {"segundo": segundo}), **({"so_ele": True} if dados.get("so_ele") is True else {})}
+
+
+NAO_BATE = "Não bate"
+SO_ELE = "Nenhum outro produto em destaque no vídeo."
 
 
 def em_palavras(comparacao):
-    """A comparação numa frase, para o texto do recurso e para o aviso do Rafael; "" sem nenhum detalhe."""
-    partes = [f"{rotulo}: {'; '.join(comparacao[chave])}." for chave, rotulo in (("iguais", "Igual nos dois"), ("diferentes", "Não bate"))
-              if comparacao.get(chave)]
+    """A comparação em frases, para o texto do recurso e para o aviso do Rafael; "" sem nenhum detalhe."""
+    partes = [f"De perto aos {comparacao['segundo']} s do vídeo."] if comparacao.get("segundo") else []
+    partes += [f"{rotulo}: {'; '.join(comparacao[chave])}." for chave, rotulo in (("iguais", "Igual nos dois"), ("diferentes", NAO_BATE))
+               if comparacao.get(chave)]
+    # Nos recursos que o Rafael escrevia à mão até agosto de 2026, todos diziam isto: a regra é do vídeo com um produto e o link de outro.
+    partes += [SO_ELE] if comparacao.get("so_ele") else []
     return " ".join(partes)
+
+
+def texto_da_comparacao(comparacao):
+    """
+    O texto do recurso só com o que a comparação achou, sem a IA, para quando ela não responde na hora de escrever: o segundo, os
+    detalhes iguais que cabem no campo e o produto sozinho no vídeo. "" sem nenhum detalhe igual.
+    """
+    iguais = comparacao.get("iguais") or []
+    comeco = f"Aos {comparacao['segundo']} s dá para ver de perto: " if comparacao.get("segundo") else "O vídeo mostra: "
+    sozinho, recebe = SO_ELE if comparacao.get("so_ele") else "", "" if comparacao.get("diferentes") else QUEM_COMPRA
+    for quantos in range(len(iguais), 0, -1):
+        detalhes = " e ".join(filter(None, [", ".join(iguais[:quantos - 1]), iguais[quantos - 1]]))
+        for fim in ((sozinho, recebe), (recebe,), (sozinho,), ()):
+            texto = " ".join(filter(None, [f"{comeco}{detalhes}, como na foto do anúncio.", *fim]))
+            if len(texto) <= TAMANHO_DO_TEXTO:
+                return texto
+    return ""
 
 
 # --- A tela Saúde da Shopee Vídeo ---
