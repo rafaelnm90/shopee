@@ -1052,6 +1052,7 @@ def _parte_das_visualizacoes():
 CANAIS_DO_TAMANHO = (("principal", "canalafiliados", "Canal Afiliados"), ("viral", "viral", "Viral"),
                      ("publico", "grupopublico", "Grupo Público"))
 DIAS_DO_TAMANHO = 28
+SEMANAS_DO_TAMANHO = 16
 TITULO_DO_TAMANHO = f"# Tamanho dos canais (membros, posts e pedidos dos últimos {DIAS_DO_TAMANHO} dias)"
 
 
@@ -1081,7 +1082,25 @@ def texto_do_tamanho(pedidos, metricas, agora):
         linhas.append(f"| {rotulo} | {'-' if atual is None else atual} | {antes[-1] if antes else '-'} | {posts} | "
                       f"{feitos} | {por_mil} |")
     return "\n".join(linhas + ["", "Os membros no fim de cada mês (o mês de agora, na última foto):", ""]
-                     + _membros_por_mes(metricas)) + "\n"
+                     + _membros_por_mes(metricas)
+                     + ["", "Os posts de cada semana (de segunda), para ler ao lado dos cliques:", ""]
+                     + _posts_por_semana(metricas, ate)) + "\n"
+
+
+def _posts_por_semana(metricas, ate):
+    """
+    A tabela dos posts de cada canal, semana a semana, até o dia ate: os cliques dos canais caíram para um quinto entre outubro e
+    dezembro de 2026, e só com os posts ao lado se sabe se foram menos vídeos ou menos gente clicando em cada um.
+    """
+    por_semana = {}
+    for (chave, dia), valor in metricas.items():
+        if chave.startswith("posts_dia_") and dia <= ate:
+            canais = por_semana.setdefault(_semana_de(dia), {})
+            nome = chave[len("posts_dia_"):]
+            canais[nome] = canais.get(nome, 0) + valor
+    return _tabela(("semana",) + tuple(rotulo for _nome, _lugar, rotulo in CANAIS_DO_TAMANHO),
+                   [(f"{semana[8:10]}/{semana[5:7]}",) + tuple(canais.get(nome, "-") for nome, _lugar, _rotulo in CANAIS_DO_TAMANHO)
+                    for semana, canais in sorted(por_semana.items())[-SEMANAS_DO_TAMANHO:]])
 
 
 def _membros_por_mes(metricas):
