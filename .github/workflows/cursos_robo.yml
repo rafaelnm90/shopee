@@ -28,6 +28,9 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #   youtube   guarda no servidor a lista dos vídeos do YouTube que as aulas recomendam (P349 1
 #             e P350 1), que o Claude manda em "aulas" cifrada com a chave do servidor: o
 #             endereço de cada vídeo e as aulas que o recomendam; o log diz só quantos.
+#   entradas  guarda no servidor o endereço por onde o robô entra em cada produto dos outros
+#             dois cursos guardados (cursos_guardados.py), que o Claude manda em "aulas"
+#             cifrado com a chave do servidor; o log diz só quantas de cada curso.
 #   notas     guarda no servidor, cifrado, um lote das anotações do Claude das aulas vistas
 #             (P354 1), que ele manda em "aulas" como NOME:TEXTO: elas voltam em todo pacote
 #             (exportar) e vão no backup de cada dia; o log diz só quantas letras e quantos
@@ -45,10 +48,10 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, notas, ajudante]
+        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, entradas, notas, ajudante]
         default: exportar
       aulas:
-        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube: o texto cifrado; notas: NOME:o texto cifrado"
+        description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube ou entradas: o texto cifrado; notas: NOME:o texto cifrado"
         type: string
         default: ""
 
@@ -93,14 +96,14 @@ jobs:
             exit 0
           fi
 
-          if [ "$ACAO" = "youtube" ]; then
-            # Só o texto cifrado (as letras do Fernet) vai ao servidor; o log diz só quantos vídeos.
+          if [ "$ACAO" = "youtube" ] || [ "$ACAO" = "entradas" ]; then
+            # Só o texto cifrado (as letras do Fernet) vai ao servidor; o log diz só quantos vídeos ou quantas entradas.
             CIFRADO=$(printf '%s' "$AULAS" | tr -dc 'A-Za-z0-9_=-')
             if [ -z "$CIFRADO" ]; then
-              echo "❌ Falta a lista cifrada dos vídeos."
+              echo "❌ Falta o texto cifrado."
               exit 1
             fi
-            servidor "youtube $CIFRADO"
+            servidor "$ACAO $CIFRADO"
             exit 0
           fi
 

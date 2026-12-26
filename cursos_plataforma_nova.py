@@ -2335,16 +2335,17 @@ def porque_nao_abrir(endereco):
     return next((porque for forma, porque in NUNCA_ABERTOS if forma.match(endereco or "")), "")
 
 
-def _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento):
+def _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento, na_aula=aula_na_frente):
     """
     Cada link da aula aberto, só para ver (cursos_robo._abrir_os_links), com o que cada um deu no links.json e a memória dos
-    já lidos; os que nunca se abrem ficam de fora. (os abertos, o porquê de parar no meio ou "").
+    já lidos; os que nunca se abrem ficam de fora. na_aula(tela): a página da aula na frente, para onde o robô volta depois de cada
+    um (a dos outros sites vem do cursos_guardados). (os abertos, o porquê de parar no meio ou "").
     """
     import json
     import os
     a_abrir = [(texto, endereco) for texto, endereco in links if not porque_nao_abrir(endereco)]
     abertos, porque = cursos_robo._abrir_os_links(d, pasta, a_abrir, pausa, vigiar or (lambda: ""), memoria=True,
-                                                  e_a_aula=aula_na_frente)
+                                                  e_a_aula=na_aula)
     if abertos:
         with open(os.path.join(pasta, "links.json"), "w", encoding="utf-8") as saida:
             json.dump(abertos, saida, ensure_ascii=False, indent=1)

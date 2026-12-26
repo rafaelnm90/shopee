@@ -1958,7 +1958,11 @@ ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3)
 # Decisão do Rafael (P403 1 e P418 2): DECISOES.md, Trabalho com o Claude.
 # Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
 CURSOS_DA_PLATAFORMA_NOVA = (21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31)
-TODOS_OS_CURSOS = ORDEM_DOS_CURSOS + CURSOS_DA_PLATAFORMA_NOVA
+# E, depois deles, os produtos dos outros dois cursos guardados no bot, cada um num site (cursos_guardados): de 32 a 37, os 6 do
+# guardado 2 que têm a ver com as vendas e a edição, e 38 e 39, os 2 do guardado 3. O que cada número é fica só no banco.
+# Pedidos do Rafael (13/12, 16/12 e 25/12/2026): DECISOES.md, Trabalho com o Claude.
+CURSOS_GUARDADOS = (32, 33, 34, 35, 36, 37, 38, 39)
+TODOS_OS_CURSOS = ORDEM_DOS_CURSOS + CURSOS_DA_PLATAFORMA_NOVA + CURSOS_GUARDADOS
 CHAVE_DO_MAPA = "curso_mapa"
 
 
@@ -2408,8 +2412,8 @@ def resumo_do_mapa(mapa=None):
     partes = []
     for posicao in TODOS_OS_CURSOS:
         lista = lista_do_curso(posicao, mapa)
-        if not lista and posicao in CURSOS_DA_PLATAFORMA_NOVA:
-            # Os cursos da plataforma nova entram no resumo só com a lista lida (curso:nova diz o preparo deles).
+        if not lista and posicao in CURSOS_DA_PLATAFORMA_NOVA + CURSOS_GUARDADOS:
+            # Estes entram no resumo só com a lista lida (curso:nova e curso:guardado dizem o preparo deles).
             continue
         if not lista:
             partes.append(f"curso {posicao}: sem a lista das aulas")
@@ -3845,6 +3849,10 @@ def _passo_do_curso(d, partes, pausa):
         # Os cursos da plataforma nova (P403 1): o preparo de dia e o teste (cursos_plataforma_nova).
         import cursos_plataforma_nova
         return cursos_plataforma_nova.passo_no_explorar(d, partes[1:], pausa)
+    if partes[0] == "guardado":
+        # Os produtos dos outros dois cursos guardados (cursos_guardados).
+        import cursos_guardados
+        return cursos_guardados.passo_no_explorar(d, partes[1:], pausa)
     if partes == ["proximo"]:
         return _proxima_no_explorar(d, pausa)
     if partes == ["guardar"]:
@@ -3892,7 +3900,7 @@ def toca_aula(nome, argumento):
     dele, 22/11/2026).
     """
     acao = (argumento or "").split(":")[0].strip().lower()
-    return ((nome == "curso" and acao in ("abrir", "proximo", "gravar", "lista", "tocar", "guardar", "youtube", "nova"))
+    return ((nome == "curso" and acao in ("abrir", "proximo", "gravar", "lista", "tocar", "guardar", "youtube", "nova", "guardado"))
             or (nome == "midia" and acao == "tocar"))
 
 
@@ -8624,16 +8632,23 @@ def pode_comecar_a_noite(agora=None):
 def _aula_da_plataforma_nova():
     """
     Alguma aula dos cursos da plataforma nova por gravar, com o caminho da gravação, depois dos de antes, ou o curso
-    novo da vez sem a lista, que a própria vez lê (cursos_plataforma_nova)?
+    novo da vez sem a lista, que a própria vez lê (cursos_plataforma_nova)? E, depois deles, o mesmo nos outros dois
+    cursos guardados (cursos_guardados).
     """
     if curso_sem_a_lista():
         return False
-    import cursos_plataforma_nova   # aqui dentro: o módulo novo importa este
-    da_vez = cursos_plataforma_nova.aula_por_gravar()
-    if da_vez:
-        # A aula sem o caminho da gravação (o documento) pararia a vez logo no começo: o painel espera o caminho.
-        return cursos_plataforma_nova.tem_caminho(*da_vez)
-    return cursos_plataforma_nova.curso_sem_a_lista() is not None
+    import cursos_guardados   # aqui dentro: os módulos novos importam este
+    import cursos_plataforma_nova
+    for modulo in (cursos_plataforma_nova, cursos_guardados):
+        da_vez = modulo.aula_por_gravar()
+        if da_vez:
+            # A aula sem o caminho da gravação (o documento) pararia a vez logo no começo: o painel espera o caminho.
+            return modulo.tem_caminho(*da_vez)
+        if modulo.curso_sem_a_lista() is not None:
+            return True
+        if modulo.curso_sem_preparo():
+            return False
+    return False
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
@@ -9016,6 +9031,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 import cursos_plataforma_nova as nova
                 da_vez = nova.aula_por_gravar(pular=pular)
                 sem_lista = None if da_vez else nova.curso_sem_a_lista()
+                if not da_vez and not sem_lista and not nova.curso_sem_preparo():
+                    # E, depois deles, os produtos dos outros dois cursos guardados (cursos_guardados), com as mesmas funções.
+                    import cursos_guardados as nova
+                    da_vez = nova.aula_por_gravar(pular=pular)
+                    sem_lista = None if da_vez else nova.curso_sem_a_lista()
                 if sem_lista and sem_lista not in listas_lidas:
                     # O curso novo da vez ainda sem a lista: a própria vez a lê, uma vez por vez, e segue nele (o
                     # explorar pediria o celular e cortaria a aula no meio).
@@ -9693,6 +9713,8 @@ def _aulas(argumentos):
         return _puxar(argumentos[1])
     if argumentos[:1] == ["youtube"] and len(argumentos) == 2:
         return _guardar_os_videos(argumentos[1])
+    if argumentos[:1] == ["entradas"] and len(argumentos) == 2:
+        return _guardar_as_entradas(argumentos[1])
     if argumentos[:1] == ["notas"] and len(argumentos) == 3:
         letras = guardar_as_notas(argumentos[1], argumentos[2])
         if letras is None:
@@ -9702,8 +9724,20 @@ def _aulas(argumentos):
         return 0
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
           "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790) | "
-          "checar [AAAA-MM-DD] | guardados | youtube CIFRADO | notas NOME CIFRADO")
+          "checar [AAAA-MM-DD] | guardados | youtube CIFRADO | entradas CIFRADO | notas NOME CIFRADO")
     return 2
+
+
+def _guardar_as_entradas(cifrado):
+    """As entradas dos cursos guardados, cifradas pelo Claude (cursos_robo.yml, ação entradas): o log diz só quantas de cada curso."""
+    import cursos_guardados
+    try:
+        guardadas = cursos_guardados.guardar_as_entradas(cifrado)
+    except cursos_guardados.EntradasRecusadas as e:
+        print(f"As entradas não foram guardadas: {e}.")
+        return 2
+    print("Entradas guardadas: " + ", ".join(f"curso {numero}: {quantas}" for numero, quantas in sorted(guardadas.items())) + ".")
+    return 0
 
 
 def _guardar_os_videos(cifrado):
