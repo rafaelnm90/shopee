@@ -1,6 +1,7 @@
 /**
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
- * baseiam. Aceita o celular pela pergunta na tela dela e confere o que ela conta tocando, em pausa, na tela inicial e apagada.
+ * baseiam. Aceita o celular pela pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e confere o que ela conta
+ * tocando, em pausa, na tela inicial e apagada.
  *
  * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
  * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
@@ -30,17 +31,20 @@ const rodar = (pedido, aoDizer = () => {}) => new Promise((pronto, falhou) => {
 /** O que a TV anotou da pergunta: serve quando ela não aparece. */
 const daPergunta = () => tv.shell("logcat -d -t 4000").split("\n").filter((l) => /AdbDebugging|UsbDebugging|adbd/.test(l)).slice(-30).join("\n");
 
-/** Responde à pergunta da depuração, na tela da TV, com a caixa de lembrar deste celular marcada. */
-async function aceitar() {
+/** Responde que sim à pergunta da depuração, na tela da TV. Na segunda vez, com a caixinha de lembrar deste celular marcada. */
+async function aceitar(vez) {
   const SIM = /^(OK|Allow)$/i;
   await tv.achar(SIM, 40).catch((erro) => {
     dizer("na tela da TV:", tv.escrito());
     throw new Error(`${erro.message}\n${daPergunta()}`);
   });
   dizer("na tela da TV:", tv.escrito());
-  tv.foto("a TV pergunta");
-  const caixa = tv.tela().find((no) => no.classe === "CheckBox");
-  if (caixa && !caixa.marcado) await tv.tocarEm(caixa);
+  if (vez === 2) {
+    const caixinha = () => tv.tela().find((no) => no.classe === "CheckBox");
+    await tv.tocarEm(caixinha());
+    assert.equal(caixinha()?.marcado, true, "a caixinha ficou marcada");
+  }
+  tv.foto(`a TV pergunta ${vez}`);
   await tv.tocar(SIM, 20);
 }
 
@@ -60,9 +64,15 @@ await esperar(3000);
 tv.adb("wait-for-device");
 dizer("Android", tv.shell("getprop ro.build.version.release"), "| pergunta antes de aceitar:", tv.shell("getprop ro.adb.secure") || "0", "| pela rede:", tv.shell("getprop service.adb.tcp.port") || "não");
 tv.adb("install", "-r", "tocador.apk");
-let perguntou;
-dizer(await rodar("ligar", (dito) => (perguntou ||= /^na TV:/m.test(dito) && aceitar().catch((erro) => dizer("não aceitei:", erro.message)))));
-await perguntou;
+const perguntas = [];
+const dito = await rodar("ligar", (dito) => {
+  if (/^na TV:/m.test(dito)) perguntas.push(aceitar(perguntas.length + 1).catch((erro) => dizer("não aceitei:", erro.message)));
+});
+dizer(dito);
+await Promise.all(perguntas);
+if (tv.shell("getprop ro.adb.secure") === "1") {
+  assert.equal(perguntas.length, 2, `sem a caixinha, ela pergunta de novo; com ela, não mais\n${daPergunta()}`);
+}
 
 await tocar("--ei posicao 600");
 let vista = await olhar();

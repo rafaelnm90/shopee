@@ -182,11 +182,12 @@ function lerChave(texto) {
 }
 
 /**
- * A Fire TV: {forca, app, sessao, aceita}. Roda de verdade o comando que o celular manda, com os programas da pasta fire no lugar
- * dos do Android: o que eles escrevem sai desses campos.
+ * A Fire TV: {forca, app, sessao, aceita, marcada}. Roda de verdade o comando que o celular manda, com os programas da pasta fire
+ * no lugar dos do Android: o que eles escrevem sai desses campos. A `marcada` recebe a vez da pergunta e diz se a pessoa marcou a
+ * caixinha de lembrar do celular.
  */
 export async function abrirFire(endereco) {
-  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, aceita: true, chaves: [], donos: [], perguntou: 0 };
+  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
   const servidor = net.createServer((ligacao) => {
     let guardado = Buffer.alloc(0);
     let entrou = false;
@@ -214,7 +215,7 @@ export async function abrirFire(endereco) {
         const { chave, dono } = lerChave(corpo.toString());
         tv.perguntou++;
         if (!tv.aceita) return setTimeout(() => ligacao.end(), 50);
-        tv.chaves.push(chave);
+        if (tv.marcada(tv.perguntou)) tv.chaves.push(chave);
         tv.donos.push(dono);
         return setTimeout(aceitar, 50);
       }

@@ -47,11 +47,14 @@ final class Adb implements Closeable {
         tv.setSoTimeout(ESPERA);
     }
 
-    /** Começa a conversa numa ligação já feita. Sem a `pessoa`, só com a TV que já conhece este celular; com ela, null é o não. */
-    static Adb comecar(Socket tv, Identidade identidade, Tv.Pessoa pessoa) throws IOException {
+    /**
+     * Começa a conversa numa ligação já feita. Sem o `perguntou`, só com a TV que já conhece este celular; com ele, que é chamado
+     * quando a pergunta aparece na tela dela, null é o não.
+     */
+    static Adb comecar(Socket tv, Identidade identidade, Runnable perguntou) throws IOException {
         Adb adb = new Adb(tv);
         try {
-            if (adb.entrar(identidade, pessoa)) return adb;
+            if (adb.entrar(identidade, perguntou)) return adb;
             adb.close();
             return null;
         } catch (IOException e) {
@@ -63,7 +66,7 @@ final class Adb implements Closeable {
         }
     }
 
-    private boolean entrar(Identidade identidade, Tv.Pessoa pessoa) throws IOException, GeneralSecurityException {
+    private boolean entrar(Identidade identidade, Runnable perguntou) throws IOException, GeneralSecurityException {
         mandar(APRESENTAR, VERSAO, MAIOR_RECADO, "host::\0".getBytes(StandardCharsets.US_ASCII));
         Recado veio = receber();
         if (veio.tipo == PROVAR) {
@@ -72,9 +75,9 @@ final class Adb implements Closeable {
         }
         // Um segundo sorteio é o jeito de ela dizer que não conhece quem assinou. A chave é o que a faz perguntar à pessoa.
         if (veio.tipo == PROVAR) {
-            if (pessoa == null) throw new Tv.NaoConhece(null);
+            if (perguntou == null) throw new Tv.NaoConhece(null);
             mandar(PROVAR, CHAVE, 0, (identidade.chaveDoAdb() + " Quero Ver\0").getBytes(StandardCharsets.UTF_8));
-            pessoa.olharParaATv("Ela está perguntando se permite a depuração. Marque Sempre permitir e escolha OK, com o controle dela.");
+            perguntou.run();
             tv.setSoTimeout(ESPERA_DO_SIM);
             try {
                 veio = receber();

@@ -120,7 +120,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   }));
 
   test("a Fire TV: aceita na tela, conta o aplicativo, o título e o ponto", com("fire", abrirFire, {}, async (tv, celular) => {
-    assert.match(await celular.ligar(), /^na TV: Ela está perguntando se permite a depuração\..*\nligada /);
+    assert.match(await celular.ligar(), /^na TV: Ela está perguntando se permite a depuração\. .*marque primeiro a caixinha Sempre permitir.*\nligada /);
     assert.deepEqual([celular.ficha().nome, celular.ficha().id, tv.donos], ["Fire TV do quarto", "FIRE123", ["Quero Ver"]]);
     tv.sessao = { app: "com.amazon.firebat", tocando: true, posicao: 60_000, ha: 5000, titulo: "Duna, Parte 2, Filme, null" };
     const { posicao, ...vista } = await celular.olhar();
@@ -145,7 +145,20 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.match((await celular.olhar()).erro, /NaoConhece/);
   }));
 
+  test("a Fire TV aceita sem a caixinha de lembrar pergunta de novo, até a pessoa marcar", com("fire", abrirFire, {}, async (tv, celular) => {
+    tv.marcada = (vez) => vez === 2;
+    assert.match(await celular.ligar(), /^na TV: Ela está perguntando .*\nna TV: Ela aceitou só por esta vez, .*marque a caixinha Sempre permitir antes do OK\.\nligada /);
+    assert.equal(tv.perguntou, 2);
+    assert.equal((await celular.olhar()).ligada, true);
+  }));
+
+  test("a Fire TV que nunca lembra do celular não fica perguntando para sempre", com("fire", abrirFire, {}, async (tv, celular) => {
+    tv.marcada = () => false;
+    assert.match(await celular.ligar(), /desistiu/);
+    assert.equal(tv.perguntou, 3);
+  }));
+
   test("a Fire TV com a depuração desligada diz como ligar", com("fire", null, {}, async (tv, celular) => {
-    assert.match(await celular.ligar(), /FaltaPreparar: Na Fire TV, abra Configurações, Minha Fire TV, Opções do desenvolvedor, e ligue a Depuração ADB\./);
+    assert.match(await celular.ligar(), /FaltaPreparar: Com o controle da Fire TV:\n1\. Abra Configurações .*\n.*7 vezes .*\n.*ligue a Depuração ADB\./);
   }));
 });

@@ -34,6 +34,12 @@ final class FireTv extends Tv {
     private static final int PAUSADA = 2;
     private static final int TOCANDO = 3;
 
+    private static final String MARQUE = "Ela está perguntando se permite a depuração. Com o controle dela, marque primeiro a caixinha Sempre permitir e só depois escolha OK.";
+    private static final String FALTOU_MARCAR = "Ela aceitou só por esta vez, e está perguntando de novo. Desta vez, marque a caixinha Sempre permitir antes do OK.";
+    /** Quantas vezes a pergunta aparece na TV, para quem escolhe OK sem marcar a caixinha, e quanto tempo a marca leva para valer. */
+    private static final int PERGUNTAS = 3;
+    private static final int ESPERA_DA_MARCA = 700;
+
     FireTv(Rede rede, Identidade identidade, JSONObject ficha) {
         super(rede, identidade, ficha);
     }
@@ -49,8 +55,8 @@ final class FireTv extends Tv {
     }
 
     /** Null é a pessoa que não aceitou o celular. */
-    private String[] quemE(Pessoa pessoa) throws IOException {
-        try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, pessoa)) {
+    private String[] quemE(Runnable perguntou) throws IOException {
+        try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, perguntou)) {
             if (adb == null) return null;
             String[] linhas = (adb.rodar(QUEM_E) + "\n\n").split("\n", -1);
             String nome = linhas[1].trim();
@@ -58,15 +64,34 @@ final class FireTv extends Tv {
         }
     }
 
-    @Override public boolean ligar(Pessoa pessoa) throws IOException {
+    /** Se ela reconhece o celular sem perguntar outra vez, o que só faz quando a pessoa marcou a caixinha. */
+    private boolean lembra() throws IOException, InterruptedException {
+        for (int vez = 0; vez < 3; vez++) {
+            try {
+                Adb.comecar(ligacaoAberta(PORTA), identidade, null).close();
+                return true;
+            } catch (NaoConhece e) {
+                Thread.sleep(ESPERA_DA_MARCA);
+            }
+        }
+        return false;
+    }
+
+    @Override public boolean ligar(Pessoa pessoa) throws IOException, InterruptedException {
         try {
-            String[] nomeEId = quemE(pessoa);
+            String[] nomeEId = quemE(() -> pessoa.olharParaATv(MARQUE));
+            for (int perguntas = 1; nomeEId != null && !lembra(); perguntas++) {
+                nomeEId = perguntas < PERGUNTAS ? quemE(() -> pessoa.olharParaATv(FALTOU_MARCAR)) : null;
+            }
             if (nomeEId == null) return false;
             ficha.put("nome", nomeEId[0]).put("id", nomeEId[1]);
             return true;
         } catch (ConnectException e) {
-            throw new FaltaPreparar("Na Fire TV, abra Configurações, Minha Fire TV, Opções do desenvolvedor, e ligue a Depuração ADB. "
-                    + "Se essas opções não aparecem, abra Minha Fire TV, Sobre, e aperte 7 vezes o botão do meio do controle em cima do nome dela.");
+            throw new FaltaPreparar("Com o controle da Fire TV:\n"
+                    + "1. Abra Configurações e entre em Minha Fire TV. Nas TVs que já vêm com ela, é Dispositivo e software.\n"
+                    + "2. Entre em Sobre e aperte 7 vezes o botão do meio em cima do nome dela, o primeiro da lista.\n"
+                    + "3. Volte uma tela, entre em Opções do desenvolvedor e ligue a Depuração ADB.\n"
+                    + "Se em Sobre está escrito Vega OS, essa opção não existe, e não consigo ver o que passa nela.");
         } catch (JSONException e) {
             throw new IOException(e);
         }
