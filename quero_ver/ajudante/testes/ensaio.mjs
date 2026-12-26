@@ -396,6 +396,13 @@ if (ligou) {
     await celular.tocar(/^Trocar de TV$/);
     await celular.achar("Qual é a sua TV?", 90);
     celular.foto("as TVs da casa");
+    // O endereço já vem com o começo, que é o mesmo do celular.
+    await celular.tocar(/^Digitar o endereço da TV$/);
+    await celular.achar("Qual é o endereço da TV?");
+    celular.shell("input text 2");
+    celular.foto("o endereço da TV");
+    await celular.tocar(/^Pronto$/);
+    await celular.achar("Qual é a sua TV?", 40);
     await celular.tocar(/^TV LG$/);
     await celular.achar("Olhe para a TV");
     celular.foto("olhe para a TV");

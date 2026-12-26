@@ -1,23 +1,42 @@
 /**
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
- * baseiam. Aceita o celular pela pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e confere o que ela conta
- * tocando, em pausa, na tela inicial e apagada.
+ * baseiam. Responde à pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e, já conhecido, confere o que ela
+ * conta tocando, em pausa, na tela inicial e apagada.
  *
  * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
  * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
  */
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { aparelho, dizer, esperar } from "./aparelho.mjs";
 import { compilar } from "./compilar.mjs";
 
 const tv = aparelho(process.argv[2]);
-const classes = compilar("classes");
+const classes = compilar(resolve("classes")).split(":").map((parte) => resolve(parte)).join(":");
 
-/** Roda o ajudante de fora do celular. O `aoDizer` recebe cada pedaço do que ele escreve. */
-const rodar = (pedido, aoDizer = () => {}) => new Promise((pronto, falhou) => {
-  const programa = spawn("java", ["-cp", classes, "quero.ver.ajudante.tv.Olhar", pedido, "fire", "127.0.0.1"], { timeout: 90_000 });
+/** Um celular novo, que nenhuma TV conhece: a pasta em que o ajudante guarda quem ele é. */
+const celularNovo = () => mkdtempSync(join(tmpdir(), "celular-"));
+
+/**
+ * O celular que esta TV já conhece. Quem escreve a lista dos que ela conhece é o emulador, e o Android dela não consegue pôr
+ * mais ninguém ali, nem com a caixinha marcada: nela está só o adb desta máquina, e o celular usa a chave dele.
+ */
+function celularConhecido() {
+  const pasta = celularNovo();
+  const chave = join(homedir(), ".android", "adbkey");
+  const [certificado, cofre] = ["certificado.pem", "identidade.p12"].map((nome) => join(pasta, nome));
+  execFileSync("openssl", ["req", "-new", "-x509", "-key", chave, "-subj", "/CN=adb", "-days", "30", "-out", certificado]);
+  execFileSync("openssl", ["pkcs12", "-export", "-inkey", chave, "-in", certificado, "-name", "ajudante", "-passout", "pass:quero-ver", "-out", cofre]);
+  return pasta;
+}
+
+/** Roda o ajudante de fora do celular, na pasta dele. O `aoDizer` recebe cada pedaço do que ele escreve. */
+const rodar = (pasta, pedido, aoDizer = () => {}) => new Promise((pronto, falhou) => {
+  const programa = spawn("java", ["-cp", classes, "quero.ver.ajudante.tv.Olhar", pedido, "fire", "127.0.0.1"], { cwd: pasta, timeout: 90_000 });
   let escrito = "";
   let erro = "";
   programa.stdout.on("data", (pedaco) => {
@@ -48,8 +67,9 @@ async function aceitar(vez) {
   await tv.tocar(SIM, 20);
 }
 
+const conhecido = celularConhecido();
 const olhar = async () => {
-  const vista = JSON.parse(await rodar("olhar"));
+  const vista = JSON.parse(await rodar(conhecido, "olhar"));
   dizer(JSON.stringify(vista).slice(0, 1500));
   return vista;
 };
@@ -58,30 +78,23 @@ const tocar = async (pedido) => {
   await esperar(5000);
 };
 
-// Quem escreve a lista dos celulares que a TV emulada conhece é o emulador, e o Android dela não consegue pôr mais ninguém ali:
-// numa TV de verdade, a lista é dele.
-const LISTA = "/data/misc/adb/adb_keys";
-dizer(tv.adb("root").toString().trim());
-await esperar(3000);
-tv.adb("wait-for-device");
-dizer("a lista de quem ela conhece:", tv.shell(`ls -lZ ${LISTA} 2>&1`));
-tv.shell(`chown system:shell ${LISTA}; chmod 640 ${LISTA}; restorecon ${LISTA}`);
-dizer("e agora:", tv.shell(`ls -lZ ${LISTA} 2>&1`));
 // Sem a depuração pela rede, que nas Fire TV é a única, o Android 11 fecha a pergunta por não ver um cabo USB.
 tv.adb("tcpip", "5555");
 await esperar(3000);
 tv.adb("wait-for-device");
 dizer("Android", tv.shell("getprop ro.build.version.release"), "| pergunta antes de aceitar:", tv.shell("getprop ro.adb.secure") || "0", "| pela rede:", tv.shell("getprop service.adb.tcp.port") || "não");
 tv.adb("install", "-r", "tocador.apk");
-const perguntas = [];
-const dito = await rodar("ligar", (dito) => {
-  if (/^na TV:/m.test(dito)) perguntas.push(aceitar(perguntas.length + 1).catch((erro) => dizer("não aceitei:", erro.message)));
-});
-dizer(dito);
-await Promise.all(perguntas);
 if (tv.shell("getprop ro.adb.secure") === "1") {
-  assert.equal(perguntas.length, 2, `sem a caixinha, ela pergunta de novo; com ela, não mais\n${daPergunta()}`);
+  const perguntas = [];
+  const dito = await rodar(celularNovo(), "ligar", (pedaco) => {
+    if (/^na TV:/m.test(pedaco)) perguntas.push(aceitar(perguntas.length + 1).catch((erro) => dizer("não aceitei:", erro.message)));
+  });
+  dizer(dito);
+  await Promise.all(perguntas);
+  // Ela aceita as três, mas não lembra de ninguém: o ajudante percebe, pede a caixinha e, na terceira, para de incomodar.
+  assert.deepEqual([perguntas.length, dito.match(/marque a caixinha Sempre permitir antes do OK/g)?.length, dito.split("\n").at(-1)], [3, 2, "desistiu"], daPergunta());
 }
+assert.match(await rodar(conhecido, "ligar"), /^ligada /, "quem ela já conhece entra sem pergunta nenhuma");
 
 await tocar("--ei posicao 600");
 let vista = await olhar();
