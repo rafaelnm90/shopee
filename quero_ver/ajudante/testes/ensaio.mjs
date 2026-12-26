@@ -386,6 +386,8 @@ if (vendo) {
     await ate("desfez", async () => (await naLista("filme-438631")).estado === "quero", 20);
     conferir("o aviso saiu com o Desfazer", !avisos().some((a) => /Já vi/.test(a)));
     celular.shell("cmd statusbar collapse");
+    // O Quero Ver ficou aberto por baixo dos avisos: ele mostra o que mudou sem a pessoa sair dele.
+    dizer("na ficha, por baixo dos avisos:", (await acharNaPagina(/^Vou ver na TV$/, 40)).texto);
   });
 }
 
