@@ -3278,6 +3278,28 @@ def test_o_passo_toque_fotografa_a_tela_logo_depois_e_segue_as_mesmas_recusas(mo
     assert ps.fazer_passo(aparelho, "toque", "100,100") == (False, "tocado em (100,100), sem as fotos guardadas")
 
 
+def test_o_passo_tecla_so_manda_as_do_player_no_chrome_e_sem_o_cursor_num_campo(monkeypatch, tmp_path):
+    # 26/12/2026: o player de um dos cursos não mostra botão nenhum à leitura da tela, e as teclas dele são o que resta.
+    from PIL import Image
+    mandadas, na_frente = [], ["com.android.chrome"]
+    monkeypatch.setattr(ps.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(ps.casos_robo, "guardar", lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(ps.cursos_robo, "app_da_frente", lambda _d: na_frente[0])
+    monkeypatch.setattr(ps.cursos_robo, "_saida", lambda _d, partes: mandadas.append(partes) or "")
+    pagina = '<hierarchy><node class="android.widget.EditText" focused="{}" bounds="[0,0][10,10]"/></hierarchy>'
+    aparelho = Aparelho(tela=pagina.format("false"))
+    aparelho.screenshot = lambda: Image.new("RGB", (1080, 2520))
+    assert ps.separar_passos("tecla:0") == [("tecla", "0")] and ps.mexe_na_tela("tecla", "0")
+    assert ps.fazer_passo(aparelho, "tecla", "0") == (True, "tecla 0 apertada") and (tmp_path / "toque.jpg").exists()
+    assert ps.fazer_passo(aparelho, "tecla", "F") == (True, "tecla f apertada")
+    assert mandadas == [["input", "keyevent", "KEYCODE_0"], ["input", "keyevent", "KEYCODE_F"]]
+    assert ps.fazer_passo(aparelho, "tecla", "enter")[0] is False
+    na_frente[0] = "com.shopee.br"
+    assert ps.fazer_passo(aparelho, "tecla", "0") == (False, "o Chrome não está na frente")
+    na_frente[0], aparelho.tela = "com.android.chrome", pagina.format("true")
+    assert ps.fazer_passo(aparelho, "tecla", "0") == (False, "um campo de texto está em foco") and len(mandadas) == 2
+
+
 # --- O nome e o cupom do produto na janela do Adicionar (P265 1) ---
 
 def _janela_do_produto(campo="", aviso="", com_teclado=False):
