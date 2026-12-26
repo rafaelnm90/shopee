@@ -154,6 +154,7 @@ SEM_TEXTO_DA_IA = "a IA não gerou o texto; o vídeo foi pulado"
 VIOLACAO = "vídeo pulado por possível violação das diretrizes"
 # O logo de uma loja, o @ de quem gravou ou a marca de outro app por cima do vídeo dos outros (LOGOS_POR_CIMA, logo_que_tira).
 COM_LOGO = "vídeo de lado: tem por cima o logo de uma loja, o @ de outra pessoa ou a marca de outro app"
+DETALHE_TROCADO = "vídeo de lado: feito por IA, com um detalhe diferente do anúncio"
 
 PROMPT = """Atue como um especialista em Growth Hacking e Marketing para Shopee. Analise \
 detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para postar na Shopee Vídeo.
@@ -2218,7 +2219,7 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
         # As frases do resultado são fixas (_preparar_e_enviar).
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
                                      ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
-                                                              FORA_DO_TEMPO, OUTRO_PRODUTO, COM_LOGO)
+                                                              FORA_DO_TEMPO, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
         if na_hora and resultado == MANDADO_NO_PRIVADO:
             _anotar_o_tempo(medida)
@@ -2280,6 +2281,9 @@ async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=F
                 "feito_por_ia": bool(video["passos"].get("feito_por_ia")), "frase": video["passos"].get("frase") or ""}
     with tempfile.TemporaryDirectory() as pasta:
         resultado = await _preparar_e_enviar(bot, admin_id, de_volta, agora, fonte, pasta)
+    # O feito por IA com um detalhe trocado também é outro produto para a Shopee, e vai ao Claude com o que a IA viu.
+    if resultado == DETALHE_TROCADO:
+        resultado = OUTRO_PRODUTO
     if resultado == OUTRO_PRODUTO and vistos:
         feito["a_ia_viu"] = vistos[-1]
     return resultado, feito
@@ -2307,7 +2311,7 @@ PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
 DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO,
-           OUTRO_PRODUTO, COM_LOGO)
+           OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -2335,7 +2339,7 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
                                          ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO,
-                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO, COM_LOGO)
+                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
                                          else resultado == MANDADO_AO_AMIGO)
         if resultado == MANDADO_AO_AMIGO:
             _anotar_o_tempo(medida)
@@ -2499,19 +2503,42 @@ PROCESSO_DO_DESEMPATE = "conferência da IA: o que o Claude disse ser o mesmo"
 SEM_O_DESEMPATE = "os quadros não foram comparados com a foto do anúncio"
 
 
+async def _quadros_e_foto_comparados(video, foto_do_produto):
+    """O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio (apelacoes.comparar); {} quando não dá para comparar."""
+    try:
+        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"])
+        foto = await asyncio.to_thread(foto_do_produto, video) if quadros else None
+        return await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link") if foto else {}
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] Os quadros não foram comparados com a foto do anúncio: {type(e).__name__}")
+        return {}
+
+
+# O vídeo que o criador fez por IA parece filmado e costuma trocar um detalhe do produto, e a página da Shopee sobre vídeos de IA diz que a
+# troca pequena já faz dele um Produto Irrelevante ("Cuidados na geração de vídeos com Inteligência Artificial", lida de novo em
+# 26/12/2026). Nele, os quadros são comparados com a foto do anúncio, e o que tem algo diferente fica de lado, no robô e no assistente.
+# DECISOES.md, Shopee Vídeo.
+PROCESSO_DO_DE_IA = "vídeo da fonte: o feito por IA comparado com o anúncio"
+
+
+async def detalhe_trocado_pela_ia(video, textos):
+    """O que o vídeo da fonte feito por IA mostra de diferente da foto do anúncio, em palavras; "" sem nada, sem a comparação ou no filmado."""
+    if not textos.get("feito_por_ia") or video.get("feito_por_ia") or not video.get("link"):
+        return ""
+    import postador_shopee_video as ps          # o postador importa este módulo
+    comparacao = await _quadros_e_foto_comparados(video, ps.foto_do_produto)
+    diferentes = comparacao.get("diferentes") or []
+    registro_processos.registrar("shopee_video", PROCESSO_DO_DE_IA, "algo não bate" if diferentes else "tudo igual" if comparacao
+                                 else "sem a comparação", ok=None)
+    return "; ".join(diferentes)
+
+
 async def _desempate(video, foto_do_produto):
     """
     True quando nada nos quadros do vídeo difere da foto do anúncio; False com algo que não bate ou sem a comparação, com o porquê em
     "vistos".
     """
-    comparacao = {}
-    try:
-        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"])
-        foto = await asyncio.to_thread(foto_do_produto, video) if quadros else None
-        if foto:
-            comparacao = await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link")
-    except Exception as e:
-        logger.warning(f"⚠️ [Shopee Vídeo] O desempate da conferência deu erro: {type(e).__name__}")
+    comparacao = await _quadros_e_foto_comparados(video, foto_do_produto)
     diferentes = comparacao.get("diferentes") or []
     if (diferentes or not comparacao) and video.get("vistos") is not None:
         video["vistos"].append("; ".join(diferentes) or SEM_O_DESEMPATE)
@@ -2670,6 +2697,12 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if bebida_em_espera(textos):
         registrar(video["id"], "bebida_em_espera", MOTIVO_BEBIDA_EM_ESPERA, agora, amigo=dono)
         return SEM_BEBIDA
+    trocado = await detalhe_trocado_pela_ia(video, textos)
+    if trocado:
+        if video.get("vistos") is not None:
+            video["vistos"].append(trocado)
+        registrar(video["id"], STATUS_OUTRO_PRODUTO, DETALHE_TROCADO, agora, amigo=dono, item=item)
+        return DETALHE_TROCADO
     # Bebida alcoólica vai com os avisos da Shopee na capa: o vídeo editado é refeito com
     # eles; sem a edição, fica de lado. Escolha do Rafael (P43): DECISOES.md, Shopee Vídeo.
     if textos.get("bebida_alcoolica"):

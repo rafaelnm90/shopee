@@ -7312,6 +7312,27 @@ def test_chave_do_rotulo_de_ia_e_a_da_linha_dele():
     assert robo.ps.chave_do_rotulo_de_ia(robo.ps.elementos(_xml(*_tela_final()))) is None
 
 
+def test_video_feito_por_ia_com_um_detalhe_diferente_do_anuncio_nao_vira_rascunho(monkeypatch, avisos, caminho_do_rascunho):
+    # Como o tênis de 26/12/2026: a regra do assistente vale nos rascunhos do robô, antes de tocar no celular.
+    _fonte(monkeypatch)
+    ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
+    olhados = []
+
+    async def textos(arquivo, nome, **_k):
+        return {"violacao": False, "motivo": "", "feito_por_ia": True, "sinal_ia": "um tênis a mais", "titulo": TITULO, "comentario": "Amei!"}
+
+    async def trocado(video, lidos):
+        olhados.append((bool(video["link"]), lidos["feito_por_ia"]))
+        return "a língua do tênis"
+    monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
+    monkeypatch.setattr(robo.assistente, "detalhe_trocado_pela_ia", trocado)
+    app = ComRotuloDeIA()
+    robo.rodada(d=app, agora=momento("2026-10-22 23:59"))
+    (pulado,) = robo.listar("pulado")
+    assert pulado["motivo"] == robo.assistente.DETALHE_TROCADO and "a língua do tênis" in pulado["conferencia"]
+    assert olhados == [(True, True)] and not robo.esperando_aprovacao() and "@tv_drafts_box" not in app.toques
+
+
 def test_video_feito_por_ia_vai_com_o_rotulo_ligado_e_o_rafael_ve(monkeypatch, avisos, caminho_do_rascunho):
     # Escolha do Rafael (24/10, P8): a IA marca sozinha; claramente IA liga, na dúvida desligado.
     _fonte(monkeypatch)

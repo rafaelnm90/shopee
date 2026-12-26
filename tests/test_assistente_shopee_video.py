@@ -1181,6 +1181,43 @@ def test_o_video_de_outro_produto_da_lugar_ao_proximo(monkeypatch, na_hora):
     assert asv.CONFERIDO in bot.mensagens[-1][1]
 
 
+def test_o_video_feito_por_ia_com_um_detalhe_diferente_do_anuncio_fica_de_lado(monkeypatch):
+    # 26/12/2026: o tênis punido era feito por IA pelo criador, com a língua e a etiqueta trocadas. A página da Shopee sobre vídeos de IA
+    # diz que a troca pequena já faz dele um Produto Irrelevante: os quadros são comparados com a foto do anúncio, e vai o próximo.
+    import checkup
+    import postador_shopee_video as ps
+    bot, comparados = _com_edicao(monkeypatch, [], []), []
+    por_video = {"trocado": (True, ["a língua do tênis"]), "igual": (True, []), "filmado": (False, ["nem é olhado"])}
+
+    async def gerar(arquivo, nome="", leves=False, **_k):
+        return dict(TEXTOS, feito_por_ia=por_video[os.path.basename(arquivo)[:-4]][0])
+
+    async def comparar(quadros, foto, nome):
+        comparados.append(quadros[0])
+        return {"iguais": ["a sola"], "diferentes": por_video[quadros[0]][1]}
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo: [os.path.basename(arquivo)[:-4]])
+    monkeypatch.setattr(asv.apelacoes, "comparar", comparar)
+    monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"foto")
+    _fila(("filmado", LEGENDA, "archive/filmado.mp4", "2026-10-02 08:00"), ("igual", LEGENDA, "archive/igual.mp4", "2026-10-02 09:00"),
+          ("trocado", LEGENDA, "archive/trocado.mp4", "2026-10-02 11:00"))
+    for _ in range(2):
+        assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = 'trocado'") == (
+        asv.STATUS_OUTRO_PRODUTO, asv.DETALHE_TROCADO)
+    assert consultar("SELECT COUNT(*) FROM shopee_video_enviados WHERE status = 'enviado'") == (2,)
+    assert comparados == ["trocado", "igual"]                                   # o filmado não gasta a IA
+    assert consultar("SELECT COUNT(*), MAX(ok) FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_DE_IA) == (2, None)
+    assert checkup.classificado("shopee_video", asv.PROCESSO_DO_DE_IA)
+    # No que volta dos não postados, ele chega ao Claude como outro produto, com o que a IA viu.
+    async def preparar(_bot, _admin, video, *_resto):
+        video["vistos"].append("a língua do tênis")
+        return asv.DETALHE_TROCADO
+    monkeypatch.setattr(asv, "_preparar_e_enviar", preparar)
+    volta = rodar(asv.refazer_este(None, 1, {"chave": "c1", "passos": {"link": "x"}}, "cru.mp4", "pronto.mp4"))
+    assert volta == (asv.OUTRO_PRODUTO, {"a_ia_viu": "a língua do tênis"})
+
+
 def test_sem_a_resposta_da_ia_o_video_vai_com_o_aviso_para_conferir(monkeypatch):
     bot = _com_edicao(monkeypatch, [], [])
 

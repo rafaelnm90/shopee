@@ -9022,6 +9022,12 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
     # Shopee Vídeo.
     if assistente.bebida_em_espera(textos):
         raise Parada(assistente.MOTIVO_BEBIDA_EM_ESPERA, do_video=True)
+    # O vídeo que o criador fez por IA com um detalhe diferente do anúncio (assistente.detalhe_trocado_pela_ia); o de IA do dia tem a
+    # conferência dele.
+    trocado = "" if video.get("video_ia") or not principal else asyncio.run(assistente.detalhe_trocado_pela_ia(video, textos))
+    if trocado:
+        atualizar(ident, conferencia=json.dumps([*vistos, trocado], ensure_ascii=False))
+        raise Parada(assistente.DETALHE_TROCADO, do_video=True)
 
     # Vídeo claramente feito por IA vai com o Rótulo de IA ligado; na dúvida, desligado.
     # Escolha do Rafael (24/10, P8): DECISOES.md, Shopee Vídeo.
