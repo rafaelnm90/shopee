@@ -13417,15 +13417,16 @@ def posts_em_numeros():
     """
     Cada post do robô, do mais velho ao mais novo, no que pode explicar as visualizações dele: [{"postado_em",
     "segundos" (a duração do vídeo da fonte, pela assinatura da imagem), "leituras" (as visualizações [[momento,
-    número]]), "produto", "valor", "itens" (quantos produtos) e as marcas de cada medição}]. Para o Claude procurar o que
-    dá mais visualizações (vendas.texto_dos_posts_em_numeros, no relatório cifrado).
+    número]]), "produto", "valor", "itens" (quantos produtos), "da_sacolinha" (quais) e as marcas de cada medição}]. Para o Claude
+    procurar o que dá mais visualizações e o que vende (vendas.texto_dos_posts_em_numeros, no relatório cifrado).
     """
     posts = []
     for r in listar("postado"):
         duracao = (r["assinatura"] or "").split(";", 1)[0]
         posts.append({"postado_em": r["postado_em"], "segundos": assistente._numero(duracao) or None,
                       "leituras": r["vistas"] or [], "produto": (r["produtos"] or [""])[0], "valor": r["valor"],
-                      "itens": len(_itens_que_o_post_vende(r)), "fonte": r["fonte"], "video_ia": bool(r["video_ia"]),
+                      "itens": len(_itens_que_o_post_vende(r)), "da_sacolinha": sorted(_itens_que_o_post_vende(r)),
+                      "fonte": r["fonte"], "video_ia": bool(r["video_ia"]),
                       "rotulo": bool(r["rotulo_ia"]),
                       **{campo: r[campo] for campo in ("em_uso", "rosto", "narracao", "abertura", "chamada", "letras",
                                                        "destaques")}})

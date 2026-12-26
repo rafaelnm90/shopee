@@ -2640,9 +2640,18 @@ def test_o_rascunho_guarda_se_a_ia_viu_o_produto_em_uso_e_o_post_entra_na_compar
     assert (do_dia["segundos"], do_dia["itens"], do_dia["rosto"]) == (12.5, 2, robo.assistente.COM_ROSTO)
     import vendas
     linhas = vendas.texto_dos_posts_em_numeros(posts).splitlines()
-    assert linhas[2].startswith("momento;segundos;vistas_1d;vistas_3d;vistas_7d;ultima;valor;itens;")
+    assert linhas[2].startswith("momento;segundos;vistas_1d;vistas_3d;vistas_7d;ultima;vendidos_7d;vendidos_30d;valor;itens;")
     (linha,) = [linha for linha in linhas if linha.startswith("2026-10-23 10:00;")]
-    assert linha.startswith("2026-10-23 10:00;12.5;40;90;;130;3.2;2;") and linha.endswith(";Copo, térmico")
+    assert linha.startswith("2026-10-23 10:00;12.5;40;90;;130;0;0;3.2;2;") and linha.endswith(";Copo, térmico")
+    # Ao lado das visualizações, o que os produtos do post venderam pelos vídeos nos 7 e nos 30 dias depois dele (26/12/2026).
+    def pedido(dia, item, tipo=vendas.ORIGEM_DO_VIDEO, status="COMPLETED"):
+        return {"data": dia, "status": status, "itens": [{"id": item, "tipo": tipo, "qtd": 2}]}
+    pedidos = dict(enumerate([pedido("2026-10-22", "7"), pedido("2026-10-23", "7"), pedido("2026-10-30", "8"), pedido("2026-11-05", "7"),
+                              pedido("2026-11-23", "7"), pedido("2026-10-24", "9"), pedido("2026-10-24", "7", tipo="outro"),
+                              pedido("2026-10-24", "7", status="CANCELLED")]))
+    (com_vendas,) = [linha for linha in vendas.texto_dos_posts_em_numeros(posts, pedidos).splitlines()
+                     if linha.startswith("2026-10-23 10:00;")]
+    assert com_vendas.startswith("2026-10-23 10:00;12.5;40;90;;130;4;6;3.2;2;")
     colunas = linhas[2].split(";")
     assert [linha.split(";")[colunas.index(c)] for c in ("ia", "rotulo_ia")] == ["0", "1"]
     assert len({linha.count(";") for linha in linhas[2:]}) == 1
