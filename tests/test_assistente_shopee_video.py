@@ -1206,8 +1206,9 @@ def test_a_conferencia_e_a_mesma_dos_rascunhos_do_robo(monkeypatch, do_robo, res
     assert anotados == ((1, anotado) if anotado else (0, None))
 
 
-def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_nao_passa_por_ela(monkeypatch, tmp_path):
-    # 26/12/2026: o recusado dos que o Rafael não postou chega ao Claude com o porquê, e ele decide.
+def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_passa_pelo_desempate(monkeypatch, tmp_path):
+    # 26/12/2026: o recusado dos que o Rafael não postou chega ao Claude com o porquê; o que ele diz ser o mesmo só vai se nada nos
+    # quadros diferir da foto do anúncio.
     import postador_shopee_video as ps
     pedidos, frases = [], []
 
@@ -1229,8 +1230,23 @@ def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_nao_pass
     refazer = lambda: rodar(asv.refazer_este(None, 1, video, str(tmp_path / "cru.mp4"), str(tmp_path / "pronto.mp4")))
     assert refazer() == (asv.OUTRO_PRODUTO, {"a_ia_viu": "a alça é outra"}) and pedidos == ["volta_c1"]
     video["passos"].update(confere=True, frase="Achei na Shopee a bolsa que vira mochila")
+    comparacoes, quadros = [{"iguais": ["azul"], "diferentes": []}, {"iguais": ["azul"], "diferentes": ["a alça", "o fecho"]}, {}], [b"q"]
+
+    async def comparar(imagens, foto, nome):
+        assert (imagens, foto) == ([b"q"], b"foto")
+        return comparacoes.pop(0)
+    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo: list(quadros))
+    monkeypatch.setattr(asv.apelacoes, "comparar", comparar)
+    monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"foto")
     assert refazer() == (asv.DE_VOLTA, {"titulo": "Bolsa"}) and pedidos == ["volta_c1"]
     assert frases == ["", "Achei na Shopee a bolsa que vira mochila"]           # a que o Claude escolheu
+    assert refazer() == (asv.OUTRO_PRODUTO, {"a_ia_viu": "a alça; o fecho"})
+    # Sem a resposta da comparação ou sem os quadros, a dúvida da IA continua valendo.
+    assert refazer() == (asv.OUTRO_PRODUTO, {"a_ia_viu": asv.SEM_O_DESEMPATE})
+    quadros.clear()
+    assert refazer() == (asv.OUTRO_PRODUTO, {"a_ia_viu": asv.SEM_O_DESEMPATE}) and pedidos == ["volta_c1"]
+    import checkup
+    assert checkup.classificado("shopee_video", asv.PROCESSO_DO_DESEMPATE)
 
 
 def test_o_logo_por_cima_do_video_so_e_contado_uma_vez_por_video(monkeypatch):

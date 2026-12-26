@@ -13,8 +13,8 @@ refez (o mudanca_*.mp4 do pacote dos editados), cifrado (rotinas.py cifrar): {"m
 "de_novo": [chaves], "e_o_mesmo": [chaves]}. A "frase" é a do começo de quem passa de novo pela edição, no lugar da que a IA escreveria. O
 "de_novo" vale também para o que já foi e ele ainda não postou, quando o Claude vê depois um defeito nele: a
 versão certa vai com uma nota. Com "mais:N", os N seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo. O que a IA
-disse ser de outro produto vai ao caso com os quadros, a foto do anúncio e o que ela viu: quando ela errou, o "e_o_mesmo" o traz de volta,
-menos com os pontos da suspensão, em que a dúvida dela decide.
+disse ser de outro produto vai ao caso com os quadros, a foto do anúncio e o que ela viu: quando ela errou, o "e_o_mesmo" o traz de volta
+se os quadros não mostram nada diferente da foto (assistente._desempate), menos com os pontos da suspensão, em que a dúvida dela decide.
 
 Usado por: bot_mestre (router e tarefa) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
 """
