@@ -3277,7 +3277,7 @@ def separar_passos(texto):
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "ajudante", "vitrine", "destaque",
-                  "grade", "fixar", "perfil", "afiliado", "cliques", "treino"}
+                  "grade", "fixar", "fixados", "perfil", "afiliado", "cliques", "treino"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3492,6 +3492,25 @@ def fixar_no_explorar(d, argumento=""):
         return False, str(e)
 
 
+def fixados_no_explorar(d):
+    """
+    O passo fixados do explorar: abre, só olhando, os fixados do Perfil postados à mão de que o robô ainda não sabe o produto
+    (robo_shopee_video.conhecer_os_fixados) e diz quantos vendem pelos vídeos. No log, só os números.
+    """
+    import robo_shopee_video as robo
+    try:
+        posts = robo.vendidos_dos_posts()
+        fixados, marcas = robo.anotar_os_fixados(d)
+        abertos = robo.conhecer_os_fixados(d, fixados, marcas, posts)
+        vendidos, do_robo = robo._vendidos_dos_fixados(marcas, posts)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    return True, (f"{len(fixados)} fixado(s): {len(do_robo)} do robô, {abertos} aberto(s) agora, "
+                  f"{sum(1 for v in vendidos if v)} com venda pelos vídeos em {robo.DIAS_DAS_VENDAS_DOS_FIXADOS} dias")
+
+
 MAXIMO_DO_PERFIL = 6
 
 
@@ -3655,6 +3674,8 @@ def fazer_passo(d, nome, argumento):
         return grade_no_explorar(d, argumento)
     if nome == "fixar":
         return fixar_no_explorar(d, argumento)
+    if nome == "fixados":
+        return fixados_no_explorar(d)
     if nome == "perfil":
         return perfil_no_explorar(d, argumento)
     if nome == "vitrine":

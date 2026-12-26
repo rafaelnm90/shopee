@@ -12797,10 +12797,17 @@ TENTATIVAS_DO_TIRADO = 3
 # (vendas.vendidos_pelos_videos), somadas pelos produtos de cada post do robô (o do vídeo, o do post e os a mais).
 # Entra o post do robô que mais vendeu e não está fixado, mesmo sem MINIMO_DE_CURTIDAS curtidas, aberto pelo link
 # do post, e sai o fixado que menos vendeu; no empate, as curtidas e as visualizações, como antes (P263 1 e P300 1).
-# O vídeo que viraliza pelas curtidas só entra no lugar de um fixado que vendeu o mesmo que ele ou menos. O vídeo
-# sem o post do robô (postado à mão, ou sem a capa guardada no post) conta como 0 vendido. O post que mais vendeu e
-# se mostra fixado, removido ou em análise sai da conta por ESPERA_DO_JA_VISTO. DECISOES.md, Shopee Vídeo.
+# O vídeo que viraliza pelas curtidas só entra no lugar de um fixado que vendeu o mesmo que ele ou menos. O post que
+# mais vendeu e se mostra fixado, removido ou em análise sai da conta por ESPERA_DO_JA_VISTO. DECISOES.md, Shopee Vídeo.
 DIAS_DAS_VENDAS_DOS_FIXADOS = 7
+# O vídeo postado à mão não tem o post do robô. O que o assistente mandou é achado pela capa (assistente.item_da_capa); o
+# outro, o robô abre uma vez, antes de uma troca, lê o nome no cartão do produto (nome_no_cartao) e o acha nas vendas pelos
+# vídeos dos últimos DIAS_DO_NOME_NAS_VENDAS dias: contando 0, um post do robô com 1 venda tiraria do alto do Perfil o
+# produto que vende toda semana. O nome fica guardado pela capa (CHAVE_DOS_FIXADOS, "produtos"); a que abriu sem nome, por
+# ESPERA_DO_SEM_NOME. Decisão do Claude (25/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
+DIAS_DO_NOME_NAS_VENDAS = 90
+PRODUTOS_GUARDADOS = 30
+ESPERA_DO_SEM_NOME = timedelta(days=7)
 
 
 def _juntar_curtidas(d, xml, curtidas, agora=None):
@@ -13078,17 +13085,121 @@ def vendidos_dos_posts(agora=None):
     return sorted(posts, key=lambda p: p["rascunho"]["postado_em"] or p["rascunho"]["criado_em"] or "", reverse=True)
 
 
-def _vendidos_dos_fixados(marcas, posts):
+def _posts_dos_fixados(marcas, posts):
+    """{lugar do fixado: id do post do robô} pelas capas parecidas (visualizacoes.casar, como nas visualizações da P76)."""
+    procurados = [(p["rascunho"]["id"], p["rascunho"]["marca"]) for p in posts]
+    return {i: ident for ident, i in visualizacoes.casar([(marca, i) for i, marca in enumerate(marcas)], procurados).items()}
+
+
+def _vendidos_dos_fixados(marcas, posts, agora=None):
     """
     (vendidos, ids) dos fixados da grade (marcas: as capas deles, na ordem): as unidades de cada um, pelo post do robô
-    de capa parecida (visualizacoes.casar, como nas visualizações da P76), e os ids dos posts achados entre eles; 0 no
-    fixado sem o post do robô (postado à mão) ou sem a capa (P317 1).
+    de capa parecida ou, no postado à mão, pelo produto do cartão dele (_item_do_fixado), e os ids dos posts achados
+    entre eles; 0 no fixado sem um nem outro, ou sem a capa (P317 1).
     """
-    procurados = [(p["rascunho"]["id"], p["rascunho"]["marca"]) for p in posts]
-    achados = visualizacoes.casar([(marca, i) for i, marca in enumerate(marcas)], procurados)
-    quadro_do_post = {i: ident for ident, i in achados.items()}
+    quadro_do_post = _posts_dos_fixados(marcas, posts)
     do_post = {p["rascunho"]["id"]: p["vendidos"] for p in posts}
-    return [do_post[quadro_do_post[i]] if i in quadro_do_post else 0 for i in range(len(marcas))], set(achados)
+    por_item = None
+    vendidos = []
+    for i, marca in enumerate(marcas):
+        if i in quadro_do_post:
+            vendidos.append(do_post[quadro_do_post[i]])
+            continue
+        item = _item_do_fixado(marca, agora)
+        if item and por_item is None:
+            por_item = _vendidos_por_item(agora)
+        vendidos.append(por_item.get(item, 0) if item else 0)
+    return vendidos, set(quadro_do_post.values())
+
+
+def nome_no_cartao(xml):
+    """
+    O nome do produto no cartão embaixo do vídeo aberto (a barra dos produtos, ps.barra_dos_produtos): o texto mais
+    comprido dentro dele. "" no vídeo sem produto e no de vários, em que a barra só diz "Ver Produtos (N)".
+    """
+    lista = ps.elementos(xml)
+    caixas = [el["caixa"] for el in lista if ps._normal(el["descricao"]).endswith(("video product icon", "product tip panel"))]
+    textos = [el["texto"].strip() for el in lista if el["texto"].strip()
+              and any(ps._dentro(ps._centro(el), caixa) for caixa in caixas)]
+    nome = max(textos, key=len, default="")
+    return "" if len(nome) < LETRAS_DE_UM_NOME or ps._normal(nome).startswith("ver produtos") else nome
+
+
+LETRAS_DE_UM_NOME = 8          # o "-35%" e o preço do cartão não são o nome
+
+
+def _produtos_guardados():
+    """Os nomes já lidos nos cartões dos fixados postados à mão: [{"marca", "nome", "em"}], o mais novo no fim."""
+    return (db.ler_config(CHAVE_DOS_FIXADOS, {}) or {}).get("produtos") or []
+
+
+def _nome_guardado(marca):
+    """O {"marca", "nome", "em"} da capa parecida com a marca, o mais novo; None sem ela."""
+    return next((p for p in reversed(_produtos_guardados()) if _mesma_capa(p.get("marca"), marca)), None)
+
+
+def guardar_o_produto(marca, nome, agora=None):
+    """Guarda o nome do cartão do vídeo da capa (marca), no lugar do que havia dela; nada sem a marca."""
+    if not marca:
+        return
+    novo = {"marca": marca, "nome": nome[:200], "em": _momento(agora)}
+    db.atualizar_config(CHAVE_DOS_FIXADOS, lambda dados: dados.update(
+        produtos=([p for p in dados.get("produtos") or [] if not _mesma_capa(p.get("marca"), marca)] + [novo])[-PRODUTOS_GUARDADOS:]))
+
+
+def _item_do_nome(nome, agora=None):
+    """O produto (itemId) que os vídeos dele venderam com o nome do cartão; "" sem ele."""
+    if not nome:
+        return ""
+    desde = (agora_br(agora) - timedelta(days=DIAS_DO_NOME_NAS_VENDAS)).strftime("%Y-%m-%d")
+    return vendas.item_pelo_nome(db.ler_config("banco_pedidos", {}) or {}, nome, desde)
+
+
+def _item_do_fixado(marca, agora=None):
+    """
+    O produto do fixado postado à mão: o do vídeo que o assistente mandou com essa capa ou, sem ele, o do nome já lido no
+    cartão (conhecer_os_fixados); "" sem nenhum.
+    """
+    if not marca:
+        return ""
+    guardado = _nome_guardado(marca)
+    return assistente.item_da_capa(marca) or (_item_do_nome(guardado["nome"], agora) if guardado else "")
+
+
+def conhecer_os_fixados(d, fixados, marcas, posts, agora=None):
+    """
+    Abre pela capa, uma vez cada, os fixados que não são post do robô e de que ainda não se sabe o produto, lê o nome no
+    cartão e o guarda (guardar_o_produto). Só olha: o único toque é na capa. Devolve quantos abriu; a grade do Perfil
+    volta à tela quando abriu algum.
+    """
+    limite = _momento(agora_br(agora) - ESPERA_DO_SEM_NOME)
+    do_robo, abertos = _posts_dos_fixados(marcas, posts), 0
+    for i, marca in enumerate(marcas):
+        guardado = _nome_guardado(marca) if marca else None
+        if (not marca or i in do_robo or guardado and (guardado["nome"] or guardado["em"] >= limite)
+                or _item_do_fixado(marca, agora)):
+            continue
+        # A cada volta, a grade de novo: o voltar do app pode cair noutra tela.
+        na_grade = _fixados_do_perfil(d) if abertos else fixados
+        if i >= len(na_grade):
+            break
+        ponto = ps._centro(na_grade[i])
+        if ps.proibido_no_ponto(tela(d), *ponto):
+            break
+        d.click(*ponto)
+        pausa(6)
+        xml = _esperar_o_player(d)
+        nome = nome_no_cartao(xml)
+        guardar_o_produto(marca, nome, agora)
+        abertos += 1
+        registro_processos.registrar(REGISTRO, PROCESSO_DOS_FIXADOS, "produto lido" if nome else "produto sem o nome",
+                                     "nas vendas pelos vídeos" if _item_do_nome(nome, agora) else "fora das vendas pelos vídeos",
+                                     ok=None, agora=agora)
+        if not nome:
+            casos_robo.guardar(d, "fixados", "sem o nome", "o cartão do produto do fixado não disse o nome", passo="cartão")
+    if abertos:
+        _fixados_do_perfil(d)
+    return abertos
 
 
 def _vendidos_pela_legenda(legenda, posts):
@@ -13132,15 +13243,24 @@ def _fixar_o_que_mais_vendeu(d, agora):
     if not any(p["vendidos"] for p in posts):
         return ""
     fixados, marcas = anotar_os_fixados(d, agora)
-    vendidos, ids_fixados = _vendidos_dos_fixados(marcas, posts)
     vistos = _vistos_pelas_vendas(agora)
-    de_fora = [p for p in posts if p["vendidos"] and p["rascunho"]["link_post"]
-               and p["rascunho"]["id"] not in ids_fixados | vistos
-               and not interacoes.resultado_de(interacoes.marca_do_post(p["rascunho"]["link_post"]),
-                                               interacoes.TIPO_DO_REMOVIDO)]
-    # No empate, o mais novo (posts vem do mais novo para o mais velho, e o max fica com o primeiro).
-    candidato = max(de_fora, key=lambda p: p["vendidos"], default=None)
-    menos = min(vendidos, default=0) if len(fixados) >= FIXADOS_NO_PERFIL else -1
+
+    def escolher():
+        """(o post que mais vendeu fora dos fixados, as unidades do fixado que menos vendeu, ou -1 com lugar vazio)."""
+        vendidos, ids_fixados = _vendidos_dos_fixados(marcas, posts, agora)
+        # O produto que já está no alto do Perfil, num vídeo dele, não ganha um segundo lugar.
+        no_alto = {_item_do_fixado(marca, agora) for i, marca in enumerate(marcas) if i not in _posts_dos_fixados(marcas, posts)} - {""}
+        de_fora = [p for p in posts if p["vendidos"] and p["rascunho"]["link_post"]
+                   and p["rascunho"]["id"] not in ids_fixados | vistos
+                   and not _itens_que_o_post_vende(p["rascunho"]) & no_alto
+                   and not interacoes.resultado_de(interacoes.marca_do_post(p["rascunho"]["link_post"]),
+                                                   interacoes.TIPO_DO_REMOVIDO)]
+        # No empate, o mais novo (posts vem do mais novo para o mais velho, e o max fica com o primeiro).
+        return (max(de_fora, key=lambda p: p["vendidos"], default=None),
+                min(vendidos, default=0) if len(fixados) >= FIXADOS_NO_PERFIL else -1)
+    candidato, menos = escolher()
+    if candidato and candidato["vendidos"] > menos and conhecer_os_fixados(d, fixados, marcas, posts, agora):
+        candidato, menos = escolher()
     if not candidato or candidato["vendidos"] <= menos:
         de_fora_vendeu = candidato["vendidos"] if candidato else 0
         registro_processos.registrar(REGISTRO, PROCESSO_DO_FIXAR, "pelas vendas: nenhuma troca",
@@ -13175,7 +13295,7 @@ def _fixar_o_que_mais_vendeu(d, agora):
         return ""
     fixados = _fixados_do_perfil(d)
     cheio = len(fixados) >= FIXADOS_NO_PERFIL
-    if cheio and candidato["vendidos"] <= min(_vendidos_dos_fixados(_marcas_dos_fixados(d, fixados), posts)[0]):
+    if cheio and candidato["vendidos"] <= min(_vendidos_dos_fixados(_marcas_dos_fixados(d, fixados), posts, agora)[0]):
         # Os fixados mudaram no meio da leitura (um fixado à mão ocupou o lugar vazio): nenhum sai pelas vendas.
         registro_processos.registrar(REGISTRO, PROCESSO_DO_FIXAR, "pelas vendas: nenhuma troca",
                                      "os fixados mudaram no meio da leitura", ok=None, agora=agora)
@@ -13248,9 +13368,13 @@ def fixar_o_escolhido(d, lugar, porque="vendas", agora=None):
     ponto = ps._centro(quadro)
     if ps.proibido_no_ponto(tela(d), *ponto):
         raise Parada(ps.RECUSA)
+    marca = visualizacoes.marca_da_capa(d.screenshot(), quadro["caixa"])
     d.click(*ponto)
     pausa(6)
-    legenda = interacoes.video_do_feed(_esperar_o_player(d))["legenda"]
+    xml = _esperar_o_player(d)
+    legenda, do_cartao = interacoes.video_do_feed(xml)["legenda"], nome_no_cartao(xml)
+    if do_cartao:
+        guardar_o_produto(marca, do_cartao, agora)
     if interacoes.estado_do_fixar(_abrir_a_folha(d)) != "fixar":
         raise Parada(MOTIVO_DO_FIXAR + "a folha do vídeo escolhido não mostrou o Fixar")
     link = _copiar_link_da_folha(d)
@@ -13386,7 +13510,7 @@ def _fixar_no_perfil(d, candidato, agora, no_lugar_vazio=False):
         registro_processos.registrar(REGISTRO, PROCESSO_DO_FIXAR, "pulado", "o coração do vídeo com menos curtidas",
                                      ok=None, agora=agora)
         return ""
-    legenda = video["legenda"]
+    legenda, do_cartao = video["legenda"], nome_no_cartao(xml)
     # O comentário no já fixado é do vídeo que viraliza (21/11/2026); o do lugar vazio não chegou lá.
     comentar = not no_lugar_vazio
     antes = "no lugar vazio; " if no_lugar_vazio else ""
@@ -13417,8 +13541,12 @@ def _fixar_no_perfil(d, candidato, agora, no_lugar_vazio=False):
     # O vídeo que viraliza só entra no lugar de um fixado que vendeu o mesmo que ele ou menos (P317 1).
     posts = vendidos_dos_posts(agora) if cheio else []
     if any(p["vendidos"] for p in posts):
-        do_video = _vendidos_pela_legenda(legenda, posts)
-        menos = min(_vendidos_dos_fixados(_marcas_dos_fixados(d, fixados), posts)[0], default=0)
+        do_video = _vendidos_pela_legenda(legenda, posts) or _vendidos_por_item(agora).get(_item_do_nome(do_cartao, agora), 0)
+        marcas = _marcas_dos_fixados(d, fixados)
+        if do_video >= min(_vendidos_dos_fixados(marcas, posts, agora)[0], default=0) and conhecer_os_fixados(
+                d, fixados, marcas, posts, agora):
+            fixados = _fixados_do_perfil(d)
+        menos = min(_vendidos_dos_fixados(marcas, posts, agora)[0], default=0)
         if do_video < menos:
             _anotar_visto(candidato["video"], agora)
             registro_processos.registrar(REGISTRO, PROCESSO_DO_FIXAR, "pulado",
@@ -13865,7 +13993,7 @@ def _desfixar_o_que_esfriou(d, fixados, agora, curtidas=None, posts=None):
     no lugar vazio sem vídeo curtido para ele (P299 1).
     """
     marcas = _marcas_dos_fixados(d, fixados)
-    vendidos = _vendidos_dos_fixados(marcas, posts)[0] if posts else None
+    vendidos = _vendidos_dos_fixados(marcas, posts, agora)[0] if posts else None
     alvo, ritmo, porque = _o_que_esfriou(fixados, marcas, agora, curtidas, vendidos)
     if not alvo:
         raise Parada(MOTIVO_DO_FIXAR + "sem as visualizações dos fixados na grade")

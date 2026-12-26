@@ -199,11 +199,13 @@ def test_o_promover_nunca_e_tocado():
     assert not ps.proibido_no_ponto(folha, *it.texto_exato(folha, "Fixar"))
 
 
-def _player(legenda, curtidas, curtido=False):
+def _player(legenda, curtidas, curtido=False, cartao=()):
     """
     O vídeo do Rafael aberto pela curtida, como no Motorola (20/11/2026): o número dentro do coração e o
-    Promover embaixo do compartilhar.
+    Promover embaixo do compartilhar. cartao: os textos do cartão do produto (o desconto, o nome); sem eles, sem produto.
     """
+    do_cartao = [_el(desc="click video product icon", classe="ViewGroup", caixa=(35, 1933, 817, 2009), clicavel=True)] if cartao else []
+    do_cartao += [_el(texto, caixa=(60 + 90 * i, 1945, 140 + 90 * i, 1995)) for i, texto in enumerate(cartao)]
     return _xml(_el(ident="rn_vod_player_view_with_text", classe="FrameLayout", caixa=(0, 0, 1080, 2263)),
                 _el(desc="click top right create icon", classe="ViewGroup", caixa=(980, 136, 1043, 199), clicavel=True),
                 _el(desc="click other profile avatar icon", classe="ViewGroup", caixa=(944, 1375, 1059, 1491),
@@ -219,7 +221,7 @@ def _player(legenda, curtidas, curtido=False):
                 _el(desc="video caption user", classe="ViewGroup", caixa=(35, 2091, 468, 2148), clicavel=True),
                 _el("@loja", caixa=(35, 2091, 468, 2148)),
                 _el(desc="video caption content", classe="ViewGroup", caixa=(35, 2171, 817, 2221), clicavel=True),
-                _el(legenda, caixa=(35, 2171, 817, 2221)), *BARRA)
+                _el(legenda, caixa=(35, 2171, 817, 2221)), *do_cartao, *BARRA)
 
 
 def test_curtidas_do_video_le_o_numero_dentro_do_coracao():
@@ -244,12 +246,13 @@ class CelularDasCurtidas:
     fixado até o app carregar o Perfil ("perfil"; Motorola, 25/11/2026, às 08:03) ou até um Desfixar ("desfixar").
     sem_legenda: de onde ("lista", as Notificações, ou "perfil", a grade) o vídeo aberto mostra o player sem a legenda.
     capas: o print da grade mostra a capa de cada vídeo (sem elas, as capas não carregaram, e o robô não tem a marca
-    delas).
+    delas). cartoes: {vídeo: os textos do cartão do produto dele}.
     """
 
     def __init__(self, curtidas, fixados=("T1", "T2", "T3"), no_coracao=None, some_depois=None, limite=3,
-                 rotulos=DO_RAFAEL, folha_atrasada=None, sem_legenda=(), capas=False):
+                 rotulos=DO_RAFAEL, folha_atrasada=None, sem_legenda=(), capas=False, cartoes=None):
         self.curtidas, self.fixados, self.rotulos = list(curtidas), list(fixados), rotulos
+        self.cartoes = cartoes or {}
         self.no_coracao = no_coracao or {}
         self.some_depois, self.limite = some_depois, limite
         self.folha_atrasada, self.perfil_visto, self.desfixou = folha_atrasada, False, False
@@ -281,7 +284,7 @@ class CelularDasCurtidas:
             return _notificacoes(*[(t, h, d) for t, h, _v, d in self._visiveis()])
         if self.atual == "player":
             legenda = "" if self.de_onde in self.sem_legenda else f"Legenda do {self.aberto}"
-            return _player(legenda, self.no_coracao.get(self.aberto, 57))
+            return _player(legenda, self.no_coracao.get(self.aberto, 57), cartao=self.cartoes.get(self.aberto, ()))
         if self.atual == "folha":
             fixado = self.aberto in self.fixados
             if fixado and self.de_onde == "lista" and (
@@ -1184,7 +1187,7 @@ def test_vendidos_dos_posts_somam_o_produto_do_video_o_do_post_e_os_a_mais():
 
 def test_o_post_que_mais_vendeu_entra_no_lugar_do_fixado_que_menos_vendeu(avisos, comentarios, monkeypatch):
     # P317 1: entra o vídeo que mais vendeu nos últimos 7 dias, mesmo sem 10 curtidas, aberto pelo link do post, e sai
-    # o fixado que menos vendeu. O T2 foi postado à mão: sem o post do robô, conta como 0 vendido.
+    # o fixado que menos vendeu. O T2 foi postado à mão e não tem produto: conta como 0 vendido.
     abertos = _abrir_pelo_link(monkeypatch)
     monkeypatch.setitem(VISTAS, "V", "900")
     for video, itens in (("T1", ["11"]), ("T3", ["13"]), ("V", ["20", "21"])):
@@ -1195,8 +1198,9 @@ def test_o_post_que_mais_vendeu_entra_no_lugar_do_fixado_que_menos_vendeu(avisos
     assert robo.fixar_o_que_viraliza(app, AGORA) == ("fixar no perfil: troquei o fixado que menos vendeu pelo vídeo "
                                                      "que mais vendeu; comentei nele")
     assert app.fixados == ["V", "T1", "T3"]
-    # Antes do Desafixar, o V foi conferido nos 3 fixados da grade; ele abre pelo link, antes e depois do Desafixar.
-    assert app.abertos == ["T1", "T2", "T3", "T2"]
+    # O T2, postado à mão, é aberto uma vez para o robô saber o que ele vende. Antes do Desafixar, o V foi conferido nos 3 fixados
+    # da grade; ele abre pelo link, antes e depois do Desafixar.
+    assert app.abertos == ["T2", "T1", "T2", "T3", "T2"]
     assert abertos == ["https://s.shopee.com.br/V"] * 2
     assert avisos == ["📌 Robô da Shopee Vídeo: fixei no seu Perfil o vídeo que mais vendeu nos últimos 7 dias "
                       "(4 unidades vendidas pelos seus vídeos).\n\n📌 Fixado agora: https://s.shopee.com.br/V\n📤 "
@@ -1210,6 +1214,97 @@ def test_o_post_que_mais_vendeu_entra_no_lugar_do_fixado_que_menos_vendeu(avisos
     assert robo.fixar_o_que_viraliza(app, AGORA + timedelta(hours=3)) == ""
     assert _registro()[-2] == ("pelas vendas: nenhuma troca",
                                "o que mais vendeu fora dos fixados com 0; o fixado que menos vendeu com 1")
+
+
+def _vendas_com_nome(unidades):
+    """O relatório com os produtos vendidos pelos vídeos ontem: {itemId: (nome, unidades)}."""
+    dia = (AGORA - timedelta(days=1)).strftime("%Y-%m-%d")
+    robo.db.salvar_config("banco_pedidos", {f"n{item}": {"data": dia, "status": "COMPLETED", "itens": [
+        {"id": item, "nome": nome, "qtd": qtd, "tipo": vendas.ORIGEM_DO_VIDEO}]} for item, (nome, qtd) in unidades.items()})
+
+
+CHINELO = "Chinelo Nuvem Slide Ortopédico Masculino e Feminino Antiderrapante Banho"
+CAPACETE = "Capacete Fechado Moto Viseira Fumê Preto Fosco"
+
+
+def test_o_fixado_postado_a_mao_conta_as_vendas_do_produto_do_cartao(avisos, comentarios, monkeypatch):
+    # 25/12/2026: os três fixados do Rafael foram postados à mão e contavam 0. Na volta do robô, um post dele com 2 vendas tiraria do
+    # alto do Perfil o chinelo que vende toda semana.
+    abertos = _abrir_pelo_link(monkeypatch)
+    monkeypatch.setitem(VISTAS, "V", "900")
+    _post("V", ["20"])
+    _vendas_com_nome({"900": (CHINELO, 5), "901": (CAPACETE, 3), "902": ("Placa de Pix em Acrílico", 4),
+                      "20": ("Teclado", 2)})
+    app = CelularDasCurtidas([TOPO], capas=True, cartoes={
+        "T1": ("-35%", CHINELO[:40] + "…"), "T2": (CAPACETE,), "T3": ("Placa de Pix em Acrílico 🔥",)})
+    _leitura(app)
+    assert robo.fixar_o_que_viraliza(app, AGORA) == "" and app.fixados == ["T1", "T2", "T3"] and avisos == abertos == []
+    assert app.abertos == ["T1", "T2", "T3"]
+    assert _registro()[0] == ("pelas vendas: nenhuma troca", "o que mais vendeu fora dos fixados com 2; o fixado que menos vendeu com 3")
+    # Na leitura seguinte, ele já sabe o que cada um vende: nada abre. Com o capacete vendendo menos que o post, é ele que sai.
+    _vendas_com_nome({"900": (CHINELO, 5), "901": (CAPACETE, 1), "902": ("Placa de Pix em Acrílico", 4),
+                      "20": ("Teclado", 2)})
+    robo.contar_leitura(AGORA + timedelta(hours=3))
+    assert "o fixado que menos vendeu" in robo.fixar_o_que_viraliza(app, AGORA + timedelta(hours=3))
+    assert app.fixados == ["V", "T1", "T3"] and app.abertos == ["T1", "T2", "T3"] * 2 + ["T2"]
+
+
+def test_o_produto_que_ja_esta_no_alto_do_perfil_nao_ganha_um_segundo_lugar(avisos, monkeypatch):
+    # O post do robô com o mesmo chinelo do vídeo fixado à mão: o lugar dele já é dele.
+    _abrir_pelo_link(monkeypatch)
+    _post("V", ["900"])
+    _vendas_com_nome({"900": (CHINELO, 5)})
+    app = CelularDasCurtidas([TOPO], capas=True, cartoes={"T1": (CHINELO,)})
+    _leitura(app)
+    assert robo.fixar_o_que_viraliza(app, AGORA) == "" and app.fixados == ["T1", "T2", "T3"] and avisos == []
+
+
+def test_o_fixado_que_o_assistente_mandou_e_achado_pela_capa_sem_abrir(monkeypatch):
+    # O cartão dele diz o nome curto que a IA escreveu, e não o do anúncio: o produto vem do envio.
+    app = CelularDasCurtidas([TOPO], capas=True, cartoes={"T1": ("Chinelo Macio Nuvem 🩴",), "T2": (CHINELO,), "T3": (CHINELO,)})
+    app.atual = "perfil"
+    fixados, marcas = robo.anotar_os_fixados(app, AGORA)
+    with robo.db.conexao() as con:
+        robo.assistente._criar_tabela(con)
+        con.executemany("INSERT INTO shopee_video_enviados (id_unico, enviado_em, status, item, capa, amigo) "
+                        "VALUES (?, ?, 'enviado', ?, ?, ?)",
+                        [("a", "2026-11-20 10:00:00", "900", marcas[0], ""), ("b", "2026-11-21 10:00:00", "901", marcas[1], "um amigo")])
+    _vendas_com_nome({"900": (CHINELO, 5)})
+    assert robo._vendidos_dos_fixados(marcas, [], AGORA)[0] == [5, 0, 0]
+    # O vídeo mandado a um amigo não é dele: esse e o outro é que são abertos.
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: setattr(d, "atual", "perfil"))
+    assert robo.conhecer_os_fixados(app, fixados, marcas, [], AGORA) == 2 and app.abertos == ["T2", "T3"]
+    assert robo._vendidos_dos_fixados(marcas, [], AGORA)[0] == [5, 5, 5]
+
+
+def test_o_passo_fixados_do_explorar_so_diz_numeros(monkeypatch):
+    app = CelularDasCurtidas([TOPO], capas=True, cartoes={"T1": (CHINELO,), "T2": (CAPACETE,)})
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: setattr(d, "atual", "perfil"))
+    monkeypatch.setattr(robo.casos_robo, "guardar", lambda *a, **k: None)
+    hoje = robo.agora_br().strftime("%Y-%m-%d")
+    robo.db.salvar_config("banco_pedidos", {"1": {"data": hoje, "status": "COMPLETED", "itens": [
+        {"id": "900", "nome": CHINELO, "qtd": 5, "tipo": vendas.ORIGEM_DO_VIDEO}]}})
+    assert robo.ps.separar_passos("fixados") == [("fixados", "")]
+    assert robo.ps.fazer_passo(app, "fixados", "") == (
+        True, "3 fixado(s): 0 do robô, 3 aberto(s) agora, 1 com venda pelos vídeos em 7 dias")
+    assert robo.ps.fazer_passo(app, "fixados", "") == (
+        True, "3 fixado(s): 0 do robô, 0 aberto(s) agora, 1 com venda pelos vídeos em 7 dias")
+
+
+def test_o_cartao_sem_o_nome_do_produto_guarda_a_tela_e_espera(monkeypatch):
+    casos = []
+    monkeypatch.setattr(robo.casos_robo, "guardar", lambda *a, **k: casos.append(a[1:3]))
+    app = CelularDasCurtidas([TOPO], capas=True, cartoes={"T1": ("Ver Produtos (3)",), "T2": (CHINELO,)})
+    app.atual = "perfil"
+
+    def conhecer(agora):
+        fixados, marcas = robo.anotar_os_fixados(app, agora)
+        return robo.conhecer_os_fixados(app, fixados, marcas, [], agora)
+    monkeypatch.setattr(robo, "ir_ao_perfil", lambda d: setattr(d, "atual", "perfil"))
+    assert conhecer(AGORA) == 3 and casos == [("fixados", "sem o nome")] * 2 and app.atual == "perfil"
+    assert conhecer(AGORA + timedelta(days=1)) == 0 and conhecer(AGORA + timedelta(days=8)) == 2
+    assert robo.nome_no_cartao(_player("x", 1, cartao=("-35%", CHINELO))) == CHINELO
+    assert robo.nome_no_cartao(_player("x", 1)) == robo.nome_no_cartao(_player("x", 1, cartao=("Ver Produtos (3)",))) == ""
 
 
 def test_lugar_vazio_recebe_primeiro_o_post_que_mais_vendeu(avisos, comentarios, monkeypatch):

@@ -511,6 +511,31 @@ def test_vendidos_pelos_videos_contam_so_a_shopee_video_sem_os_cancelados():
     assert vendas.vendidos_pelos_videos({}, "2026-11-21") == {}
 
 
+def test_o_produto_e_achado_pelo_nome_do_cartao_do_video():
+    # 25/12/2026: do vídeo que o Rafael postou à mão, o robô só tem o nome no cartão do produto, que o app pode cortar.
+    video, redes = vendas.ORIGEM_DO_VIDEO, "Social Medias"
+
+    def pedido(item, nome, qtd=1, tipo=video, data="2026-12-20"):
+        return {"data": data, "status": "COMPLETED", "itens": [{"id": item, "nome": nome, "qtd": qtd, "tipo": tipo}]}
+    pedidos = {
+        "1": pedido("10", "Placa Pix Acrílico Personalizada Para Balcão Loja E Comércio", 2),
+        "2": pedido("11", "Placa Pix Acrílico Personalizada Para Mesa Restaurante", 9),
+        "3": pedido("12", "Chinelo Nuvem Slide Ortopédico", 3),
+        "4": pedido("13", "Chinelo Nuvem Slide Ortopédico", 7, tipo=redes),
+        "5": pedido("14", "Boné Liso Aba Curva", data="2026-09-01"),
+    }
+
+    def achar(nome):
+        return vendas.item_pelo_nome(pedidos, nome, "2026-10-01")
+    assert achar("placa pix acrilico personalizada para balcão loja e comércio 🔥") == "10"
+    # Cortado antes da diferença, os dois servem: fica o que mais vendeu. Cortado depois dela, o certo.
+    assert achar("Placa Pix Acrílico Personalizada Para…") == "11" and achar("Placa Pix Acrílico Personalizada Para Bal…") == "10"
+    # Escrito um pouco diferente, com quase todas as palavras; e só o que os vídeos venderam desde o dia pedido.
+    assert achar("Placa Pix Acrílico Personalizada Balcão Loja E Comércio") == "10"
+    assert achar("Chinelo Nuvem Slide Ortopédico") == "12" and achar("Boné Liso Aba Curva") == ""
+    assert achar("Chinelo Slide") == achar("Placa") == achar("") == achar("🔥") == ""
+
+
 def test_pedido_sem_o_preco_volta_na_varredura_da_madrugada(bm, monkeypatch):
     agora = datetime.now(fuso_horario)
 
