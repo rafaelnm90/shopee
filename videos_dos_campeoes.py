@@ -796,19 +796,40 @@ async def olhada(client, agora=None):
     return await comercial_da_foto.do_dia(agora) or da_epoca or dos_campeoes
 
 
+# O deploy reinicia o motor_userbot no meio de uma tarefa do dia: em 26/12/2026, às 3h08, a busca dos campeões parou na metade e só
+# voltaria no dia seguinte. A que começou e não acabou volta na olhada seguinte, até VEZES_NO_DIA vezes; a que cai com um erro, não.
+VEZES_NO_DIA = 3
+
+
+def vez_do_dia(estado, dia, qual=""):
+    """
+    O que anotar antes de uma tarefa do dia começar ({"dia", "vezes" e "acabada"}, com o final do nome dela, qual), ou None quando ela já
+    acabou hoje ou um reinício já a cortou VEZES_NO_DIA vezes. Quem chama anota acabada=dia no fim; sem essa anotação no estado, acabou.
+    """
+    vezes = 0
+    if estado.get("dia" + qual) == dia:
+        vezes = estado.get("vezes" + qual) or 1
+        if estado.get("acabada" + qual, dia) == dia or vezes >= VEZES_NO_DIA:
+            return None
+    return {"dia" + qual: dia, "vezes" + qual: vezes + 1, "acabada" + qual: ""}
+
+
 async def _a_busca_do_dia(client, agora):
     """A busca dos campeões (procurar), se a de hoje ainda não rodou do jeito de agora. True quando rodou."""
     dia, estado = agora.strftime("%Y-%m-%d"), ler()
     do_jeito_de_agora = estado.get("conferencia") == CONFERENCIA
-    if do_jeito_de_agora and estado.get("dia") == dia:
+    estado.setdefault("acabada", (estado.get("feita_em") or "")[:10])       # o dado guardado antes de o fim da busca ser anotado
+    comeco = vez_do_dia(estado if do_jeito_de_agora else {}, dia)
+    if not comeco:
         return False
-    # Anotado antes: a busca que cai no meio não recomeça a cada olhada. Com a conferência nova, os olhados de antes voltam.
-    _guardar(dia=dia, conferencia=CONFERENCIA, **({} if do_jeito_de_agora else {"vistos": [], "buscas": {}}))
+    # Com a conferência nova, os olhados de antes voltam.
+    _guardar(**comeco, conferencia=CONFERENCIA, **({} if do_jeito_de_agora else {"vistos": [], "buscas": {}}))
     try:
         await procurar(client, agora)
     except Exception as erro:
         registro_processos.registrar("espiao", PROCESSO_DA_BUSCA, "não terminou", type(erro).__name__, ok=False)
         logger.warning(f"⚠️ [Campeões] A busca não terminou: {type(erro).__name__}")
+    _guardar(acabada=dia)
     return True
 
 

@@ -348,7 +348,8 @@ def _descida(xml):
     if aula_na_pagina(xml) or em_tela_cheia(xml):
         return False
     do_1o_site = any(no["id"] in (ID_DOS_DADOS, ID_DO_TEXTO, ID_DA_LISTA) for no in nos)
-    do_2o_site = bool(_na_barra_de_baixo(nos)) and not _rotulado(nos, VOLTAR) and any(_texto(no) for no in nos if no["classe"] == "TextView")
+    com_texto = any(_texto(no) for no in nos if no["classe"] == "TextView")
+    do_2o_site = bool(_na_barra_de_baixo(nos)) and not _rotulado(nos, VOLTAR) and com_texto
     return do_1o_site or do_2o_site
 
 
@@ -684,23 +685,50 @@ def andar(d, numero, entrada, pausa, duracoes=None):
 
 # --- A lista das aulas no mapa ---
 MESMA_DURACAO = 3           # s, entre o mesmo vídeo em dois produtos
+# O vídeo longo que se repete pode vir com outro nome (em 26/12/2026, o de 1h50 do 1º produto estava em mais dois): com VIDEO_LONGO s ou
+# mais, a mesma duração, até MESMA_DURACAO_DO_LONGO s, já diz que é o mesmo. O curto precisa do nome também.
+VIDEO_LONGO = 20 * 60
+MESMA_DURACAO_DO_LONGO = 1
+
+
+def _nome_do_video(aula):
+    """O nome para comparar com o de outro produto, sem a numeração e a pontuação; o que é só a numeração ("Aula 1") fica inteiro."""
+    return nova._nome_para_comparar(aula.get("nome")) or nova._normal(aula.get("nome"))
 
 
 def _repetida(aula, de_antes):
-    """O mesmo bônus já está na lista de um curso guardado de antes: o nome igual e a duração também?"""
-    return any(nova._normal(aula["nome"]) == nova._normal(outra.get("nome")) and aula.get("tipo") == outra.get("tipo")
-               and abs((aula.get("segundos") or 0) - (outra.get("segundos") or 0)) <= MESMA_DURACAO for outra in de_antes)
+    """
+    O mesmo vídeo já está na lista de um curso guardado de antes: o nome igual e a duração também ou, no longo, só a duração. O documento e
+    o texto nunca: custam um minuto e podem ser outros.
+    """
+    if aula.get("tipo") != VIDEO:
+        return False
+    nome, segundos = _nome_do_video(aula), aula.get("segundos") or 0
+    for outra in de_antes:
+        if outra.get("tipo") != VIDEO:
+            continue
+        diferenca = abs(segundos - (outra.get("segundos") or 0))
+        if segundos >= VIDEO_LONGO and diferenca <= MESMA_DURACAO_DO_LONGO:
+            return True
+        if diferenca <= MESMA_DURACAO and nome == _nome_do_video(outra):
+            return True
+    return False
+
+
+def _com_as_de_fora(numero, lista, mapa):
+    """A lista com a marca FORA só nos vídeos que um curso guardado de antes já tem."""
+    de_antes = [aula for outro in ORDEM if outro < numero for aula in cursos_robo.lista_do_curso(outro, mapa) if not aula.get(FORA)]
+    sem_a_marca = [{chave: valor for chave, valor in aula.items() if chave != FORA} for aula in lista]
+    return [dict(aula, **({FORA: True} if _repetida(aula, de_antes) else {})) for aula in sem_a_marca]
 
 
 def guardar_a_lista(numero, lista, agora=None):
     """
-    A lista das aulas do curso no mapa, com as marcas das de antes (gravada, vista) pelo módulo e pelo nome. A que repete a de um curso
-    guardado de antes (o mesmo bônus em dois produtos) fica de fora da gravação. Devolve quantas ficaram de fora.
+    A lista das aulas do curso no mapa, com as marcas das de antes (gravada, vista) pelo módulo e pelo nome. O vídeo que repete o de um
+    curso guardado de antes (o mesmo bônus em dois produtos) fica de fora da gravação. Devolve quantos ficaram de fora.
     """
     momento = cursos_robo._texto(cursos_robo._agora(agora))
-    mapa = cursos_robo.mapa_das_aulas()
-    de_antes = [aula for outro in ORDEM if outro < numero for aula in cursos_robo.lista_do_curso(outro, mapa) if not aula.get(FORA)]
-    lista = [dict(aula, **({FORA: True} if _repetida(aula, de_antes) else {})) for aula in lista]
+    lista = _com_as_de_fora(numero, lista, cursos_robo.mapa_das_aulas())
 
     def mudar(dados):
         marcas = {(nova._normal(aula.get("modulo")), nova._normal(aula.get("nome"))): aula for aula in dados.get("lista") or []}
@@ -711,6 +739,33 @@ def guardar_a_lista(numero, lista, agora=None):
         dados.pop("lista_sem_bater", None)
     cursos_robo._mudar_o_curso(numero, mudar)
     return sum(1 for aula in lista if aula.get(FORA))
+
+
+def remarcar_as_de_fora():
+    """
+    A marca dos vídeos repetidos refeita nas listas guardadas, do 1º curso ao último (a vez chama no começo): a lista de um curso de antes
+    lida depois da deste muda o que se repete. [(curso, quantos estavam de fora, quantos ficaram)] dos que mudaram.
+    """
+    mudaram = []
+    for numero in ORDEM:
+        mapa = cursos_robo.mapa_das_aulas()
+        lista = cursos_robo.lista_do_curso(numero, mapa)
+        marcas = [bool(aula.get(FORA)) for aula in _com_as_de_fora(numero, lista, mapa)]
+        antes = [bool(aula.get(FORA)) for aula in lista]
+        if marcas == antes:
+            continue
+
+        def mudar(dados):
+            guardada = dados.get("lista") or []
+            if len(guardada) != len(marcas):
+                return
+            for aula, de_fora in zip(guardada, marcas):
+                aula.pop(FORA, None)
+                if de_fora:
+                    aula[FORA] = True
+        cursos_robo._mudar_o_curso(numero, mudar)
+        mudaram.append((numero, sum(antes), sum(marcas)))
+    return mudaram
 
 
 def descrever_a_lista(numero, lista, fora):

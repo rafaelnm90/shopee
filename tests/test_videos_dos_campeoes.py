@@ -582,6 +582,40 @@ def test_a_busca_roda_uma_vez_por_dia_e_a_que_cai_espera_o_dia_seguinte(monkeypa
     assert not rodar(campeoes.olhada(None, AGORA + timedelta(days=2)))
 
 
+def test_a_busca_cortada_por_um_reinicio_volta_no_mesmo_dia(monkeypatch):
+    """Em 26/12/2026, o deploy das 3h08 cortou a busca do dia, e ela só voltaria no dia seguinte."""
+    vezes, corta = [], [True] * 9
+
+    async def procura(_client, agora):
+        vezes.append(agora)
+        if corta.pop(0):
+            raise asyncio.CancelledError          # como o systemd parando o robô: nem o erro fica anotado
+        campeoes._guardar(feita_em=agora.strftime(campeoes.FORMATO), contas={"guardados": 0})
+    monkeypatch.setattr(campeoes, "procurar", procura)
+    for vez in range(campeoes.VEZES_NO_DIA):
+        with pytest.raises(asyncio.CancelledError):
+            rodar(campeoes.olhada(None, AGORA + timedelta(minutes=30 * vez)))
+    # Cortada tantas vezes, ela espera o dia seguinte, em que volta a contar do começo.
+    assert not rodar(campeoes.olhada(None, AGORA + timedelta(hours=3))) and len(vezes) == campeoes.VEZES_NO_DIA
+    corta[:] = [True, False]
+    amanha = AGORA + timedelta(days=1)
+    with pytest.raises(asyncio.CancelledError):
+        rodar(campeoes.olhada(None, amanha))
+    assert rodar(campeoes.olhada(None, amanha + timedelta(minutes=30))) and not rodar(campeoes.olhada(None, amanha + timedelta(hours=1)))
+    assert len(vezes) == campeoes.VEZES_NO_DIA + 2
+
+
+def test_a_busca_de_antes_da_anotacao_do_fim_vale_pela_hora_em_que_acabou(monkeypatch):
+    async def procura(_client, agora):
+        campeoes._guardar(feita_em=agora.strftime(campeoes.FORMATO))
+    monkeypatch.setattr(campeoes, "procurar", procura)
+    de_hoje = {"dia": "2026-12-23", "conferencia": campeoes.CONFERENCIA}
+    db.salvar_config(campeoes.CHAVE, dict(de_hoje, feita_em="2026-12-23 03:09:00"))
+    assert not rodar(campeoes.olhada(None, AGORA))
+    db.salvar_config(campeoes.CHAVE, dict(de_hoje, feita_em="2026-12-22 03:09:00"))        # a de hoje não acabou
+    assert rodar(campeoes.olhada(None, AGORA)) and not rodar(campeoes.olhada(None, AGORA + timedelta(hours=1)))
+
+
 def test_o_painel_e_o_pacote_do_claude_mostram_os_campeoes(monkeypatch):
     assert campeoes.para_o_claude() == ""
     rodar(campeoes.procurar(_Conta(_Post(1)), datetime.now(campeoes.fuso_horario)))
