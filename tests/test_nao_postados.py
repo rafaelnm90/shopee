@@ -482,6 +482,29 @@ def test_o_claude_pede_mais_no_mesmo_pedido(base, grupos, monkeypatch):
     assert casos[1] == ["22", "44"]
 
 
+def test_o_que_ja_foi_com_um_defeito_volta_com_a_versao_certa(base, grupos, monkeypatch):
+    # 26/12/2026: dois vídeos narrados chegaram a ele com a 2ª linha da legenda embaixo do cartão do produto, e o Claude só viu depois.
+    monkeypatch.setattr(tela, "_guardar_o_caso", lambda _atual: np.mudar_o_pedido(caso=True))
+    for item in ("11", "44", "22"):
+        asv.registrar(_do_clone(item), "enviado", agora=AGORA - timedelta(days=15), item=item)
+    np.pedir(tela.os_mandados(AGORA), quantos=2, segurar=True, agora=AGORA)
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: np.pedido().get("caso"))
+    chaves = [video["chave"] for video in np.na_lista(np.BAIXADO)]
+    assert tela.do_claude({"mandar": chaves}) == (2, 0, 0)
+    for _ in chaves:
+        rodar(tela.tarefa(AGORA))
+    assert [video["chave"] for video in np.na_lista(np.MANDADO)] == chaves and len(base.bot.videos) == 2
+    # O que ele já postou não volta; o outro passa de novo pela edição e vai com a nota.
+    asv.marcar_postado(chaves[1], AGORA)
+    tela.do_claude({"de_novo": [*chaves, "outra"]})
+    assert [video["chave"] for video in np.na_lista(np.NOS_GRUPOS)] == [chaves[0]] and not np.pedido()["caso"]
+    _com_os_grupos(Conta([]), grupos.conta, ate=lambda: np.pedido()["caso"])
+    nota = "É a versão certa: na das 6h19, a legenda ficava embaixo do cartão."
+    assert tela.do_claude({"mandar": [chaves[0]], "textos": {chaves[0]: {"nota": nota}}}) == (1, 0, 1)
+    rodar(tela.tarefa(AGORA))
+    assert len(base.bot.videos) == 3 and f"<b>Nota do Claude:</b> {nota}" in base.bot.textos[-1][0]
+
+
 def test_o_que_a_ia_disse_ser_de_outro_produto_chega_ao_claude_para_conferir(base, grupos, monkeypatch, tmp_path):
     # 26/12/2026: ela recusou 6 de 9 vídeos que ele já tinha recebido, e não havia como saber se estava certa.
     pastas, pedidos = [], []

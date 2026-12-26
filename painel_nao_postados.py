@@ -9,8 +9,9 @@ pouco, dois vídeos do mesmo produto, o que já está no Perfil) e o envio, um p
 O Claude também abre um pedido (avisar.yml, acao=nao-postados: painel_nao_postados.py claude levantar) que fica seguro até ele olhar cada
 vídeo: as folhas e os textos vão num caso (casos_robo), e ele devolve o que vai, o que fica de lado, o texto que mudou e o vídeo que ele
 refez (o mudanca_*.mp4 do pacote dos editados), cifrado (rotinas.py cifrar): {"mandar": [chaves] ou "todos", "de_lado": {chave: porquê},
-"textos": {chave: {"titulo", "comentario", "nome", "narrado", "feito_por_ia"}}, "refeitos": {chave: arquivo}, "de_novo": [chaves],
-"e_o_mesmo": [chaves]}. Com "mais:N", os N seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo. O que a IA
+"textos": {chave: {"titulo", "comentario", "nome", "narrado", "feito_por_ia", "nota"}}, "refeitos": {chave: arquivo}, "de_novo": [chaves],
+"e_o_mesmo": [chaves]}. O "de_novo" vale também para o que já foi e ele ainda não postou, quando o Claude vê depois um defeito nele: a
+versão certa vai com uma nota. Com "mais:N", os N seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo. O que a IA
 disse ser de outro produto vai ao caso com os quadros, a foto do anúncio e o que ela viu: quando ela errou, o "e_o_mesmo" o traz de volta.
 
 Usado por: bot_mestre (router e tarefa) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
@@ -294,7 +295,7 @@ def os_passos(video, agora=None):
     de_lado = InlineKeyboardButton(text=BOTAO_DE_LADO, callback_data=f"{CALLBACK_DE_LADO}{video['chave']}")
     botoes = assistente.botoes_da_postagem(assistente.o_que_os_botoes_levam(textos, produtos, passos["link"], nomes),
                                            video["id_unico"], no_lugar_do_outro=de_lado)
-    return texto.replace(assistente.BOTAO_OUTRO, BOTAO_DE_LADO), botoes
+    return texto.replace(assistente.BOTAO_OUTRO, BOTAO_DE_LADO) + assistente.nota_do_claude(passos.get("nota")), botoes
 
 
 # --- O envio ---
@@ -507,7 +508,7 @@ def mais(quantos, agora=None):
 def do_claude(dados):
     """
     O que o Claude decidiu depois de olhar: o que fica de lado, o que passa de novo pela edição do servidor, que ele acabou de
-    consertar ("de_novo"), o que a IA disse ser de outro produto e é o mesmo ("e_o_mesmo"), os textos que mudam e o que vai agora.
+    consertar ("de_novo", também o que já foi e o Rafael não postou), o que a IA disse ser de outro produto e é o mesmo ("e_o_mesmo"), os textos que mudam e o que vai agora.
     Devolve as contagens.
     """
     seguros = {video["chave"]: video for video in nao_postados.na_lista(BAIXADO, NA_FILA, BAIXAR)}
@@ -518,11 +519,13 @@ def do_claude(dados):
         nao_postados.mudar(recusados[chave]["id_unico"], estado=NOS_GRUPOS, porque="",
                            passos=dict(recusados[chave]["passos"], confere=chave in e_o_mesmo))
         nao_postados.mudar_o_pedido(caso=False)
+    sem_postar = {chave for _id_unico, chave, *_resto in os_mandados()}
+    ja_foram = {video["chave"]: video for video in nao_postados.na_lista(MANDADO) if video["chave"] in sem_postar}
     for chave in dados.get("de_novo") or ():
-        if chave in seguros and seguros[chave]["passos"].get("refeito"):
+        if chave in seguros and seguros[chave]["passos"].get("refeito") or chave in ja_foram:
             # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo. Se ele é feito por IA, a
             # edição precisa saber antes: com o Rótulo de IA, a legenda e a seta sobem.
-            video, por_ia = seguros.pop(chave), ((dados.get("textos") or {}).get(chave) or {}).get("feito_por_ia")
+            video, por_ia = seguros.pop(chave, None) or ja_foram[chave], ((dados.get("textos") or {}).get(chave) or {}).get("feito_por_ia")
             passos = video["passos"] if por_ia is None else dict(video["passos"], feito_por_ia=bool(por_ia))
             nao_postados.mudar(video["id_unico"], estado=NOS_GRUPOS, passos=passos)
             nao_postados.mudar_o_pedido(caso=False)
@@ -532,7 +535,7 @@ def do_claude(dados):
     for chave, textos in (dados.get("textos") or {}).items():
         if chave in seguros:
             passos = seguros[chave]["passos"]
-            passos.update({campo: textos[campo] for campo in ("titulo", "comentario") if textos.get(campo)})
+            passos.update({campo: textos[campo] for campo in ("titulo", "comentario", "nota") if textos.get(campo)})
             passos.update({campo: bool(textos[campo]) for campo in ("narrado", "feito_por_ia") if campo in textos})
             if textos.get("nome"):
                 passos["nomes"] = [textos["nome"]]
