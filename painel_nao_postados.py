@@ -13,7 +13,8 @@ refez (o mudanca_*.mp4 do pacote dos editados), cifrado (rotinas.py cifrar): {"m
 "de_novo": [chaves], "e_o_mesmo": [chaves]}. A "frase" é a do começo de quem passa de novo pela edição, no lugar da que a IA escreveria. O
 "de_novo" vale também para o que já foi e ele ainda não postou, quando o Claude vê depois um defeito nele: a
 versão certa vai com uma nota. Com "mais:N", os N seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo. O que a IA
-disse ser de outro produto vai ao caso com os quadros, a foto do anúncio e o que ela viu: quando ela errou, o "e_o_mesmo" o traz de volta.
+disse ser de outro produto vai ao caso com os quadros, a foto do anúncio e o que ela viu: quando ela errou, o "e_o_mesmo" o traz de volta,
+menos com os pontos da suspensão, em que a dúvida dela decide.
 
 Usado por: bot_mestre (router e tarefa) e avisar.yml. Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
 """
@@ -514,7 +515,13 @@ def do_claude(dados):
     """
     seguros = {video["chave"]: video for video in nao_postados.na_lista(BAIXADO, NA_FILA, BAIXAR)}
     recusados = {video["chave"]: video for video in nao_postados.na_lista(FORA) if video["porque"] == assistente.OUTRO_PRODUTO}
-    e_o_mesmo = set(dados.get("e_o_mesmo") or ())
+    # Com os pontos da suspensão, vale a dúvida da IA: o tênis que o Claude trouxe de volta em 26/12/2026, com a língua diferente da do
+    # anúncio, virou Produto Irrelevante em 1 minuto, e a conta ficou 7 dias sem postar. DECISOES.md, Shopee Vídeo.
+    no_limite = apelacoes.pontos_de_agora() >= apelacoes.PONTOS_DA_SUSPENSAO
+    e_o_mesmo = set() if no_limite else set(dados.get("e_o_mesmo") or ())
+    for chave, video in list(seguros.items()) if no_limite else ():
+        if video["passos"].get("confere") and video["passos"].get("a_ia_viu"):
+            nao_postados.mudar(seguros.pop(chave)["id_unico"], estado=FORA, porque=assistente.OUTRO_PRODUTO)
 
     def para_a_edicao(chave):
         # O que a edição precisa saber antes: se ele é feito por IA (com o Rótulo de IA, a legenda e a seta sobem) e a frase do começo.
