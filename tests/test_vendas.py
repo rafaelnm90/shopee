@@ -372,12 +372,14 @@ def test_as_punicoes_vao_ao_relatorio_uma_por_linha_da_mais_velha_a_mais_nova():
     # ao lado, dá para ver se foi por elas.
     import apelacoes_shopee_video as apelacoes
     apelacoes.guardar("Produto Irrelevante", "03/11/2026 09:10:00", "Recusado", titulo="Copo; térmico",
-                      postado_em="02/11/2026 10:00:00", rascunho=7)
+                      postado_em="02/11/2026 10:00:00", rascunho=7, texto="O vídeo mostra o copo; ele é azul")
     apelacoes.guardar("Conteúdo repetido", "31/10/2026 18:00:00", "Apelo em Progresso")
     linhas = vendas.texto_das_punicoes(apelacoes.todas()).splitlines()
     assert linhas[0] == vendas.TITULO_DAS_PUNICOES and linhas[2].startswith("data;tipo;")
-    assert linhas[3:] == ["2026-10-31;Conteúdo repetido;;não;Apelo em Progresso;",
-                          "2026-11-03;Produto Irrelevante;02/11/2026 10:00:00;sim;Recusado;"]
+    # Com o texto do recurso de cada uma, para o Claude aprender o que a Shopee aceita (pedido do Rafael de 26/12/2026).
+    assert linhas[3:] == ["2026-10-31;Conteúdo repetido;;não;Apelo em Progresso;;recorrida;;;;",
+                          "2026-11-03;Produto Irrelevante;02/11/2026 10:00:00;sim;Recusado;;recusada;;;Copo, térmico;O vídeo mostra o "
+                          "copo, ele é azul"]
 
 
 def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, tmp_path):
@@ -407,7 +409,7 @@ def test_relatorio_cifrado_so_abre_com_a_chave_do_registro_privado(monkeypatch, 
     em_uso, tamanho = partes[1].split(vendas.TITULO_DO_TAMANHO)
     # Os posts do robô em números e as punições fecham o relatório, também sem nenhum.
     numeros, punicoes = tamanho.split(vendas.TITULO_DOS_NUMEROS)[1].split(vendas.TITULO_DAS_PUNICOES)
-    assert numeros.rstrip().endswith(";letras;destaques;produto") and punicoes.rstrip().endswith(";status_no_app;apagado_em")
+    assert numeros.rstrip().endswith(";letras;destaques;produto") and punicoes.rstrip().endswith(";titulo_do_video;texto_do_recurso")
     # Os posts de cada semana ao lado das vendas vêm logo antes do tamanho, também sem nenhum post.
     em_uso, posts = em_uso.split(vendas.TITULO_DOS_POSTS)
     assert "| 0 | 0 | 0 | 0 | R$ 0,00 |" in posts and "Não entrou" not in posts

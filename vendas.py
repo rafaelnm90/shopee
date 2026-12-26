@@ -1338,16 +1338,20 @@ TITULO_DAS_PUNICOES = "# As punições da Shopee Vídeo, uma por linha"
 def texto_das_punicoes(punicoes):
     """
     As punições que o robô leu na Saúde do Vídeo (apelacoes_shopee_video.todas) em CSV, da mais velha à mais nova, para
-    o Claude conferir se as visualizações dos posts em números caem depois delas.
+    o Claude conferir se as visualizações dos posts em números caem depois delas; e o recurso de cada uma, com o texto e o
+    resultado, para ele aprender o que a Shopee aceita (pedido do Rafael de 26/12/2026).
     """
     import apelacoes_shopee_video as apelacoes
     linhas = []
     for p in punicoes:
         quando = apelacoes._data(p["data_punicao"])
         campos = (f"{quando:%Y-%m-%d}" if quando else p["data_punicao"], p["tipo"], p["postado_em"],
-                  "sim" if p["rascunho"] else "não", p["status_app"], (p["apagado_em"] or "")[:10])
+                  "sim" if p["rascunho"] else "não", p["status_app"], (p["apagado_em"] or "")[:10], p["situacao"],
+                  (p["recorrida_em"] or "")[:16], p["recorrida_por"] or ("à mão" if p["recorrida_em"] else ""),
+                  p["titulo"], p["texto"])
         linhas.append(";".join(str(campo or "").replace(";", ",").replace("\n", " ") for campo in campos))
-    return "\n".join([TITULO_DAS_PUNICOES, "", "data;tipo;video_postado_em;do_robo;status_no_app;apagado_em",
+    return "\n".join([TITULO_DAS_PUNICOES, "", "data;tipo;video_postado_em;do_robo;status_no_app;apagado_em;situacao;recorrida_em;"
+                      "recorrida_por;titulo_do_video;texto_do_recurso",
                       *sorted(linhas)]) + "\n"
 
 
