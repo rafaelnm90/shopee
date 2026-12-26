@@ -12936,6 +12936,13 @@ def _sair_sem_salvar(d):
 
 # Quantas vezes o robô rola as Notificações procurando a linha do topo da vez anterior.
 ROLADAS_NAS_RESPOSTAS = 6
+# Na volta de uma pausa (a dos cursos segura o robô por semanas), os comentários que chegaram nela ficam fundo na lista: a
+# leitura desce até a hora da última de antes, e os comentários são respondidos do mais velho para o mais novo, em quantas
+# rodadas precisar. Cada um aberto do começo da lista leva alguns minutos, e a rodada tem hora para acabar (MAXIMO_DA_RODADA).
+# Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
+PAUSA_DAS_RESPOSTAS = timedelta(days=1)
+ROLADAS_NA_VOLTA = 100
+TEMPO_DAS_RESPOSTAS = 18 * 60
 # As respostas aos comentários dos vídeos do Rafael (P70) e o comentário do dia num post antigo
 # (P148 2) saem durante o dia (DURANTE_O_DIA), quando as pessoas comentam, sem hora marcada: na 1ª
 # rodada em que o celular está livre. As respostas, LEITURAS_DAS_RESPOSTAS vezes por dia, com pelo
@@ -13004,7 +13011,10 @@ def respostas_pendentes(agora=None):
 
 def contar_leitura(agora=None):
     """Mais uma leitura das respostas hoje (respostas_em e a conta do dia); fica no registro."""
-    vez = leituras_de_hoje(agora) + 1
+    vez, anterior = leituras_de_hoje(agora) + 1, ler_estado().get("respostas_em") or ""
+    if anterior and anterior < _momento(agora_br(agora) - PAUSA_DAS_RESPOSTAS) and not ler_estado().get("respostas_desde"):
+        # A volta de uma pausa: vale até tudo o que chegou nela ter um fim (responder_comentarios).
+        gravar_estado(respostas_desde=anterior)
     gravar_estado(respostas_em=_momento(agora),
                   respostas_leituras={"dia": agora_br(agora).strftime("%Y-%m-%d"), "vezes": vez})
     registro_processos.registrar(REGISTRO, PROCESSO_DA_LEITURA, f"{vez}ª de {LEITURAS_DAS_RESPOSTAS} hoje",
@@ -13066,18 +13076,19 @@ def _ir_as_notificacoes(d):
     tocar(d, FILTRO_DOS_VIDEOS, 5)
 
 
-def _ler_notificacoes(d, topo=None, curtidas=None, agora=None):
+def _ler_notificacoes(d, topo=None, curtidas=None, agora=None, desde=""):
     """
     As linhas das Notificações (filtro Lives, Vídeos e ...), de cima para baixo: [{"texto", "hora",
     "chave"}], a chave a marca do aviso com a hora dele (interacoes.chave_da_linha: a mesma pessoa
     curtindo outro vídeo mais tarde é outra linha, e o topo da vez anterior não se confunde com ela).
     Rola até achar a linha do topo da vez anterior (ou até ROLADAS_NAS_RESPOSTAS); sem topo guardado,
     só a primeira tela. Com a lista curtidas, junta nela as linhas de curtida de vídeo de cada tela,
-    com a marca da capa pequena (_juntar_curtidas, P263 1).
+    com a marca da capa pequena (_juntar_curtidas, P263 1). desde, na volta de uma pausa: a hora da última leitura de antes
+    dela, até onde a lista desce (ROLADAS_NA_VOLTA); lá embaixo, as curtidas são velhas demais para a conta das 24 h.
     """
     _ir_as_notificacoes(d)
     lidas = []
-    for vez in range(ROLADAS_NAS_RESPOSTAS + 1):
+    for vez in range((ROLADAS_NA_VOLTA if desde else ROLADAS_NAS_RESPOSTAS) + 1):
         xml = tela(d)
         chaves, novas = {linha["chave"] for linha in lidas}, []
         for linha in interacoes.linhas_das_notificacoes(xml, FILTRO_DOS_VIDEOS):
@@ -13086,16 +13097,24 @@ def _ler_notificacoes(d, topo=None, curtidas=None, agora=None):
                 chaves.add(chave)
                 novas.append({"texto": linha["texto"], "hora": linha["hora"], "chave": chave})
         lidas += novas
-        if curtidas is not None:
+        if curtidas is not None and vez <= ROLADAS_NAS_RESPOSTAS:
             _juntar_curtidas(d, xml, curtidas, agora)
         if any(PENALIDADE in linha["texto"].casefold() for linha in novas):
             # O aviso de penalidade faz o robô ler a Saúde do Vídeo (saude_pedida_pela_notificacao).
             gravar_estado(penalidade_vista_em=_momento())
         if not topo or posicao_do_topo(lidas, topo) is not None or (vez and not novas):
             break
+        if desde and any(_antes_de(linha["hora"], desde, agora) for linha in novas):
+            break
         ps.rolar(d)
-        pausa(2)
+        pausa(0 if desde else 2)
     return lidas
+
+
+def _antes_de(hora, desde, agora=None):
+    """A linha das Notificações, pela hora escrita nela, é de antes de desde (um _momento)?"""
+    quando = interacoes.momento_da_hora(hora, agora)
+    return bool(quando) and _momento(quando) < desde
 
 
 def posicao_do_topo(lidas, topo):
@@ -13207,12 +13226,13 @@ def responder_comentarios(d, agora=None):
     topo da vez anterior e, do mais velho para o mais novo, abre cada "comentou no seu
     vídeo" e responde (_responder_um). Na primeira vez só guarda o topo (P11: só os novos).
     O topo só anda quando todos os comentários acima dele tiveram um fim: o que falhou volta
-    na próxima vez.
+    na próxima vez. Na volta de uma pausa (respostas_desde, contar_leitura), a leitura desce até a última de antes dela, e o
+    que não cabe na rodada fica para a seguinte.
     """
-    estado = ler_estado()
-    topo = estado.get("respostas_topo")
+    estado, acaba = ler_estado(), time.monotonic() + TEMPO_DAS_RESPOSTAS
+    topo, desde = estado.get("respostas_topo"), estado.get("respostas_desde") or ""
     curtidas = []
-    lidas = _ler_notificacoes(d, topo, curtidas, agora)
+    lidas = _ler_notificacoes(d, topo, curtidas, agora, desde)
     if not lidas:
         registro_processos.registrar(REGISTRO, "notificações (respostas)", "lista vazia", ok=None)
         return "respostas: nenhuma notificação"
@@ -13233,24 +13253,26 @@ def responder_comentarios(d, agora=None):
         registro_processos.registrar(REGISTRO, "notificações (respostas)", "topo achado",
                                      f"{len(novas)} linha(s) nova(s)", ok=True)
     else:
-        # A linha do topo sumiu ou ficou longe demais: vale tudo o que foi lido, e as marcas
-        # evitam responder de novo o que já teve um fim.
-        novas = linhas
+        # A linha do topo sumiu ou ficou longe demais: vale tudo o que foi lido (na volta de uma pausa, o que chegou nela), e
+        # as marcas evitam responder de novo o que já teve um fim.
+        novas = [linha["texto"] for linha in lidas if not desde or not _antes_de(linha["hora"], desde, agora)]
         registro_processos.registrar(REGISTRO, "notificações (respostas)", "topo não achado",
                                      f"{len(linhas)} linha(s) lida(s)", ok=None)
     # O mesmo aviso em duas linhas (com horas diferentes) é respondido uma vez só.
     pendentes = list(dict.fromkeys(t for t in novas if interacoes.comentario_da_notificacao(t)
                                    and not interacoes.terminado(interacoes.marca(t))))
     contagem, sobrou = {}, False
+    quando = {linha["texto"]: interacoes.momento_da_hora(linha["hora"], agora) for linha in lidas}
     for i, texto in enumerate(reversed(pendentes)):
-        if i >= RESPOSTAS_POR_RODADA:
+        if i >= RESPOSTAS_POR_RODADA or time.monotonic() >= acaba:
             sobrou = True
             break
-        resultado = _responder_um(d, texto, agora)
+        resultado = _responder_um(d, texto, agora, ROLADAS_NA_VOLTA if desde else ROLADAS_NAS_RESPOSTAS,
+                                  _momento(quando[texto]) if quando[texto] else "")
         contagem[resultado] = contagem.get(resultado, 0) + 1
         pausa(random.uniform(4, 12))
     if not any(not interacoes.terminado(interacoes.marca(t)) for t in pendentes):
-        gravar_estado(respostas_topo=lidas[0]["chave"])
+        gravar_estado(respostas_topo=lidas[0]["chave"], respostas_desde="")
     gravar_estado(respostas_continuar=sobrou)
     if not pendentes:
         return "respostas: nenhum comentário novo"
@@ -13258,19 +13280,24 @@ def responder_comentarios(d, agora=None):
         "; o resto fica para a próxima rodada" if sobrou else "")
 
 
-def _abrir_notificacao(d, texto):
-    """Abre o vídeo pela linha da notificação (o texto exato), rolando a lista até ela."""
+def _abrir_notificacao(d, texto, roladas=ROLADAS_NAS_RESPOSTAS, quando="", agora=None):
+    """
+    Abre o vídeo pela linha da notificação (o texto exato), rolando a lista até ela, no máximo roladas vezes. Com a hora da
+    linha (quando, um _momento), sobe quando tudo o que está à vista é mais velho: na volta de uma pausa, o comentário seguinte
+    fica acima do que acabou de ser respondido, e a aba pode guardar o lugar da lista.
+    """
     _ir_as_notificacoes(d)
-    for vez in range(ROLADAS_NAS_RESPOSTAS + 1):
-        linha = next((t for t in interacoes.linhas_das_notificacoes(tela(d), FILTRO_DOS_VIDEOS)
-                      if t["texto"] == texto), None)
+    for vez in range(roladas + 1):
+        a_vista = interacoes.linhas_das_notificacoes(tela(d), FILTRO_DOS_VIDEOS)
+        linha = next((t for t in a_vista if t["texto"] == texto), None)
         if linha:
             d.click(*linha["ponto"])
             pausa(4)
             return
-        if vez < ROLADAS_NAS_RESPOSTAS:
-            ps.rolar(d)
-            pausa(2)
+        if vez < roladas:
+            acima = bool(quando and a_vista) and all(_antes_de(t["hora"], quando, agora) for t in a_vista)
+            ps.rolar(d, para_cima=acima)
+            pausa(0 if roladas > ROLADAS_NAS_RESPOSTAS else 2)
     raise Parada("a notificação do comentário não está mais na lista")
 
 
@@ -15018,7 +15045,41 @@ def _escrever_e_enviar(d, texto):
     return terminou
 
 
-def _responder_um(d, texto, agora=None):
+def ensaiar_a_resposta(d, agora=None):
+    """
+    O caminho da resposta a um comentário a pedido do Claude, pelo explorar, sem escrever nem enviar nada, para ver antes da volta
+    do robô se o app mudou alguma tela: as Notificações até a última leitura dele, o vídeo do comentário mais velho que chegou
+    depois, e ele achado no painel, que vai num caso. (True, o que achou) ou (False, o porquê), só com números e textos fixos.
+    """
+    estado = ler_estado()
+    desde = estado.get("respostas_desde") or estado.get("respostas_em") or _momento(agora_br(agora) - PAUSA_DAS_RESPOSTAS)
+    try:
+        lidas = _ler_notificacoes(d, estado.get("respostas_topo") or "sem topo", None, agora, desde)
+        comentarios = [linha for linha in lidas if interacoes.comentario_da_notificacao(linha["texto"])
+                       and not _antes_de(linha["hora"], desde, agora)]
+        achado = f"{len(lidas)} linha(s) lida(s), {len(comentarios)} comentário(s) desde a última leitura"
+        if not comentarios:
+            return True, achado
+        linha = comentarios[-1]
+        nome, comentario = interacoes.comentario_da_notificacao(linha["texto"])
+        quando = interacoes.momento_da_hora(linha["hora"], agora)
+        _abrir_notificacao(d, linha["texto"], ROLADAS_NA_VOLTA, _momento(quando) if quando else "", agora)
+        _abrir_comentarios(d)
+        _xml, painel, i = _achar_no_painel(d, nome, comentario)
+        casos_robo.guardar(d, "respostas", "para olhar", "o painel do comentário mais velho, no ensaio da resposta", passo="ensaio")
+        if i is None:
+            return True, f"{achado}; o mais velho não está mais no vídeo ({len(painel)} comentário(s) no painel)"
+        return bool(painel[i]["responder"]), (
+            f"{achado}; o mais velho achado no painel, com {interacoes.do_criador_embaixo(painel, i)} resposta(s) do perfil e o "
+            f"Responder {'à vista' if painel[i]['responder'] else 'fora da vista'} (nada escrito nem enviado)")
+    except Parada as e:
+        casos_robo.guardar(d, "respostas", "parou", e.motivo, passo="ensaio", agora=agora)
+        return False, f"mudou: {e.motivo}"
+    finally:
+        _sair_sem_salvar(d)
+
+
+def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""):
     """
     Responde um comentário: abre o vídeo pela notificação, acha o comentário da pessoa no
     painel, confere que ninguém do perfil respondeu ainda, pede a resposta à IA, toca em
@@ -15030,7 +15091,7 @@ def _responder_um(d, texto, agora=None):
     nome, comentario = interacoes.comentario_da_notificacao(texto)
     produto = ""
     try:
-        _abrir_notificacao(d, texto)
+        _abrir_notificacao(d, texto, roladas, quando, agora)
         _abrir_comentarios(d)
         xml, painel, i = _achar_no_painel(d, nome, comentario)
         if i is None:
@@ -15066,7 +15127,8 @@ def _responder_um(d, texto, agora=None):
         if not campo or not ps._normal(campo["texto"]).startswith("respond"):
             raise Parada("o Responder não abriu o campo da resposta")
         _escrever_e_enviar(d, resposta)
-        lugar, painel, i, visto = _conferir_resposta(d, texto, nome, comentario, resposta)
+        lugar, painel, i, visto = _conferir_resposta(d, nome, comentario, resposta,
+                                                        lambda: _abrir_notificacao(d, texto, roladas, quando, agora))
         if lugar == "embaixo":
             _curtir_o_comentario(d, nome, comentario, marca)
             _guardar_o_perfil(painel, i)
@@ -15141,12 +15203,12 @@ def _curtir_o_comentario(d, nome, comentario, marca):
     return resultado
 
 
-def _conferir_resposta(d, texto, nome, comentario, resposta):
+def _conferir_resposta(d, nome, comentario, resposta, reabrir):
     """
     Onde a resposta enviada ficou (interacoes.onde_ficou) e o que foi visto, em rótulos
     fixos para o registro (interacoes.como_ficou): (lugar, painel, i, visto). Primeiro no
     painel como ficou depois de enviar; sem confirmar ali, de novo com o vídeo reaberto
-    pela notificação. Logo depois de enviar, o painel nem sempre mostra a resposta no lugar
+    pela notificação (reabrir). Logo depois de enviar, o painel nem sempre mostra a resposta no lugar
     em que ela ficou (Motorola, 30/10/2026); reaberto, ele vem recarregado da Shopee.
     """
     pausa(3)
@@ -15156,7 +15218,7 @@ def _conferir_resposta(d, texto, nome, comentario, resposta):
         return "embaixo", painel, i, "conferida na hora"
     na_hora = interacoes.como_ficou(painel, i, resposta)
     _sair_sem_salvar(d)
-    _abrir_notificacao(d, texto)
+    reabrir()
     _abrir_comentarios(d)
     _, painel, i = _achar_no_painel(d, nome, comentario)
     lugar = interacoes.onde_ficou(painel, i, resposta)

@@ -30,6 +30,8 @@ Passos, separados por ponto e vírgula:
                      depressa até a 2ª data e lê dali para trás
     treino           faz o caminho do robô até a tela final, sem salvar nem postar, e guarda num caso a tela que a
                      Shopee mudou (sem contar como o treino da semana nem avisar o Rafael)
+    respostas        faz o caminho do robô até a hora de responder o comentário mais velho que chegou desde a última leitura,
+                     sem escrever nem enviar nada, e guarda num caso o painel dos comentários
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
                      Gerar só com "0 créditos de IA" na tela (a imagem do modo Imagem, que não gasta)
     xy:X,Y           toca nesse ponto da tela
@@ -3510,6 +3512,18 @@ def treino_no_explorar(d):
         return False, "a Verificação da Shopee na tela"
 
 
+def respostas_no_explorar(d):
+    """
+    O passo respostas do explorar: o caminho do robô até a hora de responder um comentário, sem escrever nem enviar nada
+    (robo_shopee_video.ensaiar_a_resposta), para ver antes da volta dele se o app mudou. No log, só números e textos fixos.
+    """
+    import robo_shopee_video as robo
+    try:
+        return robo.ensaiar_a_resposta(d)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+
+
 DO_PERIODO = re.compile(r"\d{2}/\d{2}/\d{4}-\d{2}/\d{2}/\d{4}")
 
 
@@ -3790,6 +3804,8 @@ def fazer_passo(d, nome, argumento):
         return saude_no_explorar(d)
     if nome == "treino":
         return treino_no_explorar(d)
+    if nome == "respostas":
+        return respostas_no_explorar(d)
     if nome == "cliques":
         return cliques_no_explorar(d, argumento)
     if nome == "grade":

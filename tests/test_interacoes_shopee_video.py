@@ -544,8 +544,9 @@ class ListaComprida(CelularDosComentarios):
     """
     TOPO, FUNDO = 522, 2255
 
-    def __init__(self, linhas, embalo=1.0, de_cada_vez=1000):
+    def __init__(self, linhas, embalo=1.0, de_cada_vez=1000, guarda_o_lugar=False):
         super().__init__(linhas=[texto for texto, _hora, _altura in linhas])
+        self.guarda_o_lugar = guarda_o_lugar
         self.todas, self.embalo, self.de_cada_vez = linhas, embalo, de_cada_vez
         self.carregadas, self.rolado, self.leituras = de_cada_vez, 0, 0
 
@@ -559,16 +560,29 @@ class ListaComprida(CelularDosComentarios):
         nos, y = [_el("Notificações", caixa=(400, 160, 680, 220)), FILTRO], self.TOPO + 20 - self.rolado
         for texto, hora, altura in self.todas[:self.carregadas]:
             if y + altura > 240 and y < self.FUNDO:
-                nos += [_el(texto, caixa=(160, y + 40, 1040, y + altura - 90)),
-                        _el(hora, caixa=(160, y + altura - 80, 400, y + altura - 45))]
+                nos += [_el(escrito, caixa=(160, topo, largura, min(pe, self.FUNDO)))
+                        for escrito, topo, pe, largura in ((texto, y + 40, y + altura - 90, 1040), (hora, y + altura - 80, y + altura - 45, 400))
+                        if topo < self.FUNDO]
             y += altura
         if self.rolado >= self._altura() - (self.FUNDO - self.TOPO):
             self.carregadas += self.de_cada_vez          # o que falta chega pela rede, e só aparece na leitura seguinte
         return _xml(*(nos + BARRA))
 
     def swipe(self, _x1, y1, _x2, y2, _segundos=0.4):
+        if self.atual != "lista":
+            return
         fim = max(0, self._altura() - (self.FUNDO - self.TOPO) + 40)
         self.rolado = int(min(fim, max(0, self.rolado + (y1 - y2) * self.embalo)))
+
+    def click(self, x, y):
+        if self.atual == "lista" and y > self.FUNDO:
+            self.atual = "inicio"          # a barra de baixo troca de aba também com a lista aberta
+        elif self.atual == "lista" and y < self.TOPO:
+            return                         # o alto da tela fica por cima das linhas que passaram por ele
+        antes = self.atual
+        super().click(x, y)
+        if antes != "lista" and self.atual == "lista" and not self.guarda_o_lugar:
+            self.rolado = 0          # a aba aberta de novo mostra a lista do começo
 
 
 RECURSO = ('O recurso para o vídeo em "{} 10:00:00" foi analisado. O vídeo não pode ser restaurado porque viola as Diretrizes da '
@@ -601,6 +615,81 @@ def test_os_avisos_antigos_sao_lidos_sem_pular_nenhum_ate_a_data(embalo):
     assert all("foi analisado" in texto for _hora, texto in lido["avisos"])
     # A rolada que passou do lugar foi voltada, e nada mais foi tocado depois do filtro.
     assert bool(lido["saltos"]) == (embalo > 1) and app.toques[-1] == "Lives, Vídeos e Afiliados"
+
+
+def test_na_volta_de_uma_pausa_os_comentarios_que_chegaram_nela_sao_respondidos(avisos, ia, monkeypatch):
+    # O robô parou em 24/09 (os cursos) e voltou em 24/10: a Maria comentou em 14/10, muitas telas abaixo do alcance de todo dia.
+    agora = momento("2026-10-24 12:00")
+    linhas = _meses_de_avisos()
+    onde = next(i for i, (_texto, hora, _altura) in enumerate(linhas) if hora.startswith("14/10/2026"))
+    linhas.insert(onde, (NOTIFICACAO, "14/10/2026 09:00", 243))
+    robo.gravar_estado(respostas_topo="um aviso que sumiu", respostas_em="2026-09-24 10:00:00")
+    app = ListaComprida(linhas, de_cada_vez=40)
+    robo.contar_leitura(agora)
+    assert robo.ler_estado()["respostas_desde"] == "2026-09-24 10:00:00"
+    abertos = []
+    monkeypatch.setattr(robo, "_responder_um", lambda d, texto, momento, roladas, quando: abertos.append((texto, roladas, quando)) or (
+        it.guardar(it.marca(texto), "comentario", "respondido", momento) or "respondido"))
+    assert robo.responder_comentarios(app, agora) == "respostas: 4 respondido"
+    # Do mais velho para o mais novo, nenhum de antes da pausa, e o topo andou: a leitura seguinte volta a ser a de todo dia.
+    pergunta = 'Pessoa {} comentou no seu vídeo: "Qual a voltagem?".'
+    assert abertos == [(texto, robo.ROLADAS_NA_VOLTA, f"2026-{quando}:00") for texto, quando in (
+        (pergunta.format(25), "09-29 03:17"), (pergunta.format(15), "10-09 03:17"), (NOTIFICACAO, "10-14 09:00"),
+        (pergunta.format(5), "10-19 03:17"))]
+    assert not robo.ler_estado()["respostas_desde"] and robo.ler_estado()["respostas_topo"] == it.chave_da_linha(
+        "Pessoa 0-0 curtiu seu vídeo.", "08:30", agora)
+
+
+@pytest.mark.parametrize("guarda_o_lugar", [False, True])
+def test_na_volta_de_uma_pausa_o_video_do_comentario_antigo_e_aberto_e_o_que_nao_cabe_fica(avisos, ia, monkeypatch, guarda_o_lugar):
+    agora = momento("2026-10-24 12:00")
+    linhas = _meses_de_avisos(20)
+    onde = next(i for i, (_texto, hora, _altura) in enumerate(linhas) if hora.startswith("14/10/2026"))
+    linhas.insert(onde, (NOTIFICACAO, "14/10/2026 09:00", 243))
+    robo.gravar_estado(respostas_topo="um aviso que sumiu", respostas_em="2026-10-10 12:00:00")
+    app = ListaComprida(linhas, guarda_o_lugar=guarda_o_lugar)
+    # Aberto com as roladas de todo dia, o vídeo dele não é achado; com as da volta, sim.
+    with pytest.raises(robo.Parada):
+        robo._abrir_notificacao(app, NOTIFICACAO)
+    # A aba que guarda o lugar deixou a lista lá embaixo, depois dele: a hora da linha diz que ele está acima.
+    app.rolado = 9000 if guarda_o_lugar else 0
+    assert robo._responder_um(app, NOTIFICACAO, agora, robo.ROLADAS_NA_VOLTA, "2026-10-14 09:00:00") == "respondido"
+    assert app.enviadas == ["Tem sim! Corre que esse vestido é sucesso"]
+    # O tempo da rodada acaba antes do 2º comentário: o resto fica para a seguinte, com a pausa ainda valendo.
+    monkeypatch.setattr(robo, "_responder_um", lambda d, texto, momento, roladas, quando: it.guardar(
+        it.marca(texto), "comentario", "respondido", momento) or "respondido")
+    robo.contar_leitura(agora)
+    relogio = iter([0, 0] + [robo.TEMPO_DAS_RESPOSTAS] * 9)
+    monkeypatch.setattr(robo.time, "monotonic", lambda: next(relogio))
+    monkeypatch.setattr(it, "terminado", lambda marca: it.resultado_de(marca, "comentario") == "respondido"
+                        and marca != it.marca(NOTIFICACAO))
+    assert robo.responder_comentarios(app, agora) == "respostas: 1 respondido; o resto fica para a próxima rodada"
+    assert robo.ler_estado()["respostas_continuar"] and robo.ler_estado()["respostas_desde"] == "2026-10-10 12:00:00"
+
+
+def test_o_ensaio_da_resposta_vai_ate_o_responder_sem_escrever_nada(ia, monkeypatch):
+    import postador_shopee_video as ps
+    agora = momento("2026-10-24 12:00")
+    monkeypatch.setattr(it, "_agora", lambda agora=None: agora or momento("2026-10-24 12:00"))
+    casos = []
+    monkeypatch.setattr(robo.casos_robo, "guardar", lambda d, acao, *_a, **_k: casos.append((acao, app.atual)))
+    linhas = [linha for linha in _meses_de_avisos() if "comentou" not in linha[0]]
+    onde = next(i for i, (_texto, hora, _altura) in enumerate(linhas) if hora.startswith("14/10/2026"))
+    linhas.insert(onde, (NOTIFICACAO, "14/10/2026 09:00", 243))
+    robo.gravar_estado(respostas_topo="um aviso que sumiu", respostas_em="2026-10-10 12:00:00")
+    antes = robo.ler_estado()
+    app = ListaComprida(linhas)
+    ok, dito = robo.ensaiar_a_resposta(app, agora)
+    assert ok and dito.endswith("1 comentário(s) desde a última leitura; o mais velho achado no painel, com 0 resposta(s) do perfil e "
+                                "o Responder à vista (nada escrito nem enviado)")
+    assert casos == [("respostas", "painel")] and not app.enviadas and not ia and "Responder" not in app.toques
+    assert robo.ler_estado() == antes and not it.terminado(it.marca(NOTIFICACAO))
+    # Sem nenhum comentário, só diz quantas linhas leu; e a tela que mudou vira o porquê, com o caso.
+    app = ListaComprida([linha for linha in linhas if linha[0] != NOTIFICACAO])
+    assert robo.ensaiar_a_resposta(app, agora)[1].endswith("0 comentário(s) desde a última leitura")
+    app = ListaComprida(linhas)
+    monkeypatch.setattr(robo, "_abrir_comentarios", lambda d: (_ for _ in ()).throw(robo.Parada("o painel de comentários não abriu")))
+    assert ps.fazer_passo(app, "respostas", "") == (False, "mudou: o painel de comentários não abriu")
 
 
 def test_os_avisos_antigos_param_no_fim_da_lista_no_pedido_do_robo_e_no_tempo(monkeypatch):
