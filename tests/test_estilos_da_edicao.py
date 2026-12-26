@@ -296,16 +296,46 @@ def test_no_comercial_da_foto_os_textos_vao_no_alto_e_nao_no_produto(som_do_vide
         assert all(chegada["vezes"] <= ee.PERTO_NO_COMERCIAL for chegada in p["aproximacoes"])
 
 
-def test_com_a_chamada_vermelha_no_alto_o_texto_do_comercial_desce(som_do_video):
+def test_no_comercial_da_foto_todos_os_textos_vao_ao_lado_da_miniatura(som_do_video):
     p = plano(ee.DINAMICO, textos={"da_foto": edicao_video.MINIATURA_A_DIREITA, "chamada": "Toca aqui"})
-    chamada = ee._hora_da_chamada(9.0)
-    faixas = [(texto["fim"] <= chamada, tuple(texto["faixa"])) for texto in p["textos"]]
-    assert {faixa for antes, faixa in faixas if antes} == {(ee.TOPO_NO_COMERCIAL, ee.PE_NO_COMERCIAL)}
-    assert {faixa for antes, faixa in faixas if not antes} == {(ee.TOPO, ee.PE)} and ee.defeitos_do_plano(p) == []
-    # No alto, ao lado da miniatura; embaixo, no meio da tela.
-    assert all(("x" in linha) == (texto["fim"] <= chamada) for texto in p["textos"] for linha in texto["linhas"])
+    assert {tuple(texto["faixa"]) for texto in p["textos"]} == {(ee.TOPO_NO_COMERCIAL, ee.PE_NO_COMERCIAL)}
+    assert all("x" in linha for texto in p["textos"] for linha in texto["linhas"]) and ee.defeitos_do_plano(p) == []
     do_outro_lado = plano(ee.DINAMICO, textos={"da_foto": edicao_video.MINIATURA_A_ESQUERDA})
     assert {linha["x"] for texto in do_outro_lado["textos"] for linha in texto["linhas"]} == {458}
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("da_foto", [{}, {"da_foto": edicao_video.MINIATURA_A_DIREITA}])
+def test_nenhum_texto_curto_fica_junto_da_chamada_vermelha(som_do_video, monkeypatch, estilo, da_foto):
+    # O ventilador de 26/12/2026: "VENTILA O AMBIENTE TODO" e "GARANTA O SEU NA VITRINE ABAIXO" na tela ao mesmo tempo.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [])
+    ditos = [(0.0, "Olha que leve"), (3.1, "Dobra e guarda"), (7.0, "Vem com controle"), (9.4, "Ventila a sala toda"),
+             (11.0, "Gira pra todo lado"), (14.0, "Cabe em qualquer canto"), (19.0, "Nem faz barulho")]
+    curtos = [{"inicio": quando, "texto": texto, "forte": "", "emoji": "", "fim": quando + 3.0} for quando, texto in ditos]
+
+    def na_tela(textos):
+        p = ee.plano_do_video("v.mp4", estilo, "Ventilador", dict(textos, **da_foto), [], 24.0,
+                              {"textos": [dict(c) for c in curtos], "produto": []}, letra=ee.LETRAS[estilo][0], sorte=random.Random(3))
+        return p, [(min(w["t"] for linha in texto["linhas"] for w in linha["palavras"]), texto["fim"],
+                    " ".join(w["texto"] for linha in texto["linhas"] for w in linha["palavras"]).lower()) for texto in p["textos"]]
+    sem_ela = na_tela({})[1]
+    assert len(sem_ela) == len(ditos)
+    p, com_ela = na_tela({"chamada": "Garanta o seu na vitrine abaixo"})
+    de, ate = ee.tempo_da_chamada({"chamada": "Garanta"}, 24.0)
+    assert (de, ate) == (16.05, 19.55) and p["chamada"] == [16.05, 19.55]
+    assert all(fim <= de or entra >= ate for entra, fim, _texto in com_ela) and ee.defeitos_do_plano(p) == []
+    # O que ainda estaria na tela sai antes dela; o que entraria com ela fica de fora.
+    assert [texto for *_tempo, texto in com_ela] == [texto.lower() for _quando, texto in ditos[:-1]]
+    # A conta do plano pega os dois juntos, se um dia voltarem a ficar.
+    com_defeito = json.loads(json.dumps(p))
+    com_defeito["textos"][-1]["fim"] = 17.0
+    assert ee.defeitos_do_plano(com_defeito) == [ee.DOIS_TEXTOS]
+
+
+def test_a_legenda_da_fala_segue_embaixo_da_chamada(som_do_video):
+    # A fala é o que se ouve naquela hora: a legenda dela não para por causa da chamada, que fica no alto.
+    com_ela, sem_ela = (plano(ee.DINAMICO, textos=textos) for textos in ({"chamada": "Toca aqui"}, {}))
+    assert "chamada" not in com_ela and [t["fim"] for t in com_ela["textos"]] == [t["fim"] for t in sem_ela["textos"]]
 
 
 @pytest.mark.parametrize("lado", [edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA])
@@ -428,6 +458,12 @@ def test_o_suspense_so_entra_num_vao_sem_texto():
     assert ee._lugar_do_suspense(2.0, blocos, 10) == 2.0
     assert ee._lugar_do_suspense(5.1, blocos, 10) == 2.81    # não cabe entre o 2º e o 3º: o vão mais perto
     assert ee._lugar_do_suspense(9.0, blocos, 10) is None    # longe demais do momento que a IA viu
+    # Nem no tempo da chamada vermelha, que também é um texto na tela: antes dela ou, se couber, depois.
+    blocos = [[{"t": 0.1, "fim": 1.0}], [{"t": 12.0, "fim": 13.0}]]
+    assert ee._lugar_do_suspense(5.0, blocos, 15) == 5.0
+    precisa = ee.NOTAS_DO_SUSPENSE[-1] + ee.FICA_DO_SUSPENSE + 0.25
+    assert ee._lugar_do_suspense(5.0, blocos, 15, (5.5, 9.0)) == round(5.5 - precisa, 2)
+    assert ee._lugar_do_suspense(8.0, blocos, 15, (5.5, 9.0)) == 9.0
 
 
 def test_no_dinamico_cada_cena_tem_a_sua_passagem_e_a_troca_cai_no_corte_do_video(som_do_video, monkeypatch):
@@ -1050,10 +1086,14 @@ def test_o_video_e_partido_nos_momentos_dele(monkeypatch):
     assert momentos == [(0.0, 2.87), (2.87, 6.6), (6.6, 8.9), (8.9, 11.4), (12.0, 16.0), (16.0, 20.0), (20.0, 24.0)]
     # Com a frase abrindo o vídeo, o 1º momento começa depois dela, e o que sobra curto fica sem texto.
     assert ee.momentos_do_video("v.mp4", 24.0, ee.DINAMICO, ee.A_FRASE_ABRE)[0] == (2.87, 6.6)
+    # O tempo da chamada vermelha fica sem texto: a historinha é contada antes e depois dela.
+    com_ela = ee.momentos_do_video("v.mp4", 24.0, ee.DINAMICO, chamada=(16.05, 19.55))
+    assert com_ela == [(0.0, 2.87), (2.87, 6.6), (6.6, 8.9), (8.9, 11.4), (12.0, 16.0), (19.55, 21.77), (21.77, 24.0)]
     # Nunca mais que MAXIMO_DE_MOMENTOS: os da cena única ficam mais compridos, e, no clipe, só os maiores.
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [])
     momentos = ee.momentos_do_video("v.mp4", 60.0, ee.ZOEIRA)
     assert len(momentos) <= ee.MAXIMO_DE_MOMENTOS and momentos[0][0] == 0.0 and momentos[-1][1] == 60.0
+    assert ee.momentos_do_video("v.mp4", 9.0, ee.DINAMICO, 0.5, (6.05, 9.05)) == [(0.5, 3.27), (3.27, 6.05)]
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [t * 1.5 for t in range(1, 20)])
     momentos = ee.momentos_do_video("v.mp4", 30.0, ee.DINAMICO)
     assert len(momentos) == ee.MAXIMO_DE_MOMENTOS and momentos == sorted(momentos)

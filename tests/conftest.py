@@ -233,9 +233,11 @@ def curso_so_de_madrugada(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def sem_o_leitor_de_texto(monkeypatch):
-    """O leitor do texto do criador (texto_do_criador, o tesseract) fica desligado: só os testes dele o ligam."""
+    """O leitor do texto do criador (texto_do_criador, o tesseract) e a medida dos rostos ficam desligados: só os testes deles os ligam."""
+    import rostos
     import texto_do_criador
     monkeypatch.setattr(texto_do_criador, "LIGADO", False)
+    monkeypatch.setattr(rostos, "LIGADO", False)
 
 
 @pytest.fixture(autouse=True)

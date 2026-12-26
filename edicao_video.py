@@ -45,6 +45,7 @@ import db
 import postador_shopee_video as ps
 import promessas
 import registro_processos
+import rostos
 import texto_do_criador
 import videos
 
@@ -564,6 +565,8 @@ ESCOLHAS_PADRAO = {"miniatura": MINIATURA_A_DIREITA, "legenda": True, "setinhas"
 MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "miniatura_em", 6.0
 # [quanto ela desce, a largura], em px do vídeo de 720x1280, quando a coisa do criador ocupa os dois cantos de cima (miniatura_abaixo).
 MINIATURA_ABAIXO = "miniatura_abaixo"
+# True quando o lugar da seta foi conferido e está livre: ela fica, mesmo com a IA dizendo que o criador pôs algo ali (_conferir_a_seta).
+SETA_LIVRE = "seta_livre"
 
 
 def escolhas_certas(escolhas):
@@ -585,6 +588,8 @@ def escolhas_certas(escolhas):
     if (isinstance(abaixo, (list, tuple)) and len(abaixo) == 2 and all(type(medida) is int for medida in abaixo)
             and abaixo[0] > 0 and MENOR_MINIATURA <= abaixo[1] <= LARGURA_DA_MINIATURA):
         certas[MINIATURA_ABAIXO] = list(abaixo)
+    if escolhas.get(SETA_LIVRE) is True:
+        certas[SETA_LIVRE] = True
     return certas
 
 
@@ -1641,7 +1646,7 @@ def editar(video, foto, destino, avisos=False, musica=None, capa=None, miniatura
     subida = SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0
     destaque = cor_do_destaque(escolhas, cor)
     moldura = moldura_do_cartao(rotulo_de_ia, destaque) if escolhas["moldura"] else None
-    sem_seta = tempos_sob_o_criador([caixa_das_setinhas(subida)], por_cima) if escolhas["setinhas"] else []
+    sem_seta = tempos_sob_o_criador([caixa_das_setinhas(subida)], por_cima) if escolhas["setinhas"] and not escolhas.get(SETA_LIVRE) else []
     sem_moldura = tempos_sob_o_criador(linhas_da_moldura(subida), por_cima) if moldura else []
     if anotar is not None and (sem_seta or sem_moldura):
         # Junto do que o Editor 2 já anotou da legenda da fala (P224 1).
@@ -2896,6 +2901,20 @@ PROMPT_DO_ALTO = (
     "Responda só com um JSON: {{\"cobre\": [true ou false para cada imagem, na ordem]}}"
 )
 UM_TEXTO_NOSSO, A_FOTO_DO_ANUNCIO = "um texto nosso", "uma foto pequena do anúncio"
+# A seta some enquanto uma coisa que o criador pôs por cima passa pelo lugar dela (P218 1), pelo lugar que a IA dá, e ela às vezes erra o
+# lugar ou toma por colado o que foi filmado: em 26/12/2026, a piscina ficou sem a seta os 11 s inteiros, com o texto do criador só no
+# alto. Quando ela sumiria por SETA_SUMIDA_DEMAIS do vídeo, uma 2ª pergunta olha os quadros com o lugar dela marcado, como no alto dos
+# textos. Decisão do Claude pela P449 1 (26/12/2026): DECISOES.md, Shopee Vídeo.
+SETA_SUMIDA_DEMAIS, COISAS_CONFERIDAS = 0.4, 5
+PROCESSO_DA_SETA = "edição do vídeo: seta conferida nos quadros"
+PROMPT_DA_SETA = (
+    "Você confere um vídeo de afiliado da Shopee antes de ele ir para a Shopee Vídeo.\n"
+    "Cada imagem é um momento do vídeo, com {quadros} quadros dele lado a lado. O retângulo vermelho é onde vai entrar uma seta nossa "
+    "por cima do vídeo. Diga, para cada imagem, na ordem, se em algum dos quadros dela o retângulo vermelho encosta numa coisa que quem "
+    "fez o vídeo colou por cima dele na edição: um texto, uma legenda, um emoji, uma foto, uma figura ou um botão. O que foi filmado "
+    "não conta: o produto, o que está escrito ou desenhado nele ou na embalagem, as mãos, as pessoas, a mesa, o chão e o fundo.\n"
+    "Responda só com um JSON: {{\"cobre\": [true ou false para cada imagem, na ordem]}}"
+)
 PROCESSO_DO_ALTO = "edição do vídeo: alto conferido nos quadros"
 ALTO_LIVRE, ALTO_OCUPADO, ALTO_LIVRE_EM_PARTE = "livre", "ocupado", "livre em parte"
 ALTO_SEM_RESPOSTA = "a 2ª pergunta ficou sem resposta"
@@ -2970,10 +2989,11 @@ def _quadros_do_momento(video, inicio, fim, caixa):
     return saida.getvalue()
 
 
-def _o_que_cobrem(video, lugares, nome, o_que):
+def _o_que_cobrem(video, lugares, nome="", o_que="", pedido=PROMPT_DO_ALTO):
     """
-    [cobre?] de cada um dos lugares [(início, fim, caixa)], nos quadros do momento dele (_quadros_do_momento e PROMPT_DO_ALTO): em
-    algum quadro, o que vai entrar ali (o_que) fica em cima do produto ou de um rosto? (None, o porquê fixo) sem a resposta.
+    [cobre?] de cada um dos lugares [(início, fim, caixa)], nos quadros do momento dele (_quadros_do_momento e o pedido): em
+    algum quadro, o que vai entrar ali (o_que) fica em cima do produto ou de um rosto (PROMPT_DO_ALTO) ou do que o criador colou no
+    vídeo (PROMPT_DA_SETA)? (None, o porquê fixo) sem a resposta.
     """
     imagens = []
     for inicio, fim, caixa in lugares:
@@ -2981,7 +3001,7 @@ def _o_que_cobrem(video, lugares, nome, o_que):
         if imagem is None:
             return None, ALTO_SEM_OS_QUADROS
         imagens.append((imagem, "image/jpeg"))
-    texto = _resposta_das_fotos(PROMPT_DO_ALTO.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado", o_que=o_que), imagens)
+    texto = _resposta_das_fotos(pedido.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado", o_que=o_que), imagens)
     if not texto.strip():
         return None, ALTO_SEM_A_IA
     cobre = (_json_do_texto(texto) or {}).get("cobre")
@@ -3003,7 +3023,8 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
     nos quadros, "ocupado": dados como ocupados e livres nos quadros}; sem a resposta, {"motivo":
     ALTO_SEM_OS_QUADROS, ALTO_SEM_A_IA ou ALTO_FORA_DO_FORMATO}); (0, 0, {}) sem nada a conferir. Cada texto do momento
     (textos["momentos"], momentos_nos_vaos; na_cena: a frase do começo já passou antes do vídeo) é conferido na mesma pergunta e
-    leva a resposta com ele ("livre").
+    leva a resposta com ele ("livre"). O rosto que o servidor mede embaixo do retângulo (rostos.do_video) o cobre, mesmo com a IA
+    dizendo que está livre ou sem responder; "rosto" conta quantos só a medida viu.
     """
     alto = "alto_direita" if lado == MINIATURA_A_ESQUERDA else "alto_esquerda"
     momentos = []
@@ -3040,23 +3061,29 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
         conferidos += [(momento, _caixa_no_alto(_momento_no_lugar(momento, tamanho, COR_DA_FORTE, lado))) for momento in do_momento]
     if not conferidos:
         return 0, 0, {}
-    cobre, motivo = _o_que_cobrem(video, [
-        (*((momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]), caixa) for momento, caixa in conferidos],
-        nome, UM_TEXTO_NOSSO)
-    if cobre is None:
-        return len(conferidos), None, {"motivo": motivo}
-    discordou = {"livre": 0, "ocupado": 0}
-    for (momento, _caixa), coberto in zip(conferidos[das_partes:], cobre[das_partes:]):
-        momento["livre"] = not coberto
-    for (momento, _caixa), coberto in zip(conferidos[:das_partes], cobre):
+    lugares = [(*((momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]), caixa)
+               for momento, caixa in conferidos]
+    cobre, motivo = _o_que_cobrem(video, lugares, nome, UM_TEXTO_NOSSO)
+    no_rosto = rostos.cobertos(rostos.do_video(video), lugares)
+    discordou = {"livre": 0, "ocupado": 0} if cobre else {"motivo": motivo}
+    if any(no_rosto):
+        discordou["rosto"] = sum(rosto and not (cobre and cobre[n]) for n, rosto in enumerate(no_rosto))
+    elif not cobre:
+        return len(conferidos), None, discordou
+    # Coberto (True), livre (False) ou, sem a resposta da IA e sem rosto ali, como estava (None).
+    vistos = [rosto or (cobre[n] if cobre else None) for n, rosto in enumerate(no_rosto)]
+    for (momento, _caixa), coberto in zip(conferidos[das_partes:], vistos[das_partes:]):
+        if coberto is not None:
+            momento["livre"] = not coberto
+    for (momento, _caixa), coberto in zip(conferidos[:das_partes], vistos):
         if coberto and alto in momento[2]:
             momento[2] = [lugar for lugar in momento[2] if lugar != alto]
-            discordou["livre"] += 1
-        elif not coberto and alto not in momento[2]:
+            discordou["livre"] = discordou.get("livre", 0) + 1
+        elif coberto is False and alto not in momento[2]:
             momento[2].append(alto)
             discordou["ocupado"] += 1
     textos["lugares_nos_momentos"] = momentos
-    return len(conferidos), cobre.count(False), discordou
+    return len(conferidos), vistos.count(False) if cobre else None, discordou
 
 
 def resultado_do_alto(conferidos, livres, discordou=None):
@@ -3065,16 +3092,17 @@ def resultado_do_alto(conferidos, livres, discordou=None):
     os momentos em que a 1ª resposta da IA discordou dos quadros (discordou, o de conferir_o_alto), quando algum, e,
     sem a resposta, o porquê, quando veio.
     """
+    motivo, no_rosto = (discordou or {}).get("motivo"), (discordou or {}).get("rosto")
+    com_rosto = f"; {no_rosto} com um rosto que só a medida viu" if no_rosto else ""
     if livres is None:
-        motivo = (discordou or {}).get("motivo")
-        return ALTO_SEM_RESPOSTA, f"{conferidos} momento(s) a conferir" + (f"; {motivo}" if motivo else "")
+        return ALTO_SEM_RESPOSTA, f"{conferidos} momento(s) a conferir" + (f"; {motivo}" if motivo else "") + com_rosto
     resultado = ALTO_LIVRE if livres == conferidos else ALTO_OCUPADO if not livres else ALTO_LIVRE_EM_PARTE
     detalhe = f"{livres} de {conferidos} momento(s) com o alto livre nos quadros"
     if (discordou or {}).get("livre"):
         detalhe += f"; {discordou['livre']} livre(s) pela 1ª resposta e coberto(s) nos quadros"
     if (discordou or {}).get("ocupado"):
         detalhe += f"; {discordou['ocupado']} ocupado(s) pela 1ª resposta e livre(s) nos quadros"
-    return resultado, detalhe
+    return resultado, detalhe + com_rosto
 
 
 def _momentos_conferidos(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
@@ -5255,11 +5283,48 @@ NADA_DO_CRIADOR = "nada do criador por cima"
 COM_O_TEMPO, SEM_O_TEMPO = "o que o criador pôs por cima, com o tempo", "o que o criador pôs por cima, sem o tempo"
 
 
-def _registrar_o_que_sumiu(sob, duracao=0.0):
+def _na_seta(por_cima, rotulo_de_ia=False):
+    """As coisas do criador (as que têm o tempo) que passam pelo lugar da seta, que sobe com o Rótulo de IA."""
+    caixa = caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0)
+    return [coisa for coisa in por_cima or () if len(coisa) >= 6 and _cruza_a_caixa(coisa, caixa)]
+
+
+def _onde_estao(coisas):
+    """"12-88% x 55-70%": o lugar de cada coisa do criador na tela (da esquerda à direita e do alto ao pé), só os números."""
+    return ", ".join(f"{esquerda:.0f}-{direita:.0f}% x {topo:.0f}-{base:.0f}%" for esquerda, direita, topo, base, *_tempo in coisas)
+
+
+def _conferir_a_seta(video, textos, rotulo_de_ia=False):
+    """
+    A 2ª pergunta da seta (PROMPT_DA_SETA) sobre cada coisa do criador que a faria sumir, no tempo dela, enquanto o servidor edita.
+    Devolve o que espera a resposta (True: o lugar está livre em todas, e a seta fica o vídeo inteiro), ou None quando ela sumiria por
+    pouco tempo ou há coisa demais ali.
+    """
+    coisas, duracao = _na_seta(textos.get("por_cima"), rotulo_de_ia), videos.duracao(video)
+    caixa = caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0)
+    sumida = sum(max(0.0, min(fim, duracao) - inicio) for inicio, fim in tempos_sob_o_criador([caixa], coisas))
+    if not duracao or sumida < SETA_SUMIDA_DEMAIS * duracao or len(coisas) > COISAS_CONFERIDAS:
+        return None
+    lugares = [(min(coisa[4], duracao), min(coisa[5], duracao), caixa) for coisa in coisas]
+    fio = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    feita = fio.submit(contextvars.copy_context().run, _o_que_cobrem, video, lugares, "", "", PROMPT_DA_SETA)
+    fio.shutdown(wait=False)
+
+    def esperar():
+        cobre, motivo = feita.result()
+        livre = cobre is not None and not any(cobre)
+        registro_processos.registrar("shopee_video", PROCESSO_DA_SETA,
+                                     ALTO_LIVRE if livre else ALTO_SEM_RESPOSTA if cobre is None else ALTO_OCUPADO,
+                                     f"{motivo + ': ' if motivo else ''}{_onde_estao(coisas)}", ok=None)
+        return livre
+    return esperar
+
+
+def _registrar_o_que_sumiu(sob, duracao=0.0, na_seta=()):
     """
     O registro das setinhas, da moldura (P218 1) e da legenda da fala (P224 1) que sumiram sob o que o criador pôs
     por cima (sob: o "sob_o_criador" de editar e do Editor 2), com os segundos dentro do vídeo (duracao; sem ela,
-    só os trechos).
+    só os trechos). na_seta: as coisas dele que passam pela seta (_na_seta), para o registro dizer onde estavam.
     """
     sumiram = [(nome, artigo, (sob or {}).get(chave)) for chave, nome, artigo in SOMEM_SOB_O_CRIADOR
                if (sob or {}).get(chave)]
@@ -5273,6 +5338,8 @@ def _registrar_o_que_sumiu(sob, duracao=0.0):
     juntos = nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1]
     resultado = juntos + (" sumiram" if len(nomes) > 1 or nomes[0].startswith("as ") else " sumiu")
     detalhe = "; ".join(f"{nome}: {quanto(trechos)}" for nome, _artigo, trechos in sumiram)
+    if na_seta and sob.get("setinhas"):
+        detalhe += f"; na seta: {_onde_estao(na_seta[:3])}"
     registro_processos.registrar("shopee_video", PROCESSO_SOB_O_CRIADOR, resultado, detalhe, ok=None)
 
 
@@ -5532,7 +5599,10 @@ def _adiantar_as_medidas(video):
     fala), feitas enquanto ela responde: o videos.py guarda cada uma. Devolve o que espera o fim delas.
     """
     def medir():
-        for medida in (videos.recorte_da_tela, videos.mudo, videos.volume_do_som, videos.batida_e_notas):
+        videos.recorte_da_tela(video)
+        # Os rostos, ao lado do resto: quem precisa deles (o alto dos textos e os estilos) espera o fim da medida.
+        threading.Thread(target=rostos.do_video, args=(video,), daemon=True).start()
+        for medida in (videos.mudo, videos.volume_do_som, videos.batida_e_notas):
             medida(video)
         if videos.palavras_faladas(video) and _pode_ter_musica(video):
             import separacao_shopee_video as separacao
@@ -5716,6 +5786,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     o_alto = None if sem_a_nossa_chamada or corpo_da_skill and not textos.get("chamada") \
         else _conferir_o_alto_ao_lado(video, textos, canto, produto,
                                       **({"os_do_momento": True, "na_cena": vai_a_cena} if os_do_momento else {}))
+    # No corpo que o Claude editou, o lugar da seta já ficou livre: o que o criador pôs no vídeo de antes não conta.
+    a_seta = None if not textos or not escolhas["setinhas"] else (lambda: True) if corpo_da_skill \
+        else _conferir_a_seta(video, textos, rotulo_de_ia)
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
@@ -5857,6 +5930,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     if o_alto:
         o_alto()
         etapas.feita("lugares")
+    if a_seta and a_seta():
+        escolhas = escolhas_certas(dict(escolhas, **{SETA_LIVRE: True}))
     if anotar is not None:
         # O que o Editar ✏️ do rascunho precisa para refazer a edição sem perguntar de novo à IA (P192 1).
         # O tempo da foto do começo também: o Editar ✏️ a refaz com ele, e a medição da P221 1 separa os posts.
@@ -5908,7 +5983,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                                      f"{postas} trecho(s), {palavras} palavra(s) em {segundos:.0f} s de fala"
                                      if postas else sem_legendas or "nenhum trecho cabe", ok=True if postas else None)
         avisado += COM_AS_LEGENDAS_DA_FALA if postas else ""
-        _registrar_o_que_sumiu(resumo.get("sob_o_criador"), resumo.get("original") or 0.0)
+        _registrar_o_que_sumiu(resumo.get("sob_o_criador"), resumo.get("original") or 0.0, _na_seta(textos.get("por_cima"), rotulo_de_ia))
         _registrar_o_volume(resumo.get("volume"))
         _registrar_o_baixinho(som.get("baixinho"))
         _registrar_a_musica(som.get("musica"))
@@ -5941,7 +6016,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                       rotulo_de_ia, cor=na_moldura, escolhas=escolhas, por_cima=textos.get("por_cima", ()), anotar=sob,
                       **({"cena": cena} if cena else {}), **({"som_da_abertura": som_da_abertura} if som_da_abertura else {}))
     if not motivo_1:
-        _registrar_o_que_sumiu(sob.get("sob_o_criador"))
+        _registrar_o_que_sumiu(sob.get("sob_o_criador"), na_seta=_na_seta(textos.get("por_cima"), rotulo_de_ia))
         _registrar_o_volume(sob.get("volume"))
         _registrar_o_baixinho(som.get("baixinho"))
         _registrar_a_musica(som.get("musica"))
