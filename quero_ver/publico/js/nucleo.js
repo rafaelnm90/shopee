@@ -4,12 +4,12 @@
  * dados) são ligadas no começo pelo app.js, e nada mais no app precisa saber quais são.
  */
 
-import { ErroDaFonte, hoje, idDoNome, normalizar } from "./base.js";
+import { ErroDaFonte, hoje, idDoNome, normalizar, umaLinha } from "./base.js";
 import { anotar, comEpisodios, comoVisto, daTemporada, emDia, episodiosDe, noLugar } from "./episodios.js";
 import { noTmdb, ondeAlugar, ondeVer, semLugar } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
 import { exemploDaPagina, quemAbre } from "./servicos.js";
-import { mesmaObra, tituloConferido } from "./titulo.js";
+import { mesmaObra, tituloConferido, topicosConferidos } from "./titulo.js";
 
 const UM_DIA = 24 * 60 * 60 * 1000;
 /** Tudo é conferido uma vez por dia, e o que não está em lugar nenhum, ou só pela estreia, de 3 em 3 horas: ele pode chegar a qualquer momento. */
@@ -39,7 +39,7 @@ export const estado = {
   /** A guarda respondeu: uma lista vazia é vazia mesmo. */
   confirmado: false,
   titulos: new Map(),
-  ajustes: { meus: [], placa: "", comecou: false },
+  ajustes: { meus: [], placa: "", topicos: [], comecou: false },
   guarda: null,
   fonte: null,
   /** Os links diretos que o servidor acha: {desde, parados}. Sem a chave deles, null. */
@@ -50,8 +50,6 @@ export const estado = {
   /** Ainda não se sabe se há de onde buscar. */
   procurandoFonte: true,
 };
-
-const placaConferida = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, MAIOR_PLACA) : "");
 
 const ouvintes = new Set();
 let avisando = false;
@@ -81,7 +79,8 @@ export function ligarGuarda(guarda, { aoFalhar } = {}) {
       estado.ajustes = {
         meus: Array.isArray(ajustes.meus) ? ajustes.meus.filter((s) => typeof s === "string") : [],
         nomes: ajustes.nomes && typeof ajustes.nomes === "object" ? ajustes.nomes : {},
-        placa: placaConferida(ajustes.placa),
+        placa: umaLinha(ajustes.placa, MAIOR_PLACA),
+        topicos: topicosConferidos(ajustes.topicos),
         comecou: ajustes.comecou === true,
       };
       estado.confirmado ||= confirmado;
@@ -471,10 +470,10 @@ export function salvarAjustes(campos) {
   mudou();
 }
 
-/** A cópia de segurança: a lista, os streamings e o nome na placa, nunca senha nem chave. */
+/** A cópia de segurança: a lista, os streamings, os tópicos e o nome na placa, nunca senha nem chave. */
 export function exportar() {
-  const { meus, nomes, placa } = estado.ajustes;
-  return JSON.stringify({ app: "quero-ver", versao: 1, em: new Date().toISOString(), titulos: lista(), ajustes: { meus, nomes, placa } });
+  const { meus, nomes, placa, topicos } = estado.ajustes;
+  return JSON.stringify({ app: "quero-ver", versao: 1, em: new Date().toISOString(), titulos: lista(), ajustes: { meus, nomes, placa, topicos } });
 }
 
 /** Junta uma cópia à lista: o que já está aqui fica como está, e o visto continua visto. Devolve quantos entraram. */
@@ -493,9 +492,10 @@ export function importar(texto) {
     guardar({ ...t, adicionado: t.adicionado || Date.now() });
     novos++;
   }
-  const { meus, nomes, placa } = copia.ajustes || {};
+  const { meus, nomes, placa, topicos } = copia.ajustes || {};
   if (!estado.ajustes.meus.length && Array.isArray(meus)) salvarAjustes({ meus, nomes: nomes || {}, comecou: true });
-  if (!estado.ajustes.placa && placaConferida(placa)) salvarAjustes({ placa: placaConferida(placa) });
+  if (!estado.ajustes.placa && umaLinha(placa, MAIOR_PLACA)) salvarAjustes({ placa: umaLinha(placa, MAIOR_PLACA) });
+  if (topicosConferidos(topicos).length) salvarAjustes({ topicos: topicosConferidos([...estado.ajustes.topicos, ...topicos]) });
   return novos;
 }
 
@@ -506,7 +506,7 @@ export async function casarComTmdb() {
   for (const t of lista().filter((x) => !x.tmdb)) {
     const achado = (await estado.fonte.buscar(t.titulo)).itens.find((a) => mesmaObra(t, a));
     if (!achado) continue;
-    const daPessoa = { estado: t.estado, adicionado: t.adicionado, vistoEm: t.vistoEm };
+    const daPessoa = { estado: t.estado, adicionado: t.adicionado, vistoEm: t.vistoEm, topicos: t.topicos };
     tirar(t.id);
     if (!estado.titulos.has(achado.id)) guardar({ ...achado, ...daPessoa });
     await completar(achado.id).catch(() => {});

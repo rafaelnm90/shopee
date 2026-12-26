@@ -4,9 +4,10 @@
  * Rafael).
  */
 
-import { h, icone, normalizar } from "./base.js";
+import { h, icone } from "./base.js";
 import { estado } from "./nucleo.js";
 import { marcaDoServico } from "./pecas.js";
+import { criarListaPorCima, linhaDaLista } from "./por_cima.js";
 import { SERVICOS, dadosDoServico } from "./servicos.js";
 
 const DE_FABRICA = SERVICOS.map((s) => s.id);
@@ -63,53 +64,13 @@ export function escolhaDeStreamings(aoMudar) {
   return el;
 }
 
-/** Para comparar o nome de um streaming com o que a pessoa escreveu: "plutotv" e "Pluto TV" são o mesmo. */
-const semEspacos = (nome) => normalizar(nome).replaceAll(" ", "");
-
-/** A lista com todos, por cima da tela: cada toque acende ou apaga um, e ela só sai quando a pessoa sai. */
+/** A lista com todos: cada toque acende ou apaga um, e ela só sai quando a pessoa sai. */
 function listaDeTodos({ aoTocar, aoFechar }) {
-  const campo = h("input", { type: "search", placeholder: "Procurar pelo nome", "aria-label": "Procurar streaming pelo nome", autocomplete: "off", enterkeyhint: "done", maxlength: 60, oninput: filtrar });
-  const limpar = h("button", { type: "button", class: "botao-icone limpar", "aria-label": "Limpar a busca", onclick: () => {
-    campo.value = "";
-    filtrar();
-    campo.focus();
-  } }, icone("fechar"));
-  const linhas = h("ul");
-  const situacao = h("p", { class: "apoio", role: "status" });
-  const rolo = h("div", { class: "rolo" }, linhas, situacao);
-  const fechar = () => el.close();
-  // Aberta com showModal, ela também sai pelo gesto de voltar do celular.
-  const el = h("dialog", { class: "por-cima todos-os-streamings", "aria-label": "Todos os streamings", onclose: aoFechar },
-    h("header", { class: "barra-de-titulo" }, h("button", { type: "button", class: "botao-icone", "aria-label": "Voltar", onclick: fechar }, icone("voltar")), h("h2", null, "Todos os streamings")),
-    h("form", { class: "busca", role: "search", onsubmit: (evento) => {
-      evento.preventDefault();
-      campo.blur();
-    } }, campo, limpar),
-    rolo,
-    h("footer", null, h("button", { type: "button", class: "botao forte grande", onclick: fechar }, "Fechar a lista")));
-  let recado = "";
-
-  function filtrar() {
-    const procurado = semEspacos(campo.value);
-    for (const linha of linhas.children) linha.hidden = !linha.dataset.nome.includes(procurado);
-    const achou = [...linhas.children].some((linha) => !linha.hidden);
-    situacao.textContent = achou ? recado : `Nenhum streaming com o nome "${campo.value.trim()}".`;
-    rolo.scrollTop = 0;
-  }
-
-  return {
-    el,
-    abrir() {
-      campo.value = "";
-      filtrar();
-      el.showModal();
-    },
-    mostrar(servicos, novoRecado = "") {
-      recado = novoRecado;
-      linhas.replaceChildren(...servicos.map((servico) => h("li", { dados: { nome: semEspacos(servico.nome) } },
-        h("button", { type: "button", class: "streaming", dados: { servico: servico.s }, onclick: () => aoTocar(servico.s, servico.nome) },
-          marcaDoServico(servico), h("strong", null, servico.nome), h("span", { class: "bolinha" }, icone("feito"))))));
-      filtrar();
-    },
-  };
+  const lista = criarListaPorCima({
+    classe: "com-busca", titulo: "Todos os streamings", procurar: "Procurar streaming pelo nome", nenhum: (nome) => `Nenhum streaming com o nome "${nome}".`,
+    sair: "Fechar a lista", aoFechar,
+  });
+  const linha = (servico) => linhaDaLista(servico.nome, h("button", { type: "button", class: "streaming", dados: { servico: servico.s }, onclick: () => aoTocar(servico.s, servico.nome) },
+    marcaDoServico(servico), h("strong", null, servico.nome), h("span", { class: "bolinha" }, icone("feito"))));
+  return { ...lista, mostrar: (servicos, recado) => lista.mostrar(servicos.map(linha), recado) };
 }

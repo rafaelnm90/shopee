@@ -3,7 +3,7 @@
  * que volta dela ou de uma cópia de segurança, que pode ter sido mexida ou vir de uma versão antiga do app.
  */
 
-import { normalizar } from "./base.js";
+import { normalizar, umaLinha } from "./base.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
 import { paginaNoServico } from "./servicos.js";
 import { ARTIGO } from "./wikipedia.js";
@@ -44,6 +44,22 @@ const vistos = (v) => {
 };
 
 const data = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : null);
+
+/** O maior nome de um tópico (topicos.js) e quantos deles podem existir. */
+export const MAIOR_TOPICO = 24;
+const MAIS_TOPICOS = 40;
+
+/** Para comparar dois tópicos: "Séries de Comédia" e "series de comedia" são o mesmo. O nome que é só um emoji vale como está. */
+const chaveDo = (topico) => normalizar(topico) || topico;
+export const mesmoTopico = (a, b) => chaveDo(a) === chaveDo(b);
+export const estaNoTopico = (t, topico) => (t.topicos || []).some((outro) => mesmoTopico(outro, topico));
+
+/** Os nomes de tópico que valem, cada um uma vez, como foram escritos primeiro. */
+export function topicosConferidos(v) {
+  const nomes = new Map();
+  for (const nome of (Array.isArray(v) ? v : []).map((bruto) => umaLinha(bruto, MAIOR_TOPICO)).filter(Boolean)) if (!nomes.has(chaveDo(nome))) nomes.set(chaveDo(nome), nome);
+  return [...nomes.values()].slice(0, MAIS_TOPICOS);
+}
 
 const CAMPOS = {
   id,
@@ -92,6 +108,8 @@ const CAMPOS = {
   estado: (v) => (v === "visto" ? "visto" : "quero"),
   adicionado: numero,
   vistoEm: numero,
+  // Os tópicos em que a pessoa o pôs, sem sair da lista.
+  topicos: topicosConferidos,
   chegou: (v) => (typeof v?.s === "string" && numero(v.em) ? { s: v.s.slice(0, 60), em: v.em } : null),
 };
 

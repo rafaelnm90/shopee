@@ -11,6 +11,7 @@ import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, contando, depoisDaTv, duvidaDe, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, naTv, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
+import { criarTopicosDaFicha } from "./topicos_na_tela.js";
 
 const VALIDADE = 30 * 60 * 1000;
 /** Quem para na ficha por este tempo está lendo, e não só passando por ela. */
@@ -35,6 +36,7 @@ export function criarFicha(raiz, { aoFechar }) {
   /** Dos títulos sem sinopse em português, como vai a procura de uma: "procurando", "falhou" ou "acabou". */
   const sinopses = new Map();
   const episodios = criarEpisodios();
+  const topicos = criarTopicosDaFicha();
   let desenhada = "";
 
   const doTitulo = () => {
@@ -227,6 +229,7 @@ export function criarFicha(raiz, { aoFechar }) {
           [nomeDoTipo(t.tipo), t.ano, tamanho].filter(Boolean).map((dado) => h("span", { class: "dado" }, String(dado))),
           t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao))),
       h("div", { class: "ficha-acoes" }, botaoQuero(t, { destaque: true }), botaoJaVi(t)),
+      topicos.el,
       chegou && h("p", { class: "novidades" }, `Chegou ${noServico(chegou.s, ondeVer(t).find((s) => s.s === chegou.s)?.nome)} em ${quando(chegou.em)}.`),
       situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),
       ondeAssistir(t),
@@ -243,9 +246,10 @@ export function criarFicha(raiz, { aoFechar }) {
     if (id === null) return;
     const t = doTitulo();
     procurarSinopse(t);
-    // Os episódios se acertam sozinhos: marcar um não pode fazer a ficha inteira piscar.
+    // Os episódios e os tópicos se acertam sozinhos: marcar um não pode fazer a ficha inteira piscar.
     episodios.mostrar(t);
-    const { vistos, vistoEm, ...resto } = t || {};
+    topicos.mostrar(t);
+    const { vistos, vistoEm, topicos: _, ...resto } = t || {};
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
     const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(vistos && andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), Boolean(t && contando(t)), t && duvidaDe(t), depoisDaTv(), sinopses.get(id)]);
     if (agora === desenhada) {
@@ -263,8 +267,8 @@ export function criarFicha(raiz, { aoFechar }) {
     const vazia = h("p", { class: "recado" }, situacao && situacao !== "carregando" ? situacao : estado.fonte?.automatica || estado.procurandoFonte || !estado.pronto ? "Abrindo…" : "Não achei esse título.");
     raiz.replaceChildren(voltar, h("div", { class: "ficha-corpo" }, (t ? corpo(t) : [vazia]).filter(Boolean)));
     if (mesma) raiz.scrollTop = rolado;
-    // Os episódios mudam de lugar junto com a ficha, e quem estava num deles segue nele.
-    if (episodios.el.contains(foco)) foco.focus({ preventScroll: true });
+    // Os episódios e os tópicos mudam de lugar junto com a ficha, e quem estava num deles segue nele.
+    if (episodios.el.contains(foco) || topicos.el.contains(foco)) foco.focus({ preventScroll: true });
     acharPagina();
   }
 

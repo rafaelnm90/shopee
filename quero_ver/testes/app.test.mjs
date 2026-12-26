@@ -701,6 +701,161 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  for (const tela of [[360, 640], [393, 852]]) {
+    naCasa(`os tópicos: os desenhos num grupo, sem sair da lista, e o sorteio só deles, em ${tela.join("x")}`, async (casa, abrir) => {
+      const c = await abrir({ tela });
+      const { pagina, botao, elo } = c;
+      const topicosEm = (nome) => pagina.getByRole("region", { name: nome }).getByRole("group", { name: "Tópicos" });
+      const porCima = pagina.getByRole("dialog", { name: /^Pôr em / });
+      const linhas = porCima.locator(".streaming");
+      const doTopico = pagina.locator(".estante");
+      await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+      assert.equal(await botao("Novo tópico").count(), 0, "sem nada na lista, não há o que agrupar");
+      await porNaLista(c, "Dan Da Dan", "Succession", "A Viagem de Chihiro", "Fleabag");
+      await c.fiscalizar("a tela inicial sem tópico");
+      await botao("Novo tópico").click();
+      await c.fiscalizar("o nome do tópico");
+      await botao("Criar o tópico").click();
+      await pagina.getByText("Escreva um nome.").waitFor();
+      await botao("Desenho").click();
+      assert.deepEqual(await linhas.locator("strong").allInnerTexts(), ["A Viagem de Chihiro", "Dan Da Dan", "Fleabag", "Succession"], "o que parece ser dele vem primeiro");
+      assert.equal(await porCima.getByRole("searchbox").count(), 0, "a lista curta cabe na tela");
+      await c.fiscalizar("os títulos do tópico");
+      for (const nome of [/^Dan Da Dan/, /^A Viagem de Chihiro/, /^Succession/, /^Succession/]) await botao(nome, porCima).click();
+      await botao("Pronto").click();
+      await botao("Desenho 2").waitFor();
+      await pagina.getByRole("heading", { name: "Para ver — 4 títulos" }).waitFor();
+      await c.fiscalizar("a tela inicial com o tópico");
+
+      // O desenho que entra na lista depois é sugerido, e só entra no tópico quando a pessoa diz.
+      await porNaLista(c, "Robô Selvagem");
+      await botao("Desenho 2").click();
+      await doTopico.getByRole("heading", { name: "Desenho" }).waitFor();
+      assert.deepEqual((await c.cartazes("Títulos da lista")).sort(), ["A Viagem de Chihiro", "Dan Da Dan"]);
+      await doTopico.getByText("Robô Selvagem parece ser daqui.").waitFor();
+      await c.fiscalizar("a página do tópico");
+      // Quem viu a lista toda e o deixou de fora não ouve a mesma sugestão de novo.
+      await botao("Escolher").click();
+      await botao("Pronto").click();
+      await doTopico.getByText("parece ser daqui").waitFor({ state: "hidden" });
+      await botao("Pôr títulos").click();
+      await botao(/^Robô Selvagem/, porCima).click();
+      await botao("Pronto").click();
+      await botao("Para ver 3").waitFor();
+
+      // Três sorteios, três desenhos: nenhum repete, e nada de fora do tópico aparece.
+      await botao("Sortear", doTopico).click();
+      const sairam = [];
+      for (let i = 0; i < 3; i++) {
+        if (i) await botao("Sortear outro").click();
+        await elo("Ver a ficha").waitFor();
+        sairam.push((await pagina.locator(".letreiro:visible h1").getAttribute("aria-label")));
+      }
+      assert.deepEqual(sairam.sort(), ["A Viagem de Chihiro", "Dan Da Dan", "Robô Selvagem"]);
+      const sorteio = pagina.locator("[aria-label=Sorteio]");
+      assert.equal(await botao("Desenho", sorteio).getAttribute("aria-pressed"), "true");
+      await c.fiscalizar("o sorteio do tópico");
+      await botao("Tudo", sorteio).click();
+      await sorteio.getByText("5 títulos no sorteio").waitFor();
+      await botao("Desenho", sorteio).click();
+      await sorteio.getByText("3 títulos em Desenho").waitFor();
+
+      // Na ficha, um toque põe ou tira, e o tópico novo já nasce com o título.
+      await elo("Minha lista").click();
+      await elo(/^Fleabag,/).click();
+      const ficha = pagina.locator("#ficha");
+      await botao("Desenho", ficha).click();
+      assert.equal(await botao("Desenho", ficha).getAttribute("aria-pressed"), "true");
+      await botao("Desenho", ficha).click();
+      assert.equal(await botao("Desenho", ficha).getAttribute("aria-pressed"), "false");
+      await botao("Novo tópico", ficha).click();
+      await pagina.getByLabel("Ou escreva outro nome").fill("  para   rir ");
+      await botao("Criar o tópico").click();
+      assert.equal(await botao("para rir", ficha).getAttribute("aria-pressed"), "true");
+      await c.fiscalizar("a ficha com os tópicos");
+      await botao("Na lista", ficha).click();
+      await botao("Quero ver", ficha).waitFor();
+      assert.ok(await ficha.getByRole("group", { name: "Tópicos" }).isHidden(), "fora da lista, não há tópico");
+      await botao("Desfazer").click();
+      assert.equal(await botao("para rir", ficha).getAttribute("aria-pressed"), "true");
+      await botao("Voltar", ficha).click();
+
+      // O nome novo vale em toda parte; apagado, o tópico volta pelo Desfazer, com os títulos.
+      await botao("Desenho 3").click();
+      await botao("Mudar o tópico").click();
+      await c.fiscalizar("mudar o tópico");
+      await pagina.getByLabel("Nome do tópico").fill("Animação");
+      await botao("Guardar o nome").click();
+      await doTopico.getByRole("heading", { name: "Animação" }).waitFor();
+      assert.deepEqual(await topicosEm("Estante").getByRole("button").allInnerTexts(), ["Tudo", "Animação", "para rir", "Novo tópico"]);
+      await botao("Mudar o tópico").click();
+      await botao("Apagar o tópico").click();
+      await doTopico.getByRole("heading", { name: "Estante" }).waitFor();
+      assert.equal((await c.cartazes("Títulos da lista")).length, 5, "os títulos continuam na lista");
+      await botao("Desfazer").click();
+      await botao("Animação", topicosEm("Estante")).click();
+      assert.equal((await c.cartazes("Títulos da lista")).length, 3);
+      await tudoSalvo(pagina);
+
+      const outro = await abrir({ tela });
+      await outro.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);
+      await outro.botao("Entrar").click();
+      await outro.botao("Animação 3").waitFor();
+      await outro.botao("para rir 1").click();
+      assert.deepEqual(await outro.cartazes("Títulos da lista"), ["Fleabag"]);
+      await outro.fechar();
+      await c.fechar();
+    });
+  }
+
+  naCasa("o tópico sem nada para ver diz por quê, na estante e no sorteio, e a lista comprida tem busca", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const porCima = pagina.getByRole("dialog", { name: /^Pôr em / });
+    await primeiraVez(c);
+    const nomes = ["Duna", "Parasita", "Cidade de Deus", "A Origem", "Interestelar", "Barbie", "Hereditário", "Succession", "Dark", "Ruptura", "O Urso", "The Last of Us", "Fleabag"];
+    await porNaLista(c, ...nomes);
+    await botao("Novo tópico").click();
+    await botao("Sitcom").click();
+    // O TMDB diz que é sitcom pelas marcas da obra, que só a ficha dela traz.
+    await pagina.getByText("O resto da sua lista").waitFor();
+    assert.deepEqual(await porCima.locator(".streaming strong").first().innerText(), "O Urso");
+    await pagina.getByRole("searchbox", { name: "Procurar na sua lista" }).fill("ta 2");
+    await porCima.getByText('Nada na sua lista com o nome "ta 2".').waitFor();
+    await pagina.getByRole("searchbox", { name: "Procurar na sua lista" }).fill("parasi");
+    assert.deepEqual(await porCima.locator(".streaming:visible strong").allInnerTexts(), ["Parasita"]);
+    assert.ok(await porCima.getByText("O resto da sua lista").isHidden());
+    await c.fiscalizar("a busca nos títulos");
+    await botao("Voltar", porCima).click();
+
+    await botao("Sitcom 0").click();
+    await pagina.getByRole("heading", { name: "Sitcom ainda está vazio" }).waitFor();
+    await c.fiscalizar("o tópico vazio");
+    await elo("Sortear").click();
+    await botao("Sitcom", sorteio).click();
+    await sorteio.getByRole("heading", { name: "Sitcom ainda está vazio" }).waitFor();
+    await botao("Pôr títulos", sorteio).click();
+    await botao(/^Barbie/, porCima).click();
+    await botao("Pronto").click();
+    await sorteio.getByText("1 título em Sitcom").waitFor();
+    await botao("Sortear", sorteio).click();
+    await botao("Já vi", sorteio).click();
+    await botao("Desenho").count();
+    await elo("Minha lista").click();
+    await botao("Sitcom 1").click();
+    await pagina.getByRole("heading", { name: "Nada para ver em Sitcom" }).waitFor();
+    assert.ok(await botao("Sortear", pagina.locator(".do-topico")).isDisabled());
+    await botao("Já vi 1").click();
+    assert.deepEqual(await c.cartazes("Títulos da lista"), ["Barbie"]);
+    await elo("Sortear").click();
+    await botao("Tudo", sorteio).click();
+    await botao("Sitcom", sorteio).click();
+    await sorteio.getByRole("heading", { name: "Nada para ver em Sitcom" }).waitFor();
+    await c.fiscalizar("o tópico já visto no sorteio");
+    await c.fechar();
+  });
+
   naCasa("saiu a continuação de um filme que a pessoa não viu: o sorteio indica o primeiro por ver, e o Já vi anda na ordem", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;

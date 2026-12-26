@@ -42,7 +42,7 @@ const TITULOS = [
 const EMISSORAS = { 76331: [49, "HBO"], 70523: [213, "Netflix"], 95396: [2552, "Apple TV"], 136315: [453, "Hulu"], 1396: [174, "AMC"], 100088: [49, "HBO"], 67070: [3, "BBC Three"], 111110: [213, "Netflix"], 240411: [94, "MBS"], 900008: [1024, "Prime Video"] };
 
 /** As marcas que o TMDB dá à obra, por título: o terror e o suspense das séries só vêm por aqui. */
-const PALAVRAS = { 70523: [{ id: 316362, name: "thriller" }, { id: 4379, name: "time travel" }], 95396: [{ id: 288394, name: "suspense" }] };
+const PALAVRAS = { 70523: [{ id: 316362, name: "thriller" }, { id: 4379, name: "time travel" }], 95396: [{ id: 288394, name: "suspense" }], 136315: [{ id: 193171, name: "sitcom" }] };
 
 /**
  * Os episódios das séries. As outras têm 9 por temporada, já saíram todos e a série acabou. Estas estão no ar:

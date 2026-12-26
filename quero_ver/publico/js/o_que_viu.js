@@ -4,12 +4,12 @@
  */
 
 import { ondeFicou, passaNo } from "./ajudante.js";
-import { avisar, duracao, h, icone, linhaCurta } from "./base.js";
-import { cartaz } from "./capa.js";
+import { avisar, duracao, h, linhaCurta } from "./base.js";
 import { MAIS_SEGUIDOS, TEMPO_COMUM, andamento, emFrase, episodiosDe, mesmoEpisodio, sigla } from "./episodios.js";
 import { jaEstreou, ordenar } from "./filtros.js";
 import { lista, marcarEpisodios, marcarVisto } from "./nucleo.js";
 import { avisarEpisodios, seletor } from "./pecas.js";
+import { abrirPorCima, botaoDoTitulo } from "./por_cima.js";
 import { responderDaTv, temOQueVer } from "./vendo.js";
 
 const UM_MINUTO = 60_000;
@@ -71,8 +71,8 @@ export function perguntarOQueViu({ n, s, de, ate, texto }) {
   function linha(t) {
     const serie = t.tipo === "serie";
     const ateQual = h("div", { class: "ate-onde", hidden: true });
-    const botao = h("button", { type: "button", class: "streaming", "aria-pressed": "false", onclick: () => {
-      const entra = !escolhidos.has(t.id);
+    const apoio = serie ? [`Próximo: ${sigla(t, andamento(t).proximo)}`, duracao(t.duracao)].filter(Boolean).join(" · ") : linhaCurta(t);
+    const botao = botaoDoTitulo(t, { apoio, aoTocar(entra) {
       if (!entra) escolhidos.delete(t.id);
       else if (!serie) escolhidos.set(t.id, { t, episodios: [] });
       else {
@@ -82,23 +82,14 @@ export function perguntarOQueViu({ n, s, de, ate, texto }) {
         ateQual.replaceChildren("Até qual?", seletor({ rotulo: `${t.titulo}: até qual`, opcoes: episodios.map((e, i) => [String(i), sigla(t, e)]), valor: String(cabem - 1), filtra: false, aoMudar: dizer }).el);
       }
       ateQual.hidden = !entra || !serie;
-      botao.setAttribute("aria-pressed", String(entra));
       pronto.disabled = !escolhidos.size;
-    } },
-    h("span", { class: "quadro" }, cartaz(t, "w185")),
-    h("span", { class: "linha-texto" }, h("strong", null, t.titulo),
-      h("span", { class: "apoio" }, serie ? [`Próximo: ${sigla(t, andamento(t).proximo)}`, duracao(t.duracao)].filter(Boolean).join(" · ") : linhaCurta(t))),
-    h("span", { class: "bolinha" }, icone("feito")));
+    } });
     return h("li", null, botao, serie && ateQual);
   }
 
-  // Aberta com showModal, ela também sai pelo gesto de voltar do celular.
-  const el = h("dialog", { class: "por-cima o-que-viu", "aria-label": "O que você viu?", onclose: () => el.remove() },
-    h("header", { class: "barra-de-titulo" }, h("button", { type: "button", class: "botao-icone", "aria-label": "Voltar", onclick: () => el.close() }, icone("voltar")), h("h2", null, "O que você viu?")),
+  const el = abrirPorCima({ classe: "dos-titulos", titulo: "O que você viu?" },
     h("p", null, texto),
     h("div", { class: "rolo" }, h("ul", null, paraEscolher(s).map(linha)),
       h("p", { class: "apoio" }, "Só aparece o que está na sua lista. O que não está, procure pela lupa e toque em Já vi.")),
     h("footer", null, pronto, h("button", { type: "button", class: "botao largo", onclick: responder("nao") }, "Nada disso")));
-  document.body.append(el);
-  el.showModal();
 }

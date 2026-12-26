@@ -13,7 +13,7 @@ import { cancelar, foiVer, foiVerNaTv, responderDaTv, temOQueVer, vendoEste } fr
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
 /** O que é da pessoa, e não da obra, só a lista sabe: aqui, ficaria valendo depois de ela desfazer ou tirar o título. */
-const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos"];
+const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos", "topicos"];
 
 export function lembrar(t) {
   const daObra = Object.fromEntries(Object.entries(t).filter(([campo]) => !DA_PESSOA.includes(campo)));

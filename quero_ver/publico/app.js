@@ -41,7 +41,7 @@ const porta = criarPorta(document.getElementById("porta"));
 const aoVoltar = () => voltar("#lista");
 const telas = {
   lista: criarTelaLista({ aoVerTudo }),
-  estante: criarTelaEstante({ aoVoltar }),
+  estante: criarTelaEstante({ aoVoltar, aoSortear }),
   catalogos: criarTelaCatalogos(),
   sorteio: criarTelaSorteio(),
   ajustes: criarTelaAjustes({ aoVoltar, aoSair: sair, aoMudarChave: () => ligarTmdb(true), aoMudarLinks, versao: VERSAO }),
@@ -129,9 +129,15 @@ function irPara(nome) {
   else location.replace(`#${nome}`);
 }
 
-/** Abre a estante do começo, em "quero" ou "visto". */
-function aoVerTudo(qual) {
-  telas.estante.mostrar(qual);
+/** Vai ao sorteio e já sorteia, só do tópico. */
+function aoSortear(topico) {
+  telas.sorteio.sortearDe(topico);
+  irPara("sorteio");
+}
+
+/** Abre a estante do começo, em "quero" ou "visto", com a lista inteira ou só um tópico dela. */
+function aoVerTudo(qual, topico) {
+  telas.estante.mostrar(qual, topico);
   delete rolagens.estante;
   irPara("estante");
 }

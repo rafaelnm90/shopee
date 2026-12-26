@@ -128,6 +128,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   entregar eles traduzidos?" O TMDB não deixa uma IA trabalhar com os textos dele, nem para traduzir. Por isso, sem a sinopse do
   Brasil, vale a de Portugal; sem ela, o app procura o artigo da Wikipédia, e a IA grátis da conta dele na Cloudflare escreve um
   resumo em português, com o crédito embaixo. Enquanto procura, e quando não há artigo que conte a história, fica a inglesa.
+- 26/12/2026: "categorizar alguns programas que eu quero assistir, por exemplo, desenho. Às vezes eu quero aleatorizar somente
+  desenho para assistir, ou apenas séries de sitcom", mas "eu gostaria de deixar na lista geral, e aí eu puder colocar esses mesmos
+  programas dentro de tópicos específicos, se caso eu quiser". Por isso os tópicos ficam à parte: a lista geral não muda, um título
+  entra em quantos ele quiser, e só entra quando ele põe. O app só ajuda a escolher: na hora de pôr, mostra primeiro o que parece ser
+  dele, pelo nome do tópico e pelos gêneros, e, na página do tópico, diz quando chega na lista outro que parece ser de lá. Cada tópico
+  tem o próprio Sortear.
 
 ## Onde fica cada coisa
 
@@ -160,12 +166,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
     diretos.
   - `filtros.js`: filtro, ordem, gosto e sorteio, e o que as pesquisas do Claude já acharam para cada escolha.
+  - `topicos.js` e `topicos_na_tela.js`: os grupos que a pessoa faz dentro da lista. O nome fica em cada título e, para o vazio não
+    sumir, nos ajustes; a fila deles aparece na tela inicial, na estante, no sorteio e na ficha.
   - `busca.js`: a lupa, a mesma na tela inicial e nos catálogos. Dentro do Claude, a procura vem em duas partes: os nomes na
     frente e o onde depois; o que a pessoa pôs na lista antes do onde chegar, o `nucleo.js` pergunta depois.
   - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras e as sugestões
     (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
-  - `pecas.js`, `capa.js`, `streamings.js` e `trilho.js`: o que as telas dividem, como o letreiro, a prateleira, a caixinha
-    e a fila dos streamings.
+  - `pecas.js`, `capa.js`, `streamings.js`, `trilho.js` e `por_cima.js`: o que as telas dividem, como o letreiro, a prateleira, a
+    caixinha, a fila dos streamings e a lista que se abre por cima da tela para escolher.
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
   - `vendo.js`, `pergunta.js` e `o_que_viu.js`: o que a pessoa foi ver e a que horas acaba; a pergunta de quando ela volta, e a do
     que passou na TV; e a lista onde ela conta o que viu num streaming que ficou aberto.

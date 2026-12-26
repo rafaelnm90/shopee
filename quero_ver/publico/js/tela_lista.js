@@ -15,6 +15,7 @@ import { lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
 import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, respostasDaTv } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
+import { criarTrilhoDeTopicos } from "./topicos_na_tela.js";
 import { perguntarPeloCelular, responderDaTv } from "./vendo.js";
 
 const NA_PRATELEIRA = 24;
@@ -35,7 +36,7 @@ function recadoVivo(partes) {
   };
 }
 
-/** `aoVerTudo` abre a estante no que a pessoa quer ver ("quero") ou no que já viu ("visto"). */
+/** `aoVerTudo` abre a estante no que a pessoa quer ver ("quero") ou no que já viu ("visto") e, com um tópico, só no que é dele. */
 export function criarTelaLista({ aoVerTudo }) {
   const topo = letreiro();
   topo.el.classList.add("da-casa");
@@ -68,6 +69,8 @@ export function criarTelaLista({ aoVerTudo }) {
   const esperando = prateleira(cartaoDaLista, { nome: "Esperando episódio novo" });
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
   const sugestoes = criarSugestoes();
+  const topicos = criarTrilhoDeTopicos({ aoEscolher: (topico) => aoVerTudo("quero", topico) });
+  paraVer.pe.append(topicos.el);
 
   const minha = h("div", null, naTv.el, faltaDizer.el, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
@@ -124,6 +127,8 @@ export function criarTelaLista({ aoVerTudo }) {
       quantosTem: quer.length,
       vazia: quer.length ? null : vaziaDaVez(todos),
     });
+    topicos.el.hidden = !todos.length;
+    topicos.oferecer();
     esperando.el.hidden = !espera.length;
     esperando.mostrar(espera, { contagem: `— ${espera.length}` });
     jaVi.el.hidden = !viu.length;

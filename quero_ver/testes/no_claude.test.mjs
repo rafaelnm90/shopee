@@ -76,6 +76,32 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     });
   }
 
+  test("os tópicos ficam no banco do artifact: voltam quando o app abre de novo, e o sorteio tira só deles", async () => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await escolherStreamings(c, ["Netflix", "HBO Max"]);
+    for (const nome of ["Fita do casamento", "Fita da formatura", "Desenho da escola"]) {
+      await pagina.getByRole("searchbox").fill(nome);
+      await botao("Cadastrar à mão").click();
+      await botao("Pôr na lista").click();
+      await elo(new RegExp(`^${nome},`)).waitFor();
+    }
+    await botao("Novo tópico").click();
+    await pagina.getByLabel("Ou escreva outro nome").fill("Fita");
+    await botao("Criar o tópico").click();
+    for (const nome of [/^Fita do casamento/, /^Fita da formatura/]) await botao(nome, pagina.getByRole("dialog")).click();
+    await botao("Pronto").click();
+    await botao("Fita 2").waitFor();
+    await pagina.reload();
+    await botao("Fita 2").click();
+    assert.deepEqual((await c.cartazes("Títulos da lista")).sort(), ["Fita da formatura", "Fita do casamento"]);
+    assert.equal(await pedidos(pagina), 0, "o tópico não gasta do limite do Claude");
+    await botao("Sortear", pagina.locator(".do-topico")).click();
+    await elo("Ver a ficha").waitFor();
+    assert.match(await c.letreiro(), /FITA/);
+    await c.fechar();
+  });
+
   test("a pesquisa que para, a que cai e a sem permissão: a tela explica e deixa tentar de novo", async () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;

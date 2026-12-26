@@ -1,6 +1,6 @@
 /**
  * O sorteio: para quando a pessoa quer ver algo e não sabe o quê. As caixinhas correm na prateleira e param na sorteada,
- * que sai da lista dela ou do catálogo inteiro de um streaming, sempre com os filtros que ela escolher. Quando a sorteada
+ * que sai da lista dela, inteira ou só de um tópico, ou do catálogo de um streaming, sempre com os filtros que ela escolher. Quando a sorteada
  * é a continuação de um filme que a pessoa ainda não viu, a fita volta até ele: as sequências são vistas na ordem. E a
  * série começada continua do próximo episódio (README.md, Decisões do Rafael).
  */
@@ -13,6 +13,8 @@ import { generosDe } from "./generos.js";
 import { acharPaginas, aprenderSequencias, comPaginas, estado, lista, marcarVisto, naLista, procurandoPagina, temporadaDe } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, conhecidos, eloParaVer, explicar, lembrar, letreiro, naTv, quandoSai, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
+import { doTopico } from "./topicos.js";
+import { criarTrilhoDeTopicos, escolherTitulos } from "./topicos_na_tela.js";
 import { criarTrilho } from "./trilho.js";
 
 const TEMPOS = [["", "Qualquer duração"], ["30", "Até 30 min"], ["60", "Até 1 hora"], ["100", "Até 1h40"], ["130", "Até 2h10"]];
@@ -51,7 +53,7 @@ export function criarTelaSorteio() {
   const topo = letreiro({ maximo: 3, altura: 36 });
   // Com a altura já reservada, a fita não pula quando o nome sorteado aparece.
   topo.el.classList.add("alto");
-  const filtro = { tipo: "", genero: "", anos: "", ate: "", nota: "", servico: "" };
+  const filtro = { topico: "", tipo: "", genero: "", anos: "", ate: "", nota: "", servico: "" };
   /** De onde se sorteia: da "lista" ou do "streaming" escolhido no trilho. */
   let deOnde = "lista";
   /** O catálogo do streaming com os filtros de agora: {chave, chegou}, e depois {total, itens, aoAcaso} ou {erro}. */
@@ -63,6 +65,8 @@ export function criarTelaSorteio() {
   let comeco = 0;
   let naMoldura = 0;
   let girando = false;
+  /** A pessoa pediu o sorteio de outra tela: ele começa assim que esta abrir. */
+  let girarAoEntrar = false;
   /** O número do sorteio que vale: quem muda um filtro no meio dele começa de novo, e o que ainda ia chegar é ignorado. */
   let vez = 0;
   /** O que deu errado no último sorteio: fica na tela até a pessoa tentar de novo, mesmo que a lista mude por trás. */
@@ -92,16 +96,19 @@ export function criarTelaSorteio() {
   const tempo = seletor({ rotulo: "Duração", opcoes: TEMPOS, aoMudar: mudar("ate") });
   const soOsMeus = seletor({ rotulo: "Streaming", opcoes: [["", "Em qualquer lugar"], ["meus", "Só no que eu assino"]], aoMudar: mudar("servico") });
   const trilho = criarTrilho({ aoEscolher: voltarAoComeco, aoSaber: () => desenhar() });
+  const topicos = criarTrilhoDeTopicos({ escolhe: true, aoEscolher: mudar("topico") });
   const el = h("section", { class: "tela", "aria-label": "Sorteio" },
-    topo.el, fita, h("div", { class: "comando" }, botao), aviso, acoes, fontes.el, trilho.el,
+    topo.el, fita, h("div", { class: "comando" }, botao), aviso, acoes, fontes.el, topicos.el, trilho.el,
     h("div", { class: "filtros-do-sorteio" }, tipo.el, genero.el, ano.el, nota.el, tempo.el, soOsMeus.el));
 
   const daLista = () => deOnde === "lista";
   const queroVer = () => lista().filter((t) => t.estado === "quero");
+  /** O que entra no sorteio da lista: tudo o que ela quer ver ou, com um tópico, só o que é dele. */
+  const doSorteio = () => (filtro.topico ? doTopico(filtro.topico, queroVer()) : queroVer());
   /** O que cada um faz aparecer: a continuação, o primeiro filme ainda por ver. */
   const indicadoPor = (t) => porVerNaOrdem(t, naLista)[0];
   /** O que há para ver hoje: sem as séries em dia, até sair episódio novo, e sem o que ainda vai estrear. */
-  const paraVer = () => queroVer().filter((t) => !emDia(t) && jaEstreou(indicadoPor(t)));
+  const paraVer = () => doSorteio().filter((t) => !emDia(t) && jaEstreou(indicadoPor(t)));
   /** O que vale nos dois: o tipo, o gênero, os anos e o tempo. */
   const escolhas = () => ({ tipo: filtro.tipo, genero: filtro.genero, anos: filtro.anos, ate: Number(filtro.ate) });
   const candidatos = () => {
@@ -165,13 +172,15 @@ export function criarTelaSorteio() {
 
   /** Os filtros que valem para de onde se sorteia, cada um só com o que acha alguma coisa. */
   function arrumarFiltros() {
-    const doSorteio = Boolean(estado.fonte?.catalogoInteiro);
-    fontes.el.hidden = !doSorteio;
-    if (!doSorteio && !daLista()) {
+    const temCatalogo = Boolean(estado.fonte?.catalogoInteiro);
+    fontes.el.hidden = !temCatalogo;
+    if (!temCatalogo && !daLista()) {
       deOnde = "lista";
       fontes.marcar(deOnde);
     }
     trilho.el.hidden = nota.el.hidden = daLista();
+    topicos.el.hidden = !daLista() || !lista().length;
+    filtro.topico = topicos.oferecer(filtro.topico);
     soOsMeus.el.hidden = !daLista() || !estado.ajustes.meus.length;
     const tem = daLista() ? oQueTemNaLista(paraVer()) : { generos: generosDe(filtro.tipo), anos: null };
     filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...tem.generos.map((g) => [g, g])], filtro.genero);
@@ -182,9 +191,13 @@ export function criarTelaSorteio() {
   function noSorteio() {
     if (daLista()) {
       const titulos = candidatos();
-      if (titulos.length) return { titulos, conta: `${plural(titulos.length, "título", "títulos")} no sorteio` };
+      const { topico } = filtro;
+      if (titulos.length) return { titulos, conta: `${plural(titulos.length, "título", "títulos")} ${topico ? `em ${topico}` : "no sorteio"}` };
       return { titulos, conta: "Nada no sorteio", vazio: paraVer().length
         ? recado("Nada com esses filtros", "Mude os filtros aqui embaixo para voltar a sortear.")
+        : topico ? recado(doTopico(topico).length ? `Nada para ver em ${topico}` : `${topico} ainda está vazio`,
+          doTopico(topico).length ? "O que está nele você já viu, ou ainda vai sair." : "Diga quais títulos da sua lista são daqui.",
+          ["Pôr títulos", () => escolherTitulos(topico, voltarAoComeco)])
         : queroVer().length ? recado(...(queroVer().every(emDia)
           ? ["Você está em dia", "As séries da sua lista esperam episódio novo. Ponha outros títulos para sortear."]
           : ["Nada para ver ainda", "O que está na sua lista ainda vai sair. Ponha outros títulos para sortear."]), ["Ver os catálogos", "#catalogos"])
@@ -406,8 +419,21 @@ export function criarTelaSorteio() {
   return {
     el,
     nome: "Sorteio",
-    aoEntrar: desenhar,
+    aoEntrar() {
+      desenhar();
+      if (girarAoEntrar && !botao.hidden) girar();
+      girarAoEntrar = false;
+    },
     aoMudar: desenhar,
+    /** Só o que é do tópico, sem os filtros de antes: o sorteio começa sozinho quando a tela abrir. */
+    sortearDe(topico) {
+      deOnde = "lista";
+      fontes.marcar(deOnde);
+      Object.assign(filtro, { topico, tipo: "", genero: "", anos: "", ate: "", servico: "" });
+      for (const seletor of [tipo, genero, ano, tempo, soOsMeus]) seletor.escolher("");
+      voltarAoComeco();
+      girarAoEntrar = true;
+    },
   };
 }
 

@@ -3,7 +3,7 @@
 import { hoje, normalizar } from "./base.js";
 import { emDia } from "./episodios.js";
 import { semRepetir } from "./servicos.js";
-import { semOsDe, semRepetirObra } from "./titulo.js";
+import { estaNoTopico, semOsDe, semRepetirObra } from "./titulo.js";
 
 /** O que está em cada streaming muda todo mês: depois disso, o achado de uma pesquisa do Claude não vale para outra. */
 const VALIDADE_DO_ACHADO = 31 * 24 * 60 * 60 * 1000;
@@ -41,8 +41,8 @@ export const parteDaLista = (t) => (t.estado === "quero" && emDia(t) ? "espera" 
 export const pelaData = (titulos) => [...titulos].sort((a, b) => (a.proximoEm || "9999").localeCompare(b.proximoEm || "9999") || porNome(a, b));
 
 /**
- * `filtro`: {parte, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos` é
- * uma das escolhasDeAno; o `ate` é o tempo máximo em minutos (o do episódio, em série). O título sem ano ou sem duração
+ * `filtro`: {parte, topico, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos`
+ * é uma das escolhasDeAno; o `ate` é o tempo máximo em minutos (o do episódio, em série). O título sem ano ou sem duração
  * conhecida fica de fora do filtro dele.
  */
 export function filtrar(titulos, filtro, meus = []) {
@@ -50,6 +50,7 @@ export function filtrar(titulos, filtro, meus = []) {
   const [doAno, aoAno] = anosDe(filtro.anos);
   return titulos.filter((t) => {
     if (filtro.parte && parteDaLista(t) !== filtro.parte) return false;
+    if (filtro.topico && !estaNoTopico(t, filtro.topico)) return false;
     if (filtro.tipo && filtro.tipo !== "tudo" && t.tipo !== filtro.tipo) return false;
     if (filtro.genero && !(t.generos || []).includes(filtro.genero)) return false;
     if (filtro.servico === "meus" && !estaNosMeus(t, meus)) return false;

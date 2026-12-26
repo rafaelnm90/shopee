@@ -174,7 +174,7 @@ export async function fiscalizar(pagina, nome) {
         if (el.closest(".rolo") && (y < top || y > bottom)) continue;
         const emCima = document.elementFromPoint(x, y);
         // O que passa por baixo do que fica grudado no alto aparece rolando; o Limpar mora dentro do campo da busca.
-        if (emCima && !el.contains(emCima) && !emCima.contains(el) && !emCima.closest("label")?.contains(el) && !emCima.closest("#aviso, .cabeceira, .ficha-voltar")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);
+        if (emCima && !el.contains(emCima) && !emCima.contains(el) && !emCima.closest(".busca")?.contains(el) && !emCima.closest("#aviso, .cabeceira, .ficha-voltar")) achadas.add(`tampado por ${quem(emCima)}: ${quem(el)}`);
       }
     }
     rolo.scrollTop = antes;

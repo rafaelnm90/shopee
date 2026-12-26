@@ -367,6 +367,13 @@ option { background: var(--mesa); color: var(--texto); }
   font-size: 17px;
 }
 .placa-botao[aria-pressed="true"] { background: var(--cor); color: var(--tinta); border-color: var(--aceso); box-shadow: 0 0 12px rgb(0 183 255 / .8); }
+/* Os tópicos: o aceso é o que vale, e os outros só mostram o que existe. */
+.topicos { --cor: var(--aceso); }
+.placa-botao b { margin-left: 4px; color: var(--amarelo); font-weight: 760; }
+.placa-botao.nova { display: inline-flex; align-items: center; gap: 6px; border: 1px dashed var(--fio); background: none; }
+.placa-botao.nova .icone { width: 19px; height: 19px; }
+.pe-da-prateleira .topicos { width: calc(100% + 2 * var(--margem)); }
+.do-topico { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 8px; }
 .tela > .filtros { margin-bottom: 14px; }
 /* Os botões do tipo dividem a linha com os seletores, na mesma altura. */
 .filtros .segmentos { flex: none; grid-auto-columns: auto; margin: 0; padding: 0; }
@@ -494,7 +501,7 @@ option { background: var(--mesa); color: var(--texto); }
 .ajustes, .estante { padding-top: calc(14px + env(safe-area-inset-top)); }
 .ajustes, #porta { --meia-largura: 304px; --margem: max(var(--lado), calc(50vw - var(--meia-largura))); }
 .barra-de-titulo { display: flex; align-items: center; gap: 4px; margin-left: -12px; }
-.barra-de-titulo h1 { font-size: 28px; font-weight: 800; font-stretch: 100%; line-height: 1.1; letter-spacing: -.01em; }
+.barra-de-titulo h1 { min-width: 0; overflow-wrap: anywhere; font-size: 28px; font-weight: 800; font-stretch: 100%; line-height: 1.1; letter-spacing: -.01em; }
 .barra-de-titulo .apoio { margin-left: auto; }
 .ajustes section { display: grid; gap: 12px; justify-items: start; padding: 24px 0; border-bottom: 1px solid var(--risca); }
 .ajustes section:last-child { border: 0; }
@@ -506,20 +513,25 @@ option { background: var(--mesa); color: var(--texto); }
 .placas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 /* Uma lista por cima da tela: o que ela pergunta, no alto, e a saída, embaixo, ficam sempre à vista; só as linhas rolam. */
 .por-cima { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: env(safe-area-inset-top) var(--margem) 0; border: 0; background: linear-gradient(var(--parede), var(--chao) 900px); color: var(--texto); }
-.por-cima[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; animation: subir .2s ease-out; }
+.por-cima[open] { display: flex; flex-direction: column; animation: subir .2s ease-out; }
 .por-cima .barra-de-titulo { min-height: 60px; }
-.todos-os-streamings .busca input { padding-right: 54px; }
-.todos-os-streamings .limpar { right: 1px; }
-.todos-os-streamings input:placeholder-shown + .limpar { display: none; }
-.por-cima .rolo { overflow: hidden auto; overscroll-behavior: contain; margin: 0 calc(var(--margem) * -1); padding: 6px var(--margem) 14px; }
+.por-cima .busca { flex: none; margin-bottom: 4px; }
+.por-cima .busca input { padding-right: 54px; }
+.por-cima .limpar { right: 1px; }
+.por-cima input:placeholder-shown + .limpar { display: none; }
+.por-cima .rolo { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; margin: 0 calc(var(--margem) * -1); padding: 6px var(--margem) 14px; }
 .por-cima li:not([hidden]) ~ li { border-top: 1px solid var(--risca); }
 .por-cima footer { display: grid; gap: 10px; padding: 12px 0 calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--risca); }
 .streaming strong { flex: 1; min-width: 0; font-size: 17px; font-weight: 620; line-height: 1.25; }
-/* O que a pessoa viu: a caixinha acende no toque e, na série, embaixo dela, até qual episódio. */
-.o-que-viu > p { padding-bottom: 12px; }
-.o-que-viu .rolo { display: grid; align-content: start; gap: 14px; border-top: 1px solid var(--risca); }
-.o-que-viu .quadro { width: 48px; flex: none; border-radius: 4px; }
-.o-que-viu .linha-texto { flex: 1; }
+/* Os títulos da pessoa numa lista dessas: a linha acende no toque e, na série que ela viu, embaixo dela, até qual episódio. */
+.dos-titulos > p { padding-bottom: 12px; }
+.dos-titulos .rolo { display: grid; align-content: start; gap: 14px; border-top: 1px solid var(--risca); }
+.dos-titulos .quadro { width: 48px; flex: none; border-radius: 4px; }
+.dos-titulos .linha-texto { flex: 1; }
+.divisa { padding: 22px 0 8px; color: var(--ciano); font-size: 15px; font-weight: 760; letter-spacing: .13em; text-transform: uppercase; }
+.do-nome .rolo { display: grid; align-content: start; justify-items: start; gap: 18px; }
+.do-nome .placas { margin: 0; }
+.do-nome .formulario { width: 100%; }
 .ate-onde { display: flex; align-items: center; justify-content: end; gap: 12px; padding: 0 0 12px 60px; color: var(--apoio); }
 .passos { counter-reset: passo; display: grid; gap: 12px; margin-bottom: 18px; }
 .passos li { counter-increment: passo; position: relative; padding-left: 40px; min-height: 28px; }

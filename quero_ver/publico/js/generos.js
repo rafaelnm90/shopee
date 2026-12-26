@@ -23,6 +23,7 @@ export const GENEROS = [
   { nome: "Novela", filme: [], serie: [10766] },
   { nome: "Reality", filme: [], serie: [10764] },
   { nome: "Romance", filme: [10749], serie: [], palavras: [9840] },
+  { nome: "Sitcom", filme: [], serie: [], palavras: [193171] },
   { nome: "Suspense", filme: [53], serie: [], palavras: [316362, 288394, 12565] },
   { nome: "Terror", filme: [27], serie: [], palavras: [315058, 256183, 12377, 250593] },
 ];

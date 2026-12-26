@@ -73,6 +73,9 @@ export function normalizar(texto) {
     .trim();
 }
 
+/** Um nome que a pessoa escreveu, numa linha só, sem espaço sobrando e com no máximo `limite` letras; "" para o que não é texto. */
+export const umaLinha = (texto, limite) => (typeof texto === "string" ? texto.replace(/\s+/g, " ").trim().slice(0, limite).trim() : "");
+
 /** O id de um título que não veio do TMDB: "claude-duna-2021". Só letras sem acento, números e hífen. */
 export function idDoNome(origem, titulo, ano) {
   const nome = normalizar(titulo).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
