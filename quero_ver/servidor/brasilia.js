@@ -20,10 +20,14 @@ function hora(ms, [umas, uma]) {
   return `${Number(horas) === 1 ? uma : umas} ${Number(horas)}h${minutos === "00" ? "" : minutos}`;
 }
 
-/** De quando a quando algo passou, no meio de uma frase: "das 21h05 às 22h58", "ontem, das 21h às 22h" ou "de ontem, às 23h, até hoje, à 1h20". */
+/**
+ * De quando a quando algo passou, no meio de uma frase: "das 21h05 às 22h58", "ontem, das 21h às 22h" ou "de ontem, às 23h, até hoje,
+ * à 1h20". O que só foi visto uma vez, no fim, tem uma hora só: "ontem, às 22h58".
+ */
 export function deQuandoAQuando(de, ate, agora) {
   const as = ["às", "à"];
-  if (oDia(de) !== oDia(ate)) return `de ${dia(de, agora)}, ${hora(de, as)}, até ${dia(ate, agora)}, ${hora(ate, as)}`;
+  const [comecou, acabou] = [hora(de, as), hora(ate, as)];
+  if (oDia(de) !== oDia(ate)) return `de ${dia(de, agora)}, ${comecou}, até ${dia(ate, agora)}, ${acabou}`;
   const quando = dia(ate, agora);
-  return `${{ hoje: "", ontem: "ontem, " }[quando] ?? `em ${quando}, `}${hora(de, ["das", "da"])} ${hora(ate, as)}`;
+  return `${{ hoje: "", ontem: "ontem, " }[quando] ?? `em ${quando}, `}${comecou === acabou ? "" : `${hora(de, ["das", "da"])} `}${acabou}`;
 }

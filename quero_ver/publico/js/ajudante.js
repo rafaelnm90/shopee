@@ -1,13 +1,13 @@
 /**
  * O ajudante, por este lado: o aplicativo pequeno (ajudante/) que olha a TV pela rede de casa e, com o servidor
- * (servidor/ajudante.js), marca sozinho o que a pessoa viu. Daqui o app o liga, o chama no Vou ver na TV e pergunta ao
- * servidor como vai.
+ * (servidor/ajudante.js), marca sozinho o que a pessoa viu. Daqui o app o liga, o chama no Vou ver na TV, pergunta ao
+ * servidor como vai e leva a ele as respostas dela: se era ela que estava vendo o que passou sem ninguém avisar.
  */
 
 import { avisar, h } from "./base.js";
-import { sigla } from "./episodios.js";
+import { quemViu, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
-import { estado, mudou } from "./nucleo.js";
+import { estado, mudou, naLista } from "./nucleo.js";
 import { dadosDoServico, quemAbre, semRepetir } from "./servicos.js";
 import { pedirAoServidor } from "./servidor.js";
 
@@ -20,8 +20,11 @@ const DE_NOVO = 30_000;
  * baixar, o `daqui`, que é a hora em que se ligou o deste celular, e o `convite`, a hora do que ainda não foi usado.
  */
 let sei = { ligados: [], versao: null, daqui: 0, convite: 0, ...lerDoCelular() };
-/** O que está na TV agora, {id, titulo, episodio, texto}. */
+/** O que está na TV agora, {id, titulo, episodio, texto, duvida}: a `duvida`, {n, respostas}, é a pergunta de se é a pessoa que está vendo. */
 let agora = null;
+/** O que ela ainda pode responder: o que passou na TV sem ninguém dizer que era ela, e o streaming que ficou aberto sem se saber no quê (servidor/perguntas.js e quem_via.js). */
+let passou = [];
+let ficou = [];
 /** Como vai cada Vou ver na TV, pela hora do toque: "vendo", "acabou" ou "perdeu". */
 const situacoes = new Map();
 /** O que está indo para o servidor: ele só é perguntado depois de saber. A resposta de antes do último toque não vale. */
@@ -52,6 +55,14 @@ function guardar(novo) {
 export const ajudantes = () => ({ ligados: sei.ligados, versao: sei.versao, daqui: sei.ligados.find((a) => a.desde === sei.daqui) || null });
 export const temAjudante = () => !estado.noClaude && sei.ligados.length > 0;
 export const naTvAgora = () => agora;
+/** As perguntas do que já passou, sem o que a pessoa marcou na lista enquanto isso. */
+export const oQuePassou = () => passou.flatMap((p) => {
+  const daqui = naLista(p.t) || p.t;
+  const episodios = p.episodios.filter((e) => !quemViu(daqui)(e));
+  return (p.episodios.length ? episodios.length : daqui.estado !== "visto") ? [{ ...p, episodios }] : [];
+});
+/** Os tempos em que um streaming ficou aberto na TV, do mais antigo ao mais novo: [{n, s, nome, de, ate, texto}]. */
+export const ondeFicou = () => ficou;
 /** Como vai o que a pessoa foi ver no toque `em`; undefined é que ainda não se sabe. */
 export const comoVaiOToque = (em) => (temAjudante() ? situacoes.get(em) : "perdeu");
 
@@ -64,12 +75,13 @@ export async function conferirAjudante(em) {
   const minha = ++vez;
   try {
     await indo;
-    const { ligados, versao, situacao, naTv } = await pedirAoServidor("GET", "ajudante", { params: { em } });
+    const { ligados, versao, situacao, naTv, ...semResposta } = await pedirAoServidor("GET", "ajudante", { params: { em } });
     if (minha !== vez) return;
     const novo = sei.convite && ligados.find((a) => a.desde >= sei.convite);
     guardar({ ligados, versao, daqui: novo ? novo.desde : sei.daqui, convite: novo ? 0 : sei.convite });
     if (em) situacoes.set(em, situacao);
     agora = naTv;
+    ({ passou = [], ficou = [] } = semResposta);
     if (temAjudante()) estado.guarda.sincronizar();
   } catch {
     // Sem internet, vale o que já se sabia.
@@ -106,16 +118,20 @@ export const ajudanteFaltou = () => guardar({ ...sei, daqui: 0 });
 
 export const desligarAjudante = ({ desde }) => pedirAoServidor("POST", "ajudante/desligar", { corpo: { desde } });
 
+/** Os aplicativos da TV em que estes lugares passam: o canal assinado por dentro de outro streaming passa no desse outro. */
+const nosAplicativos = (lugares) => semRepetir(lugares.map((s) => dadosDoServico(quemAbre(s), s.nome)).map(({ id, nome }) => ({ s: id, nome })));
+
 /** Onde a TV vai estar: nos streamings da pessoa que têm o título e nos de graça; senão, em qualquer um que o tenha. Vazio serve para todos. */
 export function ondeNaTv(t) {
   const { meus } = estado.ajustes;
   const todos = ondeVer(t, meus);
   const deGraca = ondeDeGraca(t).map((s) => s.s);
   const dela = todos.filter((s) => meus.includes(s.s) || deGraca.includes(s.s));
-  const lugares = [dela, todos, ondeAlugar(t)].find((l) => l.length) || [];
-  // O canal assinado por dentro de outro streaming passa no aplicativo desse outro.
-  return semRepetir(lugares.map((s) => dadosDoServico(quemAbre(s), s.nome)).map(({ id, nome }) => ({ s: id, nome })));
+  return nosAplicativos([dela, todos, ondeAlugar(t)].find((l) => l.length) || []);
 }
+
+/** Se o título passa no aplicativo `s` de uma TV. Ela pode ser de outra casa: vale também o streaming que a pessoa não assina. */
+export const passaNo = (t, s) => nosAplicativos([ondeVer(t), ondeAlugar(t)].find((l) => l.length) || []).some((outro) => outro.s === s);
 
 /** O título e o tempo de cada parte, como o servidor os recebe. As `partes` são as do vendo.js. */
 const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, de, ate }) => ({ temporada, episodio, ms: ate - de })) });
@@ -123,7 +139,7 @@ const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map((
 /** A pessoa foi ver na TV o título `t`. O ajudante de outro celular fica sabendo na próxima olhada dele. */
 export async function acompanharNaTv({ t, em, partes }) {
   agora = { id: t.id, titulo: t.titulo, episodio: "", texto: "Chamando o ajudante…" };
-  contar({ em, ...oQueVai(t, partes) });
+  contar("PUT", "vendo", { em, ...oQueVai(t, partes) });
   if (sei.daqui) chamar("acompanhar", { em });
   await conferirAjudante(em);
 }
@@ -131,17 +147,28 @@ export async function acompanharNaTv({ t, em, partes }) {
 /** O que passa na TV é outro episódio de `t`: o primeiro das `partes`, e depois dele os outros. */
 export function trocarNaTv(t, partes) {
   if (agora?.id === t.id) agora = { ...agora, episodio: sigla(t, partes[0]) };
-  contar({ trocar: true, ...oQueVai(t, partes) });
+  contar("PUT", "vendo", { trocar: true, ...oQueVai(t, partes) });
 }
 
 /** Ela não vai mais ver o título `id`: o ajudante para na próxima olhada, se é isso que está na TV. */
 export function pararNaTv(id) {
   if (agora?.id === id) agora = null;
-  contar({ t: null, id });
+  contar("PUT", "vendo", { t: null, id });
   conferirAjudante();
 }
 
-/** Conta ao servidor o que ela foi ver ou deixou de ver, mesmo que o app saia da tela logo depois. */
-function contar(corpo) {
-  indo = pedirAoServidor("PUT", "vendo", { corpo, mesmoSaindo: true }).catch(() => {});
+/**
+ * A resposta dela à pergunta `n` sobre a TV: "sou" eu que estou vendo, "era" eu que vi o que passou, "outra" coisa ou "nao". O
+ * `marcou` diz que o app já pôs na lista "tudo" o que passou, ou só uma "parte". A pergunta some da tela na hora.
+ */
+export function responder({ n, resposta, marcou }) {
+  passou = passou.filter((p) => p.n !== n);
+  ficou = ficou.filter((f) => f.n !== n);
+  if (agora?.duvida?.n === n) agora = resposta === "sou" ? { ...agora, duvida: null, texto: "Certo, sigo contando." } : null;
+  contar("POST", "ajudante/era", { n, resposta, marcou });
+}
+
+/** Conta ao servidor o que ela disse, uma coisa depois da outra, mesmo que o app saia da tela logo depois. */
+function contar(metodo, caminho, corpo) {
+  indo = indo.then(() => pedirAoServidor(metodo, caminho, { corpo, mesmoSaindo: true })).catch(() => {});
 }

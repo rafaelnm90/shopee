@@ -935,7 +935,7 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await pergunta.getByRole("button").allTextContents(), ["T1 E2", "T1 E3", "Nenhum"]);
     await c.fiscalizar("a pergunta da série");
     await botao("T1 E3", pergunta).click();
-    await pagina.getByText("Dark: T1 E2 a T1 E3 vistos.").waitFor();
+    await pagina.getByText("Dark: T1 E2 e T1 E3 vistos.").waitFor();
     await daVez(pagina, "Você viu 3 de 27");
 
     // O app fechado e aberto de novo ainda pergunta; quem não acabou responde uma vez só.

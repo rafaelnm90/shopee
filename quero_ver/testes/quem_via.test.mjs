@@ -336,7 +336,8 @@ test("de quando a quando, na hora de Brasília e nas palavras de quem lê", () =
     deQuandoAQuando(hora(25, 23, 10), hora(26, 1, 20), agora),
     deQuandoAQuando(hora(24, 19), hora(24, 21, 30), agora),
     deQuandoAQuando(hora(23, 23), hora(24, 1), agora),
-  ], ["das 0h10 à 1h20", "da 1h às 3h", "ontem, das 21h05 às 22h58", "de ontem, às 23h10, até hoje, à 1h20", "em 24/12, das 19h às 21h30", "de 23/12, às 23h, até 24/12, à 1h"]);
+    deQuandoAQuando(hora(25, 22, 58), hora(25, 22, 58), agora),
+  ], ["das 0h10 à 1h20", "da 1h às 3h", "ontem, das 21h05 às 22h58", "de ontem, às 23h10, até hoje, à 1h20", "em 24/12, das 19h às 21h30", "de 23/12, às 23h, até 24/12, à 1h", "ontem, às 22h58"]);
 });
 
 test("a TV que abre o YouTube não diz nada dos filmes e das séries da lista", async () => {

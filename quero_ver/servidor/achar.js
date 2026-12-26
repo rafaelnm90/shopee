@@ -5,16 +5,13 @@
  * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, sinal}, ou null.
  */
 
-import { andamento, quemViu } from "../publico/js/episodios.js";
+import { TEMPO_COMUM, andamento, quemViu } from "../publico/js/episodios.js";
 import { ondeVer } from "../publico/js/filtros.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { SEM_SINAL, UM_MINUTO, partesDaqui } from "./contagem.js";
 import { lerItem } from "./lista.js";
 import { calado, esperaResposta, lugarDe, seguiuNele, soOLugar } from "./quem_via.js";
 import { ehEste, episodioDa, mostrando, oQueToca, servicoDa } from "./tv.js";
-
-/** O tempo de um filme e de um episódio, em minutos, quando ninguém sabe dizer. */
-const TEMPO_COMUM = { filme: 100, serie: 40 };
 
 const daLista = async (banco, id) => tituloConferido(await lerItem(banco, `titulos/${id}`));
 

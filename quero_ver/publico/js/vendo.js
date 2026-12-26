@@ -5,9 +5,9 @@
  * ele (ajudante.js), e o app só pergunta pelo que ele perdeu.
  */
 
-import { acompanharNaTv, comoVaiOToque, conferirAjudante, naTvAgora, ondeNaTv, pararNaTv, temAjudante, trocarNaTv } from "./ajudante.js";
+import { acompanharNaTv, comoVaiOToque, conferirAjudante, naTvAgora, ondeNaTv, pararNaTv, responder, temAjudante, trocarNaTv } from "./ajudante.js";
 import { avisarNoFim, avisosAgora, cancelarAvisos, ligarAvisos } from "./avisos.js";
-import { MAIS_SEGUIDOS, PARTE_VISTA, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
+import { MAIS_SEGUIDOS, PARTE_VISTA, TEMPO_COMUM, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
 import { ondeDeGraca } from "./filtros.js";
 import { mudou, naLista, temporadaDe } from "./nucleo.js";
 
@@ -15,8 +15,6 @@ const NO_CELULAR = "quero-ver:vendo";
 const UM_MINUTO = 60_000;
 /** Depois de uma semana, a pergunta já não ajuda. */
 const VALIDADE = 7 * 24 * 60 * UM_MINUTO;
-/** O tempo de quem ninguém sabe quanto dura, em minutos. */
-const TEMPO_COMUM = { filme: 100, serie: 40 };
 /** Nos de graça, os intervalos esticam o filme, uns 9 minutos a cada hora. Sem isso, a pergunta chegaria no meio do final dele. */
 const COM_INTERVALOS = 1.15;
 /** Por quanto tempo o app imagina que a pessoa emendou um episódio no outro: cinco de 50 minutos ou vinte e dois de 11. */
@@ -126,6 +124,13 @@ export function cancelar(t) {
 
 /** Ao abrir o app e a cada volta a ele, pergunta como vai na TV. */
 export const conferirNaTv = () => conferirAjudante(vendo?.comAjudante ? vendo.em : undefined);
+
+/** A resposta dela a uma pergunta sobre a TV (ajudante.js), e como ficou depois. */
+export function responderDaTv(resposta) {
+  responder(resposta);
+  mudou();
+  conferirNaTv();
+}
 
 /** O Ainda não na pergunta do app: a de antes do fim volta no aviso do celular, quando acabar mesmo. */
 export function aindaNao(agora = Date.now()) {

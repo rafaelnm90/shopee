@@ -11,18 +11,46 @@ import { criarBusca } from "./busca.js";
 import { andamento } from "./episodios.js";
 import { ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
-import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira } from "./pecas.js";
+import { lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
+import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, respostasDaTv } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
-import { perguntarPeloCelular } from "./vendo.js";
+import { perguntarPeloCelular, responderDaTv } from "./vendo.js";
 
 const NA_PRATELEIRA = 24;
+
+/** Um recado do alto da lista, que só se refaz quando muda: o botão em que a pessoa está tocando não some do lugar. */
+function recadoVivo(partes) {
+  const el = h("div", { class: "novidades", hidden: true });
+  let dito = "";
+  return {
+    el,
+    mostrar(oQue) {
+      const agora = JSON.stringify(oQue);
+      if (agora === dito) return;
+      dito = agora;
+      el.hidden = !oQue;
+      el.replaceChildren(...(oQue ? partes(oQue).filter(Boolean) : []));
+    },
+  };
+}
 
 /** `aoVerTudo` abre a estante no que a pessoa quer ver ("quero") ou no que já viu ("visto"). */
 export function criarTelaLista({ aoVerTudo }) {
   const topo = letreiro();
   topo.el.classList.add("da-casa");
-  const naTv = h("p", { class: "novidades", hidden: true });
+  /** O que o ajudante está acompanhando, para a pessoa ver que ele está contando, ou dizer se é ela. */
+  const naTv = recadoVivo(({ id, titulo, episodio, texto, duvida }) => [
+    h("p", null, "Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" ")), `. ${texto}`),
+    duvida && respostasDaTv(duvida),
+  ]);
+  /** O que falta ela dizer: o que viu enquanto um streaming ficou aberto na TV. */
+  const faltaDizer = recadoVivo((lugar) => [
+    h("p", null, lugar.texto, " O que você viu?"),
+    h("div", { class: "botoes" },
+      h("button", { type: "button", class: "botao forte", onclick: () => perguntarOQueViu(lugar) }, "Escolher"),
+      h("button", { type: "button", class: "botao", onclick: () => responderDaTv({ n: lugar.n, resposta: "nao" }) }, "Não era eu")),
+  ]);
   const novidades = h("p", { class: "novidades", hidden: true });
   const paraOsAvisos = h("p");
   /** Uma vez só: depois do sim ou do não, os avisos ficam nos ajustes. */
@@ -41,7 +69,7 @@ export function criarTelaLista({ aoVerTudo }) {
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
   const sugestoes = criarSugestoes();
 
-  const minha = h("div", null, naTv, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, naTv.el, faltaDizer.el, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -52,13 +80,6 @@ export function criarTelaLista({ aoVerTudo }) {
     h("div", { class: "cabeceira" }, busca.formulario, h("a", { class: "botao-icone", href: "#ajustes", "aria-label": "Ajustes" }, icone("ajustes"))),
     busca.el,
     minha);
-
-  /** O que o ajudante está acompanhando, para a pessoa ver que ele está contando. */
-  function mostrarNaTv() {
-    const agora = naTvAgora();
-    naTv.hidden = !agora;
-    if (agora) naTv.replaceChildren("Na TV: ", h("a", { href: `#t-${agora.id}` }, [agora.titulo, agora.episodio].filter(Boolean).join(" ")), `. ${agora.texto}`);
-  }
 
   function mostrarNovidades(titulos) {
     const chegaram = titulos.map((t) => [t, novidadeDe(t)]).filter(([, n]) => n);
@@ -91,7 +112,8 @@ export function criarTelaLista({ aoVerTudo }) {
     const quer = naParte("quero");
     const espera = pelaData(naParte("espera"));
     const viu = naParte("visto").sort((a, b) => (b.vistoEm || 0) - (a.vistoEm || 0));
-    mostrarNaTv();
+    naTv.mostrar(naTvAgora());
+    faltaDizer.mostrar(lugarParaPerguntar());
     mostrarNovidades(quer);
     mostrarOferta({ quer, espera });
     const comecadas = quer.filter((t) => t.vistos && andamento(t).proximo);

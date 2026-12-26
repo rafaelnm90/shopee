@@ -10,6 +10,8 @@
 export const PARTE_VISTA = 0.8;
 /** Quantos episódios seguidos o app e o servidor contam de uma vez, no máximo. */
 export const MAIS_SEGUIDOS = 30;
+/** O tempo de um filme e de um episódio, em minutos, quando ninguém sabe dizer. */
+export const TEMPO_COMUM = { filme: 100, serie: 40 };
 
 /** "1-3,5" vira o conjunto {1, 2, 3, 5}. */
 function abrirFaixas(texto) {
@@ -115,3 +117,12 @@ export function numeroDo(t, { temporada, episodio }) {
 
 /** "T2 E4". */
 export const sigla = (t, episodio) => `T${episodio.temporada} E${numeroDo(t, episodio)}`;
+
+/** Os episódios numa frase: "T1 E4", "T1 E4 e T1 E5", "T1 E4 a T1 E8" ou, quando não são seguidos, um por um. */
+export function emFrase(t, episodios) {
+  const todos = episodiosDe(t);
+  const lugares = episodios.map((e) => todos.findIndex((outro) => mesmoEpisodio(outro, e)));
+  const siglas = episodios.map((e) => sigla(t, e));
+  if (siglas.length > 2 && lugares.every((lugar, i) => lugar === lugares[0] + i)) return `${siglas[0]} a ${siglas.at(-1)}`;
+  return [siglas.slice(0, -1).join(", "), siglas.at(-1)].filter(Boolean).join(" e ");
+}

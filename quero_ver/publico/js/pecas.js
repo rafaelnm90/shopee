@@ -8,7 +8,7 @@ import { andamento, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
-import { cancelar, foiVer, foiVerNaTv, temOQueVer, vendoEste } from "./vendo.js";
+import { cancelar, foiVer, foiVerNaTv, responderDaTv, temOQueVer, vendoEste } from "./vendo.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
@@ -457,9 +457,13 @@ export function eloParaVer(t, s, { href, como }, classe, ...filhos) {
   return elo;
 }
 
+/** A pergunta de se é a pessoa que está vendo o que está na TV, se for este título: {n, respostas}. */
+export const duvidaDe = (t) => (naTvAgora()?.id === t.id ? naTvAgora().duvida : null);
+
 /** Como vai o que a pessoa foi ver, em uma frase: o que o ajudante conta da TV ou quando vem a pergunta. Null é que não está contando. */
 export function contando(t) {
   const pelaTv = naTvAgora();
+  if (pelaTv?.id === t.id && pelaTv.duvida) return `Na TV: ${[t.titulo, pelaTv.episodio].filter(Boolean).join(" ")}. ${pelaTv.texto}`;
   if (pelaTv?.id === t.id) return [pelaTv.episodio, pelaTv.texto].filter(Boolean).join(": ");
   const vez = vendoEste(t);
   if (!vez) return null;
@@ -468,13 +472,28 @@ export function contando(t) {
   return `${quem} se você viu ${oQue}até o fim.${vez.ultima ? "" : " Se emendar os próximos, ele pergunta até qual."}`;
 }
 
+/** O que dizer a quem não está vendo o que a TV mostra. */
+const DEPOIS_DO_NAO = {
+  outra: "Certo. Depois pergunto o que você viu. Ou abra o título e toque em Vou ver na TV.",
+  nao: "Certo, não conto este.",
+};
+
+/** Os botões da pergunta sobre o que está na TV, {n, respostas}. */
+export const respostasDaTv = ({ n, respostas }) => h("div", { class: "botoes" }, respostas.map(([rotulo, resposta]) =>
+  h("button", { type: "button", class: resposta === "sou" ? "botao aceso" : "botao", onclick: () => {
+    responderDaTv({ n, resposta });
+    if (DEPOIS_DO_NAO[resposta]) avisar(DEPOIS_DO_NAO[resposta]);
+  } }, rotulo)));
+
 /**
  * Quem vê na TV não passa pelo Abrir: diz aqui, e o tempo conta do mesmo jeito. Contando, por aqui ou pelo Abrir, no lugar do
- * botão fica como vai, com o `eOutro`, na série, para a pessoa dizer que o episódio não é aquele. Null é que não há o que
- * marcar depois.
+ * botão fica como vai, com o `eOutro`, na série, para a pessoa dizer que o episódio não é aquele. Quando ninguém disse que é ela,
+ * o que fica é a pergunta. Null é que não há o que marcar depois.
  */
 export function naTv(t, eOutro) {
   const frase = contando(t);
+  const duvida = duvidaDe(t);
+  if (duvida) return h("div", { class: "contando" }, h("p", { role: "status" }, frase), respostasDaTv(duvida));
   if (frase) return h("div", { class: "contando" },
     h("p", { role: "status" }, frase),
     h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, "Cancelar"),

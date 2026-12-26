@@ -79,7 +79,7 @@ function listaDeTodos({ aoTocar, aoFechar }) {
   const rolo = h("div", { class: "rolo" }, linhas, situacao);
   const fechar = () => el.close();
   // Aberta com showModal, ela também sai pelo gesto de voltar do celular.
-  const el = h("dialog", { class: "todos-os-streamings", "aria-label": "Todos os streamings", onclose: aoFechar },
+  const el = h("dialog", { class: "por-cima todos-os-streamings", "aria-label": "Todos os streamings", onclose: aoFechar },
     h("header", { class: "barra-de-titulo" }, h("button", { type: "button", class: "botao-icone", "aria-label": "Voltar", onclick: fechar }, icone("voltar")), h("h2", null, "Todos os streamings")),
     h("form", { class: "busca", role: "search", onsubmit: (evento) => {
       evento.preventDefault();

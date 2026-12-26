@@ -3,9 +3,10 @@
  * resposta. O que fica guardado enquanto ela não responde é do quem_via.js.
  */
 
+import { emFrase } from "../publico/js/episodios.js";
 import { deQuandoAQuando, emBrasilia } from "./brasilia.js";
 import { lerItem } from "./lista.js";
-import { marcar, porVer, quais } from "./marcas.js";
+import { marcar, porVer } from "./marcas.js";
 import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, ondeEle, parouEm, seguiuNele, semResposta } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 
@@ -29,7 +30,7 @@ export function perguntaDeAgora(vendo) {
     nome: "É você que está vendo?",
     tempo: "Já faz mais de 4 horas. Ainda é você que está vendo?",
   }[porque];
-  const guardei = partes.length ? `Já guardei ${quais(t, partes)}, e pergunto no fim.` : "Sem resposta, guardo o que passar e pergunto no fim.";
+  const guardei = partes.length ? `Já guardei ${emFrase(t, partes)}, e pergunto no fim.` : "Sem resposta, guardo o que passar e pergunto no fim.";
   return { n, texto: `${pergunta} ${guardei}`, respostas: comOutra(AGORA, porque) };
 }
 
@@ -67,7 +68,7 @@ export async function perguntar(banco, quemVia, saiu, agora) {
     const partes = porVer(t, duvida.partes);
     if (!partes.length) continue;
     const feita = perguntaDeDepois(t, duvida, agora);
-    const deu = partes[0].episodio ? `: ${duvida.porque === "nome" ? "" : "deu para "}${quais(t, partes)}` : "";
+    const deu = partes[0].episodio ? `: ${duvida.porque === "nome" ? "" : "deu para "}${emFrase(t, partes)}` : "";
     const marco = `Se ${duvida.porque === "tempo" ? "estava" : "era você"}, marco ${partes.length > 1 ? "todos" : "como visto"}.`;
     avisos.push({ id: `era-${duvida.n}`, titulo: feita.pergunta, texto: `${feita.texto}${deu}. ${marco}`, botoes: botoesDe(feita), abrir: `#t-${t.id}` });
   }
