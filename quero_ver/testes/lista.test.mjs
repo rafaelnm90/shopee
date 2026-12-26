@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { achadosDeAntes, cartazesDaFita, contar, escolhasDeAno, filtrar, jaAchados, lugarDo, oQueTemNaLista, ondeVer, ordenar, pelaData, porGosto, porNomeParecido, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
+import { achadosDeAntes, cartazesDaFita, contar, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, oQueTemNaLista, ondeVer, ordenar, pelaData, porGosto, porNomeParecido, porVerNaOrdem, sortear, sortearConhecido } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
 import { mesmaObra, semOsDe, semRepetirObra, tituloConferido } from "../publico/js/titulo.js";
@@ -301,21 +301,22 @@ test("os streamings da pessoa vêm primeiro no onde assistir", () => {
   assert.deepEqual(ondeVer(t, ["netflix"]).map((s) => s.s), ["netflix", "globoplay", "pluto"]);
 });
 
-test("o sorteio passa por todos antes de repetir, e nunca repete o último em seguida", () => {
-  const titulos = ["a", "b", "c", "d"].map((id) => ({ id }));
-  const sairam = new Set();
-  const volta = () => Array.from({ length: 4 }, () => sortear(titulos, sairam).id);
-  for (let i = 0; i < 40; i++) {
-    const primeira = volta();
-    assert.equal(new Set(primeira).size, 4);
-    const seguinte = sortear(titulos, sairam).id;
-    assert.notEqual(seguinte, primeira[3]);
-    sairam.clear();
+test("o sorteio passa por todos antes de repetir, e os últimos a sair esperam mais um pouco", () => {
+  for (const [quantos, esperam] of [[1, 0], [2, 1], [4, 2], [9, 3]]) {
+    const titulos = Array.from({ length: quantos }, (_, i) => ({ id: `t${i}` }));
+    for (let vez = 0; vez < 40; vez++) {
+      const sairam = new Set();
+      const ordem = Array.from({ length: quantos * 4 }, () => sortear(titulos, sairam).id);
+      assert.equal(new Set(ordem.slice(0, quantos)).size, quantos);
+      ordem.forEach((id, i) => assert.ok(!ordem.slice(Math.max(0, i - esperam), i).includes(id), `voltou cedo: ${ordem.slice(0, i + 1)}`));
+    }
   }
-  assert.equal(sortear([], sairam), null);
-  const um = [{ id: "só" }];
-  assert.equal(sortear(um, sairam).id, "só");
-  assert.equal(sortear(um, sairam).id, "só");
+  assert.equal(sortear([], new Set()), null);
+});
+
+test("o que ainda vai estrear não é para ver hoje", () => {
+  const quais = [{ estreia: "2026-12-26" }, { estreia: "2026-12-27", ano: 2026 }, { ano: 2026 }, { ano: 2027 }, {}];
+  assert.deepEqual(quais.map((t) => jaEstreou(t, "2026-12-26")), [true, false, true, false, true]);
 });
 
 test("na fita do sorteio, o escolhido fica no lugar dele e ninguém repete quem está perto", () => {
@@ -348,14 +349,35 @@ test("saiu a continuação e o primeiro não foi visto: o indicado é o primeiro
   assert.deepEqual(porVerNaOrdem(dark, () => null), [dark], "série e filme sem essa resposta valem por si");
 });
 
-test("três continuações que levam ao mesmo filme contam como uma no sorteio", () => {
-  const lista = [filme(1), filme(2, [1]), filme(3, [1, 2]), dark];
+test("no sorteio, a sequência inteira tem a chance de um filme solto: nem mais, nem menos", async () => {
+  const lista = [filme(1), filme(2, [1]), filme(3, [1, 2]), filme(4, [1, 2, 3]), dark, { id: "filme-9", tipo: "filme", titulo: "Solto", estado: "quero", sequencia: { antes: [] } }];
   const quem = (t) => porVerNaOrdem(t, (f) => lista.find((x) => x.id === f.id))[0].id;
-  for (let vez = 0; vez < 40; vez++) {
+  let semente = 7;
+  const sorte = () => (semente = (semente * 16807) % 2147483647) / 2147483647;
+  const primeiros = {};
+  const dosMatrix = new Set();
+  for (let vez = 0; vez < 600; vez++) {
     const sairam = new Set();
-    const duas = [sortear(lista, sairam, { quem }), sortear(lista, sairam, { quem })].map(quem).sort();
-    assert.deepEqual(duas, ["filme-1", "serie-70523"]);
+    const volta = [];
+    for (let i = 0; i < 3; i++) volta.push(await sortearConhecido(lista, sairam, { quem, conhecer: async (t) => t, tentativas: 4, sorte }));
+    assert.deepEqual(volta.map(quem).sort(), ["filme-1", "filme-9", "serie-70523"], "cada volta passa pelos três");
+    primeiros[quem(volta[0])] = (primeiros[quem(volta[0])] || 0) + 1;
+    for (const t of volta) if (quem(t) === "filme-1") dosMatrix.add(t.tmdb);
   }
+  for (const [id, vezes] of Object.entries(primeiros)) assert.ok(vezes > 150 && vezes < 250, `${id} foi o primeiro em ${vezes} de 600`);
+  assert.deepEqual([...dosMatrix].sort(), [1, 2, 3, 4], "qualquer um dela pode sair, e o app volta ao primeiro");
+});
+
+test("a continuação que só se descobre na hora do sorteio dá a vez a outro, se o filme de antes dela já saiu", async () => {
+  const { sequencia, ...semSaber } = filme(2, [1]);
+  const quem = (t) => porVerNaOrdem(t, () => null)[0].id;
+  let perguntas = 0;
+  const conhecer = async (t) => (perguntas++, t === semSaber ? { ...t, sequencia } : t);
+  const tirar = async (titulos, jaSairam) => (await sortearConhecido(titulos, new Set(jaSairam), { quem, conhecer, tentativas: 4, sorte: () => 0 })).id;
+  assert.equal(await tirar([semSaber, dark], []), "filme-2");
+  assert.equal(await tirar([semSaber, dark], ["filme-1"]), "serie-70523");
+  perguntas = 0;
+  assert.deepEqual([await tirar([semSaber], ["filme-1"]), perguntas], ["filme-2", 4], "sem outro, vale ele mesmo");
 });
 
 test("aprende de uma vez a sequência de todos os da lista, guarda, e não pergunta de novo", async () => {

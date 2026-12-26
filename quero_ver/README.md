@@ -105,6 +105,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026: "se caso eu vi 1, o 2, pulei o 3 e fui pro 4? Ele vai marcar somente o 1, o 2 e o 4, ou não?" Na TV que diz o
   episódio, sim. Na que não diz, vale a ordem deles, e o aviso que fica no celular lembra: "Se for outro episódio, toque aqui". O
   toque abre a ficha, onde está o É outro episódio.
+- 26/12/2026, com um vídeo de 15 sorteios seguidos: "Esse aleatórizar está aleatorizando mesmo? Está caindo sempre os mesmos". A
+  continuação era quase sempre descartada, e o Harry Potter, o Matrix e o Senhor dos Anéis dele quase não saíam. Por isso o
+  sorteio é entre o que pode aparecer, com a mesma chance para cada um: a sequência inteira conta como um. Ninguém volta antes de
+  todos passarem, os últimos a sair esperam mais um pouco, e o que já saiu fica lembrado no celular, também de um dia para o
+  outro. O filme que ainda vai estrear espera na lista, fora do sorteio.
 
 ## Onde fica cada coisa
 

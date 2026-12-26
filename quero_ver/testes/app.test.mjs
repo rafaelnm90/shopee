@@ -590,6 +590,30 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("no sorteio, a sequência sai como qualquer outro, o que vai estrear fica de fora, e o que já saiu fica lembrado", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Estreia do Mês que Vem");
+    await elo("Sortear").click();
+    await pagina.getByText("Nada para ver ainda").waitFor();
+    await c.fiscalizar("nada para sortear ainda");
+    await elo("Minha lista").click();
+    await porNaLista(c, "Matrix", "Matrix Reloaded", "Matrix Revolutions", "Dark", "Barbie", "Fleabag", "Succession", "A Origem");
+    await elo("Sortear").click();
+    await pagina.getByText("8 títulos no sorteio").waitFor();
+    const tirar = async () => {
+      await botao(/^Sortear( outro)?$/).click();
+      await pagina.locator(".comando button:not([disabled])", { hasText: "Sortear outro" }).waitFor();
+      return pagina.locator(".letreiro:visible h1").getAttribute("aria-label");
+    };
+    const sairam = [await tirar(), await tirar(), await tirar()];
+    await pagina.reload();
+    sairam.push(await tirar(), await tirar(), await tirar());
+    assert.deepEqual(sairam.sort(), ["A Origem", "Barbie", "Dark", "Fleabag", "Matrix", "Succession"]);
+    await c.fechar();
+  });
+
   naCasa("o sorteio de um streaming inteiro: o tipo, o gênero e o ano escolhem, e o que sai pode ir para a lista", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;

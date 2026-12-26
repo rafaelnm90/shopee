@@ -1,6 +1,6 @@
 /** Filtro, ordem, gosto e sorteio da lista. Funções puras: recebem a lista e devolvem outra, sem tocar na tela. */
 
-import { normalizar } from "./base.js";
+import { hoje, normalizar } from "./base.js";
 import { emDia } from "./episodios.js";
 import { semRepetir } from "./servicos.js";
 import { semOsDe, semRepetirObra } from "./titulo.js";
@@ -154,23 +154,41 @@ export function porVerNaOrdem(t, achar) {
   return [...anteriores.filter((f) => f.estado !== "visto"), t];
 }
 
+/** Se já dá para ver: o filme do ano que vem fica na lista, à espera. Sem a data vale o ano, e quem não tem nenhum dos dois conta como estreado. */
+export const jaEstreou = (t, dia = hoje()) => (t.estreia ? t.estreia <= dia : !t.ano || t.ano <= Number(dia.slice(0, 4)));
+
 /**
- * Tira um título ao acaso sem repetir: os que já saíram (`sairam`, um Set que este sorteio atualiza) só voltam depois
- * que todos passaram, e mesmo aí nunca o último duas vezes seguidas. `quem` diz o que cada título faz aparecer: três
- * continuações que levam ao mesmo filme saem uma vez só.
+ * Tira um título ao acaso sem repetir. `quem` diz o que cada um faz aparecer, e é entre isso que se sorteia: os oito Harry
+ * Potter, que levam todos ao primeiro por ver, têm juntos a mesma chance de um filme solto. O que já saiu (`sairam`, um Set
+ * que este sorteio atualiza) só volta depois que todos passaram, e os últimos a sair esperam mais um pouco.
  */
 export function sortear(titulos, sairam, { quem = (t) => t.id, sorte = Math.random } = {}) {
   if (!titulos.length) return null;
-  let livres = titulos.filter((t) => !sairam.has(quem(t)));
-  if (!livres.length) {
-    const ultimo = [...sairam].at(-1);
-    for (const t of titulos) sairam.delete(quem(t));
-    livres = titulos.filter((t) => quem(t) !== ultimo);
-    if (!livres.length) livres = titulos;
+  const osDe = new Map();
+  for (const t of titulos) osDe.set(quem(t), [...(osDe.get(quem(t)) || []), t]);
+  const livres = () => [...osDe.keys()].filter((q) => !sairam.has(q));
+  if (!livres().length) {
+    const naOrdem = [...sairam].filter((q) => osDe.has(q));
+    const esperam = Math.min(Math.ceil(naOrdem.length / 3), naOrdem.length - 1);
+    for (const q of naOrdem.slice(0, naOrdem.length - esperam)) sairam.delete(q);
   }
-  const escolhido = livres[Math.floor(sorte() * livres.length)];
-  sairam.add(quem(escolhido));
-  return escolhido;
+  const aoAcaso = (quais) => quais[Math.floor(sorte() * quais.length)];
+  const saiu = aoAcaso(livres());
+  sairam.add(saiu);
+  return aoAcaso(osDe.get(saiu));
+}
+
+/**
+ * Sorteia e devolve o que saiu já conhecido por inteiro, pelo `conhecer`. Se só aí se soube que ele é continuação, e de um
+ * filme que já saiu, a vez é de outro.
+ */
+export async function sortearConhecido(titulos, sairam, { quem, conhecer, tentativas, sorte }) {
+  for (let i = 1; ; i++) {
+    const tirado = sortear(titulos, sairam, { quem, sorte });
+    const eraPara = quem(tirado);
+    const t = await conhecer(tirado);
+    if (i === tentativas || quem(t) === eraPara || !sairam.has(quem(t))) return t;
+  }
 }
 
 /**
