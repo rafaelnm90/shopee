@@ -118,7 +118,7 @@ public final class Tela extends Activity {
 
     private void apresentar() {
         String casa = casaDe(convite);
-        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, vejo que aplicativo está aberto na sua TV e, nos que contam, o que está tocando. Não leio nada do seu celular.");
+        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. Não leio nada do seu celular.");
         texto("O que a TV mostra vai só para o seu Quero Ver: " + Uri.parse(casa).getHost() + ".");
         botao("Ligar", () -> {
             int desta = ocupar("Ligando ao Quero Ver…", null);
@@ -153,32 +153,55 @@ public final class Tela extends Activity {
 
     private void achadas(List<JSONObject> tvs) {
         if (tvs == null) limpar("O celular está sem Wi-Fi", "A TV só atende quem está no mesmo Wi-Fi que ela. Ligue o Wi-Fi do celular e tente de novo.");
-        else if (tvs.isEmpty()) limpar("Não achei a TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Por enquanto, conheço as TVs com Google TV e Android TV.");
-        else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela: vai aparecer um código na tela da TV.");
+        else if (tvs.isEmpty()) limpar("Não achei a TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG, as da Samsung e a Fire TV.");
+        else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
+        if (tvs != null && tvs.isEmpty()) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Minha Fire TV, Opções do desenvolvedor.");
         if (tvs != null) for (JSONObject tv : tvs) botao(tv.optString("nome"), () -> ligar(tv));
         leve("Procurar de novo", this::procurar);
     }
 
-    /** Pede o código à TV, espera a pessoa digitar e guarda a TV. */
+    /** As da Google dão um código para a pessoa digitar aqui; as outras perguntam na tela delas. */
+    private static boolean daGoogle(List<JSONObject> tvs) {
+        return tvs.stream().allMatch(tv -> tv.optString("tipo").equals("google"));
+    }
+
+    /** Liga o celular à TV, com a ajuda da pessoa, e a guarda. */
     private void ligar(JSONObject tv) {
-        int desta = ocupar("Pedindo o código à TV…", null);
+        boolean google = daGoogle(List.of(tv));
+        int desta = ocupar(google ? "Pedindo o código à TV…" : "Chamando a TV…", null);
         LinkedBlockingQueue<String> digitado = new LinkedBlockingQueue<>();
         trabalhar(() -> {
-            boolean ligou = Tv.de(tv, wifi(), guardado.identidade()).ligar(errado -> {
-                naTela(desta, () -> codigo(desta, errado, digitado));
-                String codigo = digitado.take();
-                return codigo.equals(DESISTIU) ? null : codigo;
+            boolean ligou = Tv.de(tv, wifi(), guardado.identidade()).ligar(new Tv.Pessoa() {
+                @Override public String codigo(boolean errado) throws InterruptedException {
+                    naTela(desta, () -> Tela.this.codigo(desta, errado, digitado));
+                    String codigo = digitado.take();
+                    return codigo.equals(DESISTIU) ? null : codigo;
+                }
+
+                @Override public void olharParaATv(String dizeres) {
+                    naTela(desta, () -> {
+                        ocupar("Olhe para a TV", dizeres);
+                        vez = desta;
+                    });
+                }
             });
             if (ligou) {
                 guardado.guardarTv(tv);
                 Despertar.marcar(this, Despertar.SOZINHO);
             }
-            naTela(desta, this::continuar);
+            // Quem desistiu de digitar o código volta à procura; o não na tela da TV pode ter sido sem querer.
+            naTela(desta, ligou || google ? this::continuar : () -> naoLigou(tv, "A TV não aceitou", "Quando ela perguntar, escolha com o controle dela a resposta que permite.", "Tentar de novo"));
         }, falhou -> naTela(desta, () -> {
-            limpar("A TV não aceitou", "O código pode ter saído da tela dela. Vamos pedir outro.");
-            botao("Pedir outro código", () -> ligar(tv));
-            leve("Procurar de novo", this::procurar);
+            if (falhou instanceof Tv.FaltaPreparar) naoLigou(tv, "Falta um ajuste na TV", falhou.getMessage(), "Já liguei");
+            else if (google) naoLigou(tv, "A TV não aceitou", "O código pode ter saído da tela dela. Vamos pedir outro.", "Pedir outro código");
+            else naoLigou(tv, "A TV não respondeu", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela.", "Tentar de novo");
         }));
+    }
+
+    private void naoLigou(JSONObject tv, String titulo, String dizeres, String rotulo) {
+        limpar(titulo, dizeres);
+        botao(rotulo, () -> ligar(tv));
+        leve("Procurar de novo", this::procurar);
     }
 
     private Wifi wifi() throws IOException {

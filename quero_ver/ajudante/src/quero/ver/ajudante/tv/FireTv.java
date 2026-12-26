@@ -1,0 +1,138 @@
+package quero.ver.ajudante.tv;
+
+import java.io.IOException;
+import java.net.ConnectException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * A Fire TV, da Amazon: um Android que só conta o que mostra a quem entra pela depuração, que vem desligada. Diz se está
+ * ligada, o aplicativo da frente e, da sessão de mídia dele, se toca, o ponto e, nos que contam, o título; a duração, não. As
+ * que vêm com o sistema novo da Amazon, o Vega, não são Android, e não respondem.
+ *
+ * As perguntas são as da biblioteca androidtv (https://pypi.org/project/androidtv/).
+ */
+final class FireTv extends Tv {
+    static final int PORTA = 5555;
+
+    private static final String QUEM_E = "getprop ro.serialno; settings get global device_name";
+    /** Cada Android diz de um jeito quem está na frente, e a resposta vem com uma linha para cada um dos que esta versão tem. */
+    private static final String O_QUE_MOSTRA = "dumpsys power | grep mWakefulness=; echo '#'; "
+            + "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mInputMethodTarget|mInputMethodInputTarget|imeLayeringTarget|imeInputTarget'; echo '#'; "
+            + "dumpsys media_session; echo '#'; cat /proc/uptime";
+
+    private static final Pattern FORCA = Pattern.compile("mWakefulness=(\\w+)");
+    /** "u0 pacote/tela": o usuário da TV, o aplicativo e a tela dele. */
+    private static final Pattern NA_FRENTE = Pattern.compile("(mCurrentFocus|mFocusedApp|\\w*Target)\\b.*? u\\d+ ([\\w.]+)/");
+    private static final Pattern DE_QUEM = Pattern.compile("^\\s*package=(\\S+)$", Pattern.MULTILINE);
+    private static final Pattern COMO_ESTA = Pattern.compile("state=PlaybackState \\{state=(?:\\w+\\()?(\\d+)\\)?, position=(-?\\d+), .*?speed=(-?[\\d.]+), updated=(\\d+)");
+    private static final Pattern O_QUE_TOCA = Pattern.compile("metadata: ?size=\\d+, description=(.*)");
+    private static final int PAUSADA = 2;
+    private static final int TOCANDO = 3;
+
+    FireTv(Rede rede, Identidade identidade, JSONObject ficha) {
+        super(rede, identidade, ficha);
+    }
+
+    /** O nome e o número dela, que ela só diz a quem já conhece: das outras, o número fica para quando a pessoa a ligar. */
+    static String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException, JSONException {
+        FireTv tv = new FireTv(rede, identidade, new JSONObject().put("endereco", endereco));
+        try {
+            return tv.quemE(null);
+        } catch (NaoConhece | ConnectException e) {
+            return new String[] {"Fire TV", ""};
+        }
+    }
+
+    /** Null é a pessoa que não aceitou o celular. */
+    private String[] quemE(Pessoa pessoa) throws IOException {
+        try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, pessoa)) {
+            if (adb == null) return null;
+            String[] linhas = (adb.rodar(QUEM_E) + "\n\n").split("\n", -1);
+            String nome = linhas[1].trim();
+            return new String[] {nome.isEmpty() || nome.equals("null") ? "Fire TV" : nome, linhas[0].trim()};
+        }
+    }
+
+    @Override public boolean ligar(Pessoa pessoa) throws IOException {
+        try {
+            String[] nomeEId = quemE(pessoa);
+            if (nomeEId == null) return false;
+            ficha.put("nome", nomeEId[0]).put("id", nomeEId[1]);
+            return true;
+        } catch (ConnectException e) {
+            throw new FaltaPreparar("Na Fire TV, abra Configurações, Minha Fire TV, Opções do desenvolvedor, e ligue a Depuração ADB. "
+                    + "Se essas opções não aparecem, abra Minha Fire TV, Sobre, e aperte 7 vezes o botão do meio do controle em cima do nome dela.");
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    @Override public Map<String, Object> olhar() throws IOException {
+        try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, null)) {
+            return contar(adb.rodar(O_QUE_MOSTRA));
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** O que ela mostra, tirado das quatro partes da resposta: a força, a frente, as sessões de mídia e há quanto tempo está ligada na tomada. */
+    static Map<String, Object> contar(String resposta) throws IOException, JSONException {
+        String[] partes = resposta.split("(?m)^#$\n?", -1);
+        if (partes.length < 4) throw new IOException("a TV não respondeu tudo");
+        Map<String, Object> vista = new LinkedHashMap<>();
+        Matcher forca = FORCA.matcher(partes[0]);
+        String como = forca.find() ? forca.group(1) : "";
+        Matcher frente = NA_FRENTE.matcher(partes[1]);
+        String app = frente.find() ? frente.group(2) : "";
+        String sessao = sessaoDe(app, partes[2]);
+        vista.put("ligada", !como.equals("Asleep") && !como.equals("Dozing"));
+        vista.put("app", app);
+        vista.put("cru", new JSONObject().put("forca", como).put("frente", partes[1].trim()).put("sessao", sessao).toString());
+        if (sessao == null) return vista;
+        Matcher estado = COMO_ESTA.matcher(sessao);
+        if (estado.find()) {
+            int qual = Integer.parseInt(estado.group(1));
+            if (qual == TOCANDO || qual == PAUSADA) vista.put("tocando", qual == TOCANDO);
+            long posicao = Long.parseLong(estado.group(2));
+            // O ponto é o de quando o aplicativo falou dele pela última vez, e dali em diante anda sozinho.
+            if (qual == TOCANDO) posicao += (long) ((ligadaHa(partes[3]) - Long.parseLong(estado.group(4))) * Double.parseDouble(estado.group(3)));
+            if (Long.parseLong(estado.group(2)) >= 0 && posicao >= 0) vista.put("posicao", posicao);
+        }
+        Matcher toca = O_QUE_TOCA.matcher(sessao);
+        if (toca.find()) contarOTitulo(toca.group(1), vista);
+        return vista;
+    }
+
+    /** O pedaço da resposta com a sessão deste aplicativo, ou null se ele não tem nenhuma. Das que tem, vale a primeira, a mais recente. */
+    private static String sessaoDe(String app, String sessoes) {
+        int comeco = sessoes.indexOf("Sessions Stack");
+        if (app.isEmpty() || comeco < 0) return null;
+        Matcher dono = DE_QUEM.matcher(sessoes);
+        for (boolean ha = dono.find(comeco); ha; ha = dono.find()) {
+            if (!dono.group(1).equals(app)) continue;
+            int doComeco = dono.start();
+            return sessoes.substring(doComeco, dono.find() ? dono.start() : sessoes.length());
+        }
+        return null;
+    }
+
+    /** "Título, subtítulo, descrição", com null no que não há. O título pode ter vírgula, e por isso a separação é pelo fim. */
+    private static void contarOTitulo(String dizeres, Map<String, Object> vista) {
+        int descricao = dizeres.lastIndexOf(", ");
+        int subtitulo = descricao < 0 ? -1 : dizeres.lastIndexOf(", ", descricao - 1);
+        if (subtitulo < 0) return;
+        String titulo = dizeres.substring(0, subtitulo);
+        String mais = dizeres.substring(subtitulo + 2, descricao);
+        if (!titulo.equals("null")) vista.put("titulo", titulo);
+        if (!mais.equals("null")) vista.put("mais", mais);
+    }
+
+    private static long ligadaHa(String uptime) {
+        return (long) (Double.parseDouble(uptime.trim().split(" ")[0]) * 1000);
+    }
+}

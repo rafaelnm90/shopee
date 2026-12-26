@@ -11,6 +11,8 @@ import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
@@ -23,6 +25,8 @@ import java.security.Signature;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.RSAPublicKey;
+import java.util.Base64;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -32,8 +36,8 @@ import javax.net.ssl.X509TrustManager;
 
 /**
  * Quem é este celular para as TVs: uma chave e um certificado que ele mesmo assina, feitos uma vez e guardados. A TV aprende a
- * reconhecê-los quando a pessoa digita o código dela. O Android não tem como pedir um certificado desses pronto, então ele é
- * montado aqui, byte a byte, no formato X.509.
+ * reconhecê-los quando a pessoa digita o código dela ou, na Fire TV, diz que sim. O Android não tem como pedir um certificado
+ * desses pronto, então ele é montado aqui, byte a byte, no formato X.509.
  */
 public final class Identidade {
     private static final char[] SENHA = "quero-ver".toCharArray();
@@ -42,6 +46,9 @@ public final class Identidade {
     private static final byte[] NOME_COMUM = {0x06, 0x03, 0x55, 0x04, 0x03};
     /** "Este certificado assina a si mesmo", que algumas TVs conferem. */
     private static final byte[] ASSINA_A_SI = {0x06, 0x03, 0x55, 0x1D, 0x13, 0x04, 0x05, 0x30, 0x03, 0x01, 0x01, (byte) 0xFF};
+    /** O que vem antes de uma mistura SHA-1 quando ela é assinada: é assim que o adb trata os 20 bytes que sorteia. */
+    private static final byte[] SHA1 = {0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2B, 0x0E, 0x03, 0x02, 0x1A, 0x05, 0x00, 0x04, 0x14};
+    private static final int BITS = 2048;
     private static final int ESPERA = 5000;
 
     private final PrivateKey chave;
@@ -65,7 +72,7 @@ public final class Identidade {
             }
         }
         KeyPairGenerator gerador = KeyPairGenerator.getInstance("RSA");
-        gerador.initialize(2048);
+        gerador.initialize(BITS);
         KeyPair par = gerador.generateKeyPair();
         cofre.load(null, null);
         cofre.setKeyEntry(NOME, par.getPrivate(), SENHA, new Certificate[] {assinar(par)});
@@ -77,6 +84,33 @@ public final class Identidade {
 
     X509Certificate certificado() {
         return certificado;
+    }
+
+    /** O sorteio do adb, assinado: a prova de que este celular tem a chave que a TV conhece. */
+    byte[] assinarSorteio(byte[] sorteio) throws GeneralSecurityException {
+        Signature assinatura = Signature.getInstance("NONEwithRSA");
+        assinatura.initSign(chave);
+        assinatura.update(SHA1);
+        assinatura.update(sorteio);
+        return assinatura.sign();
+    }
+
+    /** A parte pública da chave, escrita como o adb quer: o tamanho, duas contas que poupam trabalho à TV e os dois números, de trás para a frente. */
+    String chaveDoAdb() {
+        RSAPublicKey publica = (RSAPublicKey) certificado.getPublicKey();
+        BigInteger n = publica.getModulus();
+        BigInteger palavra = BigInteger.ONE.shiftLeft(32);
+        ByteBuffer escrita = ByteBuffer.allocate(12 + BITS / 4).order(ByteOrder.LITTLE_ENDIAN);
+        escrita.putInt(BITS / 32).putInt(palavra.subtract(n.modInverse(palavra)).intValue());
+        escrita.put(deTras(n)).put(deTras(BigInteger.ONE.shiftLeft(2 * BITS).mod(n)));
+        escrita.putInt(publica.getPublicExponent().intValue());
+        return Base64.getEncoder().encodeToString(escrita.array());
+    }
+
+    private static byte[] deTras(BigInteger numero) {
+        byte[] bytes = new byte[BITS / 8];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = numero.shiftRight(8 * i).byteValue();
+        return bytes;
     }
 
     /** Uma ligação cifrada com a TV, com a apresentação já feita. */

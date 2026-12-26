@@ -59,8 +59,8 @@ final class GoogleTv extends Tv {
     private static final int ESPERA_DO_PEDIDO = 2000;
     private static final Pattern NOME_DA_TV = Pattern.compile("CN=((?:[^,\\\\]|\\\\.)+)");
 
-    GoogleTv(Rede rede, Identidade identidade, String endereco) {
-        super(rede, identidade, endereco);
+    GoogleTv(Rede rede, Identidade identidade, JSONObject ficha) {
+        super(rede, identidade, ficha);
     }
 
     /**

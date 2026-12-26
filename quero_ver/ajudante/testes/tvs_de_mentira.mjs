@@ -1,0 +1,252 @@
+/**
+ * Uma TV da LG, uma da Samsung e uma Fire TV de mentira, para os testes do ajudante: atendem nas mesmas portas e com as mesmas
+ * conversas das de verdade, tiradas das bibliotecas abertas que falam com elas (aiowebostv, samsungtvws e adb-shell).
+ *
+ * Cada uma recebe o endereço em que fica e devolve a TV: o que ela mostra são os campos dela, que o teste muda à vontade.
+ */
+
+import { execFile, execFileSync } from "node:child_process";
+import { createHash, createPublicKey, publicDecrypt, randomBytes, constants } from "node:crypto";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
+
+/** O sal que a RFC 6455 manda misturar à chave de quem pede uma conversa por WebSocket. */
+const SAL = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const [TEXTO, FIM, PING, PONG] = [1, 8, 9, 10];
+
+/** O certificado que a própria TV assina, como o das de verdade: {key, cert}. */
+function certificado() {
+  const pem = execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "-", "-out", "-", "-days", "30", "-subj", "/CN=TV"], { stdio: ["ignore", "pipe", "ignore"] });
+  return { key: pem, cert: pem };
+}
+
+function quadro(tipo, corpo, ultimo = true) {
+  const bytes = Buffer.from(corpo);
+  const tamanho = bytes.length < 126 ? Buffer.from([bytes.length]) : bytes.length < 65536 ? Buffer.from([126, bytes.length >> 8, bytes.length & 255]) : Buffer.concat([Buffer.from([127]), (() => {
+    const oito = Buffer.alloc(8);
+    oito.writeBigUInt64BE(BigInt(bytes.length));
+    return oito;
+  })()]);
+  return Buffer.concat([Buffer.from([(ultimo ? 0x80 : 0) | tipo]), tamanho, bytes]);
+}
+
+/** Atende uma conversa por WebSocket. `aoOuvir` recebe cada recado; o que volta manda recados e encerra. */
+function conversar(pedido, ligacao, aoOuvir) {
+  ligacao.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash("sha1").update(pedido.headers["sec-websocket-key"] + SAL).digest("base64")}\r\n\r\n`);
+  const conversa = {
+    /** Os recados compridos vão em dois pedaços, com um ping no meio, como a regra deixa. */
+    mandar(recado) {
+      const texto = Buffer.from(JSON.stringify(recado));
+      if (texto.length < 400) return ligacao.write(quadro(TEXTO, texto));
+      ligacao.write(Buffer.concat([quadro(TEXTO, texto.subarray(0, 300), false), quadro(PING, "oi"), quadro(0, texto.subarray(300))]));
+    },
+    encerrar: () => ligacao.end(quadro(FIM, "")),
+    pongs: 0,
+  };
+  let guardado = Buffer.alloc(0);
+  ligacao.on("data", (pedaco) => {
+    guardado = Buffer.concat([guardado, pedaco]);
+    while (guardado.length >= 6) {
+      let tamanho = guardado[1] & 127;
+      let onde = 2;
+      if (!(guardado[1] & 128)) return ligacao.destroy(new Error("quem liga tem de embaralhar"));
+      if (tamanho === 126) [tamanho, onde] = [guardado.readUInt16BE(2), 4];
+      if (guardado.length < onde + 4 + tamanho) return;
+      const mistura = guardado.subarray(onde, onde + 4);
+      const corpo = Buffer.from(guardado.subarray(onde + 4, onde + 4 + tamanho).map((b, i) => b ^ mistura[i % 4]));
+      const tipo = guardado[0] & 15;
+      guardado = guardado.subarray(onde + 4 + tamanho);
+      if (tipo === PONG) conversa.pongs++;
+      if (tipo === TEXTO) aoOuvir(JSON.parse(corpo));
+    }
+  });
+  ligacao.on("error", () => {});
+  return conversa;
+}
+
+const ouvir = (servidor, porta, endereco) => new Promise((pronto, falhou) => servidor.once("error", falhou).listen(porta, endereco, () => pronto(servidor)));
+
+/** O que toda TV daqui tem em comum: atender em `portas`, [[servidor, porta]], e fechar tudo no fim. */
+async function atender(tv, endereco, portas) {
+  const abertas = new Set();
+  for (const [servidor, porta] of portas) {
+    servidor.on(servidor instanceof https.Server ? "secureConnection" : "connection", (ligacao) => {
+      abertas.add(ligacao);
+      ligacao.on("close", () => abertas.delete(ligacao)).on("error", () => {});
+    });
+    await ouvir(servidor, porta, endereco);
+  }
+  tv.fechar = () => {
+    for (const ligacao of abertas) ligacao.destroy();
+    for (const [servidor] of portas) servidor.close();
+  };
+  return tv;
+}
+
+/**
+ * A LG: {ligada, app, tocando, aceita, demora}. `nova` é a que só atende na porta cifrada e recusa o pedido assinado; sem ela, a
+ * que só atende na outra e não sabe dizer se está ligada nem se toca. O `aceita` é a resposta da pessoa à pergunta na tela, com
+ * null para quem não responde, a `demora`, quanto ela leva, e o `mais`, {serviço: resposta}, o que a TV sabe além do que o
+ * ajudante pergunta.
+ */
+export async function abrirLg(endereco, { nova = true } = {}) {
+  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
+  const servidor = nova ? https.createServer(certificado()) : http.createServer();
+  servidor.on("upgrade", (pedido, ligacao) => {
+    let entrou = false;
+    const certo = (id, payload) => conversa.mandar({ type: "response", id, payload: { returnValue: true, ...payload } });
+    const erro = (id, dizeres) => conversa.mandar({ type: "error", id, error: dizeres, payload: {} });
+    const aceitar = (id, chave) => {
+      entrou = true;
+      tv.chaves.add(chave);
+      conversa.mandar({ type: "registered", id, payload: { "client-key": chave } });
+    };
+    const respostas = {
+      "com.webos.applicationManager/getForegroundAppInfo": () => ({ appId: tv.app, windowId: "", processId: "1" }),
+      "com.webos.service.tvpower/power/getPowerState": () => nova && { state: tv.ligada, processing: tv.andamento },
+      "com.webos.media/getForegroundAppInfo": () => nova && { foregroundAppInfo: tv.tocando ? [{ appId: tv.app, playState: tv.tocando, type: "media" }] : [] },
+      "com.webos.applicationManager/listLaunchPoints": () => ({ launchPoints: tv.aplicativos.map(([id, title]) => ({ id, title, icon: `http://${endereco}:3000/${"i".repeat(200)}` })) }),
+    };
+    const conversa = conversar(pedido, ligacao, ({ id, type, uri = "", payload }) => {
+      if (type === "hello") return conversa.mandar({ type: "hello", id, payload: { protocolVersion: 1, deviceType: "tv", deviceOS: "webOS", deviceOSVersion: "7.2.0", deviceUUID: "lg-de-mentira", pairingTypes: ["PIN", "PROMPT"] } });
+      if (type === "register") {
+        if (nova && payload.manifest.signed) return erro(id, "403 invalid manifest");
+        const chave = payload["client-key"];
+        if (tv.chaves.has(chave)) return aceitar(id, chave);
+        tv.perguntou++;
+        certo(id, { pairingType: "PROMPT" });
+        return tv.aceita === null || setTimeout(() => (tv.aceita ? aceitar(id, randomBytes(8).toString("hex")) : erro(id, "403 User rejected pairing")), tv.demora);
+      }
+      const qual = uri.replace("ssap://", "");
+      const resposta = entrou && (respostas[qual]?.() || tv.mais[qual]);
+      resposta ? certo(id, resposta) : erro(id, entrou ? "404 no such service or method" : "401 insufficient permissions");
+    });
+    tv.conversa = conversa;
+  });
+  return atender(tv, endereco, [[servidor, nova ? 3001 : 3000]]);
+}
+
+/**
+ * A Samsung: {ligada, app, aceita, quieta}, e a `quieta` não manda recados que ninguém pediu. `nova` é a que conversa na porta cifrada, diz se está ligada e dá a lista dos aplicativos;
+ * sem ela, a que faz tudo na porta aberta e só responde ligada.
+ */
+export async function abrirSamsung(endereco, { nova = true } = {}) {
+  const tv = { ligada: "on", app: "3201907018807", aceita: true, chave: "", perguntas: [], aplicativos: { "3201907018807": "Netflix", "3202301029760": "HBO Max", "111299001912": "YouTube", "org.tizen.browser": "Internet" } };
+  const porHttp = (pedido, resposta) => {
+    const caminho = new URL(pedido.url, "http://tv").pathname;
+    tv.perguntas.push(caminho);
+    const id = caminho.match(/^\/api\/v2\/applications\/(.+)$/)?.[1];
+    const aparelho = { id: "uuid:samsung-de-mentira", name: "[TV] Samsung da sala", type: "Samsung SmartTV", device: { duid: "uuid:samsung-de-mentira", name: "[TV] Samsung da sala", modelName: "QN65", ...(nova && { PowerState: tv.ligada }) } };
+    const corpo = id ? tv.aplicativos[id] && { id, name: tv.aplicativos[id], running: tv.app === id, version: "1.0", visible: tv.app === id } : caminho === "/api/v2/" && aparelho;
+    resposta.writeHead(corpo ? 200 : 404, { "content-type": "application/json" });
+    resposta.end(JSON.stringify(corpo || { code: 404, message: "Not found error.", status: 404 }));
+  };
+  const porConversa = (pedido, ligacao) => {
+    const { pathname, searchParams } = new URL(pedido.url, "http://tv");
+    if (pathname !== "/api/v2/channels/samsung.remote.control" || Buffer.from(searchParams.get("name"), "base64").toString() !== "Quero Ver") return ligacao.destroy();
+    const conversa = conversar(pedido, ligacao, ({ method, params }) => {
+      if (method !== "ms.channel.emit" || params.event !== "ed.installedApp.get" || !nova) return;
+      if (!tv.quieta) conversa.mandar({ event: "ed.edenTV.update", data: {} });
+      conversa.mandar({ event: "ed.installedApp.get", from: "host", data: { data: Object.entries(tv.aplicativos).map(([appId, name]) => ({ appId, app_type: appId.startsWith("org.") ? 4 : 2, icon: "/opt/share/webappservice/icone.png", is_lock: 0, name })) } });
+    });
+    const conhece = !nova || (tv.chave && searchParams.get("token") === tv.chave);
+    if (!conhece && !tv.aceita) return conversa.mandar({ event: "ms.channel.unauthorized" });
+    if (nova) tv.chave ||= String(randomBytes(4).readUInt32BE());
+    conversa.mandar({ event: "ms.channel.connect", data: { clients: [], id: "1", ...(nova && { token: tv.chave }) } });
+  };
+  const aberta = http.createServer(porHttp).on("upgrade", (pedido, ligacao) => (nova ? ligacao.destroy() : porConversa(pedido, ligacao)));
+  const cifrada = nova && https.createServer(certificado(), porHttp).on("upgrade", porConversa);
+  return atender(tv, endereco, [[aberta, 8001], ...(nova ? [[cifrada, 8002]] : [])]);
+}
+
+const letras = (quatro) => Buffer.from(quatro).readUInt32LE();
+const [APRESENTAR, PROVAR, ABRIR, CERTO, ESCREVER, FECHAR] = ["CNXN", "AUTH", "OPEN", "OKAY", "WRTE", "CLSE"].map(letras);
+const [SORTEIO, ASSINATURA, CHAVE] = [1, 2, 3];
+/** O que o adb põe antes do sorteio ao assinar: o nome da mistura SHA-1. */
+const SHA1 = Buffer.from("3021300906052b0e03021a05000414", "hex");
+
+/** A chave pública no formato do adb, conferida número por número. */
+function lerChave(texto) {
+  const [corpo, dono] = texto.replace("\0", "").split(/ (.*)/);
+  const bytes = Buffer.from(corpo, "base64");
+  const numero = (de, ate) => BigInt(`0x${Buffer.from(bytes.subarray(de, ate)).reverse().toString("hex")}`);
+  const n = numero(8, 264);
+  const palavra = 1n << 32n;
+  if (bytes.length !== 524 || bytes.readUInt32LE(0) !== 64) throw new Error("chave de outro tamanho");
+  if ((n * numero(4, 8) + 1n) % palavra !== 0n) throw new Error("a conta do n está errada");
+  if (numero(264, 520) !== (1n << 4096n) % n) throw new Error("a conta do r está errada");
+  const base64url = (inteiro) => Buffer.from(inteiro.toString(16).padStart(inteiro === 65537n ? 6 : 512, "0"), "hex").toString("base64url");
+  return { dono, chave: createPublicKey({ key: { kty: "RSA", n: base64url(n), e: base64url(BigInt(bytes.readUInt32LE(520))) }, format: "jwk" }) };
+}
+
+/**
+ * A Fire TV: {forca, app, sessao, aceita}. Roda de verdade o comando que o celular manda, com os programas da pasta fire no lugar
+ * dos do Android: o que eles escrevem sai desses campos.
+ */
+export async function abrirFire(endereco) {
+  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, aceita: true, chaves: [], donos: [], perguntou: 0 };
+  const servidor = net.createServer((ligacao) => {
+    let guardado = Buffer.alloc(0);
+    let entrou = false;
+    let sorteio;
+    let falta = [];
+    const mandar = (tipo, de, para, corpo = "") => {
+      const bytes = Buffer.from(corpo);
+      const cabeca = Buffer.alloc(24);
+      [tipo, de, para, bytes.length, bytes.reduce((soma, b) => soma + b, 0) >>> 0, ~tipo >>> 0].forEach((n, i) => cabeca.writeUInt32LE(n, i * 4));
+      ligacao.write(Buffer.concat([cabeca, bytes]));
+    };
+    const sortear = () => mandar(PROVAR, SORTEIO, 0, (sorteio = randomBytes(20)));
+    const aceitar = () => ((entrou = true), mandar(APRESENTAR, 0x01000000, 4096, "device::ro.product.name=mantis;ro.product.model=AFTMM;ro.product.device=mantis;"));
+    const assinou = (assinatura) => tv.chaves.some((key) => {
+      try {
+        return publicDecrypt({ key, padding: constants.RSA_PKCS1_PADDING }, assinatura).equals(Buffer.concat([SHA1, sorteio]));
+      } catch {
+        return false;
+      }
+    });
+    const atenderRecado = (tipo, de, corpo) => {
+      if (tipo === APRESENTAR) return sortear();
+      if (tipo === PROVAR && de === ASSINATURA) return assinou(corpo) ? aceitar() : sortear();
+      if (tipo === PROVAR && de === CHAVE) {
+        const { chave, dono } = lerChave(corpo.toString());
+        tv.perguntou++;
+        if (!tv.aceita) return setTimeout(() => ligacao.end(), 50);
+        tv.chaves.push(chave);
+        tv.donos.push(dono);
+        return setTimeout(aceitar, 50);
+      }
+      if (!entrou) return ligacao.destroy();
+      if (tipo === CERTO) return falta.shift()?.();
+      if (tipo !== ABRIR) return;
+      const comando = corpo.toString().replace(/^shell:|\0$/g, "");
+      const { PATH } = process.env;
+      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SESSAO: tv.sessao ? JSON.stringify(tv.sessao) : "" };
+      execFile("sh", ["-c", comando], { env }, (_, escrito) => {
+        // Um pedaço de cada vez, e o seguinte só depois do certo do celular. Os Android antigos acabam as linhas com dois sinais.
+        const pedacos = escrito.replaceAll("\n", "\r\n").match(/[^]{1,1000}/g) || [];
+        mandar(CERTO, 7, de);
+        falta = [...pedacos.slice(1).map((pedaco) => () => mandar(ESCREVER, 7, de, pedaco)), () => mandar(FECHAR, 7, de)];
+        pedacos.length ? mandar(ESCREVER, 7, de, pedacos[0]) : falta.shift()();
+      });
+    };
+    ligacao.on("data", (pedaco) => {
+      guardado = Buffer.concat([guardado, pedaco]);
+      while (guardado.length >= 24 && guardado.length >= 24 + guardado.readUInt32LE(12)) {
+        const tamanho = guardado.readUInt32LE(12);
+        const corpo = guardado.subarray(24, 24 + tamanho);
+        const [tipo, de] = [guardado.readUInt32LE(0), guardado.readUInt32LE(4)];
+        guardado = guardado.subarray(24 + tamanho);
+        try {
+          atenderRecado(tipo, de, corpo);
+        } catch (erro) {
+          tv.erro = erro;
+          ligacao.destroy();
+        }
+      }
+    });
+  });
+  return atender(tv, endereco, [[servidor, 5555]]);
+}

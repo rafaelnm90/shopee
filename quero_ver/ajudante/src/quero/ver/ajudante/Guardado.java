@@ -45,7 +45,7 @@ final class Guardado {
         return !passe().isEmpty();
     }
 
-    /** A TV da casa: {tipo, nome, id, endereco}. Null é nenhuma ainda. */
+    /** A TV da casa: {tipo, nome, id, endereco} e o que mais ela tiver ensinado (tv/Tv.java). Null é nenhuma ainda. */
     JSONObject tv() {
         try {
             return new JSONObject(gaveta.getString("tv", ""));
@@ -56,6 +56,12 @@ final class Guardado {
 
     void guardarTv(JSONObject tv) {
         gaveta.edit().putString("tv", tv.toString()).apply();
+    }
+
+    /** Guarda o que mudou na ficha da TV depois de uma olhada, se a pessoa não a trocou por outra enquanto isso. */
+    void aprender(JSONObject tv) {
+        JSONObject atual = tv();
+        if (atual != null && atual.optString("tipo").equals(tv.optString("tipo")) && atual.optString("id").equals(tv.optString("id"))) guardarTv(tv);
     }
 
     void esquecerTv() {

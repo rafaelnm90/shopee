@@ -1,65 +1,26 @@
 /**
  * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
- * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, reiniciar e desligar. No fim, o
- * aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
+ * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, reiniciar, trocar por uma LG de mentira e
+ * desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é o
+ * quero_ver_ajudante.yml.
  *
  * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk, os dois primeiros pelo nome que o adb lhes dá.
  */
 
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { PRONTOS, versaoPronta } from "../../ferramentas/empacotar.mjs";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
+import { aparelho, dizer, esperar } from "./aparelho.mjs";
+import { abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 const { _android } = createRequire(import.meta.url)("playwright");
 const [, , CELULAR, TV, APK] = process.argv;
 const PORTA = 8787;
 const AJUDANTE = "quero.ver.ajudante";
 const PORTA_DO_CHROME = 9333;
-const comecou = Date.now();
-const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
-const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000)}s]`, ...o);
-
-/** Um dos dois aparelhos, comandado pelo adb. */
-function aparelho(nome) {
-  const adb = (...args) => execFileSync("adb", ["-s", nome, ...args], { maxBuffer: 64e6, timeout: 60_000 });
-  const shell = (comando) => adb("shell", comando).toString().trim();
-  /** O que está escrito na tela, com o meio e o fim de cada coisa: [{texto, classe, id, x, y, embaixo, marcado}]. */
-  function tela() {
-    try {
-      const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
-      return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
-        const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replaceAll("&#10;", " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
-        const [a, b, c, d] = de("bounds").match(/\d+/g).map(Number);
-        return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), embaixo: d, marcado: de("checked") === "true" };
-      });
-    } catch {
-      // A tela que está mudando não se deixa ler: fica para a próxima vez.
-      return [];
-    }
-  }
-  const escrito = () => tela().map((no) => no.texto).filter(Boolean).join(" | ").slice(0, 900);
-  /** Espera aparecer `oQue`, um pedaço do texto ou uma expressão, e devolve o lugar. */
-  async function achar(oQue, segundos = 40) {
-    for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {
-      const no = tela().find(({ texto }) => (oQue instanceof RegExp ? oQue.test(texto) : texto.includes(oQue)));
-      if (no) return no;
-    }
-    throw new Error(`${nome}: não apareceu ${oQue}`);
-  }
-  const tocarEm = async ({ x, y }) => (shell(`input tap ${x} ${y}`), esperar(1500));
-  const tocar = async (oQue, segundos) => tocarEm(await achar(oQue, segundos));
-  /** A tela vai pequena para o registro, que é o único lugar de onde se pode vê-la depois. */
-  function foto(titulo) {
-    const pequena = execFileSync("convert", ["png:-", "-resize", "540x", "-quality", "60", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
-    console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
-  }
-  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, foto };
-}
-
 const celular = aparelho(CELULAR);
 const tv = aparelho(TV);
 let falhas = 0;
@@ -426,10 +387,31 @@ if (ligou) {
     await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
   });
 
-  await parte("desligar pelo aplicativo", async () => {
+  /** A tela do ajudante, rolada até os últimos botões. */
+  const abrirOAjudante = async () => {
     celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
     await celular.achar("Tudo ligado", 60);
     celular.shell("input swipe 500 1500 500 500");
+  };
+
+  await parte("trocar por uma LG, que não dá código e pergunta na tela dela", async () => {
+    const lg = await abrirLg("127.0.0.1");
+    await abrirSamsung("127.0.0.1");
+    lg.demora = 8000;
+    await abrirOAjudante();
+    await celular.tocar(/^Trocar de TV$/);
+    await celular.achar("Qual é a sua TV?", 90);
+    celular.foto("as TVs da casa");
+    await celular.tocar(/^TV LG$/);
+    await celular.achar("Olhe para a TV");
+    celular.foto("olhe para a TV");
+    await celular.achar("Tudo ligado", 40);
+    await ate("a LG conta o que mostra", () => celular.tela().find((no) => /Netflix/.test(no.texto))?.texto, 30);
+    celular.foto("ligado na LG");
+  });
+
+  await parte("desligar pelo aplicativo", async () => {
+    await abrirOAjudante();
     await celular.tocar(/^Desligar o ajudante$/);
     await celular.achar("Falta ligar ao Quero Ver");
     celular.foto("desligado");

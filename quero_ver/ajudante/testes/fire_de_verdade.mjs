@@ -1,0 +1,76 @@
+/**
+ * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
+ * baseiam. Aceita o celular pela pergunta na tela dela e confere o que ela conta tocando, em pausa, na tela inicial e apagada.
+ *
+ * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a porta 5555 desta máquina levando à da depuração dela, o
+ * tocador.apk nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
+ */
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { aparelho, dizer, esperar } from "./aparelho.mjs";
+import { compilar } from "./compilar.mjs";
+
+const tv = aparelho(process.argv[2]);
+const classes = compilar("classes");
+
+/** Roda o ajudante de fora do celular. O `aoDizer` recebe cada pedaço do que ele escreve. */
+const rodar = (pedido, aoDizer = () => {}) => new Promise((pronto, falhou) => {
+  const programa = spawn("java", ["-cp", classes, "quero.ver.ajudante.tv.Olhar", pedido, "fire", "127.0.0.1"], { timeout: 90_000 });
+  let escrito = "";
+  let erro = "";
+  programa.stdout.on("data", (pedaco) => {
+    escrito += pedaco;
+    aoDizer(String(pedaco));
+  });
+  programa.stderr.on("data", (pedaco) => (erro += pedaco));
+  programa.on("close", (codigo) => (codigo ? falhou(new Error(erro || `saiu com ${codigo}`)) : pronto(escrito.trim())));
+});
+
+/** Responde à pergunta da depuração, na tela da TV, com a caixa de lembrar deste celular marcada. */
+async function aceitar() {
+  await esperar(2000);
+  dizer("na tela da TV:", tv.escrito());
+  tv.foto("a TV pergunta");
+  const caixa = tv.tela().find((no) => no.classe === "CheckBox");
+  if (caixa && !caixa.marcado) await tv.tocarEm(caixa);
+  await tv.tocar(/^(OK|Allow)$/i, 20);
+}
+
+const olhar = async () => {
+  const vista = JSON.parse(await rodar("olhar"));
+  dizer(JSON.stringify(vista).slice(0, 1500));
+  return vista;
+};
+const tocar = async (pedido) => {
+  tv.shell(`am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei duracao 3000 ${pedido}`);
+  await esperar(5000);
+};
+
+dizer("Android", tv.shell("getprop ro.build.version.release"), "| pergunta antes de aceitar:", tv.shell("getprop ro.adb.secure") || "0");
+tv.adb("install", "-r", "tocador.apk");
+let perguntou;
+dizer(await rodar("ligar", (dito) => (perguntou ||= /^na TV:/m.test(dito) && aceitar().catch((erro) => dizer("não aceitei:", erro.message)))));
+await perguntou;
+
+await tocar("--ei posicao 600");
+let vista = await olhar();
+assert.deepEqual([vista.ligada, vista.app, vista.tocando, vista.titulo, vista.mais], [true, "quero.ver.tocador", true, "Dark", "Segredos"]);
+assert.ok(vista.posicao > 603_000 && vista.posicao < 660_000, `tocando desde os 600 s, está em ${vista.posicao}`);
+
+await tocar("--ei posicao 660 --ez pausa true");
+vista = await olhar();
+assert.deepEqual([vista.app, vista.tocando, vista.posicao], ["quero.ver.tocador", false, 660_000]);
+
+tv.shell("input keyevent HOME");
+await esperar(4000);
+vista = await olhar();
+assert.equal(vista.ligada, true);
+assert.notEqual(vista.app, "quero.ver.tocador");
+assert.equal(vista.titulo, undefined, "o que ficou em pausa não é o que ela mostra");
+
+tv.shell("input keyevent SLEEP");
+await esperar(4000);
+assert.equal((await olhar()).ligada, false);
+dizer("tudo certo");
+process.exit(0);

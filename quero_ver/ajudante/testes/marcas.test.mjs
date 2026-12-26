@@ -1,0 +1,151 @@
+/**
+ * A LG, a Samsung e a Fire TV do ajudante contra as TVs de mentira: ligar, ouvir um não, ser esquecido e contar o que mostram. O
+ * código é o do aplicativo, compilado para fora do Android.
+ *
+ * Pede um javac e, no JSON_JAR, a org.json (https://repo1.maven.org/maven2/org/json/json/).
+ */
+
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { compilar } from "./compilar.mjs";
+import { abrirFire, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
+
+describe("as outras marcas", { concurrency: 4 }, () => {
+  let classes;
+  let caminho;
+  let ultimo = 1;
+  before(() => {
+    classes = mkdtempSync(join(tmpdir(), "marcas-"));
+    caminho = compilar(classes);
+  });
+  after(() => rmSync(classes, { recursive: true }));
+
+  /** Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, ficha}. */
+  const com = (tipo, abrir, opcoes, funcao) => async () => {
+    const endereco = `127.0.0.${++ultimo}`;
+    const pasta = mkdtempSync(join(classes, "celular-"));
+    const rodar = (...args) => new Promise((pronto) => {
+      execFile("java", ["-cp", caminho, "quero.ver.ajudante.tv.Olhar", ...args], { cwd: pasta, timeout: 60_000, env: { ...process.env, LC_ALL: "C.UTF-8" } }, (_, escrito, erro) => pronto({ escrito, erro: erro.split("\n").filter((linha) => !linha.startsWith("Picked up")).join("\n") }));
+    });
+    const tv = abrir && (await abrir(endereco, opcoes));
+    const celular = {
+      ligar: async () => {
+        const { escrito, erro } = await rodar("ligar", tipo, endereco);
+        return escrito + erro;
+      },
+      olhar: async () => {
+        const { escrito, erro } = await rodar("olhar", tipo, endereco);
+        if (!escrito) return { erro };
+        const { cru, ...vista } = JSON.parse(escrito);
+        assert.ok(cru, "a resposta como veio vai junto");
+        return vista;
+      },
+      ficha: () => JSON.parse(readFileSync(join(pasta, `${tipo}-${endereco}.json`), "utf8")),
+    };
+    try {
+      await funcao(tv, celular);
+      assert.equal(tv?.erro, undefined);
+    } finally {
+      tv?.fechar();
+    }
+  };
+
+  test("a LG: aceita na tela, conta o aplicativo da frente e se ele toca", com("lg", abrirLg, {}, async (tv, celular) => {
+    assert.match(await celular.ligar(), /^na TV: Ela está perguntando se aceita este celular\..*\nligada /);
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "netflix", nome: "Netflix", tocando: true });
+    assert.equal(tv.perguntou, 1, "depois do sim, ela não pergunta mais");
+    tv.tocando = "paused";
+    assert.equal((await celular.olhar()).tocando, false);
+    // Um aplicativo que ela ganhou depois: o nome dele é aprendido na hora.
+    tv.aplicativos.push(["com.globo.novo", "Globoplay"], ...Array.from({ length: 9 }, (_, i) => [`outro${i}`, "Outro"]));
+    Object.assign(tv, { app: "com.globo.novo", tocando: "" });
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.globo.novo", nome: "Globoplay" });
+    assert.equal(tv.conversa.pongs, 1);
+    for (const [ligada, andamento, certo] of [["Active Standby", undefined, false], ["Suspend", undefined, false], ["Active", "Request Power Off", false], ["Screen Off", undefined, true], ["Active", "Screen On", true]]) {
+      Object.assign(tv, { ligada, andamento });
+      assert.equal((await celular.olhar()).ligada, certo, `${ligada} ${andamento}`);
+    }
+  }));
+
+  test("a LG que diz não, e a que esqueceu o celular", com("lg", abrirLg, {}, async (tv, celular) => {
+    tv.aceita = false;
+    assert.match(await celular.ligar(), /desistiu/);
+    tv.aceita = true;
+    assert.match(await celular.ligar(), /ligada/);
+    tv.chaves.clear();
+    assert.match((await celular.olhar()).erro, /NaoConhece/);
+    tv.fechar();
+    assert.match((await celular.olhar()).erro, /ConnectException/);
+  }));
+
+  test("a LG antiga: outra porta, o pedido assinado, e desligada é a que não tem aplicativo na frente", com("lg", abrirLg, { nova: false }, async (tv, celular) => {
+    assert.match(await celular.ligar(), /ligada/);
+    tv.app = "com.wbd.stream";
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.wbd.stream", nome: "HBO Max" });
+    tv.app = "";
+    assert.deepEqual(await celular.olhar(), { ligada: false, app: "" });
+  }));
+
+  test("a Samsung: com o sim, dá a lista dos aplicativos, e diz qual está na tela", com("samsung", abrirSamsung, {}, async (tv, celular) => {
+    assert.match(await celular.ligar(), /^na TV: Se ela perguntar sobre o Quero Ver, permita.*\nligada /);
+    assert.deepEqual(celular.ficha().aplicativos, ["3201907018807", "3202301029760", "111299001912"], "só os que a pessoa instala");
+    tv.app = "3202301029760";
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "3202301029760", nome: "HBO Max" });
+    // O da última vez é o primeiro a ser perguntado, e com ele na tela não falta perguntar mais nada.
+    tv.perguntas.length = 0;
+    await celular.olhar();
+    assert.deepEqual(tv.perguntas, ["/api/v2/", "/api/v2/applications/3202301029760"]);
+    tv.app = "";
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "", nome: "" });
+    tv.ligada = "standby";
+    assert.deepEqual(await celular.olhar(), { ligada: false, app: "", nome: "" });
+  }));
+
+  test("a Samsung que diz não serve do mesmo jeito, só que para os streamings de código conhecido", com("samsung", abrirSamsung, {}, async (tv, celular) => {
+    tv.aceita = false;
+    assert.match(await celular.ligar(), /ligada/);
+    assert.equal(celular.ficha().aplicativos, undefined);
+    assert.equal((await celular.olhar()).nome, "Netflix");
+    tv.app = "3202301029760";
+    assert.equal((await celular.olhar()).app, "");
+  }));
+
+  test("a Samsung antiga: conversa na porta aberta, não dá lista nem diz se está ligada", com("samsung", abrirSamsung, { nova: false }, async (tv, celular) => {
+    assert.match(await celular.ligar(), /ligada/);
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "3201907018807", nome: "Netflix" });
+  }));
+
+  test("a Fire TV: aceita na tela, conta o aplicativo, o título e o ponto", com("fire", abrirFire, {}, async (tv, celular) => {
+    assert.match(await celular.ligar(), /^na TV: Ela está perguntando se permite a depuração\..*\nligada /);
+    assert.deepEqual([celular.ficha().nome, celular.ficha().id, tv.donos], ["Fire TV do quarto", "FIRE123", ["Quero Ver"]]);
+    tv.sessao = { app: "com.amazon.firebat", tocando: true, posicao: 60_000, ha: 5000, titulo: "Duna, Parte 2, Filme, null" };
+    const { posicao, ...vista } = await celular.olhar();
+    assert.deepEqual(vista, { ligada: true, app: "com.amazon.firebat", tocando: true, titulo: "Duna, Parte 2", mais: "Filme" });
+    assert.ok(posicao >= 65_000 && posicao < 75_000, `o ponto anda desde que o aplicativo o contou: ${posicao}`);
+    assert.equal(tv.perguntou, 1);
+    tv.sessao = { ...tv.sessao, tocando: false, titulo: "null, null, null" };
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.amazon.firebat", tocando: false, posicao: 60_000 });
+    // A sessão é a do aplicativo da frente, e não a de outro que ficou para trás.
+    tv.app = "com.netflix.ninja";
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.netflix.ninja" });
+    tv.forca = "Asleep";
+    assert.equal((await celular.olhar()).ligada, false);
+  }));
+
+  test("a Fire TV que diz não, e a que esqueceu o celular", com("fire", abrirFire, {}, async (tv, celular) => {
+    tv.aceita = false;
+    assert.match(await celular.ligar(), /desistiu/);
+    tv.aceita = true;
+    assert.match(await celular.ligar(), /ligada/);
+    tv.chaves.length = 0;
+    assert.match((await celular.olhar()).erro, /NaoConhece/);
+  }));
+
+  test("a Fire TV com a depuração desligada diz como ligar", com("fire", null, {}, async (tv, celular) => {
+    assert.match(await celular.ligar(), /FaltaPreparar: Na Fire TV, abra Configurações, Minha Fire TV, Opções do desenvolvedor, e ligue a Depuração ADB\./);
+  }));
+});

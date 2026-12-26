@@ -78,7 +78,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   que marca sozinho com 80% e deixa o Desfazer no aviso. O toque no Vou ver na TV diz o que é; quando a TV conta o título do que
   está tocando, nem ele é preciso. A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
   antes. O que passa no próprio celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca
-  nos outros. A Google TV é a primeira; faltam a LG, a Samsung e o Fire TV Stick.
+  nos outros.
 - 25/12/2026, com o aviso de um episódio de 11 minutos na tela: "e os outros em alguns eu assisto mais de um episódio em seguida.
   Vc vai conseguir automatizar pra ver os que eu vi ou não?" Por isso o app conta umas 4 horas de episódios seguidos (22 de 11
   minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
@@ -124,8 +124,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
 - `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha a TV, conta ao
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir instalar de novo. Cada marca de TV é uma classe em
-  `tv/`. O `quero_ver_ajudante.yml`, no GitHub, o confere com TVs e celulares emulados. Em `pronto/` fica a versão assinada, a
-  que vai para os celulares.
+  `tv/`, que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca; a Google TV e a Fire TV, também o
+  título e o ponto, nos streamings que os dizem. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um
+  celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas pelo
+  protocolo delas. Em `pronto/` fica a versão assinada, a que vai para os celulares.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
   pasta da versão do Claude e os ícones.
 

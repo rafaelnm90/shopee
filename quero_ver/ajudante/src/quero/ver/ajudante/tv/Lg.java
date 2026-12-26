@@ -1,0 +1,208 @@
+package quero.ver.ajudante.tv;
+
+import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * A TV da LG (webOS). Conta se está ligada, o aplicativo da frente e se ele está tocando ou em pausa, mas não o que toca. Na
+ * primeira vez, ela pergunta na tela se aceita este celular e, com o sim, dá a ele uma chave, que fica na ficha dela.
+ *
+ * O protocolo é o da biblioteca aiowebostv (https://pypi.org/project/aiowebostv/).
+ */
+final class Lg extends Tv {
+    /** As mais novas só atendem na porta cifrada, e as mais antigas, só na outra. */
+    static final int CIFRADA = 3001;
+    static final int SIMPLES = 3000;
+
+    private static final String NA_FRENTE = "com.webos.applicationManager/getForegroundAppInfo";
+    private static final String TOCANDO = "com.webos.media/getForegroundAppInfo";
+    private static final String LIGADA = "com.webos.service.tvpower/power/getPowerState";
+    private static final String APLICATIVOS = "com.webos.applicationManager/listLaunchPoints";
+
+    private static final int ESPERA_DA_TV = 10_000;
+    /** A pergunta fica dois minutos na tela da TV. */
+    private static final int ESPERA_DO_SIM = 130_000;
+    private static final int MAIS_RECADOS = 20;
+
+    /**
+     * O que o celular pede para ver. A LG não diz qual permissão cada pergunta usa, e a lista é a da biblioteca; daqui só saem
+     * as quatro perguntas lá de cima.
+     */
+    private static final List<String> PERMISSOES = List.of("LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED", "CONTROL_AUDIO", "CONTROL_DISPLAY",
+            "CONTROL_INPUT_JOYSTICK", "CONTROL_INPUT_MEDIA_RECORDING", "CONTROL_INPUT_MEDIA_PLAYBACK", "CONTROL_INPUT_TV", "CONTROL_POWER", "CONTROL_TV_SCREEN", "READ_APP_STATUS",
+            "READ_CURRENT_CHANNEL", "READ_INPUT_DEVICE_LIST", "READ_NETWORK_STATE", "READ_RUNNING_APPS", "READ_TV_CHANNEL_LIST", "WRITE_NOTIFICATION_TOAST", "READ_POWER_STATE",
+            "READ_COUNTRY_INFO", "CONTROL_INPUT_TEXT", "CONTROL_MOUSE_AND_KEYBOARD", "READ_INSTALLED_APPS", "READ_SETTINGS");
+    private static final List<String> PERMISSOES_ASSINADAS = List.of("TEST_SECURE", "CONTROL_INPUT_TEXT", "CONTROL_MOUSE_AND_KEYBOARD", "READ_INSTALLED_APPS", "READ_LGE_SDX",
+            "READ_NOTIFICATIONS", "SEARCH", "WRITE_SETTINGS", "WRITE_NOTIFICATION_ALERT", "CONTROL_POWER", "READ_CURRENT_CHANNEL", "READ_RUNNING_APPS", "READ_UPDATE_INFO",
+            "UPDATE_FROM_REMOTE_APP", "READ_LGE_TV_INPUT_EVENTS", "READ_TV_CURRENT_TIME");
+    /** A apresentação que a própria LG assinou para o kit aberto dela, igual em todo programa que o usa: as TVs mais antigas a pedem, e as mais novas a recusam. */
+    private static final String ASSINATURA = Base64.getEncoder().encodeToString("{\"algorithm\":\"RSA-SHA256\",\"keyId\":\"test-signing-cert\",\"signatureVersion\":1}".getBytes(StandardCharsets.UTF_8))
+            + ".hrVRgjCwXVvE2OOSpDZ58hR+59aFNwYDyjQgKk3auukd7pcegmE2CzPCa0bJ0ZsRAcKkCTJrWo5iDzNhMBWRyaMOv5zWSrthlf7G128qvIlpMT0YNY+n/FaOHE73uLrS/g7swl3/qH/BGFG2Hu4RlL48eb3lLKqTt2xKHdCs6Cd4RMfJ"
+            + "PYnzgvI4BNrFUKsjkcu+WD4OO2A27Pq1n50cMchmcaXadJhGrOqH5YmHdOCj5NSHzJYrsW0HPlpuAx/ECMeIZYDh6RMqaFM2DXzdKX9NmmyqzJ3o/0lkk/N97gfVRLW5hA29yeAwaCViZNCP8iC9aO0q9fQojoa7NQnAtw==";
+
+    private int pedidos;
+
+    Lg(Rede rede, Identidade identidade, JSONObject ficha) {
+        super(rede, identidade, ficha);
+    }
+
+    /** O nome e o número dela, que ela diz a quem perguntar. */
+    static String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException, JSONException {
+        Lg tv = new Lg(rede, identidade, new JSONObject().put("endereco", endereco));
+        try (Conversa conversa = tv.conversar()) {
+            return new String[] {"TV LG", tv.apresentar(conversa).getString("deviceUUID")};
+        }
+    }
+
+    private Conversa conversar() throws IOException {
+        try {
+            return new Conversa(identidade.ligar(rede, endereco, CIFRADA), "/");
+        } catch (IOException e) {
+            return new Conversa(ligacaoAberta(SIMPLES), "/");
+        }
+    }
+
+    /** Ela só conversa com quem a cumprimenta, e responde com o número dela. */
+    private JSONObject apresentar(Conversa conversa) throws IOException, JSONException {
+        conversa.esperar(ESPERA_DA_TV);
+        conversa.mandar(new JSONObject().put("id", "hello").put("type", "hello").put("payload", new JSONObject()));
+        JSONObject ola = conversa.receber();
+        if (!ola.optString("type").equals("hello")) throw new IOException("a TV respondeu outra coisa: " + ola.optString("type"));
+        // As mais novas querem esta pergunta antes do pedido para entrar, e a resposta dela não importa.
+        conversa.mandar(new JSONObject().put("id", "sistema").put("type", "request").put("uri", "ssap://system/getSystemInfo").put("payload", new JSONObject()));
+        conversa.receber();
+        return ola.getJSONObject("payload");
+    }
+
+    /** Pede para entrar, com a chave que ela deu ou, com alguém na frente dela, sem chave nenhuma. Devolve false para quem ouviu um não. */
+    private boolean entrar(Conversa conversa, Pessoa pessoa) throws IOException, JSONException {
+        apresentar(conversa);
+        String chave = pessoa == null ? ficha.optString("chave") : "";
+        JSONObject resposta = pedirParaEntrar(conversa, chave, true);
+        if (resposta.optString("type").equals("error")) resposta = pedirParaEntrar(conversa, chave, false);
+        if (resposta.optString("type").equals("response")) {
+            // Ela pergunta na tela: sem ninguém para responder, é que não conhece mais este celular.
+            if (pessoa == null) throw new NaoConhece(null);
+            pessoa.olharParaATv("Ela está perguntando se aceita este celular. Responda que sim com o controle da TV.");
+            conversa.esperar(ESPERA_DO_SIM);
+            try {
+                resposta = conversa.receber();
+            } catch (SocketTimeoutException e) {
+                return false;
+            }
+            conversa.esperar(ESPERA_DA_TV);
+        }
+        if (!resposta.optString("type").equals("registered")) {
+            if (pessoa != null) return false;
+            throw new IOException("a TV recusou: " + resposta.optString("error"));
+        }
+        String nova = resposta.optJSONObject("payload") == null ? "" : resposta.getJSONObject("payload").optString("client-key");
+        if (!nova.isEmpty()) ficha.put("chave", nova);
+        return true;
+    }
+
+    private static JSONObject pedirParaEntrar(Conversa conversa, String chave, boolean assinado) throws IOException, JSONException {
+        JSONObject quem = new JSONObject().put("appVersion", "1.1").put("manifestVersion", 1);
+        JSONArray permissoes = new JSONArray(PERMISSOES);
+        if (assinado) {
+            quem.put("signatures", new JSONArray().put(new JSONObject().put("signature", ASSINATURA).put("signatureVersion", 1)));
+            quem.put("signed", new JSONObject().put("appId", "com.lge.test").put("created", "20140509")
+                    .put("localizedAppNames", new JSONObject().put("", "LG Remote App").put("ko-KR", "리모컨 앱").put("zxx-XX", "ЛГ Rэмotэ AПП"))
+                    .put("localizedVendorNames", new JSONObject().put("", "LG Electronics"))
+                    .put("permissions", new JSONArray(PERMISSOES_ASSINADAS)).put("serial", "2f930e2d2cfe083771f68e4fe7bb07").put("vendorId", "com.lge"));
+        } else {
+            for (String permissao : PERMISSOES_ASSINADAS) if (!PERMISSOES.contains(permissao)) permissoes.put(permissao);
+        }
+        quem.put("permissions", permissoes);
+        JSONObject pedido = new JSONObject().put("forcePairing", false).put("pairingType", "PROMPT").put("manifest", quem);
+        if (!chave.isEmpty()) pedido.put("client-key", chave);
+        conversa.mandar(new JSONObject().put("type", "register").put("id", "register_0").put("payload", pedido));
+        return conversa.receber();
+    }
+
+    /** Uma pergunta. Null é a que esta TV não sabe responder. */
+    private JSONObject perguntar(Conversa conversa, String qual) throws IOException, JSONException {
+        int id = ++pedidos;
+        conversa.mandar(new JSONObject().put("id", id).put("type", "request").put("uri", "ssap://" + qual).put("payload", new JSONObject()));
+        for (int i = 0; i < MAIS_RECADOS; i++) {
+            JSONObject veio = conversa.receber();
+            if (veio.optInt("id") != id) continue;
+            JSONObject resposta = veio.optJSONObject("payload");
+            return veio.optString("type").equals("error") || resposta == null || !resposta.optBoolean("returnValue", true) ? null : resposta;
+        }
+        throw new IOException("sem resposta para " + qual);
+    }
+
+    @Override public boolean ligar(Pessoa pessoa) throws IOException, InterruptedException {
+        try (Conversa conversa = conversar()) {
+            if (!entrar(conversa, pessoa)) return false;
+            aprenderNomes(conversa);
+            return true;
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    @Override public Map<String, Object> olhar() throws IOException {
+        Map<String, Object> vista = new LinkedHashMap<>();
+        try (Conversa conversa = conversar()) {
+            entrar(conversa, null);
+            JSONObject naFrente = perguntar(conversa, NA_FRENTE);
+            JSONObject forca = perguntar(conversa, LIGADA);
+            JSONObject tocando = perguntar(conversa, TOCANDO);
+            String app = naFrente == null ? "" : naFrente.optString("appId");
+            // As mais antigas não respondem se estão ligadas: desligada, nenhuma tem aplicativo na frente.
+            vista.put("ligada", forca == null ? !app.isEmpty() : ligada(forca));
+            vista.put("app", app);
+            vista.put("cru", new JSONObject().put("frente", naFrente).put("forca", forca).put("tocando", tocando).toString());
+            if (app.isEmpty()) return vista;
+            JSONObject nomes = ficha.optJSONObject("aplicativos");
+            if (nomes == null || !nomes.has(app)) nomes = aprenderNomes(conversa);
+            vista.put("nome", nomes.optString(app));
+            contarSeToca(tocando, app, vista);
+            return vista;
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** "Active" também é o estado de quem já começou a se desligar, e aí o andamento diz para onde vai. */
+    private static boolean ligada(JSONObject forca) {
+        String andamento = forca.optString("processing").toLowerCase(Locale.ROOT);
+        return !List.of("", "Power Off", "Suspend", "Active Standby").contains(forca.optString("state"))
+                && !andamento.contains("power off") && !andamento.contains("active standby") && !andamento.contains("suspend");
+    }
+
+    /** O que ela diz do vídeo do aplicativo da frente, nas que dizem: "playing", "paused" ou "unloaded", quando não há nenhum. */
+    private static void contarSeToca(JSONObject tocando, String app, Map<String, Object> vista) {
+        JSONArray videos = tocando == null ? null : tocando.optJSONArray("foregroundAppInfo");
+        for (int i = 0; videos != null && i < videos.length(); i++) {
+            JSONObject video = videos.optJSONObject(i);
+            if (video == null || !video.optString("appId", app).equals(app)) continue;
+            String como = video.optString("playState");
+            if (como.equals("playing") || como.equals("paused")) vista.put("tocando", como.equals("playing"));
+        }
+    }
+
+    /** Guarda na ficha o nome de cada aplicativo da TV, que no resto da conversa só aparece pelo código. */
+    private JSONObject aprenderNomes(Conversa conversa) throws IOException, JSONException {
+        JSONObject nomes = new JSONObject();
+        JSONObject resposta = perguntar(conversa, APLICATIVOS);
+        JSONArray todos = resposta == null ? null : resposta.optJSONArray("launchPoints");
+        for (int i = 0; todos != null && i < todos.length(); i++) {
+            JSONObject app = todos.optJSONObject(i);
+            if (app != null) nomes.put(app.optString("id"), app.optString("title"));
+        }
+        ficha.put("aplicativos", nomes);
+        return nomes;
+    }
+}

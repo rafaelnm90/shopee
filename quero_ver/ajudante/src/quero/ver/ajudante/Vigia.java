@@ -79,8 +79,11 @@ final class Vigia {
         if (wifi == null) {
             vista.put("erro", "sem-wifi");
         } else {
+            JSONObject ficha = guardado.tv();
+            String antes = ficha.toString();
             try {
-                vista = Tv.de(guardado.tv(), wifi, identidade).olhar();
+                vista = Tv.de(ficha, wifi, identidade).olhar();
+                if (!ficha.toString().equals(antes)) guardado.aprender(ficha);
             } catch (IOException e) {
                 Log.w(REGISTRO, "sem TV: " + e);
                 vista.put("erro", e instanceof Tv.NaoConhece ? "nao-conhece" : e.toString());
@@ -107,9 +110,12 @@ final class Vigia {
         guardado.procurou();
         try {
             // Sozinho, ele pode estar no Wi-Fi de outro lugar: só pergunta, sem bater na porta de ninguém.
-            for (JSONObject achada : Procura.procurar(wifi, identidade, sozinho ? null : wifi.endereco))
-                if (achada.optString("id").equals(guardado.tv().optString("id"))) guardado.guardarTv(achada);
-        } catch (IOException e) {
+            JSONObject tv = guardado.tv();
+            for (JSONObject achada : Procura.procurar(wifi, identidade, sozinho ? null : wifi.endereco)) {
+                if (!achada.optString("tipo").equals(tv.optString("tipo")) || !achada.optString("id").equals(tv.optString("id"))) continue;
+                guardado.aprender(tv.put("endereco", achada.optString("endereco")));
+            }
+        } catch (IOException | JSONException e) {
             Log.w(REGISTRO, "sem procura: " + e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

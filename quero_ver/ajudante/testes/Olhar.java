@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.DatagramSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.json.JSONObject;
@@ -39,20 +41,31 @@ public final class Olhar {
             System.out.println(new JSONObject(vista) + " " + cru);
             return;
         }
-        Tv tv = Tv.de(new JSONObject().put("tipo", args[1]).put("endereco", args[2]), REDE, identidade);
+        // A ficha guarda o que a TV ensinou, como a do celular: um arquivo por TV.
+        File guardada = new File(args[1] + "-" + args[2] + ".json");
+        JSONObject ficha = guardada.exists() ? new JSONObject(new String(Files.readAllBytes(guardada.toPath()), StandardCharsets.UTF_8)) : new JSONObject().put("tipo", args[1]).put("endereco", args[2]);
+        Tv tv = Tv.de(ficha, REDE, identidade);
         if (args[0].equals("olhar")) {
             System.out.println(new JSONObject(tv.olhar()));
+            Files.write(guardada.toPath(), ficha.toString().getBytes(StandardCharsets.UTF_8));
             return;
         }
         BufferedReader teclado = new BufferedReader(new InputStreamReader(System.in));
-        boolean ligou = tv.ligar(errado -> {
-            System.out.println(errado ? "código errado" : "código?");
-            try {
-                return teclado.readLine();
-            } catch (IOException e) {
-                return null;
+        boolean ligou = tv.ligar(new Tv.Pessoa() {
+            @Override public String codigo(boolean errado) {
+                System.out.println(errado ? "código errado" : "código?");
+                try {
+                    return teclado.readLine();
+                } catch (IOException e) {
+                    return null;
+                }
+            }
+
+            @Override public void olharParaATv(String dizeres) {
+                System.out.println("na TV: " + dizeres);
             }
         });
-        System.out.println(ligou ? "ligada" : "desistiu");
+        if (ligou) Files.write(guardada.toPath(), ficha.toString().getBytes(StandardCharsets.UTF_8));
+        System.out.println(ligou ? "ligada " + ficha : "desistiu");
     }
 }

@@ -1,0 +1,182 @@
+package quero.ver.ajudante.tv;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * A TV da Samsung (Tizen, de 2016 em diante). Diz a quem perguntar se está ligada e, um aplicativo de cada vez, se ele está na
+ * tela; não conta o que toca. Quais aplicativos ela tem, só conta ao celular que a pessoa aceitar, na tela dela, e nem todas
+ * contam: sem essa lista, a pergunta é pelos streamings de código conhecido.
+ *
+ * O protocolo é o da biblioteca samsungtvws (https://pypi.org/project/samsungtvws/).
+ */
+final class Samsung extends Tv {
+    static final int PORTA = 8001;
+    private static final int CIFRADA = 8002;
+
+    /** Netflix (dois códigos), YouTube, Prime Video (dois), Disney+, Apple TV e Rakuten TV. O nome de cada um, é ela que diz. */
+    private static final List<String> CONHECIDOS = List.of("3201907018807", "11101200001", "111299001912", "3201910019365", "3201512006785", "3201901017640", "3201807016597", "3201511006428");
+    /** O tipo que ela dá aos aplicativos que a pessoa instala; os outros são partes dela. */
+    private static final int INSTALADO = 2;
+
+    private static final String CANAL = "/api/v2/channels/samsung.remote.control?name=" + Base64.getUrlEncoder().withoutPadding().encodeToString("Quero Ver".getBytes(StandardCharsets.UTF_8));
+    /** A pergunta fica meio minuto na tela da TV. */
+    private static final int ESPERA_DO_SIM = 45_000;
+    private static final int ESPERA_DA_LISTA = 8000;
+    private static final int MAIS_RECADOS = 20;
+    private static final int AO_MESMO_TEMPO = 8;
+    private static final int MAIOR = 1 << 20;
+
+    Samsung(Rede rede, Identidade identidade, JSONObject ficha) {
+        super(rede, identidade, ficha);
+    }
+
+    /** O nome e o número dela, que ela diz a quem perguntar. */
+    static String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException, JSONException {
+        JSONObject quem = new Samsung(rede, identidade, new JSONObject().put("endereco", endereco)).aparelho();
+        return new String[] {quem.optString("name", "TV Samsung").replaceFirst("^\\[TV\\]\\s*", ""), quem.optString("duid", quem.optString("id"))};
+    }
+
+    private JSONObject aparelho() throws IOException, JSONException {
+        JSONObject resposta = ler("");
+        JSONObject aparelho = resposta == null ? null : resposta.optJSONObject("device");
+        if (aparelho == null) throw new IOException("não é uma TV da Samsung");
+        return aparelho;
+    }
+
+    /** Uma página dela, em JSON. Null é a que ela não tem, como a de um aplicativo que não está instalado. */
+    private JSONObject ler(String caminho) throws IOException, JSONException {
+        try (Socket tv = ligacaoAberta(PORTA)) {
+            // Pela versão antiga da regra, a resposta vem inteira, e não aos pedaços.
+            tv.getOutputStream().write(("GET /api/v2/" + caminho + " HTTP/1.0\r\nHost: " + endereco + ":" + PORTA + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
+            boolean tem = Conversa.linha(entrada).matches("HTTP/1\\.\\d 200\\b.*");
+            int tamanho = MAIOR;
+            for (String linha = Conversa.linha(entrada); !linha.isEmpty(); linha = Conversa.linha(entrada))
+                if (linha.toLowerCase(Locale.ROOT).matches("content-length: *\\d{1,6}")) tamanho = Integer.parseInt(linha.replaceAll("\\D", ""));
+            if (!tem) return null;
+            ByteArrayOutputStream corpo = new ByteArrayOutputStream();
+            for (int letra; corpo.size() < tamanho && (letra = entrada.read()) >= 0; ) corpo.write(letra);
+            return new JSONObject(new String(corpo.toByteArray(), StandardCharsets.UTF_8));
+        }
+    }
+
+    /**
+     * Pede a ela que aceite este celular e, com o sim, a lista dos aplicativos, que vai para a ficha. Sem o sim, ou na TV que
+     * não dá a lista, ela serve do mesmo jeito, só que para menos streamings.
+     */
+    @Override public boolean ligar(Pessoa pessoa) throws IOException {
+        pessoa.olharParaATv("Se ela perguntar sobre o Quero Ver, permita com o controle da TV. Se não aparecer nada em um minuto, sigo sem isso.");
+        try (Conversa conversa = conversar()) {
+            conversa.esperar(ESPERA_DO_SIM);
+            JSONObject veio = esperar(conversa, "ms.channel.connect");
+            JSONObject dados = veio == null ? null : veio.optJSONObject("data");
+            if (dados == null) return true;
+            if (!dados.optString("token").isEmpty()) ficha.put("chave", dados.optString("token"));
+            conversa.esperar(ESPERA_DA_LISTA);
+            conversa.mandar(new JSONObject().put("method", "ms.channel.emit").put("params", new JSONObject().put("event", "ed.installedApp.get").put("to", "host")));
+            veio = esperar(conversa, "ed.installedApp.get");
+            JSONArray todos = veio == null || veio.optJSONObject("data") == null ? null : veio.getJSONObject("data").optJSONArray("data");
+            JSONArray aplicativos = new JSONArray();
+            for (int i = 0; todos != null && i < todos.length(); i++) {
+                JSONObject app = todos.optJSONObject(i);
+                if (app != null && app.optInt("app_type") == INSTALADO && !app.optString("appId").isEmpty()) aplicativos.put(app.optString("appId"));
+            }
+            if (aplicativos.length() > 0) ficha.put("aplicativos", aplicativos);
+        } catch (IOException | JSONException e) {
+            // Não quis conversar, ou não respondeu a tempo: vale a lista dos conhecidos.
+        }
+        return true;
+    }
+
+    /** As de 2018 em diante só conversam na porta cifrada, e as mais antigas, só na outra. */
+    private Conversa conversar() throws IOException {
+        String chave = ficha.optString("chave");
+        try {
+            return new Conversa(identidade.ligar(rede, endereco, CIFRADA), CANAL + (chave.isEmpty() ? "" : "&token=" + chave));
+        } catch (IOException e) {
+            return new Conversa(ligacaoAberta(PORTA), CANAL);
+        }
+    }
+
+    /** O recado deste assunto, no meio dos outros que ela manda. Null é o não da pessoa. */
+    private static JSONObject esperar(Conversa conversa, String assunto) throws IOException, JSONException {
+        for (int i = 0; i < MAIS_RECADOS; i++) {
+            JSONObject veio = conversa.receber();
+            String qual = veio.optString("event");
+            if (qual.equals(assunto)) return veio;
+            if (qual.equals("ms.channel.unauthorized") || qual.equals("ms.channel.timeOut") || qual.equals("ms.error")) return null;
+        }
+        return null;
+    }
+
+    @Override public Map<String, Object> olhar() throws IOException {
+        Map<String, Object> vista = new LinkedHashMap<>();
+        try {
+            String forca = aparelho().optString("PowerState");
+            // As mais antigas não dizem como estão, e só respondem ligadas.
+            boolean ligada = forca.isEmpty() || forca.equals("on");
+            JSONObject app = ligada ? naTela() : null;
+            vista.put("ligada", ligada);
+            vista.put("app", app == null ? "" : app.optString("id"));
+            vista.put("nome", app == null ? "" : app.optString("name"));
+            vista.put("cru", new JSONObject().put("forca", forca).put("aplicativo", app).put("perguntados", aplicativos().size()).toString());
+            return vista;
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    private List<String> aplicativos() {
+        List<String> todos = new ArrayList<>();
+        JSONArray dela = ficha.optJSONArray("aplicativos");
+        for (int i = 0; dela != null && i < dela.length(); i++) todos.add(dela.optString(i));
+        for (String conhecido : CONHECIDOS) if (!todos.contains(conhecido)) todos.add(conhecido);
+        return todos;
+    }
+
+    /** O aplicativo que está na tela, {id, name, running, visible}. O da última olhada é o primeiro a ser perguntado, porque costuma ser ele de novo. */
+    private JSONObject naTela() throws IOException, JSONException {
+        String ultimo = ficha.optString("naTela");
+        if (!ultimo.isEmpty()) {
+            JSONObject app = ler("applications/" + ultimo);
+            if (app != null && app.optBoolean("visible")) return app;
+        }
+        ExecutorService turma = Executors.newFixedThreadPool(AO_MESMO_TEMPO);
+        try {
+            List<Future<JSONObject>> respostas = new ArrayList<>();
+            for (String id : aplicativos()) respostas.add(turma.submit(() -> ler("applications/" + id)));
+            for (Future<JSONObject> resposta : respostas) {
+                JSONObject app = resposta.get();
+                if (app == null || !app.optBoolean("visible")) continue;
+                ficha.put("naTela", app.optString("id"));
+                return app;
+            }
+            return null;
+        } catch (ExecutionException e) {
+            throw new IOException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(e);
+        } finally {
+            turma.shutdownNow();
+        }
+    }
+}

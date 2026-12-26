@@ -29,16 +29,10 @@ jobs:
       - name: Ligar um celular e uma Google TV emulados
         run: |
           set -eu
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get install -y -qq libpulse0 imagemagick > /dev/null 2>&1
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$IMAGEM_DO_CELULAR" "$IMAGEM_DA_TV" emulator platform-tools > instalou.txt 2>&1 || tail -20 instalou.txt
-          df -h / | tail -1; free -m | head -2
-          "$ANDROID_HOME/platform-tools/adb" start-server
+          bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM_DO_CELULAR" "$IMAGEM_DA_TV"
           bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM_DA_TV" tv_1080p 5554 -memory 2560 -cores 2 & TV=$!
           bash quero_ver/ajudante/testes/emulador.sh celular "$IMAGEM_DO_CELULAR" pixel_7 5556 -memory 4096 -cores 2 -change-locale pt-BR & CELULAR=$!
           wait $TV; wait $CELULAR
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Abrir as portas da TV para o celular e montar o ajudante
         run: |
           set -eu
@@ -55,73 +49,37 @@ jobs:
       - name: O caminho inteiro, de baixar a desligar
         run: node quero_ver/ajudante/testes/ensaio.mjs emulator-5556 emulator-5554 ajudante.apk
 
-  google-tv:
+  outras-marcas:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        imagem: ["system-images;android-34;google-tv;x86", "system-images;android-36;google-tv;x86_64", "system-images;android-33;android-tv;x86"]
+        # Os Fire TV Stick são Androids 9 e 11 por baixo.
+        imagem: ["system-images;android-28;android-tv;x86", "system-images;android-30;android-tv;x86"]
+    env:
+      IMAGEM: ${{ matrix.imagem }}
+      JSON_JAR: json.jar
     steps:
       - uses: actions/checkout@v4
-      - name: Ligar uma Google TV emulada e ver o que ela conta pela rede
-        run: |
-          set +e -u
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sleep 2; ls -l /dev/kvm; free -m | head -2; df -h / | tail -1
-          SDK="$ANDROID_HOME"; GER="$SDK/cmdline-tools/latest/bin"; ADB="$SDK/platform-tools/adb"
-          IMG="${{ matrix.imagem }}"
-          sudo apt-get install -y -qq libpulse0 > /dev/null 2>&1
-          yes | "$GER/sdkmanager" "$IMG" emulator platform-tools > instalou.txt 2>&1
-          # Sem dizer a pasta, um programa guarda a TV numa e o outro a procura noutra.
-          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$GER/avdmanager" create avd -n tv -k "$IMG" -d tv_1080p > criou.txt 2>&1; ls "$ANDROID_AVD_HOME" || cat criou.txt
-          "$ADB" start-server
-          nohup "$SDK/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 > emulador.txt 2>&1 &
-          TV=$!
-          for i in $(seq 1 120); do
-            [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
-            kill -0 $TV 2>/dev/null || { tail -40 emulador.txt; exit 1; }
-            sleep 3
-          done
-          echo "ligou: $("$ADB" shell getprop sys.boot_completed) android $("$ADB" shell getprop ro.build.version.release)"
-          sleep 40
-          echo "== pacotes"; "$ADB" shell pm list packages | grep -iE "remote|cast|shell|tv|gms" | sort
-          echo "== portas"; "$ADB" shell "cat /proc/net/tcp /proc/net/tcp6" | awk '$4=="0A"{split($2,a,":"); print strtonum("0x" a[2])}' | sort -nu
-          export ANDROID_HOME="$SDK"
-          curl -sSo json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
-          mkdir -p classes && javac --release 17 -cp json.jar -d classes quero_ver/ajudante/src/quero/ver/ajudante/tv/*.java quero_ver/ajudante/testes/Olhar.java
-          bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -5
-          olhar() { timeout 40 java -cp classes:json.jar quero.ver.ajudante.tv.Olhar "$@" 2>&1 | grep -vE "^\s+at " | cut -c1-1500; }
-          "$ADB" forward tcp:6467 tcp:6467; "$ADB" forward tcp:8009 tcp:8009
-          # A porta dos comandos atende pelo endereço de rede da TV, e não pelo de dentro dela.
-          "$ADB" forward tcp:16466 tcp:6466; "$ADB" emu redir add tcp:6466:6466
-          "$ADB" shell dumpsys package com.google.android.tv.remote.service | grep -E "versionName|lastUpdate"
-          "$ADB" shell dumpsys package com.google.android.apps.mediashell | grep -E "versionName"
-          "$ADB" shell "netstat -ltnp 2>/dev/null || ss -ltnp" | grep -E "646|80[0-9][0-9]"
-          for p in 6466 16466; do echo "== TLS $p"; timeout 10 openssl s_client -connect 127.0.0.1:$p < /dev/null 2>&1 | grep -E "subject|issuer|Protocol|Cipher|Acceptable|CN|error|errno|alert|read|client cert" | head -14; done
-          echo "== cast, antes"; olhar cast 127.0.0.1
-          "$ADB" install -r tocador.apk
-          tocar() { "$ADB" shell "am start -n quero.ver.tocador/.Tocador $*" > /dev/null; sleep 6; }
-          tocar "--es titulo Dark --es mais Segredos --ei posicao 600 --ei duracao 3000"; echo "== cast, tocando"; olhar cast 127.0.0.1
-          "$ADB" shell dumpsys media_session | grep -E "package=|state=|metadata|active=" | head
-          tocar "--es titulo Dark --es mais Segredos --ei posicao 660 --ei duracao 3000 --ez pausa true"; echo "== cast, em pausa"; olhar cast 127.0.0.1
-          "$ADB" shell input keyevent HOME; sleep 5; echo "== cast, na tela inicial"; olhar cast 127.0.0.1
-          echo "== o controle"
-          "$ADB" logcat -c
-          mkfifo codigo; (olhar ligar google 127.0.0.1 < codigo | head -12) &
-          exec 3> codigo; sleep 8
-          "$ADB" shell uiautomator dump /sdcard/t.xml > /dev/null; "$ADB" shell cat /sdcard/t.xml > tela.xml; grep -oE 'text="[^"]+"' tela.xml
-          "$ADB" exec-out screencap -p > tela.png
-          grep -oE 'text="[0-9A-Fa-f ]{6,12}"' tela.xml | head -1 | tr -cd '0-9A-F' >&3; echo >&3; sleep 4; exec 3>&-
-          olhar olhar google 127.0.0.1
-          "$ADB" logcat -d | grep -iE "remote|atv|6466|ssl|polo" | grep -viE "RemoteCallback|remoteviews" | cut -c1-260 | tail -60
-          tocar "--es titulo Dark"; olhar olhar google 127.0.0.1
-          "$ADB" shell input keyevent SLEEP; sleep 4; olhar olhar google 127.0.0.1
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/setup-node@v4
         with:
-          name: tela-da-tv-${{ strategy.job-index }}
-          path: tela.png
-          retention-days: 3
+          node-version: 22
+      - name: A LG, a Samsung e a Fire TV de mentira
+        run: |
+          set -eu
+          curl -sSo "$JSON_JAR" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          JSON_JAR="$PWD/$JSON_JAR" node --test quero_ver/ajudante/testes/marcas.test.mjs
+      - name: Ligar uma TV emulada com a depuração na porta das Fire TV
+        run: |
+          set -eu
+          bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM"
+          # Longe da porta 5555 desta máquina, que o emulador guardaria para ele.
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM" tv_1080p 5580 -memory 2560 -cores 2
+          bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -3
+          sleep 30
+      - name: O leitor da Fire TV contra a depuração de verdade
+        run: |
+          set -eu
+          adb -s emulator-5580 emu redir add tcp:5555:5555
+          node quero_ver/ajudante/testes/fire_de_verdade.mjs emulator-5580
