@@ -1,8 +1,8 @@
 /**
  * O ajudante: um aplicativo pequeno no celular da pessoa (ajudante/), que olha pela rede de casa o que cada TV dela está
  * mostrando e conta aqui. Ele só olha, mostra os avisos que vêm prontos daqui e devolve o toque nos botões deles. Quem sabe o que ela foi
- * ver, conta quanto passou na TV e marca sozinho com 80% visto é esta parte: assim ela melhora sem ninguém instalar o
- * aplicativo de novo.
+ * ver, conta quanto passou na TV e marca sozinho no fim é esta parte: assim ela melhora sem ninguém instalar o aplicativo de
+ * novo.
  *
  * Na gaveta dos segredos ficam `vendo` (o que está sendo visto na TV), `marcas` (o que o ajudante marcou por último, para o
  * Desfazer), `tv-contou` e `tv-cru` (o que a TV foi contando, para descobrir como cada aplicativo dela fala).
@@ -22,6 +22,10 @@ const MAIOR_PULO = 5 * UM_MINUTO;
 /** Quanto o ajudante espera a TV chegar ao streaming e, depois, voltar a ele. */
 const ESPERA_COMECAR = 60 * UM_MINUTO;
 const ESPERA_VOLTAR = 40 * UM_MINUTO;
+/** Fora do streaming, ou com a TV desligada, por este tempo, a pessoa saiu: se faltava só o fim, ela já tinha visto. */
+const SAIU = 2 * UM_MINUTO;
+/** Entre um episódio e o seguinte, o streaming pula os créditos e, muitas vezes, a abertura. Sem descontar isso, a conta de quem emenda vários se atrasaria a cada um, e o último não seria marcado. */
+const EMENDADO = 0.95;
 /** O que já estava na TV na hora do toque não toma o lugar do que a pessoa disse que ia ver; o que segue nela depois disto, sim. */
 const ESPERA_TROCAR = 10 * UM_MINUTO;
 /** Quem parou no meio e volta dentro deste tempo segue de onde estava. */
@@ -143,6 +147,9 @@ export async function foiVerNaTv(banco, gaveta, { em, t, id, servicos, partes, a
   const lugares = (Array.isArray(servicos) ? servicos : []).slice(0, 12).map((s) => ({ s: texto(s?.s, 60), nome: texto(s?.nome, 60) })).filter((s) => s.s && s.nome);
   const vendo = comecar(antes, { em, t: conferido, servicos: lugares, partes: certas }, agora);
   if (/^https:\/\/\S{1,500}$/.test(abrir)) vendo.abrir = abrir;
+  // Foi ver outra coisa nos créditos do de antes, que está visto. O aviso dele sai na próxima olhada.
+  const largou = antes && !antes.fim && !vendo.visto ? fechar(antes) : [];
+  vendo.avisos = [...(antes?.avisos || []), ...(await marcarAs(largou, banco, gaveta, antes?.t, agora))];
   await gaveta.guardar("vendo", JSON.stringify(vendo));
   return true;
 }
@@ -311,55 +318,78 @@ async function anotarNoDiario(gaveta, brutas, olhadas) {
 
 /* Contar e marcar. */
 
-/** Marca a parte da vez se ela já passou dos 80%, e a que acabou dá lugar à seguinte. Devolve as marcadas agora. */
-function conferirPartes(vendo) {
+const irPara = (vendo, parte, visto = 0) => Object.assign(vendo, { parte, visto, marcada: false });
+
+/** Quanto tempo leva a parte da vez. O ponto que a TV diz já conta o que o streaming pulou. */
+const tempoDa = ({ partes, parte, posicao }) => partes[parte].ms * (parte && !posicao ? EMENDADO : 1);
+
+/** Se da parte da vez falta só o fim, que muita gente não vê: os créditos. */
+const quaseToda = (vendo) => Boolean(vendo.partes[vendo.parte]) && vendo.visto >= tempoDa(vendo) * PARTE_VISTA;
+
+/** A parte da vez acabou, ou a pessoa parou nela. Devolve o que há para marcar: ela, se foi vista, ou nada. */
+function fechar(vendo) {
+  if (vendo.marcada || !quaseToda(vendo)) return [];
+  vendo.marcada = true;
+  return [vendo.partes[vendo.parte]];
+}
+
+/** O tempo que passou do fim de uma parte já é da seguinte. */
+function fecharAsQueAcabaram(vendo) {
   const vistas = [];
-  while (vendo.partes[vendo.parte]) {
-    const parte = vendo.partes[vendo.parte];
-    if (!vendo.marcada && vendo.visto >= parte.ms * PARTE_VISTA) {
-      vendo.marcada = true;
-      vistas.push(parte);
-    }
-    if (vendo.visto < parte.ms) break;
-    irPara(vendo, vendo.parte + 1, vendo.visto - parte.ms);
+  while (vendo.partes[vendo.parte] && vendo.visto >= tempoDa(vendo)) {
+    vistas.push(...fechar(vendo));
+    irPara(vendo, vendo.parte + 1, vendo.visto - tempoDa(vendo));
   }
   return vistas;
 }
 
-const irPara = (vendo, parte, visto = 0) => Object.assign(vendo, { parte, visto, marcada: false });
+/** A série que a TV diz pelo nome segue enquanto a pessoa emendar. Só pelo tempo, não: ela podia ter dormido com a TV ligada. */
+function porAsSeguintes(vendo) {
+  const ultima = vendo.partes.at(-1);
+  if (vendo.peloNome && vendo.parte >= vendo.partes.length) vendo.partes.push(...partesDaqui(vendo.t, ultima, ultima.ms).slice(1));
+}
 
-/** A TV contou em que ponto está: vale mais que a soma do tempo, que não sabe onde a pessoa retomou nem o que ela pulou. A Fire TV não diz de quanto, e vale o tempo do título. */
-function pelaPosicao(vendo, { posicao, duracao: dita }) {
+/** Quanto da parte da vez já passou, de 0 a 1, pelo ponto que a TV diz. Null é que ela não disse, ou que o ponto é de outra coisa, como um anúncio. A Fire TV não diz de quanto, e vale o tempo do título. */
+function pontoDa(vendo, { posicao, duracao: dita }) {
   const parte = vendo.partes[vendo.parte];
-  if (!parte || !posicao) return false;
+  if (!parte || !posicao) return null;
   const duracao = dita || parte.ms;
-  if (posicao > duracao || duracao < parte.ms * 0.5 || duracao > parte.ms * 2) return false;
+  return posicao > duracao || duracao < parte.ms * 0.5 || duracao > parte.ms * 2 ? null : posicao / duracao;
+}
+
+/** O ponto que a TV diz vale mais que a soma do tempo, que não sabe onde a pessoa retomou nem o que ela pulou. */
+function pelaPosicao(vendo, olhada) {
+  const ponto = pontoDa(vendo, olhada);
   // O aplicativo que repete o mesmo ponto não está contando nada.
-  if (posicao === vendo.posicao) return false;
-  vendo.posicao = posicao;
-  // Voltou ao começo depois de visto: já é o episódio seguinte.
-  if (vendo.marcada && posicao < duracao * 0.5 && vendo.partes[vendo.parte + 1]) irPara(vendo, vendo.parte + 1);
+  if (ponto === null || olhada.posicao === vendo.posicao) return false;
+  vendo.posicao = olhada.posicao;
   // Nunca o tempo todo: quem passa para o episódio seguinte é a TV, e não o fim deste, que fica na tela com os créditos.
   const { ms } = vendo.partes[vendo.parte];
-  vendo.visto = Math.min(ms - 1, Math.round((posicao / duracao) * ms));
+  vendo.visto = Math.min(ms - 1, Math.round(ponto * ms));
   return true;
 }
 
-/** A TV diz que está em outro episódio que não o da vez. */
-function peloEpisodio(vendo, olhada) {
+/**
+ * A TV passou da parte da vez a outra: a que ela diz ou, se ela só dá sinal de que aquela acabou, a seguinte. O sinal é voltar
+ * ao começo quando só faltava o fim ou, na TV que não diz o ponto, a pessoa ter saído no fim e `voltado`. Devolve o que há para
+ * marcar.
+ */
+function mudarDeParte(vendo, olhada, voltou) {
   const na = episodioDa(olhada, vendo.t);
-  if (!na || mesmoEpisodio(na, vendo.partes[vendo.parte])) return;
-  const lugar = vendo.partes.findIndex((p) => mesmoEpisodio(p, na));
+  const ponto = pontoDa(vendo, olhada);
+  const acabou = ponto === null ? voltou && vendo.marcada && !vendo.posicao : quaseToda(vendo) && ponto < 0.5;
+  vendo.disse = Boolean(na);
+  if (na ? mesmoEpisodio(na, vendo.partes[vendo.parte]) : !acabou) return [];
+  const vistas = fechar(vendo);
+  const lugar = na ? vendo.partes.findIndex((p) => mesmoEpisodio(p, na)) : vendo.parte + 1;
   if (lugar < 0) vendo.partes = partesDaqui(vendo.t, na, vendo.partes[0].ms);
   irPara(vendo, Math.max(0, lugar));
+  return vistas;
 }
 
-/** Passa uma olhada pelo que está sendo visto. Devolve as partes marcadas por ela. */
-function passar(vendo, olhada) {
-  // A TV que não respondeu agora não diz que saiu do streaming: a olhada seguinte conta as duas.
-  vendo.semTv = olhada.erro;
-  vendo.pausado = olhada.tocando === false;
-  if (olhada.erro) return [];
+/** Soma ao que está sendo visto o que uma TV respondeu. Devolve as partes que acabaram. */
+function somar(vendo, olhada) {
+  const vistas = [];
   const passou = olhada.em - (vendo.ultima ?? olhada.em);
   const estava = vendo.certo;
   vendo.ultima = olhada.em;
@@ -370,11 +400,25 @@ function passar(vendo, olhada) {
     vendo.tv = olhada.tv;
     vendo.naTv = oQueToca(olhada);
     vendo.peloNome = ehEste(vendo.t, olhada);
-    peloEpisodio(vendo, olhada);
+    vistas.push(...mudarDeParte(vendo, olhada, !estava));
   }
   const contada = vendo.certo && pelaPosicao(vendo, olhada);
   if (!contada && estava && passou > 0 && passou <= MAIOR_PULO) vendo.visto += passou;
-  return conferirPartes(vendo);
+  vistas.push(...fecharAsQueAcabaram(vendo));
+  porAsSeguintes(vendo);
+  return vistas;
+}
+
+/** Passa uma olhada pelo que está sendo visto. Devolve as partes para marcar: as que acabaram e a que a pessoa largou no fim. */
+function passar(vendo, olhada) {
+  vendo.semTv = olhada.erro;
+  vendo.pausado = olhada.tocando === false;
+  // A TV que não respondeu agora não diz que saiu do streaming: a olhada seguinte conta as duas.
+  const vistas = olhada.erro ? [] : somar(vendo, olhada);
+  const nele = !olhada.erro && noLugar(vendo, { ...olhada, tocando: null });
+  vendo.saiuEm = nele ? null : (vendo.saiuEm ?? olhada.em);
+  if (vendo.certoEm && !nele && olhada.em - vendo.saiuEm >= SAIU) vistas.push(...fechar(vendo));
+  return vistas;
 }
 
 /** Marca como vista uma parte do que ela foi ver. Devolve o aviso para o celular, ou null se já estava marcada. */
@@ -399,6 +443,13 @@ async function marcar(banco, gaveta, t, parte, agora) {
   };
 }
 
+/** Marca as `partes` de um título e devolve os avisos delas. */
+async function marcarAs(partes, banco, gaveta, t, agora) {
+  const avisos = [];
+  for (const parte of partes) avisos.push(await marcar(banco, gaveta, t, parte, agora));
+  return avisos.filter(Boolean);
+}
+
 /** Tira uma das `marcas` do ajudante, e o título volta como estava. Devolve false se ela já não existe. */
 async function desmarcar(banco, gaveta, marcas, marca, agora) {
   if (!marca) return false;
@@ -408,11 +459,14 @@ async function desmarcar(banco, gaveta, marcas, marca, agora) {
   return true;
 }
 
-/** A pessoa não viu o que o ajudante marcou: ele desmarca e para de contar aquilo. */
+/** A pessoa não viu o que o ajudante marcou: ele desmarca e para de contar aquilo, a não ser que a TV já esteja noutro episódio. */
 async function desfazer(banco, gaveta, n, agora) {
   const marcas = (await lerJson(gaveta, "marcas")) || [];
   const marca = marcas.find((m) => m.n === n);
-  if (await desmarcar(banco, gaveta, marcas, marca, agora)) await parar(gaveta, agora, marca.id.slice("titulos/".length));
+  if (!(await desmarcar(banco, gaveta, marcas, marca, agora))) return;
+  const { partes, parte } = await lerJson(gaveta, "vendo");
+  const jaNoutro = partes[parte] && !mesmoEpisodio(marca.episodio, partes[parte]);
+  if (!jaNoutro) await parar(gaveta, agora, marca.id.slice("titulos/".length));
 }
 
 /** O toque num botão dos avisos que o ajudante mostra. */
@@ -445,8 +499,8 @@ function comoEsta(vendo) {
   const parte = vendo.partes[vendo.parte] || vendo.partes.at(-1);
   const onde = vendo.servicos.map(({ s, nome }) => noServico(s, nome)).join(" ou ") || "no streaming";
   if (!vendo.noticia) return "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
-  if (vendo.certo && vendo.marcada) return "Já marquei. Se vier outro episódio, sigo contando.";
-  if (vendo.certo) return `${vendo.visto < UM_MINUTO ? "Começou agora" : `${minutos(vendo.visto)} de ${minutos(parte.ms)}`}. Marco sozinho daqui a ${minutos(parte.ms * PARTE_VISTA - vendo.visto)}.`;
+  if (vendo.marcada) return "Já marquei. Se vier outro episódio, sigo contando.";
+  if (vendo.certo) return `${vendo.visto < UM_MINUTO ? "Começou agora" : `${minutos(vendo.visto)} de ${minutos(parte.ms)}`}. Marco sozinho quando acabar.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
   if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
   if (vendo.visto < UM_MINUTO) return `Esperando a TV entrar ${onde}.`;
@@ -455,7 +509,7 @@ function comoEsta(vendo) {
 
 /** Nada para acompanhar: o ajudante tira o aviso fixo e dorme até a próxima olhada. */
 const NADA = { fixo: null, avisos: [], espera: null, dormir: DORMIR, abrirNaTv: null };
-const fixo = (titulo, dizeres) => ({ titulo, texto: dizeres, botoes: [["Parar", "parar"]] });
+const fixo = (titulo, dizeres, abrir) => ({ titulo, texto: dizeres, botoes: [["Parar", "parar"]], ...(abrir && { abrir }) });
 
 /**
  * O ajudante olhou as TVs: {versao, sessao, olhadas}, a versão dele, a hora do Vou ver na TV que o chamou (null quando ele
@@ -491,33 +545,45 @@ async function acompanhar(banco, gaveta, sessao, rodadas, agora) {
   if (!seguindo || !ehEste(vendo.t, ultima)) for (const olhada of seguindo ? [ultima] : rodada) achado ||= await descobrir(banco, vendo, olhada, agora);
   // Noutra TV pode ser outra pessoa: ela só toma o lugar da que contava depois de um tempo sem esta voltar.
   const logo = seguindo && vendo.certoEm && vendo.tv === ultima.tv;
-  if (achado && (!seguindo || logo || em - (vendo.certoEm ?? vendo.em) > ESPERA_TROCAR)) vendo = { ...comecar(vendo, { ...achado, em }, agora), trocou: seguindo ? vendo.em : null };
-  else if (!seguindo) return NADA;
-  else ultima.deOutro = Boolean(achado);
+  const trocar = achado && (!seguindo || logo || em - (vendo.certoEm ?? vendo.em) > ESPERA_TROCAR);
+  const avisos = vendo?.avisos || [];
+  if (!seguindo && !trocar) {
+    // Ela desistiu do que ia ver, e o aviso do que viu antes ainda não tinha saído.
+    if (avisos.length) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, avisos: [] }));
+    return { ...NADA, avisos };
+  }
+  if (trocar) {
+    if (seguindo) avisos.push(...(await marcarAs(fechar(vendo), banco, gaveta, vendo.t, agora)));
+    vendo = { ...comecar(vendo, { ...achado, em }, agora), trocou: seguindo ? vendo.em : null };
+  }
+  ultima.deOutro = Boolean(achado) && !trocar;
   // O que já tinha sido olhado antes do toque não conta: a TV podia estar em qualquer coisa.
   const vistas = rodadas.filter(([o]) => o.em >= vendo.em && o.em > (vendo.ultima ?? 0)).flatMap((olhadas) => passar(vendo, tvDaVez(vendo, olhadas)));
   if (em - (vendo.ultima ?? vendo.em) > MAIOR_PULO) vendo.certo = false;
   vendo.noticia = agora;
-  const avisos = [];
-  for (const parte of vistas) avisos.push(await marcar(banco, gaveta, vendo.t, parte, agora));
+  const desistiu = em - (vendo.certoEm ?? vendo.em) > (vendo.certoEm ? ESPERA_VOLTAR : ESPERA_COMECAR);
+  if (desistiu && vendo.certoEm) vistas.push(...fechar(vendo));
+  avisos.push(...(await marcarAs(vistas, banco, gaveta, vendo.t, agora)));
+  delete vendo.avisos;
   const marcadas = vendo.parte + (vendo.marcada ? 1 : 0);
   // Se o ajudante se perder daqui em diante, a pergunta do celular é só sobre o que ele não marcou.
   if (vistas.length) await banco.prepare("UPDATE avisos SET feitas = MAX(feitas, ?2) WHERE em = ?1").bind(vendo.em, marcadas).run();
-  // A série que a TV diz pelo nome segue enquanto a pessoa emendar. Só pelo tempo, não: ela podia ter dormido com a TV ligada.
-  if (marcadas >= vendo.partes.length && vendo.peloNome) vendo.partes.push(...partesDaqui(vendo.t, vendo.partes.at(-1), vendo.partes.at(-1).ms).slice(1));
   const acabou = marcadas >= vendo.partes.length;
-  const desistiu = em - (vendo.certoEm ?? vendo.em) > (vendo.certoEm ? ESPERA_VOLTAR : ESPERA_COMECAR);
   if (acabou || desistiu) vendo.fim = vendo.certoEm ? "acabou" : "perdeu";
-  const resposta = { ...NADA, avisos: avisos.filter(Boolean) };
+  const resposta = { ...NADA, avisos };
   if (vendo.abrir && (ultima.ligada === true || agora - vendo.desde > VALIDADE_DO_ABRIR)) {
     if (agora - vendo.desde <= VALIDADE_DO_ABRIR) resposta.abrirNaTv = { tv: rodada.indexOf(ultima), link: vendo.abrir };
     delete vendo.abrir;
   }
   await gaveta.guardar("vendo", JSON.stringify(vendo));
-  const daVez = comNome(vendo.t, vendo.partes[vendo.parte]);
-  if (!vendo.fim) return { ...resposta, fixo: fixo(`${daVez} na TV`, comoEsta(vendo)), espera: DE_NOVO };
+  const parte = vendo.partes[vendo.parte];
+  const daVez = comNome(vendo.t, parte);
+  const ficha = `#t-${vendo.t.id}`;
+  // Sem a TV dizer o episódio, vale a ordem deles, e só a pessoa sabe se pulou algum.
+  const seForOutro = parte?.episodio && vendo.certo && !vendo.marcada && !vendo.disse ? " Se for outro episódio, toque aqui." : "";
+  if (!vendo.fim) return { ...resposta, fixo: fixo(`${daVez} na TV`, comoEsta(vendo) + seForOutro, ficha), espera: DE_NOVO };
   if (!acabou && !vendo.marcada && vendo.visto >= UM_MINUTO)
-    resposta.avisos.push({ id: "parou", titulo: `${daVez} parou em ${minutos(vendo.visto)}`, texto: "Quando voltar a ver, toque em Vou ver na TV: continuo daí.", botoes: [], abrir: `#t-${vendo.t.id}` });
+    resposta.avisos.push({ id: "parou", titulo: `${daVez} parou em ${minutos(vendo.visto)}`, texto: "Quando voltar a ver, toque em Vou ver na TV: continuo daí.", botoes: [], abrir: ficha });
   return resposta;
 }
 

@@ -75,7 +75,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   episódios de séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande
   maioria pela tv e não celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a
   dele. Por isso o ajudante, um aplicativo pequeno de Android que vê pela rede de casa o que a TV mostra: ele conta ao servidor,
-  que marca sozinho com 80% e deixa o Desfazer no aviso. O toque no Vou ver na TV diz o que é; quando a TV conta o título do que
+  que marca sozinho e deixa o Desfazer no aviso. O toque no Vou ver na TV diz o que é; quando a TV conta o título do que
   está tocando, nem ele é preciso. A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
   antes. O que passa no próprio celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca
   nos outros.
@@ -97,6 +97,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   pessoa ligar e olha todas de uma vez: vale a que está no que ela foi ver, e o que outra pessoa vê noutra TV não conta. A
   procura pergunta na rede e, como há TV que não responde, bate na porta dela em cada endereço da casa; se nem assim, a pessoa
   digita o endereço que a TV mostra.
+- 26/12/2026: "marca como concluído depois q assistir 80% do episódio né? Oq acha se marcar após finalizar o episódio?" e "o
+  importante é que, se eu assistir vários episódios de uma vez, todos eles vão estar marcados como visto". Por isso o ajudante
+  marca quando o episódio ou o filme acaba. Os 80% valem só para quem sai do streaming, desliga a TV ou vai ver outra coisa sem
+  esperar os créditos. Na TV que não diz em que ponto está, os episódios emendados contam 5% menos que o tempo deles, porque o
+  streaming pula os créditos e a abertura; sem isso, o último de uma maratona ficaria de fora.
+- 26/12/2026: "se caso eu vi 1, o 2, pulei o 3 e fui pro 4? Ele vai marcar somente o 1, o 2 e o 4, ou não?" Na TV que diz o
+  episódio, sim. Na que não diz, vale a ordem deles, e o aviso que fica no celular lembra: "Se for outro episódio, toque aqui". O
+  toque abre a ficha, onde está o É outro episódio.
 
 ## Onde fica cada coisa
 

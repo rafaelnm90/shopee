@@ -338,7 +338,7 @@ public final class Tela extends Activity {
     /* Tudo ligado. */
 
     private void pronto() {
-        limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando você tiver visto 80%.");
+        limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
         List<TextView> cartoes = new ArrayList<>();
         for (JSONObject tv : guardado.tvs()) cartoes.add(cartao(tv.optString("nome"), "Vendo como ela está…"));
         contarAsTvs(vez, cartoes);

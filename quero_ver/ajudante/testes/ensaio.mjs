@@ -42,7 +42,7 @@ const avisos = () => celular.shell("dumpsys notification --noredact").split(/Not
 const temAviso = (qual) => () => avisos().find((a) => qual.test(a));
 
 const casa = await abrirCasa({ porta: PORTA, aplicativo: { corpo: readFileSync(APK), versao: 1 } });
-// Um filme de seis minutos: 80% dele dá para esperar.
+// Um filme de seis minutos: o fim dele dá para esperar.
 casa.mundo.mudar[438631] = { 6: 6 };
 const tunel = () => celular.adb("reverse", `tcp:${PORTA}`, `tcp:${PORTA}`);
 let cookie = "";
@@ -346,8 +346,8 @@ const vendo = ligou && await parte("o Vou ver na TV", async () => {
   conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
   await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
-  await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho daqui a/), 90);
-  dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho daqui a/, 150)).texto);
+  await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho quando acabar/), 90);
+  dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho quando acabar/, 150)).texto);
   celular.foto("ficha contando");
   celular.shell("cmd statusbar expand-notifications");
   await esperar(2000);
@@ -360,7 +360,7 @@ if (vendo) {
   await parte("marcar sozinho, com o celular dormindo, e desfazer", async () => {
     celular.shell("input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable all > /dev/null; dumpsys deviceidle force-idle");
     dizer("dormindo:", celular.shell("dumpsys deviceidle get deep; dumpsys power | grep -m1 mWakefulness="));
-    await ate("marcou sozinho", temAviso(/^Duna foi para Já vi:/), 420);
+    await ate("marcou sozinho", temAviso(/^Duna foi para Já vi:/), 540);
     dizer("ainda dormindo:", celular.shell("dumpsys deviceidle get deep"));
     conferir("está em Já vi", (await naLista("filme-438631")).estado === "visto");
     conferir("o aviso fixo saiu", !avisos().some((a) => / na TV: /.test(a)), avisos().join(" | "));

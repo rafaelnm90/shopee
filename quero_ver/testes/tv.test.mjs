@@ -130,7 +130,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const ajudante = await ligar(c, casa);
     assert.equal(await botao("Ligar os avisos").isHidden(), true, "com o ajudante, os avisos são os dele");
     await elo(/^Duna,/).click();
-    await pagina.getByText("Toque na hora de começar, e o ajudante marca sozinho quando você tiver visto.").waitFor();
+    await pagina.getByText("Toque na hora de começar, e o ajudante marca sozinho quando acabar.").waitFor();
     await botao("Vou ver na TV").click();
     const { onde, dados } = await c.chamada();
     const em = Number(dados.em);
@@ -145,17 +145,17 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // Com a ficha aberta, a frase muda sozinha, e o resto dela fica como estava.
     await pagina.evaluate(() => (document.querySelector("#ficha h1").marcado = true));
     await voltarDepoisDe(pagina, 1);
-    await c.contando("40 min de 2h35. Marco sozinho daqui a 1h24.");
+    await c.contando("40 min de 2h35. Marco sozinho quando acabar.");
     assert.equal(await pagina.evaluate(() => document.querySelector("#ficha h1").marcado), true);
     await botao("Voltar").click();
-    await pagina.getByText("Na TV: Duna. 40 min de 2h35. Marco sozinho daqui a 1h24.").waitFor();
+    await pagina.getByText("Na TV: Duna. 40 min de 2h35. Marco sozinho quando acabar.").waitFor();
     await c.fiscalizar("a tela inicial com o que está na TV");
 
     // Passou a hora do fim, mas ela ficou um tempo parada: quem sabe é o ajudante, e o app não pergunta nada.
     await voltarDepoisDe(pagina, 200);
     await pagina.waitForTimeout(300);
     assert.equal(await pagina.locator("#pergunta").isHidden(), true);
-    const { avisos } = await ajudante.olhar(em, 42, 130, NA_HBO);
+    const { avisos } = await ajudante.olhar(em, 42, 156, NA_HBO);
     assert.deepEqual(avisos.map((a) => a.titulo), ["Duna foi para Já vi"]);
     await voltarDepoisDe(pagina, 1);
     assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
@@ -176,7 +176,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // O que o próprio app ainda tinha para guardar vai antes, para não ser isso que traz a lista nova.
     await pagina.clock.fastForward(5_000);
     await pagina.waitForTimeout(300);
-    const { avisos: [{ botoes: [[desfazer, acao]] }] } = await ajudante.olhar(em, 0, 130, NA_HBO);
+    const { avisos: [{ botoes: [[desfazer, acao]] }] } = await ajudante.olhar(em, 0, 155, NA_HBO);
     await pagina.clock.fastForward(31_000);
     assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
 
@@ -189,7 +189,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // Depois, sem toque nenhum, a TV começa a passar um título da lista.
     await ajudante.olhar(em + 200 * UM_MINUTO, 0, 3, (m) => ({ ...NA_HBO, tocando: true, titulo: "Duna", posicao: (30 + m) * UM_MINUTO, duracao: 155 * UM_MINUTO }), null);
     await pagina.clock.fastForward(31_000);
-    await pagina.getByText("Na TV: Duna. 33 min de 2h35. Marco sozinho daqui a 1h31.").waitFor();
+    await pagina.getByText("Na TV: Duna. 33 min de 2h35. Marco sozinho quando acabar.").waitFor();
   }));
 
   test("na série, diz o episódio; o Cancelar para o ajudante, também no que ele achou sozinho", () => noCelular(async (c, casa) => {
@@ -202,7 +202,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const resposta = await ajudante.olhar(em, 0, 60, NA_NETFLIX);
     assert.deepEqual(resposta.avisos.map((a) => a.titulo), ["Dark T1 E1 visto"]);
     await voltarDepoisDe(pagina, 0);
-    await c.contando("T1 E2: 8 min de 52 min. Marco sozinho daqui a 34 min.");
+    await c.contando("T1 E2: 8 min de 52 min. Marco sozinho quando acabar.");
     await botao("Cancelar").click();
     await botao("Vou ver na TV").waitFor();
     assert.equal((await ajudante.olhar(em, 61, 61, NA_NETFLIX)).fixo, null);
@@ -212,7 +212,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await ajudante.olhar(outro, 0, 3, (m) => ({ ...NA_HBO, tocando: true, titulo: "Duna", posicao: (30 + m) * UM_MINUTO, duracao: 155 * UM_MINUTO }), null);
     await voltarDepoisDe(pagina, 0);
     await elo("Duna", pagina.locator(".novidades")).click();
-    await c.contando("33 min de 2h35. Marco sozinho daqui a 1h31.");
+    await c.contando("33 min de 2h35. Marco sozinho quando acabar.");
     // A resposta de antes do Cancelar, que só chega depois dele, não traz o título de volta.
     const [respondida, entregue] = [Promise.withResolvers(), Promise.withResolvers()];
     await pagina.route("**/api/ajudante*", async (rota) => {

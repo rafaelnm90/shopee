@@ -487,7 +487,7 @@ export function naTv(t, eOutro) {
 }
 
 /** O que acontece depois do Vou ver na TV, para quem ainda não tocou nele. */
-export const depoisDaTv = () => temAjudante() ? "Toque na hora de começar, e o ajudante marca sozinho quando você tiver visto."
+export const depoisDaTv = () => temAjudante() ? "Toque na hora de começar, e o ajudante marca sozinho quando acabar."
   : `Toque na hora de começar, e o ${avisosAgora() === "ligados" || podeOferecerAvisos() ? "celular pergunta no fim" : "app pergunta na volta"} se você viu.`;
 
 export const contagem = ({ filmes, series }) =>

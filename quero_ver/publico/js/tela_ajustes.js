@@ -151,7 +151,7 @@ function secaoDoAjudante() {
     const { ligados, versao, daqui } = agora;
     el.hidden = !versao && !ligados.length;
     corpo.replaceChildren(...[
-      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que passou de 80%. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV, e pode olhar mais de uma. O que elas mostram fica só no seu Quero Ver."),
+      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio quando ele acaba. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV, e pode olhar mais de uma. O que elas mostram fica só no seu Quero Ver."),
       ...ligados.map((a) => linha(a, a === daqui)),
       daqui && versao > daqui.versao && h("div", { class: "avisos" },
         // O ajudante só conta que versão ele é quando olha uma TV: antes da primeira, não dá para saber se é a de agora.
