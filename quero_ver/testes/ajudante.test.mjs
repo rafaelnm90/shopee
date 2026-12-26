@@ -662,6 +662,12 @@ test("a pessoa desliga a TV em que via algo: ele para de contar, e o filme conti
   await olhar(51, [noQuarto]);
   assert.equal(await situacao(50), "acabou");
   assert.equal((await daLista(DUNA)).estado, "quero");
+  // Quem liga a chave de novo quer que ele volte a olhar: a TV que diz o filme é seguida sem ela tocar em nada, e é ela.
+  const dizOFilme = (m) => [{ ...SALA, ...tocando(NA_HBO, "Duna", m, 155) }];
+  await foiVer(DUNA, { em: 60 });
+  await olharNelas(60, dizOFilme(40), { sessao: 60 });
+  await olharNelas(61, []);
+  assert.equal((await olharNelas(62, dizOFilme(42))).fixo.titulo, "Duna na TV");
 });
 
 test("com outra pessoa vendo a outra TV, segue a de quem tocou, também em pausa ou sem responder; quem muda de TV continua contando", async () => {

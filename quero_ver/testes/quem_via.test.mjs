@@ -50,6 +50,8 @@ test("três filmes seguidos sem ninguém dizer nada: nenhum vai para a lista, o 
   await responder(passou[2].n, "nao");
   assert.deepEqual(await Promise.all([DUNA, MATRIX, ANEIS].map(async (t) => (await daLista(t)).estado)), ["visto", "visto", "quero"]);
   assert.deepEqual((await oApp()).passou, []);
+  assert.deepEqual(await tocar(UM_DIA + 5, `era-${passou[0].n}`), [], "a pergunta já respondida não marca de novo");
+  assert.deepEqual(await tocar(UM_DIA + 5, "ninguem-1"), [], "nem o botão que não existe");
 });
 
 test("o Sou eu, no meio, marca o que já tinha passado e segue sem perguntar; a volta dela à mesma TV também não é perguntada", async () => {
