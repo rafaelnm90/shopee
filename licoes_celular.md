@@ -416,6 +416,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     **Regra:** depois de um toque que manda algo, a falta da tela esperada não é falha: antes de dizer que não foi, ler onde o resultado fica
     guardado (a lista, o Perfil, o pedido), e só então avisar. E o aviso que some em 3 segundos só a foto vê: o caso guarda as de logo
     depois do toque.
+71. **A punição recusada volta para a lista com outra data** (26/12, 17h06, Motorola). No Status da Apelação, o recurso recusado diz
+    "Recusado", e a Data de Punição passa a ser a da recusa (com o recurso "Em andamento" ou "Bem-sucedido", ela não muda). O robô, que
+    conhecia a punição pela data, viu a de antes sumir e anunciou um recurso aceito. **Regra:** a chave de uma coisa do app nunca é só um
+    texto que o app pode trocar: antes de dizer que ela sumiu, procurar a mesma pelo que não muda (o vídeo, a hora do post). E a boa notícia
+    só sai com a prova dela na tela (o status, os pontos que caíram), nunca pela falta de alguma coisa.
 
 ## O que deu certo e vale repetir
 

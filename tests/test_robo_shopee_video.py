@@ -7791,13 +7791,64 @@ def test_suspensao_tirada_antes_do_prazo_volta_na_leitura_da_saude(monkeypatch, 
     assert robo.pegar(aprovado)["postar_em"] > "2026-10-24 10:00:00"
 
 
-def test_punicao_que_sumiu_da_lista_avisa_que_o_recurso_deu_certo(monkeypatch, avisos, ia_da_apelacao):
-    robo.apelacoes.guardar("Produto Irrelevante", "22/10/2026 11:00:00", "Não Recorrido", titulo="Garrafa",
-                           agora=momento("2026-10-23 10:00"))
-    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 10:00"))
-    sumiu = next(p for p in robo.apelacoes.todas() if p["data_punicao"] == "22/10/2026 11:00:00")
-    assert sumiu["situacao"] == "retirada"
+def test_punicao_que_sumiu_da_lista_so_deu_certo_com_os_pontos_caindo(monkeypatch, avisos, ia_da_apelacao):
+    ident = robo.apelacoes.guardar("Produto Irrelevante", "22/10/2026 11:00:00", "Não Recorrido", titulo="Garrafa",
+                                   agora=momento("2026-10-23 10:00"))
+    robo.gravar_estado(saude_pontos=8, saude_lida_em="2026-10-23 10:00:00")
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 10:00"))         # a tela mostra 6
+    assert robo.apelacoes.pegar(ident)["situacao"] == "retirada"
     assert any("deu certo" in a and "22/10/2026 11:00:00" in a for a in avisos)
+    # Com os mesmos pontos, ela só sumiu: o robô não diz que deu certo, diz uma vez só, e não apaga o vídeo.
+    avisos.clear()
+    outra = robo.apelacoes.guardar("Produto Irrelevante", "22/10/2026 12:00:00", "Não Recorrido", titulo="Garrafa azul",
+                                   agora=momento("2026-10-24 10:30"))
+    robo.apelacoes.marcar(outra, robo.apelacoes.RECORRIDA, momento("2026-10-24 10:40"))
+    for hora in ("11:00", "12:00"):
+        robo.rodada(saude=True, d=AppDaSaude(), agora=momento(f"2026-10-24 {hora}"))
+    assert robo.apelacoes.pegar(outra)["situacao"] == robo.apelacoes.SUMIU and not any("deu certo" in a for a in avisos)
+    assert len([a for a in avisos if "22/10/2026 12:00:00" in a and "não caíram (6)" in a]) == 1
+    # De volta à lista, vale o que ela diz.
+    robo.apelacoes.guardar("Produto Irrelevante", "22/10/2026 12:00:00", "Em andamento")
+    assert robo.apelacoes.pegar(outra)["situacao"] == "recorrida"
+
+
+def test_na_virada_do_trimestre_os_pontos_que_zeram_nao_dizem_que_o_recurso_deu_certo(avisos, ia_da_apelacao):
+    ident = robo.apelacoes.guardar("Produto Irrelevante", "20/12/2026 11:00:00", "Não Recorrido", titulo="Garrafa",
+                                   agora=momento("2026-12-20 12:00"))
+    robo.apelacoes.marcar(ident, robo.apelacoes.RECORRIDA, momento("2026-12-20 12:00"))
+    robo.gravar_estado(saude_pontos=9, saude_lida_em="2026-12-31 10:00:00")
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2027-01-01 10:00"))
+    assert robo.apelacoes.pegar(ident)["situacao"] == robo.apelacoes.SUMIU and not any("deu certo" in a for a in avisos)
+
+
+@pytest.mark.parametrize("antes", ["recorrida", "retirada"])
+def test_a_punicao_recusada_que_volta_com_outra_data_e_a_mesma(monkeypatch, avisos, ia_da_apelacao, antes):
+    # 26/12/2026: a Shopee recusou o recurso do tênis e trocou a data da punição na lista. O robô viu a de antes sumir e disse ao
+    # Rafael que o recurso tinha dado certo; a recusada ficou guardada como outra, e o vídeo não foi apagado.
+    ap = robo.apelacoes
+    ident = ap.guardar("Produto Irrelevante", "23/10/2026 13:20:27", "Não Recorrido", titulo=robo.ps.como_o_android_le(TITULO),
+                       postado_em="18:46:10 2026-10-23", agora=momento("2026-10-23 14:00"))
+    ap.marcar(ident, ap.RECORRIDA, momento("2026-10-23 15:11"))
+    robo.gravar_estado(saude_pontos=6, saude_lida_em="2026-10-23 14:00:00")
+    monkeypatch.setitem(TELAS_DA_SAUDE, "removido_1", _removido(robo.ps.como_o_android_le(TITULO), "18:46:10 2026-10-23", apelar=False))
+    original = TELAS_DA_SAUDE["saude"]
+    monkeypatch.setitem(TELAS_DA_SAUDE, "saude", original[:6]
+                        + _punicao_na_lista("Produto Irrelevante", "23/10/2026 16:40:02", "Recusado", 1950) + original[9:])
+    monkeypatch.setattr(robo, "apagar_os_recusados", lambda d, agora=None: None)
+    if antes == "retirada":
+        # Como ficou no banco de 26/12: a de antes dada como tirada, e a recusada à parte.
+        ap.guardar("Produto Irrelevante", "23/10/2026 16:40:02", "Recusado", titulo=robo.ps.como_o_android_le(TITULO),
+                   postado_em="18:46:10 2026-10-23", agora=momento("2026-10-23 17:06"))
+        with robo.db.conexao() as con:
+            con.execute("UPDATE shopee_video_punicoes SET situacao = 'retirada' WHERE id = ?", (ident,))
+    for hora in ("10:00", "11:00"):
+        robo.rodada(saude=True, d=AppDaSaude(), agora=momento(f"2026-10-24 {hora}"))
+    do_video = [p for p in ap.todas() if p["postado_em"] == "18:46:10 2026-10-23"]
+    assert [(p["id"], p["situacao"], p["data_punicao"], p["status_app"]) for p in do_video] == [
+        (ident, "recusada", "23/10/2026 16:40:02", "Recusado")]
+    assert not any("deu certo" in a for a in avisos)
+    assert len([a for a in avisos if "não aceitou o recurso" in a and "o robô o apaga sozinho" in a]) == 1
+    assert [p["id"] for p in ap.para_apagar()] == [ident]
 
 
 

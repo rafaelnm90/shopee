@@ -3896,7 +3896,19 @@ def ler_saude(d, agora=None):
         _registrar_o_recurso(texto, "" if entrou else SEM_O_APELO, ", visto na Saúde aberta de novo", agora)
         _guardar_a_punicao(punicao, detalhe, rascunho, texto, observacao, "" if entrou else SEM_O_APELO, agora)
     if completa:
-        aceitas += apelacoes.retirar_ausentes(vistas, agora)
+        # A recusada volta para a lista com a data da recusa: antes de contar o que sumiu, as duas viram uma.
+        for p in apelacoes.juntar_as_renovadas(vistas, agora):
+            if p["situacao"] == apelacoes.RECUSADA:
+                recusadas.append(p)
+            elif p["situacao"] == apelacoes.ACEITA:
+                aceitas.append(p)
+        # Na virada do trimestre, os pontos zeram sozinhos: não contam como caídos pelo recurso (pontos_de_agora).
+        for p in apelacoes.retirar_ausentes(vistas, agora, cairam=pontos < (apelacoes.pontos_de_agora(agora=agora) or 0)):
+            if p["situacao"] == apelacoes.RETIRADA:
+                aceitas.append(p)
+            else:
+                avisar(f"🔎 Robô da Shopee Vídeo: a punição {p['tipo']} ({p['data_punicao']}) saiu da lista da Saúde do Vídeo, mas os "
+                       f"pontos não caíram ({pontos}). Ainda não sei o resultado do recurso: a próxima leitura confere de novo.")
     for p in aceitas:
         avisar(f"🎉 Robô da Shopee Vídeo: o recurso da punição {p['tipo']} ({p['data_punicao']}) deu certo: a Shopee "
                "a tirou ou marcou como aceita na Saúde do Vídeo. Parei de lembrar dela.")
