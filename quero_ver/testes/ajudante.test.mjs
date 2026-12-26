@@ -623,6 +623,23 @@ test("guarda o que a TV foi contando, uma linha a cada mudança, para descobrir 
   assert.deepEqual((await ler("tv-contou")).slice(6).map((o) => (o.em - OITO) / UM_MINUTO), [19, 26]);
 });
 
+test("guarda cada vez em que o celular não deixou o ajudante acordar, para saber se um silêncio dele era só a TV desligada", async () => {
+  const contar = async (minuto, parado) => {
+    relogio(minuto);
+    assert.equal((await ajudante("olhou", { parado, tvs: [], olhadas: [] })).status, 200);
+  };
+  const ler = async () => JSON.parse((await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'ajudante-parado'").first())?.valor ?? "null");
+  for (const nada of [undefined, null, "ontem", {}, { de: "ontem", ate: as(0) }]) await contar(0, nada);
+  assert.equal(await ler(), null);
+  const noite = { de: as(-600), ate: as(-1) };
+  // Ele conta a última até a pessoa fazer os ajustes: é uma vez só.
+  await contar(1, noite);
+  await contar(2, noite);
+  assert.deepEqual(await ler(), [noite]);
+  for (let n = 3; n < 25; n++) await contar(n, { de: as(n - 60), ate: as(n) });
+  assert.deepEqual([(await ler()).length, (await ler()).at(-1)], [20, { de: as(-36), ate: as(24) }]);
+});
+
 test("longe de casa, conta a TV que está perto do celular, e diz como está cada uma", async () => {
   await porNaLista(DUNA);
   await foiVer(DUNA);

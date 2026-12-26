@@ -57,6 +57,7 @@ final class Vigia {
                     .put("versao", guardado.versao())
                     .put("celular", guardado.celular())
                     .put("sessao", guardado.sessao() == null ? JSONObject.NULL : guardado.sessao())
+                    .put("parado", guardado.parado())
                     .put("tvs", quais(tvs))
                     .put("olhadas", new JSONArray(porMandar));
             JSONObject resposta = Casa.pedir(guardado.casa(), guardado.passe(), "olhou", corpo);

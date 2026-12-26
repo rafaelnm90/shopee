@@ -29,12 +29,25 @@ public final class Despertar extends BroadcastReceiver {
     static final int SOZINHO = 15 * 60;
     /** O celular que acabou de ligar ainda vai entrar no Wi-Fi. */
     private static final int DEPOIS_DE_LIGAR = 60;
+    /** O atraso que já não é do Android: foi o celular que não o deixou acordar. */
+    private static final long PARADO = 45 * 60_000;
 
-    /** Marca a próxima olhada, no lugar da que estivesse marcada. O Android pode atrasá-la uns minutos com o celular parado. */
+    /**
+     * Marca a próxima olhada, no lugar da que estivesse marcada. O Android pode atrasá-la uns minutos com o celular quieto. Há
+     * celulares que a apagam quando fecham o aplicativo: a que passou faz tempo sem o acordar fica anotada, e a pessoa fica sabendo.
+     */
     static void marcar(Context contexto, int segundos) {
         if (segundos <= 0) return;
+        Guardado guardado = new Guardado(contexto);
+        if (guardado.atraso() > PARADO) {
+            // Um aviso só, até ela mexer nos ajustes.
+            if (guardado.parado() == null && !Tela.aberta()) Avisos.ficouParado(contexto);
+            guardado.ficouParado();
+        }
+        long em = SystemClock.elapsedRealtime() + segundos * 1000L;
+        guardado.guardarHora(em);
         PendingIntent hora = PendingIntent.getBroadcast(contexto, 0, new Intent(contexto, Despertar.class).setAction(HORA), PendingIntent.FLAG_IMMUTABLE);
-        contexto.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + segundos * 1000L, hora);
+        contexto.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, em, hora);
     }
 
     @Override public void onReceive(Context contexto, Intent pedido) {
@@ -46,7 +59,7 @@ public final class Despertar extends BroadcastReceiver {
                     case TROCOU: comoFoiATroca(contexto, pedido); break;
                     case Intent.ACTION_BOOT_COMPLETED: marcar(contexto, DEPOIS_DE_LIGAR); break;
                     case Intent.ACTION_MY_PACKAGE_REPLACED: estreou(contexto); break;
-                    default: if (new Guardado(contexto).pronto() && !olhar(contexto, true)) Atualizacao.porTras(contexto);
+                    default: if (new Guardado(contexto).pronto() && !vendo(olhar(contexto, true))) Atualizacao.porTras(contexto);
                 }
             } finally {
                 ainda.finish();
@@ -54,16 +67,22 @@ public final class Despertar extends BroadcastReceiver {
         }, "despertar").start();
     }
 
-    /** Olha e marca a próxima vez. Devolve se há alguém vendo algo que ele acompanha. O `sozinho` é o do Vigia. */
-    private static boolean olhar(Context contexto, boolean sozinho) {
+    /** Olha uma vez, deixa o Olheiro olhando se há o que acompanhar e marca a próxima. O `sozinho` e o que ela devolve são os do Vigia. */
+    static JSONObject olhar(Context contexto, boolean sozinho) {
         // Antes de olhar: aconteça o que acontecer, há uma próxima vez.
         marcar(contexto, SOZINHO);
         JSONObject resposta = Vigia.olhar(contexto, sozinho);
-        if (resposta == null) return false;
-        int espera = resposta.optInt("espera");
-        if (espera > 0 && !Olheiro.acordar(contexto)) marcar(contexto, espera);
-        if (espera <= 0) marcar(contexto, resposta.optInt("dormir", SOZINHO));
-        return espera > 0;
+        if (vendo(resposta)) {
+            if (!Olheiro.olhando && !Olheiro.acordar(contexto)) marcar(contexto, resposta.optInt("espera"));
+        } else if (resposta != null) {
+            marcar(contexto, resposta.optInt("dormir", SOZINHO));
+        }
+        return resposta;
+    }
+
+    /** Se há alguém vendo algo que ele acompanha. */
+    private static boolean vendo(JSONObject resposta) {
+        return resposta != null && resposta.optInt("espera") > 0;
     }
 
     /** Esta versão acabou de entrar no lugar da antiga. */

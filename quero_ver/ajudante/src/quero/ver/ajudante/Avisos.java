@@ -23,6 +23,7 @@ final class Avisos {
     private static final String SAIU = "saiu";
     private static final String TROCOU = "trocou";
     private static final String VERSAO = "versao";
+    private static final String PARADO = "parado";
 
     private Avisos() {}
 
@@ -58,22 +59,29 @@ final class Avisos {
 
     /** Há uma versão nova, e a troca precisa da pessoa. Não toca: pode ser de madrugada. */
     static void saiuVersao(Context contexto) {
-        daVersao(contexto, SAIU, "Saiu uma versão nova do ajudante", "Toque para atualizar.");
+        doAjudante(contexto, VERSAO, SAIU, "Saiu uma versão nova do ajudante", "Toque para atualizar.");
     }
 
     /** O ajudante, que se fechou na frente da pessoa para se trocar, já pode ser aberto. */
     static void trocouDeVersao(Context contexto) {
-        daVersao(contexto, TROCOU, "Ajudante atualizado", "Toque para abrir de novo.");
+        doAjudante(contexto, VERSAO, TROCOU, "Ajudante atualizado", "Toque para abrir de novo.");
     }
 
-    /** O toque abre o próprio ajudante. */
-    private static void daVersao(Context contexto, String canal, String titulo, String texto) {
+    /** O celular não o deixou acordar. Também não toca. */
+    static void ficouParado(Context contexto) {
+        doAjudante(contexto, PARADO, PARADO, "O celular me deixou parado", "Nesse tempo, não olhei a TV. Toque para ver como resolver.");
+    }
+
+    /** O toque abre o próprio ajudante, que diz o resto. */
+    private static void doAjudante(Context contexto, String id, String canal, String titulo, String texto) {
         PendingIntent abrir = PendingIntent.getActivity(contexto, 0, new Intent(contexto, Tela.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
-        gerente(contexto).notify(VERSAO, SOLTO, montar(contexto, canal, VERSAO, dizeres(VERSAO, titulo, texto)).setContentIntent(abrir).setAutoCancel(true).build());
+        gerente(contexto).notify(id, SOLTO, montar(contexto, canal, id, dizeres(id, titulo, texto)).setContentIntent(abrir).setAutoCancel(true).build());
     }
 
-    static void tirarODaVersao(Context contexto) {
+    /** Com ele aberto, a tela já diz o que esses diziam. */
+    static void tirarOsDoAjudante(Context contexto) {
         tirar(contexto, VERSAO);
+        tirar(contexto, PARADO);
     }
 
     static void tirar(Context contexto, String id) {
@@ -93,6 +101,7 @@ final class Avisos {
         gerente(contexto).createNotificationChannel(new NotificationChannel(MARCOU, "O que foi marcado", NotificationManager.IMPORTANCE_DEFAULT));
         gerente(contexto).createNotificationChannel(new NotificationChannel(SAIU, "Versão nova do ajudante", NotificationManager.IMPORTANCE_LOW));
         gerente(contexto).createNotificationChannel(new NotificationChannel(TROCOU, "Ajudante atualizado", NotificationManager.IMPORTANCE_HIGH));
+        gerente(contexto).createNotificationChannel(new NotificationChannel(PARADO, "Quando o celular o deixa parado", NotificationManager.IMPORTANCE_LOW));
         String texto = aviso.optString("texto");
         Notification.Builder montado = new Notification.Builder(contexto, canal)
                 .setSmallIcon(R.drawable.aviso)

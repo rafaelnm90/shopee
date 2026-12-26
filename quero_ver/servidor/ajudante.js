@@ -36,6 +36,7 @@ const ESPERA_O_APP = 2 * UM_MINUTO;
 const VALIDADE_DO_CONVITE = 15 * UM_MINUTO;
 const MAIS_OLHADAS = 500;
 const MAIS_TVS = 20;
+const PARADOS_GUARDADOS = 20;
 
 /** De quanto em quanto tempo o ajudante olha a TV, em segundos: enquanto o app não conta o que é, enquanto a pessoa vê e, sozinho, no resto do dia. */
 const LOGO = 5;
@@ -206,18 +207,19 @@ function avisosDeQueParou({ t, partes, parte, marcada, duvida, visto }) {
 }
 
 /**
- * O ajudante olhou as TVs: {versao, celular, sessao, tvs, olhadas}, a versão dele, o nome do celular, a hora do Vou ver na TV que o
- * chamou (null quando ele acordou sozinho), as TVs que a pessoa quer que ele olhe agora, {tv, tipo, apelido}, e as olhadas na ordem,
- * com as que ficaram sem internet para mandar. Cada uma traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm
- * fora delas, e as que têm a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a
- * pessoa lhe deu é o `apelido`. As versões até a 4 não mandam as `tvs`, e valem as da última rodada.
+ * O ajudante olhou as TVs: {versao, celular, sessao, parado, tvs, olhadas}, a versão dele, o nome do celular, a hora do Vou ver na
+ * TV que o chamou (null quando ele acordou sozinho), a última vez em que o celular não o deixou acordar, {de, ate}, as TVs que a
+ * pessoa quer que ele olhe agora, {tv, tipo, apelido}, e as olhadas na ordem, com as que ficaram sem internet para mandar. Cada
+ * olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm fora delas, e as que têm a mesma hora são de uma
+ * rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a pessoa lhe deu é o `apelido`. As versões até a 4 não
+ * mandam as `tvs`, e valem as da última rodada.
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
  * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o endereço para abrir numa TV, se houver (`abrirNaTv`: {tv,
  * link}, com o lugar dela na última rodada), como está cada uma dessa rodada, para a tela dele (`tvs` e, para as versões até a 3,
  * `naTv`), e o que ler, da próxima vez, no aplicativo que não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
  */
-export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, tv, tipo, tvs: ligadas, olhadas: brutas }, agora = Date.now()) {
+export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, parado, tv, tipo, tvs: ligadas, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !(brutas.length || Array.isArray(ligadas)) || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
   const olhadas = brutas.map((o) => olhadaCerta({ tv, tipo, ...o }));
   const rodadas = [...Map.groupBy(olhadas, ({ em }) => em).values()];
@@ -228,11 +230,23 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
     .bind(quem, juntas((o) => o.apelido || o.tv), juntas((o) => o.tipo), inteiro(versao) ?? 0, agora, texto(celular, 60)).run();
   await lerAFundo(banco, brutas, olhadas);
   await anotarNoDiario(gaveta, brutas, olhadas);
+  await anotarParado(gaveta, parado);
   await largarATvDesligada(gaveta, quem, daVez, agora);
   const resposta = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : NADA;
   // Quem já está sendo acompanhado não precisa mostrar o nome de novo.
   const tvs = rodada.map((olhada) => comoATvEsta(olhada, !resposta.fixo));
   return { ...resposta, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
+}
+
+/**
+ * Guarda as vezes em que o celular não deixou o ajudante acordar, {de, ate}. Com as TVs desligadas ele não conta nada: é por aqui que
+ * se sabe se um silêncio dele era só isso.
+ */
+async function anotarParado(gaveta, parado) {
+  const vez = { de: inteiro(parado?.de), ate: inteiro(parado?.ate) };
+  if (!vez.de || !vez.ate) return;
+  const antes = (await lerJson(gaveta, "ajudante-parado")) || [];
+  if (!antes.some(({ ate }) => ate === vez.ate)) await gaveta.guardar("ajudante-parado", JSON.stringify([...antes, vez].slice(-PARADOS_GUARDADOS)));
 }
 
 /** A pessoa não quer mais que o ajudante `quem` olhe a TV em que ela via algo: aquela vez acabou. */

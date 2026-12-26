@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import java.io.File;
 import java.io.IOException;
@@ -48,7 +49,7 @@ final class Guardado {
 
     /** O Quero Ver desligou o ajudante, ou a pessoa. As TVs continuam guardadas, para quando ele for ligado de novo. */
     void desligar() {
-        gaveta.edit().remove("passe").remove("sessao").apply();
+        gaveta.edit().remove("passe").remove("sessao").remove("hora").apply();
     }
 
     boolean ligado() {
@@ -174,7 +175,41 @@ final class Guardado {
     }
 
     void jaAjustou() {
-        gaveta.edit().putBoolean("ajustado", true).apply();
+        gaveta.edit().putBoolean("ajustado", true).remove("parado").apply();
+    }
+
+    /** A hora marcada para ele acordar, no relógio do SystemClock.elapsedRealtime. Sem uma TV para olhar, tanto faz se ele acorda. */
+    void guardarHora(long em) {
+        SharedPreferences.Editor nova = gaveta.edit();
+        if (pronto()) nova.putLong("hora", em).putInt("ligadas", vezesQueLigou()).apply();
+        else nova.remove("hora").apply();
+    }
+
+    /** Há quantos milissegundos ele já devia ter acordado. Zero ou menos é que não há atraso. */
+    long atraso() {
+        if (!gaveta.contains("hora")) return 0;
+        // Aquele relógio recomeça quando o celular liga. Desligado, ele não acorda ninguém: aí, o atraso conta desde que ligou.
+        long devia = gaveta.getInt("ligadas", 0) == vezesQueLigou() ? gaveta.getLong("hora", 0) : 0;
+        return SystemClock.elapsedRealtime() - devia;
+    }
+
+    private int vezesQueLigou() {
+        return Settings.Global.getInt(contexto.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
+    }
+
+    /** O celular não o deixou acordar por todo esse atraso. */
+    void ficouParado() {
+        long agora = System.currentTimeMillis();
+        gaveta.edit().putString("parado", "{\"de\":" + (agora - atraso()) + ",\"ate\":" + agora + "}").apply();
+    }
+
+    /** A última vez em que isso aconteceu, {de, ate}, ou null se não houve nenhuma desde que a pessoa fez os ajustes. */
+    JSONObject parado() {
+        try {
+            return new JSONObject(gaveta.getString("parado", ""));
+        } catch (JSONException e) {
+            return null;
+        }
     }
 
     /** A hora do Vou ver na TV que ele está acompanhando, a mesma que o Quero Ver mandou ao servidor. Null é nenhuma. */

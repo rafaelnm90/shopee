@@ -4,7 +4,8 @@
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha, pôr também uma LG
  *   de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na tela de uma Fire TV de mentira,
  *   tirar as duas e desligar o ajudante;
- * - "versoes": trocar-se três vezes por uma versão nova, reiniciar e, no fim, abrir o aplicativo assinado, o da pasta pronto/.
+ * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
+ *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
  * Uso: TRECHO=tvs node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o
@@ -667,6 +668,30 @@ if (ligou && TRECHO === "versoes") {
       conferir("sem aviso nenhum", !avisos().some((a) => /[Aa]judante/.test(a)), avisos().join(" | "));
     });
   }
+
+  // É o que alguns celulares fazem com o aplicativo que não conhecem.
+  await parte("fechado à força pelo celular, ele volta a acordar quando é aberto, e conta quanto tempo ficou parado", async () => {
+    const marcada = () => new RegExp(`Alarm\\{[^}]* ${AJUDANTE.replaceAll(".", "\\.")}\\}`).test(celular.shell("dumpsys alarm"));
+    conferir("a hora de acordar está marcada", marcada());
+    celular.shell(`input keyevent HOME; am force-stop ${AJUDANTE}`);
+    conferir("fechado à força, não está mais", !marcada());
+    await abrirOAjudante();
+    await ate("aberto, está de novo", marcada, 15);
+    conferir("uns minutos parado não são motivo de aviso", !/deixou parado/.test(celular.escrito()), celular.escrito());
+
+    // Esperar uma noite não dá: a hora em que ele devia ter acordado passa a ser de três horas antes de o celular ligar.
+    celular.shell(`input keyevent HOME; am force-stop ${AJUDANTE}; run-as ${AJUDANTE} sed -i 's/name="hora" value="[0-9]*"/name="hora" value="-10800000"/' shared_prefs/ajudante.xml`);
+    celular.shell(`nohup su 0 am broadcast --include-stopped-packages -a ${AJUDANTE}.HORA -n ${AJUDANTE}/.Despertar > /dev/null 2>&1 &`);
+    await ate("avisou", temAviso(/^O celular me deixou parado: /), 60);
+    await celular.tocarEm(await abrirAGaveta(/^O celular me deixou parado$/));
+    dizer("na tela:", (await celular.achar(/^O celular me deixou parado por [34] horas, até hoje às \d+h\d\d\. Nesse tempo, não olhei a TV\.$/)).texto);
+    celular.foto("parado pelo celular");
+    conferir("o aviso saiu", !avisos().some((a) => /deixou parado/.test(a)));
+    celular.shell("input swipe 500 1800 500 300");
+    await celular.tocar(/^Já ajustei$/);
+    await esperar(1000);
+    conferir("com os ajustes feitos, não diz mais nada", !/deixou parado/.test(celular.escrito()), celular.escrito());
+  });
 
   await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
     const { noticia } = await ajudante();

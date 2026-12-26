@@ -2,6 +2,7 @@ package quero.ver.ajudante;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -12,6 +13,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.format.DateUtils;
 import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
 import android.view.View;
@@ -26,7 +28,9 @@ import android.widget.Switch;
 import android.widget.TextView;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -113,7 +117,7 @@ public final class Tela extends Activity {
     @Override protected void onStart() {
         super.onStart();
         naFrente = this;
-        Avisos.tirarODaVersao(this);
+        Avisos.tirarOsDoAjudante(this);
     }
 
     @Override protected void onResume() {
@@ -417,6 +421,8 @@ public final class Tela extends Activity {
             return;
         }
         List<JSONObject> tvs = guardado.tvs();
+        // O celular que o fechou à força apagou a hora marcada. É aqui que ela volta e que ele descobre quanto tempo ficou parado.
+        Despertar.marcar(this, Despertar.SOZINHO);
         if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
         else limpar("Não estou olhando nenhuma TV", "Ligue a chave de uma delas para eu voltar a marcar sozinho o que você vê.");
         List<TextView> cartoes = new ArrayList<>();
@@ -439,14 +445,7 @@ public final class Tela extends Activity {
             texto("Falta permitir " + (semAvisos() ? semBateria() ? "as notificações e a bateria" : "as notificações" : "a bateria") + ": sem isso, posso parar no meio do filme.");
             leve("Permitir", semAvisos() && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ? this::informacoes : this::pedirPermissoes);
         }
-        if (Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches("xiaomi|redmi|poco") && !guardado.ajustado()) {
-            texto("Os celulares " + Build.BRAND + " fecham os aplicativos que não conhecem. Nas informações do ajudante, ligue o Início automático e, em Economia de bateria, escolha Sem restrições.");
-            leve("Abrir as informações do ajudante", this::informacoes);
-            leve("Já ajustei", () -> {
-                guardado.jaAjustou();
-                deNovo();
-            });
-        }
+        pedirAjustes();
         botao("Voltar ao Quero Ver", () -> {
             if (!chamada || !moveTaskToBack(true)) abrir(guardado.casa());
         });
@@ -456,6 +455,42 @@ public final class Tela extends Activity {
         // Na volta das configurações do celular ou do Quero Ver, o que ela diz pode ter mudado.
         aoVoltar = this::continuar;
         naDeSempre = true;
+    }
+
+    /** O que a pessoa precisa mudar no celular para ele não ser fechado: na marca que faz isso com todos ou depois de ter ficado parado. */
+    private void pedirAjustes() {
+        boolean xiaomi = Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches("xiaomi|redmi|poco");
+        JSONObject parado = guardado.parado();
+        if (parado == null && (!xiaomi || guardado.ajustado())) return;
+        texto(parado == null ? "Os celulares " + Build.BRAND + " fecham os aplicativos que não conhecem."
+                : "O celular me deixou parado por " + horas(parado.optLong("ate") - parado.optLong("de")) + ", até " + quando(parado.optLong("ate")) + ". Nesse tempo, não olhei a TV.");
+        String bateria = "informações do ajudante, na parte da bateria, escolha Sem restrições.";
+        texto(xiaomi ? "São dois ajustes: no Início automático, ligue a chave do ajudante; e, nas " + bateria : "Para não acontecer de novo, nas " + bateria);
+        if (xiaomi) leve("Abrir o Início automático", this::inicioAutomatico);
+        leve("Abrir as informações do ajudante", this::informacoes);
+        leve("Já ajustei", () -> {
+            guardado.jaAjustou();
+            deNovo();
+        });
+    }
+
+    private static String horas(long tempo) {
+        long horas = Math.round(tempo / 3_600_000.0);
+        return horas == 1 ? "1 hora" : horas + " horas";
+    }
+
+    private static String quando(long em) {
+        return new SimpleDateFormat(DateUtils.isToday(em) ? "'hoje às' H'h'mm" : "d/M 'às' H'h'mm", Locale.ROOT).format(new Date(em));
+    }
+
+    /** A lista da Xiaomi com a chave de cada aplicativo. No celular que não a tiver nesse lugar, as informações do ajudante levam a ela. */
+    private void inicioAutomatico() {
+        try {
+            nasConfiguracoes = true;
+            startActivity(new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            informacoes();
+        }
     }
 
     /** Pergunta ao Quero Ver se há uma versão nova. Quem já foi fazer outra coisa a encontra ao voltar à tela de sempre. */
@@ -546,7 +581,7 @@ public final class Tela extends Activity {
     /** Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. Sem nenhuma para olhar, o servidor só fica sabendo disso. */
     private void contarAsTvs(int desta, List<TextView> cartoes) {
         trabalhar(() -> {
-            JSONObject resposta = Vigia.olhar(this, false);
+            JSONObject resposta = Despertar.olhar(this, false);
             naTela(desta, () -> {
                 if (!guardado.ligado()) {
                     continuar();
@@ -554,7 +589,6 @@ public final class Tela extends Activity {
                 }
                 JSONArray tvs = resposta == null ? null : resposta.optJSONArray("tvs");
                 for (int i = 0; i < cartoes.size(); i++) cartoes.get(i).setText(tvs == null ? "Sem internet para falar com o Quero Ver." : tvs.optString(i));
-                if (resposta != null && resposta.optInt("espera") > 0 && !Olheiro.olhando) Olheiro.acordar(this);
                 if (!cartoes.isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
             });
         }, falhou -> {});

@@ -143,7 +143,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026: "Em todos os celulares dentro do app ajudante vai ficar mostrando xiaomi? Ou app reconhece o Cel sozinho?" e "Eu
   gostaria de renomear as [TVs] q vão ficar ligado ou não, pq ele vai ficar procurando ou não?" Por isso, na tela do ajudante, cada TV
   tem o nome que ele quiser e uma chave. A que está com a chave desligada ele não procura nem olha, e, se era nela que ele via algo,
-  para de contar. O aviso dos celulares da Xiaomi só aparece nos dela, e some quando ele diz que já fez o ajuste.
+  para de contar. O aviso dos celulares da Xiaomi só aparece nos dela, e some quando ele diz que já fez os ajustes.
 - 26/12/2026: "Poderia colocar para que o aplicativo tivesse um autoreconhecimento de atualização e ele mesmo atualiza
   automaticamente [quando] eu abro ele? Como se fosse um aplicativo abrindo pela Playstore". O Quero Ver já se troca pela versão
   nova quando é aberto. O ajudante também, da versão 5 em diante, e, com a tela fechada, procura uma de 6 em 6 horas, mas nunca
@@ -160,6 +160,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   ele dizer que vai ver algo neles. O filme e a série, na Fire TV, o ajudante lê: pelo som, se o aplicativo toca ou está em pausa;
   e, com os controles do vídeo na tela, o nome, o episódio e o ponto. O nome some com eles: dali em diante, vale o tempo em que o
   aplicativo toca. Um cartaz do catálogo ou um horário da grade dos canais não valem.
+- 26/12/2026: "para ele pegar o filme ou a série de forma automática, o aplicativo do ajudante [tem que] estar aberto?" Não: fechado,
+  ele acorda sozinho de 15 em 15 minutos, com alguma demora quando o celular está quieto. Mas há celulares, como os da Xiaomi, que
+  fecham à força o aplicativo que não conhecem e apagam a hora marcada. Aberto de novo, ele a marca outra vez, e, se ficou parado
+  por mais de 45 minutos além dela, diz por quanto tempo e que ajuste falta no celular. Com o celular desligado, não conta.
 - 26/12/2026, com o print do sorteio no Dragon Ball Super: Beerus: "em anime tem muito isso, temos séries na qual tem uma série
   segunda que seria continuação da outra [...] e além [também] filmes, que são continuações das séries, teria como colocar isso?
   Se tiver filmes e séries colocar a ordem correta?" e, com o Duna, "sempre [que] tiver filme, série, desenho misturado de uma
