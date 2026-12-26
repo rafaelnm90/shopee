@@ -201,7 +201,7 @@ def test_fim_da_pausa_no_meio_do_dia_volta_no_mesmo_dia(bm, telegram, monkeypatc
 @pytest.fixture
 def grupo(bm, monkeypatch):
     """O que o bot manda (chat, texto) e apaga; a IA responde "volta" na mensagem de volta e "aviso" no resto."""
-    estado = SimpleNamespace(mandados=[], apagados=[])
+    estado = SimpleNamespace(mandados=[], apagados=[], gerar_de_verdade=bm.gerar_mensagem_gemini)
 
     async def send_message(chat_id, texto, **k):
         estado.mandados.append((chat_id, texto))
@@ -297,6 +297,25 @@ def test_pausa_automatica_nao_religa_o_que_o_rafael_pausou(bm, grupo, relogio):
     _suspensa_ate(bm, None)
     _minuto(bm)
     assert _pausados(bm) == (False, True)
+
+
+@pytest.mark.parametrize("da_ia, avisado, na_volta", [
+    ("🚨 **POSTS PAUSADOS!** Validando um lote de vídeos. 🚀\n`Voltamos` dia 27/12! #shopee",
+     "🚨 POSTS PAUSADOS! Validando um lote de vídeos. 🚀\nVoltamos dia 27/12! #shopee", None),
+    (None, "⏸️ Postagens pausadas por uns dias. Voltamos em 27/12!", "▶️ Voltamos! Os vídeos já estão saindo de novo por aqui.")])
+def test_aviso_da_pausa_sem_a_marcacao_da_ia_e_sem_material_novo(bm, grupo, relogio, monkeypatch, da_ia, avisado, na_volta):
+    # 26/12/2026: o aviso da pausa foi ao canal com os asteriscos à vista. E, sem a IA, ele diria "Novos materiais disponíveis!".
+    relogio("15:00")
+
+    async def ia(_prompt):
+        return da_ia
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm, "gerar_mensagem_gemini", grupo.gerar_de_verdade)
+    rodar(bm.ligar_pausa_programada("27/12/2026 13:35", True, True))
+    rodar(bm.verificar_pausa_diaria())
+    assert [texto for chat, texto in grupo.mandados if chat == bm.GRUPO_ID] == [avisado, avisado]
+    rodar(bm.encerrar_pausa_programada("agora"))
+    assert grupo.mandados[-1][1] == (na_volta or avisado)
 
 
 def test_suspensao_que_ja_acabou_nao_pausa_de_novo(bm, grupo, relogio):

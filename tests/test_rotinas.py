@@ -810,3 +810,12 @@ def test_toda_rotina_com_o_link_na_mensagem_de_baixo_passa_pela_regra(bm):
     todas = rotinas.ROTINAS_PRINCIPAIS + rotinas.ROTINAS_VIRAIS + rotinas.ROTINAS_PUBLICO
     sem_a_regra = {tipo for tipo in todas if not tipo.startswith(bm.ROTINAS_COM_O_LINK_EMBAIXO)}
     assert sem_a_regra == {"bom_dia", "incentivo", "boa_noite", "isca_cupons", "isca_cupons_viral", "isca_cupons_publico"}
+
+
+def test_texto_da_ia_sem_a_marcacao_a_vista():
+    import textos_dos_canais
+    limpo = textos_dos_canais.sem_marcacao
+    assert limpo("🚨 **POSTS PAUSADOS!** Voltamos *logo* 🚀 com __tudo__ e `novidade`") == "🚨 POSTS PAUSADOS! Voltamos logo 🚀 com tudo e novidade"
+    assert limpo("# Bom dia\n#shopee #achados") == "Bom dia\n#shopee #achados"
+    # O asterisco que é do texto fica: a conta, a nota de rodapé.
+    assert limpo("2 * 3 = 6 e 5* de nota") == "2 * 3 = 6 e 5* de nota" and limpo(None) == ""

@@ -25,6 +25,16 @@ PROMESSA = re.compile(
 ELOGIO_FALSO = re.compile(r"\bpremium\b|\ba dedo\b|\bparceir\w+ vip\b|\bcanal vip\b", re.IGNORECASE)
 
 
+def sem_marcacao(texto):
+    """
+    O texto sem a marcação que a IA às vezes escreve (**negrito**, *itálico*, __sublinhado__, `código` e o # de título): o canal a mostraria
+    crua, como no aviso da pausa de 26/12/2026 ("**POSTS PAUSADOS!**"). A hashtag fica.
+    """
+    texto = re.sub(r"\*\*|__|`", "", texto or "")
+    texto = re.sub(r"(?<![\w*])\*(\S(?:[^*\n]*\S)?)\*(?![\w*])", r"\1", texto)
+    return re.sub(r"(?m)^#{1,4}[ \t]+", "", texto).strip()
+
+
 def erra(texto):
     """O texto de um convite promete o que não é garantido, elogia o que não é ou manda procurar o link noutro lugar?"""
     return LINK_NOUTRO_LUGAR.search(texto) or PROMESSA.search(texto) or ELOGIO_FALSO.search(texto)

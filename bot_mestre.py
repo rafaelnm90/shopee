@@ -1563,7 +1563,7 @@ async def verificar_pausa_diaria():
         f"Seja direto, não peça desculpas e evite longas explicações. "
         f"Use emojis e entregue APENAS o texto da mensagem final."
     )
-    texto = await gerar_mensagem_gemini(prompt)
+    texto = await _texto_da_pausa(prompt, PAUSA_SEM_A_IA.format(data=data_curta))
     
     msg_enviada = await bot.send_message(GRUPO_ID, texto)
     dados_pausa["id_aviso_imediato"] = msg_enviada.message_id
@@ -1603,6 +1603,9 @@ def _reativar_servicos(servicos):
         logger.info("✅ Mensagens de rotina reativadas.")
 
 
+# O aviso da pausa e o da volta quando a IA não responde.
+PAUSA_SEM_A_IA = "⏸️ Postagens pausadas por uns dias. Voltamos em {data}!"
+VOLTA_SEM_A_IA = "▶️ Voltamos! Os vídeos já estão saindo de novo por aqui."
 # O motivo do aviso da pausa, sorteado; o aviso das 9h repete o mesmo.
 MOTIVOS_DA_PAUSA = [
     "manutenção preventiva nos servidores para garantir estabilidade",
@@ -1631,7 +1634,7 @@ async def ligar_pausa_programada(data_retorno_str, spam, rotina, extras=None):
         f"Seja direto, não peça desculpas longas e não dê explicações chatas. "
         f"Use emojis e entregue APENAS o texto da mensagem final."
     )
-    texto_aviso = await gerar_mensagem_gemini(prompt)
+    texto_aviso = await _texto_da_pausa(prompt, PAUSA_SEM_A_IA.format(data=data_curta))
     msg_imediata = await bot.send_message(GRUPO_ID, texto_aviso)
     salvar_pausa_programada({
         "ativa": True,
@@ -1663,7 +1666,7 @@ async def encerrar_pausa_programada(quando="hoje"):
         f"vídeos com ofertas voltarão a ser postados normalmente a partir de {quando}. "
         "REGRA ABSOLUTA: Seja direto (máximo 150 caracteres), use emojis animados e entregue APENAS o texto pronto."
     )
-    texto_retorno = await gerar_mensagem_gemini(prompt_retorno)
+    texto_retorno = await _texto_da_pausa(prompt_retorno, VOLTA_SEM_A_IA)
     msg_retorno = await bot.send_message(GRUPO_ID, texto_retorno)
     registrar_lixeira(msg_retorno.message_id, GRUPO_ID)
     logger.info("✅ Mensagem de retorno postada no grupo e enviada para a lixeira.")
@@ -1863,12 +1866,19 @@ async def verificar_retorno_pausa_minuto():
         logger.info("⏰ Data e hora de retorno atingidas! Reativando serviços pausados...")
         await encerrar_pausa_programada("hoje")
 
+FRASE_SEM_A_IA = "🚀 Novos materiais disponíveis! Bora postar e converter!"
+
+
 async def gerar_mensagem_gemini(prompt):
-    """Texto da IA para as mensagens do grupo; se a IA falhar, uma frase padrão."""
-    texto = await gerar_texto_gemini(prompt)
-    if texto:
-        return texto
-    return "🚀 Novos materiais disponíveis! Bora postar e converter!"
+    """Texto da IA para as mensagens do grupo, sem a marcação dela (sem_marcacao); se a IA falhar, uma frase padrão."""
+    return textos_dos_canais.sem_marcacao(await gerar_texto_gemini(prompt)) or FRASE_SEM_A_IA
+
+
+async def _texto_da_pausa(prompt, reserva):
+    """O texto da IA para o aviso da pausa e o da volta; sem ela, a reserva: a frase padrão diria que há material novo no meio da pausa."""
+    texto = await gerar_mensagem_gemini(prompt)
+    return reserva if texto == FRASE_SEM_A_IA else texto
+
 
 # O convite de uma rotina (outro canal, o grupo, o prompt): o link vai na mensagem de baixo, e quem fala é o bot. Sem esta
 # regra, a IA escrevia "pede o link nos comentários" e "economizei demais" (visto no Grupo Público em 22/12/2026).

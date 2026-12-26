@@ -438,6 +438,12 @@ def faxina(agora=None):
     return len(velhos)
 
 
+def tirar(pasta):
+    """Tira um caso que acabou não sendo falha, pela pasta que o guardar devolveu (o recurso que entrou sem a confirmação do app)."""
+    if pasta and os.path.dirname(os.path.abspath(pasta)) == os.path.abspath(PASTA):
+        shutil.rmtree(pasta, ignore_errors=True)
+
+
 def pacote():
     """Os casos num zip, em bytes."""
     memoria = io.BytesIO()

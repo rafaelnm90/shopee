@@ -49,7 +49,8 @@ sabe do app, o que falta mapear e como o robô trabalha. As decisões ficam no
   "Postado em: HH:MM:SS AAAA-MM-DD.", a explicação da Shopee e **Apelar aqui.** (abre o
   **Recurso**: no alto, o link "Diretrizes da Comunidade da Shopee Vídeo" (nunca tocado);
   "Razão para apelar *", o contador 0/200, o campo ("Deixe-nos saber seu motivo...") e
-  **Enviar**, que sobe acima do teclado; depois do Enviar, a tela **Apelo em Progresso**, e
+  **Enviar**, que sobe acima do teclado; depois do Enviar, a tela **Apelo em Progresso** (em
+  26/12, o app ficou na tela do texto, com o recurso já mandado: quem confirma é a lista), e
   um voltar leva à lista, com o status "Em andamento". Vídeo do Rafael de 30/11/2026: desde
   então o robô recorre sozinho por ali, `tentar_o_recurso`). A punição com o recurso
   recusado abre a **Apelação inválida** (o título, "Postado em: AAAA-MM-DD HH:MM:SS", o "Link

@@ -549,6 +549,28 @@ def test_o_que_a_ia_disse_ser_de_outro_produto_chega_ao_claude_para_conferir(bas
     assert [video["passos"]["confere"] for video in np.na_lista(np.NOS_GRUPOS)] == [False] and not np.pedido()["caso"]
 
 
+def test_com_os_pontos_da_suspensao_a_duvida_da_ia_decide(base, monkeypatch):
+    # 26/12/2026: com 8 pontos, o Claude trouxe de volta o tênis em que a IA viu a língua diferente da do anúncio. A Shopee o puniu 1 minuto
+    # depois do post, e a conta ficou 7 dias sem postar.
+    for item in ("11", "22", "44"):
+        asv.registrar(_do_clone(item), "enviado", agora=AGORA - timedelta(days=15), item=item)
+    np.pedir(tela.os_mandados(AGORA), segurar=True, agora=AGORA)
+    chaves = {video["item"]: video for video in np.na_lista()}
+    np.mudar(chaves["11"]["id_unico"], estado=np.FORA, porque=asv.OUTRO_PRODUTO, passos=dict(chaves["11"]["passos"], a_ia_viu="a seta"))
+    # O 22 já tinha voltado pelo Claude; o 44, a IA conferiu sozinha, depois de recusar uma vez.
+    np.mudar(chaves["22"]["id_unico"], estado=np.BAIXADO, passos=dict(chaves["22"]["passos"], a_ia_viu="a seta", confere=True))
+    np.mudar(chaves["44"]["id_unico"], estado=np.BAIXADO, passos=dict(chaves["44"]["passos"], a_ia_viu="a cor", confere=False))
+    monkeypatch.setattr(tela.apelacoes, "pontos_de_agora", lambda *_a, **_k: tela.apelacoes.PONTOS_DA_SUSPENSAO)
+    todos = [chaves[item]["chave"] for item in ("11", "22", "44")]
+    assert tela.do_claude({"e_o_mesmo": todos, "mandar": todos}) == (1, 0, 0)
+    assert [video["item"] for video in np.na_lista(np.LIBERADO)] == ["44"]
+    assert {video["item"]: video["porque"] for video in np.na_lista(np.FORA)} == {"11": asv.OUTRO_PRODUTO, "22": asv.OUTRO_PRODUTO}
+    # Com os pontos zerados, o Claude pode trazê-los de novo.
+    monkeypatch.setattr(tela.apelacoes, "pontos_de_agora", lambda *_a, **_k: 0)
+    tela.do_claude({"e_o_mesmo": todos})
+    assert sorted(video["item"] for video in np.na_lista(np.NOS_GRUPOS)) == ["11", "22"]
+
+
 def test_o_mandado_de_agora_em_diante_volta_sem_a_conversa(base, monkeypatch):
     # O banco guarda o arquivo do Telegram e os textos: nada é baixado, e a conta não precisa achar a mensagem.
     html, botoes = _passos("viral:clone_1", "11")

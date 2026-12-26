@@ -411,6 +411,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
 69. **A leitura longa guarda o que já leu** (a mesma, 55 módulos). A falha no 28º jogou fora 20 minutos do celular, e nove cursos ficariam
     esperando por ela. **Regra:** tarefa de mais de uns 10 minutos anota cada pedaço pronto e segue de onde parou; e a lista que falhou
     espera a vez dela sem segurar os cursos seguintes.
+70. **O recurso que entrou e o robô disse que não** (26/12, 15h11, Motorola). O Enviar mandou o recurso, mas o app mostrou só um aviso rápido
+    e ficou na tela do texto, sem o "Apelo em Progresso". O robô pediu ao Rafael para recorrer à mão, e o print dele já dizia "Em andamento".
+    **Regra:** depois de um toque que manda algo, a falta da tela esperada não é falha: antes de dizer que não foi, ler onde o resultado fica
+    guardado (a lista, o Perfil, o pedido), e só então avisar. E o aviso que some em 3 segundos só a foto vê: o caso guarda as de logo
+    depois do toque.
 
 ## O que deu certo e vale repetir
 
