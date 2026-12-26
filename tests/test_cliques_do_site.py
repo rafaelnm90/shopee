@@ -219,12 +219,15 @@ def test_o_relatorio_poe_os_cliques_ao_lado_dos_pedidos():
     assert "Nenhuma leitura ainda" in cliques.texto({}, AGORA)
     _ler(Celular())
     video = {"data": "2026-12-27", "status": "PENDING", "etiqueta": "", "itens": [{"tipo": vendas.ORIGEM_DO_VIDEO}]}
-    pedidos = {"1": video, "2": dict(video, status="CANCELLED"), "3": dict(video, data="2026-12-01"),
+    pedidos = {"1": dict(video, comissao_total=0.6), "2": dict(video, status="CANCELLED", comissao_total=9),
+               "3": dict(video, data="2026-12-01"),
                "4": {"data": "2026-12-26", "status": "COMPLETED", "etiqueta": "viral", "itens": [{"tipo": "Social Medias"}]},
                "5": {"data": "2026-12-26", "status": "COMPLETED", "etiqueta": "busca", "itens": []}}
     texto = cliques.texto(pedidos, AGORA)
-    assert "| Shopee Vídeo | 3 | 0 | 1 | 33,3 |" in texto
-    assert "| Viral (Espião) | 1 | 0 | 1 | 100,0 |" in texto and "| Isca de cupons do Viral | 1 | 0 | 0 | 0,0 |" in texto
+    # Quanto rende cada clique (a aula 79 do curso 26): 60 centavos em 3 cliques. O cancelado não conta.
+    assert "| Shopee Vídeo | 3 | 0 | 1 | 33,3 | R$ 0,200 |" in texto
+    assert "| Viral (Espião) | 1 | 0 | 1 | 100,0 | R$ 0,000 |" in texto
+    assert "| Isca de cupons do Viral | 1 | 0 | 0 | 0,0 | R$ 0,000 |" in texto
     assert "De 21/12 a 27/12" in texto and "de um lugar sem clique: 1" in texto
     assert "| 21h | 3 | 100% | 0 | 0% |" in texto and "| 27/12 | 2 | 1 |" in texto
     assert "Shopee Vídeo | 3" in vendas._parte_dos_cliques(pedidos, AGORA)
@@ -385,7 +388,8 @@ def test_o_relatorio_diz_semana_a_semana_os_cliques_e_os_pedidos():
     video = {"data": "2026-12-27", "status": "PENDING", "etiqueta": "", "itens": [{"tipo": vendas.ORIGEM_DO_VIDEO}]}
     canal = {"data": "2026-12-26", "status": "COMPLETED", "etiqueta": "viral", "itens": []}
     # A de 25/12 fica de fora (nenhum clique lido nesse dia), como a cancelada e a que não é de vídeo nem de link com etiqueta.
-    pedidos = {"1": video, "2": dict(video, data="2026-12-25"), "3": dict(video, status="CANCELLED"), "4": canal,
+    pedidos = {"1": video, "2": dict(video, data="2026-12-25"), "3": dict(video, status="CANCELLED"), "4": dict(canal, comissao_total=0.13),
                "5": dict(canal, etiqueta="")}
     # Lidos os dias 21, 26 e 27, da semana de 21/12: 3 cliques na Shopee Vídeo e 2 nos canais.
-    assert "| 21/12 | 3 | 3 | 1 | 33,3 | 2 | 1 | 50,0 |" in cliques.texto(pedidos, AGORA)
+    assert "| 21/12 | 3 | 3 | 1 | 33,3 | R$ 0,000 | 2 | 1 | 50,0 | R$ 0,065 |" in cliques.texto(pedidos, AGORA)
+    assert cliques._por_clique(3, 0) == "-"
