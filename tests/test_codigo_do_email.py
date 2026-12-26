@@ -31,13 +31,15 @@ PESQUISAR = (f'<node package="{ce.PACOTE_DO_GMAIL}" class="android.widget.TextVi
 class Celular:
     """O celular com o Gmail: as notificações, as telas (a caixa de entrada, a busca e o e-mail aberto) e o que foi tocado."""
 
-    def __init__(self, avisos="", caixa="", aberto="", achados=""):
-        self.avisos, self.caixa, self.aberto, self.achados = avisos, caixa, aberto, achados
+    def __init__(self, avisos="", caixa="", aberto="", achados="", sincroniza=""):
+        self.avisos, self.caixa, self.aberto, self.achados, self.sincroniza = avisos, caixa, aberto, achados, sincroniza
         self.na_frente, self.toques, self.teclas, self.comandos, self.puxadas = "site", [], [], [], 0
 
     def shell(self, partes):
         self.comandos.append(partes)
-        return N(output=self.avisos)
+        if "android.intent.action.SEARCH" in partes:
+            self.na_frente = "achados"
+        return N(output=self.sincroniza if partes == ["dumpsys", "content"] else self.avisos)
 
     def app_start(self, pacote, stop=False):
         self.na_frente = "caixa" if pacote == ce.PACOTE_DO_GMAIL and stop else "site"
@@ -98,18 +100,31 @@ def test_o_email_que_foi_para_outra_aba_sai_da_busca():
     assert _ler(celular) == ("402913", ce.PELO_APLICATIVO)
     assert celular.toques == [(480, 200), (540, 810)] and celular.teclas == ["enter", "back"]
     assert ["input", "text", ce.BUSCA] in celular.comandos and "in:anywhere" in ce.BUSCA
+    # O campo sem o texto, achado pelo nome dele no aplicativo; e, sem campo nenhum na tela (o Motorola, 25/12/2026, às 19h58), o pedido
+    # de busca do Android.
+    for campo, toques in ((PESQUISAR.replace('text="Pesquisar no e-mail"', 'resource-id="com.google.android.gm:id/open_search_bar"'), 2), ("", 1)):
+        celular = Celular(caixa=campo + _linha("Banco, Fatura, 16:33"), achados=_linha("Escola, Seu código é 402913, 16:32", 700))
+        assert _ler(celular) == ("402913", ce.PELO_APLICATIVO) and len(celular.toques) == toques - 1
+    assert celular.comandos[-1] == ce.BUSCA_PELO_ANDROID and celular.comandos[-1][-1] == "in:anywhere codigo newer_than:1d"
 
 
 def test_sem_o_email_diz_por_que_so_em_contagens():
     conta = (f'<node package="{ce.PACOTE_DO_GMAIL}" content-desc="Fez login como Fulano outro@exemplo.com Conta e configurações." '
              'bounds="[900,150][1040,250]" />')
     celular = Celular(caixa=PESQUISAR + conta + _linha("Escola, Código de autenticação, 14:05")
-                      + _linha("Escola, Código, 24 de dez.", 900) + _linha("Banco, Fatura, 16:33", 1200), achados=PESQUISAR)
+                      + _linha("Escola, Código, 24 de dez.", 900) + _linha("Banco, Fatura, 16:33", 1200), achados=PESQUISAR,
+                      sincroniza="Data connected: true\nAuto sync: u0=false, \nMemory low: false")
     codigo, porque = ce.ler(celular, AGORA - timedelta(minutes=1), pausa=lambda s: None, agora=lambda: AGORA, login="aluno@exemplo.com")
     assert codigo == "" and celular.puxadas and celular.toques == [(480, 200)]
     conta_certa = "a conta do Gmail é a do login:"
-    assert porque == (f"{ce.SEM_O_EMAIL} (3 linha(s) lida(s), 1 de depois do login, 2 com a palavra código; {conta_certa} não; "
-                      f"na busca, 0 linha(s) lida(s), 0 de depois do login, 0 com a palavra código; {conta_certa} não deu para ver)")
+    assert porque == (f"{ce.SEM_O_EMAIL} (3 linha(s) lida(s), a mais nova há 0 min, 1 de depois do login, 2 com a palavra código; "
+                      f"{conta_certa} não; na busca, 0 linha(s) lida(s), 0 de depois do login, 0 com a palavra código; {conta_certa} "
+                      "não deu para ver; o celular sincroniza sozinho: não)")
+    # A caixa parada no tempo se vê pela linha mais nova, sem dizer qual é.
+    for linhas, dito in ((_linha("Escola, 14:05"), "há 2 h"), (_linha("Escola, 15:40"), "há 53 min"), (_linha("Escola, 24 de dez."), "de outro dia")):
+        assert f"a mais nova {dito}," in ce._o_que_se_viu(f"<hierarchy>{linhas}</hierarchy>", AGORA, AGORA, "")
+    assert ce._sincroniza_sozinho(Celular()) == "não deu para ver"
+    assert ce._sincroniza_sozinho(Celular(sincroniza="Auto sync: u0=true, ")) == "sim"
     assert ce._a_conta(f"<hierarchy>{conta}</hierarchy>", "OUTRO@exemplo.com") == "sim"
     assert _ler(Celular()) == ("", ce.GMAIL_NAO_ABRIU)
 
@@ -131,9 +146,9 @@ def test_o_email_do_codigo_que_abre_sem_o_numero():
 class LoginComOsDoisFatores:
     """O login do curso guardado 2, como na tela do Motorola de 25/12/2026, às 16h33: a senha e, depois dela, o código."""
 
-    def __init__(self, certo="402913", so_pelo_botao=False):
+    def __init__(self, certo="402913", so_pelo_botao=False, de_novo=False):
         self.tela, self.foco, self.teclado, self.certo, self.so_pelo_botao = "senha", None, False, certo, so_pelo_botao
-        self.escritos, self.toques, self.teclas = [], [], []
+        self.escritos, self.toques, self.teclas, self.de_novo = [], [], [], de_novo
 
     def dump_hierarchy(self):
         campos = {"senha": '<node class="android.widget.EditText" hint="E-mail" focused="%s" bounds="[70,700][1010,800]" />'
@@ -145,7 +160,9 @@ class LoginComOsDoisFatores:
                             '<node class="android.widget.EditText" focused="%s" bounds="[105,687][777,797]" />'
                             % str(self.foco == "codigo").lower()
                             + ('' if self.teclado else '<node class="android.widget.Button" text="Verificar" clickable="true" '
-                                                       'bounds="[105,815][330,918]" />')}
+                                                       'bounds="[105,815][330,918]" />')
+                            + ('<node class="android.widget.Button" text="Clique aqui para receber novamente" clickable="true" '
+                               'bounds="[105,1009][693,1070]" />' if self.de_novo else "")}
         teclado = '<node package="com.google.android.inputmethod.latin" class="q" bounds="[0,1700][1080,2394]" />' if self.teclado else ""
         return f"<hierarchy>{campos.get(self.tela, '')}{teclado}</hierarchy>"
 
@@ -155,7 +172,7 @@ class LoginComOsDoisFatores:
             self.foco = "email" if y < 850 else "senha"
         elif self.tela == "codigo" and y < 800:
             self.foco, self.teclado = "codigo", True
-        elif self.tela == "codigo" and not self.teclado:
+        elif self.tela == "codigo" and not self.teclado and y < 1000:
             self._conferir()
 
     def escrever(self, texto):
@@ -213,6 +230,19 @@ def test_sem_o_codigo_ou_com_ele_recusado_o_login_para_e_diz_por_que(entrar):
     assert entrar.no(LoginComOsDoisFatores()) == (False, "o código do e-mail não passou")
     # O código nunca vai ao registro.
     assert consultar("SELECT COUNT(*) FROM registro_processos WHERE detalhe LIKE '%999999%'") == (0,)
+
+
+def test_o_codigo_que_nao_chega_e_pedido_de_novo_uma_vez(entrar, monkeypatch):
+    # 25/12/2026, 19h58: o site disse que mandou, e nada chegou no Gmail do Motorola. A tela dele tem o "receber novamente".
+    respostas = [("", "nada chegou"), ("402913", ce.PELO_APLICATIVO)]
+    monkeypatch.setattr(ce, "ler", lambda _d, desde, _pausa, login: respostas.pop(0))
+    celular = LoginComOsDoisFatores(de_novo=True)
+    assert entrar.no(celular) == (True, "login feito, com o código do e-mail") and (399, 1039) in celular.toques
+    assert consultar("SELECT detalhe FROM registro_processos ORDER BY rowid DESC") == (f"{ce.PELO_APLICATIVO}, no 2º envio",)
+    respostas += [("", "nada chegou"), ("", "nem na 2ª")]
+    celular = LoginComOsDoisFatores(de_novo=True)
+    assert entrar.no(celular) == (False, f"{cursos_robo.PEDIU_O_CODIGO}, e nada chegou; no 2º envio, nem na 2ª")
+    assert celular.toques.count((399, 1039)) == 1 and respostas == []
 
 
 def test_a_pagina_do_curso_com_busca_e_a_palavra_codigo_nao_e_a_do_codigo(entrar):

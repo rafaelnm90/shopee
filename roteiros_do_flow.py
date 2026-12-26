@@ -11,8 +11,8 @@ O pedido ao Flow guarda 1.000 letras, e as frases de sempre (a câmera de cinema
 planos sobrava pouco, e os vídeos se pareciam também por isso. Nos roteiros novos, a IA escreve só os planos, e o servidor põe o resto,
 curto (prompt).
 
-O do Reel que ele mandou (STORYBOARD, uma imagem só com as cenas: storyboard_do_flow) entra no sorteio com STORYBOARD_NO_SORTEIO, depois
-de a amostra dele sair boa.
+O do Reel que ele mandou (STORYBOARD, uma imagem só com as cenas: storyboard_do_flow) está no sorteio com os outros desde a P471 1
+(25/12/2026), depois da amostra do vestido; STORYBOARD_NO_SORTEIO o tira.
 
 Só dados e sorteio: nada aqui fala com a IA, com o celular ou com o banco.
 
@@ -23,7 +23,7 @@ import random
 import re
 
 DE_SEMPRE, STORYBOARD = "de_sempre", "storyboard"
-STORYBOARD_NO_SORTEIO = False
+STORYBOARD_NO_SORTEIO = True
 
 # "nome": como o aviso e o rascunho o chamam; "foto": os planos no vídeo que sai da foto do anúncio (só o produto); "pessoa": no que sai
 # da imagem da pessoa com o produto, que é o primeiro quadro; "ingles": o que o pedido ao Flow diz do jeito dele.

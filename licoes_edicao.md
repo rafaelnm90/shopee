@@ -708,6 +708,19 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     edições do Claude. Às 19h, um tênis dos não postados saiu do robô sem ela: o "POV: ..." do criador ocupava os dois cantos de cima, e a
     regra de outubro ainda a tirava. Agora ela desce para logo embaixo do texto dele, menor quando o produto está ali. **Regra:** quando
     ele pede uma coisa "em todo vídeo", procurar no código cada lugar que a tira, e não só o que deu o defeito do dia.
+80. **O vídeo de IA editado por cima (25/12, 20h52).** O vestido branco da amostra do Flow ganhou a abertura feita do próprio pano: uma
+    malha de pontos com molas, peso e vento, a frase bordada nela em dourado e, atrás, a sombra da mulher andando, tirada de outra cena do
+    vídeo. O vento solta o pano, que voa com a frase, e a praia aparece. Uns 35 min com o molde novo (`linho`). Dois defeitos saíram na
+    conferência: um quadro com a aproximação da cena errada em cada corte, e um rasgo na barra do vestido, do cálculo dos quadros de 24
+    para 30. **Regras**:
+    - o corte da câmera do plano começa uns 6 milésimos antes do corte da imagem; no mesmo instante, o 1º quadro sai com a câmera de antes;
+    - com pano, cabelo ou mão rápida, nada de quadro calculado: o quadro de verdade mais perto (a repetição de um em cinco não se nota);
+    - no vídeo de IA, a seta e o cartão do app sobem 60 px (de 1920), por causa do Rótulo de IA: `rotulo_de_ia` no plano, e a legenda da
+      fala em até duas linhas, com a de baixo no máximo em y 1150;
+    - no tecido claro, a frase dourada vai no ouro fundo, com a beirada clara do relevo; o ouro claro de sempre some nele;
+    - o som do Flow quase não tem música (só um toque no fim): separar a voz e pôr a nossa da capa ao fim, no compasso dos cortes (o
+      tempo dela mudado em até 10%), com o ambiente da cena, como o mar, bem baixo;
+    - a parte da música que ainda está no começo dela sobe uns 5 dB na capa e na frase (`antes_db`), ou os primeiros 3 s ficam baixos.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

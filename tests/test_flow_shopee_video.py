@@ -2649,18 +2649,14 @@ def test_sem_o_storyboard_confirmado_nenhum_video_e_gerado(celular, monkeypatch,
     assert flow.main(["amostra", "--storyboard"]) == flow.main(["amostra", "--tv", "--storyboard", "--pessoa"]) == 2
 
 
-@pytest.mark.parametrize("da_foto, esperado", [(True, False), (False, True), (None, True)])
-def test_a_pessoa_nova_nunca_e_a_modelo_da_foto_do_anuncio(monkeypatch, tmp_path, da_foto, esperado):
-    # A amostra nº 17 (25/12/2026, 20h04) saiu com a modelo da foto do anúncio, e não com a pessoa sorteada, e a IA deixou passar.
-    for nome in ("imagem.jpg", "foto.jpg", "vovo.jpg"):
+def test_a_mulher_da_foto_do_anuncio_pode_aparecer_no_video(monkeypatch, tmp_path):
+    # O Rafael (25/12/2026, 20h14), da amostra nº 17: "a mulher do vídeo saiu igual a mulher do anúncio. Isso não é problema pode deixar
+    # igual sim". A conferência não recusa a imagem por isso.
+    for nome in ("imagem.jpg", "foto.jpg"):
         (tmp_path / nome).write_bytes(_jpeg())
-    dados = dict({"mesmo_produto": True, "mesma_pessoa": True}, **({} if da_foto is None else {"pessoa_da_foto": da_foto}))
-    pedidos = _ia_da_imagem(monkeypatch, [json.dumps(dados), json.dumps(dados)])
-    imagem, foto = str(tmp_path / "imagem.jpg"), str(tmp_path / "foto.jpg")
-    assert flow.conferir_a_imagem(imagem, foto, None, PESSOA_DO_TESTE["descricao"], no_corpo=True)["pessoa"] is esperado
-    # O personagem fixo tem a foto dele para comparar: vale a resposta de sempre.
-    assert flow.conferir_a_imagem(imagem, foto, str(tmp_path / "vovo.jpg"))["pessoa"] is True and len(pedidos) == 2
-    assert "a person in it must not appear" in flow.PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA
+    pedidos = _ia_da_imagem(monkeypatch, [json.dumps({"mesmo_produto": True, "mesma_pessoa": True})])
+    vista = flow.conferir_a_imagem(str(tmp_path / "imagem.jpg"), str(tmp_path / "foto.jpg"), None, PESSOA_DO_TESTE["descricao"], no_corpo=True)
+    assert vista["pessoa"] is True and "parecida com a da foto do anúncio também vale" in str(pedidos[0])
 
 
 def test_a_amostra_pelo_storyboard_repete_o_produto_da_anterior(celular, monkeypatch, tmp_path, capsys):
