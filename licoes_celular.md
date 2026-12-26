@@ -427,6 +427,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     aula acabar desistiu aos 28 minutos, porque ela tinha recomeçado. **Regra:** a queda perto de uma mudança de versão (o registro anota as
     duas) não é defeito do site nem do código: a aula volta inteira, e nada é mudado por causa dela. E antes de mandar o explorar esperar
     uma aula, ver no diagnóstico quando ela começou mesmo.
+73. **O app trocou o jeito de escrever a hora, e ninguém percebeu** (26/12, Notificações da Shopee, Motorola). A hora de ontem passou de
+    "Ontem 21:40" para "Ontem, 21:40", e a data ganhou o ano. O robô não entendia a de ontem: a linha onde ele parou na véspera não era
+    achada de manhã, e as curtidas do dia anterior ficavam sem hora. Nada caía nem ia para o registro de erros. **Regra:** a hora, a data
+    e o número que vêm da tela são lidos sem a pontuação, e, quando uma tela é aberta para outra coisa, os leitores dela rodam na árvore
+    de verdade guardada no caso (a lição 57): foi assim que esta apareceu.
 
 ## O que deu certo e vale repetir
 

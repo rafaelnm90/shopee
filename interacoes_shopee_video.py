@@ -467,10 +467,11 @@ def _quadrada(caixa):
 
 def momento_da_hora(hora, agora=None):
     """
-    Quando foi a curtida, pela hora da linha: "18:38" ou "Hoje 18:38" (hoje), "Ontem 18:38", "20-11 18:38"
-    (dia-mês, como as datas do app) ou "há 5 min"/"há 2 h". None no que não diz a hora (só a data, outro jeito).
+    Quando foi a curtida, pela hora da linha: "18:38" ou "Hoje 18:38" (hoje), "Ontem, 18:38" (com a vírgula desde o app de
+    dezembro de 2026; antes, sem ela), "20-11 18:38" ou "20/11/2026 18:38" (como as datas do app) ou "há 5 min"/"há 2 h". None
+    no que não diz a hora (só a data, outro jeito).
     """
-    texto = " ".join((hora or "").split()).casefold()
+    texto = " ".join((hora or "").replace(",", " ").split()).casefold()
     base = _agora(agora)
     achado = HORA_DE_HOJE.match(texto) or HORA_DE_ONTEM.match(texto)
     if achado:

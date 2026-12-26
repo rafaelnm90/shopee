@@ -531,6 +531,9 @@ def test_chave_da_linha_e_a_mesma_de_um_dia_para_o_outro():
     ana = "Ana curtiu seu vídeo."
     assert it.chave_da_linha(ana, "20:55", hoje) == it.chave_da_linha(ana, "Ontem 20:55", amanha) == it.chave_da_linha(
         ana, "24-10 20:55", amanha)
+    # Com a vírgula do app de dezembro de 2026, também.
+    assert it.chave_da_linha(ana, "Ontem, 20:55", amanha) == it.chave_da_linha(ana, "24/10/2026 20:55", amanha) == (
+        it.chave_da_linha(ana, "20:55", hoje))
     assert it.chave_da_linha(ana, "20:55", hoje) != it.chave_da_linha(ana, "20:56", hoje)
 
 
