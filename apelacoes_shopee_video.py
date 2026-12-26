@@ -696,8 +696,8 @@ os detalhes iguais, um por um, e que eles são os da foto do anúncio, como "Aos
 sola branca com frisos, como na foto do anúncio." São eles que mostram que o produto anexado é o do vídeo. O que a comparação diz que não \
 bate fica fora do texto, e então ele não diz que o produto é idêntico nem o mesmo em tudo.{fecho}
 - Quando a comparação disser que não há outro produto em destaque no vídeo, diga isso também, em poucas palavras, no espaço que sobrar.
-- A Shopee confere também o produto citado na fala, nas letras e na legenda do post: o título que diz o produto anexado é um fato que \
-serve.
+- Sem a comparação, o título que diz o produto anexado é um fato que serve: a Shopee confere também o produto citado na fala, nas letras \
+e na legenda do post. Com ela, o espaço é dos detalhes, e não do título.
 - Nunca só "é o mesmo produto do anúncio": diga o que se vê de igual. E nada que ninguém confere na tela: que o vídeo foi comparado ou \
 conferido antes, que você tem certeza, que houve um engano.
 - Não peça a revisão nem a reconsideração e não agradeça: o recurso já é o pedido, e cada caractere vale mais com um fato.
