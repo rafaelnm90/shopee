@@ -83,7 +83,7 @@ async def _pelo_bot(dados):
 
     import avisar_rafael
     load_dotenv(os.path.join(avisar_rafael.PASTA, ".env"))
-    bot = Bot(token=os.environ["BOT_TOKEN"])
+    bot = Bot(token=os.environ["TELEGRAM_TOKEN"])
     try:
         return await mandar(bot, avisar_rafael.admin_id(), dados)
     finally:
