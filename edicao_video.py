@@ -3678,6 +3678,20 @@ MAXIMO_DO_FATO = 300
 PROCESSO_DA_MELHOR_FRASE = "edição do vídeo: frase do começo escolhida"
 UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA = "uma das opções", "a da 1ª resposta"
 SEM_AS_OPCOES = "a IA não deu as opções"
+# As opções passam por uma 2ª pergunta, só de quem lê: um tênis abriu com "POV: você esqueceu que o dia tem dez horas" (26/12/2026), que
+# segue todas as regras e não quer dizer nada. Quem escreveu a lista a tinha posto na frente.
+PROCESSO_DE_QUEM_LE = "edição do vídeo: frases do começo lidas de novo"
+LIDAS_DE_NOVO, SEM_QUEM_LEIA = "lidas de novo", "sem resposta"
+PROMPT_DE_QUEM_LE = (
+    "Um vídeo curto da Shopee vai abrir com uma destas frases, sozinha na tela, antes de o produto aparecer.\n"
+    "O produto: {nome}\n"
+    "O que o vídeo mostra: {mostra}\n"
+    "As frases:\n{lista}\n"
+    "Leia cada uma como quem rola o feed e nunca viu este vídeo. Ficam de fora a que não faz sentido sozinha ou precisa ser lida duas "
+    "vezes (ex., para um tênis: \"você esqueceu que o dia tem dez horas\"), a que ninguém falaria assim no dia a dia e a que diz do "
+    "produto o que o vídeo não mostra.\n"
+    "Responda só com o JSON, com os números das que ficam, da que mais dá vontade de continuar assistindo para a que menos dá: "
+    "{{\"ordem\": [2, 5, 1]}}")
 FRASE_LONGA = "longa demais"
 FORA_DA_FORMULA, FORMULA_FORA_DA_VEZ = "fora da fórmula", "na fórmula, fora da vez"
 SERVE_PARA_QUALQUER = "serve para qualquer produto"
@@ -3743,10 +3757,30 @@ def _quadros_para_a_ia(video, quantos=QUADROS_DA_FRASE):
     return imagens
 
 
+def _lidas_de_novo(frases, nome, mostra):
+    """As opções só com as que fazem sentido para quem lê, na ordem dessa leitura (PROMPT_DE_QUEM_LE); sem a resposta, como vieram."""
+    import asyncio
+    import json
+    import re
+
+    import api_gemini
+    lista = "\n".join(f"{numero}. {frase}" for numero, frase in enumerate(frases, 1))
+    try:
+        resposta = asyncio.run(api_gemini.gerar_texto_gemini(PROMPT_DE_QUEM_LE.format(nome=nome, mostra=mostra, lista=lista)))
+        ordem = json.loads(re.search(r"\{.*\}", resposta or "", re.S).group(0))["ordem"]
+        ficam = list(dict.fromkeys(numero for numero in ordem if type(numero) is int and 1 <= numero <= len(frases)))
+    except Exception:
+        ficam = []
+    registro_processos.registrar("shopee_video", PROCESSO_DE_QUEM_LE, LIDAS_DE_NOVO if ficam else SEM_QUEM_LEIA,
+                                 f"{len(ficam)} de {len(frases)} ficam" if ficam else "", ok=None)
+    return [frases[numero - 1] for numero in ficam] or frases
+
+
 def opcoes_da_frase_do_comeco(nome, dados, formula=False, video=None):
     """
     As opções da frase do começo que a IA escreve pelos fatos do vídeo (dados, a 1ª resposta dela: "mostra" e "dor") e
-    pelos quadros dele, da melhor para a pior; [] sem os fatos ou sem a resposta. formula: na vez da fórmula da P390 1.
+    pelos quadros dele, lidas de novo por ela (_lidas_de_novo), da melhor para a pior; [] sem os fatos ou sem a resposta. formula: na
+    vez da fórmula da P390 1.
     """
     import asyncio
     import json
@@ -3762,9 +3796,10 @@ def opcoes_da_frase_do_comeco(nome, dados, formula=False, video=None):
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(pedido, imagens=_quadros_para_a_ia(video)))
         frases = json.loads(re.search(r"\{.*\}", resposta or "", re.S).group(0))["frases"]
-        return [frase.strip() for frase in frases if isinstance(frase, str) and frase.strip()][:2 * OPCOES_DA_FRASE]
+        frases = [frase.strip() for frase in frases if isinstance(frase, str) and frase.strip()][:2 * OPCOES_DA_FRASE]
     except Exception:
         return []
+    return _lidas_de_novo(frases, nome, mostra) if len(frases) > 1 else frases
 
 
 def _frase_limpa(frase):
@@ -4125,7 +4160,7 @@ def _o_que_o_leitor_achou(achados):
         return None
 
 
-def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None):
+def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None, frase=""):
     """
     {"nome", "vantagem", "capa", "chamada", "lugares", "lugares_nos_momentos", "texto_no_video", "parte_com_texto",
     "canto_ocupado", "outro_canto_ocupado", "por_cima"} que a IA escreveu vendo o vídeo, só o que veio certo; {} sem
@@ -4134,7 +4169,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
     P192 1), e "lado_olhado" guarda o da esquerda (sem ele, foi o da direita, o de sempre). Com o cupom (o cupom do
     vídeo que vale agora), a chamada fala dele, e o registro conta se ela falou (P313 1). Com formula (o vídeo na
     medição da frase do começo, P390 1: True na vez da fórmula, False na de hoje), "abertura" diz como a frase saiu
-    (abertura_dos_textos); sem ela (None), o vídeo fica de fora da medição, sem a chave.
+    (abertura_dos_textos); sem ela (None), o vídeo fica de fora da medição, sem a chave. frase: a frase do começo que o Claude
+    escolheu para este vídeo, no lugar da que a IA escreveria.
     """
     olhado = lado_olhado(lado)
     duracao = videos.duracao(video)
@@ -4167,8 +4203,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         marcas = marcas_do_produto(dados.get("marcas"))
         # A pergunta da frase do começo corre ao lado das outras: o vídeo pedido na hora não espera por ela (P447 1).
         ao_lado = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        opcoes = ao_lado.submit(contextvars.copy_context().run, opcoes_da_frase_do_comeco, textos.get("nome") or nome,
-                                dados, bool(formula), video)
+        opcoes = None if frase else ao_lado.submit(contextvars.copy_context().run, opcoes_da_frase_do_comeco,
+                                                   textos.get("nome") or nome, dados, bool(formula), video)
         ao_lado.shutdown(wait=False)
         textos = _sem_marca_nos_textos(_com_a_frase_da_capa(dados.get("capa"), textos, marcas), marcas)
         visto = str(dados.get("mostra") or "")
@@ -4177,8 +4213,11 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
         textos = _com_a_fala_certa(video, textos)
-        textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas, visto)
+        if opcoes:
+            textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas, visto)
     textos = _revisar_ortografia(textos)
+    if frase and textos:
+        textos["gancho"] = _frase_limpa(frase)
     if formula is not None and textos:
         textos["abertura"] = abertura_dos_textos(textos, formula)
     return textos
@@ -5714,7 +5753,7 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0,
-                       som_da_capa=False, da_foto=False):
+                       som_da_capa=False, da_foto=False, frase=""):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -5768,7 +5807,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     (também o Normal), o vídeo sem música nenhuma ganha a nossa, baixinha (P447 1), e anotar recebe em "estilo" o que
     saiu. tem_musica: o vídeo já chega com música (a nossa, por baixo da narração, ou a separada da fala), e nenhuma
     outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): os textos dos estilos vão no alto,
-    acima do produto e ao lado da miniatura (estilos_da_edicao._faixa).
+    acima do produto e ao lado da miniatura (estilos_da_edicao._faixa). frase: a frase do começo que o Claude escolheu, fora da medição.
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar or corpo_da_skill:
@@ -5783,12 +5822,13 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # A frase do começo na fórmula num vídeo e na de hoje no seguinte (P390 1): a vez só anda no vídeo que pede os
     # textos à IA.
     formula = None
-    if medir_a_abertura and METADE_COM_A_FORMULA and produto:
+    if medir_a_abertura and METADE_COM_A_FORMULA and produto and not frase:
         formula = tirar_a_vez_da_formula() == COM_A_FORMULA
     etapas = registro_processos.Etapas()
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
-                            **({"formula": formula} if formula is not None else {})) if produto else {}
+                            **({"formula": formula} if formula is not None else {}),
+                            **({"frase": frase} if frase else {})) if produto else {}
     etapas.feita("textos")
     if esperar_as_medidas:
         esperar_as_medidas()

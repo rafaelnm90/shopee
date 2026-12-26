@@ -1206,7 +1206,7 @@ def test_a_conferencia_e_a_mesma_dos_rascunhos_do_robo(monkeypatch, do_robo, res
 def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_nao_passa_por_ela(monkeypatch, tmp_path):
     # 26/12/2026: o recusado dos que o Rafael não postou chega ao Claude com o porquê, e ele decide.
     import postador_shopee_video as ps
-    pedidos = []
+    pedidos, frases = [], []
 
     def confere(video, vistos=None, avisar=True, capa=None):
         pedidos.append(video["id"])
@@ -1214,6 +1214,7 @@ def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_nao_pass
         return False, ps.MOTIVO_OUTRO_PRODUTO + " (1ª vez)"
 
     async def preparar(_bot, _admin, video, *_resto):
+        frases.append(video["frase"])
         if not await CONFERIR_DE_VERDADE(video):
             return asv.OUTRO_PRODUTO
         video["de_volta"](video["arquivo"], {"titulo": "Bolsa"})
@@ -1224,8 +1225,9 @@ def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_nao_pass
     video = {"chave": "c1", "passos": {"link": "x"}}
     refazer = lambda: rodar(asv.refazer_este(None, 1, video, str(tmp_path / "cru.mp4"), str(tmp_path / "pronto.mp4")))
     assert refazer() == (asv.OUTRO_PRODUTO, {"a_ia_viu": "a alça é outra"}) and pedidos == ["volta_c1"]
-    video["passos"]["confere"] = True
+    video["passos"].update(confere=True, frase="Achei na Shopee a bolsa que vira mochila")
     assert refazer() == (asv.DE_VOLTA, {"titulo": "Bolsa"}) and pedidos == ["volta_c1"]
+    assert frases == ["", "Achei na Shopee a bolsa que vira mochila"]           # a que o Claude escolheu
 
 
 def test_o_logo_por_cima_do_video_so_e_contado_uma_vez_por_video(monkeypatch):
@@ -2889,10 +2891,13 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     assert recebidos[0]["estilo"] == "normal" and recebidos[0]["tem_musica"] is tem
     # Sem estilo (os estilos desligados e o robô), nada disso vai à edição.
     asv._editar({"arquivo": "a.mp4"}, produtos, "b.mp4", narrar=True)
-    assert "tem_musica" not in recebidos[1] and "estilo" not in recebidos[1] and "da_foto" not in recebidos[1]
+    assert not {"tem_musica", "estilo", "da_foto", "frase"} & set(recebidos[1])
     # O comercial feito com a foto do anúncio, sem a miniatura e com os textos acima do produto (25/12/2026).
     asv._editar({"arquivo": "a.mp4", "id": "pedido_comercial_9_1"}, produtos, "b.mp4", narrar=True, estilo="normal")
     assert recebidos[2]["da_foto"] is True
+    # A frase do começo que o Claude escolheu para o vídeo que volta à edição (26/12/2026).
+    asv._editar({"arquivo": "a.mp4", "frase": "Achei a garrafa"}, produtos, "b.mp4", narrar=True, estilo="normal")
+    assert recebidos[3]["frase"] == "Achei a garrafa"
 
 
 @pytest.mark.parametrize("vez, no_arquivo, dito, sobe", [

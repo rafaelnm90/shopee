@@ -469,9 +469,10 @@ def test_o_claude_pede_mais_no_mesmo_pedido(base, grupos, monkeypatch):
     # O que saiu com um defeito da edição, já consertada, passa por ela de novo, num caso novo (25/12/2026, 19h: a miniatura).
     quantos = len(grupos.editados)
     de_novo = np.na_lista(np.BAIXADO)[0]["chave"]
-    assert tela.do_claude({"de_novo": [de_novo, "outra"], "textos": {de_novo: {"feito_por_ia": True}}}) == (0, 0, 1)
-    # O que é feito por IA vai com essa marca à edição, que sobe a legenda para o rótulo.
-    assert [video["passos"].get("feito_por_ia") for video in np.na_lista(np.NOS_GRUPOS)] == [True]
+    frase = "Achei na Shopee o tênis com detalhe rosa"
+    assert tela.do_claude({"de_novo": [de_novo, "outra"], "textos": {de_novo: {"feito_por_ia": True, "frase": frase}}}) == (0, 0, 1)
+    # O que é feito por IA vai com essa marca à edição, que sobe a legenda para o rótulo, e a frase do começo é a que o Claude escolheu.
+    assert [(video["passos"].get("feito_por_ia"), video["passos"].get("frase")) for video in np.na_lista(np.NOS_GRUPOS)] == [(True, frase)]
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(casos) == 2)
     assert casos.pop() == ["11", "22"] and grupos.editados[quantos:] == ["cru 4"]
     assert tela.do_claude({"mandar": [np.na_lista(np.BAIXADO)[0]["chave"]]})[0] == 1
@@ -536,7 +537,9 @@ def test_o_que_a_ia_disse_ser_de_outro_produto_chega_ao_claude_para_conferir(bas
     assert {arquivo.name for arquivo in pastas[0].iterdir()} == {
         "lista.json", f"{recusado['chave']}_recusado.jpg", f"{recusado['chave']}_anuncio.jpg"}
     # É o mesmo produto: ele volta do grupo e não passa de novo pela IA; o do logo não volta por aqui.
-    assert tela.do_claude({"e_o_mesmo": [recusado["chave"], lista[asv.COM_LOGO]["chave"], "outra"]}) == (0, 0, 0)
+    assert tela.do_claude({"e_o_mesmo": [recusado["chave"], lista[asv.COM_LOGO]["chave"], "outra"],
+                           "textos": {recusado["chave"]: {"frase": "Achei a bolsa"}}}) == (0, 0, 1)
+    assert [video["passos"].get("frase") for video in np.na_lista(np.NOS_GRUPOS)] == ["Achei a bolsa"]
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(pastas) == 2)
     assert pedidos == [("11", None), ("44", None), ("11", True)]
     assert [video["item"] for video in np.na_lista(np.BAIXADO)] == ["11"]

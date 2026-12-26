@@ -9,8 +9,9 @@ pouco, dois vídeos do mesmo produto, o que já está no Perfil) e o envio, um p
 O Claude também abre um pedido (avisar.yml, acao=nao-postados: painel_nao_postados.py claude levantar) que fica seguro até ele olhar cada
 vídeo: as folhas e os textos vão num caso (casos_robo), e ele devolve o que vai, o que fica de lado, o texto que mudou e o vídeo que ele
 refez (o mudanca_*.mp4 do pacote dos editados), cifrado (rotinas.py cifrar): {"mandar": [chaves] ou "todos", "de_lado": {chave: porquê},
-"textos": {chave: {"titulo", "comentario", "nome", "narrado", "feito_por_ia", "nota"}}, "refeitos": {chave: arquivo}, "de_novo": [chaves],
-"e_o_mesmo": [chaves]}. O "de_novo" vale também para o que já foi e ele ainda não postou, quando o Claude vê depois um defeito nele: a
+"textos": {chave: {"titulo", "comentario", "nome", "narrado", "feito_por_ia", "nota", "frase"}}, "refeitos": {chave: arquivo},
+"de_novo": [chaves], "e_o_mesmo": [chaves]}. A "frase" é a do começo de quem passa de novo pela edição, no lugar da que a IA escreveria. O
+"de_novo" vale também para o que já foi e ele ainda não postou, quando o Claude vê depois um defeito nele: a
 versão certa vai com uma nota. Com "mais:N", os N seguintes do mesmo pedido são trazidos e editados, para ele olhar num caso novo. O que a IA
 disse ser de outro produto vai ao caso com os quadros, a foto do anúncio e o que ela viu: quando ela errou, o "e_o_mesmo" o traz de volta.
 
@@ -514,20 +515,24 @@ def do_claude(dados):
     seguros = {video["chave"]: video for video in nao_postados.na_lista(BAIXADO, NA_FILA, BAIXAR)}
     recusados = {video["chave"]: video for video in nao_postados.na_lista(FORA) if video["porque"] == assistente.OUTRO_PRODUTO}
     e_o_mesmo = set(dados.get("e_o_mesmo") or ())
+
+    def para_a_edicao(chave):
+        # O que a edição precisa saber antes: se ele é feito por IA (com o Rótulo de IA, a legenda e a seta sobem) e a frase do começo.
+        textos = (dados.get("textos") or {}).get(chave) or {}
+        return {**({"feito_por_ia": bool(textos["feito_por_ia"])} if textos.get("feito_por_ia") is not None else {}),
+                **({"frase": str(textos["frase"])} if textos.get("frase") else {})}
     for chave in recusados.keys() & (e_o_mesmo | set(dados.get("de_novo") or ())):
         # Vem de novo do grupo; o que o Claude já comparou com o anúncio não passa pela IA, e o do "de_novo", sim.
         nao_postados.mudar(recusados[chave]["id_unico"], estado=NOS_GRUPOS, porque="",
-                           passos=dict(recusados[chave]["passos"], confere=chave in e_o_mesmo))
+                           passos=dict(recusados[chave]["passos"], confere=chave in e_o_mesmo, **para_a_edicao(chave)))
         nao_postados.mudar_o_pedido(caso=False)
     sem_postar = {chave for _id_unico, chave, *_resto in os_mandados()}
     ja_foram = {video["chave"]: video for video in nao_postados.na_lista(MANDADO) if video["chave"] in sem_postar}
     for chave in dados.get("de_novo") or ():
         if chave in seguros and seguros[chave]["passos"].get("refeito") or chave in ja_foram:
-            # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo. Se ele é feito por IA, a
-            # edição precisa saber antes: com o Rótulo de IA, a legenda e a seta sobem.
-            video, por_ia = seguros.pop(chave, None) or ja_foram[chave], ((dados.get("textos") or {}).get(chave) or {}).get("feito_por_ia")
-            passos = video["passos"] if por_ia is None else dict(video["passos"], feito_por_ia=bool(por_ia))
-            nao_postados.mudar(video["id_unico"], estado=NOS_GRUPOS, passos=passos)
+            # O vídeo cru saiu do disco com a edição pronta: vem de novo do grupo de onde veio, para um caso novo.
+            video = seguros.pop(chave, None) or ja_foram[chave]
+            nao_postados.mudar(video["id_unico"], estado=NOS_GRUPOS, passos=dict(video["passos"], **para_a_edicao(chave)))
             nao_postados.mudar_o_pedido(caso=False)
     for chave in dados.get("de_lado") or {}:
         if chave in seguros:

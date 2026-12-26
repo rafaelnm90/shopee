@@ -2239,8 +2239,8 @@ async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=F
     """
     O vídeo que já foi ao Rafael e saiu da conversa (painel_nao_postados), editado de novo do original (bruto, o que veio do grupo)
     com a edição de hoje, sem mandar nada: o editado fica em destino. Devolve (a frase fixa do que aconteceu, os textos dele); no de
-    outro produto, os textos são só o que a IA viu ("a_ia_viu"). O que o Claude já comparou ("confere") não passa por ela, e o que é
-    feito por IA ("feito_por_ia", dito por ela ou por ele) continua assim.
+    outro produto, os textos são só o que a IA viu ("a_ia_viu"). O que o Claude já comparou ("confere") não passa por ela, o que é
+    feito por IA ("feito_por_ia", dito por ela ou por ele) continua assim, e a frase do começo que ele escolheu ("frase") é a que vai.
     """
     feito, vistos = {}, []
 
@@ -2251,7 +2251,7 @@ async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=F
     de_volta = {"id": f"volta_{video['chave']}", "arquivo": bruto, "link": video["passos"]["link"],
                 "nome": (video["passos"].get("hoje") or {}).get("nome") or "", "pedido": True, "de_volta": guardar,
                 "vistos": vistos, "confere": video["passos"].get("confere"),
-                "feito_por_ia": bool(video["passos"].get("feito_por_ia"))}
+                "feito_por_ia": bool(video["passos"].get("feito_por_ia")), "frase": video["passos"].get("frase") or ""}
     with tempfile.TemporaryDirectory() as pasta:
         resultado = await _preparar_e_enviar(bot, admin_id, de_volta, agora, fonte, pasta)
     if resultado == OUTRO_PRODUTO and vistos:
@@ -2418,6 +2418,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
                                                **({"da_foto": True} if videos_dos_campeoes.eh_comercial(video.get("id")) else {}),
                                                **({"rotulo_de_ia": True} if com_o_rotulo else {}),
                                                **({"anotar": anotar} if anotar is not None else {}),
+                                               **({"frase": video["frase"]} if video.get("frase") else {}),
                                                **({"estilo": estilo, "tem_musica": tem_musica}
                                                   if estilo and not avisos else {}))
     try:
