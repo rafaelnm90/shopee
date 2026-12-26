@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
-capacete e da lousa (cena_da_frase.py). Os três primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0):
-os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto, a trava, o giz e o apagador são feitos
-aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira ou o apagador se mexe no desenho
-(desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente;
-desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a
-midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
+capacete, da lousa e da porta (cena_da_frase.py). Os três primeiros e o da porta, montados com pancadinhas gravadas de madeira, louça,
+vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto, a
+trava, o giz e o apagador são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira,
+o apagador ou a maçaneta se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS;
+desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES): mudou o tempo lá,
+muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -246,9 +246,27 @@ def lousa(_pacote):
     return som * np.clip((t[-1] - t) / 0.08, 0, 1)
 
 
+ANTES_DA_PORTA = 0.34                           # s do som antes de a porta começar a abrir: a maçaneta que desce
+
+
+def porta(pacote):
+    """A maçaneta que desce, a lingueta que solta e a porta que se abre, com o ar da casa que vem junto."""
+    dura = ANTES_DA_PORTA + 1.40
+    t = np.arange(int(dura * R)) / R
+    som = np.zeros(len(t))
+    trinco, abre = ler(pacote, "rpg-audio/metalLatch"), filtrado(ler(pacote, "rpg-audio/doorOpen_1"), 70, 7000)
+    por(som, curta(no_tom(trinco, 0.72), 0.20, 0.10), 0.07, 0.34)
+    # O estalo da lingueta, o ponto mais forte da gravação, cai quando a folha sai do batente.
+    por(som, abre, ANTES_DA_PORTA + 0.03 - np.argmax(np.abs(abre)) / R, 1.0)
+    p = np.clip((t - ANTES_DA_PORTA) / 1.10, 0, 1)
+    ar = filtrado(SORTE.standard_normal(len(t)), 160, 1500)
+    som += ar / np.abs(ar).max() * 0.42 * np.sin(np.pi * p) ** 1.4 * (1 - 0.35 * p)
+    return som * np.clip((t[-1] - t) / 0.10, 0, 1)
+
+
 def main(pacote, pasta):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
-                      ("viseira", viseira), ("lousa", lousa)):
+                      ("viseira", viseira), ("lousa", lousa), ("porta", porta)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

@@ -141,8 +141,8 @@ class Viseira:
         vidro = self._com_a_frase(self.vidro + self._a_estrada(t) * (1 - 0.35 * float(base.curva(0.2, 1.0, abriu))), escrever, abriu)
         if abriu <= 0:
             return vidro
-        # Os olhos vinham do escuro: o vídeo chega um pouco claro e assenta.
-        video = imagem.astype(np.float32) * (1 + 0.24 * (1 - float(base.curva(0.25, 1.0, (t - self.revela) / REVELACAO))))
+        # Os olhos vinham do escuro: o vídeo chega um pouco claro e assenta, sem apagar o detalhe do produto branco.
+        video = base.mais_claro(imagem.astype(np.float32), 1 + 0.36 * (1 - float(base.curva(0.25, 1.0, (t - self.revela) / REVELACAO))))
         acima = E * (self.beirada(t)[None] - self.y[:, None])            # px do vídeo, da beirada para cima
         # A grossura da beirada pega a luz, com um fio escuro em cima, e a viseira deixa uma sombra no vídeo logo embaixo dela.
         luz = np.exp(-((acima - 5) / 4.2) ** 2) * (96 + 60 * np.exp(-((self.x[None] - 467) / 173) ** 2))

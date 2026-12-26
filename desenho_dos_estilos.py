@@ -56,6 +56,11 @@ def curva(de, ate, valor):
     return p * p * (3 - 2 * p)
 
 
+def mais_claro(quadro, ganho):
+    """O quadro (float, de 0 a 255) com mais luz, sem estourar: o escuro ganha a luz inteira, e o branco guarda o desenho dele."""
+    return 255 - 255 * cv2.pow(np.clip(1 - quadro / 255, 0, 1).astype(np.float32), ganho)
+
+
 def nuvens(semente, tamanho, largura, altura, estica=1.0):
     """Manchas lisas de -1 a 1, com `tamanho` px cada uma; estica: para o lado."""
     passo = max(1, int(tamanho / 6))
