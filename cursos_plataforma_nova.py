@@ -921,6 +921,7 @@ ESPERA_DO_MENU = 10
 VEZES_DO_MENU = 2
 # A lista de compras rola até este tanto de vezes atrás do produto.
 ROLAGENS_DAS_COMPRAS = 8
+VEZES_DO_PRODUTO = 2                # a página do produto aberta sem o Assista à vista
 # O dedo que rola a página: na margem esquerda dela (fora das linhas da lista e da bolha da conversa), sem embalo
 # (cursos_robo.arrastar_sem_embalo).
 X_DO_ARRASTO = 30
@@ -1169,14 +1170,33 @@ def abrir_o_produto(d, nome, pausa):
 def abrir_o_player(d, numero, pausa):
     """
     A página do player do curso novo: a lista de compras, o produto do curso e o Assista. "" com o player na tela (a
-    aula que o site escolher); o porquê fixo sem ele.
+    aula que o site escolher); o porquê fixo sem ele. O Assista que não apareceu ganha a página do produto aberta de novo,
+    até VEZES_DO_PRODUTO vezes.
     """
     nome = produto_do_curso(numero)
     if not nome:
         return SEM_O_PRODUTO_ESCOLHIDO
-    porque = abrir_as_compras(d, pausa) or abrir_o_produto(d, nome, pausa)
-    if porque:
-        return porque
+    porque = ""
+    for _ in range(VEZES_DO_PRODUTO):
+        porque = abrir_as_compras(d, pausa) or abrir_o_produto(d, nome, pausa) or _tocar_no_assista(d, pausa)
+        if porque != SEM_O_ASSISTA:
+            return porque
+    # O caso de quem chamou guarda a tela de agora: o alto da página diz mais que o pé dela.
+    if not (abrir_as_compras(d, pausa) or abrir_o_produto(d, nome, pausa)):
+        _esperar(d, pausa, _produto_na_tela)
+    return porque
+
+
+def _produto_na_tela(xml):
+    """O que diz como o produto abre: o Assista, ou os cartões dos módulos de quem não o tem."""
+    return bool(botao_com_texto(xml, ASSISTA)) or so_com_os_cartoes(xml) or cartoes_so_com_imagem(xml)
+
+
+def _tocar_no_assista(d, pausa):
+    """O Assista da página do produto na tela, procurado do alto ao fim dela, e o player que ele abre: "" ou o porquê fixo."""
+    # O alto da página chega por partes: rolada cedo demais, ela passa do Assista (26/12/2026, às 2h43, o curso 30).
+    _esperar(d, pausa, _produto_na_tela)
+    antes = None
     for _ in range(ROLAGENS_DAS_COMPRAS):
         xml = d.dump_hierarchy()
         if so_com_os_cartoes(xml):
@@ -1196,6 +1216,9 @@ def abrir_o_player(d, numero, pausa):
         if ponto and alto <= ponto[1] <= pe and _tocar(d, xml, ponto):
             achado, _xml = _esperar(d, pausa, pagina_do_player)
             return "" if achado else SEM_O_PLAYER
+        if _retrato(xml) == antes:
+            break
+        antes = _retrato(xml)
         _rolar(d, pausa, xml=xml)
     return SEM_O_ASSISTA
 
@@ -1435,6 +1458,7 @@ def _abrir_o_cartao(d, pausa, nome):
 
 
 SEM_AULAS = "nenhuma aula na página Conteúdos"
+ESPERA_DAS_LINHAS = 30              # s: as aulas do módulo chegam depois do título da página dele
 
 
 def _ler_os_conteudos(d, pausa):
@@ -1443,6 +1467,8 @@ def _ler_os_conteudos(d, pausa):
     das linhas, só com a numeração seguida de 1 ao fim. (as aulas ou [], o porquê fixo).
     """
     por_numero, antes = {}, None
+    # Lida logo que o título apareceu, a página parecia vazia (26/12/2026, às 2h19, o curso 28).
+    _esperar(d, pausa, linhas_dos_conteudos, espera=ESPERA_DAS_LINHAS)
     for _ in range(VOLTAS_DA_LISTA):
         xml = d.dump_hierarchy()
         for aula in linhas_dos_conteudos(xml):

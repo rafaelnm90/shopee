@@ -393,6 +393,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     ("00:00") cai em cima do quadro com o módulo e o nome da aula: ele virou o módulo, e o módulo, o nome, em 5 das 29 telas guardadas, e
     a lista do curso 32 foi aceita assim. **Regra:** os textos de um quadro são os de dentro dele na árvore, na margem dele, e não os que
     só caem no mesmo lugar da tela; e toda lista lida ganha uma olhada nos nomes, além da conta das aulas.
+65. **A página que abriu ainda não é a página pronta** (26/12, às 2h19 e às 2h43, os cursos 28 e 30). O título de um módulo chega antes das
+    aulas dele, e o alto da página de um produto, depois dos cartões do pé: lidas logo, uma parecia vazia, e a outra foi rolada para longe
+    do botão que faltava. **Regra:** esperar pelo que se procura (a linha, o botão), e não só pelo título; se ele não vier, abrir a página
+    de novo antes de desistir; e o caso guarda o alto dela.
 
 ## O que deu certo e vale repetir
 
