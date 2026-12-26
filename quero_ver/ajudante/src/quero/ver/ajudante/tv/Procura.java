@@ -38,23 +38,23 @@ public final class Procura {
         String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException, JSONException;
     }
 
-    /** O nome com que cada marca responde na rede e a porta em que atende. */
+    /** O nome com que cada marca responde na rede e as portas em que atende. */
     private enum Marca {
-        GOOGLE("google", "_androidtvremote2._tcp.local", GoogleTv.COMANDOS, GoogleTv::nomeEId),
-        LG("lg", "urn:lge-com:service:webos-second-screen:1", Lg.CIFRADA, Lg::nomeEId),
-        SAMSUNG("samsung", "urn:samsung.com:device:RemoteControlReceiver:1", Samsung.PORTA, Samsung::nomeEId),
-        FIRE("fire", "_amzn-wplay._tcp.local", FireTv.PORTA, FireTv::nomeEId);
+        GOOGLE("google", "_androidtvremote2._tcp.local", GoogleTv::nomeEId, GoogleTv.COMANDOS),
+        LG("lg", "urn:lge-com:service:webos-second-screen:1", Lg::nomeEId, Lg.CIFRADA, Lg.SIMPLES),
+        SAMSUNG("samsung", "urn:samsung.com:device:RemoteControlReceiver:1", Samsung::nomeEId, Samsung.PORTA),
+        FIRE("fire", "_amzn-wplay._tcp.local", FireTv::nomeEId, FireTv.PORTA);
 
         final String tipo;
         final String servico;
-        final int porta;
         final Apresentacao apresentacao;
+        final int[] portas;
 
-        Marca(String tipo, String servico, int porta, Apresentacao apresentacao) {
+        Marca(String tipo, String servico, Apresentacao apresentacao, int... portas) {
             this.tipo = tipo;
             this.servico = servico;
-            this.porta = porta;
             this.apresentacao = apresentacao;
+            this.portas = portas;
         }
 
         /** As que se anunciam pelo mDNS dão o serviço com um nome de domínio; as outras, pelo SSDP, com um URN. */
@@ -82,10 +82,13 @@ public final class Procura {
     public static List<JSONObject> procurar(Rede rede, Identidade identidade, String meuEndereco) throws InterruptedException {
         Map<Marca, Map<String, String>> achadas = quemResponde(rede);
         List<JSONObject> tvs = quemSao(rede, identidade, achadas, false);
-        if (meuEndereco == null || achadas.containsKey(Marca.FIRE)) return tvs;
+        // A casa pode ter uma TV que responde e outra, de outra marca, que não.
+        Set<Marca> caladas = EnumSet.allOf(Marca.class);
+        caladas.removeAll(achadas.keySet());
+        if (meuEndereco == null || caladas.isEmpty()) return tvs;
         List<String> daCasa = new ArrayList<>();
         for (int fim = 1; fim < 255; fim++) daCasa.add(meuEndereco.substring(0, meuEndereco.lastIndexOf('.') + 1) + fim);
-        tvs.addAll(quemSao(rede, identidade, comPortaAberta(rede, daCasa, achadas.isEmpty() ? EnumSet.allOf(Marca.class) : EnumSet.of(Marca.FIRE)), true));
+        tvs.addAll(quemSao(rede, identidade, comPortaAberta(rede, daCasa, caladas), true));
         return tvs;
     }
 
@@ -213,15 +216,15 @@ public final class Procura {
         return nome.toString();
     }
 
-    /** Quais destes endereços têm aberta a porta de cada uma destas marcas, sem nome. */
+    /** Quais destes endereços têm aberta uma das portas de cada uma destas marcas, sem nome. */
     private static Map<Marca, Map<String, String>> comPortaAberta(Rede rede, List<String> enderecos, Set<Marca> marcas) throws InterruptedException {
         Map<Marca, Map<String, String>> achadas = new EnumMap<>(Marca.class);
         for (Marca marca : marcas) achadas.put(marca, new ConcurrentSkipListMap<>());
         ExecutorService turma = Executors.newFixedThreadPool(PORTAS_AO_MESMO_TEMPO);
         for (String endereco : enderecos) {
-            for (Marca marca : marcas) turma.execute(() -> {
+            for (Marca marca : marcas) for (int porta : marca.portas) turma.execute(() -> {
                 try (Socket ligacao = rede.ligacao()) {
-                    ligacao.connect(new InetSocketAddress(InetAddress.getByName(endereco), marca.porta), ESPERA_DA_PORTA);
+                    ligacao.connect(new InetSocketAddress(InetAddress.getByName(endereco), porta), ESPERA_DA_PORTA);
                     achadas.get(marca).put(endereco, "");
                 } catch (IOException e) {
                     // Ninguém nesse endereço, ou não é uma TV.

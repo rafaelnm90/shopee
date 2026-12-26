@@ -101,6 +101,13 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await celular.olhar(), { ligada: false, app: "" });
   }));
 
+  test("a LG antiga que não responde na rede é achada pela porta dela, também com o endereço digitado", com("lg", abrirLg, { nova: false, rede: "127.0.8" }, async (tv, celular) => {
+    const achada = [{ tipo: "lg", nome: "TV LG", id: "lg-de-mentira", endereco: celular.endereco }];
+    assert.deepEqual(await celular.procurar(), achada);
+    assert.deepEqual(await celular.em(), achada);
+    assert.equal(tv.perguntou, 0, "procurar não faz pergunta nenhuma na tela");
+  }));
+
   test("a Samsung: com o sim, dá a lista dos aplicativos, e diz qual está na tela", com("samsung", abrirSamsung, {}, async (tv, celular) => {
     assert.match(await celular.ligar(), /^na TV: Se ela perguntar sobre o Quero Ver, permita.*\nligada /);
     assert.deepEqual(celular.ficha().aplicativos, ["3201907018807", "3202301029760", "111299001912"], "só os que a pessoa instala");
