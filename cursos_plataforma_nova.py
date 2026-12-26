@@ -324,6 +324,24 @@ def cartoes_so_com_imagem(xml):
     return bool(nomes) and all(IMAGEM_NO_NOME.fullmatch(nome) for nome in nomes)
 
 
+def pede_a_escolha(xml):
+    """
+    A lista do produto em cartões sai da escolha do módulo: os cartões só com imagem ou mais de um, numa fila que anda para o lado, em que
+    a página só mostra os dois primeiros (o curso 28, 26/12/2026). O e-book, de um cartão só, é lido por ele.
+    """
+    return cartoes_so_com_imagem(xml) or len(cartoes_na_tela(xml)) > 1
+
+
+def _ate_os_cartoes(d, pausa):
+    """A página do produto rolada até os cartões dos módulos: True quando a lista dele sai da escolha do módulo (pede_a_escolha)."""
+    for _ in range(ROLAGENS_DAS_COMPRAS):
+        xml = d.dump_hierarchy()
+        if cartoes_na_tela(xml):
+            return pede_a_escolha(xml)
+        _rolar(d, pausa, xml=xml)
+    return False
+
+
 def modulo_da_escolha(xml):
     """A escolha do módulo da página Conteúdos, inteira à vista: (o nome do módulo aberto, o centro dela); None sem ela."""
     if not pagina_dos_conteudos(xml):
@@ -1171,19 +1189,22 @@ def abrir_o_player(d, numero, pausa):
     """
     A página do player do curso novo: a lista de compras, o produto do curso e o Assista. "" com o player na tela (a
     aula que o site escolher); o porquê fixo sem ele. O Assista que não apareceu ganha a página do produto aberta de novo,
-    até VEZES_DO_PRODUTO vezes.
+    até VEZES_DO_PRODUTO vezes; a que ainda assim só tem os cartões dos módulos (o curso 30) é SO_OS_CARTOES, com o alto
+    dela na tela.
     """
     nome = produto_do_curso(numero)
     if not nome:
         return SEM_O_PRODUTO_ESCOLHIDO
-    porque = ""
+    porque, com_cartoes = "", False
     for _ in range(VEZES_DO_PRODUTO):
         porque = abrir_as_compras(d, pausa) or abrir_o_produto(d, nome, pausa) or _tocar_no_assista(d, pausa)
         if porque != SEM_O_ASSISTA:
             return porque
+        com_cartoes = bool(cartoes_na_tela(d.dump_hierarchy()))     # no pé da página, aonde a procura chegou
     # O caso de quem chamou guarda a tela de agora: o alto da página diz mais que o pé dela.
     if not (abrir_as_compras(d, pausa) or abrir_o_produto(d, nome, pausa)):
-        _esperar(d, pausa, _produto_na_tela)
+        _esperar(d, pausa, lambda tela: _produto_na_tela(tela) or cartoes_na_tela(tela), espera=ESPERA_DO_MENU)
+        porque = SO_OS_CARTOES if com_cartoes else porque
     return porque
 
 
@@ -2002,7 +2023,7 @@ def preparar_a_lista(d, numero, pausa):
     conteúdos dos módulos não é guardada). (True, a lista em números) ou (False, o porquê fixo).
     """
     porque = abrir_o_player(d, numero, pausa)
-    pela_escolha = porque == SO_OS_CARTOES and cartoes_so_com_imagem(d.dump_hierarchy())
+    pela_escolha = porque == SO_OS_CARTOES and _ate_os_cartoes(d, pausa)
     if pela_escolha:
         lista, porque = ler_a_lista_pela_escolha(d, pausa)
     elif porque == SO_OS_CARTOES:

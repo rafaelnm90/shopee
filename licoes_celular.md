@@ -399,6 +399,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     de novo antes de desistir; e o caso guarda o alto dela.
 66. **O botão muda de nome depois da 1ª vez** (26/12, às 3h24, o curso 34). "Assistir" vira "Continuar assistindo" num site, e "Acessar"
     vira "Retomar" no outro, porque a aula já foi aberta. **Regra:** ao mapear uma página, abri-la duas vezes e guardar os dois nomes.
+67. **O mesmo site monta a mesma página de vários jeitos** (26/12, às 3h32 e às 3h37, os cursos 28 e 30). A página do produto pode ter o
+    botão que abre as aulas, o aviso com um cartão só, ou a capa, os grupos e uma fila de cartões que anda para o lado, em que só os dois
+    primeiros aparecem: a lista por eles sairia com 2 módulos de 8. **Regra:** contar quantos cartões cabem na tela não diz quantos há;
+    com mais de um, a lista sai da escolha do módulo, que mostra todos, e o módulo vazio é contado e pulado.
 
 ## O que deu certo e vale repetir
 
