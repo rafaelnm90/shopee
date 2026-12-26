@@ -37,6 +37,7 @@ jobs:
           TOKEN: ${{ github.token }}
           REPOSITORIO: ${{ github.repository }}
           ACAO: ${{ inputs.acao }}
+          RAMO: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           git init -q ramo
@@ -58,7 +59,19 @@ jobs:
           chmod 600 ~/.ssh/servidor
           ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
             -o LogLevel=ERROR "$USUARIO@$HOST" \
-            'cd ~/shopee && venv/bin/python3 vendas.py cifrado' > ../novo
+            "RAMO=$(printf '%q' "$RAMO") bash -s" > ../novo <<'SERVIDOR'
+          # Num ramo que não a main, o relatório sai com o código dele, numa pasta à parte: o Claude vê uma conta nova antes do merge.
+          cd ~/shopee || exit 1
+          if [ "$RAMO" = main ]; then
+            venv/bin/python3 vendas.py cifrado
+          else
+            rm -rf .ensaio_vendas && mkdir .ensaio_vendas && git fetch -q origin "$RAMO" \
+              && git archive FETCH_HEAD | tar -x -C .ensaio_vendas && venv/bin/python3 .ensaio_vendas/vendas.py cifrado
+            deu=$?
+            rm -rf .ensaio_vendas
+            exit $deu
+          fi
+          SERVIDOR
           if ! grep -q '^gAAAAA' ../novo; then
             echo "❌ O servidor não devolveu o relatório cifrado."
             exit 1

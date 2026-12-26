@@ -1354,10 +1354,97 @@ def _parte_dos_cliques(pedidos, agora):
         return f"## Cliques (relatório do site do afiliado)\n\nNão entrou: {type(e).__name__}.\n"
 
 
+# --- A comissão que se perde ---
+
+# De setembro a dezembro de 2026, de um terço à metade da comissão de cada mês ficou em pedido cancelado ou sem pagar: por produto, por
+# preço e por hora, para a escolha dos vídeos saber o que sobra de cada venda. Decisão do Claude pela P449 1 (26/12/2026).
+PERDIDOS_NO_RELATORIO = 40
+_COLUNAS_DOS_PERDIDOS = ("pedidos", "perdidos", "% dos pedidos", "comissão que valeu", "comissão perdida", "% da comissão")
+
+
+def _contar_o_pedido(contas, chave, pedido, valor):
+    """Soma o pedido (ou a parte dele) à conta da chave: o que valeu e o que se perdeu, em pedidos e em comissão."""
+    conta = contas.setdefault(chave, {"pedidos": 0, "perdidos": 0, "valeu": 0.0, "perdeu": 0.0})
+    vale = _vale(pedido)
+    conta["pedidos"] += 1
+    conta["perdidos"] += not vale
+    conta["valeu" if vale else "perdeu"] += valor
+
+
+def _linha_dos_perdidos(chave, conta):
+    total = conta["valeu"] + conta["perdeu"]
+    return (*chave, conta["pedidos"], conta["perdidos"], f"{conta['perdidos'] * 100 / conta['pedidos']:.0f}%", _reais(conta["valeu"]),
+            _reais(conta["perdeu"]), f"{conta['perdeu'] * 100 / total:.0f}%" if total else "-")
+
+
+def comissao_por_produto(pedidos, desde, ate=None):
+    """
+    {id do produto: {"nome", "preco", "pedidos", "perdidos", "valeu", "perdeu"}} dos pedidos de desde a ate ("AAAA-MM-DD"). O pedido
+    cancelado chega da API sem a comissão de cada produto: a que o bot guardou do pedido vai em partes iguais.
+    """
+    contas = {}
+    for pedido in pedidos.values():
+        data, itens = pedido.get("data") or "", pedido.get("itens") or []
+        if data < desde or ate and data > ate or not itens:
+            continue
+        for item in itens:
+            ident = str(item.get("id") or item.get("nome") or "?")
+            _contar_o_pedido(contas, ident, pedido, float(pedido.get("comissao_total") or 0) / len(itens))
+            contas[ident]["nome"] = item.get("nome") or contas[ident].get("nome") or ""
+            contas[ident]["preco"] = item.get("preco") or contas[ident].get("preco") or 0
+    return contas
+
+
+def texto_dos_perdidos(pedidos, agora):
+    """Onde a comissão se perde (pedido cancelado ou sem pagar): por mês e, nos últimos DIAS_DA_API dias, por estado, preço, hora, dia da
+    semana, lugar do clique, tipo de canal e produto."""
+    ate, desde = ((agora - timedelta(days=dias)).strftime("%Y-%m-%d") for dias in (1, DIAS_DA_API))
+    por_mes, estados, precos, horas, dias, lugares, tipos = {}, {}, {}, {}, {}, {}, {}
+    for pedido in pedidos.values():
+        data, valor, itens = pedido.get("data") or "", float(pedido.get("comissao_total") or 0), pedido.get("itens") or []
+        if not data or data > ate:
+            continue
+        _contar_o_pedido(por_mes, (f"{data[5:7]}/{data[:4]}", data[:7]), pedido, valor)
+        if data < desde:
+            continue
+        estado = str(pedido.get("status") or "?").upper()
+        estados[estado] = estados.get(estado, 0) + 1
+        _contar_o_pedido(dias, (("seg", "ter", "qua", "qui", "sex", "sáb", "dom")[datetime.strptime(data, "%Y-%m-%d").weekday()],),
+                         pedido, valor)
+        if pedido.get("hora"):
+            comeco = int(pedido["hora"][:2]) // 3 * 3
+            _contar_o_pedido(horas, (f"{comeco:02d}h às {comeco + 3:02d}h",), pedido, valor)
+        if "etiqueta" in pedido:
+            _contar_o_pedido(lugares, (lugar_do_pedido(pedido["etiqueta"]) or "sem etiqueta",), pedido, valor)
+        for item in itens:
+            _contar_o_pedido(precos, (faixa_de_preco(item.get("preco")),), pedido, valor / len(itens))
+            _contar_o_pedido(tipos, (item.get("tipo") or "?",), pedido, valor / len(itens))
+    produtos = sorted(comissao_por_produto(pedidos, desde, ate).values(), key=lambda c: -(c["valeu"] + c["perdeu"]))
+    ordem = {faixa_de_preco(limite): k for k, limite in enumerate((*FAIXAS_DE_PRECO, FAIXAS_DE_PRECO[-1] + 1))}
+    linhas = ["# A comissão que se perde: pedidos cancelados ou sem pagar", "", "## Por mês", ""]
+    linhas += _tabela(("mês", *_COLUNAS_DOS_PERDIDOS), [_linha_dos_perdidos((mes,), conta) for (mes, _ordem), conta in
+                                                        sorted(por_mes.items(), key=lambda par: par[0][1])])
+    linhas += ["", f"Os últimos {DIAS_DA_API} dias, por estado: "
+               + ", ".join(f"{estado} {quantos}" for estado, quantos in sorted(estados.items(), key=lambda par: -par[1]))]
+    for titulo, coluna, contas, chave in (
+            ("Por faixa do preço de uma unidade", "preço", precos, lambda par: ordem.get(par[0][0], 99)),
+            ("Por hora da compra", "hora", horas, lambda par: par[0]),
+            ("Por dia da semana", "dia", dias, lambda par: -par[1]["pedidos"]),
+            ("Por lugar do clique", "lugar", lugares, lambda par: -par[1]["pedidos"]),
+            ("Por tipo de canal", "tipo", tipos, lambda par: -par[1]["pedidos"])):
+        linhas += ["", f"## {titulo}", ""] + _tabela((coluna, *_COLUNAS_DOS_PERDIDOS), [
+            _linha_dos_perdidos(nome, conta) for nome, conta in sorted(contas.items(), key=chave)])
+    linhas += ["", f"## Por produto (os {PERDIDOS_NO_RELATORIO} de maior comissão, contando a perdida)", ""] + _tabela(
+        ("produto", "preço", *_COLUNAS_DOS_PERDIDOS),
+        [_linha_dos_perdidos((conta["nome"][:70], _reais(conta["preco"]) if conta["preco"] else "-"), conta)
+         for conta in produtos[:PERDIDOS_NO_RELATORIO]])
+    return "\n".join(linhas) + "\n"
+
+
 def cifrado():
     """
-    O relatório privado (as vendas, a comparação da tendência da P135, a dos vídeos com o produto em uso e parado, da
-    P374 1, os posts de cada semana ao lado das vendas, o tamanho dos canais, os campeões com o anúncio de hoje, por
+    O relatório privado (as vendas, a comissão que se perde, a comparação da tendência da P135, a dos vídeos com o produto em uso
+    e parado, da P374 1, os posts de cada semana ao lado das vendas, o tamanho dos canais, os campeões com o anúncio de hoje, por
     onde a compra chegou, as vendas diretas e indiretas, os cliques, os posts do robô em números e as punições), cifrado com
     a chave do registro_privado, a que o Claude tem no ambiente. Só o texto cifrado sai do servidor.
     """
@@ -1369,7 +1456,8 @@ def cifrado():
     from fuso import fuso_horario
     pedidos = db.ler_config("banco_pedidos", {}) or {}
     agora = datetime.now(fuso_horario)
-    texto = (relatorio_privado(pedidos, agora) + "\n" + tendencia_shopee_video.comparacao(pedidos) + "\n"
+    texto = (relatorio_privado(pedidos, agora) + "\n" + texto_dos_perdidos(pedidos, agora) + "\n"
+             + tendencia_shopee_video.comparacao(pedidos) + "\n"
              + _parte_do_em_uso(pedidos, agora) + "\n" + _parte_da_narracao(pedidos, agora) + "\n"
              + _parte_do_rosto(pedidos, agora) + "\n" + _parte_do_estilo(pedidos, agora) + "\n"
              + _parte_dos_posts(pedidos, agora) + "\n" + _parte_das_visualizacoes() + "\n"
