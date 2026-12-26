@@ -704,7 +704,7 @@ fora fica numa delas). Nenhuma das 4 de 04/12 tinha botão de inscrição no app
 ## Vitrine do Afiliado (mapeada em 17/12/2026, P406 1)
 
 O caminho: **Eu** → **Criadores & Afiliados** → a aba **Conta** (embaixo) → **Vitrine do Afiliado**. A página da
-vitrine mostra o perfil, a busca, as abas **Produtos** e **Categoria** (as categorias em grade, "emoji + nome" e "N
+vitrine mostra o perfil (embaixo do nome, o **total de vídeos** do Perfil, "1261 Shopee Vídeo"), a busca, as abas **Produtos** e **Categoria** (as categorias em grade, "emoji + nome" e "N
 Itens"), a **Prévia** no alto e, embaixo, o botão **Gerenciamento de Produtos**, que abre na última aba usada. Ali:
 
 - aba **Produtos**: o **+ Adicionar Produto** no alto e um cartão por produto (a foto, o nome, que vem com o "0" do selo

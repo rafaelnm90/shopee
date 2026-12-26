@@ -11547,10 +11547,50 @@ def _ir_a_aba(d, aba):
     raise Parada(MOTIVO_SEM_A_GESTAO)
 
 
+# O total de vídeos do Perfil na página da vitrine (vv.total_de_videos).
+PROCESSO_DO_TOTAL = "total de vídeos do Perfil"
+
+
+def _guardar_o_total_da_tela(d, agora=None):
+    """O total de vídeos da página da vitrine que está na tela, guardado (vv.guardar_o_total); devolve o número, ou None sem ele."""
+    total = vv.total_de_videos(ps.elementos(tela(d)))
+    if total is not None:
+        vv.guardar_o_total(total, agora)
+    registro_processos.registrar(REGISTRO, PROCESSO_DO_TOTAL, "lido" if total is not None else "a página não disse o total",
+                                 ok=total is not None, agora=agora)
+    return total
+
+
+def anotar_o_total_de_videos(d, agora=None):
+    """A página da vitrine aberta, só lendo, e o total de vídeos do Perfil guardado. Devolve o número, ou None sem ele."""
+    ir_ao_inicio(d)
+    seguir(d, CAMINHO_DA_VITRINE)
+    return _guardar_o_total_da_tela(d, agora)
+
+
+def _anotar_o_total_junto(d, agora=None):
+    """
+    Uma vez por dia, depois da vitrine: a vez dela que não teve o que fazer nem abriu a página, e o total é lido aqui. O erro não
+    derruba a rodada.
+    """
+    if agora_br(agora).strftime("%Y-%m-%d") in vv.totais_de_videos():
+        return
+    try:
+        anotar_o_total_de_videos(d, agora)
+    except Verificacao:
+        raise
+    except Parada as e:
+        registro_processos.registrar(REGISTRO, PROCESSO_DO_TOTAL, "parou", e.motivo, ok=False, agora=agora)
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Erro ao ler o total de vídeos: {type(e).__name__}")
+
+
 def abrir_a_gestao_da_vitrine(d):
     """O Gerenciamento de Produtos da vitrine aberto pelo Eu, na aba Produtos. Parada sem ele."""
     ir_ao_inicio(d)
     seguir(d, CAMINHO_DA_VITRINE)
+    # De passagem, o total de vídeos do Perfil, que fica nesta página.
+    _guardar_o_total_da_tela(d)
     tocar(d, vv.TITULO_DA_GESTAO, 6)
     _ir_a_aba(d, vv.ABA_DOS_PRODUTOS)
 
@@ -16194,6 +16234,7 @@ def _agir(d, acao, ident, preparar, config, agora, pedido=False, comeco=None, de
                 _ler_as_campanhas_junto(d, agora)
             # A vitrine do afiliado, uma vez por dia, também na Saúde do dia no curso (P406 1).
             _atualizar_a_vitrine_junto(d, agora, no_curso=so_a_saude)
+            _anotar_o_total_junto(d, agora)
             # E, de 3 em 3 dias, as lojas das Ofertas Exclusivas, também na Saúde do dia no curso (menos de 1 min).
             _ler_as_exclusivas_junto(d, agora)
             # E, uma vez por semana, os cliques nos links dele, no site do afiliado (uns 2 min).

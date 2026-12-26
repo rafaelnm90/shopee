@@ -3360,10 +3360,19 @@ def vitrine_no_explorar(d, argumento=""):
     """
     O passo vitrine do explorar (P406 1): a vez da vitrine do afiliado como a rodada do robô faz uma vez por dia
     (robo_shopee_video.atualizar_a_vitrine), com até N produtos (vitrine:N; sem o N, 1), para conferir de dia sem
-    esperar por ela. Não gasta a vez do dia do robô; a tela de cada passo fica nos casos nas primeiras vezes. No log,
-    só os números e os motivos fixos do código.
+    esperar por ela. Não gasta a vez do dia do robô; a tela de cada passo fica nos casos nas primeiras vezes. O
+    vitrine:total só lê o total de vídeos do Perfil, que fica na mesma página. No log, só os números e os motivos fixos do
+    código.
     """
     import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
+    if argumento == "total":
+        try:
+            total = robo.anotar_o_total_de_videos(d)
+        except robo.Verificacao:
+            return False, "a Verificação da Shopee na tela"
+        except robo.Parada as e:
+            return False, str(e)
+        return total is not None, f"{total} vídeo(s) no Perfil" if total is not None else "a página da vitrine não disse o total"
     try:
         limite = int(argumento or 1)
     except ValueError:

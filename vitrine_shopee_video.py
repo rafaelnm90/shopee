@@ -57,6 +57,38 @@ def _momento(agora=None):
     return agora_br(agora).strftime("%Y-%m-%d %H:%M:%S")
 
 
+# O total de vídeos do Perfil, que o app escreve embaixo do nome no alto da página da vitrine ("1261 Shopee Vídeo"): o Rafael
+# mostrou onde fica (vídeo dele de 25/12/2026, às 22h29), e o número bateu com a grade contada um a um às 21h12. O robô o anota
+# uma vez por dia (robo_shopee_video.anotar_o_total_de_videos): o total que cai sem o robô apagar nada diz que um vídeo saiu do
+# ar, e o checkup avisa. DECISOES.md, Shopee Vídeo.
+CHAVE_DO_TOTAL = "shopee_video_total_de_videos"
+DIAS_DO_TOTAL = 60
+TOTAL_DE_VIDEOS = re.compile(r"(\d{1,3}(?:\.\d{3})+|\d+) Shopee V[ií]deos?", re.I)
+
+
+def total_de_videos(lista):
+    """O total de vídeos do Perfil na página da vitrine (os elementos da tela), ou None sem ele."""
+    achado = next((achado for achado in (TOTAL_DE_VIDEOS.fullmatch(" ".join(el["texto"].split())) for el in lista) if achado), None)
+    return int(achado.group(1).replace(".", "")) if achado else None
+
+
+def guardar_o_total(total, agora=None):
+    """O total de hoje, no lugar do que já havia do dia; ficam os últimos DIAS_DO_TOTAL dias lidos."""
+    momento = agora_br(agora)
+
+    def anotar(guardado):
+        dias = guardado.setdefault("dias", {})
+        dias[momento.strftime("%Y-%m-%d")] = {"videos": total, "em": _momento(momento)}
+        for dia in sorted(dias)[:-DIAS_DO_TOTAL]:
+            del dias[dia]
+    db.atualizar_config(CHAVE_DO_TOTAL, anotar)
+
+
+def totais_de_videos():
+    """{dia: {"videos", "em"}} dos totais já lidos."""
+    return (db.ler_config(CHAVE_DO_TOTAL, {}) or {}).get("dias") or {}
+
+
 def ler():
     """O que o robô guardou da vitrine: {"produtos": {itemId: {...}}, "categorias", "feita_em", "mais_vendidos",
     "falhas"}."""

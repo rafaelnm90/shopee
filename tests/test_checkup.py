@@ -2229,6 +2229,45 @@ def test_o_checkup_mostra_a_leitura_do_perfil_e_os_estilos_so_em_porcento():
                        "outros estilos"]
 
 
+def test_o_checkup_avisa_quando_o_total_de_videos_do_perfil_cai(monkeypatch):
+    # O total que o app escreve na Vitrine do Afiliado, que o Rafael mostrou em 25/12/2026, às 22h29.
+    import apelacoes_shopee_video as apelacoes
+    import assistente_shopee_video as assistente
+    import robo_shopee_video as robo
+    import vitrine_shopee_video as vitrine
+    assert checkup.CHAVE_DO_TOTAL_SV == vitrine.CHAVE_DO_TOTAL
+    assert checkup._linha_do_total(checkup.total_de_videos_do_perfil()) == "" and checkup.pontos_do_total() == []
+    vitrine.guardar_o_total(1258, AGORA - timedelta(days=2))
+    assert checkup._linha_do_total(checkup.total_de_videos_do_perfil()).endswith(f": 1258 em {AGORA - timedelta(days=2):%d/%m}")
+    # Sem as tabelas dos posts ainda, a conta não cai.
+    vitrine.guardar_o_total(1260, AGORA - timedelta(days=1))
+    assert "(+2); postados que o robô conhece nesse tempo: 0; apagados por ele: 0" in checkup._linha_do_total(
+        checkup.total_de_videos_do_perfil())
+    # 2 do robô, 1 marcado com o Postei e 1 achado no Perfil sem ele, no dia; e um de antes, fora da conta.
+    ontem = (AGORA - timedelta(hours=20)).strftime("%Y-%m-%d %H:%M:%S")
+    antes = (AGORA - timedelta(days=9)).strftime("%Y-%m-%d %H:%M:%S")
+    for quando in (ontem, ontem, antes):
+        ident = robo.criar("x")
+        robo.atualizar(ident, estado="postado", postado_em=quando)
+    for i, colunas in enumerate(({"postado_em": ontem}, {"no_ar_em": ontem}, {"postado_em": antes})):
+        assistente.registrar(f"viral:{i}", "enviado", agora=AGORA, estilo="normal")
+        with checkup.db.conexao() as con:
+            for coluna, valor in colunas.items():
+                con.execute(f"UPDATE shopee_video_enviados SET {coluna} = ? WHERE id_unico = ?", (valor, f"viral:{i}"))
+    vitrine.guardar_o_total(1257, AGORA)
+    total = checkup.total_de_videos_do_perfil()
+    assert (total["postados"], total["apagados"], total["caiu"]) == (4, 0, True)
+    assert checkup.pontos_do_total() == [
+        f"Vídeos no Perfil: o total caiu de 1260 ({AGORA - timedelta(days=1):%d/%m}) para 1257 ({AGORA:%d/%m}), e o robô apagou "
+        "0: a Shopee tirou algum ou o Rafael apagou"]
+    # O que o próprio robô apagou (o vídeo de Produto Irrelevante, P183 2) não é queda.
+    for i in range(3):
+        apelacoes.guardar("Produto Irrelevante", f"2{i}/12/2026", "", titulo=f"v{i}", agora=AGORA)
+    with checkup.db.conexao() as con:
+        con.execute("UPDATE shopee_video_punicoes SET apagado_em = ?", (ontem,))
+    assert checkup.pontos_do_total() == [] and "(-3)" in checkup._linha_do_total(checkup.total_de_videos_do_perfil())
+
+
 def test_o_checkup_mostra_os_pedidos_de_cada_chave_da_ia_por_dia():
     # Um processo novo com a IA (23/12: a frase do começo e a busca dos campeões) só pesa no bolso se passar da chave grátis.
     import api_gemini
