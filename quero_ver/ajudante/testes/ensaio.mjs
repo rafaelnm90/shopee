@@ -154,11 +154,11 @@ async function tocarNaPagina(oQue) {
 }
 
 /**
- * O celular emulado às vezes liga sem entrar no Wi-Fi dele ou, depois de reiniciar, ganha o endereço e não o caminho; e é por ele
- * que o ajudante fala com a TV. Devolve o caminho que ele ganhou.
+ * O celular emulado às vezes liga sem entrar no Wi-Fi dele ou, depois de reiniciar, ganha o endereço e não o caminho, ou só o
+ * caminho do IPv6; e é pelo do IPv4 que o ajudante fala com a TV. Devolve o que ele ganhou.
  */
 async function ligarOWifi() {
-  const caminho = () => celular.shell("ip route show table all dev wlan0 | grep ^default; true");
+  const caminho = () => celular.shell("ip route show table all dev wlan0 | grep '^default via 10[.]'; true");
   for (let vez = 1; vez <= 5; vez++) {
     for (const fim = Date.now() + 25_000; Date.now() < fim; await esperar(2000)) if (caminho()) return caminho();
     dizer("sem Wi-Fi:", redes());
