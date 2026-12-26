@@ -3540,6 +3540,9 @@ def test_lista_dos_mais_vendidos_lida_da_tela_com_os_numeros_do_app():
     assert ps.filtro_dos_mais_vendidos(lista, ps.PERIODOS_DOS_MAIS_VENDIDOS) == "semanal"
     assert ps.rotulo_do_filtro(lista, ps.PERIODOS_DOS_MAIS_VENDIDOS) == (121, 666)
     assert ps.opcao_do_filtro(lista, "Mensal") is None
+    # A aba Tendência; com a página rolada, o título no alto repete o nome da aba aberta.
+    assert ps.aba_dos_mais_vendidos(lista, "Tendência") == (270, 530) and ps.aba_dos_mais_vendidos(lista, "Campanhas") is None
+    assert ps.aba_dos_mais_vendidos(lista + ps.elementos(_no_dos_mais_vendidos("Tendência", (100, 90, 400, 150))), "Tendência") == (270, 530)
     # O coração e o compartilhar de cada produto nunca são tocados, nem pelo explorar.
     assert ps.proibido_no_ponto(xml, 892, 754 + 293) and ps.proibido_no_ponto(xml, 994, 1124 + 293)
     assert ps.eh_alvo_proibido("@AN_component_IcLikeActiveIcLike_Img")
