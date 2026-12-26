@@ -2899,8 +2899,22 @@ PROMPT_DO_ALTO = (
     "retângulo vermelho fica em cima de alguma parte do produto ({nome}) ou de alguma parte do rosto de alguém (a "
     "testa, os olhos, o nariz, a boca ou o queixo). O fundo, a mesa, as mãos e as outras coisas da cena que não são "
     "o produto nem um rosto não contam.\n"
-    "Responda só com um JSON: {{\"cobre\": [true ou false para cada imagem, na ordem]}}"
+    "Diga também, para cada imagem, na mesma ordem, o que aparece dentro do retângulo, em até 6 palavras (\"dentro\"), e se ali só há um "
+    "pedaço liso do produto (\"liso\"). O \"liso\" só é true quando, em todos os quadros da imagem, o produto é tão grande na cena que "
+    "vai de um lado ao outro dela, como uma cortina, um tapete, uma colcha ou um tecido filmado de perto, e dentro do retângulo só "
+    "aparece o pano ou a superfície dele, igual ao que há em volta, sem rosto, sem mão, sem a beirada do produto e sem nenhum detalhe "
+    "dele (argola, trilho, barra, costura, botão, zíper, bolso, estampa ou letra). Na dúvida, false.\n"
+    "Responda só com um JSON: {{\"cobre\": [true ou false para cada imagem, na ordem], \"dentro\": [o que há em cada uma], "
+    "\"liso\": [true ou false para cada uma]}}"
 )
+# Quando o produto enche a tela (uma cortina, um tapete, uma colcha), o texto pode ir num pedaço liso dele, e nunca em cima de um rosto nem
+# do detalhe que o vídeo mostra, como a argola ou a barra (escolha do Rafael de 26/12/2026, P472 1). A IA diz o que há no lugar do texto, e
+# estas palavras dela o tiram do liso, mesmo com o "liso" dela. DECISOES.md, Shopee Vídeo.
+NAO_E_LISO = re.compile(
+    r"\b(?:rostos?|cabe[çc]as?|cabelos?|bocas?|olhos?|pesco[çc]os?|m[ãa]os?|dedos?|bra[çc]os?|pernas?|p[ée]s?|pessoas?|argolas?|ilh[óo]s|"
+    r"ilhoses|trilhos?|var(?:ão|ões)|ganchos?|bainhas?|barras?|barrados?|beiradas?|bordas?|costuras?|bot(?:ão|ões)|z[íi]per(?:es)?|"
+    r"bolsos?|al[çc]as?|golas?|mangas?|estampas?|estampad\w+|desenhos?|bordad\w+|letras?|textos?|palavras?|n[úu]meros?|logo\w*|marcas?|"
+    r"etiquetas?|franjas?|la[çc]os?)\b", re.IGNORECASE)
 UM_TEXTO_NOSSO, A_FOTO_DO_ANUNCIO = "um texto nosso", "uma foto pequena do anúncio"
 # A seta some enquanto uma coisa que o criador pôs por cima passa pelo lugar dela (P218 1), pelo lugar que a IA dá, e ela às vezes erra o
 # lugar ou toma por colado o que foi filmado: em 26/12/2026, a piscina ficou sem a seta os 11 s inteiros, com o texto do criador só no
@@ -2918,6 +2932,7 @@ PROMPT_DA_SETA = (
 )
 PROCESSO_DO_ALTO = "edição do vídeo: alto conferido nos quadros"
 ALTO_LIVRE, ALTO_OCUPADO, ALTO_LIVRE_EM_PARTE = "livre", "ocupado", "livre em parte"
+ALTO_NO_LISO = "livre num pedaço liso do produto"
 ALTO_SEM_RESPOSTA = "a 2ª pergunta ficou sem resposta"
 # Por que ela ficou sem resposta, no detalhe do registro (textos fixos), para a falha mostrar a causa.
 ALTO_SEM_OS_QUADROS = "um quadro do vídeo não saiu"
@@ -3003,11 +3018,31 @@ def _cobre_na_resposta(texto, quantos):
     return [any(cobre)] if quantos == 1 else cobre if len(cobre) == quantos else None
 
 
-def _o_que_cobrem(video, lugares, nome="", o_que="", pedido=PROMPT_DO_ALTO):
+def _lisos_na_resposta(texto, quantos):
+    """
+    [é um pedaço liso do produto que enche a tela?] de cada lugar na resposta da IA ao PROMPT_DO_ALTO (P472 1): o "liso" dela, com o que ela
+    diz que há ali ("dentro") sem nada do NAO_E_LISO. O que falta ou veio fora do formato não é liso.
+    """
+    dados = _json_do_texto(texto) or {}
+    liso, dentro = dados.get("liso"), dados.get("dentro")
+    liso, dentro = ([liso] if isinstance(liso, bool) else liso), ([dentro] if isinstance(dentro, str) else dentro)
+    if not isinstance(liso, list) or not isinstance(dentro, list) or not liso or not dentro:
+        return [False] * quantos
+    if quantos == 1:                        # com um lugar só, ela às vezes responde por quadro
+        liso, dentro = [all(sim is True for sim in liso)], [" ".join(map(str, dentro))]
+    if len(liso) != quantos or len(dentro) != quantos:
+        return [False] * quantos
+    # "Pano liso, sem argolas nem barra" fala do que não está ali.
+    ha = [re.sub(r"\bsem\s+\w+(?:(?:,|\s+e|\s+nem|\s+ou)\s+\w+)*", " ", str(palavras), flags=re.IGNORECASE) for palavras in dentro]
+    return [sim is True and bool(palavras.strip()) and not NAO_E_LISO.search(palavras) for sim, palavras in zip(liso, ha)]
+
+
+def _o_que_cobrem(video, lugares, nome="", o_que="", pedido=PROMPT_DO_ALTO, lisos=None):
     """
     [cobre?] de cada um dos lugares [(início, fim, caixa)], nos quadros do momento dele (_quadros_do_momento e o pedido): em
     algum quadro, o que vai entrar ali (o_que) fica em cima do produto ou de um rosto (PROMPT_DO_ALTO) ou do que o criador colou no
-    vídeo (PROMPT_DA_SETA)? A resposta fora do formato é pedida mais uma vez. (None, o porquê fixo) sem a resposta.
+    vídeo (PROMPT_DA_SETA)? A resposta fora do formato é pedida mais uma vez. (None, o porquê fixo) sem a resposta. lisos: a lista que
+    recebe se cada lugar é um pedaço liso do produto que enche a tela (_lisos_na_resposta).
     """
     imagens = []
     for inicio, fim, caixa in lugares:
@@ -3022,6 +3057,8 @@ def _o_que_cobrem(video, lugares, nome="", o_que="", pedido=PROMPT_DO_ALTO):
             return None, ALTO_SEM_A_IA
         cobre = _cobre_na_resposta(texto, len(lugares))
         if cobre is not None:
+            if lisos is not None:
+                lisos[:] = _lisos_na_resposta(texto, len(lugares))
             return cobre, ""
     return None, ALTO_FORA_DO_FORMATO
 
@@ -3040,7 +3077,8 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
     ALTO_SEM_OS_QUADROS, ALTO_SEM_A_IA ou ALTO_FORA_DO_FORMATO}); (0, 0, {}) sem nada a conferir. Cada texto do momento
     (textos["momentos"], momentos_nos_vaos; na_cena: a frase do começo já passou antes do vídeo) é conferido na mesma pergunta e
     leva a resposta com ele ("livre"). O rosto que o servidor mede embaixo do retângulo (rostos.do_video) o cobre, mesmo com a IA
-    dizendo que está livre ou sem responder; "rosto" conta quantos só a medida viu.
+    dizendo que está livre ou sem responder; "rosto" conta quantos só a medida viu. O retângulo em cima só de um pedaço liso do produto
+    que enche a tela fica livre (P472 1); "liso" conta quantos.
     """
     alto = "alto_direita" if lado == MINIATURA_A_ESQUERDA else "alto_esquerda"
     momentos = []
@@ -3079,9 +3117,15 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
         return 0, 0, {}
     lugares = [(*((momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]), caixa)
                for momento, caixa in conferidos]
-    cobre, motivo = _o_que_cobrem(video, lugares, nome, UM_TEXTO_NOSSO)
+    lisos = [False] * len(lugares)
+    cobre, motivo = _o_que_cobrem(video, lugares, nome, UM_TEXTO_NOSSO, lisos=lisos)
     no_rosto = rostos.cobertos(rostos.do_video(video), lugares)
     discordou = {"livre": 0, "ocupado": 0} if cobre else {"motivo": motivo}
+    if cobre:
+        no_liso = [em_cima and liso and not rosto for em_cima, liso, rosto in zip(cobre, lisos, no_rosto)]
+        cobre = [em_cima and not liso for em_cima, liso in zip(cobre, no_liso)]
+        if any(no_liso):
+            discordou["liso"] = sum(no_liso)
     if any(no_rosto):
         discordou["rosto"] = sum(rosto and not (cobre and cobre[n]) for n, rosto in enumerate(no_rosto))
     elif not cobre:
@@ -3108,12 +3152,14 @@ def resultado_do_alto(conferidos, livres, discordou=None):
     os momentos em que a 1ª resposta da IA discordou dos quadros (discordou, o de conferir_o_alto), quando algum, e,
     sem a resposta, o porquê, quando veio.
     """
-    motivo, no_rosto = (discordou or {}).get("motivo"), (discordou or {}).get("rosto")
+    motivo, no_rosto, no_liso = (discordou or {}).get("motivo"), (discordou or {}).get("rosto"), (discordou or {}).get("liso")
     com_rosto = f"; {no_rosto} com um rosto que só a medida viu" if no_rosto else ""
     if livres is None:
         return ALTO_SEM_RESPOSTA, f"{conferidos} momento(s) a conferir" + (f"; {motivo}" if motivo else "") + com_rosto
-    resultado = ALTO_LIVRE if livres == conferidos else ALTO_OCUPADO if not livres else ALTO_LIVRE_EM_PARTE
+    resultado = ALTO_NO_LISO if no_liso else ALTO_LIVRE if livres == conferidos else ALTO_OCUPADO if not livres else ALTO_LIVRE_EM_PARTE
     detalhe = f"{livres} de {conferidos} momento(s) com o alto livre nos quadros"
+    if no_liso:
+        detalhe += f"; {no_liso} num pedaço liso do produto que enche a tela"
     if (discordou or {}).get("livre"):
         detalhe += f"; {discordou['livre']} livre(s) pela 1ª resposta e coberto(s) nos quadros"
     if (discordou or {}).get("ocupado"):
