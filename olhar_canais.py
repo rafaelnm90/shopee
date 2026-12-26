@@ -8,7 +8,8 @@ lugar. Vale para todo canal e grupo em que o Rafael é dono ou administrador (a 
 ele criar depois) e para a conversa dele com o bot, onde chegam os vídeos e os avisos, sem as mensagens com dado de acesso. O
 radar faz o mesmo, só com o texto, nos grupos dos outros em que a conta dele já está (pedido das 18:16: as conversas, as dúvidas
 e as mudanças de regra da Shopee), com o que a IA separou; lá, nada é postado nem respondido. As vistas dizem quantas pessoas
-veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda). Os grupos dizem em quais grupos dos
+veem cada tipo de post dos canais dele, por hora e por dia, na última semana (toda segunda), com as estatísticas que o Telegram dá ao
+dono do canal (estatisticas_dos_canais: a notificação ligada, quem entrou e de onde veio). Os grupos dizem em quais grupos dos
 outros as pessoas podem divulgar (convites_nos_grupos.py, P452 3). A busca diz em que lugar os canais dele aparecem quando
 alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com os dele. As fontes dizem que canais e grupos dos
 outros, em que a conta já está, mandam vídeo com link da Shopee, e se os robôs já os capturam. As fontes de fora dizem o que
@@ -46,6 +47,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 import convites_nos_grupos
 import db
+import estatisticas_dos_canais
 import fuso
 import links_shopee
 import pack_de_videos
@@ -764,6 +766,11 @@ async def vistas(client, _horas, pasta):
         if not posts:
             continue
         membros = await _membros(client, entidade)
+        try:
+            do_telegram = await estatisticas_dos_canais.de_um_canal(client, entidade)
+        except Exception as erro:
+            logger.warning(f"⚠️ [Olhar] As estatísticas do Telegram não vieram: {type(erro).__name__}")
+            do_telegram = f"As estatísticas do Telegram não vieram ({type(erro).__name__})."
         contas["conversas"] += 1
         contas["posts"] += len(posts)
         tipos, dias = sorted({p[1] for p in posts}), sorted({p[0].date() for p in posts})
@@ -773,7 +780,8 @@ async def vistas(client, _horas, pasta):
             + [""] + _tabela_das_vistas("hora do post", [(f"{de}h às {fim}h", [v for q, _t, v in posts if de <= q.hour < fim])
                                                          for de, fim in FAIXAS_DA_HORA], membros)
             + [""] + _tabela_das_vistas("dia", [(f"{dia:%d/%m}", [v for q, _t, v in posts if q.date() == dia])
-                                                for dia in dias], membros)) + "\n")
+                                                for dia in dias], membros)
+            + (["", do_telegram] if do_telegram else [])) + "\n")
     with open(os.path.join(pasta, "vistas.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Quem vê os posts dos canais, em {DIAS_DAS_VISTAS} dias (até {ate.astimezone(fuso.fuso_horario):%d/%m %H:%M}, "
                       "só os posts com 1 dia ou mais no ar)\n\n" + "\n".join(partes))
