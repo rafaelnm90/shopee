@@ -115,7 +115,7 @@ final class Vigia {
                 if (!achada.optString("tipo").equals(tv.optString("tipo")) || !achada.optString("id").equals(tv.optString("id"))) continue;
                 guardado.aprender(tv.put("endereco", achada.optString("endereco")));
             }
-        } catch (IOException | JSONException e) {
+        } catch (JSONException e) {
             Log.w(REGISTRO, "sem procura: " + e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

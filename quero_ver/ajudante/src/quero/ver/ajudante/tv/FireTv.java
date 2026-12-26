@@ -88,9 +88,9 @@ final class FireTv extends Tv {
             return true;
         } catch (ConnectException e) {
             throw new FaltaPreparar("Com o controle da Fire TV:\n"
-                    + "1. Abra Configurações e entre em Minha Fire TV. Nas TVs que já vêm com ela, é Dispositivo e software.\n"
-                    + "2. Entre em Sobre e aperte 7 vezes o botão do meio em cima do nome dela, o primeiro da lista.\n"
-                    + "3. Volte uma tela, entre em Opções do desenvolvedor e ligue a Depuração ADB.\n"
+                    + "1. Abra Configurações e entre em Meu Fire TV. Nas TVs que já vêm com ele, é Dispositivo e software.\n"
+                    + "2. Entre em Sobre e aperte 7 vezes o botão do meio em cima do nome dele, o primeiro da lista.\n"
+                    + "3. Volte uma tela, entre em Opções para desenvolvimento e ligue a Depuração ADB.\n"
                     + "Se em Sobre está escrito Vega OS, essa opção não existe, e não consigo ver o que passa nela.");
         } catch (JSONException e) {
             throw new IOException(e);

@@ -12,6 +12,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -26,6 +27,7 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Consumer;
 import org.json.JSONException;
 import org.json.JSONObject;
 import quero.ver.ajudante.tv.Procura;
@@ -155,8 +157,44 @@ public final class Tela extends Activity {
         if (tvs == null) limpar("O celular está sem Wi-Fi", "A TV só atende quem está no mesmo Wi-Fi que ela. Ligue o Wi-Fi do celular e tente de novo.");
         else if (tvs.isEmpty()) limpar("Não achei a TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV.");
         else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
-        if (tvs != null && tvs.isEmpty()) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Minha Fire TV, Opções do desenvolvedor.");
+        if (tvs != null && tvs.isEmpty()) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
         if (tvs != null) for (JSONObject tv : tvs) botao(tv.optString("nome"), () -> ligar(tv));
+        leve("Procurar de novo", this::procurar);
+        if (tvs != null) leve("Digitar o endereço da TV", this::pedirEndereco);
+    }
+
+    /** Para a TV que a procura não acha, e a pessoa sabe onde está. */
+    private void pedirEndereco() {
+        Wifi wifi = Wifi.agora(this);
+        if (wifi == null) {
+            achadas(null);
+            return;
+        }
+        limpar("Qual é o endereço da TV?", "É o Endereço IP, que está nos ajustes de rede dela. No Fire TV: Configurações, Meu Fire TV, Sobre, Rede.");
+        texto("O celular está em " + wifi.endereco + ". O da TV começa igual, se os dois estão na mesma rede.");
+        EditText campo = campo("Endereço da TV", 24, digitado -> {
+            String endereco = digitado.replace(',', '.').trim();
+            if (!endereco.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return;
+            int desta = ocupar("Chamando a TV…", null);
+            trabalhar(() -> {
+                List<JSONObject> tvs = Procura.em(wifi, guardado.identidade(), endereco);
+                naTela(desta, () -> respondeu(tvs));
+            }, falhou -> naTela(desta, () -> respondeu(List.of())));
+        });
+        campo.setKeyListener(DigitsKeyListener.getInstance("0123456789.,"));
+        campo.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        campo.setText(wifi.endereco.substring(0, wifi.endereco.lastIndexOf('.') + 1));
+        campo.setSelection(campo.length());
+        leve("Procurar de novo", this::procurar);
+    }
+
+    private void respondeu(List<JSONObject> tvs) {
+        if (!tvs.isEmpty()) {
+            achadas(tvs);
+            return;
+        }
+        limpar("Ninguém respondeu nesse endereço", "Confira o endereço na tela da TV e se ela está ligada. Na Fire TV, a Depuração ADB também tem de estar ligada.");
+        botao("Digitar de novo", this::pedirEndereco);
         leve("Procurar de novo", this::procurar);
     }
 
@@ -214,30 +252,35 @@ public final class Tela extends Activity {
     private void codigo(int desta, boolean errado, LinkedBlockingQueue<String> digitado) {
         limpar(errado ? "Não é esse código" : "Digite o código da TV", errado ? "Confira na tela da TV e digite de novo." : "São 6 letras e números, na tela da TV.");
         vez = desta;
-        EditText campo = new EditText(this);
-        campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        campo.setFilters(new InputFilter[] {new InputFilter.LengthFilter(6), new InputFilter.AllCaps()});
-        campo.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        campo.setTextSize(34);
-        campo.setLetterSpacing(0.3f);
-        campo.setTypeface(Typeface.MONOSPACE);
-        campo.setGravity(Gravity.CENTER);
-        campo.setContentDescription("Código da TV");
-        por(campo, 8);
-        Runnable pronto = () -> {
-            if (campo.length() != 6) return;
-            String codigo = campo.getText().toString();
+        EditText campo = campo("Código da TV", 34, codigo -> {
+            if (codigo.length() != 6) return;
             ocupar("Conferindo o código…", null);
             vez = desta;
             digitado.add(codigo);
-        };
+        });
+        campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        campo.setFilters(new InputFilter[] {new InputFilter.LengthFilter(6), new InputFilter.AllCaps()});
+        campo.setLetterSpacing(0.3f);
+        campo.setTypeface(Typeface.MONOSPACE);
+        leve("Cancelar", () -> digitado.add(DESISTIU));
+    }
+
+    /** Um lugar para digitar e o botão Pronto, que entrega o que foi digitado. O do teclado faz o mesmo. */
+    private EditText campo(String oQue, int tamanho, Consumer<String> aoAcabar) {
+        EditText campo = new EditText(this);
+        campo.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        campo.setTextSize(tamanho);
+        campo.setGravity(Gravity.CENTER);
+        campo.setContentDescription(oQue);
+        por(campo, 8);
+        Runnable pronto = () -> aoAcabar.accept(campo.getText().toString());
         campo.setOnEditorActionListener((campoDele, acao, tecla) -> {
             pronto.run();
             return true;
         });
         botao("Pronto", pronto);
-        leve("Cancelar", () -> digitado.add(DESISTIU));
         campo.requestFocus();
+        return campo;
     }
 
     /* As permissões, uma depois da outra. */

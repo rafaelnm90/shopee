@@ -13,9 +13,9 @@ import java.util.Map;
 import org.json.JSONObject;
 
 /**
- * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `ligar TIPO ENDERECO` pede o
- * código no teclado, `olhar TIPO ENDERECO` mostra o que a TV conta e `cast ENDERECO`, só o que o Google Cast dela conta. A
- * identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
+ * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele,
+ * `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO` mostra o que a TV conta e `cast ENDERECO`, só o que o
+ * Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -30,8 +30,8 @@ public final class Olhar {
 
     public static void main(String[] args) throws Exception {
         Identidade identidade = Identidade.em(new File("identidade.p12"));
-        if (args[0].equals("procurar")) {
-            Procura.procurar(REDE, identidade, args[1]).forEach(System.out::println);
+        if (args[0].equals("procurar") || args[0].equals("em")) {
+            (args[0].equals("em") ? Procura.em(REDE, identidade, args[1]) : Procura.procurar(REDE, identidade, args[1])).forEach(System.out::println);
             return;
         }
         if (args[0].equals("cast")) {

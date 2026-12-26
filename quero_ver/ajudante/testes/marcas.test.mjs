@@ -14,6 +14,9 @@ import { after, before, describe, test } from "node:test";
 import { compilar } from "./compilar.mjs";
 import { abrirFire, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
+/** As TVs que a procura escreveu, uma por linha. */
+const as = (escrito) => escrito.split("\n").filter(Boolean).map((linha) => JSON.parse(linha));
+
 describe("as outras marcas", { concurrency: 4 }, () => {
   let classes;
   let caminho;
@@ -24,9 +27,12 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   });
   after(() => rmSync(classes, { recursive: true }));
 
-  /** Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, ficha}. */
-  const com = (tipo, abrir, opcoes, funcao) => async () => {
-    const endereco = `127.0.0.${++ultimo}`;
+  /**
+   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, ficha, procurar,
+   * em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma.
+   */
+  const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
+    const endereco = `${rede}.${++ultimo}`;
     const pasta = mkdtempSync(join(classes, "celular-"));
     const rodar = (...args) => new Promise((pronto) => {
       execFile("java", ["-cp", caminho, "quero.ver.ajudante.tv.Olhar", ...args], { cwd: pasta, timeout: 60_000, env: { ...process.env, LC_ALL: "C.UTF-8" } }, (_, escrito, erro) => pronto({ escrito, erro: erro.split("\n").filter((linha) => !linha.startsWith("Picked up")).join("\n") }));
@@ -45,6 +51,9 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         return vista;
       },
       ficha: () => JSON.parse(readFileSync(join(pasta, `${tipo}-${endereco}.json`), "utf8")),
+      procurar: async () => as((await rodar("procurar", `${rede}.1`)).escrito),
+      em: async (onde = endereco) => as((await rodar("em", onde)).escrito),
+      endereco,
     };
     try {
       await funcao(tv, celular);
@@ -134,6 +143,17 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.netflix.ninja" });
     tv.forca = "Asleep";
     assert.equal((await celular.olhar()).ligada, false);
+  }));
+
+  test("a Fire TV que não responde na rede é achada pela porta da depuração, ou pelo endereço digitado", com("fire", abrirFire, { rede: "127.0.9" }, async (tv, celular) => {
+    const { endereco } = celular;
+    // Pode ser um celular com a depuração ligada: quem escolhe tem de saber disso.
+    assert.deepEqual(await celular.procurar(), [{ tipo: "fire", nome: `Fire TV ou outro Android (${endereco})`, id: "", endereco }]);
+    assert.deepEqual(await celular.em(), [{ tipo: "fire", nome: "Fire TV", id: "", endereco }]);
+    assert.deepEqual(await celular.em("127.0.9.250"), []);
+    assert.equal(tv.perguntou, 0, "procurar não faz pergunta nenhuma na tela");
+    assert.match(await celular.ligar(), /ligada/);
+    assert.deepEqual(await celular.procurar(), [{ tipo: "fire", nome: "Fire TV do quarto", id: "FIRE123", endereco }]);
   }));
 
   test("a Fire TV que diz não, e a que esqueceu o celular", com("fire", abrirFire, {}, async (tv, celular) => {

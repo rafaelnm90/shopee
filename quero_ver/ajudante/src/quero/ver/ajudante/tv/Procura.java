@@ -17,6 +17,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.ExecutorService;
@@ -28,8 +29,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Acha as TVs da casa: pergunta na rede quem é uma e, se ninguém responder, porque há roteador que não passa a pergunta adiante,
- * bate na porta delas em cada endereço da casa.
+ * Acha as TVs da casa: pergunta na rede quem é uma e bate, em cada endereço da casa, na porta das que não responderam. Há
+ * roteador que não passa a pergunta adiante, e Fire TV que não responde nem com a depuração ligada.
  */
 public final class Procura {
     private interface Apresentacao {
@@ -71,21 +72,40 @@ public final class Procura {
     /** Vezes que a pergunta sai (um recado de rede pode se perder) e quanto se espera por respostas depois de cada uma. */
     private static final int VEZES = 3;
     private static final int ESPERA = 1200;
-    private static final int ESPERA_DA_PORTA = 500;
-    private static final int PORTAS_AO_MESMO_TEMPO = 64;
+    /** A TV pelo Wi-Fi pode demorar quase um segundo para atender a primeira batida. */
+    private static final int ESPERA_DA_PORTA = 1200;
+    private static final int PORTAS_AO_MESMO_TEMPO = 128;
 
     private Procura() {}
 
     /** As TVs achadas, {tipo, nome, id, endereco} cada uma. O `meuEndereco` é o do celular no Wi-Fi de casa; sem ele, só pergunta, sem bater em porta nenhuma. */
-    public static List<JSONObject> procurar(Rede rede, Identidade identidade, String meuEndereco) throws IOException, InterruptedException {
+    public static List<JSONObject> procurar(Rede rede, Identidade identidade, String meuEndereco) throws InterruptedException {
         Map<Marca, Map<String, String>> achadas = quemResponde(rede);
-        if (achadas.isEmpty() && meuEndereco != null) achadas = comPortaAberta(rede, meuEndereco);
+        List<JSONObject> tvs = quemSao(rede, identidade, achadas, false);
+        if (meuEndereco == null || achadas.containsKey(Marca.FIRE)) return tvs;
+        List<String> daCasa = new ArrayList<>();
+        for (int fim = 1; fim < 255; fim++) daCasa.add(meuEndereco.substring(0, meuEndereco.lastIndexOf('.') + 1) + fim);
+        tvs.addAll(quemSao(rede, identidade, comPortaAberta(rede, daCasa, achadas.isEmpty() ? EnumSet.allOf(Marca.class) : EnumSet.of(Marca.FIRE)), true));
+        return tvs;
+    }
+
+    /** A TV que atende neste endereço, que a pessoa leu nos ajustes dela, como as da `procurar`. Vazia é ninguém. */
+    public static List<JSONObject> em(Rede rede, Identidade identidade, String endereco) throws InterruptedException {
+        return quemSao(rede, identidade, comPortaAberta(rede, List.of(endereco), EnumSet.allOf(Marca.class)), false);
+    }
+
+    /**
+     * Pergunta a cada uma quem ela é. A porta da Fire TV é a da depuração de qualquer Android, e um celular da casa com ela aberta
+     * perguntaria na tela dele se deixa o ajudante mandar nele: a achada só pela porta leva isso no nome.
+     */
+    private static List<JSONObject> quemSao(Rede rede, Identidade identidade, Map<Marca, Map<String, String>> achadas, boolean soPelaPorta) {
         List<JSONObject> tvs = new ArrayList<>();
         for (Marca marca : achadas.keySet()) {
             for (Map.Entry<String, String> achada : achadas.get(marca).entrySet()) {
                 try {
                     String[] nomeEId = marca.apresentacao.nomeEId(rede, identidade, achada.getKey());
                     String nome = achada.getValue().isEmpty() ? nomeEId[0] : achada.getValue();
+                    if (soPelaPorta && marca == Marca.FIRE && nomeEId[1].isEmpty()) nome += " ou outro Android (" + achada.getKey() + ")";
                     tvs.add(new JSONObject().put("tipo", marca.tipo).put("nome", nome).put("id", nomeEId[1]).put("endereco", achada.getKey()));
                 } catch (IOException | JSONException e) {
                     // Respondeu e não atende, ou a porta aberta era de outra coisa: não é uma TV que dê para ligar.
@@ -96,7 +116,7 @@ public final class Procura {
     }
 
     /** O endereço e o nome, quando ele vem na resposta, de cada aparelho da rede que é uma TV destas marcas. */
-    private static Map<Marca, Map<String, String>> quemResponde(Rede rede) throws IOException {
+    private static Map<Marca, Map<String, String>> quemResponde(Rede rede) {
         Map<Marca, Map<String, String>> achadas = new EnumMap<>(Marca.class);
         try (DatagramSocket ouvido = rede.recado()) {
             for (int vez = 0; vez < VEZES; vez++) {
@@ -119,6 +139,8 @@ public final class Procura {
                     }
                 }
             }
+        } catch (IOException e) {
+            // A rede não deixou perguntar a todos de uma vez: ainda há as portas.
         }
         return achadas;
     }
@@ -191,18 +213,13 @@ public final class Procura {
         return nome.toString();
     }
 
-    /**
-     * Os endereços da casa com a porta de alguma destas marcas aberta, sem nome. A do Fire TV Stick é a da depuração de qualquer
-     * Android: um celular da casa com ela aberta perguntaria na tela dele se deixa o ajudante mandar nele.
-     */
-    private static Map<Marca, Map<String, String>> comPortaAberta(Rede rede, String meuEndereco) throws InterruptedException {
+    /** Quais destes endereços têm aberta a porta de cada uma destas marcas, sem nome. */
+    private static Map<Marca, Map<String, String>> comPortaAberta(Rede rede, List<String> enderecos, Set<Marca> marcas) throws InterruptedException {
         Map<Marca, Map<String, String>> achadas = new EnumMap<>(Marca.class);
-        for (Marca marca : Marca.values()) achadas.put(marca, new ConcurrentSkipListMap<>());
-        String casa = meuEndereco.substring(0, meuEndereco.lastIndexOf('.') + 1);
+        for (Marca marca : marcas) achadas.put(marca, new ConcurrentSkipListMap<>());
         ExecutorService turma = Executors.newFixedThreadPool(PORTAS_AO_MESMO_TEMPO);
-        for (int fim = 1; fim < 255; fim++) {
-            String endereco = casa + fim;
-            for (Marca marca : EnumSet.complementOf(EnumSet.of(Marca.FIRE))) turma.execute(() -> {
+        for (String endereco : enderecos) {
+            for (Marca marca : marcas) turma.execute(() -> {
                 try (Socket ligacao = rede.ligacao()) {
                     ligacao.connect(new InetSocketAddress(InetAddress.getByName(endereco), marca.porta), ESPERA_DA_PORTA);
                     achadas.get(marca).put(endereco, "");
