@@ -148,12 +148,22 @@ async function tocarNaPagina(oQue) {
   throw new Error(`a página não sentiu o toque em ${oQue}`);
 }
 
-/** O celular emulado às vezes liga sem entrar no Wi-Fi dele, e é por ele que o ajudante fala com a TV. Devolve o endereço que o celular ganhou. */
+/**
+ * O celular emulado às vezes liga sem entrar no Wi-Fi dele ou, depois de reiniciar, ganha o endereço e não o caminho; e é por ele
+ * que o ajudante fala com a TV. Devolve o caminho que ele ganhou.
+ */
 async function ligarOWifi() {
-  const endereco = () => celular.shell("ip -4 addr show wlan0 | grep -o 'inet [0-9.]*' || true");
-  for (const fim = Date.now() + 90_000; !endereco() && Date.now() < fim; await esperar(8000)) celular.shell("svc wifi enable; cmd wifi connect-network AndroidWifi open || true");
-  return endereco();
+  const caminho = () => celular.shell("ip route show table all dev wlan0 | grep ^default; true");
+  for (let vez = 1; vez <= 5; vez++) {
+    for (const fim = Date.now() + 25_000; Date.now() < fim; await esperar(2000)) if (caminho()) return caminho();
+    dizer("sem Wi-Fi:", redes());
+    celular.shell("svc wifi disable; sleep 2; svc wifi enable; sleep 3; cmd wifi connect-network AndroidWifi open; true");
+  }
+  return "não entrou";
 }
+
+/** As redes do celular, como o Android as vê e como o sistema por baixo dele as usa. */
+const redes = () => celular.shell("dumpsys connectivity | grep -o 'NetworkAgentInfo{.*' | cut -c1-900; ip route show table all | grep '^default\\|^10\\.'; true");
 
 /** Toca num botão de um aviso. Na gaveta, só o primeiro aviso mostra os botões: os outros se abrem puxando para baixo. */
 async function tocarNoAviso(aviso, qual) {
@@ -231,6 +241,7 @@ async function parte(nome, fazer) {
     dizer("no servidor:", JSON.stringify(await dono("GET", "ajudante").catch(String)));
     dizer("na TV:", tv.escrito());
     dizer("avisos:", avisos().join(" | "));
+    dizer("redes:", redes());
     celular.foto("celular parou");
     tv.foto("tv parou");
     celular.shell("cmd statusbar collapse; input keyevent WAKEUP; wm dismiss-keyguard");
@@ -370,23 +381,6 @@ if (ligou) {
     tv.shell("input keyevent WAKEUP");
   });
 
-  await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
-    const { noticia } = await ajudante();
-    celular.adb("reboot");
-    await esperar(20_000);
-    await ate("reiniciou", () => {
-      try {
-        return celular.shell("getprop sys.boot_completed") === "1";
-      } catch {
-        return false;
-      }
-    }, 300);
-    tunel();
-    dizer("no Wi-Fi:", await ligarOWifi());
-    tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
-    await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
-  });
-
   /** A tela do ajudante, rolada até os últimos botões. */
   const abrirOAjudante = async () => {
     celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
@@ -408,6 +402,23 @@ if (ligou) {
     await celular.achar("Tudo ligado", 40);
     await ate("a LG conta o que mostra", () => celular.tela().find((no) => /Netflix/.test(no.texto))?.texto, 30);
     celular.foto("ligado na LG");
+  });
+
+  await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
+    const { noticia } = await ajudante();
+    celular.adb("reboot");
+    await esperar(20_000);
+    await ate("reiniciou", () => {
+      try {
+        return celular.shell("getprop sys.boot_completed") === "1";
+      } catch {
+        return false;
+      }
+    }, 300);
+    tunel();
+    dizer("no Wi-Fi:", await ligarOWifi());
+    tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
+    await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
   });
 
   await parte("desligar pelo aplicativo", async () => {

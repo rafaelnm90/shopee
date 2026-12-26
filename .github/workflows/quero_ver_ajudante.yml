@@ -74,12 +74,9 @@ jobs:
         run: |
           set -eu
           bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM"
-          # Longe da porta 5555 desta máquina, que o emulador guardaria para ele.
-          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM" tv_1080p 5580 -memory 2560 -cores 2
+          # O emulador atende a depuração da TV na porta seguinte à dele: esta, na 5555 desta máquina.
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM" tv_1080p 5554 -memory 2560 -cores 2
           bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -3
           sleep 30
       - name: O leitor da Fire TV contra a depuração de verdade
-        run: |
-          set -eu
-          adb -s emulator-5580 emu redir add tcp:5555:5555
-          node quero_ver/ajudante/testes/fire_de_verdade.mjs emulator-5580
+        run: node quero_ver/ajudante/testes/fire_de_verdade.mjs emulator-5554

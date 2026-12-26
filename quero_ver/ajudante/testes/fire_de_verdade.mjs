@@ -2,8 +2,8 @@
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
  * baseiam. Aceita o celular pela pergunta na tela dela e confere o que ela conta tocando, em pausa, na tela inicial e apagada.
  *
- * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a porta 5555 desta máquina levando à da depuração dela, o
- * tocador.apk nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
+ * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
+ * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
  */
 
 import assert from "node:assert/strict";
