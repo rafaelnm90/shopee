@@ -2124,7 +2124,7 @@ class PaginaComAnexos(DocumentoNaTela):
     cartão por arquivo, com o nome, o tamanho e o Baixar, que é só um texto, sem o toque na leitura da tela.
     """
     BAIXADO, DE_ANTES = "/sdcard/Download/Guia da aula.pdf", "/sdcard/Download/nenhum.pdf"
-    ARQUIVOS = [("Guia da aula.pdf", "106 KB"), ("Modelos prontos.zip", "31,5 MB")]
+    ARQUIVOS = [("Guia da aula.pdf", "106 KB"), ("Modelos prontos.rar", "31,5 MB")]
     BOLHA = (879, 2250, 1039, 2394)         # a da conversa com o suporte, sempre no mesmo lugar da tela
     TOQUE = (943, 2095)
 
@@ -2156,16 +2156,24 @@ def test_os_anexos_da_aula_sao_achados_pelo_cartao_de_cada_arquivo():
     site = PaginaComAnexos()
     # O 2º cartão, cortado no pé da tela, ainda sem o tamanho; com a página descida, inteiro.
     assert nova.anexos_na_tela(site.dump_hierarchy()) == [("Guia da aula.pdf", True, (943, 2095), "Guia da aula.pdf (106 KB)"),
-                                                          ("Modelos prontos.zip", False, (943, 2385), "Modelos prontos.zip")]
+                                                          ("Modelos prontos.rar", False, (943, 2385), "Modelos prontos.rar")]
     site.rolagem = 300
-    assert nova.anexos_na_tela(site.dump_hierarchy())[1] == ("Modelos prontos.zip", False, (943, 2085), "Modelos prontos.zip (31,5 MB)")
+    assert nova.anexos_na_tela(site.dump_hierarchy())[1] == ("Modelos prontos.rar", False, (943, 2085), "Modelos prontos.rar (31,5 MB)")
     # O Baixar sem o nome de um arquivo no mesmo cartão (o do leitor, o do aviso do app) nunca é anexo.
     assert nova.anexos_na_tela(DocumentoNaTela().dump_hierarchy()) == []
     solto = _xml([PAGINA, BARRA, _no("TextView", (892, 900, 994, 944), "Baixar"), _no("TextView", (42, 2000, 700, 2050), "Guia.pdf")])
     assert nova.anexos_na_tela(solto) == []
 
 
-def test_o_anexo_da_aula_vem_inteiro_com_os_links_dele_e_o_compactado_so_e_anotado(bm, monkeypatch, tmp_path):
+def test_o_zip_vem_na_plataforma_nova_e_nunca_nos_outros_cursos_guardados():
+    # A aula 82 do curso 26 (26/12/2026) traz o material dela num ZIP. Num dos cursos guardados, o ZIP pode ser a skill de edição, que a
+    # licença proíbe de distribuir: ali ele segue só anotado.
+    import cursos_guardados
+    assert nova.ANEXO_QUE_VEM.fullmatch("Cópia do material da aula 1.zip") and not nova.ANEXO_QUE_VEM.fullmatch("Programa.apk")
+    assert not cursos_guardados.ANEXO.fullmatch("ZIP programa.zip 1.20 MB")
+
+
+def test_o_anexo_da_aula_vem_inteiro_com_os_links_dele_e_o_de_outro_tipo_so_e_anotado(bm, monkeypatch, tmp_path):
     # Regra do Rafael (25/12/2026, às 17h11): "Vc tem q ver tudo". A aula 34 do curso 26 manda baixar um PDF que ficava só escrito.
     import json
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
@@ -2179,7 +2187,7 @@ def test_o_anexo_da_aula_vem_inteiro_com_os_links_dele_e_o_compactado_so_e_anota
     assert open(os.path.join(pasta, "documento_1.pdf"), "rb").read().startswith(b"%PDF")
     texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
     assert "\nAnexos da aula:\n- Guia da aula.pdf (106 KB): documento_1.pdf\n" in texto
-    assert f"- Modelos prontos.zip (31,5 MB): {nova.SO_ANOTADO}\n" in texto
+    assert f"- Modelos prontos.rar (31,5 MB): {nova.SO_ANOTADO}\n" in texto
     assert [endereco for _texto, endereco in abertos] == ["https://exemplo.com/guia"]
     guardado = json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))
     assert guardado["anexos"] == 2 and guardado["anexos_sem_vir"] == 1 and guardado["documento"]["nome"] == "documento_1.pdf"
