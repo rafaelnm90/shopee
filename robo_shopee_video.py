@@ -1102,7 +1102,7 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
            "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar", "trocado", "comentarios_proprios",
            "achado", "cor", "itens_do_video", "busca_do_link", "postar_agora_em", "letras", "valor", "edicao",
            "nova_versao", "versao_de", "no_app_em", "segundos_da_foto", "video_ia", "aprovado_por", "anuncios",
-           "assinatura", "narracao", "em_uso", "abertura", "rosto", "destaques")
+           "assinatura", "narracao", "em_uso", "abertura", "rosto", "destaques", "mostra")
 # Colunas que vieram depois da tabela: entram nas tabelas antigas sem perder nada.
 # rotulo_ia: vazio = o rótulo de IA desligado; com texto = ligado, e o texto é o que a IA viu.
 # mais_produtos: os produtos anexados além do do link (P59), [{nome, link, endereco}], na ordem do post.
@@ -1177,12 +1177,13 @@ COLUNAS = ("id", "id_video", "criado_em", "estado", "arquivo", "print", "link", 
 # (visualizacoes_shopee_video.comparar_a_abertura).
 # destaques: quantos vídeos em destaque a página do produto do link tinha na escolha (destaques_shopee_video); vazia sem a
 # contagem. Para comparar as vendas do produto com lugar com as dos outros.
+# mostra: o que o vídeo mostra do produto, pela IA do título, para o comentário no vídeo (assistente.ler_resposta).
 COLUNAS_NOVAS = ("fonte", "conferencia", "rotulo_ia", "mais_produtos", "itens", "capas", "chamada", "marca", "vistas",
                  "links_dos_produtos", "falhas_ao_postar", "outras_capas", "recusadas", "outra_cor", "tirar",
                  "trocado", "comentarios_proprios", "achado", "cor", "itens_do_video", "busca_do_link",
                  "postar_agora_em", "letras", "valor", "edicao", "nova_versao", "versao_de", "no_app_em",
                  "segundos_da_foto", "video_ia", "aprovado_por", "anuncios", "assinatura", "narracao", "em_uso",
-                 "abertura", "rosto", "destaques")
+                 "abertura", "rosto", "destaques", "mostra")
 
 
 def _criar_tabela(con):
@@ -8796,7 +8797,7 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
               letras=edicao.get("letras", ""), edicao=edicao.get("guardado") or {},
               segundos_da_foto=segundos_da_foto(edicao), narracao=edicao.get("narracao", ""),
               em_uso=assistente.marca_do_em_uso(textos), rosto=assistente.marca_do_rosto(textos),
-              abertura=edicao.get("abertura", ""))
+              abertura=edicao.get("abertura", ""), mostra=textos.get("mostra") or "")
     ir_ao_perfil(d)
 
     # O vídeo na galeria com um nome só dele: o mais novo da galeria é o que vai no rascunho.
@@ -15328,11 +15329,11 @@ def comentar_no_post(d, rascunho, antigo=False, agora=None):
     return _comentar_no_aberto(
         d, video, onde, produto, rascunho.get("titulo") or "", feitos, agora, rascunho["id"],
         ao_enviar=lambda texto: atualizar(rascunho["id"], comentarios_proprios=feitos + [texto]),
-        preco=preco_do_produto_do_post(rascunho, agora) if onde == ONDE_DO_PROPRIO else 0)
+        preco=preco_do_produto_do_post(rascunho, agora) if onde == ONDE_DO_PROPRIO else 0, mostra=rascunho.get("mostra") or "")
 
 
 def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, ident=None, ao_enviar=None,
-                        preco=0):
+                        preco=0, mostra=""):
     """
     O comentário do Rafael no vídeo dele que está no player (video, de interacoes.video_do_feed): curte
     o vídeo (se ainda não está curtido), abre os comentários, pede à IA um texto curto chamando para
@@ -15342,7 +15343,7 @@ def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, 
     "comentado" ou "não confirmado" (enviado sem aparecer na lista: pode ter saído, e não é repetido),
     o texto e o que saiu das duas curtidas (o vídeo e o comentário). O que não dá certo antes de
     enviar para (Parada), sem nada escrito. preco: o "a partir de" do produto do post, para o preço com o cupom do
-    vídeo com valor e mínimo (P338 1).
+    vídeo com valor e mínimo (P338 1). mostra: o que o vídeo mostra do produto.
     """
     curtiu_o_video = _curtir_o_video_do_post(d, video, onde, agora)
     xml = _abrir_os_comentarios_do_post(d, video)
@@ -15354,7 +15355,8 @@ def _comentar_no_aberto(d, video, onde, produto, titulo, feitos=(), agora=None, 
     cupom = cupom_do_video(agora) if onde == ONDE_DO_PROPRIO else ""
     # E o preço com o cupom do vídeo com valor e mínimo, quando o produto custa o mínimo (P338 1).
     com_minimo = cupom_para_o_preco(preco, agora) if onde == ONDE_DO_PROPRIO else None
-    texto = asyncio.run(interacoes.gerar_proprio(produto, titulo, anteriores, **cupons_para_a_ia(cupom, com_minimo)))
+    texto = asyncio.run(interacoes.gerar_proprio(produto, titulo, anteriores, **cupons_para_a_ia(cupom, com_minimo),
+                                                 **({"mostra": mostra} if mostra else {})))
     if not texto:
         raise Parada("a IA não escreveu o comentário do post")
     if cupom:
@@ -15394,7 +15396,8 @@ def _comentario_curto_para_colar(rascunho, agora=None):
         cupom = cupom_do_video(agora)
         com_minimo = cupom_para_o_preco(preco_do_produto_do_post(rascunho, agora), agora)
         texto = asyncio.run(interacoes.gerar_proprio(produto, rascunho.get("titulo") or "", anteriores,
-                                                     **cupons_para_a_ia(cupom, com_minimo)))
+                                                     **cupons_para_a_ia(cupom, com_minimo),
+                                                     **({"mostra": rascunho["mostra"]} if rascunho.get("mostra") else {})))
         if texto:
             gravar_estado(proprio_textos=(recentes + [texto])[-TEXTOS_GUARDADOS_DO_PROPRIO:])
             anotar_o_preco_com_o_cupom(texto, com_minimo, agora, a_mao=True)

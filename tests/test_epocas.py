@@ -53,6 +53,19 @@ def test_toda_data_do_comercio_tem_o_que_procurar(nome):
     assert all(busca == busca.strip().lower() and 1 <= len(busca.split()) <= 5 for busca in na_shopee + nas_legendas)
 
 
+def test_a_hashtag_de_uma_data_longe_esta_fora_da_hora():
+    fora = lambda hashtag, dia: epocas.fora_da_hora(hashtag, _dia(dia))                  # noqa: E731
+    assert set(epocas.NAS_HASHTAGS) == set(epocas.PALAVRAS)
+    for hashtag in ("diadasmaes", "presentediadasmaes", "diadospais", "diadosnamorados", "pascoa", "diadascriancas", "halloween",
+                    "festajunina"):
+        assert fora(hashtag, "2026-12-26 12:00"), hashtag
+    assert not fora("diadasmaes", "2027-04-20 12:00") and not fora("diadasmaes", "2027-05-09 12:00")
+    assert fora("diadasmaes", "2027-05-10 12:00")
+    for hashtag in ("anonovo", "voltaasaulas", "natalia", "pais", "maes", "paisagem", "diadepraia"):
+        assert not fora(hashtag, "2026-12-26 12:00"), hashtag
+    assert fora("natal", "2026-12-26 12:00") and not fora("natal", "2026-12-25 12:00") and not fora("decoracaonatalina", "2026-11-20 12:00")
+
+
 def test_nenhum_dia_do_ano_fica_com_a_busca_sem_palavras():
     for numero in range(366):
         for _data, nome in epocas.epocas_da_busca(_dia("2027-01-01 12:00") + timedelta(days=numero)):
