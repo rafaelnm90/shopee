@@ -174,7 +174,17 @@ async function ligarOWifi() {
 /** As redes do celular, como o Android as vê e como o sistema por baixo dele as usa. */
 const redes = () => celular.shell("dumpsys connectivity | grep -o 'NetworkAgentInfo{.*' | cut -c1-900; ip route show table all | grep '^default\\|^10\\.'; true");
 
-/** Abre a gaveta e devolve o lugar do `aviso` nela. Aberta logo depois de o celular acordar, ela às vezes vem vazia, com o aviso lá. */
+/** O que o Android sabe dos avisos que a gaveta não mostra: de quem são, se a barra do celular está ligada a eles e o que ela disse. */
+const contaDosAvisos = () => celular.shell([
+  "dumpsys notification --noredact | grep -E '^ +NotificationRecord|Live notification listeners|systemui.*(Listener|enabled)' | cut -c1-230 | head -20",
+  `dumpsys notification --noredact | grep -A 45 'NotificationRecord(.*pkg=${AJUDANTE}' | grep -E 'mHidden|mImportance=|mIntercept|suspend|visib|flags=|seen' | cut -c1-200 | head -20`,
+  "logcat -d -v time | grep -iE 'inflat|NotificationListener|NotifCollection|NotifPipeline|HeadsUp|ANR in|Process com.android.systemui|Start proc.*systemui' | grep -v uiautomator | cut -c1-260 | tail -50",
+].join("; echo ----; "));
+
+/**
+ * Abre a gaveta e devolve o lugar do `aviso` nela. Aberta logo depois de o celular acordar, ela às vezes vem vazia, com o aviso lá.
+ * E a barra do celular emulado, que às vezes trava ao ligar, pode não mostrar aviso de ninguém: aí ela começa de novo.
+ */
 async function abrirAGaveta(aviso, vezes = 3) {
   celular.shell("cmd statusbar collapse; sleep 1; cmd statusbar expand-notifications");
   await esperar(2500);
@@ -183,6 +193,11 @@ async function abrirAGaveta(aviso, vezes = 3) {
   } catch (erro) {
     if (vezes === 1) throw erro;
     dizer("a gaveta veio sem o aviso:", celular.escrito());
+    if (vezes === 2) {
+      dizer("os avisos, para o Android:\n" + contaDosAvisos());
+      celular.shell("am crash com.android.systemui");
+      await esperar(12000);
+    }
     return abrirAGaveta(aviso, vezes - 1);
   }
 }
