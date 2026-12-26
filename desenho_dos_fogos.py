@@ -187,7 +187,7 @@ class Fogos:
         dentro = np.clip((ate - longe) / 150 + 0.5, 0, 1)[..., None]
         some = min(1.0, (t - self.revela) / 0.18)
         noite = (self.ceu + self._no_tamanho(clarao) + faiscas) * (self.atras + (1 - self.atras) * some)
-        pronta = noite * (1 - dentro) + (imagem * (1 + 0.55 * (1 - q)) + faiscas * (0.8 * apaga)) * dentro
+        pronta = noite * (1 - dentro) + (base.mais_claro(imagem, 1 + 0.75 * (1 - q)) + faiscas * (0.8 * apaga)) * dentro
         pronta += np.exp(-((longe - ate) / 95) ** 2)[..., None] * (1 - q) ** 0.7 * np.array([242, 195, 114], np.float32)
         estouro = 215 * max(0.0, 1 - (t - self.revela) / 0.12)
         if estouro:

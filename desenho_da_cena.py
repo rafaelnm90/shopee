@@ -1063,7 +1063,9 @@ class Cena:
             pronta = imagem.astype(np.float32)
         elif self.cena == LUZ:
             luz = _luz_no_tempo(p)
-            pronta = _aumentada(self.no_escuro, perto) * max(0.0, 1 - luz) + imagem.astype(np.float32) * luz
+            pronta = _aumentada(self.no_escuro, perto) * max(0.0, 1 - luz) + imagem.astype(np.float32) * min(1.0, luz)
+            if luz > 1:
+                pronta = base.mais_claro(pronta, 1 + 1.5 * (luz - 1))
         elif self.cena == CORTINA:
             pronta = _com_a_cortina(imagem, t, base.suave(p), self.tom, self._atras_da_frase(t))
         elif self.cena == EMBACADO:

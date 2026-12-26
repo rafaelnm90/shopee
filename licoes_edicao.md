@@ -774,6 +774,8 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     (`desenho_da_porta.py`), e um vídeo de humor feito só com a foto do produto. **O que aprendi:**
     - porta, tampa e capa: girar um plano de verdade, com a câmera andando para a frente; a folha sai da tela sozinha, sem truque no fim;
     - o que faz parecer real é a luz: a ponta da folha acesa, a claridade que vaza pela fresta e a casa que chega clara e assenta;
+    - a claridade nunca apaga o produto branco: clarear pelo que falta para o branco (`desenho_dos_estilos.mais_claro`), e não multiplicar,
+      que o chinelo ficava uma mancha sem desenho por 0,3 s (na viseira, nos fogos e na luz também); conferir toda abertura com um branco;
     - a peça que se mexe antes (a maçaneta, 0,3 s) avisa o olho do que vem, e o som dela também;
     - o humor sem ator: o próprio produto faz a graça (um pé puxado duas vezes some) e a figurinha entra no lugar que ele deixou vazio;
     - com dois produtos iguais na cena, fazer um quadro com os dois e um com cada um: o recorte e a sombra do que se mexe saem daí;

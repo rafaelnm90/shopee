@@ -192,8 +192,8 @@ class Porta:
             self.pronta = self._fechada(escrever, self.revela).astype(np.float32)
         p, (giro, andou) = (t - self.revela) / REVELACAO, self.como_esta(t)
         acaba = float(base.curva(0.30, 1.0, p))
-        # Os olhos vinham de fora, da noite: a casa chega clara e assenta.
-        quadro = self._o_vao(imagem.astype(np.float32) * (1 + 0.30 * (1 - acaba)), andou)
+        # Os olhos vinham de fora, da noite: a casa chega clara e assenta, sem apagar o detalhe do produto branco.
+        quadro = self._o_vao(base.mais_claro(imagem.astype(np.float32), 1 + 0.42 * (1 - acaba)), andou)
         x0, y0, x1, y1 = FOLHA
         larga, a = x1 - x0, math.radians(giro)
         ponta, fundo = x0 + larga * math.cos(a), larga * math.sin(a)
@@ -223,4 +223,4 @@ class Porta:
         # A luz de dentro, que sai pela fresta e se derrama em volta dela.
         pequeno = cv2.GaussianBlur(cv2.resize(aberto, (LARGURA // 12, ALTURA // 12), interpolation=cv2.INTER_AREA), (0, 0), 4.6)
         espalha = cv2.resize(pequeno, (LARGURA, ALTURA), interpolation=cv2.INTER_LINEAR)[..., None]
-        return quadro + np.float32(LUZ_DA_CASA) * espalha * (0.46 * (1 - acaba) ** 1.4)
+        return quadro + np.float32(LUZ_DA_CASA) * espalha * (0.46 * (1 - acaba) ** 1.4) * (1 - np.minimum(quadro, 255) / 255)

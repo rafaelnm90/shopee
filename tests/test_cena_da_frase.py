@@ -626,6 +626,21 @@ def test_a_macaneta_desce_e_a_porta_se_abre_da_direita_para_a_esquerda(tmp_path)
     assert all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(jeito, jeito[1:]))
 
 
+@pytest.mark.parametrize("nome, em", [("porta", 0.45), ("viseira", 0.35), ("fogos", 0.20), ("luz", 0.76)])
+def test_a_claridade_da_abertura_nao_apaga_o_desenho_do_produto_branco(tmp_path, nome, em):
+    """O vídeo chega mais claro e assenta (26/12/2026): o chinelo branco virava uma mancha sem desenho por uns 0,3 s."""
+    numpy = pytest.importorskip("numpy")
+    Image = pytest.importorskip("PIL.Image")
+    listrado = numpy.full((1280, 720, 3), 240, numpy.uint8)
+    listrado[(numpy.arange(1280) // 20) % 2 == 0] = 216                                # as ranhuras da sola
+    Image.fromarray(listrado).save(tmp_path / "branco.png")
+    cena, revela = _desenho(tmp_path, nome, quadro=str(tmp_path / "branco.png"))
+    no_fim, claro = (_no_tempo(cena, t)[840:960, 480:560].astype(float).mean((1, 2))
+                     for t in (99, revela + em * cena_da_frase.REVELACAO[nome]))
+    assert claro.mean() > no_fim.mean() + 3, "ele chega mais claro"
+    assert claro.max() < 254.5 and numpy.ptp(claro) > 0.25 * numpy.ptp(no_fim), "e com o desenho"
+
+
 def test_a_porta_vai_na_cor_do_produto_escura_para_o_ouro_aparecer():
     pytest.importorskip("cv2")
     import desenho_da_porta
