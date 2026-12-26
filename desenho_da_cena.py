@@ -11,7 +11,8 @@ casa, a persiana que vira as lâminas e sobe; na cozinha, no banheiro e na limpe
 pano dela ao vento, com a frase bordada, que a rajada leva (desenho_do_tecido.py); e, no produto de festa, o céu da noite com os fogos,
 em que o último abre a imagem (desenho_dos_fogos.py); e, no que é de praia, a areia com a frase escrita, e a onda que a leva e, ao recuar,
 deixa a imagem (desenho_da_onda.py); e, no que é de moto, a viseira escura do capacete, com a estrada da noite, que sobe com a frase
-(desenho_da_viseira.py). O último quadro é o 1º do vídeo, para um emendar no outro.
+(desenho_da_viseira.py); e, no que é de escola, a lousa com a frase escrita a giz, que o apagador vai trocando pela imagem
+(desenho_da_lousa.py). O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -36,6 +37,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import desenho_do_tecido
 import desenho_dos_estilos as base
 import desenho_dos_fogos
+import desenho_da_lousa
 import desenho_da_onda
 import desenho_da_viseira
 import videos
@@ -45,14 +47,16 @@ MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA)
+GIZ = "lousa"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
-             VISEIRA: desenho_da_viseira.REVELACAO}
+             VISEIRA: desenho_da_viseira.REVELACAO, GIZ: desenho_da_lousa.REVELACAO}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
-                PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05}
+                PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05,
+                GIZ: 1.05}
 
 # --- A frase ---
 
@@ -1024,6 +1028,8 @@ class Cena:
             self.pano, tinta = desenho_do_tecido.Tecido(self.revela, claro), NO_CLARO if claro else None
             tom = desenho_do_tecido.tom_claro(plano["cor"]) if claro else _tom_do_tecido(plano.get("cor"))
             self.tampa = np.full((ALTURA, LARGURA, 3), np.round(tom), np.uint8)
+        if self.cena == GIZ:
+            tinta = desenho_da_lousa.NA_LOUSA
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
         # selo dourado; no tecido, o do zíper; na viseira, o da estrada.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER,
@@ -1032,6 +1038,9 @@ class Cena:
         self.fogos = desenho_dos_fogos.Fogos(self.revela, E * self.frase.de, E * self.frase.ate) if self.cena == FOGOS else None
         self.onda = desenho_da_onda.Onda(self.revela) if self.cena == ONDA else None
         self.viseira = desenho_da_viseira.Viseira(self.revela, self.quadro) if self.cena == VISEIRA else None
+        # O giz escreve a frase já pronta, antes do brilho que passa por ela nas outras.
+        self.lousa = desenho_da_lousa.Lousa(self.revela, lambda quadro: self.frase.no_quadro(quadro, self.revela - 0.5, fica=True)) \
+            if self.cena == GIZ else None
 
     def _atras_da_frase(self, t):
         """Por linha da tela menor, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
@@ -1091,12 +1100,14 @@ class Cena:
         elif self.cena == VISEIRA:
             # A frase vai colada na viseira e sobe com ela.
             pronta = self.viseira.no_tempo(imagem, lambda vidro: self.frase.no_quadro(vidro, t, fica=True), t)
+        elif self.cena == GIZ:
+            pronta = self.lousa.no_tempo(imagem, t)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
-        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, ONDA, VISEIRA):
+        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, ONDA, VISEIRA, GIZ):
             self.frase.no_quadro(quadro, t)
         return quadro
 

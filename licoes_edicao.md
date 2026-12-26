@@ -763,6 +763,13 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - a frase fica acima do ponto de onde as luzes vêm: em cima dele, elas passam por dentro das letras;
     - a cor de 0 a 255 multiplicada de novo por 255 vira quadrado branco: as luzes se somam em 0 a 1.
 
+86. **A lousa de escola (26/12, 12h).** A frase escrita a giz e o apagador que passa três vezes, para a Volta às Aulas
+    (`desenho_da_lousa.py`). **O que aprendi:**
+    - o giz é a mesma letra de sempre, com o grão da lousa: onde a lousa é áspera, ele falha; falha demais vira pedra, e a frase some;
+    - escrever é uma linha de cada vez, da esquerda para a direita, com o tempo pelo tamanho de cada uma;
+    - o que revela passa primeiro no alto, depois no meio, onde está o produto, e por último embaixo: o olho segue a mão;
+    - os desenhos em volta ficam fora da seta, dos ícones e do cartão, e mais fracos que a frase.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

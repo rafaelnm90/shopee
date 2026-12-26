@@ -25,16 +25,6 @@ SOL = (0.72, 1.0)                       # de onde a luz vem: quanto da esquerda 
 SOBRA_DO_MAR = 600                      # px da tela menor: o mar é mais alto que a tela, para andar
 
 
-def _nuvens(semente, tamanho, largura, altura, estica=1.0):
-    """Manchas lisas de -1 a 1, com `tamanho` px cada uma; estica: para o lado."""
-    passo = max(1, int(tamanho / 6))
-    pontos = np.random.default_rng(semente).standard_normal((altura // passo + 24, largura // passo + 24)).astype(np.float32)
-    borrao = max(0.7, tamanho / passo / 2.6)
-    pontos = cv2.GaussianBlur(pontos, (0, 0), sigmaX=borrao * estica, sigmaY=borrao)[8:-8, 8:-8]
-    pontos = cv2.resize(pontos, (largura, altura), interpolation=cv2.INTER_CUBIC)
-    return pontos / max(1e-6, float(np.abs(pontos).max()))
-
-
 def _do_sol(relevo):
     """Quanto cada ponto do relevo se vira para o sol."""
     para_baixo, para_o_lado = np.gradient(relevo)
@@ -46,7 +36,7 @@ def _a_areia():
     y, x = np.arange(ALTURA, dtype=np.float32)[:, None], np.arange(LARGURA, dtype=np.float32)[None]
 
     def nuvens(semente, tamanho, estica=1.0):
-        return _nuvens(semente, tamanho * E, LARGURA, ALTURA, estica)
+        return base.nuvens(semente, tamanho * E, LARGURA, ALTURA, estica)
 
     dobra = E * (40 * nuvens(5, 347, 1.6) + 11 * nuvens(6, 100, 1.8))
     mare = np.sin((y + dobra * 1.5) / (18 * E)) * (0.55 + 0.45 * nuvens(7, 253))
@@ -75,9 +65,9 @@ def _a_renda(altura):
         renda += peso * np.clip(cv2.distanceTransform(pontos, cv2.DIST_L2, 5) / bolha * 1.55, 0, 1)
     # A água torce as linhas dela.
     y, x = np.mgrid[0:altura, 0:LARGA].astype(np.float32)
-    renda = cv2.remap(renda, x + 13 * _nuvens(45, 87, LARGA, altura), y + 17 * _nuvens(46, 107, LARGA, altura), cv2.INTER_LINEAR,
+    renda = cv2.remap(renda, x + 13 * base.nuvens(45, 87, LARGA, altura), y + 17 * base.nuvens(46, 107, LARGA, altura), cv2.INTER_LINEAR,
                       borderMode=cv2.BORDER_REFLECT)
-    renda += 0.17 * _nuvens(47, 173, LARGA, altura, 1.5) + 0.07 * _nuvens(48, 40, LARGA, altura)
+    renda += 0.17 * base.nuvens(47, 173, LARGA, altura, 1.5) + 0.07 * base.nuvens(48, 40, LARGA, altura)
     return (renda - renda.min()) / (renda.max() - renda.min())
 
 
@@ -94,9 +84,9 @@ class Onda:
     def __init__(self, revela):
         self.revela, mar = revela, ALTA + SOBRA_DO_MAR
         self.areia, self.renda = _a_areia(), _a_renda(mar)
-        self.manchas = 0.62 * _nuvens(65, 280, LARGA, mar, 1.7) + 0.38 * _nuvens(66, 113, LARGA, mar, 1.9)
-        self.marola = _do_sol(6.0 * _nuvens(67, 79, LARGA, mar, 2.4) + 2.9 * _nuvens(68, 35, LARGA, mar, 2.2)
-                              + 1.1 * _nuvens(69, 15, LARGA, mar, 1.8))
+        self.manchas = 0.62 * base.nuvens(65, 280, LARGA, mar, 1.7) + 0.38 * base.nuvens(66, 113, LARGA, mar, 1.9)
+        self.marola = _do_sol(6.0 * base.nuvens(67, 79, LARGA, mar, 2.4) + 2.9 * base.nuvens(68, 35, LARGA, mar, 2.2)
+                              + 1.1 * base.nuvens(69, 15, LARGA, mar, 1.8))
         self.beirada, self.fase = _a_beirada()
 
     def frente(self, t):

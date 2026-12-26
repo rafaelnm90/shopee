@@ -527,6 +527,66 @@ def test_a_moto_passa_antes_e_a_trava_estala_quando_a_viseira_sobe():
     assert forca(len(som) / taxa - 0.1, 0.1) < 0.02
 
 
+def test_a_lousa_so_vai_no_que_e_de_escola(banco):
+    """A abertura da Volta às Aulas (26/12/2026): só onde ela faz sentido."""
+    for nome in ("Kit 100 Canetas Coloridas", "Lápis de Cor 48 Cores", "Marca Texto Pastel", "Apontador Elétrico",
+                 "Brinquedo de Alfabetização", "Quadro Negro Infantil"):
+        assert cena_da_frase.de_escola(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "lousa", nome
+    # No caderno, na mochila e no estojo, pelas palavras vão a capa dura e o zíper; a lousa se reveza com eles quando a IA dá as duas.
+    for nome, das_palavras in (("Caderno Inteligente A5", "livro"), ("Mochila Escolar Infantil", "ziper"), ("Estojo Escolar Box", "ziper"),
+                               ("Lancheira Térmica", "ziper")):
+        assert cena_da_frase.de_escola(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == das_palavras, nome
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["livro", "lousa", "luz"], "por_cima": []}
+    assert sorted(cena_da_frase.escolher(textos, "Caderno Inteligente A5") for _ in range(4)) == ["livro", "livro", "lousa", "lousa"]
+    for nome in ("Caneta Delineador", "Lápis de Olho Preto", "Caneta Touch para Celular", "Caneta Tira Manchas", "Estojo de Maquiagem",
+                 "Mochila de Viagem", "Borracha da Geladeira", "Quadro Decorativo", "Livro de Receitas", "Tapete de Sala"):
+        assert not cena_da_frase.de_escola(nome, "Olha isso"), nome
+    assert "lousa" not in {cena_da_frase.escolher({"cenas": ["lousa"], "gancho": "Pra volta às aulas"}, "Panela") for _ in range(20)}
+    assert '\"lousa\"' in edicao_video.prompt_dos_textos("Caderno") and "lousa" in cena_da_frase.TAPAM_TUDO
+
+
+def test_o_giz_escreve_a_frase_e_o_apagador_mostra_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_lousa
+    cena, revela = _desenho(tmp_path, "lousa")
+    dura, linhas = cena_da_frase.REVELACAO["lousa"], cena.lousa.linhas
+    # As linhas são escritas de cima para baixo, uma depois da outra, e a frase fica pronta antes de o apagador chegar.
+    assert len(linhas) >= 3 and all(antes[5] <= depois[4] and antes[1] <= depois[0] for antes, depois in zip(linhas, linhas[1:]))
+    assert linhas[0][4] == desenho_da_lousa.COMECA and linhas[-1][5] <= revela - desenho_da_lousa.ANTES_DE_APAGAR
+    limpa, pronta = _no_tempo(cena, 0.0), _no_tempo(cena, revela - 0.02)
+    assert limpa[:, :, 1].mean() > limpa[:, :, 0].mean() + 12                      # a lousa verde
+    a, b, c, d, comeca, acaba = linhas[-1]
+    a, b, meio = round(a / 1.5), round(b / 1.5), round((c + d) / 3)
+    na_metade = _no_tempo(cena, (comeca + acaba) / 2)
+    escrito = lambda quadro, lado: float(numpy.abs(quadro[a:b, lado].astype(int) - limpa[a:b, lado]).mean())
+    esquerda, direita = slice(round(c / 1.5), meio - 60), slice(meio + 60, round(d / 1.5))
+    assert escrito(na_metade, esquerda) > 8 > 0.5 > escrito(na_metade, direita) and escrito(pronta, direita) > 8
+    # O apagador limpa a faixa de cima, a do meio e a de baixo, nessa ordem, e no fim só o vídeo fica.
+    no_fim = _no_tempo(cena, revela + dura).astype(int)
+    falta = lambda parte, de, ate: float(numpy.abs(_no_tempo(cena, revela + parte * dura).astype(int) - no_fim)[de:ate].mean())
+    assert falta(0.36, 40, 400) < 0.4 * falta(0.36, 480, 840) and falta(0.69, 480, 820) < 0.4 * falta(0.69, 900, 1240)
+    assert falta(0.999, 0, 1280) < 3
+
+
+@SEM_FFMPEG
+def test_o_som_do_giz_vem_antes_e_o_do_apagador_em_tres_passadas():
+    numpy = pytest.importorskip("numpy")
+    nome, comeca, _volume = cena_da_frase.SONS["lousa"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    # O giz para antes de o apagador começar; cada passada cresce no meio dela.
+    assert forca(0.1, 0.7) > 20 * forca(comeca - 0.3, 0.25) and comeca < cena_da_frase.FICA
+    passada = cena_da_frase.REVELACAO["lousa"] / 3.06
+    for k in range(3):
+        inicio = comeca + k * passada
+        assert forca(inicio + 0.15, 0.12) > 1.4 * forca(inicio + passada - 0.02, 0.05), k
+    assert forca(len(som) / taxa - 0.1, 0.1) < 0.02
+
+
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
     pytest.importorskip("numpy")
     pytest.importorskip("cv2")
