@@ -58,10 +58,12 @@ describe("com o ajudante", { concurrency: 3 }, () => {
       return resposta.ok ? resposta.json() : resposta.status;
     };
     ({ passe } = await pedir("ligar", { convite, nome }));
+    /** O toque num botão do aviso que ele mostrou. */
+    const tocar = (acao) => pedir("tocou", { acao });
     /** Olha a TV de minuto em minuto, do minuto `de` ao `ate` depois da hora `desde`, e conta tudo de uma vez. */
     const olhar = (desde, de, ate, tv, sessao = desde) =>
       pedir("olhou", { versao: 1, sessao, tv: "da sala", tipo: "google", olhadas: Array.from({ length: ate - de + 1 }, (_, i) => ({ em: desde + (de + i) * UM_MINUTO, ...(typeof tv === "function" ? tv(de + i) : tv) })) });
-    return { olhar };
+    return { olhar, tocar };
   }
 
   /** Liga o ajudante pelos ajustes, como a pessoa faz, e volta à lista. */
@@ -147,7 +149,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal(await pagina.locator("#pergunta").isHidden(), true);
   }));
 
-  test("com o app à vista, o que o ajudante marca aparece sem a pessoa fazer nada", () => noCelular(async (c, casa) => {
+  test("com o app à vista, o que o ajudante marca, desfaz ou acha sozinho aparece sem a pessoa fazer nada", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     await porNaLista(c, "Duna");
     const ajudante = await ligar(c, casa);
@@ -160,9 +162,20 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // O que o próprio app ainda tinha para guardar vai antes, para não ser isso que traz a lista nova.
     await pagina.clock.fastForward(5_000);
     await pagina.waitForTimeout(300);
-    await ajudante.olhar(em, 0, 130, NA_HBO);
+    const { avisos: [{ botoes: [[desfazer, acao]] }] } = await ajudante.olhar(em, 0, 130, NA_HBO);
     await pagina.clock.fastForward(31_000);
     assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
+
+    // O aviso do celular abre por cima do app: ele não sai da tela, só perde o foco e o recebe de volta.
+    assert.equal(desfazer, "Desfazer");
+    await ajudante.tocar(acao);
+    await pagina.evaluate(() => window.dispatchEvent(new Event("focus")));
+    assert.deepEqual(await c.cartazes("Para ver"), ["Duna"]);
+
+    // Depois, sem toque nenhum, a TV começa a passar um título da lista.
+    await ajudante.olhar(em + 200 * UM_MINUTO, 0, 3, (m) => ({ ...NA_HBO, tocando: true, titulo: "Duna", posicao: (30 + m) * UM_MINUTO, duracao: 155 * UM_MINUTO }), null);
+    await pagina.clock.fastForward(31_000);
+    await pagina.getByText("Na TV: Duna. 33 min de 2h35. Marco sozinho daqui a 1h31.").waitFor();
   }));
 
   test("na série, diz o episódio; o Cancelar para o ajudante, também no que ele achou sozinho", () => noCelular(async (c, casa) => {

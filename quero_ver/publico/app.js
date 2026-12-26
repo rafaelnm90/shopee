@@ -177,6 +177,8 @@ document.addEventListener("visibilitychange", () => {
   perguntar();
   conferirALista();
 });
+// Os avisos do celular abrem por cima do app sem tirá-lo da tela: quem os fecha já encontra o que acabou de desfazer neles.
+window.addEventListener("focus", () => estado.noClaude || conferirNaTv());
 
 /* Instalado pelo Chrome. */
 

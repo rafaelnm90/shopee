@@ -94,7 +94,7 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
       deNovo = true;
       return trocando;
     }
-    dizer("salvando");
+    if (saida.size) dizer("salvando");
     trocando = (async () => {
       try {
         do {

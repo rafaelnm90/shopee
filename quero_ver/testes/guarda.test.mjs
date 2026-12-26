@@ -33,8 +33,9 @@ async function nuvem() {
         return dados;
       } });
       const visto = { titulos: [], ajustes: {}, confirmado: false };
-      guarda.abrir({ aoChegar: (chegou) => Object.assign(visto, chegou), aoFalhar: (m) => assert.fail(m) });
-      return { guarda, visto, loja: minhaLoja, nomes: () => visto.titulos.map((t) => t.titulo).sort() };
+      const ditas = [];
+      guarda.abrir({ aoChegar: (chegou) => Object.assign(visto, chegou), aoFalhar: (m) => assert.fail(m), aoMudarNuvem: ({ situacao }) => ditas.push(situacao) });
+      return { guarda, visto, ditas, loja: minhaLoja, nomes: () => visto.titulos.map((t) => t.titulo).sort() };
     },
   };
 }
@@ -53,6 +54,15 @@ test("o celular resetado recebe a lista e os ajustes de volta", async () => {
   assert.deepEqual(novo.nomes(), ["Dark", "Duna"]);
   assert.deepEqual(novo.visto.ajustes, { meus: ["netflix"], comecou: true });
   assert.equal(novo.visto.confirmado, true);
+});
+
+test("só diz que está salvando quando há o que mandar, e não a cada vez que busca o que mudou", async () => {
+  const { guarda, ditas } = await (await nuvem()).celular();
+  await guarda.sincronizar();
+  assert.deepEqual(ditas.splice(0), ["salvo"]);
+  guarda.salvar({ id: "filme-1", titulo: "Duna" });
+  await guarda.sincronizar();
+  assert.deepEqual(ditas, ["salvando", "salvo"]);
 });
 
 test("sem internet, a mudança fica no celular, sobrevive a fechar o app e vai quando a rede volta", async () => {

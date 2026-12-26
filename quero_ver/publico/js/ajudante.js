@@ -11,7 +11,7 @@ import { dadosDoServico, quemAbre, semRepetir } from "./servicos.js";
 import { pedirAoServidor } from "./servidor.js";
 
 const NO_CELULAR = "quero-ver:ajudante";
-/** De quanto em quanto tempo o app pergunta como vai o que está na TV, enquanto está à vista. */
+/** De quanto em quanto tempo o app pergunta como vai a TV, enquanto está à vista. */
 const DE_NOVO = 30_000;
 
 /**
@@ -55,8 +55,8 @@ export const naTvAgora = () => agora;
 export const comoVaiOToque = (em) => (temAjudante() ? situacoes.get(em) : "perdeu");
 
 /**
- * Pergunta ao servidor pelos ajudantes, pelo toque `em` e pelo que está na TV, e de novo de tempo em tempo enquanto houver algo
- * nela. O que o ajudante já marcou vem junto, na lista.
+ * Pergunta ao servidor pelos ajudantes, pelo toque `em` e pelo que está na TV. Com algum ligado, pergunta de novo de tempo em
+ * tempo: ele acha sozinho o que começa na TV, e o que marcou, ou a pessoa desfez no aviso, vem junto, na lista.
  */
 export async function conferirAjudante(em) {
   clearTimeout(relogio);
@@ -68,13 +68,13 @@ export async function conferirAjudante(em) {
     const novo = sei.convite && ligados.find((a) => a.desde >= sei.convite);
     guardar({ ligados, versao, daqui: novo ? novo.desde : sei.daqui, convite: novo ? 0 : sei.convite });
     if (em) situacoes.set(em, situacao);
-    if (agora) estado.guarda.sincronizar();
     agora = naTv;
+    if (temAjudante()) estado.guarda.sincronizar();
   } catch {
     // Sem internet, vale o que já se sabia.
     if (minha !== vez) return;
   }
-  if (agora) relogio = setTimeout(() => document.hidden || conferirAjudante(em), DE_NOVO);
+  if (temAjudante()) relogio = setTimeout(() => document.hidden || conferirAjudante(em), DE_NOVO);
   mudou();
 }
 
