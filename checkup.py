@@ -2800,6 +2800,24 @@ def pedidos_da_ia():
     return f"IA, pedidos atendidos por dia (chave grátis e chave paga): {'; '.join(dias) or 'nenhum'}"
 
 
+def quem_mais_pediu_a_ia(quantos=12):
+    """
+    As funções dos robôs que mais pediram à IA no último dia da conta (api_gemini._quem_pediu), as duas chaves juntas: é por
+    onde começar quando a cota grátis do dia acaba cedo e o resto vai na paga.
+    """
+    import api_gemini
+    dados = db.ler_config(api_gemini.CHAVE_DO_USO, {}) or {}
+    dia = max((d for d, uso in dados.items() if uso.get(api_gemini.QUEM)), default=None)
+    if dia is None:
+        return "IA, quem mais pediu: nenhum pedido contado"
+    em_ordem = sorted(dados[dia][api_gemini.QUEM].items(), key=lambda par: (-int(par[1]), par[0]))
+    partes = [f"{nome} {int(vezes)}" for nome, vezes in em_ordem[:quantos]]
+    resto = em_ordem[quantos:]
+    if resto:
+        partes.append(f"mais {len(resto)} função(ões) {sum(int(vezes) for _, vezes in resto)}")
+    return f"IA, quem mais pediu em {dia[8:10]}/{dia[5:7]}: {'; '.join(partes)}"
+
+
 # --- Baixador e backup ---
 
 def baixador(linhas):
@@ -3453,6 +3471,7 @@ def main():
     print(f"Modo assistente (24 h, só manda com o robô pausado): {envios or 'nenhum envio'}")
     print(texto_do_video_na_hora(sobre["na_hora"]))
     print(pedidos_da_ia())
+    print(quem_mais_pediu_a_ia())
 
     print("\n== Baixador e backup")
     baixados = baixador(linhas_baixador)

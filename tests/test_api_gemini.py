@@ -407,6 +407,46 @@ def test_a_gratis_vem_primeiro_e_a_paga_so_quando_nenhum_modelo_da_gratis_respon
     assert sorted(db_pausas()) == ["gratis/a", "gratis/b", "gratis/c"]
 
 
+def _de_quem():
+    import db
+    (do_dia,) = db.ler_config(ia.CHAVE_DO_USO, {}).values()
+    return do_dia[ia.QUEM]
+
+
+def test_a_conta_diz_quem_pediu_a_ia_pelo_caminho_de_verdade_de_cada_pedido(duas_chaves):
+    # Em 26/12/2026, a cota grátis do dia acabou às 11h26, e nenhum número dizia em quê ela foi gasta.
+    import assistente_shopee_video
+    import interacoes_shopee_video
+    import separacao_shopee_video
+    rodar(assistente_shopee_video.nomes_no_video(["Garrafa de vidro com tampa"]))   # pede direto
+    rodar(interacoes_shopee_video.gerar_resposta("Que lindo!"))                     # pede pela _pedir
+    separacao_shopee_video.porque_nao_separar("v.mp4")                              # o vídeo, analisado noutra thread
+    separacao_shopee_video.porque_nao_separar("v.mp4")
+    rodar(ia.gerar_texto_gemini("p"))                                               # daqui, que não é dos robôs
+    de_quem = _de_quem()
+    assert de_quem["assistente_shopee_video.nomes_no_video"] == 1
+    assert de_quem["interacoes_shopee_video.gerar_resposta"] == 1
+    assert de_quem["separacao_shopee_video.porque_nao_separar"] == 2
+    assert de_quem[ia.DE_FORA] == 1 and sum(de_quem.values()) == ia.uso_do_dia()[ia.GRATIS] == 5
+
+
+def test_quem_so_repassa_o_pedido_existe_no_codigo_e_nunca_fica_sem_nome(monkeypatch):
+    import re
+    from pathlib import Path
+    codigo = "\n".join(p.read_text(encoding="utf-8") for p in Path(ia.PASTA_DOS_ROBOS).glob("*.py"))
+    assert all(re.search(rf"def {nome}\(", codigo) for nome in ia.SO_REPASSAM)
+    # Só gente que repassa no caminho: vale o nome da primeira, em vez de "outros".
+    import edicao_video
+    visto = []
+
+    async def anotar(prompt, imagens=None):
+        visto.append(ia._quem_pediu())
+        return ""
+    monkeypatch.setattr(ia, "gerar_texto_gemini", anotar)
+    edicao_video._resposta_das_fotos("p", None)
+    assert visto == ["edicao_video._resposta_das_fotos"]
+
+
 def db_pausas():
     import db
     return db.ler_config(ia.CHAVE_DA_PAUSA, {})

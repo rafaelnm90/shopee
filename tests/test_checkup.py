@@ -2274,3 +2274,15 @@ def test_o_checkup_mostra_os_pedidos_de_cada_chave_da_ia_por_dia():
     assert checkup.pedidos_da_ia().endswith("(chave grátis e chave paga): nenhum")
     db.salvar_config(api_gemini.CHAVE_DO_USO, {"2026-12-23": {"gratis": 210, "paga": 3}, "2026-12-22": {"gratis": 95}})
     assert checkup.pedidos_da_ia().endswith(": 22/12 95 e 0; 23/12 210 e 3")
+
+
+def test_o_checkup_diz_quem_mais_pediu_a_ia_no_ultimo_dia():
+    import api_gemini
+    assert checkup.quem_mais_pediu_a_ia().endswith("nenhum pedido contado")
+    db.salvar_config(api_gemini.CHAVE_DO_USO, {
+        "2026-12-25": {"gratis": 9, "quem": {"a.antigo": 9}},
+        "2026-12-26": {"gratis": 60, "paga": 4, "quem": {"b.pouco": 2, "a.muito": 50, "c.pouco": 2, "d.medio": 10}},
+        "2026-12-27": {"gratis": 1}})   # o dia sem a conta de quem pediu (o código de antes) não serve
+    assert checkup.quem_mais_pediu_a_ia() == "IA, quem mais pediu em 26/12: a.muito 50; d.medio 10; b.pouco 2; c.pouco 2"
+    assert checkup.quem_mais_pediu_a_ia(quantos=2).endswith(": a.muito 50; d.medio 10; mais 2 função(ões) 4")
+    assert checkup.pedidos_da_ia().endswith(": 25/12 9 e 0; 26/12 60 e 4; 27/12 1 e 0")
