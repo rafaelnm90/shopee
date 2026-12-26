@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 import api_shopee
 import vendas
-from conftest import rodar
+from conftest import inserir, rodar
 from fuso import fuso_horario
 
 CONSULTAR = api_shopee._consultar      # a de verdade: o conftest a troca pela API sem resposta
@@ -213,6 +213,38 @@ def test_relatorio_recusado_volta_ao_de_antes_sem_parar_o_financeiro(bm, monkeyp
 def _pedido(data, *itens, status="COMPLETED"):
     return {"data": data, "status": status, "etiqueta": "", "comissao_total": 0,
             "itens": [{"id": item, "nome": "Produto", "qtd": 1, "comissao": comissao} for item, comissao in itens]}
+
+
+def _pedidos_no_preco(dia, preco, ficam, caem, letra):
+    """ficam pedidos que valeram e caem cancelados ou sem pagar, de um produto deste preço."""
+    return {f"{letra}{n}": {"data": dia, "status": "COMPLETED" if n < ficam else ("CANCELLED", "UNPAID")[n % 2],
+                            "itens": [{"id": letra, "preco": preco}]} for n in range(ficam + caem)}
+
+
+def test_a_parte_dos_pedidos_que_fica_e_medida_por_dia_nos_pedidos_dele(monkeypatch):
+    # P473 1 (26/12/2026): acima de R$ 200, 6 de cada 10 pedidos caem; até R$ 200, de 2 a 3. A conta é dos últimos 90 dias, até ontem.
+    pedidos = {**_pedidos_no_preco("2026-11-01", 320.0, 20, 30, "a"), **_pedidos_no_preco("2026-10-10", 200.0, 45, 15, "b"),
+               **_pedidos_no_preco("2026-07-01", 500.0, 90, 0, "velho"), **_pedidos_no_preco("2026-11-02", 500.0, 90, 0, "hoje"),
+               "sem_preco": _pedido("2026-11-01", ("9", 5.0))}
+    assert vendas.medir_a_parte_que_fica(pedidos, AGORA) == {vendas.CAROS: 0.4, vendas.BARATOS: 0.75}
+    # Com poucos pedidos, a de quando ele respondeu.
+    assert vendas.medir_a_parte_que_fica(_pedidos_no_preco("2026-11-01", 320.0, 39, 0, "a"), AGORA) == vendas.QUANDO_ELE_RESPONDEU
+    # Uma medida por dia, guardada: o pedido novo entra na do dia seguinte.
+    import db
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    db.salvar_config("banco_pedidos", _pedidos_no_preco("2026-11-01", 320.0, 10, 40, "a"))
+    assert (vendas.parte_que_fica(200.01, AGORA), vendas.parte_que_fica(200, AGORA), vendas.parte_que_fica(None, AGORA)) == (0.2, 0.75, 0.75)
+    db.salvar_config("banco_pedidos", _pedidos_no_preco("2026-11-01", 320.0, 40, 10, "a"))
+    assert vendas.parte_que_fica(320.0, AGORA) == 0.2 and vendas.parte_que_fica(320.0, AGORA + timedelta(days=1)) == 0.8
+
+
+def test_a_mensagem_do_video_diz_quando_muitos_pedidos_caem(monkeypatch):
+    monkeypatch.setattr(vendas, "parte_que_fica", lambda preco: 0.34 if preco > 200 else 0.76)
+    assert vendas.frase_do_que_fica(320.0).startswith(" Nesse preço, uns 7 de cada 10 pedidos são cancelados")
+    assert vendas.frase_do_que_fica(120.0) == "" and vendas.frase_do_que_fica(None) == ""
+    caro, barato = {"preco": 320.0}, {"preco": 30.0}
+    assert vendas.contagem_dos_caros([caro, barato, barato], barato) == "; acima de R$ 200: 1 de 3, o escolhido não"
+    assert vendas.contagem_dos_caros([barato, {"preco": None}], barato) == ""
 
 
 def test_vendas_dos_produtos_a_mais_contam_do_dia_do_post_em_diante():

@@ -124,6 +124,7 @@ from datetime import datetime, timedelta
 
 import android_virtual as av
 import api_gemini
+import apelacoes_shopee_video as apelacoes
 import assistente_shopee_video as assistente
 import avisar_rafael
 import casos_robo
@@ -4233,8 +4234,8 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
     """
     No servidor: a conferência do produto (ia_confere_produto) e a das diretrizes (com o título,
     assistente.textos_do_video) nos próximos vídeos da fonte do robô, num caso do Claude (casos_robo) com uma folha de
-    quadros de cada vídeo, a foto do anúncio e o que a IA viu. Nada muda na fila nem vai a ninguém, e o log só tem
-    números.
+    quadros de cada vídeo, a foto do anúncio, o que a IA viu, se ela o disse feito por IA e a comparação dos quadros
+    (apelacoes_shopee_video.comparar). Nada muda na fila nem vai a ninguém, e o log só tem números.
     """
     fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte") or assistente.FONTE_PADRAO
     pasta = casos_robo.guardar(None, "conferencia", "amostra", "a conferência do produto, para o Claude ver")
@@ -4254,9 +4255,13 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
         vistos, numero = [], len(feitas) + 1
         confere, motivo = ia_confere_produto(video, vistos, avisar=False)
         textos = asyncio.run(assistente.textos_do_video(arquivo, anuncio.get("nome") or "")) or {}
+        quadros = apelacoes.quadros_do_video(arquivo)
+        comparacao = asyncio.run(apelacoes.comparar(quadros, anuncio["foto"], anuncio.get("nome") or "")) if quadros else {}
         feitas.append({"produto": anuncio.get("nome"), "confere": confere, "motivo": motivo, "vistos": vistos,
-                       "titulo": textos.get("titulo"), "violacao": textos["motivo"] if textos.get("violacao") else ""})
-        videos.folha_de_quadros(arquivo, os.path.join(pasta, f"video_{numero}.jpg"))
+                       "titulo": textos.get("titulo"), "violacao": textos["motivo"] if textos.get("violacao") else "",
+                       "feito_por_ia": bool(textos.get("feito_por_ia")), "sinal_ia": textos.get("sinal_ia") or "",
+                       "comparacao": comparacao})
+        videos.folha_de_quadros(arquivo, os.path.join(pasta, f"video_{numero}.jpg"), quantos=8, largura=300)
         with open(os.path.join(pasta, f"anuncio_{numero}.jpg"), "wb") as saida:
             saida.write(anuncio["foto"])
     with open(os.path.join(pasta, "conferencia.json"), "w", encoding="utf-8") as saida:
@@ -4265,7 +4270,10 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
     conferem = sum(amostra["confere"] for amostra in feitas)
     print(f"Conferência: {conferem} de {len(feitas)} vídeo(s) com o produto do anúncio, {outros} com outro produto, "
           f"{len(feitas) - conferem - outros} sem resposta; "
-          f"{sum(bool(amostra['violacao']) for amostra in feitas)} contra as diretrizes")
+          f"{sum(bool(amostra['violacao']) for amostra in feitas)} contra as diretrizes; "
+          f"{sum(amostra['feito_por_ia'] for amostra in feitas)} feito(s) por IA; pelos quadros, "
+          f"{sum(bool(amostra['comparacao'].get('diferentes')) for amostra in feitas)} com algo que não bate com a foto, "
+          f"{sum(not amostra['comparacao'] for amostra in feitas)} sem a comparação")
     return 0 if feitas else 1
 
 

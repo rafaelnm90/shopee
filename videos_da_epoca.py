@@ -59,12 +59,13 @@ async def _posts(client, nome, liberados, agora):
 
 
 def _valor(oferta):
-    """Quanto o anúncio vale na escolha do vídeo (o valor por venda vezes o peso dos vendidos), ou 0 quando ele não serve."""
+    """Quanto o anúncio vale na escolha do vídeo (robo_shopee_video.valor_na_escolha), ou 0 quando ele não serve."""
     import robo_shopee_video as robo    # ele importa o assistente, que importa o videos_dos_campeoes
     nota, vendas = robo.nota_e_vendas(oferta) if oferta else (0, 0)
     if not campeoes._anuncio_serve(oferta) or not robo.anuncio_bom(nota, vendas) or precos_vistos.preco_de_acessorio(oferta):
         return 0
-    return robo.valor_por_venda(float(oferta["priceMin"]), api_shopee.porcento_no_video(oferta)) * robo.peso_dos_vendidos(vendas)
+    preco = float(oferta["priceMin"])
+    return robo.valor_na_escolha(robo.valor_por_venda(preco, api_shopee.porcento_no_video(oferta)), preco, vendas)
 
 
 async def _bons(posts, fora):

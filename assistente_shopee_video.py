@@ -74,6 +74,7 @@ import precos_vistos
 import promessas
 import registro_processos
 import separacao_shopee_video as separacao
+import vendas as vendas_dele
 import videos
 import videos_dos_campeoes
 import visualizacoes_shopee_video as visualizacoes
@@ -608,9 +609,10 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         f"o {primeiro['posicao']}º de {olhados} olhado(s); {len(opcoes)} com oferta, {len(opcoes) - len(pagam)} abaixo "
         f"do mínimo; vale {robo.peso_dos_vendidos(primeiro['vendas'])}x"
         + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa")
-        + (f"; com lugar nos destaques: {com_lugar} de {len(contados)} contado(s)" if contados else ""), ok=True)
+        + (f"; com lugar nos destaques: {com_lugar} de {len(contados)} contado(s)" if contados else "")
+        + vendas_dele.contagem_dos_caros(opcoes, primeiro), ok=True)
     return [dict(opcao["video"], escolha=dict(
-        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "tendencia", "cupom", "campeao",
+        {campo: opcao.get(campo) for campo in ("valor", "preco", "vendas", "nota", "epoca", "mais_vendido", "tendencia", "cupom", "campeao",
                                                "do_dia", "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
@@ -680,7 +682,7 @@ def linha_da_escolha(escolha):
               else "já vendeu pelos seus vídeos nesta semana" if escolha.get("campeao") else ""]
     a_mais = " e ".join(frase for frase in a_mais if frase)
     return (f"💰 {motivo}: uns {_reais(escolha.get('valor') or 0)} por venda, {vendidos}{nota}."
-            + (f" Também {a_mais}." if a_mais else "") + "\n")
+            + (f" Também {a_mais}." if a_mais else "") + vendas_dele.frase_do_que_fica(escolha.get("preco")) + "\n")
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",

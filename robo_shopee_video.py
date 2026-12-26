@@ -4175,6 +4175,16 @@ NOTA_DA_ESCOLHA = 4.5
 def peso_dos_vendidos(vendas):
     """O peso dos vendidos do anúncio na escolha do vídeo (PESOS_DOS_VENDIDOS; P308 1)."""
     return next(peso for minimo, peso in PESOS_DOS_VENDIDOS if (vendas or 0) >= minimo)
+
+
+def valor_na_escolha(valor, preco, vendidos):
+    """
+    Quanto o produto vale na escolha: o que paga por venda (valor), só a parte dos pedidos que costuma ficar no preço dele
+    (vendas.parte_que_fica, P473 1), vezes o peso dos vendidos do anúncio (P308 1).
+    """
+    return valor * vendas.parte_que_fica(preco) * peso_dos_vendidos(vendidos)
+
+
 # O vídeo de link de vídeo (Ver Produtos, com 1 produto ou vários) vai na vez dele e, aberto no celular,
 # com o valor por venda de cada produto da lista (os do criador e os trocados pela loja que paga mais,
 # trocar_os_do_ver_produtos), fica de lado só no dia se o que paga mais pagar menos de MINIMO_POR_VENDA,
@@ -4226,7 +4236,8 @@ def de_onde_veio_o_video(video, fonte):
                 f"{SEM_POST_NEM_VIDEO_DE_IA} (P232 1, P234 1 e P312 1).{epoca}{do_tipo}\n"
                 f"{flow.legenda_da_producao(video['video_ia'])}")
     if video.get("valor") is not None:
-        vendas, nota = video.get("vendas") or 0, video.get("nota") or 0
+        quanto_cai = vendas.frase_do_que_fica(video.get("preco"))
+        vendidos, nota = video.get("vendas") or 0, video.get("nota") or 0
         irmao = videos_dos_campeoes.irmao_de(video.get("id"))
         exclusiva = (f" É do mesmo tipo de um produto que já vendeu {_milhar(irmao)} unidades pelos seus vídeos."
                      if irmao else
@@ -4242,8 +4253,9 @@ def de_onde_veio_o_video(video, fonte):
         do_dia = ("Vídeo: um novo de um produto que já vendeu pelos seus vídeos, o campeão do dia" if video.get("do_dia") else
                   f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
                   "não usados")
-        return (f"{do_dia}: {assistente._reais(video['valor'])} por venda, {_milhar(vendas)} vendidos (vale "
-                f"{peso_dos_vendidos(vendas)}x) e {_a_nota(nota)} (P194 1 e P308 1).{epoca}{exclusiva}"
+        return (f"{do_dia}: {assistente._reais(video['valor'])} por venda, {_milhar(vendidos)} vendidos (vale "
+                f"{peso_dos_vendidos(vendidos)}x) e {_a_nota(nota)} (P194 1 e P308 1).{quanto_cai}"
+                f"{epoca}{exclusiva}"
                 + frase_dos_destaques(video.get("destaques")))
     return f"Vídeo: o mais novo de {nome_da_fonte} ainda não usado."
 
@@ -4633,11 +4645,11 @@ def _produto_do_link_do_video(video):
 def para_a_escolha(video, produto, posicao):
     """
     O vídeo da fonte com o que a escolha olha do produto do link (a oferta da API: assistente.produtos_do_link): quanto
-    paga por venda ("valor"), os vendidos, a nota e os "pontos", o valor vezes o peso dos vendidos (P194 1 e P308 1).
+    paga por venda ("valor"), os vendidos, a nota e os "pontos", o valor_na_escolha (P194 1, P308 1 e P473 1).
     """
     preco, vendas = assistente._numero(produto.get("preco")), int(assistente._numero(produto.get("vendas")))
     valor = valor_por_venda(preco, assistente._numero(produto.get("comissao")))
-    return {"pontos": valor * peso_dos_vendidos(vendas), "valor": valor, "vendas": vendas,
+    return {"pontos": valor_na_escolha(valor, preco, vendas), "valor": valor, "vendas": vendas,
             "nota": assistente._numero(produto.get("nota")), "posicao": posicao, "video": video,
             "item": str(produto.get("item") or ""), "nome": produto.get("nome") or "", "epoca": "", "preco": preco}
 
@@ -4751,10 +4763,11 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  + (f"; tendência: {em_alta} de {len(melhores)}" if em_alta else "")
                                  + (f"; mínimo do cupom: {do_cupom} de {len(melhores)}" if do_cupom else "")
                                  + (f"; com lugar nos destaques: {com_lugar} de {contados} contado(s)" if contados else "")
+                                 + vendas.contagem_dos_caros(melhores, escolhido)
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
                                  ok=True)
     return dict(escolhido["video"], **{campo: escolhido.get(campo)
-                                       for campo in ("valor", "vendas", "nota", "posicao", "epoca",
+                                       for campo in ("valor", "preco", "vendas", "nota", "posicao", "epoca",
                                                      "mais_vendido", "tendencia", "cupom", "campeao", "do_dia",
                                                      "destaques")}), ""
 
@@ -5110,8 +5123,9 @@ def candidatos_do_video_de_ia(ofertas, ja_postados, fora=()):
     (os produtos das ofertas que servem para o vídeo de IA, as contagens da peneira) (P234 1). Servem os de nota
     NOTA_MINIMA_DO_VIDEO_DE_IA ou mais, que pagam pelo menos MINIMO_POR_VENDA por venda (o preço "a partir de" vezes a
     comissão), não postados nos últimos 7 dias (ja_postados, P307) e fora dos que tiveram um vídeo gerado nesses dias
-    ou a foto recusada (fora, P312 1): [{item, link, nome, imagem, valor, vendas, preco}], do que paga mais por venda
-    para o que paga menos (no empate, o que vende mais). As contagens ({"lista", "nota", "minimo", "novos"}, cada uma
+    ou a foto recusada (fora, P312 1): [{item, link, nome, imagem, valor, vendas, preco}], do que paga mais por venda,
+    contando a parte dos pedidos que fica (_o_que_fica, P473 1), para o que paga menos (no empate, o que vende mais). As
+    contagens ({"lista", "nota", "minimo", "novos"}, cada uma
     dentro da anterior) vão ao registro.
     """
     fora = set(ja_postados) | set(fora)
@@ -5139,7 +5153,12 @@ def candidatos_do_video_de_ia(ofertas, ja_postados, fora=()):
         contagem["novos"] += 1
         bons.append({"item": item, "link": link, "nome": nome, "imagem": imagem, "valor": valor,
                      "vendas": int(assistente._numero(oferta.get("sales"))), "preco": preco})
-    return sorted(bons, key=lambda bom: (-bom["valor"], -bom["vendas"])), contagem
+    return sorted(bons, key=lambda bom: (-_o_que_fica(bom), -bom["vendas"])), contagem
+
+
+def _o_que_fica(bom):
+    """O que um candidato do vídeo de IA paga por venda, só a parte dos pedidos que costuma ficar no preço dele (P473 1)."""
+    return bom["valor"] * vendas.parte_que_fica(bom["preco"])
 
 
 def irmaos_para_o_video_de_ia(fora):
@@ -5170,7 +5189,7 @@ def pela_epoca(bons, agora=None):
     # o do mesmo tipo de um campeão (irmaos_para_o_video_de_ia) também valem mais, sem somar.
     marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "")
                 for bom in marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(bons, agora), agora), agora)]
-    return sorted(marcados, key=lambda bom: (-bom["valor"] * bonus_da_escolha(bom["epoca"], bom["mais_vendido"],
+    return sorted(marcados, key=lambda bom: (-_o_que_fica(bom) * bonus_da_escolha(bom["epoca"], bom["mais_vendido"],
                                                                               bom["cupom"],
                                                                               bom["campeao"] or bom.get("irmao"),
                                                                               bom["tendencia"])

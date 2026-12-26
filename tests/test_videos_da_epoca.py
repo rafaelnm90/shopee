@@ -116,7 +116,7 @@ def test_a_busca_guarda_o_video_do_produto_da_data_com_o_link_do_anuncio(base):
     assert conta.buscas == epocas.nas_legendas("Volta às Aulas") + epocas.nas_legendas("Carnaval")
     # O desta semana (4) o Espião já trouxe. O que mais vale na escolha entra antes.
     assert [(v["item"], v["epoca"], v["ate"], v["comissao"]) for v in campeoes.guardados()] == [
-        ("3", "Volta às Aulas", "2027-01-29", 27.0), ("1", "Volta às Aulas", "2027-01-29", 10.0), ("5", "Carnaval", "2027-02-06", 10.0)]
+        ("3", "Volta às Aulas", "2027-01-29", 20.25), ("1", "Volta às Aulas", "2027-01-29", 7.5), ("5", "Carnaval", "2027-02-06", 7.5)]
     assert base.perguntas == [("Volta às Aulas", ["3", "1", "2"]), ("Carnaval", ["5"])]
     do_pack, do_grupo = campeoes.guardados()[:2]
     assert do_pack["link_original"].endswith("/product/9/3") and pack.so_do_rafael(f"viral:{do_pack['id']}")
@@ -252,7 +252,7 @@ def test_o_painel_e_o_pacote_do_claude_dizem_as_datas(base):
         "📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: Volta às Aulas (01/02), 1 na fila, para postar de "
         "02/01 a 29/01; Carnaval (09/02), 0 na fila, para postar de 10/01 a 06/02.")
     texto = "\n".join(da_epoca.para_o_claude(campeoes.por_usar()))
-    assert "## A época: Volta às Aulas: 1 posts, 1 links" in texto and "- Mochila 1 | Volta às Aulas | vale 10.00 na escolha" in texto
+    assert "## A época: Volta às Aulas: 1 posts, 1 links" in texto and "- Mochila 1 | Volta às Aulas | vale 7.50 na escolha" in texto
     # Os da época não contam como campeões na Fonte dos Vídeos.
     campeoes._guardar(feita_em="2027-01-05 03:10:00")
     assert "🏆 <b>Campeões:</b> 0 vídeo(s)" in campeoes.linha_do_painel()
