@@ -923,8 +923,19 @@ def test_midia_no_explorar_pausa_e_toca_pela_tecla_de_midia():
     assert cursos_robo.midia_no_explorar(celular, "Tocar", pausa=lambda s: None)[0] is True
     assert ["input", "keyevent", "KEYCODE_MEDIA_PLAY"] in celular.comandos
     assert cursos_robo.midia_no_explorar(celular, "pular", pausa=lambda s: None) == (
-        False, "midia lê o vídeo do Chrome (midia), pausa (midia:pausar) ou toca (midia:tocar)")
+        False, "midia lê o vídeo do Chrome (midia), pausa (midia:pausar), toca (midia:tocar) ou volta (midia:voltar)")
     assert cursos_robo.midia_no_explorar(CelularDoVolume(), "", pausa=lambda s: None) == (True, "sem vídeo no Chrome")
+
+
+def test_midia_no_explorar_volta_e_diz_o_que_a_sessao_aceita():
+    """No site em que o player não aparece na leitura da tela, a sessão de mídia diz se dá para voltar o vídeo por ela."""
+    # As ações da sessão do Chrome: pausar (2), tocar (4), voltar uns segundos (8) e ir a um ponto (256); as do outro app não contam.
+    dump = DUMP_DA_MIDIA.replace("updated=3, error", "updated=3, actions=270, error").replace("updated=1, actions=0", "updated=1, actions=48")
+    celular = CelularDoVolume(midia=dump)
+    assert cursos_robo.midia_no_explorar(celular, "voltar", pausa=lambda s: None) == (
+        True, "vídeo do Chrome: tocando, em 40 s; a sessão aceita voltar uns segundos, ir a um ponto")
+    assert ["input", "keyevent", "KEYCODE_MEDIA_REWIND"] in celular.comandos
+    assert cursos_robo.acoes_da_midia(DUMP_DA_MIDIA) == [] and cursos_robo.acoes_da_midia("") == []
 
 
 def _br(texto):
