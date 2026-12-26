@@ -330,6 +330,39 @@ def _sim(valor):
     return "sim" if valor else "não"
 
 
+def _linha_do_convertido(caminho, pagina):
+    """Se o link convertido, que passa pelo caminho, chega à pagina com a marca de afiliado e as etiquetas da isca. Só tipos e sim ou não."""
+    marca, meio, etiquetas = _marcas_de_afiliado(caminho)
+    mesma = (urllib.parse.urlsplit(caminho[-1]).path.rstrip("/").lower() == urllib.parse.urlsplit(pagina).path.rstrip("/").lower())
+    return (f"   o convertido passa por {len(caminho) - 1} salto(s) até {api_shopee.tipo_de_link(caminho[-1])}; termina na mesma página "
+            f"que o guardado: {_sim(mesma)}; marca de afiliado: {_sim(marca)}; meio dos afiliados: {_sim(meio)}; etiquetas da isca: "
+            f"{_sim(etiquetas)}")
+
+
+# As páginas da própria Shopee que mudam todo dia, candidatas a revezar com a dos cupons na isca dos canais (aulas 18 e 54 a 56 do curso
+# 26): quem entra por uma delas e compra qualquer produto em 7 dias conta para o Rafael.
+PAGINAS_PARA_ISCA = (("Ofertas Relâmpago", "https://shopee.com.br/flash_sale"),
+                     ("Mais Vendidos", "https://shopee.com.br/top_products"),
+                     ("Descobertas do Dia", "https://shopee.com.br/daily_discover"),
+                     ("Moedas", "https://shopee.com.br/shopee-coins"),
+                     ("Frete Grátis", "https://shopee.com.br/m/frete-gratis"))
+
+
+async def _caminho_da_pagina(pagina):
+    """Por onde passa o link de afiliado da página; [] quando a API não a converte."""
+    convertido = await api_shopee.converter_link_shopee(pagina, [api_shopee.ETIQUETA_ISCA, "teste"], avisar_falha=False)
+    return await api_shopee.seguir_link(convertido) if convertido and convertido != pagina else []
+
+
+def paginas_para_isca():
+    """Quais das PAGINAS_PARA_ISCA a API de afiliado converte, e se o link convertido chega à página com a marca dele."""
+    for nome, pagina in PAGINAS_PARA_ISCA:
+        caminho = asyncio.run(_caminho_da_pagina(pagina))
+        print(f"== Página para a isca, {nome}: convertida: {_sim(caminho)}")
+        if caminho:
+            print(_linha_do_convertido(caminho, pagina))
+
+
 def caminhos_das_iscas():
     """
     O caminho do link de cada isca de cupons (P327 2 e P334 1; a conferência de 14/12, sem venda pela isca): o link
@@ -366,13 +399,7 @@ def caminhos_das_iscas():
               f"{api_shopee.tipo_de_link(para_a_api)}{' (sem os parâmetros)' if sem_os_parametros else ''}; "
               f"convertido: {_sim(convertido)}")
         if convertido:
-            final = caminho_convertido[-1]
-            marca, meio, etiquetas = _marcas_de_afiliado(caminho_convertido)
-            mesma = (urllib.parse.urlsplit(final).path.rstrip("/").lower()
-                     == urllib.parse.urlsplit(caminho[-1]).path.rstrip("/").lower())
-            print(f"   o convertido passa por {len(caminho_convertido) - 1} salto(s) até "
-                  f"{api_shopee.tipo_de_link(final)}; termina na mesma página que o guardado: {_sim(mesma)}; marca "
-                  f"de afiliado: {_sim(marca)}; meio dos afiliados: {_sim(meio)}; etiquetas da isca: {_sim(etiquetas)}")
+            print(_linha_do_convertido(caminho_convertido, caminho[-1]))
         registros.append({"lugar": lugar, "guardado": guardado, "caminho": caminho, "para_a_api": para_a_api,
                           "convertido": convertido, "caminho_do_convertido": caminho_convertido})
     if registros:
@@ -487,6 +514,7 @@ def sondar_produtos():
     print(f"== A escolha do robô agora: {escolha_do_robo(robo, ja_postados)}")
     sondar_ofertas()
     caminhos_das_iscas()
+    paginas_para_isca()
     return 0
 
 

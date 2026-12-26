@@ -197,6 +197,26 @@ def test_o_caminho_do_link_de_cada_isca_so_mostra_sim_e_nao_no_log(monkeypatch, 
     assert aberto["iscas"][1]["caminho_do_convertido"][-1].endswith("utm_content=isca-viral----")
 
 
+def test_quais_paginas_da_shopee_servem_de_isca(monkeypatch, capsys):
+    pedidos = []
+
+    async def converter(link, etiquetas, avisar_falha=True):
+        pedidos.append((etiquetas, avisar_falha))
+        # A API que não converte devolve o link como veio.
+        return "https://s.shopee.com.br/curto" if link.endswith("flash_sale") else link
+
+    async def seguir(link, saltos=10):
+        return [link, "https://shopee.com.br/flash_sale?utm_source=an_222&utm_medium=affiliates&utm_content=isca-teste---"]
+    monkeypatch.setattr(video_ia.api_shopee, "converter_link_shopee", converter)
+    monkeypatch.setattr(video_ia.api_shopee, "seguir_link", seguir)
+    video_ia.paginas_para_isca()
+    saida = capsys.readouterr().out
+    assert pedidos == [(["isca", "teste"], False)] * len(video_ia.PAGINAS_PARA_ISCA)
+    assert ("== Página para a isca, Ofertas Relâmpago: convertida: sim\n   o convertido passa por 1 salto(s) até outra página; termina na "
+            "mesma página que o guardado: sim; marca de afiliado: sim; meio dos afiliados: sim; etiquetas da isca: sim\n") in saida
+    assert saida.count("convertida: não") == len(video_ia.PAGINAS_PARA_ISCA) - 1 and "s.shopee" not in saida and "an_222" not in saida
+
+
 def test_o_caminho_da_isca_sem_link_guardado_nao_converte_nada(monkeypatch, capsys):
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     conversoes = []
@@ -227,6 +247,7 @@ def test_a_sonda_dos_produtos_so_mostra_contagens_no_log(monkeypatch, capsys):
 
     monkeypatch.setattr(video_ia, "pedir_lista", pedir_lista)
     monkeypatch.setattr(video_ia.api_shopee, "ofertas_em_alta_shopee", em_alta)
+    monkeypatch.setattr(video_ia, "paginas_para_isca", lambda: None)
     # As ofertas da Shopee (P327 2) também ficam sem a API de verdade.
     monkeypatch.setattr(video_ia, "pedir_ofertas", lambda argumentos: _sem_espera(([], "")))
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")

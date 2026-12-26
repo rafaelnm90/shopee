@@ -51,8 +51,9 @@ def conversao(monkeypatch):
 
 
 @pytest.fixture
-def lugares(bm):
-    """O link da página dos cupons guardado, o Grupo Público com o Geral e um tópico das rotinas, e nada pausado."""
+def lugares(bm, monkeypatch):
+    """O link da página dos cupons guardado, o Grupo Público com o Geral e um tópico das rotinas, e nada pausado; sem a Central."""
+    monkeypatch.setattr(bm, "ESPELHO_ACHADINHOS_DESTINO", None)
     bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": PAGINA})
     sub = bm.ler_submissao_config()
     sub.update({"grupo_id": GRUPO_PUBLICO, "topicos_rotina": ["1", "55"]})
@@ -255,3 +256,58 @@ def test_o_bot_agenda_a_vespera_o_dia_e_a_volta(bm):
     fonte = open(bm.__file__, encoding="utf-8").read()
     for job in ("data_dupla_vespera", "data_dupla_dia", "data_dupla_atrasada"):
         assert f"id='{job}'" in fonte
+
+
+@pytest.fixture
+def central(bm, lugares, monkeypatch):
+    """A Central de Achadinhos, com o garimpo das ofertas; devolve o grupo e o tópico das ofertas do dia."""
+    monkeypatch.setattr(bm, "ESPELHO_ACHADINHOS_DESTINO", "-1009")
+    monkeypatch.setattr(bm, "ESPELHO_ACHADINHOS_TOPICO", "247")
+    bm.salvar_achadinhos_config({"nichos": [{"nome": "Casa", "destino": "-1009", "keywords": ["pote"]}]})
+    return -1009, 247
+
+
+def test_a_central_recebe_os_tres_avisos_nas_ofertas_do_dia_com_a_etiqueta_dela(bm, envio, conversao, central):
+    # O grupo de quem compra ficava sem os cupons da data (26/12/2026).
+    for momento in (datetime(2026, 12, 29, 12, 5, tzinfo=bm.fuso_horario), datetime(2026, 12, 31, 19, 5, tzinfo=bm.fuso_horario),
+                    datetime(2026, 12, 31, 19, 30, tzinfo=bm.fuso_horario), datetime(2027, 1, 1, 0, 1, tzinfo=bm.fuso_horario)):
+        rodar(bm.avisos_da_data_dupla(momento))
+    na_central = [(topico, sem_som) for chat, _texto, topico, sem_som in envio if chat == central[0]]
+    assert na_central == [(central[1], False), (central[1], False), (central[1], True)] and len(envio) == 3 * 5
+    assert [api_shopee.ETIQUETA_ISCA, "central", rotinas.ETIQUETA_DA_DATA_DUPLA] in [etiquetas for _link, etiquetas in conversao.pedidos]
+    import vendas
+    assert vendas.NOMES_DOS_CANAIS[vendas.canal("isca-central-datadupla")] == "Avisos das datas duplas na Central de Achadinhos"
+
+
+def test_na_central_o_link_e_o_de_outro_lugar_e_sem_o_garimpo_nada_sai(bm, envio, conversao, central):
+    bm.db.salvar_config(rotinas.CHAVE_DA_ISCA, {rotinas.POR_LUGAR: {"isca_cupons_viral": {"link": PAGINA}}})
+    bm.salvar_achadinhos_config({"nichos": []})
+    rodar(bm.avisos_da_data_dupla(_instante(bm, 11, 12, 19)))
+    assert [chat for chat, *_r in envio] == [bm.GRUPO_VIRAL_ID]
+    bm.salvar_achadinhos_config({"nichos": [{"nome": "Casa"}]})
+    rodar(bm.avisos_da_data_dupla(_instante(bm, 11, 12, 19, 30)))
+    assert [chat for chat, *_r in envio] == [bm.GRUPO_VIRAL_ID, central[0]]
+
+
+def test_cada_aviso_na_central_vai_no_lugar_de_um_achadinho(bm, envio, conversao, central, monkeypatch, relogio):
+    # Nenhum post a mais: o garimpo seguinte sai com um achadinho a menos.
+    rodar(bm.avisos_da_data_dupla(_instante(bm, 11, 12, 19)))
+    relogio("15:00")
+    buscados = []
+
+    async def nada():
+        return None
+
+    async def escolher(palavras):
+        buscados.append(palavras)
+        return None, ""
+    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca"):
+        monkeypatch.setattr(bm, nome, nada)
+    monkeypatch.setattr(bm, "escolher_achadinho", escolher)
+    monkeypatch.setattr(bm, "sortear_nichos_organico", lambda nichos, config: nichos * 2)
+    rodar(bm.processar_garimpo_automatico(forcado=True))
+    assert len(buscados) == 2       # o pedido no painel não perde nenhum
+    rodar(bm.processar_garimpo_automatico())
+    assert len(buscados) == 3
+    rodar(bm.processar_garimpo_automatico())
+    assert len(buscados) == 5
