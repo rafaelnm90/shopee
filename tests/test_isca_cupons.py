@@ -96,7 +96,8 @@ def test_isca_com_o_link_converte_com_a_marca_e_o_lugar_e_posta_o_texto_fixo(bm,
     (abrir,), (botao,) = botoes[0].inline_keyboard
     assert (abrir.text, abrir.url, abrir.style) == (rotinas.BOTAO_DOS_CUPONS, CONVERTIDO, "danger")
     assert botao.text == "Mandar no WhatsApp 💬"
-    assert unquote(botao.url) == (f"https://wa.me/?text={rotinas.CUPONS_PARA_UM_AMIGO}\n{CONVERTIDO}\n\n"
+    # O texto pronto abre como a mensagem de um amigo (26/12/2026).
+    assert unquote(botao.url) == (f"https://wa.me/?text=Lembrei de você 😄 {rotinas.CUPONS_PARA_UM_AMIGO}\n{CONVERTIDO}\n\n"
                                   f"{rotinas.CONVITE_DA_CENTRAL}\n{bm.LINK_CANAL_ACHADINHOS}")
     assert len(envio) == 1
     chat, texto = envio[0]
@@ -146,8 +147,9 @@ def test_o_convite_do_canal_abre_o_whatsapp_e_o_telegram_com_ele_pronto(bm, relo
     endereco = getattr(bm, link)
     assert (convite, sem_botao) == ("Chame um amigo!", None) and endereco in do_link
     (zap,), (telegram,) = botoes.inline_keyboard
-    assert unquote(zap.url) == f"https://wa.me/?text={rotinas.PARA_UM_AMIGO[tipo]}\n{endereco}"
-    assert unquote(telegram.url) == f"https://t.me/share/url?url={endereco}&text={rotinas.PARA_UM_AMIGO[tipo]}"
+    do_amigo = f"Lembrei de você 😄 {rotinas.PARA_UM_AMIGO[tipo]}"
+    assert unquote(zap.url) == f"https://wa.me/?text={do_amigo}\n{endereco}"
+    assert unquote(telegram.url) == f"https://t.me/share/url?url={endereco}&text={do_amigo}"
 
 
 def test_isca_cujo_link_nao_converte_nao_sai(bm, relogio, envio, monkeypatch):

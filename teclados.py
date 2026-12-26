@@ -33,13 +33,19 @@ teclado_aprovar_cancelar = teclado_com_cancelar("Aprovar ✅")
 teclado_janela_dia_todo = montar_teclado([[KeyboardButton(text="Dia Todo (24h) 🕛")], [KeyboardButton(text="Cancelar ❌")]])
 
 
+# O começo do texto pronto: a mensagem abre como a de um amigo, e não como um anúncio (aula 62 do curso 26). Quem manda ainda pode
+# mudar tudo antes de enviar. Decisão do Claude pela P449 1 (26/12/2026): DECISOES.md, Canal principal.
+LEMBREI = "Lembrei de você 😄"
+
+
 def botoes_para_um_amigo(texto, link, telegram=False, depois=""):
     """
-    O botão que abre o WhatsApp de quem lê com o texto e o link prontos, para ela escolher o amigo; com telegram=True,
+    O botão que abre o WhatsApp de quem lê com o LEMBREI, o texto e o link prontos, para ela escolher o amigo; com telegram=True,
     também o que abre a escolha da conversa no Telegram. Nada é mandado sem a pessoa escolher para quem. depois: o que vai
     no WhatsApp embaixo do link, separado por uma linha em branco (o convite da Central de Achadinhos).
     Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Canal principal.
     """
+    texto = f"{LEMBREI} {texto}"
     pronto = quote(f"{texto}\n{link}" + (f"\n\n{depois}" if depois else ""), safe="")
     linhas = [[InlineKeyboardButton(text="Mandar no WhatsApp 💬", url=f"https://wa.me/?text={pronto}")]]
     if telegram:

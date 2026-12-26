@@ -301,7 +301,7 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     assert (abrir.text, abrir.url) == (bm.rotinas.BOTAO_DA_OFERTA, "https://s.shopee.com.br/2")
     pronto = unquote(para_o_amigo.url)
     # O amigo que recebe a oferta recebe também o convite do grupo das ofertas (23/12/2026).
-    assert pronto == ("https://wa.me/?text=Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/3\n\n"
+    assert pronto == ("https://wa.me/?text=Lembrei de você 😄 Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/3\n\n"
                       f"Todo dia tem mais ofertas garimpadas aqui:\n{bm.LINK_CANAL_ACHADINHOS}")
     assert botoes[1:] == ["o botão do post"] * (len(topicos) - 1)
 
