@@ -25,6 +25,7 @@ import { comecarMistura, seguirMistura } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 import { TABELAS_DAS_SINOPSES, escreverSinopse, sinopseGuardada } from "./sinopses.js";
+import { anotarProcura } from "./tv.js";
 
 const TMDB = "https://api.themoviedb.org/3";
 /** A Streaming Availability API, do Movie of the Night. O plano grátis dá mil perguntas por mês e deixa guardar as respostas. */
@@ -410,7 +411,10 @@ async function atender(pedido, ambiente, aplicativo) {
     }
     case "POST /api/ajudante/tocou":
       await exigirAjudante(pedido, banco);
-      await tocou(banco, segredos(banco), await corpoDo(pedido));
+      return responder({ avisos: await tocou(banco, segredos(banco), await corpoDo(pedido)) });
+    case "POST /api/ajudante/procurou":
+      await exigirAjudante(pedido, banco);
+      await anotarProcura(segredos(banco), await corpoDo(pedido));
       return responder({ ok: true });
     case "POST /api/ajudante/sair":
       await sair(banco, await exigirAjudante(pedido, banco));

@@ -40,13 +40,14 @@ final class Vigia {
     private Vigia() {}
 
     /**
-     * Olha as TVs e devolve a resposta do servidor, ou null se ela não chegou. `sozinho` é a hora marcada, sem ninguém ter
-     * avisado que ia ver nada: com todas desligadas ou longe, não há o que contar.
+     * Olha as TVs que a pessoa quer que ele olhe e devolve a resposta do servidor, ou null se ela não chegou. Sem nenhuma, só conta
+     * isso a ele. `sozinho` é a hora marcada, sem ninguém ter avisado que ia ver nada: com todas desligadas ou longe, não há o que
+     * contar.
      */
     static synchronized JSONObject olhar(Context contexto, boolean sozinho) {
         Guardado guardado = new Guardado(contexto);
-        List<JSONObject> tvs = guardado.tvs();
-        if (!guardado.ligado() || tvs.isEmpty()) return null;
+        List<JSONObject> tvs = guardado.asQueOlha();
+        if (!guardado.ligado()) return null;
         try {
             List<JSONObject> rodada = asTvs(contexto, guardado, tvs, sozinho);
             if (sozinho && rodada.stream().noneMatch(Vigia::ligada)) return null;
@@ -54,7 +55,9 @@ final class Vigia {
             while (porMandar.size() > MAIS_OLHADAS) porMandar.remove(0);
             JSONObject corpo = new JSONObject()
                     .put("versao", guardado.versao())
+                    .put("celular", guardado.celular())
                     .put("sessao", guardado.sessao() == null ? JSONObject.NULL : guardado.sessao())
+                    .put("tvs", quais(tvs))
                     .put("olhadas", new JSONArray(porMandar));
             JSONObject resposta = Casa.pedir(guardado.casa(), guardado.passe(), "olhou", corpo);
             porMandar.clear();
@@ -78,12 +81,20 @@ final class Vigia {
         return null;
     }
 
+    /** As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, e o que a pessoa lhes deu. */
+    private static JSONArray quais(List<JSONObject> tvs) throws JSONException {
+        JSONArray quais = new JSONArray();
+        for (JSONObject tv : tvs) quais.put(new JSONObject().put("tv", tv.optString("nome")).put("tipo", tv.optString("tipo")).put("apelido", tv.optString("apelido")));
+        return quais;
+    }
+
     private static boolean ligada(JSONObject vista) {
         return !vista.has("erro") && vista.optBoolean("ligada", true);
     }
 
     /** O que cada TV mostra agora, todas com a mesma hora: é por ela que o servidor sabe que são da mesma rodada. */
     private static List<JSONObject> asTvs(Context contexto, Guardado guardado, List<JSONObject> tvs, boolean sozinho) throws GeneralSecurityException, IOException, JSONException {
+        if (tvs.isEmpty()) return List.of();
         long em = System.currentTimeMillis();
         Identidade identidade = guardado.identidade();
         Wifi wifi = Wifi.agora(contexto);
@@ -147,7 +158,7 @@ final class Vigia {
         guardado.procurou();
         try {
             // Sozinho, ele pode estar no Wi-Fi de outro lugar, e com uma TV ligada é provável que seja nela: só pergunta, sem bater na porta de ninguém.
-            for (JSONObject achada : Procura.procurar(wifi, identidade, sozinho || algumaLigada ? null : wifi.endereco)) {
+            for (JSONObject achada : new Procura(wifi, identidade).procurar(sozinho || algumaLigada ? null : wifi.endereco)) {
                 if (achada.optString("id").isEmpty()) continue;
                 for (JSONObject tv : guardado.tvs()) if (Guardado.chave(tv).equals(Guardado.chave(achada))) guardado.aprender(tv.put("endereco", achada.optString("endereco")));
             }

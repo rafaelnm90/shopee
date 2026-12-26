@@ -103,10 +103,12 @@ export async function acompanhar(de, ate, tv, opcoes) {
   return { ...resposta, avisos };
 }
 
-/** O toque num botão de um aviso do ajudante: a ação, ou o nome dele no aviso. */
+/** O toque num botão de um aviso do ajudante, pela ação dele. Devolve os avisos que vêm na resposta. */
 export async function tocar(minuto, acao) {
   relogio(minuto);
-  assert.equal((await ajudante("tocou", { acao })).status, 200);
+  const { status, dados } = await ajudante("tocou", { acao });
+  assert.equal(status, 200);
+  return dados.avisos;
 }
 export const acaoDe = ({ botoes }, rotulo) => botoes.find(([nome]) => nome === rotulo)[1];
 

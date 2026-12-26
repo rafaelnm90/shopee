@@ -14,9 +14,6 @@ import { after, before, describe, test } from "node:test";
 import { compilar } from "./compilar.mjs";
 import { abrirFire, abrirGoogle, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
-/** As TVs que a procura escreveu, uma por linha. */
-const as = (escrito) => escrito.split("\n").filter(Boolean).map((linha) => JSON.parse(linha));
-
 describe("as outras marcas", { concurrency: 4 }, () => {
   let classes;
   let caminho;
@@ -29,7 +26,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
 
   /**
    * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, ficha, mudarFicha,
-   * procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma.
+   * procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma. O `relato` do celular é o da
+   * última procura.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -37,6 +35,12 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     const rodar = (...args) => new Promise((pronto) => {
       execFile("java", ["-cp", caminho, "quero.ver.ajudante.tv.Olhar", ...args], { cwd: pasta, timeout: 60_000, env: { ...process.env, LC_ALL: "C.UTF-8" } }, (_, escrito, erro) => pronto({ escrito, erro: erro.split("\n").filter((linha) => !linha.startsWith("Picked up")).join("\n") }));
     });
+    /** As TVs que uma procura escreveu, uma por linha, e o relato dela na última. */
+    const daProcura = async (...args) => {
+      const linhas = (await rodar(...args)).escrito.split("\n").filter(Boolean).map((linha) => JSON.parse(linha));
+      celular.relato = linhas.pop();
+      return linhas;
+    };
     const tv = abrir && (await abrir(endereco, opcoes));
     const guardada = join(pasta, `${tipo}-${endereco}.json`);
     const celular = {
@@ -53,8 +57,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       },
       ficha: () => (existsSync(guardada) ? JSON.parse(readFileSync(guardada, "utf8")) : { tipo, endereco }),
       mudarFicha: (campos) => writeFileSync(guardada, JSON.stringify({ ...celular.ficha(), ...campos })),
-      procurar: async () => as((await rodar("procurar", `${rede}.1`)).escrito),
-      em: async (onde = endereco) => as((await rodar("em", onde)).escrito),
+      procurar: () => daProcura("procurar", `${rede}.1`),
+      em: (onde = endereco) => daProcura("em", onde),
       endereco,
     };
     try {
@@ -104,6 +108,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   test("a LG antiga que não responde na rede é achada pela porta dela, também com o endereço digitado", com("lg", abrirLg, { nova: false, rede: "127.0.8" }, async (tv, celular) => {
     const achada = [{ tipo: "lg", nome: "TV LG", id: "lg-de-mentira", endereco: celular.endereco }];
     assert.deepEqual(await celular.procurar(), achada);
+    // Aqui, todo endereço que não é o da TV diz que não há ninguém: numa casa, seria um aparelho em cada um, sem contar o próprio celular.
+    assert.deepEqual([celular.relato.responderam, celular.relato.portas.lg, celular.relato.aparelhos], [{}, 1, 253]);
     assert.deepEqual(await celular.em(), achada);
     assert.equal(tv.perguntou, 0, "procurar não faz pergunta nenhuma na tela");
   }));
@@ -189,7 +195,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     // Pode ser um celular com a depuração ligada: quem escolhe tem de saber disso.
     assert.deepEqual(await celular.procurar(), [{ tipo: "fire", nome: `Fire TV ou outro Android (${endereco})`, id: "", endereco }]);
     assert.deepEqual(await celular.em(), [{ tipo: "fire", nome: "Fire TV", id: "", endereco }]);
-    assert.deepEqual(await celular.em("127.0.9.250"), []);
+    assert.deepEqual([await celular.em("127.0.9.250"), celular.relato.aparelhos], [[], 1], "há um aparelho, que não é TV");
+    assert.deepEqual([await celular.em("255.255.255.255"), celular.relato.aparelhos], [[], 0], "não há ninguém");
     assert.equal(tv.perguntou, 0, "procurar não faz pergunta nenhuma na tela");
     assert.match(await celular.ligar(), /ligada/);
     assert.deepEqual(await celular.procurar(), [{ tipo: "fire", nome: "Fire TV do quarto", id: "FIRE123", endereco }]);

@@ -1,8 +1,8 @@
 /**
  * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
- * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, pôr também uma LG de mentira, reiniciar,
- * tirá-la e desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas entre eles é
- * o quero_ver_ajudante.yml.
+ * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, pôr também uma LG de mentira, dar um nome a
+ * ela, desligá-la e ligá-la pela chave, reiniciar, tirá-la e desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre.
+ * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
  * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk, os dois primeiros pelo nome que o adb lhes dá.
  */
@@ -296,6 +296,8 @@ if (falhas) celular.adb("install", "-r", APK);
 
 // O Chrome, que o Android fechou na instalação, abre de novo na mesma página.
 const ligou = await parte("ligar: o convite, a TV, o código e as permissões", async () => {
+  // O celular emulado acha que tem um teclado de verdade, e não abriria o da tela.
+  celular.shell("settings put secure show_ime_with_hard_keyboard 1");
   await chromeNaFrente();
   await tocarNaPagina(/^Ligar o ajudante$/);
   await celular.achar("Eu marco sozinho o que você vê na TV");
@@ -307,6 +309,7 @@ const ligou = await parte("ligar: o convite, a TV, o código e as permissões", 
   dizer("a TV:", daTv.texto);
   await celular.tocarEm(daTv);
   await celular.achar("Digite o código da TV");
+  celular.foto("o código");
   const { texto: codigo } = await tv.achar(/^[0-9A-F]( ?[0-9A-F]){5}$/i);
   tv.foto("codigo na TV");
   // Primeiro um código errado, e depois o certo.
@@ -384,7 +387,7 @@ if (ligou) {
     await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
     tv.shell("input keyevent SLEEP");
     celular.shell(`am start -n ${AJUDANTE}/.Tela`);
-    await celular.achar("Desligada.", 100);
+    await celular.achar("A TV está desligada.", 100);
     celular.foto("a TV apagada");
     await tocarNoAviso("Duna na TV", /^Parar$/);
     await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
@@ -392,15 +395,16 @@ if (ligou) {
     tv.shell("input keyevent WAKEUP");
   });
 
-  /** A tela do ajudante, rolada até os últimos botões. */
-  const abrirOAjudante = async () => {
+  /** A tela do ajudante, no alto dela ou rolada até os últimos botões. */
+  const abrirOAjudante = async ({ rolar = true } = {}) => {
     celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
     await celular.achar("Tudo ligado", 60);
-    celular.shell("input swipe 500 1500 500 500");
+    if (rolar) celular.shell("input swipe 500 1800 500 300");
   };
 
+  let lg;
   await parte("pôr também uma LG, que não dá código e pergunta na tela dela", async () => {
-    const lg = await abrirLg("127.0.0.1");
+    lg = await abrirLg("127.0.0.1");
     await abrirSamsung("127.0.0.1");
     lg.demora = 8000;
     await abrirOAjudante();
@@ -427,6 +431,49 @@ if (ligou) {
     dizer("no servidor:", JSON.stringify(await ajudante()));
   });
 
+  await parte("dar um nome a uma TV, desligá-la e ligá-la de novo pela chave", async () => {
+    const olhadas = async () => (await ajudante()).tv;
+    const NO_NOME = "Que nome você quer para ela?";
+    await abrirOAjudante({ rolar: false });
+    await celular.tocar(/^TV LG$/);
+    await celular.achar(NO_NOME);
+    celular.foto("o nome da TV");
+    // O de antes vem escolhido: o que se digita fica no lugar dele.
+    celular.shell("input text Quarto");
+    await celular.tocar(/^Pronto$/);
+    await celular.achar(/^Quarto$/);
+    await ate("o servidor sabe o nome", async () => /Quarto/.test(await olhadas()) && olhadas(), 20);
+
+    await celular.tocar(/^Olhar para Quarto$/);
+    await celular.achar("Não olho para ela.");
+    await ate("o servidor sabe que ele não a olha", async () => (await olhadas()) && !/Quarto/.test(await olhadas()) && olhadas(), 20);
+    celular.foto("uma TV com a chave desligada");
+    lg.conversa = null;
+    await esperar(12_000);
+    conferir("ele não procura a LG", lg.conversa === null);
+
+    const chaves = () => celular.tela().filter((no) => no.classe === "Switch");
+    await celular.tocarEm(chaves().find((no) => no.marcado));
+    await celular.achar("Não estou olhando nenhuma TV");
+    await ate("o servidor sabe que ele não olha nenhuma", async () => (await olhadas()) === "" && "nenhuma", 20);
+    celular.foto("todas com a chave desligada");
+    // O Vou ver na TV leva a esta tela, que diz por que ele não começa.
+    celular.shell("input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=1'");
+    await celular.achar("Não estou olhando nenhuma TV");
+    for (const { texto } of chaves()) await celular.tocarEm(chaves().find((no) => no.texto === texto));
+    await celular.achar("Tudo ligado");
+    conferir("as duas voltaram", chaves().length === 2 && chaves().every((no) => no.marcado));
+
+    // O voltar do celular leva à tela de antes. Com o teclado aberto, o primeiro só o fecha.
+    await celular.tocar(/^Quarto$/);
+    await celular.achar(NO_NOME);
+    for (let vez = 0; vez < 2 && celular.escrito().includes(NO_NOME); vez++) {
+      celular.shell("input keyevent BACK");
+      await esperar(1500);
+    }
+    await celular.achar("Tudo ligado", 5);
+  });
+
   await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
     const { noticia } = await ajudante();
     celular.adb("reboot");
@@ -445,13 +492,14 @@ if (ligou) {
   });
 
   await parte("tirar a LG e desligar pelo aplicativo", async () => {
-    await abrirOAjudante();
-    await celular.tocar(/^Tirar uma TV$/);
-    await celular.achar("Qual TV você quer tirar?");
-    celular.foto("tirar uma TV");
-    await celular.tocar(/^TV LG$/);
+    await abrirOAjudante({ rolar: false });
+    await celular.tocar(/^Quarto$/);
+    await celular.tocar(/^Tirar esta TV$/);
+    await celular.achar("Tirar esta TV?");
+    celular.foto("tirar a TV");
+    await celular.tocar(/^Tirar Quarto$/);
     await celular.achar("Tudo ligado");
-    conferir("a LG saiu", !celular.escrito().includes("TV LG"), celular.escrito());
+    conferir("a LG saiu", !celular.escrito().includes("Quarto"), celular.escrito());
     await abrirOAjudante();
     await celular.tocar(/^Desligar o ajudante$/);
     await celular.achar("Falta ligar ao Quero Ver");

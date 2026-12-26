@@ -10,6 +10,9 @@ import { lerJson } from "./segredos.js";
 
 const LINHAS_DO_DIARIO = 80;
 const CRUS_GUARDADOS = 15;
+const PROCURAS_GUARDADAS = 20;
+/** As marcas de TV que o ajudante conhece. */
+const TIPOS = ["google", "lg", "samsung", "fire"];
 
 /** O streaming de cada aplicativo que a TV só diz pelo código, como a Google TV e a Fire TV. O que vem com nome, como na LG e na Samsung, não precisa estar aqui. */
 const APLICATIVOS = {
@@ -91,14 +94,14 @@ const SEM_TV = {
 };
 export const porqueSemTv = (erro) => SEM_TV[erro] || "Não achei a TV no Wi-Fi. Ela está ligada?";
 
-/** Como a TV está agora, em uma frase, para a tela do ajudante. */
+/** Como a TV está agora, em uma frase, para a tela do ajudante. Diz sempre "a TV", porque ao lado há a chave que liga e desliga o olhar dele para ela. */
 export function comoATvEsta(olhada) {
   if (olhada.erro) return porqueSemTv(olhada.erro);
-  if (olhada.ligada === false) return "Desligada.";
-  if (NAO_E_STREAMING.test(olhada.app)) return "Ligada, fora dos streamings.";
-  if (!olhada.app && !olhada.nome) return "Ligada, sem nenhum streaming que eu conheça na tela.";
+  if (olhada.ligada === false) return "A TV está desligada.";
+  if (NAO_E_STREAMING.test(olhada.app)) return "A TV está ligada, fora dos streamings.";
+  if (!olhada.app && !olhada.nome) return "A TV está ligada, sem nenhum streaming que eu conheça na tela.";
   const s = servicoDa(olhada);
-  const onde = s ? `Ligada, ${noServico(s, olhada.nome || dadosDoServico(s).nome)}` : "Ligada, num aplicativo que ainda não conheço";
+  const onde = s ? `A TV está ligada, ${noServico(s, olhada.nome || dadosDoServico(s).nome)}` : "A TV está ligada, num aplicativo que ainda não conheço";
   return olhada.titulo ? `${onde}: ${olhada.titulo}${olhada.tocando === false ? ", em pausa" : ""}.` : `${onde}.`;
 }
 
@@ -123,4 +126,14 @@ export async function anotarNoDiario(gaveta, brutas, olhadas) {
     crus.set(chave, { em, cru: cru.slice(0, 4000) });
   });
   await gaveta.guardar("tv-cru", JSON.stringify([...crus].slice(-CRUS_GUARDADOS)));
+}
+
+/**
+ * O que uma procura do ajudante viu na rede, só em números: as TVs de cada marca que `responderam`, as `portas` delas abertas e os
+ * `aparelhos` que há. É daqui que se descobre por que uma TV não apareceu.
+ */
+export async function anotarProcura(gaveta, { responderam, portas, aparelhos }, agora = Date.now()) {
+  const quantas = (o) => TIPOS.map((tipo) => inteiro(o?.[tipo]) ?? 0);
+  const antes = (await lerJson(gaveta, "tv-procuras")) || [];
+  await gaveta.guardar("tv-procuras", JSON.stringify([...antes, { em: agora, responderam: quantas(responderam), portas: quantas(portas), aparelhos: inteiro(aparelhos) ?? 0 }].slice(-PROCURAS_GUARDADAS)));
 }

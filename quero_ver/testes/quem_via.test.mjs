@@ -44,7 +44,8 @@ test("três filmes seguidos sem ninguém dizer nada: nenhum vai para a lista, o 
     ["O Senhor dos Anéis", [], "Passou na TV das 0h52 às 3h29.", null],
   ]);
   assert.deepEqual(passou[0].respostas, [["Era eu", "era"], ["Não era eu", "nao"]]);
-  await tocar(UM_DIA + 5, `era-${passou[0].n}`);
+  const [marcou, ...mais] = await tocar(UM_DIA + 5, `era-${passou[0].n}`);
+  assert.deepEqual([marcou.titulo, marcou.botoes.map(([nome]) => nome), mais], ["Duna foi para Já vi", ["Desfazer"], []], "o que ele marcou com o toque já vem na resposta");
   await responder(passou[1].n, "era");
   await responder(passou[2].n, "nao");
   assert.deepEqual(await Promise.all([DUNA, MATRIX, ANEIS].map(async (t) => (await daLista(t)).estado)), ["visto", "visto", "quero"]);
@@ -60,7 +61,7 @@ test("o Sou eu, no meio, marca o que já tinha passado e segue sem perguntar; a 
   assert.deepEqual([fixo.titulo, fixo.texto], ["Parque T1 E3 na TV?", "É você que está vendo? Já guardei T1 E1 e T1 E2, e pergunto no fim."]);
   assert.deepEqual(fixo.botoes.map(([nome]) => nome), ["Sou eu", "Não sou eu"]);
   assert.equal(await vistosDe(PARQUE), null);
-  await tocar(46, acaoDe(fixo, "Sou eu"));
+  assert.deepEqual(await tocar(46, acaoDe(fixo, "Sou eu")), [], "o do que ainda está na TV vem na olhada seguinte");
   const agora = await olhar(46, naTv(46));
   assert.deepEqual([agora.fixo.titulo, agora.fixo.botoes, agora.avisos[0].titulo], ["Parque T1 E3 na TV", [["Parar", "parar"]], "Parque T1 E1 e T1 E2 vistos"]);
   assert.deepEqual((await acompanhar(47, 60, naTv)).avisos, [[60, "Parque T1 E3 visto"]]);

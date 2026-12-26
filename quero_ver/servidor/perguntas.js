@@ -104,10 +104,12 @@ function lugarAberto({ servicos, aberto, de, ate }) {
 /**
  * A resposta dela à pergunta `n`: "sou" eu que estou vendo, "era" eu que vi o que passou, "outra" coisa, que ela ainda vai dizer
  * qual, ou "nao". Quem marca na lista é daqui, a não ser que o app já tenha marcado (`marcou`): "tudo" o que passou ou só uma
- * "parte", até onde ela viu. Devolve false para o pedido torto.
+ * "parte", até onde ela viu. Devolve os avisos do que foi marcado, ou null para o pedido torto; os do que ainda está na TV ficam
+ * para a próxima olhada.
  */
 export async function respondeu(banco, gaveta, { n, resposta, marcou }, agora = Date.now()) {
-  if (!Number.isInteger(n) || !["sou", "era", "outra", "nao"].includes(resposta)) return false;
+  if (!Number.isInteger(n) || !["sou", "era", "outra", "nao"].includes(resposta)) return null;
+  const avisos = [];
   const quemVia = await lerQuemVia(gaveta, agora);
   const vendo = await lerJson(gaveta, "vendo");
   const guardada = Object.values(quemVia.passou).find((duvida) => duvida.n === n);
@@ -119,13 +121,13 @@ export async function respondeu(banco, gaveta, { n, resposta, marcou }, agora = 
     if (["outra", "nao"].includes(resposta)) naoEraIsso(quemVia, guardada, resposta);
     else {
       delete quemVia.passou[t.id];
-      if (!marcou) await marcar(banco, gaveta, t, partes, agora);
+      if (!marcou) avisos.push(...(await marcar(banco, gaveta, t, partes, agora)));
       const jaPassouDisso = quemVia.parou[t.id]?.em > ate;
       if (marcou !== "parte" && !jaPassouDisso) parouEm(quemVia, t, seguinte);
     }
   } else disseOQueViu(quemVia, n, resposta, agora);
   await guardarQuemVia(gaveta, quemVia);
-  return true;
+  return avisos;
 }
 
 /** O que passou não era aquilo, ou não era ela. Se ela viu outra coisa, dali fica o tempo no streaming, para ela dizer o quê. */

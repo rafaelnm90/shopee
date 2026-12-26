@@ -140,6 +140,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   ajudante abre o seguinte na TV. Só a Google TV deixa o celular abrir um episódio nela. A TV nunca é tomada dele: se ele puser
   outra coisa no meio, a mistura acaba; se sair do episódio, ela espera, com o Continuar no aviso; e, com 4 horas sem nenhum
   toque, pergunta se ele ainda está vendo. O episódio que ele pula não conta como visto.
+- 26/12/2026: "Em todos os celulares dentro do app ajudante vai ficar mostrando xiaomi? Ou app reconhece o Cel sozinho?" e "Eu
+  gostaria de renomear as [TVs] q vão ficar ligado ou não, pq ele vai ficar procurando ou não?" Por isso, na tela do ajudante, cada TV
+  tem o nome que ele quiser e uma chave. A que está com a chave desligada ele não procura nem olha, e, se era nela que ele via algo,
+  para de contar. O aviso dos celulares da Xiaomi só aparece nos dela, e some quando ele diz que já fez o ajuste.
 
 ## Onde fica cada coisa
 

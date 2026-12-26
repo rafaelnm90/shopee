@@ -16,11 +16,13 @@ import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -36,13 +38,19 @@ import quero.ver.ajudante.tv.Procura;
 import quero.ver.ajudante.tv.Tv;
 
 /**
- * A tela do ajudante: liga o celular ao Quero Ver e às TVs, uma vez só, e depois diz como estão. O Quero Ver a abre em
- * quero-ver-ajudante://ligar, com o endereço dele e um convite; pelo ícone, ela continua do ponto em que parou.
+ * A tela do ajudante: liga o celular ao Quero Ver e às TVs, uma vez só, e depois diz como estão e deixa escolher para quais ele
+ * olha e com que nome. O Quero Ver a abre em quero-ver-ajudante://ligar, com o endereço dele e um convite; pelo ícone, ela
+ * continua do ponto em que parou.
  */
 public final class Tela extends Activity {
     private static final int AVISOS = 1;
     private static final int BATERIA = 2;
     private static final int OLHAR_DE_NOVO = 5000;
+    /** O tempo que a chave de uma TV leva para correr de um lado ao outro. */
+    private static final int CHAVE_CORRENDO = 250;
+    private static final int MAIOR_NOME = 30;
+    /** O roteador é um aparelho da rede, e está em todas. */
+    private static final int SO_O_ROTEADOR = 1;
     private static final String DESISTIU = "";
 
     private Guardado guardado;
@@ -56,6 +64,8 @@ public final class Tela extends Activity {
     private boolean saiu;
     /** O que a tela de agora faz quando a pessoa volta a ela. Null é a que fica como estava. */
     private Runnable aoVoltar;
+    /** Aonde o voltar do celular leva na tela de agora. Null é para fora do aplicativo. */
+    private Runnable paraTras;
     /** Se foi o Quero Ver que a abriu, e a pessoa não saiu dela desde então: para voltar a ele, basta sair da frente. */
     private boolean chamada;
     private boolean nasInformacoes;
@@ -95,6 +105,12 @@ public final class Tela extends Activity {
         super.onStop();
     }
 
+    @SuppressWarnings("deprecation") // O que veio no lugar dele só existe a partir do Android 13.
+    @Override public void onBackPressed() {
+        if (paraTras == null) super.onBackPressed();
+        else paraTras.run();
+    }
+
     private void chegou(Intent pedido) {
         Uri endereco = pedido.getData();
         // Reaberta pelos aplicativos recentes, ela traz de novo o pedido antigo: aquele convite já foi usado.
@@ -130,7 +146,7 @@ public final class Tela extends Activity {
             int desta = ocupar("Ligando ao Quero Ver…", null);
             String codigo = convite.getQueryParameter("convite");
             trabalhar(() -> {
-                String passe = Casa.ligar(casa, casa.equals(guardado.casa()) ? guardado.passe() : "", codigo, Build.MANUFACTURER.substring(0, 1).toUpperCase(Locale.ROOT) + Build.MANUFACTURER.substring(1) + " " + Build.MODEL);
+                String passe = Casa.ligar(casa, casa.equals(guardado.casa()) ? guardado.passe() : "", codigo, guardado.celular());
                 guardado.ligar(casa, passe);
                 convite = null;
                 naTela(desta, this::continuar);
@@ -150,35 +166,56 @@ public final class Tela extends Activity {
 
     private void procurar() {
         int desta = ocupar("Procurando a sua TV…", "Deixe a TV ligada e o celular no mesmo Wi-Fi que ela.");
+        deixarVoltar();
         trabalhar(() -> {
             Wifi wifi = Wifi.agora(this);
-            List<JSONObject> tvs = wifi == null ? null : Procura.procurar(wifi, guardado.identidade(), wifi.endereco);
-            naTela(desta, () -> achadas(tvs));
-        }, falhou -> naTela(desta, () -> achadas(List.of())));
+            if (wifi == null) {
+                naTela(desta, this::semWifi);
+                return;
+            }
+            Procura procura = new Procura(wifi, guardado.identidade());
+            List<JSONObject> tvs = procura.procurar(wifi.endereco);
+            contar(procura);
+            naTela(desta, () -> achadas(tvs, procura.aparelhos() <= SO_O_ROTEADOR));
+        }, falhou -> naTela(desta, () -> achadas(List.of(), false)));
     }
 
-    private void achadas(List<JSONObject> tvs) {
-        boolean nenhumaNova = tvs != null && tvs.stream().allMatch(guardado::tem);
-        if (tvs == null) limpar("O celular está sem Wi-Fi", "A TV só atende quem está no mesmo Wi-Fi que ela. Ligue o Wi-Fi do celular e tente de novo.");
-        else if (nenhumaNova) limpar(tvs.isEmpty() ? "Não achei a TV" : "Não achei outra TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV.");
-        else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
-        if (nenhumaNova) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
-        if (tvs != null) for (JSONObject tv : tvs) botao(tv.optString("nome") + (guardado.tem(tv) ? " (já ligada)" : ""), () -> ligar(tv));
+    /** Conta ao servidor o que uma procura viu na rede, só em números: é por eles que se descobre por que uma TV não apareceu. */
+    private void contar(Procura procura) {
+        trabalhar(() -> Casa.pedir(guardado.casa(), guardado.passe(), "procurou", procura.relato()), falhou -> {});
+    }
+
+    private void semWifi() {
+        limpar("O celular está sem Wi-Fi", "A TV só atende quem está no mesmo Wi-Fi que ela. Ligue o Wi-Fi do celular e tente de novo.");
         leve("Procurar de novo", this::procurar);
-        if (tvs != null) leve("Digitar o endereço da TV", this::pedirEndereco);
         deixarVoltar();
     }
 
-    /** Quem já tem uma TV ligada pode desistir de pôr outra. */
+    private void achadas(List<JSONObject> tvs, boolean redeVazia) {
+        boolean nenhumaNova = tvs.stream().allMatch(tv -> guardado.guardada(tv) != null);
+        if (nenhumaNova) limpar(tvs.isEmpty() ? "Não achei a TV" : "Não achei outra TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV.");
+        else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
+        if (nenhumaNova && redeVazia) texto("Neste Wi-Fi, não vejo nenhum aparelho além do roteador. A TV pode estar desligada ou em outra rede, como a de visitantes.");
+        if (nenhumaNova) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
+        for (JSONObject tv : tvs) {
+            JSONObject guardada = guardado.guardada(tv);
+            botao(guardada == null ? tv.optString("nome") : Guardado.nome(guardada) + " (já ligada)", () -> ligar(tv));
+        }
+        leve("Procurar de novo", this::procurar);
+        leve("Digitar o endereço da TV", this::pedirEndereco);
+        deixarVoltar();
+    }
+
+    /** Quem já tem uma TV pode desistir de pôr outra. */
     private void deixarVoltar() {
-        if (guardado.pronto()) leve("Voltar", this::continuar);
+        if (!guardado.tvs().isEmpty()) voltarPara(this::continuar);
     }
 
     /** Para a TV que a procura não acha, e a pessoa sabe onde está. */
     private void pedirEndereco() {
         Wifi wifi = Wifi.agora(this);
         if (wifi == null) {
-            achadas(null);
+            semWifi();
             return;
         }
         limpar("Qual é o endereço da TV?", "É o Endereço IP, que está nos ajustes de rede dela. No Fire TV: Configurações, Meu Fire TV, Sobre, Rede.");
@@ -188,9 +225,11 @@ public final class Tela extends Activity {
             if (!endereco.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return;
             int desta = ocupar("Chamando a TV…", null);
             trabalhar(() -> {
-                List<JSONObject> tvs = Procura.em(wifi, guardado.identidade(), endereco);
-                naTela(desta, () -> respondeu(tvs));
-            }, falhou -> naTela(desta, () -> respondeu(List.of())));
+                Procura procura = new Procura(wifi, guardado.identidade());
+                List<JSONObject> tvs = procura.em(endereco);
+                contar(procura);
+                naTela(desta, () -> respondeu(tvs, procura.aparelhos() > 0));
+            }, falhou -> naTela(desta, () -> respondeu(List.of(), false)));
         });
         campo.setKeyListener(DigitsKeyListener.getInstance("0123456789.,"));
         campo.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -200,12 +239,13 @@ public final class Tela extends Activity {
         deixarVoltar();
     }
 
-    private void respondeu(List<JSONObject> tvs) {
+    private void respondeu(List<JSONObject> tvs, boolean temAlguem) {
         if (!tvs.isEmpty()) {
-            achadas(tvs);
+            achadas(tvs, false);
             return;
         }
-        limpar("Ninguém respondeu nesse endereço", "Confira o endereço na tela da TV e se ela está ligada. Na Fire TV, a Depuração ADB também tem de estar ligada.");
+        if (temAlguem) limpar("Há um aparelho aí, mas ele não atende como TV", "Confira se o endereço é mesmo o da TV. Na Fire TV, a Depuração ADB tem de estar ligada; na LG, o LG Connect Apps, nos ajustes de rede.");
+        else limpar("Ninguém respondeu nesse endereço", "Confira o endereço na tela da TV e se ela está ligada, no mesmo Wi-Fi que o celular.");
         botao("Digitar de novo", this::pedirEndereco);
         leve("Procurar de novo", this::procurar);
         deixarVoltar();
@@ -272,7 +312,8 @@ public final class Tela extends Activity {
         campo.setFilters(new InputFilter[] {new InputFilter.LengthFilter(6), new InputFilter.AllCaps()});
         campo.setLetterSpacing(0.3f);
         campo.setTypeface(Typeface.MONOSPACE);
-        leve("Cancelar", () -> digitado.add(DESISTIU));
+        paraTras = () -> digitado.add(DESISTIU);
+        leve("Cancelar", paraTras);
     }
 
     /** Um lugar para digitar e o botão Pronto, que entrega o que foi digitado. O do teclado faz o mesmo. */
@@ -290,6 +331,7 @@ public final class Tela extends Activity {
         });
         botao("Pronto", pronto);
         campo.requestFocus();
+        campo.post(() -> getSystemService(InputMethodManager.class).showSoftInput(campo, 0));
         return campo;
     }
 
@@ -338,35 +380,87 @@ public final class Tela extends Activity {
     /* Tudo ligado. */
 
     private void pronto() {
-        limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
+        List<JSONObject> tvs = guardado.tvs();
+        if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
+        else limpar("Não estou olhando nenhuma TV", "Ligue a chave de uma delas para eu voltar a marcar sozinho o que você vê.");
         List<TextView> cartoes = new ArrayList<>();
-        for (JSONObject tv : guardado.tvs()) cartoes.add(cartao(tv.optString("nome"), "Vendo como ela está…"));
+        for (JSONObject tv : tvs) {
+            TextView como = cartao(tv);
+            if (Guardado.olha(tv)) cartoes.add(como);
+        }
         contarAsTvs(vez, cartoes);
+        texto("Só procuro as TVs com a chave ligada. Para trocar o nome de uma, toque nele.");
         if (faltaPermissao()) {
             texto("Falta permitir " + (semAvisos() ? semBateria() ? "as notificações e a bateria" : "as notificações" : "a bateria") + ": sem isso, posso parar no meio do filme.");
             leve("Permitir", semAvisos() && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ? this::informacoes : this::pedirPermissoes);
         }
-        if (Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches("xiaomi|redmi|poco")) {
-            texto("Seu celular é um Xiaomi, que fecha os aplicativos que não conhece. Nas informações do ajudante, ligue o Início automático e, em Economia de bateria, escolha Sem restrições.");
+        if (Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches("xiaomi|redmi|poco") && !guardado.ajustado()) {
+            texto("Os celulares " + Build.BRAND + " fecham os aplicativos que não conhecem. Nas informações do ajudante, ligue o Início automático e, em Economia de bateria, escolha Sem restrições.");
             leve("Abrir as informações do ajudante", this::informacoes);
+            leve("Já ajustei", () -> {
+                guardado.jaAjustou();
+                deNovo();
+            });
         }
         botao("Voltar ao Quero Ver", () -> {
             if (!chamada || !moveTaskToBack(true)) abrir(guardado.casa());
         });
         leve("Pôr outra TV", this::procurar);
-        leve("Tirar uma TV", this::tirar);
         leve("Desligar o ajudante", this::desligar);
         // Na volta das informações do aplicativo ou do Quero Ver, o que ela diz pode ter mudado.
         aoVoltar = this::continuar;
     }
 
-    private void tirar() {
-        limpar("Qual TV você quer tirar?", "Paro de olhar para ela. Se mudar de ideia, é só ligá-la de novo.");
-        for (JSONObject tv : guardado.tvs()) leve(tv.optString("nome"), () -> {
-            guardado.tirarTv(tv);
+    /** A mesma tela, com o que mudou nela, sem tirar a pessoa de onde está. */
+    private void deNovo() {
+        int onde = rolagem.getScrollY();
+        pronto();
+        rolagem.setScrollY(onde);
+    }
+
+    /** A pessoa liga ou desliga o olhar dele para uma TV. */
+    private void olhar(JSONObject tv, boolean olha) {
+        guardado.olhar(tv, olha);
+        mudaramAsTvs();
+        int desta = vez;
+        coluna.postDelayed(() -> {
+            if (vez == desta) deNovo();
+        }, CHAVE_CORRENDO);
+    }
+
+    /** Quem está olhando olha já, que a TV pode ser a que a pessoa via. E, sem nenhuma para olhar, ele tinha parado de acordar sozinho. */
+    private void mudaramAsTvs() {
+        Despertar.marcar(this, Despertar.SOZINHO);
+        if (Olheiro.olhando) Olheiro.acordar(this);
+    }
+
+    /** O nome que a pessoa quer para uma TV. Quem não quer mais saber dela a tira por aqui. */
+    private void mudar(JSONObject tv) {
+        limpar("Que nome você quer para ela?", null);
+        EditText campo = campo("Nome da TV", 24, nome -> {
+            guardado.chamar(tv, nome.trim());
             continuar();
         });
-        botao("Voltar", this::continuar);
+        campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        campo.setFilters(new InputFilter[] {new InputFilter.LengthFilter(MAIOR_NOME)});
+        // O dela na rede, que volta a valer se a pessoa apagar o seu.
+        campo.setHint(tv.optString("nome"));
+        campo.setText(Guardado.nome(tv));
+        campo.selectAll();
+        leve("Tirar esta TV", () -> tirar(tv));
+        voltarPara(this::continuar);
+    }
+
+    private void tirar(JSONObject tv) {
+        limpar("Tirar esta TV?", "Se mudar de ideia, vai ter de procurá-la e ligá-la de novo. Para eu só parar de olhar para ela por um tempo, basta desligar a chave ao lado do nome.");
+        leve("Tirar " + Guardado.nome(tv), () -> {
+            guardado.tirarTv(tv);
+            mudaramAsTvs();
+            // Com outra, a tela seguinte já conta ao servidor quais ficaram.
+            if (guardado.tvs().isEmpty()) trabalhar(() -> Vigia.olhar(this, false), falhou -> {});
+            continuar();
+        });
+        voltarPara(this::continuar);
     }
 
     /** Desliga na hora, também sem internet; o Quero Ver fica sabendo se der. */
@@ -379,7 +473,7 @@ public final class Tela extends Activity {
         continuar();
     }
 
-    /** Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. */
+    /** Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. Sem nenhuma para olhar, o servidor só fica sabendo disso. */
     private void contarAsTvs(int desta, List<TextView> cartoes) {
         trabalhar(() -> {
             JSONObject resposta = Vigia.olhar(this, false);
@@ -391,7 +485,7 @@ public final class Tela extends Activity {
                 JSONArray tvs = resposta == null ? null : resposta.optJSONArray("tvs");
                 for (int i = 0; i < cartoes.size(); i++) cartoes.get(i).setText(tvs == null ? "Sem internet para falar com o Quero Ver." : tvs.optString(i));
                 if (resposta != null && resposta.optInt("espera") > 0 && !Olheiro.olhando) Olheiro.acordar(this);
-                coluna.postDelayed(() -> {
+                if (!cartoes.isEmpty()) coluna.postDelayed(() -> {
                     if (vez == desta && !saiu) contarAsTvs(desta, cartoes);
                 }, OLHAR_DE_NOVO);
             });
@@ -412,6 +506,8 @@ public final class Tela extends Activity {
     private void limpar(String titulo, String dizeres) {
         vez++;
         aoVoltar = null;
+        paraTras = null;
+        if (coluna.hasFocus()) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(coluna.getWindowToken(), 0);
         rolagem.scrollTo(0, 0);
         coluna.removeAllViews();
         TextView marca = letras("Quero Ver", 24, R.color.aceso);
@@ -440,18 +536,33 @@ public final class Tela extends Activity {
         por(texto, 12);
     }
 
-    private TextView cartao(String nome, String dizeres) {
-        LinearLayout cartao = new LinearLayout(this);
-        cartao.setOrientation(LinearLayout.VERTICAL);
-        cartao.setBackgroundResource(R.drawable.botao_leve);
-        cartao.setPadding(dp(16), dp(14), dp(16), dp(14));
-        TextView quem = letras(nome, 18, R.color.texto);
+    /** Uma TV: o nome dela, que se toca para mudar, como ela está e a chave de olhar ou não para ela. Devolve o lugar de dizer como ela está. */
+    private TextView cartao(JSONObject tv) {
+        boolean olha = Guardado.olha(tv);
+        TextView quem = letras(Guardado.nome(tv), 18, R.color.texto);
         quem.setFontVariationSettings("'wght' 700");
-        TextView como = letras(dizeres, 16, R.color.ciano);
+        quem.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.lapis, 0);
+        quem.setCompoundDrawablePadding(dp(8));
+        TextView como = letras(olha ? "Vendo como ela está…" : "Não olho para ela.", 16, olha ? R.color.ciano : R.color.apoio);
         como.setFontVariationSettings("'wght' 500");
-        cartao.addView(quem);
-        cartao.addView(como);
-        por(cartao, 22);
+        LinearLayout dizeres = new LinearLayout(this);
+        dizeres.setOrientation(LinearLayout.VERTICAL);
+        dizeres.addView(quem, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        dizeres.addView(como);
+        Switch chave = new Switch(this);
+        chave.setChecked(olha);
+        chave.setContentDescription("Olhar para " + Guardado.nome(tv));
+        chave.setMinWidth(dp(48));
+        chave.setMinHeight(dp(48));
+        chave.setOnCheckedChangeListener((dela, ligada) -> olhar(tv, ligada));
+        LinearLayout cartao = new LinearLayout(this);
+        cartao.setGravity(Gravity.CENTER_VERTICAL);
+        cartao.setBackgroundResource(R.drawable.botao_leve);
+        cartao.setPadding(dp(16), dp(12), dp(8), dp(12));
+        cartao.addView(dizeres, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        cartao.addView(chave);
+        cartao.setOnClickListener(ele -> mudar(tv));
+        por(cartao, 16);
         return como;
     }
 
@@ -470,6 +581,12 @@ public final class Tela extends Activity {
 
     private void leve(String rotulo, Runnable acao) {
         por(botao(rotulo, R.drawable.botao_leve, R.color.texto, acao), 12);
+    }
+
+    /** O botão Voltar. O do celular faz o mesmo. */
+    private void voltarPara(Runnable tela) {
+        paraTras = tela;
+        leve("Voltar", tela);
     }
 
     private Button botao(String rotulo, int fundo, int cor, Runnable acao) {

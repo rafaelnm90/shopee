@@ -140,7 +140,8 @@ function secaoDoAjudante() {
 
   const linha = (a, daqui) => h("div", { class: "ajudante" },
     h("p", null, h("strong", null, daqui ? `${a.nome} (este celular)` : a.nome),
-      h("span", { class: "apoio" }, a.tv ? `TV: ${a.tv}. Última olhada: ${quando(a.noticia)}, ${asHoras(a.noticia)}.` : "Ainda não achou a TV. Abra o ajudante para escolher a sua.")),
+      h("span", { class: "apoio" }, a.tv ? `Olhando: ${a.tv}. Última olhada: ${quando(a.noticia)}, ${asHoras(a.noticia)}.`
+        : a.noticia ? "Não está olhando nenhuma TV. Abra o ajudante para ligar a sua." : "Ainda não achou a TV. Abra o ajudante para escolher a sua.")),
     h("div", { class: "botoes" }, daqui && botao("Abrir o ajudante", abrirAjudante), botao("Desligar", () => desligarAjudante(a).then(conferirNaTv))));
 
   function atualizar() {
@@ -151,7 +152,7 @@ function secaoDoAjudante() {
     const { ligados, versao, daqui } = agora;
     el.hidden = !versao && !ligados.length;
     corpo.replaceChildren(...[
-      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que você foi ver, quando ele acaba. O que passar sem você ter avisado fica guardado, e ele pergunta se era você. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV, e pode olhar mais de uma. O que elas mostram fica só no seu Quero Ver."),
+      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que você foi ver, quando ele acaba. O que passar sem você ter avisado fica guardado, e ele pergunta se era você. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV. Pode olhar mais de uma: nele, você dá um nome a cada TV e escolhe quais ele olha. O que elas mostram fica só no seu Quero Ver."),
       h("p", { class: "apoio" }, "Na TV com Google TV, ele também passa os episódios de um tópico misturados, um atrás do outro: abra o tópico na sua lista e toque em Misturar na TV."),
       ...ligados.map((a) => linha(a, a === daqui)),
       daqui && versao > daqui.versao && h("div", { class: "avisos" },

@@ -57,15 +57,17 @@ public final class Despertar extends BroadcastReceiver {
     /** O toque num botão de um aviso: quem sabe o que fazer com ele é o servidor. O aviso só sai da tela quando o toque chega lá. */
     private static void tocou(Context contexto, String id, String acao) {
         Guardado guardado = new Guardado(contexto);
+        JSONObject resposta;
         try {
-            Casa.pedir(guardado.casa(), guardado.passe(), "tocou", new JSONObject().put("acao", acao));
+            resposta = Casa.pedir(guardado.casa(), guardado.passe(), "tocou", new JSONObject().put("acao", acao));
         } catch (IOException | JSONException e) {
             Log.w(Vigia.REGISTRO, "o toque não chegou: " + e);
             new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(contexto, "Sem internet. Toque de novo daqui a pouco.", Toast.LENGTH_LONG).show());
             return;
         }
         Avisos.tirar(contexto, id);
-        // Quem o tira da tela é a olhada seguinte, que já sabe que parou.
-        if ("parar".equals(acao)) Olheiro.acordar(contexto);
+        Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
+        // O aviso que fica enquanto ele olha muda com a olhada, que já sabe do toque: a próxima podia demorar um minuto.
+        if (Olheiro.olhando) Olheiro.acordar(contexto);
     }
 }

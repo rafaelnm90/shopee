@@ -4,11 +4,15 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
+import android.provider.Settings;
 import java.io.File;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -18,6 +22,8 @@ import quero.ver.ajudante.tv.Identidade;
 /** O que o ajudante guarda no celular: a que Quero Ver está ligado, com que passe, as TVs da pessoa e o que está acompanhando. */
 final class Guardado {
     private static final long SEM_SESSAO = -1;
+    /** O que está na ficha de uma TV porque a pessoa quis, e nenhuma olhada muda: o nome que lhe deu e se é para deixá-la de lado. */
+    private static final List<String> DA_PESSOA = List.of("apelido", "ignorada");
 
     private final Context contexto;
     private final SharedPreferences gaveta;
@@ -50,8 +56,9 @@ final class Guardado {
     }
 
     /**
-     * As TVs ligadas a este celular, a última primeiro: {tipo, nome, id, endereco, deOnde} e o que mais cada uma tiver ensinado
-     * (tv/Tv.java). O `deOnde` é o endereço do celular quando se ligou a ela: há casa com duas redes, em que a TV fica na outra.
+     * As TVs ligadas a este celular, a última primeiro: {tipo, nome, id, endereco, deOnde}, o que a pessoa quis (DA_PESSOA) e o que
+     * mais cada uma tiver ensinado (tv/Tv.java). O `deOnde` é o endereço do celular quando se ligou a ela: há casa com duas redes,
+     * em que a TV fica na outra.
      */
     List<JSONObject> tvs() {
         List<JSONObject> tvs = new ArrayList<>();
@@ -71,18 +78,36 @@ final class Guardado {
         return tv.optString("tipo") + " " + (id.isEmpty() ? tv.optString("endereco") : id);
     }
 
-    boolean tem(JSONObject tv) {
-        return tvs().stream().anyMatch(outra -> chave(outra).equals(chave(tv)));
+    /** O nome que a pessoa deu à TV ou, sem ele, o que ela tem na rede: este não muda, e é por ele que o servidor a reconhece. */
+    static String nome(JSONObject tv) {
+        String apelido = tv.optString("apelido");
+        return apelido.isEmpty() ? tv.optString("nome") : apelido;
+    }
+
+    /** Se é para olhar para ela: a pessoa pode deixar uma de lado sem a tirar daqui. */
+    static boolean olha(JSONObject tv) {
+        return !tv.optBoolean("ignorada");
+    }
+
+    List<JSONObject> asQueOlha() {
+        return tvs().stream().filter(Guardado::olha).collect(Collectors.toList());
+    }
+
+    /** Esta mesma TV, como está guardada, ou null. */
+    JSONObject guardada(JSONObject tv) {
+        return tvs().stream().filter(outra -> chave(outra).equals(chave(tv))).findFirst().orElse(null);
     }
 
     private void guardarTvs(List<JSONObject> tvs) {
         gaveta.edit().putString("tvs", new JSONArray(tvs).toString()).remove("tv").apply();
     }
 
-    /** Guarda a TV na frente das outras, no lugar da ficha que já houvesse dela. Duas com o mesmo nome não daria para distinguir. */
+    /** Guarda a TV na frente das outras, no lugar da ficha que já houvesse dela, com o nome que a pessoa lhe deu. Duas com o mesmo nome na rede não daria para distinguir. */
     void guardarTv(JSONObject tv) throws JSONException {
         // A tela e quem olha as TVs mexem na lista ao mesmo tempo.
         synchronized (Guardado.class) {
+            JSONObject antiga = guardada(tv);
+            if (antiga != null) tv.put("apelido", antiga.optString("apelido"));
             List<JSONObject> tvs = tvs();
             tvs.removeIf(outra -> chave(outra).equals(chave(tv)));
             List<String> nomes = tvs.stream().map(outra -> outra.optString("nome")).collect(Collectors.toList());
@@ -93,13 +118,41 @@ final class Guardado {
         }
     }
 
-    /** Guarda o que mudou na ficha da TV depois de uma olhada, se a pessoa não a tirou enquanto isso. */
-    void aprender(JSONObject tv) {
+    private interface Mudanca {
+        void em(JSONObject guardada) throws JSONException;
+    }
+
+    /** Muda a ficha de uma TV, se a pessoa ainda não a tirou. */
+    private void mudar(JSONObject tv, Mudanca mudanca) {
         synchronized (Guardado.class) {
             List<JSONObject> tvs = tvs();
-            tvs.replaceAll(outra -> chave(outra).equals(chave(tv)) ? tv : outra);
+            try {
+                for (JSONObject guardada : tvs) if (chave(guardada).equals(chave(tv))) mudanca.em(guardada);
+            } catch (JSONException e) {
+                throw new IllegalStateException(e);
+            }
             guardarTvs(tvs);
         }
+    }
+
+    /** Guarda o que uma olhada ensinou da TV. A pessoa pode ter mexido na ficha enquanto isso. */
+    void aprender(JSONObject tv) {
+        mudar(tv, guardada -> {
+            for (Iterator<String> campos = tv.keys(); campos.hasNext(); ) {
+                String campo = campos.next();
+                if (!DA_PESSOA.contains(campo)) guardada.put(campo, tv.get(campo));
+            }
+        });
+    }
+
+    /** O nome que a pessoa quer para a TV. Vazio volta ao que ela tem na rede. */
+    void chamar(JSONObject tv, String nome) {
+        mudar(tv, guardada -> guardada.put("apelido", nome.equals(guardada.optString("nome")) ? "" : nome));
+    }
+
+    /** Se a pessoa quer que ele olhe para a TV. */
+    void olhar(JSONObject tv, boolean olha) {
+        mudar(tv, guardada -> guardada.put("ignorada", !olha));
     }
 
     void tirarTv(JSONObject tv) {
@@ -110,8 +163,18 @@ final class Guardado {
         }
     }
 
+    /** Se há o que olhar. */
     boolean pronto() {
-        return ligado() && !tvs().isEmpty();
+        return ligado() && !asQueOlha().isEmpty();
+    }
+
+    /** Se a pessoa já fez os ajustes que a marca do celular pede. */
+    boolean ajustado() {
+        return gaveta.getBoolean("ajustado", false);
+    }
+
+    void jaAjustou() {
+        gaveta.edit().putBoolean("ajustado", true).apply();
     }
 
     /** A hora do Vou ver na TV que ele está acompanhando, a mesma que o Quero Ver mandou ao servidor. Null é nenhuma. */
@@ -140,6 +203,13 @@ final class Guardado {
     /** Se este é o aplicativo dos testes, que fala com um servidor de mentira sem https (montar.sh). */
     boolean deTeste() {
         return (contexto.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
+
+    /** O nome deste celular, como nos ajustes dele, para a pessoa saber no Quero Ver qual é. O que ninguém batizou só tem o código do modelo. */
+    String celular() {
+        String nome = Settings.Global.getString(contexto.getContentResolver(), Settings.Global.DEVICE_NAME);
+        if (nome != null && !nome.isEmpty() && !nome.equals(Build.MODEL)) return nome;
+        return Build.MANUFACTURER.substring(0, 1).toUpperCase(Locale.ROOT) + Build.MANUFACTURER.substring(1) + " " + Build.MODEL;
     }
 
     int versao() {

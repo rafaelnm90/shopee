@@ -86,7 +86,9 @@ describe("com o ajudante", { concurrency: 3 }, () => {
       for (let m = 0; m <= minutos; m += passo) await olhar(desde, m, m, tv, null);
       for (const m of [1, 3]) await olhar(desde + minutos * UM_MINUTO, m, m, DESLIGADA, null);
     };
-    return { olhar, tocar, passou };
+    /** As TVs que a pessoa quer que ele olhe daqui em diante. */
+    const escolher = (tvs) => pedir("olhou", { versao: 1, tvs, olhadas: [] });
+    return { olhar, tocar, passou, escolher };
   }
 
   /** Liga o ajudante pelos ajustes, como a pessoa faz, e volta à lista. */
@@ -119,9 +121,16 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await elo("Atualizar o ajudante").waitFor();
     await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
     await voltarDepoisDe(pagina, 0);
-    await pagina.getByText(/^TV: da sala\. Última olhada: \d\d\/\d\d, às? \d+h/).waitFor();
+    await pagina.getByText(/^Olhando: da sala\. Última olhada: \d\d\/\d\d, às? \d+h/).waitFor();
     assert.equal(await elo("Atualizar o ajudante").count(), 0, "a versão dele é a de agora");
     await c.fiscalizar("o ajudante ligado");
+    // O nome que ela deu à TV no ajudante e, depois, a chave de todas desligada nele.
+    await ajudante.escolher([{ tv: "da sala", tipo: "google", apelido: "TV da Ana" }, { tv: "TV LG", tipo: "lg" }]);
+    await voltarDepoisDe(pagina, 0);
+    await pagina.getByText(/^Olhando: TV da Ana, TV LG\. /).waitFor();
+    await ajudante.escolher([]);
+    await voltarDepoisDe(pagina, 0);
+    await pagina.getByText("Não está olhando nenhuma TV. Abra o ajudante para ligar a sua.").waitFor();
     await botao("Abrir o ajudante").click();
     assert.deepEqual((await c.chamada()).dados, {});
 

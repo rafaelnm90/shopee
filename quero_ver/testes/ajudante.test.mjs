@@ -19,7 +19,7 @@ test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que 
   const { convite: velho } = await dono("POST", "ajudante/convite");
   relogio(16);
   assert.equal((await pedir("POST", "ajudante/ligar", { convite: velho })).status, 403);
-  for (const semPasse of [{}, { authorization: `Bearer ${"0".repeat(64)}` }]) assert.equal((await pedir("POST", "ajudante/olhou", { olhadas: [] }, semPasse)).status, 401);
+  for (const semPasse of [{}, { authorization: `Bearer ${"0".repeat(64)}` }, { cookie: passeDoDono }]) for (const caminho of ["olhou", "tocou", "procurou", "sair"]) assert.equal((await pedir("POST", `ajudante/${caminho}`, { olhadas: [] }, semPasse)).status, 401, caminho);
   for (const caminho of ["ajudante", "ajudante/aplicativo"]) assert.equal((await pedir("GET", caminho)).status, 401);
 
   await olhar(20, NO_INICIO);
@@ -62,7 +62,7 @@ test("no filme, conta o tempo em que a TV fica no streaming certo e marca sozinh
   const inicio = await olhar(0, NO_INICIO, { sessao: 0 });
   assert.deepEqual(inicio, {
     fixo: { titulo: "Duna na TV", texto: "Esperando a TV entrar na HBO Max.", botoes: [["Parar", "parar"]], abrir: "#t-filme-438631" },
-    avisos: [], espera: 60, dormir: 900, abrirNaTv: null, naTv: "Ligada, fora dos streamings.", tvs: ["Ligada, fora dos streamings."],
+    avisos: [], espera: 60, dormir: 900, abrirNaTv: null, naTv: "A TV está ligada, fora dos streamings.", tvs: ["A TV está ligada, fora dos streamings."],
   });
   await acompanhar(1, 4, NO_INICIO);
   assert.equal((await olhar(5, NA_HBO)).fixo.texto, "Começou agora. Marco sozinho quando acabar.");
@@ -398,7 +398,7 @@ test("o aviso do celular só pergunta o que o ajudante não viu", async () => {
 
 test("a TV que conta o título: o ajudante descobre sozinho o que está na lista e marca pelo ponto em que ela está", async () => {
   await porNaLista(DUNA, { ...DUNA, id: "filme-693134", tmdb: 693134, titulo: "Duna: Parte 2", original: "Dune: Part Two", duracao: 167 });
-  assert.deepEqual(await olhar(0, NA_HBO), { fixo: null, avisos: [], espera: null, dormir: 900, abrirNaTv: null, naTv: "Ligada, na HBO Max.", tvs: ["Ligada, na HBO Max."] }, "sem o título, só com o toque");
+  assert.deepEqual(await olhar(0, NA_HBO), { fixo: null, avisos: [], espera: null, dormir: 900, abrirNaTv: null, naTv: "A TV está ligada, na HBO Max.", tvs: ["A TV está ligada, na HBO Max."] }, "sem o título, só com o toque");
   const achou = await olhar(15, tocando(NA_HBO, "DUNA: PARTE 2", 40, 166));
   assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna: Parte 2 na TV?", "É você que está vendo? Sem resposta, guardo o que passar e pergunto no fim.", 60]);
   assert.equal((await dono("GET", "ajudante")).naTv.id, "filme-693134");
@@ -552,22 +552,38 @@ test("a pessoa passou para outro título da lista: segue o que está na TV, sem 
 
 test("diz como a TV está, para a tela do ajudante", async () => {
   const casos = [
-    [NO_INICIO, "Ligada, fora dos streamings."],
-    [{ ligada: false }, "Desligada."],
-    [NA_HBO, "Ligada, na HBO Max."],
-    [tocando({ ...NA_HBO, nome: "Max" }, "Duna", 1, 155), "Ligada, na HBO Max: Duna."],
-    [{ ...tocando(NA_NETFLIX, "Dark", 1, 50), tocando: false }, "Ligada, na Netflix: Dark, em pausa."],
-    [{ ligada: true, app: "br.com.netmovies.tv", nome: "NetMovies" }, "Ligada, em NetMovies."],
-    [{ ligada: true, app: "com.exemplo.tv" }, "Ligada, num aplicativo que ainda não conheço."],
-    [{ ligada: true, app: "com.webos.app.browser", nome: "Navegador da web" }, "Ligada, fora dos streamings."],
-    [{ ligada: true, app: "3201907018807", nome: "Netflix" }, "Ligada, na Netflix."],
-    [{ ligada: true, app: "", nome: "" }, "Ligada, sem nenhum streaming que eu conheça na tela."],
+    [NO_INICIO, "A TV está ligada, fora dos streamings."],
+    [{ ligada: false }, "A TV está desligada."],
+    [NA_HBO, "A TV está ligada, na HBO Max."],
+    [tocando({ ...NA_HBO, nome: "Max" }, "Duna", 1, 155), "A TV está ligada, na HBO Max: Duna."],
+    [{ ...tocando(NA_NETFLIX, "Dark", 1, 50), tocando: false }, "A TV está ligada, na Netflix: Dark, em pausa."],
+    [{ ligada: true, app: "br.com.netmovies.tv", nome: "NetMovies" }, "A TV está ligada, em NetMovies."],
+    [{ ligada: true, app: "com.exemplo.tv" }, "A TV está ligada, num aplicativo que ainda não conheço."],
+    [{ ligada: true, app: "com.webos.app.browser", nome: "Navegador da web" }, "A TV está ligada, fora dos streamings."],
+    [{ ligada: true, app: "3201907018807", nome: "Netflix" }, "A TV está ligada, na Netflix."],
+    [{ ligada: true, app: "", nome: "" }, "A TV está ligada, sem nenhum streaming que eu conheça na tela."],
     [{ erro: "java.net.ConnectException" }, "Não achei a TV no Wi-Fi. Ela está ligada?"],
     [{ erro: "sem-wifi" }, "O celular está sem Wi-Fi, e é por ele que falo com a TV."],
     [{ erro: "nao-conhece" }, "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo."],
     [{ erro: "outro-wifi" }, "O celular está em outro Wi-Fi, longe desta TV."],
   ];
   for (const [tv, frase] of casos) assert.equal((await olhar(0, tv)).naTv, frase);
+});
+
+test("guarda, só em números, o que cada procura viu na rede, para descobrir por que uma TV não apareceu", async () => {
+  const procurou = async (minuto, corpo) => {
+    relogio(minuto);
+    assert.equal((await ajudante("procurou", corpo)).status, 200);
+  };
+  await procurou(0, { responderam: { google: 1 }, portas: { lg: 2, samsung: 1, fire: "duas" }, aparelhos: 9, endereco: "192.168.0.7" });
+  await procurou(1, { portas: { fire: -1 } });
+  const ler = async () => JSON.parse((await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'tv-procuras'").first()).valor);
+  assert.deepEqual(await ler(), [
+    { em: as(0), responderam: [1, 0, 0, 0], portas: [0, 2, 1, 0], aparelhos: 9 },
+    { em: as(1), responderam: [0, 0, 0, 0], portas: [0, 0, 0, 0], aparelhos: 0 },
+  ]);
+  for (let n = 2; n < 25; n++) await procurou(n, {});
+  assert.deepEqual([(await ler()).length, (await ler()).at(-1).em], [20, as(24)]);
 });
 
 test("guarda o que a TV foi contando, uma linha a cada mudança, para descobrir como cada aplicativo fala", async () => {
@@ -591,9 +607,61 @@ test("longe de casa, conta a TV que está perto do celular, e diz como está cad
   await foiVer(DUNA);
   const longe = { ...SALA, erro: "outro-wifi" };
   const inicio = await olhar(0, [longe, { ...QUARTO, ...NO_INICIO }], { sessao: 0 });
-  assert.deepEqual([inicio.tvs, inicio.fixo.texto], [["O celular está em outro Wi-Fi, longe desta TV.", "Ligada, fora dos streamings."], "Esperando a TV entrar na HBO Max."]);
+  assert.deepEqual([inicio.tvs, inicio.fixo.texto], [["O celular está em outro Wi-Fi, longe desta TV.", "A TV está ligada, fora dos streamings."], "Esperando a TV entrar na HBO Max."]);
   assert.equal((await dono("GET", "ajudante")).ligados[0].tv, "TV da sala, TV do quarto");
   assert.deepEqual((await acompanhar(1, 160, [longe, { ...QUARTO, ...NA_HBO }])).avisos, [[156, "Duna foi para Já vi"]]);
+});
+
+/** Uma olhada da versão 5 em diante, que diz também as TVs que a pessoa quer que ele olhe, cada uma com o nome que ela lhe deu. */
+const olharNelas = async (minuto, olhadas, { quem = ajudante, tvs = olhadas, celular, sessao = null } = {}) => {
+  relogio(minuto);
+  const { status, dados } = await quem("olhou", {
+    versao: 5, celular, sessao: sessao === null ? null : as(sessao), tvs: tvs.map(({ tv, tipo, apelido }) => ({ tv, tipo, apelido })), olhadas: olhadas.map(({ apelido, ...uma }) => ({ em: as(minuto), ...uma })),
+  });
+  assert.equal(status, 200);
+  return dados;
+};
+
+test("os nomes que a pessoa deu às TVs e o do celular aparecem no app; sem nenhuma TV para olhar, ele só conta isso", async () => {
+  const noApp = async () => (({ nome, tv, tipo, versao }) => [nome, tv, tipo, versao])((await dono("GET", "ajudante")).ligados[0]);
+  await olharNelas(0, [{ ...SALA, ...NO_INICIO, apelido: "Sala" }, { ...QUARTO, ...NO_INICIO, apelido: "" }], { celular: "POCO da Ana" });
+  assert.deepEqual(await noApp(), ["POCO da Ana", "Sala, TV do quarto", "google, fire", 5]);
+  // A olhada que ficou sem internet é de quando ele ainda olhava as duas.
+  await olharNelas(1, [{ ...SALA, ...NO_INICIO }, { ...QUARTO, ...NO_INICIO }], { tvs: [{ ...QUARTO, apelido: "Quarto da Ana" }] });
+  assert.deepEqual(await noApp(), ["POCO da Ana", "Quarto da Ana", "fire", 5], "sem o nome do celular, fica o de antes");
+  assert.deepEqual(await olharNelas(2, []), { fixo: null, avisos: [], espera: null, dormir: 900, abrirNaTv: null, tvs: [] });
+  assert.deepEqual(await noApp(), ["POCO da Ana", "", "", 5]);
+  for (const torto of [{ tvs: "nenhuma", olhadas: [] }, { tvs: [], olhadas: "nenhuma" }]) assert.equal((await ajudante("olhou", torto)).status, 400);
+  assert.equal((await ajudante("olhou", { tvs: [null, { tv: 5 }], olhadas: [] })).status, 200);
+});
+
+test("a pessoa desliga a TV em que via algo: ele para de contar, e o filme continua dali quando ela voltar; as outras TVs e o outro celular não mexem nisso", async () => {
+  await porNaLista(DUNA);
+  const [naSala, noQuarto] = [{ ...SALA, ...NA_HBO }, { ...QUARTO, ...NO_INICIO }];
+  const doBruno = await ligado("Celular do Bruno");
+  const dizeres = async (minuto, olhadas, opcoes) => (await olharNelas(minuto, olhadas, opcoes)).fixo?.texto;
+  const situacao = async (minuto) => (await dono("GET", `ajudante?em=${as(minuto)}`)).situacao;
+  await foiVer(DUNA);
+  assert.equal(await dizeres(0, [noQuarto, { ...SALA, ...NO_INICIO }], { sessao: 0 }), "Esperando a TV entrar na HBO Max.");
+  assert.equal(await dizeres(1, [noQuarto]), "Esperando a TV entrar na HBO Max.", "antes de ele aparecer numa TV, qualquer uma serve");
+  for (let minuto = 2; minuto <= 30; minuto++) await olharNelas(minuto, [noQuarto, naSala]);
+  assert.equal(await dizeres(31, [naSala]), "29 min de 2h35. Marco sozinho quando acabar.", "a outra desligada não muda nada");
+  await olharNelas(32, [noQuarto], { quem: doBruno });
+  assert.equal(await situacao(0), "vendo");
+  assert.equal(await dizeres(33, [noQuarto]), undefined);
+  assert.equal(await situacao(0), "acabou");
+
+  // De novo, agora com a última que ele olhava.
+  await foiVer(DUNA, { em: 40 });
+  assert.equal(await dizeres(40, [naSala], { sessao: 40 }), "30 min de 2h35. Marco sozinho quando acabar.");
+  await olharNelas(41, []);
+  assert.equal(await situacao(40), "acabou");
+  // As versões até a 4, que não dizem quais são, só deixam de olhar a que a pessoa tirou.
+  await foiVer(DUNA, { em: 50 });
+  await olhar(50, [noQuarto, naSala], { sessao: 50 });
+  await olhar(51, [noQuarto]);
+  assert.equal(await situacao(50), "acabou");
+  assert.equal((await daLista(DUNA)).estado, "quero");
 });
 
 test("com outra pessoa vendo a outra TV, segue a de quem tocou, também em pausa ou sem responder; quem muda de TV continua contando", async () => {
