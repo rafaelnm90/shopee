@@ -56,6 +56,35 @@ def test_envia_para_o_admin_pelo_bot(bm, monkeypatch):
     assert "Pergunta pendente" in campos["text"][0]
 
 
+def test_baixa_pelo_bot_o_arquivo_que_ja_foi_ao_rafael(bm, monkeypatch, tmp_path):
+    # O vídeo que ele postou à mão, para o recurso da punição dele: pelo caminho inteiro, com o token do .env.
+    pedidos, recusa = [], []
+
+    class Resposta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(url, dados=None, timeout=None):
+        pedidos.append((url, urllib.parse.parse_qs((dados or b"").decode())))
+        if recusa:
+            raise ConnectionError(url)
+        if url.endswith("/getFile"):
+            return Resposta(json.dumps({"ok": True, "result": {"file_path": "videos/file_7.mp4"}}).encode())
+        return Resposta(b"o video")
+    monkeypatch.setattr(avisar_rafael.urllib.request, "urlopen", urlopen)
+    destino = tmp_path / "video.mp4"
+    assert avisar_rafael.baixar("ARQ1", str(destino)) is True and destino.read_bytes() == b"o video"
+    (pedido, campos), (arquivo, _) = pedidos
+    token = pedido.split("/bot", 1)[1].rsplit("/", 1)[0]
+    assert campos["file_id"] == ["ARQ1"] and token and arquivo == f"https://api.telegram.org/file/bot{token}/videos/file_7.mp4"
+    # O arquivo grande demais ou que saiu do Telegram: sem erro para quem chamou.
+    recusa.append(1)
+    assert avisar_rafael.baixar("ARQ1", str(tmp_path / "outro.mp4")) is False
+
+
 def test_id_da_mensagem_para_apagar_e_editar_depois(bm, monkeypatch):
     pedidos = []
 

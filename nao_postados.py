@@ -216,7 +216,7 @@ def chave_dos_passos(mensagem):
 def dos_passos(mensagem):
     """
     O que a mensagem dos passos diz (assistente_shopee_video.montar_mensagem): {"titulo", "nomes", "comentario", "link", "produtos",
-    "narrado", "feito_por_ia", "mudo"}.
+    "narrado", "feito_por_ia", "mudo", "conferido"}.
     """
     texto, copiar = mensagem.message or "", _os_de_copiar(mensagem)
     postar, comentar = texto.find("📝"), texto.find("4️⃣")
@@ -229,7 +229,7 @@ def dos_passos(mensagem):
             "link": link or (no_texto.group(1) if no_texto else ""),
             "produtos": [{"nome": nome, "preco": _numero(preco), "comissao": _numero(comissao)} for nome, preco, comissao in produtos],
             "narrado": "Narração por voz de IA" in texto, "feito_por_ia": "Vídeo feito por IA" in texto,
-            "mudo": "Vídeo sem som" in texto}
+            "mudo": "Vídeo sem som" in texto, "conferido": "O produto do link foi conferido com o vídeo" in texto}
 
 
 def _numero(escrito):

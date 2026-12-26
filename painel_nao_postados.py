@@ -90,7 +90,7 @@ JA_PASSOU = re.compile(r"\bcupo[mn]s?\b|frete gr[áa]tis|\bnatal|natalin|papai n
 _HASHTAG_QUE_PASSOU = re.compile(r"cupo[mn]|natal(?!ia)|papainoel|amigosecreto|blackfriday", re.IGNORECASE)
 _ENTRE_FRASES = re.compile(r"(?<=[.!?])\s+|(?<=[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F])\s+(?=[^\W\d_])")
 # O que o banco guarda do vídeo que volta, para a próxima vez (assistente.para_voltar).
-OS_TEXTOS = ("titulo", "comentario", "link", "nomes", "produtos", "narrado", "feito_por_ia", "mudo")
+OS_TEXTOS = ("titulo", "comentario", "link", "nomes", "produtos", "narrado", "feito_por_ia", "mudo", "conferido")
 _vez = asyncio.Lock()
 
 

@@ -1,4 +1,8 @@
 """apelacoes_shopee_video.py: cada punição da Shopee Vídeo ganha o texto do recurso e é lembrada de hora em hora até o Rafael decidir."""
+import io
+import os
+import shutil
+import subprocess
 from datetime import datetime, timedelta
 
 import pytest
@@ -364,6 +368,90 @@ def test_recurso_enviado_pelo_robo_entra_recorrido_sem_lembrete_e_com_o_aviso_do
     sem_titulo = ap.pegar(ap.guardar("Produto Irrelevante", "25/10/2026 10:00:00", "Não Recorrido", texto=TEXTO,
                                      agora=AGORA, recorrida_pelo_robo=True))
     assert "apagar à mão" in ap.aviso_do_recurso(sem_titulo) and "apago sozinho" not in ap.aviso_do_recurso(sem_titulo)
+
+
+def _imagem(cor=(200, 40, 60), formato="JPEG"):
+    from PIL import Image
+    saida = io.BytesIO()
+    Image.new("RGB", (60, 80), cor).save(saida, formato)
+    return saida.getvalue()
+
+
+def _ia_que_compara(monkeypatch, *respostas):
+    import api_gemini
+    pedidos, respostas = [], list(respostas)
+
+    async def gerar(prompt, imagens=None):
+        pedidos.append((prompt, imagens or []))
+        return respostas.pop(0)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    return pedidos
+
+
+def test_a_comparacao_do_video_punido_diz_o_que_e_igual_e_o_que_nao_bate(monkeypatch):
+    # 26/12/2026: o recurso só dizia "é o mesmo produto", e o Rafael perguntou em que parte do vídeo ele não batia.
+    pedidos = _ia_que_compara(monkeypatch, """Aqui está: {"iguais": ["cinza com o contorno rosa", "sola branca em ondas.",
+        "cinza com o contorno rosa"], "diferentes": ["na língua, uma seta na foto e um nome no vídeo"]}""")
+    quadros = [_imagem((n, n, n)) for n in range(6)]
+    comparacao = rodar(ap.comparar(quadros, _imagem(formato="PNG"), "Tênis Casual"))
+    assert comparacao == {"iguais": ["cinza com o contorno rosa", "sola branca em ondas"],
+                          "diferentes": ["na língua, uma seta na foto e um nome no vídeo"]}
+    ((prompt, imagens),) = pedidos
+    # Os quadros na ordem e a foto do anúncio por último, em JPG, venha como vier.
+    assert [dados for dados, _ in imagens[:6]] == quadros and len(imagens) == 7
+    assert imagens[6][0][:2] == b"\xff\xd8" and {tipo for _, tipo in imagens} == {"image/jpeg"}
+    assert "As 6 primeiras imagens" in prompt and '"Tênis Casual"' in prompt and "Seja honesto" in prompt
+    assert ap.em_palavras(comparacao) == ("Igual nos dois: cinza com o contorno rosa; sola branca em ondas. "
+                                          "Não bate: na língua, uma seta na foto e um nome no vídeo.")
+
+
+def test_a_comparacao_sem_resposta_ou_sem_detalhe_fica_vazia(monkeypatch):
+    _ia_que_compara(monkeypatch, None, "não sei", '{"iguais": [], "diferentes": []}', '{"iguais": "a cor"}')
+    for _ in range(4):
+        assert rodar(ap.comparar([_imagem()], _imagem(), "Tênis")) == {}
+    assert ap.em_palavras({}) == ""
+
+
+def test_o_texto_do_recurso_leva_o_que_e_igual_e_nunca_diz_que_e_identico_com_o_que_nao_bate(monkeypatch):
+    pedidos = _ia_que_compara(monkeypatch, TEXTO, TEXTO)
+    rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"], comparacao="Igual nos dois: sola branca em ondas."))
+    rodar(ap.gerar_texto("Produto Irrelevante", produtos=["Tênis"]))
+    com, sem = (prompt for prompt, _ in pedidos)
+    assert "Comparação do vídeo com a foto do anúncio anexado: Igual nos dois: sola branca em ondas." in com
+    assert "não diz que o produto é idêntico" in com
+    assert "Comparação do vídeo com a foto do anúncio anexado: —" in sem
+
+
+def test_o_aviso_do_recurso_enviado_diz_o_que_bate_e_o_que_nao_bate():
+    observacao = "Comparei o vídeo com a foto do anúncio. Igual nos dois: sola branca. Não bate: a língua."
+    p = ap.pegar(_punicao(recorrida_pelo_robo=True, observacao=observacao))
+    assert f"🔎 {observacao}" in ap.aviso_do_recurso(p)
+    outra = ap.pegar(ap.guardar("Produto Irrelevante", "24/10/2026 10:00:00", "Não Recorrido", texto=TEXTO, agora=AGORA,
+                                recorrida_pelo_robo=True))
+    assert "🔎" not in ap.aviso_do_recurso(outra)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_os_quadros_do_post_ficam_15_dias_e_pulam_a_foto_do_comeco(tmp_path):
+    # O vídeo editado começa pela foto do anúncio (aqui, 3 s de vermelho): comparada com ela mesma, ela seria sempre igual.
+    from PIL import Image
+    video, foto = tmp_path / "v.mp4", tmp_path / "capa.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=270x480:d=3", "-f", "lavfi", "-i",
+                    "color=blue:s=270x480:d=7", "-filter_complex", "[0][1]concat=n=2:v=1[v]", "-map", "[v]", "-pix_fmt", "yuv420p",
+                    str(video)], check=True)
+    foto.write_bytes(_imagem(formato="PNG"))
+    assert ap.guardar_os_quadros(7, str(video), str(foto), AGORA) == 6
+    quadros, do_anuncio = ap.quadros_guardados(7)
+    assert len(quadros) == 6 and do_anuncio == foto.read_bytes()
+    for quadro in quadros:
+        vermelho, _verde, azul = Image.open(io.BytesIO(quadro)).convert("RGB").getpixel((100, 100))
+        assert azul > 200 > 60 > vermelho
+    assert sum(map(len, quadros)) < 600_000
+    # Os velhos saem no post seguinte; o que não abre não deixa pasta vazia.
+    antiga = os.path.join(ap.PASTA_DOS_QUADROS, "7")
+    os.utime(antiga, (AGORA.timestamp() - 16 * 86400,) * 2)
+    assert ap.guardar_os_quadros(8, str(foto), agora=AGORA) == 0
+    assert ap.quadros_guardados(7) == ([], None) and not os.path.exists(os.path.join(ap.PASTA_DOS_QUADROS, "8"))
 
 
 def test_video_com_o_recurso_recusado_e_sem_outro_em_andamento_e_apagado():

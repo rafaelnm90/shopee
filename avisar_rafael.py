@@ -7,7 +7,8 @@ o tirar_botoes). O tela_android.py
 usa o mandar_texto para levar o link da tela do Android, o mudancas_rafael.py manda
 por aqui cada mudança do Claude com o antes e o depois, o
 postador_shopee_video.py usa o mandar_foto para o print do rascunho, e o
-robo_shopee_video.py usa o mandar_video para o vídeo que o Google recusou, e o
+robo_shopee_video.py usa o mandar_video para o vídeo que o Google recusou e o baixar
+para o vídeo que o Rafael postou à mão, no recurso da punição dele, e o
 carrosseis.py, o mandar_album para a amostra dos carrosséis.
 
     python3 avisar_rafael.py "assunto da pendência" [link da sessão do Claude]
@@ -18,6 +19,7 @@ uma mensagem e sai.
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import urllib.parse
@@ -67,6 +69,24 @@ def _chamar(metodo, campos):
     dados = urllib.parse.urlencode({"chat_id": admin_id(), **campos}).encode()
     with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/{metodo}", dados, timeout=20) as r:
         return json.loads(r.read().decode())
+
+
+def baixar(arquivo_tg, destino):
+    """
+    Traz para destino um arquivo que o bot já mandou ao Rafael (arquivo_tg, o file_id), também depois de a mensagem sair da conversa.
+    False quando ele não vem: o Bot API só baixa os de até 20 MB.
+    """
+    try:
+        caminho = (_chamar("getFile", {"file_id": arquivo_tg}).get("result") or {}).get("file_path")
+        if not caminho:
+            return False
+        with urllib.request.urlopen(f"https://api.telegram.org/file/bot{os.getenv('TELEGRAM_TOKEN')}/{caminho}", timeout=120) as r, \
+                open(destino, "wb") as saida:
+            shutil.copyfileobj(r, saida)
+        return True
+    except Exception:
+        # O texto do erro traz o endereço, com o token do bot: quem chama só sabe que não veio.
+        return False
 
 
 def mandar_texto_com_id(texto, html=False, teclado=None):
