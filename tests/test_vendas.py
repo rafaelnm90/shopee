@@ -627,6 +627,8 @@ def test_o_tamanho_dos_canais_poe_os_pedidos_de_cada_lugar_ao_lado_dos_membros_e
     assert "| Grupo Público | - | - | 0 | 0 | - |" in texto
     # Os membros no fim de cada mês: quanto cada canal cresceu (os convites da divulgação pararam em outubro).
     assert "| 11/2026 | 900 | - | - |" in texto and "| 12/2026 | 1000 | 400 | - |" in texto
+    # Os posts de cada semana, para ler ao lado dos cliques: a queda pode ser de vídeos ou de cliques por vídeo.
+    assert "| 26/10 | - | 99 | - |" in texto and "| 07/12 | 5 | 22 | - |" in texto
 
 
 def test_o_tamanho_dos_canais_sem_a_tabela_das_metricas_nao_derruba_o_relatorio():
