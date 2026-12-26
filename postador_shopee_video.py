@@ -1736,6 +1736,12 @@ def _linha_dos_filtros(lista):
     return [el for el in lista if embaixo <= el["caixa"][1] <= embaixo + ALTURA_DA_LINHA_DOS_FILTROS and el["texto"]]
 
 
+def aba_dos_mais_vendidos(lista, nome):
+    """O centro da aba (Tendência ou Mais Vendidos) da página; None sem ela. Com a página rolada, o título repete o nome no alto."""
+    abas = [el for el in lista if _normal(el["texto"]) == _normal(nome) and _normal(nome) in ABAS_DOS_MAIS_VENDIDOS]
+    return _centro(max(abas, key=lambda el: el["caixa"][1])) if abas else None
+
+
 def filtro_dos_mais_vendidos(lista, opcoes):
     """O rótulo do filtro (um das opcoes, em minúsculas) que a linha dos filtros mostra agora, ou ""."""
     return next((_normal(el["texto"]) for el in _linha_dos_filtros(lista) if _normal(el["texto"]) in opcoes), "")
@@ -3339,12 +3345,14 @@ def mais_vendidos_no_explorar(d):
         return False, str(e)
     if not lidos:
         return False, "a página abriu, mas nenhum produto da lista foi lido"
-    itens = robo.lista_dos_mais_vendidos()
+    itens, em_alta = robo.lista_dos_mais_vendidos(), robo.lista_da_tendencia()
     posicoes = [item.get("posicao") or 0 for item in itens]
+    so_nela = [item for item in em_alta if not robo.na_lista_dos_mais_vendidos(item["nome"], item["preco"], itens)]
     return True, (f"lista lida: {lidos} produto(s), do {min(posicoes)}º ao {max(posicoes)}º; com o preço: "
                   f"{sum(1 for item in itens if item.get('preco'))}; com os vendidos: "
                   f"{sum(1 for item in itens if item.get('vendidos'))}; com a nota: "
-                  f"{sum(1 for item in itens if item.get('nota'))} ({robo.CANAL_DA_LISTA}, {robo.PERIODO_DA_LISTA})")
+                  f"{sum(1 for item in itens if item.get('nota'))} ({robo.CANAL_DA_LISTA}, {robo.PERIODO_DA_LISTA}); "
+                  f"tendência: {len(em_alta)} produto(s), {len(so_nela)} fora da outra lista")
 
 
 

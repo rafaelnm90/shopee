@@ -841,6 +841,8 @@ def test_quando_nenhum_paga_bem_vai_o_que_paga_mais_e_os_passos_dizem():
     escolha = {"valor": 1.5, "vendas": 1234, "nota": 4.8, "entre": 6, "pouco": True}
     assert asv.linha_da_escolha(escolha) == ("💰 Entre os próximos 6 vídeos, nenhum paga bem; este é o que paga mais: uns "
                                              "R$ 1,50 por venda, 1.234 vendidos, nota 4,8.\n")
+    assert "Também é um dos que mais cresceram na semana na Shopee Vídeo." in asv.linha_da_escolha(
+        dict(escolha, pouco=False, tendencia=True))
     a_mais = asv.linha_da_escolha(dict(escolha, pouco=False, nota=0, epoca="Natal", mais_vendido=True, cupom=True))
     assert a_mais.endswith("1.234 vendidos. Também combina com a data que vem aí (Natal) e está entre os mais vendidos da "
                            "semana e dá para usar o cupom do vídeo.\n")

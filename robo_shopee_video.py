@@ -4016,7 +4016,8 @@ def de_onde_veio_o_video(video, fonte):
         # A lista de onde o produto veio (P234 1), quando o andamento do vídeo a diz, e a época (P311 1).
         origem = video["video_ia"].get("origem")
         epoca = frase_do_bonus(video["video_ia"].get("epoca"), video["video_ia"].get("mais_vendido"), "P311 1",
-                               video["video_ia"].get("cupom"), video["video_ia"].get("campeao"))
+                               video["video_ia"].get("cupom"), video["video_ia"].get("campeao"),
+                               video["video_ia"].get("tendencia"))
         return (f"Vídeo: o vídeo de IA do dia, feito no Google Flow com o produto que paga mais por venda "
                 f"({assistente._reais(video.get('valor') or 0)}){f' entre {origem}' if origem else ''}, "
                 f"{SEM_POST_NEM_VIDEO_DE_IA} (P232 1, P234 1 e P312 1).{epoca}\n"
@@ -4029,7 +4030,7 @@ def de_onde_veio_o_video(video, fonte):
             qual = "novo dele" if videos_dos_campeoes.eh_de_campeao(video.get("id")) else "deste produto"
             exclusiva += f" Não há vídeo {qual} nos grupos: montei este com a foto do anúncio, sem o Flow."
         epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1", video.get("cupom"),
-                               video.get("campeao"))
+                               video.get("campeao"), video.get("tendencia"))
         do_dia = ("Vídeo: um novo de um produto que já vendeu pelos seus vídeos, o campeão do dia" if video.get("do_dia") else
                   f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
                   "não usados")
@@ -4123,11 +4124,11 @@ def frase_da_epoca(nome, pergunta):
             f"({pergunta}).")
 
 
-def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False, campeao=False):
+def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False, campeao=False, tendencia=False):
     """
     As frases do aviso que dizem por que o produto contou a mais na escolha: a época (frase_da_epoca, com a pergunta
-    dela), a lista dos mais vendidos da semana (P324 1), o mínimo do cupom do vídeo com valor e mínimo (P338 1) e a
-    venda pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles. "" sem nenhum.
+    dela), a lista dos mais vendidos da semana (P324 1) ou a da Tendência, o mínimo do cupom do vídeo com valor e mínimo
+    (P338 1) e a venda pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles. "" sem nenhum.
     """
     frase = frase_da_epoca(epoca, pergunta) if epoca else ""
     if mais_vendido:
@@ -4135,9 +4136,14 @@ def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False, campeao=False):
                   if epoca else
                   " Está na lista dos mais vendidos da semana pela Shopee Vídeo: conta como se pagasse "
                   f"{round((BONUS_DOS_MAIS_VENDIDOS - 1) * 100)}% a mais (P324 1).")
+    elif tendencia:
+        frase += (" Também está entre os que mais cresceram na semana pela Shopee Vídeo, sem somar com a época."
+                  if epoca else
+                  " Está entre os que mais cresceram na semana pela Shopee Vídeo: conta como se pagasse "
+                  f"{round((BONUS_DOS_MAIS_VENDIDOS - 1) * 100)}% a mais.")
     if cupom:
         frase += (" Custa também o mínimo do cupom do vídeo com valor e mínimo, sem somar (P338 1)."
-                  if epoca or mais_vendido else
+                  if epoca or mais_vendido or tendencia else
                   " Custa o mínimo do cupom do vídeo com valor e mínimo: conta como se pagasse "
                   f"{round((BONUS_DO_CUPOM - 1) * 100)}% a mais (P338 1).")
     if campeao:
@@ -4249,6 +4255,8 @@ def so_da_festa_que_passou(produtos, agora=None):
 # nome na tela, ps.nome_na_pagina) e de preço a até PRECO_NA_LISTA% do da lista: dois anúncios de nome igual e preço
 # bem diferente são outros produtos. A lista é da semana: vale por DIAS_DA_LISTA dias depois da leitura, e a leitura que
 # para deixa valendo a de antes. Escolha do Rafael (28/11/2026, P324 1 e P325 1): DECISOES.md, Shopee Vídeo.
+# A aba Tendência da mesma página tem os produtos cuja venda mais cresceu na semana (lista_da_tendencia): o que está nela e
+# não na outra conta o mesmo tanto, sem somar. Decisão do Claude (25/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
 CHAVE_DOS_MAIS_VENDIDOS = "shopee_video_mais_vendidos"
 BONUS_DOS_MAIS_VENDIDOS = 1.5
 PRECO_NA_LISTA = 20
@@ -4264,6 +4272,14 @@ def lista_dos_mais_vendidos(agora=None):
     return list(dados.get("itens") or [])
 
 
+def lista_da_tendencia(agora=None):
+    """Os produtos da última leitura da aba Tendência ([{posicao, nome, vendidos, preco, nota}]); [] sem ela no prazo."""
+    dados = db.ler_config(CHAVE_DOS_MAIS_VENDIDOS, {}) or {}
+    if (dados.get("tendencia_em") or "") < _momento(agora_br(agora) - timedelta(days=DIAS_DA_LISTA)):
+        return []
+    return list(dados.get("tendencia") or [])
+
+
 def na_lista_dos_mais_vendidos(nome, preco, lista):
     """O produto (o nome do anúncio e o preço "a partir de") está na lista dos mais vendidos? Sem o preço, só o nome."""
     if not nome:
@@ -4277,13 +4293,13 @@ def na_lista_dos_mais_vendidos(nome, preco, lista):
     return False
 
 
-def bonus_da_escolha(epoca, mais_vendido, cupom=False, campeao=False):
+def bonus_da_escolha(epoca, mais_vendido, cupom=False, campeao=False, tendencia=False):
     """
-    Quantas vezes o produto conta na escolha: o bônus da época (P310 1), o da lista (P324 1), o do cupom do vídeo com
-    valor e mínimo que vale para o preço dele (P338 1) ou o do que já vendeu pelos vídeos do Rafael nos últimos 7 dias,
-    sem somar nenhum deles.
+    Quantas vezes o produto conta na escolha: o bônus da época (P310 1), o da lista dos mais vendidos (P324 1) ou da
+    Tendência, o do cupom do vídeo com valor e mínimo que vale para o preço dele (P338 1) ou o do que já vendeu pelos
+    vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles.
     """
-    return max(BONUS_DA_EPOCA if epoca else 1, BONUS_DOS_MAIS_VENDIDOS if mais_vendido else 1,
+    return max(BONUS_DA_EPOCA if epoca else 1, BONUS_DOS_MAIS_VENDIDOS if mais_vendido or tendencia else 1,
                BONUS_DO_CUPOM if cupom else 1, BONUS_DO_CAMPEAO if campeao else 1)
 
 
@@ -4313,10 +4329,18 @@ def marcar_o_cupom(produtos, agora=None):
 
 
 def marcar_os_mais_vendidos(produtos, agora=None):
-    """Os produtos ([{nome, preco, ...}]) com "mais_vendido" (se estão na lista dos mais vendidos de agora) (P324 1)."""
-    lista = lista_dos_mais_vendidos(agora)
-    return [dict(produto, mais_vendido=bool(lista) and na_lista_dos_mais_vendidos(
-        produto.get("nome") or "", assistente._numero(produto.get("preco")), lista)) for produto in produtos]
+    """
+    Os produtos ([{nome, preco, ...}]) com "mais_vendido" (se estão na lista dos mais vendidos de agora, P324 1) e
+    "tendencia" (se estão na da Tendência e não naquela).
+    """
+    lista, em_alta = lista_dos_mais_vendidos(agora), lista_da_tendencia(agora)
+
+    def marcado(produto):
+        nome, preco = produto.get("nome") or "", assistente._numero(produto.get("preco"))
+        mais_vendido = na_lista_dos_mais_vendidos(nome, preco, lista)
+        return dict(produto, mais_vendido=mais_vendido,
+                    tendencia=not mais_vendido and na_lista_dos_mais_vendidos(nome, preco, em_alta))
+    return [marcado(produto) for produto in produtos]
 
 
 # Os Vídeos em Destaque da página de cada produto (destaques_shopee_video): no vídeo da estratégia que o Rafael mandou em
@@ -4424,7 +4448,8 @@ def com_os_bonus(opcoes, agora=None):
             if combinam.get(opcao["item"]):
                 opcao["epoca"] = epoca[1]
             opcao["passou"] = opcao["item"] in passados
-            opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"], opcao["campeao"])
+            opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"], opcao["campeao"],
+                                                opcao["tendencia"])
             opcao["pontos"] *= PESO_DEPOIS_DA_FESTA if opcao["passou"] else 1
     return opcoes, epoca
 
@@ -4491,6 +4516,7 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
     escolhido = videos_dos_campeoes.com_o_do_dia(na_ordem_da_escolha(melhores), agora)[0]
     da_epoca = sum(1 for melhor in melhores if melhor["epoca"])
     da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
+    em_alta = sum(1 for melhor in melhores if melhor["tendencia"])
     do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
     passados = sum(1 for melhor in melhores if melhor.get("passou"))
     contados = sum(1 for melhor in melhores if melhor["destaques"] is not None)
@@ -4500,6 +4526,7 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  + ("" if escolhido["nota"] >= NOTA_DA_ESCOLHA else ", sem nota boa")
                                  + (", da época" if escolhido["epoca"] else "")
                                  + (", dos mais vendidos" if escolhido["mais_vendido"] else "")
+                                 + (", da tendência" if escolhido["tendencia"] else "")
                                  + (", com o mínimo do cupom" if escolhido["cupom"] else "")
                                  + (", já vendeu pelos vídeos" if escolhido["campeao"] else ""),
                                  f"o {escolhido['posicao']}º de {len(candidatos)}; {len(abaixo)} abaixo do mínimo; "
@@ -4507,13 +4534,15 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  + (f"; época: {da_epoca} de {len(melhores)}" if epoca else "")
                                  + (f"; da festa que passou: {passados} de {len(melhores)}" if passados else "")
                                  + (f"; mais vendidos: {da_lista} de {len(melhores)}" if da_lista else "")
+                                 + (f"; tendência: {em_alta} de {len(melhores)}" if em_alta else "")
                                  + (f"; mínimo do cupom: {do_cupom} de {len(melhores)}" if do_cupom else "")
                                  + (f"; com lugar nos destaques: {com_lugar} de {contados} contado(s)" if contados else "")
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
                                  ok=True)
     return dict(escolhido["video"], **{campo: escolhido.get(campo)
                                        for campo in ("valor", "vendas", "nota", "posicao", "epoca",
-                                                     "mais_vendido", "cupom", "campeao", "do_dia", "destaques")}), ""
+                                                     "mais_vendido", "tendencia", "cupom", "campeao", "do_dia",
+                                                     "destaques")}), ""
 
 
 # O Preparar 1 Agora ⚡ que cai num vídeo com problema próprio (em análise na Shopee, a foto do
@@ -4914,7 +4943,8 @@ def pela_epoca(bons, agora=None):
     marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "")
                 for bom in marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(bons, agora), agora), agora)]
     return sorted(marcados, key=lambda bom: (-bom["valor"] * bonus_da_escolha(bom["epoca"], bom["mais_vendido"],
-                                                                              bom["cupom"], bom["campeao"])
+                                                                              bom["cupom"], bom["campeao"],
+                                                                              bom["tendencia"])
                                              * (PESO_DEPOIS_DA_FESTA if bom["item"] in passados else 1),
                                              -bom["vendas"])), epoca
 
@@ -5011,6 +5041,8 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                + (f"; época: {sum(1 for bom in bons if bom['epoca'])} de {len(bons)}" if epoca else "")
                + (f"; mais vendidos: {sum(1 for bom in bons if bom['mais_vendido'])} de {len(bons)}"
                   if any(bom["mais_vendido"] for bom in bons) else "")
+               + (f"; tendência: {sum(1 for bom in bons if bom['tendencia'])} de {len(bons)}"
+                  if any(bom["tendencia"] for bom in bons) else "")
                + (f"; mínimo do cupom: {sum(1 for bom in bons if bom['cupom'])} de {len(bons)}"
                   if any(bom["cupom"] for bom in bons) else "")
                + (f"; {sum(1 for bom in bons if bom['item'] in de_volta)} de volta depois de 7 dias"
@@ -5051,6 +5083,7 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
             _anotar_a_escolha(amostra, "produto escolhido", f"{peneira}; o {posicao}º; do {bom['nivel']}º nível; "
                               + ("da época; " if bom["epoca"] else "")
                               + ("dos mais vendidos; " if bom["mais_vendido"] else "")
+                              + ("da tendência; " if bom["tendencia"] else "")
                               + ("com o mínimo do cupom; " if bom["cupom"] else "")
                               + ("já vendeu pelos vídeos; " if bom["campeao"] else "")
                               + ("de volta; " if bom["item"] in de_volta else "") + f"estilo {pedido['estilo']}"
@@ -5061,7 +5094,7 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
             return (dict(pedido, id=f"ia:{agora_br(agora).strftime('%Y-%m-%d')}", item=bom["item"],
                          valor=bom["valor"], posicao=posicao, origem=origem, nivel=bom["nivel"],
                          filtros=filtros, epoca=bom["epoca"], mais_vendido=bom["mais_vendido"],
-                         cupom=bom["cupom"], campeao=bom["campeao"]), origem, True)
+                         tendencia=bom["tendencia"], cupom=bom["cupom"], campeao=bom["campeao"]), origem, True)
         if serve is False:
             recusadas += 1
             flow.lembrar_foto_recusada(bom["item"])
@@ -5275,7 +5308,7 @@ def de_onde_veio_o_produto_do_video_de_ia(atual):
         return ""
     valor = assistente._reais(atual.get("valor") or 0)
     epoca = frase_do_bonus(atual.get("epoca"), atual.get("mais_vendido"), "P311 1", atual.get("cupom"),
-                           atual.get("campeao"))
+                           atual.get("campeao"), atual.get("tendencia"))
     if atual.get("nivel") == 2 and atual.get("filtros"):
         return (f"Escolha: o que paga mais por venda ({valor}) entre {atual['origem']} que "
                 f"{texto_dos_filtros(atual['filtros'])}, {SEM_POST_NEM_VIDEO_DE_IA}.{epoca}\n")
@@ -5482,7 +5515,7 @@ SEM_NARRACAO_PARA_O_CLAUDE = "nenhuma"
 ESPERA_SEM_VIDEO_PARA_O_CLAUDE = timedelta(minutes=30)
 # Os campos do vídeo da fonte que o separado guarda no banco: só o que o preparar_rascunho usa.
 CAMPOS_DO_SEPARADO = ("id", "arquivo", "link", "nome", "de_video", "valor", "vendas", "nota", "posicao", "epoca",
-                      "mais_vendido", "cupom", "campeao", "do_dia", "destaques", "assinatura", "item_do_link")
+                      "mais_vendido", "tendencia", "cupom", "campeao", "do_dia", "destaques", "assinatura", "item_do_link")
 
 
 def ident_da_fonte(id_video):
@@ -10726,6 +10759,15 @@ PERIODO_DA_LISTA = "Semanal"
 CANAL_DA_LISTA = "Shopee Vídeo"
 MOTIVO_SEM_OS_MAIS_VENDIDOS = "a página dos mais vendidos não apareceu na tela"
 MOTIVO_FILTRO_DOS_MAIS_VENDIDOS = "o filtro dos mais vendidos não ficou como o robô pediu"
+# Na mesma passagem, a aba Tendência da mesma página, com os mesmos filtros: os produtos cuja venda mais cresceu na
+# semana pela Shopee Vídeo, os TENDENCIA_NA_LISTA primeiros (a aula 24 do curso 26: o que cresce ainda tem poucos vídeos).
+# A que para não perde a lista dos mais vendidos, já guardada. Decisão do Claude (25/12/2026, P449 1):
+# DECISOES.md, Shopee Vídeo.
+ABA_DA_TENDENCIA = "Tendência"
+PROCESSO_DA_TENDENCIA = "mais vendidos: leitura da tendência"
+TENDENCIA_NA_LISTA = 50
+# A aba pode abrir rolada como a outra ficou: o robô sobe até ver o 1º produto, no máximo estas vezes.
+SUBIDAS_ATE_O_PRIMEIRO = 8
 
 
 def mais_vendidos_pendente(agora=None):
@@ -10807,11 +10849,12 @@ def _esperar_a_lista_nova(d, antes):
         pausa(3)
 
 
-def rolar_os_mais_vendidos(d):
+def rolar_os_mais_vendidos(d, quantos=None):
     """
-    Os produtos da lista ({posição: {nome, vendidos, preco, nota}}), rolando até MAIS_VENDIDOS_NA_LISTA ou o fim (a
-    tela que não traz produto novo SEM_NOVOS_NOS_MAIS_VENDIDOS vezes seguidas), até ROLADAS_NOS_MAIS_VENDIDOS roladas.
+    Os produtos da lista ({posição: {nome, vendidos, preco, nota}}), rolando até quantos (MAIS_VENDIDOS_NA_LISTA) ou o fim
+    (a tela que não traz produto novo SEM_NOVOS_NOS_MAIS_VENDIDOS vezes seguidas), até ROLADAS_NOS_MAIS_VENDIDOS roladas.
     """
+    quantos = quantos or MAIS_VENDIDOS_NA_LISTA
     itens, sem_novos = {}, 0
     for _ in range(ROLADAS_NOS_MAIS_VENDIDOS + 1):
         lista = ps.elementos(tela(d))
@@ -10819,7 +10862,7 @@ def rolar_os_mais_vendidos(d):
             raise Parada(MOTIVO_SEM_OS_MAIS_VENDIDOS)
         novos = {posicao: item for posicao, item in ps.itens_dos_mais_vendidos(lista).items() if posicao not in itens}
         itens.update(novos)
-        if len([p for p in itens if p <= MAIS_VENDIDOS_NA_LISTA]) >= MAIS_VENDIDOS_NA_LISTA:
+        if len([p for p in itens if p <= quantos]) >= quantos:
             break
         sem_novos = 0 if novos else sem_novos + 1
         if sem_novos > SEM_NOVOS_NOS_MAIS_VENDIDOS:
@@ -10828,34 +10871,74 @@ def rolar_os_mais_vendidos(d):
         if itens:
             ps.rolar(d)
         pausa(2 if novos else 4)
-    return {posicao: item for posicao, item in itens.items() if posicao <= MAIS_VENDIDOS_NA_LISTA}
+    return {posicao: item for posicao, item in itens.items() if posicao <= quantos}
+
+
+def _ler_a_aba(d, quantos):
+    """Os produtos da aba aberta ([{posicao, nome, vendidos, preco, nota}]), com o canal e o período nos filtros."""
+    antes = ps.itens_dos_mais_vendidos(ps.elementos(tela(d)))
+    trocou = _por_o_filtro(d, ps.CANAIS_DOS_MAIS_VENDIDOS, CANAL_DA_LISTA)
+    if _por_o_filtro(d, ps.PERIODOS_DOS_MAIS_VENDIDOS, PERIODO_DA_LISTA) or trocou:
+        _esperar_a_lista_nova(d, antes)
+    return [dict(item, posicao=posicao) for posicao, item in sorted(rolar_os_mais_vendidos(d, quantos).items())]
+
+
+def ler_a_tendencia(d, agora=None):
+    """
+    A aba Tendência, com a página dos mais vendidos na tela: guarda os produtos ("tendencia" e "tendencia_em", na
+    CHAVE_DOS_MAIS_VENDIDOS) e devolve quantos leu. A que para fica no registro, e a de antes vale no prazo dela.
+    """
+    momento = agora_br(agora)
+    try:
+        xml = tela(d)
+        lista = ps.elementos(xml)
+        aba = ps.aba_dos_mais_vendidos(lista, ABA_DA_TENDENCIA)
+        if not aba:
+            raise Parada(MOTIVO_SEM_OS_MAIS_VENDIDOS)
+        antes = ps.itens_dos_mais_vendidos(lista)
+        _tocar_no_ponto(d, xml, aba, 3)
+        _esperar_a_lista_nova(d, antes)
+        for _ in range(SUBIDAS_ATE_O_PRIMEIRO):
+            na_tela = ps.itens_dos_mais_vendidos(ps.elementos(tela(d)))
+            if not na_tela or min(na_tela) == 1:
+                break
+            ps.rolar(d, para_cima=True)
+            pausa(1)
+        lidos = _ler_a_aba(d, TENDENCIA_NA_LISTA)
+    except Parada as e:
+        registro_processos.registrar(REGISTRO, PROCESSO_DA_TENDENCIA, "parou", str(e), ok=False, agora=momento)
+        return 0
+    if lidos:
+        db.atualizar_config(CHAVE_DOS_MAIS_VENDIDOS, lambda dados: dados.update(tendencia_em=_momento(momento), tendencia=lidos))
+    dos_mais = lista_dos_mais_vendidos(agora)
+    novos = [item for item in lidos if not na_lista_dos_mais_vendidos(item["nome"], item["preco"], dos_mais)]
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_TENDENCIA, "lida" if lidos else "sem produto na lista",
+                                 f"{len(lidos)} produto(s), {len(novos)} fora dos mais vendidos; {CANAL_DA_LISTA}, {PERIODO_DA_LISTA}",
+                                 ok=bool(lidos), agora=momento)
+    return len(lidos)
 
 
 def ler_os_mais_vendidos(d, agora=None, tentativa_do_dia=True):
     """
     A leitura do dia da lista dos mais vendidos da semana pela Shopee Vídeo (P324 1 e P325 1): abre a página, põe o
     canal e o período nos filtros, lê a lista, guarda os produtos (CHAVE_DOS_MAIS_VENDIDOS; a lista sem nenhum produto
-    não troca a de antes) e volta ao Eu. A tentativa conta como a do dia mesmo quando para: a lista de antes fica
-    valendo até o prazo dela (DIAS_DA_LISTA). A do passo do explorar (tentativa_do_dia=False) só conta quando lê a
-    lista. Devolve quantos produtos leu.
+    não troca a de antes), lê a aba Tendência (ler_a_tendencia) e volta ao Eu. A tentativa conta como a do dia mesmo
+    quando para: a lista de antes fica valendo até o prazo dela (DIAS_DA_LISTA). A do passo do explorar
+    (tentativa_do_dia=False) só conta quando lê a lista. Devolve quantos produtos leu.
     """
     momento = agora_br(agora)
     if tentativa_do_dia:
         db.atualizar_config(CHAVE_DOS_MAIS_VENDIDOS, lambda dados: dados.update(tentado_em=_momento(momento)))
     abrir_os_mais_vendidos(d)
-    antes = ps.itens_dos_mais_vendidos(ps.elementos(tela(d)))
-    trocou = _por_o_filtro(d, ps.CANAIS_DOS_MAIS_VENDIDOS, CANAL_DA_LISTA)
-    if _por_o_filtro(d, ps.PERIODOS_DOS_MAIS_VENDIDOS, PERIODO_DA_LISTA) or trocou:
-        _esperar_a_lista_nova(d, antes)
-    itens = rolar_os_mais_vendidos(d)
-    lidos = [dict(item, posicao=posicao) for posicao, item in sorted(itens.items())]
+    lidos = _ler_a_aba(d, MAIS_VENDIDOS_NA_LISTA)
     if lidos:
         db.atualizar_config(CHAVE_DOS_MAIS_VENDIDOS, lambda dados: dados.update(lido_em=_momento(momento),
                                                                                 itens=lidos))
-    primeiro = min(itens) if itens else 0
     registro_processos.registrar(REGISTRO, PROCESSO_DOS_MAIS_VENDIDOS, "lida" if lidos else "sem produto na lista",
-                                 f"{len(lidos)} produto(s); do {primeiro}º ao {max(itens) if itens else 0}º; "
-                                 f"{CANAL_DA_LISTA}, {PERIODO_DA_LISTA}", ok=bool(lidos), agora=momento)
+                                 f"{len(lidos)} produto(s); do {lidos[0]['posicao'] if lidos else 0}º ao "
+                                 f"{lidos[-1]['posicao'] if lidos else 0}º; {CANAL_DA_LISTA}, {PERIODO_DA_LISTA}",
+                                 ok=bool(lidos), agora=momento)
+    ler_a_tendencia(d, momento)
     voltar(d, "Eu")
     return len(lidos)
 

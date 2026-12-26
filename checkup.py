@@ -2253,8 +2253,9 @@ def _linha_da_tentativa(tentativa):
 # As leituras e a vez do robô que não viram tentativa (a vitrine, os mais vendidos, as campanhas...): a parada delas fica
 # só no registro, e a retomada não a via (a vitrine de 19/12/2026, às 08:08, só apareceu nos casos). Os nomes são os
 # do robo_shopee_video (o teste confere).
-PROCESSOS_FORA_DAS_TENTATIVAS = ("vitrine do afiliado", "mais vendidos: leitura da lista", "campanhas: leitura da lista",
-                                 "ofertas exclusivas: leitura das lojas", "cliques do site: leitura")
+PROCESSOS_FORA_DAS_TENTATIVAS = ("vitrine do afiliado", "mais vendidos: leitura da lista", "mais vendidos: leitura da tendência",
+                                 "campanhas: leitura da lista", "ofertas exclusivas: leitura das lojas",
+                                 "cliques do site: leitura")
 
 
 def paradas_fora_das_tentativas(horas, agora=None):

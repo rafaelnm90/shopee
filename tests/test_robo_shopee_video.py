@@ -13272,12 +13272,14 @@ def _pagina_dos_mais_vendidos(periodo="Mensal", canal="Todos canais", produtos=(
 class CelularDosMaisVendidos:
     """
     A página dos mais vendidos que responde aos toques: o rótulo de um filtro abre as opções dele, a opção o escolhe,
-    e cada arrasto desce a lista (a última tela fica no fim).
+    e cada arrasto desce a lista (a última tela fica no fim). tendencia: as telas da aba Tendência, que abre em Semanal e
+    Todos canais, na posição de rolagem "rolada"; sem elas, o toque na aba não faz nada.
     """
 
-    def __init__(self, telas, periodo="Mensal", canal="Todos canais"):
+    def __init__(self, telas, periodo="Mensal", canal="Todos canais", tendencia=(), rolada=0):
         self.telas, self.vez, self.toques = list(telas), 0, []
         self.periodo, self.canal, self.aberto = periodo, canal, None
+        self.tendencia, self.rolada = list(tendencia), rolada
 
     def dump_hierarchy(self):
         opcoes = {"periodo": OPCOES_DO_PERIODO, "canal": OPCOES_DO_CANAL}.get(self.aberto)
@@ -13286,7 +13288,10 @@ class CelularDosMaisVendidos:
 
     def click(self, x, y):
         self.toques.append((x, y))
-        if 648 <= y <= 685:
+        if 491 <= y <= 570 and x < 400 and self.tendencia:
+            self.telas, self.vez = self.tendencia, self.rolada
+            self.periodo, self.canal, self.aberto = "Semanal", "Todos canais", None
+        elif 648 <= y <= 685:
             self.aberto = "periodo" if x < 300 else "canal" if 600 <= x <= 900 else None
         elif self.aberto and y >= 777:
             opcoes = OPCOES_DO_PERIODO if self.aberto == "periodo" else OPCOES_DO_CANAL
@@ -13298,7 +13303,8 @@ class CelularDosMaisVendidos:
             self.aberto = None
 
     def swipe(self, *pontos):
-        self.vez += 1
+        # O arrasto do alto para baixo (rolar para cima) volta a lista.
+        self.vez = max(0, self.vez - 1) if len(pontos) > 3 and pontos[3] > pontos[1] else self.vez + 1
 
     def window_size(self):
         return 1080, 2400
@@ -13326,9 +13332,9 @@ def test_mais_vendidos_lidos_com_o_canal_e_a_semana_nos_filtros_so_lendo(monkeyp
     assert robo.mais_vendidos_pendente(agora)
     assert robo.ler_os_mais_vendidos(app, agora) == 4
     assert caminhos == ["aberta", "voltar até Eu"] and (app.canal, app.periodo) == ("Shopee Vídeo", "Semanal")
-    # Os toques: o rótulo do canal e a opção, o do período e a opção; nenhum na lista (o coração e o compartilhar
-    # ficam a partir de x = 870).
-    assert len(app.toques) == 4 and all(y < 700 or x < 300 for x, y in app.toques)
+    # Os toques: o rótulo do canal e a opção, o do período e a opção, e a aba Tendência; nenhum na lista (o coração e o
+    # compartilhar ficam a partir de x = 870).
+    assert len(app.toques) == 5 and all(y < 700 or x < 300 for x, y in app.toques)
     assert robo.db.ler_config(robo.CHAVE_DOS_MAIS_VENDIDOS)["itens"] == [
         {"nome": GARRAFA, "vendidos": 18700, "preco": 10.9, "nota": 4.8, "posicao": 1},
         {"nome": POTES, "vendidos": 14100, "preco": 25.15, "nota": 4.9, "posicao": 2},
@@ -13341,7 +13347,47 @@ def test_mais_vendidos_lidos_com_o_canal_e_a_semana_nos_filtros_so_lendo(monkeyp
     # Com os filtros já no canal e na semana, nada é tocado; a lista para nos 100 primeiros.
     monkeypatch.setattr(robo, "MAIS_VENDIDOS_NA_LISTA", 2)
     app = CelularDosMaisVendidos(_telas_dos_mais_vendidos(), periodo="Semanal", canal="Shopee Vídeo")
-    assert robo.ler_os_mais_vendidos(app, momento("2026-11-29 05:00")) == 2 and app.toques == [] and app.vez == 0
+    assert robo.ler_os_mais_vendidos(app, momento("2026-11-29 05:00")) == 2 and app.toques == [(270, 530)]
+
+
+def test_a_aba_tendencia_e_lida_na_mesma_passagem_com_os_mesmos_filtros(monkeypatch, avisos):
+    # Decisão do Claude (25/12/2026, P449 1), da aula 24 do curso 26: a mesma página tem os produtos cuja venda mais cresceu na
+    # semana. O que está nela e não entre os mais vendidos conta 50% a mais, sem somar.
+    monkeypatch.setattr(robo, "abrir_os_mais_vendidos", lambda d: None)
+    voltas = []
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: voltas.append(ate))
+    em_alta = [[(1, 754, LUMINARIA, "+ 5,9mil Itens Vendidos", "R$32,00", "4.6"),
+                (2, 1124, "Chaleira Elétrica Inox 1,8L Automática", "+ 3,3mil Itens Vendidos", "R$39,90", "4.8")],
+               [(3, 754, "Teclado Sem Fio Compacto Preto", "+ 2,3mil Itens Vendidos", "R$55,88", "4.7")]]
+    # A aba abre rolada, como a outra ficou: o robô sobe até o 1º antes de ler.
+    app = CelularDosMaisVendidos(_telas_dos_mais_vendidos(), tendencia=em_alta, rolada=1)
+    dia = momento("2026-12-25 22:00")
+    assert robo.ler_os_mais_vendidos(app, dia) == 4 and voltas == ["Eu"]
+    assert (app.canal, app.periodo) == ("Shopee Vídeo", "Semanal")
+    assert [(i["posicao"], i["nome"], i["vendidos"]) for i in robo.lista_da_tendencia(dia)] == [
+        (1, LUMINARIA, 5900), (2, "Chaleira Elétrica Inox 1,8L Automática", 3300), (3, "Teclado Sem Fio Compacto Preto", 2300)]
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?", robo.PROCESSO_DA_TENDENCIA) == (
+        "lida", "3 produto(s), 2 fora dos mais vendidos; Shopee Vídeo, Semanal", 1)
+    # Na escolha: a chaleira só está na Tendência; a luminária, nas duas, é dos mais vendidos; e não somam com nada.
+    marcados = robo.marcar_os_mais_vendidos([{"nome": "Chaleira Elétrica Inox 1,8L Automática", "preco": 39.9},
+                                             {"nome": LUMINARIA, "preco": 32.0}, {"nome": VESTIDO, "preco": 10.0}], dia)
+    assert [(p["mais_vendido"], p["tendencia"]) for p in marcados] == [(False, True), (True, False), (False, False)]
+    assert robo.bonus_da_escolha("", False, tendencia=True) == robo.bonus_da_escolha("Natal", False, campeao=True, tendencia=True) == 1.5
+    assert "Está entre os que mais cresceram na semana pela Shopee Vídeo: conta como se pagasse 50% a mais." in robo.de_onde_veio_o_video(
+        {"valor": 4.0, "vendas": 5000, "nota": 4.8, "tendencia": True}, "autorais")
+    # Vale 7 dias, como a outra.
+    assert robo.lista_da_tendencia(momento("2027-01-02 09:00")) == []
+
+
+def test_a_tendencia_que_para_nao_perde_os_mais_vendidos(monkeypatch):
+    monkeypatch.setattr(robo, "abrir_os_mais_vendidos", lambda d: None)
+    monkeypatch.setattr(robo, "voltar", lambda d, ate, vezes=15: None)
+    monkeypatch.setattr(robo.ps, "aba_dos_mais_vendidos", lambda lista, nome: None)
+    dia = momento("2026-12-25 22:00")
+    assert robo.ler_os_mais_vendidos(CelularDosMaisVendidos(_telas_dos_mais_vendidos()), dia) == 4
+    assert len(robo.lista_dos_mais_vendidos(dia)) == 4 and robo.lista_da_tendencia(dia) == []
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?", robo.PROCESSO_DA_TENDENCIA) == (
+        "parou", robo.MOTIVO_SEM_OS_MAIS_VENDIDOS, 0)
 
 
 class CelularQueDemoraALista(CelularDosMaisVendidos):
@@ -13429,7 +13475,7 @@ def test_passo_do_explorar_le_a_lista_sem_gastar_a_tentativa_do_dia_do_robo(monk
     assert robo.mais_vendidos_pendente() and robo.lista_dos_mais_vendidos() == []
     assert robo.ps.mais_vendidos_no_explorar(CelularDosMaisVendidos(_telas_dos_mais_vendidos())) == (
         True, "lista lida: 4 produto(s), do 1º ao 4º; com o preço: 4; com os vendidos: 4; com a nota: 4 "
-              "(Shopee Vídeo, Semanal)")
+              "(Shopee Vídeo, Semanal); tendência: 4 produto(s), 0 fora da outra lista")
     # Lida hoje pelo explorar, a rodada não lê de novo no dia.
     assert not robo.mais_vendidos_pendente() and len(robo.lista_dos_mais_vendidos()) == 4
 

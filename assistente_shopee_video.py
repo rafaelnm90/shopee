@@ -598,8 +598,8 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa")
         + (f"; com lugar nos destaques: {com_lugar} de {len(contados)} contado(s)" if contados else ""), ok=True)
     return [dict(opcao["video"], escolha=dict(
-        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "cupom", "campeao", "do_dia",
-                                               "destaques")},
+        {campo: opcao.get(campo) for campo in ("valor", "vendas", "nota", "epoca", "mais_vendido", "tendencia", "cupom", "campeao",
+                                               "do_dia", "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
         exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]),
@@ -653,7 +653,8 @@ def linha_da_escolha(escolha):
                     "Destaque") if destaques.lugar(escolha.get("destaques"), vendas) == destaques.COM_LUGAR
               else f"Escolhido entre os próximos {escolha['entre']} vídeos por pagar e vender mais")
     a_mais = [f"combina com a data que vem aí ({escolha['epoca']})" if escolha.get("epoca") else "",
-              "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else "",
+              "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else
+              "é um dos que mais cresceram na semana na Shopee Vídeo" if escolha.get("tendencia") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
               "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else "",
               "" if do_dia else f"já vendeu {escolha['ja_vendeu']} unidades pelos seus vídeos" if escolha.get("ja_vendeu")
