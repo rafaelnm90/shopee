@@ -79,9 +79,9 @@ def test_a_frase_vai_em_partes_com_a_mais_forte_no_fim():
 
 def test_a_cena_e_a_da_ia_ou_a_das_palavras_e_nunca_a_do_video_anterior(banco):
     assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Air fryer") == "luz"
-    # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o vestido, à cortina.
-    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Vestido longo") == "cortina"
-    assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": FRASE}, "Vestido longo") != "cortina"
+    # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o tênis, à cortina.
+    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Tênis feminino") == "cortina"
+    assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": FRASE}, "Tênis feminino") != "cortina"
     for nome, cena in (("Cortador de filme", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
                        ("Tênis feminino", "cortina"), ("Chaveiro", "")):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena, nome
@@ -270,6 +270,57 @@ def test_o_ziper_so_corre_no_que_fecha_com_ziper(banco):
     textos = {"gancho": FRASE, "cenas": ["ziper"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert cena_da_frase.escolher(textos, "Mochila Escolar") == "ziper"
     assert '\"ziper\"' in edicao_video.prompt_dos_textos("Mochila")
+
+
+def test_o_tecido_so_voa_na_roupa_leve(banco):
+    """A abertura do vestido que o Rafael aprovou (26/12/2026): serve ao que é de pano leve, e não ao que só tem a palavra parecida."""
+    for nome in ("Vestido Longo Soltinho", "Saia midi plissada", "Kit 3 Blusinhas Femininas", "Camisa de linho", "Kimono de praia",
+                 "Pijama infantil", "Lenço de seda", "Saída de praia tricô"):
+        assert cena_da_frase.de_tecido_leve(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "tecido", nome
+    for nome in ("Lenço umedecido", "Lenços de papel", "Calça jeans", "Casaco de inverno", "Tênis", "Luminária", "Mochila"):
+        assert not cena_da_frase.de_tecido_leve(nome, "Olha isso"), nome
+    # No lençol, ele voa quando a IA o escolhe; pelas palavras, vai a persiana do quarto.
+    assert cena_da_frase.de_tecido_leve("Jogo de Lençol Casal", "") and cena_da_frase.pelas_palavras("Jogo de Lençol Casal", "") == "persiana"
+    # A frase não põe pano no que não é roupa, e a escolha da IA também não.
+    assert not cena_da_frase.de_tecido_leve("Ferro de passar", "Meu vestido ficou novo")
+    assert "tecido" not in {cena_da_frase.escolher({"cenas": ["tecido"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    # No vestido, ela passa na frente das outras que a IA deu, e nunca em dois vídeos seguidos.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["cortina", "tecido"]}
+    assert [cena_da_frase.escolher(textos, "Vestido Longo") for _ in range(4)] == ["tecido", "cortina", "tecido", "cortina"]
+    assert '\"tecido\"' in edicao_video.prompt_dos_textos("Vestido")
+
+
+def test_o_tecido_claro_leva_a_frase_no_ouro_fundo_e_voa_com_ela(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_tecido
+    assert desenho_do_tecido.e_clara((245, 245, 245)) and desenho_do_tecido.e_clara([244, 167, 198])
+    assert not any(desenho_do_tecido.e_clara(cor) for cor in (None, [45, 45, 45], [230, 90, 150], [180, 184, 190]))
+    cena, revela = _desenho(tmp_path, "tecido", cor=[245, 245, 245])
+    lida = _no_tempo(cena, revela - 0.05)
+    faixa = lida[430:640, 60:660].astype(int)
+    letra = (faixa[..., 0] < 190) & (faixa[..., 0] - faixa[..., 2] > 60)
+    assert lida[700:1200].mean() > 190 and 0.02 < letra.mean() < 0.30
+    # Na roupa de cor, o pano é da cor dela, e a frase, a dourada de sempre.
+    de_cor = _no_tempo(_desenho(tmp_path, "tecido", cor=[30, 90, 210])[0], revela - 0.05)[700:1200].reshape(-1, 3).mean(0)
+    assert de_cor[2] > 1.8 * de_cor[0]
+    # O pano solta sem pulo, leva a frase e sai inteiro da tela.
+    antes, solto = _no_tempo(cena, revela - 0.02).astype(int), _no_tempo(cena, revela + 0.02).astype(int)
+    assert numpy.abs(solto - antes).mean() < 6
+    voo = cena_da_frase.REVELACAO["tecido"]
+    tapado = [numpy.abs(_no_tempo(cena, revela + parte * voo).astype(int) - _no_tempo(cena, revela + voo).astype(int)).mean()
+              for parte in (0.2, 0.55, 0.8, 0.98)]
+    assert tapado == sorted(tapado, reverse=True) and tapado[-1] < 2 < tapado[1]
+
+
+def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
+    pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_tecido as tecido
+    instantes = tecido.NA_BRISA * tecido.SOLTA + tecido.NO_VOO * tecido.VOO
+    assert tecido.malha().shape[1:] == (tecido.LINHAS, tecido.COLUNAS, 3) and abs(len(tecido.malha()) - instantes) <= 3
+    assert os.path.getsize(tecido.ARQUIVO) < 800_000 and cena_da_frase.FICA_NO_MAXIMO <= tecido.SOLTA
 
 
 def test_o_ziper_corre_e_as_duas_partes_do_tecido_saem_da_tela(tmp_path):

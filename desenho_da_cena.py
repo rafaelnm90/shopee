@@ -7,8 +7,9 @@ jeitos, que se revela quando ela acaba: a luz que acende, a cortina na cor do pr
 nítida, o holofote que acha o produto e se abre, a lâmina de luz que corta a tela, e a frase junto, em duas, a caixa de
 presente com o lacre dourado, que se parte, e as abas se abrem, ou, nos livros e cadernos, a capa dura que vira com as folhas
 atrás dela, e, nas mochilas, bolsas e estojos, o tecido na cor do produto com o zíper dourado que corre e abre a tela; no que é da
-casa, a persiana que vira as lâminas e sobe; e, na cozinha, no banheiro e na limpeza, os azulejos que viram um a um. O último quadro é o
-1º do vídeo, para um emendar no outro.
+casa, a persiana que vira as lâminas e sobe; na cozinha, no banheiro e na limpeza, os azulejos que viram um a um; e, na roupa leve, o
+pano dela ao vento, com a frase bordada, que a rajada leva (desenho_do_tecido.py). O último quadro é o 1º do vídeo, para um emendar no
+outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -30,6 +31,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import desenho_do_tecido
 import desenho_dos_estilos as base
 import videos
 
@@ -37,14 +39,14 @@ LARGURA, ALTURA, QUADROS, E = base.LARGURA, base.ALTURA, base.QUADROS, base.E
 MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
-ZIPER, PERSIANA, AZULEJO = "ziper", "persiana", "azulejo"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO)
+ZIPER, PERSIANA, AZULEJO, TECIDO = "ziper", "persiana", "azulejo", "tecido"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
-             PERSIANA: 1.05, AZULEJO: 1.05}
+             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
-                PERSIANA: 1.05, AZULEJO: 1.05}
+                PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05}
 
 # --- A frase ---
 
@@ -62,6 +64,10 @@ LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
 LETRA_DE_CIMA = 21
 OURO = ((0.0, (255, 217, 140)), (0.34, (255, 227, 166)), (0.5, (255, 253, 246)), (0.66, (255, 227, 166)), (1.0, (255, 217, 140)))
+OURO_FUNDO = ((0.0, (117, 71, 10)), (0.34, (158, 100, 18)), (0.5, (246, 220, 152)), (0.66, (158, 100, 18)), (1.0, (117, 71, 10)))
+# As cores da frase: a de sempre, com a sombra preta, e a bordada no tecido claro, com um halo da cor do linho no lugar da sombra.
+DE_SEMPRE = {"letra": (255, 255, 255), "fio": (246, 214, 146), "ouro": OURO, "sombra": (0, 0, 0)}
+NO_CLARO = {"letra": (120, 74, 13), "fio": (154, 101, 22), "ouro": OURO_FUNDO, "sombra": (255, 252, 243)}
 # Quando cada parte entra, e em quanto tempo.
 ENTRADAS = {"cima": (0.04, 0.34), "fio": (0.12, 0.40), "meio": (0.20, 0.40), "forte": (0.40, 0.42)}
 BRILHO = 0.62                           # s que o brilho leva para atravessar a parte forte
@@ -101,8 +107,8 @@ def _mascara(texto, letra, espaco=0.0):
     return imagem, folga + sobe, largura
 
 
-def _com_as_sombras(mascara, cor, sombras):
-    """RGBA (uint8) da máscara na cor (um RGB), com as sombras pretas [(raio, desce, força)] embaixo (as medidas, da tela menor)."""
+def _com_as_sombras(mascara, cor, sombras, da_sombra=(0, 0, 0)):
+    """RGBA (uint8) da máscara na cor (um RGB), com as sombras [(raio, desce, força)] embaixo (as medidas, da tela menor)."""
     dentro = np.asarray(mascara, np.float32)[..., None] / 255
     escuro = np.zeros_like(dentro)
     for raio, desce, forca in sombras:
@@ -111,25 +117,28 @@ def _com_as_sombras(mascara, cor, sombras):
         escuro = 1 - (1 - escuro) * (1 - np.clip(sombra * forca, 0, 1))
     opaco = dentro + escuro * (1 - dentro)
     rgb = np.broadcast_to(np.asarray(cor, np.float32), dentro.shape[:2] + (3,)) * dentro / np.maximum(opaco, 1e-4)
+    if any(da_sombra):
+        rgb = rgb + np.asarray(da_sombra, np.float32) * (escuro * (1 - dentro) / np.maximum(opaco, 1e-4))
     return np.dstack([np.clip(rgb, 0, 255), opaco * 255]).astype(np.uint8)
 
 
-def _ouro(largura, altura, p):
+def _ouro(largura, altura, p, ouro=OURO):
     """O dourado da parte forte, com o brilho claro a caminho: p vai de 0 (antes) a 1 (já passou)."""
     yy, xx = np.mgrid[0:altura, 0:largura].astype(np.float32)
     onde = ((xx + yy * 0.176) / max(1, largura) + 2 * (1 - p)) / 3      # o degradê tem 3 vezes a largura do texto
-    pontos = [a for a, _cor in OURO]
-    return np.dstack([np.interp(onde, pontos, [cor[k] for _a, cor in OURO]) for k in range(3)]).astype(np.float32)
+    pontos = [a for a, _cor in ouro]
+    return np.dstack([np.interp(onde, pontos, [cor[k] for _a, cor in ouro]) for k in range(3)]).astype(np.float32)
 
 
 class Frase:
     """
     As partes da frase, já desenhadas no tamanho do vídeo, com o lugar de cada uma; no_quadro as põe no quadro, no tempo t. As
-    contas do lugar são na tela menor, e de e ate (a faixa que ela ocupa) também.
+    contas do lugar são na tela menor, e de e ate (a faixa que ela ocupa) também. tinta: as cores dela (DE_SEMPRE ou NO_CLARO).
     """
 
-    def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE):
-        self.revela = revela
+    def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE, tinta=None):
+        self.revela, self.tinta = revela, tinta or DE_SEMPRE
+        letra_dela, sombra = self.tinta["letra"], self.tinta["sombra"]
         linhas = [linha for linha in frase.get("linhas") or () if linha]
         forte = frase["forte"]
         tamanho = _que_cabe(forte, SERIFA, 700, LETRA_DA_FORTE, MENOR_DA_FORTE, larga)
@@ -144,19 +153,19 @@ class Frase:
         if frase.get("cima"):
             letra = _fonte(MIUDA, videos.px(LETRA_DE_CIMA))
             mascara, linha_de_base, _largura = _mascara(frase["cima"].upper(), letra, E * LETRA_DE_CIMA * 0.30)
-            self._por("cima", _com_as_sombras(mascara, (255, 255, 255), suaves), E * (y + LETRA_DE_CIMA) - linha_de_base)
+            self._por("cima", _com_as_sombras(mascara, letra_dela, suaves, sombra), E * (y + LETRA_DE_CIMA) - linha_de_base)
         y += altura_de_cima
         self.y_do_fio = E * y
         y += 12
         for n, linha in enumerate(linhas):
             mascara, linha_de_base, _largura = _mascara(linha, _fonte(SERIFA, videos.px(do_meio), 500))
             y += do_meio * 1.12
-            self._por("meio", _com_as_sombras(mascara, (255, 255, 255), ((2.4, 2, 0.6), (13, 3, 0.7))),
+            self._por("meio", _com_as_sombras(mascara, letra_dela, ((2.4, 2, 0.6), (13, 3, 0.7)), sombra),
                       E * (y - do_meio * 0.26) - linha_de_base, atraso=0.08 * n)
         mascara, linha_de_base, _largura = _mascara(forte, _fonte(SERIFA, videos.px(tamanho), 700))
         self.mascara_forte = mascara
         self.y_da_forte = E * (y + tamanho * 1.02 - tamanho * 0.12) - linha_de_base
-        self.sombra_da_forte = _com_as_sombras(mascara, (0, 0, 0), ((1.8, 2, 0.75), (11, 3, 0.75)))
+        self.sombra_da_forte = _com_as_sombras(mascara, sombra, ((1.8, 2, 0.75), (11, 3, 0.75)), sombra)
 
     def _por(self, nome, imagem, y, atraso=0.0):
         self.partes.append((nome, imagem, (LARGURA - imagem.shape[1]) / 2, y, atraso))
@@ -193,12 +202,12 @@ class Frase:
             y = int(round(self.y_do_fio + sobe))
             for passo in range(videos.px(2)):
                 linha = quadro[y + passo].astype(np.float32)
-                quadro[y + passo] = (linha * (1 - alfa[:, None]) + np.array([246, 214, 146], np.float32) * alfa[:, None]).astype(np.uint8)
+                quadro[y + passo] = (linha * (1 - alfa[:, None]) + np.array(self.tinta["fio"], np.float32) * alfa[:, None]).astype(np.uint8)
         p = self._entrada("forte", t)
         if p > 0:
             largura, altura = self.mascara_forte.size
             brilho = base.suave((t - (self.revela - BRILHO * 0.72)) / BRILHO)
-            cor = _ouro(largura, altura, brilho)
+            cor = _ouro(largura, altura, brilho, self.tinta["ouro"])
             x, y = (LARGURA - largura) / 2, self.y_da_forte + 23 * E * (1 - p) + sobe
             base.colar(quadro, self.sombra_da_forte, x, y, alfa=p * some)
             base.colar(quadro, np.dstack([cor, np.asarray(self.mascara_forte, np.float32)]).astype(np.uint8), x, y, alfa=p * some)
@@ -1001,10 +1010,17 @@ class Cena:
         tampas = {CAIXA: _a_tampa, LIVRO: _capa_dura, ZIPER: _os_panos, PERSIANA: _a_persiana, AZULEJO: _os_azulejos}
         self.tampa = tampas[self.cena](plano.get("cor")) if self.cena in tampas else None
         self.fechado = _o_tecido([cobre for _cor, cobre in self.tampa], 0.0) if self.cena == ZIPER else None
+        self.pano = tinta = None
+        if self.cena == TECIDO:
+            # Na roupa clara, o pano claro e a frase no ouro fundo; na de cor, o pano na cor dela e a frase de sempre.
+            claro = desenho_do_tecido.e_clara(plano.get("cor"))
+            self.pano, tinta = desenho_do_tecido.Tecido(self.revela, claro), NO_CLARO if claro else None
+            tom = desenho_do_tecido.tom_claro(plano["cor"]) if claro else _tom_do_tecido(plano.get("cor"))
+            self.tampa = np.full((ALTURA, LARGURA, 3), np.round(tom), np.uint8)
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
         # selo dourado; no tecido, o do zíper.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER}.get(self.cena, MEIO_DA_FRASE)
-        self.frase = Frase(plano["frase"], self.revela, meio, LARGURA_NO_LIVRO if self.cena == LIVRO else LARGURA_DA_FRASE)
+        self.frase = Frase(plano["frase"], self.revela, meio, LARGURA_NO_LIVRO if self.cena == LIVRO else LARGURA_DA_FRASE, tinta)
 
     def _atras_da_frase(self, t):
         """Por linha da tela menor, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
@@ -1051,12 +1067,17 @@ class Cena:
             tampa = self.tampa.copy()
             self.frase.no_quadro(tampa, t, fica=self.cena == AZULEJO)
             pronta = (_com_a_persiana if self.cena == PERSIANA else _com_os_azulejos)(imagem, tampa, p)
+        elif self.cena == TECIDO:
+            # A frase vai bordada no pano, balança com ele e vai embora na rajada.
+            estampa = self.tampa.copy()
+            self.frase.no_quadro(estampa, t, fica=True)
+            pronta = self.pano.na_brisa(estampa, t) if p <= 0 else self.pano.no_voo(imagem, estampa, t)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
-        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO):
+        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO):
             self.frase.no_quadro(quadro, t)
         return quadro
 
