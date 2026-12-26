@@ -540,7 +540,7 @@ SEM_META = {
     ("shopee_video", "nome do produto no vídeo"), ("shopee_video", "cupom do produto"),
     ("shopee_video", "cupom do vídeo: "), ("shopee_video", "mais vendidos: "), ("shopee_video", "campanhas: "),
     ("shopee_video", "ofertas exclusivas: "), ("shopee_video", "cliques do site: "),
-    ("shopee_video", "vitrine do afiliado"), ("shopee_video", "vídeos em destaque"),
+    ("shopee_video", "vitrine do afiliado"), ("shopee_video", "vídeos em destaque"), ("shopee_video", "total de vídeos do Perfil"),
     ("shopee_video", "assistente: envio"), ("shopee_video", "assistente: links a mais"),
     ("shopee_video", "assistente: escolha do vídeo"), ("shopee_video", "assistente: horários do dia"),
     ("shopee_video", "comentário: revisão do português"),
@@ -1379,6 +1379,67 @@ def _linha_da_saude_no_curso(saude):
     return "Saúde do Vídeo do dia no curso (P348 2): ainda não lida hoje"
 
 
+# O total de vídeos do Perfil que o robô anota todo dia (a mesma chave do vitrine_shopee_video.CHAVE_DO_TOTAL; o
+# tests/test_checkup.py confere). O Rafael mostrou onde o app o diz em 25/12/2026, às 22h29: DECISOES.md, Shopee Vídeo.
+CHAVE_DO_TOTAL_SV = "shopee_video_total_de_videos"
+
+
+def total_de_videos_do_perfil():
+    """
+    O total de vídeos do Perfil que o app escreve na página da Vitrine do Afiliado, na última leitura e na do dia lido antes
+    dela: {"dia", "videos", "antes", "dia_antes", "postados" (os que o robô postou e os que o Rafael postou entre as duas),
+    "apagados" (pelo robô, no mesmo tempo), "caiu" (menos vídeos do que antes, fora os que o robô apagou)}; None sem leitura.
+    """
+    totais = (db.ler_config(CHAVE_DO_TOTAL_SV, {}) or {}).get("dias") or {}
+    if not totais:
+        return None
+    dia = max(totais)
+    antes = max((outro for outro in totais if outro < dia), default=None)
+    dados = {"dia": dia, "videos": totais[dia]["videos"], "antes": None, "dia_antes": antes, "postados": 0, "apagados": 0,
+             "caiu": False}
+    if not antes:
+        return dados
+    de, ate = totais[antes]["em"], totais[dia]["em"]
+
+    def contar(tabela, coluna):
+        try:
+            with db.conexao() as con:
+                return con.execute(f"SELECT COUNT(*) FROM {tabela} WHERE {coluna} > ? AND {coluna} <= ?", (de, ate)).fetchone()[0]
+        except sqlite3.OperationalError:
+            return 0        # a tabela ainda não existe
+    import assistente_shopee_video
+    dados.update(antes=totais[antes]["videos"], apagados=contar("shopee_video_punicoes", "apagado_em"),
+                 postados=contar("shopee_video_rascunhos", "postado_em")
+                 + contar("shopee_video_enviados", assistente_shopee_video.QUANDO_FOI_AO_AR))
+    dados["caiu"] = dados["videos"] < dados["antes"] - dados["apagados"]
+    return dados
+
+
+def _dia_curto(dia):
+    """"2026-12-25" → "25/12"."""
+    return f"{dia[8:10]}/{dia[5:7]}"
+
+
+def _linha_do_total(total):
+    """O total de vídeos do Perfil numa linha do checkup; "" sem leitura."""
+    if not total:
+        return ""
+    linha = f"   total pelo app, na Vitrine do Afiliado: {total['videos']} em {_dia_curto(total['dia'])}"
+    if total["antes"] is None:
+        return linha
+    return linha + (f"; {total['antes']} em {_dia_curto(total['dia_antes'])} ({total['videos'] - total['antes']:+d}); postados que o "
+                    f"robô conhece nesse tempo: {total['postados']}; apagados por ele: {total['apagados']}")
+
+
+def pontos_do_total():
+    """O ponto de atenção do total de vídeos do Perfil que caiu sem o robô apagar tudo isso; [] sem a queda."""
+    total = total_de_videos_do_perfil()
+    if not total or not total["caiu"]:
+        return []
+    return [f"Vídeos no Perfil: o total caiu de {total['antes']} ({_dia_curto(total['dia_antes'])}) para {total['videos']} "
+            f"({_dia_curto(total['dia'])}), e o robô apagou {total['apagados']}: a Shopee tirou algum ou o Rafael apagou"]
+
+
 def _linhas_do_perfil(agora=None):
     """
     A leitura das visualizações do Perfil (P457 1) no checkup: quantos vídeos, os novos e os mandados ao Rafael achados na
@@ -1397,6 +1458,9 @@ def _linhas_do_perfil(agora=None):
                       f"{produtos['com']}; sem produto: {produtos['sem']}, {produtos['fixados_sem']} deles fixado(s); "
                       + (f"{produtos['videos']} vídeo(s) no Perfil" if produtos.get("fim")
                          else f"só os {produtos['videos']} mais novos: a leitura não chegou ao último"))
+    total = _linha_do_total(total_de_videos_do_perfil())
+    if total:
+        linhas.append(total)
     desde = (_agora(agora) - timedelta(days=DIAS_DAS_METADES)).strftime("%Y-%m-%d %H:%M:%S")
     for estilo, quantos, idades in visualizacoes_shopee_video.diferencas_por_estilo(
             assistente_shopee_video.vistos_por_estilo(desde)):
@@ -3398,7 +3462,7 @@ def main():
     pontos = sem_journal + pontos_de_atencao(erros, logs, filas, robo_sv, baixados, backup, agora, processos,
                                              rotinas_hoje, divulgacao, captura, repetidos, publico, interacoes,
                                              metas_do_dia(processos), sobre)
-    pontos += alarmes_das_metades(agora)
+    pontos += alarmes_das_metades(agora) + pontos_do_total()
     print("\n== Conta nova se a principal cair (P413)")
     linhas_da_conta, pontos_da_conta = pontos_da_conta_nova()
     print("\n".join(linhas_da_conta))

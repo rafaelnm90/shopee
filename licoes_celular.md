@@ -360,6 +360,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
    compartilhar); em cima de um texto, selecionou a página. Nada foi tocado no menu, e as 7 telas saíram iguais. **Regra:** em página de
    site, rolar é com o `rolar`, que é rápido; o `arrastar` fica para puxar uma barra ou um mapa, a partir de um ponto sem imagem, link
    nem texto. E a volta que tira várias fotos da mesma tela confere a 2ª antes de seguir.
+57. **O nome estava ao lado, e a leitura pegou o cupom (25/12, 22h40).** O robô lia o nome do produto dos vídeos fixados na barra
+   embaixo do vídeo; no app, a barra só tem o cupom e o "Ver Produtos (N)", e o nome fica no painel de cima, que não tem descrição, só
+   o id. O teste passava, porque a tela de mentira foi escrita como eu imaginava, e não copiada do app. **Regra:** leitura nova de uma
+   tela é escrita e testada com a árvore de verdade dela na mão (um caso), com o id, a descrição e a classe de cada nó; e o que ela
+   lê é conferido com algo que já se sabe (aqui, os nomes nas vendas), com a tela guardada quando não bate.
 
 ## O que deu certo e vale repetir
 

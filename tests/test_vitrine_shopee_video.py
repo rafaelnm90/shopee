@@ -324,7 +324,7 @@ class AppDaVitrine:
     """
 
     def __init__(self, produtos=(), categorias=(".. Pet Shop", ".. Livros"), depois="lista", novo_marcado=False,
-                 folha=True, confirmar_o_salvar=False, descer_depois_do_salvar=False):
+                 folha=True, confirmar_o_salvar=False, descer_depois_do_salvar=False, total="1261 Shopee Vídeo"):
         self.produtos = [dict(p, categorias=set(p.get("categorias") or ())) for p in produtos]
         self.categorias = list(categorias)
         self.estado, self.depois, self.novo_marcado, self.folha = "vitrine", depois, novo_marcado, folha
@@ -332,13 +332,13 @@ class AppDaVitrine:
         self.marcadas, self.toques, self.voltas, self.mudou = set(), [], 0, False
         self.confirmar_o_salvar = confirmar_o_salvar
         self.descer_depois_do_salvar, self.descida = descer_depois_do_salvar, False
-        self.rodinha = 0
+        self.rodinha, self.total = 0, total
 
     # O que o robô vê.
     def dump_hierarchy(self):
         estado, teclado = self.estado, TECLADO if self.teclado else ""
         if estado == "vitrine":
-            return _tela(_no("Vitrine do Afiliado", (276, 200, 600, 250)),
+            return _tela(_no("Vitrine do Afiliado", (276, 200, 600, 250)), _no(self.total, (294, 372, 547, 409)),
                          _no("Gerenciamento de Produtos", (294, 2290, 787, 2342)))
         if estado == "produtos":
             alto = "" if self.descida else _no("Adicionar Produto", (427, 450, 710, 492))
@@ -860,3 +860,68 @@ def test_o_sem_categoria_que_a_ia_nao_encaixa_para_depois_de_3_vezes_e_o_que_sai
         assert "101" not in vv.na_vitrine()
     assert vv.na_vitrine()["102"]["tentativas_da_categoria"] == vv.TENTATIVAS
     assert vv.sem_categoria() == []
+
+
+# --- O total de vídeos do Perfil, na mesma página ---
+
+@pytest.mark.parametrize("texto, total", [
+    ("1261 Shopee Vídeo", 1261), ("1.261 Shopee Vídeo", 1261), ("  7  Shopee Vídeos ", 7), ("Shopee Vídeo", None),
+    ("10mil Shopee Vídeo", None), ("1261 Shopee Vídeo grátis", None), ("1261", None)])
+def test_o_total_de_videos_do_perfil_sai_do_texto_embaixo_do_nome(texto, total):
+    # O Rafael mostrou onde o app diz o total (vídeo de 25/12/2026, às 22h29), e ele bateu com a grade contada um a um.
+    assert vv.total_de_videos(robo.ps.elementos(AppDaVitrine(total=texto).dump_hierarchy())) == total
+
+
+def _registro_do_total():
+    return consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ? ORDER BY id DESC", robo.PROCESSO_DO_TOTAL)
+
+
+def test_a_vez_da_vitrine_le_o_total_de_passagem_e_nao_volta_a_pagina_por_ele(vez, relogio):
+    relogio("15:00")
+    vez([LUMINARIA])
+    robo.atualizar_a_vitrine(AppDaVitrine())
+    (dia, total), = vv.totais_de_videos().items()
+    assert total["videos"] == 1261
+    # Já lido hoje: a rodada não abre a página de novo.
+    app = AppDaVitrine(total="9 Shopee Vídeo")
+    app.dump_hierarchy = lambda: pytest.fail("a página foi aberta de novo")
+    robo._anotar_o_total_junto(app)
+    assert vv.totais_de_videos()[dia]["videos"] == 1261
+
+
+def test_no_dia_sem_nada_para_a_vitrine_o_total_e_lido_assim_mesmo(vez, monkeypatch):
+    vez([])
+    agora = momento("2026-12-26 10:20")
+    robo.atualizar_a_vitrine(AppDaVitrine(), agora)
+    assert vv.totais_de_videos() == {}
+    # A página sem o número fica no registro, e nada é guardado; a que não abre não derruba a rodada.
+    robo._anotar_o_total_junto(AppDaVitrine(total=""), agora)
+    assert vv.totais_de_videos() == {} and _registro_do_total() == ("a página não disse o total", "")
+    robo._anotar_o_total_junto(AppDaVitrine(), agora)
+    assert vv.totais_de_videos()["2026-12-26"] == {"videos": 1261, "em": "2026-12-26 10:20:00"}
+
+    def nao_abre(d, caminho):
+        raise robo.Parada("depois de Conta, a tela não mostrou Vitrine do Afiliado")
+    monkeypatch.setattr(robo, "seguir", nao_abre)
+    robo._anotar_o_total_junto(AppDaVitrine(), momento("2026-12-27 10:20"))
+    assert _registro_do_total() == ("parou", "depois de Conta, a tela não mostrou Vitrine do Afiliado")
+
+
+def test_ficam_os_ultimos_60_dias_do_total():
+    for dia in range(1, 31):
+        for mes in (10, 11, 12):
+            vv.guardar_o_total(mes * 100 + dia, momento(f"2026-{mes}-{dia:02d} 09:00"))
+    dias = sorted(vv.totais_de_videos())
+    assert len(dias) == vv.DIAS_DO_TOTAL and (dias[0], dias[-1]) == ("2026-11-01", "2026-12-30")
+
+
+def test_o_passo_vitrine_total_do_explorar_so_le_o_total(vez, monkeypatch):
+    monkeypatch.setattr(robo, "atualizar_a_vitrine", lambda *a, **k: pytest.fail("a vez da vitrine não é desse passo"))
+    vez([])
+    assert robo.ps.vitrine_no_explorar(AppDaVitrine(), "total") == (True, "1261 vídeo(s) no Perfil")
+    assert robo.ps.vitrine_no_explorar(AppDaVitrine(total=""), "total") == (False, "a página da vitrine não disse o total")
+
+    def parada(d, caminho):
+        raise robo.Parada("a tela não abriu")
+    monkeypatch.setattr(robo, "seguir", parada)
+    assert robo.ps.vitrine_no_explorar(AppDaVitrine(), "total") == (False, "a tela não abriu")
