@@ -139,6 +139,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     A trava do celular, os rascunhos, os casos do robô, as cópias do Canal Afiliados, os vídeos que esperam a edição
     do Claude e os vídeos de todos os segundos das aulas na pasta do teste, nunca na casa de quem roda.
     """
+    import apelacoes_shopee_video
     import casos_robo
     import celular_robo
     import cursos_robo
@@ -160,6 +161,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     monkeypatch.setattr(robo_shopee_video, "PASTA_RASCUNHOS", str(tmp_path / "rascunhos"))
     monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path / "casos"))
     monkeypatch.setattr(pedidos_do_canal, "PASTA", str(tmp_path / "canal"))
+    monkeypatch.setattr(apelacoes_shopee_video, "PASTA_DOS_QUADROS", str(tmp_path / "quadros"))
     monkeypatch.setattr(pack_de_videos, "PASTA", str(tmp_path / "pack"))
     monkeypatch.setattr(videos_dos_campeoes, "PASTA", str(tmp_path / "campeoes"))
     monkeypatch.setattr(cursos_robo, "PASTA_DOS_SEGUNDOS", str(tmp_path / "segundos"))

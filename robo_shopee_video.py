@@ -85,6 +85,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from collections import namedtuple
@@ -3064,18 +3065,79 @@ def rascunho_do_post(titulo, postado_em):
     return None
 
 
-# O assistente só manda ao Rafael o vídeo em que a IA vê o produto da foto do anúncio (_o_produto_confere).
+# Só no vídeo em que a IA viu o produto da foto do anúncio antes de ele ir ao Rafael (assistente.para_voltar, "conferido").
 COMPARADO_COM_O_ANUNCIO = "antes do post, o vídeo foi comparado com a foto do anúncio: é o mesmo produto"
+# O vídeo punido como Produto Irrelevante comparado com a foto do anúncio (apelacoes.comparar).
+PROCESSO_DA_COMPARACAO = "punição: vídeo comparado com o anúncio"
+SO_IGUAIS, COM_DIFERENCA = "só o que é igual", "com o que não bate"
+
+
+def _quadros_do_mandado(mandado):
+    """Os quadros do vídeo que foi ao Rafael, pelo arquivo do Telegram; [] sem ele."""
+    if not mandado.get("arquivo_tg"):
+        return []
+    with tempfile.TemporaryDirectory() as pasta:
+        arquivo = os.path.join(pasta, "video.mp4")
+        return apelacoes.quadros_do_video(arquivo) if avisar_rafael.baixar(mandado["arquivo_tg"], arquivo) else []
+
+
+def _guardar_os_quadros(rascunho, agora=None):
+    """
+    Os quadros do vídeo que acabou de ir ao ar (o original, quando há) e a foto do produto dele, para o recurso de uma punição que venha:
+    os arquivos do rascunho saem do servidor depois do post.
+    """
+    edicao = rascunho.get("edicao") or {}
+    arquivo, foto = (next((caminho for caminho in caminhos if caminho and os.path.exists(caminho)), "") for caminhos in (
+        (edicao.get("original"), rascunho.get("arquivo")), (*(rascunho.get("capas") or [])[:1], edicao.get("foto"))))
+    try:
+        if arquivo:
+            apelacoes.guardar_os_quadros(rascunho["id"], arquivo, foto, agora)
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Os quadros do vídeo postado não foram guardados: {type(e).__name__}")
+
+
+def _quadros_e_foto(rascunho, mandado):
+    """(os quadros do vídeo punido, a foto do anúncio dele): [] sem o vídeo e None sem a foto."""
+    quadros, foto = apelacoes.quadros_guardados(rascunho["id"]) if rascunho else (_quadros_do_mandado(mandado), None)
+    return quadros, foto or (ps.foto_do_produto({"link": (rascunho or mandado).get("link")}) if quadros else None)
+
+
+def _comparar_com_o_anuncio(rascunho, mandado, nome):
+    """
+    O vídeo punido como Produto Irrelevante comparado com a foto do anúncio (apelacoes.comparar): o que é igual vai ao texto do recurso, e
+    o que não bate, só ao aviso do Rafael. {} sem os quadros, sem a foto ou sem a resposta da IA: o recurso sai como sempre.
+    """
+    comparacao, porque, comeco = {}, "sem os quadros do vídeo", time.monotonic()
+    ate_a_foto = 0
+    try:
+        quadros, foto = _quadros_e_foto(rascunho, mandado)
+        ate_a_foto = time.monotonic() - comeco
+        if quadros and foto:
+            comparacao = asyncio.run(apelacoes.comparar(quadros, foto, nome))
+        porque = "sem a resposta da IA" if quadros and foto else "sem a foto do anúncio" if quadros else porque
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] O vídeo punido não foi comparado com o anúncio: {type(e).__name__}")
+        porque = f"erro ({type(e).__name__})"
+    resultado = COM_DIFERENCA if comparacao.get("diferentes") else SO_IGUAIS if comparacao.get("iguais") else porque
+    registro_processos.registrar(REGISTRO, PROCESSO_DA_COMPARACAO, resultado, f"{ate_a_foto:.0f} s até ter os quadros e a foto, "
+                                 f"{time.monotonic() - comeco - ate_a_foto:.0f} s na IA", ok=bool(comparacao) or None)
+    return comparacao
+
+
+def _mandado_punido(titulo):
+    """Os textos do vídeo que o Rafael postou com os passos do assistente e que a punição mostra com este título; {} sem ele."""
+    return assistente.mandado_com_o_titulo(lambda mandado: bool(titulo and mandado) and (
+        mesma_legenda(titulo, mandado) or mesma_legenda(titulo, ps.como_o_android_le(mandado))))
 
 
 def _texto_da_apelacao(tipo, detalhe, rascunho):
     """
     O texto do recurso pela IA, com o que o robô sabe do vídeo: o do rascunho dele ou o do vídeo que o Rafael postou com os passos do
-    assistente. Devolve (texto, observação).
+    assistente. Na punição de produto, com o que é igual entre o vídeo e a foto do anúncio. Devolve (texto, observação).
     """
     if not detalhe["pode_apelar"]:
         return "", "A Shopee não mostra mais o Apelar aqui nesta punição: o prazo do recurso acabou."
-    produtos, conferencia, fonte = [], "", ""
+    produtos, conferencia, fonte, mandado = [], "", "", {}
     if rascunho:
         produtos = rascunho["produtos"] or []
         fonte = rascunho.get("fonte") or ""
@@ -3084,14 +3146,57 @@ def _texto_da_apelacao(tipo, detalhe, rascunho):
         except (TypeError, ValueError):
             conferencia = ""
     else:
-        punido = detalhe["titulo"]
-        mandado = assistente.mandado_com_o_titulo(
-            lambda titulo: bool(punido and titulo) and (mesma_legenda(punido, titulo)
-                                                        or mesma_legenda(punido, ps.como_o_android_le(titulo))))
+        mandado = _mandado_punido(detalhe["titulo"])
         produtos = [produto["nome"] for produto in mandado.get("produtos") or [] if produto.get("nome")]
-        conferencia = COMPARADO_COM_O_ANUNCIO if produtos else ""
-    return asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia,
-                                             fonte))
+        conferencia = COMPARADO_COM_O_ANUNCIO if produtos and mandado.get("conferido") else ""
+    comparacao = _comparar_com_o_anuncio(rascunho, mandado, produtos[0]) if produtos and apelacoes.de_produto(tipo) else {}
+    if comparacao.get("diferentes") or comparacao and not comparacao["iguais"]:
+        # A comparação de agora vê o que a de antes do post não viu: o texto não diz mais que é o mesmo produto em tudo.
+        conferencia = ""
+    texto, observacao = asyncio.run(apelacoes.gerar_texto(tipo, detalhe["explicacao"], detalhe["titulo"], produtos, conferencia, fonte,
+                                                          comparacao=apelacoes.em_palavras(comparacao)))
+    if apelacoes.em_palavras(comparacao):
+        observacao = " ".join(filter(None, [observacao, "Comparei o vídeo com a foto do anúncio. "
+                                            + apelacoes.em_palavras(comparacao)]))
+    return texto, observacao
+
+
+# Quantas punições a amostra do recurso refaz, da mais nova para a mais velha.
+AMOSTRAS_DO_RECURSO = 2
+
+
+def amostra_do_recurso(maximo=AMOSTRAS_DO_RECURSO):
+    """
+    No servidor, à mão (video_ia.yml, recurso-amostra): o texto do recurso das últimas punições de produto com o vídeo à mão, escrito de
+    novo com o código de agora, num caso do Claude com os quadros do vídeo, a foto do anúncio e o que a IA comparou. Nada vai à Shopee nem
+    ao Rafael, e o log só tem números.
+    """
+    pasta = casos_robo.guardar(None, "recurso", "amostra", "o texto do recurso, para o Claude ver")
+    feitas = []
+    tempos = [0.0, 0.0]
+    for p in apelacoes.todas() if pasta else ():
+        if len(feitas) >= maximo:
+            break
+        comeco = time.monotonic()
+        rascunho = pegar(p["rascunho"]) if p["rascunho"] else None
+        quadros, foto = _quadros_e_foto(rascunho, {} if rascunho else _mandado_punido(p["titulo"])) if apelacoes.de_produto(p["tipo"]) \
+            else ([], None)
+        if not quadros or not foto:
+            continue
+        com_os_dois = time.monotonic()
+        texto, observacao = _texto_da_apelacao(p["tipo"], {"titulo": p["titulo"], "explicacao": "", "pode_apelar": True}, rascunho)
+        tempos = [tempos[0] + com_os_dois - comeco, tempos[1] + time.monotonic() - com_os_dois]
+        feitas.append({"titulo": p["titulo"], "enviado_antes": p["texto"], "texto": texto, "observacao": observacao})
+        for n, imagem in enumerate([foto, *quadros]):
+            with open(os.path.join(pasta, f"recurso_{len(feitas)}_{f'quadro_{n}' if n else 'anuncio'}.jpg"), "wb") as saida:
+                saida.write(imagem)
+    if pasta:
+        with open(os.path.join(pasta, "recurso.json"), "w", encoding="utf-8") as saida:
+            json.dump(feitas, saida, ensure_ascii=False, indent=1)
+    print(f"Recurso: {len(feitas)} texto(s) de novo, com {', '.join(str(len(feita['texto'])) for feita in feitas) or '0'} caracteres; "
+          f"{sum('Não bate' in feita['observacao'] for feita in feitas)} com algo que não bate; {tempos[0]:.0f} s até ter os quadros e a "
+          f"foto, {tempos[1]:.0f} s até o texto (com os quadros e a foto de novo)")
+    return 0 if feitas else 1
 
 
 # --- O recurso automático (pedido do Rafael, 30/11/2026, no vídeo dele das 20:57) ---
@@ -9892,6 +9997,7 @@ def publicar(d, rascunho, agora=None):
     pausa(15)
     atualizar(rascunho["id"], estado="postado", postado_em=_momento(agora),
               **(campos_que_ficam(no_post) if no_post is not rascunho else {}))
+    _guardar_os_quadros(no_post, agora)
     # O post anterior que ainda esperava o link deixa de ser o mais novo da grade: o robô não o
     # acharia mais sem confundir com este.
     for anterior in links_esperando(agora):
@@ -16726,6 +16832,9 @@ def print_do_rascunho(desde=None):
 
 def main(argumentos):
     logging.basicConfig(level=os.getenv("NIVEL_LOG", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    if argumentos[:1] == ["recurso-amostra"]:
+        logging.disable(logging.CRITICAL)
+        return amostra_do_recurso()
     if "--print-do-rascunho" in argumentos:
         resto = argumentos[argumentos.index("--print-do-rascunho") + 1:]
         print(print_do_rascunho(resto[0].replace("T", " ") if resto and resto[0].strip() else None))

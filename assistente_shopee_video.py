@@ -759,12 +759,17 @@ def anotar_o_reenvio(id_unico, capa, agora=None, edicao=None):
                         (edicao.get("estilo") or edicao_claude.TOM_NORMAL, edicao.get("narracao") or "", id_unico))
 
 
-def para_voltar(textos, produtos, link, nomes=None, narrado=False, mudo=False):
-    """Os textos do vídeo, como o nao_postados os lê da conversa (dos_passos): com eles, a mensagem dos passos é montada de novo."""
+def para_voltar(textos, produtos, link, nomes=None, narrado=False, mudo=False, conferido=False):
+    """
+    Os textos do vídeo, como o nao_postados os lê da conversa (dos_passos): com eles, a mensagem dos passos é montada de novo.
+    conferido: a IA viu no vídeo o produto da foto do anúncio (_o_produto_confere), para o recurso de uma punição só dizer isso quando é
+    verdade.
+    """
     return {"titulo": textos.get("titulo") or "", "comentario": textos.get("comentario") or "", "link": link or "",
             "nomes": [nome for nome in [(nomes or {}).get(produtos[0].get("nome"))] if nome] if produtos else [],
             "produtos": [{campo: produto.get(campo) for campo in ("nome", "preco", "comissao")} for produto in produtos],
-            "narrado": bool(narrado), "feito_por_ia": bool(textos.get("feito_por_ia")), "mudo": bool(mudo)}
+            "narrado": bool(narrado), "feito_por_ia": bool(textos.get("feito_por_ia")), "mudo": bool(mudo),
+            "conferido": bool(conferido)}
 
 
 def guardar_o_mandado(id_unico, enviado, passos=None):
@@ -783,14 +788,17 @@ def guardar_o_mandado(id_unico, enviado, passos=None):
 
 def mandado_com_o_titulo(e_o_titulo):
     """
-    Os textos (para_voltar) do vídeo mandado ao Rafael com o título que e_o_titulo reconhece, o mais novo; {} sem ele. O recurso da
-    punição de um vídeo que ele postou à mão diz qual produto foi junto (robo_shopee_video._texto_da_apelacao).
+    Os textos (para_voltar) do vídeo mandado ao Rafael com o título que e_o_titulo reconhece, o mais novo, com o arquivo do Telegram em
+    "arquivo_tg"; {} sem ele. O recurso da punição de um vídeo que ele postou à mão diz qual produto foi junto e compara os dois
+    (robo_shopee_video._texto_da_apelacao).
     """
     with db.conexao() as con:
         _criar_tabela(con)
-        linhas = con.execute("SELECT passos FROM shopee_video_enviados WHERE status = 'enviado' AND COALESCE(amigo, '') = '' "
-                             "AND COALESCE(passos, '') != '' ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC").fetchall()
-    return next((passos for passos in (json.loads(texto) for (texto,) in linhas) if e_o_titulo(passos.get("titulo") or "")), {})
+        linhas = con.execute("SELECT passos, arquivo_tg FROM shopee_video_enviados WHERE status = 'enviado' "
+                             "AND COALESCE(amigo, '') = '' AND COALESCE(passos, '') != '' "
+                             "ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC").fetchall()
+    mandados = (dict(json.loads(texto), arquivo_tg=arquivo or "") for texto, arquivo in linhas)
+    return next((mandado for mandado in mandados if e_o_titulo(mandado.get("titulo") or "")), {})
 
 
 def guardados_dos_mandados(ids):
@@ -2256,7 +2264,7 @@ async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=F
     """
     O vídeo que já foi ao Rafael e saiu da conversa (painel_nao_postados), editado de novo do original (bruto, o que veio do grupo)
     com a edição de hoje, sem mandar nada: o editado fica em destino. Devolve (a frase fixa do que aconteceu, os textos dele); no de
-    outro produto, os textos são só o que a IA viu ("a_ia_viu"). O que o Claude já comparou ("confere") não passa por ela, o que é
+    outro produto, os textos são só o que a IA viu ("a_ia_viu"). O que o Claude já comparou ("confere") passa pelo _desempate, o que é
     feito por IA ("feito_por_ia", dito por ela ou por ele) continua assim, e a frase do começo que ele escolheu ("frase") é a que vai.
     """
     feito, vistos = {}, []
@@ -2483,16 +2491,45 @@ def _nome_do_produto(video, produtos):
     return (produtos[0].get("nome") if produtos else "") or video.get("nome") or ""
 
 
+# A IA viu outro produto no vídeo, e o Claude disse ser o mesmo: os quadros comparados com a foto do anúncio, detalhe por detalhe
+# (apelacoes.comparar), decidem. O tênis de 26/12/2026 foi ao ar só pela palavra do Claude, com a língua e a etiqueta diferentes das do
+# anúncio, e virou Produto Irrelevante em 1 minuto. DECISOES.md, Shopee Vídeo.
+PROCESSO_DO_DESEMPATE = "conferência da IA: o que o Claude disse ser o mesmo"
+SEM_O_DESEMPATE = "os quadros não foram comparados com a foto do anúncio"
+
+
+async def _desempate(video, foto_do_produto):
+    """
+    True quando nada nos quadros do vídeo difere da foto do anúncio; False com algo que não bate ou sem a comparação, com o porquê em
+    "vistos".
+    """
+    comparacao = {}
+    try:
+        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"])
+        foto = await asyncio.to_thread(foto_do_produto, video) if quadros else None
+        if foto:
+            comparacao = await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link")
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] O desempate da conferência deu erro: {type(e).__name__}")
+    diferentes = comparacao.get("diferentes") or []
+    if (diferentes or not comparacao) and video.get("vistos") is not None:
+        video["vistos"].append("; ".join(diferentes) or SEM_O_DESEMPATE)
+    registro_processos.registrar("shopee_video", PROCESSO_DO_DESEMPATE, "algo não bate" if diferentes else "tudo igual" if comparacao
+                                 else SEM_O_DESEMPATE, ok=None)
+    return bool(comparacao) and not diferentes
+
+
 async def _o_produto_confere(video):
     """
     O produto do link é o do vídeo? True quando a IA confirma, com a foto do anúncio e as mesmas vezes dos rascunhos do
     robô (postador_shopee_video.ia_confere_produto); False quando ela vê outro; None sem a resposta dela. No vídeo que volta
-    (refazer_este), o Claude pode já ter comparado os dois ("confere"), e o que a IA viu fica em "vistos", para ele conferir.
+    (refazer_este), o que a IA viu fica em "vistos", para o Claude conferir, e o que ele diz ser o mesmo ("confere") passa pela
+    comparação dos quadros (_desempate).
     """
-    if video.get("confere"):
-        return True
     # O postador importa este módulo: o import fica aqui dentro.
     import postador_shopee_video as ps
+    if video.get("confere"):
+        return await _desempate(video, ps.foto_do_produto)
     try:
         confere, motivo = await asyncio.to_thread(ps.ia_confere_produto, video, video.get("vistos"), False)
     except Exception as e:
@@ -2680,7 +2717,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         await _mandar_ao_amigo(bot, amigo, arquivo, passos, estilo=vez_da_narracao.get("estilo") or "", botoes=botoes)
         registrar(video["id"], "enviado", "", agora, item=item, amigo=dono, assinatura=assinatura)
         return MANDADO_AO_AMIGO
-    voltam = para_voltar(textos, produtos, link, nomes, narrado, mudo)
+    # O que só o Claude disse ser o mesmo ("confere") não foi a IA quem viu.
+    voltam = para_voltar(textos, produtos, link, nomes, narrado, mudo, conferido=confere is True and not video.get("confere"))
     if video.get("de_volta"):
         # Só o preparo: a mensagem é montada na hora em que ele volta ao privado (refazer_este).
         await asyncio.to_thread(video["de_volta"], arquivo, dict(voltam, estilo=vez_da_narracao.get("estilo") or "",

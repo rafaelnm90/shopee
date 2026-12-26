@@ -781,6 +781,17 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - com dois produtos iguais na cena, fazer um quadro com os dois e um com cada um: o recorte e a sombra do que se mexe saem daí;
     - o texto escuro no alto pede o chão claro: subir a luz do céu da cena clareia a sombra da janela sem lavar o produto.
 
+88. **O vídeo que o criador fez por IA troca detalhes do produto (26/12, 16h).** A Shopee pune em um minuto. O tênis de 26/12: a pessoa calça o
+    par, segura um terceiro na mão, e a caixa do lado tem mais um par; na língua, o nome no lugar do desenho da marca; na etiqueta do
+    lado, uma palavra só no lugar de duas. A conferência viu, eu disse que era o mesmo, e a conta ficou 7 dias sem postar.
+    - sinais de vídeo de IA: mais peças do que mãos e pés, objeto que muda entre um corte e outro, letra que troca ou embaralha, pele e
+      quarto lisos demais, a mão que atravessa o produto;
+    - nele, conferir de perto a marca, as letras, a etiqueta, a costura e a quantidade de peças: um detalhe trocado já é outro produto
+      para a Shopee, mesmo com a cor e a forma iguais;
+    - a dúvida da conferência por causa de letra, marca ou símbolo vale sempre: o "e_o_mesmo" é só para o engano claro (a luz, o ângulo,
+      a variação de cor que está no anúncio), e os quadros comparados com a foto desempatam;
+    - nunca dizer ao Rafael que a punição é falso positivo antes de olhar os quadros ao lado da foto do anúncio.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
