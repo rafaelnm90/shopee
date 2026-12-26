@@ -547,6 +547,17 @@ def test_a_estimativa_separa_os_pedidos_do_rafael_e_os_dos_amigos(am, bm, monkey
     assert am.preparo_estimado({"preparos": [500]}, True) == 500
 
 
+def test_um_preparo_muito_demorado_sozinho_nao_faz_a_promessa(am):
+    # 26/12/2026: um amigo ouviu "cerca de 18 min" e "36 min", e os vídeos ficaram prontos em 3 e 7: um pedido, com a IA parada,
+    # tinha demorado, e ficava entre os últimos 10 por dias.
+    assert am.preparo_estimado({"preparos": [200, 1060, 190, 240, 180]}) == 240
+    assert am.preparo_estimado({"preparos": [200, 1060, 190, 1000, 180]}) == 1000      # dois já não são acaso
+    assert am.preparo_estimado({"preparos": [200, 1060, 190, 240]}) == 1060            # com poucos, vale o pior
+    lista = [200, 1060, 190, 240, 180]
+    am.preparo_estimado({"preparos": lista})
+    assert len(lista) == 5
+
+
 def test_o_pedido_atrasado_muda_a_mensagem_de_espera_de_5_em_5_min(am, monkeypatch):
     # P368 1: "é importante avisar até para o usuario nao achar que crashou". Passado o prometido, a mensagem de espera
     # diz que está demorando e onde o pedido está; o aviso se renova a cada ATUALIZACAO_DO_ATRASO.

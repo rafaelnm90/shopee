@@ -201,6 +201,9 @@ def test_o_titulo_pede_as_palavras_da_busca_no_nome_e_nas_hashtags_sem_marca():
     assert "pelo que o vídeo mostra" in busca and "só ajuda a identificar o produto" in busca
     for regra in ("marca", "logo", "personagem", "nome de loja", "termo genérico"):
         assert regra in busca
+    # 26/12/2026: um liquidificador foi com #utilidades, #oferta e #shopee, e os vestidos, com #estilo e #elegancia.
+    for vazia in ("#estilo", "#elegancia", "#utilidades", "#oferta", "#shopee"):
+        assert vazia in busca[busca.index("serve para qualquer produto"):]
     assert "{" not in busca and "}" not in busca
 
 

@@ -225,7 +225,10 @@ BUSCA_NO_TITULO = (
     "os sinônimos e as buscas mais longas dele), pelo que o vídeo mostra do produto. O nome do post, quando vem, só "
     "ajuda a identificar o produto; as palavras do título são as da busca. No nome e nas hashtags, as regras de "
     "sempre: nada de marca, logo, slogan, personagem, time, filme, desenho, artista ou nome de loja (use o termo "
-    "genérico, como abaixo).\n")
+    "genérico, como abaixo).\n"
+    "Cada hashtag é uma busca de quem quer este produto (num vestido longo de festa: #vestidolongo #vestidodefesta "
+    "#vestidomadrinha). A que serve para qualquer produto não ajuda ninguém a achar este e fica de fora: #estilo, #elegancia, "
+    "#tendencia, #moda, #lookdodia, #praticidade, #utilidades, #oferta, #promocao, #shopee e as parecidas.\n")
 
 # O título não contradiz o produto que vai ligado ao vídeo: em 21/12/2026, dois vestidos longos do anúncio foram com
 # "Vestido Midi" e #vestidomidi, e um fatiador de legumes, com "Faca". Quem busca "vestido longo" não acha o vídeo, e o

@@ -69,9 +69,11 @@ PROCESSO_DO_PAINEL = "grupo dos amigos: painel"
 # seguintes só respondem no próprio botão).
 ESPERA_DO_AVISO = 6 * 3600
 # A estimativa da mensagem do pedido (pedido do Rafael, 22/11): o preparo mais demorado dos últimos
-# PREPAROS_GUARDADOS pedidos feitos, nunca menos que PREPARO_PADRAO segundos, vezes a posição na fila.
+# PREPAROS_GUARDADOS pedidos feitos, nunca menos que PREPARO_PADRAO segundos, vezes a posição na fila. Com
+# PREPAROS_PARA_CONFIAR ou mais, o mais demorado de todos fica de fora: um só, com a IA parada, prometia "cerca de 18 min"
+# num vídeo que ficou pronto em 3 (26/12/2026).
 PREPARO_PADRAO = 180
-PREPAROS_GUARDADOS = 10
+PREPAROS_GUARDADOS, PREPAROS_PARA_CONFIAR = 10, 5
 # A mensagem de espera de cada pedido acompanha o preparo, para ninguém achar que o robô travou (P368 1, pedido do Rafael
 # de 10/12/2026: "Sim é importante avisar até para o usuario nao achar que crashou, e se crashar ele deve avisar tbm"):
 # passado o tempo prometido, ela diz que está demorando mais que o previsto e onde o pedido está, de novo a cada
@@ -297,12 +299,15 @@ def anotar_preparo(segundos, do_rafael_=False):
 
 def preparo_estimado(config, do_rafael_=False):
     """
-    Os segundos de um pedido: o preparo mais demorado dos últimos do mesmo tipo (os do Rafael ou os dos amigos, P368 1),
-    nunca menos que PREPARO_PADRAO; sem nenhum do Rafael ainda, os de antes da separação (preparos).
+    Os segundos de um pedido: o preparo mais demorado dos últimos do mesmo tipo (os do Rafael ou os dos amigos, P368 1), sem o pior deles
+    quando há PREPAROS_PARA_CONFIAR ou mais, e nunca menos que PREPARO_PADRAO; sem nenhum do Rafael ainda, os de antes da separação
+    (preparos).
     """
     lista = [float(p) for p in (config.get("preparos_do_rafael") if do_rafael_ else config.get("preparos")) or []]
     if do_rafael_ and not lista:
         lista = [float(p) for p in config.get("preparos") or []]
+    if len(lista) >= PREPAROS_PARA_CONFIAR:
+        lista.remove(max(lista))
     return max([PREPARO_PADRAO] + lista)
 
 
