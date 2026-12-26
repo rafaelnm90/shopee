@@ -254,11 +254,11 @@ def o_da_anterior(anterior):
     return dict({campo: anterior.get(campo) for campo in DO_PRODUTO}, foto=foto)
 
 
-def escolher(fora=()):
+def escolher(fora=(), serve=None):
     """
     O produto da amostra: o 1º, na ordem das lojas das Ofertas Exclusivas e depois dos em alta, que a IA diz que serve e que a IA de
     vídeo não muda (sem letras nem marca no corpo dele): o pedido de flow.pedido_para_o_anuncio com "item", "valor", "origem" e
-    "posicao", ou None.
+    "posicao", ou None. serve(pedido): só o produto que passa por ela (a amostra do espelho, flow.se_mostra_no_espelho).
     """
     import comercial_da_foto     # ele importa o recorte e o desenho, que o robô não usa
     import robo_shopee_video as robo
@@ -276,6 +276,6 @@ def escolher(fora=()):
         olhados += 1
         pedido, _serve = flow.pedido_para_o_anuncio(produto["link"], produto["nome"], comercial_da_foto._foto(produto["imagem"]),
                                                     propaganda=True)
-        if pedido:
+        if pedido and (not serve or serve(pedido)):
             return dict(pedido, item=str(produto["item"]), valor=produto["valor"], origem=produto["origem"], posicao=olhados)
     return None

@@ -26,7 +26,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # produto (modo Imagem, sem crédito), ele usando o produto sem falar e o locutor em off; só no privado do Rafael.
 # "amostra-tv-pessoa" é a da P433 1 (21/12): a mesma propaganda começando pela imagem de uma pessoa nova, sorteada
 # (sexo, idade, corpo, pele, cabelo, aparência e jeito), feita no modo Imagem sem crédito, como o robô faz desde a
-# P433 1; 24 créditos, só no privado do Rafael.
+# P433 1; 24 créditos, só no privado do Rafael. "amostra-tv-espelho" (26/12): a pessoa sorteada se filmando no espelho com
+# uma roupa, um calçado ou uma bolsa (roteiros_do_flow.ESPELHO); espera a folga entre as aulas; 24 créditos.
 # "amostra-tv-storyboard" é a do pedido de 25/12: uma imagem só com as cenas de um ensaio do produto, feita no modo
 # Imagem sem crédito, e o vídeo de 8 s que sai dela (storyboard_do_flow.py); espera a folga entre uma aula do curso e
 # outra; 24 créditos, só no privado do Rafael. "amostra-tv-storyboard-mesmo" é ela com o produto da amostra anterior,
@@ -82,7 +83,7 @@ on:
         type: choice
         options: [modelos, testar, flow, flow-sem-gerar, produtos, amostra, amostra-16s, amostra-16s-mesmo,
                   amostra-16s-fala-inteira, amostra-16s-maos-e-voz, amostra-tv, amostra-tv-personagem,
-                  amostra-tv-pessoa, amostra-tv-storyboard, amostra-tv-storyboard-mesmo, amostra-tv-hoje,
+                  amostra-tv-pessoa, amostra-tv-espelho, amostra-tv-storyboard, amostra-tv-storyboard-mesmo, amostra-tv-hoje,
                   amostra-tv-json, personagens, aprovar-personagens, imagem-teste, narracao-instalar, narracao-amostras, separacao-instalar,
                   separacao-amostras, estilos-amostras, textos-amostras, conferencia-amostras, para-o-claude,
                   vozes-para-o-claude, comercial-instalar, comercial-amostra, fotos-dos-anuncios,
@@ -133,6 +134,7 @@ jobs:
               amostra-tv) venv/bin/python3 flow_shopee_video.py amostra --tv ;;
               amostra-tv-personagem) venv/bin/python3 flow_shopee_video.py amostra --tv --personagem ;;
               amostra-tv-pessoa) venv/bin/python3 flow_shopee_video.py amostra --tv --pessoa ;;
+              amostra-tv-espelho) venv/bin/python3 flow_shopee_video.py amostra --tv --espelho --entre-aulas ;;
               amostra-tv-storyboard) venv/bin/python3 flow_shopee_video.py amostra --tv --storyboard --entre-aulas ;;
               amostra-tv-storyboard-mesmo)
                 venv/bin/python3 flow_shopee_video.py amostra --tv --storyboard --mesmo --entre-aulas ;;

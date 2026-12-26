@@ -3810,6 +3810,51 @@ def _quem_usa(quem="qualquer", veste=True, acao=VESTINDO, cena=NA_PRAIA):
     return json.dumps({"quem": quem, "veste": veste, "acao": acao, "cena": cena})
 
 
+DO_ESPELHO = json.dumps(dict(json.loads(_quem_usa("mulher")), espelho=True))
+
+
+@pytest.mark.parametrize("resposta, espelho", [(DO_ESPELHO, True), (_quem_usa("mulher"), False)])
+def test_producao_do_que_se_veste_pode_ser_a_pessoa_se_filmando_no_espelho(celular, monkeypatch, resposta, espelho):
+    # Aula 78 do curso 26 (26/12/2026). Os óculos e o boné, que o celular taparia, seguem no roteiro sorteado.
+    pedidos = _ia_da_imagem(monkeypatch, [resposta, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    _galeria(monkeypatch)
+    monkeypatch.setattr(flow.videos, "duracao", lambda caminho, timeout=30: 8.0)
+    monkeypatch.setattr(flow.roteiros_do_flow, "ESPELHO_NO_SORTEIO", True)
+    monkeypatch.setattr(flow.roteiros_do_flow, "UMA_VEZ_EM", 1)
+    flow.guardar(vez_do_pedido=flow.PEDIDO_DE_HOJE)
+    sorteada = {"roteiro": "sem_corte", "luz": "noite", "voz": "homem_grave", "trilha": "bossa"}
+    atual = flow.comecar_producao("2026-12-30", dict(_escolhido_da_propaganda(variacao=sorteada), nome=VESTIDO), 1)
+    assert flow.producao_no_celular(celular, atual) is True
+    (imagem,), conferencia, variacao = celular.textos_das_imagens, pedidos[1][0], flow.producao()["variacao"]
+    assert ("full-length mirror" in imagem) == (flow.CONFERE_NO_ESPELHO in conferencia) == espelho
+    assert flow.variacoes_recentes() == [variacao] and (variacao == sorteada) != espelho
+    if espelho:
+        assert "covers the face" in imagem and "Brazilian woman" in imagem and VESTINDO not in imagem
+        assert flow.roteiros_do_flow.CELULAR_NO_ROSTO in celular.texto and "female voice" in celular.texto
+        assert "se filmando no espelho" in flow.legenda_da_producao(flow.producao())
+
+
+def test_amostra_do_espelho_so_com_produto_que_se_mostra_nele(celular, monkeypatch):
+    fora, escolhido = [], dict(_escolhido_da_propaganda(), nome=VESTIDO, item="77", valor=9.0, origem="as suas lojas", posicao=2)
+
+    def escolher(ja_feitas, serve=None):
+        fora.append(serve(dict(escolhido)))
+        return dict(escolhido) if fora[-1] else None
+    monkeypatch.setattr(flow.storyboard_do_flow, "escolher", escolher)
+    monkeypatch.setattr(flow.videos, "palavras_faladas", lambda caminho: FALA_DO_LOCUTOR_OUVIDA)
+    _duracoes(monkeypatch, celular, estendida=8)
+    _galeria(monkeypatch)
+    _ia_da_imagem(monkeypatch, [_quem_usa("mulher")])
+    assert flow.main(["amostra", "--tv", "--espelho"]) == 1 and fora == [False] and celular.geracoes == 0
+    _ia_da_imagem(monkeypatch, [DO_ESPELHO, DO_ESPELHO, IMAGEM_CONFIRMADA, PEDIDO_DA_PROPAGANDA_DA_VOVO])
+    assert flow.main(["amostra", "--tv", "--espelho"]) == 0 and fora == [False, True]
+    atual = flow.amostra_guardada()
+    assert atual["variacao"]["roteiro"] == flow.roteiros_do_flow.ESPELHO and atual["variacao"]["voz"].startswith("mulher")
+    (_caminho, legenda), = celular.mandados
+    assert "se filmando no espelho" in legenda and celular.geracoes == 1
+    assert flow.main(["amostra", "--tv", "--espelho", "--storyboard"]) == 2
+
+
 def test_no_vestido_quem_aparece_e_uma_mulher_com_ele_no_corpo_ate_o_fim(celular, monkeypatch):
     # O Rafael (25/12/2026), com a propaganda de um vestido na mão de um homem: "se é um vestido quem deveria estar no
     # vídeo era uma mulher, vc não concorda?". O sexo saía no sorteio, sem olhar o produto; e o vestido ainda mudava de

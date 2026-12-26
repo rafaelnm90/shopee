@@ -3516,7 +3516,7 @@ DE_HOMEM = re.compile(r"\b(masculin[oa]s?|homem|homens|cuecas?|sungas?|gravatas?
 PEDIDO_DE_QUEM_USA = (
     "Você monta a primeira cena de um comercial de TV que vende o produto da foto ({nome}). Olhe o produto e pense em "
     "quem compra e quem usa. Responda só com um JSON, sem mais nada: "
-    "{{\"quem\": \"...\", \"veste\": true ou false, \"acao\": \"...\", \"cena\": \"...\"}}\n"
+    "{{\"quem\": \"...\", \"veste\": true ou false, \"espelho\": true ou false, \"acao\": \"...\", \"cena\": \"...\"}}\n"
     "- quem: \"mulher\" (o que é feito para ela: vestido, saia, lingerie, maquiagem, calçado e roupa de modelagem "
     "feminina), \"homem\" (o que é feito para ele: cueca, bermuda e calçado masculinos, o de barbear), \"qualquer\" (o "
     "que serve para os dois: casa, cozinha, ferramenta, papelaria, eletrônico, esporte) ou \"nenhum\" (o de bebê e de "
@@ -3524,6 +3524,8 @@ PEDIDO_DE_QUEM_USA = (
     "estranho na mão de alguém).\n"
     "- veste: true no que se veste, se calça ou se usa no corpo (roupa, calçado, bolsa, mochila, joia, relógio, óculos, "
     "boné); false no resto.\n"
+    "- espelho: true no que uma pessoa mostra se filmando de corpo inteiro no espelho, com o celular na frente do rosto (roupa, "
+    "calçado, bolsa, mochila); false no que o celular ou a mão taparia (óculos, boné, brinco, colar, anel, relógio) e no resto.\n"
     "- acao: em inglês, começando por um verbo no gerúndio, o que a pessoa faz. Com veste, ela já está com ele no corpo, do "
     "jeito que se usa, num gesto simples que mostra o caimento (\"wearing the dress, turning slowly so the skirt "
     "moves\"), nunca com ele na mão nem no cabide. Sem veste, ela usa o produto num gesto simples e natural, com ele "
@@ -3549,8 +3551,9 @@ def sexo_pelo_nome(nome):
 def quem_usa_o_produto(nome, foto, so_o_produto=False):
     """
     Quem aparece na propaganda e o que faz com o produto, pela IA, com a foto do anúncio: {"quem" (MULHER, HOMEM ou
-    QUALQUER_UM), "veste", "acao", "cena"}, ou {"quem": NENHUM_PERSONAGEM} no que vai só com o produto (so_o_produto). O
-    nome do anúncio que diz para quem ele é vale mais que a IA. None sem a resposta dela.
+    QUALQUER_UM), "veste", "acao", "cena"} e, no que se mostra no espelho (o roteiro do espelho, roteiros_do_flow), "espelho", ou
+    {"quem": NENHUM_PERSONAGEM} no que vai só com o produto (so_o_produto). O nome do anúncio que diz para quem ele é vale mais que
+    a IA. None sem a resposta dela.
     """
     try:
         texto = asyncio.run(api_gemini.gerar_texto_gemini(PEDIDO_DE_QUEM_USA.format(nome=nome), imagens=[(foto, "image/jpeg")]))
@@ -3570,7 +3573,13 @@ def quem_usa_o_produto(nome, foto, so_o_produto=False):
     if veste and not NO_CORPO.search(acao):
         # A IA às vezes ainda põe a roupa na mão: no corpo, sempre.
         acao = "wearing the product the way it is meant to be worn, turning slowly to show how it fits"
-    return {"quem": quem, "veste": veste, "acao": acao[:200].rstrip(" ,."), "cena": cena[:120].rstrip(" ,.")}
+    return {"quem": quem, "veste": veste, "acao": acao[:200].rstrip(" ,."), "cena": cena[:120].rstrip(" ,."),
+            **({"espelho": True} if veste and dados.get("espelho") is True else {})}
+
+
+def se_mostra_no_espelho(pedido):
+    """O produto do pedido (pedido_para_o_anuncio) é dos que uma pessoa mostra se filmando no espelho (quem_usa_o_produto)?"""
+    return bool((quem_usa_o_produto(pedido.get("nome", ""), pedido["foto"]) or {}).get("espelho"))
 
 
 # O modo Imagem (mapeado no celular do robô em 18/11 e 19/11/2026): Criar → Imagem → o texto → o modelo da imagem
@@ -3983,6 +3992,19 @@ PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA = (
 )
 IMAGEM_NO_CORPO = (", worn on the body the way it is meant to be worn, full body in frame, never held in the hands and never on a "
                    "hanger")
+# No roteiro do espelho (roteiros_do_flow.ESPELHO), a imagem é o quadro de um vídeo de celular: só o reflexo, com o celular na frente do
+# rosto, e o produto inteiro à vista. As peças lisas em volta não disputam com ele.
+PEDIDO_DA_IMAGEM_NO_ESPELHO = (
+    "The reference image is the product. Create one new photorealistic vertical image that looks like a real frame of a smartphone "
+    "video: {pessoa} filming the reflection in a full-length mirror at home, in a tidy, simple Brazilian bedroom{luz}, holding the "
+    "smartphone up with one hand so that it covers the face, wearing the product. Only the reflection in the mirror is seen, full body in "
+    "frame, natural colors, no studio look. The person is invented and does not resemble anyone famous. The product must look exactly like "
+    "in the reference image: same shape, colors, materials, logos, text and proportions, whole and clearly visible, worn on the body the "
+    "way it is meant to be worn, never held in the hands, never on a hanger and never hidden by the arm or by the phone. Any other clothes "
+    "are plain and neutral. Only this one person and this one product, nobody else. No collage, no split screen, no text, no captions and "
+    "no watermark."
+)
+CONFERE_NO_ESPELHO = "; a pessoa se filma no espelho, e o celular na frente do rosto é de propósito"
 # A conferência da imagem da pessoa sorteada: o produto, como a do personagem fixo, e uma pessoa só, que combina com a
 # sorteada (sem a foto dela para comparar).
 PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA = (
@@ -4068,14 +4090,15 @@ def escolher_o_personagem(nome, foto, personagens, formato=None, so_o_produto=Fa
     return escolha
 
 
-def conferir_a_imagem(imagem, foto, foto_do_personagem, pessoa="", no_corpo=False):
+def conferir_a_imagem(imagem, foto, foto_do_personagem, pessoa="", no_corpo=False, no_espelho=False):
     """
     A conferência da IA da imagem de teste: {"mesmo", "pessoa", "diferencas", "defeitos"} (None: sem resposta). Sem a
     foto do personagem (foto_do_personagem None), a da pessoa sorteada (P433 1): a pessoa confere com a descrição dela e,
-    no que se veste (no_corpo), está com ele no corpo.
+    no que se veste (no_corpo), está com ele no corpo; no roteiro do espelho (no_espelho), o celular tapa o rosto.
     """
     pedido = (PEDIDO_DA_CONFERENCIA_DA_IMAGEM if foto_do_personagem
-              else PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(pessoa=pessoa, no_corpo=CONFERE_NO_CORPO if no_corpo else ""))
+              else PEDIDO_DA_CONFERENCIA_DA_PESSOA_SORTEADA.format(
+                  pessoa=pessoa, no_corpo=(CONFERE_NO_CORPO if no_corpo else "") + (CONFERE_NO_ESPELHO if no_espelho else "")))
     try:
         imagens = []
         for caminho in (imagem, foto) + ((foto_do_personagem,) if foto_do_personagem else ()):
@@ -4529,6 +4552,15 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
         return sem(SO_O_PRODUTO)
     pessoa = sortear_a_pessoa(sexo="" if escolha["quem"] == QUALQUER_UM else escolha["quem"]) if sorteada else None
     chave, no_corpo = PESSOA_SORTEADA if pessoa else escolha["personagem"], bool(pessoa and escolha["veste"])
+    variacao = atual.get("variacao")
+    if propaganda and no_corpo and escolha.get("espelho"):
+        # O jeito do espelho só se sorteia aqui, quando já se sabe quem aparece e que o produto vai no corpo; a amostra dele já vem com ele.
+        recentes, sexo = variacoes_recentes(), pessoa["sexo"]
+        variacao = (roteiros_do_flow.do_espelho(recentes, sexo) if roteiros_do_flow.no_espelho(variacao)
+                    else roteiros_do_flow.no_que_se_veste(variacao, recentes, sexo))
+    no_espelho = roteiros_do_flow.no_espelho(variacao)
+    if no_espelho and not (no_corpo and escolha.get("espelho")):
+        return sem("o produto não se mostra no espelho", chave)
     try:
         if pessoa:
             # A única referência do modo Imagem é a foto do anúncio; a pessoa vem pela descrição (P433 1).
@@ -4545,10 +4577,12 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
     with open(caminho, "wb") as arquivo:
         arquivo.write(referencia)
     imagem = os.path.join(PASTA, f"{prefixo}_imagem.jpg")
-    if pessoa:
+    if no_espelho:
+        prompt = PEDIDO_DA_IMAGEM_NO_ESPELHO.format(pessoa=pessoa["ingles"], luz=roteiros_do_flow.luz_da_imagem(variacao))
+    elif pessoa:
         # A luz sorteada já na imagem, que é o primeiro quadro do vídeo.
         prompt = PEDIDO_DA_IMAGEM_DA_PESSOA_SORTEADA.format(pessoa=pessoa["ingles"], acao=escolha["acao"],
-                                                           cena=escolha["cena"] + roteiros_do_flow.luz_da_imagem(atual.get("variacao")),
+                                                           cena=escolha["cena"] + roteiros_do_flow.luz_da_imagem(variacao),
                                                            no_corpo=IMAGEM_NO_CORPO if no_corpo else "")
     else:
         prompt = (PEDIDO_DA_IMAGEM_DA_PROPAGANDA if propaganda else PEDIDO_DA_IMAGEM_COM_O_PRODUTO).format(
@@ -4567,7 +4601,8 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
             feitas += 1
             gerar_a_imagem(d, prompt, imagem, com_foto=True)
             conferencia = conferir_a_imagem(imagem, atual["foto"], None if pessoa else aprovadas[chave],
-                                            pessoa=pessoa["descricao"] if pessoa else "", no_corpo=no_corpo)
+                                            pessoa=pessoa["descricao"] if pessoa else "", no_corpo=no_corpo,
+                                            **({"no_espelho": True} if no_espelho else {}))
             vale = conferencia["mesmo"] is True and conferencia["pessoa"] is True
             rotulos = ROTULOS_DA_PESSOA_SORTEADA if pessoa else ROTULOS_DA_PESSOA
             print(f"{quem}: imagem {feitas} feita; a IA conferiu: {ROTULOS_DA_CONFERENCIA[conferencia['mesmo']]}"
@@ -4584,11 +4619,11 @@ def _imagem_do_personagem(d, atual, guardar_no, ler, prefixo, quem, pela_foto=Tr
     pedido = pedido_pela_imagem(atual.get("nome", ""), imagem, atual["foto"], chave, formato == ESTILO_DA_COMEDIA,
                                 curto=bool(atual.get("curta")), propaganda=propaganda,
                                 quem=f"a pessoa da imagem ({pessoa['descricao']})" if pessoa else "", no_corpo=no_corpo,
-                                variacao=atual.get("variacao"))
+                                variacao=variacao)
     if not pedido:
         return sem("a IA não escreveu o pedido do vídeo pela imagem", chave, conferencia)
     descrita = {"pessoa": pessoa["descricao"]} if pessoa else {}
-    guardar_no(foto_do_video=imagem, personagem=chave, **pedido, **descrita,
+    guardar_no(foto_do_video=imagem, personagem=chave, **pedido, **descrita, **({"variacao": variacao} if no_espelho else {}),
                imagem={"estado": "feita", "personagem": chave, "tentativas": feitas, "conferencia": conferencia,
                        "em": agora(), **descrita})
     print(f"{quem}: a imagem vale ({feitas} imagem(ns)); o vídeo sai dela")
@@ -4663,6 +4698,9 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
             o_mesmo = f"o mesmo produto da nº {atual['mesmo_de']}, com " if atual.get("mesmo_de") else ""
             titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: {o_mesmo}o ensaio do Reel que você mandou, misturado ao "
                       "nosso roteiro: uma imagem com as cenas e, dela, o vídeo de 8 s")
+        elif roteiros_do_flow.no_espelho(atual.get("variacao")):
+            titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: o vídeo de IA de 8 s com a pessoa se filmando no espelho, com o "
+                      "celular na frente do rosto")
         elif atual.get("em_json"):
             titulo = (f"🎬 Amostra nº {atual.get('numero', 1)}: o mesmo produto da nº {atual.get('mesmo_de')}, com o "
                       "pedido em JSON, com as cenas por segundo (P385 1)")
@@ -4676,6 +4714,8 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
         linhas = [titulo,
                   f"🤖 Modelo: {atual.get('modelo', '')} ({custo} créditos de IA)",
                   f"📦 Produto: {atual.get('nome', '')}", paga]
+        if roteiros_do_flow.linha(atual.get("variacao")):
+            linhas.append(roteiros_do_flow.linha(atual["variacao"]))
         if linha_do_personagem(atual):
             linhas.append(linha_do_personagem(atual))
         linhas += [f"🎙️ Locutor: {atual.get('fala', '')}", f"🔎 A IA conferiu: {conferido}"]
@@ -4727,6 +4767,8 @@ def legenda_da_amostra(atual, conferencia, fala_ouvida=None, corte=None, com_fal
         # vídeo de IA do robô, e desde a P278 1, com um dos personagens ou só com o produto.
         if atual.get("com_storyboard"):
             linhas.append("Nada foi postado: é só para você ver. O robô só passa a fazer assim com a sua resposta.")
+        elif roteiros_do_flow.no_espelho(atual.get("variacao")):
+            linhas.append("Nada foi postado: é só para ver como fica antes de o robô passar a fazer assim também.")
         elif atual.get("em_json"):
             linhas.append(f"Nada foi postado: compare com a nº {atual.get('mesmo_de')}, a de hoje, que veio antes. O "
                           "robô só muda com a sua resposta.")
@@ -4891,7 +4933,8 @@ def _amostra_em_json_da_anterior(anterior):
 
 
 def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_e_voz=False, tv=False,
-            personagem=False, como_hoje=False, em_json=False, pessoa=False, storyboard=False, entre_as_aulas=False):
+            personagem=False, como_hoje=False, em_json=False, pessoa=False, storyboard=False, espelho=False,
+            entre_as_aulas=False):
     """
     A próxima amostra do vídeo de IA (P236 1): escolhe o produto como a produção, gera no MODELO_DA_PRODUCAO, baixa
     e manda no privado do Rafael. A que já foi gerada só é baixada e mandada (nunca dois Gerar para a mesma amostra).
@@ -4908,7 +4951,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     com as cenas por segundo (P385 1). pessoa (só com tv): a propaganda começa pela imagem de uma pessoa nova,
     sorteada, como o robô faz desde a P433 1; sem a imagem, nada é gerado. storyboard (só com tv): o vídeo sai de uma
     imagem com as cenas de um ensaio do produto, como no Reel que o Rafael mandou (storyboard_do_flow.py); sem ela,
-    nada é gerado. entre_as_aulas: o celular é usado na folga entre uma aula do curso e outra, sem cortar nenhuma. 0
+    nada é gerado. espelho (só com tv): a pessoa sorteada se filmando no espelho com uma roupa, um calçado ou uma bolsa
+    (roteiros_do_flow.ESPELHO). entre_as_aulas: o celular é usado na folga entre uma aula do curso e outra, sem cortar nenhuma. 0
     deu certo, 1 parou. Só rótulos fixos e números no log.
     """
     fala_inteira = fala_inteira and longa
@@ -4916,7 +4960,8 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
     tv = tv and not longa and (storyboard or not mesmo)
     personagem = personagem and tv
     storyboard = storyboard and tv
-    pessoa = pessoa and tv and not personagem
+    espelho = espelho and tv and not (personagem or storyboard)
+    pessoa = (pessoa or espelho) and tv and not personagem
     como_hoje = como_hoje and tv and not (personagem or pessoa)
     em_json = em_json and tv and not (personagem or como_hoje or pessoa)
     atual = amostra_guardada()
@@ -4952,10 +4997,11 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
                 print("Amostra: sem a amostra anterior ou sem o pedido novo da IA para o mesmo produto; "
                       "nada foi tocado")
                 return 1
-        elif storyboard:
-            escolhido = storyboard_do_flow.escolher(amostras_feitas())
+        elif storyboard or espelho:
+            escolhido = (storyboard_do_flow.escolher(amostras_feitas(), serve=se_mostra_no_espelho) if espelho
+                         else storyboard_do_flow.escolher(amostras_feitas()))
             if not escolhido:
-                print("Amostra: nenhum produto serviu agora para o storyboard; nada foi tocado")
+                print(f"Amostra: nenhum produto serviu agora para o {'espelho' if espelho else 'storyboard'}; nada foi tocado")
                 return 1
             origem = escolhido["origem"]
         else:
@@ -4998,6 +5044,7 @@ def amostra(sem_gerar=False, longa=False, mesmo=False, fala_inteira=False, maos_
             atual.update(formato=ESTILO_DA_PROPAGANDA, fala=escolhido.get("fala", ""),
                          **({"com_personagem": True} if personagem or pessoa else {}),
                          **({"pessoa_sorteada": True} if pessoa else {}),
+                         **({"variacao": roteiros_do_flow.do_espelho(variacoes_recentes())} if espelho else {}),
                          **({"com_storyboard": True} if storyboard else {}),
                          **({"como_hoje": True} if como_hoje else {}))
             guardar(amostra=atual)
@@ -5276,7 +5323,7 @@ def main(argumentos):
     # O formato mãos e voz (P261 1) é só da amostra de 16 s e tem a voz dele: nem sem o --longa, nem com a fala inteira.
     # A propaganda de TV (P268 1) é a de 8 s, com o locutor dela: sozinha, só com o --sem-gerar.
     # As duas da P385 1 também são só da propaganda, uma de cada vez e sem o personagem forçado.
-    variantes_da_tv = {"--personagem", "--como-hoje", "--json", "--pessoa", "--storyboard"}
+    variantes_da_tv = {"--personagem", "--como-hoje", "--json", "--pessoa", "--storyboard", "--espelho"}
     sem_jeito = (("--maos-e-voz" in opcoes and ("--longa" not in opcoes or "--fala-inteira" in opcoes))
                  or ("--tv" in opcoes and not opcoes <= {"--tv", "--sem-gerar", "--entre-aulas"} | variantes_da_tv
                      | ({"--mesmo"} if "--storyboard" in opcoes else set()))
@@ -5286,7 +5333,8 @@ def main(argumentos):
                                          or (argumentos[0] == "amostra"
                                              and opcoes <= {"--sem-gerar", "--longa", "--mesmo", "--fala-inteira",
                                                             "--maos-e-voz", "--tv", "--personagem", "--como-hoje",
-                                                            "--json", "--pessoa", "--storyboard", "--entre-aulas"})):
+                                                            "--json", "--pessoa", "--storyboard", "--espelho",
+                                                            "--entre-aulas"})):
         # Os módulos logam nomes e links; aqui o log é público, e o resultado sai pelos prints.
         logging.disable(logging.CRITICAL)
         try:
@@ -5296,7 +5344,7 @@ def main(argumentos):
                            fala_inteira="--fala-inteira" in opcoes, maos_e_voz="--maos-e-voz" in opcoes,
                            tv="--tv" in opcoes, personagem="--personagem" in opcoes,
                            como_hoje="--como-hoje" in opcoes, em_json="--json" in opcoes,
-                           pessoa="--pessoa" in opcoes, storyboard="--storyboard" in opcoes,
+                           pessoa="--pessoa" in opcoes, storyboard="--storyboard" in opcoes, espelho="--espelho" in opcoes,
                            entre_as_aulas="--entre-aulas" in opcoes)
         except Exception as e:
             # Só o tipo: a mensagem de um erro inesperado pode trazer o nome do arquivo do vídeo.
