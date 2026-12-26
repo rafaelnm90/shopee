@@ -14,7 +14,7 @@ import { ErroDaFonte, avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
-import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ligarLinks, ouvir, procurarOQueFalta } from "./js/nucleo.js";
+import { acharPaginasDaLista, aprenderAsDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ligarLinks, ouvir, procurarOQueFalta } from "./js/nucleo.js";
 import { marcarOQueViu } from "./js/o_que_viu.js";
 import { lerCapas } from "./js/originais.js";
 import { explicar } from "./js/pecas.js";
@@ -215,7 +215,8 @@ async function conferirALista() {
   await guarda.sincronizar();
   if (guarda.nuvem().situacao !== "salvo") return;
   await conferirOnde();
-  acharPaginasDaLista();
+  await acharPaginasDaLista();
+  await aprenderAsDaLista();
 }
 
 /** O convite do link da primeira vez: sem ele, o servidor não deixa ninguém criar a senha. */

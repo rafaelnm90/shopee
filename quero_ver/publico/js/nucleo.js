@@ -18,8 +18,9 @@ const VALIDADE_DE_NENHUM = UM_DIA / 8;
 const FICHAS_POR_VEZ = 100;
 /** Por quanto tempo o Claude não é perguntado de novo de um título que ele não achou. */
 const VALIDADE_DO_CLAUDE = 3 * UM_DIA;
-/** Quanto o sorteio espera para saber se um filme é continuação de outro. */
+/** Quanto o sorteio espera para saber o que vem antes de um título, e por quanto tempo essa resposta vale: numa saga sai filme novo. */
 const ESPERA_DA_SEQUENCIA = 20_000;
+const VALIDADE_DA_SEQUENCIA = 30 * UM_DIA;
 /** Quantos títulos vão em cada pergunta de onde estão. */
 const ONDE_POR_VEZ = 10;
 /** Quantos títulos vão em cada procura de páginas, e em quantos streamings o Claude procura cada um. */
@@ -32,6 +33,8 @@ const ESPERA_DA_TEMPORADA = 30_000;
 const DIAS_DA_NOVIDADE = 14;
 /** O maior nome que cabe embaixo do letreiro. */
 export const MAIOR_PLACA = 24;
+/** Os títulos pulados na ordem das sagas, pelo id: os últimos mil. */
+const osPulados = (v) => (Array.isArray(v) ? [...new Set(v.filter((id) => typeof id === "string"))].slice(-1000) : []);
 
 export const estado = {
   /** A lista já apareceu, nem que seja a cópia do celular. */
@@ -39,7 +42,7 @@ export const estado = {
   /** A guarda respondeu: uma lista vazia é vazia mesmo. */
   confirmado: false,
   titulos: new Map(),
-  ajustes: { meus: [], placa: "", topicos: [], comecou: false },
+  ajustes: { meus: [], placa: "", topicos: [], pulados: [], comecou: false },
   guarda: null,
   fonte: null,
   /** Os links diretos que o servidor acha: {desde, parados}. Sem a chave deles, null. */
@@ -81,6 +84,7 @@ export function ligarGuarda(guarda, { aoFalhar } = {}) {
         nomes: ajustes.nomes && typeof ajustes.nomes === "object" ? ajustes.nomes : {},
         placa: umaLinha(ajustes.placa, MAIOR_PLACA),
         topicos: topicosConferidos(ajustes.topicos),
+        pulados: osPulados(ajustes.pulados),
         comecou: ajustes.comecou === true,
       };
       estado.confirmado ||= confirmado;
@@ -149,7 +153,8 @@ export function adicionar(t) {
   // A série que a pessoa já tinha visto toda é para ver de novo, do começo.
   if (antes?.estado === "visto" || (antes && emDia(antes))) ficha.vistos = paradas.get(antes.id);
   const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || Date.now() });
-  if (!item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
+  if (pulou(item)) pularNaOrdem(item, false);
+  if (estado.fonte?.automatica && item.tmdb) Promise.resolve(item.completo || completar(item.id)).then(aprenderAsDaLista).catch(() => {});
   agendarProcura();
   return () => (antes ? guardar(antes) : tirar(item.id));
 }
@@ -298,16 +303,58 @@ async function conferirVencidos(agora) {
   return conferidos;
 }
 
+/** Se a pessoa pulou este na ordem da saga: os que vêm depois não esperam mais por ele. Quem o põe na lista quer vê-lo, e ele volta a contar. */
+export const pulou = (t) => Boolean(estado.ajustes.pulados?.includes(t.id));
+
+export function pularNaOrdem(t, sim = true) {
+  const outros = estado.ajustes.pulados.filter((id) => id !== t.id);
+  salvarAjustes({ pulados: sim ? osPulados([...outros, t.id]) : outros });
+}
+
+/** Falta saber o que vem antes deste título, ou o que se sabia já venceu. O Claude só é perguntado uma vez, e só dos filmes: ele gasta do limite da pessoa. */
+export function faltaASequencia(t, agora = Date.now()) {
+  const { fonte } = estado;
+  if (!fonte?.sequencias) return false;
+  if (!fonte.automatica) return t.tipo === "filme" && !t.sequencia;
+  return Boolean(t.tmdb) && !(t.sequencia?.em > Math.max(agora - VALIDADE_DA_SEQUENCIA, fonte.sequenciasDesde));
+}
+
 /**
- * De que filmes este da lista é continuação, quando ele veio sem essa resposta. Os outros que também estão sem ela vão na
- * mesma pergunta, e o que volta fica guardado: no sorteio seguinte ninguém espera.
+ * O que vem antes deste, quando ele veio sem essa resposta: devolve um Map de id para a lista, vazio quando ninguém respondeu. Na
+ * pergunta ao Claude vão junto os outros da lista que também estão sem ela.
  */
+async function sequenciaDe(t, sinal = AbortSignal.timeout(ESPERA_DA_SEQUENCIA)) {
+  const outros = estado.fonte.automatica ? [] : lista().filter((outro) => outro.id !== t.id && outro.estado === "quero" && faltaASequencia(outro));
+  return estado.fonte.sequencias([t, ...outros], { sinal }).catch(() => new Map());
+}
+
+/** Aprende e guarda o que vem antes deste título da lista: no sorteio seguinte, ninguém espera. Devolve se alguém respondeu. */
 export async function aprenderSequencias(t) {
-  const semSaber = (outro) => outro.tipo === "filme" && !outro.sequencia;
-  if (!semSaber(t) || !estado.fonte?.sequencias) return;
-  const filmes = [t, ...lista().filter((outro) => outro.id !== t.id && outro.estado === "quero" && semSaber(outro))];
-  const achadas = await estado.fonte.sequencias(filmes, { sinal: AbortSignal.timeout(ESPERA_DA_SEQUENCIA) }).catch(() => new Map());
-  for (const [id, antes] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { antes } });
+  if (!faltaASequencia(t)) return true;
+  const achadas = await sequenciaDe(t);
+  for (const [id, antes] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { antes, em: Date.now() } });
+  return achadas.has(t.id);
+}
+
+/** Um título de fora da lista com o que vem antes dele. */
+export async function comSequencia(t) {
+  if (!faltaASequencia(t)) return t;
+  const antes = (await sequenciaDe(t)).get(t.id);
+  return antes ? { ...t, sequencia: { antes, em: Date.now() } } : t;
+}
+
+let aprendendo = null;
+
+/** Aprende, de um em um, o que vem antes de cada título que a pessoa quer ver, para o sorteio já saber. Chamada no meio, espera a de antes. */
+export function aprenderAsDaLista() {
+  return (aprendendo ??= aprenderUmPorUm().finally(() => (aprendendo = null)));
+}
+
+async function aprenderUmPorUm() {
+  if (!estado.fonte?.automatica) return;
+  for (const { id } of lista().filter((t) => t.estado === "quero" && faltaASequencia(t)))
+    // Sem internet, os outros também não viriam: ficam para a próxima abertura do app.
+    if (estado.titulos.has(id) && !(await aprenderSequencias(estado.titulos.get(id)))) return;
 }
 
 /* O que falta saber dos títulos da lista. */
@@ -470,10 +517,10 @@ export function salvarAjustes(campos) {
   mudou();
 }
 
-/** A cópia de segurança: a lista, os streamings, os tópicos e o nome na placa, nunca senha nem chave. */
+/** A cópia de segurança: a lista, os streamings, os tópicos, os pulados e o nome na placa, nunca senha nem chave. */
 export function exportar() {
-  const { meus, nomes, placa, topicos } = estado.ajustes;
-  return JSON.stringify({ app: "quero-ver", versao: 1, em: new Date().toISOString(), titulos: lista(), ajustes: { meus, nomes, placa, topicos } });
+  const { meus, nomes, placa, topicos, pulados } = estado.ajustes;
+  return JSON.stringify({ app: "quero-ver", versao: 1, em: new Date().toISOString(), titulos: lista(), ajustes: { meus, nomes, placa, topicos, pulados } });
 }
 
 /** Junta uma cópia à lista: o que já está aqui fica como está, e o visto continua visto. Devolve quantos entraram. */
@@ -492,10 +539,11 @@ export function importar(texto) {
     guardar({ ...t, adicionado: t.adicionado || Date.now() });
     novos++;
   }
-  const { meus, nomes, placa, topicos } = copia.ajustes || {};
+  const { meus, nomes, placa, topicos, pulados } = copia.ajustes || {};
   if (!estado.ajustes.meus.length && Array.isArray(meus)) salvarAjustes({ meus, nomes: nomes || {}, comecou: true });
   if (!estado.ajustes.placa && umaLinha(placa, MAIOR_PLACA)) salvarAjustes({ placa: umaLinha(placa, MAIOR_PLACA) });
   if (topicosConferidos(topicos).length) salvarAjustes({ topicos: topicosConferidos([...estado.ajustes.topicos, ...topicos]) });
+  if (osPulados(pulados).length) salvarAjustes({ pulados: osPulados([...estado.ajustes.pulados, ...pulados]) });
   return novos;
 }
 
@@ -506,7 +554,7 @@ export async function casarComTmdb() {
   for (const t of lista().filter((x) => !x.tmdb)) {
     const achado = (await estado.fonte.buscar(t.titulo)).itens.find((a) => mesmaObra(t, a));
     if (!achado) continue;
-    const daPessoa = { estado: t.estado, adicionado: t.adicionado, vistoEm: t.vistoEm, topicos: t.topicos };
+    const daPessoa = { estado: t.estado, adicionado: t.adicionado, vistoEm: t.vistoEm, topicos: t.topicos, foraDeOrdem: t.foraDeOrdem };
     tirar(t.id);
     if (!estado.titulos.has(achado.id)) guardar({ ...achado, ...daPessoa });
     await completar(achado.id).catch(() => {});

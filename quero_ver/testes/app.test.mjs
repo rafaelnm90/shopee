@@ -590,10 +590,10 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  naCasa("no sorteio, a sequência sai como qualquer outro, o que vai estrear fica de fora, e o que já saiu fica lembrado", async (casa, abrir) => {
+  naCasa("no sorteio, a sequência sai como qualquer outro, o que vai estrear e o que só se aluga ficam de fora, e o que já saiu fica lembrado", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
-    await primeiraVez(c);
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max", "Prime Video"] });
     await porNaLista(c, "Estreia do Mês que Vem");
     await elo("Sortear").click();
     await pagina.getByText("Nada para ver ainda").waitFor();
@@ -601,7 +601,9 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Minha lista").click();
     await porNaLista(c, "Matrix", "Matrix Reloaded", "Matrix Revolutions", "Dark", "Barbie", "Fleabag", "Succession", "A Origem");
     await elo("Sortear").click();
-    await pagina.getByText("8 títulos no sorteio").waitFor();
+    await pagina.getByText("7 títulos no sorteio").waitFor();
+    await pagina.getByText("1 título fica de fora: não está nos seus streamings.").waitFor();
+    await c.fiscalizar("com um de fora do sorteio");
     const tirar = async () => {
       await botao(/^Sortear( outro)?$/).click();
       await pagina.locator(".comando button:not([disabled])", { hasText: "Sortear outro" }).waitFor();
@@ -676,28 +678,72 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  naCasa("no sorteio de um streaming, a continuação leva ao primeiro filme, mesmo que ele esteja em outro", async (casa, abrir) => {
+  /* Decisão do Rafael: README.md, o sorteio só com o que está na lista, ou no streaming escolhido, e dá para ver. */
+  naCasa("no sorteio de um streaming, só vem antes o que está nele: o primeiro filme que está em outro é avisado, e não toma a vez", async (casa, abrir) => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
     await elo("Sortear").click();
     await pagina.getByText("Sua lista está vazia").waitFor();
     await botao("Dos streamings").click();
-    await botao("Netflix").click();
     const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
     await sorteio.getByLabel("Tipo", { exact: true }).selectOption({ label: "Filmes" });
     await sorteio.getByLabel("Gênero", { exact: true }).selectOption({ label: "Aventura" });
-    await sorteio.getByText("7 títulos na Netflix").waitFor();
-    // A sorte que tira o primeiro do catálogo: Duna: Parte Dois.
+    await sorteio.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2024" });
+    await sorteio.getByText("7 títulos nos seus streamings").waitFor();
+    // A sorte que tira o primeiro do catálogo: Duna: Parte Dois, nos dois streamings. A primeira está só na HBO Max.
     await pagina.evaluate(() => (Math.random = () => 0));
+    await botao("Netflix").click();
+    await sorteio.getByText("7 títulos na Netflix").waitFor();
     await botao("Sortear").click();
-    await pagina.getByRole("heading", { name: "Duna", exact: true }).waitFor();
-    await pagina.getByText("Saiu Duna: Parte Dois, mas este vem antes, e não está na Netflix.").waitFor();
-    await elo("Abrir HBO Max").waitFor();
-    // A outra continuação que levaria à mesma Duna dá a vez à seguinte.
-    await botao("Sortear outro").click();
-    await pagina.getByRole("heading", { name: "Duna: Parte Dois 3", exact: true }).waitFor();
+    await naPlaca("Duna: Parte Dois");
+    await pagina.getByText("Antes dele vem Duna, de 2021, que não está na Netflix.").waitFor();
+    assert.equal(await botao(/^Pôr/).count(), 0, "o que falta não é pôr na lista");
     await elo("Abrir Netflix").waitFor();
+    await c.fiscalizar("o que vem antes em outro streaming");
+
+    await botao("Os meus").click();
+    await sorteio.getByText("7 títulos nos seus streamings").waitFor();
+    await botao("Sortear").click();
+    await naPlaca("Duna");
+    await pagina.getByText("Saiu Duna: Parte Dois, mas este vem antes.").waitFor();
+    await elo("Abrir HBO Max").waitFor();
+    await c.fechar();
+  });
+
+  naCasa("no sorteio da lista, o que vem antes e não está nela é avisado, entra com um toque, e a fita volta até ele", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+    await porNaLista(c, "Hereditário");
+    await elo("Sortear").click();
+    // O único da lista só se aluga: não há o que sortear nos streamings dela.
+    await sorteio.getByRole("heading", { name: "Nada nos seus streamings" }).waitFor();
+    assert.equal(await botao("Sortear").count(), 0);
+    await c.fiscalizar("nada nos streamings da pessoa");
+    await botao("Sortear de qualquer lugar").click();
+    await sorteio.getByText("1 título no sorteio").waitFor();
+    await botao("Sortear").click();
+    await naPlaca("Hereditário");
+    await elo("Minha lista").click();
+    await porNaLista(c, "Duna: Parte Dois");
+    await elo("Sortear").click();
+    await sorteio.getByLabel("Onde ver", { exact: true }).selectOption({ label: "Só nos meus streamings" });
+    await sorteio.getByText("1 título no sorteio").waitFor();
+    await botao("Sortear").click();
+    await naPlaca("Duna: Parte Dois");
+    await pagina.getByText("Antes dele vem Duna, de 2021, que não está na sua lista.").waitFor();
+    await c.fiscalizar("o que vem antes e não está na lista");
+    await botao("Pôr Duna na lista").click();
+    await naPlaca("Duna");
+    await pagina.getByText("Saiu Duna: Parte Dois, mas este vem antes.").waitFor();
+    assert.match(await c.letreiro(), /^Antes, veja DUNA 2021 · Filme · 2h35 · HBO Max$/);
+    await botao("Desfazer").click();
+    await naPlaca("Duna: Parte Dois");
+    await botao("Pôr Duna na lista").waitFor();
     await c.fechar();
   });
 
@@ -709,7 +755,7 @@ describe("no celular", { concurrency: 4 }, () => {
       const porCima = pagina.getByRole("dialog", { name: /^Pôr em / });
       const linhas = porCima.locator(".streaming");
       const doTopico = pagina.locator(".estante");
-      await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+      await primeiraVez(c, { assina: ["Netflix", "HBO Max", "Prime Video"] });
       assert.equal(await botao("Novo tópico").count(), 0, "sem nada na lista, não há o que agrupar");
       await porNaLista(c, "Dan Da Dan", "Succession", "A Viagem de Chihiro", "Fleabag");
       await c.fiscalizar("a tela inicial sem tópico");
@@ -859,13 +905,16 @@ describe("no celular", { concurrency: 4 }, () => {
   naCasa("saiu a continuação de um filme que a pessoa não viu: o sorteio indica o primeiro por ver, e o Já vi anda na ordem", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
-    await primeiraVez(c);
-    await porNaLista(c, "Matrix Resurrections");
-    await elo("Sortear").click();
-    await botao("Sortear").click();
     const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    await primeiraVez(c);
+    await porNaLista(c, "Matrix", "Matrix Reloaded", "Matrix Revolutions", "Matrix Resurrections");
+    await elo("Sortear").click();
+    // O ano deixa só o último da sequência no sorteio: os de antes seguram a vez dele do mesmo jeito.
+    await pagina.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2021" });
+    await pagina.getByText("1 título no sorteio").waitFor();
+    await botao("Sortear").click();
     await naPlaca("Matrix");
-    await pagina.getByText("Saiu Matrix Resurrections, mas este vem antes.").waitFor();
+    await pagina.getByText("Saiu Matrix Resurrections, mas este vem antes, mesmo fora dos filtros.").waitFor();
     assert.match(await c.letreiro(), /^Antes, veja MATRIX /i);
     assert.equal(await elo("Ver a ficha").getAttribute("href"), "#t-filme-603");
     assert.equal(await elo(/^Abrir/).getAttribute("href"), "https://play.hbomax.com/movie/012cacbd-5893-4379-b7a6-d3737c61d4b5");
@@ -874,15 +923,107 @@ describe("no celular", { concurrency: 4 }, () => {
     await naPlaca("Matrix Reloaded");
     await botao("Desfazer").click();
     await naPlaca("Matrix");
-    await botao("Já vi os 3 de antes").click();
+    await botao("Já vi os 2 de antes").click();
     await naPlaca("Matrix Resurrections");
     assert.match(await c.letreiro(), /^Hoje tem /i);
-    assert.equal(await botao(/^Já vi (este|os)/).count(), 0);
+    await pagina.getByText("Antes dele vem Matrix Revolutions, de 2003, que não está nos seus streamings.").waitFor();
+    assert.equal(await botao(/^(Já vi (este|os)|Pôr)/).count(), 0);
     await botao("Sortear outro").click();
     await naPlaca("Matrix Resurrections");
     await elo("Minha lista").click();
-    assert.deepEqual((await c.cartazes("Já vi")).sort(), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
-    assert.deepEqual(await c.cartazes("Para ver"), ["Matrix Resurrections"]);
+    assert.deepEqual((await c.cartazes("Já vi")).sort(), ["Matrix", "Matrix Reloaded"]);
+    assert.deepEqual((await c.cartazes("Para ver")).sort(), ["Matrix Resurrections", "Matrix Revolutions"]);
+    await c.fechar();
+  });
+
+  naCasa("a ordem na ficha: todos os da história, o que falta antes deste, e o pular e o ver assim mesmo com volta", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const ordem = pagina.getByRole("region", { name: "Na ordem" });
+    const pe = (texto) => ordem.locator(".pe-da-prateleira").getByText(texto, { exact: true }).waitFor();
+    // Os de antes vêm com o título; os outros, quando a fonte responde.
+    const fitas = async () => {
+      await ordem.getByText("5º · em 2099", { exact: true }).waitFor();
+      return ordem.locator(".selo").allTextContents();
+    };
+    const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    await primeiraVez(c);
+    await porNaLista(c, "Matrix", "Matrix Reloaded");
+    await elo(/^Matrix Reloaded,/).click();
+    await pe("Falta um antes deste: Matrix, de 1999.");
+    assert.deepEqual(await fitas(), ["1º", "2º · este", "3º", "4º", "5º · em 2099"]);
+    assert.equal(await ordem.locator(".posicao").isVisible(), false, "o número de cada um está na caixinha");
+    await ordem.scrollIntoViewIfNeeded();
+    await c.fiscalizar("a ordem na ficha");
+    await elo("Matrix", ordem.locator(".pe-da-prateleira")).click();
+    await pe("É por este que a história começa.");
+    await botao("Já vi", pagina.locator("#ficha")).click();
+    await pe("O próximo é Matrix Reloaded, de 2003.");
+    await botao("Voltar").click();
+    await pe("Você já viu o que vem antes deste.");
+    assert.deepEqual(await fitas(), ["1º · visto", "2º · este", "3º", "4º", "5º · em 2099"]);
+    await botao("Voltar").click();
+
+    // No sorteio: pular o que vem antes, ou ver assim mesmo. Na ficha, cada um tem a volta.
+    await porNaLista(c, "Matrix Resurrections");
+    await elo("Sortear").click();
+    await pagina.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2021" });
+    await botao("Sortear").click();
+    await naPlaca("Matrix Reloaded");
+    await botao("Ver o que saiu mesmo assim").click();
+    await naPlaca("Matrix Resurrections");
+    await botao("Desfazer").click();
+    await naPlaca("Matrix Reloaded");
+    await botao("Pular este").click();
+    await naPlaca("Matrix Resurrections");
+    await elo("Ver a ficha").click();
+    await pe("Falta um antes deste: Matrix Revolutions, de 2003.");
+    await elo(/^Matrix Reloaded,/, ordem).click();
+    await pe("Você pulou este: os que vêm depois não esperam por ele.");
+    await c.fiscalizar("o pulado na ficha");
+    await botao("Não pular mais").click();
+    await pe("Você já viu o que vem antes deste.");
+    await c.fechar();
+  });
+
+  naCasa("na ficha, o Quero ver de um parecido muda na hora, e a prateleira fica onde estava", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Duna");
+    await elo(/^Duna,/).click();
+    const parecidos = pagina.getByRole("list", { name: "Parecidos" });
+    await parecidos.evaluate((el) => el.scrollTo({ left: 300, behavior: "instant" }));
+    const rolada = await parecidos.evaluate((el) => el.scrollLeft);
+    assert.ok(rolada > 200);
+    await parecidos.getByRole("button").nth(2).click();
+    await parecidos.getByRole("button").nth(2).getByText("Na lista", { exact: true }).waitFor();
+    assert.equal(await parecidos.evaluate((el) => el.scrollLeft), rolada);
+    await c.fechar();
+  });
+
+  naCasa("a saga que nenhuma coleção junta: o filme volta à série, até o episódio de que ele precisa", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    await primeiraVez(c);
+    await porNaLista(c, "Esferas", "Esferas: A Última Luz");
+    await elo("Sortear").click();
+    await pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo", { exact: true }).selectOption({ label: "Filmes" });
+    await botao("Sortear").click();
+    await naPlaca("Esferas");
+    await pagina.getByText("Saiu Esferas: A Última Luz, mas este vem antes, mesmo fora dos filtros. Comece pelo T1 E1, “Piloto”, e vá até o T2 E9.").waitFor();
+    await c.fiscalizar("a série antes do filme");
+    await botao("Já vi até o T2 E9").click();
+    await naPlaca("Esferas: A Última Luz");
+    await pagina.getByText("Esferas: visto até o T2 E9.").waitFor();
+    await elo("Ver a ficha").click();
+    const ordem = pagina.getByRole("region", { name: "Na ordem" });
+    await ordem.getByText("Você já viu o que vem antes deste.").waitFor();
+    await ordem.getByText("3º", { exact: true }).waitFor();
+    assert.deepEqual(await ordem.locator(".selo").allTextContents(), ["1º · visto", "2º · este", "3º"]);
+    await elo(/^Esferas,/, ordem).click();
+    await daVez(pagina, "T3 E1");
     await c.fechar();
   });
 
@@ -940,7 +1081,7 @@ describe("no celular", { concurrency: 4 }, () => {
   naCasa("a série em dia espera o próximo episódio fora do sorteio, e a que acabou vai para Já vi", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
-    await primeiraVez(c);
+    await primeiraVez(c, { assina: ["Netflix", "Prime Video"] });
     await porNaLista(c, "Dan Da Dan", "Fleabag");
     const ficha = pagina.locator("#ficha");
     const verTudo = async (nome) => {

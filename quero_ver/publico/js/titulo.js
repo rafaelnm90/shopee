@@ -28,11 +28,25 @@ const onde = (v) => {
 
 const id = (v) => (typeof v === "string" && /^[a-z0-9-]{3,120}$/.test(v) ? v : null);
 
-/** Os filmes que vêm antes deste, na ordem. Sem o campo, ainda não se sabe; com ele vazio, não há nenhum. */
-const sequencia = (v) =>
-  Array.isArray(v?.antes)
-    ? { antes: v.antes.map((f) => semVazios({ id: id(f?.id), tmdb: numero(f?.tmdb), titulo: texto(200)(f?.titulo), ano: numero(f?.ano), poster: imagem(f?.poster) })).filter((f) => f.id && f.titulo).slice(0, 40) }
-    : null;
+const episodio = (v) => (Number.isInteger(v?.temporada) && Number.isInteger(v?.episodio) && v.temporada > 0 && v.episodio > 0 ? { temporada: v.temporada, episodio: v.episodio } : null);
+
+/** Os ids dos streamings em que um título está. */
+const emQuais = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === "string" && /^[a-z0-9-]{1,60}$/.test(s)).slice(0, 20) : null);
+
+/**
+ * Um dos que vêm antes: um filme ou, com o `tipo`, uma série, em que `ate` é o episódio que basta ter visto; sem ele, ela inteira. O
+ * `semOnde` diz que ele não está nem para alugar.
+ */
+const anterior = (f) => semVazios({
+  id: id(f?.id), tmdb: numero(f?.tmdb), tipo: f?.tipo === "serie" ? f.tipo : null, titulo: texto(200)(f?.titulo), ano: numero(f?.ano), poster: imagem(f?.poster),
+  ate: episodio(f?.ate), em: emQuais(f?.em), semOnde: simOuNao(f?.semOnde),
+});
+
+/** Quantos podem vir antes de um: a Marvel já passa de quarenta. */
+const MAIS_ANTES = 100;
+
+/** O que vem antes deste, na ordem, e quando o app soube (`em`). Sem o campo, ainda não se sabe; com ele vazio, não há nada. */
+const sequencia = (v) => (Array.isArray(v?.antes) ? { antes: v.antes.map(anterior).filter((f) => f.id && f.titulo).slice(0, MAIS_ANTES), ...(numero(v.em) && { em: v.em }) } : null);
 
 /** Quantos episódios já saíram em cada temporada: [[1, 6], [2, 22]]. */
 const porTemporada = (v) => (Array.isArray(v) ? v.filter((par) => Array.isArray(par) && par.length === 2 && par.every((n) => Number.isInteger(n) && n > 0 && n < 5000)).slice(0, 120) : []);
@@ -104,6 +118,8 @@ const CAMPOS = {
   paginasEm: numero,
   wikidata: (v) => (typeof v === "string" && /^Q\d{1,12}$/.test(v) ? v : null),
   sequencia,
+  // A pessoa quis ver este sem ver antes o que vem antes dele.
+  foraDeOrdem: simOuNao,
   completo: simOuNao,
   estado: (v) => (v === "visto" ? "visto" : "quero"),
   adicionado: numero,

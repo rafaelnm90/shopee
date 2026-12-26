@@ -9,6 +9,7 @@ import { andamento, emDia } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
+import { criarOrdemDaFicha } from "./ordem_na_tela.js";
 import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, contando, depoisDaTv, duvidaDe, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, naTv, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
 import { criarTopicosDaFicha } from "./topicos_na_tela.js";
@@ -37,6 +38,9 @@ export function criarFicha(raiz, { aoFechar }) {
   const sinopses = new Map();
   const episodios = criarEpisodios();
   const topicos = criarTopicosDaFicha();
+  const ordem = criarOrdemDaFicha({ aoChegar: (deQuem) => deQuem === id && desenhar() });
+  const parecidos = prateleira(cartaoDoCatalogo, { nome: "Parecidos", onde: "nos parecidos" });
+  parecidos.el.classList.add("da-ficha", "parecidos");
   let desenhada = "";
 
   const doTitulo = () => {
@@ -213,10 +217,6 @@ export function criarFicha(raiz, { aoFechar }) {
     const chegou = novidadeDe(t);
     const outroNome = t.original && normalizar(t.original) !== normalizar(t.titulo) ? t.original : "";
     const tamanho = t.tipo === "serie" ? t.temporadas && plural(t.temporadas, "temporada", "temporadas") : duracao(t.duracao);
-    const { parecidos } = frescas.get(id)?.ficha || {};
-    const parecida = parecidos?.length ? prateleira(cartaoDoCatalogo, { nome: "Parecidos", onde: "nos parecidos" }) : null;
-    parecida?.el.classList.add("parecidos");
-    parecida?.mostrar(parecidos);
     return [
       h("div", { class: "ficha-fundo" }, t.fundo && h("img", { src: `${IMAGENS}w780${t.fundo}`, alt: "", crossorigin: "anonymous", onerror: (evento) => evento.target.remove() })),
       h("header", { class: "ficha-cabeca" },
@@ -234,11 +234,12 @@ export function criarFicha(raiz, { aoFechar }) {
       situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),
       ondeAssistir(t),
       episodios.el,
+      ordem.el,
       pedidoAoClaude(t),
       aSinopse(t),
       h("section", null, eloDeFora(t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${t.titulo} ${t.ano || ""} trailer`)}`, "botao largo", icone("trailer"), t.trailer ? "Ver o trailer" : "Procurar o trailer")),
       creditos(t),
-      parecida?.el,
+      parecidos.el,
     ];
   }
 
@@ -246,10 +247,18 @@ export function criarFicha(raiz, { aoFechar }) {
     if (id === null) return;
     const t = doTitulo();
     procurarSinopse(t);
-    // Os episódios e os tópicos se acertam sozinhos: marcar um não pode fazer a ficha inteira piscar.
+    desenharCorpo(t);
+    // Os episódios, os tópicos e as prateleiras se acertam sozinhos: marcar um não pode fazer a ficha inteira piscar.
     episodios.mostrar(t);
     topicos.mostrar(t);
-    const { vistos, vistoEm, topicos: _, ...resto } = t || {};
+    ordem.mostrar(t, frescas.has(id));
+    const osParecidos = frescas.get(id)?.ficha.parecidos || [];
+    parecidos.el.hidden = !osParecidos.length;
+    parecidos.mostrar(osParecidos);
+  }
+
+  function desenharCorpo(t) {
+    const { vistos, vistoEm, topicos: _, foraDeOrdem, sequencia, ...resto } = t || {};
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
     const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(vistos && andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), Boolean(t && contando(t)), t && duvidaDe(t), depoisDaTv(), sinopses.get(id)]);
     if (agora === desenhada) {
@@ -260,6 +269,7 @@ export function criarFicha(raiz, { aoFechar }) {
     }
     const mesma = desenhada && raiz.dataset.id === id;
     const rolado = raiz.scrollTop;
+    const fileiras = [...raiz.querySelectorAll(".trilho")].map((fileira) => [fileira, fileira.scrollLeft]);
     const foco = document.activeElement;
     desenhada = agora;
     raiz.dataset.id = id;
@@ -267,8 +277,9 @@ export function criarFicha(raiz, { aoFechar }) {
     const vazia = h("p", { class: "recado" }, situacao && situacao !== "carregando" ? situacao : estado.fonte?.automatica || estado.procurandoFonte || !estado.pronto ? "Abrindo…" : "Não achei esse título.");
     raiz.replaceChildren(voltar, h("div", { class: "ficha-corpo" }, (t ? corpo(t) : [vazia]).filter(Boolean)));
     if (mesma) raiz.scrollTop = rolado;
-    // Os episódios e os tópicos mudam de lugar junto com a ficha, e quem estava num deles segue nele.
-    if (episodios.el.contains(foco) || topicos.el.contains(foco)) foco.focus({ preventScroll: true });
+    // Eles mudam de lugar junto com a ficha: seguem rolados até onde estavam, e quem estava num deles segue nele.
+    for (const [fileira, ate] of fileiras) fileira.scrollLeft = ate;
+    if ([episodios, topicos, ordem, parecidos].some(({ el }) => el.contains(foco))) foco.focus({ preventScroll: true });
     acharPagina();
   }
 

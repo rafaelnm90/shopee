@@ -402,7 +402,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  test("o sorteio pergunta uma vez só de que filme cada um é continuação, e indica o que vem antes", async () => {
+  test("o sorteio pergunta uma vez só de que filme cada um é continuação, e indica o que vem antes quando ele está na lista", async () => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     await escolherStreamings(c, ["Netflix", "Paramount+"]);
@@ -410,13 +410,16 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await elo("Sortear").click();
     await mandar(pagina, { demora: 600 });
     await botao("Sortear").click();
-    await pagina.getByText("Vendo se é continuação de outro").waitFor();
+    await pagina.getByText("Vendo o que vem antes dele").waitFor();
     await mandar(pagina, { demora: 5 });
+    await naPlaca(c, "Top Gun: Maverick");
+    await pagina.getByText("Antes dele vem Top Gun: Ases Indomáveis, de 1986, que não está na sua lista.").waitFor();
+    const ultimo = await pagina.evaluate(() => window.mentira.pedidos.at(-1));
+    assert.ok(ultimo.pedido.includes('1. "Top Gun: Maverick" (filme, 2022)') && !ultimo.webSearch, "a pergunta é curta e sem pesquisa");
+    await botao("Pôr Top Gun: Ases Indomáveis na lista").click();
     await naPlaca(c, "Top Gun: Ases Indomáveis");
     await pagina.getByText("Saiu Top Gun: Maverick, mas este vem antes.").waitFor();
     await c.fiscalizar("o que vem antes");
-    const ultimo = await pagina.evaluate(() => window.mentira.pedidos.at(-1));
-    assert.ok(ultimo.pedido.includes('1. "Top Gun: Maverick" (filme, 2022)') && !ultimo.webSearch, "a pergunta é curta e sem pesquisa");
     await botao("Já vi este").click();
     await naPlaca(c, "Top Gun: Maverick");
     await pagina.locator('.acoes-do-sorteio a[href="https://www.paramountplus.com/br/movies/top-gun-maverick/"]').waitFor();
@@ -430,13 +433,13 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
   test("sem a resposta da sequência, o sorteio vale e diz o que não conseguiu ver", async () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
-    await escolherStreamings(c, ["Netflix"]);
+    await escolherStreamings(c, ["Netflix", "Prime Video"]);
     await porNaLista(c, "1917");
     await elo("Sortear").click();
     await mandar(pagina, { erro: "rate_limited", razao: "usage_limit" });
     await botao("Sortear").click();
     await naPlaca(c, "1917");
-    await pagina.getByText("Não consegui ver se ele é continuação de outro filme.").waitFor();
+    await pagina.getByText("Não consegui ver se há outro antes deste.").waitFor();
     await c.fechar();
   });
 

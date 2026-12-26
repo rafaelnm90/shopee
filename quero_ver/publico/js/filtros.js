@@ -1,7 +1,7 @@
 /** Filtro, ordem, gosto e sorteio da lista. Funções puras: recebem a lista e devolvem outra, sem tocar na tela. */
 
 import { hoje, normalizar } from "./base.js";
-import { emDia } from "./episodios.js";
+import { chegouA, emDia } from "./episodios.js";
 import { semRepetir } from "./servicos.js";
 import { estaNoTopico, semOsDe, semRepetirObra } from "./titulo.js";
 
@@ -27,6 +27,12 @@ export const semLugar = (t) => Boolean(t.onde) && !ondeVer(t).length && !ondeAlu
 export const noTmdb = (onde) => Boolean(onde) && !onde.pelaEstreia && !semLugar({ onde });
 
 const estaNosMeus = (t, meus) => ondeVer(t).some((s) => meus.includes(s.s));
+
+/** Se dá para ver em casa: num dos streamings da pessoa ou, se ela não disse quais tem, em qualquer um. De quem ainda não se sabe o lugar, vale que sim. */
+export const daParaVer = (t, meus) => !t.onde || (meus.length ? estaNosMeus(t, meus) : ondeVer(t).length > 0);
+
+/** Os ids dos streamings em que o título está. Quem o app só conhece da ordem de outro os traz em `em`. */
+export const lugaresDe = (t) => (t.onde ? ondeVer(t).map((s) => s.s) : t.em || []);
 
 /** Onde está um achado da busca: "aqui" (num dos streamings `ids`), "outros", "fora" (só aluguel, ou em nenhum) ou "sem-saber". */
 export const lugarDo = (t, ids) => (estaNosMeus(t, ids) ? "aqui" : ondeVer(t).length ? "outros" : t.onde ? "fora" : "sem-saber");
@@ -146,13 +152,22 @@ export function porGosto(candidatos, titulos) {
   return candidatos.map((t) => [gosto(t), t]).sort(([a], [b]) => b - a).map(([, t]) => t);
 }
 
+/** Se a pessoa já viu deste o que precisa para seguir na ordem: ele todo ou, com `ate`, a série até esse episódio. */
+export const vistoNaOrdem = (t) => t.estado === "visto" || emDia(t) || Boolean(t.ate && chegouA(t, t.ate));
+
 /**
- * O título e, antes dele, os filmes da mesma sequência que a pessoa ainda não viu, na ordem de assistir. O primeiro é o
- * que o sorteio indica. `achar` diz qual da lista é um filme; o que não está nela conta como não visto.
+ * O que falta ver antes deste, na ordem da saga: {antes, fora}. Em `antes`, os que seguram a vez dele, o primeiro na frente: é este que o
+ * sorteio indica. Só conta quem `serve` para este sorteio, e quem não serve e viria ainda antes sai em `fora`, para a tela dizer. `achar`
+ * diz qual da lista é cada um. A série começada segue de onde parou, e o que a pessoa quis ver fora da ordem não espera ninguém.
  */
-export function porVerNaOrdem(t, achar) {
-  const anteriores = (t.sequencia?.antes || []).map((f) => achar({ ...f, tipo: "filme" }) || { generos: t.generos, ...f, tipo: "filme" });
-  return [...anteriores.filter((f) => f.estado !== "visto"), t];
+export function oQueFalta(t, { achar, pulou = () => false, serve = () => true }) {
+  if (t.foraDeOrdem || (t.tipo === "serie" && t.vistos)) return { antes: [], fora: [] };
+  const faltam = (t.sequencia?.antes || []).map(({ ate, ...f }) => {
+    const titulo = { generos: t.generos, ...f, tipo: f.tipo || "filme" };
+    return { ...(achar(titulo) || titulo), ...(ate && { ate }) };
+  }).filter((f) => !vistoNaOrdem(f) && !pulou(f));
+  const primeiro = faltam.findIndex(serve);
+  return { antes: faltam.filter(serve), fora: primeiro < 0 ? faltam : faltam.slice(0, primeiro) };
 }
 
 /** Se já dá para ver: o filme do ano que vem fica na lista, à espera. Sem a data vale o ano, e quem não tem nenhum dos dois conta como estreado. */

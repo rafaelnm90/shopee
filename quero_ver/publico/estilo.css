@@ -495,7 +495,11 @@ option { background: var(--mesa); color: var(--texto); }
 /* Os créditos, como no verso da caixinha: letra alta e estreita, tudo junto. */
 .creditos { padding: 6px 0; text-align: center; text-transform: uppercase; font-size: 23px; font-weight: 460; font-stretch: 62%; line-height: 1.12; white-space: pre-wrap; text-wrap: balance; }
 .creditos span { color: var(--apoio); text-transform: lowercase; font-size: 17px; }
-.parecidos { --caixa: 128px; margin: 0 calc(var(--margem) * -1); }
+/* As prateleiras da ficha, com a caixinha menor. Na da ordem, a que para à vista fica no meio, entre a de antes e a de depois. */
+.da-ficha { margin: 0 calc(var(--margem) * -1); }
+.da-ficha .fileira { --caixa: 128px; }
+.da-ordem .fileira > * { scroll-snap-align: center; }
+.da-ordem .pe-da-prateleira { padding-top: 0; }
 
 /* Os ajustes e a porta. */
 
@@ -578,7 +582,7 @@ option { background: var(--mesa); color: var(--texto); }
 @media (min-width: 560px) {
   :root { --lado: 24px; }
   .fileira { --caixa: 168px; }
-  .parecidos { --caixa: 140px; }
+  .da-ficha .fileira { --caixa: 140px; }
   .grade { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 16px; }
   .ficha-cabeca { grid-template-columns: 190px 1fr; gap: 0 26px; }
 }

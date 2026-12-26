@@ -27,8 +27,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   parede azul, letreiro de neon, caixinhas com lombada e etiqueta em prateleiras de madeira, a posição embaixo de cada
   prateleira, a "Você também pode gostar" e o recado do rodapé.
 - 25/12/2026: "Se no sorteio for selecionado o matrix 2 e eu não assisti o 1 o sorteio deve me indicar o 1 e não o 2, pois
-  tenho q ver na ordem". Por isso o sorteio indica o primeiro filme da sequência ainda por ver, mesmo o que não está na
-  lista ou não passa nos filtros, com o Já vi este para quem já viu.
+  tenho q ver na ordem". Por isso o sorteio indica o primeiro da sequência ainda por ver, mesmo o que não passa nos filtros,
+  com o Já vi este para quem já viu. ~~Vale também para o que não está na lista~~ (mudou em 26/12/2026, abaixo).
 - 25/12/2026: "Qndo eu flclocar abrir no streaming está abrindo em outro site e não no link do filme no streaming em si".
   Por isso o Abrir vai à página do título dentro do streaming e, sem ela, à busca ou à entrada dele, nunca a outro site.
 - 25/12/2026, em dois vídeos do Abrir: um filme do NetMovies caiu na busca do JustWatch, e um da HBO Max, na tela inicial, com
@@ -157,6 +157,20 @@ O mesmo código (`publico/`) abre de dois jeitos:
   for ver filme dentro do streaming de filme da claro tv+ ele deveria reconhecer". O aplicativo se reconhece também pela marca que
   leva no código. Do canal ao vivo, a TV não conta nem o canal nem o programa: no Claro tv+ e na Pluto TV, o app para de perguntar
   o que ele viu depois de ouvir duas vezes seguidas que não foi nada da lista, até ele dizer que vai ver algo neles.
+- 26/12/2026, com o print do sorteio no Dragon Ball Super: Beerus: "em anime tem muito isso, temos séries na qual tem uma série
+  segunda que seria continuação da outra [...] e além [também] filmes, que são continuações das séries, teria como colocar isso?
+  Se tiver filmes e séries colocar a ordem correta?" e, com o Duna, "sempre [que] tiver filme, série, desenho misturado de uma
+  franquia, [você] deve considerar todas as modalidades para colocar nas ordens". A ordem é a da estreia, a que os guias
+  recomendam, com a série até o episódio que já tinha saído. As franquias que o nome não junta estão numa tabela, montada com
+  esses guias; as outras o app acha sozinho, pelo nome, pela coleção do TMDB e pelos atores que repetem o papel. O que é só um
+  complemento aparece na ficha como opcional e não segura ninguém. Quem não quer seguir a ordem tem o Pular este e o Ver o que
+  saiu mesmo assim, com a volta na ficha.
+- 26/12/2026: "isso tem [que] ser dinâmico e [quando] colocar pra aleatorizar dentro da minha lista tem [que] considerar apenas o
+  da minha lista, se falar dos streamings tem [que] colocar dos [que] estão nos streamings" e "se eu colocar na lista um filme
+  [que] não tem [nos] streamings (como por exemplo um filme [que] está no cinema) ele tem [que] considerar apenas os [que] eu
+  consigo ver nos streamings". Por isso só sai, e só passa na frente na ordem, o que está na lista (ou no streaming escolhido) e
+  num streaming dele. O que vem antes e está fora é dito, com um botão que o põe na lista. No filtro Onde ver, o Em qualquer lugar
+  sorteia também o que só se aluga ou ainda está no cinema.
 
 ## Onde fica cada coisa
 
@@ -190,7 +204,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
     diretos.
-  - `filtros.js`: filtro, ordem, gosto e sorteio, e o que as pesquisas do Claude já acharam para cada escolha.
+  - `saga.js`: a ordem de assistir de uma história contada em filmes, séries e desenhos. Primeiro pela tabela do `franquias.js`;
+    para os animes, pelo nome original, que começa sempre igual (`anime.js`); para o resto, pelo nome, pela coleção e pelo elenco. O
+    `item_tmdb.js` lê o que o TMDB responde, para os três, e o `ordem_na_tela.js` é a prateleira Na ordem da ficha.
+  - `filtros.js`: filtro, ordem, gosto e sorteio, o que falta ver antes de um título, e o que as pesquisas do Claude já acharam
+    para cada escolha.
   - `topicos.js` e `topicos_na_tela.js`: os grupos que a pessoa faz dentro da lista. O nome fica em cada título e, para o vazio não
     sumir, nos ajustes; a fila deles aparece na tela inicial, na estante, no sorteio e na ficha.
   - `busca.js`: a lupa, a mesma na tela inicial e nos catálogos. Dentro do Claude, a procura vem em duas partes: os nomes na

@@ -2,7 +2,7 @@
 
 import { naTvAgora, pararNaTv, seguirNaTv, temAjudante } from "./ajudante.js";
 import { avisosAgora, ligarAvisos, podeOferecerAvisos } from "./avisos.js";
-import { ErroDaFonte, asHoras, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento } from "./base.js";
+import { ErroDaFonte, asHoras, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { andamento, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
@@ -13,7 +13,7 @@ import { cancelar, foiVer, foiVerNaTv, responderDaTv, temOQueVer, vendoEste } fr
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
 /** O que é da pessoa, e não da obra, só a lista sabe: aqui, ficaria valendo depois de ela desfazer ou tirar o título. */
-const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos", "topicos"];
+const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos", "topicos", "foraDeOrdem"];
 
 export function lembrar(t) {
   const daObra = Object.fromEntries(Object.entries(t).filter(([campo]) => !DA_PESSOA.includes(campo)));
@@ -208,8 +208,8 @@ function botaoDaLista(t, { escrito = false } = {}) {
   return { el: botao, atualizar };
 }
 
-/** Na ficha e no sorteio: põe na lista, ou tira dela. `destaque` é para onde este é o botão principal. */
-export function botaoQuero(t, { destaque = false } = {}) {
+/** Na ficha e no sorteio: põe na lista, ou tira dela. `destaque` é para onde este é o botão principal, e `nome`, para onde ele não é do título em cartaz. */
+export function botaoQuero(t, { destaque = false, nome = "Quero ver" } = {}) {
   const item = naLista(t);
   const quer = item?.estado === "quero";
   const viu = item?.estado === "visto";
@@ -218,11 +218,11 @@ export function botaoQuero(t, { destaque = false } = {}) {
     else avisar(viu ? `${t.titulo} voltou para a lista.` : `${t.titulo} entrou na lista.`, ["Desfazer", adicionar(t)]);
   };
   return h("button", { type: "button", class: quer ? "botao aceso" : destaque && !viu ? "botao forte" : "botao", "aria-pressed": String(quer), onclick: aoTocar },
-    icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : "Quero ver");
+    icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : nome);
 }
 
 /** Para onde foi o que a pessoa acabou de ver: a série que ainda pode ter outro episódio fica na lista. */
-function ondeFicou(t) {
+export function ondeFicou(t) {
   if (t.estado === "visto") return `${t.titulo} foi para Já vi.`;
   return `${t.titulo} fica na lista${t.proximoEm >= hoje() ? `. O próximo episódio sai ${quandoSai(t)}.` : " até sair outro episódio."}`;
 }
@@ -249,12 +249,25 @@ export function avisarEpisodios(t, { entrou, acabou, voltou, desfazer }, feito =
 /** Marca o episódio da vez como visto. */
 export const viEpisodio = (t, episodio) => avisarEpisodios(t, marcarEpisodios(t, [episodio]), `${t.titulo}: ${sigla(t, episodio)} visto.`);
 
-/** A caixinha do catálogo: abre a ficha, e a etiqueta da beirada põe na lista sem sair da tela. */
-export function cartaoDoCatalogo(t) {
+/**
+ * A caixinha do catálogo: abre a ficha, e a etiqueta da beirada põe na lista sem sair da tela. `fitaDe(t)`, quando vem, é o que a
+ * fita colada na capa conta dele: {texto, apagada}.
+ */
+export function cartaoDoCatalogo(t, fitaDe = null) {
   lembrar(t);
   const botao = botaoDaLista(t, { escrito: true });
-  const elo = h("a", { class: "cartao", href: `#t-${t.id}`, "aria-label": emPalavras(t) }, h("span", { class: "lugar" }, caixinha(t)));
-  return { el: h("li", null, elo, botao.el), atualizar: botao.atualizar };
+  const caixa = caixinha(t);
+  const lugar = h("span", { class: "lugar" }, caixa);
+  const elo = h("a", { class: "cartao", href: `#t-${t.id}` }, lugar);
+  const atualizar = (novo = t) => {
+    t = novo;
+    const fita = fitaDe?.(t);
+    trocarFilhos(lugar, [caixa, fita && h("span", { class: fita.apagada ? "selo apagado" : "selo" }, fita.texto)].filter(Boolean));
+    elo.setAttribute("aria-label", emPalavras(t, fita?.texto));
+    botao.atualizar();
+  };
+  atualizar();
+  return { el: h("li", null, elo, botao.el), atualizar };
 }
 
 /**
@@ -313,7 +326,7 @@ export function grade(criar, { classe = "grade", rotulo } = {}) {
 
 /**
  * Uma prateleira: a fileira de caixinhas em cima da tábua, que passa com o dedo ou com as setas. Embaixo dela, até onde a
- * pessoa já passou ("3 de 7 na prateleira"), a `acao` e o `pe`, para o que mais a tela quiser dizer.
+ * pessoa já passou ("3 de 7 na prateleira", que sai com o `onde` vazio), a `acao` e o `pe`, para o que mais a tela quiser dizer.
  */
 export function prateleira(criar, { nome, onde = "na prateleira", acao = null }) {
   const titulo = h("span");
@@ -330,7 +343,7 @@ export function prateleira(criar, { nome, onde = "na prateleira", acao = null })
   const el = h("section", { class: "prateleira", "aria-label": nome },
     h("div", { class: "prateleira-cabeca" }, h("h2", null, titulo, " ", quantos), setas), vaga, fila.el, embaixo, pe);
   let total = 0;
-  let primeira;
+  let naPonta;
 
   function medir() {
     const { scrollLeft, clientWidth, scrollWidth, children } = fila.el;
@@ -339,7 +352,7 @@ export function prateleira(criar, { nome, onde = "na prateleira", acao = null })
     antes.disabled = scrollLeft < 8;
     depois.disabled = scrollLeft > sobra - 8;
     // Com tudo à vista, não há até onde passar.
-    embaixo.hidden = !vaga.hidden || (sobra < 8 && !acao);
+    embaixo.hidden = !vaga.hidden || ((sobra < 8 || !onde) && !acao);
     const inteiras = [...children].filter((li) => li.offsetLeft + li.offsetWidth <= scrollLeft + clientWidth + 4).length;
     posicao.replaceChildren(h("b", null, String(inteiras)), ` de ${total} ${onde}`);
   }
@@ -349,8 +362,11 @@ export function prateleira(criar, { nome, onde = "na prateleira", acao = null })
   return {
     el,
     pe,
-    /** `quantosTem`: quantos títulos existem, quando a prateleira mostra só os primeiros. `vazia`: o que fica no lugar das caixinhas. */
-    mostrar(titulos, { titulo: escrito = nome, contagem: texto = "", quantosTem = titulos.length, vazia = null } = {}) {
+    /**
+     * `quantosTem`: quantos títulos existem, quando a prateleira mostra só os primeiros. `vazia`: o que fica no lugar das
+     * caixinhas. `em`: o número da que fica à vista quando a prateleira se abre, em vez da primeira.
+     */
+    mostrar(titulos, { titulo: escrito = nome, contagem: texto = "", quantosTem = titulos.length, vazia = null, em = 0 } = {}) {
       titulo.textContent = escrito;
       quantos.textContent = texto;
       total = quantosTem;
@@ -358,9 +374,13 @@ export function prateleira(criar, { nome, onde = "na prateleira", acao = null })
       fila.el.hidden = Boolean(vazia);
       vaga.hidden = !vazia;
       vaga.replaceChildren(...(vazia ? [vazia] : []));
-      // Com outra caixinha na ponta, a prateleira volta ao começo: sozinho, o navegador seguiria a que estava à vista.
-      if (titulos[0]?.id !== primeira) fila.el.scrollTo({ left: 0, behavior: "instant" });
-      primeira = titulos[0]?.id;
+      // Com outra caixinha na ponta, a prateleira volta ao lugar dela: sozinho, o navegador seguiria a que estava à vista.
+      const ponta = `${em} ${titulos[em]?.id}`;
+      if (ponta !== naPonta) {
+        const caixa = em && fila.el.children[em];
+        fila.el.scrollTo({ left: caixa ? caixa.offsetLeft - (fila.el.clientWidth - caixa.offsetWidth) / 2 : 0, behavior: "instant" });
+      }
+      naPonta = ponta;
       medir();
     },
     atualizar: fila.atualizar,

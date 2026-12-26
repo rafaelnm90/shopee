@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { achadosDeAntes, cartazesDaFita, contar, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, oQueTemNaLista, ondeVer, ordenar, pelaData, porGosto, porNomeParecido, porVerNaOrdem, sortear, sortearConhecido } from "../publico/js/filtros.js";
+import { achadosDeAntes, cartazesDaFita, contar, daParaVer, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, lugaresDe, oQueFalta, oQueTemNaLista, ondeVer, ordenar, pelaData, porGosto, porNomeParecido, sortear, sortearConhecido } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
 import { mesmaObra, semOsDe, semRepetirObra, tituloConferido } from "../publico/js/titulo.js";
@@ -201,12 +201,30 @@ test("a cópia de segurança volta inteira, sem repetir o que já está na lista
 });
 
 test("os títulos trazidos do Claude viram os do TMDB, com o que a pessoa já tinha marcado", async () => {
-  nucleo.marcarVisto({ id: "claude-duna-2021", tipo: "filme", titulo: "Duna", ano: 2021 });
+  nucleo.marcarVisto({ id: "claude-duna-2021", tipo: "filme", titulo: "Duna", ano: 2021, foraDeOrdem: true });
   nucleo.adicionar({ id: "manual-fita", tipo: "filme", titulo: "Fita do casamento" });
   estado.fonte = { nome: "tmdb", buscar: async (nome) => ({ itens: nome === "Duna" ? [{ ...duna, id: "filme-9", ano: 1984, tmdb: 9 }, duna] : [] }), detalhar: async (t) => ({ ...t, completo: true }) };
   assert.equal(await nucleo.casarComTmdb(), 1);
   assert.deepEqual(nucleo.lista().map((t) => [t.id, t.estado]).sort(), [["filme-438631", "visto"], ["manual-fita", "quero"]]);
   assert.ok(!guardados.has("claude-duna-2021"));
+  assert.equal(guardados.get("filme-438631").foraDeOrdem, true);
+});
+
+test("o título pulado na ordem fica guardado, vai na cópia de segurança, e volta a contar quando a pessoa o põe na lista", () => {
+  for (const t of [duna, dark, duna]) nucleo.pularNaOrdem(t);
+  assert.deepEqual(guardados.get("ajustes").pulados, [dark.id, duna.id], "uma vez só cada um");
+  const copia = nucleo.exportar();
+  nucleo.pularNaOrdem(dark, false);
+  assert.deepEqual([nucleo.pulou(dark), nucleo.pulou(duna)], [false, true]);
+  nucleo.adicionar(duna);
+  assert.deepEqual(estado.ajustes.pulados, []);
+  nucleo.importar(copia);
+  assert.deepEqual(estado.ajustes.pulados, [dark.id, duna.id]);
+  const chegar = (pulados) => nucleo.ligarGuarda({ abrir: ({ aoChegar }) => aoChegar({ titulos: [], ajustes: { pulados }, confirmado: true }) });
+  chegar(["filme-1", null, 7, "filme-1"]);
+  assert.deepEqual(estado.ajustes.pulados, ["filme-1"]);
+  chegar("x");
+  assert.deepEqual(estado.ajustes.pulados, []);
 });
 
 test("o nome na placa entra conferido e vai na cópia de segurança", () => {
@@ -350,7 +368,11 @@ test("na fita do sorteio, o escolhido fica no lugar dele e ninguém repete quem 
 
 /* Decisão do Rafael: README.md, a ordem das sequências no sorteio. */
 const filme = (n, antes = [], estado = "quero") => ({ id: `filme-${n}`, tmdb: n, tipo: "filme", titulo: `Matrix ${n}`, ano: 1998 + n, estado, sequencia: { antes: antes.map((a) => ({ id: `filme-${a}`, tmdb: a, titulo: `Matrix ${a}`, ano: 1998 + a })) } });
-const naOrdem = (lista, n) => porVerNaOrdem(lista.find((t) => t.tmdb === n), (f) => lista.find((t) => t.id === f.id) || null).map((t) => t.tmdb);
+const naLista = (lista) => (f) => lista.find((t) => t.id === f.id) || null;
+const naOrdem = (lista, n) => {
+  const t = lista.find((um) => um.tmdb === n);
+  return [...oQueFalta(t, { achar: naLista(lista) }).antes, t].map((um) => um.tmdb);
+};
 
 test("saiu a continuação e o primeiro não foi visto: o indicado é o primeiro ainda por ver", () => {
   assert.deepEqual(naOrdem([filme(2, [1])], 2), [1, 2], "o que nem está na lista também conta como não visto");
@@ -358,12 +380,49 @@ test("saiu a continuação e o primeiro não foi visto: o indicado é o primeiro
   assert.deepEqual(naOrdem([filme(1, [], "visto"), filme(3, [1, 2])], 3), [2, 3]);
   assert.deepEqual(naOrdem([filme(1), filme(2, [1], "visto"), filme(3, [1, 2])], 3), [1, 3], "o do meio já visto é pulado");
   assert.deepEqual(naOrdem([filme(1)], 1), [1]);
-  assert.deepEqual(porVerNaOrdem(dark, () => null), [dark], "série e filme sem essa resposta valem por si");
+  assert.deepEqual(oQueFalta(dark, { achar: () => null }), { antes: [], fora: [] }, "série e filme sem essa resposta valem por si");
+});
+
+/* Decisão do Rafael: README.md, o sorteio só com o que está na lista e dá para ver. */
+test("só segura a vez quem este sorteio alcança, e quem viria ainda antes sai à parte, para a tela dizer", () => {
+  const lista = [filme(1), filme(2), filme(3), filme(4, [1, 2, 3])];
+  const falta = (serve, opcoes) => {
+    const { antes, fora } = oQueFalta(lista[3], { achar: naLista(lista), serve: (t) => serve.includes(t.tmdb), ...opcoes });
+    return [antes, fora].map((titulos) => titulos.map((t) => t.tmdb));
+  };
+  assert.deepEqual(falta([1, 2, 3]), [[1, 2, 3], []]);
+  assert.deepEqual(falta([2, 3]), [[2, 3], [1]]);
+  assert.deepEqual(falta([1, 3]), [[1, 3], []], "o que falta no meio só é dito quando for a vez dele");
+  assert.deepEqual(falta([]), [[], [1, 2, 3]]);
+  assert.deepEqual(falta([3], { pulou: (t) => t.tmdb === 1 }), [[3], [2]], "o que a pessoa pulou não falta");
+  lista[0] = filme(1, [], "visto");
+  assert.deepEqual(falta([3]), [[3], [2]]);
+  assert.deepEqual(oQueFalta({ ...lista[3], foraDeOrdem: true }, { achar: naLista(lista) }), { antes: [], fora: [] }, "a pessoa quis ver este sem os de antes");
+});
+
+test("a série que vem antes: vista até o episódio de que o seguinte precisa, ela não falta; e a já começada segue sem esperar ninguém", () => {
+  const serie = { id: "serie-7", tmdb: 7, tipo: "serie", titulo: "Esferas", estado: "quero", porTemporada: [[1, 3], [2, 3]] };
+  const luz = { ...filme(8), sequencia: { antes: [{ id: "serie-7", tmdb: 7, tipo: "serie", titulo: "Esferas", ate: { temporada: 2, episodio: 1 } }] } };
+  const falta = (vistos) => oQueFalta(luz, { achar: () => ({ ...serie, vistos }) }).antes.map((t) => [t.tipo, t.ate.episodio]);
+  assert.deepEqual(falta(undefined), [["serie", 1]]);
+  assert.deepEqual(falta({ 1: "1-3" }), [["serie", 1]]);
+  assert.deepEqual(falta({ 1: "1-3", 2: "1" }), []);
+  assert.deepEqual(falta({ 1: "1", 2: "2" }), [], "quem pulou uns no caminho já passou de lá");
+  const depois = { ...serie, id: "serie-9", sequencia: { antes: [{ id: "filme-1", tmdb: 1, titulo: "Matrix 1" }] } };
+  assert.equal(oQueFalta(depois, { achar: () => null }).antes.length, 1);
+  assert.equal(oQueFalta({ ...depois, vistos: { 1: "1" } }, { achar: () => null }).antes.length, 0);
+});
+
+test("o que dá para ver em casa: num dos streamings da pessoa ou, sem ela dizer quais tem, em qualquer um", () => {
+  const em = (...ids) => ({ onde: { assinatura: ids.map((s) => ({ s, nome: s })) } });
+  assert.deepEqual([daParaVer(em("netflix"), ["netflix"]), daParaVer(em("hbomax"), ["netflix"]), daParaVer(em("hbomax"), [])], [true, false, true]);
+  assert.deepEqual([daParaVer({ onde: { aluguel: [{ s: "apple", nome: "Apple TV" }] } }, []), daParaVer({ onde: {} }, []), daParaVer({}, ["netflix"])], [false, false, true], "sem saber onde está, vale que sim");
+  assert.deepEqual([lugaresDe(em("netflix", "hbomax")), lugaresDe({ em: ["claro"] }), lugaresDe({ ...em("netflix"), em: ["claro"] }), lugaresDe({})], [["netflix", "hbomax"], ["claro"], ["netflix"], []]);
 });
 
 test("no sorteio, a sequência inteira tem a chance de um filme solto: nem mais, nem menos", async () => {
   const lista = [filme(1), filme(2, [1]), filme(3, [1, 2]), filme(4, [1, 2, 3]), dark, { id: "filme-9", tipo: "filme", titulo: "Solto", estado: "quero", sequencia: { antes: [] } }];
-  const quem = (t) => porVerNaOrdem(t, (f) => lista.find((x) => x.id === f.id))[0].id;
+  const quem = (t) => (oQueFalta(t, { achar: naLista(lista) }).antes[0] || t).id;
   let semente = 7;
   const sorte = () => (semente = (semente * 16807) % 2147483647) / 2147483647;
   const primeiros = {};
@@ -382,7 +441,7 @@ test("no sorteio, a sequência inteira tem a chance de um filme solto: nem mais,
 
 test("a continuação que só se descobre na hora do sorteio dá a vez a outro, se o filme de antes dela já saiu", async () => {
   const { sequencia, ...semSaber } = filme(2, [1]);
-  const quem = (t) => porVerNaOrdem(t, () => null)[0].id;
+  const quem = (t) => (oQueFalta(t, { achar: () => null }).antes[0] || t).id;
   let perguntas = 0;
   const conhecer = async (t) => (perguntas++, t === semSaber ? { ...t, sequencia } : t);
   const tirar = async (titulos, jaSairam) => (await sortearConhecido(titulos, new Set(jaSairam), { quem, conhecer, tentativas: 4, sorte: () => 0 })).id;
@@ -399,14 +458,45 @@ test("aprende de uma vez a sequência de todos os da lista, guarda, e não pergu
   const doRio = () => estado.titulos.get("claude-rio-2-2014");
   await nucleo.aprenderSequencias(doRio());
   assert.deepEqual(pedidos, [["claude-rio-2-2014", "claude-klaus-2019"]], "a do sorteado primeiro, e série não entra");
-  assert.deepEqual(guardados.get("claude-rio-2-2014").sequencia, { antes: [{ id: "claude-rio-2011", titulo: "Rio", ano: 2011 }] });
-  assert.deepEqual(guardados.get("claude-klaus-2019").sequencia, { antes: [] });
+  assert.deepEqual(guardados.get("claude-rio-2-2014").sequencia.antes, [{ id: "claude-rio-2011", titulo: "Rio", ano: 2011 }]);
+  assert.deepEqual(guardados.get("claude-klaus-2019").sequencia.antes, []);
   await nucleo.aprenderSequencias(doRio());
   assert.equal(pedidos.length, 1);
   estado.fonte = { sequencias: async () => Promise.reject(new ErroDaFonte("limite")) };
   nucleo.adicionar({ id: "claude-shrek-2-2004", titulo: "Shrek 2", tipo: "filme" });
   await nucleo.aprenderSequencias(estado.titulos.get("claude-shrek-2-2004"));
   assert.equal(guardados.get("claude-shrek-2-2004").sequencia, undefined, "sem resposta, continua por saber");
+});
+
+test("com o TMDB, o que vem antes é aprendido de um em um, vale por um mês, e a conta nova do app vale mais que a guardada", async () => {
+  const pedidos = [];
+  let fora = false;
+  const antes = [{ id: "filme-1", tmdb: 1, titulo: "Matrix 1" }];
+  estado.fonte = { automatica: true, sequenciasDesde: 0, detalhar: async (t) => ({ ...t, completo: true }), sequencias: async (titulos) => (pedidos.push(titulos.map((t) => t.tmdb)), fora ? new Map() : new Map([[titulos[0].id, antes]])) };
+  nucleo.marcarVisto({ ...duna, id: "filme-9", tmdb: 9, titulo: "O já visto" });
+  nucleo.adicionar({ id: "manual-fita", tipo: "filme", titulo: "Fita do casamento" });
+  nucleo.adicionar(duna);
+  nucleo.adicionar(dark);
+  await nucleo.aprenderAsDaLista();
+  await nucleo.aprenderAsDaLista();
+  assert.deepEqual(pedidos.map(String).sort(), ["438631", "70523"], "cada um numa pergunta, a série também, e só o que ela ainda quer ver");
+  assert.deepEqual(guardados.get(dark.id).sequencia.antes, antes);
+  const daqui = (dias) => nucleo.faltaASequencia(estado.titulos.get(dark.id), Date.now() + dias * UM_DIA);
+  assert.deepEqual([daqui(29), daqui(31)], [false, true]);
+  estado.fonte.sequenciasDesde = Date.now() + 1;
+  assert.equal(daqui(0), true, "o que foi guardado antes da conta nova é conferido de novo");
+
+  // Sem internet, o primeiro sem resposta já diz tudo: os outros não são perguntados.
+  [fora, pedidos.length] = [true, 0];
+  await nucleo.aprenderAsDaLista();
+  assert.equal(pedidos.length, 1);
+
+  // De fora da lista, a resposta vem no título, e nada é guardado.
+  const deFora = { ...duna, id: "filme-7", tmdb: 7, sequencia: undefined };
+  assert.equal((await nucleo.comSequencia(deFora)).sequencia, undefined);
+  fora = false;
+  assert.deepEqual((await nucleo.comSequencia(deFora)).sequencia.antes, antes);
+  assert.ok(!guardados.has("filme-7"));
 });
 
 test("a página de cada título nos streamings: só procura as que faltam, as da pessoa primeiro, e guarda as que achou", async () => {
@@ -595,6 +685,10 @@ test("a sequência guardada: ausente é não saber, vazia é não haver nada ant
   assert.equal(de({ antes: "x" }), undefined);
   assert.deepEqual(de({ antes: [] }), { antes: [] });
   assert.deepEqual(de({ antes: [{ id: "filme-1", tmdb: 1, titulo: "Um", ano: 1999, poster: "/um.jpg", nota: 9 }, { titulo: "Sem id" }, null] }), { antes: [{ id: "filme-1", tmdb: 1, titulo: "Um", ano: 1999, poster: "/um.jpg" }] });
+  const serie = { id: "serie-7", tmdb: 7, tipo: "serie", titulo: "Esferas", ate: { temporada: 2, episodio: 9 }, em: ["hbomax", "x-oldflix"], semOnde: true };
+  assert.deepEqual(de({ antes: [serie], em: 5 }), { antes: [serie], em: 5 });
+  assert.deepEqual(de({ antes: [{ ...serie, tipo: "outro", ate: { temporada: 0, episodio: 9 }, em: ["<b>", 7], semOnde: "sim" }], em: "ontem" }), { antes: [{ id: "serie-7", tmdb: 7, titulo: "Esferas" }] });
+  assert.equal(de({ antes: Array(150).fill(serie) }).antes.length, 100);
 });
 
 test("os formatos dos textos curtos", () => {

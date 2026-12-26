@@ -73,6 +73,15 @@ export function andamento(t) {
   return { total: todos.length, vistos: todos.filter(viu).length, proximo };
 }
 
+/** Os episódios de uma série que já saíram, até este, contando ele. */
+export const ateEste = (t, { temporada, episodio }) => episodiosDe(t).filter((e) => e.temporada < temporada || (e.temporada === temporada && e.episodio <= episodio));
+
+/** Se a pessoa já chegou a este episódio, ou passou dele: quem pulou um no caminho não volta a ele. */
+export function chegouA(t, episodio) {
+  const ateLa = ateEste(t, episodio).length;
+  return ateLa > 0 && episodiosDe(t).slice(ateLa - 1).some(quemViu(t));
+}
+
 /** A pessoa começou a série e já viu tudo o que saiu: até sair outro episódio, não há o que ver. */
 export function emDia(t) {
   if (t.tipo !== "serie" || !t.vistos) return false;

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, diaMarcado } from "../publico/js/base.js";
-import { andamento, anotar, daTemporada, emDia, numeroDo, pulados, sigla } from "../publico/js/episodios.js";
+import { andamento, anotar, ateEste, chegouA, daTemporada, emDia, numeroDo, pulados, sigla } from "../publico/js/episodios.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { esquecer, foiVer, paraPerguntar, vendoEste } from "../publico/js/vendo.js";
@@ -60,6 +60,14 @@ test("em dia é ter começado e visto tudo o que saiu", () => {
   assert.equal(emDia(office), false);
   assert.equal(emDia({ ...office, porTemporada: undefined, vistos: { 1: "1" } }), false, "sem saber os episódios, não dá para dizer");
   assert.equal(emDia(duna), false);
+});
+
+test("até um episódio: quais são, e se a pessoa já chegou lá ou passou dele", () => {
+  assert.deepEqual(ateEste(office, { temporada: 2, episodio: 1 }), [...eps(1, 1, 2, 3, 4, 5, 6), ...eps(2, 1)]);
+  assert.deepEqual(ateEste(office, { temporada: 9, episodio: 1 }).length, 10, "o que ainda não saiu não conta");
+  const chegou = (vistos) => chegouA({ ...office, vistos }, { temporada: 1, episodio: 3 });
+  assert.deepEqual([chegou(undefined), chegou({ 1: "1-2" }), chegou({ 1: "3" }), chegou({ 1: "1,5" }), chegou({ 2: "1" })], [false, false, true, true, true]);
+  assert.equal(chegouA({ ...office, porTemporada: undefined, vistos: { 1: "1-6" } }, { temporada: 1, episodio: 1 }), false, "sem os episódios, não dá para saber");
 });
 
 test("a série que segue contando mostra o número dela, e não a posição na temporada", () => {
