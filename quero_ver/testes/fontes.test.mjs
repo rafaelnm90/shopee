@@ -10,6 +10,9 @@ import { SERVICOS, caminhoNoServico, dadosDoServico, doServico, exemploDaPagina,
 import { fonteTmdb, ondeNoBrasil } from "../publico/js/tmdb.js";
 import { haDias, responderTmdb, responderWikidata } from "./tmdb_de_mentira.mjs";
 
+// O dia do app é o do celular, em Brasília: no fuso desta máquina, as datas não bateriam das 21h à meia-noite.
+process.env.TZ = "America/Sao_Paulo";
+
 /**
  * A fonte do TMDB ligada no TMDB de mentira; `pedidos` guarda o que foi perguntado, `mudar` troca um título dele, e `outras`,
  * as respostas dos outros serviços.
