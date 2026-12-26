@@ -100,6 +100,16 @@ def test_o_que_promete_mais_vem_antes_e_o_campeao_nunca_e_irmao_do_outro(api):
     assert [produto["promete"] for produto in produtos] == sorted((produto["promete"] for produto in produtos), reverse=True)
 
 
+def test_o_mesmo_produto_em_duas_lojas_conta_uma_vez(api):
+    api["da_categoria"][111] = [
+        _oferta(11, 50, 0.12, vendas=370, loja="Loja B", nome="Chinelo Trilha Hit Preto Fosco Masculino"),
+        _oferta(12, 50, 0.12, vendas=301, loja="Loja C", nome="Chinelo Trilha Hit Fosco Preto Brilhante Masculino"),
+        _oferta(13, 50, 0.12, vendas=300, loja="Loja D", nome="Papete Nuvem"),            # paga igual, e é outro
+        _oferta(14, 55, 0.12, vendas=300, loja="Loja E", nome="Chinelo Trilha Volt Preto Fosco Masculino")]
+    lidos = rodar(irmaos.os_de_cada_campeao(AGORA))
+    assert _ids(produto for _promete, produto in lidos["1"]) == ["14", "11", "13"]
+
+
 def test_a_lista_e_lida_de_3_em_3_dias_e_o_campeao_que_nao_deu_para_ler_fica_com_os_de_antes(api):
     api["da_categoria"][111], api["da_categoria"][211] = [_oferta(11, 40, 0.12)], [_oferta(21, 400, 0.05, categorias=CASA)]
     primeiros = rodar(irmaos.produtos_para_a_busca(AGORA))

@@ -37,6 +37,7 @@ QUASE_TANTO, PAGA_NO_MINIMO, MAIS_CARO = 0.7, 4.0, 3.0
 # Quanto o valor por venda pesa na ordem: o que paga o dobro do campeão conta até aqui, porque o mais caro vende menos.
 TETO_DO_VALOR = 2.0
 NA_LISTA_DA_IA = 40
+O_MESMO_NOME = 0.6              # quanto das palavras em comum, entre dois que pagam igual, faz deles o mesmo produto em duas lojas
 VEZES_DO_ANUNCIO, ESPERA_DO_ANUNCIO = 4, 3          # a API erra muitas consultas, e passa na seguinte (s, vezes a tentativa)
 
 PROMPT_DO_TIPO = (
@@ -114,10 +115,15 @@ def _que_servem(ofertas, campeao, anuncio, fora):
 
 async def os_de_cada_campeao(agora=None):
     """
-    {id do campeão: [(quanto promete, o irmão)], até POR_CAMPEAO, com no máximo POR_LOJA de cada loja}, dos CAMPEOES_OLHADOS que mais
-    renderam. Fica de fora o campeão sem o anúncio na API ou sem a resposta da IA.
+    {id do campeão: [(quanto promete, o irmão)], até POR_CAMPEAO, com no máximo POR_LOJA de cada loja e sem o mesmo produto em duas},
+    dos CAMPEOES_OLHADOS que mais renderam. Fica de fora o campeão sem o anúncio na API ou sem a resposta da IA.
     """
     import videos_dos_campeoes          # ele importa este módulo
+
+    def repetido(produto, ficam):
+        return any(outro["valor"] == produto["valor"] and videos_dos_campeoes._parecido(produto["nome"], outro["nome"]) >= O_MESMO_NOME
+                   for _promete, outro in ficam)
+
     todos = videos_dos_campeoes.campeoes(agora)
     fora, lidos = {campeao["id"] for campeao in todos}, {}
     for campeao in todos[:CAMPEOES_OLHADOS]:
@@ -132,7 +138,8 @@ async def os_de_cada_campeao(agora=None):
             continue
         ditos, das_lojas, ficam = {produto["id"] for produto in do_tipo}, Counter(), []
         for promete, produto in servem:
-            if produto["id"] in ditos and das_lojas[produto["vendedor"]] < POR_LOJA and len(ficam) < POR_CAMPEAO:
+            if (produto["id"] in ditos and das_lojas[produto["vendedor"]] < POR_LOJA and len(ficam) < POR_CAMPEAO
+                    and not repetido(produto, ficam)):
                 das_lojas[produto["vendedor"]] += 1
                 ficam.append((promete, produto))
         lidos[campeao["id"]] = ficam
