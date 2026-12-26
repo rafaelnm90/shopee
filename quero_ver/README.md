@@ -176,9 +176,11 @@ Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 sé
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB
-responder ou a semana passar. Das 41 séries que as emissoras da tabela estrearam nas três semanas até 25/12/2026, o TMDB sabia
+responder ou a semana passar. A que solta um episódio por semana continua assim enquanto a primeira temporada não acaba, por até
+60 dias: senão, o Harry Potter perderia a HBO Max na véspera do terceiro episódio. Das 41 séries que as emissoras da tabela estrearam nas três semanas até 25/12/2026, o TMDB sabia
 de 26 no Brasil, e todas estavam no streaming da emissora. As outras 15 eram quase todas séries locais, já em vários países e
-não aqui: com 10 países ou mais na resposta, a emissora não conta.
+não aqui: com 10 países ou mais na resposta, a emissora não conta. E, das 15 que seguiam na primeira temporada depois da semana da
+estreia, o TMDB sabia de 11 no Brasil, também todas na emissora; caladas, só duas, com mais de 60 dias.
 
 Com o filme é igual: em 25/12/2026, um que estreava nesse dia na Netflix ainda não tinha streaming em país nenhum, mas as datas
 de lançamento já traziam "Netflix" anotado. Então vale o nome anotado na data do Brasil, na semana dela ou enquanto o TMDB não

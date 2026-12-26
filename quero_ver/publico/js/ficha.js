@@ -126,7 +126,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (!t.tmdb) elos.push(eloDeFora(buscaNoJustWatch(t.titulo), "elo", "Procurar no JustWatch"));
     if (elos.length) partes.push(h("p", { class: "elos" }, elos));
     if (t.onde?.pelaEstreia) partes.push(h("p", { class: "apoio" }, t.tipo === "serie"
-      ? "Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."
+      ? "Estreou há pouco, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."
       : "O JustWatch ainda não diz em que streaming do Brasil ele está. Este é o anunciado no lançamento."));
     else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido ${quandoFoi(t.ondeEm)}, com dados do JustWatch${t.deGraca?.length ? " e do Movie of the Night" : ""}.` : `Pesquisado pelo Claude ${quandoFoi(t.ondeEm)}. Pode ter mudado.`));
     return h("section", null, partes.filter(Boolean));

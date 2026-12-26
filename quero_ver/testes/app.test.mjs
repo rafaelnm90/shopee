@@ -1165,7 +1165,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fiscalizar("o filme que saiu hoje no streaming");
     await botao("Voltar").click();
     await elo(/^Estreia da Semana,.* em HBO Max/).click();
-    await ficha.getByText("Acabou de estrear, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora.").waitFor();
+    await ficha.getByText("Estreou há pouco, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora.").waitFor();
     assert.match(await ficha.locator(".onde").innerText(), /HBO Max\s+Você assina/);
     assert.equal(await doJustWatch.count(), 0);
     await botao("Vi este").click();
@@ -1194,7 +1194,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Voltar").click();
     await elo(/^Estreia da Semana,/).click();
     await doJustWatch.waitFor();
-    assert.equal(await ficha.getByText("Acabou de estrear").count(), 0);
+    assert.equal(await ficha.getByText("Estreou há pouco").count(), 0);
     await c.fechar();
   });
 

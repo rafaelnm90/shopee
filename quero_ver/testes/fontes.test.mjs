@@ -352,7 +352,7 @@ test("sem nada no Brasil, o onde assistir volta vazio, e não desconhecido", () 
   assert.deepEqual(ondeNoBrasil({ results: { US: { flatrate: [{ provider_name: "Hulu" }] } } }), { assinatura: [], gratis: [], aluguel: [], compra: [], link: null });
 });
 
-test("na semana da estreia, a série que o TMDB ainda não acha no Brasil está no streaming da emissora", async () => {
+test("na semana da estreia e enquanto a primeira temporada sai, a série que o TMDB ainda não acha no Brasil está no streaming da emissora", async () => {
   const mudar = {};
   const { fonte } = doTmdb({ mudar });
   const { itens } = await fonte.buscar("estreia");
@@ -362,8 +362,15 @@ test("na semana da estreia, a série que o TMDB ainda não acha no Brasil está 
   assert.deepEqual((await fonte.detalhar(daSemana)).onde, naHbo);
   assert.deepEqual(await fonte.ondeAssistir(daSemana), naHbo, "a busca diz o mesmo que a ficha");
   assert.deepEqual((await fonte.detalhar(deFora)).onde, emNada, "em 29 países e não no Brasil: ela não veio para cá");
-  mudar[900003] = { 4: haDias(12) };
-  assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "passada a semana, ela também não veio");
+  mudar[900003] = { 4: haDias(50) };
+  assert.deepEqual((await fonte.detalhar(daSemana)).onde, naHbo, "um episódio por semana, e o próximo ainda é da primeira temporada");
+  assert.deepEqual(await fonte.ondeAssistir(daSemana), naHbo);
+  mudar[900003] = { 4: haDias(61) };
+  assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "dois meses calado é que ela não veio");
+  mudar[900003] = { 4: haDias(12), noAr: { porTemporada: [8], ultimo: [1, 8] } };
+  assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "saiu inteira, e passada a semana ela também não veio");
+  mudar[900003] = { 4: haDias(12), 6: 2, noAr: { porTemporada: [8, 8], ultimo: [2, 1], proximo: haDias(-5) } };
+  assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "na segunda temporada, o TMDB já teria visto");
   mudar[900003] = { 4: haDias(-3) };
   assert.deepEqual((await fonte.detalhar(daSemana)).onde, emNada, "antes da estreia, ainda não está em lugar nenhum");
   mudar[900003] = { 8: [8] };

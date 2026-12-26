@@ -59,6 +59,8 @@ const DE_ESTREIA = new Set(["mubi", ...Object.values(EMISSORAS)]);
 const EM_CASA = [4, 6];
 /** Por quantos dias a estreia ainda pode não ter chegado ao onde assistir, e com quantos países já respondidos ela chegou. */
 const DIAS_DA_ESTREIA = 7;
+/** Na série que solta um episódio por semana, por quantos dias a primeira temporada, enquanto não acaba, ainda conta como estreia. */
+const DIAS_DA_TEMPORADA = 60;
 const PAISES_QUE_BASTAM = 10;
 
 /** Um item das listas do TMDB no formato do app. */
@@ -177,11 +179,14 @@ const ORDENS = {
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
 const pedirLinks = (titulo, falta, sinal) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(",") }, sinal });
 
-/** A estreia foi nesta semana, contada no relógio da pessoa. */
-function acabouDeEstrear(estreia) {
+/** A estreia foi nesta semana, ou há no máximo `limite` dias, contada no relógio da pessoa. */
+function acabouDeEstrear(estreia, limite = DIAS_DA_ESTREIA) {
   const dias = (Date.parse(hoje()) - Date.parse(estreia)) / (24 * 60 * 60 * 1000);
-  return dias >= 0 && dias <= DIAS_DA_ESTREIA;
+  return dias >= 0 && dias <= limite;
 }
+
+/** A série está na semana da estreia ou ainda soltando a primeira temporada. */
+const estaEstreando = ({ first_air_date: estreia, next_episode_to_air: proximo }) => acabouDeEstrear(estreia, proximo?.season_number === 1 ? DIAS_DA_TEMPORADA : DIAS_DA_ESTREIA);
 
 /**
  * Os streamings anotados na data em que um filme saiu em casa. A do Brasil vale na semana dela ou enquanto o onde assistir
@@ -282,7 +287,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     if (ondeVer({ onde }).length) return onde;
     const calado = semLugar({ onde }) && Object.keys(lugares?.results || {}).length < PAISES_QUE_BASTAM;
     const daEstreia = tipo === "filme" ? anotadosNoLancamento(item, calado)
-      : calado && acabouDeEstrear(item.first_air_date) ? (item.networks || []).map((n) => EMISSORAS[n.id]) : [];
+      : calado && estaEstreando(item) ? (item.networks || []).map((n) => EMISSORAS[n.id]) : [];
     if (!daEstreia.length) return onde;
     const assinatura = (await servicos().catch(() => [])).filter((s) => daEstreia.includes(s.s)).map(({ s, nome, logo }) => ({ s, nome, logo }));
     return assinatura.length ? { ...onde, assinatura, pelaEstreia: true } : onde;
