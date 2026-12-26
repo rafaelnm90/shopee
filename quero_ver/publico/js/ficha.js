@@ -109,8 +109,8 @@ export function criarFicha(raiz, { aoFechar }) {
         s.canal && `canal dentro do ${s.canal}`,
       ].filter(Boolean).join(", ")))));
     } else if (pagos.length) partes.push(h("ul", { class: "onde" }, pagos.map((s) => linhaDoServico(t, s, "Para alugar ou comprar"))));
-    // Sem nada no TMDB, ainda pode estar de graça num lugar que ele não conhece.
-    else if (t.onde && procurandoPagina(t)) partes.push(h("p", { class: "apoio" }, "Vendo se está de graça em algum lugar…"));
+    // Sem nada no TMDB, a API dos links ainda pode saber onde está.
+    else if (t.onde && procurandoPagina(t)) partes.push(h("p", { class: "apoio" }, "Vendo se está em algum lugar…"));
     else if (t.onde) partes.push(h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
@@ -128,7 +128,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (t.onde?.pelaEstreia) partes.push(h("p", { class: "apoio" }, t.tipo === "serie"
       ? "Estreou há pouco, e o JustWatch ainda não diz onde ela está no Brasil. Este é o streaming da emissora."
       : "O JustWatch ainda não diz em que streaming do Brasil ele está. Este é o anunciado no lançamento."));
-    else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido ${quandoFoi(t.ondeEm)}, com dados do JustWatch${t.deGraca?.length ? " e do Movie of the Night" : ""}.` : `Pesquisado pelo Claude ${quandoFoi(t.ondeEm)}. Pode ter mudado.`));
+    else if (t.ondeEm) partes.push(h("p", { class: "apoio menor" }, t.tmdb ? `Conferido ${quandoFoi(t.ondeEm)}, com dados do JustWatch${t.deGraca?.length || t.naAssinatura?.length ? " e do Movie of the Night" : ""}.` : `Pesquisado pelo Claude ${quandoFoi(t.ondeEm)}. Pode ter mudado.`));
     return h("section", null, partes.filter(Boolean));
   }
 

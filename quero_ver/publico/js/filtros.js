@@ -13,7 +13,7 @@ export const ondeDeGraca = (t) => semRepetir([...(t.onde?.gratis || []), ...(t.d
 
 /** Onde dá para ver sem pagar à parte (assinatura ou grátis), os streamings da pessoa primeiro. */
 export function ondeVer(t, meus = []) {
-  const todos = semRepetir([...(t.onde?.assinatura || []), ...ondeDeGraca(t)]);
+  const todos = semRepetir([...(t.onde?.assinatura || []), ...(t.naAssinatura || []), ...ondeDeGraca(t)]);
   return [...todos.filter((s) => meus.includes(s.s)), ...todos.filter((s) => !meus.includes(s.s))];
 }
 
@@ -22,6 +22,9 @@ export const ondeAlugar = (t) => semRepetir([...(t.onde?.aluguel || []), ...(t.o
 
 /** Já se sabe que o título não está em lugar nenhum, nem para alugar. */
 export const semLugar = (t) => Boolean(t.onde) && !ondeVer(t).length && !ondeAlugar(t).length;
+
+/** O TMDB acha o título em algum lugar do Brasil, e não só pelo que se supõe na estreia dele. */
+export const noTmdb = (onde) => Boolean(onde) && !onde.pelaEstreia && !semLugar({ onde });
 
 const estaNosMeus = (t, meus) => ondeVer(t).some((s) => meus.includes(s.s));
 

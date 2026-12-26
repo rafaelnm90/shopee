@@ -1096,15 +1096,17 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  /* Decisão do Rafael: README.md, os lugares grátis que o TMDB não conhece. */
-  naCasa("de graça num lugar que o TMDB não conhece: a ficha e a lista mostram, e o Abrir vai à página de lá", async (casa, abrir) => {
+  /* Decisão do Rafael: README.md, os lugares que o TMDB não conhece. */
+  naCasa("de graça ou na assinatura, num lugar que o TMDB não conhece: a ficha e a lista mostram, e o Abrir vai à página de lá", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["Pluto TV"] });
-    await porNaLista(c, "La La Land: Cantando Estações", "Cidade de Deus");
-    await elo(/^La La Land/).click();
-    await pagina.getByText("Não está em nenhum streaming do Brasil agora.").waitFor();
-    await botao("Voltar").click();
+    await porNaLista(c, "La La Land: Cantando Estações", "Cidade de Deus", "Estreia de Outro País");
+    for (const nome of [/^La La Land/, /^Estreia de Outro País/]) {
+      await elo(nome).click();
+      await pagina.getByText("Não está em nenhum streaming do Brasil agora.").waitFor();
+      await botao("Voltar").click();
+    }
     await tudoSalvo(pagina);
 
     await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
@@ -1119,6 +1121,12 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.match(await linha.innerText(), /Mercado Play\s+De graça\s+Abrir/);
     await pagina.getByText(/^Conferido hoje, às? .+, com dados do JustWatch e do Movie of the Night\.$/).waitFor();
     await c.fiscalizar("ficha com um lugar grátis");
+    await botao("Voltar").click();
+    await caixinha("Estreia de Outro País").getByText("Disney+").waitFor();
+    await elo(/^Estreia de Outro País/).click();
+    await linha.locator('a[href="https://www.disneyplus.com/pt-br/browse/entity-99999999-2222-3333-4444-555555555555"]').waitFor();
+    assert.match(await linha.innerText(), /Disney\+\s+Por assinatura\s+Abrir/);
+    await pagina.getByText(/^Conferido hoje, às? .+, com dados do JustWatch e do Movie of the Night\.$/).waitFor();
     await botao("Voltar").click();
     await elo(/^Cidade de Deus/).click();
     await linha.nth(2).waitFor();

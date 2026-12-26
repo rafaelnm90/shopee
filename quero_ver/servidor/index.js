@@ -6,8 +6,8 @@
  * - confere quem entra: o app tem um dono só, que cria a senha na primeira vez (/api/comecar, /api/entrar, /api/senha), e,
  *   com um CONVITE nos segredos do Worker, só pelo link que o traz: sem isso, a senha seria de quem achasse o endereço antes;
  * - pergunta ao TMDB no lugar do celular, para a chave nunca sair daqui (GET /api/tmdb/..., PUT /api/chave);
- * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e onde ele está de graça (GET /api/links/...,
- *   PUT /api/links/chave);
+ * - sabe a página de cada título dentro dos streamings, para o Abrir cair nela, e os lugares que o TMDB não conhece
+ *   (GET /api/links/..., PUT /api/links/chave);
  * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
  * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js);
  * - confere todo dia as séries que esperam episódio, e avisa quando sai (episodios_novos.js).
@@ -283,8 +283,9 @@ function valeAte(opcoes, em, falta) {
 
 /**
  * Cada título é perguntado uma vez e fica guardado. `falta` são os streamings de que o app procura a página: quando uma delas
- * não está na resposta guardada, ele pode ter chegado lá depois. Sem resposta nova, vale a de antes, mesmo vencida. Vai junto
- * o `ate`, quando o app pode perguntar de novo.
+ * não está na resposta guardada, ele pode ter chegado lá depois. Também pode ser "onde", do título que o TMDB não acha no
+ * Brasil: aí ninguém mais diz quando ele chega ou sai. Sem resposta nova, vale a de antes, mesmo vencida. Vai junto o `ate`,
+ * quando o app pode perguntar de novo.
  */
 async function links(titulo, falta, ambiente) {
   const banco = ambiente.BANCO;

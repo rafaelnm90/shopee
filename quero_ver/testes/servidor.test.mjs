@@ -292,6 +292,19 @@ test("os lugares grátis: o servidor guarda o jeito de ver, e a resposta vale s�
   assert.equal(perguntas.length, 4);
 });
 
+test("do título que o TMDB não acha no Brasil, a resposta dos links vale 4 dias, mesmo com a assinatura nela", async (t) => {
+  const dono = await comLinks();
+  const comeco = Date.now();
+  const dia = 24 * 60 * 60 * 1000;
+  let agora = comeco;
+  t.mock.method(Date, "now", () => agora);
+  const vale = async (falta) => Math.round(((await dono("GET", `/api/links/movie/900002?falta=${falta}`)).dados.ate - comeco) / dia);
+  assert.deepEqual([await vale("hbo"), await vale("onde"), perguntas.length], [30, 4, 1]);
+  agora = comeco + 5 * dia;
+  assert.equal(await vale("onde"), 9);
+  assert.equal(perguntas.length, 2, "ele pode ter saído de lá, e o TMDB não vai dizer");
+});
+
 test("com as perguntas do mês acabadas, vale o que já foi achado, e o servidor não insiste", async (t) => {
   const dono = await comLinks();
   await dono("GET", "/api/links/movie/900002");

@@ -168,19 +168,22 @@ Nesse dia, o `paginas.js` tinha 226 páginas, 213 delas da HBO Max.
 
 Os links diretos vêm da [Streaming Availability API](https://docs.movieofthenight.com/), do Movie of the Night, que sabe a
 página de cada título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros do
-Brasil, e onde ele está de graça. O plano grátis dá mil consultas por mês, sem cobrar o que passar, e deixa guardar as
-respostas: por isso o servidor pergunta uma vez por título, só dos que a pessoa quer ver ou abre, e guarda por um mês (na tabela
-`links`), ou até o dia em que um lugar grátis dela sai; a resposta sem a página do streaming procurado, por 4 dias, porque o
-título pode ter chegado lá depois. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o
-Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
+Brasil, e onde ele está de graça. Do título que o TMDB não acha no Brasil, vale também a assinatura que ela diz: nos 37 títulos
+já perguntados em 25/12/2026, as 39 que ela disse eram as mesmas do TMDB. O plano grátis dá mil consultas por mês, sem cobrar o
+que passar, e deixa guardar as respostas: por isso o servidor pergunta uma vez por título, só dos que a pessoa quer ver ou abre,
+e guarda por um mês (na tabela `links`), ou até o dia em que um lugar grátis dela sai; a resposta sem a página do streaming
+procurado, por 4 dias, porque o título pode ter chegado lá depois, e a do título que o TMDB não acha também, porque só ela diz
+quando ele sai. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o Wikidata sozinhos sabem
+a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB
 responder ou a semana passar. A que solta um episódio por semana continua assim enquanto a primeira temporada não acaba, por até
-60 dias: senão, o Harry Potter perderia a HBO Max na véspera do terceiro episódio. Das 41 séries que as emissoras da tabela estrearam nas três semanas até 25/12/2026, o TMDB sabia
-de 26 no Brasil, e todas estavam no streaming da emissora. As outras 15 eram quase todas séries locais, já em vários países e
-não aqui: com 10 países ou mais na resposta, a emissora não conta. E, das 15 que seguiam na primeira temporada depois da semana da
-estreia, o TMDB sabia de 11 no Brasil, também todas na emissora; caladas, só duas, com mais de 60 dias.
+60 dias: senão, o Harry Potter perderia a HBO Max na véspera do terceiro episódio. Das 41 séries que as emissoras da tabela
+estrearam nas três semanas até 25/12/2026, o TMDB sabia de 26 no Brasil, e todas estavam no streaming da emissora. As outras 15
+eram quase todas séries locais, já em vários países e não aqui: com 10 países ou mais na resposta, a emissora não conta. E, das
+15 que seguiam na primeira temporada depois da semana da estreia, o TMDB sabia de 11 no Brasil, também todas na emissora;
+caladas, só duas, com mais de 60 dias.
 
 Com o filme é igual: em 25/12/2026, um que estreava nesse dia na Netflix ainda não tinha streaming em país nenhum, mas as datas
 de lançamento já traziam "Netflix" anotado. Então vale o nome anotado na data do Brasil, na semana dela ou enquanto o TMDB não

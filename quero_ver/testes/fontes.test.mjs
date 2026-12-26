@@ -289,7 +289,7 @@ test("os lugares grátis vêm na mesma resposta dos links, com o nome e o logo d
       { servico: "curiosity", tipo: "free", link: "https://curiositystream.com/video/1" },
     ] };
   } });
-  const filme = (tmdb, mais) => ({ id: `filme-${tmdb}`, tipo: "filme", tmdb, em: [], ...mais });
+  const filme = (tmdb, mais) => ({ id: `filme-${tmdb}`, tipo: "filme", tmdb, em: [], onde: { aluguel: [{ s: "prime", nome: "Prime Video" }] }, ...mais });
   const achadas = await fonte.paginas([filme(598, { semGratis: true }), filme(7)], { links: true });
   assert.deepEqual(pedidos, ["movie/598"]);
   assert.deepEqual(achadas.get("filme-598"), {
@@ -300,9 +300,15 @@ test("os lugares grátis vêm na mesma resposta dos links, com o nome e o logo d
       // Sem a página, ou fora da lista de streamings do TMDB, o lugar aparece do mesmo jeito.
       { s: "mercadoplay", nome: "Mercado Play", logo: undefined, link: undefined },
     ],
+    naAssinatura: [{ s: "globoplay", nome: "Globoplay", logo: "/logo307.jpg", link: "https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/" }],
   });
   await fonte.paginas([filme(598, { semGratis: true })]);
   assert.equal(pedidos.length, 1, "sem a chave dos links, ninguém pergunta");
+
+  // Do que o TMDB não acha no Brasil, ou só supõe pela estreia, quem diz onde está é ela: a resposta vale por menos tempo.
+  const daEstreia = { assinatura: [{ s: "hbomax", nome: "HBO Max" }], pelaEstreia: true };
+  await fonte.paginas([filme(8, { semGratis: true, onde: {} }), filme(9, { semGratis: true, onde: daEstreia }), filme(10, { em: daEstreia.assinatura, onde: daEstreia })], { links: true });
+  assert.deepEqual(pedidos.slice(1), ["movie/8 onde", "movie/9 onde", "movie/10 hbo"]);
 });
 
 test("no dia do episódio, a data dele vale mais que a marca do TMDB, que ainda o anuncia como o próximo", async () => {

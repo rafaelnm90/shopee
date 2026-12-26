@@ -429,7 +429,7 @@ test("os links diretos: a chave nova manda procurar de novo o que ficou sem pág
   assert.ok(guardados.get("claude-links-2001").paginasEm >= semChave);
 });
 
-/* Decisão do Rafael: README.md, os lugares grátis que o TMDB não conhece. */
+/* Decisão do Rafael: README.md, os lugares que o TMDB não conhece. */
 test("os lugares grátis da API dos links entram no onde assistir de quem a pessoa quer ver, uma pergunta por título até vencer", async () => {
   const PLUTO = { s: "pluto", nome: "Pluto TV", link: "https://pluto.tv/br/movies/0123456789abcdef01234567/" };
   const pedidos = [];
@@ -468,6 +468,31 @@ test("os lugares grátis da API dos links entram no onde assistir de quem a pess
   nucleo.adicionar({ ...ficha, id: "filme-4", tmdb: 4, titulo: "O TMDB já diz", onde: { gratis: [{ s: "pluto", nome: "Pluto TV" }] } });
   await nucleo.acharPaginasDaLista();
   assert.deepEqual([estado.titulos.get("filme-4").deGraca, estado.titulos.get("filme-4").onde.gratis[0].nome], [undefined, "Pluto TV"]);
+});
+
+/* Decisão do Rafael: README.md, os lugares que o TMDB não conhece. */
+test("do título que o TMDB não acha no Brasil, ou só supõe pela estreia, vale a assinatura que a API dos links diz", async () => {
+  const DISNEY = { s: "disney", nome: "Disney+", link: "https://www.disneyplus.com/pt-br/browse/entity-11111111-2222-3333-4444-555555555555" };
+  estado.ajustes.meus = [];
+  estado.fonte = { automatica: true, paginas: async (titulos) => new Map(titulos.map((t) => [t.id, { links: { disney: DISNEY.link }, faltou: false, deGraca: [], naAssinatura: [DISNEY], deGracaAte: Date.now() + UM_DIA }])) };
+  nucleo.ligarLinks({ desde: 1, parados: null });
+  const ficha = { ...duna, completo: true, ondeEm: 5, paginasEm: 5 };
+  const naEstreia = { ...em("hbomax"), pelaEstreia: true };
+  const casos = { 11: em(), 12: naEstreia, 13: em("netflix"), 14: { aluguel: [{ s: "prime", nome: "Prime Video" }] }, 15: undefined };
+  for (const [tmdb, onde] of Object.entries(casos)) nucleo.adicionar({ ...ficha, id: `filme-${tmdb}`, tmdb: Number(tmdb), titulo: `Filme ${tmdb}`, onde });
+  await nucleo.acharPaginasDaLista();
+  const daLista = (tmdb) => estado.titulos.get(`filme-${tmdb}`);
+  const lugares = (t) => [ondeVer(t).map((s) => s.s).join(), Boolean(t.onde?.pelaEstreia)];
+  assert.deepEqual(Object.keys(casos).map((tmdb) => lugares(daLista(tmdb))), [["disney", false], ["disney", false], ["netflix", false], ["", false], ["disney", false]]);
+  assert.deepEqual(ondeVer(daLista(11)), [DISNEY], "com a página dele");
+  assert.deepEqual(tituloConferido(JSON.parse(JSON.stringify(guardados.get("filme-11")))).naAssinatura, [DISNEY], "e volta da guarda");
+
+  // A conferência do dia: o TMDB segue calado, volta a supor, e um dia ele sabe.
+  const conferida = (antes, onde) => nucleo.juntarFicha(antes, { titulo: "Filme", tipo: "filme", onde, ondeEm: 6 }, ["disney"]);
+  assert.deepEqual([em(), naEstreia, em("netflix")].map((onde) => lugares(conferida(daLista(11), onde))), [["disney", false], ["disney", false], ["netflix", false]]);
+  const conhecida = conferida(daLista(11), em("disney"));
+  assert.deepEqual([conhecida.onde.assinatura[0].link, conhecida.naAssinatura, conhecida.chegou], [DISNEY.link, [], undefined], "o TMDB só confirmou: não é novidade");
+  assert.deepEqual(lugares(conferida(conhecida, em())), ["", false], "o TMDB sabia dele e agora não acha: saiu");
 });
 
 test("sem resposta na procura das páginas, nada é guardado, e a mesma procura não se repete nesta abertura", async () => {
