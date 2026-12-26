@@ -82,6 +82,7 @@ LIMITE_DO_DESENHO = 420             # s, com o servidor ocupado; passou disso, a
 # 26% da altura, e acima da plaquinha da seta (edicao_video.CAIXA_DAS_SETINHAS), com folga: o texto colado nela parece
 # um texto só (lições 47 e 60 do licoes_edicao.md).
 TOPO, PE = 372, 672
+FOLGA_DO_ALTO = 6
 LARGURA_DOS_TEXTOS = 600
 MEIO = 360
 CENTROS = (478, 528, 578)           # o centro do bloco, do mais alto ao mais baixo; o do meio, na falta de motivo
@@ -1229,8 +1230,14 @@ FOLGA_DO_CRIADOR = 12                   # px entre o nosso texto e o do criador
 
 
 def _faixa(marcas):
-    """(topo, pé) da faixa dos textos: TOPO a PE ou, no comercial da foto, o alto da tela, ao lado da miniatura."""
-    return (TOPO_NO_COMERCIAL, PE_NO_COMERCIAL) if marcas.get("da_foto") else (TOPO, PE)
+    """
+    (topo, pé) da faixa dos textos: TOPO a PE ou, no comercial da foto, o alto da tela, ao lado da miniatura. No vídeo que vai
+    com o Rótulo de IA (marcas["com_o_rotulo"]), o cartão do app fica mais alto, a seta sobe com ele, e o pé sobe junto.
+    """
+    if marcas.get("da_foto"):
+        return TOPO_NO_COMERCIAL, PE_NO_COMERCIAL
+    import edicao_video
+    return TOPO, PE - (edicao_video.SUBIDA_COM_O_ROTULO_DE_IA if marcas.get("com_o_rotulo") else 0)
 
 
 def _meio_da_faixa(marcas):
@@ -1254,14 +1261,26 @@ def _no_alto_do_comercial(linhas, letra, estilo):
     return linhas, alturas, altura, round(TOPO_NO_COMERCIAL + max(0, (cabe - tinta) / 2) - alto + altura / 2)
 
 
+def _na_altura_da_faixa(linhas, letra, estilo, cabe):
+    """(linhas, alturas, altura) do bloco, com a letra menor quando ele passa da altura da faixa (a do Rótulo de IA é mais baixa)."""
+    alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
+    for _vez in range(4):
+        if altura <= cabe:
+            break
+        linhas = [dict(linha, tam=max(MENOR_LETRA, math.floor(linha["tam"] * cabe / altura))) for linha in linhas]
+        alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
+    return linhas, alturas, altura
+
+
 def _centro_do_bloco(inicio, fim, altura, estilo, marcas):
     """
-    O centro do bloco, sempre na faixa dos textos (TOPO a PE) e fora dos rostos. Na Zoeira, o texto fica no alto da
+    O centro do bloco, sempre na faixa dos textos (_faixa) e fora dos rostos. Na Zoeira, o texto fica no alto da
     faixa, com o emoji embaixo dele; no Dinâmico, no lugar de CENTROS mais longe do detalhe do produto naquele tempo.
     Com o texto do criador ali naquele tempo (marcas["do_criador"]), o lugar é o que não encosta nele; None quando não há.
     """
     rostos = [(topo, base) for t0, t1, topo, base in marcas.get("rostos") or () if t0 < fim and t1 > inicio]
-    no_alto, embaixo = TOPO + 6 + altura / 2, PE - altura / 2
+    topo_da_faixa, pe_da_faixa = _faixa(marcas)
+    no_alto, embaixo = topo_da_faixa + FOLGA_DO_ALTO + altura / 2, pe_da_faixa - altura / 2
     if estilo == ZOEIRA:
         possiveis, longe = (no_alto, embaixo), lambda centro: 0 if centro == no_alto else -1
     else:
@@ -1298,17 +1317,20 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
-        faixa = _faixa(marcas)
-        if faixa == (TOPO, PE):
-            alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
+        faixa, na_de_sempre = _faixa(marcas), not marcas.get("da_foto")
+        if na_de_sempre:
+            linhas, alturas, altura = _na_altura_da_faixa(linhas, letra, estilo, faixa[1] - faixa[0] - FOLGA_DO_ALTO)
             centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
+            # A perna do "g" e do "ç" desce mais que a conta da linha: o que se vê do bloco também fica acima do pé da faixa.
+            desce = max(altura / 2, alturas[-1] - altura / 2 + _tinta(_frase(linhas[-1]["palavras"], letra), letra, linhas[-1]["tam"])[1])
+            centro = None if centro is None else min(centro, math.floor(faixa[1] - desce))
         else:
             linhas, alturas, altura, centro = _no_alto_do_comercial(linhas, letra, estilo)
         if centro is None:
             continue                    # o texto do criador ocupa o lugar todo: o nosso não entra por cima dele
         # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
-        if estilo == DINAMICO and faixa == (TOPO, PE) and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
-                and TOPO + altura / 2 <= centro_de_antes <= PE - altura / 2:
+        if estilo == DINAMICO and na_de_sempre and centro_de_antes is not None and abs(centro - centro_de_antes) < 70 \
+                and faixa[0] + altura / 2 <= centro_de_antes <= faixa[1] - desce:
             centro = centro_de_antes
         centro_de_antes = centro
         alto_do_bloco, x = centro - altura / 2, _meio_da_faixa(marcas)
@@ -1590,7 +1612,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     """
     O plano do vídeo no estilo, ou None quando não há nenhum texto para pôr nele. legendas: as da fala, no tempo do
     áudio; com_legenda e com_musica: as escolhas do painel; cor: a do produto (RGB). Com textos["da_foto"] (o comercial feito
-    com a foto do anúncio, e o lado da miniatura nele), os textos vão no alto da tela, ao lado dela (_faixa).
+    com a foto do anúncio, e o lado da miniatura nele), os textos vão no alto da tela, ao lado dela (_faixa); com
+    textos["com_o_rotulo"] (o vídeo vai com o Rótulo de IA ligado), acima da seta, que sobe com o cartão do app.
     """
     palavras, chamada = palavras_da_legenda(legendas) if legendas else [], None
     letra = dict(letra or _letra_da_vez(estilo))
@@ -1616,7 +1639,7 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     suspense = None
     if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
         suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao, chamada)
-    marcas = dict(marcas, do_criador=_do_criador(textos.get("por_cima")))
+    marcas = dict(marcas, do_criador=_do_criador(textos.get("por_cima")), com_o_rotulo=bool(textos.get("com_o_rotulo")))
     na_tela, lugares = textos_no_lugar(blocos, estilo, letra, marcas, duracao)
     if not na_tela:
         return None

@@ -5380,7 +5380,7 @@ def _avisado(avisos, com_capa, musica, miniatura, outras_fotos, escolhas, cor, p
                if escolhas["moldura"] and cor_do_destaque(escolhas, cor) != VERMELHO_DO_DESTAQUE else ""))
 
 
-def _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, na_cena=False):
+def _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, na_cena=False, rotulo_de_ia=False):
     """
     (arquivo, nome do estilo, plano) do corpo do vídeo feito pelo servidor no estilo (estilos_da_edicao.corpo), ao lado do
     destino; ("", "", None) quando o vídeo vai com a edição de sempre: o Normal, o que não serve ou o que não saiu.
@@ -5391,6 +5391,8 @@ def _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, na_
         return "", "", None
     if na_cena:
         textos = dict(textos, frase_na_cena=True)
+    if rotulo_de_ia:
+        textos = dict(textos, com_o_rotulo=True)
     musica = musicas_de_fundo(video, escolhida=textos.get("musica"), forcar=True)[0]
     arquivo = os.path.splitext(destino)[0] + "_estilo.mp4"
     porque, plano = estilos_da_edicao.corpo(video, estilo, produto, textos, arquivo, escolhas, _caminho(musica), cor)
@@ -5808,7 +5810,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
-        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, vai_a_cena)
+        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, vai_a_cena,
+                                                        rotulo_de_ia)
         if corpo:
             if sem_a_nossa_chamada:
                 textos["chamada"] = ""
