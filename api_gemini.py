@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import sys
 import threading
 import time
 from datetime import datetime, timedelta
@@ -52,8 +53,16 @@ RELEITURA_DA_GRATIS_S = 60            # o bot guarda a chave num processo e os r
 ESPERA_SEM_CREDITO_S = 15 * 60
 SEM_CREDITO = "sem crédito"
 # Quantos pedidos cada chave respondeu por dia (só números), para o painel e o checkup; ficam os últimos dias.
-CHAVE_DO_USO = "ia_uso_das_chaves"    # {"AAAA-MM-DD": {"gratis": n, "paga": n}}
+CHAVE_DO_USO = "ia_uso_das_chaves"    # {"AAAA-MM-DD": {"gratis": n, "paga": n, "quem": {"módulo.função": n}}}
 DIAS_DO_USO = 7
+# Quem pediu cada um: a função dos robôs por trás do pedido (_quem_pediu), para o checkup dizer em que a cota grátis do dia
+# é gasta. Em 26/12/2026 ela acabou às 11h26, com 462 pedidos, e o resto do dia foi na chave paga, sem dar para saber em quê.
+QUEM = "quem"
+PASTA_DOS_ROBOS = os.path.dirname(os.path.abspath(__file__))
+DE_FORA = "outros"
+# As funções que só levam o pedido de outra: a conta vai para quem as chamou.
+SO_REPASSAM = frozenset({"_resposta_da_ia", "_resposta_das_fotos", "_json_das_fotos", "_perguntar", "_perguntar_com_as_imagens",
+                         "_perguntar_de_cada_um", "_sim_ou_nao", "_pedir", "_texto_certo", "gerar_mensagem_gemini"})
 _gratis = {"lida_em": None, "chave": None, "cliente": None}
 
 
@@ -111,8 +120,27 @@ def quando_a_gratis_foi_guardada():
     return dados.get("guardada_em") if isinstance(dados, dict) and dados.get("chave") else None
 
 
-def _contar_o_uso(chave, agora=None):
-    """Soma 1 ao dia da chave que respondeu (CHAVE_DO_USO) e tira os dias mais velhos que DIAS_DO_USO."""
+def _quem_pediu():
+    """
+    "módulo.função" de quem fez o pedido: a primeira função dos robôs, fora deste módulo, que não só repassa o de outra
+    (SO_REPASSAM); DE_FORA quando ninguém deles aparece. Só nomes do código, nunca o que foi pedido.
+    """
+    quadro, repassou = sys._getframe(1), None
+    while quadro is not None:
+        codigo = quadro.f_code
+        pasta, arquivo = os.path.split(os.path.abspath(codigo.co_filename))
+        modulo = os.path.splitext(arquivo)[0]
+        if pasta == PASTA_DOS_ROBOS and modulo != "api_gemini" and not codigo.co_name.startswith("<"):
+            nome = f"{modulo}.{codigo.co_name}"
+            if codigo.co_name not in SO_REPASSAM:
+                return nome
+            repassou = repassou or nome
+        quadro = quadro.f_back
+    return repassou or DE_FORA
+
+
+def _contar_o_uso(chave, quem=DE_FORA, agora=None):
+    """Soma 1 ao dia da chave que respondeu e a quem pediu (CHAVE_DO_USO) e tira os dias mais velhos que DIAS_DO_USO."""
     hoje = (agora or datetime.now()).date()
 
     def alterar(dados):
@@ -120,6 +148,8 @@ def _contar_o_uso(chave, agora=None):
             del dados[dia]
         do_dia = dados.setdefault(hoje.isoformat(), {})
         do_dia[chave] = int(do_dia.get(chave, 0)) + 1
+        de_quem = do_dia.setdefault(QUEM, {})
+        de_quem[quem] = int(de_quem.get(quem, 0)) + 1
 
     try:
         _tabela_das_configuracoes()
@@ -590,11 +620,12 @@ async def gerar_texto_gemini(prompt, imagens=None):
     if imagens:
         from google.genai import types
         conteudo = [*(types.Part.from_bytes(data=dados, mime_type=tipo) for dados, tipo in imagens), prompt]
+    quem = _quem_pediu()
     with _no_relogio_da_pressa():
-        return await _texto_da_cascata(conteudo)
+        return await _texto_da_cascata(conteudo, quem)
 
 
-async def _texto_da_cascata(conteudo):
+async def _texto_da_cascata(conteudo, quem):
     for chave, cliente, modelos in _vez_das_chaves():
         for modelo_nome in modelos:
             if _sem_tempo():
@@ -615,7 +646,7 @@ async def _texto_da_cascata(conteudo):
 
                 if response and response.text:
                     logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome} (chave {chave})!")
-                    _contar_o_uso(chave)
+                    _contar_o_uso(chave, quem)
                     return response.text.strip()
 
             except Exception as e:
@@ -776,6 +807,8 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
         logger.warning(f"⚠️ [IA] {SEM_TEMPO}.")
         return None
 
+    quem = _quem_pediu()   # antes da thread, que não mostra quem pediu
+
     def processar_ia():
         TEMPOS_DA_IA["analises"] += 1
         from google.genai import types
@@ -793,7 +826,7 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
             texto = _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagens, prompt,
                                        falhas, recusa, ultima=posicao == len(vez) - 1)
             if texto:
-                _contar_o_uso(chave)
+                _contar_o_uso(chave, quem)
                 return texto
             if recusa["vezes"]:
                 # A recusa pelo conteúdo se repete na outra chave: o crédito da paga não vai nela.
@@ -915,7 +948,6 @@ def relatorio_da_gratis(testar=None):
 
 
 if __name__ == "__main__":
-    import sys
     if not sys.argv[1:] or sys.argv[1] != "modelos":
         print("Uso: python3 api_gemini.py modelos [--testar]")
         sys.exit(2)
