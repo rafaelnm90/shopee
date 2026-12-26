@@ -429,6 +429,17 @@ def test_a_aula_do_site_das_abas_e_lida_pelos_ids():
     assert [anexo[0] for anexo in cursos_guardados.anexos_na_tela(documento)] == ["PDF Guia_do_curso.pdf 0.11 MB"]
 
 
+def test_o_tempo_do_player_por_cima_dos_dados_nao_vira_o_modulo():
+    # 26/12/2026: com os controles à vista, a faixa deles desce até o quadro dos dados (o caso do curso 37, às 2h12), e o "00:00" virou o
+    # módulo de três aulas do curso 32; o módulo virou o nome delas.
+    xml = _xml([_no("WebView", (0, ALTO, LARGURA, PE)), _no("ToggleButton", (10, 925, 99, 1012), "Pause", clicavel=True),
+                _no("SeekBar", (107, 941, 225, 994), clicavel=True, rid="plyr-seek-6473"), _no("TextView", (91, 897, 162, 933), "00:00"),
+                _no("View", (228, 939, 354, 999), "-09:14"), _no("View", (7, 526, 1071, 613), rid="lesson__navigate"),
+                _no("View", (42, 904, 1039, 1112), rid="lesson__metadata"), _no("TextView", (42, 904, 1039, 960), "OS CORTES"),
+                _no("TextView", (42, 962, 1039, 1112), "Editando na prática")])
+    assert cursos_guardados.aula_na_pagina(xml) == {"modulo": "OS CORTES", "nome": "Editando na prática"}
+
+
 def test_so_o_link_do_texto_conta_e_nunca_a_aula_da_lista_nem_a_aba():
     aula = AULAS_DAS_ABAS[0]
     assert [texto for texto, _e, _p in cursos_guardados.links_na_tela(_tela_das_abas(aula, False, True))] == aula["links"]

@@ -216,10 +216,13 @@ def aula_na_pagina(xml):
     embaixo do Voltar. None sem a página de uma aula ou com ela descida.
     """
     nos = _nos(xml)
-    dados = next((no for no in nos if no["id"] == ID_DOS_DADOS), None)
-    if dados:
-        textos = [no for no in nos if no["classe"] == "TextView" and _texto(no)
-                  and nova._dentro(cursos_robo._centro(no["caixa"]), dados["caixa"])]
+    lugar = next((lugar for lugar, no in enumerate(nos) if no["id"] == ID_DOS_DADOS), None)
+    if lugar is not None:
+        dados = nos[lugar]
+        # Com os controles do player à vista, o tempo do vídeo fica por cima do quadro dos dados (26/12/2026: "00:00" virou o módulo de
+        # três aulas): os textos da aula são os de dentro do quadro na árvore, na mesma margem dele.
+        textos = [no for no in nos[lugar + 1:] if no["classe"] == "TextView" and _texto(no)
+                  and nova._dentro(cursos_robo._centro(no["caixa"]), dados["caixa"]) and abs(no["caixa"][0] - dados["caixa"][0]) <= 20]
         if len(textos) < 2 or textos[1]["caixa"][3] - textos[1]["caixa"][1] < ALTURA_DO_NOME:
             return None
         return {"modulo": _texto(textos[0]), "nome": _texto(textos[1])}

@@ -389,6 +389,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     site, a aula sem vídeo nunca tem os botões. Quando a aba levou de volta a uma aula já lida, a leitura acabou ali. **Regra:** antes de
     dizer que o botão não existe, esperar por ele; a aula já lida acaba só aquele pedaço do caminho; e o que falta sai da lista do site,
     aula por aula, comparando os nomes lidos com os dela. A lista que não bate fica à parte, no pacote, para dizer qual aula falta.
+64. **O que está por cima na tela não é do mesmo quadro** (26/12, a mesma leitura). Com os controles do player à vista, o tempo do vídeo
+    ("00:00") cai em cima do quadro com o módulo e o nome da aula: ele virou o módulo, e o módulo, o nome, em 5 das 29 telas guardadas, e
+    a lista do curso 32 foi aceita assim. **Regra:** os textos de um quadro são os de dentro dele na árvore, na margem dele, e não os que
+    só caem no mesmo lugar da tela; e toda lista lida ganha uma olhada nos nomes, além da conta das aulas.
 
 ## O que deu certo e vale repetir
 
