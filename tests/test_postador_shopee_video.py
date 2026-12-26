@@ -1732,6 +1732,23 @@ def test_gravar_no_explorar_guarda_quadros_e_fala_para_o_claude_e_o_log_so_tem_n
     assert ps.fazer_passo(celular, "gravar", "20") == (False, "a gravação não saiu")
 
 
+def test_todo_passo_que_o_explorar_faz_esta_na_lista_dos_aceitos():
+    # 26/12/2026, 20h33: o passo avisos tinha a função, o teste e a documentação, mas não o nome na lista, e o explorar o recusou
+    # depois de esperar uma aula acabar.
+    import ast
+    import inspect
+    feitos = set()
+    for no in ast.walk(ast.parse(inspect.getsource(ps.fazer_passo))):
+        if isinstance(no, ast.Compare) and isinstance(no.left, ast.Name) and no.left.id == "nome":
+            for valor in ast.walk(ast.Tuple(elts=no.comparators, ctx=ast.Load())):
+                if isinstance(valor, ast.Constant) and isinstance(valor.value, str):
+                    feitos.add(valor.value)
+    assert {"avisos", "respostas", "tocar", "treino"} <= feitos
+    for nome in feitos:
+        assert ps.separar_passos(nome) == [(nome, "")]
+
+
+
 def test_explorar_le_e_muda_o_volume_e_o_video_do_chrome(monkeypatch):
     # P291 1: no mapeamento do curso, o volume de mídia e o vídeo do Chrome, pelo adb, sem toque na tela.
     chamados = []

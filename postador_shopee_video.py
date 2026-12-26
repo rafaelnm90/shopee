@@ -3344,7 +3344,8 @@ def separar_passos(texto):
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "saude", "ajudante", "vitrine", "destaque",
-                  "grade", "fixar", "fixados", "perfil", "afiliado", "cliques", "treino"}
+                  "grade", "fixar", "fixados", "perfil", "afiliado", "cliques", "treino", "avisos",
+                  "respostas"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
