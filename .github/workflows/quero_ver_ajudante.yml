@@ -18,7 +18,12 @@ jobs:
   celular-e-tv:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        trecho: [tvs, versoes]
     env:
+      TRECHO: ${{ matrix.trecho }}
       IMAGEM_DO_CELULAR: system-images;android-35;google_apis;x86_64
       IMAGEM_DA_TV: system-images;android-33;android-tv;x86
     steps:

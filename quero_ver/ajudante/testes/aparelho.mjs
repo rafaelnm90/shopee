@@ -28,8 +28,14 @@ export function aparelho(nome) {
   /** Espera aparecer `oQue`, um pedaço do texto ou uma expressão, e devolve o lugar. */
   async function achar(oQue, segundos = 40) {
     for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {
-      const no = tela().find(({ texto }) => (oQue instanceof RegExp ? oQue.test(texto) : texto.includes(oQue)));
+      const agora = tela();
+      const no = agora.find(({ texto }) => (oQue instanceof RegExp ? oQue.test(texto) : texto.includes(oQue)));
       if (no) return no;
+      // A máquina emprestada às vezes se atrasa, e o Android tampa a tela para dizer que algo dele demorou.
+      if (agora.some(({ texto }) => /não está respondendo$|isn't responding$/.test(texto))) {
+        const espere = agora.find(({ texto }) => /^(Aguarde|Wait)$/.test(texto));
+        if (espere) await tocarEm(espere);
+      }
     }
     throw new Error(`${nome}: não apareceu ${oQue}`);
   }

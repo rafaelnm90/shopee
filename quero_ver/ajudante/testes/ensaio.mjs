@@ -1,12 +1,13 @@
 /**
- * O caminho inteiro do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar,
- * ligar, digitar o código, ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha,
- * pôr também uma LG de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, trocar-se três vezes por uma versão nova,
- * reiniciar, tirar a LG e desligar. No fim, o aplicativo assinado, o da pasta pronto/, abre. Quem liga os dois e abre as portas
- * entre eles é o quero_ver_ajudante.yml.
+ * O caminho do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar, ligar e
+ * digitar o código. Daí ele segue por um de dois trechos, porque inteiro levaria quase meia hora:
+ * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha, pôr também uma LG
+ *   de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, tirá-la e desligar o ajudante;
+ * - "versoes": trocar-se três vezes por uma versão nova, reiniciar e, no fim, abrir o aplicativo assinado, o da pasta pronto/.
+ * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
- * Uso: node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o adb lhes
- * dá e, os outros, as versões 1 a 4 dele, com a mesma assinatura.
+ * Uso: TRECHO=tvs node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o
+ * adb lhes dá e, os outros, as versões 1 a 4 dele, com a mesma assinatura.
  */
 
 import { readFileSync } from "node:fs";
@@ -22,6 +23,9 @@ const { _android } = createRequire(import.meta.url)("playwright");
 const [, , CELULAR, TV, APK, ...SEGUINTES] = process.argv;
 const PORTA = 8787;
 const AJUDANTE = "quero.ver.ajudante";
+const { TRECHO } = process.env;
+if (!["tvs", "versoes"].includes(TRECHO)) throw new Error("falta dizer o TRECHO: tvs ou versoes");
+const NO_NOME = "Que nome você quer para ela?";
 const PORTA_DO_CHROME = 9333;
 const celular = aparelho(CELULAR);
 const tv = aparelho(TV);
@@ -345,7 +349,7 @@ const ligou = await parte("ligar: o convite, a TV, o código e as permissões", 
   celular.foto("ajustes ligado");
 });
 
-const vendo = ligou && await parte("o Vou ver na TV", async () => {
+const vendo = ligou && TRECHO === "tvs" && await parte("o Vou ver na TV", async () => {
   await tocarNaPagina(/^Minha lista$/);
   await tocarNaPagina(/^Duna,/);
   await tocarNaPagina(/^Vou ver na TV$/);
@@ -382,7 +386,26 @@ if (vendo) {
   });
 }
 
-if (ligou) {
+/** A tela do ajudante, no alto dela ou rolada até os últimos botões. */
+async function abrirOAjudante({ rolar = true } = {}) {
+  celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
+  await celular.achar("Tudo ligado", 60);
+  if (rolar) celular.shell("input swipe 500 1800 500 300");
+}
+/** Troca o nome de uma TV na tela do ajudante. */
+async function darNome(tv, nome) {
+  await celular.tocar(tv);
+  await celular.achar(NO_NOME);
+  celular.foto("o nome da TV");
+  // O de antes vem escolhido: o que se digita fica no lugar dele.
+  celular.shell(`input text ${nome}`);
+  await celular.tocar(/^Pronto$/);
+  await celular.achar(new RegExp(`^${nome}$`));
+  await ate("o servidor sabe o nome", async () => (await ajudante()).tv.includes(nome) && nome, 20);
+}
+const chaves = () => celular.tela().filter((no) => no.classe === "Switch");
+
+if (ligou && TRECHO === "tvs") {
   await parte("a TV que se apaga, e o Parar no aviso", async () => {
     tv.shell("input keyevent HOME");
     // Quem sai do Quero Ver e volta o encontra com o que mudou enquanto isso.
@@ -428,13 +451,6 @@ if (ligou) {
     celular.shell("input keyevent WAKEUP; wm dismiss-keyguard");
   });
 
-  /** A tela do ajudante, no alto dela ou rolada até os últimos botões. */
-  const abrirOAjudante = async ({ rolar = true } = {}) => {
-    celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
-    await celular.achar("Tudo ligado", 60);
-    if (rolar) celular.shell("input swipe 500 1800 500 300");
-  };
-
   let lg;
   await parte("pôr também uma LG, que não dá código e pergunta na tela dela", async () => {
     lg = await abrirLg("127.0.0.1");
@@ -466,16 +482,8 @@ if (ligou) {
 
   await parte("dar um nome a uma TV, desligá-la e ligá-la de novo pela chave", async () => {
     const olhadas = async () => (await ajudante()).tv;
-    const NO_NOME = "Que nome você quer para ela?";
     await abrirOAjudante({ rolar: false });
-    await celular.tocar(/^TV LG$/);
-    await celular.achar(NO_NOME);
-    celular.foto("o nome da TV");
-    // O de antes vem escolhido: o que se digita fica no lugar dele.
-    celular.shell("input text Quarto");
-    await celular.tocar(/^Pronto$/);
-    await celular.achar(/^Quarto$/);
-    await ate("o servidor sabe o nome", async () => /Quarto/.test(await olhadas()) && olhadas(), 20);
+    await darNome(/^TV LG$/, "Quarto");
 
     await celular.tocar(/^Olhar para Quarto$/);
     await celular.achar("Não olho para ela.");
@@ -485,7 +493,6 @@ if (ligou) {
     await esperar(12_000);
     conferir("ele não procura a LG", lg.conversa === null);
 
-    const chaves = () => celular.tela().filter((no) => no.classe === "Switch");
     await celular.tocarEm(chaves().find((no) => no.marcado));
     await celular.achar("Não estou olhando nenhuma TV");
     await ate("o servidor sabe que ele não olha nenhuma", async () => (await olhadas()) === "" && "nenhuma", 20);
@@ -507,6 +514,24 @@ if (ligou) {
     await celular.achar("Tudo ligado", 5);
   });
 
+  await parte("tirar a LG e desligar pelo aplicativo", async () => {
+    await abrirOAjudante({ rolar: false });
+    await celular.tocar(/^Quarto$/);
+    await celular.tocar(/^Tirar esta TV$/);
+    await celular.achar("Tirar esta TV?");
+    celular.foto("tirar a TV");
+    await celular.tocar(/^Tirar Quarto$/);
+    await celular.achar("Tudo ligado");
+    conferir("a LG saiu", !celular.escrito().includes("Quarto"), celular.escrito());
+    await abrirOAjudante();
+    await celular.tocar(/^Desligar o ajudante$/);
+    await celular.achar("Falta ligar ao Quero Ver");
+    celular.foto("desligado");
+    await ate("o servidor sabe que desligou", async () => !(await ajudante()), 15);
+  });
+}
+
+if (ligou && TRECHO === "versoes") {
   const instalada = () => Number(celular.shell(`dumpsys package ${AJUDANTE} | grep -m1 -o 'versionCode=[0-9]*'`).split("=")[1]);
   const entrou = (versao) => () => instalada() === versao && `versão ${versao}`;
   /** Abre o ajudante, que acha a versão nova e diz que vai se trocar por ela. É tela de poucos segundos, e ler uma leva quase isso: ficam as fotos. */
@@ -526,11 +551,12 @@ if (ligou) {
   };
 
   const podeSeTrocar = await parte("a permissão de se atualizar, e a versão nova que entra sozinha quando ele é aberto", async () => {
+    await abrirOAjudante({ rolar: false });
+    await darNome(chaves()[0].texto.replace("Olhar para ", ""), "Sala");
     await abrirOAjudante();
     celular.foto("a permissão que falta");
     await celular.tocar(/^Permitir que eu me atualize$/);
-    await celular.achar(/^Permitir (desta|dessa) fonte$/i);
-    await celular.tocarEm(celular.tela().find((no) => no.classe === "Switch"));
+    await celular.tocar(/^Permitir (desta|dessa) fonte$/i);
     celular.foto("a permissão dada");
     // O Android fecha o ajudante quando ele ganha a permissão: na volta, a tela é refeita, e o convite de quando ele se ligou já não vale.
     celular.shell("input keyevent BACK");
@@ -544,7 +570,7 @@ if (ligou) {
     await ate("o Quero Ver sabe qual é a versão", async () => (await ajudante()).versao === 2 && "2", 60);
     await celular.tocarEm(await abrirAGaveta(/^Ajudante atualizado$/));
     await celular.achar("Tudo ligado");
-    conferir("as TVs continuam lá, com os nomes", /Quarto/.test(celular.escrito()) && celular.tela().filter((no) => no.classe === "Switch").length === 2, celular.escrito());
+    conferir("a TV continua lá, com o nome", /Sala/.test(celular.escrito()) && chaves().length === 1, celular.escrito());
     conferir("o aviso saiu", !avisos().some((a) => /^Ajudante atualizado/.test(a)));
   });
 
@@ -594,26 +620,10 @@ if (ligou) {
     tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
     await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
   });
-
-  await parte("tirar a LG e desligar pelo aplicativo", async () => {
-    await abrirOAjudante({ rolar: false });
-    await celular.tocar(/^Quarto$/);
-    await celular.tocar(/^Tirar esta TV$/);
-    await celular.achar("Tirar esta TV?");
-    celular.foto("tirar a TV");
-    await celular.tocar(/^Tirar Quarto$/);
-    await celular.achar("Tudo ligado");
-    conferir("a LG saiu", !celular.escrito().includes("Quarto"), celular.escrito());
-    await abrirOAjudante();
-    await celular.tocar(/^Desligar o ajudante$/);
-    await celular.achar("Falta ligar ao Quero Ver");
-    celular.foto("desligado");
-    await ate("o servidor sabe que desligou", async () => !(await ajudante()), 15);
-  });
 }
 
 // É o que vai para os celulares. Para o Android ele não é o mesmo dos testes, que sai antes.
-await parte("o assinado instala, abre e só aceita um Quero Ver com https", async () => {
+if (TRECHO === "versoes") await parte("o assinado instala, abre e só aceita um Quero Ver com https", async () => {
   celular.adb("uninstall", AJUDANTE);
   celular.adb("install", join(PRONTOS, `ajudante-${versaoPronta()}.apk`));
   const convidar = (outraCasa) => celular.shell(`am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://ligar?casa=${outraCasa}&convite=nenhum' ${AJUDANTE}`);
