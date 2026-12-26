@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia e da viseira do
-capacete (cena_da_frase.py). Os três primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0): os pacotes
-do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto e a trava são feitos aqui, do zero. Cada pancada
-cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água ou a viseira se mexe no desenho (desenho_da_cena._com_a_persiana e
-_com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu): mudou o
-tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
+Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
+capacete e da lousa (cena_da_frase.py). Os três primeiros, montados com pancadinhas gravadas de madeira, louça, vidro e pano, livres (CC0):
+os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto, a trava, o giz e o apagador são feitos
+aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira ou o apagador se mexe no desenho
+(desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente;
+desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a
+midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -210,9 +211,44 @@ def viseira(_pacote):
     return som + corre / corre.std() * correndo * 0.022
 
 
+ANTES_DA_LOUSA = 1.40                           # s do som antes de o apagador passar: o giz que escreve
+PASSADA = 1.15 / 3.06                           # s de cada passada dele (desenho_da_lousa.REVELACAO e PASSADAS)
+
+
+def lousa(_pacote):
+    """O giz que bate e risca a lousa, letra por letra, e o feltro que passa três vezes."""
+    dura = ANTES_DA_LOUSA + 3 * PASSADA + 0.30
+    t = np.arange(int(dura * R)) / R
+    som = np.zeros(len(t))
+    chiado = filtrado(SORTE.standard_normal(len(t)), 1900, 6800)
+    chiado /= np.abs(chiado).max()
+    segundo = 0.03
+    while segundo < ANTES_DA_LOUSA - 0.46:
+        # Cada traço: o toque seco da ponta, o risco curto e a volta, que quase não se ouve.
+        longo = SORTE.uniform(0.045, 0.105)
+        no_traco = (t - segundo) / longo
+        risco = np.clip(no_traco / 0.12, 0, 1) * np.clip((1 - no_traco) / 0.35, 0, 1) * (no_traco > 0)
+        treme = 0.75 + 0.25 * np.sin(2 * np.pi * SORTE.uniform(150, 260) * t)
+        som += chiado * risco * treme * SORTE.uniform(0.35, 0.75)
+        s = np.arange(int(0.03 * R)) / R
+        nota = SORTE.uniform(1250, 1900)
+        toque = np.sin(2 * np.pi * nota * s) * np.exp(-s / 0.0045) + 0.6 * np.sin(2 * np.pi * 420 * s) * np.exp(-s / 0.008)
+        por(som, toque, segundo, SORTE.uniform(0.35, 0.65))
+        segundo += longo + SORTE.uniform(0.012, 0.055)
+    for k in range(3):
+        # O feltro: um sopro grave e largo, que cresce no meio da passada e muda um pouco de tom a cada volta.
+        no_meio = (t - ANTES_DA_LOUSA - k * PASSADA) / PASSADA
+        passa = np.where((no_meio > 0) & (no_meio < 1.08), np.sin(np.pi * np.clip(no_meio / 1.08, 0, 1)) ** 1.3, 0)
+        feltro = filtrado(SORTE.standard_normal(len(t)), 240 + 40 * k, 2100 - 200 * (k == 1))
+        som += feltro / np.abs(feltro).max() * passa * 0.95
+        s = np.arange(int(0.06 * R)) / R
+        por(som, np.sin(2 * np.pi * 135 * s) * np.exp(-s / 0.014), ANTES_DA_LOUSA + k * PASSADA + 0.01, 0.5)
+    return som * np.clip((t[-1] - t) / 0.08, 0, 1)
+
+
 def main(pacote, pasta):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
-                      ("viseira", viseira)):
+                      ("viseira", viseira), ("lousa", lousa)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

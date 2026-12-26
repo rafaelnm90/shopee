@@ -56,6 +56,16 @@ def curva(de, ate, valor):
     return p * p * (3 - 2 * p)
 
 
+def nuvens(semente, tamanho, largura, altura, estica=1.0):
+    """Manchas lisas de -1 a 1, com `tamanho` px cada uma; estica: para o lado."""
+    passo = max(1, int(tamanho / 6))
+    pontos = np.random.default_rng(semente).standard_normal((altura // passo + 24, largura // passo + 24)).astype(np.float32)
+    borrao = max(0.7, tamanho / passo / 2.6)
+    pontos = cv2.GaussianBlur(pontos, (0, 0), sigmaX=borrao * estica, sigmaY=borrao)[8:-8, 8:-8]
+    pontos = cv2.resize(pontos, (largura, altura), interpolation=cv2.INTER_CUBIC)
+    return pontos / max(1e-6, float(np.abs(pontos).max()))
+
+
 def pulo(p, c=2.2):
     """A entrada que passa um pouco do tamanho e volta."""
     p = min(max(p, 0.0), 1.0)
