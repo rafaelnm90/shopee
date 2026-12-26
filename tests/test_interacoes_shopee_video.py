@@ -1345,6 +1345,11 @@ def test_o_comentario_no_proprio_video_nao_promete(monkeypatch):
     assert asyncio.run(it.gerar_proprio("Kit Capilar", TITULO_DO_POST, [])) == "Esse kit vem completo, corre no produto do vídeo"
     respostas = iter(["Massageia o pescoço no sofá, olha no produto do vídeo"])
     assert asyncio.run(it.gerar_proprio("Massageador de Pescoço", TITULO_DO_POST, [])).startswith("Massageia o pescoço")
+    # O de 26/12/2026: o cooler sem as horas no nome ganhou "Gelada o dia todo".
+    respostas = iter(["Cerveja gelada o dia todo! Olha no carrinho", "Cabe a bebida da turma toda! Olha no carrinho"])
+    assert asyncio.run(it.gerar_proprio("Caixa Térmica 42 Litros", TITULO_DO_POST, [])).startswith("Cabe a bebida")
+    respostas = iter(["Cerveja gelada o dia todo! Olha no carrinho"])
+    assert asyncio.run(it.gerar_proprio("Caixa Térmica 24 horas", TITULO_DO_POST, [])).startswith("Cerveja gelada")
 
 
 def test_depois_do_post_curte_o_video_comenta_e_curte_o_comentario(avisos, ia_do_proprio, pelo_link):

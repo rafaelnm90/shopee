@@ -1220,10 +1220,11 @@ async def _escrever_o_proprio(produto="", titulo="", anteriores=(), cupom="", cu
     texto dele para a IA: P360 1), o comentário fala dele sem valor nenhum em reais (CUPOM_RESTRITO_NO_PROPRIO). Com o
     produto abaixo do mínimo mais a folga (cupom_sem_o_preco e valores_do_cupom, os valores dele: P388 1), o comentário
     fala do cupom sem o preço com ele, só com os valores do cupom (CUPOM_SEM_O_PRECO_NO_PROPRIO). O que promete saúde,
-    resultado no corpo ou que o produto dura (promessas.promessa) também volta à IA.
+    resultado no corpo ou que o produto dura (promessas.promessa), ou afirma o que ninguém mostra nem diz (sem_prova), também volta à IA.
     """
     def gerar(pedido, serve=lambda texto: True):
-        return _gerar_proprio(pedido, anteriores, lambda texto: serve(texto) and not promessas.promessa(texto, produto))
+        return _gerar_proprio(pedido, anteriores, lambda texto: serve(texto) and not promessas.promessa(texto, produto)
+                              and not promessas.sem_prova(texto, f"{produto} {titulo}", mostra))
 
     prompt = PROMPT_PROPRIO.format(produto=produto or "—", titulo=titulo or "—",
                                    mostra=O_QUE_MOSTRA.format(mostra=mostra) if mostra else "", anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)

@@ -1491,7 +1491,7 @@ def test_revisao_pega_o_erro_so_com_letras_do_portugues(monkeypatch):
 
     monkeypatch.setattr(api_gemini, "analisar_video_gemini", analisar)
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", revisar)
-    textos = edicao_video.textos_da_tela("v.mp4", "Garrafa")
+    textos = edicao_video.textos_da_tela("v.mp4", "Garrafa 12 horas")
     assert (textos["nome"], textos["vantagem"], textos["chamada"]) == (
         "Garrafa Térmica", "Mantém gelado o dia todo", "Veja aqui embaixo")
     assert len(pedidos) == 1 and pedidos[0].startswith("Revise a ortografia") and "Mantem gelado" in pedidos[0]
@@ -1502,7 +1502,7 @@ def test_revisao_pega_o_erro_so_com_letras_do_portugues(monkeypatch):
     assert [(v["vantagem"], v["chamada"]) for v in textos["versoes"]] == [("Gelada por horas", "Toque no produto")]
     # Sem resposta, os textos ficam como a IA os deu.
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", lambda prompt, imagens=None: _sem_resposta())
-    assert edicao_video.textos_da_tela("v.mp4", "Garrafa")["nome"] == "Garrafa Termica"
+    assert edicao_video.textos_da_tela("v.mp4", "Garrafa 12 horas")["nome"] == "Garrafa Termica"
     linhas = [(l[2], l[3]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_ORTOGRAFIA]
     assert sorted(linhas) == [("revisada", "2 corrigido(s)"), ("revisada", "3 corrigido(s)"),
                               ("sem a revisão", "a IA não respondeu")]

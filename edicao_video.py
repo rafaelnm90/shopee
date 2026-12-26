@@ -3622,14 +3622,20 @@ PROCESSO_DA_PROMESSA = "edição do vídeo: promessa nos textos"
 SEM_PROMESSA, PROMESSA_TIRADA = "sem promessa", "com promessa, tirada"
 
 
-def _sem_promessa_nos_textos(textos, nome):
+def _dito(textos, nome):
+    """O nome do anúncio e a fala do vídeo: o que alguém disse do produto (promessas.sem_prova)."""
+    return " ".join([nome or "", *(str(trecho[2]) for trecho in textos.get("legendas") or () if len(trecho) > 2)])
+
+
+def _sem_promessa_nos_textos(textos, nome, visto=""):
     """
-    Os nossos textos sem a vantagem e a frase do começo que prometem saúde ou o que o vídeo não mostra (promessas.promessa):
-    a frase "Meu pé não cansa o dia todo" abriu a amostra de um chinelo em 24/12/2026. Muda textos e o devolve.
+    Os nossos textos sem a vantagem e a frase do começo que prometem saúde ou o que o vídeo não mostra (promessas.promessa) ou que afirmam
+    o que ninguém disse nem mostrou (promessas.sem_prova; visto: o que a IA vê no vídeo): a frase "Meu pé não cansa o dia todo" abriu a
+    amostra de um chinelo em 24/12/2026. Muda textos e o devolve.
     """
     onde = []
     for chave, rotulo in (("vantagem", "a vantagem"), ("gancho", "a frase do começo")):
-        if promessas.promessa(textos.get(chave), nome):
+        if promessas.promessa(textos.get(chave), nome) or promessas.sem_prova(textos.get(chave), _dito(textos, nome), visto):
             textos[chave] = ""
             onde.append(rotulo)
     registro_processos.registrar("shopee_video", PROCESSO_DA_PROMESSA, PROMESSA_TIRADA if onde else SEM_PROMESSA,
@@ -3766,8 +3772,11 @@ def _frase_limpa(frase):
     return _so_letras(frase, 10 ** 6).rstrip(" .")
 
 
-def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
-    """O porquê fixo de uma opção da frase do começo não servir; "" quando ela serve."""
+def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), dito=None, visto=""):
+    """
+    O porquê fixo de uma opção da frase do começo não servir; "" quando ela serve. dito e visto: o que a fala e a imagem do vídeo provam
+    (promessas.sem_prova); sem o dito, só o nome.
+    """
     limpa = _frase_limpa(frase)
     palavras = _sem_acento(limpa)
     if not palavras:
@@ -3786,6 +3795,8 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
         return PARECE_COPIA
     if promessas.promessa(limpa, nome):
         return promessas.promessa(limpa, nome)
+    if promessas.sem_prova(limpa, nome if dito is None else dito, visto):
+        return promessas.AFIRMA_SEM_PROVA
     if PALAVRAS_GENERICAS & set(palavras) or " de verdade" in " ".join(palavras):
         return SERVE_PARA_QUALQUER
     do_nome = [p for p in _sem_acento(nome) if p not in PALAVRAS_DE_LIGACAO]
@@ -3803,14 +3814,14 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=()):
     return ""
 
 
-def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=()):
+def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto=""):
     """
     Troca a frase do começo de textos pela primeira das opções (opcoes_da_frase_do_comeco) que serve; sem nenhuma, fica a
-    da 1ª resposta. O registro diz só qual opção foi ou os porquês fixos. Muda textos e o devolve.
+    da 1ª resposta. O registro diz só qual opção foi ou os porquês fixos. visto: o que a IA vê no vídeo. Muda textos e o devolve.
     """
     porques = []
     for numero, opcao in enumerate(opcoes, 1):
-        porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas)
+        porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas, _dito(textos, nome), visto)
         if not porque:
             textos["gancho"] = _frase_limpa(opcao)
             registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, UMA_DAS_OPCOES, f"a {numero}ª", ok=True)
@@ -3921,8 +3932,8 @@ def por_que_a_frase_nao_serve(frase, nome, marcas=()):
         return COM_A_MARCA
     if fala_de_promocao(frase):
         return COM_PROMOCAO
-    if promessas.promessa(frase, nome):
-        return promessas.promessa(frase, nome)
+    if promessas.promessa(frase, nome) or promessas.sem_prova(frase, nome):
+        return promessas.promessa(frase, nome) or promessas.AFIRMA_SEM_PROVA
     if not comeca_pelo_produto(frase, nome):
         return SEM_O_PRODUTO
     return ""
@@ -4160,12 +4171,13 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
                                 dados, bool(formula), video)
         ao_lado.shutdown(wait=False)
         textos = _sem_marca_nos_textos(_com_a_frase_da_capa(dados.get("capa"), textos, marcas), marcas)
-        textos = _sem_promessa_nos_textos(_sem_promocao_nos_textos(textos, cupom), nome)
+        visto = str(dados.get("mostra") or "")
+        textos = _sem_promessa_nos_textos(_sem_promocao_nos_textos(textos, cupom), nome, visto)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
         if lado != SEM_MINIATURA:
             textos = _conferir_o_canto(video, textos, olhado)
         textos = _com_a_fala_certa(video, textos)
-        textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas)
+        textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas, visto)
     textos = _revisar_ortografia(textos)
     if formula is not None and textos:
         textos["abertura"] = abertura_dos_textos(textos, formula)

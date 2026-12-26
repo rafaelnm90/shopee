@@ -2143,6 +2143,14 @@ async def varredor_de_lixeira():
     except Exception as e:
         logger.error(f"❌ Erro na varredura da lixeira: {e}")
 
+def agendar_faxina_atrasada():
+    """Na subida depois das 3h, o dia ainda sem a faxina (um deploy reiniciou o bot bem nessa hora) = uma daqui a 5 min."""
+    agora = datetime.now(fuso_horario)
+    if agora.hour < 3 or registro_processos.sequencia("bot_mestre", "faxina da lixeira", agora.strftime("%Y-%m-%d 00:00:00")):
+        return
+    scheduler.add_job(varredor_de_lixeira, 'date', run_date=agora + timedelta(minutes=5), id='lixeira_atrasada', replace_existing=True)
+
+
 async def apagar_mensagem_automatica(msg_id, chat_id=GRUPO_ID):
     """Apaga a mensagem; se ela já não existir, só registra no log."""
     try:
@@ -19632,6 +19640,7 @@ async def main():
     # Tabela do buscador; lixeira persistente às 03:00
     _iniciar_tabela_buscas()
     scheduler.add_job(varredor_de_lixeira, 'cron', hour=3, minute=0, timezone=FUSO_STR)
+    agendar_faxina_atrasada()
 
     # A lista das mudanças do Claude no dia (P449 1).
     scheduler.add_job(mandar_as_mudancas_do_dia, 'cron', hour=mudancas_rafael.HORA_DA_LISTA[0],
