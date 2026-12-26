@@ -729,6 +729,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o borrado do que voa sai de um desenho só, puxado no rumo em que cada ponto anda; a média de 5 desenhos deixava degraus na beirada;
     - o que muda de um jeito de desenhar para outro (o pano preso e o solto) passa aos poucos, com um quadro de cada lado comparado;
     - o movimento caro de calcular se faz uma vez e vai pronto num arquivo; o servidor só desenha.
+82. **Vi o vídeo inteiro, mas sem o app por cima (26/12, 8h).** Dos dez vídeos do robô que conferi de madrugada, dois narrados foram ao Rafael
+    com a 2ª linha da legenda embaixo do cartão do produto: as folhas mostravam o vídeo limpo, e eu olhei só ele. No vestido refeito, a
+    seta subiu com o cartão, a legenda ficou, e "ELEGÂNCIA?" encostou na plaquinha. **Regras**:
+    - conferir sempre com o que o app tapa desenhado (`edicao_video.o_que_o_app_tapa`): o cartão a 68% da altura, ou a 65% com o Rótulo de
+      IA, que vai em todo vídeo narrado ou feito por IA;
+    - o que divide o mesmo pedaço da tela (a seta, a legenda, a moldura) sobe e desce junto: mudou um, procurar os outros;
+    - procurar na palavra mais comprida e na que tem "g", "ç" ou acento: é nela que o encosto aparece primeiro;
+    - achado um defeito, voltar aos que já foram antes dele: o mesmo erro costuma estar em mais de um.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
