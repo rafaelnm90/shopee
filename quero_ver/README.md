@@ -75,15 +75,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   episódios de séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande
   maioria pela tv e não celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a
   dele. Por isso o ajudante, um aplicativo pequeno de Android que vê pela rede de casa o que a TV mostra: ele conta ao servidor,
-  que marca sozinho e deixa o Desfazer no aviso. O toque no Vou ver na TV diz o que é; quando a TV conta o título do que
-  está tocando, nem ele é preciso. A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
+  que marca sozinho e deixa o Desfazer no aviso. O toque no Vou ver na TV diz o que é; sem ele, o que passa espera a pessoa
+  dizer que era ela (26/12). A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
   antes. O que passa no próprio celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca
   nos outros.
 - 25/12/2026, com o aviso de um episódio de 11 minutos na tela: "e os outros em alguns eu assisto mais de um episódio em seguida.
   Vc vai conseguir automatizar pra ver os que eu vi ou não?" Por isso o app conta umas 4 horas de episódios seguidos (22 de 11
   minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
-  qual viu. Com o ajudante, cada um é marcado na hora dele. A série que a TV diz pelo nome é seguida até onde ele for; a que ela
-  não diz, só por essas horas, porque ele podia ter dormido com a TV ligada.
+  qual viu. Com o ajudante, cada um é marcado na hora dele, e a série é seguida até onde ele for.
   A LG dele diz o aplicativo, mas não o episódio, e o app imagina que é o seguinte dele. Quando é outro, o É outro episódio, na
   ficha, troca sem perder o tempo que já passou, e o que tinha sido marcado por engano volta a não visto.
 - 25/12/2026, com a ficha do Harry Potter: "essa série lançou 2 EP hj, eu assisti tudo e marquei assisti tudo, porém ao
@@ -105,6 +104,21 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026: "se caso eu vi 1, o 2, pulei o 3 e fui pro 4? Ele vai marcar somente o 1, o 2 e o 4, ou não?" Na TV que diz o
   episódio, sim. Na que não diz, vale a ordem deles, e o aviso que fica no celular lembra: "Se for outro episódio, toque aqui". O
   toque abre a ficha, onde está o É outro episódio.
+- 26/12/2026: "Se eu não estiver assistindo TV, mas uma outra pessoa aqui em casa estiver assistindo e o meu celular estiver logado
+  na mesma rede do Wi-Fi, ele vai falar que eu assisti?" e "guardasse a informação do que foi assistido, porque pode ser que no
+  final de eu assistir tudo eu marque, depois de acabar de ver todos os episódios, que era eu". Por isso, sem o Vou ver na TV, nada
+  vai para a lista sem ele dizer que era ele. O que passa fica guardado por 14 dias, com a pergunta no aviso do celular e no app:
+  Sou eu, enquanto está passando, ou Era eu, no fim, que marca tudo de uma vez. O Não sou eu cala a pergunta enquanto a TV continuar
+  naquilo. De madrugada, até as 8h, o celular não toca para perguntar: pode ser outra pessoa vendo, e ele, dormindo.
+- 26/12/2026: "Do tipo na hora q desconectar ele conecta sozinho dnovo e continua pegando de onde parou?" e "será q seria
+  interessante tirar esse limite de 4 horas?" Por isso a conta não tem mais fim: segue enquanto a TV estiver no streaming. Quando a
+  TV volta a ele, em até 40 minutos ele segue direto; depois disso, continua sozinho de onde parou, mas pergunta se é ele que
+  voltou a ver. E, na TV que não diz o que toca, depois de 4 horas sem nenhum sinal dele, pergunta se ainda é ele, porque ele pode
+  ter dormido: o que passar daí em diante espera a resposta.
+- 26/12/2026: "comecei a assistir e nem abri o aplicativo, mas eu gostaria que marcasse que eu assisti. Depois de assistir durante 5
+  horas 3 filmes, como que marcaria?" Na TV que diz o nome, cada filme da lista vira um "Era você?". Na que só diz o streaming, como
+  a LG dele, fica guardado, por 7 dias, de quando a quando ela ficou nele, e o app pergunta "O que você viu?", com o que está na
+  lista e passa ali. O YouTube não entra nisso: nele se vê de tudo.
 - 26/12/2026, com um vídeo de 15 sorteios seguidos: "Esse aleatórizar está aleatorizando mesmo? Está caindo sempre os mesmos". A
   continuação era quase sempre descartada, e o Harry Potter, o Matrix e o Senhor dos Anéis dele quase não saíam. Por isso o
   sorteio é entre o que pode aparecer, com a mesma chance para cada um: a sequência inteira conta como um. Ninguém volta antes de
@@ -126,6 +140,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
   guardado no banco, em `tv-contou` e `tv-cru`, nos `segredos`, para aprender como cada aplicativo dela fala); quanto do que a
   pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
+- `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
+  fica guardado até ela dizer que era ela, com o ponto em que parou em cada um; e as perguntas, no aviso do celular e no app, com o
+  que cada resposta faz. As horas que ela lê saem do `brasilia.js`.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
@@ -143,9 +160,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `pecas.js`, `capa.js`, `streamings.js` e `trilho.js`: o que as telas dividem, como o letreiro, a prateleira, a caixinha
     e a fila dos streamings.
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
-  - `vendo.js` e `pergunta.js`: o que a pessoa foi ver, a que horas acaba e a pergunta de quando ela volta.
+  - `vendo.js`, `pergunta.js` e `o_que_viu.js`: o que a pessoa foi ver e a que horas acaba; a pergunta de quando ela volta, e a do
+    que passou na TV; e a lista onde ela conta o que viu num streaming que ficou aberto.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
-  - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV e mostrar como vai.
+  - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV, mostrar como vai e levar as respostas dela.
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
