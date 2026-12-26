@@ -38,6 +38,7 @@ def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
                           ("O fundo aguenta até tijolo", promessas.PROMETE_DEMAIS),
                           # As do perfume de 26/12/2026.
                           ("Achei o perfume que fixa o dia todo", promessas.PROMETE_DEMAIS), ("Alta fixação", promessas.PROMETE_DEMAIS),
+                          ("Achei na Shopee o perfume que fixa", promessas.PROMETE_DEMAIS),
                           ("Fica cheirosa a noite toda", promessas.PROMETE_DEMAIS), ("Esse batom não sai", promessas.PROMETE_DEMAIS)):
         assert promessas.promessa(texto) == porque, texto
     for texto in ("Já sei com que roupa eu vou na festa", "Garanta o seu aqui embaixo", "Arruma tudo sem dor de cabeça",

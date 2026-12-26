@@ -5299,6 +5299,7 @@ def test_a_vez_da_formula_anda_e_o_rascunho_anota_so_a_frase_que_apareceu(bm, mo
     assert editar("POV: você não torce mais pano", medir_a_abertura=True) == (True, "formula")
     # Fora da medição: sem a vez e sem a anotação; a vez seguinte continua a de hoje.
     assert editar("Achei na Shopee o mop que torce") == (None, None)
+    assert editar("Achei o mop", medir_a_abertura=True, frase="Achei o mop") == (None, None)       # a que o Claude escolheu
     assert edicao_video.tirar_a_vez_da_formula() == edicao_video.FRASE_DE_HOJE
     # A frase que não aparece no vídeo (cobriria o produto, um rosto ou o que o criador pôs por cima) fica de fora.
     monkeypatch.setattr(edicao_video, "_letreiros", lambda *a, **k: ([], []))
@@ -5383,6 +5384,39 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     # Sem os fatos, a pergunta nem sai.
     pedidos.clear()
     assert edicao_video.opcoes_da_frase_do_comeco("Forma", {"dor": "gruda"}) == [] and not pedidos
+    # A frase que o Claude escolheu vai como ele a escreveu, sem as duas perguntas da frase e fora da medição.
+    textos = edicao_video.textos_da_tela("v.mp4", "Forma", edicao_video.SEM_MINIATURA, frase="Achei a forma que solta o gelo.")
+    assert textos["gancho"] == "Achei a forma que solta o gelo" and "abertura" not in textos
+    assert not any("As frases:" in pedido or "3 primeiros segundos" in pedido for pedido in pedidos)
+
+
+def test_as_frases_do_comeco_sao_lidas_de_novo_por_quem_assiste(monkeypatch):
+    # 26/12/2026: um tênis abriu com "POV: você esqueceu que o dia tem dez horas", que segue todas as regras e não quer dizer nada.
+    import json
+
+    import api_gemini
+    import registro_processos as rp
+    sem_sentido, boa, outra = "você esqueceu que o dia tem dez horas", "Já sei com que tênis eu vou", "Fui de tênis novo e perguntaram"
+    respostas, pedidos = [], []
+
+    async def ia(pedido, imagens=None):
+        pedidos.append((pedido, bool(imagens)))
+        return respostas.pop(0)
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(edicao_video, "_quadros_para_a_ia", lambda video: [(b"1", "image/jpeg")])
+
+    def opcoes(ordem, *frases):
+        respostas[:] = [json.dumps({"frases": list(frases or (sem_sentido, boa, outra))}), ordem]
+        return edicao_video.opcoes_da_frase_do_comeco("Tênis Casual", {"mostra": "mostra um tênis com detalhe rosa"})
+    assert opcoes('{"ordem": [3, 2, 3, 9, true, "1"]}') == [outra, boa]
+    # Ela lê só as frases, com o que o vídeo mostra, sem os quadros.
+    assert pedidos[1][0].count("mostra um tênis com detalhe rosa") == 1 and f"1. {sem_sentido}\n2. {boa}" in pedidos[1][0]
+    assert [com_quadros for _pedido, com_quadros in pedidos] == [True, False]
+    for sem_resposta in ("sem json", '{"ordem": []}', None):
+        assert opcoes(sem_resposta) == [sem_sentido, boa, outra]                # como vieram
+    assert opcoes("nem pergunta", boa) == [boa] and respostas == ["nem pergunta"]
+    linhas = [(l[2], l[3], l[5]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DE_QUEM_LE]
+    assert sorted(linhas) == [("lidas de novo", "2 de 3 ficam", 1), ("sem resposta", "", 3)]
 
 
 def test_por_que_uma_opcao_da_frase_do_comeco_nao_serve():

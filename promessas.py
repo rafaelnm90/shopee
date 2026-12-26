@@ -65,6 +65,7 @@ _PROMESSAS = (
         r"|\bn[ãa]o solta (?:a )?(?:cor|tinta)\b"
         # O perfume de 26/12/2026 abriu com "Achei o perfume que fixa o dia todo".
         r"|\bfixa(?:m|r|ndo)? (?:\w+ ){0,2}(?:o dia|a noite|por horas|\w+ horas|na pele)\b"
+        r"|\b(?:perfumes?|fragr[âa]ncias?|cheir\w+|col[ôo]nias?|aromas?|batom|maquiagem|esmalte) (?:\w+ ){0,3}fixam?\b"
         r"|\b(?:alta|boa|[óo]tima|muita|mais) fixa[çc][ãa]o\b"
         r"|\b(?:cheir\w+|perfum\w+|exala\w*|fragr[âa]ncias?|batom|maquiagem|esmalte) (?:\w+ ){0,5}"
         r"(?:o dia (?:todo|inteiro)|a noite (?:toda|inteira)|por horas|\w+ horas|n[ãa]o sai)\b"
