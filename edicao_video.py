@@ -2881,6 +2881,7 @@ def lugar_dos_textos(textos):
 # diz só se ele cobre o produto ou um rosto. A resposta dela decide: livre em todos os quadros, o texto do momento
 # entra; coberto, não aparece; sem a resposta, vale a 1ª (P220 1). DECISOES.md, Shopee Vídeo.
 QUADROS_DO_ALTO = 3                     # quadros de cada momento conferido, espalhados nele
+VEZES_DOS_QUADROS = 2                   # a resposta fora do formato é pedida de novo
 # A folha de cada momento vai à IA em JPEG, com a cor inteira em cada ponto (sem a subamostragem), para o
 # retângulo ficar nítido: uns 100 a 150 KB, um quinto do PNG.
 QUALIDADE_DOS_QUADROS = 85
@@ -2989,11 +2990,24 @@ def _quadros_do_momento(video, inicio, fim, caixa):
     return saida.getvalue()
 
 
+def _cobre_na_resposta(texto, quantos):
+    """
+    [cobre?] de cada lugar na resposta da IA, ou None fora do formato. Com um lugar só, ela às vezes responde por quadro ou sem a lista:
+    em 26/12/2026, a piscina ficou outra vez sem a seta por isso.
+    """
+    cobre = (_json_do_texto(texto) or {}).get("cobre")
+    if quantos == 1 and isinstance(cobre, bool):
+        cobre = [cobre]
+    if not isinstance(cobre, list) or not cobre or not all(isinstance(c, bool) for c in cobre):
+        return None
+    return [any(cobre)] if quantos == 1 else cobre if len(cobre) == quantos else None
+
+
 def _o_que_cobrem(video, lugares, nome="", o_que="", pedido=PROMPT_DO_ALTO):
     """
     [cobre?] de cada um dos lugares [(início, fim, caixa)], nos quadros do momento dele (_quadros_do_momento e o pedido): em
     algum quadro, o que vai entrar ali (o_que) fica em cima do produto ou de um rosto (PROMPT_DO_ALTO) ou do que o criador colou no
-    vídeo (PROMPT_DA_SETA)? (None, o porquê fixo) sem a resposta.
+    vídeo (PROMPT_DA_SETA)? A resposta fora do formato é pedida mais uma vez. (None, o porquê fixo) sem a resposta.
     """
     imagens = []
     for inicio, fim, caixa in lugares:
@@ -3001,13 +3015,15 @@ def _o_que_cobrem(video, lugares, nome="", o_que="", pedido=PROMPT_DO_ALTO):
         if imagem is None:
             return None, ALTO_SEM_OS_QUADROS
         imagens.append((imagem, "image/jpeg"))
-    texto = _resposta_das_fotos(pedido.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado", o_que=o_que), imagens)
-    if not texto.strip():
-        return None, ALTO_SEM_A_IA
-    cobre = (_json_do_texto(texto) or {}).get("cobre")
-    if not isinstance(cobre, list) or len(cobre) != len(lugares) or not all(isinstance(c, bool) for c in cobre):
-        return None, ALTO_FORA_DO_FORMATO
-    return cobre, ""
+    pergunta = pedido.format(quadros=QUADROS_DO_ALTO, nome=nome or "o produto anunciado", o_que=o_que)
+    for _vez in range(VEZES_DOS_QUADROS):
+        texto = _resposta_das_fotos(pergunta, imagens)
+        if not texto.strip():
+            return None, ALTO_SEM_A_IA
+        cobre = _cobre_na_resposta(texto, len(lugares))
+        if cobre is not None:
+            return cobre, ""
+    return None, ALTO_FORA_DO_FORMATO
 
 
 def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=False):
