@@ -16,7 +16,7 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `emojis/*.png` | os emojis Noto, do Google | googlefonts/noto-emoji, pelo pacote `@iconify-json/noto` | Apache License 2.0 |
 | `tecido.npz` | o movimento do pano ao vento | calculado por nós (`.claude/scripts/gerar_tecido.py`) | nosso |
 | `sons/persiana.flac`, `sons/azulejo.flac` e `sons/tecido.flac` | os sons de três aberturas | montados por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com pancadas e panos dos pacotes do Kenney (kenney.nl), pelo `game-sound-effects` do npm | CC0 1.0 |
-| `sons/fogos.flac` e `sons/onda.flac` | os sons dos fogos e da onda | feitos por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nossos |
+| `sons/fogos.flac`, `sons/onda.flac` e `sons/viseira.flac` | os sons dos fogos, da onda e da viseira | feitos por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nossos |
 | `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 
 Os textos das licenças: `letras/OFL.txt` (SIL Open Font License 1.1) e `APACHE-2.0.txt` (Apache License 2.0). Os emojis

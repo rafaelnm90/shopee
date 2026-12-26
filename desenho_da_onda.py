@@ -25,11 +25,6 @@ SOL = (0.72, 1.0)                       # de onde a luz vem: quanto da esquerda 
 SOBRA_DO_MAR = 600                      # px da tela menor: o mar é mais alto que a tela, para andar
 
 
-def _curva(de, ate, valor):
-    q = np.clip((valor - de) / (ate - de), 0, 1)
-    return q * q * (3 - 2 * q)
-
-
 def _nuvens(semente, tamanho, largura, altura, estica=1.0):
     """Manchas lisas de -1 a 1, com `tamanho` px cada uma; estica: para o lado."""
     passo = max(1, int(tamanho / 6))
@@ -65,7 +60,7 @@ def _a_areia():
         soltos[sorte.integers(0, ALTURA, quantos), sorte.integers(0, LARGURA, quantos)] = 1
         soltos = cv2.GaussianBlur(soltos, (0, 0), raio)
         cor += (soltos / float(soltos.max()) * valor)[..., None]
-    ceu = np.clip(nuvens(12, 427, 2.0) * 1.2 + 0.15, 0, 1) * _curva(0, 1, 0.35 + y / ALTURA)
+    ceu = np.clip(nuvens(12, 427, 2.0) * 1.2 + 0.15, 0, 1) * base.curva(0, 1, 0.35 + y / ALTURA)
     cor += ceu[..., None] * np.array([15, 21, 27], np.float32)
     return cor * (1.07 - 0.16 * np.hypot(x / LARGURA - 0.25, y / ALTURA - 0.15))[..., None]
 
@@ -109,7 +104,7 @@ class Onda:
         p = (t - self.revela) / REVELACAO
         if p < 0:
             u = min(1.0, max(0.0, t) / self.revela)
-            return 1073 - 167 * math.sin(math.pi * min(1.0, u * 1.18 + 0.02)) + 287 * float(_curva(0.55, 1.0, u))
+            return 1073 - 167 * math.sin(math.pi * min(1.0, u * 1.18 + 0.02)) + 287 * float(base.curva(0.55, 1.0, u))
         if p < COBRE:
             return 1400 - 1653 * (1 - (1 - p / COBRE) ** 1.9)
         if p < FERVE:
@@ -193,7 +188,7 @@ class Onda:
         fica = sombra * (1 - cobre)
         passa, mar = passa * fica, mar * fica[..., None] + branca * (luz * cobre)[..., None]
         if sumindo is not None:
-            resta = np.exp(np.minimum(dentro, 0) / 140) * ~molhado * (1 - float(_curva(0.72, 1.0, sumindo)))
+            resta = np.exp(np.minimum(dentro, 0) / 140) * ~molhado * (1 - float(base.curva(0.72, 1.0, sumindo)))
             fina = np.clip((self.renda[287 + de:287 + ALTA] - 0.90 + 0.36 * resta) / 0.10, 0, 1) * np.clip(resta * 2.2, 0, 1) * 0.86
             seca = 1 - 0.10 * resta
             passa, mar = passa * (1 - fina) * seca, (mar * (1 - fina)[..., None] + branca * fina[..., None]) * seca[..., None]
@@ -213,13 +208,13 @@ class Onda:
 
     def na_areia(self, escrever, t):
         """A areia com a frase, no segundo t, antes de a onda recuar. escrever(quadro): põe a frase no quadro (uint8)."""
-        voltando = float(_curva(0.52, 0.72, t / self.revela)) if t < self.revela else 0.0
+        voltando = float(base.curva(0.52, 0.72, t / self.revela)) if t < self.revela else 0.0
         return self._por_cima(self._escrita(self._molhada(t), escrever), self._a_agua(t, voltando))
 
     def no_video(self, imagem, t):
         """A onda recuando por cima do vídeo, com a renda que ela deixa para trás sumindo logo."""
         quanto = float(np.clip(((t - self.revela) / REVELACAO - FERVE) / (1 - FERVE), 0, 1))
-        return self._por_cima(imagem.astype(np.float32), self._a_agua(t, float(_curva(0, 0.25, quanto)), quanto))
+        return self._por_cima(imagem.astype(np.float32), self._a_agua(t, float(base.curva(0, 0.25, quanto)), quanto))
 
     def no_tempo(self, imagem, escrever, t):
         """O quadro do segundo t; imagem: o do vídeo."""
