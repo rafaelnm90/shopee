@@ -1,7 +1,7 @@
 /**
- * A tela inicial, a locadora: o letreiro, a busca e as prateleiras das séries começadas, do que a pessoa quer ver, do que
- * ela pode gostar e do que ela já viu. Cada prateleira mostra os mais recentes; a lista inteira, com os filtros, fica na
- * estante.
+ * A tela inicial, a locadora: o letreiro, a busca e as prateleiras das séries começadas, do que a pessoa quer ver, das séries
+ * que esperam episódio, do que ela pode gostar e do que ela já viu. Cada prateleira mostra os mais recentes; a lista inteira,
+ * com os filtros, fica na estante.
  */
 
 import { naTvAgora, temAjudante } from "./ajudante.js";
@@ -9,7 +9,7 @@ import { podeOferecerAvisos, recusarAvisos } from "./avisos.js";
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
 import { andamento } from "./episodios.js";
-import { ordenar } from "./filtros.js";
+import { ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
 import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
@@ -36,10 +36,11 @@ export function criarTelaLista({ aoVerTudo }) {
   } }, "Ver tudo", icone("depois"));
   const assistindo = prateleira(cartaoDaComecada, { nome: "Assistindo" });
   const paraVer = prateleira(cartaoDaLista, { nome: "Para ver", acao: verTudo("quero", "Ver tudo o que quero ver") });
+  const esperando = prateleira(cartaoDaLista, { nome: "Esperando episódio novo" });
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
   const sugestoes = criarSugestoes();
 
-  const minha = h("div", null, naTv, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, naTv, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -78,12 +79,13 @@ export function criarTelaLista({ aoVerTudo }) {
     topo.escrever({ nome: "Locadora", baixo: estado.ajustes.placa || "Quero ver" });
     if (busca.aberta()) return busca.aoMudar();
     const todos = ordenar(lista(), "recentes");
-    const quer = todos.filter((t) => t.estado === "quero");
-    const viu = todos.filter((t) => t.estado === "visto").sort((a, b) => (b.vistoEm || 0) - (a.vistoEm || 0));
+    const naParte = (qual) => todos.filter((t) => parteDaLista(t) === qual);
+    const quer = naParte("quero");
+    const espera = pelaData(naParte("espera"));
+    const viu = naParte("visto").sort((a, b) => (b.vistoEm || 0) - (a.vistoEm || 0));
     mostrarNaTv();
     mostrarNovidades(quer);
     ofertaDosAvisos.hidden = !quer.length || !podeOferecerAvisos() || temAjudante();
-    // As que estão à espera de um episódio novo não têm o que ver agora.
     const comecadas = quer.filter((t) => t.vistos && andamento(t).proximo);
     assistindo.el.hidden = !comecadas.length;
     assistindo.mostrar(comecadas, { contagem: `— ${comecadas.length}` });
@@ -92,6 +94,8 @@ export function criarTelaLista({ aoVerTudo }) {
       quantosTem: quer.length,
       vazia: quer.length ? null : vaziaDaVez(todos),
     });
+    esperando.el.hidden = !espera.length;
+    esperando.mostrar(espera, { contagem: `— ${espera.length}` });
     jaVi.el.hidden = !viu.length;
     jaVi.mostrar(viu.slice(0, NA_PRATELEIRA), { contagem: `— ${viu.length}`, quantosTem: viu.length });
     sugestoes.aoMudar();

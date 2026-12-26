@@ -2,10 +2,10 @@
 
 import { naTvAgora, temAjudante } from "./ajudante.js";
 import { avisosAgora, ligarAvisos, podeOferecerAvisos } from "./avisos.js";
-import { ErroDaFonte, asHoras, avisar, h, hoje, icone, linhaCurta, plural, quando, semMovimento } from "./base.js";
+import { ErroDaFonte, asHoras, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { andamento, sigla } from "./episodios.js";
-import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
+import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
 import { cancelar, foiVer, foiVerNaTv, temOQueVer, vendoEste } from "./vendo.js";
@@ -117,12 +117,15 @@ function rodapeDoCartaz(t) {
   return p;
 }
 
+const SEM_DATA = "Sem data";
+
 /** O que a fita colada na capa conta da série que a pessoa segue, ou que o título chegou num streaming dela. */
 function seloDo(t) {
   if (t.tipo !== "serie" || !t.vistos) return novidadeDe(t) ? "Chegou" : "";
   if (t.estado === "visto") return "";
   const { proximo } = andamento(t);
-  return proximo ? `Ver ${sigla(t, proximo)}` : "Em dia";
+  if (proximo) return `Ver ${sigla(t, proximo)}`;
+  return t.proximoEm >= hoje() ? `Sai ${t.proximoEm === hoje() ? "hoje" : diaMarcado(t.proximoEm)}` : SEM_DATA;
 }
 
 /** Tudo o que o cartaz mostra, dito em palavras para quem usa leitor de tela. */
@@ -147,7 +150,7 @@ export function cartaoDaLista(t) {
     const desenho = `${desenhoDo(novo)}|${selo}`;
     if (desenho !== desenhado) {
       desenhado = desenho;
-      lugar.replaceChildren(caixinha(novo), ...(selo ? [h("span", { class: selo === "Em dia" ? "selo apagado" : "selo" }, selo)] : []));
+      lugar.replaceChildren(caixinha(novo), ...(selo ? [h("span", { class: selo === SEM_DATA ? "selo apagado" : "selo" }, selo)] : []));
     }
     rodape.replaceChildren(rodapeDoCartaz(novo));
   };
@@ -207,13 +210,21 @@ export function botaoQuero(t, { destaque = false } = {}) {
     icone(quer ? "feito" : "mais"), quer ? "Na lista" : viu ? "Ver de novo" : "Quero ver");
 }
 
-/** Na ficha e no sorteio: manda para Já vi, ou traz de volta. */
+/** Para onde foi o que a pessoa acabou de ver: a série que ainda pode ter outro episódio fica na lista. */
+function ondeFicou({ titulo, estado: onde, proximoEm }) {
+  if (onde === "visto") return `${titulo} foi para Já vi.`;
+  return `${titulo} fica na lista${proximoEm >= hoje() ? `. O próximo episódio sai ${noDia(proximoEm)}.` : " até sair outro episódio."}`;
+}
+
+/** Na ficha e no sorteio: marca como visto, ou traz de volta para ver de novo. */
 export function botaoJaVi(t) {
   const item = naLista(t);
-  const viu = item?.estado === "visto";
+  const espera = Boolean(item) && parteDaLista(item) === "espera";
+  const viu = item?.estado === "visto" || espera;
   const aoTocar = () => {
-    if (viu) avisar(`${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
-    else avisar(`${t.titulo} foi para Já vi.`, ["Desfazer", marcarVisto(t)]);
+    if (viu) return avisar(espera ? `${t.titulo}: episódios desmarcados.` : `${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
+    const desfazer = marcarVisto(t);
+    avisar(ondeFicou(naLista(t)), ["Desfazer", desfazer]);
   };
   return h("button", { type: "button", class: viu ? "botao aceso" : "botao", "aria-pressed": String(viu), onclick: aoTocar }, icone(viu ? "feito" : "olho"), t.porTemporada ? "Já vi tudo" : "Já vi");
 }

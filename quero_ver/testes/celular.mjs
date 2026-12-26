@@ -138,6 +138,12 @@ export async function fiscalizar(pagina, nome) {
       if (width < 43.9 || height < 43.9) achadas.add(`alvo de ${Math.round(width)}x${Math.round(height)}: ${quem(el)}`);
       if (el.matches("input, select, textarea") && parseFloat(getComputedStyle(el).fontSize) < 16) achadas.add(`campo que faz o celular dar zoom: ${quem(el)}`);
     }
+    for (const el of tocaveis.filter((el) => el.matches(".segmentos button, .ficha-acoes button"))) {
+      const texto = [...el.childNodes].find((no) => no.nodeType === Node.TEXT_NODE);
+      const faixa = document.createRange();
+      faixa.selectNodeContents(texto);
+      if (faixa.getClientRects().length > 1 || el.scrollWidth > el.clientWidth) achadas.add(`nome do botão em duas linhas ou cortado: ${quem(el)}`);
+    }
     for (const el of tocaveis.filter((el) => el.matches("select"))) {
       const estilo = getComputedStyle(el);
       const regua = Object.assign(document.createElement("span"), { textContent: el.selectedOptions[0]?.text });

@@ -48,8 +48,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   assisti alguns episódios, então ele vai começar a partir do próximo episódio e não do começo da série." Por isso a ficha da
   série tem a lista dos episódios, a começada fica na prateleira Assistindo e o sorteio diz de qual continuar. O próximo é o
   que vem depois do último visto: quem pulou um episódio não volta a ele. A série em dia, à espera de episódio novo, fica
-  fora do sorteio, e a que ele viu inteira e não vai ter mais episódios vai sozinha para Já vi. A que ele mandou para Já vi
-  volta sozinha para a lista no dia em que sai episódio novo.
+  fora do sorteio, e a que ele viu inteira e não vai ter mais episódios vai sozinha para Já vi.
 - 25/12/2026: "a partir do momento que eu assisti o filme por completo, ou pelo menos 80% do filme, ele marca automaticamente
   no aplicativo que foi assistido. E a mesma coisa para a série", "não sei se tem como". Nenhum streaming conta a outro
   aplicativo o que está tocando nele. Por isso o app guarda a hora do toque no Abrir e, quando ele volta depois de 80% do
@@ -85,6 +84,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
   qual viu. Com o ajudante, cada um é marcado na hora dele. A série que a TV diz pelo nome é seguida até onde ele for; a que ela
   não diz, só por essas horas, porque ele podia ter dormido com a TV ligada.
+
+- 25/12/2026, com a ficha do Harry Potter: "essa série lançou 2 EP hj, eu assisti tudo e marquei assisti tudo, porém ao
+  assistir tudo já desmarcou como visto já e saiu da lista, mas e quando aparecer os episódios novo?" Por isso só vai para Já vi
+  a série que acabou. A que ainda pode ter episódio, vista até onde vai pelo Já vi tudo ou um por um, fica na lista, na
+  prateleira Esperando episódio novo, com a data do próximo na capa, e volta sozinha para Assistindo no dia em que ele sai.
 
 ## Onde fica cada coisa
 

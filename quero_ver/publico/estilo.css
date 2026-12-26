@@ -175,7 +175,7 @@ select {
 option { background: var(--mesa); color: var(--texto); }
 
 .segmentos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 6px 0; padding: 3px; border: 1px solid var(--fio); border-radius: var(--raio); }
-.segmentos button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--apoio); font-weight: 620; }
+.segmentos button { min-height: 44px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--apoio); font-weight: 620; white-space: nowrap; }
 .segmentos button[aria-pressed="true"] { background: var(--aceso); color: var(--tinta); font-weight: 720; }
 
 .formulario { display: grid; gap: 8px; max-width: 480px; }
@@ -437,7 +437,8 @@ option { background: var(--mesa); color: var(--texto); }
 .classificacao[data-idade="14"] { background: #f58220; color: #000; }
 .classificacao[data-idade="16"] { background: #d3141d; }
 .classificacao[data-idade="18"] { box-shadow: 0 0 0 1px var(--fio); }
-.ficha-acoes { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; }
+.ficha-acoes { display: grid; grid-template-columns: 1.35fr minmax(max-content, 1fr); gap: 10px; }
+.ficha-acoes .botao { padding-inline: 12px; }
 .ficha-corpo section { display: grid; gap: 10px; }
 .ficha-corpo h2 { color: var(--ciano); font-size: 15px; font-weight: 760; font-stretch: 100%; letter-spacing: .13em; text-transform: uppercase; }
 .sinopse { font-size: 17px; line-height: 1.5; }

@@ -1,6 +1,7 @@
 /** Filtro, ordem, gosto e sorteio da lista. Funções puras: recebem a lista e devolvem outra, sem tocar na tela. */
 
 import { normalizar } from "./base.js";
+import { emDia } from "./episodios.js";
 import { semRepetir } from "./servicos.js";
 import { semOsDe, semRepetirObra } from "./titulo.js";
 
@@ -30,8 +31,14 @@ export const lugarDo = (t, ids) => (estaNosMeus(t, ids) ? "aqui" : ondeVer(t).le
 /** O primeiro e o último ano de uma escolha como "1990-1999"; sem escolha, qualquer um serve. */
 export const anosDe = (escolha) => (escolha ? escolha.split("-").map(Number) : [0, Infinity]);
 
+/** Em que parte da lista o título está: "quero", o que há para ver; "espera", a série em dia, até sair outro episódio; ou "visto". */
+export const parteDaLista = (t) => (t.estado === "quero" && emDia(t) ? "espera" : t.estado);
+
+/** As séries que esperam episódio, a do mais próximo primeiro; no fim, as que ainda não têm data para ele. */
+export const pelaData = (titulos) => [...titulos].sort((a, b) => (a.proximoEm || "9999").localeCompare(b.proximoEm || "9999") || porNome(a, b));
+
 /**
- * `filtro`: {estado, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos` é
+ * `filtro`: {parte, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos` é
  * uma das escolhasDeAno; o `ate` é o tempo máximo em minutos (o do episódio, em série). O título sem ano ou sem duração
  * conhecida fica de fora do filtro dele.
  */
@@ -39,7 +46,7 @@ export function filtrar(titulos, filtro, meus = []) {
   const texto = normalizar(filtro.texto);
   const [doAno, aoAno] = anosDe(filtro.anos);
   return titulos.filter((t) => {
-    if (filtro.estado && t.estado !== filtro.estado) return false;
+    if (filtro.parte && parteDaLista(t) !== filtro.parte) return false;
     if (filtro.tipo && filtro.tipo !== "tudo" && t.tipo !== filtro.tipo) return false;
     if (filtro.genero && !(t.generos || []).includes(filtro.genero)) return false;
     if (filtro.servico === "meus" && !estaNosMeus(t, meus)) return false;

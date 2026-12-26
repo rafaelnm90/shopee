@@ -781,7 +781,7 @@ describe("no celular", { concurrency: 4 }, () => {
     };
     await verTudo("Dan Da Dan");
     await ficha.getByText("Você viu os 22 episódios").waitFor();
-    await ficha.locator(".da-vez").getByText("O próximo sai em 07/01/2099.").waitFor();
+    await daVez(pagina, "O próximo sai em 07/01/2099. Quando ele sair, ela volta sozinha para Assistindo, no alto da lista.");
     // A 2ª temporada segue a conta da primeira: do 13 ao 22, e os dois que ainda vão sair.
     await ficha.locator(".por-sair").first().waitFor();
     assert.deepEqual(await ficha.locator(".episodio-numero").allTextContents(), Array.from({ length: 12 }, (_, i) => String(13 + i)));
@@ -794,7 +794,8 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Desfazer").click();
     await daVez(pagina, "Você viu os 22 episódios");
     await botao("Voltar").click();
-    await elo(/^Dan Da Dan,.*, em dia$/).waitFor();
+    await elo(/^Dan Da Dan,.*, sai 07\/01\/2099$/).waitFor();
+    assert.deepEqual([await c.cartazes("Esperando episódio novo"), await c.cartazes("Para ver")], [["Dan Da Dan"], ["Fleabag"]]);
     assert.equal(await pagina.getByRole("heading", { name: /^Assistindo/ }).isHidden(), true);
 
     await elo("Sortear").click();
@@ -812,6 +813,53 @@ describe("no celular", { concurrency: 4 }, () => {
     await pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo", { exact: true }).selectOption({ label: "Séries" });
     await pagina.getByText("Você está em dia").waitFor();
     await c.fiscalizar("em dia no sorteio");
+    await c.fechar();
+  });
+
+  naCasa("o Já vi tudo da série que ainda vai ter episódio não a tira da lista: ela espera, com a data do próximo", async (casa, abrir) => {
+    const c = await abrir({ tela: [320, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Estreia da Semana", "Dan Da Dan", "Duna");
+    const ficha = pagina.locator("#ficha");
+    await elo(/^Dan Da Dan,/).click();
+    await botao("Já vi tudo").click();
+    await pagina.getByText("Dan Da Dan fica na lista. O próximo episódio sai em 07/01/2099.").waitFor();
+    await botao("Voltar").click();
+    const acesos = () => ficha.locator(".ficha-acoes button").evaluateAll((botoes) => botoes.map((b) => [b.innerText.trim(), b.getAttribute("aria-pressed")]));
+    await elo(/^Estreia da Semana,/).click();
+    await botao("Vi este").click();
+    await botao("Já vi tudo").click();
+    await pagina.getByText(`Estreia da Semana fica na lista. O próximo episódio sai em ${diaEMes(-5)}.`).waitFor();
+    assert.deepEqual(await acesos(), [["Na lista", "true"], ["Já vi tudo", "true"]]);
+    await daVez(pagina, `Você viu os 2 episódios O próximo sai em ${diaEMes(-5)}. Quando ele sair, ela volta sozinha para Assistindo, no alto da lista.`);
+    assert.equal(await botao("Vou ver na TV").count(), 0, "não há o que ver agora");
+    await c.fiscalizar("a série vista até onde vai");
+
+    await botao("Já vi tudo").click();
+    await pagina.getByText("Estreia da Semana: episódios desmarcados.").waitFor();
+    assert.deepEqual(await acesos(), [["Na lista", "true"], ["Já vi tudo", "false"]]);
+    await daVez(pagina, "O próximo é o T1 E2");
+    await botao("Desfazer").click();
+    await daVez(pagina, "Você viu os 2 episódios");
+
+    await botao("Voltar").click();
+    assert.deepEqual([await c.cartazes("Esperando episódio novo"), await c.cartazes("Para ver")], [["Estreia da Semana", "Dan Da Dan"], ["Duna"]], "a do episódio mais próximo primeiro");
+    await elo(new RegExp(`^Estreia da Semana,.*, sai ${diaEMes(-5)}$`)).waitFor();
+    assert.equal(await pagina.getByRole("heading", { name: /^Já vi/ }).isHidden(), true);
+    await c.fiscalizar("a prateleira das que esperam episódio");
+    await elo("Ver tudo o que quero ver").click();
+    await botao("Esperando 2").click();
+    await elo(/^Estreia da Semana,/).waitFor();
+    assert.deepEqual(await c.cartazes("Títulos da lista"), ["Estreia da Semana", "Dan Da Dan"]);
+    await c.fiscalizar("a estante das que esperam episódio");
+    await botao("Já vi 0").click();
+    await pagina.getByText("Você ainda não marcou nada como visto").waitFor();
+    await elo("Minha lista").click();
+    await pagina.getByRole("searchbox").fill("Dark");
+    await elo(/^Dark/).click();
+    await botao("Já vi tudo").waitFor();
+    await c.fiscalizar("a ficha da série que não está na lista, no celular pequeno");
     await c.fechar();
   });
 
@@ -1164,7 +1212,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^Estreia da Semana,/).click();
     await botao("Já vi tudo").click();
     await botao("Voltar").click();
-    assert.deepEqual(await c.cartazes("Já vi"), ["Estreia da Semana"]);
+    assert.deepEqual(await c.cartazes("Esperando episódio novo"), ["Estreia da Semana"]);
     await elo(/^Dark,.* em Netflix/).waitFor();
     await tudoSalvo(pagina);
 
@@ -1188,7 +1236,8 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
     assert.deepEqual((await c.cartazes("Para ver")).sort(), ["Dark", "Estreia da Semana", "Estreia do Mês que Vem"]);
     assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
-    await c.fiscalizar("a série de Já vi com episódio novo");
+    assert.equal(await pagina.getByRole("heading", { name: /^Esperando/ }).isHidden(), true);
+    await c.fiscalizar("a série que esperava, com episódio novo");
     await tudoSalvo(pagina);
     const conferidos = () => casa.mundo.pedidos.slice(jaPedidos).filter((p) => /^GET \/tmdb\/(movie|tv)\/\d+\?/.test(p)).map((p) => p.match(/\/(\d+)\?/)[1]).sort();
     assert.deepEqual(conferidos(), ["438631", "70523", "900003", "900005"], "cada um, uma vez só");

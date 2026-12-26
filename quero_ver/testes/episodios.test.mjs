@@ -123,9 +123,28 @@ test("a série que volta de Já vi recomeça; a mandada para lá sem querer volt
   assert.equal(proximo(naMemoria(office)), "T1 E3");
 });
 
-test("a que está em Já vi volta para a lista quando sai episódio novo, e segue dele", () => {
+test("o Já vi tudo da série que ainda pode ter outro episódio a deixa na lista, em dia, e de novo ele desmarca", () => {
+  nucleo.marcarEpisodios(noAr, eps(1, 1, 2));
+  const desfazer = nucleo.marcarVisto(noAr);
+  const emDiaAgora = naMemoria(noAr);
+  assert.deepEqual([emDiaAgora.estado, emDiaAgora.vistos, emDiaAgora.vistoEm, emDia(emDiaAgora)], ["quero", { 1: "1-6", 2: "1-4" }, undefined, true]);
+  nucleo.adicionar(noAr);
+  assert.equal(proximo(naMemoria(noAr)), "T1 E3", "ela volta a onde a pessoa estava");
+  desfazer();
+  assert.equal(proximo(naMemoria(noAr)), "T1 E3");
+
+  // Marcada antes de se saber os episódios, a série só ganha o lugar dela quando a ficha chega.
+  const semEpisodios = { ...noAr, id: "serie-10", tmdb: 10, titulo: "Outra", porTemporada: undefined, terminou: undefined };
+  nucleo.marcarVisto(semEpisodios);
+  assert.equal(naMemoria(semEpisodios).estado, "visto");
+  assert.equal(nucleo.juntarFicha(naMemoria(semEpisodios), noAr, []).estado, "quero");
+  assert.equal(nucleo.juntarFicha(naMemoria(semEpisodios), office, []).estado, "visto");
+});
+
+test("a que está em Já vi volta para a lista quando se sabe de outro episódio, e segue dele", () => {
   const emJaVi = tituloConferido({ ...noAr, estado: "visto", vistoEm: 5, vistos: { 1: "1-6", 2: "1-4" } });
-  assert.deepEqual([nucleo.juntarFicha(emJaVi, noAr, []).estado, nucleo.juntarFicha(emJaVi, noAr, []).vistoEm], ["visto", 5], "sem episódio novo, ela fica lá");
+  const acabada = nucleo.juntarFicha(emJaVi, { ...noAr, terminou: true }, []);
+  assert.deepEqual([acabada.estado, acabada.vistoEm], ["visto", 5], "a que acabou fica lá");
   const comNovo = nucleo.juntarFicha(emJaVi, { ...noAr, porTemporada: [[1, 6], [2, 5]] }, []);
   assert.deepEqual([comNovo.estado, comNovo.vistoEm, proximo(comNovo)], ["quero", null, "T2 E5"]);
   // O último de todos, já no dia em que ele sai, leva a série de volta para Já vi.

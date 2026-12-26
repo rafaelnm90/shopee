@@ -78,15 +78,26 @@ export function emDia(t) {
   return total > 0 && !proximo;
 }
 
-/** O título como fica em Já vi; da série, contam como vistos os episódios que já saíram. */
-export const comoVisto = (t, agora = Date.now()) => ({ ...t, estado: "visto", vistos: anotar(t, episodiosDe(t)), adicionado: t.adicionado || agora, vistoEm: agora });
-
-/** A série com estes episódios vistos ou, com `viu` falso, por ver. Ela vai para Já vi quando acaba. */
-export function comEpisodios(t, quais, viu = true, agora = Date.now()) {
-  const marcada = { ...t, vistos: anotar(t, quais, viu), adicionado: t.adicionado || agora };
-  const vista = viu && (t.estado === "visto" || (Boolean(t.terminou) && emDia(marcada)));
-  return { ...marcada, estado: vista ? "visto" : "quero", vistoEm: vista ? agora : null };
+/**
+ * A série no lugar dela. Em Já vi fica só a que acabou e a pessoa viu inteira; a que ainda pode ter outro episódio fica na
+ * lista, mesmo com todos vistos, para ele não sair sem ela saber.
+ */
+export function noLugar(t, agora = Date.now()) {
+  const acabou = Boolean(t.terminou) && emDia(t);
+  if (acabou === (t.estado === "visto")) return t;
+  return { ...t, estado: acabou ? "visto" : "quero", vistoEm: acabou ? agora : null };
 }
+
+/** O título visto: o filme vai para Já vi; da série, contam como vistos os episódios que já saíram. */
+export function comoVisto(t, agora = Date.now()) {
+  const episodios = episodiosDe(t);
+  const visto = { ...t, estado: "visto", vistos: anotar(t, episodios), adicionado: t.adicionado || agora, vistoEm: agora };
+  return episodios.length ? noLugar(visto, agora) : visto;
+}
+
+/** A série com estes episódios vistos ou, com `viu` falso, por ver. */
+export const comEpisodios = (t, quais, viu = true, agora = Date.now()) =>
+  noLugar({ ...t, estado: t.estado || "quero", vistos: anotar(t, quais, viu), adicionado: t.adicionado || agora }, agora);
 
 /** Os que a pessoa deixou para trás sem marcar ao pular para este. Se ela viu o logo antes dele, não pulou nenhum agora. */
 export function pulados(t, episodio) {

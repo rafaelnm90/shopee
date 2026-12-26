@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { achadosDeAntes, cartazesDaFita, contar, escolhasDeAno, filtrar, jaAchados, lugarDo, oQueTemNaLista, ondeVer, ordenar, porGosto, porNomeParecido, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
+import { achadosDeAntes, cartazesDaFita, contar, escolhasDeAno, filtrar, jaAchados, lugarDo, oQueTemNaLista, ondeVer, ordenar, pelaData, porGosto, porNomeParecido, porVerNaOrdem, sortear } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
 import { mesmaObra, semOsDe, semRepetirObra, tituloConferido } from "../publico/js/titulo.js";
@@ -264,11 +264,16 @@ test("as sugestões vêm do que mais combina com a lista para o que menos combin
 
 test("os filtros da lista", () => {
   const lista = [{ ...duna, estado: "quero" }, { ...dark, estado: "quero" }, { ...duna, id: "x", titulo: "Visto", estado: "visto" }];
+  const emDia = (titulo, proximoEm) => ({ ...dark, id: titulo, titulo, estado: "quero", porTemporada: [[1, 2]], vistos: { 1: "1-2" }, proximoEm });
   const nomes = (filtro, meus) => filtrar(lista, filtro, meus).map((t) => t.titulo);
-  assert.deepEqual(nomes({ estado: "quero" }), ["Duna", "Dark"]);
-  assert.deepEqual(nomes({ estado: "quero", tipo: "serie" }), ["Dark"]);
-  assert.deepEqual(nomes({ estado: "quero", ate: 60 }), ["Dark"]);
-  assert.deepEqual(nomes({ estado: "quero", servico: "meus" }, ["hbomax"]), ["Duna"]);
+  assert.deepEqual(nomes({ parte: "quero" }), ["Duna", "Dark"]);
+  assert.deepEqual(nomes({ parte: "quero", tipo: "serie" }), ["Dark"]);
+  assert.deepEqual(nomes({ parte: "quero", ate: 60 }), ["Dark"]);
+  assert.deepEqual(nomes({ parte: "quero", servico: "meus" }, ["hbomax"]), ["Duna"]);
+  assert.deepEqual(nomes({ parte: "visto" }), ["Visto"]);
+  const comEspera = [...lista, emDia("Sem data"), emDia("Em março", "2027-03-01"), emDia("Em janeiro", "2027-01-03")];
+  assert.deepEqual(filtrar(comEspera, { parte: "quero" }).map((t) => t.titulo), ["Duna", "Dark"], "a série em dia não tem o que ver agora");
+  assert.deepEqual(pelaData(filtrar(comEspera, { parte: "espera" })).map((t) => t.titulo), ["Em janeiro", "Em março", "Sem data"]);
   assert.deepEqual(nomes({ genero: "Mistério" }), ["Dark"]);
   assert.deepEqual(nomes({ texto: "DUNÁ" }), ["Duna"]);
   assert.deepEqual(nomes({ texto: "dune" }), ["Duna", "Visto"]);

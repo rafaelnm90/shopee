@@ -62,7 +62,8 @@ export function criarEpisodios() {
   function desenharDaVez({ total, vistos, proximo }) {
     const quantos = vistos ? `Você viu ${vistos} de ${total}` : plural(total, "episódio", "episódios");
     if (!proximo) {
-      const vem = t.proximoEm >= hoje() ? `O próximo sai ${noDia(t.proximoEm)}.` : t.terminou ? "A série acabou." : "Ainda não há data para o próximo.";
+      const vem = t.terminou ? "A série acabou."
+        : `${t.proximoEm >= hoje() ? `O próximo sai ${noDia(t.proximoEm)}.` : "Ainda não há data para o próximo."} Quando ele sair, ela volta sozinha para Assistindo, no alto da lista.`;
       return daVez.replaceChildren(h("p", { class: "linha-texto" }, h("strong", null, total === 1 ? "Você viu o episódio que saiu" : `Você viu os ${total} episódios`), h("span", { class: "apoio" }, vem)));
     }
     const sobre = temporadaDe(t, proximo.temporada)?.[proximo.episodio - 1];

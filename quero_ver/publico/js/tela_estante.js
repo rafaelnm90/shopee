@@ -1,7 +1,7 @@
-/** A estante: a lista inteira do que a pessoa quer ver ou já viu, com os filtros. Abre pelo Ver tudo da tela inicial. */
+/** A estante: a lista inteira, com os filtros, em três partes: o que há para ver, as séries que esperam episódio e o que a pessoa já viu. */
 
 import { h, icone } from "./base.js";
-import { ORDENS_DA_LISTA, contar, filtrar, oQueTemNaLista, ordenar } from "./filtros.js";
+import { ORDENS_DA_LISTA, contar, filtrar, oQueTemNaLista, ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { estado, lista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDaLista, contagem, grade, recado, segmentos, seletor } from "./pecas.js";
 
@@ -9,7 +9,7 @@ import { caixinhasVazias, cartaoDaLista, contagem, grade, recado, segmentos, sel
 const COM_FILTRO = 7;
 
 export function criarTelaEstante({ aoVoltar }) {
-  const filtro = { estado: "quero", tipo: "", servico: "", genero: "", ordem: "recentes" };
+  const filtro = { parte: "quero", tipo: "", servico: "", genero: "", ordem: "recentes" };
   const quantos = h("p", { class: "apoio" });
   const grid = grade(cartaoDaLista, { rotulo: "Títulos da lista" });
   const recados = h("div");
@@ -18,7 +18,7 @@ export function criarTelaEstante({ aoVoltar }) {
     filtro[campo] = valor;
     desenhar();
   };
-  const abas = segmentos({ rotulo: "Mostrar", opcoes: [["quero", "Para ver"], ["visto", "Já vi"]], valor: "quero", aoMudar: mudar("estado") });
+  const abas = segmentos({ rotulo: "Mostrar", opcoes: [["quero", "Para ver"], ["espera", "Esperando"], ["visto", "Já vi"]], valor: "quero", aoMudar: mudar("parte") });
   const tipo = seletor({ rotulo: "Tipo", opcoes: [["", "Filme e série"], ["filme", "Filmes"], ["serie", "Séries"]], aoMudar: mudar("tipo") });
   const servico = seletor({ rotulo: "Streaming", opcoes: [["", "Qualquer streaming"]], aoMudar: mudar("servico") });
   const genero = seletor({ rotulo: "Gênero", opcoes: [["", "Qualquer gênero"]], aoMudar: mudar("genero") });
@@ -37,7 +37,8 @@ export function criarTelaEstante({ aoVoltar }) {
   function recadoDaVez(todos) {
     if (!todos.length) return recado("Sua estante está vazia", "Escolha títulos nos catálogos dos streamings ou busque pelo nome.", ["Ver os catálogos", "#catalogos"]);
     if (filtro.tipo || filtro.servico || filtro.genero) return recado("Nada com esses filtros", "", ["Limpar os filtros", limparFiltros]);
-    if (filtro.estado === "visto") return recado("Você ainda não marcou nada como visto", "Abra um título e toque em Já vi. Ele sai do sorteio e vem para cá.");
+    if (filtro.parte === "espera") return recado("Nenhuma série esperando episódio", "A que você já viu até onde ela vai fica aqui e, quando sai o próximo, volta sozinha para Assistindo.");
+    if (filtro.parte === "visto") return recado("Você ainda não marcou nada como visto", "Abra um título e toque em Já vi. Ele sai do sorteio e vem para cá.");
     return recado("Você já viu tudo da lista", "Hora de pôr mais títulos.", ["Ver os catálogos", "#catalogos"]);
   }
 
@@ -47,18 +48,21 @@ export function criarTelaEstante({ aoVoltar }) {
       return recados.replaceChildren(caixinhasVazias(6));
     }
     const todos = lista();
-    const paraVer = todos.filter((t) => t.estado === "quero").length;
+    const quantosEm = (parte) => todos.filter((t) => parteDaLista(t) === parte).length;
     abas.el.hidden = !todos.length;
     seletores.hidden = todos.length < COM_FILTRO && !filtro.tipo && !filtro.servico && !filtro.genero;
-    abas.escrever("quero", `Para ver ${paraVer}`);
-    abas.escrever("visto", `Já vi ${todos.length - paraVer}`);
+    for (const [parte, nome] of [["quero", "Para ver"], ["espera", "Esperando"], ["visto", "Já vi"]]) abas.escrever(parte, `${nome} ${quantosEm(parte)}`);
 
-    const tem = oQueTemNaLista(todos.filter((t) => t.estado === filtro.estado));
+    const tem = oQueTemNaLista(todos.filter((t) => parteDaLista(t) === filtro.parte));
     const { meus } = estado.ajustes;
     filtro.servico = servico.oferecer([["", "Qualquer streaming"], ...(meus.length ? [["meus", "Só os meus"]] : []), ...tem.servicos.map((s) => [s.id, `${s.nome} (${s.quantos})`])], filtro.servico);
     filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...tem.generos.map((g) => [g, g])], filtro.genero);
 
-    const visiveis = ordenar(filtrar(todos, filtro, meus), filtro.ordem);
+    // A série que espera episódio fica sempre na ordem dele: a do mais próximo primeiro.
+    const espera = filtro.parte === "espera";
+    ordem.el.hidden = espera;
+    const daParte = filtrar(todos, filtro, meus);
+    const visiveis = espera ? pelaData(daParte) : ordenar(daParte, filtro.ordem);
     quantos.textContent = contagem(contar(visiveis));
     grid.mostrar(visiveis);
     recados.replaceChildren(...(visiveis.length ? [] : [recadoDaVez(todos)]));
@@ -69,9 +73,9 @@ export function criarTelaEstante({ aoVoltar }) {
     nome: "Estante",
     aoEntrar: desenhar,
     aoMudar: desenhar,
-    /** Escolhe a aba antes de a tela abrir: "quero" ou "visto". */
+    /** Escolhe a aba antes de a tela abrir: "quero", "espera" ou "visto". */
     mostrar(qual) {
-      filtro.estado = qual;
+      filtro.parte = qual;
       abas.marcar(qual);
     },
   };
