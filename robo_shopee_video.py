@@ -15387,10 +15387,15 @@ def _guardar_o_perfil(painel, i):
         gravar_estado(conta_marca=interacoes.marca(dono))
 
 
+def _da_conta(nome):
+    """O nome é o do perfil do Rafael? O visto nas respostas (conta_marca) e os que a troca do perfil pôs e tirou (contas_marcas)."""
+    estado = ler_estado()
+    return bool(nome) and interacoes.marca(nome) in {estado.get("conta_marca"), *(estado.get("contas_marcas") or [])}
+
+
 def _proprio(video):
-    """O vídeo do feed é do próprio Rafael? Pelo nome do perfil (visto nas respostas) ou pelo título postado."""
-    conta = ler_estado().get("conta_marca")
-    if conta and interacoes.marca(video["autor"]) == conta:
+    """O vídeo do feed é do próprio Rafael? Pelo nome do perfil (_da_conta) ou pelo título postado."""
+    if _da_conta(video["autor"]):
         return True
     return any(interacoes.parecidos(r["titulo"] or "", video["legenda"]) for r in listar("postado") if r["titulo"])
 
@@ -15677,9 +15682,8 @@ def live_pendente(agora=None):
 
 
 def _live_propria(live):
-    """A live é do próprio Rafael? Pelo nome do perfil (o das respostas)."""
-    conta = ler_estado().get("conta_marca")
-    return bool(conta) and interacoes.marca(live["anfitriao"]) == conta
+    """A live é do próprio Rafael? Pelo nome do perfil (_da_conta)."""
+    return _da_conta(live["anfitriao"])
 
 
 def comentar_numa_live(d, agora=None):

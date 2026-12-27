@@ -1061,6 +1061,17 @@ def test_feed_pula_a_live_e_o_video_do_rafael_curte_e_comenta_um_de_outro_criado
     assert app.comentarios == {2: ["Que achado! 0"], 3: ["Que achado! 1"]}
 
 
+def test_depois_da_troca_do_nome_do_perfil_os_videos_de_antes_continuam_sendo_dele(avisos, ia_do_feed):
+    # P467 1: com o nome novo no perfil, o app pode mostrar o de antes por um tempo, e o robô nunca comenta no próprio vídeo.
+    assert not robo._da_conta("Loja Rafa") and not robo._da_conta("")
+    robo.gravar_estado(conta_marca=it.marca("Nome Novo"), contas_marcas=[it.marca("Loja Rafa"), it.marca("Nome Novo")])
+    assert robo._da_conta("Loja Rafa") and robo._da_conta("Nome Novo") and not robo._da_conta("Ana Achados")
+    app = CelularDoFeed()
+    assert robo.interagir_no_feed(app, momento("2026-10-24 10:00")) == "feed: 1 vídeo curtido e comentado"
+    assert app.comentarios == {2: ["Que achado! 0"]}
+    assert robo._live_propria({"anfitriao": "Loja Rafa"}) and not robo._live_propria({"anfitriao": "Ana Achados"})
+
+
 def test_rodada_do_feed_faz_um_video_so_mesmo_com_os_5_do_dia_por_fazer(avisos, ia_do_feed):
     # Escolha do Rafael (P152): um vídeo por rodada, nunca vários seguidos, mesmo com os 5 do dia
     # por fazer e o dia acabando.
