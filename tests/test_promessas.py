@@ -84,6 +84,19 @@ def test_resultado_no_corpo_de_quem_usa_e_promessa():
     assert promessas.promessa("Faz o cabelo crescer", "Tônico do Crescimento Capilar") == promessas.PROMETE_NO_CORPO
 
 
+def test_resultado_com_prazo_e_promessa():
+    # A aula 137 do curso 26 (27/12/2026): "elimine", "acabe com" e "em 12 dias" são o que mais dá vídeo restrito.
+    for texto in ("Elimine manchas em 12 dias", "Resultado em 7 dias", "Cabelo novo em três lavagens", "Mudou em só uma semana",
+                  "Senti diferença já no primeiro uso", "Brilha desde a primeira aplicação", "Resultado imediato", "Em 1 mês já não parece o mesmo"):
+        assert promessas.promessa(texto) == promessas.PROMETE_COM_PRAZO, texto
+    for texto in ("Coube a roupa de 3 dias", "Foi comigo em 5 dias de praia", "Pipoca pronta em 5 minutos", "Usei no primeiro dia de aula",
+                  "Paguei e chegou", "Em casa todo mundo quer um", "Um para cada dia da semana"):
+        assert promessas.promessa(texto) == "", texto
+    # "Mancha", sozinha: a do sofá pode, a da pele não.
+    assert promessas.promessa("Some com as manchas", "Escova Elétrica Limpa Estofado") == ""
+    assert promessas.promessa("Some com as manchas", "Creme Clareador de Axilas 60g") == promessas.PROMETE_NO_CORPO
+
+
 def test_o_que_o_produto_faz_pelo_nome_dele_nao_e_promessa():
     assert promessas.promessa("Ele massageia o pescoço", "Massageador de Pescoço Elétrico") == ""
     assert promessas.promessa("Alinha a postura", "Corretor Postural") == ""
@@ -147,7 +160,7 @@ def test_os_outros_textos_tambem_pedem_a_prova():
     curtos = [{"inicio": n * 3, "texto": texto} for n, texto in enumerate(("Estica de verdade", "Seca rápido no varal", "Bolsa de couro"))]
     assert [texto["texto"] for texto in estilos_da_edicao._textos_curtos(curtos, 15, nome="Vestido Longo")] == ["Estica de verdade"]
     assert narracao_shopee_video.por_que_a_voz_nao_diz("Olha só, seca rápido.", "Vestido") == promessas.AFIRMA_SEM_PROVA
-    assert promessas.AFIRMA_SEM_PROVA in narracao_shopee_video.PROIBIDAS
+    assert {promessas.AFIRMA_SEM_PROVA, promessas.PROMETE_COM_PRAZO} <= set(narracao_shopee_video.PROIBIDAS)
 
 
 def test_os_textos_dos_estilos_nao_prometem():

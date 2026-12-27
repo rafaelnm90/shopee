@@ -1,7 +1,8 @@
 """
 O que nenhum texto nosso dos vídeos da Shopee Vídeo promete, porque quem assiste não tem como conferir: saúde e bem-estar
 ("massageia", "alivia o cansaço", "meu pé não cansa"), resultado no corpo de quem usa ("meu cabelo parou de cair", "clareia a
-pele") e que o produto dura, não estraga, não machuca ou não escorrega (promessa). E o que ele só pode afirmar com prova, no nome do
+pele"), resultado com prazo ("em 7 dias", "já no primeiro uso") e que o produto dura, não estraga, não machuca ou não escorrega
+(promessa). E o que ele só pode afirmar com prova, no nome do
 anúncio, na fala ou na imagem do vídeo: que o tecido estica, que é impermeável, que é de couro (sem_prova).
 
 Usado pela frase do começo, pela vantagem e pela frase da capa (edicao_video), pelos textos da Zoeira e do Dinâmico
@@ -18,6 +19,7 @@ import unicodedata
 PROMETE_SAUDE = "promete saúde ou bem-estar"
 PROMETE_NO_CORPO = "promete resultado no corpo"
 PROMETE_DEMAIS = "promete o que o vídeo não mostra"
+PROMETE_COM_PRAZO = "promete resultado com prazo"
 AFIRMA_SEM_PROVA = "afirma o que ninguém mostra nem diz"           # sem_prova
 
 _CORPO = (r"(?:o|os|a|as|(?:a |o )?(?:seu|sua|meu|minha)s?) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna"
@@ -71,7 +73,18 @@ _PROMESSAS = (
         r"(?:o dia (?:todo|inteiro)|a noite (?:toda|inteira)|por horas|\w+ horas|n[ãa]o sai)\b"
         r"|\bsola (?:\w+ ){0,2}gruda\w*|\bgrud\w+ no ch[ãa]o\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
+    # A palavra de tempo e de resultado é o que mais dá vídeo restrito nas lojas de vídeo (aula 137 do curso 26, 27/12/2026).
+    (PROMETE_COM_PRAZO, re.compile(
+        r"\bem (?:apenas |s[óo] |at[ée] |menos de |poucos |poucas )?(?:\d{1,3}|uma?|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|dez"
+        r"|quinze|vinte|trinta|poucos|poucas) (?:dias?|semanas?|m[êe]s(?:es)?|usos?|aplica[çc](?:[ãa]o|[õo]es)|lavage(?:m|ns))\b"
+        r"(?! d[eao] (?:praia|viagem|f[ée]rias|folga|chuva|sol|festa|calor))"
+        r"|\b(?:n[oa]|desde [oa]) (?:1[ªº]|primeir[oa]) (?:(?:uso|aplica[çc][ãa]o|lavagem)\b|(?:semana|dia)\b(?! d[eao]))"
+        r"|\bresultados? (?:\w+ ){0,2}(?:r[áa]pid|imediat|vis[íi]ve|na hora)\w*", re.I)),
 )
+# "Manchas", sozinha, é a do sofá na escova de limpar e a da pele no creme.
+_DE_PASSAR_NA_PELE = re.compile(r"\b(?:cremes?|s[ée]rum|clareador\w*|sabonetes?|hidratantes?|faciai?s?|corpora(?:l|is)|axilas?"
+                                r"|[íi]ntim[oa]s?|pele|rosto|esfoliantes?|protetor(?:es)? solar(?:es)?)\b", re.I)
+_MANCHA = re.compile(r"\bmanch\w+", re.I)
 # O que o produto faz, quando o nome dele diz: o "massageador de pescoço" pode dizer que massageia, a "calcinha sem marcar",
 # que não marca o corpo, o "removedor de cravos", que tira o cravo, e a "cinta modeladora", que modela; que alivia a dor ou que
 # faz o cabelo crescer, nunca.
@@ -126,9 +139,9 @@ def _faz(texto):
 
 
 def promessa(texto, nome=""):
-    """O porquê fixo (PROMETE_SAUDE, PROMETE_NO_CORPO ou PROMETE_DEMAIS) do texto que promete; "" quando serve. nome: o do produto."""
+    """O porquê fixo (o de cada linha de _PROMESSAS) do texto que promete; "" quando serve. nome: o do produto."""
     pode = _faz(nome)
     for porque, padrao in _PROMESSAS:
         if any(not _faz(achado.group()) & pode for achado in padrao.finditer(texto or "")):
             return porque
-    return ""
+    return PROMETE_NO_CORPO if _MANCHA.search(texto or "") and _DE_PASSAR_NA_PELE.search(nome or "") else ""
