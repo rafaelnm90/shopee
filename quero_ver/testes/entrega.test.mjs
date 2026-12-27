@@ -116,6 +116,28 @@ test("com a TV desligada, espera ela ligar para abrir, por uns vinte minutos", a
   assert.deepEqual(await naTv(122, [{ ...SALA, ...DESLIGADA }], { sessao: 100 }), ["TV da sala está desligada. Ligue, e eu começo a contar.", 60, null]);
 });
 
+test("o toque dela acorda a TV desligada, se nenhuma outra pode estar ali; a que não acorda espera ser ligada", async () => {
+  const desligada = { ...SALA, ...DESLIGADA };
+  const naDaVersao = (minuto, tvs, versao = 11) => naTv(minuto, tvs, { sessao: minuto - (minuto % 10), versao });
+  await foiVer(DUNA, NA_REDE);
+  assert.deepEqual(await naDaVersao(0, [LONGE, desligada]), ["TV da sala está ligando, para abrir o filme na HBO Max.", 10, { ...abrir(1), acordar: true }]);
+  assert.deepEqual(await naDaVersao(0.2, [LONGE, { ...SALA, ...NO_INICIO }]), ["TV da sala está abrindo o filme na HBO Max.", 10, null]);
+  assert.equal((await naDaVersao(1, [LONGE, { ...SALA, ...NA_HBO }]))[0], "Começou agora. Marco sozinho quando acabar.");
+
+  await foiVer(DUNA, { em: 10, ...NA_REDE });
+  await naDaVersao(10, [desligada]);
+  await ajudante("abriu", { link: LINK, disse: "continua desligada" });
+  assert.deepEqual(await naDaVersao(10.2, [desligada]), ["TV da sala está desligada. Ligue, e eu abro o filme nela.", 10, null], "ninguém insiste");
+  assert.deepEqual((await naDaVersao(12, [{ ...SALA, ...NO_INICIO }]))[2], abrir(0));
+
+  // Quem está no quarto, com a TV dele desligada, não acende a da sala.
+  const noQuarto = "TV da sala está desligada. Ligue, e eu abro o filme nela.";
+  await foiVer(DUNA, { em: 20, ...NA_REDE });
+  for (const outra of [{ ...LG, erro: "sem resposta" }, { ...QUARTO, ...DESLIGADA }]) assert.deepEqual(await naDaVersao(20, [desligada, outra]), [noQuarto, 10, null], outra.tv);
+  await foiVer(DUNA, { em: 30, ...NA_REDE });
+  assert.deepEqual(await naDaVersao(30, [desligada], 10), [noQuarto, 10, null], "o ajudante de antes não a acorda");
+});
+
 test("a TV que não abriu: ele diz na hora, ou dois minutos depois, e continua pronto para contar", async () => {
   await foiVer(DUNA, NA_REDE);
   await naTv(0, [{ ...SALA, ...NO_INICIO }]);

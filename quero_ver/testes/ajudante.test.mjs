@@ -14,7 +14,7 @@ import {
 const COM_O_CONTROLE = "está ligada. Entre na HBO Max com o controle e ponha o filme: eu conto e marco sozinho.";
 
 test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que a TV mostra, e a senha nova o desliga", async () => {
-  assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", tipo: "", versao: 0, desde: OITO, noticia: 0, abre: false }]);
+  assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", tipo: "", versao: 0, desde: OITO, noticia: 0, abre: false, abreUm: false }]);
   const { convite } = await dono("POST", "ajudante/convite");
   assert.equal((await pedir("POST", "ajudante/ligar", { convite: "outro", nome: "x" })).status, 403);
   assert.equal((await pedir("POST", "ajudante/ligar", { convite })).status, 200);
@@ -26,7 +26,7 @@ test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que 
   for (const caminho of ["ajudante", "ajudante/aplicativo"]) assert.equal((await pedir("GET", caminho)).status, 401);
 
   await olhar(20, NO_INICIO);
-  assert.deepEqual((await dono("GET", "ajudante")).ligados[0], { nome: "Celular da Ana", tv: "TV da sala", tipo: "google", versao: 3, desde: OITO, noticia: OITO + 20 * UM_MINUTO, abre: true });
+  assert.deepEqual((await dono("GET", "ajudante")).ligados[0], { nome: "Celular da Ana", tv: "TV da sala", tipo: "google", versao: 3, desde: OITO, noticia: OITO + 20 * UM_MINUTO, abre: true, abreUm: true });
   for (const torto of [{}, { olhadas: [] }, { olhadas: [{ em: "agora" }] }, { sessao: "ontem", olhadas: [{ em: 1 }] }]) assert.equal((await ajudante("olhou", torto)).status, 400);
   assert.equal((await pedir("POST", "senha", { atual: SENHA, nova: "outra senha" }, { cookie: "" })).status, 401);
   await dono("POST", "senha", { atual: SENHA, nova: "outra senha" });

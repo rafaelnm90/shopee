@@ -173,8 +173,8 @@ test("cada tela diferente fica guardada uma vez, a mais nova, e só as últimas"
   assert.equal((await guardadas()).at(-1).tela, "ERROR: could not get idle state.");
   await olhar(8.5, { ...NO_CLARO, aFundo: { tela: "", feita: "FrameLayout WebView" } });
   assert.equal((await guardadas()).at(-1).feita, "FrameLayout WebView", "a tela sem nada escrito também ensina");
-  for (let i = 0; i < 70; i++) await olhar(9 + i, lendo("started", `Farol ${String.fromCodePoint(97 + (i % 26)).repeat(1 + Math.floor(i / 26))}`));
+  for (let i = 0; i < 160; i++) await olhar(9 + i, lendo("started", `Farol ${String.fromCodePoint(97 + (i % 26)).repeat(1 + Math.floor(i / 26))}`));
   const ultimas = await guardadas();
-  assert.deepEqual([ultimas.length, ultimas[0].em, ultimas.at(-1).em], [60, as(19), as(78)]);
-  assert.equal((await olhar(90, { ...QUARTO, ...DESLIGADA, aFundo: "torto" })).fixo, null);
+  assert.deepEqual([ultimas.length, ultimas[0].em, ultimas.at(-1).em], [150, as(19), as(168)]);
+  assert.equal((await olhar(180, { ...QUARTO, ...DESLIGADA, aFundo: "torto" })).fixo, null);
 });

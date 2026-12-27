@@ -114,12 +114,21 @@ export const servicoDa = ({ app, nome }) => peloCodigo(app) || servicoPeloNome(n
 export const nomeDoServico = (olhada) => dadosDoServico(servicoDa(olhada), olhada.nome || daMarca(olhada.app)[2]).nome;
 export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIAL.test(app);
 export const foraDosStreamings = ({ app }) => NAO_E_STREAMING.test(app);
-/** A primeira versão do ajudante que abre um episódio na Fire TV. */
+/** A primeira versão do ajudante que abre um episódio na Fire TV, e a que abre um streaming na LG (lg.js) e acorda as outras duas. */
 const ABRE_NA_FIRE = 10;
-/** Se o ajudante desta versão consegue abrir um episódio na TV desta marca. */
+const ABRE_NA_LG = 11;
+/** Se o ajudante desta versão consegue abrir um episódio na TV desta marca e, quando ele acaba, outro. */
 export const abreSozinha = (tipo, versao) => tipo === "google" || (tipo === "fire" && versao >= ABRE_NA_FIRE);
+/** Se ele abre na LG, e a fotografa sem ninguém pedir. */
+export const mexeNaLg = (tipo, versao) => tipo === "lg" && versao >= ABRE_NA_LG;
+/** Se ele acorda a TV desta marca que está desligada. */
+export const acordaSozinha = (tipo, versao) => ["google", "fire"].includes(tipo) && versao >= ABRE_NA_LG;
 /** Os códigos que se conhecem do aplicativo de um streaming. */
 export const codigosDe = (s) => Object.keys(APLICATIVOS).filter((app) => APLICATIVOS[app] === s);
+/** Dos `aplicativos` que uma TV diz que tem, {código: nome}, o código do de um streaming, ou null. */
+export const aplicativoDe = (aplicativos, s) => Object.keys(aplicativos || {}).find((app) => servicoDa({ app, nome: aplicativos[app] }) === s) || null;
+/** Se esta TV abre algo do streaming `s`: a que recebe o endereço ou a LG que tem o aplicativo dele. */
+export const abreNela = ({ abre, aplicativos }, s) => Boolean(abre || aplicativoDe(aplicativos, s));
 /** As que só dizem o aplicativo da frente, e nunca o que passa nele. */
 export const soOAplicativo = ({ tipo }) => ["lg", "samsung"].includes(tipo);
 export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !foraDosStreamings({ app });

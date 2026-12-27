@@ -98,6 +98,7 @@ test("só vale a tela do vídeo: a página do título e as do catálogo também 
   const semVideo = { titulo: "", texto: 'Vi "Duna" na tela, mas não o tempo do vídeo. Comece a ver e pause.', botoes: [], deNovo: 3 };
   assert.deepEqual(await foto(0, ["DUNA", "2021", "2 h 35 min", "14", "Assistir"]), semVideo);
   assert.deepEqual(await foto(0, ["Continue assistindo", "Duna", "Para você"]), semVideo);
+  assert.deepEqual(await foto(0, ["Quem está assistindo?", "Duna"]), semVideo);
   assert.deepEqual(await foto(0, ["Continue watching", "Duna"]), semVideo);
   assert.deepEqual(await foto(0, ["Duna", "20:01"]), semVideo, "a hora do relógio da TV");
   assert.deepEqual(await foto(0, ["Duna", "21:00", "22:35"]), semVideo, "o horário de um programa");

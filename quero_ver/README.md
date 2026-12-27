@@ -197,10 +197,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026, com o print da tela do ajudante: "Deveria mostrar [que] está ativa e o [que] está sendo visto". Por isso o cartão de
   cada TV começa por aí: TV ativa agora, com o streaming, e embaixo o nome do que está passando e quanto já foi. O nome é o que a TV
   conta ou, na que só diz o streaming, como a LG, o que ele disse que ia ver. Sem nenhum dos dois, o cartão pede para ele dizer ou, na
-  LG, para o ajudante ler: no toque em Ler o nome na tela da TV, e só nele, tira fotos da tela dela até achar o nome. O que é só um
-  palpite do ajudante vem como pergunta, nunca como o que está passando. No app, enquanto a TV está num streaming sem dizer o quê, o
-  alto da lista pergunta "O que você está vendo?", com o que está na lista e passa ali, e a conta começa do ponto em que ele disser que
-  está.
+  LG, para o ajudante ler: no toque em Ler o nome na tela da TV, tira fotos da tela dela até achar o nome. O que é só um palpite do
+  ajudante vem como pergunta, nunca como o que está passando. No app, enquanto a TV está num streaming sem dizer o quê, o alto da lista
+  pergunta "O que você está vendo?", com o que está na lista e passa ali, e a conta começa do ponto em que ele disser que está.
 - 26/12/2026, sobre os ajustes do celular na tela do ajudante: "eu tinha ativado algumas coisas e assim [que] foi ativado eles
   sumiram". Por isso eles ficam sempre à vista, cada um com o que já está feito ou o que falta, e o toque leva ao lugar dele no celular.
 - 26/12/2026: "Ele me perguntou se era eu que tava assistindo [...] e eu falei que sim. Só que ele falou que eu já devia estar no
@@ -273,6 +272,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   achar nenhuma". Por isso cada recado usa o nome da TV que respondeu, e a falta de todas é dita uma vez só, com o que fazer. Até começar,
   ninguém diz que um episódio está na TV, e quem volta ao app não lê o que ela fazia antes: espera a resposta. Quando a série que saiu não
   pode passar no Sorteio automático, ele diz isso no alto, antes de a TV começar por outra.
+- 27/12/2026: "Eu quero as coisas acontecendo de forma automática, sem eu ter que ficar clicando [...]. Eu só quero ver o programa, não
+  quero ficar marcando nada." Por isso o Vamos assistir vale também na LG, que abre o streaming e, se o aplicativo dele deixar, já no
+  episódio. Como ela não conta o que passa, o ajudante fotografa a tela dela sozinho, só depois do toque e só até o vídeo começar: a foto
+  diz se falta escolher o perfil ou dar o play, e o tempo só conta com o vídeo na tela. A foto não fica guardada, só o que estava escrito
+  nela, e a chave de cada TV, na tela do ajudante, desliga isso também. E o toque acorda a Google TV e a Fire TV desligadas, mas só quando
+  nenhuma outra TV dele pode estar ali: ninguém quer a da sala acesa por quem está no quarto.
 
 ## Onde fica cada coisa
 
@@ -287,7 +292,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: o que a pessoa foi ver, o que responder
   a cada olhada e os avisos que ele mostra.
 - `servidor/entrega.js`: pôr na TV o que ela mandou abrir, no Vamos assistir e na mistura: o endereço que espera uma TV, quando ele vai a
-  ela e como se sabe que ela já chegou a ele.
+  ela, se ela acorda para o receber e como se sabe que já chegou a ele.
+- `servidor/lg.js`: a LG no Vamos assistir. Os pedidos que o ajudante faz a ela, os jeitos de mandar o endereço a cada aplicativo, com o
+  que já serviu, e quando fotografar a tela para saber se o vídeo começou.
 - `servidor/mistura.js`: o Sorteio automático na TV, que no código é a mistura: a fila que o app sorteou, a hora de abrir o seguinte e o
   que fazer quando a pessoa sai no meio. O `vendo.js`, que ela e o ajudante dividem, guarda e encerra o que está sendo visto.
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
@@ -298,9 +305,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/a_fundo.js`: o aplicativo da Fire TV que não conta o que toca. O que o ajudante deve ler nele e o que se tira disso. As
   leituras ficam na tabela `leituras`, para aprender como cada aplicativo se mostra, com o que ela respondeu quando se quis abrir um
   episódio nela: na linha `abrir em <site>`, o aplicativo que o abriu ou os endereços que o do streaming abre.
-- `servidor/foto.js`: a TV que nunca conta o que toca, como a LG. No toque da pessoa, o nome sai de uma foto da tela dela: a IA copia o
-  que está escrito, e este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. A foto não
-  fica guardada; o que estava escrito nela, sim, nas `leituras`.
+- `servidor/foto.js`: a TV que nunca conta o que toca, como a LG. O nome sai de uma foto da tela dela: a IA copia o que está escrito, e
+  este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. Na foto que o servidor pede
+  sozinho, ele diz também em que parte do streaming a TV está: o perfil, o menu, a página do título ou o vídeo. A foto não fica
+  guardada; o que estava escrito nela, sim, nas `leituras`.
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
   fica guardado até ela dizer que era ela, com o ponto em que parou em cada um; e as perguntas, no aviso do celular e no app, com o
   que cada resposta faz. As horas que ela lê saem do `brasilia.js`.
@@ -353,14 +361,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha as TVs, conta ao
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
   `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em `tv/`,
-  que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca, e a foto da tela, quando a pessoa pede; a Google
-  TV e a Fire TV, também o título e o ponto, nos streamings que os dizem. Nos outros, a `AFundo.java` lê na Fire TV o som, as partes
-  do aplicativo e o que está escrito na tela dele, só com os comandos que já vêm nela. Essas duas também abrem um episódio pelo
-  endereço dele: a Google TV o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e
-  manda abrir nele. Na tela do ajudante (`Tela.java`), cada TV é um `Cartao.java`, que mostra o que o servidor manda. O
-  `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um celular emulados, e a Fire TV com a depuração de um Android
-  emulado; a LG e a Samsung, só com TVs de mentira escritas pelo protocolo delas. Em `pronto/` fica a versão assinada, a que vai para os
-  celulares.
+  que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca, e a foto da tela; a Google TV e a Fire TV, também o
+  título e o ponto, nos streamings que os dizem. Nos outros, a `AFundo.java` lê na Fire TV o som, as partes do aplicativo e o que está
+  escrito na tela dele, só com os comandos que já vêm nela. Essas duas também acordam e abrem um episódio pelo endereço dele: a Google TV
+  o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e manda abrir nele. Na LG, ele faz
+  os pedidos que o servidor escreve, de uma lista curta que ele mesmo confere. Na tela do ajudante (`Tela.java`), cada TV é um
+  `Cartao.java`, que mostra o que o servidor manda. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um celular
+  emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas pelo protocolo delas. Em
+  `pronto/` fica a versão assinada, a que vai para os celulares.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
   pasta da versão do Claude e os ícones.
 
@@ -429,6 +437,12 @@ Na foto da tela da TV, os termos do TMDB valem do mesmo jeito: o Gemma só copia
 Em 10 telas desenhadas para o teste, com títulos inventados, copiou tudo certo nas 10, em 0,5 a 1,8 segundo e de 3 a 5 neurons cada
 (27/12/2026). Falta ver as fotos da TV de verdade, que pode dar preta a do vídeo protegido: o que ele leu, ou o porquê de não ter foto,
 está na tabela `leituras`.
+
+Na LG, cada aplicativo recebe o endereço num campo que ele mesmo escolhe, e só a Netflix e o YouTube são conhecidos: o
+[guia da LG](https://res.cloudinary.com/dcsdn4mzr/image/upload/v1720500015/webOS-TV/assets/Dev%20Guide/webOS_TV_Deep_Linking_Development_Guide_v2.3_zlu4op.pdf)
+deixa isso com o streaming, e nenhum outro diz como faz. Por isso o `lg.js` manda o endereço nos campos mais usados, escrito de três
+jeitos, um por vez, e a foto da tela diz qual serviu: fica na gaveta `lg`, nos `segredos`. O que a TV respondeu a cada jeito está nas
+`leituras`, nas linhas `abrir em <aplicativo>, <jeito>`, com o que ela conta do aplicativo (`deeplinkingParams`, no `listApps`).
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB

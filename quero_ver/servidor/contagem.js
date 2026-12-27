@@ -4,7 +4,7 @@
  */
 
 import { PARTE_VISTA, episodiosDe, mesmoEpisodio, oEpisodio } from "../publico/js/episodios.js";
-import { ehEste, episodioDa, mostrando, naTelaInicial, servicoDa } from "./tv.js";
+import { abreNela, ehEste, episodioDa, mostrando, naTelaInicial, servicoDa } from "./tv.js";
 
 export const UM_MINUTO = 60_000;
 /** Até quanto o tempo entre duas olhadas na TV conta. Quando ela não respondeu no meio, pode ter sido desligada e ligada de novo. */
@@ -75,6 +75,12 @@ function noLugar(vendo, olhada) {
 const querUmaQueAbra = ({ mistura, abrir, entregue, antes, certoEm, naoAbriu }, em) =>
   Boolean(mistura || (!certoEm && (abrir || (entregue && !naoAbriu && em - antes.em < TROCANDO))));
 
+/** Se esta TV abre o que espera por uma, ou o que já recebeu: 2, a que recebe o endereço; 1, a LG, em que ele pode não servir; 0, não. */
+function quantoAbre({ mistura, abrir, entregue }, olhada) {
+  if (olhada.abre) return 2;
+  return !mistura && abreNela(olhada, (abrir || entregue).s) ? 1 : 0;
+}
+
 /**
  * Das TVs olhadas na mesma hora, a que vale para o que a pessoa foi ver: uma em que ele está com certeza, de preferência
  * tocando e a mesma de antes. Se não está em nenhuma, a que mais tem a dizer; no empate, a primeira da lista do celular. O que a TV
@@ -89,7 +95,7 @@ export function tvDaVez(vendo, rodada) {
     // A de antes que não respondeu agora não diz que a pessoa saiu dali (passar).
     const calada = aDeAntes && vendo.certo && Boolean(olhada.erro);
     const responde = !olhada.erro && (Boolean(vendo?.mistura) || olhada.ligada !== false);
-    const abre = abrindo && Boolean(olhada.abre) && (aDeAntes || responde);
+    const abre = abrindo && (aDeAntes || responde) ? quantoAbre(vendo, olhada) : 0;
     return [abre, abre && (vendo.tv ? aDeAntes : olhada.tocando !== true), nele && certeza(vendo, olhada), calada, nele && olhada.tocando !== false, nele && aDeAntes, nele && ehEste(vendo.t, olhada),
       mostrando(olhada), olhada.ligada === true, !olhada.erro, olhada.erro !== "outro-wifi"].map(Number).join("");
   };

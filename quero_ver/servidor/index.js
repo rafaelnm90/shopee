@@ -24,7 +24,7 @@ import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { chegouOEndereco } from "./entrega.js";
 import { conferirEpisodios } from "./episodios_novos.js";
-import { lerAFoto } from "./foto.js";
+import { lerAFoto, verATela } from "./foto.js";
 import { comecarMistura, seguirMistura } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
@@ -426,7 +426,8 @@ async function atender(pedido, ambiente, aplicativo) {
     }
     case "POST /api/ajudante/foto": {
       await exigirAjudante(pedido, banco);
-      const resposta = await lerAFoto(banco, segredos(banco), ambiente.IA, await corpoDo(pedido));
+      const corpo = await corpoDo(pedido);
+      const resposta = await (corpo.sozinha ? verATela : lerAFoto)(banco, segredos(banco), ambiente.IA, corpo);
       if (!resposta) throw new Recusa(400, "pedido");
       return responder(resposta);
     }

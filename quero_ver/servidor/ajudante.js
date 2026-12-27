@@ -16,7 +16,8 @@ import { MAIOR_LEITURA, anotarOQueAbriu, lerAFundo, oQueLer } from "./a_fundo.js
 import { descobrir, retomar } from "./achar.js";
 import { cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { MESMA_VEZ, TROCANDO, UM_MINUTO, calouAgora, desligou, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
-import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, respostaPerdida } from "./entrega.js";
+import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, podeAcordar, respostaPerdida } from "./entrega.js";
+import { aprenderAAbrir, comATela, pedidosPara, quandoFotografar, seguirATela } from "./lg.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
 import { botoesDe, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
@@ -25,7 +26,7 @@ import {
   saiuDosOutros, soOLugar,
 } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
-import { abreSozinha, anotarNoDiario, codigosDe, ehEste, inteiro, nomeDoServico, olhadaCerta, servicoDa, texto } from "./tv.js";
+import { abreNela, abreSozinha, acordaSozinha, anotarNoDiario, codigosDe, ehEste, inteiro, mexeNaLg, nomeDoServico, olhadaCerta, servicoDa, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
 
 /** Quanto o ajudante espera a TV chegar ao streaming. Depois, ele espera que ela volte (MESMA_VEZ), e menos quando nem sabe se é a pessoa que está vendo. */
@@ -43,6 +44,7 @@ const NO_COMECO = 5 * UM_MINUTO;
 const VALIDADE_DO_CONVITE = 15 * UM_MINUTO;
 const MAIS_OLHADAS = 500;
 const MAIS_TVS = 20;
+const MAIS_APLICATIVOS = 200;
 const PARADOS_GUARDADOS = 20;
 
 /**
@@ -93,10 +95,16 @@ export async function ajudanteDo(banco, pedido) {
   return marca && (await banco.prepare("SELECT marca FROM ajudantes WHERE marca = ?1").bind(marca).first()) ? marca : null;
 }
 
-/** Os ligados, do mais antigo ao mais novo: {nome, tv, tipo, versao, desde, noticia, abre}, com o `abre` se uma TV dele abre episódios. */
+/**
+ * Os ligados, do mais antigo ao mais novo: {nome, tv, tipo, versao, desde, noticia, abre, abreUm}, com o `abre` se uma TV dele passa os
+ * episódios sozinha, um atrás do outro, e o `abreUm` se ela abre ao menos o que a pessoa escolheu.
+ */
 export async function ajudantes(banco) {
   const { results } = await banco.prepare("SELECT nome, tv, tipo, versao, desde, noticia FROM ajudantes ORDER BY desde").all();
-  return results.map((a) => ({ ...a, abre: (a.tipo || "").split(", ").some((tipo) => abreSozinha(tipo, a.versao)) }));
+  return results.map((a) => {
+    const alguma = (sabe) => (a.tipo || "").split(", ").some((tipo) => sabe(tipo, a.versao));
+    return { ...a, abre: alguma(abreSozinha), abreUm: alguma(abreSozinha) || alguma(mexeNaLg) };
+  });
 }
 /** Desliga pelo app o ajudante que se ligou na hora `desde`. */
 export const desligar = (banco, { desde }) => banco.prepare("DELETE FROM ajudantes WHERE desde = ?1").bind(inteiro(desde)).run();
@@ -229,30 +237,37 @@ function avisosDeQueParou({ t, partes, parte, marcada, duvida, visto }) {
 /**
  * O ajudante olhou as TVs: {versao, celular, sessao, parado, tvs, olhadas}, a versão dele, o nome do celular, a hora do Vamos
  * assistir que o chamou (null quando ele acordou sozinho), a última vez em que o celular não o deixou acordar, {de, ate}, as TVs que a
- * pessoa quer que ele olhe agora, {tv, tipo, apelido}, e as olhadas na ordem, com as que ficaram sem internet para mandar. Cada
- * olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm fora delas, e as que têm a mesma hora são de uma
- * rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a pessoa lhe deu é o `apelido`. As versões até a 4 não
- * mandam as `tvs`, e valem as da última rodada.
+ * pessoa quer que ele olhe agora, {tv, tipo, apelido, aplicativos}, os da LG em {código: nome}, e as olhadas na ordem, com as que ficaram
+ * sem internet para mandar. Cada olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm fora delas, e as que têm
+ * a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a pessoa lhe deu é o `apelido`. As
+ * versões até a 4 não mandam as `tvs`, e valem as da última rodada.
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
- * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o endereço para abrir numa TV, se houver (`abrirNaTv`: {tv,
- * link, aplicativos}, com o lugar dela na última rodada e os códigos do aplicativo do streaming), como está cada uma dessa rodada,
- * para a tela dele (os `cartoes`, do como_esta.js; em palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), e o que
- * ler, da próxima vez, no aplicativo que não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
+ * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o que abrir numa TV, se houver (`abrirNaTv`: {tv, link, aplicativos,
+ * acordar, pedidos, volta}, com o lugar dela na última rodada e os códigos do aplicativo do streaming ou, na LG, os pedidos do lg.js), a
+ * LG para fotografar (`fotografar`: {tv, daqui}, em segundos), como está cada uma dessa rodada, para a tela dele (os `cartoes`, do
+ * como_esta.js; em palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), e o que ler, da próxima vez, no aplicativo que
+ * não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
  */
 export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, parado, tv, tipo, tvs: ligadas, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !(brutas.length || Array.isArray(ligadas)) || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
   const olhadas = brutas.map((o) => olhadaCerta({ tv, tipo, ...o }));
   const rodadas = [...Map.groupBy(olhadas, ({ em }) => em).values()];
   const rodada = rodadas.at(-1) || [];
-  const daVez = Array.isArray(ligadas) ? ligadas.slice(0, MAIS_TVS).map((o) => ({ tv: texto(o?.tv, 80), tipo: texto(o?.tipo, 20), apelido: texto(o?.apelido, 40) })) : rodada;
+  const daVez = Array.isArray(ligadas) ? ligadas.slice(0, MAIS_TVS).map((o) => ({ tv: texto(o?.tv, 80), tipo: texto(o?.tipo, 20), apelido: texto(o?.apelido, 40), aplicativos: osAplicativos(o?.aplicativos) })) : rodada;
   const juntas = (oQue) => daVez.map(oQue).join(", ").slice(0, 200);
   await banco.prepare("UPDATE ajudantes SET nome = COALESCE(NULLIF(?6, ''), nome), tv = ?2, tipo = ?3, versao = ?4, noticia = ?5 WHERE marca = ?1")
     .bind(quem, juntas((o) => o.apelido || o.tv), juntas((o) => o.tipo), inteiro(versao) ?? 0, agora, texto(celular, 60)).run();
   await lerAFundo(banco, brutas, olhadas);
   await anotarNoDiario(gaveta, brutas, olhadas);
-  const apelidos = new Map(daVez.map((o) => [o.tv, o.apelido]));
-  for (const olhada of olhadas) Object.assign(olhada, { abre: abreSozinha(olhada.tipo, versao), apelido: apelidos.get(olhada.tv) || olhada.tv });
+  const fichas = new Map(daVez.map((o) => [o.tv, o]));
+  for (const olhada of olhadas) {
+    const { tv: nome, tipo: marca } = olhada;
+    const { apelido, aplicativos } = fichas.get(nome) || {};
+    const naLg = mexeNaLg(marca, versao);
+    Object.assign(olhada, { abre: abreSozinha(marca, versao), acorda: acordaSozinha(marca, versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome });
+  }
+  await comATela(gaveta, rodada);
   await anotarParado(gaveta, parado);
   await largarATvDesligada(gaveta, quem, daVez, agora);
   const { resposta, vendo, onde } = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : { resposta: NADA };
@@ -261,11 +276,18 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
   return { ...resposta, cartoes, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
 }
 
-/** O que uma TV respondeu quando o ajudante mandou que ela abrisse um endereço ou, se não deu, o porquê. */
+/** Os aplicativos que uma TV diz que tem, conferidos: {código: nome}. */
+function osAplicativos(brutos) {
+  const certos = Object.entries(brutos && typeof brutos === "object" ? brutos : {}).slice(0, MAIS_APLICATIVOS);
+  return Object.fromEntries(certos.map(([app, nome]) => [texto(app, 100), texto(nome, 100)]));
+}
+
+/** O que uma TV respondeu quando o ajudante mandou que ela abrisse algo ou, se não deu, o porquê, com o `volta` que foi no pedido. */
 export async function abriu(banco, gaveta, corpo) {
+  const { volta } = corpo;
   const [link, disse] = [texto(corpo.link, 500), texto(corpo.disse, MAIOR_LEITURA)];
-  await anotarOQueAbriu(banco, { link, disse });
-  await abriuOuNao(gaveta, { link, disse });
+  await anotarOQueAbriu(banco, { link, disse, volta });
+  await abriuOuNao(gaveta, { link, disse, volta });
 }
 
 /**
@@ -326,8 +348,9 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   ultima.deOutro = Boolean(achado) && !trocou;
   // A olhada que vem de novo é a de uma resposta que não chegou ao celular.
   if (rodadas[0][0].em <= vendo.olhou) respostaPerdida(vendo);
-  await buscarOEndereco(gaveta, vendo);
+  await buscarOEndereco(gaveta, vendo, ultima);
   naoTomarATv(vendo, rodadas);
+  seguirATela(vendo, ultima);
   const jaFeitas = quantasFeitas(vendo);
   // O que já tinha sido olhado antes do toque não conta: a TV podia estar em qualquer coisa.
   const vistas = rodadas.filter(([o]) => o.em >= vendo.em && o.em > (vendo.ultima ?? 0)).flatMap((olhadas) => {
@@ -336,15 +359,17 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     olhada.deOutro ||= aindaNaoEEle(vendo, olhada, em);
     return passar(vendo, olhada);
   });
-  Object.assign(vendo, { noticia: agora, olhou: em, achada: aAchada(ultima) });
-  largarOEndereco(vendo, em);
+  Object.assign(vendo, { noticia: agora, olhou: em, achada: aAchada(vendo, ultima) });
+  largarOEndereco(vendo, ultima);
+  await aprenderAAbrir(gaveta, vendo);
   avisos.push(...(await marcar(banco, gaveta, vendo.t, vistas, agora)));
   const feitas = quantasFeitas(vendo);
   // Se o ajudante se perder daqui em diante, a pergunta do celular é só sobre o que ele não viu acabar.
   if (feitas > jaFeitas) await banco.prepare("UPDATE avisos SET feitas = MAX(feitas, ?2) WHERE em = ?1").bind(vendo.em, feitas).run();
 
   const resposta = { ...NADA, avisos };
-  const abrirNaTv = (abrir) => abrir && { tv: rodada.indexOf(ultima), link: abrir.link, aplicativos: codigosDe(abrir.s) };
+  const tv = rodada.indexOf(ultima);
+  const abrirNaTv = (abrir) => abrir && { tv, link: abrir.link, aplicativos: codigosDe(abrir.s), ...(abrir.acordar && { acordar: true }) };
   if (vendo.mistura) {
     const depois = await depoisDaOlhada(banco, gaveta, quemVia, vendo, { vistas, olhada: ultima }, agora);
     vendo = depois.vendo;
@@ -353,8 +378,10 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   } else if (feitas >= vendo.partes.length || guardouDemais(vendo.duvida) || demorou(vendo, em)) {
     avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo));
   } else {
-    const abrir = entregar(vendo, ultima);
-    Object.assign(resposta, { fixo: oFixo(vendo), espera: proximaOlhada(vendo), abrirNaTv: abrirNaTv(abrir) });
+    const abrir = entregar(vendo, ultima, podeAcordar(vendo, ultima, rodada));
+    const naLg = abrir && ultima.tipo === "lg" ? await pedidosPara(gaveta, vendo, ultima) : null;
+    const daqui = quandoFotografar(vendo, ultima, Boolean(naLg));
+    Object.assign(resposta, { fixo: oFixo(vendo), espera: proximaOlhada(vendo), abrirNaTv: abrir && { ...abrirNaTv(abrir), ...naLg }, ...(daqui !== null && { fotografar: { tv, daqui } }) });
   }
   avisos.push(...(await perguntar(banco, quemVia, !vendo.fim && saiu(vendo, em) ? vendo : null, agora)));
   naoAdivinhar(quemVia, vendo.tv);
@@ -366,10 +393,13 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
 }
 
 /**
- * Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, ligada, abre, s}, com o `s` do streaming em que está. Null é que
- * nenhuma respondeu.
+ * Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, ligada, abre, s}, se ela abre o que espera por uma e o
+ * streaming em que está. Null é que nenhuma respondeu.
  */
-const aAchada = (olhada) => (olhada.erro ? null : { nome: olhada.apelido, ligada: olhada.ligada !== false, abre: olhada.abre, s: servicoDa(olhada) });
+function aAchada({ mistura, abrir }, olhada) {
+  if (olhada.erro) return null;
+  return { nome: olhada.apelido, ligada: olhada.ligada !== false, abre: mistura || !abrir ? olhada.abre : abreNela(olhada, abrir.s), s: servicoDa(olhada) };
+}
 
 /** Em quantos segundos olhar de novo o que a pessoa foi ver. */
 function proximaOlhada(vendo) {

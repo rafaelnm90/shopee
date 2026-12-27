@@ -31,24 +31,31 @@ function aondeVai({ servicos, abrir, entregue, achada }) {
   return { onde: ondeEle({ servicos: quais.length ? quais : servicos }), jaLa: servicos.some(({ s }) => s === achada?.s) };
 }
 
+/** O que falta a pessoa fazer na LG, pelo que a foto da tela mostrou (lg.js), ou vazio. */
+function faltaNaTela({ t, partes: [primeira], tela }) {
+  if (tela?.oQue === "perfil") return "Escolha o seu perfil nela.";
+  return tela?.oQue === "pagina" ? darOPlay(t, primeira) : "";
+}
+const darOPlay = (t, parte) => `Dê o play${parte.episodio ? ` no ${sigla(t, parte)}` : ""}: ${MARCO_SOZINHO}`;
+
 /**
  * O que falta para começar na TV o que a pessoa escolheu: o que ele já está fazendo ou o que ela faz, com o nome da TV que ele achou. Só
  * quando não achou nenhuma se fala disso (README.md, Decisões do Rafael).
  */
 function paraComecar(vendo) {
-  const { t, partes: [primeira], semTv, achada, abrir, entregue } = vendo;
+  const { t, partes: [primeira], semTv, achada, abrir, entregue, tela } = vendo;
   const { onde, jaLa } = aondeVai(vendo);
-  const oQue = primeira.episodio ? `o ${sigla(t, primeira)}` : "o filme";
-  const depois = abrir ? `abro ${oQue} nela` : "começo a contar";
+  const [oQue, pagina] = primeira.episodio ? [`o ${sigla(t, primeira)}`, "página da série"] : ["o filme", "página do filme"];
+  const depois = !abrir ? "começo a contar" : abrir.so ? `entro ${onde}` : `abro ${oQue} nela`;
   if (semTv || !achada) return semNenhumaTv(semTv, depois);
-  if (!achada.ligada) return `${achada.nome} está desligada. Ligue, e eu ${depois}.`;
-  if (estaAbrindo(vendo)) {
-    if (!entregue.pagina) return `${achada.nome} está abrindo ${oQue} ${onde}.`;
-    return `${achada.nome} está abrindo a página ${primeira.episodio ? "da série" : "do filme"} ${onde}. Dê o play${primeira.episodio ? ` no ${sigla(t, primeira)}` : ""}: ${MARCO_SOZINHO}`;
-  }
-  if (abrir && achada.abre) return `Procurando ${oQue} ${onde}…`;
-  const como = jaLa && !entregue ? `já está ${onde}. Ponha ${oQue}` : `${entregue ? "não abriu sozinha" : "está ligada"}. Entre ${onde} com o controle e ponha ${oQue}`;
-  return `${achada.nome} ${como}: ${MARCO_SOZINHO}`;
+  const { nome, ligada, abre } = achada;
+  const abrindo = estaAbrindo(vendo);
+  if (!ligada) return abrindo && entregue.acordar ? `${nome} está ligando, para abrir ${oQue} ${onde}.` : `${nome} está desligada. Ligue, e eu ${depois}.`;
+  if (faltaNaTela(vendo)) return `${nome} está ${tela.oQue === "pagina" ? `na ${pagina} ` : ""}${onde}. ${faltaNaTela(vendo)}`;
+  if (abrindo && !entregue.so) return `${nome} está abrindo ${entregue.pagina ? `a ${pagina} ${onde}. ${darOPlay(t, primeira)}` : `${oQue} ${onde}.`}`;
+  if (abrir && abre) return `Procurando ${oQue} ${onde}…`;
+  if (jaLa || abrindo) return `${nome} ${jaLa ? "já está" : "está entrando"} ${onde}. Ponha ${oQue}: ${MARCO_SOZINHO}`;
+  return `${nome} ${entregue ? "não abriu sozinha" : "está ligada"}. Entre ${onde} com o controle e ponha ${oQue}: ${MARCO_SOZINHO}`;
 }
 
 /** O que se acompanha, em uma frase, para o aviso que fica no celular enquanto ele olha e para a ficha do título. */
@@ -110,7 +117,8 @@ function oQueEspera(vendo) {
   if (!vendo || vendo.duvida) return "";
   const oQue = comNome(vendo.t, vendo.partes[vendo.parte]);
   const { onde, jaLa } = aondeVai(vendo);
-  if (estaAbrindo(vendo)) return `Abrindo ${oQue} ${onde}.`;
+  if (faltaNaTela(vendo)) return faltaNaTela(vendo);
+  if (estaAbrindo(vendo) && !vendo.entregue.so) return `Abrindo ${oQue} ${onde}.`;
   const como = comoEsta(vendo);
   if (vendo.certoEm) return `${oQue}: ${como[0].toLowerCase()}${como.slice(1)}`;
   if (vendo.mistura) return como;

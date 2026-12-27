@@ -117,6 +117,7 @@ test("com a TV desligada, espera ela ligar para abrir; se ela não liga em 20 mi
   const { fixo, espera, abrirNaTv } = await olhar(0, DESLIGADA, { sessao: 0 });
   assert.deepEqual([fixo.titulo, fixo.texto, espera, abrirNaTv], ["Sorteio automático", "TV da sala está desligada. Ligue, e eu começo por Rick and Morty T1 E1 na HBO Max.", 10, null]);
   assert.equal((await dono("GET", "ajudante")).naTv.comecou, false);
+  assert.equal((await olhar(0.05, DESLIGADA, { sessao: 0, versao: 11 })).abrirNaTv, null, "sozinho, ninguém acende a TV");
   assert.equal((await olhar(0.1, { erro: "sem resposta" }, { sessao: 0 })).fixo.texto, "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela, e eu começo por Rick and Morty T1 E1 na HBO Max.");
   const tv = tvQueToca({ ligaEm: 12 });
   await deixarPassar(tv, 0, 13);

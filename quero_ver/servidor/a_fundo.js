@@ -19,7 +19,7 @@ import { episodioEm, paraLer, pedacosDe, texto } from "./tv.js";
 
 /** De quanto em quanto tempo ele lê tudo. Para ler a tela, a TV trabalha mais por uns segundos: no meio disso, basta o som. */
 const TUDO = 5 * UM_MINUTO;
-const LEITURAS_GUARDADAS = 60;
+const LEITURAS_GUARDADAS = 150;
 export const MAIOR_LEITURA = 30_000;
 
 /** "12:34" ou "-1:02:03". */
@@ -140,8 +140,14 @@ function noTocador(escrito, tempos, lista) {
   return { titulo: t.titulo, ...episodioEm(escrito.join(" | ")), ...pontoPelos(tempos, t.duracao), lido: true };
 }
 
-/** O que uma TV respondeu ao pedido de abrir um endereço nela. Os de um streaming são todos do mesmo jeito: fica o último de cada um. */
-export const anotarOQueAbriu = (banco, { link, disse }, agora = Date.now()) => guardarLeitura(banco, { em: agora, app: `abrir em ${link.split("/")[2]}`, link, disse });
+/**
+ * O que uma TV respondeu ao pedido de abrir um endereço nela. Os de um streaming são todos do mesmo jeito: fica o último de cada um. Na LG,
+ * o último de cada jeito de o mandar (lg.js).
+ */
+export function anotarOQueAbriu(banco, { link, disse, volta }, agora = Date.now()) {
+  const onde = volta?.app ? `${texto(volta.app, 100)}, ${texto(volta.jeito, 20) || "só o aplicativo"}` : link.split("/")[2];
+  return guardarLeitura(banco, { em: agora, app: `abrir em ${onde}`, link, disse });
+}
 
 /** Guarda a leitura no lugar da de antes da mesma tela, que é a que só muda nos números. */
 export async function guardarLeitura(banco, { app, em, ...leitura }) {
