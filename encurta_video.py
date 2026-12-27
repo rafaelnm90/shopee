@@ -6,8 +6,8 @@ Como: o servidor parte o vídeo em pedaços pelas trocas de cena (pedacos), a IA
 na ordem do vídeo, e o que fecha (escolher), e a duração de cada um vai para a batida da música (no_compasso). O vídeo em que alguém fala
 nunca é cortado (ninguem_fala), nem o que conta um passo a passo, que a IA diz. Sem a resposta dela, ele fica inteiro.
 
-Desligado (LIGADO): o Rafael pediu em 28/10/2026 o vídeo original, sem cortes, e na resposta à P475 (27/12/2026, opção 1) quer ver 3
-exemplos ao lado do inteiro antes de ligar. As amostras saem pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
+Desligado (LIGADO): vistos 3 exemplos ao lado do inteiro (P475 1), o Rafael preferiu o vídeo inteiro (P477 3, 27/12/2026), porque o corte se
+percebe no som. As amostras saem pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import json

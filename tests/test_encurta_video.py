@@ -35,8 +35,8 @@ def _responder(monkeypatch, resposta):
     return pedidos
 
 
-def test_fica_desligado_ate_o_ok_do_rafael():
-    # P475 1 (27/12/2026): 3 exemplos ao lado do inteiro antes, e nada ligado sem o ok dele.
+def test_fica_desligado_pela_resposta_do_rafael():
+    # P477 3 (27/12/2026): vistos os 3 exemplos ao lado do inteiro, ele preferiu o vídeo inteiro.
     assert curto.LIGADO is False
 
 

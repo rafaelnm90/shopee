@@ -855,6 +855,12 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     "Fechou o zíper", "Abriu tudo", por uma linha a mais. **Regra:** a conferência entra antes da decisão que ela confere, e a história
     se escolhe pelo que ela conta, nunca só pela conta de linhas. Texto que diz o que o olho já viu é o mesmo que nenhum.
 
+95. **O corte se ouve antes de se ver (27/12, 17h).** Os três vídeos compridos encurtados tinham os cortes na batida e a música deles por
+    baixo, e o Rafael ficou com os inteiros: "o áudio fica notável q teve corte, tipo música q foi cortada". A música que acaba no meio de
+    uma frase denuncia o corte, mesmo com a imagem certa. **Regra:** o vídeo dos outros vai inteiro (P477 3). No que o Claude monta com
+    pedaços, a música é uma só, do começo ao fim, e o fim dela cai no fim de uma frase ou some aos poucos; e, antes de mandar, ouvir os 3
+    últimos segundos medidos de 0,25 em 0,25 s: a queda seca no volume é o corte aparecendo.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

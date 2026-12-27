@@ -53,6 +53,9 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - Quem não usaria o produto mostrando ele: o vestido é com uma mulher, e vestido, não no cabide (25/12).
 - Som que cobre a fala, ou um efeito alto e estranho (19/12).
 - Trocar de música no meio do vídeo: "dá um choque de quebra de ritmo" (25/12).
+- O corte que se ouve: vistos três vídeos compridos encurtados, ele ficou com os inteiros, porque "o áudio fica notável q teve corte, tipo
+  música q foi cortada" (P477 3, 27/12, 17h). O vídeo dos outros vai inteiro; onde o Claude corta a imagem, a música é uma só, do começo ao
+  fim, e acaba no fim de uma frase dela ou sumindo aos poucos.
 - Som na seta "TOQUE NO PRODUTO": ela é muda ("eu não gostei do som da seta", 25/12).
 - Texto fixo que envelhece, com o produto do momento (24/12).
 - Esperar muito por um vídeo que ele pediu na hora (21/12).
