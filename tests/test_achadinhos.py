@@ -1,4 +1,6 @@
 """O post do Achadinhos: o nome do anúncio limpo e a legenda que o Telegram aceita."""
+import io
+
 import pytest
 
 from conftest import consultar, rodar
@@ -189,8 +191,85 @@ def test_o_preco_de_um_acessorio_nao_vira_achadinho_nem_o_mais_barato_do_buscado
     assert escolhas[0][1] is sapato and menor == 9.9 and "R$ 9,90 a R$ 189,90" in bm.detalhes_da_oferta(sapato)
 
 
+async def _sem_foto(_endereco):
+    return None
+
+
+def _foto_do_produto(cor=(200, 40, 40), lado=900):
+    from PIL import Image
+    saida = io.BytesIO()
+    Image.new("RGB", (lado, lado), cor).save(saida, "PNG")
+    return saida.getvalue()
+
+
+@pytest.mark.parametrize("topicos, resposta, marca", [
+    (["Celular", "Casa"], "🎧 Som\nFone sem fio\n1\nLinha 4: Marca Famosa", "Marca Famosa"),
+    (["Celular"], "🎧 Som\nFone sem fio\nMarca Famosa", "Marca Famosa"),
+    (["Celular", "Casa"], "🎧 Som\nFone sem fio\n1\nnenhuma", None), (["Celular"], "🎧 Som\nFone sem fio\nNão há marca", None),
+    (["Celular", "Casa"], "🎧 Som\nFone sem fio\n1", None), (["Celular"], None, None)])
+def test_a_foto_do_anuncio_vai_no_mesmo_pedido_e_a_ia_diz_a_marca(bm, monkeypatch, topicos, resposta, marca):
+    from conftest import rodar
+    pedidos, visto = [], {}
+
+    async def ia(pedido, imagens=None):
+        pedidos.append((pedido, imagens))
+        return resposta
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    _chamada, _nome, topico = rodar(bm.textos_do_achadinho("Fone de Ouvido Sem Fio", topicos, 1, _foto_do_produto(), visto))
+    assert visto == ({"marca": marca} if marca else {}) and topico == (1 if resposta and len(topicos) > 1 else None)
+    ((pedido, ((dados, tipo),)),) = pedidos
+    linhas = 2 + (len(topicos) > 1) + 1
+    assert f"exatamente {linhas} linhas" in pedido and f"Linha {linhas}: só o nome da marca famosa" in pedido
+    from PIL import Image
+    assert tipo == "image/jpeg" and max(Image.open(io.BytesIO(dados)).size) == bm.LADO_DA_FOTO_NA_IA
+    # A foto que não abre vai sem a pergunta da marca, como antes.
+    rodar(bm.textos_do_achadinho("Fone de Ouvido Sem Fio", topicos, 1, b"foto", visto))
+    assert pedidos[1][1] is None and "marca famosa" not in pedidos[1][0]
+
+
+def test_o_achadinho_que_parece_replica_da_lugar_ao_proximo_e_nao_volta(bm, monkeypatch):
+    # Em 26/12/2026, 19h53: um fone de R$ 21 com o logo de uma marca na caixa, num anúncio que não dizia a marca.
+    from conftest import rodar
+    fones = [{"itemId": item, "productName": nome, "price": "21", "priceDiscountRate": desconto, "ratingStar": "4.8", "sales": 4300,
+              "imageUrl": f"https://exemplo/{item}", "productLink": "https://exemplo"}
+             for item, nome, desconto in ((1, "Fone de Ouvido Sem Fio", 61), (2, "Fone MarcaBoa Original", 50), (3, "Fone Simples", 40))]
+    marcas, tipos = {1: "MarcaBoa", 2: "MarcaBoa", 3: "nenhuma"}, {1: [2], 2: [2], 3: []}
+
+    async def ofertas(palavra, limite=40):
+        return list(fones)
+
+    async def ia(pedido, imagens=None):
+        item = next(f["itemId"] for f in fones if f["productName"] in pedido)
+        return f"🎧 Som\nFone de ouvido\n{marcas[item]}"
+
+    async def quem_vende(item):
+        return {"itemId": item, "shopType": tipos[int(item)]}
+
+    async def foto(_endereco):
+        return _foto_do_produto()
+
+    async def nenhum():
+        return None
+    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca"):
+        monkeypatch.setattr(bm, nome, nenhum)
+    monkeypatch.setattr(bm, "buscar_ofertas_shopee", ofertas)
+    monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: False)
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm, "_foto_do_anuncio", foto)
+    monkeypatch.setattr(bm.replicas.api_shopee, "quem_vende", quem_vende)
+    nicho = {"nome": "Celular", "destino": -1, "keywords": ["fone"]}
+    oferta, de_fora, da_foto, textos = rodar(bm._achadinho_do_nicho(nicho, [nicho]))
+    # O 1º não diz a marca que a foto mostra; o 2º diz, e pode ir.
+    assert oferta["itemId"] == 2 and not de_fora and da_foto == _foto_do_produto() and textos[1] == "Fone de ouvido"
+    assert set(bm.replicas.fora()) == {"1"}
+    # Ele não volta, nem quando os outros acabam, e o nicho sem nenhum que sirva fica sem o post.
+    marcas[2] = marcas[3] = "OutraMarca"
+    assert rodar(bm._achadinho_do_nicho(nicho, [nicho])) is None and set(bm.replicas.fora()) == {"1", "2", "3"}
+
+
 def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monkeypatch):
     from conftest import rodar
+    monkeypatch.setattr(bm, "_foto_do_anuncio", _sem_foto)
     vistos = {}
 
     async def ofertas(palavra, limite=40):

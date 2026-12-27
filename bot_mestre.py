@@ -72,6 +72,7 @@ import painel_shopee_video  # painel do robô da Shopee Vídeo (Outros Canais)
 import painel_video_do_produto  # Vídeo de um Produto 🎬: o vídeo do produto que o Rafael escolhe pelo link
 import painel_nao_postados  # Não Postados 📼: os vídeos mandados que o Rafael ainda não postou, de volta ao privado
 import amigos_shopee_video  # o grupo dos amigos: os vídeos que os amigos liberados pedem no grupo (Shopee Vídeo)
+import replicas  # o produto que parece réplica, fora dos vídeos novos e dos achadinhos
 import robo_shopee_video  # a suspensão da conta de Shopee Vídeo, que pausa o Canal Afiliados sozinho
 import painel_convites  # Convites nos Grupos dos outros (Outros Canais, P452 3)
 import painel_acessos  # Acessos do Servidor: Tailscale, Oracle e a senha do backup (Opções do Servidor)
@@ -8101,9 +8102,9 @@ async def escolher_achadinho(palavras):
     os vendidos da prova_do_produto e sem o preço de um acessório (precos_vistos.preco_de_acessorio); entre elas, a que
     está no menor preço que os robôs já viram, depois a de maior desconto, e por último a que já esteve mais barata
     (precos_vistos: o desconto de um preço que subiu antes). Sem nenhuma na palavra sorteada, tenta outras do nicho, até
-    PALAVRAS_POR_GARIMPO. (None, a última palavra) quando não há.
+    PALAVRAS_POR_GARIMPO. O produto que parece réplica (replicas.fora), nunca. (None, a última palavra) quando não há.
     """
-    palavra = ""
+    palavra, fora = "", replicas.fora()
     for palavra in random.sample(palavras, min(len(palavras), PALAVRAS_POR_GARIMPO)):
         ofertas = await buscar_ofertas_shopee(palavra, limite=40)        # 40 produtos por busca, para ter amostra
         vistos = precos_vistos.dos_dias_antes([oferta.get("itemId") for oferta in ofertas])
@@ -8113,7 +8114,7 @@ async def escolher_achadinho(palavras):
             if (int(oferta.get("priceDiscountRate") or 0) >= DESCONTO_DO_ACHADINHO
                     and not precos_vistos.preco_de_acessorio(oferta)
                     and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
-                    and not achadinho_ja_enviado(str(oferta.get("itemId")))):
+                    and str(oferta.get("itemId")) not in fora and not achadinho_ja_enviado(str(oferta.get("itemId")))):
                 return oferta, palavra
     return None, palavra
 
@@ -8128,9 +8129,10 @@ PROCESSO_DO_QUE_VENDEU = "achadinho: o que já vendeu"
 async def _primeira_oferta_boa(itens):
     """
     (a oferta do 1º produto da lista que ainda não virou achadinho e passa nas regras dos outros (a nota, os vendidos e o preço que não
-    é de um acessório) ou None, o resultado para o registro), em até CONSULTAS_DO_DIA consultas.
+    é de um acessório) ou None, o resultado para o registro), em até CONSULTAS_DO_DIA consultas. O que parece réplica fica de fora.
     """
-    novos = [item for item in itens if not achadinho_ja_enviado(item)]
+    fora = replicas.fora()
+    novos = [item for item in itens if str(item) not in fora and not achadinho_ja_enviado(item)]
     for item in novos[:CONSULTAS_DO_DIA]:
         oferta = await api_shopee.oferta_do_item(item)
         if (oferta and legendas.prova_do_produto((oferta.get("ratingStar"), oferta.get("sales")))
@@ -8375,17 +8377,43 @@ def nicho_do_produto(numero, nicho, vizinhos):
     return vizinhos[numero - 1] if numero and 1 <= numero <= len(vizinhos) else nicho
 
 
-async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
+# Quem vende cópia tira a marca do nome do anúncio e deixa o logo no produto ou na caixa. A foto vai no mesmo pedido dos textos, sem
+# gastar outro da cota da IA, e o produto que parece réplica (replicas.suspeita) dá lugar ao próximo, até OFERTAS_POR_GARIMPO.
+# Decisão do Claude (P449 1): DECISOES.md, Grupo Público e Achadinhos.
+OFERTAS_POR_GARIMPO, LADO_DA_FOTO_NA_IA = 3, 640
+SEM_MARCA_NA_FOTO = re.compile(r"\W*(?:nenhum|n[ãa]o\b|sem\b|vazio|nada\b)", re.IGNORECASE)
+
+
+def _foto_para_a_ia(foto):
+    """[(a foto do anúncio menor, em JPEG, o tipo)] para o pedido à IA; [] quando ela não abre."""
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(foto or b"")) as imagem:
+            menor = imagem.convert("RGB")
+        menor.thumbnail((LADO_DA_FOTO_NA_IA, LADO_DA_FOTO_NA_IA))
+        saida = io.BytesIO()
+        menor.save(saida, "JPEG", quality=85)
+        return [(saida.getvalue(), "image/jpeg")]
+    except Exception:
+        return []
+
+
+async def textos_do_achadinho(anuncio, topicos=(), da_busca=1, foto=None, visto=None):
     """
     (a chamada, o nome curto do produto, o número do tópico dele) da IA para o anúncio, num pedido só. topicos: os nomes
-    dos nichos do grupo; da_busca: o número do que o achou. Sem a IA, uma abertura pronta (repete menos que um texto
-    fixo), o nome do anúncio cortado (nome_do_achadinho) e None no tópico.
+    dos nichos do grupo; da_busca: o número do que o achou. Com a foto do anúncio (bytes), visto recebe a "marca" que a IA
+    vê no produto. Sem a IA, uma abertura pronta (repete menos que um texto fixo), o nome do anúncio cortado
+    (nome_do_achadinho) e None no tópico.
     """
     logger.info("🧠 [Achadinhos] Estruturando estratégia de Copywriting para o produto...")
-    linha_do_topico = _pedido_do_topico(topicos, da_busca)
+    linha_do_topico, imagens = _pedido_do_topico(topicos, da_busca), _foto_para_a_ia(foto)
+    da_marca = 3 + bool(linha_do_topico)
+    linha_da_marca = (f"Linha {da_marca}: só o nome da marca famosa, do time ou do personagem de desenho cujo nome ou logotipo aparece no "
+                      "produto da foto ou na caixa dele; ou \"nenhuma\". Não conta a marca que quase ninguém conhece nem a da loja.\n"
+                      ) if imagens else ""
     texto_gerado = await gerar_texto_gemini(
         f"O anúncio de um produto da Shopee tem este nome: {anuncio}\n\n"
-        f"Responda em exatamente {3 if linha_do_topico else 2} linhas, sem aspas, sem número na frente e sem mais nada:\n"
+        f"Responda em exatamente {2 + bool(linha_do_topico) + bool(imagens)} linhas, sem aspas, sem número na frente e sem mais nada:\n"
         "Linha 1: uma chamada curta (no máximo 8 palavras) para um canal de ofertas do Telegram. Comece com um emoji "
         "que combine com o produto. Foque no benefício ou no desejo que ele desperta, não no preço. Quando for algo de que a "
         "pessoa costuma levar mais de um (roupa de cama, meia, pote, toalha), pode sugerir isso, como \"Leve um para cada "
@@ -8397,17 +8425,19 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1):
         "faria (o cabelo mais forte, a pele sem manchas).\n"
         "Linha 2: o nome do produto em até 45 letras, como quem compra procura: o que ele é e, quando o anúncio diz, a "
         "quantidade, o tamanho ou a cor. Só o que está no anúncio, sem marca, sem emoji e sem palavra de propaganda.\n"
-        + linha_do_topico +
-        f"\nExemplo{' das linhas 1 e 2' if linha_do_topico else ''}, para \"Conjunto De Relógios Femininos De 6 Peças , "
+        + linha_do_topico + linha_da_marca +
+        f"\nExemplo{' das linhas 1 e 2' if linha_do_topico or imagens else ''}, para \"Conjunto De Relógios Femininos De 6 Peças , "
         "De Quartzo Com Pulseira De Liga Unissex\":\n"
         "⌚ O kit perfeito pra cada look do dia\n"
-        "Kit com 6 Relógios Femininos de Quartzo")
+        "Kit com 6 Relógios Femininos de Quartzo", *([imagens] if imagens else []))
     # O "Linha 1:" que a IA às vezes repete não vai ao post.
-    linhas = [re.sub(r"^(?:linha\s*[123]\s*[:.)-]|[12][.)](?=\s*\D))\s*", "", linha.strip(), flags=re.IGNORECASE).strip('"')
+    linhas = [re.sub(r"^(?:linha\s*[1-4]\s*[:.)-]|[12][.)](?=\s*\D))\s*", "", linha.strip(), flags=re.IGNORECASE).strip('"')
               for linha in str(texto_gerado or "").splitlines() if linha.strip()]
     serve = linhas and len(linhas[0]) <= 60 and not promessas.promessa(linhas[0], anuncio)
     gancho = linhas[0] if serve else random.choice(ABERTURAS_ACHADINHO)
     numero = re.match(r"\d+", linhas[2]) if linha_do_topico and len(linhas) > 2 else None
+    if visto is not None and imagens and len(linhas) >= da_marca and not SEM_MARCA_NA_FOTO.match(linhas[da_marca - 1]):
+        visto["marca"] = linhas[da_marca - 1]
     return gancho, nome_do_achadinho(linhas[1] if len(linhas) > 1 else "", anuncio), int(numero.group()) if numero else None
 
 
@@ -8561,6 +8591,46 @@ def ceder_um_achadinho():
     return True
 
 
+async def _foto_do_anuncio(endereco):
+    """A foto do anúncio (bytes), ou None quando ela não vem."""
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(endereco) as resp:
+                return await resp.read() if resp.status == 200 else None
+    except Exception as e:
+        logger.warning(f"⚠️ [Achadinhos] A foto do anúncio não veio: {type(e).__name__}")
+        return None
+
+
+async def _achadinho_do_nicho(nicho, vizinhos):
+    """
+    (a oferta da vez do nicho, se veio de fora da busca dele, a foto do anúncio, os textos da IA), ou None sem nenhuma boa. A que
+    parece réplica (replicas.suspeita, pela marca que a IA vê na foto) fica fora de vez, e vai a próxima, até OFERTAS_POR_GARIMPO.
+    """
+    nome_nicho = nicho.get("nome")
+    for _vez in range(OFERTAS_POR_GARIMPO):
+        # O que já vendeu, o das Ofertas Exclusivas e o da época não vêm da busca do nicho: a IA diz o tópico de cada um.
+        de_fora = await achadinho_do_que_vendeu() or await achadinho_da_exclusiva() or await achadinho_da_epoca()
+        oferta, palavra = (de_fora, "") if de_fora else await escolher_achadinho(nicho.get("keywords", []))
+        if not oferta:
+            logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
+                        f"desconto (a última busca: '{palavra}'). Poupando a vitrine.")
+            registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
+            return None
+        logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada "
+                    + ("entre os que já venderam, os exclusivos ou os da época." if de_fora else f"em '{palavra}'."))
+        foto, visto = await _foto_do_anuncio(oferta.get("imageUrl")), {}
+        textos = await textos_do_achadinho(
+            limpar_nome_produto(oferta.get("productName")), [n["nome"] for n in vizinhos],
+            None if de_fora else vizinhos.index(nicho) + 1 if nicho in vizinhos else 1, foto, visto)
+        if not await replicas.suspeita(visto, oferta.get("productName"), oferta.get("itemId"), "achadinho"):
+            return oferta, bool(de_fora), foto, textos
+        replicas.tirar([oferta.get("itemId")])
+        logger.info("🚫 [Achadinhos] A foto mostra uma marca que o anúncio não diz: fica de fora.")
+        registro_processos.registrar("bot_mestre", "achadinho: escolha", "parece réplica", ok=None)
+    return None
+
+
 async def processar_garimpo_automatico(forcado=False):
     """
     Um ciclo do garimpo: para cada nicho sorteado, busca ofertas pelas palavras-chave,
@@ -8604,21 +8674,15 @@ async def processar_garimpo_automatico(forcado=False):
         nome_nicho = nicho.get("nome")
         destino = nicho.get("destino")
         thread_id_nicho = nicho.get("thread_id", "0")
-        keywords = nicho.get("keywords", [])
-        
-        if not keywords or not destino:
+
+        if not nicho.get("keywords") or not destino:
             continue
-            
-        # O que já vendeu, o das Ofertas Exclusivas e o da época não vêm da busca do nicho: a IA diz o tópico de cada um.
-        de_fora = await achadinho_do_que_vendeu() or await achadinho_da_exclusiva() or await achadinho_da_epoca()
-        item_escolhido, keyword_sorteada = (de_fora, "") if de_fora else await escolher_achadinho(keywords)
-        if not item_escolhido:
-            logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
-                        f"desconto (a última busca: '{keyword_sorteada}'). Poupando a vitrine.")
-            registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
+
+        vizinhos = [n for n in nichos if n.get("nome") and str(n.get("destino")) == str(destino)]
+        da_vez = await _achadinho_do_nicho(nicho, vizinhos)
+        if not da_vez:
             continue
-        logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada "
-                    + ("entre os que já venderam, os exclusivos ou os da época." if de_fora else f"em '{keyword_sorteada}'."))
+        item_escolhido, de_fora, foto_do_produto, (gancho, nome, numero) = da_vez
         menor_preco = precos_vistos.frase(item_escolhido)
         registro_processos.registrar("bot_mestre", "achadinho: escolha", "oferta achada",
                                      "no menor preço que os robôs viram" if menor_preco else "", ok=True)
@@ -8629,13 +8693,8 @@ async def processar_garimpo_automatico(forcado=False):
         varios_precos = bool(minimo and maximo and maximo > minimo)
         preco = minimo if varios_precos else item_escolhido.get("price", "Consultar na Loja")
         taxa_desconto = item_escolhido.get("priceDiscountRate")
-        img_url = item_escolhido.get("imageUrl")
         link_original = item_escolhido.get("productLink")
 
-        vizinhos = [n for n in nichos if n.get("nome") and str(n.get("destino")) == str(destino)]
-        gancho, nome, numero = await textos_do_achadinho(
-            limpar_nome_produto(item_escolhido.get("productName")), [n["nome"] for n in vizinhos],
-            None if de_fora else vizinhos.index(nicho) + 1 if nicho in vizinhos else 1)
         # Sem a resposta da IA, o de fora da busca do nicho vai só ao feed central.
         certo = nicho_do_produto(SEM_TOPICO_CERTO if de_fora and numero is None else numero, nicho, vizinhos)
         if certo is not nicho:
@@ -8653,12 +8712,10 @@ async def processar_garimpo_automatico(forcado=False):
         
         try:
             temp_img = f"temp/temp_achado_{item_id}.jpg"
-            async with aiohttp.ClientSession() as session:
-                async with session.get(img_url) as resp:
-                    if resp.status == 200:
-                        with open(temp_img, "wb") as f:
-                            f.write(await resp.read())
-                            
+            if foto_do_produto:
+                with open(temp_img, "wb") as f:
+                    f.write(foto_do_produto)
+
             if os.path.exists(temp_img):
                 await por_o_preco_na_foto(temp_img, preco, taxa_desconto, varios_precos)
                 arquivo_img = FSInputFile(temp_img)
