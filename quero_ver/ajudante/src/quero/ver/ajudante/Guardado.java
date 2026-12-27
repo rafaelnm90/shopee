@@ -19,6 +19,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import quero.ver.ajudante.tv.Identidade;
+import quero.ver.ajudante.tv.Tv;
 
 /** O que o ajudante guarda no celular: a que Quero Ver está ligado, com que passe, as TVs da pessoa e o que está acompanhando. */
 final class Guardado {
@@ -68,7 +69,7 @@ final class Guardado {
         try {
             // Quem ligou a TV antes da versão 4 tem uma só, na chave `tv`.
             JSONArray guardadas = new JSONArray(gaveta.getString("tvs", "[" + gaveta.getString("tv", "") + "]"));
-            for (int i = 0; i < guardadas.length(); i++) tvs.add(guardadas.getJSONObject(i));
+            for (int i = 0; i < guardadas.length(); i++) tvs.add(Tv.semOEscondido(guardadas.getJSONObject(i)));
         } catch (JSONException e) {
             // O que não se consegue ler não é uma TV.
         }

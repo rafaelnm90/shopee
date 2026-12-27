@@ -50,7 +50,7 @@ function paraComecar(vendo) {
   if (semTv || !achada) return semNenhumaTv(semTv, depois, longe);
   const { nome, ligada, abre } = achada;
   const abrindo = estaAbrindo(vendo);
-  if (!ligada) return abrindo && entregue.acordar ? `${nome} está ligando, para abrir ${oQue} ${onde}.` : `${nome} está desligada. Ligue, e eu ${depois}.`;
+  if (!ligada) return abrindo && entregue.dormia ? `${nome} está ligando, para abrir ${oQue} ${onde}.` : `${nome} está desligada. Ligue, e eu ${depois}.`;
   if (faltaNaTela(vendo)) return `${nome} está ${tela.oQue === "pagina" ? `na ${pagina} ` : ""}${onde}. ${faltaNaTela(vendo)}`;
   if (abrindo && !entregue.so) return `${nome} está abrindo ${entregue.pagina ? `a ${pagina} ${onde}. ${darOPlay(t, primeira)}` : `${oQue} ${onde}.`}`;
   if (abrir && abre) return `Procurando ${oQue} ${onde}…`;

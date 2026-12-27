@@ -131,6 +131,13 @@ test("o toque dela acorda a TV desligada, se nenhuma outra pode estar ali; a que
   assert.deepEqual(await naDaVersao(10.2, [desligada]), ["TV da sala está desligada. Ligue, e eu abro o filme nela.", 10, null], "ninguém insiste");
   assert.deepEqual((await naDaVersao(12, [{ ...SALA, ...NO_INICIO }]))[2], abrir(0));
 
+  // A ligada também sai da tela inicial ou da entrada em que está. A que toca algo tem alguém vendo, e só recebe o endereço.
+  await foiVer(DUNA, { em: 14, ...NA_REDE });
+  assert.deepEqual(await naTv(14, [{ ...SALA, ...NO_INICIO }], { sessao: 14, versao: 11 }), ["TV da sala está abrindo o filme na HBO Max.", 10, { ...abrir(0), acordar: true }]);
+  assert.equal((await naTv(14.2, [desligada], { sessao: 14, versao: 11 }))[0], "TV da sala está desligada. Ligue, e eu começo a contar.", "só diz que está ligando a TV que ele acordou");
+  await foiVer(DUNA, { em: 17, ...NA_REDE });
+  assert.deepEqual((await naTv(17, [{ ...SALA, ...tocando(NA_NETFLIX, "Dark", 5, 50) }], { sessao: 17, versao: 11 }))[2], abrir(0));
+
   // Quem está no quarto, com a TV dele desligada, não acende a da sala.
   const noQuarto = "TV da sala está desligada. Ligue, e eu abro o filme nela.";
   await foiVer(DUNA, { em: 20, ...NA_REDE });

@@ -305,6 +305,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   tela logo antes, o vídeo também é ele. O que não está na lista, ou já foi visto, não conta, e o app não pergunta o que era. No YouTube e
   na TV ao vivo, nenhuma foto. Elas não ficam guardadas: só o que está escrito nas telas do aplicativo, sem a legenda do que alguém vê.
   Quando é outra pessoa vendo, o Não sou eu, no aviso, para tudo enquanto a TV continuar ali, e a chave da TV desliga de vez.
+- 27/12/2026, com a Fire TV "no Wi-Fi XXX" e dormindo depois do toque: "Ele deveria mostrar o nome do wifi". Ela esconde o nome em alguns
+  dos lugares em que o Android o escreve. Por isso ele é procurado em todos, o "XXX" nunca passa por nome, e, sem achar, a pessoa pode
+  escrevê-lo. E o toque que a acorda a leva antes à tela inicial, também quando ela já está ligada sem tocar nada: é essa tecla que acende
+  a TV em que o Fire TV Stick está encaixado e a passa para ele.
 
 ## Onde fica cada coisa
 

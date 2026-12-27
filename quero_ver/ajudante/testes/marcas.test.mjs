@@ -283,14 +283,26 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.equal((await celular.olhar()).ligada, false);
   }));
 
-  test("a Fire TV conta em qual Wi-Fi está, com o nome entre aspas ou sem elas", com("fire", abrirFire, {}, async (tv, celular) => {
+  test("a Fire TV conta em qual Wi-Fi está, por qualquer lugar em que não esconda o nome", com("fire", abrirFire, {}, async (tv, celular) => {
     await celular.ligar();
-    const nomes = [];
-    for (const wifi of ["Casa 2G", '"Casa, 5G"', "<unknown ssid>", "<none>", "Vó <3"]) {
-      tv.wifi = wifi;
-      nomes.push((await celular.wifi())[0]);
+    /** O que fica guardado com estes `lugares` à vista, e o que ela disse, se o nome não veio. */
+    const com = async (lugares) => {
+      Object.assign(tv, { wifi: "", mostra: lugares });
+      return celular.wifi();
+    };
+    assert.deepEqual(await com({ info: "Vó <3" }), ["Vó <3", undefined], "o Android 9, sem aspas no primeiro lugar");
+    assert.deepEqual(await com({ info: '"Casa, 5G"' }), ["Casa, 5G", undefined], "os mais novos, com elas");
+    for (const lugar of ["rede", "salvo", "trafego", "agente", "sinal"]) {
+      assert.deepEqual(await com({ info: "XXX", agente: '"XXX"', sinal: "***", [lugar]: `"Casa ${lugar}"` }), [`Casa ${lugar}`, undefined]);
     }
-    assert.deepEqual(nomes, ["Casa 2G", "Casa, 5G", "Casa, 5G", "Casa, 5G", "Vó <3"], "fora de um Wi-Fi, vale o que ela já contou");
+    // Escondido em todos, ou no cabo, vale o que ela já contou, e o servidor fica sabendo o que ela escreveu.
+    assert.deepEqual(await com({ info: "XXX", rede: '"XXX"', trafego: '"x"', agente: '"XXX"', sinal: '"XXX"' }), ["Casa sinal", [" SSID: XXX", ' extra: "XXX"', 'networkId="x"', ' extra: "XXX"', ' SSID: "XXX"'].join("\n").trim()]);
+    assert.deepEqual(await com({}), ["Casa sinal", "SSID: <unknown ssid>\n extra: (none)"]);
+    // O nome escondido que a versão de antes guardou sai, e a pergunta não espera a hora.
+    celular.mudarFicha({ wifi: "XXX", wifiEm: Date.now() });
+    Object.assign(tv, { wifi: "Casa 2G", mostra: { info: "XXX" } });
+    await celular.olhar();
+    assert.equal(celular.ficha().wifi, "Casa 2G");
   }));
 
   test("a Fire TV num aplicativo que não conta o que toca: o celular lê o som, as partes dele e o que está escrito", com("fire", abrirFire, {}, async (tv, celular) => {
@@ -350,10 +362,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       '          Authority: "abrir": -1',
       '          Path: "PatternMatcher{PREFIX: }"',
     ].join("\n"));
-    assert.deepEqual(tv.teclas, []);
-    // No toque da pessoa, a que dorme acorda antes de abrir.
-    assert.match(await celular.abrir({ link: episodio, acordar: true }), /^Starting: /);
-    assert.deepEqual([tv.teclas, tv.abriu.length], [["KEYCODE_WAKEUP"], 3]);
+    assert.deepEqual([tv.teclas, tv.abriu.length], [[], 2]);
     tv.chaves.length = 0;
     assert.match(await celular.abrir({ link: episodio }), /NaoConhece/);
   }));
@@ -390,6 +399,28 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       assert.equal(await celular.abrir({ link, acordar: true }), "continua desligada", tecla);
       assert.deepEqual(tv.mandou.splice(0), ["tecla 26"], tecla);
     }
+  }));
+
+  test("a Fire TV só acorda para abrir no toque da pessoa, que também traz a TV para ela", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    tv.abre = { "https://play.hbomax.com/video": ["com.hbo.hbonow/.Tela"] };
+    /** Com a TV assim, o que o pedido faz: se abriu, as teclas apertadas e como ela ficou. */
+    const pedir = async (forca, acordar, atende = ["KEYCODE_WAKEUP", "KEYCODE_POWER"]) => {
+      Object.assign(tv, { forca, atende, teclas: [], abriu: [] });
+      const disse = await celular.abrir({ link: "https://play.hbomax.com/video/1", ...(acordar && { acordar }) });
+      assert.match(disse, tv.abriu.length ? /^Starting: / : /^continua desligada$/);
+      return [tv.abriu.length, tv.teclas.map((tecla) => tecla.replace("KEYCODE_", "")), tv.forca];
+    };
+    assert.deepEqual(await pedir("Awake", false), [1, [], "Awake"]);
+    assert.deepEqual(await pedir("Awake", true), [1, ["HOME"], "Awake"]);
+    assert.deepEqual(await pedir("Dreaming", false), [1, ["WAKEUP"], "Awake"], "a tela de descanso fica por cima do que se abre");
+    assert.deepEqual(await pedir("Dreaming", true), [1, ["WAKEUP", "HOME"], "Awake"]);
+    for (const forca of ["Asleep", "Dozing"]) {
+      assert.deepEqual(await pedir(forca, false), [0, [], forca]);
+      assert.deepEqual(await pedir(forca, true), [1, ["WAKEUP", "HOME"], "Awake"]);
+    }
+    assert.deepEqual(await pedir("Asleep", true, ["KEYCODE_POWER"]), [1, ["WAKEUP", "POWER", "HOME"], "Awake"]);
+    assert.deepEqual(await pedir("Asleep", true, []), [0, ["WAKEUP", "POWER"], "Asleep"]);
   }));
 
   test("a Fire TV que não responde na rede é achada pela porta da depuração, ou pelo endereço digitado", com("fire", abrirFire, { rede: "127.0.9" }, async (tv, celular) => {

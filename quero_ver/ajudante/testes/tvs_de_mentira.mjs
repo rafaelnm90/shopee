@@ -284,16 +284,25 @@ function lerChave(texto) {
   return { dono, chave: createPublicKey({ key: { kty: "RSA", n: base64url(n), e: base64url(BigInt(bytes.readUInt32LE(520))) }, format: "jwk" }) };
 }
 
+/** O nome do Wi-Fi em cada lugar em que ela o escreve, na forma de um Android 9: sem aspas no primeiro. O `mostra` troca o de alguns. */
+const ondeDizOWifi = ({ wifi, mostra }) => (wifi ? { info: wifi, ...Object.fromEntries(["rede", "salvo", "trafego", "agente", "sinal"].map((onde) => [onde, `"${wifi}"`])), ...mostra } : mostra);
+
+/** Uma tecla do controle nela. A de ligar também desliga, e a que não está no `atende` não faz nada. */
+function apertar(tv, tecla) {
+  tv.teclas.push(tecla);
+  if (tv.atende.includes(tecla)) tv.forca = tecla === "KEYCODE_POWER" && tv.forca === "Awake" ? "Asleep" : "Awake";
+}
+
 /**
- * A Fire TV: {forca, app, sessao, som, escrito, abre, wifi, aceita, marcada}. Roda de verdade o comando que o celular manda, com os
- * programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O `som` é o estado do que o aplicativo toca,
- * o `escrito`, o que há na tela, o `wifi`, o nome do em que ela está, como ela o escreve, e o `abre`, os endereços que cada aplicativo
- * abre, {começo do endereço: [telas]}. O que o celular
- * mandou abrir fica no `abriu`, e as teclas que apertou, nas `teclas`. A `marcada` recebe a vez da pergunta e diz se a pessoa marcou a
- * caixinha de lembrar do celular.
+ * A Fire TV: {forca, app, sessao, som, escrito, abre, wifi, mostra, atende, aceita, marcada}. Roda de verdade o comando que o celular
+ * manda, com os programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O `som` é o estado do que o
+ * aplicativo toca, o `escrito`, o que há na tela, o `wifi`, o nome do em que ela está, o `mostra`, o que ela põe no lugar dele em alguns
+ * dos lugares em que o escreve, o `atende`, as teclas que a acordam, e o `abre`, os endereços que cada aplicativo abre, {começo do
+ * endereço: [telas]}. O que o celular mandou abrir fica no `abriu`, e as teclas que apertou, nas `teclas`. A `marcada` recebe a vez da
+ * pergunta e diz se a pessoa marcou a caixinha de lembrar do celular.
  */
 export async function abrirFire(endereco) {
-  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, wifi: "Casa 2G", abriu: [], teclas: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
+  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, wifi: "Casa 2G", mostra: {}, atende: ["KEYCODE_WAKEUP", "KEYCODE_POWER"], abriu: [], teclas: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
   const servidor = net.createServer((ligacao) => {
     let guardado = Buffer.alloc(0);
     let entrou = false;
@@ -331,11 +340,11 @@ export async function abrirFire(endereco) {
       const comando = corpo.toString().replace(/^shell:|\0$/g, "");
       const { PATH } = process.env;
       const emLetras = (o) => (o ? JSON.stringify(o) : "");
-      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, WIFI: tv.wifi, ABRE: emLetras(tv.abre) };
+      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, WIFI: JSON.stringify(ondeDizOWifi(tv)), ABRE: emLetras(tv.abre) };
       execFile("sh", ["-c", comando], { env }, (_, escrito) => {
         if (comando.includes("uiautomator")) tv.pagina &&= "acordada";
         if (comando.startsWith("am start ")) tv.abriu.push(comando.match(/ -d '(.*)' -n '(.*)'$/).slice(1));
-        if (comando.startsWith("input keyevent ")) tv.teclas.push(comando.split(" ")[2]);
+        if (comando.startsWith("input keyevent ")) apertar(tv, comando.split(" ")[2]);
         // Um pedaço de cada vez, e o seguinte só depois do certo do celular. Os Android antigos acabam as linhas com dois sinais.
         const pedacos = escrito.replaceAll("\n", "\r\n").match(/[^]{1,1000}/g) || [];
         mandar(CERTO, 7, de);

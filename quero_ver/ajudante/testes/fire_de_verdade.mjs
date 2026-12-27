@@ -2,7 +2,7 @@
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
  * baseiam. Responde à pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e, já conhecido, confere o que ela
  * conta tocando, em pausa, na tela inicial, num aplicativo que não diz nada ao Android e apagada, em qual Wi-Fi está e se ela abre
- * um título pelo endereço dele.
+ * um título pelo endereço dele, também dormindo.
  *
  * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
  * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
@@ -108,6 +108,12 @@ assert.ok(vista.posicao > 603_000 && vista.posicao < 660_000, `tocando desde os 
 const { wifi } = JSON.parse(readFileSync(join(conhecido, "fire-127.0.0.1.json"), "utf8"));
 dizer("está no Wi-Fi", wifi);
 assert.equal(wifi, "AndroidWifi");
+// A Fire TV esconde o nome em alguns dos lugares em que o Android o escreve: o ajudante o procura em todos, e cada um conta.
+const fonte = readFileSync(new URL("../src/quero/ver/ajudante/tv/FireTv.java", import.meta.url), "utf8");
+const emQueRede = new Function(`return ${fonte.match(/ EM_QUE_REDE = ([^]*?);\n/)[1]}`)();
+const lugares = tv.shell(emQueRede).split("\n").map((linha) => linha.trim());
+dizer("onde ela escreve o nome dele:", JSON.stringify(lugares));
+assert.ok(lugares.filter((linha) => linha.includes('"AndroidWifi"')).length >= 3, "em três lugares ou mais, entre aspas");
 
 await tocar("--ei posicao 660 --ez pausa true");
 vista = await olhar();
@@ -172,11 +178,26 @@ assert.match(ninguem, /^nenhum aplicativo abre https:\/\/outro\.example\/ver\nqu
 assert.match(ninguem, /Authority: "tocador\.example"/, "e ela conta os que ele abre");
 assert.equal((await olhar()).titulo, "Dark", "a TV fica como estava");
 
+/** O que está na TV depois de abrir este título, e se ela está ligada. */
+const depoisDeAbrir = async (titulo, mais) => {
+  const disse = await abrir(`https://tocador.example/ver?titulo=${titulo}&duracao=300`, mais);
+  const { ligada, app, titulo: qual } = await olhar();
+  return [disse.split("\n")[0].split(" ")[0], ligada, app === "quero.ver.tocador" && qual];
+};
+// No toque da pessoa, ela volta antes à tela inicial, e o que abre fica na frente dela.
+assert.deepEqual(await depoisDeAbrir("Pingu", { acordar: true }), ["Starting:", true, "Pingu"]);
 tv.shell("input keyevent SLEEP");
 await esperar(4000);
-assert.equal((await olhar()).ligada, false);
-await abrir("https://tocador.example/ver?titulo=Pingu&duracao=300", { acordar: true });
-vista = await olhar();
-assert.deepEqual([vista.ligada, vista.app, vista.titulo], [true, "quero.ver.tocador", "Pingu"], "acorda no toque, e o que abre fica na frente");
+assert.deepEqual((await depoisDeAbrir("Matrix")).slice(0, 2), ["continua", false], "sem o toque, ninguém a acorda");
+assert.deepEqual(await depoisDeAbrir("Duna", { acordar: true }), ["Starting:", true, "Duna"]);
+// A tela de descanso, que nem toda TV emulada tem, sai da frente do que abre.
+tv.shell("am start -n com.android.systemui/.Somnambulator");
+await esperar(5000);
+const forca = () => tv.shell("dumpsys power | grep mWakefulness=").trim();
+dizer("na tela de descanso:", forca());
+if (forca().endsWith("Dreaming")) {
+  assert.deepEqual(await depoisDeAbrir("Dark"), ["Starting:", true, "Dark"]);
+  assert.match(forca(), /=Awake$/);
+}
 dizer("tudo certo");
 process.exit(0);

@@ -98,21 +98,23 @@ export function aindaNaoEEle(vendo, olhada, ate = olhada.em) {
 }
 
 /**
- * Se é para acordar esta TV, que está desligada: só com o toque da pessoa, que na mistura é o que a começa ou a continua, e a que não
- * acordou não recebe outro. A olhada diz se dá para acordá-la, em `acorda` (ajudante.js).
+ * Se é para acordar esta TV antes de abrir: só com o toque da pessoa, que na mistura é o que a começa ou a continua, e a que não acordou
+ * não recebe outro. A ligada também o recebe, porque pode estar com a tela apagada ou em outra entrada, menos a que toca algo, que alguém
+ * vê. A olhada diz se dá para acordá-la, em `acorda` (ajudante.js).
  */
-export const podeAcordar = ({ naoAcorda, mistura, toque }, { acorda, ligada }) => Boolean(acorda && ligada === false && !naoAcorda && (!mistura || toque));
+export const podeAcordar = ({ naoAcorda, mistura, toque }, { acorda, tocando }) => Boolean(acorda && !naoAcorda && tocando !== true && (!mistura || toque));
 
 /**
- * Entrega à TV, na resposta ao ajudante, o que ela ainda não recebeu, e o devolve, {s, link, pagina, so, acordar}, ou null. A desligada
- * só recebe com o `acordar` (podeAcordar).
+ * Entrega à TV, na resposta ao ajudante, o que ela ainda não recebeu, e o devolve, {s, link, pagina, so, acordar, dormia}, ou null. A
+ * desligada só recebe com o `acordar` (podeAcordar), e fica anotado que ela `dormia`.
  */
 export function entregar(vendo, olhada, acordar = false) {
   const { abrir, certoEm, mistura } = vendo;
   const { em, tv, titulo, mais, posicao, ligada } = olhada;
   const pronto = abrir?.link || abrir?.so;
-  if (!pronto || certoEm || !(ligada === true || acordar) || !(mistura ? olhada.abre : abreNela(olhada, abrir.s))) return null;
-  Object.assign(vendo, { entregue: { ...abrir, acordar }, antes: { em, titulo, mais, posicao }, tv });
+  const dormia = ligada === false;
+  if (!pronto || certoEm || !(ligada === true || (dormia && acordar)) || !(mistura ? olhada.abre : abreNela(olhada, abrir.s))) return null;
+  Object.assign(vendo, { entregue: { ...abrir, acordar, dormia }, antes: { em, titulo, mais, posicao }, tv });
   for (const jaPassou of ["abrir", "naoAbriu", "tela"]) delete vendo[jaPassou];
   return vendo.entregue;
 }

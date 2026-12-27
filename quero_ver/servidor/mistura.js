@@ -188,7 +188,7 @@ export function comoEstaAMistura(vendo) {
   if (semTv && (semTv === "sem-wifi" || !certo)) return semNenhumaTv(semTv, eEle, longe);
   if (abrir && achada && !achada.abre) return `Só a Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei ${achada.nome}. Nela, sorteie um e toque em Vamos assistir.`;
   if (abrir) return `${achada?.nome || "A TV"} está desligada. Ligue, e eu ${eEle}.`;
-  if (!certoEm && estaAbrindo(vendo)) return entregue.acordar && !achada?.ligada ? `${achada?.nome || "A TV"} está ligando, para abrir ${onde(item)}.` : `Abrindo ${onde(item)}.`;
+  if (!certoEm && estaAbrindo(vendo)) return entregue.dormia && !achada?.ligada ? `${achada?.nome || "A TV"} está ligando, para abrir ${onde(item)}.` : `Abrindo ${onde(item)}.`;
   if (!certoEm) return `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
   if (certo) return `${visto < UM_MINUTO ? "Começou agora" : `${minutos(visto)} de ${minutos(ms)}`}.${depois}`;
   if (saiuDele(vendo)) return `Parei em ${minutos(visto)}, porque a TV saiu do episódio. Toque em Continuar para voltar a ele.`;

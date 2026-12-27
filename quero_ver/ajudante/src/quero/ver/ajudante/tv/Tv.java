@@ -54,6 +54,8 @@ public abstract class Tv {
     private static final long VALE_O_WIFI = 60 * 60_000;
     /** Quanto a TV que acaba de acordar leva para mostrar a tela inicial dela: o que se abre antes disso fica atrás dela. */
     protected static final int ACORDANDO = 3000;
+    /** O que se responde ao servidor da que não acordou para abrir o que ele pediu. */
+    protected static final String CONTINUA_DESLIGADA = "continua desligada";
     /** Em bytes. A foto da tela, a maior página que se pede a uma TV, não chega perto disto. */
     private static final int MAIOR_PAGINA = 8 << 20;
 
@@ -127,6 +129,17 @@ public abstract class Tv {
         }
     }
 
+    /** Se isto é o que uma TV põe no lugar do nome do Wi-Fi que esconde, como a Fire TV faz, e não o nome. */
+    protected static boolean escondido(String nome) {
+        return nome.matches("[Xx*]+");
+    }
+
+    /** A `ficha` de quando o ajudante tomava por nome o que a TV põe no lugar dele, sem isso: a pergunta é feita de novo. */
+    public static JSONObject semOEscondido(JSONObject ficha) {
+        if (escondido(ficha.optString("wifi"))) for (String campo : new String[] {"wifi", "wifiEm"}) ficha.remove(campo);
+        return ficha;
+    }
+
     /** Outra casa pode ter outra TV neste mesmo endereço: a que diz um número diferente do desta não é ela. */
     protected final void conferirQuemE(String id) throws IOException {
         String meu = ficha.optString("id");
@@ -151,8 +164,8 @@ public abstract class Tv {
 
     /**
      * Abre na TV o que o servidor pediu: {link, aplicativos, acordar, pedidos}, o endereço do título, que ela entrega ao aplicativo do
-     * streaming dele, os códigos que esse aplicativo pode ter nela, se é para acordar a que está desligada e, na LG, os pedidos dela
-     * (Lg.java). As que não sabem fazer isso não fazem nada. Devolve o que ela respondeu, ou null.
+     * streaming dele, os códigos que esse aplicativo pode ter nela, se é um toque da pessoa, que pode ligar a TV, e, na LG, os pedidos
+     * dela (Lg.java). As que não sabem fazer isso não fazem nada. Devolve o que ela respondeu, ou null.
      */
     public String abrir(JSONObject pedido) throws IOException {
         return null;

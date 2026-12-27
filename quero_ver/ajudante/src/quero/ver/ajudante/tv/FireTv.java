@@ -38,9 +38,11 @@ final class FireTv extends Tv {
     private static final int PAUSADA = 2;
     private static final int TOCANDO = 3;
 
-    private static final String EM_QUE_REDE = "dumpsys wifi | grep -m1 'mWifiInfo SSID: '";
-    /** Fora de um Wi-Fi, como na que está no cabo, o nome é um aviso entre < e >. */
-    private static final Pattern WIFI = Pattern.compile("mWifiInfo SSID: \"?([^<].*?)\"?, BSSID: ");
+    /** O nome do Wi-Fi em todos os lugares em que o Android o escreve, um por linha: a Amazon o esconde em alguns. */
+    private static final String EM_QUE_REDE = "(dumpsys wifi | grep -E 'mWifiInfo SSID: |mNetworkInfo |[*] ID: '; dumpsys netstats | grep -m1 'iface=wlan'; "
+            + "dumpsys connectivity | grep -m1 'NetworkAgentInfo.*WIFI') | grep -oE '( SSID: | extra: |networkId=)(\"[^\"]*\"|[^\",][^,]*)'";
+    /** O nome vem entre aspas. Sem elas, só vale o do primeiro lugar, que, na TV fora de um Wi-Fi, é um aviso entre < e >. */
+    private static final List<Pattern> NOME_DO_WIFI = List.of(Pattern.compile("[:=] ?\"(.+)\"$", Pattern.MULTILINE), Pattern.compile("^ SSID: ([^<\"].*)$", Pattern.MULTILINE));
 
     /** As telas de aplicativo que abrem um endereço, "pacote/tela", cada uma numa linha, no meio de outras. */
     private static final String QUEM_ABRE = "cmd package query-activities --brief -a android.intent.action.VIEW -d '%s'";
@@ -48,7 +50,15 @@ final class FireTv extends Tv {
     /** Este não é de streaming nenhum: quem o abre é navegador, que abre qualquer um. */
     private static final String DE_NINGUEM = "https://quero-ver.invalid/";
     private static final String ABRIR = "am start -a android.intent.action.VIEW -d '%s' -n '%s'";
+    private static final String QUE_FORCA = "dumpsys power | grep mWakefulness=";
+    private static final List<String> DORMINDO = List.of("Asleep", "Dozing");
     private static final String ACORDAR = "input keyevent KEYCODE_WAKEUP";
+    /** Esta também desliga: só vai à que não atendeu à de acordar. */
+    private static final String LIGAR = "input keyevent KEYCODE_POWER";
+    /** É com esta que o Fire TV Stick acende a TV em que está encaixado e a passa para ele. */
+    private static final String INICIO = "input keyevent KEYCODE_HOME";
+    /** Quanto a TV leva para atender a uma tecla. */
+    private static final int ATENDER = 1000;
     /** Os endereços que um aplicativo diz que abre. */
     private static final String O_QUE_ABRE = "dumpsys package -f %s | grep -E '^ +(Scheme|Authority|Path): '";
 
@@ -125,13 +135,24 @@ final class FireTv extends Tv {
             String app = (String) vista.get("app");
             if (leituras.has(app) && Boolean.TRUE.equals(vista.get("ligada")) && !vista.containsKey("titulo")) vista.put("aFundo", AFundo.ler(adb, app, leituras.getJSONArray(app)));
             aprenderWifi(() -> {
-                Matcher nome = WIFI.matcher(adb.rodar(EM_QUE_REDE));
-                return nome.find() ? nome.group(1) : "";
+                String disse = adb.rodar(EM_QUE_REDE);
+                String nome = nomeDoWifi(disse);
+                // O que ela escreveu em cada lugar conta ao servidor onde o nome está escondido.
+                if (nome.isEmpty()) vista.put("rede", disse.trim());
+                return nome;
             });
             return vista;
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    /** O nome do Wi-Fi no que ela escreveu, do primeiro lugar em que não o escondeu, ou vazio. */
+    private static String nomeDoWifi(String disse) {
+        for (Pattern como : NOME_DO_WIFI) {
+            for (Matcher nome = como.matcher(disse); nome.find();) if (!escondido(nome.group(1))) return nome.group(1);
+        }
+        return "";
     }
 
     /**
@@ -143,10 +164,7 @@ final class FireTv extends Tv {
         String endereco = pedido.optString("link").replace("'", "%27");
         JSONArray aplicativos = pedido.optJSONArray("aplicativos");
         try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, null)) {
-            if (pedido.optBoolean("acordar")) {
-                adb.rodar(ACORDAR);
-                esperar(ACORDANDO);
-            }
+            if (!acordar(adb, pedido.optBoolean("acordar"))) return CONTINUA_DESLIGADA;
             List<String> telas = quemAbre(adb, endereco);
             telas.removeAll(quemAbre(adb, DE_NINGUEM));
             if (!telas.isEmpty()) return adb.rodar(String.format(ABRIR, endereco, telas.get(0)));
@@ -157,6 +175,35 @@ final class FireTv extends Tv {
             }
             return resposta.toString();
         }
+    }
+
+    /**
+     * Tira a TV da tela de descanso, que fica por cima do que se abre, e, no toque da pessoa, também a liga. Devolve false se ela dorme e
+     * vai continuar dormindo.
+     */
+    private static boolean acordar(Adb adb, boolean noToque) throws IOException {
+        String como = forca(adb.rodar(QUE_FORCA));
+        boolean dormia = DORMINDO.contains(como);
+        if (dormia && !noToque) return false;
+        if (!como.equals("Awake")) adb.rodar(ACORDAR);
+        if (dormia && aindaDorme(adb)) {
+            adb.rodar(LIGAR);
+            if (aindaDorme(adb)) return false;
+        }
+        if (noToque) adb.rodar(INICIO);
+        if (dormia) esperar(ACORDANDO);
+        return true;
+    }
+
+    private static boolean aindaDorme(Adb adb) throws IOException {
+        esperar(ATENDER);
+        return DORMINDO.contains(forca(adb.rodar(QUE_FORCA)));
+    }
+
+    /** "Awake", acordada; "Dreaming", na tela de descanso; "Asleep" e "Dozing", dormindo. Vazio é não ter dito. */
+    private static String forca(String disse) {
+        Matcher forca = FORCA.matcher(disse);
+        return forca.find() ? forca.group(1) : "";
     }
 
     private static List<String> quemAbre(Adb adb, String link) throws IOException {
@@ -170,12 +217,11 @@ final class FireTv extends Tv {
         String[] partes = resposta.split("(?m)^#$\n?", -1);
         if (partes.length < 4) throw new IOException("a TV não respondeu tudo");
         Map<String, Object> vista = new LinkedHashMap<>();
-        Matcher forca = FORCA.matcher(partes[0]);
-        String como = forca.find() ? forca.group(1) : "";
+        String como = forca(partes[0]);
         Matcher frente = NA_FRENTE.matcher(partes[1]);
         String app = frente.find() ? frente.group(2) : "";
         String sessao = sessaoDe(app, partes[2]);
-        vista.put("ligada", !como.equals("Asleep") && !como.equals("Dozing"));
+        vista.put("ligada", !DORMINDO.contains(como));
         vista.put("app", app);
         vista.put("cru", new JSONObject().put("forca", como).put("frente", partes[1].trim()).put("sessao", sessao).toString());
         if (sessao == null) return vista;

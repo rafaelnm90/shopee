@@ -167,7 +167,7 @@ final class GoogleTv extends Tv {
     @Override public String abrir(JSONObject pedido) throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
         peloControle(vista, pedido);
-        return Boolean.TRUE.equals(vista.get("ligada")) ? "pedi para abrir" : "continua desligada";
+        return Boolean.TRUE.equals(vista.get("ligada")) ? "pedi para abrir" : CONTINUA_DESLIGADA;
     }
 
     /**

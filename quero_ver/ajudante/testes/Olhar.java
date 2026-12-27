@@ -52,7 +52,7 @@ public final class Olhar {
         }
         // A ficha guarda o que a TV ensinou, como a do celular: um arquivo por TV.
         File guardada = new File(args[1] + "-" + args[2] + ".json");
-        JSONObject ficha = guardada.exists() ? new JSONObject(new String(Files.readAllBytes(guardada.toPath()), StandardCharsets.UTF_8)) : new JSONObject().put("tipo", args[1]).put("endereco", args[2]);
+        JSONObject ficha = guardada.exists() ? Tv.semOEscondido(new JSONObject(new String(Files.readAllBytes(guardada.toPath()), StandardCharsets.UTF_8))) : new JSONObject().put("tipo", args[1]).put("endereco", args[2]);
         Tv tv = Tv.de(ficha, REDE, identidade);
         if (args[0].equals("abrir")) {
             System.out.println(tv.abrir(new JSONObject(args[3])));
