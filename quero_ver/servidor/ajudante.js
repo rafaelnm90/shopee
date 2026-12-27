@@ -14,13 +14,14 @@ import { MAIS_SEGUIDOS, mesmoEpisodio, sigla } from "../publico/js/episodios.js"
 import { tituloConferido } from "../publico/js/titulo.js";
 import { lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
+import { cartaoDa, comoEsta, emPalavras } from "./como_esta.js";
 import { MESMA_VEZ, UM_MINUTO, passar, saiu, tvDaVez } from "./contagem.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
-import { aMistura, aindaNaoEEle, comoEstaAMistura, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
+import { aMistura, aindaNaoEEle, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
 import { botoesDe, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
-import { calado, comOEscrito, comecar, daquiEmDiante, descalar, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeEle, ondeFicou, ouvirOSilencio, soOLugar } from "./quem_via.js";
+import { calado, comOEscrito, comecar, daquiEmDiante, descalar, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ouvirOSilencio, soOLugar } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
-import { anotarNoDiario, comoATvEsta, ehEste, inteiro, nomeDoServico, olhadaCerta, porqueSemTv, texto } from "./tv.js";
+import { anotarNoDiario, ehEste, inteiro, nomeDoServico, olhadaCerta, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
 
 /** Quanto o ajudante espera a TV chegar ao streaming. Depois, ele espera que ela volte (MESMA_VEZ), e menos quando nem sabe se é a pessoa que está vendo. */
@@ -170,21 +171,6 @@ export async function tocou(banco, gaveta, { acao }, agora = Date.now()) {
   return [];
 }
 
-/** Como está, em uma frase, para o aviso que fica no celular enquanto ele olha e para a ficha do título. */
-function comoEsta(vendo) {
-  if (vendo.mistura) return comoEstaAMistura(vendo);
-  const parte = vendo.partes[vendo.parte] || vendo.partes.at(-1);
-  if (!vendo.noticia) return "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
-  if (vendo.semTv === "sem-wifi") return porqueSemTv(vendo.semTv);
-  if (vendo.duvida && vendo.certo) return perguntaDeAgora(vendo).texto;
-  if (vendo.marcada) return `${vendo.duvida ? "Já guardei" : "Já marquei"}. Se vier outro episódio, sigo contando.`;
-  if (vendo.certo) return `${vendo.visto < UM_MINUTO ? "Começou agora" : `${minutos(vendo.visto)} de ${minutos(parte.ms)}`}. Marco sozinho quando acabar.`;
-  if (vendo.semTv) return porqueSemTv(vendo.semTv);
-  if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
-  if (vendo.visto < UM_MINUTO) return vendo.pausado ? `Esperando começar ${ondeEle(vendo)}.` : `Esperando a TV entrar ${ondeEle(vendo)}.`;
-  return `Parado em ${minutos(vendo.visto)}. Volto a contar quando ${vendo.pausado ? "você der o play" : `a TV estiver ${ondeEle(vendo)}`}.`;
-}
-
 /** Nada para acompanhar: o ajudante tira o aviso fixo e dorme até a próxima olhada. */
 const NADA = { fixo: null, avisos: [], espera: null, dormir: DORMIR, abrirNaTv: null };
 const fixo = (titulo, dizeres, { botoes = [["Parar", "parar"]], ...resto } = {}) => ({ titulo, texto: dizeres, botoes, ...resto });
@@ -216,8 +202,9 @@ function avisosDeQueParou({ t, partes, parte, marcada, duvida, visto }) {
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
  * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o endereço para abrir numa TV, se houver (`abrirNaTv`: {tv,
- * link}, com o lugar dela na última rodada), como está cada uma dessa rodada, para a tela dele (`tvs` e, para as versões até a 3,
- * `naTv`), e o que ler, da próxima vez, no aplicativo que não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
+ * link}, com o lugar dela na última rodada), como está cada uma dessa rodada, para a tela dele (os `cartoes`, do como_esta.js; em
+ * palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), e o que ler, da próxima vez, no aplicativo que não contar o
+ * título (`aFundo`: a_fundo.js). Null é o pedido torto.
  */
 export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, parado, tv, tipo, tvs: ligadas, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !(brutas.length || Array.isArray(ligadas)) || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
@@ -232,10 +219,10 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
   await anotarNoDiario(gaveta, brutas, olhadas);
   await anotarParado(gaveta, parado);
   await largarATvDesligada(gaveta, quem, daVez, agora);
-  const resposta = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : NADA;
-  // Quem já está sendo acompanhado não precisa mostrar o nome de novo.
-  const tvs = rodada.map((olhada) => comoATvEsta(olhada, !resposta.fixo));
-  return { ...resposta, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
+  const { resposta, vendo, onde } = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : { resposta: NADA };
+  const cartoes = rodada.map((olhada) => cartaoDa(olhada, vendo && olhada.tv === onde ? vendo : null));
+  const tvs = cartoes.map(emPalavras);
+  return { ...resposta, cartoes, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
 }
 
 /**
@@ -258,12 +245,16 @@ async function largarATvDesligada(gaveta, quem, ligadas, agora) {
 /** Se a TV já ficou tempo demais fora do que a pessoa foi ver: aquela vez acabou. */
 const demorou = ({ em: comecou, certoEm, duvida }, em) => em - (certoEm ?? comecou) > (!certoEm ? ESPERA_COMECAR : duvida ? ESPERA_NA_DUVIDA : MESMA_VEZ);
 
+/**
+ * Passa as rodadas pelo que está sendo visto: {resposta, vendo, onde}, a resposta ao ajudante e, se ele segue acompanhando algo, o quê
+ * e em qual TV: a em que está ou, antes de começar, a que está na vez.
+ */
 async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   let vendo = await lerJson(gaveta, "vendo");
   const rodada = rodadas.at(-1);
   const [{ em }] = rodada;
   // As horas de quem olha e a do toque são do mesmo relógio, o do celular.
-  if (sessao !== null && sessao > (vendo?.em ?? 0) && em - sessao < ESPERA_O_APP) return { ...NADA, fixo: fixo("Quero Ver na TV", "Começando…"), espera: LOGO };
+  if (sessao !== null && sessao > (vendo?.em ?? 0) && em - sessao < ESPERA_O_APP) return { resposta: { ...NADA, fixo: fixo("Quero Ver na TV", "Começando…"), espera: LOGO } };
   const quemVia = await lerQuemVia(gaveta, agora);
   ouvirOSilencio(quemVia, rodadas.flat());
   lembrarDoEscrito(quemVia, rodadas.flat());
@@ -286,7 +277,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     await guardarQuemVia(gaveta, quemVia);
     // Os do que ela viu antes de mandar parar ainda não tinham saído.
     if (avisos.length) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, avisos: [] }));
-    return { ...NADA, avisos, dormir: rodada.some(({ lido }) => lido) ? DE_NOVO : rodada.some(({ aFundo }) => aFundo) ? LENDO : DORMIR };
+    return { resposta: { ...NADA, avisos, dormir: rodada.some(({ lido }) => lido) ? DE_NOVO : rodada.some(({ aFundo }) => aFundo) ? LENDO : DORMIR } };
   }
 
   ultima.deOutro = Boolean(achado) && !trocou;
@@ -320,7 +311,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   if (vendo.tv && rodada.some(({ tv }) => tv === vendo.tv)) vendo.ajudante = quem;
   delete vendo.avisos;
   await guardarOsDois(gaveta, vendo, quemVia);
-  return resposta;
+  return { resposta, vendo: emAndamento(vendo) ? vendo : null, onde: vendo.certoEm ? vendo.tv : ultima.tv };
 }
 
 /** Quantas partes do que ela foi ver já passaram inteiras. */

@@ -1,11 +1,11 @@
 /**
- * O que uma TV conta quando o ajudante a olha: conferir a resposta, reconhecer nela o streaming, o título e o episódio, e dizer
- * em palavras como ela está. Quem soma o tempo e marca é o ajudante.js.
+ * O que uma TV conta quando o ajudante a olha: conferir a resposta e reconhecer nela o streaming, o título e o episódio. Quem soma o
+ * tempo e marca é o ajudante.js, e quem diz em palavras como ela está, o como_esta.js.
  */
 
 import { normalizar } from "../publico/js/base.js";
 import { episodiosDe, numeroDo } from "../publico/js/episodios.js";
-import { dadosDoServico, noServico, servicoPeloNome } from "../publico/js/servicos.js";
+import { dadosDoServico, servicoPeloNome } from "../publico/js/servicos.js";
 import { lerJson } from "./segredos.js";
 
 const LINHAS_DO_DIARIO = 80;
@@ -110,9 +110,10 @@ export const servicoDa = ({ app, nome }) => peloCodigo(app) || servicoPeloNome(n
 /** O nome do streaming em que ela está, para uma frase. */
 export const nomeDoServico = (olhada) => dadosDoServico(servicoDa(olhada), olhada.nome || daMarca(olhada.app)[2]).nome;
 export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIAL.test(app);
+export const foraDosStreamings = ({ app }) => NAO_E_STREAMING.test(app);
 /** As TVs que abrem um episódio quando o ajudante manda. */
 export const abreSozinha = ({ tipo }) => tipo === "google";
-export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !NAO_E_STREAMING.test(app);
+export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !foraDosStreamings({ app });
 /** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. O que estava escrito na tela some com os controles do vídeo, e não conta. */
 export const contaOQueToca = (olhada) => olhada.tocando !== null || (!olhada.lido && (olhada.posicao !== null || Boolean(oQueToca(olhada))));
 
@@ -122,23 +123,6 @@ const SEM_TV = {
   "nao-conhece": "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo.",
 };
 export const porqueSemTv = (erro) => SEM_TV[erro] || "Não achei a TV no Wi-Fi. Ela está ligada?";
-
-/**
- * Como a TV está agora, para a tela do ajudante. Diz sempre "a TV", porque ao lado há a chave que liga e desliga o olhar dele para
- * ela. Com a `dica`, diz também o que fazer para ele ler o nome do que toca.
- */
-export function comoATvEsta(olhada, dica = false) {
-  if (olhada.erro) return porqueSemTv(olhada.erro);
-  if (olhada.ligada === false) return "A TV está desligada.";
-  if (NAO_E_STREAMING.test(olhada.app)) return "A TV está ligada, fora dos streamings.";
-  if (!olhada.app && !olhada.nome) return "A TV está ligada, sem nenhum streaming que eu conheça na tela.";
-  const { titulo, temporada, episodio, tocando, aFundo } = olhada;
-  const s = servicoDa(olhada);
-  const onde = s ? `A TV está ligada, ${noServico(s, nomeDoServico(olhada))}` : "A TV está ligada, num aplicativo que ainda não conheço";
-  if (titulo) return `${onde}: ${titulo}${temporada && episodio ? ` T${temporada} E${episodio}` : ""}${tocando === false ? ", em pausa" : ""}.`;
-  if (!dica || !aFundo || tocando === null) return `${onde}.`;
-  return tocando ? `${onde}. Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio.` : `${onde}, em pausa. Não li na tela o nome de nada da sua lista.`;
-}
 
 /** O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */
 export async function anotarNoDiario(gaveta, brutas, olhadas) {

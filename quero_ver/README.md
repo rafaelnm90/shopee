@@ -191,6 +191,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   consigo ver nos streamings". Por isso só sai, e só passa na frente na ordem, o que está na lista (ou no streaming escolhido) e
   num streaming dele. O que vem antes e está fora é dito, com um botão que o põe na lista. No filtro Onde ver, o Em qualquer lugar
   sorteia também o que só se aluga ou ainda está no cinema.
+- 26/12/2026, com o print da tela do ajudante: "Deveria mostrar [que] está ativa e o [que] está sendo visto". Por isso o cartão de
+  cada TV começa por aí: TV ativa agora, com o streaming, e embaixo o nome do que está passando e quanto já foi. O nome é o que a TV
+  conta ou, na que só diz o streaming, como a LG, o que ele disse que ia ver. Sem nenhum dos dois, o cartão pede para ele dizer. O
+  que é só um palpite do ajudante vem como pergunta, nunca como o que está passando.
 
 ## Onde fica cada coisa
 
@@ -209,6 +213,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
   guardado no banco, em `tv-contou` e `tv-cru`, nos `segredos`, para aprender como cada aplicativo dela fala); quanto do que a
   pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
+- `servidor/como_esta.js`: como está, em palavras, o que ele acompanha e cada TV: o aviso que fica no celular, a ficha do título e o
+  cartão de cada TV na tela dele.
 - `servidor/a_fundo.js`: o aplicativo da Fire TV que não conta o que toca. O que o ajudante deve ler nele e o que se tira disso. As
   leituras ficam na tabela `leituras`, para aprender como cada aplicativo se mostra.
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
