@@ -119,8 +119,12 @@ test("com a TV desligada, espera ela ligar para abrir; se ela não liga em 20 mi
   assert.equal((await dono("GET", "ajudante")).naTv.comecou, false);
   assert.equal((await olhar(0.05, DESLIGADA, { sessao: 0, versao: 11 })).abrirNaTv, null, "sozinho, ninguém acende a TV");
   assert.equal((await olhar(0.1, { erro: "sem resposta" }, { sessao: 0 })).fixo.texto, "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela, e eu começo por Rick and Morty T1 E1 na HBO Max.");
+  // Com o celular fora do Wi-Fi da TV, o recado diz para qual passar.
+  relogio(0.2);
+  const { fixo: { texto: longe } } = (await ajudante("olhou", { versao: 12, sessao: as(0), tvs: [{ ...SALA, wifi: "Casa 5G" }], olhadas: [{ em: as(0.2), ...SALA, erro: "outro-wifi" }] })).dados;
+  assert.equal(longe, "Não achei nenhuma TV neste Wi-Fi. TV da sala fica no Wi-Fi Casa 5G: passe o celular para ele, e eu começo por Rick and Morty T1 E1 na HBO Max.");
   const tv = tvQueToca({ ligaEm: 12 });
-  await deixarPassar(tv, 0, 13);
+  await deixarPassar(tv, 0.5, 13);
   assert.equal(tv.abertos.length, 1);
   assert.ok(tv.abertos[0][1] < 12.2);
 

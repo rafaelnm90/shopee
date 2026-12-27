@@ -202,7 +202,7 @@ test("fala só da TV que achou, e, quando não acha nenhuma, diz isso uma vez s�
 test("a partir da versão 12, as TVs que não achou vêm marcadas, para ficarem à parte, e o que fazer sem nenhuma vem fora dos cartões", async () => {
   const como = async (minuto, tvs, opcoes) => {
     const { cartoes, nenhuma } = await olhar(minuto, tvs, { versao: 12, sessao: 0, ...opcoes });
-    return [cartoes.map(({ longe, texto }) => longe || texto), nenhuma];
+    return [cartoes.map(({ longe, texto }) => (longe && !texto) || texto), nenhuma];
   };
   const calada = { ...SALA, erro: "sem resposta" };
   assert.deepEqual(await como(0, [LONGE, { ...LG, ...NO_INICIO }, calada]), [[true, "", true], ""]);
