@@ -849,6 +849,117 @@ def test_o_papel_rasga_na_hora_em_que_cada_folha_sai():
         assert forca(k * desenho.PASSO + 0.05, 0.09) > 2 * forca(k * desenho.PASSO + 0.185, 0.05), k
 
 
+def test_o_ponteiro_do_mostrador_so_vai_no_relogio_e_vem_antes_das_outras(banco):
+    """O mostrador do vídeo do relógio, de que o Rafael gostou (27/12/2026, 12h53: "achei legal e bem diferente")."""
+    for nome in ("Smartwatch Relógio Inteligente Masculino", "Relógio de Parede Grande Moderno", "Relogio Feminino Dourado", "Smart Watch W59",
+                 "Despertador Digital Led", "Cronômetro Esportivo", "Timer para Cozinha Magnético"):
+        assert cena_da_frase.de_relogio(nome, "Olha isso"), nome
+        assert cena_da_frase.a_do_produto(nome, "Olha isso") == cena_da_frase.pelas_palavras(nome, "Olha isso") == "mostrador", nome
+    for nome in ("Carregador Magnético para Smartwatch", "Película para Relógio", "Caixa para Relógios 6 Lugares", "Relógio Comparador",
+                 "Relógio de Luz Bifásico", "Porta Relógio de Veludo", "Fone Bluetooth", "Bateria de Relógio"):
+        assert not cena_da_frase.de_relogio(nome, "Olha isso"), nome
+    # Pelo nome, e não pela frase; e a escolha da IA não o põe em outra coisa.
+    assert not cena_da_frase.de_relogio("Panela", "Todo relógio marca a hora do almoço")
+    assert "mostrador" not in {cena_da_frase.escolher({"cenas": ["mostrador"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    # Nunca em dois vídeos seguidos, mesmo no mesmo relógio.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["luz", "holofote"], "por_cima": []}
+    vieram = [cena_da_frase.escolher(textos, "Relógio Smartwatch", onde=(360, 700)) for _ in range(4)]
+    assert vieram[0::2] == ["mostrador"] * 2 and set(vieram[1::2]) <= {"luz", "holofote"}
+    assert '\"mostrador\"' in edicao_video.prompt_dos_textos("Relógio") and "mostrador" in cena_da_frase.TAPAM_TUDO
+
+
+def test_o_ponteiro_da_a_volta_e_mostra_o_video_por_onde_passa(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_mostrador as desenho
+    cena, revela = _desenho(tmp_path, "mostrador")
+    mostrador, dura = cena.mostrador, cena_da_frase.REVELACAO["mostrador"]
+    # O ponto dos segundos pula a cada tique e chega ao alto na hora em que o ponteiro sai.
+    assert [round(mostrador.dos_segundos(revela - k * desenho.TIQUE - 0.01)) for k in (0, 1, 2)] == [0, -6, -12]
+    no_fim = _no_tempo(cena, 99).astype(float)
+    longe = lambda t, caixa: numpy.abs(_no_tempo(cena, t).astype(float) - no_fim)[caixa].mean()
+    # Longe do ponteiro, que deixa um rastro de luz atrás dele.
+    direita, esquerda = (slice(60, 300), slice(560, 700)), (slice(60, 300), slice(20, 160))
+    na_metade = revela + dura * desenho.VOLTA / 2
+    assert longe(revela - 0.02, direita) > 40 and longe(revela - 0.02, esquerda) > 40
+    assert longe(na_metade, direita) < 25 and longe(na_metade, esquerda) > 40, "metade da volta mostra a metade da direita"
+    vezes = [longe(revela + parte * dura, slice(None)) for parte in (0.0, 0.3, 0.6, 0.85, 0.999)]
+    assert all(a >= b - 1 for a, b in zip(vezes, vezes[1:])) and vezes[-1] < 3, vezes
+
+
+def _com_um_relogio(x, y, raio, tamanho=(1080, 1920)):
+    """O quadro do vídeo com um relógio de frente em (x, y), em px dele, na frente de uma parede."""
+    numpy = pytest.importorskip("numpy")
+    cv2 = pytest.importorskip("cv2")
+    quadro = numpy.full((tamanho[1], tamanho[0], 3), (196, 190, 182), numpy.uint8)
+    cv2.rectangle(quadro, (x - raio // 2, 0), (x + raio // 2, tamanho[1]), (52, 50, 54), -1)
+    cv2.circle(quadro, (x, y), raio, (150, 152, 158), -1, cv2.LINE_AA)
+    cv2.circle(quadro, (x, y), raio - 26, (14, 15, 20), -1, cv2.LINE_AA)
+    return quadro
+
+
+def test_o_anel_do_mostrador_pousa_no_relogio_que_aparece_de_frente():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_mostrador as desenho
+    quadro = _com_um_relogio(600, 1050, 240)
+    x, y, raio = desenho.achar_o_relogio(quadro)
+    assert abs(x - 400) < 14 and abs(y - 700) < 14 and 138 < raio < 170, (x, y, raio)
+    assert desenho.achar_o_relogio(quadro, (430, 640)) == (x, y, raio)
+    # O redondo longe do lugar do produto não é ele, e a parede sem nada também não.
+    assert desenho.achar_o_relogio(quadro, (120, 300)) is None
+    assert desenho.achar_o_relogio(numpy.full((1920, 1080, 3), (196, 190, 182), numpy.uint8)) is None
+    # No fim, o anel está na borda dele; sem relógio de frente, já passou da tela.
+    dourado = lambda quadro: (quadro[..., 0] - quadro[..., 2] > 45) & (quadro[..., 0] > 170)
+    for alvo, onde in ((quadro, True), (numpy.full((1920, 1080, 3), (196, 190, 182), numpy.uint8), False)):
+        feito = desenho.Mostrador(1.45, alvo)
+        fim = feito.no_tempo(alvo, lambda tela: None, 1.45 + 0.93 * desenho.REVELACAO)
+        linhas, colunas = numpy.nonzero(dourado(fim))
+        assert bool(len(linhas)) == onde
+        if onde:
+            assert abs(colunas.mean() - 600) < 40 and abs(linhas.mean() - 1050) < 40 and linhas.max() - linhas.min() < 620
+
+
+def test_o_fundo_do_mostrador_vai_no_tom_do_produto_escuro_para_o_ouro_aparecer():
+    pytest.importorskip("cv2")
+    import desenho_do_mostrador as desenho
+    for sem_cor in (None, (240, 240, 238), (30, 30, 30), (150, 146, 140)):
+        assert desenho.tom_do_mostrador(sem_cor) == desenho.FUNDO
+    vermelho, verde = desenho.tom_do_mostrador((220, 40, 60)), desenho.tom_do_mostrador((40, 200, 90))
+    assert max(vermelho + verde) <= desenho.CLARIDADE and vermelho[0] > 2 * vermelho[1] and verde[1] > 1.6 * verde[2]
+
+
+def test_a_frase_mais_comprida_cabe_dentro_dos_riscos_do_mostrador(tmp_path):
+    pytest.importorskip("cv2")
+    import desenho_da_cena
+    import desenho_do_mostrador as desenho
+    for frase in (FRASE, "Achei na Shopee o relógio que me avisa de tudo", "Eu: nunca sei que horas são sem pegar o celular"):
+        cena, _revela = _desenho(tmp_path, "mostrador", frase=cena_da_frase.partes_da_frase(frase))
+        y, por_dentro = desenho.CENTRO[1], desenho.RAIO - 36
+        for nome, imagem, _x, alto, _atraso in cena.frase.partes:
+            meia = desenho_da_cena.Image.fromarray(imagem[..., 3]).point(lambda a: 255 * (a > 200)).getbbox()
+            canto = ((meia[2] - meia[0]) / 2 / desenho.E, max(abs((alto + meia[k]) / desenho.E - y) for k in (1, 3)))
+            assert (canto[0] ** 2 + canto[1] ** 2) ** 0.5 <= por_dentro + 6, (frase, nome, canto)
+
+
+@SEM_FFMPEG
+def test_os_tiques_caem_quando_o_ponto_dos_segundos_pula():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_mostrador as desenho
+    nome, comeca, _volume = cena_da_frase.SONS["mostrador"]
+    assert comeca == pytest.approx(5 * desenho.TIQUE) and comeca <= cena_da_frase.FICA
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    for k in range(5):
+        assert forca(k * desenho.TIQUE, 0.05) > 20 * forca(k * desenho.TIQUE + 0.15, 0.10), k
+    # Depois, o ar do ponteiro, que sobe e passa, e o anel que encaixa.
+    assert forca(comeca + 0.45, 0.2) > 2 * forca(comeca + 0.08, 0.1) and forca(comeca + 1.10, 0.05) > 5 * forca(comeca + 0.98, 0.08)
+
+
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
     pytest.importorskip("numpy")
     pytest.importorskip("cv2")

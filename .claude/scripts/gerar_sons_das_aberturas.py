@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
-capacete, da lousa, da porta, das nuvens e do calendário (cena_da_frase.py). Os três primeiros e o da porta, montados com pancadinhas
-gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o
-vento, os fogos, o mar, a moto, a trava, o giz, o apagador e o papel são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o
-azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta ou a folha se mexe no desenho (desenho_da_cena._com_a_persiana e
-_com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
-desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO): mudou o tempo lá, muda aqui.
+capacete, da lousa, da porta, das nuvens, do calendário e do mostrador do relógio (cena_da_frase.py). Os três primeiros e o da porta,
+montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no
+`game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto, a trava, o giz, o apagador, o papel e os tiques são feitos aqui, do
+zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta, a folha ou o
+ponteiro se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS;
+desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES;
+desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
@@ -331,9 +332,41 @@ def folhinha(_pacote):
     return som
 
 
+TIQUE, TIQUES, VOLTA_DO_PONTEIRO, POUSO = 0.267, 5, 0.92, 1.10    # como em desenho_do_mostrador (a volta e o pouso, contados da revelação)
+
+
+def _tique(tom, corpo=0.021):
+    """Um tique de relógio de parede: macio, com o corpo de madeira da caixa e um estalinho da engrenagem no começo."""
+    t = np.arange(int(0.12 * R)) / R
+    estalo = filtrado(SORTE.standard_normal(len(t)), 1100, 4200) * np.exp(-t / 0.0024)
+    caixa = sum(forca * np.sin(2 * np.pi * tom * vezes * t) * np.exp(-t / (corpo * dura))
+                for vezes, forca, dura in ((1.0, 0.70, 1.0), (0.32, 0.26, 1.5), (1.32, 0.12, 0.6)))
+    return (estalo / np.abs(estalo).max() * 0.20 + caixa) * np.clip(t / 0.0006, 0, 1)
+
+
+def mostrador(_pacote):
+    """Os tiques da frase, a volta do ponteiro, um ar que sobe com a corda correndo por baixo, e o anel que encaixa no relógio."""
+    abre = TIQUE * TIQUES
+    som = np.zeros(int((abre + POUSO + 0.35) * R))
+    for k in range(TIQUES + 1):
+        por(som, _tique(1720 if k % 2 == 0 else 1520), k * TIQUE, 0.50 + 0.05 * k)
+    t = np.arange(int(VOLTA_DO_PONTEIRO * R)) / R / VOLTA_DO_PONTEIRO
+    corre = np.sin(np.pi * np.clip(t, 0, 1) ** 1.25) ** 1.4
+    for de, ate, volume, vem in ((260, 1300, 0.52, 1.0), (900, 3600, 0.40, 1.7), (2400, 7000, 0.14, 2.6)):
+        ar = filtrado(SORTE.standard_normal(len(t)), de, ate)
+        por(som, ar / np.abs(ar).max() * corre * np.clip(t * 1.6, 0, 1) ** vem, abre, volume)
+    # A corda: os dentes da engrenagem passando depressa, com o ponteiro.
+    giro = t * t * (3 - 2 * t)
+    for dente in range(1, 60):
+        por(som, _tique(2050, 0.006), abre + VOLTA_DO_PONTEIRO * float(np.interp(dente / 60, giro, t)), 0.085)
+    por(som, _tique(1040, 0.034), abre + POUSO, 0.62)
+    return som
+
+
 def main(pacote, pasta):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
-                      ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha)):
+                      ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
+                      ("mostrador", mostrador)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
