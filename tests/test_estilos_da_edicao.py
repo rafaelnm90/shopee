@@ -1198,6 +1198,26 @@ def test_o_comodo_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
     assert ee._porque_o_texto_sai("O quarto ficou outro", "ficou", "sala de jantar", ee.DINAMICO, []) == ee.DE_OUTRO_COMODO
 
 
+def test_o_texto_que_diz_no_corpo_precisa_do_produto_no_corpo(conferencia):
+    # O relógio de 27/12/2026: "Testei a pulseira no meu pulso" com ele ainda na mão, e a conferência da IA deixou passar.
+    curtos = [_curto(0.0, "Abri a caixa hoje cedo"), _curto(3.0, "Testei a pulseira no meu pulso"), _curto(6.0, "Coube certinho no braço"),
+              _curto(9.0, "Ficou leve no pulso")]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "a caixa preta fechada", "combina": True},
+        {"numero": 2, "na_imagem": "a mão segura o relógio preto em cima da mesa", "combina": True, "outro": "A pulseira dobra fácil",
+         "forte": "dobra"},
+        {"numero": 3, "na_imagem": "o relógio na mão, de lado", "combina": True, "outro": "Coube no meu braço"},
+        {"numero": 4, "na_imagem": "o relógio preto no pulso de uma mulher", "combina": True}]}
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Relógio Inteligente", curtos, 12.0)
+    assert [t["texto"] for t in prontos] == ["Abri a caixa hoje cedo", "A pulseira dobra fácil", "Ficou leve no pulso"]
+    for texto, na_imagem, fora in [("Ficou lindo no pé", "o chinelo na mão", True), ("Ficou lindo no pé", "a pessoa calça o chinelo", False),
+                                   ("Vesti no corpo", "mulher com o vestido azul", False), ("Pus no pescoço", "", False),
+                                   ("Um tapete no pé da cama", "o tapete no quarto", False), ("Cabe na palma da mão", "a mão segura", False)]:
+        assert ee._fora_do_corpo(texto, na_imagem) is fora, texto
+    assert ee._porque_o_texto_sai("Testei no meu pulso", "testei", "a mão segura o relógio", ee.DINAMICO, []) == ee.FORA_DO_CORPO
+    assert "no pulso" in ee.PROMPT_DA_IMAGEM and "no meu pulso" in ee.PROMPT_DOS_MOMENTOS
+
+
 def test_sem_a_resposta_da_ia_os_textos_ficam_e_os_errados_nao_voltam(conferencia, monkeypatch):
     curtos = [_curto(0.0, "Pisa macio na calçada"), _curto(4.0, "Dobra inteiro e volta"), _curto(8.0, "Cabe na mochila")]
     for resposta in ({}, {"textos": "x"}, {"textos": [{"combina": False}]}, {"textos": [{"numero": 9, "combina": False}]}):

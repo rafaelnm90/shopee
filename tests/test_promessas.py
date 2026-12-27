@@ -169,6 +169,34 @@ def test_a_frase_so_afirma_o_que_alguem_disse_ou_mostrou():
     assert edicao_video._sem_promessa_nos_textos(dict(com_a_fala), vestido) == com_a_fala
 
 
+def test_a_queixa_do_produto_dos_outros_promete_que_o_nosso_nao_tem_o_defeito():
+    # Os exemplos do relógio de 27/12/2026: as duas primeiras abriram o vídeo, e a terceira foi para a tela no meio dele. O anúncio não
+    # falava da bateria, da pulseira nem do material.
+    relogio, porque = "Relógio Inteligente Smartwatch Pulseira Silicone", edicao_video.por_que_a_frase_do_comeco_nao_serve
+    for frase in ("Chega de relógio que trava no pulso", "Chega de relógio que descarrega rápido", "Eu: meu relógio vive descarregando",
+                  "Pare de comprar relógio que quebra", "Cansada de ficar com o relógio sem bateria", "Nunca mais comprei fone que falha"):
+        assert porque(frase, relogio, frase.startswith("Eu:"), dito=relogio) == promessas.AFIRMA_SEM_PROVA, frase
+    assert promessas.promessa("O material resiste ao uso diário") == promessas.PROMETE_DEMAIS
+    assert promessas.promessa("Aguenta o dia a dia") == promessas.PROMETE_DEMAIS == promessas.promessa("A bateria dura dias")
+    assert promessas.promessa("Cansada de sandália que machuca") == promessas.PROMETE_DEMAIS
+    # Com o nome do anúncio ou a fala dizendo, a frase pode.
+    for frase, prova in (("Chega de relógio que descarrega rápido", relogio + " Bateria 10 Dias"),
+                         ("Pulseira resistente", "Relógio Resistente à Água"), ("Chega de sacola que rasga", "Sacola Reforçada 30kg"),
+                         ("Chega de garrafa que vaza", "Garrafa Com Vedação"), ("Alça reforçada", "Mochila Alça Reforcada")):
+        assert promessas.sem_prova(frase, "Produto Novo") == promessas.AFIRMA_SEM_PROVA and promessas.sem_prova(frase, prova) == "", frase
+    assert porque("Chega de relógio que descarrega rápido", relogio, dito=relogio + " e a bateria dele dura") == ""
+    # O incômodo que o vídeo mostra resolvido continua valendo.
+    for frase in ("Pare de torcer o pano na mão", "Chega de gaveta bagunçada", "Eu: nunca acho nada nesta gaveta", "Pare de furar a parede",
+                  "Quem resiste a essa mochila", "Não resisti a essa mochila", "Pare de quebrar a cabeça com fio solto",
+                  "Achei na Shopee a serra que não trava", "A alça solta vira pochete"):
+        assert promessas.promessa(frase) == "" == promessas.sem_prova(frase, "Produto Novo"), frase
+    # Nem os textos dos estilos nem a voz, e a IA já recebe a regra.
+    curtos = [{"inicio": n * 3, "texto": texto} for n, texto in enumerate(("O material resiste a tudo", "Alça reforçada", "Cabe na bolsa"))]
+    assert [texto["texto"] for texto in estilos_da_edicao._textos_curtos(curtos, 15, nome=relogio)] == ["Cabe na bolsa"]
+    assert narracao_shopee_video.por_que_a_voz_nao_diz("Chega de relógio que trava.", relogio) == promessas.AFIRMA_SEM_PROVA
+    assert "Chega de relógio que descarrega" in edicao_video.PROMPT_DA_FRASE_DO_COMECO
+
+
 def test_os_outros_textos_tambem_pedem_a_prova():
     # A capa só tem o nome; os textos dos estilos e a voz passam depois pelos quadros da hora deles, que provam o tecido esticando,
     # mas não o que imagem nenhuma mostra.

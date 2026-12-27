@@ -472,8 +472,8 @@ QUADROS_DA_CONFERENCIA = (0.1, 0.6)     # as do texto na tela: ele já tem de ba
 PROMPT_DA_IMAGEM = (
     "As imagens são de um vídeo do produto \"{nome}\". Cada uma tem um número em cima e mostra dois momentos seguidos, enquanto o "
     "texto daquele número está na tela. Os textos:\n{textos}\n\nFaça um número de cada vez. Primeiro, em \"na_imagem\", diga o que "
-    "se vê na imagem dele: a cor do produto, a parte que aparece, o que a mão ou a pessoa faz e, quando dá para ver, o cômodo da "
-    "casa (sala de jantar, quarto, cozinha). Só depois compare com o texto. "
+    "se vê na imagem dele: a cor do produto, a parte que aparece, o que a mão ou a pessoa faz, onde o produto está (na mão, no "
+    "pulso, no pé, na mesa) e, quando dá para ver, o cômodo da casa (sala de jantar, quarto, cozinha). Só depois compare com o texto. "
     "\"combina\": false quando ele fala de uma cor, uma parte, uma ação ou um lugar que não está em \"na_imagem\"; true quando "
     "está, e também na frase de opinião ou de sentimento, que não descreve a imagem. Quando for false, escreva em \"outro\" o texto "
     "certo para essa imagem: troque só a palavra que não bate, quando dá (\"O preto combina com tudo\", na imagem do azul, vira \"O "
@@ -500,6 +500,15 @@ COMODOS = tuple(re.compile(rf"\b(?:{nomes})\b") for nomes in (
     "varandas?|sacadas?|quintal|quintais|jardi(?:m|ns)|area externa", "escritorios?|home office", "lavanderias?|area de servico",
     "garage(?:m|ns)"))
 COMPARA = re.compile(r"\b(?:parec\w+|cara de|jeito de|clima de|igual|tipo)\b")
+# E a parte do corpo: "Testei a pulseira no meu pulso" foi para a tela com o relógio ainda na mão (27/12/2026). (o que o texto diz, o
+# que a imagem precisa ter): a palavra dele ou alguém com o produto no corpo. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+_NO = r"\bn[oa]s? (?:meus? |minhas? |seus? |suas? )?"
+_COM_O_PRODUTO = r"usando|vest(?:e|ia|ida|ido|indo)\b|(?:mulher|homem|pessoa|modelo|menin[oa]|moca|crianca) (?:com|de) |provando"
+NO_CORPO = tuple((re.compile(_NO + texto + r"\b(?! d[aeo]s?\b)"), re.compile(rf"\b(?:{imagem}|{_COM_O_PRODUTO})")) for texto, imagem in (
+    (r"(?:pulsos?|bracos?)", r"puls|braco"), (r"(?:pes?|tornozelos?)", r"pes?\b|calc|pis|anda|caminh|tornozel"),
+    (r"(?:pescoco|colo)", r"pescoc|colo\b"), (r"cabeca", r"cabec|cabel|test"), (r"(?:corpo|cintura)", r"corpo|cintur|barrig|quadril"),
+    (r"(?:rosto|olhos?|labios?|boca)", r"rosto|face|olho|labi|boca|bochech"), (r"(?:orelhas?|ouvidos?)", r"orelh|ouvid"),
+    (r"dedos?", r"dedo|mao|unha"), (r"(?:costas|ombros?)", r"costa|ombro")))
 
 
 def _quais(grupos, texto):
@@ -520,8 +529,15 @@ def _outro_comodo(texto, na_imagem):
     return bool(dito and visto and not dito & visto) and not _quais((COMPARA,), texto)
 
 
+def _fora_do_corpo(texto, na_imagem):
+    """O texto diz que o produto está no corpo de alguém ("no meu pulso"), e a IA não viu isso na imagem dele?"""
+    import edicao_video
+    dito, visto = (" ".join(edicao_video._sem_acento(t)) for t in (texto, na_imagem))
+    return bool(visto) and any(diz.search(dito) and not mostra.search(visto) for diz, mostra in NO_CORPO)
+
+
 def _de_outra_imagem(texto, na_imagem):
-    return _outra_cor(texto, na_imagem) or _outro_comodo(texto, na_imagem)
+    return _outra_cor(texto, na_imagem) or _outro_comodo(texto, na_imagem) or _fora_do_corpo(texto, na_imagem)
 
 
 def _imagem_do_texto(quadros, numero, letras=()):
@@ -696,7 +712,8 @@ PROMPT_DOS_MOMENTOS = (
     "Responda só com um JSON, com duas listas.\n"
     "\"imagens\": para cada número, {{\"numero\": 1, \"a\": \"...\", \"b\": \"...\", \"c\": \"...\"}}, com o que se vê em cada instante, "
     "sem aspas: a cor do produto, a parte dele que aparece (por cima, por baixo, de lado, por dentro), o que a mão ou a pessoa faz, "
-    "como ele está (a caixa ainda vazia, a caixa já cheia) e, quando dá para ver, o cômodo da casa (sala de jantar, quarto, cozinha). "
+    "como e onde ele está (a caixa ainda vazia, a caixa já cheia; na mão, no pulso, no pé, na mesa) e, quando dá para ver, o cômodo "
+    "da casa (sala de jantar, quarto, cozinha). "
     "No instante igual ao de antes, \"igual\".\n"
     "\"historinhas\": " + str(HISTORINHAS) + " versões completas e bem diferentes, a melhor primeiro. Cada uma tem \"ideia\", uma "
     "frase com o que quem comprou contaria, e \"textos\", com a linha de cada número, na ordem: {{\"numero\": 1, \"texto\": \"...\", "
@@ -706,7 +723,8 @@ PROMPT_DOS_MOMENTOS = (
     "etiqueta do produto. É uma frase com verbo e com os artigos, de 3 a 7 palavras (até {limite} letras), em português certo e sem "
     "emoji. Só vale o que está em \"imagens\" no mesmo número: nem a cor, nem a parte, nem a ação de outro, nem outro cômodo da "
     "casa (o quarto, numa sala de jantar), nem dizer que cabe ou que serve o que não aparece ali (o notebook que ninguém pôs na "
-    "mochila). A linha entra na tela no instante de \"desde\", a letra do primeiro em que já se vê o que ela diz: A, sempre que "
+    "mochila), nem que está no corpo o que só está na mão (\"no meu pulso\"). A linha entra na tela no instante de \"desde\", a "
+    "letra do primeiro em que já se vê o que ela diz: A, sempre que "
     "der, ou B. O que só aparece em C é da linha do número seguinte, "
     "porque a pessoa nunca lê o que ainda não aconteceu: com a caixa ainda vazia, \"Guardei tudo no lugar\" está errado, e \"Tem lugar "
     "até pra corrente\", certo. Se nenhum dos três mostra o que a linha diz, \"desde\": \"\". Nunca uma ordem "
@@ -727,7 +745,7 @@ PROMPT_DAS_COMPRIDAS = (
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
-APARECE_TARDE, NAO_APARECE = "aparece tarde", "não aparece"
+APARECE_TARDE, NAO_APARECE, FORA_DO_CORPO = "aparece tarde", "não aparece", "fora do corpo"
 COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
 OUTRA_VERSAO, SERVIA = "outra versão", "servia"
 SEM_A_RESPOSTA, SEM_OS_QUADROS = "sem a resposta da IA", "sem os quadros"
@@ -797,6 +815,8 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
         return DE_OUTRA_COR
     if _outro_comodo(texto, na_imagem):
         return DE_OUTRO_COMODO
+    if _fora_do_corpo(texto, na_imagem):
+        return FORA_DO_CORPO
     if any(len(_ideias(dito) & _ideias(texto)) >= 2 or _ideias(dito) == _ideias(texto) for dito in ditos):
         return REPETE_A_IDEIA
     return E_ETIQUETA if estilo == DINAMICO and ETIQUETA.search(texto) else ""

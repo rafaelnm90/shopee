@@ -2,8 +2,9 @@
 O que nenhum texto nosso dos vídeos da Shopee Vídeo promete, porque quem assiste não tem como conferir: saúde e bem-estar
 ("massageia", "alivia o cansaço", "meu pé não cansa"), resultado no corpo de quem usa ("meu cabelo parou de cair", "clareia a
 pele"), resultado com prazo ("em 7 dias", "já no primeiro uso") e que o produto dura, não estraga, não machuca ou não escorrega
-(promessa). E o que ele só pode afirmar com prova, no nome do
-anúncio, na fala ou na imagem do vídeo: que o tecido estica, que é impermeável, que é de couro (sem_prova).
+(promessa). E o que ele só pode afirmar com prova, no nome do anúncio, na fala ou na imagem do vídeo: que o tecido estica, que é
+impermeável, que é de couro, que é resistente, e a queixa que diz que o nosso não tem o defeito ("Chega de relógio que descarrega
+rápido") (sem_prova).
 
 Usado pela frase do começo, pela vantagem e pela frase da capa (edicao_video), pelos textos da Zoeira e do Dinâmico
 (estilos_da_edicao), pela narração por voz de IA (narracao_shopee_video) e pela chamada dos Achadinhos (bot_mestre). Os
@@ -26,6 +27,10 @@ _CORPO = (r"(?:o|os|a|as|(?:a |o )?(?:seu|sua|meu|minha)s?) (?:corpo|p[ée]s?|m[
           r"|mente|pele)")
 _PELOS = r"(?:cabelos?|fios?|barba|unhas?|c[íi]lios|sobrancelhas?)"
 _SEM_O_FIO = r"(?:cabelos?|barba|unhas?|c[íi]lios|sobrancelhas?)"          # o "fio mais longo" é o do aparelho
+# "Chega de relógio que trava", "Cansada de sandália que machuca", "Eu: meu relógio vive descarregando": a queixa do produto dos outros
+# promete que o nosso não tem o defeito (o relógio dos exemplos de 27/12/2026).
+_QUEIXA = (r"(?:\b(?:chega|cans(?:ad[oa]s?|ei|ou)|basta|nada|par[ea]|parei) d[eoa]s? (?:\w+ ){1,6}que (?:\w+ ){0,3}"
+           r"|\b(?:nunca mais|adeus|sem|nenhum\w*) (?:\w+ ){1,5}que (?:\w+ ){0,3}|^eu: (?:\w+ ){1,7})")
 _FORMAS = r"(?:(?:o|os|a|as|no|na|ao|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
@@ -55,9 +60,12 @@ _PROMESSAS = (
         re.I)),
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
-        r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
+        r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|semanas?|dias|horas|o dia|a (?:vida|semana)|para|pra|por)\b"
         r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
-        r"|\baguentam? (?:o tranco|tudo|qualquer|pancadas?|anos|at[ée] (?!\d))"
+        r"|\baguentam? (?:o tranco|o uso|o dia a dia|o corre|a rotina|tudo|qualquer|pancadas?|anos|at[ée] (?!\d))"
+        # O relógio de 27/12/2026: "O material resiste ao uso diário".
+        r"|\bresist\w* (?:bem |muito )?(?:ao|aos|[àa]) (?:uso|dia|tempo|anos|rotina|corre)\w*"
+        r"|" + _QUEIXA + r"(?:machuc|apert|cans|incomod|pinic)\w*"
         r"|\bpor (?:muitos |v[áa]rios )?anos\b|\bn[ãa]o (?:vai )?(?:quebra|rasga|estraga|enferruja|desbota|deforma|machuca"
         r"|mancha|encolhe|aperta)[mr]?\b|\b(?:n[ãa]o (?:vai )?|nem |nunca (?:mais )?|nada |nenhum\w* (?:\w+ )?)marc(?:a|am|ar|ou) "
         + _CORPO + r"\b|\b(?:sem|nem|nunca|nada|nenhum\w*) (?:\w+ ){0,2}(?:machuc|apert)(?:a|am|ar|ou)\b(?! (?:\w+ )?bot)"
@@ -113,14 +121,23 @@ _PEDE_PROVA = tuple(tuple(re.compile(padrao, re.I) for padrao in padroes) for pa
     (r"\b(?:n[ãa]o|sem) amassa\w*|\bdispensa (?:o )?ferro\b|\bn[ãa]o precisa (?:de |passar )?ferro\b",
      r"amass|ferro|r[íi]gid", r"amass|r[íi]gid"),
     # A garrafa virada um segundo não prova que ela não vaza na bolsa: "Não vaza nada dentro da bolsa" (26/12/2026).
-    (r"\b(?:n[ãa]o|sem|nem) (?:\w+ ){0,2}vaz(?:a|am|ar|amentos?)\b", r"vaz|veda|herm[ée]tic|imperme", _NUNCA),
+    (r"\b(?:n[ãa]o|sem|nem) (?:\w+ ){0,2}vaz(?:a|am|ar|amentos?)\b|" + _QUEIXA + r"vaz(?:a|am|ando)\b",
+     r"vaz|veda|herm[ée]tic|imperme", _NUNCA),
+    # A bateria do relógio e o defeito que o dos outros teria: "Chega de relógio que descarrega rápido" (27/12/2026).
+    (_QUEIXA + r"descarreg\w*|\b(?:n[ãa]o|nunca|sem) (?:\w+ )?descarreg\w*|\b(?:chega|cansad[oa]) d[eoa] (?:\w+ ){0,5}bateria\b",
+     r"bateria|carreg|power|autonomia|mah\b|\bdias\b", _NUNCA),
+    (_QUEIXA + r"(?:(?:trav|quebr|arrebent|rasg|fur|solt|descol|desmont|entort|desfi|empen|estrag|enferruj|desbot|encolh|deform|falh"
+     r"|engui[çc]|pif)\w*|par(?:a|am) de funcionar|(?:n[ãa]o|nem) (?:dur|funcion|aguent|prest)\w*|dur(?:a|am) pouco)"
+     r"|\b(?:n[ãa]o|nunca|sem) (?:\w+ )?(?:arrebent\w+|descol\w+|desmont\w+|entort\w+|desfi(?:a|am|ar)|empen\w+)\b",
+     r"trav|quebr|arrebent|rasg|\bfur|solt|descol|entort|desfi|empen|deform|enferruj|desbot|encolh|resist|refor[çc]|inquebr|inox"
+     r"|dur[áa]ve", _NUNCA),
     (r"\b(?:gelad|quent|fri|fres[cq]|temperatura)\w* (?:\w+ ){0,4}"
      r"(?:o dia (?:todo|inteiro)|a noite (?:toda|inteira)|por horas|\w+ horas)\b",
      r"\bhoras?\b|\d ?h\b|dia (?:todo|inteiro)", _NUNCA),
 ))
 # As palavras do material e do que se compra por causa delas: só com a mesma palavra no nome do anúncio, na fala ou no que a imagem mostra.
 _SO_COM_A_PALAVRA = re.compile(r"\b(leg[íi]tim|hipoal|antial|antibac|antimof|antiodor|uv|algod|linho|couro|inox|viscose|bambu"
-                               r"|silicon)\w*", re.I)
+                               r"|silicon|refor[çc](?=ad)|(?<!quem )resist(?=em?\b|ent|[êe]nc))\w*", re.I)
 
 
 def _sem_acento(texto):
