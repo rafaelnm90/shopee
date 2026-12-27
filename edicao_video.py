@@ -3814,13 +3814,17 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"
     "Responda só com o JSON, da melhor para a pior: {{\"frases\": [\"...\", \"...\"]}}")
 # Quem se reconhece na frase para de rolar: a frase que diz para quem é o produto (aula 318 do curso 25) só entra quando
-# ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo.
+# ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo. A que manda parar com o
+# incômodo ("Pare de...") vem do livrinho dos ganchos da aula 101 do curso 26: das 51 dele, as que o robô pode dizer sem ter
+# comprado nem testado o produto e sem falar de preço.
 _FRASES_DE_HOJE = (
     "de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de gelo: \"Olha "
     "como o gelo sai fácil\"). Se o produto é de um grupo certo de pessoas (quem tem gato, quem mora de aluguel, quem tem "
     "bebê, quem usa óculos), duas das frases dizem esse grupo logo no começo (ex., para um arranhador: \"Quem tem gato em "
     "casa vai entender\"; para um gancho que não fura: \"Quem mora de aluguel precisa disso\"); se ele serve para todo "
-    "mundo, nenhuma")
+    "mundo, nenhuma. Quando o incômodo de quem procura o produto é uma coisa que a pessoa faz e que este produto dispensa, uma das "
+    "frases manda parar com ela, começando por \"Pare de\" (ex., para um mop: \"Pare de torcer o pano na mão\"; para um "
+    "passador a vapor: \"Pare de montar a tábua de passar\")")
 _FRASES_NA_FORMULA = (
     "três começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
     "Shopee o varal que some na parede\"), três começando exatamente por \"POV: você\" e a pessoa com o incômodo "
