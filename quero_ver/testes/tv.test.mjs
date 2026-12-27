@@ -311,7 +311,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const em = Number((await c.chamada()).dados.em);
     await ajudante.olhar(em, 0, 9, NA_NETFLIX);
     await voltarDepoisDe(pagina, 0);
-    await c.contando(/^T1\sE1: 9 min de /);
+    await c.contando(/^T1\u00a0E1: 9 min de /);
     await c.fiscalizar("a série na TV, com o episódio para trocar");
     await botao("É outro episódio").click();
     const pergunta = emQuePonto(c);
@@ -321,7 +321,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await c.fiscalizar("a tela que pergunta em que ponto ela está");
     await botao("Voltar", pergunta.tela).click();
     await pergunta.tela.waitFor({ state: "hidden" });
-    await c.contando(/^T1\sE1: 9 min de /);
+    await c.contando(/^T1\u00a0E1: 9 min de /);
 
     await botao("É outro episódio").click();
     await pergunta.campo("Temporada").selectOption({ label: "Temporada 2" });
@@ -332,19 +332,19 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await pagina.getByText("Viu também os 11 de antes?").waitFor();
     await botao("Vi").click();
     await tudoSalvo(pagina);
-    await c.contando(/^T2\sE3: 9 min de /);
+    await c.contando(/^T2\u00a0E3: 9 min de /);
     assert.deepEqual(await pagina.evaluate(() => window.chamadas), [], "o ajudante segue na mesma vez, sem ser chamado de novo");
     const { avisos } = await ajudante.olhar(em, 10, 60, NA_NETFLIX);
     assert.deepEqual(avisos.map((a) => a.titulo), ["Dark T2 E3 visto"]);
     await voltarDepoisDe(pagina, 0);
-    await c.contando(/^T2\sE4: /);
+    await c.contando(/^T2\u00a0E4: /);
     await pagina.getByText("Você viu 12 de ").waitFor();
 
     // O ajudante já passou para o quarto, e ela ainda está no meio do terceiro: ele volta a não visto.
     await botao("É outro episódio").click();
     await pergunta.dizer({ Episódio: await pergunta.campo("Episódio").locator("option").nth(2).textContent(), "Quanto já passou": "30 min" });
     await pagina.getByText("Certo, estou contando o T2 E3.").waitFor();
-    await c.contando(/^T2\sE3: 30 min de /);
+    await c.contando(/^T2\u00a0E3: 30 min de /);
     await pagina.getByText("Você viu 11 de ").waitFor();
   }));
 
@@ -377,7 +377,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao("Sou eu", pagina.locator("#ficha")).click();
     await pergunta.dizer({ Episódio: await pergunta.campo("Episódio").locator("option").first().textContent(), "Quanto já passou": "20 min" });
     await pagina.getByText("Certo, estou contando o T1 E1.").waitFor();
-    await c.contando(/^T1\sE1: 20 min de /);
+    await c.contando(/^T1\u00a0E1: 20 min de /);
     await pagina.getByText("Comece pelo").waitFor();
     // O que era só palpite não vira pergunta.
     await c.restam();
@@ -453,7 +453,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
 
     // A seguinte já está na tela, e o aviso não cobre os botões dela.
     await pergunta.getByText("Era você vendo Succession?").waitFor();
-    await pergunta.getByText(/^Passou na TV .*: T1\sE1 a T1\sE4\.$/).waitFor();
+    await pergunta.getByText(/^Passou na TV .*: T1\u00a0E1 a T1\u00a0E4\.$/).waitFor();
     const [emCima, embaixo] = await Promise.all([aviso.boundingBox(), pergunta.boundingBox()]);
     assert.ok(emCima.y + emCima.height <= embaixo.y);
     await c.fiscalizar("a pergunta de vários episódios");
@@ -533,7 +533,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await ajudante.passou(em + 200 * UM_MINUTO, 170, NA_NETFLIX);
     await voltarDepoisDe(pagina, 600);
     await pergunta.getByText("Era você vendo Dark?").waitFor();
-    await pergunta.getByText(/^A TV ficou na Netflix .*: T1\sE2 a T1\sE4\.$/).waitFor();
+    await pergunta.getByText(/^A TV ficou na Netflix .*: T1\u00a0E2 a T1\u00a0E4\.$/).waitFor();
     assert.deepEqual(await pergunta.getByRole("button").allTextContents(), ["Era eu", "Vi só uma parte", "Outra coisa", "Não era eu"]);
     await c.fiscalizar("a pergunta da TV que só diz o streaming");
     await botao("Outra coisa", pergunta).click();
@@ -956,7 +956,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal(await abriu(1, succession(1)), null);
     assert.equal(await abriu(30, succession(30)), null);
     await voltarDepoisDe(pagina, 30);
-    await diz(/^Na TV: Succession T1\sE1\. \d+ min de .*\. Depois: Dark T1\sE1\.$/);
+    await diz(/^Na TV: Succession T1\u00a0E1\. \d+ min de .*\. Depois: Dark T1\u00a0E1\.$/);
 
     // Acabou: o seguinte abre sem ninguém tocar em nada, e o que passou já está visto na lista.
     const dark = (posicao) => ({ ...NA_NETFLIX, tocando: true, titulo: "Dark", posicao: posicao * UM_MINUTO, duracao: 50 * UM_MINUTO });
@@ -982,7 +982,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // A pessoa foi ver outra coisa: o sorteio espera ela, sem tomar a TV.
     for (const m of [12, 15]) assert.equal((await ajudante.olhar(pulou, m, m, NO_INICIO)).abrirNaTv, null);
     await voltarDepoisDe(pagina, 15);
-    await diz(/^Na TV: Succession T1\sE2\. Parei em 1\d min, porque a TV saiu do episódio\. Toque em Continuar para voltar a ele\.$/);
+    await diz(/^Na TV: Succession T1\u00a0E2\. Parei em 1\d min, porque a TV saiu do episódio\. Toque em Continuar para voltar a ele\.$/);
     await botao("Continuar", naEstante).click();
     const continuou = Number((await c.chamada()).dados.em);
     await botao("Pular", naEstante).waitFor();
@@ -991,7 +991,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
 
     // A inicial e a ficha dizem o mesmo, e de qualquer uma se para tudo.
     await voltarDepoisDe(pagina, 1);
-    await diz(/^Na TV: Succession T1\sE2\. 1\d min de /);
+    await diz(/^Na TV: Succession T1\u00a0E2\. 1\d min de /);
     await botao("Voltar").click();
     const naInicial = pagina.getByRole("region", { name: "Minha lista" }).locator(".novidades");
     await naInicial.getByText(/^Sorteio automático de Sitcom: 3 de \d+\.$/).waitFor();
