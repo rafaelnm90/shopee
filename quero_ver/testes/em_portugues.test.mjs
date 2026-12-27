@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { comEntradas } from "../ferramentas/em_portugues.mjs";
 import { soOsFatos } from "../publico/js/coletanea.js";
 import { achadosPeloNome, emPortugues, naoSeLe, nomeLaFora } from "../publico/js/em_portugues.js";
 import { tituloConferido } from "../publico/js/titulo.js";
@@ -30,6 +31,19 @@ test("cada entrada da tabela tem um número só dela, na ordem, e o que ela diz 
     assert.equal(tituloConferido({ ...pronto, tipo: tipo === "f" ? "filme" : "serie" })?.sinopse ?? "", sinopse, "cabe na lista guardada");
   }
   assert.equal(new Set(entradas.map((e) => e.match(/^\S+/)[0])).size, entradas.length);
+});
+
+test("a entrada nova vai para o lugar do número dela, em linhas curtas, e a que já estava lá é trocada", () => {
+  const modulo = "// Antes.\nconst TABELA = `\nf2 Dois | Velha,\n  em duas linhas.\ns10 Dez\n`;\n";
+  const comprida = `s7 Sete | ${"palavra ".repeat(30).trim()}.`;
+  const pronto = comEntradas(modulo, ["f2  Dois | Nova.", comprida]);
+  const [antes, dois, ...resto] = pronto.split("\n").slice(1);
+  assert.deepEqual([antes, dois, resto.slice(-3)], ["const TABELA = `", "f2 Dois | Nova.", ["s10 Dez", "`;", ""]]);
+  const doSete = resto.slice(0, -3);
+  assert.ok(doSete.length === 2 && doSete.every((linha) => linha.length <= 140) && doSete[1].startsWith("  palavra"));
+  assert.equal(doSete.join("\n").replace(/\s+/g, " "), comprida);
+  assert.equal(comEntradas(pronto, [comprida]), pronto);
+  assert.throws(() => comEntradas(modulo, ["Sem número | Nada."]), /entrada sem número: Sem número/);
 });
 
 test("o nome e a sinopse daqui só entram onde o TMDB não tem os dele", () => {

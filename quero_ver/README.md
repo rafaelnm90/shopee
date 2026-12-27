@@ -335,8 +335,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
     só como um número, e volta inteiro.
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato. O que o TMDB não tem em português e só tem
     em outro alfabeto, como os filmes do Doraemon, vai com o nome em inglês.
-  - `em_portugues.js`: os nomes e as sinopses escritos para o app, dos títulos que o TMDB só tem em outra língua. Título novo entra na
-    tabela do fim do arquivo, na ordem dos números.
+  - `em_portugues.js`: os nomes e as sinopses escritos para o app, dos títulos que o TMDB só tem em outra língua. O
+    `ferramentas/em_portugues.mjs` diz quais da lista ainda faltam e põe os novos na tabela do fim do arquivo, cada um no lugar.
   - `wikipedia.js`: a sinopse em português dos outros, por este lado: acha o artigo do título e separa o trecho que vai à IA. O `nucleo.js`
     as procura para a lista inteira, uma por vez, e o `coletanea.js` diz o que é o DVD que só junta episódios e, de quem não tem sinopse
     nenhuma, a frase com o que se sabe.
