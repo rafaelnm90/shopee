@@ -5598,7 +5598,7 @@ def _tem_fala(textos):
 
 
 # A IA às vezes diz que não há música no vídeo que tem, e a nossa entraria por cima da dele; e às vezes diz que há onde só há barulho
-# (o ventilador, a rua, o papel da caixa): em 26/12/2026, 3 vídeos assim abriram em silêncio e foram sem música nenhuma.
+# (o ventilador, a rua, o papel da caixa): em 26/12/2026, 2 vídeos assim abriram em silêncio e foram sem música nenhuma.
 PROCESSO_DA_MUSICA_DO_VIDEO = "edição do vídeo: a música do vídeo pelo som"
 A_IA_NAO_OUVIU, SO_HA_BARULHO = "a IA não ouviu a música que há", "a IA ouviu música, e só há barulho"
 SOM_DE_MUSICA = -28.0                   # LUFS: mais baixo que isso, o que se repete é o barulho da cena (cortar, bater)
