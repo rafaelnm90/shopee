@@ -632,7 +632,7 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
     [{ ligada: true, app: "3201907018807", nome: "Netflix" }, "na Netflix"],
     [{ ligada: true, app: "", nome: "" }, "sem nenhum streaming que eu conheça na tela"],
   ];
-  for (const [tv, onde] of casos) assert.deepEqual((await olhar(0, tv)).cartoes, [{ ativa: true, estado: `TV ativa agora, ${onde}.`, vendo: "", foi: null, texto: "" }]);
+  for (const [tv, onde] of casos) assert.deepEqual((await olhar(0, tv)).cartoes, [{ ativa: true, estado: `TV ativa agora, ${onde}.`, vendo: "", foi: null, texto: "", botoes: [] }]);
   const apagadas = [
     [{ ligada: false }, "TV desligada."],
     [{ erro: "java.net.ConnectException" }, "Não achei a TV no Wi-Fi. Ela está ligada?"],
@@ -642,7 +642,7 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
   ];
   for (const [tv, estado] of apagadas) {
     const { cartoes, naTv } = await olhar(0, tv);
-    assert.deepEqual([cartoes, naTv], [[{ ativa: false, estado, vendo: "", foi: null, texto: "" }], `⚪ ${estado}`]);
+    assert.deepEqual([cartoes, naTv], [[{ ativa: false, estado, vendo: "", foi: null, texto: "", botoes: [] }], `⚪ ${estado}`]);
   }
 });
 
@@ -663,7 +663,7 @@ test("diz o que está sendo visto na TV: o que ela conta ou, sem isso, o que o a
   assert.deepEqual(await cartao(2, NO_MENU, { sessao: 2 }), ["", null, "Duna: esperando a TV entrar na HBO Max."]);
   await acompanhar(3, 33, NA_LG);
   const { cartoes, naTv } = await olhar(34, [...NA_LG, { ...QUARTO, ...NA_HBO }, { ...SALA, ligada: false }]);
-  assert.deepEqual(cartoes, [
+  assert.deepEqual(cartoes.map(({ botoes, ...cartao }) => cartao), [
     { ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "Duna", foi: 20, texto: "31 min de 2h35. Marco sozinho quando acabar." },
     { ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "", foi: null, texto: "" },
     { ativa: false, estado: "TV desligada.", vendo: "", foi: null, texto: "" },
@@ -679,9 +679,36 @@ test("o que é só um palpite vem como pergunta, e ninguém afirma que é o que 
   await acompanhar(0, 30, [naLg], { sessao: 0 });
   await acompanhar(31, 75, [{ ...naLg, ligada: false }]);
   const { fixo, cartoes } = await acompanhar(600, 615, [naLg]);
-  assert.deepEqual([fixo.titulo, cartoes], ["A TV está na HBO Max", [{ ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "", foi: null, texto: "É você que voltou a ver Duna? Sem resposta, guardo o que passar e pergunto no fim." }]]);
+  const [{ botoes, ...cartao }] = cartoes;
+  assert.deepEqual([fixo.titulo, cartao], ["A TV está na HBO Max", { ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "", foi: null, texto: "É você que voltou a ver Duna? Sem resposta, guardo o que passar e pergunto no fim." }]);
   await tocar(616, acaoDe(fixo, "Sou eu"));
   assert.match((await olhar(616, [naLg])).naTv, /^🟢 TV ativa agora, na HBO Max\.\nVendo: Duna\n\d+ min de 2h35\. Marco sozinho quando acabar\.$/);
+});
+
+test("cada cartão da tela do ajudante traz o que se pode fazer: dizer o que é, ler na tela da LG, responder ou acertar o episódio", async () => {
+  await porNaLista(DUNA, DARK);
+  const naHbo = { ligada: true, app: "com.wbd.stream", nome: "HBO Max" };
+  const [NA_LG, NA_SAMSUNG] = [{ tv: "TV da varanda", tipo: "lg", ...naHbo }, { tv: "TV da cozinha", tipo: "samsung", ...naHbo }];
+  const botoes = async (minuto, tvs, opcoes) => (await olhar(minuto, tvs, opcoes)).cartoes.map((cartao) => cartao.botoes.map(({ rotulo, abrir, ler }) => [rotulo, abrir || Object.keys(ler)]));
+  const [LER, DIZER] = [["Ler o nome na tela da TV", ["titulo", "texto"]], ["Dizer o que estou vendo", "#na-tv"]];
+  assert.deepEqual(await botoes(0, [NA_LG, NA_SAMSUNG, { ...QUARTO, ...NA_HBO }, { ...NA_LG, app: "com.webos.app.home", nome: "" }, { ...NA_LG, app: "youtube.leanback.v4", nome: "YouTube" }]), [[LER, DIZER], [DIZER], [], [], []]);
+
+  // Com ela dizendo que ia ver, só falta conferir; na série, ainda pode ser outro episódio.
+  await foiVer(DUNA, { em: 1 });
+  assert.deepEqual(await botoes(1, [NA_LG], { sessao: 1 }), [[["Conferir na tela da TV", ["titulo", "texto"]]]]);
+  await foiVer(DARK, { em: 2, servicos: [HBO], partes: episodios([1, 1], [1, 2]) });
+  assert.deepEqual(await botoes(2, [{ ...NA_LG, app: "com.webos.app.home", nome: "" }], { sessao: 2 }), [[]], "a TV ainda não chegou ao streaming");
+  assert.deepEqual(await botoes(2.5, [NA_LG], { sessao: 2 }), [[["Conferir na tela da TV", ["titulo", "texto"]], ["É outro episódio", "#t-serie-70523"]]]);
+  assert.deepEqual(await botoes(3, [{ ...NA_LG, ligada: false }, NA_SAMSUNG], { sessao: 2 }), [[], [["É outro episódio", "#t-serie-70523"]]]);
+
+  // A TV que conta o nome não precisa de nada disso, a não ser saber quem está vendo.
+  assert.deepEqual(await botoes(60, [{ ...SALA, ...tocando(NA_HBO, "Duna", 40, 155) }]), [[["Responder no Quero Ver", "#t-filme-438631"]]]);
+  assert.deepEqual(await botoes(61, [{ ...SALA, ...tocando(NA_NETFLIX, "Farol", 40, 100) }]), [[]]);
+  await foiVer(DARK, { em: 120, partes: episodios([1, 1], [1, 2]) });
+  const semOEpisodio = { ...SALA, ...tocando(NA_NETFLIX, "Dark", 10, 50) };
+  assert.deepEqual(await botoes(120, [semOEpisodio], { sessao: 120 }), [[["É outro episódio", "#t-serie-70523"]]]);
+  assert.deepEqual(await botoes(121, [{ ...semOEpisodio, tocando: false }], { sessao: 120 }), [[["É outro episódio", "#t-serie-70523"]]], "em pausa, também");
+  assert.deepEqual(await botoes(122, [{ ...semOEpisodio, temporada: 1, episodio: 1 }], { sessao: 120 }), [[]]);
 });
 
 test("guarda, só em números, o que cada procura viu na rede, para descobrir por que uma TV não apareceu", async () => {

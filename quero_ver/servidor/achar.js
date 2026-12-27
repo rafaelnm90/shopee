@@ -14,21 +14,32 @@ import { lerItem, nomesDaLista } from "./lista.js";
 import { calado, esperaResposta, jaEscolheu, lugarDe, soOLugar } from "./quem_via.js";
 import { ehEste, episodioDa, mostrando, oQueToca, servicoDa } from "./tv.js";
 
-const daLista = async (banco, id) => tituloConferido(await lerItem(banco, `titulos/${id}`));
+export const daLista = async (banco, id) => tituloConferido(await lerItem(banco, `titulos/${id}`));
 
 /** O que falta ver deste título, da lista: o `episodio` que a TV diz ou, sem ele, o de onde a pessoa parou. {} é o filme, e null, que não falta nada. */
-function oQueFalta(quemVia, t, episodio) {
+export function oQueFalta(quemVia, t, episodio) {
   if (t.tipo === "filme") return t.estado === "visto" ? null : {};
   if (episodio) return quemViu(t)(episodio) ? null : episodio;
   const daqui = lugarDe(quemVia, t) || andamento(t).proximo;
   return daqui?.episodio ? oEpisodio(daqui) : null;
 }
 
-const filaDe = (t, primeiro, ms) => partesDaqui(t, primeiro.episodio ? primeiro : null, ms);
+export const filaDe = (t, primeiro, ms) => partesDaqui(t, primeiro.episodio ? primeiro : null, ms);
 
 /**
- * O título da lista que a TV diz estar tocando. Vale quando o streaming é um dos dele ou quando o tempo do vídeo é o do filme: o
- * trailer e o vídeo de mesmo nome não são ele. O que ela mesma via nesta TV há pouco, e parou no meio, é com certeza ela de novo.
+ * Quanto dura este título na TV, em ms: o tempo que ela diz ou, sem ele, o da ficha. Null é o de outro tamanho: o trailer e o vídeo de
+ * mesmo nome não são ele.
+ */
+export function tempoNaTv(t, dito) {
+  const esperado = (t.duracao || TEMPO_COMUM[t.tipo]) * UM_MINUTO;
+  const ms = dito || esperado;
+  const [menor, maior] = t.tipo === "serie" ? [0.3, 4] : [0.7, 1.4];
+  return ms >= esperado * menor && ms <= esperado * maior ? ms : null;
+}
+
+/**
+ * O título da lista que a TV diz estar tocando. Vale quando o streaming é um dos dele ou quando o tempo do vídeo é o do filme. O que
+ * ela mesma via nesta TV há pouco, e parou no meio, é com certeza ela de novo.
  */
 export async function descobrir(banco, quemVia, olhada) {
   if (!oQueToca(olhada) || !mostrando(olhada)) return null;
@@ -37,13 +48,11 @@ export async function descobrir(banco, quemVia, olhada) {
     const t = await daLista(banco, id);
     const primeiro = t && oQueFalta(quemVia, t, episodioDa(olhada, t));
     if (!primeiro) continue;
-    const esperado = (t.duracao || TEMPO_COMUM[t.tipo]) * UM_MINUTO;
-    const ms = olhada.duracao || esperado;
-    const [menor, maior] = t.tipo === "serie" ? [0.3, 4] : [0.7, 1.4];
-    if (ms < esperado * menor || ms > esperado * maior) continue;
+    const ms = tempoNaTv(t, olhada.duracao);
+    if (!ms) continue;
     const servicos = ondeVer(t, []).map(({ s, nome }) => ({ s, nome }));
     const aberto = servicoDa(olhada);
-    const mesmoTempo = t.tipo === "filme" && t.duracao && olhada.duracao && Math.abs(olhada.duracao / esperado - 1) < 0.1;
+    const mesmoTempo = t.tipo === "filme" && t.duracao && olhada.duracao && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) < 0.1;
     if (aberto && servicos.length && !servicos.some(({ s }) => s === aberto) && !mesmoTempo) continue;
     const parou = quemVia.parou[id];
     const elaDeNovo = parou?.tv === olhada.tv && olhada.em - parou.sinal < SEM_SINAL;

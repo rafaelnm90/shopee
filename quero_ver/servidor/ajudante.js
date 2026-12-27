@@ -14,7 +14,7 @@ import { MAIS_SEGUIDOS, PARTE_VISTA, mesmoEpisodio, oEpisodio, sigla, vemAntes }
 import { tituloConferido } from "../publico/js/titulo.js";
 import { lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
-import { cartaoDa, comoEsta, emPalavras } from "./como_esta.js";
+import { cartaoDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { MESMA_VEZ, UM_MINUTO, passar, saiu, tvDaVez } from "./contagem.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
 import { aMistura, aindaNaoEEle, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
@@ -108,24 +108,38 @@ export async function foiVerNaTv(banco, gaveta, { em, t, id, servicos, partes, t
   const conferido = tituloConferido(t);
   if (!conferido || !(trocar || Number.isInteger(em)) || !certas.length || !certas.every(certa)) return false;
   if (ja !== null && (inteiro(ja) === null || ja >= certas[0].ms * PARTE_VISTA)) return false;
-  const antes = await lerJson(gaveta, "vendo");
-  const quemVia = await lerQuemVia(gaveta, agora);
-  const estava = emAndamento(antes);
   if (trocar) {
-    if (estava && antes.t.id === conferido.id) await trocarPartes(banco, gaveta, quemVia, antes, { partes: certas, ja }, agora);
+    const antes = await lerJson(gaveta, "vendo");
+    if (emAndamento(antes) && antes.t.id === conferido.id) await trocarPartes(banco, gaveta, await lerQuemVia(gaveta, agora), antes, { partes: certas, ja }, agora);
     return true;
   }
   const lugares = (Array.isArray(servicos) ? servicos : []).slice(0, 12).map((s) => ({ s: texto(s?.s, 60), nome: texto(s?.nome, 60) })).filter((s) => s.s && s.nome);
-  const segue = estava && antes.t.id === conferido.id && mesmoEpisodio(antes.partes[antes.parte], certas[0]);
+  await verEste(banco, gaveta, { em, t: conferido, servicos: lugares, partes: certas, n, ja }, agora);
+  return true;
+}
+
+/**
+ * Ela vê isto agora, no lugar do que estivesse sendo acompanhado: porque o disse no app ou, com a `olhada`, porque pediu para ler o nome
+ * na tela da TV (foto.js). O `desde` é quando começou a ver, e o resto é como no foiVerNaTv. Devolve como o `vendo` ficou.
+ */
+export async function verEste(banco, gaveta, { em, t, servicos, partes, n, ja, desde = em - ja, olhada }, agora) {
+  const antes = await lerJson(gaveta, "vendo");
+  const quemVia = await lerQuemVia(gaveta, agora);
+  const estava = emAndamento(antes);
+  const segue = estava && antes.t.id === t.id && mesmoEpisodio(antes.partes[antes.parte], partes[0]);
   const avisos = antes?.avisos || [];
   // Quem foi ver outra coisa nos créditos do de antes já o tinha visto. O aviso dele sai na próxima olhada.
   if (estava && !segue) avisos.push(...(await acabar(banco, gaveta, quemVia, antes, agora)));
   if (segue) encerrar(quemVia, antes);
-  descalar(quemVia, { t: conferido, servicos: lugares });
-  if (n !== null) disseOQueVe(quemVia, n, em - ja);
-  const vendo = { ...comecar(quemVia, { em, t: conferido, servicos: lugares, partes: certas, segue, ja }, agora), avisos };
+  descalar(quemVia, { t, servicos });
+  if (n !== null) disseOQueVe(quemVia, n, desde);
+  const vendo = { ...comecar(quemVia, { em, t, servicos, partes, segue, ja }, agora), avisos };
+  if (olhada) {
+    Object.assign(vendo, semOToque(antes), { noticia: agora });
+    avisos.push(...(await marcar(banco, gaveta, t, passar(vendo, olhada), agora)));
+  }
   await guardarOsDois(gaveta, vendo, quemVia);
-  return true;
+  return vendo;
 }
 
 /**
@@ -182,10 +196,9 @@ const fixo = (titulo, dizeres, { botoes = [["Parar", "parar"]], ...resto } = {})
 
 /** O aviso que fica no celular enquanto o título está na TV. */
 function oFixo(vendo) {
-  const { t, partes, duvida, certo, marcada, disse } = vendo;
+  const { t, partes, duvida, certo } = vendo;
   const parte = partes[vendo.parte];
-  // Sem a TV dizer o episódio, vale a ordem deles, e só a pessoa sabe se pulou algum.
-  const seForOutro = parte?.episodio && certo && !duvida && !marcada && !disse ? " Se for outro episódio, toque aqui." : "";
+  const seForOutro = certo && soImagina(vendo) ? " Se for outro episódio, toque aqui." : "";
   const pergunta = duvida && perguntaDeAgora(vendo);
   const titulo = (!vendo.saiuEm && pergunta?.onde) || `${comNome(t, parte)} na TV${duvida ? "?" : ""}`;
   // O botão do aviso não tem como perguntar o episódio: quem pergunta é o app, que o toque no aviso abre.
@@ -277,7 +290,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     // Quem estava vendo e passou para outro título na mesma TV continua sendo ela.
     const elaMesma = emAndamento(vendo) && !vendo.duvida && vendo.tv === ultima.tv && !demorou(vendo, em);
     if (emAndamento(vendo)) avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)));
-    vendo = comecarSozinho(quemVia, vendo, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora);
+    vendo = { ...comecar(quemVia, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora), ...semOToque(vendo) };
   }
   if (!emAndamento(vendo)) {
     anotarLugares(quemVia, rodadas.flat(), true);
@@ -351,11 +364,11 @@ function podeTrocar(vendo, ultima, em) {
   return vendo.certoEm || vendo.mistura?.pergunta ? vendo.tv === ultima.tv : em - vendo.em > ESPERA_TROCAR;
 }
 
-/** O começo do que a TV mostrou sozinha, com o toque a que o título de `antes` veio: `semVer` é que a TV nem chegou a ele (comoVaiOToque). */
-function comecarSozinho(quemVia, antes, achado, agora) {
-  const { trocou, semVer } = antes?.achado ? antes : { trocou: antes?.em, semVer: antes?.fim === "perdeu" };
-  return { ...comecar(quemVia, achado, agora), achado: true, trocou, semVer };
-}
+/**
+ * O que veio sem nenhum toque no app lembra do que o título de `antes` teve: a hora dele, `trocou`, e se a TV nem chegou àquele,
+ * `semVer` (comoVaiOToque).
+ */
+const semOToque = (antes) => ({ achado: true, ...(antes?.achado ? { trocou: antes.trocou, semVer: antes.semVer } : { trocou: antes?.em, semVer: antes?.fim === "perdeu" }) });
 
 /**
  * O tempo de cada TV que só diz o streaming, sem ninguém dizer o que vê nele: o `sabe` conta de quais já se sabe. O `adivinhar` é como

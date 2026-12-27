@@ -29,6 +29,9 @@ export function comoEsta(vendo) {
   return `Parado em ${minutos(vendo.visto)}. Volto a contar quando ${vendo.pausado ? "você der o play" : `a TV estiver ${ondeEle(vendo)}`}.`;
 }
 
+/** Se o episódio da vez é só o que se imagina: a TV não disse qual é, e a pessoa pode ter pulado algum. */
+export const soImagina = ({ partes, parte, duvida, marcada, disse, mistura }) => Boolean(partes[parte]?.episodio) && !duvida && !marcada && !disse && !mistura;
+
 /* O cartão de cada TV. */
 
 /** Onde a TV ligada está, para depois do "TV ativa agora". */
@@ -69,24 +72,58 @@ function oQueEspera(vendo) {
   return `${comNome(vendo.t, vendo.partes[vendo.parte])}: ${como[0].toLowerCase()}${como.slice(1)}`;
 }
 
+/** Se esta TV está num streaming e nunca vai dizer o que passa nele, nem em pausa. */
+const nuncaConta = (olhada) => soOAplicativo(olhada) && Boolean(soOLugar({ ...olhada, tocando: null }));
+
 /** O que a pessoa pode fazer para ele saber o que passa na TV que não conta. */
 function dica(olhada) {
   if (olhada.aFundo && olhada.tocando !== null) {
     return olhada.tocando ? "Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio." : "Em pausa. Não li na tela o nome de nada da sua lista.";
   }
-  return soOAplicativo(olhada) && soOLugar(olhada) ? "Ela não me conta o nome do que está passando. Diga no Quero Ver o que é, e eu marco sozinho quando acabar." : "";
+  return nuncaConta(olhada) ? "Ela não me conta o nome do que está passando. Diga no Quero Ver o que é, e eu marco sozinho quando acabar." : "";
+}
+
+/*
+ * Os botões da tela do ajudante: {rotulo, abrir}, que abre este lugar do Quero Ver, ou {rotulo, ler}, que lê o nome na foto da tela da
+ * TV (foto.js), com o {titulo, texto} de enquanto ele lê.
+ */
+
+export const DIZER = { rotulo: "Dizer o que estou vendo", abrir: "#na-tv" };
+export const naFicha = (rotulo, t) => ({ rotulo, abrir: `#t-${t.id}` });
+export const lerNaTela = (rotulo) => ({
+  rotulo,
+  ler: { titulo: "Lendo a tela da TV", texto: "Com o controle da TV, pause o que está vendo e deixe o nome aparecer. A foto da tela só serve para eu ler o nome: não fica guardada." },
+});
+
+/** O que ela pode fazer: responder se é ela, acertar o episódio que a TV não disse e, na que nunca conta, dizer o que vê ou deixar ler. */
+function botoesDa(olhada, acompanhado) {
+  const naoConta = nuncaConta(olhada);
+  const sabe = Boolean(oQueAcompanha(acompanhado)?.vendo);
+  return [
+    sabe && acompanhado.duvida && naFicha("Responder no Quero Ver", acompanhado.t),
+    naoConta && olhada.tipo === "lg" && lerNaTela(sabe ? "Conferir na tela da TV" : "Ler o nome na tela da TV"),
+    naoConta && !sabe && DIZER,
+    sabe && soImagina(acompanhado) && naFicha("É outro episódio", acompanhado.t),
+  ].filter(Boolean);
+}
+
+/** Se a TV está ativa e em que streaming ou, sem isso, o porquê, numa frase. */
+export function estadoDa(olhada) {
+  if (olhada.erro) return porqueSemTv(olhada.erro);
+  return olhada.ligada === false ? "TV desligada." : `TV ativa agora, ${ondeEsta(olhada)}.`;
 }
 
 /**
- * O cartão desta TV na tela do ajudante: {ativa, estado, vendo, foi, texto}. O `vendo` é o nome do que passa nela, vazio quando não se
- * sabe, o `foi`, quanto dele já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O `acompanhado` é o que ele
- * acompanha nesta TV, se for nela.
+ * O cartão desta TV na tela do ajudante: {ativa, estado, vendo, foi, texto, botoes}. O `vendo` é o nome do que passa nela, vazio quando
+ * não se sabe, o `foi`, quanto dele já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O `acompanhado` é o que
+ * ele acompanha nesta TV, se for nela.
  */
 export function cartaoDa(olhada, acompanhado) {
-  if (olhada.erro || olhada.ligada === false) return { ativa: false, estado: olhada.erro ? porqueSemTv(olhada.erro) : "TV desligada.", vendo: "", foi: null, texto: "" };
+  const estado = estadoDa(olhada);
+  if (olhada.erro || olhada.ligada === false) return { ativa: false, estado, vendo: "", foi: null, texto: "", botoes: [] };
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
-  return { ativa: true, estado: `TV ativa agora, ${ondeEsta(olhada)}.`, ...passa };
+  return { ativa: true, estado, ...passa, botoes: botoesDa(olhada, acompanhado) };
 }
 
 /** O cartão em palavras, para as versões até a 8 do ajudante, que só têm um lugar para elas. */

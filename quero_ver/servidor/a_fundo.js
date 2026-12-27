@@ -6,7 +6,8 @@
  * O som diz se ele está tocando ou em pausa. A tela, enquanto os controles do vídeo estão à vista, diz o título, o episódio e o
  * ponto; um título escrito sem eles pode ser só um cartaz do catálogo ou um programa dos canais ao vivo.
  *
- * A tabela `leituras` guarda as últimas, uma para cada tela diferente: é por ela que se aprende como cada aplicativo se mostra.
+ * A tabela `leituras` guarda as últimas, uma para cada tela diferente, com as das fotos (foto.js): é por ela que se aprende como cada
+ * aplicativo se mostra.
  */
 
 import { normalizar } from "../publico/js/base.js";
@@ -50,8 +51,8 @@ export async function lerAFundo(banco, brutas, olhadas) {
     olhada.aFundo = true;
     olhada.tocando ??= peloSom(som);
     const escrito = tela.split("\n").map((linha) => linha.split("\t")[2]).filter(Boolean);
-    const tempos = temposDoVideo(escrito, olhada.em);
-    if (tempos) Object.assign(olhada, noTocador(escrito, tempos, await nomesDaLista(banco)));
+    const tempos = temposEscritos(escrito.flatMap((dito) => dito.split(/\s*\/\s*/)), olhada.em);
+    if (saoDoVideo(tempos)) Object.assign(olhada, noTocador(escrito, tempos, await nomesDaLista(banco)));
     if (partes || tela || feita) await guardarLeitura(banco, { em: olhada.em, app: olhada.app, som, partes, tela, feita, ...(erro && { erro }) });
   }
 }
@@ -70,44 +71,75 @@ export function peloSom(som) {
   return estados.includes("started") || (estados.includes("paused") ? false : null);
 }
 
-/** Os tempos dos controles do vídeo, {ms, falta}: quanto já passou e o total ou, com o sinal de menos, quanto falta. Null é que não estão à vista. */
-function temposDoVideo(escrito, em) {
+/**
+ * Os tempos no meio do que está escrito, cada um sozinho no seu texto: {ms, falta, hora}, com o sinal de menos em `falta` e a `hora` do
+ * dia que ele também pode ser. O do relógio da TV fica de fora.
+ */
+export function temposEscritos(escrito, em) {
   const agora = emBrasilia(em).getUTCHours() * 60 + emBrasilia(em).getUTCMinutes();
-  const tempos = escrito.flatMap((dito) => dito.split(/\s*\/\s*/)).map((dito) => dito.match(TEMPO)).filter(Boolean).map(([, menos, horas, minutos, segundos]) => ({
+  return escrito.map((dito) => dito.match(TEMPO)).filter(Boolean).map(([, menos, horas, minutos, segundos]) => ({
     ms: ((Number(horas ?? 0) * 60 + Number(minutos)) * 60 + Number(segundos)) * 1000,
     falta: Boolean(menos),
     hora: menos || horas || minutos > 23 ? null : Number(minutos) * 60 + Number(segundos),
   })).filter(({ hora }) => hora === null || Math.abs(hora - agora) > RELOGIO_TORTO);
-  if (tempos.some(({ falta }) => falta)) return tempos;
-  // Um só pode ser qualquer coisa; mais de dois são a grade dos canais ou a lista dos episódios.
-  if (tempos.length !== 2) return null;
-  const [de, ate] = tempos.map(({ hora }) => hora);
-  return de !== null && ate !== null && (ate - de + UM_DIA) % UM_DIA <= MAIOR_PROGRAMA ? null : tempos;
 }
 
-/** O ponto e a duração, pelos tempos do vídeo; só com o que falta, não se sabe. */
-function pontoPelos(tempos) {
+/**
+ * Se estes são os tempos dos controles do vídeo: quanto já passou e o total ou, com o sinal de menos, quanto falta. Um só pode ser
+ * qualquer coisa; mais de dois são a grade dos canais ou a lista dos episódios.
+ */
+export function saoDoVideo(tempos) {
+  if (tempos.some(({ falta }) => falta)) return true;
+  if (tempos.length !== 2) return false;
+  const [de, ate] = tempos.map(({ hora }) => hora);
+  return de === null || ate === null || (ate - de + UM_DIA) % UM_DIA > MAIOR_PROGRAMA;
+}
+
+/**
+ * O ponto e a duração, pelos tempos do vídeo; só com o que falta, não se sabe. Sem o sinal de menos, o segundo tanto pode ser o total
+ * quanto o que falta: vale o que chega mais perto dos `minutos` que o título costuma ter.
+ */
+export function pontoPelos(tempos, minutos) {
   const falta = tempos.find((tempo) => tempo.falta);
-  const [passou, total] = tempos.filter((tempo) => !tempo.falta).map(({ ms }) => ms).sort((a, b) => a - b);
-  return passou === undefined ? {} : { posicao: passou, duracao: falta ? passou + falta.ms : total };
+  const ditos = tempos.filter((tempo) => !tempo.falta).map(({ ms }) => ms);
+  const [passou, total] = ditos.toSorted((a, b) => a - b);
+  if (passou === undefined) return {};
+  if (falta) return { posicao: passou, duracao: passou + falta.ms };
+  const longe = (ms) => Math.abs(ms - minutos * UM_MINUTO);
+  return longe(passou + total) < longe(total) ? { posicao: ditos[0], duracao: passou + total } : { posicao: passou, duracao: total };
+}
+
+/** Só as letras e os números: o espaço e os sinais de um nome mudam de uma tela para outra. */
+const soLetras = (nome) => normalizar(nome).replaceAll(" ", "");
+
+/** Os títulos da lista (nomesDaLista) por cada nome que têm. */
+export function porNome(lista) {
+  const nomes = new Map();
+  for (const t of lista) for (const nome of new Set([t.titulo, t.original].map(soLetras))) if (nome) nomes.set(nome, [...(nomes.get(nome) || []), t]);
+  return nomes;
+}
+
+/**
+ * Os títulos da lista, vinda do porNome, com o nome escrito num destes textos. No meio de outras palavras, ele só vale com o episódio
+ * junto: "Dark: T1 E2". O tempo de um vídeo não é nome: "3:00" não é "300".
+ */
+export function titulosEscritos(escrito, nomes) {
+  const com = (dito) => nomes.get(soLetras(dito)) || [];
+  return [...new Set(escrito.filter((dito) => !TEMPO.test(dito)).flatMap((dito) => {
+    const inteiro = com(dito);
+    return inteiro.length || !episodioEm(dito) ? inteiro : pedacosDe(dito).flatMap(com).filter(({ tipo }) => tipo === "serie");
+  }))];
 }
 
 /** O título da lista escrito junto dos controles do vídeo, com o episódio e o ponto. Com mais de um, não dá para saber qual deles toca. */
 function noTocador(escrito, tempos, lista) {
-  const nomes = new Map(lista.flatMap((t) => [t.titulo, t.original].filter(Boolean).map((nome) => [normalizar(nome), t])));
-  nomes.delete("");
-  const achados = new Set(escrito.flatMap((dito) => {
-    const inteiro = nomes.get(normalizar(dito));
-    // O nome no meio de outras palavras só vale com o episódio junto: "Dark: T1 E2".
-    return inteiro ? [inteiro] : episodioEm(dito) ? pedacosDe(dito).map((pedaco) => nomes.get(normalizar(pedaco))).filter((t) => t?.tipo === "serie") : [];
-  }).map((t) => t.titulo));
-  if (achados.size !== 1) return null;
-  const [titulo] = achados;
-  return { titulo, ...episodioEm(escrito.join(" | ")), ...pontoPelos(tempos), lido: true };
+  const [t, ...outros] = titulosEscritos(escrito, porNome(lista));
+  if (!t || outros.some(({ titulo }) => titulo !== t.titulo)) return null;
+  return { titulo: t.titulo, ...episodioEm(escrito.join(" | ")), ...pontoPelos(tempos, t.duracao), lido: true };
 }
 
 /** Guarda a leitura no lugar da de antes da mesma tela, que é a que só muda nos números. */
-async function guardarLeitura(banco, { app, em, ...leitura }) {
+export async function guardarLeitura(banco, { app, em, ...leitura }) {
   const mesma = await marcaDo([app, leitura.partes, leitura.tela].join("\n").replace(/\{[0-9a-f]+|\d+/g, ""));
   await banco.batch([
     banco.prepare("INSERT INTO leituras (tela, app, em, dados) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (tela) DO UPDATE SET em = excluded.em, dados = excluded.dados").bind(mesma, app, em, JSON.stringify(leitura)),

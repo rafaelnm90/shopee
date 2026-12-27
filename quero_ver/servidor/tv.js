@@ -75,9 +75,12 @@ export function olhadaCerta(o) {
 
 export const oQueToca = ({ titulo, mais }) => [titulo, mais].filter(Boolean).join(" | ");
 
-/** "T1 E3", "S01E03", "Temporada 1, episódio 3" ou "1ª temporada, ep. 3", com o número que a série dá ao episódio; e só "Episódio 3". */
+/**
+ * "T1 E3", "S01E03", "Temporada 1, episódio 3" ou "1ª temporada, ep. 3", com o número que a série dá ao episódio; e só "Episódio 3" ou,
+ * nas novelas, "Capítulo 45".
+ */
 const EPISODIO = /(?:\b(?:[ts]|temp\.?|temporada|season)\s*0*(\d{1,3})|\b0*(\d{1,3})ª?\s*(?:temp\.|temporada))[^\p{L}\d]{0,4}(?:e|ep\.?|epis[oó]dio|episode)\s*0*(\d{1,4})(?!\d)/iu;
-const SO_O_EPISODIO = /\b(?:ep\.?|epis[oó]dio|episode)\s*0*(\d{1,4})(?!\d)/iu;
+const SO_O_EPISODIO = /\b(?:ep\.?|epis[oó]dio|episode|cap[ií]tulo)\s*0*(\d{1,4})(?!\d)/iu;
 
 /** O episódio escrito no meio de outras palavras, {temporada, episodio}, com a temporada null se ela não estiver, ou null. */
 export function episodioEm(dizeres) {

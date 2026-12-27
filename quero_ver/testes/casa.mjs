@@ -16,12 +16,12 @@ export const DA_IA = "Em Londres, uma mulher toca um café que ninguém visita. 
  * Sobe a casa, com o `aplicativo` do ajudante que o celular baixa, {corpo, versao}, se houver. No meio do teste, `mundo.mudar`
  * troca um título do TMDB, `mundo.fora` tira a internet do celular, `mundo.pedidos` e `mundo.respondidos` são os que chegaram e
  * os que já tiveram resposta, `mundo.arquivos` são os arquivos do app que estão no ar, `mundo.relogio(hora)` é a batida do
- * relógio do Worker, `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço de avisos do celular e `mundo.ia(trecho)`
- * é o que a IA responde.
+ * relógio do Worker, `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço de avisos do celular e `mundo.ia(pedido)`
+ * é o que a IA responde ao que o servidor lhe dá: o trecho de um artigo ou, em partes, a pergunta e a foto da tela da TV.
  */
 export async function abrirCasa({ porta = 0, convite, aplicativo } = {}) {
   const mundo = { mudar: {}, fora: false, pedidos: [], respondidos: [], arquivos: arquivosDoApp(), ia: () => DA_IA };
-  const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite, IA: { run: async (_modelo, { messages }) => ({ choices: [{ message: { content: await mundo.ia(messages[1].content) } }] }) } };
+  const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite, IA: { run: async (_modelo, { messages }) => ({ choices: [{ message: { content: await mundo.ia(messages.at(-1).content) } }] }) } };
   const servidor = montar(mundo.arquivos, aplicativo);
   mundo.relogio = (hora) => servidor.scheduled({ scheduledTime: hora }, ambiente);
   const http = createServer(async (req, res) => {

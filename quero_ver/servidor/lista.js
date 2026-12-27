@@ -7,9 +7,10 @@ export async function lerItem(banco, id) {
   return JSON.parse((await banco.prepare("SELECT dados FROM itens WHERE id = ?1").bind(id).first())?.dados ?? "null");
 }
 
-/** Os nomes de todos os títulos da lista: [{id, tipo, titulo, original}]. */
+/** O bastante de cada título da lista para o reconhecer na TV: [{id, tipo, titulo, original, duracao}]. */
 export async function nomesDaLista(banco) {
-  return (await banco.prepare("SELECT dados ->> 'id' AS id, dados ->> 'tipo' AS tipo, dados ->> 'titulo' AS titulo, dados ->> 'original' AS original FROM itens WHERE id LIKE 'titulos/%' AND dados <> 'null'").all()).results;
+  const campos = ["id", "tipo", "titulo", "original", "duracao"].map((campo) => `dados ->> '${campo}' AS ${campo}`).join(", ");
+  return (await banco.prepare(`SELECT ${campos} FROM itens WHERE id LIKE 'titulos/%' AND dados <> 'null'`).all()).results;
 }
 
 /** Guarda um título como se a mudança viesse de um aparelho da pessoa: os outros a recebem na próxima troca. */

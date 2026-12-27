@@ -10,8 +10,9 @@
  *   (GET /api/links/..., PUT /api/links/chave);
  * - escreve em português a sinopse que o TMDB só tem em inglês (GET e POST /api/sinopses/...; sinopses.js);
  * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
- * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js), guarda o que passou
- *   sem ninguém dizer que era ela, até a resposta (perguntas.js), e põe na TV um episódio atrás do outro (/api/mistura; mistura.js);
+ * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js) ou pela foto da tela, no
+ *   toque dela (foto.js), guarda o que passou sem ninguém dizer que era ela, até a resposta (perguntas.js), e põe na TV um episódio
+ *   atrás do outro (/api/mistura; mistura.js);
  * - confere todo dia as séries que esperam episódio, e avisa quando sai (episodios_novos.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
@@ -22,6 +23,7 @@ import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { conferirEpisodios } from "./episodios_novos.js";
+import { lerAFoto } from "./foto.js";
 import { comecarMistura, seguirMistura } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
@@ -414,6 +416,12 @@ async function atender(pedido, ambiente, aplicativo) {
     case "POST /api/ajudante/olhou": {
       const quem = await exigirAjudante(pedido, banco);
       const resposta = await olhou(banco, segredos(banco), quem, await corpoDo(pedido));
+      if (!resposta) throw new Recusa(400, "pedido");
+      return responder(resposta);
+    }
+    case "POST /api/ajudante/foto": {
+      await exigirAjudante(pedido, banco);
+      const resposta = await lerAFoto(banco, segredos(banco), ambiente.IA, await corpoDo(pedido));
       if (!resposta) throw new Recusa(400, "pedido");
       return responder(resposta);
     }

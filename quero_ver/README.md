@@ -194,10 +194,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   sorteia também o que só se aluga ou ainda está no cinema.
 - 26/12/2026, com o print da tela do ajudante: "Deveria mostrar [que] está ativa e o [que] está sendo visto". Por isso o cartão de
   cada TV começa por aí: TV ativa agora, com o streaming, e embaixo o nome do que está passando e quanto já foi. O nome é o que a TV
-  conta ou, na que só diz o streaming, como a LG, o que ele disse que ia ver. Sem nenhum dos dois, o cartão pede para ele dizer. O
-  que é só um palpite do ajudante vem como pergunta, nunca como o que está passando. No app, enquanto a TV está num streaming sem dizer
-  o quê, o alto da lista pergunta "O que você está vendo?", com o que está na lista e passa ali, e a conta começa do ponto em que ele
-  disser que está.
+  conta ou, na que só diz o streaming, como a LG, o que ele disse que ia ver. Sem nenhum dos dois, o cartão pede para ele dizer ou, na
+  LG, para o ajudante ler: no toque em Ler o nome na tela da TV, e só nele, tira fotos da tela dela até achar o nome. O que é só um
+  palpite do ajudante vem como pergunta, nunca como o que está passando. No app, enquanto a TV está num streaming sem dizer o quê, o
+  alto da lista pergunta "O que você está vendo?", com o que está na lista e passa ali, e a conta começa do ponto em que ele disser que
+  está.
 - 26/12/2026: "Ele me perguntou se era eu que tava assistindo [...] e eu falei que sim. Só que ele falou que eu já devia estar no
   episódio 3. Aí eu botei que era eu, e ele já marcou o episódio 2 como visto. Porém, eu estou vendo o episódio 2 agora." Na TV que só
   diz o streaming, o episódio é um palpite. Por isso o Sou eu, ali, não marca nenhum: o app pergunta em qual ele está e quanto já
@@ -259,11 +260,15 @@ O mesmo código (`publico/`) abre de dois jeitos:
   cartão de cada TV na tela dele.
 - `servidor/a_fundo.js`: o aplicativo da Fire TV que não conta o que toca. O que o ajudante deve ler nele e o que se tira disso. As
   leituras ficam na tabela `leituras`, para aprender como cada aplicativo se mostra.
+- `servidor/foto.js`: a TV que nunca conta o que toca, como a LG. No toque da pessoa, o nome sai de uma foto da tela dela: a IA copia o
+  que está escrito, e este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. A foto não
+  fica guardada; o que estava escrito nela, sim, nas `leituras`.
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
   fica guardado até ela dizer que era ela, com o ponto em que parou em cada um; e as perguntas, no aviso do celular e no app, com o
   que cada resposta faz. As horas que ela lê saem do `brasilia.js`.
-- `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, pelo `ia.js`, confere
-  o que ela escreveu e guarda, com o endereço do artigo.
+- `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, confere o que ela
+  escreveu e guarda, com o endereço do artigo.
+- `servidor/ia.js`: o pedido à IA da Cloudflare, o mesmo para a sinopse e para a foto da TV.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
@@ -378,6 +383,11 @@ história. O Mistral recusou 3 de 7. Pedir que ele confira a própria resposta n
 minuto. O ponto fraco é a frase invertida em português, em que ele ainda troca quem fez o quê. Com trechos inventados em francês,
 espanhol, italiano, alemão e japonês, as sinopses saíram certas e em português (27/12/2026). Falta ver como se sai com os
 artigos de verdade, que só o celular lê: o que ele escreveu está na tabela `sinopses` do banco.
+
+Na foto da tela da TV, os termos do TMDB valem do mesmo jeito: o Gemma só copia o que está escrito nela, sem saber de nada da lista.
+Em 10 telas desenhadas para o teste, com títulos inventados, copiou tudo certo nas 10, em 0,5 a 1,8 segundo e de 3 a 5 neurons cada
+(27/12/2026). Falta ver as fotos da TV de verdade, que pode dar preta a do vídeo protegido: o que ele leu, ou o porquê de não ter foto,
+está na tabela `leituras`.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB
