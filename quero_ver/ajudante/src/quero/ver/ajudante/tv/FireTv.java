@@ -119,7 +119,7 @@ final class FireTv extends Tv {
             ficha.put("nome", nomeEId[0]).put("id", nomeEId[1]);
             return true;
         } catch (ConnectException e) {
-            throw new FaltaPreparar("Com o controle da Fire TV:\n"
+            throw new FaltaPreparar("Com o controle do Fire TV:\n"
                     + "1. Abra Configurações e entre em Meu Fire TV. Nas TVs que já vêm com ele, é Dispositivo e software.\n"
                     + "2. Entre em Sobre e aperte 7 vezes o botão do meio em cima do nome dele, o primeiro da lista.\n"
                     + "3. Volte uma tela, entre em Opções para desenvolvimento e ligue a Depuração ADB.\n"

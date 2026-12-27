@@ -458,6 +458,6 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   }));
 
   test("a Fire TV com a depuração desligada diz como ligar", com("fire", null, {}, async (tv, celular) => {
-    assert.match(await celular.ligar(), /FaltaPreparar: Com o controle da Fire TV:\n1\. Abra Configurações .*\n.*7 vezes .*\n.*ligue a Depuração ADB\./);
+    assert.match(await celular.ligar(), /FaltaPreparar: Com o controle do Fire TV:\n1\. Abra Configurações .*\n.*7 vezes .*\n.*ligue a Depuração ADB\./);
   }));
 });

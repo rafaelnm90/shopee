@@ -684,7 +684,7 @@ if (ligou && TRECHO === "tvs") {
     celular.shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${"KEYCODE_DEL ".repeat(15)}; input text ${endereco}`);
     await celular.tocar(/^Pronto$/);
     await celular.tocar(/^Fire TV/, 40);
-    await rolarAte("TV ativa agora, no Claro tv+.", 90);
+    await rolarAte("Fire TV ativo agora, no Claro tv+.", 90);
     await rolarAte("Vendo: Dark T1 E2", 90);
     celular.foto("o que ele leu na Fire TV");
     await ate("conta sem perguntar", temAviso(/^Dark T1 E2 na TV: .*Marco sozinho quando acabar/), 60);
@@ -727,6 +727,11 @@ if (ligou && TRECHO === "tvs") {
   });
 
   if (fire) await parte("tirar a Fire TV", async () => {
+    // Dormindo, ela ainda responde: é um aparelho encaixado na TV, que pode estar na antena.
+    Object.assign(fire, { forca: "Asleep", app: "com.amazon.tv.launcher", som: "", escrito: null });
+    await abrirOAjudante();
+    await rolarAte("Fire TV conectado, em espera.", 60);
+    celular.foto("o Fire TV em espera");
     await tirarTv("Fire TV do quarto");
     fire.fechar();
   });

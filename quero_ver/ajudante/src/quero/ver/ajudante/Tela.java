@@ -201,7 +201,7 @@ public final class Tela extends Activity {
 
     private void apresentar() {
         String casa = casaDe(convite);
-        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. Na Fire TV, leio também o que está escrito na tela dos streamings. Na LG, com um streaming aberto, leio o nome numa foto da tela. Não leio nada do seu celular.");
+        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. No Fire TV, leio também o que está escrito na tela dos streamings. Na LG, com um streaming aberto, leio o nome numa foto da tela. Não leio nada do seu celular.");
         texto("O que a TV mostra vai só para o seu Quero Ver: " + Uri.parse(casa).getHost() + ".");
         botao("Ligar", () -> {
             int desta = ocupar("Ligando ao Quero Ver…", null);
@@ -254,10 +254,10 @@ public final class Tela extends Activity {
 
     private void achadas(List<JSONObject> tvs, boolean redeVazia) {
         boolean nenhumaNova = tvs.stream().allMatch(tv -> guardado.guardada(tv) != null);
-        if (nenhumaNova) limpar(tvs.isEmpty() ? "Não achei a TV" : "Não achei outra TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV.");
+        if (nenhumaNova) limpar(tvs.isEmpty() ? "Não achei a TV" : "Não achei outra TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e o Fire TV.");
         else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
         if (nenhumaNova && redeVazia) texto("Neste Wi-Fi, não vejo nenhum aparelho além do roteador. A TV pode estar desligada ou em outra rede, como a de visitantes.");
-        if (nenhumaNova) texto("Na Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
+        if (nenhumaNova) texto("No Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
         for (JSONObject tv : tvs) {
             JSONObject guardada = guardado.guardada(tv);
             botao(guardada == null ? tv.optString("nome") : Guardado.nome(guardada) + " (já ligada)", () -> ligar(tv));
@@ -305,7 +305,7 @@ public final class Tela extends Activity {
             achadas(tvs, false);
             return;
         }
-        if (temAlguem) limpar("Há um aparelho aí, mas ele não atende como TV", "Confira se o endereço é mesmo o da TV. Na Fire TV, a Depuração ADB tem de estar ligada; na LG, o LG Connect Apps, nos ajustes de rede.");
+        if (temAlguem) limpar("Há um aparelho aí, mas ele não atende como TV", "Confira se o endereço é mesmo o da TV. No Fire TV, a Depuração ADB tem de estar ligada; na LG, o LG Connect Apps, nos ajustes de rede.");
         else limpar("Ninguém respondeu nesse endereço", "Confira o endereço na tela da TV e se ela está ligada, no mesmo Wi-Fi que o celular.");
         botao("Digitar de novo", this::pedirEndereco);
         leve("Procurar de novo", this::procurar);

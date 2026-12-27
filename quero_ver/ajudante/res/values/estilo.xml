@@ -10,7 +10,7 @@
     <color name="amarelo">#ffe04a</color>
     <color name="ciano">#6be9ff</color>
     <color name="aceso">#d3f9ff</color>
-    <!-- Só no sinal de que a TV está ativa e no de que um ajuste está feito. -->
+    <!-- Só no sinal de que a TV está em uso e no de que um ajuste está feito. -->
     <color name="ligada">#5ff2a6</color>
 
     <style name="Locadora" parent="android:Theme.Material.NoActionBar">

@@ -18,7 +18,7 @@ import org.json.JSONObject;
 
 /**
  * Uma TV na tela do ajudante: o nome dela e o do Wi-Fi em que está, que se tocam para mudar, a chave de olhar ou não para ela e, como o
- * servidor conta (servidor/como_esta.js), se está ativa, o que está passando, quanto já foi e o que a pessoa pode fazer.
+ * servidor conta (servidor/como_esta.js), se está em uso, o que está passando, quanto já foi e o que a pessoa pode fazer.
  */
 final class Cartao extends LinearLayout {
     private static final String SINAL = "\u25CF";
@@ -113,7 +113,7 @@ final class Cartao extends LinearLayout {
         dizer(!olhada() ? "Não olho para ela." : wifi.getVisibility() == GONE ? "Ainda não sei o nome do Wi-Fi dela. Anoto sozinho quando a encontrar." : "");
     }
 
-    /** Como ela está agora: {ativa, estado, vendo, foi, texto, botoes, longe}. */
+    /** Como ela está agora: {ativa, emEspera, estado, vendo, foi, texto, botoes, longe}. */
     void mostrar(JSONObject agora) {
         if (agora.optBoolean("longe")) {
             porLonge();
@@ -121,8 +121,7 @@ final class Cartao extends LinearLayout {
         }
         longe = false;
         trocar(dizeres, agora.toString(), () -> {
-            boolean ativa = agora.optBoolean("ativa");
-            pecas.por(dizeres, comOSinal(agora.optString("estado"), ativa), 4);
+            pecas.por(dizeres, comOSinal(agora), 4);
             if (!agora.optString("vendo").isEmpty()) pecas.por(dizeres, pecas.letras(colorir(VENDO, R.color.apoio, agora.optString("vendo")), 20, 700, R.color.texto), 10);
             if (!agora.isNull("foi")) porABarra(agora.optInt("foi"));
             if (!agora.optString("texto").isEmpty()) pecas.por(dizeres, pecas.letras(agora.optString("texto"), 16, 450, R.color.apoio), 8);
@@ -144,9 +143,11 @@ final class Cartao extends LinearLayout {
         encher.run();
     }
 
-    /** Como a TV está, com o sinal na frente, verde na que está ativa. */
-    private TextView comOSinal(String estado, boolean ativa) {
-        SpannableString frase = colorir(SINAL, ativa ? R.color.ligada : R.color.apoio, VAO_DO_SINAL + estado);
+    /** Como a TV está, com o sinal na frente: verde na que está em uso, amarelo na que espera, conectada, e apagado na outra. */
+    private TextView comOSinal(JSONObject agora) {
+        boolean ativa = agora.optBoolean("ativa");
+        int cor = agora.optBoolean("emEspera") ? R.color.amarelo : ativa ? R.color.ligada : R.color.apoio;
+        SpannableString frase = colorir(SINAL, cor, VAO_DO_SINAL + agora.optString("estado"));
         frase.setSpan(new RelativeSizeSpan(1.4f), 0, SINAL.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         TextView letras = pecas.letras(frase, 16, 600, ativa ? R.color.texto : R.color.apoio);
         // A segunda linha começa debaixo da primeira letra, e não do sinal, com a letra do tamanho que a pessoa quiser.
