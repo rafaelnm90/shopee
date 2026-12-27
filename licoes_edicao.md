@@ -870,6 +870,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     tamanho real, com o vídeo andando, nos momentos de mais movimento; onde sobra marca, não apagar: cobrir com um vidro escuro nosso, no
     lugar e do tamanho do título, com os nossos textos dentro dele.
 
+97. **A foto que o criador colou no canto sai da tela, sem apagar nada (27/12, 19h20).** O criador tinha posto a foto do anúncio no canto de
+    cima. No robô, ela empurrou a nossa miniatura e a chamada para baixo, a chamada tampou a legenda, e o zoom cortou a foto dele. Na minha
+    versão, a imagem inteira subiu, na largura toda, até a foto sair da tela, e o pé que faltou, que o cartão do produto e a legenda do app
+    cobrem, foi preenchido com a cor da última linha, escurecendo. Nada foi apagado, o produto apareceu inteiro, e a miniatura e os textos
+    voltaram ao lugar de sempre. **Regra:** coisa do criador numa faixa de cima (até uns 25% da altura) em que o produto não está: subir a
+    imagem em vez de desviar dela; o fundo continua com a cor do chão até o escuro, nunca espelhado (o espelho mostra a piscina de cabeça
+    para baixo). A fala vem antes da imagem: com a voz por cima, as cenas podem mudar de ordem para mostrar o que ela diz (o encaixe do cano
+    em "estrutura reforçada", a trena de ponta a ponta em "3 metros"), e a cena em que a IA errou a mão da pessoa fica de fora.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

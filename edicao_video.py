@@ -3756,6 +3756,7 @@ CHAMADA_NA_FALA = (r"\b(?:cli(?:ca|que|car)|to(?:ca|que|car) (?:no|na|aqui|em)|g
                    r"pe(?:ga|gue) (?:j[aá] )?[oa] s(?:eu|ua))\b")
 PROCESSO_DA_CHAMADA_DO_FIM = "edição do vídeo: chamada do fim"
 NA_VOZ = "só na voz, que já chama"
+EM_CIMA_DA_LEGENDA = "ficou de fora: cairia em cima da legenda"          # estilos_da_edicao.a_chamada_tapa
 
 
 def a_fala_ja_chama(textos):
@@ -6107,9 +6108,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             video, estilo, produto, textos, destino, dict(escolhas, miniatura=canto, **{ALTO_CONFERIDO: o_alto}), cor, vai_a_cena,
             rotulo_de_ia)
         if corpo:
-            if sem_a_nossa_chamada:
+            if sem_a_nossa_chamada or (plano or {}).get("sem_a_chamada"):
                 textos["chamada"] = ""
-                registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
+                registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM,
+                                             NA_VOZ if sem_a_nossa_chamada else EM_CIMA_DA_LEGENDA, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
         elif sem_a_nossa_chamada or na_normal:
             # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto e, sem ninguém falando, os do momento.

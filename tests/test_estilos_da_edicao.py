@@ -44,6 +44,26 @@ def test_o_numero_por_extenso_fica_com_a_palavra_dele():
     assert blocos == ["ele é todo soltinho,", "tem bolso dos dois lados", "e não marca nada."]
 
 
+# A fala do vídeo da piscina que o robô editou para o Rafael (27/12/2026, 19h19), com o tempo de cada palavra.
+DA_PISCINA = [("Quer", 0.0, 0.28), ("viver", 0.28, 0.5), ("o", 0.5, 0.66), ("verão", 0.66, 0.88), ("sem", 0.88, 1.02), ("sair", 1.02, 1.26),
+              ("de", 1.26, 1.46), ("casa?", 1.46, 1.72), ("Essa", 1.92, 2.04), ("piscina", 2.04, 2.34), ("de", 2.34, 2.62),
+              ("5.200", 2.62, 3.16), ("litros", 3.16, 3.64), ("é", 3.64, 3.94), ("tudo", 3.94, 4.16), ("o", 4.16, 4.24),
+              ("que", 4.24, 4.34), ("você", 4.34, 4.58), ("precisa.", 4.58, 5.02), ("Com", 5.22, 5.26), ("3", 5.26, 5.52),
+              ("metros", 5.52, 5.8), ("de", 5.8, 6.06), ("largura,", 6.06, 6.44), ("estrutura", 6.66, 6.92), ("reforçada", 6.92, 7.46),
+              ("e", 7.46, 7.64), ("material", 7.64, 7.96), ("super", 7.96, 8.36), ("durável,", 8.36, 8.74), ("é", 8.92, 9.14),
+              ("perfeita", 9.14, 9.56), ("pra", 9.56, 9.7), ("família.", 9.7, 9.92)]
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+def test_a_legenda_nao_separa_o_numero_nem_pisca_a_ultima_palavra(estilo):
+    # O robô partiu "DE 5.200 | LITROS É TUDO" e "COM 3 METROS | DE LARGURA ESTRUTURA", com o METROS na tela por 0,25 s.
+    ditas = [{"texto": texto, "t": t, "fim": fim} for texto, t, fim in DA_PISCINA]
+    blocos = ee.blocos_da_fala(ditas, set(), ee.LETRAS_DO_BLOCO[estilo])
+    assert [" ".join(p["texto"] for p in bloco) for bloco in blocos] == [
+        "Quer viver o verão", "sem sair de casa?", "Essa piscina de 5.200 litros", "é tudo o que você precisa.", "Com 3 metros de largura,",
+        "estrutura reforçada", "e material super durável,", "é perfeita pra família."]
+
+
 def test_a_pausa_e_o_fim_da_frase_separam_os_blocos():
     fala = palavras("Olha só") + palavras("que lindo.", inicio=2.0) + palavras("Amei demais", inicio=2.6)
     blocos = [[p["texto"] for p in b] for b in ee.blocos_da_fala(fala, set(), 24)]
@@ -257,6 +277,40 @@ def test_com_o_rotulo_de_ia_os_textos_sobem_com_a_seta(som_do_video, estilo, let
         sem = plano(estilo, texto, marcas=rosto, letra=ee.LETRAS[estilo][letra])
         assert {tuple(bloco["faixa"]) for bloco in sem["textos"]} == {(ee.TOPO, ee.PE)}
         assert max(b["linhas"][-1]["y"] for b in p["textos"]) < max(b["linhas"][-1]["y"] for b in sem["textos"])
+
+
+def _da_piscina(estilo, **textos):
+    legendas = [(0.0, 9.93, " ".join(p for p, _t, _fim in DA_PISCINA), [(t, fim) for _p, t, fim in DA_PISCINA])]
+    textos = {"chamada": "Garanta a sua piscina circular", **textos}
+    marcas = {"fala": "produto", "fortes": {3, 11, 21, 25, 29, 31}, "emojis": [], "arremate": 29, "produto": [(0, 360, 640)], "rostos": []}
+    return ee.plano_do_video("v.mp4", estilo, "Piscina", textos, legendas, 9.93, marcas, letra=ee.LETRAS[estilo][0], sorte=random.Random(3))
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+def test_a_chamada_que_cairia_na_legenda_sai(som_do_video, estilo):
+    """
+    O vídeo da piscina (27/12/2026, 19h19): a miniatura desceu para baixo da foto que o criador pôs no canto, a chamada vermelha desceu
+    com ela, e "REFORÇADA E MATERIAL SUPER DURÁVEL" ficou atrás dela até o fim do vídeo.
+    """
+    embaixo = _da_piscina(estilo, desce=188)
+    assert embaixo["sem_a_chamada"] and embaixo["textos"]
+    assert "kaching" not in [efeito["som"] for efeito in embaixo["som"]["efeitos"]]
+    # No lugar de sempre, ela fica acima da legenda, e as duas se leem.
+    no_alto = _da_piscina(estilo)
+    assert "sem_a_chamada" not in no_alto and len(no_alto["textos"]) == len(embaixo["textos"])
+
+
+def test_a_camera_nao_corta_a_foto_que_o_criador_deixou_no_canto(som_do_video):
+    # O mesmo vídeo: a câmera que chega perto cortava o alto da foto dele, e ela passeava pela tela.
+    foto = [(61.0, 93.0, 7.0, 24.0, 0.0, 9.7)]
+    dinamico = _da_piscina(ee.DINAMICO, por_cima=foto)
+    assert {(cena["de"], cena["ate"]) for cena in dinamico["cenas"]} == {(1.0, 1.0)} and dinamico["passagens"]
+    zoeira = _da_piscina(ee.ZOEIRA, por_cima=foto)
+    assert zoeira["camera"]["ate"] == 1.0 and zoeira["aproximacoes"] == []
+    # Sem ela, com a coisa dele no meio da tela ou com a que passa depressa, a câmera chega perto como sempre.
+    for coisas in ([], [(30.0, 70.0, 70.0, 80.0, 0.0, 9.7)], [(61.0, 93.0, 7.0, 24.0, 0.0, 2.0)]):
+        assert any(cena["ate"] > 1.05 for cena in _da_piscina(ee.DINAMICO, por_cima=coisas)["cenas"]), coisas
+        assert _da_piscina(ee.ZOEIRA, por_cima=coisas)["camera"]["ate"] > 1.0
 
 
 def test_as_palavras_aparecem_quando_sao_ditas_e_todas(som_do_video):
@@ -1054,10 +1108,12 @@ def test_editar_para_postar_poe_as_pecas_do_robo_por_cima_do_estilo(tmp_path, mo
         "legendas": [(0.0, 2.0, "Olha isso")], "musica": "calma"})
     monkeypatch.setattr(edicao_video, "conferir_o_alto", lambda *a, **k: ({}, 0, 0))
 
+    do_plano = {}
+
     def corpo(video, estilo, nome, textos, destino, escolhas=None, musica="", cor=None):
         chamadas["corpo"] = (estilo, nome, os.path.basename(musica))
         open(destino, "wb").write(b"corpo")
-        return "", {}
+        return "", do_plano
 
     def editar_2(video, foto, destino, comeco, meio, fim, *resto, **mais):
         chamadas["editar_2"] = (os.path.basename(video), comeco, meio, fim, resto[2], resto[6])
@@ -1071,6 +1127,10 @@ def test_editar_para_postar_poe_as_pecas_do_robo_por_cima_do_estilo(tmp_path, mo
     # Por cima do corpo, só a chamada do fim: sem a frase do começo, a vantagem, a música e a legenda de novo.
     assert chamadas["editar_2"] == ("pronto_estilo.mp4", None, None, "Toca aqui", None, [])
     assert not os.path.exists(str(tmp_path / "pronto_estilo.mp4"))
+    # A chamada que cairia em cima da legenda da fala não vai (a piscina, 27/12/2026: test_a_chamada_que_cairia_na_legenda_sai).
+    do_plano["sem_a_chamada"] = True
+    assert edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.ZOEIRA)[0] == ""
+    assert not chamadas["editar_2"][3]
     # O vídeo que não serve para o estilo vai com a edição de sempre.
     monkeypatch.setattr(ee, "corpo", lambda *a, **k: ("o vídeo não é em pé", None))
     motivo, como, _detalhe = edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", estilo=ee.ZOEIRA)

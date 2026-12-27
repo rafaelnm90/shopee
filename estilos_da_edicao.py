@@ -131,7 +131,9 @@ MENOR_LETRA = 40
 ESPACO_DA_LINHA = {ZOEIRA: 1.16, DINAMICO: 1.10}
 CONTORNO_POR_TAMANHO, ENTRE_AS_LINHAS = 0.085, 2
 LETRA_EM_TRES_LINHAS = 70
-LETRAS_DO_BLOCO, PALAVRAS_DO_BLOCO = {ZOEIRA: 24, DINAMICO: 22}, 5
+LETRAS_DO_BLOCO, PALAVRAS_DO_BLOCO = {ZOEIRA: 24, DINAMICO: 24}, 6
+# A frase que se parte bem em duas linhas pode ter um pouco mais: "ESSA PISCINA / DE 5.200 LITROS" não separa o número do que ele conta.
+A_MAIS_EM_DUAS_LINHAS, LETRAS_DA_LINHA = 4, 15
 LETRAS_IDEAIS = 15
 # Além das de ligação, as palavras que ficam penduradas no fim de um bloco: pedem a seguinte.
 PEDEM_A_SEGUINTE = {"é", "são", "foi", "era", "tá", "tem", "ele", "ela", "eles", "elas", "eu", "você", "a", "esse", "essa",
@@ -147,6 +149,9 @@ ADIANTA = 0.05                      # a palavra aparece um tiquinho antes de ser
 # custo). O texto nunca fica além do começo do seguinte: um de cada vez na tela. Pedido do Rafael (23/12/2026, 22h11):
 # DECISOES.md, Shopee Vídeo.
 MINIMO_DO_BLOCO, RAPIDO_DEMAIS = 0.45, 2.5
+# A última palavra que mal aparece antes de o bloco sair ("COM 3 METROS", com o METROS na tela por 0,25 s, no vídeo da piscina que o
+# Rafael mandou, 27/12/2026, 19h19): o bloco acaba noutra palavra ou leva a seguinte junto.
+A_ULTIMA_PALAVRA_FICA, MAL_APARECE = 0.42, 0.35
 O_CURTO_FICA = 4.5                  # s: o texto curto do vídeo sem fala sai, mesmo sem outro depois dele
 
 # O ritmo de cada estilo.
@@ -1290,9 +1295,11 @@ def _custo_do_bloco(palavras, ultimo_da_fala, letras):
     """
     textos = [_limpa(p["texto"]) for p in palavras]
     tamanho = len(" ".join(textos))
-    if len(palavras) > PALAVRAS_DO_BLOCO or (tamanho > letras and len(palavras) > 1):
+    em_duas = min((max(len(" ".join(textos[:k])), len(" ".join(textos[k:]))) for k in range(1, len(textos))), default=0)
+    cabe = tamanho <= letras or tamanho <= letras + A_MAIS_EM_DUAS_LINHAS and em_duas <= LETRAS_DA_LINHA
+    if len(palavras) > PALAVRAS_DO_BLOCO or (not cabe and len(palavras) > 1):
         return None
-    custo = 1.0 + ((tamanho - LETRAS_IDEAIS) / LETRAS_IDEAIS) ** 2
+    custo = 1.0 + ((tamanho - LETRAS_IDEAIS) / LETRAS_IDEAIS) ** 2 + (0.7 if tamanho > letras else 0.0)
     for antes, depois in zip(palavras, palavras[1:]):       # nada de pausa ou fim de frase no meio do bloco
         if depois["t"] - antes["fim"] > PAUSA_QUE_SEPARA:
             return None
@@ -1302,14 +1309,17 @@ def _custo_do_bloco(palavras, ultimo_da_fala, letras):
     if ultimo_da_fala:
         return custo
     fim = palavras[-1]
-    if fim["fim"] + fim["pausa"] - palavras[0]["t"] < MINIMO_DO_BLOCO:
+    seguinte = fim["fim"] + fim["pausa"]
+    if seguinte - palavras[0]["t"] < MINIMO_DO_BLOCO:
         custo += RAPIDO_DEMAIS
+    if seguinte - fim["t"] < A_ULTIMA_PALAVRA_FICA:
+        custo += MAL_APARECE
     if _fim_de_frase(fim["texto"]) or fim["pausa"] > PAUSA_QUE_SEPARA:
         return custo - 1.0
     if fim["texto"][-1:] in ",;:":
         return custo - 0.7
     simples = textos[-1].lower()
-    if _de_ligacao(simples) or simples in PEDEM_A_SEGUINTE or simples.isdigit():
+    if _de_ligacao(simples) or simples in PEDEM_A_SEGUINTE or re.fullmatch(r"\d[\d.,]*", simples):
         custo += 1.3
     return custo - (0.3 if fim["pausa"] > 0.2 else 0.0)
 
@@ -1531,6 +1541,16 @@ def _do_criador(por_cima):
 
 
 FOLGA_DO_CRIADOR = 12                   # px entre o nosso texto e o do criador
+# A foto ou o texto que o criador deixa parado num canto: a câmera que chega perto cortava a beirada dele e o fazia passear pela tela (a
+# piscina, 27/12/2026). Com uma coisa dessas, por mais de FICA_PARADA do vídeo e a menos de PERTO_DA_BEIRADA % dela, a câmera não chega
+# perto. DECISOES.md, Shopee Vídeo.
+FICA_PARADA, PERTO_DA_BEIRADA = 0.5, 12.0
+
+
+def com_coisa_na_beirada(por_cima, duracao):
+    """O criador deixou uma coisa parada perto da beirada do vídeo, que a câmera chegando perto cortaria?"""
+    return any(len(c) >= 6 and min(c[5], duracao) - max(c[4], 0.0) >= FICA_PARADA * duracao
+               and (min(c[0], c[2]) < PERTO_DA_BEIRADA or max(c[1], c[3]) > 100 - PERTO_DA_BEIRADA) for c in por_cima or ())
 
 
 def _la_em_cima(marcas):
@@ -1850,6 +1870,8 @@ def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
         x, y = _produto_em(marcas, (inicio + fim) / 2)
         de, ate = ((1.0, 1.08) if k % 3 == 0 else (1.16, 1.24) if k % 3 == 1 else (1.12, 1.03)) if not marcas.get("da_foto") \
             else ((1.0, PERTO_NO_COMERCIAL) if k % 2 == 0 else (PERTO_NO_COMERCIAL, 1.0))
+        if marcas.get("camera_parada"):
+            de = ate = 1.0
         y = _sem_cortar_o_rosto(y, max(de, ate), inicio, fim, marcas)
         cenas.append({"t": inicio, "fim": fim, "de": de, "ate": ate, "x": x, "y": y})
         if k:
@@ -2066,12 +2088,19 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
         letra["coluna"] = direita - esquerda
         marcas = dict(marcas, meio_ao_lado=round((esquerda + direita) / 2))
     suspense = None
-    if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
+    if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense") \
+            and not com_coisa_na_beirada(textos.get("por_cima"), duracao):
         suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao, chamada)
-    marcas = dict(marcas, do_criador=_do_criador(textos.get("por_cima")), com_o_rotulo=bool(textos.get("com_o_rotulo")))
+    marcas = dict(marcas, do_criador=_do_criador(textos.get("por_cima")), com_o_rotulo=bool(textos.get("com_o_rotulo")),
+                  camera_parada=com_coisa_na_beirada(textos.get("por_cima"), duracao))
     na_tela, lugares = textos_no_lugar(blocos, estilo, letra, marcas, duracao)
     if not na_tela:
         return None
+    # A chamada vermelha desce junto com a miniatura e, no vídeo em que alguém fala, caía em cima da legenda: ninguém lia nenhuma das
+    # duas (o vídeo da piscina que o Rafael mandou, 27/12/2026, 19h19). Fica a legenda, que é o que a pessoa está dizendo.
+    sem_a_chamada = fala_do_produto and com_legenda and a_chamada_tapa(na_tela, textos, letra, duracao)
+    if sem_a_chamada:
+        textos = dict(textos, chamada="")
     if suspense is not None:
         for texto, (inicio, _fim, _pe, _bloco) in zip(na_tela, lugares):
             if inicio < suspense < texto["fim"]:
@@ -2081,7 +2110,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     emojis = emojis_no_lugar(lugares, marcas, duracao)
     arremate = _hora_do_arremate(marcas, palavras, blocos)
     plano = {"video": os.path.abspath(video), "recorte": videos.recorte_da_tela(video), "duracao": round(duracao, 3),
-             "estilo": estilo, "letra": letra, "textos": na_tela, "emojis": emojis, **({"chamada": list(chamada)} if chamada else {})}
+             "estilo": estilo, "letra": letra, "textos": na_tela, "emojis": emojis, **({"chamada": list(chamada)} if chamada else {}),
+             **({"sem_a_chamada": True} if sem_a_chamada else {})}
     if estilo == ZOEIRA:
         efeitos = _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense, fala_do_produto)
         da_chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
@@ -2111,6 +2141,25 @@ def tempo_da_chamada(textos, duracao):
     horarios = edicao_video.horarios_dos_textos([None, None, "chamada"], duracao) if (textos or {}).get("chamada") else ()
     return next(((round(de - edicao_video.ENTRE_OS_TEXTOS, 2), round(ate + edicao_video.ENTRE_OS_TEXTOS, 2))
                  for _texto, de, ate in horarios), None)
+
+
+def a_chamada_tapa(na_tela, textos, letra, duracao):
+    """
+    A chamada vermelha do robô (tempo_da_chamada, no lugar dela, que desce com a miniatura: textos["desce"]) cairia em cima de algum
+    dos textos do plano?
+    """
+    import edicao_video
+    quando = tempo_da_chamada(textos, duracao)
+    if not quando:
+        return False
+    _esquerda, topo, _direita, pe = edicao_video.caixa_do_alto(desce=textos.get("desce") or 0)
+    for texto in na_tela:
+        entrada = min(palavra["t"] for linha in texto["linhas"] for palavra in linha["palavras"])
+        alturas = [linha["y"] + valor for linha in texto["linhas"]
+                   for valor in _tinta(" ".join(palavra["texto"] for palavra in linha["palavras"]), letra, linha["tam"])]
+        if entrada < quando[1] and texto["fim"] > quando[0] and min(alturas) < pe and max(alturas) > topo:
+            return True
+    return False
 
 
 def _fora_da_chamada(curtos, chamada):
@@ -2156,8 +2205,9 @@ def _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense
     """A câmera e os sons da Zoeira no plano. Devolve os efeitos sonoros [{"som", "t"}]."""
     x, y = _produto_em(marcas, duracao / 2)
     y = _sem_cortar_o_rosto(y, CAMERA_ATE, 0, duracao, marcas)
-    plano.update(entrada="pulo", camera={"ate": CAMERA_ATE, "x": x, "y": y},
-                 aproximacoes=_chegadas(blocos, marcas, duracao), degraus=[], tremores=[])
+    parada = marcas.get("camera_parada")
+    plano.update(entrada="pulo", camera={"ate": 1.0 if parada else CAMERA_ATE, "x": x, "y": y},
+                 aproximacoes=[] if parada else _chegadas(blocos, marcas, duracao), degraus=[], tremores=[])
     efeitos, ultimo_pop = [], -9.0 if com_voz else 0.0      # sem voz, o arranhão de disco abre o vídeo
     for inicio, _fim, _pe, _bloco in lugares:
         if inicio - ultimo_pop >= 1.6:

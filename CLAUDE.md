@@ -261,6 +261,7 @@ python3 -m pytest tests -q --ordem aleatoria --relogio 23:59:30   # como o CI
   - mensagem, post, imagem, painel e PDF: do jeito que aparecem na tela dele;
   - o que não está bom é refeito antes de ir, e o defeito que se repete vira conferência automática ou teste.
 - Análise de cada vídeo feito ou editado (pedido do Rafael, 25/12, 4h52: "são análises de aprendizado e melhoria"; DECISOES.md, Trabalho com o Claude): os do Claude, os que o servidor edita sozinho, os comerciais, os do Flow e os rascunhos do robô:
+  - os da Fábrica (o grupo dos amigos) são a escola do robô (pedido de 27/12, 19h35): cada um é visto inteiro na retomada seguinte, o erro vira conserto no robô com o teste que o pega, e ele recebe o que estava errado e como ficou; nos do Claude, vale o mesmo, "principalmente para vc" (19h36);
   - pronto (o do Claude) ou na retomada seguinte (os outros, que o `olhar` traz inteiros), ver do começo ao fim e escrever a ficha: o que ficou bom, o que ficou errado e o que muda no próximo. As fichas têm o nome dos produtos e ficam só nas notas do servidor (`analises`, pelo `cursos_robo.yml` com `notas`);
   - o erro que se repete vira conserto no robô ou no molde, com o antes e o depois (P449 1), e a lição que serve para todos vai ao `licoes_edicao.md`;
   - no checkup da noite, uma linha com a análise dos vídeos do dia; toda segunda, as fichas ao lado das visualizações e das vendas.
