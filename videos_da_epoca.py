@@ -45,9 +45,9 @@ LINKS_POR_DIA, POR_DIA, GUARDADOS = 40, 3, 6
 MARCA = {"id": "epoca"}
 # O comercial com a foto do anúncio: a data a menos dias do que isso não dá mais tempo de vender; acima desse preço, 6 de cada 10 pedidos
 # dos vídeos caem (P473 1). De cada palavra, quantas ofertas a API dá e quantos nomes a IA lê; e quantas fotos são olhadas, por palavra e
-# ao todo, numa noite.
+# ao todo, numa noite: em 27/12/2026, só duas das oito primeiras tinham o fundo liso, e as outras caem no recorte sem gastar a IA.
 DIAS_PARA_VENDER, PRECO_DO_COMERCIAL = 10, 200
-OFERTAS_DA_PALAVRA, NOMES_DA_PALAVRA, FOTOS_DA_PALAVRA, FOTOS_DA_NOITE = 50, 12, 4, 8
+OFERTAS_DA_PALAVRA, NOMES_DA_PALAVRA, FOTOS_DA_PALAVRA, FOTOS_DA_NOITE = 50, 20, 10, 40
 # O personagem no nome do anúncio: a IA recusaria a foto, e cada foto olhada gasta um pedido dela.
 COM_PERSONAGEM = re.compile(
     r"disney|marvel|minnie|mickey|homem[ -]aranha|spider|spidey|stitch|frozen|barbie|hot ?wheels|patrulha canina|paw patrol|\bskye\b|gabby|"

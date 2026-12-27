@@ -305,6 +305,8 @@ def test_o_comercial_da_data_vai_ao_anuncio_bom_que_cabe_no_bolso_e_sem_personag
 
 def test_a_palavra_que_mais_vale_vem_antes_e_perde_a_vez_a_cada_comercial_que_ganha(base, monkeypatch):
     palavras = epocas.na_shopee("Volta às Aulas")
+    monkeypatch.setattr(da_epoca, "FOTOS_DA_PALAVRA", 4)
+    monkeypatch.setattr(da_epoca, "FOTOS_DA_NOITE", 8)
     precos = {"mochila escolar": 100, "lancheira térmica": 80, "caderno inteligente": 30}
     pedidas = _buscas(monkeypatch, {palavra: [_oferta(f"{palavras.index(palavra)}{n}", str(preco - n)) for n in range(10)]
                                     for palavra, preco in precos.items()})
