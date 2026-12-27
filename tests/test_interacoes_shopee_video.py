@@ -2083,9 +2083,9 @@ def test_a_reclamacao_de_produto_falso_chega_em_alerta_e_o_produto_nao_volta(avi
     assert robo.produtos_que_nao_voltam(depois) == set()
     assert robo.responder_comentarios(CelularDaReclamacao(), depois) == "respostas: 1 respondido"
     assert avisos == ["🚨 Uma pessoa comentou que o produto do seu vídeo de Vestido Infantil Gatinho Estampado é falsificado:\n\n"
-                      f"Maria Souza: {FALSIFICADO}\nResposta: Tem sim! Corre que esse vestido é sucesso\n\nOlhe o vídeo pelo link. Se o "
-                      "produto imita uma marca, o melhor é apagar o vídeo no app: a Shopee dá pontos de punição por produto falsificado. "
-                      "O robô já não escolhe mais este produto.\n\n🔗 https://s.shopee.com.br/meuVideo"]
+                      f"Maria Souza: {FALSIFICADO}\nResposta: Tem sim! Corre que esse vestido é sucesso\n\nO vídeo fica no ar, como "
+                      "está. Se quiser apagar, abra pelo link: a Shopee pode dar pontos de punição por produto falsificado. Vídeo novo dele "
+                      "o robô já não faz.\n\n🔗 https://s.shopee.com.br/meuVideo"]
     # Nem meses depois, nem quando ele vende pelos vídeos.
     pedidos = {"p1": {"data": "2026-12-01", "status": "COMPLETED", "itens": [{"id": "555", "qtd": 9, "tipo": robo.vendas.ORIGEM_DO_VIDEO}]}}
     robo.db.salvar_config("banco_pedidos", pedidos)
@@ -2097,8 +2097,34 @@ def test_a_reclamacao_de_produto_falso_chega_em_alerta_e_o_produto_nao_volta(avi
 def test_a_reclamacao_num_video_postado_a_mao_alerta_sem_dizer_que_o_robo_evita_o_produto(avisos, ia):
     robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
     assert robo.responder_comentarios(CelularDaReclamacao(), momento("2026-10-24 10:00")) == "respostas: 1 respondido"
-    assert avisos[0].startswith("🚨 Uma pessoa") and "O robô já não escolhe" not in avisos[0]
+    assert avisos[0].startswith("🚨 Uma pessoa") and "o robô já não faz" not in avisos[0]
     assert robo.ditos_falsos() == set()
+
+
+def test_o_produto_que_ja_estava_fora_nao_alerta_de_novo(avisos, ia):
+    # P474: o Rafael já soube e já decidiu; a reclamação seguinte chega como qualquer comentário respondido.
+    robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
+    ident = robo.criar("video:1", None)
+    robo.atualizar(ident, estado="postado", postado_em="2026-10-20 10:00:00", titulo="Vestido lindo ✨", itens_do_video=["555"])
+    robo.replicas.tirar(["555"])
+    assert robo.responder_comentarios(CelularDaReclamacao(), momento("2026-10-24 10:00")) == "respostas: 1 respondido"
+    assert avisos[0].startswith("💬 Robô da Shopee Vídeo: respondi") and "🚨" not in avisos[0] and FALSIFICADO in avisos[0]
+
+
+@pytest.mark.parametrize("hora, resultado", [("16/10/2026 12:43", "respostas: 1 reclamação antiga, sem resposta"),
+                                              ("18/10/2026 12:43", "respostas: 1 respondido"), ("", "respostas: 1 respondido")])
+def test_a_reclamacao_que_passou_do_prazo_da_devolucao_fica_sem_resposta(monkeypatch, avisos, hora, resultado):
+    # Na volta de uma pausa longa: dizer que dá para devolver, semanas depois, não ajuda quem comprou.
+    texto, topo = f'Maria Souza comentou no seu vídeo: "{FALSIFICADO}"', "Ana curtiu seu vídeo."
+    robo.gravar_estado(respostas_topo=it.marca(topo))
+    monkeypatch.setattr(robo, "_ler_notificacoes", lambda *a, **k: [
+        {"texto": texto, "hora": hora, "chave": it.marca(texto)}, {"texto": topo, "hora": "", "chave": it.marca(topo)}])
+    monkeypatch.setattr(robo, "_responder_um", lambda d, t, agora, *a: it.guardar(it.marca(t), "comentario", "respondido", agora) or "respondido")
+    monkeypatch.setattr(robo, "pausa", lambda *a: None)
+    agora = momento("2026-10-24 10:00")
+    assert robo.responder_comentarios(None, agora) == resultado and avisos == []
+    # Um fim é um fim: a leitura seguinte não volta a ela.
+    assert it.terminado(it.marca(texto)) and robo.ler_estado()["respostas_topo"] == it.marca(texto)
 
 
 def test_a_reclamacao_que_o_robo_nao_responde_tambem_chega_ao_rafael(avisos, monkeypatch):

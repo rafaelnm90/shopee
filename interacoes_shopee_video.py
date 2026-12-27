@@ -72,7 +72,8 @@ TIPO_DO_REMOVIDO = "post_removido"
 # (pode ter saído; não é repetido).
 COMENTADOS_NO_PROPRIO = ("comentado", "não confirmado")
 # Os estados de um comentário em que ele não volta mais.
-FINAIS = frozenset({"respondido", "já respondido", "pulado", "desistiu", "anterior", "lugar errado"})
+RECLAMACAO_ANTIGA = "reclamação antiga, sem resposta"      # a que passou do prazo da devolução (robo_shopee_video)
+FINAIS = frozenset({"respondido", "já respondido", "pulado", "desistiu", "anterior", "lugar errado", RECLAMACAO_ANTIGA})
 # Nem todo vídeo curtido no feed ganha comentário: sem nada específico para dizer sobre ele,
 # a IA responde CURTIR, e o robô só curte. Escolha do Rafael (P151 1): DECISOES.md, Shopee Vídeo.
 CURTIR = "CURTIR"

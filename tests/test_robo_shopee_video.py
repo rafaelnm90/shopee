@@ -2757,13 +2757,13 @@ def test_o_produto_que_parece_replica_nao_vira_rascunho_nem_e_procurado_em_outra
     assert "costuma ser réplica" in avisos[-1]
 
 
-def test_as_vendas_de_um_dito_falso_nao_o_deixam_entre_os_que_mais_venderam():
+def test_o_dito_falso_so_nao_vai_em_video_novo_e_o_que_esta_no_ar_fica_como_esta():
+    # P474 (26/12/2026): "vamos deixar como está, não é pra fazer nada". As vendas dele seguem contando para os fixados.
     _vendas_pelos_videos({"555": 9, "777": 2}, "2026-11-24")
     agora = momento("2026-11-25 09:00")
-    assert robo._vendidos_por_item(agora) == {"555": 9, "777": 2}
     robo.replicas.tirar(["555"])
-    assert robo._vendidos_por_item(agora) == {"777": 2}
-    assert [p["campeao"] for p in robo.marcar_os_campeoes([{"item": "555"}, {"item": "777"}], agora)] == [False, True]
+    assert robo._vendidos_por_item(agora) == {"555": 9, "777": 2}
+    assert robo.campeoes_de_volta(agora, {"555", "777"}) == {"777"} and robo.produtos_que_nao_voltam(agora) == {"555"}
 
 
 async def _busca_negada(termo, limite=10, sort_type=2, negada_levanta=False):

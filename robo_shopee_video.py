@@ -1395,7 +1395,8 @@ def campeoes_de_volta(agora=None, presos=None):
     Os números (itemId) dos campeões que voltam hoje, antes dos 7 dias (P323 1): entre os que ainda não voltam (presos,
     os produtos_ja_postados, quando o chamador já os tem), os que venderam VENDAS_DO_CAMPEAO unidade ou mais pelos
     vídeos do Rafael (_vendidos_por_item), sem rascunho esperando a aprovação nem aprovado, sem vídeo hoje e com menos
-    de VIDEOS_DO_CAMPEAO vídeos nos últimos dias. Sem as vendas lidas, nenhum: fica a regra dos 7 dias.
+    de VIDEOS_DO_CAMPEAO vídeos nos últimos dias. Um dos ditos_falsos, nunca. Sem as vendas lidas, nenhum: fica a regra
+    dos 7 dias.
     """
     presos = produtos_ja_postados(agora) if presos is None else presos
     if not presos:
@@ -1405,7 +1406,7 @@ def campeoes_de_volta(agora=None, presos=None):
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] As vendas do produto campeão não foram lidas: {type(e).__name__}")
         return set()
-    campeoes = {item for item in presos if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO}
+    campeoes = {item for item in presos - ditos_falsos() if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO}
     if not campeoes:
         return set()
     hoje = agora_br(agora).strftime("%Y-%m-%d")
@@ -13332,6 +13333,9 @@ def responder_comentarios(d, agora=None):
         if i >= RESPOSTAS_POR_RODADA or time.monotonic() >= acaba:
             sobrou = True
             break
+        if _reclamacao_antiga(texto, quando[texto], agora):
+            contagem[interacoes.RECLAMACAO_ANTIGA] = contagem.get(interacoes.RECLAMACAO_ANTIGA, 0) + 1
+            continue
         resultado = _responder_um(d, texto, agora, ROLADAS_NA_VOLTA if desde else ROLADAS_NAS_RESPOSTAS,
                                   _momento(quando[texto]) if quando[texto] else "")
         contagem[resultado] = contagem.get(resultado, 0) + 1
@@ -13343,6 +13347,22 @@ def responder_comentarios(d, agora=None):
         return "respostas: nenhum comentário novo"
     return "respostas: " + ", ".join(f"{n} {r}" for r, n in sorted(contagem.items())) + (
         "; o resto fica para a próxima rodada" if sobrou else "")
+
+
+# Quem diz que o produto é falsificado tem uns 7 dias para pedir a devolução pelo app (Central de Ajuda, artigo 76204): depois deles, a
+# resposta já não ajuda. O comentário velho assim só aparece na volta de uma pausa longa, que o Claude lê antes e conta ao Rafael.
+PRAZO_DA_RECLAMACAO = timedelta(days=7)
+
+
+def _reclamacao_antiga(texto, quando, agora=None):
+    """O comentário diz que o produto é falsificado e passou do PRAZO_DA_RECLAMACAO? Fica marcado como terminado, sem abrir o vídeo."""
+    _nome, comentario = interacoes.comentario_da_notificacao(texto)
+    if not quando or not interacoes.diz_que_e_falso(comentario) or agora_br(agora) - quando < PRAZO_DA_RECLAMACAO:
+        return False
+    interacoes.guardar(interacoes.marca(texto), "comentario", interacoes.RECLAMACAO_ANTIGA, agora)
+    registro_processos.registrar(REGISTRO, "responder comentário", interacoes.RECLAMACAO_ANTIGA, "", ok=None,
+                                 origem=interacoes.marca(texto))
+    return True
 
 
 def _abrir_notificacao(d, texto, roladas=ROLADAS_NAS_RESPOSTAS, quando="", agora=None):
@@ -13628,12 +13648,11 @@ def _encher_o_lugar_vazio(d, agora, curtidos):
 def _vendidos_por_item(agora=None):
     """
     {itemId: unidades} que os vídeos do Rafael venderam pela Shopee Vídeo nos últimos DIAS_DAS_VENDAS_DOS_FIXADOS dias,
-    contando hoje, pelo relatório de afiliado que o bot_mestre guarda de hora em hora (P317 1). As vendas de um dos
-    ditos_falsos não contam: elas não o trazem de volta nem o deixam entre os fixados.
+    contando hoje, pelo relatório de afiliado que o bot_mestre guarda de hora em hora (P317 1). As de um dos ditos_falsos
+    contam como as outras: o vídeo dele que está no ar, também entre os fixados, fica como está (P474).
     """
-    desde, falsos = (agora_br(agora) - timedelta(days=DIAS_DAS_VENDAS_DOS_FIXADOS - 1)).strftime("%Y-%m-%d"), ditos_falsos()
-    vendidos = vendas.vendidos_pelos_videos(db.ler_config("banco_pedidos", {}) or {}, desde)
-    return {item: unidades for item, unidades in vendidos.items() if str(item) not in falsos}
+    desde = (agora_br(agora) - timedelta(days=DIAS_DAS_VENDAS_DOS_FIXADOS - 1)).strftime("%Y-%m-%d")
+    return vendas.vendidos_pelos_videos(db.ler_config("banco_pedidos", {}) or {}, desde)
 
 
 def _itens_que_o_post_vende(rascunho):
@@ -15122,16 +15141,23 @@ def _o_video_da_legenda(legenda):
 
 def _anotar_o_dito_falso(legenda, agora=None):
     """
-    O produto do vídeo que um comprador disse que é falsificado não volta (ditos_falsos). Devolve se o banco sabe qual é: o do vídeo
-    postado à mão, sem o assistente, só o Rafael conhece. Nada aqui segura a resposta.
+    O produto do vídeo que um comprador disse que é falsificado não vai em vídeo novo (ditos_falsos). Devolve NAO_VOLTA_MAIS, JA_SABIDO
+    (o que já estava fora: o Rafael já foi avisado) ou POSTADO_A_MAO, o que o banco não sabe qual é: o do vídeo postado à mão, sem o
+    assistente, só ele conhece. Nada aqui segura a resposta.
     """
     try:
         post, mandado = _o_video_da_legenda(legenda)
-        itens = [str(item) for item in (_itens_do_post(post) if post else [mandado.get("item")]) if item]
-        return bool(replicas.tirar(itens, agora_br(agora)))
+        itens = {str(item) for item in (_itens_do_post(post) if post else [mandado.get("item")]) if item}
+        novos = itens - set(replicas.fora())
+        replicas.tirar(sorted(novos), agora_br(agora))
+        return NAO_VOLTA_MAIS if novos else JA_SABIDO if itens else POSTADO_A_MAO
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] O produto dito falso não foi anotado: {type(e).__name__}")
-        return False
+        return POSTADO_A_MAO
+
+
+# O que o banco sabe do produto que um comprador disse que é falsificado (o detalhe do registro).
+NAO_VOLTA_MAIS, JA_SABIDO, POSTADO_A_MAO = "não volta mais", "já estava fora", "postado à mão"
 
 
 def _alerta_de_falso(nome, comentario):
@@ -15141,18 +15167,18 @@ def _alerta_de_falso(nome, comentario):
 
 def _aviso_da_resposta(nome, comentario, produto, resposta, legenda, agora=None):
     """
-    O aviso, no privado, do comentário respondido. No de quem diz que o produto é falsificado, o alerta vai na frente, com o que fazer: a
-    Shopee pune o vídeo do produto falso.
+    O aviso, no privado, do comentário respondido. No de quem diz que o produto é falsificado, o alerta vai na frente: a Shopee pune o
+    vídeo do produto falso, e o robô não mexe no que está no ar (P474). O alerta vem uma vez por produto.
     """
     conversa = f"{nome}: {comentario}\nResposta: {resposta}"
-    if not interacoes.diz_que_e_falso(comentario):
+    falso = _anotar_o_dito_falso(legenda, agora) if interacoes.diz_que_e_falso(comentario) else ""
+    if falso:
+        registro_processos.registrar(REGISTRO, "responder comentário", "produto dito falsificado", falso, ok=None)
+    if falso in ("", JA_SABIDO):
         return f"💬 Robô da Shopee Vídeo: respondi um comentário no seu vídeo de {produto or 'um produto'}:\n\n{conversa}"
-    conhecido = _anotar_o_dito_falso(legenda, agora)
-    registro_processos.registrar(REGISTRO, "responder comentário", "produto dito falsificado",
-                                 "não volta mais" if conhecido else "postado à mão", ok=None)
     return (f"🚨 Uma pessoa comentou que o produto do seu vídeo de {produto or 'um produto'} é falsificado:\n\n{conversa}\n\n"
-            "Olhe o vídeo pelo link. Se o produto imita uma marca, o melhor é apagar o vídeo no app: a Shopee dá pontos de punição por "
-            "produto falsificado." + (" O robô já não escolhe mais este produto." if conhecido else ""))
+            "O vídeo fica no ar, como está. Se quiser apagar, abra pelo link: a Shopee pode dar pontos de punição por produto falsificado."
+            + (" Vídeo novo dele o robô já não faz." if falso == NAO_VOLTA_MAIS else ""))
 
 
 def _com_o_nome_do_anuncio(produto, legenda):
