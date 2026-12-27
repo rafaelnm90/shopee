@@ -540,7 +540,7 @@ SEM_META = {
     ("shopee_video", "anexar o produto"), ("shopee_video", "sinais do app no anexar"),
     ("shopee_video", "nome do produto no vídeo"), ("shopee_video", "cupom do produto"),
     ("shopee_video", "cupom do vídeo: "), ("shopee_video", "mais vendidos: "), ("shopee_video", "campanhas: "),
-    ("shopee_video", "ofertas exclusivas: "), ("shopee_video", "cliques do site: "),
+    ("shopee_video", "ofertas exclusivas: "), ("shopee_video", "cliques do site: "), ("shopee_video", "perfil: "),
     ("shopee_video", "vitrine do afiliado"), ("shopee_video", "vídeos em destaque"), ("shopee_video", "total de vídeos do Perfil"),
     ("shopee_video", "assistente: envio"), ("shopee_video", "assistente: links a mais"),
     ("shopee_video", "assistente: escolha do vídeo"), ("shopee_video", "assistente: horários do dia"),

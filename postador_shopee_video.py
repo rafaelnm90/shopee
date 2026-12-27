@@ -3367,7 +3367,7 @@ def separar_passos(texto):
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
                   "midia", "curso", "mais-vendidos", "campanhas", "exclusivas", "saude", "ajudante", "vitrine", "destaque",
                   "grade", "fixar", "fixados", "perfil", "afiliado", "cliques", "treino", "avisos",
-                  "respostas"}
+                  "respostas", "perfil-novo"}
     passos = []
     for pedaco in (texto or "").split(";"):
         pedaco = pedaco.strip()
@@ -3505,6 +3505,26 @@ def exclusivas_no_explorar(d):
     except robo.Parada as e:
         return False, str(e)
     return bool(lidas), f"{lidas} loja(s) lida(s)"
+
+
+def perfil_novo_no_explorar(d, argumento=""):
+    """
+    O passo perfil-novo do explorar: a foto, o nome e a bio do Perfil do Rafael trocados pelo pedido cifrado que está no banco
+    (perfil_da_shopee.trocar), um de cada vez e conferidos na página; perfil-novo:foto,nome troca só esses. O pedido vem dele (P467 1 e a
+    mensagem de 26/12/2026, às 22h52). No log, só os itens e os motivos fixos do código.
+    """
+    import perfil_da_shopee            # os dois importam este módulo: só aqui, na hora do passo
+    import robo_shopee_video as robo
+    quais = [item.strip() for item in argumento.split(",") if item.strip()] or list(perfil_da_shopee.ITENS)
+    if not set(quais) <= set(perfil_da_shopee.ITENS):
+        return False, "perfil-novo troca só " + ", ".join(perfil_da_shopee.ITENS)
+    try:
+        feitos = perfil_da_shopee.trocar(d, quais)
+    except robo.Verificacao:
+        return False, "a Verificação da Shopee na tela"
+    except robo.Parada as e:
+        return False, str(e)
+    return True, "; ".join(f"{item}: {como}" for item, como in feitos.items())
 
 
 def saude_no_explorar(d):
@@ -3823,6 +3843,8 @@ def fazer_passo(d, nome, argumento):
         return campanhas_no_explorar(d)
     if nome == "exclusivas":
         return exclusivas_no_explorar(d)
+    if nome == "perfil-novo":
+        return perfil_novo_no_explorar(d, argumento)
     if nome == "saude":
         return saude_no_explorar(d)
     if nome == "treino":
