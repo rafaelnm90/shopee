@@ -6300,6 +6300,55 @@ def _postado_pelo_robo():
     return ident
 
 
+def test_a_leitura_que_muda_o_degrau_dos_pontos_refaz_o_plano_de_hoje_e_avisa(avisos, ia_da_apelacao):
+    # O plano do dia nasce à meia-noite com os pontos de antes: a leitura da Saúde que muda o degrau da escada (P145) o refaz
+    # na hora, e o Rafael sabe quantos vídeos por dia ficam.
+    _postado_pelo_robo()
+    robo.db.atualizar_config(robo.CHAVE_CONFIG, lambda dados: dados.update(robo_pausado=False, robo_limite_min=8, robo_limite_max=12,
+                                                                      robo_inicio=0, robo_fim=24))
+    robo.gravar_estado(saude_lida_em="2026-10-23 08:00:00", saude_pontos=3)
+    plano = [f"{hora:02d}:30" for hora in range(6, 16)]
+    robo.db.salvar_config(robo.CHAVE_DIA, {"data": "2026-10-24", "horarios": plano, "feitos": 4,
+                                           "feito_com": {"faixa": [8, 12], "pontos": 3}})
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 10:00"))
+    refeito = robo.db.ler_config(robo.CHAVE_DIA, {})
+    assert robo.ler_estado()["saude_pontos"] == 6 and refeito["feito_com"] == {"faixa": [8, 12], "pontos": 6}
+    assert 2 <= len(refeito["horarios"]) <= 3
+    da_faixa = [a for a in avisos if "pontos de punição" in a]
+    assert da_faixa == ["⚠️ Shopee Vídeo: os pontos de punição subiram de 3 para 6. Os vídeos por dia descem para 2 a 3, até os pontos "
+                        "baixarem (recurso aceito) ou zerarem em 01/01. A conta volta a postar em 26/10 às 19:04."]
+    # A leitura seguinte, com os mesmos pontos: nem o plano nem o aviso de novo.
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 11:00"))
+    assert robo.db.ler_config(robo.CHAVE_DIA, {})["horarios"] == refeito["horarios"]
+    assert len([a for a in avisos if "pontos de punição" in a]) == 1
+
+
+def test_os_pontos_que_zeram_depois_da_virada_devolvem_a_faixa_inteira_no_mesmo_dia(avisos):
+    # 1º/01, 8h: a Shopee ainda mostra os 9 pontos; em 02/01, de madrugada, 0. O plano da meia-noite, com o teto de 2, volta à faixa
+    # inteira na hora da leitura, e não só em 03/01.
+    robo.db.atualizar_config(robo.CHAVE_CONFIG, lambda dados: dados.update(robo_pausado=False, robo_limite_min=8, robo_limite_max=12,
+                                                                      robo_inicio=0, robo_fim=24, robo_suspenso_ate="2027-01-02 13:20:28"))
+    robo.gravar_estado(saude_lida_em="2027-01-01 08:00:00", saude_pontos=9)
+    config = robo.ler_config()
+    assert len(robo.estado_do_dia(config, momento("2027-01-02 00:05"))["horarios"]) == 2
+    robo.gravar_estado(saude_lida_em="2027-01-02 04:20:00", saude_pontos=0)
+    robo._seguir_os_pontos(9, 0, momento("2027-01-02 04:20"))
+    plano = robo.db.ler_config(robo.CHAVE_DIA, {})
+    assert 8 <= len(plano["horarios"]) <= 12 and plano["feito_com"]["pontos"] == 0
+    assert avisos == ["🎉 Shopee Vídeo: os pontos de punição caíram de 9 para 0. Os vídeos por dia voltam para a sua faixa inteira "
+                      "(8 a 12). A conta volta a postar em 02/01 às 13:20."]
+    # Sem a leitura de antes (a 1ª de todas), não há o que comparar; no mesmo degrau, nada a dizer.
+    robo._seguir_os_pontos(None, 6, momento("2027-01-02 05:00"))
+    robo._seguir_os_pontos(1, 3, momento("2027-01-02 05:10"))
+    assert len(avisos) == 1
+    # Já de volta, com o robô pausado: a faixa é a do modo assistente, que é quem manda.
+    robo.db.atualizar_config(robo.CHAVE_CONFIG, lambda dados: dados.update(robo_pausado=True, limite_min=6, limite_max=6,
+                                                                           robo_suspenso_ate=""))
+    assert robo.aviso_dos_pontos(9, 5, robo.ler_config(), momento("2027-01-03 05:00")) == (
+        "🎉 Shopee Vídeo: os pontos de punição caíram de 9 para 5. Os vídeos por dia sobem para 3. Já vale no plano de hoje.")
+    assert "descem para nenhum" in robo.aviso_dos_pontos(3, 12, robo.ler_config(), momento("2027-01-03 05:00"))
+
+
 def test_gerar_apelacao_le_a_saude_acha_o_video_e_recorre_sozinho_so_com_o_que_e_verdade(monkeypatch, avisos,
                                                                                       ia_da_apelacao):
     # Pedido do Rafael (23/10, P5): o texto do recurso de cada punição sem recurso, só com o que é verdade. Desde

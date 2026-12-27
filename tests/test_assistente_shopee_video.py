@@ -1605,6 +1605,31 @@ def test_envios_do_dia_seguem_a_escada_dos_pontos():
     assert 4 <= asv.quantos_hoje(config, "2026-11-10") <= 6
 
 
+def test_o_plano_do_dia_segue_os_pontos_que_mudam_de_degrau_no_meio_dele():
+    # Em 02/01/2027 a conta volta: com os pontos zerando só depois da leitura de 1º/01, o plano da meia-noite sairia com o
+    # teto de 2, e a leitura da manhã só valeria no dia seguinte. O degrau novo refaz o de hoje, sem acumular o que passou.
+    import apelacoes_shopee_video as apelacoes
+    import db
+    config = {"limite_min": 8, "limite_max": 12, "inicio": 8, "fim": 22}
+
+    def as_(hora):
+        return datetime.strptime(f"2027-01-02 {hora}", "%Y-%m-%d %H:%M").replace(tzinfo=fuso_horario)
+    db.salvar_config(apelacoes.CHAVE_DA_SAUDE, {"saude_pontos": 9, "saude_lida_em": "2027-01-01 08:00:00"})
+    assert len(asv.estado_do_dia(config, as_("00:05"))["horarios"]) == 2
+    # Os mesmos pontos, ou outros no mesmo degrau: o plano fica.
+    db.salvar_config(apelacoes.CHAVE_DA_SAUDE, {"saude_pontos": 10, "saude_lida_em": "2027-01-02 04:20:00"})
+    assert len(asv.estado_do_dia(config, as_("04:25"))["horarios"]) == 2
+    db.salvar_config(apelacoes.CHAVE_DA_SAUDE, {"saude_pontos": 0, "saude_lida_em": "2027-01-02 12:00:00"})
+    estado = asv.estado_do_dia(config, as_("12:05"))
+    assert 8 <= len(estado["horarios"]) <= 12 and estado["pontos"] == 0
+    assert estado["feitos"] == sum(h <= "12:05" for h in estado["horarios"]) > 0
+    assert asv.decidir_envio({**config, "pausado": False}, as_("12:06")) is None or estado["horarios"][estado["feitos"]] == "12:06"
+    assert asv.estado_do_dia(config, as_("12:10"))["horarios"] == estado["horarios"]
+    # O plano de antes desta regra, sem os pontos guardados, segue como está até o dia mudar.
+    db.salvar_config(asv.CHAVE_DIA, {"data": "2027-01-02", "horarios": ["09:00"], "feitos": 1})
+    assert asv.estado_do_dia(config, as_("12:15"))["horarios"] == ["09:00"]
+
+
 # --- Postei ✅ (P156 1) ---
 
 class BotComBotao(Bot):

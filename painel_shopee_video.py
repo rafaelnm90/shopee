@@ -125,7 +125,7 @@ async def enviar_um(fonte, na_hora=False, horario=None):
             return f"deu erro ao preparar ({type(e).__name__})"
 
 
-def assistente_em_espera(config):
+def assistente_em_espera(config, agora=None):
     """
     Com o robô automático ativo, o assistente não manda: um cobre o outro, nunca os dois
     juntos. Com a conta de Shopee Vídeo suspensa pela Shopee, espera também. Os horários
@@ -888,9 +888,9 @@ def replanejar_hoje():
 
 def linha_do_plano(no_plano, pela_faixa, coisa):
     """
-    O plano do dia é feito à meia-noite, e a faixa e o Horário do Robô mudados o refazem na hora
-    (P157 1); com os pontos de penalidade lidos depois, o número de hoje continua o do plano, e a
-    linha diz isso ("" quando são o mesmo).
+    O plano do dia é feito à meia-noite. A faixa e o Horário do Robô mudados o refazem na hora (P157 1), e os pontos de
+    penalidade que mudam de degrau também (P145); no resto (os Vídeos por Dia do assistente), o número de hoje continua o
+    do plano, e a linha diz isso ("" quando são o mesmo).
     """
     if no_plano == pela_faixa:
         return ""

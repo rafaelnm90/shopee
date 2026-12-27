@@ -289,9 +289,12 @@ def quantos_hoje(config, dia):
     na Saúde do Vídeo, a parte dela com o teto da escada, como no robô (P145). Decisão do Rafael:
     DECISOES.md, Shopee Vídeo.
     """
-    momento = datetime.strptime(dia, "%Y-%m-%d").replace(hour=12, tzinfo=fuso_horario)
-    return apelacoes.quantos_pelos_pontos("shopee_video", dia, config["limite_min"], config["limite_max"],
-                                          apelacoes.pontos_de_agora(agora=momento))
+    return apelacoes.quantos_pelos_pontos("shopee_video", dia, config["limite_min"], config["limite_max"], pontos_do_dia(dia))
+
+
+def pontos_do_dia(dia):
+    """Os pontos de penalidade que valem para o plano do dia (os lidos antes do trimestre valem 0)."""
+    return apelacoes.pontos_de_agora(agora=datetime.strptime(dia, "%Y-%m-%d").replace(hour=12, tzinfo=fuso_horario))
 
 
 # Quem posta o vídeo do assistente é o Rafael, e, até 22/12/2026, o que chegava das 17h às 20h ele postava em 11 min, e o
@@ -348,15 +351,23 @@ def planejar(config, dia):
 
 
 def estado_do_dia(config, agora=None):
-    """O plano de hoje ({data, horarios, feitos}), refeito quando o dia muda."""
+    """
+    O plano de hoje ({data, horarios, feitos, pontos}), refeito quando o dia muda ou quando a leitura da Saúde do Vídeo muda
+    o degrau dos pontos (P145): os horários que já passaram contam como feitos. DECISOES.md, Shopee Vídeo.
+    """
     dia = hoje(agora)
-    estado = db.ler_config(CHAVE_DIA, {}) or {}
-    if estado.get("data") != dia:
-        estado = {"data": dia, "horarios": planejar(config, dia), "feitos": 0}
+    estado, pontos = db.ler_config(CHAVE_DIA, {}) or {}, pontos_do_dia(dia)
+    outro_degrau = (estado.get("data") == dia and estado.get("pontos") is not None
+                    and apelacoes.degrau_dos_pontos(estado["pontos"]) != apelacoes.degrau_dos_pontos(pontos))
+    if estado.get("data") != dia or outro_degrau:
+        estado = {"data": dia, "horarios": planejar(config, dia), "feitos": 0, "pontos": pontos}
+        if outro_degrau:
+            estado["feitos"] = vencidos(estado, agora)
         db.salvar_config(CHAVE_DIA, estado)
         costume = costume_na_janela(config["inicio"] * 60, min(config["fim"] * 60, 24 * 60 - 1), dia)
         registro_processos.registrar("shopee_video", PROCESSO_DOS_HORARIOS, "perto da hora em que ele posta" if costume
-                                     else "por igual na janela", ", ".join(estado["horarios"]), ok=None)
+                                     else "por igual na janela",
+                                     ("refeito pelos pontos: " if outro_degrau else "") + ", ".join(estado["horarios"]), ok=None)
     return estado
 
 

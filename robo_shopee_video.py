@@ -3939,7 +3939,9 @@ def ler_saude(d, agora=None):
         apagar = apelacoes.pedido_para_apagar(p)
         avisar(f"❌ Robô da Shopee Vídeo: a Shopee não aceitou o recurso da punição {p['tipo']} ({p['data_punicao']}). "
                "Os pontos dela continuam na Saúde do Vídeo." + (f"\n\n{apagar}" if apagar else ""))
+    antes = ler_estado()
     gravar_estado(saude_lida_em=_momento(agora), saude_pontos=pontos, saude_punicoes=len(vistas))
+    _seguir_os_pontos(antes.get("saude_pontos") if antes.get("saude_lida_em") else None, pontos, agora)
     _apagar_junto(d, agora)
     _sair_sem_salvar(d)
     return novas, len(vistas), pontos
@@ -3968,6 +3970,43 @@ def _guardar_a_tela_da_recusa(d, detalhe, agora=None):
     casos_robo.guardar(d, "saude", "recurso recusado", "a tela da punição depois da recusa, para o Claude ler", passo="saude", agora=agora)
     registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA_DA_RECUSA,
                                  "ainda com o Apelar aqui" if detalhe["pode_apelar"] else "sem o Apelar aqui", ok=None, agora=agora)
+
+
+def _seguir_os_pontos(antes, pontos, agora=None):
+    """
+    A leitura da Saúde mudou o degrau dos pontos (P145): o plano de hoje do robô, feito à meia-noite com os de antes, é
+    refeito na hora (o do modo assistente se refaz sozinho, assistente.estado_do_dia), e o Rafael sabe quantos vídeos por dia
+    ficam. Na volta de 02/01/2027, com os pontos zerando só depois da leitura de 1º/01, o dia sairia com o teto de 2.
+    Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+    """
+    config, plano = ler_config(), db.ler_config(CHAVE_DIA, {}) or {}
+    do_plano = (plano.get("feito_com") or {}).get("pontos") if plano.get("data") == agora_br(agora).strftime("%Y-%m-%d") else None
+    if do_plano is not None and apelacoes.degrau_dos_pontos(do_plano) != apelacoes.degrau_dos_pontos(pontos):
+        replanejar_hoje(config, agora)
+    texto = aviso_dos_pontos(antes, pontos, config, agora) if antes is not None else ""
+    if texto:
+        avisar(texto)
+
+
+def aviso_dos_pontos(antes, pontos, config, agora=None):
+    """Quantos vídeos por dia ficam quando os pontos mudam de degrau, para o privado do Rafael; "" no mesmo degrau."""
+    if apelacoes.degrau_dos_pontos(antes) == apelacoes.degrau_dos_pontos(pontos):
+        return ""
+    # A faixa de quem posta agora: a do robô ou, com ele pausado, a do modo assistente.
+    piso, topo = config["robo_limite_min"], config["robo_limite_max"]
+    if config["robo_pausado"] and config.get("limite_min") and config.get("limite_max"):
+        piso, topo = config["limite_min"], config["limite_max"]
+    de, ate, teto = apelacoes.faixa_pelos_pontos(piso, topo, pontos)
+    faixa = "nenhum" if teto == 0 else f"{de} a {ate}" if ate > de else str(de)
+    if pontos < antes:
+        texto = (f"🎉 Shopee Vídeo: os pontos de punição caíram de {antes} para {pontos}. Os vídeos por dia "
+                 + (f"voltam para a sua faixa inteira ({faixa})" if teto is None else f"sobem para {faixa}"))
+    else:
+        texto = (f"⚠️ Shopee Vídeo: os pontos de punição subiram de {antes} para {pontos}. Os vídeos por dia descem para "
+                 f"{faixa}, até os pontos baixarem (recurso aceito) ou zerarem em {apelacoes.quando_zeram(agora)}")
+    if suspensa(config, agora):
+        return f"{texto}. A conta volta a postar em {quando_acaba(suspenso_ate(config))}."
+    return f"{texto}. Já vale no plano de hoje."
 
 
 def _apagar_junto(d, agora=None):
