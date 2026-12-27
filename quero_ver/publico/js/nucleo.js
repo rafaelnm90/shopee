@@ -5,6 +5,7 @@
  */
 
 import { ErroDaFonte, hoje, idDoNome, normalizar, umaLinha } from "./base.js";
+import { emPortugues } from "./em_portugues.js";
 import { anotar, comEpisodios, comoVisto, daTemporada, emDia, episodiosDe, noLugar } from "./episodios.js";
 import { noTmdb, ondeAlugar, ondeVer, semLugar } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
@@ -84,7 +85,7 @@ export function ligarGuarda(guarda, { aoFalhar } = {}) {
   estado.guarda = guarda;
   guarda.abrir({
     aoChegar({ titulos, ajustes, confirmado }) {
-      estado.titulos = new Map(titulos.map(tituloConferido).filter(Boolean).map((t) => [t.id, t]));
+      estado.titulos = new Map(titulos.map(tituloConferido).filter(Boolean).map((t) => [t.id, emPortugues(t)]));
       estado.ajustes = {
         meus: Array.isArray(ajustes.meus) ? ajustes.meus.filter((s) => typeof s === "string") : [],
         nomes: ajustes.nomes && typeof ajustes.nomes === "object" ? ajustes.nomes : {},

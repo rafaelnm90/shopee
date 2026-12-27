@@ -3,6 +3,7 @@
 import { ondeParou } from "./ajudante.js";
 import { ErroDaFonte, avisar, diaMarcado, duracao, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
+import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia, pulados, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
@@ -505,14 +506,14 @@ export const eloDeFora = (href, classe, ...filhos) => h("a", { class: classe, hr
 
 /**
  * O Abrir do streaming `s`, com o caminho que o caminhoNoServico deu: leva a pessoa até lá e guarda que ela foi ver o título, ou o
- * `episodio` dele que não é o próximo dela, para o app perguntar na volta. Quando só dá para chegar à entrada, o nome vai copiado, para
- * ela colar na busca de lá.
+ * `episodio` dele que não é o próximo dela, para o app perguntar na volta. Quando só dá para chegar à entrada, o nome por que ele o
+ * conhece vai copiado, para ela colar na busca de lá.
  */
 export function eloParaVer(t, s, { href, como, episodio }, classe, ...filhos) {
   const elo = eloDeFora(href, classe, ...filhos);
   elo.addEventListener("click", () => {
     foiVer(t, { episodio, deGraca: ondeDeGraca(t).some((outro) => outro.s === s.s) });
-    if (como === "inicio") navigator.clipboard?.writeText(t.titulo).catch(() => {});
+    if (como === "inicio") navigator.clipboard?.writeText(nomeLaFora(t)).catch(() => {});
   });
   return elo;
 }

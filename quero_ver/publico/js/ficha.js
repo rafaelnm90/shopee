@@ -6,7 +6,8 @@
 import { ondeParou } from "./ajudante.js";
 import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi, semPartir } from "./base.js";
 import { IMAGENS, caixinha, larguraDoTexto } from "./capa.js";
-import { coletanea } from "./coletanea.js";
+import { coletanea, soOsFatos } from "./coletanea.js";
+import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
@@ -36,8 +37,6 @@ export function criarFicha(raiz, { aoFechar }) {
   const frescas = new Map();
   /** Até onde cada ficha estava rolada, para o voltar cair no mesmo lugar. */
   const rolagens = new Map();
-  /** Os títulos em que a pessoa abriu a sinopse em inglês. */
-  const lidasEmIngles = new Set();
   const episodios = criarEpisodios();
   const topicos = criarTopicosDaFicha();
   const ordem = criarOrdemDaFicha({ aoChegar: (deQuem) => deQuem === id && desenhar() });
@@ -114,7 +113,7 @@ export function criarFicha(raiz, { aoFechar }) {
 
   function linhaDoServico(t, s, texto) {
     const dados = dadosDoServico(s.s, s.nome);
-    const caminho = caminhoNoServico(s, t.titulo);
+    const caminho = caminhoNoServico(s, nomeLaFora(t));
     const direto = caminho?.como === "pagina";
     const achando = !direto && procurandoPagina(t) && exemploDaPagina(s);
     return h("li", null, marcaDoServico(s),
@@ -140,7 +139,7 @@ export function criarFicha(raiz, { aoFechar }) {
     else if (t.onde) partes.push(h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
-    if (!procurandoPagina(t) && (lista.length ? lista : pagos).some((s) => caminhoNoServico(s, t.titulo)?.como === "inicio"))
+    if (!procurandoPagina(t) && (lista.length ? lista : pagos).some((s) => caminhoNoServico(s, nomeLaFora(t))?.como === "inicio"))
       partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
     if (lista.length && pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
     const tv = naTv(t);
@@ -191,8 +190,9 @@ export function criarFicha(raiz, { aoFechar }) {
   }
 
   /**
-   * A sinopse em português: a do TMDB, a que saiu da Wikipédia, com o crédito e a licença dela, ou, no DVD que só junta episódios, o
-   * que ele é. Sem nenhuma, a inglesa só aparece quando a pessoa pede.
+   * A sinopse em português: a do TMDB ou a escrita para o app, a que saiu da Wikipédia, com o crédito e a licença dela, ou, no DVD que só
+   * junta episódios, o que ele é. Sem nenhuma, uma frase com o que se sabe do título: nada aparece em outra língua (README.md, Decisões
+   * do Rafael).
    */
   function aSinopse(t) {
     const sobre = sobreOTitulo(t);
@@ -202,17 +202,15 @@ export function criarFicha(raiz, { aoFechar }) {
     // A procura só começa com a ficha na mão, mas quem lê sabe dela desde o começo.
     const vaiProcurar = situacao === "carregando" && faltaASinopse({ ...t, completo: true });
     const procurando = !doTmdb && !achada && !oQueE && (vaiProcurar || comoVaiASinopse(t) === "procurando");
-    const emPortugues = doTmdb || achada?.texto || oQueE;
-    const emIngles = !emPortugues && !procurando && t.sinopse;
-    if (!emPortugues && !emIngles && !procurando && !sobre) return null;
+    const historia = doTmdb || achada?.texto || oQueE;
+    const fatos = !historia && !procurando && soOsFatos(t);
+    if (!historia && !fatos && !procurando && !sobre) return null;
     return h("section", null,
-      h("h2", null, "Sinopse"),
-      emPortugues ? h("p", { class: "sinopse" }, emPortugues)
-        : h("p", { class: "apoio", role: procurando ? "status" : null }, procurando ? "Procurando a sinopse em português…" : "Ainda sem sinopse em português."),
+      h("h2", null, historia || procurando ? "Sinopse" : "Sobre"),
+      (historia || fatos) && h("p", { class: "sinopse" }, historia || fatos),
+      procurando && h("p", { class: "apoio", role: "status" }, "Procurando a sinopse em português…"),
+      fatos && h("p", { class: "apoio menor" }, "Ainda não achei a história em português."),
       achada && h("p", { class: "apoio menor" }, "Resumo feito por IA a partir da ", eloDeFora(achada.artigo, "elo", "Wikipédia"), ", com a licença ", eloDeFora(LICENCA_DA_WIKIPEDIA, "elo", "CC BY-SA"), "."),
-      emIngles && h("details", { class: "dobra", open: lidasEmIngles.has(t.id), ontoggle: ({ target }) => lidasEmIngles[target.open ? "add" : "delete"](t.id) },
-        h("summary", null, "Ler em inglês"),
-        h("p", { class: "sinopse", lang: "en" }, t.sinopse)),
       sobre && h("p", { class: "apoio" }, sobre));
   }
 
@@ -240,7 +238,7 @@ export function criarFicha(raiz, { aoFechar }) {
       ...ordem.els,
       pedidoAoClaude(t),
       aSinopse(t),
-      h("section", null, eloDeFora(t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${t.titulo} ${t.ano || ""} trailer`)}`, "botao largo", icone("trailer"), t.trailer ? "Ver o trailer" : "Procurar o trailer")),
+      h("section", null, eloDeFora(t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${nomeLaFora(t)} ${t.ano || ""} trailer`)}`, "botao largo", icone("trailer"), t.trailer ? "Ver o trailer" : "Procurar o trailer")),
       creditos(t),
       parecidos.el,
     ];

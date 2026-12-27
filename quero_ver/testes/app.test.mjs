@@ -1806,7 +1806,38 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  naCasa("na lista, a sinopse em português é procurada antes de abrir a ficha; sem ela, o inglês só aparece no toque, e a que falhou é procurada de novo", async (casa, abrir) => {
+  naCasa("o que o TMDB só tem em inglês aparece em português: na busca, na ficha e na lista que já estava guardada; lá fora, vale o nome original", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const ficha = pagina.locator("#ficha");
+    await primeiraVez(c);
+    await pagina.getByRole("searchbox").fill("doctor who colisão no tempo");
+    await elo(/^Doctor Who: Colisão no Tempo/).click();
+    await ficha.getByText(/^A TARDIS do Décimo Doutor bate em outra TARDIS/).waitFor();
+    await ficha.locator(".parecidos").waitFor();
+    assert.match(await ficha.innerText(), /Colisão no Tempo\s+Doctor Who: Time Crash/, "o nome original fica embaixo do daqui");
+    assert.equal(await ficha.getByText(/em português|em inglês|important family/).count(), 0);
+    assert.match(await botao("Abrir", ficha).or(elo(/^Abrir/, ficha)).first().getAttribute("href"), /netflix\.com\/search\?q=Doctor%20Who%3A%20Time%20Crash$/);
+    await c.fiscalizar("ficha com o nome e a sinopse escritos para o app");
+    await botao("Quero ver", ficha).click();
+    await tudoSalvo(pagina);
+    assert.deepEqual(casa.mundo.pedidos.filter((p) => p.includes("/api/sinopses/")), []);
+
+    // Quem o pôs na lista antes disso não espera a ficha nova.
+    await botao("Voltar").click();
+    await c.contexto.route("**/api/**", (rota) => rota.abort());
+    await pagina.evaluate(() => {
+      const itens = JSON.parse(localStorage.getItem("quero-ver:itens"));
+      Object.assign(itens["titulos/filme-419786"].dados, { titulo: "Doctor Who: Time Crash", sinopse: "An important family.", sinopseEmIngles: true });
+      localStorage.setItem("quero-ver:itens", JSON.stringify(itens));
+    });
+    await pagina.reload();
+    await elo(/^Doctor Who: Colisão no Tempo/).first().click();
+    await ficha.getByText(/^A TARDIS do Décimo Doutor bate em outra TARDIS/).waitFor();
+    await c.fechar();
+  });
+
+  naCasa("na lista, a sinopse em português é procurada antes de abrir a ficha; sem ela, a ficha diz o que se sabe do título, e a que falhou é procurada de novo", async (casa, abrir) => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
     const ficha = pagina.locator("#ficha");
@@ -1819,20 +1850,11 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(pedidas().sort(), ["GET /api/sinopses/movie/346698", "GET /api/sinopses/tv/67070", "POST /api/sinopses/tv/67070"], "o que não tem artigo não vai à IA");
 
     await elo(/^Barbie/).click();
-    await ficha.getByText("Ainda sem sinopse em português.").waitFor();
-    assert.doesNotMatch(await ficha.innerText(), /important family/);
+    await ficha.getByText("Ainda não achei a história em português.").waitFor();
+    assert.match(await ficha.locator(".sinopse").innerText(), /^Filme de comédia de 2023, dirigido por .+, com .+ e .+\.$/);
+    assert.equal(await ficha.getByRole("heading", { name: "Sobre", exact: true }).count(), 1);
+    assert.doesNotMatch(await ficha.innerText(), /important family|inglês/);
     await c.fiscalizar("ficha sem sinopse em português");
-    await ficha.getByText("Ler em inglês").click();
-    const emIngles = ficha.locator(".sinopse[lang=en]");
-    assert.match(await emIngles.innerText(), /^An important family/);
-    await c.fiscalizar("ficha com a sinopse em inglês aberta");
-    // A ficha que se redesenha não fecha o que a pessoa está lendo.
-    await botao("Já vi", ficha).click();
-    await botao("Desfazer").click();
-    await botao("Já vi", ficha).waitFor();
-    assert.ok(await emIngles.isVisible());
-    await ficha.getByText("Ler em inglês").click();
-    assert.ok(!(await emIngles.isVisible()));
     await botao("Voltar").click();
     assert.equal(pedidas().length, 3, "ninguém pergunta de novo da que não existe");
 

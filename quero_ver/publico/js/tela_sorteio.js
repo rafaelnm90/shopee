@@ -12,6 +12,7 @@
 import { naTvAgora, temAjudante } from "./ajudante.js";
 import { ErroDaFonte, avisar, duracao, esperar, h, hoje, icone, linhaCurta, plural, semMovimento, trocarFilhos } from "./base.js";
 import { caixinha } from "./capa.js";
+import { nomeLaFora } from "./em_portugues.js";
 import { criarEpisodioAleatorio } from "./episodio_aleatorio.js";
 import { andamento, ateEste, comecou, emDia, mesmoEpisodio, paraSortear, quemViu, sigla } from "./episodios.js";
 import { cartazesDaFita, daParaVer, escolhasDeAno, filtrar, jaEstreou, lugaresDe, oQueFalta, oQueTemNaLista, ondeVer, semLugar, sortearConhecido } from "./filtros.js";
@@ -442,7 +443,7 @@ export function criarTelaSorteio() {
     const sobre = temporadaDe(t, episodio.temporada)?.[episodio.episodio - 1];
     const daSerie = ondeVerO(t);
     const melhor = doAcaso.ondeAbre(daSerie?.s) || daSerie;
-    const caminho = melhor?.caminho || (melhor && caminhoNoServico(melhor, t.titulo));
+    const caminho = melhor?.caminho || (melhor && caminhoNoServico(melhor, nomeLaFora(t)));
     const jaViu = quemViu(t)(episodio);
     const outro = () => {
       doAcaso.tirar(t);
@@ -493,7 +494,7 @@ export function criarTelaSorteio() {
     saiuEste(t);
     perguntarPor(saiu[lugar]);
     const melhor = ondeVerO(t);
-    const caminho = melhor && caminhoNoServico(melhor, t.titulo);
+    const caminho = melhor && caminhoNoServico(melhor, nomeLaFora(t));
     const { proximo, sobre } = episodioDe(t);
     // Com as temporadas à vista já se sabe que é série, e a linha cabe inteira no letreiro.
     const daObra = proximo && comecou(t) ? [sigla(t, proximo), duracao(sobre?.minutos || t.duracao)] : linhaCurta(t, { comTipo: !t.temporadas }).split(" · ");

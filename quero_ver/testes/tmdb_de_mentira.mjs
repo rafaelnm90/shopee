@@ -89,7 +89,7 @@ const SO_NA_BUSCA = [
   [101512, "tv", "Bigodes", "Bigodes", "1958-10-01", [16], 2, 7.0, [1899], [], "L"],
   [36523, "movie", "Bigodes: O Filme", "Bigodes: O Filme", "1988-02-26", [16], 82, 7.0, [8], [], "L"],
   [11187, "tv", "O Novo Bigodes", "O Novo Bigodes", "1995-09-16", [16], 2, 7.0, [1899], [], "L"],
-  [105357, "movie", "O Natal do Bigodes", "O Natal do Bigodes", "2004-10-05", [16], 72, 7.0, [8], [], "L"],
+  [105357, "movie", "O Natal do Bigodes", "Bigodes at Christmas", "2004-10-05", [16], 72, 7.0, [8], [], "L"],
   // A série e a outra versão dela.
   [60625, "tv", "Rick and Morty", "Rick and Morty", "2013-12-02", [16, 35], 2, 8.7, [1899], [], "16"],
   [202282, "tv", "Rick and Morty: O Anime", "Rick and Morty: Anime", "2024-08-15", [16, 35], 1, 7.0, [1899], [], "16"],
@@ -110,6 +110,8 @@ const SO_NA_BUSCA = [
   [900006, "tv", "Estreia de Hoje", "Estreia de Hoje", haDias(0), [18], 1, 7.0, [], [], "14"],
   [900007, "movie", "Filme de Hoje", "Filme de Hoje", haDias(0), [18], 100, 7.0, [], [], "14"],
   [900008, "tv", "Toda Sexta", "Toda Sexta", haDias(30), [18], 1, 7.0, [119], [], "14"],
+  // Sem nome nem sinopse em português: os dois são os escritos para o app (em_portugues.js).
+  Object.assign([419786, "movie", "Doctor Who: Time Crash", "Doctor Who: Time Crash", "2007-11-16", [878, 35], 8, 7.0, [8], [], "L"], { sinopse: "" }),
   [900009, "movie", "Extraordinários: A Reunião", "Extraordinários: A Reunião", "2024-03-01", [16], 74, 7.0, [1899], [], "L"],
 ];
 

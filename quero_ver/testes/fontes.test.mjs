@@ -433,6 +433,27 @@ test("sem a sinopse do Brasil, vem a de Portugal; sem ela, a inglesa com o aviso
   assert.equal((await doTmdb().fonte.detalhar({ id: "filme-27205" })).sinopseEmIngles, false, "a ficha nova desfaz o que o app sabia da de antes");
 });
 
+test("o que o TMDB só tem em outra língua vem com o nome e a sinopse escritos para o app, sem pedir a inglesa, e a busca o acha pelo nome daqui", async () => {
+  const daqui = "Doctor Who: Colisão no Tempo";
+  const { fonte, pedidos } = doTmdb();
+  const ficha = await fonte.detalhar({ id: "filme-419786" });
+  assert.deepEqual([ficha.titulo, ficha.original, ficha.sinopseEmIngles, /^A TARDIS/.test(ficha.sinopse)], [daqui, "Doctor Who: Time Crash", false, true]);
+  assert.deepEqual(pedidos.filter(({ p }) => p.append_to_response === "translations"), []);
+  const buscar = async (texto, opcoes) => {
+    pedidos.length = 0;
+    const { itens } = await fonte.buscar(texto, opcoes);
+    return [itens.map((t) => t.titulo), pedidos.map(({ caminho }) => caminho)];
+  };
+  assert.deepEqual(await buscar("doctor who colisão no tempo"), [[daqui], ["search/multi", "movie/419786"]]);
+  assert.deepEqual(await buscar("doctor who colisão no tempo", { pagina: 2 }), [[], ["search/multi"]]);
+  assert.deepEqual(await buscar("time crash"), [[daqui], ["search/multi"]]);
+  // O que ele acha pelos dois nomes vem uma vez só, e a que não responde não derruba a busca.
+  const os2 = fonteTmdb({ perguntar: async (caminho) => (caminho === "search/multi" ? { results: [{ id: 419786, media_type: "movie", title: "Time Crash", original_title: "Time Crash" }] } : { id: 419786, title: "Time Crash", original_title: "Time Crash" }) });
+  assert.deepEqual((await os2.buscar("doctor who colisão no tempo")).itens.map((t) => t.titulo), [daqui]);
+  const semUm = fonteTmdb({ perguntar: async (caminho) => { if (caminho !== "search/multi") throw new ErroDaFonte("fora"); return { results: [{ id: 5, media_type: "tv", name: "Outra" }] }; } });
+  assert.deepEqual((await semUm.buscar("doctor who colisão no tempo")).itens.map((t) => t.titulo), ["Outra"]);
+});
+
 test("a sinopse em português: a que o servidor já tem, ou a que ele escreve com os artigos que o app leu", async () => {
   const pedidos = [];
   const noTmdb = { original_language: "en", external_ids: { imdb_id: "tt0000007" }, credits: { crew: [] } };

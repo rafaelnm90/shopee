@@ -2,10 +2,12 @@
  * O TMDB (themoviedb.org), a fonte dos dados do app instalado: busca, ficha, pôster, catálogo de cada streaming e onde
  * assistir no Brasil (que o TMDB recebe do JustWatch). Quem pergunta é o servidor do app, que guarda a chave. A página de
  * cada título dentro dos streamings vem do Wikidata, que é aberto e não pede chave, e, a que ele não tem, da API dos links,
- * também pelo servidor. E a sinopse que ele só tem em inglês sai em português da Wikipédia (wikipedia.js).
+ * também pelo servidor. O nome e a sinopse que ele só tem em outra língua vêm dos escritos para o app (em_portugues.js) e, a sinopse que
+ * falta também lá, da Wikipédia (wikipedia.js).
  */
 
 import { ErroDaFonte, esperar, hoje } from "./base.js";
+import { achadosPeloNome, emPortugues, naoSeLe } from "./em_portugues.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { ehCurta } from "./item_tmdb.js";
@@ -91,7 +93,7 @@ const PAISES_QUE_BASTAM = 10;
 function resumoDoItem(item, tipo) {
   const filme = tipo === "filme";
   const estreia = (filme ? item.release_date : item.first_air_date) || "";
-  return {
+  return emPortugues({
     id: `${tipo}-${item.id}`,
     tmdb: item.id,
     tipo,
@@ -106,13 +108,7 @@ function resumoDoItem(item, tipo) {
     generos: nomesDosGeneros(item.genre_ids || item.genres?.map((g) => g.id)),
     poster: item.poster_path || null,
     fundo: item.backdrop_path || null,
-  };
-}
-
-/** Se a maior parte das letras de um nome é de outro alfabeto, que quem lê português não lê. */
-function naoSeLe(nome) {
-  const letras = nome.match(/\p{L}/gu) || [];
-  return letras.filter((letra) => /\p{Script=Latin}/u.test(letra)).length < letras.length / 2;
+  });
 }
 
 /** O "onde assistir" do Brasil: assinatura, grátis (com ou sem anúncio), aluguel e compra, um serviço por linha. */
@@ -446,13 +442,23 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     fichasDesde: FICHAS_DESDE,
     servicos,
 
-    /** Uma página dos títulos com o nome digitado. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. */
+    /**
+     * Uma página dos títulos com o nome digitado. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. Os que
+     * só o app chama assim vêm na frente da primeira.
+     */
     async buscar(texto, { sinal, pagina = 1 } = {}) {
-      const resposta = await pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: pagina }, sinal);
+      const [resposta, ...soDaqui] = await Promise.all([
+        pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: pagina }, sinal),
+        ...(pagina === 1 ? achadosPeloNome(texto) : []).map((id) => {
+          const [tipo, numero] = id.split("-");
+          return pedir(`${CAMINHO[tipo]}/${numero}`, { language: LINGUA }, sinal).then((item) => resumoDoItem(item, tipo), () => null);
+        }),
+      ]);
       const itens = (resposta.results || [])
         .filter((i) => i.media_type === "movie" || i.media_type === "tv")
         .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie"));
-      return { itens: await queSeLeem(itens, sinal), temMais: pagina < (resposta.total_pages || 0) };
+      const novos = soDaqui.filter((t) => t && !itens.some(({ id }) => id === t.id));
+      return { itens: [...novos, ...(await queSeLeem(itens, sinal))], temMais: pagina < (resposta.total_pages || 0) };
     },
 
     async ondeAssistir({ tipo, tmdb }, { sinal } = {}) {

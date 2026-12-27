@@ -1,9 +1,9 @@
 /**
- * O DVD que só junta episódios de uma série. O TMDB o conta como um filme e quase nunca tem a sinopse dele em português; o app o
- * reconhece pelo nome e pelo que o TMDB escreve em inglês, e a ficha diz o que ele é.
+ * O que dizer do título sem sinopse em português. O DVD que só junta episódios de uma série o TMDB conta como um filme: o app o reconhece
+ * pelo nome e pelo que está escrito em inglês, e a ficha diz o que ele é. Dos outros, ela diz o que se sabe: o que é, de quando e de quem.
  */
 
-import { normalizar, plural } from "./base.js";
+import { nomeDoTipo, normalizar, plural } from "./base.js";
 
 /** "What's New, Scooby-Doo? Vol. 3: Halloween Boos and Clues" */
 const VOLUME = /^(.+?)[\s,:;–-]+vol(?:ume|\.)?\s*(\d{1,2})\b/i;
@@ -36,4 +36,32 @@ export function coletanea({ tipo, titulo, original, sinopse, sinopseEmIngles }, 
   const quantos = quantosEpisodios(texto);
   const episodios = quantos > 1 ? `com ${plural(quantos, "episódio", "episódios")}` : "de episódios";
   return daSerie ? `Volume ${volume} de uma coletânea ${episodios} de “${daSerie.titulo}”.` : `Uma coletânea ${episodios}.`;
+}
+
+/** Como cada gênero entra na frase, dos que mais dizem o que o título é aos que menos dizem. */
+const DO_GENERO = {
+  Animação: "de animação", Terror: "de terror", Faroeste: "de faroeste", Guerra: "de guerra", Música: "musical", "Ficção científica": "de ficção científica",
+  Fantasia: "de fantasia", Crime: "policial", Suspense: "de suspense", Mistério: "de mistério", Comédia: "de comédia", Romance: "de romance",
+  Ação: "de ação", Aventura: "de aventura", Drama: "de drama", Família: "para a família",
+};
+/** Os gêneros que já são o nome do que ele é. */
+const E_ELE_MESMO = ["Documentário", "Reality", "Novela"];
+
+const juntos = new Intl.ListFormat("pt-BR", { type: "conjunction" });
+
+/**
+ * Uma frase com o que se sabe do título: "Curta de animação de 1997, dirigido por Van Partible, com Jeff Bennett e Mae Whitman." Vazia, se
+ * não se sabe nada.
+ */
+export function soOsFatos({ tipo, duracao, ano, generos = [], direcao = [], elenco = [] }) {
+  if (!ano && !direcao.length && !elenco.length) return "";
+  const eleMesmo = E_ELE_MESMO.find((g) => generos.includes(g));
+  const oQue = eleMesmo || nomeDoTipo({ tipo, duracao });
+  const feito = (tipo === "serie" ? "criad" : "dirigid") + (["Série", "Novela"].includes(oQue) ? "a" : "o");
+  const genero = Object.keys(DO_GENERO).find((g) => generos.includes(g));
+  return `${[
+    [oQue, !eleMesmo && DO_GENERO[genero], ano && `de ${ano}`].filter(Boolean).join(" "),
+    direcao.length && `${feito} por ${juntos.format(direcao)}`,
+    elenco.length && `com ${juntos.format(elenco.slice(0, 3))}`,
+  ].filter(Boolean).join(", ")}.`;
 }

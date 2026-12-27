@@ -225,9 +225,16 @@ O mesmo código (`publico/`) abre de dois jeitos:
   dentro". Por isso entra na ordem da franquia tudo o que tem os personagens dela, por mais curto que seja. O que só fala dela fica de
   fora: "pelo visto é um documentário, então ele realmente não tem que estar na sequência não".
 - 27/12/2026, no mesmo vídeo, sobre sinopses que continuavam em inglês: "Não tá traduzida, né, era pra estar" e "tem que tomar cuidado
-  disso também". Nenhum texto em inglês aparece mais sozinho: enquanto procura, a ficha diz que está procurando, e, sem uma em português,
-  o inglês só abre no "Ler em inglês". As que faltam na lista são procuradas sem ele abrir a ficha, e em mais lugares (abaixo, em
-  "A sinopse em português"). O DVD que só junta episódios de uma série, que quase nunca tem artigo, diz isso no lugar da sinopse.
+  disso também". Nenhum texto em inglês aparece mais sozinho: enquanto procura, a ficha diz que está procurando, ~~e, sem uma em português,
+  o inglês só abre no "Ler em inglês"~~ (mudou no mesmo dia, abaixo). As que faltam na lista são procuradas sem ele abrir a ficha, e em
+  mais lugares (abaixo, em "A sinopse em português"). O DVD que só junta episódios de uma série, que quase nunca tem artigo, diz isso no
+  lugar da sinopse.
+- 27/12/2026, com o print da ficha de um curta que só tinha o "Ler em inglês": "Quando não tiver sinopse nem nada em português, é só você
+  mesmo traduzir para o português" e "se tem inglês pode ter em português". Por isso o app não mostra mais nenhum texto em outra língua,
+  nem no toque. O nome e a sinopse que o TMDB não tem em português são os escritos para o app, com outras palavras e outras fontes, porque
+  o TMDB não deixa uma IA trabalhar com os textos dele: na lista, na ficha, na ordem e na busca, que acha pelos dois nomes. O nome original
+  continua embaixo do título, e é por ele que se procura nos streamings. Sem história nenhuma, a ficha diz o que se sabe do título, numa
+  frase: o que ele é, de quando e de quem. O que for estreando ou entrando na lista e continuar sem português é escrito depois.
 - 27/12/2026, num vídeo do Sortear: "deveria ter um item que eu aciono em algum canto e fala: não, pode ir episódio aleatório, porque
   esses sitcoms geralmente, como os desenhos, não têm sequência". E, logo depois: "não quer dizer que sempre vou querer isso. Eu tenho
   que declarar que eu quero". Por isso o Sortear continua o mesmo, um título de cada vez, com a série no próximo episódio dela, e o
@@ -328,8 +335,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
     só como um número, e volta inteiro.
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato. O que o TMDB não tem em português e só tem
     em outro alfabeto, como os filmes do Doraemon, vai com o nome em inglês.
-  - `wikipedia.js`: a sinopse em português, por este lado: acha o artigo do título e separa o trecho que vai à IA. O `nucleo.js` as
-    procura para a lista inteira, uma por vez, e o `coletanea.js` diz o que é o DVD que só junta episódios.
+  - `em_portugues.js`: os nomes e as sinopses escritos para o app, dos títulos que o TMDB só tem em outra língua. Título novo entra na
+    tabela do fim do arquivo, na ordem dos números.
+  - `wikipedia.js`: a sinopse em português dos outros, por este lado: acha o artigo do título e separa o trecho que vai à IA. O `nucleo.js`
+    as procura para a lista inteira, uma por vez, e o `coletanea.js` diz o que é o DVD que só junta episódios e, de quem não tem sinopse
+    nenhuma, a frase com o que se sabe.
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
     diretos.
@@ -437,6 +447,10 @@ história. O Mistral recusou 3 de 7. Pedir que ele confira a própria resposta n
 minuto. O ponto fraco é a frase invertida em português, em que ele ainda troca quem fez o quê. Com trechos inventados em francês,
 espanhol, italiano, alemão e japonês, as sinopses saíram certas e em português (27/12/2026). Falta ver como se sai com os
 artigos de verdade, que só o celular lê: o que ele escreveu está na tabela `sinopses` do banco.
+
+Antes do Gemma vem o que já está escrito no `em_portugues.js`: em 27/12/2026, 666 títulos, os das franquias da tabela que o TMDB só tem
+em outra língua e outros avulsos. Cada nome é o usado no Brasil, quando existe, ou uma tradução fiel. O que é igual nas duas línguas
+fica como está. Cada sinopse foi escrita com o que outras páginas contam da obra, sem o final e sem frase que envelheça.
 
 Na foto da tela da TV, os termos do TMDB valem do mesmo jeito: o Gemma só copia o que está escrito nela, sem saber de nada da lista.
 Em 10 telas desenhadas para o teste, com títulos inventados, copiou tudo certo nas 10, em 0,5 a 1,8 segundo e de 3 a 5 neurons cada
