@@ -11,7 +11,7 @@ relatório cifrado das vendas, "# As punições").
 
 - A equipe dela lê o vídeo e o texto. O recurso **com a justificativa insuficiente ou repetido sem informação nova** pode
   ser recusado sem análise (artigo 163016). As dicas dela: claro, objetivo, com argumentos concretos, sem repetir o pedido
-  de antes (191300). A resposta sai em 1 a 3 dias (185963); a de 26/12 saiu em menos de 2 horas.
+  de antes (191300). A resposta sai em 1 a 3 dias (185963); a de 30/11, aceita, saiu em 34 minutos, e a de 26/12, em 1h10.
 - Produto Irrelevante é o vídeo que **não mostra exatamente o produto anexado**: outro produto, um parecido, um link sem
   relação ou a variação que ninguém diz (194521). O forte é o mesmo produto, marca, modelo, cor, tamanho, material e
   variação, com a quantidade clara no kit (191825).
@@ -21,8 +21,9 @@ relatório cifrado das vendas, "# As punições").
   (224504).
 - O resultado chega em **Notificações → Lives, Vídeos e Prêmios**, com a data e a hora em que o recurso foi enviado (não as
   do post): "O recurso para o vídeo em "..." foi analisado. O vídeo não pode ser restaurado porque viola as Diretrizes da
-  Comunidade". **O porquê não vem em lugar nenhum**: nem ali, nem na Saúde do Vídeo, nem por e-mail. Os de meses atrás se
-  leem com o passo `avisos:DESDE` do explorar (`postador_shopee_video.py`).
+  Comunidade", ou "O vídeo que você apelou em "..." foi restaurado". **O porquê não vem em lugar nenhum**: nem ali, nem na
+  Saúde do Vídeo, nem por e-mail. A lista guarda só 30 dias (lida inteira em 26/12, com o passo `avisos:DESDE` do explorar,
+  `postador_shopee_video.py`): os recursos de abril a agosto não têm mais como ser conferidos.
 
 ## Como o texto sai
 

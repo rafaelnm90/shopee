@@ -382,6 +382,24 @@ def comentario_da_notificacao(texto):
     return achado["nome"].strip(), achado["texto"].strip().strip(ASPAS).strip()
 
 
+# Quem comprou e diz no vídeo que o produto é falso. A Shopee pune o vídeo do produto falsificado (Contrafeito), e o próximo vídeo dele
+# venderia o mesmo problema: o Rafael é avisado, e o produto não volta (robo_shopee_video). Não contam a pergunta de quem ainda não comprou
+# ("é original ou réplica?"), quem diz que não é falso e o falso que é o nome da coisa (cílios falsos, flor falsa).
+# Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
+DIZ_QUE_E_FALSO = re.compile(r"falsific|\br[ée]plica|\bpirat(?:as?|aria)\b|\bfake\b|\bn[ãa]o\s+(?:é|e|era|s[ãa]o|veio)\s+(?:[oa]\s+)?(?:origina|verdadeir)|"
+                             r"\b(?:é|e|era|s[ãa]o|veio|vieram|chegou|chegaram|produto|totalmente|tudo)\s+fals[oa]s?\b", re.I)
+NEGA_QUE_E_FALSO = re.compile(r"\bn[ãa]o\s+(?:é|e|era|s[ãa]o|parece)\s+(?:uma?\s+)?(?:fals|r[ée]plica|pirat|fake)", re.I)
+JA_COMPROU = re.compile(r"\b(?:cheg(?:ou|aram)|veio|vieram|receb[ie]|comprei|paguei|minha compra|meu pedido)\b", re.I)
+
+
+def diz_que_e_falso(comentario):
+    """O comentário é de quem diz que o produto do vídeo é falsificado?"""
+    texto = " ".join((comentario or "").split())
+    if not DIZ_QUE_E_FALSO.search(texto) or NEGA_QUE_E_FALSO.search(texto):
+        return False
+    return "?" not in texto or bool(JA_COMPROU.search(texto))
+
+
 # --- As curtidas dos vídeos nas Notificações (P263 1) ---
 # Escolha do Rafael (20/11/2026, P263 1): o vídeo dele com 10 curtidas ou mais em 24 h vai para os
 # fixados do Perfil. Cada curtida é uma linha "Fulana curtiu seu vídeo." com a hora embaixo e a capa
@@ -964,7 +982,7 @@ Respostas que você já deu hoje (não repita nenhuma): {anteriores}
 
 Escreva UMA resposta curta, em português do Brasil, com no máximo {limite} caracteres:
 - simpática, natural e a favor do vídeo e do produto, puxando para a compra e para compartilhar (exemplo do tom: "Pronta para arrasar! Gostou? Compartilha com aquela amiga que vai amar");
-- responda ao que a pessoa disse; numa dúvida, diga só o que dá para saber pelo produto e pela legenda (se o nome do anúncio diz a voltagem, a medida, a cor, o material ou as peças que a pessoa perguntou, responda com isso) e, no que eles não dizem, não invente: convide a ver os detalhes no produto do vídeo; numa reclamação, responda com educação e sem prometer nada;
+- responda ao que a pessoa disse; numa dúvida, diga só o que dá para saber pelo produto e pela legenda (se o nome do anúncio diz a voltagem, a medida, a cor, o material ou as peças que a pessoa perguntou, responda com isso) e, no que eles não dizem, não invente: convide a ver os detalhes no produto do vídeo; numa reclamação, responda com educação, sem discutir e sem prometer nada, e, quando a pessoa diz que o produto veio errado, com defeito ou falso, diga que dá para pedir a devolução pelo aplicativo da Shopee, dentro do prazo da Garantia Shopee;
 - sem o nome da pessoa, sem nome de marca, sem link, sem preço, sem desconto ou promessa que o produto e a legenda não mostram, sem pedir dados e sem chamar para fora da Shopee;
 - quando couber, termine com uma pergunta curta e fácil de responder sobre o uso ou a escolha da pessoa (ex.: "Vai usar em qual cômodo?"), para a conversa continuar; numa reclamação, não;
 - com palavras que não mostram o gênero de quem responde (ex.: "Valeu!" em vez de "Obrigado" ou "Obrigada");

@@ -432,6 +432,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     achada de manhã, e as curtidas do dia anterior ficavam sem hora. Nada caía nem ia para o registro de erros. **Regra:** a hora, a data
     e o número que vêm da tela são lidos sem a pontuação, e, quando uma tela é aberta para outra coisa, os leitores dela rodam na árvore
     de verdade guardada no caso (a lição 57): foi assim que esta apareceu.
+74. **A lista tem fim, e a aba guarda o lugar** (26/12, 21h36, Notificações da Shopee, Motorola). Eu contava com meses de avisos, e a lista
+    acaba nos 30 dias. E, quando se sai para o Eu e se volta, ela continua onde foi deixada; só o toque no filtro ("Lives, Vídeos e
+    Prêmios") a leva de volta ao alto, e é por ele que o robô entra. **Regra:** antes de prometer um dado antigo do app, ver até onde a
+    lista vai; e toda leitura de lista começa por um toque que a leva ao começo, nunca por onde a tela parou.
 
 ## O que deu certo e vale repetir
 

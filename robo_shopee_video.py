@@ -198,6 +198,10 @@ PROCESSO_DO_JA_POSTADO = "produto do vídeo: já postado, onde estava"
 ONDE_JA_FOI = {"rascunho": "rascunho do robô esperando a aprovação", "aprovado": "aprovado no robô",
                "postado": "postado pelo robô"}
 POSTEI_NO_ASSISTENTE, EM_NENHUM = "marcado com Postei ✅ no assistente", "em nenhum"
+# O produto que um comprador disse no vídeo que é falsificado (interacoes.diz_que_e_falso) e o do vídeo punido como Contrafeito, sem o
+# recurso aceito: nenhum volta, nem o campeão. {itemId: quando} dos comentários. Decisão do Claude (26/12/2026, P449 1): DECISOES.md,
+# Shopee Vídeo.
+CHAVE_DOS_DITOS_FALSOS, DITO_FALSO, CONTRAFEITO = "shopee_video_ditos_falsos", "dito falsificado", "contrafeito"
 # Produtos do Ver Produtos que o robô confere num vídeo (cada um custa 2 conferências da IA).
 MAXIMO_PRODUTOS_DO_VIDEO = 6
 # O mesmo produto de outra loja (P33): as buscas da API pelo nome trazem até estes cada,
@@ -1291,6 +1295,7 @@ def onde_os_produtos_foram(agora=None):
     aprovados, o dos postados há menos de DIAS_ENTRE_O_MESMO_PRODUTO dias (o do link e o que foi ao post) e o dos vídeos
     do modo assistente marcados com Postei ✅ nesses dias. Os produtos a mais não contam. onde é o rótulo do lugar mais
     adiantado: o post do robô vale mais que o Postei ✅, que vale mais que o aprovado e o rascunho. (P166 1 e P307)
+    E, sem prazo, os ditos_falsos.
     """
     desde = inicio_do_prazo(agora)
     rascunhos = listar("rascunho", "aprovado", "refazer", "postado")
@@ -1305,8 +1310,25 @@ def onde_os_produtos_foram(agora=None):
                                       for item in _itens_do_post(rascunho)])
 
     lugares = [do_robo("rascunho"), do_robo("aprovado"), (POSTEI_NO_ASSISTENTE, assistente.itens_postados(desde)),
-               do_robo("postado")]
+               do_robo("postado"), (DITO_FALSO, ditos_falsos())]
     return {str(item): onde for onde, itens in lugares for item in itens if item}
+
+
+def ditos_falsos():
+    """
+    Os números (itemId) dos produtos que não voltam mais: os que um comprador disse no vídeo que são falsificados e os dos vídeos punidos
+    como Contrafeito, menos os de recurso aceito. Sem conseguir ler, nenhum: nada aqui segura o robô.
+    """
+    try:
+        itens = set(db.ler_config(CHAVE_DOS_DITOS_FALSOS, {}) or {})
+        for p in apelacoes.todas():
+            if CONTRAFEITO in (p["tipo"] or "").casefold() and p["situacao"] not in (apelacoes.ACEITA, apelacoes.RETIRADA):
+                rascunho = pegar(p["rascunho"]) if p["rascunho"] else None
+                itens |= set(_itens_do_post(rascunho) if rascunho else [_mandado_punido(p["titulo"]).get("item")])
+        return {str(item) for item in itens if item}
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Os produtos ditos falsos não foram lidos: {type(e).__name__}")
+        return set()
 
 
 def inicio_do_prazo(agora=None):
@@ -1382,7 +1404,7 @@ def campeoes_de_volta(agora=None, presos=None):
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] As vendas do produto campeão não foram lidas: {type(e).__name__}")
         return set()
-    campeoes = {item for item in presos if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO}
+    campeoes = {item for item in presos if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO} - ditos_falsos()
     if not campeoes:
         return set()
     hoje = agora_br(agora).strftime("%Y-%m-%d")
@@ -13171,10 +13193,9 @@ def posicao_do_topo(lidas, topo):
                 None)
 
 
-# As Notificações guardam por meses o que a Shopee avisou: o resultado de cada recurso ("O recurso para o vídeo em "26-12-2026
-# 15:11:14" foi analisado. ..."), as punições e os comentários. A Saúde do Vídeo só mostra os últimos 30 dias. O passo avisos do
-# explorar lê a lista para trás, só rolando, para o Claude aprender com os recursos antigos. Pedido do Rafael (26/12/2026, 18h18):
-# DECISOES.md, Shopee Vídeo.
+# As Notificações guardam por 30 dias o que a Shopee avisou: o resultado de cada recurso ("O recurso para o vídeo em "26-12-2026
+# 15:11:14" foi analisado. ..."), as punições e os comentários. O passo avisos do explorar lê a lista para trás, só rolando, para o
+# Claude aprender com os recursos. Pedido do Rafael (26/12/2026, 18h18): DECISOES.md, Shopee Vídeo.
 AVISO_DE_ROTINA = re.compile(r"\bcurtiu seu v[ií]deo\b|\bvisitou seu perfil\b", re.I)
 MINUTOS_DOS_AVISOS = 25
 ARRASTO_DOS_AVISOS = (0.86, 0.34)
@@ -15090,17 +15111,60 @@ def _escrever_e_enviar(d, texto):
     return terminou
 
 
+def _o_video_da_legenda(legenda):
+    """(o rascunho que o robô postou, os textos do vídeo que o assistente mandou) com esta legenda: None e {} sem eles."""
+    def e_o_titulo(titulo):
+        return bool(titulo and legenda) and interacoes.parecidos(titulo, legenda)
+    post = next((r for r in reversed(listar("postado")) if e_o_titulo(r["titulo"])), None)
+    return post, ({} if post else assistente.mandado_com_o_titulo(e_o_titulo))
+
+
+def _anotar_o_dito_falso(legenda, agora=None):
+    """
+    O produto do vídeo que um comprador disse que é falsificado não volta (ditos_falsos). Devolve se o banco sabe qual é: o do vídeo
+    postado à mão, sem o assistente, só o Rafael conhece. Nada aqui segura a resposta.
+    """
+    try:
+        post, mandado = _o_video_da_legenda(legenda)
+        itens = [str(item) for item in (_itens_do_post(post) if post else [mandado.get("item")]) if item]
+        if itens:
+            db.atualizar_config(CHAVE_DOS_DITOS_FALSOS, lambda dados: dados.update(dict.fromkeys(itens, _momento(agora_br(agora)))))
+        return bool(itens)
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] O produto dito falso não foi anotado: {type(e).__name__}")
+        return False
+
+
+def _alerta_de_falso(nome, comentario):
+    """O que o aviso do comentário sem resposta diz a mais quando a pessoa reclama que o produto é falsificado; "" nos outros."""
+    return f"\n\n🚨 A pessoa diz que o produto é falsificado:\n{nome}: {comentario}" if interacoes.diz_que_e_falso(comentario) else ""
+
+
+def _aviso_da_resposta(nome, comentario, produto, resposta, legenda, agora=None):
+    """
+    O aviso, no privado, do comentário respondido. No de quem diz que o produto é falsificado, o alerta vai na frente, com o que fazer: a
+    Shopee pune o vídeo do produto falso.
+    """
+    conversa = f"{nome}: {comentario}\nResposta: {resposta}"
+    if not interacoes.diz_que_e_falso(comentario):
+        return f"💬 Robô da Shopee Vídeo: respondi um comentário no seu vídeo de {produto or 'um produto'}:\n\n{conversa}"
+    conhecido = _anotar_o_dito_falso(legenda, agora)
+    registro_processos.registrar(REGISTRO, "responder comentário", "produto dito falsificado",
+                                 "não volta mais" if conhecido else "postado à mão", ok=None)
+    return (f"🚨 Uma pessoa comentou que o produto do seu vídeo de {produto or 'um produto'} é falsificado:\n\n{conversa}\n\n"
+            "Olhe o vídeo pelo link. Se o produto imita uma marca, o melhor é apagar o vídeo no app: a Shopee dá pontos de punição por "
+            "produto falsificado." + (" O robô já não escolhe mais este produto." if conhecido else ""))
+
+
 def _com_o_nome_do_anuncio(produto, legenda):
     """
     O nome do cartão do vídeo com o nome inteiro do anúncio ao lado, quando o banco sabe qual é (o post do robô ou o vídeo que o
     assistente mandou, achados pela legenda). O do cartão é curto, e é no do anúncio que estão a voltagem, a medida, a cor e as peças
     que as pessoas perguntam. Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
     """
-    def e_o_titulo(titulo):
-        return bool(titulo and legenda) and interacoes.parecidos(titulo, legenda)
     try:
-        post = next((r for r in reversed(listar("postado")) if e_o_titulo(r["titulo"])), None)
-        nomes = anuncios_do(post) if post else [p.get("nome") for p in assistente.mandado_com_o_titulo(e_o_titulo).get("produtos") or []]
+        post, mandado = _o_video_da_legenda(legenda)
+        nomes = anuncios_do(post) if post else [p.get("nome") for p in mandado.get("produtos") or []]
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] Nome do anúncio do vídeo comentado: {type(e).__name__}")
         return produto
@@ -15182,7 +15246,7 @@ def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""
             registrar_tentativa("responder", "pulado", "a IA achou o comentário ofensivo, golpe ou propaganda",
                                 produto, agora)
             avisar(f"💬 Robô da Shopee Vídeo: não respondi um comentário no vídeo de {produto or 'um produto'}: "
-                   "a IA achou ofensivo, golpe ou propaganda. Se quiser, responda à mão.")
+                   "a IA achou ofensivo, golpe ou propaganda. Se quiser, responda à mão." + _alerta_de_falso(nome, comentario))
             return "pulado"
         if not painel[i]["responder"]:
             raise Parada("não achei o Responder do comentário")
@@ -15202,9 +15266,7 @@ def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""
             registro_processos.registrar(REGISTRO, "responder comentário", "respondido", visto, ok=True,
                                          origem=marca)
             registrar_tentativa("responder", "respondido", produto=produto, agora=agora)
-            avisar_com_o_link(d, "resposta", f"💬 Robô da Shopee Vídeo: respondi um comentário no seu vídeo de "
-                                             f"{produto or 'um produto'}:\n\n{nome}: {comentario}\n"
-                                             f"Resposta: {resposta}", agora)
+            avisar_com_o_link(d, "resposta", _aviso_da_resposta(nome, comentario, produto, resposta, legenda, agora), agora)
             return "respondido"
         if lugar == "outro lugar":
             # Erro grave (P12): a resposta foi parar embaixo de outro comentário ou solta.
@@ -15233,7 +15295,8 @@ def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""
         registro_processos.registrar(REGISTRO, "responder comentário", "sem resposta",
                                      f"{tentativas} tentativa(s)", ok=False, origem=marca)
         avisar(f"⚠️ Robô da Shopee Vídeo: tentei {tentativas} vezes e não consegui responder o comentário de "
-               f"{nome} no vídeo de {produto or 'um produto'} ({e.motivo}). Ele fica para você responder à mão.")
+               f"{nome} no vídeo de {produto or 'um produto'} ({e.motivo}). Ele fica para você responder à mão."
+               + _alerta_de_falso(nome, comentario))
         return "desistiu"
     finally:
         _sair_sem_salvar(d)

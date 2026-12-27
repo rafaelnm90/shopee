@@ -802,15 +802,15 @@ def guardar_o_mandado(id_unico, enviado, passos=None):
 def mandado_com_o_titulo(e_o_titulo):
     """
     Os textos (para_voltar) do vídeo mandado ao Rafael com o título que e_o_titulo reconhece, o mais novo, com o arquivo do Telegram em
-    "arquivo_tg"; {} sem ele. O recurso da punição de um vídeo que ele postou à mão diz qual produto foi junto e compara os dois
+    "arquivo_tg" e o produto do vídeo em "item"; {} sem ele. O recurso da punição de um vídeo que ele postou à mão diz qual produto foi junto e compara os dois
     (robo_shopee_video._texto_da_apelacao).
     """
     with db.conexao() as con:
         _criar_tabela(con)
-        linhas = con.execute("SELECT passos, arquivo_tg FROM shopee_video_enviados WHERE status = 'enviado' "
+        linhas = con.execute("SELECT passos, arquivo_tg, item FROM shopee_video_enviados WHERE status = 'enviado' "
                              "AND COALESCE(amigo, '') = '' AND COALESCE(passos, '') != '' "
                              "ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC").fetchall()
-    mandados = (dict(json.loads(texto), arquivo_tg=arquivo or "") for texto, arquivo in linhas)
+    mandados = (dict(json.loads(texto), arquivo_tg=arquivo or "", item=item or "") for texto, arquivo, item in linhas)
     return next((mandado for mandado in mandados if e_o_titulo(mandado.get("titulo") or "")), {})
 
 
