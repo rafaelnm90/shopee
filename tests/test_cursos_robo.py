@@ -949,6 +949,9 @@ def test_estado_do_video_no_chrome_sem_o_titulo_da_aula():
     # pausado, ela fica onde parou.
     assert cursos_robo.estado_da_midia(DUMP_DA_MIDIA, agora_ms=3 + 20000) == {"estado": "tocando", "posicao": 60}
     assert cursos_robo.estado_da_midia(so_pausada, agora_ms=3 + 20000) == {"estado": "pausado", "posicao": 5}
+    # "Tocando" com a velocidade 0 é o vídeo preso: em 27/12/2026, a aula 4 do curso 32 ficou quase 2 h assim, no 1º quadro.
+    preso = DUMP_DA_MIDIA.replace("position=40311, buffered position=0, speed=1.0", "position=0, buffered position=0, speed=0.0")
+    assert cursos_robo.estado_da_midia(preso, agora_ms=3 + 20000) == {"estado": "carregando", "posicao": 0}
 
 
 def test_relogio_do_celular_pelo_uptime():
@@ -1318,6 +1321,8 @@ class AulaNoCelular(CelularDoVolume):
         if partes == ["input", "keyevent", "KEYCODE_MEDIA_PAUSE"]:
             self.eventos.append("pausa")
             self.pausada = True
+        if partes == ["input", "keyevent", "KEYCODE_MEDIA_PLAY"]:
+            self.pausada = False
         if "--set" in partes:
             self.eventos.append(f"volume {partes[-1]}")
         return super().shell(partes)
@@ -1670,13 +1675,42 @@ def test_o_video_que_para_no_meio_segue_do_ponto_em_que_parou_na_mesma_gravacao(
     assert len(registros) == len(voltas) and "s de 600 s; vez 1" in registros[0][0]
 
 
+class AulaQueTravaCarregando(AulaNoCelular):
+    """O vídeo que fica preso em `preso` s, "tocando" com a velocidade 0, e só anda depois de uma pausa e um play."""
+
+    def __init__(self, relogio, preso, **opcoes):
+        super().__init__(relogio, **opcoes)
+        self.preso, self.destravado = preso, False
+
+    def _posicao(self):
+        return self.comeca_em + self.relogio() - (self.comeco or 0)
+
+    def shell(self, partes):
+        if partes == ["input", "keyevent", "KEYCODE_MEDIA_PLAY"] and self.pausada:
+            self.eventos.append("play pela tecla")
+            self.comeca_em, self.comeco, self.pausada, self.destravado = self.preso, self.relogio(), False, True
+        return super().shell(partes)
+
+    def _midia(self):
+        if self.comeco is not None and not self.pausada and not self.destravado and self._posicao() >= self.preso:
+            return _sessao_do_chrome(3, self.preso).replace("speed=1.0", "speed=0.0")
+        return super()._midia()
+
+
+def test_o_video_que_trava_carregando_no_meio_volta_pela_pausa_e_pelo_play_na_mesma_gravacao(bm, tmp_path):
+    tempo = [0.0]
+    celular = AulaQueTravaCarregando(lambda: tempo[0], 300, dura=600, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 1 and celular.eventos.count("play pela tecla") == 1
+
+
 def test_o_video_que_nao_volta_a_tocar_fica_pela_metade_como_antes(bm, tmp_path):
     tempo = [0.0]
     celular = AulaQueParaNoMeio(lambda: tempo[0], [300], (), dura=600, volume=2)
     feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
     assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.ANTES_DO_FIM)
     assert len([e for e in celular.eventos if e in ("tecla de mídia", "play do player")]) == cursos_robo.RETOMADAS_DO_VIDEO
-    # O que só carrega ganha outras esperas, sem toque nenhum, e fica pela metade como antes.
+    # O que só carrega ganha outras esperas, com a pausa e o play, sem toque na tela, e fica pela metade como antes.
     tempo = [0.0]
     cursos_robo._anotar(volume_antes=None)
     celular = AulaNoCelular(lambda: tempo[0], dura=10**6, carrega=True, volume=2)

@@ -992,6 +992,39 @@ def test_sem_a_tecla_do_player_o_video_volta_pela_tecla_de_midia(site):
     assert not cursos_guardados._ao_comeco_pelas_teclas(d, com_cursor, _nada) and d.do_player == []
 
 
+def _que_trava(monkeypatch, d, soltam):
+    """O vídeo preso no 1º quadro, que a sessão de mídia diz "carregando", até uma das coisas de soltam acontecer."""
+    monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda celular: {
+        "estado": ("tocando" if soltam(d) else "carregando") if d.tocando else "pausado", "posicao": d.posicao})
+
+
+def test_o_video_preso_no_1o_quadro_tem_a_pagina_aberta_de_novo_antes_da_gravacao(site, paginas, monkeypatch):
+    # 27/12/2026, a aula 4 do curso 32: o vídeo dizia "tocando" sem sair do 1º quadro, a gravação durou quase 2 h, e a página presa
+    # seguiu aberta para a vez seguinte, que travou igual.
+    d = _com_a_lista(site, AULAS_DAS_ABAS, _tela_das_abas, 32)
+    anotado = _gravador(monkeypatch, d)
+    abertas = len(d.abertas)
+    _que_trava(monkeypatch, d, lambda celular: len(celular.abertas) > abertas)
+    assert cursos_guardados.gravar_a_aula_da_vez(d, 32, 1, "x.mkv", _nada) == (True, True, "o vídeo parou")
+    assert len(d.abertas) == abertas + 1 and anotado["tocou"] and anotado["posicao"] == 0 and d.proibidos == []
+    # O que nem assim anda não gasta a gravação: a vez segue para a aula seguinte, e esta volta depois.
+    monkeypatch.setattr(cursos_robo, "gravar_a_aula", lambda *a, **o: pytest.fail("gravou"))
+    _que_trava(monkeypatch, d, lambda celular: False)
+    assert cursos_guardados.gravar_a_aula_da_vez(d, 32, 1, "x.mkv", _nada) == (True, False, cursos_robo.NAO_ANDOU)
+    assert cursos_robo.no_video_pela_metade(cursos_robo.NAO_ANDOU)
+
+
+def test_o_video_que_trava_com_o_gravador_ligado_e_posto_de_novo_no_ponto_em_que_esta(site, monkeypatch):
+    d = site(AULAS_DAS_ABAS, _tela_das_abas)
+    toques = len(d.toques)
+    _que_trava(monkeypatch, d, lambda celular: len(celular.toques) > toques)
+    assert cursos_guardados.tocar_o_video(d, _nada) and len(d.toques) == toques + 1      # a ponta esquerda da barra do tempo
+    # No meio da aula, ele nunca volta ao começo: só a pausa e o play.
+    d.posicoes[0], toques = 200, len(d.toques)
+    _que_trava(monkeypatch, d, lambda celular: False)
+    assert not cursos_guardados.tocar_o_video(d, _nada) and len(d.toques) == toques and d.posicao == 200
+
+
 def test_a_aula_sem_video_ou_de_outro_nome_nao_vai_ao_gravador(site, paginas, monkeypatch):
     d = _com_a_lista(site, AULAS_DAS_ABAS, _tela_das_abas, 32)
     monkeypatch.setattr(cursos_robo, "gravar_a_aula", lambda *a, **o: pytest.fail("gravou"))

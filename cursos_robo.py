@@ -517,7 +517,8 @@ def estado_da_midia(texto, agora_ms=None, pacote=PACOTE_DO_CHROME):
     Na saída do dumpsys media_session, a sessão de mídia do Chrome: {"estado", "posicao"}; com mais de uma, a
     que está tocando. None sem sessão do Chrome. A posição, em segundos, é a que o Chrome anotou e, com o
     vídeo tocando e o relógio do celular (agora_ms, o tempo desde que ele ligou, o mesmo da sessão), a de
-    agora. Só o estado e o tempo: o título da aula, que a sessão também tem, nunca sai daqui.
+    agora. O "tocando" com a velocidade 0 está carregando, e a imagem não anda: em 27/12/2026, a aula 4 do curso 32 ficou
+    quase 2 h assim, no 1º quadro. Só o estado e o tempo: o título da aula, que a sessão também tem, nunca sai daqui.
     """
     sessoes = []
     for linha in (texto or "").splitlines():
@@ -530,16 +531,18 @@ def estado_da_midia(texto, agora_ms=None, pacote=PACOTE_DO_CHROME):
             velocidade = re.search(r"speed=(-?[\d.]+)", linha)
             atualizado = re.search(r"updated=(\d+)", linha)
             sessoes[-1].update(codigo=int(achado.group(1)), posicao=max(0, int(achado.group(2))),
-                               velocidade=float(velocidade.group(1)) if velocidade else 0.0,
+                               velocidade=float(velocidade.group(1)) if velocidade else None,
                                atualizado=int(atualizado.group(1)) if atualizado else 0)
     do_pacote = [s for s in sessoes if s["pacote"] == pacote and "codigo" in s]
     if not do_pacote:
         return None
     escolhida = next((s for s in do_pacote if s["codigo"] == TOCANDO), do_pacote[0])
-    posicao = escolhida["posicao"]
-    if agora_ms and escolhida["codigo"] == TOCANDO and 0 < escolhida["atualizado"] < agora_ms:
-        posicao += (agora_ms - escolhida["atualizado"]) * max(0.0, escolhida["velocidade"])
-    return {"estado": ESTADOS_DA_MIDIA.get(escolhida["codigo"], "outro"), "posicao": int(posicao) // 1000}
+    posicao, codigo = escolhida["posicao"], escolhida["codigo"]
+    if codigo == TOCANDO and escolhida["velocidade"] == 0:
+        codigo = CARREGANDO
+    if agora_ms and codigo == TOCANDO and 0 < escolhida["atualizado"] < agora_ms:
+        posicao += (agora_ms - escolhida["atualizado"]) * max(0.0, escolhida["velocidade"] or 0.0)
+    return {"estado": ESTADOS_DA_MIDIA.get(codigo, "outro"), "posicao": int(posicao) // 1000}
 
 
 def acoes_da_midia(texto, pacote=PACOTE_DO_CHROME):
@@ -7725,6 +7728,8 @@ AULA_MAIS_LONGA = 4 * 60 * 60
 FOLGA_DO_LIMITE = 30 * 60
 ESPERA_DO_GRAVADOR = 5
 NAO_TOCOU = "a aula não começou a tocar"
+# O vídeo que diz que toca e não sai do 1º quadro, nem com a página aberta de novo (cursos_guardados.acertar_o_comeco).
+NAO_ANDOU = "o vídeo não andou no player, nem com a página aberta de novo"
 # Com a duração da lista das aulas: o vídeo que já começou adiantado (o site lembra onde a pessoa parou) ou que parou
 # antes do fim não fica inteiro na gravação, e a aula volta numa noite seguinte. Do início, a 1ª posição lida não passa
 # do tempo desde que a página começou a abrir (mais COMECO_TOLERADO s); no fim, a maior chega a FOLGA_DO_FIM s da
@@ -7752,10 +7757,10 @@ DURACAO_ERRADA = "a duração da lista era menor que a do vídeo"
 
 def no_video_pela_metade(fim):
     """
-    O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os segundos)? A
-    noite segue para a aula seguinte, e esta volta numa noite seguinte.
+    O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os segundos, ou
+    NAO_ANDOU)? A noite segue para a aula seguinte, e esta volta numa noite seguinte.
     """
-    return fim.startswith((NAO_DO_INICIO, ANTES_DO_FIM, PASSOU_DA_DURACAO))
+    return fim.startswith((NAO_DO_INICIO, ANTES_DO_FIM, PASSOU_DA_DURACAO, NAO_ANDOU))
 
 
 def passou_da_duracao(midia, maior, duracao):
@@ -7979,6 +7984,11 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                     _saida(d, ["input", "keyevent", TECLAS_DA_MIDIA["tocar"]])
                 elif fim == "o vídeo parou":
                     tocar(d)
+                else:
+                    # Carregando sem andar: a pausa e o play de novo, no ponto em que ele está.
+                    for tecla in ("pausar", "tocar"):
+                        _saida(d, ["input", "keyevent", TECLAS_DA_MIDIA[tecla]])
+                        pausa(1)
                 olho.de_novo()
                 continue
             if not fim and duracao and relogio() - comeco > duracao + FOLGA_DA_DURACAO + retomadas * CARREGANDO_DEMAIS:

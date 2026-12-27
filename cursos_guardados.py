@@ -1064,18 +1064,24 @@ def em_numeros(info):
 # As teclas que os players de vídeo dos sites costumam aceitar, com o player em foco: 0 e Home, o começo; f, a tela cheia.
 TECLAS_DO_COMECO, TECLA_DA_TELA_CHEIA = ("KEYCODE_0", "KEYCODE_MOVE_HOME"), "KEYCODE_F"
 VOLTAS_PELA_MIDIA = 60      # vezes que a tecla de mídia volta uns segundos, no máximo
+# Leituras seguidas (2 s cada) do vídeo carregando, sem andar, até ele ser posto de novo no ponto em que está.
+PRESO_AO_CARREGAR = 5
 
 
 def tocar_o_video(d, pausa):
     """
     O vídeo tocando, conferido pela sessão de mídia do Chrome: o pausado volta pela tecla de mídia, sem toque na tela; o que ainda não
-    tem sessão, pelo play da página (no site do quadro fechado, o meio dele). True com ele tocando.
+    tem sessão, pelo play da página (no site do quadro fechado, o meio dele); e o que fica carregando, sem andar, uma vez de novo
+    (_destravar). True com ele tocando.
     """
-    tocado = False
+    tocado, preso = False, 0
     for _ in range(cursos_robo.ESPERA_DO_PLAY // cursos_robo.PASSO_DA_ESPERA):
         midia = cursos_robo.midia_do_chrome(d)
         if midia and midia["estado"] == "tocando":
             return True
+        preso = preso + 1 if midia and midia["estado"] == "carregando" else 0
+        if preso == PRESO_AO_CARREGAR:
+            _destravar(d, pausa)
         if not tocado and not cursos_robo._tocando_ou_carregando(midia):
             tocado = True
             if midia:
@@ -1088,9 +1094,38 @@ def tocar_o_video(d, pausa):
     return False
 
 
+def _destravar(d, pausa):
+    """O vídeo que não anda pausado e tocado de novo: no começo dele, pela ponta da barra (voltar_ao_comeco); no meio, onde está."""
+    if _no_comeco(d):
+        voltar_ao_comeco(d, pausa)
+    else:
+        cursos_robo.pausar_o_que_toca(d, pausa)
+    cursos_robo._saida(d, ["input", "keyevent", cursos_robo.TECLAS_DA_MIDIA["tocar"]])
+
+
 def _no_comeco(d):
     midia = cursos_robo.midia_do_chrome(d)
     return bool(midia) and midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR
+
+
+def acertar_o_comeco(d, numero, aula, pausa):
+    """
+    Antes de o gravador ligar, com o celular mudo: o vídeo toca uns segundos, prova que anda e volta ao começo, pausado. O que não anda
+    tem a página aberta de novo pelo endereço, uma vez. True com o vídeo que anda.
+
+    Em 27/12/2026, a aula 4 do curso 32 só mostrou de onde o site a retomava (23 min) com o gravador ligado; a volta ao começo religou o
+    gravador no meio, e o vídeo ficou preso no 1º quadro, "tocando", por quase 2 h, duas vezes, porque a página presa seguiu aberta.
+    """
+    for vez in (1, 2):
+        if tocar_o_video(d, pausa):
+            cursos_robo.pausar_o_que_toca(d, pausa)
+            midia = cursos_robo.midia_do_chrome(d)
+            if midia and midia["posicao"] > cursos_robo.COMECO_DO_REINICIAR:
+                voltar_ao_comeco(d, pausa)
+            return True
+        if vez == 1 and (abrir_o_endereco(d, numero, aula.get("endereco") or "", pausa) or not _voltar_ao_alto(d, pausa, aula)):
+            break
+    return False
 
 
 def _ao_comeco_pelas_teclas(d, xml, pausa):
@@ -1213,12 +1248,9 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
     if not _guardar_a_pagina_antes(d, numero, indice, aula, pausa, vigiar):
         return False, False, nova.SAIU_NA_LEITURA_DO_TEXTO
     cursos_robo.pausar_o_que_toca(d, pausa)   # a página aberta de novo começa a tocar sozinha
-    if quadro_fechado(d.dump_hierarchy()) and not cursos_robo.midia_do_chrome(d) and tocar_o_video(d, pausa):
-        # Este player começa sozinho e mudo, sem a sessão de mídia: o toque nele liga o som (o celular está mudo) e o põe em foco.
-        cursos_robo.pausar_o_que_toca(d, pausa)
-    midia = cursos_robo.midia_do_chrome(d)
-    if midia and midia["posicao"] > cursos_robo.COMECO_DO_REINICIAR:
-        voltar_ao_comeco(d, pausa)
+    # No site do quadro fechado, o player começa sozinho e mudo, sem a sessão de mídia: o toque nele liga o som e o põe em foco.
+    if not acertar_o_comeco(d, numero, aula, pausa):
+        return True, False, cursos_robo.NAO_ANDOU
     porque = entrar_na_tela_cheia(d, pausa) if cursos_robo.VIDEO_DEITADO else "desligada"
     cursos_robo._anotar_a_tela_cheia(not porque, porque)
     conferida = []

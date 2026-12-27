@@ -466,6 +466,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     própria plataforma; o e-mail e a senha vêm depois dele. O robô esperou a aula quatro vezes e parou. **Regra:** a página sem campos e
     com um botão de login é uma etapa do login, e não uma página que não chegou; e o botão só é tocado quando o nome dele é o do site da
     barra de endereço, nunca o do Google ou da Apple.
+81. **O vídeo que diz "tocando" e não anda** (27/12, 17h32 e 19h44, a 1ª videoaula do site do curso guardado 2, Chrome 159, Motorola). A
+    aula de 1 h 50 foi gravada duas vezes por quase 2 h, e as duas foram embora: a sessão de mídia dizia "tocando, em 0 s", com a
+    velocidade 0, e a tela mostrava o 1º quadro parado. O site só disse de onde retomava o vídeo (23 min) com o gravador já ligado; a volta
+    ao começo religou o gravador no meio, o player travou, e a página travada seguiu aberta para a vez seguinte. Quatro testes no celular
+    acharam isso: a mesma página, sem o gravador, continuava presa; aberta de novo, tocou, foi ao começo e andou. **Regra:** "tocando" só
+    vale com a velocidade da sessão acima de 0; o começo do vídeo é acertado antes de o gravador ligar, com o celular mudo e o vídeo
+    andando; e a página de um vídeo que não anda é aberta de novo, nunca reaproveitada. Para ver uma gravação longa sem parar nada, o
+    `cursos_robo.yml` com `espiar`: 46 MB em 30 min já diziam que a imagem não mudava.
 
 ## O que deu certo e vale repetir
 
