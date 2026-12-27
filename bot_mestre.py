@@ -3313,12 +3313,15 @@ def destinos_da_isca(tipo):
 
 
 async def por_a_apresentacao_dos_canais():
-    """Ao ligar e uma vez por dia, o nome, a descrição e a foto do Canal Afiliados e do Viral, e a descrição do Grupo Público e
-    da Central de Achadinhos; cada texto e cada arquivo entra uma vez só (apresentacao_canais)."""
+    """Ao ligar e uma vez por dia, o nome, a descrição e a foto do Canal Afiliados e do Viral, a descrição e a foto do Grupo Público e
+    da Central de Achadinhos, e a foto dos Autorais e do grupo dos amigos; cada texto e cada arquivo entra uma vez só
+    (apresentacao_canais)."""
     publico = ler_submissao_config().get("grupo_id")
-    await apresentacao_canais.aplicar(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID, "central": BUSCA_GRUPO_ID,
-                                            "publico": None if publico == "Não definido" else publico})
-    await apresentacao_canais.por_as_fotos(bot, {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID})
+    lugares = {"canal": GRUPO_ID, "viral": GRUPO_VIRAL_ID, "central": BUSCA_GRUPO_ID,
+               "publico": None if publico == "Não definido" else publico}
+    await apresentacao_canais.aplicar(bot, lugares)
+    await apresentacao_canais.por_as_fotos(bot, dict(lugares, autorais=pool_contas.obter_destino_autorais(),
+                                                     amigos=amigos_shopee_video.ler()["grupo"]))
 
 
 # A isca de cupons, o convite para um amigo e o endereço do canal nos botões da mensagem fixada (apresentacao_canais.COMECO).

@@ -14,6 +14,7 @@ import db
 from conftest import rodar
 
 LUGARES = {"canal": -100111, "viral": -100222, "publico": -100333, "central": -100444}
+OS_DOIS = {lugar: LUGARES[lugar] for lugar in ("canal", "viral")}
 DELE = "👇 Link de Convite para esse grupo: https://t.me/canal_de_teste"
 
 
@@ -105,6 +106,8 @@ def test_o_bot_poe_nos_tres_lugares_ao_ligar(bm, monkeypatch, grupo, esperado):
     sub = bm.ler_submissao_config()
     sub["grupo_id"] = grupo
     bm.salvar_submissao_config(sub)
+    db.salvar_config("autorais_config", {"destino": "-1007"})
+    db.salvar_config(bm.amigos_shopee_video.CHAVE, {"grupo": -1008})
     pedidos = []
 
     async def aplicar(bot, lugares):
@@ -113,7 +116,8 @@ def test_o_bot_poe_nos_tres_lugares_ao_ligar(bm, monkeypatch, grupo, esperado):
     monkeypatch.setattr(ap, "por_as_fotos", aplicar)
     rodar(bm.por_a_apresentacao_dos_canais())
     assert pedidos == [{"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID, "central": bm.BUSCA_GRUPO_ID, "publico": esperado},
-                       {"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID}]
+                       {"canal": bm.GRUPO_ID, "viral": bm.GRUPO_VIRAL_ID, "central": bm.BUSCA_GRUPO_ID, "publico": esperado,
+                        "autorais": -1007, "amigos": -1008}]
 
 
 def test_a_foto_nova_entra_no_mesmo_dia_sem_reiniciar_o_bot(bm):
@@ -157,32 +161,43 @@ def test_a_foto_do_canal_e_quadrada_e_serve_ao_telegram(lugar):
 
 def test_a_foto_nova_entra_uma_vez_guarda_a_de_antes_e_respeita_a_do_rafael(monkeypatch, tmp_path):
     bot = _ComFotos()
-    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA, "viral": ap.POSTA}
+    assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {"canal": ap.POSTA, "viral": ap.POSTA}
     assert bot.fotos == {LUGARES[lugar]: _da_pasta(lugar) for lugar in ("canal", "viral")}
-    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {} and bot.postas == 2       # o próximo restart não mexe
+    assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {} and bot.postas == 2       # o próximo restart não mexe
     # Uma foto nossa nova não tira a que o Rafael pôs por cima, e a de antes guardada continua a dele.
     bot.fotos[LUGARES["viral"]] = b"a que o Rafael trocou"
     for lugar in ap.FOTOS:
         (tmp_path / ap.FOTOS[lugar]).write_bytes(f"nova do {lugar}".encode())
     monkeypatch.setattr(ap, "PASTA_DAS_FOTOS", str(tmp_path))
-    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA, "viral": ap.MUDADA_A_MAO}
+    assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {"canal": ap.POSTA, "viral": ap.MUDADA_A_MAO}
     assert bot.fotos == {LUGARES["canal"]: b"nova do canal", LUGARES["viral"]: b"a que o Rafael trocou"}
     # "Volta": a foto que estava lá antes da 1ª nossa.
     monkeypatch.setattr(ap, "FOTOS", {"canal": ap.ANTES})
-    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA} and bot.fotos[LUGARES["canal"]] == b"dele 1"
-    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {}
+    assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {"canal": ap.POSTA} and bot.fotos[LUGARES["canal"]] == b"dele 1"
+    assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {}
     assert _anotado() == [(ap.POSTA, "canal:foto", 1), (ap.POSTA, "viral:foto", 1), (ap.POSTA, "canal:foto", 1),
                           (ap.MUDADA_A_MAO, "viral:foto", None), (ap.POSTA, "canal:foto", 1)]
 
 
+def test_cada_canal_e_grupo_do_rafael_tem_a_foto_dele_e_a_de_antes_guardada():
+    # "Se caso você optar por mudar a foto dos outros grupos também, [...] pode mudar" e "não é para deletar nenhuma logo" (26/12/2026).
+    lugares, bot = {lugar: -(100 + n) for n, lugar in enumerate(ap.FOTOS)}, _ComFotos()
+    bot.fotos = {chat: f"dele {lugar}".encode() for lugar, chat in lugares.items() if lugar != "autorais"}
+    assert rodar(ap.por_as_fotos(bot, lugares)) == dict.fromkeys(ap.FOTOS, ap.POSTA)
+    assert bot.fotos == {chat: _da_pasta(lugar) for lugar, chat in lugares.items()} and len(set(bot.fotos.values())) == 6
+    antes = db.ler_config(ap.CHAVE_DAS_FOTOS, {})
+    assert {lugar: base64.b64decode(foto).decode() for lugar, foto in antes.items()} == {
+        lugar: f"dele {lugar}" for lugar in ap.FOTOS if lugar != "autorais"}
+
+
 def test_a_foto_recusada_tenta_de_novo_e_a_de_antes_continua_guardada():
     bot = _ComFotos(recusa=True)
-    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.RECUSADA, "viral": ap.RECUSADA}
+    assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {"canal": ap.RECUSADA, "viral": ap.RECUSADA}
     assert bot.fotos[LUGARES["canal"]] == b"dele 1" and (ap.RECUSADA, "canal:foto", 0) in _anotado()
     bot.recusa = False
     # A que entrou e não foi confirmada (a resposta do Telegram se perdeu) não vira a "de antes".
     bot.fotos[LUGARES["canal"]] = b"a nossa, sem a confirmacao"
-    assert rodar(ap.por_as_fotos(bot, LUGARES)) == {"canal": ap.POSTA, "viral": ap.POSTA}
+    assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {"canal": ap.POSTA, "viral": ap.POSTA}
     antes = db.ler_config(ap.CHAVE_DAS_FOTOS, {})
     assert {lugar: base64.b64decode(foto) for lugar, foto in antes.items()} == {"canal": b"dele 1", "viral": b"dele 2"}
 

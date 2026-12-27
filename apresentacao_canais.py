@@ -70,7 +70,10 @@ NOMES = {
 # canal e o logotipo da Shopee, em letras que não se liam no tamanho da busca. O desenho é nosso
 # (.claude/scripts/gerar_fotos_dos_canais.js). Com ANTES no lugar do arquivo, volta a foto que estava lá.
 PASTA_DAS_FOTOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "midia")
-FOTOS = {"canal": "foto_do_canal.jpg", "viral": "foto_do_viral.jpg"}
+# Os grupos entraram em 26/12/2026, por ele: "Se caso você optar por mudar a foto dos outros grupos também, [...] pode mudar". DECISOES.md,
+# Canal principal.
+FOTOS = {"canal": "foto_do_canal.jpg", "viral": "foto_do_viral.jpg", "publico": "foto_do_publico.jpg",
+         "central": "foto_da_central.jpg", "autorais": "foto_dos_autorais.jpg", "amigos": "foto_dos_amigos.jpg"}
 CHAVE_DAS_FOTOS = "fotos_dos_canais"
 ANTES = "antes"
 

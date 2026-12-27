@@ -8,7 +8,7 @@ import checkup
 import edicao_claude
 import mudancas_rafael as mr
 import pytest
-from conftest import rodar
+from conftest import inserir, rodar
 from fuso import fuso_horario
 
 AGORA = datetime(2026, 12, 22, 15, 10, tzinfo=fuso_horario)
@@ -28,6 +28,24 @@ def test_a_mensagem_traz_o_antes_o_depois_e_como_desfazer():
     assert len(mr.montar_aviso(mr.mudanca(maior))) < 4096
     with pytest.raises(ValueError):
         mr.nova(dict(NOME, antes=" "), AGORA)
+
+
+def test_a_mudanca_avisada_antes_diz_a_hora_em_que_entra_no_ar():
+    # Pedido do Rafael (26/12/2026, 23h03): "ser livre para tentar melhorar o que bem entender. Desde que me avise antes".
+    assert mr.nova(dict(NOME, quando="hoje, por volta das 6h"), AGORA) == 1
+    texto = mr.montar_aviso(mr.mudanca(1))
+    assert "⏰ <b>Entra no ar:</b> hoje, por volta das 6h" in texto and "Se não quiser, responda <b>volta 1</b>" in texto
+    assert "Entra no ar" not in mr.montar_aviso(dict(mr.mudanca(1), desfeita="2026-12-22 18:00:00"))
+    assert mr.passa_do_limite(dict(NOME, quando="x" * 81)) == ["quando com 81 letras (máximo 80)"]
+
+
+def test_a_tabela_de_antes_ganha_a_hora_sem_perder_nada():
+    inserir("CREATE TABLE mudancas_rafael (id INTEGER PRIMARY KEY AUTOINCREMENT, onde TEXT, antes TEXT, depois TEXT, porque TEXT, "
+            "ver TEXT, criada TEXT, mensagem INTEGER, resposta TEXT, respondida_em TEXT, quer_volta INTEGER DEFAULT 0, tratada TEXT, "
+            "desfeita TEXT)")
+    inserir("INSERT INTO mudancas_rafael (onde, antes, depois, porque, criada) VALUES ('Viral', 'a', 'b', 'c', '2026-12-22 10:00:00')")
+    assert mr.mudanca(1)["onde"] == "Viral" and mr.mudanca(1)["quando"] is None
+    assert mr.nova(dict(NOME, quando="hoje, às 6h"), AGORA) == 2 and mr.mudanca(2)["quando"] == "hoje, às 6h"
 
 
 @pytest.mark.parametrize("texto, esperado", [
