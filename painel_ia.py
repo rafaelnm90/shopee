@@ -206,7 +206,7 @@ async def receber_chave(message: types.Message, state: FSMContext):
         api_gemini.tirar_chave_gratis()
         await state.clear()
         logger.info("🗑️ IA: chave grátis tirada.")
-        await message.answer("🗑️ Chave grátis tirada. Os robôs usam só a reserva.")
+        await message.answer("🗑️ Chave principal tirada. Os robôs usam só a reserva.")
         await painel_handler(message, state)
         return
     if not PARECE_CHAVE.fullmatch(texto):
