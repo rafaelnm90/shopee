@@ -47,7 +47,12 @@ _PROMESSAS = (
         r"|\bperd\w+ (?:\w+ ){0,2}(?:peso|barriga|medidas|quilos?)\b|\bsec\w+ (?:a )?barriga\b"
         r"|\bqueim\w+ (?:\w+ ){0,2}(?:gordur\w+|calorias?)\b|\bbarriga (?:chapada|negativa|sequinha)\b"
         r"|\b(?:firm|model|mold|afin|empin|levant)(?:a|am|ou|aram|ar) (?:bem )?" + _FORMAS + r"\b"
-        r"|\bimunidade\b|\bcolesterol\b|\bdiabet\w*|\bpress[ãa]o alta\b|\bdetox\b", re.I)),
+        r"|\bimunidade\b|\bcolesterol\b|\bdiabet\w*|\bpress[ãa]o alta\b|\bdetox\b"
+        # O óleo labial da amostra das 5h43 de 27/12/2026: "Pare de sofrer com a boca descamando", "Meus lábios não ressecam mais".
+        r"|\b(?:boca|l[áa]bios?|pele|rosto) (?:\w+ ){0,4}(?:ressec|descam|descasc|rach)\w*|\b(?:boca|l[áa]bios?|pele) (?:\w+ ){0,2}secas?\b"
+        r"|\b(?:m[ãa]os?|p[ée]s?|calcanhar(?:es)?|cotovelos?|cabelos?|couro cabeludo) (?:\w+ ){0,4}(?:ressec|descam|rachad)\w*"
+        r"|\b(?:ressec|descam|rachad)\w* (?:\w+ ){0,2}(?:[dn]?[oa]s?) (?:boca|l[áa]bios?|pele|m[ãa]os?|p[ée]s?|calcanhar(?:es)?|cabelos?)\b",
+        re.I)),
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|horas|o dia|a vida|para|pra|por)\b"
@@ -71,6 +76,8 @@ _PROMESSAS = (
         r"|\b(?:alta|boa|[óo]tima|muita|mais) fixa[çc][ãa]o\b"
         r"|\b(?:cheir\w+|perfum\w+|exala\w*|fragr[âa]ncias?|batom|maquiagem|esmalte) (?:\w+ ){0,5}"
         r"(?:o dia (?:todo|inteiro)|a noite (?:toda|inteira)|por horas|\w+ horas|n[ãa]o sai)\b"
+        r"|\bhidrat\w+ (?:\w+ ){0,4}(?:o dia (?:todo|inteiro)|a noite (?:toda|inteira)|por horas|\w+ horas)\b"
+        r"|\bsem (?:\w+ ){0,2}(?:derrubar|derramar|sujar|molhar) (?:\w+ )?nada\b"
         r"|\bsola (?:\w+ ){0,2}gruda\w*|\bgrud\w+ no ch[ãa]o\b"
         r"|\b(?:mesmo|nem|at[ée] (?:em|n[oa]s?|com)) (?:\w+ ){0,6}(?:molhad|[úu]mid)\w*", re.I)),
     # A palavra de tempo e de resultado é o que mais dá vídeo restrito nas lojas de vídeo (aula 137 do curso 26, 27/12/2026).

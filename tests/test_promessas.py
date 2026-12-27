@@ -84,6 +84,20 @@ def test_resultado_no_corpo_de_quem_usa_e_promessa():
     assert promessas.promessa("Faz o cabelo crescer", "Tônico do Crescimento Capilar") == promessas.PROMETE_NO_CORPO
 
 
+def test_a_boca_e_a_pele_que_param_de_ressecar_sao_promessa():
+    # As frases do óleo labial na amostra das 5h43 de 27/12/2026.
+    for texto in ("Pare de sofrer com a boca descamando", "Meus lábios não ressecam mais", "Minha boca nunca mais descascou",
+                  "Nunca mais fiquei com a boca seca", "Acabou a boca rachada no frio", "Adeus, calcanhar rachado",
+                  "Chega de ressecamento na pele", "Meu cabelo não resseca mais"):
+        assert promessas.promessa(texto, "Óleo Labial Hidratante") == promessas.PROMETE_NO_CORPO, texto
+    for texto in ("Lábios hidratados o dia inteiro", "POV: você come no carro sem derrubar nada", "Cozinhe sem sujar quase nada"):
+        assert promessas.promessa(texto) == promessas.PROMETE_DEMAIS, texto
+    for texto in ("Minha boca ficou macia e hidratada", "Descasca o alho sem sujar a mão", "Descasca o fio em um segundo",
+                  "A mão segura firme e descasca tudo", "A roupa seca na varanda", "Eu: derrubo o lanche no banco do carro",
+                  "O cabelo seca enquanto eu me arrumo"):
+        assert promessas.promessa(texto) == "", texto
+
+
 def test_resultado_com_prazo_e_promessa():
     # A aula 137 do curso 26 (27/12/2026): "elimine", "acabe com" e "em 12 dias" são o que mais dá vídeo restrito.
     for texto in ("Elimine manchas em 12 dias", "Resultado em 7 dias", "Cabelo novo em três lavagens", "Mudou em só uma semana",
