@@ -306,7 +306,7 @@ describe("no celular", { concurrency: 3 }, () => {
     const comeco = Date.now();
     await elo(/^Dark,/).click();
     await irAoStreaming(c);
-    await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu o T1 E1 até o fim\. Se emendar os próximos, ele pergunta até qual\.$/).waitFor();
+    await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu o T1\sE1 até o fim\. Se emendar os próximos, ele pergunta até qual\.$/).waitFor();
     await botao("Voltar").click();
     // O segundo aviso toma o lugar do primeiro. Cada episódio tem 52 minutos.
     for (const [minutos, titulo] of [[53, "Viu Dark T1 E1 até o fim?"], [105, "Dark: viu até o T1 E2?"]]) {
@@ -330,7 +330,7 @@ describe("no celular", { concurrency: 3 }, () => {
 
     const outra = Date.now() + 105 * UM_MINUTO;
     await botao("Vou ver na TV").click();
-    await pagina.getByText(/se você viu o T1 E2 até o fim/).waitFor();
+    await pagina.getByText(/se você viu o T1\sE2 até o fim/).waitFor();
     await marcados(casa, 3);
     await casa.mundo.relogio(outra + 53 * UM_MINUTO);
     assert.deepEqual(await c.naTela(), ["Viu Dark T1 E2 até o fim?"]);
@@ -400,7 +400,7 @@ describe("no celular", { concurrency: 3 }, () => {
     await tela.getByRole("combobox", { name: "Temporada" }).selectOption({ label: "Temporada 3" });
     await tela.getByRole("combobox", { name: "Episódio" }).selectOption("2");
     await botao("Pronto", tela).click();
-    await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu o T3 E2 até o fim\. /).waitFor();
+    await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu o T3\sE2 até o fim\. /).waitFor();
     await marcados(casa, 2);
     await casa.mundo.relogio(comeco + 53 * UM_MINUTO);
     assert.deepEqual(await c.naTela(), ["Viu Dark T3 E2 até o fim?"], "os 20 minutos que já tinham passado são dele");

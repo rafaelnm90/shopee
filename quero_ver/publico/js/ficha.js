@@ -3,7 +3,7 @@
  * está, e o voltar do celular fecha, porque ela tem endereço próprio.
  */
 
-import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi } from "./base.js";
+import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi, semPartir } from "./base.js";
 import { IMAGENS, caixinha, larguraDoTexto } from "./capa.js";
 import { coletanea } from "./coletanea.js";
 import { andamento, comecou, emDia } from "./episodios.js";
@@ -265,7 +265,8 @@ export function criarFicha(raiz, { aoFechar }) {
     if (agora === desenhada) {
       // O tempo que o ajudante conta anda sozinho, sem mexer no resto da ficha.
       const frase = raiz.querySelector(".contando p");
-      if (frase && frase.textContent !== contando(t)) frase.textContent = contando(t);
+      const dizeres = frase && semPartir(contando(t));
+      if (frase && frase.textContent !== dizeres) frase.textContent = dizeres;
       return;
     }
     const mesma = desenhada && raiz.dataset.id === id;

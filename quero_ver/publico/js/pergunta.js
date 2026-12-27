@@ -61,8 +61,7 @@ export function criarPergunta(el) {
       responderDaTv({ n, resposta: "era", marcou: vistos.length === episodios.length ? "tudo" : "parte" });
     };
     const varios = episodios.length > 1;
-    // O "T1" não fica no fim de uma linha com o "E4" no começo da outra.
-    const apoio = varios ? `${texto.slice(0, -1)}: ${emFrase(t, episodios).replaceAll(" E", "\u00a0E")}.` : texto;
+    const apoio = varios ? `${texto.slice(0, -1)}: ${emFrase(t, episodios)}.` : texto;
     if (soParte === n) return ateQual({ t, episodios, apoio, viu, saida: ["Voltar", () => (soParte = null)] });
     const fazer = {
       era: () => viu(episodios),

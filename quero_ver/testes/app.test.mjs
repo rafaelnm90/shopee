@@ -822,7 +822,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Minha lista").click();
     await botao("Desenho 2").click();
     await botao("Sortear", pagina.locator(".do-topico")).click();
-    await sorteio.getByText(/Comece pelo T1 E1, “Piloto”/).waitFor();
+    await sorteio.getByText(/Comece pelo T1\sE1, “Piloto”/).waitFor();
     assert.equal(await chave.getAttribute("aria-checked"), "false", "o Sortear do tópico tira um título, na ordem");
 
     // Do streaming também: a série que sai não está na lista, e o episódio visto a põe nela.
@@ -830,10 +830,10 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Dos streamings").click();
     await sorteio.getByText(/^\d+ séries nos seus streamings$/).waitFor();
     const [nome] = await sorteios(1);
-    assert.match(await c.letreiro(), / · T\d+ E\d+ · |\sT\d+ E\d+ · /);
+    assert.match(await c.letreiro(), / · T\d+\sE\d+ · |\sT\d+\sE\d+ · /);
     await botao("Quero ver", sorteio).waitFor();
     await botao("Vi este episódio").click();
-    await sorteio.getByText(/^Você já viu o T\d+ E\d+\.$/).waitFor();
+    await sorteio.getByText(/^Você já viu o T\d+\sE\d+\.$/).waitFor();
     await elo("Minha lista").click();
     await pagina.getByRole("list", { name: /^(Para ver|Assistindo)$/ }).getByRole("link", { name: nome }).first().waitFor();
     await c.fechar();
@@ -1485,7 +1485,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await irAoStreaming(c);
     await voltarDepoisDe(pagina, 100);
     await pergunta.getByText("Dark: até qual você viu?").waitFor();
-    assert.deepEqual(await pergunta.getByRole("button").allTextContents(), ["T1 E2", "T1 E3", "Nenhum"]);
+    assert.deepEqual(await pergunta.getByRole("button").allTextContents(), ["T1\u00a0E2", "T1\u00a0E3", "Nenhum"], "o T1 não se separa do E2 no fim da linha");
     await c.fiscalizar("a pergunta da série");
     await botao("T1 E3", pergunta).click();
     await pagina.getByText("Dark: T1 E2 e T1 E3 vistos.").waitFor();

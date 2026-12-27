@@ -5,6 +5,9 @@
 
 const SVG = "http://www.w3.org/2000/svg";
 
+/** A frase em que "T1 E3" não se parte entre duas linhas. */
+export const semPartir = (frase) => frase.replace(/\bT(\d+) E(?=\d)/g, "T$1\u00a0E");
+
 /** Monta um elemento. `estilo` recebe propriedades de CSS, `dados` vira data-*, e "onclick" liga o clique. */
 export function h(nome, props, ...filhos) {
   const el = nome === "svg" ? document.createElementNS(SVG, nome) : document.createElement(nome);
@@ -15,7 +18,7 @@ export function h(nome, props, ...filhos) {
     else if (chave.startsWith("on")) el.addEventListener(chave.slice(2), valor);
     else el.setAttribute(chave, valor === true ? "" : valor);
   }
-  el.append(...filhos.flat(Infinity).filter((f) => f != null && f !== false));
+  el.append(...filhos.flat(Infinity).filter((f) => f != null && f !== false).map((f) => (typeof f === "string" ? semPartir(f) : f)));
   return el;
 }
 

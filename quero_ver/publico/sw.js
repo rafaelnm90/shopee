@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "cfe9b2bdac";
+const VERSAO = "a233f91bbf";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -14,14 +14,14 @@ const ARQUIVOS = {
   "/js/ajudante.js": "sha256-tCeVStuKQT5IOYgnWIh13WVbiX91u8n8IpyJ81hbGMc=",
   "/js/anime.js": "sha256-oJnj+hLh2bay0QAx0iy6vdG5B8//yxbtSHrbOtENXno=",
   "/js/avisos.js": "sha256-mjUJrgrQjDInS8LcbLo4IHTpk+2kpgcLpIMLZqBlAKQ=",
-  "/js/base.js": "sha256-OHhDl0yG5eLc67OuQwTUoGPMyGg5hsLRh5vfsY0SSDA=",
+  "/js/base.js": "sha256-+gPPVYf5sLGp3FY7oqv031xjVUfXL4NsvceDjUkN4hY=",
   "/js/busca.js": "sha256-mgx/aOH8o7+yNYQZBSGTgtrtc6MvW/pL5fD6riN/roY=",
   "/js/capa.js": "sha256-8AuIzwobqlb4y9PVHApHpGVXw77ldIkadaGAenb1g74=",
   "/js/claude.js": "sha256-L7qbZL4TtQZ7OrL7Hk2kzSEdhFAldULut+bqrV1xhOQ=",
   "/js/coletanea.js": "sha256-PwWcbbDZhhp9Mqg2wSNJ55lT2ac/gr/gNGN0+LGELPY=",
   "/js/episodio_aleatorio.js": "sha256-wy77/sLhis/ovdMF402Z0A7FkY+vIKMHrVaIyeaLDUM=",
   "/js/episodios.js": "sha256-qvdsdthTA114fm2fP2ew15Aszztb5RYjgixdPvg/MZo=",
-  "/js/ficha.js": "sha256-TlBlv2J3aczUeDzo+KnlP2+vyjsHCrxDFbaB6DKh6Sg=",
+  "/js/ficha.js": "sha256-lXPws/HTuv9v2YXKBVDs8oFXkrYztf8mkYA0y+gJwwY=",
   "/js/ficha_episodios.js": "sha256-nJNXCbIyo23Y7VULv3mhfqb8YPYLaCnUW+JJxEwuMPQ=",
   "/js/filtros.js": "sha256-3vIHCyWuoPW+0Jp43fWSortljvqTRu00JvGJzOB5vOA=",
   "/js/franquias.js": "sha256-uOjKKYBIVV6H8/CyxjFqHpycK7f3IywgPk7d7dRt4wI=",
@@ -37,7 +37,7 @@ const ARQUIVOS = {
   "/js/originais.js": "sha256-X+Duh67TaaeOr/eHVcVTWWuL3hCXsiTjdvL0ljHGcI8=",
   "/js/paginas.js": "sha256-4mIbLJQmOHvGxoRtQm/jowECi23SxSZFkHZEAAklY4M=",
   "/js/pecas.js": "sha256-FeezOm/ZnL31LiO3OLr4t1/M1y7E95RVEEffO8RB1mQ=",
-  "/js/pergunta.js": "sha256-hRrZtkaBnb+A9bmwiDHlPPFKc7YmYOWQHfeNXD6pkv0=",
+  "/js/pergunta.js": "sha256-Na0PUu0PK1KG4OWX2xo59jVnhZ8KbA2bQSkXxNH3CWU=",
   "/js/por_cima.js": "sha256-vwLjucnRlwJjHGanJ5YsHOU1NmKifN2/x+SE6igfzZQ=",
   "/js/porta.js": "sha256-Ij8EeIf4VLi419/6wBtcODpgt+vQHratnah3ZX4dmH4=",
   "/js/saga.js": "sha256-fvcTP+JcQrAbvlDzzk6vU0NuMc1KyP0ZKq6M9v7f2ms=",
