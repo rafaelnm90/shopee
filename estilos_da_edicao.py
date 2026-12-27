@@ -489,8 +489,8 @@ PROMPT_DA_IMAGEM = (
     "certo para essa imagem: troque só a palavra que não bate, quando dá (\"O preto combina com tudo\", na imagem do azul, vira \"O "
     "azul combina com tudo\"); senão, um novo, no mesmo tom (o engraçado continua engraçado), que diga o que a pessoa ganha com o que "
     "aparece ali, com verbo, e nunca uma etiqueta (\"Estojo solto\", \"Muitas divisórias\") nem uma ordem (\"Toque no pompom\"). "
-    "Ele tem de 2 a 6 palavras, até as letras que vêm no fim dele, em português certo, sem emoji, sem elogio que cabe em qualquer produto (bonito, "
-    "lindo, estiloso) "
+    "Ele tem de 2 a 6 palavras, até as letras que vêm no fim dele, em português certo, sem emoji, sem elogio que cabe em qualquer "
+    "produto (bonito, lindo, estiloso) "
     "e diferente de todos os outros da lista. Em \"forte\", a palavra dele que fica maior. " + _NUNCA + "\n\nResponda só com um "
     "JSON: {{\"textos\": [{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"outro\": \"\", \"forte\": \"\"}}]}}, "
     "com um item para cada número.")
@@ -792,7 +792,10 @@ PROMPT_DAS_COMPRIDAS = (
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
-SO_NARRA, E_ORDEM = "só narra a mão", "é uma ordem"
+SO_NARRA, E_ORDEM, DA_ETIQUETA_DA_LOJA = "só narra a mão", "é uma ordem", "só aparece a etiqueta da loja"
+# A mão na etiqueta da loja não mostra nada do produto, e a IA inventa o que ela seria: "Guardei documento atrás" e "Veio com manual", na
+# mesma mochila de 27/12/2026.
+NA_ETIQUETA_DA_LOJA = re.compile(r"\bm[ãa]os?\b(?: \w+){1,4} etiquetas?\b", re.IGNORECASE)
 APARECE_TARDE, NAO_APARECE, FORA_DO_CORPO = "aparece tarde", "não aparece", "fora do corpo"
 COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
 OUTRA_VERSAO, SERVIA, NA_CONFERENCIA = "outra versão", "servia", "na conferência"
@@ -935,6 +938,8 @@ def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_prod
                                      "emoji": linha.get("emoji")}], duracao, do_produto, emojis, nome)
             porque = _porque_o_texto_sai(serve[0]["texto"], str(linha.get("verbo") or ""), vista.get(letra, ""), estilo,
                                          [frase] * bool(frase) + [certo["texto"] for certo in certos.values()]) if serve else NAO_SERVE
+            if serve and NA_ETIQUETA_DA_LOJA.search(vista.get(letra, "")) and "etiquet" not in nome.lower():
+                porque = DA_ETIQUETA_DA_LOJA
         return serve[0] if serve else {"texto": texto, "inicio": entra}, porque
     for numero, (_inicio, fim) in enumerate(momentos, 1):
         texto, porque = conferida(numero, fim)
@@ -1015,8 +1020,8 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     _textos_curtos, cada um a partir do instante em que o que ele diz já aparece (INSTANTES); None sem os quadros ou sem a resposta
     dela, e [] quando quase nenhum serve. Ela manda HISTORINHAS inteiras, e fica a que tem mais linhas que servem, a 1ª no empate;
     a ETIQUETA e o que só narra a mão só voltam quando sobra menos da metade dos momentos com texto. frase: a do começo, que abre o
-    vídeo ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, o que a IA viu, texto, porquê] de cada linha,
-    para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição normal (textos_da_normal), a historinha é a do
+    vídeo ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, o que a IA viu, texto,
+    porquê] de cada linha, para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição normal (textos_da_normal), a historinha é a do
     Dinâmico, a de quem comprou. chamada: o tempo da chamada do robô, sem texto (momentos_do_video).
     """
     do_estilo, estilo = estilo, DINAMICO if estilo == NORMAL else estilo

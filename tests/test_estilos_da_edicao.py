@@ -1688,6 +1688,24 @@ def test_o_que_so_narra_a_mao_perde_para_a_outra_historinha(conferencia, monkeyp
         assert not ee.NARRA_A_MAO.match(texto), texto
 
 
+def test_a_mao_na_etiqueta_da_loja_fica_sem_texto(conferencia, monkeypatch):
+    # A mochila de um exemplo de 27/12/2026: a mão virava a etiqueta da loja, e os textos diziam "Guardei documento atrás" e
+    # "Veio com manual".
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0])
+    linhas = [_momento(1, "a mochila de costas, com alças e etiqueta preta", "A alça abraça o ombro", "abraça"),
+              _momento(2, "a mão guarda uma etiqueta cinza no bolso", "Guardei documento atrás", "Guardei"),
+              _momento(3, "a mochila de frente", "Essa mora comigo", "mora")]
+    conferencia.resposta = _resposta(linhas)
+    diario = []
+    assert [t["texto"] for t in ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Mochila", 9.0, diario=diario)] == [
+        "A alça abraça o ombro", "Essa mora comigo"]
+    assert diario[1][-1] == ee.DA_ETIQUETA_DA_LOJA
+    # No produto que é a etiqueta, a mão com ela é a cena.
+    linhas[1] = _momento(2, "a mão cola a etiqueta no pote", "Separei todos os temperos", "Separei")
+    conferencia.resposta = _resposta(linhas)
+    assert "Separei todos os temperos" in [t["texto"] for t in ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Kit de Etiquetas", 9.0)]
+
+
 def test_a_ordem_nao_vai_para_a_tela_nem_no_lugar_do_que_a_conferencia_recusa(conferencia, monkeypatch):
     # Na mesma mochila, "Achei o pompom" virou "Toque no pompom", ao lado da seta com "Toque no produto".
     curtos = [_curto(0.0, "Já veio com estojo", fim=3.0), _curto(3.0, "Achei o pompom", fim=6.0), _curto(6.0, "Essa já é minha", fim=9.0)]
