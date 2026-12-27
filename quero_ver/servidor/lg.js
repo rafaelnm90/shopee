@@ -9,7 +9,8 @@
  * que abre tocando e outro para o da página: o jeito que serviu e os que não serviram. A `na-tela` guarda como está a tela de cada TV,
  * pelas fotos:
  * - `em`, `app`, `oQue`: a hora da última, o aplicativo e em que parte dele a TV estava, "abrindo", "perfil", "catalogo", "pagina" ou
- *   "video", se não deixou fotografar, "negada", ou vazio, se não deu para ler;
+ *   "video", se não deixa fotografar, "negada", ou vazio, se não deu para ler;
+ * - `negou`: desde quando ela só responde que não dá a foto;
  * - `lido`: o título, o episódio e o ponto do que passa, como numa olhada (tv.js), quando dava para saber;
  * - `fora`, `iguais`, `mudou`: se ela está fora do vídeo, quantas fotos seguidas dizem o mesmo disso, e desde quando, com o `doMeio` se
  *   a primeira de todas já mostrou o vídeo;
@@ -51,8 +52,9 @@ const DA_PAGINA_AO_VIDEO = UM_MINUTO;
 const UM_EPISODIO = TEMPO_COMUM.serie * UM_MINUTO;
 /** Quanto esperar pela primeira foto, com a TV no streaming. Sem ela, o tempo conta como nas que não se deixam fotografar. */
 const PRIMEIRA_FOTO = 45_000;
-/** A TV que não deixou fotografar não é incomodada de novo por este tempo. */
+/** Quanto a TV que não deixa fotografar fica sem ser incomodada. A que acabou de ligar pode só não estar pronta: vale o não repetido. */
 const NAO_DEIXA = 7 * 24 * 60 * UM_MINUTO;
+const REPETIU = 3 * UM_MINUTO;
 const TELAS_GUARDADAS = 10;
 
 /**
@@ -77,8 +79,11 @@ const aindaNaPagina = (antes, dela) => (dela === undefined && antes.dela ? { ...
 
 /** O que a foto diz do que passa, e do que está na tela, a partir do que já se sabia, em `antes`. */
 function comoFicou(antes, { oQue, lido = null, dela, outro = false, passou = 0, falta = 0 }, em) {
-  if (!["video", ...FORA_DO_VIDEO].includes(oQue)) return { mudou: em, comecou: 0, acaba: 0, ...antes, oQue, lido: null };
   const fora = FORA_DO_VIDEO.includes(oQue);
+  if (oQue !== "video" && !fora) {
+    const negou = oQue ? (antes.negou ?? em) : antes.negou;
+    return { mudou: em, comecou: 0, acaba: 0, ...antes, negou, oQue: em - negou >= REPETIU ? oQue : "", lido: null };
+  }
   const segue = antes.fora === fora;
   const tela = { oQue, fora, iguais: segue ? antes.iguais + 1 : 1, mudou: segue ? antes.mudou : em, doMeio: segue ? antes.doMeio : antes.fora === undefined };
   if (fora) return { ...tela, lido: null, outro: false, comecou: 0, acaba: 0, parado: false, dela: dela ? { ...dela, em } : aindaNaPagina(antes, dela) };
@@ -103,6 +108,14 @@ export async function guardarATela(gaveta, { tv, app, em }, foto) {
   await gaveta.guardar("na-tela", JSON.stringify(Object.fromEntries([...Object.entries(outras), [tv, tela]].slice(-TELAS_GUARDADAS))));
   const chegouAoVideo = tela.oQue === "video" && tela.iguais <= COM_CERTEZA;
   return chegouAoVideo || antes.oQue !== tela.oQue || Boolean(antes.parado) !== Boolean(tela.parado) || Boolean(tela.lido && !tela.parado);
+}
+
+/** Uma TV deu a foto no toque da pessoa: se antes ela só dizia que não, já dá para pedir outras. */
+export async function deixouFotografar(gaveta, { tv }) {
+  const telas = (await lerJson(gaveta, "na-tela")) || {};
+  if (!telas[tv]?.negou) return;
+  Object.assign(telas[tv], { oQue: "", negou: undefined });
+  await gaveta.guardar("na-tela", JSON.stringify(telas));
 }
 
 /**

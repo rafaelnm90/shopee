@@ -156,10 +156,13 @@ test("a entrada do streaming tem o cartaz de um título, com o botão de assisti
   assert.equal((await fotoEOlhar(0.7, ["Começar de novo, em outro lugar."]))[0], "Começou agora. Marco sozinho quando acabar.");
 });
 
-test("a TV que não se deixa fotografar conta desde que o streaming abre, e não é incomodada de novo por uns dias", async () => {
+test("a TV que não se deixa fotografar conta assim mesmo, e a que insiste no não fica uns dias sem ser incomodada", async () => {
   await foiVer(DUNA, NA_REDE);
   await olhar(0, NA_ANTENA);
-  assert.deepEqual(await fotoEOlhar(0.2, NEGADA), ["Começou agora. Marco sozinho quando acabar.", null]);
+  // A que acabou de ligar também diz que não.
+  assert.deepEqual(await fotoEOlhar(0.2, NEGADA), ["TV da varanda está abrindo o filme na HBO Max.", 5]);
+  assert.deepEqual(await fotoEOlhar(1, NEGADA), ["Começou agora. Marco sozinho quando acabar.", 29]);
+  assert.deepEqual(await fotoEOlhar(3.3, NEGADA), ["2 min de 2h35. Marco sozinho quando acabar.", null]);
   sessao = 60 * 24;
   await foiVer(DUNA, { em: sessao, ...NA_REDE });
   const noutroDia = await olhar(sessao, NA_ANTENA);

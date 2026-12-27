@@ -23,6 +23,8 @@ const doDark = (episodio, minuto) => controles("Dark", minuto, 50, [`${episodio}
 const tempo = (minutos) => [Math.floor(minutos / 60), Math.floor(minutos % 60), Math.round((minutos * 60) % 60)].map((n) => String(n).padStart(2, "0")).join(":");
 
 const PROCURANDO = "Quando aparecer na tela algo da sua lista que falta ver, eu conto e marco sozinho.";
+/** A tela de que a TV não dá a foto. */
+const NEGA = "java.io.IOException: 404 no such service or method";
 
 async function olhar(minuto, tv, versao = 11) {
   relogio(minuto);
@@ -30,15 +32,17 @@ async function olhar(minuto, tv, versao = 11) {
   assert.equal(status, 200);
   return dados;
 }
-/** Tira a foto da tela, com estes dizeres nela. Null é a IA que não respondeu. Devolve se é para olhar já. */
-async function foto(minuto, dizeres, tv = NA_HBO) {
+/** Tira a foto da tela, com estes dizeres nela. Null é a IA que não respondeu. Devolve o que o servidor respondeu ao ajudante. */
+async function mandarFoto(minuto, dizeres, tv, sozinha) {
   relogio(minuto);
   ambiente.IA = { run: async () => {
     if (!dizeres) throw new Error("acabou a cota");
     return { choices: [{ message: { content: dizeres.join("\n") || "SEM TEXTO" } }] };
   } };
-  return (await ajudante("foto", { vez: 1, sozinha: true, olhada: { em: as(minuto), ...tv }, foto: "Zm90bw==" })).dados.olhar;
+  return (await ajudante("foto", { vez: 1, sozinha, olhada: { em: as(minuto), ...tv }, ...(dizeres === NEGA ? { erro: NEGA } : { foto: "Zm90bw==" }) })).dados;
 }
+/** A foto que o servidor pediu. Devolve se é para olhar já. */
+const foto = async (minuto, dizeres, tv = NA_HBO) => (await mandarFoto(minuto, dizeres, tv, true)).olhar;
 
 /**
  * Deixa passar o tempo, de um minuto a outro. A `cena` diz, em cada minuto, os dizeres da tela da HBO Max ou, se a TV está noutra coisa, o
@@ -47,7 +51,7 @@ async function foto(minuto, dizeres, tv = NA_HBO) {
  */
 async function passar(de, ate, cena, versao) {
   const passou = { avisos: [], fixos: [], fotos: [], dormiu: [] };
-  const naTv = (minuto) => (Array.isArray(cena(minuto) ?? []) ? NA_HBO : cena(minuto));
+  const naTv = (minuto) => (cena(minuto)?.tv ? cena(minuto) : NA_HBO);
   let minuto = de;
   let acordado = false;
   while (minuto <= ate) {
@@ -330,10 +334,31 @@ test("a TV que não se deixa fotografar, e a IA fora do ar", async () => {
   await porNaLista(DARK);
   const semLer = await passar(0, 3, () => null);
   assert.deepEqual([semLer.fixos.length, semLer.fotos.length], [1, 7], "uma a cada meio minuto, até ela voltar");
-  relogio(3.1);
-  await ajudante("foto", { vez: 1, sozinha: true, olhada: { em: as(3.1), ...NA_HBO }, erro: "java.io.IOException: 401 insufficient permissions" });
-  const { fixos, fotos } = await passar(3.2, 60, () => []);
+  const negando = await passar(4, 60, () => NEGA);
+  assert.deepEqual([negando.fixos.length, negando.fotos.length, Math.round(negando.fotos.at(-1))], [1, 7, 7], "ela insiste no não por 3 minutos");
+  const UMA_SEMANA = 7 * 24 * 60;
+  const { fixos, fotos } = await passar(60, UMA_SEMANA - 60, () => []);
   assert.deepEqual([fixos, fotos], [[], []]);
+  assert.equal((await passar(UMA_SEMANA + 60, UMA_SEMANA + 61, () => [])).fixos.length, 1, "ela pode ter mudado");
+});
+
+test("a TV que acabou de ligar pode dizer que não dá a foto, e logo depois dar", async () => {
+  await porNaLista(DUNA, DARK);
+  const { fixos } = await passar(0, 5, (m) => (m < 2 ? NEGA : m < 2.5 ? doDark("T1 Ep.1", m - 2) : []));
+  assert.deepEqual(fixos.slice(0, 2).map(([minuto, titulo]) => [minuto, titulo]), [[0, "TV da varanda na HBO Max"], [2, "Dark T1 E1 na TV"]]);
+  // O não de antes de uma foto já não conta: são outros 3 minutos.
+  assert.equal((await passar(60, 62, (m) => (m < 60.4 ? [] : NEGA))).fotos.length > 3, true);
+  assert.equal((await gaveta("na-tela"))[LG.tv].oQue, "");
+});
+
+test("a foto que deu certo no toque da pessoa desfaz o não de antes", async () => {
+  await porNaLista(DUNA, DARK);
+  await passar(0, 5, () => NEGA);
+  assert.equal((await olhar(6, NA_HBO)).fotografar, undefined);
+  assert.equal((await mandarFoto(6.1, NEGA, NA_HBO)).texto.startsWith("Esta TV não me deu a foto da tela dela."), true);
+  assert.equal((await olhar(6.2, NA_HBO)).fotografar, undefined, "o toque que também ouviu um não");
+  assert.equal((await mandarFoto(6.3, ENTRADA, NA_HBO)).deNovo, 3);
+  assert.deepEqual((await olhar(6.4, NA_HBO)).fotografar, { tv: 0, daqui: 0 });
 });
 
 test("em que parte do streaming a TV está, pelo que está escrito nela", async () => {

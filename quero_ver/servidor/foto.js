@@ -19,7 +19,7 @@ import { foiVerNaTv, verEste } from "./ajudante.js";
 import { DIZER, estadoDa, lerNaTela, naFicha } from "./como_esta.js";
 import { UM_MINUTO } from "./contagem.js";
 import { perguntarAIa } from "./ia.js";
-import { guardarATela } from "./lg.js";
+import { deixouFotografar, guardarATela } from "./lg.js";
 import { nomesDaLista } from "./lista.js";
 import { comNome } from "./marcas.js";
 import { respondeu } from "./perguntas.js";
@@ -244,6 +244,7 @@ export async function lerAFoto(banco, gaveta, ia, { vez, olhada: bruta, foto, pr
   const ainda = (dizeres, noFim = dizeres) => (vez < FOTOS ? { titulo: "", texto: dizeres, botoes: [], deNovo: ENTRE_FOTOS } : acabou(noFim));
   if (!mostrando({ ...olhada, tocando: null })) return naoAchei(estadoDa(olhada), []);
 
+  if (preta || eFoto(foto)) await deixouFotografar(gaveta, olhada);
   if (preta) {
     await anotarAFoto(banco, olhada, "foto preta");
     return ainda("A foto da tela veio toda preta. Pause e deixe o nome aparecer.", "As fotos da tela vieram todas pretas: há vídeos que a TV não deixa fotografar.");
