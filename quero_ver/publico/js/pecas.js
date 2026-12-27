@@ -145,8 +145,11 @@ function emPalavras(t, selo = "") {
 
 const desenhoDo = (t) => `${t.poster || ""}|${t.titulo}|${t.tipo}|${(t.generos || [])[0] || ""}`;
 
-/** A caixinha da lista: abre a ficha e mostra em que streaming o título está. */
-export function cartaoDaLista(t) {
+/**
+ * A caixinha de uma prateleira da lista. O toque, em qualquer lugar dela, abre a ficha. `fitaDe(t)` diz o que vai colado na capa,
+ * `beiradaDe(t)` faz a plaquinha de baixo, e `ditoDe(t)` é o que o leitor de tela ouve a mais.
+ */
+const caixinhaDaLista = (fitaDe, beiradaDe, ditoDe = fitaDe) => (t) => {
   const lugar = h("span", { class: "lugar" });
   const rodape = h("span", { class: "rodape" });
   const elo = h("a", { class: "cartao" }, lugar, rodape);
@@ -154,38 +157,25 @@ export function cartaoDaLista(t) {
   const atualizar = (novo) => {
     lembrar(novo);
     elo.href = `#t-${novo.id}`;
-    const selo = seloDo(novo);
-    elo.setAttribute("aria-label", emPalavras(novo, selo));
+    const selo = fitaDe(novo);
+    elo.setAttribute("aria-label", emPalavras(novo, ditoDe(novo)));
     const desenho = `${desenhoDo(novo)}|${selo}`;
     if (desenho !== desenhado) {
       desenhado = desenho;
       lugar.replaceChildren(caixinha(novo), ...(selo ? [h("span", { class: selo === SEM_DATA ? "selo apagado" : "selo" }, selo)] : []));
     }
-    rodape.replaceChildren(rodapeDoCartaz(novo));
+    rodape.replaceChildren(beiradaDe(novo));
   };
   atualizar(t);
   return { el: h("li", null, elo), atualizar };
-}
+};
 
-/** A caixinha de uma série começada: a etiqueta da beirada marca o episódio da vez como visto sem sair da tela. */
-export function cartaoDaComecada(t) {
-  const lugar = h("span", { class: "lugar" });
-  const elo = h("a", { class: "cartao" }, lugar);
-  const botao = h("button", { type: "button", class: "por", onclick: () => viEpisodio(t, andamento(t).proximo) });
-  let desenhado = "";
-  const atualizar = (novo) => {
-    t = lembrar(novo);
-    elo.href = `#t-${t.id}`;
-    elo.setAttribute("aria-label", emPalavras(t));
-    const { proximo } = andamento(t);
-    botao.setAttribute("aria-label", `Vi ${sigla(t, proximo)} de ${t.titulo}`);
-    botao.replaceChildren(h("span", null, icone("feito"), `Vi ${sigla(t, proximo)}`));
-    if (desenhoDo(t) !== desenhado) lugar.replaceChildren(caixinha(t));
-    desenhado = desenhoDo(t);
-  };
-  atualizar(t);
-  return { el: h("li", null, elo, botao), atualizar };
-}
+/** A da lista mostra em que streaming o título está. */
+export const cartaoDaLista = caixinhaDaLista(seloDo, rodapeDoCartaz);
+
+/** A de uma série começada diz qual é o próximo episódio. Só diz: marcar é na ficha, porque aqui bastaria um toque sem querer. */
+const oProximo = (t) => `Próximo: ${sigla(t, andamento(t).proximo)}`;
+export const cartaoDaComecada = caixinhaDaLista(() => "", (t) => h("span", { class: "placa apagada" }, h("span", null, oProximo(t))), oProximo);
 
 /** O botão de pôr e tirar da lista: "+" quando está fora, aceso com o visto quando está dentro. `escrito` põe o texto junto. */
 function botaoDaLista(t, { escrito = false } = {}) {

@@ -213,6 +213,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, com o print da ficha de um desenho que conta a história de novo: "esse [...] aqui não está na lista de ordens para
   assistir". Nas franquias em que cada um é uma história inteira, o que conta de novo é mais um da ordem, com o número dele e o aviso
   de que dá para ver sem os outros. As Outras versões ficam para a mesma história contada à parte, como a de outros atores.
+- 27/12/2026, num vídeo da prateleira Assistindo em que um toque na plaquinha marcou um episódio: "aqui não deveria ter essa opção [...]
+  porque eu posso clicar sem querer. Eu acho que deveria ter, no caso, qual seria a próxima". Por isso, na lista, a plaquinha só diz qual
+  é o próximo episódio, e o toque abre a ficha. Marcar o que viu é lá dentro.
 - 27/12/2026, em dois vídeos com títulos de um desenho que estavam fora da ordem dele: "esses dois daqui [estão] fora, devia estar
   dentro". Por isso entra na ordem da franquia tudo o que tem os personagens dela, por mais curto que seja. O que só fala dela fica de
   fora: "pelo visto é um documentário, então ele realmente não tem que estar na sequência não".

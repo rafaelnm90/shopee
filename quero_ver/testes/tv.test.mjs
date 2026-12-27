@@ -547,7 +547,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao("Pronto", escolha).click();
     await escolha.waitFor({ state: "hidden" });
     await pagina.getByText("Marquei o que você viu.").waitFor();
-    await botao("Vi T1 E4 de Dark").waitFor();
+    await pagina.getByText("Próximo: T1 E4").waitFor();
     assert.deepEqual(await c.cartazes("Já vi"), ["Cidade de Deus", "Robô Selvagem"]);
     await botao("Desfazer", pagina.locator("#aviso")).click();
     await elo(/^Dark,/).first().click();

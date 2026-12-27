@@ -489,7 +489,9 @@ describe("no celular", { concurrency: 3 }, () => {
     assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
 
     // Na semana seguinte, com o app aberto noutra tela.
-    await botao("Vi T1 E3 de Estreia da Semana").click();
+    await pagina.getByText("Próximo: T1 E3").click();
+    await botao("Vi este").click();
+    await botao("Voltar").click();
     await elo("Sortear").click();
     await tudoSalvo(pagina);
     casa.mundo.mudar[900003] = saiu([8], 5);

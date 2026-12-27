@@ -1187,11 +1187,16 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await c.cartazes("Assistindo"), ["The Last of Us"]);
     await elo(/^The Last of Us,.*, ver t2 e4$/).waitFor();
     await c.fiscalizar("a prateleira das começadas");
-    await botao("Vi T2 E4 de The Last of Us").click();
-    await botao("Vi T2 E5 de The Last of Us").waitFor();
+    // A plaquinha só diz qual é o próximo: o toque nela abre a ficha, e marcar é lá dentro.
+    await elo(/^The Last of Us,.*, próximo: t2 e4$/).getByText("Próximo: T2 E4").click();
+    await daVez(pagina, "T2 E4 A Volta 52 min · Você viu 12 de 16");
+    await botao("Vi este").click();
+    await daVez(pagina, "T2 E5 Do Outro Lado");
+    await botao("Voltar").click();
+    await pagina.getByText("Próximo: T2 E5").waitFor();
     await tudoSalvo(pagina);
     await pagina.reload();
-    await botao("Vi T2 E5 de The Last of Us").waitFor();
+    await pagina.getByText("Próximo: T2 E5").waitFor();
 
     await elo("Sortear").click();
     await botao("Sortear").click();
@@ -1770,7 +1775,7 @@ describe("no celular", { concurrency: 4 }, () => {
     const jaPedidos = casa.mundo.pedidos.length;
     await voltarDepoisDe(pagina, 24 * 60);
     await elo(/^Estreia do Mês que Vem,.* em HBO Max/).waitFor();
-    await botao("Vi T1 E3 de Estreia da Semana").waitFor();
+    await pagina.getByText("Próximo: T1 E3").waitFor();
     assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
     assert.deepEqual((await c.cartazes("Para ver")).sort(), ["Dark", "Estreia da Semana", "Estreia do Mês que Vem"]);
     assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
@@ -1849,7 +1854,7 @@ describe("no celular", { concurrency: 4 }, () => {
 
     await sao("22:00");
     await voltarDepoisDe(pagina, 0);
-    await botao("Vi T1 E3 de Estreia da Semana").waitFor();
+    await pagina.getByText("Próximo: T1 E3").waitFor();
     assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
     await c.fechar();
   });
