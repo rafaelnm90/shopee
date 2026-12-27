@@ -1,5 +1,6 @@
 """O vídeo comprido em que ninguém fala, encurtado pelo servidor (encurta_video; a resposta do Rafael à P475, em 27/12/2026)."""
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -23,6 +24,7 @@ def _o_video(monkeypatch):
     monkeypatch.setattr(curto.videos, "passagens", lambda video: [])
     monkeypatch.setattr(curto.videos, "duracao", lambda video: DURACAO)
     monkeypatch.setattr(curto.videos, "compasso", lambda video: (0.8572, 0.832))
+    monkeypatch.setattr(curto.videos, "fim_da_musica", lambda video: 0.0)
 
 
 def _responder(monkeypatch, resposta):
@@ -35,9 +37,9 @@ def _responder(monkeypatch, resposta):
     return pedidos
 
 
-def test_fica_desligado_pela_resposta_do_rafael():
-    # P477 3 (27/12/2026): vistos os 3 exemplos ao lado do inteiro, ele preferiu o vídeo inteiro.
-    assert curto.LIGADO is False
+def test_ligado_pela_resposta_do_rafael():
+    # P479 1 (27/12/2026), com o som refeito: na P477, vistos os 3 exemplos, ele ouvia o corte na música.
+    assert curto.LIGADO is True
 
 
 # --- Os pedaços ---
@@ -144,6 +146,43 @@ def test_cada_corte_cai_na_batida_sem_mostrar_a_cena_seguinte():
     assert rapida == [(0.0, 2.2)]
 
 
+def _na_musica(monkeypatch, fim, duracao=DURACAO, compasso=(0.8572, 0.832)):
+    monkeypatch.setattr(curto.videos, "compasso", lambda video: compasso)
+    monkeypatch.setattr(curto.videos, "fim_da_musica", lambda video: fim)
+    partes = curto.pedacos("relogio.mp4", DURACAO)
+    escolhidos = [partes[n - 1] for n in (7, 3, 5, 6, 8, 11, 13, 15, 16, 18)]
+    prontos, de, some = curto.na_musica(escolhidos, "relogio.mp4", INTERVALOS, duracao)
+    return escolhidos, prontos, de, some, sum(b - a for a, b in prontos)
+
+
+def _nas_batidas(prontos, de, entre=0.8572, primeira=0.832):
+    """Cada corte do curto cai numa batida da música, contada do segundo dela em que ele começa."""
+    agora = de
+    for inicio, fim in prontos:
+        agora += fim - inicio
+        assert abs((agora - primeira) / entre - round((agora - primeira) / entre)) < 0.03
+
+
+# Nos exemplos da P477, a música tocava do começo e parava no meio, em menos de 1 s: era o corte que o Rafael ouvia.
+def test_a_musica_que_acaba_sozinha_acaba_junto_com_o_curto(monkeypatch):
+    _escolhidos, prontos, de, some, dura = _na_musica(monkeypatch, 45.9)
+    assert some == curto.SUMICO_DO_FIM_DELA and abs(de + dura - 45.9) <= 0.8572 / 2 + 0.03 and de > curto.ABERTURA_MAIS_LONGA
+    _nas_batidas(prontos, de)
+    # Sem batida para seguir, os pedaços ficam como vieram, e o curto acaba no fim dela.
+    escolhidos, prontos, de, some, dura = _na_musica(monkeypatch, 45.9, compasso=None)
+    assert prontos == escolhidos and de + dura == pytest.approx(45.9, abs=0.01) and some == curto.SUMICO_DO_FIM_DELA
+
+
+def test_a_musica_cortada_pelo_criador_some_aos_poucos(monkeypatch):
+    escolhidos, prontos, de, some, dura = _na_musica(monkeypatch, 0.0)
+    # Ela começa numa batida, logo depois do que a capa e a cena da frase tocam: a abertura leva o que vem antes, sem emenda.
+    assert some == curto.SUMICO_DA_MUSICA >= 2 and curto.ABERTURA_MAIS_LONGA <= de < curto.ABERTURA_MAIS_LONGA + 0.8572
+    _nas_batidas(prontos, de)
+    # A que não sobra para a abertura toca do começo dela.
+    assert _na_musica(monkeypatch, 0.0, duracao=dura + 2)[2] == 0.0
+    assert _na_musica(monkeypatch, 0.0, compasso=None)[2] == curto.ABERTURA_MAIS_LONGA
+
+
 # --- Quem fala ---
 
 def test_o_video_com_alguem_falando_nunca_e_cortado(monkeypatch):
@@ -169,7 +208,7 @@ def test_a_ia_diz_se_alguem_fala(monkeypatch):
 
 def test_o_registro_conta_o_encurtado_e_o_porque_do_inteiro(monkeypatch):
     monkeypatch.setattr(curto, "ninguem_fala", lambda video: "")
-    monkeypatch.setattr(curto, "cortar", lambda video, escolhidos, destino: "")
+    monkeypatch.setattr(curto, "cortar", lambda video, escolhidos, destino, de, some: "")
     _responder(monkeypatch, {"abre": 7, "meio": [3, 5, 6, 8, 11, 13], "fecha": 18})
     usados = curto.encurtar("relogio.mp4", "Relógio", "curto.mp4")
     assert len(usados) == 8
@@ -178,6 +217,11 @@ def test_o_registro_conta_o_encurtado_e_o_porque_do_inteiro(monkeypatch):
     linhas = registro_processos.sequencia("shopee_video", curto.PROCESSO, "2000-01-01 00:00:00")
     assert [(linha[2], linha[3]) for linha in linhas] == [
         (curto.ENCURTADO, f"46 s em {sum(b - a for a, b in usados):.0f} s, 8 pedaços, na batida"), (curto.INTEIRO, curto.COM_FALA)]
+    # E o que acaba no fim de verdade da música.
+    monkeypatch.setattr(curto, "ninguem_fala", lambda video: "")
+    monkeypatch.setattr(curto.videos, "fim_da_musica", lambda video: 46.0)
+    assert curto.encurtar("relogio.mp4", "Relógio", "curto.mp4")
+    assert registro_processos.sequencia("shopee_video", curto.PROCESSO, "2000-01-01 00:00:00")[-1][3].endswith(", até o fim da música")
     # O vídeo de até 30 s e o sem o nome do produto vão inteiros, sem gastar nada.
     monkeypatch.setattr(curto, "ninguem_fala", lambda video: pytest.fail("nem era para ouvir"))
     monkeypatch.setattr(curto.videos, "duracao", lambda video: 30.0)
@@ -200,13 +244,19 @@ def test_o_curto_leva_a_musica_inteira_desde_o_comeco(monkeypatch, tmp_path):
     volumes = {}
     for musica in (True, False):
         monkeypatch.setattr(curto.videos, "soa_como_musica", lambda video, m=musica: m)
-        assert curto.cortar(comprido, [(6.2, 7.7), (0.2, 1.7)], destino) == ""
+        assert curto.cortar(comprido, [(6.2, 7.7), (0.2, 1.7)], destino, some=0.3) == ""
         assert abs(curto.videos.duracao(destino) - 3.0) < 0.15
         volumes[musica] = curto.videos.som_por_janela(destino, 0.5)
     com, sem = volumes[True], volumes[False]
     # Com música, o som é o do começo dela, subindo; no de barulho, cada pedaço leva o seu (o 1º, do fim do vídeo, é o mais alto).
     assert com[0] < com[2] < com[4] or com[0] < com[2] < com[3]
     assert sem[0] > sem[-2] + 6
+    # A música começa no segundo pedido dela, sem emenda, e some no fim; a abertura sabe de onde ela veio.
+    monkeypatch.setattr(curto.videos, "soa_como_musica", lambda video: True)
+    assert curto.cortar(comprido, [(6.2, 7.7), (0.2, 1.7)], destino, 4.0, 1.0) == ""
+    de_la = curto.videos.som_por_janela(destino, 0.5)
+    assert de_la[0] == pytest.approx(com[0] + 20 * math.log10(4.25 / 0.25), abs=2.5) and de_la[5] < de_la[3] - 6
+    assert curto.videos.musica_de_antes(destino) == (comprido, 4.0) and curto.videos.musica_de_antes(comprido) == ("", 0.0)
     assert sorted(nome for nome in os.listdir(tmp_path) if nome.endswith(".mp4") or nome.startswith("tmp")) == ["comprido.mp4", "curto.mp4"]
 
 
@@ -378,6 +428,7 @@ def test_o_comprido_so_vai_encurtado_com_o_encurtador_ligado(monkeypatch):
         pedidos.append((video, nome, destino))
         return [(0.0, 3.0)]
     monkeypatch.setattr(curto, "encurtar", encurtar)
+    monkeypatch.setattr(curto, "LIGADO", False)
     assert curto.para_postar("relogio.mp4", "Relógio", "curto.mp4") == "" and not pedidos
     monkeypatch.setattr(curto, "LIGADO", True)
     with curto.api_gemini.com_pressa(150) as pressa:

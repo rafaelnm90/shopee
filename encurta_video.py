@@ -1,13 +1,15 @@
 """
 O vídeo comprido em que ninguém fala, encurtado pelo servidor antes da edição: os melhores pedaços dele, uma cena por assunto, com os
-cortes na batida e a música inteira por baixo, sem emenda.
+cortes na batida e uma música só por baixo, sem emenda, da capa ao fim.
 
 Como: o servidor parte o vídeo em pedaços pelas trocas de cena (pedacos), a IA vê três quadros de cada um e escolhe o que abre, os do meio,
-na ordem do vídeo, e o que fecha (escolher), e a duração de cada um vai para a batida da música (no_compasso). O vídeo em que alguém fala
-nunca é cortado (ninguem_fala), nem o que conta um passo a passo, que a IA diz. Sem a resposta dela, ele fica inteiro.
+na ordem do vídeo, e o que fecha (escolher), e a duração de cada um vai para a batida da música (na_musica, no_compasso). O corte não aparece
+no som: a música que acaba sozinha no comprido acaba também no curto, que leva a última parte dela; a que o criador cortou some aos poucos; e
+a abertura toca o que vem logo antes do pedaço do curto (videos.lembrar_a_musica). O vídeo em que alguém fala nunca é cortado (ninguem_fala),
+nem o que conta um passo a passo, que a IA diz. Sem a resposta dela, ele fica inteiro.
 
-Desligado (LIGADO): vistos 3 exemplos ao lado do inteiro (P475 1), o Rafael preferiu o vídeo inteiro (P477 3, 27/12/2026), porque o corte se
-percebe no som. As amostras saem pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
+Ligado (LIGADO) em 27/12/2026 (P479 1), com o som refeito: nos exemplos de antes, o Rafael percebia o corte na música (P477). As amostras saem
+pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import json
@@ -33,7 +35,7 @@ import videos
 
 logger = logging.getLogger(__name__)
 
-LIGADO = False
+LIGADO = True
 
 # Os exemplos em qualidade total, que vão ao privado do Rafael: só os da última amostra, apagados depois de mandados. Ao Claude, pelos
 # casos, vai uma cópia leve de cada um: três vídeos compridos em 1080x1920 passariam do que o GitHub aceita num arquivo.
@@ -46,7 +48,9 @@ BEIRADA = 0.12                  # s que ficam de fora em volta da troca de cena,
 MAIS_PEDACOS = 28               # quantos a IA vê, um por imagem
 PARTES_DO_PEDACO = (0.15, 0.5, 0.85)
 SEGUIDOS_DA_CENA = 2            # pedaços em fila da mesma cena: com mais, o vídeo curto para nela, e a pessoa desiste do mesmo jeito
-SUMICO_DA_MUSICA = 0.8          # s do fim em que a música some
+ABERTURA_MAIS_LONGA = 4.6       # s da foto do começo com a cena da frase: o que elas tocam vem logo antes do pedaço do curto
+SUMICO_DA_MUSICA = 2.5          # s do fim em que some a música que o criador cortou; a que acaba sozinha só leva o SUMICO_DO_FIM_DELA
+SUMICO_DO_FIM_DELA = 0.3
 
 PROCESSO = "edição do vídeo: encurtado"
 ENCURTADO, INTEIRO = "encurtado", "fica inteiro"
@@ -214,15 +218,13 @@ def _da_cena(inicio, fim, trocas, duracao):
 
 def no_compasso(escolhidos, compasso, trocas, duracao):
     """
-    Os pedaços com a duração mudada um pouquinho para cada corte cair na batida da música, que toca desde o começo do vídeo, sem nunca
-    passar da cena de cada um (trocas: as do vídeo comprido, trocas_de_cena). compasso: (o tempo entre as batidas, a primeira delas), em
-    segundos; sem ele, ou sem uma batida perto, o pedaço fica como veio.
+    Os pedaços com a duração mudada um pouquinho para cada corte cair na batida da música, sem nunca passar da cena de cada um
+    (trocas: as do vídeo comprido, trocas_de_cena). compasso: (o tempo entre as batidas, a primeira delas), em segundos do curto; sem ele,
+    ou sem uma batida perto, o pedaço fica como veio.
     """
     if not compasso:
         return list(escolhidos)
-    entre, primeira = compasso
-    while entre < 0.42:             # de música rápida, uma batida sim e outra não
-        entre *= 2
+    entre, primeira = _sem_pressa(compasso)
     saida, agora = [], 0.0
     for inicio, fim in escolhidos:
         de, ate = _da_cena(inicio, fim, trocas, duracao)
@@ -236,12 +238,53 @@ def no_compasso(escolhidos, compasso, trocas, duracao):
     return saida
 
 
+def _sem_pressa(compasso):
+    """O compasso (no_compasso) com uma batida sim e outra não na música rápida."""
+    entre, primeira = compasso
+    while entre < 0.42:
+        entre *= 2
+    return entre, primeira
+
+
+def _tamanho(partes):
+    return sum(fim - inicio for inicio, fim in partes)
+
+
+def na_musica(escolhidos, video, trocas, duracao):
+    """
+    (os pedaços com os cortes na batida, o segundo da música em que o curto começa, os segundos em que ela some no fim). A música que acaba
+    sozinha no comprido (videos.fim_da_musica) acaba junto com o curto, que leva a última parte dela. A que o criador cortou começa numa
+    batida, logo depois do que a abertura toca (ABERTURA_MAIS_LONGA), e some aos poucos.
+    """
+    compasso = videos.compasso(video)
+    entre, primeira = _sem_pressa(compasso) if compasso else (0.0, 0.0)
+
+    def com_a_musica_de(segundo):
+        return no_compasso(escolhidos, compasso and (entre, (primeira - segundo) % entre), trocas, duracao)
+
+    fim = videos.fim_da_musica(video)
+    if fim:
+        # O curto acaba na batida mais perto do fim dela. Mudar o tamanho dele muda o segundo em que a música começa, e a conta volta.
+        fim = primeira + round((fim - primeira) / entre) * entre if entre else fim
+        de = fim - _tamanho(escolhidos)
+        for _vez in range(6):
+            partes = com_a_musica_de(de)
+            antes, de = de, fim - _tamanho(partes)
+            if abs(de - antes) < 0.02 and de >= ABERTURA_MAIS_LONGA:
+                return partes, round(de, 3), SUMICO_DO_FIM_DELA
+    for de in (primeira + math.ceil((ABERTURA_MAIS_LONGA - primeira) / entre) * entre if entre else ABERTURA_MAIS_LONGA, 0.0):
+        partes = com_a_musica_de(de)
+        if de + _tamanho(partes) <= duracao:
+            break
+    return partes, round(de, 3), SUMICO_DA_MUSICA
+
+
 # --- O vídeo curto ---
 
-def cortar(video, escolhidos, destino):
+def cortar(video, escolhidos, destino, de=0.0, some=SUMICO_DA_MUSICA):
     """
-    Grava em destino o vídeo só com os pedaços escolhidos. Com música, ela toca inteira por baixo, do começo dela, e some no fim; no
-    vídeo só com barulho, cada pedaço leva o som dele. Devolve "" ou o motivo fixo.
+    Grava em destino o vídeo só com os pedaços escolhidos. Com música, ela toca por baixo sem emenda, do segundo `de` dela em diante, e
+    some nos últimos `some` segundos (na_musica); no vídeo só com barulho, cada pedaço leva o som dele. Devolve "" ou o motivo fixo.
     """
     com_musica = not videos.mudo(video) and videos.soa_como_musica(video)
     motivo = videos.com_cortes_e_ritmo(video, [(inicio, fim, 1.0) for inicio, fim in escolhidos], destino)
@@ -251,15 +294,17 @@ def cortar(video, escolhidos, destino):
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
         pronto = os.path.join(pasta, "com_a_musica.mp4")
         try:
-            feito = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", destino, "-i", video, "-map", "0:v", "-map", "1:a:0", "-t",
-                                    f"{curto:.3f}", "-af",
-                                    f"afade=t=out:st={max(0.0, curto - SUMICO_DA_MUSICA):.3f}:d={SUMICO_DA_MUSICA}", "-c:v", "copy",
-                                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", pronto], capture_output=True, timeout=120)
+            feito = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", destino, "-i", video, "-filter_complex",
+                                    f"[1:a:0]atrim=start={de:.3f},asetpts=PTS-STARTPTS,apad,atrim=0:{curto:.3f},"
+                                    f"afade=t=out:st={max(0.0, curto - some):.3f}:d={some}:curve=qua[a]", "-map", "0:v", "-map", "[a]",
+                                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", pronto],
+                                   capture_output=True, timeout=120)
         except (OSError, subprocess.SubprocessError):
             return "o ffmpeg não pôs a música"
         if feito.returncode != 0 or not os.path.exists(pronto):
             return "o ffmpeg não pôs a música"
         os.replace(pronto, destino)
+    videos.lembrar_a_musica(destino, video, de)
     return ""
 
 
@@ -276,14 +321,13 @@ def encurtar(video, nome, destino):
     if not porque:
         escolhidos, porque = escolher(video, nome, duracao, pedacos(video, duracao))
     if not porque:
-        compasso = videos.compasso(video)
-        escolhidos = no_compasso(escolhidos, compasso, trocas_de_cena(video, duracao), duracao)
-        porque = cortar(video, escolhidos, destino)
+        escolhidos, de, some = na_musica(escolhidos, video, trocas_de_cena(video, duracao), duracao)
+        porque = cortar(video, escolhidos, destino, de, some)
     if porque:
         _registrar(INTEIRO, porque)
         return []
     _registrar(ENCURTADO, f"{duracao:.0f} s em {sum(fim - inicio for inicio, fim in escolhidos):.0f} s, {len(escolhidos)} pedaços"
-               + (", na batida" if compasso else ""))
+               + (", na batida" if videos.compasso(video) else "") + (", até o fim da música" if some == SUMICO_DO_FIM_DELA else ""))
     return escolhidos
 
 

@@ -5739,6 +5739,7 @@ def _pode_ter_musica(video):
 
 PROCESSO_DA_EMENDA = "edição do vídeo: começo da música dele"
 COMECO_COBERTO, EMENDADA, SEM_EMENDA = "o começo baixinho coberto", "emendada na abertura", "sem trecho parecido"
+SEGUIDA = "seguida, sem emenda"          # a do encurtado pelo servidor (encurta_video)
 # Uma música só, da capa ao fim: com o vídeo tendo a dele, uma das nossas tocava na capa e na frase do começo e sumia na hora em que
 # o produto aparecia. O Rafael (25/12/2026, 1h54): "dá um choque de quebra de ritmo". DECISOES.md, Shopee Vídeo.
 PROCESSO_DA_MUSICA_DO_COMECO = "edição do vídeo: música do começo"
@@ -5752,8 +5753,9 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
     """
     A música que toca por baixo da foto do começo e da cena da frase, abafada até a imagem se revelar (cena_da_frase.fazer e
     som_da_foto, base), sempre a mesma que segue no vídeo: a nossa que já vai nele, no trecho logo antes do dele, para uma emendar
-    na outra; a do próprio vídeo, sem ninguém falando, no trecho que emenda na primeira batida dela (videos.emenda_da_musica); ou,
-    com alguém falando, a dele separada da voz (separacao_shopee_video.so_a_musica, na pasta). None no vídeo mudo, em que a nossa
+    na outra; a do próprio vídeo, sem ninguém falando, no trecho que emenda na primeira batida dela (videos.emenda_da_musica) ou, no
+    encurtado pelo servidor, no que vem logo antes do pedaço dele (videos.musica_de_antes); ou, com alguém falando, a dele separada da
+    voz (separacao_shopee_video.so_a_musica, na pasta). None no vídeo mudo, em que a nossa
     música já toca do começo ao fim, e no que não tem música nenhuma: a cena vai só com o som dela. musica: a nossa que vai nele
     por baixo da fala; plano: o do estilo, quando o corpo é dele; duracao: a da foto com a cena.
     """
@@ -5767,11 +5769,15 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
     elif videos.mudo(video):
         return None
     elif not _tem_fala(textos):
-        batida, de, parecido = videos.emenda_da_musica(video, duracao)
-        qual, base = A_DO_VIDEO, {"arquivo": video, "de": de, "ganho_db": ganho_do_som(videos.volume_do_som(video)), "passa": batida}
-        registro_processos.registrar(
-            "shopee_video", PROCESSO_DA_EMENDA, COMECO_COBERTO if batida else
-            EMENDADA if parecido >= videos.SEMELHANCA_DA_EMENDA else SEM_EMENDA, f"{batida:.1f} s, {parecido:.1f}")
+        inteira, segundo = videos.musica_de_antes(video)
+        if inteira and segundo >= duracao:
+            batida, de, como, conta = 0.0, segundo - duracao, SEGUIDA, f"do segundo {segundo:.1f} da música inteira"
+        else:
+            batida, de, parecido = videos.emenda_da_musica(video, duracao)
+            como = COMECO_COBERTO if batida else EMENDADA if parecido >= videos.SEMELHANCA_DA_EMENDA else SEM_EMENDA
+            inteira, conta = video, f"{batida:.1f} s, {parecido:.1f}"
+        qual, base = A_DO_VIDEO, {"arquivo": inteira, "de": de, "ganho_db": ganho_do_som(videos.volume_do_som(video)), "passa": batida}
+        registro_processos.registrar("shopee_video", PROCESSO_DA_EMENDA, como, conta)
     else:
         qual, base = A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, duracao, pasta)
     registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_COMECO, qual if base else SO_O_DA_CENA, "", ok=None)

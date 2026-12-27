@@ -975,14 +975,15 @@ QUEDA_DO_COMECO = 8.0               # dB abaixo do volume dela: isso é o começ
 COMECO_MAIS_LONGO = 2.5             # s: mais que isso não é um começo baixinho, é o vídeo que começa quieto
 TRECHO_DA_EMENDA = 2.0              # s da música comparados com o resto dela
 SEMELHANCA_DA_EMENDA = 0.35         # de 0 a 1
+FOLGA_DA_BATIDA = 0.02              # s em volta de cada batida, onde a volta sem um trecho parecido pode cair
 
 
 def emenda_da_musica(caminho, antes, timeout=60):
     """
     Onde a abertura de `antes` segundos emenda na música do vídeo: (a primeira batida, em segundos do vídeo, 0 na que já começa
     no volume dela; o segundo da música em que o som da abertura começa, para acabar nessa batida; a semelhança do trecho com o
-    começo). Sem um trecho parecido, a música da abertura é a da batida em diante. (0.0, 0.0, 0.0) no vídeo que não dá para
-    medir. O mesmo arquivo é medido uma vez só.
+    começo). Sem um trecho parecido, a música da abertura acaba numa batida ou, na que não tem batida, é a da primeira em diante.
+    (0.0, 0.0, 0.0) no vídeo que não dá para medir. O mesmo arquivo é medido uma vez só.
     """
     return medida_uma_vez(f"emenda de {antes:.2f}", caminho, lambda: _achar_a_emenda(caminho, antes, timeout)) or (0.0, 0.0, 0.0)
 
@@ -1018,9 +1019,85 @@ def _achar_a_emenda(caminho, antes, timeout):
     energia = numpy.sqrt(numpy.maximum(soma[len(molde):] - soma[:-len(molde)], 1e-9)) * max(float(numpy.linalg.norm(molde)), 1e-9)
     parecido = cruzada[:len(energia)] / energia
     onde = primeiro + int(numpy.argmax(parecido[primeiro:]))
-    if parecido[onde] < SEMELHANCA_DA_EMENDA:
+    if parecido[onde] >= SEMELHANCA_DA_EMENDA:
+        return batida, onde / TAXA_DA_EMENDA - batida - antes, float(parecido[onde])
+    # Sem um trecho parecido, a música volta ao começo numa batida, na que mais se parece com ele: fora dela, a volta tropeça.
+    entre = (compasso(caminho, timeout) or (0.0, 0.0))[0]
+    folga, melhor = int(FOLGA_DA_BATIDA * TAXA_DA_EMENDA), None
+    for volta in range(1, int(len(parecido) / TAXA_DA_EMENDA / entre) + 1 if entre else 0):
+        lugar = int((batida + volta * entre) * TAXA_DA_EMENDA)
+        if lugar - folga < primeiro or lugar + folga >= len(parecido):
+            continue
+        perto = lugar - folga + int(numpy.argmax(parecido[lugar - folga:lugar + folga]))
+        if melhor is None or parecido[perto] > parecido[melhor]:
+            melhor = perto
+    if melhor is None:
         return batida, batida, float(parecido[onde])
-    return batida, onde / TAXA_DA_EMENDA - batida - antes, float(parecido[onde])
+    return batida, melhor / TAXA_DA_EMENDA - batida - antes, float(parecido[melhor])
+
+
+# O curto que o servidor faz de um vídeo comprido (encurta_video) leva um pedaço da música dele. A abertura dele toca o que vem logo
+# antes desse pedaço na música inteira, e nada emenda. {a marca do curto: (o arquivo com a música inteira, o segundo dela em que ele começa)}
+_musicas_inteiras = OrderedDict()
+
+
+def lembrar_a_musica(video, inteira, segundo):
+    """Guarda de onde veio a música do vídeo: do segundo `segundo` do arquivo `inteira` (musica_de_antes)."""
+    marca = marca_do_arquivo(video)
+    if marca is None:
+        return
+    with _trava_das_medidas:
+        _musicas_inteiras[marca] = (inteira, segundo)
+        while len(_musicas_inteiras) > MEDIDAS_GUARDADAS:
+            _musicas_inteiras.popitem(last=False)
+
+
+def musica_de_antes(video):
+    """(o arquivo com a música inteira, o segundo dela em que a do vídeo começa); ("", 0.0) sem saber ou sem o arquivo."""
+    marca = marca_do_arquivo(video)
+    with _trava_das_medidas:
+        inteira, segundo = _musicas_inteiras.get(marca, ("", 0.0)) if marca is not None else ("", 0.0)
+    return (inteira, segundo) if inteira and os.path.exists(inteira) else ("", 0.0)
+
+
+# A música acaba no vídeo ou foi cortada nele? A que acaba já vem baixando antes do fim; a cortada está no volume dela, ou some num
+# instante. O Rafael percebeu o corte no fim dos exemplos do encurtador (27/12/2026): DECISOES.md, Shopee Vídeo.
+PASSO_DO_FIM, FIM_OUVIDO, QUEDA_DO_FIM = 0.05, 30.0, 5.0        # s de cada medida; dB abaixo do volume dela que ainda se ouvem; e a queda
+ANTES_DO_FIM_DELA = (0.8, 0.4)          # s antes do fim em que a que acaba sozinha já caiu
+
+
+def fim_da_musica(caminho, timeout=60):
+    """
+    O segundo do vídeo em que a música acaba sozinha, baixando até sumir; 0.0 na que foi cortada, no vídeo sem som ou sem dar para
+    medir. O mesmo arquivo é medido uma vez só.
+    """
+    return medida_uma_vez("fim da música", caminho, lambda: _achar_o_fim_da_musica(caminho, timeout)) or 0.0
+
+
+def _achar_o_fim_da_musica(caminho, timeout):
+    import numpy
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-ac", "1", "-ar", str(TAXA_DA_EMENDA), "-f", "s16le",
+                                "-"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    som = numpy.frombuffer(feito.stdout[:len(feito.stdout) // 2 * 2], dtype=numpy.int16).astype(numpy.float64) / 32768
+    passo = int(TAXA_DA_EMENDA * PASSO_DO_FIM)
+    if feito.returncode != 0:
+        return None
+    if len(som) < TAXA_DA_EMENDA * 6:
+        return 0.0
+    volume = 10 * numpy.log10((som[:len(som) // passo * passo].reshape(-1, passo) ** 2).mean(axis=1) + 1e-12)
+    # O volume dela perto do fim, sem o silêncio que sobra depois: a música mais baixa no fim não é a que está acabando.
+    ouvidos = numpy.flatnonzero(volume > numpy.median(volume) - FIM_OUVIDO)
+    if not len(ouvidos):
+        return 0.0
+    cheio = float(numpy.median(volume[max(0, ouvidos[-1] - int(8 / PASSO_DO_FIM)):ouvidos[-1] + 1]))
+    ultimo = int(numpy.flatnonzero(volume > cheio - FIM_OUVIDO)[-1])
+    antes = volume[ultimo + 1 - int(ANTES_DO_FIM_DELA[0] / PASSO_DO_FIM):ultimo + 1 - int(ANTES_DO_FIM_DELA[1] / PASSO_DO_FIM)]
+    if not len(antes) or float(antes.mean()) > cheio - QUEDA_DO_FIM:
+        return 0.0
+    return round((ultimo + 1) * PASSO_DO_FIM, 2)
 
 
 # Música ou só barulho? A música tem batida (a energia que sobe sempre no mesmo passo) ou notas (os picos do som que ficam no

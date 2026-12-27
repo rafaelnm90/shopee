@@ -1471,15 +1471,38 @@ def test_a_abertura_emenda_na_primeira_batida_da_musica_do_video(tmp_path):
         return min((de + 1.5) % 4, 4 - (de + 1.5) % 4)
     batida, de, parecido = videos.emenda_da_musica(_com_musica(tmp_path / "a.mp4", baixinho=1.0), 1.5)
     assert batida == pytest.approx(1.0, abs=0.06) and parecido > 0.9 and fora_do_compasso(de) < 0.03
-    # A que já começa no volume dela emenda no próprio começo, e a sem volta parecida toca da batida em diante.
+    # A que já começa no volume dela emenda no próprio começo, e a sem volta parecida volta ao começo numa batida (de 0,5 em 0,5 s).
     batida, de, parecido = videos.emenda_da_musica(_com_musica(tmp_path / "b.mp4"), 1.5)
     assert batida == 0.0 and parecido > 0.9 and fora_do_compasso(de) < 0.03
     batida, de, parecido = videos.emenda_da_musica(_com_musica(tmp_path / "c.mp4", baixinho=1.0, voltas=2, parecida=False), 1.5)
-    assert batida == pytest.approx(1.0, abs=0.06) and de == batida and parecido < videos.SEMELHANCA_DA_EMENDA
+    assert batida == pytest.approx(1.0, abs=0.06) and parecido < videos.SEMELHANCA_DA_EMENDA and de >= 0
+    assert abs((de + 1.5) * 2 - round((de + 1.5) * 2)) < 0.1
     # O vídeo sem som, o curto demais e o que não abre ficam como estavam.
     assert videos.emenda_da_musica(_video(tmp_path / "d.mp4", som=False), 1.5) == (0.0, 0.0, 0.0)
     assert videos.emenda_da_musica(_video(tmp_path / "e.mp4"), 1.5) == (0.0, 0.0, 0.0)
     assert videos.emenda_da_musica(str(tmp_path / "nao_ha.mp4"), 1.5) == (0.0, 0.0, 0.0)
+
+
+def _que_acaba(destino, fim):
+    """Uma música de 12 s: a que acaba sozinha, a cortada no meio, a que some num instante ou a que acaba e deixa 2 s de silêncio."""
+    filtros = {"sozinha": ",afade=t=out:st=10:d=2:curve=qua", "cortada": "", "num instante": ",afade=t=out:st=11.7:d=0.3",
+               "e o silêncio": ",afade=t=out:st=8:d=2:curve=qua"}
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=90x160:d=12:r=30", "-f", "lavfi", "-i",
+                    "aevalsrc='0.3*sin(330*2*PI*t)*(0.4+0.6*exp(-6*mod(t,0.5)))':d=12:s=44100", "-filter_complex",
+                    f"[1:a]anull{filtros[fim]}[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt",
+                    "yuv420p", "-c:a", "aac", str(destino)], check=True)
+    return str(destino)
+
+
+# O Rafael ouvia o corte da música no fim dos exemplos do encurtador (P477, 27/12/2026).
+@SEM_FFMPEG
+def test_a_musica_que_acaba_no_video_e_a_que_o_criador_cortou(tmp_path):
+    fins = {fim: videos.fim_da_musica(_que_acaba(tmp_path / f"{n}.mp4", fim))
+            for n, fim in enumerate(("sozinha", "cortada", "num instante", "e o silêncio"))}
+    assert 11.4 < fins["sozinha"] < 12.0 and 9.4 < fins["e o silêncio"] < 10.0
+    assert fins["cortada"] == fins["num instante"] == 0.0
+    assert videos.fim_da_musica(_video(tmp_path / "d.mp4", som=False)) == 0.0
+    assert videos.fim_da_musica(str(tmp_path / "nao_ha.mp4")) == 0.0
 
 
 @SEM_FFMPEG
@@ -1688,6 +1711,25 @@ def test_sem_ninguem_falando_a_abertura_leva_a_musica_do_video_mesmo_sem_a_ia_a_
         assert (base["arquivo"], base["de"], base["passa"], base["ganho_db"]) == ("v.mp4", emenda[1], emenda[0], 6.0)
     assert _anotados(edicao_video.PROCESSO_DA_EMENDA) == [anotado] * 3
     assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_DO_VIDEO] * 3
+
+
+# No relógio dos exemplos da P477, a música recomeçava do zero quando o vídeo entrava, fora da batida (27/12/2026).
+def test_no_encurtado_a_abertura_toca_o_que_vem_logo_antes_na_musica_inteira(monkeypatch, banco, tmp_path):
+    monkeypatch.setattr(videos, "mudo", lambda video: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda video: -22.0)
+    monkeypatch.setattr(videos, "emenda_da_musica", lambda som, antes: (0.0, 0.0, 0.1))
+    inteiro, curto = (str(tmp_path / nome) for nome in ("inteiro.mp4", "curto.mp4"))
+    for caminho in (inteiro, curto):
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(b"um video")
+    videos.lembrar_a_musica(curto, inteiro, 5.117)
+    base = edicao_video._musica_da_cena(curto, {}, "", None, 3.8, "pasta")
+    assert base["arquivo"] == inteiro and base["de"] == pytest.approx(1.317) and base["passa"] == 0.0 and base["ganho_db"] == 6.0
+    # A abertura mais comprida que o que sobrou antes, e o inteiro que já não está no disco, voltam à conta de sempre.
+    assert edicao_video._musica_da_cena(curto, {}, "", None, 5.5, "pasta")["arquivo"] == curto
+    os.remove(inteiro)
+    assert edicao_video._musica_da_cena(curto, {}, "", None, 3.8, "pasta")["arquivo"] == curto
+    assert _anotados(edicao_video.PROCESSO_DA_EMENDA) == [edicao_video.SEGUIDA] + [edicao_video.SEM_EMENDA] * 2
 
 
 def test_com_alguem_falando_a_abertura_leva_a_musica_do_video_sem_a_voz(monkeypatch, banco, tmp_path):

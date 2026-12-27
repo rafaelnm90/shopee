@@ -54,8 +54,10 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - Som que cobre a fala, ou um efeito alto e estranho (19/12).
 - Trocar de música no meio do vídeo: "dá um choque de quebra de ritmo" (25/12).
 - O corte que se ouve: vistos três vídeos compridos encurtados, ele ficou com os inteiros, porque "o áudio fica notável q teve corte, tipo
-  música q foi cortada" (P477 3, 27/12, 17h). O vídeo dos outros vai inteiro; onde o Claude corta a imagem, a música é uma só, do começo ao
-  fim, e acaba no fim de uma frase dela ou sumindo aos poucos.
+  música q foi cortada" (27/12, 17h). Com o som refeito, aceitou o curto (P479 1): a música é uma só, da capa ao fim, sem recomeçar, e acaba
+  no fim de verdade dela ou sumindo aos poucos.
+- O texto apagado que deixa marca: "ainda ficou bem marcado" (27/12, 18h33). O título de quem gravou sai só quando não sobra mancha nenhuma,
+  vista no tamanho real e com o vídeo andando.
 - Som na seta "TOQUE NO PRODUTO": ela é muda ("eu não gostei do som da seta", 25/12).
 - Texto fixo que envelhece, com o produto do momento (24/12).
 - Esperar muito por um vídeo que ele pediu na hora (21/12).

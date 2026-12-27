@@ -857,9 +857,18 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 
 95. **O corte se ouve antes de se ver (27/12, 17h).** Os três vídeos compridos encurtados tinham os cortes na batida e a música deles por
     baixo, e o Rafael ficou com os inteiros: "o áudio fica notável q teve corte, tipo música q foi cortada". A música que acaba no meio de
-    uma frase denuncia o corte, mesmo com a imagem certa. **Regra:** o vídeo dos outros vai inteiro (P477 3). No que o Claude monta com
-    pedaços, a música é uma só, do começo ao fim, e o fim dela cai no fim de uma frase ou some aos poucos; e, antes de mandar, ouvir os 3
-    últimos segundos medidos de 0,25 em 0,25 s: a queda seca no volume é o corte aparecendo.
+    uma frase denuncia o corte, mesmo com a imagem certa. Medido depois, trecho por trecho contra a música inteira, havia um 2º corte: no
+    relógio, ela recomeçava do zero quando o vídeo entrava, 80 ms fora da batida, porque a abertura só conhecia os 17 s do curto. **Regra:**
+    no vídeo montado com pedaços, a música é uma só, da capa ao fim: a abertura toca o que vem logo antes do pedaço do corpo na música
+    inteira, e o fim dela é o fim de verdade ou some aos poucos, em 2,5 s. Antes de mandar, conferir de que segundo da música vem cada
+    trecho do pronto (a diferença tem de ser uma só do começo ao fim) e os 3 últimos segundos, de 0,25 em 0,25 s: a queda seca é o corte.
+
+96. **O texto apagado se vê andando, não parado (27/12, 18h33).** O título de um criador saiu das fotos conferidas uma a uma, mas o Rafael
+    viu na hora: "ainda ficou bem marcado". Preencher letra por letra deixa um borrão com a forma delas, que não treme como o resto da
+    imagem, e uma mancha onde uma beirada passa por trás de um emoji. A linha reta de uma beirada à outra do buraco, no rumo em que os dois
+    lados mais se parecem, resolveu os objetos retos, e nenhum jeito resolveu a mão e o tubo andando. **Regra:** conferir o apagado no
+    tamanho real, com o vídeo andando, nos momentos de mais movimento; onde sobra marca, não apagar: cobrir com um vidro escuro nosso, no
+    lugar e do tamanho do título, com os nossos textos dentro dele.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
