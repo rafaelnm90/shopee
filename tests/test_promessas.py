@@ -179,6 +179,10 @@ def test_a_queixa_do_produto_dos_outros_promete_que_o_nosso_nao_tem_o_defeito():
     assert promessas.promessa("O material resiste ao uso diário") == promessas.PROMETE_DEMAIS
     assert promessas.promessa("Aguenta o dia a dia") == promessas.PROMETE_DEMAIS == promessas.promessa("A bateria dura dias")
     assert promessas.promessa("Cansada de sandália que machuca") == promessas.PROMETE_DEMAIS
+    # A pergunta que abre o vídeo diz a mesma coisa.
+    for frase in ("Seu relógio descarrega rápido? Olha isso", "O seu guarda-chuva quebra com vento? Olha isso"):
+        assert porque(frase, relogio, dito=relogio) == promessas.AFIRMA_SEM_PROVA, frase
+    assert porque("Sua mochila machuca o ombro? Olha isso", "Mochila Escolar") == promessas.PROMETE_DEMAIS
     # Com o nome do anúncio ou a fala dizendo, a frase pode.
     for frase, prova in (("Chega de relógio que descarrega rápido", relogio + " Bateria 10 Dias"),
                          ("Pulseira resistente", "Relógio Resistente à Água"), ("Chega de sacola que rasga", "Sacola Reforçada 30kg"),
@@ -188,7 +192,8 @@ def test_a_queixa_do_produto_dos_outros_promete_que_o_nosso_nao_tem_o_defeito():
     # O incômodo que o vídeo mostra resolvido continua valendo.
     for frase in ("Pare de torcer o pano na mão", "Chega de gaveta bagunçada", "Eu: nunca acho nada nesta gaveta", "Pare de furar a parede",
                   "Quem resiste a essa mochila", "Não resisti a essa mochila", "Pare de quebrar a cabeça com fio solto",
-                  "Achei na Shopee a serra que não trava", "A alça solta vira pochete"):
+                  "Achei na Shopee a serra que não trava", "A alça solta vira pochete", "Seu gelo nunca sai da forma? Olha isso",
+                  "Sua gaveta não fecha? Olha isso", "Sua casa sem fio solto"):
         assert promessas.promessa(frase) == "" == promessas.sem_prova(frase, "Produto Novo"), frase
     # Nem os textos dos estilos nem a voz, e a IA já recebe a regra.
     curtos = [{"inicio": n * 3, "texto": texto} for n, texto in enumerate(("O material resiste a tudo", "Alça reforçada", "Cabe na bolsa"))]

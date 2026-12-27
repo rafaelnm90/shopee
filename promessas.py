@@ -30,7 +30,9 @@ _SEM_O_FIO = r"(?:cabelos?|barba|unhas?|c[íi]lios|sobrancelhas?)"          # o 
 # "Chega de relógio que trava", "Cansada de sandália que machuca", "Eu: meu relógio vive descarregando": a queixa do produto dos outros
 # promete que o nosso não tem o defeito (o relógio dos exemplos de 27/12/2026).
 _QUEIXA = (r"(?:\b(?:chega|cans(?:ad[oa]s?|ei|ou)|basta|nada|par[ea]|parei) d[eoa]s? (?:\w+ ){1,6}que (?:\w+ ){0,3}"
-           r"|\b(?:nunca mais|adeus|sem|nenhum\w*) (?:\w+ ){1,5}que (?:\w+ ){0,3}|^eu: (?:\w+ ){1,7})")
+           r"|\b(?:nunca mais|adeus|sem|nenhum\w*) (?:\w+ ){1,5}que (?:\w+ ){0,3}|^eu: (?:\w+ ){1,7}"
+           # A pergunta que abre o vídeo: "Seu relógio descarrega rápido? Olha isso" diz que este não descarrega.
+           r"|^(?:[oa]s? )?(?:seu|sua)s? (?=[^?]*\?)(?:[\w-]+ ){1,6})")
 _FORMAS = r"(?:(?:o|os|a|as|no|na|ao|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(

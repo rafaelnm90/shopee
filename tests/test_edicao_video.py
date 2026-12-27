@@ -5576,8 +5576,13 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     # A que manda parar com o incômodo (o livrinho dos ganchos da aula 101 do curso 26) também só entra na metade sem a fórmula.
     assert frase(False, "Pare de bater a forma na pia", "O gelo sai fácil") == "Pare de bater a forma na pia"
     assert "Pare de torcer o pano na mão" in pedidos[0]
+    # E a pergunta a quem vive o incômodo, com o convite para olhar, que na cena vai grande, embaixo dela.
+    assert frase(False, "Seu gelo nunca sai da forma? Olha isso", "O gelo sai fácil") == "Seu gelo nunca sai da forma? Olha isso"
+    assert "Sua gaveta não fecha? Olha isso" in pedidos[0]
+    assert edicao_video.cena_da_frase.partes_da_frase("Seu gelo nunca sai da forma? Olha isso") == {
+        "cima": "", "linhas": ["Seu gelo nunca", "sai da forma?"], "forte": "Olha isso"}
     frase(True, "POV: você solta o gelo inteiro")
-    assert "Pare de" not in pedidos[0]
+    assert "Pare de" not in pedidos[0] and "Olha isso" not in pedidos[0]
     # Sem os fatos, a pergunta nem sai.
     pedidos.clear()
     assert edicao_video.opcoes_da_frase_do_comeco("Forma", {"dor": "gruda"}) == [] and not pedidos
