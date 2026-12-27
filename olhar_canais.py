@@ -49,6 +49,7 @@ import convites_nos_grupos
 import db
 import estatisticas_dos_canais
 import fuso
+import gaveta_dos_amigos
 import links_shopee
 import pack_de_videos
 import videos_dos_campeoes
@@ -506,6 +507,16 @@ async def _dos_rascunhos(pasta, desde):
     return [linha for linha in linhas if linha]
 
 
+async def _da_gaveta(pasta):
+    """As linhas (_inteiro) dos vídeos prontos do grupo dos amigos, com a marca de cada um: o Claude os vê antes de alguém receber."""
+    linhas = []
+    for envio in gaveta_dos_amigos.ler()["prontos"][:INTEIROS_POR_OLHADA]:
+        marca, arquivo = gaveta_dos_amigos.marca(envio), gaveta_dos_amigos.caminho(envio)
+        linha = await asyncio.to_thread(_inteiro, arquivo, pasta, f"gaveta_{marca}") if os.path.exists(arquivo) else ""
+        linhas += [f"{marca}: {linha}"] * bool(linha)
+    return linhas
+
+
 async def _dos_guardados(pasta, desde):
     """
     As folhas dos vídeos guardados para o Rafael postar que entraram de desde (AAAA-MM-DD HH:MM:SS) em diante, uma por vídeo: os
@@ -622,9 +633,11 @@ async def olhar(client, horas, pasta):
                                                           LARGURA_DA_FOTO, COLUNAS))
     comeco = (_agora() - timedelta(hours=horas)).strftime(videos_dos_campeoes.FORMATO)
     novos, rascunhos = await _dos_guardados(pasta, comeco), await _dos_rascunhos(pasta, comeco)
-    contas["imagens"] += len(novos) + len(rascunhos)
+    na_gaveta = await _da_gaveta(pasta)
+    contas["imagens"] += len(novos) + len(rascunhos) + len(na_gaveta)
     dos_guardados = "Vídeos novos guardados para ele postar: " + ", ".join(novos) + "\n" if novos else ""
     dos_guardados += "".join(f"Rascunho do robô, inteiro: {linha}\n" for linha in rascunhos)
+    dos_guardados += "".join(f"Pronto para o grupo dos amigos, inteiro: {linha}\n" for linha in na_gaveta)
     with open(os.path.join(pasta, "canais.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Os canais e grupos do Rafael, as últimas {horas} h (até {_agora():%d/%m %H:%M})\n\n"
                       + "\n".join(partes + [pack_de_videos.para_o_claude(), videos_dos_campeoes.para_o_claude(), dos_guardados]))

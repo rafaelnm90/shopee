@@ -79,6 +79,21 @@ def test_a_gaveta_guarda_entrega_e_esquece():
                       ("saiu da gaveta", gaveta.SEM_O_ARQUIVO), ("saiu da gaveta", gaveta.VELHO)]
 
 
+def test_o_que_o_claude_viu_e_achou_ruim_sai_pela_marca(capsys):
+    _guardar("a", "11", _as("06:00"))
+    _guardar("b", "22", _as("06:10"))
+    ruim = gaveta.ler()["prontos"][0]
+    arquivo = gaveta.caminho(ruim)
+    assert gaveta.main([f"tirar:{gaveta.marca(ruim)}"]) == 0
+    assert gaveta.itens() == {"22"} and not os.path.exists(arquivo)
+    assert consultar("SELECT resultado, detalhe FROM registro_processos ORDER BY id DESC LIMIT 1") == (gaveta.SAIU, gaveta.VISTO_E_TIRADO)
+    dito = capsys.readouterr().out
+    assert "1 na gaveta" in dito and "11" not in dito and "a, a sua" not in dito
+    # A marca que não existe e o uso errado não mexem em nada.
+    assert gaveta.main(["tirar:00000000"]) == 1 and gaveta.main([]) == 2 == gaveta.main(["guardar:x"]) == gaveta.main(["tirar:"])
+    assert gaveta.itens() == {"22"}
+
+
 def test_a_gaveta_so_enche_de_manha_cedo_e_poucas_vezes():
     hora = gaveta.hora_de_encher
     assert [hora(_as(h)) for h in ("05:09", "05:10", "08:59", "09:00", "21:00")] == [False, True, True, False, False]

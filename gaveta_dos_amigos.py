@@ -8,8 +8,9 @@ Cada vídeo guardado fica na chave CHAVE do banco (os passos, com QUEM no lugar 
 PASTA do servidor. Ele sai da fonte de todos (assistente_shopee_video.STATUS_NA_GAVETA) e vale por VALIDADE. A gaveta só enche de novo
 no dia seguinte, com no máximo TENTATIVAS_POR_DIA edições por dia.
 
-Quem usa: o assistente_shopee_video (preparar_para_a_gaveta guarda, e preparar_para_o_amigo entrega) e o amigos_shopee_video (a tarefa
-que enche a gaveta e a mensagem de quem vai receber um vídeo pronto). O registro anota só rótulos, nunca o produto.
+Quem usa: o assistente_shopee_video (preparar_para_a_gaveta guarda, e preparar_para_o_amigo entrega), o amigos_shopee_video (a tarefa
+que enche a gaveta e a mensagem de quem vai receber um vídeo pronto) e o olhar_canais (o Claude vê cada um inteiro). O que ele acha ruim
+sai pela marca, antes de ir a alguém (avisar.yml, acao=gaveta). O registro anota só rótulos, nunca o produto.
 
 Pedido do Rafael de 27/12/2026 (0h15): "Se pudesse ser igual, ficaria legal, né? Desde que não gaste muito o meu Claude, que não demore
 muito pra sair depois que a pessoa vem e clica". DECISOES.md, Shopee Vídeo.
@@ -18,6 +19,7 @@ import hashlib
 import logging
 import os
 import shutil
+import sys
 from datetime import datetime, timedelta
 
 import db
@@ -51,6 +53,7 @@ REGISTRO = "shopee_video"
 PROCESSO = "grupo dos amigos: gaveta"
 GUARDADO, ENTREGUE, NAO_SERVE, SAIU = "guardado", "entregue", "não serve", "saiu da gaveta"
 SEM_O_ANUNCIO, VELHO, SEM_O_ARQUIVO = "o anúncio saiu da Shopee", "passou da validade", "o arquivo sumiu"
+VISTO_E_TIRADO = "o Claude viu e tirou"
 
 
 def _agora(agora=None):
@@ -75,6 +78,11 @@ def _alterar(alterar):
 
 def caminho(envio):
     return os.path.join(PASTA, envio.get("arquivo") or "")
+
+
+def marca(envio):
+    """As 8 primeiras letras do nome do arquivo: é por ela que o Claude, que viu o vídeo no olhar, o tira."""
+    return (envio.get("arquivo") or "")[:8]
 
 
 def _idade(envio, agora):
@@ -196,3 +204,20 @@ def contar_a_tentativa(agora=None):
         dados["tentativas"] = (dados["tentativas"] if dados["dia"] == dia else 0) + 1
         dados["dia"] = dia
     _alterar(alterar)
+
+
+def main(argumentos):
+    """tirar MARCA: o vídeo que o Claude viu no olhar e achou ruim sai da gaveta. No log, só os números."""
+    acao, _, alvo = (argumentos[0] if len(argumentos) == 1 else "").partition(":")
+    if acao != "tirar" or not alvo:
+        print("uso: gaveta_dos_amigos.py tirar:MARCA")
+        return 2
+    achados = [envio for envio in ler()["prontos"] if marca(envio) == alvo.strip().lower()]
+    for envio in achados:
+        tirar(envio.get("video_id"), VISTO_E_TIRADO)
+    print(f"{'✅ Tirado' if achados else '❌ Nenhum vídeo com essa marca'}; {len(ler()['prontos'])} na gaveta")
+    return 0 if achados else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
