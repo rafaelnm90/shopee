@@ -262,8 +262,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
   fica guardado até ela dizer que era ela, com o ponto em que parou em cada um; e as perguntas, no aviso do celular e no app, com o
   que cada resposta faz. As horas que ela lê saem do `brasilia.js`.
-- `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, confere o que ela
-  escreveu e guarda, com o endereço do artigo.
+- `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, pelo `ia.js`, confere
+  o que ela escreveu e guarda, com o endereço do artigo.
 - `servidor/arquivos.js`: entrega os arquivos de `publico/`, que vão dentro do Worker, e diz de que sites a página pode puxar algo.
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
