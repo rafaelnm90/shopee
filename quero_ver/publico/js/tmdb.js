@@ -41,7 +41,7 @@ const LOJAS = { filme: [2, 3, 10, 192, 167], serie: [2, 3, 10, 192] };
  * Desde quando valem as fichas que este app monta: as da lista guardadas antes são pedidas de novo. Mudou a conta de um dado da ficha, muda
  * aqui.
  */
-const FICHAS_DESDE = Date.UTC(2026, 11, 27, 4, 26);
+const FICHAS_DESDE = Date.UTC(2026, 11, 27, 22, 20);
 /** O filme que dura isto, ou menos, quase sempre é de horas: em português, alguém escreveu 1 no de 1h14. */
 const SO_AS_HORAS = 3;
 
@@ -127,7 +127,13 @@ export function ondeNoBrasil(resposta) {
 /** Um recomendado do TMDB, que pode ser do outro tipo; quando ele não diz, é do mesmo de quem recomendou. */
 const recomendado = (item, tipo) => resumoDoItem(item, { tv: "serie", movie: "filme" }[item.media_type] || tipo);
 
-const nomes = (lista, quantos) => (lista || []).map((p) => p.name).filter(Boolean).slice(0, quantos);
+/** Quem fez o título, com o que o TMDB diz de cada pessoa. */
+const quemFez = (item, tipo) => ({
+  direcao: (tipo === "filme" ? item.credits?.crew?.filter((p) => p.job === "Director") : item.created_by) || [],
+  elenco: item.credits?.cast || [],
+});
+/** Quantos nomes de cada lista vão para a ficha. */
+const NOMES_NA_FICHA = { direcao: 3, elenco: 8 };
 
 function classificacao(item, tipo) {
   const doBrasil = (lista) => lista?.results?.find((r) => r.iso_3166_1 === PAIS);
@@ -178,16 +184,13 @@ function daSerie(item, generos) {
   };
 }
 
-/** A ficha completa, a partir da resposta com tudo junto (append_to_response). */
+/** A ficha a partir da resposta com tudo junto (append_to_response), menos o que precisa de outra pergunta. */
 function fichaDoItem(item, tipo) {
-  const equipe = item.credits?.crew || [];
   const resumo = resumoDoItem(item, tipo);
   return {
     ...resumo,
     ...(tipo === "serie" ? daSerie(item, resumo.generos) : { duracao: item.runtime || null }),
     classificacao: classificacao(item, tipo),
-    direcao: tipo === "filme" ? nomes(equipe.filter((p) => p.job === "Director"), 3) : nomes(item.created_by, 3),
-    elenco: nomes(item.credits?.cast, 8),
     trailer: trailer(item.videos),
     ondeEm: Date.now(),
     wikidata: item.external_ids?.wikidata_id || null,
@@ -285,6 +288,21 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return nome ? { ...t, titulo: nome } : t;
   }
   const queSeLeem = (titulos, sinal) => Promise.all(titulos.map((t) => queSeLe(t, sinal)));
+
+  /**
+   * Os nomes de quem fez o título, para a ficha: {direcao, elenco}. Em português, o TMDB deixa em japonês o dublador que ele só sabe em
+   * inglês. O nome que nem assim se lê não diz nada a ninguém, e fica de fora.
+   */
+  async function osNomes(item, tipo, sinal) {
+    const listas = Object.entries(quemFez(item, tipo));
+    const seLe = (nome) => nome && !naoSeLe(nome);
+    const falta = listas.some(([lista, pessoas]) => pessoas.slice(0, NOMES_NA_FICHA[lista]).some((p) => !seLe(p.name)));
+    const la = falta && await pedir(`${CAMINHO[tipo]}/${item.id}`, { language: INGLES, append_to_response: "credits" }, sinal).catch(() => null);
+    const emIngles = new Map(Object.values(quemFez(la || {}, tipo)).flat().map((p) => [p.id, p.name]));
+    return Object.fromEntries(listas.map(([lista, pessoas]) => [
+      lista, pessoas.map((p) => [p.name, emIngles.get(p.id)].find(seLe)).filter(Boolean).slice(0, NOMES_NA_FICHA[lista]),
+    ]));
+  }
 
   /** Um dos outros da mesma história, com o que o sorteio e a prateleira da ficha usam: `em` são os streamings, e `semOnde` é que nem para alugar. */
   function naOrdemDeVer({ item, tipo }) {
@@ -476,7 +494,8 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       if (minutos) item.runtime = minutos;
       // Sem a resposta da temporada, a ficha vale com o que o TMDB disse.
       if (tipo === "serie") Object.assign(item, await pelasDatas(item, sinal).catch(() => ({})));
-      const ficha = await queSeLe(fichaDoItem(item, tipo), sinal);
+      const [ficha, nomes] = await Promise.all([queSeLe(fichaDoItem(item, tipo), sinal), osNomes(item, tipo, sinal)]);
+      Object.assign(ficha, nomes);
       ficha.parecidos = await queSeLeem((item.recommendations?.results || [])
         .filter((i) => i.poster_path)
         .slice(0, 12)

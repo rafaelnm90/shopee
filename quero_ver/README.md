@@ -236,6 +236,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   o TMDB não deixa uma IA trabalhar com os textos dele: na lista, na ficha, na ordem e na busca, que acha pelos dois nomes. O nome original
   continua embaixo do título, e é por ele que se procura nos streamings. Sem história nenhuma, a ficha diz o que se sabe do título, numa
   frase: o que ele é, de quando e de quem. O que for estreando ou entrando na lista e continuar sem português é escrito depois.
+  Os nomes do elenco e da direção também vêm em letras que se leem: o TMDB mandava em japonês os de quase todo anime.
 - 27/12/2026, num vídeo do Sortear: "deveria ter um item que eu aciono em algum canto e fala: não, pode ir episódio aleatório, porque
   esses sitcoms geralmente, como os desenhos, não têm sequência". E, logo depois: "não quer dizer que sempre vou querer isso. Eu tenho
   que declarar que eu quero". Por isso o Sortear continua o mesmo, um título de cada vez, com a série no próximo episódio dela, e o

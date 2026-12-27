@@ -433,6 +433,30 @@ test("sem a sinopse do Brasil, vem a de Portugal; sem ela, a inglesa com o aviso
   assert.equal((await doTmdb().fonte.detalhar({ id: "filme-27205" })).sinopseEmIngles, false, "a ficha nova desfaz o que o app sabia da de antes");
 });
 
+test("quem fez o título vem em letras que se leem: o que o TMDB só sabe em inglês vem de lá, e o que nem lá se lê fica de fora", async () => {
+  const gente = (nomes, lista) => nomes.map((name, i) => ({ id: `${lista}-${i}`, name, job: "Director" }));
+  /** A ficha de um título com esta direção e este elenco, em cada língua, e quantas perguntas em inglês ela pediu com o elenco. */
+  const detalhar = async (id, daqui, la) => {
+    let emIngles = 0;
+    const fonte = fonteTmdb({ perguntar: async (caminho, { language, append_to_response: junto }) => {
+      const [direcao, elenco] = (language === "pt-BR" ? daqui : la)?.map(gente) || [];
+      if (language === "en-US" && junto === "credits") emIngles++;
+      if (!direcao) throw new ErroDaFonte("fora");
+      return { id: 7, title: "Um", name: "Um", overview: "Uma história.", created_by: direcao, credits: { crew: [{ id: "r", name: "Eva", job: "Writer" }, ...direcao], cast: elenco } };
+    } });
+    const { direcao, elenco } = await fonte.detalhar({ id });
+    return [direcao, elenco, emIngles];
+  };
+  const [daqui, la] = [[["西尾大介"], ["Masako Nozawa", "鶴ひろみ", "宮内幸平", "Chiko"]], [["Daisuke Nishio"], ["Masako", "Hiromi Tsuru", "宮内幸平", "Tomoko Maruo"]]];
+  for (const id of ["filme-7", "serie-7"]) {
+    assert.deepEqual(await detalhar(id, daqui, la), [["Daisuke Nishio"], ["Masako Nozawa", "Hiromi Tsuru", "Chiko"], 1], "o que já se lê não muda");
+    assert.deepEqual(await detalhar(id, daqui), [[], ["Masako Nozawa", "Chiko"], 1], "sem a resposta em inglês, fica o que se lê");
+  }
+  const oito = Array.from({ length: 8 }, (_, i) => `Ana ${i}`);
+  assert.deepEqual(await detalhar("filme-7", [["Ana"], [...oito, "鶴ひろみ"]], la), [["Ana"], oito, 0], "por quem nem aparece na ficha, não se pergunta");
+  assert.deepEqual(await detalhar("filme-7", [["Ana"], [...oito.slice(1), "鶴ひろみ", "Bia"]], [["Ana"], []]), [["Ana"], [...oito.slice(1), "Bia"], 1]);
+});
+
 test("o que o TMDB só tem em outra língua vem com o nome e a sinopse escritos para o app, sem pedir a inglesa, e a busca o acha pelo nome daqui", async () => {
   const daqui = "Doctor Who: Colisão no Tempo";
   const { fonte, pedidos } = doTmdb();
