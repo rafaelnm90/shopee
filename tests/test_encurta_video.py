@@ -313,6 +313,35 @@ def test_uma_amostra_so_e_refeita_e_as_outras_ficam(monkeypatch, tmp_path, capsy
     assert "Amostras nos casos: 2 de 2" in capsys.readouterr().out
 
 
+def test_a_amostra_que_nao_da_certo_nunca_passa_para_um_video_que_nao_foi_pedido(monkeypatch, tmp_path, capsys):
+    # Em 27/12/2026, o de 39 s tinha alguém falando, e a vez dele foi para o vídeo seguinte, por cima do exemplo 1, já aprovado.
+    import casos_robo
+    caso, arquivo, editados = tmp_path / "caso", tmp_path / "v.mp4", []
+    caso.mkdir()
+    arquivo.write_bytes(b"veio")
+    monkeypatch.setattr(casos_robo, "guardar", lambda *_a, **_k: str(caso))
+    monkeypatch.setattr(curto, "compridos", lambda: [(str(arquivo), "https://a", 39.2), (str(arquivo), "https://b", 36.2),
+                                                     (str(arquivo), "https://c", 38.8), (str(arquivo), "https://d", 46.3)])
+    monkeypatch.setattr(curto.narracao, "_produto", lambda link: (f"Produto {link[-1]}", b"foto", link))
+    monkeypatch.setattr(curto, "encurtar", lambda _video, nome, destino: [(0.0, 8.0), (10.0, 18.0)] if nome == "Produto c" else [])
+
+    def editar(_video, _foto, destino, nome, estilo="", anotar=None):
+        editados.append((nome, os.path.basename(destino)))
+        open(destino, "wb").close()
+        return "", "editado", ""
+    monkeypatch.setattr(curto.edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(curto.videos, "duracao", lambda *_a: 20.0)
+    monkeypatch.setattr(curto.videos, "copia_leve", lambda *_a: True)
+    # O de 39 s que não serve dá a vez a outro do mesmo tamanho, com o mesmo número.
+    assert curto.main(["amostras", "3:39"]) == 0
+    assert editados == [("Produto c", "3_inteiro.mp4"), ("Produto c", "3_curto.mp4")]
+    # Sem nenhum que sirva, nada é feito.
+    editados.clear()
+    monkeypatch.setattr(curto, "encurtar", lambda *_a: [])
+    assert curto.main(["amostras", "3:39"]) == 1 and not editados
+    assert "Amostras nos casos: 0 de 1" in capsys.readouterr().out
+
+
 def test_so_as_amostras_aprovadas_pelo_claude_vao_ao_rafael(monkeypatch, capsys):
     pasta, mandados = curto.PASTA_DOS_EXEMPLOS, []
     monkeypatch.setattr(curto.avisar_rafael, "mandar_videos_lado_a_lado", lambda par, legenda: mandados.append((par, legenda)) or True)

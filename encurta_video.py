@@ -362,8 +362,9 @@ def fazer_as_amostras(quantas=3, de_novo=None):
     if not pasta:
         print("O caso não abriu")
         return 1
-    if de_novo:
-        quantas = len(de_novo)
+    so_estes, faltam = bool(de_novo), dict(de_novo or {})
+    if so_estes:
+        quantas = len(faltam)
     else:
         shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
     os.makedirs(PASTA_DOS_EXEMPLOS, exist_ok=True)
@@ -371,20 +372,21 @@ def fazer_as_amostras(quantas=3, de_novo=None):
     for arquivo, link, duracao in compridos():
         if feitas >= quantas:
             break
-        if duracao > 61 or de_novo and round(duracao) not in de_novo:    # a Shopee Vídeo aceita até 1 minuto
+        if duracao > 61 or so_estes and round(duracao) not in faltam:    # a Shopee Vídeo aceita até 1 minuto
             continue
         produto = narracao._produto(link)
         if not produto:
             continue
         nome, foto, _link = produto
-        numero, versao = de_novo.pop(round(duracao)) if de_novo else (feitas + 1, "")
+        numero, versao = faltam[round(duracao)] if so_estes else (feitas + 1, "")
         comeco, curto = time.monotonic(), os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_curto_sem_edicao.mp4")
         # Só uma das versões: o encurtado de antes fica, com os pedaços que a IA já escolheu.
         usados = encurtar(arquivo, nome, curto) if not versao else [(0.0, videos.duracao(curto))]
         if not usados:
             motivo = registro_processos.sequencia("shopee_video", PROCESSO, "2000-01-01 00:00:00")
             print(f"Vídeo de {duracao:.0f} s fica inteiro: {motivo[-1][3] if motivo else 'sem o porquê'}")
-            continue
+            continue    # o pedido segue de pé para outro do mesmo tamanho, e nunca passa para um vídeo que não foi pedido
+        faltam.pop(round(duracao), None)
         estilo = ESTILOS_DAS_AMOSTRAS[(numero - 1) % len(ESTILOS_DAS_AMOSTRAS)]
         como, anotado = [], {}
         for entrada, sobra in ((arquivo, "inteiro"), (curto, "curto")):
