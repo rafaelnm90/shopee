@@ -722,49 +722,50 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
     await pagina.reload();
   };
-  /** As linhas de uma das listas da tela da mistura: o título e o que ela diz dele. */
-  const linhasDe = (pagina, lista) => pagina.getByRole("dialog", { name: "Misturar na TV" }).getByRole("list", { name: lista }).getByRole("listitem").allInnerTexts().then((linhas) => linhas.map((l) => l.replace(/\s+/g, " ").trim()));
+  const AUTOMATICO = "Sorteio automático na TV";
+  /** As linhas de uma das listas da tela do sorteio automático: o título e o que ela diz dele. */
+  const linhasDe = (pagina, lista) => pagina.getByRole("dialog", { name: AUTOMATICO }).getByRole("list", { name: lista }).getByRole("listitem").allInnerTexts().then((linhas) => linhas.map((l) => l.replace(/\s+/g, " ").trim()));
 
-  test("a mistura diz o que falta para a TV, quem entra e por que as outras ficam de fora", () => noCelular(async (c, casa) => {
+  test("o sorteio automático diz o que falta para a TV, quem entra e por que as outras ficam de fora", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
-    const tela = pagina.getByRole("dialog", { name: "Misturar na TV" });
+    const tela = pagina.getByRole("dialog", { name: AUTOMATICO });
     const comecar = botao("Começar na TV", tela);
     await comTopico(c, "Sitcom", "Robô Selvagem", "Dan Da Dan", "O Urso", "Succession", "Dark");
     await botao("Sitcom 5").click();
-    await botao("Misturar na TV").click();
+    await botao(AUTOMATICO).click();
     // Sem a chave dos links, ninguém sabe o endereço dos episódios.
-    await tela.getByText("Nenhuma série deste tópico pode passar agora.").waitFor();
+    await tela.getByText("Nenhuma destas séries pode passar agora.").waitFor();
     assert.deepEqual(await linhasDe(pagina, "Ficam de fora"), [
       "Dark Falta a chave dos links diretos, que é quem diz o endereço dos episódios.", "Succession Falta a chave dos links diretos, que é quem diz o endereço dos episódios.",
       "O Urso Está no Disney+, que você não acendeu nos seus streamings.", "Dan Da Dan Falta a chave dos links diretos, que é quem diz o endereço dos episódios.",
     ]);
-    await c.fiscalizar("a mistura sem ninguém");
+    await c.fiscalizar("o sorteio automático sem ninguém");
     await botao("Voltar", tela).click();
     await tela.waitFor({ state: "hidden" });
 
     await botao("Voltar").click();
     await comLinks(pagina);
     await botao("Sitcom 5").click();
-    await botao("Misturar na TV").click();
+    await botao(AUTOMATICO).click();
     await tela.getByText("Quem abre os episódios na TV é o ajudante, um aplicativo pequeno para o celular, e ele ainda não está ligado.").waitFor();
     await tela.getByText("Não achei T1 E1 nos seus streamings.").waitFor();
-    assert.deepEqual(await linhasDe(pagina, "Entram na mistura"), ["Dark A partir do T1 E1 · Netflix", "Succession A partir do T1 E1 · HBO Max"]);
+    assert.deepEqual(await linhasDe(pagina, "Entram no sorteio"), ["Dark A partir do T1 E1 · Netflix", "Succession A partir do T1 E1 · HBO Max"]);
     assert.deepEqual(await linhasDe(pagina, "Ficam de fora"), ["O Urso Está no Disney+, que você não acendeu nos seus streamings.", "Dan Da Dan Não achei T1 E1 nos seus streamings."]);
-    await tela.getByText("1 filme: a mistura é só de episódios.").waitFor();
+    await tela.getByText("1 filme: o sorteio automático é só de episódios.").waitFor();
     await elo("Abrir os ajustes", tela).waitFor();
     assert.equal(await comecar.isEnabled(), false, "sem o ajudante, ninguém abre nada na TV");
-    await c.fiscalizar("a mistura sem o ajudante");
+    await c.fiscalizar("o sorteio automático sem o ajudante");
     // Ao acaso, cada série diz quantos episódios podem sair; desligada a chave, tudo volta como estava.
     const chave = tela.getByRole("switch", { name: /^Episódio aleatório/ });
     assert.equal(await chave.getAttribute("aria-checked"), "false");
-    await tela.getByText("Cada série continua de onde você parou.").waitFor();
+    await tela.getByText("Quando um episódio acaba na TV, sorteio outra série de Sitcom e abro o dela sozinho, no streaming em que ela estiver. Cada uma continua de onde você parou.").waitFor();
     await chave.click();
-    assert.deepEqual(await linhasDe(pagina, "Entram na mistura"), ["Dark 27 episódios por ver · Netflix", "Succession 36 episódios por ver · HBO Max"]);
+    assert.deepEqual(await linhasDe(pagina, "Entram no sorteio"), ["Dark 27 episódios por ver · Netflix", "Succession 36 episódios por ver · HBO Max"]);
     assert.deepEqual((await linhasDe(pagina, "Ficam de fora"))[1], "Dan Da Dan Não achei nenhum episódio dela nos seus streamings.");
-    assert.equal(await tela.getByText("Cada série continua de onde você parou.").count(), 0);
-    await c.fiscalizar("a mistura de episódios aleatórios");
+    assert.equal(await tela.getByText("Cada uma continua de onde você parou.").count(), 0);
+    await c.fiscalizar("o sorteio automático de episódios aleatórios");
     await chave.click();
-    assert.deepEqual(await linhasDe(pagina, "Entram na mistura"), ["Dark A partir do T1 E1 · Netflix", "Succession A partir do T1 E1 · HBO Max"]);
+    assert.deepEqual(await linhasDe(pagina, "Entram no sorteio"), ["Dark A partir do T1 E1 · Netflix", "Succession A partir do T1 E1 · HBO Max"]);
     const perguntadas = casa.mundo.pedidos.filter((p) => p.includes("series_granularity=episode")).map((p) => p.match(/tv%2F(\d+)/i)[1]);
     assert.deepEqual(perguntadas.sort(), ["240411", "70523", "76331"], "a cota não se gasta com o que não pode entrar");
 
@@ -775,11 +776,11 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await voltarDepoisDe(pagina, 0);
     await pagina.getByText("Xiaomi 14T (este celular)").waitFor();
     await botao("Voltar").click();
-    await botao("Misturar na TV").click();
+    await botao(AUTOMATICO).click();
     await tela.getByText("Só a TV com Google TV deixa o celular abrir um episódio nela, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra o ajudante e toque em Pôr outra TV.").waitFor();
     await tela.getByText("Não achei T1 E1 nos seus streamings.").waitFor();
     assert.equal(await comecar.isEnabled(), false);
-    await c.fiscalizar("a mistura com o ajudante de outra TV");
+    await c.fiscalizar("o sorteio automático com o ajudante de outra TV");
     await botao("Abrir o ajudante", tela).click();
     assert.equal((await c.chamada()).onde, "ligar");
 
@@ -792,19 +793,90 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao(/^Succession/, tela).click();
     assert.equal(await comecar.isEnabled(), false, "sem nenhuma acesa, não há o que sortear");
     await botao(/^Succession/, tela).click();
-    await c.fiscalizar("a mistura pronta para começar");
+    await c.fiscalizar("o sorteio automático pronto para começar");
     const [pedido] = await Promise.all([pagina.waitForRequest("**/api/mistura"), comecar.click()]);
     const { topico, fila } = pedido.postDataJSON();
     assert.deepEqual([topico, new Set(fila.map((e) => e.id)), fila[1].nome, fila[1].video], ["Sitcom", new Set(["serie-76331"]), "Succession T1 E2", "https://play.hbomax.com/video/watch/76331102"]);
     await tela.waitFor({ state: "hidden" });
-    await pagina.locator(".estante").getByText("Mistura de Sitcom: 1 de").waitFor();
+    await pagina.locator(".estante").getByText("Sorteio automático de Sitcom: 1 de").waitFor();
   }, { tela: [360, 640] }));
 
-  /* Decisão do Rafael: README.md, o episódio aleatório. */
-  test("a mistura também sai do Sortear, e com a chave ligada lá os episódios vão ao acaso para a TV", () => noCelular(async (c, casa) => {
+  /* Decisões do Rafael: README.md, o Sorteio automático na TV e o episódio aleatório. */
+  test("no Sortear, a TV começa pela série que saiu e segue sozinha com outra, e a tela diz como ela vai", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     const sorteio = pagina.locator("[aria-label=Sorteio]");
-    const tela = pagina.getByRole("dialog", { name: "Misturar na TV" });
+    const tela = pagina.getByRole("dialog", { name: AUTOMATICO });
+    const automatico = botao(AUTOMATICO, sorteio);
+    await comTopico(c, "Sitcom", "Dark", "Succession");
+    await comLinks(pagina);
+    const ajudante = await ligar(c, casa);
+    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    await voltarDepoisDe(pagina, 0);
+    // Sem tópico, sorteia da lista inteira.
+    await elo("Sortear").click();
+    await automatico.click();
+    await tela.getByText("Quando um episódio acaba na TV, sorteio outra série da sua lista e abro o dela sozinho").waitFor();
+    assert.equal((await linhasDe(pagina, "Entram no sorteio")).length, 2);
+    await botao("Voltar", tela).click();
+    await tela.waitFor({ state: "hidden" });
+    // Os filtros do Sortear valem para ele também.
+    const ano = sorteio.getByLabel("Ano de lançamento", { exact: true });
+    const tipo = sorteio.getByLabel("Tipo", { exact: true });
+    await ano.selectOption({ label: "2018" });
+    await automatico.click();
+    await tela.getByText("A partir do T1 E1 · HBO Max").waitFor();
+    assert.deepEqual(await linhasDe(pagina, "Entram no sorteio"), ["Succession A partir do T1 E1 · HBO Max"]);
+    await botao("Voltar", tela).click();
+    await tela.waitFor({ state: "hidden" });
+    await ano.selectOption({ label: "Qualquer ano" });
+    await tipo.selectOption({ label: "Filmes" });
+    assert.equal(await automatico.count(), 0, "filme não tem episódio atrás do outro");
+    await tipo.selectOption({ label: "Filme e série" });
+
+    // A sorte tira a primeira que entrou na lista. Na tela do automático, sem isso, ela viria por último.
+    await pagina.evaluate(() => (Math.random = () => 0));
+    await botao("Sitcom", sorteio).click();
+    await botao("Sortear", sorteio).click();
+    await sorteio.getByText("Comece pelo T1 E1, “Piloto”.").waitFor();
+    assert.match(await c.letreiro(), /Dark/i);
+    assert.equal(await automatico.count(), 1, "o de baixo sai, e o do que saiu fica no lugar dele");
+    await c.fiscalizar("o sorteio automático no que saiu");
+    await automatico.click();
+    await tela.getByText("Começo por Dark. Quando o episódio acaba, sorteio outra série de Sitcom e abro o dela sozinho").waitFor();
+    await tela.getByText("A partir do T1 E1 · HBO Max").waitFor();
+    assert.deepEqual(await linhasDe(pagina, "Entram no sorteio"), ["Dark Começo pelo T1 E1 · Netflix", "Succession A partir do T1 E1 · HBO Max"]);
+    // Sem ela, a tela não promete começar por ela.
+    await botao(/^Dark/, tela).click();
+    await tela.getByText("Quando um episódio acaba na TV,").waitFor();
+    await botao(/^Dark/, tela).click();
+    // A sorte agora tiraria a outra: quem manda é a que já saiu.
+    await pagina.evaluate(() => (Math.random = () => 0.999));
+    const [pedido] = await Promise.all([pagina.waitForRequest("**/api/mistura"), botao("Começar na TV", tela).click()]);
+    const { topico, fila } = pedido.postDataJSON();
+    assert.deepEqual([topico, fila.slice(0, 4).map((e) => e.nome)], ["Sitcom", ["Dark T1 E1", "Succession T1 E1", "Dark T1 E2", "Succession T1 E2"]]);
+    await tela.waitFor({ state: "hidden" });
+
+    const daTv = sorteio.locator(".novidades");
+    await daTv.getByText("Sorteio automático de Sitcom: 1 de ").waitFor();
+    await daTv.getByText("Na TV: Dark T1 E1.").waitFor();
+    assert.equal(await automatico.count(), 0, "com a TV passando, no lugar do botão fica como ela vai");
+    assert.equal(await botao("Parar o sorteio", sorteio).count(), 0, "e só no alto");
+    await c.fiscalizar("o Sortear com a TV passando");
+    const em = Number((await c.chamada()).dados.em);
+    assert.equal((await ajudante.olhar(em, 0, 0, NO_INICIO, em)).abrirNaTv.link, fila[0].video);
+    // O que passa é do tópico: na lista inteira, dá para começar outro.
+    await botao("Tudo", sorteio).click();
+    await automatico.waitFor();
+    assert.ok(await daTv.isHidden());
+    await botao("Sitcom", sorteio).click();
+    await botao("Parar", daTv).click();
+    await automatico.waitFor();
+  }, { tela: [360, 640] }));
+
+  test("com o episódio aleatório ligado no Sortear, a TV começa pelo que saiu, e os outros também vão ao acaso", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const tela = pagina.getByRole("dialog", { name: AUTOMATICO });
     const chaveEm = (lugar) => lugar.getByRole("switch", { name: /^Episódio aleatório/ });
     await comTopico(c, "Sitcom", "Dark", "Succession");
     await comLinks(pagina);
@@ -812,29 +884,33 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
     await voltarDepoisDe(pagina, 0);
     await elo("Sortear").click();
-    assert.ok(await botao("Misturar na TV", sorteio).isHidden(), "a mistura é sempre de um tópico");
     await botao("Sitcom", sorteio).click();
-    await botao("Misturar na TV", sorteio).click();
+    await botao(AUTOMATICO, sorteio).click();
     assert.equal(await chaveEm(tela).getAttribute("aria-checked"), "false");
     await botao("Voltar", tela).click();
     await tela.waitFor({ state: "hidden" });
     await chaveEm(sorteio).click();
-    await botao("Misturar na TV", sorteio).click();
+    // A sorte tira a última que entrou na lista, e dela o último episódio que a pessoa ainda não viu.
+    await pagina.evaluate(() => (Math.random = () => 0.999));
+    await botao("Sortear", sorteio).click();
+    await sorteio.getByText("“O Fim da Linha”, sorteado fora da ordem.").waitFor();
+    assert.match(await c.letreiro(), /Succession\s+T4 E9/i);
+    await botao(AUTOMATICO, sorteio).click();
     assert.equal(await chaveEm(tela).getAttribute("aria-checked"), "true");
     await tela.getByText("27 episódios por ver · Netflix").waitFor();
-    // A sorte tira o último dos que podem sair, e as duas se revezam.
+    assert.deepEqual(await linhasDe(pagina, "Entram no sorteio"), ["Succession Começo pelo T4 E9 · HBO Max", "Dark 27 episódios por ver · Netflix"]);
+    await pagina.evaluate(() => (Math.random = () => 0));
     const [pedido] = await Promise.all([pagina.waitForRequest("**/api/mistura"), botao("Começar na TV", tela).click()]);
     const { topico, fila } = pedido.postDataJSON();
-    assert.equal(topico, "Sitcom");
+    assert.deepEqual([topico, fila[0].nome, fila[0].solto, fila[1].id], ["Sitcom", "Succession T4 E9", true, "serie-70523"]);
     assert.ok(fila.length > 10 && fila.filter((e) => !e.solto).length <= 2, "só o próximo de cada uma não é solto");
-    assert.ok(new Set(fila.map((e) => e.temporada)).size > 1, "de qualquer temporada");
     assert.equal(new Set(fila.map((e) => e.nome)).size, fila.length, "nenhum se repete");
     await tela.waitFor({ state: "hidden" });
     const em = Number((await c.chamada()).dados.em);
     assert.equal((await ajudante.olhar(em, 0, 0, NO_INICIO, em)).abrirNaTv.link, fila[0].video);
   }));
 
-  test("a mistura passa sozinha de um episódio ao outro na TV, e pelo app a pessoa pula, volta a ele e para", () => noCelular(async (c, casa) => {
+  test("o sorteio automático passa sozinho de um episódio ao outro na TV, e pelo app a pessoa pula, volta a ele e para", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     const naEstante = pagina.locator(".estante .novidades");
     const diz = (frase) => naEstante.getByText(frase).waitFor();
@@ -847,15 +923,15 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // O sorteio tira sempre a primeira que pode sair: a Succession, a última a entrar na lista, e depois uma e outra.
     await pagina.evaluate(() => (Math.random = () => 0));
     await botao("Sitcom 2").click();
-    await botao("Misturar na TV").click();
+    await botao(AUTOMATICO).click();
     await botao("Começar na TV").click();
     const { onde, dados } = await c.chamada();
     const em = Number(dados.em);
     assert.equal(onde, "acompanhar");
     await diz("Na TV: Succession T1 E1. Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.");
-    await diz("Mistura de Sitcom: 1 de ");
-    assert.equal(await botao("Misturar na TV").count(), 0, "com ela na TV, no lugar do botão fica como vai");
-    await c.fiscalizar("a página do tópico, com a mistura começando");
+    await diz("Sorteio automático de Sitcom: 1 de ");
+    assert.equal(await botao(AUTOMATICO).count(), 0, "com ela na TV, no lugar do botão fica como vai");
+    await c.fiscalizar("a página do tópico, com o sorteio automático começando");
 
     /** O que o ajudante recebe, a cada olhada, para abrir na TV. */
     const abriu = async (minuto, tv, sessao = em) => (await ajudante.olhar(em, minuto, minuto, tv, sessao)).abrirNaTv?.link ?? null;
@@ -874,8 +950,8 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal(await abriu(62, dark(0.5)), null);
     await voltarDepoisDe(pagina, 32);
     await diz("Na TV: Dark T1 E1. Começou agora. Depois: Succession T1 E2.");
-    await diz("Mistura de Sitcom: 2 de ");
-    await c.fiscalizar("a página do tópico, com a mistura na TV");
+    await diz("Sorteio automático de Sitcom: 2 de ");
+    await c.fiscalizar("a página do tópico, com o sorteio automático na TV");
 
     // O recado que não mudou não se refaz: o botão não some debaixo do dedo.
     await botao("Pular", naEstante).evaluate((el) => (el.id = "o-mesmo"));
@@ -889,7 +965,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal((await ajudante.olhar(pulou, 0, 0, dark(2))).abrirNaTv.link, "https://play.hbomax.com/video/watch/76331102");
     await ajudante.olhar(pulou, 1, 1, succession(1));
     await ajudante.olhar(pulou, 10, 10, succession(10));
-    // A pessoa foi ver outra coisa: a mistura espera ela, sem tomar a TV.
+    // A pessoa foi ver outra coisa: o sorteio espera ela, sem tomar a TV.
     for (const m of [12, 15]) assert.equal((await ajudante.olhar(pulou, m, m, NO_INICIO)).abrirNaTv, null);
     await voltarDepoisDe(pagina, 15);
     await diz(/^Na TV: Succession T1 E2\. Parei em 1\d min, porque a TV saiu do episódio\. Toque em Continuar para voltar a ele\.$/);
@@ -904,20 +980,20 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await diz(/^Na TV: Succession T1 E2\. 1\d min de /);
     await botao("Voltar").click();
     const naInicial = pagina.getByRole("region", { name: "Minha lista" }).locator(".novidades");
-    await naInicial.getByText(/^Mistura de Sitcom: 3 de \d+\.$/).waitFor();
-    await c.fiscalizar("a tela inicial com a mistura na TV");
+    await naInicial.getByText(/^Sorteio automático de Sitcom: 3 de \d+\.$/).waitFor();
+    await c.fiscalizar("a tela inicial com o sorteio automático na TV");
     await elo("Succession T1 E2", naInicial).click();
     await daVez(pagina, "Você viu 1 de ");
-    await c.fiscalizar("a ficha com a mistura na TV");
+    await c.fiscalizar("a ficha com o sorteio automático na TV");
     // O app ainda não soube que a TV já passou ao seguinte: para do mesmo jeito.
     assert.equal((await ajudante.olhar(continuou, 2, 2, succession(60))).abrirNaTv.link, "https://www.netflix.com/watch/70523102");
-    await Promise.all([pagina.waitForResponse("**/api/vendo"), botao("Parar a mistura").click()]);
+    await Promise.all([pagina.waitForResponse("**/api/vendo"), botao("Parar o sorteio").click()]);
     await botao("Vou ver na TV").waitFor();
     assert.equal((await ajudante.olhar(continuou, 4, 4, dark(1))).fixo, null);
     await botao("Voltar").click();
     await naInicial.getByText("Na TV:").waitFor({ state: "hidden" });
     await botao("Sitcom 2").click();
-    await botao("Misturar na TV").waitFor();
+    await botao(AUTOMATICO).waitFor();
   }));
 
   /** Segura na rede o que o app pedir ao caminho, até a função devolvida ser chamada. */
@@ -933,7 +1009,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     };
   }
 
-  test("a mistura que não chegou ao servidor avisa e não fica na tela; o Parar encerra a que começou, também com a TV já no seguinte", () => noCelular(async (c, casa) => {
+  test("o sorteio automático que não chegou ao servidor avisa e não fica na tela; o Parar encerra o que começou, também com a TV já no seguinte", () => noCelular(async (c, casa) => {
     const { pagina, botao } = c;
     const naEstante = pagina.locator(".estante .novidades");
     const comecar = botao("Começar na TV");
@@ -945,7 +1021,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await voltarDepoisDe(pagina, -120);
     await pagina.evaluate(() => (Math.random = () => 0));
     await botao("Sitcom 2").click();
-    await botao("Misturar na TV").click();
+    await botao(AUTOMATICO).click();
     await pagina.getByText("A partir do T1 E1 · Netflix").waitFor();
     await pagina.getByText("A partir do T1 E1 · HBO Max").waitFor();
     casa.mundo.fora = true;
@@ -955,7 +1031,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await c.chamada();
     casa.mundo.fora = false;
 
-    await botao("Misturar na TV").click();
+    await botao(AUTOMATICO).click();
     const chegar = await segurar(pagina, "**/api/mistura");
     await comecar.click();
     await naEstante.getByText("Na TV: Succession T1 E1. Chamando o ajudante…").waitFor();
@@ -973,12 +1049,12 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const parar = await segurar(pagina, "**/api/vendo");
     await botao("Parar", naEstante).click();
     await naEstante.getByText("Na TV:").waitFor({ state: "hidden" });
-    await botao("Misturar na TV").waitFor();
+    await botao(AUTOMATICO).waitFor();
     await parar();
     assert.equal((await ajudante.olhar(em, 4, 4, NA_NETFLIX)).fixo, null);
   }));
 
-  test("a mistura é só de séries por ver, e toma o lugar do que a pessoa via", () => noCelular(async (c, casa) => {
+  test("o sorteio automático é só de séries por ver, e toma o lugar do que a pessoa via", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     const estante = pagina.locator(".estante");
     const ficha = pagina.locator("#ficha");
@@ -988,7 +1064,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
     await botao("Sitcom 2").click();
     await botao("Pôr títulos").waitFor();
-    assert.equal(await botao("Misturar na TV").count(), 0, "nos filmes, não há episódio atrás do outro");
+    assert.equal(await botao(AUTOMATICO).count(), 0, "nos filmes, não há episódio atrás do outro");
     await elo(/^Duna,/, estante).click();
     await botao("Já vi", ficha).click();
     await botao("Voltar", ficha).click();
@@ -999,20 +1075,20 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao(/^Dark/, pagina.getByRole("dialog")).click();
     await botao("Pronto").click();
 
-    // O que está na TV sem ser desta mistura não tira o botão dela, nem aparece aqui.
+    // O que está na TV sem ser deste sorteio não tira o botão dele, nem aparece aqui.
     await elo(/^Dark,/, estante).click();
     await botao("Vou ver na TV", ficha).click();
     await c.chamada();
     await ficha.getByText("Chamando o ajudante. ").waitFor();
     await botao("Voltar", ficha).click();
-    await botao("Misturar na TV").click();
+    await botao(AUTOMATICO).click();
     assert.equal(await estante.getByText("Na TV:").count(), 0);
     await pagina.getByText("A partir do T1 E1 · Netflix").waitFor();
-    await pagina.getByText("1 filme: a mistura é só de episódios.").waitFor();
+    await pagina.getByText("1 filme: o sorteio automático é só de episódios.").waitFor();
     assert.deepEqual(await linhasDe(pagina, "Ficam de fora"), []);
-    await c.fiscalizar("a mistura com um filme no tópico");
+    await c.fiscalizar("o sorteio automático com um filme no tópico");
     await botao("Começar na TV").click();
-    await estante.getByText("Mistura de Sitcom: 1 de").waitFor();
+    await estante.getByText("Sorteio automático de Sitcom: 1 de").waitFor();
     // Passou a hora do fim do que ela via, e ninguém pergunta por ele.
     await Promise.all([pagina.waitForResponse("**/api/ajudante*"), voltarDepoisDe(pagina, 60)]);
     await pagina.waitForTimeout(300);

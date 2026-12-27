@@ -136,9 +136,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   tem o próprio Sortear.
 - 26/12/2026: "e aí eu gostaria de ver tudo misturado, ou seja ele sorteia um, acabou o episódio ele sorteia outro, e por aí em
   diante, porém invés de eu ficar colocando [manualmente] o episódio pra tocar ele faz sozinho, teria como?" Por isso cada tópico tem
-  o Misturar na TV: o app sorteia uma fila com os próximos episódios das séries dele, cada uma de onde ele parou, e, quando um acaba, o
-  ajudante abre o seguinte na TV. Só a Google TV deixa o celular abrir um episódio nela. A TV nunca é tomada dele: se ele puser
-  outra coisa no meio, a mistura acaba; se sair do episódio, ela espera, com o Continuar no aviso; e, com 4 horas sem nenhum
+  o Sorteio automático na TV: o app sorteia uma fila com os próximos episódios das séries dele, cada uma de onde ele parou, e, quando
+  um acaba, o ajudante abre o seguinte na TV. Só a Google TV deixa o celular abrir um episódio nela. A TV nunca é tomada dele: se ele
+  puser outra coisa no meio, o sorteio acaba; se sair do episódio, ele espera, com o Continuar no aviso; e, com 4 horas sem nenhum
   toque, pergunta se ele ainda está vendo. O episódio que ele pula não conta como visto.
 - 26/12/2026: "Em todos os celulares dentro do app ajudante vai ficar mostrando xiaomi? Ou app reconhece o Cel sozinho?" e "Eu
   gostaria de renomear as [TVs] q vão ficar ligado ou não, pq ele vai ficar procurando ou não?" Por isso, na tela do ajudante, cada TV
@@ -222,10 +222,16 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, num vídeo do Sortear: "deveria ter um item que eu aciono em algum canto e fala: não, pode ir episódio aleatório, porque
   esses sitcoms geralmente, como os desenhos, não têm sequência". E, logo depois: "não quer dizer que sempre vou querer isso. Eu tenho
   que declarar que eu quero". Por isso o Sortear continua o mesmo, um título de cada vez, com a série no próximo episódio dela, e o
-  Episódio aleatório é uma chave que começa sempre desligada, ali e no Misturar na TV. Com ela ligada, só saem séries, sem esperar as
-  que vêm antes, e de cada uma um episódio que ele ainda não viu, de qualquer temporada. O que ele vê assim conta como visto e não
-  muda o próximo da série: quem segue nela continua de onde parou. O Misturar na TV fica também no Sortear, quando há um tópico
-  escolhido.
+  Episódio aleatório é uma chave que começa sempre desligada, ali e no Sorteio automático na TV. Com ela ligada, só saem séries, sem
+  esperar as que vêm antes, e de cada uma um episódio que ele ainda não viu, de qualquer temporada. O que ele vê assim conta como visto
+  e não muda o próximo da série: quem segue nela continua de onde parou.
+- 27/12/2026, noutro vídeo do Sortear: "eu assisto um episódio dele, aí em vez de ir [para o] segundo episódio ele aleatoriza de novo"
+  e cai "em outra série", "dentro do mesmo aplicativo" ou "de outro", "e aí vai tocando, só que os episódios vão indo de forma
+  automática, para não ter que colocar [na TV] de forma manual", "sempre na ordem". A TV já fazia isso a partir do tópico, com um botão
+  chamado Misturar na TV, e ele não o reconheceu. Por isso o nome é Sorteio automático na TV, o próprio botão diz o que faz, e ele fica
+  também no Sortear: antes de sair alguma coisa e na série que saiu, por onde a TV então começa. Vale para um tópico e para a lista
+  inteira, da qual entram 15 séries ao acaso de cada vez, porque os endereços dos episódios de cada uma gastam uma consulta da cota dos
+  links. Com o Episódio aleatório desligado, a série que vem depois de outra na franquia espera por ela, como no resto do sorteio.
 
 ## Onde fica cada coisa
 
@@ -239,8 +245,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
 - `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: o que a pessoa foi ver, o que responder
   a cada olhada e os avisos que ele mostra.
-- `servidor/mistura.js`: a mistura de episódios na TV: a fila que o app sorteou, a hora de abrir o seguinte e o que fazer quando a
-  pessoa sai no meio. O `vendo.js`, que ela e o ajudante dividem, guarda e encerra o que está sendo visto.
+- `servidor/mistura.js`: o Sorteio automático na TV, que no código é a mistura: a fila que o app sorteou, a hora de abrir o seguinte e o
+  que fazer quando a pessoa sai no meio. O `vendo.js`, que ela e o ajudante dividem, guarda e encerra o que está sendo visto.
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
   guardado no banco, em `tv-contou` e `tv-cru`, nos `segredos`, para aprender como cada aplicativo dela fala); quanto do que a
   pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
@@ -284,8 +290,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
     que passou na TV; e as telas onde ela conta o que viu num streaming que ficou aberto, o que está vendo nele e em que ponto está.
   - `na_tv.js`: o que está na TV, nas telas do app: como vai a conta, a pergunta de se é ela, com o que cada resposta faz, e o Vou ver
     na TV.
-  - `mistura.js` e `mistura_na_tela.js`: que séries de um tópico a TV pode passar uma atrás da outra, por que as outras ficam de
-    fora, e o sorteio da fila, com o endereço de cada episódio.
+  - `mistura.js` e `mistura_na_tela.js`: o Sorteio automático na TV, que no código é a mistura: que séries a TV pode passar uma atrás da
+    outra, por que as outras ficam de fora, e o sorteio da fila, com o endereço de cada episódio.
   - `episodio_aleatorio.js`: o episódio que sai no sorteio com a chave ligada, e onde ele abre.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
   - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV, mostrar como vai e levar as respostas dela.

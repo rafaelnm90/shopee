@@ -1,8 +1,9 @@
 /**
- * A mistura: episódios de várias séries, sorteados pelo app, que a TV passa um atrás do outro sem ninguém mexer (README.md,
- * Decisões do Rafael). Cada um é um `vendo` como outro qualquer (ajudante.js), e a fila inteira vai com ele em `mistura`:
- * {em, topico, fila, vez, pergunta}, a hora do toque, o tópico de onde ela saiu, os episódios, o lugar do da vez e, quando ele só
- * abre depois que a pessoa mandar, o porquê: "saiu", a TV já não estava no de antes, ou "sinal", faz horas que ela não mexe em nada.
+ * A mistura, que para a pessoa é o Sorteio automático na TV: episódios de várias séries, sorteados pelo app, que a TV passa um atrás do
+ * outro sem ninguém mexer (README.md, Decisões do Rafael). Cada um é um `vendo` como outro qualquer (ajudante.js), e a fila inteira vai
+ * com ele em `mistura`: {em, topico, fila, vez, pergunta}, a hora do toque, o tópico de onde ela saiu ("" é a lista inteira), os
+ * episódios, o lugar do da vez e, quando ele só abre depois que a pessoa mandar, o porquê: "saiu", a TV já não estava no de antes, ou
+ * "sinal", faz horas que ela não mexe em nada.
  *
  * A TV nunca é tomada de ninguém: o seguinte só abre sozinho quando o de antes chegou ao fim nela.
  */
@@ -219,21 +220,21 @@ const rotuloDoSeguir = (vendo) => (esperaEla(vendo) ? "Continuar" : "Pular");
 
 /** O aviso que fica no celular. O toque nele abre o app na lista, que diz o mesmo no alto. */
 const oFixo = (vendo) => ({
-  titulo: { sinal: "Ainda está vendo?", saiu: "A mistura parou" }[vendo.mistura.pergunta] || `${nomeDele(vendo)} na TV`,
+  titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || `${nomeDele(vendo)} na TV`,
   texto: comoEstaAMistura(vendo),
   botoes: [[rotuloDoSeguir(vendo), SEGUIR], ["Parar", PARAR]],
   abrir: "#lista",
 });
 
-const aviso = ({ topico }, oQue, dizeres) => ({ id: "mistura", titulo: `A mistura${topico ? ` de ${topico}` : ""} ${oQue}`, texto: dizeres, botoes: [], abrir: "#lista" });
-const avisoDoFim = (mistura) => aviso(mistura, "acabou", "Passou tudo o que foi sorteado. Para mais, comece outra no app.");
+const aviso = ({ topico }, oQue, dizeres) => ({ id: "mistura", titulo: `O sorteio automático${topico ? ` de ${topico}` : ""} ${oQue}`, texto: dizeres, botoes: [], abrir: "#lista" });
+const avisoDoFim = (mistura) => aviso(mistura, "acabou", "Passou tudo o que foi sorteado. Para mais, comece outro no app.");
 
 /** Ela parou sozinha: a TV não abriu o episódio ou saiu dele e não voltou. De quem não respondeu à pergunta, não há o que dizer. */
 function avisosDeQueParou(vendo) {
   const { mistura, certoEm, visto } = vendo;
   if (mistura.pergunta) return [];
   const porque = certoEm ? `${nomeDele(vendo)} ficou em ${minutos(visto)}.` : `A TV não ligou, ou não abriu ${nomeDele(vendo)}.`;
-  return [aviso(mistura, certoEm || mistura.vez ? "parou" : "não começou", `${porque} Para seguir, comece outra no app.`)];
+  return [aviso(mistura, certoEm || mistura.vez ? "parou" : "não começou", `${porque} Para seguir, comece outro no app.`)];
 }
 
 /** O que o app mostra dela: {topico, vez, total, seguir}, com o rótulo do botão que mexe na TV. */

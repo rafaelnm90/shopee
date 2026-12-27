@@ -1,13 +1,12 @@
 /**
  * A estante: a lista inteira, ou só um tópico dela, em três partes: o que há para ver, as séries que esperam episódio e o que a
- * pessoa já viu. Com um tópico escolhido, ela é a página dele: dali se sorteia só dele, se misturam os episódios dele na TV e se
- * diz o que é dele.
+ * pessoa já viu. Com um tópico escolhido, ela é a página dele: dali se sorteia só dele, também sem parar na TV, e se diz o que é dele.
  */
 
 import { naTvAgora } from "./ajudante.js";
 import { h, icone } from "./base.js";
 import { ORDENS_DA_LISTA, contar, filtrar, oQueTemNaLista, ordenar, parteDaLista, pelaData } from "./filtros.js";
-import { abrirMistura } from "./mistura_na_tela.js";
+import { abrirMistura, botaoDoAutomatico } from "./mistura_na_tela.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDaLista, contagem, grade, recado, segmentos, seletor } from "./pecas.js";
@@ -35,8 +34,8 @@ export function criarTelaEstante({ aoVoltar, aoSortear }) {
   const topicos = criarTrilhoDeTopicos({ escolhe: true, aoEscolher: irAoTopico });
   const porTitulos = () => escolherTitulos(filtro.topico, desenhar);
   const sortear = h("button", { type: "button", class: "botao forte", onclick: () => aoSortear(filtro.topico) }, icone("dado"), "Sortear");
-  const misturar = h("button", { type: "button", class: "botao largo", onclick: () => abrirMistura(filtro.topico) }, icone("catalogos"), "Misturar na TV");
-  const doTopicoAberto = h("div", { class: "do-topico" }, sortear, h("button", { type: "button", class: "botao", onclick: porTitulos }, icone("mais"), "Pôr títulos"), misturar);
+  const automatico = botaoDoAutomatico("Acaba um episódio, começa o de outra série", () => abrirMistura({ topico: filtro.topico, titulos: doTopico(filtro.topico) }));
+  const doTopicoAberto = h("div", { class: "do-topico" }, sortear, h("button", { type: "button", class: "botao", onclick: porTitulos }, icone("mais"), "Pôr títulos"), automatico);
   const naTv = recadoDaTv();
   const parecem = h("p");
   /** O que entrou na lista há pouco e parece ser do tópico: nada entra nele sem a pessoa dizer. */
@@ -83,7 +82,7 @@ export function criarTelaEstante({ aoVoltar, aoSortear }) {
     const passando = topico && mesmoTopico(naTvAgora()?.mistura?.topico, topico) ? naTvAgora() : null;
     naTv.mostrar(passando);
     // Quem põe na TV é o ajudante, que não existe dentro do Claude, e só séries têm um episódio atrás do outro.
-    misturar.hidden = estado.noClaude || Boolean(passando) || !paraVer.some((t) => t.tipo === "serie");
+    automatico.hidden = estado.noClaude || Boolean(passando) || !paraVer.some((t) => t.tipo === "serie");
     const novos = dele.length ? paraOTopico(topico) : [];
     sugestao.hidden = !novos.length;
     parecem.textContent = novos.length > 1 ? `${novos.length} títulos da sua lista parecem ser daqui.` : novos.map((t) => `${t.titulo} parece ser daqui.`).join();

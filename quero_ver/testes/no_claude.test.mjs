@@ -77,7 +77,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     });
   }
 
-  test("os tópicos ficam no banco do artifact: voltam quando o app abre de novo, e o sorteio tira só deles, sem a mistura, que é do ajudante", async () => {
+  test("os tópicos ficam no banco do artifact: voltam quando o app abre de novo, e o sorteio tira só deles, sem o automático, que é do ajudante", async () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
     await escolherStreamings(c, ["Netflix", "HBO Max"]);
@@ -98,7 +98,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await botao("Fita 2").click();
     assert.deepEqual((await c.cartazes("Títulos da lista")).sort(), ["Fita da formatura", "Fita do casamento"]);
     assert.equal(await pedidos(pagina), 0, "o tópico não gasta do limite do Claude");
-    assert.equal(await botao("Misturar na TV").count(), 0);
+    assert.equal(await botao("Sorteio automático na TV").count(), 0);
     await botao("Sortear", pagina.locator(".do-topico")).click();
     await elo("Ver a ficha").waitFor();
     assert.match(await c.letreiro(), /FITA/);

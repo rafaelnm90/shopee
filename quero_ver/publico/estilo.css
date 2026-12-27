@@ -141,6 +141,9 @@ button:disabled { opacity: .45; cursor: default; }
 .botao.forte { background: var(--amarelo); border-color: var(--amarelo); color: var(--tinta); font-weight: 740; }
 .botao.aceso { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); box-shadow: var(--brilho); }
 .botao.largo { width: 100%; }
+/* O Sorteio automático na TV diz embaixo do nome o que faz. */
+.do-automatico { justify-content: start; gap: 14px; padding: 9px 14px; text-align: left; }
+.do-automatico .apoio { font-size: 14px; font-weight: 500; text-wrap: balance; }
 .botao.grande { width: 100%; min-height: 60px; font-size: 20px; }
 .botao.grande .icone { width: 30px; height: 30px; }
 .botoes { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -423,7 +426,8 @@ option { background: var(--mesa); color: var(--texto); }
 .acoes-do-sorteio:empty { display: none; }
 /* Por que o sorteio indica o filme de antes, e não o que saiu. */
 .na-ordem { margin-bottom: 10px; text-align: center; text-wrap: balance; }
-/* Num celular comum, a chave do episódio aleatório e o Misturar na TV já aparecem sem rolar. */
+.acoes-do-sorteio .largo { max-width: 480px; }
+/* Num celular comum, o Sorteio automático na TV e a chave do episódio aleatório já aparecem sem rolar. */
 @media (max-height: 900px) { .fita { --caixa: 132px; } }
 @media (max-height: 700px) { .fita { --caixa: 112px; } }
 
@@ -542,11 +546,11 @@ option { background: var(--mesa); color: var(--texto); }
 .streaming strong { flex: 1; min-width: 0; font-size: 17px; font-weight: 620; line-height: 1.25; }
 /* Os títulos da pessoa numa lista dessas: a linha acende no toque e, na série que ela viu, embaixo dela, até qual episódio. */
 .dos-titulos > p { padding-bottom: 12px; }
-.dos-titulos .rolo { display: grid; align-content: start; gap: 14px; border-top: 1px solid var(--risca); }
+.dos-titulos .rolo { display: grid; align-content: start; gap: 14px; padding-top: 14px; border-top: 1px solid var(--risca); }
 .dos-titulos .quadro { width: 48px; flex: none; border-radius: 4px; }
 .dos-titulos .linha-texto { flex: 1; }
-.dos-titulos .novidades { margin: 8px 0 0; }
-/* Na mistura, as séries que não entram, cada uma com o porquê. */
+.dos-titulos .novidades { margin: 0; }
+/* No sorteio automático, as séries que não entram, cada uma com o porquê. */
 .ficam-de-fora { display: grid; gap: 10px; justify-items: start; }
 .ficam-de-fora ul { width: 100%; }
 .ficam-de-fora .divisa { margin: 0; padding: 14px 0 0; }

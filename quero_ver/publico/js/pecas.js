@@ -458,7 +458,7 @@ export function ligaDesliga({ nome, apoio, ligada = false, aoMudar }) {
   return { el, marcar };
 }
 
-/** A chave do episódio aleatório, igual no sorteio e na mistura. */
+/** A chave do episódio aleatório, igual no sorteio e no automático. */
 export const chaveDoAleatorio = (opcoes) => ligaDesliga({ nome: "Episódio aleatório", apoio: "Qualquer um que você ainda não viu, sem seguir a ordem da série.", ...opcoes });
 
 /** Os botões de um recado, o primeiro deles em destaque. Cada ação é [rótulo, função ou endereço]. */

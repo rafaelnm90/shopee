@@ -1,10 +1,10 @@
-/** A mistura pelo lado do app: que séries entram, por que as outras ficam de fora e a fila sorteada. Quem a faz andar está no mistura.test.mjs. */
+/** O sorteio automático, pelo lado do app: que séries entram, por que as outras ficam de fora e a fila. O do servidor: mistura.test.mjs. */
 
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { setTimeout as esperar } from "node:timers/promises";
 import { ErroDaFonte } from "../publico/js/base.js";
-import { ABREM_NA_TV, comoEntra, nestaMistura, pedirOsTempos, podemPassar, podemSair, sortearFila } from "../publico/js/mistura.js";
+import { ABREM_NA_TV, MAIS_SERIES, comoEntra, escolherSeries, nestaMistura, pedirOsTempos, podemPassar, podemSair, sortearFila } from "../publico/js/mistura.js";
 import { estado } from "../publico/js/nucleo.js";
 import { servicoDa } from "../servidor/tv.js";
 
@@ -21,6 +21,11 @@ const bobs = serie(32726, "Bob's Burgers", [[1, 2]], [DISNEY]);
 /** Os endereços de uma série que está inteira no streaming `s`, menos os episódios que o `falta` diz. */
 const em = (s, falta = () => false) => (e) => (falta(e) ? [] : [{ s, link: `https://${s}.exemplo/${e.temporada}/${e.episodio}`, video: null, deGraca: false }]);
 const quais = (episodios) => episodios.map(({ temporada, episodio }) => `T${temporada} E${episodio}`).join(", ");
+/** Como cada uma fica, do jeito que a tela faz: só pergunta aos links pela que ainda pode entrar. */
+const comoFica = async (t, opcoes) => nestaMistura(t, opcoes) || nestaMistura(t, { ...opcoes, resposta: await comoEntra(t) });
+const entram = (...titulos) => Promise.all(titulos.map((t) => comoFica(t)));
+const aoAcaso = (...titulos) => Promise.all(titulos.map((t) => comoFica(t, { aoAcaso: true })));
+const nomes = (fila) => fila.map((e) => e.nome);
 
 beforeEach(() => {
   estado.titulos = new Map();
@@ -65,7 +70,7 @@ test("a série que fica de fora diz por quê, e só pergunta aos links quando ai
   let pedidos = 0;
   const fora = async (t, responder = () => em(t.onde.assinatura[0].s)) => {
     estado.fonte = { enderecosDosEpisodios: async () => (pedidos++, responder()) };
-    const { porque, nosAjustes, episodios } = nestaMistura(await comoEntra(t));
+    const { porque, nosAjustes, episodios } = await comoFica(t);
     assert.equal(episodios, undefined);
     return [porque, Boolean(nosAjustes)];
   };
@@ -89,11 +94,53 @@ test("a série que fica de fora diz por quê, e só pergunta aos links quando ai
   assert.equal(pedidos, 4);
   estado.fonte = { enderecosDosEpisodios: async () => em("hbomax") };
   estado.ajustes.meus = ["hbomax", "mercadoplay"];
-  assert.equal(quais((await comoEntra(nosDois)).naOrdem).split(", ").length, 5, "basta um que a TV abra");
+  assert.equal(quais((await comoFica(nosDois)).episodios).split(", ").length, 5, "basta um que a TV abra");
 });
 
-const entram = (...titulos) => Promise.all(titulos.map(async (t) => nestaMistura(await comoEntra(t))));
-const aoAcaso = (...titulos) => Promise.all(titulos.map(async (t) => nestaMistura(await comoEntra(t), true)));
+/* Decisões do Rafael: README.md, a ordem das franquias e o Sorteio automático na TV. */
+test("na ordem, a série espera a que vem antes dela na franquia; ao acaso, ou já começada, não espera ninguém", async () => {
+  const antes = [{ id: rick.id, titulo: rick.titulo, tipo: "serie", ano: 2013 }, { id: "filme-9", titulo: "Rick and Morty: O Filme", tipo: "filme", ano: 2020 }];
+  const depois = serie(9, "Rick and Morty: Vindicators", [[1, 3]], [HBO], { sequencia: { antes } });
+  const porque = async (t, opcoes) => (await comoFica(t, opcoes)).porque;
+  const naLista = (...titulos) => (estado.titulos = new Map(titulos.map((t) => [t.id, t])));
+  naLista(rick, depois);
+  assert.equal(await porque(depois), "Antes dela vem Rick and Morty, que você ainda não viu.");
+  assert.equal(await porque(depois, { aoAcaso: true }), undefined);
+  assert.equal(await porque({ ...depois, vistos: { 1: "1" } }), undefined);
+  assert.equal(await porque({ ...depois, foraDeOrdem: true }), undefined, "ela já disse que não quer esperar");
+  naLista({ ...rick, estado: "visto" }, depois);
+  assert.equal(await porque(depois), undefined, "o filme não está na lista");
+  naLista({ ...rick, onde: { assinatura: [DISNEY] } }, depois);
+  assert.equal(await porque(depois), undefined, "a de antes ela não tem como ver");
+});
+
+test("da lista inteira entra um punhado de séries ao acaso, só das que podem, e a que ela sorteou vai na frente", () => {
+  const muitas = Array.from({ length: 40 }, (_, i) => serie(100 + i, `Série ${i}`, [[1, 5]], [HBO]));
+  const { series, de } = escolherSeries([...muitas, bobs], { primeira: muitas[7] });
+  assert.deepEqual([series.length, de, series[0].id, new Set(series).size], [MAIS_SERIES, 40, "serie-107", MAIS_SERIES]);
+  assert.ok(!series.includes(bobs), "a que não pode não toma o lugar de outra");
+  assert.ok(new Set(Array.from({ length: 8 }, () => escolherSeries(muitas).series.map((t) => t.id).join())).size > 1, "ao acaso");
+  assert.deepEqual(escolherSeries([bobs, rick, bojack], { primeira: bojack }), { series: [bojack, bobs, rick], de: 0 }, "sendo poucas, vão todas, com o porquê das que não entram");
+});
+
+test("a fila começa pela série que ela sorteou, e a seguinte já é outra", async () => {
+  for (let vez = 0; vez < 20; vez++) {
+    const fila = sortearFila(await entram(rick, bojack, serie(3, "Série 3", [[1, 9]], [HBO])), { primeira: bojack.id });
+    assert.equal(fila[0].nome, "BoJack Horseman T1 E1");
+    assert.notEqual(fila[1].id, bojack.id);
+    assert.equal(new Set(fila.slice(0, 3).map((e) => e.id)).size, 3, "ela só volta depois de todas passarem");
+  }
+  assert.equal(sortearFila(await entram(rick), { primeira: bojack.id })[0].id, rick.id, "a que ela apagou, ou que não pode passar, não segura as outras");
+  // Ao acaso, é o episódio que saiu que abre; na ordem, o próximo dela.
+  const primeiro = { temporada: 2, episodio: 1, solto: true };
+  const abre = async (aoAcaso) => sortearFila([await comoFica(rick, { aoAcaso, primeiro })], { primeira: rick.id }).map((e) => e.nome);
+  const osCinco = await abre(true);
+  assert.deepEqual([osCinco[0], osCinco.length, new Set(osCinco).size], ["Rick and Morty T2 E1", 5, 5]);
+  assert.equal((await abre(false))[0], "Rick and Morty T1 E1");
+  const semEla = em("hbomax", ({ temporada }) => temporada === 2);
+  estado.fonte = { enderecosDosEpisodios: async () => semEla };
+  assert.match((await abre(true))[0], /T1 E\d$/, "o que a TV não abre dá lugar a outro dela");
+});
 
 /* Decisão do Rafael: README.md, o episódio aleatório. */
 test("nos episódios aleatórios, cada série dá qualquer um que a pessoa ainda não viu e que a TV abre, de qualquer temporada", async () => {
@@ -107,13 +154,14 @@ test("nos episódios aleatórios, cada série dá qualquer um que a pessoa ainda
 
   // Na ordem, a série para na temporada que o streaming não tem; ao acaso, ela entra com as outras.
   estado.fonte = { enderecosDosEpisodios: async () => em("hbomax", ({ temporada }) => temporada === 1) };
-  const sabida = await comoEntra(rick);
-  assert.equal(nestaMistura(sabida).porque, "Não achei T1 E1 nos seus streamings.");
-  assert.equal(quais(nestaMistura(sabida, true).episodios).split(", ").sort().join(), "T2 E1,T2 E2");
+  const resposta = await comoEntra(rick);
+  assert.equal(nestaMistura(rick, { resposta }).porque, "Não achei T1 E1 nos seus streamings.");
+  assert.equal(quais(nestaMistura(rick, { resposta, aoAcaso: true }).episodios).split(", ").sort().join(), "T2 E1,T2 E2");
   estado.fonte = { enderecosDosEpisodios: async () => em("netflix") };
   estado.ajustes.meus = ["hbomax"];
-  assert.equal(nestaMistura(await comoEntra(rick), true).porque, "Não achei nenhum episódio dela nos seus streamings.");
-  assert.equal(nestaMistura(await comoEntra(bobs), true).porque, "Está no Disney+, que você não acendeu nos seus streamings.", "o motivo de não entrar é o mesmo");
+  const [semNenhum, semStreaming] = await aoAcaso(rick, bobs);
+  assert.equal(semNenhum.porque, "Não achei nenhum episódio dela nos seus streamings.");
+  assert.equal(semStreaming.porque, "Está no Disney+, que você não acendeu nos seus streamings.", "o motivo de não entrar é o mesmo");
 });
 
 test("a fila de episódios aleatórios diz ao servidor que cada um é solto, e não repete nenhum", async () => {
@@ -123,8 +171,6 @@ test("a fila de episódios aleatórios diz ao servidor que cada um é solto, e n
   const [primeiro] = sortearFila(await aoAcaso(serie(7, "Um só", [[1, 2]], [HBO])));
   assert.deepEqual(primeiro, { id: "serie-7", temporada: 1, episodio: 2, solto: true, ms: 22 * UM_MINUTO, nome: "Um só T1 E2", servico: { s: "hbomax", nome: "HBO Max" }, link: "https://hbomax.exemplo/1/2", video: null });
 });
-
-const nomes = (fila) => fila.map((e) => e.nome);
 
 test("a fila reveza as séries, cada uma na ordem dela, até acabarem os episódios", async () => {
   assert.deepEqual(nomes(sortearFila(await entram(rick, bojack), { sorte: () => 0 })), [

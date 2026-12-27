@@ -52,11 +52,11 @@ const AO_RESPONDER = {
 const respostasDaTv = ({ n, respostas }) => h("div", { class: "botoes" }, respostas.map(([rotulo, resposta]) =>
   h("button", { type: "button", class: resposta === "sou" ? "botao aceso" : "botao", onclick: () => AO_RESPONDER[resposta](n) }, rotulo)));
 
-/** O que o ajudante acompanha, como o naTvAgora o conta: a pessoa vê que ele está contando, diz se é ela, e pula ou para a mistura. */
+/** O que o ajudante acompanha, como o naTvAgora o conta: a pessoa vê que ele está contando, diz se é ela, e pula ou para o automático. */
 export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, onde, texto, duvida, mistura }) => [
   h("p", null, onde || ["Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" "))], `. ${texto}`),
   duvida && respostasDaTv(duvida),
-  mistura && h("p", { class: "apoio" }, `Mistura${mistura.topico && ` de ${mistura.topico}`}: ${mistura.vez} de ${mistura.total}.`),
+  mistura && h("p", { class: "apoio" }, `Sorteio automático${mistura.topico && ` de ${mistura.topico}`}: ${mistura.vez} de ${mistura.total}.`),
   mistura && h("div", { class: "botoes" },
     h("button", { type: "button", class: "botao", disabled: mistura.esperando, onclick: () => seguirNaTv() }, mistura.seguir),
     h("button", { type: "button", class: "botao", onclick: () => pararNaTv() }, "Parar")),
@@ -73,7 +73,7 @@ export function naTv(t, episodio) {
   if (duvida) return h("div", { class: "contando" }, h("p", { role: "status" }, frase), respostasDaTv(duvida));
   if (frase) return h("div", { class: "contando" },
     h("p", { role: "status" }, frase),
-    h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, naMistura(t) ? "Parar a mistura" : "Cancelar"),
+    h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, naMistura(t) ? "Parar o sorteio" : "Cancelar"),
     t.porTemporada && h("button", { type: "button", class: "botao", onclick: () => dizerOEpisodio(t) }, "É outro episódio"));
   if (!temOQueVer(t) || t.estreia > hoje()) return null;
   return h("button", { type: "button", class: "botao", onclick: async () => {

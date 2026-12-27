@@ -85,7 +85,7 @@ for (const conta of ["tudo", "aplicativo"]) for (const noFim of ["inicio", "emen
     const [cedo, tarde] = conta === "tudo" ? [-0.1, 0.2] : noFim === "inicio" ? [0, 0.2] : [1, 1.3];
     for (const folga of folgasDe(tv, FILA)) assert.ok(folga >= cedo && folga <= tarde, `abriu ${folga.toFixed(2)} min depois do fim`);
     assert.deepEqual([await vistosDe(RICK), await vistosDe(BOJACK)], [2, 2]);
-    assert.deepEqual(avisos.map(([titulo]) => titulo), ["Rick and Morty T1 E1 visto", "BoJack Horseman T1 E1 visto", "BoJack Horseman T1 E2 visto", "Rick and Morty T1 E2 visto", "A mistura de Desenho acabou"]);
+    assert.deepEqual(avisos.map(([titulo]) => titulo), ["Rick and Morty T1 E1 visto", "BoJack Horseman T1 E1 visto", "BoJack Horseman T1 E2 visto", "Rick and Morty T1 E2 visto", "O sorteio automático de Desenho acabou"]);
     assert.ok(minuto < 102, "acabou, o ajudante dorme");
     assert.deepEqual((await dono("GET", "ajudante")).ficou, [], "o tempo da mistura não vira pergunta");
   });
@@ -120,7 +120,7 @@ test("com a TV desligada, espera ela ligar para abrir; se ela não liga em 20 mi
 
   await comecar(FILA, { em: 60 });
   const { avisos, minuto } = await deixarPassar(tvQueToca({ ligaEm: 999 }), 60, 200);
-  assert.deepEqual(avisos.map(([titulo]) => titulo), ["A mistura de Desenho não começou"]);
+  assert.deepEqual(avisos.map(([titulo]) => titulo), ["O sorteio automático de Desenho não começou"]);
   assert.ok(minuto > 80 && minuto < 80.5);
 
   // Os vinte minutos contam de quando ela ligou.
@@ -128,7 +128,7 @@ test("com a TV desligada, espera ela ligar para abrir; se ela não liga em 20 mi
   await olhar(200, DESLIGADA, { sessao: 200 });
   assert.equal((await olhar(215, NO_INICIO, { sessao: 200 })).abrirNaTv.link, endereco(RICK, 1));
   assert.equal((await olhar(234, NO_INICIO, { sessao: 200 })).fixo.texto, "A TV não abriu sozinha. Abra o episódio na HBO Max pelo controle ou toque em Pular.");
-  assert.deepEqual(titulosDe((await olhar(236, NO_INICIO, { sessao: 200 })).avisos), ["A mistura de Desenho não começou"]);
+  assert.deepEqual(titulosDe((await olhar(236, NO_INICIO, { sessao: 200 })).avisos), ["O sorteio automático de Desenho não começou"]);
 });
 
 test("Pular abre o seguinte na hora, pelo aviso ou pelo app, e o pulado não é marcado nem volta; Parar acaba com tudo", async () => {
@@ -160,7 +160,7 @@ test("Pular o último acaba com a mistura", async () => {
   await olhar(1, NA_HBO, { sessao: 0 });
   await tocar(3, "parar");
   const { fixo, avisos } = await olhar(3.01, NA_HBO, { sessao: 0 });
-  assert.deepEqual([fixo, avisos.map((a) => a.titulo)], [null, ["A mistura de Desenho acabou"]]);
+  assert.deepEqual([fixo, avisos.map((a) => a.titulo)], [null, ["O sorteio automático de Desenho acabou"]]);
   for (const tv of [NA_HBO, tocando(NA_HBO, "Rick and Morty", 4, 22)]) assert.equal((await olhar(4, tv)).fixo, null, "a TV segue no que ela pulou, e ninguém pergunta se é ela");
   assert.equal((await dono("PUT", "mistura", { em: as(5) })).erro, "pedido", "não há o que pular");
 });
@@ -203,7 +203,7 @@ for (const [onde, foraDela] of [["noutro aplicativo", NO_YOUTUBE], ["na tela ini
   assert.equal((await olhar(32, NA_HBO, { sessao: 0 })).fixo.texto, "9 min de 22 min. Depois: BoJack Horseman T1 E1.");
 
   const { avisos, minuto } = await deixarPassar({ mostra: () => foraDela }, 33, 200);
-  assert.deepEqual(avisos.map(([titulo]) => titulo), ["A mistura de Desenho parou"]);
+  assert.deepEqual(avisos.map(([titulo]) => titulo), ["O sorteio automático de Desenho parou"]);
   assert.ok(minuto > 72 && minuto < 75, "a mesma vez dura 40 minutos");
 });
 
@@ -215,7 +215,7 @@ for (const [onde, foraDela] of [["noutro aplicativo", NO_YOUTUBE], ["na tela ini
   await olhar(21, foraDela, { sessao: 0 });
   const { avisos, fixo, abrirNaTv } = await olhar(22, foraDela, { sessao: 0 });
   assert.deepEqual(avisos.map((a) => a.titulo), ["Rick and Morty T1 E1 visto"]);
-  assert.deepEqual([fixo.titulo, fixo.texto, fixo.botoes[0], abrirNaTv], ["A mistura parou", "A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro BoJack Horseman T1 E1 na Netflix.", ["Continuar", "parar"], null]);
+  assert.deepEqual([fixo.titulo, fixo.texto, fixo.botoes[0], abrirNaTv], ["O sorteio automático parou", "A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro BoJack Horseman T1 E1 na Netflix.", ["Continuar", "parar"], null]);
   await tocar(25, "parar");
   assert.equal((await olhar(25.01, foraDela, { sessao: 0 })).abrirNaTv.link, endereco(BOJACK, 1));
 });
@@ -257,7 +257,7 @@ test("nos créditos, a pausa e a TV desligada não passam ao seguinte", async ()
   await olhar(5, tocando(NA_HBO, "Rick and Morty", 21.1, 22), { sessao: 0 });
   assert.equal((await olhar(5.2, { ...NA_HBO, ...DESLIGADA }, { sessao: 0 })).abrirNaTv, null);
   const { avisos, fixo } = await olhar(7.5, { ...NA_HBO, ...DESLIGADA }, { sessao: 0 });
-  assert.deepEqual([titulosDe(avisos), fixo.titulo], [["Rick and Morty T1 E1 visto"], "A mistura parou"]);
+  assert.deepEqual([titulosDe(avisos), fixo.titulo], [["Rick and Morty T1 E1 visto"], "O sorteio automático parou"]);
 });
 
 test("outro título da lista posto no meio encerra a mistura; o que o streaming emenda nos créditos, não", async () => {
@@ -336,7 +336,7 @@ test("a TV que não larga o que passava tem o mesmo tempo para abrir o episódio
   const duna = (minuto) => tocando(NA_HBO, "Duna", 10 + minuto, 155);
   assert.equal((await olhar(0, duna(0), { sessao: 0 })).abrirNaTv.link, endereco(RICK, 1));
   for (let minuto = 1; minuto <= 20; minuto++) assert.equal((await olhar(minuto, duna(minuto), { sessao: 0 })).fixo.titulo, "Rick and Morty T1 E1 na TV");
-  assert.deepEqual(titulosDe((await olhar(21, duna(21), { sessao: 0 })).avisos), ["A mistura de Desenho não começou"]);
+  assert.deepEqual(titulosDe((await olhar(21, duna(21), { sessao: 0 })).avisos), ["O sorteio automático de Desenho não começou"]);
   assert.equal((await olhar(22, duna(22), { sessao: 0 })).fixo.titulo, "Duna na TV?");
 });
 
@@ -382,7 +382,7 @@ test("quem disse que não era ela e depois pôs a mistura volta a ser perguntada
   await comecar([item(RICK, 2)], { em: 2 });
   await olhar(2, NO_INICIO, { sessao: 2 });
   await olhar(3, tocando(NA_HBO, "Rick and Morty", 21, 22), { sessao: 2 });
-  assert.deepEqual(titulosDe((await olhar(4, tocando(NA_HBO, "Rick and Morty", 22, 22), { sessao: 2 })).avisos), ["Rick and Morty T1 E2 visto", "A mistura de Desenho acabou"]);
+  assert.deepEqual(titulosDe((await olhar(4, tocando(NA_HBO, "Rick and Morty", 22, 22), { sessao: 2 })).avisos), ["Rick and Morty T1 E2 visto", "O sorteio automático de Desenho acabou"]);
   assert.equal((await olhar(5, tocando(NA_HBO, "Rick and Morty", 0.5, 22))).fixo.titulo, "Rick and Morty T1 E3 na TV?");
 });
 
