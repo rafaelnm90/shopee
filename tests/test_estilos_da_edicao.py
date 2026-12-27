@@ -343,13 +343,13 @@ def test_nenhum_texto_curto_fica_junto_da_chamada_vermelha(som_do_video, monkeyp
     assert len(sem_ela) == len(ditos)
     p, com_ela = na_tela({"chamada": "Garanta o seu na vitrine abaixo"})
     de, ate = ee.tempo_da_chamada({"chamada": "Garanta"}, 24.0)
-    assert (de, ate) == (16.05, 19.55) and p["chamada"] == [16.05, 19.55]
+    assert (de, ate) == (17.75, 21.25) and p["chamada"] == [17.75, 21.25]
     assert all(fim <= de or entra >= ate for entra, fim, _texto in com_ela) and ee.defeitos_do_plano(p) == []
     # O que ainda estaria na tela sai antes dela; o que entraria com ela fica de fora.
     assert [texto for *_tempo, texto in com_ela] == [texto.lower() for _quando, texto in ditos[:-1]]
     # A conta do plano pega os dois juntos, se um dia voltarem a ficar.
     com_defeito = json.loads(json.dumps(p))
-    com_defeito["textos"][-1]["fim"] = 17.0
+    com_defeito["textos"][-1]["fim"] = 18.5
     assert ee.defeitos_do_plano(com_defeito) == [ee.DOIS_TEXTOS]
 
 

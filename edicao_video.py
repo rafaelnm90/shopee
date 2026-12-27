@@ -1771,6 +1771,10 @@ TOPO_DOS_TEXTOS = LUGARES_DOS_TEXTOS["meio"][1]
 LARGURA_DOS_TEXTOS = LUGARES_DOS_TEXTOS["meio"][2]
 LETRA_DOS_TEXTOS = (36, 28)         # a maior e a menor
 SEGUNDOS_DE_CADA_TEXTO = 3.0
+# No vídeo comprido, a chamada do fim entra no máximo a estes segundos do fim, e não aos 2/3 dele: no de 46 s de um relógio
+# (27/12/2026), ela saiu aos 34 s, e os 12 últimos ficaram sem texto nenhum. Nos de até uns 19 s, nada muda. Pedido do Rafael de
+# 27/12/2026 (0h15, os vídeos da Fábrica mais perto dos dele): DECISOES.md, Shopee Vídeo.
+CHAMADA_PERTO_DO_FIM = 6.0
 # As caixas do alto (a frase do começo e a chamada) entram com um pulinho: nascem transparentes, com
 # TAMANHO_AO_NASCER do tamanho, crescem até PASSA_DO_TAMANHO e assentam no tamanho delas, em ENTRADA_DAS_CAIXAS;
 # e saem sumindo em SAIDA_DAS_CAIXAS, encolhendo até TAMANHO_AO_SAIR. O movimento puxa o olho para o texto, como
@@ -3638,10 +3642,12 @@ def comeca_pelo_produto(frase, nome):
 # Nenhum texto nosso fala de preço, desconto ou promoção (P80), nem inventa pressa: o pedido já proíbe, e mesmo assim, nas
 # amostras de 23/12, uma chamada saiu com "com desconto" e outra com "antes que acabe". O servidor confere cada texto: a
 # vantagem e a frase do começo que falam disso ficam de fora, a chamada dá lugar à de reserva, e a frase da capa volta à
-# IA. Enquanto o cupom do vídeo vale, a chamada pode falar dele (P313 1), sem a pressa.
+# IA. Enquanto o cupom do vídeo vale, a chamada pode falar dele (P313 1), sem a pressa. Dizer que é caro também é falar de
+# preço: um relógio abriu com "Parece caro mas coube no bolso" (27/12/2026).
 PALAVRAS_DE_PROMOCAO = {
     "desconto", "descontos", "promocao", "promocoes", "oferta", "ofertas", "off", "preco", "precos", "precinho", "barato",
-    "barata", "baratos", "baratas", "baratinho", "baratinha", "gratis", "reais"}
+    "barata", "baratos", "baratas", "baratinho", "baratinha", "gratis", "reais", "caro", "caros", "pechincha",
+    "pechinchas", "promo", "paguei", "custa", "custou"}
 PRESSA_INVENTADA = ("antes que acabe", "vai acabar", "esta acabando", "ta acabando", "ultima unidade", "ultimas unidades",
                     "ultima chance", "ultimas pecas", "corra", "so hoje", "por tempo limitado")
 COM_PROMOCAO = "fala de preço, desconto ou pressa"
@@ -5019,14 +5025,18 @@ def _medidas_do_png(imagem):
 def horarios_dos_textos(textos, duracao):
     """
     [(texto, início, fim)]: um de cada vez, cada um na sua parte do vídeo remontado; o que não cabe sai. A parte
-    None fica vazia, e os outros ficam no tempo da parte deles (a chamada no fim, P343 2).
+    None fica vazia, e os outros ficam no tempo da parte deles (a chamada no fim, P343 2; no vídeo comprido, a
+    CHAMADA_PERTO_DO_FIM segundos do fim).
     """
     while textos and duracao / len(textos) < 1.5:
         textos = textos[:-1]
     if not textos:
         return []
     parte = duracao / len(textos)
-    return [(texto, round(parte * i + 0.3, 2), round(min(parte * (i + 1) - 0.2, parte * i + 0.3 + SEGUNDOS_DE_CADA_TEXTO), 2))
+    comecos = [parte * i + 0.3 for i in range(len(textos))]
+    if len(textos) == len(PARTES_DOS_TEXTOS):
+        comecos[-1] = max(comecos[-1], duracao - CHAMADA_PERTO_DO_FIM)
+    return [(texto, round(comecos[i], 2), round(min(parte * (i + 1) - 0.2, comecos[i] + SEGUNDOS_DE_CADA_TEXTO), 2))
             for i, texto in enumerate(textos) if texto is not None]
 
 

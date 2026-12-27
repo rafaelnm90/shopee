@@ -377,7 +377,8 @@ def _rostos(bruto, duracao):
 
 
 # As promessas ficam no promessas.py.
-PRECO_OU_COMPRA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bbarat", re.IGNORECASE)
+PRECO_OU_COMPRA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bbarat|\bcaros?\b"
+                             r"|\bpechinch|\bpaguei\b|\bcust(?:a|ou)\b", re.IGNORECASE)
 # O que o vídeo não tem como provar: a amostra das 16h41 de 24/12/2026 disse "Veio o sachê de brinde" e "Vem com etiqueta oficial".
 SEM_PROVA = re.compile(r"\bbrindes?\b|\boficia(?:l|is)\b|\borigina(?:l|is)\b|\baut[êe]ntic\w+|\bleg[íi]tim\w+", re.IGNORECASE)
 

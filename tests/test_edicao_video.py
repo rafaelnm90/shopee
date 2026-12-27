@@ -9,6 +9,7 @@ import pytest
 
 import db
 import edicao_video
+import estilos_da_edicao
 import videos
 from conftest import consultar, inserir, na_tela_menor
 
@@ -680,6 +681,18 @@ def test_textos_um_de_cada_vez_e_o_que_nao_cabe_sai():
     # Vídeo curto: cada texto precisa de 1,5 s; o do fim sai primeiro.
     assert [t for t, *_ in edicao_video.horarios_dos_textos(["nome", "vantagem", "chamada"], 4)] == ["nome", "vantagem"]
     assert edicao_video.horarios_dos_textos(["nome"], 1) == []
+
+
+def test_a_chamada_do_video_comprido_fica_perto_do_fim():
+    # O relógio de 46 s de 27/12/2026: a chamada saiu aos 34 s, e os 12 últimos ficaram sem texto nenhum.
+    partes, perto = ["frase", None, "chamada"], edicao_video.CHAMADA_PERTO_DO_FIM
+    antes, (inicio, fim) = edicao_video.horarios_dos_textos(partes, 46.5)[0], edicao_video.horarios_dos_textos(partes, 46.5)[1][1:]
+    assert antes == ("frase", 0.3, 3.3) and (inicio, fim) == (46.5 - perto, 46.5 - perto + edicao_video.SEGUNDOS_DE_CADA_TEXTO)
+    # Nos curtos, como sempre: aos 2/3 do vídeo.
+    assert edicao_video.horarios_dos_textos(partes, 15)[1][1:] == (10.3, 13.3)
+    assert estilos_da_edicao.tempo_da_chamada({"chamada": "Toque aqui"}, 46.5) == (inicio - edicao_video.ENTRE_OS_TEXTOS,
+                                                                                  fim + edicao_video.ENTRE_OS_TEXTOS)
+    assert estilos_da_edicao._hora_da_chamada(46.5) == inicio
 
 
 def test_chamada_para_o_produto_no_lugar_do_preco(monkeypatch):
@@ -5550,6 +5563,8 @@ def test_nenhum_texto_nosso_fala_de_desconto_nem_inventa_pressa(monkeypatch):
     assert fala("Garanta o seu com desconto na aba") and fala("Garante o seu antes que acabe") and fala("Só R$ 20")
     assert fala("Corra e garanta o seu") and not fala("Garanta o seu aqui embaixo") and not fala("100% algodão")
     assert not fala("Tênis para quem corre") and not fala("") and not fala(None)
+    # Dizer que é caro também é falar de preço (o relógio de 27/12/2026); a cara do relógio, não.
+    assert fala("Parece caro mas coube no bolso") and fala("Paguei e não me arrependi") and not fala("Cansou da cara dele?")
     # O cupom do vídeo libera só a chamada, e nunca a pressa (P313 1).
     assert fala("Frete grátis pelo vídeo") and not fala("Frete grátis pelo vídeo", com_cupom=True)
     assert fala("Cupom só hoje", com_cupom=True)
