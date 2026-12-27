@@ -305,6 +305,12 @@ def test_uma_amostra_so_e_refeita_e_as_outras_ficam(monkeypatch, tmp_path, capsy
     vistos = {nome: open(os.path.join(curto.PASTA_DOS_EXEMPLOS, nome), "rb").read() for nome in os.listdir(curto.PASTA_DOS_EXEMPLOS)}
     assert vistos["1_inteiro.mp4"] == vistos["2_curto.mp4"] == b"de antes" and vistos["3_curto.mp4"] == b"de agora"
     assert "Amostra 3: zoeira" in capsys.readouterr().out and os.path.exists(caso / "3.json")
+    # Só uma versão de cada: o encurtado de antes fica, sem a IA escolher os pedaços de novo.
+    editados.clear()
+    monkeypatch.setattr(curto, "encurtar", lambda *_a: pytest.fail("escolheu os pedaços de novo"))
+    assert curto.main(["amostras", "2:55:inteiro,3:36:curto"]) == 0
+    assert editados == [("Produto b", "normal", "2_inteiro.mp4"), ("Produto c", "zoeira", "3_curto.mp4")]
+    assert "Amostras nos casos: 2 de 2" in capsys.readouterr().out
 
 
 def test_so_as_amostras_aprovadas_pelo_claude_vao_ao_rafael(monkeypatch, capsys):

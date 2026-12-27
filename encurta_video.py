@@ -353,9 +353,9 @@ def contar():
 def fazer_as_amostras(quantas=3, de_novo=None):
     """
     No servidor: `quantas` amostras, cada uma com o vídeo como veio, o inteiro editado e o encurtado editado, no mesmo estilo: os dois
-    editados na PASTA_DOS_EXEMPLOS e uma cópia leve de tudo nos casos do Claude (casos_robo). de_novo: (o número, os segundos do vídeo
-    como veio) da única amostra a refazer, com as outras no lugar. Nada é postado nem mandado a ninguém, e o log só tem números e
-    motivos fixos.
+    editados na PASTA_DOS_EXEMPLOS e uma cópia leve de tudo nos casos do Claude (casos_robo). de_novo: {os segundos do vídeo como veio:
+    (o número, a versão, "inteiro", "curto" ou "" para as duas)} das únicas a refazer, com as outras no lugar. Nada é postado nem
+    mandado a ninguém, e o log só tem números e motivos fixos.
     """
     import casos_robo
     pasta = casos_robo.guardar(None, "curtos", "amostra", "o vídeo comprido sem fala encurtado (P475 1), para o Claude ver")
@@ -363,7 +363,7 @@ def fazer_as_amostras(quantas=3, de_novo=None):
         print("O caso não abriu")
         return 1
     if de_novo:
-        quantas = 1
+        quantas = len(de_novo)
     else:
         shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
     os.makedirs(PASTA_DOS_EXEMPLOS, exist_ok=True)
@@ -371,15 +371,16 @@ def fazer_as_amostras(quantas=3, de_novo=None):
     for arquivo, link, duracao in compridos():
         if feitas >= quantas:
             break
-        if duracao > 61 or de_novo and round(duracao) != de_novo[1]:    # a Shopee Vídeo aceita até 1 minuto
+        if duracao > 61 or de_novo and round(duracao) not in de_novo:    # a Shopee Vídeo aceita até 1 minuto
             continue
         produto = narracao._produto(link)
         if not produto:
             continue
         nome, foto, _link = produto
-        numero, comeco = de_novo[0] if de_novo else feitas + 1, time.monotonic()
-        curto = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_curto_sem_edicao.mp4")
-        usados = encurtar(arquivo, nome, curto)
+        numero, versao = de_novo.pop(round(duracao)) if de_novo else (feitas + 1, "")
+        comeco, curto = time.monotonic(), os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_curto_sem_edicao.mp4")
+        # Só uma das versões: o encurtado de antes fica, com os pedaços que a IA já escolheu.
+        usados = encurtar(arquivo, nome, curto) if not versao else [(0.0, videos.duracao(curto))]
         if not usados:
             motivo = registro_processos.sequencia("shopee_video", PROCESSO, "2000-01-01 00:00:00")
             print(f"Vídeo de {duracao:.0f} s fica inteiro: {motivo[-1][3] if motivo else 'sem o porquê'}")
@@ -387,6 +388,8 @@ def fazer_as_amostras(quantas=3, de_novo=None):
         estilo = ESTILOS_DAS_AMOSTRAS[(numero - 1) % len(ESTILOS_DAS_AMOSTRAS)]
         como, anotado = [], {}
         for entrada, sobra in ((arquivo, "inteiro"), (curto, "curto")):
+            if versao not in ("", sobra):
+                continue
             destino = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_{sobra}.mp4")
             motivo, jeito, _detalhe = edicao_video.editar_para_postar(entrada, foto, destino, nome, estilo=estilo,
                                                                       anotar=anotado.setdefault(sobra, {}))
@@ -437,9 +440,11 @@ def main(argumentos):
         return mandar_as_amostras(argumentos[1] if len(argumentos) > 1 else "")
     if argumentos[:1] == ["amostras"]:
         quantas = argumentos[1] if len(argumentos) > 1 else ""
-        uma = re.fullmatch(r"(\d):(\d{2})", quantas)
-        return fazer_as_amostras(int(quantas) if quantas.isdigit() else 3, tuple(map(int, uma.groups())) if uma else None)
-    print("uso: encurta_video.py contar | amostras [QUANTAS ou NÚMERO:SEGUNDOS, para refazer uma] | mandar N,N,N")
+        de_novo = {int(segundos): (int(numero), versao) for numero, segundos, versao in
+                   re.findall(r"\b(\d):(\d{2})(?::(inteiro|curto))?\b", quantas)}
+        return fazer_as_amostras(int(quantas) if quantas.isdigit() else 3, de_novo or None)
+    print("uso: encurta_video.py contar | amostras [QUANTAS ou, para refazer só algumas, NÚMERO:SEGUNDOS[:inteiro|:curto],...] | "
+          "mandar N,N,N")
     return 2
 
 

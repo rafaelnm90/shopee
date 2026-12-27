@@ -57,7 +57,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # que ainda não foi ao ar, e os robôs seguem com o código da main.
 # "textos-amostras" pede à IA os textos da tela dos próximos vídeos da fonte, com cada opção da frase do começo e o
 # porquê das recusadas, e a fala da narração dos vídeos sem fala (edicao_video.fazer_as_amostras_dos_textos), do mesmo
-# jeito: nos casos, com o código do ramo.
+# jeito: nos casos, com o código do ramo. Com "revisao" em "quais", só a prova da revisão dos textos, com frases fixas do
+# código (edicao_video.prova_da_revisao): dois pedidos de texto, e o log diz o que a IA achou de cada uma.
 # "conferencia-amostras" faz a conferência do produto (a IA compara o vídeo com a foto do anúncio) nos próximos vídeos da
 # fonte (postador_shopee_video.amostras_da_conferencia), do mesmo jeito: nos casos, com o código do ramo.
 # "comercial-instalar" baixa no servidor o modelo do recorte do comercial feito com a foto do anúncio (170 MB, só se
@@ -170,7 +171,7 @@ jobs:
               estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda|irmaos-sonda|recurso-amostra|replicas-sonda|replicas-tirar|replicas-devolver|curtos-contar|curtos-amostras|curtos-mandar|produtos)
                 case "${{ inputs.acao }}" in
                   estilos-amostras) set -- estilos_da_edicao.py amostras "$QUAIS" ;;
-                  textos-amostras) set -- edicao_video.py textos-amostras ;;
+                  textos-amostras) set -- edicao_video.py textos-amostras "$QUAIS" ;;
                   fotos-dos-anuncios) set -- comercial_da_foto.py fotos ;;
                   comercial-instalar) set -- comercial_da_foto.py instalar ;;
                   comercial-amostra) set -- comercial_da_foto.py amostra "$QUAIS" ;;

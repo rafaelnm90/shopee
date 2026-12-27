@@ -2513,20 +2513,35 @@ def letreiro_da_chamada(texto, largura_maxima=None, linhas_maximas=2):
 PALAVRAS_DE_LIGACAO = {"a", "o", "as", "os", "ao", "aos", "à", "às", "e", "ou", "de", "da", "do", "das", "dos",
                        "em", "na", "no", "nas", "nos", "com", "sem", "para", "pra", "por", "um", "uma", "que", "nossa",
                        "nosso", "nossas", "nossos", "pelo", "pela"}
+# Nem o começo de uma palavra que a IA escreveu separada, nem o verbo que pede o resto: "Garanta o seu brinquedo anti", de
+# "anti estresse", foi para a caixa vermelha de um exemplo de 27/12/2026, e "Toque no produto e garanta" sairia do mesmo jeito.
+NAO_FECHAM_O_CORTE = PALAVRAS_DE_LIGACAO | {
+    "anti", "super", "hiper", "ultra", "multi", "mini", "micro", "semi", "auto", "pré", "pós",
+    "esse", "essa", "esses", "essas", "este", "esta", "estes", "estas", "desse", "dessa", "deste", "desta", "nesse", "nessa",
+    "garanta", "leve", "pegue", "aproveite", "conheça", "veja", "confira", "tenha", "deixe", "escolha", "compre"}
+POSSESSIVOS = {"seu", "sua", "seus", "suas", "meu", "minha", "meus", "minhas"}
+
+
+def _pede_o_resto(palavras):
+    """A última palavra do texto cortado pede outra depois dela? "Garanta o seu" já diz tudo; "garanta sua" e "para o seu", não."""
+    fim = [palavra.lower().strip(",.-:") for palavra in palavras[-3:]]
+    if fim[-1] in POSSESSIVOS:
+        return fim[-2:-1] not in (["o"], ["a"], ["os"], ["as"]) or len(fim) < 3 or fim[0] in PALAVRAS_DE_LIGACAO
+    return fim[-1] in NAO_FECHAM_O_CORTE
 
 
 def _so_letras(texto, maximo):
     """
     O texto da IA só com letras, números e pontuação simples (a fonte não tem emoji), até
     `maximo` caracteres. Maior que isso, é cortado na última palavra inteira, sem terminar
-    numa palavra de ligação.
+    numa que pede outra depois dela (_pede_o_resto).
     """
     import re
     limpo = " ".join(re.sub(r"[^\w\s.,!?%/+\-:()]", " ", texto or "").split())
     if len(limpo) <= maximo:
         return limpo
     palavras = limpo[:maximo].rsplit(" ", 1)[0].rstrip(" ,.-:").split()
-    while palavras and palavras[-1].lower().strip(",.-:") in PALAVRAS_DE_LIGACAO:
+    while palavras and _pede_o_resto(palavras):
         palavras.pop()
     return " ".join(palavras).rstrip(" ,.-:")
 
@@ -2579,7 +2594,12 @@ PROMPT_DA_REVISAO = (
     "voz de um vídeo. Corrija só letras, acentos, palavras escritas errado e o plural ou o singular trocado (ex.: \"os fios "
     "parecem que nunca crescem\" vira \"os fios parece que nunca crescem\"): não mude o sentido, o jeito de falar nem o \"pra\", "
     "não troque palavra certa, não acrescente nem tire nada. Responda só com o mesmo JSON, as mesmas chaves e os textos "
-    "revisados:\n{textos}")
+    "revisados, e mais a chave \"sem_sentido\": a lista das chaves dos textos que, lidos sozinhos na tela, ninguém entende, "
+    "porque a frase foi cortada no meio ou as palavras não combinam (ex.: \"Garanta o seu brinquedo anti\", \"Cores intensas "
+    "com acabamento\", \"Fechando o teste com cheiro\"). Gíria, piada, exagero e frase curta de quem conversa têm sentido e "
+    "não entram nela; sem nenhum, []:\n{textos}")
+# Com mais de um em cada três sem sentido, é a IA que não entendeu o pedido: ficam todos.
+SEM_SENTIDO_DEMAIS = 3
 # A revisão que muda mais que a ortografia (outra frase, palavra a mais ou a menos, texto cortado)
 # não vale: fica o texto como a IA o deu.
 PARECIDO_NA_REVISAO = 0.8
@@ -2601,13 +2621,17 @@ def _so_ortografia(antes, depois, maximo):
 def _revisar_ortografia(textos):
     """
     Revisa pela IA, numa chamada só, os textos da tela (a frase do começo, o nome, a vantagem e a chamada, também os
-    das versões) e troca cada um pelo revisado quando a revisão mexeu só na ortografia. Sem
-    resposta, os textos ficam como vieram. Muda textos e o devolve.
+    das versões) e troca cada um pelo revisado quando a revisão mexeu só na ortografia; a vantagem que ninguém entende
+    sai, e a chamada dá lugar à de reserva. Sem resposta, os textos ficam como vieram. Muda textos e o devolve.
     """
     lugares = [(textos, chave, MAXIMOS_DOS_TEXTOS[chave]) for chave in MAXIMOS_DOS_TEXTOS if textos.get(chave)]
     lugares += [(versao, chave, MAXIMOS_DOS_TEXTOS[chave]) for versao in textos.get("versoes") or []
                 for chave in ("vantagem", "chamada") if versao.get(chave)]
-    revisar_lugares(lugares)
+    for i in revisar_lugares(lugares):
+        lugar, chave, _maximo = lugares[i]
+        # A frase do começo e a da capa têm as conferências delas, e o nome não sai: aqui, só a vantagem e a chamada.
+        if chave in ("vantagem", "chamada"):
+            lugar[chave] = CHAMADA_DE_RESERVA if chave == "chamada" else ""
     return textos
 
 
@@ -2615,6 +2639,7 @@ def revisar_lugares(lugares):
     """
     A revisão da ortografia de uma lista de textos curtos [(onde fica, a chave, o maior tamanho)], numa chamada só à IA:
     cada um é trocado no lugar dele quando ela mexeu só na ortografia. Também os textos dos estilos (estilos_da_edicao).
+    Devolve os números, na lista, dos que ninguém entende (a frase cortada no meio), para quem chamou tirar; [] sem nenhum.
     """
     import asyncio
     import json
@@ -2622,7 +2647,7 @@ def revisar_lugares(lugares):
 
     import api_gemini
     if not lugares:
-        return
+        return []
     pedido = json.dumps({f"t{i}": lugar[chave] for i, (lugar, chave, _m) in enumerate(lugares)}, ensure_ascii=False)
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(PROMPT_DA_REVISAO.format(textos=pedido)))
@@ -2632,15 +2657,22 @@ def revisar_lugares(lugares):
         revisados = {}
     if not isinstance(revisados, dict) or not revisados:
         registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "sem a revisão", "a IA não respondeu")
-        return
+        return []
     corrigidos = 0
     for i, (lugar, chave, maximo) in enumerate(lugares):
         revisado = _so_ortografia(lugar[chave], str(revisados.get(f"t{i}") or ""), maximo)
         if revisado:
             lugar[chave] = revisado
             corrigidos += 1
-    registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "revisada",
-                                 f"{corrigidos} corrigido(s)" if corrigidos else "nada a corrigir", ok=True)
+    ditos = revisados.get("sem_sentido")
+    sem_sentido = [i for i in range(len(lugares)) if f"t{i}" in ditos] if isinstance(ditos, list) else []
+    contados = [f"{corrigidos} corrigido(s)" if corrigidos else "nada a corrigir"]
+    if sem_sentido:
+        demais = len(sem_sentido) * SEM_SENTIDO_DEMAIS > len(lugares)
+        contados.append(f"{len(sem_sentido)} sem sentido" + ", demais: ficam" * demais)
+        sem_sentido = [] if demais else sem_sentido
+    registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "revisada", "; ".join(contados), ok=True)
+    return sem_sentido
 
 
 def _resposta_da_ia(video, prompt):
@@ -3608,6 +3640,8 @@ def _vantagem_e_chamada(dados, textos):
             # ia para a tela como "Garanta já o seu na nossa" (amostra de 24/12/2026).
             bruto = chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6))
         limpo = _texto_certo(bruto, maximo)
+        if chave == "chamada" and len(bruto) > maximo and len(limpo.split()) < 3:
+            limpo = CHAMADA_DE_RESERVA
         if limpo:
             textos[chave] = limpo
     return textos
@@ -6994,11 +7028,36 @@ def fazer_as_amostras_dos_textos():
     return 0 if feitas else 1
 
 
+# As frases da prova da revisão (prova_da_revisao): as que ninguém entende e, em volta delas, gíria, piada e frase curta, que
+# têm de ficar. Rodar antes e depois de mudar o PROMPT_DA_REVISAO.
+FRASES_DA_PROVA = (
+    ({"Fechando o teste com cheiro", "Garanta o seu brinquedo anti"},
+     ("Vai dar dó de dar", "Brilho que cega a inimiga", "Tirando o primeiro tesouro", "Seguindo com o rosa", "Agora quero um pra mim",
+      "Testando todas juntas", "Toque no produto aqui embaixo", "Pus na mesa para descansar")),
+    ({"Cores intensas com acabamento", "Deixa o pé muito"},
+     ("Textura que gruda na alma", "Amei a flexibilidade dele", "O pé agradece", "Olha o tamanho disso", "Nem parece que é de plástico",
+      "Deformei tudo com as mãos", "Clique no carrinho e leve o seu", "Cabe na bolsa")))
+
+
+def prova_da_revisao():
+    """No log, o que a revisão dos textos achou de cada frase fixa da prova: as sem sentido que passaram e as boas que ela tirou."""
+    certas = total = 0
+    for sem_sentido, boas in FRASES_DA_PROVA:
+        frases = [*boas[:3], *sorted(sem_sentido), *boas[3:]]
+        ditas = {frases[i] for i in revisar_lugares([({"texto": frase}, "texto", 60) for frase in frases])}
+        certas += len(ditas & sem_sentido)
+        total += len(sem_sentido)
+        print(f"Passaram: {', '.join(sorted(sem_sentido - ditas)) or 'nenhuma'}; tiradas por engano: "
+              f"{', '.join(sorted(ditas - sem_sentido)) or 'nenhuma'}")
+    print(f"Amostra da revisão: {certas} de {total} sem sentido achadas")
+    return 0
+
+
 def main(argumentos):
     import logging
     if argumentos[:1] == ["textos-amostras"]:
         logging.disable(logging.CRITICAL)
-        return fazer_as_amostras_dos_textos()
+        return prova_da_revisao() if argumentos[1:2] == ["revisao"] else fazer_as_amostras_dos_textos()
     print(__doc__)
     return 2
 

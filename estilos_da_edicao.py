@@ -973,17 +973,18 @@ def _a_frase_abre(frase):
 def _revisados(curtos):
     """
     Os textos curtos com a ortografia revisada, como os outros textos da tela ("Flexivel e macio", numa amostra de
-    23/12); a palavra em destaque acompanha a revisão.
+    23/12); a palavra em destaque acompanha a revisão. O que ninguém entende sai ("Fechando o teste com cheiro", num
+    exemplo de 27/12/2026), menos o 1º que abre o vídeo com a frase do começo, no Dinâmico.
     """
     import edicao_video
     antes = [texto["texto"].split() for texto in curtos]
-    edicao_video.revisar_lugares([(texto, "texto", MAXIMO_DO_TEXTO_CURTO) for texto in curtos])
+    sem_sentido = edicao_video.revisar_lugares([(texto, "texto", MAXIMO_DO_TEXTO_CURTO) for texto in curtos]) or ()
     for texto, palavras in zip(curtos, antes):
         depois = texto["texto"].split()
         if depois != palavras and len(depois) == len(palavras):
             fortes = _limpa(texto["forte"]).lower().split()
             texto["forte"] = " ".join(nova for velha, nova in zip(palavras, depois) if _limpa(velha).lower() in fortes)
-    return curtos
+    return [texto for i, texto in enumerate(curtos) if i not in sem_sentido or texto["inicio"] == 0.0]
 
 
 def textos_da_normal(video, nome, duracao, textos, na_cena=False):

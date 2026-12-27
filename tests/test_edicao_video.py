@@ -1052,6 +1052,62 @@ def test_texto_da_ia_comprido_nao_termina_em_palavra_de_ligacao():
     assert edicao_video.MAXIMO_DA_VANTAGEM == 36
 
 
+def test_a_chamada_cortada_pelo_tamanho_fica_inteira(monkeypatch):
+    # Exemplo de 27/12/2026: "Garanta o seu brinquedo anti", de "anti estresse", na caixa vermelha do fim.
+    def chamada(texto):
+        return edicao_video._vantagem_e_chamada({"chamada": texto}, {}).get("chamada")
+    assert chamada("Garanta o seu brinquedo anti estresse") == "Garanta o seu brinquedo"
+    assert chamada("Toque no produto e garanta a sua bolsa") == "Toque no produto"
+    assert chamada("Clique no carrinho e leve o seu squishy") == "Clique no carrinho e leve o seu"
+    assert chamada("Veja mais detalhes desse produto aqui embaixo") == "Veja mais detalhes"
+    assert chamada("Leve para dentro da sua casa hoje o conforto") == "Leve para dentro da sua casa"
+    assert chamada("Garanta sua bolsa de praia") == "Garanta sua bolsa de praia"
+    # O que sobra curto demais dá lugar à de reserva; o texto que coube fica como veio.
+    assert chamada("Garanta sua supermochilaimpermeável grande") == edicao_video.CHAMADA_DE_RESERVA
+    assert chamada("Garanta já") == "Garanta já"
+
+
+def test_o_texto_que_ninguem_entende_sai_na_revisao(monkeypatch, capsys):
+    # Exemplos de 27/12/2026: "Cores intensas com acabamento", cortado antes do "brilhante", e "Garanta o seu brinquedo anti".
+    import json
+    import logging
+    import re
+
+    import api_gemini
+    import registro_processos as rp
+    ditos = []
+    monkeypatch.setattr(logging, "disable", lambda *_a: None)
+
+    async def revisar(prompt, imagens=None):
+        assert '"sem_sentido"' in prompt and "Gíria, piada" in prompt
+        textos = json.loads(re.search(r"\{.*\}", prompt, re.S).group(0))
+        return json.dumps({**textos, "sem_sentido": [chave for chave, texto in textos.items() if texto in ditos]})
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", revisar)
+
+    def revisado(**textos):
+        return edicao_video._revisar_ortografia({"gancho": "Vai dar dó de dar", "nome": "Kit de gloss", **textos})
+    ditos[:] = ["Cores intensas com acabamento"]
+    textos = revisado(vantagem="Cores intensas com acabamento", chamada="Garanta o seu")
+    assert (textos["vantagem"], textos["chamada"], textos["gancho"]) == ("", "Garanta o seu", "Vai dar dó de dar")
+    ditos[:] = ["Garanta o seu brinquedo anti"]
+    textos = revisado(vantagem="Macio de apertar", chamada="Garanta o seu brinquedo anti")
+    assert (textos["vantagem"], textos["chamada"]) == ("Macio de apertar", edicao_video.CHAMADA_DE_RESERVA)
+    # A frase do começo e o nome têm as conferências deles, e a revisão que não entende quase nada não vale.
+    ditos[:] = ["Vai dar dó de dar"]
+    assert revisado(vantagem="Macio", chamada="Garanta o seu")["gancho"] == "Vai dar dó de dar"
+    ditos[:] = ["Macio", "Garanta o seu"]
+    assert revisado(vantagem="Macio", chamada="Garanta o seu")["vantagem"] == "Macio"
+    detalhes = [l[3] for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_ORTOGRAFIA]
+    assert sorted(set(detalhes)) == ["nada a corrigir; 1 sem sentido", "nada a corrigir; 2 sem sentido, demais: ficam"]
+    # A prova da revisão (video_ia.yml, textos-amostras com "revisao") diz a sem sentido que passou e a boa que saiu.
+    ditos[:] = ["Garanta o seu brinquedo anti", "Vai dar dó de dar"]
+    capsys.readouterr()
+    assert edicao_video.main(["textos-amostras", "revisao"]) == 0
+    dito = capsys.readouterr().out
+    assert "Passaram: Fechando o teste com cheiro; tiradas por engano: Vai dar dó de dar" in dito
+    assert "Amostra da revisão: 1 de 4 sem sentido achadas" in dito
+
+
 def _no_original(trechos, segundo):
     """O segundo do vídeo original que a versão mostra no segundo dado dela."""
     for a, b, v in trechos:

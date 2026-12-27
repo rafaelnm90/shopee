@@ -178,6 +178,21 @@ def test_o_dinamico_abre_com_a_frase_do_comeco_e_nao_diz_o_que_serve_para_qualqu
         assert marcas["textos"][0]["texto"] == "Estilo que marca" and "O 1º texto é esta frase" not in pedidos[-1]
 
 
+def test_o_texto_curto_que_ninguem_entende_sai(monkeypatch):
+    # Exemplo de 27/12/2026, um kit de gloss na Zoeira: "Fechando o teste com cheiro".
+    import edicao_video
+    textos = [{"inicio": inicio, "texto": texto, "forte": ""} for inicio, texto in (
+        (0.0, "Vai dar dó de dar"), (2.5, "Tirando o primeiro tesouro"), (5.0, "Fechando o teste com cheiro"), (8.0, "Agora quero um pra mim"))]
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: [2])
+    assert [texto["texto"] for texto in ee._revisados(textos)] == [
+        "Vai dar dó de dar", "Tirando o primeiro tesouro", "Agora quero um pra mim"]
+    # A frase do começo, já escolhida, não sai por aqui; e a revisão que não respondeu não tira nada.
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: [0])
+    assert len(ee._revisados(textos)) == 4
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: [])
+    assert len(ee._revisados(textos)) == 4
+
+
 def test_os_pedidos_a_ia_dizem_as_regras(monkeypatch):
     pedido = ee._pedido_sem_fala(ee.ZOEIRA, "Mop", 12.0, 6)
     assert "nome de marca" in pedido and "corpo" in pedido and "sem mandar comprar" in pedido and "preço" in pedido
