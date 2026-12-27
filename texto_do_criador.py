@@ -254,10 +254,33 @@ def e_a_fala(achados, legendas):
     return len(escritas & ditas) >= PALAVRAS_DA_FALA and len(escritas & ditas) >= PARTE_DA_FALA * len(escritas)
 
 
+# O título fixo que o criador põe no alto ("POV: ...") é o mesmo do começo ao fim: quase toda palavra dele se lê nas duas metades do
+# vídeo. A legenda muda a cada frase, e quase nenhuma volta.
+PARTE_DO_TITULO, PALAVRAS_DO_TITULO = 0.6, 12
+
+
+def e_um_titulo(achados):
+    """O texto do criador é um só, parado do começo ao fim, e não uma legenda que muda?"""
+    if not achados:
+        return False
+    comeco, fim = min(achado["caixa"][4] for achado in achados), max(achado["caixa"][5] for achado in achados)
+    meio, palavras = (comeco + fim) / 2, {}
+    for achado in achados:
+        for palavra in achado["palavras"]:
+            # O leitor lê "sei", "seio" e "selo" na mesma palavra: as parecidas são uma só.
+            nome = next((outra for outra in palavras if difflib.SequenceMatcher(None, palavra, outra).ratio() >= PARECIDA), palavra)
+            metades = palavras.setdefault(nome, set())
+            metades.update(metade for metade, esta in ((1, achado["caixa"][4] < meio), (2, achado["caixa"][5] > meio)) if esta)
+    nas_duas = sum(len(metades) == 2 for metades in palavras.values())
+    return len(palavras) <= PALAVRAS_DO_TITULO and nas_duas >= PARTE_DO_TITULO * len(palavras)
+
+
 def juntar(textos, achados):
     """
     Os textos da IA com o que só o leitor viu: cada caixa nova na lista "por_cima" e, quando o texto é a fala já escrita,
-    "legenda_no_video". O registro conta quantas vezes o leitor viu o que a IA não viu.
+    "legenda_no_video". No vídeo em que ninguém fala, o título fixo do criador não é a legenda da fala, mesmo com a IA dizendo que é:
+    em 27/12/2026, um "POV: ..." parado tirou do vídeo o estilo e todos os nossos textos. O registro conta quantas vezes o leitor viu
+    o que a IA não viu.
     """
     if achados is None:
         if LIGADO:
@@ -269,7 +292,11 @@ def juntar(textos, achados):
         textos["por_cima"] = list(textos.get("por_cima") or ()) + novas
     if escrita:
         textos["legenda_no_video"] = True
+    so_o_titulo = bool(textos.get("legenda_no_video")) and textos.get("legendas") == [] and e_um_titulo(achados)
+    if so_o_titulo:
+        textos["legenda_no_video"] = False
     registro_processos.registrar("shopee_video", PROCESSO, A_MAIS if novas or escrita else NADA_A_MAIS,
                                  f"{len(novas)} de {len(achados)} trecho(s)" + (", a fala já escrita" if escrita else "")
+                                 + (", só um título fixo, sem fala" if so_o_titulo else "")
                                  + (f"; {achados.conta}" if getattr(achados, "conta", "") else ""), ok=None)
     return textos
