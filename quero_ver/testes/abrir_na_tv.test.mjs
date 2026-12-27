@@ -8,9 +8,11 @@ const MERCADO = { s: "mercadoplay", nome: "Mercado Play" };
 const SERIE = { id: "serie-900900", tmdb: 900900, tipo: "serie", titulo: "Uma Série", duracao: 22, porTemporada: [[1, 3]], vistos: { 1: "1" }, estado: "quero", onde: { assinatura: [HBO] } };
 const DUNA = { id: "filme-438631", tmdb: 438631, tipo: "filme", titulo: "Duna", duracao: 155, estado: "quero", onde: { assinatura: [HBO] } };
 
-const comATv = (abre) => JSON.stringify({ ligados: [{ nome: "Celular da Ana", desde: 1, abre }] });
-globalThis.localStorage = { getItem: () => comATv(true), setItem() {} };
+/** A LG: abre o que ela escolheu, e não passa os episódios sozinha. */
+const COM_A_LG = JSON.stringify({ ligados: [{ nome: "Celular da Ana", desde: 1, abre: false, abreUm: true }] });
+globalThis.localStorage = { getItem: () => COM_A_LG, setItem() {} };
 const { paraATv } = await import("../publico/js/abrir_na_tv.js");
+const { passaNaTv } = await import("../publico/js/ajudante.js");
 const { estado } = await import("../publico/js/nucleo.js");
 
 const lugar = (s, video) => ({ s, link: `https://${s}.exemplo/pagina`, video: video ? `https://${s}.exemplo/${video}` : null, deGraca: false });
@@ -60,3 +62,5 @@ test("onde nenhuma TV abre, nada vai, e a cota dos links não se gasta", async (
   assert.equal(await vai({ ...SERIE, tmdb: undefined }), null);
   assert.deepEqual(pedidos, []);
 });
+
+test("a LG abre o que ela escolheu, mas o sorteio automático não conta com ela", () => assert.equal(passaNaTv(), false));

@@ -3,7 +3,7 @@
  * por quê, o que falta para a TV e o botão que começa.
  */
 
-import { abreNaTv, abrirAjudante, ajudantes, temAjudante } from "./ajudante.js";
+import { abrirAjudante, ajudantes, passaNaTv, temAjudante } from "./ajudante.js";
 import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
 import { sigla } from "./episodios.js";
 import { ordenar, parteDaLista } from "./filtros.js";
@@ -29,7 +29,7 @@ const aosAjustes = (rotulo) => h("a", { class: "botao", href: "#ajustes" }, rotu
 function oQueFalta() {
   const { ligados, daqui } = ajudantes();
   if (!ligados.length) return { ajudante: true };
-  if (abreNaTv()) return null;
+  if (passaNaTv()) return null;
   const naFire = ligados.find(({ tipo }) => tipo?.includes("fire"));
   return { daqui: Boolean(daqui), nome: (naFire || ligados[0]).nome, velho: Boolean(naFire) };
 }
