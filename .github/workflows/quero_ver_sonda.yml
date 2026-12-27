@@ -1,0 +1,43 @@
+# Pergunta a TVs emuladas, sem dado nenhum de ninguém, por onde cada uma conta o nome do Wi-Fi em que está. Roda só quando este
+# arquivo muda, neste ramo.
+name: Quero Ver, sonda do Wi-Fi das TVs
+
+on:
+  push:
+    branches: [claude/fervent-hopper-bzw8na]
+    paths: [.github/workflows/quero_ver_sonda.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        imagem: ["system-images;android-33;android-tv;x86", "system-images;android-30;android-tv;x86", "system-images;android-28;android-tv;x86"]
+    env:
+      IMAGEM: ${{ matrix.imagem }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ligar a TV emulada
+        run: |
+          set -eu
+          bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM"
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM" tv_1080p 5554 -memory 2560 -cores 2
+          sleep 40
+      - name: O que ela conta do Wi-Fi
+        run: |
+          tv() { adb -s emulator-5554 shell "$@" | cut -c1-400; }
+          echo "== pelo dumpsys wifi"; time tv "dumpsys wifi | grep -m1 'mWifiInfo SSID: '"
+          echo "== as linhas com o nome"; tv "dumpsys wifi | grep -m6 -n 'SSID: '"
+          echo "== o tamanho da resposta"; tv "dumpsys wifi | wc -c"
+          echo "== cmd wifi status"; tv "cmd wifi status"
+          echo "== netstats"; tv "dumpsys netstats | grep -m2 -i 'networkId\|wifiNetworkKey'"
+          echo "== endereços"; tv "ip -4 addr | grep inet"
+          for porta in 8008 8009 8443; do adb -s emulator-5554 forward tcp:$porta tcp:$porta; done
+          for pedido in "http://127.0.0.1:8008/setup/eureka_info" "http://127.0.0.1:8008/setup/eureka_info?options=detail" "http://127.0.0.1:8008/setup/eureka_info?params=wifi,net" "https://127.0.0.1:8443/setup/eureka_info?params=wifi,net" "https://127.0.0.1:8443/setup/eureka_info"; do
+            echo "== $pedido"; curl -sk -m 10 -w '\n%{http_code}\n' "$pedido" | cut -c1-1500
+          done
