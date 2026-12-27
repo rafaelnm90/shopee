@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -30,8 +31,10 @@ import java.security.GeneralSecurityException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Consumer;
 import org.json.JSONArray;
@@ -50,6 +53,8 @@ public final class Tela extends Activity {
     private static final int AVISOS = 1;
     private static final int BATERIA = 2;
     private static final int OLHAR_DE_NOVO = 5000;
+    /** Por quanto tempo o que uma TV contou serve de começo para a tela refeita, até a resposta de agora chegar. */
+    private static final int AINDA_VALE = 5 * 60_000;
     /** O tempo que a chave de uma TV leva para correr de um lado ao outro. */
     private static final int CHAVE_CORRENDO = 250;
     private static final int MAIOR_NOME = 30;
@@ -88,6 +93,9 @@ public final class Tela extends Activity {
     private boolean naDeSempre;
     /** A vez da tela em que ele estava se trocando. */
     private int naTroca;
+    /** O que cada TV contou por último, pela chave dela, e quando. Sem isso, a tela refeita encolheria e cresceria debaixo do dedo. */
+    private final Map<String, JSONObject> contaram = new HashMap<>();
+    private long contaramEm;
 
     static boolean aberta() {
         return naFrente != null;
@@ -427,11 +435,14 @@ public final class Tela extends Activity {
         Despertar.marcar(this, Despertar.SOZINHO);
         if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
         else limpar("Não estou olhando nenhuma TV", "Ligue a chave de uma delas para eu voltar a marcar sozinho o que você vê.");
+        if (SystemClock.elapsedRealtime() - contaramEm > AINDA_VALE) contaram.clear();
         List<Cartao> cartoes = new ArrayList<>();
         for (JSONObject tv : guardado.tvs()) {
             Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), botao -> fazer(tv, botao));
             por(cartao, 16);
-            if (Guardado.olha(tv)) cartoes.add(cartao);
+            if (!Guardado.olha(tv)) continue;
+            cartoes.add(cartao);
+            if (contaram.containsKey(cartao.chave)) cartao.mostrar(contaram.get(cartao.chave));
         }
         contarAsTvs(vez, cartoes);
         texto("Só procuro as TVs com a chave ligada. Para trocar o nome de uma, toque nele.");
@@ -640,7 +651,10 @@ public final class Tela extends Activity {
         continuar();
     }
 
-    /** Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. Sem nenhuma para olhar, o servidor só fica sabendo disso. */
+    /**
+     * Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. Sem
+     * nenhuma para olhar, o servidor só fica sabendo disso.
+     */
     private void contarAsTvs(int desta, List<Cartao> cartoes) {
         trabalhar(() -> {
             JSONObject resposta = Despertar.olhar(this, false);
@@ -650,10 +664,17 @@ public final class Tela extends Activity {
                     return;
                 }
                 JSONArray agora = resposta == null ? null : resposta.optJSONArray("cartoes");
+                contaram.clear();
+                contaramEm = SystemClock.elapsedRealtime();
                 for (int i = 0; i < cartoes.size(); i++) {
+                    Cartao cartao = cartoes.get(i);
                     JSONObject este = agora == null ? null : agora.optJSONObject(i);
-                    if (este == null) cartoes.get(i).dizer("Sem internet para falar com o Quero Ver.");
-                    else cartoes.get(i).mostrar(este);
+                    if (este == null) {
+                        cartao.dizer("Sem internet para falar com o Quero Ver.");
+                    } else {
+                        contaram.put(cartao.chave, este);
+                        cartao.mostrar(este);
+                    }
                 }
                 if (!cartoes.isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
             });
@@ -662,6 +683,8 @@ public final class Tela extends Activity {
 
     /** O que faz um botão do servidor: ler o nome na tela desta TV ou abrir um lugar do Quero Ver. */
     private void fazer(JSONObject tv, JSONObject botao) {
+        // Na volta, o que os cartões diziam já não vale.
+        contaram.clear();
         JSONObject leitura = botao.optJSONObject("ler");
         if (leitura != null) lerNaTela(tv, leitura);
         else abrir(guardado.casa() + "/" + botao.optString("abrir"));

@@ -23,6 +23,8 @@ final class Cartao extends LinearLayout {
     private static final String SINAL = "\u25CF";
     private static final String VENDO = "Vendo: ";
 
+    /** A da TV dele (Guardado.java). */
+    final String chave;
     private final Pecas pecas;
     private final Consumer<JSONObject> aoTocar;
     private final LinearLayout dizeres;
@@ -31,6 +33,7 @@ final class Cartao extends LinearLayout {
     /** O `aoTocar` recebe o botão do servidor em que a pessoa tocou. */
     Cartao(Context contexto, Pecas pecas, JSONObject tv, Runnable aoMudarONome, Consumer<Boolean> aoMexerNaChave, Consumer<JSONObject> aoTocar) {
         super(contexto);
+        chave = Guardado.chave(tv);
         this.pecas = pecas;
         this.aoTocar = aoTocar;
         setOrientation(VERTICAL);
@@ -48,17 +51,17 @@ final class Cartao extends LinearLayout {
         LinearLayout lugarDoNome = new LinearLayout(contexto);
         lugarDoNome.addView(nome);
 
-        Switch chave = new Switch(contexto);
-        chave.setChecked(Guardado.olha(tv));
-        chave.setContentDescription("Olhar para " + Guardado.nome(tv));
-        chave.setMinWidth(pecas.dp(48));
-        chave.setMinHeight(pecas.dp(48));
-        chave.setOnCheckedChangeListener((dela, ligada) -> aoMexerNaChave.accept(ligada));
+        Switch olha = new Switch(contexto);
+        olha.setChecked(Guardado.olha(tv));
+        olha.setContentDescription("Olhar para " + Guardado.nome(tv));
+        olha.setMinWidth(pecas.dp(48));
+        olha.setMinHeight(pecas.dp(48));
+        olha.setOnCheckedChangeListener((ele, ligado) -> aoMexerNaChave.accept(ligado));
 
         LinearLayout alto = new LinearLayout(contexto);
         alto.setGravity(Gravity.CENTER_VERTICAL);
         alto.addView(lugarDoNome, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        alto.addView(chave);
+        alto.addView(olha);
         dizeres = pecas.coluna();
         botoes = pecas.coluna();
         pecas.por(this, alto, 0);

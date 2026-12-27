@@ -748,6 +748,7 @@ if (ligou && TRECHO === "versoes") {
     await tocarRolando(/^Já ajustei$/);
     await esperar(1000);
     conferir("com os ajustes feitos, não diz mais nada", !/deixou parado/.test(celular.escrito()), celular.escrito());
+    conferir("e eles continuam à vista, como feitos", /Bateria sem restrição/.test(celular.escrito()));
   });
 
   await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
