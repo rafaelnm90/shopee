@@ -458,10 +458,13 @@ página de cada título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Cr
 Brasil, e onde ele está de graça. Do título que o TMDB não acha no Brasil, vale também a assinatura que ela diz: nos 37 títulos
 já perguntados em 25/12/2026, as 39 que ela disse eram as mesmas do TMDB. O plano grátis dá mil consultas por mês, sem cobrar o
 que passar, e deixa guardar as respostas: por isso o servidor pergunta uma vez por título, só dos que a pessoa quer ver ou abre,
-e guarda por um mês (na tabela `links`), ou até o dia em que um lugar grátis dela sai; a resposta sem a página do streaming
-procurado, por 4 dias, porque o título pode ter chegado lá depois, e a do título que o TMDB não acha também, porque só ela diz
-quando ele sai. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o Wikidata sozinhos sabem
-a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
+e guarda por um mês (na tabela `links`), ou até o dia em que um lugar grátis dela sai. Quem diz quando um título chega a um
+streaming é o TMDB, que não gasta consulta. Dela só se pergunta de novo antes o que ninguém mais sabe: em 7 dias, a página que
+falta (4, no que acabou de estrear) e se continua lá o que o TMDB não acha no Brasil. Os endereços dos episódios ficam no
+navegador por 7 dias ou, da série que acabou, por um mês. Com os 407 títulos da lista em 27/12/2026, isso dá umas 500 consultas
+por mês, contra umas 2.000 de quando o título que não está em lugar nenhum era perguntado a cada 4 dias; com mais de 500 títulos
+guardados, os prazos crescem com eles. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o
+Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o

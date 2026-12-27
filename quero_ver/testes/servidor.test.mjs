@@ -251,10 +251,10 @@ test("as páginas guardadas valem por um mês, e, sem a do streaming procurado, 
     return perguntas.slice(antes).map((p) => decodeURIComponent(p.url.pathname.split("/").pop()));
   };
   assert.deepEqual(await pedir(), ["movie/900002", "tv/76331", "tv/1"]);
-  agora = comeco + 3 * dia;
+  agora = comeco + 6 * dia;
   assert.deepEqual(await pedir(), []);
-  agora = comeco + 5 * dia;
-  assert.deepEqual(await pedir(), ["tv/76331", "tv/1"], "o que falta pode ter chegado ao streaming depois da resposta guardada");
+  agora = comeco + 8 * dia;
+  assert.deepEqual(await pedir(), ["tv/76331"], "o que falta pode ter chegado ao streaming depois da resposta guardada");
   agora = comeco + 31 * dia;
   assert.deepEqual(await pedir(), ["movie/900002", "tv/76331", "tv/1"]);
 });
@@ -307,24 +307,47 @@ test("o endereço que já abre tocando: a resposta guardada sem ele só é pedid
   for (const vez of [1, 2]) assert.deepEqual([await video("?video=1"), perguntas.length], [["https://play.hbomax.com/video/watch/9", null], 1], `na ${vez}ª vez`);
 });
 
-test("do título que o TMDB não acha no Brasil, a resposta dos links vale 4 dias, mesmo com a assinatura nela", async (t) => {
+test("a resposta dos links vale um mês; volta antes a pergunta que só eles respondem: a página que falta, e se continua lá o que o TMDB não acha", async (t) => {
   const dono = await comLinks();
   const comeco = Date.now();
   const dia = 24 * 60 * 60 * 1000;
   let agora = comeco;
   t.mock.method(Date, "now", () => agora);
-  const vale = async (falta) => Math.round(((await dono("GET", `/api/links/movie/900002?falta=${falta}`)).dados.ate - comeco) / dia);
-  assert.deepEqual([await vale("hbo"), await vale("onde"), perguntas.length], [30, 4, 1]);
-  agora = comeco + 5 * dia;
-  assert.equal(await vale("onde"), 9);
-  assert.equal(perguntas.length, 2, "ele pode ter saído de lá, e o TMDB não vai dizer");
+  const vale = async (busca, titulo = "movie/900002") => Math.round(((await dono("GET", `/api/links/${titulo}?falta=${busca}`)).dados.ate - comeco) / dia);
+  assert.deepEqual([await vale("hbo"), await vale("onde"), await vale("hbo,netflix"), await vale("hbo,netflix&estreia=1"), await vale("hbo&estreia=1")], [30, 7, 7, 4, 30]);
+  assert.equal(await vale("onde", "tv/1"), 30, "do que não está em lugar nenhum, quem avisa que chegou é o TMDB");
+  assert.equal(perguntas.length, 2);
+  agora = comeco + 8 * dia;
+  assert.deepEqual([await vale("hbo"), await vale("onde", "tv/1"), perguntas.length], [30, 30, 2]);
+  assert.deepEqual([await vale("onde"), perguntas.length], [15, 3], "ele pode ter saído de lá, e o TMDB não vai dizer");
+
+  // O que só dá para alugar não some da lista de ninguém: não há por que perguntar logo.
+  const guardar = (titulo, ...tipos) => ambiente.BANCO.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3)")
+    .bind(titulo, JSON.stringify(tipos.map((tipo) => ({ servico: "apple", link: "https://tv.apple.com/br/movie/1", video: null, tipo }))), comeco).run();
+  await guardar("movie/8", "rent", "buy");
+  await guardar("movie/9", "free");
+  assert.deepEqual([await vale("onde", "movie/8"), await vale("onde", "movie/9")], [30, 38], "o que era de graça já saiu de lá");
 });
 
-test("os endereços dos episódios de uma série passam direto da API para o celular, que os guarda por uma semana", async () => {
+test("com títulos demais para as mil perguntas do mês, cada resposta vale por mais tempo", async (t) => {
+  const dono = await comLinks();
+  const comeco = Date.now();
+  t.mock.method(Date, "now", () => comeco);
+  const vale = async (falta) => Math.round(((await dono("GET", `/api/links/movie/900002?falta=${falta}`)).dados.ate - comeco) / (24 * 60 * 60 * 1000));
+  await vale("hbo");
+  const encher = (quantos) => ambiente.BANCO.prepare("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) INSERT INTO links (titulo, opcoes, em) SELECT 'tv/' || (?1 * 1000 + i), '[]', 0 FROM n").bind(quantos).run();
+  await encher(499);
+  assert.deepEqual([await vale("hbo"), await vale("onde")], [30, 7]);
+  await encher(500);
+  assert.deepEqual([await vale("hbo"), await vale("onde"), await vale("netflix&estreia=1")], [60, 14, 8]);
+  assert.equal(perguntas.length, 1);
+});
+
+test("os endereços dos episódios de uma série passam direto da API para o celular, que os guarda por uma semana ou, da que acabou, por um mês", async () => {
   const dono = await comLinks();
   const passe = (await dono("POST", "/api/entrar", { senha: "pipoca doce" })).cookie.split(";")[0];
-  const pedir = (titulo, headers = { cookie: passe }) => servidor.fetch(new Request(`${CASA}/api/links/${titulo}/episodios`, { headers }), ambiente);
-  assert.equal((await pedir("tv/76331", {})).status, 401);
+  const pedir = (titulo, busca = "", headers = { cookie: passe }) => servidor.fetch(new Request(`${CASA}/api/links/${titulo}/episodios${busca}`, { headers }), ambiente);
+  assert.equal((await pedir("tv/76331", "", {})).status, 401);
   assert.equal(perguntas.length, 0);
 
   // A resposta vem comprimida, e abri-la no servidor gastaria o tempo de processador dele.
@@ -339,16 +362,17 @@ test("os endereços dos episódios de uma série passam direto da API para o cel
   const { seasons } = JSON.parse(gunzipSync(corpo));
   assert.deepEqual([seasons.length, seasons[1].title, seasons[1].episodes[2].streamingOptions.br[0].videoLink], [4, "Season 2", "https://play.hbomax.com/video/watch/76331203"]);
 
+  assert.equal((await pedir("tv/76331", "?em=hbomax&acabou=1")).headers.get("cache-control"), "private, max-age=2592000");
   assert.deepEqual((await dono("GET", "/api/links/tv/1/episodios")).dados, {}, "a série que ela não conhece");
   for (const torto of ["movie/900002", "tv/x", "tv/1234567890"]) assert.equal((await pedir(torto)).status, 404, torto);
-  assert.equal(perguntas.length, 2);
+  assert.equal(perguntas.length, 3);
 
   // As recusas são as mesmas dos outros links, com a mesma pausa.
   recusas = [[429, {}], [429, {}]];
   assert.deepEqual([await dono("GET", "/api/links/tv/76331/episodios")].map(({ status, dados }) => [status, dados.erro]), [[429, "cota"]]);
   assert.equal((await dono("GET", "/api/links/tv/70523/episodios")).status, 429);
   assert.equal((await dono("GET", "/api/links/tv/70523")).status, 429);
-  assert.equal(perguntas.length, 4);
+  assert.equal(perguntas.length, 5);
   assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota");
 });
 

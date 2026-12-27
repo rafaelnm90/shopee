@@ -1740,6 +1740,11 @@ describe("no celular", { concurrency: 4 }, () => {
     await tudoSalvo(pagina);
 
     await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
+    const naEstreia = new Set();
+    pagina.on("request", (pedido) => {
+      const { pathname, searchParams } = new URL(pedido.url());
+      if (searchParams.has("estreia")) naEstreia.add(pathname);
+    });
     await pagina.reload();
     const caixinha = (nome) => pagina.locator(".prateleira .cartao", { hasText: nome }).first().locator(".rodape");
     await caixinha("La La Land").getByText("Mercado Play").waitFor();
@@ -1753,6 +1758,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fiscalizar("ficha com um lugar grátis");
     await botao("Voltar").click();
     await caixinha("Estreia de Outro País").getByText("Disney+").waitFor();
+    assert.deepEqual([...naEstreia], ["/api/links/tv/900004"], "o servidor sabe qual delas acabou de estrear");
     await elo(/^Estreia de Outro País/).click();
     await linha.locator('a[href="https://www.disneyplus.com/pt-br/browse/entity-99999999-2222-3333-4444-555555555555"]').waitFor();
     assert.match(await linha.innerText(), /Disney\+\s+Por assinatura\s+Abrir/);

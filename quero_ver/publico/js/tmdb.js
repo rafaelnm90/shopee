@@ -10,7 +10,7 @@ import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { achadosPeloNome, emPortugues, naoSeLe } from "./em_portugues.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
-import { ehCurta } from "./item_tmdb.js";
+import { depoisDe, ehCurta } from "./item_tmdb.js";
 import { SAGAS_DESDE, criarSagas } from "./saga.js";
 import { pedirAoServidor } from "./servidor.js";
 import { SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
@@ -66,6 +66,8 @@ const NOS_LINKS = {
 };
 /** Quantos títulos são perguntados ao mesmo tempo à API dos links. */
 const LINKS_POR_VEZ = 4;
+/** Por quantos dias um título ainda está na estreia. */
+const NA_ESTREIA = 30;
 
 /** As emissoras do TMDB que são um streaming do Brasil: o número delas e o nome daqui. A série da HBO passa na HBO Max. */
 const EMISSORAS = {
@@ -208,10 +210,16 @@ const ORDENS = {
 };
 
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
-/** O `video` é para vir também o endereço que já abre tocando, que nem toda resposta guardada tem. */
-const pedirLinks = (titulo, falta, sinal, { video } = {}) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(","), video: video && 1 }, sinal });
-/** O que a API dos links sabe de cada episódio da série de número `n`: {seasons: [{title, episodes: [{streamingOptions}]}]}. O navegador guarda a resposta por uns dias. */
-const pedirEpisodios = (n, sinal) => pedirAoServidor("GET", `links/tv/${n}/episodios`, { sinal });
+/**
+ * O `video` é para vir também o endereço que já abre tocando, que nem toda resposta guardada tem. No que está na `estreia`, a página que
+ * falta é perguntada de novo mais cedo.
+ */
+const pedirLinks = (titulo, falta, sinal, { video, estreia } = {}) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(","), video: video ? 1 : null, estreia: estreia ? 1 : null }, sinal });
+/**
+ * O que a API dos links sabe de cada episódio da série de número `n`: {seasons: [{title, episodes: [{streamingOptions}]}]}. O navegador
+ * guarda a resposta por uns dias ou, da série que `acabou`, por um mês, enquanto ela estiver nos mesmos streamings, `em`.
+ */
+const pedirEpisodios = (n, sinal, { em, acabou }) => pedirAoServidor("GET", `links/tv/${n}/episodios`, { params: { em: em.join(","), acabou: acabou ? 1 : null }, sinal });
 /** A sinopse em português que o servidor já tem ou, com os `artigos`, a que ele escreve. */
 const pedirSinopse = async (titulo, artigos, sinal) => (await pedirAoServidor(artigos ? "POST" : "GET", `sinopses/${titulo}`, { corpo: artigos && { artigos }, sinal })).sinopse;
 
@@ -588,8 +596,8 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         const achado = achadas.get(t.id);
         try {
           const falta = semPagina(t);
-          // Do título que o TMDB não acha no Brasil, só a API diz onde ele está: a resposta dela vale por menos tempo.
-          const { opcoes, ate } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, falta.length || noTmdb(t.onde) ? falta : ["onde"], sinal);
+          // Do título que o TMDB não acha no Brasil, só a API diz onde ele está.
+          const { opcoes, ate } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, falta.length || noTmdb(t.onde) ? falta : ["onde"], sinal, { estreia: t.estreia > depoisDe(hoje(), -NA_ESTREIA) });
           for (const { servico, link } of opcoes) guardar(t, NOS_LINKS[servico], link);
           const [deGraca, naAssinatura] = await Promise.all(["free", "subscription"].map((tipo) => lugaresDosLinks(opcoes, tipo, achado.links)));
           Object.assign(achado, { deGraca, naAssinatura, deGracaAte: ate });
@@ -605,7 +613,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
      * link, video, deGraca}], a página dele em cada streaming e, quando há, o endereço que já o abre tocando (`video`).
      */
     async enderecosDosEpisodios(t, { sinal } = {}) {
-      const { seasons = [] } = await porEpisodios(t.tmdb, sinal);
+      const { seasons = [] } = await porEpisodios(t.tmdb, sinal, { em: ondeVer(t).map(({ s }) => s).sort(), acabou: t.terminou });
       const temporadas = temporadasDosLinks(seasons, t.porTemporada || []);
       return ({ temporada, episodio }) => (temporadas.get(temporada)?.[episodio - 1]?.streamingOptions?.br || [])
         .filter(({ service, type, link }) => NOS_LINKS[service?.id] && ["subscription", "free"].includes(type) && /^https:/.test(link))

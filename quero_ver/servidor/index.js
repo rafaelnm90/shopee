@@ -44,11 +44,20 @@ const ITENS_POR_VEZ = 100;
 const UM_ANO = 60 * 60 * 24 * 365;
 
 const UMA_HORA = 60 * 60 * 1000;
-/** As páginas de um título valem por um mês; sem a do streaming em que o app o procura, só por uns dias. */
-const VALIDADE_DOS_LINKS = 30 * 24 * UMA_HORA;
-const VALIDADE_SEM_A_PROCURADA = 4 * 24 * UMA_HORA;
-/** As dos episódios de uma série, que ficam só no celular, em segundos. */
+const UM_DIA = 24 * UMA_HORA;
+/**
+ * Por quanto tempo vale o que a API dos links disse de um título. Ela dá mil perguntas por mês, e o TMDB, que não as gasta, diz todo dia em
+ * que streamings ele está: a página já achada e o "em lugar nenhum" valem por um mês. Volta antes a pergunta que só ela responde: a página
+ * que falta, que no título que acabou de estrear pode chegar a qualquer dia, e se continua lá o que o TMDB não acha.
+ */
+const VALIDADE_DOS_LINKS = 30 * UM_DIA;
+const VALIDADE_DO_QUE_MUDA = 7 * UM_DIA;
+const VALIDADE_NA_ESTREIA = 4 * UM_DIA;
+/** Até quantos títulos guardados sobram perguntas do mês para os novos e para os episódios. Com mais, as validades crescem com eles. */
+const CABEM_NO_MES = 500;
+/** As dos episódios de uma série, que ficam só no celular, em segundos: a que ainda ganha episódio e a que já acabou. */
 const VALIDADE_DOS_EPISODIOS = 7 * 24 * 60 * 60;
+const VALIDADE_DOS_DA_QUE_ACABOU = 30 * 24 * 60 * 60;
 /** Os jeitos de ver que a API dos links conhece, do melhor ao pior: a mesma página pode vir em mais de um. */
 const JEITOS_DE_VER = ["free", "subscription", "addon", "rent", "buy"];
 /** Com as perguntas do mês acabadas ou a chave recusada, o servidor espera isto para perguntar de novo. */
@@ -321,37 +330,41 @@ async function paginasDoTitulo(ambiente, chave, titulo) {
 
 /**
  * Os endereços de cada episódio de uma série ("tv/2190") nos streamings, como a API os manda: {seasons: [...]}. Numa série longa
- * é mais de 1 MB, e o Worker, que no plano grátis tem 10 ms de processador, só passa adiante: quem lê e guarda é o celular.
+ * é mais de 1 MB, e o Worker, que no plano grátis tem 10 ms de processador, só passa adiante: quem lê e guarda é o celular, por mais
+ * tempo os da série que `acabou`.
  */
-async function linksDosEpisodios(titulo, ambiente) {
+async function linksDosEpisodios(titulo, acabou, ambiente) {
   const resposta = await comAChaveDosLinks(ambiente, (chave) => perguntarAosLinks(ambiente, chave, titulo, "episode"));
-  const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": `private, max-age=${VALIDADE_DOS_EPISODIOS}` });
+  const validade = acabou ? VALIDADE_DOS_DA_QUE_ACABOU : VALIDADE_DOS_EPISODIOS;
+  const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": `private, max-age=${validade}` });
   // Sem dizer que vai comprimida, o Worker a abriria.
   const comprimida = resposta?.headers.get("content-encoding");
   if (comprimida) headers.set("content-encoding", comprimida);
   return new Response(resposta ? resposta.body : "{}", { headers });
 }
 
-/** Até quando vale a resposta que veio `em`: um mês ou, sem a página que o app procura, uns dias; e só até um lugar grátis dela sair. */
-function valeAte(opcoes, em, { falta, video }) {
+/** Até quando vale a resposta que veio `em`, com a `folga` de quando há títulos demais, e só até um lugar grátis dela sair. */
+function valeAte(opcoes, em, { falta, video, estreia }, folga = 1) {
   // A guardada sem o jeito de ver não diz o que é grátis, e a sem o `video` só faz falta a quem vai abrir na TV.
   if (opcoes.some((o) => o.tipo === undefined || (video && o.video === undefined))) return 0;
-  const temTodas = opcoes.length && falta.every((servico) => opcoes.some((o) => o.servico === servico));
-  return Math.min(em + (temTodas ? VALIDADE_DOS_LINKS : VALIDADE_SEM_A_PROCURADA), ...opcoes.filter((o) => o.tipo === "free" && o.ate > em).map((o) => o.ate));
+  const soElaSabe = falta.includes("onde");
+  const semPagina = !soElaSabe && falta.some((servico) => !opcoes.some((o) => o.servico === servico));
+  const podeSair = soElaSabe && opcoes.some(({ tipo }) => ["free", "subscription"].includes(tipo));
+  const validade = semPagina && estreia ? VALIDADE_NA_ESTREIA : semPagina || podeSair ? VALIDADE_DO_QUE_MUDA : VALIDADE_DOS_LINKS;
+  return Math.min(em + validade * folga, ...opcoes.filter((o) => o.tipo === "free" && o.ate > em).map((o) => o.ate));
 }
 
 /**
- * Cada título é perguntado uma vez e fica guardado. `falta` são os streamings de que o app procura a página: quando uma delas
- * não está na resposta guardada, ele pode ter chegado lá depois. Também pode ser "onde", do título que o TMDB não acha no
- * Brasil: aí ninguém mais diz quando ele chega ou sai. O `video` é o app querer o endereço que já abre tocando. Sem resposta nova, vale
- * a de antes, mesmo vencida. Vai junto o `ate`, quando o app pode perguntar de novo.
+ * Cada título é perguntado uma vez e fica guardado. `falta` são os streamings de que o app procura a página, ou "onde", no título que o
+ * TMDB não acha no Brasil. O `video` é o app querer o endereço que já abre tocando, e o `estreia`, o título ter acabado de estrear. Sem
+ * resposta nova, vale a de antes, mesmo vencida. Vai junto o `ate`, quando o app pode perguntar de novo.
  */
 async function links(titulo, quer, ambiente) {
   const banco = ambiente.BANCO;
   const agora = Date.now();
-  const linha = await banco.prepare("SELECT opcoes, em FROM links WHERE titulo = ?1").bind(titulo).first();
+  const linha = await banco.prepare("SELECT opcoes, em, (SELECT COUNT(*) FROM links) AS quantos FROM links WHERE titulo = ?1").bind(titulo).first();
   const deAntes = linha && { opcoes: JSON.parse(linha.opcoes) };
-  if (deAntes) deAntes.ate = valeAte(deAntes.opcoes, linha.em, quer);
+  if (deAntes) deAntes.ate = valeAte(deAntes.opcoes, linha.em, quer, Math.max(1, linha.quantos / CABEM_NO_MES));
   if (deAntes?.ate > agora) return responder(deAntes);
   try {
     const opcoes = (await comAChaveDosLinks(ambiente, (chave) => paginasDoTitulo(ambiente, chave, titulo))) || [];
@@ -515,9 +528,10 @@ async function atender(pedido, ambiente, aplicativo) {
   const semSinopse = ["GET", "POST"].includes(pedido.method) && url.pathname.match(/^\/api\/sinopses\/((?:movie|tv)\/\d{1,9})$/)?.[1];
   if (semSinopse) return sinopse(pedido, semSinopse, ambiente);
   const titulo = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/((?:movie|tv)\/\d{1,9})$/)?.[1];
-  if (titulo) return links(titulo, { falta: (url.searchParams.get("falta") || "").split(",").filter(Boolean), video: url.searchParams.has("video") }, ambiente);
+  const pede = (qual) => url.searchParams.has(qual);
+  if (titulo) return links(titulo, { falta: (url.searchParams.get("falta") || "").split(",").filter(Boolean), video: pede("video"), estreia: pede("estreia") }, ambiente);
   const serie = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/(tv\/\d{1,9})\/episodios$/)?.[1];
-  if (serie) return linksDosEpisodios(serie, ambiente);
+  if (serie) return linksDosEpisodios(serie, pede("acabou"), ambiente);
   throw new Recusa(404, "sumiu");
 }
 

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ErroDaFonte } from "../publico/js/base.js";
+import { ErroDaFonte, hoje } from "../publico/js/base.js";
 import { fichasProntas, fonteClaude, juntarOnde, tituloDoClaude } from "../publico/js/claude.js";
 import { GENEROS, generosDe, generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "../publico/js/generos.js";
 import { conferidas, paginaConferida } from "../publico/js/paginas.js";
@@ -305,25 +305,28 @@ test("os links diretos: só o que o Wikidata não tem é perguntado, uma pergunt
     "tv/70523": [["netflix", "https://www.netflix.com/title/80100172"]],
   };
   const pedidos = [];
+  const naEstreia = [];
   const doWikidata = [];
   const { fonte } = doTmdb({
     noWikidata: async (consulta) => (doWikidata.push(consulta), responderWikidata(consulta)),
-    porLinks: async (titulo, falta) => {
+    porLinks: async (titulo, falta, _, { estreia }) => {
       pedidos.push([titulo, ...falta].join(" "));
+      if (estreia) naEstreia.push(titulo);
       if (!respostas[titulo]) throw new ErroDaFonte("cota");
       return { opcoes: respostas[titulo].map(([servico, link]) => ({ servico, link })) };
     },
   });
   const filme = (tmdb, ...em) => ({ id: `filme-${tmdb}`, tipo: "filme", tmdb, em });
+  const [novo, antigo] = [20, 40].map((dias) => hoje(new Date(Date.now() - dias * 24 * 60 * 60 * 1000)));
   const titulos = [
-    filme(2565, { ...hbo, canal: "Prime Video" }, apple, hbo),
-    { id: "serie-70523", tipo: "serie", tmdb: 70523, em: [netflix] },
+    { ...filme(2565, { ...hbo, canal: "Prime Video" }, apple, hbo), estreia: antigo },
+    { id: "serie-70523", tipo: "serie", tmdb: 70523, em: [netflix], estreia: novo },
     { ...filme(27205, hbo), wikidata: "Q27205" },
     filme(1, looke), { id: "manual-fita", tipo: "filme", em: [hbo] }, filme(7, hbo),
   ];
   const achadas = await fonte.paginas(titulos, { links: true });
   assert.deepEqual(pedidos, ["movie/2565 prime hbo apple", "tv/70523 netflix", "movie/7 hbo"], "e o servidor sabe de que streamings falta a página");
-  assert.equal(doWikidata.length, 1);
+  assert.deepEqual([naEstreia, doWikidata.length], [["tv/70523"], 1]);
   assert.deepEqual(achadas.get("filme-2565").links, {
     hbomax: "https://play.hbomax.com/movie/ad25738a-89e2-42a4-ad92-fab3bcc27dd7",
     prime: "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0001",
@@ -894,8 +897,8 @@ test("o endereço de cada episódio sai do lugar dele na temporada, e só dos st
   const naNetflix = (n) => (i) => [lugar("netflix", "subscription", "https://www.netflix.com/title/1", `https://www.netflix.com/watch/${n}0${i}`)];
   const perguntadas = [];
   const enderecos = async (porTemporada, ...seasons) => {
-    const { fonte } = doTmdb({ porEpisodios: async (n) => (perguntadas.push(n), seasons.length ? { seasons } : {}) });
-    const abre = await fonte.enderecosDosEpisodios({ tmdb: 1396, porTemporada });
+    const { fonte } = doTmdb({ porEpisodios: async (n, _, { em, acabou }) => (perguntadas.push([n, em.join(), acabou]), seasons.length ? { seasons } : {}) });
+    const abre = await fonte.enderecosDosEpisodios({ tmdb: 1396, porTemporada, terminou: true, onde: { assinatura: [{ s: "netflix" }] }, deGraca: [{ s: "mercadoplay" }] });
     return (temporada, episodio) => abre({ temporada, episodio });
   };
   const video = (lugares) => lugares.map((l) => l.video).join();
@@ -903,7 +906,7 @@ test("o endereço de cada episódio sai do lugar dele na temporada, e só dos st
   const foraDeOrdem = await enderecos([[1, 2], [2, 3]], temporada("Specials", 4, naNetflix(0)), temporada("Season 2", 3, naNetflix(2)), temporada("Season 1", 2, naNetflix(1)));
   assert.deepEqual(foraDeOrdem(1, 2), [{ s: "netflix", link: "https://www.netflix.com/title/1", video: "https://www.netflix.com/watch/102", deGraca: false }]);
   assert.deepEqual([video(foraDeOrdem(2, 3)), foraDeOrdem(2, 4), foraDeOrdem(3, 1)], ["https://www.netflix.com/watch/203", [], []]);
-  assert.deepEqual(perguntadas, [1396]);
+  assert.deepEqual(perguntadas, [[1396, "mercadoplay,netflix", true]], "o navegador guarda a resposta enquanto ela não muda de streaming");
 
   // Sem o número no nome, vale o lugar dela, que nem sempre começa na primeira.
   const comNomes = await enderecos([[2, 2], [3, 2]], temporada("Livro Dois: Terra", 2, naNetflix(2)), temporada("Livro Três: Fogo", 2, naNetflix(3)));
