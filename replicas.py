@@ -1,50 +1,126 @@
 """
-A réplica: o produto que mostra o logo de uma marca conhecida num anúncio que não diz a marca.
+A réplica: o produto que mostra o logo de uma marca famosa num anúncio que não diz a marca.
 
-Quem vende cópia tira a marca do nome do anúncio, para a busca da Shopee não achar, e deixa o logo no produto. A Shopee pune o vídeo do
-produto falsificado (Contrafeito), e quem compra pelo vídeo do Rafael recebe a cópia: em 10/12/2026, uma compradora escreveu isso num vídeo
-dele. Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
+Quem vende cópia tira o nome da marca do anúncio, para a Shopee não achar, e deixa o logo no produto. A Shopee pune o vídeo do produto
+falsificado (Contrafeito), e quem compra pelo vídeo recebe a cópia. Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
 
-A sonda (python3 replicas.py sonda TEXTO_CIFRADO, pelo video_ia.yml com replicas-sonda) procura, pela API de afiliado, quem vende um produto
-e os anúncios da mesma busca, com o tipo de cada loja, e guarda a lista num caso cifrado; o log diz só contagens.
+Quem usa:
+- as conferências em que a IA já olha o vídeo e a foto do anúncio (postador_shopee_video.ia_confere_produto, nos rascunhos do robô, no
+  modo assistente e no grupo dos amigos, e videos_dos_campeoes, na busca de vídeos): ela diz também a marca que vê no produto (NO_PEDIDO),
+  e o servidor procura a marca no nome do anúncio (suspeita), sem nenhuma chamada a mais;
+- quem escolhe produto (robo_shopee_video.ditos_falsos): os que estão fora de vez (fora);
+- o Claude, pelo video_ia.yml: a sonda (quem vende um produto e os anúncios de uma busca, com o tipo de cada loja, num caso cifrado) e o
+  tirar e o devolver de um produto, com o pedido cifrado. O log diz só contagens.
+
+  python3 replicas.py sonda|tirar|devolver TEXTO_CIFRADO
 """
 import asyncio
 import json
+import logging
 import os
+import re
 import sys
+import unicodedata
+from datetime import datetime
 
 import api_shopee
-import registro_privado
+import db
+import registro_processos
+from fuso import fuso_horario
 
-# O tipo da loja na API de afiliado: a oficial da marca (Shopee Mall) e as indicadas pela Shopee.
-OFICIAL, INDICADA, INDICADA_MAIS = 1, 2, 4
-CAMPOS = f"{api_shopee.CAMPOS_DA_OFERTA} {api_shopee.CAMPOS_DA_LOJA} shopType"
+logger = logging.getLogger(__name__)
+
+# O tipo da loja na API de afiliado: a oficial da marca (a Shopee Mall). A indicada (2 e 4) não prova que é o original.
+LOJA_OFICIAL = 1
+# O que a IA diz a mais, na conferência que ela já faz.
+NO_PEDIDO = ("Diga também a marca que aparece no produto: a marca famosa (de calçado, roupa, relógio, óculos, bolsa, perfume ou "
+             "eletrônico), o time ou o personagem de desenho cujo nome ou logotipo está no próprio produto, no vídeo ou na foto do "
+             "anúncio. Não conta a marca que quase ninguém conhece, a da loja, nem a de outra coisa que só aparece no vídeo.")
+NO_JSON = '"marca": "o nome dela, ou vazio sem nenhuma"'
+PROCESSO = "conferência da IA: a marca que o anúncio não diz"
+PARECE_REPLICA, EM_LOJA_OFICIAL = "parece réplica", "da loja oficial"
+# As palavras comuns que fazem parte do nome de uma marca: sozinhas no nome do anúncio, não dizem a marca.
+PALAVRAS_COMUNS = {"air", "all", "star", "new", "sport", "original", "oficial", "the", "of", "clube", "club", "time", "personagem", "marca",
+                   "logo", "logotipo", "desenho", "turma", "one", "max", "pro", "plus"}
+# Os produtos fora de vez dos vídeos ({itemId: quando}): os que um comprador disse que são falsificados e os que o Claude tira.
+CHAVE = "shopee_video_ditos_falsos"
+
+
+def _palavras(texto):
+    """As palavras do texto sem acento, maiúscula nem o s do plural."""
+    simples = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode().casefold()
+    return [palavra.rstrip("s") or palavra for palavra in re.findall(r"[a-z0-9]+", simples)]
+
+
+def diz_a_marca(marca, nome):
+    """
+    O nome do anúncio diz a marca? Basta uma palavra própria dela ("Tommy", de Tommy Hilfiger), escrita junto ou separada; a que só
+    tem palavras comuns ("All Star") precisa de todas. A IA às vezes dá mais de uma, ou a linha com a marca: vale qualquer uma.
+    """
+    do_nome = _palavras(nome)
+    for parte in re.split(r"[,;/()|]|\s+(?:e|ou)\s+", str(marca or "")):
+        palavras = _palavras(parte)
+        proprias = [palavra for palavra in palavras if palavra not in PALAVRAS_COMUNS and len(palavra) > 1]
+        if any(palavra in do_nome or (len(palavra) > 3 and any(outra.startswith(palavra) for outra in do_nome)) for palavra in proprias):
+            return True
+        # "Ray-Ban" e "RayBan", "AirPods" e "Air Pods"; a palavra curta não, que "Puma" está dentro de "de espuma".
+        if len("".join(palavras)) > (3 if len(palavras) > 1 else 5) and "".join(palavras) in "".join(do_nome):
+            return True
+    return False
 
 
 def loja_oficial(oferta):
     """O anúncio é da loja oficial da marca?"""
     tipos = (oferta or {}).get("shopType")
-    return OFICIAL in (tipos if isinstance(tipos, list) else [tipos])
+    return LOJA_OFICIAL in (tipos if isinstance(tipos, list) else [tipos])
 
 
-async def _da_busca(busca, pagina=1):
-    """Os anúncios da busca, dos mais vendidos para os menos; None quando a API não responde."""
-    dados = await api_shopee._consultar(f"query {{ productOfferV2(keyword: {json.dumps(busca, ensure_ascii=False)}, sortType: 2, page: {pagina}, "
-                                        f"limit: {api_shopee.OFERTAS_POR_PAGINA}) {{ nodes {{ {CAMPOS} }} }} }}")
-    return None if dados is None else (dados.get("productOfferV2") or {}).get("nodes") or []
+async def suspeita(dados, nome, item, quem):
+    """
+    O produto parece réplica? dados é a resposta da IA à conferência, com a "marca" que ela viu no produto (NO_PEDIDO), nome o do anúncio,
+    item o número dele e quem, no registro, a conferência que perguntou. A marca que o nome não diz só passa na loja oficial dela; sem a
+    resposta da API, não passa.
+    """
+    marca = " ".join(str((dados or {}).get("marca") or "").split())
+    if not marca or not nome or diz_a_marca(marca, nome):
+        return False
+    oficial = loja_oficial(await api_shopee.quem_vende(item))
+    registro_processos.registrar("shopee_video", PROCESSO, EM_LOJA_OFICIAL if oficial else PARECE_REPLICA, quem, ok=None)
+    return not oficial
 
+
+def fora():
+    """{itemId: quando} dos produtos fora de vez dos vídeos."""
+    return {str(item): quando for item, quando in (db.ler_config(CHAVE, {}) or {}).items()}
+
+
+def tirar(itens, agora=None):
+    """Põe os produtos (itemId) fora de vez dos vídeos. Devolve quantos."""
+    itens = list(dict.fromkeys(str(item) for item in itens if item))
+    quando = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
+    if itens:
+        db.atualizar_config(CHAVE, lambda dados: dados.update(dict.fromkeys(itens, quando)))
+    return len(itens)
+
+
+def devolver(itens):
+    """Os produtos (itemId) voltam a poder ir nos vídeos. Devolve quantos estavam fora."""
+    itens = {str(item) for item in itens}
+    return db.atualizar_config(CHAVE, lambda dados: sum(dados.pop(item, None) is not None for item in itens)) or 0
+
+
+# --- O que o Claude pede pelo video_ia.yml ---
 
 async def _sondar(pedido):
     """Os anúncios pedidos ("itens") e os de cada busca ("buscas"), com o que a API diz de cada um, também o tipo da loja."""
-    itens = [(await api_shopee._consultar_um_produto(None, item, CAMPOS))[1] for item in pedido.get("itens") or []]
-    return {"itens": itens, "buscas": {busca: await _da_busca(busca) for busca in pedido.get("buscas") or []}}
+    return {"itens": [await api_shopee.quem_vende(item) for item in pedido.get("itens") or []],
+            "buscas": {busca: await api_shopee.quem_vende_na_busca(busca) for busca in pedido.get("buscas") or []}}
 
 
-def sonda(cifrado):
+def sonda(pedido):
     import casos_robo
-    pedido = json.loads(registro_privado.abrir(cifrado, registro_privado.chave().decode("ascii")))
     achado = asyncio.run(_sondar(pedido))
-    buscas = [oferta for ofertas in achado["buscas"].values() for oferta in ofertas or []]
+    buscas = [oferta for ofertas in achado["buscas"].values() for oferta in ofertas]
     print(f"Anúncios: {sum(map(bool, achado['itens']))} de {len(achado['itens'])}; nas buscas: {len(buscas)}, de loja oficial: "
           f"{sum(map(loja_oficial, buscas))}")
     pasta = casos_robo.guardar(None, "replicas", "sonda", "quem vende o produto, para o Claude ver")
@@ -54,8 +130,18 @@ def sonda(cifrado):
     return 0
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "sonda":
+def main(argumentos):
+    if len(argumentos) != 2 or argumentos[0] not in ("sonda", "tirar", "devolver"):
         print(__doc__)
-        sys.exit(2)
-    sys.exit(sonda(sys.argv[2]))
+        return 2
+    import registro_privado
+    pedido = json.loads(registro_privado.abrir(argumentos[1], registro_privado.chave().decode("ascii")))
+    if argumentos[0] == "sonda":
+        return sonda(pedido)
+    quantos = (tirar if argumentos[0] == "tirar" else devolver)(pedido.get("itens") or [])
+    print(f"Produtos {'fora dos vídeos' if argumentos[0] == 'tirar' else 'de volta'}: {quantos}; fora ao todo: {len(fora())}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

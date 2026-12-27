@@ -549,6 +549,7 @@ SEM_META = {
     ("shopee_video", "grupo dos amigos: "),
     ("shopee_video", "canal afiliados: "),
     ("shopee_video", "conferência da IA (produto × vídeo)"), ("shopee_video", "conferência da IA: o que mudou"),
+    ("shopee_video", "conferência da IA: a marca que o anúncio não diz"),
     ("shopee_video", "conferência da IA: o que o Claude disse ser o mesmo"),
     ("shopee_video", "vídeo da fonte: "),
     ("shopee_video", "aviso de punição para recorrer"), ("shopee_video", "punição: "),

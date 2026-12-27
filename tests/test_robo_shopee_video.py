@@ -2745,6 +2745,27 @@ def test_sem_o_produto_do_video_achado_o_video_fica_de_lado_com_o_aviso(monkeypa
     assert not procurou
 
 
+def test_o_produto_que_parece_replica_nao_vira_rascunho_nem_e_procurado_em_outra_loja(monkeypatch, avisos):
+    """26/12/2026: o produto com o logo de uma marca que o anúncio não diz fica de lado, com o porquê no privado."""
+    _ate_os_textos_da_ia(monkeypatch, alcool=False)
+    procurou = []
+    monkeypatch.setattr(robo, "achar_o_produto_do_video", lambda video: procurou.append(video) or None)
+    monkeypatch.setattr(robo.ps, "ia_confere_produto", lambda video, vistos, avisar=True: (False, robo.ps.MOTIVO_DE_REPLICA))
+    with pytest.raises(robo.Parada) as parada:
+        robo._preparar(None, robo.criar("video:1"), {"id": "video:1", "arquivo": "v.mp4", "link": LINK}, "viral")
+    assert parada.value.motivo == robo.ps.MOTIVO_DE_REPLICA and parada.value.do_video and not procurou
+    assert "costuma ser réplica" in avisos[-1]
+
+
+def test_as_vendas_de_um_dito_falso_nao_o_deixam_entre_os_que_mais_venderam():
+    _vendas_pelos_videos({"555": 9, "777": 2}, "2026-11-24")
+    agora = momento("2026-11-25 09:00")
+    assert robo._vendidos_por_item(agora) == {"555": 9, "777": 2}
+    robo.replicas.tirar(["555"])
+    assert robo._vendidos_por_item(agora) == {"777": 2}
+    assert [p["campeao"] for p in robo.marcar_os_campeoes([{"item": "555"}, {"item": "777"}], agora)] == [False, True]
+
+
 async def _busca_negada(termo, limite=10, sort_type=2, negada_levanta=False):
     """A busca da API de afiliado negada pelo erro de sistema da Shopee em todas as tentativas."""
     if negada_levanta:

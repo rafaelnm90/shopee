@@ -386,7 +386,8 @@ def comentario_da_notificacao(texto):
 # venderia o mesmo problema: o Rafael é avisado, e o produto não volta (robo_shopee_video). Não contam a pergunta de quem ainda não comprou
 # ("é original ou réplica?"), quem diz que não é falso e o falso que é o nome da coisa (cílios falsos, flor falsa).
 # Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
-DIZ_QUE_E_FALSO = re.compile(r"falsific|\br[ée]plica|\bpirat(?:as?|aria)\b|\bfake\b|\bn[ãa]o\s+(?:é|e|era|s[ãa]o|veio)\s+(?:[oa]\s+)?(?:origina|verdadeir)|"
+DIZ_QUE_E_FALSO = re.compile(r"falsific|\br[ée]plica|\bpirat(?:as?|aria)\b|\bfake\b|"
+                             r"\bn[ãa]o\s+(?:é|e|era|s[ãa]o|veio)\s+(?:[oa]\s+)?(?:origina|verdadeir)|"
                              r"\b(?:é|e|era|s[ãa]o|veio|vieram|chegou|chegaram|produto|totalmente|tudo)\s+fals[oa]s?\b", re.I)
 NEGA_QUE_E_FALSO = re.compile(r"\bn[ãa]o\s+(?:é|e|era|s[ãa]o|parece)\s+(?:uma?\s+)?(?:fals|r[ée]plica|pirat|fake)", re.I)
 JA_COMPROU = re.compile(r"\b(?:cheg(?:ou|aram)|veio|vieram|receb[ie]|comprei|paguei|minha compra|meu pedido)\b", re.I)

@@ -2576,10 +2576,10 @@ async def _o_produto_confere(video):
         confere, motivo = False, ""
     if confere:
         return True
-    outro = motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO)
-    registro_processos.registrar("shopee_video", PROCESSO_DA_CONFERENCIA,
+    replica, outro = motivo.startswith(ps.MOTIVO_DE_REPLICA), motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_CONFERENCIA, "parece réplica" if replica else
                                  "outro produto no vídeo" if outro else "sem resposta da IA", "modo assistente", ok=None)
-    return False if outro else None
+    return False if outro or replica else None
 
 
 async def _titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom):

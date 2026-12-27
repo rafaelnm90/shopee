@@ -117,6 +117,7 @@ import pedidos_do_canal
 import postador_shopee_video as ps
 import precos_vistos
 import registro_processos
+import replicas
 import separacao_shopee_video as separacao
 import tendencia_shopee_video as tendencia
 import vendas
@@ -198,10 +199,10 @@ PROCESSO_DO_JA_POSTADO = "produto do vídeo: já postado, onde estava"
 ONDE_JA_FOI = {"rascunho": "rascunho do robô esperando a aprovação", "aprovado": "aprovado no robô",
                "postado": "postado pelo robô"}
 POSTEI_NO_ASSISTENTE, EM_NENHUM = "marcado com Postei ✅ no assistente", "em nenhum"
-# O produto que um comprador disse no vídeo que é falsificado (interacoes.diz_que_e_falso) e o do vídeo punido como Contrafeito, sem o
-# recurso aceito: nenhum volta, nem o campeão. {itemId: quando} dos comentários. Decisão do Claude (26/12/2026, P449 1): DECISOES.md,
-# Shopee Vídeo.
-CHAVE_DOS_DITOS_FALSOS, DITO_FALSO, CONTRAFEITO = "shopee_video_ditos_falsos", "dito falsificado", "contrafeito"
+# O produto fora de vez dos vídeos (replicas.fora: o que um comprador disse que é falsificado, interacoes.diz_que_e_falso, e o que parece
+# réplica) e o do vídeo punido como Contrafeito, sem o recurso aceito: nenhum volta, nem o campeão. Decisão do Claude (26/12/2026,
+# P449 1): DECISOES.md, Shopee Vídeo.
+DITO_FALSO, CONTRAFEITO = "dito falsificado", "contrafeito"
 # Produtos do Ver Produtos que o robô confere num vídeo (cada um custa 2 conferências da IA).
 MAXIMO_PRODUTOS_DO_VIDEO = 6
 # O mesmo produto de outra loja (P33): as buscas da API pelo nome trazem até estes cada,
@@ -1316,11 +1317,11 @@ def onde_os_produtos_foram(agora=None):
 
 def ditos_falsos():
     """
-    Os números (itemId) dos produtos que não voltam mais: os que um comprador disse no vídeo que são falsificados e os dos vídeos punidos
-    como Contrafeito, menos os de recurso aceito. Sem conseguir ler, nenhum: nada aqui segura o robô.
+    Os números (itemId) dos produtos que não voltam mais: os fora de vez (replicas.fora) e os dos vídeos punidos como Contrafeito, menos
+    os de recurso aceito. Sem conseguir ler, nenhum: nada aqui segura o robô.
     """
     try:
-        itens = set(db.ler_config(CHAVE_DOS_DITOS_FALSOS, {}) or {})
+        itens = set(replicas.fora())
         for p in apelacoes.todas():
             if CONTRAFEITO in (p["tipo"] or "").casefold() and p["situacao"] not in (apelacoes.ACEITA, apelacoes.RETIRADA):
                 rascunho = pegar(p["rascunho"]) if p["rascunho"] else None
@@ -1404,7 +1405,7 @@ def campeoes_de_volta(agora=None, presos=None):
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] As vendas do produto campeão não foram lidas: {type(e).__name__}")
         return set()
-    campeoes = {item for item in presos if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO} - ditos_falsos()
+    campeoes = {item for item in presos if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO}
     if not campeoes:
         return set()
     hoje = agora_br(agora).strftime("%Y-%m-%d")
@@ -7484,12 +7485,7 @@ def foto_do_anuncio(endereco):
 
 def item_do_link(link):
     """O número do item (itemId) do produto do link; "" quando o link não leva a um produto."""
-    try:
-        destino = asyncio.run(link_para_converter(link))
-    except Exception:
-        return ""
-    achado = re.search(r"/product/\d+/(\d+)", api_shopee.produto_do_link(destino) or "")
-    return achado.group(1) if achado else ""
+    return ps.item_do_link(link)
 
 
 def oferta_do_cartao(cartao, perdas=None):
@@ -9038,6 +9034,9 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
                 if not achado:
                     avisar(f"{ps.AVISO_IA}\n\nProduto do link: {nome}\nO que a IA viu: {vistos[-1] if vistos else ''}\n"
                            "Procurei o produto do vídeo na Shopee, e a IA não confirmou nenhum.")
+            if motivo == ps.MOTIVO_DE_REPLICA:
+                avisar(f"🤖 Robô da Shopee Vídeo: pulei o vídeo.\n\nProduto: {nome}\nEle mostra o logo de uma marca que o anúncio não "
+                       "diz, o que costuma ser réplica, e a Shopee pune vídeo de produto falsificado. Vou ao próximo da fila.")
             if not ok and not achado:
                 # O produto e o que a IA viu ficam no rascunho pulado: o caso do checkup do
                 # Claude (casos_robo) os lê dele.
@@ -13629,10 +13628,12 @@ def _encher_o_lugar_vazio(d, agora, curtidos):
 def _vendidos_por_item(agora=None):
     """
     {itemId: unidades} que os vídeos do Rafael venderam pela Shopee Vídeo nos últimos DIAS_DAS_VENDAS_DOS_FIXADOS dias,
-    contando hoje, pelo relatório de afiliado que o bot_mestre guarda de hora em hora (P317 1).
+    contando hoje, pelo relatório de afiliado que o bot_mestre guarda de hora em hora (P317 1). As vendas de um dos
+    ditos_falsos não contam: elas não o trazem de volta nem o deixam entre os fixados.
     """
-    desde = (agora_br(agora) - timedelta(days=DIAS_DAS_VENDAS_DOS_FIXADOS - 1)).strftime("%Y-%m-%d")
-    return vendas.vendidos_pelos_videos(db.ler_config("banco_pedidos", {}) or {}, desde)
+    desde, falsos = (agora_br(agora) - timedelta(days=DIAS_DAS_VENDAS_DOS_FIXADOS - 1)).strftime("%Y-%m-%d"), ditos_falsos()
+    vendidos = vendas.vendidos_pelos_videos(db.ler_config("banco_pedidos", {}) or {}, desde)
+    return {item: unidades for item, unidades in vendidos.items() if str(item) not in falsos}
 
 
 def _itens_que_o_post_vende(rascunho):
@@ -15127,9 +15128,7 @@ def _anotar_o_dito_falso(legenda, agora=None):
     try:
         post, mandado = _o_video_da_legenda(legenda)
         itens = [str(item) for item in (_itens_do_post(post) if post else [mandado.get("item")]) if item]
-        if itens:
-            db.atualizar_config(CHAVE_DOS_DITOS_FALSOS, lambda dados: dados.update(dict.fromkeys(itens, _momento(agora_br(agora)))))
-        return bool(itens)
+        return bool(replicas.tirar(itens, agora_br(agora)))
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] O produto dito falso não foi anotado: {type(e).__name__}")
         return False

@@ -334,6 +334,10 @@ def test_uma_vez_por_dia_o_achadinho_e_o_que_ja_vendeu_pelos_videos(bm, monkeypa
     assert rodar(bm.achadinho_do_que_vendeu()) is None and len(pedidos) == 4
     from datetime import datetime, timedelta
     assert rodar(bm.achadinho_do_que_vendeu(datetime.now(bm.fuso_horario) + timedelta(days=1)))["itemId"] == 5
+    # O que está fora de vez por parecer réplica não vira achadinho.
+    import replicas
+    replicas.tirar(["5"])
+    assert rodar(bm.achadinho_do_que_vendeu(datetime.now(bm.fuso_horario) + timedelta(days=2))) is None
 
 
 def test_uma_vez_por_dia_o_achadinho_e_de_uma_loja_das_ofertas_exclusivas(bm, monkeypatch):

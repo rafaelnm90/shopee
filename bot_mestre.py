@@ -8155,8 +8155,9 @@ async def achadinho_do_que_vendeu(agora=None):
     if not _uma_vez_por_dia("vendeu_em", agora):
         return None
     desde = (agora - timedelta(days=DIAS_DO_QUE_VENDEU)).strftime("%Y-%m-%d")
-    vendidos = vendas.vendidos_pelos_videos(ler_banco_pedidos(), desde)
-    oferta, resultado = await _primeira_oferta_boa(sorted(vendidos, key=lambda item: (-vendidos[item], item)))
+    vendidos, falsos = vendas.vendidos_pelos_videos(ler_banco_pedidos(), desde), robo_shopee_video.ditos_falsos()
+    oferta, resultado = await _primeira_oferta_boa(sorted((item for item in vendidos if str(item) not in falsos),
+                                                          key=lambda item: (-vendidos[item], item)))
     registro_processos.registrar("bot_mestre", PROCESSO_DO_QUE_VENDEU, resultado, ok=True if oferta else None)
     return oferta
 

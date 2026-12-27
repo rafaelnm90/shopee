@@ -140,8 +140,9 @@ import db
 import legendas
 import registro_processos
 import links_shopee
+import replicas
 import videos
-from api_shopee import eh_video, link_para_converter, tipo_de_link
+from api_shopee import eh_video, link_para_converter, produto_do_link, tipo_de_link
 from fuso import fuso_horario
 
 PACOTE = av.PACOTE_SHOPEE
@@ -174,6 +175,9 @@ AVISO_COMENTARIO = ("💬 Robô da Shopee Vídeo: o comentário deste vídeo vem
 AVISO_IA = "🤖 Robô da Shopee Vídeo: a IA viu que o produto do link não é o produto do vídeo. Este vídeo fica de lado."
 # O começo do motivo da conferência que viu outro produto: o robô procura o do vídeo (P158 2).
 MOTIVO_OUTRO_PRODUTO = "a IA viu outro produto no vídeo"
+# O produto com o logo de uma marca que o anúncio não diz (replicas.suspeita): como o de outro produto, o vídeo fica de lado, e outro
+# anúncio não resolve, porque o que o vídeo mostra é a cópia.
+MOTIVO_DE_REPLICA = "o produto tem o logo de uma marca que o anúncio não diz"
 # O produto do link que não é o do vídeo: a IA diz qual é o do vídeo em palavras de busca, e o
 # robô o procura na Shopee. Só a busca: o achado passa pela mesma conferência dupla com a foto do
 # anúncio (ia_confere_produto). Escolha do Rafael (06/11, P158 2): DECISOES.md, Shopee Vídeo.
@@ -242,10 +246,11 @@ corpo com outra peça que muda o que ele faz (o disco de uma serra, a lâmina, o
 essas peças), só um acessório dele, ou um vídeo em que o produto da foto não aparece, não confere. """ \
     + DETALHES_QUE_A_IA_MUDA + " " \
     + VARIAS_CORES_NA_FOTO + " " \
-    + SO_O_QUE_SE_VE + """
+    + SO_O_QUE_SE_VE + " " \
+    + replicas.NO_PEDIDO + """
 Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum", \
 "mudou": null quando confere; senão, uma destas palavras: "cor", "estampa", "modelo", "peça", "detalhe", "acessório", \
-"não aparece" ou "outro produto"}}"""
+"não aparece" ou "outro produto", """ + replicas.NO_JSON + """}}"""
 # O que mudou em cada recusa, para o checkup contar (só a palavra fixa): em 26/12/2026, a conferência recusou mais da metade dos
 # vídeos do dia, e não havia como saber se pela cor, pelo modelo ou por engano da IA.
 PROCESSO_DO_QUE_MUDOU = "conferência da IA: o que mudou"
@@ -362,8 +367,9 @@ mesmo tipo, de outra marca, com outro formato ou modelo, {outra_medida}, {outra_
 um produto que não aparece no vídeo, não confere. Na dúvida, não confere.
 Compare os detalhes do produto que se veem no vídeo e na foto, não o fundo nem a arrumação da foto: a marca ou o \
 logotipo, o painel e os controles, e o formato e o desenho do corpo. """ + VARIAS_CORES_NA_FOTO + " " \
-    + SO_O_QUE_SE_VE + """
-Responda só com um JSON: {{"confere": true ou false, "outra_cor": true ou false, "motivo": "uma frase curta"}}"""
+    + SO_O_QUE_SE_VE + " " + replicas.NO_PEDIDO + """
+Responda só com um JSON: {{"confere": true ou false, "outra_cor": true ou false, "motivo": "uma frase curta", """ \
+    + replicas.NO_JSON + """}}"""
 # Na página do produto (HalfPdpActivity), a foto do anúncio fica no quadro dela (imageProduct, ou
 # o player viewPDPVideoPlayer quando o 1º item do anúncio é um vídeo), abaixo da barra de cima da
 # página (os botões buttonActionBar..., por cima da foto). Embaixo do quadro vêm as "N Variações
@@ -1237,6 +1243,8 @@ def ia_confere_do_criador(video, nome, foto, vistos=None):
             vistos.append(motivo)
         if dados.get("confere") is not True:
             return False, False, f"a IA viu outro produto no vídeo ({vez}ª vez)"
+        if asyncio.run(replicas.suspeita(dados, nome, "", "produto do criador")):
+            return False, False, MOTIVO_DE_REPLICA
         outra_cor = outra_cor or dados.get("outra_cor") is True
     return True, outra_cor, motivo
 
@@ -2006,12 +2014,26 @@ def ia_confere_produto(video, vistos=None, avisar=True, capa=None):
                 # O que a IA viu quando recusou: o rascunho pulado guarda, para o caso do checkup.
                 vistos.append(str(dados.get("motivo") or "").strip())
             return False, f"{MOTIVO_OUTRO_PRODUTO} ({vez}ª vez" + ("; aviso no privado)" if avisar else ")")
+        if foto and asyncio.run(replicas.suspeita(dados, nome, item_do_link(video.get("link") or ""), "vídeo da fonte")):
+            if vistos is not None:
+                vistos.append(f"no produto, a marca {str(dados['marca']).strip()}, que o anúncio não diz")
+            return False, MOTIVO_DE_REPLICA
         if vistos is not None:
             vistos.append(str(dados.get("motivo") or "").strip())
     registro_processos.registrar("shopee_video", "conferência da IA (produto × vídeo)", "confere",
                                  "com a foto do anúncio" if foto else "só pelo nome", ok=True)
     return True, (f"a IA confere {VEZES_DA_IA} vezes" + (" com a foto do anúncio" if foto else "")
                   + ": o produto do link é o do vídeo")
+
+
+def item_do_link(link):
+    """O número do item (itemId) do produto do link; "" quando o link não leva a um produto."""
+    try:
+        destino = asyncio.run(link_para_converter(link))
+    except Exception:
+        return ""
+    achado = re.search(r"/product/\d+/(\d+)", produto_do_link(destino) or "")
+    return achado.group(1) if achado else ""
 
 
 def ia_diz_o_produto_do_video(video):

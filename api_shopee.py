@@ -576,6 +576,23 @@ async def oferta_com_a_loja(item):
     return dict(no, productCatIds=[numero for numero in no.get("productCatIds") or [] if numero])
 
 
+async def quem_vende(item):
+    """
+    O anúncio de id item com a loja e o tipo dela (shopType: 1 é a oficial da marca, 2 e 4 as indicadas pela Shopee); None quando a API
+    não o acha ou não responde. Usado pela suspeita de réplica (replicas).
+    """
+    if not str(item or "").isdigit():
+        return None
+    return (await _consultar_um_produto(None, item, f"{CAMPOS_DA_OFERTA} {CAMPOS_DA_LOJA} shopType"))[1]
+
+
+async def quem_vende_na_busca(busca):
+    """Os anúncios de uma busca, dos mais vendidos para os menos, como no quem_vende; [] sem a resposta da API."""
+    dados = await _consultar(f"query {{ productOfferV2(keyword: {json.dumps(busca, ensure_ascii=False)}, sortType: 2, "
+                             f"limit: {OFERTAS_POR_PAGINA}) {{ nodes {{ {CAMPOS_DA_OFERTA} {CAMPOS_DA_LOJA} shopType }} }} }}")
+    return ((dados or {}).get("productOfferV2") or {}).get("nodes") or []
+
+
 async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_proxima=False):
     """
     O pedido de produtos (productOfferV2) à API de afiliado, com as novas tentativas no erro de sistema da

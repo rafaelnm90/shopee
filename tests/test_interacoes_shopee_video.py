@@ -2052,10 +2052,10 @@ def test_resposta_ao_comentario_vai_ao_privado_com_o_comentario_a_resposta_e_o_l
     assert _linhas_do_link() == [("copiado", "resposta")]
 
 
-# --- Quem diz que o produto é falsificado (comentário de 10/12/2026, lido em 26/12) ---
+# --- Quem diz que o produto é falsificado ---
 
 @pytest.mark.parametrize("comentario, diz", [
-    ("Chegou agora e é falsificado .. raiva que não prestei bem atenção", True),
+    ("Chegou hoje e é falsificado, que raiva", True),
     ("Veio falso, cuidado", True), ("isso é réplica gente", True), ("Produto pirata", True), ("não é original", True), ("Nao e original não", True),
     ("Comprei e é falso, como devolvo?", True), ("Recebi uma falsificação!!", True), ("é fake", True),
     ("É original ou réplica?", False), ("esse é falsificado?", False), ("Não é falso não, comprei e amei", False), ("não é réplica, é o original", False),
@@ -2064,7 +2064,7 @@ def test_so_quem_diz_que_o_produto_e_falso_vira_alerta(comentario, diz):
     assert it.diz_que_e_falso(comentario) is diz
 
 
-FALSIFICADO = "Chegou agora e é falsificado, que raiva"
+FALSIFICADO = "Chegou hoje e é falsificado, que raiva"
 
 
 class CelularDaReclamacao(CelularDasRespostasComLink):

@@ -43,6 +43,7 @@ import lojas_pela_comissao
 import ofertas_exclusivas
 import pack_de_videos
 import registro_processos
+import replicas
 import vendas
 from fuso import fuso_horario
 from links_shopee import extrair_link_shopee
@@ -116,8 +117,8 @@ PROMPT_DAS_BUSCAS = (
     "Vou procurar, na busca do Telegram, posts de canais de achadinhos com um vídeo deste mesmo produto. Escreva de 1 a 3 buscas "
     "curtas, de 1 a 3 palavras cada, da mais certa para a mais geral: primeiro, o nome comum do produto com a marca ou o modelo que "
     "se lê no nome ou na foto, quando há (ex.: \"capacete fw3\"); depois, só o nome que as pessoas dão a ele no dia a dia. Sem cor, "
-    "medida nem quantidade.\n"
-    'Responda só com um JSON: {{"buscas": ["..."]}}')
+    "medida nem quantidade.\n" + replicas.NO_PEDIDO.replace("no vídeo ou na foto do anúncio", "na foto dele") + "\n"
+    'Responda só com um JSON: {{"buscas": ["..."], ' + replicas.NO_JSON + "}}")
 # A busca acha pelo tipo de produto, e a maioria dos vídeos é de outra marca ou de outro modelo: a IA compara com a foto do
 # anúncio e descreve os dois antes de decidir. Só com o nome, ela aceitou, em 23/12/2026, sandálias de duas outras marcas e um
 # capacete aberto no lugar do fechado. As partes que se repetem são as da conferência do robô (postador_shopee_video).
@@ -174,14 +175,15 @@ def _apagar(caminho):
 def campeoes(agora=None):
     """
     Os produtos que mais renderam pelos vídeos do Rafael nos últimos DIAS_DAS_VENDAS dias, com MINIMO_DE_UNIDADES vendidas ou
-    mais, do que mais rendeu para o que menos: [{"id", "nome", "unidades", "comissao"}].
+    mais, do que mais rendeu para o que menos: [{"id", "nome", "unidades", "comissao"}], sem os que estão fora de vez dos
+    vídeos (replicas.fora).
     """
-    agora = agora or _agora()
+    agora, fora = agora or _agora(), replicas.fora()
     pedidos = db.ler_config("banco_pedidos", {}) or {}
     vendidos = vendas.vendidos_pelos_videos(pedidos, (agora - timedelta(days=DIAS_DAS_VENDAS)).strftime("%Y-%m-%d"))
     return [{"id": c["id"], "nome": c["nome"], "unidades": vendidos[c["id"]], "comissao": round(c["comissao"], 2)}
             for c in vendas.campeoes(pedidos, agora, quantos=None)
-            if vendidos.get(c["id"], 0) >= MINIMO_DE_UNIDADES][:CAMPEOES]
+            if vendidos.get(c["id"], 0) >= MINIMO_DE_UNIDADES and c["id"] not in fora][:CAMPEOES]
 
 
 def _anuncio_serve(oferta):
@@ -220,9 +222,11 @@ async def para_o_comercial(agora, fora):
 # --- Os vídeos guardados ---
 
 def guardados():
-    """Os vídeos dos campeões que ainda têm o arquivo, conferidos do jeito de agora."""
+    """Os vídeos dos campeões que ainda têm o arquivo, conferidos do jeito de agora, sem os de produto fora de vez (replicas.fora)."""
+    fora = replicas.fora()
     return [video for video in ler().get("videos") or []
-            if LIGADO and video.get("conferencia") == CONFERENCIA and os.path.exists(video.get("caminho_video") or "")]
+            if LIGADO and video.get("conferencia") == CONFERENCIA and str(video.get("item") or "") not in fora
+            and os.path.exists(video.get("caminho_video") or "")]
 
 
 def eh_de_campeao(id_video):
@@ -419,7 +423,9 @@ def faxina(agora=None):
 async def _buscas(campeao, foto):
     """
     O que procurar no Telegram para o produto, da busca mais certa para a mais geral: a IA escreve uma vez, vendo a foto do
-    anúncio (bytes); sem ela, a 1ª palavra do nome.
+    anúncio (bytes); sem ela, a 1ª palavra do nome. Nenhuma para o produto que parece réplica (replicas.suspeita): o campeão, que
+    já vende, só fica no registro, para o Claude perguntar ao Rafael, e os outros saem de vez dos vídeos; o que ele pediu pelo link
+    segue.
     """
     prontas = (ler().get("buscas") or {}).get(campeao["id"])
     if prontas:
@@ -430,9 +436,16 @@ async def _buscas(campeao, foto):
     resposta = await gerar_texto_gemini(PROMPT_DAS_BUSCAS.format(nome=campeao["nome"]), [(foto, tipo_da_foto(foto))])
     achado = re.search(r"\{.*\}", resposta or "", re.S)
     try:
-        lista = json.loads(achado.group(0)).get("buscas") if achado else None
+        dados = json.loads(achado.group(0)) if achado else {}
     except ValueError:
-        lista = None
+        dados = {}
+    if not campeao.get("pedido"):
+        do_campeao = not any(campeao.get(campo) for campo in ("irmao", "loja", "pela_comissao", "epoca"))
+        if await replicas.suspeita(dados, campeao["nome"], campeao["id"], "campeão" if do_campeao else "busca de vídeos"):
+            if not do_campeao:
+                replicas.tirar([campeao["id"]])
+            return []
+    lista = dados.get("buscas")
     escritas = [" ".join(str(busca).split())[:40] for busca in (lista if isinstance(lista, list) else [])]
     escritas = [busca for busca in dict.fromkeys(escritas) if busca][:BUSCAS_POR_CAMPEAO]
     if escritas:

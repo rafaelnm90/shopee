@@ -301,6 +301,38 @@ def test_sem_a_ia_a_busca_e_a_primeira_palavra_do_nome_e_a_escrita_vale_para_sem
     assert rodar(campeoes._buscas(campeao, b"foto")) == ["chinelo nuvem", "chinelo"]
 
 
+def test_o_produto_que_parece_replica_nao_e_procurado(base, monkeypatch):
+    """O logo que a IA lê na foto e o nome do anúncio não diz: o irmão, o exclusivo e o da época saem de vez; o campeão espera o Rafael."""
+    import replicas
+    base.buscas, tipos = '{"buscas": ["chinelo"], "marca": "Marca Famosa"}', {}
+
+    async def quem_vende(item):
+        return {"itemId": item, "shopType": tipos.get(item, [])}
+    monkeypatch.setattr(campeoes.api_shopee, "quem_vende", quem_vende)
+    campeao, irmao = {"id": "11", "nome": "Chinelo Adulto Leve"}, {"id": "12", "nome": "Chinelo Slide", "irmao": 300}
+    assert rodar(campeoes._buscas(campeao, b"foto")) == [] == rodar(campeoes._buscas(irmao, b"foto"))
+    assert replicas.fora().keys() == {"12"}
+    # O da loja oficial, o que diz a marca e o que o Rafael pediu pelo link seguem.
+    tipos["13"] = [replicas.LOJA_OFICIAL]
+    assert rodar(campeoes._buscas({"id": "13", "nome": "Chinelo", "loja": "x"}, b"foto")) == ["chinelo"]
+    assert rodar(campeoes._buscas({"id": "14", "nome": "Chinelo Famosa Leve", "loja": "x"}, b"foto")) == ["chinelo"]
+    assert rodar(campeoes._buscas({"id": "15", "nome": "Chinelo", "pedido": True}, b"foto")) == ["chinelo"]
+
+
+def test_o_campeao_fora_de_vez_sai_da_lista_e_da_fila(base, tmp_path):
+    import replicas
+    arquivo = tmp_path / "v.mp4"
+    arquivo.write_text("v", encoding="utf-8")
+    ids = [campeao["id"] for campeao in campeoes.campeoes(AGORA)]
+    db.salvar_config(campeoes.CHAVE, {"videos": [{"id": f"campeao_{item}", "item": item, "caminho_video": str(arquivo),
+                                                  "conferencia": campeoes.CONFERENCIA} for item in ids[:2]]})
+    assert len(ids) >= 2 and [video["item"] for video in campeoes.guardados()] == ids[:2]
+    replicas.tirar([ids[0]])
+    assert [campeao["id"] for campeao in campeoes.campeoes(AGORA)] == ids[1:]
+    assert [video["item"] for video in campeoes.guardados()] == ids[1:2]
+    assert replicas.devolver([ids[0], "outro"]) == 1 and campeoes.campeoes(AGORA)[0]["id"] == ids[0]
+
+
 def test_um_de_cada_campeao_vai_na_frente_da_fila_do_assistente(base, monkeypatch):
     monkeypatch.setattr(campeoes, "NA_FRENTE", 2)
     _guardado("campeao_1", "11", 20.0, "2026-12-20")
