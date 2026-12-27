@@ -4,7 +4,9 @@ na Shopee Vídeo deles, como os do modo assistente (um vídeo da Fonte dos Víde
 assistente, com o título, os produtos e o comentário). O Rafael manda /amigos no grupo, e o bot fixa a mensagem com o
 botão Quero um vídeo 🎬. Cada toque é um pedido, sem perguntas, numa fila, atendido um de cada vez, na ordem; o vídeo
 vai no grupo, em resposta à mensagem do pedido, assim que o servidor o edita, num estilo sorteado (P447 1; a 2ª versão,
-com a edição do Claude, é só dos pedidos do Rafael, 24/12/2026). Só pede quem o Rafael liberou: quem toca sem estar liberado
+com a edição do Claude, é só dos pedidos do Rafael, 24/12/2026). O amigo recebe em segundos um dos vídeos prontos da gaveta
+(gaveta_dos_amigos), que o servidor enche de manhã cedo (encher_a_gaveta), e, sem nenhum que sirva para ele, o vídeo é feito
+na hora. Só pede quem o Rafael liberou: quem toca sem estar liberado
 recebe o aviso no grupo, e o Rafael recebe o nome no privado, com o Liberar ✅. O Rafael sempre pode pedir: o vídeo
 dele é preparado como o Enviar 1 Agora 📤 e vai ao privado, com o Postei ✅, e ao grupo (P281 1). A mensagem do pedido
 diz em quanto tempo o vídeo fica pronto (minutos_estimados, com os pedidos do Rafael e os dos amigos estimados à
@@ -36,6 +38,7 @@ from aiogram.types import (BotCommand, BotCommandScopeChatMember, InlineKeyboard
 
 import assistente_shopee_video as assistente
 import db
+import gaveta_dos_amigos as gaveta
 import links_grupos
 import painel_shopee_video as painel
 import registro_processos
@@ -65,6 +68,7 @@ BOTAO_VOLTAR_AMIGOS = "Voltar ao Grupo dos Amigos 🔙"
 DESCRICAO_DO_COMANDO = "Pôr o botão Quero um vídeo 🎬 no grupo"
 PROCESSO_DO_PEDIDO = "grupo dos amigos: pedido"
 PROCESSO_DO_PAINEL = "grupo dos amigos: painel"
+PROCESSO_DA_GAVETA = "grupo dos amigos: gaveta"
 # Quem toca sem estar liberado: o aviso no privado do Rafael sai no máximo uma vez neste tempo, por pessoa (os toques
 # seguintes só respondem no próprio botão).
 ESPERA_DO_AVISO = 6 * 3600
@@ -86,6 +90,8 @@ ESPERA = ("⏳ {mencao}, estou preparando o seu vídeo ({posicao}º da fila). Fi
           "chega aqui, em resposta a esta mensagem.")
 ATRASADO = ("⏳ {mencao}, o seu vídeo está demorando mais que o previsto (era cerca de {minutos} min, e o pedido foi "
             "feito há {passados} min). {onde}, e chega aqui, em resposta a esta mensagem.")
+# O amigo que vai receber um vídeo pronto da gaveta.
+ESPERA_DO_PRONTO = "⚡ {mencao}, o seu vídeo já está pronto e chega aqui em instantes, em resposta a esta mensagem."
 EM_PREPARO = "Ele está sendo preparado agora"
 NA_FILA = "Ele está na fila ({posicao}º)"
 REINICIADO = ("⚠️ {mencao}, o robô reiniciou no meio do seu pedido. Ele já voltou a ser preparado e chega aqui, em "
@@ -116,6 +122,9 @@ def configurar_dependencias(bot, scheduler, admin_id):
     # A fila fica no banco: depois de um reinício (deploy), o pedido que esperava é atendido na volta seguinte.
     scheduler.add_job(atender_a_fila, "interval", minutes=1, id="shopee_video_amigos",
                       replace_existing=True, max_instances=1, coalesce=True)
+    # Os vídeos prontos da gaveta, um de cada vez, de manhã cedo (gaveta.JANELA).
+    scheduler.add_job(encher_a_gaveta, "interval", minutes=10, id="shopee_video_amigos_gaveta", replace_existing=True,
+                      max_instances=1, coalesce=True)
     # O /amigos no menu do grupo que já existia antes dele ir para o menu, sem esperar outro /amigos.
     scheduler.add_job(conferir_o_comando_no_menu, "date", id="shopee_video_amigos_menu", replace_existing=True,
                       run_date=datetime.now(fuso_horario) + timedelta(seconds=30), misfire_grace_time=None)
@@ -451,8 +460,9 @@ async def quero_um_video(callback: types.CallbackQuery):
     registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "na fila", ok=True)
     try:
         minutos = minutos_estimados(ler(), posicao)
+        texto = ESPERA_DO_PRONTO if ja_tem_um_pronto(usuario.id, posicao) else ESPERA
         espera = await bot_instance.send_message(
-            grupo, ESPERA.format(mencao=mencao, posicao=posicao, minutos=minutos), parse_mode="HTML")
+            grupo, texto.format(mencao=mencao, posicao=posicao, minutos=minutos), parse_mode="HTML")
         anotar_mensagem_do_pedido(chave, espera.message_id, minutos)
     except Exception as e:
         logger.warning(f"⚠️ [Grupo dos Amigos] O aviso do pedido não saiu: {type(e).__name__}")
@@ -494,6 +504,35 @@ async def liberar_amigo(callback: types.CallbackQuery):
 
 _atendendo = asyncio.Lock()
 _tarefas = set()
+
+
+def ja_tem_um_pronto(ident, posicao):
+    """O 1º da fila é de um amigo, e há na gaveta um vídeo pronto que serve para ele? Com alguém na frente, a conta é a de sempre."""
+    return posicao == 1 and not do_rafael(ident) and bool(gaveta.os_que_servem(assistente.itens_do_amigo(str(ident))))
+
+
+async def encher_a_gaveta(agora=None):
+    """
+    A volta de cada 10 min que prepara um vídeo pronto para a gaveta do grupo, na hora de encher (gaveta.hora_de_encher), só com o grupo
+    ligado, alguém liberado, a fila vazia e nenhum envio sendo preparado. Devolve a frase do que aconteceu, ou "" quando não era a vez.
+    """
+    config = ler()
+    if not config["grupo"] or not config["ligado"] or not config["liberados"] or config["fila"]:
+        return ""
+    if _atendendo.locked() or painel._envio.locked() or not gaveta.hora_de_encher(agora):
+        return ""
+    gaveta.contar_a_tentativa(agora)
+    async with painel._envio:
+        try:
+            resultado = await assistente.preparar_para_a_gaveta(bot_instance, ADMIN_ID, agora, painel.ler_config()["fonte"])
+        except Exception as e:
+            logger.error(f"❌ [Grupo dos Amigos] Erro ao preparar um vídeo para a gaveta: {type(e).__name__}")
+            registro_processos.registrar("shopee_video", PROCESSO_DA_GAVETA, "erro", type(e).__name__, ok=False)
+            return "erro"
+    if resultado not in (assistente.NA_GAVETA, assistente.NAO_SERVE_PARA_A_GAVETA):
+        # O guardado e o que não serve já foram anotados (gaveta_dos_amigos).
+        registro_processos.registrar("shopee_video", PROCESSO_DA_GAVETA, "sem vídeo nesta volta", resultado, ok=None)
+    return resultado
 
 
 def _atender_logo():
@@ -554,22 +593,15 @@ async def _atender(config, pedido):
         registro_processos.registrar("shopee_video", PROCESSO_DO_PEDIDO, "retomado depois do reinício", ok=None)
     anotar_no_pedido(pedido["chave"], comecou_em=time.time())
     comeco = time.monotonic()
-    async with painel._envio:
+    # O vídeo pronto da gaveta não espera o cadeado do envio: ele já não é da fonte de ninguém.
+    resultado = "" if do_rafael(pedido["id"]) else await _da_gaveta(amigo)
+    if not resultado:
+        resultado = await _feito_na_hora(pedido, amigo)
+    if resultado in (assistente.MANDADO_AO_AMIGO, assistente.MANDADO_NO_PRIVADO, assistente.MANDADO_DA_GAVETA):
         try:
-            config_do_painel = painel.ler_config()
-            if do_rafael(pedido["id"]):
-                resultado = await assistente.preparar_e_enviar(bot_instance, ADMIN_ID, fonte=config_do_painel["fonte"],
-                                                               cobrindo=painel.cobrindo_o_robo(config_do_painel),
-                                                               no_grupo=amigo)
-            else:
-                resultado = await assistente.preparar_para_o_amigo(bot_instance, ADMIN_ID, amigo,
-                                                                   fonte=config_do_painel["fonte"])
-        except Exception as e:
-            logger.error(f"❌ [Grupo dos Amigos] Erro ao preparar o vídeo: {type(e).__name__}")
-            resultado = ""
-    if resultado in (assistente.MANDADO_AO_AMIGO, assistente.MANDADO_NO_PRIVADO):
-        try:
-            anotar_preparo(time.monotonic() - comeco, do_rafael(pedido["id"]))
+            if resultado != assistente.MANDADO_DA_GAVETA:
+                # O vídeo pronto sai em segundos, e a estimativa é a do que é feito na hora.
+                anotar_preparo(time.monotonic() - comeco, do_rafael(pedido["id"]))
             atual = next((p for p in ler()["fila"] if p["chave"] == pedido["chave"]), pedido)
             if reiniciado or atual.get("atraso_avisado"):
                 # A mensagem de espera que avisou do atraso ou do reinício diz que o vídeo chegou.
@@ -580,6 +612,31 @@ async def _atender(config, pedido):
         return
     sem_video = resultado == assistente.SEM_VIDEO_PARA_O_AMIGO or resultado.startswith(assistente.SEM_VIDEO_NO_ENVIO)
     await _responder(config, pedido, SEM_VIDEO if sem_video else NAO_SAIU)
+
+
+async def _da_gaveta(amigo):
+    """O vídeo pronto da gaveta ao amigo (assistente.entregar_da_gaveta): a frase, ou "" sem nenhum que sirva para ele ou com um erro."""
+    try:
+        return assistente.MANDADO_DA_GAVETA if await assistente.entregar_da_gaveta(bot_instance, amigo) else ""
+    except Exception as e:
+        logger.error(f"❌ [Grupo dos Amigos] O vídeo pronto da gaveta não saiu: {type(e).__name__}")
+        registro_processos.registrar("shopee_video", PROCESSO_DA_GAVETA, "erro", type(e).__name__, ok=False)
+        return ""
+
+
+async def _feito_na_hora(pedido, amigo):
+    """O vídeo do pedido preparado agora, com o cadeado do envio (_atender); a frase do que aconteceu, ou "" com um erro."""
+    async with painel._envio:
+        try:
+            config_do_painel = painel.ler_config()
+            if do_rafael(pedido["id"]):
+                return await assistente.preparar_e_enviar(bot_instance, ADMIN_ID, fonte=config_do_painel["fonte"],
+                                                          cobrindo=painel.cobrindo_o_robo(config_do_painel),
+                                                          no_grupo=amigo)
+            return await assistente.preparar_para_o_amigo(bot_instance, ADMIN_ID, amigo, fonte=config_do_painel["fonte"])
+        except Exception as e:
+            logger.error(f"❌ [Grupo dos Amigos] Erro ao preparar o vídeo: {type(e).__name__}")
+            return ""
 
 
 async def _responder(config, pedido, texto):
@@ -670,7 +727,9 @@ def texto_do_painel(config, agora=None):
         f"Os amigos que você libera pedem, no grupo, um vídeo pronto para postar na Shopee Vídeo deles: cada toque em "
         f"{BOTAO_QUERO} é um pedido, e eu faço um de cada vez, na ordem, com um vídeo da sua Fonte dos Vídeos, editado "
         "como os do assistente. Nenhum vídeo vai a duas pessoas (nem a você), e o produto que um amigo já recebeu não "
-        "volta para ele. O vídeo vem na hora, sem perguntas: o servidor edita num estilo sorteado (o normal, com humor "
+        f"volta para ele. Os seus amigos recebem em segundos um dos {gaveta.TAMANHO} vídeos prontos que o servidor deixa "
+        "guardados de manhã cedo; sem nenhum, o vídeo é feito na hora. Nunca há perguntas: o servidor edita num estilo "
+        "sorteado (o normal, com humor "
         "ou o dinâmico) e põe só o que falta nele (a legenda, a música baixinha e, em metade dos sem fala, a narração "
         "por voz de IA). Nos seus pedidos, a edição do Claude pode chegar depois, como a 2ª versão; nos dos amigos, vai "
         "só a do servidor. O seu robô e o assistente continuam "
@@ -680,6 +739,7 @@ def texto_do_painel(config, agora=None):
         f"Status: {status}\n"
         f"💬 Grupo: {grupo}\n"
         f"⏳ Pedidos na fila: <b>{len(config['fila'])}</b>\n"
+        f"⚡ Vídeos prontos guardados: <b>{len(gaveta.ler()['prontos'])}</b> de {gaveta.TAMANHO}\n"
         f"📤 Vídeos mandados no grupo: hoje <b>{hoje}</b>, no total <b>{total}</b>\n"
         f"🙋 Esperando a liberação: <b>{len(pendentes(config))}</b>\n"
         f"✅ Liberados ({len(nomes)}):\n{liberados}\n\n"

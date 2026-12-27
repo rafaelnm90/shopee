@@ -5385,6 +5385,19 @@ def test_a_vez_da_formula_anda_e_o_rascunho_anota_so_a_frase_que_apareceu(bm, mo
     monkeypatch.setattr(edicao_video, "_letreiros", lambda *a, **k: ([], []))
     assert editar("Achei na Shopee o mop que torce", medir_a_abertura=True) == (True, "")
     assert edicao_video.tirar_a_vez_da_formula() == edicao_video.COM_A_FORMULA
+    # O do grupo dos amigos abre com a fórmula em metade das vezes, por sorteio, fora da medição e sem mexer na vez (27/12/2026).
+    for sorte, formula in ((0.4, True), (0.6, False)):
+        monkeypatch.setattr(edicao_video.random, "random", lambda sorte=sorte: sorte)
+        assert editar("Achei na Shopee o mop que torce", sortear_a_abertura=True) == (formula, None)
+    assert edicao_video.tirar_a_vez_da_formula() == edicao_video.FRASE_DE_HOJE
+
+
+def test_a_edicao_diz_quando_ha_algo_para_ler_na_tela():
+    # A gaveta do grupo dos amigos só guarda o vídeo com texto do começo ao fim (gaveta_dos_amigos.por_que_nao_serve).
+    plano = {"textos": [{"linhas": [{"palavras": [{"t": 2.0}, {"t": 1.5}]}, {"palavras": [{"t": 2.4}]}], "fim": 4.004},
+                        {"linhas": [], "fim": 9.0}]}
+    assert edicao_video._tempos_na_tela(plano, {"na_tela": [(8.0, 11.0), (0.3, 1.2)]}) == [[0.3, 1.2], [1.5, 4.0], [8.0, 11.0]]
+    assert edicao_video._tempos_na_tela(None, {}) == [] == edicao_video._tempos_na_tela({}, None)
 
 
 def test_os_textos_com_a_palavra_que_todo_mundo_conhece_e_o_que_importa_a_quem_compra():

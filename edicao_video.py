@@ -33,6 +33,7 @@ import functools
 import logging
 import math
 import os
+import random
 import re
 import shutil
 import sys
@@ -5411,7 +5412,7 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     da_fala, sem_fala = fala_fora_do_criador(da_fala, por_cima)
     letreiros += da_fala
     resumo = {"original": original, "lugar": lugar, "textos": textos, "miniatura": miniatura,
-              "legendas": len(da_fala)}
+              "legendas": len(da_fala), "na_tela": [(letreiro[1], letreiro[2]) for letreiro in letreiros]}
     if fora:
         resumo["nao_entraram"] = fora
     if sem_fala:
@@ -5862,7 +5863,7 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0,
-                       som_da_capa=False, da_foto=False, frase=""):
+                       som_da_capa=False, da_foto=False, frase="", sortear_a_abertura=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -5917,6 +5918,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     saiu. tem_musica: o vídeo já chega com música (a nossa, por baixo da narração, ou a separada da fala), e nenhuma
     outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): os textos dos estilos vão no alto,
     acima do produto e ao lado da miniatura (estilos_da_edicao._faixa). frase: a frase do começo que o Claude escolheu, fora da medição.
+    sortear_a_abertura: o vídeo de um amigo do grupo, que também abre com a fórmula em metade das vezes, por sorteio, sem mexer na vez da
+    medição dos vídeos do Rafael. anotar recebe também em "na_tela" o tempo de cada texto e trecho da legenda ([início, fim], em segundos
+    do vídeo), que a gaveta do grupo confere (gaveta_dos_amigos).
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar or corpo_da_skill:
@@ -5930,9 +5934,12 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                 SO_COM_O_EDITOR_1 + (COM_OS_AVISOS if avisos else ""), "")
     # A frase do começo na fórmula num vídeo e na de hoje no seguinte (P390 1): a vez só anda no vídeo que pede os
     # textos à IA.
-    formula = None
-    if medir_a_abertura and METADE_COM_A_FORMULA and produto and not frase:
-        formula = tirar_a_vez_da_formula() == COM_A_FORMULA
+    formula = medida = None
+    if METADE_COM_A_FORMULA and produto and not frase:
+        if medir_a_abertura:
+            formula = medida = tirar_a_vez_da_formula() == COM_A_FORMULA
+        elif sortear_a_abertura:
+            formula = random.random() < 0.5
     etapas = registro_processos.Etapas()
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
@@ -6205,8 +6212,10 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             detalhe = SEM_O_LUGAR_FIXO
         # A frase do começo que não apareceu (cobriria o produto, um rosto ou o que o criador pôs por cima) fica de
         # fora da medição da P390 1.
-        _anotar_a_abertura(anotar, formula, vez_da_frase if cena or comeco in (resumo.get("textos") or ()) else "",
+        _anotar_a_abertura(anotar, medida, vez_da_frase if cena or comeco in (resumo.get("textos") or ()) else "",
                            textos.get("gancho"))
+        if anotar is not None:
+            anotar["na_tela"] = _tempos_na_tela(plano, resumo)
         _largar_o_corpo(corpo if nome_do_estilo else com_musica)
         _largar_a_cena(pasta_da_cena)
         cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
@@ -6222,10 +6231,21 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _registrar_a_musica(som.get("musica"))
         cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
     # O Editor 1 vai sem os textos da tela: sem a cena, a frase do começo não aparece, e o vídeo fica de fora da medição.
-    _anotar_a_abertura(anotar, formula, vez_da_frase if cena else "", textos.get("gancho"))
+    _anotar_a_abertura(anotar, medida, vez_da_frase if cena else "", textos.get("gancho"))
     _largar_o_corpo(corpo if nome_do_estilo else com_musica)
     _largar_a_cena(pasta_da_cena)
     return motivo_1, SO_COM_O_EDITOR_1 + avisado, f"o Editor 2 não saiu: {motivo_2}"
+
+
+def _tempos_na_tela(plano, resumo):
+    """
+    [[início, fim]] de cada texto nosso e de cada trecho da legenda no vídeo, em segundos dele: os que o estilo desenhou (plano) e os que
+    a edição pôs por cima (resumo["na_tela"]).
+    """
+    do_estilo = [([palavra["t"] for linha in texto["linhas"] for palavra in linha["palavras"]], texto["fim"])
+                 for texto in (plano or {}).get("textos") or ()]
+    tempos = [(min(entram), fim) for entram, fim in do_estilo if entram] + list((resumo or {}).get("na_tela") or ())
+    return [[round(inicio, 2), round(fim, 2)] for inicio, fim in sorted(tempos)]
 
 
 # Quantos vídeos da medição da P390 1 abrem com a frase na fórmula, quantos com a de hoje e quantos ficam de fora (a

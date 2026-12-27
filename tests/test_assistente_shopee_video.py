@@ -1996,7 +1996,7 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
 def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(monkeypatch):
     # Escolha do Rafael (10/12, P371 1): no modo assistente, o vídeo em que alguém fala por cima de uma música que
     # abafa a fala vai com a fala separada e a música bem baixa, sem o lembrete do Rótulo de IA (a voz é a do vídeo).
-    # O do grupo dos amigos vai como veio.
+    # O do grupo dos amigos também, desde 27/12/2026 ("Se pudesse ser igual, ficaria legal, né?").
     import db
     import edicao_video
     import postador_shopee_video as ps
@@ -2046,9 +2046,9 @@ def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(m
     assert editados[0][1] == b"separado" and editados[0][0].endswith("_separado.mp4")
     assert not os.path.exists(editados[0][0])
     assert "Rótulo de conteúdo gerado por IA" not in bot.envios[-1]["conteudo"]
-    # O do grupo dos amigos vai como veio.
+    # O do grupo dos amigos também.
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
-    assert separados == ["archive/novo.mp4"] and editados[-1][0] == "archive/velho.mp4"
+    assert separados == ["archive/novo.mp4", "archive/velho.mp4"] and editados[-1][1] == b"separado"
 
 def test_comentario_para_colar_fala_do_cupom_do_video_so_com_ele():
     # Escolha do Rafael (26/11, P314 1): com o cupom do vídeo valendo, o pedido do comentário diz o cupom e o que não
@@ -2543,6 +2543,7 @@ def test_pedido_do_amigo_passa_pelos_videos_sem_o_produto_no_link_sem_contar_nas
     # P318 1: no grupo, o vídeo de link de vídeo (ou sem oferta) fica de lado sem gastar a IA nem a edição e não conta
     # nas 5 tentativas: com os 5 mais novos assim, o amigo recebe o 6º no mesmo toque (em 26/11, às 21:00, recebeu o
     # "toque de novo mais tarde").
+    _sem_a_escolha_pelo_valor(monkeypatch)
     ias = _cinco_de_link_de_video_e_um_de_produto(monkeypatch)
     bot = BotDoGrupo()
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
@@ -2567,6 +2568,7 @@ def test_pedido_do_rafael_no_grupo_tambem_passa_por_eles_e_o_privado_continua_co
 
 def test_pedido_no_grupo_desiste_depois_de_passar_por_30_sem_gastar_a_ia(monkeypatch):
     # O teto dos que o pedido passa sem contar (PASSADOS_POR_PEDIDO): o pedido termina, e o que sobra fica na fonte.
+    _sem_a_escolha_pelo_valor(monkeypatch)
     _cinco_de_link_de_video_e_um_de_produto(monkeypatch)
     monkeypatch.setattr(asv, "PASSADOS_POR_PEDIDO", 3)
     assert rodar(asv.preparar_para_o_amigo(BotDoGrupo(), 42, AMIGO, _as("14:00"))) == asv.NENHUM_PARA_O_AMIGO
