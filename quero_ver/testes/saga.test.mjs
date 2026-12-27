@@ -392,6 +392,21 @@ test("a versão de um anime com atores, ou feita fora do Japão, fica na ordem d
   assert.deepEqual(await luz.ordem("f3"), [["~=Hikari", "~=Hikari: O Filme"], ["Gente de Verdade 2"]], "e a saga do anime vem inteira para elas");
 });
 
+test("a saga de um anime que está na tabela das franquias vem dela, também para quem ela não conhece", async () => {
+  const bolsos = tmdbCom({
+    s60572: ["Bolsos", "1997-04-01", { ...ANIME, original_name: "ポケットのうた", vote_count: 4000 }],
+    f33376: ["Bolsos: O Curta", "1998-07-18", { ...ANIME, original_title: "ポケットのうた 短編", runtime: 22, vote_count: 12 }],
+    s61295: ["Bolsos: As Origens", "2013-10-02", { ...ANIME, original_name: "ポケット 起源", vote_count: 300 }],
+    f382190: ["Bolsos: O Vulcão", "2016-07-16", { ...ANIME, original_title: "ポケット 火山", vote_count: 30 }],
+    f999: ["Bolsos: O Especial", "2018-01-01", { ...ANIME, original_title: "ポケットのうた 特別編", vote_count: 3 }],
+    s220150: ["Bolsos: Horizontes", "2023-04-14", { ...ANIME, original_name: "ポケット 地平線", vote_count: 90 }],
+  });
+  const [antes, depois] = [["Bolsos", "~Bolsos: O Curta", "Bolsos: As Origens", "Bolsos: O Vulcão"], ["Bolsos: Horizontes"]];
+  assert.deepEqual(await bolsos.ordem("s220150"), [antes, [], "inteiras"], "o nome original de cada um é outro, e uns quase ninguém viu");
+  assert.deepEqual(await bolsos.ordem("f999"), [antes, depois, "inteiras"], "e quem a tabela não conhece segue a ordem dela");
+  assert.deepEqual(await bolsos.ordem("s60572"), [[], [...antes.slice(1), ...depois], "inteiras"], "sem entrar na dos outros");
+});
+
 test("a versão que nem o nome nem os personagens ligam ao anime vem da tabela dele", async () => {
   const bolas = tmdbCom({
     s12609: ["Esferas", "1986-02-26", { ...ANIME, original_name: "エスフェラス", vote_count: 4000, status: "Ended", last_air_date: "1989-04-19" }],

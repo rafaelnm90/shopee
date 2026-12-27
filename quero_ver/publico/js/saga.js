@@ -14,7 +14,7 @@ import { LUGAR_CERTO, franquiaDe, precisaDe, versoesDe } from "./franquias.js";
 import { comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, falaDaHistoria, nomesDoItem, semRepetir, soJunta, temporadasDe } from "./item_tmdb.js";
 
 /** Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, muda aqui. */
-export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 7, 12);
+export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 15, 37);
 
 /** A tabela das franquias conhece o que estreia até este dia. */
 const TABELA_ATE = "2026-12-31";
@@ -280,6 +280,8 @@ export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
     return versoes || dela.some(soPeloElenco) ? dela : [...dela, ...(await oQueChegou(dela, inteiras, sinal))];
   }
 
+  /** Estes, que nenhuma linha conhece, na ordem de uma: precisam uns dos outros e dos dela, e ninguém dela precisa deles. */
+  const convidados = (titulos, { id }) => titulos.map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, grupos: [{ id, livre: true }] }] }));
   /** Os mesmos, montados uma vez só. */
   const daLinha = (linha, sinal) => umaVez(linha.chave, (sinal) => daTabela(linha, sinal), sinal);
 
@@ -319,9 +321,10 @@ export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
   /** Estes, com a vaga de quem conta a história de novo. O anime leva a saga dele inteira, sem os especiais que quase ninguém viu. */
   async function comoOutraVersao(titulos, sinal) {
     const anime = titulos.find((t) => ehAnime(t.item));
-    const saga = anime && (await doAnime(anime, sinal));
+    const raiz = anime && (await acharRaiz(anime, sinal));
+    const saga = raiz && (await sagaDoAnime(anime, raiz, sinal));
     const daSaga = saga ? [...saga.antes, anime, ...saga.depois] : [];
-    const servem = titulos.filter((t) => !saga || !ehAnime(t.item) || (bemVisto(saga.raiz)(t) && !ehCurta(t)));
+    const servem = titulos.filter((t) => !raiz || !ehAnime(t.item) || (bemVisto(raiz)(t) && !ehCurta(t)));
     return (await comOResto(semRepetir([...daSaga, ...servem]), sinal)).map((t) => ({ ...t, versao: "outra", vagas: [EM_OUTRA_VERSAO] }));
   }
 
@@ -346,11 +349,7 @@ export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
     const continuados = ehNovo ? outros.filter((t) => !soPeloElenco(t) && continuaAHistoria(t, pedido)) : [];
     const [linhaDosProvados, linhaDosOutros] = [[...provados, ...continuados], recontam].map((titulos) => titulos.map((t) => franquiaDe(t.id, daColecaoDe(t))).filter(Boolean));
     const linha = linhaDosProvados[0] || linhaDosOutros.find(({ inteiras }) => inteiras);
-    if (linha) {
-      // Quem a tabela não conhece precisa dos outros, e ninguém precisa dele.
-      const grupo = { id: pedido.id, livre: true };
-      return semRepetir([...outrasVersoes, ...estes.map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, grupos: [grupo] }] })), ...(await daLinha(linha, sinal))]);
-    }
+    if (linha) return semRepetir([...outrasVersoes, ...convidados(estes, pedido), ...(await daLinha(linha, sinal))]);
     const juntos = (await comOResto([...estes, ...provados], sinal)).map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, livre: ehCurta(t) }] }));
     return semRepetir([...outrasVersoes, ...juntos]);
   }
@@ -374,10 +373,10 @@ export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
     return { antes, depois: fila.slice(lugar + 1).map(paraEste), ate: este.dia, deNovo, inteiras: fila.some((t) => t.inteiras) };
   }
 
-  const doAnime = criarAnimes({ procurar, colecao, ficha, umaVez });
+  const { acharRaiz, sagaDoAnime } = criarAnimes({ procurar, colecao, ficha, umaVez });
 
   /** As outras versões da saga de um anime, com atores ou feitas fora do Japão: as que têm o nome da primeira série e os personagens. */
-  async function deForaDoAnime({ raiz, antes, depois }, pedido, sinal) {
+  async function deForaDoAnime(raiz, { antes, depois }, pedido, sinal) {
     const daSaga = [...antes, pedido, ...depois];
     const achados = await comONomeDe([raiz], sinal, (t) => !daSaga.some(({ id }) => id === t.id) && (!ehAnime(t.item) || bemVisto(raiz)(t)));
     const provas = achados.length ? [raiz, ...daSaga.filter(({ id }) => id !== raiz.id).sort(maisVotado).slice(0, DA_SAGA)] : [];
@@ -388,9 +387,12 @@ export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
 
   /** A saga de um anime, com as outras versões no meio dela. Null, ele não é de nenhuma. */
   async function acharAnime(pedido, sinal) {
-    const saga = await doAnime(pedido, sinal);
-    if (!saga) return null;
-    const deFora = await umaVez(`de-fora-${saga.raiz.id}`, (sinal) => deForaDoAnime(saga, pedido, sinal), sinal);
+    const raiz = await acharRaiz(pedido, sinal);
+    if (!raiz) return null;
+    const linha = franquiaDe(raiz.id);
+    if (linha) return emVolta([...convidados([pedido], pedido), ...(await daLinha(linha, sinal))], pedido);
+    const saga = await sagaDoAnime(pedido, raiz, sinal);
+    const deFora = await umaVez(`de-fora-${raiz.id}`, (sinal) => deForaDoAnime(raiz, saga, pedido, sinal), sinal);
     const daSaga = new Set([...saga.antes, pedido, ...saga.depois].map(({ id }) => id));
     const outras = naOrdem(deFora.filter(({ id }) => !daSaga.has(id))).map((t) => ({ ...t, opcional: true, outraVersao: true }));
     const [antes, depois] = [outras.filter((t) => t.dia < saga.ate), outras.filter((t) => t.dia >= saga.ate)];

@@ -256,6 +256,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, num vídeo da prateleira Na ordem: "os que eu já vi [...] eles continuam aqui na ordem, lógico, tem que estar na lista [...]
   dar uma diferenciada", "em uma cor diferente, [como] verde". Por isso, no app inteiro, o verde é do que ele já viu: na ordem, a fita e o
   botão, que diz Visto no lugar de Na lista. O toque nele abre a ficha: tirar da lista ali apagaria que ele viu.
+- 27/12/2026, num vídeo com os Pokémon que a busca acha e a prateleira Na ordem não mostrava: "o tanto [de] Pokémon que eu tenho [...] que
+  não apareceu lá. Por que não?". A conta dos animes só aceita quem começa pelo nome original da primeira série, e lá muitos não começam.
+  A franquia está inteira na tabela, com as minisséries, os especiais e os curtas, e o anime novo de uma saga da tabela segue a linha
+  dela. Fica de fora o que não conta uma história: competição, programa de brindes, documentário e disco de episódios.
 
 ## Onde fica cada coisa
 
