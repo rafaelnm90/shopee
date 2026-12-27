@@ -48,7 +48,7 @@ const peloCodigo = (app) => APLICATIVOS[app] || daMarca(app)[1] || null;
 /** Os aplicativos em que pode ser preciso ler a tela da TV para saber o que toca (a_fundo.js): os da lista e os destas olhadas. No YouTube não adianta: nele se vê de tudo. */
 export const paraLer = (olhadas) => [...Object.keys(APLICATIVOS), ...olhadas.map(({ app }) => app)].filter((app) => ![null, "youtube"].includes(peloCodigo(app)));
 
-/** A tela a que a TV volta quando o aplicativo se fecha: a inicial, a de descanso ou, na Fire TV, uma página da Amazon que aparece sozinha. */
+/** A tela a que a TV volta quando o aplicativo se fecha: a inicial, a de descanso ou, na Fire TV, uma da Amazon que aparece sozinha. */
 const TELA_INICIAL = /launcher|dream|backdrop|screensaver|^com\.webos\.app\.home$|^com\.amazon\.cpl$/i;
 /** Como a Fire TV conta, na resposta inteira dela, que a tela de descanso está por cima do aplicativo da frente. */
 const EM_DESCANSO = /"forca":"Dreaming"/;
