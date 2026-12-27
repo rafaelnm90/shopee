@@ -446,6 +446,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     teclado aberto, o 1º voltar fecha só ele: a janela do nome continuou por cima, o toque seguinte a fechou, e o voltar de depois saiu da
     página. **Regra:** o explorar que sai do começo do app acaba com o `fechar`; e, na janela com o teclado, são dois voltares, com o caso
     guardado logo depois para conferir em que tela se está.
+77. **O botão que confirma pode não ter nome nenhum** (27/12, 6h25, a foto do perfil na Shopee, Motorola). Depois do toque na foto, o app
+    a mostra inteira num fundo preto, com um ✓ no canto de cima à direita: sem texto nem descrição, só o id (`done_button`). O robô, que
+    só confirma num botão conhecido, parou sem tocar em nada e guardou a tela. **Regra:** a tela que ninguém viu ainda é para parar com
+    o caso, nunca para tentar; na volta, o botão sem nome entra pelo id, conferido com a árvore de verdade.
 
 ## O que deu certo e vale repetir
 

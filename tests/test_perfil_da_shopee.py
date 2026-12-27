@@ -194,11 +194,13 @@ DE_OUTRA_COISA = _imagem((255, 240, 240), (90, 90, 90))
 
 
 class CelularDaFoto(CelularDoPerfil):
-    """O caminho da foto: o "Editar", a janela com Câmera e Galeria, o aviso das fotos, a grade e, se for o caso, o corte."""
+    """O caminho da foto: o "Editar", a janela com Câmera e Galeria, o aviso das fotos, a grade, a foto inteira com o ✓ e, se for o
+    caso, o corte."""
 
-    def __init__(self, corte="Concluído", grade=(NOVA, DE_OUTRA_COISA), sobe=True, **outros):
+    def __init__(self, corte=None, grade=(NOVA, DE_OUTRA_COISA), sobe=True, visto="done_button", **outros):
         super().__init__(**outros)
         self.passo, self.foto, self.corte, self.grade, self.sobe, self.escolhida = "página", VELHA, corte, list(grade), sobe, None
+        self.visto = visto
 
     def dump_hierarchy(self):
         app = perfil.ps.PACOTE
@@ -213,6 +215,11 @@ class CelularDaFoto(CelularDoPerfil):
                    com_id((959, 120, 1075, 267), "action"),
                    com_id((0, 267, 1080, 2252), "recycler_view", classe="androidx.recyclerview.widget.RecyclerView")]
             nos += [com_id((362 * vez, 278, 362 * vez + 355, 633), "image") for vez in range(len(self.grade))]
+        elif self.passo == "inteira":
+            # Os dois botões da foto inteira não têm texto nem descrição, só o id.
+            nos = [com_id((0, 120, 1080, 2394), "browser", classe="android.widget.RelativeLayout"),
+                   com_id((0, 120, 147, 267), "back_button", classe="android.widget.ImageButton"),
+                   com_id((933, 120, 1080, 267), self.visto, classe="android.widget.ImageButton")]
         elif self.passo == "corte":
             nos = [_no((800, 2290, 1000, 2350), self.corte)]
         else:
@@ -241,7 +248,10 @@ class CelularDaFoto(CelularDoPerfil):
         elif self.passo == "aviso":
             self.passo = "grade" if x == 775 else "página"
         elif self.passo == "grade":
-            self.escolhida, self.passo = self.grade[x // 362], "corte" if self.corte else "página"
+            self.escolhida, self.passo = self.grade[x // 362], "inteira"
+        elif self.passo == "inteira":
+            assert (x, y) == (1006, 193), "só o ✓, nunca o voltar"
+            self.passo = "corte" if self.corte else "página"
         elif self.passo == "corte":
             self.passo = "página"
         if self.passo == "página" and self.escolhida and self.sobe:
@@ -276,6 +286,7 @@ def test_a_foto_que_ja_esta_certa_nao_e_tocada(no_perfil, galeria):
 @pytest.mark.parametrize("defeito, porque", [
     ({"grade": (DE_OUTRA_COISA, NOVA)}, "a 1ª foto da galeria não é a pedida"), ({"grade": ()}, "a 1ª foto da galeria não é a pedida"),
     ({"corte": "Girar"}, "a tela depois da foto escolhida não tem um botão de confirmar conhecido"),
+    ({"visto": "outro_botao"}, "a tela depois da foto escolhida não tem um botão de confirmar conhecido"),
     ({"sobe": False}, "a página não mostrou a foto nova")])
 def test_a_foto_que_nao_sai_como_o_esperado_para_e_o_nome_nem_e_tocado(no_perfil, galeria, defeito, porque):
     _pedir(foto=base64.b64encode(NOVA).decode(), nome=NOME)

@@ -194,11 +194,12 @@ def _trocar_o_texto(d, item, pedido):
 
 # --- A foto ---
 # O "Editar" embaixo da foto abre "Selecione um arquivo de", com Câmera e Galeria. O Galeria mostra o aviso do próprio app, que pede as
-# fotos (o Android já deu a permissão ao app, para a busca pela foto), e o Permitir abre a galeria dele: uma grade, com a mais nova em 1º
-# (mapeada no Motorola em 27/12/2026). O que vem depois do toque na foto, o corte ou já a página, é lido na hora: só um botão de
-# confirmar conhecido é tocado, e a troca só vale com a página mostrando a foto pedida.
+# fotos (o Android já deu a permissão ao app, para a busca pela foto), e o Permitir abre a galeria dele: uma grade, com a mais nova em 1º.
+# O toque na foto a mostra inteira, no fundo preto, com o ✓ no canto de cima à direita, sem nome nenhum (mapeada no Motorola em
+# 27/12/2026). O que vem depois dele, o corte ou já a página, é lido na hora: só um botão de confirmar conhecido é tocado, e a troca só
+# vale com a página mostrando a foto pedida.
 GALERIA, PERMITIR = "Galeria", "Permitir"
-GRADE, FOTO_DA_GRADE, TITULO, ACAO = "recycler_view", "image", "title_text", "action"
+GRADE, FOTO_DA_GRADE, TITULO, ACAO, PRONTO = "recycler_view", "image", "title_text", "action", "done_button"
 CONFIRMAM_A_FOTO = ("concluído", "concluir", "confirmar", "salvar", "feito", "pronto", "ok", "cortar", "escolher", "usar foto", "usar")
 VEZES_DE_CONFIRMAR = 8
 
@@ -216,10 +217,13 @@ def fotos_da_grade(xml):
 
 
 def botao_de_confirmar(xml):
-    """O meio do botão que confirma a foto escolhida, pelo texto ou, sem ele, pelo botão da barra de cima fora da galeria; None sem ele."""
+    """
+    O meio do botão que confirma a foto escolhida: o ✓ da foto inteira, o de texto conhecido ou, sem eles, o da barra de cima fora da
+    galeria; None sem nenhum.
+    """
     elementos = [el for el in ps.elementos(xml) if el["pacote"] == ps.PACOTE]
     for el in elementos:
-        if _limpo(el["texto"] or el["descricao"]).casefold() in CONFIRMAM_A_FOTO:
+        if el["id"] == PRONTO or _limpo(el["texto"] or el["descricao"]).casefold() in CONFIRMAM_A_FOTO:
             return _meio(el["caixa"])
     titulo = next((_limpo(el["texto"]) for el in elementos if el["id"] == TITULO), "")
     if titulo and titulo != GALERIA:
