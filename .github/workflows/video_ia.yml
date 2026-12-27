@@ -135,6 +135,9 @@ jobs:
           envs: QUAIS,DADOS,ACAO,RAMO
           script: |
             cd ~/shopee
+            # As amostras e as sondas do Claude só usam a chave reserva da IA (api_gemini.de_fundo): a principal é dos vídeos do
+            # Rafael. As do Flow, que gastam os créditos dele, usam as duas, para não ficarem sem a conferência.
+            case "$ACAO" in *-amostra|*-amostras|*-sonda|fotos-dos-anuncios) export IA_SO_NA_RESERVA=1 ;; esac
             case "${{ inputs.acao }}" in
               flow) venv/bin/python3 flow_shopee_video.py teste ;;
               flow-sem-gerar) venv/bin/python3 flow_shopee_video.py teste --sem-gerar ;;

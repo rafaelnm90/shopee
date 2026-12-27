@@ -18,6 +18,7 @@ O vídeo pedido na hora (P447 1) pergunta com pressa (com_pressa): cada modelo t
 menos tempo para responder, o vídeo sobe ao Google uma vez só, e, passado o prazo,
 quem pergunta segue sem a resposta.
 """
+import atexit
 import os
 import re
 import asyncio
@@ -43,8 +44,10 @@ client_genai = genai.Client(api_key=GEMINI_API_KEY)
 # As duas chaves dos robôs, pela escolha do Rafael (P415 2, 18/12/2026): "a paga só quando o limite do dia
 # acabar. Se tiver crédito, ok, aí usa, senão aí não usa". A grátis é a de um projeto sem faturamento, que ele
 # cria no AI Studio e manda pelo bot (painel_ia); a paga é a do .env, a do projeto com o faturamento e o crédito
-# pré-pago dele (com os créditos promocionais do Google, gastos antes do dinheiro dele). Os nomes GRATIS e PAGA
-# vão ao log e ao painel; a chave mesmo, nunca. DECISOES.md, Código e manutenção.
+# pré-pago dele (com os créditos promocionais do Google, gastos antes do dinheiro dele). Desde 20/12/2026, quando ele
+# tirou o faturamento daquele projeto, as duas são do Nível gratuito, cada uma com o limite dela, e nada é cobrado:
+# GRATIS é a "Shopee principal", e PAGA, a "Shopee reserva". Os nomes GRATIS e PAGA vão ao log e ao banco; a chave
+# mesmo, nunca. DECISOES.md, Código e manutenção.
 GRATIS, PAGA = "gratis", "paga"
 CHAVE_DA_GRATIS = "ia_chave_gratis"   # {"chave": "...", "guardada_em": "AAAA-MM-DD HH:MM"}
 RELEITURA_DA_GRATIS_S = 60            # o bot guarda a chave num processo e os robôs a leem nos deles
@@ -141,6 +144,8 @@ def _quem_pediu():
 
 def _contar_o_uso(chave, quem=DE_FORA, agora=None):
     """Soma 1 ao dia da chave que respondeu e a quem pediu (CHAVE_DO_USO) e tira os dias mais velhos que DIAS_DO_USO."""
+    if _fundo.get() is not None:
+        _fundo.get().respondidos += 1
     hoje = (agora or datetime.now()).date()
 
     def alterar(dados):
@@ -332,6 +337,58 @@ def prazo_a_mais(segundos):
         pressa.prazo += segundos
 
 
+# O trabalho de fundo (a busca da madrugada dos campeões e as amostras do Claude) pode esperar: a cota do minuto volta logo, e o pedido
+# espera por ela até ESPERA_DO_FUNDO_S, e tenta de novo até VOLTAS_DO_FUNDO vezes. E as amostras só vão à chave reserva: em 27/12/2026,
+# as da manhã gastaram o limite do dia do melhor modelo na principal, a primeira dos vídeos do Rafael.
+ESPERA_DO_FUNDO_S, VOLTAS_DO_FUNDO = 90, 3
+SEM_COTA_NO_FUNDO = "sem cota agora, e este trabalho pode esperar"
+# A tarefa inteira na reserva, pelo ambiente: as amostras que o Claude pede no video_ia.yml, que no fim dizem a conta.
+_da_tarefa = SimpleNamespace(so_na=PAGA, respondidos=0, sem_resposta=0) if os.getenv("IA_SO_NA_RESERVA") else None
+_fundo = contextvars.ContextVar("trabalho_de_fundo_da_ia", default=_da_tarefa)
+if _da_tarefa is not None:
+    atexit.register(lambda: print(f"IA, só na chave reserva: {_da_tarefa.respondidos} pedido(s) respondido(s) e "
+                                  f"{_da_tarefa.sem_resposta} sem resposta"))
+
+
+@contextlib.contextmanager
+def de_fundo(so_na=None):
+    """
+    Os pedidos à IA feitos dentro do bloco, também os das tarefas e threads que ele abre, são de um trabalho que pode esperar: sem
+    cota, ele espera a do minuto e não insiste nos modelos em pausa. so_na: só esta chave (GRATIS ou PAGA), quando há as duas. Dá a
+    conta deles: respondidos e sem_resposta.
+    """
+    conta = SimpleNamespace(so_na=so_na, respondidos=0, sem_resposta=0)
+    ficha = _fundo.set(conta)
+    try:
+        yield conta
+    finally:
+        _fundo.reset(ficha)
+
+
+def _espera_do_fundo(volta):
+    """
+    Os segundos até o 1º modelo voltar, para o pedido do trabalho de fundo tentar de novo; None fora dele, com algum modelo ainda na
+    vez, com a volta longe (a cota do dia) ou na última das VOLTAS_DO_FUNDO.
+    """
+    fundo = _fundo.get()
+    if fundo is None or volta >= VOLTAS_DO_FUNDO or _vez_das_chaves():
+        return None
+    fora = _pausas_de_agora()
+    voltam = [fora.get(_nome_da_pausa(modelo, chave), 0) for chave, _cliente in _chaves_de_agora() for modelo in MODELOS_CASCATA_GEMINI]
+    espera = min(voltam, default=float("inf")) - time.time()
+    return max(1.0, espera) if espera <= ESPERA_DO_FUNDO_S else None
+
+
+def _sem_resposta_no_fundo():
+    """True, com o pedido na conta, quando ele é de um trabalho de fundo: ficar sem resposta é o combinado, e não uma falha."""
+    fundo = _fundo.get()
+    if fundo is None:
+        return False
+    fundo.sem_resposta += 1
+    logger.info(f"⏸️ [IA] Sem resposta: {SEM_COTA_NO_FUNDO}.")
+    return True
+
+
 def _no_relogio_da_pressa():
     """O bloco de um pedido à IA, que conta no prazo do vídeo pedido na hora; sem pressa, nada muda."""
     pressa = _pressa.get()
@@ -363,7 +420,7 @@ def _lentos_no_fim(modelos, chave):
     return sorted(modelos, key=lambda m: _lentos_com_pressa.get(_nome_da_pausa(m, chave), 0) > agora)
 
 
-def _segundos_ate_virada_da_cota():
+def segundos_ate_virada_da_cota():
     """A cota diária do Gemini vira à meia-noite do horário do Pacífico."""
     agora = datetime.now(ZoneInfo("America/Los_Angeles"))
     virada = (agora + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
@@ -377,7 +434,7 @@ def tempo_fora(erro_txt):
     """
     if "429" in erro_txt or "RESOURCE_EXHAUSTED" in erro_txt.upper() or "quota" in erro_txt.lower():
         if "PerDay" in erro_txt:
-            return _segundos_ate_virada_da_cota(), "cota do dia"
+            return segundos_ate_virada_da_cota(), "cota do dia"
         prazo = re.search(r"retry\w*\W{0,6}(?:in\s+)?(\d+(?:\.\d+)?)s", erro_txt, re.IGNORECASE)
         if prazo:
             return float(prazo.group(1)) + 5, "cota do minuto"
@@ -454,20 +511,30 @@ def _chave_parada(chave):
     return _pausas_de_agora().get(f"{SEM_CREDITO}:{chave}", 0) > time.time()
 
 
-def _vez_das_chaves():
+def _chaves_de_agora():
     """
-    [(chave, cliente, modelos)] na ordem da P415 2: a grátis, quando guardada, e a paga (a do .env), cada uma com
-    os modelos dela fora das pausas. A chave sem crédito fica de fora até a pausa dela passar.
+    [(chave, cliente)] na ordem da P415 2: a grátis, quando guardada, e a do .env. A chave sem crédito fica de fora até a pausa dela
+    passar, e o trabalho de fundo pode ir só a uma das duas (de_fundo).
     """
     chaves = []
-    gratis = cliente_da_gratis()
+    gratis, fundo = cliente_da_gratis(), _fundo.get()
     if gratis is not None and not _chave_parada(GRATIS):
         chaves.append((GRATIS, gratis))
     if not _chave_parada(PAGA):
         chaves.append((PAGA, client_genai))
+    so_na = fundo.so_na if fundo is not None and gratis is not None else None
+    return [par for par in chaves if so_na in (None, par[0])]
+
+
+def _vez_das_chaves():
+    """
+    [(chave, cliente, modelos)]: as chaves de agora (_chaves_de_agora), cada uma com os modelos dela fora das pausas. O trabalho de fundo
+    não insiste nos modelos em pausa: sem nenhum, ele espera ou fica para depois.
+    """
+    chaves, no_fundo = _chaves_de_agora(), _fundo.get() is not None
     vez = []
     for posicao, (chave, cliente) in enumerate(chaves):
-        modelos = _modelos_da_vez(chave, ultima=posicao == len(chaves) - 1)
+        modelos = _modelos_da_vez(chave, ultima=posicao == len(chaves) - 1 and not no_fundo)
         if _pressa.get() is not None:
             modelos = _lentos_no_fim(modelos, chave)
         if modelos:
@@ -633,11 +700,28 @@ async def gerar_texto_gemini(prompt, imagens=None):
 
 
 async def _texto_da_cascata(conteudo, quem):
+    volta, acabou = 0, False
+    while not acabou:
+        volta += 1
+        acabou, texto = await _uma_passada(conteudo, quem)
+        if texto:
+            return texto
+        espera = None if acabou else _espera_do_fundo(volta)
+        if espera is None:
+            break
+        await asyncio.sleep(espera)
+    if not acabou and not _sem_resposta_no_fundo():
+        logger.error("❌ [IA] Falha crítica: Nenhum motor da cascata respondeu.")
+    return None
+
+
+async def _uma_passada(conteudo, quem):
+    """Os modelos da vez, um a um: (acabou, o texto do 1º que responder). Acaba também quando o prazo do pedido com pressa passou."""
     for chave, cliente, modelos in _vez_das_chaves():
         for modelo_nome in modelos:
             if _sem_tempo():
                 logger.warning(f"⚠️ [IA] {SEM_TEMPO}.")
-                return None
+                return True, None
             comeco = time.monotonic()
             try:
                 logger.debug(f"⏳ [IA] Consultando motor: {modelo_nome} (chave {chave})...")
@@ -654,7 +738,7 @@ async def _texto_da_cascata(conteudo, quem):
                 if response and response.text:
                     logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome} (chave {chave})!")
                     _contar_o_uso(chave, quem)
-                    return response.text.strip()
+                    return True, response.text.strip()
 
             except Exception as e:
                 gasto = time.monotonic() - comeco
@@ -665,9 +749,12 @@ async def _texto_da_cascata(conteudo, quem):
                 if not tirou:
                     logger.warning(f"⚠️ [IA] Erro no modelo {modelo_nome} (chave {chave}): {str(e)[:80]}...")
                 continue
+    return False, None
 
-    logger.error("❌ [IA] Falha crítica: Nenhum motor da cascata respondeu.")
-    return None
+
+class _FicaParaDepois(Exception):
+    """O pedido de um trabalho de fundo (de_fundo) ficou sem resposta."""
+
 
 class _EnvioFalhou(Exception):
     """O vídeo não subiu ao Google nas tentativas (o erro de rede da última fica em __cause__)."""
@@ -826,18 +913,25 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
         falhas = []   # motivo de cada modelo, para a mensagem de erro final
         # Os modelos que responderam vazio pelo conteúdo do pedido e o que o Google disse nessas recusas.
         recusa = {"vezes": 0, "codigos": set(), "categorias": set()}
-        vez = _vez_das_chaves()
-        if not vez:
-            raise Exception("Nenhuma chave da IA com crédito agora (a chave paga parada por falta de crédito).")
-        for posicao, (chave, cliente, modelos) in enumerate(vez):
-            texto = _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagens, prompt,
-                                       falhas, recusa, ultima=posicao == len(vez) - 1)
-            if texto:
-                _contar_o_uso(chave, quem)
-                return texto
-            if recusa["vezes"]:
-                # A recusa pelo conteúdo se repete na outra chave: o crédito da paga não vai nela.
+        for volta in range(1, VOLTAS_DO_FUNDO + 1):
+            vez = _vez_das_chaves()
+            if not vez and _fundo.get() is None:
+                raise Exception("Nenhuma chave da IA com crédito agora (a chave paga parada por falta de crédito).")
+            for posicao, (chave, cliente, modelos) in enumerate(vez):
+                texto = _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagens, prompt,
+                                           falhas, recusa, ultima=posicao == len(vez) - 1)
+                if texto:
+                    _contar_o_uso(chave, quem)
+                    return texto
+                if recusa["vezes"]:
+                    # A recusa pelo conteúdo se repete na outra chave: o crédito da paga não vai nela.
+                    break
+            espera = None if recusa["vezes"] else _espera_do_fundo(volta)
+            if espera is None:
                 break
+            time.sleep(espera)
+        if not recusa["vezes"] and _sem_resposta_no_fundo():
+            raise _FicaParaDepois()
 
         mensagem = "Todos os modelos da cascata falharam → " + " | ".join(falhas)
         # Com uma recusa pelo conteúdo, quem pediu põe o vídeo de lado (os outros modelos
@@ -850,6 +944,9 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
     try:
         with _no_relogio_da_pressa():
             return await asyncio.to_thread(processar_ia)
+    except _FicaParaDepois:
+        ULTIMO_ERRO_IA = SEM_COTA_NO_FUNDO
+        return None
     except ConteudoBloqueado as e:
         # Quem pediu põe o vídeo de lado: aviso, não erro do robô.
         mensagem, ULTIMA_RECUSA = e.args

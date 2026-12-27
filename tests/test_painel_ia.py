@@ -16,7 +16,7 @@ def test_botao_ia_fica_nas_opcoes_do_servidor_e_mostra_o_claude_ia(bm, Msg, Est)
     rodar(ia.painel_handler(msg, est))
     assert ia.BOTAO_CLAUDE in msg.saidas[0] and rodar(est.get_state()) is None
     assert _textos(ia.teclado_painel()) == [ia.BOTAO_CLAUDE, ia.BOTAO_CHAVE, ia.VOLTAR]
-    assert "Nenhuma chave grátis guardada" in msg.saidas[0]
+    assert "Nenhuma chave principal guardada" in msg.saidas[0]
     # O Voltar é tratado pelo handler das Opções do Servidor, no bot_mestre.
     assert ia.VOLTAR == bm.painel_acessos.VOLTAR
 
@@ -151,7 +151,7 @@ def test_texto_que_nao_e_chave_nem_vai_ao_google_e_a_paga_nao_vira_gratis(bm, Ms
     monkeypatch.setattr(api_gemini, "GEMINI_API_KEY", CHAVE_DE_TESTE)
     msg = Msg(CHAVE_DE_TESTE)
     rodar(bm.painel_ia.receber_chave(msg, est))
-    assert pedidos == [] and msg.apagada and "a paga" in msg.saidas[0] and api_gemini.chave_gratis() is None
+    assert pedidos == [] and msg.apagada and "a reserva" in msg.saidas[0] and api_gemini.chave_gratis() is None
 
 
 def test_so_o_rafael_mexe_na_chave(bm, Msg, Est, monkeypatch):

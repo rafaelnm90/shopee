@@ -512,6 +512,113 @@ def test_o_relatorio_da_gratis_diz_so_a_data_e_os_motivos(duas_chaves):
     assert ia.relatorio_da_gratis()[1] == "nenhuma guardada pelo bot"
 
 
+# --- O trabalho de fundo, que pode esperar ---
+
+def test_as_amostras_so_vao_a_chave_reserva_e_a_principal_fica_para_os_videos(duas_chaves, caplog):
+    # Em 27/12/2026, as amostras do Claude gastaram, das 5h às 6h, o limite do dia do melhor modelo na chave principal.
+    with ia.de_fundo(so_na=ia.PAGA) as conta:
+        assert rodar(ia.gerar_texto_gemini("p")) == "texto da paga" and rodar(ia.analisar_video_gemini("v.mp4", "p")) == "texto da paga"
+        assert duas_chaves.chamadas == [("paga", "a"), ("paga", "a")] and duas_chaves.cliente_gratis.enviados == []
+        # Com a reserva no limite do dia, ela não vai à principal, nem insiste nos modelos em pausa.
+        duas_chaves.paga.update({m: COTA_DO_DIA for m in "abc"})
+        duas_chaves.chamadas.clear()
+        assert rodar(ia.gerar_texto_gemini("p")) is None and duas_chaves.chamadas == [("paga", "a"), ("paga", "b"), ("paga", "c")]
+        assert rodar(ia.gerar_texto_gemini("p")) is None and rodar(ia.analisar_video_gemini("v.mp4", "p")) is None
+        assert len(duas_chaves.chamadas) == 3 and duas_chaves.cliente_paga.enviados == ["v.mp4"]
+    assert (conta.respondidos, conta.sem_resposta) == (2, 3) and ia.ULTIMO_ERRO_IA == ia.SEM_COTA_NO_FUNDO
+    assert "ERROR" not in _niveis(caplog, "[IA]")          # é o combinado, e não uma falha
+    # Fora do bloco, a principal responde, como sempre.
+    assert rodar(ia.gerar_texto_gemini("p")) == "texto da gratis"
+
+
+def test_o_trabalho_de_fundo_usa_as_duas_chaves_quando_nao_escolhe_uma(duas_chaves):
+    duas_chaves.gratis.update({m: COTA_DO_DIA for m in "abc"})
+    with ia.de_fundo() as conta:
+        assert rodar(ia.gerar_texto_gemini("p")) == "texto da paga"
+        duas_chaves.paga.update({m: COTA_DO_DIA for m in "abc"})
+        assert rodar(ia.gerar_texto_gemini("p")) is None
+    assert (conta.respondidos, conta.sem_resposta) == (1, 1)
+
+
+@pytest.mark.parametrize("so_na", [None, ia.GRATIS])
+def test_na_cota_do_minuto_o_trabalho_de_fundo_espera_ela_voltar(duas_chaves, monkeypatch, so_na):
+    esperas = []
+
+    def passa_o_tempo(segundos):
+        esperas.append(segundos)
+        monkeypatch.setattr(ia, "_fora_ate", {})
+        ia.db.salvar_config(ia.CHAVE_DA_PAUSA, {})
+        if len(esperas) in (1, 3):
+            duas_chaves.gratis.clear()
+
+    async def dorme(segundos):
+        passa_o_tempo(segundos)
+
+    def no_limite():
+        duas_chaves.gratis.update({m: COTA_DO_MINUTO for m in "abc"})
+        duas_chaves.paga.update({m: COTA_DO_DIA for m in "abc"})
+
+    with ia.de_fundo(so_na=so_na) as conta:
+        monkeypatch.setattr(ia.asyncio, "sleep", dorme)
+        monkeypatch.setattr(ia.time, "sleep", passa_o_tempo)
+        no_limite()
+        assert rodar(ia.gerar_texto_gemini("p")) == "texto da gratis" and len(esperas) == 1
+        no_limite()
+        assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "texto da gratis" and len(esperas) == 3
+        # A que não volta não prende o trabalho para sempre.
+        no_limite()
+        assert rodar(ia.gerar_texto_gemini("p")) is None and len(esperas) == 3 + ia.VOLTAS_DO_FUNDO - 1
+    assert all(40 <= segundos <= ia.ESPERA_DO_FUNDO_S for segundos in esperas) and conta.sem_resposta == 1
+    # Fora do bloco, ninguém espera: a outra chave ou o texto de reserva responde na hora.
+    no_limite()
+    assert rodar(ia.gerar_texto_gemini("p")) is None and len(esperas) == 3 + ia.VOLTAS_DO_FUNDO - 1
+
+
+def test_com_uma_chave_so_o_trabalho_de_fundo_segue_nela(duas_chaves):
+    ia.tirar_chave_gratis()
+    for so_na in (None, ia.GRATIS, ia.PAGA):
+        with ia.de_fundo(so_na=so_na) as conta:
+            assert rodar(ia.gerar_texto_gemini("p")) == "texto da paga"
+        assert (conta.respondidos, conta.sem_resposta) == (1, 0)
+
+
+def test_as_amostras_do_claude_dizem_a_conta_e_nao_vao_a_principal(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    raiz = Path(ia.__file__).parent
+    programa = """
+import asyncio
+from types import SimpleNamespace as N
+import api_gemini as ia
+def cliente(cota, nome):
+    def responder(model, contents, config=None):
+        if cota: raise RuntimeError("429 RESOURCE_EXHAUSTED PerDay")
+        return N(text="texto da " + nome)
+    return N(models=N(generate_content=responder))
+ia._novo_cliente, ia.client_genai = lambda chave: cliente(False, "principal"), cliente(True, "reserva")
+ia.guardar_chave_gratis("chave-de-teste")
+async def pedir():
+    return await asyncio.gather(ia.gerar_texto_gemini("p"), ia.gerar_texto_gemini("p"))
+print("respostas:", asyncio.run(pedir()))
+"""
+
+    def rodar_a_tarefa(**ambiente):
+        feito = subprocess.run([sys.executable, "-c", programa], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                               env={**os.environ, "PYTHONPATH": str(raiz), "GEMINI_KEY": "x", **ambiente})
+        assert feito.returncode == 0, feito.stderr[-600:]
+        return feito.stdout
+    das_amostras = rodar_a_tarefa(IA_SO_NA_RESERVA="1")
+    assert "respostas: [None, None]" in das_amostras
+    assert "IA, só na chave reserva: 0 pedido(s) respondido(s) e 2 sem resposta" in das_amostras
+    dos_robos = rodar_a_tarefa()
+    assert "respostas: ['texto da principal', 'texto da principal']" in dos_robos and "só na chave reserva" not in dos_robos
+    # As amostras do video_ia.yml pedem isso; as do Flow, que gastam os créditos dele, não.
+    fluxo = (raiz / ".github" / "workflows" / "video_ia.yml").read_text(encoding="utf-8")
+    assert 'case "$ACAO" in *-amostra|*-amostras|*-sonda|fotos-dos-anuncios) export IA_SO_NA_RESERVA=1 ;; esac' in fluxo
+
+
 # --- A pressa do vídeo pedido na hora (P447 1) ---
 
 @pytest.fixture
