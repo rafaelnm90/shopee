@@ -113,7 +113,7 @@ const fonte = readFileSync(new URL("../src/quero/ver/ajudante/tv/FireTv.java", i
 const emQueRede = new Function(`return ${fonte.match(/ EM_QUE_REDE = ([^]*?);\n/)[1]}`)();
 const lugares = tv.shell(emQueRede).split("\n").map((linha) => linha.trim());
 dizer("onde ela escreve o nome dele:", JSON.stringify(lugares));
-assert.ok(lugares.filter((linha) => linha.includes('"AndroidWifi"')).length >= 3, "em três lugares ou mais, entre aspas");
+assert.ok(lugares.filter((linha) => linha.includes('"AndroidWifi"')).length >= 3, `em três lugares ou mais, entre aspas. As redes: ${tv.shell("dumpsys wifi | grep -E 'Net ID: |ID: [0-9]+ SSID: ' | cut -c1-300")}`);
 
 await tocar("--ei posicao 660 --ez pausa true");
 vista = await olhar();

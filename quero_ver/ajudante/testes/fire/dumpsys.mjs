@@ -80,11 +80,11 @@ Packages:
 `,
   wifi: () => `Wi-Fi is enabled
  rec[12]: time=12-27 18:31:03.904 processed=ConnectModeState org=DisconnectedState dest=<null> what=147462(0x24006) 0 0 SSID: Outro BSSID: 02:15:b2:00:01:00 nid: 0
-mWifiInfo SSID: ${wifi.info || "<unknown ssid>"}, BSSID: 02:15:b2:00:01:00, MAC: 02:15:b2:00:00:00, Supplicant state: COMPLETED, RSSI: -50, Link speed: 58Mbps, Net ID: 0, score: 60
+mWifiInfo SSID: ${wifi.info || "<unknown ssid>"}, BSSID: 02:15:b2:00:01:00, MAC: 02:15:b2:00:00:00, Supplicant state: COMPLETED, RSSI: -50, Link speed: 58Mbps, Net ID: ${wifi.info ? 1 : -1}, score: 60
 mNetworkInfo ${redeDoWifi(wifi.rede)}
 WifiConfigManager - Configured networks Begin ----
 ID: 0 SSID: "O de antes" PROVIDER-NAME: null BSSID: null FQDN: null PRIO: 0 HIDDEN: false
-${wifi.salvo ? `* ID: 1 SSID: ${wifi.salvo} PROVIDER-NAME: null BSSID: null FQDN: null PRIO: 0 HIDDEN: false` : ""}
+${wifi.salvo ? `ID: 1 SSID: ${wifi.salvo} PROVIDER-NAME: null BSSID: null FQDN: null PRIO: 0 HIDDEN: false` : ""}
 WifiConfigManager - Configured networks End ----
 `,
   netstats: () => `Active interfaces:

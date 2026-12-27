@@ -38,9 +38,13 @@ final class FireTv extends Tv {
     private static final int PAUSADA = 2;
     private static final int TOCANDO = 3;
 
-    /** O nome do Wi-Fi em todos os lugares em que o Android o escreve, um por linha: a Amazon o esconde em alguns. */
-    private static final String EM_QUE_REDE = "(dumpsys wifi | grep -E 'mWifiInfo SSID: |mNetworkInfo |[*] ID: '; dumpsys netstats | grep -m1 'iface=wlan'; "
-            + "dumpsys connectivity | grep -m1 'NetworkAgentInfo.*WIFI') | grep -oE '( SSID: | extra: |networkId=)(\"[^\"]*\"|[^\",][^,]*)'";
+    /**
+     * O nome do Wi-Fi em todos os lugares em que o Android o escreve, um por linha: a Amazon o esconde em alguns. Das redes guardadas na
+     * TV, só vale a de agora, que se acha pelo número dela.
+     */
+    private static final String EM_QUE_REDE = "w=$(dumpsys wifi | grep -E 'mWifiInfo SSID: |mNetworkInfo |ID: [0-9]+ SSID: '); n=$(echo \"$w\" | grep -m1 -oE 'Net ID: [0-9]+'); "
+            + "(echo \"$w\" | grep -E 'mWifiInfo|mNetworkInfo'; [ \"$n\" ] && echo \"$w\" | grep -m1 \"${n#Net } SSID: \"; dumpsys netstats | grep -m1 'iface=wlan'; "
+            + "dumpsys connectivity | grep -m1 'NetworkAgentInfo.*WIFI') 2>/dev/null | grep -oE '( SSID: | extra: |networkId=)(\"[^\"]*\"|[^\",][^,]*)'";
     /** O nome vem entre aspas. Sem elas, só vale o do primeiro lugar, que, na TV fora de um Wi-Fi, é um aviso entre < e >. */
     private static final List<Pattern> NOME_DO_WIFI = List.of(Pattern.compile("[:=] ?\"(.+)\"$", Pattern.MULTILINE), Pattern.compile("^ SSID: ([^<\"].*)$", Pattern.MULTILINE));
 
