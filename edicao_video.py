@@ -6085,8 +6085,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
-        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, vai_a_cena,
-                                                        rotulo_de_ia)
+        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, dict(escolhas, miniatura=canto), cor,
+                                                        vai_a_cena, rotulo_de_ia)
         if corpo:
             if sem_a_nossa_chamada:
                 textos["chamada"] = ""

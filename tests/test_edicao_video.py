@@ -6692,6 +6692,21 @@ def test_o_comercial_da_foto_vai_com_a_miniatura_e_os_textos_ao_lado_dela(monkey
     assert textos_do_estilo == [direita, None, esquerda]
 
 
+def test_o_estilo_recebe_o_canto_em_que_a_miniatura_ficou(monkeypatch, tmp_path):
+    # Com a coisa do criador no canto dela, a miniatura vai ao outro (P213 1), e os textos do estilo no alto vão ao lado certo.
+    _versoes_de_mentira(monkeypatch)
+    cantos = []
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {
+        "gancho": "O relógio que faltava", "chamada": "Toque no produto", "lugar": "alto", "falas": [], "legendas": []})
+    monkeypatch.setattr(edicao_video, "canto_da_miniatura", lambda video, textos, lado: edicao_video.MINIATURA_A_ESQUERDA)
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda video, estilo, produto, textos, destino, escolhas, *resto:
+                        cantos.append(escolhas["miniatura"]) or ("estilo.mp4", "Dinâmico", None))
+    monkeypatch.setattr(edicao_video, "editar_2", lambda *a, **k: ("", {"textos": [], "legendas": 0}))
+    monkeypatch.setattr(edicao_video, "_largar_o_corpo", lambda corpo: None)
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Relógio", estilo="dinamico")
+    assert cantos == [edicao_video.MINIATURA_A_ESQUERDA]
+
+
 def test_o_estilo_sabe_que_o_video_vai_com_o_rotulo_de_ia(monkeypatch, tmp_path):
     # O vestido de 26/12/2026: a seta subia com o cartão do app, e a legenda do estilo não.
     import estilos_da_edicao

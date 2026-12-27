@@ -36,6 +36,7 @@ import os
 import random
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,13 @@ CENTROS = (478, 528, 578)           # o centro do bloco, do mais alto ao mais ba
 # do Rafael de 25/12/2026: DECISOES.md, Shopee Vídeo.
 TOPO_NO_COMERCIAL, PE_NO_COMERCIAL, LETRA_NO_COMERCIAL = 144, 330, 0.8
 PERTO_NO_COMERCIAL, LETRA_MINIMA_NO_COMERCIAL = 1.04, 50
+# Os textos curtos dos outros vídeos também vão para o alto quando o produto enche o lugar de sempre deles e o alto está livre
+# (_no_alto): num exemplo de 27/12/2026, "O visor é nítido" tapava o visor do relógio, com a parede vazia em cima. Os dois lugares, em
+# px de 720x1280 (o do alto até onde a câmera do estilo traz a imagem), quanto desenho a mais o de sempre precisa ter, o mínimo para
+# haver algo ali e quantos quadros a conta olha. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+LUGAR_DE_SEMPRE, LUGAR_DO_ALTO = (110, 390, 610, 620), (64, 144, 463, 360)
+MAIS_CHEIO, TEM_ALGO, QUADROS_OLHADOS = 1.2, 5.0, 24
+ABAIXO_DO_ALTO = 110                # px: o emoji da Zoeira continua embaixo do texto, também com ele no alto
 # px entre os textos e ela, porque o contorno da letra passa um pouco da medida; e a menor letra ali, para a palavra comprida caber.
 FOLGA_DA_MINIATURA, MENOR_AO_LADO_DELA = 14, 28
 PARTE_COBERTA_PELO_CRIADOR = 0.35   # do tempo: com o criador nesse lugar mais que isso, a edição normal
@@ -1378,19 +1386,69 @@ def _do_criador(por_cima):
 FOLGA_DO_CRIADOR = 12                   # px entre o nosso texto e o do criador
 
 
+def _la_em_cima(marcas):
+    """Os textos vão no alto da tela, ao lado da miniatura? No comercial da foto e no vídeo em que o produto enche o lugar deles."""
+    return bool(marcas.get("da_foto") or marcas.get("no_alto"))
+
+
+def _desenho(quadro, caixa):
+    """
+    Quanto desenho há na caixa (px de 720x1280) do quadro já só com os contornos: a parede lisa dá uns 2, e o produto de perto, de 5
+    para cima.
+    """
+    from PIL import ImageStat
+    vezes = quadro.width / 720
+    return ImageStat.Stat(quadro.crop(tuple(round(medida * vezes) for medida in caixa))).mean[0]
+
+
+def _no_alto(video, textos, marcas, escolhas, duracao):
+    """
+    O lado da miniatura quando os textos curtos vão no alto, ao lado dela, e não no meio da tela: o alto está livre em todos os
+    momentos em que a IA o conferiu (lugares_nos_momentos), sem rosto nem coisa do criador, e o lugar de sempre deles tem bem mais
+    desenho que ele, porque é onde o produto está. "" quando eles ficam no lugar de sempre: com alguém falando (a legenda divide a tela
+    com a chamada vermelha, que é do alto), com a miniatura fora do canto dela ou sem a conta.
+    """
+    import edicao_video
+    lado = escolhas.get("miniatura") or edicao_video.MINIATURA_A_DIREITA
+    lugar = {edicao_video.MINIATURA_A_DIREITA: "alto_esquerda", edicao_video.MINIATURA_A_ESQUERDA: "alto_direita"}.get(lado)
+    momentos = textos.get("lugares_nos_momentos") or ()
+    if not lugar or not marcas.get("textos") or textos.get("da_foto") or textos.get("ao_lado_dela") \
+            or not momentos or any(lugar not in lugares for _de, _ate, lugares in momentos):
+        return ""
+    por_cima = [faixa[2:4] for faixa in (*(marcas.get("rostos") or ()), *_do_criador(textos.get("por_cima")))]
+    if any(topo < LUGAR_DO_ALTO[3] and base > LUGAR_DO_ALTO[1] for topo, base in por_cima):
+        return ""
+    from PIL import ImageFilter
+    quantos = min(QUADROS_OLHADOS, max(6, round(duracao)))
+    quadros = [quadro.convert("L").filter(ImageFilter.GaussianBlur(1)).filter(ImageFilter.FIND_EDGES)
+               for quadro in videos.quadros_dos_tempos(video, [(i + 0.5) * duracao / quantos for i in range(quantos)])]
+    if not quadros:
+        return ""
+    do_meio, do_alto = (statistics.median(_desenho(quadro, caixa) for quadro in quadros)
+                        for caixa in (LUGAR_DE_SEMPRE, LUGAR_DO_ALTO))
+    vai = do_meio >= TEM_ALGO and do_meio >= MAIS_CHEIO * do_alto
+    registro_processos.registrar("shopee_video", PROCESSO_DO_LUGAR, NO_ALTO if vai else NO_MEIO,
+                                 f"desenho: {do_meio:.1f} no meio, {do_alto:.1f} no alto", ok=None)
+    return lado if vai else ""
+
+
+PROCESSO_DO_LUGAR = "edição do vídeo: lugar dos textos do estilo"
+NO_ALTO, NO_MEIO = "no alto, ao lado da miniatura", "no meio da tela"
+
+
 def _faixa(marcas):
     """
-    (topo, pé) da faixa dos textos: TOPO a PE ou, no comercial da foto, o alto da tela, ao lado da miniatura. No vídeo que vai
-    com o Rótulo de IA (marcas["com_o_rotulo"]), o cartão do app fica mais alto, a seta sobe com ele, e o pé sobe junto.
+    (topo, pé) da faixa dos textos: TOPO a PE ou, no comercial da foto e no _no_alto, o alto da tela, ao lado da miniatura. No vídeo que
+    vai com o Rótulo de IA (marcas["com_o_rotulo"]), o cartão do app fica mais alto, a seta sobe com ele, e o pé sobe junto.
     """
-    if marcas.get("da_foto"):
+    if _la_em_cima(marcas):
         return TOPO_NO_COMERCIAL, PE_NO_COMERCIAL
     import edicao_video
     return TOPO, PE - (edicao_video.SUBIDA_COM_O_ROTULO_DE_IA if marcas.get("com_o_rotulo") else 0)
 
 
 def _meio_da_faixa(marcas):
-    """O meio dos textos na largura: o da tela ou o do lugar ao lado da miniatura, no comercial da foto e no _ao_lado_dela."""
+    """O meio dos textos na largura: o da tela ou o do lugar ao lado da miniatura (o comercial da foto, _no_alto e _ao_lado_dela)."""
     return marcas.get("meio_ao_lado", MEIO)
 
 
@@ -1485,7 +1543,7 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
-        faixa, na_de_sempre = _faixa(marcas), not marcas.get("da_foto")
+        faixa, na_de_sempre = _faixa(marcas), not _la_em_cima(marcas)
         if na_de_sempre:
             linhas, alturas, altura = _na_altura_da_faixa(linhas, letra, estilo, faixa[1] - faixa[0] - FOLGA_DO_ALTO)
             centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
@@ -1528,7 +1586,7 @@ def emojis_no_lugar(lugares, marcas, duracao):
             quando = max(inicio, palavra["t"])
             if not nome or fim - quando < 0.5 or (achados and quando - achados[-1]["t"] < ENTRE_OS_EMOJIS):
                 continue
-            tamanho = min(TAMANHO_DO_EMOJI, _faixa(marcas)[1] + 4 - pe)
+            tamanho = min(TAMANHO_DO_EMOJI, _faixa(marcas)[1] + (ABAIXO_DO_ALTO if marcas.get("no_alto") else 4) - pe)
             if tamanho < 76:
                 continue
             achados.append({"nome": nome, "t": round(quando, 2), "fim": fim, "x": _meio_da_faixa(marcas),
@@ -1787,7 +1845,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     """
     O plano do vídeo no estilo, ou None quando não há nenhum texto para pôr nele. legendas: as da fala, no tempo do
     áudio; com_legenda e com_musica: as escolhas do painel; cor: a do produto (RGB). Com textos["da_foto"] (o comercial feito
-    com a foto do anúncio, e o lado da miniatura nele), os textos vão no alto da tela, ao lado dela (_faixa); com
+    com a foto do anúncio, e o lado da miniatura nele) ou textos["no_alto"] (o produto no lugar deles e o alto livre: _no_alto), os
+    textos vão no alto da tela, ao lado dela (_faixa); com
     textos["ao_lado_dela"] (a miniatura desceu até a altura deles: _ao_lado_dela), na coluna que sobra; com
     textos["com_o_rotulo"] (o vídeo vai com o Rótulo de IA ligado), acima da seta, que sobe com o cartão do app.
     """
@@ -1805,13 +1864,14 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
         blocos = _tempos_dos_textos(_fora_da_chamada(_na_troca(curtos, cortes_do_video(video, duracao)), chamada), duracao)
     if not blocos:
         return None
-    if textos.get("da_foto"):
+    lado = textos.get("da_foto") or textos.get("no_alto")
+    if lado:
         import edicao_video
-        esquerda, _topo, direita, _base = edicao_video.caixa_do_alto(textos["da_foto"])
-        esquerda += FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_ESQUERDA else 0
-        direita -= FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_DIREITA else 0
+        esquerda, _topo, direita, _base = edicao_video.caixa_do_alto(lado)
+        esquerda += FOLGA_DA_MINIATURA if lado == edicao_video.MINIATURA_A_ESQUERDA else 0
+        direita -= FOLGA_DA_MINIATURA if lado == edicao_video.MINIATURA_A_DIREITA else 0
         letra.update(no_comercial=True, coluna=direita - esquerda)
-        marcas = dict(marcas, da_foto=True, meio_ao_lado=round((esquerda + direita) / 2))
+        marcas = dict(marcas, meio_ao_lado=round((esquerda + direita) / 2), **{"da_foto" if textos.get("da_foto") else "no_alto": True})
     elif textos.get("ao_lado_dela"):
         esquerda, direita = textos["ao_lado_dela"]
         letra["coluna"] = direita - esquerda
@@ -2083,6 +2143,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
             # Basta uma das duas respostas da IA (ou o robô, que já pôs a dele com a narração) dizer que há música.
             marcas["musica"] = True
             marcas["musica_certa"] = bool(textos.get("musica_certa"))
+        textos["no_alto"] = _no_alto(video, textos, marcas, escolhas, duracao)
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)

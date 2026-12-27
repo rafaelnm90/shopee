@@ -340,6 +340,82 @@ def test_no_comercial_da_foto_todos_os_textos_vao_ao_lado_da_miniatura(som_do_vi
     assert {linha["x"] for texto in do_outro_lado["textos"] for linha in texto["linhas"]} == {458}
 
 
+def _quadro_de_teste(no_alto=False, no_meio=True):
+    """Um quadro do vídeo com a parede lisa e, onde pedem, listras (o produto de perto) no alto ou no meio da tela."""
+    from PIL import Image, ImageDraw
+    quadro = Image.new("RGB", (240, 426), (200, 200, 200))
+    desenho = ImageDraw.Draw(quadro)
+    for vai, (de, ate) in ((no_alto, (40, 122)), (no_meio, (124, 214))):
+        for x in range(0, 240, 6) if vai else ():
+            desenho.line([(x, de), (x, ate)], fill=(20, 20, 20), width=2)
+    return quadro
+
+
+ALTO_LIVRE = {"lugares_nos_momentos": [[0.3, 3.3, ["alto_esquerda", "meio"]], [8.0, 11.0, ["alto_esquerda"]]]}
+CURTOS = {"textos": [{"inicio": 0.5, "texto": "O visor é nítido"}]}
+
+
+@pytest.mark.parametrize("quadro, textos, marcas, escolhas, lado", [
+    ({}, {}, {}, {}, "direita"),
+    ({"no_alto": True}, {}, {}, {}, ""),                                                 # o alto também está cheio
+    ({"no_meio": False}, {}, {}, {}, ""),                                                # o lugar de sempre está vazio
+    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["meio"]]]}, {}, {}, ""),                  # a IA viu o produto no alto
+    ({}, {"lugares_nos_momentos": []}, {}, {}, ""),
+    ({}, {"por_cima": [[10.0, 60.0, 12.0, 20.0, 0.0, 9.0]]}, {}, {}, ""),                # o título do criador no alto
+    ({}, {}, {"rostos": [(0.0, 9.0, 150, 300)]}, {}, ""),
+    ({}, {}, {"rostos": [(0.0, 9.0, 700, 900)]}, {}, "direita"),
+    ({}, {}, {"textos": []}, {}, ""),                                                    # alguém fala: a legenda fica no meio
+    ({}, {"ao_lado_dela": (60, 463)}, {}, {}, ""),
+    ({}, {}, {}, {"miniatura": "esquerda"}, ""),
+    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["alto_direita"]]]}, {}, {"miniatura": "esquerda"}, "esquerda"),
+    ({}, {}, {}, {"miniatura": "sem"}, "")])
+def test_o_texto_vai_no_alto_quando_o_produto_esta_no_lugar_dele(monkeypatch, quadro, textos, marcas, escolhas, lado):
+    # Exemplo de 27/12/2026: "O visor é nítido" em cima do visor do relógio, com a parede vazia no alto da tela.
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [_quadro_de_teste(**quadro) for _ in tempos])
+    achado = ee._no_alto("v.mp4", {**ALTO_LIVRE, **textos}, {**CURTOS, **marcas}, escolhas, 12.0)
+    assert achado == lado
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [])
+    assert ee._no_alto("v.mp4", {**ALTO_LIVRE, **textos}, {**CURTOS, **marcas}, escolhas, 12.0) == ""
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("letra", [0, 1, 2])
+def test_no_alto_os_textos_do_estilo_ficam_ao_lado_da_miniatura_e_a_camera_e_a_de_sempre(som_do_video, monkeypatch, estilo, letra):
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, *a: [4.0, 8.0])
+    curtos = [{"inicio": 0.5, "fim": 4.0, "texto": "O visor é nítido", "forte": "nítido", "emoji": "estrela"},
+              {"inicio": 4.5, "fim": 8.0, "texto": "Conto meus passos", "forte": "passos", "emoji": ""}]
+    p = plano(estilo, texto="", letra=ee.LETRAS[estilo][letra], duracao=12.0, textos={"no_alto": edicao_video.MINIATURA_A_DIREITA},
+              marcas={"textos": curtos, "fala": "", "arremate": None})
+    da_miniatura = edicao_video.CANTO_DA_MINIATURA[0] - edicao_video.LARGURA_DA_MINIATURA
+    assert len(p["textos"]) == 2 and ee.defeitos_do_plano(p) == []
+    for texto in p["textos"]:
+        assert tuple(texto["faixa"]) == (ee.TOPO_NO_COMERCIAL, ee.PE_NO_COMERCIAL)
+        for linha in texto["linhas"]:
+            meia = ee._largura(" ".join(w["texto"] for w in linha["palavras"]), p["letra"], linha["tam"]) / 2 \
+                + linha["tam"] * ee.CONTORNO_POR_TAMANHO
+            assert edicao_video.VISIVEL_NO_APP[0] <= linha["x"] - meia and linha["x"] + meia <= da_miniatura - 8
+    # A câmera continua a do estilo: só o comercial da foto tem a dele. E o emoji continua embaixo do texto, também no alto.
+    vezes = [v for cena in p.get("cenas") or () for v in (cena["de"], cena["ate"])] + [c["vezes"] for c in p.get("aproximacoes") or ()]
+    assert max(vezes) > ee.PERTO_NO_COMERCIAL
+    if estilo == ee.ZOEIRA:
+        assert [emoji["nome"] for emoji in p["emojis"]] == ["estrela"]
+        assert ee.TOPO_NO_COMERCIAL < p["emojis"][0]["y"] < ee.PE_NO_COMERCIAL + ee.ABAIXO_DO_ALTO
+
+
+def test_o_corpo_do_estilo_decide_o_lugar_dos_textos_pelos_quadros(som_do_video, monkeypatch, tmp_path):
+    monkeypatch.setattr(videos, "duracao", lambda v: 12.0)
+    monkeypatch.setattr(videos, "recorte_da_tela", lambda v: "")
+    monkeypatch.setattr(ee, "porque_nao_serve", lambda *a: "")
+    monkeypatch.setattr(edicao_video, "legendas_no_tempo", lambda v, legendas: (legendas, "", ""))
+    monkeypatch.setattr(ee, "marcas_da_ia", lambda *a, **k: {
+        "textos": [{"inicio": 0.5, "fim": 4.0, "texto": "O visor é nítido", "forte": "nítido", "emoji": ""}], "respondeu": True})
+    monkeypatch.setattr(ee, "desenhar", lambda plano, destino: ee.SEM_O_DESENHO)
+    for quadro, topo in (({}, ee.TOPO_NO_COMERCIAL), ({"no_alto": True}, ee.TOPO)):
+        monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos, q=quadro: [_quadro_de_teste(**q) for _ in tempos])
+        ee.corpo("v.mp4", ee.DINAMICO, "Relógio", dict(ALTO_LIVRE), str(tmp_path / "c.mp4"), {"miniatura": "direita"})
+        assert [texto["faixa"][0] for texto in ee.ULTIMO["plano"]["textos"]] == [topo]
+
+
 def test_o_lugar_dos_textos_ao_lado_da_miniatura_que_desceu():
     abaixo, direita, esquerda = edicao_video.MINIATURA_ABAIXO, edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA
     # Embaixo do texto que o criador pôs nos dois cantos, ela chega à altura dos nossos: sobra a coluna do outro lado.
