@@ -184,7 +184,7 @@ export function comoEstaAMistura(vendo) {
   if (pergunta === "saiu") return `A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro ${nomeDele(vendo)} ${onde(item)}.`;
   if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Procurando a sua TV…";
   if (desligou(vendo)) {
-    const { estado, ligue, ligo } = daDesligada(vendo.tipoDaTv);
+    const { estado, ligue, ligo } = daDesligada(vendo.tipoDaTv, vendo.semResposta);
     return `${estado} Você parou em ${minutos(visto)}. Para voltar, ${achada?.acorda ? `toque em Continuar, que eu ${ligo}` : `${ligue} e toque em Continuar`}.`;
   }
   const eEle = certoEm ? "sigo daqui" : `${jaPassa(vendo) ? "abro" : "começo por"} ${nomeDele(vendo)} ${onde(item)}`;

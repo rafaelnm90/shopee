@@ -234,7 +234,7 @@ test("a TV que só é achada minutos depois do toque, já num streaming, foi a p
 test("fala só da TV que achou, e, quando não acha nenhuma, diz isso uma vez só, com o que fazer", async () => {
   const sala = { ...SALA, erro: "sem resposta" };
   const como = async (minuto, tvs) => (await olhar(minuto, tvs, { versao: 10, sessao: 0 })).cartoes.map(({ estado, texto }) => [estado, texto]);
-  assert.deepEqual(await como(0, [LONGE, { ...LG, ...NO_INICIO }, sala]), [["Está em outro Wi-Fi.", ""], ["TV ativa agora, fora dos streamings.", ""], ["Desligada ou longe daqui.", ""]]);
+  assert.deepEqual(await como(0, [LONGE, { ...LG, ...NO_INICIO }, sala]), [["Está em outro Wi-Fi.", ""], ["TV ligada, em espera.", ""], ["Desligada ou longe daqui.", ""]]);
   const nenhuma = "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela";
   assert.deepEqual(await como(1, [LONGE, sala]), [["Está em outro Wi-Fi.", `${nenhuma}.`], ["Desligada ou longe daqui.", ""]]);
   await foiVer(DUNA, { em: 2, ...NA_REDE });

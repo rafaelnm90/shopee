@@ -282,7 +282,7 @@ test("a TV que saiu do streaming não tem o que ler, e o pedido torto ou de quem
   for (const [tv, texto] of [
     [{ ...LG, ligada: false }, "TV desligada."],
     [{ ...LG, ligada: undefined, erro: "outro-wifi" }, "Está em outro Wi-Fi."],
-    [NO_MENU, "TV ativa agora, fora dos streamings."],
+    [NO_MENU, "TV ligada, em espera."],
   ]) {
     const resposta = await foto(0, ["Duna", "10:00"], { tv });
     assert.deepEqual([resposta.titulo, resposta.texto, rotulos(resposta), resposta.deNovo], ["Não achei o nome na tela", texto, ["Tentar de novo"], null]);

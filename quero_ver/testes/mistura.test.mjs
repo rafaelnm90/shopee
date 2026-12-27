@@ -520,13 +520,16 @@ test("com o Fire TV em descanso, ninguém diz que a TV está desligada: o recado
   const PARADO = naFire("com.amazon.tv.launcher").map((tv) => ({ ...tv, ligada: false }));
   const naTv = async (minuto, tv, versao) => (await olhar(minuto, tv, { sessao: 0, versao })).fixo.texto;
   await comecar();
-  assert.equal(await naTv(0, PARADO, 10), "TV do quarto está sem uso. Aperte a casinha no controle do Fire TV, e eu começo por Rick and Morty T1 E1 na HBO Max.");
+  assert.equal(await naTv(0, PARADO, 10), "TV do quarto está em espera. Aperte a casinha no controle do Fire TV, e eu começo por Rick and Morty T1 E1 na HBO Max.");
   await naTv(1, INICIO_DA_FIRE, 10);
   for (let minuto = 2; minuto <= 7; minuto++) await naTv(minuto, COM_SOM, 10);
   await naTv(8, PARADO, 10);
-  const parou = "Fire TV sem uso agora. Você parou em 6 min. Para voltar,";
+  const parou = "Fire TV em espera. Você parou em 6 min. Para voltar,";
   assert.equal(await naTv(8.2, PARADO, 10), `${parou} aperte a casinha no controle do Fire TV e toque em Continuar.`);
   assert.equal(await naTv(8.4, PARADO, 11), `${parou} toque em Continuar, que eu acordo o Fire TV.`);
+  const calado = [{ ...PARADO[0], ligada: undefined, erro: "sem resposta" }];
+  await naTv(9, calado, 11);
+  assert.equal(await naTv(10, calado, 11), "Fire TV desligado. Você parou em 6 min. Para voltar, ligue o Fire TV e toque em Continuar.");
 });
 
 test("na Fire TV, só o ajudante que sabe abrir começa, e a escolha do perfil não conta como episódio", async () => {

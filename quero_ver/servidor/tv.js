@@ -49,7 +49,7 @@ const peloCodigo = (app) => APLICATIVOS[app] || daMarca(app)[1] || null;
 export const paraLer = (olhadas) => [...Object.keys(APLICATIVOS), ...olhadas.map(({ app }) => app)].filter((app) => ![null, "youtube"].includes(peloCodigo(app)));
 
 /** A tela a que a TV volta quando o aplicativo se fecha: a inicial ou a de descanso. */
-const TELA_INICIAL = /launcher|dream|backdrop|screensaver/i;
+const TELA_INICIAL = /launcher|dream|backdrop|screensaver|^com\.webos\.app\.home$/i;
 /** O que ela mostra sem ser streaming: essas duas, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
 const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|venezia|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify|^com\.webos\.app\./i;
 
@@ -113,6 +113,8 @@ export const servicoDa = ({ app, nome }) => peloCodigo(app) || servicoPeloNome(n
 /** O nome do streaming em que ela está, para uma frase. */
 export const nomeDoServico = (olhada) => dadosDoServico(servicoDa(olhada), olhada.nome || daMarca(olhada.app)[2]).nome;
 export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIAL.test(app);
+/** Se ela está conectada, mas ninguém a usa: na tela inicial ou na de descanso e, a Fire TV, também dormindo. */
+export const emEspera = (olhada) => !olhada.erro && (naTelaInicial(olhada) || (olhada.tipo === "fire" && olhada.ligada === false));
 export const foraDosStreamings = ({ app }) => NAO_E_STREAMING.test(app);
 /** A primeira versão do ajudante que abre um episódio na Fire TV, e a que abre um streaming na LG (lg.js) e acorda as outras duas. */
 const ABRE_NA_FIRE = 10;
@@ -149,14 +151,15 @@ export const porqueSemTv = (erro) => SO_A_PESSOA[erro] || (erro === "outro-wifi"
 /** O que se diz da TV desligada: o `estado`, o que a pessoa faz para ligá-la, o que ele faz por ela e quando ela `volta`. */
 const DESLIGADA = { estado: "TV desligada.", ligue: "ligue a TV", ligo: "ligo a TV", volta: "ela ligar" };
 /**
- * A Fire TV quase sempre é um aparelho encaixado na TV. Em descanso, ela não sabe se a TV está desligada ou em outra entrada, com a pessoa
- * vendo a antena: dela só se diz que ninguém a usa (README.md, Decisões do Rafael).
+ * A Fire TV quase sempre é um aparelho encaixado na TV. Dormindo, ela responde, sem saber se a TV está desligada ou em outra entrada, com a
+ * pessoa vendo a antena: dela só se diz que está em espera (README.md, Decisões do Rafael). A que nem responde está desligada mesmo.
  */
-const FIRE_SEM_USO = { estado: "Fire TV sem uso agora.", ligue: "aperte a casinha no controle do Fire TV", ligo: "acordo o Fire TV", volta: "você voltar a ele" };
-export const daDesligada = (tipo) => (tipo === "fire" ? FIRE_SEM_USO : DESLIGADA);
+const FIRE_EM_ESPERA = { estado: "Fire TV em espera.", ligue: "aperte a casinha no controle do Fire TV", ligo: "acordo o Fire TV", volta: "você voltar a ele" };
+const FIRE_DESLIGADO = { estado: "Fire TV desligado.", ligue: "ligue o Fire TV", ligo: "ligo o Fire TV", volta: "ele ligar" };
+export const daDesligada = (tipo, semResposta) => (tipo !== "fire" ? DESLIGADA : semResposta ? FIRE_DESLIGADO : FIRE_EM_ESPERA);
 /** A TV que ele achou está desligada, e só a pessoa pode ligá-la. O `depois` é o que ele faz então. */
 export const pedirParaLigar = ({ nome, tipo }, depois) =>
-  `${nome} está ${tipo === "fire" ? "sem uso. Aperte a casinha no controle do Fire TV" : "desligada. Ligue"}, e eu ${depois}.`;
+  `${nome} está ${tipo === "fire" ? "em espera. Aperte a casinha no controle do Fire TV" : "desligada. Ligue"}, e eu ${depois}.`;
 /** Se a TV só não foi achada. */
 export const naoAchada = ({ erro }) => Boolean(erro) && !SO_A_PESSOA[erro];
 /**
