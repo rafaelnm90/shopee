@@ -48,8 +48,10 @@ const peloCodigo = (app) => APLICATIVOS[app] || daMarca(app)[1] || null;
 /** Os aplicativos em que pode ser preciso ler a tela da TV para saber o que toca (a_fundo.js): os da lista e os destas olhadas. No YouTube não adianta: nele se vê de tudo. */
 export const paraLer = (olhadas) => [...Object.keys(APLICATIVOS), ...olhadas.map(({ app }) => app)].filter((app) => ![null, "youtube"].includes(peloCodigo(app)));
 
-/** A tela a que a TV volta quando o aplicativo se fecha: a inicial ou a de descanso. */
-const TELA_INICIAL = /launcher|dream|backdrop|screensaver|^com\.webos\.app\.home$/i;
+/** A tela a que a TV volta quando o aplicativo se fecha: a inicial, a de descanso ou, na Fire TV, uma página da Amazon que aparece sozinha. */
+const TELA_INICIAL = /launcher|dream|backdrop|screensaver|^com\.webos\.app\.home$|^com\.amazon\.cpl$/i;
+/** Como a Fire TV conta, na resposta inteira dela, que a tela de descanso está por cima do aplicativo da frente. */
+const EM_DESCANSO = /"forca":"Dreaming"/;
 /** O que ela mostra sem ser streaming: essas duas, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
 const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|venezia|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify|^com\.webos\.app\./i;
 
@@ -59,13 +61,15 @@ const simOuNao = (v) => (typeof v === "boolean" ? v : null);
 
 /**
  * Uma olhada numa TV, conferida. Toda TV diz se está ligada e o aplicativo aberto, pelo código (`app`) ou pelo nome (`nome`);
- * algumas contam também o que está tocando: `titulo`, `mais` (a linha de baixo), o episódio, a `posicao` e a `duracao`, em ms.
+ * algumas contam também o que está tocando: `titulo`, `mais` (a linha de baixo), o episódio, a `posicao` e a `duracao`, em ms. A que está
+ * na tela de descanso, com um aplicativo atrás, `descansa`.
  */
 export function olhadaCerta(o) {
   const olhada = {
     em: o.em, tv: texto(o.tv, 80), tipo: texto(o.tipo, 20), app: texto(o.app, 100), nome: texto(o.nome, 100), ligada: simOuNao(o.ligada), tocando: simOuNao(o.tocando),
     titulo: texto(o.titulo, 200), mais: texto(o.mais, 200), temporada: inteiro(o.temporada), episodio: inteiro(o.episodio),
     posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200), ...(o.rede && { rede: texto(o.rede, 1500) }),
+    ...(EM_DESCANSO.test(o.cru) && { descansa: true }),
   };
   // A Google TV conta o que tocou por último, que pode estar em pausa atrás do aplicativo da frente.
   const [naFrente, deQuem] = [peloCodigo(olhada.app), servicoPeloNome(olhada.nome)?.s];
@@ -114,7 +118,7 @@ export const servicoDa = ({ app, nome }) => peloCodigo(app) || servicoPeloNome(n
 export const nomeDoServico = (olhada) => dadosDoServico(servicoDa(olhada), olhada.nome || daMarca(olhada.app)[2]).nome;
 export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIAL.test(app);
 /** Se ela está conectada, mas ninguém a usa: na tela inicial ou na de descanso e, a Fire TV, também dormindo. */
-export const emEspera = (olhada) => !olhada.erro && (naTelaInicial(olhada) || (olhada.tipo === "fire" && olhada.ligada === false));
+export const emEspera = (olhada) => !olhada.erro && (naTelaInicial(olhada) || Boolean(olhada.descansa) || (olhada.tipo === "fire" && olhada.ligada === false));
 export const foraDosStreamings = ({ app }) => NAO_E_STREAMING.test(app);
 /** A primeira versão do ajudante que abre um episódio na Fire TV, e a que abre um streaming na LG (lg.js) e acorda as outras duas. */
 const ABRE_NA_FIRE = 10;
@@ -227,7 +231,7 @@ export async function anotarNoDiario(gaveta, brutas, olhadas) {
   const diario = (await lerJson(gaveta, "tv-contou")) || [];
   // O erro de uma TV fora de alcance traz a porta por onde o celular saiu, outra a cada vez: sem os números, é o mesmo.
   const semNumeros = ({ erro }) => String(erro).replace(/\d+/g, "");
-  const igual = (a, b) => a && semNumeros(a) === semNumeros(b) && ["app", "nome", "titulo", "mais", "episodio", "ligada", "tocando"].every((campo) => a[campo] === b[campo]);
+  const igual = (a, b) => a && semNumeros(a) === semNumeros(b) && ["app", "nome", "titulo", "mais", "episodio", "ligada", "tocando", "descansa"].every((campo) => a[campo] === b[campo]);
   const antes = new Map(diario.map((o) => [o.tv, o]));
   const novas = olhadas.filter((o) => {
     // A resposta da que não soube dizer o nome do Wi-Fi (`rede`) entra uma vez.

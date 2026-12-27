@@ -190,6 +190,12 @@ test("o Fire TV parado não é a TV desligada: o ajudante, o aviso e o app dizem
   assert.equal((await dono("GET", "ajudante")).naTv.texto, parou);
   assert.deepEqual(resumo(await olhar(33, [PARADO])), [["amarelo", conectado, "Você parou Duna em 21 min."]]);
 
+  // Na tela de descanso, o aplicativo continua atrás dela, com o vídeo em pausa.
+  const cru = (forca) => JSON.stringify({ forca, frente: "mCurrentFocus=Window{985756b u0 com.hbo.hbonow/com.wbd.beam.BeamActivity}" });
+  assert.deepEqual(resumo(await olhar(33.2, [{ ...NA_FIRE, tocando: false, cru: cru("Dreaming") }]))[0].slice(0, 2), ["amarelo", conectado]);
+  assert.deepEqual(resumo(await olhar(33.4, [{ ...NA_FIRE, tocando: false, cru: cru("Awake") }]))[0].slice(0, 2), ["verde", "Fire TV ativo agora, na HBO Max."]);
+  assert.equal(await fixo(33.6), parou);
+
   // O que se alimenta da própria TV se apaga com ela, e deixa de responder. Uma vez só pode ser do Wi-Fi.
   const calado = async (minuto) => {
     const resposta = await olhar(minuto, [{ ...QUARTO, erro: "sem resposta" }]);
@@ -708,7 +714,7 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
   const semNada = { vendo: "", foi: null, texto: "", botoes: [] };
   for (const [tv, onde] of casos) assert.deepEqual((await olhar(0, tv)).cartoes, [{ ativa: true, estado: `TV ativa agora, ${onde}.`, ...semNada }]);
   // Na tela inicial e na de descanso, ninguém a usa.
-  for (const tv of [NO_INICIO, { ligada: true, app: "com.webos.app.home" }, { ligada: true, app: "com.android.dreams.basic" }]) {
+  for (const tv of [NO_INICIO, { ligada: true, app: "com.webos.app.home" }, { ligada: true, app: "com.android.dreams.basic" }, { ligada: true, app: "com.amazon.cpl" }]) {
     const { cartoes, naTv } = await olhar(0, tv);
     assert.deepEqual([cartoes, naTv], [[{ ativa: true, emEspera: true, estado: "TV ligada, em espera.", ...semNada }], "🟡 TV ligada, em espera."]);
   }
