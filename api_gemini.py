@@ -61,7 +61,7 @@ QUEM = "quem"
 PASTA_DOS_ROBOS = os.path.dirname(os.path.abspath(__file__))
 DE_FORA = "outros"
 # As funções que só levam o pedido de outra: a conta vai para quem as chamou.
-SO_REPASSAM = frozenset({"_resposta_da_ia", "_resposta_das_fotos", "_json_das_fotos", "_perguntar", "_perguntar_com_as_imagens",
+SO_REPASSAM = frozenset({"_resposta_da_ia", "_resposta_das_fotos", "_json_das_fotos", "_perguntar", "perguntar_com_as_imagens",
                          "_perguntar_de_cada_um", "_sim_ou_nao", "_pedir", "_texto_certo", "gerar_mensagem_gemini"})
 _gratis = {"lida_em": None, "chave": None, "cliente": None}
 

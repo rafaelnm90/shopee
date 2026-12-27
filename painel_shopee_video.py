@@ -125,14 +125,14 @@ async def enviar_um(fonte, na_hora=False, horario=None):
             return f"deu erro ao preparar ({type(e).__name__})"
 
 
-def assistente_em_espera(config):
+def assistente_em_espera(config, agora=None):
     """
     Com o robô automático ativo, o assistente não manda: um cobre o outro, nunca os dois
     juntos. Com a conta de Shopee Vídeo suspensa pela Shopee, espera também. Os horários
     que passam em espera são pulados, como pausado.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
-    return not config["robo_pausado"] or robo.suspensa(config)
+    return not config["robo_pausado"] or robo.suspensa(config, agora)
 
 
 async def verificar_envio():
@@ -141,10 +141,14 @@ async def verificar_envio():
     menos de espera_do_claude.ADIANTO.
     """
     config = ler_config()
-    efetivo = {**config, "pausado": config["pausado"] or assistente_em_espera(config)}
+    adianto = assistente.adianto_do_claude(config["fonte"])
+    # Preparado antes da hora dele, o vídeo vale pela conta na hora em que ele chega: no dia em que a suspensão acaba, o da
+    # 1ª hora depois dela era pulado, porque o preparo ainda caía dentro dela. DECISOES.md, Shopee Vídeo.
+    na_chegada = datetime.now(fuso_horario) + adianto
+    efetivo = {**config, "pausado": config["pausado"] or assistente_em_espera(config, na_chegada)}
     if _envio.locked():
         return
-    horario = assistente.decidir_envio(efetivo, adianto=assistente.adianto_do_claude(config["fonte"]))
+    horario = assistente.decidir_envio(efetivo, adianto=adianto)
     if horario:
         logger.info(f"🎬 [Shopee Vídeo] {await enviar_um(config['fonte'], horario=horario)}.")
 
@@ -348,6 +352,12 @@ AVISO_DA_PAUSA_DO_CURSO = ("⏸️ <b>Robô da Shopee Vídeo pausado pelo curso.
                            "robô volta sozinho.")
 AVISO_DA_VOLTA_DO_CURSO = ("▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou ao normal, como antes do curso. A 1ª coisa que "
                            "ele faz é conferir se a Shopee mudou alguma tela nesse tempo, sem postar nada.")
+# Os cursos acabam em 28/12/2026 com a conta suspensa até 02/01: o robô volta, mas o Postar vídeo está fechado, e o treino das
+# telas passa por ele (robo.adiar_treino_da_suspensao). DECISOES.md, Shopee Vídeo.
+AVISO_DA_VOLTA_NA_SUSPENSAO = ("▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou. A sua conta está suspensa pela Shopee até "
+                               "<b>{quando}</b>: até lá, ele não prepara nem posta vídeo, só responde os comentários, lê a Saúde do "
+                               "Vídeo e cuida do Perfil e da vitrine. Quando a conta voltar, a 1ª coisa que ele faz é conferir se a "
+                               "Shopee mudou alguma tela nesse tempo, e depois os vídeos voltam.")
 
 
 def pausa_no_meio_do_curso(config):
@@ -388,6 +398,8 @@ def pausa_do_curso(agora=None):
         alterar_config(robo_pausado=False, robo_pausa_motivo="", pausado_pelo_curso_em="", robo_retomado_em=momento)
         robo.treinar_na_volta()
         logger.info("▶️ [Robô Shopee Vídeo] O curso terminou: o robô voltou.")
+        if robo.suspensa(config, agora):
+            return AVISO_DA_VOLTA_NA_SUSPENSAO.format(quando=robo.quando_acaba(robo.suspenso_ate(config)))
         return AVISO_DA_VOLTA_DO_CURSO
     return ""
 
@@ -884,9 +896,9 @@ def replanejar_hoje():
 
 def linha_do_plano(no_plano, pela_faixa, coisa):
     """
-    O plano do dia é feito à meia-noite, e a faixa e o Horário do Robô mudados o refazem na hora
-    (P157 1); com os pontos de penalidade lidos depois, o número de hoje continua o do plano, e a
-    linha diz isso ("" quando são o mesmo).
+    O plano do dia é feito à meia-noite. A faixa e o Horário do Robô mudados o refazem na hora (P157 1), e os pontos de
+    penalidade que mudam de degrau também (P145); no resto (os Vídeos por Dia do assistente), o número de hoje continua o
+    do plano, e a linha diz isso ("" quando são o mesmo).
     """
     if no_plano == pela_faixa:
         return ""
@@ -1639,8 +1651,8 @@ COMO_FUNCIONA = (
     "3️⃣ <b>No dia a dia.</b> O robô avisa quando deixa um rascunho pronto. Toque em Rascunhos do Robô 📝 "
     "e aprove ✅ ou recuse ❌. O recusado que foi feito hoje ganha outro no lugar ainda hoje, com outro vídeo, "
     "quando cabe no horário do robô. Os aprovados ficam em Aprovados para Postar ⏳ (lá, o Postar Agora 🚀 posta na "
-    "hora) e saem espalhados no horário do robô, e você recebe o link do post. Depois de postar, o robô curte "
-    "o vídeo, comenta nele (um texto curto chamando para comprar) e "
+    "hora) e saem espalhados pelo horário do robô, com o maior espaço que couber entre um e outro, e você recebe o "
+    "link do post. Depois de postar, o robô curte o vídeo, comenta nele (um texto curto chamando para comprar) e "
     "curte o comentário; 1 vez por dia, faz o mesmo num post dos últimos 30 dias.\n\n"
     "4️⃣ <b>Motorola desconectou?</b> Chega um aviso. No Motorola: Configurações → Sistema → Opções do "
     "desenvolvedor → ligue a <b>Depuração por Wi-Fi</b>. Depois: Robô Automático 🤖 → <b>Retomar "
@@ -3357,7 +3369,8 @@ async def aprovar_handler(message: types.Message, state: FSMContext):
                              + sem_eles, parse_mode="HTML")
     else:
         await message.answer(f"✅ Aprovado. O robô posta por volta de <b>{_data_curta(quando)}</b> e manda aqui o "
-                             f"link do post e o comentário.{sem_eles} Até lá, ele fica em <b>{BOTAO_APROVADOS}</b>, "
+                             f"link do post e o comentário.{sem_eles} Aprovando outros, os horários se ajustam, para todos "
+                             f"saírem bem espaçados no dia. Até lá, ele fica em <b>{BOTAO_APROVADOS}</b>, "
                              f"onde o {BOTAO_POSTAR_AGORA} posta na hora.", parse_mode="HTML")
     await mostrar_rascunho(message, state, depois_de=rascunho["id"], depois_de_resolver=True,
                            lista=LISTA_DOS_RASCUNHOS)

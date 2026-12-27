@@ -646,13 +646,26 @@ def test_sem_um_texto_certo_a_frase_errada_sai_do_convite(bm, monkeypatch):
         return VISTO_EM_22_12
     monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
     texto = rodar(bm.texto_do_convite("Recomende o canal."))
-    assert texto == ("Gente, achei um grupo VIP gratuito maravilhoso! 😱 Só sai oferta garimpada todo dia, com o link "
-                     "certinho pra comprar.")
+    assert texto == "😱 Só sai oferta garimpada todo dia, com o link certinho pra comprar."
 
     async def so_o_erro(_pedido):
         return "Comenta EU QUERO! Te mando no direct."
     monkeypatch.setattr(bm, "gerar_texto_gemini", so_o_erro)
     assert rodar(bm.texto_do_convite("Recomende o canal.")) == bm.CONVITE_SEM_A_IA
+
+
+def test_o_canal_nao_se_elogia_como_se_fosse_alguem_de_fora(bm):
+    """O convite da Central escrito pela IA como se uma pessoa tivesse descoberto o canal (visto até 26/12/2026)."""
+    from textos_dos_canais import erra
+    for texto in ("Gente, descobri o canal Central de Achadinhos VIP! 🛍️✨ Vale muito a pena conferir!",
+                  "Gente, viciei no canal Central de Achadinhos VIP! 😱", "Achei o canal perfeito: Central de Achadinhos VIP!",
+                  "Acabei de entrar num grupo ótimo!", "Tô viciada nesse canal!"):
+        assert erra(texto), texto
+    for texto in ("Gente, fica a dica da nossa Central de Achadinhos VIP 👀 Todo dia saem ofertas garimpadas por lá.",
+                  "Na Central de Achadinhos, cada oferta já vem com o link pronto. Garanta a sua!", "Quem achou o produto certo volta sempre.",
+                  "Venha conhecer os achados de hoje na nossa Central!"):
+        assert not erra(texto), texto
+    assert "como uma pessoa que achou" in bm.REGRA_DO_CONVITE
 
 
 PROMESSAS_DE_22_12 = (

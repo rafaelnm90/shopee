@@ -210,6 +210,8 @@ def test_a_resposta_ao_comentario_puxa_conversa(monkeypatch):
     assert resposta.endswith("Vai usar em qual cômodo?")
     assert "termine com uma pergunta curta" in pedidos[0] and "numa reclamação, não" in pedidos[0]
     assert "Porta temperos" in pedidos[0] and "sem prometer nada" in pedidos[0]
+    # Quem recebeu o produto errado, com defeito ou falso ouve como resolver.
+    assert "pedir a devolução pelo aplicativo da Shopee" in pedidos[0] and it.TAMANHO_DA_RESPOSTA >= 120
 
 
 def test_ia_sem_nada_especifico_para_dizer_no_feed_responde_curtir(monkeypatch):
@@ -1057,6 +1059,17 @@ def test_feed_pula_a_live_e_o_video_do_rafael_curte_e_comenta_um_de_outro_criado
     app.atual, app.indice = "inicio", 0
     robo.interagir_no_feed(app, momento("2026-10-24 12:00"))
     assert app.comentarios == {2: ["Que achado! 0"], 3: ["Que achado! 1"]}
+
+
+def test_depois_da_troca_do_nome_do_perfil_os_videos_de_antes_continuam_sendo_dele(avisos, ia_do_feed):
+    # P467 1: com o nome novo no perfil, o app pode mostrar o de antes por um tempo, e o robô nunca comenta no próprio vídeo.
+    assert not robo._da_conta("Loja Rafa") and not robo._da_conta("")
+    robo.gravar_estado(conta_marca=it.marca("Nome Novo"), contas_marcas=[it.marca("Loja Rafa"), it.marca("Nome Novo")])
+    assert robo._da_conta("Loja Rafa") and robo._da_conta("Nome Novo") and not robo._da_conta("Ana Achados")
+    app = CelularDoFeed()
+    assert robo.interagir_no_feed(app, momento("2026-10-24 10:00")) == "feed: 1 vídeo curtido e comentado"
+    assert app.comentarios == {2: ["Que achado! 0"]}
+    assert robo._live_propria({"anfitriao": "Loja Rafa"}) and not robo._live_propria({"anfitriao": "Ana Achados"})
 
 
 def test_rodada_do_feed_faz_um_video_so_mesmo_com_os_5_do_dia_por_fazer(avisos, ia_do_feed):
@@ -2048,6 +2061,109 @@ def test_resposta_ao_comentario_vai_ao_privado_com_o_comentario_a_resposta_e_o_l
                       "Estampado:\n\nMaria Souza: Amei esse vestido, tem tamanho 10?\nResposta: Tem sim! Corre que "
                       "esse vestido é sucesso\n\n🔗 https://s.shopee.com.br/meuVideo"]
     assert _linhas_do_link() == [("copiado", "resposta")]
+
+
+# --- Quem diz que o produto é falsificado ---
+
+@pytest.mark.parametrize("comentario, diz", [
+    ("Chegou hoje e é falsificado, que raiva", True),
+    ("Veio falso, cuidado", True), ("isso é réplica gente", True), ("Produto pirata", True), ("não é original", True), ("Nao e original não", True),
+    ("Comprei e é falso, como devolvo?", True), ("Recebi uma falsificação!!", True), ("é fake", True),
+    ("É original ou réplica?", False), ("esse é falsificado?", False), ("Não é falso não, comprei e amei", False), ("não é réplica, é o original", False),
+    ("Amei esses cílios falsos", False), ("flor falsa linda demais", False), ("Qual a voltagem?", False), ("Chegou rápido", False), ("", False), (None, False)])
+def test_so_quem_diz_que_o_produto_e_falso_vira_alerta(comentario, diz):
+    assert it.diz_que_e_falso(comentario) is diz
+
+
+FALSIFICADO = "Chegou hoje e é falsificado, que raiva"
+
+
+class CelularDaReclamacao(CelularDasRespostasComLink):
+    def __init__(self, **kwargs):
+        super().__init__(linhas=(f'Maria Souza comentou no seu vídeo: "{FALSIFICADO}"', "Ana curtiu seu vídeo."), **kwargs)
+
+    def _comentarios(self):
+        return [[no.replace("Amei esse vestido, tem tamanho 10?", FALSIFICADO) for no in nos] for nos in super()._comentarios()]
+
+
+def test_a_reclamacao_de_produto_falso_chega_em_alerta_e_o_produto_nao_volta(avisos, ia):
+    robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
+    ident = robo.criar("video:1", None)
+    robo.atualizar(ident, estado="postado", postado_em="2026-08-20 10:00:00", titulo="Vestido lindo ✨", itens_do_video=["555"])
+    depois = momento("2026-10-24 10:00")
+    assert robo.produtos_que_nao_voltam(depois) == set()
+    assert robo.responder_comentarios(CelularDaReclamacao(), depois) == "respostas: 1 respondido"
+    assert avisos == ["🚨 Uma pessoa comentou que o produto do seu vídeo de Vestido Infantil Gatinho Estampado é falsificado:\n\n"
+                      f"Maria Souza: {FALSIFICADO}\nResposta: Tem sim! Corre que esse vestido é sucesso\n\nO vídeo fica no ar, como "
+                      "está. Se quiser apagar, abra pelo link: a Shopee pode dar pontos de punição por produto falsificado. Vídeo novo dele "
+                      "o robô já não faz.\n\n🔗 https://s.shopee.com.br/meuVideo"]
+    # Nem meses depois, nem quando ele vende pelos vídeos.
+    pedidos = {"p1": {"data": "2026-12-01", "status": "COMPLETED", "itens": [{"id": "555", "qtd": 9, "tipo": robo.vendas.ORIGEM_DO_VIDEO}]}}
+    robo.db.salvar_config("banco_pedidos", pedidos)
+    dezembro = momento("2026-12-02 10:00")
+    assert robo.produtos_que_nao_voltam(dezembro) == {"555"} and robo.campeoes_de_volta(dezembro) == set()
+    assert not robo.o_produto_volta("555", "robô", dezembro) and robo.o_produto_volta("777", "robô", dezembro)
+
+
+def test_a_reclamacao_num_video_postado_a_mao_alerta_sem_dizer_que_o_robo_evita_o_produto(avisos, ia):
+    robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
+    assert robo.responder_comentarios(CelularDaReclamacao(), momento("2026-10-24 10:00")) == "respostas: 1 respondido"
+    assert avisos[0].startswith("🚨 Uma pessoa") and "o robô já não faz" not in avisos[0]
+    assert robo.ditos_falsos() == set()
+
+
+def test_o_produto_que_ja_estava_fora_nao_alerta_de_novo(avisos, ia):
+    # P474: o Rafael já soube e já decidiu; a reclamação seguinte chega como qualquer comentário respondido.
+    robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
+    ident = robo.criar("video:1", None)
+    robo.atualizar(ident, estado="postado", postado_em="2026-10-20 10:00:00", titulo="Vestido lindo ✨", itens_do_video=["555"])
+    robo.replicas.tirar(["555"])
+    assert robo.responder_comentarios(CelularDaReclamacao(), momento("2026-10-24 10:00")) == "respostas: 1 respondido"
+    assert avisos[0].startswith("💬 Robô da Shopee Vídeo: respondi") and "🚨" not in avisos[0] and FALSIFICADO in avisos[0]
+
+
+@pytest.mark.parametrize("hora, resultado", [("16/10/2026 12:43", "respostas: 1 reclamação antiga, sem resposta"),
+                                              ("18/10/2026 12:43", "respostas: 1 respondido"), ("", "respostas: 1 respondido")])
+def test_a_reclamacao_que_passou_do_prazo_da_devolucao_fica_sem_resposta(monkeypatch, avisos, hora, resultado):
+    # Na volta de uma pausa longa: dizer que dá para devolver, semanas depois, não ajuda quem comprou.
+    texto, topo = f'Maria Souza comentou no seu vídeo: "{FALSIFICADO}"', "Ana curtiu seu vídeo."
+    robo.gravar_estado(respostas_topo=it.marca(topo))
+    monkeypatch.setattr(robo, "_ler_notificacoes", lambda *a, **k: [
+        {"texto": texto, "hora": hora, "chave": it.marca(texto)}, {"texto": topo, "hora": "", "chave": it.marca(topo)}])
+    monkeypatch.setattr(robo, "_responder_um", lambda d, t, agora, *a: it.guardar(it.marca(t), "comentario", "respondido", agora) or "respondido")
+    monkeypatch.setattr(robo, "pausa", lambda *a: None)
+    agora = momento("2026-10-24 10:00")
+    assert robo.responder_comentarios(None, agora) == resultado and avisos == []
+    # Um fim é um fim: a leitura seguinte não volta a ela.
+    assert it.terminado(it.marca(texto)) and robo.ler_estado()["respostas_topo"] == it.marca(texto)
+
+
+def test_a_reclamacao_que_o_robo_nao_responde_tambem_chega_ao_rafael(avisos, monkeypatch):
+    async def pula(*_a, **_k):
+        return ""
+    monkeypatch.setattr(it, "gerar_resposta", pula)
+    robo.gravar_estado(respostas_topo=it.marca("Ana curtiu seu vídeo."))
+    assert robo.responder_comentarios(CelularDaReclamacao(), momento("2026-10-24 10:00")) == "respostas: 1 pulado"
+    assert avisos[0].endswith(f"🚨 A pessoa diz que o produto é falsificado:\nMaria Souza: {FALSIFICADO}")
+
+
+def test_o_produto_do_video_punido_como_contrafeito_nao_volta_e_o_do_recurso_aceito_volta(avisos):
+    """O vídeo do robô, o que o Rafael postou com os passos do assistente e o de recurso aceito."""
+    from types import SimpleNamespace
+    ap, asv, agora = robo.apelacoes, robo.assistente, momento("2026-12-20 10:00")
+    do_robo = robo.criar("video:1", None)
+    robo.atualizar(do_robo, estado="postado", postado_em="2026-10-01 10:00:00", titulo="Tênis", itens_do_video=["555"])
+    aceito = robo.criar("video:2", None)
+    robo.atualizar(aceito, estado="postado", postado_em="2026-10-01 11:00:00", titulo="Bolsa", itens_do_video=["666"])
+    titulo = "Relógio de pulso para todo dia #relogio"
+    asv.registrar("viral:9", "enviado", agora=momento("2026-10-02 10:00"), item="777")
+    asv.guardar_o_mandado("viral:9", SimpleNamespace(video=SimpleNamespace(file_id="arq")), asv.para_voltar(
+        {"titulo": titulo, "comentario": "x"}, [{"nome": "Relógio"}], "https://exemplo.com"))
+    ap.guardar("Contrafeito", "02/10/2026 10:00:00", "Não Recorrido", titulo="Tênis", rascunho=do_robo, agora=momento("2026-10-02 12:00"))
+    ap.guardar("Contrafeito", "03/10/2026 10:00:00", "Não Recorrido", titulo=titulo, agora=momento("2026-10-03 12:00"))
+    ap.guardar("Contrafeito", "04/10/2026 10:00:00", "Bem-sucedido", titulo="Bolsa", rascunho=aceito, agora=momento("2026-10-04 12:00"))
+    ap.guardar("Produto Irrelevante", "05/10/2026 10:00:00", "Não Recorrido", titulo="Bolsa", rascunho=aceito, agora=momento("2026-10-05 12:00"))
+    assert robo.ditos_falsos() == {"555", "777"} == robo.produtos_que_nao_voltam(agora)
 
 
 # --- Quantos comentários por dia (P266) ---

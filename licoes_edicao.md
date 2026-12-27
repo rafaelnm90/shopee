@@ -792,6 +792,37 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       a variação de cor que está no anúncio), e os quadros comparados com a foto desempatam;
     - nunca dizer ao Rafael que a punição é falso positivo antes de olhar os quadros ao lado da foto do anúncio.
 
+89. **A frase do começo em duas falas (26/12, 17h).** Dos anúncios que ficam meses no ar, mostrados na aula 78 do curso 26: "EU: não tenho
+    um tênis branco que combina com tudo / SHOPEE:", e o tênis aparece. Na abertura, a frase sozinha é a pergunta, e a imagem que se
+    revela, a resposta. O robô já faz (`cena_da_frase.em_duas_falas`), e serve nas edições do Claude:
+    - a 1ª fala é a queixa ou a falta de quem ainda não tem o produto, com um pouco de graça, sem dizer o nome da solução;
+    - "A Shopee:" entra sozinha, embaixo, uns 0,6 s antes de a imagem se revelar, na mesma letra branca do "Eu:"; o dourado fica na parte
+      forte da queixa;
+    - o "Eu:" vai na mesma linha do começo da frase: miúdo em cima, como o "Achei na Shopee", ninguém o lê;
+    - o 1º quadro do vídeo tem de mostrar o produto inteiro, porque ele é a resposta: com uma mão ou uma sala vazia, a piada não fecha.
+
+90. **As nuvens do amanhecer (27/12, 0h).** Para o que é macio ou de dormir: a frase dourada no céu do amanhecer, a câmera entra na nuvem, a
+    tela fica branca, e o vídeo aparece quando a névoa se abre. Foi para o robô (`desenho_das_nuvens.py`). **O que aprendi:**
+    - nuvem feita só de manchas parece pedra: o que a faz macia é o vinco redondo entre um gomo e outro e a luz de um lado só, dourada no
+      alto e lilás embaixo, com o pé sumindo na névoa;
+    - a nuvem é macia: desenhada na metade do tamanho e aumentada, ninguém vê a diferença, e a cena sai umas 6 vezes mais rápida. O que
+      tem letra, o céu com a frase e o vídeo, fica no tamanho inteiro;
+    - a tela branca dura 0,15 s: mais que isso parece defeito;
+    - o vídeo aparece primeiro no meio, onde o produto está, e as beiradas da névoa somem por último;
+    - o alto de cada banco precisa de folga em cima: sem ela, a nuvem saía cortada reta.
+
+91. **O mostrador do relógio, e o vídeo comprido sem fala (27/12, 0h50).** O vídeo tinha 46 s de mão mexendo no produto, e a versão do robô,
+    inteira, ficou parada e sem texto no fim. A minha ficou com 23 s: a frase dourada num mostrador, o ponteiro de luz corre e revela o vídeo, e
+    cada cena ganha um texto só dela. **O que aprendi:**
+    - o que segura a pessoa no vídeo sem fala é a troca de cena: uma por assunto, de 2 a 3,5 s, cada uma com o seu texto. Duas cenas seguidas do
+      mesmo menu cansam, e uma basta;
+    - o bruto comprido não cabe na memória do desenho: antes, separar só os pedaços usados;
+    - no pedaço separado, um quadro do bruto para cada quadro do vídeo, sem inventar quadro no meio: na velocidade quebrada, o dedo saía rasgado;
+    - o zoom também empurra a imagem: com o ponto fixo mais alto, o produto desce e sai de baixo do texto;
+    - o número que conta na tela (passos, minutos) anda no mesmo tempo da imagem que o mostra;
+    - quando o bruto acaba com a câmera balançando, o fim vai num quadro parado, com a câmera chegando devagar e um brilho passando por ele;
+    - um desenho de cada vez: dois ao mesmo tempo fazem a prova estourar o tempo.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

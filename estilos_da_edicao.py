@@ -42,6 +42,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import cena_da_frase
 import db
 import promessas
 import registro_processos
@@ -318,7 +319,8 @@ def _pedido_sem_fala(estilo, nome, duracao, quantos, frase="", na_cena=False, tr
         f"Você edita vídeos curtos de produto para o Brasil. Veja o vídeo ({duracao:.0f} s), do produto \"{nome}\". "
         f"Ninguém fala do produto nele, e ele vai no estilo {NOMES[estilo]}, com textos curtos na tela. "
         + (_REGRAS_DA_ZOEIRA if estilo == ZOEIRA else _REGRAS_DO_DINAMICO)
-        + (f"Antes do vídeo, esta frase abre sozinha na tela: \"{frase}\". Os textos seguem dela, sem repeti-la. "
+        + (f"Antes do vídeo, esta frase abre sozinha na tela: \"{cena_da_frase.com_a_resposta(frase, ' / ')}\". Os textos seguem dela, "
+           "sem repeti-la. "
            if frase and na_cena else
            f"O 1º texto é esta frase, e os outros seguem dela: \"{frase}\". " if frase else "") + _NUNCA
         + "Só vale o que o vídeo mostra.\n\nResponda só com um JSON com estas chaves:\n"
@@ -375,7 +377,8 @@ def _rostos(bruto, duracao):
 
 
 # As promessas ficam no promessas.py.
-PRECO_OU_COMPRA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bbarat", re.IGNORECASE)
+PRECO_OU_COMPRA = re.compile(r"r\$|\breais\b|\d+\s*%|\bdesconto|\bpromo|\boferta|\bfrete|\bgr[áa]tis\b|\bgarant|\bbarat|\bcaros?\b"
+                             r"|\bpechinch|\bpaguei\b|\bcust(?:a|ou)\b", re.IGNORECASE)
 # O que o vídeo não tem como provar: a amostra das 16h41 de 24/12/2026 disse "Veio o sachê de brinde" e "Vem com etiqueta oficial".
 SEM_PROVA = re.compile(r"\bbrindes?\b|\boficia(?:l|is)\b|\borigina(?:l|is)\b|\baut[êe]ntic\w+|\bleg[íi]tim\w+", re.IGNORECASE)
 
@@ -543,7 +546,7 @@ def _momentos_na_tela(curtos, duracao):
     return momentos
 
 
-def _perguntar_com_as_imagens(video, momentos, duracao, pedido, instantes=None, partes=None):
+def perguntar_com_as_imagens(video, momentos, duracao, pedido, instantes=None, partes=None):
     """
     O texto que a IA responde ao pedido vendo cada momento do vídeo ([(início, fim)], em segundos): as partes do tempo dele (os
     QUADROS_DE_CADA_TEXTO, sem elas) ou os instantes ({letra: parte do tempo dele}), com a letra de cada um, numa imagem com o
@@ -577,7 +580,7 @@ def ver_as_imagens(video, momentos, duracao, pedido, partes=None):
     resposta dela e None sem os quadros. Também a narração (narracao_shopee_video._com_a_imagem).
     """
     import edicao_video
-    resposta = _perguntar_com_as_imagens(video, momentos, duracao, pedido, partes=partes)
+    resposta = perguntar_com_as_imagens(video, momentos, duracao, pedido, partes=partes)
     if resposta is None:
         return None
     return _por_numero((edicao_video._json_do_texto(resposta) or {}).get("textos"), len(momentos))
@@ -839,8 +842,9 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     momentos = momentos_do_video(video, duracao, estilo, DEPOIS_DA_CENA if na_cena else A_FRASE_ABRE if frase else 0.0, chamada)
     if not momentos:
         return None
-    depois_da_frase = f"Antes delas, a pessoa lê esta frase: \"{frase}\". As linhas seguem dela, sem repeti-la. " if frase else ""
-    resposta = _perguntar_com_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
+    depois_da_frase = (f"Antes delas, a pessoa lê esta frase: \"{cena_da_frase.com_a_resposta(frase, ' / ')}\". As linhas seguem dela, "
+                       "sem repeti-la. ") if frase else ""
+    resposta = perguntar_com_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
         nome=nome, estilo=NOMES[estilo], tom=_TOM_DOS_MOMENTOS[estilo], frase=depois_da_frase, limite=LIMITE_DO_TEXTO_CURTO,
         o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], emojis=", ".join(emojis),
         exemplo="\n".join("- " + "; ".join(f"{vista}: \"{texto}\"" for vista, texto in historinha)
@@ -1527,7 +1531,8 @@ def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
     """
     O som do vídeo em números: a voz (no volume das músicas), a nossa música só quando o vídeo não tem uma, baixa sob
     cada fala, e os efeitos. com_musica: o painel deixa a música entrar; musica: o arquivo dela. O silêncio entre as
-    palavras vale mais que o que a IA ouviu (sem_nada_por_baixo), menos com a música que o robô já pôs (musica_certa).
+    palavras vale mais que o que a IA ouviu (sem_nada_por_baixo), menos com a música que o robô já pôs (musica_certa); e o
+    que toca por baixo e não é música, só barulho (separacao_shopee_video.sem_musica), não a segura.
     """
     com_som = not videos.mudo(video)
     com_voz = bool(palavras) and marcas.get("fala") != "conversa"
@@ -1535,6 +1540,9 @@ def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
     if com_voz and not marcas.get("musica_certa"):
         fundo = fundo_das_pausas(video, palavras) if not ja_tem else None
         ja_tem = (fundo is not None and fundo < FUNDO_JA_CHEIO) or (ja_tem and not sem_nada_por_baixo(video, palavras))
+    if ja_tem and not marcas.get("musica_certa"):
+        import separacao_shopee_video as separacao
+        ja_tem = not separacao.sem_musica(video)
     entra = bool(com_musica and musica and not ja_tem)
     som = {"efeitos": [dict(e, ganho=_ganho(e["som"], com_voz)) for e in efeitos], "ja_tem_musica": bool(ja_tem)}
     if com_som and marcas.get("fala") != "conversa":

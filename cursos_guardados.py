@@ -926,7 +926,10 @@ def textos_da_pagina(xml):
 
 
 def links_na_tela(xml):
-    """Os links à vista e livres para o dedo, [(texto, endereço escrito ou "", centro)], sem o Voltar, as abas e a barra de baixo."""
+    """
+    Os links à vista e livres para o dedo, [(texto, endereço escrito ou "", o ponto onde o dedo o segura)], sem o Voltar, as abas e a
+    barra de baixo.
+    """
     links, nos = [], _nos(xml)
     barra = min((no["caixa"][1] for no in _na_barra_de_baixo(nos)), default=None)
     # No site das abas, só os do texto: com a outra aba aberta, cada aula da lista também é um link.
@@ -934,7 +937,7 @@ def links_na_tela(xml):
     if do_texto is None and any(no["id"] == ID_DA_AULA for no in nos):
         return []
     for no in nos:
-        texto, ponto = " ".join((no["descricao"] or no["texto"]).split()), cursos_robo._centro(no["caixa"])
+        texto, ponto = " ".join((no["descricao"] or no["texto"]).split()), cursos_robo.pontos_do_link(no["caixa"])[0]
         if do_texto and not nova._dentro(ponto, do_texto):
             continue
         if (no["classe"] != "View" or not no["clicavel"] or not texto or FIXO_DA_PAGINA.fullmatch(texto) or proibido(no)
@@ -976,10 +979,15 @@ def _ler_a_pagina(d, pasta, pausa):
         ditos = conta_dos_comentarios(xml) if ditos is None else ditos
         cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
         textos = cursos_robo.juntar_os_textos(textos, textos_da_pagina(xml))
-        for texto, endereco, ponto in links_na_tela(xml):
-            if any(lido == texto for lido, _endereco in links):
+        a_vista = links_na_tela(xml)
+        for texto, endereco, ponto in a_vista:
+            # O "clique aqui" pode levar a outro endereço na linha de baixo ou na tela seguinte: sai pelo endereço, não pelo nome.
+            repetido = sum(1 for outro, _end, _ponto in a_vista if outro == texto) > 1 or cursos_robo.NOME_DE_QUALQUER_LINK.fullmatch(texto)
+            if not repetido and any(lido == texto for lido, _end in links):
                 continue
-            links.append((texto, endereco or cursos_robo.endereco_do_link(d, ponto, pausa)))
+            achado = (texto, endereco or cursos_robo.endereco_do_link(d, ponto, pausa))
+            if achado not in links:
+                links.append(achado)
         nova.trazer_os_anexos(d, xml, pasta, anexos, pausa, anexos_na_tela, _tocar, pagina_de_aula)
         _rolar(d, pausa)
     return textos, links, telas, list(anexos.values()), ditos

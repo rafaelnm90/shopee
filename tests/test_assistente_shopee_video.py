@@ -1181,6 +1181,43 @@ def test_o_video_de_outro_produto_da_lugar_ao_proximo(monkeypatch, na_hora):
     assert asv.CONFERIDO in bot.mensagens[-1][1]
 
 
+def test_o_video_feito_por_ia_com_um_detalhe_diferente_do_anuncio_fica_de_lado(monkeypatch):
+    # 26/12/2026: o tênis punido era feito por IA pelo criador, com a língua e a etiqueta trocadas. A página da Shopee sobre vídeos de IA
+    # diz que a troca pequena já faz dele um Produto Irrelevante: os quadros são comparados com a foto do anúncio, e vai o próximo.
+    import checkup
+    import postador_shopee_video as ps
+    bot, comparados = _com_edicao(monkeypatch, [], []), []
+    por_video = {"trocado": (True, ["a língua do tênis"]), "igual": (True, []), "filmado": (False, ["nem é olhado"])}
+
+    async def gerar(arquivo, nome="", leves=False, **_k):
+        return dict(TEXTOS, feito_por_ia=por_video[os.path.basename(arquivo)[:-4]][0])
+
+    async def comparar(quadros, foto, nome):
+        comparados.append(quadros[0])
+        return {"iguais": ["a sola"], "diferentes": por_video[quadros[0]][1]}
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo: [os.path.basename(arquivo)[:-4]])
+    monkeypatch.setattr(asv.apelacoes, "comparar", comparar)
+    monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"foto")
+    _fila(("filmado", LEGENDA, "archive/filmado.mp4", "2026-10-02 08:00"), ("igual", LEGENDA, "archive/igual.mp4", "2026-10-02 09:00"),
+          ("trocado", LEGENDA, "archive/trocado.mp4", "2026-10-02 11:00"))
+    for _ in range(2):
+        assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = 'trocado'") == (
+        asv.STATUS_OUTRO_PRODUTO, asv.DETALHE_TROCADO)
+    assert consultar("SELECT COUNT(*) FROM shopee_video_enviados WHERE status = 'enviado'") == (2,)
+    assert comparados == ["trocado", "igual"]                                   # o filmado não gasta a IA
+    assert consultar("SELECT COUNT(*), MAX(ok) FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_DE_IA) == (2, None)
+    assert checkup.classificado("shopee_video", asv.PROCESSO_DO_DE_IA)
+    # No que volta dos não postados, ele chega ao Claude como outro produto, com o que a IA viu.
+    async def preparar(_bot, _admin, video, *_resto):
+        video["vistos"].append("a língua do tênis")
+        return asv.DETALHE_TROCADO
+    monkeypatch.setattr(asv, "_preparar_e_enviar", preparar)
+    volta = rodar(asv.refazer_este(None, 1, {"chave": "c1", "passos": {"link": "x"}}, "cru.mp4", "pronto.mp4"))
+    assert volta == (asv.OUTRO_PRODUTO, {"a_ia_viu": "a língua do tênis"})
+
+
 def test_sem_a_resposta_da_ia_o_video_vai_com_o_aviso_para_conferir(monkeypatch):
     bot = _com_edicao(monkeypatch, [], [])
 
@@ -1568,6 +1605,31 @@ def test_envios_do_dia_seguem_a_escada_dos_pontos():
     assert 4 <= asv.quantos_hoje(config, "2026-11-10") <= 6
 
 
+def test_o_plano_do_dia_segue_os_pontos_que_mudam_de_degrau_no_meio_dele():
+    # Em 02/01/2027 a conta volta: com os pontos zerando só depois da leitura de 1º/01, o plano da meia-noite sairia com o
+    # teto de 2, e a leitura da manhã só valeria no dia seguinte. O degrau novo refaz o de hoje, sem acumular o que passou.
+    import apelacoes_shopee_video as apelacoes
+    import db
+    config = {"limite_min": 8, "limite_max": 12, "inicio": 8, "fim": 22}
+
+    def as_(hora):
+        return datetime.strptime(f"2027-01-02 {hora}", "%Y-%m-%d %H:%M").replace(tzinfo=fuso_horario)
+    db.salvar_config(apelacoes.CHAVE_DA_SAUDE, {"saude_pontos": 9, "saude_lida_em": "2027-01-01 08:00:00"})
+    assert len(asv.estado_do_dia(config, as_("00:05"))["horarios"]) == 2
+    # Os mesmos pontos, ou outros no mesmo degrau: o plano fica.
+    db.salvar_config(apelacoes.CHAVE_DA_SAUDE, {"saude_pontos": 10, "saude_lida_em": "2027-01-02 04:20:00"})
+    assert len(asv.estado_do_dia(config, as_("04:25"))["horarios"]) == 2
+    db.salvar_config(apelacoes.CHAVE_DA_SAUDE, {"saude_pontos": 0, "saude_lida_em": "2027-01-02 12:00:00"})
+    estado = asv.estado_do_dia(config, as_("12:05"))
+    assert 8 <= len(estado["horarios"]) <= 12 and estado["pontos"] == 0
+    assert estado["feitos"] == sum(h <= "12:05" for h in estado["horarios"]) > 0
+    assert asv.decidir_envio({**config, "pausado": False}, as_("12:06")) is None or estado["horarios"][estado["feitos"]] == "12:06"
+    assert asv.estado_do_dia(config, as_("12:10"))["horarios"] == estado["horarios"]
+    # O plano de antes desta regra, sem os pontos guardados, segue como está até o dia mudar.
+    db.salvar_config(asv.CHAVE_DIA, {"data": "2027-01-02", "horarios": ["09:00"], "feitos": 1})
+    assert asv.estado_do_dia(config, as_("12:15"))["horarios"] == ["09:00"]
+
+
 # --- Postei ✅ (P156 1) ---
 
 class BotComBotao(Bot):
@@ -1934,7 +1996,7 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
 def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(monkeypatch):
     # Escolha do Rafael (10/12, P371 1): no modo assistente, o vídeo em que alguém fala por cima de uma música que
     # abafa a fala vai com a fala separada e a música bem baixa, sem o lembrete do Rótulo de IA (a voz é a do vídeo).
-    # O do grupo dos amigos vai como veio.
+    # O do grupo dos amigos também, desde 27/12/2026 ("Se pudesse ser igual, ficaria legal, né?").
     import db
     import edicao_video
     import postador_shopee_video as ps
@@ -1984,9 +2046,9 @@ def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(m
     assert editados[0][1] == b"separado" and editados[0][0].endswith("_separado.mp4")
     assert not os.path.exists(editados[0][0])
     assert "Rótulo de conteúdo gerado por IA" not in bot.envios[-1]["conteudo"]
-    # O do grupo dos amigos vai como veio.
+    # O do grupo dos amigos também.
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
-    assert separados == ["archive/novo.mp4"] and editados[-1][0] == "archive/velho.mp4"
+    assert separados == ["archive/novo.mp4", "archive/velho.mp4"] and editados[-1][1] == b"separado"
 
 def test_comentario_para_colar_fala_do_cupom_do_video_so_com_ele():
     # Escolha do Rafael (26/11, P314 1): com o cupom do vídeo valendo, o pedido do comentário diz o cupom e o que não
@@ -2481,6 +2543,7 @@ def test_pedido_do_amigo_passa_pelos_videos_sem_o_produto_no_link_sem_contar_nas
     # P318 1: no grupo, o vídeo de link de vídeo (ou sem oferta) fica de lado sem gastar a IA nem a edição e não conta
     # nas 5 tentativas: com os 5 mais novos assim, o amigo recebe o 6º no mesmo toque (em 26/11, às 21:00, recebeu o
     # "toque de novo mais tarde").
+    _sem_a_escolha_pelo_valor(monkeypatch)
     ias = _cinco_de_link_de_video_e_um_de_produto(monkeypatch)
     bot = BotDoGrupo()
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
@@ -2505,6 +2568,7 @@ def test_pedido_do_rafael_no_grupo_tambem_passa_por_eles_e_o_privado_continua_co
 
 def test_pedido_no_grupo_desiste_depois_de_passar_por_30_sem_gastar_a_ia(monkeypatch):
     # O teto dos que o pedido passa sem contar (PASSADOS_POR_PEDIDO): o pedido termina, e o que sobra fica na fonte.
+    _sem_a_escolha_pelo_valor(monkeypatch)
     _cinco_de_link_de_video_e_um_de_produto(monkeypatch)
     monkeypatch.setattr(asv, "PASSADOS_POR_PEDIDO", 3)
     assert rodar(asv.preparar_para_o_amigo(BotDoGrupo(), 42, AMIGO, _as("14:00"))) == asv.NENHUM_PARA_O_AMIGO

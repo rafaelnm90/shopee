@@ -1134,9 +1134,63 @@ def test_a_musica_tem_batida_ou_notas_e_o_barulho_da_cena_nao(tmp_path):
     assert baixa == pytest.approx(videos.batida_e_notas(sons["batida"]), abs=0.12)
     assert videos.batida_e_notas(str(tmp_path / "nao_ha.mp4")) == (0.0, 0.0)
     assert videos.batida_e_notas(_wav(tmp_path / "curto.wav", batida[:taxa])) == (0.0, 0.0)
+    # O que não deu para medir não é barulho: ninguém sabe o que é.
+    assert [videos.so_barulho(sons[nome]) for nome in ("batida", "acorde", "chiado", "maos", "nada")] == [False] * 2 + [True] * 3
+    assert not videos.so_barulho(str(tmp_path / "nao_ha.mp4")) and not videos.so_barulho(str(tmp_path / "curto.wav"))
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
 def test_as_nossas_musicas_tem_batida():
     for _nome, arquivo in edicao_video.MUSICAS:
         assert videos.tem_batida(os.path.join(edicao_video.PASTA_DA_MIDIA, arquivo)), arquivo
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_as_passagens_de_cena_pegam_o_corte_parecido_e_a_mistura_e_nao_a_camera_que_anda(tmp_path):
+    # 27/12/2026: o mesmo chinelo, no mesmo lugar, noutra cor, passava sem a nota do ffmpeg ver o corte, e a mistura de duas cenas também.
+    def cena(cor, produto, segundos, anda=0):
+        return (f"color=c={cor}:s=240x320:r=30:d={segundos},drawbox=x=60:y=80:w=130:h=120:color={produto}:t=fill,"
+                f"drawbox=x=100:y=110:w=40:h=40:color=black:t=fill,crop=180:320:'{anda}*t':0")
+    video = str(tmp_path / "cenas.mp4")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", cena("0xE8E0D8", "0x2040A0", 2, anda=12), "-f", "lavfi", "-i",
+         cena("0xE8E0D8", "0x40A040", 2, anda=12), "-f", "lavfi", "-i", cena("0x503020", "0xF0F0F0", 2), "-filter_complex",
+         "[0][1]concat=n=2:v=1[a];[a]settb=1/30,fps=30[a1];[2]settb=1/30,fps=30[b1];[a1][b1]xfade=transition=fade:duration=0.5:offset=3.5",
+         "-pix_fmt", "yuv420p", video], check=True, capture_output=True)
+    assert not any(1.9 < t < 2.1 for t in videos.cortes(video))
+    corte, mistura = videos.passagens(video)
+    assert abs(corte[0] - 2.0) <= 0.07 and corte[1] - corte[0] <= 0.07
+    assert abs(mistura[0] - 3.55) <= 0.15 and abs(mistura[1] - 3.95) <= 0.15
+    # Quem não abre não tem passagem nenhuma.
+    assert videos.passagens(str(tmp_path / "nada.mp4")) == []
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_o_compasso_da_musica_diz_onde_cada_batida_cai(tmp_path):
+    # O vídeo encurtado (P475 1) corta na batida: num som com uma batida a cada 0,6 s a partir de 0,25 s, a conta tem de achar as duas
+    # coisas, e, 20 batidas depois, continuar em cima.
+    numpy = pytest.importorskip("numpy")
+    taxa, som = 44100, None
+    som = numpy.random.default_rng(5).standard_normal(taxa * 14) * 0.01
+    toque = numpy.sin(2 * numpy.pi * 180 * numpy.arange(9000) / taxa) * numpy.exp(-numpy.arange(9000) / 1800) * 0.7
+    for inicio in numpy.arange(0.25, 13.5, 0.6):
+        som[int(inicio * taxa):int(inicio * taxa) + 9000] += toque
+    entre, primeira = videos.compasso(_wav(tmp_path / "batida.wav", som))
+    assert entre == pytest.approx(0.6, abs=0.004) or entre == pytest.approx(1.2, abs=0.008)
+    fora = (primeira - 0.25) / 0.6
+    assert abs(fora - round(fora)) * 0.6 < 0.06
+    # Sem batida (o chiado) ou sem som, nenhum compasso.
+    assert videos.compasso(_wav(tmp_path / "chiado.wav", numpy.random.default_rng(6).standard_normal(taxa * 8) * 0.1)) is None
+    assert videos.compasso(str(tmp_path / "nao_ha.mp4")) is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_a_copia_leve_e_menor_e_leva_o_som(tmp_path):
+    grande, leve = tmp_path / "grande.mp4", tmp_path / "leve.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=2", "-f", "lavfi", "-i",
+                    "sine=440:d=2", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(grande)],
+                   check=True)
+    assert videos.copia_leve(str(grande), str(leve))
+    assert videos.tamanho_do_quadro(str(leve)) == (540, 960) and videos.tem_audio(str(leve))
+    assert abs(videos.duracao(str(leve)) - 2) < 0.2 and leve.stat().st_size < grande.stat().st_size
+    assert not videos.copia_leve(str(tmp_path / "sumiu.mp4"), str(tmp_path / "nada.mp4"))

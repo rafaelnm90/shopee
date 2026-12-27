@@ -178,6 +178,17 @@ def so_a_musica(video):
 SO_A_MUSICA = "só a música"
 
 
+def sem_musica(video):
+    """
+    O som diz que não há música nenhuma no vídeo, só a voz e o barulho da cena? Com alguém falando, pelo que sobra dele sem a voz; sem
+    ninguém, pelo som inteiro (videos.so_barulho). False também quando não deu para medir.
+    """
+    palavras = videos.palavras_faladas(video)
+    if not palavras:
+        return palavras is not None and videos.so_barulho(video)
+    return videos.medida_uma_vez(SO_A_MUSICA, video, lambda: _separar_a_musica(video)) == ()
+
+
 def _separar_a_musica(video):
     """
     O que o so_a_musica diz; () quando não há música, que também vale como medido. A separação que falha nunca segura o vídeo: a
@@ -270,6 +281,12 @@ def _resposta_da_ia(video, pedido):
     except ValueError:
         return {}
     return dados if isinstance(dados, dict) else {}
+
+
+def alguem_fala(video):
+    """A IA, ouvindo o vídeo, diz se alguém fala nele (o canto não conta): True ou False; None sem a resposta dela."""
+    fala = _resposta_da_ia(video, PROMPT_DA_FALA_OU_CANTO).get("fala")
+    return fala if isinstance(fala, bool) else None
 
 
 def porque_nao_separar(video):

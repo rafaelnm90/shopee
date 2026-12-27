@@ -343,13 +343,13 @@ def test_nenhum_texto_curto_fica_junto_da_chamada_vermelha(som_do_video, monkeyp
     assert len(sem_ela) == len(ditos)
     p, com_ela = na_tela({"chamada": "Garanta o seu na vitrine abaixo"})
     de, ate = ee.tempo_da_chamada({"chamada": "Garanta"}, 24.0)
-    assert (de, ate) == (16.05, 19.55) and p["chamada"] == [16.05, 19.55]
+    assert (de, ate) == (17.75, 21.25) and p["chamada"] == [17.75, 21.25]
     assert all(fim <= de or entra >= ate for entra, fim, _texto in com_ela) and ee.defeitos_do_plano(p) == []
     # O que ainda estaria na tela sai antes dela; o que entraria com ela fica de fora.
     assert [texto for *_tempo, texto in com_ela] == [texto.lower() for _quando, texto in ditos[:-1]]
     # A conta do plano pega os dois juntos, se um dia voltarem a ficar.
     com_defeito = json.loads(json.dumps(p))
-    com_defeito["textos"][-1]["fim"] = 17.0
+    com_defeito["textos"][-1]["fim"] = 18.5
     assert ee.defeitos_do_plano(com_defeito) == [ee.DOIS_TEXTOS]
 
 
@@ -667,6 +667,42 @@ def test_a_musica_que_a_ia_nao_ouviu_nao_ganha_a_nossa_por_cima(tmp_path, monkey
     monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or open(a[-1], "wb").close() or "")
     edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
     assert len(chamadas) == (0 if ha else 1) and recebidos[-1][0] == ("bruto.mp4" if ha else "pronto_com_musica.mp4")
+
+
+@pytest.mark.parametrize("ouviu", [True, None])
+def test_o_barulho_que_a_ia_tomou_por_musica_nao_deixa_o_video_sem_a_nossa(tmp_path, monkeypatch, ouviu):
+    # Em 26/12/2026, 3 vídeos com o barulho da cena abriram em silêncio e foram sem música nenhuma: a IA dizia que havia.
+    video, destino, chamadas = str(tmp_path / "bruto.mp4"), str(tmp_path / "pronto.mp4"), []
+    open(video, "wb").write(b"v")
+    recebidos = _editor_que_anota(monkeypatch, {} if ouviu is None else {"tem_musica": ouviu})
+    monkeypatch.setattr(videos, "palavras_faladas", lambda v: [(0.0, 0.4, "Olha")])
+    monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or open(a[-1], "wb").close() or "")
+    for so_barulho in (False, True):
+        monkeypatch.setattr(separacao_shopee_video, "sem_musica", lambda v: so_barulho)
+        edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
+        assert len(chamadas) == so_barulho and recebidos[-1][0] == ("pronto_com_musica.mp4" if so_barulho else "bruto.mp4")
+    # A que o robô pôs com a narração, por baixo da voz, está lá mesmo quando a medida não a acha.
+    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", tem_musica=True)
+    assert len(chamadas) == 1 and recebidos[-1][0] == "bruto.mp4"
+
+
+@pytest.mark.parametrize("palavras, marcas, fundo", [
+    ([{"t": 0.0, "fim": 0.4}], {"musica": False}, 5.0), ([{"t": 0.0, "fim": 0.4}], {"musica": True}, 5.0), ([], {"musica": True}, None)])
+def test_o_barulho_por_baixo_da_fala_nao_segura_a_nossa_musica(monkeypatch, palavras, marcas, fundo):
+    # O ventilador ligado enche as pausas da fala como uma música: a medida diz qual dos dois é.
+    monkeypatch.setattr(videos, "mudo", lambda v: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda v: -16.0)
+    monkeypatch.setattr(ee, "fundo_das_pausas", lambda v, p: fundo)
+    monkeypatch.setattr(ee, "sem_nada_por_baixo", lambda v, p: False)
+    monkeypatch.setattr(ee, "_voz_irregular", lambda v, p: False)
+    entrou = {}
+    for so_barulho in (False, True):
+        monkeypatch.setattr(separacao_shopee_video, "sem_musica", lambda v: so_barulho)
+        som = ee.som_do_plano("v.mp4", marcas, palavras, True, "calma.m4a", [], 9.0)
+        entrou[so_barulho] = "musica" in som
+        assert som["ja_tem_musica"] is not so_barulho
+    assert entrou == {False: False, True: True}
+    assert "musica" not in ee.som_do_plano("v.mp4", dict(marcas, musica=True, musica_certa=True), palavras, True, "calma.m4a", [], 9.0)
 
 
 def test_as_pausas_em_silencio_dizem_que_nao_ha_musica_sem_separar_o_video(monkeypatch):

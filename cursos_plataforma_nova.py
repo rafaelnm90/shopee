@@ -534,15 +534,32 @@ def em_tela_cheia(xml):
             and caixa[3] - caixa[1] >= ALTURA_NA_TELA_CHEIA * (pagina[3] - pagina[1]))
 
 
-def duracao_no_player(xml):
-    """A duração do vídeo que o player mostra (o tempo maior dentro da caixa do vídeo), em segundos; None sem ela."""
+def _tempos_do_player(xml):
+    """Os tempos dentro da caixa do vídeo, em segundos, cada um com o lugar dele: (segundos, caixa)."""
     caixa = caixa_do_video(xml)
     if not caixa:
-        return None
-    tempos = [segundos_do_player(no["texto"]) for no in cursos_robo._nos(xml)
+        return []
+    tempos = [(segundos_do_player(no["texto"]), no["caixa"]) for no in cursos_robo._nos(xml)
               if _dentro(_centro(no["caixa"]), caixa)]
-    tempos = [t for t in tempos if t is not None]
-    return max(tempos) if tempos else None
+    return [(segundos, onde) for segundos, onde in tempos if segundos is not None]
+
+
+def duracao_no_player(xml):
+    """A duração do vídeo que o player mostra (o tempo maior dentro da caixa do vídeo), em segundos; None sem ela."""
+    return max((segundos for segundos, _onde in _tempos_do_player(xml)), default=None)
+
+
+def posicao_no_player(xml):
+    """
+    Em que segundo o vídeo está, pelo relógio do player: o tempo logo à esquerda da duração ("0:07 / 1:43"). None sem os
+    dois. O da miniatura da barra do tempo, que fica escondido na árvore, não conta: ele está à direita.
+    """
+    tempos = _tempos_do_player(xml)
+    if not tempos:
+        return None
+    _duracao, (esquerda, alto, _direita, pe) = max(tempos, key=lambda tempo: tempo[0])
+    antes = [(onde[2], segundos) for segundos, onde in tempos if onde[2] <= esquerda and alto <= _centro(onde)[1] <= pe]
+    return max(antes)[1] if antes else None
 
 
 def endereco_na_barra(xml):
@@ -1974,6 +1991,21 @@ def voltar_ao_comeco(d, pausa):
     return bool(midia) and midia["estado"] != "tocando" and midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR
 
 
+def do_comeco_antes_do_play(d, pausa):
+    """
+    O vídeo que abriu adiantado volta ao começo antes do play (voltar_ao_comeco), pelo relógio do player ou, sem ele, pela
+    sessão de mídia. Quando a aula de antes acaba, o site abre a seguinte e a toca sozinho ("Próximo em N segundos"): em
+    27/12/2026, a aula 118 do curso 26 foi gravada a partir do segundo 7, que a conferência de depois do play deixa passar
+    (cursos_robo.COMECO_TOLERADO). True com o vídeo parado no começo.
+    Pedido do Rafael: DECISOES.md, Trabalho com o Claude.
+    """
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    posicao = posicao_no_player(d.dump_hierarchy())
+    if posicao is None:
+        posicao = (cursos_robo.midia_do_chrome(d) or {}).get("posicao") or 0
+    return posicao <= cursos_robo.COMECO_DO_REINICIAR or voltar_ao_comeco(d, pausa)
+
+
 # --- O vídeo deitado em tela cheia (P336 1) ---
 # Mapa de 19/12/2026: o toque no botão da tela cheia, com o vídeo pausado no começo, deita a tela sozinho (o Chrome gira
 # para o vídeo deitado), sem a barra do Chrome, e a tecla voltar sai dela, de volta à página da aula, em pé. A tela
@@ -2060,6 +2092,7 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
     aula = cursos_robo.lista_do_curso(numero)[indice - 1]
     if not _texto_do_video_antes_do_play(d, numero, indice, aula, pausa, vigiar):
         return False, False, SAIU_NA_LEITURA_DO_TEXTO
+    do_comeco_antes_do_play(d, pausa)
     deitada = False
     if cursos_robo.VIDEO_DEITADO:
         porque = entrar_na_tela_cheia(d, pausa)
@@ -2462,9 +2495,9 @@ def links_da_publicacao(xml):
 
 def links_com_nome(xml):
     """
-    Os links do texto da aula à vista e livres para o dedo, [(texto, centro)], na ordem da página: o nó clicável com a
-    descrição, como na plataforma de antes, abaixo do cabeçalho e até a lista dos módulos. Ficam de fora o caminho no alto
-    da página, o Anterior e o Próximo, o que tem o endereço por extenso (links_da_publicacao) e o cortado no pé da tela.
+    Os links do texto da aula à vista e livres para o dedo, [(texto, o ponto onde o dedo o segura)], na ordem da página: o nó
+    clicável com a descrição, como na plataforma de antes, abaixo do cabeçalho e até a lista dos módulos. Ficam de fora o caminho
+    no alto da página, o Anterior e o Próximo, o que tem o endereço por extenso (links_da_publicacao) e o cortado no pé da tela.
     """
     nos = _nos_da_pagina(xml)
     perfil = _no_do_perfil(xml)
@@ -2472,10 +2505,13 @@ def links_com_nome(xml):
     fim = min((m["caixa"][1] for m in modulos_na_tela(xml)), default=max((no["caixa"][3] for no in nos), default=0))
     links = []
     for no in nos:
-        texto, centro = " ".join(no["descricao"].split()), _centro(no["caixa"])
-        if (cursos_robo._e_link(no) and not LINK.search(texto) and not FIXO_DA_PAGINA.fullmatch(texto)
-                and comeco < centro[1] < fim - FOLGA_DA_BORDA and ponto_livre(xml, centro)):
-            links.append((texto, centro))
+        texto = " ".join(no["descricao"].split())
+        if not cursos_robo._e_link(no) or LINK.search(texto) or FIXO_DA_PAGINA.fullmatch(texto):
+            continue
+        livre = next((ponto for ponto in cursos_robo.pontos_do_link(no["caixa"])
+                      if comeco < ponto[1] < fim - FOLGA_DA_BORDA and ponto_livre(xml, ponto)), None)
+        if livre:
+            links.append((texto, livre))
     return links
 
 
@@ -2781,8 +2817,10 @@ def _ler_a_pagina(d, pasta, pausa, anexos=None, primeiro=1):
         # Na tela que não andou, os links já foram segurados.
         com_nome = links_com_nome(xml) if retrato != antes else []
         for texto, ponto in com_nome:
-            # O mesmo nome pode levar a outros endereços: o repetido na tela é segurado de novo, e sai pelo endereço.
-            unico = abriu or sum(1 for outro, _ponto in com_nome if outro == texto) == 1
+            # O mesmo nome pode levar a outros endereços: o repetido na tela é segurado de novo, e sai pelo endereço. O "clique
+            # aqui" sozinho na tela também: ele pode ser outro que o da tela de antes.
+            unico = abriu or (sum(1 for outro, _ponto in com_nome if outro == texto) == 1
+                              and not cursos_robo.NOME_DE_QUALQUER_LINK.fullmatch(texto))
             if toques >= cursos_robo.TOQUES_LONGOS_POR_AULA or (unico and any(lido == texto for lido, _end in links)):
                 continue
             toques += 1

@@ -66,6 +66,7 @@ import edicao_claude
 import epocas
 import escolhas_da_edicao
 import espera_do_claude as espera
+import gaveta_dos_amigos as gaveta
 import legendas
 import narracao_shopee_video as narracao
 import pack_de_videos
@@ -154,6 +155,7 @@ SEM_TEXTO_DA_IA = "a IA não gerou o texto; o vídeo foi pulado"
 VIOLACAO = "vídeo pulado por possível violação das diretrizes"
 # O logo de uma loja, o @ de quem gravou ou a marca de outro app por cima do vídeo dos outros (LOGOS_POR_CIMA, logo_que_tira).
 COM_LOGO = "vídeo de lado: tem por cima o logo de uma loja, o @ de outra pessoa ou a marca de outro app"
+DETALHE_TROCADO = "vídeo de lado: feito por IA, com um detalhe diferente do anúncio"
 
 PROMPT = """Atue como um especialista em Growth Hacking e Marketing para Shopee. Analise \
 detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para postar na Shopee Vídeo.
@@ -183,8 +185,12 @@ Antes de responder, analise com rigor o vídeo e o texto que você gerou contra 
 da Shopee Vídeo abaixo. Se algo violar uma diretriz, responda "violacao": true e diga em \
 "motivo", em uma frase curta, qual regra. Se não, "violacao": false e "motivo": "".
 
-"feito_por_ia": true só se o vídeo for claramente gerado por IA (imagens geradas por IA, \
-avatar ou apresentador artificial, voz sintética narrando). Vídeo filmado de verdade, mesmo \
+"feito_por_ia": true se a imagem do vídeo foi gerada por IA (a cena inteira, o produto ou a pessoa, \
+avatar ou apresentador artificial) ou se a voz que narra é sintética. Muito vídeo de produto gerado \
+por IA parece filmado: antes de responder, procure nele um destes sinais: peças a mais (a pessoa calça \
+o par do tênis e segura um terceiro na mão), mão com dedos errados ou que atravessa o produto, letra ou \
+marca que embaralha ou muda de um corte para o outro, objeto que surge, some ou se deforma, parte do \
+produto que muda no meio do movimento. Visto um deles, true. Vídeo filmado de verdade, mesmo \
 com cortes, filtros, legendas, música ou imagens do anúncio, é false; na dúvida, false. Julgue \
 só o vídeo, nunca o nome do produto: produto artificial (planta, flor ou cabelo artificial) num \
 vídeo filmado não é conteúdo gerado por IA. Quando for true, diga em "sinal_ia", em uma frase \
@@ -284,9 +290,12 @@ def quantos_hoje(config, dia):
     na Saúde do Vídeo, a parte dela com o teto da escada, como no robô (P145). Decisão do Rafael:
     DECISOES.md, Shopee Vídeo.
     """
-    momento = datetime.strptime(dia, "%Y-%m-%d").replace(hour=12, tzinfo=fuso_horario)
-    return apelacoes.quantos_pelos_pontos("shopee_video", dia, config["limite_min"], config["limite_max"],
-                                          apelacoes.pontos_de_agora(agora=momento))
+    return apelacoes.quantos_pelos_pontos("shopee_video", dia, config["limite_min"], config["limite_max"], pontos_do_dia(dia))
+
+
+def pontos_do_dia(dia):
+    """Os pontos de penalidade que valem para o plano do dia (os lidos antes do trimestre valem 0)."""
+    return apelacoes.pontos_de_agora(agora=datetime.strptime(dia, "%Y-%m-%d").replace(hour=12, tzinfo=fuso_horario))
 
 
 # Quem posta o vídeo do assistente é o Rafael, e, até 22/12/2026, o que chegava das 17h às 20h ele postava em 11 min, e o
@@ -343,15 +352,23 @@ def planejar(config, dia):
 
 
 def estado_do_dia(config, agora=None):
-    """O plano de hoje ({data, horarios, feitos}), refeito quando o dia muda."""
+    """
+    O plano de hoje ({data, horarios, feitos, pontos}), refeito quando o dia muda ou quando a leitura da Saúde do Vídeo muda
+    o degrau dos pontos (P145): os horários que já passaram contam como feitos. DECISOES.md, Shopee Vídeo.
+    """
     dia = hoje(agora)
-    estado = db.ler_config(CHAVE_DIA, {}) or {}
-    if estado.get("data") != dia:
-        estado = {"data": dia, "horarios": planejar(config, dia), "feitos": 0}
+    estado, pontos = db.ler_config(CHAVE_DIA, {}) or {}, pontos_do_dia(dia)
+    outro_degrau = (estado.get("data") == dia and estado.get("pontos") is not None
+                    and apelacoes.degrau_dos_pontos(estado["pontos"]) != apelacoes.degrau_dos_pontos(pontos))
+    if estado.get("data") != dia or outro_degrau:
+        estado = {"data": dia, "horarios": planejar(config, dia), "feitos": 0, "pontos": pontos}
+        if outro_degrau:
+            estado["feitos"] = vencidos(estado, agora)
         db.salvar_config(CHAVE_DIA, estado)
         costume = costume_na_janela(config["inicio"] * 60, min(config["fim"] * 60, 24 * 60 - 1), dia)
         registro_processos.registrar("shopee_video", PROCESSO_DOS_HORARIOS, "perto da hora em que ele posta" if costume
-                                     else "por igual na janela", ", ".join(estado["horarios"]), ok=None)
+                                     else "por igual na janela",
+                                     ("refeito pelos pontos: " if outro_degrau else "") + ", ".join(estado["horarios"]), ok=None)
     return estado
 
 
@@ -536,7 +553,8 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
 # robô, entre os próximos da fonte, o de produto que paga e vende mais (robo_shopee_video: P194 1, P308 1, P310 1, P324 1
 # e P338 1), no lugar do mais novo. O que paga menos que o mínimo por venda vai depois dos outros, e nunca falta vídeo:
 # sem a oferta de nenhum, ou com a API demorando mais que ESPERA_DA_ESCOLHA, vai o mais novo, como antes. O amigo do
-# grupo dos amigos continua recebendo o próximo da fila. O registro diz a posição e as contagens, nunca o produto.
+# grupo recebe um dos que pagam e vendem mais depois dos que ficam para o Rafael (na_ordem_do_amigo). O registro diz a
+# posição e as contagens, nunca o produto.
 # Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
 PROCESSO_DA_ESCOLHA = "assistente: escolha do vídeo"
 O_QUE_PAGA_MAIS, O_MAIS_NOVO, O_CAMPEAO_DO_DIA = "o de maior valor pelas vendas", "o mais novo", "o campeão do dia"
@@ -560,6 +578,28 @@ async def na_ordem_do_valor(fonte=FONTE_PADRAO, agora=None, para_outro=False):
         porque = "a API demorou" if isinstance(e, asyncio.TimeoutError) else f"erro ({type(e).__name__})"
         registro_processos.registrar("shopee_video", PROCESSO_DA_ESCOLHA, O_MAIS_NOVO, porque, ok=False)
         return []
+
+
+# Os melhores da vez que ficam para o Rafael quando um amigo pede: o amigo recebia o próximo da fila, e os dois vídeos de 26/12/2026
+# eram de produtos que pagam o mínimo da Shopee (1,5%). Pedido do Rafael de 27/12/2026 (0h15): DECISOES.md, Shopee Vídeo.
+FICAM_PARA_O_RAFAEL = 3
+PROCESSO_DA_ESCOLHA_DO_AMIGO = "grupo dos amigos: escolha do vídeo"
+
+
+async def na_ordem_do_amigo(fonte=FONTE_PADRAO, agora=None):
+    """
+    Os próximos vídeos da fonte na ordem em que um amigo do grupo os recebe: os que pagam pelo menos o mínimo por venda, na ordem do
+    valor, com os FICAM_PARA_O_RAFAEL melhores no fim deles, e depois os que pagam menos; [] sem o que comparar.
+    """
+    ordem = await na_ordem_do_valor(fonte, agora, para_outro=True)
+    pagam = [video for video in ordem if not video["escolha"]["pouco"]]
+    dele = pagam[FICAM_PARA_O_RAFAEL:] + pagam[:FICAM_PARA_O_RAFAEL]
+    if ordem:
+        registro_processos.registrar("shopee_video", PROCESSO_DA_ESCOLHA_DO_AMIGO,
+                                     "um dos que pagam mais" if len(pagam) > FICAM_PARA_O_RAFAEL else
+                                     "um dos que ficariam para o Rafael" if pagam else "nenhum paga o mínimo",
+                                     f"{len(pagam)} de {len(ordem)} acima do mínimo", ok=None)
+    return dele + [video for video in ordem if video["escolha"]["pouco"]]
 
 
 async def _oferta_do_link(link, vez):
@@ -786,15 +826,15 @@ def guardar_o_mandado(id_unico, enviado, passos=None):
 def mandado_com_o_titulo(e_o_titulo):
     """
     Os textos (para_voltar) do vídeo mandado ao Rafael com o título que e_o_titulo reconhece, o mais novo, com o arquivo do Telegram em
-    "arquivo_tg"; {} sem ele. O recurso da punição de um vídeo que ele postou à mão diz qual produto foi junto e compara os dois
-    (robo_shopee_video._texto_da_apelacao).
+    "arquivo_tg" e o produto do vídeo em "item"; {} sem ele. O recurso da punição de um vídeo que ele postou à mão diz qual produto
+    foi junto e compara os dois (robo_shopee_video._texto_da_apelacao).
     """
     with db.conexao() as con:
         _criar_tabela(con)
-        linhas = con.execute("SELECT passos, arquivo_tg FROM shopee_video_enviados WHERE status = 'enviado' "
+        linhas = con.execute("SELECT passos, arquivo_tg, item FROM shopee_video_enviados WHERE status = 'enviado' "
                              "AND COALESCE(amigo, '') = '' AND COALESCE(passos, '') != '' "
                              "ORDER BY MAX(enviado_em, COALESCE(reenviado_em, '')) DESC").fetchall()
-    mandados = (dict(json.loads(texto), arquivo_tg=arquivo or "") for texto, arquivo in linhas)
+    mandados = (dict(json.loads(texto), arquivo_tg=arquivo or "", item=item or "") for texto, arquivo, item in linhas)
     return next((mandado for mandado in mandados if e_o_titulo(mandado.get("titulo") or "")), {})
 
 
@@ -968,12 +1008,12 @@ def postados_pela_narracao():
 
 
 def assinaturas_mandadas():
-    """As assinaturas da imagem dos vídeos mandados, ao Rafael e aos amigos, e dos que esperam o Claude (P307)."""
+    """As assinaturas da imagem dos vídeos mandados, ao Rafael e aos amigos, dos que esperam o Claude e dos da gaveta do grupo (P307)."""
     with db.conexao() as con:
         _criar_tabela(con)
         return [linha[0] for linha in con.execute(
-            "SELECT assinatura FROM shopee_video_enviados WHERE status IN ('enviado', ?) "
-            "AND COALESCE(assinatura, '') != ''", (STATUS_ESPERANDO,))]
+            "SELECT assinatura FROM shopee_video_enviados WHERE status IN ('enviado', ?, ?) "
+            "AND COALESCE(assinatura, '') != ''", (STATUS_ESPERANDO, STATUS_NA_GAVETA))]
 
 
 # O botão Postei ✅ de cada vídeo mandado: o Rafael toca depois de postar. O vídeo mandado com o
@@ -2114,6 +2154,8 @@ ESPERANDO_O_CLAUDE = "vídeo preparado, esperando a edição do Claude"
 # O status do vídeo que espera o Claude no registro dos mandados: ele não volta à fonte e conta como mandado ao amigo e
 # como vídeo já usado enquanto espera; entregue, vira "enviado".
 STATUS_ESPERANDO = "esperando_o_claude"
+# O do vídeo pronto na gaveta do grupo dos amigos (gaveta_dos_amigos): sai da fonte de todos até um amigo o receber.
+STATUS_NA_GAVETA = "na_gaveta"
 # A 2ª versão do pedido do Rafael no grupo dos amigos (P447 1), com a edição do Claude, em resposta ao mesmo pedido. O amigo
 # recebe só a edição do servidor (24/12/2026). DECISOES.md, Trabalho com o Claude.
 LEGENDA_DA_SEGUNDA_VERSAO = ("✨ {mencao}, a 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos "
@@ -2214,7 +2256,7 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
         # As frases do resultado são fixas (_preparar_e_enviar).
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
                                      ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
-                                                              FORA_DO_TEMPO, OUTRO_PRODUTO, COM_LOGO)
+                                                              FORA_DO_TEMPO, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
         if na_hora and resultado == MANDADO_NO_PRIVADO:
             _anotar_o_tempo(medida)
@@ -2276,6 +2318,9 @@ async def refazer_este(bot, admin_id, video, bruto, destino, agora=None, fonte=F
                 "feito_por_ia": bool(video["passos"].get("feito_por_ia")), "frase": video["passos"].get("frase") or ""}
     with tempfile.TemporaryDirectory() as pasta:
         resultado = await _preparar_e_enviar(bot, admin_id, de_volta, agora, fonte, pasta)
+    # O feito por IA com um detalhe trocado também é outro produto para a Shopee, e vai ao Claude com o que a IA viu.
+    if resultado == DETALHE_TROCADO:
+        resultado = OUTRO_PRODUTO
     if resultado == OUTRO_PRODUTO and vistos:
         feito["a_ia_viu"] = vistos[-1]
     return resultado, feito
@@ -2292,18 +2337,23 @@ MANDADO_AO_AMIGO = "vídeo mandado no grupo dos amigos"
 SEM_VIDEO_PARA_O_AMIGO = "sem vídeo na fonte para o amigo"
 JA_COM_OUTRO = "vídeo de lado: o robô pegou este vídeo enquanto ele era preparado"
 NENHUM_PARA_O_AMIGO = "nenhum dos próximos vídeos deu para mandar ao amigo"
+# A gaveta do grupo (gaveta_dos_amigos): o vídeo pronto que o amigo recebe em segundos, e o que se faz de manhã cedo para ela.
+MANDADO_DA_GAVETA = "vídeo pronto da gaveta mandado no grupo dos amigos"
+NA_GAVETA = "vídeo pronto guardado na gaveta do grupo dos amigos"
+FORA_DO_TEMPO_DA_GAVETA = "vídeo deixado na fonte: curto ou comprido demais para a gaveta"
+NAO_SERVE_PARA_A_GAVETA = "vídeo deixado na fonte: a edição não ficou boa para a gaveta"
 # O que um pedido feito no grupo (o de um amigo ou o do Rafael) passa sem contar nas VIDEOS_POR_ENVIO tentativas, que
 # valem só para o vídeo que gasta a IA ou a edição: o de produto que o amigo já recebeu, o do link que não diz o produto
 # (link de vídeo ou sem oferta), o vídeo já usado e o de produto que o Rafael postou nos últimos 7 dias. Sem a regra, os
 # 5 mais novos de link de vídeo deixavam o amigo sem vídeo (26/11, às 21:00). Escolha do Rafael (P318 1): DECISOES.md,
 # Shopee Vídeo.
-SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_TEMPO)
+SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_TEMPO, FORA_DO_TEMPO_DA_GAVETA)
 # Os vídeos que um pedido passa assim, antes de desistir.
 PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
 DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO,
-           OUTRO_PRODUTO, COM_LOGO)
+           OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -2311,11 +2361,13 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
     Prepara o próximo vídeo da fonte para um amigo do grupo dos amigos e manda no grupo, como no privado do Rafael,
     sem o Postei ✅ (amigo: {"id", "mencao", "grupo", "responder_a"}: o id do Telegram, a menção em HTML, o grupo e a
     mensagem a que o vídeo responde). O vídeo recusado pelo Google e a violação continuam avisados no privado do
-    Rafael (admin_id). Devolve a frase do que aconteceu.
+    Rafael (admin_id). Vai um dos que pagam e vendem mais (na_ordem_do_amigo), feito na hora: quem chama olha antes a gaveta
+    (entregar_da_gaveta). Devolve a frase do que aconteceu.
     """
     pular, tentativas, medida = set(), 0, {"comeco": time.monotonic(), "videos": 0}
+    ordem = await na_ordem_do_amigo(fonte, agora)
     while tentativas < VIDEOS_POR_ENVIO and len(pular) < PASSADOS_POR_PEDIDO:
-        video = proximo_video(fonte, pular, para_outro=True)
+        video = ordem.pop(0) if ordem else proximo_video(fonte, pular, para_outro=True)
         if not video:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, SEM_VIDEO_PARA_O_AMIGO, ok=False)
             return SEM_VIDEO_PARA_O_AMIGO
@@ -2331,7 +2383,7 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
                                          ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO,
-                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO, COM_LOGO)
+                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
                                          else resultado == MANDADO_AO_AMIGO)
         if resultado == MANDADO_AO_AMIGO:
             _anotar_o_tempo(medida)
@@ -2345,6 +2397,43 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
     return NENHUM_PARA_O_AMIGO
 
 
+async def entregar_da_gaveta(bot, amigo, agora=None):
+    """
+    Manda ao amigo o vídeo pronto mais velho da gaveta de um produto que ele ainda não recebeu; devolve se foi. O anúncio é conferido
+    antes: o que saiu da Shopee sai da gaveta, e vai o seguinte.
+    """
+    dono = str(amigo["id"])
+    for envio in gaveta.os_que_servem(itens_do_amigo(dono), agora):
+        if envio.get("item") and await api_shopee.produto_a_venda(None, envio["item"]) is False:
+            gaveta.tirar(envio["video_id"], gaveta.SEM_O_ANUNCIO)
+            continue
+        await _mandar_ao_amigo(bot, amigo, gaveta.caminho(envio), envio["passos"].replace(gaveta.QUEM, amigo["mencao"]),
+                               estilo=envio.get("estilo") or "", botoes=envio.get("botoes"))
+        registrar(envio["video_id"], "enviado", "", agora, item=envio.get("item") or "", amigo=dono,
+                  assinatura=envio.get("assinatura") or "")
+        gaveta.tirar(envio["video_id"])
+        registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, MANDADO_DA_GAVETA, ok=True)
+        return True
+    return False
+
+
+async def preparar_para_a_gaveta(bot, admin_id, agora=None, fonte=FONTE_PADRAO):
+    """
+    Edita, sem pressa, um dos vídeos que pagam e vendem mais e o guarda pronto na gaveta do grupo (gaveta_dos_amigos), se ele ficou
+    bom; o que não serve para ela continua na fonte. Uma edição por vez. Devolve a frase do que aconteceu.
+    """
+    amigo = {"id": gaveta.DONO, "mencao": gaveta.QUEM, "grupo": None, "gaveta": True}
+    de_fora = gaveta.de_fora()
+    for video in await na_ordem_do_amigo(fonte, agora):
+        if video["escolha"]["pouco"] or video["id"] in de_fora:
+            continue
+        with tempfile.TemporaryDirectory() as pasta:
+            resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, amigo=amigo)
+        if resultado not in SEM_CUSTO:
+            return resultado
+    return NENHUM_PARA_O_AMIGO
+
+
 def _estilo_da_vez(tom=""):
     """
     O estilo da edição do servidor em cada vídeo, o pedido na hora (P447 1) e o do horário: um sorteado, nunca o do vídeo
@@ -2354,12 +2443,12 @@ def _estilo_da_vez(tom=""):
     return estilos_da_edicao.estilo_da_vez(tom) if estilos_da_edicao.LIGADO else ""
 
 
-def _conferir_o_pronto(pronto, original, feito, estilo, editar):
+def _conferir_o_pronto(pronto, original, feito, estilo, editar, anotar=None):
     """
     O vídeo editado é medido do começo ao fim antes de ir (olhar_critico): com defeito num estilo, ele é refeito na edição
     Normal (editar), uma vez; com defeito também nela, vai assim mesmo, e o registro o mostra como falha, para o Claude
-    ver. feito: o (motivo, como, detalhe) da edição, que volta igual ou é o da refeita. Pedido do Rafael (23/12/2026,
-    22h11): DECISOES.md, Trabalho com o Claude.
+    ver. feito: o (motivo, como, detalhe) da edição, que volta igual ou é o da refeita. anotar (dict) recebe em "defeitos"
+    os do vídeo que vai. Pedido do Rafael (23/12/2026, 22h11): DECISOES.md, Trabalho com o Claude.
     """
     import edicao_video
     import estilos_da_edicao
@@ -2373,6 +2462,8 @@ def _conferir_o_pronto(pronto, original, feito, estilo, editar):
                 return de_novo
             feito, achados = de_novo, olhar_critico.defeitos(pronto, original, edicao_video.segundos_a_mais(pronto))
         olhar_critico.anotar(achados)
+        if anotar is not None:
+            anotar["defeitos"] = list(achados)
     except Exception as e:
         logger.warning(f"⚠️ [Shopee Vídeo] A conferência do vídeo pronto deu erro: {type(e).__name__}")
     return feito
@@ -2388,8 +2479,8 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     e o vídeo em que alguém fala por cima de uma música que abafa a fala, sem ninguém cantando, vai com a fala separada
     e a música bem baixa (P371 1: separacao_shopee_video.separar_para_postar); e a frase do começo vai na fórmula
     ("Achei na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte (P390 1: edicao_video.editar_para_postar com
-    medir_a_abertura). estilo é o da edição do servidor (_estilo_da_vez), e, no vídeo de um amigo do grupo (do_amigo),
-    metade dos sem fala também vai com a narração, por sorteio, fora da medição (P447 1).
+    medir_a_abertura). estilo é o da edição do servidor (_estilo_da_vez), e o vídeo de um amigo do grupo (do_amigo) vai como o
+    dele, com a narração e a fórmula da frase por sorteio, fora das medições (P447 1 e o pedido de 27/12/2026).
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
@@ -2422,7 +2513,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
         narrado = vez == narracao.COM_A_VOZ
         if narrado:
             som_refeito, tem_musica = caminho, bool(estilo) and narracao.com_a_nossa_musica(original)
-        elif not vez and not do_amigo:
+        elif not vez:
             caminho = os.path.splitext(destino)[0] + "_separado.mp4"
             if separacao.separar_para_postar(original, caminho) == separacao.SEPARADO:
                 som_refeito, tem_musica = caminho, True
@@ -2433,10 +2524,11 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
 
     def editar(estilo):
         # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade
-        # com a de hoje, um e outro (P390 1); os do grupo dos amigos ficam de fora.
+        # com a de hoje, um e outro (P390 1); nos do grupo dos amigos, por sorteio, fora da medição.
         return edicao_video.editar_para_postar(som_refeito or original, foto, destino, produto.get("nome", ""),
                                                avisos=avisos, **({"cupom": cupom} if cupom else {}),
                                                **({"medir_a_abertura": True} if narrar and not avisos else {}),
+                                               **({"sortear_a_abertura": True} if do_amigo and not avisos else {}),
                                                **({"da_foto": True} if videos_dos_campeoes.eh_comercial(video.get("id")) else {}),
                                                **({"rotulo_de_ia": True} if com_o_rotulo else {}),
                                                **({"anotar": anotar} if anotar is not None else {}),
@@ -2446,7 +2538,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     try:
         motivo, como, detalhe = editar(estilo)
         if not motivo:
-            motivo, como, detalhe = _conferir_o_pronto(destino, original, (motivo, como, detalhe), estilo, editar)
+            motivo, como, detalhe = _conferir_o_pronto(destino, original, (motivo, como, detalhe), estilo, editar, anotar)
     finally:
         for refeito in filter(None, (som_refeito, sem_musica)):
             try:
@@ -2495,19 +2587,42 @@ PROCESSO_DO_DESEMPATE = "conferência da IA: o que o Claude disse ser o mesmo"
 SEM_O_DESEMPATE = "os quadros não foram comparados com a foto do anúncio"
 
 
+async def _quadros_e_foto_comparados(video, foto_do_produto):
+    """O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio (apelacoes.comparar); {} quando não dá para comparar."""
+    try:
+        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"])
+        foto = await asyncio.to_thread(foto_do_produto, video) if quadros else None
+        return await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link") if foto else {}
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] Os quadros não foram comparados com a foto do anúncio: {type(e).__name__}")
+        return {}
+
+
+# O vídeo que o criador fez por IA parece filmado e costuma trocar um detalhe do produto, e a página da Shopee sobre vídeos de IA diz que a
+# troca pequena já faz dele um Produto Irrelevante ("Cuidados na geração de vídeos com Inteligência Artificial", lida de novo em
+# 26/12/2026). Nele, os quadros são comparados com a foto do anúncio, e o que tem algo diferente fica de lado, no robô e no assistente.
+# DECISOES.md, Shopee Vídeo.
+PROCESSO_DO_DE_IA = "vídeo da fonte: o feito por IA comparado com o anúncio"
+
+
+async def detalhe_trocado_pela_ia(video, textos):
+    """O que o vídeo da fonte feito por IA mostra de diferente da foto do anúncio; "" sem nada, sem a comparação ou no filmado."""
+    if not textos.get("feito_por_ia") or video.get("feito_por_ia") or not video.get("link"):
+        return ""
+    import postador_shopee_video as ps          # o postador importa este módulo
+    comparacao = await _quadros_e_foto_comparados(video, ps.foto_do_produto)
+    diferentes = comparacao.get("diferentes") or []
+    registro_processos.registrar("shopee_video", PROCESSO_DO_DE_IA, "algo não bate" if diferentes else "tudo igual" if comparacao
+                                 else "sem a comparação", ok=None)
+    return "; ".join(diferentes)
+
+
 async def _desempate(video, foto_do_produto):
     """
     True quando nada nos quadros do vídeo difere da foto do anúncio; False com algo que não bate ou sem a comparação, com o porquê em
     "vistos".
     """
-    comparacao = {}
-    try:
-        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"])
-        foto = await asyncio.to_thread(foto_do_produto, video) if quadros else None
-        if foto:
-            comparacao = await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link")
-    except Exception as e:
-        logger.warning(f"⚠️ [Shopee Vídeo] O desempate da conferência deu erro: {type(e).__name__}")
+    comparacao = await _quadros_e_foto_comparados(video, foto_do_produto)
     diferentes = comparacao.get("diferentes") or []
     if (diferentes or not comparacao) and video.get("vistos") is not None:
         video["vistos"].append("; ".join(diferentes) or SEM_O_DESEMPATE)
@@ -2534,10 +2649,10 @@ async def _o_produto_confere(video):
         confere, motivo = False, ""
     if confere:
         return True
-    outro = motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO)
-    registro_processos.registrar("shopee_video", PROCESSO_DA_CONFERENCIA,
+    replica, outro = motivo.startswith(ps.MOTIVO_DE_REPLICA), motivo.startswith(ps.MOTIVO_OUTRO_PRODUTO)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_CONFERENCIA, "parece réplica" if replica else
                                  "outro produto no vídeo" if outro else "sem resposta da IA", "modo assistente", ok=None)
-    return False if outro else None
+    return False if outro or replica else None
 
 
 async def _titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom):
@@ -2577,9 +2692,12 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     produtos, link = await produtos_do_link(video["link"])
     item = str(produtos[0].get("item") or "") if produtos else ""
     if amigo:
-        # O produto que o amigo já recebeu fica para os outros: o vídeo não é anotado e continua na fonte (P271 2).
-        if item and item in itens_do_amigo(dono):
+        # O produto que o amigo já recebeu fica para os outros: o vídeo não é anotado e continua na fonte (P271 2). Na gaveta, o que
+        # já está nela e o de tempo que não serve também.
+        if item and item in (gaveta.itens() if amigo.get("gaveta") else itens_do_amigo(dono)):
             return JA_RECEBIDO
+        if amigo.get("gaveta") and not gaveta.no_tempo(await asyncio.to_thread(videos.duracao, video["arquivo"])):
+            return FORA_DO_TEMPO_DA_GAVETA
     elif item and not video.get("pedido") and not _o_produto_volta(item, agora):
         # O produto postado nos últimos 7 dias fica de lado antes da edição e da IA, menos o campeão que volta antes
         # (P167 1, P307 e P323 1) e o que o Rafael pediu pelo link (enviar_este); o registro diz onde ele estava, como no robô.
@@ -2641,10 +2759,12 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         # Sem o título o vídeo não vai: este pedido sai mesmo com o prazo da pressa no fim (P447 1).
         api_gemini.mais_tempo()
         textos = await textos_do_video(video["arquivo"], video["nome"], **com_o_cupom)
+    # A gaveta do grupo enche de manhã cedo: os avisos dela chegam sem som.
+    sem_som = {"disable_notification": True} if (amigo or {}).get("gaveta") else {}
     if ULTIMA_RECUSA and not video.get("de_volta"):
         # Escolha do Rafael (P29): cada vídeo recusado pelo Google chega no privado na hora.
         await bot.send_video(admin_id, video=FSInputFile(video["arquivo"]), supports_streaming=True,
-                             caption=texto_da_recusa(ULTIMA_RECUSA, video["nome"])[:1000],
+                             caption=texto_da_recusa(ULTIMA_RECUSA, video["nome"])[:1000], **sem_som,
                              **await videos.para_o_telegram(video["arquivo"]))
     if not textos or not textos["titulo"]:
         registrar(video["id"], "erro", "a IA não respondeu", agora, amigo=dono)
@@ -2656,7 +2776,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         if not video.get("de_volta"):
             await bot.send_message(admin_id, "⚠️ <b>Shopee Vídeo:</b> pulei um vídeo. A IA viu "
                                    f"possível violação das diretrizes: {html.escape(textos['motivo'] or 'sem motivo')}",
-                                   parse_mode="HTML")
+                                   parse_mode="HTML", **sem_som)
         return VIOLACAO
     logo = logo_que_tira(textos, fonte)
     if logo:
@@ -2666,6 +2786,12 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if bebida_em_espera(textos):
         registrar(video["id"], "bebida_em_espera", MOTIVO_BEBIDA_EM_ESPERA, agora, amigo=dono)
         return SEM_BEBIDA
+    trocado = await detalhe_trocado_pela_ia(video, textos)
+    if trocado:
+        if video.get("vistos") is not None:
+            video["vistos"].append(trocado)
+        registrar(video["id"], STATUS_OUTRO_PRODUTO, DETALHE_TROCADO, agora, amigo=dono, item=item)
+        return DETALHE_TROCADO
     # Bebida alcoólica vai com os avisos da Shopee na capa: o vídeo editado é refeito com
     # eles; sem a edição, fica de lado. Escolha do Rafael (P43): DECISOES.md, Shopee Vídeo.
     if textos.get("bebida_alcoolica"):
@@ -2709,6 +2835,16 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         passos = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=amigo["mencao"],
                                  mais=mais_do_grupo, narrado=narrado, conferencia=conferencia)
         botoes = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
+        if amigo.get("gaveta"):
+            porque = gaveta.por_que_nao_serve(vez_da_narracao, bool(confere), await asyncio.to_thread(videos.duracao, video["arquivo"]))
+            if porque:
+                gaveta.deixar_de_fora(video["id"], porque)
+                return NAO_SERVE_PARA_A_GAVETA
+            await asyncio.to_thread(gaveta.guardar, {
+                "video_id": video["id"], "passos": passos, "botoes": botoes, "estilo": vez_da_narracao.get("estilo") or "",
+                "item": item, "assinatura": assinatura}, arquivo, agora)
+            registrar(video["id"], STATUS_NA_GAVETA, "", agora, item=item, amigo=dono, assinatura=assinatura)
+            return NA_GAVETA
         # O vídeo do amigo vai só com a edição do servidor: a do Claude é dos vídeos automáticos do Rafael ("apenas para
         # mim", 24/12/2026, no lugar da 2ª versão da P438 1). DECISOES.md, Trabalho com o Claude.
         await _mandar_ao_amigo(bot, amigo, arquivo, passos, estilo=vez_da_narracao.get("estilo") or "", botoes=botoes)

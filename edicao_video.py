@@ -33,6 +33,7 @@ import functools
 import logging
 import math
 import os
+import random
 import re
 import shutil
 import sys
@@ -1771,6 +1772,10 @@ TOPO_DOS_TEXTOS = LUGARES_DOS_TEXTOS["meio"][1]
 LARGURA_DOS_TEXTOS = LUGARES_DOS_TEXTOS["meio"][2]
 LETRA_DOS_TEXTOS = (36, 28)         # a maior e a menor
 SEGUNDOS_DE_CADA_TEXTO = 3.0
+# No vídeo comprido, a chamada do fim entra no máximo a estes segundos do fim, e não aos 2/3 dele: no de 46 s de um relógio
+# (27/12/2026), ela saiu aos 34 s, e os 12 últimos ficaram sem texto nenhum. Nos de até uns 19 s, nada muda. Pedido do Rafael de
+# 27/12/2026 (0h15, os vídeos da Fábrica mais perto dos dele): DECISOES.md, Shopee Vídeo.
+CHAMADA_PERTO_DO_FIM = 6.0
 # As caixas do alto (a frase do começo e a chamada) entram com um pulinho: nascem transparentes, com
 # TAMANHO_AO_NASCER do tamanho, crescem até PASSA_DO_TAMANHO e assentam no tamanho delas, em ENTRADA_DAS_CAIXAS;
 # e saem sumindo em SAIDA_DAS_CAIXAS, encolhendo até TAMANHO_AO_SAIR. O movimento puxa o olho para o texto, como
@@ -1885,22 +1890,42 @@ _GANCHO_NO_PROMPT = ("- \"gancho\": a frase do começo do vídeo, para prender q
 # da medição, e a vez da fórmula volta. O rascunho do robô guarda a vez (coluna abertura), e o checkup compara as
 # visualizações (visualizacoes_shopee_video.comparar_a_abertura). Sem preço nem promoção, como sempre: o "baratinho"
 # e o "precinho" da aula ficam de fora. Escolha do Rafael: DECISOES.md, Shopee Vídeo.
+# A 3ª fórmula é a das duas falas (cena_da_frase.em_duas_falas): "Eu: ..." e, logo antes de o produto aparecer, "A Shopee:". E um
+# vídeo não abre com a mesma fórmula do anterior dela quando a IA deu outra que serve (qual_formula, a_ultima_formula). Decisão do
+# Claude pela P449 1 (26/12/2026): DECISOES.md, Shopee Vídeo.
 METADE_COM_A_FORMULA = True
 CHAVE_DA_FORMULA = "shopee_video_abertura"
 COM_A_FORMULA, FRASE_DE_HOJE = "formula", "hoje"
 _GANCHO_NA_FORMULA = (
-    "- \"gancho\": a frase do começo do vídeo, para prender quem está rolando o feed, numa destas duas fórmulas, a "
+    "- \"gancho\": a frase do começo do vídeo, para prender quem está rolando o feed, numa destas três fórmulas, a "
     "que combina com o produto e o vídeo: \"Achei na Shopee\" e o que o vídeo mostra, como um achado (ex.: \"Achei "
-    "na Shopee o mop que torce\"), ou \"POV: você\" e a pessoa com o problema resolvido pelo produto (ex.: \"POV: você "
-    "não torce mais pano\"). Comece exatamente por \"Achei na Shopee\" ou por \"POV: você\", com o resto em palavras "
+    "na Shopee o mop que torce\"); \"POV: você\" e a pessoa com o problema resolvido pelo produto (ex.: \"POV: você "
+    "não torce mais pano\"); ou \"Eu:\" e a queixa de quem ainda não tem o produto, que aparece logo depois, como a "
+    "resposta da Shopee (ex.: \"Eu: cansei de torcer pano na mão\"). Comece exatamente por \"Achei na Shopee\", por "
+    "\"POV: você\" ou por \"Eu:\", com o resto em palavras "
     f"suas, até {MAXIMO_DO_GANCHO} caracteres no total, sem preço, desconto, promoção, \"baratinho\" nem "
     "\"precinho\";\n")
 
 
-def na_formula(gancho):
-    """A frase do começo numa das fórmulas da P390 1: começa por "Achei na Shopee" ou por "POV: você"."""
+O_ACHADO, O_POV, AS_DUAS_FALAS = "achei na Shopee", "POV", "eu e a Shopee"
+
+
+def qual_formula(gancho):
+    """A fórmula da frase do começo: O_ACHADO ("Achei na Shopee"), O_POV ("POV: você"), AS_DUAS_FALAS ("Eu: ...") ou ""."""
+    if cena_da_frase.em_duas_falas(gancho):
+        return AS_DUAS_FALAS
     palavras = _sem_acento(gancho or "")
-    return palavras[:3] == ["achei", "na", "shopee"] or palavras[:2] == ["pov", "voce"]
+    return O_ACHADO if palavras[:3] == ["achei", "na", "shopee"] else O_POV if palavras[:2] == ["pov", "voce"] else ""
+
+
+def na_formula(gancho):
+    """A frase do começo numa das fórmulas da P390 1 (qual_formula)?"""
+    return bool(qual_formula(gancho))
+
+
+def a_ultima_formula():
+    """A fórmula com que o último vídeo dela abriu (qual_formula), para o seguinte abrir com outra; "" sem ela."""
+    return (db.ler_config(CHAVE_DA_FORMULA, {}) or {}).get("ultima") or ""
 
 
 def tirar_a_vez_da_formula():
@@ -2353,19 +2378,25 @@ def manchete_no_vidro(texto, largura_maxima=None, linhas_maximas=2):
     linhas_maximas linhas de até largura_maxima (padrão: LARGURA_DOS_TEXTOS), as de largura mais parecida
     (_linhas_da_manchete), no meio da caixa, com a letra de LETRA_DA_MANCHETE. O PNG tem MARGEM_DO_VIDRO em volta
     da caixa, para a sombra (_letreiro_no_lugar põe a caixa no lugar da de antes). As medidas são as da TELA, e a imagem
-    sai no tamanho do arquivo (videos.px).
+    sai no tamanho do arquivo (videos.px). O que vem depois de uma quebra de linha ("A Shopee:") fica na última linha, sozinho, e fora
+    quando a frase precisa de todas elas.
     """
     import io
 
     from PIL import Image, ImageDraw, ImageFont
     rascunho = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     limite = largura_maxima or LARGURA_DOS_TEXTOS
+    texto, _quebra, embaixo = texto.partition("\n")
     # Só o espaço comum separa as linhas: o espaço fixo não quebra.
     palavras = [p for p in texto.split(" ") if p]
     linhas = None
-    for tamanho in range(LETRA_DA_MANCHETE[0], LETRA_DA_MANCHETE[1] - 1, -2):
-        fonte = ImageFont.truetype(FONTE_DA_MANCHETE, tamanho)
-        linhas = _linhas_da_manchete(palavras, lambda t: rascunho.textlength(t, font=fonte), limite, linhas_maximas)
+    for resto in ([embaixo], []) if embaixo and linhas_maximas > 1 else ([],):
+        for tamanho in range(LETRA_DA_MANCHETE[0], LETRA_DA_MANCHETE[1] - 1, -2):
+            fonte = ImageFont.truetype(FONTE_DA_MANCHETE, tamanho)
+            linhas = _linhas_da_manchete(palavras, lambda t: rascunho.textlength(t, font=fonte), limite, linhas_maximas - len(resto))
+            if linhas:
+                linhas = linhas + resto
+                break
         if linhas:
             break
     if not linhas:
@@ -2750,12 +2781,14 @@ def partes_na_tela(textos):
     do meio vazia, None, e a chamada continua no fim) e, no fim, a chamada (P343 2). Os rascunhos de antes da P442 1
     (sem a marca manchetes_no_vidro), no Editar ✏️, ficam com o meio vazio, e os de antes da P343 2 (sem a chave
     "gancho"), com o nome, a vantagem e a chamada que guardaram, como saíram. Com os textos do momento
-    (textos["momentos"]), o meio fica com eles, e a vantagem não entra.
+    (textos["momentos"]), o meio fica com eles, e a vantagem não entra. A frase em duas falas ("Eu: ...") leva a resposta na linha
+    de baixo (cena_da_frase.com_a_resposta).
     """
     if "gancho" not in textos:
         return textos.get("nome", ""), textos.get("vantagem", ""), textos.get("chamada", "")
-    meio = (textos.get("vantagem") or None) if manchetes_no_vidro(textos) and not textos.get("momentos") else None
-    return textos.get("gancho") or textos.get("nome", ""), meio, textos.get("chamada", "")
+    no_vidro, comeco = manchetes_no_vidro(textos), textos.get("gancho") or textos.get("nome", "")
+    meio = (textos.get("vantagem") or None) if no_vidro and not textos.get("momentos") else None
+    return cena_da_frase.com_a_resposta(comeco) if no_vidro else comeco, meio, textos.get("chamada", "")
 
 
 # No vídeo em que ninguém fala, a edição normal leva, no lugar da vantagem do meio, um texto curto na hora de cada coisa: a
@@ -2968,7 +3001,7 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
     if not all(escritos) or len(set(escritos)) < len(escritos):
         x1, y1, x2, y2 = caixa_do_alto(lado)
         # Com a frase do começo em 3 linhas, o retângulo dos maiores desce até o pé dela.
-        pes = [caixa[3] for caixa, texto in zip(caixas, filter(None, escritos)) if len(texto) > MAXIMO_EM_DUAS_LINHAS]
+        pes = [caixa[3] for caixa, texto in zip(caixas, filter(None, escritos)) if _em_tres_linhas(texto)]
         return [(x1, y1, x2, max([y2, *pes]))] * len(escritos)
     return caixas
 
@@ -3576,7 +3609,7 @@ def _com_o_gancho(dados, textos):
     não é cortada, como a da capa: pela metade, ela não diz nada. Sem a resposta, nada: o vídeo vai sem os textos.
     """
     if dados:
-        frase = _so_letras(str(dados.get("gancho") or ""), 10 ** 6)
+        frase = _frase_limpa(str(dados.get("gancho") or ""))
         textos["gancho"] = _texto_certo(frase, MAXIMO_DO_GANCHO) if len(frase) <= MAXIMO_DO_GANCHO else ""
     return textos
 
@@ -3610,10 +3643,12 @@ def comeca_pelo_produto(frase, nome):
 # Nenhum texto nosso fala de preço, desconto ou promoção (P80), nem inventa pressa: o pedido já proíbe, e mesmo assim, nas
 # amostras de 23/12, uma chamada saiu com "com desconto" e outra com "antes que acabe". O servidor confere cada texto: a
 # vantagem e a frase do começo que falam disso ficam de fora, a chamada dá lugar à de reserva, e a frase da capa volta à
-# IA. Enquanto o cupom do vídeo vale, a chamada pode falar dele (P313 1), sem a pressa.
+# IA. Enquanto o cupom do vídeo vale, a chamada pode falar dele (P313 1), sem a pressa. Dizer que é caro também é falar de
+# preço: um relógio abriu com "Parece caro mas coube no bolso" (27/12/2026).
 PALAVRAS_DE_PROMOCAO = {
     "desconto", "descontos", "promocao", "promocoes", "oferta", "ofertas", "off", "preco", "precos", "precinho", "barato",
-    "barata", "baratos", "baratas", "baratinho", "baratinha", "gratis", "reais"}
+    "barata", "baratos", "baratas", "baratinho", "baratinha", "gratis", "reais", "caro", "caros", "pechincha",
+    "pechinchas", "promo", "paguei", "custa", "custou"}
 PRESSA_INVENTADA = ("antes que acabe", "vai acabar", "esta acabando", "ta acabando", "ultima unidade", "ultimas unidades",
                     "ultima chance", "ultimas pecas", "corra", "so hoje", "por tempo limitado")
 COM_PROMOCAO = "fala de preço, desconto ou pressa"
@@ -3733,11 +3768,13 @@ PROMPT_DE_QUEM_LE = (
     "O produto: {nome}\n"
     "O que o vídeo mostra: {mostra}\n"
     "As frases:\n{lista}\n"
+    "{duas_falas}"
     "Leia cada uma como quem rola o feed e nunca viu este vídeo. Ficam de fora a que não faz sentido sozinha ou precisa ser lida duas "
     "vezes (ex., para um tênis: \"você esqueceu que o dia tem dez horas\"), a que ninguém falaria assim no dia a dia e a que diz do "
     "produto o que o vídeo não mostra.\n"
     "Responda só com o JSON, com os números das que ficam, da que mais dá vontade de continuar assistindo para a que menos dá: "
     "{{\"ordem\": [2, 5, 1]}}")
+NAS_DUAS_FALAS = "Na que tem \"A Shopee:\", a resposta é o próprio produto, que aparece logo depois dela.\n"
 FRASE_LONGA = "longa demais"
 FORA_DA_FORMULA, FORMULA_FORA_DA_VEZ = "fora da fórmula", "na fórmula, fora da vez"
 SERVE_PARA_QUALQUER = "serve para qualquer produto"
@@ -3750,7 +3787,7 @@ _COPIA = re.compile(r"\b(?:igual(?:zinh[oa])?s?|id[êe]ntic[oa]s?|parecid[oa]s?|
                     re.IGNORECASE)
 PALAVRAS_GENERICAS = {"perfeito", "perfeita", "perfeitos", "perfeitas", "ideal", "ideais", "incrivel", "incriveis",
                       "maravilhoso", "maravilhosa", "sensacional", "imperdivel", "top", "milagroso", "milagrosa"}
-SEM_PESO_NA_FRASE = {"achei", "na", "shopee", "pov", "voce", "este", "esta", "esse", "essa", "estes", "estas", "esses",
+SEM_PESO_NA_FRASE = {"achei", "na", "shopee", "pov", "voce", "eu", "este", "esta", "esse", "essa", "estes", "estas", "esses",
                      "essas", "um", "uma", "novo", "nova", "olha", "veja", "conheca", "achou", "comprou", "encontrou",
                      "tem", "usa", "muito", "bem", "mais"}
 # O que faz uma frase curta dizer algo ("o varal que some", "a serra sem pó"), mesmo com uma palavra só além do nome.
@@ -3777,17 +3814,24 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"
     "Responda só com o JSON, da melhor para a pior: {{\"frases\": [\"...\", \"...\"]}}")
 # Quem se reconhece na frase para de rolar: a frase que diz para quem é o produto (aula 318 do curso 25) só entra quando
-# ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo.
+# ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo. A que manda parar com o
+# incômodo ("Pare de...") vem do livrinho dos ganchos da aula 101 do curso 26: das 51 dele, as que o robô pode dizer sem ter
+# comprado nem testado o produto e sem falar de preço.
 _FRASES_DE_HOJE = (
     "de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de gelo: \"Olha "
     "como o gelo sai fácil\"). Se o produto é de um grupo certo de pessoas (quem tem gato, quem mora de aluguel, quem tem "
     "bebê, quem usa óculos), duas das frases dizem esse grupo logo no começo (ex., para um arranhador: \"Quem tem gato em "
     "casa vai entender\"; para um gancho que não fura: \"Quem mora de aluguel precisa disso\"); se ele serve para todo "
-    "mundo, nenhuma")
+    "mundo, nenhuma. Quando o incômodo de quem procura o produto é uma coisa que a pessoa faz e que este produto dispensa, uma das "
+    "frases manda parar com ela, começando por \"Pare de\" (ex., para um mop: \"Pare de torcer o pano na mão\"; para um "
+    "passador a vapor: \"Pare de montar a tábua de passar\")")
 _FRASES_NA_FORMULA = (
-    "metade começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
-    "Shopee o varal que some na parede\"), e metade começando exatamente por \"POV: você\" e a pessoa com o incômodo "
-    "resolvido (ex., para um mop: \"POV: você não torce mais o pano na mão\")")
+    "três começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
+    "Shopee o varal que some na parede\"), três começando exatamente por \"POV: você\" e a pessoa com o incômodo "
+    "resolvido (ex., para um mop: \"POV: você não torce mais o pano na mão\") e duas começando exatamente por \"Eu:\" e a "
+    "queixa de quem ainda não tem este produto, com um pouco de graça: logo depois dela a tela mostra \"A Shopee:\", que o robô "
+    "escreve, e o produto aparece, como a resposta (ex., para um tênis: \"Eu: não tenho um tênis que combina com tudo\"; para um "
+    "organizador: \"Eu: nunca acho nada nesta gaveta\")")
 
 
 def _quadros_para_a_ia(video, quantos=QUADROS_DA_FRASE):
@@ -3810,9 +3854,11 @@ def _lidas_de_novo(frases, nome, mostra):
     import re
 
     import api_gemini
-    lista = "\n".join(f"{numero}. {frase}" for numero, frase in enumerate(frases, 1))
+    lista = "\n".join(f"{numero}. {cena_da_frase.com_a_resposta(frase, ' / ')}" for numero, frase in enumerate(frases, 1))
+    duas_falas = NAS_DUAS_FALAS if any(map(cena_da_frase.em_duas_falas, frases)) else ""
     try:
-        resposta = asyncio.run(api_gemini.gerar_texto_gemini(PROMPT_DE_QUEM_LE.format(nome=nome, mostra=mostra, lista=lista)))
+        resposta = asyncio.run(api_gemini.gerar_texto_gemini(
+            PROMPT_DE_QUEM_LE.format(nome=nome, mostra=mostra, lista=lista, duas_falas=duas_falas)))
         ordem = json.loads(re.search(r"\{.*\}", resposta or "", re.S).group(0))["ordem"]
         ficam = list(dict.fromkeys(numero for numero in ordem if type(numero) is int and 1 <= numero <= len(frases)))
     except Exception:
@@ -3849,8 +3895,9 @@ def opcoes_da_frase_do_comeco(nome, dados, formula=False, video=None):
 
 
 def _frase_limpa(frase):
-    """A frase do começo só com as letras da fonte, sem o ponto do fim."""
-    return _so_letras(frase, 10 ** 6).rstrip(" .")
+    """A frase do começo só com as letras da fonte, sem o ponto do fim; na das duas falas, sem a resposta, que a cena põe."""
+    limpa = _so_letras(frase, 10 ** 6).rstrip(" .")
+    return re.sub(r"[\s/|,.;-]*\b(?:a\s+)?shopee\s*:\s*$", "", limpa, flags=re.I) if cena_da_frase.em_duas_falas(limpa) else limpa
 
 
 def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), dito=None, visto=""):
@@ -3870,10 +3917,10 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), d
         return FORA_DA_FORMULA if formula else FORMULA_FORA_DA_VEZ
     if tem_marca(limpa, marcas or ()):
         return COM_A_MARCA
-    if fala_de_promocao(frase):
-        return COM_PROMOCAO
     if _COPIA.search(limpa):
         return PARECE_COPIA
+    if fala_de_promocao(frase):
+        return COM_PROMOCAO
     if promessas.promessa(limpa, nome):
         return promessas.promessa(limpa, nome)
     if promessas.sem_prova(limpa, nome if dito is None else dito, visto):
@@ -3897,17 +3944,22 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), d
 
 def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto=""):
     """
-    Troca a frase do começo de textos pela primeira das opções (opcoes_da_frase_do_comeco) que serve; sem nenhuma, fica a
-    da 1ª resposta. O registro diz só qual opção foi ou os porquês fixos. visto: o que a IA vê no vídeo. Muda textos e o devolve.
+    Troca a frase do começo de textos pela primeira das opções (opcoes_da_frase_do_comeco) que serve, na vez da fórmula de
+    preferência a que não é da fórmula do vídeo anterior dela (a_ultima_formula); sem nenhuma, fica a da 1ª resposta. O registro diz
+    só qual opção foi ou os porquês fixos. visto: o que a IA vê no vídeo. Muda textos e o devolve.
     """
-    porques = []
+    porques, servem = [], []
     for numero, opcao in enumerate(opcoes, 1):
         porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas, _dito(textos, nome), visto)
-        if not porque:
-            textos["gancho"] = _frase_limpa(opcao)
-            registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, UMA_DAS_OPCOES, f"a {numero}ª", ok=True)
-            return textos
-        porques.append(porque)
+        if porque:
+            porques.append(porque)
+        else:
+            servem.append((numero, _frase_limpa(opcao)))
+    if servem:
+        ultima = a_ultima_formula() if formula else ""
+        numero, textos["gancho"] = next((serve for serve in servem if ultima and qual_formula(serve[1]) != ultima), servem[0])
+        registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, UMA_DAS_OPCOES, f"a {numero}ª", ok=True)
+        return textos
     registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, A_DA_PRIMEIRA_RESPOSTA,
                                  ", ".join(sorted(set(porques))) or SEM_AS_OPCOES, ok=None)
     return textos
@@ -4978,14 +5030,18 @@ def _medidas_do_png(imagem):
 def horarios_dos_textos(textos, duracao):
     """
     [(texto, início, fim)]: um de cada vez, cada um na sua parte do vídeo remontado; o que não cabe sai. A parte
-    None fica vazia, e os outros ficam no tempo da parte deles (a chamada no fim, P343 2).
+    None fica vazia, e os outros ficam no tempo da parte deles (a chamada no fim, P343 2; no vídeo comprido, a
+    CHAMADA_PERTO_DO_FIM segundos do fim).
     """
     while textos and duracao / len(textos) < 1.5:
         textos = textos[:-1]
     if not textos:
         return []
     parte = duracao / len(textos)
-    return [(texto, round(parte * i + 0.3, 2), round(min(parte * (i + 1) - 0.2, parte * i + 0.3 + SEGUNDOS_DE_CADA_TEXTO), 2))
+    comecos = [parte * i + 0.3 for i in range(len(textos))]
+    if len(textos) == len(PARTES_DOS_TEXTOS):
+        comecos[-1] = max(comecos[-1], duracao - CHAMADA_PERTO_DO_FIM)
+    return [(texto, round(comecos[i], 2), round(min(parte * (i + 1) - 0.2, comecos[i] + SEGUNDOS_DE_CADA_TEXTO), 2))
             for i, texto in enumerate(textos) if texto is not None]
 
 
@@ -5008,6 +5064,11 @@ def _lugar(lugar):
     return lugar if lugar in LUGARES_DOS_TEXTOS or lugar == SEM_LUGAR else LUGAR_PADRAO
 
 
+def _em_tres_linhas(texto):
+    """O texto do alto que pode ir em LINHAS_DA_FRASE_LONGA: o comprido e o das duas falas, com a resposta na linha de baixo."""
+    return len(texto) > MAXIMO_EM_DUAS_LINHAS or "\n" in texto
+
+
 def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
     """
     (imagem, x, y) do texto da tela (com o fundo; a chamada, na caixa dela; o fundo VIDRO, a manchete no vidro, P442
@@ -5020,7 +5081,7 @@ def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
     if fundo == FUNDO_DA_CHAMADA:
         imagem = letreiro_da_chamada(texto, largura_maxima, linhas_maximas)
     elif fundo == VIDRO:
-        if lugar == "alto" and len(texto) > MAXIMO_EM_DUAS_LINHAS:
+        if lugar == "alto" and _em_tres_linhas(texto):
             linhas_maximas = LINHAS_DA_FRASE_LONGA
         imagem = manchete_no_vidro(texto, largura_maxima, linhas_maximas)
     else:
@@ -5355,7 +5416,7 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     da_fala, sem_fala = fala_fora_do_criador(da_fala, por_cima)
     letreiros += da_fala
     resumo = {"original": original, "lugar": lugar, "textos": textos, "miniatura": miniatura,
-              "legendas": len(da_fala)}
+              "legendas": len(da_fala), "na_tela": [(letreiro[1], letreiro[2]) for letreiro in letreiros]}
     if fora:
         resumo["nao_entraram"] = fora
     if sem_fala:
@@ -5551,22 +5612,29 @@ def _tem_fala(textos):
     return bool(textos.get("legendas") or textos.get("falas"))
 
 
-# A IA às vezes diz que não há música no vídeo que tem, e a nossa entraria por cima da dele.
+# A IA às vezes diz que não há música no vídeo que tem, e a nossa entraria por cima da dele; e às vezes diz que há onde só há barulho
+# (o ventilador, a rua, o papel da caixa): em 26/12/2026, 2 vídeos assim abriram em silêncio e foram sem música nenhuma.
 PROCESSO_DA_MUSICA_DO_VIDEO = "edição do vídeo: a música do vídeo pelo som"
-A_IA_NAO_OUVIU = "a IA não ouviu a música que há"
+A_IA_NAO_OUVIU, SO_HA_BARULHO = "a IA não ouviu a música que há", "a IA ouviu música, e só há barulho"
 SOM_DE_MUSICA = -28.0                   # LUFS: mais baixo que isso, o que se repete é o barulho da cena (cortar, bater)
 
 
 def _conferir_a_musica(video, textos):
     """
-    Confere pelo som o "não há música" da IA (textos["tem_musica"]) e o corrige, com o registro, quando há uma batida nele
-    (videos.tem_batida): no som do vídeo em que ninguém fala e, no com fala, no que sobra dele sem a voz
-    (separacao_shopee_video.so_a_musica), quando as pausas da fala não estão em silêncio.
+    Confere pelo som o que a IA disse da música do vídeo (textos["tem_musica"]) e o corrige, com o registro. O "não há" cai quando há
+    uma batida nele (videos.tem_batida): no som do vídeo em que ninguém fala e, no com fala, no que sobra dele sem a voz
+    (separacao_shopee_video.so_a_musica), quando as pausas da fala não estão em silêncio. O "há", e a falta da resposta, caem quando
+    só há a voz e o barulho da cena (separacao_shopee_video.sem_musica): a nossa música entra, da capa ao fim.
     """
-    if textos.get("tem_musica") is not False or videos.mudo(video):
+    if videos.mudo(video):
+        return
+    import separacao_shopee_video as separacao
+    if textos.get("tem_musica") is not False:
+        if separacao.sem_musica(video):
+            registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_VIDEO, SO_HA_BARULHO, "", ok=None)
+            textos["tem_musica"] = False
         return
     if _tem_fala(textos) or videos.palavras_faladas(video):
-        import separacao_shopee_video as separacao
         achada = separacao.so_a_musica(video) if _pode_ter_musica(video) else None
         ha = bool(achada and achada[2])
     else:
@@ -5621,18 +5689,18 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
             "shopee_video", PROCESSO_DA_EMENDA, COMECO_COBERTO if batida else
             EMENDADA if parecido >= videos.SEMELHANCA_DA_EMENDA else SEM_EMENDA, f"{batida:.1f} s, {parecido:.1f}")
     else:
-        qual, base = A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, textos, duracao, pasta)
+        qual, base = A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, duracao, pasta)
     registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_COMECO, qual if base else SO_O_DA_CENA, "", ok=None)
     return base and dict(base, qual=qual)
 
 
-def _a_dele_sem_a_voz(video, textos, duracao, pasta):
+def _a_dele_sem_a_voz(video, duracao, pasta):
     """
     A música do vídeo em que alguém fala, sem a voz, para a abertura (_musica_da_cena): ela desce para o volume dela quando o vídeo
-    entra. None quando ele não tem música ou a separação não saiu.
+    entra. None quando ele não tem música ou a separação não saiu. Vale o que o som diz, também contra o "não há música" da IA.
     """
     import separacao_shopee_video as separacao
-    achada = separacao.so_a_musica(video) if textos.get("tem_musica") is not False else None
+    achada = separacao.so_a_musica(video) if _pode_ter_musica(video) else None
     if not achada:
         return None
     som, volume, _batida = achada
@@ -5799,7 +5867,7 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
 def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fotos=(), rotulo_de_ia=False,
                        anotar=None, escolhas=None, musica_no_lugar=False, cupom="", medir_a_abertura=False,
                        corpo_da_skill=None, estilo="", tem_musica=False, sem_a_chamada=False, miniatura_em=0.0,
-                       som_da_capa=False, da_foto=False, frase=""):
+                       som_da_capa=False, da_foto=False, frase="", sortear_a_abertura=False):
     """
     O vídeo que vai ao ar (o rascunho do robô e o vídeo do modo assistente) em destino: o
     vídeo original, sem cortes, com o Editor 2: no começo, a frase de curiosidade ou emoção (sem ela,
@@ -5854,6 +5922,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     saiu. tem_musica: o vídeo já chega com música (a nossa, por baixo da narração, ou a separada da fala), e nenhuma
     outra entra. da_foto: o vídeo é o comercial feito com a foto do anúncio (comercial_da_foto): os textos dos estilos vão no alto,
     acima do produto e ao lado da miniatura (estilos_da_edicao._faixa). frase: a frase do começo que o Claude escolheu, fora da medição.
+    sortear_a_abertura: o vídeo de um amigo do grupo, que também abre com a fórmula em metade das vezes, por sorteio, sem mexer na vez da
+    medição dos vídeos do Rafael. anotar recebe também em "na_tela" o tempo de cada texto e trecho da legenda ([início, fim], em segundos
+    do vídeo), que a gaveta do grupo confere (gaveta_dos_amigos).
     """
     escolhas = escolhas_certas(escolhas_do_painel() if escolhas is None else escolhas)
     if musica_no_lugar or corpo_da_skill:
@@ -5867,9 +5938,12 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                 SO_COM_O_EDITOR_1 + (COM_OS_AVISOS if avisos else ""), "")
     # A frase do começo na fórmula num vídeo e na de hoje no seguinte (P390 1): a vez só anda no vídeo que pede os
     # textos à IA.
-    formula = None
-    if medir_a_abertura and METADE_COM_A_FORMULA and produto and not frase:
-        formula = tirar_a_vez_da_formula() == COM_A_FORMULA
+    formula = medida = None
+    if METADE_COM_A_FORMULA and produto and not frase:
+        if medir_a_abertura:
+            formula = medida = tirar_a_vez_da_formula() == COM_A_FORMULA
+        elif sortear_a_abertura:
+            formula = random.random() < 0.5
     etapas = registro_processos.Etapas()
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
@@ -6142,7 +6216,11 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             detalhe = SEM_O_LUGAR_FIXO
         # A frase do começo que não apareceu (cobriria o produto, um rosto ou o que o criador pôs por cima) fica de
         # fora da medição da P390 1.
-        _anotar_a_abertura(anotar, formula, vez_da_frase if cena or comeco in (resumo.get("textos") or ()) else "")
+        _anotar_a_abertura(anotar, medida, vez_da_frase if cena or comeco in (resumo.get("textos") or ()) else "",
+                           textos.get("gancho"))
+        na_tela = _tempos_na_tela(plano, resumo)
+        if anotar is not None and na_tela:
+            anotar["na_tela"] = na_tela
         _largar_o_corpo(corpo if nome_do_estilo else com_musica)
         _largar_a_cena(pasta_da_cena)
         cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
@@ -6158,10 +6236,21 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _registrar_a_musica(som.get("musica"))
         cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
     # O Editor 1 vai sem os textos da tela: sem a cena, a frase do começo não aparece, e o vídeo fica de fora da medição.
-    _anotar_a_abertura(anotar, formula, vez_da_frase if cena else "")
+    _anotar_a_abertura(anotar, medida, vez_da_frase if cena else "", textos.get("gancho"))
     _largar_o_corpo(corpo if nome_do_estilo else com_musica)
     _largar_a_cena(pasta_da_cena)
     return motivo_1, SO_COM_O_EDITOR_1 + avisado, f"o Editor 2 não saiu: {motivo_2}"
+
+
+def _tempos_na_tela(plano, resumo):
+    """
+    [[início, fim]] de cada texto nosso e de cada trecho da legenda no vídeo, em segundos dele: os que o estilo desenhou (plano) e os que
+    a edição pôs por cima (resumo["na_tela"]).
+    """
+    do_estilo = [([palavra["t"] for linha in texto["linhas"] for palavra in linha["palavras"]], texto["fim"])
+                 for texto in (plano or {}).get("textos") or ()]
+    tempos = [(min(entram), fim) for entram, fim in do_estilo if entram] + list((resumo or {}).get("na_tela") or ())
+    return [[round(inicio, 2), round(fim, 2)] for inicio, fim in sorted(tempos)]
 
 
 # Quantos vídeos da medição da P390 1 abrem com a frase na fórmula, quantos com a de hoje e quantos ficam de fora (a
@@ -6169,10 +6258,11 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
 PROCESSO_DA_ABERTURA = "edição do vídeo: frase do começo na fórmula"
 
 
-def _anotar_a_abertura(anotar, formula, abertura):
+def _anotar_a_abertura(anotar, formula, abertura, gancho=""):
     """
-    A vez da frase do começo do vídeo editado (P390 1): em anotar["abertura"], o registro conta, e a vez da fórmula
-    que não saiu volta (devolver_a_vez_da_formula). Nada com o vídeo fora da medição (formula None).
+    A vez da frase do começo do vídeo editado (P390 1): em anotar["abertura"], o registro conta, com a fórmula da frase (gancho), que
+    o próximo vídeo não repete (a_ultima_formula), e a vez da fórmula que não saiu volta (devolver_a_vez_da_formula). Nada com o vídeo
+    fora da medição (formula None).
     """
     if formula is None:
         return
@@ -6181,10 +6271,12 @@ def _anotar_a_abertura(anotar, formula, abertura):
     registro_processos.registrar("shopee_video", PROCESSO_DA_ABERTURA,
                                  {COM_A_FORMULA: "na fórmula", FRASE_DE_HOJE: "a frase de hoje"}.get(abertura,
                                                                                                     "fora da medição"),
-                                 "" if abertura else ("na vez da fórmula" if formula else "na vez da frase de hoje"),
+                                 qual_formula(gancho) if abertura else "na vez da fórmula" if formula else "na vez da frase de hoje",
                                  ok=None)
     if formula and abertura != COM_A_FORMULA:
         devolver_a_vez_da_formula()
+    elif formula:
+        db.atualizar_config(CHAVE_DA_FORMULA, lambda dados: dados.update(ultima=qual_formula(gancho)))
 
 
 # O que o Editar ✏️ guarda dos textos da IA de cada rascunho (P192 1): o que a edição usa, sem a frase da

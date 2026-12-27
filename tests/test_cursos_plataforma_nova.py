@@ -12,6 +12,9 @@ import cursos_robo
 from conftest import sem_deploy_no_meio
 import registro_processos
 
+# O robô no meio do curso: com ele terminado (CURSO_EM_ANDAMENTO = False), estes testes continuam valendo (conftest).
+pytestmark = pytest.mark.usefixtures("curso_em_andamento")
+
 ALTO, PE = 267, 2394
 
 
@@ -287,6 +290,7 @@ def test_a_vez_grava_a_aula_retomada_na_tela_cheia_sem_a_capa(bm, monkeypatch):
     monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda d, pausa: "")
     monkeypatch.setattr(nova, "sair_da_tela_cheia", lambda d, pausa: True)
     monkeypatch.setattr(nova, "_texto_do_video_antes_do_play", lambda *a: True)
+    monkeypatch.setattr(nova, "do_comeco_antes_do_play", lambda d, pausa: True)
     conferencias = []
 
     def gravar(d, alvo, destino, ir_para_a_aula, tocar, **opcoes):
@@ -307,6 +311,35 @@ def test_a_vez_grava_a_aula_retomada_na_tela_cheia_sem_a_capa(bm, monkeypatch):
     celular = CelularDasTelas(PLAYER_RETOMADO, outra, TELA_CHEIA_SEM_OS_BOTOES)
     nova.gravar_a_aula_da_vez(celular, 21, 1, "x.mkv", lambda s: None)
     assert conferencias == [(None, nova.OUTRA_AULA), False]
+
+
+def test_a_aula_que_o_site_comecou_sozinho_volta_ao_comeco_antes_do_play(bm, monkeypatch):
+    # 27/12/2026: a aula 117 acabou, o site abriu a 118 e a tocou por 7 s, e a gravação começou dali.
+    assert nova.posicao_no_player(PLAYER_RETOMADO) == 34 * 60 + 28 and nova.posicao_no_player(TELA_CHEIA_SEM_OS_BOTOES) is None
+    assert nova.posicao_no_player(PLAYER_DEITADO) == 0
+    adiantada = PLAYER_RETOMADO.replace("34:28", "0:07")
+    do_zero = PLAYER_RETOMADO.replace("34:28", "0:00")
+    assert nova.posicao_no_player(adiantada) == 7 and nova.duracao_no_player(adiantada) == 5233
+    passos, midia = [], [None]
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: passos.append("pausa") or True)
+    monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda d: midia[0])
+    monkeypatch.setattr(nova, "voltar_ao_comeco", lambda d, pausa: passos.append("volta") or True)
+    for tela, sessao, volta in ((adiantada, None, True), (do_zero, None, False), (TELA_CHEIA_SEM_OS_BOTOES, None, False),
+                                (TELA_CHEIA_SEM_OS_BOTOES, {"estado": "pausado", "posicao": 7}, True)):
+        passos.clear()
+        midia[0] = sessao
+        assert nova.do_comeco_antes_do_play(CelularDasTelas(tela), lambda s: None)
+        assert passos == ["pausa"] + ["volta"] * volta
+    # Na vez, antes da tela cheia e do gravador.
+    _mapa_com_a_lista([("Módulo um", [("Aula adiantada", 5220, nova.VIDEO)])])
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    monkeypatch.setattr(nova, "_texto_do_video_antes_do_play", lambda *a: True)
+    monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda d, pausa: passos.append("tela cheia") or "")
+    monkeypatch.setattr(nova, "sair_da_tela_cheia", lambda d, pausa: True)
+    monkeypatch.setattr(cursos_robo, "gravar_a_aula", lambda *a, **opcoes: passos.append("gravador") or (True, True, "o vídeo parou"))
+    passos.clear()
+    nova.gravar_a_aula_da_vez(CelularDasTelas(adiantada), 21, 1, "x.mkv", lambda s: None)
+    assert passos == ["pausa", "volta", "tela cheia", "gravador"]
 
 
 class CelularDaTelaCheia(CelularDasTelas):
@@ -2363,6 +2396,24 @@ def test_os_links_com_nome_sao_so_os_do_texto_da_aula():
     assert not nova.aula_na_frente(_xml([PAGINA, _no("TextView", (42, 1230, 800, 1285), "Uma loja de livros")]))
 
 
+def test_o_link_que_quebra_em_duas_linhas_e_segurado_na_linha_dele():
+    # 27/12/2026, aula 124 do curso 26: "Creme intensivo para pele: (CLIQUE / AQUI)". A caixa do link cobre as duas linhas, e o meio
+    # dela caía no "intensivo": o Chrome selecionava a palavra, e dois links de uma aula ficaram sem o endereço.
+    duas = (84, 1500, 900, 1618)
+    pagina = _xml([PAGINA, BARRA, _no("Button", (879, 309, 1039, 414), "A", clicavel=True),
+                   _no("TextView", (42, 1230, 800, 1285), "Módulo dois • Conteúdo 2"),
+                   _no("TextView", (84, 1500, 640, 1559), "Um creme para a pele:"),
+                   _no("View", duas, descricao="(CLIQUE AQUI)", clicavel=True),
+                   _no("View", (84, 1700, 400, 1759), descricao="(CLIQUE AQUI)", clicavel=True),
+                   _no("View", (42, 1940, 1039, 2040), descricao="Próximo conteúdo", clicavel=True)])
+    (nome, (x, y)), uma_linha = nova.links_com_nome(pagina)
+    assert nome == "(CLIQUE AQUI)" and 84 < x < 110 and 1559 < y < 1618          # o começo da 2ª linha, onde só há o link
+    assert uma_linha == ("(CLIQUE AQUI)", (242, 1729))
+    # O fim da 1ª linha fica de reserva, para quando o começo da última está embaixo de um botão.
+    assert cursos_robo.pontos_do_link(duas)[1] == (888, 1529)
+    assert cursos_robo.pontos_do_link((84, 1500, 884, 1677))[0] == (96, 1648)     # três linhas
+
+
 def test_cada_link_com_nome_e_aberto_so_para_ver_e_o_que_ele_deu_vai_no_texto(bm, monkeypatch, tmp_path):
     # Pedido do Rafael (25/12/2026, às 16h13): "ela pede pra ler o livro , eu acredito q ela disponibilizou, pode ler o livro".
     # A leitura guardava só "O livro: CLIQUE AQUI", sem o endereço, e nada era aberto.
@@ -2408,6 +2459,27 @@ def test_cada_link_com_nome_e_aberto_so_para_ver_e_o_que_ele_deu_vai_no_texto(bm
     lidos, _porque = nova._abrir_os_links_da_aula(Celular(), pasta, links, lambda s: None, None, 26, 4,
                                                   cursos_robo._agora())
     assert len(abertos) == 1 and lidos[0]["ja_lido"]["aula"] == 3
+
+
+def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, tmp_path):
+    # O "clique aqui" da tela seguinte leva a outro endereço, e o que falhou numa tela tem outra vez na de baixo. Já o link com nome
+    # próprio, que as duas telas mostram, é segurado uma vez só.
+    def tela(y, *nomes):
+        return _xml([PAGINA, BARRA, _no("Button", (879, 309, 1039, 414), "A", clicavel=True), _no("TextView", (84, y, 400, y + 40), f"Linha {y}"),
+                     *[_no("View", (84, y + 60 * vez, 500, y + 60 * vez + 59), descricao=nome, clicavel=True)
+                       for vez, nome in enumerate(nomes, 1)]])
+    telas, segurados = [tela(1000, "Clique aqui", "A planilha da aula"), tela(1300, "A planilha da aula", "Clique aqui")], []
+    enderecos = iter(["https://um.exemplo", "https://planilha.exemplo", "https://dois.exemplo"])
+    monkeypatch.setattr(cursos_robo, "endereco_do_link", lambda d, ponto, pausa: segurados.append(ponto) or next(enderecos))
+    monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda d, caminho: None)
+    monkeypatch.setattr(nova, "_rolar", lambda d, pausa, xml=None: telas.pop(0) if len(telas) > 1 else None)
+
+    class Celular:
+        def dump_hierarchy(self):
+            return telas[0]
+    _textos, links, _telas, _parou = nova._ler_a_pagina(Celular(), str(tmp_path), lambda s: None)
+    assert links == [("Clique aqui", "https://um.exemplo"), ("A planilha da aula", "https://planilha.exemplo"),
+                     ("Clique aqui", "https://dois.exemplo")] and len(segurados) == 3
 
 
 @pytest.mark.parametrize("endereco, porque", [

@@ -3,6 +3,8 @@ import io
 import json
 import urllib.parse
 
+import pytest
+
 import avisar_rafael
 import videos
 
@@ -174,3 +176,43 @@ def test_video_vai_para_o_admin_pelo_bot_e_o_grande_demais_nao(bm, monkeypatch, 
 
     monkeypatch.setattr(avisar_rafael, "LIMITE_DO_VIDEO", 5)
     assert avisar_rafael.mandar_video(str(video), "grande") is False and len(pedidos) == 1
+
+
+def test_dois_videos_lado_a_lado_no_privado(bm, monkeypatch, tmp_path):
+    # Os exemplos da P475: o vídeo inteiro e o encurtado num álbum só, com a legenda no 1º.
+    pedidos = []
+
+    class Resposta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(pedido, timeout=None):
+        pedidos.append(pedido)
+        return Resposta(json.dumps({"ok": True}).encode())
+    monkeypatch.setattr(avisar_rafael.urllib.request, "urlopen", urlopen)
+    grande = {"width": 1080, "height": 1920, "duration": 50, "capa": b"capa em jpeg"}
+    monkeypatch.setattr(videos, "medidas_do_envio", lambda caminho: dict(grande) if "inteiro" in caminho else {})
+    par = [tmp_path / "1_inteiro.mp4", tmp_path / "1_curto.mp4"]
+    for caminho in par:
+        caminho.write_bytes(f"mp4 {caminho.name}".encode())
+
+    assert avisar_rafael.mandar_videos_lado_a_lado([str(caminho) for caminho in par], "Exemplo 1 de 3") is True
+    pedido = pedidos.pop()
+    corpo = pedido.data.decode("utf-8", "replace")
+    assert pedido.full_url.endswith("/sendMediaGroup") and f'name="chat_id"\r\n\r\n{bm.ADMIN_ID}\r\n' in corpo
+    itens = json.loads(corpo.split('name="media"\r\n\r\n', 1)[1].split("\r\n", 1)[0])
+    assert [(item["type"], item["media"], item["supports_streaming"]) for item in itens] == [
+        ("video", "attach://video0", True), ("video", "attach://video1", True)]
+    assert itens[0]["caption"] == "Exemplo 1 de 3" and "caption" not in itens[1]
+    # As medidas e a capa só no que o Telegram não mede sozinho.
+    assert (itens[0]["width"], itens[0]["height"], itens[0]["duration"], itens[0]["thumbnail"]) == (1080, 1920, 50, "attach://capa0")
+    assert "thumbnail" not in itens[1] and "width" not in itens[1]
+    assert "mp4 1_inteiro.mp4" in corpo and "mp4 1_curto.mp4" in corpo and "capa em jpeg" in corpo and 'name="capa0"' in corpo
+
+    with pytest.raises(ValueError):
+        avisar_rafael.mandar_videos_lado_a_lado([str(par[0])])
+    monkeypatch.setattr(avisar_rafael, "LIMITE_DO_VIDEO", 20)
+    assert avisar_rafael.mandar_videos_lado_a_lado([str(caminho) for caminho in par]) is False and not pedidos

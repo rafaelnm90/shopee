@@ -108,6 +108,59 @@ def test_a_resposta_da_ia_so_deixa_as_cenas_que_existem():
     assert cena_da_frase.da_resposta({"cenas": None}) == cena_da_frase.da_resposta({}) == cena_da_frase.da_resposta(None) == []
 
 
+DUAS_FALAS = "Eu: não tenho um tênis que combina com tudo"
+
+
+def test_a_frase_em_duas_falas_leva_a_resposta_da_shopee():
+    # Aula 78 do curso 26 (26/12/2026): a queixa de quem ainda não tem o produto, e ele aparecendo como a resposta da Shopee.
+    partes = cena_da_frase.partes_da_frase
+    assert partes(DUAS_FALAS) == {"cima": "", "linhas": ["Eu: não tenho", "um tênis que"], "forte": "combina com tudo",
+                                  "resposta": "A Shopee:"}
+    # Quem fala nunca vai na parte dourada, nem na frase curta, que iria inteira nela.
+    assert partes("eu : perdi tudo") == {"cima": "", "linhas": ["Eu: perdi"], "forte": "tudo", "resposta": "A Shopee:"}
+    assert partes("Eu: cansei")["linhas"] == ["Eu:"]
+    assert cena_da_frase.com_a_resposta(DUAS_FALAS) == DUAS_FALAS + "\nA Shopee:"
+    # Sem os dois pontos, é uma frase como as outras.
+    for frase in (FRASE, "Eu não sabia que precisava disso", "Meu eu: uma história", "Eu:", "", None):
+        assert not cena_da_frase.em_duas_falas(frase) and cena_da_frase.com_a_resposta(frase) == frase
+        assert "resposta" not in (partes(frase) or {})
+    # Ela fica mais tempo, para a resposta ser lida antes de o produto aparecer.
+    sem = "E u não tenho um tênis que combina com tudo"
+    assert cena_da_frase.tempos(DUAS_FALAS, "luz")[0] == pytest.approx(
+        cena_da_frase.tempos(sem, "luz")[0] + cena_da_frase.A_RESPOSTA_FICA, abs=0.001)
+
+
+def test_a_resposta_entra_embaixo_da_frase_pouco_antes_de_o_produto_aparecer():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_cena as desenho
+    revela, _duracao = cena_da_frase.tempos(DUAS_FALAS, "luz")
+    frase = desenho.Frase(cena_da_frase.partes_da_frase(DUAS_FALAS), revela)
+    sozinha = desenho.Frase({**cena_da_frase.partes_da_frase(DUAS_FALAS), "resposta": ""}, revela)
+    assert frase.ate - frase.de > sozinha.ate - sozinha.de + desenho.LETRA_DA_RESPOSTA
+
+    def claros(t, **como):
+        """Quanto há de letra branca na faixa da resposta."""
+        quadro = numpy.zeros((desenho.ALTURA, desenho.LARGURA, 3), numpy.uint8)
+        frase.no_quadro(quadro, t, **como)
+        faixa = quadro[round(desenho.E * (frase.ate - desenho.LETRA_DA_RESPOSTA)):round(desenho.E * frase.ate)]
+        return int((faixa.min(2) > 200).sum())
+    entra = revela - desenho.A_RESPOSTA_ENTRA[0]
+    assert claros(entra - 0.05) == 0 and claros(revela - 0.05) > 1500
+    # O giz escreve a frase inteira, com a resposta, antes da hora dela.
+    assert claros(entra - 0.3, inteira=True) > 1500
+
+
+@pytest.mark.parametrize("cena", cena_da_frase.CENAS)
+def test_a_frase_mais_comprida_em_duas_falas_cabe_em_cada_cena(cena, tmp_path):
+    comprida = "Eu: nunca acho nada nesta gaveta tão bagunçada"
+    assert len(comprida) == edicao_video.MAXIMO_DO_GANCHO
+    feita, _revela = _desenho(tmp_path, cena, frase=cena_da_frase.partes_da_frase(comprida))
+    # Embaixo da busca do app (y 210 de 1920) e em cima do lacre, do selo, do zíper e da seta.
+    embaixo = {"caixa": 636, "livro": 720, "ziper": 560}.get(cena, 760)
+    assert feita.frase.de >= 140 and feita.frase.ate <= embaixo, (cena, feita.frase.de, feita.frase.ate)
+
+
 def test_por_que_o_video_vai_sem_a_cena():
     porque = cena_da_frase.por_que_nao
     textos = {"gancho": FRASE, "lugar": "alto"}
@@ -148,8 +201,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
                                      "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
         com_a_frase = _no_tempo(cena, revela - 0.05)
-        # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
-        assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
+        # A imagem fica escondida, no escuro ou, nas nuvens, que são claras, sem nada das listras dela à vista; e a parte forte da
+        # frase, dourada, no meio da tela.
+        (dela, do_video) = (quadro[1100:1240, 40:680].mean((1, 2)) for quadro in (com_a_frase, inteiro))
+        assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if nome == "nuvens" else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo, e
         # no tecido, com o zíper.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "livro": slice(380, 600),
@@ -400,7 +455,7 @@ def test_o_som_dos_fogos_estoura_na_hora_de_cada_um():
 
 def test_a_onda_so_passa_no_que_vai_a_praia(banco):
     """A abertura do verão (26/12/2026): só onde ela faz sentido."""
-    for nome in ("Biquíni Cortininha", "Maiô Feminino", "Toalha de Praia", "Chinelo Masculino Nuvem", "Óculos de Sol Polarizado",
+    for nome in ("Biquíni Cortininha", "Maiô Feminino", "Toalha de Praia", "Chinelo Masculino Slide", "Óculos de Sol Polarizado",
                  "Guarda-Sol Articulado", "Bóia Inflável", "Piscina Inflável com Bomba de Ar", "Caixa Térmica 32L", "Protetor Solar"):
         assert cena_da_frase.de_praia(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "onda", nome
     # Na saída de praia, na canga e na bolsa, ela vai quando a IA a escolhe; pelas palavras, vão o pano ao vento e o zíper.
@@ -626,7 +681,7 @@ def test_a_macaneta_desce_e_a_porta_se_abre_da_direita_para_a_esquerda(tmp_path)
     assert all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(jeito, jeito[1:]))
 
 
-@pytest.mark.parametrize("nome, em", [("porta", 0.45), ("viseira", 0.35), ("fogos", 0.20), ("luz", 0.76)])
+@pytest.mark.parametrize("nome, em", [("porta", 0.45), ("viseira", 0.35), ("fogos", 0.20), ("luz", 0.76), ("nuvens", 0.86)])
 def test_a_claridade_da_abertura_nao_apaga_o_desenho_do_produto_branco(tmp_path, nome, em):
     """O vídeo chega mais claro e assenta (26/12/2026): o chinelo branco virava uma mancha sem desenho por uns 0,3 s."""
     numpy = pytest.importorskip("numpy")
@@ -661,6 +716,58 @@ def test_o_trinco_da_porta_estala_na_hora_em_que_ela_se_abre():
     pico = float(numpy.argmax(numpy.abs(som)) / taxa)
     assert comeca - 0.05 < pico < comeca + 0.10
     assert forca(0.07, 0.08) > 4 * forca(0.0, 0.05) and forca(comeca + 0.3, 0.4) > 3 * forca(len(som) / taxa - 0.12, 0.12)
+
+
+def test_as_nuvens_so_vao_no_que_e_macio_ou_de_dormir(banco):
+    """A câmera que entra nas nuvens do amanhecer (27/12/2026): no travesseiro, na manta, no berço e no chinelo nuvem."""
+    for nome in ("Travesseiro Nasa Viscoelástico", "Kit 2 Fronhas", "Manta Microfibra Casal", "Edredom Queen Dupla Face", "Naninha de Bebê",
+                 "Berço Portátil", "Chinelo Masculino Nuvem", "Luminária Nuvem", "Máscara de Dormir 3D", "Móbile Musical para Berço"):
+        assert cena_da_frase.de_nuvem(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "nuvens", nome
+    for nome in ("Manta Térmica Aluminizada", "Manta Asfáltica 10m", "Câmera Wifi com Gravação em Nuvem", "Escova de Dente Nuvem",
+                 "Colchão Inflável de Piscina", "Controle Gamepad Mobile", "Suporte de Celular Berço", "Almofada de Carimbo", "Chinelo Slide"):
+        assert not cena_da_frase.de_nuvem(nome, "Olha isso"), nome
+    # Pelo nome, e não pela frase; e a escolha da IA não a põe em outra coisa.
+    assert not cena_da_frase.de_nuvem("Tapete", "O tapete que parece uma nuvem")
+    assert "nuvens" not in {cena_da_frase.escolher({"cenas": ["nuvens"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    # No chinelo nuvem, ela e a onda se revezam, na frente das outras que a IA deu.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["cortina", "nuvens", "onda"], "por_cima": []}
+    vieram = [cena_da_frase.escolher(textos, "Chinelo Nuvem") for _ in range(4)]
+    assert set(vieram[:2]) == {"nuvens", "onda"} and vieram[:2] == vieram[2:]
+    assert '\"nuvens\"' in edicao_video.prompt_dos_textos("Manta") and "nuvens" in cena_da_frase.TAPAM_TUDO
+
+
+def test_a_camera_entra_na_nuvem_e_a_nevoa_se_abre_do_meio_para_as_beiradas(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_das_nuvens
+    cena, revela = _desenho(tmp_path, "nuvens")
+    dura, no_fim = cena_da_frase.REVELACAO["nuvens"], _no_tempo(cena, 99).astype(float)
+    na_hora = lambda parte: _no_tempo(cena, revela + parte * dura).astype(float)
+    # Dentro da nuvem, a tela inteira fica clara: nem a frase, nem o céu, nem o vídeo.
+    assert na_hora(sum(desenho_das_nuvens.BRANCO) / 2).min() > 205
+    # Depois, o meio da tela aparece antes dos cantos, e o último quadro é o do vídeo.
+    longe = lambda quadro, linhas, colunas: float(numpy.abs(quadro - no_fim)[linhas, colunas].mean())
+    abrindo = na_hora(0.72)
+    assert longe(abrindo, slice(560, 720), slice(280, 440)) < 0.5 * longe(abrindo, slice(20, 140), slice(20, 140))
+    assert numpy.abs(na_hora(0.999) - no_fim).mean() < 3
+    # A crista de cada banco cabe nele: nenhuma nuvem com o alto cortado reto.
+    assert all(banco[0, :, 3].max() < 0.02 and banco[-1, :, 3].min() > 0.9 for banco, *_resto in cena.nuvens.bancos)
+
+
+@SEM_FFMPEG
+def test_o_vento_das_nuvens_e_mais_forte_quando_a_nevoa_tampa_a_tela():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_das_nuvens
+    nome, comeca, _volume = cena_da_frase.SONS["nuvens"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = [float(numpy.sqrt((som[k:k + 4410] ** 2).mean())) for k in range(0, len(som) - 4410, 2205)]
+    branca = comeca + desenho_das_nuvens.BRANCO[0] * desenho_das_nuvens.REVELACAO
+    assert abs(forca.index(max(forca)) * 0.05 + 0.05 - branca) < 0.13
+    assert max(forca) > 3 * forca[int(comeca * 0.6 / 0.05)] and forca[-1] < 0.1 * max(forca)
 
 
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
@@ -1121,9 +1228,15 @@ def test_com_alguem_falando_a_abertura_leva_a_musica_do_video_sem_a_voz(monkeypa
     # Sem música nenhuma por baixo da voz, a cena vai só com o som dela: outra música ali seria uma troca.
     achada = None
     assert edicao_video._musica_da_cena("v.mp4", com_voz, "", None, 3.8, str(tmp_path)) is None
+    # O "não há música" da IA não vale contra o som: em 26/12/2026, ele deixava a abertura muda.
+    achada = (b"a que a IA nao ouviu", -30.0, False)
+    assert edicao_video._musica_da_cena("v.mp4", dict(com_voz, tem_musica=False), "", None, 3.8, str(tmp_path))["ganho_db"] == 12.0
+    # Com as pausas da fala em silêncio, nem separa.
+    monkeypatch.setattr(edicao_video, "_pode_ter_musica", lambda video: False)
     monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda video: pytest.fail("separou à toa"))
-    assert edicao_video._musica_da_cena("v.mp4", dict(com_voz, tem_musica=False), "", None, 3.8, str(tmp_path)) is None
-    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_DELE_SEM_A_VOZ] * 2 + [edicao_video.SO_O_DA_CENA] * 2
+    assert edicao_video._musica_da_cena("v.mp4", com_voz, "", None, 3.8, str(tmp_path)) is None
+    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [
+        edicao_video.A_DELE_SEM_A_VOZ] * 2 + [edicao_video.SO_O_DA_CENA, edicao_video.A_DELE_SEM_A_VOZ, edicao_video.SO_O_DA_CENA]
 
 
 @SEM_FFMPEG

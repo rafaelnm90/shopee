@@ -227,7 +227,7 @@ def test_dois_posts_nunca_saem_colados_e_os_atrasados_se_espalham():
     segundo = _rascunho("aprovado", postar_em="2026-10-31 22:47:00")
     assert robo.o_que_fazer(config, agora) != ("postar", primeiro)
     horas = [datetime.strptime(robo.pegar(i)["postar_em"], "%Y-%m-%d %H:%M:%S") for i in (primeiro, segundo)]
-    assert horas[0] >= datetime(2026, 11, 1, 12, 30) and 30 <= (horas[1] - horas[0]).total_seconds() / 60 <= 90
+    assert horas[0] >= datetime(2026, 11, 1, 12, 30) and 90 <= (horas[1] - horas[0]).total_seconds() / 60 <= 180
     # Com o último post há mais de 30 min, o atrasado sai na hora.
     robo.atualizar(postado, postado_em="2026-11-01 11:20:00")
     robo.atualizar(primeiro, postar_em="2026-11-01 11:55:00")
@@ -242,15 +242,16 @@ def _rascunho(estado="rascunho", criado="2026-10-22 10:00:00", **campos):
     return ident
 
 
-def test_aprovados_saem_um_de_cada_vez_com_intervalo_sorteado(monkeypatch):
+def test_aprovados_saem_um_de_cada_vez_espalhados(monkeypatch):
     ativar(robo_inicio=8, robo_fim=22)
     primeiro, segundo, terceiro = _rascunho(), _rascunho(), _rascunho()
     agora = momento("2026-10-22 10:00")
-    quando = [robo.aprovar(ident, agora) for ident in (primeiro, segundo, terceiro)]
-    horas = [datetime.strptime(q, "%Y-%m-%d %H:%M:%S") for q in quando]
+    for ident in (primeiro, segundo, terceiro):
+        robo.aprovar(ident, agora)
+    horas = [datetime.strptime(robo.pegar(ident)["postar_em"], "%Y-%m-%d %H:%M:%S") for ident in (primeiro, segundo, terceiro)]
     assert 5 <= (horas[0] - agora.replace(tzinfo=None)).total_seconds() / 60 <= 40
     for antes, depois in zip(horas, horas[1:]):
-        assert 30 <= (depois - antes).total_seconds() / 60 <= 90
+        assert 90 <= (depois - antes).total_seconds() / 60 <= 180
     assert all(r["estado"] == "aprovado" for r in robo.listar("aprovado"))
 
 
@@ -281,10 +282,57 @@ def test_fila_mostra_os_que_esperam_aprovacao_e_os_aprovados_com_a_hora_e_o_porq
 
 def test_aprovado_fora_do_horario_vai_para_o_comeco_do_proximo(monkeypatch):
     ativar(robo_inicio=8, robo_fim=22)
-    noite = robo.proxima_postagem(robo.ler_config(), momento("2026-10-22 21:50"), random.Random(1))
+    noite, = robo.horarios_espalhados(1, robo.ler_config(), momento("2026-10-22 21:58"), sorteio=random.Random(1))
     assert "2026-10-23 08:05:00" <= noite <= "2026-10-23 08:40:00"
-    madrugada = robo.proxima_postagem(robo.ler_config(), momento("2026-10-23 03:00"), random.Random(1))
+    madrugada, = robo.horarios_espalhados(1, robo.ler_config(), momento("2026-10-23 03:00"), sorteio=random.Random(1))
     assert "2026-10-23 08:05:00" <= madrugada <= "2026-10-23 08:40:00"
+
+
+class _OMenor:
+    @staticmethod
+    def randint(a, b):
+        return a
+
+
+def _minutos_entre(horarios):
+    horas = [datetime.strptime(h, "%Y-%m-%d %H:%M:%S") for h in horarios]
+    return [round((b - a).total_seconds() / 60) for a, b in zip(horas, horas[1:])]
+
+
+def test_os_aprovados_se_espalham_pelo_dia_com_o_maior_espaco_que_cabe():
+    # P476 1: 10 aprovados às 8h saem um a cada 1h40, mais ou menos, das 8h às 23h, todos no mesmo dia.
+    config = {**robo.PADRAO, "robo_inicio": 8, "robo_fim": 24}
+    dez = robo.horarios_espalhados(10, config, momento("2027-01-02 08:00"), sorteio=_OMenor)
+    assert dez[0] == "2027-01-02 08:05:00" and dez[-1] == "2027-01-02 23:00:00" and set(_minutos_entre(dez)) == {99}
+    # Dois ou três não ficam a metade do dia um do outro: até 3 h, e sobra dia para os que ele ainda vai aprovar.
+    assert _minutos_entre(robo.horarios_espalhados(3, config, momento("2027-01-02 08:00"), sorteio=_OMenor)) == [180, 180]
+    # Com o dia curto, nunca menos de 30 min, e o que não cabe sai no dia seguinte, desde o começo do horário.
+    tarde = robo.horarios_espalhados(8, config, momento("2027-01-02 21:00"), sorteio=_OMenor)
+    assert [h[:10] for h in tarde].count("2027-01-02") == 4 and tarde[4] == "2027-01-03 08:05:00"
+    assert min(_minutos_entre(tarde)) == 30
+    # Depois de um post há pouco, o próximo espera o espaço dele.
+    depois = robo.horarios_espalhados(3, config, momento("2027-01-02 12:10"), "2027-01-02 12:00:00", _OMenor)
+    assert depois[0] == "2027-01-02 15:00:00" and _minutos_entre(depois) == [180, 180]
+    assert robo.horarios_espalhados(0, config, momento("2027-01-02 12:10")) == []
+
+
+def test_cada_aprovacao_espalha_de_novo_os_que_esperam(monkeypatch):
+    ativar(robo_inicio=8, robo_fim=24)
+    monkeypatch.setattr(robo.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    idents = [_rascunho("esperando") for _ in range(6)]
+    quando = [robo.aprovar(ident, momento("2027-01-02 09:00")) for ident in idents]
+    horarios = [robo.pegar(ident)["postar_em"] for ident in idents]
+    # A hora devolvida é a do rascunho aprovado agora; os de antes se apertam, na ordem em que estavam.
+    assert quando[-1] == horarios[-1] and horarios == sorted(horarios) and quando[0] <= "2027-01-02 09:40:00"
+    assert all(150 <= minutos <= 180 for minutos in _minutos_entre(horarios)) and horarios[-1][:10] == "2027-01-02"
+    # O que já vai sair fica com a hora dele, e o atrasado também.
+    robo.atualizar(idents[0], postar_em="2027-01-02 09:58:00")
+    robo.atualizar(idents[1], postar_em="2027-01-02 10:05:00")
+    novo = _rascunho("esperando")
+    robo.aprovar(novo, momento("2027-01-02 10:00"))
+    assert robo.pegar(idents[0])["postar_em"] == "2027-01-02 09:58:00" and robo.pegar(idents[1])["postar_em"] == "2027-01-02 10:05:00"
+    outros = [robo.pegar(ident)["postar_em"] for ident in (*idents[2:], novo)]
+    assert outros == sorted(outros) and min(_minutos_entre(["2027-01-02 10:05:00", *outros])) >= 90
 
 
 # --- O que fazer em cada rodada ---
@@ -385,9 +433,9 @@ def test_aprovado_sai_em_qualquer_hora_do_horario_do_robo():
 
     # Na hora em que antes ficava a janela das interações, o aprovado vai ao ar como em qualquer outra.
     antiga = _sem_hora(robo_interacoes_inicio=12, robo_interacoes_fim=15)
-    assert robo.proxima_postagem(antiga, momento("2026-10-25 11:58"), sorteio=Sorteio) == "2026-10-25 12:03:00"
+    assert robo.horarios_espalhados(1, antiga, momento("2026-10-25 11:58"), sorteio=Sorteio) == ["2026-10-25 12:03:00"]
     # Perto do fim do Horário do Robô: vai para o começo dele amanhã.
-    assert robo.proxima_postagem(_sem_hora(), momento("2026-10-25 21:58"), sorteio=Sorteio) == "2026-10-26 08:05:00"
+    assert robo.horarios_espalhados(1, _sem_hora(), momento("2026-10-25 21:58"), sorteio=Sorteio) == ["2026-10-26 08:05:00"]
 
 
 def test_feed_se_espalha_pelo_horario_do_robo_inteiro(monkeypatch):
@@ -495,7 +543,8 @@ def test_as_4h_a_limpeza_vem_primeiro_e_acabada_a_hora_fica_livre(monkeypatch):
     assert aprovado
 
 
-def test_plano_e_aprovados_podem_cair_na_hora_do_descurtir():
+def test_plano_e_aprovados_podem_cair_na_hora_do_descurtir(monkeypatch):
+    monkeypatch.setattr(robo.cursos_robo, "CURSO_EM_ANDAMENTO", False)
     class Sorteio:
         @staticmethod
         def randint(a, b):
@@ -505,7 +554,7 @@ def test_plano_e_aprovados_podem_cair_na_hora_do_descurtir():
     config = {**robo.PADRAO, "robo_limite_min": 24, "robo_limite_max": 24, "robo_inicio": 0, "robo_fim": 24}
     horarios = robo.planejar(config, "2026-10-25")
     assert len(horarios) == 24 and any(h.startswith("04:") for h in horarios)
-    assert robo.proxima_postagem(config, momento("2026-10-25 03:58"), sorteio=Sorteio) == "2026-10-25 04:03:00"
+    assert robo.horarios_espalhados(1, config, momento("2026-10-25 03:58"), sorteio=Sorteio) == ["2026-10-25 04:03:00"]
 
 
 def test_conta_suspensa_as_4h_faz_a_limpeza_dos_favoritos_e_depois_le_a_saude(monkeypatch, avisos):
@@ -572,7 +621,7 @@ def test_enquanto_o_curso_nao_acaba_o_robo_do_dia_todo_comeca_as_4h(monkeypatch,
     assert robo.trechos_de_postar(config) == [(4 * 60, 24 * 60 - 1)]
     plano = robo.planejar({**config, "robo_limite_min": 6, "robo_limite_max": 6}, "2026-11-24")
     assert len(plano) == 6 and all(h >= "04:00" for h in plano)
-    postar = robo.proxima_postagem(config, momento("2026-11-24 01:00"), random.Random(1))
+    postar, = robo.horarios_espalhados(1, config, momento("2026-11-24 01:00"), sorteio=random.Random(1))
     assert "2026-11-24 04:00:00" < postar < "2026-11-24 05:00:00"
     assert robo.no_horario(config, momento("2026-11-24 04:10"))
     feed_no_curso = robo.intervalo_do_feed(config, momento("2026-11-24 12:00"))
@@ -2743,6 +2792,27 @@ def test_sem_o_produto_do_video_achado_o_video_fica_de_lado_com_o_aviso(monkeypa
     with pytest.raises(robo.Parada):
         robo._preparar(None, robo.criar("video:2"), {"id": "video:2", "arquivo": "v.mp4", "link": LINK}, "viral")
     assert not procurou
+
+
+def test_o_produto_que_parece_replica_nao_vira_rascunho_nem_e_procurado_em_outra_loja(monkeypatch, avisos):
+    """26/12/2026: o produto com o logo de uma marca que o anúncio não diz fica de lado, com o porquê no privado."""
+    _ate_os_textos_da_ia(monkeypatch, alcool=False)
+    procurou = []
+    monkeypatch.setattr(robo, "achar_o_produto_do_video", lambda video: procurou.append(video) or None)
+    monkeypatch.setattr(robo.ps, "ia_confere_produto", lambda video, vistos, avisar=True: (False, robo.ps.MOTIVO_DE_REPLICA))
+    with pytest.raises(robo.Parada) as parada:
+        robo._preparar(None, robo.criar("video:1"), {"id": "video:1", "arquivo": "v.mp4", "link": LINK}, "viral")
+    assert parada.value.motivo == robo.ps.MOTIVO_DE_REPLICA and parada.value.do_video and not procurou
+    assert "costuma ser réplica" in avisos[-1]
+
+
+def test_o_dito_falso_so_nao_vai_em_video_novo_e_o_que_esta_no_ar_fica_como_esta():
+    # P474 (26/12/2026): "vamos deixar como está, não é pra fazer nada". As vendas dele seguem contando para os fixados.
+    _vendas_pelos_videos({"555": 9, "777": 2}, "2026-11-24")
+    agora = momento("2026-11-25 09:00")
+    robo.replicas.tirar(["555"])
+    assert robo._vendidos_por_item(agora) == {"555": 9, "777": 2}
+    assert robo.campeoes_de_volta(agora, {"555", "777"}) == {"777"} and robo.produtos_que_nao_voltam(agora) == {"555"}
 
 
 async def _busca_negada(termo, limite=10, sort_type=2, negada_levanta=False):
@@ -6300,6 +6370,55 @@ def _postado_pelo_robo():
     return ident
 
 
+def test_a_leitura_que_muda_o_degrau_dos_pontos_refaz_o_plano_de_hoje_e_avisa(avisos, ia_da_apelacao):
+    # O plano do dia nasce à meia-noite com os pontos de antes: a leitura da Saúde que muda o degrau da escada (P145) o refaz
+    # na hora, e o Rafael sabe quantos vídeos por dia ficam.
+    _postado_pelo_robo()
+    robo.db.atualizar_config(robo.CHAVE_CONFIG, lambda dados: dados.update(robo_pausado=False, robo_limite_min=8, robo_limite_max=12,
+                                                                      robo_inicio=0, robo_fim=24))
+    robo.gravar_estado(saude_lida_em="2026-10-23 08:00:00", saude_pontos=3)
+    plano = [f"{hora:02d}:30" for hora in range(6, 16)]
+    robo.db.salvar_config(robo.CHAVE_DIA, {"data": "2026-10-24", "horarios": plano, "feitos": 4,
+                                           "feito_com": {"faixa": [8, 12], "pontos": 3}})
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 10:00"))
+    refeito = robo.db.ler_config(robo.CHAVE_DIA, {})
+    assert robo.ler_estado()["saude_pontos"] == 6 and refeito["feito_com"] == {"faixa": [8, 12], "pontos": 6}
+    assert 2 <= len(refeito["horarios"]) <= 3
+    da_faixa = [a for a in avisos if "pontos de punição" in a]
+    assert da_faixa == ["⚠️ Shopee Vídeo: os pontos de punição subiram de 3 para 6. Os vídeos por dia descem para 2 a 3, até os pontos "
+                        "baixarem (recurso aceito) ou zerarem em 01/01. A conta volta a postar em 26/10 às 19:04."]
+    # A leitura seguinte, com os mesmos pontos: nem o plano nem o aviso de novo.
+    robo.rodada(saude=True, d=AppDaSaude(), agora=momento("2026-10-24 11:00"))
+    assert robo.db.ler_config(robo.CHAVE_DIA, {})["horarios"] == refeito["horarios"]
+    assert len([a for a in avisos if "pontos de punição" in a]) == 1
+
+
+def test_os_pontos_que_zeram_depois_da_virada_devolvem_a_faixa_inteira_no_mesmo_dia(avisos):
+    # 1º/01, 8h: a Shopee ainda mostra os 9 pontos; em 02/01, de madrugada, 0. O plano da meia-noite, com o teto de 2, volta à faixa
+    # inteira na hora da leitura, e não só em 03/01.
+    robo.db.atualizar_config(robo.CHAVE_CONFIG, lambda dados: dados.update(robo_pausado=False, robo_limite_min=8, robo_limite_max=12,
+                                                                      robo_inicio=0, robo_fim=24, robo_suspenso_ate="2027-01-02 13:20:28"))
+    robo.gravar_estado(saude_lida_em="2027-01-01 08:00:00", saude_pontos=9)
+    config = robo.ler_config()
+    assert len(robo.estado_do_dia(config, momento("2027-01-02 00:05"))["horarios"]) == 2
+    robo.gravar_estado(saude_lida_em="2027-01-02 04:20:00", saude_pontos=0)
+    robo._seguir_os_pontos(9, 0, momento("2027-01-02 04:20"))
+    plano = robo.db.ler_config(robo.CHAVE_DIA, {})
+    assert 8 <= len(plano["horarios"]) <= 12 and plano["feito_com"]["pontos"] == 0
+    assert avisos == ["🎉 Shopee Vídeo: os pontos de punição caíram de 9 para 0. Os vídeos por dia voltam para a sua faixa inteira "
+                      "(8 a 12). A conta volta a postar em 02/01 às 13:20."]
+    # Sem a leitura de antes (a 1ª de todas), não há o que comparar; no mesmo degrau, nada a dizer.
+    robo._seguir_os_pontos(None, 6, momento("2027-01-02 05:00"))
+    robo._seguir_os_pontos(1, 3, momento("2027-01-02 05:10"))
+    assert len(avisos) == 1
+    # Já de volta, com o robô pausado: a faixa é a do modo assistente, que é quem manda.
+    robo.db.atualizar_config(robo.CHAVE_CONFIG, lambda dados: dados.update(robo_pausado=True, limite_min=6, limite_max=6,
+                                                                           robo_suspenso_ate=""))
+    assert robo.aviso_dos_pontos(9, 5, robo.ler_config(), momento("2027-01-03 05:00")) == (
+        "🎉 Shopee Vídeo: os pontos de punição caíram de 9 para 5. Os vídeos por dia sobem para 3. Já vale no plano de hoje.")
+    assert "descem para nenhum" in robo.aviso_dos_pontos(3, 12, robo.ler_config(), momento("2027-01-03 05:00"))
+
+
 def test_gerar_apelacao_le_a_saude_acha_o_video_e_recorre_sozinho_so_com_o_que_e_verdade(monkeypatch, avisos,
                                                                                       ia_da_apelacao):
     # Pedido do Rafael (23/10, P5): o texto do recurso de cada punição sem recurso, só com o que é verdade. Desde
@@ -7310,6 +7429,27 @@ def test_chave_do_rotulo_de_ia_e_a_da_linha_dele():
     chave = robo.ps.chave_do_rotulo_de_ia(lista)
     assert robo.ps._centro(chave) == (970, 1365) and chave["marcado"] is True
     assert robo.ps.chave_do_rotulo_de_ia(robo.ps.elementos(_xml(*_tela_final()))) is None
+
+
+def test_video_feito_por_ia_com_um_detalhe_diferente_do_anuncio_nao_vira_rascunho(monkeypatch, avisos, caminho_do_rascunho):
+    # Como o tênis de 26/12/2026: a regra do assistente vale nos rascunhos do robô, antes de tocar no celular.
+    _fonte(monkeypatch)
+    ativar(robo_limite_min=1, robo_limite_max=1, robo_inicio=0, robo_fim=24)
+    olhados = []
+
+    async def textos(arquivo, nome, **_k):
+        return {"violacao": False, "motivo": "", "feito_por_ia": True, "sinal_ia": "um tênis a mais", "titulo": TITULO, "comentario": "Amei!"}
+
+    async def trocado(video, lidos):
+        olhados.append((bool(video["link"]), lidos["feito_por_ia"]))
+        return "a língua do tênis"
+    monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
+    monkeypatch.setattr(robo.assistente, "detalhe_trocado_pela_ia", trocado)
+    app = ComRotuloDeIA()
+    robo.rodada(d=app, agora=momento("2026-10-22 23:59"))
+    (pulado,) = robo.listar("pulado")
+    assert pulado["motivo"] == robo.assistente.DETALHE_TROCADO and "a língua do tênis" in pulado["conferencia"]
+    assert olhados == [(True, True)] and not robo.esperando_aprovacao() and "@tv_drafts_box" not in app.toques
 
 
 def test_video_feito_por_ia_vai_com_o_rotulo_ligado_e_o_rafael_ve(monkeypatch, avisos, caminho_do_rascunho):

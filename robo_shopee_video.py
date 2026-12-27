@@ -117,6 +117,7 @@ import pedidos_do_canal
 import postador_shopee_video as ps
 import precos_vistos
 import registro_processos
+import replicas
 import separacao_shopee_video as separacao
 import tendencia_shopee_video as tendencia
 import vendas
@@ -198,6 +199,10 @@ PROCESSO_DO_JA_POSTADO = "produto do vídeo: já postado, onde estava"
 ONDE_JA_FOI = {"rascunho": "rascunho do robô esperando a aprovação", "aprovado": "aprovado no robô",
                "postado": "postado pelo robô"}
 POSTEI_NO_ASSISTENTE, EM_NENHUM = "marcado com Postei ✅ no assistente", "em nenhum"
+# O produto fora de vez dos vídeos (replicas.fora: o que um comprador disse que é falsificado, interacoes.diz_que_e_falso, e o que parece
+# réplica) e o do vídeo punido como Contrafeito, sem o recurso aceito: nenhum volta, nem o campeão. Decisão do Claude (26/12/2026,
+# P449 1): DECISOES.md, Shopee Vídeo.
+DITO_FALSO, CONTRAFEITO = "dito falsificado", "contrafeito"
 # Produtos do Ver Produtos que o robô confere num vídeo (cada um custa 2 conferências da IA).
 MAXIMO_PRODUTOS_DO_VIDEO = 6
 # O mesmo produto de outra loja (P33): as buscas da API pelo nome trazem até estes cada,
@@ -262,8 +267,13 @@ PLAYER_DO_VIDEO = "rn_vod_player_view_with_surface"
 ESPERA_DO_VER_PRODUTOS = 8
 CHAVE_ESTADO = "shopee_video_robo"
 PASTA_RASCUNHOS = os.path.join(av.PASTA_TRABALHO, "rascunhos")
-# Minutos sorteados entre uma postagem aprovada e a seguinte.
-INTERVALO_DAS_POSTAGENS = (30, 90)
+# Minutos entre uma postagem aprovada e a seguinte: o maior espaço que cabe no resto do Horário do Robô, entre estes dois. Nos 113
+# posts do robô em novembro de 2026, os que saíram menos de 90 min depois do anterior foram vistos 32% menos no 1º dia e 20% menos em 3
+# dias; daí para cima, mais espaço não mudou nada, e o que sobra do dia fica para os que o Rafael ainda vai aprovar. Escolha dele
+# (P476 1): DECISOES.md, Shopee Vídeo.
+INTERVALO_DAS_POSTAGENS = (30, 180)
+FOLGA_DO_FIM = 60               # minutos antes do fim do Horário do Robô em que sai o último do dia
+JA_VAI_SAIR = 10                # minutos: o aprovado com a hora mais perto que isso não muda de horário
 # Minutos sorteados até a primeira postagem, quando nenhuma está marcada.
 ESPERA_DA_PRIMEIRA = (5, 40)
 # Segunda-feira: o treino da semana roda na primeira rodada do dia. Escolha do Rafael.
@@ -1002,16 +1012,35 @@ def guardar_suspensao(ate):
     return bool(db.atualizar_config(CHAVE_CONFIG, gravar))
 
 
-def remarcar_aprovados(config, agora=None):
+def remarcar_aprovados(config, agora=None, sorteio=random):
     """
-    Os aprovados que esperaram a suspensão ganham horário novo, espalhados como na
-    aprovação (proxima_postagem): no fim dela, nunca saem todos de uma vez.
+    Todos os aprovados ganham horário novo, também os atrasados, espalhados como na aprovação (horarios_espalhados): no fim da suspensão
+    e na volta do robô, nunca saem todos de uma vez. Devolve quantos são.
     """
-    aprovados = sorted(listar("aprovado"), key=lambda r: (r["postar_em"] or "", r["id"]))
-    for rascunho in aprovados:
-        atualizar(rascunho["id"], postar_em=None)
-    for rascunho in aprovados:
-        atualizar(rascunho["id"], postar_em=proxima_postagem(config, agora))
+    return _dar_os_horarios(sorted(listar("aprovado"), key=_na_ordem_de_sair), config, agora, "", sorteio)
+
+
+def espalhar_os_aprovados(config, agora=None, sorteio=random):
+    """
+    Os aprovados que ainda esperam a hora se espalham de novo pelo resto do Horário do Robô, na ordem em que estavam, a cada um que
+    entra na fila (P476 1). O que já vai sair (JA_VAI_SAIR) e o atrasado, que sai na próxima rodada, ficam com a hora deles.
+    """
+    perto = _momento(agora_br(agora) + timedelta(minutes=JA_VAI_SAIR))
+    aprovados = sorted(listar("aprovado"), key=_na_ordem_de_sair)
+    na_vez = [r["postar_em"] for r in aprovados if r["postar_em"] and r["postar_em"] <= perto]
+    return _dar_os_horarios([r for r in aprovados if not r["postar_em"] or r["postar_em"] > perto], config, agora, max(na_vez, default=""),
+                     sorteio)
+
+
+def _na_ordem_de_sair(rascunho):
+    return rascunho["postar_em"] or "9999", rascunho["aprovado_em"] or "", rascunho["id"]
+
+
+def _dar_os_horarios(aprovados, config, agora, marcado, sorteio):
+    ultimo = max([r["postado_em"] for r in listar("postado") if r["postado_em"]] + [marcado])
+    horarios = horarios_espalhados(len(aprovados), config, agora, ultimo, sorteio)
+    for rascunho, quando in zip(aprovados, horarios):
+        atualizar(rascunho["id"], postar_em=quando)
     return len(aprovados)
 
 
@@ -1291,6 +1320,7 @@ def onde_os_produtos_foram(agora=None):
     aprovados, o dos postados há menos de DIAS_ENTRE_O_MESMO_PRODUTO dias (o do link e o que foi ao post) e o dos vídeos
     do modo assistente marcados com Postei ✅ nesses dias. Os produtos a mais não contam. onde é o rótulo do lugar mais
     adiantado: o post do robô vale mais que o Postei ✅, que vale mais que o aprovado e o rascunho. (P166 1 e P307)
+    E, sem prazo, os ditos_falsos.
     """
     desde = inicio_do_prazo(agora)
     rascunhos = listar("rascunho", "aprovado", "refazer", "postado")
@@ -1305,8 +1335,25 @@ def onde_os_produtos_foram(agora=None):
                                       for item in _itens_do_post(rascunho)])
 
     lugares = [do_robo("rascunho"), do_robo("aprovado"), (POSTEI_NO_ASSISTENTE, assistente.itens_postados(desde)),
-               do_robo("postado")]
+               do_robo("postado"), (DITO_FALSO, ditos_falsos())]
     return {str(item): onde for onde, itens in lugares for item in itens if item}
+
+
+def ditos_falsos():
+    """
+    Os números (itemId) dos produtos que não voltam mais: os fora de vez (replicas.fora) e os dos vídeos punidos como Contrafeito, menos
+    os de recurso aceito. Sem conseguir ler, nenhum: nada aqui segura o robô.
+    """
+    try:
+        itens = set(replicas.fora())
+        for p in apelacoes.todas():
+            if CONTRAFEITO in (p["tipo"] or "").casefold() and p["situacao"] not in (apelacoes.ACEITA, apelacoes.RETIRADA):
+                rascunho = pegar(p["rascunho"]) if p["rascunho"] else None
+                itens |= set(_itens_do_post(rascunho) if rascunho else [_mandado_punido(p["titulo"]).get("item")])
+        return {str(item) for item in itens if item}
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] Os produtos ditos falsos não foram lidos: {type(e).__name__}")
+        return set()
 
 
 def inicio_do_prazo(agora=None):
@@ -1372,7 +1419,8 @@ def campeoes_de_volta(agora=None, presos=None):
     Os números (itemId) dos campeões que voltam hoje, antes dos 7 dias (P323 1): entre os que ainda não voltam (presos,
     os produtos_ja_postados, quando o chamador já os tem), os que venderam VENDAS_DO_CAMPEAO unidade ou mais pelos
     vídeos do Rafael (_vendidos_por_item), sem rascunho esperando a aprovação nem aprovado, sem vídeo hoje e com menos
-    de VIDEOS_DO_CAMPEAO vídeos nos últimos dias. Sem as vendas lidas, nenhum: fica a regra dos 7 dias.
+    de VIDEOS_DO_CAMPEAO vídeos nos últimos dias. Um dos ditos_falsos, nunca. Sem as vendas lidas, nenhum: fica a regra
+    dos 7 dias.
     """
     presos = produtos_ja_postados(agora) if presos is None else presos
     if not presos:
@@ -1382,7 +1430,7 @@ def campeoes_de_volta(agora=None, presos=None):
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] As vendas do produto campeão não foram lidas: {type(e).__name__}")
         return set()
-    campeoes = {item for item in presos if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO}
+    campeoes = {item for item in presos - ditos_falsos() if vendidos.get(item, 0) >= VENDAS_DO_CAMPEAO}
     if not campeoes:
         return set()
     hoje = agora_br(agora).strftime("%Y-%m-%d")
@@ -1820,7 +1868,7 @@ def esperando_aprovacao():
 
 # A aprovação dos rascunhos (pedido do Rafael, 18/11): ligada, o padrão, todo rascunho espera o Aprovar dele em
 # Rascunhos do Robô 📝 (P227); desligada no painel (Robô Automático 🤖 → Aprovação 👍), o robô aprova sozinho cada
-# rascunho novo logo depois de salvar, e ele vai ao ar como depois do Aprovar (proxima_postagem). O aprovado
+# rascunho novo logo depois de salvar, e ele vai ao ar como depois do Aprovar (espalhar_os_aprovados). O aprovado
 # sozinho que não vai ao ar em TENTATIVAS_DE_POSTAR tentativas é recusado sozinho, com a aprovação ainda desligada
 # (P254 3); o que o Rafael aprovou, o refazer que não deu certo e o recusado que não saiu do celular voltam para ele.
 # Pedido do Rafael (18/11/2026) e P254 3: DECISOES.md, Shopee Vídeo.
@@ -1868,36 +1916,36 @@ def aprovados_na_fila(agora=None):
                   key=lambda r: (r["postar_em"] or "", r["id"]))
 
 
-def proxima_postagem(config, agora=None, sorteio=random):
+def horarios_espalhados(quantos, config, agora=None, ultimo="", sorteio=random):
     """
-    Quando postar um rascunho que o Rafael acabou de aprovar: depois do último aprovado
-    (ou postado) com um intervalo sorteado, ou daqui a poucos minutos se nenhum está
-    marcado. Fora do Horário do Robô, vai para o começo do próximo horário, com uns minutos
-    sorteados: os aprovados saem espalhados, nunca todos de uma vez. Na hora do descurtir, o
-    post espera a limpeza acabar (o_que_fazer, P161 1). Decisão do Rafael: DECISOES.md, Shopee Vídeo.
+    Os horários dos próximos `quantos` aprovados, em ordem: o 1º daqui a poucos minutos (ESPERA_DA_PRIMEIRA) ou, com um post há pouco
+    (ultimo), depois do espaço, e os outros pelo resto do Horário do Robô, com o maior espaço que couber (INTERVALO_DAS_POSTAGENS). O
+    que não cabe no dia sai no seguinte, desde o começo do horário. Na hora do descurtir, o post espera a limpeza acabar (o_que_fazer,
+    P161 1). Decisões do Rafael: DECISOES.md, Shopee Vídeo.
     """
     momento = agora_br(agora)
-    marcados = [r["postar_em"] for r in listar("aprovado") if r["postar_em"]]
-    postados = [r["postado_em"] for r in listar("postado") if r["postado_em"]]
-    ultima = max(marcados + postados, default="")
-    if ultima and ultima >= _momento(momento - timedelta(minutes=INTERVALO_DAS_POSTAGENS[1])):
-        base = datetime.strptime(ultima, "%Y-%m-%d %H:%M:%S").replace(tzinfo=momento.tzinfo)
-        quando = max(base, momento) + timedelta(minutes=sorteio.randint(*INTERVALO_DAS_POSTAGENS))
-    else:
-        quando = momento + timedelta(minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
-    # Ajusta até cair no Horário do Robô: fora dele, o começo do próximo, com uns minutos sorteados.
     inicio, fim = janela_do_robo(config)
-    for _ in range(6):
-        if quando.hour >= fim or (quando.date() > momento.date() and quando.hour < inicio):
-            dia = quando.date() if quando.hour < inicio else quando.date() + timedelta(days=1)
-            quando = datetime(dia.year, dia.month, dia.day, inicio, tzinfo=momento.tzinfo)
-            quando += timedelta(minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
-        elif quando.hour < inicio:
-            quando = quando.replace(hour=inicio, minute=0) + timedelta(
-                minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
-        else:
-            break
-    return _momento(quando)
+    menor, maior = INTERVALO_DAS_POSTAGENS
+    anterior = datetime.strptime(ultimo, "%Y-%m-%d %H:%M:%S").replace(tzinfo=momento.tzinfo) if ultimo else None
+    dia, saida = momento.replace(hour=0, minute=0, second=0, microsecond=0), []
+
+    def espaco(de, ate, partes):
+        return max(menor, min(maior, (ate - de).total_seconds() / 60 / max(1, partes)))
+    while len(saida) < quantos:
+        faltam = quantos - len(saida)
+        acaba = dia + timedelta(hours=fim)
+        limite = acaba - timedelta(minutes=FOLGA_DO_FIM)
+        primeiro = max(dia + timedelta(hours=inicio), momento) + timedelta(minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
+        if anterior:
+            primeiro = max(primeiro, anterior + timedelta(minutes=espaco(anterior, limite, faltam)))
+        if primeiro < acaba:
+            entre = espaco(primeiro, limite, faltam - 1)
+            quando = primeiro
+            while len(saida) < quantos and (quando == primeiro or quando <= limite + timedelta(seconds=30)):
+                saida.append(_momento(quando))
+                quando += timedelta(minutes=entre)
+        dia += timedelta(days=1)
+    return saida
 
 
 def postou_ha_pouco(agora=None):
@@ -1919,10 +1967,10 @@ def aprovar(ident, agora=None, por=""):
         atualizar(ident, estado="refazer", aprovado_em=_momento(agora), postar_em=None, falhas_ao_postar="0",
                   postar_agora_em=None, motivo="", aprovado_por=por)
         return None
-    quando = proxima_postagem(ler_config(), agora)
-    atualizar(ident, estado="aprovado", aprovado_em=_momento(agora), postar_em=quando, falhas_ao_postar="0",
+    atualizar(ident, estado="aprovado", aprovado_em=_momento(agora), postar_em=None, falhas_ao_postar="0",
               postar_agora_em=None, aprovado_por=por)
-    return quando
+    espalhar_os_aprovados(ler_config(), agora)
+    return (pegar(ident) or {}).get("postar_em")
 
 
 def recusar(ident, agora=None):
@@ -3939,7 +3987,9 @@ def ler_saude(d, agora=None):
         apagar = apelacoes.pedido_para_apagar(p)
         avisar(f"❌ Robô da Shopee Vídeo: a Shopee não aceitou o recurso da punição {p['tipo']} ({p['data_punicao']}). "
                "Os pontos dela continuam na Saúde do Vídeo." + (f"\n\n{apagar}" if apagar else ""))
+    antes = ler_estado()
     gravar_estado(saude_lida_em=_momento(agora), saude_pontos=pontos, saude_punicoes=len(vistas))
+    _seguir_os_pontos(antes.get("saude_pontos") if antes.get("saude_lida_em") else None, pontos, agora)
     _apagar_junto(d, agora)
     _sair_sem_salvar(d)
     return novas, len(vistas), pontos
@@ -3968,6 +4018,43 @@ def _guardar_a_tela_da_recusa(d, detalhe, agora=None):
     casos_robo.guardar(d, "saude", "recurso recusado", "a tela da punição depois da recusa, para o Claude ler", passo="saude", agora=agora)
     registro_processos.registrar(REGISTRO, PROCESSO_DA_TELA_DA_RECUSA,
                                  "ainda com o Apelar aqui" if detalhe["pode_apelar"] else "sem o Apelar aqui", ok=None, agora=agora)
+
+
+def _seguir_os_pontos(antes, pontos, agora=None):
+    """
+    A leitura da Saúde mudou o degrau dos pontos (P145): o plano de hoje do robô, feito à meia-noite com os de antes, é
+    refeito na hora (o do modo assistente se refaz sozinho, assistente.estado_do_dia), e o Rafael sabe quantos vídeos por dia
+    ficam. Na volta de 02/01/2027, com os pontos zerando só depois da leitura de 1º/01, o dia sairia com o teto de 2.
+    Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+    """
+    config, plano = ler_config(), db.ler_config(CHAVE_DIA, {}) or {}
+    do_plano = (plano.get("feito_com") or {}).get("pontos") if plano.get("data") == agora_br(agora).strftime("%Y-%m-%d") else None
+    if do_plano is not None and apelacoes.degrau_dos_pontos(do_plano) != apelacoes.degrau_dos_pontos(pontos):
+        replanejar_hoje(config, agora)
+    texto = aviso_dos_pontos(antes, pontos, config, agora) if antes is not None else ""
+    if texto:
+        avisar(texto)
+
+
+def aviso_dos_pontos(antes, pontos, config, agora=None):
+    """Quantos vídeos por dia ficam quando os pontos mudam de degrau, para o privado do Rafael; "" no mesmo degrau."""
+    if apelacoes.degrau_dos_pontos(antes) == apelacoes.degrau_dos_pontos(pontos):
+        return ""
+    # A faixa de quem posta agora: a do robô ou, com ele pausado, a do modo assistente.
+    piso, topo = config["robo_limite_min"], config["robo_limite_max"]
+    if config["robo_pausado"] and config.get("limite_min") and config.get("limite_max"):
+        piso, topo = config["limite_min"], config["limite_max"]
+    de, ate, teto = apelacoes.faixa_pelos_pontos(piso, topo, pontos)
+    faixa = "nenhum" if teto == 0 else f"{de} a {ate}" if ate > de else str(de)
+    if pontos < antes:
+        texto = (f"🎉 Shopee Vídeo: os pontos de punição caíram de {antes} para {pontos}. Os vídeos por dia "
+                 + (f"voltam para a sua faixa inteira ({faixa})" if teto is None else f"sobem para {faixa}"))
+    else:
+        texto = (f"⚠️ Shopee Vídeo: os pontos de punição subiram de {antes} para {pontos}. Os vídeos por dia descem para "
+                 f"{faixa}, até os pontos baixarem (recurso aceito) ou zerarem em {apelacoes.quando_zeram(agora)}")
+    if suspensa(config, agora):
+        return f"{texto}. A conta volta a postar em {quando_acaba(suspenso_ate(config))}."
+    return f"{texto}. Já vale no plano de hoje."
 
 
 def _apagar_junto(d, agora=None):
@@ -7423,12 +7510,7 @@ def foto_do_anuncio(endereco):
 
 def item_do_link(link):
     """O número do item (itemId) do produto do link; "" quando o link não leva a um produto."""
-    try:
-        destino = asyncio.run(link_para_converter(link))
-    except Exception:
-        return ""
-    achado = re.search(r"/product/\d+/(\d+)", api_shopee.produto_do_link(destino) or "")
-    return achado.group(1) if achado else ""
+    return ps.item_do_link(link)
 
 
 def oferta_do_cartao(cartao, perdas=None):
@@ -8977,6 +9059,9 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
                 if not achado:
                     avisar(f"{ps.AVISO_IA}\n\nProduto do link: {nome}\nO que a IA viu: {vistos[-1] if vistos else ''}\n"
                            "Procurei o produto do vídeo na Shopee, e a IA não confirmou nenhum.")
+            if motivo == ps.MOTIVO_DE_REPLICA:
+                avisar(f"🤖 Robô da Shopee Vídeo: pulei o vídeo.\n\nProduto: {nome}\nEle mostra o logo de uma marca que o anúncio não "
+                       "diz, o que costuma ser réplica, e a Shopee pune vídeo de produto falsificado. Vou ao próximo da fila.")
             if not ok and not achado:
                 # O produto e o que a IA viu ficam no rascunho pulado: o caso do checkup do
                 # Claude (casos_robo) os lê dele.
@@ -9022,6 +9107,12 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
     # Shopee Vídeo.
     if assistente.bebida_em_espera(textos):
         raise Parada(assistente.MOTIVO_BEBIDA_EM_ESPERA, do_video=True)
+    # O vídeo que o criador fez por IA com um detalhe diferente do anúncio (assistente.detalhe_trocado_pela_ia); o de IA do dia tem a
+    # conferência dele.
+    trocado = "" if video.get("video_ia") or not principal else asyncio.run(assistente.detalhe_trocado_pela_ia(video, textos))
+    if trocado:
+        atualizar(ident, conferencia=json.dumps([*vistos, trocado], ensure_ascii=False))
+        raise Parada(assistente.DETALHE_TROCADO, do_video=True)
 
     # Vídeo claramente feito por IA vai com o Rótulo de IA ligado; na dúvida, desligado.
     # Escolha do Rafael (24/10, P8): DECISOES.md, Shopee Vídeo.
@@ -12683,11 +12774,12 @@ def refazer_no_app(d, rascunho, agora=None):
         antigo = _guardar_a_versao_de_antes(rascunho)
         escolhas = edicao_video.escolhas_certas((rascunho.get("edicao") or {}).get("escolhas"))
         escolhas.update(miniatura=nova.get("miniatura") or escolhas["miniatura"], legenda=bool(nova.get("legenda")))
-        quando = proxima_postagem(ler_config(), agora)
         atualizar(rascunho["id"], arquivo=arquivo, print=print_tela, no_app_em=_momento(agora), nova_versao={},
                   produtos=anexados, anuncios=anuncios,
                   edicao=dict(rascunho.get("edicao") or {}, versoes=versao, escolhas=escolhas), estado="aprovado",
-                  postar_em=quando, falhas_ao_postar="0", postar_agora_em=None, motivo="")
+                  postar_em=None, falhas_ao_postar="0", postar_agora_em=None, motivo="")
+        espalhar_os_aprovados(ler_config(), agora)
+        quando = (pegar(rascunho["id"]) or {}).get("postar_em")
         registro_processos.registrar(REGISTRO, PROCESSO_DO_REFAZER, "refeito no app",
                                      f"{len(nomes)} produto(s), versão {versao}", ok=True, agora=agora)
         apagado = ""
@@ -13126,10 +13218,9 @@ def posicao_do_topo(lidas, topo):
                 None)
 
 
-# As Notificações guardam por meses o que a Shopee avisou: o resultado de cada recurso ("O recurso para o vídeo em "26-12-2026
-# 15:11:14" foi analisado. ..."), as punições e os comentários. A Saúde do Vídeo só mostra os últimos 30 dias. O passo avisos do
-# explorar lê a lista para trás, só rolando, para o Claude aprender com os recursos antigos. Pedido do Rafael (26/12/2026, 18h18):
-# DECISOES.md, Shopee Vídeo.
+# As Notificações guardam por 30 dias o que a Shopee avisou: o resultado de cada recurso ("O recurso para o vídeo em "26-12-2026
+# 15:11:14" foi analisado. ..."), as punições e os comentários. O passo avisos do explorar lê a lista para trás, só rolando, para o
+# Claude aprender com os recursos. Pedido do Rafael (26/12/2026, 18h18): DECISOES.md, Shopee Vídeo.
 AVISO_DE_ROTINA = re.compile(r"\bcurtiu seu v[ií]deo\b|\bvisitou seu perfil\b", re.I)
 MINUTOS_DOS_AVISOS = 25
 ARRASTO_DOS_AVISOS = (0.86, 0.34)
@@ -13267,6 +13358,9 @@ def responder_comentarios(d, agora=None):
         if i >= RESPOSTAS_POR_RODADA or time.monotonic() >= acaba:
             sobrou = True
             break
+        if _reclamacao_antiga(texto, quando[texto], agora):
+            contagem[interacoes.RECLAMACAO_ANTIGA] = contagem.get(interacoes.RECLAMACAO_ANTIGA, 0) + 1
+            continue
         resultado = _responder_um(d, texto, agora, ROLADAS_NA_VOLTA if desde else ROLADAS_NAS_RESPOSTAS,
                                   _momento(quando[texto]) if quando[texto] else "")
         contagem[resultado] = contagem.get(resultado, 0) + 1
@@ -13278,6 +13372,22 @@ def responder_comentarios(d, agora=None):
         return "respostas: nenhum comentário novo"
     return "respostas: " + ", ".join(f"{n} {r}" for r, n in sorted(contagem.items())) + (
         "; o resto fica para a próxima rodada" if sobrou else "")
+
+
+# Quem diz que o produto é falsificado tem uns 7 dias para pedir a devolução pelo app (Central de Ajuda, artigo 76204): depois deles, a
+# resposta já não ajuda. O comentário velho assim só aparece na volta de uma pausa longa, que o Claude lê antes e conta ao Rafael.
+PRAZO_DA_RECLAMACAO = timedelta(days=7)
+
+
+def _reclamacao_antiga(texto, quando, agora=None):
+    """O comentário diz que o produto é falsificado e passou do PRAZO_DA_RECLAMACAO? Fica marcado como terminado, sem abrir o vídeo."""
+    _nome, comentario = interacoes.comentario_da_notificacao(texto)
+    if not quando or not interacoes.diz_que_e_falso(comentario) or agora_br(agora) - quando < PRAZO_DA_RECLAMACAO:
+        return False
+    interacoes.guardar(interacoes.marca(texto), "comentario", interacoes.RECLAMACAO_ANTIGA, agora)
+    registro_processos.registrar(REGISTRO, "responder comentário", interacoes.RECLAMACAO_ANTIGA, "", ok=None,
+                                 origem=interacoes.marca(texto))
+    return True
 
 
 def _abrir_notificacao(d, texto, roladas=ROLADAS_NAS_RESPOSTAS, quando="", agora=None):
@@ -13563,7 +13673,8 @@ def _encher_o_lugar_vazio(d, agora, curtidos):
 def _vendidos_por_item(agora=None):
     """
     {itemId: unidades} que os vídeos do Rafael venderam pela Shopee Vídeo nos últimos DIAS_DAS_VENDAS_DOS_FIXADOS dias,
-    contando hoje, pelo relatório de afiliado que o bot_mestre guarda de hora em hora (P317 1).
+    contando hoje, pelo relatório de afiliado que o bot_mestre guarda de hora em hora (P317 1). As de um dos ditos_falsos
+    contam como as outras: o vídeo dele que está no ar, também entre os fixados, fica como está (P474).
     """
     desde = (agora_br(agora) - timedelta(days=DIAS_DAS_VENDAS_DOS_FIXADOS - 1)).strftime("%Y-%m-%d")
     return vendas.vendidos_pelos_videos(db.ler_config("banco_pedidos", {}) or {}, desde)
@@ -15045,17 +15156,65 @@ def _escrever_e_enviar(d, texto):
     return terminou
 
 
+def _o_video_da_legenda(legenda):
+    """(o rascunho que o robô postou, os textos do vídeo que o assistente mandou) com esta legenda: None e {} sem eles."""
+    def e_o_titulo(titulo):
+        return bool(titulo and legenda) and interacoes.parecidos(titulo, legenda)
+    post = next((r for r in reversed(listar("postado")) if e_o_titulo(r["titulo"])), None)
+    return post, ({} if post else assistente.mandado_com_o_titulo(e_o_titulo))
+
+
+def _anotar_o_dito_falso(legenda, agora=None):
+    """
+    O produto do vídeo que um comprador disse que é falsificado não vai em vídeo novo (ditos_falsos). Devolve NAO_VOLTA_MAIS, JA_SABIDO
+    (o que já estava fora: o Rafael já foi avisado) ou POSTADO_A_MAO, o que o banco não sabe qual é: o do vídeo postado à mão, sem o
+    assistente, só ele conhece. Nada aqui segura a resposta.
+    """
+    try:
+        post, mandado = _o_video_da_legenda(legenda)
+        itens = {str(item) for item in (_itens_do_post(post) if post else [mandado.get("item")]) if item}
+        novos = itens - set(replicas.fora())
+        replicas.tirar(sorted(novos), agora_br(agora))
+        return NAO_VOLTA_MAIS if novos else JA_SABIDO if itens else POSTADO_A_MAO
+    except Exception as e:
+        logger.warning(f"⚠️ [Robô Shopee Vídeo] O produto dito falso não foi anotado: {type(e).__name__}")
+        return POSTADO_A_MAO
+
+
+# O que o banco sabe do produto que um comprador disse que é falsificado (o detalhe do registro).
+NAO_VOLTA_MAIS, JA_SABIDO, POSTADO_A_MAO = "não volta mais", "já estava fora", "postado à mão"
+
+
+def _alerta_de_falso(nome, comentario):
+    """O que o aviso do comentário sem resposta diz a mais quando a pessoa reclama que o produto é falsificado; "" nos outros."""
+    return f"\n\n🚨 A pessoa diz que o produto é falsificado:\n{nome}: {comentario}" if interacoes.diz_que_e_falso(comentario) else ""
+
+
+def _aviso_da_resposta(nome, comentario, produto, resposta, legenda, agora=None):
+    """
+    O aviso, no privado, do comentário respondido. No de quem diz que o produto é falsificado, o alerta vai na frente: a Shopee pune o
+    vídeo do produto falso, e o robô não mexe no que está no ar (P474). O alerta vem uma vez por produto.
+    """
+    conversa = f"{nome}: {comentario}\nResposta: {resposta}"
+    falso = _anotar_o_dito_falso(legenda, agora) if interacoes.diz_que_e_falso(comentario) else ""
+    if falso:
+        registro_processos.registrar(REGISTRO, "responder comentário", "produto dito falsificado", falso, ok=None)
+    if falso in ("", JA_SABIDO):
+        return f"💬 Robô da Shopee Vídeo: respondi um comentário no seu vídeo de {produto or 'um produto'}:\n\n{conversa}"
+    return (f"🚨 Uma pessoa comentou que o produto do seu vídeo de {produto or 'um produto'} é falsificado:\n\n{conversa}\n\n"
+            "O vídeo fica no ar, como está. Se quiser apagar, abra pelo link: a Shopee pode dar pontos de punição por produto falsificado."
+            + (" Vídeo novo dele o robô já não faz." if falso == NAO_VOLTA_MAIS else ""))
+
+
 def _com_o_nome_do_anuncio(produto, legenda):
     """
     O nome do cartão do vídeo com o nome inteiro do anúncio ao lado, quando o banco sabe qual é (o post do robô ou o vídeo que o
     assistente mandou, achados pela legenda). O do cartão é curto, e é no do anúncio que estão a voltagem, a medida, a cor e as peças
     que as pessoas perguntam. Decisão do Claude (26/12/2026, P449 1): DECISOES.md, Shopee Vídeo.
     """
-    def e_o_titulo(titulo):
-        return bool(titulo and legenda) and interacoes.parecidos(titulo, legenda)
     try:
-        post = next((r for r in reversed(listar("postado")) if e_o_titulo(r["titulo"])), None)
-        nomes = anuncios_do(post) if post else [p.get("nome") for p in assistente.mandado_com_o_titulo(e_o_titulo).get("produtos") or []]
+        post, mandado = _o_video_da_legenda(legenda)
+        nomes = anuncios_do(post) if post else [p.get("nome") for p in mandado.get("produtos") or []]
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] Nome do anúncio do vídeo comentado: {type(e).__name__}")
         return produto
@@ -15137,7 +15296,7 @@ def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""
             registrar_tentativa("responder", "pulado", "a IA achou o comentário ofensivo, golpe ou propaganda",
                                 produto, agora)
             avisar(f"💬 Robô da Shopee Vídeo: não respondi um comentário no vídeo de {produto or 'um produto'}: "
-                   "a IA achou ofensivo, golpe ou propaganda. Se quiser, responda à mão.")
+                   "a IA achou ofensivo, golpe ou propaganda. Se quiser, responda à mão." + _alerta_de_falso(nome, comentario))
             return "pulado"
         if not painel[i]["responder"]:
             raise Parada("não achei o Responder do comentário")
@@ -15157,9 +15316,7 @@ def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""
             registro_processos.registrar(REGISTRO, "responder comentário", "respondido", visto, ok=True,
                                          origem=marca)
             registrar_tentativa("responder", "respondido", produto=produto, agora=agora)
-            avisar_com_o_link(d, "resposta", f"💬 Robô da Shopee Vídeo: respondi um comentário no seu vídeo de "
-                                             f"{produto or 'um produto'}:\n\n{nome}: {comentario}\n"
-                                             f"Resposta: {resposta}", agora)
+            avisar_com_o_link(d, "resposta", _aviso_da_resposta(nome, comentario, produto, resposta, legenda, agora), agora)
             return "respondido"
         if lugar == "outro lugar":
             # Erro grave (P12): a resposta foi parar embaixo de outro comentário ou solta.
@@ -15188,7 +15345,8 @@ def _responder_um(d, texto, agora=None, roladas=ROLADAS_NAS_RESPOSTAS, quando=""
         registro_processos.registrar(REGISTRO, "responder comentário", "sem resposta",
                                      f"{tentativas} tentativa(s)", ok=False, origem=marca)
         avisar(f"⚠️ Robô da Shopee Vídeo: tentei {tentativas} vezes e não consegui responder o comentário de "
-               f"{nome} no vídeo de {produto or 'um produto'} ({e.motivo}). Ele fica para você responder à mão.")
+               f"{nome} no vídeo de {produto or 'um produto'} ({e.motivo}). Ele fica para você responder à mão."
+               + _alerta_de_falso(nome, comentario))
         return "desistiu"
     finally:
         _sair_sem_salvar(d)
@@ -15254,10 +15412,15 @@ def _guardar_o_perfil(painel, i):
         gravar_estado(conta_marca=interacoes.marca(dono))
 
 
+def _da_conta(nome):
+    """O nome é o do perfil do Rafael? O visto nas respostas (conta_marca) e os que a troca do perfil pôs e tirou (contas_marcas)."""
+    estado = ler_estado()
+    return bool(nome) and interacoes.marca(nome) in {estado.get("conta_marca"), *(estado.get("contas_marcas") or [])}
+
+
 def _proprio(video):
-    """O vídeo do feed é do próprio Rafael? Pelo nome do perfil (visto nas respostas) ou pelo título postado."""
-    conta = ler_estado().get("conta_marca")
-    if conta and interacoes.marca(video["autor"]) == conta:
+    """O vídeo do feed é do próprio Rafael? Pelo nome do perfil (_da_conta) ou pelo título postado."""
+    if _da_conta(video["autor"]):
         return True
     return any(interacoes.parecidos(r["titulo"] or "", video["legenda"]) for r in listar("postado") if r["titulo"])
 
@@ -15544,9 +15707,8 @@ def live_pendente(agora=None):
 
 
 def _live_propria(live):
-    """A live é do próprio Rafael? Pelo nome do perfil (o das respostas)."""
-    conta = ler_estado().get("conta_marca")
-    return bool(conta) and interacoes.marca(live["anfitriao"]) == conta
+    """A live é do próprio Rafael? Pelo nome do perfil (_da_conta)."""
+    return _da_conta(live["anfitriao"])
 
 
 def comentar_numa_live(d, agora=None):

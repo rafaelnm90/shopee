@@ -329,6 +329,11 @@ def test_os_videos_feitos_pelo_robo_vem_inteiros_para_a_analise(monkeypatch, tmp
         conexao.executemany("INSERT INTO shopee_video_rascunhos VALUES (?, ?, ?)", [
             (3, f"{oc._agora():%Y-%m-%d %H:%M:%S}", str(rascunho)), (2, f"{oc._agora():%Y-%m-%d %H:%M:%S}", "/apagado.mp4"),
             (1, "2026-01-01 10:00:00", str(rascunho))])
+    # Os vídeos prontos do grupo dos amigos vêm com a marca, para o Claude tirar o ruim antes de alguém receber.
+    pronto = tmp_path / "editado.mp4"
+    pronto.write_bytes(b"video")
+    oc.gaveta_dos_amigos.guardar({"video_id": "viral:clone_1", "item": "11", "passos": "🎬 {quem_pediu}, o do guarda-chuva"}, str(pronto))
+    marca = oc.gaveta_dos_amigos.marca(oc.gaveta_dos_amigos.ler()["prontos"][0])
     muitos = [_msg(n, "Mochila", video=True) for n in range(60, 60 - oc.INTEIROS_POR_OLHADA - 2, -1)]
     conta = Conta({-100500: [_msg(12, "Vestido", video=True)], -100700: [_msg(20, "Tênis", video=True)], BOT: muitos})
     numero = oc.pedir()
@@ -337,11 +342,12 @@ def test_os_videos_feitos_pelo_robo_vem_inteiros_para_a_analise(monkeypatch, tmp
     assert "Vídeo inteiro: 02_inteiro_20_1.jpg (22.3 s, 2 troca(s) de cena, som a -16.0 LUFS)" in texto
     assert "Rascunho do robô, inteiro: rascunho_3_1.jpg (22.3 s, 2 troca(s) de cena, sem som)" in texto
     assert texto.count("Vídeo inteiro: 03_inteiro_") == oc.INTEIROS_POR_OLHADA and texto.count("Rascunho do robô") == 1
+    assert f"Pronto para o grupo dos amigos, inteiro: {marca}: gaveta_{marca}_1.jpg (22.3 s" in texto and len(marca) == 8
     # Nos canais, seguem os 5 quadros dos mais novos; o vídeo baixado nunca fica.
     assert "01_video_12.jpg" in guardados and "02_video_20.jpg" not in guardados
     assert not [nome for nome in guardados if nome.startswith("_") or nome.endswith(".mp4")]
     contas = oc.esperar(numero)["contas"]
-    assert contas["sem_quadros"] == 0 and contas["imagens"] >= oc.INTEIROS_POR_OLHADA + 3
+    assert contas["sem_quadros"] == 0 and contas["imagens"] >= oc.INTEIROS_POR_OLHADA + 4
 
 
 def test_o_video_que_nao_abre_inteiro_aparece_na_contagem(monkeypatch):

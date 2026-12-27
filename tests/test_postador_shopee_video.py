@@ -8,6 +8,9 @@ import pytest
 import postador_shopee_video as ps
 from conftest import inserir
 
+# O robô no meio do curso: com ele terminado (CURSO_EM_ANDAMENTO = False), estes testes continuam valendo (conftest).
+pytestmark = pytest.mark.usefixtures("curso_em_andamento")
+
 TELA_EU = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
   <node text="" class="android.widget.FrameLayout" bounds="[0,0][720,1280]" clickable="false">

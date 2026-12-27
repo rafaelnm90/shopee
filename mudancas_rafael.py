@@ -5,12 +5,13 @@ As mudanças que o Claude faz nos robôs, no privado do Rafael, cada uma com o a
 Em 22/12/2026 (P449 1), o Rafael deu ao Claude a liberdade de decidir sozinho tudo o que dá para desfazer, com uma
 condição: cada correção, edição ou mudança vai ao privado dele, dizendo o que era, o que ficou e por quê, para ele
 conferir quando quiser. Se concorda, não responde nada: por isso, aqui não há botão nem lembrete. Se não concorda,
-responde "volta N" (o número da mudança), mesmo dias depois, e o Claude desfaz. DECISOES.md, Trabalho com o Claude.
+responde "volta N" (o número da mudança), mesmo dias depois, e o Claude desfaz. Desde 26/12/2026, a mensagem sai antes de a
+mudança entrar no ar, com a hora em que ela entra (quando): "Desde que me avise antes". DECISOES.md, Trabalho com o Claude.
 
 O caminho:
-- com a mudança no ar, o Claude a escreve num JSON e cifra com a chave do servidor (o repositório, os logs e as entradas
-  do Actions são públicos), e o avisar.yml (acao=mudanca) a leva ao servidor (receber): ela ganha um número na tabela
-  mudancas_rafael e sai na hora no privado;
+- com a mudança pronta e antes do merge, o Claude a escreve num JSON e cifra com a chave do servidor (o repositório, os logs
+  e as entradas do Actions são públicos), e o avisar.yml (acao=mudanca) a leva ao servidor (receber): ela ganha um número na
+  tabela mudancas_rafael e sai na hora no privado;
 - a de imagem leva a foto do antes e do depois lado a lado (até a que cabe no avisar.yml); a de vídeo, os dois vídeos,
   que o Claude manda antes à PASTA_DOS_VIDEOS pelo pacote dos editados (os mudanca_*.mp4 do edicao_claude.receber);
 - o "volta N", ou qualquer texto em resposta à mensagem da mudança, o bot_mestre anota (responder), confirma a ele e
@@ -26,8 +27,9 @@ As que esperam o Claude aparecem no diagnóstico de hora em hora (checkup.robo_a
     python3 mudancas_rafael.py desfeita N | lida N              # no servidor (avisar.yml)
 
 O JSON: {"onde": "...", "antes": "...", "depois": "...", "porque": "...", "ver": "o caminho no bot (opcional)",
-"videos": {"antes": "a.mp4", "depois": "b.mp4"} (opcional, os nomes na PASTA_DOS_VIDEOS)}. O cifrar recusa o que
-passa do tamanho da mensagem (TAMANHOS), porque o servidor cortaria calado.
+"quando": "hoje, por volta das 6h (a hora em que entra no ar; sem ela, já entrou)", "videos": {"antes": "a.mp4",
+"depois": "b.mp4"} (opcional, os nomes na PASTA_DOS_VIDEOS)}. O cifrar recusa o que passa do tamanho da mensagem
+(TAMANHOS), porque o servidor cortaria calado.
 """
 import base64
 import html
@@ -45,7 +47,7 @@ from fuso import fuso_horario
 logger = logging.getLogger(__name__)
 
 # As letras de cada parte: a mensagem inteira cabe nas 4096 do Telegram.
-TAMANHOS = {"onde": 80, "antes": 900, "depois": 900, "porque": 500, "ver": 160}
+TAMANHOS = {"onde": 80, "antes": 900, "depois": 900, "porque": 500, "ver": 160, "quando": 80}
 OBRIGATORIAS = ("onde", "antes", "depois", "porque")
 # As entradas do workflow (avisar.yml) levam até 65.535 letras; a foto cifrada tem de caber nelas.
 MAXIMO_CIFRADO = 60_000
@@ -71,10 +73,12 @@ def _momento(agora=None):
 def _criar_tabela(con):
     con.execute("CREATE TABLE IF NOT EXISTS mudancas_rafael (id INTEGER PRIMARY KEY AUTOINCREMENT, onde TEXT, "
                 "antes TEXT, depois TEXT, porque TEXT, ver TEXT, criada TEXT, mensagem INTEGER, "
-                "resposta TEXT, respondida_em TEXT, quer_volta INTEGER DEFAULT 0, tratada TEXT, desfeita TEXT)")
+                "resposta TEXT, respondida_em TEXT, quer_volta INTEGER DEFAULT 0, tratada TEXT, desfeita TEXT, quando TEXT)")
+    if "quando" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(mudancas_rafael)")}:
+        con.execute("ALTER TABLE mudancas_rafael ADD COLUMN quando TEXT")       # a tabela de antes de 26/12/2026
 
 
-_CAMPOS = ("id", "onde", "antes", "depois", "porque", "ver", "criada", "mensagem", "resposta", "respondida_em",
+_CAMPOS = ("id", "onde", "antes", "depois", "porque", "ver", "quando", "criada", "mensagem", "resposta", "respondida_em",
            "quer_volta", "tratada", "desfeita")
 
 
@@ -101,8 +105,8 @@ def nova(dados, agora=None):
         raise ValueError("mudança sem " + ", ".join(faltam))
     with db.conexao() as con:
         _criar_tabela(con)
-        return con.execute("INSERT INTO mudancas_rafael (onde, antes, depois, porque, ver, criada) "
-                           "VALUES (?, ?, ?, ?, ?, ?)",
+        return con.execute(f"INSERT INTO mudancas_rafael ({', '.join(TAMANHOS)}, criada) "
+                           f"VALUES ({', '.join('?' * (len(TAMANHOS) + 1))})",
                            (*(partes[parte] for parte in TAMANHOS), _momento(agora))).lastrowid
 
 
@@ -126,17 +130,23 @@ def _quando(texto):
 
 
 def montar_aviso(m):
-    """A mensagem da mudança em HTML: onde, antes, depois, por quê e como desfazer; a desfeita diz que voltou."""
+    """
+    A mensagem da mudança em HTML: onde, quando entra no ar, antes, depois, por quê e como dizer não; a desfeita diz que
+    voltou.
+    """
     linhas = [f"🔧 <b>Mudança {m['id']}: {html.escape(m['onde'])}</b>"]
     if m.get("desfeita"):
         linhas += ["", f"↩️ <b>Desfeita em {_quando(m['desfeita'])}:</b> voltou a ser como antes."]
+    elif m.get("quando"):
+        linhas += ["", f"⏰ <b>Entra no ar:</b> {html.escape(m['quando'])}"]
     linhas += ["", f"<b>Antes:</b> {html.escape(m['antes'])}", "", f"<b>Depois:</b> {html.escape(m['depois'])}",
                "", f"<b>Por quê:</b> {html.escape(m['porque'])}"]
     if m.get("ver"):
         linhas += ["", f"👀 <b>Onde ver:</b> {html.escape(m['ver'])}"]
     if not m.get("desfeita"):
-        linhas += ["", f"Se concorda, não precisa responder. Para desfazer, responda <b>volta {m['id']}</b>, aqui ou na "
-                       "conversa com o Claude, quando quiser."]
+        nao = "Se não quiser, responda" if m.get("quando") else "Para desfazer, responda"
+        linhas += ["", f"Se concorda, não precisa responder. {nao} <b>volta {m['id']}</b>, aqui ou na conversa com o Claude, "
+                       + ("antes ou depois." if m.get("quando") else "quando quiser.")]
     return "\n".join(linhas)
 
 

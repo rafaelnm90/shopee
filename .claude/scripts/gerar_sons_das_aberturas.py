@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
-capacete, da lousa e da porta (cena_da_frase.py). Os três primeiros e o da porta, montados com pancadinhas gravadas de madeira, louça,
-vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto, a
-trava, o giz e o apagador são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira,
-o apagador ou a maçaneta se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS;
-desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES): mudou o tempo lá,
-muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
+capacete, da lousa, da porta e das nuvens (cena_da_frase.py). Os três primeiros e o da porta, montados com pancadinhas gravadas de madeira,
+louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a
+moto, a trava, o giz e o apagador são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a
+viseira, o apagador ou a maçaneta se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido;
+desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS;
+desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os
+guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -264,9 +265,32 @@ def porta(pacote):
     return som * np.clip((t[-1] - t) / 0.10, 0, 1)
 
 
+ANTES_DAS_NUVENS = 0.90                         # s do som antes de a câmera entrar nas nuvens: o vento lá em cima
+MERGULHO, NEVOA_ABERTA = 0.48, 1.20             # s: a névoa tampa a tela, e se abre (desenho_das_nuvens.BRANCO e REVELACAO)
+
+
+def nuvens(_pacote):
+    """O vento baixinho do alto, o ar que cresce no mergulho, abafa dentro da nuvem e se solta quando ela se abre."""
+    dura = ANTES_DAS_NUVENS + NEVOA_ABERTA + 0.35
+    t = np.arange(int(dura * R)) / R
+    no_mergulho = np.clip((t - ANTES_DAS_NUVENS) / MERGULHO, 0, 1)
+    faixa = lambda de, ate: (lambda s: s / s.std())(filtrado(SORTE.standard_normal(len(t)), de, ate))
+    # O vento lá em cima: grave, em ondas lentas, e some no mergulho.
+    rajada = 0.75 + 0.25 * np.sin(2 * np.pi * 0.9 * t - 0.6)
+    som = faixa(130, 620) * rajada * 0.20 * np.clip(t / 0.55, 0, 1) ** 1.5 * (1 - 0.5 * no_mergulho)
+    # O ar do mergulho: sobe de tom com a velocidade, e o corte dele é a névoa que tampa tudo.
+    for de, ate, volume, vem in ((240, 900, 0.60, 1.4), (600, 2400, 0.42, 2.2), (1500, 5200, 0.17, 3.2)):
+        depois = np.exp(-np.clip(t - ANTES_DAS_NUVENS - MERGULHO, 0, None) / (0.10 if de > 500 else 0.24))
+        som += faixa(de, ate) * volume * no_mergulho ** vem * depois
+    # Dentro da nuvem, o som é fofo; aberta, um sopro claro e leve.
+    aberta = np.clip((t - ANTES_DAS_NUVENS - MERGULHO) / (NEVOA_ABERTA - MERGULHO), 0, 1)
+    som += faixa(700, 4200) * 0.15 * np.sin(np.pi * aberta) ** 1.6
+    return som * np.clip((t[-1] - t) / 0.25, 0, 1)
+
+
 def main(pacote, pasta):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
-                      ("viseira", viseira), ("lousa", lousa), ("porta", porta)):
+                      ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

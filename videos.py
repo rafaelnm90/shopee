@@ -1046,10 +1046,51 @@ def soa_como_musica(caminho):
     return tem_batida(caminho) or batida_e_notas(caminho)[1] >= NOTAS_DE_MUSICA
 
 
-def _medir_a_batida(caminho, timeout):
+def so_barulho(caminho):
+    """O som do arquivo foi medido, e não tem batida nem notas de música? False também quando não deu para medir."""
+    medida = medida_uma_vez("batida e notas", caminho, lambda: _medir_a_batida(caminho, 60))
+    return medida is not None and medida[0] < BATIDA_DE_MUSICA and medida[1] < NOTAS_DE_MUSICA
+
+
+def compasso(caminho, timeout=60):
+    """
+    (o tempo entre as batidas da música, o tempo da primeira), em segundos, contados do começo do som; None no som sem batida
+    (tem_batida) ou sem dar para medir. O mesmo arquivo é medido uma vez só.
+    """
+    if not tem_batida(caminho):
+        return None
+    return medida_uma_vez("compasso", caminho, lambda: _medir_o_compasso(caminho, timeout)) or None
+
+
+def _medir_o_compasso(caminho, timeout):
+    """O passo que mais se repete na subida do som, perto de 120 batidas por minuto no empate, e o começo que cai em mais subidas."""
+    import numpy
+    subida = _subida_do_som(caminho, timeout, 60)
+    if subida is None:
+        return None
+    por_segundo = TAXA_DA_BATIDA / PASSO_DA_BATIDA
+    # A média de 1 s em volta sai: fica só o que se destaca, e não o refrão mais cheio que a estrofe.
+    subida = subida - numpy.convolve(subida, numpy.ones(int(por_segundo)) / int(por_segundo), "same")
+    repete = numpy.correlate(subida, subida, "full")[len(subida) - 1:]
+    passos = numpy.arange(int(ENTRE_AS_BATIDAS[0] * por_segundo), int(ENTRE_AS_BATIDAS[1] * por_segundo))
+    if len(repete) <= passos[-1] + 1:
+        return None
+    passo = int(passos[numpy.argmax(repete[passos] * (1 - 0.15 * numpy.abs(numpy.log2(passos / por_segundo / 0.5))))])
+    # O pico entre dois quadros da conta: sem isso, a batida anda até meio quadro por compasso e sai do lugar no fim do vídeo.
+    a, b, c = (float(repete[passo + k]) for k in (-1, 0, 1))
+    entre = (passo + (0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c else 0.0)) / por_segundo
+    tempos = numpy.arange(len(subida)) / por_segundo
+    comecos = numpy.linspace(0, entre, 48, endpoint=False)
+    primeira = max(comecos, key=lambda comeco: numpy.interp(numpy.arange(comeco, tempos[-1], entre), tempos, subida).mean())
+    # Cada quadro da conta olha JANELA_DA_BATIDA amostras: a batida está no meio dele.
+    return round(float(entre), 4), round(float(primeira) + JANELA_DA_BATIDA / 2 / TAXA_DA_BATIDA, 3)
+
+
+def _espectro_do_som(caminho, timeout, segundos):
+    """O espectro do som, quadro a quadro (JANELA_DA_BATIDA, PASSO_DA_BATIDA), num volume só; None sem som ou curto demais."""
     import numpy
     try:
-        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", "30", "-ac", "1", "-ar", str(TAXA_DA_BATIDA),
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", str(segundos), "-ac", "1", "-ar", str(TAXA_DA_BATIDA),
                                 "-f", "s16le", "-"], capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1058,15 +1099,33 @@ def _medir_a_batida(caminho, timeout):
         return None
     volume = float(numpy.sqrt((som ** 2).mean()))
     if volume < 1.0:
-        return 0.0, 0.0
+        return numpy.zeros((0, 0))
     som *= 0.1 / volume
     janela, passo = JANELA_DA_BATIDA, PASSO_DA_BATIDA
     quadros = numpy.stack([som[i:i + janela] for i in range(0, len(som) - janela, passo)]) * numpy.hanning(janela)
-    espectro = numpy.abs(numpy.fft.rfft(quadros, axis=1))
+    return numpy.abs(numpy.fft.rfft(quadros, axis=1))
+
+
+def _subida_do_som(caminho, timeout, segundos):
+    """Quanto o som sobe de um quadro para o seguinte, em todas as frequências somadas; None sem som."""
+    import numpy
+    espectro = _espectro_do_som(caminho, timeout, segundos)
+    if espectro is None or not espectro.size:
+        return None
+    return numpy.maximum(0.0, numpy.diff(numpy.log1p(1000 * espectro), axis=0)).sum(axis=1)
+
+
+def _medir_a_batida(caminho, timeout):
+    import numpy
+    espectro = _espectro_do_som(caminho, timeout, 30)
+    if espectro is None:
+        return None
+    if not espectro.size:
+        return 0.0, 0.0
     sobe = numpy.maximum(0.0, numpy.diff(numpy.log1p(1000 * espectro), axis=0)).sum(axis=1)
     sobe -= sobe.mean()
     repete = numpy.correlate(sobe, sobe, "full")[len(sobe) - 1:]
-    de, ate = (int(segundos * TAXA_DA_BATIDA / passo) for segundos in ENTRE_AS_BATIDAS)
+    de, ate = (int(segundos * TAXA_DA_BATIDA / PASSO_DA_BATIDA) for segundos in ENTRE_AS_BATIDAS)
     # Uma nota é um pico do espectro, a menos de 20 dB do mais alto, no mesmo lugar por QUADROS_DE_UMA_NOTA seguidos.
     meio = espectro[:, 1:-1]
     pico = ((meio > espectro[:, :-2]) & (meio > espectro[:, 2:])
@@ -1180,6 +1239,69 @@ def _notas_das_trocas(caminho, timeout):
         return None
     return [(round(float(t), 2), float(nota))
             for t, nota in re.findall(r"pts_time:([\d.]+)[^\n]*\n[^\n]*lavfi\.scene_score=([\d.]+)", saida or "")]
+
+
+# A passagem de uma cena para outra vista em quadros pequenos: o corte seco entre duas cenas parecidas (o mesmo produto, no mesmo
+# lugar, noutra cor), que a nota do ffmpeg deixa passar, e a mistura das duas imagens (o "dissolver" dos editores), que ela nem
+# mede. Na mistura, o quadro do meio é uma média do de antes com o de depois; na câmera que anda, não é.
+QUADROS_DA_PASSAGEM, TELA_DA_PASSAGEM = 15, (36, 64)
+LADO_DA_MISTURA = 5                 # quadros entre o do meio e o de antes, e entre ele e o de depois
+MUDOU_NA_MISTURA = 30               # a diferença média entre o de antes e o de depois (0 a 255)
+MISTURA, MISTURA_CERTA = 0.46, 0.36  # o que sobra fora da média, em parte dessa diferença: a mistura inteira e o meio dela
+CORTE_SECO = (14, 3.2)              # quanto um quadro muda do anterior: a diferença média e quantas vezes a dos vizinhos
+
+
+def passagens(caminho, timeout=120):
+    """
+    [(início, fim)] de cada troca de cena do próprio vídeo, em segundos, na ordem: o corte seco começa e acaba no mesmo instante, e a
+    mistura vai do primeiro ao último quadro com as duas imagens. [] sem nenhuma ou quando ele não abre. O mesmo arquivo é medido uma
+    vez só.
+    """
+    return list(medida_uma_vez("passagens de cena", caminho, lambda: _medir_as_passagens(caminho, timeout)) or ())
+
+
+def _medir_as_passagens(caminho, timeout):
+    import numpy
+    largura, altura = TELA_DA_PASSAGEM
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vf", f"fps={QUADROS_DA_PASSAGEM},scale={largura}:{altura}",
+                                "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    cada = largura * altura * 3
+    total = len(feito.stdout) // cada
+    if feito.returncode != 0 or total <= 2 * LADO_DA_MISTURA:
+        return None if feito.returncode != 0 else []
+    quadros = numpy.frombuffer(feito.stdout[:total * cada], dtype=numpy.uint8).reshape(total, cada).astype(numpy.float32)
+    mudou = numpy.concatenate(([0.0], numpy.abs(numpy.diff(quadros, axis=0)).mean(axis=1)))
+    lado = LADO_DA_MISTURA
+    secos = [i for i in range(1, total)
+             if mudou[i] > CORTE_SECO[0] and mudou[i] > CORTE_SECO[1] * max(float(numpy.median(mudou[max(0, i - lado):i + lado + 1])), 1.0)]
+    misturados = []                 # [quadro, sobra], os seguidos juntos
+    for i in range(lado, total - lado):
+        if any(abs(i - seco) <= lado for seco in secos):
+            continue
+        antes, depois = quadros[i - lado], quadros[i + lado]
+        passo = depois - antes
+        diferenca = float(numpy.abs(passo).mean())
+        if diferenca < MUDOU_NA_MISTURA:
+            continue
+        parte = float((quadros[i] - antes) @ passo) / float(passo @ passo)
+        sobra = float(numpy.abs(quadros[i] - antes - parte * passo).mean()) / diferenca
+        if 0.15 <= parte <= 0.88 and sobra <= MISTURA:
+            if misturados and i - misturados[-1][-1][0] <= 2:
+                misturados[-1].append((i, sobra))
+            else:
+                misturados.append([(i, sobra)])
+    achadas = [(i, i) for i in secos] + [(grupo[0][0], grupo[-1][0]) for grupo in misturados
+                                         if len(grupo) > 1 and min(sobra for _i, sobra in grupo) <= MISTURA_CERTA]
+    juntas = []
+    for inicio, fim in sorted(achadas):
+        if juntas and inicio - juntas[-1][1] <= 2:
+            juntas[-1] = (juntas[-1][0], max(fim, juntas[-1][1]))
+        else:
+            juntas.append((inicio, fim))
+    return [(round(inicio / QUADROS_DA_PASSAGEM, 2), round(fim / QUADROS_DA_PASSAGEM, 2)) for inicio, fim in juntas]
 
 
 # A marca que a ferramenta de IA grava dentro do vídeo que ela faz: a credencial C2PA, com o tipo da origem (Veo, Flow, Gemini,
@@ -1402,6 +1524,15 @@ def quadros_dos_tempos(caminho, tempos, largura=240, timeout=120):
     if len(bruto) != cada * len(tempos):
         return []
     return [Image.frombytes("RGB", (largura, altura), bruto[i * cada:(i + 1) * cada]) for i in range(len(tempos))]
+
+
+def comentario_do_arquivo(caminho, timeout=30):
+    """O texto gravado na etiqueta comment do próprio arquivo do vídeo; "" sem ele."""
+    try:
+        return subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment", "-of", "csv=p=0", caminho],
+                              capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def tamanho_do_quadro(caminho, timeout=30):
@@ -1683,6 +1814,17 @@ def video_dos_segundos(caminho, destino, recorte=None, timeout=None, rodar=subpr
     if not saiu and os.path.exists(destino):
         os.remove(destino)
     return saiu
+
+
+def copia_leve(caminho, destino, largura=540, timeout=300):
+    """Uma cópia pequena do vídeo, com o som, só para alguém assistir (os casos do Claude têm limite de tamanho). True quando saiu."""
+    comando = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", caminho, "-vf", f"scale={largura}:-2", "-c:v", "libx264", "-preset",
+               "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", destino]
+    try:
+        feito = subprocess.run(comando, capture_output=True, timeout=timeout)
+        return feito.returncode == 0 and os.path.isfile(destino) and os.path.getsize(destino) > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _trechos(segundos):
