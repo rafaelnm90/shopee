@@ -963,10 +963,11 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
     assert ee.fazer_as_amostras("dinamico-sem-fala") == 0
     assert edicoes == [("mudo1.mp4", ee.DINAMICO, False), ("mudo1.mp4", "", False)]
     assert "Amostras nos casos: 1 de 1" in capsys.readouterr().out
-    # A da edição normal, só quando pedida, com o que o Claude precisa para refazê-la sem a IA.
+    # A da edição normal, só quando pedida, com o que o Claude precisa para refazê-la sem a IA, e pedida pelo nome, como no
+    # sorteio do modo assistente.
     edicoes.clear()
     assert ee.fazer_as_amostras("normal-sem-fala") == 0
-    assert edicoes == [("mudo1.mp4", "", False)] and (pasta / "1_foto.jpg").read_bytes() == b"foto"
+    assert edicoes == [("mudo1.mp4", ee.NORMAL, False)] and (pasta / "1_foto.jpg").read_bytes() == b"foto"
     assert (pasta / "1_fonte.mp4").exists() and "Acende no toque" in (pasta / "1.json").read_text(encoding="utf-8")
 
 

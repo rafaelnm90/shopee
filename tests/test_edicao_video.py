@@ -5165,8 +5165,12 @@ def test_o_alto_de_cada_texto_do_momento_e_conferido_na_mesma_pergunta(monkeypat
     assert textos["momentos"] == [_momento(0.5, 3.0, "Já chega com o estojo")]
 
 
-def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantagem(monkeypatch, tmp_path):
+@pytest.mark.parametrize("estilo", ["", "normal", "zoeira"])
+def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantagem(monkeypatch, tmp_path, estilo):
+    # O modo assistente e o grupo dos amigos pedem o Normal pelo nome (estilos_da_edicao.estilo_da_vez), e o robô, sem nome nenhum:
+    # até 27/12/2026, só o do robô ganhava a historinha. A Zoeira que não sai também vai com a edição normal, inteira.
     import estilos_da_edicao
+    monkeypatch.setattr(estilos_da_edicao, "corpo", lambda *_a: ("a IA não respondeu", None))
     _versoes_de_mentira(monkeypatch)
     pedidos, editores = [], []
     monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", lambda video, nome, duracao, textos, na_cena: pedidos.append(
@@ -5182,7 +5186,7 @@ def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantage
     _textos_da_tela(monkeypatch, textos)
     monkeypatch.setattr(edicao_video.cena_da_frase, "LIGADA", False)
     anotado = {}
-    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", anotar=anotado)
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", anotar=anotado, estilo=estilo)
     assert pedidos == [("Mochila Escolar", 12.0, False)]
     assert editores == [("Você leva tudo arrumado", None, "Toque aqui embaixo", ["Já chega com o estojo"])]
     # O Editar ✏️ refaz com os mesmos textos; com a miniatura do outro lado, sem o lugar que foi conferido só neste.
@@ -5200,14 +5204,14 @@ def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantage
                  {"por_cima": [(10.0, 60.0, 12.0, 19.0, 0.0, 2.0)]}):
         pedidos.clear()
         _textos_da_tela(monkeypatch, dict(textos, **mais))
-        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar")
+        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", estilo=estilo)
         assert pedidos == [] and editores[-1][1] == "Vários bolsos" and editores[-1][3] == [], mais
 
     def quebrado(*_args):
         raise RuntimeError("a IA caiu")
     monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", quebrado)
     _textos_da_tela(monkeypatch, textos)
-    assert edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar")[0] == ""
+    assert edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", estilo=estilo)[0] == ""
     assert editores[-1][1] == "Vários bolsos"
     linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DOS_TEXTOS_DO_MOMENTO,
                                                        "2000-01-01 00:00:00")

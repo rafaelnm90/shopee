@@ -2007,7 +2007,7 @@ def _uma_amostra(pedido, arquivo, foto, nome, destino, anotar=None):
                 com_o_som, tem_musica = narrado, narracao.com_a_nossa_musica(arquivo)
         try:
             motivo, como, _detalhe = edicao_video.editar_para_postar(
-                com_o_som, foto, destino, nome, estilo="" if estilo == NORMAL else estilo, tem_musica=tem_musica,
+                com_o_som, foto, destino, nome, estilo=estilo, tem_musica=tem_musica,
                 **({"anotar": anotar} if anotar is not None else {}))
         finally:
             if com_o_som != arquivo:

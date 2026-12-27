@@ -5986,15 +5986,16 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         canto = _canto_no_corpo(corpo_da_skill, dict(escolhas, miniatura=canto))
     if da_foto and textos:
         textos["da_foto"] = canto
-    # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira.
-    com_estilo = bool(estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
+    # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira. O Normal é um dos três do sorteio
+    # (estilos_da_edicao.estilo_da_vez), mas é a edição de sempre, sem corpo.
+    com_estilo = bool(estilo and estilo != ESTILO_NORMAL and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
     sem_a_nossa_chamada = com_estilo and escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos)
     # Na edição normal do vídeo em que ninguém fala, os textos do momento no lugar da vantagem.
-    os_do_momento = bool(textos and not com_estilo and not avisos and not corpo_da_skill and manchetes_no_vidro(textos)
-                         and not (textos.get("legendas") or textos.get("falas") or textos.get("por_cima")))
+    na_normal = {"os_do_momento": True, "na_cena": vai_a_cena} \
+        if textos and not avisos and not corpo_da_skill and manchetes_no_vidro(textos) \
+        and not (textos.get("legendas") or textos.get("falas") or textos.get("por_cima")) else {}
     o_alto = None if sem_a_nossa_chamada or corpo_da_skill and not textos.get("chamada") \
-        else _conferir_o_alto_ao_lado(video, textos, canto, produto,
-                                      **({"os_do_momento": True, "na_cena": vai_a_cena} if os_do_momento else {}))
+        else _conferir_o_alto_ao_lado(video, textos, canto, produto, **({} if com_estilo else na_normal))
     # No corpo que o Claude editou, o lugar da seta já ficou livre: o que o criador pôs no vídeo de antes não conta.
     a_seta = None if not textos or not escolhas["setinhas"] else (lambda: True) if corpo_da_skill \
         else _conferir_a_seta(video, textos, rotulo_de_ia)
@@ -6008,9 +6009,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                 textos["chamada"] = ""
                 registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
-        elif sem_a_nossa_chamada:
-            # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto.
-            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto)
+        elif sem_a_nossa_chamada or na_normal:
+            # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto e, sem ninguém falando, os do momento.
+            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto, **na_normal)
         etapas.feita("estilo")
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.
