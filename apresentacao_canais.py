@@ -312,56 +312,7 @@ def guardar_a_indicacao(texto_cifrado, valor_chave):
     return "" if db.salvar_config(CHAVE_DA_INDICACAO, guardado) else "o link não foi gravado no banco"
 
 
-def levar_as_de_antes():
-    """As fotos que os canais tinham antes das nossas (CHAVE_DAS_FOTOS), num caso, para o Claude as pôr no Drive do Rafael."""
-    import casos_robo
-    guardadas = db.ler_config(CHAVE_DAS_FOTOS, {}) or {}
-    pasta = casos_robo.guardar(None, "fotos-de-antes", "fotos", "as fotos de antes dos canais, para o Claude") if guardadas else None
-    for lugar, foto in (guardadas.items() if pasta else ()):
-        with open(os.path.join(pasta, f"{lugar}.jpg"), "wb") as arquivo:
-            arquivo.write(base64.b64decode(foto))
-    print(f"Fotos de antes: {len(guardadas)}")
-    _levar_as_de_agora()
-    return 0
-
-
-def _levar_as_de_agora():
-    """A foto de agora de cada canal e grupo do Rafael, pelo bot, no tamanho que o Telegram guarda. O log diz só quantas."""
-    import urllib.request
-    import casos_robo
-    from dotenv import load_dotenv
-    import registro_admins
-    load_dotenv(os.path.join(os.path.expanduser("~"), "shopee", ".env"))
-    base = os.getenv("TELEGRAM_TOKEN")
-
-    def pedir(metodo, **dados):
-        endereco = f"https://api.telegram.org/bot{base}/{metodo}"
-        pedido = urllib.request.Request(endereco, data=json.dumps(dados).encode(), headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(pedido, timeout=30) as resposta:
-            return json.load(resposta)["result"]
-    lista, feitas = registro_admins.conversas_do_rafael(), {}
-    pasta = casos_robo.guardar(None, "fotos-de-agora", "fotos", "a foto de cada canal e grupo, para o Claude")
-    for n, (chat, nome) in enumerate(lista, 1):
-        try:
-            dados = pedir("getChat", chat_id=int(chat))
-            foto = (dados.get("photo") or {}).get("big_file_id")
-            if foto:
-                caminho = pedir("getFile", file_id=foto)["file_path"]
-                with urllib.request.urlopen(f"https://api.telegram.org/file/bot{base}/{caminho}", timeout=60) as resposta, \
-                        open(os.path.join(pasta, f"{n:02d}.jpg"), "wb") as arquivo:
-                    arquivo.write(resposta.read())
-            feitas[f"{n:02d}"] = {"nome": dados.get("title") or nome, "tem_foto": bool(foto)}
-        except Exception as e:
-            feitas[f"{n:02d}"] = {"nome": str(nome), "erro": type(e).__name__}
-    with open(os.path.join(pasta, "lista.json"), "w", encoding="utf-8") as arquivo:
-        json.dump(feitas, arquivo, ensure_ascii=False, indent=1)
-    print(f"Conversas: {len(feitas)}; com foto: {sum(bool(f.get('tem_foto')) for f in feitas.values())}; "
-          f"sem acesso do bot: {sum('erro' in f for f in feitas.values())}")
-
-
 def main(argumentos):
-    if argumentos[:1] == ["fotos-de-antes"]:
-        return levar_as_de_antes()
     if len(argumentos) != 2 or argumentos[0] != "guardar":
         print("uso: apresentacao_canais.py guardar TEXTO_CIFRADO")
         return 2
