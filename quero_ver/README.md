@@ -204,14 +204,18 @@ O mesmo código (`publico/`) abre de dois jeitos:
   escolher não entram na conta, e o tempo do streaming aberto que ninguém confirmou não soma no palpite do dia seguinte. O Outra coisa
   abre a lista do que ele pode estar vendo, e a resposta vale só para agora: o que passou noutro dia continua esperando a dele.
 - 27/12/2026, com o print da ficha dos Simpsons, que só tinha a série e os dois filmes: "teve muito mais [sequência] que esses 3. Teve
-  muito curtas". Por isso a ordem leva também os curtas e os especiais, cada um no lugar dele. A capa diz Curta quando ele tem menos de
-  40 minutos. O curta é opcional: aparece na ficha, e não segura ninguém no sorteio.
+  muito curtas". Por isso a ordem de toda franquia leva também os curtas e os especiais, cada um no lugar dele. A capa diz Curta quando
+  ele tem menos de 40 minutos. O curta é opcional: aparece na ficha, e não segura ninguém no sorteio. Ficam de fora os discos que só
+  repetem episódios, os documentários, as propagandas e os curtas de cinema antigos um a um, que são centenas.
 - 27/12/2026, com o print da HBO Max e o da ficha: "O filme tem 1h e 14 min mas no aplicativo fala [que] tem 1 minuto". A duração é a
   da ficha principal do TMDB. A tradução para o Brasil tem outra, digitada à parte, e em cerca de um filme em cada quarenta ela está
   errada. O que já está na lista se corrige sozinho na abertura seguinte do app.
 - 27/12/2026, com o print da ficha de um desenho que conta a história de novo: "esse [...] aqui não está na lista de ordens para
   assistir". Nas franquias em que cada um é uma história inteira, o que conta de novo é mais um da ordem, com o número dele e o aviso
   de que dá para ver sem os outros. As Outras versões ficam para a mesma história contada à parte, como a de outros atores.
+- 27/12/2026, em dois vídeos com títulos de um desenho que estavam fora da ordem dele: "esses dois daqui [estão] fora, devia estar
+  dentro". Por isso entra na ordem da franquia tudo o que tem os personagens dela, por mais curto que seja. O que só fala dela fica de
+  fora: "pelo visto é um documentário, então ele realmente não tem que estar na sequência não".
 
 ## Onde fica cada coisa
 
