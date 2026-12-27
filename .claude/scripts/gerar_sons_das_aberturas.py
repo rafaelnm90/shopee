@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
-capacete, da lousa, da porta, das nuvens, do calendário e do mostrador do relógio (cena_da_frase.py). Os três primeiros e o da porta,
-montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no
-`game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a moto, a trava, o giz, o apagador, o papel e os tiques são feitos aqui, do
-zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta, a folha ou o
-ponteiro se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS;
-desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES;
-desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE): mudou o tempo lá, muda aqui.
+capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
+cadarço, do paletó, do papel de seda e do plástico cortado (cena_da_frase.py). Os três primeiros, o da porta e o do paletó, montados com
+pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do
+npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o
+apagador, a maçaneta, a folha, o ponteiro, a mão, o nó ou o botão se mexe no desenho (desenho_da_cena._com_a_persiana e
+_com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
+desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
+desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
+desenho_do_plastico.CORTA): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
@@ -363,10 +365,127 @@ def mostrador(_pacote):
     return som
 
 
+def _motor(dura):
+    """O motorzinho da lente: um chiado de dentinhos que corre, para e estala de leve."""
+    t = np.arange(int((dura + 0.12) * R)) / R
+    corre = np.clip(t / 0.02, 0, 1) * np.exp(-np.clip(t - dura, 0, None) / 0.018)
+    dentes = 0.5 + 0.5 * np.sign(np.sin(2 * np.pi * np.cumsum(140 + 260 * np.clip(t / dura, 0, 1)) / R))
+    chiado = filtrado(SORTE.standard_normal(len(t)), 1400, 5200) * (0.35 + 0.65 * dentes) * corre
+    zumbido = np.sin(2 * np.pi * np.cumsum(420 + 380 * np.clip(t / dura, 0, 1)) / R) * corre
+    depois = np.clip(t - dura - 0.04, 0, None)
+    estalo = np.where(depois > 0, np.sin(2 * np.pi * 2300 * depois) * np.exp(-depois / 0.004), 0)
+    return 0.55 * chiado / np.abs(chiado).max() + 0.30 * zumbido + 0.70 * estalo
+
+
+def _bipe(tom, dura, some):
+    t = np.arange(int(dura * R)) / R
+    som = np.sin(2 * np.pi * tom * t) + 0.22 * np.sin(4 * np.pi * tom * t) + 0.06 * np.sin(6 * np.pi * tom * t)
+    return som * np.clip(t / 0.003, 0, 1) * np.clip((dura - t) / some, 0, 1)
+
+
+def foco(_pacote):
+    """A lente que quase acha o foco, a que acha e o bipe de dois tons na hora dos cantos verdes (a frase acaba a 0,60 s)."""
+    abre, som = 0.60, np.zeros(int(1.50 * R))
+    por(som, _motor(0.13), 0.10, 0.34)
+    por(som, _motor(0.20), abre - 0.02, 0.62)
+    por(som, _bipe(1568, 0.075, 0.012), abre + 0.40, 0.62)
+    por(som, _bipe(2093, 0.13, 0.07), abre + 0.485, 0.80)
+    return som
+
+
+def _no_pico(som):
+    return som / (np.abs(som).max() + 1e-9)
+
+
+def vapor(_pacote):
+    """As três passadas da mão no vidro molhado, a cada 0,35 s: o pano da pele que corre, com um guincho baixinho que sobe e desce."""
+    som = np.zeros(int(1.30 * R))
+    for k in range(3):
+        t = np.arange(int(0.34 * R)) / R
+        x = t / t[-1]
+        corre = _no_pico(filtrado(SORTE.standard_normal(len(t)), 420, 3000 + 300 * (k == 1))) * np.sin(np.pi * x) ** 1.1
+        nota = (820 - 60 * k) + 420 * np.sin(np.pi * x) + 14 * np.sin(2 * np.pi * 31 * t)
+        aspero = 0.45 + 0.55 * np.abs(filtrado(SORTE.standard_normal(len(t)), 20, 90)) / 0.5
+        guincho = np.sin(2 * np.pi * np.cumsum(nota) / R) * np.clip(aspero, 0, 1.4) * np.sin(np.pi * x) ** 2
+        por(som, 0.80 * corre + 0.16 * guincho, 0.35 * k, (1.0, 0.92, 0.80)[k])
+    return som
+
+
+def cadarco(_pacote):
+    """O tecido que roça enquanto é puxado, o nó que cede a 0,44 s, com um estalo macio, e as duas pontas que correm para os lados."""
+    puxa, some, dura = 0.44, 0.42, 0.98
+    t = np.arange(int(dura * R)) / R
+    graos = 0.55 + 0.45 * np.clip(np.sin(2 * np.pi * np.cumsum(26 + 46 * np.clip(t / puxa, 0, 1)) / R), 0, 1) ** 0.7
+    roca = filtrado(SORTE.standard_normal(len(t)), 900, 4200) * graos * np.interp(t, [0, 0.10, puxa - 0.02, puxa + 0.02], [0, 0.30, 1, 0])
+    corre = filtrado(SORTE.standard_normal(len(t)), 700, 3000) * np.interp(t, [puxa, puxa + 0.10, puxa + some, dura], [0, 0.85, 0.12, 0])
+    depois = np.clip(t - puxa, 0, None)
+    cede = np.where(t >= puxa, np.sin(2 * np.pi * (150 - 320 * np.clip(depois, 0, 0.15)) * depois) * np.exp(-depois / 0.035), 0)
+    estalo = np.where(t >= puxa, _no_pico(filtrado(SORTE.standard_normal(len(t)), 1200, 5200)) * np.exp(-depois / 0.010), 0)
+    return 0.55 * _no_pico(roca) + 0.50 * _no_pico(corre) + 0.75 * cede + 0.45 * estalo
+
+
+def paleto(pacote):
+    """O botão que passa pela casa, seco e baixo, a 0,13 s, e as duas abas de pano que correm para os lados."""
+    som, t = np.zeros(int(1.35 * R)), np.arange(int(0.09 * R)) / R
+    panos = [ler(pacote, f"rpg-audio/cloth{k}") for k in (1, 2, 3, 4)]
+    por(som, curta(filtrado(panos[2], 500, 5200), 0.10, 0.08), 0.06, 0.40)
+    toque = np.sin(2 * np.pi * (250 - 420 * t) * t) * np.exp(-t / 0.014) + 0.5 * np.sin(2 * np.pi * 1180 * t) * np.exp(-t / 0.005)
+    por(som, toque, 0.125, 0.46)
+    for pano, tom, segundo, volume in ((panos[0], 0.52, 0.18, 0.95), (panos[1], 0.46, 0.27, 0.85), (panos[3], 0.60, 0.40, 0.55)):
+        corre = _no_pico(filtrado(no_tom(pano, tom), 170, 7800))[:int(0.95 * R)]
+        no_meio = np.interp(np.arange(len(corre)) / len(corre), [0, 0.22, 0.50, 0.80, 1], [0.15, 0.8, 1, 0.45, 0])
+        por(som, corre * no_meio, segundo, volume)
+    return som * np.clip((1.35 - np.arange(len(som)) / R) / 0.18, 0, 1)
+
+
+def _amassado(dura, estalos, de, ate, seco):
+    """Papel ou plástico amassado: estalinhos soltos, cada um curtinho, por cima de um roçar bem baixo."""
+    som = _no_pico(filtrado(SORTE.standard_normal(int(dura * R)), de, ate)) * 0.10
+    for segundo in np.sort(SORTE.uniform(0.01, dura - 0.06, estalos)):
+        t = np.arange(int(SORTE.uniform(2, 5) * seco * R)) / R
+        estalo = filtrado(SORTE.standard_normal(len(t)), de * SORTE.uniform(0.7, 1.6), ate) * np.exp(-t / seco)
+        por(som, _no_pico(estalo), segundo, SORTE.uniform(0.1, 1.0) ** 2)
+    return som
+
+
+def seda(_pacote):
+    """A caixa que se abre (o sons/caixa.flac do repositório) e, a partir de 0,62 s, o papel de seda que se afasta para os lados."""
+    da_caixa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "midia", "estilos", "sons", "caixa.flac")
+    bruto = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", da_caixa, "-ac", "1", "-ar", str(R), "-f", "f32le", "-"],
+                           capture_output=True, check=True).stdout
+    som = np.zeros(int(1.60 * R))
+    por(som, _no_pico(np.frombuffer(bruto, np.float32).astype(np.float64)), 0.0, 0.95)
+    papel = _amassado(0.90, 120, 1400, 9000, 0.006)
+    x = np.arange(len(papel)) / len(papel)
+    por(som, _no_pico(papel) * np.interp(x, [0, 0.12, 0.55, 1], [0.2, 0.9, 1, 0]), 0.62, 0.85)
+    return som
+
+
+def plastico(_pacote):
+    """O filme esticado, que estala baixinho, a lâmina que corre a partir de 0,55 s, com o estalo seco no fim, e as metades que fogem."""
+    som = np.zeros(int(1.30 * R))
+    esticado = _amassado(0.60, 22, 2500, 9000, 0.004)
+    por(som, _no_pico(esticado) * np.interp(np.arange(len(esticado)) / len(esticado), [0, 0.1, 0.8, 1], [0, 1, 1, 0]), 0.0, 0.30)
+    dura = 0.32
+    t = np.arange(int(dura * R)) / R
+    ruido, corre = SORTE.standard_normal(len(t)), np.zeros(len(t))
+    for k, centro in enumerate(np.geomspace(1700, 7800, 8)):
+        corre += filtrado(ruido, centro / 1.3, centro * 1.3) * np.exp(-((t / dura) ** 0.8 * 7 - k) ** 2)
+    corre *= 0.62 + 0.38 * (np.sin(2 * np.pi * np.cumsum(95 + 130 * t / dura) / R) > 0.2)
+    por(som, _no_pico(corre) * np.interp(t / dura, [0, 0.08, 0.85, 1], [0, 0.55, 1, 0]) ** 1.2, 0.55, 0.85)
+    fim = np.arange(int(0.16 * R)) / R
+    estalo = _no_pico(filtrado(SORTE.standard_normal(len(fim)), 1800, 9000)) * np.exp(-fim / 0.012)
+    por(som, estalo + 0.6 * np.sin(2 * np.pi * 240 * fim) * np.exp(-fim / 0.02), 0.55 + 0.30, 0.55)
+    foge = _amassado(0.42, 40, 2200, 9500, 0.005)
+    por(som, _no_pico(foge) * np.interp(np.arange(len(foge)) / len(foge), [0, 0.15, 0.6, 1], [0.2, 1, 0.6, 0]), 0.76, 0.60)
+    return som
+
+
 def main(pacote, pasta):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
-                      ("mostrador", mostrador)):
+                      ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
+                      ("seda", seda), ("plastico", plastico)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

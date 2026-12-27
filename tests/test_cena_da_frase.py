@@ -81,11 +81,11 @@ def test_a_frase_vai_em_partes_com_a_mais_forte_no_fim():
 
 def test_a_cena_e_a_da_ia_ou_a_das_palavras_e_nunca_a_do_video_anterior(banco):
     assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Air fryer") == "luz"
-    # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o tênis, à cortina.
-    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Tênis feminino") == "cortina"
-    assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": FRASE}, "Tênis feminino") != "cortina"
-    for nome, cena in (("Cortador de filme", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
-                       ("Tênis feminino", "cortina"), ("Chaveiro", "")):
+    # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o tênis, ao laço do cadarço.
+    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Tênis feminino") == "cadarco"
+    assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": FRASE}, "Tênis feminino") != "cadarco"
+    for nome, cena in (("Cortador de legumes", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
+                       ("Batom matte", "cortina"), ("Chaveiro", "")):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena, nome
     ultimas = [cena_da_frase.escolher({"cenas": ["holofote"]}, "Chaveiro") for _ in range(12)]
     assert all(a != b for a, b in zip(ultimas, ultimas[1:])) and set(ultimas) <= set(cena_da_frase.CENAS)
@@ -201,14 +201,16 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
                                      "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
         com_a_frase = _no_tempo(cena, revela - 0.05)
-        # A imagem fica escondida, no escuro ou, nas nuvens, que são claras, sem nada das listras dela à vista; e a parte forte da
-        # frase, dourada, no meio da tela.
+        # A imagem fica escondida, no escuro ou, nas nuvens e no vidro embaçado, que são claros, sem nada das listras dela à vista; e a
+        # parte forte da frase, dourada, no meio da tela.
         (dela, do_video) = (quadro[1100:1240, 40:680].mean((1, 2)) for quadro in (com_a_frase, inteiro))
-        assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if nome == "nuvens" else dela.mean() < 0.62 * do_video.mean(), nome
+        claras = nome in ("nuvens", "vapor")
+        assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
-        # tecido, com o zíper; e, na folhinha, com o calendário.
-        alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "livro": slice(380, 600),
-                "ziper": slice(230, 470), "folhinha": slice(190, 440)}.get(nome, slice(430, 640))
+        # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; e, no paletó, com o botão.
+        alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "seda": slice(190, 430), "livro": slice(380, 600),
+                "ziper": slice(230, 470), "folhinha": slice(190, 440), "cadarco": slice(190, 430), "paleto": slice(190, 430),
+                }.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -958,6 +960,293 @@ def test_os_tiques_caem_quando_o_ponto_dos_segundos_pula():
         assert forca(k * desenho.TIQUE, 0.05) > 20 * forca(k * desenho.TIQUE + 0.15, 0.10), k
     # Depois, o ar do ponteiro, que sobe e passa, e o anel que encaixa.
     assert forca(comeca + 0.45, 0.2) > 2 * forca(comeca + 0.08, 0.1) and forca(comeca + 1.10, 0.05) > 5 * forca(comeca + 0.98, 0.08)
+
+
+def test_a_camera_que_acha_o_foco_serve_a_qualquer_produto_e_e_a_da_placa_de_pix(banco):
+    """Toda abertura nova dos vídeos do Claude vai também ao robô (pedido do Rafael, 27/12/2026, 14h06)."""
+    for nome in ("Placa Pix QR Code Display Para Pagamento Em Acrílico", "Plaquinha de Pix para Balcão", "Adesivo Pix para Loja",
+                 "Display com QR Code Personalizado", "Totem de Mesa QRCode"):
+        assert cena_da_frase.a_do_produto(nome, "Olha isso") == "foco", nome
+    for nome in ("Chinelo Slide 10% no Pix", "Suporte de Celular para Carro no Pix", "Placa Decorativa de Metal",
+                 "Display de Bolo Giratório"):
+        assert cena_da_frase.a_do_produto(nome, "Olha isso") != "foco", nome
+    assert cena_da_frase.pelas_palavras("Ring Light com Tripé", "Olha isso") == cena_da_frase.pelas_palavras("Webcam HD", "") == "foco"
+    # A IA pode dizê-la em qualquer produto, e, como o vídeo aparece borrado atrás da frase, o texto do criador a tira.
+    textos = {"cenas": ["foco"], "gancho": FRASE, "por_cima": []}
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert cena_da_frase.escolher(textos, "Panela") == "foco"
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    do_criador = dict(textos, por_cima=[(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)])
+    assert cena_da_frase.escolher(do_criador, "Panela") in cena_da_frase.TAPAM_TUDO
+    # Nunca em dois vídeos seguidos, nem na placa.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    placa = [cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE, "por_cima": []}, "Placa Pix") for _ in range(4)]
+    assert placa[0::2] == ["foco"] * 2 and "foco" not in placa[1::2]
+    assert '"foco"' in edicao_video.prompt_dos_textos("Panela")
+
+
+def _nitidez(quadro):
+    import cv2
+    import numpy
+    return float(cv2.Laplacian(cv2.cvtColor(quadro.astype(numpy.uint8), cv2.COLOR_RGB2GRAY), cv2.CV_64F).var())
+
+
+def test_a_camera_fica_fora_de_foco_na_frase_e_o_acha_quando_ela_acaba(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_foco as desenho
+    cena, revela = _desenho(tmp_path, "foco", centro=[360, 700])
+    embaixo = lambda t: _no_tempo(cena, t)[900:1240, 40:680]
+    no_fim = _nitidez(embaixo(99))
+    assert _nitidez(embaixo(0.1)) < 0.02 * no_fim and _nitidez(embaixo(revela - 0.05)) < 0.02 * no_fim
+    # No bipe, a imagem já está nítida (a câmera ainda chega um pouco mais perto).
+    assert _nitidez(embaixo(revela + desenho.ACHOU + 0.05)) > 0.4 * no_fim
+    # Ela quase acha duas vezes no meio da frase: o borrão diminui e volta.
+    borrao = lambda parte: cena.foco._borrao(revela * parte)
+    assert all(borrao(parte) < borrao(parte - 0.2) - 4 and borrao(parte) < borrao(parte + 0.2) - 4 for parte in desenho.QUASE)
+    # Os cantos: brancos em volta da frase, verdes no produto na hora em que o foco trava, e nada deles no fim.
+    x0, y0, x1, y1 = (round(lado) for lado in cena.foco.no_produto)
+    verde = lambda quadro: ((quadro[..., 1] > 150) & (quadro[..., 1] - quadro[..., 0] > 60))[y0 - 60:y1 + 60, x0 - 60:x1 + 60].sum()
+    travou = revela + desenho.ACHOU + 0.1
+    assert verde(_no_tempo(cena, travou)) > 300 and verde(_no_tempo(cena, revela - 0.05)) == verde(_no_tempo(cena, 99)) == 0
+    acima, ao_lado = round(cena.foco.na_frase[1]), round(cena.foco.na_frase[0])
+    canto = _no_tempo(cena, revela - 0.1)[acima - 8:acima + 12, ao_lado + 20:ao_lado + 60]
+    assert (canto.min(axis=2) > 200).sum() > 60, "o canto do leitor em volta da frase"
+    assert numpy.abs(_no_tempo(cena, revela + 0.999 * desenho.REVELACAO) - _no_tempo(cena, 99)).mean() < 2
+
+
+def _com_um_qr(x, y, lado, tamanho=(1080, 1920)):
+    """O quadro do vídeo com uma placa preta e um QR code em (x, y), o canto do alto à esquerda dele, em px."""
+    numpy = pytest.importorskip("numpy")
+    cv2 = pytest.importorskip("cv2")
+    quadro = numpy.full((tamanho[1], tamanho[0], 3), (206, 226, 216), numpy.uint8)
+    cv2.rectangle(quadro, (x - 90, y - 380), (x + lado + 90, y + lado + 90), (18, 18, 20), -1)
+    codigo = cv2.QRCodeEncoder.create().encode("SEU PIX AQUI")
+    quadro[y:y + lado, x:x + lado] = cv2.resize(codigo, (lado, lado), interpolation=cv2.INTER_NEAREST)[..., None]
+    return quadro
+
+
+def test_os_cantos_correm_ate_o_qr_code_do_quadro():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_foco as desenho
+    quadro = _com_um_qr(420, 900, 300)
+    x0, y0, x1, y1 = desenho.achar_o_qr(quadro)
+    assert max(abs(a - b) for a, b in zip((x0, y0, x1, y1), (280, 600, 480, 800))) < 26, (x0, y0, x1, y1)
+    # O QR vale mais que o lugar que a IA disse; sem ele, os cantos vão ao produto.
+    alvo = desenho.Foco(1.45, quadro, 300, 520, (200, 300)).no_produto
+    assert alvo[0] < x0 and alvo[1] < y0 and alvo[2] > x1 and alvo[3] > y1 and alvo[2] - alvo[0] < 300
+    liso = numpy.full((1920, 1080, 3), (196, 190, 182), numpy.uint8)
+    xadrez = numpy.kron(numpy.indices((24, 14)).sum(0) % 2, numpy.ones((80, 80), numpy.uint8))[:1920, :1080, None].repeat(3, 2) * 200
+    assert desenho.achar_o_qr(liso) is None and desenho.achar_o_qr(xadrez) is None
+
+
+def test_os_cantos_no_produto_ficam_no_que_o_app_mostra_e_longe_da_seta():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_foco as desenho
+    liso = numpy.full((1920, 1080, 3), (196, 190, 182), numpy.uint8)
+    onde = lambda centro: desenho.Foco(1.45, liso, 300, 520, centro).no_produto
+    (de_x, ate_x), (de_y, ate_y) = desenho.ONDE_CABE
+    for centro in (None, (360, 640), (30, 100), (700, 1250), (270, 640), (420, 900), (200, 820)):
+        x0, y0, x1, y1 = onde(centro)
+        assert de_x <= x0 < x1 <= ate_x and de_y <= y0 < y1 <= ate_y, (centro, x0, y0, x1, y1)
+        assert x1 - x0 == y1 - y0 == desenho.LADO_NO_PRODUTO
+    # Do meio da tela, eles saem um pouco para o lado e não encostam na seta; no produto da esquerda, ficam nele.
+    assert onde(None)[0] >= desenho.A_SETA[2] and onde(None) == onde((360, 640))
+    assert onde((270, 640)) == [105, 475, 435, 805]
+
+
+@SEM_FFMPEG
+def test_o_bipe_toca_na_hora_em_que_os_cantos_ficam_verdes():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_foco as desenho
+    nome, comeca, _volume = cena_da_frase.SONS["foco"]
+    assert comeca <= cena_da_frase.FICA
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    # Só os dois tons do bipe, que o motorzinho da lente quase não tem.
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-af", "bandpass=f=1800:width_type=h:w=700", "-ac", "1", "-ar", str(taxa),
+                          "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    trava = comeca + desenho.ACHOU
+    assert forca(trava + 0.01, 0.06) > 5 * forca(trava - 0.12, 0.08) and forca(trava + 0.10, 0.08) > 5 * forca(trava - 0.12, 0.08)
+
+
+# As que o Claude só tinha nos vídeos dele (pedido do Rafael, 27/12/2026, 14h06: "a medida q vc for fazendo pode add no robô").
+@pytest.mark.parametrize("cena, serve, nao_serve", [
+    ("vapor", ("Chuveiro Elétrico 220V", "Kit 4 Toalhas de Banho", "Rodo Limpa Vidros", "Chinelo de Banho Antiderrapante", "Saboneteira",
+               "Tapete para Banheiro"),
+     ("Toalha de Mesa Redonda", "Toalha de Praia", "Colar com Banho de Ouro 18k", "Espelho Retrovisor para Moto", "Panela de Arroz",
+      "Espelho Decorativo para Sala", "Shampoo para Cachorro", "Forma para Banho-Maria")),
+    ("cadarco", ("Tênis Casual Masculino", "Chuteira Society", "Coturno Feminino", "Cadarço Encerado"),
+     ("Mesa de Tênis de Mesa", "Raquete de Tênis", "Tênis Slip On Feminino", "Tênis sem Cadarço", "Palmilha para Tênis", "Chinelo Slide",
+      "Escova para Limpar Tênis", "Panela")),
+    ("paleto", ("Terno Slim Masculino", "Blazer Feminino Alongado", "Camisa Social Manga Longa", "Gravata Borboleta"),
+     ("Capa para Terno", "Cabide para Terno", "Fantasia de Smoking", "Camisa Polo", "Suporte Interno")),
+    ("seda", ("Sandália de Salto Bloco", "Perfume Masculino 100ml", "Brinco de Pérola", "Bolsa Feminina", "Óculos de Sol", "Tênis Casual"),
+     ("Bolsa Térmica", "Bolsa de Água Quente", "Organizador de Joias", "Óculos de Proteção", "Sapateira 6 Andares", "Panela")),
+    ("plastico", ("Cortador de Filme Plástico", "Papel Filme 28 cm", "Seladora de Embalagens", "Plástico Bolha 10 m", "Saco a Vácuo"),
+     ("Película de Vidro para Celular", "Filme Fotográfico", "Papel Higiênico", "Panela", "Aspirador a Vácuo")),
+])
+def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, serve, nao_serve):
+    eh = cena_da_frase.SO_NO_PRODUTO[cena]
+    for nome in serve:
+        assert eh(nome, "Olha isso"), nome
+    for nome in nao_serve:
+        assert not eh(nome, "Olha isso"), nome
+    # A escolha da IA vale no produto dela, e não a põe em outra coisa.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"cenas": [cena], "gancho": FRASE, "por_cima": []}
+    assert cena_da_frase.escolher(textos, serve[0]) == cena
+    assert cena not in {cena_da_frase.escolher(textos, nao_serve[-2]) for _ in range(12)}
+    assert f'\"{cena}\"' in edicao_video.prompt_dos_textos(serve[0]) and cena in cena_da_frase.NOMES and cena in cena_da_frase.SONS
+
+
+def test_o_calcado_sem_cadarco_so_desamarra_quando_a_frase_fala_disso(banco):
+    """No vídeo do chinelo de "Cansado de amarrar tênis pra sair?", o laço faz sentido, e no tênis sem cadarço também, com a frase."""
+    assert cena_da_frase.de_amarrar("Chinelo Slide Masculino", "Cansado de amarrar tênis pra sair?")
+    assert cena_da_frase.de_amarrar("Tênis Slip On sem Cadarço", "Nunca mais amarre o tênis")
+    assert not cena_da_frase.de_amarrar("Panela", "Cansado de amarrar o avental?")
+    assert cena_da_frase.pelas_palavras("Tênis Casual", "Olha isso") == cena_da_frase.pelas_palavras("Coturno Tratorado", "") == "cadarco"
+    assert cena_da_frase.pelas_palavras("Toalha de Banho Felpuda", "Olha isso") == "vapor"
+    assert cena_da_frase.pelas_palavras("Blazer Feminino", "Olha isso") == "paleto"
+    assert cena_da_frase.pelas_palavras("Papel Filme com Cortador", "Olha isso") == "plastico"
+    assert cena_da_frase.pelas_palavras("Perfume Masculino", "Olha isso") == "seda"
+
+
+def test_a_mao_limpa_o_vidro_de_cima_para_baixo(tmp_path):
+    pytest.importorskip("cv2")
+    import desenho_do_vapor as desenho
+    cena, revela = _desenho(tmp_path, "vapor")
+    parte = {"alto": slice(200, 330), "meio": slice(660, 760), "pe": slice(1050, 1200)}
+    # As listras da parede do quadro: no vidro embaçado, elas somem.
+    listras = lambda t, onde: float(_no_tempo(cena, t)[parte[onde], 540:630].mean(axis=(1, 2)).std())
+    assert all(listras(revela - 0.05, onde) < 0.3 * listras(99, onde) for onde in parte)
+    # Cada passada limpa uma faixa: a 1ª, o alto; a 2ª, o meio; e a 3ª, o pé.
+    uma, duas = revela + desenho.PASSADA, revela + 2 * desenho.PASSADA + 0.02
+    assert listras(uma, "alto") > 0.8 * listras(99, "alto") and listras(uma, "pe") < 0.3 * listras(99, "pe")
+    assert listras(duas, "meio") > 0.8 * listras(99, "meio")
+    assert listras(revela + desenho.REVELACAO - 0.03, "pe") > 0.8 * listras(99, "pe")
+
+
+def test_o_laco_encolhe_o_no_cede_e_as_pontas_fogem(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_cadarco as desenho
+    cena, revela = _desenho(tmp_path, "cadarco")
+    laco = lambda t: cena.cadarco._laco(t)[..., 3] > 0.9
+    colunas = lambda t: numpy.flatnonzero(laco(t)[:260].any(axis=0) & ~laco(t)[330:].any(axis=0))
+    amarrado, puxado = laco(0.5).sum(), laco(revela + desenho.PUXA - 0.03).sum()
+    assert amarrado > 1.15 * puxado > 0, "as voltas encolhem"
+    # O nó cede: as duas metades se afastam do meio até sair da tela, e o vídeo já está claro.
+    no_meio = lambda t: laco(t)[:, desenho.NO[0] - 40:desenho.NO[0] + 40].sum()
+    assert no_meio(revela + desenho.PUXA - 0.03) > 3000 and no_meio(revela + desenho.PUXA + 0.25) == 0
+    assert laco(revela + desenho.PUXA + desenho.FOGE - 0.01).sum() < 0.12 * amarrado and len(colunas(0.5))
+    escuro, claro = (_no_tempo(cena, t)[1050:1200, 90:630].mean() for t in (revela + 0.2, revela + desenho.PUXA + 0.34))
+    assert escuro < 0.3 * claro
+    # O laço fica embaixo da frase mais comprida, e as pontas dele não passam pela seta vermelha (de 65 a 228 e de 651 a 783).
+    alto = numpy.flatnonzero(laco(0.5).any(axis=1))[0] + desenho.FAIXA[0]
+    for frase in (FRASE, "Achei na Shopee o tênis que não precisa amarrar", "Eu: meu tênis sempre desamarra no meio da rua"):
+        outra, _revela = _desenho(tmp_path, "cadarco", frase=cena_da_frase.partes_da_frase(frase))
+        assert outra.frase.ate * desenho.E <= alto + 6, (frase, outra.frase.ate)
+    embaixo = laco(0.5)[round(690 * desenho.E) - desenho.FAIXA[0]:round(783 * desenho.E) - desenho.FAIXA[0], :round(228 * desenho.E)]
+    assert not embaixo.any()
+
+
+def test_o_paleto_se_desabotoa_e_as_abas_saem_da_tela(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_cena
+    import desenho_do_paleto as desenho
+    cena, revela = _desenho(tmp_path, "paleto", cor=[60, 70, 120])
+    no_fim = _no_tempo(cena, 99)
+    longe = lambda t, colunas: float(numpy.abs(_no_tempo(cena, t) - no_fim)[1000:1200, colunas].mean())
+    inteira, meio = slice(20, 700), slice(350, 410)
+    assert longe(revela - 0.05, inteira) > 60 and longe(revela + desenho.DESABOTOA * desenho.REVELACAO, meio) > 60
+    abrindo = revela + 0.44 * desenho.REVELACAO
+    assert longe(abrindo, meio) < 0.4 * longe(revela - 0.05, meio) and longe(abrindo, inteira) > 1.5 * longe(abrindo, meio)
+    assert longe(revela + 0.99 * desenho.REVELACAO, inteira) < 6
+    # O pano na cor do produto, sem ficar preto nem branco demais, e o forro que não some nele.
+    assert desenho.tom_do_tecido((10, 10, 12)).max() >= desenho.CLARIDADE[0] and desenho.tom_do_tecido((255, 255, 255)).max() <= 216
+    assert tuple(desenho.tom_do_forro(desenho.tom_do_tecido((40, 60, 140)))) == desenho.FORRO_NO_AZUL
+    assert tuple(desenho.tom_do_forro(desenho.tom_do_tecido(None))) in (desenho.FORRO, desenho.FORRO_NO_AZUL)
+    # A frase mais comprida cabe dentro da gola, que vai fechando até o botão.
+    for frase in (FRASE, "Achei na Shopee o terno que me salvou no casamento", "Eu: nunca sei que roupa usar no casamento"):
+        outra, _revela = _desenho(tmp_path, "paleto", frase=cena_da_frase.partes_da_frase(frase))
+        for parte, imagem, _x, alto, _atraso in outra.frase.partes:
+            letras = desenho_da_cena.Image.fromarray(imagem[..., 3]).point(lambda a: 255 * (a > 200)).getbbox()
+            meia, pe = (letras[2] - letras[0]) / 2, alto + letras[3]
+            assert meia <= float(desenho._gola(numpy.float64(pe))) + 10, (frase, parte, meia, pe)
+
+
+def test_a_caixa_se_abre_no_papel_de_seda_e_ele_se_afasta(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_seda as desenho
+    cena, revela = _desenho(tmp_path, "seda", cor=[160, 40, 60])
+    no_fim = _no_tempo(cena, 99)
+    no_meio = lambda t: _no_tempo(cena, t)[560:900, 250:470]
+    papel = no_meio(revela + desenho.PAPEL[0])
+    assert papel.mean() > 160 and (papel.max(axis=2) - papel.min(axis=2)).mean() < 40, "o papel claro, sem cor"
+    assert no_meio(revela - 0.05).mean() < 90
+    sai = lambda parte: revela + desenho.PAPEL[0] + parte * desenho.PAPEL[1]
+    longe = [float(numpy.abs(_no_tempo(cena, sai(parte)) - no_fim).mean()) for parte in (0.0, 0.5, 0.8, 0.99)]
+    assert all(a > b for a, b in zip(longe, longe[1:])) and longe[-1] < 4, longe
+    # Parado, o papel por cima do vídeo sai de uma conta só, igual à inteira.
+    quadro = cena.quadro
+    uma_vez, inteira = cena.seda.no_tempo(quadro, revela), cena.seda._por_cima(quadro.astype(numpy.float32), 0.0)
+    assert numpy.abs(uma_vez - inteira).max() < 0.6
+
+
+def test_a_lamina_corta_o_plastico_junto_com_a_frase(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_plastico as desenho
+    cena, revela = _desenho(tmp_path, "plastico")
+    no_fim = _no_tempo(cena, 99)
+    longe = lambda t: numpy.abs(_no_tempo(cena, t) - no_fim).mean(axis=2)
+    # A luz da lâmina corre da esquerda, embaixo, para a direita, em cima, em cima da linha do corte.
+    antes = _no_tempo(cena, revela - 0.01).min(axis=2) < 150
+    aceso = lambda t: numpy.argwhere((_no_tempo(cena, t).min(axis=2) > 225) & antes)
+    (x0, y0), (x1, y1) = desenho.LINHA
+    onde = [aceso(revela + desenho.CORTA * parte).mean(axis=0) * desenho.E for parte in (0.25, 0.5)]
+    assert onde[0][1] < onde[1][1] and all(abs(y - (y0 + (y1 - y0) * (x - x0) / (x1 - x0))) < 60 for y, x in onde), onde
+    # Depois dela, o vídeo aparece na fresta da diagonal, os dois cantos ainda têm o plástico, e no fim não sobra nada.
+    depois = longe(revela + desenho.CORTA + 0.12)
+    assert depois[560:640, 330:390].mean() < 14 and depois[20:120, 20:200].mean() > 30 and depois[1160:1260, 520:700].mean() > 30
+    assert longe(revela + 0.99 * desenho.REVELACAO).mean() < 4
+
+
+@SEM_FFMPEG
+def test_o_som_de_cada_uma_cai_na_hora_do_movimento_dela():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_seda
+    import desenho_do_cadarco
+    import desenho_do_paleto
+    import desenho_do_plastico
+    import desenho_do_vapor
+    taxa = 44100
+
+    def forca_de(cena, filtro="anull"):
+        nome, comeca, _volume = cena_da_frase.SONS[cena]
+        arquivo = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac")
+        cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-af", filtro, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"],
+                             capture_output=True)
+        som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+        return lambda de, dura: float(numpy.sqrt((som[int((comeca + de) * taxa):int((comeca + de + dura) * taxa)] ** 2).mean()))
+    passa, passada = forca_de("vapor"), desenho_do_vapor.PASSADA
+    assert all(passa((k + 0.40) * passada, 0.08) > 2.5 * passa((k + 0.94) * passada, 0.02) for k in range(3))
+    cede = forca_de("cadarco", "lowpass=f=300")
+    assert cede(desenho_do_cadarco.PUXA, 0.04) > 6 * cede(desenho_do_cadarco.PUXA - 0.10, 0.08)
+    botao, casa = forca_de("paleto", "lowpass=f=420"), desenho_do_paleto.DESABOTOA * desenho_do_paleto.REVELACAO
+    assert botao(casa, 0.03) > 6 * botao(casa - 0.06, 0.04)
+    papel, afasta = forca_de("seda", "highpass=f=5000"), desenho_da_seda.PAPEL[0]
+    assert papel(afasta + 0.25, 0.3) > 2 * papel(afasta - 0.22, 0.15)
+    lamina = forca_de("plastico")
+    assert lamina(0.6 * desenho_do_plastico.CORTA, 0.10) > 3 * lamina(-0.20, 0.15)
 
 
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
