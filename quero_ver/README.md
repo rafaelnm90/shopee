@@ -206,6 +206,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, com o print da ficha dos Simpsons, que só tinha a série e os dois filmes: "teve muito mais [sequência] que esses 3. Teve
   muito curtas". Por isso a ordem leva também os curtas e os especiais, cada um no lugar dele. A capa diz Curta quando ele tem menos de
   40 minutos. O curta é opcional: aparece na ficha, e não segura ninguém no sorteio.
+- 27/12/2026, com o print da HBO Max e o da ficha: "O filme tem 1h e 14 min mas no aplicativo fala [que] tem 1 minuto". A duração é a
+  da ficha principal do TMDB. A tradução para o Brasil tem outra, digitada à parte, e em cerca de um filme em cada quarenta ela está
+  errada. O que já está na lista se corrige sozinho na abertura seguinte do app.
+- 27/12/2026, com o print da ficha de um desenho que conta a história de novo: "esse [...] aqui não está na lista de ordens para
+  assistir". Nas franquias em que cada um é uma história inteira, o que conta de novo é mais um da ordem, com o número dele e o aviso
+  de que dá para ver sem os outros. As Outras versões ficam para a mesma história contada à parte, como a de outros atores.
 
 ## Onde fica cada coisa
 

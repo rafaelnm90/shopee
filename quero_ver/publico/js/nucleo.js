@@ -302,7 +302,7 @@ async function conferirVencidos(agora) {
   if (!estado.fonte?.automatica) return 0;
   const dia = hoje(new Date(agora));
   const temEpisodioNovo = (t) => t.tipo === "serie" && (!t.porTemporada || (t.proximoEm && t.proximoEm <= dia));
-  const venceu = (t) => hoje(new Date(t.ondeEm)) !== dia || ((semLugar(t) || t.onde?.pelaEstreia) && agora - t.ondeEm > VALIDADE_DE_NENHUM);
+  const venceu = (t) => t.ondeEm < estado.fonte.fichasDesde || hoje(new Date(t.ondeEm)) !== dia || ((semLugar(t) || t.onde?.pelaEstreia) && agora - t.ondeEm > VALIDADE_DE_NENHUM);
   /** Quem vai primeiro: o que tem episódio novo, o que ainda não tem ficha e, dos outros, o de conferência mais antiga. */
   const ordem = (t) => (temEpisodioNovo(t) ? -2 : t.completo && t.ondeEm ? t.ondeEm : -1);
   const vencidos = lista()

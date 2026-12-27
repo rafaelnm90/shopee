@@ -13,7 +13,10 @@ const PROVEDORES = {
   2: "Apple TV Store", 3: "Google Play Movies", 10: "Amazon Video", 47: "Looke", 300: "Pluto TV", 538: "Plex", 167: "Claro tv+", 1853: "Oldflix",
 };
 
-/** [id, tipo, nome, original, estreia, gêneros, minutos ou temporadas, nota, assinatura, aluguel, classificação] */
+/**
+ * [id, tipo, nome, original, estreia, gêneros, minutos ou temporadas, nota, assinatura, aluguel, classificação]. O teste que muda um filme
+ * pode pôr nele o `noBrasil`, os minutos que a tradução para o português diz, que no TMDB são outro dado.
+ */
 const TITULOS = [
   [438631, "movie", "Duna", "Dune", "2021-09-16", [878, 12], 155, 7.8, [1899, 1825], [2, 3, 10], "14"],
   [693134, "movie", "Duna: Parte Dois", "Dune: Part Two", "2024-02-28", [878, 12], 166, 8.1, [1899, 8], [2, 3], "14"],
@@ -107,6 +110,7 @@ const SO_NA_BUSCA = [
   [900006, "tv", "Estreia de Hoje", "Estreia de Hoje", haDias(0), [18], 1, 7.0, [], [], "14"],
   [900007, "movie", "Filme de Hoje", "Filme de Hoje", haDias(0), [18], 100, 7.0, [], [], "14"],
   [900008, "tv", "Toda Sexta", "Toda Sexta", haDias(30), [18], 1, 7.0, [119], [], "14"],
+  [900009, "movie", "Extraordinários: A Reunião", "Extraordinários: A Reunião", "2024-03-01", [16], 74, 7.0, [1899], [], "L"],
 ];
 
 /** Os títulos que o TMDB ainda não acha no Brasil: a emissora de cada um, se é série, e de quantos outros países ele já sabe. */
@@ -288,7 +292,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
       overview: p.get("language") !== "pt-BR" ? SINOPSE_EM_INGLES : t.sinopse ?? base.overview,
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
-      ...(filme ? { runtime: t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }
+      ...(filme ? { runtime: p.get("language") === "pt-BR" ? t.noBrasil ?? t[6] : t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }
         : { networks: SEM_O_BRASIL[t[0]]?.slice(0, 1) || [EMISSORAS[t[0] % 10_000_000]].filter(Boolean).map(([id, name]) => ({ id, name })), number_of_seasons: t[6], number_of_episodes: t[6] * 9, episode_run_time: [], "season/1/episode/2": { runtime: t.minutos ?? 52 }, keywords: { results: PALAVRAS[t[0]] || [] }, status: serie.terminou ? "Ended" : "Returning Series",
           last_episode_to_air: serie.naFicha[0], next_episode_to_air: serie.naFicha[1],
           seasons: [{ season_number: 0, episode_count: 5 }, ...serie.porTemporada.map((quantos, i) => ({ season_number: i + 1, episode_count: quantos }))], content_ratings: { results: [{ iso_3166_1: "BR", rating: t[10] }] }, created_by: [{ name: PESSOAS[0] }] }),

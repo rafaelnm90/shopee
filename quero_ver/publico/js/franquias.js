@@ -8,7 +8,8 @@
  * ordem dele é a de outra linha, e aqui ele só aparece. Os parênteses juntam os que têm uma história só deles: as marcas da frente são
  * do grupo com os de fora, e dentro dele um precisa do outro. Quem está sozinho numa linha não tem ordem com ninguém, por mais que o nome
  * se pareça. No fim do nome da linha:
- *  - `*`: cada um costuma ser uma história inteira. A ordem vale como nas outras, e a ficha diz que dá para ver um sem os outros;
+ *  - `*`: cada um costuma ser uma história inteira. A ordem vale como nas outras, também para o que conta de novo (`=`), e a ficha diz
+ *    que dá para ver um sem os outros;
  *  - `=`: é a mesma história, e cada um dela, com o grupo ou a coleção dele, é uma versão. Quem tem a ordem dele noutra linha está nesta
  *    com o `^`, e na ficha dele as outras versões ficam embaixo da ordem dele.
  */
@@ -210,14 +211,14 @@ const FRANQUIAS = `
   As Tartarugas Ninja, Caos Mutante: c1156855 ~s231394
   Miraculous: s65334 ~c822306
   Miraculous, o filme que conta de novo: c1241422
-  Ninjago: s38693 s212989 ~f425104 ~!=f274862
+  Ninjago: s38693 s212989 ~f425104 ~f274862
   My Little Pony: s33765 ~c343297 ~f335360 ~s72499 ~s86673 f597316 s158691
   Ben 10: s4686 ~f15403 ~f16000 s6040 ~f25642 s31109 ~f96826 s46922
   Ben 10 de 2016: s68295 f724475
   Scooby-Doo*: s926 s1068 s2150 s1072 s6005 f36972 s1071 s12978 s230 s64016 s1069 f560066 f24787 s418 f13350 f37211 f13351 c762458 f17681 f20410
     f15601 c86860 s652 f30074 f21956 f12902 f24615 f20558 s593 f13355 f13354 f12903 f16390 c633815 f32916 s18123 f45752 f67900 f284908 f81900
     f245881 f119321 f151535 f286387 f210769 f203696 f314387 f258893 f297102 f284995 f340884 f302960 f347688 s103464 s64228 f370086 f392536
-    f409122 f427564 f461054 f484862 f489939 f533592 s88367 f385103 f721656 f682254 f843906 f833516 f1015724 ~!=s126725 f1146348 s256699 s253124
+    f409122 f427564 f461054 f484862 f489939 f533592 s88367 f385103 f721656 f682254 f843906 f833516 f1015724 =s126725 f1146348 s256699 s253124
   Tom e Jerry*: s7842 s14705 s4274 f22582 f14787 f21078 f42246 f60293 s676 f24696 f43956 c739616 f134623 f199753 s47480 f287233 ~f307650
     f343977 f455411 f587807 s127445 f892153 f1018403 ~s217288 f1497970
   Looney Tunes*: ~f50406 ~f62911 ~f455859 f20007 ~f455863 ~f26540 ~f260670 ~f276970 ~f353062 ~f480856 f41394 ~f455861 f26730 f80607 s26927
@@ -265,7 +266,7 @@ const FRANQUIAS = `
   Apenas um Show: s31132 f354857 ~s256695
   Ursos Sem Curso: s63401 f677638 ~!s117030
   O Incrível Mundo de Gumball: s37606 s291904
-  As Meninas Superpoderosas*: s607 f59387 f212970 f942766 f287018 ~!=s12406 ~!=s66149
+  As Meninas Superpoderosas*: s607 f59387 f212970 f942766 f287018 =s12406 =s66149
   Big Mouth: s74204 ~s94252
   Os Simpsons*: ~s336714 s456 c1554359 ~f116440 ~f1643814 ~f673595 ~f825597 ~f846214 ~f1529804 ~f877183 ~f962659 ~f1015602 ~f1058732 ~f1121116
     ~f1284004 ~f1358947 f1399914 ~s304530 f1716513 ~f1725116 ~f1729723
@@ -276,13 +277,13 @@ const FRANQUIAS = `
   Aqua Teen*: s251 c823573
   Metalocalypse: s653 c1112141
   Os Irmãos Aventura: s2418 f828898
-  Rick e Morty*: s60625 ~!=s202282
+  Rick e Morty*: s60625 =s202282
   Festa da Salsicha: f223702 s213249
   Bob Esponja*: s387 c275402 s99588 s126824 f831815 f1104845 ~f1088812 ~f1354627
   Invasor Zim: s3793 f472983
   A Vida Moderna de Rocko*: s657 f439059
   Ei Arnold!: s537 c725600
-  Rugrats*: s3022 c57129 s130 ~f55289 ~!=s124920
+  Rugrats*: s3022 c57129 s130 ~f55289 =s124920
   Os Thornberrys: s2408 ~f106333 f14317 ^f20694
   Os Padrinhos Mágicos*: s4630 s247246 ~c765177
   Jimmy Neutron: f12589 s2129
@@ -335,7 +336,7 @@ const FRANQUIAS = `
   Tropa de Elite: c119581
   Irmandade: s94696 f1426964
   Carcereiros: s74175 f631360
-  Sob Pressão: f252164 s73010
+  Sob Pressão: f417587 s73010
   Os Normais*: s15166 c646622
   A Grande Família*: s16183 f56049
   Sai de Baixo*: s20724 f573660

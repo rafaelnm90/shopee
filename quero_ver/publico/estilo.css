@@ -432,8 +432,9 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-fundo img { display: block; width: 100%; height: 100%; object-fit: cover; mask-image: linear-gradient(#000 40%, transparent); }
 .ficha-cabeca { position: relative; display: grid; grid-template-columns: 146px 1fr; gap: 0 18px; align-items: end; }
 .ficha-cabeca .caixinha { box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 10px 0 26px -4px rgb(0 0 0 / .8); }
-.ficha-nome { min-width: 0; padding-bottom: 14px; }
-.ficha-cabeca h1 { font-size: clamp(28px, 8.4vw, 44px); font-weight: 800; font-stretch: 68%; line-height: 1.02; }
+.ficha-nome { container-type: inline-size; min-width: 0; padding-bottom: 14px; }
+/* No `--cabe`, a palavra mais comprida do nome cabe inteira numa linha: "Superpoderosas:" não quebra no meio. */
+.ficha-cabeca h1 { font-size: max(17px, min(clamp(28px, 8.4vw, 44px), var(--cabe))); font-weight: 800; font-stretch: 68%; line-height: 1.02; }
 .ficha-nota { padding-top: 6px; }
 .ficha-nota strong { color: var(--amarelo); font-size: 21px; font-weight: 780; }
 .ficha-beirada { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-height: var(--beirada); margin: 0 calc(var(--margem) * -1); padding: 8px var(--margem); background: var(--madeira); box-shadow: 0 14px 20px -8px rgb(0 0 0 / .6); }

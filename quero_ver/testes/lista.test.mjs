@@ -183,6 +183,11 @@ test("tudo é conferido uma vez por dia, a série com episódio hoje na frente, 
   estado.titulos.get(dark.id).proximoEm = null;
   await nucleo.conferirOnde(agora);
   assert.deepEqual(pedidos.filter((id) => ["filme-5", "filme-6", "filme-7", "filme-1"].includes(id)), ["filme-6", "filme-5"]);
+  // A conta de um dado da ficha mudou às onze da manhã: a que veio antes disso é pedida de novo.
+  pedidos.length = 0;
+  estado.fonte.fichasDesde = agora - 11 * HORA;
+  await nucleo.conferirOnde(agora);
+  assert.deepEqual(pedidos.filter((id) => ["filme-7", "filme-1"].includes(id)), ["filme-1"]);
 });
 
 test("a cópia de segurança volta inteira, sem repetir o que já está na lista", () => {

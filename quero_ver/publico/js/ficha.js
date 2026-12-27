@@ -4,7 +4,7 @@
  */
 
 import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi } from "./base.js";
-import { IMAGENS, caixinha } from "./capa.js";
+import { IMAGENS, caixinha, larguraDoTexto } from "./capa.js";
 import { andamento, emDia } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
@@ -23,6 +23,8 @@ const AONDE_ABRE = { busca: "abre na busca", inicio: "abre na tela inicial" };
 /** Quanto a sinopse em português pode demorar, e a licença dos textos da Wikipédia. */
 const ESPERA_DA_SINOPSE = 40_000;
 const LICENCA_DA_WIKIPEDIA = "https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br";
+/** Quanto a palavra mais larga de um nome ocupa, em letras. A conta é a das maiúsculas das capas, que são mais largas que as da ficha. */
+const maiorPalavra = (nome) => Math.max(1, ...nome.toUpperCase().split(/\s+/).map((palavra) => larguraDoTexto(palavra)));
 /** Se o TMDB já tem a sinopse em português, que é a melhor de todas. */
 const temSinopse = (t) => Boolean(t.sinopse && !t.sinopseEmIngles);
 
@@ -223,7 +225,7 @@ export function criarFicha(raiz, { aoFechar }) {
       h("header", { class: "ficha-cabeca" },
         caixinha(t),
         h("div", { class: "ficha-nome" },
-          h("h1", { id: "ficha-nome" }, t.titulo),
+          h("h1", { id: "ficha-nome", estilo: { "--cabe": `${(100 / maiorPalavra(t.titulo)).toFixed(1)}cqi` } }, t.titulo),
           outroNome && h("p", { class: "apoio" }, outroNome),
           t.nota && h("p", { class: "ficha-nota" }, h("strong", null, nota(t.nota)), ` no ${t.tmdb ? "TMDB" : "IMDb"}`)),
         h("p", { class: "ficha-beirada" },

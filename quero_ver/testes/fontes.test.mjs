@@ -207,6 +207,20 @@ test("os episódios de uma série no TMDB: os que já saíram em cada temporada,
   assert.equal((await ficha({})).porTemporada, undefined);
 });
 
+test("a duração do filme é a da ficha principal do TMDB, e não a da tradução para o Brasil, que em alguns está errada", async () => {
+  const { fonte, pedidos } = doTmdb({ mudar: { 604: { noBrasil: 1 }, 27205: { noBrasil: 225 }, 603: { 6: 2 } } });
+  const duracao = async (daqui, id) => (await daqui.detalhar({ id })).duracao;
+  assert.deepEqual([await duracao(fonte, "filme-604"), await duracao(fonte, "filme-27205"), await duracao(fonte, "filme-603")], [138, 148, 2]);
+  pedidos.length = 0;
+  const { antes } = await fonte.naOrdem({ id: "filme-624860", tmdb: 624860, tipo: "filme" });
+  assert.deepEqual(antes.map((f) => [f.titulo, f.duracao]), [["Matrix", 2], ["Matrix Reloaded", undefined], ["Matrix Revolutions", undefined]], "o de 1 minuto não vira um curta na ordem dos outros");
+  const emIngles = pedidos.filter(({ p }) => p.language === "en-US").map(({ caminho }) => caminho);
+  assert.deepEqual(emIngles.sort(), ["movie/603", "movie/604"], "dos outros da saga, só o que não pode durar tão pouco é conferido");
+
+  const semResposta = doTmdb({ mudar: { 604: { noBrasil: 120 } }, antes: () => { if (semResposta.pedidos.at(-1).p.language === "en-US") throw new ErroDaFonte("fora"); } });
+  assert.equal(await duracao(semResposta.fonte, "filme-604"), 120, "sem a outra resposta, vale a que veio");
+});
+
 test("a ordem de assistir pelo TMDB: antes, só o que faz falta, com o streaming de cada um; na prateleira da ficha, tudo", async () => {
   const { fonte, pedidos } = doTmdb();
   const t = (id) => ({ id, tmdb: Number(id.split("-")[1]), tipo: id.split("-")[0] });

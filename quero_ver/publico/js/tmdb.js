@@ -15,6 +15,7 @@ import { SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servic
 import { artigosDe } from "./wikipedia.js";
 
 const LINGUA = "pt-BR";
+const INGLES = "en-US";
 const PAIS = "BR";
 const CAMINHO = { filme: "movie", serie: "tv" };
 
@@ -28,6 +29,14 @@ const POR_PAGINA = 20;
 const ATE_ONDE_MOSTRA = 500 * POR_PAGINA;
 /** Com menos votos que isto, a nota é a opinião de meia dúzia: não serve para quem pede uma nota mínima. */
 const VOTOS_QUE_VALEM = 20;
+
+/**
+ * Desde quando valem as fichas que este app monta: as da lista guardadas antes são pedidas de novo. Mudou a conta de um dado da ficha, muda
+ * aqui.
+ */
+const FICHAS_DESDE = Date.UTC(2026, 11, 27, 4, 26);
+/** O filme que dura isto, ou menos, quase sempre é de horas: em português, alguém escreveu 1 no de 1h14. */
+const SO_AS_HORAS = 3;
 
 /** Um episódio comum de uma série, na mesma pergunta da ficha. */
 const UM_COMUM = "season/1/episode/2";
@@ -267,8 +276,21 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     };
   }
 
-  const sagaDe = criarSagas({ pedir, resumir: naOrdemDeVer, lingua: LINGUA });
-  const soOItem = ({ tipo, tmdb }, sinal) => pedir(`${CAMINHO[tipo]}/${tmdb}`, { language: LINGUA }, sinal);
+  /**
+   * Quantos minutos tem um filme, pela ficha principal dele no TMDB. A tradução para o Brasil tem outra duração, a que alguém digitou, e
+   * uma em cada quarenta está errada. Null, não se sabe.
+   */
+  const duracaoCerta = (numero, sinal) => pedir(`movie/${numero}`, { language: INGLES }, sinal).then(({ runtime }) => runtime || null, () => null);
+
+  /** Pergunta de um dos outros da saga. São dezenas: só do que não pode durar tão pouco a duração é conferida. */
+  async function pedirDaSaga(caminho, params, sinal) {
+    const item = await pedir(caminho, params, sinal);
+    const [, numero] = caminho.match(/^movie\/(\d+)$/) || [];
+    return numero && item.runtime > 0 && item.runtime <= SO_AS_HORAS ? { ...item, runtime: (await duracaoCerta(numero, sinal)) || item.runtime } : item;
+  }
+
+  const sagaDe = criarSagas({ pedir: pedirDaSaga, resumir: naOrdemDeVer, lingua: LINGUA });
+  const soOItem = ({ tipo, tmdb }, sinal) => pedirDaSaga(`${CAMINHO[tipo]}/${tmdb}`, { language: LINGUA }, sinal);
 
   /** Os serviços que o TMDB conhece no Brasil: cada um com os números dele, para pedir o catálogo, e o logo. */
   async function servicos() {
@@ -390,6 +412,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     nome: "tmdb",
     /** Responde na hora e sem custo: as telas podem perguntar sozinhas, sem esperar um toque. */
     automatica: true,
+    fichasDesde: FICHAS_DESDE,
     servicos,
 
     /** Uma página dos títulos com o nome digitado. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. */
@@ -410,11 +433,12 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     async detalhar({ id }, { sinal } = {}) {
       const [tipo, numero] = id.split("-");
       if (!CAMINHO[tipo] || !/^\d+$/.test(numero || "")) throw new ErroDaFonte("sumiu");
-      const item = await pedir(`${CAMINHO[tipo]}/${numero}`, {
+      const [item, minutos] = await Promise.all([pedir(`${CAMINHO[tipo]}/${numero}`, {
         language: LINGUA,
         append_to_response: `watch/providers,videos,credits,recommendations,external_ids,${tipo === "filme" ? "release_dates" : `content_ratings,keywords,${UM_COMUM}`}`,
         include_video_language: "pt,en",
-      }, sinal);
+      }, sinal), tipo === "filme" && duracaoCerta(numero, sinal)]);
+      if (minutos) item.runtime = minutos;
       // Sem a resposta da temporada, a ficha vale com o que o TMDB disse.
       if (tipo === "serie") Object.assign(item, await pelasDatas(item, sinal).catch(() => ({})));
       const ficha = fichaDoItem(item, tipo);
@@ -425,7 +449,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       ficha.onde = await ondeEsta(item, tipo);
       if (!ficha.sinopse) {
         // Sem a do Brasil, serve a de Portugal; sem ela, a inglesa é melhor que nenhuma.
-        const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: "en-US", append_to_response: "translations" }, sinal).catch(() => null);
+        const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: INGLES, append_to_response: "translations" }, sinal).catch(() => null);
         const dePortugal = original?.translations?.translations?.find((t) => t.iso_639_1 === "pt" && t.data?.overview)?.data.overview;
         Object.assign(ficha, dePortugal ? { sinopse: dePortugal } : original?.overview && { sinopse: original.overview, sinopseEmIngles: true });
       }

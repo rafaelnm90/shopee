@@ -159,9 +159,12 @@ test("a franquia em que cada um é uma história inteira segue a ordem como as o
     s926: ["O Desenho", "1969-09-13"], s1069: ["Os Fantasmas", "1985-09-07", { status: "Ended", last_air_date: "1985-12-07" }], f9637: ["O Filme", "2002-06-14"], s652: ["O Novo Desenho", "2002-09-14"],
     f11024: ["O Filme 2", "2004-03-24"], f560066: ["O Último Fantasma", "2019-02-05"], s126725: ["A Amiga", "2023-01-12"],
   }, { 86860: ["f9637", "f11024"], 762458: [], 633815: [] });
-  assert.deepEqual(await cachorro.ordem("s652"), [["O Desenho", "Os Fantasmas", "O Filme"], ["O Filme 2", "O Último Fantasma", "~=A Amiga"], "inteiras"]);
+  assert.deepEqual(await cachorro.ordem("s652"), [["O Desenho", "Os Fantasmas", "O Filme"], ["O Filme 2", "O Último Fantasma", "=A Amiga"], "inteiras"]);
   assert.deepEqual((await cachorro.ordem("f560066"))[0], ["O Desenho", "Os Fantasmas", "O Filme", "O Novo Desenho", "O Filme 2"], "o que continua um deles espera por todos");
-  assert.deepEqual(await cachorro.ordem("s126725"), [["~=O Desenho", "~=Os Fantasmas", "~=O Filme", "~=O Novo Desenho", "~=O Filme 2", "~=O Último Fantasma"], [], "de novo", "inteiras"]);
+  assert.deepEqual(await cachorro.ordem("s126725"), [["O Desenho", "Os Fantasmas", "O Filme", "O Novo Desenho", "O Filme 2", "O Último Fantasma"], [], "de novo", "inteiras"], "quem conta de novo é mais um da ordem");
+  const trio = tmdbCom({ s607: ["Trio", "1998-11-18"], f59387: ["Trio: O Filme", "2002-07-03"], s12406: ["Trio Z", "2006-07-01"], s66149: ["Trio de Novo", "2016-04-04"] });
+  assert.deepEqual(await trio.ordem("s12406"), [["Trio", "Trio: O Filme"], ["=Trio de Novo"], "de novo", "inteiras"]);
+  assert.deepEqual(await trio.ordem("f59387"), [["Trio"], ["=Trio Z", "=Trio de Novo"], "inteiras"]);
 
   const desejos = tmdbCom({ s4630: ["Desejos", "2001-03-30"], f1: ["Desejos com Atores", "2011-07-09"], s247246: ["Desejos: Outra Vez", "2024-05-17"] }, { 765177: ["f1"] });
   assert.deepEqual(await desejos.ordem("s247246"), [["Desejos", "~Desejos com Atores"], [], "inteiras"]);

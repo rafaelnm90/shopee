@@ -1029,23 +1029,28 @@ describe("no celular", { concurrency: 4 }, () => {
     await pe("Você quis ver este sem esperar os de antes.");
     await botao("Voltar").click();
 
-    // Quem conta a mesma história de outro jeito fica à parte: não há ordem para seguir.
+    // No desenho em que cada um é uma história inteira, o que conta de novo também tem o número dele.
     await elo("Minha lista").click();
     await elo(/^Rick and Morty: O Anime,/).click();
+    await pe("Falta um antes deste: Rick and Morty, até o T2 E9. Este conta a história de novo, desde o começo: dá para ver sem os outros.");
+    assert.deepEqual((await fitas()).map((fita) => fita.replace(/\s/g, " ")), ["1º · até T2 E9", "2º · este"]);
     const versoes = pagina.getByRole("region", { name: "Outras versões" });
+    assert.equal(await versoes.count(), 0);
+    await botao("Voltar").click();
+
+    // Quem conta a mesma história com outros atores fica à parte: não há ordem para seguir.
+    await porNaLista(c, "Mansão Nova");
+    await elo(/^Mansão Nova,/).click();
     await versoes.getByText("A mesma história, contada de outros jeitos. Dá para ver este sem nenhuma delas.", { exact: true }).waitFor();
     assert.equal(await ordem.count(), 0);
     await versoes.scrollIntoViewIfNeeded();
     await c.fiscalizar("as outras versões na ficha");
-    await elo(/^Rick and Morty,/, versoes).click();
-    await elo(/^Rick and Morty: O Anime,/, versoes).waitFor();
-    assert.equal(await versoes.getByRole("listitem").count(), 1);
-    await botao("Voltar").click();
+    await elo(/^Mansão: O Desenho,/, versoes).click();
+    await elo(/^Mansão Nova,/, versoes).waitFor();
+    assert.equal(await versoes.getByRole("listitem").count(), 2);
     await botao("Voltar").click();
 
     // A que está num streaming vem antes da que não está, e fica no lugar depois do Quero ver.
-    await porNaLista(c, "Mansão Nova");
-    await elo(/^Mansão Nova,/).click();
     const nomes = async () => (await versoes.getByRole("link").evaluateAll((elos) => elos.map((el) => el.getAttribute("aria-label")))).map((nome) => nome.split(",")[0]);
     await elo(/^Mansão,.* sem streaming/, versoes).waitFor();
     assert.deepEqual(await nomes(), ["Mansão: O Desenho", "Mansão"]);
@@ -1080,6 +1085,29 @@ describe("no celular", { concurrency: 4 }, () => {
     await pe("Você quis ver este sem esperar os de antes.");
     await botao("Voltar").click();
     await naPlaca("O Novo Bigodes");
+    await c.fechar();
+  });
+
+  naCasa("a ficha diz a duração de verdade, também onde a tradução erra, e a palavra comprida do nome não quebra no meio", async (casa, abrir) => {
+    casa.mundo.mudar[900009] = { noBrasil: 1 };
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Extraordinários: A Reunião");
+    await elo(/^Extraordinários: A Reunião,/).click();
+    await pagina.locator(".ficha-beirada").getByText("1h14", { exact: true }).waitFor();
+    assert.deepEqual(await pagina.locator(".ficha-beirada .dado").allTextContents(), ["Filme", "2024", "1h14"]);
+    const quebradas = () => pagina.locator("#ficha-nome").evaluate(({ firstChild: texto }) => [...texto.data.matchAll(/\S+/g)].filter(({ 0: palavra, index }) => {
+      const trecho = document.createRange();
+      trecho.setStart(texto, index);
+      trecho.setEnd(texto, index + palavra.length);
+      return new Set([...trecho.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+    }).map(([palavra]) => palavra));
+    for (const largura of [320, 360, 412, 760]) {
+      await pagina.setViewportSize({ width: largura, height: 740 });
+      assert.deepEqual(await quebradas(), [], `na tela de ${largura}`);
+    }
+    await c.fiscalizar("o nome comprido na ficha");
     await c.fechar();
   });
 
@@ -1593,7 +1621,7 @@ describe("no celular", { concurrency: 4 }, () => {
     // Quem já tem a do TMDB nunca diz que procura, nem enquanto a ficha não chega.
     await pagina.getByRole("searchbox").fill("Barbie");
     let soltar;
-    await c.contexto.route("**/api/tmdb/movie/346698?**", async (rota) => (await new Promise((pronto) => (soltar = pronto)), rota.continue()));
+    await c.contexto.route("**/api/tmdb/movie/346698?*language=pt-BR**", async (rota) => (await new Promise((pronto) => (soltar = pronto)), rota.continue()));
     await elo(/^Barbie/).click();
     await ficha.locator(".sinopse").waitFor();
     assert.equal(await ficha.getByText("Procurando a sinopse").count(), 0);
@@ -1749,7 +1777,7 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.equal(await pagina.getByRole("heading", { name: /^Esperando/ }).isHidden(), true);
     await c.fiscalizar("a série que esperava, com episódio novo");
     await tudoSalvo(pagina);
-    const conferidos = () => casa.mundo.pedidos.slice(jaPedidos).filter((p) => /^GET \/tmdb\/(movie|tv)\/\d+\?/.test(p)).map((p) => p.match(/\/(\d+)\?/)[1]).sort();
+    const conferidos = () => casa.mundo.pedidos.slice(jaPedidos).filter((p) => /^GET \/tmdb\/(movie|tv)\/\d+\?.*language=pt-BR/.test(p)).map((p) => p.match(/\/(\d+)\?/)[1]).sort();
     assert.deepEqual(conferidos(), ["438631", "70523", "900003", "900005"], "cada um, uma vez só");
     await voltarDepoisDe(pagina, 10);
     await pagina.waitForTimeout(1200);
