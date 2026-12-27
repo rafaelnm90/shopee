@@ -201,7 +201,8 @@ def cortar(video, escolhidos, destino):
         pronto = os.path.join(pasta, "com_a_musica.mp4")
         try:
             feito = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", destino, "-i", video, "-map", "0:v", "-map", "1:a:0", "-t",
-                                    f"{curto:.3f}", "-af", f"afade=t=out:st={max(0.0, curto - SUMICO_DA_MUSICA):.3f}:d={SUMICO_DA_MUSICA}", "-c:v", "copy",
+                                    f"{curto:.3f}", "-af",
+                                    f"afade=t=out:st={max(0.0, curto - SUMICO_DA_MUSICA):.3f}:d={SUMICO_DA_MUSICA}", "-c:v", "copy",
                                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", pronto], capture_output=True, timeout=120)
         except (OSError, subprocess.SubprocessError):
             return "o ffmpeg não pôs a música"
