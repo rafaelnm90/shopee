@@ -3,7 +3,7 @@
  * digitar o código. Daí ele segue por um de dois trechos, porque inteiro levaria quase meia hora:
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha, pôr também uma LG
  *   de mentira, ler o nome do que passa nela numa foto da tela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está
- *   escrito na tela de uma Fire TV de mentira, tirar as duas e desligar o ajudante;
+ *   escrito na tela de uma Fire TV de mentira e passar a mistura nela, tirar as duas e desligar o ajudante;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
@@ -600,10 +600,11 @@ if (ligou && TRECHO === "tvs") {
     conferir(`${nome} saiu`, !celular.escrito().includes(nome), celular.escrito());
   };
 
+  let fire;
   await parte("a Fire TV num aplicativo que não conta o que toca: o ajudante lê a tela dela", async () => {
     // A depuração da TV emulada já ocupa a porta das Fire TV no endereço de dentro desta máquina: esta atende no da rede.
     const endereco = Object.values(networkInterfaces()).flat().find((rede) => rede.family === "IPv4" && !rede.internal).address;
-    const fire = await abrirFire(endereco);
+    fire = await abrirFire(endereco);
     Object.assign(fire, { app: "br.com.claro.now.smarttvclient", som: "started", escrito: [["nome", "Dark"], ["qual", "T1 E2"], ["passou", "12:00"], ["total", "50:00"]] });
     const dark = { id: "serie-70523", tmdb: 70523, tipo: "serie", titulo: "Dark", duracao: 50, porTemporada: [[1, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "claro", nome: "Claro tv+" }] } };
     await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${dark.id}`, dados: dark, mudou: Date.now() }] });
@@ -629,6 +630,33 @@ if (ligou && TRECHO === "tvs") {
     conferir("e o cartão ainda diz o que passa", /Vendo: Dark T1 E2/.test(celular.escrito()), celular.escrito());
     await tocarNoAviso("Dark T1 E2 na TV?", /^Não sou eu$/);
     celular.shell("cmd statusbar collapse");
+  });
+
+  if (fire) await parte("a mistura na Fire TV: cada episódio no aplicativo dele, e o que ela não abre aparece na hora", async () => {
+    // Com a Google TV dormindo, a que está livre para tocar é ela.
+    tv.shell("input keyevent SLEEP");
+    Object.assign(fire, { app: "com.amazon.tv.launcher", som: "", escrito: null, abre: { "https://": ["com.amazon.cloud9/.Navegador"], "https://play.hbomax.com/video": ["com.hbo.hbonow/.Tela"] } });
+    const fila = [
+      ["serie-60625", "Rick and Morty", { s: "hbomax", nome: "HBO Max" }, "https://play.hbomax.com/video/watch/2"],
+      ["serie-2085", "Pingu", { s: "netflix", nome: "Netflix" }, "https://www.netflix.com/watch/2"],
+    ].map(([id, titulo, servico, link]) => ({ id, temporada: 1, episodio: 2, ms: 60_000, nome: `${titulo} T1 E2`, servico, link }));
+    const em = Date.now();
+    conferir("começou", (await dono("PUT", "mistura", { em, topico: "Desenho", fila })).ok);
+    celular.shell(`input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
+    await ate("ela abriu o episódio na HBO Max", () => fire.abriu[0]?.[1] === "com.hbo.hbonow/.Tela" && fire.abriu[0][0], 60);
+    // Primeiro vem a escolha do perfil: o aplicativo aberto, sem tocar nada.
+    fire.app = "com.hbo.hbonow";
+    await ate("espera ele tocar", temAviso(/^Rick and Morty T1 E2 na TV: Abrindo na HBO Max\.$/), 40);
+    fire.som = "started";
+    await ate("contando", temAviso(/^Rick and Morty T1 E2 na TV: Começou agora\./), 60);
+    await ate("o seguinte, que ela não abre, aparece na hora", temAviso(/^Pingu T1 E2 na TV: A TV não abriu sozinha\./), 200);
+    conferir("o navegador dela ficou de fora", fire.abriu.length === 1, JSON.stringify(fire.abriu));
+    await tocarNoAviso("Pingu T1 E2 na TV", /^Parar$/);
+    celular.shell("cmd statusbar collapse");
+    tv.shell("input keyevent WAKEUP");
+  });
+
+  if (fire) await parte("tirar a Fire TV", async () => {
     await tirarTv("Fire TV do quarto");
     fire.fechar();
   });

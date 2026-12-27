@@ -224,11 +224,11 @@ function lerChave(texto) {
 /**
  * A Fire TV: {forca, app, sessao, som, escrito, abre, aceita, marcada}. Roda de verdade o comando que o celular manda, com os
  * programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O `som` é o estado do que o aplicativo toca,
- * o `escrito`, o que há na tela, e o `abre`, os endereços que cada aplicativo abre, {começo do endereço: [telas]}. A `marcada` recebe
- * a vez da pergunta e diz se a pessoa marcou a caixinha de lembrar do celular.
+ * o `escrito`, o que há na tela, e o `abre`, os endereços que cada aplicativo abre, {começo do endereço: [telas]}. O que o celular
+ * mandou abrir fica no `abriu`. A `marcada` recebe a vez da pergunta e diz se a pessoa marcou a caixinha de lembrar do celular.
  */
 export async function abrirFire(endereco) {
-  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
+  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, abriu: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
   const servidor = net.createServer((ligacao) => {
     let guardado = Buffer.alloc(0);
     let entrou = false;
@@ -269,6 +269,7 @@ export async function abrirFire(endereco) {
       const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, ABRE: emLetras(tv.abre) };
       execFile("sh", ["-c", comando], { env }, (_, escrito) => {
         if (comando.includes("uiautomator")) tv.pagina &&= "acordada";
+        if (comando.startsWith("am start ")) tv.abriu.push(comando.match(/ -d '(.*)' -n '(.*)'$/).slice(1));
         // Um pedaço de cada vez, e o seguinte só depois do certo do celular. Os Android antigos acabam as linhas com dois sinais.
         const pedacos = escrito.replaceAll("\n", "\r\n").match(/[^]{1,1000}/g) || [];
         mandar(CERTO, 7, de);
