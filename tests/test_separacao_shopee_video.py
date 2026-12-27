@@ -273,6 +273,35 @@ def test_a_musica_sem_a_voz_vale_quando_e_musica_e_o_video_e_separado_uma_vez_so
     assert len(separados) == 4
 
 
+def test_o_som_diz_que_so_ha_a_voz_e_o_barulho(monkeypatch, tmp_path):
+    palavras, musica, barulho = [(0.0, 0.4, "Olha")], False, False
+    monkeypatch.setattr(sep.videos, "palavras_faladas", lambda caminho: palavras)
+    monkeypatch.setattr(sep.videos, "so_barulho", lambda caminho: barulho)
+    monkeypatch.setattr(sep, "ler_o_som", lambda caminho: _tom(8.0))
+    monkeypatch.setattr(sep, "_modelo", lambda: "o modelo")
+    monkeypatch.setattr(sep, "separar", lambda som, prever: (som, som))
+    monkeypatch.setattr(sep.videos, "volume_do_som", lambda caminho: -30.0)
+    monkeypatch.setattr(sep.videos, "soa_como_musica", lambda caminho: musica)
+
+    def novo(nome):
+        video = str(tmp_path / nome)
+        open(video, "wb").write(b"v")
+        return video
+    # Com fala, pelo que sobra do vídeo sem a voz; a separação que não sai não diz nada.
+    assert sep.sem_musica(novo("barulho.mp4"))
+    musica = True
+    assert not sep.sem_musica(novo("musica.mp4"))
+    monkeypatch.setattr(sep, "separar", lambda som, prever: 1 / 0)
+    assert not sep.sem_musica(novo("falhou.mp4"))
+    # Sem fala, pelo som inteiro; sem o reconhecimento de voz, ninguém sabe.
+    palavras = []
+    assert not sep.sem_musica(novo("sem_fala.mp4"))
+    barulho = True
+    assert sep.sem_musica(novo("sem_fala.mp4"))
+    palavras = None
+    assert not sep.sem_musica(novo("sem_fala.mp4"))
+
+
 def test_sem_o_modelo_ou_sem_o_som_nao_ha_musica_para_a_abertura(monkeypatch):
     monkeypatch.setattr(sep, "ler_o_som", lambda caminho: None)
     assert sep.so_a_musica("v.mp4") is None

@@ -1134,6 +1134,9 @@ def test_a_musica_tem_batida_ou_notas_e_o_barulho_da_cena_nao(tmp_path):
     assert baixa == pytest.approx(videos.batida_e_notas(sons["batida"]), abs=0.12)
     assert videos.batida_e_notas(str(tmp_path / "nao_ha.mp4")) == (0.0, 0.0)
     assert videos.batida_e_notas(_wav(tmp_path / "curto.wav", batida[:taxa])) == (0.0, 0.0)
+    # O que não deu para medir não é barulho: ninguém sabe o que é.
+    assert [videos.so_barulho(sons[nome]) for nome in ("batida", "acorde", "chiado", "maos", "nada")] == [False] * 2 + [True] * 3
+    assert not videos.so_barulho(str(tmp_path / "nao_ha.mp4")) and not videos.so_barulho(str(tmp_path / "curto.wav"))
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")

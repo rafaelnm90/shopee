@@ -1174,9 +1174,15 @@ def test_com_alguem_falando_a_abertura_leva_a_musica_do_video_sem_a_voz(monkeypa
     # Sem música nenhuma por baixo da voz, a cena vai só com o som dela: outra música ali seria uma troca.
     achada = None
     assert edicao_video._musica_da_cena("v.mp4", com_voz, "", None, 3.8, str(tmp_path)) is None
+    # O "não há música" da IA não vale contra o som: em 26/12/2026, ele deixava a abertura muda.
+    achada = (b"a que a IA nao ouviu", -30.0, False)
+    assert edicao_video._musica_da_cena("v.mp4", dict(com_voz, tem_musica=False), "", None, 3.8, str(tmp_path))["ganho_db"] == 12.0
+    # Com as pausas da fala em silêncio, nem separa.
+    monkeypatch.setattr(edicao_video, "_pode_ter_musica", lambda video: False)
     monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda video: pytest.fail("separou à toa"))
-    assert edicao_video._musica_da_cena("v.mp4", dict(com_voz, tem_musica=False), "", None, 3.8, str(tmp_path)) is None
-    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_DELE_SEM_A_VOZ] * 2 + [edicao_video.SO_O_DA_CENA] * 2
+    assert edicao_video._musica_da_cena("v.mp4", com_voz, "", None, 3.8, str(tmp_path)) is None
+    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [
+        edicao_video.A_DELE_SEM_A_VOZ] * 2 + [edicao_video.SO_O_DA_CENA, edicao_video.A_DELE_SEM_A_VOZ, edicao_video.SO_O_DA_CENA]
 
 
 @SEM_FFMPEG

@@ -5597,22 +5597,29 @@ def _tem_fala(textos):
     return bool(textos.get("legendas") or textos.get("falas"))
 
 
-# A IA às vezes diz que não há música no vídeo que tem, e a nossa entraria por cima da dele.
+# A IA às vezes diz que não há música no vídeo que tem, e a nossa entraria por cima da dele; e às vezes diz que há onde só há barulho
+# (o ventilador, a rua, o papel da caixa): em 26/12/2026, 3 vídeos assim abriram em silêncio e foram sem música nenhuma.
 PROCESSO_DA_MUSICA_DO_VIDEO = "edição do vídeo: a música do vídeo pelo som"
-A_IA_NAO_OUVIU = "a IA não ouviu a música que há"
+A_IA_NAO_OUVIU, SO_HA_BARULHO = "a IA não ouviu a música que há", "a IA ouviu música, e só há barulho"
 SOM_DE_MUSICA = -28.0                   # LUFS: mais baixo que isso, o que se repete é o barulho da cena (cortar, bater)
 
 
 def _conferir_a_musica(video, textos):
     """
-    Confere pelo som o "não há música" da IA (textos["tem_musica"]) e o corrige, com o registro, quando há uma batida nele
-    (videos.tem_batida): no som do vídeo em que ninguém fala e, no com fala, no que sobra dele sem a voz
-    (separacao_shopee_video.so_a_musica), quando as pausas da fala não estão em silêncio.
+    Confere pelo som o que a IA disse da música do vídeo (textos["tem_musica"]) e o corrige, com o registro. O "não há" cai quando há
+    uma batida nele (videos.tem_batida): no som do vídeo em que ninguém fala e, no com fala, no que sobra dele sem a voz
+    (separacao_shopee_video.so_a_musica), quando as pausas da fala não estão em silêncio. O "há", e a falta da resposta, caem quando
+    só há a voz e o barulho da cena (separacao_shopee_video.sem_musica): a nossa música entra, da capa ao fim.
     """
-    if textos.get("tem_musica") is not False or videos.mudo(video):
+    if videos.mudo(video):
+        return
+    import separacao_shopee_video as separacao
+    if textos.get("tem_musica") is not False:
+        if separacao.sem_musica(video):
+            registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_VIDEO, SO_HA_BARULHO, "", ok=None)
+            textos["tem_musica"] = False
         return
     if _tem_fala(textos) or videos.palavras_faladas(video):
-        import separacao_shopee_video as separacao
         achada = separacao.so_a_musica(video) if _pode_ter_musica(video) else None
         ha = bool(achada and achada[2])
     else:
@@ -5667,18 +5674,18 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
             "shopee_video", PROCESSO_DA_EMENDA, COMECO_COBERTO if batida else
             EMENDADA if parecido >= videos.SEMELHANCA_DA_EMENDA else SEM_EMENDA, f"{batida:.1f} s, {parecido:.1f}")
     else:
-        qual, base = A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, textos, duracao, pasta)
+        qual, base = A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, duracao, pasta)
     registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_COMECO, qual if base else SO_O_DA_CENA, "", ok=None)
     return base and dict(base, qual=qual)
 
 
-def _a_dele_sem_a_voz(video, textos, duracao, pasta):
+def _a_dele_sem_a_voz(video, duracao, pasta):
     """
     A música do vídeo em que alguém fala, sem a voz, para a abertura (_musica_da_cena): ela desce para o volume dela quando o vídeo
-    entra. None quando ele não tem música ou a separação não saiu.
+    entra. None quando ele não tem música ou a separação não saiu. Vale o que o som diz, também contra o "não há música" da IA.
     """
     import separacao_shopee_video as separacao
-    achada = separacao.so_a_musica(video) if textos.get("tem_musica") is not False else None
+    achada = separacao.so_a_musica(video) if _pode_ter_musica(video) else None
     if not achada:
         return None
     som, volume, _batida = achada

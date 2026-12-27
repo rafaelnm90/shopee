@@ -1046,6 +1046,12 @@ def soa_como_musica(caminho):
     return tem_batida(caminho) or batida_e_notas(caminho)[1] >= NOTAS_DE_MUSICA
 
 
+def so_barulho(caminho):
+    """O som do arquivo foi medido, e não tem batida nem notas de música? False também quando não deu para medir."""
+    medida = medida_uma_vez("batida e notas", caminho, lambda: _medir_a_batida(caminho, 60))
+    return medida is not None and medida[0] < BATIDA_DE_MUSICA and medida[1] < NOTAS_DE_MUSICA
+
+
 def _medir_a_batida(caminho, timeout):
     import numpy
     try:

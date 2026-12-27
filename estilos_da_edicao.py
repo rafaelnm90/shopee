@@ -1530,7 +1530,8 @@ def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
     """
     O som do vídeo em números: a voz (no volume das músicas), a nossa música só quando o vídeo não tem uma, baixa sob
     cada fala, e os efeitos. com_musica: o painel deixa a música entrar; musica: o arquivo dela. O silêncio entre as
-    palavras vale mais que o que a IA ouviu (sem_nada_por_baixo), menos com a música que o robô já pôs (musica_certa).
+    palavras vale mais que o que a IA ouviu (sem_nada_por_baixo), menos com a música que o robô já pôs (musica_certa); e o
+    que toca por baixo e não é música, só barulho (separacao_shopee_video.sem_musica), não a segura.
     """
     com_som = not videos.mudo(video)
     com_voz = bool(palavras) and marcas.get("fala") != "conversa"
@@ -1538,6 +1539,9 @@ def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
     if com_voz and not marcas.get("musica_certa"):
         fundo = fundo_das_pausas(video, palavras) if not ja_tem else None
         ja_tem = (fundo is not None and fundo < FUNDO_JA_CHEIO) or (ja_tem and not sem_nada_por_baixo(video, palavras))
+    if ja_tem and not marcas.get("musica_certa"):
+        import separacao_shopee_video as separacao
+        ja_tem = not separacao.sem_musica(video)
     entra = bool(com_musica and musica and not ja_tem)
     som = {"efeitos": [dict(e, ganho=_ganho(e["som"], com_voz)) for e in efeitos], "ja_tem_musica": bool(ja_tem)}
     if com_som and marcas.get("fala") != "conversa":
