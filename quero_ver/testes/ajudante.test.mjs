@@ -170,6 +170,27 @@ test("a TV que para de responder foi desligada: o celular confere logo, e o avis
   assert.deepEqual((await doApp())[1].visto, 12 * UM_MINUTO);
 });
 
+/* Decisão do Rafael: README.md, o Fire TV sem uso com a TV na antena. */
+test("o Fire TV em descanso não é a TV desligada: o ajudante, o aviso e o app dizem que ele está conectado e que ninguém o usa", async () => {
+  const [PARADO, NA_FIRE] = [{ ...QUARTO, ...DESLIGADA, app: "com.amazon.tv.launcher" }, { ...QUARTO, ...NA_HBO }];
+  const resumo = ({ cartoes }) => cartoes.map(({ ativa, estado, texto }) => [ativa, estado, texto]);
+  const conectado = "Fire TV conectado, sem uso agora.";
+  assert.deepEqual(resumo(await olhar(0, [PARADO, { ...SALA, ...DESLIGADA }])), [[true, conectado, ""], [false, "TV desligada.", ""]]);
+
+  await foiVer(DUNA, { em: 10 });
+  const fixo = async (minuto) => (await olhar(minuto, [PARADO])).fixo.texto;
+  assert.equal(await fixo(10), "TV do quarto está sem uso. Aperte a casinha no controle do Fire TV, e eu começo a contar.");
+  await olhar(11, [NA_FIRE]);
+  assert.equal(await fixo(11.5), "Fire TV sem uso agora. Quando você voltar a ele, conto de novo.");
+  await acompanhar(12, 32, [NA_FIRE]);
+  const parou = "Fire TV sem uso agora. Você parou em 21 min, e eu continuo daí quando você voltar a ele.";
+  assert.equal(await fixo(32.1), parou);
+  assert.equal((await dono("GET", "ajudante")).naTv.texto, parou);
+  assert.deepEqual(resumo(await olhar(33, [PARADO])), [[true, conectado, "Você parou Duna em 21 min."]]);
+  // O que está ligado na própria TV se apaga com ela, e só deixa de responder.
+  assert.deepEqual(resumo(await acompanhar(34, 36, [{ ...QUARTO, erro: "sem resposta" }])), [[false, "Fire TV sem uso agora.", "Você parou Duna em 21 min."]]);
+});
+
 test("o celular que sai do Wi-Fi não diz que a TV foi desligada", async () => {
   await foiVer(DUNA);
   await acompanhar(0, 10, NA_HBO, { sessao: 0 });
@@ -711,7 +732,7 @@ test("diz o que está sendo visto na TV: o que ela conta ou, sem isso, o que o a
   const { cartoes, naTv } = await olhar(34, [...NA_LG, { ...QUARTO, ...NA_HBO }, { ...SALA, ligada: false }]);
   assert.deepEqual(cartoes.map(({ botoes, ...cartao }) => cartao), [
     { ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "Duna", foi: 20, texto: "31 min de 2h35. Marco sozinho quando acabar." },
-    { ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "", foi: null, texto: "" },
+    { ativa: true, estado: "Fire TV ativo agora, na HBO Max.", vendo: "", foi: null, texto: "" },
     { ativa: false, estado: "TV desligada.", vendo: "", foi: null, texto: "" },
   ]);
   assert.equal(naTv, "🟢 TV ativa agora, na HBO Max.\nVendo: Duna\n31 min de 2h35. Marco sozinho quando acabar.");
@@ -821,7 +842,7 @@ test("longe de casa, conta a TV que está perto do celular, e diz como está cad
   await foiVer(DUNA);
   const longe = { ...SALA, erro: "outro-wifi" };
   const inicio = await olhar(0, [longe, { ...QUARTO, ...NO_INICIO }], { sessao: 0 });
-  assert.deepEqual([inicio.tvs, inicio.fixo.texto], [["⚪ Está em outro Wi-Fi.", "🟢 TV ativa agora, fora dos streamings.\nPara ver Duna, entre na HBO Max com o controle: eu conto e marco sozinho."], `TV do quarto ${COM_O_CONTROLE}`]);
+  assert.deepEqual([inicio.tvs, inicio.fixo.texto], [["⚪ Está em outro Wi-Fi.", "🟢 Fire TV ativo agora, fora dos streamings.\nPara ver Duna, entre na HBO Max com o controle: eu conto e marco sozinho."], `TV do quarto ${COM_O_CONTROLE}`]);
   assert.equal((await dono("GET", "ajudante")).ligados[0].tv, "TV da sala, TV do quarto");
   assert.deepEqual((await acompanhar(1, 160, [longe, { ...QUARTO, ...NA_HBO }])).avisos, [[156, "Duna foi para Já vi"]]);
 });

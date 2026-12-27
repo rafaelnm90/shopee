@@ -317,6 +317,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   lista [...]: fica no começo já escrito 'sem tópico', aí eu clico, abre ali a lista dos tópicos que tem, e vou clicando nos quais eu
   quero". Por isso a ficha tem um botão só, que diz em quais tópicos o título está, ou Sem tópico. A lista abre embaixo dele e fica
   aberta enquanto ele marca.
+- 27/12/2026, com o cartão do Fire TV dizendo "TV desligada" enquanto ele via a antena: "a tv não está desligada, só não está sendo usado
+  o fire tv dele [...], o fire tv está ligado na tv e funcionando". O Fire TV é um aparelho encaixado na TV, e em descanso não sabe se ela
+  está desligada ou em outra entrada. Por isso, dele só se diz que está conectado, com o sinal verde, e que ninguém o usa. Quando é ele que
+  falta para começar, o recado manda apertar a casinha do controle dele, e não ligar a TV.
 
 ## Onde fica cada coisa
 

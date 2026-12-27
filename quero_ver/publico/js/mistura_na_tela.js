@@ -38,8 +38,8 @@ const recadoDoQueFalta = () => recadoVivo(({ ajudante, velho, daqui, nome }) => 
   if (ajudante) return [h("p", null, "Quem abre os episódios na TV é o ajudante, um aplicativo pequeno para o celular, e ele ainda não está ligado."), h("div", { class: "botoes" }, aosAjustes("Ligar o ajudante"))];
   const oAjudante = `o ajudante${daqui ? "" : ` no ${nome}`}`;
   return [
-    h("p", null, velho ? `Quem abre os episódios na sua Fire TV é a versão nova do ajudante. Abra ${oAjudante}: ele se atualiza sozinho.`
-      : `Só a Google TV e a Fire TV deixam o celular abrir um episódio nelas, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra ${oAjudante} e toque em Pôr outra TV.`),
+    h("p", null, velho ? `Quem abre os episódios no seu Fire TV é a versão nova do ajudante. Abra ${oAjudante}: ele se atualiza sozinho.`
+      : `Só a Google TV e o Fire TV deixam o celular abrir um episódio neles, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra ${oAjudante} e toque em Pôr outra TV.`),
     daqui && h("div", { class: "botoes" }, h("button", { type: "button", class: "botao", onclick: abrirAjudante }, "Abrir o ajudante")),
   ];
 });

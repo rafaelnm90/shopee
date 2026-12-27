@@ -507,7 +507,7 @@ test("na TV que não abre sozinha, diz que ali ele não funciona e o que fazer, 
   await comecar();
   const daLg = { tv: "TV LG", tipo: "lg", ...NA_HBO, nome: "HBO Max" };
   const { abrirNaTv, fixo, cartoes } = await olhar(0, [{ ...SALA, erro: "outro-wifi" }, daLg], { sessao: 0 });
-  const dizeres = "Só a Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei TV LG. Nela, sorteie um e toque em Vamos assistir.";
+  const dizeres = "Só o Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei TV LG. Nela, sorteie um e toque em Vamos assistir.";
   assert.deepEqual([abrirNaTv, fixo.titulo, fixo.texto, cartoes[1].texto], [null, "Sorteio automático", dizeres, dizeres]);
   assert.deepEqual((await olhar(5, [{ ...SALA, ...NO_INICIO }, daLg], { sessao: 0 })).abrirNaTv, paraAbrir(0, RICK, 1));
 });
@@ -515,6 +515,19 @@ test("na TV que não abre sozinha, diz que ali ele não funciona e o que fazer, 
 /** A Fire TV: o aplicativo da frente e, se ele não conta o que passa, o som dele. */
 const naFire = (app, som) => [{ tv: "TV do quarto", tipo: "fire", ligada: true, app, ...(som !== undefined && { aFundo: { som: `4321\n${som && `piid:7 type:android.media.AudioTrack u/pid:10057/4321 state:${som} attr:-`}` } }) }];
 const [INICIO_DA_FIRE, MUDA, COM_SOM] = [naFire("com.amazon.tv.launcher"), naFire("com.hbo.hbonow", ""), naFire("com.hbo.hbonow", "started")];
+
+test("com o Fire TV em descanso, ninguém diz que a TV está desligada: o recado manda acordar o Fire TV, ou é ele que o acorda no toque", async () => {
+  const PARADO = naFire("com.amazon.tv.launcher").map((tv) => ({ ...tv, ligada: false }));
+  const naTv = async (minuto, tv, versao) => (await olhar(minuto, tv, { sessao: 0, versao })).fixo.texto;
+  await comecar();
+  assert.equal(await naTv(0, PARADO, 10), "TV do quarto está sem uso. Aperte a casinha no controle do Fire TV, e eu começo por Rick and Morty T1 E1 na HBO Max.");
+  await naTv(1, INICIO_DA_FIRE, 10);
+  for (let minuto = 2; minuto <= 7; minuto++) await naTv(minuto, COM_SOM, 10);
+  await naTv(8, PARADO, 10);
+  const parou = "Fire TV sem uso agora. Você parou em 6 min. Para voltar,";
+  assert.equal(await naTv(8.2, PARADO, 10), `${parou} aperte a casinha no controle do Fire TV e toque em Continuar.`);
+  assert.equal(await naTv(8.4, PARADO, 11), `${parou} toque em Continuar, que eu acordo o Fire TV.`);
+});
 
 test("na Fire TV, só o ajudante que sabe abrir começa, e a escolha do perfil não conta como episódio", async () => {
   await comecar();

@@ -146,6 +146,17 @@ const SO_A_PESSOA = {
  * Por que esta TV não respondeu, sem fazer disso um problema: as da pessoa podem ser de casas diferentes (README.md, Decisões do Rafael).
  */
 export const porqueSemTv = (erro) => SO_A_PESSOA[erro] || (erro === "outro-wifi" ? "Está em outro Wi-Fi." : "Desligada ou longe daqui.");
+/** O que se diz da TV desligada: o `estado`, o que a pessoa faz para ligá-la, o que ele faz por ela e quando ela `volta`. */
+const DESLIGADA = { estado: "TV desligada.", ligue: "ligue a TV", ligo: "ligo a TV", volta: "ela ligar" };
+/**
+ * A Fire TV quase sempre é um aparelho encaixado na TV. Em descanso, ela não sabe se a TV está desligada ou em outra entrada, com a pessoa
+ * vendo a antena: dela só se diz que ninguém a usa (README.md, Decisões do Rafael).
+ */
+const FIRE_SEM_USO = { estado: "Fire TV sem uso agora.", ligue: "aperte a casinha no controle do Fire TV", ligo: "acordo o Fire TV", volta: "você voltar a ele" };
+export const daDesligada = (tipo) => (tipo === "fire" ? FIRE_SEM_USO : DESLIGADA);
+/** A TV que ele achou está desligada, e só a pessoa pode ligá-la. O `depois` é o que ele faz então. */
+export const pedirParaLigar = ({ nome, tipo }, depois) =>
+  `${nome} está ${tipo === "fire" ? "sem uso. Aperte a casinha no controle do Fire TV" : "desligada. Ligue"}, e eu ${depois}.`;
 /** Se a TV só não foi achada. */
 export const naoAchada = ({ erro }) => Boolean(erro) && !SO_A_PESSOA[erro];
 /**

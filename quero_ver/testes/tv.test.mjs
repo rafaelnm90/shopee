@@ -902,7 +902,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await pagina.getByText("Xiaomi 14T (este celular)").waitFor();
     await botao("Voltar").click();
     await botao(AUTOMATICO).click();
-    await tela.getByText("Só a Google TV e a Fire TV deixam o celular abrir um episódio nelas, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra o ajudante e toque em Pôr outra TV.").waitFor();
+    await tela.getByText("Só a Google TV e o Fire TV deixam o celular abrir um episódio neles, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra o ajudante e toque em Pôr outra TV.").waitFor();
     await tela.getByText("Não achei T1 E1 nos seus streamings.").waitFor();
     assert.equal(await comecar.isEnabled(), false);
     await c.fiscalizar("o sorteio automático com o ajudante de outra TV");
@@ -913,7 +913,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const daFire = [{ tv: "da sala", tipo: "fire" }];
     await ajudante.escolher(daFire, 9);
     await voltarDepoisDe(pagina, 0);
-    await tela.getByText("Quem abre os episódios na sua Fire TV é a versão nova do ajudante. Abra o ajudante: ele se atualiza sozinho.").waitFor();
+    await tela.getByText("Quem abre os episódios no seu Fire TV é a versão nova do ajudante. Abra o ajudante: ele se atualiza sozinho.").waitFor();
     assert.equal(await comecar.isEnabled(), false);
     await c.fiscalizar("o sorteio automático com o ajudante velho");
     await ajudante.escolher(daFire, 10);

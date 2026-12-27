@@ -17,7 +17,7 @@ import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
 import { comecar, descalar, lerQuemVia, parouEm } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
-import { inteiro, semNenhumaTv, texto } from "./tv.js";
+import { daDesligada, inteiro, pedirParaLigar, semNenhumaTv, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, naoSeguir } from "./vendo.js";
 
 const MAIS_NA_FILA = 60;
@@ -183,11 +183,14 @@ export function comoEstaAMistura(vendo) {
   if (pergunta === "sinal") return `Faz mais de 4 horas que você não mexe em nada. Toque em Continuar, e abro ${nomeDele(vendo)} na TV.`;
   if (pergunta === "saiu") return `A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro ${nomeDele(vendo)} ${onde(item)}.`;
   if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Procurando a sua TV…";
-  if (desligou(vendo)) return `TV desligada. Você parou em ${minutos(visto)}. Para voltar, ${achada?.acorda ? "toque em Continuar, que eu ligo a TV" : "ligue a TV e toque em Continuar"}.`;
+  if (desligou(vendo)) {
+    const { estado, ligue, ligo } = daDesligada(vendo.tipoDaTv);
+    return `${estado} Você parou em ${minutos(visto)}. Para voltar, ${achada?.acorda ? `toque em Continuar, que eu ${ligo}` : `${ligue} e toque em Continuar`}.`;
+  }
   const eEle = certoEm ? "sigo daqui" : `${jaPassa(vendo) ? "abro" : "começo por"} ${nomeDele(vendo)} ${onde(item)}`;
   if (semTv && (semTv === "sem-wifi" || !certo)) return semNenhumaTv(semTv, eEle, longe);
-  if (abrir && achada && !achada.abre) return `Só a Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei ${achada.nome}. Nela, sorteie um e toque em Vamos assistir.`;
-  if (abrir) return `${achada?.nome || "A TV"} está desligada. Ligue, e eu ${eEle}.`;
+  if (abrir && achada && !achada.abre) return `Só o Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei ${achada.nome}. Nela, sorteie um e toque em Vamos assistir.`;
+  if (abrir) return pedirParaLigar(achada || { nome: "A TV" }, eEle);
   if (!certoEm && estaAbrindo(vendo)) return entregue.dormia && !achada?.ligada ? `${achada?.nome || "A TV"} está ligando, para abrir ${onde(item)}.` : `Abrindo ${onde(item)}.`;
   if (!certoEm) return `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
   if (certo) return `${visto < UM_MINUTO ? "Começou agora" : `${minutos(visto)} de ${minutos(ms)}`}.${depois}`;

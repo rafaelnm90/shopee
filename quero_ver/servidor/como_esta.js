@@ -11,16 +11,17 @@ import { comNome } from "./marcas.js";
 import { comoEstaAMistura } from "./mistura.js";
 import { perguntaDeAgora } from "./perguntas.js";
 import { ondeEle, soOLugar } from "./quem_via.js";
-import { foraDosStreamings, naoAchada, nomeDoServico, porqueSemTv, semNenhumaTv, servicoDa, soOAplicativo } from "./tv.js";
+import { daDesligada, foraDosStreamings, naoAchada, nomeDoServico, pedirParaLigar, porqueSemTv, semNenhumaTv, servicoDa, soOAplicativo } from "./tv.js";
 import { minutos } from "./vendo.js";
 
 const quanto = (passou, total) => (passou < UM_MINUTO ? "Começou agora" : `${minutos(passou)} de ${minutos(total)}`);
 
 /** A TV em que ela via foi desligada: onde ela parou. */
-function comoFicou({ duvida, marcada, visto }) {
-  if (duvida) return "TV desligada. Era você que estava vendo?";
-  if (marcada) return "TV desligada. Este já marquei como visto.";
-  return `TV desligada. ${visto < UM_MINUTO ? "Quando ela ligar, conto de novo." : `Você parou em ${minutos(visto)}, e eu continuo daí quando ela ligar.`}`;
+function comoFicou({ duvida, marcada, visto, tipoDaTv }) {
+  const { estado, volta } = daDesligada(tipoDaTv);
+  if (duvida) return `${estado} Era você que estava vendo?`;
+  if (marcada) return `${estado} Este já marquei como visto.`;
+  return `${estado} ${visto < UM_MINUTO ? `Quando ${volta}, conto de novo.` : `Você parou em ${minutos(visto)}, e eu continuo daí quando ${volta}.`}`;
 }
 
 const MARCO_SOZINHO = "eu conto e marco sozinho.";
@@ -50,7 +51,7 @@ function paraComecar(vendo) {
   if (semTv || !achada) return semNenhumaTv(semTv, depois, longe);
   const { nome, ligada, abre } = achada;
   const abrindo = estaAbrindo(vendo);
-  if (!ligada) return abrindo && entregue.dormia ? `${nome} está ligando, para abrir ${oQue} ${onde}.` : `${nome} está desligada. Ligue, e eu ${depois}.`;
+  if (!ligada) return abrindo && entregue.dormia ? `${nome} está ligando, para abrir ${oQue} ${onde}.` : pedirParaLigar(achada, depois);
   if (faltaNaTela(vendo)) return `${nome} está ${tela.oQue === "pagina" ? `na ${pagina} ` : ""}${onde}. ${faltaNaTela(vendo)}`;
   if (abrindo && !entregue.so) return `${nome} está abrindo ${entregue.pagina ? `a ${pagina} ${onde}. ${darOPlay(t, primeira)}` : `${oQue} ${onde}.`}`;
   if (abrir && abre) return `Procurando ${oQue} ${onde}…`;
@@ -161,12 +162,12 @@ function botoesDa(olhada, acompanhado) {
   ].filter(Boolean);
 }
 
-const DESLIGADA = "TV desligada.";
-
 /** Se a TV está ativa e em que streaming ou, sem isso, o porquê, numa frase. */
 export function estadoDa(olhada) {
   if (olhada.erro) return porqueSemTv(olhada.erro);
-  return olhada.ligada === false ? DESLIGADA : `TV ativa agora, ${ondeEsta(olhada)}.`;
+  const naFire = olhada.tipo === "fire";
+  if (olhada.ligada === false) return naFire ? "Fire TV conectado, sem uso agora." : daDesligada(olhada.tipo).estado;
+  return `${naFire ? "Fire TV ativo" : "TV ativa"} agora, ${ondeEsta(olhada)}.`;
 }
 
 /** Onde ela parou na TV que foi desligada. Do que ninguém disse que era ela, ou do que mal tinha começado, nada. */
@@ -176,15 +177,19 @@ function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
 }
 
 /**
- * O cartão desta TV na tela do ajudante: {ativa, estado, vendo, foi, texto, botoes}. O `vendo` é o nome do que passa nela, vazio quando
- * não se sabe, o `foi`, quanto dele já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O da que não foi achada, e
- * não é a que a pessoa acabou de desligar, traz o `longe`. O `acompanhado` é o que ele acompanha nesta TV, se for nela.
+ * O cartão desta TV na tela do ajudante: {ativa, estado, vendo, foi, texto, botoes}. A `ativa` põe o sinal verde, que a Fire TV conectada
+ * tem também em descanso. O `vendo` é o nome do que passa nela, vazio quando não se sabe, o `foi`, quanto dele já passou, de 0 a 100, ou
+ * null, e o `texto`, o resto que há para dizer. O da que não foi achada, e não é a que a pessoa acabou de desligar, traz o `longe`. O
+ * `acompanhado` é o que ele acompanha nesta TV, se for nela.
  */
 function cartaoDa(olhada, acompanhado) {
   const desligada = Boolean(acompanhado) && desligou(acompanhado);
-  const estado = desligada ? DESLIGADA : estadoDa(olhada);
+  const estado = desligada && olhada.erro ? daDesligada(olhada.tipo).estado : estadoDa(olhada);
   const longe = !desligada && (naoAchada(olhada) || olhada.erro === "sem-wifi");
-  if (olhada.erro || olhada.ligada === false) return { ativa: false, estado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [], ...(longe && { longe }) };
+  if (olhada.erro || olhada.ligada === false) {
+    const ativa = olhada.tipo === "fire" && !olhada.erro;
+    return { ativa, estado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [], ...(longe && { longe }) };
+  }
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
   return { ativa: true, estado, ...passa, botoes: botoesDa(olhada, acompanhado) };

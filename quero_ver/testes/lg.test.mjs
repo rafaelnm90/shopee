@@ -218,7 +218,7 @@ test("a LG só abre o que ela escolheu: com outra TV que recebe o endereço, é 
   await foto(10.05, PERFIS);
   const veio = await olhar(10.1, NA_HBO);
   assert.deepEqual([veio.abrirNaTv, veio.fotografar], [null, undefined]);
-  for (const texto of [veio.fixo.texto, veio.cartoes[0].texto]) assert.match(texto, /^Só a Fire TV e a Google TV deixam/);
+  for (const texto of [veio.fixo.texto, veio.cartoes[0].texto]) assert.match(texto, /^Só o Fire TV e a Google TV deixam/);
 });
 
 test("o ajudante diz ao app se há onde abrir o que ela escolheu, e se a TV passa os episódios sozinha", async () => {

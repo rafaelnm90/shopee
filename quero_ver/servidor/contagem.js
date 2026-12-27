@@ -268,13 +268,15 @@ export function passar(vendo, olhada) {
 }
 
 /**
- * Conta as olhadas seguidas, `caladas`, em que a TV do que a pessoa via não respondeu, pelo que as TVs disseram na mesma hora. Vem antes
- * do `passar`. A olhada que vem de novo, de uma resposta que não chegou ao celular, já foi contada.
+ * Conta as olhadas seguidas, `caladas`, em que a TV do que a pessoa via não respondeu, pelo que as TVs disseram na mesma hora, e guarda a
+ * marca dela, `tipoDaTv`, para as frases. Vem antes do `passar`. A olhada que vem de novo, de uma resposta que não chegou ao celular, já
+ * foi contada.
  */
 export function ouvirSeDesligou(vendo, rodada) {
   const dela = vendo.certoEm && rodada.find(({ tv }) => tv === vendo.tv);
   if (!dela || dela.em <= (vendo.olhou ?? 0) || DO_CELULAR.includes(dela.erro)) return;
   vendo.caladas = dela.ligada === false ? CALADAS : dela.erro ? (vendo.caladas || 0) + 1 : 0;
+  vendo.tipoDaTv = dela.tipo;
 }
 
 /** Se a TV em que ela via foi desligada. */

@@ -419,12 +419,13 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
 }
 
 /**
- * Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, ligada, acorda, abre, s}, se ele a liga, se ela abre o que
- * espera por uma e o streaming em que está. Null é que nenhuma respondeu.
+ * Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, tipo, ligada, acorda, abre, s}, se ele a liga, se ela abre o
+ * que espera por uma e o streaming em que está. Null é que nenhuma respondeu.
  */
 function aAchada({ mistura, abrir }, olhada) {
   if (olhada.erro) return null;
-  return { nome: olhada.apelido, ligada: olhada.ligada !== false, acorda: olhada.acorda, abre: mistura || !abrir ? olhada.abre : abreNela(olhada, abrir.s), s: servicoDa(olhada) };
+  const { apelido: nome, tipo, ligada, acorda } = olhada;
+  return { nome, tipo, ligada: ligada !== false, acorda, abre: mistura || !abrir ? olhada.abre : abreNela(olhada, abrir.s), s: servicoDa(olhada) };
 }
 
 /**
