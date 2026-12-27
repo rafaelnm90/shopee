@@ -169,7 +169,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   Se tiver filmes e séries colocar a ordem correta?" e, com o Duna, "sempre [que] tiver filme, série, desenho misturado de uma
   franquia, [você] deve considerar todas as modalidades para colocar nas ordens". A ordem é a da estreia, a que os guias
   recomendam, com a série até o episódio que já tinha saído. As franquias que o nome não junta estão numa tabela, montada com
-  esses guias; as outras o app acha sozinho, pelo nome, pela coleção do TMDB e pelos atores que repetem o papel. O que é só um
+  esses guias; as outras o app acha sozinho, pelo nome, pela coleção do TMDB e pelos atores que repetem o papel. O que uma da tabela
+  ganhar depois de escrita também entra sozinho: continua o nome de um deles e é da mesma produtora ou do mesmo canal. O que é só um
   complemento aparece na ficha como opcional e não segura ninguém. Quem não quer seguir a ordem tem o Pular este e o Ver o que
   saiu mesmo assim, com a volta na ficha.
 - 26/12/2026, com o vídeo da ficha da série nova do Harry Potter: "[Por que] nessa série do Harry Potter não ficou na sequência dos
@@ -275,7 +276,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
     diretos.
-  - `saga.js`: a ordem de assistir de uma história contada em filmes, séries e desenhos. Primeiro pela tabela do `franquias.js`;
+  - `saga.js`: a ordem de assistir de uma história contada em filmes, séries e desenhos. Primeiro pela tabela do `franquias.js`, que
+    conhece o que estreia até o dia do `TABELA_ATE`: o que uma franquia ganhar depois entra pelo nome e pela produtora, menos nas que
+    têm outras versões, em que os dois não dizem de qual delas é o novo. Escrito na tabela, ele vai para o lugar certo, com a marca certa;
     para os animes, pelo nome original, que começa sempre igual (`anime.js`); para o resto, pelo nome, pela coleção e pelo elenco:
     os mesmos atores nos mesmos papéis continuam a história, e os mesmos personagens com outros atores a contam de novo. O
     `item_tmdb.js` lê o que o TMDB responde, para os três, e o `ordem_na_tela.js` faz as duas prateleiras da ficha, Na ordem e Outras
@@ -365,8 +368,8 @@ chegar nem à IA. Quem escreve é o Gemma, na [Workers AI](https://developers.cl
 gasta de 3 a 6 neurons por sinopse. A conta grátis tem 10 mil por dia, e passar deles só dá erro. Medido em 26/12/2026: entre os
 títulos que estão nos streamings do Brasil, faltava a sinopse daqui em 39 de 180 séries antigas dos Estados Unidos, em 17 de 480
 séries e em 3 de 480 filmes populares. De cada 4, 3 têm a de Portugal ou um artigo. Medido em 27/12/2026 numa lista de verdade, com
-desenhos antigos e DVDs: dos 81 títulos sem sinopse, 23 têm um artigo que conta a história (11 pelo número), 26 são coletâneas de
-episódios e 32 ficam sem.
+desenhos antigos e DVDs: dos 81 títulos sem sinopse, 23 têm um artigo em alguma das sete línguas (11 pelo número), 26 são coletâneas
+de episódios e 32 ficam sem.
 
 O Gemma foi escolhido com textos de obras inventadas para o teste. Em 16 trechos em inglês, cheios de parentes e de nomes que não
 dizem se é homem ou mulher, um terceiro modelo não achou erro nas 16 sinopses dele, e achou em 7 das do Qwen 3.8, que recusou 5 com

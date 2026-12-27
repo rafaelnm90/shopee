@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "ceec689ab2";
+const VERSAO = "a7077c1378";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -12,7 +12,7 @@ const ARQUIVOS = {
   "/": "sha256-n8o96bnP6adLXlIsWYKKuI57kmpIrW6S1q2/Vb9UOlc=",
   "/app.js": "sha256-UYEQoBx38KcSzCYNiarmaHHLjXPI3zGXrn4s0gEelm8=",
   "/js/ajudante.js": "sha256-IQlr2z2282YCDqaIL6F1hZ1Bdzz2Gd4gg3AGfr8Euv4=",
-  "/js/anime.js": "sha256-zBVfF31ibS9DNhtZOFkl/MN7viDlURruy0zSLSdeEvM=",
+  "/js/anime.js": "sha256-oJnj+hLh2bay0QAx0iy6vdG5B8//yxbtSHrbOtENXno=",
   "/js/avisos.js": "sha256-mjUJrgrQjDInS8LcbLo4IHTpk+2kpgcLpIMLZqBlAKQ=",
   "/js/base.js": "sha256-OHhDl0yG5eLc67OuQwTUoGPMyGg5hsLRh5vfsY0SSDA=",
   "/js/busca.js": "sha256-mgx/aOH8o7+yNYQZBSGTgtrtc6MvW/pL5fD6riN/roY=",
@@ -24,7 +24,7 @@ const ARQUIVOS = {
   "/js/ficha.js": "sha256-kdNRHWm5HEv4OTsqgmAVOEf2Wrmgn7y/NFqFWh6aS7I=",
   "/js/ficha_episodios.js": "sha256-nJNXCbIyo23Y7VULv3mhfqb8YPYLaCnUW+JJxEwuMPQ=",
   "/js/filtros.js": "sha256-3vIHCyWuoPW+0Jp43fWSortljvqTRu00JvGJzOB5vOA=",
-  "/js/franquias.js": "sha256-vu5HxtdE4KTyHuem6mtPyE3PIQB1XB9umforu9zqVhQ=",
+  "/js/franquias.js": "sha256-uOjKKYBIVV6H8/CyxjFqHpycK7f3IywgPk7d7dRt4wI=",
   "/js/generos.js": "sha256-ySmiXTmfHZVQR4M1Wda96bFpxMAq0OwKIDPEQcwWdQk=",
   "/js/guarda.js": "sha256-Yx+p38pIW2PwiVLaxLacMARZKdmqxqi5syRhZ8++vPs=",
   "/js/item_tmdb.js": "sha256-PVbElVCOb6CX01Pcisb7+j6sjnmGyk9i9pswhjGq4P0=",
@@ -40,7 +40,7 @@ const ARQUIVOS = {
   "/js/pergunta.js": "sha256-hRrZtkaBnb+A9bmwiDHlPPFKc7YmYOWQHfeNXD6pkv0=",
   "/js/por_cima.js": "sha256-vwLjucnRlwJjHGanJ5YsHOU1NmKifN2/x+SE6igfzZQ=",
   "/js/porta.js": "sha256-Ij8EeIf4VLi419/6wBtcODpgt+vQHratnah3ZX4dmH4=",
-  "/js/saga.js": "sha256-MRChNOGAOUf9fEgd3H5KOh7/jJI92ENzGNMQafjZunM=",
+  "/js/saga.js": "sha256-fvcTP+JcQrAbvlDzzk6vU0NuMc1KyP0ZKq6M9v7f2ms=",
   "/js/servicos.js": "sha256-lvLNlsK9KRbQYFjyM5YDGSYbjTUKLltxU1SsMMv1CMk=",
   "/js/servidor.js": "sha256-TC2a/0wIyusmZ3B3bnkPt8RdW/MpC80h17pIFGfXk7Q=",
   "/js/streamings.js": "sha256-NldVXXOUn1078zu3f7QemglipbfB0gKK5ETNFK4Wmc4=",

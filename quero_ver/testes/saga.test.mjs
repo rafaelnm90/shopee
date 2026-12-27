@@ -19,9 +19,10 @@ const ANIME = { original_language: "ja", genre_ids: [16] };
 /**
  * Um TMDB com estes títulos, {"f1": ["Nome", "2001-02-03", campos]}, e estas coleções, {número: ["f1", "f2"]}. A `ordem(qual)` diz o que
  * vem antes e depois de um deles, pelo nome: com ~ o opcional, com = a outra versão da história, e com "até" a série que não precisa ter
- * sido vista inteira. No fim vão, quando valem, o "de novo" e o "inteiras" da saga.
+ * sido vista inteira. No fim vão, quando valem, o "de novo" e o "inteiras" da saga. A tabela das franquias conhece o que estreou até o
+ * dia `tabelaAte`.
  */
-function tmdbCom(titulos, colecoes = {}) {
+function tmdbCom(titulos, colecoes = {}, tabelaAte = undefined) {
   const perguntas = [];
   const itens = new Map(Object.entries(titulos).map(([qual, [nome, dia, campos]]) => {
     const filme = qual[0] === "f";
@@ -40,14 +41,17 @@ function tmdbCom(titulos, colecoes = {}) {
     if (lado === "collection") return { parts: (colecoes[numero] || []).map((qual) => itens.get(qual)) };
     if (lado === "search") {
       const letra = numero === "tv" ? "s" : "f";
-      const achados = [...itens].filter(([qual, item]) => qual[0] === letra && [item.title, item.name, item.original_title, item.original_name].some((nome) => nome?.includes(params.query)));
+      const ano = String(params.first_air_date_year || params.primary_release_year || "");
+      if (ano) perguntas.push(`${caminho} de ${ano}`);
+      const achados = [...itens].filter(([qual, item]) => qual[0] === letra && (item.release_date || item.first_air_date || "").startsWith(ano)
+        && [item.title, item.name, item.original_title, item.original_name].some((nome) => nome?.includes(params.query)));
       return { total_pages: 1, results: achados.map(([, { seasons, credits, aggregate_credits, belongs_to_collection, ...item }]) => item) };
     }
     const item = itens.get(`${lado === "tv" ? "s" : "f"}${numero}`);
     if (!item) throw new ErroDaFonte("sumiu");
     return temporada ? { episodes: (item.episodios?.[temporada] || []).map((air_date) => ({ air_date })) } : item;
   };
-  const sagaDe = criarSagas({ pedir, lingua: "pt-BR", resumir: ({ item, tipo }) => ({ nome: item.title || item.name, tipo }) });
+  const sagaDe = criarSagas({ pedir, lingua: "pt-BR", resumir: ({ item, tipo }) => ({ nome: item.title || item.name, tipo }), tabelaAte });
   const emPalavras = ({ nome, opcional, outraVersao, ate }) => `${opcional ? "~" : ""}${outraVersao ? "=" : ""}${nome}${ate ? ` até T${ate.temporada} E${ate.episodio}` : ""}`;
   const ordem = async (qual, sinal) => {
     const { antes, depois, deNovo, inteiras } = await sagaDe(itens.get(qual), TIPO[qual[0]][0], sinal);
@@ -201,11 +205,11 @@ const FAMILIA = elenco("Ana: Lia Prado, Bia: Rita, Caio: Inspetor Souza, Davi: T
 
 test("sem tabela, a mesma história é a que continua o nome e tem três atores nos mesmos papéis", async () => {
   const farol = tmdbCom({
-    s1: ["Farol", "2010-03-01", { aggregate_credits: FAMILIA, status: "Ended", last_air_date: "2012-05-01" }],
+    s1: ["Farol", "2010-03-01", { aggregate_credits: FAMILIA, status: "Ended", last_air_date: "2012-05-01", production_companies: [{ id: 1 }] }],
     f2: ["Farol: O Filme", "2014-06-01", { credits: elenco("Bia: Rita (voice), Caio: Souza, Davi: Tom / Narrador, Eva: Mar") }],
     s3: ["Farol 2", "2016-02-01", { aggregate_credits: elenco("Ana: Lia, Bia: Rita, Caio: Souza, Gil: Zeca, Hugo: Leo") }],
     f4: ["Farol Aceso", "2015-01-01", { credits: FAMILIA }],
-    f5: ["Farol: Outra Gente", "2015-02-01", { credits: elenco("Ana: Lia, Bia: Rita, Eva: Mar") }],
+    f5: ["Farol: Outra Gente", "2015-02-01", { credits: elenco("Ana: Lia, Bia: Rita, Eva: Mar"), production_companies: [{ id: 1 }] }],
     f6: ["Farol: O Dublado", "2015-03-01", { credits: elenco("Ana: Fada, Bia: Bruxa, Caio: Rei, Davi: Bobo") }],
     f7: ["Farol: Os Bastidores", "2015-04-01", { credits: FAMILIA, genre_ids: [99] }],
     f8: ["Farol: Em Outra Língua", "2015-05-01", { credits: FAMILIA, original_language: "de" }],
@@ -268,6 +272,41 @@ test("a novidade que continua uma franquia da tabela segue a linha dela, e ningu
     f559969: ["Estrada", "2019-10-11"], s77: ["Química: A Volta", "2027-01-01", { aggregate_credits: FAMILIA }],
   });
   assert.deepEqual(await bb.ordem("s77"), [["Química", "~Advogado", "Estrada"], []]);
+});
+
+test("o que uma franquia da tabela ganha depois de escrita entra nela sozinho: continua o nome de um deles e é da mesma casa", async () => {
+  const [daqui, dali] = [{ production_companies: [{ id: 1 }] }, { networks: [{ id: 2 }] }];
+  const novo = (campos) => ({ poster_path: "/cartaz.jpg", ...campos });
+  const anoQueVem = `${new Date().getFullYear() + 1}-12-01`;
+  const bb = tmdbCom({
+    s1396: ["Química", "2008-01-20", { ...daqui, ...dali }], f559969: ["Estrada", "2010-10-11", daqui],
+    s77: ["Química: A Volta", "2012-03-01", novo(dali)], f78: ["Química: O Filme", anoQueVem, novo({ ...daqui, vote_count: 0 })],
+    s79: ["Química: Outra Casa", "2012-04-01", novo({ networks: [{ id: 9 }], production_companies: [{ id: 2 }] })], s80: ["Química", "2012-05-01", novo(dali)],
+    f81: ["Química: Um Trecho", "2012-06-01", novo({ ...daqui, vote_count: 3 })], f82: ["Química: Sem Cartaz", "2012-07-01", daqui],
+    f83: ["Química: Os Bastidores", "2012-08-01", novo({ ...daqui, genre_ids: [99] })], f84: ["Química: O Resumo", "2012-09-01", novo({ ...daqui, keywords: { keywords: [{ id: 194008 }] } })],
+    f85: ["Química: Vol. 2", "2012-10-01", novo(daqui)], s86: ["Química Geral", "2012-11-01", novo(dali)], f87: ["LEGO Química: A Aula", "2012-12-01", novo(daqui)],
+    f88: ["Química: De Antes", "2010-02-01", novo(daqui)], f89: ["Química: De Outra Franquia", "2013-01-01", novo(daqui)],
+  }, { 2344: ["f89"] }, "2010-10-31");
+  assert.deepEqual(await bb.ordem("s1396"), [[], ["Estrada", "~Química: A Volta", "~Química: O Filme"]], "o app não sabe se faz falta: é um complemento");
+  assert.deepEqual(await bb.ordem("s77"), [["Química", "Estrada"], ["~Química: O Filme"]], "aberto primeiro, ele também acha a franquia");
+  assert.deepEqual(await bb.ordem("s80"), [[], []], "o de nome igual não continua ninguém");
+  assert.deepEqual(await bb.ordem("f88"), [[], []], "quem escreveu a tabela já conhecia este, e o deixou de fora");
+  const [primeira, ultima] = [bb.perguntas.find((p) => p.startsWith("search/tv de")), bb.perguntas.findLast((p) => p.startsWith("search/tv de"))];
+  assert.deepEqual([primeira, ultima], ["search/tv de 2010", `search/tv de ${anoQueVem.slice(0, 4)}`], "a busca é por ano: na de todos, a novidade ficaria atrás dos mais vistos");
+
+  // Onde cada um é uma história inteira, ele é mais um da ordem, e o curta, um complemento.
+  const desejos = tmdbCom({ s4630: ["Desejos", "2001-03-30", daqui], s247246: ["Desejos: Outra Vez", "2009-05-17", daqui], s77: ["Desejos: Mais Uma", "2012-01-01", novo(daqui)], f78: ["Desejos: O Curta", "2013-01-01", novo({ ...daqui, runtime: 8 })] }, {}, "2010-12-31");
+  assert.deepEqual(await desejos.ordem("s4630"), [[], ["Desejos: Outra Vez", "Desejos: Mais Uma", "~Desejos: O Curta"], "inteiras"]);
+});
+
+test("o nome e a casa não juntam um título novo à história que tem outras versões, nem a quem a tabela deixa sozinho", async () => {
+  const [casa, novo] = [{ production_companies: [{ id: 1 }] }, { production_companies: [{ id: 1 }], poster_path: "/cartaz.jpg" }];
+  const cacadora = tmdbCom({ f10206: ["Caçadora", "1992-07-31", casa], s95: ["Caçadora", "1997-03-10", casa], s2426: ["Anjo", "1999-10-05", casa], s77: ["Caçadora: A Volta", "2012-01-01", novo] }, {}, "2010-12-31");
+  assert.deepEqual(await cacadora.ordem("s95"), [["~=Caçadora"], ["~Anjo"]]);
+  assert.deepEqual(await cacadora.ordem("s77"), [[], []]);
+  const boneca = tmdbCom({ f346698: ["Boneca", "2009-07-19", casa], f77: ["Boneca: A Receita", "2012-01-01", novo] }, {}, "2010-12-31");
+  assert.deepEqual(await boneca.ordem("f346698"), [[], []]);
+  assert.deepEqual(await boneca.ordem("f77"), [[], []]);
 });
 
 test("a pergunta que falha não fica guardada, quem desiste não atrapalha os outros, e nunca vão mais de dez ao mesmo tempo", async () => {

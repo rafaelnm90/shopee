@@ -221,7 +221,7 @@ function emVolta(saga, este) {
 export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
   const peloNumero = (id, sinal) => ficha("keywords", sinal)(comoTitulo(id.split("-")[0])({ id: Number(id.split("-")[1]) }));
   const animes = (titulos) => titulos.filter((t) => ehAnime(t.item) && estreiaDe(t.item));
-  const buscar = (tipo, nome, sinal, paginas) => procurar(tipo, nome, sinal, paginas).then(animes);
+  const buscar = (tipo, nome, sinal, paginas) => procurar(tipo, nome, sinal, { paginas }).then(animes);
   const daColecao = (id, sinal) => colecao(id, sinal).then(animes, () => []);
 
   /**

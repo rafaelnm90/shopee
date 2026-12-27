@@ -1,18 +1,23 @@
 /**
  * A ordem de assistir de um título: os filmes, as séries e os desenhos da mesma história, na ordem em que estrearam, a que os guias
  * recomendam. Quem são eles sai do primeiro destes que souber responder:
- *  - a tabela das franquias (franquias.js), a única que conhece os de outro nome e os que são só um complemento;
+ *  - a tabela das franquias (franquias.js), a única que conhece os de outro nome e os que são só um complemento. O que cada uma ganhar
+ *    depois de escrita, o app acha pelo nome e pela produtora;
  *  - no anime, o nome, que no original começa sempre igual (anime.js);
  *  - no resto, a coleção de filmes do TMDB e a busca pelo nome, com o elenco de prova: três atores nos mesmos papéis.
  * Com o mesmo nome e os mesmos personagens, mas outros atores, a história é contada de novo: é outra versão, que ninguém precisa ver.
  */
 
 import { A_PARTE, DE_FORA, bemVisto, criarAnimes, daSagaDeAnime } from "./anime.js";
+import { hoje } from "./base.js";
 import { LUGAR_CERTO, franquiaDe, precisaDe, versoesDe } from "./franquias.js";
 import { comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, falaDaHistoria, nomesDoItem, semRepetir, soJunta, temporadasDe } from "./item_tmdb.js";
 
 /** Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, muda aqui. */
-export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 5, 1);
+export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 7, 12);
+
+/** A tabela das franquias conhece o que estreia até este dia. */
+const TABELA_ATE = "2026-12-31";
 
 const PERGUNTAS_POR_VEZ = 10;
 /** Quanto a ordem inteira pode demorar a chegar. */
@@ -47,6 +52,12 @@ const DE_QUALQUER_PAPEL = new Set(`a an the of and with in on at from by to his 
   henchman thug prisoner villager farmer people crowd party technician paramedic coroner`.split(/\s+/));
 /** O disco com alguns episódios de uma série não é mais um da história: "What's New, Scooby-Doo? Vol. 4". */
 const DISCO = /\bvol(ume)?\b\.?\s*\d/i;
+/**
+ * Quantos nomes de uma franquia da tabela são procurados atrás do que ela ganhou, e por quantos dias depois da estreia o que ela ganhou
+ * pode ter poucos votos. Passados eles, é um disco ou um trecho, que quase ninguém viu.
+ */
+const NOMES_DELA = 2;
+const DIAS_SEM_VOTOS = 60;
 /** Quantos dias separam a obra montada como filme da mesma montada como série. */
 const MESMA_OBRA = 400;
 /** De quantos títulos da saga de um anime, além da primeira série, o elenco serve de prova para as versões com atores. */
@@ -59,11 +70,22 @@ const soAsLetras = (nome) => emPartes(nome).filter(ehPalavra).join("");
 
 /** O nome sem a marca que o abre: "Marvel: Homem-Aranha" é "Homem-Aranha". */
 const semMarca = (nome) => nome.replace(/^(marvel|dc|disney|lego)(['’]s)?\b[\s:.–—-]+/i, "");
+const marcaDe = (nome) => nome.slice(0, nome.length - semMarca(nome).length).toLowerCase().match(/^\p{L}*/u)[0];
 
 /** O nome sem o que cada continuação acrescenta, o que vem depois do sinal e o número do fim: "Bosch: Legacy" é de "Bosch". */
 function raizDoNome(nome) {
   const raiz = semMarca(nome).split(/\s*[:.–—]\s+|\s+-\s+/)[0].replace(/\s+(\d+|[IVX]+)$/, "").trim();
   return soAsLetras(raiz).length > 3 ? raiz : nome.trim();
+}
+
+/** As raízes destes nomes, a que mais se repete primeiro. */
+function raizesDe(nomes) {
+  const raizes = new Map();
+  for (const nome of nomes.map(raizDoNome).filter((nome) => soAsLetras(nome).length > 3)) {
+    const chave = soAsLetras(nome);
+    raizes.set(chave, { nome, vezes: (raizes.get(chave)?.vezes || 0) + 1 });
+  }
+  return [...raizes.values()].sort((a, b) => b.vezes - a.vezes).map(({ nome }) => nome);
 }
 
 /** O nome de uma coleção do TMDB sem o que diz que ela é uma: "Harry Potter: Coleção" é de "Harry Potter". */
@@ -128,6 +150,20 @@ function mesmosPersonagens(a, b) {
   return pontos > 0 && pontos + parecidos.length >= PONTOS;
 }
 
+/** Quem fez e quem passa, pelos números deles no TMDB. */
+const casasDe = ({ item }) => ["production_companies", "networks"].flatMap((quem) => (item[quem] || []).map(({ id }) => `${quem}-${id}`));
+/** Se um dos nomes dos dois é o mesmo: aí não é uma continuação, e sim a história contada de novo, ou outra. */
+const mesmoNome = (a, b) => {
+  const [daqui, dali] = [a, b].map(({ item }) => nomesDoItem(item).map(soAsLetras));
+  return daqui.some((nome) => dali.includes(nome));
+};
+/**
+ * Se `novo` é da história de `antigo` pelo que o TMDB sabe antes da estreia, quando ainda falta o elenco: ele continua o nome do outro, com
+ * a mesma marca na frente (o "LEGO Vingadores" não é dos filmes dos Vingadores), e os dois são da mesma produtora ou do mesmo canal.
+ */
+const continuaAHistoria = (antigo, novo) => casasDe(antigo).some((casa) => casasDe(novo).includes(casa)) && nomesDoItem(antigo.item)
+  .some((nome) => nomesDoItem(novo.item).some((dele) => marcaDe(dele) === marcaDe(nome) && continua(dele, raizDoNome(nome))));
+
 const recontaOutro = (a, b) => mesmosPersonagens(a, b) || mesmosPapeis(a, b);
 const maisVotado = (a, b) => b.item.vote_count - a.item.vote_count;
 
@@ -139,7 +175,7 @@ function ligados(estes, outros, prova) {
 }
 
 /** Quem acha a ordem de um título. `pedir(caminho, params, sinal)` pergunta ao TMDB, e `resumir(t)` diz de um dos outros o que as telas usam. */
-export function criarSagas({ pedir, resumir, lingua }) {
+export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
   /** O que já foi montado nesta abertura do app: os títulos de uma saga, na lista, perguntam todos por ela. */
   const montadas = new Map();
   const naFila = [];
@@ -179,9 +215,10 @@ export function criarSagas({ pedir, resumir, lingua }) {
       throw erro;
     });
 
-  /** Os títulos que o TMDB acha com esse nome, das primeiras `paginas`. */
-  async function procurar(tipo, nome, sinal, paginas = 1) {
-    const pagina = (page) => perguntar(`search/${tipo === "serie" ? "tv" : "movie"}`, { query: nome, include_adult: false, page }, sinal);
+  /** Os títulos que o TMDB acha com esse nome, das primeiras `paginas`; com o `ano`, só os que estreiam nele. */
+  async function procurar(tipo, nome, sinal, { paginas = 1, ano } = {}) {
+    const doAno = ano && { [tipo === "serie" ? "first_air_date_year" : "primary_release_year"]: ano };
+    const pagina = (page) => perguntar(`search/${tipo === "serie" ? "tv" : "movie"}`, { query: nome, include_adult: false, page, ...doAno }, sinal);
     const primeira = await pagina(1);
     const resto = Array.from({ length: Math.min(paginas, primeira.total_pages || 1) - 1 }, (_, i) => pagina(i + 2));
     return [primeira, ...(await Promise.all(resto))].flatMap((r) => r.results || []).map(comoTitulo(tipo));
@@ -202,8 +239,33 @@ export function criarSagas({ pedir, resumir, lingua }) {
 
   /* As franquias da tabela. */
 
+  const chegouDepois = ({ item }) => estreiaDe(item) > tabelaAte;
+  /**
+   * Se o nome e a casa não bastam para juntar a este o que chegou depois da tabela: a história dele tem outras versões, e não se sabe de
+   * qual delas é o novo, ou a tabela o deixa sozinho numa linha.
+   */
+  const soPeloElenco = (t) => Boolean(versoesDe(t.id, daColecaoDe(t)) || franquiaDe(t.id, daColecaoDe(t))?.versoes) || franquiaDe(t.id)?.citados.length === 1;
+
+  /**
+   * O que uma franquia ganhou depois de escrita na tabela: quem estreia depois dela, continua o nome de um dos `titulos` e é da mesma casa.
+   * Só onde cada um é uma história inteira (`inteiras`) ele é mais um da ordem. Nas outras, o app não sabe se ele faz falta: é um
+   * complemento.
+   */
+  async function oQueChegou(titulos, inteiras, sinal) {
+    const [comeco, fim] = [Number(tabelaAte.slice(0, 4)), new Date().getFullYear() + 1];
+    const anos = Array.from({ length: fim - comeco + 1 }, (_, i) => comeco + i).filter((ano) => `${ano}-12-31` > tabelaAte);
+    const raizes = raizesDe(titulos.flatMap(({ item }) => nomesDoItem(item))).slice(0, NOMES_DELA);
+    const buscas = raizes.flatMap((nome) => anos.flatMap((ano) => ["serie", "filme"].map((tipo) => procurar(tipo, nome, sinal, { ano }))));
+    const foiVisto = ({ item }) => item.vote_count >= MENOS_VOTOS || depoisDe(estreiaDe(item), DIAS_SEM_VOTOS) > hoje();
+    const novos = semRepetir((await Promise.all(buscas)).flat()).filter((t) => chegouDepois(t) && t.item.poster_path && foiVisto(t) && !falaDaHistoria(t.item)
+      && !titulos.some((dela) => dela.id === t.id || mesmoNome(dela, t)) && !nomesDoItem(t.item).some((nome) => DISCO.test(nome)));
+    return (await Promise.all(novos.map(ficha("keywords", sinal))))
+      .filter((t) => t && !soJunta(t) && !franquiaDe(t.id, daColecaoDe(t)) && titulos.some((dela) => continuaAHistoria(dela, t)))
+      .map((t) => ({ ...t, inteiras, vagas: [{ ...NA_HISTORIA, livre: !inteiras || ehCurta(t) }] }));
+  }
+
   /** Os títulos de uma linha da tabela, com as coleções abertas, cada um com a ficha, as `vagas` dele nela e de que `versao` ele é. */
-  async function daTabela({ citados, inteiras }, sinal) {
+  async function daTabela({ citados, inteiras, versoes }, sinal) {
     const abertos = await Promise.all(citados.map(async ({ id, vaga, versao }) => {
       const [tipo, numero] = id.split("-");
       const quais = tipo === "colecao" ? await colecao(numero, sinal) : [comoTitulo(tipo)({ id: Number(numero) })];
@@ -214,8 +276,12 @@ export function criarSagas({ pedir, resumir, lingua }) {
       const antes = titulos.get(t.id);
       titulos.set(t.id, { ...t, vagas: [...(antes?.vagas || []), ...t.vagas], versao: antes?.versao || t.versao });
     }
-    return (await Promise.all([...titulos.values()].map(ficha("", sinal)))).filter(Boolean);
+    const dela = (await Promise.all([...titulos.values()].map(ficha("", sinal)))).filter(Boolean);
+    return versoes || dela.some(soPeloElenco) ? dela : [...dela, ...(await oQueChegou(dela, inteiras, sinal))];
   }
+
+  /** Os mesmos, montados uma vez só. */
+  const daLinha = (linha, sinal) => umaVez(linha.chave, (sinal) => daTabela(linha, sinal), sinal);
 
   /* As que ninguém escreveu numa tabela. */
 
@@ -227,14 +293,9 @@ export function criarSagas({ pedir, resumir, lingua }) {
 
   /** Os filmes e as séries que continuam o nome destes, ou o da coleção deles: os mais vistos de cada tipo, entre os que `serve` aceita. */
   async function comONomeDe(titulos, sinal, serve = () => true) {
-    const nomes = new Map();
     const colecao = semColecao(titulos.map(({ item }) => item.belongs_to_collection?.name).find(Boolean) || "");
     // O da coleção vale por todos os filmes dela, que podem não ter um começo igual.
-    for (const nome of titulos.flatMap(({ item }) => [colecao, ...nomesDoItem(item)]).map(raizDoNome).filter((nome) => soAsLetras(nome).length > 3)) {
-      const chave = soAsLetras(nome);
-      nomes.set(chave, { nome, vezes: (nomes.get(chave)?.vezes || 0) + 1 });
-    }
-    const raizes = [...nomes.values()].sort((a, b) => b.vezes - a.vezes).slice(0, NOMES).map(({ nome }) => nome);
+    const raizes = raizesDe(titulos.flatMap(({ item }) => [colecao, ...nomesDoItem(item)])).slice(0, NOMES);
     const achados = semRepetir((await Promise.all(raizes.flatMap((nome) => ["serie", "filme"].map((tipo) => procurar(tipo, nome, sinal))))).flat());
     const servem = achados.filter(serve)
       .filter(({ id, item }) => !titulos.some((t) => t.id === id) && estreiaDe(item) && item.vote_count >= MENOS_VOTOS && !falaDaHistoria(item)
@@ -281,15 +342,17 @@ export function criarSagas({ pedir, resumir, lingua }) {
     const provados = ligados(estes, podemContinuar, mesmosPapeis);
     const recontam = ligados([...estes, ...provados, ...doAnimeDele], outros.filter((t) => !provados.includes(t)), recontaOutro);
     const outrasVersoes = await comoOutraVersao([...recontam, ...doAnimeDele], sinal);
-    const [linhaDosProvados, linhaDosOutros] = [provados, recontam].map((titulos) => titulos.map((t) => franquiaDe(t.id, daColecaoDe(t))).filter(Boolean));
+    const ehNovo = chegouDepois(pedido) && !outros.some((t) => mesmoNome(t, pedido));
+    const continuados = ehNovo ? outros.filter((t) => !soPeloElenco(t) && continuaAHistoria(t, pedido)) : [];
+    const [linhaDosProvados, linhaDosOutros] = [[...provados, ...continuados], recontam].map((titulos) => titulos.map((t) => franquiaDe(t.id, daColecaoDe(t))).filter(Boolean));
     const linha = linhaDosProvados[0] || linhaDosOutros.find(({ inteiras }) => inteiras);
     if (linha) {
       // Quem a tabela não conhece precisa dos outros, e ninguém precisa dele.
       const grupo = { id: pedido.id, livre: true };
-      return semRepetir([...outrasVersoes, ...estes.map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, grupos: [grupo] }] })), ...(await daTabela(linha, sinal))]);
+      return semRepetir([...outrasVersoes, ...estes.map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, grupos: [grupo] }] })), ...(await daLinha(linha, sinal))]);
     }
-    const daHistoria = (await comOResto([...estes, ...provados], sinal)).map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, livre: ehCurta(t) }] }));
-    return semRepetir([...outrasVersoes, ...daHistoria]);
+    const juntos = (await comOResto([...estes, ...provados], sinal)).map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, livre: ehCurta(t) }] }));
+    return semRepetir([...outrasVersoes, ...juntos]);
   }
 
   /* O que vem antes e depois. */
@@ -338,7 +401,7 @@ export function criarSagas({ pedir, resumir, lingua }) {
   async function achar(pedido, sinal) {
     const [franquia, versoes] = [franquiaDe, versoesDe].map((linhaDe) => linhaDe(pedido.id, daColecaoDe(pedido)));
     if (franquia) {
-      const [dela, delas] = await Promise.all([franquia, versoes].map((linha) => (linha ? umaVez(linha.chave, (sinal) => daTabela(linha, sinal), sinal) : [])));
+      const [dela, delas] = await Promise.all([franquia, versoes].map((linha) => (linha ? daLinha(linha, sinal) : [])));
       const outras = delas.filter(({ id }) => !dela.some((t) => t.id === id)).map((t) => ({ ...t, versao: "outra", vagas: [EM_OUTRA_VERSAO] }));
       return emVolta([...dela, ...outras], pedido);
     }
