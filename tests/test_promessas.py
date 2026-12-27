@@ -16,6 +16,15 @@ def test_a_vida_inteira_que_cabe_e_exagero_e_a_que_dura_e_promessa():
         assert promessas.promessa(texto) == promessas.PROMETE_DEMAIS, texto
 
 
+def test_a_funcao_que_ninguem_mostrou_so_vai_com_prova():
+    # O relógio de 27/12/2026: "Ouço som sem o celular", com a tela só no controle da música.
+    for texto in ("Ouço som sem o celular", "Funciona sem internet", "Não precisa de celular", "Ligo sem usar o telefone"):
+        assert promessas.sem_prova(texto, "Relógio Smartwatch Bluetooth", a_imagem_confere=True), texto
+        assert not promessas.sem_prova(texto, "Relógio 4G com Chip e Memória", a_imagem_confere=True), texto
+    for texto in ("Dirijo sem o celular na mão", "Controlo a música no pulso", "Ando sem o celular no bolso"):
+        assert not promessas.sem_prova(texto, "Suporte Veicular", a_imagem_confere=True), texto
+
+
 def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
     for texto, porque in (("Meu pé não cansa o dia todo", promessas.PROMETE_SAUDE),
                           ("Alivia o cansaço dos pés", promessas.PROMETE_SAUDE),

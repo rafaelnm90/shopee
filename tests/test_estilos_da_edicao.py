@@ -1688,6 +1688,53 @@ def test_o_que_so_narra_a_mao_perde_para_a_outra_historinha(conferencia, monkeyp
         assert not ee.NARRA_A_MAO.match(texto), texto
 
 
+def test_as_duas_historinhas_que_so_narram_a_mao_sao_trocadas(conferencia, monkeypatch):
+    # A mesma mochila, refeita às 12h40: "Encaixei o estojo no bolso", "Fechei tudo bem certinho", "Tirei ele para ver melhor", "Olhei as
+    # alças bem firmes", e a outra historinha era igual.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0, 12.0])
+    narra = [_momento(1, "a mão encaixa o estojo na mochila", "Encaixei o estojo no bolso", "Encaixei"),
+             _momento(2, "o forro de bolinhas", "Abri e adorei o forro", "adorei"),
+             _momento(3, "a mão tira o estojo", "Tirei ele para ver melhor", "Tirei"),
+             _momento(4, "a mão na alça", "Olhei as alças bem firmes", "Olhei"),
+             _momento(5, "a mochila de frente", "Essa mora comigo", "mora")]
+    igual = [_momento(1, "a mão encaixa o estojo na mochila", "Guardei o estojo no lugar", "Guardei"),
+             _momento(2, "o forro de bolinhas", "Passei o zíper com cuidado", "Passei"),
+             _momento(3, "a mão tira o estojo", "Retirei ele com facilidade", "Retirei"),
+             _momento(4, "a mão na alça", "Conferi as alças acolchoadas", "Conferi"),
+             _momento(5, "a mochila de frente", "Virei a mochila para trás", "Virei")]
+    conferencia.resposta = _resposta(narra, igual)
+    pedidos = []
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pedidos.append(pedido) or json.dumps(
+        {"1": {"texto": "Meu estojo ganhou garagem", "verbo": "ganhou", "forte": "garagem"},
+         "2": {"texto": "Coloquei ele de volta", "verbo": "Coloquei", "forte": "volta"},
+         "3": {"texto": "A alça abraça meu ombro", "verbo": "abraça", "forte": "abraço"}}))
+    diario = []
+    textos = ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Mochila", 15.0, diario=diario)
+    assert [t["texto"] for t in textos] == ["Meu estojo ganhou garagem", "Abri e adorei o forro", "Coloquei ele de volta",
+                                            "A alça abraça meu ombro", "Essa mora comigo"]
+    assert [t["forte"] for t in textos][0::3] == ["garagem", "abraça"]
+    assert len(pedidos) == 1 and "1. Encaixei o estojo no bolso (na cena: a mão encaixa o estojo na mochila; até" in pedidos[0]
+    assert "Abri e adorei" not in pedidos[0].split("Assim, em outros")[0] and ee._O_QUE_O_TEXTO_DIZ[ee.ZOEIRA] in pedidos[0]
+    assert _dos_momentos(conferencia)[-1].endswith("3 que não contava(m) nada, trocada(s)")
+    # Sem a resposta, uma delas volta, até metade dos momentos ter texto: vídeo quase sem nada escrito perde mais.
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: "")
+    assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Mochila", 15.0)) == 3
+    # Uma linha ou duas assim são de quem conta.
+    conferencia.resposta = _resposta([dict(momento) for momento in narra[:3]] + [
+        _momento(4, "a mão na alça", "A alça abraça meu ombro", "abraça"), narra[4]])
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pytest.fail("não precisava perguntar"))
+    assert "Tirei ele para ver melhor" in [t["texto"] for t in ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Mochila", 15.0)]
+
+
+def test_a_etiqueta_sem_verbo():
+    for texto in ("Alça macia demais", "Costas bem protegidas", "Lateral espaçosa", "Alças reforçadas", "Bolso secreto", "A alça bem firme"):
+        assert ee.SEM_VERBO.match(texto), texto
+    for texto in ("Pronta pra aula", "Domingo, 8 da manhã, eu e o balde", "A alça ficou firme", "Achei bolso secreto", "Meu ombro aliviado",
+                  "O bolso frontal guarda tudo", "Veio até com estojo", "Adorei o forro estampado", "Adeus, mochila pesada",
+                  "Essa mora comigo", "Lavo na torneira e guardo"):
+        assert not ee.SEM_VERBO.match(texto), texto
+
+
 def test_a_mao_na_etiqueta_da_loja_fica_sem_texto(conferencia, monkeypatch):
     # A mochila de um exemplo de 27/12/2026: a mão virava a etiqueta da loja, e os textos diziam "Guardei documento atrás" e
     # "Veio com manual".

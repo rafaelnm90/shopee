@@ -702,7 +702,8 @@ MOMENTO_LONGO = {ZOEIRA: 3.0, DINAMICO: 4.0}        # s: a cena mais comprida qu
 MAXIMO_DE_MOMENTOS = 12
 DEPOIS_DA_CENA, A_FRASE_ABRE = 0.5, 2.4             # s: onde o 1º texto começa, com a frase antes do vídeo ou no começo dele
 MINIMO_DOS_MOMENTOS = 2
-MUITAS_COMPRIDAS = 2                    # as linhas compridas demais numa historinha que valem mais um pedido à IA (_encurtadas)
+MUITAS_COMPRIDAS = 2                    # as linhas a refazer numa historinha que valem mais um pedido à IA (_encurtadas e _sem_narrar)
+CHEIA = 0.6                             # a parte dos momentos com texto em que a historinha já está boa, sem mais um pedido à IA
 # As partes do tempo do momento em que a IA o olha. A linha entra na tela no instante em que o que ela diz já aparece, e não no
 # começo do momento: no vídeo do porta-joias (25/12/2026), "Coloquei as correntes nos ganchinhos" ficou 3 s na tela com a caixa
 # ainda vazia. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
@@ -743,6 +744,14 @@ NARRA_A_MAO = re.compile(
     r"^(?:(?:encaix|fech|tir|coloc|bot|peg|pux|apert|segur|levant|abaix|mostr|solt|gir|dobr|enrol|toc)(?:ou|uei|ei)|coloquei|toquei"
     r"|abriu?|p[ôou]s) "
     r"(?:(?:(?:[oa]s?|uma?|n[oa]s?) )?" + _PARTES_DO_PRODUTO + r"(?: (?:d[aeo]s? )?[\w-]+)?|tudo)\W*$", re.IGNORECASE)
+# E a mesma coisa na 1ª pessoa, uma linha atrás da outra: "Encaixei o estojo no bolso", "Fechei tudo bem certinho", "Olhei as alças bem
+# firmes" e "Li todas as etiquetas penduradas", na mesma mochila, refeita. Uma ou duas são de quem conta ("Testei a vermelha primeiro"), e a
+# que diz o que veio depois também ("Abri e adorei o forro").
+PELA_MINHA_MAO = re.compile(
+    r"^(?:encaixei|fechei|abri|tirei|retirei|coloquei|botei|pus|peguei|puxei|apertei|segurei|levantei|abaixei|mostrei|soltei|girei|virei"
+    r"|dobrei|enrolei|toquei|passei|olhei|li|conferi|senti|mexi|examinei|analisei|medi|testei|guardei|mostro|coloco|abro|fecho|tiro|passo"
+    r"|seguro|encaixo|puxo) (?!.*\b(?:e|pra?)\b|.*\bpara (?!ver\b|mostrar\b|testar\b))", re.IGNORECASE)
+MUITAS_PELA_MAO = 3
 # A ordem a quem vê: "Toque no pompom", que a conferência pôs no lugar de "Achei o pompom" na mesma mochila, parece a seta do produto.
 E_UMA_ORDEM = re.compile(
     r"^(?:toque|encaixe|aperte|puxe|gire|abra|feche|guarde|coloque|ponha|pegue|lave|use|leve|sinta|veja|olhe|repare|note|confira"
@@ -750,6 +759,12 @@ E_UMA_ORDEM = re.compile(
     re.IGNORECASE)
 ETIQUETA = re.compile(r"^(?:o|a|os|as)\s+(?:\S+\s+){1,3}(?:(?:bem|f[áa]cil|muito|suave|demais|melhor|sempre)|resolve|resolvem|ajuda"
                       r"|ajudam|compensa|compensam|funciona|funcionam)\W*$", re.IGNORECASE)
+# E a etiqueta sem verbo, na Zoeira também: "Alça macia demais", "Costas bem protegidas", "Lateral espaçosa" e "Alças reforçadas", da IA
+# mais fraca, que responde quando a cota da melhor já acabou (a mochila das 12h49 de 27/12/2026).
+SEM_VERBO = re.compile(
+    r"^(?!.*[,!?])(?!.*\b(?:[ée]|era|s[ãa]o|foi|t[eê]m|veio|vem|fic\w+|achei|ador\w+|am\w+|parec\w+|vir\w+|deix\w+|eu|meus?|minhas?"
+    r"|pra|pro)\b)(?:[oa]s? )?[\w-]+ (?:(?:bem|muito|super|mais|t[ãa]o) )?(?:\w*[aeiou]d[oa]s?|\w+os[oa]s?|\w+[áaeií]ve(?:l|is)|firmes?"
+    r"|maci[oa]s?|leves?|larg[oa]s?|grandes?|fortes?|dupl[oa]s?|secret[oa]s?|resistentes?|frontal|lateral)(?: demais)?\W*$", re.IGNORECASE)
 PROMPT_DOS_MOMENTOS = (
     "Você edita vídeos curtos de produto para o Brasil. As imagens são de um vídeo do produto \"{nome}\", na ordem em que passam. "
     "Cada uma tem um número em cima e mostra três instantes do mesmo momento, A, B e C, um depois do outro. Ninguém fala do produto "
@@ -789,10 +804,24 @@ PROMPT_DAS_COMPRIDAS = (
     "tanto de letras que vem no fim dela, contando os espaços. Encurte cada uma para caber, sem mudar o que ela conta e sem virar "
     "etiqueta: ainda uma frase de gente, com verbo, em português certo.\n{linhas}\n"
     "Responda só com um JSON, com todas elas: {{\"1\": {{\"texto\": \"a linha curta\", \"verbo\": \"a palavra dela que é o verbo\"}}}}.")
+# E as que só narram a mão ou são etiqueta, quando as duas historinhas são assim: a IA as troca, também numa pergunta só, com o que se vê
+# em cada cena.
+PROMPT_DAS_QUE_NARRAM = (
+    "Um vídeo do produto \"{nome}\" passa sem ninguém falar, e cada cena leva uma linha curta na tela. As linhas abaixo só dizem o que a "
+    "mão está fazendo, e quem assiste já está vendo, ou são etiqueta, sem ninguém contando nada. Troque cada uma por outra, para a mesma "
+    "cena: {o_que_diz}. {tom}Só vale o que a cena "
+    "mostra: nunca diga que cabe, que serve ou que faz o que não aparece nela.\n{linhas}\n"
+    "Assim, em outros produtos (não copie): \"Girei o esfregão no balde\" vira \"Ele torce, eu só assisto\"; \"Abaixei a tampa\" vira "
+    "\"Hoje é uma apertada e pronto\"; \"Bolso frontal espaçoso\" vira \"Agora acho a chave na hora\".\n"
+    "Cada linha é uma frase de gente, com verbo, de 3 a 7 palavras, até o tanto de letras que vem no fim dela, em português certo, sem "
+    "emoji, diferente das outras, e nunca começa pelo que a mão fez (\"Abri\", \"Fechei\", \"Tirei\", \"Coloquei\", \"Olhei\"). " + _NUNCA +
+    "\nResponda só com um JSON, com todas elas: {{\"1\": {{\"texto\": \"a linha nova\", \"verbo\": \"a palavra dela que é o verbo\", "
+    "\"forte\": \"a que fica maior\"}}}}.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
 SO_NARRA, E_ORDEM, DA_ETIQUETA_DA_LOJA = "só narra a mão", "é uma ordem", "só aparece a etiqueta da loja"
+NAO_CONTAM = (SO_NARRA, E_ETIQUETA)     # não contam história nenhuma: refeitas pela IA ou, sem ela, de volta quando quase nada sobra
 # A mão na etiqueta da loja não mostra nada do produto, e a IA inventa o que ela seria: "Guardei documento atrás" e "Veio com manual", na
 # mesma mochila de 27/12/2026.
 NA_ETIQUETA_DA_LOJA = re.compile(r"\bm[ãa]os?\b(?: \w+){1,4} etiquetas?\b", re.IGNORECASE)
@@ -877,6 +906,8 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
         return REPETE_A_IDEIA
     if NARRA_A_MAO.match(texto):
         return SO_NARRA
+    if SEM_VERBO.match(texto):
+        return E_ETIQUETA
     return E_ETIQUETA if estilo == DINAMICO and ETIQUETA.search(texto) else ""
 
 
@@ -919,6 +950,7 @@ def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_prod
     o vídeo não fica sem nada escrito. No exemplo da mochila de 27/12/2026, "Até o pompom veio junto" saía, com 4 s vazios em seguida.
     """
     certos, fora = {}, {}
+    pela_mao = {numero for numero, linha in linhas.items() if PELA_MINHA_MAO.match(str(linha.get("texto") or "").strip())}
 
     def conferida(numero, ate):
         """(o texto pronto ou o da IA, o porquê fixo de ele sair, "" quando serve), com a linha na tela até o segundo ate."""
@@ -940,6 +972,8 @@ def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_prod
                                          [frase] * bool(frase) + [certo["texto"] for certo in certos.values()]) if serve else NAO_SERVE
             if serve and NA_ETIQUETA_DA_LOJA.search(vista.get(letra, "")) and "etiquet" not in nome.lower():
                 porque = DA_ETIQUETA_DA_LOJA
+            if not porque and len(pela_mao) >= MUITAS_PELA_MAO and str(numero) in pela_mao:
+                porque = SO_NARRA
         return serve[0] if serve else {"texto": texto, "inicio": entra}, porque
     for numero, (_inicio, fim) in enumerate(momentos, 1):
         texto, porque = conferida(numero, fim)
@@ -979,29 +1013,43 @@ def _so_texto(pedido):
         return ""
 
 
-def _encurtadas(linhas, saem, nome, momentos):
+def _refeitas(linhas, saem, motivos, momentos, pedido):
     """
-    A historinha com as linhas que saem por COMPRIDO encurtadas pela IA, todas numa pergunta só, cada uma até as letras que o tempo
-    dela na tela deixa ler (letras_no_tempo); a que ela não encurtou fica como veio. saem: o 2º do _linhas_que_servem.
+    A historinha com as linhas que saem por um dos motivos (saem: o 2º do _linhas_que_servem) trocadas pelas que a IA escreveu, todas numa
+    pergunta só; a que ela não devolveu, ou que passou das letras que dá tempo de ler (letras_no_tempo), fica como veio. pedido: a função
+    que monta a pergunta com [(o número na pergunta, o do momento, a linha, até quantas letras)].
     """
     import edicao_video
-    cabem = {str(numero): min(LIMITE_DO_TEXTO_CURTO, letras_no_tempo(momentos[numero - 1][1] - texto["inicio"]))
-             for numero, (texto, porque) in saem.items() if porque == COMPRIDO}
-    numeros = list(cabem)
-    dados = edicao_video._json_do_texto(_so_texto(PROMPT_DAS_COMPRIDAS.format(
-        nome=nome, linhas="\n".join(f"{i}. {linhas[numero]['texto']} (até {cabem[numero]} letras)"
-                                    for i, numero in enumerate(numeros, 1))))) or {}
+    itens = [(str(i), str(numero), linhas[str(numero)],
+              min(LIMITE_DO_TEXTO_CURTO, letras_no_tempo(momentos[numero - 1][1] - texto["inicio"])))
+             for i, (numero, texto) in enumerate(((n, t) for n, (t, porque) in saem.items() if porque in motivos), 1)]
+    dados = edicao_video._json_do_texto(_so_texto(pedido(itens))) or {}
     prontas = dict(linhas)
-    for i, numero in enumerate(numeros, 1):
-        curta = dados.get(str(i)) if isinstance(dados, dict) else None
-        texto = str(curta.get("texto") or "").strip() if isinstance(curta, dict) else ""
-        if texto and len(texto) <= cabem[numero]:
+    for i, numero, linha, cabem in itens:
+        nova = dados.get(i) if isinstance(dados, dict) else None
+        texto = str(nova.get("texto") or "").strip() if isinstance(nova, dict) else ""
+        if texto and len(texto) <= cabem:
             # A palavra em destaque pode ter saído: fica a mais comprida das que sobraram.
-            forte = str(linhas[numero].get("forte") or "")
+            forte = str(nova.get("forte") or linha.get("forte") or "")
             if not forte or forte.lower() not in texto.lower():
                 forte = _a_mais_comprida(texto)
-            prontas[numero] = dict(linhas[numero], texto=texto, verbo=str(curta.get("verbo") or ""), forte=forte)
+            prontas[numero] = dict(linha, texto=texto, verbo=str(nova.get("verbo") or ""), forte=forte)
     return prontas
+
+
+def _encurtadas(linhas, saem, nome, momentos):
+    """As linhas compridas demais para o tempo delas na tela, encurtadas pela IA (_refeitas)."""
+    return _refeitas(linhas, saem, (COMPRIDO,), momentos, lambda itens: PROMPT_DAS_COMPRIDAS.format(
+        nome=nome, linhas="\n".join(f"{i}. {linha['texto']} (até {cabem} letras)" for i, _numero, linha, cabem in itens)))
+
+
+def _sem_narrar(linhas, saem, nome, momentos, vistas, estilo):
+    """As linhas que só narram a mão e as etiquetas, trocadas pela IA pelo que elas contariam, com o que se vê na cena (_refeitas)."""
+    def na_cena(numero):
+        return next((visto for visto in (vistas.get(numero) or {}).values() if visto), "o produto")
+    return _refeitas(linhas, saem, NAO_CONTAM, momentos, lambda itens: PROMPT_DAS_QUE_NARRAM.format(
+        nome=nome, o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], tom=_TOM_DOS_MOMENTOS[estilo], linhas="\n".join(
+            f"{i}. {linha['texto']} (na cena: {na_cena(numero)}; até {cabem} letras)" for i, numero, linha, cabem in itens)))
 
 
 def _pedido_das_rapidas(video, momentos, duracao):
@@ -1021,8 +1069,8 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     dela, e [] quando quase nenhum serve. Ela manda HISTORINHAS inteiras, e fica a que tem mais linhas que servem, a 1ª no empate;
     a ETIQUETA e o que só narra a mão só voltam quando sobra menos da metade dos momentos com texto. frase: a do começo, que abre o
     vídeo ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, o que a IA viu, texto,
-    porquê] de cada linha, para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição normal (textos_da_normal), a historinha é a do
-    Dinâmico, a de quem comprou. chamada: o tempo da chamada do robô, sem texto (momentos_do_video).
+    porquê] de cada linha, para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição normal (textos_da_normal), a
+    historinha é a do Dinâmico, a de quem comprou. chamada: o tempo da chamada do robô, sem texto (momentos_do_video).
     """
     do_estilo, estilo = estilo, DINAMICO if estilo == NORMAL else estilo
     momentos = momentos_do_video(video, duracao, estilo, DEPOIS_DA_CENA if na_cena else A_FRASE_ABRE if frase else 0.0, chamada)
@@ -1044,18 +1092,29 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     def ler(linhas):
         return _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_produto, emojis, nome)
 
-    def compridas(lida):
-        return sum(porque == COMPRIDO for _texto, porque in lida[1].values())
-    lidas = [ler(linhas) for linhas in versoes]
+    def quantas(lida, *motivos):
+        return sum(porque in motivos for _texto, porque in lida[1].values())
+
+    def melhor(*motivos):
+        return max(range(len(lidas)), key=lambda i: len(lidas[i][0]) + quantas(lidas[i], *motivos))
+    lidas, trocou, encurtou = [ler(linhas) for linhas in versoes], 0, 0
+    # As duas historinhas só narram a mão ou são etiquetas: a IA troca as linhas da que mais ganharia com isso.
+    narra = melhor(*NAO_CONTAM, COMPRIDO)
+    if len(lidas[melhor()][0]) < CHEIA * len(momentos) and quantas(lidas[narra], *NAO_CONTAM) >= MUITAS_COMPRIDAS:
+        antes, versoes[narra] = quantas(lidas[narra], *NAO_CONTAM), _sem_narrar(
+            versoes[narra], lidas[narra][1], nome, momentos, vistas, estilo)
+        lidas[narra] = ler(versoes[narra])
+        trocou = antes - quantas(lidas[narra], *NAO_CONTAM)
     # A versão que mais ganharia com as compridas encurtadas; uma só, com o resto cheio, não vale mais um pedido à IA.
-    ganha, encurtou = max(range(len(lidas)), key=lambda i: len(lidas[i][0]) + compridas(lidas[i])), 0
-    if compridas(lidas[ganha]) >= MUITAS_COMPRIDAS or compridas(lidas[ganha]) and 2 * len(lidas[ganha][0]) < len(momentos):
-        antes, lidas[ganha] = compridas(lidas[ganha]), ler(_encurtadas(versoes[ganha], lidas[ganha][1], nome, momentos))
-        encurtou = antes - compridas(lidas[ganha])
+    ganha = melhor(COMPRIDO)
+    compridas = quantas(lidas[ganha], COMPRIDO)
+    if compridas >= MUITAS_COMPRIDAS or compridas and 2 * len(lidas[ganha][0]) < len(momentos):
+        lidas[ganha] = ler(_encurtadas(versoes[ganha], lidas[ganha][1], nome, momentos))
+        encurtou = compridas - quantas(lidas[ganha], COMPRIDO)
     escolhida = max(range(len(lidas)), key=lambda i: len(lidas[i][0]))
     certos, fora = lidas[escolhida]
     for numero, (etiqueta, porque) in fora.items():
-        if porque in (E_ETIQUETA, SO_NARRA) and 2 * len(certos) < len(momentos):
+        if porque in NAO_CONTAM and 2 * len(certos) < len(momentos):
             certos[numero] = etiqueta
     porques = [porque + " de volta" * (numero in certos) for numero, (_texto, porque) in fora.items()]
     for i, (servem, saem) in enumerate(lidas):
@@ -1068,7 +1127,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     seguem = sum((certos[numero].get("fim") or 0) > momentos[numero - 1][1] + 0.01 for numero in certos)
     contados = ", ".join([f"{porques.count(porque)} {porque}" for porque in sorted(set(porques))]
                          + [f"{esperam} espera(m) a imagem"] * bool(esperam) + [f"{seguem} segue(m) na cena seguinte"] * bool(seguem)
-                         + [f"{encurtou} encurtada(s)"] * bool(encurtou))
+                         + [f"{encurtou} encurtada(s)"] * bool(encurtou) + [f"{trocou} que não contava(m) nada, trocada(s)"] * bool(trocou))
     registro_processos.registrar("shopee_video", PROCESSO_DOS_MOMENTOS, f"{do_estilo}",
                                  f"{len(certos)} texto(s) em {len(momentos)} momento(s), da versão {escolhida + 1} de {len(lidas)}"
                                  + (f"; {contados}" if contados else ""), ok=None)

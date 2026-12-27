@@ -130,6 +130,10 @@ _PEDE_PROVA = tuple(tuple(re.compile(padrao, re.I) for padrao in padroes) for pa
     # A bateria do relógio e o defeito que o dos outros teria: "Chega de relógio que descarrega rápido" (27/12/2026).
     (_QUEIXA + r"descarreg\w*|\b(?:n[ãa]o|nunca|sem) (?:\w+ )?descarreg\w*|\b(?:chega|cansad[oa]) d[eoa] (?:\w+ ){0,5}bateria\b",
      r"bateria|carreg|power|autonomia|mah\b|\bdias\b", _NUNCA),
+    # A função que ninguém mostrou: "Ouço som sem o celular", com o relógio só mostrando o controle da música (27/12/2026).
+    (r"\bsem (?:(?:usar|precisar d[eo]) )?(?:(?:o|a|meu|seu) )?(?:celular|telefone|internet|wi-?fi)\b(?! (?:na m[ãa]o|no bolso|por perto))"
+     r"|\bn[ãa]o precis\w* (?:d[eo] )?(?:celular|telefone|internet|wi-?fi)\b",
+     r"\bchip\b|\b[45]g\b|e-?sim\b|offline|sem (?:celular|internet|wi-?fi)|aut[ôo]nom|mem[óo]ria|mp3", _NUNCA),
     (_QUEIXA + r"(?:(?:trav|quebr|arrebent|rasg|fur|solt|descol|desmont|entort|desfi|empen|estrag|enferruj|desbot|encolh|deform|falh"
      r"|engui[çc]|pif)\w*|par(?:a|am) de funcionar|(?:n[ãa]o|nem) (?:dur|funcion|aguent|prest)\w*|dur(?:a|am) pouco)"
      r"|\b(?:n[ãa]o|nunca|sem) (?:\w+ )?(?:arrebent\w+|descol\w+|desmont\w+|entort\w+|desfi(?:a|am|ar)|empen\w+)\b",
