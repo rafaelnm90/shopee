@@ -2841,8 +2841,9 @@ def momentos_nos_vaos(momentos, ocupados, duracao):
     """
     Os textos do momento que cabem entre os ocupados ([(início, fim)], a frase do começo e a chamada), com ENTRE_OS_TEXTOS de
     folga e o "inicio" e o "fim" em que cada um fica na tela: até FICA_O_DO_MOMENTO, e o que ficaria menos de
-    MINIMO_DO_DO_MOMENTO sai.
+    MINIMO_DO_DO_MOMENTO, ou menos do que leva para ler (estilos_da_edicao.letras_no_tempo), sai.
     """
+    import estilos_da_edicao
     momentos, prontos = sorted(momentos or (), key=lambda m: m["inicio"]), []
     for n, momento in enumerate(momentos):
         inicio, fim = max(0.0, float(momento["inicio"])), min(float(momento["fim"]), duracao - 0.1)
@@ -2853,7 +2854,7 @@ def momentos_nos_vaos(momentos, ocupados, duracao):
                 # O texto fica do lado do vão em que sobra mais dele.
                 antes, depois = comeco - ENTRE_OS_TEXTOS - inicio, fim - termino - ENTRE_OS_TEXTOS
                 inicio, fim = (inicio, comeco - ENTRE_OS_TEXTOS) if antes >= depois else (termino + ENTRE_OS_TEXTOS, fim)
-        if fim - inicio >= MINIMO_DO_DO_MOMENTO:
+        if fim - inicio >= MINIMO_DO_DO_MOMENTO and len(momento["texto"]) <= estilos_da_edicao.letras_no_tempo(fim - inicio):
             prontos.append(dict(momento, inicio=round(inicio, 2), fim=round(min(fim, inicio + FICA_O_DO_MOMENTO), 2)))
     return prontos
 

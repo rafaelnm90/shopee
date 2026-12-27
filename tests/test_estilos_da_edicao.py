@@ -1405,6 +1405,48 @@ def test_das_duas_historinhas_fica_a_que_soa_como_gente_contando(conferencia, mo
         "Esse eu passo antes", "Hoje eu nem saio do box"]
 
 
+def test_o_texto_curto_da_tempo_de_ler_antes_de_sair(conferencia, monkeypatch):
+    # O kit de gloss de 27/12/2026: "Esse marrom chegou cheio de MARRA" num momento de 1,4 s, antes da chamada vermelha, e a última
+    # palavra apareceu e sumiu em 0,15 s.
+    frase = "Esse marrom chegou cheio de marra"
+    assert ee._comprido(frase, 1.4) and not ee._comprido(frase, 1.7) and not ee._comprido("O marrom chegou com marra", 1.4)
+    assert [ee.letras_no_tempo(tempo) for tempo in (1.2, 1.4, 1.7, 2.1, 2.2, 5.0)] == [24, 28, 34, 34, 42, 42]
+    # As palavras entram mais juntas no texto que sai cedo, também quando o seguinte só vem bem depois.
+    for texto, sai in (("O marrom chegou com marra", 29.98), ("O marrom chegou com marra", 32.0)):
+        bloco = ee._tempos_dos_textos([{"inicio": 28.58, "fim": sai, "texto": texto, "forte": "marra", "emoji": ""},
+                                       {"inicio": 33.53, "texto": "Ficou comigo", "forte": "", "emoji": ""}], 36.2)[0]
+        assert sai - bloco[-1]["t"] >= 0.6 and round(bloco[1]["t"] - bloco[0]["t"], 2) <= 0.24
+    # O que a chamada cortaria sem tempo de ler fica de fora; o que ainda dá para ler sai antes dela.
+    curtos = [{"inicio": 10.0, "fim": 14.0, "texto": texto, "forte": "", "emoji": ""} for texto in (frase, "O marrom chegou com marra")]
+    assert [t["texto"] for t in ee._fora_da_chamada(curtos, (11.4, 15.0))] == ["O marrom chegou com marra"]
+    # A IA recebe quantas letras cabem no tempo de cada linha, para encurtar.
+    pedidos = []
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 4.4])
+    conferencia.resposta = _resposta([_momento(1, "a caixa", "Jurei que era só um presente", "Jurei"),
+                                      _momento(2, "o marrom", frase, "chegou", forte="marra"),
+                                      _momento(3, "o rosa", "O rosa quase roubou a cena de todos", "roubou", forte="cena")])
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pedidos.append(pedido) or json.dumps(
+        {"1": {"texto": "O marrom veio com marra", "verbo": "veio"},
+         "2": {"texto": "O rosa quase roubou a cena toda", "verbo": "roubou"}}))
+    textos = ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 5.9)
+    # O do rosa voltou com 31 letras para 1,5 s: ainda não dá para ler.
+    assert [t["texto"] for t in textos] == ["Jurei que era só um presente", "O marrom veio com marra"]
+    assert len(pedidos) == 1 and f"1. {frase} (até 28 letras)" in pedidos[0] and "de todos (até 30 letras)" in pedidos[0]
+
+
+def test_o_texto_trocado_pela_imagem_tambem_da_tempo_de_ler(conferencia):
+    curtos = [_curto(0.0, "O preto combina com tudo", fim=3.0), _curto(3.0, "O azul na mão", fim=4.4), _curto(6.0, "Esse já é meu", fim=9.0)]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "azul", "combina": False, "outro": "O azul combina com quase tudo", "forte": "azul"},
+        {"numero": 2, "na_imagem": "rosa", "combina": False, "outro": "O rosa combina com tudo que é meu", "forte": "rosa"},
+        {"numero": 3, "na_imagem": "rosa", "combina": True}]}
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 12.0)
+    # O 2º fica 1,4 s na tela: a troca de 33 letras não daria para ler, e ele sai.
+    assert [t["texto"] for t in prontos] == ["O azul combina com quase tudo", "Esse já é meu"]
+    pedido, _imagens = conferencia.pedidos[-1]
+    assert '2. "O azul na mão" (até 28 letras)' in pedido and '3. "Esse já é meu" (até 34 letras)' in pedido
+
+
 def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):
     # O vídeo sem texto nenhum por muito tempo perde mais que a etiqueta; na Zoeira ela não conta, a graça tem outra forma.
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0])

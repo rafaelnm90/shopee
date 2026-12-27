@@ -5143,6 +5143,9 @@ def test_os_textos_do_momento_vao_nos_vaos_dos_outros():
     assert vaos([_momento(0.5, 6.0, "Um")], [(0.3, 3.3)]) == [("Um", 3.55, 6.0)]
     assert vaos([_momento(8.0, 13.0, "Um"), _momento(13.0, 18.0, "Dois")], chamada) == [("Um", 8.0, 10.75), ("Dois", 14.25, 17.45)]
     assert vaos([], chamada) == vaos(None, ()) == []
+    # O que a chamada deixa com 1,4 s só fica quando dá para ler nesse tempo (o kit de gloss de 27/12/2026).
+    assert vaos([_momento(9.35, 13.0, "Esse marrom chegou cheio de marra")], chamada) == []
+    assert vaos([_momento(9.35, 13.0, "O marrom veio com marra")], chamada) == [("O marrom veio com marra", 9.35, 10.75)]
     # O que já se sabe do lugar dele vai junto, e o que veio da IA não muda.
     veio = _momento(1.0, 9.0, "Um", livre=False)
     assert edicao_video.momentos_nos_vaos([veio], (), 20.0) == [_momento(1.0, 4.2, "Um", livre=False)] and veio["fim"] == 9.0
