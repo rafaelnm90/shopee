@@ -1462,7 +1462,9 @@ def test_o_que_nenhum_instante_mostra_nao_vai_para_a_tela(conferencia, monkeypat
     diario = []
     textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 12.0, diario=diario)
     assert [(t["inicio"], t["texto"]) for t in textos] == [(0.0, "Essa vai comigo na bolsa"), (4.0, "Tem lugar pra cada anel")]
-    assert [linha[-1] for linha in diario] == ["", "", ee.NAO_APARECE]
+    # O diário das amostras traz as linhas da historinha e, depois, o que a conferência disse de cada texto.
+    assert [linha[-1] for linha in diario] == ["", "", ee.NAO_APARECE, f"{ee.NA_CONFERENCIA}: combina",
+                                               f"{ee.NA_CONFERENCIA}: não combina, Tem lugar pra cada anel"]
     assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 0 tirado(s) de 2")
     # A frase que abre o vídeo já foi escolhida e não passa pela conferência.
     textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 12.0, "Cansei de perder brinco")
