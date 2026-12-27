@@ -138,10 +138,11 @@ export function naLista(t) {
   return null;
 }
 
-function guardar(t) {
+/** Guarda um título da lista. O que o app soube `sozinho` não vale mais que uma mudança que ele ainda não viu (guarda.js). */
+function guardar(t, { sozinho = false } = {}) {
   const conferido = tituloConferido(t);
   estado.titulos.set(conferido.id, conferido);
-  estado.guarda.salvar(conferido);
+  estado.guarda.salvar(conferido, { sozinho });
   mudou();
   return conferido;
 }
@@ -190,7 +191,7 @@ export function adicionarTodos(titulos) {
 export function saberOnde(t) {
   const item = naLista(t);
   if (!item || item.onde || !t.onde) return;
-  guardar(comPaginas(juntarFicha(item, t, estado.ajustes.meus)));
+  guardar(comPaginas(juntarFicha(item, t, estado.ajustes.meus)), { sozinho: true });
   agendarProcura();
 }
 
@@ -244,8 +245,8 @@ export function temporadaDe(t, qual) {
   return null;
 }
 
-export function editar(id, campos) {
-  return guardar({ ...estado.titulos.get(id), ...campos });
+export function editar(id, campos, opcoes) {
+  return guardar({ ...estado.titulos.get(id), ...campos }, opcoes);
 }
 
 /** O cadastro à mão, para o que a busca não acha. */
@@ -293,7 +294,7 @@ export async function completar(id, opcoes) {
   if (!antes || !fonte?.detalhar) throw new ErroDaFonte("sumiu");
   const ficha = await fonte.detalhar(antes, opcoes);
   const agora = estado.titulos.get(id);
-  if (agora) guardar(juntarFicha(agora, ficha, estado.ajustes.meus));
+  if (agora) guardar(juntarFicha(agora, ficha, estado.ajustes.meus), { sozinho: true });
   return ficha;
 }
 
@@ -359,7 +360,7 @@ async function sequenciaDe(t, sinal = AbortSignal.timeout(ESPERA_DA_SEQUENCIA)) 
 export async function aprenderSequencias(t) {
   if (!faltaASequencia(t)) return true;
   const achadas = await sequenciaDe(t);
-  for (const [id, sequencia] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { ...sequencia, em: Date.now() } });
+  for (const [id, sequencia] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { ...sequencia, em: Date.now() } }, { sozinho: true });
   return achadas.has(t.id);
 }
 
@@ -403,7 +404,7 @@ export async function procurarSinopse(t) {
   try {
     achada = await fonte.sinopse(t, { sinal: AbortSignal.timeout(ESPERA_DA_SINOPSE) });
     sinopses.set(t.id, "acabou");
-    if (estado.titulos.has(t.id)) editar(t.id, achada ? { sinopseEmPortugues: achada, semSinopseEm: null } : { semSinopseEm: Date.now() });
+    if (estado.titulos.has(t.id)) editar(t.id, achada ? { sinopseEmPortugues: achada, semSinopseEm: null } : { semSinopseEm: Date.now() }, { sozinho: true });
   } catch {
     sinopses.set(t.id, "falhou");
   }
@@ -481,7 +482,7 @@ export async function acharOndeDaLista(agora = Date.now()) {
     const item = estado.titulos.get(id);
     if (!item || item.onde) continue;
     if (lugares.has(id)) saberOnde({ ...item, ...lugares.get(id) });
-    if (!estado.titulos.get(id).onde) guardar({ ...item, perguntadoEm: agora });
+    if (!estado.titulos.get(id).onde) guardar({ ...item, perguntadoEm: agora }, { sozinho: true });
   }
   // Os que entraram enquanto a resposta não vinha.
   await acharOndeDaLista();
@@ -583,7 +584,7 @@ export async function acharPaginas(titulos) {
       if (!achadas) continue;
       const { links = {}, faltou, deGraca, naAssinatura, deGracaAte } = achadas.get(t.id) || {};
       paginas.set(t.id, { links: { ...linksDe(t), ...links }, em: faltou ? undefined : Date.now(), deGraca, naAssinatura, deGracaAte });
-      if (estado.titulos.has(t.id) && !(faltou && !Object.keys(links).length)) guardar(comPaginas(estado.titulos.get(t.id)));
+      if (estado.titulos.has(t.id) && !(faltou && !Object.keys(links).length)) guardar(comPaginas(estado.titulos.get(t.id)), { sozinho: true });
     }
     mudou();
     // O limite do Claude ou a internet acabou: o resto fica para a próxima abertura do app.

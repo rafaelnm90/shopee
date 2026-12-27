@@ -245,6 +245,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   Prime [...] Não era pra vir". Dos streamings, no sorteio e nos Catálogos, só vem o que está neles por assinatura ou de graça. O TMDB
   juntava a isso o que ali só se aluga e outro streaming assina: as lojas dele ficam de fora do pedido (`LOJAS`, no `tmdb.js`), e o
   sorteado é conferido pela ficha antes de sair.
+- 27/12/2026, com o print de uma ficha sem o episódio que o ajudante tinha acabado de marcar: "finalizou o episódio 1, estamos no 2. O
+  ajudante identificou que passou por 2, mas mesmo assim não foi marcado automático no aplicativo". O que passou na TV aparece visto no
+  app, sempre. O que o app sabe sozinho, como a ficha nova, só passa à frente da versão que ele tinha: a lista deste celular pode ainda
+  não saber do que o ajudante marcou.
 
 ## Onde fica cada coisa
 

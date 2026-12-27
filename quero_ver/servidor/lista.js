@@ -2,6 +2,12 @@
 
 import { tituloConferido } from "../publico/js/titulo.js";
 
+/**
+ * Quanto a mudança daqui passa à frente da que está guardada, quando o relógio do celular está adiantado: mais do que o app soma com tudo
+ * o que soube sozinho depois dela (guarda.js).
+ */
+const A_FRENTE = 1000;
+
 /** O título com este id na tabela ("titulos/filme-603"), ou null. */
 export async function lerItem(banco, id) {
   return JSON.parse((await banco.prepare("SELECT dados FROM itens WHERE id = ?1").bind(id).first())?.dados ?? "null");
@@ -17,7 +23,7 @@ export async function nomesDaLista(banco) {
 export async function guardarItem(banco, id, t, agora) {
   await banco.prepare(`
     INSERT INTO itens (id, dados, mudou, ordem) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM itens))
-    ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, mudou = MAX(excluded.mudou, itens.mudou + 1), ordem = excluded.ordem`)
+    ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, mudou = MAX(excluded.mudou, itens.mudou + ${A_FRENTE}), ordem = excluded.ordem`)
     .bind(id, JSON.stringify(t && tituloConferido(t)), agora).run();
 }
 

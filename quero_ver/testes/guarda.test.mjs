@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { guardaDaNuvem, guardaDoClaude } from "../publico/js/guarda.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { montar } from "../servidor/index.js";
+import { guardarItem } from "../servidor/lista.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 
 globalThis.window ??= { addEventListener() {} };
@@ -24,6 +25,7 @@ async function nuvem() {
   const rede = { fora: false };
   return {
     rede,
+    banco: ambiente.BANCO,
     async celular(minhaLoja = loja()) {
       const cookie = (await pedir("entrar", { senha: "pipoca doce" })).headers.get("set-cookie").split(";")[0];
       const guarda = guardaDaNuvem({ loja: minhaLoja, espera: 1e6, trocar: async (corpo) => {
@@ -106,6 +108,45 @@ test("entre dois celulares vale a mudança mais nova, e o tirado some nos dois",
   } finally {
     Date.now = deVerdade;
   }
+});
+
+test("o que o app soube sozinho não esconde nem apaga o que foi marcado sem este celular saber", async () => {
+  const casa = await nuvem();
+  const a = await casa.celular();
+  const dark = { id: "serie-2", tipo: "serie", titulo: "Dark", estado: "quero", adicionado: 1 };
+  a.guarda.salvar(dark);
+  await a.guarda.sincronizar();
+  const marcado = { ...dark, vistos: { 1: "1" } };
+  await guardarItem(casa.banco, "titulos/serie-2", marcado, Date.now());
+  // A ficha nova chega antes da marca, e é guardada por cima da cópia que este celular ainda tem.
+  a.guarda.salvar({ ...dark, sinopse: "Quatro famílias." }, { sozinho: true });
+  await a.guarda.sincronizar();
+  const outro = await casa.celular();
+  await outro.guarda.recomecar();
+  for (const { visto } of [a, outro]) assert.deepEqual(visto.titulos, [marcado]);
+
+  // Sem ninguém ter mexido nele, o que o app soube vai para os outros aparelhos; e o que a pessoa muda vale mais que a marca.
+  a.guarda.salvar({ ...marcado, sinopse: "Quatro famílias." }, { sozinho: true });
+  await a.guarda.sincronizar();
+  await outro.guarda.sincronizar();
+  assert.equal(outro.visto.titulos[0].sinopse, "Quatro famílias.");
+  a.guarda.salvar(dark);
+  await a.guarda.sincronizar();
+  await outro.guarda.sincronizar();
+  assert.deepEqual(outro.visto.titulos, [dark]);
+});
+
+test("com o relógio do celular adiantado, a marca do servidor também vale mais que o que o app soube sozinho", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 9_000_000 });
+  const casa = await nuvem();
+  const a = await casa.celular();
+  const dark = { id: "serie-2", tipo: "serie", titulo: "Dark", estado: "quero", adicionado: 1 };
+  a.guarda.salvar(dark);
+  await a.guarda.sincronizar();
+  await guardarItem(casa.banco, "titulos/serie-2", { ...dark, vistos: { 1: "1" } }, 1_000_000);
+  for (const nota of [7, 8, 9]) a.guarda.salvar({ ...dark, nota }, { sozinho: true });
+  await a.guarda.sincronizar();
+  assert.deepEqual(a.visto.titulos[0].vistos, { 1: "1" });
 });
 
 test("uma lista maior que uma remessa vai e volta inteira", async () => {

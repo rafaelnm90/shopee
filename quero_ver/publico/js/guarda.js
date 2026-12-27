@@ -5,9 +5,10 @@
  *   seguida, sozinha. No celular novo ou resetado, a lista volta de lá.
  * - guardaDoClaude, na versão que abre dentro do Claude: o banco do próprio artifact, na conta da pessoa.
  *
- * Comandos: abrir({aoChegar, aoFalhar, aoMudarNuvem}), salvar(titulo), apagar(id), salvarAjustes(ajustes) e, para o que
- * dá para buscar de novo (os catálogos do Claude, as sugestões do dia), lerCatalogos() e salvarCatalogo(chave, dados).
- * O aoChegar recebe {titulos, ajustes, confirmado}: sem a confirmação, uma lista vazia pode ser só a internet demorando.
+ * Comandos: abrir({aoChegar, aoFalhar, aoMudarNuvem}), salvar(titulo, {sozinho}), apagar(id), salvarAjustes(ajustes) e, para o
+ * que dá para buscar de novo (os catálogos do Claude, as sugestões do dia), lerCatalogos() e salvarCatalogo(chave, dados).
+ * O aoChegar recebe {titulos, ajustes, confirmado}: sem a confirmação, uma lista vazia pode ser só a internet demorando. O
+ * `sozinho` é o que o app soube sem a pessoa mexer em nada, como a ficha nova.
  */
 
 import { lugaresDe, semLugar } from "./filtros.js";
@@ -98,8 +99,13 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
     }
   }
 
-  function mudar(id, dados) {
-    itens[id] = { dados, mudou: Math.max(agora(), (itens[id]?.mudou || 0) + 1) };
+  /**
+   * Entre dois aparelhos vale a mudança mais nova. O que o app soube `sozinho` só passa à frente do que ele já tinha: este celular pode
+   * ainda não saber do episódio que o ajudante marcou, e a ficha nova, guardada por cima da cópia velha, o desmarcaria.
+   */
+  function mudar(id, dados, sozinho = false) {
+    const antes = itens[id]?.mudou || 0;
+    itens[id] = { dados, mudou: sozinho && antes ? antes + 1 : Math.max(agora(), antes + 1) };
     saida.add(id);
     gravar();
     // Várias mudanças seguidas vão juntas.
@@ -191,7 +197,7 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
 
     sincronizar,
     nuvem: () => ({ situacao, faltam: saida.size }),
-    salvar: (t) => mudar(`titulos/${t.id}`, semRepetirALista(t, daLista)),
+    salvar: (t, { sozinho } = {}) => mudar(`titulos/${t.id}`, semRepetirALista(t, daLista), sozinho),
     apagar: (id) => mudar(`titulos/${id}`, null),
     salvarAjustes: (ajustes) => mudar(AJUSTES, ajustes),
 

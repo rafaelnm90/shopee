@@ -243,6 +243,37 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await pagina.getByText("Na TV: Duna. 33 min de 2h35. Marco sozinho quando acabar.").waitFor();
   }));
 
+  test("a ficha que o aviso da marca abre mostra o episódio visto, mesmo quando os dados dela chegam antes da lista", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await porNaLista(c, "Dark");
+    const ajudante = await ligar(c, casa);
+    await voltarDepoisDe(pagina, -80);
+    await elo(/^Dark,/).click();
+    await botao("Vou ver na TV").click();
+    const em = Number((await c.chamada()).dados.em);
+    await tudoSalvo(pagina);
+    const antes = await pagina.evaluate(() => JSON.parse(localStorage.getItem("quero-ver:itens"))["titulos/serie-70523"].dados.ondeEm);
+    // O app não está à vista quando o ajudante marca.
+    await pagina.goto("about:blank");
+    const { avisos: [aviso] } = await ajudante.olhar(em, 0, 60, NA_NETFLIX);
+    assert.deepEqual([aviso.titulo, aviso.abrir], ["Dark T1 E1 visto", "#t-serie-70523"]);
+
+    // A lista nova só chega depois de a ficha estar guardada.
+    const segura = Promise.withResolvers();
+    await pagina.route("**/api/trocar", async (rota) => {
+      const resposta = await rota.fetch();
+      await segura.promise;
+      await rota.fulfill({ response: resposta });
+    }, { times: 1 });
+    await pagina.goto(casa.endereco + "/" + aviso.abrir);
+    await pagina.waitForFunction((antes) => JSON.parse(localStorage.getItem("quero-ver:itens"))["titulos/serie-70523"].dados.ondeEm !== antes, antes);
+    segura.resolve();
+    await daVez(pagina, "O próximo é o T1 E2");
+    await tudoSalvo(pagina);
+    const { itens } = await pagina.evaluate(async () => (await fetch("/api/trocar", { method: "POST", body: JSON.stringify({ desde: 0, mudancas: [] }) })).json());
+    assert.deepEqual(itens.find((i) => i.id === "titulos/serie-70523").dados.vistos, { 1: "1" });
+  }));
+
   test("na série, diz o episódio; o Cancelar para o ajudante, também no que ele achou sozinho", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     await porNaLista(c, "Dark", "Duna");
