@@ -1017,7 +1017,7 @@ describe("no celular", { concurrency: 4 }, () => {
     // São duas de 2024, e o outro sorteio nunca repete a que acabou de sair.
     const daVezNaPlaca = pagina.getByRole("heading", { name: /^(Varinhas|Rick and Morty: O Anime)$/ });
     await daVezNaPlaca.waitFor();
-    if (/^Rick/.test(await daVezNaPlaca.textContent())) await botao("Sortear outro").click();
+    if (/^rick/i.test(await daVezNaPlaca.textContent())) await botao("Sortear outro").click();
     await naPlaca("Varinhas");
     await pagina.getByText("Saiu Varinhas: A Série, mas este vem antes, mesmo fora dos filtros. O que saiu conta a história de novo, desde o começo: dá para ver sem os outros.").waitFor();
     await c.fiscalizar("a outra versão no sorteio");
