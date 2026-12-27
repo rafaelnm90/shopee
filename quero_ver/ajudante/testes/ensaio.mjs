@@ -587,6 +587,8 @@ if (ligou && TRECHO === "tvs") {
     await celular.achar("Achei: BoJack Horseman T1 E3");
     celular.foto("leu na tela da LG");
     conferir("a IA recebeu a foto, em JPG", recebida?.startsWith("data:image/jpeg;base64,/9j/"), recebida?.length);
+    // Com o play de volta, os controles somem da tela, e o tempo corre.
+    lg.foto = imagem("point 0,0");
     await celular.tocar(/^É outro episódio$/);
     await ate("o botão abre a ficha no Quero Ver", async () => (await paginasAbertas().catch(() => [])).some(({ url }) => url.endsWith(`#t-${serie.id}`)) && serie.titulo, 30);
     await abrirOAjudante();
@@ -607,13 +609,17 @@ if (ligou && TRECHO === "tvs") {
     celular.foto("a LG na escolha do perfil");
     lg.foto = imagem("point 0,0");
     await ate("contando", temAviso(/^Duna na TV: Começou agora\./), 60);
-    // Pode haver uma ainda a caminho.
-    await esperar(10_000);
-    const { fotos } = lg;
-    await esperar(15_000);
-    conferir("daí em diante, ninguém a fotografa", lg.fotos === fotos, `${fotos} fotos`);
-    await tocarNoAviso("Duna na TV", /^Parar$/);
+    // A tela continua a dizer o que passa: sem ninguém tocar em nada, a conta para no catálogo e passa a outro da lista.
+    lg.foto = imagem("rectangle 60,60 600,120");
+    casa.mundo.ia = () => "Início\nSéries\nFilmes\nMinha lista";
+    await ate("a conta parou no catálogo", temAviso(/^Duna na TV: (Esperando começar na Netflix|Parado em )/), 60);
+    casa.mundo.ia = () => "BoJack Horseman\nT1:E4 O nome do episódio\n01:00\n-24:00";
+    await ate("e passou ao que a pessoa pôs com o controle", temAviso(/^BoJack Horseman T1 E4 na TV: /), 60);
+    celular.foto("a LG em outro da lista");
+    await tocarNoAviso("BoJack Horseman T1 E4 na TV", /^(Parar|Não sou eu)$/);
     celular.shell("cmd statusbar collapse");
+    // Na antena não há o que fotografar: daqui em diante, o assunto são as outras TVs.
+    lg.app = "com.webos.app.livetv";
     tv.shell("input keyevent WAKEUP");
   });
 
