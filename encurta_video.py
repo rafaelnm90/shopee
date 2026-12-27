@@ -31,6 +31,10 @@ import videos
 
 LIGADO = False
 
+# Os exemplos em qualidade total, que vão ao privado do Rafael: só os da última amostra, apagados depois de mandados. Ao Claude, pelos
+# casos, vai uma cópia leve de cada um: três vídeos compridos em 1080x1920 passariam do que o GitHub aceita num arquivo.
+PASTA_DOS_EXEMPLOS = os.path.expanduser("~/shopee_video/exemplos_curtos")
+
 COMPRIDO = 30.0                 # s: até aqui, o vídeo vai inteiro
 ALVO = (17.0, 25.0)             # s do vídeo encurtado, sem a capa e a cena da frase
 PEDACO = (1.6, 3.2)             # s de cada pedaço
@@ -297,14 +301,17 @@ def contar():
 
 def fazer_as_amostras(quantas=3):
     """
-    No servidor: `quantas` amostras, cada uma com o vídeo como veio, o inteiro editado e o encurtado editado, no mesmo estilo, nos casos do
-    Claude (casos_robo). Nada é postado nem mandado a ninguém, e o log só tem números e motivos fixos.
+    No servidor: `quantas` amostras, cada uma com o vídeo como veio, o inteiro editado e o encurtado editado, no mesmo estilo: os dois
+    editados na PASTA_DOS_EXEMPLOS e uma cópia leve de tudo nos casos do Claude (casos_robo). Nada é postado nem mandado a ninguém, e o log
+    só tem números e motivos fixos.
     """
     import casos_robo
     pasta = casos_robo.guardar(None, "curtos", "amostra", "o vídeo comprido sem fala encurtado (P475 1), para o Claude ver")
     if not pasta:
         print("O caso não abriu")
         return 1
+    shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
+    os.makedirs(PASTA_DOS_EXEMPLOS)
     feitas = 0
     for arquivo, link, duracao in compridos():
         if feitas >= quantas:
@@ -316,7 +323,7 @@ def fazer_as_amostras(quantas=3):
             continue
         nome, foto, _link = produto
         numero, comeco = feitas + 1, time.monotonic()
-        curto = os.path.join(pasta, f"{numero}_curto_sem_edicao.mp4")
+        curto = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_curto_sem_edicao.mp4")
         usados = encurtar(arquivo, nome, curto)
         if not usados:
             motivo = registro_processos.sequencia("shopee_video", PROCESSO, "2000-01-01 00:00:00")
@@ -325,12 +332,15 @@ def fazer_as_amostras(quantas=3):
         estilo = ESTILOS_DAS_AMOSTRAS[feitas % len(ESTILOS_DAS_AMOSTRAS)]
         como, anotado = [], {}
         for entrada, sobra in ((arquivo, "inteiro"), (curto, "curto")):
-            destino = os.path.join(pasta, f"{numero}_{sobra}.mp4")
+            destino = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_{sobra}.mp4")
             motivo, jeito, _detalhe = edicao_video.editar_para_postar(entrada, foto, destino, nome, estilo=estilo,
                                                                       anotar=anotado.setdefault(sobra, {}))
             segundos = f" ({videos.duracao(destino):.0f} s)" if os.path.exists(destino) else ""
             como.append(f"{sobra}: {motivo or jeito}{segundos}")
-        shutil.copy(arquivo, os.path.join(pasta, f"{numero}_como_veio.mp4"))
+        for video, sobra in ((arquivo, "como_veio"), (curto, "curto_sem_edicao"), *(
+                (os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_{sobra}.mp4"), sobra) for sobra in ("inteiro", "curto"))):
+            if os.path.exists(video) and not videos.copia_leve(video, os.path.join(pasta, f"{numero}_{sobra}.mp4")):
+                como.append(f"sem a cópia leve ({sobra})")
         with open(os.path.join(pasta, f"{numero}.json"), "w", encoding="utf-8") as saida:
             json.dump({"nome": nome, "link": link, "pedacos": usados, "duracao": duracao, "estilo": estilo, "como": como,
                        "anotado": anotado}, saida, ensure_ascii=False, indent=1, default=list)
@@ -345,23 +355,24 @@ def fazer_as_amostras(quantas=3):
 
 def mandar_as_amostras(quais):
     """
-    As amostras que o Claude viu e aprovou (quais: os números, separados por vírgula), do caso mais novo, no privado do Rafael: um álbum
-    por vídeo, com o inteiro ao lado do encurtado. No log, só quantas foram.
+    As amostras que o Claude viu e aprovou (quais: os números, separados por vírgula) no privado do Rafael, em qualidade total: um álbum
+    por vídeo, com o inteiro ao lado do encurtado. Com todas mandadas, a pasta sai. No log, só quantas foram.
     """
-    import casos_robo
-    casos = sorted(nome for nome in os.listdir(casos_robo.PASTA) if nome.endswith("-curtos")) if os.path.isdir(casos_robo.PASTA) else []
     numeros = [numero.strip() for numero in (quais or "").split(",") if numero.strip().isdigit()]
     foram = 0
     for ordem, numero in enumerate(numeros, 1):
-        par = [os.path.join(casos_robo.PASTA, casos[-1], f"{numero}_{sobra}.mp4") for sobra in ("inteiro", "curto")] if casos else []
-        if not par or not all(os.path.exists(caminho) for caminho in par):
+        par = [os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_{sobra}.mp4") for sobra in ("inteiro", "curto")]
+        if not all(os.path.exists(caminho) for caminho in par):
             continue
         inteiro, curto = (round(videos.duracao(caminho)) for caminho in par)
         foram += bool(avisar_rafael.mandar_videos_lado_a_lado(par, (
             f"🎬 Exemplo {ordem} de {len(numeros)} (P475): o mesmo vídeo, inteiro e encurtado pelo servidor.\n\n"
             f"1º: inteiro, como é hoje, com {inteiro} segundos.\n2º: encurtado, com {curto} segundos.\n\nNada está ligado ainda.")))
     print(f"Exemplos mandados: {foram} de {len(numeros)}")
-    return 0 if foram and foram == len(numeros) else 1
+    if not foram or foram != len(numeros):
+        return 1
+    shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
+    return 0
 
 
 def main(argumentos):

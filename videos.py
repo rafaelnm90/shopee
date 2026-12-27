@@ -1816,6 +1816,17 @@ def video_dos_segundos(caminho, destino, recorte=None, timeout=None, rodar=subpr
     return saiu
 
 
+def copia_leve(caminho, destino, largura=540, timeout=300):
+    """Uma cópia pequena do vídeo, com o som, só para alguém assistir (os casos do Claude têm limite de tamanho). True quando saiu."""
+    comando = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", caminho, "-vf", f"scale={largura}:-2", "-c:v", "libx264", "-preset",
+               "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", destino]
+    try:
+        feito = subprocess.run(comando, capture_output=True, timeout=timeout)
+        return feito.returncode == 0 and os.path.isfile(destino) and os.path.getsize(destino) > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _trechos(segundos):
     """Os segundos em trechos seguidos: [3, 4, 5, 9] dá [(3, 5), (9, 9)]."""
     trechos = []

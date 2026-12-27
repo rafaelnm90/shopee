@@ -242,36 +242,42 @@ def test_as_amostras_vao_aos_casos_com_o_inteiro_e_o_curto_no_mesmo_estilo(monke
         shutil.copy(entrada, destino)
         return "", "editado", ""
     monkeypatch.setattr(curto.edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(curto.videos, "copia_leve", lambda origem, destino: bool(open(destino, "wb").write(b"leve")))
+    os.makedirs(curto.PASTA_DOS_EXEMPLOS)
+    open(os.path.join(curto.PASTA_DOS_EXEMPLOS, "3_inteiro.mp4"), "wb").close()
     assert curto.main(["amostras", "1"]) == 0
     assert editados == [("relogio.mp4", curto.ESTILOS_DAS_AMOSTRAS[0]), ("1_curto_sem_edicao.mp4", curto.ESTILOS_DAS_AMOSTRAS[0])]
-    assert {"1_inteiro.mp4", "1_curto.mp4", "1_como_veio.mp4", "1.json", "1_foto.jpg"} <= set(os.listdir(caso))
+    # Ao Claude vai a cópia leve de cada um; os editados inteiros ficam para o privado do Rafael, e os da amostra de antes saem.
+    assert {"1_inteiro.mp4", "1_curto.mp4", "1_como_veio.mp4", "1_curto_sem_edicao.mp4", "1.json", "1_foto.jpg"} <= set(os.listdir(caso))
+    assert (caso / "1_inteiro.mp4").read_bytes() == b"leve" and (caso / "1_curto.mp4").read_bytes() == b"leve"
+    assert sorted(os.listdir(curto.PASTA_DOS_EXEMPLOS)) == ["1_curto.mp4", "1_curto_sem_edicao.mp4", "1_inteiro.mp4"]
     dito = capsys.readouterr().out
     assert "Amostras nos casos: 1 de 1" in dito and "Segredo" not in dito and "https" not in dito
     assert curto.main([]) == 2
 
 
-def test_so_as_amostras_aprovadas_pelo_claude_vao_ao_rafael(monkeypatch, tmp_path, capsys):
-    import casos_robo
-    monkeypatch.setattr(casos_robo, "PASTA", str(tmp_path))
-    mandados = []
+def test_so_as_amostras_aprovadas_pelo_claude_vao_ao_rafael(monkeypatch, capsys):
+    pasta, mandados = curto.PASTA_DOS_EXEMPLOS, []
     monkeypatch.setattr(curto.avisar_rafael, "mandar_videos_lado_a_lado", lambda par, legenda: mandados.append((par, legenda)) or True)
     monkeypatch.setattr(curto.videos, "duracao", lambda video: 49.6 if "inteiro" in video else 23.9)
-    assert curto.main(["mandar", "1"]) == 1 and not mandados                            # nenhum caso ainda
-    for caso in ("20261227-050000-curtos", "20261227-060000-curtos", "20261227-070000-postar"):
-        (tmp_path / caso).mkdir()
-        for numero in (1, 2, 3):
-            for sobra in ("inteiro", "curto"):
-                (tmp_path / caso / f"{numero}_{sobra}.mp4").write_bytes(b"mp4")
+    assert curto.main(["mandar", "1"]) == 1 and not mandados                            # nenhum exemplo ainda
+    os.makedirs(pasta)
+    for numero in (1, 2, 3):
+        for sobra in ("inteiro", "curto"):
+            with open(os.path.join(pasta, f"{numero}_{sobra}.mp4"), "wb") as saida:
+                saida.write(b"mp4")
+
+    # O que falta ou não é número não vira outro exemplo, o log diz que faltou, e a pasta fica para a próxima vez.
+    assert curto.main(["mandar", "2,9,x"]) == 1 and len(mandados) == 1 and os.path.isdir(pasta)
+    assert curto.main(["mandar"]) == 1 and len(mandados) == 1
+    mandados.clear()
     capsys.readouterr()
 
     assert curto.main(["mandar", "1, 3"]) == 0
-    mais_novo = tmp_path / "20261227-060000-curtos"
     assert [par for par, _legenda in mandados] == [
-        [str(mais_novo / f"{numero}_inteiro.mp4"), str(mais_novo / f"{numero}_curto.mp4")] for numero in (1, 3)]
+        [os.path.join(pasta, f"{numero}_inteiro.mp4"), os.path.join(pasta, f"{numero}_curto.mp4")] for numero in (1, 3)]
     assert "Exemplo 1 de 2" in mandados[0][1] and "Exemplo 2 de 2" in mandados[1][1]
     assert "com 50 segundos" in mandados[0][1] and "com 24 segundos" in mandados[0][1] and "Nada está ligado ainda" in mandados[0][1]
     assert capsys.readouterr().out.strip() == "Exemplos mandados: 2 de 2"
-
-    # O que falta ou não é número não vira outro exemplo, e o log diz que faltou.
-    assert curto.main(["mandar", "2,9,x"]) == 1 and len(mandados) == 3
-    assert curto.main(["mandar"]) == 1
+    # Mandados todos, os arquivos grandes saem do servidor.
+    assert not os.path.exists(pasta)

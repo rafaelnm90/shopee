@@ -1182,3 +1182,15 @@ def test_o_compasso_da_musica_diz_onde_cada_batida_cai(tmp_path):
     # Sem batida (o chiado) ou sem som, nenhum compasso.
     assert videos.compasso(_wav(tmp_path / "chiado.wav", numpy.random.default_rng(6).standard_normal(taxa * 8) * 0.1)) is None
     assert videos.compasso(str(tmp_path / "nao_ha.mp4")) is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_a_copia_leve_e_menor_e_leva_o_som(tmp_path):
+    grande, leve = tmp_path / "grande.mp4", tmp_path / "leve.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=2", "-f", "lavfi", "-i",
+                    "sine=440:d=2", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(grande)],
+                   check=True)
+    assert videos.copia_leve(str(grande), str(leve))
+    assert videos.tamanho_do_quadro(str(leve)) == (540, 960) and videos.tem_audio(str(leve))
+    assert abs(videos.duracao(str(leve)) - 2) < 0.2 and leve.stat().st_size < grande.stat().st_size
+    assert not videos.copia_leve(str(tmp_path / "sumiu.mp4"), str(tmp_path / "nada.mp4"))
