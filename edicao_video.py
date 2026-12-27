@@ -3913,10 +3913,10 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), d
         return FORA_DA_FORMULA if formula else FORMULA_FORA_DA_VEZ
     if tem_marca(limpa, marcas or ()):
         return COM_A_MARCA
-    if fala_de_promocao(frase):
-        return COM_PROMOCAO
     if _COPIA.search(limpa):
         return PARECE_COPIA
+    if fala_de_promocao(frase):
+        return COM_PROMOCAO
     if promessas.promessa(limpa, nome):
         return promessas.promessa(limpa, nome)
     if promessas.sem_prova(limpa, nome if dito is None else dito, visto):
@@ -6214,8 +6214,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # fora da medição da P390 1.
         _anotar_a_abertura(anotar, medida, vez_da_frase if cena or comeco in (resumo.get("textos") or ()) else "",
                            textos.get("gancho"))
-        if anotar is not None:
-            anotar["na_tela"] = _tempos_na_tela(plano, resumo)
+        na_tela = _tempos_na_tela(plano, resumo)
+        if anotar is not None and na_tela:
+            anotar["na_tela"] = na_tela
         _largar_o_corpo(corpo if nome_do_estilo else com_musica)
         _largar_a_cena(pasta_da_cena)
         cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
