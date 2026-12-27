@@ -839,6 +839,16 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       y 1245; a seta, x até 345 e y de 975 a 1180). Na 1ª versão, a ponta do chinelo saía da tela, e o cartão tapava a sola do da frente: os três
       foram para 86% do tamanho, e os de trás, um pouco mais para a esquerda que na foto.
 
+93. **A letra em cima do produto, e a piada lida ao pé da letra (27/12, 11h45).** Assistindo inteiros aos exemplos do vídeo encurtado que o
+    servidor edita sozinho. **O que aprendi:**
+    - "O visor é nítido" em cima do visor esconde o que a frase mostra. Antes de desenhar, olhar onde o produto fica **o vídeo todo**: no meio,
+      com o alto livre, os textos vão ao lado da miniatura, um pouco menores. O servidor mede isso pelo desenho de cada lugar (a parede lisa dá
+      uns 2, e o produto de perto, de 5 para cima), depois de a IA dizer que o alto está livre;
+    - a conferência que olha cada frase com a imagem não entende piada: "Levei a casa inteira pra aula" virou "Estojo solto". Quando ela recusa
+      quase tudo, o defeito é dela, e não da historinha. O que ela pega bem é a cor, o cômodo e a parte do produto;
+    - "Garanta o seu..." pede o produto, nunca uma função dele ("toque inteligente");
+    - no vídeo encurtado, cada corte precisa do seu texto: 4 s só com a imagem, no meio de um vídeo de 17 s, parece esquecimento.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
