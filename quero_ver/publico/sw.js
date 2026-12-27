@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "20414c3f4b";
+const VERSAO = "293ce24cd3";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -23,7 +23,7 @@ const ARQUIVOS = {
   "/js/em_portugues.js": "sha256-SDVjiBFguQWmrx6a8+/cTb7jxakNguMSmiwWu4NgF1g=",
   "/js/episodio_aleatorio.js": "sha256-wy77/sLhis/ovdMF402Z0A7FkY+vIKMHrVaIyeaLDUM=",
   "/js/episodios.js": "sha256-qvdsdthTA114fm2fP2ew15Aszztb5RYjgixdPvg/MZo=",
-  "/js/ficha.js": "sha256-zCK/HktPMuuFRbx4Q/q6Avw3JVxQr1y58TJpEs8/CPg=",
+  "/js/ficha.js": "sha256-sA1Y7z+kJV7zfaIMMoQJEj8Bo4GzqEmjZ15kid6pDyM=",
   "/js/ficha_episodios.js": "sha256-aIgeM1akKRMtX4wUgviIXscJD37TWwb7ubuFvX5xnQQ=",
   "/js/filtros.js": "sha256-O6SuKWZ6aQRR7RHXeZR2rB8gG9hMxPtptkwFB2Fayaw=",
   "/js/franquias.js": "sha256-e9c2W7dGDQlo40TneaJtj57RVEmyrDgIpLSNf181d80=",
@@ -55,12 +55,12 @@ const ARQUIVOS = {
   "/js/titulo.js": "sha256-bGTyBDKum+Vd/46rIRml8dVfUldqSHOcaTVbCFFy2DE=",
   "/js/tmdb.js": "sha256-UkqpbgQ5dOA3QbJVdE7bwM1qm9bi7S2/J9US3ebicH0=",
   "/js/topicos.js": "sha256-cxR8pyoeup5/UoEGC8ClK4rQeXRQCwHeIWnSSPaX1k0=",
-  "/js/topicos_na_tela.js": "sha256-KW4hSs2HxuoFUDLUUuL9LtI9tYN/3N5nbdDrEWk7Zsc=",
+  "/js/topicos_na_tela.js": "sha256-CUmc/swPJVSsWNtnECaOA2nLcxYHsxHnpYtZCVJpLOs=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",
   "/js/vendo.js": "sha256-FSkFZjo5KaHrMyHGLrtxU+biPGsJz+C+9BP3C4B1LOs=",
   "/js/versao_nova.js": "sha256-0WTLqmJcT8+KNaQDl2SDxm3kTmo2rWZFQMlb+znhKPE=",
   "/js/wikipedia.js": "sha256-WTu+QvSCwWfXXlIXP9liE0Bko46xGvEZGb5vs8C5I/A=",
-  "/estilo.css": "sha256-We/bKi2S6jCkLayQzIkUwHdLsl8GiKgphIZP8nAIuB0=",
+  "/estilo.css": "sha256-+H+MhP0wQ+WoNWLHCBMKk8ObnUMENMXUrXbyf5vIGpM=",
   "/fontes/archivo.woff2": "sha256-46KOreIakAxxVaJHdX9LKDTAe7fvB61++lXOuqwej14=",
   "/fontes/neon.woff2": "sha256-U4qP1tdWjr7vUrvdBLQ1KETybVGXSoCubtj4ol+91AI=",
   "/icones/icone.svg": "sha256-uyTUc3rrp5+u+pAW+7WHaDPOhCUI0NtkCc2A4h1A4L8=",

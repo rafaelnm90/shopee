@@ -310,6 +310,7 @@ export function criarFicha(raiz, { aoFechar }) {
       rolagens.clear();
       raiz.hidden = true;
       raiz.replaceChildren();
+      topicos.mostrar(null);
     },
     aoMudar() {
       if (id === null) return;

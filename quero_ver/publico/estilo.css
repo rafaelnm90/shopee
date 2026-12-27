@@ -168,7 +168,7 @@ button:disabled { opacity: .45; cursor: default; }
 .trilho::-webkit-scrollbar { display: none; }
 
 .seletor { flex: none; }
-select {
+select, .abre-a-lista {
   padding: 0 36px 0 14px;
   border: 1px solid var(--fio);
   border-radius: var(--raio);
@@ -179,6 +179,18 @@ select {
     var(--mesa);
   text-overflow: ellipsis;
 }
+/* O botão que abre uma lista embaixo dele, com cara de seletor: ali dá para marcar mais de um. */
+.abre-a-lista { width: 100%; min-height: 48px; padding-block: 8px; font-weight: 560; line-height: 1.25; text-align: left; }
+.abre-a-lista[aria-expanded="true"] {
+  border-color: var(--aceso);
+  background:
+    linear-gradient(135deg, transparent 50%, currentColor 50%) right 18px center / 6px 6px no-repeat,
+    linear-gradient(-135deg, transparent 50%, currentColor 50%) right 12px center / 6px 6px no-repeat,
+    var(--mesa);
+}
+.opcoes { margin-top: 6px; padding: 2px 14px 14px; border: 1px solid var(--fio); border-radius: var(--raio); background: var(--mesa); }
+.opcoes li { border-bottom: 1px solid var(--risca); }
+.opcoes .placa-botao { margin-top: 12px; }
 .seletor select { height: 46px; max-width: 240px; font-weight: 560; }
 .seletor.aceso select { background-color: var(--aceso); border-color: var(--aceso); color: var(--tinta); }
 option { background: var(--mesa); color: var(--texto); }
@@ -639,7 +651,7 @@ option { background: var(--mesa); color: var(--texto); }
 }
 
 @media (hover: hover) {
-  .botao:hover, .placa-botao:hover, .seletor select:hover, .seta:not(:disabled):hover { border-color: var(--aceso); }
+  .botao:hover, .placa-botao:hover, .seletor select:hover, .abre-a-lista:hover, .seta:not(:disabled):hover { border-color: var(--aceso); }
   .cartao:hover .caixinha { transform: translateY(-5px); }
   .por:hover span { background-color: var(--anil); }
   .por[aria-pressed="true"]:hover span, .por.visto:hover span { background-color: #fff; }

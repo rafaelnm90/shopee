@@ -952,24 +952,44 @@ describe("no celular", { concurrency: 4 }, () => {
       await botao("Desenho", sorteio).click();
       await sorteio.getByText("3 títulos em Desenho").waitFor();
 
-      // Na ficha, um toque põe ou tira, e o tópico novo já nasce com o título.
+      // Na ficha, um botão diz em quais tópicos o título está e abre a lista deles. Cada toque põe ou tira, e o novo já nasce com o título.
       await elo("Minha lista").click();
       await elo(/^Fleabag,/).click();
       const ficha = pagina.locator("#ficha");
+      const naFicha = ficha.getByRole("group", { name: "Tópicos" });
+      const emQuais = naFicha.getByRole("button").first();
+      const aberta = async () => [await emQuais.getAttribute("aria-expanded"), (await naFicha.getByRole("button").allInnerTexts()).slice(1)];
+      assert.equal(await emQuais.innerText(), "Sem tópico");
+      assert.deepEqual(await aberta(), ["false", []], "fechada, ela não mostra tópico nenhum");
+      await emQuais.click();
+      assert.deepEqual(await aberta(), ["true", ["Desenho", "Novo tópico"]]);
       await botao("Desenho", ficha).click();
       assert.equal(await botao("Desenho", ficha).getAttribute("aria-pressed"), "true");
-      await botao("Desenho", ficha).click();
-      assert.equal(await botao("Desenho", ficha).getAttribute("aria-pressed"), "false");
+      assert.equal(await emQuais.innerText(), "Tópico: Desenho");
       await botao("Novo tópico", ficha).click();
       await pagina.getByLabel("Ou escreva outro nome").fill("  para   rir ");
       await botao("Criar o tópico").click();
       assert.equal(await botao("para rir", ficha).getAttribute("aria-pressed"), "true");
+      assert.equal(await emQuais.innerText(), "Tópicos: Desenho e para rir");
+      await c.fiscalizar("a ficha com a lista dos tópicos aberta");
+      await botao("Desenho", ficha).click();
+      assert.equal(await botao("Desenho", ficha).getAttribute("aria-pressed"), "false");
+      assert.equal(await emQuais.innerText(), "Tópico: para rir");
+      assert.deepEqual(await aberta(), ["true", ["Desenho", "para rir", "Novo tópico"]], "ela espera a pessoa marcar todos os que quiser");
+      await emQuais.click();
+      assert.deepEqual(await aberta(), ["false", []]);
       await c.fiscalizar("a ficha com os tópicos");
+      await emQuais.click();
       await botao("Na lista", ficha).click();
       await botao("Quero ver", ficha).waitFor();
-      assert.ok(await ficha.getByRole("group", { name: "Tópicos" }).isHidden(), "fora da lista, não há tópico");
+      assert.ok(await naFicha.isHidden(), "fora da lista, não há tópico");
       await botao("Desfazer").click();
-      assert.equal(await botao("para rir", ficha).getAttribute("aria-pressed"), "true");
+      assert.equal(await emQuais.innerText(), "Tópico: para rir");
+      assert.deepEqual(await aberta(), ["false", []]);
+      await emQuais.click();
+      await botao("Voltar", ficha).click();
+      await elo(/^Fleabag,/).click();
+      assert.deepEqual(await aberta(), ["false", []], "a ficha abre com ela fechada");
       await botao("Voltar", ficha).click();
 
       // O nome novo vale em toda parte; apagado, o tópico volta pelo Desfazer, com os títulos.

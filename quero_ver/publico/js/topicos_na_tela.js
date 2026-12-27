@@ -12,6 +12,8 @@ const PRONTOS = ["Desenho", "Sitcom", "Anime", "Terror", "Em família"];
 /** Com menos títulos que isso, a lista cabe em pouco mais de uma tela, e a busca só tomaria o lugar dela. */
 const COM_BUSCA = 12;
 
+const juntos = new Intl.ListFormat("pt-BR", { type: "conjunction" });
+
 /** A tela do nome de um tópico: o novo ou, com o `antes`, o que muda de nome ou é apagado. */
 function pedirNome({ titulo, antes = "", explicacao, botao, aoDizer, aoApagar }) {
   const campo = h("input", { type: "text", id: "nome-do-topico", maxlength: MAIOR_TOPICO, value: antes, autocomplete: "off", autocapitalize: "sentences", enterkeyhint: "done" });
@@ -105,26 +107,41 @@ export function criarTrilhoDeTopicos({ escolhe = false, aoEscolher }) {
   };
 }
 
-/** Na ficha: todos os tópicos, acesos os do título. Só o que está na lista pode estar num deles. */
+/**
+ * Na ficha: um botão que diz em quais tópicos o título está e abre, embaixo dele, a lista de todos, para a pessoa marcar os que quer
+ * (README.md, Decisões do Rafael). Só o que está na lista dela pode estar num deles.
+ */
 export function criarTopicosDaFicha() {
   let id = null;
   let desenhado = "";
-  const el = h("div", { class: "trilho topicos", role: "group", "aria-label": "Tópicos", hidden: true });
+  const linhas = h("ul");
+  const opcoes = h("div", { class: "opcoes", id: "topicos-da-ficha", hidden: true }, linhas, placaDeNovo("Novo tópico", () => pedirNovo((topico) => porNoTopico(id, topico))));
+  const botao = h("button", { type: "button", class: "abre-a-lista", "aria-controls": opcoes.id, onclick: () => abrir(opcoes.hidden) });
+  const el = h("div", { role: "group", "aria-label": "Tópicos", hidden: true }, botao, opcoes);
+
+  function abrir(sim) {
+    opcoes.hidden = !sim;
+    botao.setAttribute("aria-expanded", String(sim));
+  }
+
   return {
     el,
     mostrar(t) {
       const item = t && estado.titulos.get(t.id);
       el.hidden = !item;
+      // A ficha de outro título começa com a lista fechada.
+      if (item?.id !== id) abrir(false);
+      id = item?.id;
       if (!item) return;
-      ({ id } = item);
       const topicos = osTopicos();
       if (JSON.stringify(topicos) !== desenhado) {
         desenhado = JSON.stringify(topicos);
-        el.replaceChildren(
-          ...topicos.map((topico) => h("button", { type: "button", class: "placa-botao", dados: { topico }, onclick: () => porNoTopico(id, topico, !estaNoTopico(estado.titulos.get(id), topico)) }, topico)),
-          placaDeNovo(topicos.length ? "Novo tópico" : "Pôr num tópico", () => pedirNovo((topico) => porNoTopico(id, topico))));
+        linhas.replaceChildren(...topicos.map((topico) => h("li", null, h("button", { type: "button", class: "streaming", dados: { topico }, onclick: () => porNoTopico(id, topico, !estaNoTopico(estado.titulos.get(id), topico)) },
+          h("strong", null, topico), h("span", { class: "bolinha" }, icone("feito"))))));
       }
-      for (const placa of el.querySelectorAll("[data-topico]")) placa.setAttribute("aria-pressed", String(estaNoTopico(item, placa.dataset.topico)));
+      for (const linha of linhas.querySelectorAll("[data-topico]")) linha.setAttribute("aria-pressed", String(estaNoTopico(item, linha.dataset.topico)));
+      const dele = topicos.filter((topico) => estaNoTopico(item, topico));
+      botao.textContent = dele.length ? `${dele.length > 1 ? "Tópicos" : "Tópico"}: ${juntos.format(dele)}` : "Sem tópico";
     },
   };
 }

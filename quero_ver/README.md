@@ -309,6 +309,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   dos lugares em que o Android o escreve. Por isso ele é procurado em todos, o "XXX" nunca passa por nome, e, sem achar, a pessoa pode
   escrevê-lo. E o toque que a acorda a leva antes à tela inicial, também quando ela já está ligada sem tocar nada: é essa tecla que acende
   a TV em que o Fire TV Stick está encaixado e a passa para ele.
+- 27/12/2026, sobre os tópicos da ficha, que ficavam lado a lado: "do jeito que fica, parece que está nos dois. Eu queria que fosse uma
+  lista [...]: fica no começo já escrito 'sem tópico', aí eu clico, abre ali a lista dos tópicos que tem, e vou clicando nos quais eu
+  quero". Por isso a ficha tem um botão só, que diz em quais tópicos o título está, ou Sem tópico. A lista abre embaixo dele e fica
+  aberta enquanto ele marca.
 
 ## Onde fica cada coisa
 
