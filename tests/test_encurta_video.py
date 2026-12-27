@@ -273,6 +273,40 @@ def test_as_amostras_vao_aos_casos_com_o_inteiro_e_o_curto_no_mesmo_estilo(monke
     assert curto.main([]) == 2
 
 
+def test_uma_amostra_so_e_refeita_e_as_outras_ficam(monkeypatch, tmp_path, capsys):
+    import casos_robo
+    caso, arquivo, editados = tmp_path / "caso", tmp_path / "v.mp4", []
+    caso.mkdir()
+    arquivo.write_bytes(b"veio")
+    monkeypatch.setattr(casos_robo, "guardar", lambda *_a, **_k: str(caso))
+    monkeypatch.setattr(curto, "compridos", lambda: [(str(arquivo), "https://a", 46.3), (str(arquivo), "https://b", 54.7),
+                                                     (str(arquivo), "https://c", 36.2), (str(arquivo), "https://d", 36.1)])
+    monkeypatch.setattr(curto.narracao, "_produto", lambda link: (f"Produto {link[-1]}", b"foto", link))
+
+    def encurtar(_video, _nome, destino):
+        open(destino, "wb").close()
+        return [(0.0, 8.0), (10.0, 18.0)]
+    monkeypatch.setattr(curto, "encurtar", encurtar)
+
+    def editar(_video, _foto, destino, nome, estilo="", anotar=None):
+        editados.append((nome, estilo, os.path.basename(destino)))
+        open(destino, "wb").write(b"de agora")
+        return "", "editado", ""
+    monkeypatch.setattr(curto.edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(curto.videos, "duracao", lambda *_a: 20.0)
+    monkeypatch.setattr(curto.videos, "copia_leve", lambda *_a: True)
+    os.makedirs(curto.PASTA_DOS_EXEMPLOS)
+    for nome in ("1_inteiro.mp4", "2_curto.mp4", "3_curto.mp4"):
+        with open(os.path.join(curto.PASTA_DOS_EXEMPLOS, nome), "wb") as saida:
+            saida.write(b"de antes")
+    assert curto.main(["amostras", "3:36"]) == 0
+    # A 3ª, no estilo dela, pelo vídeo de 36 s; a 1ª e a 2ª ficam como estavam.
+    assert editados == [("Produto c", "zoeira", "3_inteiro.mp4"), ("Produto c", "zoeira", "3_curto.mp4")]
+    vistos = {nome: open(os.path.join(curto.PASTA_DOS_EXEMPLOS, nome), "rb").read() for nome in os.listdir(curto.PASTA_DOS_EXEMPLOS)}
+    assert vistos["1_inteiro.mp4"] == vistos["2_curto.mp4"] == b"de antes" and vistos["3_curto.mp4"] == b"de agora"
+    assert "Amostra 3: zoeira" in capsys.readouterr().out and os.path.exists(caso / "3.json")
+
+
 def test_so_as_amostras_aprovadas_pelo_claude_vao_ao_rafael(monkeypatch, capsys):
     pasta, mandados = curto.PASTA_DOS_EXEMPLOS, []
     monkeypatch.setattr(curto.avisar_rafael, "mandar_videos_lado_a_lado", lambda par, legenda: mandados.append((par, legenda)) or True)

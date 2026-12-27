@@ -350,37 +350,41 @@ def contar():
     return 0
 
 
-def fazer_as_amostras(quantas=3):
+def fazer_as_amostras(quantas=3, de_novo=None):
     """
     No servidor: `quantas` amostras, cada uma com o vídeo como veio, o inteiro editado e o encurtado editado, no mesmo estilo: os dois
-    editados na PASTA_DOS_EXEMPLOS e uma cópia leve de tudo nos casos do Claude (casos_robo). Nada é postado nem mandado a ninguém, e o log
-    só tem números e motivos fixos.
+    editados na PASTA_DOS_EXEMPLOS e uma cópia leve de tudo nos casos do Claude (casos_robo). de_novo: (o número, os segundos do vídeo
+    como veio) da única amostra a refazer, com as outras no lugar. Nada é postado nem mandado a ninguém, e o log só tem números e
+    motivos fixos.
     """
     import casos_robo
     pasta = casos_robo.guardar(None, "curtos", "amostra", "o vídeo comprido sem fala encurtado (P475 1), para o Claude ver")
     if not pasta:
         print("O caso não abriu")
         return 1
-    shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
-    os.makedirs(PASTA_DOS_EXEMPLOS)
+    if de_novo:
+        quantas = 1
+    else:
+        shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
+    os.makedirs(PASTA_DOS_EXEMPLOS, exist_ok=True)
     feitas = 0
     for arquivo, link, duracao in compridos():
         if feitas >= quantas:
             break
-        if duracao > 61:                    # a Shopee Vídeo aceita até 1 minuto
+        if duracao > 61 or de_novo and round(duracao) != de_novo[1]:    # a Shopee Vídeo aceita até 1 minuto
             continue
         produto = narracao._produto(link)
         if not produto:
             continue
         nome, foto, _link = produto
-        numero, comeco = feitas + 1, time.monotonic()
+        numero, comeco = de_novo[0] if de_novo else feitas + 1, time.monotonic()
         curto = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_curto_sem_edicao.mp4")
         usados = encurtar(arquivo, nome, curto)
         if not usados:
             motivo = registro_processos.sequencia("shopee_video", PROCESSO, "2000-01-01 00:00:00")
             print(f"Vídeo de {duracao:.0f} s fica inteiro: {motivo[-1][3] if motivo else 'sem o porquê'}")
             continue
-        estilo = ESTILOS_DAS_AMOSTRAS[feitas % len(ESTILOS_DAS_AMOSTRAS)]
+        estilo = ESTILOS_DAS_AMOSTRAS[(numero - 1) % len(ESTILOS_DAS_AMOSTRAS)]
         como, anotado = [], {}
         for entrada, sobra in ((arquivo, "inteiro"), (curto, "curto")):
             destino = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_{sobra}.mp4")
@@ -433,8 +437,9 @@ def main(argumentos):
         return mandar_as_amostras(argumentos[1] if len(argumentos) > 1 else "")
     if argumentos[:1] == ["amostras"]:
         quantas = argumentos[1] if len(argumentos) > 1 else ""
-        return fazer_as_amostras(int(quantas) if quantas.isdigit() else 3)
-    print("uso: encurta_video.py contar | amostras [QUANTAS] | mandar N,N,N")
+        uma = re.fullmatch(r"(\d):(\d{2})", quantas)
+        return fazer_as_amostras(int(quantas) if quantas.isdigit() else 3, tuple(map(int, uma.groups())) if uma else None)
+    print("uso: encurta_video.py contar | amostras [QUANTAS ou NÚMERO:SEGUNDOS, para refazer uma] | mandar N,N,N")
     return 2
 
 
