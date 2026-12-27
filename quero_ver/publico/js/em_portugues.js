@@ -486,12 +486,14 @@ f211231 Jonny Quest Contra os Insetos Cibernéticos | O clima do planeta enlouqu
   partem com o doutor para detê-lo.
 s211752 As Enroladas Aventuras da Rapunzel: Curtas | Rapunzel, José Bezerra, Pascal e Maximus em nove histórias curtas e quase sem ligação
   com a série.
-f211805 O Dia do Slowking
+f211805 O Dia do Slowking | Um dia inteiro na vida do Slowking do segundo filme, do nascer do sol às estrelas, na caverna dele, de frente
+  para o mar. Tem só 3 minutos e quase nenhuma história: é ver as horas passarem.
 f214163 Coragem: A Galinha do Espaço | Uma galinha alienígena pousa no meio do nada e põe uns ovos muito estranhos na casa da Muriel e do
   Eustácio. Só o Coragem percebe o perigo. Foi indicado ao Oscar e deu origem à série.
 f215391 Doctor Who: Dimensões no Tempo | Especial de caridade de 1993: a vilã Rani prende as encarnações do Doutor num laço do tempo, no
   bairro da novela inglesa EastEnders. Reúne cinco Doutores, muitas companheiras deles e gente das duas séries.
-f216651 A Aventura do Pikachu na Ilha
+f216651 A Aventura do Pikachu na Ilha | Na praia, um Wynaut exausto pede ajuda: a turma do Meowth tomou o lugar onde os Pokémon pequenos
+  brincavam. Pikachu e os amigos treinam os pequenos para que eles mesmos o recuperem.
 f222148 O Exterminador do Futuro: A Salvação, a Série em Machinima
 s222153 Psych: As Grandes Aventuras dos Pequenos Shawn e Gus | Desenho em episódios curtos com Shawn e Gus ainda crianças, já se metendo em
   mistérios da vizinhança que ninguém pediu para eles resolverem.
@@ -531,7 +533,9 @@ f248931 Star Wars: Droids, O Grande Heep | C-3PO e R2-D2 viajam ao encontro do n
   Grande Heep, um robô gigante que se alimenta de outros droides.
 s249278 Star Trek: Viagens Muito Curtas | Cinco piadas de poucos minutos no traço do desenho de Jornada nas Estrelas dos anos 70, com
   personagens de várias séries. Feitas para os 50 anos daquele desenho.
-f249424 Mewtwo: Prólogo do Despertar
+f249424 Mewtwo: Prólogo do Despertar | Virgil, de um grupo de resgate, encontra um homem que diz ter sido salvo por um Pokémon que ninguém
+  conhece, o Mewtwo, e que ele pode estar ferido. Virgil sobe a montanha para ajudá-lo, mas um caçador também está atrás dele. É o começo da
+  história do filme do Genesect.
 f252875 O Primeiro Banho do Steve | O macaco Steve está imundo, e o Flint inventa um jeito de dar banho nele. O Steve discorda. Curta de Tá
   Chovendo Hambúrguer 2.
 f252878 O Ataque do Urso de Goma de 15 Metros | Uma bala em forma de urso fica do tamanho de um prédio e ataca a cidade. Paródia dos filmes
@@ -565,7 +569,8 @@ f268199 As Meninas Superpoderosas: Ensopado de Pancada | O desenho que o criador
 f268266 Mazinkaiser: A Batalha Mortal contra o General das Trevas
 f268843 O Ursinho Pooh: Frankenpooh | O Leitão conta uma história de cientista maluco, e nela o monstro é o Pooh, enorme e com muita fome de
   mel. Episódios de Halloween para crianças pequenas.
-f268998 As Férias de Inverno do Pikachu 2
+f268998 As Férias de Inverno do Pikachu 2 | Mais duas histórias de inverno. Numa, a turma brinca no gelo, e a Chikorita, com ciúme, estraga
+  a festa e foge. Na outra, o Stantler do Papai Noel fica doente na véspera do Natal, e os Pokémon saem atrás da frutinha que pode curá-lo.
 f270432 Foi o Meu Melhor Aniversário, Charlie Brown! | Andando de patins, o Linus conhece a Mimi, uma menina que canta ópera, e a convida
   para a festa de aniversário dele. Agora só falta saber se ela vem.
 f272438 Scooby-Doo! e os Robôs | Três episódios de séries diferentes do Scooby-Doo, todos com uma máquina fora de controle correndo atrás da
@@ -695,7 +700,8 @@ s341768 Ninjago: Decodificado | Episódios curtos que voltam à história dos ni
   dragões e os segredos.
 f342010 O Catatau Selvagem | Cansado das regras do parque, o Catatau resolve voltar a ser um urso de verdade, de quatro patas e aos
   rosnados. Também de John Kricfalusi, o criador de Ren & Stimpy.
-s343916 Pokémon: Pesquisa! Pika Pika!
+s343916 Pokémon: Pesquisa! Pika Pika! | Programa dos 30 anos do Pokémon. Os rapazes do grupo Naniwa Danshi e a dupla de humoristas Rainbow
+  fazem o papel de pesquisadores e reveem episódios antigos do desenho, para contar curiosidades dos Pokémon.
 f353062 O Especial de Mistério do Pernalonga | O Gaguinho apresenta, em clima de Hitchcock, a história de um assalto a banco em que todas as
   pistas apontam para o Pernalonga. Com trechos de curtas clássicos.
 f355142 DC Super Amigos: A Casa do Coringa | O Coringa monta uma casa cheia de brincadeiras perigosas, e o Batman e os outros heróis
@@ -758,7 +764,9 @@ f397086 A Valsa do Arnold | Na sala de aula, o Arnold olha para o nada, ao som d
   1990 em massinha, anterior a Ei Arnold!.
 f404561 O Pernalonga no Mundo dos Esportes | Na festa que vai premiar o atleta do ano, o Pernalonga, o Patolino e os outros mostram os seus
   melhores momentos no esporte, com trechos de curtas clássicos.
-f407482 Diancie: A Princesa do Domínio dos Diamantes
+f407482 Diancie: A Princesa do Domínio dos Diamantes | Diancie, a princesa dos diamantes, está à procura do Xerneas quando ouve um Pokémon
+  pedindo socorro e vai ajudar. Os Carbink, os guardas dela, percebem que a princesa sumiu e saem atrás, e os quatro acabam numa enrascada.
+  É o começo da história do filme da Diancie.
 f408992 Angry Birds: Filhote Cedo Madruga | Os filhotes acordam cedo atrás de uma minhoca, e ela não facilita nem um pouco.
 f410714 Doctor Who: A Noite do Doutor | No meio da Guerra do Tempo, o Oitavo Doutor tenta salvar a piloto de uma nave que cai. No planeta
   Karn, uma irmandade lhe oferece uma escolha: seguir como é ou virar o guerreiro de que a guerra precisa. É a volta de Paul McGann ao
@@ -860,7 +868,9 @@ f455861 O Louco Mundo da TV do Pernalonga | O Pernalonga vira o chefe de uma emi
   salve a audiência. Com trechos de curtas clássicos.
 f455863 A Dieta de Ação de Graças do Pernalonga | O Dr. Pernalonga atende quem tem medo de exagerar na ceia, e o remédio que ele receita é
   sempre o mesmo: desenho animado. Especial de TV com trechos de curtas clássicos.
-f456679 Pokémon Mystery Dungeon: Exploradores do Tempo e da Escuridão
+f456679 Pokémon Mystery Dungeon: Exploradores do Tempo e da Escuridão | Um menino acorda transformado em Piplup num mundo onde só há
+  Pokémon. Ele conhece um Chimchar, e os dois formam uma equipe de exploradores. Quando o Grovyle rouba uma das Engrenagens do Tempo, o
+  tempo para naquele lugar, e a dupla vai atrás dele.
 f458388 O Que Há de Novo, Scooby-Doo? Vol. 8: Zoinks! Câmera! Ação! | Quatro episódios da série: a turma passa por Hollywood, cruza com a
   banda Simple Plan, fica presa num videogame e enfrenta um mistério no Dia dos Namorados.
 f459926 Digimon Adventure 3D: Grande Prêmio Digimon!
@@ -887,8 +897,10 @@ f495686 O Que Há de Novo, Scooby-Doo? Vol. 4: Um Natal de Arrepiar | Quatro epi
 f500376 Girls und Panzer: A Guerra da Arisu!
 f504276 A Vaca e o Frango: Proibido Fumar | O Bum de Fora aparece para convencer o Frango a fumar, e a Vaca vira a Supervaca para salvar o
   irmão. É o curta de 1995 que deu origem à série.
-f504309 O Festival de Verão do Pikachu
-f504327 A Grande Aventura Misteriosa do Pikachu
+f504309 O Festival de Verão do Pikachu | Os Pokémon preparam um festival de verão na praia, mas falta a estrela da festa, a Azumarill.
+  Pikachu, Plusle e Minun saem para buscá-la. É um dos curtas feitos para passar nos aviões de uma companhia aérea do Japão.
+f504327 A Grande Aventura Misteriosa do Pikachu | Pikachu se perde num mundo estranho e encontra um Unown que também se perdeu do seu grupo.
+  Ele resolve ajudar o pequeno a voltar para junto dos outros.
 f511301 O Natal do Scooby-Doo | A turma fica presa pela neve numa cidadezinha onde ninguém comemora o Natal, por causa de um Boneco de Neve
   sem Cabeça que ataca as casas mais antigas. É o especial de Natal da série O Que Há de Novo, Scooby-Doo?.
 f520862 Doctor Who: Clara e a TARDIS | A TARDIS não vai com a cara da Clara e esconde o quarto dela. A discussão entre as duas só piora a
@@ -963,18 +975,27 @@ f655797 American Dad: A Nova CIA | O agente Stan Smith apresenta, num vídeo ins
 f655921 O Conto de Natal do Alvin | A versão dos esquilos para Um Conto de Natal: Alvin só pensa nos presentes que vai ganhar, e, de noite,
   três fantasmas vêm ter uma conversa com ele.
 f657273 Angry Birds: Ao Vivo | Curta de 3 minutos, da época do segundo filme, com os Angry Birds numa transmissão ao vivo pela internet.
-f665578 O Carnaval Fantasma do Pikachu
-f665579 O Clube de Exploração do Pikachu
-f665580 A Grande Aventura no Gelo do Pikachu
-f665581 A Grande Busca Brilhante do Pikachu
-f665584 A História da Ponte de Verão do Pikachu
-f675304 Dragon Ball Z: Especial de Férias de Verão
+f665578 O Carnaval Fantasma do Pikachu | Num piquenique, Pikachu e os amigos dão com um festival diferente, cheio de Pokémon fantasmas, como
+  o Gastly, o Gengar e o Banette.
+f665579 O Clube de Exploração do Pikachu | Pikachu, Piplup, Turtwig e os amigos saem para nadar num rio, mas um vento forte separa a turma.
+  Cada grupo entra por um lado da mesma caverna, e começa a exploração.
+f665580 A Grande Aventura no Gelo do Pikachu | É dia de praia para Pikachu e os amigos, até que uma nevasca cobre tudo de gelo e separa a
+  turma. Enquanto um procura o outro, aparece no caminho um castelo de gelo.
+f665581 A Grande Busca Brilhante do Pikachu | Pikachu e Piplup trombam com uma Pichu e uma Smoochum e, na confusão, some uma joia. A turma
+  sai à procura dela, com o Meowth e os amigos dele atrás do mesmo tesouro.
+f665584 A História da Ponte de Verão do Pikachu | Numa cidade com uma grande ponte levadiça, Oshawott e Tepig comem as frutas que a Gothita
+  e o Darumaka tinham juntado. A turma atravessa a ponte para buscar outras na floresta, com o Meowth querendo roubá-las, até que a ponte se
+  ergue.
+f675304 Dragon Ball Z: Especial de Férias de Verão | Goku e Gohan, de smoking, apresentam um programa que relembra os filmes de Dragon Ball
+  e de Dragon Ball Z feitos até ali. O especial passou na TV do Japão em 1992, para divulgar o sétimo filme do Dragon Ball Z.
 f687215 | O Mickey e a Minnie recordam as férias, que quase nunca saem como o planejado. Curta de 10 minutos.
 f687936 One Piece: Ilha Gloriosa
 f689535 Os Jetsons: Dia de Pai e Filho | George Jetson tira o dia para ficar com o filho Elroy, do jeito torto dele. Curta de John
   Kricfalusi, o criador de Ren & Stimpy.
 f689537 O Catatau e o Homem | Curta de 7 minutos com o Catatau, o amigo do Zé Colmeia, no papel principal.
-f697885 Pokémon Mystery Dungeon: Exploradores do Céu, Além do Tempo e da Escuridão
+f697885 Pokémon Mystery Dungeon: Exploradores do Céu, Além do Tempo e da Escuridão | Continua a história de Exploradores do Tempo e da
+  Escuridão. Piplup e Chimchar, agora uma equipe mais forte, juntam-se ao Grovyle e partem para uma terra escondida, para impedir que o
+  tempo seja destruído.
 f697932 Os Padrinhos Mágicos: Abracatástrofe! | Para comemorar um ano com os padrinhos, Timmy ganha um bolinho mágico que dá um desejo sem
   regra nenhuma. O bolinho cai nas mãos erradas: as do professor Crocker.
 f698940 Naruto x UT
@@ -1006,8 +1027,11 @@ f773935 Spirit, Cavalgando Livre: Aventura a Cavalo | Ladrões de cavalos levara
 f774658 As Histórias Mais Assustadoras do Scooby-Doo | Uma hora e meia de episódios antigos, de Scooby-Doo, Cadê Você? e O Show do
   Scooby-Doo, escolhidos entre os mais assustadores.
 f779813 One Piece Gold: Episódio 0
-f791427 As Férias de Inverno do Pikachu
-f791437 As Férias de Inverno do Pichu e do Pikachu 2001
+f791427 As Férias de Inverno do Pikachu | Duas histórias de neve. Na véspera do Natal, os treinadores saem e deixam os Pokémon cuidando da
+  casa, e a bagunça acaba com a árvore e com as luzes da festa. Na outra, a turma passa o dia brincando de trenó na montanha.
+f791437 As Férias de Inverno do Pichu e do Pikachu 2001 | Três histórias de inverno. Uma bola de neve espalha os presentes de um Delibird, e
+  a turma tem de achar todos antes do Natal; um boneco de neve com a cara do Snorlax ganha vida; e, na cidade grande, o mais novo dos irmãos
+  Pichu sai voando com uns balões.
 f801735 Cinema em Família: Chapeuzinho das Cavernas | Em sombras na parede, a Eep vira a Chapeuzinho Vermelho: atravessa a selva para levar
   um pão à caverna da avó, com criaturas famintas à espreita. Curta de Os Croods 2.
 f801876 Querido Diário: As Primeiras Pegadinhas do Mundo | Um acidente bobo mostra a Eep e Dawn como é engraçado assustar os outros, e as
@@ -1048,7 +1072,8 @@ f916833 Equestria Girls: O Baixo da Applejack | O baixo da Applejack foi vendido
   tocar melhor que eles.
 f924848 Sherlock: Feliz Regresso | Sherlock foi dado como morto há dois anos, mas casos impossíveis vêm sendo resolvidos pelo mundo, cada
   vez mais perto de Londres. Só o Anderson acredita que é ele. Prólogo da terceira temporada.
-f925539 O Grande Momento do Bidoof
+f925539 O Grande Momento do Bidoof | Um Bidoof desastrado não se encaixa em lugar nenhum, até entrar para o time de alguém. Mas só o chamam
+  para tirar árvores e pedras do caminho. Quando o resto do time fica fora de combate num grande torneio, sobra para ele.
 f927824 Mr. Bean Faz uma Prova | Mr. Bean se senta para uma prova importante com tudo o que precisa, menos as respostas. Esquete de 9
   minutos.
 f927830 Mr. Bean Vai a uma Estreia | Mr. Bean está na fila de convidados de uma estreia de gala e quer causar boa impressão. Esquete de 6
@@ -1056,7 +1081,8 @@ f927830 Mr. Bean Vai a uma Estreia | Mr. Bean está na fila de convidados de uma
 f931633 Sing: Volte para Casa | Curta de Natal de 2 minutos com a turma de Sing, sobre a vontade de estar em casa nas festas.
 f938608 Timão e Pumba: Stand by Me | O Timão canta Stand by Me numa boa, enquanto o Pumba sofre um acidente atrás do outro logo ali do lado.
   Curta de 3 minutos.
-f939263 Uma Ondulação no Tempo
+f939263 Uma Ondulação no Tempo | Numa batalha contra um Cubone, o choque do Pikachu acerta sem querer um Celebi, e ele e Ash vão parar no
+  futuro. Lá, os dois seguem o Celebi por um lugar abandonado, onde os Pokémon são estátuas cobertas de cristal.
 f945322 Somente para os Olhos do Gunter | O porco Gunter se imagina num filme de espião, com direito a missão secreta, charme e muita dança.
 f948713 The Last Kingdom: Sete Reis Devem Morrer
 f951147 Scooby-Doo no Dia dos Namorados | Coletânea de episódios do Scooby-Doo para o Dia dos Namorados: histórias em que o amor está no ar,
@@ -1092,7 +1118,8 @@ f1053741 Ben 10: Destruição Alienígena, o Curta | Curta de 2 minutos ligado a
 f1053745 Ben 10: Confusão na Estrada | Curta de 3 minutos com o Ben, a Gwen e o vovô Max de volta à estrada.
 f1083060 LEGO Piratas do Caribe: As Lorotas do Capitão Jack | O capitão Jack Sparrow conta as suas façanhas de um jeito que ninguém
   acredita, em histórias curtas com peças de LEGO.
-f1093017 A Jornada de um Sonho
+f1093017 A Jornada de um Sonho | Um menino sonha com o mundo dos Pokémon e vive nele uma aventura com o pai. O curta foi feito na China,
+  para o dia do Pokémon.
 f1106225 Uma Noite com a Turma do Scooby-Doo | Extra de 7 minutos do DVD de Aloha, Scooby-Doo!, com a turma toda da Mistério S/A.
 f1106299 A Aranha Interior: Uma História do Aranhaverso
 f1108794 | A nova aventura do coala Buster Moon e da sua trupe de cantores, depois de Sing 2.
@@ -1116,7 +1143,8 @@ f1166052 As Histórias Mais Assustadoras do Scooby-Doo | Uma hora e meia de epis
 f1171423 LEGO Jurassic Park: A Versão Não Oficial
 f1187493 LEGO Jurassic World: O Resgate da Blue | O vulcão da Ilha Nublar entra em erupção, e Owen e Claire correm para tirar a velociraptor
   Blue de lá. Curta de 3 minutos feito com peças de LEGO.
-f1199446 Detetive Pikachu e o Mistério do Pudim Desaparecido
+f1199446 Detetive Pikachu e o Mistério do Pudim Desaparecido | Pikachu está gravando a sua rotina da manhã quando Tim aparece procurando o
+  pudim, que sumiu da geladeira. Os dois veem de novo o que foi gravado para descobrir quem o pegou.
 f1200761 Doctor Who: A Meditação do Doutor | Na Idade Média, o Doutor deveria meditar antes de encontrar um velho inimigo. Em vez disso,
   manda cavar um poço, conta histórias e enrola o quanto pode. É o prólogo da nona temporada.
 f1204864 Doctor Who: Especial de Caridade de 2023 | O Décimo Quarto Doutor cai sem querer no planeta Skaro no dia em que Davros apresenta a
@@ -1148,7 +1176,8 @@ f1223722 Jonny Quest: O Teste de 1995 | Teste de câmera, de pouco mais de um mi
 f1230477 Given, o filme: Hiiragi Mix = Given Movie: Hiiragi Mix
 f1237982 South Park: O Piloto que Não Foi ao Ar | A primeira versão do primeiro episódio, feita toda com recortes de papel: extraterrestres
   põem uma sonda no Cartman e levam o irmãozinho do Kyle.
-f1239022 A Volta para Casa
+f1239022 A Volta para Casa | O Ano-Novo chinês está chegando, e as pessoas e os seus Pokémon atravessam a cidade para chegar em casa a tempo
+  da festa com a família.
 f1258031 | O terceiro filme animado de Ladybug e Cat Noir para o cinema.
 f1271927 A Era do Gelo: A Última Aventura do Scrat | Na despedida do estúdio que o criou, o Scrat finalmente fica sozinho com a noz. Cena de
   menos de um minuto.
@@ -1173,8 +1202,10 @@ f1329745 Os Padrinhos Mágicos: O Desejo Secreto do Timmy | O Mundo das Fadas de
   de todo mundo, e leva o menino a julgamento.
 f1330300 As Meninas Superpoderosas: Aula de Crime | A gangue das amebas quer ser perigosa, mas não acerta um crime sequer. As Meninas, com
   pena, resolvem ensinar como se faz. Curta de 1996, anterior à série.
-f1356435 Em Busca da Lua
-f1359126 Os Irmãos Pichu em Pânico na Festa
+f1356435 Em Busca da Lua | Pikachu vê um Lunala passar voando e descobre que é dia do Festival da Lua. Ele vai atrás para ver a lua mais de
+  perto e, no caminho, encontra outros Pokémon com a mesma ideia.
+f1359126 Os Irmãos Pichu em Pânico na Festa | O Meowth dá uma festa, e os irmãos Pichu não foram convidados. Eles e os amigos saem atrás de
+  um convite, e tudo dá errado no caminho. O desenho só existe dentro de um jogo do GameCube, o Pokémon Channel, dividido em cinco partes.
 f1375246 Avatar: Batalha de Dobras | Versão em miniatura e cômica de Avatar: a turma compete para ver qual dobra é a melhor, e o Sokka entra
   na disputa mesmo sem dobrar nada.
 f1385922 Avatar: Romance na Escola | Versão em miniatura e cômica de Avatar: numa escola, Katara procura um par para o baile, e os
@@ -1251,7 +1282,9 @@ f1662511 Temporada de Patolino | Temporada de coelho ou temporada de pato? A vel
   caça volta num curta novo, feito para o cinema.
 f1668834 | O terceiro filme de Will, Simon, Jay e Neil, os amigos sem noção da série inglesa The Inbetweeners.
 f1670091 Scooby-Doo e o Ampliphantom | Especial de 51 minutos em que a turma do Scooby-Doo corre atrás do Ampliphantom, e também foge dele.
-f1677413 Hoopa, o Pokémon Travesso
+f1677413 Hoopa, o Pokémon Travesso | Baraz parte para o deserto, e a irmã dele, Meray, lembra de quando os dois eram crianças e tentavam
+  ensinar bons modos ao Hoopa, um Pokémon que usava os seus aros mágicos para pregar peças em todo mundo. É o começo da história do filme do
+  Hoopa.
 f1714034 Continuação de Jurassic World: Recomeço | A continuação de Jurassic World: Recomeço, o filme de 2025.
 f1716513 Extreme Makeover: Edição Homer
 f1716956 | A continuação de O Grinch.

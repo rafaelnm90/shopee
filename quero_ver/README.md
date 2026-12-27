@@ -270,7 +270,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   dela. Fica de fora o que não conta uma história: competição, programa de brindes, documentário e disco de episódios. Nos outros animes,
   o curta, o especial que pouca gente viu e a pré-estreia no cinema também entram, como opcionais, quando a produtora, o canal ou a coleção
   é a mesma: só o nome não basta, porque há quem tenha o nome parecido sem ser da história. Os que nem isso liga estão nas tabelas do
-  `anime.js`. Conferido nos 2.000 mais votados do TMDB, que ganharam 125 títulos.
+  `anime.js`. Conferido nos 2.000 mais votados do TMDB, que ganharam 123 títulos.
 - 27/12/2026, num vídeo do Sortear com a TV ligada: "eu tenho que ficar clicando [...]. Eu quero fazer assim: ah, sorteei um negócio [...]
   se eu quiser assistir, eu clicar: vamos assistir então. Senão, eu clico para sortear o outro [...]. Aí já passa para a TV e já coloca lá,
   já identifica que eu estou vendo, conta o tempo". Por isso, com o ajudante, o que saiu tem dois botões grandes, lado a lado, Vamos
