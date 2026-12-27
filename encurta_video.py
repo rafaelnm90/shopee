@@ -2,14 +2,14 @@
 O vídeo comprido em que ninguém fala, encurtado pelo servidor antes da edição: os melhores pedaços dele, uma cena por assunto, com os
 cortes na batida e uma música só por baixo, sem emenda, da capa ao fim.
 
-Como: o servidor parte o vídeo em pedaços pelas trocas de cena (pedacos), a IA vê três quadros de cada um e escolhe o que abre, os do meio,
-na ordem do vídeo, e o que fecha (escolher), e a duração de cada um vai para a batida da música (na_musica, no_compasso). O corte não aparece
-no som: a música que acaba sozinha no comprido acaba também no curto, que leva a última parte dela; a que o criador cortou some aos poucos; e
-a abertura toca o que vem logo antes do pedaço do curto (videos.lembrar_a_musica). O vídeo em que alguém fala nunca é cortado (ninguem_fala),
-nem o que conta um passo a passo, que a IA diz. Sem a resposta dela, ele fica inteiro.
+Como: o servidor parte o vídeo em pedaços pelas trocas de cena (pedacos), a IA vê três quadros de cada um e escolhe o que abre, os do
+meio, na ordem do vídeo, e o que fecha (escolher), e a duração de cada um vai para a batida da música (na_musica, no_compasso). O corte não
+aparece no som: a música que acaba sozinha no comprido acaba também no curto, que leva a última parte dela; a que o criador cortou some aos
+poucos; e a abertura toca o que vem logo antes do pedaço do curto (videos.lembrar_a_musica). O vídeo em que alguém fala nunca é cortado
+(ninguem_fala), nem o que conta um passo a passo, que a IA diz. Sem a resposta dela, ele fica inteiro.
 
-Ligado (LIGADO) em 27/12/2026 (P479 1), com o som refeito: nos exemplos de antes, o Rafael percebia o corte na música (P477). As amostras saem
-pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
+Ligado (LIGADO) em 27/12/2026 (P479 1), com o som refeito: nos exemplos de antes, o Rafael percebia o corte na música (P477). As amostras
+saem pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import json

@@ -1037,7 +1037,7 @@ def _achar_a_emenda(caminho, antes, timeout):
 
 
 # O curto que o servidor faz de um vídeo comprido (encurta_video) leva um pedaço da música dele. A abertura dele toca o que vem logo
-# antes desse pedaço na música inteira, e nada emenda. {a marca do curto: (o arquivo com a música inteira, o segundo dela em que ele começa)}
+# antes desse pedaço na música inteira, e nada emenda. {a marca do curto: (o arquivo com a música inteira, o segundo em que ele começa)}
 _musicas_inteiras = OrderedDict()
 
 
