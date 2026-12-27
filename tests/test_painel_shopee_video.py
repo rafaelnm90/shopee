@@ -176,6 +176,33 @@ def test_um_cobre_o_outro_robo_ativo_deixa_o_assistente_em_espera(bm, monkeypatc
     assert "o Motorola desconectou" in sv.texto_robo(sv.ler_config())
 
 
+def test_o_video_da_1a_hora_depois_da_suspensao_e_preparado_ainda_dentro_dela(bm, monkeypatch, relogio):
+    # O vídeo do horário é preparado 1 h antes: no dia em que a suspensão acaba (13h20, mais a folga), o das 13h50 era pulado
+    # às 12h50, porque a conta ainda estava suspensa no preparo. O das 13h10, que chegaria dentro dela, continua pulado.
+    from datetime import datetime
+    import db
+    from fuso import fuso_horario
+    sv = _painel(bm)
+    pedidos = []
+
+    async def preparar(bot, admin_id, agora=None, fonte=None, cobrindo=False, na_hora=False, horario=None):
+        pedidos.append(horario.strftime("%H:%M"))
+        return "postagem mandada no seu privado"
+
+    monkeypatch.setattr(sv.assistente, "preparar_e_enviar", preparar)
+    monkeypatch.setattr(sv.assistente, "adianto_do_claude", lambda fonte: timedelta(hours=1))
+    relogio("12:15")
+    dia = datetime.now(fuso_horario)
+    sv.alterar_config(pausado=False, robo_pausado=True, robo_suspenso_ate=f"{dia:%Y-%m-%d} 13:20:28")
+    db.salvar_config(sv.assistente.CHAVE_DIA, {"data": f"{dia:%Y-%m-%d}", "horarios": ["11:40", "13:10", "13:50", "15:00"], "feitos": 1})
+    rodar(sv.verificar_envio())
+    assert pedidos == [] and db.ler_config(sv.assistente.CHAVE_DIA, {})["feitos"] == 2
+    relogio("12:50")
+    rodar(sv.verificar_envio())
+    rodar(sv.verificar_envio())
+    assert pedidos == ["13:50"]
+
+
 def test_limpeza_das_4h_com_o_robo_pausado_fica_no_registro(bm, monkeypatch, relogio):
     # Checkup de 01/11: "descurtir tudo (4h): 0 de 1", sem dizer que o celular estava fora desde
     # 22:05 da véspera (o robô pausado sozinho nem roda). O registro guarda o porquê, uma vez por dia.

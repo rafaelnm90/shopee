@@ -132,7 +132,7 @@ def assistente_em_espera(config):
     que passam em espera são pulados, como pausado.
     Decisão do Rafael: DECISOES.md, Shopee Vídeo.
     """
-    return not config["robo_pausado"] or robo.suspensa(config)
+    return not config["robo_pausado"] or robo.suspensa(config, agora)
 
 
 async def verificar_envio():
@@ -141,10 +141,14 @@ async def verificar_envio():
     menos de espera_do_claude.ADIANTO.
     """
     config = ler_config()
-    efetivo = {**config, "pausado": config["pausado"] or assistente_em_espera(config)}
+    adianto = assistente.adianto_do_claude(config["fonte"])
+    # Preparado antes da hora dele, o vídeo vale pela conta na hora em que ele chega: no dia em que a suspensão acaba, o da
+    # 1ª hora depois dela era pulado, porque o preparo ainda caía dentro dela. DECISOES.md, Shopee Vídeo.
+    na_chegada = datetime.now(fuso_horario) + adianto
+    efetivo = {**config, "pausado": config["pausado"] or assistente_em_espera(config, na_chegada)}
     if _envio.locked():
         return
-    horario = assistente.decidir_envio(efetivo, adianto=assistente.adianto_do_claude(config["fonte"]))
+    horario = assistente.decidir_envio(efetivo, adianto=adianto)
     if horario:
         logger.info(f"🎬 [Shopee Vídeo] {await enviar_um(config['fonte'], horario=horario)}.")
 
