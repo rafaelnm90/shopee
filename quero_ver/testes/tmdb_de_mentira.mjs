@@ -290,6 +290,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     return [200, {
       ...base,
       overview: p.get("language") !== "pt-BR" ? SINOPSE_EM_INGLES : t.sinopse ?? base.overview,
+      ...(p.get("language") !== "pt-BR" && t.emIngles && { [filme ? "title" : "name"]: t.emIngles }),
       genres: generos.map((id) => ({ id })),
       ...(filme && { belongs_to_collection: colecao ? { id: Number(colecao) } : null }),
       ...(filme ? { runtime: p.get("language") === "pt-BR" ? t.noBrasil ?? t[6] : t[6], release_dates: { results: [{ iso_3166_1: "BR", release_dates: [{ certification: "" }, { certification: t[10] }] }, ...(ANOTADOS[t[0]] || [])] } }

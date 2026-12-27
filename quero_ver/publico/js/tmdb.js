@@ -104,6 +104,12 @@ function resumoDoItem(item, tipo) {
   };
 }
 
+/** Se a maior parte das letras de um nome é de outro alfabeto, que quem lê português não lê. */
+function naoSeLe(nome) {
+  const letras = nome.match(/\p{L}/gu) || [];
+  return letras.filter((letra) => /\p{Script=Latin}/u.test(letra)).length < letras.length / 2;
+}
+
 /** O "onde assistir" do Brasil: assinatura, grátis (com ou sem anúncio), aluguel e compra, um serviço por linha. */
 export function ondeNoBrasil(resposta) {
   const br = resposta?.results?.[PAIS] || {};
@@ -268,6 +274,16 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     }
   }
 
+  const emIngles = new Map();
+  /** O título com o nome em inglês, quando o TMDB não o tem em português e o original é de outro alfabeto: o "ドラえもん" é o Doraemon. */
+  async function queSeLe(t, sinal) {
+    if (!naoSeLe(t.titulo)) return t;
+    if (!emIngles.has(t.id)) emIngles.set(t.id, pedir(`${CAMINHO[t.tipo]}/${t.tmdb}`, { language: INGLES }, sinal).then((item) => item.title || item.name));
+    const nome = await emIngles.get(t.id).catch(() => (emIngles.delete(t.id), null));
+    return nome ? { ...t, titulo: nome } : t;
+  }
+  const queSeLeem = (titulos, sinal) => Promise.all(titulos.map((t) => queSeLe(t, sinal)));
+
   /** Um dos outros da mesma história, com o que o sorteio e a prateleira da ficha usam: `em` são os streamings, e `semOnde` é que nem para alugar. */
   function naOrdemDeVer({ item, tipo }) {
     const { id, tmdb, titulo, ano, poster } = resumoDoItem(item, tipo);
@@ -292,8 +308,12 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return numero && item.runtime > 0 && item.runtime <= SO_AS_HORAS ? { ...item, runtime: (await duracaoCerta(numero, sinal)) || item.runtime } : item;
   }
 
-  const sagaDe = criarSagas({ pedir: pedirDaSaga, resumir: naOrdemDeVer, lingua: LINGUA });
-  const soOItem = ({ tipo, tmdb }, sinal) => pedirDaSaga(`${CAMINHO[tipo]}/${tmdb}`, { language: LINGUA }, sinal);
+  const montarSaga = criarSagas({ pedir: pedirDaSaga, resumir: naOrdemDeVer, lingua: LINGUA });
+  /** A ordem inteira de um título, no formato do saga.js. O nome em inglês só entra aqui: a conta é com os do TMDB. */
+  async function sagaDe({ tipo, tmdb }, sinal) {
+    const { antes, depois, ...comoE } = await montarSaga(await pedirDaSaga(`${CAMINHO[tipo]}/${tmdb}`, { language: LINGUA }, sinal), tipo, sinal);
+    return { antes: await queSeLeem(antes, sinal), depois: await queSeLeem(depois, sinal), ...comoE };
+  }
 
   /** Os serviços que o TMDB conhece no Brasil: cada um com os números dele, para pedir o catálogo, e o logo. */
   async function servicos() {
@@ -390,7 +410,8 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       page: pagina,
       ...extra,
     }, sinal);
-    return { itens: (resposta.results || []).map((i) => resumoDoItem(i, tipo)), paginas: Math.min(500, resposta.total_pages || 0), total: resposta.total_results || 0 };
+    const itens = await queSeLeem((resposta.results || []).map((i) => resumoDoItem(i, tipo)), sinal);
+    return { itens, paginas: Math.min(500, resposta.total_pages || 0), total: resposta.total_results || 0 };
   }
 
   /** Filmes e séries juntos numa lista só, na mesma ordem que cada lado pediu. */
@@ -421,12 +442,10 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     /** Uma página dos títulos com o nome digitado. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. */
     async buscar(texto, { sinal, pagina = 1 } = {}) {
       const resposta = await pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: pagina }, sinal);
-      return {
-        itens: (resposta.results || [])
-          .filter((i) => i.media_type === "movie" || i.media_type === "tv")
-          .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie")),
-        temMais: pagina < (resposta.total_pages || 0),
-      };
+      const itens = (resposta.results || [])
+        .filter((i) => i.media_type === "movie" || i.media_type === "tv")
+        .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie"));
+      return { itens: await queSeLeem(itens, sinal), temMais: pagina < (resposta.total_pages || 0) };
     },
 
     async ondeAssistir({ tipo, tmdb }, { sinal } = {}) {
@@ -444,11 +463,11 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       if (minutos) item.runtime = minutos;
       // Sem a resposta da temporada, a ficha vale com o que o TMDB disse.
       if (tipo === "serie") Object.assign(item, await pelasDatas(item, sinal).catch(() => ({})));
-      const ficha = fichaDoItem(item, tipo);
-      ficha.parecidos = (item.recommendations?.results || [])
+      const ficha = await queSeLe(fichaDoItem(item, tipo), sinal);
+      ficha.parecidos = await queSeLeem((item.recommendations?.results || [])
         .filter((i) => i.poster_path)
         .slice(0, 12)
-        .map((i) => recomendado(i, tipo));
+        .map((i) => recomendado(i, tipo)), sinal);
       ficha.onde = await ondeEsta(item, tipo);
       if (!ficha.sinopse) {
         // Sem a do Brasil, serve a de Portugal; sem ela, a inglesa é melhor que nenhuma.
@@ -497,16 +516,14 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
      */
     async sequencias(titulos, { sinal } = {}) {
       const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).slice(0, SEQUENCIAS_POR_VEZ).map(async (t) => {
-        const { antes, depois, ...comoE } = await sagaDe(await soOItem(t, sinal), t.tipo, sinal);
+        const { antes, depois, ...comoE } = await sagaDe(t, sinal);
         return [t.id, { antes: antes.filter((outro) => !outro.opcional), ...comoE }];
       }));
       return new Map(respostas.filter((r) => r.status === "fulfilled").map((r) => r.value));
     },
 
     /** Tudo o que há da mesma história antes e depois de um título, na ordem, para a prateleira da ficha. O formato está no saga.js. */
-    async naOrdem(t, { sinal } = {}) {
-      return sagaDe(await soOItem(t, sinal), t.tipo, sinal);
-    },
+    naOrdem: (t, { sinal } = {}) => sagaDe(t, sinal),
 
     /**
      * A página de cada título dentro dos streamings: um Map de id para {links, faltou}, com os links por quem abre o título
@@ -586,7 +603,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       const pesos = new Map();
       for (const { value: recomendados = [] } of respostas)
         recomendados.forEach((t, lugar) => t.poster && !jaTem(t) && pesos.set(t.id, { t, peso: (pesos.get(t.id)?.peso || 0) + 2 - lugar / recomendados.length }));
-      const palpites = [...pesos.values()].sort((a, b) => b.peso - a.peso).slice(0, PALPITES).map(({ t }) => t);
+      const palpites = await queSeLeem([...pesos.values()].sort((a, b) => b.peso - a.peso).slice(0, PALPITES).map(({ t }) => t), sinal);
       await Promise.all(palpites.map(async (t) => (t.onde = await this.ondeAssistir(t, { sinal }).catch(() => null))));
       const nosMeus = (t) => ondeVer(t).some((s) => meus.includes(s.s));
       return [...palpites.filter(nosMeus), ...palpites.filter((t) => !nosMeus(t))];

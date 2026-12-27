@@ -166,6 +166,39 @@ test("a busca do TMDB traz filme e série, sem pessoas, uma página por vez", as
   assert.deepEqual(paginas.map((p) => [p.itens.length, p.temMais]), [[4, true], [3, false]]);
 });
 
+test("o título que o TMDB só tem em outro alfabeto vem com o nome em inglês, na ficha e na ordem dos outros", async () => {
+  const mudar = { 604: { 2: "マトリックス リローデッド", emIngles: "The Matrix Reloaded" }, 70523: { 2: "ダーク", emIngles: "Dark, em inglês" }, 603: { 2: "Мatrix", emIngles: "Outro nome" } };
+  const { fonte, pedidos } = doTmdb({ mudar });
+  assert.deepEqual([(await fonte.detalhar({ id: "filme-604" })).titulo, (await fonte.detalhar({ id: "serie-70523" })).titulo], ["The Matrix Reloaded", "Dark, em inglês"]);
+  const resurrections = { id: "filme-624860", tmdb: 624860, tipo: "filme" };
+  const [{ antes }, sequencias] = [await fonte.naOrdem(resurrections), await fonte.sequencias([resurrections])];
+  const nomes = (lista) => lista.map((t) => t.titulo);
+  assert.deepEqual(nomes(antes), ["Мatrix", "The Matrix Reloaded", "Matrix Revolutions"], "uma letra só de outro alfabeto não muda nada");
+  assert.deepEqual(nomes(sequencias.get("filme-624860").antes), nomes(antes));
+  assert.deepEqual(nomes((await fonte.naOrdem({ id: "filme-603", tmdb: 603, tipo: "filme" })).depois).slice(0, 1), ["The Matrix Reloaded"]);
+  assert.equal(pedidos.filter(({ caminho, p }) => caminho === "movie/604" && p.language === "en-US").length, 2, "uma vez para a duração, e uma só para o nome");
+
+  const semResposta = doTmdb({ mudar, antes: () => { if (semResposta.pedidos.at(-1).p.language === "en-US") throw new ErroDaFonte("fora"); } });
+  assert.equal((await semResposta.fonte.naOrdem(resurrections)).antes[1].titulo, "マトリックス リローデッド", "sem o inglês, vale o que veio");
+});
+
+test("na busca, no catálogo e nas sugestões, o nome em inglês é perguntado só de quem precisa dele", async () => {
+  const NOMES = { 1: ["ドラえもん", "Doraemon"], 2: ["1917", "1917, em inglês"], 3: ["BLEACH 血戦篇", "Bleach, em inglês"], 4: ["戦え! ロボット トランスフォーマーV", "Transformers: Victory"], 5: ["Parasita", "Parasite"] };
+  const pedidos = [];
+  const fonte = fonteTmdb({ perguntar: async (caminho, { language }) => {
+    pedidos.push(caminho);
+    const item = (id) => ({ id: Number(id), media_type: "tv", poster_path: "/a.jpg", name: NOMES[id][language === "pt-BR" ? 0 : 1] });
+    const [, lado, numero, resto] = caminho.match(/^(\w+)\/(\w+)(\/.*)?$/);
+    return lado === "tv" && !resto ? item(numero) : { results: Object.keys(NOMES).map(item), total_pages: 1, total_results: 5 };
+  } });
+  const certos = ["Doraemon", "1917", "BLEACH 血戦篇", "Transformers: Victory", "Parasita"];
+  assert.deepEqual((await fonte.buscar("tudo")).itens.map((t) => t.titulo), certos);
+  assert.deepEqual(pedidos, ["search/multi", "tv/1", "tv/4"]);
+  assert.deepEqual((await fonte.catalogo({ tipo: "serie" })).itens.map((t) => t.titulo), certos);
+  assert.deepEqual((await fonte.sugerir({ titulos: [{ tipo: "serie", tmdb: 9 }], meus: [], jaTem: () => false })).map((t) => t.titulo), certos);
+  assert.equal(pedidos.filter((caminho) => ["tv/1", "tv/4"].includes(caminho)).length, 2 + 2, "um nome já perguntado não é perguntado de novo; a segunda vez é do onde assistir");
+});
+
 test("o nome do streaming numa frase leva o artigo dele, e o que o app não conhece fica sem", () => {
   assert.deepEqual(["netflix", "globoplay", "hbomax", "x-oldflix"].map((id) => noServico(id, "Oldflix")), ["na Netflix", "no Globoplay", "na HBO Max", "em Oldflix"]);
   assert.deepEqual([doServico("netflix"), doServico("prime"), doServico("x-oldflix", "Oldflix")], ["da Netflix", "do Prime Video", "de Oldflix"]);

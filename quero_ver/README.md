@@ -270,7 +270,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `nucleo.js`: a lista na memória e o que acontece quando se mexe nela. As telas só falam com ele.
   - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact). Na ordem de cada título, quem também está na lista vai
     só como um número, e volta inteiro.
-  - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
+  - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato. O que o TMDB não tem em português e só tem
+    em outro alfabeto, como os filmes do Doraemon, vai com o nome em inglês.
   - `wikipedia.js`: a sinopse em português, por este lado: acha o artigo do título e separa o trecho que vai à IA. O `nucleo.js` as
     procura para a lista inteira, uma por vez, e o `coletanea.js` diz o que é o DVD que só junta episódios.
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
