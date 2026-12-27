@@ -5475,8 +5475,8 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
         ("a da 1ª resposta", "a IA não deu as opções", 1), ("a da 1ª resposta", "serve para qualquer produto", 1),
         ("uma das opções", "a 1ª", 1), ("uma das opções", "a 2ª", 1), ("uma das opções", "a 7ª", 1)]
     # A que manda parar com o incômodo (o livrinho dos ganchos da aula 101 do curso 26) também só entra na metade sem a fórmula.
-    assert "Pare de torcer o pano na mão" in pedidos[0]
     assert frase(False, "Pare de bater a forma na pia", "O gelo sai fácil") == "Pare de bater a forma na pia"
+    assert "Pare de torcer o pano na mão" in pedidos[0]
     frase(True, "POV: você solta o gelo inteiro")
     assert "Pare de" not in pedidos[0]
     # Sem os fatos, a pergunta nem sai.
