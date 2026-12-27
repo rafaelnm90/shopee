@@ -11,6 +11,7 @@ exemplos ao lado do inteiro antes de ligar. As amostras saem pelo video_ia.yml (
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import json
+import logging
 import math
 import os
 import re
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import time
 
+import api_gemini
 import avisar_rafael
 import edicao_video
 import estilos_da_edicao
@@ -28,6 +30,8 @@ import narracao_shopee_video as narracao
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
+
+logger = logging.getLogger(__name__)
 
 LIGADO = False
 
@@ -247,6 +251,26 @@ def encurtar(video, nome, destino):
     _registrar(ENCURTADO, f"{duracao:.0f} s em {sum(fim - inicio for inicio, fim in escolhidos):.0f} s, {len(escolhidos)} pedaços"
                + (", na batida" if compasso else ""))
     return escolhidos
+
+
+PRAZO_A_MAIS_S = 45             # s de IA que o comprido pede a mais no vídeo pedido na hora: ouvir se há fala e ver os pedaços
+
+
+def para_postar(video, nome, destino):
+    """
+    destino, com o vídeo encurtado, para a edição usar no lugar do comprido, ou "" quando ele vai inteiro (encurtar). Desligado (LIGADO) ou
+    com um erro, vai sempre inteiro. Usado pelos rascunhos do robô (robo_shopee_video), pelo modo assistente e pelo grupo dos amigos
+    (assistente_shopee_video._editar), antes da narração e da separação da voz.
+    """
+    if not LIGADO or not nome or videos.duracao(video) <= COMPRIDO:
+        return ""
+    api_gemini.prazo_a_mais(PRAZO_A_MAIS_S)
+    try:
+        return destino if encurtar(video, nome, destino) else ""
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] O vídeo comprido vai inteiro, o encurtador deu erro: {type(e).__name__}")
+        _registrar(INTEIRO, f"erro: {type(e).__name__}")
+        return ""
 
 
 # --- As amostras para o Rafael ver (P475 1) ---

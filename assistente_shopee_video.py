@@ -682,6 +682,8 @@ def linha_de_onde_veio(id_unico, escolha=None):
     else:
         onde = (("do pack de vídeos" if pack_de_videos.eh_do_pack(id_unico)
                  else DA_FONTE.get(str(id_unico or "").split(":")[0], DOS_GRUPOS)) + ", com a nossa edição")
+        if escolha.get("encurtado"):
+            onde += ". Encurtei de {} para {} segundos, só com as melhores cenas".format(*escolha["encurtado"])
     return f"📍 <b>De onde veio:</b> {onde}.\n"
 
 
@@ -2485,6 +2487,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
     import edicao_video
+    import encurta_video
     import postador_shopee_video as ps
     try:
         foto = ps.baixar_foto(produtos[0].get("imagem")) if produtos else None
@@ -2500,8 +2503,13 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original. tem_musica: ele já
     # leva a nossa música por baixo da narração, ou a dele, separada da fala, e nenhuma outra entra (P447 1). O vídeo do
     # pack em que ninguém fala entra sem a música dele (sem_musica), como um vídeo mudo (pack_de_videos).
-    original, som_refeito, sem_musica, tem_musica, narrado = video["arquivo"], None, "", False, False
+    # O comprido em que ninguém fala vai encurtado (curto), e todo o resto é feito em cima dele (P475 1: encurta_video.para_postar).
+    original, curto, som_refeito, sem_musica, tem_musica, narrado = video["arquivo"], "", None, "", False, False
     if (narrar or do_amigo) and not avisos:
+        curto = encurta_video.para_postar(original, produto.get("nome", ""), os.path.splitext(destino)[0] + "_curto.mp4")
+        if curto and anotar is not None:
+            anotar["encurtado"] = [round(videos.duracao(original)), round(videos.duracao(curto))]
+        original = curto or original
         sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), original,
                                                       os.path.splitext(destino)[0] + "_sem_a_musica.mp4")
         original = sem_musica or original
@@ -2540,7 +2548,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
         if not motivo:
             motivo, como, detalhe = _conferir_o_pronto(destino, original, (motivo, como, detalhe), estilo, editar, anotar)
     finally:
-        for refeito in filter(None, (som_refeito, sem_musica)):
+        for refeito in filter(None, (som_refeito, sem_musica, curto)):
             try:
                 os.remove(refeito)
             except OSError:
@@ -2858,7 +2866,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         return DE_VOLTA
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado,
-                             escolha=video.get("escolha"), conferencia=conferencia, id_unico=video["id"])
+                             escolha=dict(video.get("escolha") or {}, encurtado=vez_da_narracao.get("encurtado")),
+                             conferencia=conferencia, id_unico=video["id"])
     passos_do_grupo, botoes_do_grupo = "", {}
     if no_grupo:
         # O pedido do Rafael no grupo dos amigos: o mesmo vídeo vai ao grupo, em resposta ao pedido, com os passos sem

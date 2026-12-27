@@ -325,6 +325,13 @@ def mais_tempo(segundos=2 * LIMITE_COM_PRESSA_S):
         pressa.prazo = max(pressa.prazo, pressa.gasto() + segundos)
 
 
+def prazo_a_mais(segundos):
+    """Mais segundos no prazo do vídeo pedido na hora, pelo pedido que só alguns vídeos fazem (o encurta_video). Sem pressa, nada muda."""
+    pressa = _pressa.get()
+    if pressa is not None:
+        pressa.prazo += segundos
+
+
 def _no_relogio_da_pressa():
     """O bloco de um pedido à IA, que conta no prazo do vídeo pedido na hora; sem pressa, nada muda."""
     pressa = _pressa.get()

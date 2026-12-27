@@ -8,7 +8,7 @@ import pytest
 
 import encurta_video as curto
 import registro_processos
-from conftest import inserir
+from conftest import consultar, inserir
 
 SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
 DURACAO = 46.35
@@ -281,3 +281,106 @@ def test_so_as_amostras_aprovadas_pelo_claude_vao_ao_rafael(monkeypatch, capsys)
     assert capsys.readouterr().out.strip() == "Exemplos mandados: 2 de 2"
     # Mandados todos, os arquivos grandes saem do servidor.
     assert not os.path.exists(pasta)
+
+
+# --- No lugar do comprido, nos vídeos que vão ao ar ---
+
+def test_o_comprido_so_vai_encurtado_com_o_encurtador_ligado(monkeypatch):
+    pedidos = []
+
+    def encurtar(video, nome, destino):
+        pedidos.append((video, nome, destino))
+        return [(0.0, 3.0)]
+    monkeypatch.setattr(curto, "encurtar", encurtar)
+    assert curto.para_postar("relogio.mp4", "Relógio", "curto.mp4") == "" and not pedidos
+    monkeypatch.setattr(curto, "LIGADO", True)
+    with curto.api_gemini.com_pressa(150) as pressa:
+        assert curto.para_postar("relogio.mp4", "Relógio", "curto.mp4") == "curto.mp4"
+        assert pressa.prazo == 150 + curto.PRAZO_A_MAIS_S
+    assert pedidos == [("relogio.mp4", "Relógio", "curto.mp4")]
+    # O que fica inteiro (com fala, sem a IA), o que já é curto e o que está sem o nome do produto.
+    monkeypatch.setattr(curto, "encurtar", lambda *_a: [])
+    assert curto.para_postar("relogio.mp4", "Relógio", "curto.mp4") == ""
+    monkeypatch.setattr(curto, "encurtar", encurtar)
+    assert curto.para_postar("relogio.mp4", "", "curto.mp4") == ""
+    monkeypatch.setattr(curto.videos, "duracao", lambda video: 28.0)
+    assert curto.para_postar("chinelo.mp4", "Chinelo", "curto.mp4") == "" and len(pedidos) == 1
+
+
+def test_o_erro_do_encurtador_nunca_tira_o_video_da_vez(monkeypatch):
+    def quebra(*_a):
+        raise ValueError("sem espaço")
+    monkeypatch.setattr(curto, "LIGADO", True)
+    monkeypatch.setattr(curto, "encurtar", quebra)
+    assert curto.para_postar("relogio.mp4", "Relógio", "curto.mp4") == ""
+    assert consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", curto.PROCESSO) == (
+        curto.INTEIRO, "erro: ValueError")
+
+
+def _que_encurta(monkeypatch):
+    def para_postar(video, _nome, destino):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"curto")
+        return destino
+    monkeypatch.setattr(curto, "para_postar", para_postar)
+
+
+@pytest.mark.parametrize("narrado", [False, True])
+def test_no_modo_assistente_a_edicao_e_feita_em_cima_do_curto(monkeypatch, tmp_path, narrado):
+    import assistente_shopee_video as assistente
+    import postador_shopee_video as ps
+    _que_encurta(monkeypatch)
+    ouvidos, editados, anotado = [], [], {}
+
+    def narrar(video, _nome, destino, **_k):
+        with open(video, "rb") as arquivo:
+            ouvidos.append(arquivo.read())
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"narrado")
+        return curto.narracao.COM_A_VOZ if narrado else curto.narracao.SO_A_MUSICA
+
+    def editar(video, *_a, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append(arquivo.read())
+        return "", curto.edicao_video.COM_LEGENDAS, ""
+    monkeypatch.setattr(ps, "baixar_foto", lambda _endereco: b"foto")
+    monkeypatch.setattr(curto.narracao, "narrar_para_postar", narrar)
+    monkeypatch.setattr(curto.edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(curto.videos, "duracao", lambda video: 21.0 if video.endswith("_curto.mp4") else DURACAO)
+    original = tmp_path / "original.mp4"
+    original.write_bytes(b"comprido")
+    video, produtos = {"id": "viral:clone_1_1", "arquivo": str(original)}, [{"nome": "Relógio", "imagem": "https://cf.shopee.com.br/g"}]
+    assert assistente._editar(video, produtos, str(tmp_path / "pronto.mp4"), narrar=True, anotar=anotado) == ""
+    assert ouvidos == [b"curto"] and editados == [b"narrado" if narrado else b"curto"]
+    assert anotado["encurtado"] == [round(DURACAO), 21]
+    # Os passos dizem que ele foi encurtado, e a cópia de passagem sai do disco.
+    assert f"Encurtei de {round(DURACAO)} para 21 segundos" in assistente.linha_de_onde_veio(video["id"], {"encurtado": anotado["encurtado"]})
+    assert not (tmp_path / "pronto_curto.mp4").exists() and original.read_bytes() == b"comprido"
+
+
+def test_no_rascunho_do_robo_o_editar_refaz_a_partir_do_curto(monkeypatch, tmp_path):
+    import db
+    import robo_shopee_video as robo
+    _que_encurta(monkeypatch)
+    editados = []
+
+    def editar(video, _foto, destino, *_a, anotar=None, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append(arquivo.read())
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        anotar["refazer"] = {"textos": {}}
+        return "", robo.edicao_video.COM_LEGENDAS, ""
+    db.salvar_config(robo.CHAVE_CONFIG, {**robo.PADRAO, "edicao_ligada": True})
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto", lambda _video: {"foto": b"\xff\xd8\xfffoto", "nome": "Relógio", "preco": 9.9})
+    monkeypatch.setattr(robo, "cupom_do_video", lambda *_a: "")
+    monkeypatch.setattr(curto.narracao, "narrar_para_postar", lambda *_a: curto.narracao.SO_A_MUSICA)
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar", editar)
+    original, copia, edicao = tmp_path / "original.mp4", str(tmp_path / "copia.mp4"), {}
+    original.write_bytes(b"comprido")
+    robo.copiar_para_o_rascunho({"id": "viral:clone_1_1", "arquivo": str(original), "link": "https://s.shopee.com.br/x"}, "viral", copia,
+                                edicao=edicao, narrar=True)
+    assert editados == [b"curto"]
+    with open(edicao["guardado"]["original"], "rb") as arquivo:
+        assert arquivo.read() == b"curto"
+    assert not (tmp_path / "copia_curto.mp4").exists() and original.exists()
