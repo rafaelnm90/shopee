@@ -1186,6 +1186,10 @@ def test_as_cenas_rapidas_seguidas_viram_um_momento_so(monkeypatch):
     assert "de número 2, 4, 5," in ee._pedido_das_rapidas("v.mp4", momentos, 12.1)
     # Na Zoeira, o momento é mais curto; a cena curtinha que sobra sozinha fica sem texto.
     assert ee.momentos_do_video("v.mp4", 12.1, ee.ZOEIRA)[:3] == [(0.0, 1.8), (1.8, 4.67), (4.67, 6.83)]
+    # Também com a chamada vermelha no meio: as de antes dela seguem juntas, e as de depois também (a amostra de 27/12/2026, 6h40,
+    # ficou com dois textos em 16 s).
+    assert ee.momentos_do_video("v.mp4", 12.1, ee.DINAMICO, chamada=(7.0, 8.0)) == [
+        (0.0, 1.8), (1.8, 4.67), (4.67, 6.83), (8.0, 11.4)]
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 3.8])
     assert ee.momentos_do_video("v.mp4", 6.0, ee.DINAMICO) == [(0.0, 3.0), (3.8, 6.0)]
 
@@ -1340,6 +1344,44 @@ def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):
     assert [t["texto"] for t in textos] == ["A tampa abre fácil", "Esse já mora na minha bolsa"]
     assert _dos_momentos(conferencia)[-1] == "2 texto(s) em 4 momento(s), da versão 1 de 1; 2 etiqueta, 1 etiqueta de volta"
     assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Pote", 12.0)) == 4
+
+
+def test_as_linhas_compridas_voltam_a_ia_para_ficarem_curtas(conferencia, monkeypatch):
+    # O vídeo encurtado de 27/12/2026: momentos de 2 s, e quatro das cinco linhas compridas demais. Ele ficou quase sem texto.
+    pedidos = []
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [2.0, 4.0, 6.0, 8.0])
+    compridas = {1: "Abri a caixa e já quis levar as três", 2: "Passei a vermelha primeiro para testar",
+                 3: "A rosa brilha na hora em que encosta", 4: "Esse tom combina com o meu dia a dia"}
+    conferencia.resposta = _resposta(
+        [_momento(n, "o gloss", texto, texto.split()[0], forte="caixa") for n, texto in compridas.items()]
+        + [_momento(5, "os três juntos", "Agora divido com a minha irmã", "divido")], [_momento(5, "os três juntos", "Fiquei com os três", "Fiquei")])
+    curtas = {"1": {"texto": "Abri a caixa e quis as três", "verbo": "Abri"}, "2": {"texto": "Testei a vermelha primeiro", "verbo": "Testei"},
+              "3": {"texto": "A rosa que brilha na hora em que encosta nela", "verbo": "brilha"}, "4": "Esse tom é do meu dia"}
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pedidos.append(pedido) or json.dumps(curtas))
+    textos = ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 10.0)
+    # Uma pergunta só, com todas; a que voltou comprida e a que veio fora do jeito continuam fora.
+    assert len(pedidos) == 1 and all(f"{n}. {texto}" in pedidos[0] for n, texto in compridas.items()) and "até 34 letras" in pedidos[0]
+    assert [(t["texto"], t["forte"]) for t in textos] == [
+        ("Abri a caixa e quis as três", "caixa"), ("Testei a vermelha primeiro", "vermelha"), ("Agora divido com a minha irmã", "")]
+    assert _dos_momentos(conferencia)[-1] == "3 texto(s) em 5 momento(s), da versão 1 de 2; 2 comprido demais, 2 encurtada(s)"
+    # Sem a resposta, tudo como veio; com uma só comprida e o resto cheio, nem pergunta.
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: "")
+    assert ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 10.0) == []
+    pedidos.clear()
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pedidos.append(pedido) or "")
+    conferencia.resposta = _resposta([_momento(1, "a caixa", compridas[1], "Abri"), _momento(2, "o vermelho", "Testei a vermelha primeiro", "Testei"),
+                                      _momento(3, "a mão", "Risquei a mão inteira", "Risquei"), _momento(4, "a rosa", "Essa rosa ganhou de mim", "ganhou"),
+                                      _momento(5, "os três", "Agora divido com a minha irmã", "divido")])
+    assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 10.0)) == 4 and not pedidos
+
+
+def test_o_pedido_so_de_texto_sem_a_ia_volta_vazio(monkeypatch):
+    import api_gemini
+
+    async def caiu(_pedido):
+        raise RuntimeError("503")
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", caiu)
+    assert ee._so_texto("Encurte") == ""
 
 
 def test_a_linha_comprida_ou_sem_o_fim_nao_vai_pela_metade(conferencia, monkeypatch):

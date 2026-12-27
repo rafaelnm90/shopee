@@ -645,6 +645,7 @@ MOMENTO_LONGO = {ZOEIRA: 3.0, DINAMICO: 4.0}        # s: a cena mais comprida qu
 MAXIMO_DE_MOMENTOS = 12
 DEPOIS_DA_CENA, A_FRASE_ABRE = 0.5, 2.4             # s: onde o 1º texto começa, com a frase antes do vídeo ou no começo dele
 MINIMO_DOS_MOMENTOS = 2
+MUITAS_COMPRIDAS = 2                    # as linhas compridas demais numa historinha que valem mais um pedido à IA (_encurtadas)
 # As partes do tempo do momento em que a IA o olha. A linha entra na tela no instante em que o que ela diz já aparece, e não no
 # começo do momento: no vídeo do porta-joias (25/12/2026), "Coloquei as correntes nos ganchinhos" ficou 3 s na tela com a caixa
 # ainda vazia. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
@@ -705,6 +706,14 @@ PROMPT_DOS_MOMENTOS = (
     "Sem nada de novo para contar num momento, \"texto\": \"\": a imagem sozinha vale mais que uma linha que serve para tudo. "
     "{rapidas}\n\"verbo\" é a palavra da linha que é o verbo; \"forte\", a que fica maior; \"emoji\", um destes nomes, só quando mostra a "
     "própria coisa que a linha diz, ou \"\": {emojis}.")
+# A linha que não dá tempo de ler volta à IA uma vez, só para ficar curta: no vídeo encurtado, com os momentos de uns 2 s, quatro das
+# cinco linhas saíam por isso, e ele ficava quase sem texto (amostra de 27/12/2026). Decisão do Claude pela P449 1: DECISOES.md,
+# Shopee Vídeo.
+PROMPT_DAS_COMPRIDAS = (
+    "Estas linhas vão na tela de um vídeo do produto \"{nome}\", uma de cada vez, e cada uma fica uns 2 segundos: só dá tempo de ler até "
+    "{limite} letras, contando os espaços. Encurte cada uma para caber, sem mudar o que ela conta e sem virar etiqueta: ainda uma frase "
+    "de gente, com verbo, em português certo.\n{linhas}\n"
+    "Responda só com um JSON, com todas elas: {{\"1\": {{\"texto\": \"a linha curta\", \"verbo\": \"a palavra dela que é o verbo\"}}}}.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
@@ -737,7 +746,7 @@ def momentos_do_video(video, duracao, estilo, desde=0.0, chamada=None):
     bordas = [desde, *(t for t in cortes_do_video(video, duracao, TROCA_PARA_O_TEXTO) if t > desde), duracao]
     cenas = list(zip(bordas, bordas[1:]))
     if chamada:
-        cenas = [parte for a, b in cenas for parte in ((a, min(b, chamada[0])), (max(a, chamada[1]), b))]
+        cenas = [(de, ate) for a, b in cenas for de, ate in ((a, min(b, chamada[0])), (max(a, chamada[1]), b)) if ate > de]
     longo = MOMENTO_LONGO[estilo]
     cenas = [(a, b) for a, b in _curtas_juntas(cenas, longo) if b - a >= MOMENTO_CURTO]
     while True:
@@ -841,6 +850,41 @@ def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_prod
     return certos, fora
 
 
+def _so_texto(pedido):
+    """O que a IA respondeu a um pedido sem vídeo nem imagem; "" sem ela."""
+    import asyncio
+
+    import api_gemini
+    try:
+        return asyncio.run(api_gemini.gerar_texto_gemini(pedido)) or ""
+    except Exception as e:
+        logger.warning(f"⚠️ [Estilos] A IA não respondeu: {type(e).__name__}")
+        return ""
+
+
+def _encurtadas(linhas, saem, nome):
+    """
+    A historinha com as linhas que saem por COMPRIDO encurtadas pela IA, todas numa pergunta só; a que ela não encurtou fica como
+    veio. saem: o 2º do _linhas_que_servem.
+    """
+    import edicao_video
+    numeros = [str(numero) for numero, (_texto, porque) in saem.items() if porque == COMPRIDO]
+    dados = edicao_video._json_do_texto(_so_texto(PROMPT_DAS_COMPRIDAS.format(
+        nome=nome, limite=LIMITE_DO_TEXTO_CURTO,
+        linhas="\n".join(f"{i}. {linhas[numero]['texto']}" for i, numero in enumerate(numeros, 1))))) or {}
+    prontas = dict(linhas)
+    for i, numero in enumerate(numeros, 1):
+        curta = dados.get(str(i)) if isinstance(dados, dict) else None
+        texto = str(curta.get("texto") or "").strip() if isinstance(curta, dict) else ""
+        if texto and len(texto) <= LIMITE_DO_TEXTO_CURTO:
+            # A palavra em destaque pode ter saído: fica a mais comprida das que sobraram.
+            forte = str(linhas[numero].get("forte") or "")
+            if not forte or forte.lower() not in texto.lower():
+                forte = _a_mais_comprida(texto)
+            prontas[numero] = dict(linhas[numero], texto=texto, verbo=str(curta.get("verbo") or ""), forte=forte)
+    return prontas
+
+
 def _pedido_das_rapidas(video, momentos, duracao):
     """A linha do pedido à IA com os momentos em que passa mais de uma cena (_curtas_juntas); "" sem nenhum."""
     trocas = cortes_do_video(video, duracao, TROCA_PARA_O_TEXTO)
@@ -878,7 +922,17 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     if not versoes:
         diario.append([0, 0.0, 0.0, (resposta or "")[:1500], "", SEM_OS_QUADROS if resposta is None else SEM_A_RESPOSTA])
         return None
-    lidas = [_linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_produto, emojis, nome) for linhas in versoes]
+    def ler(linhas):
+        return _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_produto, emojis, nome)
+
+    def compridas(lida):
+        return sum(porque == COMPRIDO for _texto, porque in lida[1].values())
+    lidas = [ler(linhas) for linhas in versoes]
+    # A versão que mais ganharia com as compridas encurtadas; uma só, com o resto cheio, não vale mais um pedido à IA.
+    ganha, encurtou = max(range(len(lidas)), key=lambda i: len(lidas[i][0]) + compridas(lidas[i])), 0
+    if compridas(lidas[ganha]) >= MUITAS_COMPRIDAS or compridas(lidas[ganha]) and 2 * len(lidas[ganha][0]) < len(momentos):
+        antes, lidas[ganha] = compridas(lidas[ganha]), ler(_encurtadas(versoes[ganha], lidas[ganha][1], nome))
+        encurtou = antes - compridas(lidas[ganha])
     escolhida = max(range(len(lidas)), key=lambda i: len(lidas[i][0]))
     certos, fora = lidas[escolhida]
     for numero, (etiqueta, porque) in fora.items():
@@ -893,7 +947,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
                            porque if i == escolhida else f"{OUTRA_VERSAO}: {porque or SERVIA}"])
     esperam = sum(certos[numero]["inicio"] > momentos[numero - 1][0] for numero in certos)
     contados = ", ".join([f"{porques.count(porque)} {porque}" for porque in sorted(set(porques))]
-                         + [f"{esperam} espera(m) a imagem"] * bool(esperam))
+                         + [f"{esperam} espera(m) a imagem"] * bool(esperam) + [f"{encurtou} encurtada(s)"] * bool(encurtou))
     registro_processos.registrar("shopee_video", PROCESSO_DOS_MOMENTOS, f"{do_estilo}",
                                  f"{len(certos)} texto(s) em {len(momentos)} momento(s), da versão {escolhida + 1} de {len(lidas)}"
                                  + (f"; {contados}" if contados else ""), ok=None)
@@ -906,10 +960,14 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     return _que_a_imagem_mostra(video, nome, prontos, duracao, do_produto, fixo=bool(frase) and not na_cena)
 
 
+def _a_mais_comprida(texto):
+    """A palavra mais comprida do texto, fora as de ligação: a que vai em destaque quando a IA não disse outra."""
+    return max((palavra for palavra in texto.split() if not _de_ligacao(palavra)), key=len, default="")
+
+
 def _a_frase_abre(frase):
     """A frase do começo como o 1º texto do vídeo, com a palavra mais comprida dela em destaque."""
-    return {"inicio": 0.0, "fim": A_FRASE_ABRE, "texto": frase, "emoji": "",
-            "forte": max((p for p in frase.split() if not _de_ligacao(p)), key=len, default="")}
+    return {"inicio": 0.0, "fim": A_FRASE_ABRE, "texto": frase, "emoji": "", "forte": _a_mais_comprida(frase)}
 
 
 def _revisados(curtos):
