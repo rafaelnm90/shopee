@@ -3277,16 +3277,16 @@ def aviso_da_data_dupla_devido(agora):
     o post sem notificação.
     """
     janela = rotinas.JANELA_DO_AVISO_ATRASADO_H
-    a_seguinte = rotinas.data_dupla(agora.date() + timedelta(days=rotinas.DIAS_DO_LEMBRETE))
-    if a_seguinte and rotinas.HORA_DO_LEMBRETE <= agora.hour < rotinas.HORA_DO_LEMBRETE + janela:
-        vespera = agora.date() + timedelta(days=rotinas.DIAS_DO_LEMBRETE - 1)
-        return "lembrete", a_seguinte, rotinas.TEXTO_DO_LEMBRETE.format(data=a_seguinte, vespera=vespera.strftime("%d/%m")), False
-    amanha = rotinas.data_dupla(agora.date() + timedelta(days=1))
-    if amanha and rotinas.HORA_DO_AVISO_DA_VESPERA <= agora.hour < rotinas.HORA_DO_AVISO_DA_VESPERA + janela:
-        return "vespera", amanha, rotinas.TEXTO_DA_VESPERA.format(data=amanha), False
-    hoje = rotinas.data_dupla(agora.date())
-    if hoje and agora.hour < janela:
-        return "dia", hoje, rotinas.TEXTO_DO_DIA_DUPLO.format(data=hoje), True
+    hoje, amanha = agora.date(), agora.date() + timedelta(days=1)
+    dia_do_lembrete = hoje + timedelta(days=rotinas.DIAS_DO_LEMBRETE)
+    if rotinas.data_dupla(dia_do_lembrete) and rotinas.HORA_DO_LEMBRETE <= agora.hour < rotinas.HORA_DO_LEMBRETE + janela:
+        vespera = (dia_do_lembrete - timedelta(days=1)).strftime("%d/%m")
+        return ("lembrete", rotinas.data_dupla(dia_do_lembrete),
+                rotinas.texto_da_data(rotinas.TEXTO_DO_LEMBRETE, dia_do_lembrete, vespera=vespera), False)
+    if rotinas.data_dupla(amanha) and rotinas.HORA_DO_AVISO_DA_VESPERA <= agora.hour < rotinas.HORA_DO_AVISO_DA_VESPERA + janela:
+        return "vespera", rotinas.data_dupla(amanha), rotinas.texto_da_data(rotinas.TEXTO_DA_VESPERA, amanha), False
+    if rotinas.data_dupla(hoje) and agora.hour < janela:
+        return "dia", rotinas.data_dupla(hoje), rotinas.texto_da_data(rotinas.TEXTO_DO_DIA_DUPLO, hoje), True
     return None
 
 
@@ -3457,7 +3457,7 @@ async def texto_da_vespera_para_o_whatsapp(agora=None):
         registro_processos.registrar("bot_mestre", PROCESSO_DO_TEXTO_DO_WHATSAPP,
                                      "não saiu (o link dos cupons não converteu)", ok=False)
         return
-    texto = rotinas.TEXTO_DO_WHATSAPP.format(data=data, link=convertido)
+    texto = rotinas.texto_da_data(rotinas.TEXTO_DO_WHATSAPP, agora.date() + timedelta(days=1), link=convertido)
     await bot.send_message(
         ADMIN_ID, f"📲 <b>Amanhã é {data} na Shopee.</b> Se quiser vender também fora do Telegram, cole este texto no "
         "status do seu WhatsApp e nos grupos em que você já está (família, condomínio, academia):\n\n"
