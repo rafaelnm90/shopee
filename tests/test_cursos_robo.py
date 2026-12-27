@@ -10206,3 +10206,42 @@ def test_a_conferencia_das_gravacoes_mostra_os_videos_do_youtube(bm, monkeypatch
     assert "vídeos do YouTube: 2 aula(s) em 2 pasta(s): 1 ok, 1 para refazer, 0 para olhar\n" in saida
     assert "Para refazer: vídeo 2 do YouTube (vídeo, gravada 19/12 13:00): o som saiu mudo" in saida
     assert saida.rstrip().endswith("Para refazer pelo cursos_robo.yml: 99:2") and "youtu." not in saida
+
+
+# --- A gravação em andamento, vista sem parar (27/12/2026) ---
+def test_espiar_a_gravacao_so_le_e_diz_so_numeros(monkeypatch, tmp_path):
+    import io
+    from datetime import datetime
+
+    from PIL import Image
+
+    import android_virtual as av
+    import casos_robo
+    import celular_robo
+    brutas = tmp_path / "brutas"
+    brutas.mkdir()
+    (brutas / "20261227-194436.mkv").write_bytes(b"x" * 3_000_000)
+    (brutas / "20261227-120000.mkv").write_bytes(b"x")
+    (brutas / "20261227-120000.mkv.json").write_text("{}")      # esta já espera o ajudante
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    monkeypatch.setattr(cursos_robo, "_agora", lambda: datetime(2026, 12, 27, 20, 14, 36, tzinfo=cursos_robo.fuso_horario))
+    monkeypatch.setattr(celular_robo, "endereco", lambda: "100.1.2.3:5555")
+    tela, comandos = io.BytesIO(), []
+    Image.new("RGB", (1080, 2400), (30, 60, 90)).save(tela, "PNG")
+
+    def rodar_no_adb(*partes, timeout=0):
+        comandos.append(partes[3:])
+        return 0, "5000.00 1.0" if "cat" in partes else (
+            "  package=com.shopee.br\n  state=PlaybackState {state=2, position=9, speed=1.0, updated=9}\n  package=com.android.chrome\n"
+            "  metadata: size=3, description=O nome da aula, null\n"
+            "  state=PlaybackState {state=PLAYING(3), position=0, buffered position=0, speed=0.0, updated=4990000, actions=6}")
+    monkeypatch.setattr(av, "_rodar", rodar_no_adb)
+    monkeypatch.setattr(av, "_rodar_bytes", lambda *partes, timeout=0: comandos.append(partes[3:]) or (0, tela.getvalue(), b""))
+    linhas = cursos_robo.espiar_a_gravacao(pausa=lambda _s: None)
+    assert linhas[0] == "gravação: 20261227-194436.mkv, 3 MB, começou há 30 min"
+    assert linhas[1] == "sessão do Chrome: estado 3, posição 0 ms, velocidade 0.0, anotada há 10 s"
+    assert linhas[-1] == "prints da tela no caso: 3" and "O nome da aula" not in " ".join(linhas)
+    assert {comando[0] for comando in comandos} == {"shell", "exec-out"} and not any("input" in comando for comando in comandos)
+    (caso,) = casos_robo.casos()
+    assert sorted(n for n in os.listdir(os.path.join(casos_robo.PASTA, caso)) if n.endswith(".jpg")) == [
+        "agora_1.jpg", "agora_2.jpg", "agora_3.jpg"]

@@ -9796,6 +9796,9 @@ def _aulas(argumentos):
     if argumentos == ["tem-lista"]:
         print(1 if tem_lista() else 0)
         return 0
+    if argumentos == ["espiar"]:
+        print("\n".join(espiar_a_gravacao()))
+        return 0
     if argumentos == ["ajudante"]:
         resultado = recomecar_o_ajudante()
         print(f"Leitor das aulas: {resultado}")
@@ -9838,8 +9841,74 @@ def _aulas(argumentos):
         return 0
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
           "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790) | "
-          "checar [AAAA-MM-DD] | guardados | youtube CIFRADO | entradas CIFRADO | notas NOME CIFRADO")
+          "checar [AAAA-MM-DD] | guardados | espiar | youtube CIFRADO | entradas CIFRADO | notas NOME CIFRADO")
     return 2
+
+
+# --- A gravação em andamento, vista sem parar (cursos_robo.yml, ação espiar) ---
+# Em 27/12/2026, a aula 4 do curso 32 tocou duas vezes por quase 2 h com a sessão de mídia parada em 0 s, e cada gravação foi embora sem
+# o Claude poder ver se o vídeo andava na tela. Só lê, pelo adb, sem o servidor da leitura da tela, que é o da vez: nada é tocado, e a
+# gravação segue. O log diz só números; os prints vão a um caso, cifrados.
+PRINTS_DO_ESPIAR, ESPERA_DO_ESPIAR = 3, 6
+
+
+def numeros_da_sessao(texto, pacote=PACOTE_DO_CHROME):
+    """Os números crus da sessão do Chrome no dumpsys media_session: {"estado", "posicao", "velocidade", "anotada"} (ms); {} sem ela."""
+    do_pacote = False
+    for linha in (texto or "").splitlines():
+        achado = re.match(r"\s*package=(\S+)", linha)
+        if achado:
+            do_pacote = achado.group(1) == pacote
+        achado = re.search(r"state=PlaybackState \{state=(?:[A-Za-z_]+\()?(\d+)\)?, position=(-?\d+)", linha)
+        if achado and do_pacote:
+            velocidade, anotada = re.search(r"speed=(-?[\d.]+)", linha), re.search(r"updated=(\d+)", linha)
+            return {"estado": int(achado.group(1)), "posicao": int(achado.group(2)),
+                    "velocidade": float(velocidade.group(1)) if velocidade else None,
+                    "anotada": int(anotada.group(1)) if anotada else None}
+    return {}
+
+
+def _a_gravacao_de_agora():
+    """(o nome, o tamanho em MB, os minutos desde que começou) do vídeo sem o .json, o que o gravador escreve agora; None sem nenhum."""
+    if not os.path.isdir(PASTA_DAS_GRAVACOES):
+        return None
+    nomes = [nome for nome in os.listdir(PASTA_DAS_GRAVACOES)
+             if nome.endswith(".mkv") and not os.path.exists(os.path.join(PASTA_DAS_GRAVACOES, nome + ".json"))]
+    if not nomes:
+        return None
+    nome = max(nomes)
+    comeco = datetime.strptime(nome[:15], "%Y%m%d-%H%M%S").replace(tzinfo=fuso_horario)
+    return nome, os.path.getsize(os.path.join(PASTA_DAS_GRAVACOES, nome)) / 1e6, (_agora() - comeco).total_seconds() / 60
+
+
+def espiar_a_gravacao(pausa=time.sleep):
+    """As linhas do log (só números) da gravação em andamento, com PRINTS_DO_ESPIAR prints da tela num caso."""
+    import android_virtual as av
+    import casos_robo
+    import celular_robo
+    alvo, gravacao, linhas, prints = celular_robo.endereco(), _a_gravacao_de_agora(), [], []
+    linhas.append(f"gravação: {gravacao[0]}, {gravacao[1]:.0f} MB, começou há {gravacao[2]:.0f} min" if gravacao
+                  else "gravação: nenhuma agora")
+    for vez in range(PRINTS_DO_ESPIAR if alvo else 0):
+        if vez:
+            pausa(ESPERA_DO_ESPIAR)
+        ligado, sessoes = (av._rodar("adb", "-s", alvo, "shell", *partes, timeout=20) for partes in (
+            ("cat", "/proc/uptime"), ("dumpsys", "media_session")))
+        relogio = re.match(r"(\d+(?:\.\d+)?)", ligado[1]) if av._ok(ligado) else None
+        numeros = numeros_da_sessao(sessoes[1] if av._ok(sessoes) else "")
+        ha = (float(relogio.group(1)) * 1000 - numeros["anotada"]) / 1000 if relogio and numeros.get("anotada") else None
+        linhas.append(f"sessão do Chrome: estado {numeros['estado']}, posição {numeros['posicao']} ms, velocidade {numeros['velocidade']}, "
+                      f"anotada há {'?' if ha is None else f'{ha:.0f}'} s" if numeros else "sessão do Chrome: nenhuma")
+        print_da_tela = av._rodar_bytes("adb", "-s", alvo, "exec-out", "screencap", "-p", timeout=30)
+        if print_da_tela and print_da_tela[1].startswith(b"\x89PNG"):
+            prints.append(print_da_tela[1])
+    pasta = casos_robo.guardar(None, "curso", "gravando", "; ".join(linhas), passo="espiar a gravação") if prints else None
+    for n, dados in enumerate(prints if pasta else [], 1):
+        with Image.open(io.BytesIO(dados)) as imagem:
+            menor = imagem.convert("RGB")
+            menor.thumbnail((1280, 1280))
+            menor.save(os.path.join(pasta, f"agora_{n}.jpg"), quality=80)
+    return linhas + [f"prints da tela no caso: {len(prints) if pasta else 0}"]
 
 
 def _guardar_as_entradas(cifrado):
