@@ -4,8 +4,8 @@ frase impressa nele e o vídeo no escuro atrás. Quando ela acaba, uma lâmina d
 duas metades fogem.
 
 Só no que é de embalar ou de cortar o filme (cena_da_frase.de_embalar). Nasceu no vídeo de um cortador de filme que o Claude editou em
-24/12/2026, um dos três em que o Rafael aprovou este padrão, e veio para o robô com o pedido dele de 27/12: DECISOES.md, Trabalho com o
-Claude.
+24/12/2026, um dos três em que o Rafael aprovou este padrão, e veio para o robô com o pedido dele de 27/12:
+DECISOES.md, Trabalho com o Claude.
 """
 import math
 
