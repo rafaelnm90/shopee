@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "cc0efa8a36";
+const VERSAO = "f251f49a3f";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -21,7 +21,7 @@ const ARQUIVOS = {
   "/js/coletanea.js": "sha256-PwWcbbDZhhp9Mqg2wSNJ55lT2ac/gr/gNGN0+LGELPY=",
   "/js/episodio_aleatorio.js": "sha256-wy77/sLhis/ovdMF402Z0A7FkY+vIKMHrVaIyeaLDUM=",
   "/js/episodios.js": "sha256-qvdsdthTA114fm2fP2ew15Aszztb5RYjgixdPvg/MZo=",
-  "/js/ficha.js": "sha256-kdNRHWm5HEv4OTsqgmAVOEf2Wrmgn7y/NFqFWh6aS7I=",
+  "/js/ficha.js": "sha256-TlBlv2J3aczUeDzo+KnlP2+vyjsHCrxDFbaB6DKh6Sg=",
   "/js/ficha_episodios.js": "sha256-nJNXCbIyo23Y7VULv3mhfqb8YPYLaCnUW+JJxEwuMPQ=",
   "/js/filtros.js": "sha256-3vIHCyWuoPW+0Jp43fWSortljvqTRu00JvGJzOB5vOA=",
   "/js/franquias.js": "sha256-uOjKKYBIVV6H8/CyxjFqHpycK7f3IywgPk7d7dRt4wI=",
@@ -45,7 +45,7 @@ const ARQUIVOS = {
   "/js/servidor.js": "sha256-TC2a/0wIyusmZ3B3bnkPt8RdW/MpC80h17pIFGfXk7Q=",
   "/js/streamings.js": "sha256-NldVXXOUn1078zu3f7QemglipbfB0gKK5ETNFK4Wmc4=",
   "/js/sugestoes.js": "sha256-j/WNnyPMou0601sctQn+Z4SjUlCSYwDQazpZaLDD2Lc=",
-  "/js/tela_ajustes.js": "sha256-hoSovk8pMnWjO9UQUKOzKoWBZfObKMyGoF2vJDLjU+A=",
+  "/js/tela_ajustes.js": "sha256-vPB4B5V3k9UhkxrAcvKiNA3mW8pE5sthIyMUeXSzdeE=",
   "/js/tela_catalogos.js": "sha256-QYGLmZGDtCa4npEkqI6FqgCmf4EEPdlHF60S9Va1P18=",
   "/js/tela_estante.js": "sha256-25zt5KoBOuwUJZKdMYsWNJe6md+Hi87Zaqey5tBxWiY=",
   "/js/tela_lista.js": "sha256-F2FaIBqbXx8iij+bV05ixVNDeX2e49leLuT68hqLWFk=",
@@ -58,7 +58,7 @@ const ARQUIVOS = {
   "/js/vendo.js": "sha256-k2ZeAgMtfr0sRMzJZOCD3nufruqmAeX7XsTCaQGMECo=",
   "/js/versao_nova.js": "sha256-0WTLqmJcT8+KNaQDl2SDxm3kTmo2rWZFQMlb+znhKPE=",
   "/js/wikipedia.js": "sha256-WTu+QvSCwWfXXlIXP9liE0Bko46xGvEZGb5vs8C5I/A=",
-  "/estilo.css": "sha256-NBjpATDJ20AWMfzYwIvbD1a5FDDKbATeuNc3+d/RPx0=",
+  "/estilo.css": "sha256-nC4Vh19NmvdCqJbU3wtEToV3dr6+3J8pote6ruOAlfs=",
   "/fontes/archivo.woff2": "sha256-46KOreIakAxxVaJHdX9LKDTAe7fvB61++lXOuqwej14=",
   "/fontes/neon.woff2": "sha256-U4qP1tdWjr7vUrvdBLQ1KETybVGXSoCubtj4ol+91AI=",
   "/icones/icone.svg": "sha256-uyTUc3rrp5+u+pAW+7WHaDPOhCUI0NtkCc2A4h1A4L8=",

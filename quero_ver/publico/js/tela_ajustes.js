@@ -134,6 +134,17 @@ function secaoDoAjudante() {
   const baixar = (rotulo, classe) => h("a", { class: classe, href: "/api/ajudante/aplicativo" }, icone("baixar"), rotulo);
   let desenhada = "";
 
+  // Uma peça só, para continuar aberta quando o resto se redesenha.
+  const asTvs = h("details", { class: "dobra" },
+    h("summary", null, "O que cada TV conta a ele"),
+    h("ul", { class: "por-tv" }, [
+      ["Google TV e Android TV", "Contam o que está tocando. Nelas, ele também sorteia sozinho: acaba um episódio, e ele abre o de outra série. É o Sorteio automático na TV, no Sortear e nos seus tópicos."],
+      ["Fire TV", "Conta o que está tocando. Alguns streamings, como o Claro tv+, escondem isso, e o ajudante lê o que está escrito na tela. Se ele não reconhecer o filme ou o episódio, pause por uns segundos, para o nome aparecer, e abra o ajudante."],
+      ["LG, de 2014 em diante", "Só conta que streaming está aberto. Toque em Vou ver na TV antes de começar ou, no ajudante, em Ler o nome na tela da TV: ele lê numa foto da tela, que não fica guardada."],
+      ["Samsung, de 2016 em diante", "Só conta que streaming está aberto. Toque em Vou ver na TV antes de começar."],
+      ["Mais de uma", "No ajudante, você dá um nome a cada TV e escolhe quais ele olha."],
+    ].map(([qual, conta]) => h("li", null, h("strong", null, qual), h("span", { class: "apoio" }, conta)))));
+
   const comoPor = () => /Android/.test(navigator.userAgent)
     ? h("ol", { class: "passos" },
       h("li", null, "Baixe o aplicativo. O Chrome avisa que ele pode ser nocivo, como avisa de todo aplicativo de fora da loja: siga em frente e, no fim, toque em Abrir.", baixar("Baixar o ajudante", "botao forte")),
@@ -163,10 +174,8 @@ function secaoDoAjudante() {
           : daqui.versao >= TROCA_SOZINHO ? "Saiu uma versão nova do ajudante. Para ele se atualizar já, é só abri-lo. Se não der certo, instale por cima."
             : "Saiu uma versão nova do ajudante. É só instalar por cima. Dela em diante, ele se atualiza sozinho."),
         baixar("Atualizar o ajudante", daqui.versao && daqui.versao < TROCA_SOZINHO ? "botao forte" : "botao")),
-      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que você foi ver, quando ele acaba. O que passar sem você ter avisado fica guardado, e ele pergunta se era você. Conhece as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e a Fire TV. Pode olhar mais de uma: nele, você dá um nome a cada TV e escolhe quais ele olha. O que elas mostram fica só no seu Quero Ver."),
-      h("p", { class: "apoio" }, "Na Fire TV, alguns streamings, como o Claro tv+, não contam o que está tocando. Neles, o ajudante lê o que está escrito na tela da TV. Se ele não reconhecer o filme ou o episódio, pause por uns segundos, para o nome aparecer, e abra o ajudante."),
-      h("p", { class: "apoio" }, "As TVs da LG e da Samsung só contam que streaming está aberto. Nelas, toque em Vou ver na TV antes de começar. Na da LG, você também pode abrir o ajudante e tocar em Ler o nome na tela da TV: ele lê numa foto da tela, que não fica guardada."),
-      h("p", { class: "apoio" }, "Na TV com Google TV, ele também sorteia sozinho: acaba um episódio, e ele abre o de outra série. É o Sorteio automático na TV, no Sortear e nos seus tópicos."),
+      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que você foi ver, quando ele acaba. O que passar sem você ter avisado fica guardado, e ele pergunta se era você. O que a TV mostra fica só no seu Quero Ver."),
+      asTvs,
       !daqui && versao && ligados.length > 0 && h("p", null, "Para pôr o ajudante também neste celular:"),
       !daqui && versao && comoPor(),
     ].filter(Boolean));

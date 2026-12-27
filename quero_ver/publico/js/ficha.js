@@ -208,7 +208,7 @@ export function criarFicha(raiz, { aoFechar }) {
       emPortugues ? h("p", { class: "sinopse" }, emPortugues)
         : h("p", { class: "apoio", role: procurando ? "status" : null }, procurando ? "Procurando a sinopse em português…" : "Ainda sem sinopse em português."),
       achada && h("p", { class: "apoio menor" }, "Resumo feito por IA a partir da ", eloDeFora(achada.artigo, "elo", "Wikipédia"), ", com a licença ", eloDeFora(LICENCA_DA_WIKIPEDIA, "elo", "CC BY-SA"), "."),
-      emIngles && h("details", { class: "em-ingles", open: lidasEmIngles.has(t.id), ontoggle: ({ target }) => lidasEmIngles[target.open ? "add" : "delete"](t.id) },
+      emIngles && h("details", { class: "dobra", open: lidasEmIngles.has(t.id), ontoggle: ({ target }) => lidasEmIngles[target.open ? "add" : "delete"](t.id) },
         h("summary", null, "Ler em inglês"),
         h("p", { class: "sinopse", lang: "en" }, t.sinopse)),
       sobre && h("p", { class: "apoio" }, sobre));

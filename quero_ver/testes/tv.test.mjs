@@ -110,6 +110,10 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const [baixado] = await Promise.all([pagina.waitForEvent("download"), elo("Baixar o ajudante").click()]);
     assert.equal(baixado.suggestedFilename(), "ajudante-do-quero-ver.apk");
     await c.fiscalizar("como pôr o ajudante");
+    const daLg = pagina.getByText("Ler o nome na tela da TV: ele lê numa foto da tela");
+    assert.ok(await daLg.isHidden(), "o que cada TV conta só aparece no toque");
+    await pagina.getByText("O que cada TV conta a ele").click();
+    await daLg.waitFor();
     await botao("Ligar o ajudante").click();
     const { onde, dados, semEle } = await c.chamada();
     assert.deepEqual([onde, dados.casa, semEle], ["ligar", casa.endereco, `${casa.endereco}/?ajudante=faltou#ajustes`]);
@@ -123,6 +127,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await voltarDepoisDe(pagina, 0);
     await pagina.getByText(/^Olhando: da sala\. Última olhada: \d\d\/\d\d, às? \d+h/).waitFor();
     assert.equal(await elo("Atualizar o ajudante").count(), 0, "a versão dele é a de agora");
+    assert.ok(await daLg.isVisible(), "e continua aberto quando o resto se redesenha");
     await c.fiscalizar("o ajudante ligado");
     // O nome que ela deu à TV no ajudante e, depois, a chave de todas desligada nele.
     await ajudante.escolher([{ tv: "da sala", tipo: "google", apelido: "TV da Ana" }, { tv: "TV LG", tipo: "lg" }]);

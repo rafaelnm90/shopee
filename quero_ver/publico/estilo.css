@@ -83,6 +83,9 @@ button:disabled { opacity: .45; cursor: default; }
 .icone { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icone .cheio { fill: currentColor; stroke: none; }
 .apoio { color: var(--apoio); }
+/* O texto que só aparece para quem tocar no nome dele. */
+.dobra summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--ciano); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dobra summary::-webkit-details-marker { display: none; }
 .menor { font-size: 14px; }
 .so-leitor { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -469,8 +472,6 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-corpo section { display: grid; gap: 10px; }
 .ficha-corpo h2 { color: var(--ciano); font-size: 15px; font-weight: 760; font-stretch: 100%; letter-spacing: .13em; text-transform: uppercase; }
 .sinopse { font-size: 17px; line-height: 1.5; }
-.em-ingles summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--ciano); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.em-ingles summary::-webkit-details-marker { display: none; }
 /* O tempo contando do que a pessoa foi ver, no lugar do Vou ver na TV. */
 .contando { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
 .contando p { flex: 1; }
@@ -531,7 +532,8 @@ option { background: var(--mesa); color: var(--texto); }
 .avisos { display: grid; gap: 12px; justify-items: start; }
 .ajustes .formulario, .ajustes .chave, .escolha-de-streamings { width: 100%; }
 .ajudante { display: grid; gap: 10px; width: 100%; padding: 12px 14px; border-radius: var(--raio); background: var(--mesa); }
-.ajudante .apoio { display: block; }
+.ajudante .apoio, .por-tv .apoio { display: block; }
+.por-tv { display: grid; gap: 14px; margin-top: 6px; }
 .passos .botao { display: flex; width: fit-content; margin-top: 10px; }
 .placas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 /* Uma lista por cima da tela: o que ela pergunta, no alto, e a saída, embaixo, ficam sempre à vista; só as linhas rolam. */
