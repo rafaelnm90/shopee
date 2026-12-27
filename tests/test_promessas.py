@@ -118,6 +118,9 @@ def test_o_que_o_produto_faz_pelo_nome_dele_nao_e_promessa():
     assert promessas.promessa("Não marca o corpo", "Calcinha Sem Marcar") == ""
     # A promessa por cima do que ele faz continua sendo uma.
     assert promessas.promessa("Massageia e alivia a dor", "Massageador de Pescoço") == promessas.PROMETE_SAUDE
+    # Com o acento também: "Alívio imediato do estresse" passou no brinquedo de apertar de 27/12/2026, que tem o alívio no nome.
+    for texto in ("Alívio imediato do estresse", "Um alivio para as costas", "Aliviou na hora"):
+        assert promessas.promessa(texto, "Brinquedo Sensorial de Alívio de Estresse") == promessas.PROMETE_SAUDE
     assert promessas.promessa("Massageia os pés", "Chinelo Slide") == promessas.PROMETE_SAUDE
 
 

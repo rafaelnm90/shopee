@@ -29,7 +29,7 @@ _SEM_O_FIO = r"(?:cabelos?|barba|unhas?|c[íi]lios|sobrancelhas?)"          # o 
 _FORMAS = r"(?:(?:o|os|a|as|no|na|ao|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
-        r"\balivi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
+        r"\bal[íi]vi\w*|\bcura(?:r|m)?\b|\bemagre\w*|\bdor(?:es)?\b(?! de cabe[çc]a)|\bbem[- ]estar\b|\bcircula[çc][ãa]o\b(?! d[eo] ar)"
         r"|\bansiedade\b|\bins[ôo]nia\b|\bterap[êe]utic\w*|\bmedicinal\b|\brejuvenesc\w*|\b(?:rugas?|celulites?|estrias?|acnes?)\b"
         r"|\bn[ãa]o (?:\w+ ){0,2}cansa[mr]?\b|\bsem cansa(?:r|[çc]o)\b"
         r"|\bmassag\w*|\bpostura\b|\bortop[ée]dic\w*|\brelaxa(?:r|m|ndo)? " + _CORPO, re.I)),
