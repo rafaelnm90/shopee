@@ -179,6 +179,19 @@ def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu(b
                    for nome in ("Chinelo", "Capacete", "Achados", "sandália"))
 
 
+def test_o_repetido_nunca_ganha_o_nome_do_video_guardado(base, monkeypatch):
+    # O número do nome é sorteado: o repetido, baixado no mesmo segundo com o mesmo número, saía do disco levando o guardado junto.
+    sorteados = iter([1111, 1111, 1111, 2222, 1111, 3333])
+    monkeypatch.setattr(campeoes.random, "randint", lambda _de, _ate: next(sorteados))
+    monkeypatch.setattr(campeoes.time, "time", lambda: 1798414545.0)
+    chinelo = {"id": "11", "nome": "Chinelo", "unidades": 5, "comissao": 20.0, "pedido": True}
+    oferta = {"productLink": "https://shopee.com.br/product/9/11", "imageUrl": "https://foto/11"}
+    assert rodar(campeoes._olhar(_Post(1), chinelo, oferta, b"foto", AGORA)) == campeoes.GUARDADO
+    assert rodar(campeoes._olhar(_Post(1), chinelo, oferta, b"foto", AGORA)) == campeoes.REPETIDO
+    assert rodar(campeoes._olhar(_Post(2), chinelo, oferta, b"foto", AGORA)) == campeoes.GUARDADO
+    assert [video["id"].rsplit("_", 1)[1] for video in campeoes.guardados()] == ["1111", "3333"]
+
+
 def test_o_post_que_leva_ao_mesmo_anuncio_e_olhado_antes(base, monkeypatch):
     base.levam = {"https://s.shopee.com.br/p5": "22", "https://s.shopee.com.br/p6": "11"}
     conta = _Conta(*[_Post(n, horas=n) for n in range(1, 7)], _Post(9, PACK, horas=50))
