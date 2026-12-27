@@ -293,6 +293,9 @@ async function instalar() {
   return false;
 }
 
+/** O que o Android fez com as telas do ajudante: quando as criou, as refez e as fechou. */
+const daTela = () => celular.shell("logcat -b events -d -v time | grep -E 'wm_.*quero.ver.ajudante' | tail -30 | cut -c1-200");
+
 /**
  * Uma parte do caminho. A que falha conta o que havia nas telas, e as seguintes ainda são conferidas: uma rodada leva uns
  * quinze minutos. Devolve se ela chegou ao fim.
@@ -311,7 +314,8 @@ async function parte(nome, fazer) {
     dizer("na TV:", tv.escrito());
     dizer("avisos:", avisos().join(" | "));
     dizer("redes:", redes());
-    dizer("no registro:\n" + celular.shell("logcat -d -v time -t 6000 | grep -E 'QueroVer|PackageInstaller|quero.ver.ajudante|AndroidRuntime' | grep -v 'adbd\\|dumpsys\\|uiautomator' | tail -60 | cut -c1-260"));
+    dizer("no registro:\n" + celular.shell("logcat -d -v time -t 6000 | grep -E 'QueroVer|PackageInstaller|quero.ver.ajudante|[EF]/AndroidRuntime' | grep -v 'adbd\\|dumpsys\\|uiautomator' | tail -60 | cut -c1-260"));
+    dizer("o que o Android fez com as telas dele:\n" + daTela());
     dizer("no registro da TV:\n" + tv.shell("logcat -d -v time -t 6000 | grep -iE 'remote|uinput|PowerManager|keycode|quero.ver' | grep -v 'uiautomator\\|dumpsys' | tail -40 | cut -c1-260"));
     celular.foto("celular parou");
     tv.foto("tv parou");
@@ -865,8 +869,17 @@ if (TRECHO === "versoes") await parte("o assinado instala, abre e só aceita um 
   convidar(casa.endereco);
   await celular.achar("Falta ligar ao Quero Ver");
   convidar("https://quero-ver.example");
-  await celular.achar("O que a TV mostra vai só para o seu Quero Ver: quero-ver.example.");
+  const doConvite = "O que a TV mostra vai só para o seu Quero Ver: quero-ver.example.";
+  await celular.achar(doConvite);
   celular.foto("o assinado");
+  // O Android refaz as telas quando as cores ou os botões do celular mudam, e o convite que ainda não foi aceito continua nela.
+  const botoes = (quais) => celular.shell(`cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.${quais} || true`);
+  botoes("threebutton");
+  await esperar(3000);
+  botoes("gestural");
+  await esperar(3000);
+  dizer("o que o Android fez com a tela:\n" + daTela());
+  await celular.achar(doConvite);
 });
 
 dizer("registro do ajudante:\n" + celular.shell("logcat -d -s QueroVer:V AndroidRuntime:E | tail -80"));

@@ -63,6 +63,8 @@ public final class Tela extends Activity {
     /** O roteador é um aparelho da rede, e está em todas. */
     private static final int SO_O_ROTEADOR = 1;
     private static final String DESISTIU = "";
+    /** Onde o convite que ainda não foi aceito fica, para a tela que é refeita. */
+    private static final String CONVITE = "convite";
     private static final String SEM_INTERNET = "Sem internet para falar com o Quero Ver.";
     /** Como a Xiaomi responde que o Início automático está ligado: é o número de permitido das outras permissões do Android. */
     private static final int LIGADO = 0;
@@ -124,12 +126,17 @@ public final class Tela extends Activity {
         coluna.setPadding(pecas.dp(24), pecas.dp(48), pecas.dp(24), pecas.dp(32));
         rolagem.addView(coluna);
         setContentView(rolagem);
-        chegou(getIntent(), antes != null);
+        chegou(getIntent(), antes);
     }
 
     @Override protected void onNewIntent(Intent pedido) {
         super.onNewIntent(pedido);
-        chegou(pedido, false);
+        chegou(pedido, null);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle agora) {
+        super.onSaveInstanceState(agora);
+        if (convite != null) agora.putString(CONVITE, convite.toString());
     }
 
     @Override protected void onStart() {
@@ -163,13 +170,14 @@ public final class Tela extends Activity {
         else paraTras.run();
     }
 
-    private void chegou(Intent pedido, boolean refeita) {
-        Uri endereco = pedido.getData();
-        // Reaberta pelos aplicativos recentes, ou refeita depois de o Android fechar o aplicativo por trás dela, como faz quando ele
-        // ganha a permissão de instalar, ela traz de novo o pedido antigo: aquele convite já foi usado.
-        boolean deNovo = refeita || (pedido.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
-        chamada = endereco != null && !deNovo;
-        convite = chamada && casaDe(endereco) != null ? endereco : null;
+    /** O `antes` é o que a tela guardou, quando ela é refeita: o Android faz isso ao trocar as cores do celular ou fechar o aplicativo. */
+    private void chegou(Intent pedido, Bundle antes) {
+        // Reaberta pelos aplicativos recentes, ou refeita, ela traz de novo o pedido antigo, que já pode ter sido usado.
+        boolean deNovo = antes != null || (pedido.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        chamada = pedido.getData() != null && !deNovo;
+        String pendente = antes == null ? null : antes.getString(CONVITE);
+        Uri endereco = pendente != null ? Uri.parse(pendente) : chamada ? pedido.getData() : null;
+        convite = endereco != null && casaDe(endereco) != null ? endereco : null;
         continuar();
     }
 
@@ -193,7 +201,7 @@ public final class Tela extends Activity {
 
     private void apresentar() {
         String casa = casaDe(convite);
-        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. Na Fire TV, leio também o que está escrito na tela dos streamings. Na LG, só quando você pede, leio o nome numa foto da tela. Não leio nada do seu celular.");
+        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. Na Fire TV, leio também o que está escrito na tela dos streamings. Na LG, com um streaming aberto, leio o nome numa foto da tela. Não leio nada do seu celular.");
         texto("O que a TV mostra vai só para o seu Quero Ver: " + Uri.parse(casa).getHost() + ".");
         botao("Ligar", () -> {
             int desta = ocupar("Ligando ao Quero Ver…", null);
