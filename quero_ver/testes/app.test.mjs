@@ -1029,14 +1029,29 @@ describe("no celular", { concurrency: 4 }, () => {
     await pe("Você quis ver este sem esperar os de antes.");
     await botao("Voltar").click();
 
-    // Onde cada um é uma história inteira, ninguém espera ninguém. A outra versão fica sem número.
+    // Quem conta a mesma história de outro jeito fica à parte: não há ordem para seguir.
     await elo("Minha lista").click();
     await elo(/^Rick and Morty: O Anime,/).click();
-    await pe("Esta é outra versão da história: dá para ver sem os outros.");
-    assert.deepEqual(await fitas(), ["outra versão", "1º · este"]);
-    await elo(/^Rick and Morty,/, ordem).click();
-    await pe("Cada um é uma história inteira: dá para ver em qualquer ordem.");
-    assert.deepEqual(await fitas(), ["1º · este", "outra versão"]);
+    const versoes = pagina.getByRole("region", { name: "Outras versões" });
+    await versoes.getByText("A mesma história, contada de outros jeitos. Dá para ver este sem nenhuma delas.", { exact: true }).waitFor();
+    assert.equal(await ordem.count(), 0);
+    await versoes.scrollIntoViewIfNeeded();
+    await c.fiscalizar("as outras versões na ficha");
+    await elo(/^Rick and Morty,/, versoes).click();
+    await elo(/^Rick and Morty: O Anime,/, versoes).waitFor();
+    assert.equal(await versoes.getByRole("listitem").count(), 1);
+    await botao("Voltar").click();
+    await botao("Voltar").click();
+
+    // A que está num streaming vem antes da que não está, e fica no lugar depois do Quero ver.
+    await porNaLista(c, "Mansão Nova");
+    await elo(/^Mansão Nova,/).click();
+    const nomes = async () => (await versoes.getByRole("link").evaluateAll((elos) => elos.map((el) => el.getAttribute("aria-label")))).map((nome) => nome.split(",")[0]);
+    await elo(/^Mansão,.* sem streaming/, versoes).waitFor();
+    assert.deepEqual(await nomes(), ["Mansão: O Desenho", "Mansão"]);
+    await botao("Pôr as 2 na lista").click();
+    await pagina.getByText("2 títulos entraram na lista.").waitFor();
+    assert.deepEqual(await nomes(), ["Mansão: O Desenho", "Mansão"]);
     await c.fechar();
   });
 

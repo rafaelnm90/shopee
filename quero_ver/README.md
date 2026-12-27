@@ -173,9 +173,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   complemento aparece na ficha como opcional e não segura ninguém. Quem não quer seguir a ordem tem o Pular este e o Ver o que
   saiu mesmo assim, com a volta na ficha.
 - 26/12/2026, com o vídeo da ficha da série nova do Harry Potter: "[Por que] nessa série do Harry Potter não ficou na sequência dos
-  Harry Potter?". Quem conta a mesma história de novo também entra na ordem, com o aviso de que dá para ver sem os outros e o botão
-  de não esperar por eles. A série do Harry Potter vem depois dos oito filmes; o Duna de 1984, que não tem ligação com os novos,
-  aparece como outra versão, sem número.
+  Harry Potter?". A série conta a história dos livros de novo, e entra na ordem, depois dos oito filmes, com o aviso de que dá para
+  ver sem os outros e o botão de não esperar por eles. Quem conta a mesma história sem ligação nenhuma, como o Duna de 1984, os três
+  Homens-Aranha do cinema ou a Família Addams e a Wandinha, aparece na mesma ficha, em Outras versões, sem número e sem segurar
+  ninguém no sorteio. O app as acha sozinho, pelo nome e pelos personagens, seja quem for que os faça; as de outro nome, e as
+  famílias compridas, estão na tabela.
 - 26/12/2026, com o vídeo do desenho do Scooby-Doo: "Tem muito mais desenho e filmes nessa sequência". A franquia vai inteira, dos
   desenhos aos filmes para a TV, sem os discos que só repetem episódios. Onde cada um é uma história inteira, os números são os da
   estreia, e o sorteio só segura o que continua outro. O Pôr na lista os que faltam põe a franquia de uma vez, com o Desfazer.
@@ -221,8 +223,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
     diretos.
   - `saga.js`: a ordem de assistir de uma história contada em filmes, séries e desenhos. Primeiro pela tabela do `franquias.js`;
-    para os animes, pelo nome original, que começa sempre igual (`anime.js`); para o resto, pelo nome, pela coleção e pelo elenco. O
-    `item_tmdb.js` lê o que o TMDB responde, para os três, e o `ordem_na_tela.js` é a prateleira Na ordem da ficha.
+    para os animes, pelo nome original, que começa sempre igual (`anime.js`); para o resto, pelo nome, pela coleção e pelo elenco:
+    os mesmos atores nos mesmos papéis continuam a história, e os mesmos personagens com outros atores a contam de novo. O
+    `item_tmdb.js` lê o que o TMDB responde, para os três, e o `ordem_na_tela.js` faz as duas prateleiras da ficha, Na ordem e Outras
+    versões.
   - `filtros.js`: filtro, ordem, gosto e sorteio, o que falta ver antes de um título, e o que as pesquisas do Claude já acharam
     para cada escolha.
   - `topicos.js` e `topicos_na_tela.js`: os grupos que a pessoa faz dentro da lista. O nome fica em cada título e, para o vazio não

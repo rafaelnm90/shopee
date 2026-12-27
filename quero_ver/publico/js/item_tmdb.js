@@ -6,6 +6,12 @@
 import { hoje } from "./base.js";
 
 const ANIMACAO = 16;
+/** Documentário, reality, jornal e entrevista falam da história, mas não são ela. */
+const FALAM_DELA = [99, 10764, 10763, 10767];
+/** As palavras-chave "edited from tv series" e "compilation" do TMDB. */
+const RESUMOS = [194008, 12197];
+/** Com menos minutos que isto, não é um filme: é o curta que passou junto de outro, ou um especial. */
+const MENOR_FILME = 40;
 const UM_DIA = 24 * 60 * 60 * 1000;
 
 /* Os títulos. */
@@ -14,6 +20,10 @@ export const comoTitulo = (tipo) => (item) => ({ id: `${tipo}-${item.id}`, tipo,
 export const semRepetir = (titulos) => [...new Map(titulos.map((t) => [t.id, t])).values()];
 export const generosDe = (item) => item.genre_ids || (item.genres || []).map((g) => g.id);
 export const ehAnime = (item) => item.original_language === "ja" && generosDe(item).includes(ANIMACAO);
+export const falaDaHistoria = (item) => generosDe(item).some((g) => FALAM_DELA.includes(g));
+/** Se este só junta episódios que a pessoa já viu na série, ou se é o disco de alguns deles. */
+export const soJunta = ({ item }) => (item.keywords?.keywords || item.keywords?.results || []).some((k) => RESUMOS.includes(k.id));
+export const ehCurta = ({ tipo, item }) => tipo === "filme" && item.runtime > 0 && item.runtime < MENOR_FILME;
 /** O nome original e o do Brasil. */
 export const nomesDoItem = (item) => [item.original_name || item.original_title || "", item.name || item.title || ""];
 

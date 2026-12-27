@@ -85,6 +85,10 @@ const SO_NA_BUSCA = [
   // Cada um é uma história inteira, e o anime, outra versão.
   [60625, "tv", "Rick and Morty", "Rick and Morty", "2013-12-02", [16, 35], 2, 8.7, [1899], [], "16"],
   [202282, "tv", "Rick and Morty: O Anime", "Rick and Morty: Anime", "2024-08-15", [16, 35], 1, 7.0, [1899], [], "16"],
+  // Três versões da mesma história, com os números da tabela e nomes inventados. A primeira não está em streaming nenhum.
+  [14009, "tv", "Mansão", "Mansão", "1964-09-18", [35], 2, 7.0, [], [], "10"],
+  [12925, "tv", "Mansão: O Desenho", "Mansão: O Desenho", "1992-09-12", [16, 35], 2, 7.0, [8], [], "L"],
+  [119051, "tv", "Mansão Nova", "Mansão Nova", "2022-11-23", [35, 10765], 2, 7.0, [1899], [], "14"],
   // Uma saga de anime inventada, que só o começo do nome original junta. O filme é do meio da segunda temporada da série.
   [900101, "tv", "Esferas", "エスフェラス", "2001-04-01", [16, 10759], 3, 8.0, [1899], [], "12"],
   [900102, "movie", "Esferas: A Última Luz", "エスフェラス 最後の光", "2001-07-20", [16, 28], 80, 7.0, [8], [], "12"],

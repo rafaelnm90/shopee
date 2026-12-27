@@ -234,7 +234,7 @@ export function criarFicha(raiz, { aoFechar }) {
       situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),
       ondeAssistir(t),
       episodios.el,
-      ordem.el,
+      ...ordem.els,
       pedidoAoClaude(t),
       aSinopse(t),
       h("section", null, eloDeFora(t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${t.titulo} ${t.ano || ""} trailer`)}`, "botao largo", icone("trailer"), t.trailer ? "Ver o trailer" : "Procurar o trailer")),
@@ -279,7 +279,7 @@ export function criarFicha(raiz, { aoFechar }) {
     if (mesma) raiz.scrollTop = rolado;
     // Eles mudam de lugar junto com a ficha: seguem rolados até onde estavam, e quem estava num deles segue nele.
     for (const [fileira, ate] of fileiras) fileira.scrollLeft = ate;
-    if ([episodios, topicos, ordem, parecidos].some(({ el }) => el.contains(foco))) foco.focus({ preventScroll: true });
+    if ([episodios.el, topicos.el, ...ordem.els, parecidos.el].some((el) => el.contains(foco))) foco.focus({ preventScroll: true });
     acharPagina();
   }
 

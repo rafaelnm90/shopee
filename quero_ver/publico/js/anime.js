@@ -5,20 +5,17 @@
  * nas tabelas, com os números do TMDB.
  */
 
-import { comoTitulo, depoisDe, ehAnime, estreiaDe, nomesDoItem, pelaEstreia, semRepetir } from "./item_tmdb.js";
+import { comoTitulo, depoisDe, ehAnime, ehCurta, estreiaDe, nomesDoItem, pelaEstreia, semRepetir, soJunta } from "./item_tmdb.js";
 
-/** Com menos minutos que isto, não é um filme: é o curta que passou junto de outro. */
-const MENOR_FILME = 40;
-/** O especial que quase ninguém viu não entra na ordem: ele precisa desta parte dos votos da raiz, e nunca de menos que o mínimo. */
 const PARTE_DOS_VOTOS = 0.02;
 const MENOS_VOTOS = 10;
+/** O especial que quase ninguém viu não entra na ordem: ele precisa desta parte dos votos da raiz, e nunca de menos que o mínimo. */
+export const bemVisto = (raiz) => ({ item }) => item.vote_count >= Math.max(MENOS_VOTOS, raiz.item.vote_count * PARTE_DOS_VOTOS);
 /** Quantos começos do nome são perguntados e quantas páginas de cada pergunta são lidas. */
 const COMECOS = 6;
 const PAGINAS = 4;
 /** Por quantos dias um filme é a pré-estreia da série, com os primeiros episódios dela. */
 const PRE_ESTREIA = 60;
-/** O que só junta episódios que a pessoa já viu também é opcional. São as palavras-chave "edited from tv series" e "compilation" do TMDB. */
-const RESUMOS = [194008, 12197];
 
 /* O que o nome não conta. */
 
@@ -33,7 +30,7 @@ const RECOMECAM = ids(`
   serie-229676 Spice and Wolf de 2024, serie-74097 Kino's Journey de 2017, serie-78484 Super Onze: Ares, filme-15227 Galaxy Express 999`);
 
 /** Têm o nome da saga, mas a história é outra: nem eles pedem os outros, nem os outros os pedem. */
-const A_PARTE = ids(`
+export const A_PARTE = ids(`
   filme-287590 Cavaleiros do Zodíaco: A Lenda do Santuário, filme-571891 Pokémon: Mewtwo Contra-Ataca, Evolução, serie-61295 Pokémon Origins,
   serie-207567 Pokémon: As Crônicas de Arceus, serie-286791 Digimon Beatbreak, serie-12536 Yu-Gi-Oh! GX, serie-20695 Yu-Gi-Oh! 5D's,
   serie-45854 Yu-Gi-Oh! Zexal, serie-67460 Yu-Gi-Oh! Arc-V, serie-71360 Yu-Gi-Oh! VRAINS, serie-100368 Yu-Gi-Oh! Sevens, serie-196257 Yu-Gi-Oh! Go Rush!!,
@@ -76,6 +73,15 @@ const NO_LUGAR_DE = {
   "serie-67524": "serie-45500", // Gundam Unicorn RE:0096.
   "filme-872976": "filme-571265", // Digimon Adventure 02: O Início, depois do Kizuna.
   "filme-366170": "serie-902", // Yu-Gi-Oh! O Lado Negro das Dimensões.
+};
+
+/** As versões feitas fora do anime que nem o nome nem os personagens ligam a ele, pelo número da primeira série da saga. */
+export const DE_FORA = {
+  10826: ["filme-16577"], // Astro Boy de 2009.
+  12609: ["filme-14164"], // Dragonball Evolution.
+  13916: ["filme-351460"], // Death Note de 2017.
+  56387: ["filme-26300"], // O Guerreiro da Estrela Polar, do Hokuto no Ken.
+  60572: ["filme-447404"], // Pokémon: Detetive Pikachu.
 };
 
 /* Os nomes. */
@@ -149,8 +155,6 @@ function comecosDe(nome) {
 }
 
 /* A saga. */
-
-const soJunta = ({ item }) => (item.keywords?.keywords || item.keywords?.results || []).some((k) => RESUMOS.includes(k.id));
 
 /** Os títulos na ordem, cada um com o `dia` do lugar dele: o da estreia ou o de quem ele refaz ou continua. */
 function comLugar(titulos) {
@@ -226,12 +230,11 @@ export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
   /** Todos os títulos da saga, do primeiro ao último, cada um com a ficha dele no TMDB e o `dia` do lugar dele na ordem. */
   async function montar(raiz, sinal) {
     const inteiro = ficha("keywords", sinal);
-    const minimo = Math.max(MENOS_VOTOS, raiz.item.vote_count * PARTE_DOS_VOTOS);
     const nomes = [...new Map(nomesDoItem(raiz.item).map((nome) => [limpo(nome).letras, nome])).values()];
     const [series, filmes] = await Promise.all(["serie", "filme"].map(async (tipo) =>
       semRepetir((await Promise.all(nomes.map((nome) => buscar(tipo, nome, sinal, PAGINAS)))).flat())));
     const deOutraHistoria = series.filter((s) => A_PARTE.has(s.id) && s.id !== raiz.id);
-    const conta = ({ id, item }) => id !== raiz.id && item.vote_count >= minimo && !A_PARTE.has(id) && !deOutraHistoria.some((s) => daSagaDe(s.item, item));
+    const conta = (t) => t.id !== raiz.id && bemVisto(raiz)(t) && !A_PARTE.has(t.id) && !deOutraHistoria.some((s) => daSagaDe(s.item, t.item));
     const ehFilme = (f) => conta(f) && !(estreiaDe(f.item) < estreiaDe(raiz.item) && depoisDe(estreiaDe(f.item), PRE_ESTREIA) >= estreiaDe(raiz.item));
     const comOutroNome = Object.keys(RAIZ_DE).filter((id) => `serie-${RAIZ_DE[id]}` === raiz.id).map((id) => serieDe(Number(id.split("-")[1]), sinal));
     const daRaiz = ({ item }) => daSagaDe(raiz.item, item);
@@ -243,18 +246,21 @@ export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
     const colecoes = [...new Set(osFilmes.map((f) => f.item.belongs_to_collection?.id).filter(Boolean))];
     const partes = semRepetir((await Promise.all(colecoes.map((id) => daColecao(id, sinal)))).flat()).filter((p) => ehFilme(p) && !osFilmes.some((f) => f.id === p.id));
     return comLugar([...asSeries, ...osFilmes, ...(await Promise.all(partes.map(inteiro)))]
-      .filter((t) => t && (t.id === raiz.id || (estreiaDe(t.item) && !(t.item.runtime < MENOR_FILME)))));
+      .filter((t) => t && (t.id === raiz.id || (estreiaDe(t.item) && !ehCurta(t)))));
   }
 
   /**
-   * O que vem antes e depois de um anime, até que dia vale o que vem antes e se ele conta a história de novo: {antes, depois, ate, deNovo}.
-   * Null, ele não é de uma saga.
+   * O que vem antes e depois de um anime, até que dia vale o que vem antes, se ele conta a história de novo e a primeira série dela:
+   * {antes, depois, ate, deNovo, raiz}. Com `soltos`, cada um da saga é uma história inteira. Null, ele não é de uma.
    */
   return async function sagaDoAnime(pedido, sinal) {
     const raiz = await acharRaiz(pedido, sinal);
-    if (!raiz || SEM_ORDEM.has(raiz.id)) return null;
+    if (!raiz) return null;
     const daSaga = await umaVez(raiz.id, (sinal) => montar(raiz, sinal), sinal);
     const saga = daSaga.some((t) => t.id === pedido.id) ? daSaga : comLugar([...daSaga, pedido]);
-    return emVolta(saga, saga.find((t) => t.id === pedido.id));
+    const volta = { ...emVolta(saga, saga.find((t) => t.id === pedido.id)), raiz };
+    if (!SEM_ORDEM.has(raiz.id)) return volta;
+    const [antes, depois] = [volta.antes, volta.depois].map((titulos) => titulos.map((t) => ({ ...t, opcional: true, outraVersao: false })));
+    return { ...volta, antes, depois, deNovo: false, soltos: true };
   };
 }

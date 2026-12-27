@@ -4,20 +4,23 @@
  *  - a tabela das franquias (franquias.js), a única que conhece os de outro nome e os que são só um complemento;
  *  - no anime, o nome, que no original começa sempre igual (anime.js);
  *  - no resto, a coleção de filmes do TMDB e a busca pelo nome, com o elenco de prova: três atores nos mesmos papéis.
+ * Com o mesmo nome e os mesmos personagens, mas outros atores, a história é contada de novo: é outra versão, que ninguém precisa ver.
  */
 
-import { criarAnimes } from "./anime.js";
-import { LUGAR_CERTO, franquiaDe, precisaDe } from "./franquias.js";
-import { comoTitulo, depoisDe, ehAnime, emDias, estreiaDe, generosDe, nomesDoItem, semRepetir, temporadasDe } from "./item_tmdb.js";
+import { A_PARTE, DE_FORA, bemVisto, criarAnimes } from "./anime.js";
+import { LUGAR_CERTO, franquiaDe, precisaDe, versoesDe } from "./franquias.js";
+import { comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, falaDaHistoria, nomesDoItem, semRepetir, soJunta, temporadasDe } from "./item_tmdb.js";
 
 /** Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, muda aqui. */
-export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 0, 40);
+export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 1, 13);
 
 const PERGUNTAS_POR_VEZ = 10;
 /** Quanto a ordem inteira pode demorar a chegar. */
 const ESPERA_DA_SAGA = 60_000;
 /** A vaga de quem faz falta aos outros e precisa deles, como nas franquias em que tudo é uma história só (franquias.js). */
 const NA_HISTORIA = { livre: false, sozinho: false, grupos: [] };
+/** A de quem conta a história de novo, com outros atores: nem ele precisa dos outros, nem os outros dele. */
+const EM_OUTRA_VERSAO = { livre: true, sozinho: true, grupos: [] };
 /** Com mais dias que isto entre dois episódios, a série parou e voltou: o que saiu antes é uma parte inteira dela. */
 const PARADA = 28;
 const SEM_DATA = "9999";
@@ -26,30 +29,49 @@ const SEM_DATA = "9999";
 
 /** Quantos nomes são procurados, e de quantos dos achados o elenco é conferido. */
 const NOMES = 3;
-const ACHADOS = 6;
+const ACHADOS = 8;
 const MENOS_VOTOS = 10;
 /** Quantos atores precisam ter o mesmo papel nos dois, e quantos de cada elenco são comparados. */
 const MESMOS_PAPEIS = 3;
 const DO_ELENCO = 40;
+/** Quantos personagens precisam ter o mesmo nome nos dois, e quantos pontos eles precisam somar. */
+const MESMOS_PERSONAGENS = 2;
+const PONTOS = 4;
+/** O que qualquer papel pode ter no nome: sem isto, "Detective Rico Tubbs" é "Rico Tubbs", e "Security Guard 2" não é ninguém. */
+const DE_QUALQUER_PAPEL = new Set(`a an the of and with in on at from by to his her s old young little big senior junior jr sr mr mrs ms miss sir lady lord
+  dr doctor doc prof professor det detective agent special officer security guard police cop inspector sergeant sgt captain capt commander cmdr lieutenant
+  lt colonel col general gen major admiral ensign cadet private president king queen prince princess count countess baron duke mayor sheriff deputy judge
+  lawyer reporter news anchor host narrator voice voices announcer self himself herself additional various uncredited nurse teacher student kid boy girl
+  man woman men women guy baby child mother father mom dad brother sister son daughter wife husband uncle aunt grandma grandpa grandmother grandfather
+  friend boss waiter waitress bartender driver pilot soldier priest maid butler clerk customer guest receptionist secretary computer drone alien robot
+  henchman thug prisoner villager farmer people crowd party technician paramedic coroner`.split(/\s+/));
+/** O disco com alguns episódios de uma série não é mais um da história: "What's New, Scooby-Doo? Vol. 4". */
+const DISCO = /\bvol(ume)?\b\.?\s*\d/i;
 /** Quantos dias separam a obra montada como filme da mesma montada como série. */
 const MESMA_OBRA = 400;
-/** Documentário, reality, jornal e entrevista falam da história, mas não são ela. */
-const FALAM_DELA = [99, 10764, 10763, 10767];
+/** De quantos títulos da saga de um anime, além da primeira série, o elenco serve de prova para as versões com atores. */
+const DA_SAGA = 3;
 
 /** Um nome em palavras e sinais: "Bosch: Legacy" são "bosch", ":" e "legacy". */
 const emPartes = (nome) => nome.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+|[^\p{L}\p{N}\s]+/gu) || [];
 const ehPalavra = (parte) => /[\p{L}\p{N}]/u.test(parte);
 const soAsLetras = (nome) => emPartes(nome).filter(ehPalavra).join("");
 
+/** O nome sem a marca que o abre: "Marvel: Homem-Aranha" é "Homem-Aranha". */
+const semMarca = (nome) => nome.replace(/^(marvel|dc|disney|lego)(['’]s)?\b[\s:.–—-]+/i, "");
+
 /** O nome sem o que cada continuação acrescenta, o que vem depois do sinal e o número do fim: "Bosch: Legacy" é de "Bosch". */
 function raizDoNome(nome) {
-  const raiz = nome.split(/\s*[:.–—]\s+|\s+-\s+/)[0].replace(/\s+(\d+|[IVX]+)$/, "").trim();
+  const raiz = semMarca(nome).split(/\s*[:.–—]\s+|\s+-\s+/)[0].replace(/\s+(\d+|[IVX]+)$/, "").trim();
   return soAsLetras(raiz).length > 3 ? raiz : nome.trim();
 }
 
+/** O nome de uma coleção do TMDB sem o que diz que ela é uma: "Harry Potter: Coleção" é de "Harry Potter". */
+const semColecao = (nome) => nome.replace(/\([^)]*\)/g, " ").replace(/[\s:-]*\b(collection|coleção|coletânea|saga|trilogia|franquia)\b/gi, " ").trim();
+
 /** Se o nome começa por esta raiz. A de uma palavra só pede um sinal ou um número em seguida: "Dark Matter" não é de "Dark". */
 function continua(nome, raiz) {
-  const [partes, palavras] = [emPartes(nome), emPartes(raiz).filter(ehPalavra)];
+  const [partes, palavras] = [emPartes(semMarca(nome)), emPartes(semMarca(raiz)).filter(ehPalavra)];
   let i = 0;
   for (const palavra of palavras) {
     while (i < partes.length && !ehPalavra(partes[i])) i++;
@@ -58,20 +80,62 @@ function continua(nome, raiz) {
   return palavras.length > 1 || !/^\p{L}/u.test(partes[i] || "");
 }
 
-/** Quem faz que papel, dos primeiros do elenco: um Map do número do ator para os nomes dos personagens. */
-const papeisDe = ({ item }) => new Map(((item.aggregate_credits || item.credits)?.cast || []).slice(0, DO_ELENCO).map((ator) => [
-  ator.id,
-  (ator.roles || [ator]).flatMap(({ character }) => (character || "").replace(/\([^)]*\)/g, "").split("/")).map(soAsLetras).filter((papel) => papel.length > 2),
-]));
+const comprido = (nome) => nome.length > 2;
+
+/**
+ * Quem faz o quê, dos primeiros do elenco: de cada ator, os `papeis` como estão escritos, só com as letras, e os `personagens`, sem o que
+ * qualquer papel tem no nome.
+ */
+const elencoDe = ({ item }) => ((item.aggregate_credits || item.credits)?.cast || []).slice(0, DO_ELENCO).map((ator) => {
+  const nomes = (ator.roles || [ator]).flatMap(({ character }) => (character || "").replace(/\([^)]*\)/g, " ").split("/")).map((nome) => emPartes(nome).filter(ehPalavra));
+  const soDele = (nome) => nome.filter((palavra) => !DE_QUALQUER_PAPEL.has(palavra) && !/^\d+$/.test(palavra));
+  return { ator: ator.id, papeis: nomes.map((nome) => nome.join("")).filter(comprido), personagens: nomes.map((nome) => soDele(nome).join(" ")).filter(comprido) };
+});
+
+/** Quanto valem os personagens que os dois títulos têm: um ponto cada um, e dois o que tem sobrenome ou dá o nome aos dois. */
+function pontosDe(personagens, a, b) {
+  const titulos = [a, b].map(({ item }) => nomesDoItem(item).flatMap(emPartes));
+  const forte = (nome) => nome.includes(" ") || titulos.every((partes) => partes.includes(nome));
+  return personagens.length < MESMOS_PERSONAGENS ? 0 : personagens.length + personagens.filter(forte).length;
+}
 
 /** Se dois itens são a mesma obra, montada como filme e como série: o mesmo nome, com pouco tempo entre um e outro. */
 const mesmaObra = (a, b) => soAsLetras(nomesDoItem(a)[0]) === soAsLetras(nomesDoItem(b)[0]) && Math.abs(emDias(estreiaDe(a)) - emDias(estreiaDe(b))) < MESMA_OBRA;
 
 /** Se são a mesma história pelo elenco. Só o ator não basta: os mesmos dubladores fazem desenhos que não têm nada a ver um com o outro. */
 function mesmosPapeis(a, b) {
-  const daqui = papeisDe(a);
-  const iguais = [...papeisDe(b)].filter(([ator, papeis]) => (daqui.get(ator) || []).some((um) => papeis.some((outro) => um.includes(outro) || outro.includes(um))));
-  return iguais.length >= MESMOS_PAPEIS;
+  const daqui = new Map(elencoDe(a).map((um) => [um.ator, um]));
+  const pares = elencoDe(b).filter(({ ator }) => daqui.has(ator)).map((um) => [daqui.get(um.ator), um]);
+  const seParecem = ([um, outro]) => um.papeis.some((papel) => outro.papeis.some((dele) => papel.includes(dele) || dele.includes(papel)));
+  const iguais = pares.flatMap(([um, outro]) => um.personagens.find((nome) => outro.personagens.includes(nome)) || []);
+  return pares.filter(seParecem).length >= MESMOS_PAPEIS || pontosDe(iguais, a, b) >= PONTOS;
+}
+
+/**
+ * Se os dois, que já têm o mesmo nome no cartaz, têm também os mesmos personagens, seja quem for que os faça: um conta a história do outro.
+ * O que só se parece, como "Seiya" e "Pegasus Seiya", vale um ponto.
+ */
+function mesmosPersonagens(a, b) {
+  const [daqui, dali] = [a, b].map((t) => [...new Set(elencoDe(t).flatMap(({ personagens }) => personagens))]);
+  const iguais = daqui.filter((nome) => dali.includes(nome));
+  const dentro = (um, outro) => um.split(" ").every((palavra) => outro.split(" ").includes(palavra));
+  const sobram = dali.filter((nome) => !iguais.includes(nome));
+  const parecidos = daqui.filter((nome) => {
+    const i = iguais.includes(nome) ? -1 : sobram.findIndex((outro) => dentro(nome, outro) || dentro(outro, nome));
+    return i >= 0 && sobram.splice(i, 1);
+  });
+  const pontos = pontosDe(iguais, a, b);
+  return pontos > 0 && pontos + parecidos.length >= PONTOS;
+}
+
+const recontaOutro = (a, b) => mesmosPersonagens(a, b) || mesmosPapeis(a, b);
+const maisVotado = (a, b) => b.item.vote_count - a.item.vote_count;
+
+/** Os de `outros` que a `prova` liga a um destes, e os que ela liga a eles: a segunda série pode só ter o elenco do filme do meio. */
+function ligados(estes, outros, prova) {
+  const achados = [];
+  for (let elo = estes; elo.length; achados.push(...elo)) elo = outros.filter((outro) => !achados.includes(outro) && elo.some((t) => prova(t, outro)));
+  return achados;
 }
 
 /** Quem acha a ordem de um título. `pedir(caminho, params, sinal)` pergunta ao TMDB, e `resumir(t)` diz de um dos outros o que as telas usam. */
@@ -126,13 +190,15 @@ export function criarSagas({ pedir, resumir, lingua }) {
   /** Os filmes de uma coleção. A que saiu do TMDB fica vazia, e não leva junto o resto da saga. */
   const colecao = (numero, sinal) => perguntar(`collection/${numero}`, {}, sinal)
     .then(({ parts = [] }) => parts.map(comoTitulo("filme")), (erro) => (erro.motivo === "sumiu" ? [] : Promise.reject(erro)));
-  const daColecaoDe = ({ item }) => item.belongs_to_collection?.id;
+  /** A coleção de um filme. O anime que conta a história de outro jeito pode estar na dos que a contam do primeiro, mas não é dela. */
+  const daColecaoDe = ({ id, item }) => (A_PARTE.has(id) ? undefined : item.belongs_to_collection?.id);
 
+  const peloDia = (a, b) => a.dia.localeCompare(b.dia);
   /** Na ordem da estreia, cada um com o `dia` dele. Quem não tem data ainda não tem lugar, a não ser no fim, se é o que a pessoa abriu. */
   const naOrdem = (titulos, aberto) => titulos
     .map((t) => ({ ...t, dia: LUGAR_CERTO[t.id] || estreiaDe(t.item) || (t.id === aberto ? SEM_DATA : "") }))
     .filter((t) => t.dia)
-    .sort((a, b) => a.dia.localeCompare(b.dia));
+    .sort(peloDia);
 
   /* As franquias da tabela. */
 
@@ -159,44 +225,71 @@ export function criarSagas({ pedir, resumir, lingua }) {
     return semRepetir([...(await Promise.all(quais.map((id) => colecao(id, sinal)))).flat(), ...titulos]);
   }
 
-  /** Os filmes e as séries que continuam o nome destes, os mais vistos primeiro. O filme só procura séries: os outros filmes vêm pela coleção. */
-  async function comONomeDe(titulos, sinal) {
+  /** Os filmes e as séries que continuam o nome destes, ou o da coleção deles: os mais vistos de cada tipo, entre os que `serve` aceita. */
+  async function comONomeDe(titulos, sinal, serve = () => true) {
     const nomes = new Map();
-    for (const nome of titulos.flatMap((t) => nomesDoItem(t.item)).map(raizDoNome).filter((nome) => soAsLetras(nome).length > 3)) {
+    const colecao = semColecao(titulos.map(({ item }) => item.belongs_to_collection?.name).find(Boolean) || "");
+    // O da coleção vale por todos os filmes dela, que podem não ter um começo igual.
+    for (const nome of titulos.flatMap(({ item }) => [colecao, ...nomesDoItem(item)]).map(raizDoNome).filter((nome) => soAsLetras(nome).length > 3)) {
       const chave = soAsLetras(nome);
       nomes.set(chave, { nome, vezes: (nomes.get(chave)?.vezes || 0) + 1 });
     }
     const raizes = [...nomes.values()].sort((a, b) => b.vezes - a.vezes).slice(0, NOMES).map(({ nome }) => nome);
-    const tipos = titulos.some((t) => t.tipo === "serie") ? ["serie", "filme"] : ["serie"];
-    const achados = semRepetir((await Promise.all(raizes.flatMap((nome) => tipos.map((tipo) => procurar(tipo, nome, sinal))))).flat());
-    return achados
-      .filter(({ id, item }) => !titulos.some((t) => t.id === id) && estreiaDe(item) && item.vote_count >= MENOS_VOTOS
-        && item.original_language === titulos[0].item.original_language && !generosDe(item).some((g) => FALAM_DELA.includes(g))
-        && raizes.some((raiz) => nomesDoItem(item).some((nome) => continua(nome, raiz))))
-      .sort((a, b) => b.item.vote_count - a.item.vote_count)
-      .filter(({ item }, i, todos) => ![...titulos, ...todos.slice(0, i)].some((t) => estreiaDe(t.item) && mesmaObra(t.item, item)))
-      .slice(0, ACHADOS);
+    const achados = semRepetir((await Promise.all(raizes.flatMap((nome) => ["serie", "filme"].map((tipo) => procurar(tipo, nome, sinal))))).flat());
+    const servem = achados.filter(serve)
+      .filter(({ id, item }) => !titulos.some((t) => t.id === id) && estreiaDe(item) && item.vote_count >= MENOS_VOTOS && !falaDaHistoria(item)
+        && !nomesDoItem(item).some((nome) => DISCO.test(nome)) && raizes.some((raiz) => nomesDoItem(item).some((nome) => continua(nome, raiz))))
+      .sort(maisVotado)
+      .filter(({ item }, i, todos) => ![...titulos, ...todos.slice(0, i)].some((t) => estreiaDe(t.item) && mesmaObra(t.item, item)));
+    return ["serie", "filme"].flatMap((tipo) => servem.filter((t) => t.tipo === tipo).slice(0, ACHADOS));
   }
 
-  /** Os da mesma história pelo nome e pelo elenco, com as coleções de todos. Quando um deles é de uma franquia da tabela, vale a linha dela. */
+  /** O título com a ficha, o elenco e as palavras-chave. */
+  const comElenco = (sinal) => (t) => ficha(`${t.tipo === "serie" ? "aggregate_credits" : "credits"},keywords`, sinal)(t);
+  /** O mesmo, pelos números ("serie-13916"). */
+  const pelosNumeros = async (ids, sinal) => (await Promise.all(ids.map((id) => comElenco(sinal)(comoTitulo(id.split("-")[0])({ id: Number(id.split("-")[1]) }))))).filter(Boolean);
+
+  /** Estes e os outros filmes das coleções deles, todos com a ficha. */
+  async function comOResto(titulos, sinal) {
+    const resto = (await comAsColecoes(titulos, sinal)).filter((t) => !titulos.some(({ id }) => id === t.id));
+    return [...titulos, ...(await Promise.all(resto.map(ficha("", sinal))))];
+  }
+
+  /** Estes, com a vaga de quem conta a história de novo. O anime leva a saga dele inteira, sem os especiais que quase ninguém viu. */
+  async function comoOutraVersao(titulos, sinal) {
+    const anime = titulos.find((t) => ehAnime(t.item));
+    const saga = anime && (await doAnime(anime, sinal));
+    const daSaga = saga ? [...saga.antes, anime, ...saga.depois] : [];
+    const servem = titulos.filter((t) => !saga || !ehAnime(t.item) || (bemVisto(saga.raiz)(t) && !ehCurta(t)));
+    return (await comOResto(semRepetir([...daSaga, ...servem]), sinal)).map((t) => ({ ...t, versao: "outra", vagas: [EM_OUTRA_VERSAO] }));
+  }
+
+  /**
+   * Os da mesma história pelo nome e pelo elenco, com as coleções de todos, e as outras versões dela, pelo nome e pelos personagens. Quando
+   * um dos primeiros é de uma franquia da tabela, vale a linha dela. Vale também a das histórias inteiras, em que os atores mudam sempre.
+   */
   async function peloNome(pedido, sinal) {
-    const comElenco = (t) => ficha(t.tipo === "serie" ? "aggregate_credits" : "credits", sinal)(t);
     const daqui = await comAsColecoes([pedido], sinal);
-    const achados = await comONomeDe(daqui, sinal);
-    if (daqui.length + achados.length < 2) return [];
-    const [estes, outros] = await Promise.all([daqui, achados].map((titulos) => Promise.all(titulos.map(comElenco))));
-    // A prova passa de um para outro: a segunda série pode só ter o elenco do filme que ligou as duas.
-    const provados = [];
-    for (let elo = estes; elo.length; provados.push(...elo)) elo = outros.filter((outro) => !provados.includes(outro) && elo.some((t) => mesmosPapeis(t, outro)));
-    const linha = provados.map((t) => franquiaDe(t.id, daColecaoDe(t))).find(Boolean);
+    const [achados, doAnimeDele] = await Promise.all([
+      comONomeDe(daqui, sinal), pelosNumeros(Object.keys(DE_FORA).filter((numero) => DE_FORA[numero].includes(pedido.id)).map((numero) => `serie-${numero}`), sinal),
+    ]);
+    if (daqui.length + achados.length + doAnimeDele.length < 2) return [];
+    const [estes, comONome] = await Promise.all([daqui, achados].map((titulos) => Promise.all(titulos.map(comElenco(sinal)))));
+    const outros = comONome.filter((t) => !soJunta(t));
+    // Em outra língua, os mesmos atores nos mesmos papéis são os dubladores. E o anime que chega aqui não é da saga dos outros do nome.
+    const podemContinuar = outros.filter(({ item }) => item.original_language === pedido.item.original_language && !ehAnime(pedido.item));
+    const provados = ligados(estes, podemContinuar, mesmosPapeis);
+    const recontam = ligados([...estes, ...provados, ...doAnimeDele], outros.filter((t) => !provados.includes(t)), recontaOutro);
+    const outrasVersoes = await comoOutraVersao([...recontam, ...doAnimeDele], sinal);
+    const [linhaDosProvados, linhaDosOutros] = [provados, recontam].map((titulos) => titulos.map((t) => franquiaDe(t.id, daColecaoDe(t))).filter(Boolean));
+    const linha = linhaDosProvados[0] || linhaDosOutros.find(({ soltos }) => soltos);
     if (linha) {
       // Quem a tabela não conhece precisa dos outros, e ninguém precisa dele.
       const grupo = { id: pedido.id, livre: true };
-      return semRepetir([...estes.map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, grupos: [grupo] }] })), ...(await daTabela(linha, sinal))]);
+      return semRepetir([...outrasVersoes, ...estes.map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, grupos: [grupo] }] })), ...(await daTabela(linha, sinal))]);
     }
-    const jaVieram = new Set([...estes, ...provados].map((t) => t.id));
-    const resto = (await comAsColecoes(provados, sinal)).filter((t) => !jaVieram.has(t.id));
-    return [...estes, ...provados, ...(await Promise.all(resto.map(comElenco)))].map((t) => ({ ...t, vagas: [NA_HISTORIA] }));
+    const daHistoria = (await comOResto([...estes, ...provados], sinal)).map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, livre: ehCurta(t) }] }));
+    return semRepetir([...outrasVersoes, ...daHistoria]);
   }
 
   /* O que vem antes e depois. */
@@ -213,20 +306,45 @@ export function criarSagas({ pedir, resumir, lingua }) {
     const segueAMaior = !este.versao || fila.some((t) => !t.versao && precisaDe(este, t));
     const paraEste = (t) => ({ ...t, opcional: !precisaDe(este, t), outraVersao: t.versao !== este.versao && Boolean(t.versao || !segueAMaior) });
     const antes = fila.slice(0, lugar).map(paraEste);
-    // Quem precisa de outro da mesma versão continua dali, e não conta nada desde o começo.
-    const deNovo = Boolean(este.versao) && !antes.some((t) => !t.opcional && t.versao === este.versao);
+    // A primeira versão não conta nada de novo, nem quem continua outro da mesma versão que ele.
+    const deNovo = Boolean(este.versao) && antes.some((t) => t.versao !== este.versao) && !antes.some((t) => !t.opcional && t.versao === este.versao);
     return { antes, depois: fila.slice(lugar + 1).map(paraEste), ate: este.dia, deNovo, soltos: fila.some((t) => t.soltos) };
+  }
+
+  const doAnime = criarAnimes({ procurar, colecao, ficha, umaVez });
+
+  /** As outras versões da saga de um anime, com atores ou feitas fora do Japão: as que têm o nome da primeira série e os personagens. */
+  async function deForaDoAnime({ raiz, antes, depois }, pedido, sinal) {
+    const daSaga = [...antes, pedido, ...depois];
+    const achados = await comONomeDe([raiz], sinal, (t) => !daSaga.some(({ id }) => id === t.id) && (!ehAnime(t.item) || bemVisto(raiz)(t)));
+    const provas = achados.length ? [raiz, ...daSaga.filter(({ id }) => id !== raiz.id).sort(maisVotado).slice(0, DA_SAGA)] : [];
+    const [estes, outros] = await Promise.all([provas, achados].map((titulos) => Promise.all(titulos.map(comElenco(sinal)))));
+    const recontam = ligados(estes, outros.filter((t) => !soJunta(t) && !ehCurta(t)), recontaOutro);
+    return comoOutraVersao([...recontam, ...(await pelosNumeros(DE_FORA[raiz.item.id] || [], sinal))], sinal);
+  }
+
+  /** A saga de um anime, com as outras versões no meio dela. Null, ele não é de nenhuma. */
+  async function acharAnime(pedido, sinal) {
+    const saga = await doAnime(pedido, sinal);
+    if (!saga) return null;
+    const deFora = await umaVez(`de-fora-${saga.raiz.id}`, (sinal) => deForaDoAnime(saga, pedido, sinal), sinal);
+    const daSaga = new Set([...saga.antes, pedido, ...saga.depois].map(({ id }) => id));
+    const outras = naOrdem(deFora.filter(({ id }) => !daSaga.has(id))).map((t) => ({ ...t, opcional: true, outraVersao: true }));
+    const [antes, depois] = [outras.filter((t) => t.dia < saga.ate), outras.filter((t) => t.dia >= saga.ate)];
+    return { ...saga, antes: [...saga.antes, ...antes].sort(peloDia), depois: [...saga.depois, ...depois].sort(peloDia) };
   }
 
   /** Os três jeitos, na ordem. A saga montada pelo nome é a mesma para todos os filmes da coleção. */
   async function achar(pedido, sinal) {
-    const franquia = franquiaDe(pedido.id, daColecaoDe(pedido));
-    if (franquia) return emVolta(await umaVez(franquia.chave, (sinal) => daTabela(franquia, sinal), sinal), pedido);
-    if (ehAnime(pedido.item)) return estreiaDe(pedido.item) ? doAnime(pedido, sinal) : null;
-    return emVolta(await umaVez(daColecaoDe(pedido) ? `colecao-${daColecaoDe(pedido)}` : pedido.id, (sinal) => peloNome(pedido, sinal), sinal), pedido);
+    const [franquia, versoes] = [franquiaDe, versoesDe].map((linhaDe) => linhaDe(pedido.id, daColecaoDe(pedido)));
+    if (franquia) {
+      const [dela, delas] = await Promise.all([franquia, versoes].map((linha) => (linha ? umaVez(linha.chave, (sinal) => daTabela(linha, sinal), sinal) : [])));
+      const outras = delas.filter(({ id }) => !dela.some((t) => t.id === id)).map((t) => ({ ...t, versao: "outra", vagas: [EM_OUTRA_VERSAO] }));
+      return emVolta([...dela, ...outras], pedido);
+    }
+    const saga = ehAnime(pedido.item) && estreiaDe(pedido.item) ? await acharAnime(pedido, sinal) : null;
+    return saga || emVolta(await umaVez(daColecaoDe(pedido) ? `colecao-${daColecaoDe(pedido)}` : pedido.id, (sinal) => peloNome(pedido, sinal), sinal), pedido);
   }
-
-  const doAnime = criarAnimes({ procurar, colecao, ficha, umaVez });
 
   /** Até que episódio de uma série é preciso ter visto antes de `dia`: null, a série inteira; o primeiro, só ter começado. */
   async function ateOnde({ item }, dia, sinal) {

@@ -499,7 +499,7 @@ option { background: var(--mesa); color: var(--texto); }
 .da-ficha { margin: 0 calc(var(--margem) * -1); }
 .da-ficha .fileira { --caixa: 128px; }
 .da-ordem .fileira > * { scroll-snap-align: center; }
-.da-ordem .pe-da-prateleira { padding-top: 0; }
+.da-historia .pe-da-prateleira { padding-top: 0; }
 
 /* Os ajustes e a porta. */
 

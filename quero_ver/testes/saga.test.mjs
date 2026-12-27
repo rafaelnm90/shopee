@@ -37,7 +37,7 @@ function tmdbCom(titulos, colecoes = {}) {
     perguntas.push(caminho);
     sinal?.throwIfAborted();
     const [lado, numero, , temporada] = caminho.split("/");
-    if (lado === "collection") return { parts: colecoes[numero].map((qual) => itens.get(qual)) };
+    if (lado === "collection") return { parts: (colecoes[numero] || []).map((qual) => itens.get(qual)) };
     if (lado === "search") {
       const letra = numero === "tv" ? "s" : "f";
       const achados = [...itens].filter(([qual, item]) => qual[0] === letra && [item.title, item.name, item.original_title, item.original_name].some((nome) => nome?.includes(params.query)));
@@ -63,21 +63,22 @@ test("a tabela inteira é escrita como o começo dela explica, e cada título é
   const linhas = tabela.replaceAll("\n    ", " ").split("\n").filter(Boolean);
   assert.equal(franquias.length, linhas.length);
   linhas.forEach((linha, i) => {
-    const [, nome, estrela, texto] = linha.match(/^ {2}(\S[^:*]*)(\*?): (.+)$/) || assert.fail(linha);
+    const [, nome, marca, texto] = linha.match(/^ {2}(\S[^:*=]*)([*=]?): (.+)$/) || assert.fail(linha);
     const partes = texto.split(" ");
-    assert.deepEqual(partes.filter((parte) => !/^(~?!?=?\()?~?!?=?\^?[cfs]\d+\)*$/.test(parte)), [], nome);
+    assert.deepEqual(partes.filter((parte) => !/^(~?!?=?\^?\()?~?!?=?\^?[cfs]\d+\)*$/.test(parte)), [], nome);
     assert.equal(texto.split("(").length, texto.split(")").length, `${nome}: os parênteses`);
-    assert.deepEqual([franquias[i].nome, franquias[i].soltos, franquias[i].citados.length], [nome, estrela === "*", partes.length]);
+    const { soltos, versoes, citados } = franquias[i];
+    assert.deepEqual([franquias[i].nome, soltos, versoes, citados.length], [nome, marca === "*", marca === "=", partes.length]);
   });
 
   // Quem é das duas histórias está nas duas linhas, e a ordem dele é a da linha em que ele não está de visita.
   const deCasa = new Map();
-  for (const { nome, citados } of franquias) for (const { id, visita } of citados) if (!visita) deCasa.set(id, new Set(deCasa.get(id)).add(nome));
-  for (const [id, nomes] of deCasa) assert.deepEqual([...nomes], [franquiaDe(id).nome], id);
-  const visitas = franquias.flatMap(({ nome, citados }) => citados.filter((c) => c.visita).map((c) => [c.id, nome]));
+  for (const linha of franquias) for (const { id, visita } of linha.citados) if (!visita) deCasa.set(id, new Set(deCasa.get(id)).add(linha));
+  for (const [id, linhas] of deCasa) assert.deepEqual([...linhas], [franquiaDe(id)], id);
+  const visitas = franquias.flatMap((linha) => linha.citados.filter((c) => c.visita).map((c) => [c.id, linha]));
   assert.ok(visitas.length > 5);
-  // O filme pode ser de casa em outra linha só pela coleção dele, que é o TMDB quem diz.
-  for (const [id, nome] of visitas) assert.ok(deCasa.has(id) ? !deCasa.get(id).has(nome) : id.startsWith("filme-"), `${nome} chama ${id}`);
+  // Que filme é de que coleção só o TMDB diz: o filme pode ser de casa em outra linha pela dele, e a coleção, pelos filmes dela.
+  for (const [id, linha] of visitas) assert.ok(deCasa.has(id) ? !deCasa.get(id).has(linha) : !id.startsWith("serie-"), `${linha.nome} chama ${id}`);
 });
 
 test("de que franquia é um título: pelo número dele ou pelo da coleção dele", () => {
@@ -135,8 +136,22 @@ test("a outra versão da história: aparece na ordem de todos, e diz que conta t
   // As que ninguém espera, e que não esperam ninguém: a de 1984 é uma, e as duas minisséries, que são uma história só, outra.
   const duna = tmdbCom({ f841: ["O Antigo", "1984-12-14"], s19566: ["Minissérie", "2000-12-03", { status: "Ended", last_air_date: "2000-12-05" }], s9156: ["Minissérie 2", "2003-03-16"], f438631: ["Um", "2021-09-15"], f693134: ["Dois", "2024-02-27"], s90228: ["A Série", "2024-11-17"] }, { 726871: ["f438631", "f693134"] });
   assert.deepEqual(await duna.ordem("f438631"), [["~=O Antigo", "~=Minissérie", "~=Minissérie 2"], ["Dois", "A Série"]]);
-  assert.deepEqual(await duna.ordem("f841"), [[], ["~=Minissérie", "~=Minissérie 2", "~=Um", "~=Dois", "~=A Série"], "de novo"]);
+  assert.deepEqual(await duna.ordem("s19566"), [["~=O Antigo"], ["Minissérie 2", "~=Um", "~=Dois", "~=A Série"], "de novo"]);
+  assert.deepEqual(await duna.ordem("f841"), [[], ["~=Minissérie", "~=Minissérie 2", "~=Um", "~=Dois", "~=A Série"]], "a primeira de todas não conta nada de novo");
   assert.deepEqual(await duna.ordem("s9156"), [["~=O Antigo", "Minissérie"], ["~=Um", "~=Dois", "~=A Série"]], "a segunda continua a primeira, e não conta nada de novo");
+});
+
+test("a linha das versões da mesma história: cada uma tem a ordem dela, e as outras aparecem no meio, sem ninguém precisar delas", async () => {
+  const aranha = tmdbCom({
+    s1482: ["Aranha", "1967-09-09"], f557: ["Aranha: O Filme", "2002-05-01"], f558: ["Aranha 2", "2004-06-25"], f1930: ["O Espetacular", "2012-06-23"],
+    f1726: ["Homem de Lata", "2008-04-30"], f315635: ["Aranha: De Volta", "2017-07-05"],
+  }, { 556: ["f557", "f558"], 125574: ["f1930"], 531241: ["f315635"] });
+  const [desenho, primeiro, segundo, espetacular, deVolta] = ["Aranha", "Aranha: O Filme", "Aranha 2", "O Espetacular", "Aranha: De Volta"].map((nome) => `~=${nome}`);
+  assert.deepEqual(await aranha.ordem("s1482"), [[], [primeiro, segundo, espetacular, deVolta]]);
+  assert.deepEqual(await aranha.ordem("f557"), [[desenho], ["Aranha 2", espetacular, deVolta], "de novo"]);
+  assert.deepEqual(await aranha.ordem("f558"), [[desenho, "Aranha: O Filme"], [espetacular, deVolta]], "quem continua uma versão precisa só dela");
+  assert.deepEqual(await aranha.ordem("f315635"), [[desenho, primeiro, segundo, "Homem de Lata", espetacular], []], "quem está de visita segue a linha dele");
+  assert.deepEqual(await aranha.ordem("f1726"), [[], ["Aranha: De Volta"]], "e os outros dela não têm nada com as versões dele");
 });
 
 test("a franquia em que cada um é uma história inteira: ninguém espera ninguém, menos quem continua outro", async () => {
@@ -191,12 +206,43 @@ test("sem tabela, a mesma história é a que continua o nome e tem três atores 
     f9: ["Farol: O Que Ninguém Viu", "2015-06-01", { credits: FAMILIA, vote_count: 3 }],
     f10: ["Farol", "2010-05-01", { credits: FAMILIA, vote_count: 400 }],
   });
-  assert.deepEqual(await farol.ordem("s1"), [[], ["Farol: O Filme", "Farol 2"]]);
-  assert.deepEqual(await farol.ordem("f2"), [["Farol"], ["Farol 2"]], "a segunda série não tem três papéis do filme, mas tem os da primeira, que o liga a ela");
-  assert.deepEqual(await farol.ordem("s3"), [["Farol", "Farol: O Filme"], []], "e a obra de mesmo nome, montada como filme, não conta duas vezes");
+  const dublado = "~=Farol: Em Outra Língua";
+  assert.deepEqual(await farol.ordem("s1"), [[], ["Farol: O Filme", dublado, "Farol 2"]], "em outra língua, os mesmos atores são os dubladores de outra versão");
+  assert.deepEqual(await farol.ordem("f2"), [["Farol"], [dublado, "Farol 2"]], "a segunda série não tem três papéis do filme, mas tem os da primeira, que o liga a ela");
+  assert.deepEqual(await farol.ordem("s3"), [["Farol", "Farol: O Filme", dublado], []], "e a obra de mesmo nome, montada como filme, não conta duas vezes");
   const so = tmdbCom({ f1: ["Sozinho", "2010-01-01"] });
   assert.deepEqual(await so.ordem("f1"), [[], []]);
-  assert.deepEqual(so.perguntas, ["search/tv"], "o filme sem coleção e sem série com o nome dele não gasta mais nada");
+  assert.deepEqual(so.perguntas, ["search/tv", "search/movie"], "quem não tem coleção nem outro com o nome dele não gasta mais nada");
+});
+
+test("sem tabela, os mesmos personagens com outros atores contam a história de novo: é outra versão, que ninguém precisa ver", async () => {
+  const farol = tmdbCom({
+    f1: ["Farol", "1976-01-01", { credits: FAMILIA }],
+    s2: ["Farol", "1990-01-01", { aggregate_credits: elenco("Igor: Lia Prado, Jane: Rita, Kim: Detective Souza") }],
+    f3: ["Farol", "2013-01-01", { credits: elenco("Nina: Lia, Otto: Rita, Pedro: Inspector Souza, Quim: Tom") }],
+    f4: ["O Fim do Farol", "2015-01-01"],
+    f5: ["Farol: Outra Gente", "2016-01-01", { credits: elenco("Rui: Detective, Sol: Rita, Teo: Tom, Uma: Lia") }],
+    f6: ["Farol: Só os Papéis de Sempre", "2017-01-01", { credits: elenco("Rui: Police Officer 1, Sol: Old Woman, Teo: Doctor, Uma: Narrator (voice)") }],
+    f7: ["Farol: Vol. 2", "2018-01-01", { credits: FAMILIA }],
+    f8: ["Farol: O Resumo", "2019-01-01", { credits: FAMILIA, keywords: { keywords: [{ id: 194008 }] } }],
+  }, { 9: ["f3", "f4"] });
+  const [antiga, nova] = ["~=Farol", "~=O Fim do Farol"];
+  assert.deepEqual(await farol.ordem("f1"), [[], [antiga, antiga, nova]], "a outra versão traz a coleção dela; três nomes soltos, discos e resumos ficam de fora");
+  assert.deepEqual(await farol.ordem("f3"), [[antiga, antiga], ["O Fim do Farol"]]);
+
+  // O nome que está no título vale mais: com ele e mais dois, é a mesma história; com três quaisquer, pode não ser.
+  const elencos = [{ credits: elenco("Ana: Zeca, Bia: Rita, Caio: Tom") }, { credits: elenco("Igor: Zeca, Jane: Rita, Kim: Tom") }];
+  const comNome = (nome) => tmdbCom({ f1: [nome, "2001-01-01", elencos[0]], f2: [nome, "2011-01-01", elencos[1]] }).ordem("f2");
+  assert.deepEqual(await comNome("Zeca"), [["~=Zeca"], []]);
+  assert.deepEqual(await comNome("Farol"), [[], []]);
+});
+
+test("sem tabela, a coleção também dá o nome da busca, e o curta da história é só um complemento", async () => {
+  const serra = tmdbCom({
+    f1: ["Os Caçadores", "1981-01-01", { credits: FAMILIA, belongs_to_collection: { id: 7, name: "Serra Azul: Coleção" } }], f2: ["A Última Cruzada", "1989-01-01", { credits: FAMILIA }],
+    s3: ["Serra Azul: O Jovem", "1992-01-01", { aggregate_credits: FAMILIA, status: "Ended", last_air_date: "1993-01-01" }], f4: ["Serra Azul: O Curta", "1995-01-01", { credits: FAMILIA, runtime: 8 }],
+  }, { 7: ["f1", "f2"] });
+  assert.deepEqual(await serra.ordem("f1"), [[], ["A Última Cruzada", "Serra Azul: O Jovem", "~Serra Azul: O Curta"]]);
 });
 
 test("sem tabela, a coleção de um filme vem inteira, com a série que a continua e o filme que sai ano que vem", async () => {
@@ -283,4 +329,54 @@ test("o filme que é a pré-estreia da série não vem antes dela, e o de outro 
   }, { 8: ["f3", "f4"] });
   assert.deepEqual(await mar.ordem("f4"), [["Umi", "Umi: A Ilha"], []]);
   assert.deepEqual(await mar.ordem("s1"), [[], ["Umi: A Ilha", "A Última Onda"]]);
+});
+
+test("a versão de um anime com atores, ou feita fora do Japão, fica na ordem dos dois como outra versão", async () => {
+  const luz = tmdbCom({
+    s1: ["Hikari", "1998-01-01", { ...ANIME, original_name: "ひかり", vote_count: 4000, aggregate_credits: FAMILIA, status: "Ended", last_air_date: "1999-01-01" }],
+    f2: ["Hikari: O Filme", "2000-01-01", { ...ANIME, original_title: "ひかり 終章", vote_count: 900 }],
+    f3: ["Hikari: Gente de Verdade", "2010-01-01", { credits: elenco("Igor: Lia Prado, Jane: Rita, Kim: Tom") }],
+    f4: ["Gente de Verdade 2", "2012-01-01"],
+    f5: ["Hikari: A Lanterna", "2011-01-01", { credits: elenco("Igor: Lia, Jane: Bia") }],
+    f6: ["Hikari: Quase Ninguém Viu", "2013-01-01", { ...ANIME, original_title: "ひかり 特別編", vote_count: 20, credits: FAMILIA }],
+  }, { 9: ["f3", "f4"] });
+  const comAtores = ["~=Hikari: Gente de Verdade", "~=Gente de Verdade 2"];
+  assert.deepEqual(await luz.ordem("s1"), [[], ["Hikari: O Filme", ...comAtores]]);
+  assert.deepEqual(await luz.ordem("f2"), [["Hikari"], comAtores], "as outras versões são da saga inteira, e não só da série");
+  assert.equal(luz.perguntas.filter((p) => p === "movie/3").length, 1, "e são procuradas uma vez só");
+  assert.deepEqual(await luz.ordem("f3"), [["~=Hikari", "~=Hikari: O Filme"], ["Gente de Verdade 2"]], "e a saga do anime vem inteira para elas");
+});
+
+test("a versão que nem o nome nem os personagens ligam ao anime vem da tabela dele", async () => {
+  const bolas = tmdbCom({
+    s12609: ["Esferas", "1986-02-26", { ...ANIME, original_name: "エスフェラス", vote_count: 4000, status: "Ended", last_air_date: "1989-04-19" }],
+    f2: ["Esferas: O Castelo", "1987-07-18", { ...ANIME, original_title: "劇場版 エスフェラス 魔神城", vote_count: 300 }],
+    f14164: ["Bolas na Vida Real", "2009-03-12"],
+  });
+  assert.deepEqual(await bolas.ordem("s12609"), [[], ["Esferas: O Castelo", "~=Bolas na Vida Real"]]);
+  assert.deepEqual(await bolas.ordem("f14164"), [["~=Esferas", "~=Esferas: O Castelo"], []]);
+});
+
+test("o anime que conta a história de outro jeito não segue os da coleção em que o TMDB o põe", async () => {
+  const zodiaco = tmdbCom({
+    s1: ["Armaduras", "1986-10-11", { ...ANIME, original_name: "よろいのうた", vote_count: 2000, aggregate_credits: FAMILIA, status: "Ended", last_air_date: "1989-04-01" }],
+    f2: ["Armaduras: O Santo", "1987-07-18", { ...ANIME, original_title: "よろいのうた 島", vote_count: 300, credits: FAMILIA }],
+    f287590: ["Armaduras: O Santuário", "2014-06-21", { ...ANIME, original_title: "よろいのうた 聖域", vote_count: 300, credits: elenco("Igor: Lia Prado, Jane: Rita, Kim: Tom") }],
+  }, { 8: ["f2", "f287590"] });
+  assert.deepEqual(await zodiaco.ordem("f287590"), [["~=Armaduras", "~=Armaduras: O Santo"], []]);
+  assert.deepEqual(await zodiaco.ordem("s1"), [[], ["Armaduras: O Santo", "~=Armaduras: O Santuário"]]);
+});
+
+test("o anime que só tem filmes segue a coleção deles", async () => {
+  const cidade = tmdbCom({ f1: ["Cidade", "1995-11-18", { ...ANIME, original_title: "まち" }], f2: ["Inocência", "2004-03-06", { ...ANIME, original_title: "むじゃき" }] }, { 5: ["f1", "f2"] });
+  assert.deepEqual(await cidade.ordem("f2"), [["Cidade"], []]);
+});
+
+test("a saga de anime em que cada um é uma história inteira aparece na ordem da estreia, e ninguém espera ninguém", async () => {
+  const detetive = tmdbCom({
+    s30983: ["Detetive", "1996-01-08", { ...ANIME, original_name: "たんてい", vote_count: 900 }],
+    f2: ["Detetive: O Filme", "1997-04-19", { ...ANIME, original_title: "たんてい 時計", vote_count: 300 }],
+    f3: ["Detetive: O Alvo", "1998-04-18", { ...ANIME, original_title: "たんてい 標的", vote_count: 300 }],
+  });
+  assert.deepEqual(await detetive.ordem("f3"), [["~Detetive", "~Detetive: O Filme"], [], "soltos"]);
 });
