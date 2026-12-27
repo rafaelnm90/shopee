@@ -5601,6 +5601,23 @@ def test_pasta_sem_o_resumo_e_sem_leitura_nova_da_aula_continua_esperando(monkey
     assert cursos_robo.aulas_guardadas() == [pagina, segundos, outra_aula]
 
 
+def test_a_pagina_relida_no_meio_da_leitura_do_video_nao_faz_ele_sair_no_apagar(monkeypatch, tmp_path):
+    # 26/12/2026, 21h58: com o ajudante lendo o vídeo da aula 83 (a pasta ainda vazia), o Claude releu a página dela, que
+    # ficou pronta numa pasta mais nova. A do vídeo pareceu esquecida, saiu no apagar, e a aula foi gravada de novo.
+    pasta = tmp_path / "aulas"
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(pasta))
+    lendo, pagina_82, pagina_83 = "20261226-213500-c26-a083", "20261226-215740-c26-a082", "20261226-215826-c26-a083"
+    for nome in (lendo, pagina_82, pagina_83):
+        (pasta / nome).mkdir(parents=True)
+    for nome in (pagina_82, pagina_83):
+        (pasta / nome / "aula.json").write_text(json.dumps({"tipo": cursos_robo.PAGINA_DA_VIDEOAULA}))
+    agora = time.time()
+    os.utime(pasta / lendo, (agora - 1500, agora - 1500))
+    assert cursos_robo.aulas_do_pacote() == [] and cursos_robo.aulas_guardadas() == [pagina_82, pagina_83]
+    cursos_robo.apagar_aulas(pagina_83)
+    assert os.listdir(pasta) == [lendo]
+
+
 def test_o_pacote_para_antes_da_aula_mais_velha_que_ainda_esta_sendo_escrita(monkeypatch, tmp_path):
     # 29/11/2026, 01:3x: o vídeo da aula 11 ainda estava no ajudante (a pasta com a hora em que ele começou, mais velha
     # que a da página da aula 12, já guardada) quando o pacote foi exportado até a página da 12; ficou pronto antes do

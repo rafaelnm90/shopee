@@ -8099,9 +8099,10 @@ PELA_METADE_ATE = 6 * 3600
 
 def _lida_de_novo(caminho):
     """
-    Há uma pasta mais nova da mesma aula, pronta (com o aula.json), fora a dos segundos pedidos: esta, sem ele, sobrou
-    de um processo que parou no meio. O ajudante lê uma gravação por vez, e a que caiu volta a ler a mesma gravação
-    numa pasta nova; a página da aula é guardada antes da gravação dela.
+    Há uma pasta mais nova da mesma aula, pronta (com o aula.json), fora a dos segundos pedidos e a da página dela: esta, sem
+    ele, sobrou de um processo que parou no meio. O ajudante lê uma gravação por vez, e a que caiu volta a ler a mesma
+    gravação numa pasta nova. A página não diz nada do vídeo: o Claude a relê quando quer. Em 26/12/2026, a da aula 83 do
+    curso 26, relida enquanto o ajudante lia o vídeo dela, fez a pasta dele sair no apagar, e a aula foi gravada de novo.
     """
     pai, nome = os.path.split(caminho)
     if not NOME_DA_AULA.fullmatch(nome):
@@ -8118,7 +8119,7 @@ def _lida_de_novo(caminho):
                 tipo = json.load(entrada).get("tipo")
         except (OSError, ValueError, AttributeError):
             continue
-        if tipo != SEGUNDOS_PEDIDOS:
+        if tipo not in (SEGUNDOS_PEDIDOS, PAGINA_DA_VIDEOAULA):
             return True
     return False
 
