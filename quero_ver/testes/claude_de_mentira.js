@@ -3,12 +3,12 @@
  * O banco fica no localStorage, para a lista sobreviver ao recarregar; a pesquisa devolve fichas prontas, aos pedaços,
  * como a resposta de verdade vai chegando. O window.mentira deixa o teste mandar: demora, erro e o que foi pedido; o
  * demoraDoOnde e o erroDoOnde são só da metade da busca que pesquisa onde assistir, e a demoraDoBanco, da lista, ao
- * abrir. O que o app pergunta por conta própria fica à parte dos `pedidos`: as páginas dos títulos em `procuras`, e o
- * onde dos da lista em `ondes`.
+ * abrir. Com o semFim, o último pedaço nunca chega, e a pesquisa só acaba quando alguém a para. O que o app pergunta por
+ * conta própria fica à parte dos `pedidos`: as páginas dos títulos em `procuras`, e o onde dos da lista em `ondes`.
  */
 
 (() => {
-  const mentira = (window.mentira = { pedidos: [], procuras: [], ondes: [], demoraDaPagina: 30, erro: null, razao: undefined, resposta: null, demora: 30, demoraDoOnde: null, erroDoOnde: null, demoraDoBanco: null, semBanco: false, semPesquisa: false });
+  const mentira = (window.mentira = { pedidos: [], procuras: [], ondes: [], demoraDaPagina: 30, erro: null, razao: undefined, resposta: null, demora: 30, demoraDoOnde: null, erroDoOnde: null, demoraDoBanco: null, semFim: false, semBanco: false, semPesquisa: false });
   /** Quem para a pesquisa não espera o resto dela. */
   const esperar = (tempo, signal) => new Promise((pronto) => {
     setTimeout(pronto, tempo);
@@ -107,7 +107,7 @@
       const sequencias = [...pedido.matchAll(/^(\d+)\. "(.+?)"/gm)].filter(([, , nome]) => ANTES[nome]).map(([, numero, nome]) => ({ numero: Number(numero), antes: ANTES[nome] }));
       const texto = JSON.stringify(mentira.resposta || (pedido.includes("continuação de outro filme") ? { sequencias } : { titulos: quais }));
       for (let i = 0; i < texto.length; i += 700) {
-        await esperar((doOnde && mentira.demoraDoOnde) || mentira.demora, signal);
+        await esperar(mentira.semFim && i + 700 >= texto.length ? 3_600_000 : (doOnde && mentira.demoraDoOnde) || mentira.demora, signal);
         const erro = mentira.erro || (doOnde && mentira.erroDoOnde);
         if (signal?.aborted) throw Object.assign(new Error("parado"), { code: "cancelled", text: texto.slice(0, i) });
         if (erro) throw Object.assign(new Error("de mentira"), { code: erro, reason: mentira.razao, text: texto.slice(0, i) });

@@ -119,7 +119,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await botao("Limpar a busca").click();
 
     await elo("Catálogos").click();
-    await mandar(pagina, { demora: 400 });
+    await mandar(pagina, { demora: 400, semFim: true });
     await botao("Trazer mais títulos").click();
     const antes = await pagina.getByText(/títulos? até agora/).textContent();
     // O botão refeito a cada título que chega perderia o toque de quem já está com o dedo nele.
@@ -128,7 +128,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     assert.equal(await botao("Parar").evaluate((el) => el.marcado), true);
     await botao("Parar").click();
     await pagina.getByRole("list", { name: "Títulos do catálogo" }).getByRole("link").first().waitFor();
-    await mandar(pagina, { erro: "rate_limited", razao: "usage_limit", demora: 5 });
+    await mandar(pagina, { erro: "rate_limited", razao: "usage_limit", demora: 5, semFim: false });
     await botao("Disney+").click();
     await botao("Montar o catálogo").click();
     await pagina.getByText("O limite do Claude acabou por agora.").waitFor();
