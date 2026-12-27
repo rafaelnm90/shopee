@@ -4227,6 +4227,12 @@ class BloqueioAdminMiddleware(BaseMiddleware):
         if chat and chat.type != "private" and editor_pelo_bot.via_verde(event, is_callback):
             is_submissao = True
 
+        # O aviso de serviço de uma coisa que o próprio bot fez num grupo (fixou uma mensagem, trocou a foto) passa só para ser
+        # apagado (limpar_aviso_fixacao).
+        if chat and chat.type != "private" and not is_callback and getattr(usuario, "id", None) == bot.id and (
+                getattr(event, "pinned_message", None) or getattr(event, "new_chat_photo", None)):
+            is_submissao = True
+
         # Via verde do Buscador: o toque de qualquer pessoa no Me avise se baixar 🔔, só no grupo dele.
         if avisos_de_preco.via_verde(event, is_callback, BUSCA_GRUPO_ID):
             is_submissao = True
@@ -17542,9 +17548,9 @@ async def renovar_botao_ofertas_velho(agora=None):
     logger.info("🔁 [Painel Fixo] Painel de submissão com 24 h: renovando para o anterior poder ser apagado.")
     await reenviar_botao_ofertas()
 
-@dp.message(F.pinned_message)
+@dp.message(F.pinned_message | F.new_chat_photo)
 async def limpar_aviso_fixacao(message: types.Message):
-    """Apaga o aviso de serviço "fixou uma mensagem"."""
+    """Apaga o aviso de serviço "fixou uma mensagem" e o da foto nova do grupo (apresentacao_canais)."""
     # O aviso "fixou uma mensagem" se acumularia a cada recriação do painel.
     try: await message.delete()
     except Exception: pass

@@ -190,6 +190,29 @@ def test_cada_canal_e_grupo_do_rafael_tem_a_foto_dele_e_a_de_antes_guardada():
         lugar: f"dele {lugar}" for lugar in ap.FOTOS if lugar != "autorais"}
 
 
+def test_o_aviso_da_foto_trocada_pelo_bot_sai_do_grupo(bm, monkeypatch):
+    """O "alterou a foto do grupo" do próprio bot passa pela trava só para ser apagado; o de outra pessoa continua barrado."""
+    from aiogram import types
+    apagadas = []
+
+    async def apagar(self, *a, **kw):
+        apagadas.append(self.message_id)
+    monkeypatch.setattr(types.Message, "delete", apagar)
+    grupo = types.Chat(id=-100777, type="supergroup", title="Amigos")
+    foto = [types.PhotoSize(file_id="f", file_unique_id="u", width=640, height=640)]
+
+    def aviso(numero, quem, **campos):
+        return types.Update(update_id=numero, message=types.Message(
+            message_id=numero, date=datetime.now(), chat=grupo, from_user=types.User(id=quem, is_bot=quem == bm.bot.id, first_name="B"),
+            **campos))
+    fixada = types.Message(message_id=5, date=datetime.now(), chat=grupo, text="🎬")
+    rodar(bm.dp.feed_update(bm.bot, aviso(1, bm.bot.id, new_chat_photo=foto)))
+    rodar(bm.dp.feed_update(bm.bot, aviso(2, bm.bot.id, pinned_message=fixada)))
+    rodar(bm.dp.feed_update(bm.bot, aviso(3, 7, new_chat_photo=foto)))
+    rodar(bm.dp.feed_update(bm.bot, aviso(4, bm.bot.id, text="outra coisa")))
+    assert apagadas == [1, 2]
+
+
 def test_a_foto_recusada_tenta_de_novo_e_a_de_antes_continua_guardada():
     bot = _ComFotos(recusa=True)
     assert rodar(ap.por_as_fotos(bot, OS_DOIS)) == {"canal": ap.RECUSADA, "viral": ap.RECUSADA}
