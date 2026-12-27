@@ -42,7 +42,10 @@ function paraComecar(vendo) {
   const depois = abrir ? `abro ${oQue} nela` : "começo a contar";
   if (semTv || !achada) return semNenhumaTv(semTv, depois);
   if (!achada.ligada) return `${achada.nome} está desligada. Ligue, e eu ${depois}.`;
-  if (estaAbrindo(vendo)) return `${achada.nome} está abrindo ${oQue} ${onde}.`;
+  if (estaAbrindo(vendo)) {
+    if (!entregue.pagina) return `${achada.nome} está abrindo ${oQue} ${onde}.`;
+    return `${achada.nome} está abrindo a página ${primeira.episodio ? "da série" : "do filme"} ${onde}. Dê o play${primeira.episodio ? ` no ${sigla(t, primeira)}` : ""}: ${MARCO_SOZINHO}`;
+  }
   if (abrir && achada.abre) return `Procurando ${oQue} ${onde}…`;
   const como = jaLa && !entregue ? `já está ${onde}. Ponha ${oQue}` : `${entregue ? "não abriu sozinha" : "está ligada"}. Entre ${onde} com o controle e ponha ${oQue}`;
   return `${achada.nome} ${como}: ${MARCO_SOZINHO}`;
@@ -177,7 +180,9 @@ function cartaoDa(olhada, acompanhado) {
   return { ativa: true, estado, ...passa, botoes: botoesDa(olhada, acompanhado) };
 }
 
-/** Os cartões das TVs da `rodada`, com o que ele acompanha na de nome `onde`. Se não achou nenhuma, o que fazer vem uma vez só, no primeiro. */
+/**
+ * Os cartões das TVs da `rodada`, com o que ele acompanha na de nome `onde`. Se não achou nenhuma, o que fazer vem uma vez só, no primeiro.
+ */
 export function cartoesDa(rodada, acompanhado, onde) {
   const cartoes = rodada.map((olhada) => cartaoDa(olhada, olhada.tv === onde ? acompanhado : null));
   if (cartoes.length && rodada.every(naoAchada) && !cartoes.some(({ texto }) => texto)) cartoes[0].texto = semNenhumaTv();

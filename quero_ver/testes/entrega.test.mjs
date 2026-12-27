@@ -61,6 +61,14 @@ test("o endereço que o app ainda procura vai assim que chega; sem ele, segue s�
   assert.equal((await naTv(22, [{ ...SALA, ...NO_INICIO }], { sessao: 20 }))[2], null, "tarde demais para tomar a TV");
 });
 
+test("quando só se sabe a página do título, a TV a abre, e a pessoa fica sabendo que falta o play", async () => {
+  await foiVer(DUNA, { abrir: { ...NA_REDE.abrir, pagina: true } });
+  assert.deepEqual(await naTv(0, [{ ...SALA, ...NO_INICIO }]), ["TV da sala está abrindo a página do filme na HBO Max. Dê o play: eu conto e marco sozinho.", 10, abrir(0)]);
+  await foiVer(DARK, { em: 10, servicos: [{ s: "hbomax", nome: "HBO Max" }], partes: episodios([1, 1]), abrir: { s: "hbomax" } });
+  await dono("PUT", "vendo/endereco", { em: as(10), abrir: { ...NA_REDE.abrir, pagina: true } });
+  assert.equal((await naTv(10, [{ ...SALA, ...NO_INICIO }], { sessao: 10 }))[0], "TV da sala está abrindo a página da série na HBO Max. Dê o play no T1 E1: eu conto e marco sozinho.");
+});
+
 test("o endereço torto, ou de um streaming que nenhuma TV diz que tem, não vai a TV nenhuma", async () => {
   for (const [minuto, errado] of [{ s: "hbomax", link: "javascript:alert(1)" }, { s: "x-netmovies", link: LINK }, { link: LINK }, 5, "hbomax"].entries()) {
     await foiVer(DUNA, { em: minuto, abrir: errado });
@@ -127,6 +135,33 @@ test("a resposta que se perdeu no caminho leva o endereço de novo", async () =>
   relogio(0.3);
   const { dados } = await ajudante("olhou", { versao: 10, sessao: as(0), olhadas: [...olhadas, { ...olhadas[0], em: as(0.3) }] });
   assert.deepEqual(dados.abrirNaTv, abrir(0));
+});
+
+test("o que ela viu enquanto o ajudante estava sem internet conta, e a TV não é tomada dela na volta", async () => {
+  await foiVer(DUNA, NA_REDE);
+  const olhadas = (ate) => Array.from({ length: ate + 1 }, (_, minuto) => ({ em: as(minuto), ...SALA, ...(minuto ? NA_HBO : NO_INICIO) }));
+  relogio(70);
+  const { dados } = await ajudante("olhou", { versao: 10, sessao: as(0), olhadas: olhadas(70) });
+  assert.deepEqual([dados.fixo.texto, dados.abrirNaTv], ["1h09 de 2h35. Marco sozinho quando acabar.", null]);
+  // Do que ele acabou de guardar, nada diz que foi ela: a TV podia já estar ali.
+  await foiVer(DUNA, { em: 100, ...NA_REDE });
+  relogio(101);
+  const deAgora = await ajudante("olhou", { versao: 10, sessao: as(100), olhadas: [{ em: as(100), ...SALA, ...NA_HBO }, { em: as(101), ...SALA, ...NA_HBO }] });
+  assert.deepEqual(deAgora.dados.abrirNaTv, abrir(0));
+});
+
+test("a TV que só é achada minutos depois do toque, já num streaming, foi a pessoa quem pôs: ninguém a toma dela", async () => {
+  await foiVer(DUNA, NA_REDE);
+  assert.deepEqual(await naTv(14, [{ ...SALA, ...NA_HBO }]), ["Começou agora. Marco sozinho quando acabar.", 60, null]);
+  await foiVer(DUNA, { em: 20, ...NA_REDE });
+  assert.deepEqual(await naTv(34, [{ ...SALA, ...tocando(NA_HBO, "Friends", 5, 22) }], { sessao: null }), ["TV da sala já está na HBO Max. Ponha o filme: eu conto e marco sozinho.", 60, null]);
+  // Fora dos streamings, ela ainda espera.
+  await foiVer(DUNA, { em: 40, ...NA_REDE });
+  assert.deepEqual((await naTv(54, [{ ...SALA, ...NO_INICIO }], { sessao: null }))[2], abrir(0));
+  // E a que estava desligada, também, onde quer que ela ligue.
+  await foiVer(DUNA, { em: 60, ...NA_REDE });
+  await naTv(60, [{ ...SALA, ...DESLIGADA }], { sessao: 60 });
+  assert.deepEqual((await naTv(66, [{ ...SALA, ...NA_NETFLIX }], { sessao: 60 }))[2], abrir(0));
 });
 
 test("fala só da TV que achou, e, quando não acha nenhuma, diz isso uma vez só, com o que fazer", async () => {

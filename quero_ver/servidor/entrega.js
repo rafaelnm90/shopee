@@ -1,8 +1,8 @@
 /**
  * Pôr na TV o que a pessoa mandou abrir: o título do Vamos assistir (ajudante.js) e cada episódio da mistura (mistura.js). No `vendo`, o
- * `abrir`, {s, link}, é o streaming e o endereço que esperam uma TV, com o `link` null enquanto o app ainda o procura; quando uma recebe,
- * ele passa a `entregue`, com o que ela mostrava nessa hora em `antes`. Daqui só sai o endereço: quem o abre nela é o ajudante, e quem
- * escolhe a TV é o tvDaVez (contagem.js).
+ * `abrir`, {s, link, pagina}, é o streaming e o endereço que esperam uma TV, com o `link` null enquanto o app ainda o procura e a
+ * `pagina` quando ele não abre tocando; quando uma recebe, ele passa a `entregue`, com o que ela mostrava nessa hora em `antes`. Daqui
+ * só sai o endereço: quem o abre nela é o ajudante, e quem escolhe a TV é o tvDaVez (contagem.js).
  */
 
 import { mesmoEpisodio } from "../publico/js/episodios.js";
@@ -18,10 +18,12 @@ const ESPERA_O_ENDERECO = 45_000;
 
 export const endereco = (v) => (/^https:\/\/\S{1,500}$/.test(v) ? v : null);
 
-/** O que o app quer que uma TV abra, conferido. Null é o streaming cujo aplicativo não se conhece nas TVs: mandar o endereço não adiantaria. */
-export function paraAbrir({ s, link } = {}) {
+/**
+ * O que o app quer que uma TV abra, conferido. Null é o streaming cujo aplicativo não se conhece nas TVs: mandar o endereço não adiantaria.
+ */
+export function paraAbrir({ s, link, pagina } = {}) {
   const certo = texto(s, 60);
-  return codigosDe(certo).length ? { s: certo, link: endereco(link) } : null;
+  return codigosDe(certo).length ? { s: certo, link: endereco(link), ...(pagina && { pagina: true }) } : null;
 }
 
 /**
@@ -39,13 +41,24 @@ export async function buscarOEndereco(gaveta, vendo) {
   else delete vendo.abrir;
 }
 
+/**
+ * Na primeira olhada, bem depois do toque, a TV já está num streaming: quem a pôs ali foi a pessoa, com o controle, porque ninguém tinha
+ * aberto nada. Ela não é tomada dela.
+ */
+export function naoTomarATv(vendo, [primeira]) {
+  const passando = (olhada) => mostrando({ ...olhada, tocando: null });
+  if (vendo.abrir && !vendo.mistura && !vendo.olhou && primeira[0].em - vendo.em >= TROCANDO && primeira.some(passando)) delete vendo.abrir;
+}
+
 /** Do que a pessoa foi ver, o endereço que não serve mais: ele já está numa TV, não foi achado, ou nenhuma que o abra ligou a tempo. */
 export function largarOEndereco(vendo, em) {
   const { abrir, certoEm, mistura } = vendo;
   if (abrir && !mistura && (certoEm || em - vendo.em > (abrir.link ? ESPERA_ABRIR : ESPERA_O_ENDERECO))) delete vendo.abrir;
 }
 
-/** Se a TV já está no título e no episódio que ela receberia: abrir de novo voltaria ao começo. A que não diz o episódio pode estar noutro. */
+/**
+ * Se a TV já está no título e no episódio que ela receberia: abrir de novo voltaria ao começo. A que não diz o episódio pode estar noutro.
+ */
 function jaEstaNele({ t, partes: [primeira] }, olhada) {
   if (!ehEste(t, olhada) || !mostrando({ ...olhada, tocando: null })) return false;
   return !primeira.episodio || mesmoEpisodio(episodioDa(olhada, t), primeira);
@@ -56,13 +69,15 @@ function jaEstaNele({ t, partes: [primeira] }, olhada) {
  * do episódio de antes valeria para o da mistura, e a fila inteira seria marcada sem passar. A TV que só diz o aplicativo não deixa saber,
  * e conta desde que o recebeu; na Fire TV se ouve se ele toca, e o silêncio de antes de começar é o menu ou a escolha do perfil.
  *
- * O que ela foi ver pode começar também sem isso, com o controle: numa TV que não abre, na que já está nele, ou naquela em que a troca já
- * teria acontecido.
+ * O que ela foi ver pode começar também sem isso, com o controle: numa TV que não abre, na que já está nele, naquela em que a troca já
+ * teria acontecido, e enquanto o ajudante, sem internet, só guardava o que via: nada do que veio bem antes da última olhada, a da hora
+ * `ate`, teve como abrir por aqui.
  */
-export function aindaNaoEEle(vendo, olhada) {
+export function aindaNaoEEle(vendo, olhada, ate = olhada.em) {
   const { abrir, entregue, antes, certoEm, mistura } = vendo;
   const { em, titulo, mais, posicao, mudo, abre } = olhada;
-  if (mistura ? abrir || mistura.pergunta : abrir && abre && !certoEm && !jaEstaNele(vendo, olhada)) return true;
+  const semInternet = ate - em >= TROCANDO;
+  if (mistura ? abrir || mistura.pergunta : abrir && abre && !semInternet && !certoEm && !jaEstaNele(vendo, olhada)) return true;
   if (!entregue || (!mistura && (certoEm || em - antes.em >= TROCANDO))) return false;
   if (!(titulo || posicao)) return Boolean(mudo) && !certoEm;
   if (titulo !== antes.titulo || mais !== antes.mais) return false;

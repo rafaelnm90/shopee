@@ -131,7 +131,9 @@ const SO_A_PESSOA = {
   "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",
   "nao-conhece": "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo.",
 };
-/** Por que esta TV não respondeu, sem fazer disso um problema: as da pessoa podem ser de casas diferentes (README.md, Decisões do Rafael). */
+/**
+ * Por que esta TV não respondeu, sem fazer disso um problema: as da pessoa podem ser de casas diferentes (README.md, Decisões do Rafael).
+ */
 export const porqueSemTv = (erro) => SO_A_PESSOA[erro] || (erro === "outro-wifi" ? "Está em outro Wi-Fi." : "Desligada ou longe daqui.");
 /** Se a TV só não foi achada. */
 export const naoAchada = ({ erro }) => Boolean(erro) && !SO_A_PESSOA[erro];

@@ -29,7 +29,10 @@ const SEGUIDOS = 5;
 const FOLGA_DA_MISTURA = UM_MINUTO;
 /** Daqui em diante, de 0 a 1, do episódio só faltam os créditos: a TV que sai dele sozinha chegou ao fim. */
 export const CREDITOS = 0.9;
-/** Quanto a TV leva para chegar ao que acabou de receber: até aí, a que segue no mesmo ainda pode estar no de antes, e não se diz que não abriu. */
+/**
+ * Quanto a TV leva para chegar ao que acabou de receber: até aí, a que segue no mesmo ainda pode estar no de antes, e não se diz que não
+ * abriu.
+ */
 export const TROCANDO = 2 * UM_MINUTO;
 /** O episódio acabou quando falta isto para o fim: em milésimos de segundo ou, com a TV parada, de 0 a 1. */
 const NO_FIM = 5000;

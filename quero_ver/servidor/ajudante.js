@@ -16,7 +16,7 @@ import { MAIOR_LEITURA, anotarOQueAbriu, lerAFundo, oQueLer } from "./a_fundo.js
 import { descobrir, retomar } from "./achar.js";
 import { cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { MESMA_VEZ, TROCANDO, UM_MINUTO, calouAgora, desligou, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
-import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, paraAbrir, respostaPerdida } from "./entrega.js";
+import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, respostaPerdida } from "./entrega.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
 import { botoesDe, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
@@ -327,12 +327,13 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   // A olhada que vem de novo é a de uma resposta que não chegou ao celular.
   if (rodadas[0][0].em <= vendo.olhou) respostaPerdida(vendo);
   await buscarOEndereco(gaveta, vendo);
+  naoTomarATv(vendo, rodadas);
   const jaFeitas = quantasFeitas(vendo);
   // O que já tinha sido olhado antes do toque não conta: a TV podia estar em qualquer coisa.
   const vistas = rodadas.filter(([o]) => o.em >= vendo.em && o.em > (vendo.ultima ?? 0)).flatMap((olhadas) => {
     ouvirSeDesligou(vendo, olhadas);
     const olhada = tvDaVez(vendo, olhadas);
-    olhada.deOutro ||= aindaNaoEEle(vendo, olhada);
+    olhada.deOutro ||= aindaNaoEEle(vendo, olhada, em);
     return passar(vendo, olhada);
   });
   Object.assign(vendo, { noticia: agora, olhou: em, achada: aAchada(ultima) });
@@ -364,7 +365,10 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   return { resposta, vendo: emAndamento(vendo) ? vendo : null, onde: vendo.certoEm ? vendo.tv : ultima.tv };
 }
 
-/** Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, ligada, abre, s}, com o `s` do streaming em que está. Null é que nenhuma respondeu. */
+/**
+ * Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, ligada, abre, s}, com o `s` do streaming em que está. Null é que
+ * nenhuma respondeu.
+ */
 const aAchada = (olhada) => (olhada.erro ? null : { nome: olhada.apelido, ligada: olhada.ligada !== false, abre: olhada.abre, s: servicoDa(olhada) });
 
 /** Em quantos segundos olhar de novo o que a pessoa foi ver. */
