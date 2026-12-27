@@ -78,14 +78,28 @@ def ninguem_fala(video):
     return SEM_OUVIR if fala is None else COM_FALA if fala else ""
 
 
+def trocas_de_cena(video, duracao):
+    """
+    [(início, fim)] de cada troca de cena do vídeo, na ordem: as da nota do ffmpeg e as medidas nos quadros pequenos (videos.passagens),
+    que pegam o corte entre duas cenas parecidas e a mistura das duas imagens, que nunca pode sobrar na ponta de um pedaço.
+    """
+    juntas = []
+    for inicio, fim in sorted([(t, t) for t in videos.cortes(video)] + videos.passagens(video)):
+        if juntas and inicio - juntas[-1][1] <= videos.TROCA_JUNTA_S:
+            juntas[-1] = (juntas[-1][0], max(fim, juntas[-1][1]))
+        elif BEIRADA < inicio and fim < duracao - BEIRADA:
+            juntas.append((inicio, fim))
+    return juntas
+
+
 def pedacos(video, duracao):
     """
     O vídeo inteiro em pedaços [(início, fim)], na ordem: cada cena dele, a comprida em partes iguais de até PEDACO[1] s e as curtinhas
     seguidas juntas, sem a BEIRADA da troca de cena. No vídeo comprido demais para a IA ver tudo, os pedaços são maiores (MAIS_PEDACOS).
     """
-    trocas = [t for t in videos.cortes(video) if BEIRADA < t < duracao - BEIRADA]
+    trocas = trocas_de_cena(video, duracao)
     cenas = []
-    for inicio, fim in zip([0.0] + trocas, trocas + [duracao]):
+    for inicio, fim in zip([0.0] + [fim for _inicio, fim in trocas], [inicio for inicio, _fim in trocas] + [duracao]):
         if cenas and cenas[-1][1] - cenas[-1][0] < PEDACO[0]:
             cenas[-1] = (cenas[-1][0], fim)
         else:
@@ -157,16 +171,16 @@ def escolher(video, nome, duracao, partes):
 # --- A batida ---
 
 def _da_cena(inicio, fim, trocas, duracao):
-    """(de onde, até onde) o pedaço pode crescer sem mostrar a cena de antes nem a de depois."""
-    return (max([t + BEIRADA for t in trocas if t < inicio + BEIRADA], default=0.0),
-            min([t - BEIRADA for t in trocas if t > fim - BEIRADA], default=duracao - BEIRADA))
+    """(de onde, até onde) o pedaço pode crescer sem mostrar a cena de antes nem a de depois (trocas: as de trocas_de_cena)."""
+    return (max([acaba + BEIRADA for comeca, acaba in trocas if comeca < inicio + BEIRADA], default=0.0),
+            min([comeca - BEIRADA for comeca, acaba in trocas if acaba > fim - BEIRADA], default=duracao - BEIRADA))
 
 
 def no_compasso(escolhidos, compasso, trocas, duracao):
     """
     Os pedaços com a duração mudada um pouquinho para cada corte cair na batida da música, que toca desde o começo do vídeo, sem nunca
-    passar da cena de cada um (trocas: as do vídeo comprido). compasso: (o tempo entre as batidas, a primeira delas), em segundos; sem
-    ele, ou sem uma batida perto, o pedaço fica como veio.
+    passar da cena de cada um (trocas: as do vídeo comprido, trocas_de_cena). compasso: (o tempo entre as batidas, a primeira delas), em
+    segundos; sem ele, ou sem uma batida perto, o pedaço fica como veio.
     """
     if not compasso:
         return list(escolhidos)
@@ -227,7 +241,7 @@ def encurtar(video, nome, destino):
         escolhidos, porque = escolher(video, nome, duracao, pedacos(video, duracao))
     if not porque:
         compasso = videos.compasso(video)
-        escolhidos = no_compasso(escolhidos, compasso, videos.cortes(video), duracao)
+        escolhidos = no_compasso(escolhidos, compasso, trocas_de_cena(video, duracao), duracao)
         porque = cortar(video, escolhidos, destino)
     if porque:
         _registrar(INTEIRO, porque)

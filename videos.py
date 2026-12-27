@@ -1241,6 +1241,69 @@ def _notas_das_trocas(caminho, timeout):
             for t, nota in re.findall(r"pts_time:([\d.]+)[^\n]*\n[^\n]*lavfi\.scene_score=([\d.]+)", saida or "")]
 
 
+# A passagem de uma cena para outra vista em quadros pequenos: o corte seco entre duas cenas parecidas (o mesmo produto, no mesmo
+# lugar, noutra cor), que a nota do ffmpeg deixa passar, e a mistura das duas imagens (o "dissolver" dos editores), que ela nem
+# mede. Na mistura, o quadro do meio é uma média do de antes com o de depois; na câmera que anda, não é.
+QUADROS_DA_PASSAGEM, TELA_DA_PASSAGEM = 15, (36, 64)
+LADO_DA_MISTURA = 5                 # quadros entre o do meio e o de antes, e entre ele e o de depois
+MUDOU_NA_MISTURA = 30               # a diferença média entre o de antes e o de depois (0 a 255)
+MISTURA, MISTURA_CERTA = 0.46, 0.36  # o que sobra fora da média, em parte dessa diferença: a mistura inteira e o meio dela
+CORTE_SECO = (14, 3.2)              # quanto um quadro muda do anterior: a diferença média e quantas vezes a dos vizinhos
+
+
+def passagens(caminho, timeout=120):
+    """
+    [(início, fim)] de cada troca de cena do próprio vídeo, em segundos, na ordem: o corte seco começa e acaba no mesmo instante, e a
+    mistura vai do primeiro ao último quadro com as duas imagens. [] sem nenhuma ou quando ele não abre. O mesmo arquivo é medido uma
+    vez só.
+    """
+    return list(medida_uma_vez("passagens de cena", caminho, lambda: _medir_as_passagens(caminho, timeout)) or ())
+
+
+def _medir_as_passagens(caminho, timeout):
+    import numpy
+    largura, altura = TELA_DA_PASSAGEM
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vf", f"fps={QUADROS_DA_PASSAGEM},scale={largura}:{altura}",
+                                "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    cada = largura * altura * 3
+    total = len(feito.stdout) // cada
+    if feito.returncode != 0 or total <= 2 * LADO_DA_MISTURA:
+        return None if feito.returncode != 0 else []
+    quadros = numpy.frombuffer(feito.stdout[:total * cada], dtype=numpy.uint8).reshape(total, cada).astype(numpy.float32)
+    mudou = numpy.concatenate(([0.0], numpy.abs(numpy.diff(quadros, axis=0)).mean(axis=1)))
+    lado = LADO_DA_MISTURA
+    secos = [i for i in range(1, total)
+             if mudou[i] > CORTE_SECO[0] and mudou[i] > CORTE_SECO[1] * max(float(numpy.median(mudou[max(0, i - lado):i + lado + 1])), 1.0)]
+    misturados = []                 # [quadro, sobra], os seguidos juntos
+    for i in range(lado, total - lado):
+        if any(abs(i - seco) <= lado for seco in secos):
+            continue
+        antes, depois = quadros[i - lado], quadros[i + lado]
+        passo = depois - antes
+        diferenca = float(numpy.abs(passo).mean())
+        if diferenca < MUDOU_NA_MISTURA:
+            continue
+        parte = float((quadros[i] - antes) @ passo) / float(passo @ passo)
+        sobra = float(numpy.abs(quadros[i] - antes - parte * passo).mean()) / diferenca
+        if 0.15 <= parte <= 0.88 and sobra <= MISTURA:
+            if misturados and i - misturados[-1][-1][0] <= 2:
+                misturados[-1].append((i, sobra))
+            else:
+                misturados.append([(i, sobra)])
+    achadas = [(i, i) for i in secos] + [(grupo[0][0], grupo[-1][0]) for grupo in misturados
+                                         if len(grupo) > 1 and min(sobra for _i, sobra in grupo) <= MISTURA_CERTA]
+    juntas = []
+    for inicio, fim in sorted(achadas):
+        if juntas and inicio - juntas[-1][1] <= 2:
+            juntas[-1] = (juntas[-1][0], max(fim, juntas[-1][1]))
+        else:
+            juntas.append((inicio, fim))
+    return [(round(inicio / QUADROS_DA_PASSAGEM, 2), round(fim / QUADROS_DA_PASSAGEM, 2)) for inicio, fim in juntas]
+
+
 # A marca que a ferramenta de IA grava dentro do vídeo que ela faz: a credencial C2PA, com o tipo da origem (Veo, Flow, Gemini,
 # Sora), e o rótulo AIGC das ferramentas da China. Ela não erra, mas some quando o vídeo passa por um editor ou é mandado pelo
 # celular: em 23/12/2026, 4 dos 122 vídeos da fila a tinham, e num deles a IA que olha a imagem disse "filmado, com certeza".

@@ -1146,6 +1146,26 @@ def test_as_nossas_musicas_tem_batida():
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_as_passagens_de_cena_pegam_o_corte_parecido_e_a_mistura_e_nao_a_camera_que_anda(tmp_path):
+    # 27/12/2026: o mesmo chinelo, no mesmo lugar, noutra cor, passava sem a nota do ffmpeg ver o corte, e a mistura de duas cenas também.
+    def cena(cor, produto, segundos, anda=0):
+        return (f"color=c={cor}:s=240x320:r=30:d={segundos},drawbox=x=60:y=80:w=130:h=120:color={produto}:t=fill,"
+                f"drawbox=x=100:y=110:w=40:h=40:color=black:t=fill,crop=180:320:'{anda}*t':0")
+    video = str(tmp_path / "cenas.mp4")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", cena("0xE8E0D8", "0x2040A0", 2, anda=12), "-f", "lavfi", "-i",
+         cena("0xE8E0D8", "0x40A040", 2, anda=12), "-f", "lavfi", "-i", cena("0x503020", "0xF0F0F0", 2), "-filter_complex",
+         "[0][1]concat=n=2:v=1[a];[a]settb=1/30,fps=30[a1];[2]settb=1/30,fps=30[b1];[a1][b1]xfade=transition=fade:duration=0.5:offset=3.5",
+         "-pix_fmt", "yuv420p", video], check=True, capture_output=True)
+    assert not any(1.9 < t < 2.1 for t in videos.cortes(video))
+    corte, mistura = videos.passagens(video)
+    assert abs(corte[0] - 2.0) <= 0.07 and corte[1] - corte[0] <= 0.07
+    assert abs(mistura[0] - 3.55) <= 0.15 and abs(mistura[1] - 3.95) <= 0.15
+    # Quem não abre não tem passagem nenhuma.
+    assert videos.passagens(str(tmp_path / "nada.mp4")) == []
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
 def test_o_compasso_da_musica_diz_onde_cada_batida_cai(tmp_path):
     # O vídeo encurtado (P475 1) corta na batida: num som com uma batida a cada 0,6 s a partir de 0,25 s, a conta tem de achar as duas
     # coisas, e, 20 batidas depois, continuar em cima.

@@ -13,12 +13,14 @@ from conftest import inserir
 SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
 DURACAO = 46.35
 TROCAS = [1.53, 2.57, 3.97, 5.17, 7.83, 11.07, 12.27, 14.83, 17.4, 27.33, 29.17, 38.27]     # as do relógio de 27/12
+INTERVALOS = [(t, t) for t in TROCAS]
 
 
 @pytest.fixture(autouse=True)
 def _o_video(monkeypatch):
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
     monkeypatch.setattr(curto.videos, "cortes", lambda video: list(TROCAS))
+    monkeypatch.setattr(curto.videos, "passagens", lambda video: [])
     monkeypatch.setattr(curto.videos, "duracao", lambda video: DURACAO)
     monkeypatch.setattr(curto.videos, "compasso", lambda video: (0.8572, 0.832))
 
@@ -49,6 +51,23 @@ def test_os_pedacos_seguem_as_cenas_e_cobrem_o_video():
     assert dentro == [1.53, 3.97, 12.27]
     # A cena comprida (de 17,4 a 27,3 s) vira partes iguais.
     assert [round(fim - inicio, 2) for inicio, fim in partes if 17.4 < inicio < 27.3] == [2.42] * 4
+
+
+def test_a_mistura_de_duas_cenas_nunca_sobra_na_ponta_de_um_pedaco(monkeypatch):
+    # Num vídeo de chinelo (27/12/2026), duas cenas no mesmo lugar passavam sem o corte ser visto, e um pedaço acabava com as duas imagens.
+    monkeypatch.setattr(curto.videos, "cortes", lambda video: [2.87, 6.6, 11.4, 19.83])
+    monkeypatch.setattr(curto.videos, "passagens", lambda video: [(0.07, 0.07), (2.87, 2.93), (6.53, 6.73), (16.07, 16.13), (19.87, 19.93),
+                                                                  (22.27, 22.8), (38.8, 38.87)])
+    assert curto.trocas_de_cena("chinelo.mp4", 38.9) == [(2.87, 2.93), (6.53, 6.73), (11.4, 11.4), (16.07, 16.13), (19.83, 19.93),
+                                                         (22.27, 22.8)]
+    partes = curto.pedacos("chinelo.mp4", 38.9)
+    for de, ate in ((16.07, 16.13), (22.27, 22.8)):
+        assert not any(inicio < ate + 0.1 and fim > de - 0.1 for inicio, fim in partes)
+    # Nem quando o pedaço cresce para o corte cair na batida.
+    trocas = curto.trocas_de_cena("chinelo.mp4", 38.9)
+    vizinhos = [parte for parte in partes if 19.9 < parte[0] < 23.5]
+    prontos = curto.no_compasso(vizinhos, (0.61, 0.06), trocas, 38.9)
+    assert len(prontos) == 2 and prontos[0][1] <= 22.15 and prontos[1][0] >= 22.92
 
 
 def test_o_video_sem_troca_de_cena_e_o_muito_comprido(monkeypatch):
@@ -92,7 +111,7 @@ def test_cada_corte_cai_na_batida_sem_mostrar_a_cena_seguinte():
     partes = curto.pedacos("relogio.mp4", DURACAO)
     escolhidos = [partes[n - 1] for n in (7, 3, 5, 6, 8, 11, 13, 15, 16, 18)]
     entre, primeira = 0.8572, 0.832
-    prontos = curto.no_compasso(escolhidos, (entre, primeira), TROCAS, DURACAO)
+    prontos = curto.no_compasso(escolhidos, (entre, primeira), INTERVALOS, DURACAO)
     agora = 0.0
     for inicio, fim in prontos:
         agora += fim - inicio
@@ -103,7 +122,7 @@ def test_cada_corte_cai_na_batida_sem_mostrar_a_cena_seguinte():
     assert all(fim <= troca for (_inicio, fim), troca in zip(prontos, seguinte))
     assert all(fim - inicio >= curto.PEDACO[0] * 0.6 for inicio, fim in prontos)
     # Sem batida, ficam como vieram; na música rápida, uma batida sim e outra não.
-    assert curto.no_compasso(escolhidos, None, TROCAS, DURACAO) == escolhidos
+    assert curto.no_compasso(escolhidos, None, INTERVALOS, DURACAO) == escolhidos
     rapida = curto.no_compasso([(0.0, 2.3)], (0.35, 0.1), [], 20.0)
     assert rapida == [(0.0, 2.2)]
 
