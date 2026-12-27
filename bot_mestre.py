@@ -2994,7 +2994,7 @@ async def _disparar_mensagem(tipo, forcar=False):
                   "cada um com o link do produto. Fale como quem indica, sem elogio vazio. Máximo 150 caracteres. Sem links.")
     
     elif tipo in ["promo_achadinhos", "promo_achadinhos_viral"]:
-        prompt = "Recomende nosso canal Central de Achadinhos VIP. Diga que lá saem ofertas e promoções de produtos garimpados todos os dias, com o link pronto para comprar. Fale como quem indica um achado, não como anúncio. Máximo 200 caracteres, use emojis, sem links."
+        prompt = "Recomende nosso canal Central de Achadinhos VIP. Diga que lá saem ofertas e promoções de produtos garimpados todos os dias, com o link pronto para comprar. Quem fala é o nosso canal: conte o que a pessoa acha lá, sem elogio vazio e sem cara de anúncio. Máximo 200 caracteres, use emojis, sem links."
 
     elif tipo in ["promo_publico", "promo_publico_viral"]:
         prompt = "Recomende nosso Grupo Público. Explique que é um espaço aberto onde todos os afiliados podem postar seus vídeos com links para divulgação. Destaque que é uma comunidade de ajuda mútua, garantindo que sempre tenham vídeos disponíveis para todos usarem. Seja empolgante, máximo 200 caracteres, use emojis, sem links."
@@ -3009,7 +3009,7 @@ async def _disparar_mensagem(tipo, forcar=False):
                   "todo dia saem nele vídeos de produtos da Shopee, cada um com o link do produto. Máximo 150 caracteres, use emojis, "
                   "sem links.")
     elif tipo == "promo_achadinhos_publico":
-        prompt = "Atue como moderador do grupo público. Recomende nossa Central de Achadinhos VIP, onde saem ofertas garimpadas todos os dias com o link pronto para comprar. Fale como quem indica um achado, não como anúncio. Máximo 200 caracteres, use emojis, sem links."
+        prompt = "Atue como moderador do grupo público. Recomende nossa Central de Achadinhos VIP, onde saem ofertas garimpadas todos os dias com o link pronto para comprar. Quem fala é o nosso canal: conte o que a pessoa acha lá, sem elogio vazio e sem cara de anúncio. Máximo 200 caracteres, use emojis, sem links."
     elif tipo in ["isca_cupons", "isca_cupons_viral", "isca_cupons_publico"]:
         prompt = ""  # o texto fixo da isca (texto_da_isca), sem a IA
 

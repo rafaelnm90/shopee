@@ -1,7 +1,7 @@
 """
 O que nenhum texto dos canais do Rafael diz: promessa de venda, de ganho ou de prazo, engajamento que ninguém mediu, elogio
-que não é verdade ("conteúdo premium", "editado a dedo", "parceiro VIP") e "pede o link nos comentários", quando o link vai
-junto ou na mensagem de baixo.
+que não é verdade ("conteúdo premium", "editado a dedo", "parceiro VIP"), alguém de fora que não existe ("Gente, descobri o
+canal...") e "pede o link nos comentários", quando o link vai junto ou na mensagem de baixo.
 
 Em 22/12/2026, a IA das rotinas escrevia "o engajamento está absurdo" (com umas 12 visualizações por post), "vai gerar
 vendas automáticas todos os dias" e "economizei demais". Usado pelas rotinas e pelos convites do bot_mestre e pelos
@@ -14,11 +14,15 @@ REGRA_SEM_PROMESSA = (
     " Não prometa vendas, ganhos nem prazo, e não fale de engajamento, visualizações ou crescimento que este pedido não diz.")
 REGRA_DO_CONVITE = (
     " O link vai numa mensagem logo abaixo desta: nunca diga para pedir o link, comentar, chamar no privado ou olhar a bio "
-    "ou a descrição. Não invente experiência sua (que você comprou, economizou ou acabou de achar o canal)."
+    "ou a descrição. Quem fala é o próprio canal: nunca escreva como uma pessoa que achou, descobriu, comprou ou economizou."
     + REGRA_SEM_PROMESSA)
 LINK_NOUTRO_LUGAR = re.compile(
     r"\bpe[çcd]\w*\s+(?:o|seu|teu|esse)\s+link|coment[aáe]\w*|\b(?:n[oa]|meu|teu|seu)\s+(?:privado|pv)\b|\bdirect\b|\bdm\b|\binbox\b|\bbio\b|"
-    r"descri[çc][ãa]o|economizei|comprei", re.IGNORECASE)
+    r"descri[çc][ãa]o", re.IGNORECASE)
+# O elogio de quem não existe: o canal do Rafael falando dele mesmo como se fosse alguém de fora ("Gente, descobri o canal...").
+EXPERIENCIA_INVENTADA = re.compile(
+    r"\b(?:descobri|achei|encontrei|conheci|viciei|t[ôo] viciad[oa]|estou viciad[oa]|amei|adorei|testei|comprei|economizei|garanti)\b|"
+    r"\bacabei de (?:achar|descobrir|encontrar|conhecer|entrar|comprar)\b", re.IGNORECASE)
 PROMESSA = re.compile(
     r"engajament|visualiza[çc]|para de crescer|vend\w* (?:muito )?(?:autom[áa]tic|garantid|cert)|vendas? todos os dias|"
     r"renda extra|dinheiro f[áa]cil|ganh\w+ dinheiro|fi[cq]\w+ ric|\blucr|\bfatur", re.IGNORECASE)
@@ -36,8 +40,9 @@ def sem_marcacao(texto):
 
 
 def erra(texto):
-    """O texto de um convite promete o que não é garantido, elogia o que não é ou manda procurar o link noutro lugar?"""
-    return LINK_NOUTRO_LUGAR.search(texto) or PROMESSA.search(texto) or ELOGIO_FALSO.search(texto)
+    """O texto de um convite promete o que não é garantido, elogia o que não é, inventa quem elogie ou manda procurar o link noutro lugar?"""
+    return next((achado for regra in (LINK_NOUTRO_LUGAR, PROMESSA, ELOGIO_FALSO, EXPERIENCIA_INVENTADA)
+                 if (achado := regra.search(texto))), None)
 
 
 async def conferido(gerar, prompt, errado, reserva):
