@@ -3,7 +3,7 @@
  * por quê, o que falta para a TV e o botão que começa.
  */
 
-import { abreNaTv, abrirAjudante, ajudantes } from "./ajudante.js";
+import { abreNaTv, abrirAjudante, ajudantes, temAjudante } from "./ajudante.js";
 import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
 import { sigla } from "./episodios.js";
 import { ordenar, parteDaLista } from "./filtros.js";
@@ -60,6 +60,8 @@ export function abrirMistura({ topico = "", titulos, aleatorio = false, primeiro
   const comoFica = (t) => nestaMistura(t, { resposta: respostas.get(t.id), aoAcaso: aleatorio, primeiro: t.id === primeira?.id && primeiro.episodio });
   const acesas = () => series.map(comoFica).filter((serie) => serie?.episodios && !apagadas.has(serie.t.id));
 
+  /** A que a pessoa sorteou não pode passar: isso vem no alto, para ela não ver a TV começar por outra sem saber o porquê. */
+  const semEla = h("p", { class: "sem-ela", role: "status", hidden: true });
   const oQueFaz = h("p");
   const falta = recadoDoQueFalta();
   const linhas = new Map(series.map((t) => [t.id, h("li")]));
@@ -95,7 +97,10 @@ export function abrirMistura({ topico = "", titulos, aleatorio = false, primeiro
   function atualizar() {
     falta.mostrar(oQueFalta());
     comecar.disabled = Boolean(oQueFalta()) || !series.every(comoFica) || !acesas().length;
-    const comecaPorEla = primeira && !apagadas.has(primeira.id) && !comoFica(primeira)?.porque;
+    const porque = primeira && comoFica(primeira)?.porque;
+    semEla.hidden = !porque;
+    semEla.textContent = porque ? `${primeira.titulo} fica de fora: ${porque[0].toLowerCase()}${porque.slice(1)}${temAjudante() ? " Para ver só este, volte e toque em Vamos assistir." : ""}` : "";
+    const comecaPorEla = primeira && !apagadas.has(primeira.id) && !porque;
     oQueFaz.textContent = `${comecaPorEla ? `Começo por ${primeira.titulo}. Quando o episódio acaba,` : "Quando um episódio acaba na TV,"} sorteio outra série ${topico ? `de ${topico}` : "da sua lista"
     } e abro o dela sozinho, no streaming em que ela estiver.${aleatorio ? "" : " Cada uma continua de onde você parou."}`;
   }
@@ -129,7 +134,7 @@ export function abrirMistura({ topico = "", titulos, aleatorio = false, primeiro
 
   const parar = ouvir(atualizar);
   const el = abrirPorCima({ classe: "dos-titulos", titulo: NOME, aoFechar: parar },
-    oQueFaz,
+    semEla, oQueFaz,
     h("div", { class: "rolo" }, falta.el, chave.el,
       de > 0 && h("p", { class: "apoio" }, `Você tem ${de} séries que podem passar. Para agora, tirei ${MAIS_SERIES} delas ao acaso.`),
       entram, nenhuma, fora,

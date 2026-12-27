@@ -1,6 +1,6 @@
 /**
  * O ajudante, por este lado: o aplicativo pequeno (ajudante/) que olha a TV pela rede de casa e, com o servidor
- * (servidor/ajudante.js), marca sozinho o que a pessoa viu. Daqui o app o liga, o chama no Vou ver na TV e na mistura, pergunta
+ * (servidor/ajudante.js), marca sozinho o que a pessoa viu. Daqui o app o liga, o chama no Vamos assistir e na mistura, pergunta
  * ao servidor como vai e leva a ele as respostas dela: se era ela que estava vendo o que passou sem ninguém avisar.
  */
 
@@ -12,8 +12,14 @@ import { dadosDoServico, quemAbre, semRepetir } from "./servicos.js";
 import { pedirAoServidor } from "./servidor.js";
 
 const NO_CELULAR = "quero-ver:ajudante";
-/** De quanto em quanto tempo o app pergunta como vai a TV, enquanto está à vista. */
+/** De quanto em quanto tempo o app pergunta como vai a TV, enquanto está à vista: logo depois do toque, até ela começar, e no resto. */
+const LOGO = { por: 45_000, cada: 2_500 };
+const ATE_COMECAR = 10_000;
 const DE_NOVO = 30_000;
+/** Quanto o ajudante deste celular leva para responder ao chamado. Calado por mais que isso, só abrindo-o. */
+const RESPONDE = 25_000;
+/** O que se soube da TV há mais tempo que isto pode não ser mais verdade: ninguém o diz como se fosse de agora. */
+const JA_MUDOU = 60_000;
 
 /**
  * O que se sabe dos ajudantes, também sem internet: os `ligados` ({nome, tv, tipo, versao, desde, noticia}), a `versao` que há para
@@ -22,14 +28,18 @@ const DE_NOVO = 30_000;
  */
 let sei = { ligados: [], versao: null, daqui: 0, convite: 0, parou: {}, ...lerDoCelular() };
 /**
- * O que está na TV agora, ou o ajudante espera que esteja, {id, titulo, episodio, onde, nela, texto, daVez, duvida, aberto, mistura}: o
- * `nela` diz que ele já está nela, com ela ligada; o `daVez`, {temporada, episodio, solto, visto}, é o episódio que se conta e quanto já
- * passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta de se é a pessoa que está vendo, com o `onde`, "A TV
- * está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só disse o streaming e o título é um palpite; e a `mistura`,
- * {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular ou Continuar, que não vale enquanto se
- * espera a resposta ao último toque.
+ * O que está na TV agora, ou o ajudante espera que esteja, {id, titulo, episodio, onde, nela, comecou, chamando, calado, texto, daVez,
+ * duvida, aberto, mistura}: o `nela` diz que ele já está nela, com ela ligada; o `comecou`, que já esteve, desde o toque; o `chamando`,
+ * que o ajudante ainda não respondeu, e o `calado`, que ele, neste celular, já devia ter respondido; o `daVez`, {temporada, episodio,
+ * solto, visto}, é o episódio que se conta e quanto já passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta
+ * de se é a pessoa que está vendo, com o `onde`, "A TV está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só disse o
+ * streaming e o título é um palpite; e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe
+ * nela, Pular ou Continuar, que não vale enquanto se espera a resposta ao último toque.
  */
 let agora = null;
+/** A hora do último toque dela que chamou o ajudante, e a da última resposta do servidor. */
+let tocou = 0;
+let soube = 0;
 /** O que ela ainda pode responder: o que passou na TV sem ninguém dizer que era ela, e o streaming que ficou aberto sem se saber no quê (servidor/perguntas.js e quem_via.js). */
 let passou = [];
 let ficou = [];
@@ -100,6 +110,12 @@ export const conferirAjudante = (em) => (conferindo = conferir(em));
 async function conferir(em) {
   clearTimeout(relogio);
   const minha = ++vez;
+  const deAntes = agora;
+  // Quem volta ao app depois de um tempo acha o título, mas não o que a TV fazia quando ela saiu.
+  if (agora && Date.now() - Math.max(soube, tocou) > JA_MUDOU) {
+    agora = { ...agora, onde: null, nela: false, duvida: null, texto: "Vendo como está a TV…" };
+    mudou();
+  }
   try {
     await indo;
     const { ligados, versao, situacao, naTv, parou = {}, ...semResposta } = await pedirAoServidor("GET", "ajudante", { params: { em } });
@@ -107,14 +123,17 @@ async function conferir(em) {
     const novo = sei.convite && ligados.find((a) => a.desde >= sei.convite);
     guardar({ ligados, versao, parou, daqui: novo ? novo.desde : sei.daqui, convite: novo ? 0 : sei.convite });
     if (em) situacoes.set(em, situacao);
-    agora = naTv;
+    soube = Date.now();
+    agora = naTv && { ...naTv, calado: naTv.chamando && Boolean(sei.daqui) && soube - tocou > RESPONDE };
     ({ passou = [], ficou = [], aberto = null } = semResposta);
     if (temAjudante()) estado.guarda.sincronizar();
   } catch {
     // Sem internet, vale o que já se sabia.
     if (minha !== vez) return conferindo;
+    agora = deAntes;
   }
-  if (temAjudante()) relogio = setTimeout(() => document.hidden || conferirAjudante(em), DE_NOVO);
+  const deNovo = Date.now() - tocou < LOGO.por ? LOGO.cada : agora && !agora.comecou ? ATE_COMECAR : DE_NOVO;
+  if (temAjudante()) relogio = setTimeout(() => document.hidden || conferirAjudante(em), deNovo);
   mudou();
 }
 
@@ -163,15 +182,24 @@ export const passaNo = (t, s) => nosAplicativos([ondeVer(t), ondeAlugar(t)].find
 /** O título e o tempo de cada parte, como o servidor os recebe. As `partes` são as do vendo.js. */
 const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, solto, de, ate }) => ({ temporada, episodio, solto, ms: ate - de })) });
 
+/** O toque dela: o ajudante deste celular olha a TV na hora. O de outro fica sabendo na próxima olhada dele. */
+function chamarOAjudante(em) {
+  tocou = Date.now();
+  if (sei.daqui) chamar("acompanhar", { em });
+}
+
 /**
- * A pessoa foi ver na TV o título `t`, ou já o está vendo há `ja` ms, no streaming aberto de número `n`. O ajudante de outro celular
- * fica sabendo na próxima olhada dele.
+ * A pessoa vai ver na TV o título `t`, ou já o está vendo há `ja` ms, no streaming aberto de número `n`. O `abrir` é o que uma TV deve
+ * abrir, {s, endereco} (abrir_na_tv.js): o endereço vai ao servidor quando chega, e a TV é achada enquanto isso.
  */
-export async function acompanharNaTv({ t, em, partes, n, ja }) {
+export async function acompanharNaTv({ t, em, partes, n, ja, abrir }) {
   agora = { id: t.id, titulo: t.titulo, episodio: "", texto: "Chamando o ajudante…" };
   aberto = null;
-  contar("PUT", "vendo", { em, n, ja, ...oQueVai(t, partes) });
-  if (sei.daqui) chamar("acompanhar", { em });
+  contar("PUT", "vendo", { em, n, ja, abrir: abrir ? { s: abrir.s } : undefined, ...oQueVai(t, partes) });
+  chamarOAjudante(em);
+  abrir?.endereco.then((achado) => {
+    contar("PUT", "vendo/endereco", { em, abrir: achado });
+  });
   await conferirAjudante(em);
 }
 
@@ -189,7 +217,7 @@ export function misturarNaTv({ em, topico, fila }) {
   const [{ id, nome }] = fila;
   agora = { id, titulo: nome, episodio: "", texto: "Chamando o ajudante…", mistura: { topico, vez: 1, total: fila.length, seguir: "Pular", esperando: true } };
   const foi = contar("PUT", "mistura", { em, topico, fila });
-  if (sei.daqui) chamar("acompanhar", { em });
+  chamarOAjudante(em);
   mudou();
   return foi.catch((erro) => {
     agora = null;
@@ -201,7 +229,7 @@ export function misturarNaTv({ em, topico, fila }) {
 export function seguirNaTv(em = Date.now()) {
   agora = { ...agora, texto: "Avisando o ajudante…", mistura: { ...agora.mistura, esperando: true } };
   contar("PUT", "mistura", { em });
-  if (sei.daqui) chamar("acompanhar", { em });
+  chamarOAjudante(em);
   mudou();
   conferirAjudante();
 }

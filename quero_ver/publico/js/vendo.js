@@ -76,6 +76,8 @@ export const temOQueVer = (t) => (t.tipo === "serie" ? Boolean(andamento(t).prox
 export function foiVer(titulo, { episodio, deGraca = false, agora = Date.now() } = {}) {
   const t = naLista(titulo) || titulo;
   if (!temOQueVer(t)) return;
+  // Ela desistiu da TV e abriu aqui: nenhuma TV toma para si, depois, o que já está sendo visto no celular.
+  if (vendo?.comAjudante && !naTvAgora()?.comecou) esquecer();
   const este = episodio || andamento(t).proximo;
   const daVez = vendo?.partes[vendo.feitas];
   // Quem parou no meio e abriu o mesmo de novo segue contando do primeiro toque.
@@ -85,10 +87,11 @@ export function foiVer(titulo, { episodio, deGraca = false, agora = Date.now() }
 }
 
 /**
- * Ela disse que vai ver na TV. O ajudante, se houver, conta o tempo de verdade, e cada toque começa de novo. Quem já estava vendo
- * diz o `episodio`, quanto já viu dele, `ja`, em ms, e em que streaming aberto, o `n` do abertoNaTv.
+ * Ela disse que vai ver na TV. O ajudante, se houver, conta o tempo de verdade, e cada toque começa de novo; com o `abrir`
+ * (abrir_na_tv.js), uma TV também o abre. Quem já estava vendo diz o `episodio`, quanto já viu dele, `ja`, em ms, e em que streaming
+ * aberto, o `n` do abertoNaTv.
  */
-export function foiVerNaTv(titulo, { episodio, ja = 0, n, agora = Date.now() } = {}) {
+export function foiVerNaTv(titulo, { episodio, ja = 0, n, abrir, agora = Date.now() } = {}) {
   if (!temAjudante()) return foiVer(titulo, { episodio, agora });
   const t = naLista(titulo) || titulo;
   const osDeGraca = ondeDeGraca(t).map((s) => s.s);
@@ -96,7 +99,7 @@ export function foiVerNaTv(titulo, { episodio, ja = 0, n, agora = Date.now() } =
   const deGraca = lugares.length > 0 && lugares.every(({ s }) => osDeGraca.includes(s));
   guardar({ t, em: agora, partes: partesDe(t, episodio || andamento(t).proximo, agora - ja, deGraca), deGraca, feitas: 0, comAjudante: true });
   avisarNoFim(vendo);
-  acompanharNaTv({ ...vendo, n, ja });
+  acompanharNaTv({ ...vendo, n, ja, abrir });
 }
 
 /** Ela pediu uma mistura na TV, {topico, fila} (mistura.js), no lugar do que estivesse vendo nela: o de antes, o servidor encerra. */

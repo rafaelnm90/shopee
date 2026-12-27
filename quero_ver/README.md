@@ -59,6 +59,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   ver e pergunta nessa hora, mesmo com o app fechado. O Vi marca na abertura seguinte do app; na série, quem responde Vi é
   perguntado de novo no fim do episódio seguinte. Só o primeiro aviso toca, e nenhum toca até as 7 da manhã. O Ainda não de
   antes do fim, na pergunta do app, deixa o aviso para o fim; responder no app, marcar à mão ou cancelar na ficha o desfaz.
+  Com o ajudante, o botão é outro, o Vamos assistir (27/12).
 - 25/12/2026, num vídeo da tela dos streamings: "quando clico em outro stream, ele sai, tá vendo? Não gostaria que ele
   saísse", e devia ter "um botão pra sair". Por isso os streamings ficam numa lista só, com todos e com busca pelo nome, que
   continua aberta enquanto ele acende quantos quiser e só sai pelo Fechar a lista, pela seta ou pelo voltar do celular.
@@ -75,7 +76,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   episódios de séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande
   maioria pela tv e não celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a
   dele. Por isso o ajudante, um aplicativo pequeno de Android que vê pela rede de casa o que a TV mostra: ele conta ao servidor,
-  que marca sozinho e deixa o Desfazer no aviso. O toque no Vou ver na TV diz o que é; sem ele, o que passa espera a pessoa
+  que marca sozinho e deixa o Desfazer no aviso. O toque no Vamos assistir diz o que é; sem ele, o que passa espera a pessoa
   dizer que era ela (26/12). A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
   antes. O que passa no próprio celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca
   nos outros.
@@ -106,7 +107,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   toque abre a ficha, onde está o É outro episódio.
 - 26/12/2026: "Se eu não estiver assistindo TV, mas uma outra pessoa aqui em casa estiver assistindo e o meu celular estiver logado
   na mesma rede do Wi-Fi, ele vai falar que eu assisti?" e "guardasse a informação do que foi assistido, porque pode ser que no
-  final de eu assistir tudo eu marque, depois de acabar de ver todos os episódios, que era eu". Por isso, sem o Vou ver na TV, nada
+  final de eu assistir tudo eu marque, depois de acabar de ver todos os episódios, que era eu". Por isso, sem o Vamos assistir, nada
   vai para a lista sem ele dizer que era ele. O que passa fica guardado por 14 dias, com a pergunta no aviso do celular e no app:
   Sou eu, enquanto está passando, ou Era eu, no fim, que marca tudo de uma vez. O Não sou eu cala a pergunta enquanto a TV continuar
   naquilo. De madrugada, até as 8h, o celular não toca para perguntar: pode ser outra pessoa vendo, e ele, dormindo.
@@ -260,6 +261,18 @@ O mesmo código (`publico/`) abre de dois jeitos:
   não apareceu lá. Por que não?". A conta dos animes só aceita quem começa pelo nome original da primeira série, e lá muitos não começam.
   A franquia está inteira na tabela, com as minisséries, os especiais e os curtas, e o anime novo de uma saga da tabela segue a linha
   dela. Fica de fora o que não conta uma história: competição, programa de brindes, documentário e disco de episódios.
+- 27/12/2026, num vídeo do Sortear com a TV ligada: "eu tenho que ficar clicando [...]. Eu quero fazer assim: ah, sorteei um negócio [...]
+  se eu quiser assistir, eu clicar: vamos assistir então. Senão, eu clico para sortear o outro [...]. Aí já passa para a TV e já coloca lá,
+  já identifica que eu estou vendo, conta o tempo". Por isso, com o ajudante, o que saiu tem dois botões grandes, lado a lado, Vamos
+  assistir e Sortear outro, e o resto vem menor, embaixo. O Vamos assistir, que fica também na ficha, abre o episódio ou o filme na TV,
+  no endereço que já começa a tocar ou, quando não há um, na página do título, e aí diz que falta o play. A TV que não deixa o celular
+  abrir nada espera o controle. Dali em diante, ele conta e marca sozinho. O Sortear outro e o Abrir no celular desistem da TV, se ela
+  ainda não começou, e a que já está num streaming minutos depois do toque não é tomada de quem a pôs ali.
+- 27/12/2026, com um recado sobre uma TV que estava longe dali e outro que dizia "Na TV" sem nada passando: "todas as TVs [...] nem sempre
+  vão [ser] da mesma casa. [...] você não tem que falar sobre as que não achou, você tem que falar sobre as que achou e avisar quando não
+  achar nenhuma". Por isso cada recado usa o nome da TV que respondeu, e a falta de todas é dita uma vez só, com o que fazer. Até começar,
+  ninguém diz que um episódio está na TV, e quem volta ao app não lê o que ela fazia antes: espera a resposta. Quando a série que saiu não
+  pode passar no Sorteio automático, ele diz isso no alto, antes de a TV começar por outra.
 
 ## Onde fica cada coisa
 
@@ -273,6 +286,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
 - `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: o que a pessoa foi ver, o que responder
   a cada olhada e os avisos que ele mostra.
+- `servidor/entrega.js`: pôr na TV o que ela mandou abrir, no Vamos assistir e na mistura: o endereço que espera uma TV, quando ele vai a
+  ela e como se sabe que ela já chegou a ele.
 - `servidor/mistura.js`: o Sorteio automático na TV, que no código é a mistura: a fila que o app sorteou, a hora de abrir o seguinte e o
   que fazer quando a pessoa sai no meio. O `vendo.js`, que ela e o ajudante dividem, guarda e encerra o que está sendo visto.
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
@@ -325,13 +340,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
   - `vendo.js`, `pergunta.js` e `o_que_viu.js`: o que a pessoa foi ver e a que horas acaba; a pergunta de quando ela volta, e a do
     que passou na TV; e as telas onde ela conta o que viu num streaming que ficou aberto, o que está vendo nele e em que ponto está.
-  - `na_tv.js`: o que está na TV, nas telas do app: como vai a conta, a pergunta de se é ela, com o que cada resposta faz, e o Vou ver
-    na TV.
+  - `na_tv.js` e `abrir_na_tv.js`: o que está na TV, nas telas do app: como vai a conta, a pergunta de se é ela, com o que cada resposta
+    faz, e o botão de quem vai ver nela, que com o ajudante é o Vamos assistir. O segundo acha o que ela abre: o streaming e o endereço.
   - `mistura.js` e `mistura_na_tela.js`: o Sorteio automático na TV, que no código é a mistura: que séries a TV pode passar uma atrás da
     outra, por que as outras ficam de fora, e o sorteio da fila, com o endereço de cada episódio.
   - `episodio_aleatorio.js`: o episódio que sai no sorteio com a chave ligada, e onde ele abre.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
-  - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV, mostrar como vai e levar as respostas dela.
+  - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vamos assistir, mostrar como vai e levar as respostas dela.
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.
   - `originais.js`: as capas originais da versão do Claude, e o nome do Brasil para a obra que veio com o de Portugal.
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.

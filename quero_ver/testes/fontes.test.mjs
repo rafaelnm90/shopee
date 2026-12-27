@@ -828,6 +828,21 @@ test("de que filme cada um é continuação, pelo Claude: num pedido só e sem p
   assert.equal(tituloDoClaude({ titulo: "Rio 2", tipo: "filme" }).sequencia, null, "sem o campo, ainda não se sabe");
 });
 
+test("o endereço que já abre o filme tocando vem dos links, só onde não se paga à parte", async () => {
+  const pedidos = [];
+  const { fonte } = doTmdb({ porLinks: async (...pedido) => (pedidos.push(pedido), { ate: 99, opcoes: [
+    { servico: "hbo", tipo: "subscription", link: "https://play.hbomax.com/movie/x", video: "https://play.hbomax.com/video/watch/x" },
+    { servico: "prime", tipo: "rent", link: "https://www.primevideo.com/detail/x", video: "https://www.primevideo.com/watch/x" },
+    { servico: "plutotv", tipo: "free", link: "https://pluto.tv/br/movies/x" },
+    { servico: "outro", tipo: "subscription", link: "https://outro.exemplo/x" },
+  ] }) });
+  assert.deepEqual(await fonte.enderecosDoFilme({ tmdb: 438631 }), [
+    { s: "hbomax", link: "https://play.hbomax.com/movie/x", video: "https://play.hbomax.com/video/watch/x", deGraca: false },
+    { s: "pluto", link: "https://pluto.tv/br/movies/x", video: null, deGraca: true },
+  ]);
+  assert.deepEqual(pedidos, [["movie/438631", [], undefined, { video: true }]]);
+});
+
 test("o endereço de cada episódio sai do lugar dele na temporada, e só dos streamings em que não se paga à parte", async () => {
   const lugar = (id, type, link, videoLink) => ({ service: { id }, type, link, ...(videoLink && { videoLink }) });
   const temporada = (title, quantos, lugares) => ({ title, episodes: Array.from({ length: quantos }, (_, i) => ({ title: "Outro nome", streamingOptions: { br: lugares(i + 1) } })) });

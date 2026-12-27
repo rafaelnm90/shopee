@@ -198,7 +198,7 @@ export function dizerOEpisodio(t) {
 
 /**
  * Pergunta o que ela está vendo no streaming `s`, em que a TV entrou na hora `de`: o título e, depois, em que ponto dele. Dali em
- * diante o ajudante conta e marca sozinho, como no Vou ver na TV.
+ * diante o ajudante conta e marca sozinho, como no Vamos assistir.
  */
 function perguntarOQueVe({ n, s, nome, de, texto }) {
   const aoEscolher = (t) => () => {
@@ -213,7 +213,7 @@ function perguntarOQueVe({ n, s, nome, de, texto }) {
     } });
   };
   const el = abrirLista({
-    titulo: "O que você está vendo?", texto, s, nome, foraDaLista: "O que não está, procure pela lupa e toque em Vou ver na TV.",
+    titulo: "O que você está vendo?", texto, s, nome, foraDaLista: "O que não está, procure pela lupa e toque em Vamos assistir.",
     naLinha: (t, apoio) => botaoParaOTitulo(t, { apoio, aoTocar: aoEscolher(t) }),
     botoes: h("button", { type: "button", class: "botao largo", onclick: () => el.close() }, "Agora não"),
   });
@@ -226,5 +226,5 @@ export function dizerOQueVe() {
   // O que ele já acompanha está no alto da lista.
   if (naTvAgora()) return;
   const aberto = abertoNaTv();
-  avisar(aberto ? `Nada da sua lista está ${noServico(aberto.s, aberto.nome)}. Procure o título pela lupa e toque em Vou ver na TV.` : "Não vi nenhum streaming aberto na TV agora.");
+  avisar(aberto ? `Nada da sua lista está ${noServico(aberto.s, aberto.nome)}. Procure o título pela lupa e toque em Vamos assistir.` : "Não vi nenhum streaming aberto na TV agora.");
 }

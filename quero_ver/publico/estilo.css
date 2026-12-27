@@ -425,7 +425,12 @@ option { background: var(--mesa); color: var(--texto); }
 .fita-item { display: block; width: var(--caixa); flex: none; transition: opacity .35s, transform .35s; }
 .fita.parada .fita-item { opacity: .25; transform: scale(.94); }
 .fita.parada .escolhido { opacity: 1; transform: none; pointer-events: auto; }
-.comando { max-width: 480px; margin: 12px auto 10px; }
+.comando { display: flex; flex-wrap: wrap; gap: 10px; max-width: 480px; margin: 12px auto 10px; }
+.comando > * { flex: 1 1 calc(50% - 5px); }
+/* A escolha do que saiu: o Vamos assistir e o Sortear outro, um do lado do outro. Depois do toque, como a TV vai fica na linha inteira. */
+.vamos:has(> .contando) { flex-basis: 100%; }
+.vamos:not([hidden]):has(> .botao) > .botao, .vamos:not([hidden]):has(> .botao) + .botao { gap: 7px; padding: 6px; font-size: 18px; font-stretch: 84%; }
+.vamos:not([hidden]):has(> .botao) .icone, .vamos:not([hidden]):has(> .botao) + .botao .icone { width: 26px; height: 26px; }
 .comando ~ .segmentos { max-width: 480px; margin-inline: auto; }
 .do-sorteio { display: grid; gap: 8px; max-width: 480px; margin: 8px auto 14px; }
 /* Dois por linha, para todos ficarem à vista de uma vez; o que sobra enche a linha dele. */
@@ -434,6 +439,9 @@ option { background: var(--mesa); color: var(--texto); }
 .filtros-do-sorteio select { width: 100%; max-width: none; padding: 0 28px 0 12px; font-stretch: 78%; font-size: 17px; }
 .acoes-do-sorteio { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 14px; }
 .acoes-do-sorteio:empty { display: none; }
+/* Com o Vamos assistir e o Sortear outro no alto, os outros são menores: a escolha é só entre aqueles dois. */
+.comando:has(.vamos:not([hidden])) ~ .acoes-do-sorteio { gap: 8px; }
+.comando:has(.vamos:not([hidden])) ~ .acoes-do-sorteio > .botao:not(.largo) { min-height: 44px; padding: 4px 14px; font-size: 15px; font-weight: 600; }
 /* Por que o sorteio indica o filme de antes, e não o que saiu. */
 .na-ordem { margin-bottom: 10px; text-align: center; text-wrap: balance; }
 .acoes-do-sorteio .largo { max-width: 480px; }
@@ -481,7 +489,7 @@ option { background: var(--mesa); color: var(--texto); }
 .sinopse { font-size: 17px; line-height: 1.5; }
 /* O tempo contando do que a pessoa foi ver, no lugar do Vou ver na TV. */
 .contando { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
-.contando p { flex: 1; }
+.contando p { flex: 1 1 100%; }
 .contando .botao { flex: none; }
 .contando .botoes { width: 100%; }
 .onde { display: grid; gap: 4px; }
@@ -558,6 +566,7 @@ option { background: var(--mesa); color: var(--texto); }
 .streaming strong { flex: 1; min-width: 0; font-size: 17px; font-weight: 620; line-height: 1.25; }
 /* Os títulos da pessoa numa lista dessas: a linha acende no toque e, na série que ela viu, embaixo dela, até qual episódio. */
 .dos-titulos > p { padding-bottom: 12px; }
+.dos-titulos > .sem-ela { margin-bottom: 12px; padding: 10px 14px; border-left: 4px solid var(--amarelo); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); }
 .dos-titulos .rolo { display: grid; align-content: start; gap: 14px; padding-top: 14px; border-top: 1px solid var(--risca); }
 .dos-titulos .quadro { width: 48px; flex: none; border-radius: 4px; }
 .dos-titulos .linha-texto { flex: 1; }

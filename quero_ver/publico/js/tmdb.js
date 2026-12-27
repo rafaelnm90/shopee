@@ -209,7 +209,8 @@ const ORDENS = {
 };
 
 const perguntarAoServidor = (caminho, params, sinal) => pedirAoServidor("GET", `tmdb/${caminho}`, { params, sinal });
-const pedirLinks = (titulo, falta, sinal) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(",") }, sinal });
+/** O `video` é para vir também o endereço que já abre tocando, que nem toda resposta guardada tem. */
+const pedirLinks = (titulo, falta, sinal, { video } = {}) => pedirAoServidor("GET", `links/${titulo}`, { params: { falta: falta.join(","), video: video && 1 }, sinal });
 /** O que a API dos links sabe de cada episódio da série de número `n`: {seasons: [{title, episodes: [{streamingOptions}]}]}. O navegador guarda a resposta por uns dias. */
 const pedirEpisodios = (n, sinal) => pedirAoServidor("GET", `links/tv/${n}/episodios`, { sinal });
 /** A sinopse em português que o servidor já tem ou, com os `artigos`, a que ele escreve. */
@@ -584,6 +585,13 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       return ({ temporada, episodio }) => (temporadas.get(temporada)?.[episodio - 1]?.streamingOptions?.br || [])
         .filter(({ service, type, link }) => NOS_LINKS[service?.id] && ["subscription", "free"].includes(type) && /^https:/.test(link))
         .map(({ service, type, link, videoLink }) => ({ s: NOS_LINKS[service.id], link, video: videoLink || null, deGraca: type === "free" }));
+    },
+
+    /** Onde um filme passa por assinatura ou de graça, cada lugar como os do episódio. */
+    async enderecosDoFilme(t, { sinal } = {}) {
+      const { opcoes } = await porLinks(`movie/${t.tmdb}`, [], sinal, { video: true });
+      return opcoes.filter(({ servico, tipo }) => NOS_LINKS[servico] && ["subscription", "free"].includes(tipo))
+        .map(({ servico, link, video, tipo }) => ({ s: NOS_LINKS[servico], link, video: video || null, deGraca: tipo === "free" }));
     },
 
     /** O catálogo de um ou mais serviços. `tipo`: "tudo", "filme" ou "serie"; `ordem`: "alta", "nota" ou "novos". */

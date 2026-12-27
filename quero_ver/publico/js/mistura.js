@@ -23,7 +23,7 @@ const ESPERA_DOS_ENDERECOS = 25_000;
 /** Dos lugares em que um episódio está, os da pessoa. Primeiro o que não tem intervalos e o que já abre tocando. */
 export const nosDela = (lugares) => lugares.filter(({ s }) => assina(s)).sort((a, b) => a.deGraca - b.deGraca || !a.video - !b.video);
 /** Destes, os que a TV abre. */
-const queServem = (lugares) => nosDela(lugares).filter(({ s }) => ABREM_NA_TV.includes(s));
+export const queATvAbre = (lugares) => nosDela(lugares).filter(({ s }) => ABREM_NA_TV.includes(s));
 
 /** "na Netflix", "na HBO Max e no Disney+". */
 const emQuais = (lugares) => lugares.map(({ s, nome }) => noServico(s, nome)).join(", ").replace(/, ([^,]*)$/, " e $1");
@@ -76,7 +76,7 @@ export function escolherSeries(todas, { primeira, aoAcaso, sorte } = {}) {
 export function podemPassar(t, abre) {
   const todos = episodiosDe(t);
   const viu = quemViu(t);
-  const lugarDe = (e) => queServem(abre(e))[0];
+  const lugarDe = (e) => queATvAbre(abre(e))[0];
   const passam = [];
   for (const e of todos.slice(todos.findIndex((outro) => mesmoEpisodio(outro, andamento(t).proximo)))) {
     const lugar = lugarDe(e);
@@ -88,7 +88,7 @@ export function podemPassar(t, abre) {
 
 /** Os que ela ainda não viu e podem passar, de qualquer temporada e já embaralhados: os da mistura de episódios aleatórios. */
 export const podemSair = (t, abre, sorte) =>
-  embaralhar(paraSortear(t).map((e) => ({ ...e, lugar: queServem(abre(e))[0] })).filter((e) => e.lugar), sorte);
+  embaralhar(paraSortear(t).map((e) => ({ ...e, lugar: queATvAbre(abre(e))[0] })).filter((e) => e.lugar), sorte);
 
 /** Do motivo de a API dos links não ter respondido ao que dizer. */
 const SEM_RESPOSTA = {
