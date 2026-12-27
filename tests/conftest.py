@@ -432,6 +432,13 @@ def consultar(sql, *params):
     return linha
 
 
+@pytest.fixture
+def curso_em_andamento(monkeypatch):
+    """O curso ainda em andamento: os testes do que o robô faz nele não mudam no dia em que ele termina (CURSO_EM_ANDAMENTO)."""
+    import cursos_robo
+    monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", True)
+
+
 def sem_deploy_no_meio(monkeypatch):
     """
     A vez do curso com o código do disco igual ao da memória. O relógio de mentira (--relogio) pode ficar antes da hora em

@@ -12,6 +12,9 @@ import cursos_robo
 from conftest import sem_deploy_no_meio
 import registro_processos
 
+# O robô no meio do curso: com ele terminado (CURSO_EM_ANDAMENTO = False), estes testes continuam valendo (conftest).
+pytestmark = pytest.mark.usefixtures("curso_em_andamento")
+
 ALTO, PE = 267, 2394
 
 
