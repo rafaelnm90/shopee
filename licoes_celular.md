@@ -456,6 +456,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     mais, porque o robô o tira da galeria quando desiste. **Regra:** o título (`title_text`) nunca é procurado como botão; o que o app
     ainda vai ler fica no celular até a tela mostrar o resultado e mais uns segundos; e, quando um toque certo não faz nada, o registro
     do app no caso diz o porquê antes de se tentar de novo.
+79. **A lista do site também erra: a aula de 1 segundo tinha 2 horas.** Em 27/12/2026, a lista da plataforma nova dizia "1 segundo"
+    para uma aula ao vivo de 2 h e 2 min, e a página abriu sem o relógio do vídeo, que só apareceu com ele em tela cheia. A gravação
+    parou aos 10 min, dada como inteira, e só quem abriu a 1ª foto ("0:00 / 2:02:20") viu. **Regra:** o número que vem da lista é
+    conferido com o que a tela mostra, lido de novo quando ela demora; o que o próprio vídeo já passou deixa de valer, e a gravação
+    segue até o fim dele; e, de cada aula, a 1ª foto diz se ela começou do zero e quanto ela tem.
 
 ## O que deu certo e vale repetir
 

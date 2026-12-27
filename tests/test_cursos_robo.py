@@ -1685,6 +1685,49 @@ def test_a_gravacao_para_quando_passa_da_duracao_da_aula_sem_o_fim_visto(bm, tmp
         f"{cursos_robo.PASSOU_DA_DURACAO} (o vídeo sem a sessão de mídia; o maior lido 0 s de 600 s)")
 
 
+def _duracoes_erradas(bm):
+    with bm.db.conexao() as con:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'registro_processos'").fetchone():
+            return []                   # nada registrado ainda
+        return [linha[0] for linha in con.execute("SELECT detalhe FROM registro_processos WHERE resultado = ? ORDER BY rowid",
+                                                  (cursos_robo.DURACAO_ERRADA,)).fetchall()]
+
+
+def test_a_duracao_errada_da_lista_nao_corta_a_aula(bm, tmp_path):
+    # Em 27/12/2026, a aula 12 do curso 31, de 2 h e 2 min, estava na lista do site com 1 segundo: a gravação parou aos 10 min, com o
+    # vídeo tocando, dada como inteira.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=7340, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=1)
+    assert feito == (True, True, "o vídeo parou") and tempo[0] >= 7340 and len(gravadores) == 1
+    assert _duracoes_erradas(bm) == ["o vídeo em 24 s de 1 s"]
+    # Com a sessão de mídia "tocando" parada no último segundo, a gravação para PRESO_SEM_DURACAO s depois dele.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaQueNaoMostraOFim(lambda: tempo[0], dura=2000, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=300)
+    assert feito == (True, True, "o vídeo parou")
+    assert 2000 + cursos_robo.PRESO_SEM_DURACAO <= tempo[0] < 2000 + cursos_robo.PRESO_SEM_DURACAO + 20
+
+
+class AulaEmendadaNaSeguinte(AulaNoCelular):
+    """A aula curta que o site emenda na seguinte do ponto em que ela parou: a posição pula para a frente."""
+
+    def _midia(self):
+        if self.comeco is None:
+            return SEM_SESSOES
+        andou = self.relogio() - self.comeco
+        return _sessao_do_chrome(2 if self.pausada else 3, andou if andou < self.dura else 900 + andou)
+
+
+def test_o_video_seguinte_que_o_site_emenda_nao_vale_como_duracao_errada(bm, tmp_path):
+    tempo = [0.0]
+    celular = AulaEmendadaNaSeguinte(lambda: tempo[0], dura=24, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=24)
+    assert feito[2].startswith(cursos_robo.PASSOU_DA_DURACAO) and not _duracoes_erradas(bm)
+    assert tempo[0] < 24 + cursos_robo.FOLGA_DA_DURACAO + 60
+
+
 def test_o_video_adiantado_volta_ao_comeco_e_a_gravacao_comeca_de_novo(bm, tmp_path):
     # O site guarda onde o vídeo de cada aula parou (a das 3h45, a que o robô interrompeu): com o Reiniciar do player,
     # o vídeo adiantado volta ao começo uma vez, e a gravação começa de novo, sem o pedaço adiantado. O celular fica

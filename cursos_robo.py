@@ -7612,6 +7612,11 @@ COMECO_DE_OUTRO = 10
 # PARADO_NO_FIM s, também parou. Em 21/12/2026, a aula 91 do curso 25 (64 s) gravou 678 s, até o limite da duração
 # mais FOLGA_DA_DURACAO, com o vídeo "tocando" em 64 s.
 NO_FIM_DA_SESSAO = 2
+# A duração que a lista do site traz errada: em 27/12/2026, a aula 12 do curso 31 (2 h e 2 min) estava lá com 1 segundo, e a gravação
+# parou aos 10 min (FOLGA_DA_DURACAO), dada como inteira, com o vídeo tocando. O vídeo que segue andando, sem pular, mais de FOLGA_DO_FIM s
+# depois da duração mostra que ela não serve: dali em diante, vale o fim que a sessão de mídia mostra ou, com ela "tocando" parada no
+# último segundo, PRESO_SEM_DURACAO s sem andar.
+PRESO_SEM_DURACAO = 60
 
 
 class OlhoNaAula:
@@ -7622,18 +7627,32 @@ class OlhoNaAula:
 
     def __init__(self, duracao=None):
         self.tocou, self.maior, self.parado_desde, self.primeira = False, 0, None, None
-        self.duracao = duracao
+        self.duracao, self.sem_fim_certo = duracao, False
         self.preso_desde = None
         self.voltas = 0
+        self.ultima, self.pulou = None, False
+
+    def duracao_errada(self):
+        """
+        O vídeo seguiu mais de FOLGA_DO_FIM s depois da duração da lista? A dele é maior. O que pulou para a frente não conta: na aula
+        curta, o site emenda a seguinte do ponto em que ela parou.
+        """
+        return bool(self.duracao) and not self.pulou and self.maior > self.duracao + FOLGA_DO_FIM
+
+    def sem_a_duracao(self):
+        """Dali em diante, sem a duração: o fim é o que a sessão de mídia mostra, ou PRESO_SEM_DURACAO s sem andar."""
+        self.duracao, self.sem_fim_certo, self.preso_desde = None, True, None
 
     def _preso_no_fim(self, posicao, andou, segundos):
         """O vídeo "tocando" que não anda no fim dele (NO_FIM_DA_SESSAO) por PARADO_NO_FIM s parou; None até lá."""
-        if andou or not self.duracao or posicao < self.duracao - NO_FIM_DA_SESSAO:
+        no_fim = self.sem_fim_certo or (self.duracao and posicao >= self.duracao - NO_FIM_DA_SESSAO)
+        if andou or not no_fim:
             self.preso_desde = None
             return None
         if self.preso_desde is None:
             self.preso_desde = segundos
-        return "o vídeo parou" if segundos - self.preso_desde >= PARADO_NO_FIM else None
+        espera = PRESO_SEM_DURACAO if self.sem_fim_certo else PARADO_NO_FIM
+        return "o vídeo parou" if segundos - self.preso_desde >= espera else None
 
     def _outro_video(self, posicao):
         """O vídeo voltou ao começo de outro: mais que VOLTA_DE_OUTRO s, ou, perto do fim da aula, até o começo."""
@@ -7656,6 +7675,9 @@ class OlhoNaAula:
             self.voltas = 0
             if self.primeira is None:
                 self.primeira = midia["posicao"]
+            if self.ultima and midia["posicao"] - self.ultima[1] > segundos - self.ultima[0] + COMECO_TOLERADO:
+                self.pulou = True
+            self.ultima = (segundos, midia["posicao"])
             andou = not self.tocou or midia["posicao"] > self.maior
             self.tocou, self.parado_desde = True, None
             self.maior = max(self.maior, midia["posicao"])
@@ -7707,6 +7729,7 @@ PASSOU_DA_DURACAO = "a gravação passou da duração da aula"
 # vezes na aula; o que está carregando ganha outra espera. Fica na gravação só o tempo parado, e a aula sai inteira.
 RETOMADAS_DO_VIDEO = 6
 VIDEO_RETOMADO = "vídeo parado no meio, mandado tocar de novo"
+DURACAO_ERRADA = "a duração da lista era menor que a do vídeo"
 
 
 def no_video_pela_metade(fim):
@@ -7837,7 +7860,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     volta ao começo por reiniciar(d) (voltar_ao_comeco), uma vez, com a gravação começada de novo (_gravar_de_novo);
     antes disso, o que para sozinho no meio é mandado tocar de novo, na mesma gravação (RETOMADAS_DO_VIDEO);
     sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade; e a gravação que passa dela
-    mais FOLGA_DA_DURACAO sem o fim visto para (PASSOU_DA_DURACAO), inteira se o vídeo foi lido até o fim.
+    mais FOLGA_DA_DURACAO sem o fim visto para (PASSOU_DA_DURACAO), inteira se o vídeo foi lido até o fim. A duração que o
+    próprio vídeo já passou, tocando (DURACAO_ERRADA), deixa de valer, e a gravação segue até o fim dele.
     na_aula_certa(d): com o vídeo tocando, a página ainda é a da aula da vez? Sem ela, a gravação para: o vídeo que
     toca é o de outra aula (pedido do Rafael de 24/11/2026: nunca achar que viu a aula sem tê-la visto). deitar(d) e
     endireitar(d), com reiniciar: o vídeo conferido vai à tela cheia com a tela deitada e a gravação começa de novo do
@@ -7906,6 +7930,10 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 return True, False, "a madrugada acabou"
             midia = midia_do_chrome(d)
             fim = olho.olhar(midia, relogio() - comeco)
+            if duracao and olho.duracao_errada():
+                registro_processos.registrar("curso", PROCESSO_DA_AULA, DURACAO_ERRADA, f"o vídeo em {olho.maior} s de {duracao} s")
+                olho.sem_a_duracao()
+                duracao = None
             if (duracao or olho.confere_o_comeco) and olho.primeira is not None and not comeco_conferido:
                 # Do início, o vídeo não pode ter tocado mais que o tempo desde que a página da aula começou a abrir.
                 comeco_conferido = True
