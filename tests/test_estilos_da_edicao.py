@@ -383,6 +383,21 @@ def test_o_texto_vai_no_alto_quando_o_produto_esta_no_lugar_dele(monkeypatch, qu
     assert onde() == ("", [])
 
 
+@pytest.mark.parametrize("letra", [0, 1, 2])
+@pytest.mark.parametrize("frase, forte, linhas", [
+    ("Tem bolsinho para guardar a paz", "paz", ["TEM BOLSINHO", "PARA GUARDAR A", "PAZ"]),
+    ("Paz para guardar o material todo", "Paz", ["PAZ", "PARA GUARDAR", "O MATERIAL TODO"]),
+    ("Minhas costas mereciam férias definitivas", "férias", ["MINHAS COSTAS MERECIAM", "FÉRIAS", "DEFINITIVAS"]),
+    ("Achei mais um bolso", "bolso", ["ACHEI MAIS UM", "BOLSO"])])
+def test_no_alto_a_frase_comprida_da_zoeira_fica_grande_o_bastante(som_do_video, letra, frase, forte, linhas):
+    # Exemplo de 27/12/2026: "SAIU UM ESTOJO DO BOLSO" saiu numa linha só, com a letra pequena demais, em cima de "MÁGICO".
+    p = plano(ee.ZOEIRA, texto="", letra=ee.LETRAS[ee.ZOEIRA][letra], duracao=12.0, textos={"no_alto": edicao_video.MINIATURA_A_DIREITA},
+              marcas={"textos": [{"inicio": 0.5, "fim": 4.0, "texto": frase, "forte": forte, "emoji": ""}], "fala": "", "arremate": None})
+    assert ee.defeitos_do_plano(p) == []
+    achadas = [" ".join(w["texto"] for w in linha["palavras"]) for linha in p["textos"][0]["linhas"]]
+    assert achadas == linhas and min(linha["tam"] for linha in p["textos"][0]["linhas"]) >= 32
+
+
 @pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
 def test_no_tempo_em_que_ha_algo_no_alto_o_texto_fica_no_lugar_de_sempre(som_do_video, estilo):
     curtos = [{"inicio": 0.5, "fim": 4.0, "texto": "O visor é nítido", "forte": "nítido", "emoji": ""},
@@ -1277,6 +1292,23 @@ def test_a_piada_lida_ao_pe_da_letra_fica(conferencia):
         item["combina"] = True
     assert ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0, das_imagens=True)[0]["texto"] == "Estojo solto"
     assert "Levei a casa inteira pra aula" in ee.PROMPT_DA_IMAGEM and "nunca uma etiqueta" in ee.PROMPT_DA_IMAGEM
+
+
+def test_na_zoeira_a_piada_recusada_fica_quando_o_texto_novo_so_descreve(conferencia):
+    # Da mochila de 27/12/2026: "Minhas costas mereciam férias definitivas" virou "Mostra o estojo da mochila".
+    curtos = [_curto(0.0, "Minhas costas mereciam férias"), _curto(3.0, "Cabe minha vida inteira"), _curto(6.0, "A preta eu levo já"),
+              _curto(9.0, "Pronta pra faculdade"), _curto(12.0, "Virou meu xodó")]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "o estojo da mochila azul", "combina": False, "outro": "Mostra o estojo da mochila"},
+        {"numero": 3, "na_imagem": "a mochila azul", "combina": False, "outro": "Mostra a mochila azul"}]}
+    def ficam(estilo):
+        prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 15.0, das_imagens=True, estilo=estilo)
+        return [t["texto"] for t in prontos], conferencia.anotados[-1][2]
+    # O que diz outra cor sai do mesmo jeito.
+    assert ficam(ee.ZOEIRA) == (["Minhas costas mereciam férias", "Cabe minha vida inteira", "Pronta pra faculdade", "Virou meu xodó"],
+                                "0 trocado(s) e 1 tirado(s) de 5, 1 piada(s) fica(m)")
+    assert ficam(ee.DINAMICO) == (["Cabe minha vida inteira", "Pronta pra faculdade", "Virou meu xodó"],
+                                  "0 trocado(s) e 2 tirado(s) de 5")
 
 
 def test_a_cor_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):

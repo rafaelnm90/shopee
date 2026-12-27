@@ -103,6 +103,7 @@ MAIS_CHEIO, TEM_ALGO, QUADROS_OLHADOS, PARTE_DO_ALTO_OCUPADO = 1.2, 5.0, 24, 1 /
 ABAIXO_DO_ALTO = 110                # px: o emoji da Zoeira continua embaixo do texto, também com ele no alto
 # px entre os textos e ela, porque o contorno da letra passa um pouco da medida; e a menor letra ali, para a palavra comprida caber.
 FOLGA_DA_MINIATURA, MENOR_AO_LADO_DELA = 14, 28
+MENOR_DO_RESTO = 38                 # px: o resto da frase da Zoeira, no alto, com menos que isso vai em duas linhas
 PARTE_COBERTA_PELO_CRIADOR = 0.35   # do tempo: com o criador nesse lugar mais que isso, a edição normal
 
 # As letras de cada estilo (todas livres: midia/estilos/LICENCAS.md). maiusculas: a palavra inteira em CAIXA ALTA.
@@ -624,7 +625,7 @@ def ver_as_imagens(video, momentos, duracao, pedido, partes=None):
     return _por_numero((edicao_video._json_do_texto(resposta) or {}).get("textos"), len(momentos))
 
 
-def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False, das_imagens=False, diario=None):
+def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False, das_imagens=False, diario=None, estilo=None):
     """
     Os textos curtos do vídeo sem fala conferidos com os quadros do momento de cada um: o que a imagem não mostra dá lugar ao
     que a IA escreve do que aparece ali, ou sai quando o novo não serve (_textos_curtos, sem ELOGIO_VAZIO nem repetido). fixo:
@@ -632,6 +633,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     2, nenhum: o errado não vai para a tela. das_imagens: a historinha já foi escrita com as imagens na mão (textos_dos_momentos); se a
     IA recusa a metade dela ou mais, está lendo a piada ao pé da letra: num exemplo de 27/12/2026, a da mochila virou "Estojo solto",
     "Muitas divisórias" e "Mochila completa". Aí ela fica, menos o que diz outra cor, outro cômodo ou outro lugar (_de_outra_imagem).
+    Na Zoeira (estilo), a piada recusada também fica quando o texto novo só descreve a imagem ou não serve.
     diario: a lista do textos_dos_momentos, que recebe também uma linha de cada texto conferido (NA_CONFERENCIA), para as amostras.
     """
     olhados = curtos[1:] if fixo else curtos
@@ -645,7 +647,8 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
         registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, SEM_A_CONFERENCIA,
                                      SEM_OS_QUADROS if respostas is None else SEM_A_RESPOSTA, ok=None)
         return curtos
-    certos, trocados, tirados = [], 0, 0
+    import edicao_video
+    certos, trocados, tirados, ficaram = [], 0, 0, 0
     recusados = sum((respostas.get(str(numero)) or {}).get("combina") is False for numero in range(1, len(olhados) + 1))
     ao_pe_da_letra = das_imagens and recusados >= 2 and 2 * recusados >= len(olhados)
     for numero, (texto, (inicio, fim)) in enumerate(zip(olhados, momentos), 1):
@@ -661,14 +664,19 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
                               duracao, do_produto, nome=nome)
         ditos = {outro["texto"].lower() for outro in curtos + certos}
         if novo and novo[0]["texto"].lower() not in ditos and not ELOGIO_VAZIO.search(novo[0]["texto"]) \
+                and not SO_DESCREVEM & set(edicao_video._sem_acento(novo[0]["texto"])) \
                 and not _de_outra_imagem(novo[0]["texto"], vista) and not _comprido(novo[0]["texto"], fim - inicio):
             certos.append(dict(novo[0], **({"fim": texto["fim"]} if texto.get("fim") else {})))
             trocados += 1
+        elif das_imagens and estilo == ZOEIRA and not _de_outra_imagem(texto["texto"], vista):
+            certos.append(texto)
+            ficaram += 1
         else:
             tirados += 1
     registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, AO_PE_DA_LETRA if ao_pe_da_letra else COM_A_IMAGEM,
                                  (f"{recusados} recusado(s), " if ao_pe_da_letra else "")
-                                 + f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}", ok=None)
+                                 + f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}"
+                                 + (f", {ficaram} piada(s) fica(m)" if ficaram else ""), ok=None)
     prontos = curtos[:1] * bool(fixo) + certos
     return prontos if len(prontos) >= 2 else []
 
@@ -1041,7 +1049,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
         prontos.insert(0, _a_frase_abre(frase))
     # Quem escreveu não vê o próprio erro: a mesma IA, olhando só se cada texto pronto bate com a imagem dele, pega o que passou.
     return _que_a_imagem_mostra(video, nome, prontos, duracao, do_produto, fixo=bool(frase) and not na_cena, das_imagens=True,
-                                diario=diario)
+                                diario=diario, estilo=do_estilo)
 
 
 def _a_mais_comprida(texto):
@@ -1351,6 +1359,14 @@ def _linhas_do_meme(bloco, letra):
         while ate in fortes and _junto(bloco[de:ate + 1], letra, grande * 0.8):
             ate += 1
         grupos = [(bloco[:de], pequena), (bloco[de:ate], grande), (bloco[ate:], pequena)]
+        # Na coluna estreita do alto, o resto comprido de um lado só vai em duas linhas: numa, a letra ficava pequena demais
+        # ("SAIU UM ESTOJO DO BOLSO" em cima de "MÁGICO", num exemplo de 27/12/2026).
+        resto = bloco[:de] + bloco[ate:]
+        if letra.get("no_comercial") and (not bloco[:de] or not bloco[ate:]) and len(resto) > 2 \
+                and _que_cabe(_frase(resto, letra), letra, pequena) < MENOR_DO_RESTO:
+            meio = _meio(resto)
+            partes = [(resto[:meio], pequena), (resto[meio:], pequena)]
+            grupos = [*partes, (bloco[de:ate], grande)] if bloco[:de] else [(bloco[de:ate], grande), *partes]
     else:
         meio = _meio(bloco) if len(bloco) > 2 or not _junto(bloco, letra, media * 0.8) else len(bloco)
         grupos = [(bloco[:meio], media), (bloco[meio:], media)]
@@ -1537,6 +1553,14 @@ def _ao_lado_dela(escolhas):
     return x + largura // 2 + FOLGA_DA_MINIATURA, 2 * MEIO - borda
 
 
+def _menor(linha, parte):
+    """
+    A linha com a letra diminuída, até MENOR_LETRA, e nunca aumentada: a que já veio menor que ela, para caber na coluna, passava por
+    trás da miniatura.
+    """
+    return dict(linha, tam=min(linha["tam"], max(MENOR_LETRA, math.floor(linha["tam"] * parte))))
+
+
 def _no_alto_do_comercial(linhas, letra, estilo):
     """
     (linhas, alturas, altura, centro) do bloco no alto do comercial da foto, pelo que se vê das letras: o acento da maiúscula não
@@ -1549,7 +1573,7 @@ def _no_alto_do_comercial(linhas, letra, estilo):
         cabe = PE_NO_COMERCIAL - TOPO_NO_COMERCIAL
         if tinta <= cabe:
             break
-        linhas = [dict(linha, tam=max(MENOR_LETRA, math.floor(linha["tam"] * cabe / tinta))) for linha in linhas]
+        linhas = [_menor(linha, cabe / tinta) for linha in linhas]
     return linhas, alturas, altura, round(TOPO_NO_COMERCIAL + max(0, (cabe - tinta) / 2) - alto + altura / 2)
 
 
@@ -1559,7 +1583,7 @@ def _na_altura_da_faixa(linhas, letra, estilo, cabe):
     for _vez in range(4):
         if altura <= cabe:
             break
-        linhas = [dict(linha, tam=max(MENOR_LETRA, math.floor(linha["tam"] * cabe / altura))) for linha in linhas]
+        linhas = [_menor(linha, cabe / altura) for linha in linhas]
         alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
     return linhas, alturas, altura
 
