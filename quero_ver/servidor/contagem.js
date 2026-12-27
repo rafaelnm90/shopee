@@ -19,6 +19,10 @@ export const MESMA_VEZ = 40 * UM_MINUTO;
 const EMENDADO = 0.95;
 /** Sem nenhum sinal da pessoa por este tempo, na TV que não diz se toca alguma coisa, ela pode ter dormido. */
 export const SEM_SINAL = 4 * 60 * UM_MINUTO;
+/** A TV desligada quase nunca diz que está: só deixa de responder. Uma olhada sem resposta pode ser o Wi-Fi; tantas seguidas, não. */
+const CALADAS = 2;
+/** Os erros que são do celular, e não dela. */
+const DO_CELULAR = ["sem-wifi", "outro-wifi", "nao-conhece"];
 /** De quantos em quantos episódios a fila cresce. */
 const SEGUIDOS = 5;
 /** Na mistura, a TV que não diz o ponto passa ao seguinte só este tanto depois do fim: mostrar os créditos é melhor do que cortar o final. */
@@ -176,7 +180,9 @@ function somar(vendo, olhada) {
     vistas.push(...mudarDeParte(vendo, olhada, !estava));
   }
   const contada = vendo.certo && pelaPosicao(vendo, olhada);
-  if (!contada && estava && passou > 0 && passou <= maiorPulo(vendo)) vendo.visto += passou;
+  // O tempo em que ela não respondeu só conta se ela volta ao mesmo lugar, nem que em pausa: a que volta noutra coisa já tinha saído dali.
+  const seguiu = vendo.certo || vendo.pausado || !vendo.falhou;
+  if (!contada && estava && seguiu && passou > 0 && passou <= maiorPulo(vendo)) vendo.visto += passou;
   vistas.push(...fecharAsQueAcabaram(vendo));
   porAsSeguintes(vendo);
   return vistas;
@@ -234,6 +240,21 @@ export function passar(vendo, olhada) {
   if (comecouOutro && !vendo.duvida && !vendo.peloNome && !vendo.posicao && olhada.em - vendo.sinal > SEM_SINAL) vendo.duvida = novaDuvida("tempo", olhada.em);
   return vistas;
 }
+
+/**
+ * Conta as olhadas seguidas, `caladas`, em que a TV do que a pessoa via não respondeu, pelo que as TVs disseram na mesma hora. Vem antes
+ * do `passar`. A olhada que vem de novo, de uma resposta que não chegou ao celular, já foi contada.
+ */
+export function ouvirSeDesligou(vendo, rodada) {
+  const dela = vendo.certoEm && rodada.find(({ tv }) => tv === vendo.tv);
+  if (!dela || dela.em <= (vendo.olhou ?? 0) || DO_CELULAR.includes(dela.erro)) return;
+  vendo.caladas = dela.ligada === false ? CALADAS : dela.erro ? (vendo.caladas || 0) + 1 : 0;
+}
+
+/** Se a TV em que ela via foi desligada. */
+export const desligou = ({ caladas = 0 }) => caladas >= CALADAS;
+/** Se a TV acabou de não responder: vale olhar de novo logo, para saber se foi desligada. */
+export const calouAgora = ({ caladas }) => caladas === 1;
 
 /** Se do episódio da vez só faltam os créditos. */
 export const nosCreditos = ({ partes, parte, visto }) => Boolean(partes[parte]) && visto >= partes[parte].ms * CREDITOS;

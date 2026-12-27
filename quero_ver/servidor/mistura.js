@@ -11,7 +11,7 @@
 import { oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
-import { CREDITOS, MESMA_VEZ, SEM_SINAL, UM_MINUTO, comoAcabou, nosCreditos } from "./contagem.js";
+import { CREDITOS, MESMA_VEZ, SEM_SINAL, UM_MINUTO, calouAgora, comoAcabou, desligou, nosCreditos } from "./contagem.js";
 import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
 import { comecar, descalar, lerQuemVia, parouEm } from "./quem_via.js";
@@ -182,8 +182,9 @@ export function respostaPerdida(vendo) {
 }
 
 /** Em quantos segundos olhar de novo. */
-function proximaOlhada({ certo, certoEm, abrir, antes, olhou, partes: [{ ms }], visto, posicao, mistura: { pergunta } }) {
-  if (pergunta || abrir) return DE_PERTO;
+function proximaOlhada(vendo) {
+  const { certo, certoEm, abrir, antes, olhou, partes: [{ ms }], visto, posicao, mistura: { pergunta } } = vendo;
+  if (pergunta || abrir || calouAgora(vendo)) return DE_PERTO;
   if (!certoEm) return olhou - antes.em < TROCANDO ? DE_PERTO : NO_MEIO;
   if (!certo) return NO_MEIO;
   const ate = (parte) => Math.ceil((ms * parte - visto) / 1000);
@@ -218,6 +219,7 @@ export function comoEstaAMistura(vendo) {
   if (pergunta === "sinal") return `Faz mais de 4 horas que você não mexe em nada. Toque em Continuar, e abro ${nomeDele(vendo)} na TV.`;
   if (pergunta === "saiu") return `A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro ${nomeDele(vendo)} ${onde(item)}.`;
   if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
+  if (desligou(vendo)) return `TV desligada. Você parou em ${minutos(visto)}. Para voltar, ligue a TV e toque em Continuar.`;
   if (semTv && (semTv === "sem-wifi" || !certo)) return porqueSemTv(semTv);
   if (abrir) return `Ligue a TV: assim que ela ligar, abro o episódio ${onde(item)}.`;
   if (!certoEm) return !naoAbriu && olhou - antes.em < TROCANDO ? `Abrindo ${onde(item)}.` : `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;

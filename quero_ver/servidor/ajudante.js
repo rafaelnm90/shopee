@@ -15,12 +15,12 @@ import { tituloConferido } from "../publico/js/titulo.js";
 import { MAIOR_LEITURA, anotarOQueAbriu, lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
 import { cartaoDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
-import { MESMA_VEZ, UM_MINUTO, passar, saiu, tvDaVez } from "./contagem.js";
+import { MESMA_VEZ, UM_MINUTO, calouAgora, desligou, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
 import { aMistura, abriuOuNao, aindaNaoEEle, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
 import { botoesDe, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
 import {
-  abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ouvirOSilencio,
+  abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ondeParou, ouvirOSilencio,
   saiuDosOutros, soOLugar,
 } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
@@ -42,8 +42,12 @@ const MAIS_OLHADAS = 500;
 const MAIS_TVS = 20;
 const PARADOS_GUARDADOS = 20;
 
-/** De quanto em quanto tempo o ajudante olha a TV, em segundos: enquanto o app não conta o que é, enquanto a pessoa vê e, sozinho, no resto do dia. */
+/**
+ * De quanto em quanto tempo o ajudante olha a TV, em segundos: enquanto o app não conta o que é, quando ela para de responder, enquanto a
+ * pessoa vê e, sozinho, no resto do dia.
+ */
 const LOGO = 5;
+const SERA_QUE_DESLIGOU = 15;
 const DE_NOVO = 60;
 const DORMIR = 15 * 60;
 /** O mesmo no streaming que não conta o que toca: o nome só fica na tela com os controles do vídeo, e é preciso olhar mais para o achar. */
@@ -202,9 +206,10 @@ const fixo = (titulo, dizeres, { botoes = [["Parar", "parar"]], ...resto } = {})
 function oFixo(vendo) {
   const { t, partes, duvida, certo } = vendo;
   const parte = partes[vendo.parte];
-  const seForOutro = certo && soImagina(vendo) ? " Se for outro episódio, toque aqui." : "";
+  const desligada = desligou(vendo);
+  const seForOutro = certo && !desligada && soImagina(vendo) ? " Se for outro episódio, toque aqui." : "";
   const pergunta = duvida && perguntaDeAgora(vendo);
-  const titulo = (!vendo.saiuEm && pergunta?.onde) || `${comNome(t, parte)} na TV${duvida ? "?" : ""}`;
+  const titulo = (!vendo.saiuEm && pergunta?.onde) || `${comNome(t, parte)}${desligada ? "" : " na TV"}${duvida ? "?" : ""}`;
   // O botão do aviso não tem como perguntar o episódio: quem pergunta é o app, que o toque no aviso abre.
   const soNoApp = faltaOEpisodio(vendo);
   if (soNoApp) pergunta.respostas = pergunta.respostas.filter(([, resposta]) => resposta !== "sou");
@@ -319,6 +324,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   const jaFeitas = quantasFeitas(vendo);
   // O que já tinha sido olhado antes do toque não conta: a TV podia estar em qualquer coisa.
   const vistas = rodadas.filter(([o]) => o.em >= vendo.em && o.em > (vendo.ultima ?? 0)).flatMap((olhadas) => {
+    ouvirSeDesligou(vendo, olhadas);
     const olhada = tvDaVez(vendo, olhadas);
     olhada.deOutro ||= Boolean(vendo.mistura) && aindaNaoEEle(vendo, olhada);
     return passar(vendo, olhada);
@@ -337,7 +343,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     Object.assign(resposta, { fixo: depois.fixo, espera: depois.espera, abrirNaTv: depois.link && { tv: rodada.indexOf(ultima), link: depois.link, aplicativos: codigosDe(vendo.servicos[0].s) } });
   } else if (feitas >= vendo.partes.length || guardouDemais(vendo.duvida) || demorou(vendo, em)) {
     avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo));
-  } else Object.assign(resposta, { fixo: oFixo(vendo), espera: DE_NOVO });
+  } else Object.assign(resposta, { fixo: oFixo(vendo), espera: calouAgora(vendo) ? SERA_QUE_DESLIGOU : DE_NOVO });
   avisos.push(...(await perguntar(banco, quemVia, !vendo.fim && saiu(vendo, em) ? vendo : null, agora)));
   naoAdivinhar(quemVia, vendo.tv);
   anotarLugares(quemVia, rodada, false, ({ tv }) => tv === vendo.tv && !emOutraCoisa(vendo, em));
@@ -416,7 +422,7 @@ function oQueEstaNaTv(vendo, agora) {
   const { n, onde = null, respostas } = duvida ? perguntaDeAgora(vendo) : {};
   const daVez = partes[parte]?.episodio ? partes[parte] : null;
   return {
-    id: t.id, titulo: t.titulo, episodio: daVez ? sigla(t, daVez) : "", onde, texto: comoEsta(vendo),
+    id: t.id, titulo: t.titulo, episodio: daVez ? sigla(t, daVez) : "", onde, nela: !desligou(vendo) && Boolean(vendo.certo || vendo.pausado), texto: comoEsta(vendo),
     daVez: daVez && { ...oEpisodio(daVez), visto: posicao ? null : visto },
     duvida: respostas ? { n, respostas } : null, aberto: duvida?.nele ? emAberto({ ...duvida.nele, ate: certoEm }, agora) : null,
     mistura: mistura ? aMistura(vendo) : null,
@@ -424,11 +430,12 @@ function oQueEstaNaTv(vendo, agora) {
 }
 
 /**
- * O que o app quer saber: a `situacao` do toque `em`; o que está na TV agora, `naTv` ({id, titulo, episodio, onde, texto, daVez, duvida,
- * aberto, mistura}: o `daVez` é o episódio e quanto já se contou dele, null na TV que diz o ponto; a `duvida`, a pergunta, {n,
- * respostas}, quando ninguém disse que é ela, com o `onde` dela (perguntaDeAgora) e, no palpite, o streaming `aberto`; e a mistura de
- * que ele faz parte, se houver) ou, sem isso, só o streaming `aberto` nela, para a pessoa dizer o que está vendo; e o que ela ainda
- * pode responder: o que `passou` (perguntas.js) e onde a TV `ficou` (quem_via.js, também o `aberto`).
+ * O que o app quer saber: a `situacao` do toque `em`; o que está na TV agora, `naTv` ({id, titulo, episodio, onde, nela, texto, daVez,
+ * duvida, aberto, mistura}: o `nela` diz se ele já está nela, e ela ligada; o `daVez` é o episódio e quanto já se contou dele, null na TV
+ * que diz o ponto; a `duvida`, a pergunta, {n, respostas}, quando ninguém disse que é ela, com o `onde` dela (perguntaDeAgora) e, no
+ * palpite, o streaming `aberto`; e a mistura de que ele faz parte, se houver) ou, sem isso, só o streaming `aberto` nela, para a pessoa
+ * dizer o que está vendo; o que ela ainda pode responder: o que `passou` (perguntas.js) e onde a TV `ficou` (quem_via.js, também o
+ * `aberto`); e onde ela `parou` em cada título (ondeParou).
  */
 export async function comoVai(banco, gaveta, em, agora = Date.now()) {
   const vendo = await lerJson(gaveta, "vendo");
@@ -440,5 +447,6 @@ export async function comoVai(banco, gaveta, em, agora = Date.now()) {
     aberto: naTv ? null : abertoAgora(quemVia, agora),
     passou: await oQuePassou(banco, quemVia, naTv ? null : vendo, agora),
     ficou: ondeFicou(quemVia, agora),
+    parou: ondeParou(quemVia, vendo, agora),
   };
 }

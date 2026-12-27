@@ -3,6 +3,7 @@
  * está, e o voltar do celular fecha, porque ela tem endereço próprio.
  */
 
+import { ondeParou } from "./ajudante.js";
 import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi, semPartir } from "./base.js";
 import { IMAGENS, caixinha, larguraDoTexto } from "./capa.js";
 import { coletanea } from "./coletanea.js";
@@ -12,7 +13,7 @@ import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginas, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
 import { contando, depoisDaTv, duvidaDe, naTv } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
-import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
+import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
 import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
 import { criarTopicosDaFicha } from "./topicos_na_tela.js";
 
@@ -143,7 +144,8 @@ export function criarFicha(raiz, { aoFechar }) {
       partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
     if (lista.length && pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
     const tv = naTv(t);
-    partes.push(tv, tv?.matches(".botao") && h("p", { class: "apoio" }, depoisDaTv()));
+    const parou = t.tipo === "filme" && ondeParou(t);
+    partes.push(parou && h("p", null, `${ateOnde(parou)}.`), tv, tv?.matches(".botao") && h("p", { class: "apoio" }, depoisDaTv()));
 
     if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));
     const elos = [];
@@ -261,7 +263,7 @@ export function criarFicha(raiz, { aoFechar }) {
   function desenharCorpo(t) {
     const { vistos, soltos, vistoEm, topicos: _, foraDeOrdem, sequencia, ...resto } = t || {};
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
-    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(t) && comecou(t) && Boolean(andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), Boolean(t && contando(t)), t && duvidaDe(t), depoisDaTv(), Boolean(t) && comoVaiASinopse(t), Boolean(t) && coletanea(t, lista())]);
+    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(t) && comecou(t) && Boolean(andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), Boolean(t && contando(t)), t && duvidaDe(t), t?.tipo === "filme" && ondeParou(t), depoisDaTv(), Boolean(t) && comoVaiASinopse(t), Boolean(t) && coletanea(t, lista())]);
     if (agora === desenhada) {
       // O tempo que o ajudante conta anda sozinho, sem mexer no resto da ficha.
       const frase = raiz.querySelector(".contando p");

@@ -274,6 +274,56 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.deepEqual(itens.find((i) => i.id === "titulos/serie-70523").dados.vistos, { 1: "1" });
   }));
 
+  test("a TV desligada no meio: o app diz em que ponto a pessoa parou, na lista e na ficha, também depois que o ajudante para de esperar", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await porNaLista(c, "Dark", "Duna");
+    const ajudante = await ligar(c, casa);
+    await voltarDepoisDe(pagina, -150);
+    await elo(/^Dark,/).click();
+    await daVez(pagina, "Comece pelo T1 E1");
+    await botao("Vou ver na TV").click();
+    const em = Number((await c.chamada()).dados.em);
+    await ajudante.olhar(em, 0, 20, NA_NETFLIX);
+    await ajudante.olhar(em, 21, 22, { erro: "sem resposta" });
+    await voltarDepoisDe(pagina, 22);
+    await c.contando("T1 E1: TV desligada. Você parou em 20 min, e eu continuo daí quando ela ligar.");
+    await daVez(pagina, "Continue o T1 E1");
+    await daVez(pagina, "Parou em 20 min de 52 min");
+    await c.fiscalizar("a ficha com a TV desligada no meio do episódio");
+    await botao("Voltar").click();
+    await pagina.locator(".novidades p", { hasText: /^Dark T1\u00a0E1\. TV desligada\. Você parou em 20 min, e eu continuo daí quando ela ligar\.$/ }).waitFor();
+    assert.deepEqual(await c.cartazes("Assistindo"), ["Dark"]);
+    await elo(/^Dark, .*parou: t1.e1$/i).waitFor();
+    await c.fiscalizar("a lista com a TV desligada no meio do episódio");
+
+    // Ninguém a ligou de novo: o recado sai, e o lugar fica.
+    const { avisos } = await ajudante.olhar(em, 23, 62, { ligada: false });
+    assert.deepEqual(avisos.map((a) => a.titulo), ["Dark T1 E1 parou em 20 min"]);
+    await voltarDepoisDe(pagina, 40);
+    await pagina.getByText("TV desligada.").waitFor({ state: "hidden" });
+    await elo(/^Dark, .*parou: t1.e1$/i).click();
+    await daVez(pagina, "Continue o T1 E1");
+    // O que ela diz que viu por outro caminho não ficou no meio.
+    await botao("Vi este").click();
+    await daVez(pagina, "O próximo é o T1 E2");
+    await botao("Voltar").click();
+    await elo(/^Dark, .*próximo: t1.e2$/i).waitFor();
+
+    // O filme também: ele sobe para Assistindo, e a ficha diz até onde ela foi.
+    await elo(/^Duna,/).click();
+    await botao("Vou ver na TV").click();
+    const doFilme = Number((await c.chamada()).dados.em);
+    await ajudante.olhar(doFilme, 0, 61, NA_HBO);
+    await ajudante.olhar(doFilme, 62, 63, { ligada: false });
+    await voltarDepoisDe(pagina, 63);
+    await c.contando("TV desligada. Você parou em 1h02, e eu continuo daí quando ela ligar.");
+    await pagina.locator("#ficha").getByText("Parou em 1h02 de 2h35.").waitFor();
+    await c.fiscalizar("a ficha do filme com a TV desligada");
+    await botao("Voltar").click();
+    assert.deepEqual(await c.cartazes("Assistindo"), ["Duna", "Dark"]);
+    await elo(/^Duna, .*parou: 1h02$/i).waitFor();
+  }, { tela: [360, 640] }));
+
   test("na série, diz o episódio; o Cancelar para o ajudante, também no que ele achou sozinho", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     await porNaLista(c, "Dark", "Duna");
@@ -903,7 +953,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
 
     const daTv = sorteio.locator(".novidades");
     await daTv.getByText("Sorteio automático de Sitcom: 1 de ").waitFor();
-    await daTv.getByText("Na TV: Dark T1 E1.").waitFor();
+    await daTv.getByText("Dark T1 E1. Chamando o ajudante").waitFor();
     assert.equal(await automatico.count(), 0, "com a TV passando, no lugar do botão fica como ela vai");
     assert.equal(await botao("Parar o sorteio", sorteio).count(), 0, "e só no alto");
     await c.fiscalizar("o Sortear com a TV passando");
@@ -973,7 +1023,8 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const { onde, dados } = await c.chamada();
     const em = Number(dados.em);
     assert.equal(onde, "acompanhar");
-    await diz("Na TV: Succession T1 E1. Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.");
+    // Até a TV estar nele, ninguém diz que ele está nela.
+    await diz(/^Succession T1\u00a0E1\. Chamando o ajudante\. Se ele estiver em outro celular, leva até 15 minutos\.$/);
     await diz("Sorteio automático de Sitcom: 1 de ");
     assert.equal(await botao(AUTOMATICO).count(), 0, "com ela na TV, no lugar do botão fica como vai");
     await c.fiscalizar("a página do tópico, com o sorteio automático começando");
@@ -982,7 +1033,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const abriu = async (minuto, tv, sessao = em) => (await ajudante.olhar(em, minuto, minuto, tv, sessao)).abrirNaTv?.link ?? null;
     assert.equal(await abriu(0, NO_INICIO), "https://play.hbomax.com/video/watch/76331101");
     await voltarDepoisDe(pagina, 0);
-    await diz("Na TV: Succession T1 E1. Abrindo na HBO Max.");
+    await diz(/^Succession T1\u00a0E1\. Abrindo na HBO Max\.$/);
     const succession = (posicao) => ({ ...NA_HBO, tocando: true, titulo: "Succession", posicao: posicao * UM_MINUTO, duracao: 60 * UM_MINUTO });
     assert.equal(await abriu(1, succession(1)), null);
     assert.equal(await abriu(30, succession(30)), null);
@@ -1006,14 +1057,14 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // Pular abre o seguinte na hora, e dois toques não pulam dois.
     await botao("Pular", naEstante).dblclick();
     const pulou = Number((await c.chamada()).dados.em);
-    await diz("Na TV: Succession T1 E2. Abrindo na HBO Max.");
+    await diz(/^Succession T1\u00a0E2\. Abrindo na HBO Max\.$/);
     assert.equal((await ajudante.olhar(pulou, 0, 0, dark(2))).abrirNaTv.link, "https://play.hbomax.com/video/watch/76331102");
     await ajudante.olhar(pulou, 1, 1, succession(1));
     await ajudante.olhar(pulou, 10, 10, succession(10));
     // A pessoa foi ver outra coisa: o sorteio espera ela, sem tomar a TV.
     for (const m of [12, 15]) assert.equal((await ajudante.olhar(pulou, m, m, NO_INICIO)).abrirNaTv, null);
     await voltarDepoisDe(pagina, 15);
-    await diz(/^Na TV: Succession T1\u00a0E2\. Parei em 1\d min, porque a TV saiu do episódio\. Toque em Continuar para voltar a ele\.$/);
+    await diz(/^Succession T1\u00a0E2\. Parei em 1\d min, porque a TV saiu do episódio\. Toque em Continuar para voltar a ele\.$/);
     await botao("Continuar", naEstante).click();
     const continuou = Number((await c.chamada()).dados.em);
     await botao("Pular", naEstante).waitFor();
@@ -1036,7 +1087,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao("Vou ver na TV").waitFor();
     assert.equal((await ajudante.olhar(continuou, 4, 4, dark(1))).fixo, null);
     await botao("Voltar").click();
-    await naInicial.getByText("Na TV:").waitFor({ state: "hidden" });
+    await naInicial.getByText("Sorteio automático de Sitcom:").waitFor({ state: "hidden" });
     await botao("Sitcom 2").click();
     await botao(AUTOMATICO).waitFor();
   }));
@@ -1072,14 +1123,14 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     casa.mundo.fora = true;
     await comecar.click();
     await pagina.getByText("Sem internet").first().waitFor();
-    await naEstante.getByText("Na TV:").waitFor({ state: "hidden" });
+    await naEstante.getByText("Sorteio automático de Sitcom:").waitFor({ state: "hidden" });
     await c.chamada();
     casa.mundo.fora = false;
 
     await botao(AUTOMATICO).click();
     const chegar = await segurar(pagina, "**/api/mistura");
     await comecar.click();
-    await naEstante.getByText("Na TV: Succession T1 E1. Chamando o ajudante…").waitFor();
+    await naEstante.getByText("Succession T1 E1. Chamando o ajudante…").waitFor();
     assert.ok(await botao("Pular", naEstante).isDisabled(), "ainda não há o que pular");
     const em = Number((await c.chamada()).dados.em);
     await chegar();
@@ -1093,7 +1144,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal((await ajudante.olhar(em, 3, 3, NA_NETFLIX)).fixo.titulo, "Dark T1 E1 na TV");
     const parar = await segurar(pagina, "**/api/vendo");
     await botao("Parar", naEstante).click();
-    await naEstante.getByText("Na TV:").waitFor({ state: "hidden" });
+    await naEstante.getByText("Sorteio automático de Sitcom:").waitFor({ state: "hidden" });
     await botao(AUTOMATICO).waitFor();
     await parar();
     assert.equal((await ajudante.olhar(em, 4, 4, NA_NETFLIX)).fixo, null);

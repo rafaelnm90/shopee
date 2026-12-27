@@ -53,8 +53,8 @@ const respostasDaTv = ({ n, respostas }) => h("div", { class: "botoes" }, respos
   h("button", { type: "button", class: resposta === "sou" ? "botao aceso" : "botao", onclick: () => AO_RESPONDER[resposta](n) }, rotulo)));
 
 /** O que o ajudante acompanha, como o naTvAgora o conta: a pessoa vê que ele está contando, diz se é ela, e pula ou para o automático. */
-export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, onde, texto, duvida, mistura }) => [
-  h("p", null, onde || ["Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" "))], `. ${texto}`),
+export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, onde, nela, texto, duvida, mistura }) => [
+  h("p", null, onde || [nela && "Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" "))], `. ${texto}`),
   duvida && respostasDaTv(duvida),
   mistura && h("p", { class: "apoio" }, `Sorteio automático${mistura.topico && ` de ${mistura.topico}`}: ${mistura.vez} de ${mistura.total}.`),
   mistura && h("div", { class: "botoes" },

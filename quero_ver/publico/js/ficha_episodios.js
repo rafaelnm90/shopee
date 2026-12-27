@@ -3,11 +3,12 @@
  * mostra onde está. Só existe para a série de que se sabem os episódios, e isso vem do TMDB.
  */
 
+import { ondeParou } from "./ajudante.js";
 import { avisosAgora } from "./avisos.js";
 import { duracao, h, hoje, icone, plural } from "./base.js";
 import { andamento, comecou, daTemporada, mesmoEpisodio, numeroDo, quemViu, sigla } from "./episodios.js";
 import { marcarEpisodios, temporadaDe } from "./nucleo.js";
-import { avisarEpisodios, perguntarDosDeAntes, quandoSai, seletor, viEpisodio } from "./pecas.js";
+import { ateOnde, avisarEpisodios, perguntarDosDeAntes, quandoSai, seletor, viEpisodio } from "./pecas.js";
 
 /** A temporada comprida, de novela ou de anime, vem em pedaços deste tamanho: inteira, não acabaria mais de rolar. */
 const POR_PARTE = 50;
@@ -17,8 +18,11 @@ const POR_SAIR = 3;
 const partesDe = (t) => t.porTemporada.flatMap(([temporada, quantos]) =>
   Array.from({ length: Math.ceil(quantos / POR_PARTE) }, (_, i) => daTemporada(t, temporada).slice(i * POR_PARTE, (i + 1) * POR_PARTE)));
 
-/** O tempo do episódio e, no dia dele, que estreia hoje: do streaming que não espera a noite, ninguém diz a hora. */
-const dadosDo = (sobre) => [duracao(sobre?.minutos), sobre?.estreia === hoje() && "estreia hoje"].filter(Boolean);
+/**
+ * O tempo do episódio, ou até onde a pessoa foi nele, se `parou` no meio, e, no dia dele, que estreia hoje: do streaming que não espera a
+ * noite, ninguém diz a hora.
+ */
+const dadosDo = (sobre, parou) => [parou ? ateOnde(parou) : duracao(sobre?.minutos), sobre?.estreia === hoje() && "estreia hoje"].filter(Boolean);
 
 /** Uma parte se chama pelo primeiro episódio dela. */
 const chaveDa = ([{ temporada, episodio }]) => `${temporada}-${episodio}`;
@@ -65,12 +69,13 @@ export function criarEpisodios() {
       return daVez.replaceChildren(h("p", { class: "linha-texto" }, h("strong", null, total === 1 ? "Você viu o episódio que saiu" : `Você viu os ${total} episódios`), h("span", { class: "apoio" }, vem)));
     }
     const sobre = temporadaDe(t, proximo.temporada)?.[proximo.episodio - 1];
+    const parou = ondeParou(t);
     daVez.replaceChildren(
       h("p", { class: "linha-texto" },
-        h("span", { class: "apoio" }, comecou(t) ? "O próximo é o" : "Comece pelo"),
+        h("span", { class: "apoio" }, parou ? "Continue o" : comecou(t) ? "O próximo é o" : "Comece pelo"),
         h("strong", null, h("b", null, sigla(t, proximo)), sobre?.nome && ` ${sobre.nome}`),
         // Cada dado fica inteiro na linha: "10 de 186" não se parte no meio.
-        h("span", { class: "apoio" }, [...dadosDo(sobre), quantos].map((dado) => dado.replaceAll(" ", "\u00a0")).join(" · "))),
+        h("span", { class: "apoio" }, [...dadosDo(sobre, parou), quantos].map((dado) => dado.replaceAll(" ", "\u00a0")).join(" · "))),
       h("button", { type: "button", class: "botao", onclick: () => viEpisodio(t, proximo) }, icone("olho"), "Vi este"),
       h("span", { class: "quanto-viu", "aria-hidden": "true", estilo: { "--viu": `${(vistos / total) * 100}%` } }));
   }

@@ -78,7 +78,7 @@ test("no filme, conta o tempo em que a TV fica no streaming certo e marca sozinh
   await acompanhar(1, 4, NO_INICIO);
   assert.equal((await olhar(5, NA_HBO)).fixo.texto, "Começou agora. Marco sozinho quando acabar.");
   assert.equal((await acompanhar(6, 50, NA_HBO)).fixo.texto, "45 min de 2h35. Marco sozinho quando acabar.");
-  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", onde: null, texto: "45 min de 2h35. Marco sozinho quando acabar.", daVez: null, duvida: null, aberto: null, mistura: null });
+  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", onde: null, nela: true, texto: "45 min de 2h35. Marco sozinho quando acabar.", daVez: null, duvida: null, aberto: null, mistura: null });
   assert.equal((await daLista(DUNA)).estado, "quero");
 
   const fim = await acompanhar(51, 160, NA_HBO);
@@ -129,8 +129,48 @@ test("outro streaming, a pausa e a TV desligada não contam; a que só não resp
   assert.equal((await olhar(57, { erro: "sem resposta" })).fixo.texto, "31 min de 2h35. Marco sozinho quando acabar.");
   await acompanhar(58, 59, { erro: "sem resposta" });
   assert.equal((await olhar(60, NA_HBO)).fixo.texto, "35 min de 2h35. Marco sozinho quando acabar.");
-  assert.equal((await acompanhar(61, 67, { erro: "sem resposta" })).fixo.texto, "Não achei a TV no Wi-Fi. Ela está ligada?");
+  assert.equal((await acompanhar(61, 67, { erro: "sem resposta" })).fixo.texto, "TV desligada. Você parou em 35 min, e eu continuo daí quando ela ligar.");
   assert.equal((await olhar(68, NA_HBO)).fixo.texto, "35 min de 2h35. Marco sozinho quando acabar.", "de tanto tempo sem ver a TV, não se sabe o que ela mostrou");
+});
+
+/* Decisão do Rafael: README.md, a TV desligada. */
+test("a TV que para de responder foi desligada: o celular confere logo, e o aviso, a tela do ajudante e o app dizem onde ela parou", async () => {
+  await porNaLista(DARK);
+  await foiVer(DARK, { partes: episodios([1, 1], [1, 2], [2, 1]) });
+  await acompanhar(0, 60, NA_NETFLIX, { sessao: 0 });
+  const CALADA = { erro: "sem resposta" };
+  const doApp = async () => {
+    const { naTv, parou } = await dono("GET", "ajudante");
+    return [naTv && [naTv.nela, naTv.texto], parou[DARK.id]];
+  };
+  const contando = [[true, "10 min de 50 min. Marco sozinho quando acabar."], undefined];
+  assert.deepEqual(await doApp(), contando, "o que está na TV ainda não parou");
+
+  const { espera, fixo } = await olhar(61, CALADA);
+  assert.deepEqual([espera, fixo.titulo, await doApp()], [15, "Dark T1 E2 na TV", contando], "uma vez só pode ser o Wi-Fi");
+  assert.equal((await olhar(61, CALADA)).espera, 15, "a mesma olhada, de novo: a resposta não tinha chegado ao celular");
+  const desligou = await olhar(61.3, CALADA);
+  const frase = "TV desligada. Você parou em 10 min, e eu continuo daí quando ela ligar.";
+  assert.deepEqual([desligou.espera, desligou.fixo.titulo, desligou.fixo.texto], [60, "Dark T1 E2", frase]);
+  assert.deepEqual(desligou.cartoes, [{ ativa: false, estado: "TV desligada.", vendo: "", foi: null, texto: "Você parou Dark T1 E2 em 10 min.", botoes: [] }]);
+  assert.deepEqual(await doApp(), [[false, frase], { temporada: 1, episodio: 2, ms: 50 * UM_MINUTO, visto: 10 * UM_MINUTO }]);
+
+  // Ela ligou de novo: segue de onde estava, sem perguntar nada.
+  const voltou = await acompanhar(75, 76, NA_NETFLIX);
+  assert.deepEqual([voltou.fixo.titulo, voltou.fixo.texto.slice(0, 16)], ["Dark T1 E2 na TV", "11 min de 50 min"]);
+  // A que diz que está desligada não deixa dúvida. Quando ela não volta, o app segue sabendo onde a pessoa parou.
+  assert.match((await olhar(77, DESLIGADA)).fixo.texto, /^TV desligada\. Você parou em 12 min,/);
+  assert.deepEqual((await acompanhar(78, 120, DESLIGADA)).avisos, [[117, "Dark T1 E2 parou em 12 min"]]);
+  assert.deepEqual(await doApp(), [null, { temporada: 1, episodio: 2, ms: 50 * UM_MINUTO, visto: 12 * UM_MINUTO }]);
+  // Do que ela vai ver de novo, e a TV ainda não mostra, vale onde parou.
+  await foiVer(DARK, { em: 200, partes: episodios([1, 2], [2, 1]) });
+  assert.deepEqual((await doApp())[1].visto, 12 * UM_MINUTO);
+});
+
+test("o celular que sai do Wi-Fi não diz que a TV foi desligada", async () => {
+  await foiVer(DUNA);
+  await acompanhar(0, 10, NA_HBO, { sessao: 0 });
+  for (const erro of ["outro-wifi", "sem-wifi"]) assert.doesNotMatch((await acompanhar(11, 14, { erro })).fixo.texto, /desligada/, erro);
 });
 
 test("as olhadas que ficaram sem internet para mandar contam quando chegam", async () => {
@@ -233,7 +273,7 @@ test("quem saiu no fim de um episódio e volta já está no seguinte; quando a T
   await foiVer(DARK, { partes: episodios([1, 1], [1, 2]) });
   await acompanhar(0, 42, NA_NETFLIX, { sessao: 0 });
   const saiu = await acompanhar(43, 60, { erro: "sem resposta" });
-  assert.deepEqual([saiu.avisos, saiu.fixo.titulo, saiu.fixo.texto], [[[45, "Dark T1 E1 visto"]], "Dark T1 E1 na TV", "Já marquei. Se vier outro episódio, sigo contando."]);
+  assert.deepEqual([saiu.avisos, saiu.fixo.titulo, saiu.fixo.texto], [[[45, "Dark T1 E1 visto"]], "Dark T1 E1", "TV desligada. Este já marquei como visto."]);
   assert.deepEqual([(await olhar(61, NA_NETFLIX)).fixo.titulo, (await olhar(62, NA_NETFLIX)).fixo.texto], ["Dark T1 E2 na TV", "1 min de 50 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui."]);
 
   // A TV que diz o ponto volta pela tela inicial do streaming, e é o ponto que mostra em qual ela está.
@@ -840,10 +880,11 @@ test("com outra pessoa vendo a outra TV, segue a de quem tocou, também em pausa
   assert.equal(await conta(0, 10, [noQuarto, { ...SALA, ...NA_HBO }], { sessao: 0 }), "10 min de 2h35. Marco sozinho quando acabar.");
   assert.equal(await conta(11, 15, [noQuarto, { ...SALA, ...NA_HBO, tocando: false }]), "Parado em 11 min. Volto a contar quando você der o play.");
   assert.equal(await conta(16, 20, [noQuarto, { ...SALA, ...NA_HBO }]), "15 min de 2h35. Marco sozinho quando acabar.");
-  assert.equal(await conta(21, 22, [{ ...QUARTO, ligada: false }, { ...SALA, erro: "sem resposta" }]), "15 min de 2h35. Marco sozinho quando acabar.");
+  assert.equal(await conta(21, 21, [{ ...QUARTO, ligada: false }, { ...SALA, erro: "sem resposta" }]), "15 min de 2h35. Marco sozinho quando acabar.");
+  assert.equal(await conta(22, 22, [{ ...QUARTO, ligada: false }, { ...SALA, erro: "sem resposta" }]), "TV desligada. Você parou em 15 min, e eu continuo daí quando ela ligar.");
   assert.equal(await conta(23, 23, [{ ...QUARTO, ligada: false }, { ...SALA, ...NA_HBO }]), "18 min de 2h35. Marco sozinho quando acabar.");
   // O aplicativo que ninguém conhece só vale na TV em que ela estava.
-  assert.equal(await conta(24, 30, [{ ...QUARTO, ligada: true, app: "com.exemplo.jogo" }, { ...SALA, ligada: false }]), "Parado em 19 min. Volto a contar quando a TV estiver na HBO Max.");
+  assert.equal(await conta(24, 30, [{ ...QUARTO, ligada: true, app: "com.exemplo.jogo" }, { ...SALA, ligada: false }]), "TV desligada. Você parou em 19 min, e eu continuo daí quando ela ligar.");
   assert.equal(await conta(31, 40, [{ ...QUARTO, ...NA_HBO }, { ...SALA, ligada: false }]), "28 min de 2h35. Marco sozinho quando acabar.");
   // As duas no mesmo streaming: a que ela via antes, se não está em pausa.
   assert.equal(await conta(41, 41, [{ ...SALA, ...NA_HBO }, { ...QUARTO, ...NA_HBO, tocando: true, posicao: 90 * UM_MINUTO }]), "1h30 de 2h35. Marco sozinho quando acabar.");

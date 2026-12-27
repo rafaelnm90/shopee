@@ -1,6 +1,7 @@
 /** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
-import { ErroDaFonte, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
+import { ondeParou } from "./ajudante.js";
+import { ErroDaFonte, avisar, diaMarcado, duracao, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { andamento, comecou, emDia, pulados, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
@@ -173,11 +174,28 @@ const caixinhaDaLista = (fitaDe, beiradaDe, ditoDe = fitaDe) => (t) => {
 /** A da lista mostra em que streaming o título está. */
 export const cartaoDaLista = caixinhaDaLista(seloDo, rodapeDoCartaz);
 
-/** A de uma série começada diz qual é o próximo episódio. Só diz: marcar é na ficha, porque aqui bastaria um toque sem querer. */
-const oProximo = (t) => `Próximo: ${sigla(t, andamento(t).proximo)}`;
-export const cartaoDaComecada = caixinhaDaLista(() => "", (t) => h("span", { class: "placa apagada" }, h("span", null, oProximo(t))), oProximo);
+const emMinutos = (ms) => duracao(Math.max(1, Math.round(ms / 60_000)));
+/** Até onde a pessoa foi no filme, ou no episódio, em que parou (ondeParou, no ajudante.js): "Parou em 1h01 de 2h35". */
+export const ateOnde = ({ visto, ms }) => `Parou em ${emMinutos(visto)} de ${emMinutos(ms)}`;
 
-/** O botão de pôr e tirar da lista: "+" quando está fora, aceso com o visto quando está dentro. `escrito` põe o texto junto. */
+/**
+ * A do que a pessoa começou diz em que ponto do filme, ou em qual episódio, ela parou ou, sem isso, qual é o próximo da série. Só diz:
+ * marcar é na ficha, porque aqui bastaria um toque sem querer.
+ */
+function emQuePe(t) {
+  const parou = ondeParou(t);
+  if (!parou) return `Próximo: ${sigla(t, andamento(t).proximo)}`;
+  return `Parou: ${parou.episodio ? sigla(t, parou) : emMinutos(parou.visto)}`;
+}
+export const cartaoDaComecada = caixinhaDaLista(() => "", (t) => h("span", { class: "placa apagada" }, h("span", null, emQuePe(t))), emQuePe);
+
+/** Se a pessoa já viu o título da lista ou, da série que ainda vai ter episódio, tudo o que saiu. */
+const jaViu = (item) => Boolean(item) && ["visto", "espera"].includes(parteDaLista(item));
+
+/**
+ * O botão de pôr e tirar da lista: "+" quando está fora, aceso quando está dentro. O do que a pessoa já viu é verde e só abre a ficha:
+ * tirar da lista aqui, num toque sem querer, apagaria que ela viu. `escrito` põe o texto junto.
+ */
 function botaoDaLista(t, { escrito = false } = {}) {
   const botao = h("button", { type: "button", class: escrito ? "por" : "mais" });
   const atualizar = () => {

@@ -4,7 +4,7 @@
  */
 
 import { noServico } from "../publico/js/servicos.js";
-import { UM_MINUTO } from "./contagem.js";
+import { UM_MINUTO, desligou } from "./contagem.js";
 import { comNome } from "./marcas.js";
 import { comoEstaAMistura } from "./mistura.js";
 import { perguntaDeAgora } from "./perguntas.js";
@@ -14,12 +14,20 @@ import { minutos } from "./vendo.js";
 
 const quanto = (passou, total) => (passou < UM_MINUTO ? "Começou agora" : `${minutos(passou)} de ${minutos(total)}`);
 
+/** A TV em que ela via foi desligada: onde ela parou. */
+function comoFicou({ duvida, marcada, visto }) {
+  if (duvida) return "TV desligada. Era você que estava vendo?";
+  if (marcada) return "TV desligada. Este já marquei como visto.";
+  return `TV desligada. ${visto < UM_MINUTO ? "Quando ela ligar, conto de novo." : `Você parou em ${minutos(visto)}, e eu continuo daí quando ela ligar.`}`;
+}
+
 /** O que se acompanha, em uma frase, para o aviso que fica no celular enquanto ele olha e para a ficha do título. */
 export function comoEsta(vendo) {
   if (vendo.mistura) return comoEstaAMistura(vendo);
   const parte = vendo.partes[vendo.parte] || vendo.partes.at(-1);
   if (!vendo.noticia) return "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
   if (vendo.semTv === "sem-wifi") return porqueSemTv(vendo.semTv);
+  if (desligou(vendo)) return comoFicou(vendo);
   if (vendo.duvida && vendo.certo) return perguntaDeAgora(vendo).texto;
   if (vendo.marcada) return `${vendo.duvida ? "Já guardei" : "Já marquei"}. Se vier outro episódio, sigo contando.`;
   if (vendo.certo) return `${quanto(vendo.visto, parte.ms)}. Marco sozinho quando acabar.`;
@@ -107,10 +115,18 @@ function botoesDa(olhada, acompanhado) {
   ].filter(Boolean);
 }
 
+const DESLIGADA = "TV desligada.";
+
 /** Se a TV está ativa e em que streaming ou, sem isso, o porquê, numa frase. */
 export function estadoDa(olhada) {
   if (olhada.erro) return porqueSemTv(olhada.erro);
-  return olhada.ligada === false ? "TV desligada." : `TV ativa agora, ${ondeEsta(olhada)}.`;
+  return olhada.ligada === false ? DESLIGADA : `TV ativa agora, ${ondeEsta(olhada)}.`;
+}
+
+/** Onde ela parou na TV que foi desligada. Do que ninguém disse que era ela, ou do que mal tinha começado, nada. */
+function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
+  if (duvida || marcada || visto < UM_MINUTO || !partes[parte]) return "";
+  return `Você parou ${comNome(t, partes[parte])} em ${minutos(visto)}.`;
 }
 
 /**
@@ -119,8 +135,9 @@ export function estadoDa(olhada) {
  * ele acompanha nesta TV, se for nela.
  */
 export function cartaoDa(olhada, acompanhado) {
-  const estado = estadoDa(olhada);
-  if (olhada.erro || olhada.ligada === false) return { ativa: false, estado, vendo: "", foi: null, texto: "", botoes: [] };
+  const desligada = Boolean(acompanhado) && desligou(acompanhado);
+  const estado = desligada ? DESLIGADA : estadoDa(olhada);
+  if (olhada.erro || olhada.ligada === false) return { ativa: false, estado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [] };
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
   return { ativa: true, estado, ...passa, botoes: botoesDa(olhada, acompanhado) };

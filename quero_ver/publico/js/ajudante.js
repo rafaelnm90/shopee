@@ -5,7 +5,7 @@
  */
 
 import { avisar, h } from "./base.js";
-import { quemViu, sigla } from "./episodios.js";
+import { andamento, mesmoEpisodio, quemViu, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { estado, mudou, naLista } from "./nucleo.js";
 import { dadosDoServico, quemAbre, semRepetir } from "./servicos.js";
@@ -17,15 +17,17 @@ const DE_NOVO = 30_000;
 
 /**
  * O que se sabe dos ajudantes, também sem internet: os `ligados` ({nome, tv, tipo, versao, desde, noticia}), a `versao` que há para
- * baixar, o `daqui`, que é a hora em que se ligou o deste celular, e o `convite`, a hora do que ainda não foi usado.
+ * baixar, o `daqui`, que é a hora em que se ligou o deste celular, o `convite`, a hora do que ainda não foi usado, e onde ela `parou`
+ * em cada título na TV (ondeParou).
  */
-let sei = { ligados: [], versao: null, daqui: 0, convite: 0, ...lerDoCelular() };
+let sei = { ligados: [], versao: null, daqui: 0, convite: 0, parou: {}, ...lerDoCelular() };
 /**
- * O que está na TV agora, {id, titulo, episodio, onde, texto, daVez, duvida, aberto, mistura}: o `daVez`, {temporada, episodio, solto,
- * visto}, é o episódio que se conta e quanto já passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta de se é a
- * pessoa que está vendo, com o `onde`, "A TV está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só disse o streaming
- * e o título é um palpite; e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular
- * ou Continuar, que não vale enquanto se espera a resposta ao último toque.
+ * O que está na TV agora, ou o ajudante espera que esteja, {id, titulo, episodio, onde, nela, texto, daVez, duvida, aberto, mistura}: o
+ * `nela` diz que ele já está nela, com ela ligada; o `daVez`, {temporada, episodio, solto, visto}, é o episódio que se conta e quanto já
+ * passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta de se é a pessoa que está vendo, com o `onde`, "A TV
+ * está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só disse o streaming e o título é um palpite; e a `mistura`,
+ * {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular ou Continuar, que não vale enquanto se
+ * espera a resposta ao último toque.
  */
 let agora = null;
 /** O que ela ainda pode responder: o que passou na TV sem ninguém dizer que era ela, e o streaming que ficou aberto sem se saber no quê (servidor/perguntas.js e quem_via.js). */
@@ -77,6 +79,14 @@ export const oQuePassou = () => passou.flatMap((p) => {
 /** Os tempos em que um streaming ficou aberto na TV, do mais antigo ao mais novo: [{n, s, nome, de, ate, texto}]. */
 export const ondeFicou = () => ficou;
 export const abertoNaTv = () => aberto;
+/**
+ * Onde a pessoa parou na TV, no meio do filme ou do próximo episódio dela: {temporada, episodio, ms, visto}, com o tempo dele e quanto
+ * ela já viu. Null é que não parou, ou que já o viu por outro caminho.
+ */
+export function ondeParou(t) {
+  const lugar = temAjudante() && sei.parou[t.id];
+  return lugar && (lugar.episodio ? mesmoEpisodio(andamento(t).proximo, lugar) : t.estado !== "visto") ? lugar : null;
+}
 /** Como vai o que a pessoa foi ver no toque `em`; undefined é que ainda não se sabe. */
 export const comoVaiOToque = (em) => (temAjudante() ? situacoes.get(em) : "perdeu");
 
@@ -92,10 +102,10 @@ async function conferir(em) {
   const minha = ++vez;
   try {
     await indo;
-    const { ligados, versao, situacao, naTv, ...semResposta } = await pedirAoServidor("GET", "ajudante", { params: { em } });
+    const { ligados, versao, situacao, naTv, parou = {}, ...semResposta } = await pedirAoServidor("GET", "ajudante", { params: { em } });
     if (minha !== vez) return conferindo;
     const novo = sei.convite && ligados.find((a) => a.desde >= sei.convite);
-    guardar({ ligados, versao, daqui: novo ? novo.desde : sei.daqui, convite: novo ? 0 : sei.convite });
+    guardar({ ligados, versao, parou, daqui: novo ? novo.desde : sei.daqui, convite: novo ? 0 : sei.convite });
     if (em) situacoes.set(em, situacao);
     agora = naTv;
     ({ passou = [], ficou = [], aberto = null } = semResposta);

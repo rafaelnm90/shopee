@@ -1,10 +1,10 @@
 /**
- * A tela inicial, a locadora: o letreiro, a busca e as prateleiras das séries começadas, do que a pessoa quer ver, das séries
+ * A tela inicial, a locadora: o letreiro, a busca e as prateleiras do que a pessoa começou, do que ela quer ver, das séries
  * que esperam episódio, do que ela pode gostar e do que ela já viu. Cada prateleira mostra os mais recentes; a lista inteira,
  * com os filtros, fica na estante.
  */
 
-import { naTvAgora, temAjudante } from "./ajudante.js";
+import { naTvAgora, ondeParou, temAjudante } from "./ajudante.js";
 import { podeOferecerAvisos, recusarAvisos } from "./avisos.js";
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
@@ -103,7 +103,7 @@ export function criarTelaLista({ aoVerTudo }) {
     faltaDizer.mostrar(lugarParaPerguntar());
     mostrarNovidades(quer);
     mostrarOferta({ quer, espera });
-    const comecadas = quer.filter((t) => comecou(t) && andamento(t).proximo);
+    const comecadas = quer.filter((t) => (comecou(t) && andamento(t).proximo) || ondeParou(t));
     assistindo.el.hidden = !comecadas.length;
     assistindo.mostrar(comecadas, { contagem: `— ${comecadas.length}` });
     paraVer.mostrar(quer.slice(0, NA_PRATELEIRA), {

@@ -22,7 +22,7 @@
 import { MAIS_SEGUIDOS, mesmoEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { aQueHoras, deQuandoAQuando, desdeQuando } from "./brasilia.js";
-import { MESMA_VEZ, UM_MINUTO, novaDuvida } from "./contagem.js";
+import { MESMA_VEZ, UM_MINUTO, desligou, novaDuvida, saiu } from "./contagem.js";
 import { lerJson } from "./segredos.js";
 import { contaOQueToca, mostrando, oQueToca, servicoDa, soOAplicativo } from "./tv.js";
 
@@ -173,6 +173,19 @@ export function daquiEmDiante(quemVia, vendo, agora) {
   const guardada = duvida?.porque === "lugar" ? duvida.antes : duvida && semResposta(vendo);
   if (guardada?.partes.length) quemVia.passou[t.id] = { ...guardada, seguinte: null };
   Object.assign(vendo, { duvida: null, sinal: agora });
+}
+
+/**
+ * Onde ela parou no meio de cada título, para o app dizer: {id: {temporada, episodio, ms, visto}}, com o tempo do filme, ou do episódio, e
+ * quanto dele ela já viu. O que está na TV ainda não parou, e o que mal tinha começado não conta.
+ */
+export function ondeParou({ parou }, vendo, agora) {
+  const lugares = { ...parou };
+  if (vendo?.certoEm && !vendo.fim && !vendo.duvida) {
+    lugares[vendo.t.id] = !vendo.marcada && (desligou(vendo) || saiu(vendo, agora)) ? lugarEm(vendo, vendo.parte, vendo.visto) : null;
+  }
+  return Object.fromEntries(Object.entries(lugares).filter(([, lugar]) => lugar?.visto >= UM_MINUTO)
+    .map(([id, { temporada, episodio, ms, visto }]) => [id, { temporada, episodio, ms, visto }]));
 }
 
 /* Quando não perguntar. */

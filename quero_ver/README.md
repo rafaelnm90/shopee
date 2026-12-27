@@ -249,6 +249,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   ajudante identificou que passou por 2, mas mesmo assim não foi marcado automático no aplicativo". O que passou na TV aparece visto no
   app, sempre. O que o app sabe sozinho, como a ficha nova, só passa à frente da versão que ele tinha: a lista deste celular pode ainda
   não saber do que o ajudante marcou.
+- 27/12/2026: "eu desliguei a televisão [...] a ideia é que o aplicativo identifique que foi desligado e que então foi parado de assistir
+  o episódio 2". A TV desligada quase nunca avisa, só deixa de responder. Por isso, na primeira vez sem resposta, o ajudante olha de novo
+  em 15 segundos, e na segunda diz que ela foi desligada e em que ponto ele parou. Esse ponto fica no app: a ficha manda continuar dali, e
+  a prateleira Assistindo mostra também o filme que ficou no meio. O alto da lista só diz "Na TV" enquanto passa alguma coisa nela.
 
 ## Onde fica cada coisa
 
