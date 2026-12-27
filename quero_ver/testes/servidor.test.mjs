@@ -208,8 +208,8 @@ async function comLinks() {
   return dono;
 }
 const FAROL = [
-  { servico: "hbo", link: "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555", tipo: "subscription" },
-  { servico: "apple", link: "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1", tipo: "rent" },
+  { servico: "hbo", link: "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555", video: null, tipo: "subscription" },
+  { servico: "apple", link: "https://tv.apple.com/br/movie/o-farol-sumido/umc.cmc.mentira0filme0sumido?playableId=tvs.1", video: null, tipo: "rent" },
 ];
 
 test("os links diretos: só com a chave certa, e cada título é perguntado uma vez só", async () => {
@@ -291,6 +291,20 @@ test("os lugares grátis: o servidor guarda o jeito de ver, e a resposta vale s�
   assert.deepEqual(await deGraca("movie/7"), [["plutotv"], 36], "a data que já passou quando a resposta veio não faz perguntar todo dia");
   await deGraca("movie/7");
   assert.equal(perguntas.length, 4);
+});
+
+test("o endereço que já abre tocando: a resposta guardada sem ele só é pedida de novo por quem vai abrir na TV, e uma vez", async () => {
+  const dono = await comLinks();
+  const pagina = "https://play.hbomax.com/movie/99999999-2222-3333-4444-555555555555";
+  const linha = ambiente.BANCO.prepare("INSERT INTO links (titulo, opcoes, em) VALUES ('movie/9', ?1, ?2)");
+  await linha.bind(JSON.stringify([{ servico: "hbo", link: pagina, tipo: "subscription" }]), Date.now()).run();
+  const video = async (busca = "") => (await dono("GET", `/api/links/movie/9${busca}`)).dados.opcoes.map((o) => o.video);
+  assert.deepEqual([await video(), perguntas.length], [[undefined], 0]);
+  recusas = [[200, { streamingOptions: { br: [
+    { service: { id: "hbo" }, type: "subscription", link: pagina, videoLink: "https://play.hbomax.com/video/watch/9" },
+    { service: { id: "prime" }, type: "subscription", link: "https://www.primevideo.com/detail/9", videoLink: "javascript:alert(1)" },
+  ] } }]];
+  for (const vez of [1, 2]) assert.deepEqual([await video("?video=1"), perguntas.length], [["https://play.hbomax.com/video/watch/9", null], 1], `na ${vez}ª vez`);
 });
 
 test("do título que o TMDB não acha no Brasil, a resposta dos links vale 4 dias, mesmo com a assinatura nela", async (t) => {

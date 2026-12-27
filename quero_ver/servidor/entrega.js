@@ -1,0 +1,96 @@
+/**
+ * Pôr na TV o que a pessoa mandou abrir: o título do Vamos assistir (ajudante.js) e cada episódio da mistura (mistura.js). No `vendo`, o
+ * `abrir`, {s, link}, é o streaming e o endereço que esperam uma TV, com o `link` null enquanto o app ainda o procura; quando uma recebe,
+ * ele passa a `entregue`, com o que ela mostrava nessa hora em `antes`. Daqui só sai o endereço: quem o abre nela é o ajudante, e quem
+ * escolhe a TV é o tvDaVez (contagem.js).
+ */
+
+import { mesmoEpisodio } from "../publico/js/episodios.js";
+import { TROCANDO, UM_MINUTO } from "./contagem.js";
+import { lerJson } from "./segredos.js";
+import { codigosDe, ehEste, episodioDa, inteiro, mostrando, texto } from "./tv.js";
+import { emAndamento } from "./vendo.js";
+
+/** Quanto a TV tem para ligar e receber o que vai abrir. */
+export const ESPERA_ABRIR = 20 * UM_MINUTO;
+/** Quanto o app tem para achar o endereço, contado do toque. */
+const ESPERA_O_ENDERECO = 45_000;
+
+export const endereco = (v) => (/^https:\/\/\S{1,500}$/.test(v) ? v : null);
+
+/** O que o app quer que uma TV abra, conferido. Null é o streaming cujo aplicativo não se conhece nas TVs: mandar o endereço não adiantaria. */
+export function paraAbrir({ s, link } = {}) {
+  const certo = texto(s, 60);
+  return codigosDe(certo).length ? { s: certo, link: endereco(link) } : null;
+}
+
+/**
+ * O app achou o que uma TV deve abrir do que ela foi ver no toque `em`, ou viu que não há, com o `abrir` null. Isso fica numa gaveta à
+ * parte: o ajudante pode estar mexendo no `vendo` nesta mesma hora, e um apagaria o que o outro gravou.
+ */
+export const chegouOEndereco = (gaveta, { em, abrir }) => gaveta.guardar("endereco", JSON.stringify({ em: inteiro(em), abrir: abrir ? paraAbrir(abrir) : null }));
+
+/** Põe no `vendo` o endereço que ele esperava, se já chegou. */
+export async function buscarOEndereco(gaveta, vendo) {
+  if (!vendo.abrir || vendo.abrir.link) return;
+  const chegou = await lerJson(gaveta, "endereco");
+  if (chegou?.em !== vendo.em) return;
+  if (chegou.abrir?.link) vendo.abrir = chegou.abrir;
+  else delete vendo.abrir;
+}
+
+/** Do que a pessoa foi ver, o endereço que não serve mais: ele já está numa TV, não foi achado, ou nenhuma que o abra ligou a tempo. */
+export function largarOEndereco(vendo, em) {
+  const { abrir, certoEm, mistura } = vendo;
+  if (abrir && !mistura && (certoEm || em - vendo.em > (abrir.link ? ESPERA_ABRIR : ESPERA_O_ENDERECO))) delete vendo.abrir;
+}
+
+/** Se a TV já está no título e no episódio que ela receberia: abrir de novo voltaria ao começo. A que não diz o episódio pode estar noutro. */
+function jaEstaNele({ t, partes: [primeira] }, olhada) {
+  if (!ehEste(t, olhada) || !mostrando({ ...olhada, tocando: null })) return false;
+  return !primeira.episodio || mesmoEpisodio(episodioDa(olhada, t), primeira);
+}
+
+/**
+ * Se o que a TV mostra ainda não é o que ela vai abrir: ela espera receber, ou continua no que mostrava quando recebeu. Sem isto, o fim
+ * do episódio de antes valeria para o da mistura, e a fila inteira seria marcada sem passar. A TV que só diz o aplicativo não deixa saber,
+ * e conta desde que o recebeu; na Fire TV se ouve se ele toca, e o silêncio de antes de começar é o menu ou a escolha do perfil.
+ *
+ * O que ela foi ver pode começar também sem isso, com o controle: numa TV que não abre, na que já está nele, ou naquela em que a troca já
+ * teria acontecido.
+ */
+export function aindaNaoEEle(vendo, olhada) {
+  const { abrir, entregue, antes, certoEm, mistura } = vendo;
+  const { em, titulo, mais, posicao, mudo, abre } = olhada;
+  if (mistura ? abrir || mistura.pergunta : abrir && abre && !certoEm && !jaEstaNele(vendo, olhada)) return true;
+  if (!entregue || (!mistura && (certoEm || em - antes.em >= TROCANDO))) return false;
+  if (!(titulo || posicao)) return Boolean(mudo) && !certoEm;
+  if (titulo !== antes.titulo || mais !== antes.mais) return false;
+  if (posicao === null && antes.posicao === null) return em - antes.em < TROCANDO;
+  return posicao !== null && antes.posicao !== null && posicao >= antes.posicao;
+}
+
+/** Entrega à TV, na resposta ao ajudante, o que ela ainda não recebeu, e o devolve, {s, link}, ou null. */
+export function entregar(vendo, { em, tv, titulo, mais, posicao, ligada, abre }) {
+  if (!vendo.abrir?.link || vendo.certoEm || ligada !== true || !abre) return null;
+  Object.assign(vendo, { entregue: vendo.abrir, antes: { em, titulo, mais, posicao }, tv });
+  delete vendo.abrir;
+  delete vendo.naoAbriu;
+  return vendo.entregue;
+}
+
+/** Uma resposta ao ajudante se perdeu no caminho, e podia ser a que levava o endereço: se a TV ainda não chegou a ele, vai de novo. */
+export function respostaPerdida(vendo) {
+  if (vendo.entregue && !vendo.certoEm) vendo.abrir = vendo.entregue;
+}
+
+/** Se a TV acabou de receber o que vai abrir e ainda pode estar chegando a ele, na última olhada nela. */
+export const estaAbrindo = ({ entregue, abrir, antes, certoEm, naoAbriu, olhou }) => Boolean(entregue && !abrir && !certoEm && !naoAbriu) && olhou - antes.em < TROCANDO;
+
+/** O que uma TV diz quando não abriu: nenhum aplicativo dela conhece o endereço (FireTv.java), ou o que conhece não abriu. */
+const NAO_ABRIU = /^(nenhum aplicativo|Error)/m;
+/** A TV respondeu ao pedido de abrir o endereço `link`. Se ela não o abriu, a pessoa fica sabendo na hora, sem esperar a troca. */
+export async function abriuOuNao(gaveta, { link, disse }) {
+  const vendo = await lerJson(gaveta, "vendo");
+  if (emAndamento(vendo) && vendo.entregue?.link === link && NAO_ABRIU.test(disse)) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, naoAbriu: true }));
+}

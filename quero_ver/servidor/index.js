@@ -11,8 +11,8 @@
  * - escreve em português a sinopse que o TMDB só tem em inglês (GET e POST /api/sinopses/...; sinopses.js);
  * - pergunta no celular se a pessoa viu até o fim, na hora em que acaba (/api/avisos; avisos.js);
  * - marca sozinho o que ela vê na TV, pelo que o ajudante conta (/api/ajudante, /api/vendo; ajudante.js) ou pela foto da tela, no
- *   toque dela (foto.js), guarda o que passou sem ninguém dizer que era ela, até a resposta (perguntas.js), e põe na TV um episódio
- *   atrás do outro (/api/mistura; mistura.js);
+ *   toque dela (foto.js), guarda o que passou sem ninguém dizer que era ela, até a resposta (perguntas.js), e põe na TV o que ela
+ *   escolheu (entrega.js) ou um episódio atrás do outro (/api/mistura; mistura.js);
  * - confere todo dia as séries que esperam episódio, e avisa quando sai (episodios_novos.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
@@ -22,6 +22,7 @@ import { TABELAS_DAS_LEITURAS } from "./a_fundo.js";
 import { TABELAS_DO_AJUDANTE, abriu, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, sair, tocou } from "./ajudante.js";
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
+import { chegouOEndereco } from "./entrega.js";
 import { conferirEpisodios } from "./episodios_novos.js";
 import { lerAFoto } from "./foto.js";
 import { comecarMistura, seguirMistura } from "./mistura.js";
@@ -296,9 +297,12 @@ async function comAChaveDosLinks(ambiente, perguntar) {
   });
 }
 
+const ehEndereco = (link) => /^https:\/\/\S+$/.test(link);
+
 /**
- * As páginas de um título nos streamings, que a API devolve todas de uma vez: [{servico, link, tipo, ate}], o `tipo` é o jeito de
- * ver, e o `ate`, quando ele sai de lá, se ela souber. Null é o título que ela não conhece.
+ * As páginas de um título nos streamings, que a API devolve todas de uma vez: [{servico, link, video, tipo, ate}], o `video` é o
+ * endereço que já abre tocando, ou null, o `tipo` é o jeito de ver, e o `ate`, quando ele sai de lá, se ela souber. Null é o título que
+ * ela não conhece.
  */
 async function paginasDoTitulo(ambiente, chave, titulo) {
   const resposta = await perguntarAosLinks(ambiente, chave, titulo);
@@ -307,9 +311,10 @@ async function paginasDoTitulo(ambiente, chave, titulo) {
     throw new Recusa(502, "fora", resposta.status);
   });
   const unicas = new Map();
-  for (const { service, link, type: tipo, expiresOn } of (dados?.streamingOptions?.br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
+  for (const { service, link, videoLink, type: tipo, expiresOn } of (dados?.streamingOptions?.br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
     const chave = `${service?.id} ${link}`;
-    if (typeof service?.id === "string" && /^https:\/\/\S+$/.test(link) && !unicas.has(chave)) unicas.set(chave, { servico: service.id, link, tipo: tipo ?? null, ...(expiresOn && { ate: expiresOn * 1000 }) });
+    if (typeof service?.id !== "string" || !ehEndereco(link) || unicas.has(chave)) continue;
+    unicas.set(chave, { servico: service.id, link, video: ehEndereco(videoLink) ? videoLink : null, tipo: tipo ?? null, ...(expiresOn && { ate: expiresOn * 1000 }) });
   }
   return [...unicas.values()];
 }
@@ -328,9 +333,9 @@ async function linksDosEpisodios(titulo, ambiente) {
 }
 
 /** Até quando vale a resposta que veio `em`: um mês ou, sem a página que o app procura, uns dias; e só até um lugar grátis dela sair. */
-function valeAte(opcoes, em, falta) {
-  // A guardada sem o jeito de ver não diz o que é grátis.
-  if (opcoes.some((o) => o.tipo === undefined)) return 0;
+function valeAte(opcoes, em, { falta, video }) {
+  // A guardada sem o jeito de ver não diz o que é grátis, e a sem o `video` só faz falta a quem vai abrir na TV.
+  if (opcoes.some((o) => o.tipo === undefined || (video && o.video === undefined))) return 0;
   const temTodas = opcoes.length && falta.every((servico) => opcoes.some((o) => o.servico === servico));
   return Math.min(em + (temTodas ? VALIDADE_DOS_LINKS : VALIDADE_SEM_A_PROCURADA), ...opcoes.filter((o) => o.tipo === "free" && o.ate > em).map((o) => o.ate));
 }
@@ -338,20 +343,20 @@ function valeAte(opcoes, em, falta) {
 /**
  * Cada título é perguntado uma vez e fica guardado. `falta` são os streamings de que o app procura a página: quando uma delas
  * não está na resposta guardada, ele pode ter chegado lá depois. Também pode ser "onde", do título que o TMDB não acha no
- * Brasil: aí ninguém mais diz quando ele chega ou sai. Sem resposta nova, vale a de antes, mesmo vencida. Vai junto o `ate`,
- * quando o app pode perguntar de novo.
+ * Brasil: aí ninguém mais diz quando ele chega ou sai. O `video` é o app querer o endereço que já abre tocando. Sem resposta nova, vale
+ * a de antes, mesmo vencida. Vai junto o `ate`, quando o app pode perguntar de novo.
  */
-async function links(titulo, falta, ambiente) {
+async function links(titulo, quer, ambiente) {
   const banco = ambiente.BANCO;
   const agora = Date.now();
   const linha = await banco.prepare("SELECT opcoes, em FROM links WHERE titulo = ?1").bind(titulo).first();
   const deAntes = linha && { opcoes: JSON.parse(linha.opcoes) };
-  if (deAntes) deAntes.ate = valeAte(deAntes.opcoes, linha.em, falta);
+  if (deAntes) deAntes.ate = valeAte(deAntes.opcoes, linha.em, quer);
   if (deAntes?.ate > agora) return responder(deAntes);
   try {
     const opcoes = (await comAChaveDosLinks(ambiente, (chave) => paginasDoTitulo(ambiente, chave, titulo))) || [];
     await banco.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em").bind(titulo, JSON.stringify(opcoes), agora).run();
-    return responder({ opcoes, ate: valeAte(opcoes, agora, falta) });
+    return responder({ opcoes, ate: valeAte(opcoes, agora, quer) });
   } catch (erro) {
     if (erro instanceof Recusa && deAntes) return responder(deAntes);
     throw erro;
@@ -484,6 +489,9 @@ async function atender(pedido, ambiente, aplicativo) {
     case "PUT /api/vendo":
       if (!(await foiVerNaTv(banco, segredos(banco), await corpoDo(pedido)))) throw new Recusa(400, "pedido");
       return responder({ ok: true });
+    case "PUT /api/vendo/endereco":
+      await chegouOEndereco(segredos(banco), await corpoDo(pedido));
+      return responder({ ok: true });
     case "PUT /api/mistura": {
       const pedida = await corpoDo(pedido);
       if (!(await (pedida.fila ? comecarMistura : seguirMistura)(banco, segredos(banco), pedida))) throw new Recusa(pedida.fila ? 400 : 409, "pedido");
@@ -506,7 +514,7 @@ async function atender(pedido, ambiente, aplicativo) {
   const semSinopse = ["GET", "POST"].includes(pedido.method) && url.pathname.match(/^\/api\/sinopses\/((?:movie|tv)\/\d{1,9})$/)?.[1];
   if (semSinopse) return sinopse(pedido, semSinopse, ambiente);
   const titulo = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/((?:movie|tv)\/\d{1,9})$/)?.[1];
-  if (titulo) return links(titulo, (url.searchParams.get("falta") || "").split(",").filter(Boolean), ambiente);
+  if (titulo) return links(titulo, { falta: (url.searchParams.get("falta") || "").split(",").filter(Boolean), video: url.searchParams.has("video") }, ambiente);
   const serie = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/(tv\/\d{1,9})\/episodios$/)?.[1];
   if (serie) return linksDosEpisodios(serie, ambiente);
   throw new Recusa(404, "sumiu");

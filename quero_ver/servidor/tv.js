@@ -126,12 +126,21 @@ export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== 
 /** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. O que estava escrito na tela some com os controles do vídeo, e não conta. */
 export const contaOQueToca = (olhada) => olhada.tocando !== null || (!olhada.lido && (olhada.posicao !== null || Boolean(oQueToca(olhada))));
 
-const SEM_TV = {
+/** Os porquês que só a pessoa resolve, com qualquer TV. */
+const SO_A_PESSOA = {
   "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",
-  "outro-wifi": "O celular está em outro Wi-Fi, longe desta TV.",
   "nao-conhece": "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo.",
 };
-export const porqueSemTv = (erro) => SEM_TV[erro] || "Não achei a TV no Wi-Fi. Ela está ligada?";
+/** Por que esta TV não respondeu, sem fazer disso um problema: as da pessoa podem ser de casas diferentes (README.md, Decisões do Rafael). */
+export const porqueSemTv = (erro) => SO_A_PESSOA[erro] || (erro === "outro-wifi" ? "Está em outro Wi-Fi." : "Desligada ou longe daqui.");
+/** Se a TV só não foi achada. */
+export const naoAchada = ({ erro }) => Boolean(erro) && !SO_A_PESSOA[erro];
+/** Nenhuma TV da pessoa respondeu: o que ela faz e, com o `depois`, o que ele faz então. */
+export function semNenhumaTv(erro, depois = "") {
+  if (erro === "nao-conhece") return porqueSemTv(erro);
+  const dizeres = erro === "sem-wifi" ? "O celular está sem Wi-Fi. Ligue o Wi-Fi dele" : "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela";
+  return `${dizeres}${depois && `, e eu ${depois}`}.`;
+}
 
 /** O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */
 export async function anotarNoDiario(gaveta, brutas, olhadas) {

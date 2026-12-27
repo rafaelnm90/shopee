@@ -75,10 +75,10 @@ export async function daLista(t) {
   return itens.find((i) => i.id === `titulos/${t.id}`)?.dados;
 }
 
-/** Ela tocou em Vou ver na TV. */
-export const foiVer = (t, { em = 0, servicos = t.onde.assinatura, partes = [{ ms: t.duracao * UM_MINUTO }] } = {}) => {
+/** Ela disse no app que vai ver isto na TV. O `abrir` é o que o Vamos assistir pede que uma TV abra. */
+export const foiVer = (t, { em = 0, servicos = t.onde.assinatura, partes = [{ ms: t.duracao * UM_MINUTO }], abrir } = {}) => {
   relogio(em);
-  return dono("PUT", "vendo", { em: as(em), t, servicos, partes });
+  return dono("PUT", "vendo", { em: as(em), t, servicos, partes, abrir });
 };
 export const episodios = (...lista) => lista.map(([temporada, episodio]) => ({ temporada, episodio, ms: 50 * UM_MINUTO }));
 

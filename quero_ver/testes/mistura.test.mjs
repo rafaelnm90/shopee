@@ -95,7 +95,7 @@ for (const conta of ["tudo", "aplicativo"]) for (const noFim of ["inicio", "emen
 
 test("conta como vai no aviso do celular e no app, com o que vem depois", async () => {
   await comecar();
-  assert.equal((await dono("GET", "ajudante")).naTv.texto, "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.");
+  assert.deepEqual((({ texto, comecou, chamando }) => [texto, comecou, chamando])((await dono("GET", "ajudante")).naTv), ["Procurando a sua TV…", false, true]);
   const abriu = await olhar(0, NO_INICIO, { sessao: 0 });
   assert.deepEqual(abriu.abrirNaTv, paraAbrir(0, RICK, 1));
   assert.deepEqual([abriu.fixo, abriu.espera], [{ titulo: "Rick and Morty T1 E1 na TV", texto: "Abrindo na HBO Max.", botoes: [["Pular", "parar"], ["Parar", "chega"]], abrir: "#lista" }, 10]);
@@ -104,18 +104,20 @@ test("conta como vai no aviso do celular e no app, com o que vem depois", async 
   assert.deepEqual([fixo.texto, espera, abrirNaTv], ["5 min de 22 min. Depois: BoJack Horseman T1 E1.", 60, null]);
   assert.deepEqual(cartoes, [{ ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "Rick and Morty T1 E1", foi: 23, texto: fixo.texto, botoes: [] }], "quem escolheu o episódio foi ele");
   assert.deepEqual((await dono("GET", "ajudante")).naTv, {
-    id: RICK.id, titulo: "Rick and Morty", episodio: "T1 E1", onde: null, nela: true, texto: "5 min de 22 min. Depois: BoJack Horseman T1 E1.", daVez: { temporada: 1, episodio: 1, visto: 5 * UM_MINUTO }, duvida: null, aberto: null, mistura: { topico: "Desenho", vez: 1, total: 4, seguir: "Pular" },
+    id: RICK.id, titulo: "Rick and Morty", episodio: "T1 E1", onde: null, nela: true, comecou: true, chamando: false, texto: "5 min de 22 min. Depois: BoJack Horseman T1 E1.", daVez: { temporada: 1, episodio: 1, visto: 5 * UM_MINUTO }, duvida: null, aberto: null, mistura: { topico: "Desenho", vez: 1, total: 4, seguir: "Pular" },
   });
   // A TV que não respondeu uma vez não some da conta. O celular sem Wi-Fi não sabe dela, e diz isso.
   assert.equal((await olhar(5.7, { erro: "calada" }, { sessao: 0 })).fixo.texto, "5 min de 22 min. Depois: BoJack Horseman T1 E1.");
-  assert.equal((await olhar(5.8, { erro: "sem-wifi" }, { sessao: 0 })).fixo.texto, "O celular está sem Wi-Fi, e é por ele que falo com a TV.");
+  assert.equal((await olhar(5.8, { erro: "sem-wifi" }, { sessao: 0 })).fixo.texto, "O celular está sem Wi-Fi. Ligue o Wi-Fi dele, e eu sigo daqui.");
   assert.equal((await olhar(6, { ...NA_HBO, tocando: false }, { sessao: 0 })).fixo.texto, "Em pausa, em 6 min. Depois: BoJack Horseman T1 E1.");
 });
 
 test("com a TV desligada, espera ela ligar para abrir; se ela não liga em 20 minutos, desiste e diz", async () => {
   await comecar();
   const { fixo, espera, abrirNaTv } = await olhar(0, DESLIGADA, { sessao: 0 });
-  assert.deepEqual([fixo.texto, espera, abrirNaTv], ["Ligue a TV: assim que ela ligar, abro o episódio na HBO Max.", 10, null]);
+  assert.deepEqual([fixo.titulo, fixo.texto, espera, abrirNaTv], ["Sorteio automático", "TV da sala está desligada. Ligue, e eu começo por Rick and Morty T1 E1 na HBO Max.", 10, null]);
+  assert.equal((await dono("GET", "ajudante")).naTv.comecou, false);
+  assert.equal((await olhar(0.1, { erro: "sem resposta" }, { sessao: 0 })).fixo.texto, "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela, e eu começo por Rick and Morty T1 E1 na HBO Max.");
   const tv = tvQueToca({ ligaEm: 12 });
   await deixarPassar(tv, 0, 13);
   assert.equal(tv.abertos.length, 1);
@@ -468,10 +470,14 @@ test("com duas Google TVs, começa na que está livre e segue nela: a do outro q
   assert.deepEqual((await olhar(25, noFim, { sessao: 0 })).abrirNaTv, paraAbrir(1, BOJACK, 2));
 });
 
-test("na TV que não abre sozinha, ninguém diz que abriu", async () => {
+/* Decisão do Rafael: README.md, falar só da TV que ele achou, e dizer o que fazer. */
+test("na TV que não abre sozinha, diz que ali ele não funciona e o que fazer, e segue esperando uma que abra", async () => {
   await comecar();
-  const { abrirNaTv, fixo } = await olhar(0, [{ tv: "TV LG", tipo: "lg", ...NA_HBO }], { sessao: 0 });
-  assert.deepEqual([abrirNaTv, fixo.texto], [null, "Ligue a TV: assim que ela ligar, abro o episódio na HBO Max."]);
+  const daLg = { tv: "TV LG", tipo: "lg", ...NA_HBO, nome: "HBO Max" };
+  const { abrirNaTv, fixo, cartoes } = await olhar(0, [{ ...SALA, erro: "outro-wifi" }, daLg], { sessao: 0 });
+  const dizeres = "Só a Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei TV LG. Nela, sorteie um e toque em Vamos assistir.";
+  assert.deepEqual([abrirNaTv, fixo.titulo, fixo.texto, cartoes[1].texto], [null, "Sorteio automático", dizeres, dizeres]);
+  assert.deepEqual((await olhar(5, [{ ...SALA, ...NO_INICIO }, daLg], { sessao: 0 })).abrirNaTv, paraAbrir(0, RICK, 1));
 });
 
 /** A Fire TV: o aplicativo da frente e, se ele não conta o que passa, o som dele. */

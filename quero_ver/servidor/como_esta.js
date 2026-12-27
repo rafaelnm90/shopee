@@ -3,13 +3,15 @@
  * para a tela dele.
  */
 
+import { sigla } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { UM_MINUTO, desligou } from "./contagem.js";
+import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
 import { comoEstaAMistura } from "./mistura.js";
 import { perguntaDeAgora } from "./perguntas.js";
 import { ondeEle, soOLugar } from "./quem_via.js";
-import { foraDosStreamings, nomeDoServico, porqueSemTv, servicoDa, soOAplicativo } from "./tv.js";
+import { foraDosStreamings, naoAchada, nomeDoServico, porqueSemTv, semNenhumaTv, servicoDa, soOAplicativo } from "./tv.js";
 import { minutos } from "./vendo.js";
 
 const quanto = (passou, total) => (passou < UM_MINUTO ? "Começou agora" : `${minutos(passou)} de ${minutos(total)}`);
@@ -21,16 +23,43 @@ function comoFicou({ duvida, marcada, visto }) {
   return `TV desligada. ${visto < UM_MINUTO ? "Quando ela ligar, conto de novo." : `Você parou em ${minutos(visto)}, e eu continuo daí quando ela ligar.`}`;
 }
 
+const MARCO_SOZINHO = "eu conto e marco sozinho.";
+
+/** Onde a TV abre, ou a pessoa põe, o que ela escolheu, "na HBO Max", e se a TV que ele achou já está lá. */
+function aondeVai({ servicos, abrir, entregue, achada }) {
+  const quais = servicos.filter(({ s }) => s === (entregue || abrir)?.s);
+  return { onde: ondeEle({ servicos: quais.length ? quais : servicos }), jaLa: servicos.some(({ s }) => s === achada?.s) };
+}
+
+/**
+ * O que falta para começar na TV o que a pessoa escolheu: o que ele já está fazendo ou o que ela faz, com o nome da TV que ele achou. Só
+ * quando não achou nenhuma se fala disso (README.md, Decisões do Rafael).
+ */
+function paraComecar(vendo) {
+  const { t, partes: [primeira], semTv, achada, abrir, entregue } = vendo;
+  const { onde, jaLa } = aondeVai(vendo);
+  const oQue = primeira.episodio ? `o ${sigla(t, primeira)}` : "o filme";
+  const depois = abrir ? `abro ${oQue} nela` : "começo a contar";
+  if (semTv || !achada) return semNenhumaTv(semTv, depois);
+  if (!achada.ligada) return `${achada.nome} está desligada. Ligue, e eu ${depois}.`;
+  if (estaAbrindo(vendo)) return `${achada.nome} está abrindo ${oQue} ${onde}.`;
+  if (abrir && achada.abre) return `Procurando ${oQue} ${onde}…`;
+  const como = jaLa && !entregue ? `já está ${onde}. Ponha ${oQue}` : `${entregue ? "não abriu sozinha" : "está ligada"}. Entre ${onde} com o controle e ponha ${oQue}`;
+  return `${achada.nome} ${como}: ${MARCO_SOZINHO}`;
+}
+
 /** O que se acompanha, em uma frase, para o aviso que fica no celular enquanto ele olha e para a ficha do título. */
 export function comoEsta(vendo) {
   if (vendo.mistura) return comoEstaAMistura(vendo);
   const parte = vendo.partes[vendo.parte] || vendo.partes.at(-1);
-  if (!vendo.noticia) return "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
+  if (!vendo.noticia) return "Procurando a sua TV…";
+  if (!vendo.certoEm && !vendo.duvida) return paraComecar(vendo);
   if (vendo.semTv === "sem-wifi") return porqueSemTv(vendo.semTv);
   if (desligou(vendo)) return comoFicou(vendo);
   if (vendo.duvida && vendo.certo) return perguntaDeAgora(vendo).texto;
   if (vendo.marcada) return `${vendo.duvida ? "Já guardei" : "Já marquei"}. Se vier outro episódio, sigo contando.`;
   if (vendo.certo) return `${quanto(vendo.visto, parte.ms)}. Marco sozinho quando acabar.`;
+  if (vendo.semTv === "outro-wifi") return `Parado em ${minutos(vendo.visto)}: o celular foi para outro Wi-Fi. Volto a contar quando ele voltar ao da TV.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
   if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
   if (vendo.visto < UM_MINUTO) return vendo.pausado ? `Esperando começar ${ondeEle(vendo)}.` : `Esperando a TV entrar ${ondeEle(vendo)}.`;
@@ -76,8 +105,13 @@ function oQueAcompanha(vendo) {
 /** O que ele espera começar nesta TV, ou voltar a ela. Do que ninguém disse que era a pessoa, nada. */
 function oQueEspera(vendo) {
   if (!vendo || vendo.duvida) return "";
+  const oQue = comNome(vendo.t, vendo.partes[vendo.parte]);
+  const { onde, jaLa } = aondeVai(vendo);
+  if (estaAbrindo(vendo)) return `Abrindo ${oQue} ${onde}.`;
   const como = comoEsta(vendo);
-  return `${comNome(vendo.t, vendo.partes[vendo.parte])}: ${como[0].toLowerCase()}${como.slice(1)}`;
+  if (vendo.certoEm) return `${oQue}: ${como[0].toLowerCase()}${como.slice(1)}`;
+  if (vendo.mistura) return como;
+  return jaLa ? `Ponha ${oQue}: ${MARCO_SOZINHO}` : `Para ver ${oQue}, entre ${onde} com o controle: ${MARCO_SOZINHO}`;
 }
 
 /** Se esta TV está num streaming e nunca vai dizer o que passa nele, nem em pausa. */
@@ -134,13 +168,20 @@ function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
  * não se sabe, o `foi`, quanto dele já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O `acompanhado` é o que
  * ele acompanha nesta TV, se for nela.
  */
-export function cartaoDa(olhada, acompanhado) {
+function cartaoDa(olhada, acompanhado) {
   const desligada = Boolean(acompanhado) && desligou(acompanhado);
   const estado = desligada ? DESLIGADA : estadoDa(olhada);
   if (olhada.erro || olhada.ligada === false) return { ativa: false, estado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [] };
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
   return { ativa: true, estado, ...passa, botoes: botoesDa(olhada, acompanhado) };
+}
+
+/** Os cartões das TVs da `rodada`, com o que ele acompanha na de nome `onde`. Se não achou nenhuma, o que fazer vem uma vez só, no primeiro. */
+export function cartoesDa(rodada, acompanhado, onde) {
+  const cartoes = rodada.map((olhada) => cartaoDa(olhada, olhada.tv === onde ? acompanhado : null));
+  if (cartoes.length && rodada.every(naoAchada) && !cartoes.some(({ texto }) => texto)) cartoes[0].texto = semNenhumaTv();
+  return cartoes;
 }
 
 /** O cartão em palavras, para as versões até a 8 do ajudante, que só têm um lugar para elas. */

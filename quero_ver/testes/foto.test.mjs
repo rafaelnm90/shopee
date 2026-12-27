@@ -280,7 +280,7 @@ test("a TV que saiu do streaming não tem o que ler, e o pedido torto ou de quem
   await porNaLista(DUNA);
   for (const [tv, texto] of [
     [{ ...LG, ligada: false }, "TV desligada."],
-    [{ ...LG, ligada: undefined, erro: "outro-wifi" }, "O celular está em outro Wi-Fi, longe desta TV."],
+    [{ ...LG, ligada: undefined, erro: "outro-wifi" }, "Está em outro Wi-Fi."],
     [NO_MENU, "TV ativa agora, fora dos streamings."],
   ]) {
     const resposta = await foto(0, ["Duna", "10:00"], { tv });

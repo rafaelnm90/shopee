@@ -11,19 +11,16 @@
 import { oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
-import { CREDITOS, MESMA_VEZ, SEM_SINAL, UM_MINUTO, calouAgora, comoAcabou, desligou, nosCreditos } from "./contagem.js";
+import { CREDITOS, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, calouAgora, comoAcabou, desligou, nosCreditos } from "./contagem.js";
+import { ESPERA_ABRIR, aindaNaoEEle, endereco, entregar, estaAbrindo } from "./entrega.js";
 import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
 import { comecar, descalar, lerQuemVia, parouEm } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
-import { inteiro, porqueSemTv, texto } from "./tv.js";
+import { inteiro, semNenhumaTv, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, naoSeguir } from "./vendo.js";
 
 const MAIS_NA_FILA = 60;
-/** Quanto a TV tem para ligar e chegar ao episódio. */
-const ESPERA_ABRIR = 20 * UM_MINUTO;
-/** Quanto ela leva para trocar de episódio: até aí, a que segue no mesmo ainda pode estar no de antes, e não se diz que não abriu. */
-const TROCANDO = 2 * UM_MINUTO;
 
 /** De quanto em quanto tempo olhar a TV, em segundos: no meio do episódio, perto do fim ou de algo mudar, e no fim, com a TV que diz o ponto. */
 const NO_MEIO = 60;
@@ -38,8 +35,6 @@ const SEGUIR = "parar";
 const PARAR = "chega";
 
 /* Começar e seguir. */
-
-const endereco = (v) => (/^https:\/\/\S{1,500}$/.test(v) ? v : null);
 
 /**
  * Um episódio da fila, conferido: {id, temporada, episodio, solto, ms, nome, servico: {s, nome}, link, video}. O `video` é o endereço que
@@ -73,7 +68,7 @@ async function daVez(banco, quemVia, mistura, { em, sinal, tv }, agora) {
 const oItem = ({ mistura: { fila, vez } }) => fila[vez];
 /** O episódio da vez, como a TV o diz: a API dos links e o TMDB nem sempre contam os episódios do mesmo jeito. */
 const nomeDele = ({ t, partes }) => comNome(t, partes[0]);
-const paraAbrir = (vendo) => ({ ...vendo, abrir: oItem(vendo).video || oItem(vendo).link });
+const paraAbrir = (vendo) => ({ ...vendo, abrir: { s: oItem(vendo).servico.s, link: oItem(vendo).video || oItem(vendo).link } });
 
 /** A pessoa pediu a mistura no app, no lugar do que estivesse vendo: {em, topico, fila}. Devolve false para o pedido torto. */
 export async function comecarMistura(banco, gaveta, { em, topico, fila }, agora = Date.now()) {
@@ -122,20 +117,6 @@ export async function seguirMistura(banco, gaveta, { em, vez } = {}, agora = Dat
 /* A cada olhada na TV. */
 
 /**
- * Se o que a TV mostra ainda não é o episódio da vez: ele espera a TV ligar ou a pessoa mandar, ou ela continua no que mostrava
- * quando o recebeu. Sem isto, o fim do de antes valeria para ele, e a fila inteira seria marcada sem passar. A TV que só diz o
- * aplicativo não deixa saber, e conta desde que o recebeu; na Fire TV se ouve se ele toca, e o silêncio de antes de começar é o
- * menu ou a escolha do perfil.
- */
-export function aindaNaoEEle({ abrir, antes, certoEm, mistura }, { em, titulo, mais, posicao, mudo }) {
-  if (abrir || mistura.pergunta) return true;
-  if (!(titulo || posicao)) return Boolean(mudo) && !certoEm;
-  if (titulo !== antes.titulo || mais !== antes.mais) return false;
-  if (posicao === null && antes.posicao === null) return em - antes.em < TROCANDO;
-  return posicao !== null && antes.posicao !== null && posicao >= antes.posicao;
-}
-
-/**
  * Se outro título da lista que aparece na TV não encerra a mistura: é o que passava antes, ou o que o streaming emenda nos créditos.
  * O que a pessoa põe no meio do episódio encerra, e o que ela pôs depois de sair dele também.
  */
@@ -159,28 +140,6 @@ async function passarAVez(banco, gaveta, quemVia, vendo, { vistas, olhada }, ago
   return { vendo: mistura.pergunta ? seguinte : paraAbrir(seguinte), avisos };
 }
 
-/** Entrega à TV, na resposta ao ajudante, o episódio que ela ainda não recebeu, e devolve o endereço dele, ou null. O que ela mostra nessa hora fica anotado (aindaNaoEEle). */
-function entregar(vendo, olhada) {
-  const { em, tv, titulo, mais, posicao, ligada } = olhada;
-  if (!vendo.abrir || ligada !== true || !olhada.abre) return null;
-  Object.assign(vendo, { entregue: vendo.abrir, antes: { em, titulo, mais, posicao }, tv });
-  delete vendo.abrir;
-  return vendo.entregue;
-}
-
-/** O que uma TV diz quando não abriu: nenhum aplicativo dela conhece o endereço (FireTv.java), ou o que conhece não abriu. */
-const NAO_ABRIU = /^(nenhum aplicativo|Error)/m;
-/** A TV respondeu ao pedido de abrir o endereço `link`. Se ela não o abriu, a pessoa fica sabendo na hora, sem esperar a troca. */
-export async function abriuOuNao(gaveta, { link, disse }) {
-  const vendo = await lerJson(gaveta, "vendo");
-  if (emAndamento(vendo) && vendo.mistura && vendo.entregue === link && NAO_ABRIU.test(disse)) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, naoAbriu: true }));
-}
-
-/** Uma resposta ao ajudante se perdeu no caminho, e podia ser a que levava o episódio: se a TV ainda não chegou a ele, vai de novo. */
-export function respostaPerdida(vendo) {
-  if (vendo.entregue && !vendo.certoEm) vendo.abrir = vendo.entregue;
-}
-
 /** Em quantos segundos olhar de novo. */
 function proximaOlhada(vendo) {
   const { certo, certoEm, abrir, antes, olhou, partes: [{ ms }], visto, posicao, mistura: { pergunta } } = vendo;
@@ -194,35 +153,40 @@ function proximaOlhada(vendo) {
 
 /**
  * Depois de cada olhada: passa a vez, entrega o seguinte à TV e diz como vai. `vistas` são as partes que acabaram nela. Devolve
- * {vendo, avisos, link, fixo, espera}: o que acompanhar daqui em diante, os avisos para mostrar, o endereço para a TV abrir, o aviso
- * que fica no celular e em quantos segundos olhar de novo. Sem o `fixo`, a mistura acabou.
+ * {vendo, avisos, abrir, fixo, espera}: o que acompanhar daqui em diante, os avisos para mostrar, o que a TV vai abrir (entregar), o
+ * aviso que fica no celular e em quantos segundos olhar de novo. Sem o `fixo`, a mistura acabou.
  */
 export async function depoisDaOlhada(banco, gaveta, quemVia, daAntes, { vistas, olhada }, agora) {
   const { vendo, avisos } = await passarAVez(banco, gaveta, quemVia, daAntes, { vistas, olhada }, agora);
   if (emAndamento(vendo) && demorou(vendo, olhada.em)) {
     avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo));
   }
-  if (!emAndamento(vendo)) return { vendo, avisos, link: null, fixo: null, espera: null };
-  const link = entregar(vendo, olhada);
-  return { vendo, avisos, link, fixo: oFixo(vendo), espera: proximaOlhada(vendo) };
+  if (!emAndamento(vendo)) return { vendo, avisos, abrir: null, fixo: null, espera: null };
+  const abrir = entregar(vendo, olhada);
+  return { vendo, avisos, abrir, fixo: oFixo(vendo), espera: proximaOlhada(vendo) };
 }
 
 /* Dizer como vai. */
 
 const onde = ({ servico: { s, nome } }) => noServico(s, nome);
 
+/** Se ela já passou de esperar: uma TV já esteve num episódio dela, ou recebeu o primeiro. */
+export const jaPassa = ({ mistura: { vez }, certoEm, entregue, abrir }) => Boolean(vez || certoEm || (entregue && !abrir));
+
 /** Como a mistura está, em uma frase, para o aviso que fica no celular e para o app. */
 export function comoEstaAMistura(vendo) {
-  const { mistura: { fila, vez, pergunta }, noticia, semTv, abrir, antes, naoAbriu, olhou, certo, certoEm, visto, partes: [{ ms }] } = vendo;
+  const { mistura: { fila, vez, pergunta }, noticia, semTv, achada, abrir, certo, certoEm, visto, partes: [{ ms }] } = vendo;
   const item = oItem(vendo);
   const depois = fila[vez + 1] ? ` Depois: ${fila[vez + 1].nome}.` : " É o último da fila.";
   if (pergunta === "sinal") return `Faz mais de 4 horas que você não mexe em nada. Toque em Continuar, e abro ${nomeDele(vendo)} na TV.`;
   if (pergunta === "saiu") return `A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro ${nomeDele(vendo)} ${onde(item)}.`;
-  if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
+  if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Procurando a sua TV…";
   if (desligou(vendo)) return `TV desligada. Você parou em ${minutos(visto)}. Para voltar, ligue a TV e toque em Continuar.`;
-  if (semTv && (semTv === "sem-wifi" || !certo)) return porqueSemTv(semTv);
-  if (abrir) return `Ligue a TV: assim que ela ligar, abro o episódio ${onde(item)}.`;
-  if (!certoEm) return !naoAbriu && olhou - antes.em < TROCANDO ? `Abrindo ${onde(item)}.` : `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
+  const eEle = certoEm ? "sigo daqui" : `${jaPassa(vendo) ? "abro" : "começo por"} ${nomeDele(vendo)} ${onde(item)}`;
+  if (semTv && (semTv === "sem-wifi" || !certo)) return semNenhumaTv(semTv, eEle);
+  if (abrir && achada && !achada.abre) return `Só a Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei ${achada.nome}. Nela, sorteie um e toque em Vamos assistir.`;
+  if (abrir) return `${achada?.nome || "A TV"} está desligada. Ligue, e eu ${eEle}.`;
+  if (!certoEm) return estaAbrindo(vendo) ? `Abrindo ${onde(item)}.` : `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
   if (certo) return `${visto < UM_MINUTO ? "Começou agora" : `${minutos(visto)} de ${minutos(ms)}`}.${depois}`;
   if (saiuDele(vendo)) return `Parei em ${minutos(visto)}, porque a TV saiu do episódio. Toque em Continuar para voltar a ele.`;
   return `Em pausa, em ${minutos(visto)}.${depois}`;
@@ -232,7 +196,7 @@ const rotuloDoSeguir = (vendo) => (esperaEla(vendo) ? "Continuar" : "Pular");
 
 /** O aviso que fica no celular. O toque nele abre o app na lista, que diz o mesmo no alto. */
 const oFixo = (vendo) => ({
-  titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || `${nomeDele(vendo)} na TV`,
+  titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || (jaPassa(vendo) ? `${nomeDele(vendo)} na TV` : "Sorteio automático"),
   texto: comoEstaAMistura(vendo),
   botoes: [[rotuloDoSeguir(vendo), SEGUIR], ["Parar", PARAR]],
   abrir: "#lista",

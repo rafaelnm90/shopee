@@ -29,6 +29,8 @@ const SEGUIDOS = 5;
 const FOLGA_DA_MISTURA = UM_MINUTO;
 /** Daqui em diante, de 0 a 1, do episódio só faltam os créditos: a TV que sai dele sozinha chegou ao fim. */
 export const CREDITOS = 0.9;
+/** Quanto a TV leva para chegar ao que acabou de receber: até aí, a que segue no mesmo ainda pode estar no de antes, e não se diz que não abriu. */
+export const TROCANDO = 2 * UM_MINUTO;
 /** O episódio acabou quando falta isto para o fim: em milésimos de segundo ou, com a TV parada, de 0 a 1. */
 const NO_FIM = 5000;
 const PAROU_NO_FIM = 0.03;
@@ -66,18 +68,25 @@ function noLugar(vendo, olhada) {
   return (!aberto || aberto.startsWith("x-") || !vendo.servicos.length) && (!vendo.tv || vendo.tv === olhada.tv);
 }
 
+/** Se o que a pessoa foi ver espera uma TV que o abra sozinha (entrega.js), ou se uma acabou de o receber e ainda vai chegar a ele. */
+const querUmaQueAbra = ({ mistura, abrir, entregue, antes, certoEm, naoAbriu }, em) =>
+  Boolean(mistura || (!certoEm && (abrir || (entregue && !naoAbriu && em - antes.em < TROCANDO))));
+
 /**
  * Das TVs olhadas na mesma hora, a que vale para o que a pessoa foi ver: uma em que ele está com certeza, de preferência
- * tocando e a mesma de antes. Se não está em nenhuma, a que mais tem a dizer; no empate, a primeira da lista do celular. A
- * mistura só passa numa que abre o episódio sozinha: começa numa em que ninguém esteja vendo nada e segue nela até o fim.
+ * tocando e a mesma de antes. Se não está em nenhuma, a que mais tem a dizer; no empate, a primeira da lista do celular. O que a TV
+ * vai abrir sozinha é de uma que faça isso e tenha respondido, e começa numa em que ninguém esteja vendo nada: a que não responde
+ * pode estar em outra casa. A mistura só passa numa dessas, e segue nela até o fim.
  */
 export function tvDaVez(vendo, rodada) {
+  const abrindo = Boolean(vendo) && querUmaQueAbra(vendo, rodada[0].em);
   const pontos = (olhada) => {
     const nele = Boolean(vendo) && noLugar(vendo, { ...olhada, tocando: null });
     const aDeAntes = Boolean(vendo) && vendo.tv === olhada.tv;
     // A de antes que não respondeu agora não diz que a pessoa saiu dali (passar).
     const calada = aDeAntes && vendo.certo && Boolean(olhada.erro);
-    const abre = Boolean(vendo?.mistura) && Boolean(olhada.abre);
+    const responde = !olhada.erro && (Boolean(vendo?.mistura) || olhada.ligada !== false);
+    const abre = abrindo && Boolean(olhada.abre) && (aDeAntes || responde);
     return [abre, abre && (vendo.tv ? aDeAntes : olhada.tocando !== true), nele && certeza(vendo, olhada), calada, nele && olhada.tocando !== false, nele && aDeAntes, nele && ehEste(vendo.t, olhada),
       mostrando(olhada), olhada.ligada === true, !olhada.erro, olhada.erro !== "outro-wifi"].map(Number).join("");
   };
