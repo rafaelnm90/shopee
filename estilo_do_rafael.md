@@ -12,10 +12,10 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   25/12, 10h25).
 - **A frase do começo elegante e sozinha:** serifa dourada com brilho, nunca com a cara da legenda da fala. A imagem mostra o que ela
   diz (a cortina que abre, o filme que a lâmina corta, a capa do livro que vira), e a abertura muda de um vídeo para o outro (24/12).
+  Cada uma só onde faz sentido: o zíper, no que fecha com zíper; no resto, outra que combine com o produto (25/12).
 - **A abertura que é o próprio produto funcionando, diferente das de antes:** no relógio, a frase dentro do mostrador dourado e o ponteiro
   que dá a volta e mostra o vídeo ("gostei dessa animação no começo achei legal e bem diferente", 27/12, 12h53). Procurar em cada produto
   o movimento que só ele tem.
-  Cada uma só onde faz sentido: o zíper, no que fecha com zíper; no resto, outra que combine com o produto (25/12).
 - **O som do que se vê:** o que se move ou se desenha na tela ganha o som dele, parecido com o de verdade e baixinho, embaixo da fala.
   O som imita o gesto que se vê: a linha que contorna uma frase tem o de um lápis traçando, longo e contínuo, e não o de alguém
   escrevendo, com risquinhos curtos; a capa, o do papel (24/12).
