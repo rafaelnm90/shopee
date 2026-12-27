@@ -352,6 +352,12 @@ AVISO_DA_PAUSA_DO_CURSO = ("⏸️ <b>Robô da Shopee Vídeo pausado pelo curso.
                            "robô volta sozinho.")
 AVISO_DA_VOLTA_DO_CURSO = ("▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou ao normal, como antes do curso. A 1ª coisa que "
                            "ele faz é conferir se a Shopee mudou alguma tela nesse tempo, sem postar nada.")
+# Os cursos acabam em 28/12/2026 com a conta suspensa até 02/01: o robô volta, mas o Postar vídeo está fechado, e o treino das
+# telas passa por ele (robo.adiar_treino_da_suspensao). DECISOES.md, Shopee Vídeo.
+AVISO_DA_VOLTA_NA_SUSPENSAO = ("▶️ <b>Curso terminado.</b> O robô da Shopee Vídeo voltou. A sua conta está suspensa pela Shopee até "
+                               "<b>{quando}</b>: até lá, ele não prepara nem posta vídeo, só responde os comentários, lê a Saúde do "
+                               "Vídeo e cuida do Perfil e da vitrine. Quando a conta voltar, a 1ª coisa que ele faz é conferir se a "
+                               "Shopee mudou alguma tela nesse tempo, e depois os vídeos voltam.")
 
 
 def pausa_no_meio_do_curso(config):
@@ -392,6 +398,8 @@ def pausa_do_curso(agora=None):
         alterar_config(robo_pausado=False, robo_pausa_motivo="", pausado_pelo_curso_em="", robo_retomado_em=momento)
         robo.treinar_na_volta()
         logger.info("▶️ [Robô Shopee Vídeo] O curso terminou: o robô voltou.")
+        if robo.suspensa(config, agora):
+            return AVISO_DA_VOLTA_NA_SUSPENSAO.format(quando=robo.quando_acaba(robo.suspenso_ate(config)))
         return AVISO_DA_VOLTA_DO_CURSO
     return ""
 

@@ -359,6 +359,21 @@ def test_agendador_confere_o_celular_no_curso_com_a_postagem_pausada(bm, monkeyp
     rodar(sv.verificar_robo())
 
 
+def test_o_curso_que_acaba_na_suspensao_diz_que_os_videos_esperam_a_conta(bm, monkeypatch, relogio):
+    # Os cursos acabam em 28/12/2026, e a conta fica suspensa até 02/01: o aviso da volta não promete os vídeos antes dela.
+    from datetime import datetime
+    from fuso import fuso_horario
+    relogio("09:00")
+    sv = _painel(bm)
+    fim = datetime.now(fuso_horario) + timedelta(days=5)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    sv.alterar_config(robo_pausado=True, robo_pausa_motivo=sv.cursos_robo.MOTIVO_DA_PAUSA, pausado_pelo_curso_em="2026-12-04 10:00:00",
+                      robo_suspenso_ate=fim.strftime("%Y-%m-%d %H:%M:%S"))
+    aviso = sv.pausa_do_curso()
+    assert f"suspensa pela Shopee até <b>{fim:%d/%m às %H:%M}</b>" in aviso and "não prepara nem posta vídeo" in aviso
+    assert not sv.ler_config()["robo_pausado"] and sv.robo.ler_estado()["treino_depois_da_suspensao"]
+
+
 def test_a_pausa_no_meio_do_curso_volta_sozinha_no_fim(bm, Msg, Est, monkeypatch):
     # Pedido do Rafael (07/12/2026): retomado no meio do curso e pausado de novo por ele, o robô volta a postar sozinho
     # quando o curso termina (a pausa dele de antes do curso continua valendo no fim).
