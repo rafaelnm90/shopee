@@ -2486,15 +2486,18 @@ def letreiro_do_momento(momento, tamanho, cor=COR_DA_FORTE):
     return saida.getvalue()
 
 
-def _momento_no_lugar(momento, tamanho, cor, lado=MINIATURA_A_DIREITA):
-    """(imagem, x, y) do texto do momento no alto, do lado oposto ao da miniatura (lado) ou, sem ela, no meio."""
+def _momento_no_lugar(momento, tamanho, cor, lado=MINIATURA_A_DIREITA, desce=0):
+    """
+    (imagem, x, y) do texto do momento no alto, do lado oposto ao da miniatura (lado) ou, sem ela, no meio; desce: os px que ele desce
+    junto com ela (miniatura_abaixo).
+    """
     imagem = letreiro_do_momento(momento, tamanho, cor)
     x = X_DO_MOMENTO - FOLGA_DO_MOMENTO
     if lado == MINIATURA_A_ESQUERDA:
         x = TELA[0] - x - _medidas_do_png(imagem)[0]
     elif lado == SEM_MINIATURA:
         x = (TELA[0] - _medidas_do_png(imagem)[0]) // 2
-    return imagem, x, LUGARES_DOS_TEXTOS[LUGAR_PADRAO][1] - FOLGA_DO_MOMENTO
+    return imagem, x, LUGARES_DOS_TEXTOS[LUGAR_PADRAO][1] - FOLGA_DO_MOMENTO + desce
 
 
 def letreiro_da_chamada(texto, largura_maxima=None, linhas_maximas=2):
@@ -2973,12 +2976,17 @@ ALTO_SEM_A_IA = "a IA não respondeu"
 ALTO_FORA_DO_FORMATO = "a resposta veio fora do formato"
 
 
-def caixa_do_alto(lado=MINIATURA_A_DIREITA):
-    """O retângulo dos nossos textos no alto (CAIXA_DO_ALTO), do lado oposto ao da miniatura (lado) ou, sem ela, no meio."""
+def caixa_do_alto(lado=MINIATURA_A_DIREITA, desce=0):
+    """
+    O retângulo dos nossos textos no alto (CAIXA_DO_ALTO), do lado oposto ao da miniatura (lado) ou, sem ela, no meio; desce: os px que
+    ele desce junto com ela (miniatura_abaixo).
+    """
     x1, y1, x2, y2 = CAIXA_DO_ALTO
     if lado == SEM_MINIATURA:
-        return ((TELA[0] - x2 + x1) // 2, y1, (TELA[0] + x2 - x1) // 2, y2)
-    return (TELA[0] - x2, y1, TELA[0] - x1, y2) if lado == MINIATURA_A_ESQUERDA else CAIXA_DO_ALTO
+        x1, x2 = (TELA[0] - x2 + x1) // 2, (TELA[0] + x2 - x1) // 2
+    elif lado == MINIATURA_A_ESQUERDA:
+        x1, x2 = TELA[0] - x2, TELA[0] - x1
+    return x1, y1 + desce, x2, y2 + desce
 
 
 def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
@@ -2988,18 +2996,20 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
     começo, a vantagem e a chamada, P442 1), do tamanho dele (_letreiro_no_lugar, como o _letreiros o põe: as
     manchetes no vidro nos textos feitos desde a P442 1) e com a folga FOLGA_DA_CAIXA_DO_ALTO, para a 2ª pergunta do
     alto ver o lugar de cada um. Quando falta ou se repete um deles, os tempos dos que ficam mudam
-    (horarios_dos_textos), e cada momento leva o retângulo dos maiores (caixa_do_alto).
+    (horarios_dos_textos), e cada momento leva o retângulo dos maiores (caixa_do_alto). Com a miniatura embaixo da coisa do
+    criador, eles descem com ela (textos["desce"]).
     """
-    partes = partes_na_tela(textos)
+    partes, desce = partes_na_tela(textos), textos.get("desce") or 0
     manchete = VIDRO if manchetes_no_vidro(textos) else caixa_dos_textos()
     escritos, fundos = [], []
     for n, texto in enumerate(partes):
         if texto is not None:
             escritos.append(str(texto or ""))
             fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else manchete)
-    caixas = [_caixa_no_alto(_letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado)) for texto, fundo in zip(escritos, fundos) if texto]
+    caixas = [_caixa_no_alto(_letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado, desce))
+              for texto, fundo in zip(escritos, fundos) if texto]
     if not all(escritos) or len(set(escritos)) < len(escritos):
-        x1, y1, x2, y2 = caixa_do_alto(lado)
+        x1, y1, x2, y2 = caixa_do_alto(lado, desce)
         # Com a frase do começo em 3 linhas, o retângulo dos maiores desce até o pé dela.
         pes = [caixa[3] for caixa, texto in zip(caixas, filter(None, escritos)) if _em_tres_linhas(texto)]
         return [(x1, y1, x2, max([y2, *pes]))] * len(escritos)
@@ -3145,7 +3155,8 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
         duracao = videos.duracao(video)
         do_momento = momentos_nos_vaos(textos["momentos"], _tempos_das_partes(textos, duracao, na_cena), duracao)
         textos["momentos"], tamanho = do_momento, tamanho_dos_momentos(do_momento)
-        conferidos += [(momento, _caixa_no_alto(_momento_no_lugar(momento, tamanho, COR_DA_FORTE, lado))) for momento in do_momento]
+        conferidos += [(momento, _caixa_no_alto(_momento_no_lugar(momento, tamanho, COR_DA_FORTE, lado, textos.get("desce") or 0)))
+                       for momento in do_momento]
     if not conferidos:
         return 0, 0, {}
     lugares = [(*((momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]), caixa)
@@ -3390,19 +3401,25 @@ FOLGA_DA_SETA = 10
 def _quanto_desce(textos, lado):
     """
     Quantos px a miniatura desce, no lado dela, para ficar embaixo de tudo o que o criador pôs no alto, com a folga; None quando ela
-    chegaria à seta ou aos ícones do app, ou sem saber onde a coisa dele está (P81).
+    chegaria à seta ou aos ícones do app, ou sem saber onde a coisa dele está (P81). O que ele pôs no lado dos nossos textos também
+    conta, porque eles descem com ela (_letreiros), a não ser que só por isso ela já não coubesse.
     """
     if _canto_ocupado_sem_onde(textos, lado):
         return None
     largura, altura = TELA
     x, meia = centro_da_miniatura(LARGURA_DA_MINIATURA, lado)[0], LARGURA_DA_MINIATURA / 2 + FOLGA_DA_MINIATURA
-    topo = CANTO_DA_MINIATURA[1]
-    for esquerda, direita, de_cima, base, *_tempo in sorted(textos.get("por_cima", ()), key=lambda caixa: caixa[2]):
-        if (esquerda * largura / 100 < x + meia and direita * largura / 100 > x - meia and base * altura / 100 > topo - FOLGA_DA_MINIATURA
-                and de_cima * altura / 100 < topo + LARGURA_DA_MINIATURA + FOLGA_DA_MINIATURA):
-            topo = math.ceil(base * altura / 100) + FOLGA_DA_MINIATURA
+    dos_textos = caixa_do_alto(lado)
     limite = min(ALTO_DOS_ICONES, caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA)[1]) - FOLGA_DA_SETA
-    return topo - CANTO_DA_MINIATURA[1] if topo + LARGURA_DA_MINIATURA <= limite else None
+    for colunas in ([(x - meia, x + meia), (dos_textos[0], dos_textos[2])], [(x - meia, x + meia)]):
+        topo = CANTO_DA_MINIATURA[1]
+        for esquerda, direita, de_cima, base, *_tempo in sorted(textos.get("por_cima", ()), key=lambda caixa: caixa[2]):
+            if (any(esquerda * largura / 100 < x2 and direita * largura / 100 > x1 for x1, x2 in colunas)
+                    and base * altura / 100 > topo - FOLGA_DA_MINIATURA
+                    and de_cima * altura / 100 < topo + LARGURA_DA_MINIATURA + FOLGA_DA_MINIATURA):
+                topo = math.ceil(base * altura / 100) + FOLGA_DA_MINIATURA
+        if topo + LARGURA_DA_MINIATURA <= limite:
+            return topo - CANTO_DA_MINIATURA[1]
+    return None
 
 
 def miniatura_abaixo(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
@@ -5069,11 +5086,11 @@ def _em_tres_linhas(texto):
     return len(texto) > MAXIMO_EM_DUAS_LINHAS or "\n" in texto
 
 
-def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
+def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA, desce=0):
     """
     (imagem, x, y) do texto da tela (com o fundo; a chamada, na caixa dela; o fundo VIDRO, a manchete no vidro, P442
     1) no lugar (LUGARES_DOS_TEXTOS). Com a miniatura à esquerda (lado, P192 1), o "alto" passa para a direita, ao lado
-    dela; sem ela, para o meio.
+    dela; sem ela, para o meio. desce: os px que o "alto" desce junto com a miniatura (miniatura_abaixo).
     """
     x_do_lugar, topo, largura_maxima, linhas_maximas = LUGARES_DOS_TEXTOS[lugar]
     if lugar == "alto" and lado != MINIATURA_A_DIREITA:
@@ -5096,7 +5113,7 @@ def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
         if x_do_lugar is not None:
             x += MARGEM_DO_VIDRO if x_do_lugar < 0 else -MARGEM_DO_VIDRO
         topo -= MARGEM_DO_VIDRO
-    return imagem, x, topo
+    return imagem, x, topo + (desce if lugar == "alto" else 0)
 
 
 def _cobre_o_criador(caixa, inicio, fim, do_criador):
@@ -5303,7 +5320,7 @@ def com_pulinho(letreiro):
 
 
 def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, por_cima=(), anotar=None,
-               nos_momentos=None, momentos=(), cor_da_forte=COR_DA_FORTE):
+               nos_momentos=None, momentos=(), cor_da_forte=COR_DA_FORTE, desce=0):
     """
     ([(imagem, início, fim, x, y)], textos que entraram): os textos ([(texto, fundo)], na ordem; vazios e
     repetidos saem; o texto None deixa a parte dele vazia, e os outros ficam no tempo da parte deles: a parte do
@@ -5315,7 +5332,9 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
     na maior parte do vídeo, lugares: lugares_dos_textos) não aparece, e os outros aparecem no tempo deles
     (escolha do Rafael, 13/11, P220 1: DECISOES.md, Shopee Vídeo). momentos: os textos do momento (textos["momentos"]), na
     letra deles, nos vãos dos outros (momentos_nos_vaos), com a palavra forte na cor_da_forte. anotar (dict) recebe quantos
-    não entraram "pelo_criador" e "pelo_produto" (o produto ou um rosto), quando algum.
+    não entraram "pelo_criador" e "pelo_produto" (o produto ou um rosto), quando algum. desce: os px que todos descem junto com a
+    miniatura, quando ela vai embaixo da coisa que o criador pôs nos dois cantos de cima (miniatura_abaixo); o que chegaria à seta
+    não entra.
     """
     fundos, ordem = {}, []
     for texto, fundo in textos:
@@ -5337,11 +5356,15 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
     todos = [(texto, inicio, fim, None) for texto, inicio, fim in das_partes]
     todos += [(momento["texto"], momento["inicio"], momento["fim"], momento) for momento in do_momento]
     for texto, inicio, fim, momento in sorted(todos, key=lambda item: item[1]):
-        imagem, x, y = _momento_no_lugar(momento, tamanho, cor_da_forte, lado) if momento \
-            else _letreiro_no_lugar(texto, fundos[texto], lugar, lado)
+        imagem, x, y = _momento_no_lugar(momento, tamanho, cor_da_forte, lado, desce) if momento \
+            else _letreiro_no_lugar(texto, fundos[texto], lugar, lado, desce)
         largura, altura = _medidas_do_png(imagem)
         livre = momento.get("livre") if momento else None
-        if _cobre_o_criador((x, y, x + largura, y + altura), inicio, fim, do_criador):
+        # Embaixo da coisa do criador, só o que se vê do texto conta: a folga transparente do PNG dele encosta nela.
+        folga = 0 if not desce else FOLGA_DO_MOMENTO if momento else MARGEM_DO_VIDRO if fundos[texto] == VIDRO else 0
+        visto = (x + folga, y + folga, x + largura - folga, y + altura - folga)
+        if (_cobre_o_criador(visto, inicio, fim, do_criador)
+                or desce and visto[3] > caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA)[1]):
             pelo_criador += 1
         elif not (_livre_na_hora(lugar, inicio, fim, nos_momentos, lugares) if livre is None else livre):
             pelo_produto += 1
@@ -5406,8 +5429,10 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     escolhas = escolhas_certas(escolhas)
     caixa = VIDRO if vidro else caixa_dos_textos(cor)
     fora = {}
+    # Com a miniatura embaixo da coisa do criador, os textos vão ao lado dela, como em todo vídeo.
+    desce = (escolhas.get(MINIATURA_ABAIXO) or [0])[0] if escolhas["miniatura"] != SEM_MINIATURA else 0
     letreiros, textos = _letreiros([(nome, caixa), (vantagem, caixa), (chamada, FUNDO_DA_CHAMADA)], lugar, original,
-                                   escolhas["miniatura"], lugares, por_cima, fora, nos_momentos, momentos, cor_da_forte)
+                                   escolhas["miniatura"], lugares, por_cima, fora, nos_momentos, momentos, cor_da_forte, desce)
     # As caixas do alto entram com o pulinho e saem sumindo (P240 1); a legenda da fala fica parada.
     letreiros = [com_pulinho(letreiro) for letreiro in letreiros]
     subida = SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0
@@ -5986,6 +6011,11 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         canto = _canto_no_corpo(corpo_da_skill, dict(escolhas, miniatura=canto))
     if da_foto and textos:
         textos["da_foto"] = canto
+    # Com coisa do criador nos dois cantos de cima, a miniatura vai logo embaixo dela, e os nossos textos e a chamada descem junto: antes
+    # da conferência do lugar deles e do estilo.
+    if textos and not corpo_da_skill and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
+        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_ABAIXO: miniatura_abaixo(video, textos, canto, produto)}))
+        textos["desce"] = (escolhas.get(MINIATURA_ABAIXO) or [0])[0]
     # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira. O Normal é um dos três do sorteio
     # (estilos_da_edicao.estilo_da_vez), mas é a edição de sempre, sem corpo.
     com_estilo = bool(estilo and estilo != ESTILO_NORMAL and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
@@ -5993,15 +6023,12 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # Na edição normal do vídeo em que ninguém fala, os textos do momento no lugar da vantagem.
     na_normal = {"os_do_momento": True, "na_cena": vai_a_cena} \
         if textos and not avisos and not corpo_da_skill and manchetes_no_vidro(textos) \
-        and not (textos.get("legendas") or textos.get("falas") or textos.get("por_cima")) else {}
+        and not (textos.get("legendas") or textos.get("falas") or textos.get("por_cima") and not textos.get("desce")) else {}
     o_alto = None if sem_a_nossa_chamada or corpo_da_skill and not textos.get("chamada") \
         else _conferir_o_alto_ao_lado(video, textos, canto, produto, **({} if com_estilo else na_normal))
     # No corpo que o Claude editou, o lugar da seta já ficou livre: o que o criador pôs no vídeo de antes não conta.
     a_seta = None if not textos or not escolhas["setinhas"] else (lambda: True) if corpo_da_skill \
         else _conferir_a_seta(video, textos, rotulo_de_ia)
-    # Com coisa do criador nos dois cantos de cima, a miniatura vai logo embaixo dela: antes do estilo, que põe os textos ao lado.
-    if textos and not corpo_da_skill and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
-        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_ABAIXO: miniatura_abaixo(video, textos, canto, produto)}))
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
@@ -6766,10 +6793,11 @@ def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia
         resumo["nao_entraram"] = do_completo["nao_entraram"]
     if motivo:
         return motivo, resumo
-    lado = escolhas_certas(escolhas)["miniatura"]
+    certas = escolhas_certas(escolhas)
+    lado, desce = certas["miniatura"], (certas.get(MINIATURA_ABAIXO) or [0])[0]
     return _versoes_modificadas(video, foto, destino, planos, versoes_da_ia, resumo, lambda plano, da_ia: _letreiros(
         [(da_ia.get("vantagem", ""), caixa), (nome, caixa), (da_ia.get("chamada", ""), FUNDO_DA_CHAMADA)],
-        lugar, _segundos_remontados(plano["trechos"]), lado, lugares), musicas[1:], miniatura, cor, escolhas)
+        lugar, _segundos_remontados(plano["trechos"]), lado, lugares, desce=desce), musicas[1:], miniatura, cor, escolhas)
 
 
 def _exemplo_das_versoes(destino, lista, editar_versoes, escolhas=None):

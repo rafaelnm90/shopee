@@ -6830,6 +6830,46 @@ def test_a_miniatura_desce_ate_embaixo_do_que_o_criador_pos_nos_dois_cantos(monk
     assert len(pedidas) == quantas
 
 
+def test_os_textos_e_a_chamada_descem_junto_com_a_miniatura():
+    # O kit de gloss de 27/12/2026: com o título do criador no alto o vídeo todo, a miniatura descia, e a chamada vermelha sumia.
+    direita, desce = edicao_video.MINIATURA_A_DIREITA, 204
+    titulo = [POV_NO_MEIO_DO_ALTO[:5] + (18.0,)]
+    textos = [(None, None), ("Brilha sem grudar", edicao_video.VIDRO), ("Garanta o seu", edicao_video.FUNDO_DA_CHAMADA)]
+    momentos = [{"inicio": 0.5, "fim": 3.0, "texto": "Abri a caixa agora", "forte": "agora", "livre": True}]
+    fora = {}
+    assert edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], titulo, fora, momentos=momentos) == ([], [])
+    assert fora == {"pelo_criador": 3, "pelo_produto": 0}
+    no_alto, postos = edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], momentos=momentos)
+    abaixo, tambem = edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], titulo, momentos=momentos, desce=desce)
+    assert tambem == postos and "Garanta o seu" in postos and len(postos) == 3
+    assert [(l[1], l[2], l[3], l[4] + desce) for l in no_alto] == [l[1:] for l in abaixo]
+    # Ao lado dela, embaixo do texto dele e acima da seta.
+    for _imagem, _inicio, _fim, _x, y in abaixo:
+        assert y > POV_NO_MEIO_DO_ALTO[3] * 12.8 and y < edicao_video.caixa_das_setinhas(edicao_video.SUBIDA_COM_O_ROTULO_DE_IA)[1] - 60
+    # O que chegaria à seta não entra.
+    assert edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], titulo, momentos=momentos, desce=480) == ([], [])
+    # A conferência vê o lugar em que cada um vai entrar.
+    deles = {"gancho": "Já sei o que dar de presente", "vantagem": "Brilha sem grudar", "chamada": "Garanta o seu", "manchetes": "vidro"}
+    for lado in edicao_video.LADOS_DA_MINIATURA:
+        de_antes, de_agora = edicao_video.caixas_do_alto(deles, lado), edicao_video.caixas_do_alto(dict(deles, desce=desce), lado)
+        assert de_agora == [(x1, y1 + desce, x2, y2 + desce) for x1, y1, x2, y2 in de_antes]
+        x1, y1, x2, y2 = edicao_video.caixa_do_alto(lado)
+        assert edicao_video.caixa_do_alto(lado, desce) == (x1, y1 + desce, x2, y2 + desce)
+
+
+def test_a_conferencia_dos_textos_do_momento_tambem_desce(monkeypatch):
+    lugares = []
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda *_a: 18.0)
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda _v, vistos, *_a, **_k: (lugares.append(vistos) or [False] * len(vistos), ""))
+    textos = {"gancho": "Já sei o que dar", "vantagem": "", "chamada": "Garanta o seu", "manchetes": "vidro",
+              "momentos": [{"inicio": 5.0, "fim": 8.0, "texto": "Abri a caixa agora", "forte": "agora"}]}
+    for desce in (0, 204):
+        edicao_video.conferir_o_alto("v.mp4", dict(textos, desce=desce), na_cena=True)
+    antes, agora = lugares
+    assert len(antes) == len(agora) >= 2
+    assert [(i, f, (x1, y1 + 204, x2, y2 + 204)) for i, f, (x1, y1, x2, y2) in antes] == agora
+
+
 def test_as_escolhas_guardam_o_quanto_ela_desceu_e_o_centro_desce_junto():
     abaixo = edicao_video.MINIATURA_ABAIXO
     assert edicao_video.escolhas_certas({abaixo: [204, 120]})[abaixo] == [204, 120]
@@ -6837,6 +6877,30 @@ def test_as_escolhas_guardam_o_quanto_ela_desceu_e_o_centro_desce_junto():
         assert abaixo not in edicao_video.escolhas_certas({abaixo: errado})
     x, y = edicao_video.centro_da_miniatura(120)
     assert edicao_video.centro_da_miniatura(120, desce=204) == (x, y + 204)
+
+
+@pytest.mark.parametrize("estilo", ["", "normal"])
+def test_com_o_titulo_do_criador_no_alto_a_normal_tambem_ganha_os_textos_curtos(monkeypatch, tmp_path, estilo):
+    _versoes_de_mentira(monkeypatch)
+    _textos_da_tela(monkeypatch, {"nome": "Kit de gloss", "gancho": "Já sei o que dar", "vantagem": "Brilha", "chamada": "Garanta o seu",
+                                  "manchetes": "vidro", "legendas": [], "lugares": ["alto"], "canto_ocupado": True,
+                                  "outro_canto_ocupado": True, "por_cima": [POV_NO_MEIO_DO_ALTO]})
+    monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", lambda *_a, **_k: [
+        {"inicio": 3.0, "fim": 6.0, "texto": "Abri a caixa agora", "forte": "agora"}])
+    vistos, recebidos = [], []
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda _v, lugares, _n, o_que, **_k: (
+        vistos.append((o_que, [lugar[2][1] for lugar in lugares])) or [False] * len(lugares), ""))
+
+    def editar_2(*_a, escolhas=None, momentos=(), **_mais):
+        recebidos.append((escolhas.get(edicao_video.MINIATURA_ABAIXO), [momento["texto"] for momento in momentos]))
+        return "", {"textos": [], "legendas": 0}
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    motivo, _como, _porque = edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Kit de gloss",
+                                                             escolhas=edicao_video.ESCOLHAS_PADRAO, estilo=estilo)
+    assert motivo == "" and recebidos == [([204, edicao_video.LARGURA_DA_MINIATURA], ["Abri a caixa agora"])]
+    # Primeiro a miniatura, e os textos conferidos já embaixo do título dele.
+    assert vistos[0][0] == edicao_video.A_FOTO_DO_ANUNCIO
+    assert vistos[1][0] == edicao_video.UM_TEXTO_NOSSO and min(vistos[1][1]) > POV_NO_MEIO_DO_ALTO[3] * 12.8
 
 
 def test_no_que_vai_ao_ar_ela_vai_embaixo_do_texto_do_criador_e_o_editar_a_repete(monkeypatch, tmp_path):
