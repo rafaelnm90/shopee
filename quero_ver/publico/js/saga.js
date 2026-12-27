@@ -14,7 +14,7 @@ import { LUGAR_CERTO, franquiaDe, precisaDe, versoesDe } from "./franquias.js";
 import { casasDe, comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, falaDaHistoria, nomesDoItem, semRepetir, soJunta, temporadasDe } from "./item_tmdb.js";
 
 /** Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, muda aqui. */
-export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 21, 24);
+export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 22, 8);
 
 /** A tabela das franquias conhece o que estreia até este dia. */
 const TABELA_ATE = "2026-12-31";
