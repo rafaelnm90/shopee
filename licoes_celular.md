@@ -450,6 +450,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     a mostra inteira num fundo preto, com um ✓ no canto de cima à direita: sem texto nem descrição, só o id (`done_button`). O robô, que
     só confirma num botão conhecido, parou sem tocar em nada e guardou a tela. **Regra:** a tela que ninguém viu ainda é para parar com
     o caso, nunca para tentar; na volta, o botão sem nome entra pelo id, conferido com a árvore de verdade.
+78. **O título da tela não é o botão, e o arquivo é do app até a foto subir** (27/12, 13h04, a foto do perfil na Shopee, Motorola). A tela do
+    corte se chama "Cortar", e o robô, que procurava essa palavra num botão, tocou no título oito vezes; o ✓ certo ficava no canto, sem
+    nome (`action`). Quatro minutos depois, o ✓ tocado à mão também não saiu do lugar: o registro do app dizia que o arquivo não existia
+    mais, porque o robô o tira da galeria quando desiste. **Regra:** o título (`title_text`) nunca é procurado como botão; o que o app
+    ainda vai ler fica no celular até a tela mostrar o resultado e mais uns segundos; e, quando um toque certo não faz nada, o registro
+    do app no caso diz o porquê antes de se tentar de novo.
 
 ## O que deu certo e vale repetir
 
