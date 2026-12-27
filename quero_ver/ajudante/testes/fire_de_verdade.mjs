@@ -1,7 +1,8 @@
 /**
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
  * baseiam. Responde à pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e, já conhecido, confere o que ela
- * conta tocando, em pausa, na tela inicial, num aplicativo que não diz nada ao Android e apagada.
+ * conta tocando, em pausa, na tela inicial, num aplicativo que não diz nada ao Android e apagada, e se ela abre um título pelo
+ * endereço dele.
  *
  * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
  * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
@@ -35,9 +36,9 @@ function celularConhecido() {
   return pasta;
 }
 
-/** Roda o ajudante de fora do celular, na pasta dele. O `aoDizer` recebe cada pedaço do que ele escreve. */
-const rodar = (pasta, pedido, { aoDizer = () => {}, leituras = {} } = {}) => new Promise((pronto, falhou) => {
-  const programa = spawn("java", ["-cp", classes, "quero.ver.ajudante.tv.Olhar", pedido, "fire", "127.0.0.1", JSON.stringify(leituras)], { cwd: pasta, timeout: 90_000 });
+/** Roda o ajudante de fora do celular, na pasta dele, com os `dados` do pedido (Olhar.java). O `aoDizer` recebe o que ele vai dizendo. */
+const rodar = (pasta, pedido, { aoDizer = () => {}, dados = [] } = {}) => new Promise((pronto, falhou) => {
+  const programa = spawn("java", ["-cp", classes, "quero.ver.ajudante.tv.Olhar", pedido, "fire", "127.0.0.1", ...dados], { cwd: pasta, timeout: 90_000 });
   let escrito = "";
   let erro = "";
   programa.stdout.on("data", (pedaco) => {
@@ -69,8 +70,8 @@ async function aceitar(vez) {
 }
 
 const conhecido = celularConhecido();
-const olhar = async (leituras) => {
-  const vista = JSON.parse(await rodar(conhecido, "olhar", { leituras }));
+const olhar = async (leituras = {}) => {
+  const vista = JSON.parse(await rodar(conhecido, "olhar", { dados: [JSON.stringify(leituras)] }));
   dizer(JSON.stringify(vista).slice(0, 1500));
   return vista;
 };
@@ -144,6 +145,27 @@ if (comPaginas) {
   assert.match(aFundo.tela, /\tDark\n.*\tSegredos$/);
   assert.match(aFundo.feita, /\bWebView\b/);
 }
+
+// O endereço de um título abre no aplicativo que o conhece, já tocando. Quem abre qualquer endereço, como um navegador, fica de fora.
+const abrir = async (link) => {
+  const disse = await rodar(conhecido, "abrir", { dados: [link, '["quero.ver.tocador"]'] });
+  dizer(disse);
+  await esperar(5000);
+  return disse;
+};
+const PAGINA = "cmd package query-activities --brief -a android.intent.action.VIEW -d";
+dizer("quem abre qualquer endereço:", tv.shell(`${PAGINA} https://quero-ver.invalid/`));
+tv.shell("am force-stop quero.ver.tocador");
+assert.match(await abrir("https://tocador.example/ver?titulo=Pingu&duracao=300"), /^Starting: Intent \{ act=android\.intent\.action\.VIEW .*cmp=quero\.ver\.tocador\/\.Tocador \}/m);
+vista = await olhar();
+assert.deepEqual([vista.app, vista.tocando, vista.titulo], ["quero.ver.tocador", true, "Pingu"]);
+// Com ele já aberto, vem o seguinte no lugar.
+await abrir("https://tocador.example/ver?titulo=Dark&duracao=3000");
+assert.equal((await olhar()).titulo, "Dark");
+const ninguem = await abrir("https://outro.example/ver");
+assert.match(ninguem, /^nenhum aplicativo abre https:\/\/outro\.example\/ver\nquero\.ver\.tocador:\n/);
+assert.match(ninguem, /Authority: "tocador\.example"/, "e ela conta os que ele abre");
+assert.equal((await olhar()).titulo, "Dark", "a TV fica como estava");
 
 tv.shell("input keyevent SLEEP");
 await esperar(4000);

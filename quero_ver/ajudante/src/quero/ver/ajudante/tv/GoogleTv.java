@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -145,8 +146,9 @@ final class GoogleTv extends Tv {
         return vista;
     }
 
-    @Override public void abrir(String link) throws IOException {
+    @Override public String abrir(String link, JSONArray aplicativos) throws IOException {
         peloControle(new LinkedHashMap<>(), link);
+        return null;
     }
 
     /** O controle conta as duas coisas assim que é ligado: se a TV está ligada e o aplicativo da frente. O `link` é para ela abrir. */

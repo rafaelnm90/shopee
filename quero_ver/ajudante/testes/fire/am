@@ -1,0 +1,3 @@
+#!/bin/sh
+# Abre uma tela na Fire TV de mentira, com o endereço para ela, e diz o que abriu.
+[ "$1 $2 $4 $6" = "start -a -d -n" ] && echo "Starting: Intent { act=$3 dat=$5 cmp=$7 }"

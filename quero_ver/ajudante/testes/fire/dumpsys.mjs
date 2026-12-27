@@ -1,7 +1,7 @@
-/** O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está no FORCA, no NA_FRENTE, no SESSAO e no SOM. */
+/** O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está no FORCA, no NA_FRENTE, no SESSAO, no SOM e no ABRE. */
 import { readFileSync } from "node:fs";
 
-const { FORCA, NA_FRENTE, SESSAO, SOM } = process.env;
+const { ABRE, FORCA, NA_FRENTE, SESSAO, SOM } = process.env;
 const ligadaHa = Math.round(readFileSync("/proc/uptime", "utf8").split(" ")[0] * 1000);
 const sessao = ({ app, tocando, posicao, ha, titulo }) => `    Sessão ${app}/Sessão (userId=0)
       ownerPid=4242, ownerUid=10057, userId=0
@@ -54,6 +54,23 @@ ${SESSAO ? sessao({ app: "com.outra.musica", tocando: true, posicao: 10, ha: 0, 
   AudioPlaybackConfiguration piid:15 type:android.media.SoundPool u/pid:1000/1480 state:idle attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x0 tags= bundle=null
 ${SOM ? `  AudioPlaybackConfiguration piid:127 type:android.media.AudioTrack u/pid:10057/4242 state:${SOM} attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n` : ""}
   ducked players piids:
+`,
+  package: () => `Activity Resolver Table:
+  Schemes:
+${Object.entries(JSON.parse(ABRE || "{}")).filter(([, telas]) => telas.some((tela) => tela.startsWith(`${process.argv[4]}/`))).map(([comeco, [tela]]) => {
+    const { protocol, host, pathname } = new URL(comeco);
+    return `      ${protocol}
+        5a1b2c3 ${tela} filter 9f8e7d6
+          Action: "android.intent.action.VIEW"
+          Category: "android.intent.category.BROWSABLE"
+          Scheme: "${protocol.slice(0, -1)}"
+          Authority: "${host}": -1
+          Path: "PatternMatcher{PREFIX: ${pathname}}"
+`;
+  }).join("")}
+Packages:
+  Package [${process.argv[4]}] (1a2b3c4):
+    userId=10057
 `,
   activity: () => `TASK ${NA_FRENTE} id=2424 userId=0
   ACTIVITY ${process.argv[3]}/.TelaPrincipal c4d9aa pid=4242

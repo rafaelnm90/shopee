@@ -69,7 +69,7 @@ final class Vigia {
             if (resposta.isNull("fixo")) guardado.guardarSessao(null);
             Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
             JSONObject paraAbrir = resposta.optJSONObject("abrirNaTv");
-            if (paraAbrir != null && paraAbrir.optInt("tv") < tvs.size()) abrir(contexto, guardado, tvs.get(paraAbrir.optInt("tv")), paraAbrir.optString("link"));
+            if (paraAbrir != null && paraAbrir.optInt("tv") < tvs.size()) abrir(contexto, guardado, tvs.get(paraAbrir.optInt("tv")), paraAbrir);
             return resposta;
         } catch (Casa.Recusou e) {
             Log.w(REGISTRO, e.getMessage());
@@ -165,13 +165,26 @@ final class Vigia {
         }
     }
 
-    /** Abre o título na TV. Se ela não quiser, a pessoa o abre com o controle: a olhada que trouxe o pedido vale do mesmo jeito. */
-    private static void abrir(Context contexto, Guardado guardado, JSONObject tv, String link) {
+    /**
+     * Abre o título na TV e conta ao servidor o que ela respondeu ou por que não deu. Se ela não quiser, a pessoa o abre com o
+     * controle: a olhada que trouxe o `pedido` vale do mesmo jeito.
+     */
+    private static void abrir(Context contexto, Guardado guardado, JSONObject tv, JSONObject pedido) {
+        String link = pedido.optString("link");
+        String disse = null;
         try {
             Wifi wifi = Wifi.agora(contexto);
-            if (wifi != null) Tv.de(tv, wifi, guardado.identidade()).abrir(link);
+            JSONArray aplicativos = pedido.optJSONArray("aplicativos");
+            if (wifi != null) disse = Tv.de(tv, wifi, guardado.identidade()).abrir(link, aplicativos == null ? new JSONArray() : aplicativos);
         } catch (IOException | GeneralSecurityException e) {
-            Log.w(REGISTRO, "não abriu na TV: " + e);
+            disse = e.toString();
+        }
+        if (disse == null) return;
+        Log.i(REGISTRO, "ao abrir, a TV disse: " + disse);
+        try {
+            Casa.pedir(guardado.casa(), guardado.passe(), "abriu", new JSONObject().put("link", link).put("disse", disse));
+        } catch (IOException | JSONException e) {
+            Log.w(REGISTRO, "não contei o que ela disse: " + e);
         }
     }
 

@@ -25,7 +25,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   after(() => rmSync(classes, { recursive: true }));
 
   /**
-   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, foto, ficha,
+   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, foto, ficha,
    * mudarFicha, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma. O `relato` do celular
    * é o da última procura.
    */
@@ -54,6 +54,11 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         const { cru, ...vista } = JSON.parse(escrito);
         assert.ok(cru, "a resposta como veio vai junto");
         return vista;
+      },
+      /** Abre um endereço na TV e devolve o que ela respondeu. */
+      abrir: async (link, aplicativos = []) => {
+        const { escrito, erro } = await rodar("abrir", tipo, endereco, link, JSON.stringify(aplicativos));
+        return escrito.trim() || erro;
       },
       /** A foto da tela da TV, em bytes, ou o erro de quem não a deu. */
       foto: async () => {
@@ -259,6 +264,30 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.match((await celular.olhar(pedidas)).aFundo.som, /state:paused/);
     tv.forca = "Asleep";
     assert.equal((await celular.olhar(pedidas)).aFundo, undefined);
+  }));
+
+  test("a Fire TV abre o episódio no aplicativo do streaming, e nunca no navegador", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    const NAVEGADOR = "com.amazon.cloud9/.Navegador";
+    tv.abre = { "https://": [NAVEGADOR], "https://play.hbomax.com/video": ["com.hbo.hbonow/com.wbd.beam.Tela$Inicial"], "hbomax://abrir": ["com.hbo.hbonow/.Outra"] };
+    const episodio = "https://play.hbomax.com/video/watch/76331102?de=lista&para=tv";
+    assert.equal(await celular.abrir(episodio), `Starting: Intent { act=android.intent.action.VIEW dat=${episodio} cmp=com.hbo.hbonow/com.wbd.beam.Tela$Inicial }`);
+    // O que viesse no endereço como um comando continua sendo só o endereço.
+    assert.equal(await celular.abrir(`${episodio}'; echo entrei; '`), `Starting: Intent { act=android.intent.action.VIEW dat=${episodio}%27; echo entrei; %27 cmp=com.hbo.hbonow/com.wbd.beam.Tela$Inicial }`);
+    // Este, só o navegador abre: ela fica como está, e conta os endereços que os aplicativos daquele streaming abrem.
+    assert.equal(await celular.abrir("https://play.hbomax.com/show/1", ["com.wbd.stream", "com.hbo.hbonow", "x; echo entrei"]), [
+      "nenhum aplicativo abre https://play.hbomax.com/show/1",
+      "com.wbd.stream:",
+      "com.hbo.hbonow:",
+      '          Scheme: "https"',
+      '          Authority: "play.hbomax.com": -1',
+      '          Path: "PatternMatcher{PREFIX: /video}"',
+      '          Scheme: "hbomax"',
+      '          Authority: "abrir": -1',
+      '          Path: "PatternMatcher{PREFIX: }"',
+    ].join("\n"));
+    tv.chaves.length = 0;
+    assert.match(await celular.abrir(episodio), /NaoConhece/);
   }));
 
   test("a Fire TV que não responde na rede é achada pela porta da depuração, ou pelo endereço digitado", com("fire", abrirFire, { rede: "127.0.9" }, async (tv, celular) => {

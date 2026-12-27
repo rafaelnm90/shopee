@@ -9,6 +9,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -122,6 +123,11 @@ public abstract class Tv {
         throw new IOException("esta TV não tira fotos da tela");
     }
 
-    /** Abre na TV o endereço de um título, que ela entrega ao aplicativo do streaming dele. As que não sabem fazer isso não fazem nada. */
-    public void abrir(String link) throws IOException {}
+    /**
+     * Abre na TV o endereço de um título, que ela entrega ao aplicativo do streaming dele. As que não sabem fazer isso não fazem nada.
+     * Devolve o que ela respondeu ou, da que não responde, null. Os `aplicativos` são os códigos que o streaming pode ter nela.
+     */
+    public String abrir(String link, JSONArray aplicativos) throws IOException {
+        return null;
+    }
 }

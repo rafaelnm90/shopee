@@ -2,10 +2,13 @@ package quero.ver.ajudante.tv;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -34,6 +37,15 @@ final class FireTv extends Tv {
     private static final Pattern O_QUE_TOCA = Pattern.compile("metadata: ?size=\\d+, description=(.*)");
     private static final int PAUSADA = 2;
     private static final int TOCANDO = 3;
+
+    /** As telas de aplicativo que abrem um endereço, "pacote/tela", cada uma numa linha, no meio de outras. */
+    private static final String QUEM_ABRE = "cmd package query-activities --brief -a android.intent.action.VIEW -d '%s'";
+    private static final Pattern TELA = Pattern.compile("^ *([\\w.]+/[\\w.$]+)$", Pattern.MULTILINE);
+    /** Este não é de streaming nenhum: quem o abre é navegador, que abre qualquer um. */
+    private static final String DE_NINGUEM = "https://quero-ver.invalid/";
+    private static final String ABRIR = "am start -a android.intent.action.VIEW -d '%s' -n '%s'";
+    /** Os endereços que um aplicativo diz que abre. */
+    private static final String O_QUE_ABRE = "dumpsys package -f %s | grep -E '^ +(Scheme|Authority|Path): '";
 
     private static final String MARQUE = "Ela está perguntando se permite a depuração. Com o controle dela, marque primeiro a caixinha Sempre permitir e só depois escolha OK ou Permitir.";
     private static final String FALTOU_MARCAR = "Ela aceitou só por esta vez, e está perguntando de novo. Desta vez, marque a caixinha Sempre permitir antes de aceitar.";
@@ -111,6 +123,32 @@ final class FireTv extends Tv {
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    /**
+     * Quem abre é o aplicativo do streaming. Sem nenhum que abra este endereço, ela não faz nada, e a resposta diz quais os
+     * `aplicativos` dele abrem: é assim que o servidor aprende o que mandar da próxima vez.
+     */
+    @Override public String abrir(String link, JSONArray aplicativos) throws IOException {
+        // Entre aspas simples, nada do que está no endereço vira comando.
+        String endereco = link.replace("'", "%27");
+        try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, null)) {
+            List<String> telas = quemAbre(adb, endereco);
+            telas.removeAll(quemAbre(adb, DE_NINGUEM));
+            if (!telas.isEmpty()) return adb.rodar(String.format(ABRIR, endereco, telas.get(0)));
+            StringBuilder resposta = new StringBuilder("nenhum aplicativo abre " + endereco + "\n");
+            for (int i = 0; i < aplicativos.length(); i++) {
+                String app = aplicativos.optString(i);
+                if (app.matches("[\\w.]+")) resposta.append(app).append(":\n").append(adb.rodar(String.format(O_QUE_ABRE, app)));
+            }
+            return resposta.toString();
+        }
+    }
+
+    private static List<String> quemAbre(Adb adb, String link) throws IOException {
+        List<String> telas = new ArrayList<>();
+        for (Matcher tela = TELA.matcher(adb.rodar(String.format(QUEM_ABRE, link))); tela.find();) telas.add(tela.group(1));
+        return telas;
     }
 
     /** O que ela mostra, tirado das quatro partes da resposta: a força, a frente, as sessões de mídia e há quanto tempo está ligada na tomada. */
