@@ -566,6 +566,9 @@ ESCOLHAS_PADRAO = {"miniatura": MINIATURA_A_DIREITA, "legenda": True, "setinhas"
 MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "miniatura_em", 6.0
 # [quanto ela desce, a largura], em px do vídeo de 720x1280, quando a coisa do criador ocupa os dois cantos de cima (miniatura_abaixo).
 MINIATURA_ABAIXO = "miniatura_abaixo"
+# Só para o estilo, nas escolhas dele: quem espera a conferência do alto nos quadros (_conferir_o_alto_ao_lado) e devolve os lugares de
+# cada momento já conferidos.
+ALTO_CONFERIDO = "alto_conferido"
 # True quando o lugar da seta foi conferido e está livre: ela fica, mesmo com a IA dizendo que o criador pôs algo ali (_conferir_a_seta).
 SETA_LIVRE = "seta_livre"
 
@@ -5917,8 +5920,8 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
     """
     O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
     (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre, enquanto o servidor desenha o vídeo (P447 1). Devolve
-    o que espera a resposta, põe em textos os lugares já conferidos, que o Editar ✏️ guarda, e anota no registro o que a 2ª
-    pergunta viu e em quantos momentos ela discordou da 1ª; None sem texto nosso no alto. os_do_momento: a IA escreve antes, ali
+    o que espera a resposta, põe em textos os lugares já conferidos, que o Editar ✏️ guarda e que ele devolve, e anota no registro o que
+    a 2ª pergunta viu e em quantos momentos ela discordou da 1ª; None sem texto nosso no alto. os_do_momento: a IA escreve antes, ali
     mesmo, os textos do momento (_com_os_do_momento), que são conferidos junto; na_cena: a frase do começo abre antes do vídeo.
     """
     if lugar_dos_textos(textos) == SEM_LUGAR or not tem_texto_na_tela(textos):
@@ -5933,15 +5936,20 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
         return conferir_o_alto(video, dele, canto, produto, **({"na_cena": True} if na_cena and dele.get("momentos") else {}))
     feita = fio.submit(contextvars.copy_context().run, escrever_e_conferir)
     fio.shutdown(wait=False)
+    ja_veio = []
 
     def esperar():
-        conferidos, livres, discordou = feita.result()
-        for chave in ("lugares_nos_momentos", "momentos"):
-            if chave in dele:
-                textos[chave] = dele[chave]
-        if conferidos:
-            resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
-            registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
+        # O estilo pode perguntar antes do desenho: a resposta entra nos textos e no registro uma vez só.
+        if not ja_veio:
+            conferidos, livres, discordou = feita.result()
+            for chave in ("lugares_nos_momentos", "momentos"):
+                if chave in dele:
+                    textos[chave] = dele[chave]
+            if conferidos:
+                resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
+                registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
+            ja_veio.append(True)
+        return textos.get("lugares_nos_momentos")
     return esperar
 
 
@@ -6088,8 +6096,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
-        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, dict(escolhas, miniatura=canto), cor,
-                                                        vai_a_cena, rotulo_de_ia)
+        corpo, nome_do_estilo, plano = _corpo_do_estilo(
+            video, estilo, produto, textos, destino, dict(escolhas, miniatura=canto, **{ALTO_CONFERIDO: o_alto}), cor, vai_a_cena,
+            rotulo_de_ia)
         if corpo:
             if sem_a_nossa_chamada:
                 textos["chamada"] = ""

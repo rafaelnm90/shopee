@@ -488,8 +488,8 @@ PROMPT_DA_IMAGEM = (
     "mochila cheia), que não descrevem a imagem. Quando for false, escreva em \"outro\" o texto "
     "certo para essa imagem: troque só a palavra que não bate, quando dá (\"O preto combina com tudo\", na imagem do azul, vira \"O "
     "azul combina com tudo\"); senão, um novo, no mesmo tom (o engraçado continua engraçado), que diga o que a pessoa ganha com o que "
-    "aparece ali, com verbo, e nunca uma etiqueta (\"Estojo solto\", \"Muitas divisórias\"). Ele tem de 2 a 6 "
-    "palavras, até as letras que vêm no fim dele, em português certo, sem emoji, sem elogio que cabe em qualquer produto (bonito, "
+    "aparece ali, com verbo, e nunca uma etiqueta (\"Estojo solto\", \"Muitas divisórias\") nem uma ordem (\"Toque no pompom\"). "
+    "Ele tem de 2 a 6 palavras, até as letras que vêm no fim dele, em português certo, sem emoji, sem elogio que cabe em qualquer produto (bonito, "
     "lindo, estiloso) "
     "e diferente de todos os outros da lista. Em \"forte\", a palavra dele que fica maior. " + _NUNCA + "\n\nResponda só com um "
     "JSON: {{\"textos\": [{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"outro\": \"\", \"forte\": \"\"}}]}}, "
@@ -665,6 +665,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
         ditos = {outro["texto"].lower() for outro in curtos + certos}
         if novo and novo[0]["texto"].lower() not in ditos and not ELOGIO_VAZIO.search(novo[0]["texto"]) \
                 and not SO_DESCREVEM & set(edicao_video._sem_acento(novo[0]["texto"])) \
+                and not E_UMA_ORDEM.match(novo[0]["texto"]) and not NARRA_A_MAO.match(novo[0]["texto"]) \
                 and not _de_outra_imagem(novo[0]["texto"], vista) and not _comprido(novo[0]["texto"], fim - inicio):
             certos.append(dict(novo[0], **({"fim": texto["fim"]} if texto.get("fim") else {})))
             trocados += 1
@@ -731,6 +732,22 @@ EXEMPLO_DOS_MOMENTOS = {
 # etiquetas da prateleira; com três jeitos de cada linha, na das 16h52, nenhuma linha continuava a de antes ("Eu achava a rotina
 # chata", "Meu cabelo pedia ajuda", "Eu gastava muito tempo"), e a Zoeira só contava o que a mão fazia ("Olhei o lado dela").
 HISTORINHAS = 2
+# O que a mão acabou de fazer, que a pessoa já está vendo: "Encaixou o estojo", "Fechou o zíper", "Abriu tudo" e "Tirou o estojo", na
+# mochila de um exemplo de 27/12/2026, no lugar da outra historinha. Só com uma parte do produto e nada mais: "Apertou, saiu", "Fechou o
+# look" e "Encaixou na pia" contam outra coisa. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+_PARTES_DO_PRODUTO = (
+    r"(?:z[íi]per|estojo|tampa|caixa|embalagem|sacola|saco|pacote|bols[oa]|mochila|al[çc]a|aba|fecho|fivela|pulseira|cord[ãa]o|cadar[çc]o"
+    r"|velcro|presilha|trava|bot[ãa]o|gaveta|porta|pote|garrafa|garrafinha|copo|cabo|haste|pino|capa|livro|p[áa]gina|compartimento"
+    r"|divis[óo]ria|etiqueta|visor|tela)s?")
+NARRA_A_MAO = re.compile(
+    r"^(?:(?:encaix|fech|tir|coloc|bot|peg|pux|apert|segur|levant|abaix|mostr|solt|gir|dobr|enrol|toc)(?:ou|uei|ei)|coloquei|toquei"
+    r"|abriu?|p[ôou]s) "
+    r"(?:(?:(?:[oa]s?|uma?|n[oa]s?) )?" + _PARTES_DO_PRODUTO + r"(?: (?:d[aeo]s? )?[\w-]+)?|tudo)\W*$", re.IGNORECASE)
+# A ordem a quem vê: "Toque no pompom", que a conferência pôs no lugar de "Achei o pompom" na mesma mochila, parece a seta do produto.
+E_UMA_ORDEM = re.compile(
+    r"^(?:toque|encaixe|aperte|puxe|gire|abra|feche|guarde|coloque|ponha|pegue|lave|use|leve|sinta|veja|olhe|repare|note|confira"
+    r"|experimente|aproveite|compre|garanta) (?:[oa]s?|n[oa]s?|n?uma?|em|com|aqui|agora|s[óo]|como|que|tudo|seus?|suas?|tod[oa]s?)\b",
+    re.IGNORECASE)
 ETIQUETA = re.compile(r"^(?:o|a|os|as)\s+(?:\S+\s+){1,3}(?:(?:bem|f[áa]cil|muito|suave|demais|melhor|sempre)|resolve|resolvem|ajuda"
                       r"|ajudam|compensa|compensam|funciona|funcionam)\W*$", re.IGNORECASE)
 PROMPT_DOS_MOMENTOS = (
@@ -775,6 +792,7 @@ PROMPT_DAS_COMPRIDAS = (
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
+SO_NARRA, E_ORDEM = "só narra a mão", "é uma ordem"
 APARECE_TARDE, NAO_APARECE, FORA_DO_CORPO = "aparece tarde", "não aparece", "fora do corpo"
 COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
 OUTRA_VERSAO, SERVIA, NA_CONFERENCIA = "outra versão", "servia", "na conferência"
@@ -831,12 +849,17 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
     """O porquê fixo de o texto de um momento não ir para a tela, além dos do _textos_curtos; "" quando ele serve."""
     import edicao_video
     palavras, verbos = edicao_video._sem_acento(texto), edicao_video._sem_acento(verbo)
-    if palavras[-1] in edicao_video.PALAVRAS_DE_LIGACAO or palavras[-1] in ("meu", "meus", "minha", "minhas", "todo", "todos", "ate"):
+    # "Essa já é minha" acaba ali; "Levei pra minha", não.
+    e_dela = palavras[-1] in ("meu", "meus", "minha", "minhas") and palavras[-2:-1] in (["e"], ["foi"], ["sera"], ["so"])
+    if palavras[-1] in edicao_video.PALAVRAS_DE_LIGACAO or not e_dela \
+            and palavras[-1] in ("meu", "meus", "minha", "minhas", "todo", "todos", "ate"):
         return SEM_O_FIM
     if any(len(_ideias(exemplo) & _ideias(texto)) >= 3 for historinha in EXEMPLO_DOS_MOMENTOS[estilo] for _vista, exemplo in historinha):
         return E_O_EXEMPLO
     if palavras[0] in verbos and re.search(r"[aeio]r$", palavras[0]):
         return VERBO_SOLTO
+    if E_UMA_ORDEM.match(texto):
+        return E_ORDEM
     if SO_DESCREVEM & set(palavras) or estilo == DINAMICO and not set(verbos) & set(palavras):
         return DESCREVE
     if ELOGIO_VAZIO.search(texto):
@@ -849,6 +872,8 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
         return FORA_DO_CORPO
     if any(len(_ideias(dito) & _ideias(texto)) >= 2 or _ideias(dito) == _ideias(texto) for dito in ditos):
         return REPETE_A_IDEIA
+    if NARRA_A_MAO.match(texto):
+        return SO_NARRA
     return E_ETIQUETA if estilo == DINAMICO and ETIQUETA.search(texto) else ""
 
 
@@ -989,8 +1014,8 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     Os textos curtos do vídeo sem fala, escritos pela IA com a imagem de cada momento (momentos_do_video) na mão, no jeito do
     _textos_curtos, cada um a partir do instante em que o que ele diz já aparece (INSTANTES); None sem os quadros ou sem a resposta
     dela, e [] quando quase nenhum serve. Ela manda HISTORINHAS inteiras, e fica a que tem mais linhas que servem, a 1ª no empate;
-    a ETIQUETA só volta quando sobra menos da metade dos momentos com texto. frase: a do começo, que abre o vídeo ou, com na_cena,
-    já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, o que a IA viu, texto, porquê] de cada linha,
+    a ETIQUETA e o que só narra a mão só voltam quando sobra menos da metade dos momentos com texto. frase: a do começo, que abre o
+    vídeo ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, o que a IA viu, texto, porquê] de cada linha,
     para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição normal (textos_da_normal), a historinha é a do
     Dinâmico, a de quem comprou. chamada: o tempo da chamada do robô, sem texto (momentos_do_video).
     """
@@ -1025,7 +1050,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     escolhida = max(range(len(lidas)), key=lambda i: len(lidas[i][0]))
     certos, fora = lidas[escolhida]
     for numero, (etiqueta, porque) in fora.items():
-        if porque == E_ETIQUETA and 2 * len(certos) < len(momentos):
+        if porque in (E_ETIQUETA, SO_NARRA) and 2 * len(certos) < len(momentos):
             certos[numero] = etiqueta
     porques = [porque + " de volta" * (numero in certos) for numero, (_texto, porque) in fora.items()]
     for i, (servem, saem) in enumerate(lidas):
@@ -1471,8 +1496,13 @@ def _no_alto(video, textos, marcas, escolhas, duracao):
     import edicao_video
     lado = escolhas.get("miniatura") or edicao_video.MINIATURA_A_DIREITA
     lugar = {edicao_video.MINIATURA_A_DIREITA: "alto_esquerda", edicao_video.MINIATURA_A_ESQUERDA: "alto_direita"}.get(lado)
-    momentos = textos.get("lugares_nos_momentos") or ()
-    if not lugar or not marcas.get("textos") or textos.get("da_foto") or textos.get("ao_lado_dela") or not momentos:
+    if not lugar or not marcas.get("textos") or textos.get("da_foto") or textos.get("ao_lado_dela"):
+        return "", []
+    # A 1ª resposta da IA dá por ocupado o alto que os quadros mostram livre (o relógio e a mochila inteiros de 27/12/2026): quem decide
+    # é a conferência nos quadros, que a esta altura já acabou.
+    conferidos = escolhas.get(edicao_video.ALTO_CONFERIDO)
+    momentos = conferidos and conferidos() or textos.get("lugares_nos_momentos") or ()
+    if not momentos:
         return "", []
 
     def fica(porque):

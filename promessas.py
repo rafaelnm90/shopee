@@ -63,7 +63,9 @@ _PROMESSAS = (
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|semanas?|dias|horas|o dia|a (?:vida|semana)|para|pra|por)\b"
-        r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
+        r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|"
+        # "Cabe a vida inteira", na mochila de 27/12/2026, é exagero do tamanho dela, e não promessa.
+        r"(?<!cabe )(?<!coube )(?<!levo )(?<!leva )(?<!levei )(?<!guardo )(?<!guarda )(?<!carrego )\b(?:a|uma) vida (?:toda|inteira)\b"
         r"|\baguentam? (?:o tranco|o uso|o dia a dia|o corre|a rotina|tudo|qualquer|pancadas?|anos|at[ée] (?!\d))"
         # O relógio de 27/12/2026: "O material resiste ao uso diário".
         r"|\bresist\w* (?:bem |muito )?(?:ao|aos|[àa]) (?:uso|dia|tempo|anos|rotina|corre)\w*"

@@ -383,6 +383,18 @@ def test_o_texto_vai_no_alto_quando_o_produto_esta_no_lugar_dele(monkeypatch, qu
     assert onde() == ("", [])
 
 
+def test_quem_decide_o_alto_e_a_conferencia_nos_quadros(monkeypatch):
+    # O relógio e a mochila inteiros de 27/12/2026: a 1ª resposta da IA deu o alto por ocupado, os quadros o mostravam livre, e a
+    # conferência só entrava depois de os textos já estarem em cima do produto.
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [_quadro_de_teste() for _ in tempos])
+    monkeypatch.setattr(ee.rostos, "do_video", lambda video: [])
+    livre, ocupado = [[0.3, 3.3, ["meio", "alto_esquerda"]]], [[0.3, 3.3, ["meio"]]]
+    for primeira, nos_quadros, lado in ((ocupado, livre, "direita"), (livre, ocupado, ""), (livre, None, "direita"), ([], None, "")):
+        escolhas = {"miniatura": "direita", edicao_video.ALTO_CONFERIDO: lambda lugares=nos_quadros: lugares}
+        achado, _ocupado = ee._no_alto("v.mp4", {**ALTO_LIVRE, "lugares_nos_momentos": primeira}, CURTOS, escolhas, 12.0)
+        assert achado == lado, (primeira, nos_quadros)
+
+
 @pytest.mark.parametrize("letra", [0, 1, 2])
 @pytest.mark.parametrize("frase, forte, linhas", [
     ("Tem bolsinho para guardar a paz", "paz", ["TEM BOLSINHO", "PARA GUARDAR A", "PAZ"]),
@@ -1649,6 +1661,55 @@ def test_o_texto_trocado_pela_imagem_tambem_da_tempo_de_ler(conferencia):
     assert [t["texto"] for t in prontos] == ["O azul combina com quase tudo", "Esse já é meu"]
     pedido, _imagens = conferencia.pedidos[-1]
     assert '2. "O azul na mão" (até 28 letras)' in pedido and '3. "Esse já é meu" (até 34 letras)' in pedido
+
+
+def test_o_que_so_narra_a_mao_perde_para_a_outra_historinha(conferencia, monkeypatch):
+    # A mochila de um exemplo de 27/12/2026: "Encaixou o estojo", "Fechou o zíper", "Abriu tudo" e "Tirou o estojo" ganharam da outra
+    # historinha, que tinha uma linha a menos.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0])
+    narra = [_momento(1, "a mão com o estojo", "Encaixou o estojo", "Encaixou"), _momento(2, "o zíper", "Fechou o zíper", "Fechou"),
+             _momento(3, "o estojo aberto", "Abriu tudo", "Abriu"), _momento(4, "a mochila", "Essa já é minha", "é")]
+    conta = [_momento(1, "a mão com o estojo", "Já veio até com estojo", "veio"), _momento(2, "o zíper", "", ""),
+             _momento(3, "o estojo aberto", "Cabe a vida inteira", "Cabe"), _momento(4, "a mochila", "Agora só falta estudar", "falta")]
+    conferencia.resposta = _resposta(narra, conta)
+    diario = []
+    for estilo in (ee.ZOEIRA, ee.DINAMICO):
+        textos = ee.textos_dos_momentos("v.mp4", estilo, "Mochila", 12.0, diario=diario)
+        assert [t["texto"] for t in textos] == ["Já veio até com estojo", "Cabe a vida inteira", "Agora só falta estudar"], estilo
+    assert [linha[-1] for linha in diario[:4]] == [f"{ee.OUTRA_VERSAO}: {porque}" for porque in (ee.SO_NARRA,) * 3 + (ee.SERVIA,)]
+    # Sozinha, sem outra historinha, ela volta para o vídeo não ficar vazio, como a etiqueta.
+    conferencia.resposta = _resposta(narra)
+    assert [t["texto"] for t in ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Mochila", 12.0)] == [
+        "Encaixou o estojo", "Essa já é minha"]
+    for texto in ("Peguei a garrafa", "Abri a caixa", "Puxou o zíper rosa", "Fechou o bolso da frente", "Pôs a tampa", "Tocou na pulseira"):
+        assert ee.NARRA_A_MAO.match(texto), texto
+    for texto in ("Apertou, saiu", "Fechou o look", "Encaixou na pia", "Abriu a caixa e me apaixonei", "Coube a garrafinha",
+                  "Troquei o fundo do visor", "Virou meu xodó", "Colocou, ligou, pronto"):
+        assert not ee.NARRA_A_MAO.match(texto), texto
+
+
+def test_a_ordem_nao_vai_para_a_tela_nem_no_lugar_do_que_a_conferencia_recusa(conferencia, monkeypatch):
+    # Na mesma mochila, "Achei o pompom" virou "Toque no pompom", ao lado da seta com "Toque no produto".
+    curtos = [_curto(0.0, "Já veio com estojo", fim=3.0), _curto(3.0, "Achei o pompom", fim=6.0), _curto(6.0, "Essa já é minha", fim=9.0)]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "a mochila", "combina": True},
+        {"numero": 2, "na_imagem": "a mão no pompom", "combina": False, "outro": "Toque no pompom", "forte": "pompom"},
+        {"numero": 3, "na_imagem": "a mochila", "combina": True}]}
+    for estilo, ficam in ((ee.ZOEIRA, ["Já veio com estojo", "Achei o pompom", "Essa já é minha"]),
+                          (ee.DINAMICO, ["Já veio com estojo", "Essa já é minha"])):
+        prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", [dict(curto) for curto in curtos], 12.0, das_imagens=True, estilo=estilo)
+        assert [t["texto"] for t in prontos] == ficam, estilo
+    assert "nem uma ordem" in conferencia.pedidos[-1][0]
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0])
+    conferencia.resposta = _resposta([_momento(1, "a alça", "Guarde a garrafinha aqui", "Guarde"),
+                                      _momento(2, "o bolso", "Já coube minha garrafa", "coube"),
+                                      _momento(3, "a mochila", "Essa mora comigo", "mora")])
+    diario = []
+    assert [t["texto"] for t in ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Mochila", 9.0, diario=diario)] == [
+        "Já coube minha garrafa", "Essa mora comigo"]
+    assert diario[0][-1] == ee.E_ORDEM
+    for texto in ("Toque macio", "Encaixe firme", "Leve e macio", "Olha isso", "Uso todo dia", "Lavo na torneira e guardo"):
+        assert not ee.E_UMA_ORDEM.match(texto), texto
 
 
 def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):

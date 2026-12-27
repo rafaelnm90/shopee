@@ -8,6 +8,14 @@ import narracao_shopee_video
 import promessas
 
 
+def test_a_vida_inteira_que_cabe_e_exagero_e_a_que_dura_e_promessa():
+    # A mochila de 27/12/2026: "Cabe a vida inteira" saía, e a historinha sem graça ganhava por uma linha.
+    for texto in ("Cabe a vida inteira", "Coube a vida toda aqui", "Levo a vida inteira nas costas"):
+        assert promessas.promessa(texto) == "", texto
+    for texto in ("Dura a vida inteira", "Pra uma vida toda", "É companheira pra vida toda, a vida inteira"):
+        assert promessas.promessa(texto) == promessas.PROMETE_DEMAIS, texto
+
+
 def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
     for texto, porque in (("Meu pé não cansa o dia todo", promessas.PROMETE_SAUDE),
                           ("Alivia o cansaço dos pés", promessas.PROMETE_SAUDE),

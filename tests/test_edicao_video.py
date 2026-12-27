@@ -6712,6 +6712,33 @@ def test_o_estilo_recebe_o_canto_em_que_a_miniatura_ficou(monkeypatch, tmp_path)
     assert cantos == [edicao_video.MINIATURA_A_ESQUERDA]
 
 
+def test_o_estilo_espera_a_conferencia_do_alto_e_o_registro_a_conta_uma_vez(monkeypatch, tmp_path):
+    # O relógio e a mochila inteiros de 27/12/2026: os textos do estilo iam para o lugar da 1ª resposta da IA, antes da conferência.
+    import json
+
+    import registro_processos as rp
+    _versoes_de_mentira(monkeypatch)
+    _textos_da_tela(monkeypatch, {
+        "nome": "Relógio", "vantagem": "", "chamada": "Garanta o seu relógio", "lugares": ["meio"], "canto_ocupado": False,
+        "outro_canto_ocupado": False, "lugares_nos_momentos": [[0.3, 3.8, ["meio"]], [4.3, 7.8, ["meio"]], [8.3, 11.8, []]]})
+    _ia_do_alto(monkeypatch, '{"cobre": [false, false, false]}')
+    vistos = []
+
+    def corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, *resto):
+        antes = textos["lugares_nos_momentos"]
+        vistos.append(([livres for _i, _f, livres in antes], [livres for _i, _f, livres in escolhas[edicao_video.ALTO_CONFERIDO]()]))
+        return "estilo.mp4", "Dinâmico", None
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", corpo_do_estilo)
+    monkeypatch.setattr(edicao_video, "_largar_o_corpo", lambda corpo: None)
+    anotado = {}
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Relógio", estilo="dinamico", anotar=anotado)
+    antes, conferidos = vistos[0]
+    assert len(conferidos) == len(antes) and all("alto_esquerda" in livres for livres in conferidos)
+    assert len(rp.sequencia("shopee_video", edicao_video.PROCESSO_DO_ALTO, "2000-01-01 00:00:00")) == 1
+    # Quem espera é do estilo: não vai para o que o rascunho guarda.
+    assert edicao_video.ALTO_CONFERIDO not in json.dumps(anotado, default=str)
+
+
 def test_o_estilo_sabe_que_o_video_vai_com_o_rotulo_de_ia(monkeypatch, tmp_path):
     # O vestido de 26/12/2026: a seta subia com o cartão do app, e a legenda do estilo não.
     import estilos_da_edicao
