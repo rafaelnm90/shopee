@@ -1089,6 +1089,11 @@ def test_o_bipe_toca_na_hora_em_que_os_cantos_ficam_verdes():
      ("Bolsa Térmica", "Bolsa de Água Quente", "Organizador de Joias", "Óculos de Proteção", "Sapateira 6 Andares", "Panela")),
     ("plastico", ("Cortador de Filme Plástico", "Papel Filme 28 cm", "Seladora de Embalagens", "Plástico Bolha 10 m", "Saco a Vácuo"),
      ("Película de Vidro para Celular", "Filme Fotográfico", "Papel Higiênico", "Panela", "Aspirador a Vácuo")),
+    ("farois", ("Suporte Veicular de Celular", "Kit Farol LED H4", "Aspirador Automotivo Portátil", "Farol de Milha para Moto",
+                "Lanterna Traseira de Bicicleta", "Organizador de Porta-Malas", "Luva para Moto", "Retrovisor Universal Par"),
+     ("Lanterna Tática Recarregável", "Lanterna Japonesa de Papel", "Carro de Controle Remoto", "Caminhão de Brinquedo", "Capinha Moto G54",
+      "Cadeirinha para Carro", "Espelho de Carro para Bebê", "Volante Gamer", "Carro de Mão", "Capacete de Obra", "Panela",
+      "Tapete de Sala")),
 ])
 def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, serve, nao_serve):
     eh = cena_da_frase.SO_NO_PRODUTO[cena]
@@ -1219,12 +1224,56 @@ def test_a_lamina_corta_o_plastico_junto_com_a_frase(tmp_path):
     assert longe(revela + 0.99 * desenho.REVELACAO).mean() < 4
 
 
+def test_o_farol_e_o_da_moto_ou_o_do_carro_pelo_nome_do_produto(monkeypatch, banco, tmp_path):
+    """Pedido do Rafael (27/12/2026, 16h58): as aberturas que já existem nos vídeos do Claude e as novas, no robô."""
+    assert cena_da_frase.pelas_palavras("Suporte Veicular de Celular", "Olha isso") == "farois"
+    assert cena_da_frase.pelas_palavras("Luva para Moto", "Olha isso") == "viseira"
+    # O próprio farol: ela vem antes das outras que a IA deu.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert cena_da_frase.escolher({"cenas": ["luz", "corte"], "gancho": FRASE, "por_cima": []}, "Farol de Milha LED") == "farois"
+    planos = []
+    monkeypatch.setattr(cena_da_frase, "quadro_serve", lambda png: True)
+    monkeypatch.setattr(cena_da_frase, "desenhar", lambda plano, video: planos.append(plano) or "")
+    monkeypatch.setattr(cena_da_frase, "fazer_o_som", lambda *a, **k: True)
+    for nome in ("Suporte Veicular", "Suporte de Celular para Moto e Carro", "Farol de Bike"):
+        assert cena_da_frase.fazer(b"png", FRASE, "farois", str(tmp_path), nome=nome)["cena"] == "farois"
+    assert [plano.get("carro") for plano in planos] == [True, None, None]
+
+
+@pytest.mark.parametrize("carro", [False, True])
+def test_o_farol_acende_e_a_luz_dele_vira_o_video(tmp_path, carro):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_farol as desenho
+    cena, revela = _desenho(tmp_path, "farois", carro=carro)
+    (x, y), dura = (round(medida) for medida in desenho.CENTRO), desenho.REVELACAO
+
+    def no_vidro(quadro, dy=0, lado=8):
+        return float(quadro[y + dy - lado:y + dy + lado, x - lado:x + lado].mean())
+    apagado, fraco = _no_tempo(cena, revela - 0.6), _no_tempo(cena, revela - 0.1)
+    # Apagado, com a frase em cima dele; a lanterninha acende antes, só embaixo, e o farol fica para a hora da revelação.
+    assert no_vidro(apagado) < 60 and cena.frase.ate < y - desenho.ARO - 14
+    assert no_vidro(fraco, 48, 4) > 150 > 3 * no_vidro(apagado, 48, 4) and no_vidro(fraco, -40) < 90
+    ligado = _no_tempo(cena, revela + 0.12)
+    assert no_vidro(ligado) > 245 and no_vidro(ligado, 66) > 240
+    # O clarão é do tamanho do farol: quase nada da tela fica branco, e ela não pisca (uma subida só de luz).
+    assert (ligado.min(2) > 225).mean() < 0.06
+    luz = [float(_no_tempo(cena, revela + parte * dura).mean()) for parte in (0.0, 0.13, 0.3, 0.45, 0.6, 0.8, 1.0)]
+    assert max(luz) < 1.25 * max(luz[-1], luz[1]) and all(depois > 0.9 * antes for antes, depois in zip(luz[1:5], luz[2:5]))
+    # O vídeo sai de dentro dele para os cantos, e no fim só ele fica.
+    no_fim = _no_tempo(cena, revela + dura).astype(int)
+    meio = numpy.abs(_no_tempo(cena, revela + 0.55 * dura).astype(int) - no_fim)
+    assert meio[y - 40:y + 40, x - 40:x + 40].mean() < 0.6 * meio[:80, :80].mean()
+    assert numpy.abs(_no_tempo(cena, revela + 0.999 * dura).astype(int) - no_fim).mean() < 3
+
+
 @SEM_FFMPEG
 def test_o_som_de_cada_uma_cai_na_hora_do_movimento_dela():
     numpy = pytest.importorskip("numpy")
     pytest.importorskip("cv2")
     import desenho_da_seda
     import desenho_do_cadarco
+    import desenho_do_farol
     import desenho_do_paleto
     import desenho_do_plastico
     import desenho_do_vapor
@@ -1247,6 +1296,8 @@ def test_o_som_de_cada_uma_cai_na_hora_do_movimento_dela():
     assert papel(afasta + 0.25, 0.3) > 2 * papel(afasta - 0.22, 0.15)
     lamina = forca_de("plastico")
     assert lamina(0.6 * desenho_do_plastico.CORTA, 0.10) > 3 * lamina(-0.20, 0.15)
+    rele = forca_de("farois")
+    assert rele(0.0, 0.05) > 5 * rele(-0.30, 0.20) and rele(-desenho_do_farol.LANTERNINHA_EM, 0.05) > 2 * rele(-0.30, 0.20)
 
 
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():

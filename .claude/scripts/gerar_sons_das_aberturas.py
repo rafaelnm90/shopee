@@ -2,14 +2,14 @@
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
-cadarço, do paletó, do papel de seda e do plástico cortado (cena_da_frase.py). Os três primeiros, o da porta e o do paletó, montados com
-pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do
-npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o
-apagador, a maçaneta, a folha, o ponteiro, a mão, o nó ou o botão se mexe no desenho (desenho_da_cena._com_a_persiana e
-_com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
+cadarço, do paletó, do papel de seda, do plástico cortado e do farol que acende (cena_da_frase.py). Os três primeiros, o da porta e o do
+paletó, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no
+`game-sound-effects@0.2.5`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o
+fogo, a água, a viseira, o apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão ou a luz se mexe no desenho
+(desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
 desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
 desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
-desenho_do_plastico.CORTA): mudou o tempo lá, muda aqui.
+desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
@@ -481,11 +481,35 @@ def plastico(_pacote):
     return som
 
 
+def farol(_pacote):
+    """A chavinha da lanterna, baixinha; aos 0,52 s, os dois estalos do relé, com o zumbido do filamento, e a luz que cresce, num sopro."""
+    liga = 0.52
+    t = np.arange(int(1.55 * R)) / R
+    som, depois, ligado = np.zeros(len(t)), np.maximum(t - liga, 0), t >= liga
+
+    def estalo(segundo, notas, forca):
+        s = np.arange(int(0.09 * R)) / R
+        toca = sum(a * np.sin(2 * np.pi * tom * s + SORTE.uniform(0, 6)) * np.exp(-s / some) for tom, some, a in notas)
+        por(som, toca + SORTE.standard_normal(len(s)) * np.exp(-s / 0.0016) * 1.1, segundo, forca)
+    estalo(0.012, ((1900, 0.006, 0.8), (4100, 0.004, 0.5)), 0.26)
+    estalo(liga, ((1450, 0.008, 0.9), (3300, 0.005, 0.7), (5600, 0.003, 0.4)), 0.66)
+    estalo(liga + 0.036, ((1150, 0.012, 0.9), (2600, 0.007, 0.6), (4400, 0.004, 0.3)), 0.85)
+    som += 0.85 * np.sin(2 * np.pi * (150 * depois - 90 * depois ** 2)) * np.exp(-depois / 0.055) * np.clip(depois / 0.004, 0, 1) * ligado
+    zumbido = np.sin(2 * np.pi * 120 * t) + 0.5 * np.sin(2 * np.pi * 240 * t + 1) + 0.25 * np.sin(2 * np.pi * 480 * t)
+    som += 0.05 * zumbido * np.clip((depois - 0.03) / 0.05, 0, 1) * np.exp(-np.maximum(depois - 0.10, 0) / 0.22) * ligado
+    abre = np.clip((depois - 0.10) / 0.30, 0, 1) ** 1.6 * np.exp(-(np.maximum(depois - 0.42, 0) / 0.24) ** 1.3)
+    sopro = 0.7 * filtrado(SORTE.standard_normal(len(t)), 180, 900) \
+        + 0.35 * filtrado(SORTE.standard_normal(len(t)), 900, 4200) * np.clip((depois - 0.18) / 0.3, 0, 1)
+    sobe = np.clip(depois / 0.6, 0, 1)
+    corpo = np.sin(2 * np.pi * np.cumsum(82 + 70 * sobe) / R) + 0.4 * np.sin(2 * np.pi * np.cumsum(164 + 140 * sobe) / R)
+    return (som + abre * (0.62 * sopro / np.abs(sopro).max() + 0.20 * corpo)) * np.clip((1.55 - t) / 0.18, 0, 1)
+
+
 def main(pacote, pasta):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
-                      ("seda", seda), ("plastico", plastico)):
+                      ("seda", seda), ("plastico", plastico), ("farol", farol)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

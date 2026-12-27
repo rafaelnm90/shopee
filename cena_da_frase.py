@@ -12,10 +12,11 @@ da noite, sobe com a frase; no que é de escola, a frase vai escrita a giz na lo
 de dormir, a câmera entra nas nuvens do amanhecer, e a névoa se abre no vídeo; no que é da folga, os dias da semana são arrancados do
 calendário, e atrás do sábado está o vídeo; no relógio, o ponteiro de um mostrador dourado dá a volta e troca a frase pelo vídeo; e, em
 qualquer produto, a câmera do celular, fora de foco, acha o foco nele; no que é do banheiro, a mão limpa o vidro embaçado; no tênis, o
-laço do cadarço se desfaz; no terno, o paletó se abre; no que vem na caixa, o papel de seda se afasta; e, no que embala, uma lâmina corta
-o plástico (desenho_da_cena.CENAS). Toda abertura que o Claude cria num vídeo entra aqui também (pedido do Rafael, 27/12/2026). A música
-vai abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O padrão que
-o Rafael aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
+laço do cadarço se desfaz; no terno, o paletó se abre; no que vem na caixa, o papel de seda se afasta; no que embala, uma lâmina corta
+o plástico; e, no que é de carro ou de moto, o farol acende numa garagem, e a luz dele vira o vídeo (desenho_da_cena.CENAS). Toda abertura
+que o Claude cria num vídeo entra aqui também (pedido do Rafael, 27/12/2026). A música vai abafada e abre no mesmo instante, com o som da
+coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O padrão que o Rafael aprovou em três vídeos do Claude:
+DECISOES.md, Trabalho com o Claude.
 
 Vale nos três estilos (Normal, Zoeira e Dinâmico). Quem usa é o edicao_video, que põe a cena entre a capa e o vídeo
 (videos.com_foto_e_miniatura, cena). Sem a frase, com o texto do próprio criador na tela, sem o tempo que a Shopee Vídeo
@@ -48,9 +49,9 @@ PROCESSO = "edição do vídeo: cena da frase"
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
-VAPOR, CADARCO, PALETO, SEDA, PLASTICO = "vapor", "cadarco", "paleto", "seda", "plastico"
+VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre", LIVRO: "a capa de livro que vira",
          ZIPER: "o zíper que corre", PERSIANA: "a persiana que sobe", AZULEJO: "os azulejos que viram",
@@ -58,7 +59,8 @@ NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a im
          GIZ: "a lousa que se apaga", PORTA: "a porta que se abre", NUVENS: "as nuvens que se abrem",
          FOLHINHA: "o calendário até o sábado", MOSTRADOR: "o ponteiro do relógio que dá a volta",
          FOCO: "a câmera que acha o foco", VAPOR: "a mão que limpa o vidro", CADARCO: "o cadarço que desamarra",
-         PALETO: "o paletó que se abre", SEDA: "o papel de seda da caixa", PLASTICO: "o plástico que a lâmina corta"}
+         PALETO: "o paletó que se abre", SEDA: "o papel de seda da caixa", PLASTICO: "o plástico que a lâmina corta",
+         FAROL: "o farol que acende"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -91,7 +93,9 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "escrita na areia da praia, e uma onda a leva e mostra a imagem: só para o que vai à praia ou à piscina: biquíni, "
              "maiô, sunga, canga, chinelo, óculos de sol, boia, guarda-sol, cadeira ou bolsa de praia, cooler, protetor solar), "
              "\"viseira\" (por dentro da viseira escura do capacete, com a estrada da noite passando, e ela sobe e mostra a imagem: "
-             "só para o que é de moto: capacete, viseira, luva, jaqueta, baú, suporte de celular ou acessório para moto), \"lousa\" (a "
+             "só para o que é de moto: capacete, viseira, luva, jaqueta, baú, suporte de celular ou acessório para moto), \"farois\" (o "
+             "farol de um carro ou de uma moto na garagem, à noite, acende, e a luz dele cresce e vira a imagem: só para o que é de carro "
+             "ou de moto, e para farol, também o de bicicleta), \"lousa\" (a "
              "frase é escrita a giz na lousa da escola, e o apagador a troca pela imagem: só para o que é de escola ou de papelaria: "
              "caderno, estojo, lápis, caneta, mochila escolar, lancheira, livro didático, brinquedo de aprender), \"nuvens\" (a "
              "câmera entra nas nuvens do amanhecer, e a névoa se abre na imagem: só para o que é macio como uma nuvem ou de dormir: "
@@ -199,6 +203,17 @@ _DE_CAIXA_COM_PAPEL = r"\b(?:t[êe]nis|sapat(?:o|os|ilha|ilhas|[êe]nis)|sand[á
 _NAO_VEM_NA_CAIXA = r"\b(?:mesa|raquetes?|t[ée]rmicas?|(?:de|para) (?:água|gelo|gelos|compras|feira|obra)|sapateiras?|" \
                     r"organizador\w*|limpa\w*|escovas?|porta|suportes?|expositor\w*|palmilhas?|meias?|graxa|secador\w*|" \
                     r"nata[çc][ãa]o|mergulho|prote[çc][ãa]o|epi|ferramentas?|cachorros?|pets?)\b"
+# O que é de carro ou de moto, e o farol e a lanterna deles e os da bicicleta: só nele o farol acende (FAROL), o da frente de um carro no
+# que é de carro (_DE_CARRO) e o de uma moto no resto. O carro e a moto de brinquedo, a cadeirinha do bebê, o carregador de celular "de
+# parede e veicular" e a lanterna de festa ficam de fora, e a de mão também: ela não é de um carro.
+_E_O_FAROL = r"\b(?:far[óo]is|farol(?:ete|etes)?|sinaleiras?|giroflex|lanternas? (?:traseiras?|dianteiras?|" \
+             r"(?:de |para |pra |p/ ?|do |da )?(?:motos?|carros?|bikes?|bicicletas?|caminh(?:ão|ões))))\b"
+_DE_CARRO = r"\b(?:carros?|autom[óo]ve(?:l|is)|automotiv\w+|veicular(?:es)?|ve[íi]culos?|caminh(?:ão|ões|onete|onetes)|" \
+            r"para-?brisas?|porta-?malas|volantes?)\b"
+_DE_FAROL = "|".join((_E_O_FAROL, _DE_CARRO, r"\bretrovisor(?:es)?\b"))
+_NAO_E_DE_FAROL = r"\b(?:brinquedos?|miniaturas?|fric[çc][ãa]o|controle remoto|pel[uú]cias?|hot wheels|infantil|infantis|beb[êe]s?|" \
+                  r"cadeirinhas?|carros? de (?:m[ãa]o|feira|compras|bonecas?)|gamers?|videogames?|festas?|juninas?|papel|japonesas?|" \
+                  r"marroquinas?|decorativ\w+|de parede|quadros?|capinhas?|camis\w+)\b"
 # O que embala, sela ou corta o filme de cozinha: só nele a lâmina corta o plástico (PLASTICO). A película do celular não é ele.
 _DE_EMBALAR = r"\b(?:(?:papel|pl[áa]stico|rolos? de)[- ]?filmes?|filmes? (?:pl[áa]sticos?|pvc|aderentes?|stretch|de pvc)|" \
               r"cortador(?:es)? de (?:papel|filmes?|pl[áa]stico)|porta[- ]?(?:rolos?|filmes?)|seladoras?|embaladoras?|pl[áa]stico bolha|" \
@@ -229,6 +244,7 @@ _PELAS_PALAVRAS = (
     (LIVRO, _DE_FOLHEAR),
     (FOGOS, _DE_FESTA + "|" + _DA_VIRADA),
     (VISEIRA, _DE_MOTO),
+    (FAROL, _DE_FAROL),
     (PLASTICO, _DE_EMBALAR),
     (PALETO, _DE_TERNO),
     (ZIPER, _DE_ZIPER),
@@ -355,7 +371,7 @@ FICA, FICA_NO_MAXIMO, LETRAS_NO_MOLDE, POR_LETRA = 1.45, 2.05, 40, 0.025
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15, ONDA: 1.35, VISEIRA: 1.00, GIZ: 1.15, PORTA: 1.10,
              NUVENS: 1.20, FOLHINHA: 1.05, MOSTRADOR: 1.15, FOCO: 0.90, VAPOR: 1.25, CADARCO: 0.95, PALETO: 1.10, SEDA: 1.50,
-             PLASTICO: 0.72}
+             PLASTICO: 0.72, FAROL: 0.90}
 SOBRA = 0.05
 SEM_FRASE, TEXTO_DO_CRIADOR = "a IA não deu a frase do começo", "o vídeo já tem o texto do criador"
 LONGO_DEMAIS = "passaria do tempo que a Shopee Vídeo aceita"
@@ -504,6 +520,18 @@ def de_embalar(nome, frase):
     return bool(re.search(_DE_EMBALAR, texto, re.I)) and not re.search(_NAO_E_DE_EMBALAR, texto, re.I)
 
 
+def de_farol(nome, frase):
+    """O produto é de carro ou de moto, ou é um farol, também o da bicicleta? Pelo nome dele, como no zíper."""
+    texto = nome or frase or ""
+    return de_moto(nome, frase) or bool(re.search(_DE_FAROL, texto, re.I)) and not re.search(_NAO_E_DE_FAROL, texto, re.I)
+
+
+def de_carro(nome, frase):
+    """O produto é de carro, e não de moto? É o farol de um carro que acende nele (FAROL), no lugar do da moto."""
+    texto = nome or frase or ""
+    return bool(re.search(_DE_CARRO, texto, re.I)) and not re.search(_DE_MOTO, texto, re.I)
+
+
 def de_usar(nome, frase):
     """O produto se veste, se calça ou vai no corpo (o tênis, a blusa, a bolsa, o perfume)? Pelo nome dele, como no zíper."""
     texto = nome or frase or ""
@@ -513,7 +541,8 @@ def de_usar(nome, frase):
 def a_do_produto(nome, frase):
     """
     A cena que o próprio produto é: MOSTRADOR no relógio, PERSIANA na persiana, PORTA na fechadura e no capacho, FOCO na placa de Pix e na
-    de QR code, CORTINA na cortina, "" nos outros. Pelo nome dele, como no zíper.
+    de QR code, FAROL no farol e na lanterna do carro, da moto e da bicicleta, CORTINA na cortina, "" nos outros. Pelo nome dele, como no
+    zíper.
     """
     texto = nome or frase or ""
     if de_relogio(nome, frase):
@@ -524,18 +553,20 @@ def a_do_produto(nome, frase):
         return PORTA
     if re.search(_DE_LEITOR, texto, re.I):
         return FOCO
+    if re.search(_E_O_FAROL, texto, re.I) and de_farol(nome, frase):
+        return FAROL
     return CORTINA if re.search(_DE_CORTINA, texto, re.I) and not re.search(_NAO_E_CORTINA, texto, re.I) else ""
 
 
 # As cenas que só servem num tipo de produto, com a pergunta que diz se é ele.
 SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa, ONDA: de_praia, VISEIRA: de_moto,
                  GIZ: de_escola, NUVENS: de_nuvem, FOLHINHA: de_folga, MOSTRADOR: de_relogio, VAPOR: de_banheiro, CADARCO: de_amarrar,
-                 PALETO: de_terno, SEDA: de_caixa_com_papel, PLASTICO: de_embalar}
+                 PALETO: de_terno, SEDA: de_caixa_com_papel, PLASTICO: de_embalar, FAROL: de_farol}
 # As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas nem num sapato (de_usar).
 SO_COM_MOTIVO = (PERSIANA, AZULEJO, PORTA)
 # As que tapam o quadro inteiro até a frase acabar.
 TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR,
-              PALETO, SEDA)
+              PALETO, SEDA, FAROL)
 
 
 def _no_corpo(cena, nome, frase):
@@ -629,7 +660,7 @@ SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("
         VISEIRA: ("viseira", 1.30, 0.42), GIZ: ("lousa", 1.40, 0.42), PORTA: ("porta", 0.34, 0.50),
         NUVENS: ("nuvens", 0.90, 0.44), FOLHINHA: ("folhinha", 1.42, 0.46), MOSTRADOR: ("mostrador", 1.335, 0.42),
         FOCO: ("foco", 0.60, 0.22), VAPOR: ("vapor", 0.0, 0.30), CADARCO: ("cadarco", 0.0, 0.44), PALETO: ("paleto", 0.0, 0.42),
-        SEDA: ("seda", 0.0, 0.40), PLASTICO: ("plastico", 0.55, 0.42)}
+        SEDA: ("seda", 0.0, 0.40), PLASTICO: ("plastico", 0.55, 0.42), FAROL: ("farol", 0.52, 0.50)}
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10
@@ -711,12 +742,12 @@ def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
     return ""
 
 
-def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=0.0):
+def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=0.0, nome=""):
     """
     A cena pronta na pasta, para o videos.com_foto_e_miniatura: {"video", "som", "segundos", "revela", "cena", "frase"}, ou o
     porquê fixo (texto) de ela não sair. quadro: o 1º quadro do vídeo na tela (PNG); cor: a do produto (RGB); centro: onde o
     produto está (px de 720x1280); base: a música da cena (_comando_do_som); da_foto: os segundos da foto do começo, que o som
-    da cena cobre também, antes dela ("desde_a_foto").
+    da cena cobre também, antes dela ("desde_a_foto"); nome: o do produto, que diz se o farol é o de um carro (de_carro).
     """
     if not quadro_serve(quadro):
         return QUADRO_RUIM
@@ -726,7 +757,8 @@ def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=
         arquivo.write(quadro)
     video, som = os.path.join(pasta, "cena.mp4"), os.path.join(pasta, "cena.wav")
     porque = desenhar({"quadro": caminho, "cena": cena, "cor": list(cor) if cor else None, "centro": list(centro) if centro else None,
-                       "frase": partes_da_frase(frase), "revela": revela, "duracao": duracao}, video)
+                       "frase": partes_da_frase(frase), "revela": revela, "duracao": duracao,
+                       **({"carro": True} if cena == FAROL and de_carro(nome, frase) else {})}, video)
     if porque:
         return porque
     feito = fazer_o_som(cena, da_foto + revela, da_foto + duracao, som, base)

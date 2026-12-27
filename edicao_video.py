@@ -5829,7 +5829,8 @@ def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, 
         quadro = estilos_da_edicao.primeiro_quadro(plano, pasta) if plano else videos.quadro_na_tela(video, 0, do_arquivo=True)
         da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto
         base = None if mudo else _musica_da_cena(video, textos, musica, plano, da_foto + duracao, pasta)
-        feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0)
+        feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0,
+                                    nome=produto)
     except Exception as e:
         logger.warning(f"⚠️ [Edição] A cena da frase deu erro: {type(e).__name__}")
         feita = cena_da_frase.SEM_O_DESENHO
