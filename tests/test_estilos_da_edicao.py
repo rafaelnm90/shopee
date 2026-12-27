@@ -1204,7 +1204,7 @@ def test_o_texto_que_diz_no_corpo_precisa_do_produto_no_corpo(conferencia):
               _curto(9.0, "Ficou leve no pulso")]
     conferencia.resposta = {"textos": [
         {"numero": 1, "na_imagem": "a caixa preta fechada", "combina": True},
-        {"numero": 2, "na_imagem": "a mão segura o relógio preto em cima da mesa", "combina": True, "outro": "A pulseira dobra fácil",
+        {"numero": 2, "na_imagem": "a mão segura o relógio pela pulseira preta", "combina": True, "outro": "A pulseira dobra fácil",
          "forte": "dobra"},
         {"numero": 3, "na_imagem": "o relógio na mão, de lado", "combina": True, "outro": "Coube no meu braço"},
         {"numero": 4, "na_imagem": "o relógio preto no pulso de uma mulher", "combina": True}]}
@@ -1212,7 +1212,11 @@ def test_o_texto_que_diz_no_corpo_precisa_do_produto_no_corpo(conferencia):
     assert [t["texto"] for t in prontos] == ["Abri a caixa hoje cedo", "A pulseira dobra fácil", "Ficou leve no pulso"]
     for texto, na_imagem, fora in [("Ficou lindo no pé", "o chinelo na mão", True), ("Ficou lindo no pé", "a pessoa calça o chinelo", False),
                                    ("Vesti no corpo", "mulher com o vestido azul", False), ("Pus no pescoço", "", False),
-                                   ("Um tapete no pé da cama", "o tapete no quarto", False), ("Cabe na palma da mão", "a mão segura", False)]:
+                                   ("Um tapete no pé da cama", "o tapete no quarto", False),
+                                   ("Cabe na palma da mão", "a mão segura", False), ("Caiu bem no corpo", "o vestido no cabide", True),
+                                   ("Achei bem leve no braço", "a mulher segura o relógio pela pulseira", True),
+                                   ("Achei leve no pé", "o chinelo no piso de madeira", True),
+                                   ("Firme na cabeça", "a pessoa de capacete", False)]:
         assert ee._fora_do_corpo(texto, na_imagem) is fora, texto
     assert ee._porque_o_texto_sai("Testei no meu pulso", "testei", "a mão segura o relógio", ee.DINAMICO, []) == ee.FORA_DO_CORPO
     assert "no pulso" in ee.PROMPT_DA_IMAGEM and "no meu pulso" in ee.PROMPT_DOS_MOMENTOS

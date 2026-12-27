@@ -5388,6 +5388,38 @@ def test_a_frase_em_duas_falas_e_a_3a_formula_e_nenhuma_se_repete_no_video_segui
     assert "A Shopee:" not in pedidos[1]
 
 
+def test_sem_nenhuma_opcao_que_sirva_a_ia_escreve_outras_e_a_frase_generica_nunca_vai(monkeypatch):
+    # O exemplo do relógio de 27/12/2026 abriu com a frase da 1ª resposta, "Achado incrível que vai facilitar seu dia".
+    anotados = []
+    monkeypatch.setattr(edicao_video.registro_processos, "registrar",
+                        lambda robo, processo, resultado, detalhe="", ok=True, **_: anotados.append((processo, resultado, detalhe)))
+    ruins, boa = ["Relógio perfeito para você", "Chega de relógio que trava"], "Vejo quem ligou sem pegar o celular"
+
+    def com(opcoes, outras, primeira="Achado incrível que vai facilitar seu dia"):
+        pedidos = []
+
+        def de_novo():
+            pedidos.append(1)
+            return outras
+        textos = edicao_video._com_a_melhor_frase({"nome": "Relógio", "gancho": primeira}, opcoes, "Relógio Inteligente", de_novo=de_novo)
+        return textos["gancho"], len(pedidos), anotados[-1][1:]
+    assert com(ruins, [ruins[0], boa]) == (boa, 1, (edicao_video.UMA_DAS_OPCOES, "a 2ª"))
+    assert com([boa], ruins) == (boa, 0, (edicao_video.UMA_DAS_OPCOES, "a 1ª"))
+    # Sem nenhuma nas duas vezes: a da 1ª resposta fica, menos a que serve para qualquer produto.
+    assert com(ruins, ruins)[:2] == ("", 1) and anotados[-1][1] == edicao_video.SEM_NENHUMA_FRASE
+    assert com(ruins, [], "O despertador mora no meu pulso")[:2] == ("O despertador mora no meu pulso", 1)
+    assert anotados[-1][1] == edicao_video.A_DA_PRIMEIRA_RESPOSTA
+
+
+@pytest.mark.parametrize("escrita, certa", [
+    ("Garanta o seu toque aqui embaixo", "Garanta o seu! Toque aqui"), ("Leve a sua clique no produto", "Leve a sua! Clique no produto"),
+    ("Toque aqui embaixo garanta o seu", "Toque aqui embaixo!"), ("Garanta o seu aqui embaixo", "Garanta o seu aqui embaixo"),
+    ("Dê o seu toque no look", "Dê o seu toque no look"), ("Toque no produto e garanta", "Toque no produto e garanta")])
+def test_a_chamada_com_duas_frases_coladas_ganha_a_pontuacao(escrita, certa):
+    # O exemplo do relógio de 27/12/2026: "GARANTA O SEU TOQUE AQUI EMBAIXO" parece que a pessoa garante um toque.
+    assert edicao_video._vantagem_e_chamada({"chamada": escrita}, {})["chamada"] == certa
+
+
 def test_sem_a_cena_a_resposta_da_shopee_vai_na_ultima_linha_do_vidro(monkeypatch):
     textos = {"gancho": "Eu: não sei onde guardar as cobertas", "nome": "Baú", "vantagem": "", "chamada": "Toque aqui",
               edicao_video.CHAVE_DAS_MANCHETES: edicao_video.MANCHETES_NO_VIDRO}

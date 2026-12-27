@@ -308,7 +308,7 @@ def para_postar(video, nome, destino):
 
 # --- As amostras para o Rafael ver (P475 1) ---
 
-VIDEOS_OLHADOS = 60
+VIDEOS_OLHADOS = 250               # os compridos são poucos: a fila do Viral e o pack inteiros
 ESTILOS_DAS_AMOSTRAS = (estilos_da_edicao.DINAMICO, estilos_da_edicao.NORMAL, estilos_da_edicao.ZOEIRA)
 DO_CLAUDE = "mudanca_curto"         # o vídeo que o Claude mandou para a amostra, com o link do produto gravado no arquivo
 

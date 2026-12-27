@@ -503,12 +503,15 @@ COMPARA = re.compile(r"\b(?:parec\w+|cara de|jeito de|clima de|igual|tipo)\b")
 # E a parte do corpo: "Testei a pulseira no meu pulso" foi para a tela com o relógio ainda na mão (27/12/2026). (o que o texto diz, o
 # que a imagem precisa ter): a palavra dele ou alguém com o produto no corpo. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 _NO = r"\bn[oa]s? (?:meus? |minhas? |seus? |suas? )?"
-_COM_O_PRODUTO = r"usando|vest(?:e|ia|ida|ido|indo)\b|(?:mulher|homem|pessoa|modelo|menin[oa]|moca|crianca) (?:com|de) |provando"
+_COM_O_PRODUTO = r"usando\b|vest(?:e|indo|ida)\b|provando\b"
+_ALGUEM = r"mulher|homem|pessoa|modelo|menin[oa]|moca|crianca"      # no vestido e no capacete, quem aparece já está com ele
 NO_CORPO = tuple((re.compile(_NO + texto + r"\b(?! d[aeo]s?\b)"), re.compile(rf"\b(?:{imagem}|{_COM_O_PRODUTO})")) for texto, imagem in (
-    (r"(?:pulsos?|bracos?)", r"puls|braco"), (r"(?:pes?|tornozelos?)", r"pes?\b|calc|pis|anda|caminh|tornozel"),
-    (r"(?:pescoco|colo)", r"pescoc|colo\b"), (r"cabeca", r"cabec|cabel|test"), (r"(?:corpo|cintura)", r"corpo|cintur|barrig|quadril"),
-    (r"(?:rosto|olhos?|labios?|boca)", r"rosto|face|olho|labi|boca|bochech"), (r"(?:orelhas?|ouvidos?)", r"orelh|ouvid"),
-    (r"dedos?", r"dedo|mao|unha"), (r"(?:costas|ombros?)", r"costa|ombro")))
+    (r"(?:pulsos?|bracos?)", r"(?:pulsos?|bracos?|antebraco)\b"),          # a "pulseira" na mão não é o pulso
+    (r"(?:pes?|tornozelos?)", r"(?:pes?|calca(?:ndo|r)?|pisa(?:ndo|r)?|anda(?:ndo|r)?|caminha\w*|tornozelos?)\b"),
+    (r"(?:pescoco|colo)", r"(?:pescoco|colo)\b"), (r"cabeca", r"cabeca|cabelo|testa\b|" + _ALGUEM),
+    (r"(?:corpo|cintura)", r"corpo|cintura\b|barriga|quadril|" + _ALGUEM),
+    (r"(?:rosto|olhos?|labios?|boca)", r"rosto|face\b|olho|labio|boca\b|bochecha|" + _ALGUEM),
+    (r"(?:orelhas?|ouvidos?)", r"orelha|ouvido"), (r"dedos?", r"dedo|maos?\b|unha"), (r"(?:costas|ombros?)", r"costas|ombro")))
 
 
 def _quais(grupos, texto):

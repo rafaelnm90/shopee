@@ -3639,7 +3639,7 @@ def _vantagem_e_chamada(dados, textos):
         if chave == "chamada":
             # O lugar que não existe sai antes do corte pelo tamanho: cortada antes, "Garanta já o seu na nossa lojinha"
             # ia para a tela como "Garanta já o seu na nossa" (amostra de 24/12/2026).
-            bruto = chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6))
+            bruto = em_duas_frases(chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6)))
         limpo = _texto_certo(bruto, maximo)
         if chave == "chamada" and len(bruto) > maximo and len(limpo.split()) < 3:
             limpo = CHAMADA_DE_RESERVA
@@ -3711,6 +3711,9 @@ CHAMADA_DE_RESERVA = "Toque no produto aqui embaixo"
 _FORA_DO_VIDEO = r"(?:links?|bio|sites?|loj(?:a|as|inha|inhas)|direct|inbox|stories|perfil)"
 _ONDE_NAO_EXISTE = (r"[\s,]+(?:(?:aqui|l[aá]|clicando|clique|acesse|pelo|pela|no|na|nos|nas|do|da|nosso|nossa|meu|minha)\s+)+"
                     + _FORA_DO_VIDEO + r"\b.*$")
+# Duas frases coladas: "Garanta o seu toque aqui embaixo" (27/12/2026) parece que a pessoa garante um toque.
+_COLADAS = (r"\b((?:o|a|os|as) (?:seu|sua|seus|suas)|embaixo|abaixo|produto) "
+            r"(toque(?= (?:aqui|no produto|embaixo|abaixo|agora|j[áa])\b)|clique|veja|confira|olhe|garanta|leve|aproveite|pegue)\b")
 PROCESSO_DA_PROMOCAO = "edição do vídeo: promoção nos textos"
 SEM_PROMOCAO, PROMOCAO_TIRADA = "sem promoção", "com promoção, tirada"
 
@@ -3733,6 +3736,12 @@ def chamada_no_lugar_certo(chamada):
     resto = re.sub(_ONDE_NAO_EXISTE, "", texto, flags=re.I).rstrip(" ,;:-")
     certo = len(resto.split()) >= 3 and not re.search(rf"\b{_FORA_DO_VIDEO}\b", resto, re.I)
     return resto + (texto[-1] if texto[-1:] in "!?" and resto[-1:] not in "!?" else "") if certo else CHAMADA_DE_RESERVA
+
+
+def em_duas_frases(chamada):
+    """A chamada com as duas frases separadas: "Garanta o seu! Toque aqui embaixo"."""
+    import re
+    return re.sub(_COLADAS, lambda achado: f"{achado.group(1)}! {achado.group(2).capitalize()}", chamada or "", flags=re.I)
 
 
 # Nos estilos do servidor, a legenda da fala vai grande no meio da tela: com a pessoa (ou a nossa narração) já chamando para o
@@ -3809,7 +3818,7 @@ QUADROS_DA_FRASE = 5
 TAMANHO_PEDIDO = 40
 MAXIMO_DO_FATO = 300
 PROCESSO_DA_MELHOR_FRASE = "edição do vídeo: frase do começo escolhida"
-UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA = "uma das opções", "a da 1ª resposta"
+UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA, SEM_NENHUMA_FRASE = "uma das opções", "a da 1ª resposta", "nenhuma: o nome no lugar"
 SEM_AS_OPCOES = "a IA não deu as opções"
 # As opções passam por uma 2ª pergunta, só de quem lê: um tênis abriu com "POV: você esqueceu que o dia tem dez horas" (26/12/2026), que
 # segue todas as regras e não quer dizer nada. Quem escreveu a lista a tinha posto na frente.
@@ -3995,25 +4004,32 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), d
     return ""
 
 
-def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto=""):
+def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto="", de_novo=None):
     """
     Troca a frase do começo de textos pela primeira das opções (opcoes_da_frase_do_comeco) que serve, na vez da fórmula de
-    preferência a que não é da fórmula do vídeo anterior dela (a_ultima_formula); sem nenhuma, fica a da 1ª resposta. O registro diz
-    só qual opção foi ou os porquês fixos. visto: o que a IA vê no vídeo. Muda textos e o devolve.
+    preferência a que não é da fórmula do vídeo anterior dela (a_ultima_formula). Sem nenhuma, a IA escreve outras uma vez (de_novo), e,
+    sem nenhuma outra vez, fica a da 1ª resposta, que ninguém conferiu, menos a que serve para qualquer produto: "Achado incrível que
+    vai facilitar seu dia" abriu o exemplo de um relógio (27/12/2026). O registro diz só qual opção foi ou os porquês fixos. visto: o que
+    a IA vê no vídeo. Muda textos e o devolve.
     """
     porques, servem = [], []
-    for numero, opcao in enumerate(opcoes, 1):
-        porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas, _dito(textos, nome), visto)
-        if porque:
-            porques.append(porque)
-        else:
-            servem.append((numero, _frase_limpa(opcao)))
+    for pedir in (lambda: opcoes, de_novo):
+        for numero, opcao in enumerate(pedir() if pedir and not servem else [], 1):
+            porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas,
+                                                         _dito(textos, nome), visto)
+            if porque:
+                porques.append(porque)
+            else:
+                servem.append((numero, _frase_limpa(opcao)))
     if servem:
         ultima = a_ultima_formula() if formula else ""
         numero, textos["gancho"] = next((serve for serve in servem if ultima and qual_formula(serve[1]) != ultima), servem[0])
         registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, UMA_DAS_OPCOES, f"a {numero}ª", ok=True)
         return textos
-    registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, A_DA_PRIMEIRA_RESPOSTA,
+    generica = bool(PALAVRAS_GENERICAS & set(_sem_acento(textos.get("gancho"))))
+    if generica:
+        textos["gancho"] = ""
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, SEM_NENHUMA_FRASE if generica else A_DA_PRIMEIRA_RESPOSTA,
                                  ", ".join(sorted(set(porques))) or SEM_AS_OPCOES, ok=None)
     return textos
 
@@ -4365,7 +4381,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
             textos = _conferir_o_canto(video, textos, olhado)
         textos = _com_a_fala_certa(video, textos)
         if opcoes:
-            textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas, visto)
+            textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas, visto, lambda: opcoes_da_frase_do_comeco(
+                textos.get("nome") or nome, dados, bool(formula), video))
     textos = _revisar_ortografia(textos)
     if frase and textos:
         textos["gancho"] = _frase_limpa(frase)
