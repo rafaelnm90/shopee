@@ -1173,6 +1173,25 @@ def test_o_video_e_partido_nos_momentos_dele(monkeypatch):
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [t * 1.5 for t in range(1, 20)])
     momentos = ee.momentos_do_video("v.mp4", 30.0, ee.DINAMICO)
     assert len(momentos) == ee.MAXIMO_DE_MOMENTOS and momentos == sorted(momentos)
+    assert ee._pedido_das_rapidas("v.mp4", momentos, 30.0) == ""
+
+
+def test_as_cenas_rapidas_seguidas_viram_um_momento_so(monkeypatch):
+    # Os shorts de 23/12/2026: uma estampa por segundo. A linha vale para todas as que passam enquanto ela está na tela.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [1.8, 2.2, 2.7, 3.2, 4.13, 4.67, 6.83, 7.77, 8.67, 9.77, 10.63,
+                                                                          11.4])
+    momentos = ee.momentos_do_video("v.mp4", 12.1, ee.DINAMICO)
+    assert momentos == [(0.0, 1.8), (1.8, 4.67), (4.67, 6.83), (6.83, 10.63), (10.63, 12.1)]
+    assert "de número 2, 4, 5," in ee._pedido_das_rapidas("v.mp4", momentos, 12.1)
+    # Na Zoeira, o momento é mais curto; a cena curtinha que sobra sozinha fica sem texto.
+    assert ee.momentos_do_video("v.mp4", 12.1, ee.ZOEIRA)[:3] == [(0.0, 1.8), (1.8, 4.67), (4.67, 6.83)]
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 3.8])
+    assert ee.momentos_do_video("v.mp4", 6.0, ee.DINAMICO) == [(0.0, 3.0), (3.8, 6.0)]
+
+
+def test_a_troca_de_cena_vale_pelo_comeco_da_cena_nova(monkeypatch):
+    monkeypatch.setattr(ee.videos, "trocas_de_cena", lambda v, limiar: [(0.07, 0.07), (2.87, 2.93), (22.27, 22.8), (38.8, 38.87)])
+    assert ee.cortes_do_video("v.mp4", 38.9) == [2.93, 22.8]
 
 
 def test_o_texto_sai_da_imagem_do_momento_dele(conferencia, monkeypatch):

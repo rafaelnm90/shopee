@@ -702,8 +702,8 @@ PROMPT_DOS_MOMENTOS = (
     "(\"Lave com ele\", \"Abra para ver\"), um verbo solto (\"Segurar firme\"), a descrição da imagem ou do que a mão faz, que a "
     "pessoa já está vendo (\"A sola mostra detalhes\", \"Segurei a alça\"), a etiqueta que serve para todo produto igual (\"A tampa "
     "abre fácil\", \"As alças são macias\", \"O kit completo resolve\") nem o elogio (\"Super macio\", \"A qualidade surpreende\"). "
-    "Sem nada de novo para contar num momento, \"texto\": \"\": a imagem sozinha vale mais que uma linha que serve para tudo.\n"
-    "\"verbo\" é a palavra da linha que é o verbo; \"forte\", a que fica maior; \"emoji\", um destes nomes, só quando mostra a "
+    "Sem nada de novo para contar num momento, \"texto\": \"\": a imagem sozinha vale mais que uma linha que serve para tudo. "
+    "{rapidas}\n\"verbo\" é a palavra da linha que é o verbo; \"forte\", a que fica maior; \"emoji\", um destes nomes, só quando mostra a "
     "própria coisa que a linha diz, ou \"\": {emojis}.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
@@ -714,18 +714,32 @@ OUTRA_VERSAO, SERVIA = "outra versão", "servia"
 SEM_A_RESPOSTA, SEM_OS_QUADROS = "sem a resposta da IA", "sem os quadros"
 
 
+def _curtas_juntas(cenas, maior):
+    """As cenas [(início, fim)] com as mais curtas que MOMENTO_CURTO, quando vêm seguidas, numa só de até maior segundos."""
+    saida, de_curtas = [], False
+    for inicio, fim in cenas:
+        curta = fim - inicio < MOMENTO_CURTO
+        if curta and de_curtas and inicio - saida[-1][1] < 0.01 and fim - saida[-1][0] <= maior:
+            saida[-1] = (saida[-1][0], fim)
+        else:
+            saida.append((inicio, fim))
+        de_curtas = curta
+    return saida
+
+
 def momentos_do_video(video, duracao, estilo, desde=0.0, chamada=None):
     """
-    [(início, fim)] dos momentos do vídeo a partir de desde, em segundos: as cenas entre as trocas medidas, sem as mais curtas que
-    MOMENTO_CURTO e com as mais compridas que MOMENTO_LONGO partidas por igual, no máximo MAXIMO_DE_MOMENTOS. chamada: o tempo da
-    chamada vermelha do robô (tempo_da_chamada), que fica sem texto nenhum: a historinha é contada em volta dele.
+    [(início, fim)] dos momentos do vídeo a partir de desde, em segundos: as cenas entre as trocas medidas, com as mais compridas que
+    MOMENTO_LONGO partidas por igual, no máximo MAXIMO_DE_MOMENTOS. As mais curtas que MOMENTO_CURTO, uma atrás da outra (as cores de
+    um short, uma por segundo), viram um momento só, e a que está sozinha fica sem texto. chamada: o tempo da chamada vermelha do robô
+    (tempo_da_chamada), que fica sem texto nenhum: a historinha é contada em volta dele.
     """
     bordas = [desde, *(t for t in cortes_do_video(video, duracao, TROCA_PARA_O_TEXTO) if t > desde), duracao]
     cenas = list(zip(bordas, bordas[1:]))
     if chamada:
         cenas = [parte for a, b in cenas for parte in ((a, min(b, chamada[0])), (max(a, chamada[1]), b))]
-    cenas = [(a, b) for a, b in cenas if b - a >= MOMENTO_CURTO]
     longo = MOMENTO_LONGO[estilo]
+    cenas = [(a, b) for a, b in _curtas_juntas(cenas, longo) if b - a >= MOMENTO_CURTO]
     while True:
         momentos = []
         for inicio, fim in cenas:
@@ -827,6 +841,15 @@ def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_prod
     return certos, fora
 
 
+def _pedido_das_rapidas(video, momentos, duracao):
+    """A linha do pedido à IA com os momentos em que passa mais de uma cena (_curtas_juntas); "" sem nenhum."""
+    trocas = cortes_do_video(video, duracao, TROCA_PARA_O_TEXTO)
+    numeros = [str(numero) for numero, (inicio, fim) in enumerate(momentos, 1)
+               if any(inicio + 0.05 < t < fim - 0.05 for t in trocas)]
+    return (f"Nas imagens de número {', '.join(numeros)}, o vídeo passa depressa por várias cenas: a linha vale para as três juntas (as "
+            "cores, as estampas, as partes dele), nunca para uma só." if numeros else "")
+
+
 def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, do_produto=(), emojis=EMOJIS, diario=None,
                         chamada=None):
     """
@@ -847,6 +870,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     resposta = perguntar_com_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
         nome=nome, estilo=NOMES[estilo], tom=_TOM_DOS_MOMENTOS[estilo], frase=depois_da_frase, limite=LIMITE_DO_TEXTO_CURTO,
         o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], emojis=", ".join(emojis),
+        rapidas=_pedido_das_rapidas(video, momentos, duracao),
         exemplo="\n".join("- " + "; ".join(f"{vista}: \"{texto}\"" for vista, texto in historinha)
                           for historinha in EXEMPLO_DOS_MOMENTOS[estilo])), INSTANTES)
     vistas, versoes = _historinhas(resposta, len(momentos))
@@ -1434,8 +1458,11 @@ def _chegadas(blocos, marcas, duracao):
 
 
 def cortes_do_video(video, duracao, limiar=0.30):
-    """Os segundos em que o próprio vídeo corta de uma cena para outra (as passagens caem neles: lição 9)."""
-    return [t for t in videos.cortes(video, limiar) if 0.3 < t < duracao - 0.3]
+    """
+    Os segundos em que o próprio vídeo passa de uma cena para outra (as nossas passagens caem neles: lição 9): o instante em que a cena
+    nova já está inteira na tela.
+    """
+    return [fim for _inicio, fim in videos.trocas_de_cena(video, limiar) if 0.3 < fim < duracao - 0.3]
 
 
 def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):

@@ -84,16 +84,10 @@ def ninguem_fala(video):
 
 def trocas_de_cena(video, duracao):
     """
-    [(início, fim)] de cada troca de cena do vídeo, na ordem: as da nota do ffmpeg e as medidas nos quadros pequenos (videos.passagens),
-    que pegam o corte entre duas cenas parecidas e a mistura das duas imagens, que nunca pode sobrar na ponta de um pedaço.
+    [(início, fim)] de cada troca de cena do vídeo, na ordem (videos.trocas_de_cena), sem as das duas pontas: a mistura de duas cenas
+    nunca pode sobrar na ponta de um pedaço.
     """
-    juntas = []
-    for inicio, fim in sorted([(t, t) for t in videos.cortes(video)] + videos.passagens(video)):
-        if juntas and inicio - juntas[-1][1] <= videos.TROCA_JUNTA_S:
-            juntas[-1] = (juntas[-1][0], max(fim, juntas[-1][1]))
-        elif BEIRADA < inicio and fim < duracao - BEIRADA:
-            juntas.append((inicio, fim))
-    return juntas
+    return [(inicio, fim) for inicio, fim in videos.trocas_de_cena(video) if BEIRADA < inicio and fim < duracao - BEIRADA]
 
 
 def pedacos(video, duracao):

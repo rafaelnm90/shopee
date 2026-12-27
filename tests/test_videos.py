@@ -1163,6 +1163,16 @@ def test_as_passagens_de_cena_pegam_o_corte_parecido_e_a_mistura_e_nao_a_camera_
     assert abs(mistura[0] - 3.55) <= 0.15 and abs(mistura[1] - 3.95) <= 0.15
     # Quem não abre não tem passagem nenhuma.
     assert videos.passagens(str(tmp_path / "nada.mp4")) == []
+    # As duas medidas juntas: o corte que só os quadros viram e a mistura, cada um uma vez.
+    assert [round(inicio) for inicio, _fim in videos.trocas_de_cena(video)] == [2, 4]
+
+
+def test_a_troca_que_a_nota_nao_ve_tambem_conta(monkeypatch):
+    # 27/12/2026: em 34 vídeos da fonte, a nota do ffmpeg deixava passar 32 trocas, e o texto de uma cena ficava com a seguinte.
+    monkeypatch.setattr(videos, "cortes", lambda caminho, limiar: [1.8, 2.7, 4.67] if limiar == 0.2 else [2.7])
+    monkeypatch.setattr(videos, "passagens", lambda caminho: [(1.8, 1.8), (3.2, 3.2), (4.6, 4.87)])
+    assert videos.trocas_de_cena("v.mp4", 0.2) == [(1.8, 1.8), (2.7, 2.7), (3.2, 3.2), (4.6, 4.87)]
+    assert videos.trocas_de_cena("v.mp4") == [(1.8, 1.8), (2.7, 2.7), (3.2, 3.2), (4.6, 4.87)]
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")

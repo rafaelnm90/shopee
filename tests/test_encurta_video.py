@@ -19,7 +19,7 @@ INTERVALOS = [(t, t) for t in TROCAS]
 @pytest.fixture(autouse=True)
 def _o_video(monkeypatch):
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
-    monkeypatch.setattr(curto.videos, "cortes", lambda video: list(TROCAS))
+    monkeypatch.setattr(curto.videos, "cortes", lambda video, limiar: list(TROCAS))
     monkeypatch.setattr(curto.videos, "passagens", lambda video: [])
     monkeypatch.setattr(curto.videos, "duracao", lambda video: DURACAO)
     monkeypatch.setattr(curto.videos, "compasso", lambda video: (0.8572, 0.832))
@@ -55,7 +55,7 @@ def test_os_pedacos_seguem_as_cenas_e_cobrem_o_video():
 
 def test_a_mistura_de_duas_cenas_nunca_sobra_na_ponta_de_um_pedaco(monkeypatch):
     # Num vídeo de chinelo (27/12/2026), duas cenas no mesmo lugar passavam sem o corte ser visto, e um pedaço acabava com as duas imagens.
-    monkeypatch.setattr(curto.videos, "cortes", lambda video: [2.87, 6.6, 11.4, 19.83])
+    monkeypatch.setattr(curto.videos, "cortes", lambda video, limiar: [2.87, 6.6, 11.4, 19.83])
     monkeypatch.setattr(curto.videos, "passagens", lambda video: [(0.07, 0.07), (2.87, 2.93), (6.53, 6.73), (16.07, 16.13), (19.87, 19.93),
                                                                   (22.27, 22.8), (38.8, 38.87)])
     assert curto.trocas_de_cena("chinelo.mp4", 38.9) == [(2.87, 2.93), (6.53, 6.73), (11.4, 11.4), (16.07, 16.13), (19.83, 19.93),
@@ -71,7 +71,7 @@ def test_a_mistura_de_duas_cenas_nunca_sobra_na_ponta_de_um_pedaco(monkeypatch):
 
 
 def test_o_video_sem_troca_de_cena_e_o_muito_comprido(monkeypatch):
-    monkeypatch.setattr(curto.videos, "cortes", lambda video: [])
+    monkeypatch.setattr(curto.videos, "cortes", lambda video, limiar: [])
     assert len(curto.pedacos("um_plano_so.mp4", 40.0)) == 13
     # Um vídeo de 3 min: pedaços maiores, para a IA ver ele todo.
     partes = curto.pedacos("tres_minutos.mp4", 180.0)
