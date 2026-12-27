@@ -359,6 +359,15 @@ test("a foto que deu certo no toque da pessoa desfaz o não de antes", async () 
   assert.equal((await olhar(6.2, NA_HBO)).fotografar, undefined, "o toque que também ouviu um não");
   assert.equal((await mandarFoto(6.3, ENTRADA, NA_HBO)).deNovo, 3);
   assert.deepEqual((await olhar(6.4, NA_HBO)).fotografar, { tv: 0, daqui: 0 });
+  // O não que vier agora é outro: conta do começo.
+  await foto(6.5, NEGA);
+  assert.ok((await olhar(6.6, NA_HBO)).fotografar);
+  await passar(7, 12, () => NEGA);
+  assert.equal((await olhar(13, NA_HBO)).fotografar, undefined);
+  // Toda preta é a do vídeo sem os controles: a TV deixou.
+  relogio(13.1);
+  await ajudante("foto", { vez: 1, olhada: { em: as(13.1), ...NA_HBO }, preta: true });
+  assert.ok((await olhar(13.2, NA_HBO)).fotografar);
 });
 
 test("em que parte do streaming a TV está, pelo que está escrito nela", async () => {
