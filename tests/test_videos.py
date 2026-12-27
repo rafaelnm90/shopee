@@ -916,22 +916,33 @@ MANDAM_VIDEO = {"send_video": "para_o_telegram", "answer_video": "para_o_telegra
 
 
 def _envios_de_video():
+    """(o arquivo, o envio, o que ele leva em **) de cada um; o nome de uma variável (**medidas) vale pelo que a função pôs nela antes."""
     for caminho in sorted(glob.glob(os.path.join(PASTA, "*.py"))):
         with open(caminho, encoding="utf-8") as arquivo:
             arvore = ast.parse(arquivo.read())
-        for no in ast.walk(arvore):
-            if isinstance(no, ast.Call) and getattr(no.func, "attr", "") in MANDAM_VIDEO:
-                yield os.path.basename(caminho), no
+        for funcao in ast.walk(arvore):
+            if not isinstance(funcao, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            postos = {}
+            for no in ast.walk(funcao):
+                if isinstance(no, ast.Assign):
+                    alvo, valor = no.targets[0], no.value
+                    juntos = zip(alvo.elts, valor.elts) if isinstance(alvo, ast.Tuple) and isinstance(valor, ast.Tuple) else [(alvo, valor)]
+                    postos.update({nome.id: ast.unparse(posto) for nome, posto in juntos if isinstance(nome, ast.Name)})
+            for no in ast.walk(funcao):
+                if isinstance(no, ast.Call) and getattr(no.func, "attr", "") in MANDAM_VIDEO:
+                    soltos = [ast.unparse(chave.value) for chave in no.keywords if chave.arg is None]
+                    yield os.path.basename(caminho), no, [postos.get(solto, solto) for solto in soltos]
 
 
 def test_todo_envio_de_video_do_disco_leva_as_medidas():
     faltam, conferidos = [], 0
-    for nome, no in _envios_de_video():
+    for nome, no, soltos in _envios_de_video():
         video = next((chave.value for chave in no.keywords if chave.arg in ("video", "file")), None)
         if isinstance(video, ast.Name) and video.id in IDS_DO_TELEGRAM:
             continue
         conferidos += 1
-        if not any(chave.arg is None and MANDAM_VIDEO[no.func.attr] in ast.unparse(chave.value) for chave in no.keywords):
+        if not any(MANDAM_VIDEO[no.func.attr] in solto for solto in soltos):
             faltam.append(f"{nome}:{no.lineno}")
     assert not faltam, f"mande com **await videos.para_o_telegram(caminho): {faltam}"
     assert conferidos >= 18

@@ -5522,7 +5522,7 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     pedidos, respostas = [], []
     video = {"mostra": "a mão empurra o fundo e o gelo solta inteiro", "dor": "o gelo gruda na forma", "marcas": ["Tal"],
              "nome": "Forma de Gelo", "vantagem": "Solta fácil", "capa": "Forma de gelo com tampa", "chamada": "Veja aqui",
-             "gancho": "Achei na Shopee a forma ideal"}
+             "gancho": "Achei na Shopee a forma que solta"}
 
     async def analisar(arquivo, prompt, imagens=None):
         return json.dumps(video)
@@ -5561,13 +5561,17 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     # Sem a fórmula, a frase também pode dizer para quem é o produto, quando ele é de um grupo certo de pessoas.
     assert "Quem mora de aluguel precisa disso" in pedidos[0]
     assert frase(False, "Quem faz festa em casa precisa disso", "O gelo sai fácil") == "Quem faz festa em casa precisa disso"
-    # Nenhuma opção serve, ou a IA não responde: fica a da 1ª resposta.
-    assert frase(True, "Achei na Shopee a forma top") == "Achei na Shopee a forma ideal"
+    # Nenhuma opção serve, ou a IA não responde, nem na 2ª vez: fica a da 1ª resposta, menos a que serve para qualquer produto.
+    assert frase(True, "Achei na Shopee a forma top") == video["gancho"]
+    assert sum("3 primeiros segundos" in pedido for pedido in pedidos) == 2
     respostas[:] = ["sem json"]
     assert edicao_video.textos_da_tela("v.mp4", "Forma", edicao_video.SEM_MINIATURA)["gancho"] == video["gancho"]
+    video["gancho"] = "Achei na Shopee a forma ideal"
+    assert frase(True, "Achei na Shopee a forma top") == ""
     linhas = [(l[2], l[3], l[5]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_MELHOR_FRASE]
     assert sorted(linhas) == [
         ("a da 1ª resposta", "a IA não deu as opções", 1), ("a da 1ª resposta", "serve para qualquer produto", 1),
+        ("nenhuma: o nome no lugar", "serve para qualquer produto", 1),
         ("uma das opções", "a 1ª", 1), ("uma das opções", "a 2ª", 1), ("uma das opções", "a 7ª", 1)]
     # A que manda parar com o incômodo (o livrinho dos ganchos da aula 101 do curso 26) também só entra na metade sem a fórmula.
     assert frase(False, "Pare de bater a forma na pia", "O gelo sai fácil") == "Pare de bater a forma na pia"
