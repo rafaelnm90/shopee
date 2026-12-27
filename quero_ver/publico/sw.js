@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "746ef04337";
+const VERSAO = "693f8992d0";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -12,7 +12,7 @@ const ARQUIVOS = {
   "/": "sha256-yurPyBMMbemBogfj28t/4CobkjqUGamKcXbQTb9YV9M=",
   "/app.js": "sha256-UYEQoBx38KcSzCYNiarmaHHLjXPI3zGXrn4s0gEelm8=",
   "/js/abrir_na_tv.js": "sha256-28fGus+vjjC8VOkuMeSKOJbBPZO8+Q4R7CGneOTCWXM=",
-  "/js/ajudante.js": "sha256-06DI5QmPc94oPl8si6jGt9cf/hKZ8Q9TGGQsxw41ckk=",
+  "/js/ajudante.js": "sha256-k0a+izvTXy7k4Hal92lIiPdtP9VZ0fR9sHHIBGncGXQ=",
   "/js/anime.js": "sha256-qSkwBYXJnJfwvsfxvpj61m0EjxRDFfp66SWkv4MWONk=",
   "/js/avisos.js": "sha256-mjUJrgrQjDInS8LcbLo4IHTpk+2kpgcLpIMLZqBlAKQ=",
   "/js/base.js": "sha256-+gPPVYf5sLGp3FY7oqv031xjVUfXL4NsvceDjUkN4hY=",
@@ -31,7 +31,7 @@ const ARQUIVOS = {
   "/js/item_tmdb.js": "sha256-PVbElVCOb6CX01Pcisb7+j6sjnmGyk9i9pswhjGq4P0=",
   "/js/mistura.js": "sha256-C7T5/mOiDcB7Uv57o0H8EU+3w8Bx5Rx9LOI17WBlkoU=",
   "/js/mistura_na_tela.js": "sha256-bFLFMoKuF0w6L2F6PvuY70Kfeda2Xc/TPH9ACX+Xeyc=",
-  "/js/na_tv.js": "sha256-/y20ZEhg0olk2HHRekWwLMwSSp8qoaqZN+xPuZtdAD0=",
+  "/js/na_tv.js": "sha256-Ve14/2ORnoTDjOy5zZetru89ioHhGzPsFTRUGpqZD6M=",
   "/js/nucleo.js": "sha256-QyljmaX6Bqn+/iq0EjyZfBFII9GLK6aJrhzpUC4Y3Sg=",
   "/js/o_que_viu.js": "sha256-bUdi5PHecmAUE2ANm2Mt+guD+kcwbwzOadVXTR2pB4s=",
   "/js/ordem_na_tela.js": "sha256-MsntgBkSNknTyI8ZIKyl3rXTsy3ltSXPibtxWsCp0WM=",
@@ -46,7 +46,7 @@ const ARQUIVOS = {
   "/js/servidor.js": "sha256-TC2a/0wIyusmZ3B3bnkPt8RdW/MpC80h17pIFGfXk7Q=",
   "/js/streamings.js": "sha256-NldVXXOUn1078zu3f7QemglipbfB0gKK5ETNFK4Wmc4=",
   "/js/sugestoes.js": "sha256-j/WNnyPMou0601sctQn+Z4SjUlCSYwDQazpZaLDD2Lc=",
-  "/js/tela_ajustes.js": "sha256-KmZdTUkVI9wjWSXnZpQJAx5AKaB1KiMXjJKh4FNwB6A=",
+  "/js/tela_ajustes.js": "sha256-1SPtl1v2gTnivaaUzCg8QqdBh412O1DLhmYHh3mgT7o=",
   "/js/tela_catalogos.js": "sha256-QYGLmZGDtCa4npEkqI6FqgCmf4EEPdlHF60S9Va1P18=",
   "/js/tela_estante.js": "sha256-25zt5KoBOuwUJZKdMYsWNJe6md+Hi87Zaqey5tBxWiY=",
   "/js/tela_lista.js": "sha256-FretOMacwMKq5/qM8g0g1DAey7+ASSNIlnZ0VW3dIv4=",

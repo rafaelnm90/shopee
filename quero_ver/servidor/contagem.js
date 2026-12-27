@@ -39,12 +39,19 @@ const NO_FIM = 5000;
 const PAROU_NO_FIM = 0.03;
 
 /**
- * O que passa na TV sem ninguém ter dito que é a pessoa quem vê. O `porque` diz de onde veio: a TV conta o "nome" do título, só
- * se sabe o "lugar", que é o streaming em que ela parou nele, ou faz muito "tempo" que ela não dá sinal. O `n` é o número da
+ * O que não se pode dar como visto sem perguntar. O `porque` diz de onde veio a dúvida: a TV conta o "nome", mas pode ser outro título
+ * igual, só se sabe o "lugar", que é o streaming em que a pessoa parou nele, ou faz muito "tempo" que ela não dá sinal. O `n` é o número da
  * pergunta, que volta com a resposta; as `partes`, as que acabaram enquanto isso, e `perguntadas`, quantas o último aviso já disse. O
  * palpite do lugar tem mais três campos (comecar, no quem_via.js).
  */
 export const novaDuvida = (porque, em) => ({ n: em, porque, de: em, partes: [], perguntadas: 0 });
+
+/** Se o vídeo que a TV diz tem o tempo deste filme, ou null, se não se sabe. O minuto arredondado da ficha pesa nos curtos. */
+export function doTempoDele(t, { duracao: dita }) {
+  const esperado = t.duracao * UM_MINUTO;
+  if (t.tipo !== "filme" || !esperado || !dita) return null;
+  return Math.abs(dita - esperado) <= Math.max(UM_MINUTO, esperado * 0.06);
+}
 
 /**
  * Se a TV diz outro nome, e a pessoa pôs outro. Quando ela disse o que ia ver, só o nome não basta, porque ele pode vir em
@@ -52,8 +59,7 @@ export const novaDuvida = (porque, em) => ({ n: em, porque, de: em, partes: [], 
  */
 function ehOutro({ t, peloNome, duvida }, olhada) {
   if (!olhada.titulo || ehEste(t, olhada)) return false;
-  const outroTempo = t.tipo === "filme" && t.duracao && olhada.duracao && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) > 0.06;
-  return Boolean(peloNome || outroTempo) || duvida?.porque === "lugar";
+  return Boolean(peloNome) || doTempoDele(t, olhada) === false || duvida?.porque === "lugar";
 }
 
 /** Se a TV está com certeza num streaming dele, ou diz o nome dele. */

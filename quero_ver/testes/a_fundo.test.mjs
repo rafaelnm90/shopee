@@ -53,13 +53,11 @@ test("com os controles do vídeo à vista, o nome, o episódio e o ponto escrito
   const noMenu = await olhar(0, lendo("", "Início", "Esferas", "20:00"));
   assert.deepEqual([noMenu.fixo, noMenu.dormir, noMenu.tvs], [null, 5 * 60, ["🟢 TV ativa agora, no Claro tv+."]], "um cartaz e o relógio da TV não são o que toca");
   const achou = await olhar(5, lendo("started", "Esferas", "T1:E3 • O Começo", "12:00", "24:00"));
-  assert.deepEqual([achou.fixo.titulo, achou.cartoes[0].vendo, achou.cartoes[0].foi, achou.espera], ["Esferas T1 E3 na TV?", "Esferas T1 E3", 50, 60]);
+  assert.deepEqual([achou.fixo.titulo, achou.cartoes[0].vendo, achou.cartoes[0].foi, achou.espera], ["Esferas T1 E3 na TV", "Esferas T1 E3", 50, 60]);
   // Os controles somem, e o episódio acaba doze minutos depois do que estava escrito. O tempo em pausa não conta.
   const { avisos, fixo, cartoes } = await seguir(6, 26, (m) => lendo(m > 10 && m <= 15 ? "paused" : "started"));
-  assert.deepEqual([avisos, fixo.titulo, fixo.texto], [[], "Esferas T1 E4 na TV?", "É você que está vendo? Já guardei T1 E3, e pergunto no fim."]);
-  assert.deepEqual([cartoes[0].vendo, cartoes[0].texto], ["Esferas T1 E4", fixo.texto], "o que ele já acompanha não precisa de outra pausa");
-  await tocar(27, acaoDe(fixo, "Sou eu"));
-  assert.equal((await olhar(27, lendo("started"))).avisos[0].titulo, "Esferas T1 E3 visto");
+  assert.deepEqual([avisos, fixo.titulo, fixo.texto], [[[22, "Esferas T1 E3 visto"]], "Esferas T1 E4 na TV", "4 min de 24 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui."]);
+  assert.deepEqual([cartoes[0].vendo, cartoes[0].texto], ["Esferas T1 E4", "4 min de 24 min. Marco sozinho quando acabar."], "o que ele já acompanha não precisa de outra pausa");
   // O que ela põe em seguida no mesmo aplicativo também se lê, e o ponto escrito acerta a conta.
   const outro = await olhar(30, lendo("started", "Esferas", "T1:E9", "-22:00", "2:00"));
   assert.deepEqual([outro.fixo.titulo, outro.fixo.texto.split(".")[0]], ["Esferas T1 E9 na TV", "2 min de 24 min"]);
@@ -69,8 +67,7 @@ test("o ponto escrito só vale na hora em que foi lido: dali em diante, os epis�
   await porNaLista(ESFERAS);
   await olhar(0, lendo("started", "Esferas", "T1 E1", "12:00", "24:00"));
   // Doze minutos do primeiro e, do segundo, sem os créditos que o streaming pula, menos de vinte e três.
-  assert.match((await seguir(1, 34, lendo("started"))).fixo.texto, /Já guardei T1 E1, e/);
-  assert.match((await olhar(35, lendo("started"))).fixo.texto, /Já guardei T1 E1 e T1 E2, e/);
+  assert.deepEqual((await seguir(1, 35, lendo("started"))).avisos, [[12, "Esferas T1 E1 visto"], [35, "Esferas T1 E2 visto"]]);
 });
 
 test("o nome lido com o vídeo em pausa vale para quando ele voltar a tocar, a não ser que ela diga outra coisa", async () => {
@@ -79,11 +76,11 @@ test("o nome lido com o vídeo em pausa vale para quando ele voltar a tocar, a n
   assert.deepEqual([emPausa.fixo, emPausa.dormir, emPausa.tvs], [null, 60, ["🟢 TV ativa agora, no Claro tv+.\nVendo: Esferas T1 E5\nEm pausa. 6 min de 24 min."]]);
   assert.equal((await olhar(4, lendo(""))).fixo, null, "sem som nenhum, o vídeo ainda não voltou");
   const voltou = await olhar(5, lendo("started"));
-  assert.deepEqual([voltou.fixo.titulo, voltou.espera], ["Esferas T1 E5 na TV?", 60]);
-  const { fixo } = await seguir(6, 23, lendo("started"));
-  assert.match(fixo.texto, /Já guardei T1 E5/, "faltavam dezoito minutos");
+  assert.deepEqual([voltou.fixo.titulo, voltou.espera], ["Esferas T1 E5 na TV", 60]);
+  const { avisos, fixo } = await seguir(6, 23, lendo("started"));
+  assert.deepEqual(avisos, [[23, "Esferas T1 E5 visto"]], "faltavam dezoito minutos");
   await tocar(24, acaoDe(fixo, "Não sou eu"));
-  assert.equal((await olhar(24, lendo("started"))).fixo, null);
+  assert.deepEqual([(await olhar(24, lendo("started"))).fixo, (await daLista(ESFERAS)).vistos ?? null], [null, null]);
 
   // O toque dela, depois do que estava escrito, vale mais.
   await olhar(100, lendo("paused", "Esferas", "T1 E7", "06:00", "24:00"));
@@ -116,19 +113,25 @@ test("cada aplicativo escreve o episódio e os tempos do seu jeito", async () =>
     ["T1 E7, 22 min de 24 min", "Esferas", "T1 E7", "22:00", "24:00"],
   ].entries()) {
     const minuto = 46 * vez;
-    let { fixo } = await olhar(minuto, lendo("started", ...ditos));
-    if (!vez) {
-      // Depois do primeiro toque, é ela de novo.
-      await tocar(0, acaoDe(fixo, "Sou eu"));
-      ({ fixo } = await olhar(0, lendo("started")));
-    }
+    const { fixo } = await olhar(minuto, lendo("started", ...ditos));
     assert.equal(`${fixo.titulo.replace("Esferas ", "").replace(" na TV", "")}, ${fixo.texto.split(".")[0]}`, esperado);
     await seguir(minuto + 1, minuto + 45, FORA);
   }
   // Na série de várias temporadas, só o número não diz qual é o episódio: vale o de onde ela parou.
   const DE_DUAS = { ...DARK, onde: { assinatura: [CLARO] }, vistos: { 1: "1" } };
   await porNaLista(DE_DUAS);
-  assert.equal((await olhar(300, lendo("started", "Dark", "Episódio 1", "12:00", "50:00"))).fixo.titulo, "Dark T1 E2 na TV?");
+  assert.equal((await olhar(300, lendo("started", "Dark", "Episódio 1", "12:00", "50:00"))).fixo.titulo, "Dark T1 E2 na TV");
+});
+
+test("quem leu o nome na tela e passou quatro horas sem ver outro pergunta se ainda é ela; com o Sou eu, não há mais o que negar", async () => {
+  await porNaLista(ESFERAS);
+  await olhar(0, lendo("paused", "Esferas", "T1:E1 • O Começo", "12:00", "24:00"));
+  const { fixo } = await seguir(1, 270, lendo("started"));
+  assert.match(fixo.titulo, /^Esferas T1 E\d+ na TV\?$/);
+  const { naTv } = await dono("GET", "ajudante");
+  assert.deepEqual([naTv.duvida.respostas.map(([nome]) => nome), naTv.negar], [["Sou eu", "Não sou eu"], null]);
+  await tocar(271, acaoDe(fixo, "Sou eu"));
+  assert.deepEqual((await olhar(271, lendo("started"))).fixo.botoes.map(([nome]) => nome), ["Parar"]);
 });
 
 test("a grade dos canais, o programa ao vivo e o relógio da TV também têm dois números com dois-pontos, e não são o vídeo", async () => {
@@ -142,7 +145,7 @@ test("a grade dos canais, o programa ao vivo e o relógio da TV também têm doi
     ["Esferas", "23:40", "00:10"],
     ["Esferas", "20:28", "23:58"],
   ]) assert.equal((await olhar(30, lendo("started", ...ditos))).fixo, null, ditos.join());
-  assert.equal((await olhar(30, lendo("started", "20:31", "Esferas", "T1 E2", "02:00", "23:58"))).fixo.titulo, "Esferas T1 E2 na TV?", "o relógio não atrapalha os tempos do vídeo");
+  assert.equal((await olhar(30, lendo("started", "20:31", "Esferas", "T1 E2", "02:00", "23:58"))).fixo.titulo, "Esferas T1 E2 na TV", "o relógio não atrapalha os tempos do vídeo");
 });
 
 test("sem som depois de já ter tido, a pessoa está no menu; sem nunca se saber dele, vale o streaming aberto", async () => {

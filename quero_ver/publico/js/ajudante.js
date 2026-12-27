@@ -29,12 +29,13 @@ const JA_MUDOU = 60_000;
 let sei = { ligados: [], versao: null, daqui: 0, convite: 0, parou: {}, ...lerDoCelular() };
 /**
  * O que está na TV agora, ou o ajudante espera que esteja, {id, titulo, episodio, onde, nela, comecou, chamando, calado, texto, daVez,
- * duvida, aberto, mistura}: o `nela` diz que ele já está nela, com ela ligada; o `comecou`, que já esteve, desde o toque; o `chamando`,
- * que o ajudante ainda não respondeu, e o `calado`, que ele, neste celular, já devia ter respondido; o `daVez`, {temporada, episodio,
- * solto, visto}, é o episódio que se conta e quanto já passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta
- * de se é a pessoa que está vendo, com o `onde`, "A TV está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só disse o
- * streaming e o título é um palpite; e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe
- * nela, Pular ou Continuar, que não vale enquanto se espera a resposta ao último toque.
+ * duvida, negar, aberto, mistura}: o `nela` diz que ele já está nela, com ela ligada; o `comecou`, que já esteve, desde o toque; o
+ * `chamando`, que o ajudante ainda não respondeu, e o `calado`, que ele, neste celular, já devia ter respondido; o `daVez`, {temporada,
+ * episodio, solto, visto}, é o episódio que se conta e quanto já passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a
+ * pergunta de se é a pessoa que está vendo, com o `onde`, "A TV está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só
+ * disse o streaming e o título é um palpite; o `negar`, também {n, respostas}, o Não sou eu do que ele achou sozinho e já conta como dela;
+ * e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular ou Continuar, que não vale
+ * enquanto se espera a resposta ao último toque.
  */
 let agora = null;
 /** A hora do último toque dela que chamou o ajudante, e a da última resposta do servidor. */
@@ -114,7 +115,7 @@ async function conferir(em) {
   const deAntes = agora;
   // Quem volta ao app depois de um tempo acha o título, mas não o que a TV fazia quando ela saiu.
   if (agora && Date.now() - Math.max(soube, tocou) > JA_MUDOU) {
-    agora = { ...agora, onde: null, nela: false, duvida: null, texto: "Vendo como está a TV…" };
+    agora = { ...agora, onde: null, nela: false, duvida: null, negar: null, texto: "Vendo como está a TV…" };
     mudou();
   }
   try {
@@ -206,7 +207,7 @@ export async function acompanharNaTv({ t, em, partes, n, ja, abrir }) {
 
 /** O que passa na TV é o primeiro episódio das `partes` de `t`, e depois dele os outros. O `ja` é quanto já passou dele, se ela o disse. */
 export function trocarNaTv(t, partes, ja) {
-  if (agora?.id === t.id) agora = { ...agora, episodio: sigla(t, partes[0]), ...(agora.duvida && { duvida: null, onde: null, texto: SEGUINDO }) };
+  if (agora?.id === t.id) agora = { ...agora, episodio: sigla(t, partes[0]), negar: null, ...(agora.duvida && { duvida: null, onde: null, texto: SEGUINDO }) };
   contar("PUT", "vendo", { trocar: true, ja, ...oQueVai(t, partes) });
 }
 
@@ -251,7 +252,7 @@ export function responder({ n, resposta, marcou }) {
   passou = passou.filter((p) => p.n !== n);
   ficou = ficou.filter((f) => f.n !== n);
   if (aberto?.n === n) aberto = null;
-  if (agora?.duvida?.n === n) {
+  if ((agora?.duvida || agora?.negar)?.n === n) {
     // O streaming segue aberto, e ela já pode dizer o que vê nele.
     if (resposta === "outra") aberto = agora.aberto;
     agora = resposta === "sou" ? { ...agora, duvida: null, texto: SEGUINDO } : null;

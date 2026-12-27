@@ -72,14 +72,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
   conferiu no dia; a série com episódio marcado para hoje, sempre e na frente; e o que não está em lugar nenhum, de 3 em 3
   horas. A ficha aberta é conferida na hora e diz quando foi. E no dia da estreia o app não espera a base: conta os episódios
   pela data deles e usa o streaming da emissora da série, ou o anotado no lançamento do filme.
-- 25/12/2026: "não teria como fazer um aplicativo no estilo do trakt vip para ele monitorar e marcar sozinho os filmes e
-  episódios de séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande
-  maioria pela tv e não celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a
-  dele. Por isso o ajudante, um aplicativo pequeno de Android que vê pela rede de casa o que a TV mostra: ele conta ao servidor,
-  que marca sozinho e deixa o Desfazer no aviso. O toque no Vamos assistir diz o que é; sem ele, o que passa espera a pessoa
-  dizer que era ela (26/12). A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como
-  antes. O que passa no próprio celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca
-  nos outros.
+- 25/12/2026: "não teria como fazer um aplicativo no estilo do trakt vip para ele monitorar e marcar sozinho os filmes e episódios de
+  séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande maioria pela tv e não
+  celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a dele. Por isso o ajudante, um
+  aplicativo pequeno de Android que vê pela rede de casa o que a TV mostra: ele conta ao servidor, que marca sozinho e deixa o Desfazer no
+  aviso. O toque no Vamos assistir diz o que é; ~~sem ele, o que passa espera a pessoa dizer que era ela (26/12)~~ (mudou em 27/12/2026,
+  abaixo). A TV que não chega ao streaming, ou que ninguém achou, deixa a pergunta com o celular, como antes. O que passa no próprio
+  celular também segue com a pergunta: o Google barra a instalação do aplicativo que lê o que toca nos outros.
 - 25/12/2026, com o aviso de um episódio de 11 minutos na tela: "e os outros em alguns eu assisto mais de um episódio em seguida.
   Vc vai conseguir automatizar pra ver os que eu vi ou não?" Por isso o app conta umas 4 horas de episódios seguidos (22 de 11
   minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
@@ -107,19 +106,20 @@ O mesmo código (`publico/`) abre de dois jeitos:
   toque abre a ficha, onde está o É outro episódio.
 - 26/12/2026: "Se eu não estiver assistindo TV, mas uma outra pessoa aqui em casa estiver assistindo e o meu celular estiver logado
   na mesma rede do Wi-Fi, ele vai falar que eu assisti?" e "guardasse a informação do que foi assistido, porque pode ser que no
-  final de eu assistir tudo eu marque, depois de acabar de ver todos os episódios, que era eu". Por isso, sem o Vamos assistir, nada
-  vai para a lista sem ele dizer que era ele. O que passa fica guardado por 14 dias, com a pergunta no aviso do celular e no app:
-  Sou eu, enquanto está passando, ou Era eu, no fim, que marca tudo de uma vez. O Não sou eu cala a pergunta enquanto a TV continuar
-  naquilo. De madrugada, até as 8h, o celular não toca para perguntar: pode ser outra pessoa vendo, e ele, dormindo.
+  final de eu assistir tudo eu marque, depois de acabar de ver todos os episódios, que era eu". Por isso ~~sem o Vamos assistir, nada
+  vai para a lista sem ele dizer que era ele~~ (mudou em 27/12/2026, abaixo: só na dúvida). O que espera a resposta fica guardado por
+  14 dias, com a pergunta no aviso do celular e no app: Sou eu, enquanto está passando, ou Era eu, no fim, que marca tudo de uma vez. O
+  Não sou eu cala a pergunta enquanto a TV continuar naquilo. De madrugada, até as 8h, o celular não toca por nada disso: pode ser outra
+  pessoa vendo, e ele, dormindo.
 - 26/12/2026: "Do tipo na hora q desconectar ele conecta sozinho dnovo e continua pegando de onde parou?" e "será q seria
   interessante tirar esse limite de 4 horas?" Por isso a conta não tem mais fim: segue enquanto a TV estiver no streaming. Quando a
   TV volta a ele, em até 40 minutos ele segue direto; depois disso, continua sozinho de onde parou, mas pergunta se é ele que
   voltou a ver. E, na TV que não diz o que toca, depois de 4 horas sem nenhum sinal dele, pergunta se ainda é ele, porque ele pode
   ter dormido: o que passar daí em diante espera a resposta.
-- 26/12/2026: "comecei a assistir e nem abri o aplicativo, mas eu gostaria que marcasse que eu assisti. Depois de assistir durante 5
-  horas 3 filmes, como que marcaria?" Na TV que diz o nome, cada filme da lista vira um "Era você?". Na que só diz o streaming, como
-  a LG dele, fica guardado, por 7 dias, de quando a quando ela ficou nele, e o app pergunta "O que você viu?", com o que está na
-  lista e passa ali. O YouTube não entra nisso: nele se vê de tudo.
+- 26/12/2026: "comecei a assistir e nem abri o aplicativo, mas eu gostaria que marcasse que eu assisti. Depois de assistir durante 5 horas
+  3 filmes, como que marcaria?" ~~Na TV que diz o nome, cada filme da lista vira um "Era você?"~~ (mudou em 27/12/2026, abaixo: cada um
+  vai para Já vi). Na que só diz o streaming, como a LG dele, fica guardado, por 7 dias, de quando a quando ela ficou nele, e o app
+  pergunta "O que você viu?", com o que está na lista e passa ali. O YouTube não entra nisso: nele se vê de tudo.
 - 26/12/2026, com um vídeo de 15 sorteios seguidos: "Esse aleatórizar está aleatorizando mesmo? Está caindo sempre os mesmos". A
   continuação era quase sempre descartada, e o Harry Potter, o Matrix e o Senhor dos Anéis dele quase não saíam. Por isso o
   sorteio é entre o que pode aparecer, com a mesma chance para cada um: a sequência inteira conta como um. Ninguém volta antes de
@@ -273,7 +273,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   ninguém diz que um episódio está na TV, e quem volta ao app não lê o que ela fazia antes: espera a resposta. Quando a série que saiu não
   pode passar no Sorteio automático, ele diz isso no alto, antes de a TV começar por outra.
 - 27/12/2026: "Eu quero as coisas acontecendo de forma automática, sem eu ter que ficar clicando [...]. Eu só quero ver o programa, não
-  quero ficar marcando nada." Por isso o Vamos assistir vale também na LG, que abre o streaming e, se o aplicativo dele deixar, já no
+  quero ficar marcando nada." Por isso o que a TV diz pelo nome, e está na lista, conta como dele e é marcado quando acaba, sem toque nem
+  pergunta. Se era outra pessoa, um toque desfaz tudo o que foi marcado naquela vez, e ninguém conta aquilo enquanto a TV continuar nele:
+  o Não sou eu, no aviso fixo e no app, ou o Não era eu, no aviso da marca. De madrugada, esses avisos esperam a manhã. Só pergunta o que
+  pode ser outra coisa: o vídeo de outro tempo, que pode ser outro título de mesmo nome, e, na TV que só diz o streaming, a volta a ele.
+- 27/12/2026, na mesma mensagem: o Vamos assistir vale também na LG, que abre o streaming e, se o aplicativo dele deixar, já no
   episódio. Como ela não conta o que passa, o ajudante fotografa a tela dela sozinho, só depois do toque e só até o vídeo começar: a foto
   diz se falta escolher o perfil ou dar o play, e o tempo só conta com o vídeo na tela. A foto não fica guardada, só o que estava escrito
   nela, e a chave de cada TV, na tela do ajudante, desliga isso também. E o toque acorda a Google TV e a Fire TV desligadas, mas só quando
@@ -309,9 +313,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. Na foto que o servidor pede
   sozinho, ele diz também em que parte do streaming a TV está: o perfil, o menu, a página do título ou o vídeo. A foto não fica
   guardada; o que estava escrito nela, sim, nas `leituras`.
-- `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele; o que
-  fica guardado até ela dizer que era ela, com o ponto em que parou em cada um; e as perguntas, no aviso do celular e no app, com o
-  que cada resposta faz. As horas que ela lê saem do `brasilia.js`.
+- `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele, e se é com
+  certeza ele, que já conta como dela, ou se é preciso perguntar; o que fica guardado até ela dizer que era ela, com o ponto em que parou
+  em cada um; e as perguntas e o Não sou eu, no aviso do celular e no app, com o que cada resposta faz. As horas que ela lê saem do
+  `brasilia.js`.
 - `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, confere o que ela
   escreveu e guarda, com o endereço do artigo.
 - `servidor/ia.js`: o pedido à IA da Cloudflare, o mesmo para a sinopse e para a foto da TV.

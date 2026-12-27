@@ -1,4 +1,7 @@
-/** Quem estava vendo: o que passa na TV sem a pessoa dizer que é ela fica guardado, e só vai para a lista com a resposta dela. */
+/**
+ * Quem estava vendo: o que a TV diz pelo nome conta como da pessoa, com um toque para dizer que não era ela; o que pode ser outra coisa
+ * fica guardado, e só vai para a lista com a resposta dela.
+ */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -14,6 +17,9 @@ const MATRIX = { ...DUNA, id: "filme-603", tmdb: 603, titulo: "Matrix", original
 const ANEIS = { ...DUNA, id: "filme-120", tmdb: 120, titulo: "O Senhor dos Anéis", original: "", duracao: 179 };
 /** Uma série de episódios de vinte minutos, no mesmo streaming dos filmes. */
 const PARQUE = { ...DARK, id: "serie-2190", tmdb: 2190, titulo: "Parque", duracao: 20, porTemporada: [[1, 13], [2, 40]], onde: { assinatura: [HBO] } };
+/** O tempo da ficha não é o do vídeo: pode ser outro título de mesmo nome, e ele pergunta. */
+const DUVIDOSOS = [DUNA, MATRIX, ANEIS].map((t) => ({ ...t, duracao: Math.round(t.duracao * 1.2) }));
+const OUTRO_PARQUE = { ...PARQUE, duracao: 50 };
 const daSerie = (temporada, ...numeros) => numeros.map((episodio) => ({ temporada, episodio, ms: 20 * UM_MINUTO }));
 /** A LG e a Samsung só dizem o streaming que está aberto. */
 const NA_LG = { ligada: true, app: "com.hbo.hbomax", nome: "HBO Max" };
@@ -26,15 +32,181 @@ const mudarNoApp = (minuto, t) => dono("POST", "trocar", { desde: 0, mudancas: [
 const responder = async (n, resposta, marcou) => assert.deepEqual(await dono("POST", "ajudante/era", { n, resposta, marcou }), { ok: true });
 const vistosDe = async (t) => (await daLista(t)).vistos ?? null;
 
-test("três filmes seguidos sem ninguém dizer nada: nenhum vai para a lista, o celular pergunta por cada um, e o Era eu marca depois", async () => {
+/** Uma noite de três filmes seguidos: das 20h às 3h30. */
+const TRES_FILMES = (m) => (m < 156 ? tocando(NA_HBO, "Duna", m, 156) : m < 292 ? tocando(NA_HBO, "Matrix", m - 156, 136) : m < 450 ? tocando(NA_HBO, "O Senhor dos Anéis", m - 292, 179) : DESLIGADA);
+const estadosDe = (...titulos) => Promise.all(titulos.map(async (t) => (await daLista(t)).estado));
+
+/* Decisão do Rafael: README.md, o que passa na TV conta sozinho. */
+test("três filmes seguidos sem ninguém dizer nada: cada um vai para Já vi quando acaba, e o aviso dos da madrugada espera a manhã", async () => {
   await porNaLista(DUNA, MATRIX, ANEIS);
   // Sozinho, o celular só olha de 15 em 15 minutos.
-  const achou = await olhar(12, tocando(NA_HBO, "Duna", 12, 156));
+  const achou = await olhar(12, TRES_FILMES(12));
+  assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna na TV", "12 min de 2h36. Marco sozinho quando acabar.", 60]);
+  assert.deepEqual(achou.fixo.botoes.map(([nome]) => nome), ["Não sou eu"]);
+  assert.deepEqual((await acompanhar(13, 460, TRES_FILMES)).avisos, [[156, "Duna foi para Já vi"]]);
+  assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["visto", "visto", "visto"]);
+  assert.deepEqual((await oApp()).passou, [], "não há o que perguntar");
+
+  const { avisos } = await olhar(UM_DIA, NO_INICIO);
+  assert.deepEqual(avisos.map(({ titulo, botoes }) => [titulo, botoes.map(([nome]) => nome)]), [["Matrix foi para Já vi", ["Não era eu"]], ["O Senhor dos Anéis foi para Já vi", ["Não era eu"]]]);
+  assert.deepEqual((await olhar(UM_DIA + 1, NO_INICIO)).avisos, [], "uma vez só");
+  // O filme do meio da noite, com outro visto depois dele.
+  await tocar(UM_DIA + 2, acaoDe(avisos[0], "Não era eu"));
+  assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["visto", "quero", "visto"]);
+  await tocar(UM_DIA + 2, acaoDe(avisos[0], "Não era eu"));
+  assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["visto", "quero", "visto"], "o segundo toque não mexe em nada");
+});
+
+test("o Não sou eu, no meio da maratona de outra pessoa, tira tudo o que foi marcado naquela vez, e só isso", async () => {
+  const noEpisodio = (m) => tocando(NA_HBO, `Parque: T1:E${2 + Math.floor(m / 20)}`, (m % 20) + 1, 20);
+  await porNaLista({ ...PARQUE, vistos: { 1: "1" } }, DUNA);
+  const { fixo, avisos } = await acompanhar(0, 45, noEpisodio);
+  assert.deepEqual([avisos, fixo.titulo], [[[20, "Parque T1 E2 visto"], [40, "Parque T1 E3 visto"]], "Parque T1 E4 na TV"]);
+  const { naTv } = await oApp();
+  assert.deepEqual([naTv.texto, naTv.duvida, naTv.negar.respostas], ["6 min de 20 min. Marco sozinho quando acabar.", null, [["Não sou eu", "nao"]]]);
+  await responder(naTv.negar.n, "nao");
+  assert.deepEqual([await vistosDe(PARQUE), (await oApp()).naTv, (await oApp()).parou], [{ 1: "1" }, null, {}]);
+
+  // Ninguém mais conta aquilo enquanto a TV continuar nele, com uma pausa de meia hora no meio.
+  for (const minuto of [46, 60, 75, 105, 120]) assert.equal((await olhar(minuto, noEpisodio(minuto))).fixo, null, String(minuto));
+  assert.deepEqual(await vistosDe(PARQUE), { 1: "1" });
+  assert.equal((await olhar(121, tocando(NA_HBO, "Duna", 1, 155))).fixo.titulo, "Duna na TV", "outro título pode ser dela");
+  await acompanhar(122, 162, DESLIGADA);
+  assert.equal((await olhar(163, noEpisodio(63))).fixo.titulo, "Parque T1 E5 na TV");
+});
+
+test("o que outra pessoa largou no meio não fica como o lugar em que ela parou, se ela disser que não era ela", async () => {
+  await porNaLista(DUNA, PARQUE);
+  await foiVer(PARQUE, { partes: daSerie(1, 1, 2) });
+  await acompanhar(0, 9, NA_HBO, { sessao: 0 });
+  await acompanhar(10, 50, DESLIGADA);
+  const onde = async () => Object.entries((await oApp()).parou).map(([id, { episodio, visto }]) => [id, episodio, visto / UM_MINUTO]);
+  assert.deepEqual(await onde(), [[PARQUE.id, 1, 10]]);
+
+  /** A TV passa `naTv` por meia hora e é desligada. Devolve o aviso de que parou. */
+  const largar = async (de, naTv) => {
+    await acompanhar(de, de + 9, (m) => naTv(m - de + 1));
+    const avisos = [];
+    for (let minuto = de + 10; minuto <= de + 25; minuto++) avisos.push(...(await olhar(minuto, DESLIGADA)).avisos);
+    assert.equal(avisos.length, 1);
+    return avisos[0];
+  };
+  const filme = await largar(1000, (m) => tocando(NA_HBO, "Duna", m, 155));
+  assert.deepEqual([filme.titulo, filme.texto, filme.botoes.map(([nome]) => nome)], ["Duna parou em 11 min", "Quando você voltar a ver, continuo daí.", ["Não era eu"]]);
+  assert.deepEqual(await onde(), [[PARQUE.id, 1, 10], [DUNA.id, undefined, 11]]);
+  await tocar(1030, acaoDe(filme, "Não era eu"));
+  assert.deepEqual(await onde(), [[PARQUE.id, 1, 10]]);
+  const serie = await largar(1100, (m) => tocando(NA_HBO, "Parque: T1:E2", m, 20));
+  assert.deepEqual([serie.titulo, await onde()], ["Parque T1 E2 parou em 11 min", [[PARQUE.id, 2, 11]]]);
+  await tocar(1130, acaoDe(serie, "Não era eu"));
+  assert.deepEqual(await onde(), [[PARQUE.id, 1, 10]], "volta para onde ela tinha ficado");
+});
+
+test("de dois títulos da lista com o mesmo nome, vale o que tem o tempo do vídeo", async () => {
+  const [de1994, de2019] = [[88, 8587], [118, 420818]].map(([duracao, tmdb]) => ({ ...DUNA, id: `filme-${tmdb}`, tmdb, titulo: "O Rei Leão", original: "The Lion King", duracao }));
+  await porNaLista(de1994, de2019);
+  await acompanhar(0, 121, (m) => (m < 118 ? tocando(NA_HBO, "O Rei Leão", m, 118) : NO_INICIO));
+  assert.deepEqual(await estadosDe(de1994, de2019), ["quero", "visto"]);
+});
+
+test("com que tempo o que a TV diz pelo nome é com certeza o da lista, e com qual ele pergunta", async () => {
+  const curto = { ...DUNA, id: "filme-1", tmdb: 1, titulo: "Curto", original: "", duracao: 7 };
+  const semTempo = { ...DUNA, id: "filme-2", tmdb: 2, titulo: "Sem Tempo", original: "", duracao: undefined };
+  await porNaLista(DUNA, PARQUE, curto, semTempo);
+  const desconhecido = { ligada: true, app: "com.exemplo.tocador" };
+  let minuto = 0;
+  for (const [esperado, tv, titulo, total] of [
+    ["conta", NA_HBO, "Duna", 163], ["pergunta", NA_HBO, "Duna", 166], ["conta", NA_HBO, "Duna", 147], ["pergunta", NA_HBO, "Duna", 144], ["nada", NA_HBO, "Duna", 100],
+    ["conta", desconhecido, "Duna", 155], ["pergunta", desconhecido, "Duna", 140],
+    ["conta", NA_HBO, "Curto", 8], ["pergunta", NA_HBO, "Curto", 8.5],
+    ["conta", NA_HBO, "Parque", 44], ["pergunta", NA_HBO, "Parque", 45], ["conta", NA_HBO, "Parque", 10], ["pergunta", NA_HBO, "Parque", 9], ["nada", NA_HBO, "Parque", 2],
+    ["conta", NA_HBO, "Sem Tempo", 110], ["pergunta", desconhecido, "Sem Tempo", 110],
+  ]) {
+    const { fixo } = await olhar(minuto, tocando(tv, titulo, 1, total));
+    assert.equal(!fixo ? "nada" : fixo.titulo.endsWith("?") ? "pergunta" : "conta", esperado, `${titulo}, ${total} min`);
+    if (fixo) await tocar(minuto, acaoDe(fixo, "Não sou eu"));
+    minuto += 60;
+  }
+  // Sem ela dizer o tempo, basta estar num streaming que o tem.
+  for (const [titulo, tv] of [["Duna na TV", NA_HBO], ["Duna na TV?", desconhecido]]) {
+    const { fixo } = await olhar(minuto, { ...tv, tocando: true, titulo: "Duna" });
+    assert.equal(fixo.titulo, titulo);
+    await tocar(minuto, acaoDe(fixo, "Não sou eu"));
+    minuto += 60;
+  }
+});
+
+test("quem diz que o episódio é outro disse que é ela: no lugar do Não sou eu, volta o Parar, e o Não era eu do que já saiu é só dele", async () => {
+  await porNaLista(PARQUE);
+  const naTv = (m) => tocando(NA_HBO, "Parque", (m % 20) + 1, 20);
+  await acompanhar(0, 19, naTv);
+  const { avisos: [marcou], fixo } = await olhar(20, naTv(20));
+  assert.deepEqual([marcou.titulo, fixo.botoes.map(([nome]) => nome)], ["Parque T1 E1 visto", ["Não sou eu"]]);
+  await dono("PUT", "vendo", { trocar: true, t: PARQUE, servicos: [HBO], partes: daSerie(2, 5, 6, 7) });
+  const depois = await acompanhar(21, 41, naTv);
+  assert.deepEqual([depois.avisos, depois.fixo.titulo, depois.fixo.botoes, (await oApp()).naTv.negar], [[[40, "Parque T2 E5 visto"]], "Parque T2 E6 na TV", [["Parar", "parar"]], null]);
+  assert.deepEqual(await vistosDe(PARQUE), { 1: "1", 2: "5" });
+  await tocar(41, acaoDe(marcou, "Não era eu"));
+  assert.deepEqual([await vistosDe(PARQUE), (await olhar(42, naTv(42))).fixo?.titulo], [{ 2: "5" }, "Parque T2 E6 na TV"]);
+});
+
+test("quem disse o que ia ver não é negado: nem no filme seguinte da mesma TV, nem quando volta a ele depois de parar", async () => {
+  await porNaLista(DUNA, MATRIX);
+  const botoesDo = ({ fixo }) => [fixo.titulo, fixo.botoes.map(([nome]) => nome)];
+  await foiVer(DUNA);
+  await acompanhar(0, 154, (m) => tocando(NA_HBO, "Duna", m, 155), { sessao: 0 });
+  assert.deepEqual(botoesDo(await acompanhar(155, 180, (m) => tocando(NA_HBO, "Matrix", m - 154, 136))), ["Matrix na TV", ["Parar"]]);
+  await acompanhar(181, 220, DESLIGADA);
+  const { avisos: [parou] } = await olhar(221, DESLIGADA);
+  assert.deepEqual([parou.titulo, parou.botoes], ["Matrix parou em 27 min", []]);
+  assert.deepEqual(botoesDo(await olhar(230, tocando(NA_HBO, "Matrix", 26, 136))), ["Matrix na TV", ["Parar"]]);
+});
+
+test("quem nunca disse que era ela continua podendo dizer que não é quando a TV volta ao mesmo, e o que ela tinha parado antes fica", async () => {
+  await porNaLista(DUNA, PARQUE);
+  await foiVer(PARQUE, { partes: daSerie(1, 1, 2) });
+  await acompanhar(0, 9, NA_HBO, { sessao: 0 });
+  await acompanhar(10, 50, DESLIGADA);
+  const noEpisodio = (m) => tocando(NA_HBO, "Parque: T1:E2", m, 20);
+  await acompanhar(600, 605, (m) => noEpisodio(m - 599));
+  await acompanhar(606, 620, DESLIGADA);
+  const voltou = await olhar(640, noEpisodio(7));
+  assert.deepEqual([voltou.fixo.titulo, voltou.fixo.botoes.map(([nome]) => nome)], ["Parque T1 E2 na TV", ["Não sou eu"]]);
+  await tocar(641, acaoDe(voltou.fixo, "Não sou eu"));
+  const { parou } = await oApp();
+  assert.deepEqual([parou[PARQUE.id].episodio, parou[PARQUE.id].visto / UM_MINUTO], [2, 7], "da primeira vez ela não disse que não era");
+});
+
+test("depois do Não sou eu, a TV que continua no streaming sem dizer mais nada não vira palpite do que ela parou nele", async () => {
+  await porNaLista(DUNA, PARQUE);
+  await foiVer(PARQUE, { partes: daSerie(1, 1, 2) });
+  await acompanhar(0, 9, NA_HBO, { sessao: 0 });
+  await acompanhar(10, 50, DESLIGADA);
+  const { fixo } = await acompanhar(600, 605, (m) => tocando(NA_HBO, "Duna", m - 599, 155));
+  await tocar(605, acaoDe(fixo, "Não sou eu"));
+  assert.equal((await acompanhar(606, 640, NA_HBO)).fixo, null);
+  await acompanhar(641, 690, DESLIGADA);
+  assert.equal((await acompanhar(691, 725, NA_HBO)).fixo?.titulo, "A TV está na HBO Max", "noutra vez, pode ser ela, e ele pergunta");
+});
+
+test("a pergunta que ficou sem resposta não é feita de novo, e não segura o que depois é com certeza o da lista", async () => {
+  const [duna] = DUVIDOSOS;
+  await porNaLista(duna);
+  await acompanhar(0, 134, (m) => tocando(NA_HBO, "Duna", m, 135));
+  await acompanhar(135, 150, DESLIGADA);
+  assert.deepEqual((await oApp()).passou.map((p) => p.t.titulo), ["Duna"]);
+  assert.equal((await olhar(300, tocando(NA_HBO, "Duna", 1, 155))).fixo, null);
+  assert.deepEqual((await acompanhar(400, 590, (m) => (m < 586 ? tocando(NA_HBO, "Duna", m - 400, duna.duracao) : NO_INICIO))).avisos, []);
+  assert.deepEqual([(await daLista(duna)).estado, (await oApp()).passou], ["visto", []]);
+});
+
+test("o que pode ser outro título de mesmo nome não vai para a lista: o celular pergunta por cada um, e o Era eu marca depois", async () => {
+  await porNaLista(...DUVIDOSOS);
+  const achou = await olhar(12, TRES_FILMES(12));
   assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna na TV?", "É você que está vendo? Sem resposta, guardo o que passar e pergunto no fim.", 60]);
-  const naTv = (m) => (m < 156 ? tocando(NA_HBO, "Duna", m, 156) : m < 292 ? tocando(NA_HBO, "Matrix", m - 156, 136) : m < 450 ? tocando(NA_HBO, "O Senhor dos Anéis", m - 292, 179) : DESLIGADA);
-  const noite = await acompanhar(13, 460, naTv);
+  const noite = await acompanhar(13, 460, TRES_FILMES);
   assert.deepEqual(noite.avisos, [[156, "Era você vendo Duna?"]], "de madrugada, o celular não toca");
-  for (const t of [DUNA, MATRIX, ANEIS]) assert.equal((await daLista(t)).estado, "quero", t.titulo);
+  assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["quero", "quero", "quero"]);
 
   // No outro dia, ela diz de cada um, no app ou no aviso, que vem quando o celular volta a olhar a TV.
   const manha = await acompanhar(UM_DIA, UM_DIA + 5, NO_INICIO);
@@ -51,14 +223,14 @@ test("três filmes seguidos sem ninguém dizer nada: nenhum vai para a lista, o 
   assert.deepEqual([marcou.titulo, marcou.botoes.map(([nome]) => nome), mais], ["Duna foi para Já vi", ["Desfazer"], []], "o que ele marcou com o toque já vem na resposta");
   await responder(passou[1].n, "era");
   await responder(passou[2].n, "nao");
-  assert.deepEqual(await Promise.all([DUNA, MATRIX, ANEIS].map(async (t) => (await daLista(t)).estado)), ["visto", "visto", "quero"]);
+  assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["visto", "visto", "quero"]);
   assert.deepEqual((await oApp()).passou, []);
   assert.deepEqual(await tocar(UM_DIA + 5, `era-${passou[0].n}`), [], "a pergunta já respondida não marca de novo");
   assert.deepEqual(await tocar(UM_DIA + 5, "ninguem-1"), [], "nem o botão que não existe");
 });
 
 test("o Sou eu, no meio, marca o que já tinha passado e segue sem perguntar; a volta dela à mesma TV também não é perguntada", async () => {
-  await porNaLista(PARQUE);
+  await porNaLista(OUTRO_PARQUE);
   const noEpisodio = (episodio, minuto) => tocando(NA_HBO, `Parque: T1:E${episodio}`, minuto, 20);
   const naTv = (m) => noEpisodio(1 + Math.floor(m / 20), (m % 20) + 1);
   const { fixo, avisos } = await acompanhar(0, 45, naTv);
@@ -86,7 +258,7 @@ test("o Sou eu, no meio, marca o que já tinha passado e segue sem perguntar; a 
 });
 
 test("o Não sou eu cala a pergunta enquanto a TV continuar naquilo; quarenta minutos depois de ela sair, ele volta a perguntar", async () => {
-  await porNaLista(PARQUE, DUNA);
+  await porNaLista(OUTRO_PARQUE, DUVIDOSOS[0]);
   const naTv = (m) => tocando(NA_HBO, `Parque: T1:E${1 + (Math.floor(m / 20) % 13)}`, (m % 20) + 1, 20);
   const { fixo } = await acompanhar(0, 30, naTv);
   await tocar(30, acaoDe(fixo, "Não sou eu"));
@@ -318,7 +490,7 @@ test("o Parar com a TV ainda no streaming só guarda o tempo; com ela desligada,
 });
 
 test("o Vou ver na TV do que já está passando nela segue de onde está, e o que passou antes do toque continua esperando a resposta", async () => {
-  await porNaLista(PARQUE);
+  await porNaLista(OUTRO_PARQUE);
   const naTv = (m) => tocando(NA_HBO, "Parque", (m % 20) + 1, 20);
   await acompanhar(0, 30, naTv);
   await foiVer(PARQUE, { em: 31, partes: daSerie(1, 2, 3) });
@@ -327,13 +499,13 @@ test("o Vou ver na TV do que já está passando nela segue de onde está, e o qu
   const [antes] = (await oApp()).passou;
   assert.deepEqual([antes.episodios, antes.texto], [[{ temporada: 1, episodio: 1 }], "Passou na TV das 20h às 20h30."]);
   // O que ela marca à mão sai da pergunta.
-  await mudarNoApp(32, { ...PARQUE, vistos: { 1: "1" } });
+  await mudarNoApp(32, { ...OUTRO_PARQUE, vistos: { 1: "1" } });
   assert.deepEqual((await oApp()).passou, []);
   assert.deepEqual((await acompanhar(33, 40, naTv)).avisos, [[40, "Parque T1 E2 visto"]]);
 });
 
 test("a resposta que o app dá: ele marca tudo ou uma parte, e o servidor só guarda de onde continuar", async () => {
-  await porNaLista(PARQUE, DUNA);
+  await porNaLista(OUTRO_PARQUE, DUNA);
   const guardar = async (dia) => {
     await acompanhar(dia, dia + 41, (m) => tocando(NA_HBO, "Parque", ((m - dia) % 20) + 1, 20));
     await acompanhar(dia + 42, dia + 60, DESLIGADA);
@@ -342,7 +514,7 @@ test("a resposta que o app dá: ele marca tudo ou uma parte, e o servidor só gu
   const { n } = await guardar(0);
   await responder(n, "era", "tudo");
   assert.equal(await vistosDe(PARQUE), null, "quem marca é o app");
-  await mudarNoApp(61, { ...PARQUE, vistos: { 1: "1-2" } });
+  await mudarNoApp(61, { ...OUTRO_PARQUE, vistos: { 1: "1-2" } });
   const depois = await guardar(UM_DIA);
   assert.deepEqual(depois.episodios.map((e) => e.episodio), [3, 4]);
   for (const torto of [{}, { n: "1", resposta: "era" }, { n: 1, resposta: "talvez" }]) assert.deepEqual(await dono("POST", "ajudante/era", torto), { erro: "pedido" });

@@ -1,13 +1,13 @@
 /**
- * As perguntas à pessoa sobre o que passou na TV sem ela dizer que ia ver, no aviso do ajudante e no app, e o que fazer com cada
- * resposta. O que fica guardado enquanto ela não responde é do quem_via.js.
+ * As perguntas à pessoa sobre o que passou na TV sem ela dizer que ia ver, quando há dúvida, no aviso do ajudante e no app, e o que
+ * fazer com cada resposta. O que fica guardado enquanto ela não responde é do quem_via.js.
  */
 
 import { emFrase, oEpisodio, sigla } from "../publico/js/episodios.js";
 import { deQuandoAQuando, emBrasilia } from "./brasilia.js";
 import { lerItem } from "./lista.js";
-import { marcar, porVer } from "./marcas.js";
-import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, ondeEle, parouEm, seguiuNele, semResposta, viuAlgoNele } from "./quem_via.js";
+import { desmarcar, marcar, porVer } from "./marcas.js";
+import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, naoEraEla, ondeEle, parouEm, seguiuNele, semResposta, viuAlgoNele } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 
 const AGORA = [["Sou eu", "sou"], ["Outra coisa", "outra"], ["Não sou eu", "nao"]];
@@ -16,6 +16,11 @@ const AINDA = [["Estava", "era"], ["Não estava", "nao"]];
 
 /** As respostas que cabem, [[rótulo, resposta], ...]: a pessoa só pode ter visto outra coisa na TV que diz apenas o streaming. */
 const comOutra = (respostas, porque) => respostas.filter(([, resposta]) => resposta !== "outra" || porque === "lugar");
+
+/**
+ * Do que conta como dela sem ela ter dito nada, a única resposta que falta, {n, respostas}: que não é ela. Null é que não há o que negar.
+ */
+export const podeNaoSer = ({ em, presumo, duvida }) => (presumo && !duvida ? { n: em, respostas: [["Não sou eu", "nao"]] } : null);
 
 /** Os botões da pergunta `n` num aviso do ajudante. */
 export const botoesDe = ({ n, respostas }) => respostas.map(([rotulo, resposta]) => [rotulo, `${resposta}-${n}`]);
@@ -61,8 +66,8 @@ function perguntaDeDepois(t, { n, porque, onde, de, ate }, agora) {
 
 const daLista = async (banco, t) => (await lerItem(banco, `titulos/${t.id}`)) || t;
 
-/** De madrugada, o celular não toca para perguntar: pode ser outra pessoa vendo, e ela, dormindo. */
-const deMadrugada = (ms) => emBrasilia(ms).getUTCHours() < 8;
+/** De madrugada, o celular não toca pelo que ela não disse que ia ver: pode ser outra pessoa vendo, e ela, dormindo. */
+export const deMadrugada = (ms) => emBrasilia(ms).getUTCHours() < 8;
 
 /**
  * O aviso que pergunta, uma vez, pelo que passou sem resposta: o que está guardado e o `saiu`, que o ajudante ainda acompanha, mas já
@@ -136,9 +141,24 @@ export async function respondeu(banco, gaveta, { n, resposta, marcou }, agora = 
       const jaPassouDisso = quemVia.parou[t.id]?.em > ate;
       if (marcou !== "parte" && !jaPassouDisso) parouEm(quemVia, t, seguinte);
     }
-  } else disseOQueViu(quemVia, n, resposta, agora);
+  } else if (resposta !== "nao" || !(await naoSouEu(banco, gaveta, quemVia, vendo, n, agora))) disseOQueViu(quemVia, n, resposta, agora);
   await guardarQuemVia(gaveta, quemVia);
   return avisos;
+}
+
+/**
+ * O que contava como dela desde a hora `vez` não era: sai da lista tudo o que foi marcado então e, se foi a última vez em que se
+ * acompanhou algo, ninguém mais conta aquilo enquanto a TV continuar nele. Devolve false se não houve nada nessa hora.
+ */
+async function naoSouEu(banco, gaveta, quemVia, vendo, vez, agora) {
+  const marcas = (await lerJson(gaveta, "marcas")) || [];
+  const dessa = marcas.filter((marca) => marca.vez === vez);
+  await desmarcar(banco, gaveta, marcas, dessa, agora);
+  if (vendo?.em !== vez || !vendo.presumo) return dessa.length > 0;
+  naoEraEla(quemVia, vendo);
+  for (const oQue of [vendo.t.id, vendo.aberto]) calar(quemVia, vendo.tv, oQue, agora);
+  await gaveta.guardar("vendo", JSON.stringify(vendo));
+  return true;
 }
 
 /** O que passou não era aquilo, ou não era ela. Se ela viu outra coisa, fica o tempo da TV naquele `lugar`, para ela dizer o quê. */
@@ -177,7 +197,7 @@ async function respondeuNaHora(banco, gaveta, quemVia, vendo, { resposta, marcou
   // O Sou eu ao palpite diz que é ela, e não o que viu: o que deu tempo de acabar segue esperando a resposta.
   const falta = resposta === "sou" && faltaOEpisodio(vendo);
   if (falta) quemVia.passou[t.id] = semResposta(vendo);
-  Object.assign(vendo, { duvida: null, sinal: agora });
+  Object.assign(vendo, { duvida: null, presumo: false, sinal: agora });
   // Quem não viu até o fim não parou onde a TV parou.
   if (marcou === "parte") vendo.fim = "acabou";
   return marcou || falta ? [] : marcar(banco, gaveta, t, duvida.partes, agora);

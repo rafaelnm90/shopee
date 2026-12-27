@@ -104,7 +104,7 @@ test("conta como vai no aviso do celular e no app, com o que vem depois", async 
   assert.deepEqual([fixo.texto, espera, abrirNaTv], ["5 min de 22 min. Depois: BoJack Horseman T1 E1.", 60, null]);
   assert.deepEqual(cartoes, [{ ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "Rick and Morty T1 E1", foi: 23, texto: fixo.texto, botoes: [] }], "quem escolheu o episódio foi ele");
   assert.deepEqual((await dono("GET", "ajudante")).naTv, {
-    id: RICK.id, titulo: "Rick and Morty", episodio: "T1 E1", onde: null, nela: true, comecou: true, chamando: false, texto: "5 min de 22 min. Depois: BoJack Horseman T1 E1.", daVez: { temporada: 1, episodio: 1, visto: 5 * UM_MINUTO }, duvida: null, aberto: null, mistura: { topico: "Desenho", vez: 1, total: 4, seguir: "Pular" },
+    id: RICK.id, titulo: "Rick and Morty", episodio: "T1 E1", onde: null, nela: true, comecou: true, chamando: false, texto: "5 min de 22 min. Depois: BoJack Horseman T1 E1.", daVez: { temporada: 1, episodio: 1, visto: 5 * UM_MINUTO }, duvida: null, negar: null, aberto: null, mistura: { topico: "Desenho", vez: 1, total: 4, seguir: "Pular" },
   });
   // A TV que não respondeu uma vez não some da conta. O celular sem Wi-Fi não sabe dela, e diz isso.
   assert.equal((await olhar(5.7, { erro: "calada" }, { sessao: 0 })).fixo.texto, "5 min de 22 min. Depois: BoJack Horseman T1 E1.");
@@ -343,7 +343,7 @@ test("a TV que não larga o que passava tem o mesmo tempo para abrir o episódio
   assert.equal((await olhar(0, duna(0), { sessao: 0 })).abrirNaTv.link, endereco(RICK, 1));
   for (let minuto = 1; minuto <= 20; minuto++) assert.equal((await olhar(minuto, duna(minuto), { sessao: 0 })).fixo.titulo, "Rick and Morty T1 E1 na TV");
   assert.deepEqual(titulosDe((await olhar(21, duna(21), { sessao: 0 })).avisos), ["O sorteio automático de Desenho não começou"]);
-  assert.equal((await olhar(22, duna(22), { sessao: 0 })).fixo.titulo, "Duna na TV?");
+  assert.equal((await olhar(22, duna(22), { sessao: 0 })).fixo.titulo, "Duna na TV");
 });
 
 test("os desenhos curtos também passam um atrás do outro sem demora", async () => {
@@ -382,14 +382,14 @@ test("o episódio que ela desmarcou no finzinho não é dado por acabado antes d
   assert.equal((await olhar(26, NO_INICIO, { sessao: 26 })).abrirNaTv.link, endereco(RICK, 1));
 });
 
-test("quem disse que não era ela e depois pôs a mistura volta a ser perguntada quando a mistura acaba", async () => {
+test("o Não sou eu de antes da mistura não vale mais depois dela: o que seguir na TV volta a contar", async () => {
   const { fixo } = await olhar(0, tocando(NA_HBO, "Rick and Morty", 1, 22));
   await tocar(1, acaoDe(fixo, "Não sou eu"));
   await comecar([item(RICK, 2)], { em: 2 });
   await olhar(2, NO_INICIO, { sessao: 2 });
   await olhar(3, tocando(NA_HBO, "Rick and Morty", 21, 22), { sessao: 2 });
   assert.deepEqual(titulosDe((await olhar(4, tocando(NA_HBO, "Rick and Morty", 22, 22), { sessao: 2 })).avisos), ["Rick and Morty T1 E2 visto", "O sorteio automático de Desenho acabou"]);
-  assert.equal((await olhar(5, tocando(NA_HBO, "Rick and Morty", 0.5, 22))).fixo.titulo, "Rick and Morty T1 E3 na TV?");
+  assert.equal((await olhar(5, tocando(NA_HBO, "Rick and Morty", 0.5, 22))).fixo.titulo, "Rick and Morty T1 E3 na TV");
 });
 
 test("a resposta que se perde no caminho não deixa a TV sem o episódio", async () => {

@@ -1,7 +1,7 @@
 /**
  * O ajudante: um aplicativo pequeno no celular da pessoa (ajudante/), que olha pela rede de casa o que cada TV dela está
  * mostrando e conta aqui. Ele só olha, mostra os avisos que vêm prontos daqui e devolve o toque nos botões deles. Quem sabe o
- * que ela foi ver, conta quanto passou na TV (contagem.js), pergunta se era ela quando ninguém disse (perguntas.js), marca
+ * que ela foi ver, conta quanto passou na TV (contagem.js), pergunta se era ela quando há dúvida (perguntas.js), marca
  * sozinho no fim e põe na TV o episódio seguinte da mistura (mistura.js) é esta parte: assim ela melhora sem ninguém instalar o
  * aplicativo de novo.
  *
@@ -18,9 +18,9 @@ import { cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { MESMA_VEZ, TROCANDO, UM_MINUTO, calouAgora, desligou, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
 import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, podeAcordar, respostaPerdida } from "./entrega.js";
 import { aprenderAAbrir, comATela, pedidosPara, quandoFotografar, seguirATela } from "./lg.js";
-import { comNome, desmarcar, marcar } from "./marcas.js";
+import { comNome, desmarcar, marcar, naoEraEu } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
-import { botoesDe, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
+import { botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu } from "./perguntas.js";
 import {
   abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ondeParou, ouvirOSilencio,
   saiuDosOutros, soOLugar,
@@ -29,7 +29,10 @@ import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
 import { abreNela, abreSozinha, acordaSozinha, anotarNoDiario, codigosDe, ehEste, inteiro, mexeNaLg, nomeDoServico, olhadaCerta, servicoDa, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
 
-/** Quanto o ajudante espera a TV chegar ao streaming. Depois, ele espera que ela volte (MESMA_VEZ), e menos quando nem sabe se é a pessoa que está vendo. */
+/**
+ * Quanto o ajudante espera a TV chegar ao streaming. Depois, ele espera que ela volte (MESMA_VEZ), e menos quando ninguém disse que é a
+ * pessoa que está vendo.
+ */
 const ESPERA_COMECAR = 60 * UM_MINUTO;
 const ESPERA_NA_DUVIDA = 10 * UM_MINUTO;
 /** O que já estava na TV na hora do toque não toma o lugar do que a pessoa disse que ia ver; o que segue nela depois disto, sim. */
@@ -220,7 +223,7 @@ function oFixo(vendo) {
   const parte = partes[vendo.parte];
   const desligada = desligou(vendo);
   const seForOutro = certo && !desligada && soImagina(vendo) ? " Se for outro episódio, toque aqui." : "";
-  const pergunta = duvida && perguntaDeAgora(vendo);
+  const pergunta = duvida ? perguntaDeAgora(vendo) : podeNaoSer(vendo);
   const titulo = (!vendo.saiuEm && pergunta?.onde) || `${comNome(t, parte)}${vendo.certoEm && !desligada ? " na TV" : ""}${duvida ? "?" : ""}`;
   // O botão do aviso não tem como perguntar o episódio: quem pergunta é o app, que o toque no aviso abre.
   const soNoApp = faltaOEpisodio(vendo);
@@ -229,9 +232,9 @@ function oFixo(vendo) {
 }
 
 /** Ela parou no meio, e a TV não voltou. */
-function avisosDeQueParou({ t, partes, parte, marcada, duvida, visto }) {
+function avisosDeQueParou({ em, t, partes, parte, marcada, duvida, presumo, visto }) {
   if (!partes[parte] || marcada || duvida || visto < UM_MINUTO) return [];
-  return [{ id: "parou", titulo: `${comNome(t, partes[parte])} parou em ${minutos(visto)}`, texto: "Quando você voltar a ver, continuo daí e só pergunto se é você.", botoes: [], abrir: `#t-${t.id}` }];
+  return [{ id: "parou", titulo: `${comNome(t, partes[parte])} parou em ${minutos(visto)}`, texto: "Quando você voltar a ver, continuo daí.", botoes: presumo ? [naoEraEu(em)] : [], abrir: `#t-${t.id}` }];
 }
 
 /**
@@ -308,7 +311,7 @@ async function largarATvDesligada(gaveta, quem, ligadas, agora) {
 }
 
 /** Se a TV já ficou tempo demais fora do que a pessoa foi ver: aquela vez acabou. */
-const demorou = ({ em: comecou, certoEm, duvida }, em) => em - (certoEm ?? comecou) > (!certoEm ? ESPERA_COMECAR : duvida ? ESPERA_NA_DUVIDA : MESMA_VEZ);
+const demorou = ({ em: comecou, certoEm, duvida, presumo }, em) => em - (certoEm ?? comecou) > (!certoEm ? ESPERA_COMECAR : duvida || presumo ? ESPERA_NA_DUVIDA : MESMA_VEZ);
 
 /**
  * Passa as rodadas pelo que está sendo visto: {resposta, vendo, onde}, a resposta ao ajudante e, se ele segue acompanhando algo, o quê
@@ -323,18 +326,20 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   const quemVia = await lerQuemVia(gaveta, agora);
   ouvirOSilencio(quemVia, rodadas.flat());
   lembrarDoEscrito(quemVia, rodadas.flat());
-  const avisos = vendo?.avisos || [];
+  const avisos = [...(vendo?.avisos || []), ...(deMadrugada(agora) ? [] : quemVia.deManha.splice(0))];
+  const avisar = (novos) => (vendo.presumo && deMadrugada(agora) ? quemVia.deManha : avisos).push(...novos);
   // O que passa agora, depois de muito tempo sem ninguém olhar a TV, já é outra vez.
   const seguinte = rodadas.map(([o]) => o.em).find((hora) => hora > (vendo?.ultima ?? 0));
-  if (emAndamento(vendo) && vendo.certoEm && seguinte - vendo.ultima > MESMA_VEZ) avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)));
+  if (emAndamento(vendo) && vendo.certoEm && seguinte - vendo.ultima > MESMA_VEZ) avisar(await acabar(banco, gaveta, quemVia, vendo, agora));
 
   const { achado, ultima } = await oQuePassa(banco, quemVia, vendo, rodada);
   const trocou = achado && podeTrocar(vendo, ultima, em);
   if (trocou) {
     // Quem estava vendo e passou para outro título na mesma TV continua sendo ela.
     const elaMesma = emAndamento(vendo) && !vendo.duvida && vendo.tv === ultima.tv && !demorou(vendo, em);
-    if (emAndamento(vendo)) avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)));
-    vendo = { ...comecar(quemVia, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora), ...semOToque(vendo) };
+    if (emAndamento(vendo)) avisar(await acabar(banco, gaveta, quemVia, vendo, agora));
+    const { presumo } = elaMesma ? vendo : achado;
+    vendo = { ...comecar(quemVia, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora), ...semOToque(vendo), ...(presumo && { presumo }) };
   }
   if (!emAndamento(vendo)) {
     anotarLugares(quemVia, rodadas.flat(), true);
@@ -362,7 +367,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   Object.assign(vendo, { noticia: agora, olhou: em, achada: aAchada(vendo, ultima) });
   largarOEndereco(vendo, ultima);
   await aprenderAAbrir(gaveta, vendo);
-  avisos.push(...(await marcar(banco, gaveta, vendo.t, vistas, agora)));
+  avisar(await marcar(banco, gaveta, vendo.t, vistas, agora, vendo));
   const feitas = quantasFeitas(vendo);
   // Se o ajudante se perder daqui em diante, a pergunta do celular é só sobre o que ele não viu acabar.
   if (feitas > jaFeitas) await banco.prepare("UPDATE avisos SET feitas = MAX(feitas, ?2) WHERE em = ?1").bind(vendo.em, feitas).run();
@@ -376,7 +381,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     avisos.push(...depois.avisos);
     Object.assign(resposta, { fixo: depois.fixo, espera: depois.espera, abrirNaTv: abrirNaTv(depois.abrir) });
   } else if (feitas >= vendo.partes.length || guardouDemais(vendo.duvida) || demorou(vendo, em)) {
-    avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo));
+    avisar([...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo)]);
   } else {
     const abrir = entregar(vendo, ultima, podeAcordar(vendo, ultima, rodada));
     const naLg = abrir && ultima.tipo === "lg" ? await pedidosPara(gaveta, vendo, ultima) : null;
@@ -481,19 +486,19 @@ function oQueEstaNaTv(vendo, agora) {
     id: t.id, titulo: t.titulo, episodio: daVez ? sigla(t, daVez) : "", onde, nela: !desligou(vendo) && Boolean(vendo.certo || vendo.pausado),
     comecou: mistura ? jaPassa(vendo) : Boolean(certoEm), chamando: !vendo.noticia, texto: comoEsta(vendo),
     daVez: daVez && { ...oEpisodio(daVez), visto: posicao ? null : visto },
-    duvida: respostas ? { n, respostas } : null, aberto: duvida?.nele ? emAberto({ ...duvida.nele, ate: certoEm }, agora) : null,
+    duvida: respostas ? { n, respostas } : null, negar: podeNaoSer(vendo), aberto: duvida?.nele ? emAberto({ ...duvida.nele, ate: certoEm }, agora) : null,
     mistura: mistura ? aMistura(vendo) : null,
   };
 }
 
 /**
  * O que o app quer saber: a `situacao` do toque `em`; o que está na TV agora, ou vai para ela, `naTv` ({id, titulo, episodio, onde, nela,
- * comecou, chamando, texto, daVez, duvida, aberto, mistura}: o `nela` diz se ele já está nela, e ela ligada; o `comecou`, se já esteve
- * nela desde o toque; o `chamando`, se o ajudante ainda não respondeu; o `daVez` é o episódio e quanto já se contou dele, null na TV que
- * diz o ponto; a `duvida`, a pergunta, {n, respostas}, quando ninguém disse que é ela, com o `onde` dela (perguntaDeAgora) e, no palpite,
- * o streaming `aberto`; e a mistura de que ele faz parte, se houver) ou, sem isso, só o streaming `aberto` nela, para a pessoa dizer o que
- * está vendo; o que ela ainda pode responder: o que `passou` (perguntas.js) e onde a TV `ficou` (quem_via.js, também o `aberto`); e onde
- * ela `parou` em cada título (ondeParou).
+ * comecou, chamando, texto, daVez, duvida, negar, aberto, mistura}: o `nela` diz se ele já está nela, e ela ligada; o `comecou`, se já
+ * esteve nela desde o toque; o `chamando`, se o ajudante ainda não respondeu; o `daVez` é o episódio e quanto já se contou dele, null na TV
+ * que diz o ponto; a `duvida`, a pergunta, {n, respostas}, quando não se sabe se é ela, com o `onde` dela (perguntaDeAgora) e, no palpite,
+ * o streaming `aberto`; o `negar`, o mesmo do que já conta como dela sem ela ter dito (podeNaoSer); e a mistura de que ele faz parte, se
+ * houver) ou, sem isso, só o streaming `aberto` nela, para a pessoa dizer o que está vendo; o que ela ainda pode responder: o que `passou`
+ * (perguntas.js) e onde a TV `ficou` (quem_via.js, também o `aberto`); e onde ela `parou` em cada título (ondeParou).
  */
 export async function comoVai(banco, gaveta, em, agora = Date.now()) {
   const vendo = await lerJson(gaveta, "vendo");

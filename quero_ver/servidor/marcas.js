@@ -1,4 +1,7 @@
-/** O que o ajudante marca na lista da pessoa, o aviso de cada marca e o Desfazer dele. */
+/**
+ * O que o ajudante marca na lista da pessoa, o aviso de cada marca e o Desfazer dele. O que ninguém disse que era ela tem, no lugar, o Não
+ * era eu, que tira tudo o que foi marcado na mesma `vez`: a hora em que ele achou aquilo na TV (perguntas.js).
+ */
 
 import { comEpisodios, comoVisto, emFrase, oEpisodio, quemViu, sigla } from "../publico/js/episodios.js";
 import { guardarItem, lerItem } from "./lista.js";
@@ -14,8 +17,13 @@ export function porVer(t, partes) {
   return partes.filter((p) => !viu(p));
 }
 
-/** Marca como vistas as `partes` de um título. Devolve o aviso para o celular, numa lista: um Desfazer para todas, ou nenhum aviso se já estavam marcadas. */
-export async function marcar(banco, gaveta, t, partes, agora) {
+export const naoEraEu = (vez) => ["Não era eu", `nao-${vez}`];
+
+/**
+ * Marca como vistas as `partes` de um título. Devolve o aviso para o celular, numa lista: um Desfazer para todas, ou nenhum aviso se já
+ * estavam marcadas. O último é o `vendo` de onde elas vêm, se for dele que se marca sozinho.
+ */
+export async function marcar(banco, gaveta, t, partes, agora, { presumo, em: vez } = {}) {
   if (!partes.length) return [];
   const id = `titulos/${t.id}`;
   const naLista = await lerItem(banco, id);
@@ -28,13 +36,13 @@ export async function marcar(banco, gaveta, t, partes, agora) {
   const marcas = (await lerJson(gaveta, "marcas")) || [];
   // O número nunca se repete: o Desfazer de um aviso antigo, ainda na tela do celular, não pode mexer em outro título.
   const n = Math.max(agora, (marcas.at(-1)?.n || 0) + 1);
-  const destas = (episodios.length ? episodios : [undefined]).map((episodio) => ({ n, id, episodio, entrou: !naLista }));
+  const destas = (episodios.length ? episodios : [undefined]).map((episodio) => ({ n, id, episodio, entrou: !naLista, ...(presumo && { vez }) }));
   await gaveta.guardar("marcas", JSON.stringify([...marcas, ...destas].slice(-MARCAS_GUARDADAS)));
   return [{
     id: `marca-${n}`,
     titulo: marcado.estado === "visto" ? `${episodios.length ? `${ficha.titulo} acabou e` : ficha.titulo} foi para Já vi` : `${ficha.titulo} ${emFrase(ficha, novas)} ${novas.length > 1 ? "vistos" : "visto"}`,
     texto: "Marquei sozinho, pelo que passou na TV.",
-    botoes: [["Desfazer", `desfazer-${n}`]],
+    botoes: [presumo ? naoEraEu(vez) : ["Desfazer", `desfazer-${n}`]],
     abrir: `#t-${t.id}`,
   }];
 }

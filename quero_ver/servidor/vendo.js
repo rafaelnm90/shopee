@@ -23,7 +23,7 @@ export async function guardarOsDois(gaveta, vendo, quemVia) {
 
 /** Esta vez na TV acabou: do que faltava só o fim, ela já tinha visto. Devolve os avisos do que foi marcado. */
 export async function acabar(banco, gaveta, quemVia, vendo, agora) {
-  const avisos = await marcar(banco, gaveta, vendo.t, largar(vendo), agora);
+  const avisos = await marcar(banco, gaveta, vendo.t, largar(vendo), agora, vendo);
   encerrar(quemVia, vendo);
   return avisos;
 }

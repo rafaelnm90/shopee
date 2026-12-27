@@ -1,11 +1,12 @@
 /**
- * Quem estava vendo. O que passa na TV sem a pessoa ter dito que ia ver pode ser dela ou de outra pessoa da casa: fica
- * guardado, e só vai para a lista quando ela disser que era ela, na hora ou depois de ver tudo (README.md, Decisões do Rafael).
- * As perguntas e as respostas são do perguntas.js.
+ * Quem estava vendo. O que a TV diz pelo nome conta como da pessoa, até ela dizer que não é. O que é só um palpite fica guardado, e só
+ * vai para a lista quando ela disser que era ela, na hora ou depois de ver tudo (README.md, Decisões do Rafael). As perguntas e as
+ * respostas são do perguntas.js.
  *
  * A gaveta `quem-via` guarda:
  * - `parou`: onde ela parou em cada título, para continuar daí: {temporada, episodio, ms, visto, depoisDe, servicos, aberto, tv,
- *   dizONome, sinal, em, errou}, o `aberto` é o streaming em que o via, e o `errou`, quantas vezes a TV voltou a ele e não era isso;
+ *   dizONome, sinal, em, presumo, errou}, o `aberto` é o streaming em que o via, o `presumo`, que ela nunca disse que era ela, e o
+ *   `errou`, quantas vezes a TV voltou a ele e não era isso;
  * - `passou`: a dúvida de cada título que ficou sem resposta, com os campos dela (contagem.js) e {ate, t, servicos, onde, tv,
  *   aberto, seguinte}: até que hora passou, o título, os streamings dele, em qual a TV estava e onde ele ficou, como no `parou`,
  *   ou null se não sobrou nada;
@@ -16,6 +17,7 @@
  * - `contam`: os aplicativos em que uma Fire TV já disse se algo tocava: {em, caladaEm}, a última vez e a primeira olhada depois
  *   dela sem dizer nada;
  * - `nada`: quantas vezes seguidas ela disse, de um streaming com canais ao vivo, que não viu nele nada da lista;
+ * - `deManha`: os avisos do que foi marcado de madrugada sem ninguém dizer que era ela, que esperam a manhã;
  * - `leu`: o que estava escrito por último na tela de cada TV (a_fundo.js): {em, titulo, temporada, episodio, posicao, duracao}.
  */
 
@@ -51,7 +53,7 @@ const COM_CANAIS = ["claro", "pluto"];
 const DE_TUDO = ["youtube"];
 
 export async function lerQuemVia(gaveta, agora) {
-  const { parou = {}, passou = {}, ficou = [], calados = {}, contam = {}, nada = {}, leu = {} } = (await lerJson(gaveta, "quem-via")) || (await daUltimaVez(gaveta));
+  const { parou = {}, passou = {}, ficou = [], calados = {}, contam = {}, nada = {}, leu = {}, deManha = [] } = (await lerJson(gaveta, "quem-via")) || (await daUltimaVez(gaveta));
   const soOs = (mapa, vale) => Object.fromEntries(Object.entries(mapa).filter(([, v]) => vale(v)));
   return {
     parou: soOs(parou, ({ em }) => agora - em < LEMBRAR),
@@ -61,6 +63,7 @@ export async function lerQuemVia(gaveta, agora) {
     contam: soOs(contam, ({ em }) => agora - em < LEMBRAR_DE_QUEM_CONTA),
     nada,
     leu,
+    deManha,
   };
 }
 
@@ -124,10 +127,10 @@ export function ondeEle({ servicos, aberto }) {
 }
 
 /** O ponto da fila em que ela para, com `visto` já passado da parte de número `i`, ou null se a fila acabou antes. */
-function lugarEm({ partes, servicos, aberto, tv, peloNome, sinal, certoEm }, i, visto) {
+function lugarEm({ partes, servicos, aberto, tv, peloNome, sinal, certoEm, presumo }, i, visto) {
   if (!partes[i]) return null;
   const { temporada, episodio } = partes[i - 1] || {};
-  return { ...partes[i], visto, ...(episodio && { depoisDe: { temporada, episodio } }), servicos, aberto, tv, dizONome: Boolean(peloNome), sinal, em: certoEm };
+  return { ...partes[i], visto, ...(episodio && { depoisDe: { temporada, episodio } }), servicos, aberto, tv, dizONome: Boolean(peloNome), sinal, em: certoEm, ...(presumo && { presumo }) };
 }
 
 /** A dúvida como ela fica guardada até a resposta. */
@@ -142,10 +145,10 @@ function doPalpite(vendo, seguinte) {
   return partes.length > (antes?.partes.length || 0) ? semResposta(vendo, seguinte) : antes;
 }
 
-/** Esta vez na TV acabou: fica guardado onde ela parou e, na dúvida, o que passou. */
+/** Esta vez na TV acabou: fica guardado onde ela parou e, na dúvida, o que passou. O `parouAntes` é onde ela tinha parado até aqui. */
 export function encerrar(quemVia, vendo) {
   const { t, partes, parte, marcada, visto, duvida, certoEm } = vendo;
-  vendo.fim = certoEm ? "acabou" : "perdeu";
+  Object.assign(vendo, { fim: certoEm ? "acabou" : "perdeu", parouAntes: quemVia.parou[t.id] });
   if (!certoEm) return;
   const lugar = lugarEm(vendo, parte + (marcada ? 1 : 0), marcada ? 0 : visto);
   if (!duvida) return parouEm(quemVia, t, lugar);
@@ -160,6 +163,12 @@ export function parouEm({ parou }, { id }, lugar) {
   else delete parou[id];
 }
 
+/** O que contava como dela não era: ela continua onde tinha parado antes. */
+export function naoEraEla(quemVia, vendo) {
+  if (vendo.fim) parouEm(quemVia, vendo.t, vendo.parouAntes);
+  vendo.fim = "acabou";
+}
+
 /** A TV voltou ao streaming em que ela tinha parado neste título, e não era ela, ou não era isso. */
 export function errouOPalpite({ parou }, { id }) {
   if (!parou[id]) return;
@@ -172,7 +181,7 @@ export function daquiEmDiante(quemVia, vendo, agora) {
   const { t, duvida } = vendo;
   const guardada = duvida?.porque === "lugar" ? duvida.antes : duvida && semResposta(vendo);
   if (guardada?.partes.length) quemVia.passou[t.id] = { ...guardada, seguinte: null };
-  Object.assign(vendo, { duvida: null, sinal: agora });
+  Object.assign(vendo, { duvida: null, presumo: false, sinal: agora });
 }
 
 /**

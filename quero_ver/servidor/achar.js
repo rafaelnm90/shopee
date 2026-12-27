@@ -1,18 +1,22 @@
 /**
  * O que está na TV sem ninguém ter avisado: um título da lista, pelo nome que a TV diz, ou, na que só diz o streaming, o que a
- * pessoa parou no meio nele. Quem sabe se é ela que está vendo é ela mesma (perguntas.js).
+ * pessoa parou no meio nele. O que a TV diz pelo nome conta como dela, sem perguntar (README.md, Decisões do Rafael); o que é só um
+ * palpite, ou pode ser outro título de mesmo nome, espera a resposta (perguntas.js).
  *
- * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, sinal, nele, ponto} (comecar, no
+ * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, presumo, sinal, nele, ponto} (comecar, no
  * quem_via.js), ou null.
  */
 
 import { TEMPO_COMUM, andamento, oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { ondeVer } from "../publico/js/filtros.js";
 import { tituloConferido } from "../publico/js/titulo.js";
-import { SEM_SINAL, UM_MINUTO, partesDaqui } from "./contagem.js";
+import { SEM_SINAL, UM_MINUTO, doTempoDele, partesDaqui } from "./contagem.js";
 import { lerItem, nomesDaLista } from "./lista.js";
 import { calado, esperaResposta, jaEscolheu, lugarDe, soOLugar } from "./quem_via.js";
 import { ehEste, episodioDa, mostrando, oQueToca, servicoDa } from "./tv.js";
+
+/** De quanto a quanto do episódio da ficha um vídeo ainda é da mesma série: há os duplos e os que são meio episódio. */
+const DO_TAMANHO = [0.5, 2.2];
 
 export const daLista = async (banco, id) => tituloConferido(await lerItem(banco, `titulos/${id}`));
 
@@ -37,14 +41,33 @@ export function tempoNaTv(t, dito) {
   return ms >= esperado * menor && ms <= esperado * maior ? ms : null;
 }
 
+const vezes = ({ duracao: ficha }, { duracao: dita }) => dita / (ficha * UM_MINUTO);
+
+/** Dos de mesmo nome, vem primeiro o de tempo mais perto do que a TV diz: o filme e o que o refez, a série e o filme dela. */
+const doMaisPerto = (linhas, olhada) => {
+  const longe = ({ tipo, duracao }) => Math.abs(Math.log(vezes({ duracao: duracao || TEMPO_COMUM[tipo] }, olhada)));
+  return olhada.duracao ? linhas.toSorted((a, b) => longe(a) - longe(b)) : linhas;
+};
+
+/**
+ * Se o que a TV diz é este título, e não outro igual, como o filme refeito e o desenho que virou série com atores: o vídeo tem o tempo
+ * do filme ou o tamanho dos episódios. Sem se saber o tempo, basta ela estar num streaming que o tem, `nele`.
+ */
+function semDuvida(t, olhada, nele) {
+  if (!t.duracao || !olhada.duracao) return nele;
+  if (t.tipo === "filme") return doTempoDele(t, olhada);
+  const [menor, maior] = DO_TAMANHO;
+  return vezes(t, olhada) >= menor && vezes(t, olhada) <= maior;
+}
+
 /**
  * O título da lista que a TV diz estar tocando. Vale quando o streaming é um dos dele ou quando o tempo do vídeo é o do filme. O que
- * ela mesma via nesta TV há pouco, e parou no meio, é com certeza ela de novo.
+ * ela mesma via nesta TV há pouco, e parou no meio, é com certeza ela de novo; o `presumo` é que ninguém disse que era ela.
  */
 export async function descobrir(banco, quemVia, olhada) {
   if (!oQueToca(olhada) || !mostrando(olhada)) return null;
-  for (const { id } of (await nomesDaLista(banco)).filter((linha) => ehEste(linha, olhada))) {
-    if (calado(quemVia, olhada, id) || esperaResposta(quemVia, id)) continue;
+  for (const { id } of doMaisPerto((await nomesDaLista(banco)).filter((linha) => ehEste(linha, olhada)), olhada)) {
+    if (calado(quemVia, olhada, id)) continue;
     const t = await daLista(banco, id);
     const primeiro = t && oQueFalta(quemVia, t, episodioDa(olhada, t));
     if (!primeiro) continue;
@@ -52,11 +75,16 @@ export async function descobrir(banco, quemVia, olhada) {
     if (!ms) continue;
     const servicos = ondeVer(t, []).map(({ s, nome }) => ({ s, nome }));
     const aberto = servicoDa(olhada);
-    const mesmoTempo = t.tipo === "filme" && t.duracao && olhada.duracao && Math.abs(olhada.duracao / (t.duracao * UM_MINUTO) - 1) < 0.1;
-    if (aberto && servicos.length && !servicos.some(({ s }) => s === aberto) && !mesmoTempo) continue;
+    const nele = servicos.some(({ s }) => s === aberto);
+    if (aberto && servicos.length && !nele && !doTempoDele(t, olhada)) continue;
     const parou = quemVia.parou[id];
     const elaDeNovo = parou?.tv === olhada.tv && olhada.em - parou.sinal < SEM_SINAL;
-    return { t, servicos, partes: filaDe(t, primeiro, ms), porque: elaDeNovo ? null : "nome", sinal: elaDeNovo ? parou.sinal : olhada.em, ponto: olhada.ponto };
+    const certo = elaDeNovo || semDuvida(t, olhada, nele);
+    if (!certo && esperaResposta(quemVia, id)) continue;
+    return {
+      t, servicos, partes: filaDe(t, primeiro, ms), porque: certo ? null : "nome", presumo: certo && (!elaDeNovo || Boolean(parou.presumo)),
+      sinal: elaDeNovo ? parou.sinal : olhada.em, ponto: olhada.ponto,
+    };
   }
   return null;
 }

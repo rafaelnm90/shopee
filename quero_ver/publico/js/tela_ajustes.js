@@ -175,7 +175,7 @@ function secaoDoAjudante() {
           : daqui.versao >= TROCA_SOZINHO ? "Saiu uma versão nova do ajudante. Para ele se atualizar já, é só abri-lo. Se não der certo, instale por cima."
             : "Saiu uma versão nova do ajudante. É só instalar por cima. Dela em diante, ele se atualiza sozinho."),
         baixar("Atualizar o ajudante", daqui.versao && daqui.versao < TROCA_SOZINHO ? "botao forte" : "botao")),
-      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e marca sozinho o filme ou o episódio que você foi ver, quando ele acaba. O que passar sem você ter avisado fica guardado, e ele pergunta se era você. O que a TV mostra fica só no seu Quero Ver."),
+      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e, quando acaba um filme ou um episódio da sua lista, marca sozinho, sem você avisar. Se era outra pessoa vendo, toque em Não sou eu, no aviso ou aqui. Só pergunta quando a TV não diz o nome do que passa. O que ela mostra fica só no seu Quero Ver."),
       asTvs,
       !daqui && versao && ligados.length > 0 && h("p", null, "Para pôr o ajudante também neste celular:"),
       !daqui && versao && comoPor(),
