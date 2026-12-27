@@ -290,6 +290,7 @@ def test_a_vez_grava_a_aula_retomada_na_tela_cheia_sem_a_capa(bm, monkeypatch):
     monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda d, pausa: "")
     monkeypatch.setattr(nova, "sair_da_tela_cheia", lambda d, pausa: True)
     monkeypatch.setattr(nova, "_texto_do_video_antes_do_play", lambda *a: True)
+    monkeypatch.setattr(nova, "do_comeco_antes_do_play", lambda d, pausa: True)
     conferencias = []
 
     def gravar(d, alvo, destino, ir_para_a_aula, tocar, **opcoes):
@@ -310,6 +311,35 @@ def test_a_vez_grava_a_aula_retomada_na_tela_cheia_sem_a_capa(bm, monkeypatch):
     celular = CelularDasTelas(PLAYER_RETOMADO, outra, TELA_CHEIA_SEM_OS_BOTOES)
     nova.gravar_a_aula_da_vez(celular, 21, 1, "x.mkv", lambda s: None)
     assert conferencias == [(None, nova.OUTRA_AULA), False]
+
+
+def test_a_aula_que_o_site_comecou_sozinho_volta_ao_comeco_antes_do_play(bm, monkeypatch):
+    # 27/12/2026: a aula 117 acabou, o site abriu a 118 e a tocou por 7 s, e a gravação começou dali.
+    assert nova.posicao_no_player(PLAYER_RETOMADO) == 34 * 60 + 28 and nova.posicao_no_player(TELA_CHEIA_SEM_OS_BOTOES) is None
+    assert nova.posicao_no_player(PLAYER_DEITADO) == 0
+    adiantada = PLAYER_RETOMADO.replace("34:28", "0:07")
+    do_zero = PLAYER_RETOMADO.replace("34:28", "0:00")
+    assert nova.posicao_no_player(adiantada) == 7 and nova.duracao_no_player(adiantada) == 5233
+    passos, midia = [], [None]
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa=None: passos.append("pausa") or True)
+    monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda d: midia[0])
+    monkeypatch.setattr(nova, "voltar_ao_comeco", lambda d, pausa: passos.append("volta") or True)
+    for tela, sessao, volta in ((adiantada, None, True), (do_zero, None, False), (TELA_CHEIA_SEM_OS_BOTOES, None, False),
+                                (TELA_CHEIA_SEM_OS_BOTOES, {"estado": "pausado", "posicao": 7}, True)):
+        passos.clear()
+        midia[0] = sessao
+        assert nova.do_comeco_antes_do_play(CelularDasTelas(tela), lambda s: None)
+        assert passos == ["pausa"] + ["volta"] * volta
+    # Na vez, antes da tela cheia e do gravador.
+    _mapa_com_a_lista([("Módulo um", [("Aula adiantada", 5220, nova.VIDEO)])])
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    monkeypatch.setattr(nova, "_texto_do_video_antes_do_play", lambda *a: True)
+    monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda d, pausa: passos.append("tela cheia") or "")
+    monkeypatch.setattr(nova, "sair_da_tela_cheia", lambda d, pausa: True)
+    monkeypatch.setattr(cursos_robo, "gravar_a_aula", lambda *a, **opcoes: passos.append("gravador") or (True, True, "o vídeo parou"))
+    passos.clear()
+    nova.gravar_a_aula_da_vez(CelularDasTelas(adiantada), 21, 1, "x.mkv", lambda s: None)
+    assert passos == ["pausa", "volta", "tela cheia", "gravador"]
 
 
 class CelularDaTelaCheia(CelularDasTelas):

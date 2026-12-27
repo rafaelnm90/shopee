@@ -534,15 +534,32 @@ def em_tela_cheia(xml):
             and caixa[3] - caixa[1] >= ALTURA_NA_TELA_CHEIA * (pagina[3] - pagina[1]))
 
 
-def duracao_no_player(xml):
-    """A duração do vídeo que o player mostra (o tempo maior dentro da caixa do vídeo), em segundos; None sem ela."""
+def _tempos_do_player(xml):
+    """Os tempos dentro da caixa do vídeo, em segundos, cada um com o lugar dele: (segundos, caixa)."""
     caixa = caixa_do_video(xml)
     if not caixa:
-        return None
-    tempos = [segundos_do_player(no["texto"]) for no in cursos_robo._nos(xml)
+        return []
+    tempos = [(segundos_do_player(no["texto"]), no["caixa"]) for no in cursos_robo._nos(xml)
               if _dentro(_centro(no["caixa"]), caixa)]
-    tempos = [t for t in tempos if t is not None]
-    return max(tempos) if tempos else None
+    return [(segundos, onde) for segundos, onde in tempos if segundos is not None]
+
+
+def duracao_no_player(xml):
+    """A duração do vídeo que o player mostra (o tempo maior dentro da caixa do vídeo), em segundos; None sem ela."""
+    return max((segundos for segundos, _onde in _tempos_do_player(xml)), default=None)
+
+
+def posicao_no_player(xml):
+    """
+    Em que segundo o vídeo está, pelo relógio do player: o tempo logo à esquerda da duração ("0:07 / 1:43"). None sem os
+    dois. O da miniatura da barra do tempo, que fica escondido na árvore, não conta: ele está à direita.
+    """
+    tempos = _tempos_do_player(xml)
+    if not tempos:
+        return None
+    _duracao, (esquerda, alto, _direita, pe) = max(tempos, key=lambda tempo: tempo[0])
+    antes = [(onde[2], segundos) for segundos, onde in tempos if onde[2] <= esquerda and alto <= _centro(onde)[1] <= pe]
+    return max(antes)[1] if antes else None
 
 
 def endereco_na_barra(xml):
@@ -1974,6 +1991,21 @@ def voltar_ao_comeco(d, pausa):
     return bool(midia) and midia["estado"] != "tocando" and midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR
 
 
+def do_comeco_antes_do_play(d, pausa):
+    """
+    O vídeo que abriu adiantado volta ao começo antes do play (voltar_ao_comeco), pelo relógio do player ou, sem ele, pela
+    sessão de mídia. Quando a aula de antes acaba, o site abre a seguinte e a toca sozinho ("Próximo em N segundos"): em
+    27/12/2026, a aula 118 do curso 26 foi gravada a partir do segundo 7, que a conferência de depois do play deixa passar
+    (cursos_robo.COMECO_TOLERADO). True com o vídeo parado no começo.
+    Pedido do Rafael: DECISOES.md, Trabalho com o Claude.
+    """
+    cursos_robo.pausar_o_que_toca(d, pausa)
+    posicao = posicao_no_player(d.dump_hierarchy())
+    if posicao is None:
+        posicao = (cursos_robo.midia_do_chrome(d) or {}).get("posicao") or 0
+    return posicao <= cursos_robo.COMECO_DO_REINICIAR or voltar_ao_comeco(d, pausa)
+
+
 # --- O vídeo deitado em tela cheia (P336 1) ---
 # Mapa de 19/12/2026: o toque no botão da tela cheia, com o vídeo pausado no começo, deita a tela sozinho (o Chrome gira
 # para o vídeo deitado), sem a barra do Chrome, e a tecla voltar sai dela, de volta à página da aula, em pé. A tela
@@ -2060,6 +2092,7 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
     aula = cursos_robo.lista_do_curso(numero)[indice - 1]
     if not _texto_do_video_antes_do_play(d, numero, indice, aula, pausa, vigiar):
         return False, False, SAIU_NA_LEITURA_DO_TEXTO
+    do_comeco_antes_do_play(d, pausa)
     deitada = False
     if cursos_robo.VIDEO_DEITADO:
         porque = entrar_na_tela_cheia(d, pausa)
