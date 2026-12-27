@@ -32,7 +32,13 @@ final class Casa {
     }
 
     static JSONObject pedir(String casa, String passe, String oQue, JSONObject corpo) throws IOException, JSONException {
+        return pedir(casa, passe, oQue, corpo, ESPERA);
+    }
+
+    /** O mesmo, com quanto esperar pela resposta, em milissegundos: há pedidos em que o servidor demora de propósito. */
+    static JSONObject pedir(String casa, String passe, String oQue, JSONObject corpo, int espera) throws IOException, JSONException {
         HttpURLConnection ligacao = chamar(casa, passe, oQue);
+        ligacao.setReadTimeout(espera);
         try {
             ligacao.setRequestProperty("Content-Type", "application/json");
             ligacao.setDoOutput(true);

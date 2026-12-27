@@ -33,6 +33,8 @@ final class Vigia {
     private static final String SEM_WIFI = "sem-wifi";
     private static final String OUTRO_WIFI = "outro-wifi";
     private static final String NAO_CONHECE = "nao-conhece";
+    /** Quem lê a foto é uma IA, e a espera do servidor por ela é de 25 segundos. */
+    private static final int ESPERA_DA_LEITURA = 35_000;
 
     /** As olhadas que ficaram sem internet para chegar ao servidor. */
     private static final List<JSONObject> porMandar = new ArrayList<>();
@@ -83,6 +85,28 @@ final class Vigia {
         // O que ficou para a próxima vez pode ser muito: das leituras, compridas, só a mais nova interessa.
         for (JSONObject vista : porMandar) vista.remove("aFundo");
         return null;
+    }
+
+    /**
+     * Fotografa a tela de uma TV e devolve o que o servidor leu nela (servidor/foto.js). Vai junto o que ela conta na mesma hora, que é
+     * como ele sabe em que streaming ela está. A `quantas` está é a conta das fotos desde o toque da pessoa.
+     */
+    static JSONObject lerNaTela(Context contexto, JSONObject tv, int quantas) throws IOException, GeneralSecurityException, JSONException {
+        Guardado guardado = new Guardado(contexto);
+        JSONObject olhada = asTvs(contexto, guardado, List.of(tv), false).get(0);
+        JSONObject corpo = new JSONObject().put("vez", quantas).put("olhada", olhada);
+        Wifi wifi = Wifi.agora(contexto);
+        if (wifi != null && ligada(olhada)) {
+            try {
+                String foto = Foto.paraLer(Tv.de(tv, wifi, guardado.identidade()).foto());
+                if (foto == null) corpo.put("preta", true);
+                else corpo.put("foto", foto);
+            } catch (IOException e) {
+                Log.w(REGISTRO, "sem foto da TV: " + e);
+                corpo.put("erro", String.valueOf(e.getMessage()));
+            }
+        }
+        return Casa.pedir(guardado.casa(), guardado.passe(), "foto", corpo, ESPERA_DA_LEITURA);
     }
 
     /** As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, e o que a pessoa lhes deu. */

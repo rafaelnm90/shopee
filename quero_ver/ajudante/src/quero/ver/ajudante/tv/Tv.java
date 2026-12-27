@@ -1,8 +1,13 @@
 package quero.ver.ajudante.tv;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
 import org.json.JSONObject;
 
@@ -38,6 +43,8 @@ public abstract class Tv {
     }
 
     private static final int ESPERA = 5000;
+    /** Em bytes. A foto da tela, a maior página que se pede a uma TV, não chega perto disto. */
+    private static final int MAIOR_PAGINA = 8 << 20;
 
     protected final Rede rede;
     protected final Identidade identidade;
@@ -75,6 +82,24 @@ public abstract class Tv {
         }
     }
 
+    /** Uma página que a TV serve nesta ligação, que se fecha no fim. Null é a que ela não tem. */
+    protected static byte[] pagina(Socket ligacao, String caminho) throws IOException {
+        try (Socket tv = ligacao) {
+            // Pela versão antiga da regra, a resposta vem inteira, e não aos pedaços.
+            String pedido = "GET " + caminho + " HTTP/1.0\r\nHost: " + tv.getInetAddress().getHostAddress() + ":" + tv.getPort() + "\r\nConnection: close\r\n\r\n";
+            tv.getOutputStream().write(pedido.getBytes(StandardCharsets.US_ASCII));
+            DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
+            boolean tem = Conversa.linha(entrada).matches("HTTP/1\\.\\d 200\\b.*");
+            int tamanho = MAIOR_PAGINA;
+            for (String linha = Conversa.linha(entrada); !linha.isEmpty(); linha = Conversa.linha(entrada))
+                if (linha.toLowerCase(Locale.ROOT).matches("content-length: *\\d{1,7}")) tamanho = Math.min(tamanho, Integer.parseInt(linha.replaceAll("\\D", "")));
+            if (!tem) return null;
+            ByteArrayOutputStream corpo = new ByteArrayOutputStream();
+            for (int letra; corpo.size() < tamanho && (letra = entrada.read()) >= 0; ) corpo.write(letra);
+            return corpo.toByteArray();
+        }
+    }
+
     /** Outra casa pode ter outra TV neste mesmo endereço: a que diz um número diferente do desta não é ela. */
     protected final void conferirQuemE(String id) throws IOException {
         String meu = ficha.optString("id");
@@ -90,6 +115,11 @@ public abstract class Tv {
     /** O mesmo e, no aplicativo que não conta o que toca, em `aFundo`, o que o servidor pediu para ler nele: {código: [leituras]}. As que não sabem ler só olham. */
     public Map<String, Object> olhar(JSONObject leituras) throws IOException {
         return olhar();
+    }
+
+    /** Uma foto do que está na tela dela agora, em JPG. O erro de quem não a dá diz por quê. */
+    public byte[] foto() throws IOException {
+        throw new IOException("esta TV não tira fotos da tela");
     }
 
     /** Abre na TV o endereço de um título, que ela entrega ao aplicativo do streaming dele. As que não sabem fazer isso não fazem nada. */

@@ -2,6 +2,7 @@ package quero.ver.ajudante.tv;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -13,10 +14,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * A TV da LG (webOS). Conta se está ligada, o aplicativo da frente e se ele está tocando ou em pausa, mas não o que toca. Na
- * primeira vez, ela pergunta na tela se aceita este celular e, com o sim, dá a ele uma chave, que fica na ficha dela.
+ * A TV da LG (webOS). Conta se está ligada, o aplicativo da frente e se ele está tocando ou em pausa, mas não o que toca: isso, só
+ * numa foto da tela dela. Na primeira vez, ela pergunta na tela se aceita este celular e, com o sim, dá a ele uma chave, que fica na
+ * ficha dela.
  *
- * O protocolo é o da biblioteca aiowebostv (https://pypi.org/project/aiowebostv/).
+ * O protocolo é o das bibliotecas aiowebostv (https://pypi.org/project/aiowebostv/) e, no pedido da foto, bscpylgtv
+ * (https://pypi.org/project/bscpylgtv/).
  */
 final class Lg extends Tv {
     /** As mais novas só atendem na porta cifrada, e as mais antigas, só na outra. */
@@ -27,6 +30,7 @@ final class Lg extends Tv {
     private static final String TOCANDO = "com.webos.media/getForegroundAppInfo";
     private static final String LIGADA = "com.webos.service.tvpower/power/getPowerState";
     private static final String APLICATIVOS = "com.webos.applicationManager/listLaunchPoints";
+    private static final String FOTO = "tv/executeOneShot";
 
     private static final int ESPERA_DA_TV = 10_000;
     /** A pergunta fica dois minutos na tela da TV. */
@@ -35,7 +39,7 @@ final class Lg extends Tv {
 
     /**
      * O que o celular pede para ver. A LG não diz qual permissão cada pergunta usa, e a lista é a da biblioteca; daqui só saem
-     * as quatro perguntas lá de cima.
+     * os pedidos lá de cima.
      */
     private static final List<String> PERMISSOES = List.of("LAUNCH", "LAUNCH_WEBAPP", "APP_TO_APP", "CLOSE", "TEST_OPEN", "TEST_PROTECTED", "CONTROL_AUDIO", "CONTROL_DISPLAY",
             "CONTROL_INPUT_JOYSTICK", "CONTROL_INPUT_MEDIA_RECORDING", "CONTROL_INPUT_MEDIA_PLAYBACK", "CONTROL_INPUT_TV", "CONTROL_POWER", "CONTROL_TV_SCREEN", "READ_APP_STATUS",
@@ -130,17 +134,22 @@ final class Lg extends Tv {
         return conversa.receber();
     }
 
-    /** Uma pergunta. Null é a que esta TV não sabe responder. */
-    private JSONObject perguntar(Conversa conversa, String qual) throws IOException, JSONException {
+    /** A resposta dela a um pedido, como veio. */
+    private JSONObject pedir(Conversa conversa, String oQue) throws IOException, JSONException {
         int id = ++pedidos;
-        conversa.mandar(new JSONObject().put("id", id).put("type", "request").put("uri", "ssap://" + qual).put("payload", new JSONObject()));
+        conversa.mandar(new JSONObject().put("id", id).put("type", "request").put("uri", "ssap://" + oQue).put("payload", new JSONObject()));
         for (int i = 0; i < MAIS_RECADOS; i++) {
             JSONObject veio = conversa.receber();
-            if (veio.optInt("id") != id) continue;
-            JSONObject resposta = veio.optJSONObject("payload");
-            return veio.optString("type").equals("error") || resposta == null || !resposta.optBoolean("returnValue", true) ? null : resposta;
+            if (veio.optInt("id") == id) return veio;
         }
-        throw new IOException("sem resposta para " + qual);
+        throw new IOException("sem resposta para " + oQue);
+    }
+
+    /** O que ela responde a uma pergunta. Null é a que esta TV não sabe responder. */
+    private JSONObject perguntar(Conversa conversa, String qual) throws IOException, JSONException {
+        JSONObject veio = pedir(conversa, qual);
+        JSONObject resposta = veio.optJSONObject("payload");
+        return veio.optString("type").equals("error") || resposta == null || !resposta.optBoolean("returnValue", true) ? null : resposta;
     }
 
     @Override public boolean ligar(Pessoa pessoa) throws IOException, InterruptedException {
@@ -173,6 +182,34 @@ final class Lg extends Tv {
             return vista;
         } catch (JSONException e) {
             throw new IOException(e);
+        }
+    }
+
+    /** Ela guarda a foto numa página dela mesma e diz o endereço. */
+    @Override public byte[] foto() throws IOException {
+        try (Conversa conversa = conversar()) {
+            entrar(conversa, null);
+            JSONObject veio = pedir(conversa, FOTO);
+            String onde = veio.optJSONObject("payload") == null ? "" : veio.getJSONObject("payload").optString("imageUri");
+            if (onde.isEmpty()) throw new IOException(veio.toString());
+            byte[] foto = paginaDela(URI.create(onde));
+            if (foto == null) throw new IOException("a TV não tem a foto que disse ter: " + onde);
+            return foto;
+        } catch (JSONException | IllegalArgumentException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** Do endereço de uma página dela, só valem a porta e o caminho: em que lugar da rede ela está, o celular já sabe. */
+    private byte[] paginaDela(URI qual) throws IOException {
+        String caminho = qual.getRawPath() + (qual.getRawQuery() == null ? "" : "?" + qual.getRawQuery());
+        boolean cifrada = "https".equals(qual.getScheme());
+        int porta = qual.getPort() > 0 ? qual.getPort() : cifrada ? CIFRADA : SIMPLES;
+        try {
+            return pagina(cifrada ? identidade.ligar(rede, endereco, porta) : ligacaoAberta(porta), caminho);
+        } catch (IOException e) {
+            // A que só atende numa das portas pode dar o endereço da outra.
+            return pagina(cifrada ? ligacaoAberta(SIMPLES) : identidade.ligar(rede, endereco, CIFRADA), caminho);
         }
     }
 

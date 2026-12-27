@@ -2,8 +2,8 @@
  * O caminho do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar, ligar e
  * digitar o código. Daí ele segue por um de dois trechos, porque inteiro levaria quase meia hora:
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha, pôr também uma LG
- *   de mentira, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na tela de uma Fire TV de mentira,
- *   tirar as duas e desligar o ajudante;
+ *   de mentira, ler o nome do que passa nela numa foto da tela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está
+ *   escrito na tela de uma Fire TV de mentira, tirar as duas e desligar o ajudante;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
@@ -13,6 +13,7 @@
  * são sempre mais novas que a de verdade.
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { networkInterfaces } from "node:os";
@@ -69,19 +70,37 @@ async function dono(metodo, caminho, corpo) {
 const ajudante = async () => (await dono("GET", "ajudante")).ligados[0];
 const naLista = async (id) => (await dono("POST", "trocar", { desde: 0, mudancas: [] })).itens.find((i) => i.id === `titulos/${id}`)?.dados;
 
+/** Acha `oQue` na tela do ajudante, também no que só aparece rolando. */
+async function rolarAte(oQue, segundos = 40) {
+  for (const fim = Date.now() + segundos * 1000; Date.now() < fim; celular.shell("input swipe 500 700 500 2200 100; input swipe 500 700 500 2200 100")) {
+    for (let vez = 1; vez <= 4; vez++) {
+      const no = await celular.achar(oQue, 2).catch(() => null);
+      if (no) return no;
+      celular.shell("input swipe 500 1700 500 900 600");
+    }
+  }
+  throw new Error(`o ajudante não mostrou ${oQue}`);
+}
+const tocarRolando = async (oQue, segundos) => celular.tocarEm(await rolarAte(oQue, segundos));
+
 const chromeNaFrente = async () => (celular.shell("am start -n com.android.chrome/com.google.android.apps.chrome.Main"), esperar(2500));
 
 /** A porta que o Chrome abre a quem programa. O nome dela muda com o jeito como ele foi aberto; as de outros aplicativos acabam com um número. */
 const portaDoChrome = () => celular.shell("cat /proc/net/unix").match(/[^\s@]*devtools_remote$/m)?.[0];
 
-/**
- * Roda `funcao` dentro da página do Quero Ver aberta no celular, por essa porta. A leitura da tela do Android às vezes só
- * enxerga a barra do Chrome, e com o Playwright a página se acharia sempre à vista.
- */
-async function naPagina(funcao, ...args) {
+/** As páginas do Quero Ver abertas no Chrome do celular, por essa porta. */
+async function paginasAbertas() {
   celular.adb("forward", `tcp:${PORTA_DO_CHROME}`, `localabstract:${portaDoChrome()}`);
   const abas = await (await fetch(`http://127.0.0.1:${PORTA_DO_CHROME}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
-  const linha = new WebSocket(abas.find((a) => a.type === "page" && a.url.startsWith(casa.endereco)).webSocketDebuggerUrl);
+  return abas.filter((a) => a.type === "page" && a.url.startsWith(casa.endereco));
+}
+
+/**
+ * Roda `funcao` dentro da página do Quero Ver aberta no celular. A leitura da tela do Android às vezes só enxerga a barra do
+ * Chrome, e com o Playwright a página se acharia sempre à vista.
+ */
+async function naPagina(funcao, ...args) {
+  const linha = new WebSocket((await paginasAbertas())[0].webSocketDebuggerUrl);
   try {
     return await new Promise((pronto, falhou) => {
       setTimeout(falhou, 5000, new Error("a página não respondeu"));
@@ -373,7 +392,7 @@ const ligou = await parte("ligar: o convite, a TV, o código e as permissões", 
   celular.foto("tudo ligado");
   dizer("no servidor:", JSON.stringify(await ajudante()));
 
-  await celular.tocar(/^Voltar ao Quero Ver$/);
+  await tocarRolando(/^Voltar ao Quero Ver$/);
   await esperar(3000);
   dizer("nos ajustes:", (await acharNaPagina(/\(este celular\)/)).texto);
   celular.foto("ajustes ligado");
@@ -416,15 +435,14 @@ if (vendo) {
   });
 }
 
-/** A tela do ajudante, no alto dela ou rolada até os últimos botões. */
-async function abrirOAjudante({ rolar = true } = {}) {
+/** O ajudante na frente, no alto da tela dele. */
+async function abrirOAjudante() {
   celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
   await celular.achar("Tudo ligado", 60);
-  if (rolar) celular.shell("input swipe 500 1800 500 300");
 }
 /** Troca o nome de uma TV na tela do ajudante. */
 async function darNome(tv, nome) {
-  await celular.tocar(tv);
+  await tocarRolando(tv);
   await celular.achar(NO_NOME);
   celular.foto("o nome da TV");
   // O de antes vem escolhido: o que se digita fica no lugar dele.
@@ -445,7 +463,7 @@ if (ligou && TRECHO === "tvs") {
     await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
     tv.shell("input keyevent SLEEP");
     celular.shell(`am start -n ${AJUDANTE}/.Tela`);
-    await celular.achar("A TV está desligada.", 100);
+    await celular.achar("TV desligada.", 100);
     celular.foto("a TV apagada");
     await tocarNoAviso("Duna na TV", /^Parar$/);
     await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
@@ -487,7 +505,7 @@ if (ligou && TRECHO === "tvs") {
     await abrirSamsung("127.0.0.1");
     lg.demora = 8000;
     await abrirOAjudante();
-    await celular.tocar(/^Pôr outra TV$/);
+    await tocarRolando(/^Pôr outra TV$/);
     await celular.achar("Qual é a sua TV?", 90);
     const { texto: aDeAntes } = await celular.achar(/ \(já ligada\)$/, 5);
     celular.foto("as TVs da casa");
@@ -504,15 +522,41 @@ if (ligou && TRECHO === "tvs") {
     await celular.achar("Tudo ligado", 40);
     await ate("cada TV conta o que mostra", () => {
       const cartoes = celular.escrito();
-      return /TV LG \| [^|]*Netflix/.test(cartoes) && cartoes.includes(aDeAntes.replace(" (já ligada)", "")) && !/Vendo como ela está/.test(cartoes) && cartoes;
+      return /TV LG \| Olhar para TV LG \| [^|]*TV ativa agora, na Netflix\./.test(cartoes) && cartoes.includes(aDeAntes.replace(" (já ligada)", "")) && !/Vendo como ela está/.test(cartoes) && cartoes;
     }, 40);
     celular.foto("duas TVs ligadas");
     dizer("no servidor:", JSON.stringify(await ajudante()));
   });
 
+  await parte("a LG não diz o nome do que passa: o ajudante o lê numa foto da tela dela", async () => {
+    const serie = { id: "serie-61222", tmdb: 61222, tipo: "serie", titulo: "BoJack Horseman", duracao: 25, porTemporada: [[1, 12]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "netflix", nome: "Netflix" }] } };
+    await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${serie.id}`, dados: serie, mudou: Date.now() }] });
+    // O que se lê nela é a IA de mentira que diz: para o ajudante, só importa se a foto é preta ou tem algo claro.
+    const tela = (desenho) => execFileSync("convert", ["-size", "1280x720", "xc:black", "-fill", "white", "-draw", desenho, "jpg:-"]);
+    let recebida;
+    casa.mundo.ia = (pedido) => ((recebida = pedido.at(-1).image_url.url), "BoJack Horseman\nT1:E3 O nome do episódio\n10:00\n-15:00");
+    // O vídeo que o streaming protege sai preto, até a pessoa pausar e os dizeres aparecerem por cima dele.
+    lg.foto = tela("point 0,0");
+    await tocarRolando(/^Ler o nome na tela da TV$/, 60);
+    await celular.achar("Lendo a tela da TV");
+    await celular.achar("A foto da tela veio toda preta.");
+    celular.foto("lendo a tela da LG");
+    conferir("a foto preta não vai à IA", !recebida);
+    lg.foto = tela("rectangle 60,60 600,120");
+    await celular.achar("Achei: BoJack Horseman T1 E3");
+    celular.foto("leu na tela da LG");
+    conferir("a IA recebeu a foto, em JPG", recebida?.startsWith("data:image/jpeg;base64,/9j/"), recebida?.length);
+    await celular.tocar(/^É outro episódio$/);
+    await ate("o botão abre a ficha no Quero Ver", async () => (await paginasAbertas().catch(() => [])).some(({ url }) => url.endsWith(`#t-${serie.id}`)) && serie.titulo, 30);
+    await abrirOAjudante();
+    await rolarAte("Vendo: BoJack Horseman T1 E3");
+    await rolarAte(/^1\d min de 25 min\. Marco sozinho quando acabar\.$/);
+    celular.foto("o que passa na LG");
+  });
+
   await parte("dar um nome a uma TV, desligá-la e ligá-la de novo pela chave", async () => {
     const olhadas = async () => (await ajudante()).tv;
-    await abrirOAjudante({ rolar: false });
+    await abrirOAjudante();
     await darNome(/^TV LG$/, "Quarto");
 
     await celular.tocar(/^Olhar para Quarto$/);
@@ -546,8 +590,8 @@ if (ligou && TRECHO === "tvs") {
 
   /** Tira uma TV do ajudante, pelo nome dela. */
   const tirarTv = async (nome) => {
-    await abrirOAjudante({ rolar: false });
-    await celular.tocar(new RegExp(`^${nome}$`));
+    await abrirOAjudante();
+    await tocarRolando(new RegExp(`^${nome}$`));
     await celular.tocar(/^Tirar esta TV$/);
     await celular.achar("Tirar esta TV?");
     celular.foto(`tirar ${nome}`);
@@ -564,19 +608,25 @@ if (ligou && TRECHO === "tvs") {
     const dark = { id: "serie-70523", tmdb: 70523, tipo: "serie", titulo: "Dark", duracao: 50, porTemporada: [[1, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "claro", nome: "Claro tv+" }] } };
     await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${dark.id}`, dados: dark, mudou: Date.now() }] });
     await abrirOAjudante();
-    await celular.tocar(/^Pôr outra TV$/);
+    await tocarRolando(/^Pôr outra TV$/);
     await celular.tocar(/^Digitar o endereço da TV$/, 90);
     await celular.achar("Qual é o endereço da TV?");
     celular.shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${"KEYCODE_DEL ".repeat(15)}; input text ${endereco}`);
     await celular.tocar(/^Pronto$/);
     await celular.tocar(/^Fire TV/, 40);
-    await celular.achar("no Claro tv+: Dark T1 E2.", 90);
+    await rolarAte("TV ativa agora, no Claro tv+.", 90);
+    await rolarAte("Vendo: Dark T1 E2", 90);
     celular.foto("o que ele leu na Fire TV");
     await ate("pergunta se é a pessoa", temAviso(/^Dark T1 E2 na TV\?/), 60);
     dizer("no Quero Ver:", JSON.stringify((await dono("GET", "ajudante")).naTv));
     // Os controles somem da tela, e ele continua contando.
     fire.escrito = [["marca", "claro"]];
-    await ate("segue contando sem nada escrito", async () => /T1 E2/.test((await dono("GET", "ajudante")).naTv?.episodio) && !/Dark/.test(celular.escrito()) && celular.escrito(), 120);
+    const sumiram = Date.now();
+    await ate("segue contando sem nada escrito", async () => {
+      const { naTv, ligados } = await dono("GET", "ajudante");
+      return ligados[0].noticia > sumiram + 10_000 && /T1 E2/.test(naTv?.episodio) && JSON.stringify(naTv);
+    }, 120);
+    conferir("e o cartão ainda diz o que passa", /Vendo: Dark T1 E2/.test(celular.escrito()), celular.escrito());
     await tocarNoAviso("Dark T1 E2 na TV?", /^Não sou eu$/);
     celular.shell("cmd statusbar collapse");
     await tirarTv("Fire TV do quarto");
@@ -586,7 +636,7 @@ if (ligou && TRECHO === "tvs") {
   await parte("tirar a LG e desligar pelo aplicativo", async () => {
     await tirarTv("Quarto");
     await abrirOAjudante();
-    await celular.tocar(/^Desligar o ajudante$/);
+    await tocarRolando(/^Desligar o ajudante$/);
     await celular.achar("Falta ligar ao Quero Ver");
     celular.foto("desligado");
     await ate("o servidor sabe que desligou", async () => !(await ajudante()), 15);
@@ -615,17 +665,18 @@ if (ligou && TRECHO === "versoes") {
   };
 
   const podeSeTrocar = await parte("a permissão de se atualizar, e a versão nova que entra sozinha quando ele é aberto", async () => {
-    await abrirOAjudante({ rolar: false });
-    await darNome(chaves()[0].texto.replace("Olhar para ", ""), "Sala");
     await abrirOAjudante();
+    await darNome(chaves()[0].texto.replace("Olhar para ", ""), "Sala");
+    await rolarAte(/^Atualização automática$/);
     celular.foto("a permissão que falta");
-    await celular.tocar(/^Permitir que eu me atualize$/);
+    await celular.tocar(/^Atualização automática$/);
     await celular.tocar(/^Permitir (desta|dessa) fonte$/i);
     celular.foto("a permissão dada");
     // O Android fecha o ajudante quando ele ganha a permissão: na volta, a tela é refeita, e o convite de quando ele se ligou já não vale.
     celular.shell("input keyevent BACK");
     await celular.achar("Tudo ligado");
-    conferir("não pede mais a permissão", !/Permitir que eu/.test(celular.escrito()), celular.escrito());
+    await rolarAte(/^Atualização automática permitida$/);
+    celular.foto("os ajustes feitos");
 
     sairVersao();
     await abrirNaVersaoNova();
@@ -646,9 +697,9 @@ if (ligou && TRECHO === "versoes") {
       sairVersao();
       await abrirNaVersaoNova();
       await responderAoAndroid(/^Cancelar$/i);
-      await celular.achar("Saiu uma versão nova, mas ela não foi instalada.", 20);
+      await rolarAte("Saiu uma versão nova, mas ela não foi instalada.", 20);
       celular.foto("a versão nova que não entrou");
-      await celular.tocar(/^Atualizar$/);
+      await tocarRolando(/^Atualizar$/);
       await responderAoAndroid(/^(Atualizar|Instalar)$/i);
       dizer("depois do sim:", celular.escrito());
       await ate("trocou-se", entrou, 60);
@@ -691,11 +742,10 @@ if (ligou && TRECHO === "versoes") {
     acordarAtrasado(`${AJUDANTE}.HORA`);
     await ate("avisou", temAviso(/^O celular me deixou parado: /), 60);
     await celular.tocarEm(await abrirAGaveta(/^O celular me deixou parado$/));
-    dizer("na tela:", (await celular.achar(/^O celular me deixou parado por [34] horas, até hoje às \d+h\d\d\. Nesse tempo, não olhei a TV\.$/)).texto);
+    dizer("na tela:", (await rolarAte(/^O celular me deixou parado por [34] horas, até hoje às \d+h\d\d\. Nesse tempo, não olhei a TV\.$/)).texto);
     celular.foto("parado pelo celular");
     conferir("o aviso saiu", !avisos().some((a) => /deixou parado/.test(a)));
-    celular.shell("input swipe 500 1800 500 300");
-    await celular.tocar(/^Já ajustei$/);
+    await tocarRolando(/^Já ajustei$/);
     await esperar(1000);
     conferir("com os ajustes feitos, não diz mais nada", !/deixou parado/.test(celular.escrito()), celular.escrito());
   });

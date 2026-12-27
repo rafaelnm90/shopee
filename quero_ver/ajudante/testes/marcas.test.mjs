@@ -25,9 +25,9 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   after(() => rmSync(classes, { recursive: true }));
 
   /**
-   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, ficha, mudarFicha,
-   * procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma. O `relato` do celular é o da
-   * última procura.
+   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, foto, ficha,
+   * mudarFicha, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma. O `relato` do celular
+   * é o da última procura.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -54,6 +54,11 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         const { cru, ...vista } = JSON.parse(escrito);
         assert.ok(cru, "a resposta como veio vai junto");
         return vista;
+      },
+      /** A foto da tela da TV, em bytes, ou o erro de quem não a deu. */
+      foto: async () => {
+        const { erro } = await rodar("foto", tipo, endereco, "foto.jpg");
+        return erro || readFileSync(join(pasta, "foto.jpg"));
       },
       ficha: () => (existsSync(guardada) ? JSON.parse(readFileSync(guardada, "utf8")) : { tipo, endereco }),
       mudarFicha: (campos) => writeFileSync(guardada, JSON.stringify({ ...celular.ficha(), ...campos })),
@@ -84,6 +89,35 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       Object.assign(tv, { ligada, andamento });
       assert.equal((await celular.olhar()).ligada, certo, `${ligada} ${andamento}`);
     }
+  }));
+
+  // Do tamanho de uma foto de verdade, e com todos os bytes que há.
+  const FOTO = Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * 7 + (i >> 8)) % 256));
+
+  test("a LG: a foto da tela vem inteira, da própria TV, por mais que o endereço diga outro lugar", com("lg", abrirLg, {}, async (tv, celular) => {
+    await celular.ligar();
+    assert.match(await celular.foto(), /"error":"404 no such service or method"/, "a que não tira fotos diz por quê");
+    tv.foto = FOTO;
+    assert.deepEqual(await celular.foto(), FOTO);
+    // O nome que ela tem na rede da casa o celular não conhece, e na porta simples esta já não atende.
+    for (const fotoEm of ["https://lgsmarttv.lan:3001", "http://lgsmarttv.lan:3000", "https://lgsmarttv.lan"]) {
+      tv.fotoEm = fotoEm;
+      assert.deepEqual(await celular.foto(), FOTO, fotoEm);
+    }
+    assert.equal(tv.fotos, 4);
+    tv.mais["tv/executeOneShot"] = { imageUri: "https://lgsmarttv.lan:3001/resources/outra.jpg" };
+    tv.foto = null;
+    assert.match(await celular.foto(), /a TV não tem a foto que disse ter/);
+    tv.chaves.clear();
+    assert.match(await celular.foto(), /NaoConhece/);
+  }));
+
+  test("a LG antiga: a foto vem pela porta simples", com("lg", abrirLg, { nova: false }, async (tv, celular) => {
+    await celular.ligar();
+    tv.foto = FOTO;
+    assert.deepEqual(await celular.foto(), FOTO);
+    tv.fotoEm = "https://lgsmarttv.lan:3001";
+    assert.deepEqual(await celular.foto(), FOTO, "pela porta em que esta atende");
   }));
 
   test("a LG que diz não, e a que esqueceu o celular", com("lg", abrirLg, {}, async (tv, celular) => {

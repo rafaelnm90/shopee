@@ -3,6 +3,7 @@ package quero.ver.ajudante;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -19,12 +20,10 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -42,9 +41,10 @@ import quero.ver.ajudante.tv.Procura;
 import quero.ver.ajudante.tv.Tv;
 
 /**
- * A tela do ajudante: liga o celular ao Quero Ver e às TVs, uma vez só, e depois diz como estão e deixa escolher para quais ele
- * olha e com que nome. O Quero Ver a abre em quero-ver-ajudante://ligar, com o endereço dele e um convite; pelo ícone, ela
- * continua do ponto em que parou. Aberta, procura também uma versão nova do ajudante e já se troca por ela.
+ * A tela do ajudante: liga o celular ao Quero Ver e às TVs, uma vez só, e depois diz o que está passando nelas, deixa escolher para
+ * quais ele olha e com que nome, e mostra os ajustes do celular de que ele precisa. O Quero Ver a abre em quero-ver-ajudante://ligar,
+ * com o endereço dele e um convite; pelo ícone, ela continua do ponto em que parou. Aberta, procura também uma versão nova do ajudante
+ * e já se troca por ela.
  */
 public final class Tela extends Activity {
     private static final int AVISOS = 1;
@@ -56,6 +56,8 @@ public final class Tela extends Activity {
     /** O roteador é um aparelho da rede, e está em todas. */
     private static final int SO_O_ROTEADOR = 1;
     private static final String DESISTIU = "";
+    /** Como a Xiaomi responde que o Início automático está ligado: é o número de permitido das outras permissões do Android. */
+    private static final int LIGADO = 0;
     /** O bastante para a pessoa ler por que ele vai se fechar e, depois, para o Android o trocar. */
     private static final int TEMPO_DE_LER = 2500;
     private static final int TEMPO_DE_TROCAR = 12_000;
@@ -64,6 +66,7 @@ public final class Tela extends Activity {
     private static volatile Tela naFrente;
 
     private Guardado guardado;
+    private Pecas pecas;
     private ScrollView rolagem;
     private LinearLayout coluna;
     /** Muda a cada tela nova: o que foi pedido numa e só chegou depois dela não vale mais. */
@@ -99,11 +102,11 @@ public final class Tela extends Activity {
     @Override protected void onCreate(Bundle antes) {
         super.onCreate(antes);
         guardado = new Guardado(this);
+        pecas = new Pecas(this);
         rolagem = new ScrollView(this);
         rolagem.setFillViewport(true);
-        coluna = new LinearLayout(this);
-        coluna.setOrientation(LinearLayout.VERTICAL);
-        coluna.setPadding(dp(24), dp(48), dp(24), dp(32));
+        coluna = pecas.coluna();
+        coluna.setPadding(pecas.dp(24), pecas.dp(48), pecas.dp(24), pecas.dp(32));
         rolagem.addView(coluna);
         setContentView(rolagem);
         chegou(getIntent(), antes != null);
@@ -420,32 +423,25 @@ public final class Tela extends Activity {
             trocarPelaNova();
             return;
         }
-        List<JSONObject> tvs = guardado.tvs();
         // O celular que o fechou à força apagou a hora marcada. É aqui que ela volta e que ele descobre quanto tempo ficou parado.
         Despertar.marcar(this, Despertar.SOZINHO);
         if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
         else limpar("Não estou olhando nenhuma TV", "Ligue a chave de uma delas para eu voltar a marcar sozinho o que você vê.");
-        List<TextView> cartoes = new ArrayList<>();
-        for (JSONObject tv : tvs) {
-            TextView como = cartao(tv);
-            if (Guardado.olha(tv)) cartoes.add(como);
+        List<Cartao> cartoes = new ArrayList<>();
+        for (JSONObject tv : guardado.tvs()) {
+            Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), botao -> fazer(tv, botao));
+            por(cartao, 16);
+            if (Guardado.olha(tv)) cartoes.add(cartao);
         }
         contarAsTvs(vez, cartoes);
         texto("Só procuro as TVs com a chave ligada. Para trocar o nome de uma, toque nele.");
-        if (!podeTrocar) {
-            texto((nova == null ? "Quando sair uma versão nova, posso" : "Saiu uma versão nova, e posso") + " me atualizar sozinho. Só preciso da sua permissão, uma vez: na tela que abrir, ligue a chave.");
-            leve("Permitir que eu me atualize", () -> configurar(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
-        } else if (tentouANova()) {
+        ajustes(podeTrocar);
+        if (podeTrocar && tentouANova()) {
             texto("Saiu uma versão nova, mas ela não foi instalada. Se o celular não deixar, baixe-a no Quero Ver, em Ajustes.");
             leve("Atualizar", this::trocarPelaNova);
-        } else if (nova != null) {
+        } else if (podeTrocar && nova != null) {
             texto("Saiu uma versão nova. Eu me atualizo quando acabar o que você está vendo.");
         }
-        if (faltaPermissao()) {
-            texto("Falta permitir " + (semAvisos() ? semBateria() ? "as notificações e a bateria" : "as notificações" : "a bateria") + ": sem isso, posso parar no meio do filme.");
-            leve("Permitir", semAvisos() && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ? this::informacoes : this::pedirPermissoes);
-        }
-        pedirAjustes();
         botao("Voltar ao Quero Ver", () -> {
             if (!chamada || !moveTaskToBack(true)) abrir(guardado.casa());
         });
@@ -453,25 +449,91 @@ public final class Tela extends Activity {
         leve("Desligar o ajudante", this::desligar);
         texto("Versão " + guardado.versao() + "." + (podeTrocar ? " Quando sair outra, eu me atualizo." : ""));
         // Na volta das configurações do celular ou do Quero Ver, o que ela diz pode ter mudado.
-        aoVoltar = this::continuar;
+        aoVoltar = this::deNovo;
         naDeSempre = true;
     }
 
-    /** O que a pessoa precisa mudar no celular para ele não ser fechado: na marca que faz isso com todos ou depois de ter ficado parado. */
-    private void pedirAjustes() {
-        boolean xiaomi = Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches("xiaomi|redmi|poco");
+    /**
+     * Os ajustes do celular de que ele precisa, com um toque que leva ao lugar de cada um. O que já está feito continua à vista: se
+     * sumisse, a pessoa não saberia se ainda vale.
+     */
+    private void ajustes(boolean podeTrocar) {
         JSONObject parado = guardado.parado();
-        if (parado == null && (!xiaomi || guardado.ajustado())) return;
-        texto(parado == null ? "Os celulares " + Build.BRAND + " fecham os aplicativos que não conhecem."
-                : "O celular me deixou parado por " + horas(parado.optLong("ate") - parado.optLong("de")) + ", até " + quando(parado.optLong("ate")) + ". Nesse tempo, não olhei a TV.");
-        String bateria = "informações do ajudante, na parte da bateria, escolha Sem restrições.";
-        texto(xiaomi ? "São dois ajustes: no Início automático, ligue a chave do ajudante; e, nas " + bateria : "Para não acontecer de novo, nas " + bateria);
-        if (xiaomi) leve("Abrir o Início automático", this::inicioAutomatico);
-        leve("Abrir as informações do ajudante", this::informacoes);
-        leve("Já ajustei", () -> {
+        LinearLayout cartao = pecas.coluna();
+        cartao.setBackgroundResource(R.drawable.cartao);
+        cartao.setPadding(pecas.dp(16), pecas.dp(14), pecas.dp(16), pecas.dp(10));
+        por(cartao, 20);
+        TextView alto = pecas.letras("Ajustes do celular", 18, 700, R.color.texto);
+        TextView conta = pecas.letras("", 16, 450, R.color.apoio);
+        pecas.por(cartao, alto, 0);
+        if (parado != null) {
+            String quanto = horas(parado.optLong("ate") - parado.optLong("de")) + ", até " + quando(parado.optLong("ate"));
+            pecas.por(cartao, pecas.letras("O celular me deixou parado por " + quanto + ". Nesse tempo, não olhei a TV.", 16, 450, R.color.texto), 6);
+        }
+        pecas.por(cartao, conta, 6);
+
+        int faltam = ajuste(cartao, !semAvisos(), "Notificações permitidas", "Notificações", "É por elas que eu conto o que marquei, com um botão para desfazer.", this::avisos);
+        if (semBateria()) faltam += ajuste(cartao, false, "", "Bateria", "Sem essa permissão, posso parar no meio do filme.", this::pedirBateria);
+        // Há celular que o deixa usar a bateria e o fecha do mesmo jeito, por um ajuste da marca.
+        else faltam += ajuste(cartao, parado == null, "Bateria sem restrição", "Bateria", "Na tela que abrir, procure a parte da bateria e escolha Sem restrições.", this::informacoes);
+        boolean daXiaomi = Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches("xiaomi|redmi|poco");
+        boolean comInicio = !daXiaomi || comInicioAutomatico(parado);
+        if (daXiaomi)
+            faltam += ajuste(cartao, comInicio, "Início automático ligado", "Início automático", "Os celulares " + Build.BRAND + " fecham os aplicativos que não conhecem. Na lista que abrir, ligue a chave do ajudante.", this::inicioAutomatico);
+        faltam += ajuste(cartao, podeTrocar, "Atualização automática permitida", "Atualização automática",
+                (nova == null ? "" : "Saiu uma versão nova. ") + "Na tela que abrir, ligue a chave. É uma vez só.", () -> configurar(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
+
+        conta.setText(faltam == 0 ? "Tudo certo. Para conferir um deles no celular, toque nele." : faltam == 1 ? "Falta um. Toque nele para abrir no celular." : "Faltam " + faltam + ". Toque em cada um para abrir no celular.");
+        if (parado == null && comInicio) return;
+        pecas.por(cartao, pecas.botao("Já ajustei", 16, R.color.texto, R.drawable.botao_do_cartao, () -> {
             guardado.jaAjustou();
             deNovo();
-        });
+        }), 8);
+    }
+
+    /** Uma linha dos ajustes: o que está feito, ou o que falta e para quê. Devolve quantos faltam nela, nenhum ou um. */
+    private int ajuste(LinearLayout cartao, boolean feito, String comoEsta, String qual, String paraQue, Runnable abrir) {
+        LinearLayout linha = pecas.coluna();
+        linha.setBackgroundResource(R.drawable.toque);
+        linha.setGravity(Gravity.CENTER_VERTICAL);
+        linha.setMinimumHeight(pecas.dp(48));
+        linha.setPadding(0, pecas.dp(8), 0, pecas.dp(8));
+        linha.setOnClickListener(ela -> abrir.run());
+        TextView nome = pecas.letras(feito ? comoEsta : qual, 17, 600, feito ? R.color.texto : R.color.amarelo);
+        nome.setCompoundDrawablesRelativeWithIntrinsicBounds(feito ? R.drawable.feito : R.drawable.falta, 0, 0, 0);
+        nome.setCompoundDrawablePadding(pecas.dp(10));
+        pecas.por(linha, nome, 0);
+        if (!feito) {
+            TextView explica = pecas.letras(paraQue, 16, 450, R.color.apoio);
+            explica.setPaddingRelative(pecas.dp(30), 0, 0, 0);
+            pecas.por(linha, explica, 2);
+        }
+        pecas.por(cartao, linha, 0);
+        return feito ? 0 : 1;
+    }
+
+    /** O pedido do Android ou, para quem já disse não a ele, a tela das notificações, que é onde dá para mudar de ideia. */
+    private void avisos() {
+        if (semAvisos() && shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            pedirPermissoes();
+            return;
+        }
+        nasConfiguracoes = true;
+        startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+    }
+
+    /**
+     * Se a chave do Início automático da Xiaomi está ligada para ele. Só ela sabe, e por um caminho que não promete a ninguém: onde ele
+     * não responde, ou diz outra coisa, vale o que a pessoa disse, até o celular o deixar parado.
+     */
+    private boolean comInicioAutomatico(JSONObject parado) {
+        try {
+            Object resposta = Class.forName("android.miui.AppOpsUtils").getMethod("getApplicationAutoStart", Context.class, String.class).invoke(null, this, getPackageName());
+            if (Integer.valueOf(LIGADO).equals(resposta)) return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            android.util.Log.i(Vigia.REGISTRO, "o celular não diz se o início automático está ligado: " + e);
+        }
+        return guardado.ajustado() && parado == null;
     }
 
     private static String horas(long tempo) {
@@ -522,7 +584,7 @@ public final class Tela extends Activity {
     /** A mesma tela, com o que mudou nela, sem tirar a pessoa de onde está. */
     private void deNovo() {
         int onde = rolagem.getScrollY();
-        pronto();
+        continuar();
         rolagem.setScrollY(onde);
     }
 
@@ -579,7 +641,7 @@ public final class Tela extends Activity {
     }
 
     /** Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. Sem nenhuma para olhar, o servidor só fica sabendo disso. */
-    private void contarAsTvs(int desta, List<TextView> cartoes) {
+    private void contarAsTvs(int desta, List<Cartao> cartoes) {
         trabalhar(() -> {
             JSONObject resposta = Despertar.olhar(this, false);
             naTela(desta, () -> {
@@ -587,11 +649,70 @@ public final class Tela extends Activity {
                     continuar();
                     return;
                 }
-                JSONArray tvs = resposta == null ? null : resposta.optJSONArray("tvs");
-                for (int i = 0; i < cartoes.size(); i++) cartoes.get(i).setText(tvs == null ? "Sem internet para falar com o Quero Ver." : tvs.optString(i));
+                JSONArray agora = resposta == null ? null : resposta.optJSONArray("cartoes");
+                for (int i = 0; i < cartoes.size(); i++) {
+                    JSONObject este = agora == null ? null : agora.optJSONObject(i);
+                    if (este == null) cartoes.get(i).dizer("Sem internet para falar com o Quero Ver.");
+                    else cartoes.get(i).mostrar(este);
+                }
                 if (!cartoes.isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
             });
         }, falhou -> {});
+    }
+
+    /** O que faz um botão do servidor: ler o nome na tela desta TV ou abrir um lugar do Quero Ver. */
+    private void fazer(JSONObject tv, JSONObject botao) {
+        JSONObject leitura = botao.optJSONObject("ler");
+        if (leitura != null) lerNaTela(tv, leitura);
+        else abrir(guardado.casa() + "/" + botao.optString("abrir"));
+    }
+
+    /**
+     * Lê na tela da TV o nome do que está passando, uma foto depois da outra, até o servidor achar ou desistir. Quem sai no meio, como
+     * para pausar a TV pelo celular, recomeça na volta.
+     */
+    private void lerNaTela(JSONObject tv, JSONObject leitura) {
+        int desta = ocupar(leitura.optString("titulo"), leitura.optString("texto"));
+        // A pessoa está com o controle na mão e os olhos na TV: a tela do celular não pode apagar no meio.
+        coluna.setKeepScreenOn(true);
+        TextView como = pecas.letras("Tirando a primeira foto…", 17, 500, R.color.ciano);
+        como.setGravity(Gravity.CENTER_HORIZONTAL);
+        por(como, 16);
+        voltarPara(this::continuar);
+        aoVoltar = () -> lerNaTela(tv, leitura);
+        tirarFoto(desta, tv, leitura, 1, como);
+    }
+
+    private void tirarFoto(int desta, JSONObject tv, JSONObject leitura, int quantas, TextView como) {
+        trabalhar(() -> {
+            JSONObject resposta = Vigia.lerNaTela(this, tv, quantas);
+            boolean acabou = resposta.isNull("deNovo");
+            naTela(desta, () -> {
+                if (acabou) {
+                    lida(tv, resposta);
+                    return;
+                }
+                como.setText(resposta.optString("texto"));
+                depois(desta, resposta.optInt("deNovo") * 1000, () -> tirarFoto(desta, tv, leitura, quantas + 1, como));
+            });
+            // O que ele achou passa a ser acompanhado já, mesmo que a pessoa guarde o celular agora.
+            if (acabou) Despertar.olhar(this, false);
+        }, falhou -> naTela(desta, () -> {
+            limpar("Não consegui ler a tela da TV", "Não consegui falar com o Quero Ver. Confira a internet do celular.");
+            botao("Tentar de novo", () -> lerNaTela(tv, leitura));
+            voltarPara(this::continuar);
+        }));
+    }
+
+    /** O que a leitura deu: o que está passando, que ele já acompanha, ou por que não deu para saber. */
+    private void lida(JSONObject tv, JSONObject resposta) {
+        limpar(resposta.optString("titulo"), resposta.optString("texto"));
+        JSONArray botoes = resposta.optJSONArray("botoes");
+        for (int i = 0; botoes != null && i < botoes.length(); i++) {
+            JSONObject qual = botoes.optJSONObject(i);
+            leve(qual.optString("rotulo"), () -> fazer(tv, qual));
+        }
+        voltarPara(this::continuar);
     }
 
     private void informacoes() {
@@ -618,11 +739,12 @@ public final class Tela extends Activity {
         if (coluna.hasFocus()) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(coluna.getWindowToken(), 0);
         rolagem.scrollTo(0, 0);
         coluna.removeAllViews();
-        TextView marca = letras("Quero Ver", 24, R.color.aceso);
+        coluna.setKeepScreenOn(false);
+        TextView marca = pecas.letras("Quero Ver", 24, 400, R.color.aceso);
         marca.setTypeface(getResources().getFont(R.font.neon));
-        marca.setShadowLayer(dp(9), 0, 0, 0xCC00B7FF);
+        marca.setShadowLayer(pecas.dp(9), 0, 0, 0xCC00B7FF);
         por(marca, 0);
-        TextView topo = letras(titulo, 27, R.color.texto);
+        TextView topo = pecas.letras(titulo, 27, 750, R.color.texto);
         topo.setFontVariationSettings("'wght' 750, 'wdth' 88");
         if (Build.VERSION.SDK_INT >= 28) topo.setAccessibilityHeading(true);
         por(topo, 36);
@@ -638,57 +760,22 @@ public final class Tela extends Activity {
     }
 
     private void texto(String dizeres) {
-        TextView texto = letras(dizeres, 17, R.color.apoio);
-        texto.setFontVariationSettings("'wght' 450");
+        TextView texto = pecas.letras(dizeres, 17, 450, R.color.apoio);
         texto.setLineSpacing(0, 1.25f);
         por(texto, 12);
     }
 
-    /** Uma TV: o nome dela, que se toca para mudar, como ela está e a chave de olhar ou não para ela. Devolve o lugar de dizer como ela está. */
-    private TextView cartao(JSONObject tv) {
-        boolean olha = Guardado.olha(tv);
-        TextView quem = letras(Guardado.nome(tv), 18, R.color.texto);
-        quem.setFontVariationSettings("'wght' 700");
-        quem.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.lapis, 0);
-        quem.setCompoundDrawablePadding(dp(8));
-        TextView como = letras(olha ? "Vendo como ela está…" : "Não olho para ela.", 16, olha ? R.color.ciano : R.color.apoio);
-        como.setFontVariationSettings("'wght' 500");
-        LinearLayout dizeres = new LinearLayout(this);
-        dizeres.setOrientation(LinearLayout.VERTICAL);
-        dizeres.addView(quem, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        dizeres.addView(como);
-        Switch chave = new Switch(this);
-        chave.setChecked(olha);
-        chave.setContentDescription("Olhar para " + Guardado.nome(tv));
-        chave.setMinWidth(dp(48));
-        chave.setMinHeight(dp(48));
-        chave.setOnCheckedChangeListener((dela, ligada) -> olhar(tv, ligada));
-        LinearLayout cartao = new LinearLayout(this);
-        cartao.setGravity(Gravity.CENTER_VERTICAL);
-        cartao.setBackgroundResource(R.drawable.botao_leve);
-        cartao.setPadding(dp(16), dp(12), dp(8), dp(12));
-        cartao.addView(dizeres, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        cartao.addView(chave);
-        cartao.setOnClickListener(ele -> mudar(tv));
-        por(cartao, 16);
-        return como;
-    }
-
-    private TextView letras(String dizeres, int tamanho, int cor) {
-        TextView letras = new TextView(this);
-        letras.setText(dizeres);
-        letras.setTextSize(tamanho);
-        letras.setTextColor(getColor(cor));
-        letras.setTypeface(getResources().getFont(R.font.archivo));
-        return letras;
-    }
-
     private void botao(String rotulo, Runnable acao) {
-        por(botao(rotulo, R.drawable.botao, R.color.tinta, acao), 26);
+        porBotao(pecas.botao(rotulo, 17, R.color.tinta, R.drawable.botao, acao), 26);
     }
 
     private void leve(String rotulo, Runnable acao) {
-        por(botao(rotulo, R.drawable.botao_leve, R.color.texto, acao), 12);
+        porBotao(pecas.botao(rotulo, 17, R.color.texto, R.drawable.botao_leve, acao), 12);
+    }
+
+    private void porBotao(TextView botao, int acima) {
+        botao.setMinHeight(pecas.dp(54));
+        por(botao, acima);
     }
 
     /** O botão Voltar. O do celular faz o mesmo. */
@@ -697,29 +784,8 @@ public final class Tela extends Activity {
         leve("Voltar", tela);
     }
 
-    private Button botao(String rotulo, int fundo, int cor, Runnable acao) {
-        Button botao = new Button(this);
-        botao.setText(rotulo);
-        botao.setAllCaps(false);
-        botao.setTextSize(17);
-        botao.setTextColor(getColor(cor));
-        botao.setTypeface(getResources().getFont(R.font.archivo));
-        botao.setFontVariationSettings("'wght' 700");
-        botao.setBackgroundResource(fundo);
-        botao.setStateListAnimator(null);
-        botao.setMinHeight(dp(54));
-        botao.setOnClickListener(ela -> acao.run());
-        return botao;
-    }
-
     private void por(View peca, int acima) {
-        LinearLayout.LayoutParams lugar = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lugar.topMargin = dp(acima);
-        coluna.addView(peca, lugar);
-    }
-
-    private int dp(int medida) {
-        return Math.round(medida * getResources().getDisplayMetrics().density);
+        pecas.por(coluna, peca, acima);
     }
 
     /* O trabalho fora da tela. */

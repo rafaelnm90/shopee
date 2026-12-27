@@ -1,16 +1,11 @@
 package quero.ver.ajudante.tv;
 
-import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.IOException;
-import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -42,7 +37,6 @@ final class Samsung extends Tv {
     private static final int ESPERA_DA_LISTA = 8000;
     private static final int MAIS_RECADOS = 20;
     private static final int AO_MESMO_TEMPO = 8;
-    private static final int MAIOR = 1 << 20;
 
     Samsung(Rede rede, Identidade identidade, JSONObject ficha) {
         super(rede, identidade, ficha);
@@ -67,19 +61,8 @@ final class Samsung extends Tv {
 
     /** Uma página dela, em JSON. Null é a que ela não tem, como a de um aplicativo que não está instalado. */
     private JSONObject ler(String caminho) throws IOException, JSONException {
-        try (Socket tv = ligacaoAberta(PORTA)) {
-            // Pela versão antiga da regra, a resposta vem inteira, e não aos pedaços.
-            tv.getOutputStream().write(("GET /api/v2/" + caminho + " HTTP/1.0\r\nHost: " + endereco + ":" + PORTA + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-            DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
-            boolean tem = Conversa.linha(entrada).matches("HTTP/1\\.\\d 200\\b.*");
-            int tamanho = MAIOR;
-            for (String linha = Conversa.linha(entrada); !linha.isEmpty(); linha = Conversa.linha(entrada))
-                if (linha.toLowerCase(Locale.ROOT).matches("content-length: *\\d{1,6}")) tamanho = Integer.parseInt(linha.replaceAll("\\D", ""));
-            if (!tem) return null;
-            ByteArrayOutputStream corpo = new ByteArrayOutputStream();
-            for (int letra; corpo.size() < tamanho && (letra = entrada.read()) >= 0; ) corpo.write(letra);
-            return new JSONObject(new String(corpo.toByteArray(), StandardCharsets.UTF_8));
-        }
+        byte[] pagina = pagina(ligacaoAberta(PORTA), "/api/v2/" + caminho);
+        return pagina == null ? null : new JSONObject(new String(pagina, StandardCharsets.UTF_8));
     }
 
     /**

@@ -15,8 +15,9 @@ import org.json.JSONObject;
 /**
  * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele, os
  * dois com o relato do que viram na última linha, `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO [LEITURAS]`
- * mostra o que a TV conta, com as leituras a fundo que o servidor pediria, e `cast ENDERECO`, só o que o Google Cast dela conta. A
- * identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
+ * mostra o que a TV conta, com as leituras a fundo que o servidor pediria, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela dela, e
+ * `cast ENDERECO` mostra só o que o Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em que
+ * ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -48,6 +49,10 @@ public final class Olhar {
         File guardada = new File(args[1] + "-" + args[2] + ".json");
         JSONObject ficha = guardada.exists() ? new JSONObject(new String(Files.readAllBytes(guardada.toPath()), StandardCharsets.UTF_8)) : new JSONObject().put("tipo", args[1]).put("endereco", args[2]);
         Tv tv = Tv.de(ficha, REDE, identidade);
+        if (args[0].equals("foto")) {
+            Files.write(new File(args[3]).toPath(), tv.foto());
+            return;
+        }
         if (args[0].equals("olhar")) {
             System.out.println(new JSONObject(tv.olhar(new JSONObject(args.length > 3 ? args[3] : "{}"))));
             Files.write(guardada.toPath(), ficha.toString().getBytes(StandardCharsets.UTF_8));

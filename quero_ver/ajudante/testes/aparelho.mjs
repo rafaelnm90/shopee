@@ -24,7 +24,7 @@ export function aparelho(nome) {
       return [];
     }
   }
-  const escrito = () => tela().map((no) => no.texto).filter(Boolean).join(" | ").slice(0, 900);
+  const escrito = () => tela().map((no) => no.texto).filter(Boolean).join(" | ").slice(0, 1500);
   /** Espera aparecer `oQue`, um pedaço do texto ou uma expressão, e devolve o lugar. */
   async function achar(oQue, segundos = 40) {
     for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {

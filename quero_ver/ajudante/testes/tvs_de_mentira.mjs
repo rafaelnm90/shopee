@@ -95,11 +95,24 @@ async function atender(tv, endereco, portas) {
  * A LG: {ligada, app, tocando, aceita, demora}. `nova` é a que só atende na porta cifrada e recusa o pedido assinado; sem ela, a
  * que só atende na outra e não sabe dizer se está ligada nem se toca. O `aceita` é a resposta da pessoa à pergunta na tela, com
  * null para quem não responde, a `demora`, quanto ela leva, e o `mais`, {serviço: resposta}, o que a TV sabe além do que o
- * ajudante pergunta.
+ * ajudante pergunta. A `foto` são os bytes da que ela tira da tela, null na que não tira, e a `fotoEm`, o endereço em que diz que ela
+ * está, no lugar do certo.
  */
 export async function abrirLg(endereco, { nova = true } = {}) {
-  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
-  const servidor = nova ? https.createServer(certificado()) : http.createServer();
+  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, foto: null, fotoEm: "", fotos: 0, aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
+  let caminhoDaFoto;
+  /** Cada foto fica num endereço só dela. */
+  const fotografar = () => {
+    if (!tv.foto) return null;
+    tv.fotos++;
+    caminhoDaFoto = `/resources/${randomBytes(8).toString("hex")}/capture.jpg`;
+    return { imageUri: (tv.fotoEm || `${nova ? "https" : "http"}://${endereco}:${nova ? 3001 : 3000}`) + caminhoDaFoto };
+  };
+  const paginas = ({ url }, resposta) => {
+    resposta.writeHead(url === caminhoDaFoto ? 200 : 404, { "content-type": "image/jpeg" });
+    resposta.end(url === caminhoDaFoto ? tv.foto : "");
+  };
+  const servidor = nova ? https.createServer(certificado(), paginas) : http.createServer(paginas);
   servidor.on("upgrade", (pedido, ligacao) => {
     let entrou = false;
     const certo = (id, payload) => conversa.mandar({ type: "response", id, payload: { returnValue: true, ...payload } });
@@ -113,6 +126,7 @@ export async function abrirLg(endereco, { nova = true } = {}) {
       "com.webos.applicationManager/getForegroundAppInfo": () => ({ appId: tv.app, windowId: "", processId: "1" }),
       "com.webos.service.tvpower/power/getPowerState": () => nova && { state: tv.ligada, processing: tv.andamento },
       "com.webos.media/getForegroundAppInfo": () => nova && { foregroundAppInfo: tv.tocando ? [{ appId: tv.app, playState: tv.tocando, type: "media" }] : [] },
+      "tv/executeOneShot": fotografar,
       "com.webos.applicationManager/listLaunchPoints": () => ({ launchPoints: tv.aplicativos.map(([id, title]) => ({ id, title, icon: `http://${endereco}:3000/${"i".repeat(200)}` })) }),
     };
     const conversa = conversar(pedido, ligacao, ({ id, type, uri = "", payload }) => {
