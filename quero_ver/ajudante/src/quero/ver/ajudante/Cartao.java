@@ -1,6 +1,7 @@
 package quero.ver.ajudante;
 
 import android.content.Context;
+import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -21,6 +22,7 @@ import org.json.JSONObject;
  */
 final class Cartao extends LinearLayout {
     private static final String SINAL = "\u25CF";
+    private static final String VAO_DO_SINAL = "  ";
     private static final String VENDO = "Vendo: ";
 
     /** A da TV dele (Guardado.java). */
@@ -80,11 +82,7 @@ final class Cartao extends LinearLayout {
     void mostrar(JSONObject agora) {
         trocar(dizeres, agora.toString(), () -> {
             boolean ativa = agora.optBoolean("ativa");
-            SpannableString estado = colorir(SINAL, ativa ? R.color.ligada : R.color.apoio, "  " + agora.optString("estado"));
-            estado.setSpan(new RelativeSizeSpan(1.4f), 0, SINAL.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            // A segunda linha começa debaixo da primeira letra, e não do sinal.
-            estado.setSpan(new LeadingMarginSpan.Standard(0, pecas.dp(20)), 0, estado.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            pecas.por(dizeres, pecas.letras(estado, 16, 600, ativa ? R.color.texto : R.color.apoio), 0);
+            pecas.por(dizeres, comOSinal(agora.optString("estado"), ativa), 0);
             if (!agora.optString("vendo").isEmpty()) pecas.por(dizeres, pecas.letras(colorir(VENDO, R.color.apoio, agora.optString("vendo")), 20, 700, R.color.texto), 10);
             if (!agora.isNull("foi")) porABarra(agora.optInt("foi"));
             if (!agora.optString("texto").isEmpty()) pecas.por(dizeres, pecas.letras(agora.optString("texto"), 16, 450, R.color.apoio), 8);
@@ -104,6 +102,18 @@ final class Cartao extends LinearLayout {
         lugar.setTag(oQue);
         lugar.removeAllViews();
         encher.run();
+    }
+
+    /** Como a TV está, com o sinal na frente, verde na que está ativa. */
+    private TextView comOSinal(String estado, boolean ativa) {
+        SpannableString frase = colorir(SINAL, ativa ? R.color.ligada : R.color.apoio, VAO_DO_SINAL + estado);
+        frase.setSpan(new RelativeSizeSpan(1.4f), 0, SINAL.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView letras = pecas.letras(frase, 16, 600, ativa ? R.color.texto : R.color.apoio);
+        // A segunda linha começa debaixo da primeira letra, e não do sinal, com a letra do tamanho que a pessoa quiser.
+        float recuo = Layout.getDesiredWidth(frase, 0, SINAL.length() + VAO_DO_SINAL.length(), letras.getPaint());
+        frase.setSpan(new LeadingMarginSpan.Standard(0, Math.round(recuo)), 0, frase.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        letras.setText(frase);
+        return letras;
     }
 
     /** A frase com o começo de outra cor. */
