@@ -811,6 +811,18 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o vídeo aparece primeiro no meio, onde o produto está, e as beiradas da névoa somem por último;
     - o alto de cada banco precisa de folga em cima: sem ela, a nuvem saía cortada reta.
 
+91. **O mostrador do relógio, e o vídeo comprido sem fala (27/12, 0h50).** O vídeo tinha 46 s de mão mexendo no produto, e a versão do robô,
+    inteira, ficou parada e sem texto no fim. A minha ficou com 23 s: a frase dourada num mostrador, o ponteiro de luz corre e revela o vídeo, e
+    cada cena ganha um texto só dela. **O que aprendi:**
+    - o que segura a pessoa no vídeo sem fala é a troca de cena: uma por assunto, de 2 a 3,5 s, cada uma com o seu texto. Duas cenas seguidas do
+      mesmo menu cansam, e uma basta;
+    - o bruto comprido não cabe na memória do desenho: antes, separar só os pedaços usados;
+    - no pedaço separado, um quadro do bruto para cada quadro do vídeo, sem inventar quadro no meio: na velocidade quebrada, o dedo saía rasgado;
+    - o zoom também empurra a imagem: com o ponto fixo mais alto, o produto desce e sai de baixo do texto;
+    - o número que conta na tela (passos, minutos) anda no mesmo tempo da imagem que o mostra;
+    - quando o bruto acaba com a câmera balançando, o fim vai num quadro parado, com a câmera chegando devagar e um brilho passando por ele;
+    - um desenho de cada vez: dois ao mesmo tempo fazem a prova estourar o tempo.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
