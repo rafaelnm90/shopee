@@ -754,6 +754,17 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await elo("Abrir os ajustes", tela).waitFor();
     assert.equal(await comecar.isEnabled(), false, "sem o ajudante, ninguém abre nada na TV");
     await c.fiscalizar("a mistura sem o ajudante");
+    // Ao acaso, cada série diz quantos episódios podem sair; desligada a chave, tudo volta como estava.
+    const chave = tela.getByRole("switch", { name: /^Episódio aleatório/ });
+    assert.equal(await chave.getAttribute("aria-checked"), "false");
+    await tela.getByText("Cada série continua de onde você parou.").waitFor();
+    await chave.click();
+    assert.deepEqual(await linhasDe(pagina, "Entram na mistura"), ["Dark 27 episódios por ver · Netflix", "Succession 36 episódios por ver · HBO Max"]);
+    assert.deepEqual((await linhasDe(pagina, "Ficam de fora"))[1], "Dan Da Dan Não achei nenhum episódio dela nos seus streamings.");
+    assert.equal(await tela.getByText("Cada série continua de onde você parou.").count(), 0);
+    await c.fiscalizar("a mistura de episódios aleatórios");
+    await chave.click();
+    assert.deepEqual(await linhasDe(pagina, "Entram na mistura"), ["Dark A partir do T1 E1 · Netflix", "Succession A partir do T1 E1 · HBO Max"]);
     const perguntadas = casa.mundo.pedidos.filter((p) => p.includes("series_granularity=episode")).map((p) => p.match(/tv%2F(\d+)/i)[1]);
     assert.deepEqual(perguntadas.sort(), ["240411", "70523", "76331"], "a cota não se gasta com o que não pode entrar");
 
@@ -788,6 +799,40 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await tela.waitFor({ state: "hidden" });
     await pagina.locator(".estante").getByText("Mistura de Sitcom: 1 de").waitFor();
   }, { tela: [360, 640] }));
+
+  /* Decisão do Rafael: README.md, o episódio aleatório. */
+  test("a mistura também sai do Sortear, e com a chave ligada lá os episódios vão ao acaso para a TV", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const tela = pagina.getByRole("dialog", { name: "Misturar na TV" });
+    const chaveEm = (lugar) => lugar.getByRole("switch", { name: /^Episódio aleatório/ });
+    await comTopico(c, "Sitcom", "Dark", "Succession");
+    await comLinks(pagina);
+    const ajudante = await ligar(c, casa);
+    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    await voltarDepoisDe(pagina, 0);
+    await elo("Sortear").click();
+    assert.ok(await botao("Misturar na TV", sorteio).isHidden(), "a mistura é sempre de um tópico");
+    await botao("Sitcom", sorteio).click();
+    await botao("Misturar na TV", sorteio).click();
+    assert.equal(await chaveEm(tela).getAttribute("aria-checked"), "false");
+    await botao("Voltar", tela).click();
+    await tela.waitFor({ state: "hidden" });
+    await chaveEm(sorteio).click();
+    await botao("Misturar na TV", sorteio).click();
+    assert.equal(await chaveEm(tela).getAttribute("aria-checked"), "true");
+    await tela.getByText("27 episódios por ver · Netflix").waitFor();
+    // A sorte tira o último dos que podem sair, e as duas se revezam.
+    const [pedido] = await Promise.all([pagina.waitForRequest("**/api/mistura"), botao("Começar na TV", tela).click()]);
+    const { topico, fila } = pedido.postDataJSON();
+    assert.equal(topico, "Sitcom");
+    assert.ok(fila.length > 10 && fila.filter((e) => !e.solto).length <= 2, "só o próximo de cada uma não é solto");
+    assert.ok(new Set(fila.map((e) => e.temporada)).size > 1, "de qualquer temporada");
+    assert.equal(new Set(fila.map((e) => e.nome)).size, fila.length, "nenhum se repete");
+    await tela.waitFor({ state: "hidden" });
+    const em = Number((await c.chamada()).dados.em);
+    assert.equal((await ajudante.olhar(em, 0, 0, NO_INICIO, em)).abrirNaTv.link, fila[0].video);
+  }));
 
   test("a mistura passa sozinha de um episódio ao outro na TV, e pelo app a pessoa pula, volta a ele e para", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;

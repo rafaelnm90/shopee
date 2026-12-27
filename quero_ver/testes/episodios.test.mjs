@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, diaMarcado } from "../publico/js/base.js";
-import { andamento, anotar, ateEste, chegouA, daTemporada, emDia, numeroDo, pulados, sigla } from "../publico/js/episodios.js";
+import { criarEpisodioAleatorio } from "../publico/js/episodio_aleatorio.js";
+import { andamento, anotar, ateEste, chegouA, comEpisodios, comecou, daTemporada, emDia, numeroDo, paraSortear, pulados, sigla } from "../publico/js/episodios.js";
+import { oQueFalta } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { esquecer, foiVer, paraPerguntar, vendoEste } from "../publico/js/vendo.js";
@@ -12,6 +14,8 @@ const { estado } = nucleo;
 const UM_MINUTO = 60_000;
 const UM_DIA = 1440 * UM_MINUTO;
 const eps = (temporada, ...quais) => quais.map((episodio) => ({ temporada, episodio }));
+/** Um episódio aleatório, visto fora da ordem da série. */
+const solto = (temporada, episodio) => ({ temporada, episodio, solto: true });
 const office = { id: "serie-2316", tmdb: 2316, tipo: "serie", titulo: "The Office", duracao: 22, porTemporada: [[1, 6], [2, 4]], terminou: true, completo: true };
 const noAr = { ...office, id: "serie-9", tmdb: 9, titulo: "A do momento", terminou: false };
 const duna = { id: "filme-438631", tmdb: 438631, tipo: "filme", titulo: "Duna", ano: 2021, duracao: 155, completo: true };
@@ -101,6 +105,106 @@ test("marcar um episódio põe a série na lista, e o último dela leva para Já
   assert.deepEqual([naMemoria(office).estado, naMemoria(office).vistos, naMemoria(office).vistoEm], ["quero", { 1: "1" }, undefined]);
   primeiro.desfazer();
   assert.equal(guardados.size, 0);
+});
+
+/* Decisão do Rafael: README.md, o episódio aleatório. */
+
+test("o episódio solto conta como visto e não muda a ordem da série: ela continua de onde a pessoa parou", () => {
+  const serie = () => naMemoria(office);
+  nucleo.marcarEpisodios(office, [solto(2, 3)]);
+  assert.deepEqual([serie().vistos, serie().soltos, proximo(serie()), comecou(serie()), emDia(serie())], [{ 2: "3" }, { 2: "3" }, "T1 E1", false, false]);
+  nucleo.marcarEpisodios(office, eps(1, 1, 2));
+  const { desfazer } = nucleo.marcarEpisodios(office, [solto(1, 5)]);
+  assert.deepEqual([proximo(serie()), andamento(serie()).vistos, comecou(serie())], ["T1 E3", 4, true]);
+  nucleo.marcarEpisodios(office, eps(1, 3, 4));
+  assert.equal(proximo(serie()), "T1 E6", "o que ela já viu solto não volta");
+  desfazer();
+  assert.deepEqual([serie().vistos, serie().soltos, proximo(serie())], [{ 1: "1-2", 2: "3" }, { 2: "3" }, "T1 E3"]);
+  nucleo.marcarEpisodios(office, [...eps(1, 3, 4, 5, 6), ...eps(2, 1, 2)]);
+  assert.equal(proximo(serie()), "T2 E4");
+  assert.equal(nucleo.marcarEpisodios(office, [solto(2, 4)]).acabou, true, "o último que faltava, mesmo solto, acaba a série");
+  assert.equal(serie().estado, "visto");
+});
+
+test("quem vê na ordem o que tinha visto solto passa por ele, e o que já viu na ordem não vira solto", () => {
+  const visto = comEpisodios(office, [solto(1, 4)]);
+  const naOrdem = comEpisodios(visto, eps(1, 4));
+  assert.deepEqual([naOrdem.vistos, naOrdem.soltos, proximo(naOrdem)], [{ 1: "4" }, null, "T1 E5"]);
+  const deNovo = comEpisodios(naOrdem, [solto(1, 4), solto(1, 6)]);
+  assert.deepEqual([deNovo.vistos, deNovo.soltos, proximo(deNovo)], [{ 1: "4,6" }, { 1: "6" }, "T1 E5"]);
+  const desmarcado = comEpisodios(visto, eps(1, 4), false);
+  assert.deepEqual([desmarcado.vistos, desmarcado.soltos], [null, null]);
+  nucleo.marcarEpisodios(office, [solto(1, 4)]);
+  nucleo.marcarVisto(office);
+  assert.deepEqual([naMemoria(office).estado, naMemoria(office).soltos], ["visto", undefined], "quem viu tudo não tem mais episódio solto");
+  nucleo.adicionar(office);
+  assert.deepEqual([naMemoria(office).vistos, naMemoria(office).soltos], [{ 1: "4" }, { 1: "4" }], "e a que volta de Já vi, sem querer, volta como estava");
+});
+
+test("o solto não leva a pessoa até ele, não deixa nada para trás e não faz a série passar na frente do que vem antes dela", () => {
+  const t = comEpisodios(office, [solto(2, 2)]);
+  assert.equal(chegouA(t, { temporada: 1, episodio: 3 }), false);
+  assert.deepEqual(pulados(t, solto(2, 2)), []);
+  assert.equal(oQueFalta({ ...t, sequencia: { antes: [duna] } }, { achar: () => null }).antes.length, 1);
+  assert.deepEqual(paraSortear({ ...t, vistos: { 1: "1-6", 2: "2" } }), [...eps(2, 1), solto(2, 3), solto(2, 4)], "só o que ela ainda não viu, e o próximo dela não é solto");
+  assert.deepEqual(paraSortear({ ...office, estado: "visto" }), []);
+});
+
+test("o episódio aleatório sai entre os que ela ainda não viu, sem repetir, e abre no streaming dela quando se sabe o endereço", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let pedidos = 0;
+  let avisos = 0;
+  const deCada = { netflix: "https://www.netflix.com/watch/", disney: "https://www.disneyplus.com/play/" };
+  const lugares = (...servicos) => ({ temporada, episodio }) => servicos.map((s) => ({ s, link: `${deCada[s]}pagina`, video: `${deCada[s]}${temporada}0${episodio}`, deGraca: false }));
+  const serie = { ...office, vistos: { 1: "1-6" } };
+  estado.fonte = { enderecosDosEpisodios: async () => (pedidos++, lugares("disney", "netflix")) };
+  const doAcaso = criarEpisodioAleatorio(() => avisos++);
+  assert.equal(doAcaso.qual(), null);
+  const sairam = new Set();
+  for (let i = 0; i < 4; i++) {
+    doAcaso.tirar(serie);
+    doAcaso.procurar();
+    const { temporada, episodio, solto: fora = false } = doAcaso.qual();
+    assert.deepEqual([temporada, fora, doAcaso.ondeAbre("netflix")], [2, episodio !== 1, null]);
+    sairam.add(episodio);
+  }
+  assert.equal(sairam.size, 4, "saem os quatro antes de um repetir");
+  t.mock.timers.tick(2400);
+  await new Promise(setImmediate);
+  assert.equal(pedidos, 0, "quem sorteia de novo logo não gasta a cota dos links");
+  t.mock.timers.tick(200);
+  await new Promise(setImmediate);
+  assert.deepEqual([pedidos, avisos, doAcaso.semEndereco()], [1, 1, true], "e só se pergunta pelo que ficou na tela");
+  const { temporada, episodio } = doAcaso.qual();
+  assert.deepEqual(doAcaso.ondeAbre("netflix"), { s: "netflix", nome: "Netflix", caminho: { href: `https://www.netflix.com/watch/${temporada}0${episodio}`, como: "episodio" } });
+  estado.ajustes.meus = ["disney"];
+  assert.equal(doAcaso.ondeAbre("netflix").s, "disney", "sem ele onde ela ia ver, noutro dela");
+  estado.ajustes.meus = ["hbomax"];
+  assert.equal(doAcaso.ondeAbre("hbomax"), null);
+
+  // Já se sabe onde os dela abrem: não se pergunta de novo, e só sai o que abre.
+  estado.ajustes.meus = [];
+  const so = (este) => async () => (e) => (e.episodio === este ? lugares("netflix")(e) : []);
+  const outra = { ...serie, id: "serie-5", tmdb: 5 };
+  estado.fonte.enderecosDosEpisodios = so(3);
+  doAcaso.tirar(outra);
+  const procura = doAcaso.procurar();
+  t.mock.timers.tick(2600);
+  await procura;
+  for (let i = 0; i < 5; i++) {
+    doAcaso.tirar(outra);
+    assert.deepEqual([doAcaso.qual(), doAcaso.ondeAbre("netflix").caminho.href], [solto(2, 3), "https://www.netflix.com/watch/203"]);
+  }
+  // O endereço de outro site não serve, e a falha deixa perguntar de novo na próxima vez.
+  estado.fonte.enderecosDosEpisodios = async () => () => [{ s: "netflix", link: "https://exemplo.invalid/title/1", video: null, deGraca: false }];
+  const deFora = { ...serie, id: "serie-6", tmdb: 6 };
+  doAcaso.tirar(deFora);
+  const outraProcura = doAcaso.procurar();
+  t.mock.timers.tick(2600);
+  await outraProcura;
+  assert.equal(doAcaso.ondeAbre("netflix"), null);
+  doAcaso.tirar({ ...office, porTemporada: undefined });
+  assert.equal(doAcaso.qual(), null, "a série de que não se sabem os episódios");
 });
 
 test("a que está no ar não acaba: fica na lista, em dia, até sair outro episódio", () => {
@@ -219,6 +323,7 @@ test("os episódios guardados entram conferidos", () => {
   assert.deepEqual(t({ vistos: { 1: "1-3,5", 2: "torto", x: "1", 3: 4 } }).vistos, { 1: "1-3,5" });
   assert.equal(t({ vistos: { 1: "" } }).vistos, undefined);
   assert.equal(t({ vistos: "1-3" }).vistos, undefined);
+  assert.deepEqual(t({ soltos: { 1: "2", 2: "torto" } }).soltos, { 1: "2" });
   assert.deepEqual(t({ porTemporada: [[1, 6], [2, 0], ["3", 4], [4], null, [5, 10]] }).porTemporada, [[1, 6], [5, 10]]);
   assert.equal(t({ proximoEm: "amanhã" }).proximoEm, undefined);
 });
@@ -281,6 +386,18 @@ test("na volta da série, pergunta do episódio da vez e dos seguintes que deu t
   assert.equal(quais(600), null);
   foiVer({ ...office, id: "serie-1", tmdb: 1, titulo: "Sem episódios", porTemporada: undefined }, { agora: em });
   assert.equal(quais(600), null, "sem saber os episódios, não há o que marcar");
+});
+
+test("na volta de um episódio solto, pergunta dele e dos que o streaming emendou, e nenhum muda o próximo da série", () => {
+  nucleo.marcarEpisodios(office, eps(1, 1, 2));
+  const em = 1_000_000_000_000;
+  foiVer(office, { episodio: solto(2, 1), agora: em });
+  assert.equal(sigla(office, vendoEste(office, em)), "T2 E1");
+  const { episodios } = paraPerguntar(em + 40 * UM_MINUTO);
+  assert.deepEqual(episodios.map((e) => [sigla(office, e), e.solto]), [["T2 E1", true], ["T2 E2", true]]);
+  nucleo.marcarEpisodios(office, episodios);
+  assert.deepEqual([naMemoria(office).vistos, proximo(naMemoria(office))], [{ 1: "1-2", 2: "1-2" }, "T1 E3"]);
+  assert.equal(paraPerguntar(em + 10 * UM_MINUTO), null, "marcado, não há mais o que perguntar");
 });
 
 test("conta umas quatro horas de episódios seguidos: mais dos curtos, menos dos compridos", () => {

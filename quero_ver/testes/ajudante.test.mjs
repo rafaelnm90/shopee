@@ -6,7 +6,7 @@ import { andamento } from "../publico/js/episodios.js";
 import { montar } from "../servidor/index.js";
 import { SENHA } from "./celular.mjs";
 import {
-  APP, DARK, DUNA, HBO, NA_HBO, NA_NETFLIX, NETFLIX, NO_INICIO, OITO, QUARTO, SALA, UM_MINUTO, acaoDe, acompanhar, ajudante, ambiente, as, celular, daLista, dono,
+  APP, DARK, DESLIGADA, DUNA, HBO, NA_HBO, NA_NETFLIX, NETFLIX, NO_INICIO, OITO, QUARTO, SALA, UM_MINUTO, acaoDe, acompanhar, ajudante, ambiente, as, celular, daLista, dono,
   episodios, foiVer, ligado, olhar, passeDoDono, pedir, perguntas, porNaLista, relogio, servidor, tocando, tocar,
 } from "./sala_da_tv.mjs";
 
@@ -166,6 +166,46 @@ test("na série, marca cada episódio na hora dele, e a que acaba vai para Já v
   assert.equal(noite.fixo, null);
   const { estado, vistos } = await daLista(DARK);
   assert.deepEqual([estado, vistos], ["visto", { 1: "1-2", 2: "1" }]);
+});
+
+/* Decisão do Rafael: README.md, o episódio aleatório. */
+test("o episódio que ela vê ao acaso é marcado sem mudar o próximo da série, também o que o streaming emenda nele", async () => {
+  const serie = { ...DARK, porTemporada: [[1, 6], [2, 6]], vistos: { 1: "1" } };
+  await porNaLista(serie);
+  await foiVer(serie, { partes: [{ temporada: 2, episodio: 3, solto: true, ms: 50 * UM_MINUTO }, { temporada: 2, episodio: 4, solto: true, ms: 50 * UM_MINUTO }] });
+  await olhar(0, NA_NETFLIX, { sessao: 0 });
+  assert.deepEqual((await dono("GET", "ajudante")).naTv.daVez, { temporada: 2, episodio: 3, solto: true, visto: 0 }, "o app sabe que ele é solto");
+  const noite = await acompanhar(1, 160, NA_NETFLIX, { sessao: 0 });
+  assert.deepEqual(noite.avisos.map(([, titulo]) => titulo), ["Dark T2 E3 visto", "Dark T2 E4 visto", "Dark T2 E5 visto"], "a fila cresce, e os seguintes também são soltos");
+  const visto = await daLista(serie);
+  assert.deepEqual([visto.vistos, visto.soltos], [{ 1: "1", 2: "3-5" }, { 2: "3-5" }]);
+  assert.deepEqual(andamento(visto).proximo, { temporada: 1, episodio: 2 });
+});
+
+test("a TV diz que o episódio ao acaso é outro: vale o dela, e ele também não muda o próximo da série", async () => {
+  const serie = { ...DARK, porTemporada: [[1, 6], [2, 6]], vistos: { 1: "1" } };
+  await porNaLista(serie);
+  await foiVer(serie, { partes: [{ temporada: 2, episodio: 3, solto: true, ms: 50 * UM_MINUTO }] });
+  const noQuinto = (minuto) => (minuto < 49 ? tocando(NA_NETFLIX, "Dark: T2:E5", minuto + 1, 50) : NO_INICIO);
+  const { avisos } = await acompanhar(0, 52, noQuinto, { sessao: 0 });
+  assert.deepEqual(avisos.map(([, titulo]) => titulo), ["Dark T2 E5 visto"]);
+  const visto = await daLista(serie);
+  assert.deepEqual([visto.vistos, visto.soltos], [{ 1: "1", 2: "5" }, { 2: "5" }]);
+});
+
+test("o solto que ela deixou no meio continua solto quando ela volta a ele", async () => {
+  const serie = { ...DARK, porTemporada: [[1, 6], [2, 6]], vistos: { 1: "1" } };
+  await porNaLista(serie);
+  await foiVer(serie, { partes: [{ temporada: 2, episodio: 3, solto: true, ms: 50 * UM_MINUTO }] });
+  await acompanhar(0, 20, NA_NETFLIX, { sessao: 0 });
+  await acompanhar(21, 60, DESLIGADA, { sessao: 0 });
+  const volta = await acompanhar(100, 140, (minuto) => tocando(NA_NETFLIX, "Dark", minuto - 80, 50), { sessao: 100 });
+  assert.match(volta.avisos.map(([, titulo]) => titulo).join(), /Dark T2 E3/);
+  relogio(141);
+  const { quemVia } = await dono("GET", "ajudante");
+  if (quemVia) await dono("PUT", "quem-via", { n: quemVia.n, resposta: "sou" });
+  const visto = await daLista(serie);
+  assert.deepEqual([visto.vistos, visto.soltos], [{ 1: "1", 2: "3" }, { 2: "3" }]);
 });
 
 test("a maratona numa TV que não diz nada: marca todos os que a pessoa viu, e nenhum a mais", async () => {

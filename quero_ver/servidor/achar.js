@@ -6,7 +6,7 @@
  * quem_via.js), ou null.
  */
 
-import { TEMPO_COMUM, andamento, quemViu } from "../publico/js/episodios.js";
+import { TEMPO_COMUM, andamento, oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { ondeVer } from "../publico/js/filtros.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { SEM_SINAL, UM_MINUTO, partesDaqui } from "./contagem.js";
@@ -20,8 +20,8 @@ const daLista = async (banco, id) => tituloConferido(await lerItem(banco, `titul
 function oQueFalta(quemVia, t, episodio) {
   if (t.tipo === "filme") return t.estado === "visto" ? null : {};
   if (episodio) return quemViu(t)(episodio) ? null : episodio;
-  const { temporada, episodio: numero } = lugarDe(quemVia, t) || andamento(t).proximo || {};
-  return numero ? { temporada, episodio: numero } : null;
+  const daqui = lugarDe(quemVia, t) || andamento(t).proximo;
+  return daqui?.episodio ? oEpisodio(daqui) : null;
 }
 
 const filaDe = (t, primeiro, ms) => partesDaqui(t, primeiro.episodio ? primeiro : null, ms);

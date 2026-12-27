@@ -8,7 +8,7 @@ import { naTvAgora, temAjudante } from "./ajudante.js";
 import { podeOferecerAvisos, recusarAvisos } from "./avisos.js";
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
-import { andamento } from "./episodios.js";
+import { andamento, comecou } from "./episodios.js";
 import { ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
@@ -103,7 +103,7 @@ export function criarTelaLista({ aoVerTudo }) {
     faltaDizer.mostrar(lugarParaPerguntar());
     mostrarNovidades(quer);
     mostrarOferta({ quer, espera });
-    const comecadas = quer.filter((t) => t.vistos && andamento(t).proximo);
+    const comecadas = quer.filter((t) => comecou(t) && andamento(t).proximo);
     assistindo.el.hidden = !comecadas.length;
     assistindo.mostrar(comecadas, { contagem: `— ${comecadas.length}` });
     paraVer.mostrar(quer.slice(0, NA_PRATELEIRA), {

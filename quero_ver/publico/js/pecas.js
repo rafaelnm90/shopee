@@ -2,7 +2,7 @@
 
 import { ErroDaFonte, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
-import { andamento, pulados, sigla } from "./episodios.js";
+import { andamento, comecou, emDia, pulados, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
@@ -11,7 +11,7 @@ import { foiVer } from "./vendo.js";
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
 /** O que é da pessoa, e não da obra, só a lista sabe: aqui, ficaria valendo depois de ela desfazer ou tirar o título. */
-const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos", "topicos", "foraDeOrdem"];
+const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos", "soltos", "topicos", "foraDeOrdem"];
 
 export function lembrar(t) {
   const daObra = Object.fromEntries(Object.entries(t).filter(([campo]) => !DA_PESSOA.includes(campo)));
@@ -128,7 +128,7 @@ export function quandoSai({ proximoEm, ondeEm }) {
 
 /** O que a fita colada na capa conta da série que a pessoa segue, ou que o título chegou num streaming dela. */
 function seloDo(t) {
-  if (t.tipo !== "serie" || !t.vistos) return novidadeDe(t) ? "Chegou" : "";
+  if (!comecou(t) && !emDia(t)) return novidadeDe(t) ? "Chegou" : "";
   if (t.estado === "visto") return "";
   const { proximo } = andamento(t);
   if (proximo) return `Ver ${sigla(t, proximo)}`;
@@ -444,6 +444,23 @@ export function segmentos({ rotulo, opcoes, valor, aoMudar }) {
   return { el, marcar, escrever: (v, nome) => botoes.get(v).replaceChildren(nome) };
 }
 
+/** Uma chave de liga e desliga, com o que ela faz embaixo do nome. `aoMudar(ligada)` é chamada a cada toque. */
+export function ligaDesliga({ nome, apoio, ligada = false, aoMudar }) {
+  const marcar = (nova) => {
+    ligada = nova;
+    el.setAttribute("aria-checked", String(ligada));
+  };
+  const el = h("button", { type: "button", class: "liga", role: "switch", "aria-label": nome, "aria-description": apoio, onclick: () => {
+    marcar(!ligada);
+    aoMudar(ligada);
+  } }, h("span", { class: "linha-texto" }, h("strong", null, nome), h("span", { class: "apoio" }, apoio)), h("span", { class: "trava" }));
+  marcar(ligada);
+  return { el, marcar };
+}
+
+/** A chave do episódio aleatório, igual no sorteio e na mistura. */
+export const chaveDoAleatorio = (opcoes) => ligaDesliga({ nome: "Episódio aleatório", apoio: "Qualquer um que você ainda não viu, sem seguir a ordem da série.", ...opcoes });
+
 /** Os botões de um recado, o primeiro deles em destaque. Cada ação é [rótulo, função ou endereço]. */
 const botoesDas = (acoes) => acoes.filter(Boolean).map(([rotulo, acao], i) => typeof acao === "string"
   ? h("a", { class: i ? "botao" : "botao forte", href: acao }, rotulo)
@@ -466,13 +483,14 @@ export function semFonte(paraQue) {
 export const eloDeFora = (href, classe, ...filhos) => h("a", { class: classe, href, target: "_blank", rel: "noopener noreferrer" }, ...filhos);
 
 /**
- * O Abrir do streaming `s`, com o caminho que o caminhoNoServico deu: leva a pessoa até lá e guarda que ela foi ver o título,
- * para o app perguntar na volta. Quando só dá para chegar à entrada, o nome vai copiado, para ela colar na busca de lá.
+ * O Abrir do streaming `s`, com o caminho que o caminhoNoServico deu: leva a pessoa até lá e guarda que ela foi ver o título, ou o
+ * `episodio` dele que não é o próximo dela, para o app perguntar na volta. Quando só dá para chegar à entrada, o nome vai copiado, para
+ * ela colar na busca de lá.
  */
-export function eloParaVer(t, s, { href, como }, classe, ...filhos) {
+export function eloParaVer(t, s, { href, como, episodio }, classe, ...filhos) {
   const elo = eloDeFora(href, classe, ...filhos);
   elo.addEventListener("click", () => {
-    foiVer(t, { deGraca: ondeDeGraca(t).some((outro) => outro.s === s.s) });
+    foiVer(t, { episodio, deGraca: ondeDeGraca(t).some((outro) => outro.s === s.s) });
     if (como === "inicio") navigator.clipboard?.writeText(t.titulo).catch(() => {});
   });
   return elo;

@@ -1,6 +1,6 @@
 /** O que o ajudante marca na lista da pessoa, o aviso de cada marca e o Desfazer dele. */
 
-import { comEpisodios, comoVisto, emFrase, quemViu, sigla } from "../publico/js/episodios.js";
+import { comEpisodios, comoVisto, emFrase, oEpisodio, quemViu, sigla } from "../publico/js/episodios.js";
 import { guardarItem, lerItem } from "./lista.js";
 import { lerJson } from "./segredos.js";
 
@@ -22,7 +22,7 @@ export async function marcar(banco, gaveta, t, partes, agora) {
   const ficha = naLista || t;
   const novas = porVer(ficha, partes);
   if (!novas.length) return [];
-  const episodios = novas.filter((p) => p.episodio).map(({ temporada, episodio }) => ({ temporada, episodio }));
+  const episodios = novas.filter((p) => p.episodio).map(oEpisodio);
   const marcado = episodios.length ? comEpisodios(ficha, episodios, true, agora) : comoVisto(ficha, agora);
   await guardarItem(banco, id, marcado, agora);
   const marcas = (await lerJson(gaveta, "marcas")) || [];

@@ -178,6 +178,17 @@ option { background: var(--mesa); color: var(--texto); }
 .segmentos button { min-height: 44px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--apoio); font-weight: 620; white-space: nowrap; }
 .segmentos button[aria-pressed="true"] { background: var(--aceso); color: var(--tinta); font-weight: 720; }
 
+/* A chave de liga e desliga: a linha inteira acerta no toque, e a trava acende no lado em que ela está. */
+.liga { display: flex; align-items: center; gap: 14px; width: 100%; padding: 9px 14px; border: 1px solid var(--fio); border-radius: var(--raio); background: var(--mesa); text-align: left; }
+.liga .linha-texto { flex: 1; }
+.liga strong { font-weight: 620; }
+.liga .apoio { font-size: 14px; }
+.trava { flex: none; width: 50px; height: 30px; padding: 4px; border: 1px solid var(--fio); border-radius: 15px; background: var(--parede); }
+.trava::before { content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--apoio); transition: transform .15s ease-out; }
+.liga[aria-checked="true"] { border-color: var(--aceso); }
+.liga[aria-checked="true"] .trava { border-color: var(--aceso); background: var(--aceso); box-shadow: var(--brilho); }
+.liga[aria-checked="true"] .trava::before { background: var(--tinta); transform: translateX(20px); }
+
 .formulario { display: grid; gap: 8px; max-width: 480px; }
 .formulario label { font-weight: 620; }
 .formulario .botao { margin-top: 6px; }
@@ -401,16 +412,19 @@ option { background: var(--mesa); color: var(--texto); }
 .fita-item { display: block; width: var(--caixa); flex: none; transition: opacity .35s, transform .35s; }
 .fita.parada .fita-item { opacity: .25; transform: scale(.94); }
 .fita.parada .escolhido { opacity: 1; transform: none; pointer-events: auto; }
-.comando { max-width: 480px; margin: 16px auto 12px; }
+.comando { max-width: 480px; margin: 12px auto 10px; }
 .comando ~ .segmentos { max-width: 480px; margin-inline: auto; }
+.do-sorteio { display: grid; gap: 8px; max-width: 480px; margin: 8px auto 14px; }
 /* Dois por linha, para todos ficarem à vista de uma vez; o que sobra enche a linha dele. */
-.filtros-do-sorteio { display: flex; flex-wrap: wrap; gap: 8px; max-width: 480px; margin: 8px auto 14px; }
+.filtros-do-sorteio { display: flex; flex-wrap: wrap; gap: 8px; }
 .filtros-do-sorteio .seletor { flex: 1 1 calc(50% - 8px); }
 .filtros-do-sorteio select { width: 100%; max-width: none; padding: 0 28px 0 12px; font-stretch: 78%; font-size: 17px; }
 .acoes-do-sorteio { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 14px; }
 .acoes-do-sorteio:empty { display: none; }
 /* Por que o sorteio indica o filme de antes, e não o que saiu. */
 .na-ordem { margin-bottom: 10px; text-align: center; text-wrap: balance; }
+/* Num celular comum, a chave do episódio aleatório e o Misturar na TV já aparecem sem rolar. */
+@media (max-height: 900px) { .fita { --caixa: 132px; } }
 @media (max-height: 700px) { .fita { --caixa: 112px; } }
 
 /* A ficha do título: a caixinha na mão, com os dados na beirada. */

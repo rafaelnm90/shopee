@@ -3,7 +3,7 @@
  * resposta. O que fica guardado enquanto ela não responde é do quem_via.js.
  */
 
-import { emFrase, sigla } from "../publico/js/episodios.js";
+import { emFrase, oEpisodio, sigla } from "../publico/js/episodios.js";
 import { deQuandoAQuando, emBrasilia } from "./brasilia.js";
 import { lerItem } from "./lista.js";
 import { marcar, porVer } from "./marcas.js";
@@ -97,7 +97,7 @@ export async function oQuePassou(banco, quemVia, saiu, agora) {
     const partes = porVer(t, duvida.partes);
     if (!partes.length) continue;
     const feita = perguntaDeDepois(t, duvida, agora);
-    const episodios = partes.filter((p) => p.episodio).map(({ temporada, episodio }) => ({ temporada, episodio }));
+    const episodios = partes.filter((p) => p.episodio).map(oEpisodio);
     perguntas.push({ ...feita, texto: `${feita.texto}.`, t, episodios, aberto: duvida.porque === "lugar" ? lugarAberto(duvida) : null });
   }
   return perguntas;

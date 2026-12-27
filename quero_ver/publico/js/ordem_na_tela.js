@@ -7,7 +7,7 @@
  */
 
 import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
-import { mesmoEpisodio, sigla } from "./episodios.js";
+import { comecou, mesmoEpisodio, sigla } from "./episodios.js";
 import { semLugar, vistoNaOrdem } from "./filtros.js";
 import { adicionarTodos, editar, estado, naLista, pularNaOrdem, pulou } from "./nucleo.js";
 import { cartaoDoCatalogo, conhecidos, prateleira } from "./pecas.js";
@@ -76,7 +76,7 @@ export function criarOrdemDaFicha({ aoChegar }) {
     const faltam = quaisFaltam(precisa);
     const semEles = deNovo ? " Este conta a história de novo, desde o começo: dá para ver sem os outros."
       : inteiras ? " Cada um costuma ser uma história inteira: dá para ver sem os outros." : "";
-    if (faltam.length && t.vistos) return [`Você já começou este. ${plural(faltam.length, "outro vem", "outros vêm")} antes dele, e você ainda não viu.`];
+    if (faltam.length && comecou(t)) return [`Você já começou este. ${plural(faltam.length, "outro vem", "outros vêm")} antes dele, e você ainda não viu.`];
     if (faltam.length === 1) return ["Falta um antes deste: ", ...comAno(faltam[0]), `.${semEles}`];
     if (faltam.length) return [`Faltam ${faltam.length} antes deste. Comece por `, ...comAno(faltam[0]), `.${semEles}`];
     if (precisa.some((f) => !f.visto && !f.pulado)) return ["O que falta ver antes deste não está em nenhum streaming do Brasil."];
@@ -90,7 +90,7 @@ export function criarOrdemDaFicha({ aoChegar }) {
   function mudarAOrdem(antes, { deNovo, inteiras }) {
     if (pulou(t)) return h("button", { type: "button", class: "botao", onclick: () => pularNaOrdem(t, false) }, "Não pular mais");
     if (t.foraDeOrdem) return h("button", { type: "button", class: "botao", onclick: () => editar(t.id, { foraDeOrdem: null }) }, "Voltar à ordem");
-    return (deNovo || inteiras) && t.estado === "quero" && !t.vistos && quaisFaltam(antes).length > 0
+    return (deNovo || inteiras) && t.estado === "quero" && !comecou(t) && quaisFaltam(antes).length > 0
       && h("button", { type: "button", class: "botao", onclick: () => editar(t.id, { foraDeOrdem: true }) }, "Ver sem esperar os outros");
   }
 
@@ -130,7 +130,7 @@ export function criarOrdemDaFicha({ aoChegar }) {
       const contam = naOrdem.filter((f) => !f.opcional);
       const lugares = new Map(contam.length > 1 ? contam.map((f, i) => [f.id, i + 1]) : []);
       const daVersao = new Set(asVersoes);
-      marcas = new Map([...naOrdem, ...asVersoes].map((f) => [f.id, { ...f, lugar: lugares.get(f.id), versao: daVersao.has(f), comecado: Boolean(f.vistos), ate: mesmoEpisodio(f.ate, O_PRIMEIRO) ? null : f.ate }]));
+      marcas = new Map([...naOrdem, ...asVersoes].map((f) => [f.id, { ...f, lugar: lugares.get(f.id), versao: daVersao.has(f), comecado: comecou(f), ate: mesmoEpisodio(f.ate, O_PRIMEIRO) ? null : f.ate }]));
       fila.el.hidden = naOrdem.length < 2;
       if (!fila.el.hidden) {
         const cartoes = cartoesDe(naOrdem);

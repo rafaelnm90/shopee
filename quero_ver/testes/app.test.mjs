@@ -712,6 +712,133 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  /* Decisão do Rafael: README.md, o episódio aleatório. */
+  naCasa("o episódio aleatório só vale com a chave ligada: sai um qualquer da série, o Abrir vai direto a ele, e a ordem dela não muda", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const chave = sorteio.getByRole("switch", { name: /^Episódio aleatório/ });
+    const diz = (frase) => sorteio.getByText(frase).waitFor();
+    const abreEm = (endereco) => sorteio.locator(`a[href="${endereco}"]`, { hasText: "Abrir Netflix" }).waitFor();
+    const consultas = () => casa.mundo.pedidos.filter((p) => p.includes("series_granularity=episode")).length;
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+    await pagina.evaluate((valor) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave: valor }) }), CHAVE_DOS_LINKS);
+    await pagina.reload();
+    await porNaLista(c, "Matrix", "Dark");
+    await elo("Sortear").click();
+    await diz("2 títulos no sorteio");
+    assert.equal(await chave.getAttribute("aria-checked"), "false", "ela começa sempre desligada");
+    assert.ok(await botao("Misturar na TV").isHidden(), "a mistura é de um tópico");
+    await chave.click();
+    await diz("1 série no sorteio");
+    assert.deepEqual(await sorteio.getByLabel("Tipo").locator("option").allInnerTexts(), ["Séries"]);
+    await c.fiscalizar("a chave do episódio aleatório");
+
+    // A sorte tira sempre o último dos que ela ainda não viu.
+    await pagina.evaluate(() => (Math.random = () => 0.999));
+    await botao("Sortear").click();
+    await diz("“O Fim da Linha”, sorteado fora da ordem.");
+    assert.match(await c.letreiro(), /Dark\s+T3 E9 · 52 min · Netflix$/i);
+    await abreEm("https://www.netflix.com/title/80100172");
+    assert.equal(consultas(), 0, "quem sorteia de novo logo não gasta a cota dos links");
+    await abreEm("https://www.netflix.com/watch/70523309");
+    await c.fiscalizar("o episódio aleatório");
+    await botao("Vi este episódio").click();
+    await diz("Você já viu o T3 E9.");
+    assert.equal(await elo("Abrir Netflix").count(), 0);
+    await c.fiscalizar("o episódio aleatório já visto");
+    await botao("Outro episódio dela").click();
+    await diz("“O Encontro”, sorteado fora da ordem.");
+    await abreEm("https://www.netflix.com/watch/70523308");
+    assert.equal(consultas(), 1, "os endereços da série vêm todos de uma vez");
+
+    // Na ficha, a série ainda não começou, e quem segue nela vai na ordem.
+    await elo("Ver a ficha").click();
+    await daVez(pagina, "Comece pelo T1 E1 Piloto 52 min · Você viu 1 de 27");
+    await botao("Vi este").click();
+    await daVez(pagina, "O próximo é o T1 E2 A Chegada 52 min · Você viu 2 de 27");
+    await botao("Voltar").click();
+    await diz("“O Encontro”, sorteado fora da ordem. Na série, você continua no T1 E2.");
+    // O acaso também pode cair no próximo dela.
+    await pagina.evaluate(() => (Math.random = () => 0));
+    await botao("Outro episódio dela").click();
+    await diz("“A Chegada”, que é o próximo da série mesmo.");
+    await botao("Vi este episódio").click();
+    await elo("Minha lista").click();
+    await pagina.getByText("Próximo: T1 E3").waitFor();
+
+    await tudoSalvo(pagina);
+    await pagina.reload();
+    await elo("Sortear").click();
+    await diz("2 títulos no sorteio");
+    assert.equal(await chave.getAttribute("aria-checked"), "false", "quem quer de novo liga de novo");
+    await c.fechar();
+  });
+
+  naCasa("com o episódio aleatório, nenhuma série espera a de antes, o filme fica de fora, e o Sortear do tópico volta ao de sempre", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const chave = sorteio.getByRole("switch", { name: /^Episódio aleatório/ });
+    const conta = (texto) => sorteio.getByText(texto, { exact: true }).waitFor();
+    /** O que a placa mostra nos próximos sorteios. */
+    const sorteios = async (quantos) => {
+      const nomes = [];
+      for (let i = 0; i < quantos; i++) {
+        await botao(/^Sortear( outro)?$/, sorteio).click();
+        await botao("Sortear outro", sorteio).waitFor();
+        await elo("Ver a ficha").waitFor();
+        nomes.push(await pagina.locator(".letreiro:visible h1").getAttribute("aria-label"));
+      }
+      return nomes.sort();
+    };
+    const criar = async (topico, ...titulos) => {
+      await botao("Novo tópico").click();
+      await botao(topico).click();
+      for (const nome of titulos) await botao(nome, pagina.getByRole("dialog", { name: /^Pôr em / })).click();
+      await botao("Pronto").click();
+    };
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+    await porNaLista(c, "Esferas", "Esferas Z", "Matrix");
+    await criar("Desenho", /^Esferas .*2001/, /^Esferas Z/);
+    await criar("Terror", /^Matrix/);
+    await elo("Sortear").click();
+    await botao("Desenho", sorteio).click();
+    await conta("2 títulos em Desenho");
+    assert.deepEqual(await sorteios(2), ["Esferas", "Esferas"], "na ordem, a primeira vem antes");
+    await chave.click();
+    await conta("2 séries em Desenho");
+    assert.deepEqual(await sorteios(2), ["Esferas", "Esferas Z"]);
+
+    await botao("Terror", sorteio).click();
+    await sorteio.getByRole("heading", { name: "Nenhum episódio para sortear" }).waitFor();
+    await sorteio.getByText("O que há para ver em Terror é filme.").waitFor();
+    await c.fiscalizar("nenhum episódio para sortear");
+    await botao("Desligar o episódio aleatório").click();
+    await conta("1 título em Terror");
+    assert.equal(await chave.getAttribute("aria-checked"), "false");
+
+    await chave.click();
+    await elo("Minha lista").click();
+    await botao("Desenho 2").click();
+    await botao("Sortear", pagina.locator(".do-topico")).click();
+    await sorteio.getByText(/Comece pelo T1 E1, “Piloto”/).waitFor();
+    assert.equal(await chave.getAttribute("aria-checked"), "false", "o Sortear do tópico tira um título, na ordem");
+
+    // Do streaming também: a série que sai não está na lista, e o episódio visto a põe nela.
+    await chave.click();
+    await botao("Dos streamings").click();
+    await sorteio.getByText(/^\d+ séries nos seus streamings$/).waitFor();
+    const [nome] = await sorteios(1);
+    assert.match(await c.letreiro(), / · T\d+ E\d+ · |\sT\d+ E\d+ · /);
+    await botao("Quero ver", sorteio).waitFor();
+    await botao("Vi este episódio").click();
+    await sorteio.getByText(/^Você já viu o T\d+ E\d+\.$/).waitFor();
+    await elo("Minha lista").click();
+    await pagina.getByRole("list", { name: /^(Para ver|Assistindo)$/ }).getByRole("link", { name: nome }).first().waitFor();
+    await c.fechar();
+  });
+
   naCasa("no sorteio da lista, o que vem antes e não está nela é avisado, entra com um toque, e a fita volta até ele", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;

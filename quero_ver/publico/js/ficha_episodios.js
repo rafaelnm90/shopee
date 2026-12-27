@@ -5,7 +5,7 @@
 
 import { avisosAgora } from "./avisos.js";
 import { duracao, h, hoje, icone, plural } from "./base.js";
-import { andamento, daTemporada, mesmoEpisodio, numeroDo, quemViu, sigla } from "./episodios.js";
+import { andamento, comecou, daTemporada, mesmoEpisodio, numeroDo, quemViu, sigla } from "./episodios.js";
 import { marcarEpisodios, temporadaDe } from "./nucleo.js";
 import { avisarEpisodios, perguntarDosDeAntes, quandoSai, seletor, viEpisodio } from "./pecas.js";
 
@@ -67,7 +67,7 @@ export function criarEpisodios() {
     const sobre = temporadaDe(t, proximo.temporada)?.[proximo.episodio - 1];
     daVez.replaceChildren(
       h("p", { class: "linha-texto" },
-        h("span", { class: "apoio" }, vistos ? "O próximo é o" : "Comece pelo"),
+        h("span", { class: "apoio" }, comecou(t) ? "O próximo é o" : "Comece pelo"),
         h("strong", null, h("b", null, sigla(t, proximo)), sobre?.nome && ` ${sobre.nome}`),
         // Cada dado fica inteiro na linha: "10 de 186" não se parte no meio.
         h("span", { class: "apoio" }, [...dadosDo(sobre), quantos].map((dado) => dado.replaceAll(" ", "\u00a0")).join(" · "))),

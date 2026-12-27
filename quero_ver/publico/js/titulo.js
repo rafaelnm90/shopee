@@ -57,8 +57,8 @@ const sequencia = (v) => (Array.isArray(v?.antes) ? {
 /** Quantos episódios já saíram em cada temporada: [[1, 6], [2, 22]]. */
 const porTemporada = (v) => (Array.isArray(v) ? v.filter((par) => Array.isArray(par) && par.length === 2 && par.every((n) => Number.isInteger(n) && n > 0 && n < 5000)).slice(0, 120) : []);
 
-/** Os episódios vistos de cada temporada, em faixas: {"1": "1-6", "2": "1-3,5"}. */
-const vistos = (v) => {
+/** Episódios de cada temporada, em faixas: {"1": "1-6", "2": "1-3,5"}. */
+const emFaixas = (v) => {
   const certos = Object.entries(v && typeof v === "object" ? v : {}).filter(([n, faixas]) => /^\d{1,3}$/.test(n) && typeof faixas === "string" && /^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(faixas));
   return certos.length ? Object.fromEntries(certos) : null;
 };
@@ -106,7 +106,9 @@ const CAMPOS = {
   segueContando: simOuNao,
   // Quando sai o próximo episódio.
   proximoEm: data,
-  vistos,
+  vistos: emFaixas,
+  // Destes, os que ela viu ao acaso, fora da ordem da série (episodios.js).
+  soltos: emFaixas,
   classificacao: texto(4),
   direcao: nomes,
   elenco: nomes,

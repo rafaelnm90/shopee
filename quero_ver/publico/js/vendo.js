@@ -56,7 +56,7 @@ export function tempoDe(t, episodio, deGraca) {
   return Math.round(minutos * UM_MINUTO * (deGraca ? COM_INTERVALOS : 1));
 }
 
-/** As horas em que o filme, ou cada episódio a partir de `episodio`, começa e acaba. */
+/** As horas em que o filme, ou cada episódio a partir de `episodio`, começa e acaba. O que o streaming emenda num solto também é solto. */
 function partesDe(t, episodio, em, deGraca) {
   const todos = episodio ? episodiosDe(t) : [{}];
   const daqui = Math.max(0, todos.findIndex((e) => mesmoEpisodio(e, episodio)));
@@ -64,7 +64,7 @@ function partesDe(t, episodio, em, deGraca) {
   for (const e of todos.slice(daqui, daqui + MAIS_SEGUIDOS)) {
     const de = partes.at(-1)?.ate ?? em;
     if (de - em >= EMENDADOS) break;
-    partes.push({ ...e, de, ate: de + tempoDe(t, episodio && e, deGraca) });
+    partes.push({ ...e, ...(episodio?.solto && { solto: true }), de, ate: de + tempoDe(t, episodio && e, deGraca) });
   }
   return partes;
 }
@@ -72,15 +72,15 @@ function partesDe(t, episodio, em, deGraca) {
 /** Se há o que marcar depois. Não há no que a pessoa já viu, nem na série de que não se sabem os episódios. */
 export const temOQueVer = (t) => (t.tipo === "serie" ? Boolean(andamento(t).proximo) : t.estado !== "visto");
 
-/** A pessoa tocou em Abrir, num streaming `deGraca` ou num que ela assina. */
-export function foiVer(titulo, { deGraca = false, agora = Date.now() } = {}) {
+/** A pessoa tocou em Abrir, num streaming `deGraca` ou num que ela assina, para ver o `episodio` ou, sem ele, o próximo dela. */
+export function foiVer(titulo, { episodio, deGraca = false, agora = Date.now() } = {}) {
   const t = naLista(titulo) || titulo;
   if (!temOQueVer(t)) return;
-  const { proximo } = andamento(t);
+  const este = episodio || andamento(t).proximo;
   const daVez = vendo?.partes[vendo.feitas];
   // Quem parou no meio e abriu o mesmo de novo segue contando do primeiro toque.
-  if (vendo?.t.id === t.id && mesmoEpisodio(daVez, proximo) && !deuOTempo(daVez, agora)) return;
-  guardar({ t, em: agora, partes: partesDe(t, proximo, agora, deGraca), deGraca, feitas: 0 });
+  if (vendo?.t.id === t.id && mesmoEpisodio(daVez, este) && !deuOTempo(daVez, agora)) return;
+  guardar({ t, em: agora, partes: partesDe(t, este, agora, deGraca), deGraca, feitas: 0 });
   avisarNoFim(vendo);
 }
 
@@ -89,7 +89,7 @@ export function foiVer(titulo, { deGraca = false, agora = Date.now() } = {}) {
  * diz o `episodio`, quanto já viu dele, `ja`, em ms, e em que streaming aberto, o `n` do abertoNaTv.
  */
 export function foiVerNaTv(titulo, { episodio, ja = 0, n, agora = Date.now() } = {}) {
-  if (!temAjudante()) return foiVer(titulo, { agora });
+  if (!temAjudante()) return foiVer(titulo, { episodio, agora });
   const t = naLista(titulo) || titulo;
   const osDeGraca = ondeDeGraca(t).map((s) => s.s);
   const lugares = ondeNaTv(t);

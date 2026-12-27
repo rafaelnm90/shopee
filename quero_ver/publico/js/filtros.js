@@ -1,7 +1,7 @@
 /** Filtro, ordem, gosto e sorteio da lista. Funções puras: recebem a lista e devolvem outra, sem tocar na tela. */
 
 import { hoje, normalizar } from "./base.js";
-import { chegouA, emDia } from "./episodios.js";
+import { chegouA, comecou, emDia } from "./episodios.js";
 import { semRepetir } from "./servicos.js";
 import { estaNoTopico, semOsDe, semRepetirObra } from "./titulo.js";
 
@@ -161,7 +161,7 @@ export const vistoNaOrdem = (t) => t.estado === "visto" || emDia(t) || Boolean(t
  * diz qual da lista é cada um. A série começada segue de onde parou, e o que a pessoa quis ver fora da ordem não espera ninguém.
  */
 export function oQueFalta(t, { achar, pulou = () => false, serve = () => true }) {
-  if (t.foraDeOrdem || (t.tipo === "serie" && t.vistos)) return { antes: [], fora: [] };
+  if (t.foraDeOrdem || comecou(t)) return { antes: [], fora: [] };
   const faltam = (t.sequencia?.antes || []).map(({ ate, ...f }) => {
     const titulo = { generos: t.generos, ...f, tipo: f.tipo || "filme" };
     return { ...(achar(titulo) || titulo), ...(ate && { ate }) };

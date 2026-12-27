@@ -7,7 +7,7 @@
  * A TV nunca é tomada de ninguém: o seguinte só abre sozinho quando o de antes chegou ao fim nela.
  */
 
-import { quemViu } from "../publico/js/episodios.js";
+import { oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { CREDITOS, MESMA_VEZ, SEM_SINAL, UM_MINUTO, comoAcabou, nosCreditos } from "./contagem.js";
@@ -40,10 +40,13 @@ const PARAR = "chega";
 
 const endereco = (v) => (/^https:\/\/\S{1,500}$/.test(v) ? v : null);
 
-/** Um episódio da fila, conferido: {id, temporada, episodio, ms, nome, servico: {s, nome}, link, video}. O `video` é o endereço que já abre tocando, se houver. */
+/**
+ * Um episódio da fila, conferido: {id, temporada, episodio, solto, ms, nome, servico: {s, nome}, link, video}. O `video` é o endereço que
+ * já abre tocando, se houver.
+ */
 function itemDaFila(bruto) {
   const { id, temporada, episodio, ms, nome, servico, link, video } = bruto || {};
-  const item = { id, temporada, episodio, ms, nome: texto(nome, 220), servico: { s: texto(servico?.s, 60), nome: texto(servico?.nome, 60) }, link: endereco(link), video: endereco(video) };
+  const item = { id, ...oEpisodio(bruto || {}), ms, nome: texto(nome, 220), servico: { s: texto(servico?.s, 60), nome: texto(servico?.nome, 60) }, link: endereco(link), video: endereco(video) };
   const certo = /^[a-z0-9-]{3,120}$/.test(id) && [temporada, episodio, ms].every(inteiro) && ms >= UM_MINUTO && item.nome && item.servico.s && item.servico.nome && item.link;
   return certo ? item : null;
 }
@@ -55,12 +58,13 @@ function itemDaFila(bruto) {
 async function daVez(banco, quemVia, mistura, { em, sinal, tv }, agora) {
   const titulos = new Map();
   for (let vez = mistura.vez + 1; vez < mistura.fila.length; vez++) {
-    const { id, temporada, episodio, ms, servico } = mistura.fila[vez];
+    const { id, ms, servico, ...item } = mistura.fila[vez];
+    const este = oEpisodio(item);
     if (!titulos.has(id)) titulos.set(id, tituloConferido(await lerItem(banco, `titulos/${id}`)));
     const t = titulos.get(id);
-    if (!t || quemViu(t)({ temporada, episodio })) continue;
+    if (!t || quemViu(t)(este)) continue;
     descalar(quemVia, { t, servicos: [servico] });
-    return { ...comecar(quemVia, { em, t, servicos: [servico], partes: [{ temporada, episodio, ms }], sinal }, agora), tv, mistura: { ...mistura, vez, pergunta: null } };
+    return { ...comecar(quemVia, { em, t, servicos: [servico], partes: [{ ...este, ms }], sinal }, agora), tv, mistura: { ...mistura, vez, pergunta: null } };
   }
   return null;
 }

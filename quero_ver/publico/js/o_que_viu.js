@@ -5,7 +5,7 @@
 
 import { abertoNaTv, naTvAgora, ondeFicou, passaNo } from "./ajudante.js";
 import { avisar, duracao, h, linhaCurta } from "./base.js";
-import { MAIS_SEGUIDOS, PARTE_VISTA, andamento, daTemporada, emFrase, episodiosDe, mesmoEpisodio, numeroDo, sigla } from "./episodios.js";
+import { MAIS_SEGUIDOS, PARTE_VISTA, andamento, comecou, daTemporada, emFrase, episodiosDe, mesmoEpisodio, numeroDo, sigla } from "./episodios.js";
 import { jaEstreou, ordenar } from "./filtros.js";
 import { lista, marcarEpisodios, marcarVisto, ouvir, temporadaDe } from "./nucleo.js";
 import { avisarEpisodios, perguntarDosDeAntes, seletor } from "./pecas.js";
@@ -41,7 +41,7 @@ export function marcarOQueViu(...vistos) {
 /** O que ela quer ver e está no streaming `s`: as séries começadas, que são o mais provável, e depois o resto. */
 function paraEscolher(s) {
   const daqui = ordenar(lista(), "recentes").filter((t) => jaEstreou(t) && temOQueVer(t) && passaNo(t, s));
-  return [...daqui.filter((t) => t.vistos), ...daqui.filter((t) => !t.vistos)];
+  return [...daqui.filter(comecou), ...daqui.filter((t) => !comecou(t))];
 }
 
 /** O streaming aberto agora na TV, para ela dizer o que está vendo; null é que não há, ou que nada da lista está nele. */
@@ -185,10 +185,11 @@ function confirmar(t, episodio, aoMarcarOsDeAntes) {
 export function dizerOEpisodio(t) {
   const naTv = naTvAgora()?.id === t.id ? naTvAgora() : null;
   const { de, ...vez } = vendoEste(t) || { ...andamento(t).proximo, de: Date.now() };
-  const { temporada, episodio, visto } = naTv?.daVez || { ...vez, visto: Date.now() - de };
+  const { temporada, episodio, solto, visto } = naTv?.daVez || { ...vez, visto: Date.now() - de };
   perguntarOnde(t, {
     texto: naTv?.aberto?.texto || `Estou contando o ${sigla(t, { temporada, episodio })}.`, episodio: { temporada, episodio }, passou: visto,
-    aoDizer(outro, ja) {
+    aoDizer(qual, ja) {
+      const outro = { ...qual, solto };
       trocarEpisodio(t, outro, { ja });
       confirmar(t, outro);
     },

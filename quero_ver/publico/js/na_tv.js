@@ -65,9 +65,9 @@ export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, onde, texto,
 /**
  * Quem vê na TV não passa pelo Abrir: diz aqui, e o tempo conta do mesmo jeito. Contando, por aqui ou pelo Abrir, no lugar do
  * botão fica como vai e, na série, o botão para a pessoa dizer que o episódio não é aquele. Quando ninguém disse que é ela, o que
- * fica é a pergunta. Null é que não há o que marcar depois.
+ * fica é a pergunta. O `episodio` é o que ela vai ver, quando não é o próximo dela. Null é que não há o que marcar depois.
  */
-export function naTv(t) {
+export function naTv(t, episodio) {
   const frase = contando(t);
   const duvida = duvidaDe(t);
   if (duvida) return h("div", { class: "contando" }, h("p", { role: "status" }, frase), respostasDaTv(duvida));
@@ -78,7 +78,7 @@ export function naTv(t) {
   if (!temOQueVer(t) || t.estreia > hoje()) return null;
   return h("button", { type: "button", class: "botao", onclick: async () => {
     if (!temAjudante() && podeOferecerAvisos()) await ligarAvisos();
-    foiVerNaTv(t);
+    foiVerNaTv(t, { episodio });
   } }, icone("catalogos"), "Vou ver na TV");
 }
 

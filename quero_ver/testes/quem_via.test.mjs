@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { andamento } from "../publico/js/episodios.js";
 import { deQuandoAQuando } from "../servidor/brasilia.js";
 import {
   DARK, DESLIGADA, DUNA, HBO, NA_HBO, NO_INICIO, QUARTO, UM_MINUTO, acaoDe, acompanhar, ambiente, as, daLista, dono, foiVer, olhar, porNaLista, relogio, tocando, tocar,
@@ -165,6 +166,21 @@ test("sem resposta, o dia seguinte continua de depois do que ficou guardado, e u
   assert.deepEqual(await vistosDe(PARQUE), { 1: "1-4" });
   assert.match((await acompanhar(3 * UM_DIA, 3 * UM_DIA + ESCOLHER, NA_LG)).fixo.texto, /ficou no T1 E5\. Sem resposta, /);
   assert.deepEqual((await oApp()).naTv.daVez, { temporada: 1, episodio: 5, visto: UM_MINUTO }, "uma parte do quinto já tinha passado");
+});
+
+/* Decisão do Rafael: README.md, o episódio aleatório. */
+test("na LG, depois de um episódio ao acaso, a pergunta do dia seguinte também é dos soltos, e o Era eu não muda o próximo da série", async () => {
+  await porNaLista({ ...PARQUE, vistos: { 1: "1-2" } });
+  await foiVer(PARQUE, { partes: daSerie(2, 5).map((p) => ({ ...p, solto: true })) });
+  await acompanhar(0, 21, NA_LG, { sessao: 0 });
+  await acompanhar(22, 62, DESLIGADA);
+  await acompanhar(UM_DIA, UM_DIA + 35, NA_LG);
+  await acompanhar(UM_DIA + 36, UM_DIA + 50, DESLIGADA);
+  const [{ n, episodios }] = (await oApp()).passou;
+  assert.deepEqual(episodios, [{ temporada: 2, episodio: 6, solto: true }, { temporada: 2, episodio: 7, solto: true }], "o app marca com o que vem aqui");
+  await responder(n, "era");
+  const visto = await daLista(PARQUE);
+  assert.deepEqual([visto.vistos, visto.soltos, andamento(visto).proximo], [{ 1: "1-2", 2: "5-7" }, { 2: "5-7" }, { temporada: 1, episodio: 3 }]);
 });
 
 test("na LG, quem estava vendo outra coisa diz só isso: o tempo no streaming fica guardado, para ela contar o quê", async () => {

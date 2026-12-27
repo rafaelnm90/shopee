@@ -3,9 +3,9 @@
  * fora, e o sorteio da fila. Quem a faz andar é o servidor (servidor/mistura.js; README.md, Decisões do Rafael).
  */
 
-import { andamento, daTemporada, episodiosDe, mesmoEpisodio, quemViu, sigla } from "./episodios.js";
+import { andamento, daTemporada, episodiosDe, mesmoEpisodio, paraSortear, quemViu, sigla } from "./episodios.js";
 import { ondeVer, sortear } from "./filtros.js";
-import { estado, temporadaDe } from "./nucleo.js";
+import { assina, estado, temporadaDe } from "./nucleo.js";
 import { dadosDoServico, noServico, quemAbre } from "./servicos.js";
 import { tempoDe } from "./vendo.js";
 
@@ -18,9 +18,10 @@ const MAIS_TEMPO = 12 * 60 * 60_000;
 /** Quanto esperar pelos endereços dos episódios de uma série. */
 const ESPERA_DOS_ENDERECOS = 25_000;
 
-const assina = (s) => !estado.ajustes.meus.length || estado.ajustes.meus.includes(s);
-/** Dos lugares em que um episódio está, os que servem: num streaming da pessoa que a TV abre. Primeiro o que não tem intervalos e o que já abre tocando. */
-const queServem = (lugares) => lugares.filter(({ s }) => assina(s) && ABREM_NA_TV.includes(s)).sort((a, b) => a.deGraca - b.deGraca || !a.video - !b.video);
+/** Dos lugares em que um episódio está, os da pessoa. Primeiro o que não tem intervalos e o que já abre tocando. */
+export const nosDela = (lugares) => lugares.filter(({ s }) => assina(s)).sort((a, b) => a.deGraca - b.deGraca || !a.video - !b.video);
+/** Destes, os que a TV abre. */
+const queServem = (lugares) => nosDela(lugares).filter(({ s }) => ABREM_NA_TV.includes(s));
 
 /** "na Netflix", "na HBO Max e no Disney+". */
 const emQuais = (lugares) => lugares.map(({ s, nome }) => noServico(s, nome)).join(", ").replace(/, ([^,]*)$/, " e $1");
@@ -56,22 +57,40 @@ export function podemPassar(t, abre) {
   return passam;
 }
 
+/** Os que ela ainda não viu e podem passar, de qualquer temporada e já embaralhados: os da mistura de episódios aleatórios. */
+export function podemSair(t, abre, sorte = Math.random) {
+  const saem = paraSortear(t).map((e) => ({ ...e, lugar: queServem(abre(e))[0] })).filter((e) => e.lugar);
+  for (let i = saem.length - 1; i > 0; i--) {
+    const outro = Math.floor(sorte() * (i + 1));
+    [saem[i], saem[outro]] = [saem[outro], saem[i]];
+  }
+  return saem;
+}
+
 /** Do motivo de a API dos links não ter respondido ao que dizer. */
 const SEM_RESPOSTA = {
   cota: { porque: "As consultas grátis do mês aos links acabaram. Elas voltam sozinhas." },
   chave: { porque: "Falta a chave dos links diretos, que é quem diz o endereço dos episódios.", nosAjustes: true },
 };
 
-/** Como a série fica na mistura: {t, episodios}, se entra, ou {t, porque, nosAjustes}, se não. */
+/** O que se sabe da série para a mistura: {t, naOrdem, soltos}, o que pode passar de cada jeito, ou {t, porque, nosAjustes}. */
 export async function comoEntra(t) {
   const nao = porqueNao(t);
   if (nao) return { t, ...nao };
   try {
-    const episodios = podemPassar(t, await estado.fonte.enderecosDosEpisodios(t, { sinal: AbortSignal.timeout(ESPERA_DOS_ENDERECOS) }));
-    return episodios.length ? { t, episodios } : { t, porque: `Não achei ${sigla(t, andamento(t).proximo)} nos seus streamings.` };
+    const abre = await estado.fonte.enderecosDosEpisodios(t, { sinal: AbortSignal.timeout(ESPERA_DOS_ENDERECOS) });
+    return { t, naOrdem: podemPassar(t, abre), soltos: podemSair(t, abre) };
   } catch (erro) {
     return { t, ...(SEM_RESPOSTA[erro.motivo] || { porque: "Não consegui perguntar onde estão os episódios. Volte e tente de novo." }) };
   }
+}
+
+/** Como a série de que já se sabe (comoEntra) entra nesta mistura, na ordem ou `aoAcaso`: {t, episodios} ou {t, porque, nosAjustes}. */
+export function nestaMistura({ t, naOrdem, soltos, ...nao }, aoAcaso) {
+  if (!naOrdem) return { t, ...nao };
+  const episodios = aoAcaso ? soltos : naOrdem;
+  if (episodios.length) return { t, episodios };
+  return { t, porque: `Não achei ${aoAcaso ? "nenhum episódio dela" : sigla(t, andamento(t).proximo)} nos seus streamings.` };
 }
 
 /** Pede já o tempo dos episódios que cabem na fila: no toque em Começar, não dá para esperar por ele. */
@@ -81,8 +100,8 @@ export function pedirOsTempos(series) {
 }
 
 /**
- * Sorteia a fila: a cada vez uma das `series` ({t, episodios}), nunca a mesma de antes se há outra, e dela o episódio seguinte. Cada
- * um sai do jeito que o servidor o recebe.
+ * Sorteia a fila: a cada vez uma das `series` ({t, episodios}), nunca a mesma de antes se há outra, e dela o episódio seguinte dos que
+ * ela traz. Cada um sai do jeito que o servidor o recebe.
  */
 export function sortearFila(series, { sorte } = {}) {
   const restam = new Map(series.map(({ t, episodios }) => [t, [...episodios]]));
@@ -91,8 +110,7 @@ export function sortearFila(series, { sorte } = {}) {
   for (let tempo = 0; fila.length < MAIS_NA_FILA && tempo < MAIS_TEMPO; tempo += fila.at(-1).ms) {
     const t = sortear([...restam.keys()].filter((outro) => restam.get(outro).length), sairam, { sorte });
     if (!t) break;
-    const { temporada, episodio, lugar: { s, link, video, deGraca } } = restam.get(t).shift();
-    const este = { temporada, episodio };
+    const { lugar: { s, link, video, deGraca }, ...este } = restam.get(t).shift();
     fila.push({ id: t.id, ...este, ms: tempoDe(t, este, deGraca), nome: `${t.titulo} ${sigla(t, este)}`, servico: { s, nome: dadosDoServico(s).nome }, link, video });
   }
   return fila;

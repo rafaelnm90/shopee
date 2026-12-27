@@ -399,6 +399,16 @@ test("a resposta que se perde no caminho não deixa a TV sem o episódio", async
   assert.equal(await mandar(olhada(2, NA_HBO), olhada(2.2, NA_HBO)), null, "com o episódio já na TV, não");
 });
 
+/* Decisão do Rafael: README.md, o episódio aleatório. */
+test("a mistura de episódios aleatórios marca cada um sem mudar o próximo da série", async () => {
+  const fila = [item(RICK, 9, { solto: true }), item(BOJACK, 5, { solto: true }), item(RICK, 4, { temporada: 2, solto: true, nome: "Rick and Morty T2 E4" })];
+  await comecar(fila);
+  const { avisos } = await deixarPassar(tvQueToca(), 0, 120);
+  assert.deepEqual(avisos.map(([titulo]) => titulo).slice(0, 3), ["Rick and Morty T1 E9 visto", "BoJack Horseman T1 E5 visto", "Rick and Morty T2 E4 visto"]);
+  const visto = await daLista(RICK);
+  assert.deepEqual([visto.vistos, visto.soltos, andamento(visto).proximo], [{ 1: "9", 2: "4" }, { 1: "9", 2: "4" }, { temporada: 1, episodio: 1 }]);
+});
+
 test("pula o que ela já viu e o que saiu da lista, e a fila acaba quando não sobra nada", async () => {
   await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${BOJACK.id}`, dados: null, mudou: 2 }, { id: `titulos/${RICK.id}`, dados: { ...RICK, vistos: { 1: "1" } }, mudou: 2 }] });
   await comecar();

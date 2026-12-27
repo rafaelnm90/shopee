@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { setTimeout as esperar } from "node:timers/promises";
 import { ErroDaFonte } from "../publico/js/base.js";
-import { ABREM_NA_TV, comoEntra, pedirOsTempos, podemPassar, sortearFila } from "../publico/js/mistura.js";
+import { ABREM_NA_TV, comoEntra, nestaMistura, pedirOsTempos, podemPassar, podemSair, sortearFila } from "../publico/js/mistura.js";
 import { estado } from "../publico/js/nucleo.js";
 import { servicoDa } from "../servidor/tv.js";
 
@@ -65,7 +65,7 @@ test("a série que fica de fora diz por quê, e só pergunta aos links quando ai
   let pedidos = 0;
   const fora = async (t, responder = () => em(t.onde.assinatura[0].s)) => {
     estado.fonte = { enderecosDosEpisodios: async () => (pedidos++, responder()) };
-    const { porque, nosAjustes, episodios } = await comoEntra(t);
+    const { porque, nosAjustes, episodios } = nestaMistura(await comoEntra(t));
     assert.equal(episodios, undefined);
     return [porque, Boolean(nosAjustes)];
   };
@@ -89,10 +89,41 @@ test("a série que fica de fora diz por quê, e só pergunta aos links quando ai
   assert.equal(pedidos, 4);
   estado.fonte = { enderecosDosEpisodios: async () => em("hbomax") };
   estado.ajustes.meus = ["hbomax", "mercadoplay"];
-  assert.equal(quais((await comoEntra(nosDois)).episodios).split(", ").length, 5, "basta um que a TV abra");
+  assert.equal(quais((await comoEntra(nosDois)).naOrdem).split(", ").length, 5, "basta um que a TV abra");
 });
 
-const entram = (...titulos) => Promise.all(titulos.map(comoEntra));
+const entram = (...titulos) => Promise.all(titulos.map(async (t) => nestaMistura(await comoEntra(t))));
+const aoAcaso = (...titulos) => Promise.all(titulos.map(async (t) => nestaMistura(await comoEntra(t), true)));
+
+/* Decisão do Rafael: README.md, o episódio aleatório. */
+test("nos episódios aleatórios, cada série dá qualquer um que a pessoa ainda não viu e que a TV abre, de qualquer temporada", async () => {
+  const vista = { ...rick, vistos: { 1: "1-2" } };
+  const semA2 = em("hbomax", ({ temporada, episodio }) => temporada === 2 && episodio === 1);
+  const saem = podemSair(vista, semA2);
+  assert.deepEqual([quais(saem).split(", ").sort(), quais(saem.filter((e) => e.solto))], [["T1 E3", "T2 E2"], "T2 E2"], "o próximo dela não é solto");
+  const longa = serie(1, "Série 1", [[1, 20], [2, 20]], [HBO]);
+  const ordens = new Set(Array.from({ length: 10 }, () => quais(podemSair(longa, em("hbomax")))));
+  assert.ok(ordens.size > 1 && ![...ordens].includes(quais(podemPassar(longa, em("hbomax")))), "embaralhados");
+
+  // Na ordem, a série para na temporada que o streaming não tem; ao acaso, ela entra com as outras.
+  estado.fonte = { enderecosDosEpisodios: async () => em("hbomax", ({ temporada }) => temporada === 1) };
+  const sabida = await comoEntra(rick);
+  assert.equal(nestaMistura(sabida).porque, "Não achei T1 E1 nos seus streamings.");
+  assert.equal(quais(nestaMistura(sabida, true).episodios).split(", ").sort().join(), "T2 E1,T2 E2");
+  estado.fonte = { enderecosDosEpisodios: async () => em("netflix") };
+  estado.ajustes.meus = ["hbomax"];
+  assert.equal(nestaMistura(await comoEntra(rick), true).porque, "Não achei nenhum episódio dela nos seus streamings.");
+  assert.equal(nestaMistura(await comoEntra(bobs), true).porque, "Está no Disney+, que você não acendeu nos seus streamings.", "o motivo de não entrar é o mesmo");
+});
+
+test("a fila de episódios aleatórios diz ao servidor que cada um é solto, e não repete nenhum", async () => {
+  const fila = sortearFila(await aoAcaso(rick, bojack));
+  assert.deepEqual([fila.length, new Set(nomes(fila)).size, nomes(fila.filter((e) => !e.solto)).length], [9, 9, 2], "só o próximo de cada uma não é solto");
+  estado.fonte = { enderecosDosEpisodios: async () => em("hbomax", ({ episodio }) => episodio === 1) };
+  const [primeiro] = sortearFila(await aoAcaso(serie(7, "Um só", [[1, 2]], [HBO])));
+  assert.deepEqual(primeiro, { id: "serie-7", temporada: 1, episodio: 2, solto: true, ms: 22 * UM_MINUTO, nome: "Um só T1 E2", servico: { s: "hbomax", nome: "HBO Max" }, link: "https://hbomax.exemplo/1/2", video: null });
+});
+
 const nomes = (fila) => fila.map((e) => e.nome);
 
 test("a fila reveza as séries, cada uma na ordem dela, até acabarem os episódios", async () => {

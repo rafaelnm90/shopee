@@ -67,6 +67,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
       await botao("Sortear").click();
       await elo("Ver a ficha").waitFor();
       assert.equal(await botao("Dos catálogos").count(), 0, "sortear dos catálogos gastaria pesquisa");
+      assert.equal(await pagina.getByRole("switch").count(), 0, "daqui não se sabem os episódios de série nenhuma");
       await c.fiscalizar("sorteio");
       await pagina.goto(`${casa.endereco}/#ajustes`);
       await pagina.getByText("com 2 títulos na lista").waitFor();

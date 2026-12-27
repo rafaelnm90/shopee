@@ -10,7 +10,7 @@
  * para descobrir como cada aplicativo dela fala).
  */
 
-import { MAIS_SEGUIDOS, PARTE_VISTA, mesmoEpisodio, sigla, vemAntes } from "../publico/js/episodios.js";
+import { MAIS_SEGUIDOS, PARTE_VISTA, mesmoEpisodio, oEpisodio, sigla, vemAntes } from "../publico/js/episodios.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
@@ -92,19 +92,19 @@ export const desligar = (banco, { desde }) => banco.prepare("DELETE FROM ajudant
 /* O que a pessoa foi ver. */
 
 /**
- * O que ela foi ver na TV, no lugar do que estivesse guardado: {em, t, servicos: [{s, nome}], partes: [{temporada, episodio,
- * ms}]}, uma parte só no filme e uma para cada episódio na série. Quem já estava vendo diz também quanto já viu da primeira, `ja`, em
- * ms, e em que streaming aberto, o `n` do abertoAgora (quem_via.js). Com o `trocar`, no lugar do `em`, as partes são o que passa de
- * verdade na série que já está na TV. Sem o título, ela desistiu do que tem o `id` ou, sem ele, do que estiver nela. Devolve
- * false para o pedido torto.
+ * O que ela foi ver na TV, no lugar do que estivesse guardado: {em, t, servicos: [{s, nome}], partes: [{temporada, episodio, solto,
+ * ms}]}, uma parte só no filme e uma para cada episódio na série, com o `solto` nos que ela vê ao acaso (episodios.js). Quem já estava
+ * vendo diz também quanto já viu da primeira, `ja`, em ms, e em que streaming aberto, o `n` do abertoAgora (quem_via.js). Com o
+ * `trocar`, no lugar do `em`, as partes são o que passa de verdade na série que já está na TV. Sem o título, ela desistiu do que tem o
+ * `id` ou, sem ele, do que estiver nela. Devolve false para o pedido torto.
  */
 export async function foiVerNaTv(banco, gaveta, { em, t, id, servicos, partes, trocar, n = null, ja = null }, agora = Date.now()) {
   if (t === null) {
     await parar(gaveta, agora, id);
     return true;
   }
-  const certas = (Array.isArray(partes) ? partes : []).slice(0, MAIS_SEGUIDOS).map((p) => ({ ...(p?.episodio && { temporada: p.temporada, episodio: p.episodio }), ms: p?.ms }));
-  const certa = (p) => Object.values(p).every((n) => inteiro(n) !== null) && p.ms >= UM_MINUTO;
+  const certas = (Array.isArray(partes) ? partes : []).slice(0, MAIS_SEGUIDOS).map((p) => ({ ...(p?.episodio && oEpisodio(p)), ms: p?.ms }));
+  const certa = ({ solto, ...p }) => Object.values(p).every((n) => inteiro(n) !== null) && p.ms >= UM_MINUTO;
   const conferido = tituloConferido(t);
   if (!conferido || !(trocar || Number.isInteger(em)) || !certas.length || !certas.every(certa)) return false;
   if (ja !== null && (inteiro(ja) === null || ja >= certas[0].ms * PARTE_VISTA)) return false;
@@ -389,10 +389,10 @@ export async function comoVaiOToque(gaveta, em, agora = Date.now()) {
 function oQueEstaNaTv(vendo, agora) {
   const { t, partes, parte, visto, posicao, certoEm, duvida, mistura } = vendo;
   const { n, onde = null, respostas } = duvida ? perguntaDeAgora(vendo) : {};
-  const { temporada, episodio } = partes[parte] || {};
+  const daVez = partes[parte]?.episodio ? partes[parte] : null;
   return {
-    id: t.id, titulo: t.titulo, episodio: episodio ? sigla(t, partes[parte]) : "", onde, texto: comoEsta(vendo),
-    daVez: episodio ? { temporada, episodio, visto: posicao ? null : visto } : null,
+    id: t.id, titulo: t.titulo, episodio: daVez ? sigla(t, daVez) : "", onde, texto: comoEsta(vendo),
+    daVez: daVez && { ...oEpisodio(daVez), visto: posicao ? null : visto },
     duvida: respostas ? { n, respostas } : null, aberto: duvida?.nele ? emAberto({ ...duvida.nele, ate: certoEm }, agora) : null,
     mistura: mistura ? aMistura(vendo) : null,
   };

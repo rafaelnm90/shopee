@@ -1,12 +1,12 @@
 /** A tela da mistura (mistura.js): as séries do tópico que entram, as que ficam de fora e por quê, o que falta para a TV, e o botão que começa. */
 
 import { abreNaTv, abrirAjudante, ajudantes } from "./ajudante.js";
-import { avisar, h, icone, plural } from "./base.js";
+import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
 import { sigla } from "./episodios.js";
 import { ordenar, parteDaLista } from "./filtros.js";
-import { comoEntra, pedirOsTempos, sortearFila } from "./mistura.js";
+import { comoEntra, nestaMistura, pedirOsTempos, sortearFila } from "./mistura.js";
 import { ouvir } from "./nucleo.js";
-import { explicar, recadoVivo } from "./pecas.js";
+import { chaveDoAleatorio, explicar, recadoVivo } from "./pecas.js";
 import { abrirPorCima, botaoDoTitulo, tituloParado } from "./por_cima.js";
 import { dadosDoServico } from "./servicos.js";
 import { doTopico } from "./topicos.js";
@@ -28,14 +28,17 @@ const recadoDoQueFalta = () => recadoVivo(({ ajudante, daqui, nome }) => ajudant
     daqui && h("div", { class: "botoes" }, h("button", { type: "button", class: "botao", onclick: abrirAjudante }, "Abrir o ajudante")),
   ]);
 
-export function abrirMistura(topico) {
+/** Abre a mistura do tópico. Com o episódio `aleatorio`, que a pessoa já pediu no sorteio, a chave dele vem ligada. */
+export function abrirMistura(topico, { aleatorio = false } = {}) {
   const paraVer = ordenar(doTopico(topico), "recentes").filter((t) => parteDaLista(t) === "quero");
   const series = paraVer.filter((t) => t.tipo === "serie");
   const filmes = paraVer.length - series.length;
-  /** Como cada série fica, pelo id, assim que se sabe; e as que a pessoa apagou. */
+  /** O que se sabe de cada série, pelo id, assim que chega; e as que a pessoa apagou. */
   const respostas = new Map();
   const apagadas = new Set();
-  const acesas = () => [...respostas.values()].filter(({ t, episodios }) => episodios && !apagadas.has(t.id));
+  /** Como cada uma de que já se sabe fica nesta mistura. */
+  const sabidas = () => series.filter(({ id }) => respostas.has(id)).map(({ id }) => nestaMistura(respostas.get(id), aleatorio));
+  const acesas = () => sabidas().filter(({ t, episodios }) => episodios && !apagadas.has(t.id));
 
   const falta = recadoDoQueFalta();
   const linhas = new Map(series.map((t) => [t.id, h("li", null, tituloParado(t, "Procurando os episódios…"))]));
@@ -51,10 +54,17 @@ export function abrirMistura(topico) {
     misturar({ topico, fila }).catch((erro) => avisar(explicar(erro)));
   } }, icone("catalogos"), "Começar na TV");
 
+  const chave = chaveDoAleatorio({ ligada: aleatorio, aoMudar(ligada) {
+    aleatorio = ligada;
+    sabidas().forEach(escrever);
+    arrumar();
+  } });
+  const continua = h("span");
+
   function linhaDaSerie({ t, episodios, porque }) {
     if (!episodios) return tituloParado(t, porque);
-    const [{ lugar, ...primeiro }] = episodios;
-    return botaoDoTitulo(t, { aceso: true, apoio: `A partir do ${sigla(t, primeiro)} · ${dadosDoServico(lugar.s).nome}`, aoTocar(entra) {
+    const quais = aleatorio ? plural(episodios.length, "episódio por ver", "episódios por ver") : `A partir do ${sigla(t, episodios[0])}`;
+    return botaoDoTitulo(t, { aceso: !apagadas.has(t.id), apoio: `${quais} · ${dadosDoServico(episodios[0].lugar.s).nome}`, aoTocar(entra) {
       apagadas[entra ? "delete" : "add"](t.id);
       atualizar();
     } });
@@ -65,27 +75,35 @@ export function abrirMistura(topico) {
     comecar.disabled = Boolean(oQueFalta()) || respostas.size < series.length || !acesas().length;
   }
 
-  async function perguntar(t) {
-    const resposta = await comoEntra(t);
-    respostas.set(t.id, resposta);
-    linhas.get(t.id).replaceChildren(linhaDaSerie(resposta));
-    const semLugar = series.filter(({ id }) => respostas.get(id)?.porque);
-    deFora.replaceChildren(...semLugar.map(({ id }) => linhas.get(id)));
-    fora.hidden = !semLugar.length && !filmes;
-    ajustar.hidden = !semLugar.some(({ id }) => respostas.get(id).nosAjustes);
+  const escrever = (serie) => linhas.get(serie.t.id).replaceChildren(linhaDaSerie(serie));
+
+  /** Cada linha na lista dela: a das que entram, com as que ainda não se sabe, ou a das que ficam de fora. */
+  function arrumar() {
+    const semLugar = new Map(sabidas().filter((serie) => serie.porque).map((serie) => [serie.t.id, serie]));
+    const asLinhas = (quais) => quais.map(({ id }) => linhas.get(id));
+    trocarFilhos(entram, asLinhas(series.filter(({ id }) => !semLugar.has(id))));
+    trocarFilhos(deFora, asLinhas(series.filter(({ id }) => semLugar.has(id))));
+    fora.hidden = !semLugar.size && !filmes;
+    ajustar.hidden = ![...semLugar.values()].some((serie) => serie.nosAjustes);
     entram.hidden = !entram.children.length;
     nenhuma.hidden = !entram.hidden;
+    continua.textContent = aleatorio ? "" : " Cada série continua de onde você parou.";
     atualizar();
     if (respostas.size === series.length && acesas().length) pedirOsTempos(acesas());
   }
 
-  ajustar.hidden = true;
+  async function perguntar(t) {
+    respostas.set(t.id, await comoEntra(t));
+    escrever(nestaMistura(respostas.get(t.id), aleatorio));
+    arrumar();
+  }
+
   const parar = ouvir(atualizar);
   const el = abrirPorCima({ classe: "dos-titulos", titulo: "Misturar na TV", aoFechar: parar },
-    h("p", null, `Sorteio um episódio de ${topico} atrás do outro: quando um acaba na TV, abro o seguinte sozinho. Cada série continua de onde você parou.`),
-    h("div", { class: "rolo" }, falta.el, entram, nenhuma, fora,
+    h("p", null, `Sorteio um episódio de ${topico} atrás do outro: quando um acaba na TV, abro o seguinte sozinho.`, continua),
+    h("div", { class: "rolo" }, falta.el, chave.el, entram, nenhuma, fora,
       h("p", { class: "apoio" }, "Dica: no seu perfil do streaming, desligue a reprodução automática do próximo episódio. Sem isso, ele pode aparecer por alguns segundos antes do sorteado.")),
     h("footer", null, comecar));
-  atualizar();
+  arrumar();
   series.forEach(perguntar);
 }

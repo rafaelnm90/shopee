@@ -3,7 +3,7 @@
  * passagem de um episódio ao outro e o que acabou. Nada aqui fala com o banco: tudo mexe no `vendo` (ajudante.js).
  */
 
-import { PARTE_VISTA, episodiosDe, mesmoEpisodio } from "../publico/js/episodios.js";
+import { PARTE_VISTA, episodiosDe, mesmoEpisodio, oEpisodio } from "../publico/js/episodios.js";
 import { abreSozinha, ehEste, episodioDa, mostrando, naTelaInicial, servicoDa } from "./tv.js";
 
 export const UM_MINUTO = 60_000;
@@ -80,12 +80,12 @@ export function tvDaVez(vendo, rodada) {
   return rodada.reduce((melhor, olhada) => (pontos(olhada) > pontos(melhor) ? olhada : melhor));
 }
 
-/** O filme, ou este episódio e os seguintes, cada um com o mesmo tempo. */
+/** O filme, ou este episódio e os seguintes, cada um com o mesmo tempo. O que o streaming emenda num solto também é solto. */
 export function partesDaqui(t, primeiro, ms, quantas = SEGUIDOS) {
   if (!primeiro) return [{ ms }];
   const todos = episodiosDe(t);
   const daqui = todos.findIndex((e) => mesmoEpisodio(e, primeiro));
-  return todos.slice(daqui, daqui + quantas).map((e) => ({ ...e, ms }));
+  return todos.slice(daqui, daqui + quantas).map((e) => ({ ...oEpisodio({ ...e, solto: primeiro.solto }), ms }));
 }
 
 const irPara = (vendo, parte, visto = 0) => Object.assign(vendo, { parte, visto, marcada: false });
@@ -153,7 +153,7 @@ function mudarDeParte(vendo, olhada, voltou) {
   if (na ? mesmoEpisodio(na, vendo.partes[vendo.parte]) : !acabou) return [];
   const vistas = fechar(vendo);
   const lugar = na ? vendo.partes.findIndex((p) => mesmoEpisodio(p, na)) : vendo.parte + 1;
-  if (lugar < 0) vendo.partes = partesDaqui(vendo.t, na, vendo.partes[0].ms, vendo.mistura ? 1 : SEGUIDOS);
+  if (lugar < 0) vendo.partes = partesDaqui(vendo.t, { ...na, solto: vendo.partes[0].solto }, vendo.partes[0].ms, vendo.mistura ? 1 : SEGUIDOS);
   irPara(vendo, Math.max(0, lugar));
   return vistas;
 }

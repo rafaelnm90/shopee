@@ -21,8 +21,8 @@ const DE_NOVO = 30_000;
  */
 let sei = { ligados: [], versao: null, daqui: 0, convite: 0, ...lerDoCelular() };
 /**
- * O que está na TV agora, {id, titulo, episodio, onde, texto, daVez, duvida, aberto, mistura}: o `daVez`, {temporada, episodio, visto},
- * é o episódio que se conta e quanto já passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta de se é a
+ * O que está na TV agora, {id, titulo, episodio, onde, texto, daVez, duvida, aberto, mistura}: o `daVez`, {temporada, episodio, solto,
+ * visto}, é o episódio que se conta e quanto já passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta de se é a
  * pessoa que está vendo, com o `onde`, "A TV está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só disse o streaming
  * e o título é um palpite; e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular
  * ou Continuar, que não vale enquanto se espera a resposta ao último toque.
@@ -151,7 +151,7 @@ export function ondeNaTv(t) {
 export const passaNo = (t, s) => nosAplicativos([ondeVer(t), ondeAlugar(t)].find((l) => l.length) || []).some((outro) => outro.s === s);
 
 /** O título e o tempo de cada parte, como o servidor os recebe. As `partes` são as do vendo.js. */
-const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, de, ate }) => ({ temporada, episodio, ms: ate - de })) });
+const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, solto, de, ate }) => ({ temporada, episodio, solto, ms: ate - de })) });
 
 /**
  * A pessoa foi ver na TV o título `t`, ou já o está vendo há `ja` ms, no streaming aberto de número `n`. O ajudante de outro celular

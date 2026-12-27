@@ -196,6 +196,9 @@ export const quemAbre = ({ s, canal }) => ({ "Prime Video": "prime", "Apple TV":
 /** Como é a página de um título no streaming, para quem vai procurar por ela; null quando não se sabe. */
 export const exemploDaPagina = (servico) => PAGINAS[quemAbre(servico)]?.exemplo || null;
 
+/** Se o endereço é do site do próprio streaming. */
+export const ehDoSite = (servico, endereco) => Boolean(PAGINAS[quemAbre(servico)]?.site.test(String(endereco ?? "").match(/^https:\/\/([a-z0-9.-]+)(?=[/?]|$)/)?.[1] ?? ""));
+
 /** O endereço conferido da página de um título; null quando não é do site do streaming ou não é a página de um título. */
 export function paginaNoServico(servico, endereco) {
   const pagina = PAGINAS[quemAbre(servico)];

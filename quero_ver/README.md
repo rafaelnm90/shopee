@@ -219,6 +219,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, em dois vídeos com títulos de um desenho que estavam fora da ordem dele: "esses dois daqui [estão] fora, devia estar
   dentro". Por isso entra na ordem da franquia tudo o que tem os personagens dela, por mais curto que seja. O que só fala dela fica de
   fora: "pelo visto é um documentário, então ele realmente não tem que estar na sequência não".
+- 27/12/2026, num vídeo do Sortear: "deveria ter um item que eu aciono em algum canto e fala: não, pode ir episódio aleatório, porque
+  esses sitcoms geralmente, como os desenhos, não têm sequência". E, logo depois: "não quer dizer que sempre vou querer isso. Eu tenho
+  que declarar que eu quero". Por isso o Sortear continua o mesmo, um título de cada vez, com a série no próximo episódio dela, e o
+  Episódio aleatório é uma chave que começa sempre desligada, ali e no Misturar na TV. Com ela ligada, só saem séries, sem esperar as
+  que vêm antes, e de cada uma um episódio que ele ainda não viu, de qualquer temporada. O que ele vê assim conta como visto e não
+  muda o próximo da série: quem segue nela continua de onde parou. O Misturar na TV fica também no Sortear, quando há um tópico
+  escolhido.
 
 ## Onde fica cada coisa
 
@@ -279,6 +286,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
     na TV.
   - `mistura.js` e `mistura_na_tela.js`: que séries de um tópico a TV pode passar uma atrás da outra, por que as outras ficam de
     fora, e o sorteio da fila, com o endereço de cada episódio.
+  - `episodio_aleatorio.js`: o episódio que sai no sorteio com a chave ligada, e onde ele abre.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
   - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vou ver na TV, mostrar como vai e levar as respostas dela.
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.

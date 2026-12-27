@@ -108,6 +108,9 @@ export function ligarFonte(fonte) {
 
 export const lista = () => [...estado.titulos.values()];
 
+/** Se o streaming é da pessoa: quem não disse quais assina pode ter qualquer um. */
+export const assina = (s) => !estado.ajustes.meus.length || estado.ajustes.meus.includes(s);
+
 /** O título da lista que é o mesmo deste, venha de onde vier: pelo id ou pelo nome, o tipo e o ano (com um de folga). */
 export function naLista(t) {
   const direto = estado.titulos.get(t.id);
@@ -151,7 +154,7 @@ function entrar(t, agora = Date.now()) {
   const antes = naLista(t);
   const { vistoEm, ...ficha } = antes || t;
   // A série que a pessoa já tinha visto toda é para ver de novo, do começo.
-  if (antes?.estado === "visto" || (antes && emDia(antes))) ficha.vistos = paradas.get(antes.id);
+  if (antes?.estado === "visto" || (antes && emDia(antes))) Object.assign(ficha, { vistos: null, soltos: null, ...paradas.get(antes.id) });
   const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || agora });
   if (pulou(item)) pularNaOrdem(item, false);
   return { item, desfazer: () => (antes ? guardar(antes) : tirar(item.id)) };
@@ -196,7 +199,7 @@ export function remover(id) {
 export function marcarVisto(t) {
   const antes = naLista(t);
   const ficha = antes || t;
-  if (ficha.estado === "quero") paradas.set(ficha.id, ficha.vistos);
+  if (ficha.estado === "quero") paradas.set(ficha.id, { vistos: ficha.vistos, soltos: ficha.soltos });
   const item = guardar(comoVisto(ficha));
   if (!antes && !item.completo && estado.fonte?.automatica && item.tmdb) completar(item.id).catch(() => {});
   return () => (antes ? guardar(antes) : tirar(item.id));
