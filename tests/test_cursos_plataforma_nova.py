@@ -2396,6 +2396,24 @@ def test_os_links_com_nome_sao_so_os_do_texto_da_aula():
     assert not nova.aula_na_frente(_xml([PAGINA, _no("TextView", (42, 1230, 800, 1285), "Uma loja de livros")]))
 
 
+def test_o_link_que_quebra_em_duas_linhas_e_segurado_na_linha_dele():
+    # 27/12/2026, aula 124 do curso 26: "Creme intensivo para pele: (CLIQUE / AQUI)". A caixa do link cobre as duas linhas, e o meio
+    # dela caía no "intensivo": o Chrome selecionava a palavra, e dois links de uma aula ficaram sem o endereço.
+    duas = (84, 1500, 900, 1618)
+    pagina = _xml([PAGINA, BARRA, _no("Button", (879, 309, 1039, 414), "A", clicavel=True),
+                   _no("TextView", (42, 1230, 800, 1285), "Módulo dois • Conteúdo 2"),
+                   _no("TextView", (84, 1500, 640, 1559), "Um creme para a pele:"),
+                   _no("View", duas, descricao="(CLIQUE AQUI)", clicavel=True),
+                   _no("View", (84, 1700, 400, 1759), descricao="(CLIQUE AQUI)", clicavel=True),
+                   _no("View", (42, 1940, 1039, 2040), descricao="Próximo conteúdo", clicavel=True)])
+    (nome, (x, y)), uma_linha = nova.links_com_nome(pagina)
+    assert nome == "(CLIQUE AQUI)" and 84 < x < 110 and 1559 < y < 1618          # o começo da 2ª linha, onde só há o link
+    assert uma_linha == ("(CLIQUE AQUI)", (242, 1729))
+    # O fim da 1ª linha fica de reserva, para quando o começo da última está embaixo de um botão.
+    assert cursos_robo.pontos_do_link(duas)[1] == (888, 1529)
+    assert cursos_robo.pontos_do_link((84, 1500, 884, 1677))[0] == (96, 1648)     # três linhas
+
+
 def test_cada_link_com_nome_e_aberto_so_para_ver_e_o_que_ele_deu_vai_no_texto(bm, monkeypatch, tmp_path):
     # Pedido do Rafael (25/12/2026, às 16h13): "ela pede pra ler o livro , eu acredito q ela disponibilizou, pode ler o livro".
     # A leitura guardava só "O livro: CLIQUE AQUI", sem o endereço, e nada era aberto.
@@ -2441,6 +2459,27 @@ def test_cada_link_com_nome_e_aberto_so_para_ver_e_o_que_ele_deu_vai_no_texto(bm
     lidos, _porque = nova._abrir_os_links_da_aula(Celular(), pasta, links, lambda s: None, None, 26, 4,
                                                   cursos_robo._agora())
     assert len(abertos) == 1 and lidos[0]["ja_lido"]["aula"] == 3
+
+
+def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, tmp_path):
+    # O "clique aqui" da tela seguinte leva a outro endereço, e o que falhou numa tela tem outra vez na de baixo. Já o link com nome
+    # próprio, que as duas telas mostram, é segurado uma vez só.
+    def tela(y, *nomes):
+        return _xml([PAGINA, BARRA, _no("Button", (879, 309, 1039, 414), "A", clicavel=True), _no("TextView", (84, y, 400, y + 40), f"Linha {y}"),
+                     *[_no("View", (84, y + 60 * vez, 500, y + 60 * vez + 59), descricao=nome, clicavel=True)
+                       for vez, nome in enumerate(nomes, 1)]])
+    telas, segurados = [tela(1000, "Clique aqui", "A planilha da aula"), tela(1300, "A planilha da aula", "Clique aqui")], []
+    enderecos = iter(["https://um.exemplo", "https://planilha.exemplo", "https://dois.exemplo"])
+    monkeypatch.setattr(cursos_robo, "endereco_do_link", lambda d, ponto, pausa: segurados.append(ponto) or next(enderecos))
+    monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda d, caminho: None)
+    monkeypatch.setattr(nova, "_rolar", lambda d, pausa, xml=None: telas.pop(0) if len(telas) > 1 else None)
+
+    class Celular:
+        def dump_hierarchy(self):
+            return telas[0]
+    _textos, links, _telas, _parou = nova._ler_a_pagina(Celular(), str(tmp_path), lambda s: None)
+    assert links == [("Clique aqui", "https://um.exemplo"), ("A planilha da aula", "https://planilha.exemplo"),
+                     ("Clique aqui", "https://dois.exemplo")] and len(segurados) == 3
 
 
 @pytest.mark.parametrize("endereco, porque", [

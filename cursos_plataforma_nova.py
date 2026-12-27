@@ -2495,9 +2495,9 @@ def links_da_publicacao(xml):
 
 def links_com_nome(xml):
     """
-    Os links do texto da aula à vista e livres para o dedo, [(texto, centro)], na ordem da página: o nó clicável com a
-    descrição, como na plataforma de antes, abaixo do cabeçalho e até a lista dos módulos. Ficam de fora o caminho no alto
-    da página, o Anterior e o Próximo, o que tem o endereço por extenso (links_da_publicacao) e o cortado no pé da tela.
+    Os links do texto da aula à vista e livres para o dedo, [(texto, o ponto onde o dedo o segura)], na ordem da página: o nó
+    clicável com a descrição, como na plataforma de antes, abaixo do cabeçalho e até a lista dos módulos. Ficam de fora o caminho
+    no alto da página, o Anterior e o Próximo, o que tem o endereço por extenso (links_da_publicacao) e o cortado no pé da tela.
     """
     nos = _nos_da_pagina(xml)
     perfil = _no_do_perfil(xml)
@@ -2505,10 +2505,13 @@ def links_com_nome(xml):
     fim = min((m["caixa"][1] for m in modulos_na_tela(xml)), default=max((no["caixa"][3] for no in nos), default=0))
     links = []
     for no in nos:
-        texto, centro = " ".join(no["descricao"].split()), _centro(no["caixa"])
-        if (cursos_robo._e_link(no) and not LINK.search(texto) and not FIXO_DA_PAGINA.fullmatch(texto)
-                and comeco < centro[1] < fim - FOLGA_DA_BORDA and ponto_livre(xml, centro)):
-            links.append((texto, centro))
+        texto = " ".join(no["descricao"].split())
+        if not cursos_robo._e_link(no) or LINK.search(texto) or FIXO_DA_PAGINA.fullmatch(texto):
+            continue
+        livre = next((ponto for ponto in cursos_robo.pontos_do_link(no["caixa"])
+                      if comeco < ponto[1] < fim - FOLGA_DA_BORDA and ponto_livre(xml, ponto)), None)
+        if livre:
+            links.append((texto, livre))
     return links
 
 
@@ -2814,8 +2817,10 @@ def _ler_a_pagina(d, pasta, pausa, anexos=None, primeiro=1):
         # Na tela que não andou, os links já foram segurados.
         com_nome = links_com_nome(xml) if retrato != antes else []
         for texto, ponto in com_nome:
-            # O mesmo nome pode levar a outros endereços: o repetido na tela é segurado de novo, e sai pelo endereço.
-            unico = abriu or sum(1 for outro, _ponto in com_nome if outro == texto) == 1
+            # O mesmo nome pode levar a outros endereços: o repetido na tela é segurado de novo, e sai pelo endereço. O "clique
+            # aqui" sozinho na tela também: ele pode ser outro que o da tela de antes.
+            unico = abriu or (sum(1 for outro, _ponto in com_nome if outro == texto) == 1
+                              and not cursos_robo.NOME_DE_QUALQUER_LINK.fullmatch(texto))
             if toques >= cursos_robo.TOQUES_LONGOS_POR_AULA or (unico and any(lido == texto for lido, _end in links)):
                 continue
             toques += 1

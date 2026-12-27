@@ -436,6 +436,16 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     acaba nos 30 dias. E, quando se sai para o Eu e se volta, ela continua onde foi deixada; só o toque no filtro ("Lives, Vídeos e
     Prêmios") a leva de volta ao alto, e é por ele que o robô entra. **Regra:** antes de prometer um dado antigo do app, ver até onde a
     lista vai; e toda leitura de lista começa por um toque que a leva ao começo, nunca por onde a tela parou.
+75. **O meio da caixa não é o meio do link** (27/12, 3h27, aula 124 do curso 26, Motorola). O link do fim da frase quebrou em duas linhas,
+    "(CLIQUE" em cima e "AQUI)" embaixo. A caixa dele na leitura da tela cobre as duas linhas inteiras, e o meio dela cai na frase: o dedo
+    segurado selecionou uma palavra, abriu o Copiar | Selecionar tudo, e dois links da aula ficaram sem o endereço. O registro só dizia
+    "o menu do link não abriu". **Regra:** o que tem mais de uma linha é tocado no começo da última linha ou no fim da primeira
+    (`cursos_robo.pontos_do_link`). E o nome "clique aqui" não diz qual é o link: sai pelo endereço, nunca pelo nome já lido.
+76. **O app volta onde parou, e a janela tem dois voltares** (27/12, 4h10 a 4h35, Editar Perfil da Shopee, Motorola). A 1ª olhada acabou
+    com o app aberto no Perfil, e a seguinte, que começava pelo Eu, parou no 1º passo, porque o abrir só traz o app para a frente. E, com o
+    teclado aberto, o 1º voltar fecha só ele: a janela do nome continuou por cima, o toque seguinte a fechou, e o voltar de depois saiu da
+    página. **Regra:** o explorar que sai do começo do app acaba com o `fechar`; e, na janela com o teclado, são dois voltares, com o caso
+    guardado logo depois para conferir em que tela se está.
 
 ## O que deu certo e vale repetir
 

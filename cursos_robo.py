@@ -4343,12 +4343,35 @@ def links_da_aula(xml):
     return [no["descricao"] for no in _nos_da_aula(xml) if _e_link(no)]
 
 
+LINHA_DO_LINK = 59                  # px de uma linha do texto da aula no Motorola
+FOLGA_NA_LINHA = 12                 # px da ponta da linha: menos que a letra mais estreita
+
+
+def pontos_do_link(caixa):
+    """
+    Onde o dedo segura o link, do melhor para o outro: o meio dele ou, no que quebra em duas linhas ou mais, o começo da última linha e o
+    fim da primeira. A caixa desse cobre as linhas inteiras, e o meio dela cai no texto do lado: em 27/12/2026, no "(CLIQUE / AQUI)" do
+    fim da frase, o dedo selecionava uma palavra da frase, e o link ficava sem o endereço.
+    """
+    x1, y1, x2, y2 = caixa
+    linhas = round((y2 - y1) / LINHA_DO_LINK)
+    if linhas < 2:
+        return [_centro(caixa)]
+    meia = (y2 - y1) // (2 * linhas)
+    return [(min(x1 + FOLGA_NA_LINHA, x2), y2 - meia), (max(x2 - FOLGA_NA_LINHA, x1), y1 + meia)]
+
+
+# O nome que não diz qual é o link: o mesmo "clique aqui" leva a outro endereço na linha de baixo, ou na tela seguinte.
+NOME_DE_QUALQUER_LINK = re.compile(r"\W*(?:(?:clique|clica|toque|acesse|entre|veja|baixe)\W*)?"
+                                   r"(?:(?:aqui|agora|neste|nesse|link|o|no)\W*)*", re.I)
+
+
 def links_na_tela(xml):
     """
-    Os links da aula à vista, [(texto, centro)], na ordem da página (o mesmo nome pode levar a outros endereços): só os
-    que aparecem na tela (_nos_da_aula_a_vista), os únicos que o dedo pode segurar.
+    Os links da aula à vista, [(texto, o ponto onde o dedo o segura)], na ordem da página (o mesmo nome pode levar a outros
+    endereços): só os que aparecem na tela (_nos_da_aula_a_vista), os únicos que o dedo pode segurar.
     """
-    return [(no["descricao"], _centro(no["caixa"])) for no in _nos_da_aula_a_vista(xml) if _e_link(no)]
+    return [(no["descricao"], pontos_do_link(no["caixa"])[0]) for no in _nos_da_aula_a_vista(xml) if _e_link(no)]
 
 
 def _caixa_do_elemento(elemento):

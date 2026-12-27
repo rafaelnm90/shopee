@@ -899,6 +899,26 @@ def test_a_pagina_do_quadro_traz_o_texto_os_links_e_os_comentarios_sem_os_nomes(
     assert "O que a aula ensina" in _texto_guardado(pasta)
 
 
+def test_dois_clique_aqui_na_mesma_pagina_sao_dois_links(monkeypatch, tmp_path):
+    # O nome repetido leva a outro endereço: antes, o segundo era tomado pelo primeiro, já lido.
+    aula, segurados = dict(AULAS_DO_QUADRO[1], links=["CLIQUE AQUI", "CLIQUE AQUI", "A planilha"]), []
+    enderecos = {}
+
+    def pelo_menu(_d, ponto, _pausa):
+        segurados.append(ponto)
+        return enderecos.setdefault(ponto, f"https://exemplo.com/{len(enderecos) + 1}")
+    monkeypatch.setattr(cursos_robo, "endereco_do_link", pelo_menu)
+    monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda _d, _caminho: None)
+    monkeypatch.setattr(cursos_guardados, "_rolar", lambda _d, _pausa, **_: None)
+
+    class Celular:
+        def dump_hierarchy(self):
+            return _tela_do_quadro(aula, descida=600)
+    _textos, links, _telas, _anexos, _ditos = cursos_guardados._ler_a_pagina(Celular(), str(tmp_path), _nada)
+    assert links == [("CLIQUE AQUI", "https://exemplo.com/1"), ("CLIQUE AQUI", "https://exemplo.com/2"),
+                     ("A planilha", "https://exemplo.com/3")] and len(segurados) == 3
+
+
 def test_a_pagina_sem_texto_nem_anexo_nao_fica_guardada(site, paginas, tmp_path):
     vazia = dict(AULAS_DAS_ABAS[1], textos=[])
     d = _com_a_lista(site, [vazia], _tela_das_abas, 32)
