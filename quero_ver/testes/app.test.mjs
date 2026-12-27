@@ -13,8 +13,8 @@ let navegador;
 before(async () => (navegador = await chromium.launch()));
 after(() => navegador.close());
 
-/** Um teste com a própria casa: nada de um passa para o outro. */
-const naCasa = (nome, funcao, opcoesDaCasa) => test(nome, async () => {
+/** Um teste com a própria casa: nada de um passa para o outro. O que fica preso acaba num minuto, para a rodada dizer qual foi. */
+const naCasa = (nome, funcao, opcoesDaCasa) => test(nome, { timeout: 60_000 }, async () => {
   const casa = await abrirCasa(opcoesDaCasa);
   try {
     await funcao(casa, (opcoes) => abrirCelular(navegador, casa, opcoes));
