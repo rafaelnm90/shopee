@@ -461,6 +461,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     parou aos 10 min, dada como inteira, e só quem abriu a 1ª foto ("0:00 / 2:02:20") viu. **Regra:** o número que vem da lista é
     conferido com o que a tela mostra, lido de novo quando ela demora; o que o próprio vídeo já passou deixa de valer, e a gravação
     segue até o fim dele; e, de cada aula, a 1ª foto diz se ela começou do zero e quanto ela tem.
+80. **A sessão vencida pode cair numa porta que ninguém viu** (27/12, 16h32, o site do curso guardado 2, Chrome 159, Motorola). A aula que
+    abria direto passou a levar a uma página "Acessar área de membros", sem campo nenhum, só com o botão "Fazer login com" e o nome da
+    própria plataforma; o e-mail e a senha vêm depois dele. O robô esperou a aula quatro vezes e parou. **Regra:** a página sem campos e
+    com um botão de login é uma etapa do login, e não uma página que não chegou; e o botão só é tocado quando o nome dele é o do site da
+    barra de endereço, nunca o do Google ou da Apple.
 
 ## O que deu certo e vale repetir
 

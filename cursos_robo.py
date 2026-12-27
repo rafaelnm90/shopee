@@ -723,6 +723,11 @@ def campo_em_foco(xml):
 ETAPAS_DO_LOGIN = 4
 ESPERA_DA_ETAPA = 4
 ESCOLHAS_DO_EMAIL = ("continuar com e-mail", "continuar com email", "entrar com e-mail", "entrar com email")
+# A porta da área de membros (o curso guardado 2, em 27/12/2026, às 16h32): com a sessão vencida, o endereço da aula leva a uma página sem
+# campo nenhum, só com o "Fazer login com" e o nome da própria plataforma, e o e-mail e a senha vêm depois dela. O robô só toca nesse
+# botão quando o nome dele é o do site da barra de endereço: no do Google, no da Apple ou noutro login de fora, nunca.
+LOGIN_COM = re.compile(r"\bfazer login com (?P<quem>[a-z0-9 ]{4,40})$")
+LOGINS_DE_FORA = ("google", "apple", "facebook", "microsoft", "whatsapp", "instagram", "tiktok")
 BOTOES_DA_ETAPA = ("continuar", "proximo", "avancar", "entrar", "acessar")
 PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
 PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
@@ -761,12 +766,22 @@ def _centro_do_no(no):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+def _login_do_proprio_site(rotulo, xml):
+    """O botão com esse rótulo (_texto_normal) é o do login da própria plataforma, a do endereço na barra (LOGIN_COM)?"""
+    login = LOGIN_COM.search(rotulo)
+    if not login or login["quem"].startswith(LOGINS_DE_FORA):
+        return False
+    site = re.sub(r"[^a-z0-9]", "", _texto_normal(_sem_o_https(texto_da_barra(xml)).split("/")[0]))
+    return login["quem"].replace(" ", "") in site
+
+
 def etapa_do_login(xml):
     """
-    A etapa do login em etapas que a tela mostra: ("escolha", o centro do "Continuar com e-mail"), ("email", o centro
-    do campo, o centro do botão da etapa ou None), ("senha", o centro do campo, o do botão ou None), ("codigo", None)
-    ou None, quando a tela não é uma etapa do login (também com o e-mail e a senha juntos, o caminho de sempre). Os
-    campos do próprio Chrome, como a barra de endereço, não contam.
+    A etapa do login em etapas que a tela mostra: ("escolha", o centro do "Continuar com e-mail" ou, na porta da área de
+    membros, o do login da própria plataforma), ("email", o centro do campo, o centro do botão da etapa ou None),
+    ("senha", o centro do campo, o do botão ou None), ("codigo", None) ou None, quando a tela não é uma etapa do login
+    (também com o e-mail e a senha juntos, o caminho de sempre). Os campos do próprio Chrome, como a barra de endereço,
+    não contam.
     """
     try:
         raiz = ET.fromstring(xml or "")
@@ -792,7 +807,7 @@ def etapa_do_login(xml):
             continue
         if no.get("clickable") != "true":
             continue
-        if rotulo in ESCOLHAS_DO_EMAIL and escolha is None:
+        if escolha is None and (rotulo in ESCOLHAS_DO_EMAIL or _login_do_proprio_site(rotulo, xml)):
             escolha = centro
         elif rotulo in BOTOES_DA_ETAPA and botao is None:
             botao = centro
@@ -1190,6 +1205,9 @@ def _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela):
             ok, porque = _escrever_no_campo(d, escrever, pausa, lambda t: (campos_do_login(t) or (None, None))[1],
                                             True, acesso["senha"])
             return _entrou(d, escrever, pausa, None, desde, acesso["email"]) if ok else (False, porque)
+        if juntos:
+            # A escolha (a porta da área de membros) levou à página com o e-mail e a senha juntos.
+            return _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso)
         etapa = etapa_do_login(tela)
         if not etapa:
             return False, "o login em etapas parou numa tela que não é de login"

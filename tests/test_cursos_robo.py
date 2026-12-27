@@ -622,6 +622,54 @@ def test_entrar_no_curso_em_etapas_escolhe_o_email_e_escreve_a_senha_so_no_campo
     assert (540, 1108) in celular.toques
 
 
+def _porta_da_area(quem="Plataforma Exemplo", barra="area.plataformaexemplo.test/login?curso=1"):
+    """A página do curso guardado 2 com a sessão vencida, na forma da tela das 16h46 de 27/12/2026: nenhum campo, só o botão."""
+    return ('<hierarchy><node class="android.widget.TextView" text="Acessar área de membros" bounds="[42,1062][1039,1149]" />'
+            f'<node class="android.widget.Button" text="{quem} Fazer login com {quem}" clickable="true" bounds="[283,1553][795,1663]" />'
+            '<node class="android.widget.EditText" resource-id="com.android.chrome:id/url_bar" clickable="true" '
+            f'text="{barra}" password="false" focused="false" bounds="[211,120][691,267]" /></hierarchy>')
+
+
+class PortaDaArea(PaginaDeLogin):
+    """O Chrome na porta da área de membros: o botão da plataforma leva à página com o e-mail e a senha."""
+
+    def __init__(self):
+        super().__init__()
+        self.na_porta = True
+
+    def dump_hierarchy(self):
+        return _porta_da_area() if self.na_porta else super().dump_hierarchy()
+
+    def click(self, x, y):
+        if self.na_porta:
+            self.toques.append((x, y))
+            self.na_porta = not (283 <= x <= 795 and 1553 <= y <= 1663)
+        else:
+            super().click(x, y)
+
+
+def test_a_porta_da_area_de_membros_so_com_o_login_da_propria_plataforma():
+    # 27/12/2026, às 16h32: a 1ª aula do curso 32 não abriu quatro vezes, com o robô parado nesta página.
+    assert cursos_robo.etapa_do_login(_porta_da_area()) == ("escolha", (539, 1608))
+    # O login de fora nunca, nem com o nome dele no endereço; nem o de outra plataforma, nem sem a barra à vista.
+    assert cursos_robo.etapa_do_login(_porta_da_area("Google", "accounts.google.com/signin")) is None
+    assert cursos_robo.etapa_do_login(_porta_da_area("Google")) is None
+    assert cursos_robo.etapa_do_login(_porta_da_area("Outra Coisa")) is None
+    assert cursos_robo.etapa_do_login(_porta_da_area().replace("url_bar", "outro")) is None
+
+
+def test_o_robo_passa_pela_porta_da_area_de_membros_e_entra_com_o_acesso_guardado(bm, monkeypatch):
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
+                      "senha": SENHA_DO_TESTE})
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a: casos.append(a))
+    celular = PortaDaArea()
+    assert cursos_robo.entrar_no_curso(celular, lambda d, texto: d.escrever(texto), lambda tela, alvo: None, pausa=lambda s: None,
+                                       numero=1) == (True, "login feito")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE} and casos == []
+    assert celular.toques == [(539, 1608), (540, 1430), (471, 1044)]
+
+
 def _no_do_site(classe, caixa, texto="", senha=False, foco=False, clicavel=False, dica="", pacote="com.android.chrome"):
     x1, y1, x2, y2 = caixa
     return (f'<node class="android.{classe}" package="{pacote}" text="{texto}" hint="{dica}" password="{str(senha).lower()}" '
