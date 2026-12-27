@@ -4,7 +4,7 @@
  */
 
 import { PARTE_VISTA, episodiosDe, mesmoEpisodio, oEpisodio } from "../publico/js/episodios.js";
-import { abreSozinha, ehEste, episodioDa, mostrando, naTelaInicial, servicoDa } from "./tv.js";
+import { ehEste, episodioDa, mostrando, naTelaInicial, servicoDa } from "./tv.js";
 
 export const UM_MINUTO = 60_000;
 /** Até quanto o tempo entre duas olhadas na TV conta. Quando ela não respondeu no meio, pode ter sido desligada e ligada de novo. */
@@ -73,7 +73,7 @@ export function tvDaVez(vendo, rodada) {
     const aDeAntes = Boolean(vendo) && vendo.tv === olhada.tv;
     // A de antes que não respondeu agora não diz que a pessoa saiu dali (passar).
     const calada = aDeAntes && vendo.certo && Boolean(olhada.erro);
-    const abre = Boolean(vendo?.mistura) && abreSozinha(olhada);
+    const abre = Boolean(vendo?.mistura) && Boolean(olhada.abre);
     return [abre, abre && (vendo.tv ? aDeAntes : olhada.tocando !== true), nele && certeza(vendo, olhada), calada, nele && olhada.tocando !== false, nele && aDeAntes, nele && ehEste(vendo.t, olhada),
       mostrando(olhada), olhada.ligada === true, !olhada.erro, olhada.erro !== "outro-wifi"].map(Number).join("");
   };

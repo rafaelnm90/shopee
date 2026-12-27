@@ -137,9 +137,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026: "e aí eu gostaria de ver tudo misturado, ou seja ele sorteia um, acabou o episódio ele sorteia outro, e por aí em
   diante, porém invés de eu ficar colocando [manualmente] o episódio pra tocar ele faz sozinho, teria como?" Por isso cada tópico tem
   o Sorteio automático na TV: o app sorteia uma fila com os próximos episódios das séries dele, cada uma de onde ele parou, e, quando
-  um acaba, o ajudante abre o seguinte na TV. Só a Google TV deixa o celular abrir um episódio nela. A TV nunca é tomada dele: se ele
-  puser outra coisa no meio, o sorteio acaba; se sair do episódio, ele espera, com o Continuar no aviso; e, com 4 horas sem nenhum
-  toque, pergunta se ele ainda está vendo. O episódio que ele pula não conta como visto.
+  um acaba, o ajudante abre o seguinte na TV. É na Google TV e na Fire TV: a LG e a Samsung só dizem o aplicativo aberto, e, sem saber
+  se ele está em pausa, o seguinte poderia cortar o episódio. A TV nunca é tomada dele: se ele puser outra coisa no meio, o sorteio
+  acaba; se sair do episódio, ele espera, com o Continuar no aviso; e, com 4 horas sem nenhum toque, pergunta se ele ainda está vendo.
+  O episódio que ele pula não conta como visto.
 - 26/12/2026: "Em todos os celulares dentro do app ajudante vai ficar mostrando xiaomi? Ou app reconhece o Cel sozinho?" e "Eu
   gostaria de renomear as [TVs] q vão ficar ligado ou não, pq ele vai ficar procurando ou não?" Por isso, na tela do ajudante, cada TV
   tem o nome que ele quiser e uma chave. A que está com a chave desligada ele não procura nem olha, e, se era nela que ele via algo,
@@ -261,7 +262,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/como_esta.js`: como está, em palavras, o que ele acompanha e cada TV: o aviso que fica no celular, a ficha do título e o
   cartão de cada TV na tela dele.
 - `servidor/a_fundo.js`: o aplicativo da Fire TV que não conta o que toca. O que o ajudante deve ler nele e o que se tira disso. As
-  leituras ficam na tabela `leituras`, para aprender como cada aplicativo se mostra.
+  leituras ficam na tabela `leituras`, para aprender como cada aplicativo se mostra, com o que ela respondeu quando se quis abrir um
+  episódio nela: na linha `abrir em <site>`, o aplicativo que o abriu ou os endereços que o do streaming abre.
 - `servidor/foto.js`: a TV que nunca conta o que toca, como a LG. No toque da pessoa, o nome sai de uma foto da tela dela: a IA copia o
   que está escrito, e este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. A foto não
   fica guardada; o que estava escrito nela, sim, nas `leituras`.
@@ -319,10 +321,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em `tv/`,
   que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca, e a foto da tela, quando a pessoa pede; a Google
   TV e a Fire TV, também o título e o ponto, nos streamings que os dizem. Nos outros, a `AFundo.java` lê na Fire TV o som, as partes
-  do aplicativo e o que está escrito na tela dele, só com os comandos que já vêm nela. Na tela do ajudante (`Tela.java`), cada TV é
-  um `Cartao.java`, que mostra o que o servidor manda. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV
-  e um celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas pelo
-  protocolo delas. Em `pronto/` fica a versão assinada, a que vai para os celulares.
+  do aplicativo e o que está escrito na tela dele, só com os comandos que já vêm nela. Essas duas também abrem um episódio pelo
+  endereço dele: a Google TV o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e
+  manda abrir nele. Na tela do ajudante (`Tela.java`), cada TV é um `Cartao.java`, que mostra o que o servidor manda. O
+  `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um celular emulados, e a Fire TV com a depuração de um Android
+  emulado; a LG e a Samsung, só com TVs de mentira escritas pelo protocolo delas. Em `pronto/` fica a versão assinada, a que vai para os
+  celulares.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
   pasta da versão do Claude e os ícones.
 

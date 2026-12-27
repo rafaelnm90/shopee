@@ -65,8 +65,8 @@ function guardar(novo) {
 /** O que os ajustes mostram: {ligados, versao, daqui}, o `daqui` é o deste celular, se houver. */
 export const ajudantes = () => ({ ligados: sei.ligados, versao: sei.versao, daqui: sei.ligados.find((a) => a.desde === sei.daqui) || null });
 export const temAjudante = () => !estado.noClaude && sei.ligados.length > 0;
-/** Se algum deles olha uma TV que abre sozinha o que o celular manda: só a Google TV deixa (servidor/tv.js). */
-export const abreNaTv = () => sei.ligados.some(({ tipo }) => tipo?.includes("google"));
+/** Se algum deles consegue abrir um episódio numa TV que olha (abreSozinha, no servidor/tv.js). */
+export const abreNaTv = () => sei.ligados.some(({ abre }) => abre);
 export const naTvAgora = () => agora;
 /** As perguntas do que já passou, sem o que a pessoa marcou na lista enquanto isso. */
 export const oQuePassou = () => passou.flatMap((p) => {

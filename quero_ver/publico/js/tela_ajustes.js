@@ -138,10 +138,11 @@ function secaoDoAjudante() {
   const asTvs = h("details", { class: "dobra" },
     h("summary", null, "O que cada TV conta a ele"),
     h("ul", { class: "por-tv" }, [
-      ["Google TV e Android TV", "Contam o que está tocando. Nelas, ele também sorteia sozinho: acaba um episódio, e ele abre o de outra série. É o Sorteio automático na TV, no Sortear e nos seus tópicos."],
+      ["Google TV e Android TV", "Contam o que está tocando."],
       ["Fire TV", "Conta o que está tocando. Alguns streamings, como o Claro tv+, escondem isso, e o ajudante lê o que está escrito na tela. Se ele não reconhecer o filme ou o episódio, pause por uns segundos, para o nome aparecer, e abra o ajudante."],
       ["LG, de 2014 em diante", "Só conta que streaming está aberto. Toque em Vou ver na TV antes de começar ou, no ajudante, em Ler o nome na tela da TV: ele lê numa foto da tela, que não fica guardada."],
       ["Samsung, de 2016 em diante", "Só conta que streaming está aberto. Toque em Vou ver na TV antes de começar."],
+      ["Sorteio automático na TV", "É na Google TV e na Fire TV: acaba um episódio, e ele abre sozinho o de outra série. Fica no Sortear e nos seus tópicos."],
       ["Mais de uma", "No ajudante, você dá um nome a cada TV e escolhe quais ele olha."],
     ].map(([qual, conta]) => h("li", null, h("strong", null, qual), h("span", { class: "apoio" }, conta)))));
 

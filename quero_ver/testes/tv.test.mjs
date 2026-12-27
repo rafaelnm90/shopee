@@ -782,17 +782,23 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await pagina.getByText("Xiaomi 14T (este celular)").waitFor();
     await botao("Voltar").click();
     await botao(AUTOMATICO).click();
-    await tela.getByText("Só a TV com Google TV deixa o celular abrir um episódio nela, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra o ajudante e toque em Pôr outra TV.").waitFor();
+    await tela.getByText("Só a Google TV e a Fire TV deixam o celular abrir um episódio nelas, e o ajudante ainda não conhece a sua. Com ela ligada e o celular no mesmo Wi-Fi, abra o ajudante e toque em Pôr outra TV.").waitFor();
     await tela.getByText("Não achei T1 E1 nos seus streamings.").waitFor();
     assert.equal(await comecar.isEnabled(), false);
     await c.fiscalizar("o sorteio automático com o ajudante de outra TV");
     await botao("Abrir o ajudante", tela).click();
     assert.equal((await c.chamada()).onde, "ligar");
 
-    // Ela põe a Google TV no ajudante e volta: a tela que estava aberta já deixa começar.
-    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    // Ela põe a Fire TV no ajudante e volta. Quem abre nela é a versão nova dele: atualizado, a tela que estava aberta já deixa começar.
+    const daFire = [{ tv: "da sala", tipo: "fire" }];
+    await ajudante.escolher(daFire, 9);
     await voltarDepoisDe(pagina, 0);
-    await tela.getByText("Só a TV com Google TV").waitFor({ state: "hidden" });
+    await tela.getByText("Quem abre os episódios na sua Fire TV é a versão nova do ajudante. Abra o ajudante: ele se atualiza sozinho.").waitFor();
+    assert.equal(await comecar.isEnabled(), false);
+    await c.fiscalizar("o sorteio automático com o ajudante velho");
+    await ajudante.escolher(daFire, 10);
+    await voltarDepoisDe(pagina, 0);
+    await tela.getByText("Quem abre os episódios").waitFor({ state: "hidden" });
     assert.equal(await comecar.isEnabled(), true);
     await botao(/^Dark/, tela).click();
     await botao(/^Succession/, tela).click();

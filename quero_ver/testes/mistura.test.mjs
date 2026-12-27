@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { andamento } from "../publico/js/episodios.js";
-import { DESLIGADA, DUNA, HBO, NA_HBO, NA_NETFLIX, NETFLIX, NO_INICIO, SALA, UM_MINUTO, acaoDe, ajudante, as, daLista, dono, foiVer, olhar, porNaLista, relogio, tocando, tocar } from "./sala_da_tv.mjs";
+import { DESLIGADA, DUNA, HBO, NA_HBO, NA_NETFLIX, NETFLIX, NO_INICIO, SALA, UM_MINUTO, acaoDe, ajudante, ambiente, as, daLista, dono, foiVer, olhar, porNaLista, relogio, tocando, tocar } from "./sala_da_tv.mjs";
 
 const RICK = { id: "serie-60625", tmdb: 60625, tipo: "serie", titulo: "Rick and Morty", ano: 2013, duracao: 22, terminou: true, porTemporada: [[1, 11], [2, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [HBO] } };
 const BOJACK = { id: "serie-61222", tmdb: 61222, tipo: "serie", titulo: "BoJack Horseman", ano: 2014, duracao: 26, terminou: true, porTemporada: [[1, 12]], estado: "quero", adicionado: 1, onde: { assinatura: [NETFLIX] } };
@@ -11,6 +11,8 @@ const PINGU = { id: "serie-2085", tmdb: 2085, tipo: "serie", titulo: "Pingu", an
 const NO_YOUTUBE = { ligada: true, app: "com.google.android.youtube.tv" };
 
 const endereco = (t, episodio) => `https://exemplo.invalid/${t.id}/${episodio}`;
+/** O que o ajudante recebe para abrir na TV do lugar `tv` da rodada. */
+const paraAbrir = (tv, t, episodio) => ({ tv, link: endereco(t, episodio), aplicativos: t === BOJACK ? ["com.netflix.ninja"] : ["com.wbd.stream", "com.hbo.hbonow"] });
 const item = (t, episodio, resto) => ({
   id: t.id, temporada: 1, episodio, ms: t.duracao * UM_MINUTO, nome: `${t.titulo} T1 E${episodio}`, servico: t.onde.assinatura[0], link: `${endereco(t, episodio)}/pagina`, video: endereco(t, episodio), ...resto,
 });
@@ -95,7 +97,7 @@ test("conta como vai no aviso do celular e no app, com o que vem depois", async 
   await comecar();
   assert.equal((await dono("GET", "ajudante")).naTv.texto, "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.");
   const abriu = await olhar(0, NO_INICIO, { sessao: 0 });
-  assert.deepEqual(abriu.abrirNaTv, { tv: 0, link: endereco(RICK, 1) });
+  assert.deepEqual(abriu.abrirNaTv, paraAbrir(0, RICK, 1));
   assert.deepEqual([abriu.fixo, abriu.espera], [{ titulo: "Rick and Morty T1 E1 na TV", texto: "Abrindo na HBO Max.", botoes: [["Pular", "parar"], ["Parar", "chega"]], abrir: "#lista" }, 10]);
   assert.equal((await olhar(0.5, NA_HBO, { sessao: 0 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E1.");
   const { fixo, espera, abrirNaTv, cartoes } = await olhar(5.5, NA_HBO, { sessao: 0 });
@@ -446,7 +448,7 @@ test("a mistura toca na Google TV, também com outra ligada, e toma o lugar do q
   for (let minuto = 0; minuto <= 140; minuto++) await olhar(minuto, [daLg, { ...SALA, ...DESLIGADA }], { sessao: 0 });
   await comecar(FILA, { em: 141 });
   const { avisos, abrirNaTv } = await olhar(141, [daLg, { ...SALA, ...NO_INICIO }], { sessao: 141 });
-  assert.deepEqual([avisos.map((a) => a.titulo), abrirNaTv], [["Duna foi para Já vi"], { tv: 1, link: endereco(RICK, 1) }], "do filme só faltavam os créditos");
+  assert.deepEqual([avisos.map((a) => a.titulo), abrirNaTv], [["Duna foi para Já vi"], paraAbrir(1, RICK, 1)], "do filme só faltavam os créditos");
   assert.equal((await olhar(142, [daLg, { ...SALA, ...NA_HBO }], { sessao: 141 })).fixo.titulo, "Rick and Morty T1 E1 na TV");
   await foiVer(DUNA, { em: 143 });
   assert.equal((await dono("GET", "ajudante")).naTv.mistura, null, "o Vou ver na TV toma o lugar dela");
@@ -456,20 +458,72 @@ test("com duas Google TVs, começa na que está livre e segue nela: a do outro q
   await comecar([item(BOJACK, 1), item(RICK, 1), item(BOJACK, 2)]);
   const noQuarto = (minuto) => ({ tv: "TV do quarto", tipo: "google", ...tocando(NA_NETFLIX, "Friends", minuto, 22) });
   const naSala = async (minuto, tv) => (await olhar(minuto, [noQuarto(minuto), { ...SALA, ...tv }], { sessao: 0 })).abrirNaTv;
-  assert.deepEqual(await naSala(1, NO_INICIO), { tv: 1, link: endereco(BOJACK, 1) });
+  assert.deepEqual(await naSala(1, NO_INICIO), paraAbrir(1, BOJACK, 1));
   await naSala(2, NA_NETFLIX);
   await tocar(3, "parar");
-  assert.deepEqual(await naSala(3.1, NA_NETFLIX), { tv: 1, link: endereco(RICK, 1) });
+  assert.deepEqual(await naSala(3.1, NA_NETFLIX), paraAbrir(1, RICK, 1));
   // A do quarto ficou livre, e a mistura continua na da sala, que está tocando.
   const noFim = [{ tv: "TV do quarto", tipo: "google", ...NO_INICIO }, { ...SALA, ...tocando(NA_HBO, "Rick and Morty", 22, 22) }];
   await olhar(4, [noFim[0], { ...SALA, ...tocando(NA_HBO, "Rick and Morty", 1, 22) }], { sessao: 0 });
-  assert.deepEqual((await olhar(25, noFim, { sessao: 0 })).abrirNaTv, { tv: 1, link: endereco(BOJACK, 2) });
+  assert.deepEqual((await olhar(25, noFim, { sessao: 0 })).abrirNaTv, paraAbrir(1, BOJACK, 2));
 });
 
 test("na TV que não abre sozinha, ninguém diz que abriu", async () => {
   await comecar();
   const { abrirNaTv, fixo } = await olhar(0, [{ tv: "TV LG", tipo: "lg", ...NA_HBO }], { sessao: 0 });
   assert.deepEqual([abrirNaTv, fixo.texto], [null, "Ligue a TV: assim que ela ligar, abro o episódio na HBO Max."]);
+});
+
+/** A Fire TV: o aplicativo da frente e, se ele não conta o que passa, o som dele. */
+const naFire = (app, som) => [{ tv: "TV do quarto", tipo: "fire", ligada: true, app, ...(som !== undefined && { aFundo: { som: `4321\n${som && `piid:7 type:android.media.AudioTrack u/pid:10057/4321 state:${som} attr:-`}` } }) }];
+const [INICIO_DA_FIRE, MUDA, COM_SOM] = [naFire("com.amazon.tv.launcher"), naFire("com.hbo.hbonow", ""), naFire("com.hbo.hbonow", "started")];
+
+test("na Fire TV, só o ajudante que sabe abrir começa, e a escolha do perfil não conta como episódio", async () => {
+  await comecar();
+  assert.equal((await olhar(0, INICIO_DA_FIRE, { sessao: 0, versao: 9 })).abrirNaTv, null);
+  assert.equal((await dono("GET", "ajudante")).ligados[0].abre, false);
+  const naTv = (minuto, tv) => olhar(minuto, tv, { sessao: 0, versao: 10 });
+  assert.deepEqual((await naTv(0.1, INICIO_DA_FIRE)).abrirNaTv, paraAbrir(0, RICK, 1));
+  assert.equal((await dono("GET", "ajudante")).ligados[0].abre, true);
+  assert.equal((await naTv(1, MUDA)).fixo.texto, "Abrindo na HBO Max.");
+  assert.equal((await naTv(3, MUDA)).fixo.texto, "A TV não abriu sozinha. Abra o episódio na HBO Max pelo controle ou toque em Pular.");
+  assert.equal((await naTv(4, COM_SOM)).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E1.");
+  assert.equal((await naTv(5, MUDA)).fixo.texto, "1 min de 22 min. Depois: BoJack Horseman T1 E1.", "depois de começar, um silêncio só não é o menu");
+  for (let minuto = 6; minuto <= 26; minuto++) assert.equal((await naTv(minuto, COM_SOM)).abrirNaTv, null, `aos ${minuto} min, o episódio ainda não acabou`);
+  const { avisos, abrirNaTv } = await naTv(27.1, COM_SOM);
+  assert.deepEqual([titulosDe(avisos), abrirNaTv], [["Rick and Morty T1 E1 visto"], paraAbrir(0, BOJACK, 1)]);
+
+  // Com outra TV no mesmo celular, ele continua sabendo abrir nesta.
+  await ajudante("olhou", { versao: 10, tvs: [{ tv: "TV LG", tipo: "lg" }, { tv: "TV do quarto", tipo: "fire" }], olhadas: [] });
+  assert.equal((await dono("GET", "ajudante")).ligados[0].abre, true);
+
+  // A Fire TV antiga não sabe contar do som: vale o aplicativo aberto.
+  await comecar(FILA, { em: 40 });
+  await olhar(40, INICIO_DA_FIRE, { sessao: 40, versao: 10 });
+  assert.equal((await olhar(41, [{ ...naFire("com.netflix.ninja")[0], aFundo: { som: "sh: pidof: not found" } }], { sessao: 40, versao: 10 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E2.");
+});
+
+test("a TV que diz que não abriu não deixa ninguém esperando, e o que ela disse fica guardado", async () => {
+  const comoVai = async () => (await dono("GET", "ajudante")).naTv.texto;
+  const abriu = async (disse, link = endereco(RICK, 1)) => assert.equal((await ajudante("abriu", { link, disse })).status, 200);
+  await comecar();
+  await olhar(0, INICIO_DA_FIRE, { sessao: 0, versao: 10 });
+  await abriu("Starting: Intent { act=android.intent.action.VIEW cmp=com.hbo.hbonow/.Tela }");
+  await abriu("java.net.SocketTimeoutException: Read timed out");
+  await abriu("nenhum aplicativo abre o de antes", endereco(PINGU, 9));
+  assert.equal(await comoVai(), "Abrindo na HBO Max.");
+  await abriu("nenhum aplicativo abre este\ncom.hbo.hbonow:\n  Scheme: \"https\"");
+  assert.equal(await comoVai(), "A TV não abriu sozinha. Abra o episódio na HBO Max pelo controle ou toque em Pular.");
+  // Ela abre pelo controle, e a conta segue daí. O erro do Android, no seguinte, também conta na hora.
+  assert.equal((await olhar(0.5, COM_SOM, { sessao: 0, versao: 10 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E1.");
+  await tocar(1, "parar");
+  assert.deepEqual((await olhar(1.1, COM_SOM, { sessao: 0, versao: 10 })).abrirNaTv, paraAbrir(0, BOJACK, 1));
+  assert.equal(await comoVai(), "Abrindo na Netflix.");
+  await abriu("Starting: Intent { cmp=com.netflix.ninja/.Tela }\nError type 3\nError: Activity class {com.netflix.ninja/.Tela} does not exist.", endereco(BOJACK, 1));
+  assert.equal(await comoVai(), "A TV não abriu sozinha. Abra o episódio na Netflix pelo controle ou toque em Pular.");
+  const { results } = await ambiente.BANCO.prepare("SELECT app, dados FROM leituras").all();
+  assert.deepEqual(results.map(({ app, dados }) => [app, JSON.parse(dados).link]), [["abrir em exemplo.invalid", endereco(BOJACK, 1)]], "do mesmo endereço, fica só o último");
+  for (const torto of [{}, { link: 5, disse: null }]) assert.equal((await ajudante("abriu", torto)).status, 200);
 });
 
 test("sem o endereço que já abre tocando, vai o da página; o pedido torto é recusado", async () => {

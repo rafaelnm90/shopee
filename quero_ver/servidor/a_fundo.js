@@ -6,8 +6,8 @@
  * O som diz se ele está tocando ou em pausa. A tela, enquanto os controles do vídeo estão à vista, diz o título, o episódio e o
  * ponto; um título escrito sem eles pode ser só um cartaz do catálogo ou um programa dos canais ao vivo.
  *
- * A tabela `leituras` guarda as últimas, uma para cada tela diferente, com as das fotos (foto.js): é por ela que se aprende como cada
- * aplicativo se mostra.
+ * A tabela `leituras` guarda as últimas, uma para cada tela diferente, com as das fotos (foto.js) e o que a Fire TV respondeu quando
+ * se quis abrir um episódio nela: é por ela que se aprende como cada aplicativo se mostra e que endereços ele abre.
  */
 
 import { normalizar } from "../publico/js/base.js";
@@ -20,7 +20,7 @@ import { episodioEm, paraLer, pedacosDe, texto } from "./tv.js";
 /** De quanto em quanto tempo ele lê tudo. Para ler a tela, a TV trabalha mais por uns segundos: no meio disso, basta o som. */
 const TUDO = 5 * UM_MINUTO;
 const LEITURAS_GUARDADAS = 60;
-const MAIOR_LEITURA = 30_000;
+export const MAIOR_LEITURA = 30_000;
 
 /** "12:34" ou "-1:02:03". */
 const TEMPO = /^([-−]?)(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)$/;
@@ -41,7 +41,7 @@ export function oQueLer(olhadas, agora, segundos) {
 
 /**
  * Completa cada uma das `olhadas` com o que o ajudante leu a fundo, que veio na `bruta` dela. Ficam com `aFundo` as do aplicativo que
- * ele leu e com `lido` as em que o título estava escrito na tela.
+ * ele leu, com `mudo` as em que ele está aberto sem som nenhum e com `lido` as em que o título estava escrito na tela.
  */
 export async function lerAFundo(banco, brutas, olhadas) {
   for (const [i, olhada] of olhadas.entries()) {
@@ -50,6 +50,8 @@ export async function lerAFundo(banco, brutas, olhadas) {
     const [som, partes, tela, feita, erro] = ["som", "partes", "tela", "feita", "erro"].map((qual) => texto(aFundo[qual], MAIOR_LEITURA));
     olhada.aFundo = true;
     olhada.tocando ??= peloSom(som);
+    // O número dele na frente diz que a TV sabe contar do som; a antiga, que não sabe, também não diz nada.
+    olhada.mudo = olhada.tocando === null && /^\d/.test(som);
     const escrito = tela.split("\n").map((linha) => linha.split("\t")[2]).filter(Boolean);
     const tempos = temposEscritos(escrito.flatMap((dito) => dito.split(/\s*\/\s*/)), olhada.em);
     if (saoDoVideo(tempos)) Object.assign(olhada, noTocador(escrito, tempos, await nomesDaLista(banco)));
@@ -137,6 +139,9 @@ function noTocador(escrito, tempos, lista) {
   if (!t || outros.some(({ titulo }) => titulo !== t.titulo)) return null;
   return { titulo: t.titulo, ...episodioEm(escrito.join(" | ")), ...pontoPelos(tempos, t.duracao), lido: true };
 }
+
+/** O que uma TV respondeu ao pedido de abrir um endereço nela. Os de um streaming são todos do mesmo jeito: fica o último de cada um. */
+export const anotarOQueAbriu = (banco, { link, disse }, agora = Date.now()) => guardarLeitura(banco, { em: agora, app: `abrir em ${link.split("/")[2]}`, link, disse });
 
 /** Guarda a leitura no lugar da de antes da mesma tela, que é a que só muda nos números. */
 export async function guardarLeitura(banco, { app, em, ...leitura }) {

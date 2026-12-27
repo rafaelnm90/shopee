@@ -12,19 +12,19 @@
 
 import { MAIS_SEGUIDOS, PARTE_VISTA, mesmoEpisodio, oEpisodio, sigla, vemAntes } from "../publico/js/episodios.js";
 import { tituloConferido } from "../publico/js/titulo.js";
-import { lerAFundo, oQueLer } from "./a_fundo.js";
+import { MAIOR_LEITURA, anotarOQueAbriu, lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
 import { cartaoDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { MESMA_VEZ, UM_MINUTO, passar, saiu, tvDaVez } from "./contagem.js";
 import { comNome, desmarcar, marcar } from "./marcas.js";
-import { aMistura, aindaNaoEEle, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
+import { aMistura, abriuOuNao, aindaNaoEEle, depoisDaOlhada, naoLargaATv, respostaPerdida, seguirMistura } from "./mistura.js";
 import { botoesDe, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, respondeu } from "./perguntas.js";
 import {
   abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ouvirOSilencio,
   saiuDosOutros, soOLugar,
 } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
-import { anotarNoDiario, ehEste, inteiro, nomeDoServico, olhadaCerta, texto } from "./tv.js";
+import { abreSozinha, anotarNoDiario, codigosDe, ehEste, inteiro, nomeDoServico, olhadaCerta, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
 
 /** Quanto o ajudante espera a TV chegar ao streaming. Depois, ele espera que ela volte (MESMA_VEZ), e menos quando nem sabe se é a pessoa que está vendo. */
@@ -85,7 +85,11 @@ export async function ajudanteDo(banco, pedido) {
   return marca && (await banco.prepare("SELECT marca FROM ajudantes WHERE marca = ?1").bind(marca).first()) ? marca : null;
 }
 
-export const ajudantes = async (banco) => (await banco.prepare("SELECT nome, tv, tipo, versao, desde, noticia FROM ajudantes ORDER BY desde").all()).results;
+/** Os ligados, do mais antigo ao mais novo: {nome, tv, tipo, versao, desde, noticia, abre}, com o `abre` se uma TV dele abre episódios. */
+export async function ajudantes(banco) {
+  const { results } = await banco.prepare("SELECT nome, tv, tipo, versao, desde, noticia FROM ajudantes ORDER BY desde").all();
+  return results.map((a) => ({ ...a, abre: (a.tipo || "").split(", ").some((tipo) => abreSozinha(tipo, a.versao)) }));
+}
 /** Desliga pelo app o ajudante que se ligou na hora `desde`. */
 export const desligar = (banco, { desde }) => banco.prepare("DELETE FROM ajudantes WHERE desde = ?1").bind(inteiro(desde)).run();
 
@@ -223,9 +227,9 @@ function avisosDeQueParou({ t, partes, parte, marcada, duvida, visto }) {
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
  * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o endereço para abrir numa TV, se houver (`abrirNaTv`: {tv,
- * link}, com o lugar dela na última rodada), como está cada uma dessa rodada, para a tela dele (os `cartoes`, do como_esta.js; em
- * palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), e o que ler, da próxima vez, no aplicativo que não contar o
- * título (`aFundo`: a_fundo.js). Null é o pedido torto.
+ * link, aplicativos}, com o lugar dela na última rodada e os códigos do aplicativo do streaming), como está cada uma dessa rodada,
+ * para a tela dele (os `cartoes`, do como_esta.js; em palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), e o que
+ * ler, da próxima vez, no aplicativo que não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
  */
 export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, parado, tv, tipo, tvs: ligadas, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !(brutas.length || Array.isArray(ligadas)) || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
@@ -238,12 +242,20 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
     .bind(quem, juntas((o) => o.apelido || o.tv), juntas((o) => o.tipo), inteiro(versao) ?? 0, agora, texto(celular, 60)).run();
   await lerAFundo(banco, brutas, olhadas);
   await anotarNoDiario(gaveta, brutas, olhadas);
+  for (const olhada of olhadas) olhada.abre = abreSozinha(olhada.tipo, versao);
   await anotarParado(gaveta, parado);
   await largarATvDesligada(gaveta, quem, daVez, agora);
   const { resposta, vendo, onde } = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : { resposta: NADA };
   const cartoes = rodada.map((olhada) => cartaoDa(olhada, vendo && olhada.tv === onde ? vendo : null));
   const tvs = cartoes.map(emPalavras);
   return { ...resposta, cartoes, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
+}
+
+/** O que uma TV respondeu quando o ajudante mandou que ela abrisse um endereço ou, se não deu, o porquê. */
+export async function abriu(banco, gaveta, corpo) {
+  const [link, disse] = [texto(corpo.link, 500), texto(corpo.disse, MAIOR_LEITURA)];
+  await anotarOQueAbriu(banco, { link, disse });
+  await abriuOuNao(gaveta, { link, disse });
 }
 
 /**
@@ -322,7 +334,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     const depois = await depoisDaOlhada(banco, gaveta, quemVia, vendo, { vistas, olhada: ultima }, agora);
     vendo = depois.vendo;
     avisos.push(...depois.avisos);
-    Object.assign(resposta, { fixo: depois.fixo, espera: depois.espera, abrirNaTv: depois.link && { tv: rodada.indexOf(ultima), link: depois.link } });
+    Object.assign(resposta, { fixo: depois.fixo, espera: depois.espera, abrirNaTv: depois.link && { tv: rodada.indexOf(ultima), link: depois.link, aplicativos: codigosDe(vendo.servicos[0].s) } });
   } else if (feitas >= vendo.partes.length || guardouDemais(vendo.duvida) || demorou(vendo, em)) {
     avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo));
   } else Object.assign(resposta, { fixo: oFixo(vendo), espera: DE_NOVO });

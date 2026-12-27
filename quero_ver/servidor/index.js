@@ -19,7 +19,7 @@
  */
 
 import { TABELAS_DAS_LEITURAS } from "./a_fundo.js";
-import { TABELAS_DO_AJUDANTE, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, sair, tocou } from "./ajudante.js";
+import { TABELAS_DO_AJUDANTE, abriu, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, sair, tocou } from "./ajudante.js";
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { conferirEpisodios } from "./episodios_novos.js";
@@ -431,6 +431,10 @@ async function atender(pedido, ambiente, aplicativo) {
     case "POST /api/ajudante/procurou":
       await exigirAjudante(pedido, banco);
       await anotarProcura(segredos(banco), await corpoDo(pedido));
+      return responder({ ok: true });
+    case "POST /api/ajudante/abriu":
+      await exigirAjudante(pedido, banco);
+      await abriu(banco, segredos(banco), await corpoDo(pedido));
       return responder({ ok: true });
     case "GET /api/ajudante/novo":
       // O ajudante quer se trocar pela versão nova dele: vai junto na resposta, ou nada, quando a que ele tem é a última.

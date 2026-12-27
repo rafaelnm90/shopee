@@ -11,7 +11,7 @@ import {
 } from "./sala_da_tv.mjs";
 
 test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que a TV mostra, e a senha nova o desliga", async () => {
-  assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", tipo: "", versao: 0, desde: OITO, noticia: 0 }]);
+  assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", tipo: "", versao: 0, desde: OITO, noticia: 0, abre: false }]);
   const { convite } = await dono("POST", "ajudante/convite");
   assert.equal((await pedir("POST", "ajudante/ligar", { convite: "outro", nome: "x" })).status, 403);
   assert.equal((await pedir("POST", "ajudante/ligar", { convite })).status, 200);
@@ -19,11 +19,11 @@ test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que 
   const { convite: velho } = await dono("POST", "ajudante/convite");
   relogio(16);
   assert.equal((await pedir("POST", "ajudante/ligar", { convite: velho })).status, 403);
-  for (const semPasse of [{}, { authorization: `Bearer ${"0".repeat(64)}` }, { cookie: passeDoDono }]) for (const caminho of ["olhou", "tocou", "procurou", "sair"]) assert.equal((await pedir("POST", `ajudante/${caminho}`, { olhadas: [] }, semPasse)).status, 401, caminho);
+  for (const semPasse of [{}, { authorization: `Bearer ${"0".repeat(64)}` }, { cookie: passeDoDono }]) for (const caminho of ["olhou", "tocou", "procurou", "abriu", "sair"]) assert.equal((await pedir("POST", `ajudante/${caminho}`, { olhadas: [] }, semPasse)).status, 401, caminho);
   for (const caminho of ["ajudante", "ajudante/aplicativo"]) assert.equal((await pedir("GET", caminho)).status, 401);
 
   await olhar(20, NO_INICIO);
-  assert.deepEqual((await dono("GET", "ajudante")).ligados[0], { nome: "Celular da Ana", tv: "TV da sala", tipo: "google", versao: 3, desde: OITO, noticia: OITO + 20 * UM_MINUTO });
+  assert.deepEqual((await dono("GET", "ajudante")).ligados[0], { nome: "Celular da Ana", tv: "TV da sala", tipo: "google", versao: 3, desde: OITO, noticia: OITO + 20 * UM_MINUTO, abre: true });
   for (const torto of [{}, { olhadas: [] }, { olhadas: [{ em: "agora" }] }, { sessao: "ontem", olhadas: [{ em: 1 }] }]) assert.equal((await ajudante("olhou", torto)).status, 400);
   assert.equal((await pedir("POST", "senha", { atual: SENHA, nova: "outra senha" }, { cookie: "" })).status, 401);
   await dono("POST", "senha", { atual: SENHA, nova: "outra senha" });

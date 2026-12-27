@@ -16,7 +16,7 @@ import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
 import { comecar, descalar, lerQuemVia, parouEm } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
-import { abreSozinha, inteiro, porqueSemTv, texto } from "./tv.js";
+import { inteiro, porqueSemTv, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, naoSeguir } from "./vendo.js";
 
 const MAIS_NA_FILA = 60;
@@ -124,11 +124,13 @@ export async function seguirMistura(banco, gaveta, { em, vez } = {}, agora = Dat
 /**
  * Se o que a TV mostra ainda não é o episódio da vez: ele espera a TV ligar ou a pessoa mandar, ou ela continua no que mostrava
  * quando o recebeu. Sem isto, o fim do de antes valeria para ele, e a fila inteira seria marcada sem passar. A TV que só diz o
- * aplicativo não deixa saber, e conta desde que o recebeu.
+ * aplicativo não deixa saber, e conta desde que o recebeu; na Fire TV se ouve se ele toca, e o silêncio de antes de começar é o
+ * menu ou a escolha do perfil.
  */
-export function aindaNaoEEle({ abrir, antes, mistura }, { em, titulo, mais, posicao }) {
+export function aindaNaoEEle({ abrir, antes, certoEm, mistura }, { em, titulo, mais, posicao, mudo }) {
   if (abrir || mistura.pergunta) return true;
-  if (!(titulo || posicao) || titulo !== antes.titulo || mais !== antes.mais) return false;
+  if (!(titulo || posicao)) return Boolean(mudo) && !certoEm;
+  if (titulo !== antes.titulo || mais !== antes.mais) return false;
   if (posicao === null && antes.posicao === null) return em - antes.em < TROCANDO;
   return posicao !== null && antes.posicao !== null && posicao >= antes.posicao;
 }
@@ -160,10 +162,18 @@ async function passarAVez(banco, gaveta, quemVia, vendo, { vistas, olhada }, ago
 /** Entrega à TV, na resposta ao ajudante, o episódio que ela ainda não recebeu, e devolve o endereço dele, ou null. O que ela mostra nessa hora fica anotado (aindaNaoEEle). */
 function entregar(vendo, olhada) {
   const { em, tv, titulo, mais, posicao, ligada } = olhada;
-  if (!vendo.abrir || ligada !== true || !abreSozinha(olhada)) return null;
+  if (!vendo.abrir || ligada !== true || !olhada.abre) return null;
   Object.assign(vendo, { entregue: vendo.abrir, antes: { em, titulo, mais, posicao }, tv });
   delete vendo.abrir;
   return vendo.entregue;
+}
+
+/** O que uma TV diz quando não abriu: nenhum aplicativo dela conhece o endereço (FireTv.java), ou o que conhece não abriu. */
+const NAO_ABRIU = /^(nenhum aplicativo|Error)/m;
+/** A TV respondeu ao pedido de abrir o endereço `link`. Se ela não o abriu, a pessoa fica sabendo na hora, sem esperar a troca. */
+export async function abriuOuNao(gaveta, { link, disse }) {
+  const vendo = await lerJson(gaveta, "vendo");
+  if (emAndamento(vendo) && vendo.mistura && vendo.entregue === link && NAO_ABRIU.test(disse)) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, naoAbriu: true }));
 }
 
 /** Uma resposta ao ajudante se perdeu no caminho, e podia ser a que levava o episódio: se a TV ainda não chegou a ele, vai de novo. */
@@ -202,7 +212,7 @@ const onde = ({ servico: { s, nome } }) => noServico(s, nome);
 
 /** Como a mistura está, em uma frase, para o aviso que fica no celular e para o app. */
 export function comoEstaAMistura(vendo) {
-  const { mistura: { fila, vez, pergunta }, noticia, semTv, abrir, antes, olhou, certo, certoEm, visto, partes: [{ ms }] } = vendo;
+  const { mistura: { fila, vez, pergunta }, noticia, semTv, abrir, antes, naoAbriu, olhou, certo, certoEm, visto, partes: [{ ms }] } = vendo;
   const item = oItem(vendo);
   const depois = fila[vez + 1] ? ` Depois: ${fila[vez + 1].nome}.` : " É o último da fila.";
   if (pergunta === "sinal") return `Faz mais de 4 horas que você não mexe em nada. Toque em Continuar, e abro ${nomeDele(vendo)} na TV.`;
@@ -210,7 +220,7 @@ export function comoEstaAMistura(vendo) {
   if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Chamando o ajudante. Se ele estiver em outro celular, leva até 15 minutos.";
   if (semTv && (semTv === "sem-wifi" || !certo)) return porqueSemTv(semTv);
   if (abrir) return `Ligue a TV: assim que ela ligar, abro o episódio ${onde(item)}.`;
-  if (!certoEm) return olhou - antes.em < TROCANDO ? `Abrindo ${onde(item)}.` : `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
+  if (!certoEm) return !naoAbriu && olhou - antes.em < TROCANDO ? `Abrindo ${onde(item)}.` : `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
   if (certo) return `${visto < UM_MINUTO ? "Começou agora" : `${minutos(visto)} de ${minutos(ms)}`}.${depois}`;
   if (saiuDele(vendo)) return `Parei em ${minutos(visto)}, porque a TV saiu do episódio. Toque em Continuar para voltar a ele.`;
   return `Em pausa, em ${minutos(visto)}.${depois}`;

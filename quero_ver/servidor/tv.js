@@ -114,8 +114,12 @@ export const servicoDa = ({ app, nome }) => peloCodigo(app) || servicoPeloNome(n
 export const nomeDoServico = (olhada) => dadosDoServico(servicoDa(olhada), olhada.nome || daMarca(olhada.app)[2]).nome;
 export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIAL.test(app);
 export const foraDosStreamings = ({ app }) => NAO_E_STREAMING.test(app);
-/** As TVs que abrem um episódio quando o ajudante manda. */
-export const abreSozinha = ({ tipo }) => tipo === "google";
+/** A primeira versão do ajudante que abre um episódio na Fire TV. */
+const ABRE_NA_FIRE = 10;
+/** Se o ajudante desta versão consegue abrir um episódio na TV desta marca. */
+export const abreSozinha = (tipo, versao) => tipo === "google" || (tipo === "fire" && versao >= ABRE_NA_FIRE);
+/** Os códigos que se conhecem do aplicativo de um streaming. */
+export const codigosDe = (s) => Object.keys(APLICATIVOS).filter((app) => APLICATIVOS[app] === s);
 /** As que só dizem o aplicativo da frente, e nunca o que passa nele. */
 export const soOAplicativo = ({ tipo }) => ["lg", "samsung"].includes(tipo);
 export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !foraDosStreamings({ app });

@@ -9,7 +9,7 @@ import { assina, estado, naLista, pulou, temporadaDe } from "./nucleo.js";
 import { dadosDoServico, noServico, quemAbre } from "./servicos.js";
 import { tempoDe } from "./vendo.js";
 
-/** Os streamings que o ajudante reconhece na Google TV (servidor/tv.js): em outro, ele não saberia que o episódio está passando. */
+/** Os streamings que o ajudante reconhece na Google TV e na Fire TV (servidor/tv.js): em outro, ele não saberia que o episódio passa. */
 export const ABREM_NA_TV = ["netflix", "prime", "hbomax", "disney", "globoplay", "apple", "paramount", "crunchyroll", "mubi", "pluto"];
 
 /** A fila acaba no que vier primeiro: ninguém vê mais que isto de uma vez, e cada episódio vai nela com os endereços dele. */
