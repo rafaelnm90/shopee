@@ -40,7 +40,7 @@ def sem_marcacao(texto):
 
 
 def erra(texto):
-    """O texto de um convite promete o que não é garantido, elogia o que não é, inventa quem elogie ou manda procurar o link noutro lugar?"""
+    """O convite promete o que não é garantido, elogia o que não é, inventa quem elogie ou manda procurar o link noutro lugar?"""
     return next((achado for regra in (LINK_NOUTRO_LUGAR, PROMESSA, ELOGIO_FALSO, EXPERIENCIA_INVENTADA)
                  if (achado := regra.search(texto))), None)
 

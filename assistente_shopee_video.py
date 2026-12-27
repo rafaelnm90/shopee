@@ -802,8 +802,8 @@ def guardar_o_mandado(id_unico, enviado, passos=None):
 def mandado_com_o_titulo(e_o_titulo):
     """
     Os textos (para_voltar) do vídeo mandado ao Rafael com o título que e_o_titulo reconhece, o mais novo, com o arquivo do Telegram em
-    "arquivo_tg" e o produto do vídeo em "item"; {} sem ele. O recurso da punição de um vídeo que ele postou à mão diz qual produto foi junto e compara os dois
-    (robo_shopee_video._texto_da_apelacao).
+    "arquivo_tg" e o produto do vídeo em "item"; {} sem ele. O recurso da punição de um vídeo que ele postou à mão diz qual produto
+    foi junto e compara os dois (robo_shopee_video._texto_da_apelacao).
     """
     with db.conexao() as con:
         _criar_tabela(con)
@@ -2533,7 +2533,7 @@ PROCESSO_DO_DE_IA = "vídeo da fonte: o feito por IA comparado com o anúncio"
 
 
 async def detalhe_trocado_pela_ia(video, textos):
-    """O que o vídeo da fonte feito por IA mostra de diferente da foto do anúncio, em palavras; "" sem nada, sem a comparação ou no filmado."""
+    """O que o vídeo da fonte feito por IA mostra de diferente da foto do anúncio; "" sem nada, sem a comparação ou no filmado."""
     if not textos.get("feito_por_ia") or video.get("feito_por_ia") or not video.get("link"):
         return ""
     import postador_shopee_video as ps          # o postador importa este módulo
