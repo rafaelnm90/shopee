@@ -10,14 +10,17 @@ export const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou)
 export function aparelho(nome) {
   const adb = (...args) => execFileSync("adb", ["-s", nome, ...args], { maxBuffer: 64e6, timeout: 60_000 });
   const shell = (comando) => adb("shell", comando).toString().trim();
-  /** O que está escrito na tela, com o meio e o fim de cada coisa: [{texto, classe, id, x, y, embaixo, marcado}]. */
+  /** O que está escrito na tela, com o meio (x, y) e os lados de cada coisa: [{texto, classe, id, marcado, x, y, esquerda, alto…}]. */
   function tela() {
     try {
       const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
       return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
         const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replace(/&#10;|&#160;|\u00a0/g, " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
-        const [a, b, c, d] = de("bounds").match(/\d+/g).map(Number);
-        return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), embaixo: d, marcado: de("checked") === "true" };
+        const [esquerda, alto, direita, embaixo] = de("bounds").match(/\d+/g).map(Number);
+        return {
+          texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), marcado: de("checked") === "true",
+          x: Math.round((esquerda + direita) / 2), y: Math.round((alto + embaixo) / 2), esquerda, alto, direita, embaixo,
+        };
       });
     } catch {
       // A tela que está mudando não se deixa ler: fica para a próxima vez.
@@ -41,10 +44,26 @@ export function aparelho(nome) {
   }
   const tocarEm = async ({ x, y }) => (shell(`input tap ${x} ${y}`), esperar(1500));
   const tocar = async (oQue, segundos) => tocarEm(await achar(oQue, segundos));
+  /** Quantos pontos deste pedaço da tela têm esta cor, "#rrggbb". O aparelho às vezes a arredonda em um ou dois. */
+  function pontosDaCor({ esquerda, alto, direita, embaixo }, cor) {
+    const crua = adb("exec-out", "screencap");
+    const largura = crua.readUInt32LE(0);
+    // Quatro bytes por ponto, depois de um cabeçalho que cresceu de um Android para outro.
+    const comeco = crua.length - 4 * largura * crua.readUInt32LE(4);
+    const desta = [1, 3, 5].map((n) => parseInt(cor.slice(n, n + 2), 16));
+    let quantos = 0;
+    for (let y = alto; y < embaixo; y++) {
+      for (let x = esquerda; x < direita; x++) {
+        const ponto = comeco + 4 * (y * largura + x);
+        if (desta.every((c, i) => Math.abs(crua[ponto + i] - c) <= 2)) quantos++;
+      }
+    }
+    return quantos;
+  }
   /** A tela vai pequena para o registro, que é o único lugar de onde se pode vê-la depois. */
   function foto(titulo) {
     const pequena = execFileSync("convert", ["png:-", "-resize", "540x", "-quality", "60", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
     console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
   }
-  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, foto };
+  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, pontosDaCor, foto };
 }

@@ -464,6 +464,14 @@ async function darNome(tv, nome, wifi) {
   await ate("o servidor sabe o nome", async () => (await ajudante()).tv.includes(nome) && nome, 20);
 }
 const chaves = () => celular.tela().filter((no) => no.classe === "Switch");
+/** O sinal na frente do que se diz da TV tem a cor que o servidor mandou. */
+async function conferirSinal(oQue, cor) {
+  // A tela que ainda rola tem os pontos em outro lugar.
+  await esperar(1500);
+  const no = await celular.achar(oQue);
+  const quantos = celular.pontosDaCor(no, cor);
+  conferir(`o sinal ${cor} em "${no.texto}"`, quantos > 200, quantos, "pontos");
+}
 /** O toque no Quero Ver chama o ajudante com a hora dele. */
 const chamarOAjudante = (em) => celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
 /** A pessoa quer ver o Duna, neste streaming e com este endereço, na TV que o abrir. */
@@ -499,6 +507,7 @@ if (ligou && TRECHO === "tvs") {
     await dormirATv();
     celular.shell(`am start -n ${AJUDANTE}/.Tela`);
     await celular.achar("TV desligada.", 100);
+    await conferirSinal("TV desligada.", "#ff4d4d");
     celular.foto("a TV apagada");
     await tocarNoAviso("Duna", /^Parar$/);
     await ate("parou", () => !avisos().some((a) => /^Duna/.test(a)), 30);
@@ -685,6 +694,7 @@ if (ligou && TRECHO === "tvs") {
     await celular.tocar(/^Pronto$/);
     await celular.tocar(/^Fire TV/, 40);
     await rolarAte("Fire TV ativo agora, no Claro tv+.", 90);
+    await conferirSinal("Fire TV ativo agora", "#5ff2a6");
     await rolarAte("Vendo: Dark T1 E2", 90);
     celular.foto("o que ele leu na Fire TV");
     await ate("conta sem perguntar", temAviso(/^Dark T1 E2 na TV: .*Marco sozinho quando acabar/), 60);
@@ -731,6 +741,7 @@ if (ligou && TRECHO === "tvs") {
     Object.assign(fire, { forca: "Asleep", app: "com.amazon.tv.launcher", som: "", escrito: null });
     await abrirOAjudante();
     await rolarAte("Fire TV conectado, em espera.", 60);
+    await conferirSinal("Fire TV conectado", "#ffe04a");
     celular.foto("o Fire TV em espera");
     await tirarTv("Fire TV do quarto");
     fire.fechar();

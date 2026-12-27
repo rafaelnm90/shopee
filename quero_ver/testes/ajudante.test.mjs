@@ -12,6 +12,8 @@ import {
 
 /** Depois do nome da TV que ele achou, o que a pessoa faz para começar. */
 const COM_O_CONTROLE = "está ligada. Entre na HBO Max com o controle e ponha o filme: eu conto e marco sozinho.";
+/** Os sinais das TVs na tela do ajudante. Decisão do Rafael: README.md, as cores da bolinha. */
+const [VERDE, AMARELO, VERMELHO, CINZA] = ["#5ff2a6", "#ffe04a", "#ff4d4d", "#bdb8f0"];
 
 test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que a TV mostra, e a senha nova o desliga", async () => {
   assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", tipo: "", versao: 0, desde: OITO, noticia: 0, abre: false, abreUm: false }]);
@@ -155,7 +157,7 @@ test("a TV que para de responder foi desligada: o celular confere logo, e o avis
   const desligou = await olhar(61.3, CALADA);
   const frase = "TV desligada. Você parou em 10 min, e eu continuo daí quando ela ligar.";
   assert.deepEqual([desligou.espera, desligou.fixo.titulo, desligou.fixo.texto], [60, "Dark T1 E2", frase]);
-  assert.deepEqual(desligou.cartoes, [{ ativa: false, estado: "TV desligada.", vendo: "", foi: null, texto: "Você parou Dark T1 E2 em 10 min.", botoes: [] }]);
+  assert.deepEqual(desligou.cartoes, [{ ativa: false, cor: VERMELHO, estado: "TV desligada.", vendo: "", foi: null, texto: "Você parou Dark T1 E2 em 10 min.", botoes: [] }]);
   assert.deepEqual(await doApp(), [[false, frase], { temporada: 1, episodio: 2, ms: 50 * UM_MINUTO, visto: 10 * UM_MINUTO }]);
 
   // Ela ligou de novo: segue de onde estava, sem perguntar nada.
@@ -173,11 +175,11 @@ test("a TV que para de responder foi desligada: o celular confere logo, e o avis
 /* Decisão do Rafael: README.md, o Fire TV parado com a TV na antena. */
 test("o Fire TV parado não é a TV desligada: o ajudante, o aviso e o app dizem que ele está conectado, em espera", async () => {
   const [PARADO, NA_FIRE] = [{ ...QUARTO, ...DESLIGADA, app: "com.amazon.tv.launcher" }, { ...QUARTO, ...NA_HBO }];
-  const resumo = ({ cartoes }) => cartoes.map(({ ativa, emEspera, estado, texto }) => [emEspera ? "amarelo" : ativa ? "verde" : "cinza", estado, texto]);
+  const resumo = ({ cartoes }) => cartoes.map(({ cor, estado, texto }) => [cor, estado, texto]);
   const conectado = "Fire TV conectado, em espera.";
   const parado = await olhar(0, [PARADO, { ...SALA, ...DESLIGADA }]);
-  assert.deepEqual(resumo(parado), [["amarelo", conectado, ""], ["cinza", "TV desligada.", ""]]);
-  assert.deepEqual(parado.cartoes.map(({ ativa }) => ativa), [true, false], "a versão que não conhece o amarelo o mostra como conectado");
+  assert.deepEqual(resumo(parado), [[AMARELO, conectado, ""], [VERMELHO, "TV desligada.", ""]]);
+  assert.deepEqual(parado.cartoes.map(({ ativa }) => ativa), [true, false], "a versão que não conhece o amarelo o mostra em verde, como conectado");
 
   await foiVer(DUNA, { em: 10 });
   const fixo = async (minuto) => (await olhar(minuto, [PARADO])).fixo.texto;
@@ -188,12 +190,12 @@ test("o Fire TV parado não é a TV desligada: o ajudante, o aviso e o app dizem
   const parou = "Fire TV em espera. Você parou em 21 min, e eu continuo daí quando você voltar a ele.";
   assert.equal(await fixo(32.1), parou);
   assert.equal((await dono("GET", "ajudante")).naTv.texto, parou);
-  assert.deepEqual(resumo(await olhar(33, [PARADO])), [["amarelo", conectado, "Você parou Duna em 21 min."]]);
+  assert.deepEqual(resumo(await olhar(33, [PARADO])), [[AMARELO, conectado, "Você parou Duna em 21 min."]]);
 
   // Na tela de descanso, o aplicativo continua atrás dela, com o vídeo em pausa.
   const cru = (forca) => JSON.stringify({ forca, frente: "mCurrentFocus=Window{985756b u0 com.hbo.hbonow/com.wbd.beam.BeamActivity}" });
-  assert.deepEqual(resumo(await olhar(33.2, [{ ...NA_FIRE, tocando: false, cru: cru("Dreaming") }]))[0].slice(0, 2), ["amarelo", conectado]);
-  assert.deepEqual(resumo(await olhar(33.4, [{ ...NA_FIRE, tocando: false, cru: cru("Awake") }]))[0].slice(0, 2), ["verde", "Fire TV ativo agora, na HBO Max."]);
+  assert.deepEqual(resumo(await olhar(33.2, [{ ...NA_FIRE, tocando: false, cru: cru("Dreaming") }]))[0].slice(0, 2), [AMARELO, conectado]);
+  assert.deepEqual(resumo(await olhar(33.4, [{ ...NA_FIRE, tocando: false, cru: cru("Awake") }]))[0].slice(0, 2), [VERDE, "Fire TV ativo agora, na HBO Max."]);
   assert.equal(await fixo(33.6), parou);
 
   // O que se alimenta da própria TV se apaga com ela, e deixa de responder. Uma vez só pode ser do Wi-Fi.
@@ -201,8 +203,8 @@ test("o Fire TV parado não é a TV desligada: o ajudante, o aviso e o app dizem
     const resposta = await olhar(minuto, [{ ...QUARTO, erro: "sem resposta" }]);
     return [...resumo(resposta)[0], resposta.fixo.texto];
   };
-  assert.deepEqual(await calado(34), ["cinza", "Fire TV em espera.", "Você parou Duna em 21 min.", parou]);
-  assert.deepEqual(await calado(35), ["cinza", "Fire TV desligado.", "Você parou Duna em 21 min.", "Fire TV desligado. Você parou em 21 min, e eu continuo daí quando ele ligar."]);
+  assert.deepEqual(await calado(34), [AMARELO, "Fire TV em espera.", "Você parou Duna em 21 min.", parou]);
+  assert.deepEqual(await calado(35), [VERMELHO, "Fire TV desligado.", "Você parou Duna em 21 min.", "Fire TV desligado. Você parou em 21 min, e eu continuo daí quando ele ligar."]);
   assert.equal(await fixo(36), parou);
 });
 
@@ -712,11 +714,11 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
     [{ ligada: true, app: "", nome: "" }, "sem nenhum streaming que eu conheça na tela"],
   ];
   const semNada = { vendo: "", foi: null, texto: "", botoes: [] };
-  for (const [tv, onde] of casos) assert.deepEqual((await olhar(0, tv)).cartoes, [{ ativa: true, estado: `TV ativa agora, ${onde}.`, ...semNada }]);
+  for (const [tv, onde] of casos) assert.deepEqual((await olhar(0, tv)).cartoes, [{ ativa: true, cor: VERDE, estado: `TV ativa agora, ${onde}.`, ...semNada }]);
   // Na tela inicial e na de descanso, ninguém a usa.
   for (const tv of [NO_INICIO, { ligada: true, app: "com.webos.app.home" }, { ligada: true, app: "com.android.dreams.basic" }, { ligada: true, app: "com.amazon.cpl" }]) {
     const { cartoes, naTv } = await olhar(0, tv);
-    assert.deepEqual([cartoes, naTv], [[{ ativa: true, emEspera: true, estado: "TV ligada, em espera.", ...semNada }], "🟡 TV ligada, em espera."]);
+    assert.deepEqual([cartoes, naTv], [[{ ativa: true, cor: AMARELO, estado: "TV ligada, em espera.", ...semNada }], "🟡 TV ligada, em espera."]);
   }
   const naoAchei = "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela.";
   const apagadas = [
@@ -729,7 +731,8 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
   for (const [tv, estado, texto = ""] of apagadas) {
     const { cartoes, naTv } = await olhar(0, tv);
     const longe = tv.erro && tv.erro !== "nao-conhece" ? { longe: true } : {};
-    assert.deepEqual([cartoes, naTv], [[{ ativa: false, estado, vendo: "", foi: null, texto, botoes: [], ...longe }], [`⚪ ${estado}`, texto].filter(Boolean).join("\n")]);
+    const [cor, bola] = tv.erro ? [CINZA, "⚪"] : [VERMELHO, "🔴"];
+    assert.deepEqual([cartoes, naTv], [[{ ativa: false, cor, estado, vendo: "", foi: null, texto, botoes: [], ...longe }], [`${bola} ${estado}`, texto].filter(Boolean).join("\n")]);
   }
 });
 
@@ -751,9 +754,9 @@ test("diz o que está sendo visto na TV: o que ela conta ou, sem isso, o que o a
   await acompanhar(3, 33, NA_LG);
   const { cartoes, naTv } = await olhar(34, [...NA_LG, { ...QUARTO, ...NA_HBO }, { ...SALA, ligada: false }]);
   assert.deepEqual(cartoes.map(({ botoes, ...cartao }) => cartao), [
-    { ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "Duna", foi: 20, texto: "31 min de 2h35. Marco sozinho quando acabar." },
-    { ativa: true, estado: "Fire TV ativo agora, na HBO Max.", vendo: "", foi: null, texto: "" },
-    { ativa: false, estado: "TV desligada.", vendo: "", foi: null, texto: "" },
+    { ativa: true, cor: VERDE, estado: "TV ativa agora, na HBO Max.", vendo: "Duna", foi: 20, texto: "31 min de 2h35. Marco sozinho quando acabar." },
+    { ativa: true, cor: VERDE, estado: "Fire TV ativo agora, na HBO Max.", vendo: "", foi: null, texto: "" },
+    { ativa: false, cor: VERMELHO, estado: "TV desligada.", vendo: "", foi: null, texto: "" },
   ]);
   assert.equal(naTv, "🟢 TV ativa agora, na HBO Max.\nVendo: Duna\n31 min de 2h35. Marco sozinho quando acabar.");
   assert.deepEqual(await cartao(35, NO_MENU), ["", null, "Duna: parado em 32 min. Volto a contar quando a TV estiver na HBO Max."], "o que ela deixou não é o que está na tela");
@@ -767,7 +770,7 @@ test("o que é só um palpite vem como pergunta, e ninguém afirma que é o que 
   await acompanhar(31, 75, [{ ...naLg, ligada: false }]);
   const { fixo, cartoes } = await acompanhar(600, 615, [naLg]);
   const [{ botoes, ...cartao }] = cartoes;
-  assert.deepEqual([fixo.titulo, cartao], ["A TV está na HBO Max", { ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "", foi: null, texto: "É você que voltou a ver Duna? Sem resposta, guardo o que passar e pergunto no fim." }]);
+  assert.deepEqual([fixo.titulo, cartao], ["A TV está na HBO Max", { ativa: true, cor: VERDE, estado: "TV ativa agora, na HBO Max.", vendo: "", foi: null, texto: "É você que voltou a ver Duna? Sem resposta, guardo o que passar e pergunto no fim." }]);
   await tocar(616, acaoDe(fixo, "Sou eu"));
   assert.match((await olhar(616, [naLg])).naTv, /^🟢 TV ativa agora, na HBO Max\.\nVendo: Duna\n\d+ min de 2h35\. Marco sozinho quando acabar\.$/);
 });

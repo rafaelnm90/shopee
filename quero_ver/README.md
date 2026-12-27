@@ -322,8 +322,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   estiver sem uso porém conectado, e quando tiver conectado e em uso aí mantém esse verde", com "ocioso ou em espera" no lugar de "sem
   uso". O Fire TV é um aparelho encaixado na TV e, dormindo, não sabe se ela está desligada ou em outra entrada. Por isso, dele só se diz
   que está conectado, em espera, com o sinal amarelo, o mesmo de qualquer TV parada na tela inicial ou na de descanso. O verde é da que
-  está em uso, e o cinza, da desligada e da que não responde. Quando é o Fire TV que falta para começar, o recado manda apertar a
-  casinha do controle dele, e não ligar a TV.
+  está em uso. Quando é o Fire TV que falta para começar, o recado manda apertar a casinha do controle dele, e não ligar a TV.
+- 27/12/2026, sobre as outras cores da bolinha: "a tv desligada pode deixar em vermelho. A que não responde deixa na cor que você
+  colocou aí", que é o cinza. O vermelho é da que diz que está desligada e da que ele via e parou de responder. O cinza é das outras
+  TVs, que podem estar desligadas ou em outra casa: delas só se mostra em que Wi-Fi estão, com a bolinha na frente.
 
 ## Onde fica cada coisa
 

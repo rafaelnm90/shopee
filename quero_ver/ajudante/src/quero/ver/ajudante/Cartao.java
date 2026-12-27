@@ -1,6 +1,7 @@
 package quero.ver.ajudante;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -24,6 +25,8 @@ final class Cartao extends LinearLayout {
     private static final String SINAL = "\u25CF";
     private static final String VAO_DO_SINAL = "  ";
     private static final String VENDO = "Vendo: ";
+    /** A cor do sinal da TV que ele não acha, até o servidor mandar outra. */
+    private static final String APAGADO = "#bdb8f0";
 
     /** A da TV dele (Guardado.java). */
     final String chave;
@@ -35,6 +38,8 @@ final class Cartao extends LinearLayout {
     private JSONObject tv;
     /** Se ele não a achou, ou nem a procura: ela fica à parte, só com o nome e o Wi-Fi. */
     private boolean longe;
+    /** A do sinal dela, que vem do servidor: assim, trocar uma não pede outra versão daqui. */
+    private String cor = APAGADO;
 
     /** O `aoTocar` recebe o botão do servidor em que a pessoa tocou. */
     Cartao(Context contexto, Pecas pecas, JSONObject tv, Runnable aoMudarONome, Consumer<Boolean> aoMexerNaChave, Consumer<JSONObject> aoTocar) {
@@ -85,8 +90,19 @@ final class Cartao extends LinearLayout {
     /** A ficha dela como ficou depois de uma olhada, que pode ter descoberto o nome do Wi-Fi. Da que não o conta, só a pessoa sabe. */
     void aprendeu(JSONObject ficha) {
         tv = ficha;
+        porOWifi();
+    }
+
+    /** Se ele a procura e não acha. Dela só se mostra em que Wi-Fi está, e é ali que fica o sinal. */
+    private boolean procurada() {
+        return longe && olhada();
+    }
+
+    private void porOWifi() {
         String qual = Guardado.wifi(tv);
-        wifi.setText(qual.isEmpty() ? "Toque para pôr o nome do Wi-Fi" : "Wi-Fi " + qual);
+        String oQue = qual.isEmpty() ? "Toque para pôr o nome do Wi-Fi" : "Wi-Fi " + qual;
+        if (procurada()) comOSinal(wifi, oQue);
+        else wifi.setText(oQue);
         wifi.setVisibility(qual.isEmpty() && Guardado.vaiContarOWifi(tv) ? GONE : VISIBLE);
     }
 
@@ -102,7 +118,10 @@ final class Cartao extends LinearLayout {
     /** Uma frase no lugar de tudo o que ela mostra, para quando não se sabe como está. Vazia é nada a dizer. */
     void dizer(String frase) {
         trocar(dizeres, frase, () -> {
-            if (!frase.isEmpty()) pecas.por(dizeres, pecas.letras(frase, 16, 500, R.color.apoio), 4);
+            if (frase.isEmpty()) return;
+            TextView letras = pecas.letras(frase, 16, 500, R.color.apoio);
+            if (procurada()) comOSinal(letras, frase);
+            pecas.por(dizeres, letras, 4);
         });
         trocar(botoes, "", () -> {});
     }
@@ -110,19 +129,24 @@ final class Cartao extends LinearLayout {
     /** Ele não a achou, ou nem a procura. Do que ela mostra, não há o que dizer. */
     void porLonge() {
         longe = true;
+        porOWifi();
         dizer(!olhada() ? "Não olho para ela." : wifi.getVisibility() == GONE ? "Ainda não sei o nome do Wi-Fi dela. Anoto sozinho quando a encontrar." : "");
     }
 
-    /** Como ela está agora: {ativa, emEspera, estado, vendo, foi, texto, botoes, longe}. */
+    /** Como ela está agora: {ativa, cor, estado, vendo, foi, texto, botoes, longe}. */
     void mostrar(JSONObject agora) {
+        cor = agora.optString("cor", APAGADO);
         if (agora.optBoolean("longe")) {
             porLonge();
             return;
         }
         longe = false;
+        porOWifi();
         trocar(dizeres, agora.toString(), () -> {
-            pecas.por(dizeres, comOSinal(agora), 4);
-            if (!agora.optString("vendo").isEmpty()) pecas.por(dizeres, pecas.letras(colorir(VENDO, R.color.apoio, agora.optString("vendo")), 20, 700, R.color.texto), 10);
+            TextView estado = pecas.letras("", 16, 600, agora.optBoolean("ativa") ? R.color.texto : R.color.apoio);
+            comOSinal(estado, agora.optString("estado"));
+            pecas.por(dizeres, estado, 4);
+            if (!agora.optString("vendo").isEmpty()) pecas.por(dizeres, pecas.letras(colorir(VENDO, getContext().getColor(R.color.apoio), agora.optString("vendo")), 20, 700, R.color.texto), 10);
             if (!agora.isNull("foi")) porABarra(agora.optInt("foi"));
             if (!agora.optString("texto").isEmpty()) pecas.por(dizeres, pecas.letras(agora.optString("texto"), 16, 450, R.color.apoio), 8);
         });
@@ -143,24 +167,20 @@ final class Cartao extends LinearLayout {
         encher.run();
     }
 
-    /** Como a TV está, com o sinal na frente: verde na que está em uso, amarelo na que espera, conectada, e apagado na outra. */
-    private TextView comOSinal(JSONObject agora) {
-        boolean ativa = agora.optBoolean("ativa");
-        int cor = agora.optBoolean("emEspera") ? R.color.amarelo : ativa ? R.color.ligada : R.color.apoio;
-        SpannableString frase = colorir(SINAL, cor, VAO_DO_SINAL + agora.optString("estado"));
+    /** Escreve ali a frase com o sinal da TV na frente. */
+    private void comOSinal(TextView ali, String oQue) {
+        SpannableString frase = colorir(SINAL, Color.parseColor(cor), VAO_DO_SINAL + oQue);
         frase.setSpan(new RelativeSizeSpan(1.4f), 0, SINAL.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        TextView letras = pecas.letras(frase, 16, 600, ativa ? R.color.texto : R.color.apoio);
         // A segunda linha começa debaixo da primeira letra, e não do sinal, com a letra do tamanho que a pessoa quiser.
-        float recuo = Layout.getDesiredWidth(frase, 0, SINAL.length() + VAO_DO_SINAL.length(), letras.getPaint());
+        float recuo = Layout.getDesiredWidth(frase, 0, SINAL.length() + VAO_DO_SINAL.length(), ali.getPaint());
         frase.setSpan(new LeadingMarginSpan.Standard(0, Math.round(recuo)), 0, frase.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        letras.setText(frase);
-        return letras;
+        ali.setText(frase);
     }
 
     /** A frase com o começo de outra cor. */
-    private SpannableString colorir(String comeco, int cor, String resto) {
+    private static SpannableString colorir(String comeco, int qual, String resto) {
         SpannableString frase = new SpannableString(Pecas.semPartir(comeco + resto));
-        frase.setSpan(new ForegroundColorSpan(getContext().getColor(cor)), 0, comeco.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        frase.setSpan(new ForegroundColorSpan(qual), 0, comeco.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return frase;
     }
 

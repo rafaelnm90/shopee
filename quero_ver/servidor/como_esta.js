@@ -171,6 +171,18 @@ export function estadoDa(olhada) {
   return `${naFire ? "Fire TV ativo" : "TV ativa"} agora, ${ondeEsta(olhada)}.`;
 }
 
+/**
+ * O sinal de cada TV na tela do ajudante (README.md, Decisões do Rafael). A `cor` vai pronta para ele, que assim não precisa de outra
+ * versão quando uma muda; a `bola` é a das versões que só têm palavras.
+ */
+const SINAIS = {
+  emUso: { cor: "#5ff2a6", bola: "🟢" },
+  emEspera: { cor: "#ffe04a", bola: "🟡" },
+  desligada: { cor: "#ff4d4d", bola: "🔴" },
+  semResposta: { cor: "#bdb8f0", bola: "⚪" },
+};
+const sinalDa = (olhada) => (olhada.erro ? "semResposta" : emEspera(olhada) ? "emEspera" : olhada.ligada === false ? "desligada" : "emUso");
+
 /** Onde ela parou na TV que foi desligada. Do que ninguém disse que era ela, ou do que mal tinha começado, nada. */
 function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
   if (duvida || marcada || visto < UM_MINUTO || !partes[parte]) return "";
@@ -178,22 +190,23 @@ function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
 }
 
 /**
- * O cartão desta TV na tela do ajudante: {ativa, emEspera, estado, vendo, foi, texto, botoes}. O sinal da `ativa` é verde e, da que está
- * `emEspera`, amarelo, que as versões até a 13 não conhecem. O `vendo` é o nome do que passa nela, vazio quando não se sabe, o `foi`,
- * quanto dele já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O da que não foi achada, e não é a que a pessoa
- * acabou de desligar, traz o `longe`. O `acompanhado` é o que ele acompanha nesta TV, se for nela.
+ * O cartão desta TV na tela do ajudante: {ativa, cor, estado, vendo, foi, texto, botoes}. A `cor` é a do sinal; nas versões até a 13, o
+ * da `ativa` é verde, e o das outras, cinza. O `vendo` é o nome do que passa nela, vazio quando não se sabe, o `foi`, quanto dele já
+ * passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O da que não foi achada, e não é a que a pessoa acabou de
+ * desligar, traz o `longe`. O `acompanhado` é o que ele acompanha nesta TV, se for nela.
  */
 function cartaoDa(olhada, acompanhado) {
   const desligada = Boolean(acompanhado) && desligou(acompanhado);
-  const estado = desligada && olhada.erro ? daDesligada(olhada.tipo, acompanhado.semResposta).estado : estadoDa(olhada);
+  // A que a pessoa via e se apagou não responde mais, e ele sabe por quê.
+  const { sinal, estado } = desligada && olhada.erro ? daDesligada(olhada.tipo, acompanhado.semResposta) : { sinal: sinalDa(olhada), estado: estadoDa(olhada) };
   const longe = !desligada && (naoAchada(olhada) || olhada.erro === "sem-wifi");
-  const comEstado = { ativa: emEspera(olhada), ...(emEspera(olhada) && { emEspera: true }), estado };
+  const comEstado = { ativa: ["emUso", "emEspera"].includes(sinal), cor: SINAIS[sinal].cor, estado };
   if (olhada.erro || olhada.ligada === false) {
     return { ...comEstado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [], ...(longe && { longe }) };
   }
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
-  return { ...comEstado, ativa: true, ...passa, botoes: botoesDa(olhada, acompanhado) };
+  return { ...comEstado, ...passa, botoes: botoesDa(olhada, acompanhado) };
 }
 
 /**
@@ -208,4 +221,7 @@ export function cartoesDa(rodada, acompanhado, onde, separa) {
 }
 
 /** O cartão em palavras, para as versões até a 8 do ajudante, que só têm um lugar para elas. */
-export const emPalavras = ({ ativa, emEspera: espera, estado, vendo, texto }) => [`${espera ? "🟡" : ativa ? "🟢" : "⚪"} ${estado}`, vendo && `Vendo: ${vendo}`, texto].filter(Boolean).join("\n");
+export function emPalavras({ cor, estado, vendo, texto }) {
+  const { bola } = Object.values(SINAIS).find((sinal) => sinal.cor === cor);
+  return [`${bola} ${estado}`, vendo && `Vendo: ${vendo}`, texto].filter(Boolean).join("\n");
+}

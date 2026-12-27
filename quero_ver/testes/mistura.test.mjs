@@ -102,7 +102,7 @@ test("conta como vai no aviso do celular e no app, com o que vem depois", async 
   assert.equal((await olhar(0.5, NA_HBO, { sessao: 0 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E1.");
   const { fixo, espera, abrirNaTv, cartoes } = await olhar(5.5, NA_HBO, { sessao: 0 });
   assert.deepEqual([fixo.texto, espera, abrirNaTv], ["5 min de 22 min. Depois: BoJack Horseman T1 E1.", 60, null]);
-  assert.deepEqual(cartoes, [{ ativa: true, estado: "TV ativa agora, na HBO Max.", vendo: "Rick and Morty T1 E1", foi: 23, texto: fixo.texto, botoes: [] }], "quem escolheu o episódio foi ele");
+  assert.deepEqual(cartoes, [{ ativa: true, cor: "#5ff2a6", estado: "TV ativa agora, na HBO Max.", vendo: "Rick and Morty T1 E1", foi: 23, texto: fixo.texto, botoes: [] }], "quem escolheu o episódio foi ele");
   assert.deepEqual((await dono("GET", "ajudante")).naTv, {
     id: RICK.id, titulo: "Rick and Morty", episodio: "T1 E1", onde: null, nela: true, comecou: true, chamando: false, texto: "5 min de 22 min. Depois: BoJack Horseman T1 E1.", daVez: { temporada: 1, episodio: 1, visto: 5 * UM_MINUTO }, duvida: null, negar: null, aberto: null, mistura: { topico: "Desenho", vez: 1, total: 4, seguir: "Pular" },
   });

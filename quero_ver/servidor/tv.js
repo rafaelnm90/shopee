@@ -152,14 +152,14 @@ const SO_A_PESSOA = {
  * Por que esta TV não respondeu, sem fazer disso um problema: as da pessoa podem ser de casas diferentes (README.md, Decisões do Rafael).
  */
 export const porqueSemTv = (erro) => SO_A_PESSOA[erro] || (erro === "outro-wifi" ? "Está em outro Wi-Fi." : "Desligada ou longe daqui.");
-/** O que se diz da TV desligada: o `estado`, o que a pessoa faz para ligá-la, o que ele faz por ela e quando ela `volta`. */
-const DESLIGADA = { estado: "TV desligada.", ligue: "ligue a TV", ligo: "ligo a TV", volta: "ela ligar" };
+/** O que se diz da TV desligada: o `sinal`, o `estado`, o que a pessoa faz para ligá-la, o que ele faz por ela e quando ela `volta`. */
+const DESLIGADA = { sinal: "desligada", estado: "TV desligada.", ligue: "ligue a TV", ligo: "ligo a TV", volta: "ela ligar" };
 /**
  * A Fire TV quase sempre é um aparelho encaixado na TV. Dormindo, ela responde, sem saber se a TV está desligada ou em outra entrada, com a
  * pessoa vendo a antena: dela só se diz que está em espera (README.md, Decisões do Rafael). A que nem responde está desligada mesmo.
  */
-const FIRE_EM_ESPERA = { estado: "Fire TV em espera.", ligue: "aperte a casinha no controle do Fire TV", ligo: "acordo o Fire TV", volta: "você voltar a ele" };
-const FIRE_DESLIGADO = { estado: "Fire TV desligado.", ligue: "ligue o Fire TV", ligo: "ligo o Fire TV", volta: "ele ligar" };
+const FIRE_EM_ESPERA = { sinal: "emEspera", estado: "Fire TV em espera.", ligue: "aperte a casinha no controle do Fire TV", ligo: "acordo o Fire TV", volta: "você voltar a ele" };
+const FIRE_DESLIGADO = { sinal: "desligada", estado: "Fire TV desligado.", ligue: "ligue o Fire TV", ligo: "ligo o Fire TV", volta: "ele ligar" };
 export const daDesligada = (tipo, semResposta) => (tipo !== "fire" ? DESLIGADA : semResposta ? FIRE_DESLIGADO : FIRE_EM_ESPERA);
 /** A TV que ele achou está desligada, e só a pessoa pode ligá-la. O `depois` é o que ele faz então. */
 export const pedirParaLigar = ({ nome, tipo }, depois) =>
