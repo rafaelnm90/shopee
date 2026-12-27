@@ -85,13 +85,17 @@ O_TITULO_DO_GLOSS = _titulo_lido((0.1, 1.45, ["pre"]), (0.6, 2.45, ["presente"])
                                  (11.6, 12.95, ["dar"]), (12.1, 13.95, ["selo"]), (13.1, 15.45, ["pov"]), (14.1, 15.45, ["seio", "que"]))
 
 
-def test_o_titulo_fixo_do_criador_nao_e_a_legenda_da_fala(monkeypatch):
-    # A IA disse que a fala já estava escrita na tela num vídeo em que ninguém fala: ele perdeu o estilo e todos os nossos textos.
+def test_os_nossos_embaixo_do_titulo_fixo_do_criador_so_com_o_sim_do_rafael(monkeypatch):
+    # A P52 (28/10/2026): o vídeo que já vem com texto na maior parte do tempo vai sem os nossos. Até ele responder, nada muda.
     anotados = []
     monkeypatch.setattr(tc.registro_processos, "registrar", lambda *a, **k: anotados.append(a[3]))
-    assert tc.e_um_titulo(O_TITULO_DO_GLOSS)
-    textos = tc.juntar({"legendas": [], "legenda_no_video": True}, O_TITULO_DO_GLOSS)
-    assert textos["legenda_no_video"] is False and "só um título fixo, sem fala" in anotados[-1]
+    assert tc.NOSSOS_EMBAIXO_DO_TITULO is False and tc.e_um_titulo(O_TITULO_DO_GLOSS)
+    com_as_duas = {"legendas": [], "legenda_no_video": True, "texto_no_video": True}
+    textos = tc.juntar(dict(com_as_duas), O_TITULO_DO_GLOSS)
+    assert textos["legenda_no_video"] is textos["texto_no_video"] is True and "só um título fixo, sem fala" in anotados[-1]
+    monkeypatch.setattr(tc, "NOSSOS_EMBAIXO_DO_TITULO", True)
+    textos = tc.juntar(dict(com_as_duas), O_TITULO_DO_GLOSS)
+    assert textos["legenda_no_video"] is textos["texto_no_video"] is False and "só um título fixo, sem fala" in anotados[-1]
     monkeypatch.setattr(ee.videos, "medidas_na_tela", lambda _v: (720, 1280))
     assert ee.porque_nao_serve("v.mp4", dict(textos, por_cima=[]), 16.0) == ""
     assert ee.porque_nao_serve("v.mp4", {"legendas": [], "legenda_no_video": True}, 16.0) == "o vídeo já tem texto próprio na tela"

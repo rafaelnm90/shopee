@@ -257,6 +257,9 @@ def e_a_fala(achados, legendas):
 # O título fixo que o criador põe no alto ("POV: ...") é o mesmo do começo ao fim: quase toda palavra dele se lê nas duas metades do
 # vídeo. A legenda muda a cada frase, e quase nenhuma volta.
 PARTE_DO_TITULO, PALAVRAS_DO_TITULO = 0.6, 12
+# Os nossos textos embaixo desse título. O vídeo que já vem com texto na maior parte do tempo vai sem os nossos: escolha do Rafael (P52,
+# 28/10/2026). Só ele muda isso: até a resposta dele à pergunta, False. DECISOES.md, Shopee Vídeo.
+NOSSOS_EMBAIXO_DO_TITULO = False
 
 
 def e_um_titulo(achados):
@@ -278,9 +281,8 @@ def e_um_titulo(achados):
 def juntar(textos, achados):
     """
     Os textos da IA com o que só o leitor viu: cada caixa nova na lista "por_cima" e, quando o texto é a fala já escrita,
-    "legenda_no_video". No vídeo em que ninguém fala, o título fixo do criador não é a legenda da fala, mesmo com a IA dizendo que é:
-    em 27/12/2026, um "POV: ..." parado tirou do vídeo o estilo e todos os nossos textos. O registro conta quantas vezes o leitor viu
-    o que a IA não viu.
+    "legenda_no_video". Com NOSSOS_EMBAIXO_DO_TITULO, o título fixo do vídeo em que ninguém fala não tira os nossos textos: eles vão
+    embaixo dele. O registro conta quantas vezes o leitor viu o que a IA não viu e quantos vídeos vêm com esse título.
     """
     if achados is None:
         if LIGADO:
@@ -292,9 +294,9 @@ def juntar(textos, achados):
         textos["por_cima"] = list(textos.get("por_cima") or ()) + novas
     if escrita:
         textos["legenda_no_video"] = True
-    so_o_titulo = bool(textos.get("legenda_no_video")) and textos.get("legendas") == [] and e_um_titulo(achados)
-    if so_o_titulo:
-        textos["legenda_no_video"] = False
+    so_o_titulo = textos.get("legendas") == [] and e_um_titulo(achados)
+    if so_o_titulo and NOSSOS_EMBAIXO_DO_TITULO:
+        textos.update({chave: False for chave in ("legenda_no_video", "texto_no_video") if textos.get(chave)})
     registro_processos.registrar("shopee_video", PROCESSO, A_MAIS if novas or escrita else NADA_A_MAIS,
                                  f"{len(novas)} de {len(achados)} trecho(s)" + (", a fala já escrita" if escrita else "")
                                  + (", só um título fixo, sem fala" if so_o_titulo else "")
