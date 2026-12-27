@@ -27,30 +27,26 @@ def loja_oficial(oferta):
     return OFICIAL in (tipos if isinstance(tipos, list) else [tipos])
 
 
-async def _da_busca(busca, ordem):
-    dados = await api_shopee._consultar(f"query {{ productOfferV2(keyword: {json.dumps(busca, ensure_ascii=False)}, sortType: {ordem}, "
+async def _da_busca(busca, pagina=1):
+    """Os anúncios da busca, dos mais vendidos para os menos; None quando a API não responde."""
+    dados = await api_shopee._consultar(f"query {{ productOfferV2(keyword: {json.dumps(busca, ensure_ascii=False)}, sortType: 2, page: {pagina}, "
                                         f"limit: {api_shopee.OFERTAS_POR_PAGINA}) {{ nodes {{ {CAMPOS} }} }} }}")
     return None if dados is None else (dados.get("productOfferV2") or {}).get("nodes") or []
 
 
 async def _sondar(pedido):
-    """O anúncio pedido, os da busca (por relevância e por vendidos) e as lojas com o nome da marca, com o que a API diz de cada um."""
-    achado = {"campos": await api_shopee._consultar('query { __type(name: "ProductOfferV2") { fields { name } } }')}
-    respondeu, achado["anuncio"] = await api_shopee._consultar_um_produto(None, pedido["item"], CAMPOS)
-    achado["respondeu"] = respondeu
-    for ordem in (1, 2):
-        achado[f"busca_{ordem}"] = await _da_busca(pedido["busca"], ordem)
-    achado["lojas"] = await api_shopee._consultar(f"query {{ shopOfferV2(keyword: {json.dumps(pedido['marca'], ensure_ascii=False)}, limit: 20) "
-                                                  "{ nodes { shopId shopName shopType commissionRate ratingStar } } }")
-    return achado
+    """Os anúncios pedidos ("itens") e os de cada busca ("buscas"), com o que a API diz de cada um, também o tipo da loja."""
+    itens = [(await api_shopee._consultar_um_produto(None, item, CAMPOS))[1] for item in pedido.get("itens") or []]
+    return {"itens": itens, "buscas": {busca: await _da_busca(busca) for busca in pedido.get("buscas") or []}}
 
 
 def sonda(cifrado):
     import casos_robo
     pedido = json.loads(registro_privado.abrir(cifrado, registro_privado.chave().decode("ascii")))
     achado = asyncio.run(_sondar(pedido))
-    buscas = [oferta for ordem in (1, 2) for oferta in achado[f"busca_{ordem}"] or []]
-    print(f"Anúncio: {'achado' if achado['anuncio'] else 'não achado'}; na busca: {len(buscas)}, de loja oficial: {sum(map(loja_oficial, buscas))}")
+    buscas = [oferta for ofertas in achado["buscas"].values() for oferta in ofertas or []]
+    print(f"Anúncios: {sum(map(bool, achado['itens']))} de {len(achado['itens'])}; nas buscas: {len(buscas)}, de loja oficial: "
+          f"{sum(map(loja_oficial, buscas))}")
     pasta = casos_robo.guardar(None, "replicas", "sonda", "quem vende o produto, para o Claude ver")
     if pasta:
         with open(os.path.join(pasta, "achado.json"), "w", encoding="utf-8") as arquivo:
