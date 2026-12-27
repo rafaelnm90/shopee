@@ -23,14 +23,20 @@ export const botoesDe = ({ n, respostas }) => respostas.map(([rotulo, resposta])
 /* Perguntar. */
 
 /**
+ * Se o Sou eu ainda não basta para marcar: no palpite de uma série, o que deu tempo de acabar pode não ser o que ela viu, e só ela sabe
+ * em qual episódio está (README.md, Decisões do Rafael).
+ */
+export const faltaOEpisodio = ({ duvida, partes }) => duvida?.porque === "lugar" && Boolean(duvida.partes.length && partes[0].episodio);
+
+/**
  * A pergunta de enquanto está passando, para o aviso que fica no celular e para o app: {n, onde, texto, respostas}. O `onde`, uma
  * frase sem o ponto, só vem quando a TV disse apenas o streaming: o título é um palpite, e ninguém afirma que ele está nela.
  */
 export function perguntaDeAgora(vendo) {
-  const { t, parte, duvida: { n, porque, partes } } = vendo;
-  const daVez = vendo.partes[parte] || vendo.partes.at(-1);
+  const { t, duvida: { n, porque, partes } } = vendo;
+  const [parou] = vendo.partes;
   const pergunta = {
-    lugar: `É você que voltou a ver ${t.titulo}?${daVez.episodio ? ` Se for, já deve estar no ${sigla(t, daVez)}.` : ""}`,
+    lugar: `É você que voltou a ver ${t.titulo}?${parou.episodio ? ` Da última vez, ficou no ${sigla(t, parou)}.` : ""}`,
     nome: "É você que está vendo?",
     tempo: "Já faz mais de 4 horas. Ainda é você que está vendo?",
   }[porque];
@@ -121,8 +127,9 @@ export async function respondeu(banco, gaveta, { n, resposta, marcou }, agora = 
     vendo.avisos = [...(vendo.avisos || []), ...(await respondeuNaHora(banco, gaveta, quemVia, vendo, { resposta, marcou }, agora))];
     await gaveta.guardar("vendo", JSON.stringify(vendo));
   } else if (guardada) {
-    const { t, partes, ate, seguinte } = guardada;
-    if (["outra", "nao"].includes(resposta)) naoEraIsso(quemVia, guardada, resposta);
+    const { t, tv, partes, ate, seguinte } = guardada;
+    const lugar = lugarAberto(guardada);
+    if (["outra", "nao"].includes(resposta)) naoEraIsso(quemVia, guardada, resposta, lugar && { n, tv, ...lugar });
     else {
       delete quemVia.passou[t.id];
       if (!marcou) avisos.push(...(await marcar(banco, gaveta, t, partes, agora)));
@@ -134,13 +141,11 @@ export async function respondeu(banco, gaveta, { n, resposta, marcou }, agora = 
   return avisos;
 }
 
-/** O que passou não era aquilo, ou não era ela. Se ela viu outra coisa, dali fica o tempo no streaming, para ela dizer o quê. */
-function naoEraIsso(quemVia, guardada, resposta) {
-  const { n, t, tv, porque } = guardada;
+/** O que passou não era aquilo, ou não era ela. Se ela viu outra coisa, fica o tempo da TV naquele `lugar`, para ela dizer o quê. */
+function naoEraIsso(quemVia, { t, porque }, resposta, lugar) {
   delete quemVia.passou[t.id];
   if (porque === "lugar") errouOPalpite(quemVia, t);
-  const lugar = resposta === "outra" && lugarAberto(guardada);
-  if (lugar) quemVia.ficou.push({ n, tv, ...lugar });
+  if (resposta === "outra" && lugar) quemVia.ficou.push(lugar);
 }
 
 /** Ela já disse o que viu no streaming que ficou aberto. Se não foi nada, e a TV ainda está nele, é outra pessoa que vê. */
@@ -154,10 +159,12 @@ function disseOQueViu(quemVia, n, resposta, agora) {
 
 /** A resposta sobre o que o ajudante ainda está acompanhando. Devolve os avisos do que foi marcado. */
 async function respondeuNaHora(banco, gaveta, quemVia, vendo, { resposta, marcou }, agora) {
-  const { t, tv, aberto, duvida } = vendo;
+  const { t, tv, aberto, certoEm, duvida } = vendo;
   if (["outra", "nao"].includes(resposta)) {
     encerrar(quemVia, vendo);
-    naoEraIsso(quemVia, semResposta(vendo), resposta);
+    naoEraIsso(quemVia, { t, porque: duvida.porque }, resposta, duvida.nele && { ...duvida.nele, ate: certoEm, adivinhar: undefined });
+    // A resposta é sobre agora: o que passou noutro dia ainda espera a dele.
+    if (duvida.antes) quemVia.passou[t.id] = duvida.antes;
     if (resposta === "nao") for (const oQue of [t.id, aberto]) calar(quemVia, tv, oQue, agora);
     return [];
   }
@@ -167,8 +174,11 @@ async function respondeuNaHora(banco, gaveta, quemVia, vendo, { resposta, marcou
     Object.assign(duvida, { perguntadas: 0, de: vendo.em });
     return marcou ? [] : marcar(banco, gaveta, t, dela, agora);
   }
+  // O Sou eu ao palpite diz que é ela, e não o que viu: o que deu tempo de acabar segue esperando a resposta.
+  const falta = resposta === "sou" && faltaOEpisodio(vendo);
+  if (falta) quemVia.passou[t.id] = semResposta(vendo);
   Object.assign(vendo, { duvida: null, sinal: agora });
   // Quem não viu até o fim não parou onde a TV parou.
   if (marcou === "parte") vendo.fim = "acabou";
-  return marcou ? [] : marcar(banco, gaveta, t, duvida.partes, agora);
+  return marcou || falta ? [] : marcar(banco, gaveta, t, duvida.partes, agora);
 }

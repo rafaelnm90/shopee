@@ -396,8 +396,10 @@ describe("no celular", { concurrency: 3 }, () => {
     await marcados(casa, 1);
     await voltarDepoisDe(pagina, 20);
     await botao("É outro episódio").click();
-    await pagina.getByRole("combobox", { name: "Temporada" }).selectOption({ label: "Temporada 3" });
-    await botao(/^T3 E2,/).click();
+    const tela = pagina.getByRole("dialog", { name: "Em qual episódio você está?" });
+    await tela.getByRole("combobox", { name: "Temporada" }).selectOption({ label: "Temporada 3" });
+    await tela.getByRole("combobox", { name: "Episódio" }).selectOption("2");
+    await botao("Pronto", tela).click();
     await pagina.getByText(/^O celular pergunta às? \d+h\d* se você viu o T3 E2 até o fim\. /).waitFor();
     await marcados(casa, 2);
     await casa.mundo.relogio(comeco + 53 * UM_MINUTO);

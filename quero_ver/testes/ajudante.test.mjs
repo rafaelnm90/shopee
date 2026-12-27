@@ -78,7 +78,7 @@ test("no filme, conta o tempo em que a TV fica no streaming certo e marca sozinh
   await acompanhar(1, 4, NO_INICIO);
   assert.equal((await olhar(5, NA_HBO)).fixo.texto, "Começou agora. Marco sozinho quando acabar.");
   assert.equal((await acompanhar(6, 50, NA_HBO)).fixo.texto, "45 min de 2h35. Marco sozinho quando acabar.");
-  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", onde: null, texto: "45 min de 2h35. Marco sozinho quando acabar.", duvida: null, mistura: null });
+  assert.deepEqual((await dono("GET", "ajudante")).naTv, { id: DUNA.id, titulo: "Duna", episodio: "", onde: null, texto: "45 min de 2h35. Marco sozinho quando acabar.", daVez: null, duvida: null, aberto: null, mistura: null });
   assert.equal((await daLista(DUNA)).estado, "quero");
 
   const fim = await acompanhar(51, 160, NA_HBO);
@@ -304,6 +304,21 @@ test("a pessoa diz que o episódio é outro: o tempo que já passou é dele, e o
   await foiVer(DUNA, { em: 300 });
   await eOutro(301, [1, 1]);
   assert.equal((await olhar(302, NA_HBO)).fixo.titulo, "Duna na TV");
+});
+
+/* Decisão do Rafael: README.md, o Sou eu que marcou o episódio que ele ainda via. */
+test("o ajudante já marcou dois, e ela ainda está no segundo: ao dizer isso, o que ele marcou dali em diante sai, e o que ela viu noutro dia fica", async () => {
+  const longa = { ...DARK, porTemporada: [[1, 10], [2, 10]], vistos: { 1: "5", 2: "1" } };
+  await porNaLista(longa);
+  await foiVer(longa, { partes: episodios([1, 1], [1, 2], [1, 3]) });
+  assert.deepEqual((await acompanhar(0, 110, NA_NETFLIX, { sessao: 0 })).avisos, [[50, "Dark T1 E1 visto"], [98, "Dark T1 E2 visto"]]);
+  relogio(110);
+  assert.deepEqual((await dono("GET", "ajudante")).naTv.daVez, { temporada: 1, episodio: 3, visto: 12.5 * UM_MINUTO });
+  await dono("PUT", "vendo", { trocar: true, t: longa, partes: episodios([1, 2], [1, 3]), ja: 30 * UM_MINUTO });
+  assert.deepEqual((await daLista(longa)).vistos, { 1: "1,5", 2: "1" });
+  assert.equal((await olhar(111, NA_NETFLIX)).fixo.texto, "31 min de 50 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui.");
+  for (const ja of [-1, 40 * UM_MINUTO, "5"]) assert.deepEqual(await dono("PUT", "vendo", { trocar: true, t: longa, partes: episodios([1, 2]), ja }), { erro: "pedido" }, String(ja));
+  assert.deepEqual((await acompanhar(112, 131, NA_NETFLIX)).avisos, [[130, "Dark T1 E2 visto"]]);
 });
 
 test("o Desfazer devolve o título como estava; o ajudante para de contar aquilo, mas não o episódio seguinte; o Parar para tudo", async () => {

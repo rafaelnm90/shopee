@@ -279,6 +279,21 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal((await ajudante.olhar(outro, 4, 4, NA_HBO, null)).fixo, null);
   }));
 
+  /** A tela que pergunta em que ponto ela está: o que há em cada campo, e o Pronto depois de mudar os dados. */
+  const emQuePonto = ({ pagina, botao }, nome = "Em qual episódio você está?") => {
+    const tela = pagina.getByRole("dialog", { name: nome });
+    const campo = (rotulo) => tela.getByRole("combobox", { name: rotulo });
+    return {
+      tela, campo,
+      escolhido: async () => (await tela.locator("option:checked").allTextContents()).join(" · "),
+      async dizer(novos = {}) {
+        for (const [rotulo, label] of Object.entries(novos)) await campo(rotulo).selectOption({ label });
+        await botao("Pronto", tela).click();
+        await tela.waitFor({ state: "hidden" });
+      },
+    };
+  };
+
   test("quem está vendo outro episódio diz qual, e o tempo que já passou é dele", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     await porNaLista(c, "Dark");
@@ -290,30 +305,74 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await voltarDepoisDe(pagina, 0);
     await c.contando(/^T1 E1: 9 min de /);
     await c.fiscalizar("a série na TV, com o episódio para trocar");
-    const rolado = await pagina.locator("#ficha").evaluate((ficha) => (ficha.scrollTop = 40, ficha.scrollTop));
     await botao("É outro episódio").click();
-    const pergunta = pagina.getByText("Qual você está vendo?");
-    await pergunta.waitFor();
-    const [voltar, embaixo] = await Promise.all([botao("Voltar").boundingBox(), pergunta.boundingBox()]);
-    assert.ok(embaixo.y >= voltar.y + voltar.height, "a pergunta não fica embaixo do Voltar");
-    await c.fiscalizar("a escolha do episódio que está na TV");
-    await botao("Não trocar").click();
-    await pergunta.waitFor({ state: "hidden" });
+    const pergunta = emQuePonto(c);
+    await pergunta.tela.getByText("Estou contando o T1 E1.").waitFor();
+    await pergunta.campo("Episódio").locator("option", { hasText: /^3\. / }).waitFor({ state: "attached" });
+    assert.match(await pergunta.escolhido(), /^Temporada 1 · 1\. .+ · 9 min$/);
+    await c.fiscalizar("a tela que pergunta em que ponto ela está");
+    await botao("Voltar", pergunta.tela).click();
+    await pergunta.tela.waitFor({ state: "hidden" });
     await c.contando(/^T1 E1: 9 min de /);
 
     await botao("É outro episódio").click();
-    await pagina.getByRole("combobox", { name: "Temporada" }).selectOption({ label: "Temporada 2" });
-    await botao(/^T2 E3,/).click();
-    await pagina.getByText("Contando o T2 E3.").waitFor();
+    await pergunta.campo("Temporada").selectOption({ label: "Temporada 2" });
+    assert.match(await pergunta.escolhido(), /^Temporada 2 · (1\. |Episódio 1).* · 9 min$/);
+    await pergunta.campo("Episódio").locator("option", { hasText: /^3\. / }).waitFor({ state: "attached" });
+    await pergunta.dizer({ Episódio: await pergunta.campo("Episódio").locator("option").nth(2).textContent() });
+    // Ela pulou os de antes, e pode dizer aqui mesmo que já os viu.
+    await pagina.getByText("Viu também os 11 de antes?").waitFor();
+    await botao("Vi").click();
+    await tudoSalvo(pagina);
     await c.contando(/^T2 E3: 9 min de /);
-    assert.equal(await pagina.locator("#ficha").evaluate((ficha) => ficha.scrollTop), rolado, "a tela volta ao que era");
-    assert.equal(await botao("Ver os episódios").getAttribute("aria-expanded"), "false");
     assert.deepEqual(await pagina.evaluate(() => window.chamadas), [], "o ajudante segue na mesma vez, sem ser chamado de novo");
     const { avisos } = await ajudante.olhar(em, 10, 60, NA_NETFLIX);
     assert.deepEqual(avisos.map((a) => a.titulo), ["Dark T2 E3 visto"]);
     await voltarDepoisDe(pagina, 0);
     await c.contando(/^T2 E4: /);
-    await pagina.getByText("Você viu 1 de ").waitFor();
+    await pagina.getByText("Você viu 12 de ").waitFor();
+
+    // O ajudante já passou para o quarto, e ela ainda está no meio do terceiro: ele volta a não visto.
+    await botao("É outro episódio").click();
+    await pergunta.dizer({ Episódio: await pergunta.campo("Episódio").locator("option").nth(2).textContent(), "Quanto já passou": "30 min" });
+    await pagina.getByText("Certo, estou contando o T2 E3.").waitFor();
+    await c.contando(/^T2 E3: 30 min de /);
+    await pagina.getByText("Você viu 11 de ").waitFor();
+  }));
+
+  /* Decisão do Rafael: README.md, o Sou eu que marcou o episódio que ele ainda via. */
+  test("na TV que só diz o streaming, o Sou eu pergunta em qual episódio ela está, e nada é marcado antes disso", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await porNaLista(c, "Dark");
+    const ajudante = await ligar(c, casa);
+    await voltarDepoisDe(pagina, -600);
+    await elo(/^Dark,/).click();
+    await botao("Vou ver na TV").click();
+    const em = Number((await c.chamada()).dados.em);
+    // Dez minutos do primeiro, e ela desligou a TV. Horas depois, a TV ficou uma hora e meia no mesmo streaming.
+    await ajudante.passou(em, 10, NA_NETFLIX);
+    const ha90 = Date.now() - 90 * UM_MINUTO;
+    for (let m = 0; m <= 90; m += 15) await ajudante.olhar(ha90, m, m, NA_NETFLIX, null);
+    await voltarDepoisDe(pagina, 0);
+    await c.contando("A TV está na Netflix. É você que voltou a ver Dark? Da última vez, ficou no T1 E1. Já guardei T1 E1, e pergunto no fim.");
+    await c.fiscalizar("o palpite, na ficha");
+    await botao("Sou eu", pagina.locator("#ficha")).click();
+    const pergunta = emQuePonto(c);
+    await pergunta.tela.getByText(/^A TV está na Netflix desde /).waitFor();
+    await pergunta.campo("Episódio").locator("option", { hasText: /^2\. / }).waitFor({ state: "attached" });
+    assert.match(await pergunta.escolhido(), /^Temporada 1 · 2\. .+ · 3\d min$/, "abre no que ele conta");
+    await botao("Voltar", pergunta.tela).click();
+    await pergunta.tela.waitFor({ state: "hidden" });
+    await botao("Sou eu", pagina.locator("#ficha")).waitFor();
+
+    // Ela ainda está no primeiro.
+    await botao("Sou eu", pagina.locator("#ficha")).click();
+    await pergunta.dizer({ Episódio: await pergunta.campo("Episódio").locator("option").first().textContent(), "Quanto já passou": "20 min" });
+    await pagina.getByText("Certo, estou contando o T1 E1.").waitFor();
+    await c.contando(/^T1 E1: 20 min de /);
+    await pagina.getByText("Comece pelo").waitFor();
+    // O que era só palpite não vira pergunta.
+    await c.restam();
   }));
 
   test("o ajudante que se perdeu no meio da série deixa a pergunta só dos episódios que ele não marcou", () => noCelular(async (c, casa) => {
@@ -575,15 +634,18 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await ajudante.olhar(agora, 0, 0, NA_NETFLIX, null);
     await ajudante.olhar(agora, 14, 14, NA_NETFLIX, null);
     await voltarDepoisDe(pagina, 0);
-    const recado = pagina.getByText("A TV está na Netflix. É você que voltou a ver Dark? Se for, já deve estar no T1 E2. Sem resposta, guardo o que passar e pergunto no fim.");
+    const recado = pagina.getByText("A TV está na Netflix. É você que voltou a ver Dark? Da última vez, ficou no T1 E2. Sem resposta, guardo o que passar e pergunto no fim.");
     await recado.waitFor();
     // Enquanto a resposta é a mesma, o recado não se refaz embaixo do dedo dela.
     await recado.evaluate((el) => (el.marcado = true));
     await voltarDepoisDe(pagina, 0);
     await pagina.waitForTimeout(300);
     assert.equal(await recado.evaluate((el) => el.marcado), true);
+    // Quem vê outra coisa já diz o quê ou, sem dizer, é perguntada depois.
     await botao("Outra coisa").click();
-    await pagina.getByText("Certo. Depois pergunto o que você viu. Ou abra o título e toque em Vou ver na TV.").waitFor();
+    const lista = pagina.getByRole("dialog", { name: "O que você está vendo?" });
+    await lista.getByText(/^A TV estava na Netflix /).waitFor();
+    await botao("Agora não", lista).click();
     await recado.waitFor({ state: "hidden" });
     await ajudante.passou(agora, 135, NA_NETFLIX, 15);
     await voltarDepoisDe(pagina, 0);
@@ -593,6 +655,56 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao(/^Dark/, escolha).click();
     // Entre uma olhada e outra passam 15 minutos: as duas horas que o celular viu podem ser quase duas e meia.
     assert.equal(await escolha.getByRole("combobox", { name: "Dark: até qual" }).locator("option:checked").textContent(), "T1 E4");
+  }));
+
+  /* Decisão do Rafael: README.md, a tela que diz se a TV está ativa e o que está sendo visto. */
+  test("com o streaming aberto agora na LG, ela diz o que está vendo e em que ponto está, e o ajudante conta daí", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await porNaLista(c, "Dark", "Cidade de Deus", "Duna");
+    const ajudante = await ligar(c, casa);
+    const naLg = { ...A_LG, app: "netflix", nome: "Netflix" };
+    const ha40 = Date.now() - 40 * UM_MINUTO;
+    for (let m = 0; m <= 40; m += 10) await ajudante.olhar(ha40, m, m, naLg, null);
+    await voltarDepoisDe(pagina, 0);
+    await pagina.getByText(/^A TV está na Netflix desde .* O que você está vendo\?$/).waitFor();
+    await c.fiscalizar("a pergunta do que está na TV agora");
+    await botao("Escolher").click();
+    const lista = pagina.getByRole("dialog", { name: "O que você está vendo?" });
+    // Só o que passa ali: o Duna é da HBO Max.
+    assert.deepEqual((await lista.getByRole("listitem").getByRole("button").allInnerTexts()).map((linha) => linha.split("\n")[0]).sort(), ["Cidade de Deus", "Dark"]);
+    await c.fiscalizar("a lista do que ela pode estar vendo");
+    await botao(/^Dark/, lista).click();
+    const pergunta = emQuePonto(c);
+    await pergunta.campo("Episódio").locator("option", { hasText: /^1\. / }).waitFor({ state: "attached" });
+    assert.match(await pergunta.escolhido(), /^Temporada 1 · 1\. .+ · 35 min$/, "o tempo da TV ali, menos o de escolher");
+    // O voltar é de uma tela de cada vez.
+    await botao("Voltar", pergunta.tela).click();
+    await pergunta.tela.waitFor({ state: "hidden" });
+    await botao(/^Cidade de Deus/, lista).click();
+    const doFilme = emQuePonto(c, "Quanto já passou do filme?");
+    await c.fiscalizar("a tela que pergunta quanto do filme passou");
+    assert.equal(await doFilme.escolhido(), "35 min");
+    await doFilme.dizer({ "Quanto já passou": "20 min" });
+    await lista.waitFor({ state: "hidden" });
+    await pagina.getByText("Certo, estou contando Cidade de Deus.").waitFor();
+    const { em } = (await c.chamada()).dados;
+    await ajudante.olhar(Number(em), 0, 1, naLg);
+    await voltarDepoisDe(pagina, 0);
+    await pagina.getByText(/^Na TV: Cidade de Deus\. 2[01] min de /).waitFor();
+    assert.equal(await pagina.getByText(/O que você está vendo\?$/).isVisible(), false);
+
+    // O ajudante traz a pessoa direto para cá. Com o título já na conta, o alto da lista basta.
+    await pagina.evaluate(() => (location.hash = "#na-tv"));
+    await pagina.waitForFunction(() => location.hash === "#lista");
+    await pagina.waitForTimeout(300);
+    assert.equal(await lista.isVisible(), false);
+    await elo("Cidade de Deus", pagina.locator(".novidades")).click();
+    await botao("Cancelar").click();
+    await botao("Voltar").click();
+    await tudoSalvo(pagina);
+    await ajudante.olhar(Date.now(), 0, 0, naLg, null);
+    await pagina.evaluate(() => (location.hash = "#na-tv"));
+    await lista.waitFor();
   }));
 
   /** Põe os títulos na lista e num tópico, e fica na tela inicial. */

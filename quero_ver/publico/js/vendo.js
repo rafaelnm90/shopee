@@ -84,16 +84,19 @@ export function foiVer(titulo, { deGraca = false, agora = Date.now() } = {}) {
   avisarNoFim(vendo);
 }
 
-/** Ela disse que vai ver na TV. O ajudante, se houver, conta o tempo de verdade, e cada toque começa de novo. */
-export function foiVerNaTv(titulo, agora = Date.now()) {
+/**
+ * Ela disse que vai ver na TV. O ajudante, se houver, conta o tempo de verdade, e cada toque começa de novo. Quem já estava vendo
+ * diz o `episodio`, quanto já viu dele, `ja`, em ms, e em que streaming aberto, o `n` do abertoNaTv.
+ */
+export function foiVerNaTv(titulo, { episodio, ja = 0, n, agora = Date.now() } = {}) {
   if (!temAjudante()) return foiVer(titulo, { agora });
   const t = naLista(titulo) || titulo;
   const osDeGraca = ondeDeGraca(t).map((s) => s.s);
   const lugares = ondeNaTv(t);
   const deGraca = lugares.length > 0 && lugares.every(({ s }) => osDeGraca.includes(s));
-  guardar({ t, em: agora, partes: partesDe(t, andamento(t).proximo, agora, deGraca), deGraca, feitas: 0, comAjudante: true });
+  guardar({ t, em: agora, partes: partesDe(t, episodio || andamento(t).proximo, agora - ja, deGraca), deGraca, feitas: 0, comAjudante: true });
   avisarNoFim(vendo);
-  acompanharNaTv(vendo);
+  acompanharNaTv({ ...vendo, n, ja });
 }
 
 /** Ela pediu uma mistura na TV, {topico, fila} (mistura.js), no lugar do que estivesse vendo nela: o de antes, o servidor encerra. */
@@ -106,14 +109,15 @@ export function misturar(mistura, agora = Date.now()) {
 }
 
 /**
- * O app imagina que a pessoa vê o episódio seguinte dela, e ela diz que é outro: a conta passa a ser dele e dos que vêm depois,
- * com o tempo que já passou.
+ * O app imagina que a pessoa vê o episódio seguinte dela, e ela diz em qual está: a conta passa a ser dele e dos que vêm depois, com o
+ * tempo que já passou ou, se ela disser quanto já viu, em ms, com o `ja`.
  */
-export function trocarEpisodio(titulo, episodio, agora = Date.now()) {
+export function trocarEpisodio(titulo, episodio, { ja, agora = Date.now() } = {}) {
   const t = naLista(titulo) || titulo;
   const daqui = vendo && oTitulo().id === t.id ? vendo : null;
-  const partes = partesDe(t, episodio, vendoEste(t, agora)?.de ?? agora, daqui?.deGraca);
-  if (naTvAgora()?.id === t.id || daqui?.comAjudante) trocarNaTv(t, partes);
+  const comecou = ja === undefined ? vendoEste(t, agora)?.de : agora - ja;
+  const partes = partesDe(t, episodio, comecou ?? agora, daqui?.deGraca);
+  if (naTvAgora()?.id === t.id || daqui?.comAjudante) trocarNaTv(t, partes, ja);
   if (daqui) {
     guardar({ ...daqui, partes, feitas: 0, soNoAviso: false });
     avisarNoFim(vendo);

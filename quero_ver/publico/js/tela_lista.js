@@ -10,9 +10,10 @@ import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
 import { andamento } from "./episodios.js";
 import { ordenar, parteDaLista, pelaData } from "./filtros.js";
+import { recadoDaTv } from "./na_tv.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
-import { lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
-import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, recadoDaTv, recadoVivo } from "./pecas.js";
+import { dizerOQueVe, lugarDeAgora, lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
+import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, recadoVivo } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
 import { criarTrilhoDeTopicos } from "./topicos_na_tela.js";
@@ -25,13 +26,15 @@ export function criarTelaLista({ aoVerTudo }) {
   const topo = letreiro();
   topo.el.classList.add("da-casa");
   const naTv = recadoDaTv();
-  /** O que falta ela dizer: o que viu enquanto um streaming ficou aberto na TV. */
-  const faltaDizer = recadoVivo((lugar) => [
-    h("p", null, lugar.texto, " O que você viu?"),
+  /** O que falta ela dizer da TV que só conta o streaming: o que está vendo nele agora e o que viu enquanto ele ficou aberto. */
+  const perguntaDaTv = (pergunta, aoEscolher, naoEu) => recadoVivo((lugar) => [
+    h("p", null, `${lugar.texto} ${pergunta}`),
     h("div", { class: "botoes" },
-      h("button", { type: "button", class: "botao forte", onclick: () => perguntarOQueViu(lugar) }, "Escolher"),
-      h("button", { type: "button", class: "botao", onclick: () => responderDaTv({ n: lugar.n, resposta: "nao" }) }, "Não era eu")),
+      h("button", { type: "button", class: "botao forte", onclick: () => aoEscolher(lugar) }, "Escolher"),
+      h("button", { type: "button", class: "botao", onclick: () => responderDaTv({ n: lugar.n, resposta: "nao" }) }, naoEu)),
   ]);
+  const vendoAgora = perguntaDaTv("O que você está vendo?", dizerOQueVe, "Não sou eu");
+  const faltaDizer = perguntaDaTv("O que você viu?", perguntarOQueViu, "Não era eu");
   const novidades = h("p", { class: "novidades", hidden: true });
   const paraOsAvisos = h("p");
   /** Uma vez só: depois do sim ou do não, os avisos ficam nos ajustes. */
@@ -52,7 +55,7 @@ export function criarTelaLista({ aoVerTudo }) {
   const topicos = criarTrilhoDeTopicos({ aoEscolher: (topico) => aoVerTudo("quero", topico) });
   paraVer.pe.append(topicos.el);
 
-  const minha = h("div", null, naTv.el, faltaDizer.el, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, naTv.el, vendoAgora.el, faltaDizer.el, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -96,6 +99,7 @@ export function criarTelaLista({ aoVerTudo }) {
     const espera = pelaData(naParte("espera"));
     const viu = naParte("visto").sort((a, b) => (b.vistoEm || 0) - (a.vistoEm || 0));
     naTv.mostrar(naTvAgora());
+    vendoAgora.mostrar(lugarDeAgora());
     faltaDizer.mostrar(lugarParaPerguntar());
     mostrarNovidades(quer);
     mostrarOferta({ quer, espera });

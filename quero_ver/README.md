@@ -84,7 +84,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   minutos, cinco de 50), a ficha avisa que eles também contam e a pergunta sobre muitos mostra os números, para ele tocar até
   qual viu. Com o ajudante, cada um é marcado na hora dele, e a série é seguida até onde ele for.
   A LG dele diz o aplicativo, mas não o episódio, e o app imagina que é o seguinte dele. Quando é outro, o É outro episódio, na
-  ficha, troca sem perder o tempo que já passou, e o que tinha sido marcado por engano volta a não visto.
+  ficha, pergunta em qual ele está e quanto já passou, e o que tinha sido marcado por engano dali em diante volta a não visto.
 - 25/12/2026, com a ficha do Harry Potter: "essa série lançou 2 EP hj, eu assisti tudo e marquei assisti tudo, porém ao
   assistir tudo já desmarcou como visto já e saiu da lista, mas e quando aparecer os episódios novo?" Por isso só vai para Já vi
   a série que acabou. A que ainda pode ter episódio, vista até onde vai pelo Já vi tudo ou um por um, fica na lista, na
@@ -194,7 +194,15 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026, com o print da tela do ajudante: "Deveria mostrar [que] está ativa e o [que] está sendo visto". Por isso o cartão de
   cada TV começa por aí: TV ativa agora, com o streaming, e embaixo o nome do que está passando e quanto já foi. O nome é o que a TV
   conta ou, na que só diz o streaming, como a LG, o que ele disse que ia ver. Sem nenhum dos dois, o cartão pede para ele dizer. O
-  que é só um palpite do ajudante vem como pergunta, nunca como o que está passando.
+  que é só um palpite do ajudante vem como pergunta, nunca como o que está passando. No app, enquanto a TV está num streaming sem dizer
+  o quê, o alto da lista pergunta "O que você está vendo?", com o que está na lista e passa ali, e a conta começa do ponto em que ele
+  disser que está.
+- 26/12/2026: "Ele me perguntou se era eu que tava assistindo [...] e eu falei que sim. Só que ele falou que eu já devia estar no
+  episódio 3. Aí eu botei que era eu, e ele já marcou o episódio 2 como visto. Porém, eu estou vendo o episódio 2 agora." Na TV que só
+  diz o streaming, o episódio é um palpite. Por isso o Sou eu, ali, não marca nenhum: o app pergunta em qual ele está e quanto já
+  passou, com o palpite já escolhido, e só conta daí em diante. A pergunta diz apenas onde ele ficou da última vez. Os 12 minutos de
+  escolher não entram na conta, e o tempo do streaming aberto que ninguém confirmou não soma no palpite do dia seguinte. O Outra coisa
+  abre a lista do que ele pode estar vendo, e a resposta vale só para agora: o que passou noutro dia continua esperando a dele.
 
 ## Onde fica cada coisa
 
@@ -250,7 +258,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
     caixinha, a fila dos streamings e a lista que se abre por cima da tela para escolher.
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
   - `vendo.js`, `pergunta.js` e `o_que_viu.js`: o que a pessoa foi ver e a que horas acaba; a pergunta de quando ela volta, e a do
-    que passou na TV; e a lista onde ela conta o que viu num streaming que ficou aberto.
+    que passou na TV; e as telas onde ela conta o que viu num streaming que ficou aberto, o que está vendo nele e em que ponto está.
+  - `na_tv.js`: o que está na TV, nas telas do app: como vai a conta, a pergunta de se é ela, com o que cada resposta faz, e o Vou ver
+    na TV.
   - `mistura.js` e `mistura_na_tela.js`: que séries de um tópico a TV pode passar uma atrás da outra, por que as outras ficam de
     fora, e o sorteio da fila, com o endereço de cada episódio.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.

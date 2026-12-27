@@ -122,8 +122,8 @@ export const voltarDepoisDe = (pagina, minutos) => pagina.evaluate((ms) => {
 export async function fiscalizar(pagina, nome) {
   const queixas = await pagina.evaluate(() => {
     const achadas = new Set();
-    // A lista aberta por cima de tudo é a tela da vez, e nela só o meio rola.
-    const porCima = document.querySelector("dialog[open]");
+    // A última que abriu por cima de tudo é a tela da vez, e nela só o meio rola.
+    const porCima = [...document.querySelectorAll("dialog[open]")].at(-1);
     const raiz = porCima || [...document.querySelectorAll("#porta, #ficha")].find((el) => !el.hidden) || document.getElementById("casca");
     const rolo = porCima ? porCima.querySelector(".rolo") : raiz.id === "casca" ? document.scrollingElement : raiz;
     if (rolo.scrollWidth > rolo.clientWidth) achadas.add(`rola para o lado: ${rolo.scrollWidth} em ${rolo.clientWidth}`);

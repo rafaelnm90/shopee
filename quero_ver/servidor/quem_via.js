@@ -9,8 +9,9 @@
  * - `passou`: a dúvida de cada título que ficou sem resposta, com os campos dela (contagem.js) e {ate, t, servicos, onde, tv,
  *   aberto, seguinte}: até que hora passou, o título, os streamings dele, em qual a TV estava e onde ele ficou, como no `parou`,
  *   ou null se não sobrou nada;
- * - `ficou`: o streaming que ficou aberto numa TV que não diz o que toca, sem ninguém dizer o quê: {n, tv, s, nome, de, ate,
- *   adivinhar}, o `adivinhar` é que ainda se pode perguntar se é o que ela tinha parado ali;
+ * - `ficou`: o streaming que ficou aberto numa TV que não diz o que toca, sem ninguém dizer o quê: {n, tv, tipo, s, nome, de, desde,
+ *   ate, adivinhar}, o `desde` é quando a TV entrou nele pela última vez, e só há com ela ainda ali, e o `adivinhar` é que ainda se
+ *   pode perguntar se é o que ela tinha parado nele;
  * - `calados`: o que ela já disse que não era com ela, por TV, e até que horas ninguém pergunta;
  * - `contam`: os aplicativos em que uma Fire TV já disse se algo tocava: {em, caladaEm}, a última vez e a primeira olhada depois
  *   dela sem dizer nada;
@@ -18,12 +19,12 @@
  * - `leu`: o que estava escrito por último na tela de cada TV (a_fundo.js): {em, titulo, temporada, episodio, posicao, duracao}.
  */
 
-import { MAIS_SEGUIDOS, PARTE_VISTA, mesmoEpisodio, quemViu } from "../publico/js/episodios.js";
+import { MAIS_SEGUIDOS, mesmoEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
-import { deQuandoAQuando } from "./brasilia.js";
+import { aQueHoras, deQuandoAQuando, desdeQuando } from "./brasilia.js";
 import { MESMA_VEZ, UM_MINUTO, novaDuvida } from "./contagem.js";
 import { lerJson } from "./segredos.js";
-import { contaOQueToca, mostrando, oQueToca, servicoDa } from "./tv.js";
+import { contaOQueToca, mostrando, oQueToca, servicoDa, soOAplicativo } from "./tv.js";
 
 const UM_DIA = 24 * 60 * UM_MINUTO;
 /** Por quanto tempo valem o ponto em que ela parou e a pergunta sem resposta. Do que viu num streaming, sem o nome, ninguém lembra tanto. */
@@ -31,8 +32,6 @@ const LEMBRAR = 14 * UM_DIA;
 const LEMBRAR_O_LUGAR = 7 * UM_DIA;
 /** Uma versão nova do aplicativo pode deixar de contar o que toca. */
 const LEMBRAR_DE_QUEM_CONTA = 30 * UM_DIA;
-/** Sozinho, o celular só olha a TV de 15 em 15 minutos: quando ele a acha num streaming, ela já está lá, em média, há metade disso. */
-const JA_ESTAVA = 7.5 * UM_MINUTO;
 /** Com o streaming aberto, ela ainda pode estar escolhendo o que ver. Passado este tempo, a pergunta vem já na segunda olhada. */
 export const ESCOLHENDO = 12 * UM_MINUTO;
 /** Entre uma olhada e outra, a TV não saiu dali se elas têm, no máximo, este tempo entre si. */
@@ -40,8 +39,9 @@ const EM_SEGUIDA = 20 * UM_MINUTO;
 /** Menos que isto num streaming não dá nem um episódio. Com a TV ainda nele, a pergunta espera uma hora, para não vir no começo do filme. */
 const DEU_PARA_VER = 15 * UM_MINUTO;
 const AINDA_NELE = 60 * UM_MINUTO;
-/** Sem notícia da TV por este tempo, ela já saiu dali. */
+/** Sem notícia da TV por este tempo, ela já saiu dali. Antes disso, passado o AGORA_MESMO, ninguém diz que ela ainda está. */
 const SEM_NOTICIA_DALI = 20 * UM_MINUTO;
+const AGORA_MESMO = 2 * UM_MINUTO;
 const LUGARES_GUARDADOS = 30;
 /** Quantas vezes ele imagina que ela voltou ao que tinha parado, ou que viu algo da lista num canal ao vivo, antes de desistir. */
 const PALPITES = 2;
@@ -95,21 +95,25 @@ export const esperaResposta = ({ passou }, id) => Boolean(passou[id]) && (!passo
 
 /**
  * O começo do que está sendo visto; quem tinha parado no meio do mesmo segue de onde estava. Quando ninguém disse que é ela, o
- * `porque` diz de onde veio a dúvida, e a que já havia dele, sem resposta, continua; na que só sabe o lugar, o `nele` é desde
- * quando a TV está ali, como no `ficou`. O `segue` é ela dizer que vai ver o que a TV já está passando, o `sinal`, a última vez
- * em que se soube dela, e o `ponto`, quanto já tinha passado, quando a TV o disse.
+ * `porque` diz de onde veio a dúvida, e a que já havia dele, sem resposta, continua. O `segue` é ela dizer que vai ver o que a TV já
+ * está passando, o `sinal`, a última vez em que se soube dela, o `ponto`, quanto já tinha passado, quando a TV o disse, e o `ja`,
+ * quanto ela diz que já viu.
+ *
+ * Na dúvida que só sabe o lugar, o `nele` é o do `ficou`, e tudo é palpite: conta só o que passou do tempo de ela escolher, para ninguém
+ * dar como visto o episódio em que ela ainda está. A dúvida leva esse tempo, `escolhendo`, até a TV sair dali (largar, na contagem.js),
+ * o `nele` e, em `antes`, a que já havia: os dois voltam como eram se o palpite não der em nada.
  */
-export function comecar(quemVia, { em, t, servicos, partes, porque = null, segue = false, sinal = em, nele, ponto }, agora) {
+export function comecar(quemVia, { em, t, servicos, partes, porque = null, segue = false, sinal = em, nele, ponto, ja }, agora) {
   const pendente = quemVia.passou[t.id];
   const lugar = [(porque || segue) && pendente?.seguinte, quemVia.parou[t.id]].find((l) => l && mesmoEpisodio(l, partes[0]));
   if (pendente && (porque || !pendente.partes.length)) delete quemVia.passou[t.id];
-  const visto = ponto ?? lugar?.visto ?? 0;
-  const { n, de, partes: guardadas, perguntadas } = pendente || { ...novaDuvida(porque, em), ...(nele && { de: nele.de }) };
+  const visto = ponto ?? ja ?? lugar?.visto ?? 0;
+  const { n, de, partes: guardadas, perguntadas } = pendente || { ...novaDuvida(porque, em), ...(nele && { de: nele.desde }) };
   quemVia.ficou = quemVia.ficou.filter((f) => f !== nele);
   return {
     em, desde: agora, sinal, t, servicos, partes, parte: 0, marcada: false,
-    visto: nele ? Math.min(visto + JA_ESTAVA, partes[0].ms * PARTE_VISTA - 1) + em - nele.de : visto,
-    duvida: porque ? { n, porque, de, partes: guardadas, perguntadas } : null,
+    visto: nele ? visto + em - nele.desde - ESCOLHENDO : visto,
+    duvida: porque ? { n, porque, de, partes: [...guardadas], perguntadas, ...(nele && { escolhendo: ESCOLHENDO, nele, antes: pendente }) } : null,
   };
 }
 
@@ -128,9 +132,15 @@ function lugarEm({ partes, servicos, aberto, tv, peloNome, sinal, certoEm }, i, 
 
 /** A dúvida como ela fica guardada até a resposta. */
 export const semResposta = (vendo, seguinte = null) => {
-  const { t, servicos, tv, aberto, certoEm, duvida } = vendo;
-  return { ...duvida, ate: certoEm, t, servicos, onde: ondeEle(vendo), tv, aberto, seguinte };
+  const { t, servicos, tv, aberto, certoEm, duvida: { n, porque, de, partes, perguntadas } } = vendo;
+  return { n, porque, de, partes, perguntadas, ate: certoEm, t, servicos, onde: ondeEle(vendo), tv, aberto, seguinte };
 };
+
+/** O que fica guardado do palpite: só o que deu tempo de ver. Sem nada disso, ela pode nem ter voltado ao título, e vale o de antes. */
+function doPalpite(vendo, seguinte) {
+  const { antes, partes } = vendo.duvida;
+  return partes.length > (antes?.partes.length || 0) ? semResposta(vendo, seguinte) : antes;
+}
 
 /** Esta vez na TV acabou: fica guardado onde ela parou e, na dúvida, o que passou. */
 export function encerrar(quemVia, vendo) {
@@ -138,12 +148,11 @@ export function encerrar(quemVia, vendo) {
   vendo.fim = certoEm ? "acabou" : "perdeu";
   if (!certoEm) return;
   const lugar = lugarEm(vendo, parte + (marcada ? 1 : 0), marcada ? 0 : visto);
-  if (!duvida) parouEm(quemVia, t, lugar);
-  else {
-    // Até faltar sinal dela, era ela.
-    if (duvida.porque === "tempo") parouEm(quemVia, t, lugarEm(vendo, partes.findIndex((p) => mesmoEpisodio(p, duvida.partes[0] || partes[parte])), 0));
-    quemVia.passou[t.id] = semResposta(vendo, lugar);
-  }
+  if (!duvida) return parouEm(quemVia, t, lugar);
+  // Até faltar sinal dela, era ela.
+  if (duvida.porque === "tempo") parouEm(quemVia, t, lugarEm(vendo, partes.findIndex((p) => mesmoEpisodio(p, duvida.partes[0] || partes[parte])), 0));
+  const guardada = duvida.porque === "lugar" ? doPalpite(vendo, lugar) : semResposta(vendo, lugar);
+  if (guardada) quemVia.passou[t.id] = guardada;
 }
 
 export function parouEm({ parou }, { id }, lugar) {
@@ -158,9 +167,11 @@ export function errouOPalpite({ parou }, { id }) {
   if (parou[id].errou >= PALPITES) delete parou[id];
 }
 
-/** Ela está vendo, mas o que passou antes disso segue sem resposta. */
+/** Ela disse em que episódio está. O que passou antes disso segue sem resposta, menos o palpite desta vez, que não era aquele. */
 export function daquiEmDiante(quemVia, vendo, agora) {
-  if (vendo.duvida?.partes.length) quemVia.passou[vendo.t.id] = semResposta(vendo);
+  const { t, duvida } = vendo;
+  const guardada = duvida?.porque === "lugar" ? duvida.antes : duvida && semResposta(vendo);
+  if (guardada?.partes.length) quemVia.passou[t.id] = { ...guardada, seguinte: null };
   Object.assign(vendo, { duvida: null, sinal: agora });
 }
 
@@ -227,7 +238,12 @@ export const seguiuNele = ({ ficou }, { tv, em }, s) => ficou.find((f) => f.tv =
 /** O registro de que ela está neste streaming há tempo bastante para já ter escolhido o que ver, enquanto ainda se pode perguntar se é o que tinha parado nele. */
 export function jaEscolheu(quemVia, olhada, s) {
   const nele = seguiuNele(quemVia, olhada, s);
-  return nele?.adivinhar && olhada.em - nele.de >= ESCOLHENDO && olhada.em - nele.ate <= EM_SEGUIDA ? nele : null;
+  return nele?.adivinhar && olhada.em - nele.desde >= ESCOLHENDO && olhada.em - nele.ate <= EM_SEGUIDA ? nele : null;
+}
+
+/** A TV não está mais nos outros streamings: se voltar a um deles, ela vai escolher de novo o que ver. */
+export function saiuDosOutros({ ficou }, { tv, erro }, s) {
+  if (!erro) for (const f of ficou) if (f.tv === tv && f.s !== s) delete f.desde;
 }
 
 /** O que ela vê nesta TV já se sabe: o streaming que segue aberto depois disso não é ela voltando a ele. */
@@ -236,20 +252,41 @@ export function naoAdivinhar({ ficou }, tv) {
 }
 
 /** Guarda desde quando e até quando a TV ficou num streaming, para o app perguntar o que ela viu. */
-export function ficouNele(quemVia, { tv, em }, { s, nome }, adivinhar) {
+export function ficouNele(quemVia, { tv, tipo, em }, { s, nome }, adivinhar) {
   if (quemVia.nada[s] >= PALPITES) return;
   const aberto = seguiuNele(quemVia, { tv, em }, s);
-  if (aberto) return Object.assign(aberto, { ate: em });
+  if (aberto) return Object.assign(aberto, { ...(tipo && { tipo }), desde: em - aberto.ate <= EM_SEGUIDA ? (aberto.desde ?? em) : em, ate: em });
   // O número da pergunta é só dela, e o das dúvidas é a hora em que começaram.
   let n = em + 1;
   while (quemVia.ficou.some((f) => f.n === n)) n++;
-  quemVia.ficou.push({ n, tv, s, nome, de: em, ate: em, ...(adivinhar && { adivinhar }) });
+  quemVia.ficou.push({ n, tv, tipo, s, nome, de: em, desde: em, ate: em, ...(adivinhar && { adivinhar }) });
+}
+
+/** Ela disse o que está vendo no streaming aberto `n`, desde a hora `desde`. O que passou ali antes disso ainda espera a resposta dela. */
+export function disseOQueVe(quemVia, n, desde) {
+  for (const lugar of quemVia.ficou.filter((f) => f.n === n)) Object.assign(lugar, { ate: Math.min(lugar.ate, desde), adivinhar: undefined });
+  quemVia.ficou = quemVia.ficou.filter((f) => f.n !== n || f.ate - f.de >= DEU_PARA_VER);
 }
 
 /** Ela disse se viu algo da lista neste streaming. Onde quase sempre é um canal ao vivo, ninguém pergunta para sempre. */
 export function viuAlgoNele({ nada }, s, viu) {
   if (viu) delete nada[s];
   else if (COM_CANAIS.includes(s)) nada[s] = (nada[s] || 0) + 1;
+}
+
+/**
+ * O streaming aberto agora numa TV que não diz o que toca, para ela contar ao app o que está vendo: {n, s, nome, de, texto}, ou null.
+ * A TV que costuma dizer pode só estar no menu dele, com ela ainda escolhendo.
+ */
+export function abertoAgora({ ficou }, agora) {
+  const abertos = ficou.filter(({ tipo, desde, ate }) => desde && agora - ate <= SEM_NOTICIA_DALI && (soOAplicativo({ tipo }) || ate - desde >= ESCOLHENDO));
+  return abertos.length ? emAberto(abertos.reduce((a, b) => (b.ate >= a.ate ? b : a)), agora) : null;
+}
+
+/** O mesmo, de um streaming em que se sabe que a TV está `desde` uma hora, e em que ela foi vista pela última vez às `ate`. */
+export function emAberto({ n, s, nome, desde, ate }, agora) {
+  const onde = noServico(s, nome);
+  return { n, s, nome, de: desde, texto: agora - ate <= AGORA_MESMO ? `A TV está ${onde} ${desdeQuando(desde, agora)}.` : `A TV estava ${onde} ${aQueHoras(ate)}.` };
 }
 
 /** O tempo dos streamings que ela ainda pode dizer o que viu, para o app: [{n, s, nome, de, ate, texto}]. */

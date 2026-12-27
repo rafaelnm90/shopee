@@ -9,11 +9,8 @@ import { comNome } from "./marcas.js";
 import { comoEstaAMistura } from "./mistura.js";
 import { perguntaDeAgora } from "./perguntas.js";
 import { ondeEle, soOLugar } from "./quem_via.js";
-import { foraDosStreamings, nomeDoServico, porqueSemTv, servicoDa } from "./tv.js";
+import { foraDosStreamings, nomeDoServico, porqueSemTv, servicoDa, soOAplicativo } from "./tv.js";
 import { minutos } from "./vendo.js";
-
-/** As marcas de TV que só dizem o aplicativo da frente, e nunca o que passa nele. */
-const SO_O_APLICATIVO = ["lg", "samsung"];
 
 const quanto = (passou, total) => (passou < UM_MINUTO ? "Começou agora" : `${minutos(passou)} de ${minutos(total)}`);
 
@@ -77,7 +74,7 @@ function dica(olhada) {
   if (olhada.aFundo && olhada.tocando !== null) {
     return olhada.tocando ? "Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio." : "Em pausa. Não li na tela o nome de nada da sua lista.";
   }
-  return SO_O_APLICATIVO.includes(olhada.tipo) && soOLugar(olhada) ? "Ela não me conta o nome do que está passando. Diga no Quero Ver o que é, e eu marco sozinho quando acabar." : "";
+  return soOAplicativo(olhada) && soOLugar(olhada) ? "Ela não me conta o nome do que está passando. Diga no Quero Ver o que é, e eu marco sozinho quando acabar." : "";
 }
 
 /**

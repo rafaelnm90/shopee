@@ -1,14 +1,13 @@
 /**
  * Os episódios na ficha de uma série: o da vez, com um toque para dizer que viu, e a lista das temporadas, em que a pessoa
- * mostra onde está, ou diz qual episódio está vendo. Só existe para a série de que se sabem os episódios, e isso vem do TMDB.
+ * mostra onde está. Só existe para a série de que se sabem os episódios, e isso vem do TMDB.
  */
 
 import { avisosAgora } from "./avisos.js";
-import { avisar, duracao, h, hoje, icone, plural } from "./base.js";
-import { andamento, daTemporada, mesmoEpisodio, numeroDo, pulados, quemViu, sigla } from "./episodios.js";
-import { marcarEpisodios, naLista, temporadaDe } from "./nucleo.js";
-import { avisarEpisodios, quandoSai, seletor, viEpisodio } from "./pecas.js";
-import { trocarEpisodio, vendoEste } from "./vendo.js";
+import { duracao, h, hoje, icone, plural } from "./base.js";
+import { andamento, daTemporada, mesmoEpisodio, numeroDo, quemViu, sigla } from "./episodios.js";
+import { marcarEpisodios, temporadaDe } from "./nucleo.js";
+import { avisarEpisodios, perguntarDosDeAntes, quandoSai, seletor, viEpisodio } from "./pecas.js";
 
 /** A temporada comprida, de novela ou de anime, vem em pedaços deste tamanho: inteira, não acabaria mais de rolar. */
 const POR_PARTE = 50;
@@ -30,15 +29,13 @@ export function criarEpisodios() {
   /** A parte que a pessoa escolheu; sem escolha, a do episódio da vez. */
   let escolhida = "";
   let listada = "";
-  /** Para onde a tela volta quando a pessoa disser qual episódio está vendo; null é que ela não está dizendo. */
-  let voltarPara = null;
 
   const daVez = h("div", { class: "da-vez" });
   const partes = seletor({ rotulo: "Temporada", opcoes: [["", ""]], filtra: false, aoMudar: (chave) => {
     escolhida = chave;
     desenhar();
   } });
-  const todos = h("button", { type: "button", class: "botao", onclick: () => (voltarPara ? acabarDeEscolher() : marcarParte()) });
+  const todos = h("button", { type: "button", class: "botao", onclick: marcarParte });
   const linhas = h("ul", { class: "episodios" });
   const temporadas = h("div", { class: "temporadas", hidden: true }, h("div", { class: "temporadas-cabeca" }, partes.el, todos), linhas);
   const abrir = h("button", { type: "button", class: "botao largo", "aria-expanded": "false", onclick: () => {
@@ -47,35 +44,9 @@ export function criarEpisodios() {
   } }, "Ver os episódios");
   const el = h("section", { class: "dos-episodios", hidden: true }, h("h2", null, "Episódios"), daVez, abrir, temporadas);
 
-  /** Marca e, quando a pessoa pulou para a frente, pergunta dos que ficaram para trás: quem viu o 8 quase sempre viu o 7. */
   function marcar(quais, viu) {
     const resultado = marcarEpisodios(t, quais, viu);
-    const deAntes = viu ? pulados(naLista(t), quais[0]) : [];
-    if (deAntes.length) avisar(deAntes.length === 1 ? "Viu também o de antes?" : `Viu também os ${deAntes.length} de antes?`, ["Vi", () => marcar(deAntes, true)]);
-    else avisarEpisodios(t, resultado);
-  }
-
-  /** A lista fica só para a pessoa tocar no episódio que está vendo, e depois a tela volta ao que era. */
-  function escolherOutro() {
-    const tela = el.closest("[role=dialog]");
-    voltarPara = { tela, rolado: tela.scrollTop, aberta };
-    aberta = true;
-    desenhar();
-    el.scrollIntoView();
-    partes.el.querySelector("select").focus({ preventScroll: true });
-  }
-
-  function acabarDeEscolher(episodio) {
-    const { tela, rolado, aberta: antes } = voltarPara;
-    voltarPara = null;
-    aberta = antes;
-    escolhida = "";
-    if (episodio) {
-      trocarEpisodio(t, episodio);
-      avisar(`Contando o ${sigla(t, episodio)}.`);
-    }
-    desenhar();
-    tela.scrollTop = rolado;
+    if (!viu || !perguntarDosDeAntes(t, quais[0])) avisarEpisodios(t, resultado);
   }
 
   const aEscolhida = (asPartes) => asPartes.find((parte) => chaveDa(parte) === partes.valor());
@@ -87,7 +58,6 @@ export function criarEpisodios() {
   }
 
   function desenharDaVez({ total, vistos, proximo }) {
-    if (voltarPara) return daVez.replaceChildren(h("p", { class: "linha-texto" }, h("strong", null, "Qual você está vendo?"), h("span", { class: "apoio" }, "Escolha a temporada e toque no episódio.")));
     const quantos = vistos ? `Você viu ${vistos} de ${total}` : plural(total, "episódio", "episódios");
     if (!proximo) {
       const vem = t.terminou ? "A série acabou."
@@ -116,7 +86,7 @@ export function criarEpisodios() {
   function linhaDo(episodio, sobre) {
     const nome = sobre?.nome || `Episódio ${numeroDo(t, episodio)}`;
     const dados = dadosDo(sobre).join(" · ");
-    const botao = h("button", { type: "button", class: "episodio", "aria-label": `${sigla(t, episodio)}, ${nome}`, onclick: () => (voltarPara ? acabarDeEscolher(episodio) : marcar([episodio], botao.getAttribute("aria-pressed") !== "true")) },
+    const botao = h("button", { type: "button", class: "episodio", "aria-label": `${sigla(t, episodio)}, ${nome}`, onclick: () => marcar([episodio], botao.getAttribute("aria-pressed") !== "true") },
       h("span", { class: "episodio-numero" }, String(numeroDo(t, episodio))),
       h("span", { class: "linha-texto" }, h("strong", null, nome), dados && h("span", { class: "apoio" }, dados)),
       h("span", { class: "bolinha" }, icone("feito")));
@@ -130,15 +100,14 @@ export function criarEpisodios() {
   function desenharTemporadas({ proximo }) {
     const viu = quemViu(t);
     const asPartes = partesDe(t);
-    const daqui = (voltarPara && vendoEste(t)) || proximo;
-    const temODaqui = (parte) => parte.some((e) => mesmoEpisodio(e, daqui));
-    partes.oferecer(asPartes.map((parte) => [chaveDa(parte), nomeDa(parte, viu)]), escolhida || chaveDa(asPartes.find(temODaqui) || asPartes.at(-1)));
+    const temOProximo = (parte) => parte.some((e) => mesmoEpisodio(e, proximo));
+    partes.oferecer(asPartes.map((parte) => [chaveDa(parte), nomeDa(parte, viu)]), escolhida || chaveDa(asPartes.find(temOProximo) || asPartes.at(-1)));
     // Quem marca o último da temporada continua nela, até escolher outra.
     escolhida = partes.valor();
     const parte = aEscolhida(asPartes);
     const { temporada, episodio } = parte.at(-1);
     const nomes = temporadaDe(t, temporada);
-    todos.replaceChildren(voltarPara ? "Não trocar" : parte.every(viu) ? "Desmarcar" : "Vi todos");
+    todos.replaceChildren(parte.every(viu) ? "Desmarcar" : "Vi todos");
     const lista = `${t.id}|${chaveDa(parte)}|${parte.length}|${Boolean(nomes)}`;
     if (lista !== listada) {
       listada = lista;
@@ -146,33 +115,25 @@ export function criarEpisodios() {
       linhas.replaceChildren(...parte.map((e) => linhaDo(e, nomes?.[e.episodio - 1])),
         ...(ultima ? (nomes || []).slice(episodio, episodio + POR_SAIR).map((sobre, i) => linhaPorSair({ temporada, episodio: episodio + 1 + i }, sobre)) : []));
     }
-    parte.forEach((e, i) => {
-      const botao = linhas.children[i].firstChild;
-      if (voltarPara) botao.removeAttribute("aria-pressed");
-      else botao.setAttribute("aria-pressed", String(viu(e)));
-    });
+    parte.forEach((e, i) => linhas.children[i].firstChild.setAttribute("aria-pressed", String(viu(e))));
   }
 
   function desenhar() {
     const agora = andamento(t);
     desenharDaVez(agora);
-    abrir.hidden = Boolean(voltarPara);
     abrir.setAttribute("aria-expanded", String(aberta));
     abrir.replaceChildren(aberta ? "Esconder os episódios" : "Ver os episódios");
     temporadas.hidden = !aberta;
-    temporadas.classList.toggle("escolhendo", Boolean(voltarPara));
     if (aberta) desenharTemporadas(agora);
   }
 
   return {
     el,
-    escolherOutro,
     /** Mostra os da série que está na ficha; outra série começa com a lista fechada. */
     mostrar(novo) {
       if (novo?.id !== t?.id) {
         aberta = false;
         escolhida = "";
-        voltarPara = null;
       }
       t = novo;
       el.hidden = !t?.porTemporada;

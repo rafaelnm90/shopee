@@ -21,21 +21,27 @@ const DE_NOVO = 30_000;
  */
 let sei = { ligados: [], versao: null, daqui: 0, convite: 0, ...lerDoCelular() };
 /**
- * O que está na TV agora, {id, titulo, episodio, onde, texto, duvida, mistura}: a `duvida`, {n, respostas}, é a pergunta de se é a
- * pessoa que está vendo, com o `onde`, "A TV está na HBO Max", quando ela só disse o streaming e o título é um palpite; e a
- * `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular ou Continuar, que não vale
- * enquanto se espera a resposta ao último toque.
+ * O que está na TV agora, {id, titulo, episodio, onde, texto, daVez, duvida, aberto, mistura}: o `daVez`, {temporada, episodio, visto},
+ * é o episódio que se conta e quanto já passou dele, null na TV que diz o ponto; a `duvida`, {n, respostas}, a pergunta de se é a
+ * pessoa que está vendo, com o `onde`, "A TV está na HBO Max", e o streaming `aberto`, como o de baixo, quando ela só disse o streaming
+ * e o título é um palpite; e a `mistura`, {topico, vez, total, seguir, esperando}, o lugar dele na fila e o botão que mexe nela, Pular
+ * ou Continuar, que não vale enquanto se espera a resposta ao último toque.
  */
 let agora = null;
 /** O que ela ainda pode responder: o que passou na TV sem ninguém dizer que era ela, e o streaming que ficou aberto sem se saber no quê (servidor/perguntas.js e quem_via.js). */
 let passou = [];
 let ficou = [];
+/** O streaming que está aberto agora numa TV que não conta o que passa nele, {n, s, nome, de, texto}: só ela sabe o que está vendo. */
+let aberto = null;
 /** Como vai cada Vou ver na TV, pela hora do toque: "vendo", "acabou" ou "perdeu". */
 const situacoes = new Map();
 /** O que está indo para o servidor: ele só é perguntado depois de saber. A resposta de antes do último toque não vale. */
 let indo = Promise.resolve();
 let vez = 0;
+let conferindo;
 let relogio;
+/** O que a tela diz logo depois da resposta dela, até o servidor contar como vai. */
+const SEGUINDO = "Certo, sigo contando.";
 /** O convite que já veio e ainda não foi entregue ao aplicativo. */
 let convidado = null;
 
@@ -70,29 +76,33 @@ export const oQuePassou = () => passou.flatMap((p) => {
 });
 /** Os tempos em que um streaming ficou aberto na TV, do mais antigo ao mais novo: [{n, s, nome, de, ate, texto}]. */
 export const ondeFicou = () => ficou;
+export const abertoNaTv = () => aberto;
 /** Como vai o que a pessoa foi ver no toque `em`; undefined é que ainda não se sabe. */
 export const comoVaiOToque = (em) => (temAjudante() ? situacoes.get(em) : "perdeu");
 
 /**
  * Pergunta ao servidor pelos ajudantes, pelo toque `em` e pelo que está na TV. Com algum ligado, pergunta de novo de tempo em
- * tempo: ele acha sozinho o que começa na TV, e o que marcou, ou a pessoa desfez no aviso, vem junto, na lista.
+ * tempo: ele acha sozinho o que começa na TV, e o que marcou, ou a pessoa desfez no aviso, vem junto, na lista. Quem espera por
+ * ela recebe a resposta à última pergunta, que é a que vale.
  */
-export async function conferirAjudante(em) {
+export const conferirAjudante = (em) => (conferindo = conferir(em));
+
+async function conferir(em) {
   clearTimeout(relogio);
   const minha = ++vez;
   try {
     await indo;
     const { ligados, versao, situacao, naTv, ...semResposta } = await pedirAoServidor("GET", "ajudante", { params: { em } });
-    if (minha !== vez) return;
+    if (minha !== vez) return conferindo;
     const novo = sei.convite && ligados.find((a) => a.desde >= sei.convite);
     guardar({ ligados, versao, daqui: novo ? novo.desde : sei.daqui, convite: novo ? 0 : sei.convite });
     if (em) situacoes.set(em, situacao);
     agora = naTv;
-    ({ passou = [], ficou = [] } = semResposta);
+    ({ passou = [], ficou = [], aberto = null } = semResposta);
     if (temAjudante()) estado.guarda.sincronizar();
   } catch {
     // Sem internet, vale o que já se sabia.
-    if (minha !== vez) return;
+    if (minha !== vez) return conferindo;
   }
   if (temAjudante()) relogio = setTimeout(() => document.hidden || conferirAjudante(em), DE_NOVO);
   mudou();
@@ -143,18 +153,22 @@ export const passaNo = (t, s) => nosAplicativos([ondeVer(t), ondeAlugar(t)].find
 /** O título e o tempo de cada parte, como o servidor os recebe. As `partes` são as do vendo.js. */
 const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, de, ate }) => ({ temporada, episodio, ms: ate - de })) });
 
-/** A pessoa foi ver na TV o título `t`. O ajudante de outro celular fica sabendo na próxima olhada dele. */
-export async function acompanharNaTv({ t, em, partes }) {
+/**
+ * A pessoa foi ver na TV o título `t`, ou já o está vendo há `ja` ms, no streaming aberto de número `n`. O ajudante de outro celular
+ * fica sabendo na próxima olhada dele.
+ */
+export async function acompanharNaTv({ t, em, partes, n, ja }) {
   agora = { id: t.id, titulo: t.titulo, episodio: "", texto: "Chamando o ajudante…" };
-  contar("PUT", "vendo", { em, ...oQueVai(t, partes) });
+  aberto = null;
+  contar("PUT", "vendo", { em, n, ja, ...oQueVai(t, partes) });
   if (sei.daqui) chamar("acompanhar", { em });
   await conferirAjudante(em);
 }
 
-/** O que passa na TV é outro episódio de `t`: o primeiro das `partes`, e depois dele os outros. */
-export function trocarNaTv(t, partes) {
-  if (agora?.id === t.id) agora = { ...agora, episodio: sigla(t, partes[0]) };
-  contar("PUT", "vendo", { trocar: true, ...oQueVai(t, partes) });
+/** O que passa na TV é o primeiro episódio das `partes` de `t`, e depois dele os outros. O `ja` é quanto já passou dele, se ela o disse. */
+export function trocarNaTv(t, partes, ja) {
+  if (agora?.id === t.id) agora = { ...agora, episodio: sigla(t, partes[0]), ...(agora.duvida && { duvida: null, onde: null, texto: SEGUINDO }) };
+  contar("PUT", "vendo", { trocar: true, ja, ...oQueVai(t, partes) });
 }
 
 /**
@@ -197,7 +211,12 @@ export function pararNaTv(id) {
 export function responder({ n, resposta, marcou }) {
   passou = passou.filter((p) => p.n !== n);
   ficou = ficou.filter((f) => f.n !== n);
-  if (agora?.duvida?.n === n) agora = resposta === "sou" ? { ...agora, duvida: null, texto: "Certo, sigo contando." } : null;
+  if (aberto?.n === n) aberto = null;
+  if (agora?.duvida?.n === n) {
+    // O streaming segue aberto, e ela já pode dizer o que vê nele.
+    if (resposta === "outra") aberto = agora.aberto;
+    agora = resposta === "sou" ? { ...agora, duvida: null, texto: SEGUINDO } : null;
+  }
   contar("POST", "ajudante/era", { n, resposta, marcou });
 }
 

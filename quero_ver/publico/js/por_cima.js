@@ -40,17 +40,23 @@ export function botaoDoTitulo(t, { aceso = false, apoio, aoTocar }) {
   return botao;
 }
 
+/** O botão de um título, com a capa, que leva a outra tela. */
+export const botaoParaOTitulo = (t, { apoio, aoTocar }) => h("button", { type: "button", class: "streaming", onclick: aoTocar }, capaENome(t, apoio), icone("depois"));
+
 /** Para comparar um nome com o que a pessoa escreveu: "plutotv" e "Pluto TV" são o mesmo. */
 const semEspacos = (nome) => normalizar(nome).replaceAll(" ", "");
 
-/** Uma linha da lista: o botão que acende no toque. Os `nomes` são por onde a busca a acha. */
-export const linhaDaLista = (nomes, botao) => h("li", { dados: { nome: semEspacos(nomes) } }, botao);
+/** Uma linha da lista: o botão que acende no toque e o que houver embaixo dele. Os `nomes` são por onde a busca a acha. */
+export const linhaDaLista = (nomes, ...partes) => h("li", { dados: { nome: semEspacos(nomes) } }, partes);
 
 /** O nome de um grupo de linhas, que some enquanto a pessoa procura. */
 export const divisaDaLista = (texto) => h("li", { class: "divisa" }, texto);
 
-/** `procurar` é o nome do campo da busca, que só aparece com ele; `nenhum`, o que dizer quando ela não acha nada. */
-export function criarListaPorCima({ classe, titulo, antes, procurar, nenhum, sair, aoFechar }) {
+/**
+ * `procurar` é o nome do campo da busca, que só aparece com ele; `nenhum`, o que dizer quando ela não acha nada; e `sair`, o que
+ * está escrito no botão de baixo, a não ser que a tela tenha os próprios `botoes`.
+ */
+export function criarListaPorCima({ classe, titulo, antes, procurar, nenhum, sair, botoes, aoFechar }) {
   const campo = h("input", { type: "search", placeholder: "Procurar pelo nome", "aria-label": procurar, autocomplete: "off", enterkeyhint: "done", maxlength: 60, oninput: filtrar });
   const limpar = h("button", { type: "button", class: "botao-icone limpar", "aria-label": "Limpar a busca", onclick: () => {
     campo.value = "";
@@ -66,7 +72,7 @@ export function criarListaPorCima({ classe, titulo, antes, procurar, nenhum, sai
       campo.blur();
     } }, campo, limpar),
     rolo,
-    h("footer", null, h("button", { type: "button", class: "botao forte grande", onclick: () => el.close() }, sair)));
+    h("footer", null, botoes || h("button", { type: "button", class: "botao forte grande", onclick: () => el.close() }, sair)));
   let recado = "";
 
   function filtrar() {

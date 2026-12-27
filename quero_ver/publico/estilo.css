@@ -489,9 +489,6 @@ option { background: var(--mesa); color: var(--texto); }
 .bolinha .icone { width: 20px; height: 20px; stroke-width: 3; opacity: 0; }
 [aria-pressed="true"] > .bolinha { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); }
 [aria-pressed="true"] > .bolinha .icone { opacity: 1; }
-/* Quem está dizendo qual episódio vê não está marcando nenhum. A tela rola até a pergunta, sem a pôr embaixo do Voltar. */
-.escolhendo .bolinha { display: none; }
-.dos-episodios { scroll-margin-top: 80px; }
 /* Os créditos, como no verso da caixinha: letra alta e estreita, tudo junto. */
 .creditos { padding: 6px 0; text-align: center; text-transform: uppercase; font-size: 23px; font-weight: 460; font-stretch: 62%; line-height: 1.12; white-space: pre-wrap; text-wrap: balance; }
 .creditos span { color: var(--apoio); text-transform: lowercase; font-size: 17px; }
@@ -539,6 +536,12 @@ option { background: var(--mesa); color: var(--texto); }
 .ficam-de-fora ul { width: 100%; }
 .ficam-de-fora .divisa { margin: 0; padding: 14px 0 0; }
 .divisa { padding: 22px 0 8px; color: var(--ciano); font-size: 15px; font-weight: 760; letter-spacing: .13em; text-transform: uppercase; }
+/* Em que ponto do episódio a pessoa está: um campo embaixo do outro, cada um na linha inteira. */
+.em-que-ponto .rolo { display: grid; align-content: start; gap: 22px; }
+.em-que-ponto .quadro { width: 64px; flex: none; border-radius: 4px; }
+.em-que-ponto .formulario { gap: 18px; }
+.em-que-ponto label { display: grid; gap: 8px; }
+.em-que-ponto .seletor select { max-width: none; height: 52px; }
 .do-nome .rolo { display: grid; align-content: start; justify-items: start; gap: 18px; }
 .do-nome .placas { margin: 0; }
 .do-nome .formulario { width: 100%; }

@@ -32,7 +32,8 @@ const PAROU_NO_FIM = 0.03;
 /**
  * O que passa na TV sem ninguém ter dito que é a pessoa quem vê. O `porque` diz de onde veio: a TV conta o "nome" do título, só
  * se sabe o "lugar", que é o streaming em que ela parou nele, ou faz muito "tempo" que ela não dá sinal. O `n` é o número da
- * pergunta, que volta com a resposta; as `partes`, as que acabaram enquanto isso, e `perguntadas`, quantas o último aviso já disse.
+ * pergunta, que volta com a resposta; as `partes`, as que acabaram enquanto isso, e `perguntadas`, quantas o último aviso já disse. O
+ * palpite do lugar tem mais três campos (comecar, no quem_via.js).
  */
 export const novaDuvida = (porque, em) => ({ n: em, porque, de: em, partes: [], perguntadas: 0 });
 
@@ -189,8 +190,21 @@ function separar(vendo, vistas) {
   return [];
 }
 
-/** A pessoa parou, ou foi ver outra coisa: se da parte da vez faltava só o fim, ela já tinha visto. Devolve o que há para marcar. */
-export const largar = (vendo) => (vendo.certoEm ? separar(vendo, fechar(vendo)) : []);
+/**
+ * A pessoa parou, ou foi ver outra coisa: se da parte da vez faltava só o fim, ela já tinha visto. No palpite, a conta deixa de fora o
+ * tempo de ela escolher; aqui ele volta, porque a pergunta agora é por tudo o que deu para ver. Devolve o que há para marcar.
+ */
+export function largar(vendo) {
+  if (!vendo.certoEm) return [];
+  const vistas = [];
+  if (vendo.duvida?.escolhendo) {
+    vendo.visto += vendo.duvida.escolhendo;
+    delete vendo.duvida.escolhendo;
+    vistas.push(...fecharAsQueAcabaram(vendo));
+    porAsSeguintes(vendo);
+  }
+  return separar(vendo, [...vistas, ...fechar(vendo)]);
+}
 
 /** Se a pessoa saiu do que via há tempo bastante para não ser só uma troca de episódio. */
 export const saiu = ({ certoEm, saiuEm }, em) => Boolean(certoEm && saiuEm) && em - saiuEm >= SAIU;

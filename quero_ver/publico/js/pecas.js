@@ -1,14 +1,12 @@
 /** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
-import { naTvAgora, pararNaTv, seguirNaTv, temAjudante } from "./ajudante.js";
-import { avisosAgora, ligarAvisos, podeOferecerAvisos } from "./avisos.js";
-import { ErroDaFonte, asHoras, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
+import { ErroDaFonte, avisar, diaMarcado, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
-import { andamento, sigla } from "./episodios.js";
+import { andamento, pulados, sigla } from "./episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
-import { cancelar, foiVer, foiVerNaTv, responderDaTv, temOQueVer, vendoEste } from "./vendo.js";
+import { foiVer } from "./vendo.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
@@ -246,6 +244,19 @@ export function avisarEpisodios(t, { entrou, acabou, voltou, desfazer }, feito =
   if (texto) avisar(texto, ["Desfazer", desfazer]);
 }
 
+/**
+ * Quem pulou para a frente quase sempre viu também os de antes: pergunta por eles e, com o sim, marca e chama o `aoMarcar`. Devolve
+ * se havia algum.
+ */
+export function perguntarDosDeAntes(t, episodio, aoMarcar) {
+  const deAntes = pulados(naLista(t) || t, episodio);
+  if (deAntes.length) avisar(deAntes.length === 1 ? "Viu também o de antes?" : `Viu também os ${deAntes.length} de antes?`, ["Vi", () => {
+    avisarEpisodios(t, marcarEpisodios(t, deAntes));
+    aoMarcar?.();
+  }]);
+  return deAntes.length > 0;
+}
+
 /** Marca o episódio da vez como visto. */
 export const viEpisodio = (t, episodio) => avisarEpisodios(t, marcarEpisodios(t, [episodio]), `${t.titulo}: ${sigla(t, episodio)} visto.`);
 
@@ -477,36 +488,6 @@ export function eloParaVer(t, s, { href, como }, classe, ...filhos) {
   return elo;
 }
 
-/** A pergunta de se é a pessoa que está vendo o que está na TV, se for este título: {n, respostas}. */
-export const duvidaDe = (t) => (naTvAgora()?.id === t.id ? naTvAgora().duvida : null);
-
-const naMistura = (t) => naTvAgora()?.id === t.id && Boolean(naTvAgora().mistura);
-
-/** Como vai o que a pessoa foi ver, em uma frase: o que o ajudante conta da TV ou quando vem a pergunta. Null é que não está contando. */
-export function contando(t) {
-  const pelaTv = naTvAgora();
-  if (pelaTv?.id === t.id && pelaTv.duvida) return `${pelaTv.onde || `Na TV: ${[t.titulo, pelaTv.episodio].filter(Boolean).join(" ")}`}. ${pelaTv.texto}`;
-  if (pelaTv?.id === t.id) return [pelaTv.episodio, pelaTv.texto].filter(Boolean).join(": ");
-  const vez = vendoEste(t);
-  if (!vez) return null;
-  const oQue = vez.episodio ? `o ${sigla(t, vez)} ` : "";
-  const quem = avisosAgora() === "ligados" ? `O celular pergunta ${asHoras(vez.ate)}` : "Quando você voltar, o app pergunta";
-  return `${quem} se você viu ${oQue}até o fim.${vez.ultima ? "" : " Se emendar os próximos, ele pergunta até qual."}`;
-}
-
-/** O que dizer a quem não está vendo o que a TV mostra. */
-const DEPOIS_DO_NAO = {
-  outra: "Certo. Depois pergunto o que você viu. Ou abra o título e toque em Vou ver na TV.",
-  nao: "Certo, não conto este.",
-};
-
-/** Os botões da pergunta sobre o que está na TV, {n, respostas}. */
-export const respostasDaTv = ({ n, respostas }) => h("div", { class: "botoes" }, respostas.map(([rotulo, resposta]) =>
-  h("button", { type: "button", class: resposta === "sou" ? "botao aceso" : "botao", onclick: () => {
-    responderDaTv({ n, resposta });
-    if (DEPOIS_DO_NAO[resposta]) avisar(DEPOIS_DO_NAO[resposta]);
-  } }, rotulo)));
-
 /** Um recado no alto de uma tela, que some com null e só se refaz quando muda: o botão em que a pessoa está tocando não sai do lugar. */
 export function recadoVivo(partes) {
   const el = h("div", { class: "novidades", hidden: true });
@@ -522,40 +503,6 @@ export function recadoVivo(partes) {
     },
   };
 }
-
-/** O que o ajudante acompanha, como o naTvAgora o conta: a pessoa vê que ele está contando, diz se é ela, e pula ou para a mistura. */
-export const recadoDaTv = () => recadoVivo(({ id, titulo, episodio, onde, texto, duvida, mistura }) => [
-  h("p", null, onde || ["Na TV: ", h("a", { href: `#t-${id}` }, [titulo, episodio].filter(Boolean).join(" "))], `. ${texto}`),
-  duvida && respostasDaTv(duvida),
-  mistura && h("p", { class: "apoio" }, `Mistura${mistura.topico && ` de ${mistura.topico}`}: ${mistura.vez} de ${mistura.total}.`),
-  mistura && h("div", { class: "botoes" },
-    h("button", { type: "button", class: "botao", disabled: mistura.esperando, onclick: () => seguirNaTv() }, mistura.seguir),
-    h("button", { type: "button", class: "botao", onclick: () => pararNaTv() }, "Parar")),
-]);
-
-/**
- * Quem vê na TV não passa pelo Abrir: diz aqui, e o tempo conta do mesmo jeito. Contando, por aqui ou pelo Abrir, no lugar do
- * botão fica como vai, com o `eOutro`, na série, para a pessoa dizer que o episódio não é aquele. Quando ninguém disse que é ela,
- * o que fica é a pergunta. Null é que não há o que marcar depois.
- */
-export function naTv(t, eOutro) {
-  const frase = contando(t);
-  const duvida = duvidaDe(t);
-  if (duvida) return h("div", { class: "contando" }, h("p", { role: "status" }, frase), respostasDaTv(duvida));
-  if (frase) return h("div", { class: "contando" },
-    h("p", { role: "status" }, frase),
-    h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, naMistura(t) ? "Parar a mistura" : "Cancelar"),
-    eOutro && t.porTemporada && h("button", { type: "button", class: "botao", onclick: eOutro }, "É outro episódio"));
-  if (!temOQueVer(t) || t.estreia > hoje()) return null;
-  return h("button", { type: "button", class: "botao", onclick: async () => {
-    if (!temAjudante() && podeOferecerAvisos()) await ligarAvisos();
-    foiVerNaTv(t);
-  } }, icone("catalogos"), "Vou ver na TV");
-}
-
-/** O que acontece depois do Vou ver na TV, para quem ainda não tocou nele. */
-export const depoisDaTv = () => temAjudante() ? "Toque na hora de começar, e o ajudante marca sozinho quando acabar."
-  : `Toque na hora de começar, e o ${avisosAgora() === "ligados" || podeOferecerAvisos() ? "celular pergunta no fim" : "app pergunta na volta"} se você viu.`;
 
 export const contagem = ({ filmes, series }) =>
   [filmes && plural(filmes, "filme", "filmes"), series && plural(series, "série", "séries")].filter(Boolean).join(" · ");

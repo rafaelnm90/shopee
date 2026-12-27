@@ -113,6 +113,8 @@ export const naTelaInicial = ({ ligada, app }) => ligada === true && TELA_INICIA
 export const foraDosStreamings = ({ app }) => NAO_E_STREAMING.test(app);
 /** As TVs que abrem um episódio quando o ajudante manda. */
 export const abreSozinha = ({ tipo }) => tipo === "google";
+/** As que só dizem o aplicativo da frente, e nunca o que passa nele. */
+export const soOAplicativo = ({ tipo }) => ["lg", "samsung"].includes(tipo);
 export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !foraDosStreamings({ app });
 /** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. O que estava escrito na tela some com os controles do vídeo, e não conta. */
 export const contaOQueToca = (olhada) => olhada.tocando !== null || (!olhada.lido && (olhada.posicao !== null || Boolean(oQueToca(olhada))));

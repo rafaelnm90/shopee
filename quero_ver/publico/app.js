@@ -4,8 +4,8 @@
  * - instalado pelo Chrome, servido pelo servidor dele (servidor/index.js): dados do TMDB, lista guardada na internet;
  * - dentro do Claude, como artifact: quem busca é o próprio Claude, e a lista fica no banco do artifact.
  *
- * Aqui ficam só a escolha entre os dois, as rotas (#lista, #estante, #catalogos, #sorteio, #ajustes e #t-<id>) e a barra
- * de baixo.
+ * Aqui ficam só a escolha entre os dois, as rotas (#lista, #estante, #catalogos, #sorteio, #ajustes, #t-<id> e #na-tv, por onde o
+ * ajudante traz a pessoa para dizer o que está vendo) e a barra de baixo.
  */
 
 import { ajudanteFaltou } from "./js/ajudante.js";
@@ -15,7 +15,7 @@ import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
 import { acharPaginasDaLista, aprenderAsDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ligarLinks, ouvir, procurarOQueFalta } from "./js/nucleo.js";
-import { marcarOQueViu } from "./js/o_que_viu.js";
+import { dizerOQueVe, marcarOQueViu } from "./js/o_que_viu.js";
 import { lerCapas } from "./js/originais.js";
 import { explicar } from "./js/pecas.js";
 import { criarPergunta } from "./js/pergunta.js";
@@ -116,6 +116,7 @@ function voltar(destino) {
 addEventListener("hashchange", () => {
   passos = Math.max(0, passos + 1);
   seguirRota();
+  if (sabeAsRespostas) verNaTv();
 });
 history.scrollRestoration = "manual";
 
@@ -167,7 +168,16 @@ async function perguntar() {
   }
   sabeAsRespostas = true;
   pergunta.desenhar();
-  if (!estado.noClaude) conferirNaTv();
+  verNaTv();
+}
+
+/** Pergunta como vai na TV e, a quem veio pelo #na-tv, o que está vendo nela. Dentro do Claude não há ajudante. */
+async function verNaTv() {
+  if (estado.noClaude) return;
+  const veioDizer = location.hash === "#na-tv";
+  if (veioDizer) history.replaceState(null, "", "#lista");
+  await conferirNaTv();
+  if (veioDizer) dizerOQueVe();
 }
 
 let jaEstavaPronto = false;

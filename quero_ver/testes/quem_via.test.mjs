@@ -113,14 +113,20 @@ test("na LG, que só diz o streaming, ele volta sozinho de onde ela parou, pergu
   // No outro dia ela nem abre o app: o celular acha a TV na HBO Max quando acorda, uns minutos depois.
   assert.deepEqual([(await acompanhar(UM_DIA, UM_DIA + ESCOLHER - 1, NA_LG)).fixo, (await oApp()).naTv], [null, null], "ela ainda pode estar escolhendo o que ver");
   const voltou = await olhar(UM_DIA + ESCOLHER, NA_LG);
-  // Seis de ontem, sete e meio de antes de o celular olhar e os doze da espera: o segundo episódio já teria acabado.
-  const doTerceiro = "É você que voltou a ver Parque? Se for, já deve estar no T1 E3. Já guardei T1 E2, e pergunto no fim.";
-  assert.deepEqual([voltou.fixo.titulo, voltou.fixo.texto, voltou.espera], ["A TV está na HBO Max", doTerceiro, 60]);
+  // São os seis minutos de ontem: nos doze de agora, ela podia estar escolhendo o que ver.
+  const doSegundo = "É você que voltou a ver Parque? Da última vez, ficou no T1 E2. Sem resposta, guardo o que passar e pergunto no fim.";
+  assert.deepEqual([voltou.fixo.titulo, voltou.fixo.texto, voltou.espera], ["A TV está na HBO Max", doSegundo, 60]);
   assert.deepEqual(voltou.fixo.botoes.map(([nome]) => nome), ["Sou eu", "Outra coisa", "Não sou eu"]);
-  const { naTv, ficou } = await oApp();
-  assert.deepEqual([naTv.onde, naTv.texto, naTv.duvida.respostas, ficou], ["A TV está na HBO Max", doTerceiro, [["Sou eu", "sou"], ["Outra coisa", "outra"], ["Não sou eu", "nao"]], []]);
-  assert.equal((await acompanhar(UM_DIA + 13, UM_DIA + 25, NA_LG)).fixo.texto, doTerceiro);
-  assert.match((await olhar(UM_DIA + 26, NA_LG)).fixo.texto, /já deve estar no T1 E4\. Já guardei T1 E2 e T1 E3, /);
+  const { naTv, ficou, aberto: solto } = await oApp();
+  assert.deepEqual([naTv.onde, naTv.texto, naTv.duvida.respostas, ficou, solto], ["A TV está na HBO Max", doSegundo, [["Sou eu", "sou"], ["Outra coisa", "outra"], ["Não sou eu", "nao"]], [], null]);
+  const { n: lugar, ...aberta } = naTv.aberto;
+  assert.deepEqual([naTv.daVez, aberta, lugar !== naTv.duvida.n], [{ temporada: 1, episodio: 2, visto: 6 * UM_MINUTO }, { s: "hbomax", nome: "HBO Max", de: as(UM_DIA), texto: "A TV está na HBO Max desde as 20h." }, true]);
+  assert.equal((await acompanhar(UM_DIA + 13, UM_DIA + 25, NA_LG)).fixo.texto, doSegundo);
+  // Daqui em diante, um episódio pode ter acabado, e só o app tem como perguntar em qual ela está.
+  const { fixo: deu } = await olhar(UM_DIA + 26, NA_LG);
+  assert.equal(deu.texto, "É você que voltou a ver Parque? Da última vez, ficou no T1 E2. Já guardei T1 E2, e pergunto no fim. Se for você, toque aqui e diga em qual episódio está.");
+  assert.deepEqual([deu.botoes.map(([nome]) => nome), deu.abrir], [["Outra coisa", "Não sou eu"], "#t-serie-2190"]);
+  assert.deepEqual((await oApp()).naTv.duvida.respostas.map(([nome]) => nome), ["Sou eu", "Outra coisa", "Não sou eu"]);
   await acompanhar(UM_DIA + 27, UM_DIA + 50, NA_LG);
   const saiu = await olhar(UM_DIA + 51, NO_INICIO);
   assert.deepEqual([saiu.avisos, (await oApp()).passou.length], [[], 1], "no app, a pergunta já pode vir");
@@ -137,7 +143,7 @@ test("na LG, que só diz o streaming, ele volta sozinho de onde ela parou, pergu
   await responder(n, "era", "parte");
   assert.deepEqual((await oApp()).passou, []);
   assert.deepEqual((await acompanhar(UM_DIA + 54, UM_DIA + 100, NO_INICIO)).avisos, []);
-  assert.match((await acompanhar(2 * UM_DIA, 2 * UM_DIA + ESCOLHER, NA_LG)).fixo.texto, /já deve estar no T1 E4\. Sem resposta, guardo /, "segue do último que ela viu");
+  assert.match((await acompanhar(2 * UM_DIA, 2 * UM_DIA + ESCOLHER, NA_LG)).fixo.texto, /ficou no T1 E4\. Sem resposta, guardo /, "segue do último que ela viu");
 });
 
 test("sem resposta, o dia seguinte continua de depois do que ficou guardado, e um Era eu vale para tudo", async () => {
@@ -149,7 +155,7 @@ test("sem resposta, o dia seguinte continua de depois do que ficou guardado, e u
   await acompanhar(UM_DIA + 36, UM_DIA + 50, DESLIGADA);
   const [{ n, episodios }] = (await oApp()).passou;
   assert.deepEqual(episodios.map((e) => e.episodio), [2, 3]);
-  assert.match((await acompanhar(2 * UM_DIA, 2 * UM_DIA + ESCOLHER, NA_LG)).fixo.texto, /Já guardei T1 E2 a T1 E4, /);
+  assert.match((await acompanhar(2 * UM_DIA, 2 * UM_DIA + ESCOLHER, NA_LG)).fixo.texto, /ficou no T1 E4\. Já guardei T1 E2 e T1 E3, /);
   assert.deepEqual((await oApp()).passou, [], "enquanto a TV está nela, a pergunta é a de agora");
   await acompanhar(2 * UM_DIA + ESCOLHER + 1, 2 * UM_DIA + 20, NA_LG);
   await acompanhar(2 * UM_DIA + 21, 2 * UM_DIA + 40, DESLIGADA);
@@ -157,7 +163,8 @@ test("sem resposta, o dia seguinte continua de depois do que ficou guardado, e u
   assert.deepEqual([juntas.n, juntas.episodios.map((e) => e.episodio)], [n, [2, 3, 4]]);
   await tocar(2 * UM_DIA + 41, `era-${n}`);
   assert.deepEqual(await vistosDe(PARQUE), { 1: "1-4" });
-  assert.match((await acompanhar(3 * UM_DIA, 3 * UM_DIA + ESCOLHER, NA_LG)).fixo.texto, /já deve estar no T1 E6\. Já guardei T1 E5, /, "uma parte do quinto já tinha passado");
+  assert.match((await acompanhar(3 * UM_DIA, 3 * UM_DIA + ESCOLHER, NA_LG)).fixo.texto, /ficou no T1 E5\. Sem resposta, /);
+  assert.deepEqual((await oApp()).naTv.daVez, { temporada: 1, episodio: 5, visto: UM_MINUTO }, "uma parte do quinto já tinha passado");
 });
 
 test("na LG, quem estava vendo outra coisa diz só isso: o tempo no streaming fica guardado, para ela contar o quê", async () => {
@@ -233,13 +240,13 @@ test("na LG, quatro horas depois do último sinal dela, ele segue contando, mas 
   await responder(aviso.n, "nao");
   assert.deepEqual(await vistosDe(PARQUE), { 1: "1-13" });
   const voltou = await acompanhar(UM_DIA, UM_DIA + ESCOLHER, NA_LG);
-  assert.match(voltou.fixo.texto, /já deve estar no T2 E1\. /, "volta para onde ela dormiu");
+  assert.match(voltou.fixo.texto, /ficou no T2 E1\. /, "volta para onde ela dormiu");
 
   // Quem diz que ainda está vendo ganha mais quatro horas.
   await tocar(UM_DIA + ESCOLHER, acaoDe(voltou.fixo, "Sou eu"));
-  assert.equal((await acompanhar(UM_DIA + ESCOLHER + 1, UM_DIA + 240, NA_LG)).fixo.titulo, "Parque T2 E13 na TV");
+  assert.equal((await acompanhar(UM_DIA + ESCOLHER + 1, UM_DIA + 240, NA_LG)).fixo.titulo, "Parque T2 E12 na TV");
   await tocar(UM_DIA + 270, acaoDe((await acompanhar(UM_DIA + 241, UM_DIA + 270, NA_LG)).fixo, "Sou eu"));
-  assert.equal((await acompanhar(UM_DIA + 271, UM_DIA + 500, NA_LG)).fixo.titulo, "Parque T2 E27 na TV");
+  assert.equal((await acompanhar(UM_DIA + 271, UM_DIA + 500, NA_LG)).fixo.titulo, "Parque T2 E26 na TV");
 });
 
 test("a TV que diz o que toca, ou em que ponto está, não faz ninguém repetir que está vendo", async () => {
@@ -342,6 +349,123 @@ test("quem já usava o ajudante antes de ele guardar onde ela parou: vale o da �
   assert.equal((await acompanhar(2 * UM_DIA, 2 * UM_DIA + ESCOLHER, NA_LG)).fixo.titulo, "A TV está na HBO Max");
 });
 
+/* Decisão do Rafael: README.md, o Sou eu que marcou o episódio que ele ainda via. */
+const LONGA = { ...PARQUE, duracao: 50 };
+const daLonga = (...numeros) => numeros.map((episodio) => ({ temporada: 1, episodio, ms: 50 * UM_MINUTO }));
+/** Ela viu dez minutos do segundo episódio e desligou a TV. */
+async function parouNoSegundo() {
+  await porNaLista({ ...LONGA, vistos: { 1: "1" } });
+  await foiVer(LONGA, { partes: daLonga(2, 3) });
+  await acompanhar(0, 9, NA_LG, { sessao: 0 });
+  await acompanhar(10, 50, DESLIGADA);
+}
+
+test("o streaming que ficou aberto sem ela ver nada não soma no palpite da vez seguinte, nem o tempo em que a TV esteve em outro", async () => {
+  await parouNoSegundo();
+  for (const dia of [UM_DIA, 2 * UM_DIA]) {
+    await acompanhar(dia, dia + 14, NA_LG);
+    assert.deepEqual((await oApp()).naTv.daVez, { temporada: 1, episodio: 2, visto: 12 * UM_MINUTO }, "os dez de verdade e os dois que passam do tempo de escolher");
+    await acompanhar(dia + 15, dia + 60, DESLIGADA);
+    const { passou, ficou } = await oApp();
+    assert.deepEqual([passou, ficou], [[], []]);
+  }
+  // Dez minutos na HBO Max, cinco na Netflix, e de volta: ela está escolhendo de novo.
+  const outroDia = 3 * UM_DIA;
+  await acompanhar(outroDia, outroDia + 10, NA_LG);
+  await acompanhar(outroDia + 11, outroDia + 15, { ligada: true, app: "netflix", nome: "Netflix" });
+  assert.equal((await acompanhar(outroDia + 16, outroDia + 27, NA_LG)).fixo, null);
+  assert.equal((await olhar(outroDia + 28, NA_LG)).fixo.titulo, "A TV está na HBO Max");
+  const { daVez, aberto } = (await oApp()).naTv;
+  assert.deepEqual([daVez.visto, aberto.texto], [10 * UM_MINUTO, "A TV está na HBO Max desde as 20h16."]);
+});
+
+/** Ela viu o primeiro episódio e, no dia seguinte, a TV ficou meia hora no mesmo streaming: deu para o segundo, e ninguém disse nada. */
+async function semDizerNoOutroDia() {
+  await porNaLista(PARQUE);
+  await foiVer(PARQUE, { partes: daSerie(1, 1) });
+  await acompanhar(0, 21, NA_LG, { sessao: 0 });
+  await acompanhar(22, 62, DESLIGADA);
+  await acompanhar(UM_DIA, UM_DIA + 30, NA_LG);
+}
+const esperando = async () => (await oApp()).passou.map((p) => [p.n, p.episodios.map((e) => e.episodio)]);
+
+test("o Sou eu ao palpite não marca nada sozinho: o que já deu tempo de acabar espera ela dizer se viu", async () => {
+  await semDizerNoOutroDia();
+  // O toque num aviso de um minuto atrás, que ainda tinha o botão.
+  const { n } = (await oApp()).naTv.duvida;
+  await responder(n, "sou");
+  assert.deepEqual(await vistosDe(PARQUE), { 1: "1" });
+  assert.deepEqual([(await oApp()).naTv.duvida, await esperando()], [null, [[n, [2]]]]);
+  await responder(n, "era");
+  assert.deepEqual([await vistosDe(PARQUE), await esperando()], [{ 1: "1-2" }, []]);
+});
+
+test("a resposta ao palpite é só sobre agora: o que passou noutro dia continua esperando a dele", async () => {
+  await semDizerNoOutroDia();
+  await acompanhar(UM_DIA + 31, UM_DIA + 80, DESLIGADA);
+  const [[n, doOutroDia]] = await esperando();
+  assert.deepEqual(doOutroDia, [2]);
+  for (const [dia, rotulo] of [[2 * UM_DIA, "Outra coisa"], [3 * UM_DIA, "Não sou eu"]]) {
+    const { fixo } = await acompanhar(dia, dia + ESCOLHER, NA_LG);
+    assert.match(fixo.texto, /ficou no T1 E3\. Já guardei T1 E2, /);
+    await tocar(dia + 13, acaoDe(fixo, rotulo));
+    assert.deepEqual([await esperando(), (await oApp()).naTv], [[[n, [2]]], null], rotulo);
+    await acompanhar(dia + 14, dia + 60, DESLIGADA);
+  }
+});
+
+test("no palpite, ela diz o episódio e quanto já viu: a conta segue daí, e o que passou noutro dia ainda espera a resposta", async () => {
+  await semDizerNoOutroDia();
+  await acompanhar(UM_DIA + 31, UM_DIA + 80, DESLIGADA);
+  await acompanhar(2 * UM_DIA, 2 * UM_DIA + 40, NA_LG);
+  relogio(2 * UM_DIA + 40);
+  assert.deepEqual(await dono("PUT", "vendo", { trocar: true, t: PARQUE, partes: daSerie(1, 6, 7), ja: 15 * UM_MINUTO }), { ok: true });
+  const { fixo, avisos } = await olhar(2 * UM_DIA + 41, NA_LG);
+  assert.deepEqual([fixo.titulo, fixo.texto, avisos.length], ["Parque T1 E6 na TV", "16 min de 20 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui.", 0]);
+  assert.deepEqual((await esperando()).map(([, quais]) => quais), [[2]], "o palpite de hoje, que não era aquele, não vira pergunta");
+  assert.deepEqual((await acompanhar(2 * UM_DIA + 42, 2 * UM_DIA + 46, NA_LG)).avisos, [[2 * UM_DIA + 45, "Parque T1 E6 visto"]]);
+  assert.deepEqual(await vistosDe(PARQUE), { 1: "1,6" });
+});
+
+/* Decisão do Rafael: README.md, a tela que diz se a TV está ativa e o que está sendo visto. */
+test("o streaming aberto agora na TV que só diz isso: o app pergunta o que ela está vendo, e a conta começa de quanto ela diz que já viu", async () => {
+  const naSala = [{ tv: "TV da sala", tipo: "lg", ...NA_LG }];
+  await porNaLista(PARQUE, DUNA);
+  await acompanhar(0, 30, naSala);
+  const { naTv, aberto, ficou } = await oApp();
+  assert.deepEqual([naTv, aberto.texto, aberto.s, aberto.nome, aberto.de, ficou], [null, "A TV está na HBO Max desde as 20h.", "hbomax", "HBO Max", as(0), []]);
+  relogio(35);
+  assert.equal((await oApp()).aberto.texto, "A TV estava na HBO Max às 20h30.");
+  relogio(51);
+  assert.equal((await oApp()).aberto, null, "sem notícia dela, ninguém diz que ainda está lá");
+
+  await acompanhar(52, 60, naSala);
+  const { n } = (await oApp()).aberto;
+  const vendo = (resto) => dono("PUT", "vendo", { em: as(60), t: PARQUE, servicos: [HBO], partes: daSerie(1, 3, 4), n, ...resto });
+  for (const ja of [-1, 16 * UM_MINUTO, 1.5, "5"]) assert.deepEqual(await vendo({ ja }), { erro: "pedido" }, String(ja));
+  assert.deepEqual(await vendo({ ja: 5 * UM_MINUTO }), { ok: true });
+  assert.equal((await olhar(61, naSala, { sessao: 60 })).fixo.texto, "5 min de 20 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui.");
+  assert.deepEqual((await acompanhar(62, 77, naSala)).avisos, [[76, "Parque T1 E3 visto"]]);
+  await acompanhar(78, 130, [{ ...naSala[0], ligada: false }]);
+  assert.deepEqual((await oApp()).ficou.map((f) => f.texto), ["A TV ficou na HBO Max das 20h às 20h55."], "o que ela viu antes disso ainda falta dizer");
+
+  // Quem respondeu que era outra coisa volta a ter o streaming aberto, sem palpite nenhum.
+  const { fixo } = await acompanhar(UM_DIA, UM_DIA + 20, naSala);
+  await tocar(UM_DIA + 20, acaoDe(fixo, "Outra coisa"));
+  assert.deepEqual([(await oApp()).naTv, (await oApp()).aberto.texto], [null, "A TV está na HBO Max desde as 20h."]);
+  assert.equal((await acompanhar(UM_DIA + 21, UM_DIA + 60, naSala)).fixo, null);
+  await olhar(UM_DIA + 61, [{ ...naSala[0], ...NO_INICIO }]);
+  assert.equal((await oApp()).aberto, null, "a TV saiu dali");
+});
+
+test("na TV que costuma dizer o que toca, o streaming só aberto pode ser o menu: a pergunta espera o tempo de ela escolher", async () => {
+  await porNaLista(DUNA);
+  await acompanhar(0, 11, NA_HBO);
+  assert.equal((await oApp()).aberto, null);
+  await olhar(12, NA_HBO);
+  assert.equal((await oApp()).aberto.texto, "A TV está na HBO Max desde as 20h.");
+});
+
 /* Decisão do Rafael: README.md, a HBO Max aberta sem ele ver nada. */
 test("o streaming só aberto, com ela olhando o que há, não vira pergunta; e a pergunta que vem depois não afirma o que está na TV", async () => {
   await porNaLista(DUNA);
@@ -361,9 +485,9 @@ test("o streaming só aberto, com ela olhando o que há, não vira pergunta; e a
   // Se a TV sai dali no meio da pergunta, ninguém diz que ela continua lá.
   assert.equal((await olhar(UM_DIA + 136, naFire("com.amazon.tv.launcher"))).fixo.titulo, "Duna na TV?");
   await tocar(UM_DIA + 137, acaoDe((await olhar(UM_DIA + 137, naFire("com.hbo.hbonow"))).fixo, "Sou eu"));
-  // Meia hora do outro dia, sete e meio de antes da primeira olhada, o quarto de hora entre as duas e o que passou depois.
+  // Os 31 minutos do outro dia, os três, dos quinze entre as duas olhadas, que passam do tempo de escolher, e o que passou depois.
   const { fixo: segue } = await olhar(UM_DIA + 138, naFire("com.hbo.hbonow"));
-  assert.deepEqual([segue.titulo, segue.texto], ["Duna na TV", "56 min de 2h35. Marco sozinho quando acabar."]);
+  assert.deepEqual([segue.titulo, segue.texto], ["Duna na TV", "36 min de 2h35. Marco sozinho quando acabar."]);
 });
 
 test("a TV que segue no streaming depois do que ela disse que ia ver não vira palpite de outro título", async () => {
@@ -440,7 +564,7 @@ test("no Claro tv+, que também passa canais ao vivo, quem diz duas vezes que n�
   assert.deepEqual(avisos.map(([, titulo]) => titulo), ["Esferas T1 E1 visto", "Esferas T1 E2 visto"]);
   await acompanhar(9 * UM_DIA + 46, 9 * UM_DIA + 90, NO_INICIO);
   const voltou = await acompanhar(10 * UM_DIA, 10 * UM_DIA + ESCOLHER, noClaro);
-  assert.deepEqual([voltou.fixo.titulo, voltou.fixo.texto.split(" Já ")[0]], ["A TV está no Claro tv+", "É você que voltou a ver Esferas? Se for, já deve estar no T1 E4."]);
+  assert.deepEqual([voltou.fixo.titulo, voltou.fixo.texto.split(" Sem ")[0]], ["A TV está no Claro tv+", "É você que voltou a ver Esferas? Da última vez, ficou no T1 E3."]);
 });
 
 test("de quando a quando, na hora de Brasília e nas palavras de quem lê", () => {
