@@ -312,6 +312,7 @@ async function parte(nome, fazer) {
     dizer("avisos:", avisos().join(" | "));
     dizer("redes:", redes());
     dizer("no registro:\n" + celular.shell("logcat -d -v time -t 6000 | grep -E 'QueroVer|PackageInstaller|quero.ver.ajudante|AndroidRuntime' | grep -v 'adbd\\|dumpsys\\|uiautomator' | tail -60 | cut -c1-260"));
+    dizer("no registro da TV:\n" + tv.shell("logcat -d -v time -t 6000 | grep -iE 'remote|uinput|PowerManager|keycode|quero.ver' | grep -v 'uiautomator\\|dumpsys' | tail -40 | cut -c1-260"));
     celular.foto("celular parou");
     tv.foto("tv parou");
     celular.shell("cmd statusbar collapse; input keyevent WAKEUP; wm dismiss-keyguard");
@@ -671,7 +672,7 @@ if (ligou && TRECHO === "tvs") {
     await rolarAte("TV ativa agora, no Claro tv+.", 90);
     await rolarAte("Vendo: Dark T1 E2", 90);
     celular.foto("o que ele leu na Fire TV");
-    await ate("pergunta se é a pessoa", temAviso(/^Dark T1 E2 na TV\?/), 60);
+    await ate("conta sem perguntar", temAviso(/^Dark T1 E2 na TV: .*Marco sozinho quando acabar/), 60);
     dizer("no Quero Ver:", JSON.stringify((await dono("GET", "ajudante")).naTv));
     // Os controles somem da tela, e ele continua contando.
     fire.escrito = [["marca", "claro"]];
@@ -681,7 +682,8 @@ if (ligou && TRECHO === "tvs") {
       return ligados[0].noticia > sumiram + 10_000 && /T1 E2/.test(naTv?.episodio) && JSON.stringify(naTv);
     }, 120);
     conferir("e o cartão ainda diz o que passa", /Vendo: Dark T1 E2/.test(celular.escrito()), celular.escrito());
-    await tocarNoAviso("Dark T1 E2 na TV?", /^Não sou eu$/);
+    await tocarNoAviso("Dark T1 E2 na TV", /^Não sou eu$/);
+    await ate("quem não era ela não conta mais", async () => (await dono("GET", "ajudante")).naTv === null && "nada na TV", 30);
     celular.shell("cmd statusbar collapse");
   });
 

@@ -198,11 +198,12 @@ function noControle(campos) {
 }
 
 /**
- * A Google TV que já conhece o celular: {ligada, app, quieta, mandou}. Diz se está ligada e, sem a `quieta`, o aplicativo da frente; a
- * que dorme acorda com a tecla de acordar. O que o celular mandou abrir ou apertar fica no `mandou`, em letras.
+ * A Google TV que já conhece o celular: {ligada, app, quieta, mandou, tecla}. Diz se está ligada e, sem a `quieta`, o aplicativo da
+ * frente. Só atende à tecla de ligar e desligar, como a de verdade, e a `tecla` diz se ela "liga", "teima" ou fica "muda". O que o
+ * celular mandou abrir ou apertar fica no `mandou`, em letras.
  */
 export async function abrirGoogleConhecida(endereco) {
-  const tv = { ligada: true, acorda: true, app: "com.google.android.apps.tv.launcherx", quieta: false, mandou: [] };
+  const tv = { ligada: true, tecla: "liga", app: "com.google.android.apps.tv.launcherx", quieta: false, mandou: [] };
   const conversar = (ligacao) => {
     const comoEsta = () => {
       ligacao.write(noControle({ 40: { 1: Number(tv.ligada) } }));
@@ -221,8 +222,9 @@ export async function abrirGoogleConhecida(endereco) {
         if (campo >> 3 === 1 && ++passos === 1) ligacao.write(noControle({ 2: { 1: 639 } }));
         else if (campo >> 3 === 2) comoEsta();
         else if (campo >> 3 === 10) {
-          tv.mandou.push(`tecla ${(veio[3] & 127) | (veio[4] << 7)}`);
-          tv.ligada = tv.acorda;
+          tv.mandou.push(`tecla ${veio[3]}`);
+          if (veio[3] !== 26 || tv.tecla === "muda") continue;
+          if (tv.tecla === "liga") tv.ligada = !tv.ligada;
           setTimeout(comoEsta, 50);
         } else if (campo >> 3 === 90) tv.mandou.push(veio.subarray(5).toString());
       }

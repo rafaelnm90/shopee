@@ -328,10 +328,15 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.equal(await celular.abrir({ link }), "continua desligada");
     assert.deepEqual(tv.mandou.splice(0), [link, link]);
     assert.equal(await celular.abrir({ link, acordar: true }), "pedi para abrir");
-    assert.deepEqual(tv.mandou.splice(0), ["tecla 224", link]);
-    Object.assign(tv, { ligada: false, acorda: false });
-    assert.equal(await celular.abrir({ link, acordar: true }), "continua desligada");
-    assert.deepEqual(tv.mandou, ["tecla 224"]);
+    assert.deepEqual(tv.mandou.splice(0), ["tecla 26", link]);
+    // A tecla que liga também desliga: a que já está ligada não a recebe.
+    assert.equal(await celular.abrir({ link, acordar: true }), "pedi para abrir");
+    assert.deepEqual(tv.mandou.splice(0), [link]);
+    for (const tecla of ["teima", "muda"]) {
+      Object.assign(tv, { ligada: false, tecla });
+      assert.equal(await celular.abrir({ link, acordar: true }), "continua desligada", tecla);
+      assert.deepEqual(tv.mandou.splice(0), ["tecla 26"], tecla);
+    }
   }));
 
   test("a Fire TV que não responde na rede é achada pela porta da depuração, ou pelo endereço digitado", com("fire", abrirFire, { rede: "127.0.9" }, async (tv, celular) => {

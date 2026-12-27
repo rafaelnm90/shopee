@@ -41,8 +41,11 @@ final class GoogleTv extends Tv {
     private static final int ABRIR = 90;
     /** O que este controle diz saber fazer: ping, botões, texto, ligar, volume e links. É o "texto" que faz a TV dizer o aplicativo da frente. */
     private static final int RECURSOS = 1 | 2 | 4 | 32 | 64 | 512;
-    /** A tecla do Android que liga a tela, num toque só. */
-    private static final Mensagem ACORDAR = new Mensagem().com(1, 224).com(2, 3);
+    /**
+     * A tecla de ligar e desligar, num toque só: a que só acorda, a TV ignora. Vai apenas à que acabou de dizer que está desligada, como
+     * faz o Home Assistant (https://pypi.org/project/homeassistant/, androidtv_remote).
+     */
+    private static final Mensagem LIGAR = new Mensagem().com(1, 26).com(2, 3);
 
     /** E os da conversa do código. */
     private static final int PEDIDO = 10;
@@ -177,9 +180,11 @@ final class GoogleTv extends Tv {
                 } else if (veio.tem(LIGADA)) {
                     boolean ligada = veio.dentro(LIGADA).inteiro(1) != 0;
                     boolean acordar = !ligada && !acordou && pedido != null && pedido.optBoolean("acordar");
-                    if (acordar) resposta.com(TECLA, ACORDAR);
-                    else vista.put("ligada", ligada);
-                    acordou |= acordar;
+                    if (acordar) {
+                        resposta.com(TECLA, LIGAR);
+                        tv.setSoTimeout(ESPERA_DA_TV);
+                        acordou = true;
+                    } else vista.put("ligada", ligada);
                 } else if (veio.tem(NA_FRENTE)) {
                     vista.put("app", veio.dentro(NA_FRENTE).dentro(1).texto(12));
                 }
@@ -192,7 +197,8 @@ final class GoogleTv extends Tv {
             tv.setSoTimeout(ESPERA_DO_PEDIDO);
             while (true) Mensagem.receber(entrada);
         } catch (SocketTimeoutException e) {
-            // Há TV que só diz o aplicativo quando ele muda: o que ela contou até aqui já serve.
+            // A que não acordou com a tecla se cala, e há a que só diz o aplicativo quando ele muda: o que ela contou até aqui já serve.
+            if (acordou) vista.putIfAbsent("ligada", false);
             if (!vista.containsKey("ligada")) throw e;
         } catch (SSLException e) {
             // Outra TV também recusa este celular, e não é esta que o esqueceu.
