@@ -20,6 +20,8 @@ import { episodioEm, paraLer, pedacosDe, texto } from "./tv.js";
 /** De quanto em quanto tempo ele lê tudo. Para ler a tela, a TV trabalha mais por uns segundos: no meio disso, basta o som. */
 const TUDO = 5 * UM_MINUTO;
 const LEITURAS_GUARDADAS = 150;
+/** E de cada aplicativo, para o que mais se lê não tirar o lugar dos outros. */
+const DE_CADA_UM = 50;
 export const MAIOR_LEITURA = 30_000;
 
 /** "12:34" ou "-1:02:03". */
@@ -154,6 +156,7 @@ export async function guardarLeitura(banco, { app, em, ...leitura }) {
   const mesma = await marcaDo([app, leitura.partes, leitura.tela].join("\n").replace(/\{[0-9a-f]+|\d+/g, ""));
   await banco.batch([
     banco.prepare("INSERT INTO leituras (tela, app, em, dados) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (tela) DO UPDATE SET em = excluded.em, dados = excluded.dados").bind(mesma, app, em, JSON.stringify(leitura)),
+    banco.prepare("DELETE FROM leituras WHERE app = ?1 AND tela NOT IN (SELECT tela FROM leituras WHERE app = ?1 ORDER BY em DESC LIMIT ?2)").bind(app, DE_CADA_UM),
     banco.prepare("DELETE FROM leituras WHERE tela NOT IN (SELECT tela FROM leituras ORDER BY em DESC LIMIT ?1)").bind(LEITURAS_GUARDADAS),
   ]);
 }

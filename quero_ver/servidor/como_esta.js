@@ -133,6 +133,7 @@ function dica(olhada) {
   if (olhada.aFundo && olhada.tocando !== null) {
     return olhada.tocando ? "Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio." : "Em pausa. Não li na tela o nome de nada da sua lista.";
   }
+  if (olhada.procura) return "Olho a tela dela de tempo em tempo: quando aparecer algo da sua lista que falta ver, eu conto e marco sozinho.";
   return nuncaConta(olhada) ? "Ela não me conta o nome do que está passando. Diga no Quero Ver o que é, e eu marco sozinho quando acabar." : "";
 }
 

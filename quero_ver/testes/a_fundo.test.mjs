@@ -93,6 +93,14 @@ test("o nome lido com o vídeo em pausa vale para quando ele voltar a tocar, a n
   assert.equal((await olhar(171, lendo("started"))).fixo, null);
 });
 
+test("o que já foi visto, com o nome na tela, não vira pergunta", async () => {
+  await porNaLista({ ...DUNA, onde: { assinatura: [CLARO] }, estado: "visto" });
+  await seguir(0, 40, (m) => lendo("started", "Duna", `0:${String(m).padStart(2, "0")}:00`, "2:35:00"));
+  await olhar(41, DESLIGADA);
+  await olhar(70, DESLIGADA);
+  assert.deepEqual((await dono("GET", "ajudante")).ficou, []);
+});
+
 test("dois títulos da lista na mesma tela, ou nenhum, não dizem o que toca", async () => {
   await porNaLista(ESFERAS, DUNA, { ...DUNA, id: "filme-1", tmdb: 1, titulo: "$", original: "$", duracao: 24 });
   for (const ditos of [["Esferas", "Duna", "12:00", "24:00"], ["•", "12:00", "24:00"], ["Farol", "T1 E2", "12:00", "24:00"], ["Esferas: a origem", "12:00", "24:00"], ["Duna: T1 E1", "12:00", "24:00"]]) {
@@ -176,8 +184,12 @@ test("cada tela diferente fica guardada uma vez, a mais nova, e só as últimas"
   assert.equal((await guardadas()).at(-1).tela, "ERROR: could not get idle state.");
   await olhar(8.5, { ...NO_CLARO, aFundo: { tela: "", feita: "FrameLayout WebView" } });
   assert.equal((await guardadas()).at(-1).feita, "FrameLayout WebView", "a tela sem nada escrito também ensina");
-  for (let i = 0; i < 160; i++) await olhar(9 + i, lendo("started", `Farol ${String.fromCodePoint(97 + (i % 26)).repeat(1 + Math.floor(i / 26))}`));
-  const ultimas = await guardadas();
-  assert.deepEqual([ultimas.length, ultimas[0].em, ultimas.at(-1).em], [150, as(19), as(168)]);
-  assert.equal((await olhar(180, { ...QUARTO, ...DESLIGADA, aFundo: "torto" })).fixo, null);
+  // De cada aplicativo ficam as últimas 50, para o que se usa todo dia não apagar o que se aprendeu dos outros, e 150 ao todo.
+  const doAplicativo = async (app) => (await guardadas()).filter((leitura) => leitura.app === app).map(({ em }) => em);
+  const outra = (i) => lendo("started", `Farol ${String.fromCodePoint(97 + (i % 26)).repeat(1 + Math.floor(i / 26))}`);
+  for (let i = 0; i < 60; i++) await olhar(9 + i, outra(i));
+  assert.deepEqual(await doAplicativo(NO_CLARO.app), Array.from({ length: 50 }, (_, i) => as(19 + i)));
+  for (let i = 0; i < 120; i++) await olhar(70 + i, { ...outra(i), app: `br.com.outro${i % 3}`, nome: `Outro ${i % 3}` });
+  assert.deepEqual([(await guardadas()).length, (await doAplicativo(NO_CLARO.app)).length, (await doAplicativo("br.com.outro0")).length], [150, 30, 40]);
+  assert.equal((await olhar(200, { ...QUARTO, ...DESLIGADA, aFundo: "torto" })).fixo, null);
 });

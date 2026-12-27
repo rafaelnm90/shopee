@@ -68,11 +68,11 @@ test("abre o streaming com o endereço, espera o vídeo aparecer na foto e só e
   assert.deepEqual(veio.fotografar, { tv: 0, daqui: 8 });
   await abriu(LINK, veio.abrirNaTv.volta);
 
-  for (const minuto of [0.15, 0.25]) assert.deepEqual(await fotoEOlhar(minuto, ["HBO Max"]), ["TV da varanda está abrindo o filme na HBO Max.", 5]);
+  for (const [minuto, logotipo] of [[0.15, ["HBO Max"]], [0.25, ["HBO", "max"]]]) assert.deepEqual(await fotoEOlhar(minuto, logotipo), ["TV da varanda está abrindo o filme na HBO Max.", 5]);
   assert.equal((await dono("GET", "ajudante")).naTv.comecou, false, "o aplicativo abriu, e o vídeo ainda não");
   assert.deepEqual(await fotoEOlhar(0.3, PERFIS), ["TV da varanda está na HBO Max. Escolha o seu perfil nela.", 5]);
   assert.deepEqual(await fotoEOlhar(0.5, "preta"), ["TV da varanda está abrindo o filme na HBO Max.", 5], "pode ser só a passagem de uma tela à outra");
-  assert.deepEqual(await fotoEOlhar(0.6, "preta"), ["Começou agora. Marco sozinho quando acabar.", null], "daí em diante, ninguém fotografa mais");
+  assert.deepEqual(await fotoEOlhar(0.6, "preta"), ["Começou agora. Marco sozinho quando acabar.", 9], "daí em diante, é a foto que diz se ele parou");
   assert.equal((await olhar(10.6, NA_HBO)).fixo.texto, "10 min de 2h35. Marco sozinho quando acabar.");
   assert.deepEqual(await gaveta("lg"), { "com.wbd.stream": { video: { certo: "inteiro", errados: [] } } });
 
@@ -139,10 +139,21 @@ test("o nome, o episódio e o tempo escritos na tela acertam a conta logo no com
   await olhar(0, NA_ANTENA);
   await foto(0.3, ["Dark", "T1 E2 Mentiras", "10:20", "-39:40", "Mais como este"]);
   const { fixo, fotografar } = await olhar(0.6, NA_HBO);
-  assert.deepEqual([fixo.texto, fotografar], ["11 min de 50 min. Marco sozinho quando acabar.", undefined], "uma foto dessas basta, e o vídeo andou desde ela");
+  assert.deepEqual([fixo.texto, fotografar], ["11 min de 50 min. Marco sozinho quando acabar.", { tv: 0, daqui: 0 }], "o vídeo andou desde a foto, e a seguinte diz se era uma pausa");
   // O que estava escrito logo deixa de valer, e a pessoa pode dizer que é outro.
   const depois = (await olhar(1, NA_HBO)).fixo;
   assert.deepEqual([depois.titulo, depois.texto], ["Dark T1 E2 na TV", "11 min de 50 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui."]);
+});
+
+test("a entrada do streaming tem o cartaz de um título, com o botão de assistir, e não é o vídeo", async () => {
+  await foiVer(DUNA, NA_REDE);
+  await olhar(0, NA_ANTENA);
+  const cartaz = ["HBO", "max", "RESIDENT EVIL", "TOP 10 18 2026 Ação", "Um entregador médico luta para sobreviver.", "Ir para o filme", "Assistir agora", "Novo"];
+  for (const minuto of [0.2, 0.3, 0.4, 0.5]) assert.doesNotMatch((await fotoEOlhar(minuto, cartaz))[0], /Começou/);
+  assert.equal((await dono("GET", "ajudante")).naTv.comecou, false);
+  // Os botões do vídeo e a legenda são dele.
+  await fotoEOlhar(0.6, ["Assistir aos créditos", "Próximo episódio em 5"]);
+  assert.equal((await fotoEOlhar(0.7, ["Começar de novo, em outro lugar."]))[0], "Começou agora. Marco sozinho quando acabar.");
 });
 
 test("a TV que não se deixa fotografar conta desde que o streaming abre, e não é incomodada de novo por uns dias", async () => {

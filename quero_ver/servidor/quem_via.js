@@ -11,8 +11,9 @@
  *   aberto, seguinte}: até que hora passou, o título, os streamings dele, em qual a TV estava e onde ele ficou, como no `parou`,
  *   ou null se não sobrou nada;
  * - `ficou`: o streaming que ficou aberto numa TV que não diz o que toca, sem ninguém dizer o quê: {n, tv, tipo, s, nome, de, desde,
- *   ate, adivinhar}, o `desde` é quando a TV entrou nele pela última vez, e só há com ela ainda ali, e o `adivinhar` é que ainda se
- *   pode perguntar se é o que ela tinha parado nele;
+ *   ate, adivinhar, sabido, sabeAte, fechado}, o `desde` é quando a TV entrou nele pela última vez, e só há com ela ainda ali, o
+ *   `adivinhar` é que ainda se pode perguntar se é o que ela tinha parado nele, o `sabido`, quanto desse tempo as fotos da tela já
+ *   disseram o que era, até a hora `sabeAte`, e o `fechado`, que dali em diante ela disse o que via;
  * - `calados`: o que ela já disse que não era com ela, por TV, e até que horas ninguém pergunta;
  * - `contam`: os aplicativos em que uma Fire TV já disse se algo tocava: {em, caladaEm}, a última vez e a primeira olhada depois
  *   dela sem dizer nada;
@@ -248,14 +249,15 @@ export function comOEscrito({ leu }, olhada, desde) {
 
 /* O streaming aberto na TV que não diz o que toca. */
 
-/** O streaming que esta TV mostra sem dizer o quê, ou null. */
+/** O streaming que esta TV mostra sem dizer o quê, ou null. O nome que uma foto da tela da LG leu (lg.js) não é a TV que o diz. */
 export function soOLugar(olhada) {
-  const s = mostrando(olhada) && !oQueToca(olhada) ? servicoDa(olhada) : null;
+  const { fotografa, lido } = olhada;
+  const s = mostrando(olhada) && ((fotografa && lido) || !oQueToca(olhada)) ? servicoDa(olhada) : null;
   return DE_TUDO.includes(s) ? null : s;
 }
 
 /** O registro de que esta TV segue neste streaming desde antes, sem ninguém ter dito o que vê. */
-export const seguiuNele = ({ ficou }, { tv, em }, s) => ficou.find((f) => f.tv === tv && f.s === s && em - f.ate <= MESMA_VEZ);
+export const seguiuNele = ({ ficou }, { tv, em }, s) => ficou.find((f) => f.tv === tv && f.s === s && !f.fechado && em - f.ate <= MESMA_VEZ);
 
 /** O registro de que ela está neste streaming há tempo bastante para já ter escolhido o que ver, enquanto ainda se pode perguntar se é o que tinha parado nele. */
 export function jaEscolheu(quemVia, olhada, s) {
@@ -274,20 +276,29 @@ export function naoAdivinhar({ ficou }, tv) {
 }
 
 /** Guarda desde quando e até quando a TV ficou num streaming, para o app perguntar o que ela viu. */
-export function ficouNele(quemVia, { tv, tipo, em }, { s, nome }, adivinhar) {
+export function ficouNele(quemVia, { tv, tipo, em, tela }, { s, nome }, adivinhar) {
   if (quemVia.nada[s] >= PALPITES) return;
-  const aberto = seguiuNele(quemVia, { tv, em }, s);
-  if (aberto) return Object.assign(aberto, { ...(tipo && { tipo }), desde: em - aberto.ate <= EM_SEGUIDA ? (aberto.desde ?? em) : em, ate: em });
-  // O número da pergunta é só dela, e o das dúvidas é a hora em que começaram.
-  let n = em + 1;
-  while (quemVia.ficou.some((f) => f.n === n)) n++;
-  quemVia.ficou.push({ n, tv, tipo, s, nome, de: em, desde: em, ate: em, ...(adivinhar && { adivinhar }) });
+  let aberto = seguiuNele(quemVia, { tv, em }, s);
+  if (aberto) Object.assign(aberto, { ...(tipo && { tipo }), desde: em - aberto.ate <= EM_SEGUIDA ? (aberto.desde ?? em) : em, ate: em });
+  else {
+    // O número da pergunta é só dela, e o das dúvidas é a hora em que começaram.
+    let n = em + 1;
+    while (quemVia.ficou.some((f) => f.n === n)) n++;
+    aberto = { n, tv, tipo, s, nome, de: em, desde: em, ate: em, ...(adivinhar && { adivinhar }) };
+    quemVia.ficou.push(aberto);
+  }
+  // O que as fotos da tela da LG já disseram que passou (lg.js), e não é para contar, ninguém pergunta.
+  const [comecou, acabou] = [Math.max(tela?.comecou ?? 0, aberto.sabeAte ?? aberto.de), Math.min(tela?.acaba ?? 0, em)];
+  if (acabou > comecou) Object.assign(aberto, { sabido: (aberto.sabido ?? 0) + acabou - comecou, sabeAte: acabou });
 }
+
+/** Quanto tempo a TV ficou neste streaming sem se saber no quê. */
+const semSaber = ({ de, ate, sabido = 0 }) => ate - de - sabido;
 
 /** Ela disse o que está vendo no streaming aberto `n`, desde a hora `desde`. O que passou ali antes disso ainda espera a resposta dela. */
 export function disseOQueVe(quemVia, n, desde) {
-  for (const lugar of quemVia.ficou.filter((f) => f.n === n)) Object.assign(lugar, { ate: Math.min(lugar.ate, desde), adivinhar: undefined });
-  quemVia.ficou = quemVia.ficou.filter((f) => f.n !== n || f.ate - f.de >= DEU_PARA_VER);
+  for (const lugar of quemVia.ficou.filter((f) => f.n === n)) Object.assign(lugar, { ate: Math.min(lugar.ate, desde), adivinhar: undefined, fechado: true });
+  quemVia.ficou = quemVia.ficou.filter((f) => f.n !== n || semSaber(f) >= DEU_PARA_VER);
 }
 
 /** Ela disse se viu algo da lista neste streaming. Onde quase sempre é um canal ao vivo, ninguém pergunta para sempre. */
@@ -313,5 +324,5 @@ export function emAberto({ n, s, nome, desde, ate }, agora) {
 
 /** O tempo dos streamings que ela ainda pode dizer o que viu, para o app: [{n, s, nome, de, ate, texto}]. */
 export const ondeFicou = ({ ficou }, agora) => ficou
-  .filter(({ de, ate }) => ate - de >= (agora - ate > SEM_NOTICIA_DALI ? DEU_PARA_VER : AINDA_NELE))
+  .filter((lugar) => semSaber(lugar) >= (agora - lugar.ate > SEM_NOTICIA_DALI ? DEU_PARA_VER : AINDA_NELE))
   .map(({ n, s, nome, de, ate }) => ({ n, s, nome, de, ate, texto: `A TV ficou ${noServico(s, nome)} ${deQuandoAQuando(de, ate, agora)}.` }));

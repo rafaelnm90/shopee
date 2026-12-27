@@ -11,19 +11,20 @@
  */
 
 import { MAIS_SEGUIDOS, PARTE_VISTA, mesmoEpisodio, oEpisodio, sigla, vemAntes } from "../publico/js/episodios.js";
+import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { MAIOR_LEITURA, anotarOQueAbriu, lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
-import { cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
+import { DIZER, cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { MESMA_VEZ, TROCANDO, UM_MINUTO, calouAgora, desligou, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
 import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, podeAcordar, respostaPerdida } from "./entrega.js";
-import { aprenderAAbrir, comATela, pedidosPara, quandoFotografar, seguirATela } from "./lg.js";
+import { aprenderAAbrir, comATela, oDeAntes, pedidosPara, procurarNaTela, quandoFotografar, seguirATela } from "./lg.js";
 import { comNome, desmarcar, marcar, naoEraEu } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
 import { botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu } from "./perguntas.js";
 import {
   abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ondeParou, ouvirOSilencio,
-  saiuDosOutros, soOLugar,
+  saiuDosOutros, seguiuNele, soOLugar,
 } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
 import { abreNela, abreSozinha, acordaSozinha, anotarNoDiario, codigosDe, deOndeSaiu, ehEste, inteiro, mexeNaLg, nomeDoServico, olhadaCerta, servicoDa, texto } from "./tv.js";
@@ -233,6 +234,10 @@ function oFixo(vendo) {
   return fixo(titulo, comoEsta(vendo) + seForOutro + (soNoApp ? " Se for você, toque aqui e diga em qual episódio está." : ""), { ...(pergunta && { botoes: botoesDe(pergunta) }), abrir: `#t-${t.id}` });
 }
 
+/** O aviso de enquanto as fotos da LG ainda não dizem o que passa nela (lg.js). O `nele` é o do `ficou` (quem_via.js). */
+const oFixoDaProcura = ({ apelido }, { n, s, nome }) =>
+  fixo(`${apelido} ${noServico(s, nome)}`, "Quando aparecer na tela algo da sua lista que falta ver, eu conto e marco sozinho.", { botoes: [["Não sou eu", `nao-${n}`]], abrir: DIZER.abrir });
+
 /** Ela parou no meio, e a TV não voltou. */
 function avisosDeQueParou({ em, t, partes, parte, marcada, duvida, presumo, visto }) {
   if (!partes[parte] || marcada || duvida || visto < UM_MINUTO) return [];
@@ -347,6 +352,11 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     if (emAndamento(vendo)) avisar(await acabar(banco, gaveta, quemVia, vendo, agora));
     const { presumo } = elaMesma ? vendo : achado;
     vendo = { ...comecar(quemVia, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora), ...semOToque(vendo), ...(presumo && { presumo }) };
+    // O tempo em que a TV já estava nele, sem dizer o que era, está explicado.
+    const nele = seguiuNele(quemVia, ultima, servicoDa(ultima));
+    if (nele) disseOQueVe(quemVia, nele.n, em - (ultima.posicao ?? 0));
+    const deAntes = vendo.duvida ? null : oDeAntes(achado, ultima);
+    if (deAntes) avisar(await marcar(banco, gaveta, achado.t, [deAntes], agora, vendo));
   }
   if (!emAndamento(vendo)) {
     anotarLugares(quemVia, rodadas.flat(), true);
@@ -354,7 +364,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     await guardarQuemVia(gaveta, quemVia);
     // Os do que ela viu antes de mandar parar ainda não tinham saído.
     if (avisos.length) await gaveta.guardar("vendo", JSON.stringify({ ...vendo, avisos: [] }));
-    return { resposta: { ...NADA, avisos, dormir: rodada.some(({ lido }) => lido) ? DE_NOVO : rodada.some(({ aFundo }) => aFundo) ? LENDO : DORMIR } };
+    return { resposta: { ...NADA, avisos, ...semNadaParaContar(quemVia, rodada) } };
   }
 
   ultima.deOutro = Boolean(achado) && !trocou;
@@ -392,12 +402,14 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   } else {
     const abrir = entregar(vendo, ultima, podeAcordar(vendo, ultima, rodada));
     const naLg = abrir && ultima.tipo === "lg" ? await pedidosPara(gaveta, vendo, ultima) : null;
-    const daqui = quandoFotografar(vendo, ultima, Boolean(naLg));
-    Object.assign(resposta, { fixo: oFixo(vendo), espera: proximaOlhada(vendo), abrirNaTv: abrir && { ...abrirNaTv(abrir), ...naLg }, ...(daqui !== null && { fotografar: { tv, daqui } }) });
+    const foto = quandoFotografar(vendo, ultima, Boolean(naLg));
+    const espera = Math.min(proximaOlhada(vendo), foto?.cada ?? Infinity);
+    Object.assign(resposta, { fixo: oFixo(vendo), espera, abrirNaTv: abrir && { ...abrirNaTv(abrir), ...naLg }, ...(foto && { fotografar: { tv, daqui: foto.daqui } }) });
   }
   avisos.push(...(await perguntar(banco, quemVia, !vendo.fim && saiu(vendo, em) ? vendo : null, agora)));
   naoAdivinhar(quemVia, vendo.tv);
   anotarLugares(quemVia, rodada, false, ({ tv }) => tv === vendo.tv && !emOutraCoisa(vendo, em));
+  if (!emAndamento(vendo)) Object.assign(resposta, semNadaParaContar(quemVia, rodada));
   if (vendo.tv && rodada.some(({ tv }) => tv === vendo.tv)) vendo.ajudante = quem;
   delete vendo.avisos;
   await guardarOsDois(gaveta, vendo, quemVia);
@@ -411,6 +423,22 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
 function aAchada({ mistura, abrir }, olhada) {
   if (olhada.erro) return null;
   return { nome: olhada.apelido, ligada: olhada.ligada !== false, abre: mistura || !abrir ? olhada.abre : abreNela(olhada, abrir.s), s: servicoDa(olhada) };
+}
+
+/**
+ * O que o ajudante faz sem nada para acompanhar, para a resposta a ele: as fotos da LG procuram o que passa nela (lg.js), ou o celular
+ * dorme. Com ela ligada, ou o aplicativo que ele lê a fundo aberto, dorme pouco: a pessoa pode começar a ver algo a qualquer hora, e o nome
+ * só aparece no começo.
+ */
+function semNadaParaContar(quemVia, rodada) {
+  const naTela = procurarNaTela(quemVia, rodada);
+  if (naTela) {
+    const { olhada, nele, daqui, cada } = naTela;
+    olhada.procura = true;
+    return { fixo: oFixoDaProcura(olhada, nele), espera: cada, fotografar: { tv: rodada.indexOf(olhada), daqui } };
+  }
+  const podeComecar = ({ aFundo, fotografa, erro, ligada }) => aFundo || (fotografa && !erro && ligada !== false);
+  return { dormir: rodada.some(({ lido }) => lido) ? DE_NOVO : rodada.some(podeComecar) ? LENDO : DORMIR };
 }
 
 /** Em quantos segundos olhar de novo o que a pessoa foi ver. */
@@ -433,7 +461,9 @@ async function oQuePassa(banco, quemVia, vendo, rodada) {
   const ultima = tvDaVez(seguindo ? vendo : null, rodada);
   // O que ela disse que ia ver, ou o que já se sabe que está na TV, vale mais que o que estava escrito nela antes disso.
   const comONome = (olhada) => comOEscrito(quemVia, olhada, vendo?.em ?? 0);
-  if (seguindo) return { achado: ehEste(vendo.t, comONome(ultima)) ? null : await descobrir(banco, quemVia, comONome(ultima)), ultima };
+  // O palpite que a TV confirma pelo nome deixa de ser um.
+  const jaSabe = seguindo && vendo.duvida?.porque !== "lugar" && ehEste(vendo.t, comONome(ultima));
+  if (seguindo) return { achado: jaSabe ? null : await descobrir(banco, quemVia, comONome(ultima)), ultima };
   let achado = null;
   for (const olhada of rodada) achado ||= await descobrir(banco, quemVia, comONome(olhada));
   for (const olhada of rodada) achado ||= await retomar(banco, quemVia, olhada);

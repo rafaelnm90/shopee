@@ -1,13 +1,15 @@
 /**
  * O que a tela mostra na TV que só conta em que streaming está, como a LG. O ajudante a fotografa, e a IA da Cloudflare copia o que está
  * escrito na foto. No toque da pessoa, ele tira uma depois da outra, e o título da lista que está tocando passa a ser acompanhado, como
- * se ela o tivesse dito no app; sozinho, quando o servidor pede, a foto diz em que parte do streaming a TV está (lg.js).
+ * se ela o tivesse dito no app; sozinho, quando o servidor pede, a foto diz em que parte do streaming a TV está e, quando dá para ler, o
+ * que passa nela (lg.js).
  *
  * A IA só copia o que está na tela. Quem procura na lista é este código: o TMDB, de onde vêm os nomes, não deixa uma IA trabalhar com
  * os textos dele. A foto não fica guardada; o que estava escrito nela, sim, com as outras leituras (a_fundo.js), para aprender como
- * cada aplicativo se mostra.
+ * cada aplicativo se mostra. Das que ninguém pediu, só o das telas do aplicativo, e não a legenda do que alguém está vendo.
  */
 
+import { normalizar } from "../publico/js/base.js";
 import { comecou, mesmoEpisodio } from "../publico/js/episodios.js";
 import { ondeVer } from "../publico/js/filtros.js";
 import { servicoPeloNome } from "../publico/js/servicos.js";
@@ -48,12 +50,18 @@ const CABE_NA_FRASE = 60;
 /** Em quantas linhas da tela cabe um nome. */
 const MAIS_LINHAS = 4;
 
-/** O que os streamings escrevem onde ainda não há vídeo: na escolha do perfil, no menu e na página de um título. */
+/** O que os streamings escrevem onde ainda não há vídeo: na escolha do perfil, no menu, na entrada e na página de um título. */
 const DO_PERFIL = /\bquem (?:est[áa]|vai) (?:assist|ver|vendo)|\bwho['’]?s watching|\b(?:escolh|selecion|gerenci|adicion|cri)\w* (?:o |um |seu |seus |novo )*perfi[ls]/i;
-const DO_MENU = /^(?:in[íi]cio|home|s[ée]ries|filmes|novelas|minha lista|minhas coisas|buscar?|pesquisar?|categorias|g[êe]neros|novidades|em alta|ao vivo|agora na tv|canais|esportes|infantil|configura[çc][õo]es|(?:continue|continuar) assistindo|continue watching|para voc[êe])$/i;
-const DA_PAGINA = /^(?:assistir|assista|reproduzir|continuar|retomar|come[çc]ar|ver agora|play|trailers?|mais informa[çc][õo]es|mais detalhes|detalhes|semelhantes|mais como est[ea]|elenco|extras)\b/i;
+const DO_MENU = /^(?:in[íi]cio|home|s[ée]ries|filmes|novelas|minha lista|minhas coisas|buscar?|pesquisar?|categorias|g[êe]neros|novidades|chegou agora|em alta|ao vivo|agora na tv|canais|esportes|infantil|configura[çc][õo]es|(?:continue|continuar) assistindo|continue watching|para voc[êe])$/i;
+/** O botão que começa o vídeo, e não uma frase da legenda. O dos créditos aparece com o vídeo ainda na tela. */
+const DO_PLAY = /^(?:assistir|assista|reproduzir|continuar|retomar|come[çc]ar|ver agora|play)\b(?!.*(?:cr[ée]ditos|[.,!?…]$)).{0,30}$/i;
+const DA_PAGINA = /^(?:trailers?|mais informa[çc][õo]es|mais detalhes|detalhes|semelhantes|mais como est[ea]|elenco|extras)\b/i;
+/** O cartaz da entrada também tem o nome de um título e o botão de assistir. Este outro botão, que leva à página dele, só ele tem. */
+const DO_CARTAZ = /^ir para [oa] \p{L}+$/iu;
 /** Um destes dizeres sozinho pode ser da cena; dois, não. */
 const DIZERES_DO_MENU = 2;
+/** Até quantas linhas a tela do vídeo costuma ter sem os controles: a legenda. */
+const SO_A_LEGENDA = 2;
 /** O que a TV responde quando nunca vai dar a foto. O resto pode ser só o Wi-Fi. */
 const NAO_DEIXA = /\b40[0-5]\b|permission|no such|denied|not supported/i;
 
@@ -114,14 +122,22 @@ function doMaisProvavel(possiveis, quemVia, seguia) {
   return possiveis.toSorted((a, b) => nota(b).localeCompare(nota(a)));
 }
 
+/** Pelos tempos dos controles do vídeo, quanto já passou e quanto falta dele, {passou, falta}, em ms. Zero é que não dá para saber. */
+function ateOnde(tempos, olhada) {
+  const { posicao = 0, duracao = 0 } = pontoPelos(tempos, 0);
+  if (tempos.length === 1 && SO_O_QUE_FALTA.includes(servicoDa(olhada))) return { passou: 0, falta: tempos[0].ms };
+  return { passou: posicao, falta: tempos.find(({ falta }) => falta)?.ms ?? Math.max(0, duracao - posicao) };
+}
+
 /**
- * O título da lista que está tocando nesta tela: {t, episodio, ms, ponto, outros}, com o `episodio` se ela o disser, a duração, quanto
- * já passou, se der para saber, e os `outros` de mesmo nome; ou só o `porque` de não ser nenhum.
+ * O título da lista que está tocando nesta tela: {t, episodio, ms, ponto, outros, passou, falta}, com o `episodio` se ela o disser, a
+ * duração, o ponto, se der para saber, os `outros` de mesmo nome e o ateOnde; ou só o `porque` de não ser nenhum, com o `outro` e o ateOnde
+ * quando os controles são os de um vídeo que não é da lista.
  */
 async function oQueToca(banco, quemVia, seguia, olhada, linhas) {
   const achados = osNomes(linhas, porNome(await nomesDaLista(banco)));
-  if (!achados.length) return { porque: `Li "${linhas[0].slice(0, CABE_NA_FRASE)}" na tela, mas não o nome de nada da sua lista.` };
   const { tempos, noVideo } = osTempos(linhas, olhada.em);
+  if (!achados.length) return { porque: `Li "${linhas[0].slice(0, CABE_NA_FRASE)}" na tela, mas não o nome de nada da sua lista.`, ...(noVideo && { outro: true, ...ateOnde(tempos, olhada) }) };
   if (!noVideo) return { porque: `Vi "${achados[0].titulo}" na tela, mas não o tempo do vídeo. Comece a ver e pause.` };
   const daqui = await osDaqui(banco, achados, olhada);
   if (daqui.some(({ titulo }) => titulo !== daqui[0].titulo)) return { porque: "Há mais de um nome da sua lista na tela, e não sei qual deles é o vídeo." };
@@ -132,20 +148,45 @@ async function oQueToca(banco, quemVia, seguia, olhada, linhas) {
   }).filter(({ ms }) => ms);
   if (!possiveis.length) return { porque: `Vi "${daqui[0].titulo}" na tela, mas o vídeo tem outro tempo: pode ser só o trailer.` };
   const [este, ...outros] = doMaisProvavel(possiveis, quemVia, seguia);
-  return { ...este, outros: outros.map(({ t }) => t) };
+  return { ...este, outros: outros.map(({ t }) => t), ...ateOnde(tempos, olhada) };
 }
 
 /**
- * Em que parte do streaming a TV está (lg.js), pelo que está escrito nela. O `t` é o que a pessoa foi ver, se foi, para saber se é a página
- * dele. Na cena só há a legenda ou os créditos: o que não é de nenhuma outra parte é o vídeo.
+ * O título da `lista` cuja página está na tela, com o episódio do botão de assistir, se ele o disser: {id, titulo, temporada, episodio}, ou
+ * null. O nome dela fica acima do botão; dali para baixo, os nomes são dos parecidos.
  */
-function parteDoStreaming(linhas, olhada, t) {
-  if (linhas.length && linhas.every((linha) => servicoPeloNome(linha)?.s === servicoDa(olhada))) return "abrindo";
-  if (linhas.some((linha) => DO_PERFIL.test(linha))) return "perfil";
-  if (osTempos(linhas, olhada.em).noVideo) return "video";
-  const [menu, pagina] = [DO_MENU, DA_PAGINA].map((dizeres) => linhas.filter((linha) => dizeres.test(linha)).length);
-  if (menu < DIZERES_DO_MENU && pagina && t && osNomes(linhas, porNome([t])).length) return "pagina";
-  return menu + pagina >= DIZERES_DO_MENU ? "catalogo" : "video";
+function aPaginaDe(linhas, lista) {
+  const botao = linhas.findIndex((linha) => DO_PLAY.test(linha));
+  const achados = osNomes(linhas.slice(0, Math.max(0, botao)), porNome(lista));
+  const [t] = achados;
+  if (!t || achados.some(({ titulo }) => titulo !== t.titulo)) return null;
+  const { temporada = null, episodio = null } = episodioEm(linhas[botao]) || {};
+  return { id: t.id, titulo: t.titulo, temporada, episodio };
+}
+
+/** Se só há o nome do streaming na tela, numa linha ou em várias: "HBO" e "max", ou "globo" e "play". */
+function soOLogotipo(linhas, olhada) {
+  if (!linhas.length) return false;
+  const juntas = (dizeres) => normalizar(dizeres).replaceAll(" ", "");
+  return juntas(linhas.join("")) === juntas(nomeDoServico(olhada)) || linhas.every((linha) => servicoPeloNome(linha)?.s === servicoDa(olhada));
+}
+
+/**
+ * Em que parte do streaming a TV está, para o guardarATela (lg.js): {oQue, dela}, pelo que está escrito nela. O `dela` é o título da lista
+ * cuja página está na tela, null quando ela é de outra coisa e undefined quando não dá para saber; o `t` é o que a pessoa foi ver, se foi,
+ * e só a página dele é "pagina". Na cena só há a legenda ou os créditos: o que não é de nenhuma outra parte é o vídeo.
+ */
+function parteDoStreaming(linhas, olhada, t, lista) {
+  if (soOLogotipo(linhas, olhada)) return { oQue: "abrindo", dela: null };
+  if (linhas.some((linha) => DO_PERFIL.test(linha))) return { oQue: "perfil", dela: null };
+  if (osTempos(linhas, olhada.em).noVideo) return { oQue: "video" };
+  const quantas = (...dizeres) => linhas.filter((linha) => dizeres.some((dizer) => dizer.test(linha))).length;
+  if (quantas(DO_MENU) >= DIZERES_DO_MENU || quantas(DO_CARTAZ)) return { oQue: "catalogo", dela: null };
+  const dela = aPaginaDe(linhas, t ? [t, ...lista] : lista);
+  if (dela) return { oQue: dela.id === t?.id ? "pagina" : "catalogo", dela };
+  // O botão de assistir, sem o nome de nada da lista em cima dele, é o da página de outro.
+  if (quantas(DO_PLAY)) return { oQue: "catalogo", dela: null };
+  return { oQue: quantas(DO_MENU, DA_PAGINA) >= DIZERES_DO_MENU || linhas.length > POUCOS_DIZERES ? "catalogo" : "video" };
 }
 
 /* O que fazer com ele. */
@@ -229,7 +270,10 @@ export async function lerAFoto(banco, gaveta, ia, { vez, olhada: bruta, foto, pr
   return (await comecarAContar(banco, gaveta, quemVia, seguia, olhada, lido, agora)) || ainda(`Vi "${lido.t.titulo}" na tela, mas não em qual episódio está.`);
 }
 
-/** O que a foto que ninguém pediu mostra, para o guardarATela: {oQue, lido}. Vazio é que não deu para saber. */
+/**
+ * O que a foto que ninguém pediu mostra, para o guardarATela: {oQue, dela, lido, outro, passou, falta}, com o `lido` do que está tocando
+ * ou, se é algo que não está na lista, o `outro`, e o ateOnde. O `oQue` vazio é que não deu para saber.
+ */
 async function oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agora) {
   if (preta) {
     await anotarAFoto(banco, olhada, "foto preta");
@@ -246,14 +290,14 @@ async function oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agor
     console.error("a foto da TV não foi lida:", falhou?.message);
     return { oQue: "" };
   }
-  await anotarAFoto(banco, olhada, "foto", linhas);
   const vendo = await lerJson(gaveta, "vendo");
   const seguia = emAndamento(vendo) ? vendo : null;
-  const oQue = parteDoStreaming(linhas, olhada, seguia?.t);
-  const lido = oQue === "video" && linhas.length ? await oQueToca(banco, await lerQuemVia(gaveta, agora), seguia, olhada, linhas) : null;
-  if (!lido?.t) return { oQue };
-  const { t, episodio, ms, ponto } = lido;
-  return { oQue, lido: { titulo: t.titulo, temporada: episodio?.temporada ?? null, episodio: episodio?.episodio ?? null, posicao: ponto, duracao: ponto === null ? null : ms } };
+  const tela = parteDoStreaming(linhas, olhada, seguia?.t, await nomesDaLista(banco));
+  if (tela.oQue !== "video" || linhas.length > SO_A_LEGENDA) await anotarAFoto(banco, olhada, "foto", linhas);
+  if (tela.oQue !== "video" || !linhas.length) return tela;
+  const { t, episodio, ms, ponto, outro, passou, falta } = await oQueToca(banco, await lerQuemVia(gaveta, agora), seguia, olhada, linhas);
+  if (!t) return { ...tela, outro, passou, falta };
+  return { ...tela, passou, falta, lido: { titulo: t.titulo, temporada: episodio?.temporada ?? null, episodio: episodio?.episodio ?? null, posicao: ponto, duracao: ponto === null ? null : ms } };
 }
 
 /**

@@ -119,7 +119,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const [baixado] = await Promise.all([pagina.waitForEvent("download"), elo("Baixar o ajudante").click()]);
     assert.equal(baixado.suggestedFilename(), "ajudante-do-quero-ver.apk");
     await c.fiscalizar("como pôr o ajudante");
-    const daLg = pagina.getByText("Ler o nome na tela da TV: ele lê numa foto da tela");
+    const daLg = pagina.getByText("o ajudante fotografa a tela de tempo em tempo");
     assert.ok(await daLg.isHidden(), "o que cada TV conta só aparece no toque");
     await pagina.getByText("O que cada TV conta a ele").click();
     await daLg.waitFor();

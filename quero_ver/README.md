@@ -197,7 +197,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026, com o print da tela do ajudante: "Deveria mostrar [que] está ativa e o [que] está sendo visto". Por isso o cartão de
   cada TV começa por aí: TV ativa agora, com o streaming, e embaixo o nome do que está passando e quanto já foi. O nome é o que a TV
   conta ou, na que só diz o streaming, como a LG, o que ele disse que ia ver. Sem nenhum dos dois, o cartão pede para ele dizer ou, na
-  LG, para o ajudante ler: no toque em Ler o nome na tela da TV, tira fotos da tela dela até achar o nome. O que é só um palpite do
+  LG, para o ajudante ler: no toque em Ler o nome na tela da TV, tira fotos da tela dela até achar o nome (desde 27/12/2026, ele também
+  lê sem o toque, abaixo). O que é só um palpite do
   ajudante vem como pergunta, nunca como o que está passando. No app, enquanto a TV está num streaming sem dizer o quê, o alto da lista
   pergunta "O que você está vendo?", com o que está na lista e passa ali, e a conta começa do ponto em que ele disser que está.
 - 26/12/2026, sobre os ajustes do celular na tela do ajudante: "eu tinha ativado algumas coisas e assim [que] foi ativado eles
@@ -285,16 +286,23 @@ O mesmo código (`publico/`) abre de dois jeitos:
   o Não sou eu, no aviso fixo e no app, ou o Não era eu, no aviso da marca. De madrugada, esses avisos esperam a manhã. Só pergunta o que
   pode ser outra coisa: o vídeo de outro tempo, que pode ser outro título de mesmo nome, e, na TV que só diz o streaming, a volta a ele.
 - 27/12/2026, na mesma mensagem: o Vamos assistir vale também na LG, que abre o streaming e, se o aplicativo dele deixar, já no
-  episódio. Como ela não conta o que passa, o ajudante fotografa a tela dela sozinho, só depois do toque e só até o vídeo começar: a foto
-  diz se falta escolher o perfil ou dar o play, e o tempo só conta com o vídeo na tela. A foto não fica guardada, só o que estava escrito
-  nela, e a chave de cada TV, na tela do ajudante, desliga isso também. E o toque acorda a Google TV e a Fire TV desligadas, mas só quando
-  nenhuma outra TV dele pode estar ali: ninguém quer a da sala acesa por quem está no quarto.
+  episódio. Como ela não conta o que passa, o ajudante fotografa a tela dela sozinho, ~~só depois do toque e só até o vídeo começar~~
+  (mudou no mesmo dia, abaixo): a foto diz se falta escolher o perfil ou dar o play, e o tempo só conta com o vídeo na tela. A foto não
+  fica guardada, só o que estava escrito nela, e a chave de cada TV, na tela do ajudante, desliga isso também. E o toque acorda a Google TV
+  e a Fire TV desligadas, mas só quando nenhuma outra TV dele pode estar ali: ninguém quer a da sala acesa por quem está no quarto.
 - 27/12/2026, quando a TV só apareceu depois de o celular trocar de Wi-Fi: "em uma casa pode ter mais de uma rede. E seria interessante
   adicionar junto ao nome a rede na qual foi conectada", e "cada TV vai estar numa rede diferente, numa casa diferente, até numa cidade
   diferente". Por isso o nome do Wi-Fi fica embaixo do nome de cada TV, e quem o diz é ela, para o celular não ter de pedir a permissão de
   localização. Na que não sabe dizer, ele escreve. As que não foram achadas ficam embaixo, em Suas outras TVs, só com o nome e o Wi-Fi,
   sem erro nenhum. Quando não acha nenhuma, o ajudante tenta também as do outro Wi-Fi da casa, porque às vezes de um se chega ao outro, e,
   se o celular acabou de sair do Wi-Fi de uma, o recado diz para qual passar.
+- 27/12/2026, ainda sobre não ter de marcar nada: na LG também não precisa de toque. Com ela num streaming e o celular no mesmo Wi-Fi, o
+  ajudante fotografa a tela de tempo em tempo e, quando lê o nome de algo da lista que falta ver, conta e marca sozinho. O nome só aparece
+  no começo do vídeo, na pausa e entre um episódio e o outro. Por isso, até saber o que é, vai uma foto a cada 10 segundos, cada vez menos
+  depois de meia hora; sabendo, uma por minuto, que diz se está em pausa ou se ele foi para outra coisa. Do título cuja página estava na
+  tela logo antes, o vídeo também é ele. O que não está na lista, ou já foi visto, não conta, e o app não pergunta o que era. No YouTube e
+  na TV ao vivo, nenhuma foto. Elas não ficam guardadas: só o que está escrito nas telas do aplicativo, sem a legenda do que alguém vê.
+  Quando é outra pessoa vendo, o Não sou eu, no aviso, para tudo enquanto a TV continuar ali, e a chave da TV desliga de vez.
 
 ## Onde fica cada coisa
 
@@ -310,8 +318,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   a cada olhada e os avisos que ele mostra.
 - `servidor/entrega.js`: pôr na TV o que ela mandou abrir, no Vamos assistir e na mistura: o endereço que espera uma TV, quando ele vai a
   ela, se ela acorda para o receber e como se sabe que já chegou a ele.
-- `servidor/lg.js`: a LG no Vamos assistir. Os pedidos que o ajudante faz a ela, os jeitos de mandar o endereço a cada aplicativo, com o
-  que já serviu, e quando fotografar a tela para saber se o vídeo começou.
+- `servidor/lg.js`: a LG. Quando fotografar a tela dela e o que as fotos juntas dizem: o que passa, se o vídeo começou, se está em pausa e
+  se a pessoa saiu dele. E, no Vamos assistir, os pedidos que o ajudante faz a ela e os jeitos de mandar o endereço a cada aplicativo, com
+  o que já serviu.
 - `servidor/mistura.js`: o Sorteio automático na TV, que no código é a mistura: a fila que o app sorteou, a hora de abrir o seguinte e o
   que fazer quando a pessoa sai no meio. O `vendo.js`, que ela e o ajudante dividem, guarda e encerra o que está sendo visto.
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
@@ -324,8 +333,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   episódio nela: na linha `abrir em <site>`, o aplicativo que o abriu ou os endereços que o do streaming abre.
 - `servidor/foto.js`: a TV que nunca conta o que toca, como a LG. O nome sai de uma foto da tela dela: a IA copia o que está escrito, e
   este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. Na foto que o servidor pede
-  sozinho, ele diz também em que parte do streaming a TV está: o perfil, o menu, a página do título ou o vídeo. A foto não fica
-  guardada; o que estava escrito nela, sim, nas `leituras`.
+  sozinho, ele diz também em que parte do streaming a TV está: o perfil, o menu, a página de um título ou o vídeo. A foto não fica
+  guardada; o que estava escrito nela, sim, nas `leituras`, menos a legenda.
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele, e se é com
   certeza ele, que já conta como dela, ou se é preciso perguntar; o que fica guardado até ela dizer que era ela, com o ponto em que parou
   em cada um; e as perguntas e o Não sou eu, no aviso do celular e no app, com o que cada resposta faz. As horas que ela lê saem do
@@ -461,8 +470,10 @@ fica como está. Cada sinopse foi escrita com o que outras páginas contam da ob
 
 Na foto da tela da TV, os termos do TMDB valem do mesmo jeito: o Gemma só copia o que está escrito nela, sem saber de nada da lista.
 Em 10 telas desenhadas para o teste, com títulos inventados, copiou tudo certo nas 10, em 0,5 a 1,8 segundo e de 3 a 5 neurons cada
-(27/12/2026). Falta ver as fotos da TV de verdade, que pode dar preta a do vídeo protegido: o que ele leu, ou o porquê de não ter foto,
-está na tabela `leituras`.
+(27/12/2026). Na LG de verdade, com a HBO Max (27/12/2026), a foto não veio preta. Em pausa, ele leu o nome, o episódio, o que já passou e
+o que falta; com o vídeo tocando, sem os controles, não há nada escrito; e na entrada ficam o cartaz de um título e o Assistir agora, que
+não são o vídeo. O que ele leu em cada aplicativo, ou o porquê de não ter foto, está na tabela `leituras`. As fotos de um dia param em
+1.400, para a cota grátis dar também para as sinopses.
 
 Na LG, cada aplicativo recebe o endereço num campo que ele mesmo escolhe, e só a Netflix e o YouTube são conhecidos: o
 [guia da LG](https://res.cloudinary.com/dcsdn4mzr/image/upload/v1720500015/webOS-TV/assets/Dev%20Guide/webOS_TV_Deep_Linking_Development_Guide_v2.3_zlu4op.pdf)

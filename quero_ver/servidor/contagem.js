@@ -55,9 +55,11 @@ export function doTempoDele(t, { duracao: dita }) {
 
 /**
  * Se a TV diz outro nome, e a pessoa pôs outro. Quando ela disse o que ia ver, só o nome não basta, porque ele pode vir em
- * inglês, ou ser o do episódio: o título já precisa ter aparecido com o nome dele, ou o filme, ter outro tempo.
+ * inglês, ou ser o do episódio: o título já precisa ter aparecido com o nome dele, ou o filme, ter outro tempo. Da LG, quem o diz é a foto
+ * da tela, no `outro` (lg.js).
  */
 function ehOutro({ t, peloNome, duvida }, olhada) {
+  if (olhada.outro) return true;
   if (!olhada.titulo || ehEste(t, olhada)) return false;
   return Boolean(peloNome) || doTempoDele(t, olhada) === false || duvida?.porque === "lugar";
 }

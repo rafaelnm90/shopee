@@ -91,13 +91,13 @@ export async function descobrir(banco, quemVia, olhada) {
 
 /**
  * O que a pessoa parou por último no streaming que a TV mostra sem dizer o que toca. É só um palpite, e espera o tempo de ela
- * escolher o que ver. A TV que costuma dizer o nome dele, e agora não diz, não está nele; e a que já estava no streaming antes, com
- * ela vendo ou não outra coisa, também não.
+ * escolher o que ver. A TV que costuma dizer o nome dele, e agora não diz, não está nele; a que já estava no streaming antes, com
+ * ela vendo ou não outra coisa, também não; nem a LG em que a foto da tela mostra o catálogo ou o que não é da lista.
  */
 export async function retomar(banco, quemVia, olhada) {
   const s = soOLugar(olhada);
   const nele = s && !calado(quemVia, olhada, s) ? jaEscolheu(quemVia, olhada, s) : null;
-  if (!nele) return null;
+  if (!nele || olhada.tela?.fora || olhada.tela?.acaba > olhada.em) return null;
   const ali = ({ aberto, servicos }) => (aberto === undefined ? servicos.some((servico) => servico.s === s) : aberto === s);
   const pontos = [quemVia.parou, Object.fromEntries(Object.entries(quemVia.passou).map(([id, { seguinte }]) => [id, seguinte]))]
     .flatMap(Object.entries).filter(([, ponto]) => ponto && ali(ponto)).sort(([, a], [, b]) => b.em - a.em);
