@@ -146,6 +146,14 @@ test("o toque dela acorda a TV desligada, se nenhuma outra pode estar ali; a que
   assert.deepEqual(await naDaVersao(30, [desligada], 10), [noQuarto, 10, null], "o ajudante de antes não a acorda");
 });
 
+test("quem desiste antes de a TV responder deixa na gaveta quanto esperou por ela", async () => {
+  await foiVer(DUNA);
+  relogio(0.5);
+  await dono("PUT", "vendo", { t: null, id: DUNA.id });
+  const { em, noticia, fim, paradoEm } = await gaveta("vendo");
+  assert.deepEqual([noticia, fim, paradoEm - em], [undefined, "acabou", 30_000]);
+});
+
 test("a TV de outra casa, com o Wi-Fi nos mesmos endereços, não impede o toque de acordar a daqui", async () => {
   const [desligada, muda] = [{ ...SALA, ...DESLIGADA }, { erro: "sem resposta" }];
   const varanda = { ...LG, ...NO_INICIO };

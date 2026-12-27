@@ -28,12 +28,15 @@ export async function acabar(banco, gaveta, quemVia, vendo, agora) {
   return avisos;
 }
 
-/** Ela mandou parar. Com o `calado`, a TV continua no mesmo, e ele não recomeça sozinho. */
+/**
+ * Ela mandou parar. A hora fica na gaveta, para se saber quanto ela esperou por uma TV que não respondeu. Com o `calado`, a TV continua
+ * no mesmo, e ele não recomeça sozinho.
+ */
 export async function pararEste(gaveta, vendo, agora, calado) {
   const quemVia = await lerQuemVia(gaveta, agora);
   if (emAndamento(vendo)) encerrar(quemVia, vendo);
   if (calado) naoSeguir(quemVia, vendo, agora);
-  vendo.fim = "acabou";
+  Object.assign(vendo, { fim: "acabou", paradoEm: agora });
   await guardarOsDois(gaveta, vendo, quemVia);
 }
 
