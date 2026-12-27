@@ -7,15 +7,17 @@
  */
 
 import { criarAnimes } from "./anime.js";
-import { LUGAR_CERTO, fazParte, franquiaDe } from "./franquias.js";
+import { LUGAR_CERTO, franquiaDe, precisaDe } from "./franquias.js";
 import { comoTitulo, depoisDe, ehAnime, emDias, estreiaDe, generosDe, nomesDoItem, semRepetir, temporadasDe } from "./item_tmdb.js";
 
 /** Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, muda aqui. */
-export const SAGAS_DESDE = Date.UTC(2026, 11, 26);
+export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 0, 40);
 
 const PERGUNTAS_POR_VEZ = 10;
 /** Quanto a ordem inteira pode demorar a chegar. */
 const ESPERA_DA_SAGA = 60_000;
+/** A vaga de quem faz falta aos outros e precisa deles, como nas franquias em que tudo é uma história só (franquias.js). */
+const NA_HISTORIA = { livre: false, sozinho: false, grupos: [] };
 /** Com mais dias que isto entre dois episódios, a série parou e voltou: o que saiu antes é uma parte inteira dela. */
 const PARADA = 28;
 const SEM_DATA = "9999";
@@ -121,7 +123,9 @@ export function criarSagas({ pedir, resumir, lingua }) {
     return [primeira, ...(await Promise.all(resto))].flatMap((r) => r.results || []).map(comoTitulo(tipo));
   }
 
-  const colecao = (numero, sinal) => perguntar(`collection/${numero}`, {}, sinal).then(({ parts = [] }) => parts.map(comoTitulo("filme")));
+  /** Os filmes de uma coleção. A que saiu do TMDB fica vazia, e não leva junto o resto da saga. */
+  const colecao = (numero, sinal) => perguntar(`collection/${numero}`, {}, sinal)
+    .then(({ parts = [] }) => parts.map(comoTitulo("filme")), (erro) => (erro.motivo === "sumiu" ? [] : Promise.reject(erro)));
   const daColecaoDe = ({ item }) => item.belongs_to_collection?.id;
 
   /** Na ordem da estreia, cada um com o `dia` dele. Quem não tem data ainda não tem lugar, a não ser no fim, se é o que a pessoa abriu. */
@@ -132,15 +136,18 @@ export function criarSagas({ pedir, resumir, lingua }) {
 
   /* As franquias da tabela. */
 
-  /** Os títulos de uma linha da tabela, com as coleções abertas, cada um com a ficha e com as `vagas` dele nela. */
-  async function daTabela({ citados }, sinal) {
-    const abertos = await Promise.all(citados.map(async ({ id, vaga }) => {
+  /** Os títulos de uma linha da tabela, com as coleções abertas, cada um com a ficha, as `vagas` dele nela e de que `versao` ele é. */
+  async function daTabela({ citados, soltos }, sinal) {
+    const abertos = await Promise.all(citados.map(async ({ id, vaga, versao }) => {
       const [tipo, numero] = id.split("-");
       const quais = tipo === "colecao" ? await colecao(numero, sinal) : [comoTitulo(tipo)({ id: Number(numero) })];
-      return quais.map((t) => ({ ...t, vagas: [vaga] }));
+      return quais.map((t) => ({ ...t, vagas: [vaga], versao, soltos }));
     }));
     const titulos = new Map();
-    for (const t of abertos.flat()) titulos.set(t.id, { ...t, vagas: [...(titulos.get(t.id)?.vagas || []), ...t.vagas] });
+    for (const t of abertos.flat()) {
+      const antes = titulos.get(t.id);
+      titulos.set(t.id, { ...t, vagas: [...(antes?.vagas || []), ...t.vagas], versao: antes?.versao || t.versao });
+    }
     return (await Promise.all([...titulos.values()].map(ficha("", sinal)))).filter(Boolean);
   }
 
@@ -185,26 +192,30 @@ export function criarSagas({ pedir, resumir, lingua }) {
     if (linha) {
       // Quem a tabela não conhece precisa dos outros, e ninguém precisa dele.
       const grupo = { id: pedido.id, livre: true };
-      return semRepetir([...estes.map((t) => ({ ...t, vagas: [{ livre: false, sozinho: false, grupos: [grupo] }] })), ...(await daTabela(linha, sinal))]);
+      return semRepetir([...estes.map((t) => ({ ...t, vagas: [{ ...NA_HISTORIA, grupos: [grupo] }] })), ...(await daTabela(linha, sinal))]);
     }
     const jaVieram = new Set([...estes, ...provados].map((t) => t.id));
     const resto = (await comAsColecoes(provados, sinal)).filter((t) => !jaVieram.has(t.id));
-    return [...estes, ...provados, ...(await Promise.all(resto.map(comElenco)))].map((t) => ({ ...t, vagas: [{ livre: false, sozinho: false, grupos: [] }] }));
+    return [...estes, ...provados, ...(await Promise.all(resto.map(comElenco)))].map((t) => ({ ...t, vagas: [NA_HISTORIA] }));
   }
 
   /* O que vem antes e depois. */
 
-  /** Separa os títulos em volta deste: {antes, depois}, com `opcional` em quem a história dele não precisa. */
+  /**
+   * Separa os títulos em volta deste: {antes, depois, ate, deNovo, soltos}, com `opcional` em quem a história dele não precisa e
+   * `outraVersao` em quem a conta de outro jeito.
+   */
   function emVolta(titulos, pedido) {
     const fila = naOrdem(titulos.some((t) => t.id === pedido.id) ? titulos : [...titulos, pedido], pedido.id);
     const lugar = fila.findIndex((t) => t.id === pedido.id);
-    const este = { vagas: [], ...fila[lugar] };
-    const sozinho = este.vagas.length > 0 && este.vagas.every((vaga) => vaga.sozinho);
-    return {
-      antes: fila.slice(0, lugar).map((t) => ({ ...t, opcional: sozinho || !fazParte(t, este) })),
-      depois: fila.slice(lugar + 1).map((t) => ({ ...t, opcional: !fazParte(t, este) })),
-      ate: este.dia,
-    };
+    const este = { vagas: [NA_HISTORIA], ...fila[lugar] };
+    // Quem conta a história de novo pode vir depois dela, como mais um da ordem, ou não ter nada com ela.
+    const segueAMaior = !este.versao || fila.some((t) => !t.versao && precisaDe(este, t));
+    const paraEste = (t) => ({ ...t, opcional: !precisaDe(este, t), outraVersao: t.versao !== este.versao && Boolean(t.versao || !segueAMaior) });
+    const antes = fila.slice(0, lugar).map(paraEste);
+    // Quem precisa de outro da mesma versão continua dali, e não conta nada desde o começo.
+    const deNovo = Boolean(este.versao) && !antes.some((t) => !t.opcional && t.versao === este.versao);
+    return { antes, depois: fila.slice(lugar + 1).map(paraEste), ate: este.dia, deNovo, soltos: fila.some((t) => t.soltos) };
   }
 
   /** Os três jeitos, na ordem. A saga montada pelo nome é a mesma para todos os filmes da coleção. */
@@ -237,13 +248,17 @@ export function criarSagas({ pedir, resumir, lingua }) {
   /**
    * O que ver antes e depois deste título (`item`, a resposta do TMDB): {antes, depois}, na ordem, vazios quando ele é uma história só.
    * O `opcional` pode ficar para outra hora, e a série que ainda passava quando este estreou vem com `ate`, o episódio que basta ter visto.
+   * O `outraVersao` conta a mesma história de outro jeito. Com `deNovo`, quem a conta de novo é este, e com `soltos` cada um da saga é uma
+   * história inteira.
    */
   return async function sagaDe(item, tipo, sinal) {
-    const { antes, depois, ate: dia } = (await achar(comoTitulo(tipo)(item), sinal)) || { antes: [], depois: [] };
-    const outro = (t, ate) => ({ ...resumir(t), ...(t.opcional && { opcional: true }), ...(ate && { ate }) });
+    const { antes, depois, ate: dia, deNovo, soltos } = (await achar(comoTitulo(tipo)(item), sinal)) || { antes: [], depois: [] };
+    const outro = (t, ate) => ({ ...resumir(t), ...(t.opcional && { opcional: true }), ...(t.outraVersao && { outraVersao: true }), ...(ate && { ate }) });
     return {
       antes: await Promise.all(antes.map(async (t) => outro(t, !t.opcional && t.tipo === "serie" && (await ateOnde(t, dia, sinal))))),
       depois: depois.map((t) => outro(t)),
+      ...(deNovo && { deNovo }),
+      ...(soltos && { soltos }),
     };
   };
 }

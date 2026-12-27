@@ -986,6 +986,60 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("quem conta a história de novo fica na ordem, com o aviso, e a saga inteira entra na lista num toque só", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const ordem = pagina.getByRole("region", { name: "Na ordem" });
+    const pe = (texto) => ordem.locator(".pe-da-prateleira").getByText(texto, { exact: true }).waitFor();
+    const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    const fitas = () => ordem.locator(".selo").allTextContents();
+    await primeiraVez(c);
+    await porNaLista(c, "Varinhas: A Série", "Rick and Morty: O Anime");
+    await elo(/^Varinhas: A Série,/).click();
+    await pe("Faltam 2 antes deste. Comece por Varinhas, de 2001. Este conta a história de novo, desde o começo: dá para ver sem os outros.");
+    assert.deepEqual((await fitas()).filter((fita) => !/2099/.test(fita)), ["1º", "2º", "3º · este"]);
+    await ordem.scrollIntoViewIfNeeded();
+    await c.fiscalizar("a outra versão na ficha");
+
+    // O que ainda vai sair também entra: ele fica na lista, à espera.
+    await botao("Pôr na lista os 3 que faltam").click();
+    await pagina.getByText("3 títulos entraram na lista.").waitFor();
+    assert.equal(await ordem.getByText("Na lista", { exact: true }).count(), 4);
+    assert.equal(await botao(/^Pôr na lista os/).count(), 0);
+    await botao("Desfazer").click();
+    await botao("Pôr na lista os 3 que faltam").click();
+    await botao("Voltar").click();
+
+    // No sorteio, ela espera os filmes, e a tela diz que não precisa.
+    await elo("Sortear").click();
+    await pagina.locator("[aria-label=Sorteio]").getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2024" });
+    await botao("Sortear").click();
+    // São duas de 2024, e o outro sorteio nunca repete a que acabou de sair.
+    const daVezNaPlaca = pagina.getByRole("heading", { name: /^(Varinhas|Rick and Morty: O Anime)$/ });
+    await daVezNaPlaca.waitFor();
+    if (/^Rick/.test(await daVezNaPlaca.textContent())) await botao("Sortear outro").click();
+    await naPlaca("Varinhas");
+    await pagina.getByText("Saiu Varinhas: A Série, mas este vem antes, mesmo fora dos filtros. O que saiu conta a história de novo, desde o começo: dá para ver sem os outros.").waitFor();
+    await c.fiscalizar("a outra versão no sorteio");
+    await botao("Ver o que saiu mesmo assim").click();
+    await naPlaca("Varinhas: A Série");
+    await elo("Ver a ficha").click();
+    await botao("Voltar à ordem").click();
+    await botao("Ver sem esperar os outros").click();
+    await pe("Você quis ver este sem esperar os de antes.");
+    await botao("Voltar").click();
+
+    // Onde cada um é uma história inteira, ninguém espera ninguém. A outra versão fica sem número.
+    await elo("Minha lista").click();
+    await elo(/^Rick and Morty: O Anime,/).click();
+    await pe("Esta é outra versão da história: dá para ver sem os outros.");
+    assert.deepEqual(await fitas(), ["outra versão", "1º · este"]);
+    await elo(/^Rick and Morty,/, ordem).click();
+    await pe("Cada um é uma história inteira: dá para ver em qualquer ordem.");
+    assert.deepEqual(await fitas(), ["1º · este", "outra versão"]);
+    await c.fechar();
+  });
+
   naCasa("na ficha, o Quero ver de um parecido muda na hora, e a prateleira fica onde estava", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, elo } = c;

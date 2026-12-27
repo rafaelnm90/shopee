@@ -45,8 +45,13 @@ const anterior = (f) => semVazios({
 /** Quantos podem vir antes de um: a Marvel já passa de quarenta. */
 const MAIS_ANTES = 100;
 
-/** O que vem antes deste, na ordem, e quando o app soube (`em`). Sem o campo, ainda não se sabe; com ele vazio, não há nada. */
-const sequencia = (v) => (Array.isArray(v?.antes) ? { antes: v.antes.map(anterior).filter((f) => f.id && f.titulo).slice(0, MAIS_ANTES), ...(numero(v.em) && { em: v.em }) } : null);
+/**
+ * O que vem antes deste, na ordem, e quando o app soube (`em`). Sem o campo, ainda não se sabe; com ele vazio, não há nada. O `deNovo` diz
+ * que este conta a história outra vez, desde o começo.
+ */
+const sequencia = (v) => (Array.isArray(v?.antes) ? {
+  antes: v.antes.map(anterior).filter((f) => f.id && f.titulo).slice(0, MAIS_ANTES), ...(v.deNovo === true && { deNovo: true }), ...(numero(v.em) && { em: v.em }),
+} : null);
 
 /** Quantos episódios já saíram em cada temporada: [[1, 6], [2, 22]]. */
 const porTemporada = (v) => (Array.isArray(v) ? v.filter((par) => Array.isArray(par) && par.length === 2 && par.every((n) => Number.isInteger(n) && n > 0 && n < 5000)).slice(0, 120) : []);

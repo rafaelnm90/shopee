@@ -458,14 +458,19 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     /** Desde quando vale a ordem que este app monta: a que foi guardada antes é conferida de novo. */
     sequenciasDesde: SAGAS_DESDE,
 
-    /** De cada título, os que é preciso ver antes dele, sem os opcionais: um Map de id para a lista. O que ficou sem resposta não vem. */
+    /**
+     * De cada título, os que é preciso ver antes dele, sem os opcionais: um Map de id para {antes, deNovo}, com o `deNovo` em quem conta a
+     * história desde o começo outra vez. O que ficou sem resposta não vem.
+     */
     async sequencias(titulos, { sinal } = {}) {
-      const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).slice(0, SEQUENCIAS_POR_VEZ).map(async (t) =>
-        [t.id, (await sagaDe(await soOItem(t, sinal), t.tipo, sinal)).antes.filter((outro) => !outro.opcional)]));
+      const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).slice(0, SEQUENCIAS_POR_VEZ).map(async (t) => {
+        const { antes, deNovo } = await sagaDe(await soOItem(t, sinal), t.tipo, sinal);
+        return [t.id, { antes: antes.filter((outro) => !outro.opcional), ...(deNovo && { deNovo }) }];
+      }));
       return new Map(respostas.filter((r) => r.status === "fulfilled").map((r) => r.value));
     },
 
-    /** Tudo o que há da mesma história antes e depois de um título, na ordem, para a prateleira da ficha: {antes, depois}. */
+    /** Tudo o que há da mesma história antes e depois de um título, na ordem, para a prateleira da ficha. O formato está no saga.js. */
     async naOrdem(t, { sinal } = {}) {
       return sagaDe(await soOItem(t, sinal), t.tipo, sinal);
     },

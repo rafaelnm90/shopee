@@ -317,7 +317,8 @@ export function criarTelaSorteio() {
   function porque(t, antes, sorteado) {
     if (antes.length) {
       const foraDosFiltros = daLista() && !candidatos().some((c) => c.id === t.id);
-      return ["Saiu ", eloDaFicha(sorteado), `, mas este vem antes${foraDosFiltros ? ", mesmo fora dos filtros" : ""}. `, ...daSerie(t)];
+      const semEles = sorteado.sequencia?.deNovo && "O que saiu conta a história de novo, desde o começo: dá para ver sem os outros. ";
+      return ["Saiu ", eloDaFicha(sorteado), `, mas este vem antes${foraDosFiltros ? ", mesmo fora dos filtros" : ""}. `, semEles, ...daSerie(t)];
     }
     return [...daSerie(t), ...(!t.sequencia && faltaASequencia(t) ? ["Não consegui ver se há outro antes deste."] : [])];
   }

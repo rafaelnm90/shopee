@@ -165,7 +165,10 @@ const recomeca = (este, saga) => RECOMECAM.has(este.id) || (este.tipo === "serie
   return a.original.letras === b.original.letras || a.daqui.letras === b.daqui.letras;
 }));
 
-/** Separa a saga em volta deste: o que vem antes e depois dele, até a história recomeçar, e o dia até o qual cada série precisa ter sido vista. */
+/**
+ * Separa a saga em volta deste: o que vem antes e depois dele, até a história recomeçar, e o dia até o qual cada série precisa ter sido
+ * vista. O que é de antes de ela recomeçar, ou de depois, vem como outra versão.
+ */
 function emVolta(saga, este) {
   const inicios = saga.filter((t) => recomeca(t, saga)).map((t) => t.dia).sort();
   const de = inicios.findLast((dia) => dia <= este.dia) || "";
@@ -173,13 +176,17 @@ function emVolta(saga, este) {
   const refaz = SOLTOS.has(este.id) ? NO_LUGAR_DE[este.id] : null;
   const continua = refaz ? null : NO_LUGAR_DE[este.id];
   const saiuAntes = (t) => estreiaDe(t.item) < estreiaDe(este.item);
-  const vemAntes = (t) => saiuAntes(t) && t.dia >= de && (t.dia < este.dia || t.id === continua);
-  const outros = saga.filter((t) => t.id !== este.id).map((t) => ({ ...t, opcional: SOLTOS.has(t.id) || soJunta(t) || t.id === refaz }));
+  const outros = saga.filter((t) => t.id !== este.id).map((t) => {
+    const outraVersao = t.dia < de || t.dia >= ate;
+    return { ...t, outraVersao, opcional: outraVersao || SOLTOS.has(t.id) || soJunta(t) || t.id === refaz };
+  });
+  const vemAntes = (t) => t.dia < de || (saiuAntes(t) && (t.dia < este.dia || t.id === continua));
   return {
     antes: outros.filter(vemAntes),
-    depois: outros.filter((t) => !vemAntes(t) && t.dia >= de && t.dia < ate && (t.dia >= este.dia || !saiuAntes(t))),
+    depois: outros.filter((t) => !vemAntes(t)),
     // Quem refaz outro pede só o que veio antes do outro; quem vem logo depois de um, tudo o que saiu até a estreia dele mesmo.
     ate: continua ? estreiaDe(este.item) : este.dia,
+    deNovo: recomeca(este, saga),
   };
 }
 
@@ -239,7 +246,10 @@ export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
       .filter((t) => t && (t.id === raiz.id || (estreiaDe(t.item) && !(t.item.runtime < MENOR_FILME)))));
   }
 
-  /** O que vem antes e depois de um anime, e até que dia vale o que vem antes: {antes, depois, ate}. Null, ele não é de uma saga. */
+  /**
+   * O que vem antes e depois de um anime, até que dia vale o que vem antes e se ele conta a história de novo: {antes, depois, ate, deNovo}.
+   * Null, ele não é de uma saga.
+   */
   return async function sagaDoAnime(pedido, sinal) {
     const raiz = await acharRaiz(pedido, sinal);
     if (!raiz || SEM_ORDEM.has(raiz.id)) return null;

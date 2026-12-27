@@ -211,16 +211,16 @@ test("a ordem de assistir pelo TMDB: antes, só o que faz falta, com o streaming
   const { fonte, pedidos } = doTmdb();
   const t = (id) => ({ id, tmdb: Number(id.split("-")[1]), tipo: id.split("-")[0] });
   const nomes = (lista) => lista.map((f) => `${f.opcional ? "~" : ""}${f.titulo}`);
-  const antes = async (id) => nomes((await fonte.sequencias([t(id)])).get(id));
+  const antes = async (id) => nomes((await fonte.sequencias([t(id)])).get(id).antes);
   assert.deepEqual(await antes("filme-624860"), ["Matrix", "Matrix Reloaded", "Matrix Revolutions"]);
   assert.deepEqual([await antes("filme-603"), await antes("filme-27205"), await antes("serie-70523")], [[], [], []]);
   assert.equal(pedidos.filter((p) => p.caminho === "collection/2344").length, 1);
-  const doMatrix = (await fonte.sequencias([t("filme-624860")])).get("filme-624860");
+  const { antes: doMatrix } = (await fonte.sequencias([t("filme-624860")])).get("filme-624860");
   assert.deepEqual(doMatrix[0], { id: "filme-603", tmdb: 603, tipo: "filme", titulo: "Matrix", ano: 1999, poster: "/poster603.jpg", em: ["hbomax"] });
   assert.deepEqual([doMatrix[2].em, doMatrix[2].semOnde], [undefined, undefined], "o que só se aluga não está em streaming, mas está em algum lugar");
 
   // Uma saga que nenhuma coleção junta: a série, o filme do meio da segunda temporada e a continuação.
-  const luz = (await fonte.sequencias([t("filme-900102")])).get("filme-900102");
+  const { antes: luz } = (await fonte.sequencias([t("filme-900102")])).get("filme-900102");
   assert.deepEqual(luz.map((f) => [f.id, f.tipo, f.titulo, f.ate, f.em]), [["serie-900101", "serie", "Esferas", { temporada: 2, episodio: 9 }, ["hbomax"]]]);
   const { antes: atras, depois } = await fonte.naOrdem(t("filme-900102"));
   assert.deepEqual([nomes(atras), nomes(depois)], [["Esferas"], ["Esferas Z"]]);
@@ -228,7 +228,7 @@ test("a ordem de assistir pelo TMDB: antes, só o que faz falta, com o streaming
 
   // De vários de uma vez, vem o que cada um respondeu; o que o TMDB não achou fica por saber.
   const achadas = await fonte.sequencias([t("filme-604"), t("filme-1"), { id: "manual-fita", tipo: "filme" }]);
-  assert.deepEqual([...achadas].map(([id, lista]) => [id, nomes(lista)]), [["filme-604", ["Matrix"]]]);
+  assert.deepEqual([...achadas].map(([id, sequencia]) => [id, nomes(sequencia.antes)]), [["filme-604", ["Matrix"]]]);
   const semColecao = doTmdb({ antes: (_, caminho) => {
     if (caminho.startsWith("collection/")) throw new ErroDaFonte("fora");
   } });
@@ -733,8 +733,8 @@ test("de que filme cada um é continuação, pelo Claude: num pedido só e sem p
   const fonte = await fonteClaude({ limits: async () => ({ webSearch: true }), json: async (pedido, opcoes) => (chamadas.push({ pedido, opcoes }), resposta) });
   const filmes = [{ id: "a", titulo: "Top Gun: Maverick", ano: 2022, tipo: "filme" }, { id: "b", titulo: "Klaus", ano: 2019, tipo: "filme" }];
   const achadas = await fonte.sequencias(filmes);
-  assert.deepEqual(achadas.get("a"), [{ id: "claude-top-gun-ases-indomaveis-1986", titulo: "Top Gun: Ases Indomáveis", ano: 1986 }]);
-  assert.deepEqual(achadas.get("b"), []);
+  assert.deepEqual(achadas.get("a"), { antes: [{ id: "claude-top-gun-ases-indomaveis-1986", titulo: "Top Gun: Ases Indomáveis", ano: 1986 }] });
+  assert.deepEqual(achadas.get("b"), { antes: [] });
   assert.equal(achadas.size, 2);
   assert.equal(Boolean(chamadas[0].opcoes.webSearch), false, "é rápido porque não pesquisa");
   resposta = { outra: 1 };

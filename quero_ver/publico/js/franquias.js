@@ -4,14 +4,14 @@
  * da mesma história com outro nome, quem é um complemento e quem conta tudo de novo.
  *
  * Cada linha é uma franquia. `s1396` é uma série, `f559969` um filme, e `c10` uma coleção de filmes do TMDB, com os que ela ainda vai
- * ganhar. `~`: os outros não precisam dele. `!`: ele não precisa dos outros. `^`: a ordem dele é a de outra linha, e aqui ele só aparece.
- * Os parênteses juntam os que têm uma história só deles: com `~` na frente, ela complementa a maior, e dentro dela um precisa do outro.
- * Quem está sozinho numa linha não tem ordem com ninguém, por mais que o nome se pareça.
+ * ganhar. `~`: os outros não precisam dele. `!`: ele não precisa dos outros. `=`: ele conta a história de novo, e a tela avisa. `^`: a
+ * ordem dele é a de outra linha, e aqui ele só aparece. Os parênteses juntam os que têm uma história só deles: as marcas da frente são
+ * do grupo com os de fora, e dentro dele um precisa do outro. Com `*` no fim do nome da linha, cada um é uma história inteira, e a ordem
+ * é só a da estreia. Quem está sozinho numa linha não tem ordem com ninguém, por mais que o nome se pareça.
  */
 
 const FRANQUIAS = `
-  Duna: c726871 s90228
-  Duna, as minisséries: s19566 s9156
+  Duna: c726871 s90228 ~!=f841 ~!=(s19566 s9156)
   Star Wars: c10 ~(f330459 s83867) ~f348350 ~(f12180 s4194 ~(s60554 s114461) ~s105971 ~(s203085 s251091 s288055) ~s289219)
     ~(s82856 s115036 ~s114461 f1228710) ~s92830 ~s79093 ~s114479 ~s202879 ~s114478 ~f1417668
   Star Wars, os curtas de 2003: s3122
@@ -43,10 +43,8 @@ const FRANQUIAS = `
 
   Breaking Bad: s1396 ~s60059 f559969
   Game of Thrones: s1399 ~s94997 ~s224372
-  O Senhor dos Anéis: c119 ~c121938 ~!s84773 ~f839033 ~f1090869
-  O Senhor dos Anéis de 1978: f123
-  Harry Potter: c1241 ~c435259
-  Harry Potter, a série: s224377
+  O Senhor dos Anéis: c119 ~c121938 ~!s84773 ~f839033 ~f1090869 ~!=f123 ~!=c141290
+  Harry Potter: c1241 ~c435259 =s224377
   Matrix: c2344 ~f55931
   The Walking Dead, o resumo: s129035
   The Walking Dead: s1402 ~s62286 ~s94305 ~s136248 ~s194583 ~s211684 ~s206586
@@ -90,7 +88,7 @@ const FRANQUIAS = `
   Doctor Who: ~!s121 ~(s57243 ~s424 ~s203 ~s64073 ~f313106) ~(s239770 ~s259886)
   O Guardião e os Bibliotecários: c85890 s61599 s226749
   Highlander: f8009 ~s4414
-  Hércules e Xena: ~s4615 ~s4616
+  Hércules e Xena*: s4615 s4616
   La Casa de Papel: s71446 ~s146176
   Narcos: s63351 ~s80968
   Kingdom: s70593 f845222
@@ -140,7 +138,7 @@ const FRANQUIAS = `
   Karatê Kid: f1885 f8856 f10495 ~f11231 s77169 ~^f38575 f1011477
   Rocky e Creed: c1575 c553717
   007 de Daniel Craig: f36557 f10764 f37724 f206647 f370172
-  007: ~!c645
+  007*: !c645
   Alien: c8091 ~c135416 ~c1434946 ~s157239
   Predador: c399 ~f1376434
   O Exterminador do Futuro: f218 f280 ~(f296 f534) ~f87101 ~f290859 ~s433 ~s239287
@@ -214,40 +212,44 @@ const FRANQUIAS = `
   My Little Pony, a nova geração: f597316 s158691
   Ben 10: s4686 ~f15403 ~f16000 s6040 ~f25642 s31109 ~f96826 s46922
   Ben 10 de 2016: s68295 f724475
+  Scooby-Doo*: s926 s1068 s2150 s1072 s6005 f36972 s1071 s12978 s230 s64016 (s1069 f560066) f24787 s418 f13350 f37211 f13351 c762458 f17681 f20410
+    f15601 c86860 s652 f30074 f21956 f12902 f24615 f20558 s593 f13355 f13354 f12903 f16390 c633815 f32916 s18123 f45752 f67900 f284908 f81900
+    f245881 f119321 f151535 f286387 f210769 f203696 f314387 f258893 f297102 f284995 f340884 f302960 f347688 s103464 s64228 f370086 f392536
+    f409122 f427564 f461054 f484862 f489939 f533592 s88367 f385103 f721656 f682254 f843906 f833516 f1015724 =s126725 f1146348 s256699 s253124
   Hora de Aventura: s15260 s94810 ~s131378
   Steven Universo: s61175 f537061 s94280
   Apenas um Show: s31132 f354857 ~s256695
   Ursos Sem Curso: s63401 f677638 ~!s117030
   O Incrível Mundo de Gumball: s37606 s291904
-  As Meninas Superpoderosas: ~s607 ~!f59387
+  As Meninas Superpoderosas*: s607 f59387 f212970 f942766 f287018 =s12406 =s66149
   Big Mouth: s74204 ~s94252
-  Os Simpsons: ~s456 c1554359
+  Os Simpsons*: s456 c1554359
   Futurama: s615 c13800
-  South Park: ~s2190 ~f9473 ~c913392 ~c993732 ~f1190012 ~f1219926 ~f1290938
+  South Park*: s2190 f9473 c913392 c993732 f1190012 f1219926 f1290938
   Bob's Burgers: ~s32726 f504827
-  Beavis e Butt-Head: ~s13943 c939227 ~s203489
-  Aqua Teen: ~s251 c823573
+  Beavis e Butt-Head*: s13943 !c939227 s203489
+  Aqua Teen*: s251 !c823573
   Metalocalypse: s653 c1112141
   Os Irmãos Aventura: s2418 f828898
-  Rick e Morty: ~s60625 ~s202282
+  Rick e Morty*: s60625 =s202282
   Festa da Salsicha: f223702 s213249
-  Bob Esponja: ~s387 ~c275402 ~!s99588 ~!s126824 ~f831815 ~f1104845
+  Bob Esponja*: s387 !c275402 s99588 s126824 f831815 f1104845
   Invasor Zim: s3793 f472983
   A Vida Moderna de Rocko: ~s657 f439059
   Ei Arnold!: s537 c725600
-  Rugrats: ~s3022 ~c57129 ~s130
-  Os Padrinhos Mágicos: ~s4630 ~s247246
+  Rugrats*: s3022 !c57129 s130
+  Os Padrinhos Mágicos*: s4630 s247246
   Jimmy Neutron: f12589 s2129
-  The Loud House: ~s68073 ~c1280862 ~(s93260 f1216512)
-  Patrulha Canina: ~s57532 c893731
-  Shaun, o Carneiro: ~s3902 ~c899158
+  The Loud House*: s68073 !c1280862 (s93260 f1216512)
+  Patrulha Canina*: s57532 !c893731
+  Shaun, o Carneiro*: s3902 !c899158
   Wallace e Gromit: c529 f533 f929204
   Kim Possible: s2345 c761546
   Phineas e Ferb: s1877 f71689 f594328 ~s67549
-  Hora do Recreio: ~s1546 c421084
+  Hora do Recreio*: s1546 !c421084
   DuckTales: ~s720 f10837
-  Tico e Teco: ~s1615 f420821
-  Pateta: ~s2235 c410261
+  Tico e Teco*: s1615 f420821
+  Pateta*: s2235 c410261
   Aladdin: c86027 s2745
   Hércules: c978459 ~s2567
   A Pequena Sereia: c33085 ~s2675
@@ -314,33 +316,34 @@ export const LUGAR_CERTO = {
 const TIPO = { s: "serie", f: "filme", c: "colecao" };
 
 /**
- * Uma linha da tabela, lida: cada um que ela cita é {id, visita, vaga}, e a `vaga` diz quem precisa dele e de quem ele precisa: {livre,
- * sozinho, grupos: [{id, livre}]}. A coleção é um grupo dela mesma.
+ * Uma linha da tabela, lida: cada um que ela cita é {id, visita, versao, vaga}. A `versao` só têm os que contam a história de novo, um
+ * número para cada vez que ela é contada, e a `vaga` diz quem precisa dele e de quem ele precisa: {livre, sozinho, grupos: [{id, livre,
+ * sozinho}]}. A coleção é um grupo dela mesma.
  */
-function ler(texto) {
+function ler(texto, soltos) {
   const [grupos, citados] = [[], []];
   let quantos = 0;
-  for (const [tudo, marcas, abre, letra, numero] of texto.matchAll(/\)|([~!^]*)(?:(\()|([cfs])(\d+))/g)) {
+  for (const [tudo, marcas, abre, letra, numero] of texto.matchAll(/\)|([~!=^]*)(?:(\()|([cfs])(\d+))/g)) {
     if (tudo === ")") {
       grupos.pop();
       continue;
     }
-    const livre = marcas.includes("~");
-    const sozinho = marcas.includes("!") || grupos.some((g) => g.sozinho);
+    const id = ++quantos;
+    const [livre, sozinho] = [marcas.includes("~") || (soltos && !grupos.length), marcas.includes("!")];
+    const versao = marcas.includes("=") ? id : grupos.at(-1)?.versao;
     if (abre) {
-      grupos.push({ id: ++quantos, livre, sozinho });
+      grupos.push({ id, livre, sozinho, versao });
       continue;
     }
-    const id = `${TIPO[letra]}-${numero}`;
     const vaga = letra === "c" ? { livre: false, sozinho, grupos: [...grupos, { id, livre }] } : { livre, sozinho, grupos: [...grupos] };
-    citados.push({ id, visita: marcas.includes("^"), vaga });
+    citados.push({ id: `${TIPO[letra]}-${numero}`, visita: marcas.includes("^"), versao, vaga });
   }
   return citados;
 }
 
-/** As linhas, na ordem da tabela: {chave, nome, citados}. O que é comprido segue embaixo, mais para dentro. */
-export const franquias = [...FRANQUIAS.matchAll(/^ {2}(\S[^:\n]*):([^:\n]*(?:\n {4}[^:\n]*)*)/gm)]
-  .map(([, nome, texto], i) => ({ chave: `franquia-${i}`, nome, citados: ler(texto) }));
+/** As linhas, na ordem da tabela: {chave, nome, soltos, citados}. O que é comprido segue embaixo, mais para dentro. */
+export const franquias = [...FRANQUIAS.matchAll(/^ {2}(\S[^:*\n]*)(\*?):([^:\n]*(?:\n {4}[^:\n]*)*)/gm)]
+  .map(([, nome, estrela, texto], i) => ({ chave: `franquia-${i}`, nome, soltos: Boolean(estrela), citados: ler(texto, Boolean(estrela)) }));
 
 /** De que linha é cada título e cada coleção: a primeira em que ele não está de visita. */
 const LINHA_DE = new Map(franquias.toReversed().flatMap((linha) => linha.citados.filter((c) => !c.visita).map((c) => [c.id, linha])));
@@ -348,6 +351,11 @@ const LINHA_DE = new Map(franquias.toReversed().flatMap((linha) => linha.citados
 /** A franquia de um título ("serie-1396"), pelo número dele ou pelo da coleção. Null, ele não está na tabela. */
 export const franquiaDe = (id, colecao) => LINHA_DE.get(id) || LINHA_DE.get(`colecao-${colecao}`) || null;
 
-/** Se quem acompanha a história de `este` precisa de `outro`: ele não é livre, nem de uma história à parte em que `este` não está. */
-export const fazParte = (outro, este) => outro.vagas.some(({ livre, grupos }) => !livre
-  && grupos.every((g) => !g.livre || este.vagas.some((minha) => minha.grupos.some(({ id }) => id === g.id))));
+const estaNo = (grupo, vaga) => vaga.grupos.some(({ id }) => id === grupo.id);
+
+/**
+ * Se `este` precisa de `outro`: nenhum dos dois é de uma história à parte em que o outro não está, `outro` não é livre e `este` não se
+ * basta.
+ */
+export const precisaDe = (este, outro) => este.vagas.some((minha) => !minha.sozinho && outro.vagas.some((dele) => !dele.livre
+  && dele.grupos.every((g) => !g.livre || estaNo(g, minha)) && minha.grupos.every((g) => !g.sozinho || estaNo(g, dele))));

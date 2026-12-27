@@ -78,6 +78,13 @@ const SO_NA_BUSCA = [
   [624860, "movie", "Matrix Resurrections", "The Matrix Resurrections", "2021-12-16", [28, 878], 148, 5.7, [8], [2], "14"],
   // Continua a série, sem coleção nenhuma: quem os junta é a tabela das franquias.
   [559969, "movie", "El Camino: Um Filme de Breaking Bad", "El Camino: A Breaking Bad Movie", "2019-10-11", [80, 18], 122, 7.0, [8], [], "16"],
+  // Os números são os da tabela das franquias, e os nomes, inventados: a série conta de novo a história dos dois filmes.
+  [671, "movie", "Varinhas", "Varinhas", "2001-11-16", [12, 14], 120, 7.0, [1899], [], "L"],
+  [672, "movie", "Varinhas 2", "Varinhas 2", "2002-11-13", [12, 14], 120, 7.0, [1899], [], "L"],
+  [224377, "tv", "Varinhas: A Série", "Varinhas: A Série", "2024-12-25", [10759, 10765], 1, 7.0, [1899], [], "12"],
+  // Cada um é uma história inteira, e o anime, outra versão.
+  [60625, "tv", "Rick and Morty", "Rick and Morty", "2013-12-02", [16, 35], 2, 8.7, [1899], [], "16"],
+  [202282, "tv", "Rick and Morty: O Anime", "Rick and Morty: Anime", "2024-08-15", [16, 35], 1, 7.0, [1899], [], "16"],
   // Uma saga de anime inventada, que só o começo do nome original junta. O filme é do meio da segunda temporada da série.
   [900101, "tv", "Esferas", "エスフェラス", "2001-04-01", [16, 10759], 3, 8.0, [1899], [], "12"],
   [900102, "movie", "Esferas: A Última Luz", "エスフェラス 最後の光", "2001-07-20", [16, 28], 80, 7.0, [8], [], "12"],
@@ -102,7 +109,7 @@ const ANOTADOS = { 900007: ["US", "PT"].map((pais) => ({ iso_3166_1: pais, relea
  * As sequências, fora da ordem, como o TMDB às vezes manda, e com uma parte que ainda não estreou. A cópia da Duna: Parte
  * Dois do ACERVO também leva à Duna: são duas continuações do mesmo filme no mesmo catálogo.
  */
-const COLECOES = { 726871: [693134, 438631], 726872: [10_693134, 438631], 2344: [605, 603, 624860, 604] };
+const COLECOES = { 726871: [693134, 438631], 726872: [10_693134, 438631], 2344: [605, 603, 624860, 604], 1241: [672, 671] };
 const POR_VIR = { id: 9, title: "Uma parte que ainda não estreou", release_date: "2099-01-01", genre_ids: [] };
 
 /** O item do Wikidata de cada título é o número do TMDB com um Q na frente. */

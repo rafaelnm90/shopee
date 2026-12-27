@@ -306,7 +306,7 @@ ${FICHA_INTEIRA}`, { ...opcoes, completo: true });
     },
 
     /**
-     * De cada filme, os que vêm antes dele: um Map de id para a lista. Isso o Claude já sabe: sem pesquisar na internet, a
+     * De cada filme, os que vêm antes dele: um Map de id para {antes}. Isso o Claude já sabe: sem pesquisar na internet, a
      * resposta vem em segundos.
      */
     async sequencias(filmes, { sinal } = {}) {
@@ -316,7 +316,7 @@ ${numerados(quais)}
 
 Diga quais são continuação de outro filme e que filmes saíram antes na mesma série de filmes, do primeiro ao último. Refilmagem e nova versão da mesma história não são continuação.
 Responda só com este JSON, só com os que são continuação: {"sequencias": [{"numero": o número dele nessa lista, "antes": [{"titulo": "${NOME_DAQUI}", "ano": 1999}]}]}. Sem nenhum, a lista vem vazia.`, { signal: sinal });
-      return new Map([...quais.map((t) => [t.id, []]), ...respostas.map(([t, { antes }]) => [t.id, comoAnteriores(antes, t.id)])]);
+      return new Map([...quais.map((t) => [t.id, { antes: [] }]), ...respostas.map(([t, { antes }]) => [t.id, { antes: comoAnteriores(antes, t.id) }])]);
     },
 
     /** Onde assistir cada um destes títulos: um Map de id para {onde, ondeEm, completo}, sem os que a pesquisa não mostrou. */

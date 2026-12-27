@@ -172,6 +172,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
   esses guias; as outras o app acha sozinho, pelo nome, pela coleção do TMDB e pelos atores que repetem o papel. O que é só um
   complemento aparece na ficha como opcional e não segura ninguém. Quem não quer seguir a ordem tem o Pular este e o Ver o que
   saiu mesmo assim, com a volta na ficha.
+- 26/12/2026, com o vídeo da ficha da série nova do Harry Potter: "[Por que] nessa série do Harry Potter não ficou na sequência dos
+  Harry Potter?". Quem conta a mesma história de novo também entra na ordem, com o aviso de que dá para ver sem os outros e o botão
+  de não esperar por eles. A série do Harry Potter vem depois dos oito filmes; o Duna de 1984, que não tem ligação com os novos,
+  aparece como outra versão, sem número.
+- 26/12/2026, com o vídeo do desenho do Scooby-Doo: "Tem muito mais desenho e filmes nessa sequência". A franquia vai inteira, dos
+  desenhos aos filmes para a TV, sem os discos que só repetem episódios. Onde cada um é uma história inteira, os números são os da
+  estreia, e o sorteio só segura o que continua outro. O Pôr na lista os que faltam põe a franquia de uma vez, com o Desfazer.
 - 26/12/2026: "isso tem [que] ser dinâmico e [quando] colocar pra aleatorizar dentro da minha lista tem [que] considerar apenas o
   da minha lista, se falar dos streamings tem [que] colocar dos [que] estão nos streamings" e "se eu colocar na lista um filme
   [que] não tem [nos] streamings (como por exemplo um filme [que] está no cinema) ele tem [que] considerar apenas os [que] eu

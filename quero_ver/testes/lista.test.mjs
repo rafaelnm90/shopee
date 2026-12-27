@@ -451,9 +451,28 @@ test("a continuação que só se descobre na hora do sorteio dá a vez a outro, 
   assert.deepEqual([await tirar([semSaber], ["filme-1"]), perguntas], ["filme-2", 4], "sem outro, vale ele mesmo");
 });
 
+test("vários entram na lista de uma vez, as fichas vêm uma de cada vez, e o Desfazer tira todos menos o que já estava", async () => {
+  let [juntas, maximo] = [0, 0];
+  nucleo.marcarVisto(duna);
+  estado.fonte = { automatica: true, detalhar: async (t) => {
+    maximo = Math.max(maximo, ++juntas);
+    await new Promise((ok) => setTimeout(ok, 1));
+    juntas--;
+    return { ...t, completo: true, nota: 7 };
+  } };
+  const saga = Array.from({ length: 12 }, (_, i) => ({ id: `filme-${i + 1}`, tmdb: i + 1, tipo: "filme", titulo: `Parte ${12 - i}` }));
+  const desfazer = nucleo.adicionarTodos([...saga, duna]);
+  assert.equal(nucleo.lista().filter((t) => t.estado === "quero").length, 13, "estão lá na hora, antes de qualquer ficha");
+  assert.deepEqual(ordenar(nucleo.lista(), "recentes").filter((t) => t.id !== duna.id).map((t) => t.id), saga.map((t) => t.id), "na ordem da saga, e não na do alfabeto");
+  while (saga.some(({ id }) => !guardados.get(id).completo)) await new Promise((ok) => setTimeout(ok, 5));
+  assert.equal(maximo, 1);
+  desfazer();
+  assert.deepEqual(nucleo.lista().map((t) => [t.id, t.estado]), [[duna.id, "visto"]]);
+});
+
 test("aprende de uma vez a sequência de todos os da lista, guarda, e não pergunta de novo", async () => {
   const pedidos = [];
-  estado.fonte = { sequencias: async (filmes) => (pedidos.push(filmes.map((t) => t.id)), new Map([["claude-rio-2-2014", [{ id: "claude-rio-2011", titulo: "Rio", ano: 2011 }]], ["claude-klaus-2019", []]])) };
+  estado.fonte = { sequencias: async (filmes) => (pedidos.push(filmes.map((t) => t.id)), new Map([["claude-rio-2-2014", { antes: [{ id: "claude-rio-2011", titulo: "Rio", ano: 2011 }] }], ["claude-klaus-2019", { antes: [] }]])) };
   for (const [id, titulo, tipo] of [["claude-klaus-2019", "Klaus", "filme"], ["claude-rio-2-2014", "Rio 2", "filme"], ["claude-dark-serie-2017", "Dark", "serie"]]) nucleo.adicionar({ id, titulo, tipo });
   const doRio = () => estado.titulos.get("claude-rio-2-2014");
   await nucleo.aprenderSequencias(doRio());
@@ -472,7 +491,7 @@ test("com o TMDB, o que vem antes é aprendido de um em um, vale por um mês, e 
   const pedidos = [];
   let fora = false;
   const antes = [{ id: "filme-1", tmdb: 1, titulo: "Matrix 1" }];
-  estado.fonte = { automatica: true, sequenciasDesde: 0, detalhar: async (t) => ({ ...t, completo: true }), sequencias: async (titulos) => (pedidos.push(titulos.map((t) => t.tmdb)), fora ? new Map() : new Map([[titulos[0].id, antes]])) };
+  estado.fonte = { automatica: true, sequenciasDesde: 0, detalhar: async (t) => ({ ...t, completo: true }), sequencias: async (titulos) => (pedidos.push(titulos.map((t) => t.tmdb)), fora ? new Map() : new Map([[titulos[0].id, { antes, deNovo: true }]])) };
   nucleo.marcarVisto({ ...duna, id: "filme-9", tmdb: 9, titulo: "O já visto" });
   nucleo.adicionar({ id: "manual-fita", tipo: "filme", titulo: "Fita do casamento" });
   nucleo.adicionar(duna);
@@ -480,7 +499,7 @@ test("com o TMDB, o que vem antes é aprendido de um em um, vale por um mês, e 
   await nucleo.aprenderAsDaLista();
   await nucleo.aprenderAsDaLista();
   assert.deepEqual(pedidos.map(String).sort(), ["438631", "70523"], "cada um numa pergunta, a série também, e só o que ela ainda quer ver");
-  assert.deepEqual(guardados.get(dark.id).sequencia.antes, antes);
+  assert.deepEqual([guardados.get(dark.id).sequencia.antes, guardados.get(dark.id).sequencia.deNovo], [antes, true]);
   const daqui = (dias) => nucleo.faltaASequencia(estado.titulos.get(dark.id), Date.now() + dias * UM_DIA);
   assert.deepEqual([daqui(29), daqui(31)], [false, true]);
   estado.fonte.sequenciasDesde = Date.now() + 1;
@@ -687,6 +706,7 @@ test("a sequência guardada: ausente é não saber, vazia é não haver nada ant
   assert.deepEqual(de({ antes: [{ id: "filme-1", tmdb: 1, titulo: "Um", ano: 1999, poster: "/um.jpg", nota: 9 }, { titulo: "Sem id" }, null] }), { antes: [{ id: "filme-1", tmdb: 1, titulo: "Um", ano: 1999, poster: "/um.jpg" }] });
   const serie = { id: "serie-7", tmdb: 7, tipo: "serie", titulo: "Esferas", ate: { temporada: 2, episodio: 9 }, em: ["hbomax", "x-oldflix"], semOnde: true };
   assert.deepEqual(de({ antes: [serie], em: 5 }), { antes: [serie], em: 5 });
+  assert.deepEqual([de({ antes: [serie], deNovo: true }).deNovo, de({ antes: [serie], deNovo: "sim" }).deNovo], [true, undefined]);
   assert.deepEqual(de({ antes: [{ ...serie, tipo: "outro", ate: { temporada: 0, episodio: 9 }, em: ["<b>", 7], semOnde: "sim" }], em: "ontem" }), { antes: [{ id: "serie-7", tmdb: 7, titulo: "Esferas" }] });
   assert.equal(de({ antes: Array(150).fill(serie) }).antes.length, 100);
 });

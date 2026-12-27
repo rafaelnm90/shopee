@@ -18,7 +18,8 @@ const ANIME = { original_language: "ja", genre_ids: [16] };
 
 /**
  * Um TMDB com estes títulos, {"f1": ["Nome", "2001-02-03", campos]}, e estas coleções, {número: ["f1", "f2"]}. A `ordem(qual)` diz o que
- * vem antes e depois de um deles, pelo nome: com ~ o opcional, e com "até" a série que não precisa ter sido vista inteira.
+ * vem antes e depois de um deles, pelo nome: com ~ o opcional, com = a outra versão da história, e com "até" a série que não precisa ter
+ * sido vista inteira. No fim vão, quando valem, o "de novo" e o "soltos" da saga.
  */
 function tmdbCom(titulos, colecoes = {}) {
   const perguntas = [];
@@ -47,10 +48,10 @@ function tmdbCom(titulos, colecoes = {}) {
     return temporada ? { episodes: (item.episodios?.[temporada] || []).map((air_date) => ({ air_date })) } : item;
   };
   const sagaDe = criarSagas({ pedir, lingua: "pt-BR", resumir: ({ item, tipo }) => ({ nome: item.title || item.name, tipo }) });
-  const emPalavras = ({ nome, opcional, ate }) => `${opcional ? "~" : ""}${nome}${ate ? ` até T${ate.temporada} E${ate.episodio}` : ""}`;
+  const emPalavras = ({ nome, opcional, outraVersao, ate }) => `${opcional ? "~" : ""}${outraVersao ? "=" : ""}${nome}${ate ? ` até T${ate.temporada} E${ate.episodio}` : ""}`;
   const ordem = async (qual, sinal) => {
-    const { antes, depois } = await sagaDe(itens.get(qual), TIPO[qual[0]][0], sinal);
-    return [antes.map(emPalavras), depois.map(emPalavras)];
+    const { antes, depois, deNovo, soltos } = await sagaDe(itens.get(qual), TIPO[qual[0]][0], sinal);
+    return [antes.map(emPalavras), depois.map(emPalavras), ...(deNovo ? ["de novo"] : []), ...(soltos ? ["soltos"] : [])];
   };
   return { ordem, perguntas, itens };
 }
@@ -62,11 +63,11 @@ test("a tabela inteira é escrita como o começo dela explica, e cada título é
   const linhas = tabela.replaceAll("\n    ", " ").split("\n").filter(Boolean);
   assert.equal(franquias.length, linhas.length);
   linhas.forEach((linha, i) => {
-    const [, nome, texto] = linha.match(/^ {2}(\S[^:]*): (.+)$/) || assert.fail(linha);
+    const [, nome, estrela, texto] = linha.match(/^ {2}(\S[^:*]*)(\*?): (.+)$/) || assert.fail(linha);
     const partes = texto.split(" ");
-    assert.deepEqual(partes.filter((parte) => !/^(~?!?\()?[~!^]*[cfs]\d+\)*$/.test(parte)), [], nome);
+    assert.deepEqual(partes.filter((parte) => !/^(~?!?=?\()?~?!?=?\^?[cfs]\d+\)*$/.test(parte)), [], nome);
     assert.equal(texto.split("(").length, texto.split(")").length, `${nome}: os parênteses`);
-    assert.deepEqual([franquias[i].nome, franquias[i].citados.length], [nome, partes.length]);
+    assert.deepEqual([franquias[i].nome, franquias[i].soltos, franquias[i].citados.length], [nome, estrela === "*", partes.length]);
   });
 
   // Quem é das duas histórias está nas duas linhas, e a ordem dele é a da linha em que ele não está de visita.
@@ -114,9 +115,39 @@ test("os complementos da tabela: opcionais para todos, e quem tem uma história 
   assert.deepEqual(await naGalaxia.ordem("s115036"), [["Episódio 1", "~O Golpe", "O Caçador", "Episódio 2"], ["O Caçador, o filme"]]);
   assert.deepEqual(await naGalaxia.ordem("f2"), [["Episódio 1", "~O Golpe", "~O Caçador"], ["~O Vilão", "~O Caçador, o filme"]]);
 
-  // O que não precisa de ninguém: todos os outros são opcionais para ele.
+  // O que não precisa de ninguém: todos os outros são opcionais para ele, os de antes e os de depois.
   const naUnidade = tmdbCom({ s549: ["A Primeira", "1990-09-13"], s2734: ["A Unidade", "1999-09-20"], s4601: ["A Outra", "2001-09-30"] });
   assert.deepEqual(await naUnidade.ordem("s4601"), [["~A Primeira", "~A Unidade"], []]);
+  assert.deepEqual(await naUnidade.ordem("s549"), [[], ["~A Unidade", "~A Outra"]]);
+
+  // E a história à parte que não precisa das de fora: dentro dela, a ordem continua valendo.
+  const brinquedos = tmdbCom({ f1: ["Bonecos", "1995-10-30"], f2: ["Bonecos 2", "1999-10-30"], f16187: ["O Patrulheiro", "2000-08-08"], s3744: ["O Patrulheiro, a série", "2000-10-02"], f3: ["Bonecos 3", "2010-06-16"] }, { 10194: ["f1", "f2", "f3"] });
+  assert.deepEqual(await brinquedos.ordem("s3744"), [["~Bonecos", "~Bonecos 2", "O Patrulheiro"], ["~Bonecos 3"]]);
+  assert.deepEqual(await brinquedos.ordem("f3"), [["Bonecos", "Bonecos 2", "~O Patrulheiro", "~O Patrulheiro, a série"], []]);
+});
+
+test("a outra versão da história: aparece na ordem de todos, e diz que conta tudo de novo", async () => {
+  // A que o Rafael quer depois das outras: ela espera os filmes, e nenhum deles espera por ela.
+  const magia = tmdbCom({ f671: ["A Pedra", "2001-11-16"], f672: ["A Câmara", "2002-11-13"], f259316: ["Os Animais", "2016-11-16"], s224377: ["A Série", "2026-12-25"] }, { 1241: ["f671", "f672"], 435259: ["f259316"] });
+  assert.deepEqual(await magia.ordem("s224377"), [["A Pedra", "A Câmara", "~Os Animais"], [], "de novo"]);
+  assert.deepEqual(await magia.ordem("f671"), [[], ["A Câmara", "~Os Animais", "=A Série"]]);
+
+  // As que ninguém espera, e que não esperam ninguém: a de 1984 é uma, e as duas minisséries, que são uma história só, outra.
+  const duna = tmdbCom({ f841: ["O Antigo", "1984-12-14"], s19566: ["Minissérie", "2000-12-03", { status: "Ended", last_air_date: "2000-12-05" }], s9156: ["Minissérie 2", "2003-03-16"], f438631: ["Um", "2021-09-15"], f693134: ["Dois", "2024-02-27"], s90228: ["A Série", "2024-11-17"] }, { 726871: ["f438631", "f693134"] });
+  assert.deepEqual(await duna.ordem("f438631"), [["~=O Antigo", "~=Minissérie", "~=Minissérie 2"], ["Dois", "A Série"]]);
+  assert.deepEqual(await duna.ordem("f841"), [[], ["~=Minissérie", "~=Minissérie 2", "~=Um", "~=Dois", "~=A Série"], "de novo"]);
+  assert.deepEqual(await duna.ordem("s9156"), [["~=O Antigo", "Minissérie"], ["~=Um", "~=Dois", "~=A Série"]], "a segunda continua a primeira, e não conta nada de novo");
+});
+
+test("a franquia em que cada um é uma história inteira: ninguém espera ninguém, menos quem continua outro", async () => {
+  const cachorro = tmdbCom({
+    s926: ["O Desenho", "1969-09-13"], s1069: ["Os Fantasmas", "1985-09-07", { status: "Ended", last_air_date: "1985-12-07" }], f9637: ["O Filme", "2002-06-14"], s652: ["O Novo Desenho", "2002-09-14"],
+    f11024: ["O Filme 2", "2004-03-24"], f560066: ["O Último Fantasma", "2019-02-05"], s126725: ["A Amiga", "2023-01-12"],
+  }, { 86860: ["f9637", "f11024"], 762458: [], 633815: [] });
+  assert.deepEqual(await cachorro.ordem("s652"), [["~O Desenho", "~Os Fantasmas", "~O Filme"], ["~O Filme 2", "~O Último Fantasma", "~=A Amiga"], "soltos"]);
+  assert.deepEqual((await cachorro.ordem("f11024"))[0], ["~O Desenho", "~Os Fantasmas", "O Filme", "~O Novo Desenho"], "a continuação espera o filme que ela continua");
+  assert.deepEqual((await cachorro.ordem("f560066"))[0], ["~O Desenho", "Os Fantasmas", "~O Filme", "~O Novo Desenho", "~O Filme 2"]);
+  assert.deepEqual((await cachorro.ordem("s126725")).slice(1), [[], "de novo", "soltos"]);
 });
 
 test("a série que parou e voltou só segura o filme até onde ele a alcança", async () => {
@@ -230,7 +261,7 @@ test("um anime acha a saga pelo nome original, na ordem, com os filmes, e sem qu
   assert.deepEqual(await esferas.ordem("s8"), [[], []], "o nome daqui igual não basta");
 });
 
-test("a série de mesmo nome que recomeça a história parte a ordem em duas", async () => {
+test("a série de mesmo nome que recomeça a história parte a ordem em duas, e cada parte é outra versão para a outra", async () => {
   const nova = { ...ANIME, original_name: "ひかり", vote_count: 4000 };
   const luz = tmdbCom({
     s1: ["Hikari", "1998-01-01", { ...nova, status: "Ended", last_air_date: "1999-01-01" }],
@@ -238,9 +269,9 @@ test("a série de mesmo nome que recomeça a história parte a ordem em duas", a
     s3: ["Hikari", "2018-01-01", nova],
     f4: ["Hikari: O Novo Filme", "2020-01-01", { ...ANIME, original_title: "ひかり 新章", vote_count: 900 }],
   });
-  assert.deepEqual(await luz.ordem("f4"), [["Hikari"], []]);
-  assert.deepEqual(await luz.ordem("s3"), [[], ["Hikari: O Novo Filme"]]);
-  assert.deepEqual(await luz.ordem("f2"), [["Hikari"], []]);
+  assert.deepEqual(await luz.ordem("f4"), [["~=Hikari", "~=Hikari: O Filme", "Hikari"], []]);
+  assert.deepEqual(await luz.ordem("s3"), [["~=Hikari", "~=Hikari: O Filme"], ["Hikari: O Novo Filme"], "de novo"]);
+  assert.deepEqual(await luz.ordem("f2"), [["Hikari"], ["~=Hikari", "~=Hikari: O Novo Filme"]]);
 });
 
 test("o filme que é a pré-estreia da série não vem antes dela, e o de outro nome vem pela coleção", async () => {

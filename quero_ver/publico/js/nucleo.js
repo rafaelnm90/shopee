@@ -146,17 +146,35 @@ function tirar(id) {
 /** Onde a pessoa estava em cada série que mandou para Já vi nesta abertura do app, para quem tocou nele sem querer. */
 const paradas = new Map();
 
-/** Põe na lista (ou devolve para "Para ver" o que já foi visto) e completa a ficha. Devolve a função que desfaz. */
-export function adicionar(t) {
+/** O título na lista, ou de volta a "Para ver", com o que já se sabe dele: {item, desfazer}. */
+function entrar(t, agora = Date.now()) {
   const antes = naLista(t);
   const { vistoEm, ...ficha } = antes || t;
   // A série que a pessoa já tinha visto toda é para ver de novo, do começo.
   if (antes?.estado === "visto" || (antes && emDia(antes))) ficha.vistos = paradas.get(antes.id);
-  const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || Date.now() });
+  const item = guardar({ ...comPaginas(ficha), estado: "quero", adicionado: antes?.adicionado || agora });
   if (pulou(item)) pularNaOrdem(item, false);
+  return { item, desfazer: () => (antes ? guardar(antes) : tirar(item.id)) };
+}
+
+/** Põe na lista (ou devolve para "Para ver" o que já foi visto) e completa a ficha. Devolve a função que desfaz. */
+export function adicionar(t) {
+  const { item, desfazer } = entrar(t);
   if (estado.fonte?.automatica && item.tmdb) Promise.resolve(item.completo || completar(item.id)).then(aprenderAsDaLista).catch(() => {});
   agendarProcura();
-  return () => (antes ? guardar(antes) : tirar(item.id));
+  return desfazer;
+}
+
+/**
+ * Põe vários na lista de uma vez, como uma saga inteira, e devolve a função que desfaz todos. As fichas vêm depois, uma de cada vez: o
+ * TMDB recusa quem pede dezenas delas no mesmo instante. Entre os mais recentes da lista, o primeiro deles fica na frente.
+ */
+export function adicionarTodos(titulos) {
+  const agora = Date.now();
+  const desfazer = titulos.map((t, i) => entrar(t, agora - i).desfazer);
+  // A conferência que já corria não sabe destes.
+  Promise.resolve(conferindo).then(() => conferirOnde()).then(procurarOQueFalta).then(aprenderAsDaLista).catch(() => {});
+  return () => desfazer.forEach((volta) => volta());
 }
 
 /** O onde assistir que só chegou depois de a pessoa pôr o título na lista: ela não espera a pesquisa acabar para escolher. */
@@ -320,7 +338,7 @@ export function faltaASequencia(t, agora = Date.now()) {
 }
 
 /**
- * O que vem antes deste, quando ele veio sem essa resposta: devolve um Map de id para a lista, vazio quando ninguém respondeu. Na
+ * O que vem antes deste, quando ele veio sem essa resposta: devolve um Map de id para {antes, deNovo}, vazio quando ninguém respondeu. Na
  * pergunta ao Claude vão junto os outros da lista que também estão sem ela.
  */
 async function sequenciaDe(t, sinal = AbortSignal.timeout(ESPERA_DA_SEQUENCIA)) {
@@ -332,15 +350,15 @@ async function sequenciaDe(t, sinal = AbortSignal.timeout(ESPERA_DA_SEQUENCIA)) 
 export async function aprenderSequencias(t) {
   if (!faltaASequencia(t)) return true;
   const achadas = await sequenciaDe(t);
-  for (const [id, antes] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { antes, em: Date.now() } });
+  for (const [id, sequencia] of achadas) if (estado.titulos.has(id)) editar(id, { sequencia: { ...sequencia, em: Date.now() } });
   return achadas.has(t.id);
 }
 
 /** Um título de fora da lista com o que vem antes dele. */
 export async function comSequencia(t) {
   if (!faltaASequencia(t)) return t;
-  const antes = (await sequenciaDe(t)).get(t.id);
-  return antes ? { ...t, sequencia: { antes, em: Date.now() } } : t;
+  const sequencia = (await sequenciaDe(t)).get(t.id);
+  return sequencia ? { ...t, sequencia: { ...sequencia, em: Date.now() } } : t;
 }
 
 let aprendendo = null;
