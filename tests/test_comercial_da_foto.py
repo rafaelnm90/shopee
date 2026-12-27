@@ -17,6 +17,7 @@ import desenho_do_comercial as desenho
 import edicao_video
 import estilos_da_edicao
 import recorte_da_foto as recorte
+import replicas
 import robo_shopee_video as robo
 import videos
 import videos_da_epoca
@@ -290,6 +291,13 @@ def test_uma_noite_e_da_proxima_data_do_comercio_e_a_outra_dos_campeoes(base, mo
         detalhes = [linha[0].split(";")[0] for linha in con.execute(
             "SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid", (comercial.PROCESSO,))]
     assert detalhes == ["da próxima data", "de um campeão"] * 2
+
+
+def test_o_produto_fora_de_vez_dos_videos_nao_ganha_o_comercial(bm):
+    # A imitação de uma marca famosa que o Claude tira (replicas.fora) não volta por esta porta, nem na noite da data.
+    assert "50" not in comercial._fora(AGORA)
+    replicas.tirar(["50"], AGORA)
+    assert "50" in comercial._fora(AGORA)
 
 
 def test_sem_foto_que_sirva_a_noite_da_data_vai_para_os_outros(base, monkeypatch):

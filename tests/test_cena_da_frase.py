@@ -207,10 +207,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         claras = nome in ("nuvens", "vapor")
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
-        # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; e, no paletó, com o botão.
+        # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; e, nos faróis, com a moto.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "seda": slice(190, 430), "livro": slice(380, 600),
                 "ziper": slice(230, 470), "folhinha": slice(190, 440), "cadarco": slice(190, 430), "paleto": slice(190, 430),
-                }.get(nome, slice(430, 640))
+                "farois": slice(190, 430)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
