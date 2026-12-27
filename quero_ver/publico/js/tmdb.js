@@ -29,6 +29,11 @@ const POR_PAGINA = 20;
 const ATE_ONDE_MOSTRA = 500 * POR_PAGINA;
 /** Com menos votos que isto, a nota é a opinião de meia dúzia: não serve para quem pede uma nota mínima. */
 const VOTOS_QUE_VALEM = 20;
+/**
+ * Os números do TMDB que são lojas: as da Apple TV, do Google, do Prime Video e do YouTube e, nos filmes, o Claro video. O catálogo dele
+ * confere em separado o streaming e o jeito de ver: pedindo um destes, vem o filme que nele só se aluga e que outro streaming assina.
+ */
+const LOJAS = { filme: [2, 3, 10, 192, 167], serie: [2, 3, 10, 192] };
 
 /**
  * Desde quando valem as fichas que este app monta: as da lista guardadas antes são pedidas de novo. Mudou a conta de um dado da ficha, muda
@@ -392,7 +397,8 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
   async function paginaDoCatalogo(tipo, { ids, genero, ordem, pagina, extra }, sinal) {
     const doGenero = genero ? pedidoDoGenero(genero, tipo) : {};
     if (!doGenero) return { itens: [], paginas: 0, total: 0 };
-    const numeros = ids.length ? (await servicos()).filter((s) => ids.includes(s.s)).flatMap((s) => s.numeros) : [];
+    const dosIds = ids.length ? (await servicos()).filter((s) => ids.includes(s.s)).flatMap((s) => s.numeros) : [];
+    const numeros = dosIds.filter((numero) => !LOJAS[tipo].includes(numero));
     if (ids.length && !numeros.length) return { itens: [], paginas: 0, total: 0 };
     const estreia = tipo === "filme" ? "primary_release_date.lte" : "first_air_date.lte";
     const resposta = await pedir(`discover/${CAMINHO[tipo]}`, {

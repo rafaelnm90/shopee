@@ -582,10 +582,15 @@ export function criarTelaSorteio() {
     if (topo.el.getBoundingClientRect().top < 0) scrollTo({ top: 0, behavior: semMovimento() ? "auto" : "smooth" });
     try {
       if (!daLista()) topo.escrever({ nome: "Procurando", baixo: trilho.nome() });
-      const titulos = daLista() ? candidatos() : await doCatalogo();
-      if (!aindaVale()) return;
-      const sorteado = await sortearConhecido(titulos, sairam, { quem: (t) => indicadoPor(t).id, conhecer, tentativas: TENTATIVAS });
-      if (!aindaVale()) return;
+      let titulos;
+      let sorteado = null;
+      for (let i = 0; !sorteado; i++) {
+        if (i === TENTATIVAS) throw new ErroDaFonte("nada");
+        titulos = daLista() ? candidatos() : await doCatalogo();
+        if (!aindaVale()) return;
+        sorteado = await sortearConhecido(titulos, sairam, { quem: (t) => indicadoPor(t).id, conhecer, vale: (t) => daLista() || !t.onde || serve(t), tentativas: TENTATIVAS });
+        if (!aindaVale()) return;
+      }
       saiu = [...faltaAntes(sorteado).antes, sorteado].map(juntarAoConhecido);
       if (aleatorio) doAcaso.tirar(saiu[0]);
       perguntarPor(saiu[0]);

@@ -196,15 +196,18 @@ export function sortear(titulos, sairam, { quem = (t) => t.id, sorte = Math.rand
 
 /**
  * Sorteia e devolve o que saiu já conhecido por inteiro, pelo `conhecer`. Se só aí se soube que ele é continuação, e de um
- * filme que já saiu, a vez é de outro.
+ * filme que já saiu, a vez é de outro. O que, conhecido, não `vale` para este sorteio também dá a vez; null é que nenhum valia.
  */
-export async function sortearConhecido(titulos, sairam, { quem, conhecer, tentativas, sorte }) {
-  for (let i = 1; ; i++) {
-    const tirado = sortear(titulos, sairam, { quem, sorte });
+export async function sortearConhecido(titulos, sairam, { quem, conhecer, vale = () => true, tentativas, sorte }) {
+  let podem = titulos;
+  for (let i = 1; podem.length; ) {
+    const tirado = sortear(podem, sairam, { quem, sorte });
     const eraPara = quem(tirado);
     const t = await conhecer(tirado);
-    if (i === tentativas || quem(t) === eraPara || !sairam.has(quem(t))) return t;
+    if (!vale(t)) podem = podem.filter(({ id }) => id !== tirado.id);
+    else if (i++ === tentativas || quem(t) === eraPara || !sairam.has(quem(t))) return t;
   }
+  return null;
 }
 
 /**

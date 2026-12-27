@@ -505,6 +505,15 @@ test("a continuação que só se descobre na hora do sorteio dá a vez a outro, 
   assert.deepEqual([await tirar([semSaber], ["filme-1"]), perguntas], ["filme-2", 4], "sem outro, vale ele mesmo");
 });
 
+test("o sorteado que, conhecido, não vale para o sorteio dá a vez a outro, e, sem nenhum que valha, não sai ninguém", async () => {
+  const lista = [filme(11), filme(12), dark];
+  const conhecidos = [];
+  const tirar = (vale) => sortearConhecido(lista, new Set(), { quem: (t) => t.id, conhecer: async (t) => (conhecidos.push(t.id), t), vale, tentativas: 1, sorte: () => 0 });
+  assert.equal((await tirar((t) => t === dark)).id, dark.id);
+  assert.deepEqual(conhecidos.splice(0), ["filme-11", "filme-12", dark.id], "cada um é perguntado uma vez só");
+  assert.equal(await tirar(() => false), null);
+});
+
 test("vários entram na lista de uma vez, as fichas vêm uma de cada vez, e o Desfazer tira todos menos o que já estava", async () => {
   let [juntas, maximo] = [0, 0];
   nucleo.marcarVisto(duna);

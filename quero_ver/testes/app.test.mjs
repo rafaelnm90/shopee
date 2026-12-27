@@ -712,6 +712,25 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  /* Decisão do Rafael: README.md, dos streamings, só o que está neles por assinatura ou de graça. */
+  naCasa("o que o catálogo ainda conta e já saiu do streaming não sai no sorteio dele: a vez é de outro", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    // O TMDB leva uns dias para tirar do catálogo o que saiu: a ficha de Duna: Parte Dois já diz que ele só está na HBO Max.
+    casa.mundo.mudar[693134] = { 8: [1899], 9: [8] };
+    await primeiraVez(c, { assina: ["Netflix"] });
+    await elo("Sortear").click();
+    await botao("Dos streamings").click();
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    for (const [campo, opcao] of [["Tipo", "Filmes"], ["Gênero", "Aventura"], ["Ano de lançamento", "2024"]]) await sorteio.getByLabel(campo, { exact: true }).selectOption({ label: opcao });
+    await sorteio.getByText("7 títulos na Netflix").waitFor();
+    await pagina.evaluate(() => (Math.random = () => 0));
+    await botao("Sortear").click();
+    await pagina.getByRole("heading", { name: "Duna: Parte Dois 2", exact: true }).waitFor();
+    await elo("Abrir Netflix").waitFor();
+    await c.fechar();
+  });
+
   /* Decisão do Rafael: README.md, o episódio aleatório. */
   naCasa("o episódio aleatório só vale com a chave ligada: sai um qualquer da série, o Abrir vai direto a ele, e a ordem dela não muda", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });

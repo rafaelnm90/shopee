@@ -9,8 +9,8 @@ export const haDias = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateS
 
 const PROVEDORES = {
   8: "Netflix", 1796: "Netflix Standard with Ads", 119: "Amazon Prime Video", 1899: "HBO Max", 1825: "HBO Max Amazon Channel", 337: "Disney Plus",
-  307: "Globoplay", 350: "Apple TV+", 531: "Paramount Plus", 283: "Crunchyroll", 227: "Telecine Amazon Channel", 484: "Claro video", 11: "MUBI",
-  2: "Apple TV Store", 3: "Google Play Movies", 10: "Amazon Video", 47: "Looke", 300: "Pluto TV", 538: "Plex", 167: "Claro tv+", 1853: "Oldflix",
+  307: "Globoplay", 350: "Apple TV+", 531: "Paramount Plus", 283: "Crunchyroll", 227: "Telecine Amazon Channel", 484: "Claro tv+", 11: "MUBI",
+  2: "Apple TV Store", 3: "Google Play Movies", 10: "Amazon Video", 47: "Looke", 300: "Pluto TV", 538: "Plex", 167: "Claro video", 1853: "Oldflix",
 };
 
 /**
@@ -20,7 +20,7 @@ const PROVEDORES = {
 const TITULOS = [
   [438631, "movie", "Duna", "Dune", "2021-09-16", [878, 12], 155, 7.8, [1899, 1825], [2, 3, 10], "14"],
   [693134, "movie", "Duna: Parte Dois", "Dune: Part Two", "2024-02-28", [878, 12], 166, 8.1, [1899, 8], [2, 3], "14"],
-  [496243, "movie", "Parasita", "기생충", "2019-05-30", [35, 53, 18], 133, 8.5, [119], [2], "16"],
+  [496243, "movie", "Parasita", "기생충", "2019-05-30", [35, 53, 18], 133, 8.5, [119], [2, 167], "16"],
   [598, "movie", "Cidade de Deus", "Cidade de Deus", "2002-08-31", [18, 80], 129, 8.4, [307, 8], [], "18"],
   [1000837, "movie", "Ainda Estou Aqui", "Ainda Estou Aqui", "2024-11-07", [18, 36], 137, 7.9, [307], [2, 3], "14"],
   [129, "movie", "A Viagem de Chihiro", "千と千尋の神隠し", "2001-07-20", [16, 10751, 14], 125, 8.5, [8], [], "L"],
@@ -246,7 +246,8 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     const numeros = (nome) => (p.get(nome) || "").split("|").filter(Boolean).map(Number);
     const algum = (nome, tem) => !numeros(nome).length || numeros(nome).some((n) => tem.includes(n));
     const entre = (nome, valor) => valor >= (p.get(`${nome}.gte`) || valor) && valor <= (p.get(`${nome}.lte`) || valor);
-    const todos = ACERVO.filter((t) => t[1] === casa[1] && algum("with_watch_providers", t[8]) && algum("with_genres", t[5])
+    // Como o de verdade: o streaming, em que o título pode estar só para alugar, é um filtro, e ter assinatura em algum lugar, outro.
+    const todos = ACERVO.filter((t) => t[1] === casa[1] && algum("with_watch_providers", [...t[8], ...t[9]]) && (!p.get("with_watch_monetization_types") || t[8].length) && algum("with_genres", t[5])
       && algum("with_keywords", (PALAVRAS[t[0] % 10_000_000] || []).map((k) => k.id))
       && entre(casa[1] === "movie" ? "primary_release_date" : "first_air_date", t[4])
       && t[7] >= Number(p.get("vote_average.gte") || 0)

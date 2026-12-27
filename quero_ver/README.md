@@ -241,6 +241,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   também no Sortear: antes de sair alguma coisa e na série que saiu, por onde a TV então começa. Vale para um tópico e para a lista
   inteira, da qual entram 15 séries ao acaso de cada vez, porque os endereços dos episódios de cada uma gastam uma consulta da cota dos
   links. Com o Episódio aleatório desligado, a série que vem depois de outra na franquia espera por ela, como no resto do sorteio.
+- 27/12/2026, com dois sorteios em Os meus que saíram noutro streaming: "eu não tenho o Prime marcado, mas no sorteio ele me deu a do
+  Prime [...] Não era pra vir". Dos streamings, no sorteio e nos Catálogos, só vem o que está neles por assinatura ou de graça. O TMDB
+  juntava a isso o que ali só se aluga e outro streaming assina: as lojas dele ficam de fora do pedido (`LOJAS`, no `tmdb.js`), e o
+  sorteado é conferido pela ficha antes de sair.
 
 ## Onde fica cada coisa
 

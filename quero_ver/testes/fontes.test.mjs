@@ -555,6 +555,20 @@ test("o catálogo pede pelos números de todos os nomes do streaming e mistura f
   assert.deepEqual((await fonte.catalogo({ ids: ["x-nao-existe"], tipo: "filme" })).itens, []);
 });
 
+/* Decisão do Rafael: README.md, dos streamings, só o que está neles por assinatura ou de graça. */
+test("o catálogo de um streaming não traz o filme que nele só se aluga, mesmo que outro o tenha por assinatura", async () => {
+  const { fonte, pedidos } = doTmdb();
+  const tem = async (s) => [await fonte.catalogo({ ids: [s], tipo: "filme" }), await fonte.catalogoInteiro({ ids: [s], tipo: "filme" })]
+    .map(({ itens }) => itens.some((t) => t.titulo.startsWith("Parasita")));
+  // Ele é do Prime Video, e no Claro e na Apple só se aluga.
+  assert.deepEqual([await tem("prime"), await tem("claro"), await tem("apple")], [[true, true], [false, false], [false, false]]);
+  assert.deepEqual(await fonte.catalogo({ ids: ["google"], tipo: "filme" }), { itens: [], temMais: false }, "o que só tem a loja não tem catálogo");
+  const pedidosAos = (lado) => new Set(pedidos.filter((x) => x.caminho === `discover/${lado}`).flatMap((x) => x.p.with_watch_providers.split("|")));
+  assert.ok(["2", "3", "10", "167"].every((loja) => !pedidosAos("movie").has(loja)));
+  await fonte.catalogo({ ids: ["claro"], tipo: "serie" });
+  assert.deepEqual([...pedidosAos("tv")].sort(), ["167", "484"], "as séries do Claro video são todas por assinatura");
+});
+
 test("o sorteio de um streaming conta o catálogo inteiro, e todo título dele pode sair", async () => {
   const { fonte, pedidos } = doTmdb();
   const catalogo = await fonte.catalogoInteiro({ ids: ["netflix"] });
