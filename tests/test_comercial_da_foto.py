@@ -19,6 +19,7 @@ import estilos_da_edicao
 import recorte_da_foto as recorte
 import robo_shopee_video as robo
 import videos
+import videos_da_epoca
 import videos_dos_campeoes as campeoes
 from conftest import consultar, rodar
 
@@ -45,11 +46,17 @@ def _produto(item, **campos):
 def base(bm, monkeypatch, tmp_path):
     """Dois produtos das Ofertas Exclusivas e dois em alta, com a foto, a IA, o recorte e o desenho de mentira."""
     feito = {"lojas": [_produto("20", loja="Calçados da Serra"), _produto("21", loja="Calçados da Serra")],
-             "em_alta": [_produto("30"), _produto("31")], "foto": {}, "recorte": {}, "ia": {}, "prova": {}, "pedidos": [], "desenhos": [],
-             "textos": []}
+             "em_alta": [_produto("30"), _produto("31")], "da_epoca": [], "das_datas": [], "foto": {}, "recorte": {}, "ia": {},
+             "prova": {}, "pedidos": [], "desenhos": [], "textos": []}
 
     async def das_lojas(_agora=None, _por_loja=0, _quantos=0):
         return feito["lojas"]
+
+    async def da_epoca(epoca, fora, ja_foram=(), agora=None):
+        feito["das_datas"].append((epoca[1], tuple(ja_foram)))
+        for produto in feito["da_epoca"]:
+            if produto["item"] not in fora:
+                yield produto
 
     async def escreve(pedido, imagens=None):
         item = imagens[0][0].decode()
@@ -75,6 +82,7 @@ def base(bm, monkeypatch, tmp_path):
         return True
     monkeypatch.setattr(comercial, "roteiro_da_vez", lambda ultimos: comercial.DETALHES)       # o sorteio tem os testes dele
     monkeypatch.setattr(comercial.ofertas_exclusivas, "anuncios_bons", das_lojas)
+    monkeypatch.setattr(videos_da_epoca, "para_o_comercial", da_epoca)
     monkeypatch.setattr(comercial, "_em_alta", lambda agora, fora: [p for p in feito["em_alta"] if p["item"] not in fora])
     monkeypatch.setattr(robo, "produtos_que_nao_voltam", lambda agora=None: {"21"})
     monkeypatch.setattr(comercial, "_foto", lambda endereco: feito["foto"].get(endereco, os.path.basename(endereco)[:2].encode()))
@@ -260,6 +268,66 @@ def test_o_recorte_que_nao_serve_nao_toma_o_lugar_do_de_antes(base, muda):
     assert comercial.guardar_o_recorte("11", {**_a_mao(graus=20), **muda}) is False
     assert comercial.guardar_o_recorte("12", {parte: valor for parte, valor in _a_mao().items() if parte not in muda}) is False
     assert comercial.recorte_do_claude("11")[1] == antes and comercial.recorte_do_claude("12") is None
+
+
+def _da_epoca(item, busca="mochila escolar"):
+    return _produto(item, epoca="Volta às Aulas", ate="2027-01-29", busca=busca, comissao=16.0)
+
+
+def test_uma_noite_e_da_proxima_data_do_comercio_e_a_outra_dos_campeoes(base, monkeypatch):
+    # Em 27/12/2026 havia 110 anúncios bons de Volta às Aulas na Shopee, e só dois vídeos deles nos grupos.
+    _campeoes(monkeypatch, ("11", 304, 1000.0), ("12", 20, 800.0))
+    base["da_epoca"] = [_da_epoca("50"), _da_epoca("51", "estojo escolar")]
+    for dia in range(4):
+        assert rodar(comercial.do_dia(AGORA + timedelta(days=dia))) is True
+    na_ordem = list(reversed(campeoes.por_usar()))
+    assert [video["item"] for video in na_ordem] == ["50", "11", "51", "12"]
+    da_data = na_ordem[0]
+    assert da_data["id"].startswith("epoca_comercial_") and (da_data["epoca"], da_data["ate"]) == ("Volta às Aulas", "2027-01-29")
+    assert da_data["comissao"] == 16.0 and campeoes.so_do_rafael(f"viral:{da_data['id']}") and not campeoes._do_campeao(da_data)
+    assert base["das_datas"] == [("Volta às Aulas", ()), ("Volta às Aulas", ("mochila escolar",))]     # a busca reveza as palavras
+    with db.conexao() as con:
+        detalhes = [linha[0].split(";")[0] for linha in con.execute(
+            "SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid", (comercial.PROCESSO,))]
+    assert detalhes == ["da próxima data", "de um campeão"] * 2
+
+
+def test_sem_foto_que_sirva_a_noite_da_data_vai_para_os_outros(base, monkeypatch):
+    base["da_epoca"], base["ia"] = [_da_epoca("50")], {"50": dict(BOA, personagem=True)}
+    assert rodar(comercial.do_dia(AGORA)) is True
+    assert [video["item"] for video in campeoes.por_usar()] == ["20"]
+    # A noite não foi dela: a seguinte ainda é.
+    base["da_epoca"] = [_da_epoca("52")]
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=1))) is True and campeoes.por_usar()[0]["item"] == "52"
+
+
+def test_os_da_data_tem_o_limite_deles_e_nao_seguram_os_dos_outros(base, monkeypatch):
+    for vez in range(comercial.DA_EPOCA_GUARDADOS):
+        campeoes.guardar({"id": f"epoca_comercial_{vez}", "item": f"6{vez}", "comercial": True, "epoca": "Volta às Aulas",
+                          "caminho_video": __file__}, AGORA - timedelta(days=1))
+    base["da_epoca"] = [_da_epoca("50")]
+    assert rodar(comercial.do_dia(AGORA)) is True
+    assert not base["das_datas"] and campeoes.por_usar()[0]["item"] == "20"
+
+
+def test_com_a_fila_dos_outros_cheia_a_data_ainda_ganha_a_noite_dela(base):
+    base["lojas"] = [_produto("20", loja="Calçados da Serra"), _produto("22", loja="Calçados da Serra")]
+    for vez in range(2):
+        campeoes.guardar({"id": f"exclusiva_comercial_{vez}", "item": f"7{vez}", "comercial": True, "loja": "Serra",
+                          "caminho_video": __file__}, AGORA - timedelta(days=1))
+    base["da_epoca"] = [_da_epoca("50")]
+    assert rodar(comercial.do_dia(AGORA)) is True and campeoes.por_usar()[0]["item"] == "50"
+    assert rodar(comercial.do_dia(AGORA + timedelta(days=1))) is False       # a noite dos outros, com a fila deles cheia e sem campeão
+
+
+def test_o_da_data_so_vai_na_frente_da_fila_quando_a_preferencia_dela_comeca(base, monkeypatch):
+    base["da_epoca"] = [_da_epoca("50")]
+    assert rodar(comercial.do_dia(AGORA)) is True
+    monkeypatch.setattr("assistente_shopee_video.itens_mandados", lambda desde: set())
+    monkeypatch.setattr("assistente_shopee_video.produtos_ja_postados", lambda agora=None: set())
+    assert campeoes._na_frente(AGORA) == []                                  # faltam 37 dias: ele espera na fila
+    em_janeiro = datetime(2027, 1, 2, 13, 35, tzinfo=comercial.fuso_horario)
+    assert [video["item"] for video in campeoes._na_frente(em_janeiro)] == ["50"]
 
 
 def test_com_a_fila_dos_outros_cheia_so_o_campeao_ganha_mais_um(base, monkeypatch):

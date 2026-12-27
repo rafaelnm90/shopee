@@ -12,11 +12,17 @@ O vídeo entra quando o link do post leva a um anúncio bom, que paga o mínimo 
 Os guardados ficam com os dos campeões (videos_dos_campeoes: a mesma pasta e a mesma chave, com a data em "epoca") e saem quando a
 preferência dela acaba. No registro, só contagens.
 
-Usado por: videos_dos_campeoes, na olhada do motor_userbot. Decisão do Claude pela P449 1 (25/12/2026): DECISOES.md, Shopee Vídeo.
+Nos grupos, quase não aparece vídeo desses produtos: por isso, uma madrugada sim e outra não, o comercial feito com a foto do anúncio
+(comercial_da_foto) também é de um produto da data (para_o_comercial).
+
+Usado por: videos_dos_campeoes, na olhada do motor_userbot, e comercial_da_foto. Decisões do Claude pela P449 1 (25 e 27/12/2026):
+DECISOES.md, Shopee Vídeo.
 """
 import asyncio
+import collections
 import itertools
 import logging
+import re
 from datetime import timedelta
 
 import api_shopee
@@ -37,6 +43,15 @@ DIAS_DA_FILA = 8
 LINKS_POR_DIA, POR_DIA, GUARDADOS = 40, 3, 6
 # A marca dos posts já olhados, no lugar do número do produto nos dos campeões.
 MARCA = {"id": "epoca"}
+# O comercial com a foto do anúncio: a data a menos dias do que isso não dá mais tempo de vender; acima desse preço, 6 de cada 10 pedidos
+# dos vídeos caem (P473 1). De cada palavra, quantas ofertas a API dá e quantos nomes a IA lê; e quantas fotos são olhadas, por palavra e
+# ao todo, numa noite.
+DIAS_PARA_VENDER, PRECO_DO_COMERCIAL = 10, 200
+OFERTAS_DA_PALAVRA, NOMES_DA_PALAVRA, FOTOS_DA_PALAVRA, FOTOS_DA_NOITE = 50, 12, 4, 8
+# O personagem no nome do anúncio: a IA recusaria a foto, e cada foto olhada gasta um pedido dela.
+COM_PERSONAGEM = re.compile(
+    r"disney|marvel|minnie|mickey|homem[ -]aranha|spider|spidey|stitch|frozen|barbie|hot ?wheels|patrulha canina|paw patrol|\bskye\b|gabby|"
+    r"vingadores|avengers|princesas?\b|sonic|pok[eé]mon|minecraft|roblox|harry potter|hello kitty|carros\b|batman|\bhulk\b", re.I)
 
 
 async def _posts(client, nome, liberados, agora):
@@ -156,6 +171,55 @@ async def do_dia(client, agora):
     return True
 
 
+# --- O comercial com a foto do anúncio (comercial_da_foto) ---
+
+def data_do_comercial(agora=None):
+    """(data, nome) da data mais perto, das que já têm a busca dos vídeos, que ainda dá tempo de vender (DIAS_PARA_VENDER), ou None."""
+    hoje = (agora or campeoes._agora()).date()
+    return next((epoca for epoca in epocas.epocas_da_busca(agora) if (epoca[0] - hoje).days >= DIAS_PARA_VENDER), None)
+
+
+def _serve_para_o_comercial(oferta):
+    """O preço cabe, tem a foto e não é de um personagem?"""
+    try:
+        cabe = float(oferta.get("priceMin") or 0) <= PRECO_DO_COMERCIAL
+    except (TypeError, ValueError):
+        return False
+    return cabe and bool(oferta.get("imageUrl")) and not COM_PERSONAGEM.search(oferta.get("productName") or "")
+
+
+async def para_o_comercial(epoca, fora, ja_foram=(), agora=None):
+    """
+    Os produtos da data (epoca, de data_do_comercial) que podem ganhar um comercial, sem os itens de fora, na forma dos candidatos do
+    comercial_da_foto e com a palavra que os achou em "busca": os anúncios bons das palavras da data, os que mais valem na escolha do
+    vídeo antes, e só os que a IA diz, pelo nome, que são dela (a busca por caderno traz também o livro de receitas; sem a resposta, vão
+    todos). Vem antes a palavra que mais vale, e cada comercial que ela já ganhou (ja_foram) divide o valor dela: sem isso, a mochila
+    ganharia todos, e, num rodízio, o caderno, que paga um terço, teria a mesma vez.
+    """
+    import robo_shopee_video as robo
+    data, nome = epoca
+    ate = (data - timedelta(days=epocas.PARA_ANTES_DA_EPOCA)).isoformat()
+    fora, sobram, de_cada, vezes = set(fora), FOTOS_DA_NOITE, {}, collections.Counter(ja_foram)
+    for palavra in epocas.na_shopee(nome):
+        bons = [(_valor(oferta), None, oferta) for oferta in await api_shopee.buscar_ofertas_shopee(palavra, limite=OFERTAS_DA_PALAVRA)
+                if str(oferta.get("itemId")) not in fora and _serve_para_o_comercial(oferta)]
+        if any(valor for valor, _post, _oferta in bons):
+            de_cada[palavra] = sorted((bom for bom in bons if bom[0]), key=lambda bom: -bom[0])[:NOMES_DA_PALAVRA]
+    for palavra in sorted(de_cada, key=lambda palavra: -de_cada[palavra][0][0] / (1 + vezes[palavra])):
+        bons = [bom for bom in de_cada[palavra] if str(bom[2]["itemId"]) not in fora]
+        da_data = await _da_data(bons, data, nome, agora or campeoes._agora())
+        for valor, _post, oferta in (bons if da_data is None else da_data)[:min(FOTOS_DA_PALAVRA, sobram)]:
+            nota, vendas = robo.nota_e_vendas(oferta)
+            fora.add(str(oferta["itemId"]))
+            sobram -= 1
+            yield {"item": str(oferta["itemId"]), "nome": oferta.get("productName") or "", "link": oferta["productLink"],
+                   "imagem": oferta["imageUrl"], "nota": nota, "vendas": vendas, "comissao": round(valor, 2),
+                   "valor": robo.valor_por_venda(float(oferta["priceMin"]), api_shopee.porcento_no_video(oferta)),
+                   "epoca": nome, "ate": ate, "busca": palavra}
+        if not sobram:
+            return
+
+
 def linha_do_painel(livres, agora=None):
     """O que a Fonte dos Vídeos diz dos vídeos da época entre os por usar (livres); vazio sem data perto."""
     datas = epocas.epocas_da_busca(agora)
@@ -166,7 +230,9 @@ def linha_do_painel(livres, agora=None):
         comeca, acaba = data - timedelta(days=epocas.DIAS_DA_EPOCA), data - timedelta(days=epocas.PARA_ANTES_DA_EPOCA)
         linhas.append(f"{nome} ({data:%d/%m}), {sum(video.get('epoca') == nome for video in livres)} na fila, para postar de "
                       f"{comeca:%d/%m} a {acaba:%d/%m}")
-    return (f"📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: {'; '.join(linhas)}.")
+    do_comercial = data_do_comercial(agora)
+    return (f"📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: {'; '.join(linhas)}."
+            + (f" Uma madrugada sim e outra não, faço também um vídeo com a foto do anúncio ({do_comercial[1]})." if do_comercial else ""))
 
 
 def para_o_claude(livres):

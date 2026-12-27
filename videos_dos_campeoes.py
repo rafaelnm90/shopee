@@ -362,7 +362,7 @@ def _na_frente(agora):
             + [video for video in em_ordem if video.get("irmao")][:IRMAOS_NA_FRENTE]
             + [video for video in em_ordem if _de_loja(video)][:LOJAS_NA_FRENTE]
             + [video for video in em_ordem if video.get("comercial") and not (
-                _de_loja(video) or video.get("campeao") or video.get("irmao"))][:1])[:NO_COMECO]
+                _de_loja(video) or any(video.get(campo) for campo in ("campeao", "irmao", "epoca")))][:1])[:NO_COMECO]
 
 
 # Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
