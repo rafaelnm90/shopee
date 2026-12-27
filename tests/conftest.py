@@ -247,6 +247,14 @@ def sem_o_leitor_de_texto(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sem_a_conta_principal(monkeypatch):
+    """No erro de rede, o bot não espera a conta principal olhar o canal (chegou_ao_canal): só os testes dela esperam."""
+    import chegou_ao_canal
+    monkeypatch.setattr(chegou_ao_canal, "ESPERA_DO_BOT", 0)
+    monkeypatch.setattr(chegou_ao_canal, "_falhou_em", {})
+
+
+@pytest.fixture(autouse=True)
 def sem_ia_de_verdade(monkeypatch):
     """
     Os testes rodam sem rede: o pedido que chega ao cliente do Google (o teste que não pôs a sua IA de mentira) falha

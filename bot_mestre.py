@@ -34,6 +34,7 @@ import random
 from datetime import datetime, timedelta
 import hashlib
 from html import escape as html_escape
+from types import SimpleNamespace
 import aiohttp
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.fsm.context import FSMContext
@@ -43,7 +44,7 @@ from aiogram import BaseMiddleware
 from typing import Callable, Dict, Any, Awaitable
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import KeyboardButton, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.exceptions import (TelegramEntityTooLarge, TelegramForbiddenError, TelegramNetworkError,
+from aiogram.exceptions import (TelegramBadRequest, TelegramEntityTooLarge, TelegramForbiddenError, TelegramNetworkError,
                                 TelegramRetryAfter)
 import subprocess
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -53,6 +54,7 @@ import api_shopee
 import vendas
 import videos
 from api_shopee import converter_link_shopee, buscar_ofertas_shopee, testar_chaves_afiliado, ORIGEM_SEM_CONVERSAO
+import chegou_ao_canal  # o post que chegou ao canal quando a rede caiu no meio do envio
 import links_shopee  # achar links da Shopee do mesmo jeito em todos os robôs
 import legendas  # legenda dos posts e pedido de nome e hashtags à IA, iguais em todos os robôs
 from links_grupos import nome_clicavel  # nome do grupo como atalho para abri-lo
@@ -1305,6 +1307,12 @@ async def motor_fila_minuto():
 MAX_TENTATIVAS_POSTAGEM = 3
 MINUTOS_ENTRE_TENTATIVAS = 10
 
+
+def _file_id_do_video(mensagem):
+    """O file_id do vídeo que o bot mandou; None na mensagem de que só o número voltou (mandar_ao_canal)."""
+    return getattr(getattr(mensagem, "video", None), "file_id", None)
+
+
 async def executar_postagem_fila(item_id):
     """
     Publica um vídeo da fila no canal principal (o arquivo do disco ou, sem ele, o
@@ -1359,17 +1367,22 @@ async def executar_postagem_fila(item_id):
                     except: pass
                     falha_irreversivel = True
                 else:
-                    arquivo = FSInputFile(caminho_video)
-                    msg = await bot.send_video(chat_id=GRUPO_ID, video=arquivo, caption=legenda, parse_mode="HTML",
-                                               **await videos.para_o_telegram(caminho_video))
-                    novo_file_id = msg.video.file_id
+                    medidas = await videos.para_o_telegram(caminho_video)
+                    msg = await mandar_ao_canal(
+                        lambda: bot.send_video(chat_id=GRUPO_ID, video=FSInputFile(caminho_video), caption=legenda,
+                                               parse_mode="HTML", **medidas), GRUPO_ID, legenda)
+                    novo_file_id = _file_id_do_video(msg)
                     sucesso = True
                     registrar_ultimo_post(GRUPO_ID, "video")  # para a intercalação de vídeo e texto (ver registrar_ultimo_post)
                     logger.info("🚀 [Fluxo] Vídeo enviado com sucesso pelo Motor Central.")
-                    try: os.remove(caminho_video)
-                    except: pass
+                    # Sem o file_id (a rede caiu, e só o número da mensagem voltou), o arquivo fica para as outras cópias
+                    # dele na fila; a faxina do disco tira o que sobrar.
+                    if novo_file_id:
+                        try: os.remove(caminho_video)
+                        except: pass
             elif video_id:
-                await bot.send_video(chat_id=GRUPO_ID, video=video_id, caption=legenda, parse_mode="HTML")
+                await mandar_ao_canal(
+                    lambda: bot.send_video(chat_id=GRUPO_ID, video=video_id, caption=legenda, parse_mode="HTML"), GRUPO_ID, legenda)
                 sucesso = True
             else:
                 logger.error("❌ Falha irreversível: Vídeo expirou ou foi perdido fisicamente.")
@@ -1566,7 +1579,7 @@ async def verificar_pausa_diaria():
     )
     texto = await _texto_da_pausa(prompt, PAUSA_SEM_A_IA.format(data=data_curta))
     
-    msg_enviada = await bot.send_message(GRUPO_ID, texto)
+    msg_enviada = await mandar_ao_canal(lambda: bot.send_message(GRUPO_ID, texto), GRUPO_ID, texto)
     dados_pausa["id_aviso_imediato"] = msg_enviada.message_id
     salvar_pausa_programada(dados_pausa)
     
@@ -1636,7 +1649,7 @@ async def ligar_pausa_programada(data_retorno_str, spam, rotina, extras=None):
         f"Use emojis e entregue APENAS o texto da mensagem final."
     )
     texto_aviso = await _texto_da_pausa(prompt, PAUSA_SEM_A_IA.format(data=data_curta))
-    msg_imediata = await bot.send_message(GRUPO_ID, texto_aviso)
+    msg_imediata = await mandar_ao_canal(lambda: bot.send_message(GRUPO_ID, texto_aviso), GRUPO_ID, texto_aviso)
     salvar_pausa_programada({
         "ativa": True,
         "data_retorno": data_retorno_str,
@@ -1668,7 +1681,7 @@ async def encerrar_pausa_programada(quando="hoje"):
         "REGRA ABSOLUTA: Seja direto (máximo 150 caracteres), use emojis animados e entregue APENAS o texto pronto."
     )
     texto_retorno = await _texto_da_pausa(prompt_retorno, VOLTA_SEM_A_IA)
-    msg_retorno = await bot.send_message(GRUPO_ID, texto_retorno)
+    msg_retorno = await mandar_ao_canal(lambda: bot.send_message(GRUPO_ID, texto_retorno), GRUPO_ID, texto_retorno, na_faxina=True)
     registrar_lixeira(msg_retorno.message_id, GRUPO_ID)
     logger.info("✅ Mensagem de retorno postada no grupo e enviada para a lixeira.")
     servicos = dados_pausa.get("servicos_pausados", [])
@@ -1909,10 +1922,7 @@ async def texto_do_convite(prompt, reserva=CONVITE_SEM_A_IA):
 def registrar_lixeira(msg_id, chat_id=GRUPO_ID):
     """Guarda a mensagem para ser apagada na faxina da madrugada."""
     try:
-        with db.conexao() as conexao:
-            cursor = conexao.cursor()
-            agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            cursor.execute("INSERT INTO lixeira_mensagens (msg_id, chat_id, data_inclusao) VALUES (?, ?, ?)", (msg_id, str(chat_id), agora))
+        chegou_ao_canal.por_na_faxina(chat_id, msg_id, time.time())
         logger.info(f"💾 ID {msg_id} (Chat: {chat_id}) salvo na lixeira persistente (SQLite) para exclusão na madrugada.")
     except Exception as e:
         logger.error(f"❌ Erro ao registrar lixeira no banco: {e}")
@@ -2108,6 +2118,9 @@ def relatorio_disco():
         linhas.append(f"{pasta}/: {qtd} arq · {total / (1024**2):.0f} MB")
     return "  |  ".join(linhas)
 
+PROCESSO_DOS_QUE_FICARAM = "faxina dos textos: ficaram para a próxima noite"
+
+
 @registro_processos.anotar("bot_mestre", "faxina da lixeira")
 async def varredor_de_lixeira():
     """
@@ -2117,24 +2130,16 @@ async def varredor_de_lixeira():
     logger.info("🧹 Iniciando varredura diária da lixeira persistente (03h00)...")
     try:
         with db.conexao() as conexao:
-            cursor = conexao.cursor()
-            cursor.execute("SELECT id, msg_id, chat_id FROM lixeira_mensagens")
-            mensagens = cursor.fetchall()
-        
-            ids_apagados = []
-            for linha in mensagens:
-                id_banco, msg_id, chat_id = linha
-                try:
-                    await apagar_mensagem_automatica(msg_id, chat_id)
-                    ids_apagados.append(id_banco)
-                except Exception as e:
-                    logger.warning(f"⚠️ Erro ao processar item da lixeira: {e}")
-                    ids_apagados.append(id_banco)  # sai da lista mesmo com falha, para não travar a lixeira
-        
-            for id_banco in ids_apagados:
-                cursor.execute("DELETE FROM lixeira_mensagens WHERE id = ?", (id_banco,))
-            
-        logger.info("✅ Lixeira persistente (SQLite) esvaziada com sucesso.")
+            mensagens = conexao.execute("SELECT id, msg_id, chat_id FROM lixeira_mensagens").fetchall()
+        fora = [id_banco for id_banco, msg_id, chat_id in mensagens if await apagar_mensagem_automatica(msg_id, chat_id)]
+        with db.conexao() as conexao:
+            conexao.executemany("DELETE FROM lixeira_mensagens WHERE id = ?", [(id_banco,) for id_banco in fora])
+        ficaram = len(mensagens) - len(fora)
+        if ficaram:
+            # A que a rede ou o Telegram não deixaram apagar volta na noite seguinte; passadas 48 h, só a conta principal a tira
+            # (chegou_ao_canal.apagar_as_antigas).
+            registro_processos.registrar("bot_mestre", PROCESSO_DOS_QUE_FICARAM, f"{ficaram} de {len(mensagens)}", ok=None)
+        logger.info(f"✅ Lixeira persistente (SQLite): {len(fora)} mensagem(ns) apagada(s), {ficaram} para a próxima noite.")
 
         # Aproveita para podar a memória antiga dos achadinhos.
         limpar_achadinhos_antigos()
@@ -2163,12 +2168,22 @@ def agendar_faxina_atrasada():
 
 
 async def apagar_mensagem_automatica(msg_id, chat_id=GRUPO_ID):
-    """Apaga a mensagem; se ela já não existir, só registra no log."""
+    """
+    Apaga a mensagem e devolve se ela está fora do chat, também quando já não existia. False quando a rede ou o Telegram não deixaram:
+    engolido, esse erro deixava o texto no canal para sempre.
+    """
     try:
-        await bot.delete_message(chat_id=chat_id, message_id=msg_id)
+        await com_espera_do_telegram(lambda: bot.delete_message(chat_id=chat_id, message_id=msg_id))
         logger.info(f"🧹 Faxina concluída: Mensagem {msg_id} apagada do chat {chat_id}.")
-    except Exception:
-        logger.info(f"⚠️ Faxina: A mensagem {msg_id} já havia sido apagada manualmente.")
+        return True
+    except TelegramBadRequest as erro:
+        if "not found" in str(erro).lower():
+            logger.info(f"⚠️ Faxina: A mensagem {msg_id} já havia sido apagada manualmente.")
+            return True
+        logger.warning(f"⚠️ Faxina: o Telegram não deixou apagar a mensagem {msg_id}: {type(erro).__name__}")
+    except Exception as erro:
+        logger.warning(f"⚠️ Faxina: a mensagem {msg_id} não saiu: {type(erro).__name__}")
+    return False
 
 # ==========================================
 # Histórico de métricas (prova social)
@@ -2741,6 +2756,29 @@ async def com_espera_do_telegram(envio):
         return await envio()
 
 
+async def mandar_ao_canal(envio, chat, texto, topico=None, na_faxina=False, de_antes=None):
+    """
+    Chama envio() (um envio do bot a um canal ou grupo) e devolve a mensagem. Quando a rede cai antes de o Telegram responder, a
+    mensagem pode ter chegado: a conta principal olha o canal (chegou_ao_canal), e a que está lá vale como enviada, só com o número
+    (message_id); sem ela, o erro segue. texto: o da mensagem ou a legenda; na_faxina: é das que saem às 3h; de_antes: {"texto",
+    "desde"} do envio anterior deste mesmo post, que caiu na rede e pode ter chegado depois.
+    Decisão do Claude pela P449 1: DECISOES.md, Canal principal.
+    """
+    if de_antes:
+        numero = await chegou_ao_canal.procurar(chat, de_antes["texto"], de_antes["desde"], topico, na_faxina)
+        if numero:
+            return SimpleNamespace(message_id=numero)
+    desde = time.time()
+    try:
+        return await com_espera_do_telegram(envio)
+    except TelegramNetworkError as erro:
+        numero = await chegou_ao_canal.procurar(chat, texto, desde, topico, na_faxina) if falha_de_rede(erro) else None
+        if not numero:
+            raise
+        logger.info(f"📬 A rede caiu no meio do envio, e a mensagem {numero} estava no canal: vale como enviada.")
+        return SimpleNamespace(message_id=numero)
+
+
 # Uma rotina de cada vez em cada canal: duas que disparavam no mesmo segundo passavam
 # juntas pela intercalação (o último post só vira "texto" depois do envio) e saíam coladas
 # (25/10, Viral, 0 min). As rotinas saem espaçadas: DECISOES.md, Trabalho com o Claude.
@@ -3073,39 +3111,40 @@ async def _disparar_mensagem(tipo, forcar=False):
                 thread_param = None
             
             logger.info(f"📤 Disparando {tipo} para Thread: {thread_param if thread_param else 'Geral'}")
-            msg_enviada = await com_espera_do_telegram(
-                lambda: bot.send_message(chat_destino, texto, message_thread_id=thread_param, reply_markup=botao))
+            msg_enviada = await mandar_ao_canal(
+                lambda: bot.send_message(chat_destino, texto, message_thread_id=thread_param, reply_markup=botao),
+                chat_destino, texto, thread_param, na_faxina=True)
             registrar_lixeira(msg_enviada.message_id, chat_destino)
             # A origem é o tópico: no Público a mesma rotina vai a vários tópicos em seguida.
             registro_processos.registrar("bot_mestre", processo_rotina, "enviada", tipo, ok=True,
                                          origem=f"{chat_destino}:{thread_param}")
             
             await asyncio.sleep(1)  # respiro antes do anexo
-            
+
+            async def mandar_o_link(texto_do_link, **mais):
+                """A mensagem de baixo, com o link: também sai na faxina das 3h."""
+                do_link = await mandar_ao_canal(
+                    lambda: bot.send_message(chat_destino, texto_do_link, parse_mode="HTML", message_thread_id=thread_param, **mais),
+                    chat_destino, texto_do_link, thread_param, na_faxina=True)
+                registrar_lixeira(do_link.message_id, chat_destino)
+
             # Links que acompanham cada tipo de rotina
             if tipo in rotinas.PARA_UM_AMIGO:
                 # O convite do próprio canal: o link, com os botões que abrem o WhatsApp e o Telegram com ele pronto.
                 link_do_canal = {"link_grupo": LINK_GRUPO, "link_grupo_viral": LINK_GRUPO_VIRAL}.get(tipo, LINK_GRUPO_PUBLICO)
-                msg_link = await bot.send_message(
-                    chat_destino, f"👇 <b>Mande para um amigo que também divulga:</b>\n{link_do_canal}", parse_mode="HTML",
-                    message_thread_id=thread_param,
-                    reply_markup=botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo], link_do_canal, telegram=True))
-                registrar_lixeira(msg_link.message_id, chat_destino)
+                await mandar_o_link(f"👇 <b>Mande para um amigo que também divulga:</b>\n{link_do_canal}",
+                                    reply_markup=botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo], link_do_canal, telegram=True))
             elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
-                msg_gem = await bot.send_message(chat_destino, "👇 <b>Acesse o Prompt Automatizado:</b>\nhttps://gemini.google.com/gem/1HtJMuknyMZ76utOu-i6c_xvc3vmQx7bT?usp=sharing", parse_mode="HTML", message_thread_id=thread_param)
-                registrar_lixeira(msg_gem.message_id, chat_destino)
+                await mandar_o_link("👇 <b>Acesse o Prompt Automatizado:</b>\n"
+                                    "https://gemini.google.com/gem/1HtJMuknyMZ76utOu-i6c_xvc3vmQx7bT?usp=sharing")
             elif tipo == "promo_viral" or tipo == "promo_viral_publico":
-                msg_viral = await bot.send_message(chat_destino, f"👇 <b>Acesse o canal Vídeos Virais para Afiliados:</b>\n{LINK_GRUPO_VIRAL}", parse_mode="HTML", message_thread_id=thread_param)
-                registrar_lixeira(msg_viral.message_id, chat_destino)
+                await mandar_o_link(f"👇 <b>Acesse o canal Vídeos Virais para Afiliados:</b>\n{LINK_GRUPO_VIRAL}")
             elif tipo == "promo_principal" or tipo == "promo_principal_publico":
-                msg_princ = await bot.send_message(chat_destino, f"👇 <b>Acesse o canal Vídeos Prontos para Afiliados:</b>\n{LINK_GRUPO}", parse_mode="HTML", message_thread_id=thread_param)
-                registrar_lixeira(msg_princ.message_id, chat_destino)
+                await mandar_o_link(f"👇 <b>Acesse o canal Vídeos Prontos para Afiliados:</b>\n{LINK_GRUPO}")
             elif tipo in ["promo_publico", "promo_publico_viral"]:
-                msg_pub = await bot.send_message(chat_destino, f"👇 <b>Entre no Grupo Público de Afiliados:</b>\n{LINK_GRUPO_PUBLICO}", parse_mode="HTML", message_thread_id=thread_param) 
-                registrar_lixeira(msg_pub.message_id, chat_destino)
+                await mandar_o_link(f"👇 <b>Entre no Grupo Público de Afiliados:</b>\n{LINK_GRUPO_PUBLICO}")
             elif tipo in ["promo_achadinhos", "promo_achadinhos_viral", "promo_achadinhos_publico"]:
-                msg_ach = await bot.send_message(chat_destino, f"🛍️ <b>Acesse a Central de Achadinhos VIP:</b>\n{LINK_CANAL_ACHADINHOS}", parse_mode="HTML", message_thread_id=thread_param)
-                registrar_lixeira(msg_ach.message_id, chat_destino)
+                await mandar_o_link(f"🛍️ <b>Acesse a Central de Achadinhos VIP:</b>\n{LINK_CANAL_ACHADINHOS}")
                 
         except Exception as e:
             if "message thread not found" in str(e).lower() or "wrong_id" in str(e).lower():
@@ -3407,8 +3446,10 @@ async def avisos_da_data_dupla(agora=None):
         botao, enviados = await botoes_da_isca(tipo, convertido, f"{texto}:"), 0
         for topico in topicos:
             try:
-                msg = await com_espera_do_telegram(lambda: bot.send_message(
-                    chat, f"{texto}\n{convertido}", message_thread_id=topico, disable_notification=sem_som, reply_markup=botao))
+                msg = await mandar_ao_canal(
+                    lambda: bot.send_message(chat, f"{texto}\n{convertido}", message_thread_id=topico,
+                                             disable_notification=sem_som, reply_markup=botao),
+                    chat, f"{texto}\n{convertido}", topico, na_faxina=True)
                 registrar_lixeira(msg.message_id, chat)
                 enviados += 1
             except Exception as e:
@@ -4909,11 +4950,10 @@ async def motor_parceiros_step():
             thread = destino_raw.split(":")[1].strip() if ":" in destino_raw else None
 
             try:
-                enviada = await bot.send_video(
-                    chat_id=chat_destino, video=FSInputFile(caminho), caption=legenda,
-                    parse_mode="HTML", message_thread_id=int(thread) if thread else None,
-                    **await videos.para_o_telegram(caminho)
-                )
+                topico, medidas = int(thread) if thread else None, await videos.para_o_telegram(caminho)
+                enviada = await mandar_ao_canal(
+                    lambda: bot.send_video(chat_id=chat_destino, video=FSInputFile(caminho), caption=legenda, parse_mode="HTML",
+                                           message_thread_id=topico, **medidas), chat_destino, legenda, topico)
                 logger.info(f"✅ [Parceiro {p.get('nome')}] Vídeo publicado em {chat_destino}.")
                 marcar_parceiro_postado(item["id_unico"], caminho, getattr(enviada, "message_id", None),
                                         nome_produto)
@@ -6219,14 +6259,11 @@ async def motor_repost_publico_step():
 
                     try:
                         # O message_id da mensagem publicada monta o link "(Destino)" no relatório.
-                        msg_publicada = await bot.send_video(
-                            chat_id=grupo_id,
-                            video=FSInputFile(caminho),
-                            caption=legenda_final,
-                            parse_mode="HTML",
-                            message_thread_id=int(topico_destino) if topico_destino else None,
-                            **await videos.para_o_telegram(caminho)
-                        )
+                        topico, medidas = int(topico_destino) if topico_destino else None, await videos.para_o_telegram(caminho)
+                        msg_publicada = await mandar_ao_canal(
+                            lambda: bot.send_video(chat_id=grupo_id, video=FSInputFile(caminho), caption=legenda_final,
+                                                   parse_mode="HTML", message_thread_id=topico, **medidas),
+                            grupo_id, legenda_final, topico)
                         logger.info(f"✅ [Motor Público] Vídeo '{nome_produto}' publicado no Grupo Público.")
 
                         # O vídeo já está no grupo: se o processado = 1 não gravar, o ciclo seguinte
@@ -16878,9 +16915,11 @@ async def processar_fila_espiao(forcar=False):
         try:
             if caminho_video.lower().endswith(('.jpg', '.jpeg', '.png', '.webp', '.gif')):
                 raise Exception("O ficheiro retido é uma imagem.")
-            arquivo = FSInputFile(caminho_video)
-            msg_enviada = await bot.send_video(chat_id=canal_destino, video=arquivo, caption=legenda_postagem,
-                                               parse_mode="HTML", **await videos.para_o_telegram(caminho_video))
+            medidas = await videos.para_o_telegram(caminho_video)
+            de_antes, mandado_em = item_pendente.pop("mandado", None), time.time()
+            msg_enviada = await mandar_ao_canal(
+                lambda: bot.send_video(chat_id=canal_destino, video=FSInputFile(caminho_video), caption=legenda_postagem,
+                                       parse_mode="HTML", **medidas), canal_destino, legenda_postagem, de_antes=de_antes)
             
             # Guarda o ID da mensagem no destino e a legenda publicada (com o nome da IA)
             item_pendente["msg_postada_id"] = msg_enviada.message_id
@@ -16901,6 +16940,8 @@ async def processar_fila_espiao(forcar=False):
                 # A rede falhou (o deploy, por exemplo, fecha a conexão do bot no meio do envio):
                 # o clone não saiu e volta para a fila daqui a pouco, em vez de se perder.
                 item_pendente["falhas_de_rede"] = falhas_de_rede
+                # Se chegou ao canal depois que a conta principal parou de olhar, a volta não o manda outra vez.
+                item_pendente["mandado"] = {"texto": legenda_postagem, "desde": mandado_em}
                 item_pendente["horario_disparo"] = (agora + timedelta(minutes=ESPERA_DA_REDE_DO_CLONE_MIN)
                                                     ).strftime("%Y-%m-%d %H:%M:%S")
                 salvar_fila_clonagem(fila_data)
@@ -18887,7 +18928,6 @@ async def wizard_publicar_oferta(callback: types.CallbackQuery, state: FSMContex
     if callback:
         message = callback.message
     else:
-        from types import SimpleNamespace  # só carrega o chat_id do painel
         message = SimpleNamespace(chat=SimpleNamespace(id=chat_forcado))
     config = ler_submissao_config()
 

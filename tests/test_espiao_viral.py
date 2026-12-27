@@ -108,6 +108,41 @@ def test_clone_que_falha_por_rede_volta_para_a_fila(bm, espiao, monkeypatch):
     assert item_da_fila(bm, "D")["processado"] is True
 
 
+@pytest.mark.parametrize("a_conta_demora", [False, True])
+def test_clone_que_chegou_ao_canal_quando_a_rede_caiu_nao_sai_duas_vezes(bm, espiao, monkeypatch, a_conta_demora):
+    # 16, 18 e 25/12/2026: a rede caiu depois de o Telegram receber o vídeo, e a nova tentativa o mandava outra vez.
+    from aiogram.exceptions import TelegramNetworkError
+    vencido = (datetime.now(bm.fuso_horario) - timedelta(minutes=5)).strftime(FMT)
+    open("temp/d.mp4", "wb").write(b"v")
+    bm.salvar_fila_clonagem({"fila": [
+        {"id": "D", "processado": False, "horario_disparo": vencido, "caminho_video": "temp/d.mp4",
+         "link_original": "https://s.shopee.com.br/d", "legenda_ia": "Produto\n#Casa", "data_captura": vencido}]})
+    envios, procurados = [], []
+
+    async def cai_no_fim(caption=None, **_k):
+        envios.append(caption)
+        raise TelegramNetworkError(method=None, message="Request timeout error")
+
+    async def procurar(chat, texto, desde, topico=None, na_faxina=False, limite=None):
+        procurados.append((chat, texto, topico, na_faxina))
+        return None if a_conta_demora and len(procurados) == 1 else 555
+    monkeypatch.setattr(bm.bot, "send_video", cai_no_fim)
+    monkeypatch.setattr(bm.chegou_ao_canal, "procurar", procurar)
+    rodar(bm.processar_fila_espiao())
+    if a_conta_demora:
+        # A conta não respondeu a tempo: o clone volta para a fila, e, antes de o mandar de novo, o bot pergunta outra vez.
+        item = item_da_fila(bm, "D")
+        assert not item["processado"] and item["mandado"]["texto"] == envios[0]
+        dados = bm.ler_fila_clonagem()
+        dados["fila"][0]["horario_disparo"] = vencido
+        bm.salvar_fila_clonagem(dados)
+        rodar(bm.processar_fila_espiao())
+    item = item_da_fila(bm, "D")
+    assert len(envios) == 1 and item["processado"] is True and item["msg_postada_id"] == 555 and "mandado" not in item
+    assert set(procurados) == {("-100999", envios[0], None, False)}
+    assert not os.path.exists("temp/d.mp4")
+
+
 def test_clone_acima_do_limite_do_telegram_fica_de_lado_na_hora(bm, espiao, monkeypatch):
     # Checkup de 27/11: um clone acima do limite da Bot API (TelegramEntityTooLarge, que o aiogram põe entre os
     # erros de rede) foi mandado 7 vezes, de 10 em 10 min, como se a rede tivesse caído. Ele nunca passa: fica de
