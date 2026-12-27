@@ -242,6 +242,9 @@ function anotadosNoLancamento({ release_date: estreia, release_dates: datas }, c
   return deFora.length > 1 && quais.size === 1 ? [...quais] : [];
 }
 
+/** Os trabalhos de quem escreveu a obra que o título adapta, como o TMDB os credita. */
+const DA_OBRA_ADAPTADA = /^(novel|book|comic book|graphic novel|short story|theatre play|poem|opera|musical|author|original story)$/i;
+
 /** O dia e a hora no relógio de quem usa o app. */
 const noCelular = () => ({ dia: hoje(), hora: new Date().getHours() });
 
@@ -458,13 +461,15 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
 
     /**
      * A sinopse em português do título que o TMDB só tem em inglês, {texto, artigo}, com o endereço do artigo da Wikipédia de onde ela
-     * saiu; null quando nenhum conta a história. Cada uma é escrita uma vez só: depois, o servidor já a tem.
+     * saiu; null quando não há artigo que conte a história. Cada uma é escrita uma vez só: depois, o servidor já a tem.
      */
     async sinopse(t, { sinal } = {}) {
       const titulo = `${CAMINHO[t.tipo]}/${t.tmdb}`;
       let achada = await porSinopse(titulo, null, sinal);
       if (!achada) {
-        const artigos = await artigosDe(t, { noWikidata, ler: lerArtigo, sinal });
+        const item = await pedir(titulo, { language: LINGUA, append_to_response: "credits,external_ids" }, sinal);
+        const autores = (item.credits?.crew || []).filter((p) => DA_OBRA_ADAPTADA.test(p.job)).map((p) => p.name);
+        const artigos = await artigosDe({ ...t, imdb: item.external_ids?.imdb_id, lingua: item.original_language, autores }, { noWikidata, ler: lerArtigo, sinal });
         achada = artigos.length ? await porSinopse(titulo, artigos, sinal) : null;
       }
       return achada?.texto ? achada : null;

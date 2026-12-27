@@ -146,9 +146,58 @@ test("a sinopse que o app achou em português fica até o TMDB ter a dele, e só
   assert.deepEqual(nucleo.juntarFicha(antes, { ...duna, sinopse: "In English.", sinopseEmIngles: true }, []).sinopseEmPortugues, sinopseEmPortugues);
   assert.deepEqual(nucleo.juntarFicha(antes, { ...duna, sinopse: "" }, []).sinopseEmPortugues, sinopseEmPortugues);
   assert.equal(nucleo.juntarFicha(antes, { ...duna, sinopse: "Em português." }, []).sinopseEmPortugues, null);
-  for (const artigo of ["javascript:alert(1)", "https://pt.wikipedia.org.golpe.exemplo/wiki/Duna", "https://es.wikipedia.org/wiki/Duna", undefined])
+  for (const artigo of ["javascript:alert(1)", "https://pt.wikipedia.org.golpe.exemplo/wiki/Duna", "https://ru.wikipedia.org/wiki/Duna", undefined])
     assert.ok(!tituloConferido({ ...duna, sinopseEmPortugues: { ...sinopseEmPortugues, artigo } }).sinopseEmPortugues, String(artigo));
   assert.ok(!tituloConferido({ ...duna, sinopseEmPortugues: { artigo: sinopseEmPortugues.artigo } }).sinopseEmPortugues);
+});
+
+test("as sinopses que faltam na lista são procuradas antes de alguém abrir a ficha, uma por vez, e a que ninguém tem espera um mês", async () => {
+  const achada = { texto: "Uma família cuida de um deserto.", artigo: "https://pt.wikipedia.org/wiki/Duna" };
+  const pedidas = [];
+  let respostas = {};
+  let andando = 0;
+  estado.fonte = { sinopse: async ({ id }) => {
+    assert.equal(++andando, 1, "uma por vez");
+    pedidas.push(id);
+    await new Promise(setImmediate);
+    andando--;
+    if (respostas[id] === "caiu") throw new ErroDaFonte("rede");
+    return respostas[id] || null;
+  } };
+  const por = (n, mais) => {
+    const t = tituloConferido({ ...duna, id: `filme-${n}`, tmdb: n, titulo: `Farol ${n}`, estado: "quero", adicionado: 100 - n, completo: true, sinopse: "In English.", sinopseEmIngles: true, ...mais });
+    estado.titulos.set(t.id, t);
+    return t.id;
+  };
+  const buscar = async () => (await nucleo.procurarSinopsesDaLista(0), pedidas.splice(0));
+  const visto = por(1, { estado: "visto", vistoEm: 5 });
+  const [comArtigo, semArtigo, semNada] = [por(2), por(3), por(4, { sinopse: "", sinopseEmIngles: false })];
+  por(5, { sinopse: "Em português.", sinopseEmIngles: false });
+  por(6, { sinopseEmPortugues: achada });
+  por(7, { completo: false });
+  respostas = { [comArtigo]: achada };
+  const juntas = Promise.all([nucleo.procurarSinopsesDaLista(0), nucleo.procurarSinopsesDaLista(0)]);
+  const chegouDepois = por(8);
+  await juntas;
+  assert.deepEqual(pedidas.splice(0), [comArtigo, semArtigo, semNada, chegouDepois, visto], "a do que ela já viu vai por último, e a do que entrou no meio também vai");
+  assert.deepEqual(guardados.get(comArtigo).sinopseEmPortugues, achada);
+  assert.ok(Date.now() - guardados.get(semArtigo).semSinopseEm < 5000 && !guardados.get(semArtigo).sinopseEmPortugues);
+  assert.deepEqual(await buscar(), []);
+
+  // O app aberto de novo não sabe mais do que procurou: vale o que ficou guardado em cada título.
+  const daqui = (dias) => nucleo.faltaASinopse({ ...guardados.get(semArtigo), id: "filme-30" }, Date.now() + dias * UM_DIA);
+  assert.deepEqual([daqui(0), daqui(29), daqui(31)], [false, false, true]);
+  assert.equal(nucleo.faltaASinopse({ ...guardados.get(comArtigo), id: "filme-30" }, Date.now() + 400 * UM_DIA), false);
+
+  // Três sem resposta em seguida: a internet caiu ou a cota da IA acabou. Na volta ao app, elas têm outra chance.
+  const cinco = [11, 12, 13, 14, 15].map((n) => por(n));
+  respostas = Object.fromEntries(cinco.map((id) => [id, "caiu"]));
+  assert.deepEqual(await buscar(), cinco.slice(0, 3));
+  assert.ok(!estado.titulos.get(cinco[0]).semSinopseEm, "sem resposta não é o mesmo que não existir");
+  respostas[cinco[1]] = achada;
+  assert.deepEqual(await buscar(), cinco, "uma queda ou outra não para a fila");
+  estado.fonte = { automatica: true };
+  assert.deepEqual(await buscar(), [], "o Claude escreve as dele em português");
 });
 
 test("tudo é conferido uma vez por dia, a série com episódio hoje na frente, e a conferência para quando a internet cai", async () => {

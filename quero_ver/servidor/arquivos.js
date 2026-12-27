@@ -4,6 +4,8 @@
  * em que o ambiente do Claude põe a chave da conta, e a troca de uma pela outra o faria recusar tudo.
  */
 
+import { LINGUAS } from "../publico/js/wikipedia.js";
+
 const TIPOS = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
@@ -22,7 +24,7 @@ const SO_DAQUI = [
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' https://image.tmdb.org",
-  "connect-src 'self' https://image.tmdb.org https://query.wikidata.org https://pt.wikipedia.org https://en.wikipedia.org",
+  `connect-src 'self' https://image.tmdb.org https://query.wikidata.org ${LINGUAS.map((lingua) => `https://${lingua}.wikipedia.org`).join(" ")}`,
   "manifest-src 'self'",
   "worker-src 'self'",
   "form-action 'self'",

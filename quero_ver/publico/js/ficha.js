@@ -5,10 +5,11 @@
 
 import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi } from "./base.js";
 import { IMAGENS, caixinha, larguraDoTexto } from "./capa.js";
+import { coletanea } from "./coletanea.js";
 import { andamento, comecou, emDia } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
-import { acharPaginas, comPaginas, completar, editar, estado, naLista, novidadeDe, procurandoPagina, vendoOnde } from "./nucleo.js";
+import { acharPaginas, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
 import { contando, depoisDaTv, duvidaDe, naTv } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
 import { botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
@@ -20,13 +21,10 @@ const VALIDADE = 30 * 60 * 1000;
 const TEMPO_DE_PASSAR = 1500;
 /** O que o Abrir faz quando ainda não se sabe qual é a página do título. */
 const AONDE_ABRE = { busca: "abre na busca", inicio: "abre na tela inicial" };
-/** Quanto a sinopse em português pode demorar, e a licença dos textos da Wikipédia. */
-const ESPERA_DA_SINOPSE = 40_000;
+/** A licença dos textos da Wikipédia. */
 const LICENCA_DA_WIKIPEDIA = "https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br";
 /** Quanto a palavra mais larga de um nome ocupa, em letras. A conta é a das maiúsculas das capas, que são mais largas que as da ficha. */
 const maiorPalavra = (nome) => Math.max(1, ...nome.toUpperCase().split(/\s+/).map((palavra) => larguraDoTexto(palavra)));
-/** Se o TMDB já tem a sinopse em português, que é a melhor de todas. */
-const temSinopse = (t) => Boolean(t.sinopse && !t.sinopseEmIngles);
 
 export function criarFicha(raiz, { aoFechar }) {
   let id = null;
@@ -37,8 +35,8 @@ export function criarFicha(raiz, { aoFechar }) {
   const frescas = new Map();
   /** Até onde cada ficha estava rolada, para o voltar cair no mesmo lugar. */
   const rolagens = new Map();
-  /** Dos títulos sem sinopse em português, como vai a procura de uma: "procurando", "falhou" ou "acabou". */
-  const sinopses = new Map();
+  /** Os títulos em que a pessoa abriu a sinopse em inglês. */
+  const lidasEmIngles = new Set();
   const episodios = criarEpisodios();
   const topicos = criarTopicosDaFicha();
   const ordem = criarOrdemDaFicha({ aoChegar: (deQuem) => deQuem === id && desenhar() });
@@ -83,22 +81,15 @@ export function criarFicha(raiz, { aoFechar }) {
     if (meu === id) desenhar();
   }
 
-  /** O TMDB só tem a sinopse em inglês, ou nenhuma: o app procura uma em português, uma vez por abertura dele. */
-  async function procurarSinopse(t) {
-    const { fonte } = estado;
-    if (!fonte?.sinopse || !t || !frescas.has(t.id) || temSinopse(t) || t.sinopseEmPortugues || sinopses.has(t.id)) return;
-    sinopses.set(t.id, "procurando");
-    try {
-      const sinopseEmPortugues = await fonte.sinopse(t, { sinal: AbortSignal.timeout(ESPERA_DA_SINOPSE) });
-      sinopses.set(t.id, "acabou");
-      if (sinopseEmPortugues) {
-        lembrar({ id: t.id, sinopseEmPortugues });
-        if (estado.titulos.has(t.id)) editar(t.id, { sinopseEmPortugues });
-      }
-    } catch {
-      sinopses.set(t.id, "falhou");
-    }
-    if (t.id === id) desenhar();
+  /** Com a ficha na mão, já se sabe se o TMDB tem a sinopse em português. A que ele não tem é procurada, se ainda não foi. */
+  function procurarASinopse(t) {
+    if (!t || !frescas.has(t.id) || !faltaASinopse(t)) return;
+    procurarSinopse(t).then((sinopseEmPortugues) => {
+      if (!sinopseEmPortugues) return;
+      // Na lista, ela já ficou guardada; o título de fora só existe aqui.
+      lembrar({ id: t.id, sinopseEmPortugues });
+      mudou();
+    });
   }
 
   /** Dentro do Claude, a ficha inteira só vem quando a pessoa pede, porque cada pesquisa gasta do limite dela. */
@@ -197,22 +188,29 @@ export function criarFicha(raiz, { aoFechar }) {
     return [...(t.generos || []), episodios].filter(Boolean).join(" · ");
   }
 
-  /** A sinopse em português; enquanto não há uma, a inglesa. A que sai da Wikipédia leva o crédito e a licença dela. */
+  /**
+   * A sinopse em português: a do TMDB, a que saiu da Wikipédia, com o crédito e a licença dela, ou, no DVD que só junta episódios, o
+   * que ele é. Sem nenhuma, a inglesa só aparece quando a pessoa pede.
+   */
   function aSinopse(t) {
     const sobre = sobreOTitulo(t);
-    const achada = !temSinopse(t) && t.sinopseEmPortugues;
+    const doTmdb = temSinopse(t) && t.sinopse;
+    const achada = !doTmdb && t.sinopseEmPortugues;
+    const oQueE = !doTmdb && !achada && coletanea(t, lista());
     // A procura só começa com a ficha na mão, mas quem lê sabe dela desde o começo.
-    const vaiProcurar = Boolean(estado.fonte?.sinopse) && situacao === "carregando" && !sinopses.has(t.id);
-    const procurando = !temSinopse(t) && !achada && (vaiProcurar || sinopses.get(t.id) === "procurando");
-    if (!t.sinopse && !achada && !procurando && !sobre) return null;
+    const vaiProcurar = situacao === "carregando" && faltaASinopse({ ...t, completo: true });
+    const procurando = !doTmdb && !achada && !oQueE && (vaiProcurar || comoVaiASinopse(t) === "procurando");
+    const emPortugues = doTmdb || achada?.texto || oQueE;
+    const emIngles = !emPortugues && !procurando && t.sinopse;
+    if (!emPortugues && !emIngles && !procurando && !sobre) return null;
     return h("section", null,
       h("h2", null, "Sinopse"),
-      achada ? h("p", { class: "sinopse" }, achada.texto)
-        : t.sinopse ? h("p", { class: "sinopse", lang: t.sinopseEmIngles ? "en" : null }, t.sinopse)
-          : !procurando && h("p", { class: "sinopse" }, "Sem sinopse."),
-      achada ? h("p", { class: "apoio menor" }, "Resumo feito por IA a partir da ", eloDeFora(achada.artigo, "elo", "Wikipédia"), ", com a licença ", eloDeFora(LICENCA_DA_WIKIPEDIA, "elo", "CC BY-SA"), ".")
-        : procurando ? h("p", { class: "apoio menor", role: "status" }, "Procurando a sinopse em português…")
-          : t.sinopseEmIngles && h("p", { class: "apoio menor" }, "Ainda sem sinopse em português."),
+      emPortugues ? h("p", { class: "sinopse" }, emPortugues)
+        : h("p", { class: "apoio", role: procurando ? "status" : null }, procurando ? "Procurando a sinopse em português…" : "Ainda sem sinopse em português."),
+      achada && h("p", { class: "apoio menor" }, "Resumo feito por IA a partir da ", eloDeFora(achada.artigo, "elo", "Wikipédia"), ", com a licença ", eloDeFora(LICENCA_DA_WIKIPEDIA, "elo", "CC BY-SA"), "."),
+      emIngles && h("details", { class: "em-ingles", open: lidasEmIngles.has(t.id), ontoggle: ({ target }) => lidasEmIngles[target.open ? "add" : "delete"](t.id) },
+        h("summary", null, "Ler em inglês"),
+        h("p", { class: "sinopse", lang: "en" }, t.sinopse)),
       sobre && h("p", { class: "apoio" }, sobre));
   }
 
@@ -249,7 +247,7 @@ export function criarFicha(raiz, { aoFechar }) {
   function desenhar() {
     if (id === null) return;
     const t = doTitulo();
-    procurarSinopse(t);
+    procurarASinopse(t);
     desenharCorpo(t);
     // Os episódios, os tópicos e as prateleiras se acertam sozinhos: marcar um não pode fazer a ficha inteira piscar.
     episodios.mostrar(t);
@@ -263,7 +261,7 @@ export function criarFicha(raiz, { aoFechar }) {
   function desenharCorpo(t) {
     const { vistos, soltos, vistoEm, topicos: _, foraDeOrdem, sequencia, ...resto } = t || {};
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
-    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(t) && comecou(t) && Boolean(andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), Boolean(t && contando(t)), t && duvidaDe(t), depoisDaTv(), sinopses.get(id)]);
+    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(t) && comecou(t) && Boolean(andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), Boolean(t && contando(t)), t && duvidaDe(t), depoisDaTv(), Boolean(t) && comoVaiASinopse(t), Boolean(t) && coletanea(t, lista())]);
     if (agora === desenhada) {
       // O tempo que o ajudante conta anda sozinho, sem mexer no resto da ficha.
       const frase = raiz.querySelector(".contando p");
@@ -294,7 +292,7 @@ export function criarFicha(raiz, { aoFechar }) {
       pedido?.abort();
       id = novo;
       // A sinopse que não veio por falta de internet é procurada de novo.
-      if (sinopses.get(id) === "falhou") sinopses.delete(id);
+      esquecerAQueda(id);
       situacao = "";
       desenhada = "";
       raiz.hidden = false;

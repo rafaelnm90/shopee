@@ -437,7 +437,7 @@ test("os arquivos do app saem daqui mesmo, cada um com o seu tipo e só com o qu
     const resposta = await pedir(caminho);
     assert.equal(resposta.status, 200, caminho);
     assert.ok(resposta.headers.get("content-type").startsWith(tipo), caminho);
-    assert.match(resposta.headers.get("content-security-policy"), /default-src 'none'; script-src 'self'.*; connect-src 'self' https:\/\/image\.tmdb\.org https:\/\/query\.wikidata\.org https:\/\/pt\.wikipedia\.org https:\/\/en\.wikipedia\.org;/);
+    assert.match(resposta.headers.get("content-security-policy"), /default-src 'none'; script-src 'self'.*; connect-src 'self' https:\/\/image\.tmdb\.org https:\/\/query\.wikidata\.org https:\/\/pt\.wikipedia\.org https:\/\/en\.wikipedia\.org( https:\/\/(es|fr|it|de|ja)\.wikipedia\.org){5};/);
     assert.equal(resposta.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(Buffer.from(await resposta.arrayBuffer()), readFileSync(new URL(`../publico${caminho === "/" ? "/index.html" : caminho}`, import.meta.url)), caminho);
   }

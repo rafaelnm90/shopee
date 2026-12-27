@@ -469,6 +469,8 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-corpo section { display: grid; gap: 10px; }
 .ficha-corpo h2 { color: var(--ciano); font-size: 15px; font-weight: 760; font-stretch: 100%; letter-spacing: .13em; text-transform: uppercase; }
 .sinopse { font-size: 17px; line-height: 1.5; }
+.em-ingles summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--ciano); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.em-ingles summary::-webkit-details-marker { display: none; }
 /* O tempo contando do que a pessoa foi ver, no lugar do Vou ver na TV. */
 .contando { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
 .contando p { flex: 1; }

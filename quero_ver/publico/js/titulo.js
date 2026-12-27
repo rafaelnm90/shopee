@@ -93,6 +93,8 @@ const CAMPOS = {
   sinopseEmIngles: simOuNao,
   // A que o app achou quando o TMDB só tinha em inglês, com o artigo da Wikipédia de onde ela saiu.
   sinopseEmPortugues: (v) => (texto(1000)(v?.texto) && ARTIGO.test(v.artigo) ? { texto: v.texto.slice(0, 1000), artigo: v.artigo } : null),
+  // Quando o app a procurou e não achou nada.
+  semSinopseEm: numero,
   nota: numero,
   generos: (v) => nomes(v).filter((g) => NOMES_DOS_GENEROS.includes(g)),
   poster: imagem,

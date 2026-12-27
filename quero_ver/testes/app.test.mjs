@@ -1717,7 +1717,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  naCasa("a sinopse que só existe em inglês: a ficha a mostra, procura uma em português e a troca, com o crédito dela", async (casa, abrir) => {
+  naCasa("a sinopse que só existe em inglês: a ficha procura uma em português e a mostra, com o crédito dela, e nada em inglês enquanto isso", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     const ficha = pagina.locator("#ficha");
@@ -1729,10 +1729,10 @@ describe("no celular", { concurrency: 4 }, () => {
     casa.mundo.ia = (trecho) => (trechos.push(trecho), new Promise((pronto) => (responder = pronto)));
     await pagina.getByRole("searchbox").fill("Fleabag");
     await elo(/^Fleabag/).click();
-    await ficha.locator(".sinopse[lang=en]").waitFor();
-    assert.equal(await ficha.getByText("Procurando a sinopse em português…").count(), 1);
-    await c.fiscalizar("ficha procurando a sinopse");
+    await ficha.getByText("Procurando a sinopse em português…").waitFor();
     while (!responder) await pagina.waitForTimeout(20);
+    assert.doesNotMatch(await ficha.innerText(), /important family|inglês/);
+    await c.fiscalizar("ficha procurando a sinopse");
     responder(DA_IA);
     await ficha.getByText(DA_IA).waitFor();
     assert.equal(trechos.length, 1);
@@ -1773,29 +1773,36 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  naCasa("sem artigo ou sem a IA, a sinopse fica em inglês, e a que falhou é procurada de novo na próxima vez", async (casa, abrir) => {
+  naCasa("na lista, a sinopse em português é procurada antes de abrir a ficha; sem ela, o inglês só aparece no toque, e a que falhou é procurada de novo", async (casa, abrir) => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
     const ficha = pagina.locator("#ficha");
     casa.mundo.mudar[346698] = { sinopse: "" };
     casa.mundo.ia = () => { throw new Error("a cota do dia acabou"); };
-    await primeiraVez(c);
-    await porNaLista(c, "Fleabag", "Barbie");
-    await elo(/^Barbie/).click();
-    await ficha.getByText("Ainda sem sinopse em português.").waitFor();
-    assert.match(await ficha.locator(".sinopse").innerText(), /^An important family/);
     const pedidas = () => casa.mundo.pedidos.filter((p) => p.includes("/api/sinopses/"));
-    assert.deepEqual(pedidas(), ["GET /api/sinopses/movie/346698"], "o que não tem artigo não vai à IA");
-    await botao("Voltar").click();
+    await primeiraVez(c);
+    await porNaLista(c, "Barbie", "Fleabag");
+    for (let i = 0; i < 100 && pedidas().length < 3; i++) await pagina.waitForTimeout(50);
+    assert.deepEqual(pedidas().sort(), ["GET /api/sinopses/movie/346698", "GET /api/sinopses/tv/67070", "POST /api/sinopses/tv/67070"], "o que não tem artigo não vai à IA");
+
     await elo(/^Barbie/).click();
     await ficha.getByText("Ainda sem sinopse em português.").waitFor();
+    assert.doesNotMatch(await ficha.innerText(), /important family/);
+    await c.fiscalizar("ficha sem sinopse em português");
+    await ficha.getByText("Ler em inglês").click();
+    const emIngles = ficha.locator(".sinopse[lang=en]");
+    assert.match(await emIngles.innerText(), /^An important family/);
+    await c.fiscalizar("ficha com a sinopse em inglês aberta");
+    // A ficha que se redesenha não fecha o que a pessoa está lendo.
+    await botao("Já vi", ficha).click();
+    await botao("Desfazer").click();
+    await botao("Já vi", ficha).waitFor();
+    assert.ok(await emIngles.isVisible());
+    await ficha.getByText("Ler em inglês").click();
+    assert.ok(!(await emIngles.isVisible()));
     await botao("Voltar").click();
+    assert.equal(pedidas().length, 3, "ninguém pergunta de novo da que não existe");
 
-    await elo(/^Fleabag/).click();
-    await ficha.getByText("Ainda sem sinopse em português.").waitFor();
-    assert.equal(await ficha.locator(".sinopse").getAttribute("lang"), "en");
-    assert.deepEqual(pedidas().slice(1), ["GET /api/sinopses/tv/67070", "POST /api/sinopses/tv/67070"]);
-    await botao("Voltar").click();
     casa.mundo.ia = () => DA_IA;
     await elo(/^Fleabag/).click();
     await ficha.getByText(DA_IA).waitFor();
@@ -1805,6 +1812,20 @@ describe("no celular", { concurrency: 4 }, () => {
     await ficha.getByText(DA_IA).waitFor();
     await ficha.locator(".parecidos").waitFor();
     assert.equal(pedidas().length, 5);
+    await c.fechar();
+  });
+
+  naCasa("o DVD que só junta episódios de uma série diz isso na ficha, em português e sem esperar por nada", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, elo } = c;
+    const ficha = pagina.locator("#ficha");
+    casa.mundo.mudar[346698] = { sinopse: "", 2: "Fleabag Vol. 2: The Café", 3: "Fleabag Vol. 2: The Café" };
+    await primeiraVez(c);
+    await porNaLista(c, "Fleabag", "Barbie");
+    await elo(/^Fleabag Vol/).click();
+    await ficha.getByText("Volume 2 de uma coletânea de episódios de “Fleabag”.").waitFor();
+    assert.doesNotMatch(await ficha.innerText(), /important family|em português|inglês/);
+    await c.fiscalizar("ficha de uma coletânea");
     await c.fechar();
   });
 

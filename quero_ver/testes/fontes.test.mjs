@@ -402,12 +402,14 @@ test("sem a sinopse do Brasil, vem a de Portugal; sem ela, a inglesa com o aviso
 
 test("a sinopse em português: a que o servidor já tem, ou a que ele escreve com os artigos que o app leu", async () => {
   const pedidos = [];
+  const noTmdb = { original_language: "en", external_ids: { imdb_id: "tt0000007" }, credits: { crew: [] } };
   const montar = (guardada, escrita, artigo = "Uma série.\n\n== Enredo ==\n" + "Uma mulher toca um café. ".repeat(5)) => fonteTmdb({
-    noWikidata: async (consulta) => (pedidos.push(consulta.match(/wdt:P\d+ "\d+"|wd:Q\d+/)[0]), { results: { bindings: artigo ? [{ artigo: { value: "https://pt.wikipedia.org/wiki/Fleabag" } }] : [] } }),
+    perguntar: async (caminho, { append_to_response: junto }) => (pedidos.push([caminho, junto]), noTmdb),
+    noWikidata: async (consulta) => (pedidos.push(consulta.includes("EntitySearch") ? "pelo nome" : consulta.match(/wdt:P\d+ "\w+"|wd:Q\d+/g).join()), { results: { bindings: artigo ? [{ artigo: { value: "https://pt.wikipedia.org/wiki/Fleabag" } }] : [] } }),
     lerArtigo: async (endereco) => (pedidos.push(endereco), artigo),
     porSinopse: async (titulo, artigos) => (pedidos.push([titulo, artigos?.map((a) => a.artigo)]), artigos ? escrita : guardada),
   });
-  const serie = { id: "serie-67070", tipo: "serie", tmdb: 67070, wikidata: "Q67070" };
+  const serie = { id: "serie-67070", tipo: "serie", tmdb: 67070, titulo: "Fleabag", wikidata: "Q67070" };
   const pronta = { texto: "Uma mulher toca um café.", artigo: "https://pt.wikipedia.org/wiki/Fleabag" };
   assert.deepEqual(await montar(pronta).sinopse(serie), pronta);
   assert.deepEqual(pedidos.splice(0), [["tv/67070", undefined]], "a que está pronta não pede mais nada");
@@ -415,11 +417,30 @@ test("a sinopse em português: a que o servidor já tem, ou a que ele escreve co
   assert.deepEqual(pedidos.splice(0), [["tv/67070", undefined]]);
 
   assert.deepEqual(await montar(null, pronta).sinopse(serie), pronta);
-  assert.deepEqual(pedidos.splice(0), [["tv/67070", undefined], "wd:Q67070", pronta.artigo, ["tv/67070", [pronta.artigo]]]);
+  assert.deepEqual(pedidos.splice(0), [["tv/67070", undefined], ["tv/67070", "credits,external_ids"], 'wd:Q67070,wdt:P4983 "67070",wdt:P345 "tt0000007"', pronta.artigo, ["tv/67070", [pronta.artigo]]]);
   assert.equal(await montar(null, { ...pronta, texto: "" }).sinopse({ ...serie, id: "filme-9", tipo: "filme", tmdb: 9, wikidata: null }), null);
-  assert.deepEqual(pedidos.splice(0), [["movie/9", undefined], 'wdt:P4947 "9"', pronta.artigo, ["movie/9", [pronta.artigo]]]);
+  assert.deepEqual(pedidos.splice(0), [["movie/9", undefined], ["movie/9", "credits,external_ids"], 'wdt:P4947 "9",wdt:P345 "tt0000007"', pronta.artigo, ["movie/9", [pronta.artigo]]]);
   assert.equal(await montar(null, pronta, "").sinopse(serie), null, "sem artigo nenhum, o servidor nem é chamado de novo");
-  assert.equal(pedidos.length, 2);
+  assert.deepEqual(pedidos.slice(3), ["pelo nome"]);
+});
+
+test("a sinopse da obra adaptada: vale o artigo de quem o TMDB credita como autor dela, e não como criador dos personagens", async () => {
+  const doLivro = "https://pt.wikipedia.org/wiki/O_livro";
+  const comA = async (job) => {
+    const perguntas = [];
+    const obra = { artigo: doLivro, deTela: "false", nomes: "La Maison", autores: "Ana Prado", anos: "1950" };
+    const fonte = fonteTmdb({
+      perguntar: async () => ({ original_language: "fr", external_ids: {}, credits: { crew: [{ job: "Director", name: "Outra Pessoa" }, { job, name: "Ana Prado" }] } }),
+      noWikidata: async (consulta) => (perguntas.push(consulta), { results: { bindings: consulta.includes("EntitySearch") ? [Object.fromEntries(Object.entries(obra).map(([campo, value]) => [campo, { value }]))] : [] } }),
+      lerArtigo: async () => "Um livro.\n\n== Enredo ==\n" + "Uma família cuida de uma casa. ".repeat(5),
+      porSinopse: async (_titulo, artigos) => (artigos ? { texto: "Uma família cuida de uma casa.", artigo: artigos[0].artigo } : null),
+    });
+    const achada = await fonte.sinopse({ id: "filme-9", tipo: "filme", tmdb: 9, titulo: "La Maison", original: "La Maison", ano: 1991 });
+    assert.match(perguntas[1], /mwapi:search "La Maison" ; mwapi:language "fr"/);
+    return achada?.artigo;
+  };
+  for (const job of ["Novel", "Comic Book", "Original Story"]) assert.equal(await comA(job), doLivro, job);
+  for (const job of ["Characters", "Director"]) assert.equal(await comA(job), undefined, job);
 });
 
 test("sem nada no Brasil, o onde assistir volta vazio, e não desconhecido", () => {

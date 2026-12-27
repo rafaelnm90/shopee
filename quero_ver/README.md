@@ -127,7 +127,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 26/12/2026, com o print da ficha do Threat Matrix: "Uma coisa vc coloca as sinopses mas algumas estão em inglês, teria como
   entregar eles traduzidos?" O TMDB não deixa uma IA trabalhar com os textos dele, nem para traduzir. Por isso, sem a sinopse do
   Brasil, vale a de Portugal; sem ela, o app procura o artigo da Wikipédia, e a IA grátis da conta dele na Cloudflare escreve um
-  resumo em português, com o crédito embaixo. Enquanto procura, e quando não há artigo que conte a história, fica a inglesa.
+  resumo em português, com o crédito embaixo.
 - 26/12/2026: "categorizar alguns programas que eu quero assistir, por exemplo, desenho. Às vezes eu quero aleatorizar somente
   desenho para assistir, ou apenas séries de sitcom", mas "eu gostaria de deixar na lista geral, e aí eu puder colocar esses mesmos
   programas dentro de tópicos específicos, se caso eu quiser". Por isso os tópicos ficam à parte: a lista geral não muda, um título
@@ -219,6 +219,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, em dois vídeos com títulos de um desenho que estavam fora da ordem dele: "esses dois daqui [estão] fora, devia estar
   dentro". Por isso entra na ordem da franquia tudo o que tem os personagens dela, por mais curto que seja. O que só fala dela fica de
   fora: "pelo visto é um documentário, então ele realmente não tem que estar na sequência não".
+- 27/12/2026, no mesmo vídeo, sobre sinopses que continuavam em inglês: "Não tá traduzida, né, era pra estar" e "tem que tomar cuidado
+  disso também". Nenhum texto em inglês aparece mais sozinho: enquanto procura, a ficha diz que está procurando, e, sem uma em português,
+  o inglês só abre no "Ler em inglês". As que faltam na lista são procuradas sem ele abrir a ficha, e em mais lugares (abaixo, em
+  "A sinopse em português"). O DVD que só junta episódios de uma série, que quase nunca tem artigo, diz isso no lugar da sinopse.
 - 27/12/2026, num vídeo do Sortear: "deveria ter um item que eu aciono em algum canto e fala: não, pode ir episódio aleatório, porque
   esses sitcoms geralmente, como os desenhos, não têm sequência". E, logo depois: "não quer dizer que sempre vou querer isso. Eu tenho
   que declarar que eu quero". Por isso o Sortear continua o mesmo, um título de cada vez, com a série no próximo episódio dela, e o
@@ -266,7 +270,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact). Na ordem de cada título, quem também está na lista vai
     só como um número, e volta inteiro.
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
-  - `wikipedia.js`: a sinopse em português, por este lado: acha o artigo do título e separa o trecho que vai à IA.
+  - `wikipedia.js`: a sinopse em português, por este lado: acha o artigo do título e separa o trecho que vai à IA. O `nucleo.js` as
+    procura para a lista inteira, uma por vez, e o `coletanea.js` diz o que é o DVD que só junta episódios.
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.
     As que faltam, o `nucleo.js` procura: pelo Claude ou, no app instalado, pelo Wikidata e, o que ele não tem, pelos links
     diretos.
@@ -353,16 +358,21 @@ a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o
-celular acha pelo Wikidata e que é CC BY-SA, com o crédito e a licença na ficha. Da história vai só o começo, para o final não
+celular acha pelo Wikidata e que é CC BY-SA, com o crédito e a licença na ficha. O Wikidata acha a obra pelo número dela no TMDB ou
+no IMDb e, sem eles, pelo nome, com uma prova: a obra de mesmo nome e mesmo ano ou, no título que adapta um livro ou quadrinhos, a
+de mesmo nome e mesmo autor. Os artigos são lidos em sete línguas, o português primeiro. Da história vai só o começo, para o final não
 chegar nem à IA. Quem escreve é o Gemma, na [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/), que
 gasta de 3 a 6 neurons por sinopse. A conta grátis tem 10 mil por dia, e passar deles só dá erro. Medido em 26/12/2026: entre os
 títulos que estão nos streamings do Brasil, faltava a sinopse daqui em 39 de 180 séries antigas dos Estados Unidos, em 17 de 480
-séries e em 3 de 480 filmes populares. De cada 4, 3 têm a de Portugal ou um artigo.
+séries e em 3 de 480 filmes populares. De cada 4, 3 têm a de Portugal ou um artigo. Medido em 27/12/2026 numa lista de verdade, com
+desenhos antigos e DVDs: dos 81 títulos sem sinopse, 23 têm um artigo que conta a história (11 pelo número), 26 são coletâneas de
+episódios e 32 ficam sem.
 
 O Gemma foi escolhido com textos de obras inventadas para o teste. Em 16 trechos em inglês, cheios de parentes e de nomes que não
 dizem se é homem ou mulher, um terceiro modelo não achou erro nas 16 sinopses dele, e achou em 7 das do Qwen 3.8, que recusou 5 com
 história. O Mistral recusou 3 de 7. Pedir que ele confira a própria resposta não melhorou, e deixá-lo pensar antes levou até um
-minuto. O ponto fraco é a frase invertida em português, em que ele ainda troca quem fez o quê. Falta ver como se sai com os
+minuto. O ponto fraco é a frase invertida em português, em que ele ainda troca quem fez o quê. Com trechos inventados em francês,
+espanhol, italiano, alemão e japonês, as sinopses saíram certas e em português (27/12/2026). Falta ver como se sai com os
 artigos de verdade, que só o celular lê: o que ele escreveu está na tabela `sinopses` do banco.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia

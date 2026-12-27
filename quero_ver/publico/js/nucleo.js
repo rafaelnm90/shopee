@@ -29,6 +29,12 @@ const STREAMINGS_POR_TITULO = 3;
 const ESPERA_DE_QUEM_ESCOLHE = 4000;
 /** Quanto o app espera para pedir de novo os nomes de uma temporada que não vieram. */
 const ESPERA_DA_TEMPORADA = 30_000;
+/** Quanto uma sinopse em português pode demorar, por quanto tempo vale não a ter achado e a pausa entre as procuras, na lista. */
+const ESPERA_DA_SINOPSE = 40_000;
+const VALIDADE_SEM_SINOPSE = 30 * UM_DIA;
+const PAUSA_DAS_SINOPSES = 1500;
+/** Depois de tantas procuras seguidas sem resposta, a internet caiu ou a cota da IA acabou: o resto fica para a próxima vez. */
+const QUEDAS_DAS_SINOPSES = 3;
 /** Por quantos dias o "Chegou na Netflix" fica no cartaz. */
 const DIAS_DA_NOVIDADE = 14;
 /** O maior nome que cabe embaixo do letreiro. */
@@ -163,7 +169,7 @@ function entrar(t, agora = Date.now()) {
 /** Põe na lista (ou devolve para "Para ver" o que já foi visto) e completa a ficha. Devolve a função que desfaz. */
 export function adicionar(t) {
   const { item, desfazer } = entrar(t);
-  if (estado.fonte?.automatica && item.tmdb) Promise.resolve(item.completo || completar(item.id)).then(aprenderAsDaLista).catch(() => {});
+  if (estado.fonte?.automatica && item.tmdb) Promise.resolve(item.completo || completar(item.id)).then(saberMaisDaLista).catch(() => {});
   agendarProcura();
   return desfazer;
 }
@@ -176,7 +182,7 @@ export function adicionarTodos(titulos) {
   const agora = Date.now();
   const desfazer = titulos.map((t, i) => entrar(t, agora - i).desfazer);
   // A conferência que já corria não sabe destes.
-  Promise.resolve(conferindo).then(() => conferirOnde()).then(procurarOQueFalta).then(aprenderAsDaLista).catch(() => {});
+  Promise.resolve(conferindo).then(() => conferirOnde()).then(procurarOQueFalta).then(saberMaisDaLista).catch(() => {});
   return () => desfazer.forEach((volta) => volta());
 }
 
@@ -377,6 +383,64 @@ async function aprenderUmPorUm() {
     // Sem internet, os outros também não viriam: ficam para a próxima abertura do app.
     if (estado.titulos.has(id) && !(await aprenderSequencias(estado.titulos.get(id)))) return;
 }
+
+/* A sinopse em português do título que o TMDB só tem em outra língua, ou em nenhuma. */
+
+/** Como vai a procura de cada uma nesta abertura do app, pelo id do título: "procurando", "falhou" ou "acabou". */
+const sinopses = new Map();
+export const comoVaiASinopse = (t) => sinopses.get(t.id);
+
+/** Se o TMDB já tem a sinopse em português, que é a melhor de todas. */
+export const temSinopse = (t) => Boolean(t.sinopse && !t.sinopseEmIngles);
+export const faltaASinopse = (t, agora = Date.now()) => Boolean(estado.fonte?.sinopse && t.completo) && !temSinopse(t) && !t.sinopseEmPortugues
+  && !sinopses.has(t.id) && !(agora - t.semSinopseEm < VALIDADE_SEM_SINOPSE);
+
+/** Procura a de um título e a guarda, se ele está na lista. Devolve {texto, artigo}, ou null, se ninguém a tem ou se faltou resposta. */
+export async function procurarSinopse(t) {
+  const { fonte } = estado;
+  sinopses.set(t.id, "procurando");
+  let achada = null;
+  try {
+    achada = await fonte.sinopse(t, { sinal: AbortSignal.timeout(ESPERA_DA_SINOPSE) });
+    sinopses.set(t.id, "acabou");
+    if (estado.titulos.has(t.id)) editar(t.id, achada ? { sinopseEmPortugues: achada, semSinopseEm: null } : { semSinopseEm: Date.now() });
+  } catch {
+    sinopses.set(t.id, "falhou");
+  }
+  mudou();
+  return achada;
+}
+
+/** A que ficou sem resposta pode ser procurada de novo. */
+export function esquecerAQueda(id) {
+  if (sinopses.get(id) === "falhou") sinopses.delete(id);
+}
+
+let escrevendo = null;
+
+/**
+ * Procura, de uma em uma, as que faltam na lista, primeiro as do que a pessoa quer ver: quando ela abre a ficha, a sinopse já está lá.
+ * O que entra na lista com a procura andando também conta.
+ */
+export function procurarSinopsesDaLista(pausa = PAUSA_DAS_SINOPSES) {
+  return (escrevendo ??= procurarUmaPorUma(pausa).finally(() => (escrevendo = null)));
+}
+
+async function procurarUmaPorUma(pausa) {
+  // As que ficaram sem resposta têm outra chance a cada volta ao app.
+  for (const id of [...sinopses.keys()]) esquecerAQueda(id);
+  for (let quedas = 0; quedas < QUEDAS_DAS_SINOPSES;) {
+    const faltam = lista().filter((t) => faltaASinopse(t));
+    const t = faltam.find((outro) => outro.estado === "quero") || faltam[0];
+    if (!t) return;
+    await procurarSinopse(t);
+    quedas = sinopses.get(t.id) === "falhou" ? quedas + 1 : 0;
+    await new Promise((seguir) => setTimeout(seguir, pausa));
+  }
+}
+
+/** O que vem antes de cada título da lista e as sinopses que faltam: ao mesmo tempo, porque vêm de lugares diferentes. */
+export const saberMaisDaLista = () => Promise.all([aprenderAsDaLista(), procurarSinopsesDaLista()]);
 
 /* O que falta saber dos títulos da lista. */
 

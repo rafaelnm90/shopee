@@ -42,7 +42,7 @@ export async function abrirCelular(navegador, casa, { tela = [393, 852], claude 
   await contexto.route("https://image.tmdb.org/**", cartaz);
   await contexto.route("https://query.wikidata.org/**", (rota) => (casa.mundo.fora ? rota.abort("internetdisconnected")
     : rota.fulfill({ json: responderWikidata(new URL(rota.request().url()).searchParams.get("query")), headers: { "access-control-allow-origin": "*" } })));
-  await contexto.route(/^https:\/\/(pt|en)\.wikipedia\.org\/w\/api\.php\?/, (rota) => rota.fulfill({ json: responderWikipedia(new URL(rota.request().url())), headers: { "access-control-allow-origin": "*" } }));
+  await contexto.route(/^https:\/\/\w+\.wikipedia\.org\/w\/api\.php\?/, (rota) => rota.fulfill({ json: responderWikipedia(new URL(rota.request().url())), headers: { "access-control-allow-origin": "*" } }));
   if (claude) {
     await contexto.addInitScript({ path: CLAUDE });
     await contexto.route((url) => url.origin !== casa.endereco || url.pathname.startsWith("/api/"), (rota) => (erros.push(`dentro do Claude, pediu ${rota.request().url()}`), rota.abort()));
