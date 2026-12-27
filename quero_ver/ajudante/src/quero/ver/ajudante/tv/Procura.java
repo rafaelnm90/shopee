@@ -110,6 +110,13 @@ public final class Procura {
         return quemSao(comPortaAberta(List.of(endereco), EnumSet.allOf(Marca.class)), false);
     }
 
+    /** Se alguém atende no endereço desta TV, {tipo, endereco}, como as da marca dela: a que está longe demora a não responder. */
+    public boolean atende(JSONObject tv) throws InterruptedException {
+        Set<Marca> dela = EnumSet.allOf(Marca.class);
+        dela.removeIf(marca -> !marca.tipo.equals(tv.optString("tipo")));
+        return comPortaAberta(List.of(tv.optString("endereco")), dela).values().stream().anyMatch(achadas -> !achadas.isEmpty());
+    }
+
     /** Em quantos dos endereços em que bateu há um aparelho. */
     public int aparelhos() {
         return aparelhos.size();

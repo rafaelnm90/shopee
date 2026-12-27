@@ -58,9 +58,12 @@ public final class Tela extends Activity {
     /** O tempo que a chave de uma TV leva para correr de um lado ao outro. */
     private static final int CHAVE_CORRENDO = 250;
     private static final int MAIOR_NOME = 30;
+    /** Nenhum Wi-Fi pode ter um nome maior. */
+    private static final int MAIOR_WIFI = 32;
     /** O roteador é um aparelho da rede, e está em todas. */
     private static final int SO_O_ROTEADOR = 1;
     private static final String DESISTIU = "";
+    private static final String SEM_INTERNET = "Sem internet para falar com o Quero Ver.";
     /** Como a Xiaomi responde que o Início automático está ligado: é o número de permitido das outras permissões do Android. */
     private static final int LIGADO = 0;
     /** O bastante para a pessoa ler por que ele vai se fechar e, depois, para o Android o trocar. */
@@ -93,8 +96,12 @@ public final class Tela extends Activity {
     private boolean naDeSempre;
     /** A vez da tela em que ele estava se trocando. */
     private int naTroca;
-    /** O que cada TV contou por último, pela chave dela, e quando. Sem isso, a tela refeita encolheria e cresceria debaixo do dedo. */
+    /**
+     * O que cada TV contou por último, pela chave dela, o que ele disse sem achar nenhuma e quando foi. Sem isso, a tela refeita encolheria
+     * e cresceria debaixo do dedo.
+     */
     private final Map<String, JSONObject> contaram = new HashMap<>();
+    private String semNenhuma = "";
     private long contaramEm;
 
     static boolean aberta() {
@@ -362,23 +369,40 @@ public final class Tela extends Activity {
         leve("Cancelar", paraTras);
     }
 
-    /** Um lugar para digitar e o botão Pronto, que entrega o que foi digitado. O do teclado faz o mesmo. */
+    /** Um lugar para digitar um código e o botão Pronto, que o entrega. */
     private EditText campo(String oQue, int tamanho, Consumer<String> aoAcabar) {
-        EditText campo = new EditText(this);
-        campo.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        campo.setTextSize(tamanho);
-        campo.setGravity(Gravity.CENTER);
-        campo.setContentDescription(oQue);
-        por(campo, 8);
-        Runnable pronto = () -> aoAcabar.accept(campo.getText().toString());
-        campo.setOnEditorActionListener((campoDele, acao, tecla) -> {
-            pronto.run();
+        EditText campo = lugar(oQue, tamanho);
+        pronto(campo, campo, () -> aoAcabar.accept(campo.getText().toString()));
+        return campo;
+    }
+
+    /** Um lugar para digitar um nome de até tantas letras. */
+    private EditText lugar(String oQue, int tamanho, int letras) {
+        EditText lugar = lugar(oQue, tamanho);
+        lugar.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        lugar.setFilters(new InputFilter[] {new InputFilter.LengthFilter(letras)});
+        return lugar;
+    }
+
+    private EditText lugar(String oQue, int tamanho) {
+        EditText lugar = new EditText(this);
+        lugar.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        lugar.setTextSize(tamanho);
+        lugar.setGravity(Gravity.CENTER);
+        lugar.setContentDescription(oQue);
+        por(lugar, 8);
+        return lugar;
+    }
+
+    /** O botão Pronto. O do teclado, no `ultimo` lugar de digitar, faz o mesmo. A pessoa já começa a escrever no `primeiro`. */
+    private void pronto(EditText primeiro, EditText ultimo, Runnable acao) {
+        ultimo.setOnEditorActionListener((lugar, qual, tecla) -> {
+            acao.run();
             return true;
         });
-        botao("Pronto", pronto);
-        campo.requestFocus();
-        campo.post(() -> getSystemService(InputMethodManager.class).showSoftInput(campo, 0));
-        return campo;
+        botao("Pronto", acao);
+        primeiro.requestFocus();
+        primeiro.post(() -> getSystemService(InputMethodManager.class).showSoftInput(primeiro, 0));
     }
 
     /* As permissões, uma depois da outra. */
@@ -435,15 +459,19 @@ public final class Tela extends Activity {
         Despertar.marcar(this, Despertar.SOZINHO);
         if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, sorteie ou escolha um filme ou série e toque em Vamos assistir. Eu conto o tempo na TV e marco sozinho quando acabar.");
         else limpar("Não estou olhando nenhuma TV", "Ligue a chave de uma delas para eu voltar a marcar sozinho o que você vê.");
-        if (SystemClock.elapsedRealtime() - contaramEm > AINDA_VALE) contaram.clear();
-        List<Cartao> cartoes = new ArrayList<>();
+        if (SystemClock.elapsedRealtime() - contaramEm > AINDA_VALE) esquecer();
+        Cartoes cartoes = new Cartoes(this, pecas);
+        Wifi wifi = Wifi.agora(this);
         for (JSONObject tv : guardado.tvs()) {
             Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), botao -> fazer(tv, botao));
-            por(cartao, 16);
-            if (!Guardado.olha(tv)) continue;
-            cartoes.add(cartao);
-            if (contaram.containsKey(cartao.chave)) cartao.mostrar(contaram.get(cartao.chave));
+            cartoes.por(cartao);
+            JSONObject contou = contaram.get(cartao.chave);
+            if (cartao.olhada() && contou != null) cartao.mostrar(contou);
+            else if (!cartao.olhada() || wifi == null || !wifi.podeTer(tv)) cartao.porLonge();
         }
+        cartoes.dizer(guardado.pronto() ? semNenhuma : "");
+        cartoes.arrumar();
+        por(cartoes, 0);
         contarAsTvs(vez, cartoes);
         texto("Só procuro as TVs com a chave ligada. Para trocar o nome de uma, toque nele.");
         ajustes(podeTrocar);
@@ -612,21 +640,34 @@ public final class Tela extends Activity {
         if (Olheiro.olhando) Olheiro.acordar(this);
     }
 
-    /** O nome que a pessoa quer para uma TV. Quem não quer mais saber dela a tira por aqui. */
+    /** O nome que a pessoa quer para uma TV e, da que não conta em que Wi-Fi está, o dele. Quem não quer mais a TV a tira por aqui. */
     private void mudar(JSONObject tv) {
+        JSONObject agora = guardado.guardada(tv);
+        String doWifi = agora == null ? "" : agora.optString("wifi");
         limpar("Que nome você quer para ela?", null);
-        EditText campo = campo("Nome da TV", 24, nome -> {
-            guardado.chamar(tv, nome.trim());
-            continuar();
-        });
-        campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        campo.setFilters(new InputFilter[] {new InputFilter.LengthFilter(MAIOR_NOME)});
+        EditText nome = lugar("Nome da TV", 24, MAIOR_NOME);
         // O dela na rede, que volta a valer se a pessoa apagar o seu.
-        campo.setHint(tv.optString("nome"));
-        campo.setText(Guardado.nome(tv));
-        campo.selectAll();
+        nome.setHint(tv.optString("nome"));
+        nome.setText(Guardado.nome(tv));
+        nome.selectAll();
+        if (doWifi.isEmpty()) {
+            texto("Em qual Wi-Fi ela fica? " + (Guardado.vaiContarOWifi(tv) ? "Anoto sozinho quando a encontrar, ou escreva aqui." : "Escreva o nome como aparece no celular."));
+            EditText wifi = lugar("Nome do Wi-Fi", 20, MAIOR_WIFI);
+            wifi.setHint("Nome do Wi-Fi");
+            wifi.setText(tv.optString("meuWifi"));
+            nome.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+            pronto(nome, wifi, () -> chamar(tv, nome, wifi.getText().toString()));
+        } else {
+            texto("Ela está no Wi-Fi " + doWifi + ".");
+            pronto(nome, nome, () -> chamar(tv, nome, tv.optString("meuWifi")));
+        }
         leve("Tirar esta TV", () -> tirar(tv));
         voltarPara(this::continuar);
+    }
+
+    private void chamar(JSONObject tv, EditText nome, String wifi) {
+        guardado.chamar(tv, nome.getText().toString().trim(), wifi.trim());
+        continuar();
     }
 
     private void tirar(JSONObject tv) {
@@ -655,36 +696,48 @@ public final class Tela extends Activity {
      * Mostra em cada cartão o que a TV dele está contando agora, e de novo de tempo em tempo, enquanto a pessoa está nesta tela. Sem
      * nenhuma para olhar, o servidor só fica sabendo disso.
      */
-    private void contarAsTvs(int desta, List<Cartao> cartoes) {
+    private void contarAsTvs(int desta, Cartoes cartoes) {
         trabalhar(() -> {
             JSONObject resposta = Despertar.olhar(this, false);
+            Map<String, JSONObject> fichas = new HashMap<>();
+            for (JSONObject tv : guardado.tvs()) fichas.put(Guardado.chave(tv), tv);
             naTela(desta, () -> {
                 if (!guardado.ligado()) {
                     continuar();
                     return;
                 }
                 JSONArray agora = resposta == null ? null : resposta.optJSONArray("cartoes");
+                List<Cartao> olhadas = cartoes.olhadas();
                 contaram.clear();
                 contaramEm = SystemClock.elapsedRealtime();
-                for (int i = 0; i < cartoes.size(); i++) {
-                    Cartao cartao = cartoes.get(i);
+                for (int i = 0; i < olhadas.size(); i++) {
+                    Cartao cartao = olhadas.get(i);
                     JSONObject este = agora == null ? null : agora.optJSONObject(i);
-                    if (este == null) {
-                        cartao.dizer("Sem internet para falar com o Quero Ver.");
-                    } else {
+                    if (fichas.containsKey(cartao.chave)) cartao.aprendeu(fichas.get(cartao.chave));
+                    if (este != null) {
                         contaram.put(cartao.chave, este);
                         cartao.mostrar(este);
+                    } else if (!cartao.longe()) {
+                        cartao.dizer(SEM_INTERNET);
                     }
                 }
-                if (!cartoes.isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
+                semNenhuma = agora != null ? resposta.optString("nenhuma") : olhadas.stream().allMatch(Cartao::longe) ? SEM_INTERNET : "";
+                cartoes.dizer(olhadas.isEmpty() ? "" : semNenhuma);
+                cartoes.arrumar();
+                if (!olhadas.isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
             });
         }, falhou -> {});
+    }
+
+    private void esquecer() {
+        contaram.clear();
+        semNenhuma = "";
     }
 
     /** O que faz um botão do servidor: ler o nome na tela desta TV ou abrir um lugar do Quero Ver. */
     private void fazer(JSONObject tv, JSONObject botao) {
         // Na volta, o que os cartões diziam já não vale.
-        contaram.clear();
+        esquecer();
         JSONObject leitura = botao.optJSONObject("ler");
         if (leitura != null) lerNaTela(tv, leitura);
         else abrir(guardado.casa() + "/" + botao.optString("abrir"));

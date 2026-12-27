@@ -289,6 +289,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   diz se falta escolher o perfil ou dar o play, e o tempo só conta com o vídeo na tela. A foto não fica guardada, só o que estava escrito
   nela, e a chave de cada TV, na tela do ajudante, desliga isso também. E o toque acorda a Google TV e a Fire TV desligadas, mas só quando
   nenhuma outra TV dele pode estar ali: ninguém quer a da sala acesa por quem está no quarto.
+- 27/12/2026, quando a TV só apareceu depois de o celular trocar de Wi-Fi: "em uma casa pode ter mais de uma rede. E seria interessante
+  adicionar junto ao nome a rede na qual foi conectada", e "cada TV vai estar numa rede diferente, numa casa diferente, até numa cidade
+  diferente". Por isso o nome do Wi-Fi fica embaixo do nome de cada TV, e quem o diz é ela, para o celular não ter de pedir a permissão de
+  localização. Na que não sabe dizer, ele escreve. As que não foram achadas ficam embaixo, em Suas outras TVs, só com o nome e o Wi-Fi,
+  sem erro nenhum. Quando não acha nenhuma, o ajudante tenta também as do outro Wi-Fi da casa, porque às vezes de um se chega ao outro, e,
+  se o celular acabou de sair do Wi-Fi de uma, o recado diz para qual passar.
 
 ## Onde fica cada coisa
 
@@ -377,13 +383,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
   `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em `tv/`,
   que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca, e a foto da tela; a Google TV e a Fire TV, também o
-  título e o ponto, nos streamings que os dizem. Nos outros, a `AFundo.java` lê na Fire TV o som, as partes do aplicativo e o que está
+  título e o ponto, nos streamings que os dizem. E, de hora em hora, em qual Wi-Fi está, menos a Samsung e a Google TV que não o souber
+  dizer. Nos streamings que não dizem o título, a `AFundo.java` lê na Fire TV o som, as partes do aplicativo e o que está
   escrito na tela dele, só com os comandos que já vêm nela. Essas duas também acordam e abrem um episódio pelo endereço dele: a Google TV
   o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e manda abrir nele. Na LG, ele faz
   os pedidos que o servidor escreve, de uma lista curta que ele mesmo confere. Na tela do ajudante (`Tela.java`), cada TV é um
-  `Cartao.java`, que mostra o que o servidor manda. O `quero_ver_ajudante.yml`, no GitHub, confere a Google TV com uma TV e um celular
-  emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas pelo protocolo delas. Em
-  `pronto/` fica a versão assinada, a que vai para os celulares.
+  `Cartao.java`, que mostra o que o servidor manda, e o `Cartoes.java` os separa, as de perto e as outras. O `quero_ver_ajudante.yml`, no
+  GitHub, confere a Google TV com uma TV e um celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só
+  com TVs de mentira escritas pelo protocolo delas. Em `pronto/` fica a versão assinada, a que vai para os celulares.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
   pasta da versão do Claude e os ícones.
 

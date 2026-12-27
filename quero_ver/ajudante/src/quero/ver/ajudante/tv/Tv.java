@@ -10,6 +10,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
@@ -43,7 +44,14 @@ public abstract class Tv {
         }
     }
 
+    /** Quem pergunta a ela o nome do Wi-Fi em que está. Vazio é a que não o sabe dizer. */
+    protected interface QualWifi {
+        String nome() throws IOException, JSONException;
+    }
+
     private static final int ESPERA = 5000;
+    /** O Wi-Fi de uma TV quase nunca muda, e uma pergunta por hora basta. */
+    private static final long VALE_O_WIFI = 60 * 60_000;
     /** Quanto a TV que acaba de acordar leva para mostrar a tela inicial dela: o que se abre antes disso fica atrás dela. */
     protected static final int ACORDANDO = 3000;
     /** Em bytes. A foto da tela, a maior página que se pede a uma TV, não chega perto disto. */
@@ -100,6 +108,22 @@ public abstract class Tv {
             ByteArrayOutputStream corpo = new ByteArrayOutputStream();
             for (int letra; corpo.size() < tamanho && (letra = entrada.read()) >= 0; ) corpo.write(letra);
             return corpo.toByteArray();
+        }
+    }
+
+    /**
+     * Guarda na ficha, em `wifi`, o nome do Wi-Fi em que ela está, que é o que diz à pessoa para qual passar o celular. A pergunta vem
+     * depois de ela contar o que mostra, que vale mais: a que não a responde não estraga a olhada.
+     */
+    protected final void aprenderWifi(QualWifi pergunta) {
+        long agora = System.currentTimeMillis();
+        if (agora - ficha.optLong("wifiEm") < VALE_O_WIFI) return;
+        try {
+            ficha.put("wifiEm", agora);
+            String nome = pergunta.nome();
+            if (!nome.isEmpty()) ficha.put("wifi", nome);
+        } catch (IOException | JSONException e) {
+            // Vale o que ela tiver dito antes.
         }
     }
 

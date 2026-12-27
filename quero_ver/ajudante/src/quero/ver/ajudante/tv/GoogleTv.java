@@ -5,6 +5,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.cert.Certificate;
@@ -29,6 +30,10 @@ import org.json.JSONObject;
 final class GoogleTv extends Tv {
     static final int COMANDOS = 6466;
     static final int CODIGO = 6467;
+
+    /** A página em que o Google Cast dela conta em que rede está. Há a que não diz o nome, e a que não separa o que se pede do resto. */
+    private static final int PAGINAS = 8008;
+    private static final String EM_QUE_REDE = "/setup/eureka_info?params=wifi";
 
     /** Os números dos campos da conversa do controle. */
     private static final int CONFIGURAR = 1;
@@ -138,17 +143,25 @@ final class GoogleTv extends Tv {
         Map<String, Object> vista = new LinkedHashMap<>();
         JSONObject cru = new JSONObject();
         peloControle(vista, null);
+        String semCast = "";
         if (Boolean.TRUE.equals(vista.get("ligada"))) {
             try {
                 Cast.olhar(rede, identidade, endereco, vista, cru);
             } catch (IOException | JSONException e) {
-                // Sem ele, fica o que o controle disse: o aplicativo da frente.
-                vista.put("cru", cru + " " + e);
-                return vista;
+                // Fica o que o controle disse: o aplicativo da frente.
+                semCast = " " + e;
             }
         }
-        vista.put("cru", cru.toString());
+        vista.put("cru", cru + semCast);
+        aprenderWifi(this::wifiDela);
         return vista;
+    }
+
+    private String wifiDela() throws IOException, JSONException {
+        byte[] pagina = pagina(ligacaoAberta(PAGINAS), EM_QUE_REDE);
+        if (pagina == null) return "";
+        JSONObject rede = new JSONObject(new String(pagina, StandardCharsets.UTF_8));
+        return (rede.has("wifi") ? rede.getJSONObject("wifi") : rede).optString("ssid");
     }
 
     @Override public String abrir(JSONObject pedido) throws IOException {

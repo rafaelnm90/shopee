@@ -65,7 +65,7 @@ export function olhadaCerta(o) {
   const olhada = {
     em: o.em, tv: texto(o.tv, 80), tipo: texto(o.tipo, 20), app: texto(o.app, 100), nome: texto(o.nome, 100), ligada: simOuNao(o.ligada), tocando: simOuNao(o.tocando),
     titulo: texto(o.titulo, 200), mais: texto(o.mais, 200), temporada: inteiro(o.temporada), episodio: inteiro(o.episodio),
-    posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200),
+    posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200), ...(o.rede && { rede: texto(o.rede, 1500) }),
   };
   // A Google TV conta o que tocou por último, que pode estar em pausa atrás do aplicativo da frente.
   const [naFrente, deQuem] = [peloCodigo(olhada.app), servicoPeloNome(olhada.nome)?.s];
@@ -146,14 +146,40 @@ const SO_A_PESSOA = {
 export const porqueSemTv = (erro) => SO_A_PESSOA[erro] || (erro === "outro-wifi" ? "Está em outro Wi-Fi." : "Desligada ou longe daqui.");
 /** Se a TV só não foi achada. */
 export const naoAchada = ({ erro }) => Boolean(erro) && !SO_A_PESSOA[erro];
-/** Nenhuma TV da pessoa respondeu: o que ela faz e, com o `depois`, o que ele faz então. */
-export function semNenhumaTv(erro, depois = "") {
+/**
+ * Nenhuma TV da pessoa respondeu: o que ela faz e, com o `depois`, o que ele faz então. A `longe` é a TV para a qual ela deve levar o
+ * celular, {nome, wifi}, quando se sabe qual (deOndeSaiu).
+ */
+export function semNenhumaTv(erro, depois = "", longe = null) {
   if (erro === "nao-conhece") return porqueSemTv(erro);
-  const dizeres = erro === "sem-wifi" ? "O celular está sem Wi-Fi. Ligue o Wi-Fi dele" : "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela";
+  const dizeres = erro === "sem-wifi" ? "O celular está sem Wi-Fi. Ligue o Wi-Fi dele"
+    : longe ? `Não achei nenhuma TV neste Wi-Fi. ${longe.nome} fica no Wi-Fi ${longe.wifi}: passe o celular para ele`
+      : "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela";
   return `${dizeres}${depois && `, e eu ${depois}`}.`;
 }
 
-/** O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada um fala. */
+/** Por quanto tempo a TV de que o celular se afastou continua sendo a que a pessoa quer: na mesma casa, ele passa de um Wi-Fi ao outro. */
+const ACABOU_DE_SAIR = 3 * 60 * 60_000;
+
+/**
+ * A TV de cujo Wi-Fi o celular acabou de sair, {nome, wifi}, quando ele está num em que nenhuma das dela fica, ou null. O `diario` é o
+ * que cada uma foi contando (anotarNoDiario): a hora em que ela sumiu é a do primeiro erro depois da última resposta.
+ */
+export function deOndeSaiu(diario, rodada) {
+  if (!rodada.length || !rodada.every(({ erro }) => erro === "outro-wifi")) return null;
+  const sumiu = ({ tv }) => {
+    const dela = diario.filter((o) => o.tv === tv);
+    const ultima = dela.findLastIndex(({ erro }) => !erro);
+    return ultima < 0 ? 0 : (dela[ultima + 1]?.em ?? 0);
+  };
+  const [em, qual] = rodada.map((olhada) => [sumiu(olhada), olhada]).reduce((a, b) => (b[0] > a[0] ? b : a));
+  return qual.wifi && qual.em - em < ACABOU_DE_SAIR ? { nome: qual.apelido, wifi: qual.wifi } : null;
+}
+
+/**
+ * O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada
+ * um fala. Devolve o diário, com as linhas novas.
+ */
 export async function anotarNoDiario(gaveta, brutas, olhadas) {
   const diario = (await lerJson(gaveta, "tv-contou")) || [];
   // O erro de uma TV fora de alcance traz a porta por onde o celular saiu, outra a cada vez: sem os números, é o mesmo.
@@ -161,12 +187,14 @@ export async function anotarNoDiario(gaveta, brutas, olhadas) {
   const igual = (a, b) => a && semNumeros(a) === semNumeros(b) && ["app", "nome", "titulo", "mais", "episodio", "ligada", "tocando"].every((campo) => a[campo] === b[campo]);
   const antes = new Map(diario.map((o) => [o.tv, o]));
   const novas = olhadas.filter((o) => {
-    const mudou = !igual(antes.get(o.tv), o);
+    // A resposta da que não soube dizer o nome do Wi-Fi (`rede`) entra uma vez.
+    const mudou = !igual(antes.get(o.tv), o) || (o.rede && !diario.some(({ tv, rede }) => tv === o.tv && rede));
     antes.set(o.tv, o);
     return mudou;
   });
-  if (!novas.length) return;
-  await gaveta.guardar("tv-contou", JSON.stringify([...diario, ...novas].slice(-LINHAS_DO_DIARIO)));
+  if (!novas.length) return diario;
+  diario.push(...novas);
+  await gaveta.guardar("tv-contou", JSON.stringify(diario.slice(-LINHAS_DO_DIARIO)));
   const crus = new Map((await lerJson(gaveta, "tv-cru")) || []);
   brutas.forEach(({ cru }, i) => {
     if (typeof cru !== "string" || !cru || !novas.includes(olhadas[i])) return;
@@ -176,6 +204,7 @@ export async function anotarNoDiario(gaveta, brutas, olhadas) {
     crus.set(chave, { em, cru: cru.slice(0, 4000) });
   });
   await gaveta.guardar("tv-cru", JSON.stringify([...crus].slice(-CRUS_GUARDADOS)));
+  return diario;
 }
 
 /**

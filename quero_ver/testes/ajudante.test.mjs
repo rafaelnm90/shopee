@@ -73,7 +73,7 @@ test("o ajudante busca aqui a versão nova dele, com o próprio passe, e nada ve
 test("no filme, conta o tempo em que a TV fica no streaming certo e marca sozinho quando ele acaba", async () => {
   await porNaLista(DUNA);
   await foiVer(DUNA);
-  const { cartoes, tvs, naTv, ...inicio } = await olhar(0, NO_INICIO, { sessao: 0 });
+  const { cartoes, nenhuma, tvs, naTv, ...inicio } = await olhar(0, NO_INICIO, { sessao: 0 });
   assert.deepEqual(inicio, {
     fixo: { titulo: "Duna", texto: `TV da sala ${COM_O_CONTROLE}`, botoes: [["Parar", "parar"]], abrir: "#t-filme-438631" },
     avisos: [], espera: 10, dormir: 900, abrirNaTv: null,
@@ -507,7 +507,7 @@ test("o aviso do celular só pergunta o que o ajudante não viu", async () => {
 
 test("a TV que conta o título: o ajudante descobre sozinho o que está na lista e marca pelo ponto em que ela está", async () => {
   await porNaLista(DUNA, { ...DUNA, id: "filme-693134", tmdb: 693134, titulo: "Duna: Parte 2", original: "Dune: Part Two", duracao: 167 });
-  const { cartoes, tvs, naTv, ...nada } = await olhar(0, NA_HBO);
+  const { cartoes, nenhuma, tvs, naTv, ...nada } = await olhar(0, NA_HBO);
   assert.deepEqual(nada, { fixo: null, avisos: [], espera: null, dormir: 900, abrirNaTv: null }, "sem dizer o título, não há o que descobrir");
   const achou = await olhar(15, tocando(NA_HBO, "DUNA: PARTE 2", 40, 166));
   assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna: Parte 2 na TV", "40 min de 2h46. Marco sozinho quando acabar.", 60]);
@@ -687,7 +687,8 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
   ];
   for (const [tv, estado, texto = ""] of apagadas) {
     const { cartoes, naTv } = await olhar(0, tv);
-    assert.deepEqual([cartoes, naTv], [[{ ativa: false, estado, vendo: "", foi: null, texto, botoes: [] }], [`⚪ ${estado}`, texto].filter(Boolean).join("\n")]);
+    const longe = tv.erro && tv.erro !== "nao-conhece" ? { longe: true } : {};
+    assert.deepEqual([cartoes, naTv], [[{ ativa: false, estado, vendo: "", foi: null, texto, botoes: [], ...longe }], [`⚪ ${estado}`, texto].filter(Boolean).join("\n")]);
   }
 });
 
@@ -791,6 +792,11 @@ test("guarda o que a TV foi contando, uma linha a cada mudança, para descobrir 
   await acompanhar(19, 25, (minuto) => ({ ...QUARTO, erro: `failed to connect to /192.168.0.9 (port 3000) from /192.168.0.7 (port ${38000 + minuto})` }));
   await acompanhar(26, 27, { ...QUARTO, erro: "outro-wifi" });
   assert.deepEqual((await ler("tv-contou")).slice(6).map((o) => (o.em - OITO) / UM_MINUTO), [19, 26]);
+
+  // O que respondeu a que não soube dizer o nome do Wi-Fi entra uma vez, para se descobrir como perguntar a ela.
+  const disse = (rede) => ({ ...QUARTO, ligada: true, app: "netflix", ...(rede && { rede }) });
+  for (const [minuto, rede] of [[28], [29, "404 no such service"], [30, "404 no such service"], [31], [90, "404 outra vez"]]) await olhar(minuto, disse(rede), { sessao: null });
+  assert.deepEqual((await ler("tv-contou")).slice(8).map((o) => [(o.em - OITO) / UM_MINUTO, o.rede]), [[28, undefined], [29, "404 no such service"]]);
 });
 
 test("guarda cada vez em que o celular não deixou o ajudante acordar, para saber se um silêncio dele era só a TV desligada", async () => {
@@ -837,7 +843,7 @@ test("os nomes que a pessoa deu às TVs e o do celular aparecem no app; sem nenh
   // A olhada que ficou sem internet é de quando ele ainda olhava as duas.
   await olharNelas(1, [{ ...SALA, ...NO_INICIO }, { ...QUARTO, ...NO_INICIO }], { tvs: [{ ...QUARTO, apelido: "Quarto da Ana" }] });
   assert.deepEqual(await noApp(), ["POCO da Ana", "Quarto da Ana", "fire", 5], "sem o nome do celular, fica o de antes");
-  assert.deepEqual(await olharNelas(2, []), { fixo: null, avisos: [], espera: null, dormir: 900, abrirNaTv: null, cartoes: [], tvs: [] });
+  assert.deepEqual(await olharNelas(2, []), { fixo: null, avisos: [], espera: null, dormir: 900, abrirNaTv: null, cartoes: [], nenhuma: "", tvs: [] });
   assert.deepEqual(await noApp(), ["POCO da Ana", "", "", 5]);
   for (const torto of [{ tvs: "nenhuma", olhadas: [] }, { tvs: [], olhadas: "nenhuma" }]) assert.equal((await ajudante("olhou", torto)).status, 400);
   assert.equal((await ajudante("olhou", { tvs: [null, { tv: 5 }], olhadas: [] })).status, 200);

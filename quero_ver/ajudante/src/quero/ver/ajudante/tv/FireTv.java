@@ -38,6 +38,10 @@ final class FireTv extends Tv {
     private static final int PAUSADA = 2;
     private static final int TOCANDO = 3;
 
+    private static final String EM_QUE_REDE = "dumpsys wifi | grep -m1 'mWifiInfo SSID: '";
+    /** Fora de um Wi-Fi, como na que está no cabo, o nome é um aviso entre < e >. */
+    private static final Pattern WIFI = Pattern.compile("mWifiInfo SSID: \"?([^<].*?)\"?, BSSID: ");
+
     /** As telas de aplicativo que abrem um endereço, "pacote/tela", cada uma numa linha, no meio de outras. */
     private static final String QUEM_ABRE = "cmd package query-activities --brief -a android.intent.action.VIEW -d '%s'";
     private static final Pattern TELA = Pattern.compile("^ *([\\w.]+/[\\w.$]+)$", Pattern.MULTILINE);
@@ -120,6 +124,10 @@ final class FireTv extends Tv {
             Map<String, Object> vista = contar(adb.rodar(O_QUE_MOSTRA));
             String app = (String) vista.get("app");
             if (leituras.has(app) && Boolean.TRUE.equals(vista.get("ligada")) && !vista.containsKey("titulo")) vista.put("aFundo", AFundo.ler(adb, app, leituras.getJSONArray(app)));
+            aprenderWifi(() -> {
+                Matcher nome = WIFI.matcher(adb.rodar(EM_QUE_REDE));
+                return nome.find() ? nome.group(1) : "";
+            });
             return vista;
         } catch (JSONException e) {
             throw new IOException(e);

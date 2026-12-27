@@ -32,6 +32,8 @@ final class Lg extends Tv {
     private static final String LIGADA = "com.webos.service.tvpower/power/getPowerState";
     private static final String APLICATIVOS = "com.webos.applicationManager/listLaunchPoints";
     private static final String FOTO = "tv/executeOneShot";
+    /** A segunda é a das mais antigas. */
+    private static final List<String> EM_QUE_REDE = List.of("com.webos.service.connectionmanager/getStatus", "com.webos.service.connectionmanager/getstatus");
     /**
      * Para abrir algo nela, é o servidor que escreve os pedidos: cada streaming quer o endereço de um jeito, e é lá que se aprende qual.
      * Daqui só saem estes, os que abrem e fecham um aplicativo e os que contam como ele e a TV são.
@@ -188,15 +190,30 @@ final class Lg extends Tv {
             vista.put("ligada", forca == null ? !app.isEmpty() : ligada(forca));
             vista.put("app", app);
             vista.put("cru", new JSONObject().put("frente", naFrente).put("forca", forca).put("tocando", tocando).toString());
-            if (app.isEmpty()) return vista;
-            JSONObject nomes = ficha.optJSONObject("aplicativos");
-            if (nomes == null || !nomes.has(app)) nomes = aprenderNomes(conversa);
-            vista.put("nome", nomes.optString(app));
-            contarSeToca(tocando, app, vista);
+            if (!app.isEmpty()) {
+                JSONObject nomes = ficha.optJSONObject("aplicativos");
+                if (nomes == null || !nomes.has(app)) nomes = aprenderNomes(conversa);
+                vista.put("nome", nomes.optString(app));
+                contarSeToca(tocando, app, vista);
+            }
+            aprenderWifi(() -> wifiDela(conversa, vista));
             return vista;
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    /** O da que não o diz, ou que está no cabo, é vazio, e o que ela respondeu vai na `vista`: é por ele que se descobre como perguntar. */
+    private String wifiDela(Conversa conversa, Map<String, Object> vista) throws IOException, JSONException {
+        JSONArray disse = new JSONArray();
+        for (String qual : EM_QUE_REDE) {
+            JSONObject veio = pedir(conversa, qual);
+            JSONObject wifi = veio.optJSONObject("payload") == null ? null : veio.getJSONObject("payload").optJSONObject("wifi");
+            if (wifi != null && wifi.optString("state").equals("connected") && !wifi.optString("ssid").isEmpty()) return wifi.getString("ssid");
+            disse.put(veio);
+        }
+        vista.put("rede", disse.toString());
+        return "";
     }
 
     /**

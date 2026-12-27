@@ -43,11 +43,11 @@ const darOPlay = (t, parte) => `Dê o play${parte.episodio ? ` no ${sigla(t, par
  * quando não achou nenhuma se fala disso (README.md, Decisões do Rafael).
  */
 function paraComecar(vendo) {
-  const { t, partes: [primeira], semTv, achada, abrir, entregue, tela } = vendo;
+  const { t, partes: [primeira], semTv, achada, longe, abrir, entregue, tela } = vendo;
   const { onde, jaLa } = aondeVai(vendo);
   const [oQue, pagina] = primeira.episodio ? [`o ${sigla(t, primeira)}`, "página da série"] : ["o filme", "página do filme"];
   const depois = !abrir ? "começo a contar" : abrir.so ? `entro ${onde}` : `abro ${oQue} nela`;
-  if (semTv || !achada) return semNenhumaTv(semTv, depois);
+  if (semTv || !achada) return semNenhumaTv(semTv, depois, longe);
   const { nome, ligada, abre } = achada;
   const abrindo = estaAbrindo(vendo);
   if (!ligada) return abrindo && entregue.acordar ? `${nome} está ligando, para abrir ${oQue} ${onde}.` : `${nome} está desligada. Ligue, e eu ${depois}.`;
@@ -69,7 +69,7 @@ export function comoEsta(vendo) {
   if (vendo.duvida && vendo.certo) return perguntaDeAgora(vendo).texto;
   if (vendo.marcada) return `${vendo.duvida ? "Já guardei" : "Já marquei"}. Se vier outro episódio, sigo contando.`;
   if (vendo.certo) return `${quanto(vendo.visto, parte.ms)}. Marco sozinho quando acabar.`;
-  if (vendo.semTv === "outro-wifi") return `Parado em ${minutos(vendo.visto)}: o celular foi para outro Wi-Fi. Volto a contar quando ele voltar ao da TV.`;
+  if (vendo.semTv === "outro-wifi") return `Parado em ${minutos(vendo.visto)}: o celular foi para outro Wi-Fi. Volto a contar quando ele voltar ao ${vendo.longe ? `Wi-Fi ${vendo.longe.wifi}` : "da TV"}.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
   if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
   if (vendo.visto < UM_MINUTO) return vendo.pausado ? `Esperando começar ${ondeEle(vendo)}.` : `Esperando a TV entrar ${ondeEle(vendo)}.`;
@@ -176,25 +176,28 @@ function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
 
 /**
  * O cartão desta TV na tela do ajudante: {ativa, estado, vendo, foi, texto, botoes}. O `vendo` é o nome do que passa nela, vazio quando
- * não se sabe, o `foi`, quanto dele já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O `acompanhado` é o que
- * ele acompanha nesta TV, se for nela.
+ * não se sabe, o `foi`, quanto dele já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O da que não foi achada, e
+ * não é a que a pessoa acabou de desligar, traz o `longe`. O `acompanhado` é o que ele acompanha nesta TV, se for nela.
  */
 function cartaoDa(olhada, acompanhado) {
   const desligada = Boolean(acompanhado) && desligou(acompanhado);
   const estado = desligada ? DESLIGADA : estadoDa(olhada);
-  if (olhada.erro || olhada.ligada === false) return { ativa: false, estado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [] };
+  const longe = !desligada && (naoAchada(olhada) || olhada.erro === "sem-wifi");
+  if (olhada.erro || olhada.ligada === false) return { ativa: false, estado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [], ...(longe && { longe }) };
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
   return { ativa: true, estado, ...passa, botoes: botoesDa(olhada, acompanhado) };
 }
 
 /**
- * Os cartões das TVs da `rodada`, com o que ele acompanha na de nome `onde`. Se não achou nenhuma, o que fazer vem uma vez só, no primeiro.
+ * Os `cartoes` das TVs da `rodada`, com o que ele acompanha na de nome `onde`, e o que fazer quando não achou `nenhuma`, que se diz uma vez
+ * só: à parte, para a versão que o `separa`, ou no primeiro cartão.
  */
-export function cartoesDa(rodada, acompanhado, onde) {
+export function cartoesDa(rodada, acompanhado, onde, separa) {
   const cartoes = rodada.map((olhada) => cartaoDa(olhada, olhada.tv === onde ? acompanhado : null));
-  if (cartoes.length && rodada.every(naoAchada) && !cartoes.some(({ texto }) => texto)) cartoes[0].texto = semNenhumaTv();
-  return cartoes;
+  const nenhuma = cartoes.length && cartoes.every(({ longe }) => longe) ? semNenhumaTv(rodada[0].erro, "", rodada[0].longe) : "";
+  if (nenhuma && !separa && rodada.every(naoAchada)) cartoes[0].texto = nenhuma;
+  return { cartoes, nenhuma };
 }
 
 /** O cartão em palavras, para as versões até a 8 do ajudante, que só têm um lugar para elas. */

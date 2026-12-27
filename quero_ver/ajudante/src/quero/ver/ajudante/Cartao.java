@@ -17,8 +17,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Uma TV na tela do ajudante: o nome dela, que se toca para mudar, a chave de olhar ou não para ela e, como o servidor conta
- * (servidor/como_esta.js), se está ativa, o que está passando, quanto já foi e o que a pessoa pode fazer.
+ * Uma TV na tela do ajudante: o nome dela e o do Wi-Fi em que está, que se tocam para mudar, a chave de olhar ou não para ela e, como o
+ * servidor conta (servidor/como_esta.js), se está ativa, o que está passando, quanto já foi e o que a pessoa pode fazer.
  */
 final class Cartao extends LinearLayout {
     private static final String SINAL = "\u25CF";
@@ -29,13 +29,18 @@ final class Cartao extends LinearLayout {
     final String chave;
     private final Pecas pecas;
     private final Consumer<JSONObject> aoTocar;
+    private final TextView wifi;
     private final LinearLayout dizeres;
     private final LinearLayout botoes;
+    private JSONObject tv;
+    /** Se ele não a achou, ou nem a procura: ela fica à parte, só com o nome e o Wi-Fi. */
+    private boolean longe;
 
     /** O `aoTocar` recebe o botão do servidor em que a pessoa tocou. */
     Cartao(Context contexto, Pecas pecas, JSONObject tv, Runnable aoMudarONome, Consumer<Boolean> aoMexerNaChave, Consumer<JSONObject> aoTocar) {
         super(contexto);
         chave = Guardado.chave(tv);
+        this.tv = tv;
         this.pecas = pecas;
         this.aoTocar = aoTocar;
         setOrientation(VERTICAL);
@@ -46,12 +51,16 @@ final class Cartao extends LinearLayout {
         nome.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.lapis, 0);
         nome.setCompoundDrawablePadding(pecas.dp(8));
         nome.setGravity(Gravity.CENTER_VERTICAL);
-        nome.setMinHeight(pecas.dp(48));
-        nome.setBackgroundResource(R.drawable.toque);
-        nome.setOnClickListener(ele -> aoMudarONome.run());
-        // O lápis fica junto do nome, e não na outra ponta da linha.
-        LinearLayout lugarDoNome = new LinearLayout(contexto);
-        lugarDoNome.addView(nome);
+        wifi = pecas.letras("", 15, 500, R.color.apoio);
+        LinearLayout nomes = pecas.coluna();
+        nomes.setGravity(Gravity.CENTER_VERTICAL);
+        nomes.setMinimumHeight(pecas.dp(48));
+        nomes.setBackgroundResource(R.drawable.toque);
+        nomes.setOnClickListener(eles -> aoMudarONome.run());
+        // Cada um só da largura dele: o lápis fica junto do nome, e não na outra ponta da linha.
+        for (TextView qual : new TextView[] {nome, wifi}) nomes.addView(qual, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        LinearLayout lugarDosNomes = new LinearLayout(contexto);
+        lugarDosNomes.addView(nomes);
 
         Switch olha = new Switch(contexto);
         olha.setChecked(Guardado.olha(tv));
@@ -62,27 +71,58 @@ final class Cartao extends LinearLayout {
 
         LinearLayout alto = new LinearLayout(contexto);
         alto.setGravity(Gravity.CENTER_VERTICAL);
-        alto.addView(lugarDoNome, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        alto.addView(lugarDosNomes, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         alto.addView(olha);
         dizeres = pecas.coluna();
         botoes = pecas.coluna();
         pecas.por(this, alto, 0);
         pecas.por(this, dizeres, 0);
         pecas.por(this, botoes, 0);
-        dizer(Guardado.olha(tv) ? "Vendo como ela está…" : "Não olho para ela.");
+        aprendeu(tv);
+        dizer("Vendo como ela está…");
     }
 
-    /** Uma frase no lugar de tudo o que ela mostra, para quando não se sabe como está. */
+    /** A ficha dela como ficou depois de uma olhada, que pode ter descoberto o nome do Wi-Fi. Da que não o conta, só a pessoa sabe. */
+    void aprendeu(JSONObject ficha) {
+        tv = ficha;
+        String qual = Guardado.wifi(tv);
+        wifi.setText(qual.isEmpty() ? "Toque para pôr o nome do Wi-Fi" : "Wi-Fi " + qual);
+        wifi.setVisibility(qual.isEmpty() && Guardado.vaiContarOWifi(tv) ? GONE : VISIBLE);
+    }
+
+    boolean longe() {
+        return longe;
+    }
+
+    /** Se é uma das que ele olha. */
+    boolean olhada() {
+        return Guardado.olha(tv);
+    }
+
+    /** Uma frase no lugar de tudo o que ela mostra, para quando não se sabe como está. Vazia é nada a dizer. */
     void dizer(String frase) {
-        trocar(dizeres, frase, () -> pecas.por(dizeres, pecas.letras(frase, 16, 500, R.color.apoio), 0));
+        trocar(dizeres, frase, () -> {
+            if (!frase.isEmpty()) pecas.por(dizeres, pecas.letras(frase, 16, 500, R.color.apoio), 4);
+        });
         trocar(botoes, "", () -> {});
     }
 
-    /** Como ela está agora: {ativa, estado, vendo, foi, texto, botoes}. */
+    /** Ele não a achou, ou nem a procura. Do que ela mostra, não há o que dizer. */
+    void porLonge() {
+        longe = true;
+        dizer(!olhada() ? "Não olho para ela." : wifi.getVisibility() == GONE ? "Ainda não sei o nome do Wi-Fi dela. Anoto sozinho quando a encontrar." : "");
+    }
+
+    /** Como ela está agora: {ativa, estado, vendo, foi, texto, botoes, longe}. */
     void mostrar(JSONObject agora) {
+        if (agora.optBoolean("longe")) {
+            porLonge();
+            return;
+        }
+        longe = false;
         trocar(dizeres, agora.toString(), () -> {
             boolean ativa = agora.optBoolean("ativa");
-            pecas.por(dizeres, comOSinal(agora.optString("estado"), ativa), 0);
+            pecas.por(dizeres, comOSinal(agora.optString("estado"), ativa), 4);
             if (!agora.optString("vendo").isEmpty()) pecas.por(dizeres, pecas.letras(colorir(VENDO, R.color.apoio, agora.optString("vendo")), 20, 700, R.color.texto), 10);
             if (!agora.isNull("foi")) porABarra(agora.optInt("foi"));
             if (!agora.optString("texto").isEmpty()) pecas.por(dizeres, pecas.letras(agora.optString("texto"), 16, 450, R.color.apoio), 8);

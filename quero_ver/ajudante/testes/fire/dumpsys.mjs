@@ -1,7 +1,7 @@
-/** O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está no FORCA, no NA_FRENTE, no SESSAO, no SOM e no ABRE. */
+/** O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está em FORCA, NA_FRENTE, SESSAO, SOM, ABRE e WIFI. */
 import { readFileSync } from "node:fs";
 
-const { ABRE, FORCA, NA_FRENTE, SESSAO, SOM } = process.env;
+const { ABRE, FORCA, NA_FRENTE, SESSAO, SOM, WIFI } = process.env;
 const ligadaHa = Math.round(readFileSync("/proc/uptime", "utf8").split(" ")[0] * 1000);
 const sessao = ({ app, tocando, posicao, ha, titulo }) => `    Sessão ${app}/Sessão (userId=0)
       ownerPid=4242, ownerUid=10057, userId=0
@@ -71,6 +71,10 @@ ${Object.entries(JSON.parse(ABRE || "{}")).filter(([, telas]) => telas.some((tel
 Packages:
   Package [${process.argv[4]}] (1a2b3c4):
     userId=10057
+`,
+  wifi: () => `Wi-Fi is enabled
+ rec[12]: time=12-27 18:31:03.904 processed=ConnectModeState org=DisconnectedState dest=<null> what=147462(0x24006) 0 0 SSID: Outro BSSID: 02:15:b2:00:01:00 nid: 0
+mWifiInfo SSID: ${WIFI}, BSSID: 02:15:b2:00:01:00, MAC: 02:15:b2:00:00:00, Supplicant state: COMPLETED, RSSI: -50, Link speed: 58Mbps, Net ID: 0, score: 60
 `,
   activity: () => `TASK ${NA_FRENTE} id=2424 userId=0
   ACTIVITY ${process.argv[3]}/.TelaPrincipal c4d9aa pid=4242

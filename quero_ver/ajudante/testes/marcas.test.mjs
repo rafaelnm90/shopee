@@ -26,8 +26,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
 
   /**
    * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, foto, ficha,
-   * mudarFicha, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma. O `relato` do celular
-   * é o da última procura.
+   * mudarFicha, wifi, atende, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma. O `relato`
+   * do celular é o da última procura.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -67,6 +67,13 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       },
       ficha: () => (existsSync(guardada) ? JSON.parse(readFileSync(guardada, "utf8")) : { tipo, endereco }),
       mudarFicha: (campos) => writeFileSync(guardada, JSON.stringify({ ...celular.ficha(), ...campos })),
+      /** Pergunta de novo em que Wi-Fi ela está, o que ele só faz de hora em hora, e devolve o que ficou sabendo. */
+      wifi: async () => {
+        celular.mudarFicha({ wifiEm: Date.now() - 61 * 60_000 });
+        const { rede: disse } = await celular.olhar();
+        return [celular.ficha().wifi, disse];
+      },
+      atende: async (qual = tipo, onde = endereco) => (await rodar("atende", qual, onde)).escrito.trim(),
       procurar: () => daProcura("procurar", `${rede}.1`),
       em: (onde = endereco) => daProcura("em", onde),
       endereco,
@@ -146,6 +153,30 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.equal(await celular.abrir({ link }), "null", "sem pedidos, nada");
     tv.chaves.clear();
     assert.match(await celular.abrir({ link, pedidos: [] }), /NaoConhece/);
+  }));
+
+  test("a LG conta em qual Wi-Fi está, uma vez por hora, e a que não conta diz o que respondeu", com("lg", abrirLg, {}, async (tv, celular) => {
+    await celular.ligar();
+    await celular.olhar();
+    assert.equal(celular.ficha().wifi, "Casa 2G");
+    tv.wifi = "Casa 5G";
+    await celular.olhar();
+    assert.equal(celular.ficha().wifi, "Casa 2G", "ele perguntou agora mesmo");
+    assert.deepEqual(await celular.wifi(), ["Casa 5G", undefined]);
+    // No cabo ou sem saber dizer, vale o que ela já contou.
+    tv.wifi = "";
+    const [noCabo, disse] = await celular.wifi();
+    assert.equal(noCabo, "Casa 5G");
+    assert.match(disse, /"wired":\{"state":"connected"\}/);
+    tv.wifi = null;
+    assert.match((await celular.wifi())[1], /404 no such service or method/);
+    // Também desligada, sem nenhum aplicativo na frente.
+    Object.assign(tv, { app: "", ligada: "Active Standby", wifi: "Casa 2G" });
+    assert.deepEqual(await celular.wifi(), ["Casa 2G", undefined]);
+  }));
+
+  test("quem atende no endereço de uma TV: só a da marca dela", com("lg", abrirLg, {}, async (tv, celular) => {
+    assert.deepEqual([await celular.atende(), await celular.atende("fire"), await celular.atende("lg", "127.0.7.7")], ["true", "false", "false"]);
   }));
 
   test("a LG que diz não, e a que esqueceu o celular", com("lg", abrirLg, {}, async (tv, celular) => {
@@ -252,6 +283,16 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.equal((await celular.olhar()).ligada, false);
   }));
 
+  test("a Fire TV conta em qual Wi-Fi está, com o nome entre aspas ou sem elas", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    const nomes = [];
+    for (const wifi of ["Casa 2G", '"Casa, 5G"', "<unknown ssid>", "<none>", "Vó <3"]) {
+      tv.wifi = wifi;
+      nomes.push((await celular.wifi())[0]);
+    }
+    assert.deepEqual(nomes, ["Casa 2G", "Casa, 5G", "Casa, 5G", "Casa, 5G", "Vó <3"], "fora de um Wi-Fi, vale o que ela já contou");
+  }));
+
   test("a Fire TV num aplicativo que não conta o que toca: o celular lê o som, as partes dele e o que está escrito", com("fire", abrirFire, {}, async (tv, celular) => {
     await celular.ligar();
     Object.assign(tv, { app: "br.com.claro.now.smarttvclient", som: "started", escrito: [["nome", 'Dark & "Cia"'], ["episodio", "T1 E2\nMentiras", "Episódio 2"], ["vazio", " "], ["", "12:34", "12:34"]] });
@@ -315,6 +356,18 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual([tv.teclas, tv.abriu.length], [["KEYCODE_WAKEUP"], 3]);
     tv.chaves.length = 0;
     assert.match(await celular.abrir({ link: episodio }), /NaoConhece/);
+  }));
+
+  test("a Google TV cujo Cast conta em qual Wi-Fi está, e a que não conta", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
+    await celular.olhar();
+    assert.equal(celular.ficha().wifi, undefined);
+    tv.rede = { wifi: { bssid: "", ssid: "", wpa_state: 0 } };
+    assert.deepEqual(await celular.wifi(), [undefined, undefined]);
+    tv.rede = { wifi: { ssid: "Apto 5G" } };
+    assert.deepEqual(await celular.wifi(), ["Apto 5G", undefined]);
+    // As mais antigas mandam tudo de uma vez, com o nome solto no meio.
+    tv.rede = { name: "Sala", ssid: "Apto 2G", ip_address: "10.0.0.9" };
+    assert.deepEqual(await celular.wifi(), ["Apto 2G", undefined]);
   }));
 
   test("a Google TV abre o endereço e, desligada, só quando é para a acordar", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {

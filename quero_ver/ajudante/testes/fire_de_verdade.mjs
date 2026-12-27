@@ -1,8 +1,8 @@
 /**
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
  * baseiam. Responde à pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e, já conhecido, confere o que ela
- * conta tocando, em pausa, na tela inicial, num aplicativo que não diz nada ao Android e apagada, e se ela abre um título pelo
- * endereço dele.
+ * conta tocando, em pausa, na tela inicial, num aplicativo que não diz nada ao Android e apagada, em qual Wi-Fi está e se ela abre
+ * um título pelo endereço dele.
  *
  * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
  * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
@@ -10,7 +10,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { peloSom } from "../../servidor/a_fundo.js";
@@ -104,6 +104,10 @@ await tocar("--ei posicao 600");
 let vista = await olhar();
 assert.deepEqual([vista.ligada, vista.app, vista.tocando, vista.titulo, vista.mais], [true, "quero.ver.tocador", true, "Dark", "Segredos"]);
 assert.ok(vista.posicao > 603_000 && vista.posicao < 660_000, `tocando desde os 600 s, está em ${vista.posicao}`);
+// Todo Android emulado está num Wi-Fi com este nome.
+const { wifi } = JSON.parse(readFileSync(join(conhecido, "fire-127.0.0.1.json"), "utf8"));
+dizer("está no Wi-Fi", wifi);
+assert.equal(wifi, "AndroidWifi");
 
 await tocar("--ei posicao 660 --ez pausa true");
 vista = await olhar();

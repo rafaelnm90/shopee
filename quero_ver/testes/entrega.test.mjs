@@ -199,6 +199,52 @@ test("fala só da TV que achou, e, quando não acha nenhuma, diz isso uma vez s�
   assert.equal((await naTv(4, [{ ...SALA, erro: "sem-wifi" }], { sessao: 3 }))[0], "O celular está sem Wi-Fi. Ligue o Wi-Fi dele, e eu começo a contar.");
 });
 
+test("a partir da versão 12, as TVs que não achou vêm marcadas, para ficarem à parte, e o que fazer sem nenhuma vem fora dos cartões", async () => {
+  const como = async (minuto, tvs, opcoes) => {
+    const { cartoes, nenhuma } = await olhar(minuto, tvs, { versao: 12, sessao: 0, ...opcoes });
+    return [cartoes.map(({ longe, texto }) => longe || texto), nenhuma];
+  };
+  const calada = { ...SALA, erro: "sem resposta" };
+  assert.deepEqual(await como(0, [LONGE, { ...LG, ...NO_INICIO }, calada]), [[true, "", true], ""]);
+  assert.deepEqual(await como(1, [LONGE, calada]), [[true, true], "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela."]);
+  assert.deepEqual(await como(2, [{ ...LG, erro: "sem-wifi" }, { ...SALA, erro: "sem-wifi" }]), [[true, true], "O celular está sem Wi-Fi. Ligue o Wi-Fi dele."]);
+  // A que esqueceu o celular está aqui, e a que ela via e acabou de desligar também.
+  assert.deepEqual(await como(3, [LONGE, { ...SALA, erro: "nao-conhece" }]), [[true, ""], ""]);
+  await foiVer(DUNA, { em: 10 });
+  await acompanhar(10, 40, { ...LG, ...NA_HBO }, { sessao: 10 });
+  for (const minuto of [41, 42, 43]) await olhar(minuto, [{ ...LG, erro: "sem resposta" }, LONGE], { versao: 12, sessao: null });
+  assert.deepEqual(await como(44, [{ ...LG, erro: "sem resposta" }, LONGE], { sessao: null }), [["Você parou Duna em 30 min.", true], ""]);
+});
+
+test("com o celular em outro Wi-Fi da casa, diz para qual passar: o da TV em que ele estava", async () => {
+  const olhou = async (minuto, tvs, sessao = null) => {
+    const ligadas = tvs.map(({ tv, tipo, apelido = "", wifi }) => ({ tv, tipo, apelido, wifi }));
+    const olhadas = tvs.map(({ apelido, wifi, ...uma }) => ({ em: as(minuto), ...uma }));
+    const { fixo, nenhuma } = (await ajudante("olhou", { versao: 12, sessao: sessao === null ? null : as(sessao), tvs: ligadas, olhadas })).dados;
+    return fixo?.texto ?? nenhuma;
+  };
+  const lg = { ...LG, apelido: "TV da vó", wifi: "Casa 2G" };
+  const quarto = { ...QUARTO, wifi: "Loja" };
+  const longe = (tv) => ({ ...tv, erro: "outro-wifi" });
+  const geral = "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela.";
+  assert.equal(await olhou(0, [longe(quarto), longe(lg)]), geral, "nenhuma respondeu ainda");
+  await olhou(1, [{ ...quarto, ...NO_INICIO }, longe(lg)]);
+  await olhou(30, [longe(quarto), { ...lg, ...NO_INICIO }]);
+  const passe = "Não achei nenhuma TV neste Wi-Fi. TV da vó fica no Wi-Fi Casa 2G: passe o celular para ele";
+  assert.equal(await olhou(60, [longe(quarto), longe(lg)]), `${passe}.`);
+  assert.equal(await olhou(61, [longe(quarto), { ...lg, erro: "sem resposta" }]), geral, "a que está neste Wi-Fi pode ser a dele, desligada");
+  assert.equal(await olhou(62, [longe(quarto), { ...longe(lg), wifi: "" }]), geral, "sem o nome do Wi-Fi, não há o que dizer");
+  await foiVer(DUNA, { em: 70 });
+  assert.equal(await olhou(70, [longe(quarto), longe(lg)], 70), `${passe}, e eu começo a contar.`);
+  // O que já contava espera o celular voltar.
+  for (let minuto = 71; minuto <= 81; minuto++) await olhou(minuto, [longe(quarto), { ...lg, ...NA_HBO }], 70);
+  await olhou(82, [longe(quarto), longe(lg)]);
+  assert.equal(await olhou(88, [longe(quarto), longe(lg)]), "Parado em 9 min: o celular foi para outro Wi-Fi. Volto a contar quando ele voltar ao Wi-Fi Casa 2G.");
+  // Depois de umas horas, ele pode estar em qualquer outra casa.
+  assert.equal(await olhou(82 + 170, [longe(quarto), longe(lg)]), `${passe}.`);
+  assert.equal(await olhou(82 + 190, [longe(quarto), longe(lg)]), geral);
+});
+
 test("usa o nome que a pessoa deu à TV; antes de começar, ninguém diz que o título está nela", async () => {
   await foiVer(DUNA);
   assert.deepEqual((({ titulo, texto, comecou, chamando }) => [titulo, texto, comecou, chamando])((await dono("GET", "ajudante")).naTv), ["Duna", "Procurando a sua TV…", false, true]);

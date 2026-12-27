@@ -175,7 +175,7 @@ export const jaPassa = ({ mistura: { vez }, certoEm, entregue, abrir }) => Boole
 
 /** Como a mistura está, em uma frase, para o aviso que fica no celular e para o app. */
 export function comoEstaAMistura(vendo) {
-  const { mistura: { fila, vez, pergunta }, noticia, semTv, achada, abrir, certo, certoEm, visto, partes: [{ ms }] } = vendo;
+  const { mistura: { fila, vez, pergunta }, noticia, semTv, achada, longe, abrir, certo, certoEm, visto, partes: [{ ms }] } = vendo;
   const item = oItem(vendo);
   const depois = fila[vez + 1] ? ` Depois: ${fila[vez + 1].nome}.` : " É o último da fila.";
   if (pergunta === "sinal") return `Faz mais de 4 horas que você não mexe em nada. Toque em Continuar, e abro ${nomeDele(vendo)} na TV.`;
@@ -183,7 +183,7 @@ export function comoEstaAMistura(vendo) {
   if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Procurando a sua TV…";
   if (desligou(vendo)) return `TV desligada. Você parou em ${minutos(visto)}. Para voltar, ligue a TV e toque em Continuar.`;
   const eEle = certoEm ? "sigo daqui" : `${jaPassa(vendo) ? "abro" : "começo por"} ${nomeDele(vendo)} ${onde(item)}`;
-  if (semTv && (semTv === "sem-wifi" || !certo)) return semNenhumaTv(semTv, eEle);
+  if (semTv && (semTv === "sem-wifi" || !certo)) return semNenhumaTv(semTv, eEle, longe);
   if (abrir && achada && !achada.abre) return `Só a Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei ${achada.nome}. Nela, sorteie um e toque em Vamos assistir.`;
   if (abrir) return `${achada?.nome || "A TV"} está desligada. Ligue, e eu ${eEle}.`;
   if (!certoEm) return estaAbrindo(vendo) ? `Abrindo ${onde(item)}.` : `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;

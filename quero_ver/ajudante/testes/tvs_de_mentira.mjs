@@ -96,10 +96,11 @@ async function atender(tv, endereco, portas) {
  * que só atende na outra e não sabe dizer se está ligada nem se toca. O `aceita` é a resposta da pessoa à pergunta na tela, com
  * null para quem não responde, a `demora`, quanto ela leva, e o `mais`, {serviço: resposta}, o que a TV sabe além do que o
  * ajudante pergunta. A `foto` são os bytes da que ela tira da tela, null na que não tira, e a `fotoEm`, o endereço em que diz que ela
- * está, no lugar do certo. O que o celular mandou abrir ou fechar fica no `mandou`, [serviço, dados].
+ * está, no lugar do certo. O `wifi` é o nome do em que ela está, vazio na que está no cabo e null na que não sabe dizer. O que o celular
+ * mandou abrir ou fechar fica no `mandou`, [serviço, dados].
  */
 export async function abrirLg(endereco, { nova = true } = {}) {
-  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, foto: null, fotoEm: "", fotos: 0, mandou: [], aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
+  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, foto: null, fotoEm: "", fotos: 0, wifi: "Casa 2G", mandou: [], aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
   let caminhoDaFoto;
   /** Cada foto fica num endereço só dela. */
   const fotografar = () => {
@@ -122,7 +123,11 @@ export async function abrirLg(endereco, { nova = true } = {}) {
       tv.chaves.add(chave);
       conversa.mandar({ type: "registered", id, payload: { "client-key": chave } });
     };
+    const emQueRede = () => tv.wifi !== null && {
+      wired: { state: tv.wifi ? "disconnected" : "connected" }, wifi: tv.wifi ? { state: "connected", interfaceName: "wlan0", ssid: tv.wifi } : { state: "disconnected" },
+    };
     const respostas = {
+      [`com.webos.service.connectionmanager/${nova ? "getStatus" : "getstatus"}`]: emQueRede,
       "com.webos.applicationManager/getForegroundAppInfo": () => ({ appId: tv.app, windowId: "", processId: "1" }),
       "com.webos.service.tvpower/power/getPowerState": () => nova && { state: tv.ligada, processing: tv.andamento },
       "com.webos.media/getForegroundAppInfo": () => nova && { foregroundAppInfo: tv.tocando ? [{ appId: tv.app, playState: tv.tocando, type: "media" }] : [] },
@@ -198,12 +203,13 @@ function noControle(campos) {
 }
 
 /**
- * A Google TV que já conhece o celular: {ligada, app, quieta, mandou, tecla}. Diz se está ligada e, sem a `quieta`, o aplicativo da
- * frente. Só atende à tecla de ligar e desligar, como a de verdade, e a `tecla` diz se ela "liga", "teima" ou fica "muda". O que o
- * celular mandou abrir ou apertar fica no `mandou`, em letras.
+ * A Google TV que já conhece o celular: {ligada, app, quieta, mandou, tecla, rede}. Diz se está ligada e, sem a `quieta`, o aplicativo da
+ * frente. Só atende à tecla de ligar e desligar, como a de verdade, e a `tecla` diz se ela "liga", "teima" ou fica "muda". A `rede` é o
+ * que o Cast dela conta da rede em que está, null na que não conta nada. O que o celular mandou abrir ou apertar fica no `mandou`, em
+ * letras.
  */
 export async function abrirGoogleConhecida(endereco) {
-  const tv = { ligada: true, tecla: "liga", app: "com.google.android.apps.tv.launcherx", quieta: false, mandou: [] };
+  const tv = { ligada: true, tecla: "liga", app: "com.google.android.apps.tv.launcherx", quieta: false, rede: null, mandou: [] };
   const conversar = (ligacao) => {
     const comoEsta = () => {
       ligacao.write(noControle({ 40: { 1: Number(tv.ligada) } }));
@@ -230,7 +236,12 @@ export async function abrirGoogleConhecida(endereco) {
       }
     });
   };
-  return atender(tv, endereco, [[tls.createServer({ ...certificado(), requestCert: true, rejectUnauthorized: false }, conversar), 6466]]);
+  const paginas = http.createServer(({ url }, resposta) => {
+    const tem = tv.rede && url === "/setup/eureka_info?params=wifi";
+    resposta.writeHead(tem ? 200 : 404, { "content-type": "application/json" });
+    resposta.end(tem ? JSON.stringify(tv.rede) : "");
+  });
+  return atender(tv, endereco, [[tls.createServer({ ...certificado(), requestCert: true, rejectUnauthorized: false }, conversar), 6466], [paginas, 8008]]);
 }
 
 /**
@@ -274,14 +285,15 @@ function lerChave(texto) {
 }
 
 /**
- * A Fire TV: {forca, app, sessao, som, escrito, abre, aceita, marcada}. Roda de verdade o comando que o celular manda, com os
+ * A Fire TV: {forca, app, sessao, som, escrito, abre, wifi, aceita, marcada}. Roda de verdade o comando que o celular manda, com os
  * programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O `som` é o estado do que o aplicativo toca,
- * o `escrito`, o que há na tela, e o `abre`, os endereços que cada aplicativo abre, {começo do endereço: [telas]}. O que o celular
+ * o `escrito`, o que há na tela, o `wifi`, o nome do em que ela está, como ela o escreve, e o `abre`, os endereços que cada aplicativo
+ * abre, {começo do endereço: [telas]}. O que o celular
  * mandou abrir fica no `abriu`, e as teclas que apertou, nas `teclas`. A `marcada` recebe a vez da pergunta e diz se a pessoa marcou a
  * caixinha de lembrar do celular.
  */
 export async function abrirFire(endereco) {
-  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, abriu: [], teclas: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
+  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, wifi: "Casa 2G", abriu: [], teclas: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
   const servidor = net.createServer((ligacao) => {
     let guardado = Buffer.alloc(0);
     let entrou = false;
@@ -319,7 +331,7 @@ export async function abrirFire(endereco) {
       const comando = corpo.toString().replace(/^shell:|\0$/g, "");
       const { PATH } = process.env;
       const emLetras = (o) => (o ? JSON.stringify(o) : "");
-      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, ABRE: emLetras(tv.abre) };
+      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, WIFI: tv.wifi, ABRE: emLetras(tv.abre) };
       execFile("sh", ["-c", comando], { env }, (_, escrito) => {
         if (comando.includes("uiautomator")) tv.pagina &&= "acordada";
         if (comando.startsWith("am start ")) tv.abriu.push(comando.match(/ -d '(.*)' -n '(.*)'$/).slice(1));

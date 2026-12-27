@@ -23,8 +23,10 @@ import quero.ver.ajudante.tv.Identidade;
 /** O que o ajudante guarda no celular: a que Quero Ver está ligado, com que passe, as TVs da pessoa e o que está acompanhando. */
 final class Guardado {
     private static final long SEM_SESSAO = -1;
-    /** O que está na ficha de uma TV porque a pessoa quis, e nenhuma olhada muda: o nome que lhe deu e se é para deixá-la de lado. */
-    private static final List<String> DA_PESSOA = List.of("apelido", "ignorada");
+    /** O que está na ficha de uma TV porque a pessoa quis, e nenhuma olhada muda: o nome dela, o do Wi-Fi e se é para deixá-la de lado. */
+    private static final List<String> DA_PESSOA = List.of("apelido", "meuWifi", "ignorada");
+    /** As marcas que contam em que Wi-Fi estão. A Google TV às vezes conta. */
+    private static final List<String> CONTAM_O_WIFI = List.of("lg", "fire");
 
     private final Context contexto;
     private final SharedPreferences gaveta;
@@ -85,6 +87,17 @@ final class Guardado {
         return apelido.isEmpty() ? tv.optString("nome") : apelido;
     }
 
+    /** O nome do Wi-Fi em que a TV está: o que ela contou ou, da que não conta, o que a pessoa escreveu. Vazio é não saber. */
+    static String wifi(JSONObject tv) {
+        String dela = tv.optString("wifi");
+        return dela.isEmpty() ? tv.optString("meuWifi") : dela;
+    }
+
+    /** Se ela vai contar o nome do Wi-Fi quando ele a encontrar: a que já ouviu a pergunta e não contou não conta mais. */
+    static boolean vaiContarOWifi(JSONObject tv) {
+        return CONTAM_O_WIFI.contains(tv.optString("tipo")) && tv.optLong("wifiEm") == 0;
+    }
+
     /** Se é para olhar para ela: a pessoa pode deixar uma de lado sem a tirar daqui. */
     static boolean olha(JSONObject tv) {
         return !tv.optBoolean("ignorada");
@@ -103,12 +116,15 @@ final class Guardado {
         gaveta.edit().putString("tvs", new JSONArray(tvs).toString()).remove("tv").apply();
     }
 
-    /** Guarda a TV na frente das outras, no lugar da ficha que já houvesse dela, com o nome que a pessoa lhe deu. Duas com o mesmo nome na rede não daria para distinguir. */
+    /**
+     * Guarda a TV na frente das outras, no lugar da ficha que já houvesse dela, com os nomes que a pessoa deu a ela e ao Wi-Fi. Duas com o
+     * mesmo nome na rede não daria para distinguir.
+     */
     void guardarTv(JSONObject tv) throws JSONException {
         // A tela e quem olha as TVs mexem na lista ao mesmo tempo.
         synchronized (Guardado.class) {
             JSONObject antiga = guardada(tv);
-            if (antiga != null) tv.put("apelido", antiga.optString("apelido"));
+            if (antiga != null) tv.put("apelido", antiga.optString("apelido")).put("meuWifi", antiga.optString("meuWifi"));
             List<JSONObject> tvs = tvs();
             tvs.removeIf(outra -> chave(outra).equals(chave(tv)));
             List<String> nomes = tvs.stream().map(outra -> outra.optString("nome")).collect(Collectors.toList());
@@ -146,9 +162,9 @@ final class Guardado {
         });
     }
 
-    /** O nome que a pessoa quer para a TV. Vazio volta ao que ela tem na rede. */
-    void chamar(JSONObject tv, String nome) {
-        mudar(tv, guardada -> guardada.put("apelido", nome.equals(guardada.optString("nome")) ? "" : nome));
+    /** O nome que a pessoa quer para a TV e o do Wi-Fi dela. O da TV, vazio, volta ao que ela tem na rede. */
+    void chamar(JSONObject tv, String nome, String wifi) {
+        mudar(tv, guardada -> guardada.put("apelido", nome.equals(guardada.optString("nome")) ? "" : nome).put("meuWifi", wifi));
     }
 
     /** Se a pessoa quer que ele olhe para a TV. */

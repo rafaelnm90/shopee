@@ -444,15 +444,19 @@ async function abrirOAjudante() {
   celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; am start -n ${AJUDANTE}/.Tela`);
   await celular.achar("Tudo ligado", 60);
 }
-/** Troca o nome de uma TV na tela do ajudante. */
-async function darNome(tv, nome) {
+/** Troca o nome de uma TV na tela do ajudante e, da que não conta em qual Wi-Fi está, diz qual é o `wifi`. */
+async function darNome(tv, nome, wifi) {
   await tocarRolando(tv);
   await celular.achar(NO_NOME);
   celular.foto("o nome da TV");
   // O de antes vem escolhido: o que se digita fica no lugar dele.
   celular.shell(`input text ${nome}`);
+  // O Enter do teclado passa ao lugar seguinte.
+  if (wifi) celular.shell(`input keyevent ENTER; input text ${wifi}`);
+  celular.foto("os nomes escritos");
   await celular.tocar(/^Pronto$/);
   await celular.achar(new RegExp(`^${nome}$`));
+  if (wifi) await celular.achar(`Wi-Fi ${wifi}`);
   await ate("o servidor sabe o nome", async () => (await ajudante()).tv.includes(nome) && nome, 20);
 }
 const chaves = () => celular.tela().filter((no) => no.classe === "Switch");
@@ -555,9 +559,10 @@ if (ligou && TRECHO === "tvs") {
     await celular.achar("Tudo ligado", 40);
     await ate("cada TV conta o que mostra", () => {
       const cartoes = celular.escrito();
-      return /TV LG \| Olhar para TV LG \| [^|]*TV ativa agora, na Netflix\./.test(cartoes) && cartoes.includes(aDeAntes.replace(" (já ligada)", "")) && !/Vendo como ela está/.test(cartoes) && cartoes;
+      return /TV LG \| Wi-Fi Casa 2G \| Olhar para TV LG \| [^|]*TV ativa agora, na Netflix\./.test(cartoes) && cartoes.includes(aDeAntes.replace(" (já ligada)", "")) && !/Vendo como ela está/.test(cartoes) && cartoes;
     }, 40);
     celular.foto("duas TVs ligadas");
+    conferir("as duas estão por perto", !/Suas (outras )?TVs/.test(celular.escrito()), celular.escrito());
     dizer("no servidor:", JSON.stringify(await ajudante()));
   });
 
@@ -749,7 +754,7 @@ if (ligou && TRECHO === "versoes") {
 
   const podeSeTrocar = await parte("a permissão de se atualizar, e a versão nova que entra sozinha quando ele é aberto", async () => {
     await abrirOAjudante();
-    await darNome(chaves()[0].texto.replace("Olhar para ", ""), "Sala");
+    await darNome(chaves()[0].texto.replace("Olhar para ", ""), "Sala", "Casa-5G");
     await rolarAte(/^Atualização automática$/);
     celular.foto("a permissão que falta");
     await celular.tocar(/^Atualização automática$/);
@@ -768,7 +773,7 @@ if (ligou && TRECHO === "versoes") {
     await ate("o Quero Ver sabe qual é a versão", oServidorSabe, 60);
     await celular.tocarEm(await abrirAGaveta(/^Ajudante atualizado$/));
     await celular.achar("Tudo ligado");
-    conferir("a TV continua lá, com o nome", /Sala/.test(celular.escrito()) && chaves().length === 1, celular.escrito());
+    conferir("a TV continua lá, com os nomes", /Sala \| Wi-Fi Casa-5G/.test(celular.escrito()) && chaves().length === 1, celular.escrito());
     conferir("o aviso saiu", !avisos().some((a) => /^Ajudante atualizado/.test(a)));
   });
 

@@ -30,6 +30,8 @@ final class Vigia {
     /** De quanto em quanto tempo ele procura as TVs que sumiram do endereço delas: enquanto a pessoa vê algo e no resto do dia. */
     private static final long PROCURAR_VENDO = 10 * UM_MINUTO;
     private static final long PROCURAR_SOZINHO = 6 * 60 * UM_MINUTO;
+    /** E de quanto em quanto tenta, do mesmo Wi-Fi, as que parecem estar em outro. */
+    private static final long TENTAR_AS_DE_LONGE = 2 * UM_MINUTO;
     private static final int MAIS_OLHADAS = 500;
     /** Os erros que o servidor conhece pelo nome (SEM_TV, no servidor/ajudante.js). */
     private static final String SEM_WIFI = "sem-wifi";
@@ -42,6 +44,9 @@ final class Vigia {
     private static final List<JSONObject> porMandar = new ArrayList<>();
     /** As TVs de que ele está tirando uma foto porque o servidor pediu, pela chave delas: uma de cada vez. */
     private static final Set<String> fotografando = ConcurrentHashMap.newKeySet();
+    /** Quando ele tentou as TVs que parecem estar em outro Wi-Fi e o endereço que o celular tinha. */
+    private static volatile long tentouEm;
+    private static volatile String tentouDe = "";
 
     private Vigia() {}
 
@@ -140,14 +145,14 @@ final class Vigia {
     }
 
     /**
-     * As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, o que a pessoa lhes deu e, das que o contam, os
-     * aplicativos que têm, {código: nome}, para ele saber qual abrir.
+     * As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, o que a pessoa lhes deu, o do Wi-Fi delas e, das que o
+     * contam, os aplicativos que têm, {código: nome}, para ele saber qual abrir.
      */
     private static JSONArray quais(List<JSONObject> tvs) throws JSONException {
         JSONArray quais = new JSONArray();
         for (JSONObject tv : tvs) {
             JSONObject esta = new JSONObject().put("tv", tv.optString("nome")).put("tipo", tv.optString("tipo")).put("apelido", tv.optString("apelido"));
-            quais.put(esta.put("aplicativos", tv.optJSONObject("aplicativos")));
+            quais.put(esta.put("wifi", Guardado.wifi(tv)).put("aplicativos", tv.optJSONObject("aplicativos")));
         }
         return quais;
     }
@@ -162,28 +167,57 @@ final class Vigia {
         long em = System.currentTimeMillis();
         Identidade identidade = guardado.identidade();
         Wifi wifi = Wifi.agora(contexto);
-        List<JSONObject> rodada = new ArrayList<>();
-        // A que não está em casa demora a não responder: uma de cada vez, ela atrasaria as outras.
-        ExecutorService turma = Executors.newFixedThreadPool(tvs.size());
-        try {
-            List<Future<Map<String, Object>>> respostas = new ArrayList<>();
-            for (JSONObject tv : tvs) respostas.add(turma.submit(() -> daTv(guardado, tv, wifi, identidade)));
-            for (int i = 0; i < tvs.size(); i++) rodada.add(new JSONObject(comErro(respostas.get(i))).put("em", em).put("tv", tvs.get(i).optString("nome")).put("tipo", tvs.get(i).optString("tipo")));
-        } finally {
-            turma.shutdown();
-        }
+        List<JSONObject> rodada = aCadaUma(tvs, em, tv -> daTv(guardado, tv, wifi, identidade, false));
+        if (!sozinho && wifi != null && rodada.stream().allMatch(vista -> vista.has("erro"))) tentarAsDeLonge(guardado, tvs, rodada, wifi, identidade);
         boolean alguma = rodada.stream().anyMatch(Vigia::ligada);
         if (wifi != null && rodada.stream().anyMatch(vista -> podeTerMudado(vista.optString("erro"), alguma))) procurarAsMesmas(guardado, wifi, identidade, sozinho, alguma);
         return rodada;
     }
 
-    /** O que uma TV mostra agora. Lança o erro de quem não a achou. */
-    private static Map<String, Object> daTv(Guardado guardado, JSONObject ficha, Wifi wifi, Identidade identidade) throws IOException {
+    private interface Pergunta {
+        Map<String, Object> a(JSONObject tv) throws IOException, JSONException, InterruptedException;
+    }
+
+    /** Pergunta a todas ao mesmo tempo: a que não está em casa demora a não responder, e, uma de cada vez, ela atrasaria as outras. */
+    private static List<JSONObject> aCadaUma(List<JSONObject> tvs, long em, Pergunta pergunta) throws JSONException {
+        List<JSONObject> rodada = new ArrayList<>();
+        ExecutorService turma = Executors.newFixedThreadPool(tvs.size());
+        try {
+            List<Future<Map<String, Object>>> respostas = new ArrayList<>();
+            for (JSONObject tv : tvs) respostas.add(turma.submit(() -> pergunta.a(tv)));
+            for (int i = 0; i < tvs.size(); i++) rodada.add(new JSONObject(comErro(respostas.get(i))).put("em", em).put("tv", tvs.get(i).optString("nome")).put("tipo", tvs.get(i).optString("tipo")));
+        } finally {
+            turma.shutdown();
+        }
+        return rodada;
+    }
+
+    /**
+     * Uma casa pode ter mais de um Wi-Fi, e o celular, de um deles, chegar à TV que está no outro. Quando nenhuma respondeu, vale tentar as
+     * que parecem estar em outra rede: a que atender e for mesmo ela entra na `rodada`, e dali em diante ele sabe que deste também a vê.
+     */
+    private static void tentarAsDeLonge(Guardado guardado, List<JSONObject> tvs, List<JSONObject> rodada, Wifi wifi, Identidade identidade) throws JSONException {
+        List<JSONObject> deLonge = new ArrayList<>();
+        for (int i = 0; i < tvs.size(); i++) if (rodada.get(i).optString("erro").equals(OUTRO_WIFI)) deLonge.add(tvs.get(i));
+        long agora = System.currentTimeMillis();
+        if (deLonge.isEmpty() || (wifi.endereco.equals(tentouDe) && agora - tentouEm < TENTAR_AS_DE_LONGE)) return;
+        tentouDe = wifi.endereco;
+        tentouEm = agora;
+        List<JSONObject> tentadas = aCadaUma(deLonge, rodada.get(0).getLong("em"), tv -> {
+            if (!new Procura(wifi, identidade).atende(tv)) throw new IOException("daqui, ninguém atende por ela");
+            return daTv(guardado, tv, wifi, identidade, true);
+        });
+        for (JSONObject vista : tentadas) if (!vista.has("erro")) rodada.replaceAll(antes -> antes.optString("tv").equals(vista.optString("tv")) ? vista : antes);
+    }
+
+    /** O que uma TV mostra agora. Lança o erro de quem não a achou. A `deLonge` parece estar em outro Wi-Fi, e se tenta mesmo assim. */
+    private static Map<String, Object> daTv(Guardado guardado, JSONObject ficha, Wifi wifi, Identidade identidade, boolean deLonge) throws IOException, JSONException {
         if (wifi == null) return Map.of("erro", SEM_WIFI);
         // Em outra casa, o endereço pode ser o de outro aparelho qualquer: nem se pergunta.
-        if (!wifi.alcanca(ficha.optString("endereco")) && !wifi.alcanca(ficha.optString("deOnde"))) return Map.of("erro", OUTRO_WIFI);
+        if (!deLonge && !wifi.podeTer(ficha)) return Map.of("erro", OUTRO_WIFI);
         String antes = ficha.toString();
         Map<String, Object> vista = Tv.de(ficha, wifi, identidade).olhar(guardado.leituras());
+        if (deLonge) ficha.put("deOnde", wifi.endereco);
         if (!ficha.toString().equals(antes)) guardado.aprender(ficha);
         return vista;
     }
@@ -235,7 +269,11 @@ final class Vigia {
             // Sozinho, ele pode estar no Wi-Fi de outro lugar, e com uma TV ligada é provável que seja nela: só pergunta, sem bater na porta de ninguém.
             for (JSONObject achada : new Procura(wifi, identidade).procurar(sozinho || algumaLigada ? null : wifi.endereco)) {
                 if (achada.optString("id").isEmpty()) continue;
-                for (JSONObject tv : guardado.tvs()) if (Guardado.chave(tv).equals(Guardado.chave(achada))) guardado.aprender(tv.put("endereco", achada.optString("endereco")));
+                String endereco = achada.optString("endereco");
+                for (JSONObject tv : guardado.tvs()) {
+                    // Com outro endereço, ela pode ter mudado também de Wi-Fi: é hora de perguntar de novo.
+                    if (Guardado.chave(tv).equals(Guardado.chave(achada)) && !tv.optString("endereco").equals(endereco)) guardado.aprender(tv.put("endereco", endereco).put("wifiEm", 0));
+                }
             }
         } catch (JSONException e) {
             Log.w(REGISTRO, "sem procura: " + e);

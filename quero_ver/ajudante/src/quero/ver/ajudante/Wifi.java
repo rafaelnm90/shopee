@@ -13,6 +13,7 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
+import org.json.JSONObject;
 import quero.ver.ajudante.tv.Rede;
 
 /** O Wi-Fi em que o celular está agora, por onde se chega à TV mesmo com uma VPN ligada ou com a internet vindo do chip. */
@@ -50,6 +51,11 @@ final class Wifi implements Rede {
         } catch (UnknownHostException e) {
             return false;
         }
+    }
+
+    /** Se esta TV pode estar aqui: o endereço dela, ou o que o celular tinha quando chegou a ela, é desta rede. */
+    boolean podeTer(JSONObject tv) {
+        return alcanca(tv.optString("endereco")) || alcanca(tv.optString("deOnde"));
     }
 
     private static long numero(String endereco) throws UnknownHostException {

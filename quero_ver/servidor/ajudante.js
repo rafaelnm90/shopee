@@ -26,7 +26,7 @@ import {
   saiuDosOutros, soOLugar,
 } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
-import { abreNela, abreSozinha, acordaSozinha, anotarNoDiario, codigosDe, ehEste, inteiro, mexeNaLg, nomeDoServico, olhadaCerta, servicoDa, texto } from "./tv.js";
+import { abreNela, abreSozinha, acordaSozinha, anotarNoDiario, codigosDe, deOndeSaiu, ehEste, inteiro, mexeNaLg, nomeDoServico, olhadaCerta, servicoDa, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
 
 /**
@@ -63,6 +63,8 @@ const DORMIR = 15 * 60;
 const LENDO = 5 * 60;
 /** A primeira versão do ajudante que lê a tela da TV. */
 const SABE_LER = 6;
+/** A primeira que põe à parte, na tela dela, as TVs que não achou. */
+const SEPARA_AS_DE_LONGE = 12;
 
 export const TABELAS_DO_AJUDANTE = [
   "CREATE TABLE IF NOT EXISTS ajudantes (marca TEXT PRIMARY KEY, nome TEXT NOT NULL, desde INTEGER NOT NULL, tv TEXT NOT NULL DEFAULT '', tipo TEXT NOT NULL DEFAULT '', versao INTEGER NOT NULL DEFAULT 0, noticia INTEGER NOT NULL DEFAULT 0)",
@@ -240,44 +242,49 @@ function avisosDeQueParou({ em, t, partes, parte, marcada, duvida, presumo, vist
 /**
  * O ajudante olhou as TVs: {versao, celular, sessao, parado, tvs, olhadas}, a versão dele, o nome do celular, a hora do Vamos
  * assistir que o chamou (null quando ele acordou sozinho), a última vez em que o celular não o deixou acordar, {de, ate}, as TVs que a
- * pessoa quer que ele olhe agora, {tv, tipo, apelido, aplicativos}, os da LG em {código: nome}, e as olhadas na ordem, com as que ficaram
- * sem internet para mandar. Cada olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm fora delas, e as que têm
- * a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a pessoa lhe deu é o `apelido`. As
- * versões até a 4 não mandam as `tvs`, e valem as da última rodada.
+ * pessoa quer que ele olhe agora, {tv, tipo, apelido, wifi, aplicativos}, os da LG em {código: nome}, e as olhadas na ordem, com as que
+ * ficaram sem internet para mandar. Cada olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm fora delas, e as
+ * que têm a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a pessoa lhe deu é o `apelido`,
+ * e o `wifi`, o nome do Wi-Fi em que ela está, quando se sabe. As versões até a 4 não mandam as `tvs`, e valem as da última rodada.
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
  * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o que abrir numa TV, se houver (`abrirNaTv`: {tv, link, aplicativos,
  * acordar, pedidos, volta}, com o lugar dela na última rodada e os códigos do aplicativo do streaming ou, na LG, os pedidos do lg.js), a
  * LG para fotografar (`fotografar`: {tv, daqui}, em segundos), como está cada uma dessa rodada, para a tela dele (os `cartoes`, do
- * como_esta.js; em palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), e o que ler, da próxima vez, no aplicativo que
- * não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
+ * como_esta.js; em palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), o recado de quando não achou `nenhuma` e o que
+ * ler, da próxima vez, no aplicativo que não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
  */
 export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, parado, tv, tipo, tvs: ligadas, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !(brutas.length || Array.isArray(ligadas)) || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
   const olhadas = brutas.map((o) => olhadaCerta({ tv, tipo, ...o }));
   const rodadas = [...Map.groupBy(olhadas, ({ em }) => em).values()];
   const rodada = rodadas.at(-1) || [];
-  const daVez = Array.isArray(ligadas) ? ligadas.slice(0, MAIS_TVS).map((o) => ({ tv: texto(o?.tv, 80), tipo: texto(o?.tipo, 20), apelido: texto(o?.apelido, 40), aplicativos: osAplicativos(o?.aplicativos) })) : rodada;
+  const daVez = Array.isArray(ligadas) ? ligadas.slice(0, MAIS_TVS).map(aFicha) : rodada;
   const juntas = (oQue) => daVez.map(oQue).join(", ").slice(0, 200);
   await banco.prepare("UPDATE ajudantes SET nome = COALESCE(NULLIF(?6, ''), nome), tv = ?2, tipo = ?3, versao = ?4, noticia = ?5 WHERE marca = ?1")
     .bind(quem, juntas((o) => o.apelido || o.tv), juntas((o) => o.tipo), inteiro(versao) ?? 0, agora, texto(celular, 60)).run();
   await lerAFundo(banco, brutas, olhadas);
-  await anotarNoDiario(gaveta, brutas, olhadas);
+  const diario = await anotarNoDiario(gaveta, brutas, olhadas);
   const fichas = new Map(daVez.map((o) => [o.tv, o]));
   for (const olhada of olhadas) {
     const { tv: nome, tipo: marca } = olhada;
-    const { apelido, aplicativos } = fichas.get(nome) || {};
+    const { apelido, wifi, aplicativos } = fichas.get(nome) || {};
     const naLg = mexeNaLg(marca, versao);
-    Object.assign(olhada, { abre: abreSozinha(marca, versao), acorda: acordaSozinha(marca, versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome });
+    Object.assign(olhada, { abre: abreSozinha(marca, versao), acorda: acordaSozinha(marca, versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome, wifi });
   }
+  const longe = deOndeSaiu(diario, rodada);
+  for (const olhada of rodada) olhada.longe = longe;
   await comATela(gaveta, rodada);
   await anotarParado(gaveta, parado);
   await largarATvDesligada(gaveta, quem, daVez, agora);
   const { resposta, vendo, onde } = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : { resposta: NADA };
-  const cartoes = cartoesDa(rodada, vendo, onde);
+  const { cartoes, nenhuma } = cartoesDa(rodada, vendo, onde, versao >= SEPARA_AS_DE_LONGE);
   const tvs = cartoes.map(emPalavras);
-  return { ...resposta, cartoes, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
+  return { ...resposta, cartoes, nenhuma, tvs, naTv: tvs[0], aFundo: versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir) : undefined };
 }
+
+/** Uma das TVs que a pessoa quer que ele olhe, conferida. */
+const aFicha = (o) => ({ tv: texto(o?.tv, 80), tipo: texto(o?.tipo, 20), apelido: texto(o?.apelido, 40), wifi: texto(o?.wifi, 40), aplicativos: osAplicativos(o?.aplicativos) });
 
 /** Os aplicativos que uma TV diz que tem, conferidos: {código: nome}. */
 function osAplicativos(brutos) {
@@ -364,7 +371,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     olhada.deOutro ||= aindaNaoEEle(vendo, olhada, em);
     return passar(vendo, olhada);
   });
-  Object.assign(vendo, { noticia: agora, olhou: em, achada: aAchada(vendo, ultima) });
+  Object.assign(vendo, { noticia: agora, olhou: em, achada: aAchada(vendo, ultima), longe: ultima.longe });
   largarOEndereco(vendo, ultima);
   await aprenderAAbrir(gaveta, vendo);
   avisar(await marcar(banco, gaveta, vendo.t, vistas, agora, vendo));

@@ -14,10 +14,11 @@ import org.json.JSONObject;
 
 /**
  * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele, os
- * dois com o relato do que viram na última linha, `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO [LEITURAS]`
- * mostra o que a TV conta, com as leituras a fundo que o servidor pediria, `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor
- * mandaria (Tv.java) e mostra o que ela respondeu, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO` mostra
- * só o que o Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
+ * dois com o relato do que viram na última linha, `atende TIPO ENDERECO` diz se alguém atende nele por ela, `ligar TIPO ENDERECO` pede o
+ * código no teclado, `olhar TIPO ENDERECO [LEITURAS]` mostra o que a TV conta, com as leituras a fundo que o servidor pediria,
+ * `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor mandaria (Tv.java) e mostra o que ela respondeu, `foto TIPO ENDERECO ARQUIVO`
+ * guarda a foto da tela dela, e `cast ENDERECO` mostra só o que o Google Cast dela conta. A identidade do celular fica no arquivo
+ * identidade.p12 da pasta em que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -36,6 +37,10 @@ public final class Olhar {
             Procura procura = new Procura(REDE, identidade);
             (args[0].equals("em") ? procura.em(args[1]) : procura.procurar(args[1])).forEach(System.out::println);
             System.out.println(procura.relato());
+            return;
+        }
+        if (args[0].equals("atende")) {
+            System.out.println(new Procura(REDE, identidade).atende(new JSONObject().put("tipo", args[1]).put("endereco", args[2])));
             return;
         }
         if (args[0].equals("cast")) {
