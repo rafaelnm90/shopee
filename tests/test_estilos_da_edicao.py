@@ -355,27 +355,44 @@ ALTO_LIVRE = {"lugares_nos_momentos": [[0.3, 3.3, ["alto_esquerda", "meio"]], [8
 CURTOS = {"textos": [{"inicio": 0.5, "texto": "O visor é nítido"}]}
 
 
-@pytest.mark.parametrize("quadro, textos, marcas, escolhas, lado", [
-    ({}, {}, {}, {}, "direita"),
-    ({"no_alto": True}, {}, {}, {}, ""),                                                 # o alto também está cheio
-    ({"no_meio": False}, {}, {}, {}, ""),                                                # o lugar de sempre está vazio
-    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["meio"]]]}, {}, {}, ""),                  # a IA viu o produto no alto
-    ({}, {"lugares_nos_momentos": []}, {}, {}, ""),
-    ({}, {"por_cima": [[10.0, 60.0, 12.0, 20.0, 0.0, 9.0]]}, {}, {}, ""),                # o título do criador no alto
-    ({}, {}, {"rostos": [(0.0, 9.0, 150, 300)]}, {}, ""),
-    ({}, {}, {"rostos": [(0.0, 9.0, 700, 900)]}, {}, "direita"),
-    ({}, {}, {"textos": []}, {}, ""),                                                    # alguém fala: a legenda fica no meio
-    ({}, {"ao_lado_dela": (60, 463)}, {}, {}, ""),
-    ({}, {}, {}, {"miniatura": "esquerda"}, ""),
-    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["alto_direita"]]]}, {}, {"miniatura": "esquerda"}, "esquerda"),
-    ({}, {}, {}, {"miniatura": "sem"}, "")])
-def test_o_texto_vai_no_alto_quando_o_produto_esta_no_lugar_dele(monkeypatch, quadro, textos, marcas, escolhas, lado):
+@pytest.mark.parametrize("quadro, textos, marcas, escolhas, medidos, lado", [
+    ({}, {}, {}, {}, [], "direita"),
+    ({"no_alto": True}, {}, {}, {}, [], ""),                                             # o alto também está cheio
+    ({"no_meio": False}, {}, {}, {}, [], ""),                                            # o lugar de sempre está vazio
+    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["meio"]]]}, {}, {}, [], ""),              # a IA viu o produto no alto
+    ({}, {"lugares_nos_momentos": []}, {}, {}, [], ""),
+    ({}, {"por_cima": [[10.0, 60.0, 12.0, 20.0, 0.0, 9.0]]}, {}, {}, [], ""),            # o título do criador no alto, em 9 dos 12 s
+    ({}, {"por_cima": [[10.0, 60.0, 12.0, 20.0, 0.0, 3.0]]}, {}, {}, [], "direita"),
+    # O rosto que a IA diz (o do relógio, por exemplo) só conta com o servidor achando algum.
+    ({}, {}, {"rostos": [(0.0, 9.0, 150, 300)]}, {}, [], "direita"),
+    ({}, {}, {"rostos": [(0.0, 9.0, 150, 300)]}, {}, [(2.0, 200, 160, 320, 300)], ""),
+    ({}, {}, {"rostos": [(0.0, 9.0, 700, 900)]}, {}, [(2.0, 200, 700, 320, 900)], "direita"),
+    ({}, {}, {"textos": []}, {}, [], ""),                                                # alguém fala: a legenda fica no meio
+    ({}, {"ao_lado_dela": (60, 463)}, {}, {}, [], ""),
+    ({}, {}, {}, {"miniatura": "esquerda"}, [], ""),
+    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["alto_direita"]]]}, {}, {"miniatura": "esquerda"}, [], "esquerda"),
+    ({}, {}, {}, {"miniatura": "sem"}, [], "")])
+def test_o_texto_vai_no_alto_quando_o_produto_esta_no_lugar_dele(monkeypatch, quadro, textos, marcas, escolhas, medidos, lado):
     # Exemplo de 27/12/2026: "O visor é nítido" em cima do visor do relógio, com a parede vazia no alto da tela.
     monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [_quadro_de_teste(**quadro) for _ in tempos])
-    achado = ee._no_alto("v.mp4", {**ALTO_LIVRE, **textos}, {**CURTOS, **marcas}, escolhas, 12.0)
-    assert achado == lado
+    monkeypatch.setattr(ee.rostos, "do_video", lambda video: medidos)
+    onde = lambda: ee._no_alto("v.mp4", {**ALTO_LIVRE, **textos}, {**CURTOS, **marcas}, escolhas, 12.0)
+    achado, ocupado = onde()
+    assert achado == lado and (not ocupado or textos.get("por_cima"))
     monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [])
-    assert ee._no_alto("v.mp4", {**ALTO_LIVRE, **textos}, {**CURTOS, **marcas}, escolhas, 12.0) == ""
+    assert onde() == ("", [])
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+def test_no_tempo_em_que_ha_algo_no_alto_o_texto_fica_no_lugar_de_sempre(som_do_video, estilo):
+    curtos = [{"inicio": 0.5, "fim": 4.0, "texto": "O visor é nítido", "forte": "nítido", "emoji": ""},
+              {"inicio": 4.5, "fim": 8.0, "texto": "Conto todos os meus passos", "forte": "passos", "emoji": ""}]
+    p = plano(estilo, texto="", duracao=12.0, textos={"no_alto": edicao_video.MINIATURA_A_DIREITA},
+              marcas={"textos": curtos, "fala": "", "arremate": None, "alto_ocupado": [(5.0, 6.0)]})
+    assert [texto["faixa"][0] for texto in p["textos"]] == [ee.TOPO_NO_COMERCIAL, ee.TOPO] and ee.defeitos_do_plano(p) == []
+    assert "x" in p["textos"][0]["linhas"][0] and "x" not in p["textos"][1]["linhas"][0]
+    assert p["textos"][1]["coluna"] == ee.LARGURA_DOS_TEXTOS and "coluna" not in p["textos"][0]
+    assert ee._tempo_coberto([(1.0, 3.0), (2.0, 4.0), (6.0, 6.5)]) == 3.5 and ee._tempo_coberto([]) == 0
 
 
 @pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])

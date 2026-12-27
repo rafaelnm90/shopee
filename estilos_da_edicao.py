@@ -99,7 +99,7 @@ PERTO_NO_COMERCIAL, LETRA_MINIMA_NO_COMERCIAL = 1.04, 50
 # px de 720x1280 (o do alto até onde a câmera do estilo traz a imagem), quanto desenho a mais o de sempre precisa ter, o mínimo para
 # haver algo ali e quantos quadros a conta olha. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 LUGAR_DE_SEMPRE, LUGAR_DO_ALTO = (110, 390, 610, 620), (64, 144, 463, 360)
-MAIS_CHEIO, TEM_ALGO, QUADROS_OLHADOS = 1.2, 5.0, 24
+MAIS_CHEIO, TEM_ALGO, QUADROS_OLHADOS, PARTE_DO_ALTO_OCUPADO = 1.2, 5.0, 24, 1 / 3
 ABAIXO_DO_ALTO = 110                # px: o emoji da Zoeira continua embaixo do texto, também com ele no alto
 # px entre os textos e ela, porque o contorno da letra passa um pouco da medida; e a menor letra ali, para a palavra comprida caber.
 FOLGA_DA_MINIATURA, MENOR_AO_LADO_DELA = 14, 28
@@ -1445,33 +1445,57 @@ def _desenho(quadro, caixa):
 
 def _no_alto(video, textos, marcas, escolhas, duracao):
     """
-    O lado da miniatura quando os textos curtos vão no alto, ao lado dela, e não no meio da tela: o alto está livre em todos os
-    momentos em que a IA o conferiu (lugares_nos_momentos), sem rosto nem coisa do criador, e o lugar de sempre deles tem bem mais
-    desenho que ele, porque é onde o produto está. "" quando eles ficam no lugar de sempre: com alguém falando (a legenda divide a tela
-    com a chamada vermelha, que é do alto), com a miniatura fora do canto dela ou sem a conta.
+    (lado, ocupado) dos textos curtos que vão no alto, ao lado da miniatura, e não no meio da tela. lado: o da miniatura, quando o alto
+    está livre em todos os momentos em que a IA o conferiu (lugares_nos_momentos) e o lugar de sempre deles tem bem mais desenho que
+    ele, porque é onde o produto está; "" quando eles ficam no lugar de sempre: com alguém falando (a legenda divide a tela com a
+    chamada vermelha, que é do alto), com a miniatura fora do canto dela, com o alto ocupado por mais de PARTE_DO_ALTO_OCUPADO do vídeo
+    ou sem a conta. ocupado: [(início, fim)] em que um rosto ou uma coisa do criador está lá, e o texto desse tempo fica no lugar de
+    sempre. O rosto que a IA diz só conta quando o servidor também acha algum no vídeo (rostos).
     """
     import edicao_video
     lado = escolhas.get("miniatura") or edicao_video.MINIATURA_A_DIREITA
     lugar = {edicao_video.MINIATURA_A_DIREITA: "alto_esquerda", edicao_video.MINIATURA_A_ESQUERDA: "alto_direita"}.get(lado)
     momentos = textos.get("lugares_nos_momentos") or ()
-    if not lugar or not marcas.get("textos") or textos.get("da_foto") or textos.get("ao_lado_dela") \
-            or not momentos or any(lugar not in lugares for _de, _ate, lugares in momentos):
-        return ""
-    por_cima = [faixa[2:4] for faixa in (*(marcas.get("rostos") or ()), *_do_criador(textos.get("por_cima")))]
-    if any(topo < LUGAR_DO_ALTO[3] and base > LUGAR_DO_ALTO[1] for topo, base in por_cima):
-        return ""
+    if not lugar or not marcas.get("textos") or textos.get("da_foto") or textos.get("ao_lado_dela") or not momentos:
+        return "", []
+
+    def fica(porque):
+        registro_processos.registrar("shopee_video", PROCESSO_DO_LUGAR, NO_MEIO, porque, ok=None)
+        return "", []
+    if any(lugar not in lugares for _de, _ate, lugares in momentos):
+        return fica("a IA viu o alto ocupado")
+    medidos = rostos.alturas(rostos.do_video(video), duracao)
+    no_caminho = [*(marcas.get("rostos") or () if medidos else ()), *medidos, *_do_criador(textos.get("por_cima"))]
+    ocupado = [(de, ate) for de, ate, topo, base in no_caminho if topo < LUGAR_DO_ALTO[3] and base > LUGAR_DO_ALTO[1]]
+    if _tempo_coberto(ocupado) > PARTE_DO_ALTO_OCUPADO * duracao:
+        return fica(f"um rosto ou o que o criador pôs no alto, {_tempo_coberto(ocupado):.0f} de {duracao:.0f} s")
     from PIL import ImageFilter
     quantos = min(QUADROS_OLHADOS, max(6, round(duracao)))
     quadros = [quadro.convert("L").filter(ImageFilter.GaussianBlur(1)).filter(ImageFilter.FIND_EDGES)
                for quadro in videos.quadros_dos_tempos(video, [(i + 0.5) * duracao / quantos for i in range(quantos)])]
     if not quadros:
-        return ""
+        return fica("sem os quadros")
     do_meio, do_alto = (statistics.median(_desenho(quadro, caixa) for quadro in quadros)
                         for caixa in (LUGAR_DE_SEMPRE, LUGAR_DO_ALTO))
-    vai = do_meio >= TEM_ALGO and do_meio >= MAIS_CHEIO * do_alto
-    registro_processos.registrar("shopee_video", PROCESSO_DO_LUGAR, NO_ALTO if vai else NO_MEIO,
-                                 f"desenho: {do_meio:.1f} no meio, {do_alto:.1f} no alto", ok=None)
-    return lado if vai else ""
+    desenho = f"desenho: {do_meio:.1f} no meio, {do_alto:.1f} no alto"
+    if do_meio < TEM_ALGO or do_meio < MAIS_CHEIO * do_alto:
+        return fica(desenho)
+    registro_processos.registrar("shopee_video", PROCESSO_DO_LUGAR, NO_ALTO, desenho, ok=None)
+    return lado, ocupado
+
+
+def _tempo_coberto(tempos):
+    """Os segundos cobertos por [(início, fim)], uma vez só onde eles se encontram."""
+    total, ate = 0.0, 0.0
+    for inicio, fim in sorted(tempos):
+        total, ate = total + max(0.0, fim - max(inicio, ate)), max(ate, fim)
+    return total
+
+
+def _no_lugar_de_sempre(letra, marcas):
+    """A letra e as marcas do texto que fica no meio da tela, num vídeo em que os outros vão no alto (_no_alto)."""
+    return {chave: valor for chave, valor in letra.items() if chave not in ("no_comercial", "coluna")}, \
+        {chave: valor for chave, valor in marcas.items() if chave not in ("no_alto", "meio_ao_lado")}
 
 
 PROCESSO_DO_LUGAR = "edição do vídeo: lugar dos textos do estilo"
@@ -1584,16 +1608,20 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
             else min(seguinte, inicio + O_CURTO_FICA, bloco[0].get("ate", duracao))
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
-        linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
-        faixa, na_de_sempre = _faixa(marcas), not _la_em_cima(marcas)
+        # No tempo em que o alto está ocupado, o texto fica no lugar de sempre, mesmo com os outros no alto.
+        fora_do_alto = marcas.get("no_alto") and any(de < fim and ate > inicio for de, ate in marcas.get("alto_ocupado") or ())
+        da_letra, daqui = _no_lugar_de_sempre(letra, marcas) if fora_do_alto else (letra, marcas)
+        linhas = _linhas_do_meme(bloco, da_letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, da_letra)
+        faixa, na_de_sempre = _faixa(daqui), not _la_em_cima(daqui)
         if na_de_sempre:
-            linhas, alturas, altura = _na_altura_da_faixa(linhas, letra, estilo, faixa[1] - faixa[0] - FOLGA_DO_ALTO)
-            centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
+            linhas, alturas, altura = _na_altura_da_faixa(linhas, da_letra, estilo, faixa[1] - faixa[0] - FOLGA_DO_ALTO)
+            centro = _centro_do_bloco(inicio, fim, altura, estilo, daqui)
             # A perna do "g" e do "ç" desce mais que a conta da linha: o que se vê do bloco também fica acima do pé da faixa.
-            desce = max(altura / 2, alturas[-1] - altura / 2 + _tinta(_frase(linhas[-1]["palavras"], letra), letra, linhas[-1]["tam"])[1])
+            desce = max(altura / 2, alturas[-1] - altura / 2 + _tinta(_frase(linhas[-1]["palavras"], da_letra), da_letra,
+                                                                      linhas[-1]["tam"])[1])
             centro = None if centro is None else min(centro, math.floor(faixa[1] - desce))
         else:
-            linhas, alturas, altura, centro = _no_alto_do_comercial(linhas, letra, estilo)
+            linhas, alturas, altura, centro = _no_alto_do_comercial(linhas, da_letra, estilo)
         if centro is None:
             continue                    # o texto do criador ocupa o lugar todo: o nosso não entra por cima dele
         # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
@@ -1601,13 +1629,14 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
                 and faixa[0] + altura / 2 <= centro_de_antes <= faixa[1] - desce:
             centro = centro_de_antes
         centro_de_antes = centro
-        alto_do_bloco, x = centro - altura / 2, _meio_da_faixa(marcas)
+        alto_do_bloco, x = centro - altura / 2, _meio_da_faixa(daqui)
         prontas = []
         for linha, meio in zip(linhas, alturas):
             prontas.append({"tam": linha["tam"], "y": round(alto_do_bloco + meio), **({"x": x} if x != MEIO else {}),
                             "palavras": [{"texto": _na_letra(p, letra), "t": round(max(0.0, p["t"] - ADIANTA), 2),
                                           "forte": bool(p["forte"])} for p in linha["palavras"]]})
-        textos.append({"fim": round(fim, 2), "linhas": prontas, "faixa": list(faixa)})
+        textos.append({"fim": round(fim, 2), "linhas": prontas, "faixa": list(faixa),
+                       **({"coluna": _coluna(da_letra)} if fora_do_alto else {})})
         lugares.append((round(inicio, 2), round(fim, 2), round(alto_do_bloco + altura), bloco))
     return textos, lugares
 
@@ -2092,7 +2121,7 @@ def defeitos_do_plano(plano):
             meia = _largura(frase, letra, linha["tam"]) / 2 + linha["tam"] * CONTORNO_POR_TAMANHO
             if pe_de_antes is not None and alto < pe_de_antes - 1.5:
                 achados.add(LINHA_NA_OUTRA)
-            if alto < topo - 20 or pe > base + 8 or meia > _coluna(letra) / 2 + 12:
+            if alto < topo - 20 or pe > base + 8 or meia > (texto.get("coluna") or _coluna(letra)) / 2 + 12:
                 achados.add(FORA_DO_LUGAR)
             pe_de_antes = pe
         caixas.append((entrada, texto["fim"], pe_de_antes))
@@ -2185,7 +2214,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
             # Basta uma das duas respostas da IA (ou o robô, que já pôs a dele com a narração) dizer que há música.
             marcas["musica"] = True
             marcas["musica_certa"] = bool(textos.get("musica_certa"))
-        textos["no_alto"] = _no_alto(video, textos, marcas, escolhas, duracao)
+        textos["no_alto"], marcas["alto_ocupado"] = _no_alto(video, textos, marcas, escolhas, duracao)
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)

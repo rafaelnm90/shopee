@@ -396,7 +396,9 @@ def fazer_as_amostras(quantas=3, de_novo=None):
             estilos_da_edicao.ULTIMO.clear()
             motivo, jeito, _detalhe = edicao_video.editar_para_postar(entrada, foto, destino, nome, estilo=estilo,
                                                                       anotar=anotado.setdefault(sobra, {}))
-            anotado[sobra]["textos_do_estilo"] = (estilos_da_edicao.ULTIMO.get("marcas") or {}).get("diario") or []
+            lugar = registro_processos.sequencia("shopee_video", estilos_da_edicao.PROCESSO_DO_LUGAR, "2000-01-01 00:00:00")
+            anotado[sobra].update(textos_do_estilo=(estilos_da_edicao.ULTIMO.get("marcas") or {}).get("diario") or [],
+                                  lugar_dos_textos=[str(valor) for valor in lugar[-1][2:4]] if lugar else [])
             segundos = f" ({videos.duracao(destino):.0f} s)" if os.path.exists(destino) else ""
             como.append(f"{sobra}: {motivo or jeito}{segundos}")
         for video, sobra in ((arquivo, "como_veio"), (curto, "curto_sem_edicao"), *(
