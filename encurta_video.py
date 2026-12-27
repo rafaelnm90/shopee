@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 
+import avisar_rafael
 import edicao_video
 import estilos_da_edicao
 import mudancas_rafael
@@ -328,13 +329,36 @@ def fazer_as_amostras(quantas=3):
     return 0 if feitas else 1
 
 
+def mandar_as_amostras(quais):
+    """
+    As amostras que o Claude viu e aprovou (quais: os números, separados por vírgula), do caso mais novo, no privado do Rafael: um álbum
+    por vídeo, com o inteiro ao lado do encurtado. No log, só quantas foram.
+    """
+    import casos_robo
+    casos = sorted(nome for nome in os.listdir(casos_robo.PASTA) if nome.endswith("-curtos")) if os.path.isdir(casos_robo.PASTA) else []
+    numeros = [numero.strip() for numero in (quais or "").split(",") if numero.strip().isdigit()]
+    foram = 0
+    for ordem, numero in enumerate(numeros, 1):
+        par = [os.path.join(casos_robo.PASTA, casos[-1], f"{numero}_{sobra}.mp4") for sobra in ("inteiro", "curto")] if casos else []
+        if not par or not all(os.path.exists(caminho) for caminho in par):
+            continue
+        inteiro, curto = (round(videos.duracao(caminho)) for caminho in par)
+        foram += bool(avisar_rafael.mandar_videos_lado_a_lado(par, (
+            f"🎬 Exemplo {ordem} de {len(numeros)} (P475): o mesmo vídeo, inteiro e encurtado pelo servidor.\n\n"
+            f"1º: inteiro, como é hoje, com {inteiro} segundos.\n2º: encurtado, com {curto} segundos.\n\nNada está ligado ainda.")))
+    print(f"Exemplos mandados: {foram} de {len(numeros)}")
+    return 0 if foram and foram == len(numeros) else 1
+
+
 def main(argumentos):
     if argumentos[:1] == ["contar"]:
         return contar()
+    if argumentos[:1] == ["mandar"]:
+        return mandar_as_amostras(argumentos[1] if len(argumentos) > 1 else "")
     if argumentos[:1] == ["amostras"]:
         quantas = argumentos[1] if len(argumentos) > 1 else ""
         return fazer_as_amostras(int(quantas) if quantas.isdigit() else 3)
-    print("uso: encurta_video.py contar | amostras [QUANTAS]")
+    print("uso: encurta_video.py contar | amostras [QUANTAS] | mandar N,N,N")
     return 2
 
 

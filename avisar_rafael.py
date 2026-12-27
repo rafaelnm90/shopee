@@ -8,8 +8,9 @@ usa o mandar_texto para levar o link da tela do Android, o mudancas_rafael.py ma
 por aqui cada mudança do Claude com o antes e o depois, o
 postador_shopee_video.py usa o mandar_foto para o print do rascunho, e o
 robo_shopee_video.py usa o mandar_video para o vídeo que o Google recusou e o baixar
-para o vídeo que o Rafael postou à mão, no recurso da punição dele, e o
-carrosseis.py, o mandar_album para a amostra dos carrosséis.
+para o vídeo que o Rafael postou à mão, no recurso da punição dele, o
+carrosseis.py, o mandar_album para a amostra dos carrosséis, e o encurta_video.py, o
+mandar_videos_lado_a_lado para os exemplos do vídeo encurtado.
 
     python3 avisar_rafael.py "assunto da pendência" [link da sessão do Claude]
 
@@ -220,6 +221,34 @@ def mandar_album(caminhos, legenda=""):
     return _enviar_com_arquivos("sendMediaGroup", {"media": json.dumps(fotos, ensure_ascii=False)},
                                 [(f"foto{numero}", f"slide_{numero + 1:02d}.jpg", "image/jpeg", caminho)
                                  for numero, caminho in enumerate(caminhos)])
+
+
+def mandar_videos_lado_a_lado(caminhos, legenda=""):
+    """
+    De 2 a 10 vídeos num álbum só no privado do Rafael (sendMediaGroup), um ao lado do outro, com a legenda no 1º. Devolve True se o
+    Telegram aceitou; False sem mandar quando, juntos, passam do que o bot envia.
+    """
+    if not FOTOS_NO_ALBUM[0] <= len(caminhos) <= FOTOS_NO_ALBUM[1]:
+        raise ValueError("o álbum leva de 2 a 10 vídeos")
+    if sum(os.path.getsize(caminho) for caminho in caminhos) > LIMITE_DO_VIDEO:
+        return False
+    import videos
+    itens, arquivos = [], []
+    with tempfile.TemporaryDirectory() as pasta:
+        for numero, caminho in enumerate(caminhos):
+            medidas = videos.medidas_do_envio(caminho)
+            capa = medidas.pop("capa", b"")
+            item = {"type": "video", "media": f"attach://video{numero}", "supports_streaming": True, **medidas}
+            arquivos.append((f"video{numero}", f"video_{numero + 1}.mp4", "video/mp4", caminho))
+            if capa:
+                item["thumbnail"] = f"attach://capa{numero}"
+                arquivos.append((f"capa{numero}", f"capa_{numero + 1}.jpg", "image/jpeg", os.path.join(pasta, f"capa_{numero}.jpg")))
+                with open(arquivos[-1][3], "wb") as arquivo:
+                    arquivo.write(capa)
+            itens.append(item)
+        if legenda:
+            itens[0]["caption"] = legenda[:1000]
+        return _enviar_com_arquivos("sendMediaGroup", {"media": json.dumps(itens, ensure_ascii=False)}, arquivos)
 
 
 def enviar(assunto, link=""):
