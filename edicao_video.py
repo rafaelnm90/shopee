@@ -1962,7 +1962,8 @@ def abertura_dos_textos(textos, formula):
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
                       "Shopee; quem vê compra tocando no produto, e a loja não é nossa: nunca escreva link, bio, site, "
-                      "loja ou lojinha;\n")
+                      "loja ou lojinha; depois de \"garanta o seu\" vem o produto, pelo nome que todo mundo usa (o relógio, a "
+                      "mochila), nunca uma parte ou uma função dele;\n")
 # Como cada texto é escrito, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a palavra que
 # todo mundo conhece no lugar da técnica (quem não sabe o que é um cueiro passa direto pelo vídeo dele), o que mais
 # importa a quem compra no lugar de como o produto é, a frase que se fala em voz alta sem travar e nada de pressa
@@ -2596,8 +2597,8 @@ PROMPT_DA_REVISAO = (
     "não troque palavra certa, não acrescente nem tire nada. Responda só com o mesmo JSON, as mesmas chaves e os textos "
     "revisados, e mais a chave \"sem_sentido\": a lista das chaves dos textos que, lidos sozinhos na tela, ninguém entende, "
     "porque a frase foi cortada no meio ou as palavras não combinam (ex.: \"Garanta o seu brinquedo anti\", \"Cores intensas "
-    "com acabamento\", \"Fechando o teste com cheiro\"). Gíria, piada, exagero e frase curta de quem conversa têm sentido e "
-    "não entram nela; sem nenhum, []:\n{textos}")
+    "com acabamento\", \"Fechando o teste com cheiro\", \"Garanta o seu toque inteligente\", porque ninguém compra um toque). "
+    "Gíria, piada, exagero e frase curta de quem conversa têm sentido e não entram nela; sem nenhum, []:\n{textos}")
 # Com mais de um em cada três sem sentido, é a IA que não entendeu o pedido: ficam todos.
 SEM_SENTIDO_DEMAIS = 3
 # A revisão que muda mais que a ortografia (outra frase, palavra a mais ou a menos, texto cortado)
@@ -7041,7 +7042,8 @@ def fazer_as_amostras_dos_textos():
           f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
     for amostra in feitas:
         for estilo, dito in amostra.get("estilos", {}).items():
-            da_versao = [porque for *_resto, porque in dito["momentos"] if not porque.startswith(estilos_da_edicao.OUTRA_VERSAO)]
+            da_versao = [porque for *_resto, porque in dito["momentos"]
+                         if not porque.startswith((estilos_da_edicao.OUTRA_VERSAO, estilos_da_edicao.NA_CONFERENCIA))]
             print(f"Textos curtos, {estilo}: {da_versao.count('')} em {len(da_versao)} momento(s), {dito['segundos']} s; fora: "
                   f"{', '.join(sorted(filter(None, da_versao))) or 'nenhum'}")
     return 0 if feitas else 1

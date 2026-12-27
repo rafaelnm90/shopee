@@ -393,8 +393,10 @@ def fazer_as_amostras(quantas=3, de_novo=None):
             if versao not in ("", sobra):
                 continue
             destino = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_{sobra}.mp4")
+            estilos_da_edicao.ULTIMO.clear()
             motivo, jeito, _detalhe = edicao_video.editar_para_postar(entrada, foto, destino, nome, estilo=estilo,
                                                                       anotar=anotado.setdefault(sobra, {}))
+            anotado[sobra]["textos_do_estilo"] = (estilos_da_edicao.ULTIMO.get("marcas") or {}).get("diario") or []
             segundos = f" ({videos.duracao(destino):.0f} s)" if os.path.exists(destino) else ""
             como.append(f"{sobra}: {motivo or jeito}{segundos}")
         for video, sobra in ((arquivo, "como_veio"), (curto, "curto_sem_edicao"), *(

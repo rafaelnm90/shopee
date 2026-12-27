@@ -1236,6 +1236,32 @@ def test_o_texto_que_a_imagem_nao_mostra_da_lugar_a_outro(conferencia):
     assert conferencia.anotados == [(ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 1 tirado(s) de 4")]
 
 
+def test_a_piada_lida_ao_pe_da_letra_fica(conferencia):
+    # O exemplo da mochila de 27/12/2026: a historinha engraçada, escrita com as imagens na mão, voltou da conferência como "Estojo
+    # solto", "Estojo na lateral", "Muitas divisórias" e "Mochila completa".
+    curtos = [_curto(0.0, "Levei a casa inteira pra aula"), _curto(3.0, "Coube até o que não precisava"),
+              _curto(6.0, "A preta é a cara da rica"), _curto(9.0, "Pronta pra guerra diária")]
+    resposta = {"textos": [
+        {"numero": 1, "na_imagem": "mochila azul com o estojo", "combina": False, "outro": "Estojo solto"},
+        {"numero": 2, "na_imagem": "o estojo aberto", "combina": False, "outro": "Muitas divisórias"},
+        {"numero": 3, "na_imagem": "mochila azul de costas", "combina": False, "outro": "A azul é a cara da rica"},
+        {"numero": 4, "na_imagem": "mochila azul de frente", "combina": True}]}
+    conferencia.resposta, diario = resposta, []
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0, das_imagens=True, diario=diario)
+    # O que diz outra cor continua trocado.
+    assert [t["texto"] for t in prontos] == ["Levei a casa inteira pra aula", "Coube até o que não precisava", "A azul é a cara da rica",
+                                             "Pronta pra guerra diária"]
+    assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.AO_PE_DA_LETRA, "3 recusado(s), 1 trocado(s) e 0 tirado(s) de 4")
+    assert diario[0] == [1, 0.0, 3.0, "mochila azul com o estojo", "Levei a casa inteira pra aula",
+                         f"{ee.NA_CONFERENCIA}: não combina, Estojo solto"] and diario[3][5] == f"{ee.NA_CONFERENCIA}: combina"
+    # A recusa de um só, ou de textos que a IA escreveu sem as imagens, vale como antes.
+    assert [t["texto"] for t in ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0)][:2] == ["Estojo solto", "Muitas divisórias"]
+    for item in resposta["textos"][1:3]:
+        item["combina"] = True
+    assert ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0, das_imagens=True)[0]["texto"] == "Estojo solto"
+    assert "Levei a casa inteira pra aula" in ee.PROMPT_DA_IMAGEM and "nunca uma etiqueta" in ee.PROMPT_DA_IMAGEM
+
+
 def test_a_cor_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
     # A amostra das 15h11 de 24/12/2026: "O chinelo branco estiloso" em cima do chinelo preto, com a conferência ligada.
     curtos = [_curto(0.0, "Passos leves todo dia"), _curto(3.0, "O branco combina com tudo"), _curto(6.0, "O marrom é um charme"),

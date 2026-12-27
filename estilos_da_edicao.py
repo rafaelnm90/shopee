@@ -483,16 +483,18 @@ PROMPT_DA_IMAGEM = (
     "se vê na imagem dele: a cor do produto, a parte que aparece, o que a mão ou a pessoa faz, onde o produto está (na mão, no "
     "pulso, no pé, na mesa) e, quando dá para ver, o cômodo da casa (sala de jantar, quarto, cozinha). Só depois compare com o texto. "
     "\"combina\": false quando ele fala de uma cor, uma parte, uma ação ou um lugar que não está em \"na_imagem\"; true quando "
-    "está, e também na frase de opinião ou de sentimento, que não descreve a imagem. Quando for false, escreva em \"outro\" o texto "
+    "está, e também na frase de opinião ou de sentimento, na piada, no exagero e na comparação (\"Levei a casa inteira pra aula\", na "
+    "mochila cheia), que não descrevem a imagem. Quando for false, escreva em \"outro\" o texto "
     "certo para essa imagem: troque só a palavra que não bate, quando dá (\"O preto combina com tudo\", na imagem do azul, vira \"O "
-    "azul combina com tudo\"); senão, um novo, no mesmo tom, que diga o que a pessoa ganha com o que aparece ali. Ele tem de 2 a 6 "
+    "azul combina com tudo\"); senão, um novo, no mesmo tom (o engraçado continua engraçado), que diga o que a pessoa ganha com o que "
+    "aparece ali, com verbo, e nunca uma etiqueta (\"Estojo solto\", \"Muitas divisórias\"). Ele tem de 2 a 6 "
     "palavras, até as letras que vêm no fim dele, em português certo, sem emoji, sem elogio que cabe em qualquer produto (bonito, "
     "lindo, estiloso) "
     "e diferente de todos os outros da lista. Em \"forte\", a palavra dele que fica maior. " + _NUNCA + "\n\nResponda só com um "
     "JSON: {{\"textos\": [{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"outro\": \"\", \"forte\": \"\"}}]}}, "
     "com um item para cada número.")
 PROCESSO_DA_IMAGEM = "edição do vídeo: textos conferidos com a imagem"
-COM_A_IMAGEM, SEM_A_CONFERENCIA = "conferidos", "sem a conferência"
+COM_A_IMAGEM, SEM_A_CONFERENCIA, AO_PE_DA_LETRA = "conferidos", "sem a conferência", "ao pé da letra, a historinha fica"
 ELOGIO_VAZIO = re.compile(r"\b(?:bonit|lind|estilos|maravilhos|incr[ií]ve|perfeit|surpreend|impression|encant|conquist)\w*"
                           r"|\btop\b|\bqualidade\b", re.IGNORECASE)
 # As cores que a IA chama de mais de um jeito contam como a mesma (o marrom ela também diz que é caramelo). Fora as que são
@@ -622,12 +624,15 @@ def ver_as_imagens(video, momentos, duracao, pedido, partes=None):
     return _por_numero((edicao_video._json_do_texto(resposta) or {}).get("textos"), len(momentos))
 
 
-def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False):
+def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False, das_imagens=False, diario=None):
     """
     Os textos curtos do vídeo sem fala conferidos com os quadros do momento de cada um: o que a imagem não mostra dá lugar ao
     que a IA escreve do que aparece ali, ou sai quando o novo não serve (_textos_curtos, sem ELOGIO_VAZIO nem repetido). fixo:
     o 1º é a frase do começo, já escolhida. Sem os quadros ou sem a resposta da IA, ficam todos como vieram; sobrando menos de
-    2, nenhum: o errado não vai para a tela.
+    2, nenhum: o errado não vai para a tela. das_imagens: a historinha já foi escrita com as imagens na mão (textos_dos_momentos); se a
+    IA recusa a metade dela ou mais, está lendo a piada ao pé da letra: num exemplo de 27/12/2026, a da mochila virou "Estojo solto",
+    "Muitas divisórias" e "Mochila completa". Aí ela fica, menos o que diz outra cor, outro cômodo ou outro lugar (_de_outra_imagem).
+    diario: a lista do textos_dos_momentos, que recebe também uma linha de cada texto conferido (NA_CONFERENCIA), para as amostras.
     """
     olhados = curtos[1:] if fixo else curtos
     if not olhados:
@@ -641,10 +646,15 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
                                      SEM_OS_QUADROS if respostas is None else SEM_A_RESPOSTA, ok=None)
         return curtos
     certos, trocados, tirados = [], 0, 0
+    recusados = sum((respostas.get(str(numero)) or {}).get("combina") is False for numero in range(1, len(olhados) + 1))
+    ao_pe_da_letra = das_imagens and recusados >= 2 and 2 * recusados >= len(olhados)
     for numero, (texto, (inicio, fim)) in enumerate(zip(olhados, momentos), 1):
         resposta = respostas.get(str(numero)) or {}
         vista = str(resposta.get("na_imagem") or "")
-        if resposta.get("combina") is not False and not _de_outra_imagem(texto["texto"], vista):
+        if diario is not None:
+            diario.append([numero, inicio, fim, vista, texto["texto"], f"{NA_CONFERENCIA}: " + (
+                "combina" if resposta.get("combina") is not False else f"não combina, {resposta.get('outro') or 'sem outro'}")])
+        if (resposta.get("combina") is not False or ao_pe_da_letra) and not _de_outra_imagem(texto["texto"], vista):
             certos.append(texto)
             continue
         novo = _textos_curtos([{"inicio": texto["inicio"], "texto": resposta.get("outro"), "forte": resposta.get("forte")}],
@@ -656,8 +666,9 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
             trocados += 1
         else:
             tirados += 1
-    registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, COM_A_IMAGEM,
-                                 f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}", ok=None)
+    registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, AO_PE_DA_LETRA if ao_pe_da_letra else COM_A_IMAGEM,
+                                 (f"{recusados} recusado(s), " if ao_pe_da_letra else "")
+                                 + f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}", ok=None)
     prontos = curtos[:1] * bool(fixo) + certos
     return prontos if len(prontos) >= 2 else []
 
@@ -758,7 +769,7 @@ SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
 DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
 APARECE_TARDE, NAO_APARECE, FORA_DO_CORPO = "aparece tarde", "não aparece", "fora do corpo"
 COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
-OUTRA_VERSAO, SERVIA = "outra versão", "servia"
+OUTRA_VERSAO, SERVIA, NA_CONFERENCIA = "outra versão", "servia", "na conferência"
 SEM_A_RESPOSTA, SEM_OS_QUADROS = "sem a resposta da IA", "sem os quadros"
 
 
@@ -1000,7 +1011,8 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     if frase and not na_cena:
         prontos.insert(0, _a_frase_abre(frase))
     # Quem escreveu não vê o próprio erro: a mesma IA, olhando só se cada texto pronto bate com a imagem dele, pega o que passou.
-    return _que_a_imagem_mostra(video, nome, prontos, duracao, do_produto, fixo=bool(frase) and not na_cena)
+    return _que_a_imagem_mostra(video, nome, prontos, duracao, do_produto, fixo=bool(frase) and not na_cena, das_imagens=True,
+                                diario=diario)
 
 
 def _a_mais_comprida(texto):
@@ -1066,9 +1078,10 @@ def marcas_da_ia(video, estilo, nome, palavras, duracao, textos=None):
         do_produto, abre = (textos or {}).get("marcas") or (), "" if na_cena else frase
         # Os textos saem das imagens de cada momento, enquanto a IA vê o vídeo inteiro para o resto; sem os das imagens, vão os
         # que ela escreve pelo vídeo, conferidos depois.
+        marcas["diario"] = []           # o que a IA escreveu e o porquê de cada linha, para as amostras (encurta_video)
         with ThreadPoolExecutor(1) as ao_lado:
-            dos_momentos = ao_lado.submit(contextvars.copy_context().run, textos_dos_momentos, video, estilo, nome, duracao,
-                                          frase, na_cena, do_produto, permitidos, None, tempo_da_chamada(textos, duracao))
+            dos_momentos = ao_lado.submit(contextvars.copy_context().run, textos_dos_momentos, video, estilo, nome, duracao, frase,
+                                          na_cena, do_produto, permitidos, marcas["diario"], tempo_da_chamada(textos, duracao))
             dados = _perguntar(video, _pedido_sem_fala(estilo, nome, duracao, _quantos_textos(estilo, duracao), frase, na_cena,
                                                        trocas))
             curtos = dos_momentos.result()
