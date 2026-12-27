@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DARK, DESLIGADA, DUNA, NA_HBO, NA_NETFLIX, NO_INICIO, QUARTO, SALA, acompanhar, ajudante, as, daLista, dono, episodios, foiVer, olhar, porNaLista, relogio, tocando, tocar } from "./sala_da_tv.mjs";
+import { DARK, DESLIGADA, DUNA, NA_HBO, NA_NETFLIX, NO_INICIO, QUARTO, SALA, acompanhar, ajudante, ambiente, as, daLista, dono, episodios, foiVer, olhar, porNaLista, relogio, tocando, tocar } from "./sala_da_tv.mjs";
 
 const LINK = "https://play.hbomax.com/video/watch/duna";
 const NA_REDE = { abrir: { s: "hbomax", link: LINK } };
@@ -14,6 +14,7 @@ const MUDA = { aFundo: { som: "4321\n" } };
 
 const naTv = async (minuto, tv, opcoes) => (({ fixo, espera, abrirNaTv }) => [fixo?.texto, espera, abrirNaTv])(await olhar(minuto, tv, { sessao: 0, versao: 10, ...opcoes }));
 const abrir = (tv, link = LINK) => ({ tv, link, aplicativos: ["com.wbd.stream", "com.hbo.hbonow"] });
+const gaveta = async (nome) => JSON.parse((await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = ?1").bind(nome).first())?.valor ?? "null");
 
 test("abre na TV que respondeu, conta desde que ele começa e marca sozinho no fim", async () => {
   await porNaLista(DUNA);
@@ -136,6 +137,35 @@ test("o toque dela acorda a TV desligada, se nenhuma outra pode estar ali; a que
   for (const outra of [{ ...LG, erro: "sem resposta" }, { ...QUARTO, ...DESLIGADA }]) assert.deepEqual(await naDaVersao(20, [desligada, outra]), [noQuarto, 10, null], outra.tv);
   await foiVer(DUNA, { em: 30, ...NA_REDE });
   assert.deepEqual(await naDaVersao(30, [desligada], 10), [noQuarto, 10, null], "o ajudante de antes não a acorda");
+});
+
+test("a TV de outra casa, com o Wi-Fi nos mesmos endereços, não impede o toque de acordar a daqui", async () => {
+  const [desligada, muda] = [{ ...SALA, ...DESLIGADA }, { erro: "sem resposta" }];
+  const varanda = { ...LG, ...NO_INICIO };
+  /** Se o toque, neste minuto, acorda a da sala, com a da varanda sem responder. */
+  const acorda = async (minuto) => {
+    await foiVer(DUNA, { em: minuto, ...NA_REDE });
+    return (await naTv(minuto, [desligada, { ...LG, ...muda }], { sessao: minuto, versao: 11 }))[2]?.acordar ?? false;
+  };
+  const olhou = (minuto, ...tvs) => olhar(minuto, tvs, { versao: 11 });
+  const esquecer = () => ambiente.BANCO.prepare("DELETE FROM segredos WHERE nome = 'vizinhas'").run();
+
+  assert.equal(await acorda(0), false, "ninguém sabe ainda onde fica a outra");
+  await olhou(20, varanda, { ...SALA, erro: "sem-wifi" });
+  assert.equal(await acorda(25), false, "do celular sem Wi-Fi, nada se aprende");
+  // Desligada, a da sala responderia: se ela se calou com a da varanda respondendo, as duas não estão na mesma casa.
+  await olhou(30, varanda, { ...SALA, ...muda });
+  assert.equal(await acorda(50), true);
+  // Quem já usava o ajudante não espera voltar à outra casa: o que as duas contaram antes já diz.
+  await esquecer();
+  assert.equal(await acorda(80), true);
+  assert.deepEqual(await gaveta("vizinhas"), { [LG.tv]: { [SALA.tv]: false } });
+  // As que já responderam juntas ficam na mesma casa, mesmo que depois uma se cale. A que esqueceu o celular também está ali.
+  await olhou(110, varanda, { ...SALA, erro: "nao-conhece" });
+  await olhou(115, varanda, { ...SALA, ...muda });
+  assert.equal(await acorda(120), false);
+  await esquecer();
+  assert.equal(await acorda(150), false);
 });
 
 test("a TV que não abriu: ele diz na hora, ou dois minutos depois, e continua pronto para contar", async () => {

@@ -117,7 +117,6 @@ test("com a TV desligada, espera ela ligar para abrir; se ela não liga em 20 mi
   const { fixo, espera, abrirNaTv } = await olhar(0, DESLIGADA, { sessao: 0 });
   assert.deepEqual([fixo.titulo, fixo.texto, espera, abrirNaTv], ["Sorteio automático", "TV da sala está desligada. Ligue, e eu começo por Rick and Morty T1 E1 na HBO Max.", 10, null]);
   assert.equal((await dono("GET", "ajudante")).naTv.comecou, false);
-  assert.equal((await olhar(0.05, DESLIGADA, { sessao: 0, versao: 11 })).abrirNaTv, null, "sozinho, ninguém acende a TV");
   assert.equal((await olhar(0.1, { erro: "sem resposta" }, { sessao: 0 })).fixo.texto, "Não achei nenhuma TV neste Wi-Fi. Ligue a sua, com o celular no mesmo Wi-Fi dela, e eu começo por Rick and Morty T1 E1 na HBO Max.");
   // Com o celular fora do Wi-Fi da TV, o recado diz para qual passar.
   relogio(0.2);
@@ -139,6 +138,34 @@ test("com a TV desligada, espera ela ligar para abrir; se ela não liga em 20 mi
   assert.equal((await olhar(215, NO_INICIO, { sessao: 200 })).abrirNaTv.link, endereco(RICK, 1));
   assert.equal((await olhar(234, NO_INICIO, { sessao: 200 })).fixo.texto, "A TV não abriu sozinha. Abra o episódio na HBO Max pelo controle ou toque em Pular.");
   assert.deepEqual(titulosDe((await olhar(236, NO_INICIO, { sessao: 200 })).avisos), ["O sorteio automático de Desenho não começou"]);
+});
+
+test("o toque dela liga a TV desligada, no começo e no Continuar; entre um episódio e outro, ninguém acende a TV", async () => {
+  const naDe11 = async (minuto, tv, opcoes) => (({ fixo, abrirNaTv }) => [fixo?.texto, abrirNaTv])(await olhar(minuto, tv, { sessao: 0, versao: 11, ...opcoes }));
+  await comecar();
+  assert.deepEqual(await naDe11(0, DESLIGADA), ["TV da sala está ligando, para abrir na HBO Max.", { ...paraAbrir(0, RICK, 1), acordar: true }]);
+  assert.deepEqual(await naDe11(0.2, NO_INICIO), ["Abrindo na HBO Max.", null]);
+  await naDe11(0.5, NA_HBO);
+  // Ela desligou a TV no meio. O Continuar é o toque dela.
+  for (const minuto of [5, 6, 7]) await naDe11(minuto, DESLIGADA);
+  assert.deepEqual(await naDe11(8, DESLIGADA, { versao: 10 }), ["TV desligada. Você parou em 5 min. Para voltar, ligue a TV e toque em Continuar.", null]);
+  assert.deepEqual(await naDe11(8.1, DESLIGADA), ["TV desligada. Você parou em 5 min. Para voltar, toque em Continuar, que eu ligo a TV.", null]);
+  await dono("PUT", "mistura", { em: as(9) });
+  assert.deepEqual((await naDe11(9, DESLIGADA, { sessao: 9 }))[1], { ...paraAbrir(0, RICK, 1), acordar: true });
+  // A que não acorda espera ser ligada.
+  await ajudante("abriu", { link: endereco(RICK, 1), disse: "continua desligada" });
+  assert.deepEqual(await naDe11(9.2, DESLIGADA, { sessao: 9 }), ["TV da sala está desligada. Ligue, e eu começo por Rick and Morty T1 E1 na HBO Max.", null]);
+
+  // Ela desligou a TV entre um episódio e outro, e a resposta que abriria o seguinte se perdeu no caminho.
+  await comecar(FILA, { em: 100 });
+  await naDe11(100, NO_INICIO, { sessao: 100 });
+  assert.deepEqual(await naDe11(100.2, DESLIGADA, { sessao: 100 }), ["Abrindo na HBO Max.", null], "só diz que está ligando a TV que ele acordou");
+  let minuto = 101;
+  for (let abriu = null; !abriu; minuto += 0.5) [, abriu] = await naDe11(minuto, minuto < 122 ? NA_HBO : NO_INICIO, { sessao: 100 });
+  relogio(minuto);
+  const olhadas = [{ em: as(minuto - 0.5), ...SALA, ...NO_INICIO }, { em: as(minuto), ...SALA, ...DESLIGADA }];
+  const { fixo, abrirNaTv } = (await ajudante("olhou", { versao: 11, sessao: as(100), olhadas })).dados;
+  assert.deepEqual([fixo.texto, abrirNaTv], ["TV da sala está desligada. Ligue, e eu abro BoJack Horseman T1 E1 na Netflix.", null]);
 });
 
 test("Pular abre o seguinte na hora, pelo aviso ou pelo app, e o pulado não é marcado nem volta; Parar acaba com tudo", async () => {

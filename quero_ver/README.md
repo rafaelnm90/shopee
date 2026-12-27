@@ -289,7 +289,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   episódio. Como ela não conta o que passa, o ajudante fotografa a tela dela sozinho, ~~só depois do toque e só até o vídeo começar~~
   (mudou no mesmo dia, abaixo): a foto diz se falta escolher o perfil ou dar o play, e o tempo só conta com o vídeo na tela. A foto não
   fica guardada, só o que estava escrito nela, e a chave de cada TV, na tela do ajudante, desliga isso também. E o toque acorda a Google TV
-  e a Fire TV desligadas, mas só quando nenhuma outra TV dele pode estar ali: ninguém quer a da sala acesa por quem está no quarto.
+  e a Fire TV desligadas, mas só quando nenhuma outra TV dele pode estar ali: ninguém quer a da sala acesa por quem está no quarto. Duas
+  casas podem ter o Wi-Fi com os mesmos endereços, e aí a TV da outra casa parece só desligada: por isso ele aprende quais já responderam
+  juntas. No Sorteio automático, o toque que a acorda é o que começa ou continua; entre um episódio e outro, ninguém acende a TV.
 - 27/12/2026, quando a TV só apareceu depois de o celular trocar de Wi-Fi: "em uma casa pode ter mais de uma rede. E seria interessante
   adicionar junto ao nome a rede na qual foi conectada", e "cada TV vai estar numa rede diferente, numa casa diferente, até numa cidade
   diferente". Por isso o nome do Wi-Fi fica embaixo do nome de cada TV, e quem o diz é ela, para o celular não ter de pedir a permissão de

@@ -27,7 +27,7 @@ import {
   saiuDosOutros, seguiuNele, soOLugar,
 } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
-import { abreNela, abreSozinha, acordaSozinha, anotarNoDiario, codigosDe, deOndeSaiu, ehEste, inteiro, mexeNaLg, nomeDoServico, olhadaCerta, servicoDa, texto } from "./tv.js";
+import { abreNela, abreSozinha, acordaSozinha, anotarNoDiario, aprenderVizinhas, codigosDe, deOndeSaiu, ehEste, inteiro, mexeNaLg, nomeDoServico, olhadaCerta, servicoDa, soElaAqui, texto } from "./tv.js";
 import { acabar, emAndamento, estaNela, guardarOsDois, minutos, pararEste } from "./vendo.js";
 
 /**
@@ -275,10 +275,12 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
     const { tv: nome, tipo: marca } = olhada;
     const { apelido, wifi, aplicativos } = fichas.get(nome) || {};
     const naLg = mexeNaLg(marca, versao);
-    Object.assign(olhada, { abre: abreSozinha(marca, versao), acorda: acordaSozinha(marca, versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome, wifi });
+    Object.assign(olhada, { abre: abreSozinha(marca, versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome, wifi });
   }
   const longe = deOndeSaiu(diario, rodada);
-  for (const olhada of rodada) olhada.longe = longe;
+  const vizinhas = rodada.length > 1 ? await aprenderVizinhas(gaveta, diario, rodadas) : {};
+  // Ninguém quer a TV da sala acesa por quem está no quarto: só a que está sozinha acorda.
+  for (const olhada of rodada) Object.assign(olhada, { longe, acorda: acordaSozinha(olhada.tipo, versao) && soElaAqui(olhada, rodada, vizinhas) });
   await comATela(gaveta, rodada);
   await anotarParado(gaveta, parado);
   await largarATvDesligada(gaveta, quem, daVez, agora);
@@ -400,7 +402,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   } else if (feitas >= vendo.partes.length || guardouDemais(vendo.duvida) || demorou(vendo, em)) {
     avisar([...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo)]);
   } else {
-    const abrir = entregar(vendo, ultima, podeAcordar(vendo, ultima, rodada));
+    const abrir = entregar(vendo, ultima, podeAcordar(vendo, ultima));
     const naLg = abrir && ultima.tipo === "lg" ? await pedidosPara(gaveta, vendo, ultima) : null;
     const foto = quandoFotografar(vendo, ultima, Boolean(naLg));
     const espera = Math.min(proximaOlhada(vendo), foto?.cada ?? Infinity);
@@ -417,12 +419,12 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
 }
 
 /**
- * Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, ligada, abre, s}, se ela abre o que espera por uma e o
- * streaming em que está. Null é que nenhuma respondeu.
+ * Da TV que vale agora, o que as frases dizem dela (como_esta.js): {nome, ligada, acorda, abre, s}, se ele a liga, se ela abre o que
+ * espera por uma e o streaming em que está. Null é que nenhuma respondeu.
  */
 function aAchada({ mistura, abrir }, olhada) {
   if (olhada.erro) return null;
-  return { nome: olhada.apelido, ligada: olhada.ligada !== false, abre: mistura || !abrir ? olhada.abre : abreNela(olhada, abrir.s), s: servicoDa(olhada) };
+  return { nome: olhada.apelido, ligada: olhada.ligada !== false, acorda: olhada.acorda, abre: mistura || !abrir ? olhada.abre : abreNela(olhada, abrir.s), s: servicoDa(olhada) };
 }
 
 /**

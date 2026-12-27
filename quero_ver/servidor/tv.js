@@ -121,8 +121,10 @@ const ABRE_NA_LG = 11;
 export const abreSozinha = (tipo, versao) => tipo === "google" || (tipo === "fire" && versao >= ABRE_NA_FIRE);
 /** Se ele abre na LG, e a fotografa sem ninguém pedir. */
 export const mexeNaLg = (tipo, versao) => tipo === "lg" && versao >= ABRE_NA_LG;
+/** As marcas que, desligadas, continuam respondendo na rede: são as que ele acorda. */
+const RESPONDEM_DESLIGADAS = ["google", "fire"];
 /** Se ele acorda a TV desta marca que está desligada. */
-export const acordaSozinha = (tipo, versao) => ["google", "fire"].includes(tipo) && versao >= ABRE_NA_LG;
+export const acordaSozinha = (tipo, versao) => RESPONDEM_DESLIGADAS.includes(tipo) && versao >= ABRE_NA_LG;
 /** Os códigos que se conhecem do aplicativo de um streaming. */
 export const codigosDe = (s) => Object.keys(APLICATIVOS).filter((app) => APLICATIVOS[app] === s);
 /** Dos `aplicativos` que uma TV diz que tem, {código: nome}, o código do de um streaming, ou null. */
@@ -175,6 +177,33 @@ export function deOndeSaiu(diario, rodada) {
   const [em, qual] = rodada.map((olhada) => [sumiu(olhada), olhada]).reduce((a, b) => (b[0] > a[0] ? b : a));
   return qual.wifi && qual.em - em < ACABOU_DE_SAIR ? { nome: qual.apelido, wifi: qual.wifi } : null;
 }
+
+/** Se a TV está onde o celular está: a que não o conhece mais também responde. */
+const estaAqui = ({ erro }) => !erro || erro === "nao-conhece";
+
+/**
+ * Que TVs dela ficam na mesma casa: {tv: {outra: sim ou não}}, da Google TV e da Fire TV, que respondem também desligadas. As que já
+ * responderam juntas ficam; a que se calou com a outra respondendo, não. Do celular sem Wi-Fi, nada se aprende. O `diario` serve a quem já
+ * usava o ajudante antes disto.
+ */
+export async function aprenderVizinhas(gaveta, diario, rodadas) {
+  const antes = await lerJson(gaveta, "vizinhas");
+  const vizinhas = structuredClone(antes) || {};
+  for (const rodada of [...Map.groupBy(diario, ({ em }) => em).values(), ...rodadas]) {
+    for (const { tv } of rodada.filter(estaAqui)) {
+      const outras = rodada.filter((outra) => outra.tv !== tv && outra.erro !== "sem-wifi" && RESPONDEM_DESLIGADAS.includes(outra.tipo));
+      for (const outra of outras) (vizinhas[tv] ||= {})[outra.tv] ||= estaAqui(outra);
+    }
+  }
+  if (JSON.stringify(vizinhas) !== JSON.stringify(antes)) await gaveta.guardar("vizinhas", JSON.stringify(vizinhas));
+  return vizinhas;
+}
+
+/**
+ * Se nenhuma outra TV dela pode estar onde esta está. A que não responde pode ser a que ela vai ligar, mas não a de outra casa: duas
+ * casas podem ter o Wi-Fi com os mesmos endereços, e daqui só parece que a de lá está desligada.
+ */
+export const soElaAqui = ({ tv }, rodada, vizinhas) => rodada.every((outra) => outra.tv === tv || outra.erro === "outro-wifi" || vizinhas[outra.tv]?.[tv] === false);
 
 /**
  * O que cada TV foi contando, uma linha a cada mudança, e a resposta inteira dela para cada aplicativo: é daqui que se aprende como cada

@@ -12,7 +12,7 @@ import { oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { CREDITOS, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, calouAgora, comoAcabou, desligou, nosCreditos } from "./contagem.js";
-import { ESPERA_ABRIR, aindaNaoEEle, endereco, entregar, estaAbrindo } from "./entrega.js";
+import { ESPERA_ABRIR, aindaNaoEEle, endereco, entregar, estaAbrindo, podeAcordar } from "./entrega.js";
 import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
 import { comecar, descalar, lerQuemVia, parouEm } from "./quem_via.js";
@@ -69,6 +69,8 @@ const oItem = ({ mistura: { fila, vez } }) => fila[vez];
 /** O episódio da vez, como a TV o diz: a API dos links e o TMDB nem sempre contam os episódios do mesmo jeito. */
 const nomeDele = ({ t, partes }) => comNome(t, partes[0]);
 const paraAbrir = (vendo) => ({ ...vendo, abrir: { s: oItem(vendo).servico.s, link: oItem(vendo).video || oItem(vendo).link } });
+/** O mesmo, com a pessoa mandando agora: só assim a TV desligada acorda (podeAcordar, no entrega.js). */
+const noToque = (vendo) => ({ ...paraAbrir(vendo), toque: true });
 
 /** A pessoa pediu a mistura no app, no lugar do que estivesse vendo: {em, topico, fila}. Devolve false para o pedido torto. */
 export async function comecarMistura(banco, gaveta, { em, topico, fila }, agora = Date.now()) {
@@ -79,7 +81,7 @@ export async function comecarMistura(banco, gaveta, { em, topico, fila }, agora 
   const avisos = antes?.avisos || [];
   if (emAndamento(antes)) avisos.push(...(await acabar(banco, gaveta, quemVia, antes, agora)));
   const vendo = await daVez(banco, quemVia, { em, topico: texto(topico, 60), fila: itens, vez: -1 }, { em, sinal: em }, agora);
-  if (vendo || antes) await guardarOsDois(gaveta, { ...(vendo ? paraAbrir(vendo) : antes), avisos }, quemVia);
+  if (vendo || antes) await guardarOsDois(gaveta, { ...(vendo ? noToque(vendo) : antes), avisos }, quemVia);
   return true;
 }
 
@@ -110,7 +112,7 @@ export async function seguirMistura(banco, gaveta, { em, vez } = {}, agora = Dat
     avisos.push(avisoDoFim(mistura));
     if (estaNela(vendo)) naoSeguir(quemVia, vendo, agora);
   }
-  await guardarOsDois(gaveta, { ...(seguinte ? paraAbrir(seguinte) : vendo), avisos }, quemVia);
+  await guardarOsDois(gaveta, { ...(seguinte ? noToque(seguinte) : vendo), avisos }, quemVia);
   return true;
 }
 
@@ -162,7 +164,7 @@ export async function depoisDaOlhada(banco, gaveta, quemVia, daAntes, { vistas, 
     avisos.push(...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo));
   }
   if (!emAndamento(vendo)) return { vendo, avisos, abrir: null, fixo: null, espera: null };
-  const abrir = entregar(vendo, olhada);
+  const abrir = entregar(vendo, olhada, podeAcordar(vendo, olhada));
   return { vendo, avisos, abrir, fixo: oFixo(vendo), espera: proximaOlhada(vendo) };
 }
 
@@ -175,18 +177,19 @@ export const jaPassa = ({ mistura: { vez }, certoEm, entregue, abrir }) => Boole
 
 /** Como a mistura está, em uma frase, para o aviso que fica no celular e para o app. */
 export function comoEstaAMistura(vendo) {
-  const { mistura: { fila, vez, pergunta }, noticia, semTv, achada, longe, abrir, certo, certoEm, visto, partes: [{ ms }] } = vendo;
+  const { mistura: { fila, vez, pergunta }, noticia, semTv, achada, longe, abrir, entregue, certo, certoEm, visto, partes: [{ ms }] } = vendo;
   const item = oItem(vendo);
   const depois = fila[vez + 1] ? ` Depois: ${fila[vez + 1].nome}.` : " É o último da fila.";
   if (pergunta === "sinal") return `Faz mais de 4 horas que você não mexe em nada. Toque em Continuar, e abro ${nomeDele(vendo)} na TV.`;
   if (pergunta === "saiu") return `A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro ${nomeDele(vendo)} ${onde(item)}.`;
   if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Procurando a sua TV…";
-  if (desligou(vendo)) return `TV desligada. Você parou em ${minutos(visto)}. Para voltar, ligue a TV e toque em Continuar.`;
+  if (desligou(vendo)) return `TV desligada. Você parou em ${minutos(visto)}. Para voltar, ${achada?.acorda ? "toque em Continuar, que eu ligo a TV" : "ligue a TV e toque em Continuar"}.`;
   const eEle = certoEm ? "sigo daqui" : `${jaPassa(vendo) ? "abro" : "começo por"} ${nomeDele(vendo)} ${onde(item)}`;
   if (semTv && (semTv === "sem-wifi" || !certo)) return semNenhumaTv(semTv, eEle, longe);
   if (abrir && achada && !achada.abre) return `Só a Fire TV e a Google TV deixam o celular passar os episódios sozinho, e aqui só achei ${achada.nome}. Nela, sorteie um e toque em Vamos assistir.`;
   if (abrir) return `${achada?.nome || "A TV"} está desligada. Ligue, e eu ${eEle}.`;
-  if (!certoEm) return estaAbrindo(vendo) ? `Abrindo ${onde(item)}.` : `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
+  if (!certoEm && estaAbrindo(vendo)) return entregue.acordar && !achada?.ligada ? `${achada?.nome || "A TV"} está ligando, para abrir ${onde(item)}.` : `Abrindo ${onde(item)}.`;
+  if (!certoEm) return `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
   if (certo) return `${visto < UM_MINUTO ? "Começou agora" : `${minutos(visto)} de ${minutos(ms)}`}.${depois}`;
   if (saiuDele(vendo)) return `Parei em ${minutos(visto)}, porque a TV saiu do episódio. Toque em Continuar para voltar a ele.`;
   return `Em pausa, em ${minutos(visto)}.${depois}`;

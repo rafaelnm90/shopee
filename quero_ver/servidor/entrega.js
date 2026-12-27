@@ -98,10 +98,10 @@ export function aindaNaoEEle(vendo, olhada, ate = olhada.em) {
 }
 
 /**
- * Se dá para acordar esta TV, que está desligada, com o toque da pessoa: só quando nenhuma outra dela pode estar aqui, porque ninguém quer
- * a da sala acesa por quem está no quarto. A que não responde neste Wi-Fi pode ser a que ela vai ligar.
+ * Se é para acordar esta TV, que está desligada: só com o toque da pessoa, que na mistura é o que a começa ou a continua, e a que não
+ * acordou não recebe outro. A olhada diz se dá para acordá-la, em `acorda` (ajudante.js).
  */
-export const podeAcordar = ({ naoAcorda }, olhada, rodada) => Boolean(olhada.acorda && olhada.ligada === false && !naoAcorda) && rodada.every(({ tv, erro }) => tv === olhada.tv || erro === "outro-wifi");
+export const podeAcordar = ({ naoAcorda, mistura, toque }, { acorda, ligada }) => Boolean(acorda && ligada === false && !naoAcorda && (!mistura || toque));
 
 /**
  * Entrega à TV, na resposta ao ajudante, o que ela ainda não recebeu, e o devolve, {s, link, pagina, so, acordar}, ou null. A desligada
