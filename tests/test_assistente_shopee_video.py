@@ -2914,6 +2914,19 @@ def test_o_enviar_1_agora_vai_na_hora_num_estilo_e_a_do_claude_vem_depois(monkey
     assert json.loads(json.dumps(envio["botoes"])) == envio["botoes"] and envio["botoes"]["titulo"] == TEXTOS["titulo"]
 
 
+def test_o_pedido_dele_na_fabrica_vai_so_com_a_edicao_do_robo(monkeypatch):
+    # 27/12/2026, 20h04, com a 2ª versão do Claude no grupo: "é para vc analisar e aprender não mudar oq já foi feito e reenviar".
+    conteudos, ias, esperados, estilos = [], [], [], []
+    bot = _com_edicao(monkeypatch, conteudos, ias)
+    _que_espera(monkeypatch, esperados)
+    _na_hora(monkeypatch, estilos)
+    _fila(("novo", LEGENDA, "archive/novo.mp4", "2026-10-02 10:00"))
+    rafael = {"mencao": "@rafa_teste", "grupo": -1001, "responder_a": 77}
+    assert rodar(asv.preparar_e_enviar(bot, 42, no_grupo=rafael)) == asv.MANDADO_NO_PRIVADO
+    assert esperados == [] and estilos == ["dinamico"] and conteudos and set(conteudos) == {b"editado no estilo"}
+    assert not any("2ª versão" in str(mensagem) for mensagem in bot.mensagens)
+
+
 def test_na_hora_sem_o_claude_vai_sem_o_aviso_e_a_que_nao_sai_tira_a_2a_da_espera(monkeypatch):
     # P447 1: sem o Claude para a 2ª versão, os passos não a prometem; e, sem a 1ª no privado, a 2ª não vai sozinha.
     conteudos, ias, esperados, estilos, desistidos = [], [], [], [], []
@@ -2954,12 +2967,11 @@ def test_o_pedido_do_rafael_no_grupo_e_o_do_amigo_vao_na_hora_no_estilo(monkeypa
     video, _passos, no_grupo, passos_no_grupo = bot.envios
     assert video["chat"] == 42 and "no estilo Dinâmico" in video["conteudo"]
     assert no_grupo["responde_a"] == 77 and "no estilo Dinâmico" in no_grupo["conteudo"]
-    assert "Feito na hora pelo servidor" in passos_no_grupo["conteudo"]
-    assert esperados[0][0]["no_grupo"]["responder_a"] == 77
+    assert "Feito na hora pelo servidor" not in passos_no_grupo["conteudo"]
     bot = BotDoGrupo()
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:05"))) == asv.MANDADO_AO_AMIGO
     assert "no estilo Dinâmico" in bot.envios[0]["conteudo"] and estilos == ["dinamico", "dinamico"]
-    assert len(esperados) == 1 and esperados[0][4]["estilo_da_primeira"] == "dinamico"      # só o do Rafael espera a 2ª
+    assert esperados == []          # nenhum pedido do grupo, nem o do Rafael, espera a edição do Claude (27/12/2026)
 
 
 @pytest.mark.parametrize("vez, mudo, separado, tem", [
@@ -3223,24 +3235,6 @@ def test_sem_os_estilos_ligados_o_video_na_hora_vai_com_a_edicao_normal(monkeypa
     assert asv._estilo_da_vez("zoeira") == "" and asv._no_estilo("") == "" and asv._no_estilo("outro") == ""
     monkeypatch.setattr(estilos_da_edicao, "LIGADO", True)
     assert asv._estilo_da_vez("zoeira") == "zoeira" and asv._no_estilo("zoeira") == ", no estilo Zoeira 😂"
-
-
-def test_o_tom_escolhido_no_grupo_vai_ao_claude_com_o_video(monkeypatch):
-    # Pedido do Rafael (20/12/2026, 22:3x): o tom que quem pediu escolheu nos botões vai nos dados do Claude.
-    import db
-    import postador_shopee_video as ps
-    _preparar_do_amigo(monkeypatch)
-    db.salvar_config("shopee_video", {"edicao_ligada": True})
-    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
-    esperados = []
-    _que_espera(monkeypatch, esperados)
-    rafael = {"id": 42, "mencao": "@rafa_teste", "grupo": -1001, "responder_a": 77, "tom": "zoeira",
-              "escolhas": {"legenda": False, "narracao": True, "musica": True, "fala": False, "tom": "zoeira"}}
-    assert rodar(asv.preparar_e_enviar(BotDoGrupo(), 42, _as("14:00"), no_grupo=rafael)) == asv.MANDADO_NO_PRIVADO
-    envio, _bruto, _normal, _foto, dados = esperados[0]
-    assert envio["tom"] == "zoeira" and dados["tom"] == "zoeira"
-    # As escolhas do painel (P440 1) vão ao Claude, só com o que serve à edição.
-    assert dados["escolhas"] == {"legenda": False, "narracao": True, "musica": True, "fala_original": "cortar"}
 
 
 def test_a_entrega_depois_da_espera_manda_o_video_os_passos_e_o_postei(tmp_path):

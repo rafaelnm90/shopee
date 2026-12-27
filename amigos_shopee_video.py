@@ -3,11 +3,11 @@ O grupo dos amigos da Shopee Vídeo: um grupo do Telegram em que os amigos do Ra
 na Shopee Vídeo deles, como os do modo assistente (um vídeo da Fonte dos Vídeos do painel, editado como os do
 assistente, com o título, os produtos e o comentário). O Rafael manda /amigos no grupo, e o bot fixa a mensagem com o
 botão Quero um vídeo 🎬. Cada toque é um pedido, sem perguntas, numa fila, atendido um de cada vez, na ordem; o vídeo
-vai no grupo, em resposta à mensagem do pedido, assim que o servidor o edita, num estilo sorteado (P447 1; a 2ª versão,
-com a edição do Claude, é só dos pedidos do Rafael, 24/12/2026). O amigo recebe em segundos um dos vídeos prontos da gaveta
-(gaveta_dos_amigos), que o servidor enche de manhã cedo (encher_a_gaveta), e, sem nenhum que sirva para ele, o vídeo é feito
-na hora. Só pede quem o Rafael liberou: quem toca sem estar liberado
-recebe o aviso no grupo, e o Rafael recebe o nome no privado, com o Liberar ✅. O Rafael sempre pode pedir: o vídeo
+vai no grupo, em resposta à mensagem do pedido, assim que o servidor o edita, num estilo sorteado (P447 1), só com a
+edição dele: o Claude vê cada um para ensinar o robô, sem refazer o que já foi (27/12/2026). O amigo recebe em segundos um
+dos vídeos prontos da gaveta (gaveta_dos_amigos), que o servidor enche de manhã cedo (encher_a_gaveta), e, sem nenhum que
+sirva para ele, o vídeo é feito na hora. Só pede quem o Rafael liberou: quem toca sem estar liberado recebe o aviso no
+grupo, e o Rafael recebe o nome no privado, com o Liberar ✅. O Rafael sempre pode pedir: o vídeo
 dele é preparado como o Enviar 1 Agora 📤 e vai ao privado, com o Postei ✅, e ao grupo (P281 1). A mensagem do pedido
 diz em quanto tempo o vídeo fica pronto (minutos_estimados, com os pedidos do Rafael e os dos amigos estimados à
 parte), e ela muda quando o pedido passa do previsto e quando o robô reinicia no meio dele; o erro sempre avisa no
@@ -575,7 +575,7 @@ async def _atender(config, pedido):
     Prepara e manda o vídeo do pedido. Um envio de cada vez com o assistente do Rafael (o mesmo cadeado do painel):
     os dois pegariam o mesmo vídeo da fonte. O pedido do Rafael é como o Enviar 1 Agora 📤 (as regras do assistente
     dele): o vídeo vai ao privado, com o Postei ✅, e o mesmo vídeo ao grupo, em resposta ao pedido (P281 1). Os dois
-    vão na hora, com a edição do servidor, e, no do Rafael, a do Claude vem depois, como a 2ª versão (P447 1).
+    vão na hora, só com a edição do servidor (P447 1 e 27/12/2026).
     """
     if not pedido.get("mensagem"):
         # O pedido entra na fila antes de a mensagem de espera sair: a volta do agendador que cai no meio espera por ela,
@@ -731,11 +731,12 @@ def texto_do_painel(config, agora=None):
         "guardados de manhã cedo; sem nenhum, o vídeo é feito na hora. Nunca há perguntas: o servidor edita num estilo "
         "sorteado (o normal, com humor "
         "ou o dinâmico) e põe só o que falta nele (a legenda, a música baixinha e, em metade dos sem fala, a narração "
-        "por voz de IA). Nos seus pedidos, a edição do Claude pode chegar depois, como a 2ª versão; nos dos amigos, vai "
-        "só a do servidor. O seu robô e o assistente continuam "
-        "como estão. Você também pode pedir pelo botão, sem se liberar: o seu vídeo é preparado como o Enviar 1 Agora 📤 e vai ao seu privado, com o Postei ✅, e ao "
-        "grupo. A mensagem de cada pedido diz em quanto tempo o vídeo fica pronto. O link do produto nos passos do "
-        "grupo é o seu link de afiliado: a compra de quem o abre, nos 7 dias da Shopee, dá a comissão a você.\n\n"
+        "por voz de IA). Todos vão só com a edição do robô, os seus também: o Claude vê cada um para ensinar o robô, e os "
+        "vídeos com a edição do Claude são os do seu privado. O seu robô e o assistente continuam "
+        "como estão. Você também pode pedir pelo botão, sem se liberar: o seu vídeo é preparado como o Enviar 1 Agora 📤 e "
+        "vai ao seu privado, com o Postei ✅, e ao grupo. A mensagem de cada pedido diz em quanto tempo o vídeo fica pronto. "
+        "O link do produto nos passos do grupo é o seu link de afiliado: a compra de quem o abre, nos 7 dias da Shopee, dá a "
+        "comissão a você.\n\n"
         f"Status: {status}\n"
         f"💬 Grupo: {grupo}\n"
         f"⏳ Pedidos na fila: <b>{len(config['fila'])}</b>\n"

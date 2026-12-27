@@ -64,7 +64,6 @@ import db
 import destaques_shopee_video as destaques
 import edicao_claude
 import epocas
-import escolhas_da_edicao
 import espera_do_claude as espera
 import gaveta_dos_amigos as gaveta
 import legendas
@@ -2158,12 +2157,12 @@ ESPERANDO_O_CLAUDE = "vídeo preparado, esperando a edição do Claude"
 STATUS_ESPERANDO = "esperando_o_claude"
 # O do vídeo pronto na gaveta do grupo dos amigos (gaveta_dos_amigos): sai da fonte de todos até um amigo o receber.
 STATUS_NA_GAVETA = "na_gaveta"
-# A 2ª versão do pedido do Rafael no grupo dos amigos (P447 1), com a edição do Claude, em resposta ao mesmo pedido. O amigo
-# recebe só a edição do servidor (24/12/2026). DECISOES.md, Trabalho com o Claude.
+# A 2ª versão de um pedido no grupo dos amigos, com a edição do Claude, em resposta a ele. Nenhum pedido novo a ganha: o do
+# amigo desde 24/12/2026, e o do Rafael desde 27/12/2026. DECISOES.md, Trabalho com o Claude.
 LEGENDA_DA_SEGUNDA_VERSAO = ("✨ {mencao}, a 2ª versão do seu vídeo, com a edição do Claude. Os passos são os mesmos "
                              "da 1ª: poste a que preferir.")
-# O vídeo do Rafael pedido na hora (o Enviar 1 Agora 📤 e o Quero um vídeo 🎬 dele, P447 1): a edição do servidor vai assim
-# que fica pronta, e este aviso vai nos passos quando a do Claude fica esperando para vir depois.
+# O vídeo do Rafael pedido na hora no Enviar 1 Agora 📤 (P447 1): a edição do servidor vai assim que fica pronta, e este aviso
+# vai nos passos quando a do Claude fica esperando para vir depois.
 AVISO_NA_HORA = ("\n✨ Feito na hora pelo servidor. Uma 2ª versão, com a edição do Claude, pode chegar aqui depois: "
                  "poste a que preferir.")
 # O vídeo do Rafael cuja edição do Claude passou de 10 min (P445 1): a edição do robô vai como a 1ª versão, com este
@@ -2232,7 +2231,7 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
     celular, e o vídeo postado conta no plano do dia dele (P156 1). no_grupo ({"mencao", "grupo",
     "responder_a"}): o pedido do Rafael no grupo dos amigos, e o mesmo vídeo vai também ao grupo (P281 1). na_hora
     (o Enviar 1 Agora 📤; o pedido no grupo é sempre na hora, P447 1): o vídeo vai assim que fica pronto, com a edição
-    do servidor num estilo sorteado, e a do Claude vem depois, como a 2ª versão; sem ele (o envio do horário), o vídeo
+    do servidor num estilo sorteado, e, no Enviar 1 Agora, a do Claude vem depois, como a 2ª versão; sem ele (o envio do horário), o vídeo
     espera a edição do Claude (P434 1 e P445 1), com a do servidor, também num estilo sorteado, de reserva. horario: a
     hora em que ele chega ao Rafael, preparado antes dela (decidir_envio).
     """
@@ -2883,16 +2882,16 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     envio = {"tipo": espera.DO_RAFAEL, "video_id": video["id"], "passos": passos,
              "no_grupo": dict(no_grupo) if no_grupo and passos_do_grupo else None, "passos_do_grupo": passos_do_grupo,
              "botoes": o_que_os_botoes_levam(textos, produtos, link, nomes), "botoes_do_grupo": botoes_do_grupo,
-             "tom": (no_grupo or {}).get("tom") or "", "escolhas": dict((no_grupo or {}).get("escolhas") or {}),
              "estilo": vez_da_narracao.get("estilo") or "", "para_voltar": voltam,
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or "",
                           "rosto": marca_do_rosto(textos), "contagem": (video.get("escolha") or {}).get("destaques")}}
     if na_hora:
         # O vídeo pedido na hora vai já, com a edição do servidor, e a do Claude fica esperando para vir depois, como a
-        # 2ª versão, no privado e no pedido dele no grupo (P447 1).
-        segunda = await _esperar_o_claude(dict(envio, **{espera.SEGUNDA_VERSAO: True}), video, arquivo, textos,
-                                          vez_da_narracao, fonte, pasta, narrar=True)
+        # 2ª versão, no privado (P447 1). O pedido dele no grupo vai só com a do servidor: lá o Claude só vê o vídeo, para
+        # ensinar o robô (27/12/2026, 20h04: "não mudar oq já foi feito e reenviar"). DECISOES.md, Trabalho com o Claude.
+        segunda = not no_grupo and await _esperar_o_claude(dict(envio, **{espera.SEGUNDA_VERSAO: True}), video, arquivo, textos,
+                                                           vez_da_narracao, fonte, pasta, narrar=True)
         try:
             await entregar_o_envio(bot, admin_id, envio, arquivo, agora=agora, aviso=AVISO_NA_HORA if segunda else "")
         except Exception:
@@ -3016,8 +3015,8 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     O vídeo preparado espera a edição do Claude (P434 1: espera_do_claude.esperar)? Só com a edição ligada (a normal
     feita, arquivo, fica de reserva), fora da bebida alcoólica (a capa dos avisos, P43) e com o que a edição normal
     guardou para a capa, a seta e a chamada irem por cima do editado. Os dados do Claude levam o nome do produto, a vez
-    da narração (P355 1), a frase do começo da edição normal (P390 1), o tom de um pedido que o traz, o estilo da edição
-    do servidor e, no vídeo que já foi com ela, a marca da 2ª versão (P438 1 e P447 1). True quando ficou esperando.
+    da narração (P355 1), a frase do começo da edição normal (P390 1), o estilo da edição do servidor e, no vídeo que já
+    foi com ela, a marca da 2ª versão (P447 1). True quando ficou esperando.
     """
     if (not pasta or not _edicao_ligada(fonte) or textos.get("bebida_alcoolica") or not anotado.get("refazer")
             or not espera.pode_esperar()):
@@ -3025,12 +3024,6 @@ async def _esperar_o_claude(envio, video, arquivo, textos, anotado, fonte, pasta
     guardados = (anotado["refazer"] or {}).get("textos") or {}
     dados = {"nome": video.get("nome") or "", "narracao": (anotado.get("narracao") or "") if narrar else "nenhuma",
              "frase_do_comeco": guardados.get("gancho") or "", "abertura": anotado.get("abertura") or ""}
-    if envio.get("tom"):
-        # O tom escolhido no grupo dos amigos (pedido do Rafael de 20/12/2026, 22:3x): o Claude edita nele.
-        dados["tom"] = envio["tom"]
-    if envio.get("escolhas"):
-        # As escolhas do painel do grupo dos amigos (P440 1): valem só na edição do Claude.
-        dados["escolhas"] = escolhas_da_edicao.para_o_claude(envio["escolhas"])
     if envio.get(espera.SEGUNDA_VERSAO):
         # Quem pediu já tem o vídeo com a edição do servidor: a do Claude vai como a 2ª versão (P438 1 e P447 1).
         dados[espera.SEGUNDA_VERSAO] = True

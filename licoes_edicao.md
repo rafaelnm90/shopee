@@ -237,8 +237,8 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
     comédia é medido contra a mediana da música (janelas de 0,3 s): os da piada de -2 a -3,5 dB, o pop em -10 dB, e a
     mistura em -16 LUFS.
 
-A 2ª versão do vídeo pedido na hora (P447 1, 22/12): o Quero um vídeo 🎬 do grupo e o Enviar 1 Agora 📤 não têm mais
-perguntas. O vídeo já foi com a edição do servidor, num estilo sorteado, e a do Claude vai depois, com `segunda_versao` e
+A 2ª versão do vídeo pedido na hora (P447 1, 22/12), só no Enviar 1 Agora 📤 (no Quero um vídeo 🎬 do grupo, vai só a edição
+do robô desde 27/12, e o Claude o vê para ensinar o robô): o vídeo já foi num estilo sorteado, e a do Claude vai depois, com `segunda_versao` e
 `estilo_da_primeira` (normal, zoeira ou dinamico) no `dados.json`: ela sai noutro estilo, para a pessoa escolher entre
 duas edições diferentes, e com o jeito próprio do vídeo, que a do servidor não tem.
 
