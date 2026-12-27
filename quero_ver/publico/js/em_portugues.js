@@ -39,10 +39,11 @@ export function emPortugues(t) {
   return { ...(sinopse ? { ...resto, sinopse } : t), ...(nome && { titulo: nome }), ...(antes && { sequencia: { ...t.sequencia, antes } }) };
 }
 
-/** Se a maior parte das letras de um nome é de outro alfabeto, que quem lê português não lê. */
+/** Se um nome tem uma palavra de outro alfabeto, que quem lê português não lê. Uma letra só no meio das outras é erro de quem digitou. */
 export function naoSeLe(nome) {
   const letras = nome.match(/\p{L}/gu) || [];
-  return letras.filter((letra) => /\p{Script=Latin}/u.test(letra)).length < letras.length / 2;
+  const deFora = letras.filter((letra) => !/\p{Script=Latin}/u.test(letra));
+  return deFora.length > letras.length / 2 || /((?!\p{Script=Latin})\p{L}){2}/u.test(nome);
 }
 
 /** O nome para procurar o título fora do app: o daqui pode ser só deste app, e aí quem o conhece é pelo original. */
@@ -128,6 +129,7 @@ f26988 A Turma do Pateta: Um Natal Bem Pateta | O Bafo sonha com um Natal sosseg
 f27190 O Natal dos Muppets: Cartas para o Papai Noel
 f29131 Aí Vem o Garfield | A carrocinha leva o Odie, e o Garfield, que vive maltratando o cachorro, percebe que a casa ficou sem graça. É o
   primeiro especial de TV do gato.
+s29540 Zoids: Novo Século Zero
 f31113 Está na Hora de Trocar a Lucy, Charlie Brown | Cansado de perder por causa da pior jogadora do time, Charlie Brown troca a Lucy com a
   equipe da Patty Pimentinha. Aí começa o arrependimento.
 f33868 O Último Caso do Inspetor Bugiganga
@@ -135,6 +137,10 @@ f34003 Tartarugas Ninja para Sempre | As Tartarugas de 2003 encontram as de 1987
   um Destruidor que quer acabar com todas as Tartarugas de todos os mundos.
 s34599 Doctor Who: O Grito dos Shalka | Animação em seis partes, com Richard E. Grant na voz do Doutor. Ele chega a um vilarejo inglês onde
   ninguém ousa fazer barulho: debaixo da terra vivem os Shalka, alienígenas que controlam as pessoas pelo grito.
+f36197 Digimon Data Squad: Poder Supremo! Modo Burst Ativado! = Digimon Savers: Kyuukyoku Power! Burst Mode Hatsudou!!
+f36199 Digimon Tamers: O Trem Digimon Desgovernado = Digimon Tamers: Runaway Locomon
+f36200 Digimon Tamers: A Batalha dos Aventureiros = Digimon Tamers: Battle of Adventurers
+f36201 Digimon Adventure 02: A Vingança de Diaboromon = Digimon Adventure 02: Revenge of Diaboromon
 f36540 O Ursinho Pooh e a Árvore de Mel | Com fome, o Pooh tenta de tudo para tirar o mel de uma colmeia no alto da árvore. Depois, come
   tanto na casa do Coelho que fica entalado na porta. É o primeiro curta do ursinho na Disney.
 f37297 Garfield e a Vida Nova do Jon | Cansado de levar fora, o Jon se matricula num curso para quem não sabe conversar com ninguém. Lá ele
@@ -154,10 +160,16 @@ f40707 A Hora de Jimmy e Timmy 2: Guerra de Nerds | Jimmy e Timmy querem ir ao b
   dois mundos se juntam contra eles.
 f40708 A Hora de Jimmy e Timmy 3: Os Implicantes | Sem vilões à altura, Jimmy e Timmy inventam um só para eles e se arrependem: ele é bom
   demais no que faz.
+f42180 Tsubasa Chronicle: A Princesa do País das Gaiolas = Tsubasa Chronicle: Tori Kago no Kuni no Himegimi
+s43168 Naruto: Rock Lee e Seus Amigos Ninjas = Naruto SD: Rock Lee No Seishun Full Power Ninden
+f44728 One Piece: A Maldição da Espada Sagrada = One Piece: The Curse of the Sacred Sword
+f44729 One Piece: O Barão Omatsuri e a Ilha Secreta = One Piece: Omatsuri Danshaku to Himitsu no Shima
+f44730 One Piece: O Gigante Mecânico do Castelo Karakuri = One Piece The Movie: Karakurijou no Mecha Kyohei
 f44840 O Dia de Ação de Graças do Garfield | O Jon convida a veterinária Liz para o jantar de Ação de Graças e não sabe nem assar o peru.
   Pior: ela pôs o Garfield de dieta.
 f45731 John Denver e os Muppets: Um Natal Juntos | O cantor John Denver e os Muppets dividem o palco num especial de Natal de 1979, com
   canções, esquetes e a história do nascimento de Jesus.
+f45932 Macross 7: A Galáxia Me Chama!
 f46521 Tintim e o Mistério do Tosão de Ouro
 f46690 Tintim e as Laranjas Azuis
 f46963 O Grinch contra o Gato de Cartola | O Grinch acorda gentil, mas o espelho o convence a voltar a ser mau, e o Gato de Cartola, que só
@@ -189,6 +201,7 @@ f55423 Sr. Incrível e Seus Amigos | Um desenho de super-herói barato, no estil
 f55444 Que Pesadelo, Charlie Brown!
 f55692 Scrat Racha o Mundo | Na hora de enterrar a noz, o Scrat abre uma rachadura que vai até o centro da Terra e acaba separando os
   continentes. Curta de A Era do Gelo.
+f56127 Macross: Flash Back 2012
 s56933 | Histórias de poucos minutos, contadas como num livro, em que o Pooh e os amigos aprendem a dividir, a esperar a vez e a ajudar uns
   aos outros.
 f57242 Alvin e os Esquilos: Festa de Ação de Graças | Especial de Ação de Graças em que os esquilos e as Esquiletes se enrolam com a peça da
@@ -242,6 +255,7 @@ f67166 | O Mickey precisa de dinheiro para levar a Minnie ao Havaí e aceita um 
   monstro, e o do monstro, nele.
 s67316 Transformers: A Guerra dos Combiners | A guerra entre Autobots e Decepticons acabou, mas os Combiners, gigantes formados por vários
   robôs, continuam destruindo mundos. Windblade perdeu tudo por causa deles e parte para a vingança.
+s68312 Legend of the Galactic Heroes: Histórias Paralelas
 s68350 | As pixies do mundo das Winx têm uma cidade só delas, com um poder diferente para cada talento. Os elfos, cheios de inveja, vivem
   tentando pôr as mãos nele.
 s68415 | Versão cômica de RWBY, com as personagens em miniatura: esquetes sem ligação com a história, em que até os vilões têm problema de
@@ -266,6 +280,10 @@ s73481 | Continuação de Betty, a Feia: Betty agora é a presidente da Ecomoda,
   mesmo tempo a empresa em crise e o casamento.
 s74556 The Flash: As Crônicas do Cisco | Sozinho de madrugada nos Laboratórios S.T.A.R., Cisco melhora o uniforme do Flash quando toca o
   alarme de meta-humano. Alguém já está lá dentro, e quer uma arma feita por ele. Quatro partes de 2 minutos.
+f74617 Mazinger Z contra o Grande General das Trevas
+f74621 Great Mazinger contra Getter Robo
+f74622 Great Mazinger contra Getter Robo G: O Grande Choque nos Céus
+f74623 Grendizer, Getter Robo G e Great Mazinger: A Batalha contra o Monstro Marinho
 s75911 Transformers: Energon | Dez anos depois de Armada, Autobots e Decepticons voltam a brigar pelo Energon, com um inimigo novo na
   disputa e robôs que se juntam dois a dois.
 s77362 Homem de Ferro: Extremis
@@ -273,6 +291,7 @@ f77982 Os Feiticeiros de Waverly Place: Escola de Magia | De castigo, Alex vai p
   sonho dele e o pesadelo dela. Lá, um professor está de olho nos poderes dos dois.
 f78491 John Denver e os Muppets nas Montanhas | John Denver leva os Muppets para acampar nas Montanhas Rochosas. A Miss Piggy esperava outro
   tipo de hotel. Especial de TV de 1983, com muita música ao ar livre.
+f79082 One Piece 3D: A Corrida Atrás do Chapéu de Palha = One Piece 3D: Mugiwara Chase
 f79158 LEGO Star Wars: A Recompensa Bombad
 s79897 Grey's Anatomy: Equipe B
 f80357 O Ursinho Pooh e o Natal Também
@@ -284,6 +303,7 @@ f81233 LEGO Star Wars: Em Busca do R2-D2
 f81234 LEGO Star Wars: A Vingança do Bloco
 f81310 O Ursinho Pooh e o Dia de Ventania | Um vento forte vira o Bosque dos Cem Acres de cabeça para baixo, o Tigrão aparece pela primeira
   vez, e uma enchente leva o Leitão embora. Ganhou o Oscar de curta de animação.
+f82386 Ranma 1/2: A Equipe de Ranma contra a Fênix Lendária = Ranma 1/2: Team Ranma vs. the Legendary Phoenix
 s82491 Star Trek: Viagens Curtas | Histórias soltas de uns 15 minutos em volta de Star Trek: Discovery e Picard: um náufrago sozinho com o
   computador de uma nave, o primeiro dia de Spock na Enterprise e até duas em animação.
 s82679 Shaun, o Carneiro: Campeonato de Carneiros
@@ -296,6 +316,7 @@ f83787 Do Coelho à Eternidade | O pirata Eufrazino quer um tesouro só para ele
 f84599 O Patolino Exorcista | Paródia de O Exorcista: o Patolino abre uma firma de caçar fantasmas, e a primeira cliente é uma pata linda,
   possuída por espíritos.
 f84600 A Noite do Pato-Vivo | De tanto ler gibi de terror, o Patolino sonha que é o cantor de uma boate onde todos os clientes são monstros.
+f85311 Grendizer contra Great Mazinger
 s85521 Transformers: Academia dos Robôs de Resgate | Cinco robôs novatos aprendem a ser heróis de resgate numa escola na Terra, com o
   Optimus Prime de olho nas notas.
 s85536 Star Wars: Galáxia de Aventuras
@@ -320,6 +341,7 @@ s102567 Pretty Little Liars: Indonésia | A versão indonésia de Maldosas: um a
   começam a receber mensagens de alguém que assina A e sabe tudo sobre elas.
 s102628 As Aventuras de Tintim (1957) | A primeira série animada do Tintim, em preto e branco e com pouco movimento, quase uma história em
   quadrinhos filmada.
+f102747 Mazinkaiser SKL
 f102973 Uma Celebração de Charlie Brown
 s103212 LEGO Marvel Super Heroes, Guardiões da Galáxia: A Ameaça de Thanos | Os Guardiões precisam levar aos Vingadores uma pedra de poder
   enorme, e Thanos, Ronan e Nebula estão atrás dela.
@@ -382,6 +404,7 @@ s128822 The Office (Polônia) | A versão polonesa da série, numa empresa de á
 s129035 The Walking Dead: Origens
 s129387 Doctor Who: Dreamland | Animação em seis partes: em 1958, no deserto de Nevada, o Décimo Doutor acha um aparelho alienígena numa
   lanchonete e vai parar na Área 51, entre militares, homens de preto e uma guerra que não é da Terra.
+f130140 Candy Candy: O Filme
 f130758 Angry Birds: Natal em Pé de Guerra | Curta de Natal dos Angry Birds: nem na época das festas os pássaros e os porcos conseguem uma
   trégua.
 s132846 Spartacus: Sangue e Areia em Quadrinhos | Quatro histórias em quadrinhos animados sobre os gladiadores da arena de Cápua, ligadas à
@@ -452,6 +475,7 @@ f201300 Beavis e Butt-Head: Beisebol com Sapo | Sem nada para fazer, Beavis e Bu
 s201842 | A Marinette e o Adrien contam, em episódios de 3 minutos com cenas da série, o que pensam um do outro, dos amigos, dos vilões e da
   vida de super-herói.
 s202282 Rick and Morty: O Anime
+f203101 High School of the Dead: À Deriva entre os Mortos
 s204247 Angry Birds: A Oficina | Numa oficina dividida por pássaros e porcos, cada um testa a engenhoca ou a moda do momento, e quase nunca
   dá certo.
 s206892 Spirit e Seus Amigos | Episódios de 4 minutos com o cavalo selvagem Spirit e os cavalos da turma da Lucky.
@@ -538,6 +562,7 @@ f266228 Eu, Tintim | Documentário sobre o Tintim e o criador dele, o belga Herg
   animados das aventuras mostram como o repórter de topete atravessou o século 20.
 f268199 As Meninas Superpoderosas: Ensopado de Pancada | O desenho que o criador da série, Craig McCracken, fez na faculdade em 1992: três
   meninas com superpoderes acabam com a festa de uma gangue de amebas.
+f268266 Mazinkaiser: A Batalha Mortal contra o General das Trevas
 f268843 O Ursinho Pooh: Frankenpooh | O Leitão conta uma história de cientista maluco, e nela o monstro é o Pooh, enorme e com muita fome de
   mel. Episódios de Halloween para crianças pequenas.
 f268998 As Férias de Inverno do Pikachu 2
@@ -566,6 +591,7 @@ f279687 Futurama: A Aventura Perdida | A Mamãe compra o Expresso Planetário e,
   uma ajudinha do Professor. A história vem do videogame da série, de 2003.
 s279891 ZOMBIES: A Série Reanimada, os Curtas | Zed, Addison e os amigos de Seabrook em desenho animado, em histórias curtas de escola,
   monstros e música.
+f280507 2112: O Nascimento do Doraemon
 f281979 | Em 2059, o Doutor chega à primeira base humana em Marte no dia em que ele sabe que todos ali vão morrer. Algo na água começa a
   mudar a tripulação, e ele tem de escolher entre ir embora e mexer na história.
 f282519 Os Flintstones: O Último Dia do Fred | Por causa de um exame trocado, Fred acha que só tem mais um dia de vida e resolve aproveitar
@@ -610,6 +636,7 @@ s305839 O Melhor de Os Novos Filmes do Scooby-Doo | Uma seleção de episódios 
   resolve cada mistério ao lado de um convidado famoso.
 s312258 Diários de um Vampiro: Uma Verdade Sombria | Jason Harris grava em vídeo a busca pelo assassino da irmã. As pistas levam a Mystic
   Falls e a um certo Stefan Salvatore, que ele jura ser um vampiro. História em quatro partes curtas.
+s313336 Samurai X: Reflexão
 s313973 | O que se vê de dentro de um armário de escola: em 11 curtas com atores, os alunos novos de Sunnyside e Shadyside abrem as portas e
   mostram segredos, amizades e confusões.
 f315287 Scooby-Doo! e o Parque de Diversões Assombrado | Coletânea de episódios do Scooby-Doo em parques e circos: entre uma atração e
@@ -624,9 +651,11 @@ f315620 | Na noite de Natal, uma nave com mais de 4 mil pessoas está para cair,
   Sardick pode salvá-la, e ele não quer. O Doutor resolve então mudar o passado dele.
 f315697 My Little Pony: Saudações de Unicórnia | Curta de 9 minutos em Unicórnia, a terra das unicórnias, onde a pequena Rarity aprende com
   a Cheerilee o que faz uma Princesa do Arco-Íris.
+f315945 Sailor Moon SuperS: O Primeiro Amor da Ami
 f316272 Scooby-Doo! e os Piratas | Coletânea de episódios do Scooby-Doo com piratas fantasmas, navios assombrados e tesouro escondido.
 f317182 | Clara acorda com o Papai Noel no telhado, e o Doutor a leva a uma base no Polo Norte onde criaturas grudam no rosto das pessoas e
   as fazem sonhar. O difícil é saber quem já acordou.
+s317885 Samurai X: Confiança e Traição
 s320884 Tom e Jerry: Curtas Especiais | Dois curtas de 2021 com o gato e o rato de sempre, feitos no estilo dos clássicos da dupla.
 s323849 Garfinho Pergunta | Garfinho, o brinquedo feito de talher descartável, quer entender o mundo: o que é dinheiro? O que é um amigo? O
   que é o tempo? Cada episódio curto tem uma pergunta e respostas bem duvidosas.
@@ -634,6 +663,9 @@ s324645 | Tommy Egan volta a Nova York, e o caminho dele cruza de novo com o de 
   personagens de Ghost e de Force.
 s325418 Os Vindicadores 2 | Antes da aventura com Rick e Morty, os heróis Supernova, Vance Maximus e companhia ainda salvavam galáxias
   juntos, e já não se aguentavam. Dez episódios de poucos minutos.
+f326148 A Volta do Doraemon
+f326904 Dorami e os Doraemons: Os Sete Mistérios da Escola de Robôs
+f326908 Os Doraemons: O Desafio Misterioso do Ladrão Dorapan
 s327756 My Little Pony: Equestria Girls, os Curtas de Rainbow Rocks | Curtas e clipes que mostram como as meninas da Escola Canterlot
   montaram a banda e como cada uma escolheu o seu instrumento, antes do filme Rainbow Rocks.
 s327773 My Little Pony: Equestria Girls, os Curtas dos Jogos da Amizade | Curtas que se passam antes do filme Jogos da Amizade: Sunset
@@ -653,6 +685,7 @@ s336714 Os Simpsons: Os Primeiros Curtas | Os 48 curtas em que a família nasceu
   Ullman. O traço ainda é torto, e cada um dura cerca de um minuto, mas Homer, Marge, Bart, Lisa e Maggie já estão todos lá.
 s337307 The Walking Dead: Histórias da Internet | Histórias curtas feitas para a internet, com sobreviventes dos primeiros dias do
   apocalipse: a mãe que vira a zumbi da bicicleta, um homem preso num depósito, um casal que chega a um hospital.
+f338379 Slam Dunk: O Filme = Slam Dunk: The Movie
 f340128 Scooby-Doo! e os Esqueletos | Três episódios de séries diferentes do Scooby-Doo em que a turma foge de esqueletos que não ficam
   quietos na tumba.
 s340618 Shaun, o Carneiro: Bagunça na Fazenda | Oito episódios curtos com o Shaun, o cão Bitzer e o rebanho da Fazenda Mossy Bottom.
@@ -675,6 +708,7 @@ f359874 My Little Pony: Starsong e os Sapatos Mágicos | Starsong adora dançar,
   procuram por toda parte.
 f359878 My Little Pony: O Resgate no Castelo da Meia-Noite | O monstro Tirac rapta pôneis para puxar a sua carruagem e espalhar a noite pelo
   mundo. As que escaparam buscam a ajuda de uma menina, a Megan. É o primeiro desenho das pôneis, de 1984.
+f364982 One Piece: Os Casos do Chefe Luffy do Chapéu de Palha
 f367956 O Reencontro dos Esquilos | No aniversário, Alvin, Simon e Theodore começam a pensar na mãe que nunca conheceram e partem atrás
   dela.
 f370082 Divertida Mente: Docinhos para a Cabeça | Raiva, Medo, Alegria, Nojinho e Tristeza numa coleção de cenas curtas e soltas, na sala de
@@ -687,12 +721,15 @@ f377110 Scooby-Doo! 13 Contos Assustadores: Surfe Assombrado | Coletânea com o 
   várias séries com sol, mar e criaturas que saem da água.
 f377129 Scooby-Doo! 13 Contos Assustadores: Robôs à Solta | Coletânea com o especial A Ameaça do Mecachorro e episódios das várias séries do
   Scooby-Doo em que o perigo é um robô ou uma máquina.
+f378096 Date A Live II: O Festival das Estrelas da Kurumi
 f381372 Coragem: A Névoa | Eustácio desenterra um amuleto, e uma névoa fantasmagórica cerca a casa para levá-lo de volta. Coragem precisa
   salvar a Muriel. Especial de Halloween em computação gráfica.
 f385920 Animaniacs: Que Raiva! | Yakko, Wakko e Dot passam uma viagem de carro inteira se provocando, para desespero do Dr. Scratchansniff.
   Curta musical de 5 minutos, feito para o cinema.
 f386024 O Que Há de Novo, Scooby-Doo? Vol. 7: Fantasmas na Estrada | Quatro episódios da série com a turma viajando na Máquina do Mistério.
   Muda o lugar, muda o fantasma, e o Scooby continua correndo na frente.
+f388978 Urusei Yatsura: O Noivo da Nagisa
+f388979 Urusei Yatsura: Conquiste o Coração
 f392608 O Que Há de Novo, Scooby-Doo? Vol. 1: O Macaco Espacial | Quatro episódios da série num DVD. No que dá nome ao volume, um ovo
   misterioso choca na base da NASA, na Flórida, às vésperas do lançamento de um ônibus espacial, e o macaco alienígena que sai dele quer
   impedir a viagem.
@@ -712,6 +749,7 @@ f392622 O Que Há de Novo, Scooby-Doo? Vol. 7: Prontos para Assustar | Episódio
   Austrália. No que dá nome ao volume, a turma vai a Paris para o desfile da prima da Daphne, que é levada por uma gárgula gigante.
 f392626 O Que Há de Novo, Scooby-Doo? Vol. 9: O Farol Assustador | Episódios da série, na coletânea lançada no Reino Unido e na Austrália.
   No que dá nome ao volume, a turma visita o tio do Fred na beira do lago Michigan, e o fantasma de um faroleiro põe os navios em perigo.
+f394253 Capitão Harlock: O Mistério da Nave Arcadia
 f395885 Barbie: Vamos Acampar | A Barbie leva as irmãs Skipper, Stacie e Chelsea para acampar, e nada sai como o planejado: tem gambá, tem
   chuva e tem trailer apertado. Curta de 6 minutos.
 f397081 Arnold Foge da Igreja | O sermão não acaba nunca, e o Arnold escapa do banco pela imaginação. Curta de 1988 em massinha, a primeira
@@ -754,6 +792,7 @@ f424889 A Televisão do Norman | O porquinho-da-índia Norman passa o dia nos du
 f427004 | Os moradores do Instituto da Vida Marinha dão entrevista e contam o que acham da Dory. Curta de 2 minutos de Procurando Dory.
 f431335 Scooby-Doo! e as Criaturas da Neve | Três episódios gelados, de séries diferentes do Scooby-Doo: onde tem neve, tem um monstro
   escondido nela.
+f439191 Assassination Classroom: A Viagem da Escola
 f441002 Tintim na América
 f441108 Os Charutos do Faraó
 f441120 O Lótus Azul
@@ -812,6 +851,7 @@ f450256 Equestria Girls: Pinkie Espiã | Pinkie Pie e Rainbow Dash entram escond
   Discrição não é o forte da Pinkie.
 f451981 Rocket Power: Corrida na Nova Zelândia | Otto, Reggie, Twister e Sam vão à Nova Zelândia para um torneio de esportes radicais. O
   rival deles é filho do homem que venceu o pai dos Rocket, anos antes, na mesma prova.
+f452256 Himouto! Umaru-chan: Mais uma Vez!
 f452361 Rocket Power: O Grande Dia | O pai de Otto e Reggie marca o casamento com a Noelani, e a data cai bem no dia em que inaugura a pista
   que os dois esperavam. É o final da série.
 f455859 Como o Pernalonga Conquistou o Oeste | Em tom de documentário sério, o ator Denver Pyle conta como o Pernalonga e o Patolino foram
@@ -823,6 +863,7 @@ f455863 A Dieta de Ação de Graças do Pernalonga | O Dr. Pernalonga atende que
 f456679 Pokémon Mystery Dungeon: Exploradores do Tempo e da Escuridão
 f458388 O Que Há de Novo, Scooby-Doo? Vol. 8: Zoinks! Câmera! Ação! | Quatro episódios da série: a turma passa por Hollywood, cruza com a
   banda Simple Plan, fica presa num videogame e enfrenta um mistério no Dia dos Namorados.
+f459926 Digimon Adventure 3D: Grande Prêmio Digimon!
 f460789 O Poderoso Chefinho: A Caça ao Tesouro de Tim pelo Tempo
 f461833 LEGO Batman: O Cavaleiro da Mangueira | Curta de 2 minutos com o Batman de LEGO, feito para os extras de LEGO Batman: O Filme.
 f461834 O Batman Não Está Tão a Fim de Você | A Arlequina apresenta um programa de entrevistas, e o Coringa vai se queixar de que o Batman
@@ -831,14 +872,19 @@ f461836 Cozinhando com o Alfred | O mordomo Alfred tenta ensinar uma receita, e 
   Batman: O Filme.
 f461838 Sons de Cinema: Como Se Faz? | Um minuto para mostrar, com muita cara de pau, de onde saem os sons de um filme de ação. Curta de
   LEGO Batman: O Filme.
+f462387 One Piece 3D: A Montanha-Russa de Armadilhas! = One Piece 3D: Mugiwara Chase
 f465752 The Loud House: O Último Pedaço | Sobrou um pedaço de pizza, e há 11 irmãos na casa. O Lincoln e as irmãs brigam por ele sem
   piedade. Curta de 2 minutos.
+f472897 Urusei Yatsura: O Guardião Elétrico
+f472911 Urusei Yatsura: Uivando para a Lua
 f480856 O Especial de Ação de Graças do Patolino | O Patolino quer convencer o dono do estúdio a fazer a continuação de Duck Dodgers e conta
   a história inteira para ele, cena por cena.
+f480976 Girls und Panzer: Esta É a Verdadeira Batalha de Anzio!
 f495151 | No Polo Sul, o Décimo Segundo Doutor, que não quer mudar de corpo outra vez, encontra o Primeiro, que também não quer. Com um
   capitão tirado da Primeira Guerra, os dois vão atrás de quem congelou o tempo. É a despedida de Peter Capaldi.
 f495686 O Que Há de Novo, Scooby-Doo? Vol. 4: Um Natal de Arrepiar | Quatro episódios da série, com o especial de Natal na frente: a turma
   fica presa numa cidadezinha onde ninguém comemora a data, por medo de um Boneco de Neve sem Cabeça que ataca as casas mais antigas.
+f500376 Girls und Panzer: A Guerra da Arisu!
 f504276 A Vaca e o Frango: Proibido Fumar | O Bum de Fora aparece para convencer o Frango a fumar, e a Vaca vira a Supervaca para salvar o
   irmão. É o curta de 1995 que deu origem à série.
 f504309 O Festival de Verão do Pikachu
@@ -870,6 +916,7 @@ f562711 O Que Há de Novo, Scooby-Doo? Vol. 9: A Rota do Susto | Mais episódios
   uma cidade nova e um motivo novo para o Salsicha e o Scooby saírem correndo.
 f562726 O Que Há de Novo, Scooby-Doo? Vol. 6: Matinê dos Monstros | Quatro episódios da série com cara de sessão de filme de terror antigo:
   em cada um, um monstro diferente para a turma da Mistério S/A desmascarar.
+f567767 Lupin III: Lupin Ainda Está em Chamas?
 f567929 A Festa de Fim de Ano do Emmet | Emmet quer levar a alegria das festas para a sua cidade destruída, e quase ninguém está no clima.
   Curta de Uma Aventura LEGO.
 f568701 | Curta de 2 minutos com a Soozie, a yeti pequenininha e cheia de energia de Pé Pequeno.
@@ -899,6 +946,9 @@ f625760 Scooby-Doo! 13 Contos Assustadores: Campo dos Gritos | Coletânea com o 
   Scooby-Doo em que o mistério acontece no meio do esporte.
 f630322 | Os dinossauros já vivem soltos entre nós, e uma família acampada num parque da Califórnia recebe a visita de alguns deles bem na
   hora do jantar.
+f631195 Urusei Yatsura: Sherbet em Fúria
+f631218 Urusei Yatsura: A Cabra e o Queijo
+f631219 Urusei Yatsura: O Terrível Sarampo das Donzelas
 f638440 O Pequeno Scooby-Doo, Vol. 2: O Fantasma da Televisão | Edição francesa com episódios de O Pequeno Scooby-Doo, em que a turma ainda
   é criança. No que dá nome ao volume, o mistério da vez é um fantasma que tem a ver com a televisão.
 f638443 O Pequeno Scooby-Doo, Vol. 1: O Ladrão de Bicicletas | Edição francesa com episódios de O Pequeno Scooby-Doo, em que a turma ainda é
@@ -907,6 +957,7 @@ f646767 | Um super-herói mascarado voa por Nova York, e a culpa é do Doutor: q
   Agora os dois enfrentam cérebros alienígenas que querem o lugar das pessoas mais poderosas do mundo.
 f655025 Os Flintstones nos Anos Dourados: Diga Não | Ainda criança, a Wilma faz amizade com uma turma mais velha que oferece drogas a ela, e
   precisa aprender a dizer não. Especial educativo de 1988.
+f655731 Code Geass: Rebelião Negra, Edição Especial
 f655797 American Dad: A Nova CIA | O agente Stan Smith apresenta, num vídeo institucional de 3 minutos, como é trabalhar na CIA. Curta de
   divulgação da estreia da série.
 f655921 O Conto de Natal do Alvin | A versão dos esquilos para Um Conto de Natal: Alvin só pensa nos presentes que vai ganhar, e, de noite,
@@ -917,13 +968,18 @@ f665579 O Clube de Exploração do Pikachu
 f665580 A Grande Aventura no Gelo do Pikachu
 f665581 A Grande Busca Brilhante do Pikachu
 f665584 A História da Ponte de Verão do Pikachu
+f675304 Dragon Ball Z: Especial de Férias de Verão
 f687215 | O Mickey e a Minnie recordam as férias, que quase nunca saem como o planejado. Curta de 10 minutos.
+f687936 One Piece: Ilha Gloriosa
 f689535 Os Jetsons: Dia de Pai e Filho | George Jetson tira o dia para ficar com o filho Elroy, do jeito torto dele. Curta de John
   Kricfalusi, o criador de Ren & Stimpy.
 f689537 O Catatau e o Homem | Curta de 7 minutos com o Catatau, o amigo do Zé Colmeia, no papel principal.
 f697885 Pokémon Mystery Dungeon: Exploradores do Céu, Além do Tempo e da Escuridão
 f697932 Os Padrinhos Mágicos: Abracatástrofe! | Para comemorar um ano com os padrinhos, Timmy ganha um bolinho mágico que dá um desejo sem
   regra nenhuma. O bolinho cai nas mãos erradas: as do professor Crocker.
+f698940 Naruto x UT
+f699249 Naruto: A Encruzilhada
+f699254 Naruto: Madara contra Hashirama
 f701087 As Incríveis Aventuras do Inspetor Bugiganga | Três casos do Inspetor Bugiganga reunidos num vídeo de 1986: o detetive cheio de
   engenhocas não percebe nada, e quem atrapalha os planos do Dr. Garra é a sobrinha Penny, com o cachorro Crânio.
 f704882 Predadores: Momentos da Captura | Em quadrinhos animados, o que cada um dos personagens de Predadores fazia na Terra no instante em
@@ -940,13 +996,16 @@ f749128 A Floresta Malvada: Uma História de Halloween dos Descendentes | Na noi
   assustadora e dão de cara com um cavaleiro sem cabeça. Animação de 5 minutos com bonecos.
 f753515 Sonic: A Volta ao Mundo em 80 Segundos | O Sonic conta, num curta de 2 minutos, a volta relâmpago que deu pelo mundo. Feito para os
   extras de Sonic: O Filme.
+f760048 One Piece: Episódio de Alabasta, o Prólogo
 f760775 Jimmy Neutron: O Menino-Foguete Fujão | De castigo por causa de uma invenção, Jimmy Neutron foge de casa no próprio foguete e
   descobre que o espaço é bem menos divertido do que parecia. O curta que deu origem ao filme e à série.
 f761432 Ninjago: Entra o Ninja | Curta de 2 minutos dos ninjas de LEGO que brinca com os filmes de kung fu.
+f769922 Detetive Conan: A Viagem Escolar Escarlate
 f773935 Spirit, Cavalgando Livre: Aventura a Cavalo | Ladrões de cavalos levaram a égua da Maricela, e a Lucky e as amigas vão atrás deles.
   Especial interativo, em que quem assiste escolhe o caminho.
 f774658 As Histórias Mais Assustadoras do Scooby-Doo | Uma hora e meia de episódios antigos, de Scooby-Doo, Cadê Você? e O Show do
   Scooby-Doo, escolhidos entre os mais assustadores.
+f779813 One Piece Gold: Episódio 0
 f791427 As Férias de Inverno do Pikachu
 f791437 As Férias de Inverno do Pichu e do Pikachu 2001
 f801735 Cinema em Família: Chapeuzinho das Cavernas | Em sombras na parede, a Eep vira a Chapeuzinho Vermelho: atravessa a selva para levar
@@ -1004,6 +1063,7 @@ f951147 Scooby-Doo no Dia dos Namorados | Coletânea de episódios do Scooby-Doo
   e um monstro também.
 f962406 Os Padrinhos Mágicos: Ídolo das Fadas | Cansados dos pedidos do Timmy, Cosmo e Wanda se demitem, e um concurso de canto no Mundo das
   Fadas vai escolher quem fica com o lugar deles. O gênio Norm está de olho na vaga.
+f963806 Detetive Conan: Amor na Polícia, a Véspera do Casamento
 f979296 Sonic e o Drone do Ferro-Velho | Sonic, Tails e Knuckles acham no ferro-velho um drone do Dr. Robotnik que se remontou sozinho, quer
   dominar o mundo e escreve poesia. Curta ligado a Sonic 2: O Filme.
 f981424 Os Caras Malvados: O Rubi Marasquino | O Sr. Lobo e o Sr. Cobra leem no jornal sobre uma joia valiosíssima e bem protegida. A turma
@@ -1011,10 +1071,12 @@ f981424 Os Caras Malvados: O Rubi Marasquino | O Sr. Lobo e o Sr. Cobra leem no 
 f995329 Torvill e Bean
 f1014345 Os Padrinhos Mágicos: Bebê a Bordo | Timmy deseja que Cosmo e Wanda tenham um bebê, o primeiro do Mundo das Fadas em milhares de
   anos. Nasce o Poof, e logo aparece quem queira o poder dele.
+f1017204 Naruto: O Dia em que Naruto Virou Hokage
 f1018814 O Minion Pós-Moderno | Sem querer, um Minion estraga uma obra de arte e vira a nova sensação das galerias. Quando o crítico se
   encanta por outro artista, ele faz de tudo para voltar aos holofotes.
 f1025294 O Scooby-Doo na Cidade com os Harlem Globetrotters | Extra de DVD com 9 minutos: dois jogadores de verdade dos Harlem Globetrotters
   mostram truques com a bola, entre cenas do desenho em que o time ajuda a turma do Scooby.
+f1051942 One Piece: A Queda de Luffy! A Aventura no Umbigo do Mar
 f1053546 Ben 10: Ladrões de Trailer | Dois ladrões tentam levar o trailer da família enquanto o vovô Max está fora. Azar deles: o Ben está
   lá dentro e vira o Quatro Braços.
 f1053683 Ben 10: Hora do Lanche | O lanche do Ben fica preso na máquina, e ele vira o Massa Cinzenta para entrar lá e buscar.
@@ -1083,6 +1145,7 @@ f1213188 LEGO Ninjago: Time dos Sonhos | Os ninjas se juntam aos heróis de LEGO
   das duas séries.
 f1223722 Jonny Quest: O Teste de 1995 | Teste de câmera, de pouco mais de um minuto, para um filme de Jonny Quest com atores de verdade,
   escrito por Fred Dekker. O filme acabou não saindo.
+f1230477 Given, o filme: Hiiragi Mix = Given Movie: Hiiragi Mix
 f1237982 South Park: O Piloto que Não Foi ao Ar | A primeira versão do primeiro episódio, feita toda com recortes de papel: extraterrestres
   põem uma sonda no Cartman e levam o irmãozinho do Kyle.
 f1239022 A Volta para Casa
@@ -1101,6 +1164,7 @@ f1291210 Dino: Fora de Casa | O Dino leva a culpa pelo que um gato apronta e pas
   o dinossauro dos Flintstones.
 f1296148 Doctor Who: Uma Amiga do Futuro | Escondidos de um Dalek num corredor, o Doutor e a novata Bill Potts têm dois minutos para
   conversar. É a primeira aparição da Bill.
+f1308681 Dan Da Dan: Primeiro Encontro
 f1325594 Fim de Jogo, de Novo e de Novo | Os Minions acham, na casa do Gru, um controle de videogame que comanda quem estiver por perto e
   começam a controlar uns aos outros.
 f1325595 O Aniversário do Benny | Benny fica preso no mesmo dia, o do aniversário dele, e a festa dos Minions sai diferente, e pior, a cada
@@ -1130,6 +1194,7 @@ f1434936 Continuação de Alien: Romulus | A continuação de Alien: Romulus, o 
 f1469064 Diário de Pokécologia
 f1471626 Alien: Covenant, Prólogo: Phobos | Antes da viagem, a tripulação da Covenant passa por um teste secreto que mede como cada um reage
   ao medo.
+f1490213 Demon Slayer: Kimetsu no Yaiba - A Batalha Decisiva do Distrito do Entretenimento
 f1493566 Pokémon: Pikachu e Amigos | Não é um filme: é uma coleção americana de DVDs com episódios da série Pokémon, de temporadas
   diferentes. Cada disco é dedicado a um Pokémon.
 f1495506 Bob Esponja: Pedido na Mesa | O Bob Esponja se encanta com a campainha do balcão do Siri Cascudo e não para mais de tocar. Quem

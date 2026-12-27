@@ -22,6 +22,8 @@ export const falaDaHistoria = (item) => generosDe(item).some((g) => FALAM_DELA.i
 /** Se este só junta episódios que a pessoa já viu na série, ou se é o disco de alguns deles. */
 export const soJunta = ({ item }) => (item.keywords?.keywords || item.keywords?.results || []).some((k) => RESUMOS.includes(k.id));
 export const ehCurta = ({ tipo, item }) => tipo === "filme" && item.runtime > 0 && item.runtime < MENOR_FILME;
+/** Quem fez e quem passa, pelos números deles no TMDB. */
+export const casasDe = ({ item }) => ["production_companies", "networks"].flatMap((quem) => (item[quem] || []).map(({ id }) => `${quem}-${id}`));
 /** O nome original e o do Brasil. */
 export const nomesDoItem = (item) => [item.original_name || item.original_title || "", item.name || item.title || ""];
 

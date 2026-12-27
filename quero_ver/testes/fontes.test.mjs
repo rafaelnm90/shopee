@@ -183,7 +183,7 @@ test("o título que o TMDB só tem em outro alfabeto vem com o nome em inglês, 
 });
 
 test("na busca, no catálogo e nas sugestões, o nome em inglês é perguntado só de quem precisa dele", async () => {
-  const NOMES = { 1: ["ドラえもん", "Doraemon"], 2: ["1917", "1917, em inglês"], 3: ["BLEACH 血戦篇", "Bleach, em inglês"], 4: ["戦え! ロボット トランスフォーマーV", "Transformers: Victory"], 5: ["Parasita", "Parasite"] };
+  const NOMES = { 1: ["ドラえもん", "Doraemon"], 2: ["1917", "1917, em inglês"], 3: ["BLEACH 血戦篇", "Bleach: Blood War"], 4: ["戦え! ロボット トランスフォーマーV", "Transformers: Victory"], 5: ["Parasita", "Parasite"] };
   const pedidos = [];
   const fonte = fonteTmdb({ perguntar: async (caminho, { language }) => {
     pedidos.push(caminho);
@@ -191,12 +191,12 @@ test("na busca, no catálogo e nas sugestões, o nome em inglês é perguntado s
     const [, lado, numero, resto] = caminho.match(/^(\w+)\/(\w+)(\/.*)?$/);
     return lado === "tv" && !resto ? item(numero) : { results: Object.keys(NOMES).map(item), total_pages: 1, total_results: 5 };
   } });
-  const certos = ["Doraemon", "1917", "BLEACH 血戦篇", "Transformers: Victory", "Parasita"];
+  const certos = ["Doraemon", "1917", "Bleach: Blood War", "Transformers: Victory", "Parasita"];
   assert.deepEqual((await fonte.buscar("tudo")).itens.map((t) => t.titulo), certos);
-  assert.deepEqual(pedidos, ["search/multi", "tv/1", "tv/4"]);
+  assert.deepEqual(pedidos, ["search/multi", "tv/1", "tv/3", "tv/4"]);
   assert.deepEqual((await fonte.catalogo({ tipo: "serie" })).itens.map((t) => t.titulo), certos);
   assert.deepEqual((await fonte.sugerir({ titulos: [{ tipo: "serie", tmdb: 9 }], meus: [], jaTem: () => false })).map((t) => t.titulo), certos);
-  assert.equal(pedidos.filter((caminho) => ["tv/1", "tv/4"].includes(caminho)).length, 2 + 2, "um nome já perguntado não é perguntado de novo; a segunda vez é do onde assistir");
+  assert.equal(pedidos.filter((caminho) => ["tv/1", "tv/3", "tv/4"].includes(caminho)).length, 3 + 3, "um nome já perguntado não é perguntado de novo; a segunda vez é do onde assistir");
 });
 
 test("o nome do streaming numa frase leva o artigo dele, e o que o app não conhece fica sem", () => {

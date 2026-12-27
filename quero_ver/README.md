@@ -267,7 +267,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, num vídeo com os Pokémon que a busca acha e a prateleira Na ordem não mostrava: "o tanto [de] Pokémon que eu tenho [...] que
   não apareceu lá. Por que não?". A conta dos animes só aceita quem começa pelo nome original da primeira série, e lá muitos não começam.
   A franquia está inteira na tabela, com as minisséries, os especiais e os curtas, e o anime novo de uma saga da tabela segue a linha
-  dela. Fica de fora o que não conta uma história: competição, programa de brindes, documentário e disco de episódios.
+  dela. Fica de fora o que não conta uma história: competição, programa de brindes, documentário e disco de episódios. Nos outros animes,
+  o curta, o especial que pouca gente viu e a pré-estreia no cinema também entram, como opcionais, quando a produtora, o canal ou a coleção
+  é a mesma: só o nome não basta, porque há quem tenha o nome parecido sem ser da história. Os que nem isso liga estão nas tabelas do
+  `anime.js`. Conferido nos 2.000 mais votados do TMDB, que ganharam 125 títulos.
 - 27/12/2026, num vídeo do Sortear com a TV ligada: "eu tenho que ficar clicando [...]. Eu quero fazer assim: ah, sorteei um negócio [...]
   se eu quiser assistir, eu clicar: vamos assistir então. Senão, eu clico para sortear o outro [...]. Aí já passa para a TV e já coloca lá,
   já identifica que eu estou vendo, conta o tempo". Por isso, com o ajudante, o que saiu tem dois botões grandes, lado a lado, Vamos
@@ -474,7 +477,7 @@ minuto. O ponto fraco é a frase invertida em português, em que ele ainda troca
 espanhol, italiano, alemão e japonês, as sinopses saíram certas e em português (27/12/2026). Falta ver como se sai com os
 artigos de verdade, que só o celular lê: o que ele escreveu está na tabela `sinopses` do banco.
 
-Antes do Gemma vem o que já está escrito no `em_portugues.js`: em 27/12/2026, 666 títulos, os das franquias da tabela que o TMDB só tem
+Antes do Gemma vem o que já está escrito no `em_portugues.js`: em 27/12/2026, 730 títulos, os das franquias da tabela que o TMDB só tem
 em outra língua e outros avulsos. Cada nome é o usado no Brasil, quando existe, ou uma tradução fiel. O que é igual nas duas línguas
 fica como está. Cada sinopse foi escrita com o que outras páginas contam da obra, sem o final e sem frase que envelheça.
 

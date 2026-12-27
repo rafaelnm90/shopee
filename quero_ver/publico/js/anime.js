@@ -5,16 +5,17 @@
  * nas tabelas, com os números do TMDB.
  */
 
-import { comoTitulo, depoisDe, ehAnime, ehCurta, estreiaDe, nomesDoItem, pelaEstreia, semRepetir, soJunta } from "./item_tmdb.js";
+import { casasDe, comoTitulo, depoisDe, ehAnime, ehCurta, estreiaDe, nomesDoItem, pelaEstreia, semRepetir, soJunta } from "./item_tmdb.js";
 
-const PARTE_DOS_VOTOS = 0.02;
+/** Com menos votos que isto, o título não entra na ordem: ninguém viu, ou é a ficha repetida de outro. */
 const MENOS_VOTOS = 10;
-/** O especial que quase ninguém viu não entra na ordem: ele precisa desta parte dos votos da raiz, e nunca de menos que o mínimo. */
+/** Quem tem esta parte dos votos da raiz é da saga só pelo nome. O menos visto que isso é um especial, e pede mais uma prova. */
+const PARTE_DOS_VOTOS = 0.02;
 export const bemVisto = (raiz) => ({ item }) => item.vote_count >= Math.max(MENOS_VOTOS, raiz.item.vote_count * PARTE_DOS_VOTOS);
 /** Quantos começos do nome são perguntados e quantas páginas de cada pergunta são lidas. */
 const COMECOS = 6;
 const PAGINAS = 4;
-/** Por quantos dias um filme é a pré-estreia da série, com os primeiros episódios dela. */
+/** Quem estreia até tantos dias antes da primeira série é a pré-estreia dela, com os primeiros episódios. */
 const PRE_ESTREIA = 60;
 
 /* O que o nome não conta. */
@@ -39,6 +40,9 @@ export const A_PARTE = ids(`
   serie-196400 Gundam: The Witch from Mercury, filme-192577 Capitão Harlock, filme-387470 JoJo: Phantom Blood, filme-1021679 Rosa de Versalhes,
   serie-211057 Berserk: Memorial Edition`);
 
+/** Têm o nome da saga, mas não contam nada nela: a atração de um parque e o ensaio de um filme. */
+const NAO_SAO = ids("filme-575249 Dragon Ball Z: The Real 4-D, filme-418189 Madoka Magica: Concept Movie");
+
 /** São opcionais, porque ninguém precisa deles para entender os outros: recontam uma parte, ou são uma história ao lado. */
 const SOLTOS = ids(`
   serie-61709 Dragon Ball Z Kai, filme-39148 Dragon Ball: Em Busca do Poder, serie-312359 Dragon Ball Super: Beerus,
@@ -50,7 +54,10 @@ const SOLTOS = ids(`
   serie-23436 Hokuto no Ken: Raoh, serie-67524 Gundam Unicorn RE:0096, serie-46512 e filme-276957 Gundam 0080,
   serie-72677 Gundam 0083, serie-43887 e filme-464038 Gundam: The 08th MS Team, serie-44919 Gundam MS IGLOO, serie-64809 Gundam Thunderbolt,
   serie-229906 Gundam: Requiem for Vengeance, filme-16308 Gundam F91, filme-14132 Macross: A Batalha Final, serie-82247 Macross II,
-  filme-18837 o filme de Macross Plus, filme-48625 e filme-60964 os de Macross Frontier, filme-258156 Macross FB7, filme-496349 o de Macross Delta`);
+  filme-18837 o filme de Macross Plus, filme-48625 e filme-60964 os de Macross Frontier, filme-258156 Macross FB7, filme-496349 o de Macross Delta,
+  filme-1051942 One Piece: A Queda de Luffy, filme-36200, filme-36198 e filme-107581 os filmes de Digimon Tamers, Frontier e X-Evolution,
+  filme-185526, filme-212161, filme-347200, filme-347187 e filme-372751 Code Geass: Akito the Exiled, serie-68312 as Histórias Paralelas de
+  Legend of the Galactic Heroes, filme-374191 e filme-394322 os filmes de Ajin`);
 
 /** São histórias inteiras: têm a vez deles na ordem, e a ficha diz que dá para ver sem os outros. A primeira série vale pela saga toda. */
 const INTEIRAS = ids(`
@@ -63,24 +70,38 @@ const INTEIRAS = ids(`
   serie-45610 Devilman Lady, serie-43270 Blood-C, serie-21733 Macross Plus, serie-21735 Macross 7, serie-60682 Macross Zero,
   serie-5857 Macross Frontier, serie-66111 Macross Delta, serie-37807 Beyblade: Metal Fusion, serie-67667 Beyblade Burst, serie-226688 Beyblade X`);
 
-/** Os da saga de uma série que não têm o nome dela, pelo número dela. */
+/** Os da saga de uma série que nem o nome nem a produtora ligam a ela, pelo número dela. */
 const COM_OUTRO_NOME = {
   1095: ids("serie-90293 Ghost in the Shell: SAC_2045"),
+  3570: ids("filme-539172 Sailor Moon: Make Up!"),
   12609: ids("serie-80020 Super Dragon Ball Heroes"),
   19849: ids("filme-919 Blood: The Last Vampire"),
+  27660: ids("serie-68312 Legend of the Galactic Heroes: Histórias Paralelas"),
+  28136: ids("serie-313336 Samurai X: Reflexão"),
   21731: ids("serie-13674 Zeta Gundam"),
   21734: ids(`serie-21733 Macross Plus, serie-21735 Macross 7, serie-60682 Macross Zero, serie-5857 Macross Frontier, filme-48625, filme-60964 e
     filme-258156 os filmes dele, serie-66111 Macross Delta, filme-496349 e filme-749401 os filmes dele`),
   31572: ids(`serie-45860 A Mulher Chamada Fujiko Mine, serie-213044 Lupin Zero, filme-260516 A Tumba de Jigen, filme-456611 Goemon, Rastros de Sangue,
     filme-587870 A Mentira de Fujiko, filme-1474048 Zenigata e os Dois Lupins, filme-1395140 Lupin the IIIrd: The Movie`),
   31654: ids(`serie-9302 Digimon Tamers, serie-8991 Digimon Frontier, serie-39980 Digimon Data Squad, serie-37851 Digimon Xros Wars,
-    serie-68099 Digimon Universe: App Monsters, serie-134843 Digimon Ghost Game, serie-286791 Digimon Beatbreak`),
+    serie-68099 Digimon Universe: App Monsters, serie-134843 Digimon Ghost Game, serie-286791 Digimon Beatbreak, filme-36200, filme-36199,
+    filme-36198 e filme-36197 os filmes de Tamers, Frontier e Data Squad, filme-107581 Digimon X-Evolution`),
+  31724: ids(`filme-185526, filme-212161, filme-347200, filme-347187 e filme-372751 Code Geass: Akito the Exiled,
+    serie-255107 Code Geass: Rozé da Reconquista`),
   35935: ids("serie-66053 Berserk de 2016"),
   36406: ids("filme-11052 Yu-Gi-Oh!: Pirâmide de Luz, serie-11767 Yu-Gi-Oh! Capsule Monsters"),
+  37419: ids("serie-29540 Zoids: O Novo Século"),
+  37565: ids("filme-42180 o filme de Tsubasa Chronicle"),
+  37854: ids("filme-116315 One Piece: Derrotem o Pirata Ganzack!, filme-1051942 One Piece: A Queda de Luffy, filme-464154 Carnaval de Dança do Jango"),
+  45952: ids("filme-583315 o piloto de Hunter x Hunter"),
+  46004: ids("filme-378096 Date A Live II: Kurumi Star Festival"),
   46260: ids("serie-70881 Boruto"),
   54728: ids("serie-37807 Beyblade: Metal Fusion, filme-417179 o filme dele, serie-67667 Beyblade Burst, serie-226688 Beyblade X"),
   56425: ids("serie-80623 Baki, serie-129600 Baki Hanma, serie-300054 Baki-Dou"),
   65733: ids("filme-265712 e filme-728754 Stand by Me Doraemon"),
+  83100: ids("serie-21298 Dororo de 1969"),
+  88040: ids("filme-1230477 e filme-1317276 a continuação de Given, no cinema"),
+  278704: ids("filme-1397163 o começo de Gundam GQuuuuuuX, no cinema"),
 };
 const RAIZ_DE = new Map(Object.entries(COM_OUTRO_NOME).flatMap(([raiz, daSaga]) => [...daSaga].map((id) => [id, `serie-${raiz}`])));
 /** Se a ordem deste é a da saga de um anime. O filme feito para os Estados Unidos não é um, e a tabela diz de qual ele é. */
@@ -183,6 +204,9 @@ function comLugar(titulos) {
   return titulos.map((t) => ({ ...t, dia: dia(t) })).sort((a, b) => a.dia.localeCompare(b.dia) || pelaEstreia(a, b));
 }
 
+/** Se este filme saiu logo antes da primeira série da saga, a `raiz`. */
+const ehPreEstreia = ({ tipo, item }, raiz) => tipo === "filme" && estreiaDe(item) < estreiaDe(raiz.item) && depoisDe(estreiaDe(item), PRE_ESTREIA) >= estreiaDe(raiz.item);
+
 /** Se este conta a história de novo: está na tabela, ou é uma série com o nome de outra mais antiga da saga. */
 const recomeca = (este, saga) => RECOMECAM.has(este.id) || (este.tipo === "serie" && !RAIZ_DE.has(este.id) && saga.some((outro) => {
   if (outro.tipo !== "serie" || estreiaDe(outro.item) >= estreiaDe(este.item)) return false;
@@ -203,7 +227,7 @@ function emVolta(saga, este) {
   const saiuAntes = (t) => estreiaDe(t.item) < estreiaDe(este.item);
   const outros = saga.filter((t) => t.id !== este.id).map((t) => {
     const outraVersao = t.dia < de || t.dia >= ate || SO_ELES.has(t.id);
-    return { ...t, outraVersao, opcional: outraVersao || SOLTOS.has(t.id) || soJunta(t) || t.id === refaz };
+    return { ...t, outraVersao, opcional: outraVersao || t.fraco || SOLTOS.has(t.id) || soJunta(t) || t.id === refaz };
   });
   const vemAntes = (t) => t.dia < de || (saiuAntes(t) && (t.dia < este.dia || t.id === continua));
   return {
@@ -231,7 +255,7 @@ export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
     const achadas = semRepetir((await Promise.all([...comecos].map((comeco) => buscar("serie", comeco, sinal)))).flat());
     const tamanho = ({ item }) => Math.min(...Object.values(nomesDe(item)).map(({ letras }) => letras.length || Infinity));
     const servem = achadas
-      .filter((s) => s.id === t.id || (s.item.vote_count >= MENOS_VOTOS && estreiaDe(s.item) <= estreiaDe(t.item) && daSagaDe(s.item, t.item)))
+      .filter((s) => s.id === t.id || (s.item.vote_count >= MENOS_VOTOS && (estreiaDe(s.item) <= estreiaDe(t.item) || ehPreEstreia(t, s)) && daSagaDe(s.item, t.item)))
       .sort((a, b) => tamanho(a) - tamanho(b) || pelaEstreia(a, b));
     return servem.findLast((s) => A_PARTE.has(s.id)) || servem[0] || null;
   }
@@ -248,25 +272,31 @@ export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
     return RAIZ_DE.has(achada?.id) ? peloNumero(RAIZ_DE.get(achada.id), sinal) : achada;
   }
 
-  /** Todos os títulos da saga, do primeiro ao último, cada um com a ficha dele no TMDB e o `dia` do lugar dele na ordem. */
+  /**
+   * Todos os títulos da saga, do primeiro ao último, cada um com a ficha dele no TMDB e o `dia` do lugar dele na ordem. Do `fraco`, que é
+   * curto, quase ninguém viu ou só tem os primeiros episódios, ninguém precisa.
+   */
   async function montar(raiz, sinal) {
     const inteiro = ficha("keywords", sinal);
     const nomes = [...new Map(nomesDoItem(raiz.item).map((nome) => [limpo(nome).letras, nome])).values()];
     const [series, filmes] = await Promise.all(["serie", "filme"].map(async (tipo) =>
       semRepetir((await Promise.all(nomes.map((nome) => buscar(tipo, nome, sinal, PAGINAS)))).flat())));
     const deOutraHistoria = series.filter((s) => A_PARTE.has(s.id) && s.id !== raiz.id);
-    const conta = (t) => t.id !== raiz.id && bemVisto(raiz)(t) && !A_PARTE.has(t.id) && !deOutraHistoria.some((s) => daSagaDe(s.item, t.item));
-    const ehFilme = (f) => conta(f) && !(estreiaDe(f.item) < estreiaDe(raiz.item) && depoisDe(estreiaDe(f.item), PRE_ESTREIA) >= estreiaDe(raiz.item));
+    const conta = (t) => t.id !== raiz.id && t.item.vote_count >= MENOS_VOTOS && !NAO_SAO.has(t.id) && !A_PARTE.has(t.id) && !deOutraHistoria.some((s) => daSagaDe(s.item, t.item));
     const comOutroNome = [...(COM_OUTRO_NOME[raiz.item.id] || [])].map((id) => peloNumero(id, sinal));
     const daRaiz = ({ item }) => daSagaDe(raiz.item, item);
     const [asSeries, osFilmes, osOutros] = await Promise.all([
-      [inteiro(raiz), ...series.filter((s) => conta(s) && daRaiz(s)).map(inteiro)], filmes.filter((f) => ehFilme(f) && daRaiz(f)).map(inteiro), comOutroNome,
+      [inteiro(raiz), ...series.filter((s) => conta(s) && daRaiz(s)).map(inteiro)], filmes.filter((f) => conta(f) && daRaiz(f)).map(inteiro), comOutroNome,
     ].map((titulos) => Promise.all(titulos)));
     // A coleção do TMDB traz o filme da saga que não tem o nome dela.
     const colecoes = [...new Set(osFilmes.map((f) => f.item.belongs_to_collection?.id).filter(Boolean))];
-    const partes = semRepetir((await Promise.all(colecoes.map((id) => daColecao(id, sinal)))).flat()).filter((p) => ehFilme(p) && !osFilmes.some((f) => f.id === p.id));
-    const todos = semRepetir([...asSeries, ...osFilmes, ...osOutros, ...(await Promise.all(partes.map(inteiro)))].filter(Boolean));
-    return comLugar(todos.filter((t) => t.id === raiz.id || (estreiaDe(t.item) && !ehCurta(t))));
+    const partes = semRepetir((await Promise.all(colecoes.map((id) => daColecao(id, sinal)))).flat()).filter((p) => conta(p) && !osFilmes.some((f) => f.id === p.id));
+    const todos = semRepetir([...asSeries, ...osFilmes, ...osOutros, ...(await Promise.all(partes.map(inteiro)))].filter((t) => t && (t.id === raiz.id || estreiaDe(t.item))));
+    // O curta e o que quase ninguém viu podem só ter o nome da saga: são dela se a produtora, o canal ou a coleção também é.
+    const fraco = (t) => t.id !== raiz.id && (ehCurta(t) || ehPreEstreia(t, raiz) || (!RAIZ_DE.has(t.id) && !bemVisto(raiz)(t)));
+    const provas = (t) => [...casasDe(t), t.item.belongs_to_collection?.id].filter(Boolean);
+    const daCasa = new Set(todos.filter((t) => !fraco(t)).flatMap(provas));
+    return comLugar(todos.filter((t) => !fraco(t) || RAIZ_DE.has(t.id) || provas(t).some((prova) => daCasa.has(prova))).map((t) => (fraco(t) ? { ...t, fraco: true } : t)));
   }
 
   /**

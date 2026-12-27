@@ -11,10 +11,10 @@
 import { A_PARTE, DE_FORA, bemVisto, criarAnimes, daSagaDeAnime } from "./anime.js";
 import { hoje } from "./base.js";
 import { LUGAR_CERTO, franquiaDe, precisaDe, versoesDe } from "./franquias.js";
-import { comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, falaDaHistoria, nomesDoItem, semRepetir, soJunta, temporadasDe } from "./item_tmdb.js";
+import { casasDe, comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, falaDaHistoria, nomesDoItem, semRepetir, soJunta, temporadasDe } from "./item_tmdb.js";
 
 /** Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, muda aqui. */
-export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 15, 37);
+export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 21, 24);
 
 /** A tabela das franquias conhece o que estreia até este dia. */
 const TABELA_ATE = "2026-12-31";
@@ -150,8 +150,6 @@ function mesmosPersonagens(a, b) {
   return pontos > 0 && pontos + parecidos.length >= PONTOS;
 }
 
-/** Quem fez e quem passa, pelos números deles no TMDB. */
-const casasDe = ({ item }) => ["production_companies", "networks"].flatMap((quem) => (item[quem] || []).map(({ id }) => `${quem}-${id}`));
 /** Se um dos nomes dos dois é o mesmo: aí não é uma continuação, e sim a história contada de novo, ou outra. */
 const mesmoNome = (a, b) => {
   const [daqui, dali] = [a, b].map(({ item }) => nomesDoItem(item).map(soAsLetras));
@@ -318,12 +316,12 @@ export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
     return [...titulos, ...(await Promise.all(resto.map(ficha("", sinal))))];
   }
 
-  /** Estes, com a vaga de quem conta a história de novo. O anime leva a saga dele inteira, sem os especiais que quase ninguém viu. */
+  /** Estes, com a vaga de quem conta a história de novo. O anime leva a saga dele inteira, sem os curtas nem o que quase ninguém viu. */
   async function comoOutraVersao(titulos, sinal) {
     const anime = titulos.find((t) => ehAnime(t.item));
     const raiz = anime && (await acharRaiz(anime, sinal));
     const saga = raiz && (await sagaDoAnime(anime, raiz, sinal));
-    const daSaga = saga ? [...saga.antes, anime, ...saga.depois] : [];
+    const daSaga = saga ? [...saga.antes, anime, ...saga.depois].filter((t) => !t.fraco) : [];
     const servem = titulos.filter((t) => !raiz || !ehAnime(t.item) || (bemVisto(raiz)(t) && !ehCurta(t)));
     return (await comOResto(semRepetir([...daSaga, ...servem]), sinal)).map((t) => ({ ...t, versao: "outra", vagas: [EM_OUTRA_VERSAO] }));
   }

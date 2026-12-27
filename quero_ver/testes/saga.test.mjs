@@ -15,6 +15,7 @@ const TIPO = { f: ["filme", "movie"], s: ["serie", "tv"] };
 /** Um elenco: "Ana: Lia, Bia: Rita" é a Ana no papel da Lia e a Bia no da Rita. */
 const elenco = (papeis) => ({ cast: papeis.split(", ").map((par) => par.split(": ")).map(([nome, character]) => ({ id: nome, character, roles: [{ character }] })) });
 const ANIME = { original_language: "ja", genre_ids: [16] };
+const DA_CASA = { production_companies: [{ id: 7 }] };
 
 /**
  * Um TMDB com estes títulos, {"f1": ["Nome", "2001-02-03", campos]}, e estas coleções, {número: ["f1", "f2"]}. A `ordem(qual)` diz o que
@@ -352,6 +353,25 @@ test("um anime acha a saga pelo nome original, na ordem, com os filmes, e sem qu
   assert.deepEqual(await esferas.ordem("s8"), [[], []], "o nome daqui igual não basta");
 });
 
+test("o curta, o que quase ninguém viu e a pré-estreia de um anime são opcionais, e só entram quando são da casa ou da coleção da saga", async () => {
+  const da = (casa) => ({ ...ANIME, production_companies: [{ id: casa }] });
+  const esferas = tmdbCom({
+    s1: ["Esferas", "1986-02-26", { ...da(7), networks: [{ id: 3 }], original_name: "エスフェラス", status: "Ended", last_air_date: "1989-04-19", vote_count: 4000 }],
+    f2: ["Esferas: O Castelo", "1987-07-18", { ...ANIME, original_title: "エスフェラス 魔神城", vote_count: 300 }],
+    f3: ["Esferas: Os Primeiros Episódios", "1986-01-20", { ...da(7), original_title: "エスフェラス 先行上映", vote_count: 300 }],
+    f4: ["Esferas: Especial de TV", "1988-01-01", { ...da(7), original_title: "エスフェラス 特別編", vote_count: 20 }],
+    s5: ["Esferas: Miniaturas", "1988-02-01", { ...da(8), networks: [{ id: 3 }], original_name: "エスフェラス ミニ", vote_count: 12 }],
+    f6: ["Esferas: O Curta", "1988-03-01", { ...ANIME, original_title: "エスフェラス 短編", runtime: 12, vote_count: 300 }],
+    f7: ["Esferas: De Outra Casa", "1988-04-01", { ...da(8), original_title: "エスフェラス 別物", vote_count: 20 }],
+    f8: ["Esferas: De Ninguém", "1988-05-01", { ...ANIME, original_title: "エスフェラス 誰か", runtime: 12, vote_count: 300 }],
+    f9: ["Esferas: Ninguém Viu", "1988-06-01", { ...da(7), original_title: "エスフェラス 秘密", vote_count: 9 }],
+  }, { 5: ["f2", "f6"] });
+  const especiais = ["~Esferas: Especial de TV", "~Esferas: Miniaturas", "~Esferas: O Curta"];
+  assert.deepEqual(await esferas.ordem("s1"), [["~Esferas: Os Primeiros Episódios"], ["Esferas: O Castelo", ...especiais]]);
+  assert.deepEqual(await esferas.ordem("f3"), [[], ["Esferas", "Esferas: O Castelo", ...especiais]], "a pré-estreia acha a série que vem logo depois dela");
+  assert.deepEqual(await esferas.ordem("f6"), [["~Esferas: Os Primeiros Episódios", "Esferas", "Esferas: O Castelo", ...especiais.slice(0, 2)], []]);
+});
+
 test("a série de mesmo nome que recomeça a história parte a ordem em duas, e cada parte é outra versão para a outra", async () => {
   const nova = { ...ANIME, original_name: "ひかり", vote_count: 4000 };
   const luz = tmdbCom({
@@ -378,18 +398,18 @@ test("o filme que é a pré-estreia da série não vem antes dela, e o de outro 
 
 test("a versão de um anime com atores, ou feita fora do Japão, fica na ordem dos dois como outra versão", async () => {
   const luz = tmdbCom({
-    s1: ["Hikari", "1998-01-01", { ...ANIME, original_name: "ひかり", vote_count: 4000, aggregate_credits: FAMILIA, status: "Ended", last_air_date: "1999-01-01" }],
+    s1: ["Hikari", "1998-01-01", { ...ANIME, ...DA_CASA, original_name: "ひかり", vote_count: 4000, aggregate_credits: FAMILIA, status: "Ended", last_air_date: "1999-01-01" }],
     f2: ["Hikari: O Filme", "2000-01-01", { ...ANIME, original_title: "ひかり 終章", vote_count: 900 }],
     f3: ["Hikari: Gente de Verdade", "2010-01-01", { credits: elenco("Igor: Lia Prado, Jane: Rita, Kim: Tom") }],
     f4: ["Gente de Verdade 2", "2012-01-01"],
     f5: ["Hikari: A Lanterna", "2011-01-01", { credits: elenco("Igor: Lia, Jane: Bia") }],
-    f6: ["Hikari: Quase Ninguém Viu", "2013-01-01", { ...ANIME, original_title: "ひかり 特別編", vote_count: 20, credits: FAMILIA }],
+    f6: ["Hikari: Quase Ninguém Viu", "2013-01-01", { ...ANIME, ...DA_CASA, original_title: "ひかり 特別編", vote_count: 20, credits: FAMILIA }],
   }, { 9: ["f3", "f4"] });
-  const comAtores = ["~=Hikari: Gente de Verdade", "~=Gente de Verdade 2"];
+  const comAtores = ["~=Hikari: Gente de Verdade", "~=Gente de Verdade 2", "~Hikari: Quase Ninguém Viu"];
   assert.deepEqual(await luz.ordem("s1"), [[], ["Hikari: O Filme", ...comAtores]]);
   assert.deepEqual(await luz.ordem("f2"), [["Hikari"], comAtores], "as outras versões são da saga inteira, e não só da série");
   assert.equal(luz.perguntas.filter((p) => p === "movie/3").length, 1, "e são procuradas uma vez só");
-  assert.deepEqual(await luz.ordem("f3"), [["~=Hikari", "~=Hikari: O Filme"], ["Gente de Verdade 2"]], "e a saga do anime vem inteira para elas");
+  assert.deepEqual(await luz.ordem("f3"), [["~=Hikari", "~=Hikari: O Filme"], ["Gente de Verdade 2"]], "e a saga do anime vem inteira para elas, sem o que quase ninguém viu");
 });
 
 test("a saga de um anime que está na tabela das franquias vem dela, também para quem ela não conhece", async () => {
@@ -405,6 +425,20 @@ test("a saga de um anime que está na tabela das franquias vem dela, também par
   assert.deepEqual(await bolsos.ordem("s220150"), [antes, [], "inteiras"], "o nome original de cada um é outro, e uns quase ninguém viu");
   assert.deepEqual(await bolsos.ordem("f999"), [antes, depois, "inteiras"], "e quem a tabela não conhece segue a ordem dela");
   assert.deepEqual(await bolsos.ordem("s60572"), [[], [...antes.slice(1), ...depois], "inteiras"], "sem entrar na dos outros");
+});
+
+test("a tabela dos animes vale mais que a conta: quem é da saga sem prova nenhuma, e quem tem o nome e a casa e não conta nada nela", async () => {
+  const tudo = tmdbCom({
+    s37854: ["Uma Peça", "1999-10-20", { ...ANIME, ...DA_CASA, original_name: "ひとつの宝", vote_count: 4000 }],
+    f116315: ["Peguem o Pirata!", "1998-07-26", { ...ANIME, original_title: "海賊をたおせ", runtime: 28, vote_count: 75 }],
+    f464154: ["O Carnaval", "2001-03-03", { ...ANIME, original_title: "カーニバル", vote_count: 3 }],
+    f1051942: ["Só Anunciado", "", { ...ANIME, original_title: "いつか", vote_count: 0 }],
+    s12609: ["Esferas", "1986-02-26", { ...ANIME, ...DA_CASA, original_name: "エスフェラス", vote_count: 4000 }],
+    f575249: ["Esferas: No Parque", "2017-06-30", { ...ANIME, ...DA_CASA, original_title: "エスフェラス ザ・リアル", vote_count: 300 }],
+  });
+  assert.deepEqual(await tudo.ordem("s37854"), [["~Peguem o Pirata!"], ["O Carnaval"]], "o curta é sempre opcional; o pouco visto, não, se está na tabela");
+  assert.deepEqual(await tudo.ordem("f464154"), [["~Peguem o Pirata!", "Uma Peça"], []]);
+  assert.deepEqual(await tudo.ordem("s12609"), [[], []]);
 });
 
 test("a versão que nem o nome nem os personagens ligam ao anime vem da tabela dele", async () => {
