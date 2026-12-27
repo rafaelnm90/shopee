@@ -1436,16 +1436,43 @@ def test_a_linha_so_entra_quando_a_imagem_ja_mostra_o_que_ela_diz(conferencia, m
     textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 18.0, "Cansei de perder brinco", True, diario=diario)
     assert [(t["inicio"], t["fim"], t["texto"]) for t in textos] == [
         (0.5, 4.0, "Agora cabe tudo num lugar só"), (5.8, 8.0, "Pendurei as três correntes ali"),
+        # O que só aparece no fim do momento, ou no meio de um curto, não entra adiantado: segue enquanto a cena seguinte passa, até o
+        # texto dela.
+        (11.28, 12.9, "Ela vai comigo na bolsa"), (12.9, 15.8, "Essa minha irmã já pediu"),
         # O texto que diz a cor espera a cor, mesmo com a IA dizendo que ela já está à vista.
         (15.8, 18.0, "A verde eu dei pra minha mãe")]
-    # O que só aparece no fim do momento, ou no meio de um curto, não dá tempo de ler: a linha não entra adiantada.
-    assert [linha[-1] for linha in diario] == ["", "", ee.APARECE_TARDE, ee.APARECE_TARDE, ""]
+    assert [linha[-1] for linha in diario] == [""] * 5
     assert diario[1][3] == "A: a caixa vazia; B: as correntes nos ganchos; C: as correntes nos ganchos"
-    assert _dos_momentos(conferencia)[0].endswith("; 2 aparece tarde, 2 espera(m) a imagem")
+    assert _dos_momentos(conferencia)[0].endswith("; 4 espera(m) a imagem, 2 segue(m) na cena seguinte")
     # Os três instantes de cada momento, com a letra de cada um em cima do quadro.
     assert [round(t, 2) for t in conferencia.tempos[0][:6]] == [0.78, 2.08, 3.37, 4.32, 5.8, 7.28]
     pedido, imagens = conferencia.pedidos[0]
     assert '"desde"' in pedido and "A, B e C" in pedido and len(imagens) == 5
+
+
+def test_a_linha_que_aparece_tarde_so_segue_quando_a_cena_seguinte_deixa(conferencia, monkeypatch):
+    # A mochila de 27/12/2026: "Até o pompom veio junto" saía por só dar 0,4 s de leitura, e o vídeo ficava 4 s sem nada escrito.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [2.0, 4.0, 6.0, 8.0, 10.0])
+
+    def textos(quinta="Achei mais um bolso", cor="mochila azul", chamada=None):
+        conferencia.resposta = _resposta([
+            _momento(1, "o estojo", "Tem bolsinho pra tudo", "tem"),
+            _momento(2, ("mochila azul", "igual", "o pompom rosa"), "Até o pompom veio junto", "veio", desde="C"),
+            _momento(3, (cor, "igual", "igual"), "", ""),
+            _momento(4, ("a alça", "igual", "a etiqueta"), "Até etiqueta ela tem", "tem", desde="C"),
+            _momento(5, "o bolso lateral", quinta, "achei")])
+        diario = []
+        prontos = ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Mochila", 10.0, na_cena=True, frase="Chega de bolsa rasgada", diario=diario,
+                                         chamada=chamada)
+        return [(t["inicio"], t["fim"], t["texto"]) for t in prontos], diario
+    # O pompom fica enquanto a cena sem texto passa; a etiqueta, com a cena seguinte já com o texto dela desde o começo, não.
+    achados, diario = textos()
+    assert achados == [(0.5, 2.0, "Tem bolsinho pra tudo"), (3.64, 6.0, "Até o pompom veio junto"), (8.0, 10.0, "Achei mais um bolso")]
+    assert [linha[-1] for linha in diario[:5]] == ["", "", ee.SEM_O_QUE_DIZER, ee.APARECE_TARDE, ""]
+    # Com a cena seguinte também sem texto, a etiqueta segue, até MOMENTO_LONGO.
+    assert (7.64, 10.0, "Até etiqueta ela tem") in textos(quinta="")[0]
+    # A chamada vermelha no meio não deixa.
+    assert "Até o pompom veio junto" not in [texto for _de, _ate, texto in textos(chamada=(4.0, 4.6))[0]]
 
 
 def test_o_que_nenhum_instante_mostra_nao_vai_para_a_tela(conferencia, monkeypatch):

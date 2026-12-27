@@ -877,28 +877,55 @@ def _historinhas(resposta, quantos):
 
 
 def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_produto, emojis, nome):
-    """({número: o texto do _textos_curtos}, {número: (a linha, o porquê fixo de ficar fora)}) de uma historinha da IA."""
+    """
+    ({número: o texto do _textos_curtos}, {número: (a linha, o porquê fixo de ficar fora)}) de uma historinha da IA. A linha que só
+    serve no fim do momento dela (APARECE_TARDE) fica enquanto o seguinte passa, quando ele não tem texto: o que ela diz já apareceu, e
+    o vídeo não fica sem nada escrito. No exemplo da mochila de 27/12/2026, "Até o pompom veio junto" saía, com 4 s vazios em seguida.
+    """
     certos, fora = {}, {}
-    for numero, (inicio, fim) in enumerate(momentos, 1):
+
+    def conferida(numero, ate):
+        """(o texto pronto ou o da IA, o porquê fixo de ele sair, "" quando serve), com a linha na tela até o segundo ate."""
+        inicio, fim = momentos[numero - 1]
         linha, vista = linhas.get(str(numero)) or {}, vistas.get(str(numero)) or {}
         texto, porque, serve = str(linha.get("texto") or "").strip(), SEM_O_QUE_DIZER, []
         letra = _instante_da_linha(linha, texto, vista)
         entra = inicio if letra in ("A", "") else round(inicio + (fim - inicio) * INSTANTES[letra], 2)
         if texto and not letra:
             porque = NAO_APARECE
-        elif texto and letra != "A" and fim - entra < DA_PARA_LER:
+        elif texto and letra != "A" and ate - entra < DA_PARA_LER:
             porque = APARECE_TARDE
-        elif _comprido(texto, fim - entra):
+        elif _comprido(texto, ate - entra):
             porque = COMPRIDO
         elif texto:
-            serve = _textos_curtos([{"inicio": entra, "fim": fim, "texto": texto, "forte": linha.get("forte"),
+            serve = _textos_curtos([{"inicio": entra, "fim": ate, "texto": texto, "forte": linha.get("forte"),
                                      "emoji": linha.get("emoji")}], duracao, do_produto, emojis, nome)
             porque = _porque_o_texto_sai(serve[0]["texto"], str(linha.get("verbo") or ""), vista.get(letra, ""), estilo,
                                          [frase] * bool(frase) + [certo["texto"] for certo in certos.values()]) if serve else NAO_SERVE
+        return serve[0] if serve else {"texto": texto, "inicio": entra}, porque
+    for numero, (_inicio, fim) in enumerate(momentos, 1):
+        texto, porque = conferida(numero, fim)
         if porque:
-            fora[numero] = (serve[0] if serve else {"texto": texto, "inicio": entra}, porque)
+            fora[numero] = (texto, porque)
         else:
-            certos[numero] = serve[0]
+            certos[numero] = texto
+    for numero in [numero for numero, (_texto, porque) in fora.items() if porque == APARECE_TARDE and numero < len(momentos)]:
+        (_de, fim), (de_depois, fim_depois) = momentos[numero - 1:numero + 1]
+        vista = (vistas.get(str(numero + 1)) or {}).get("A", "")
+        if de_depois - fim > 0.3 or _de_outra_imagem(fora[numero][0]["texto"], vista):
+            continue                    # a chamada vermelha está no meio, ou a cena seguinte já mostra outra cor ou outro cômodo
+        livre = certos[numero + 1]["inicio"] if numero + 1 in certos else fim_depois
+        entra, de_antes = fora[numero][0]["inicio"], certos.get(numero - 1) or {}
+        if (de_antes.get("fim") or 0) > entra:
+            # A linha de antes também passou para este momento: ela sai quando esta entra, se der tempo de ler.
+            if entra - de_antes["inicio"] < DA_PARA_LER or _comprido(de_antes["texto"], entra - de_antes["inicio"]):
+                continue
+        texto, porque = conferida(numero, min(livre, entra + MOMENTO_LONGO[estilo]))
+        if not porque:
+            certos[numero] = texto
+            fora.pop(numero)
+            if (de_antes.get("fim") or 0) > entra:
+                de_antes["fim"] = entra
     return certos, fora
 
 
@@ -1000,8 +1027,10 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
                            "; ".join(f"{letra}: {dito}" for letra, dito in (vistas.get(str(numero)) or {}).items()), texto["texto"],
                            porque if i == escolhida else f"{OUTRA_VERSAO}: {porque or SERVIA}"])
     esperam = sum(certos[numero]["inicio"] > momentos[numero - 1][0] for numero in certos)
+    seguem = sum((certos[numero].get("fim") or 0) > momentos[numero - 1][1] + 0.01 for numero in certos)
     contados = ", ".join([f"{porques.count(porque)} {porque}" for porque in sorted(set(porques))]
-                         + [f"{esperam} espera(m) a imagem"] * bool(esperam) + [f"{encurtou} encurtada(s)"] * bool(encurtou))
+                         + [f"{esperam} espera(m) a imagem"] * bool(esperam) + [f"{seguem} segue(m) na cena seguinte"] * bool(seguem)
+                         + [f"{encurtou} encurtada(s)"] * bool(encurtou))
     registro_processos.registrar("shopee_video", PROCESSO_DOS_MOMENTOS, f"{do_estilo}",
                                  f"{len(certos)} texto(s) em {len(momentos)} momento(s), da versão {escolhida + 1} de {len(lidas)}"
                                  + (f"; {contados}" if contados else ""), ok=None)
