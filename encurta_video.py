@@ -45,6 +45,7 @@ PEDACO = (1.6, 3.2)             # s de cada pedaço
 BEIRADA = 0.12                  # s que ficam de fora em volta da troca de cena, onde os dois quadros se misturam
 MAIS_PEDACOS = 28               # quantos a IA vê, um por imagem
 PARTES_DO_PEDACO = (0.15, 0.5, 0.85)
+SEGUIDOS_DA_CENA = 2            # pedaços em fila da mesma cena: com mais, o vídeo curto para nela, e a pessoa desiste do mesmo jeito
 SUMICO_DA_MUSICA = 0.8          # s do fim em que a música some
 
 PROCESSO = "edição do vídeo: encurtado"
@@ -63,6 +64,7 @@ PEDIDO = (
     "- \"fecha\": o último, com o produto inteiro ou o resultado.\n"
     "Deixe de fora o pedaço parado, tremido, escuro ou desfocado, o que não mostra o produto, o que tem a mão tampando o produto, o que "
     "mostra preço, telefone, site ou nome de loja, e o que tem um texto que começa ou acaba noutro pedaço.\n"
+    "{cenas}"
     "\"passo_a_passo\": true só quando o vídeo ensina uma coisa em etapas que não fazem sentido se faltar uma (uma receita, uma "
     "montagem).\n"
     "Responda só com um JSON, como {{\"abre\": 7, \"meio\": [2, 4, 9, 12, 15, 18], \"fecha\": 21, \"passo_a_passo\": false}}."
@@ -140,6 +142,37 @@ def _os_da_resposta(resposta, quantos):
     return [n for n in [abre, *meio, fecha if fecha != abre else None] if n], dados.get("passo_a_passo") is True
 
 
+def _emendam(partes, numero):
+    """O pedaço seguinte a este (o número dele) continua a mesma cena? Entre duas cenas, fica de fora a BEIRADA da troca."""
+    return numero < len(partes) and partes[numero][0] - partes[numero - 1][1] < 0.01
+
+
+def _das_mesmas_cenas(partes):
+    """A linha do pedido com os pedaços de cada cena comprida, de que só entram SEGUIDOS_DA_CENA em fila; "" sem nenhuma."""
+    cenas, comeca = [], 1
+    for numero in range(1, len(partes) + 1):
+        if not _emendam(partes, numero):
+            if numero - comeca >= SEGUIDOS_DA_CENA:
+                cenas.append(f"{comeca} a {numero}")
+            comeca = numero + 1
+    return (f"Estes pedaços são da mesma cena, sem corte entre eles: {'; '.join(cenas)}. De cada uma, escolha poucos e nunca três em "
+            "fila: a tela parada na mesma coisa cansa.\n") if cenas else ""
+
+
+def _sem_parar_na_cena(numeros, partes):
+    """
+    Os pedaços escolhidos com até SEGUIDOS_DA_CENA em fila na mesma cena: da fila maior ficam o primeiro e o último, os mais
+    diferentes entre si. No relógio de 27/12/2026, quase 9 dos 22 segundos eram a mesma lista rolando na tela.
+    """
+    saida, fila = [], []
+    for numero in [*numeros, 0]:
+        if fila and not (numero == fila[-1] + 1 and _emendam(partes, fila[-1])):
+            saida += fila if len(fila) <= SEGUIDOS_DA_CENA else [fila[0], fila[-1]]
+            fila = []
+        fila.append(numero)
+    return saida
+
+
 def _que_cabem(numeros, partes):
     """Os pedaços escolhidos que cabem no ALVO: do meio saem antes os que emendam no vizinho, que mostram quase a mesma coisa."""
     numeros = list(numeros)
@@ -158,13 +191,13 @@ def escolher(video, nome, duracao, partes):
     """([(início, fim)] do vídeo curto, na ordem dele, ""), ou ([], o porquê fixo) quando ele fica inteiro."""
     quantos = max(5, round(sum(ALVO) / 2 / (sum(fim - inicio for inicio, fim in partes) / len(partes))))
     resposta = estilos_da_edicao.perguntar_com_as_imagens(video, partes, duracao, PEDIDO.format(
-        nome=nome, segundos=round(duracao), quantos=quantos), partes=PARTES_DO_PEDACO)
+        nome=nome, segundos=round(duracao), quantos=quantos, cenas=_das_mesmas_cenas(partes)), partes=PARTES_DO_PEDACO)
     numeros, passo_a_passo = _os_da_resposta(resposta, len(partes))
     if passo_a_passo:
         return [], PASSO_A_PASSO
     if not numeros:
         return [], SEM_A_IA
-    escolhidos = [partes[n - 1] for n in _que_cabem(numeros, partes)]
+    escolhidos = [partes[n - 1] for n in _que_cabem(_sem_parar_na_cena(numeros, partes), partes)]
     if sum(fim - inicio for inicio, fim in escolhidos) < ALVO[0] * 0.8:
         return [], POUCOS
     return escolhidos, ""

@@ -88,6 +88,23 @@ def test_a_ia_escolhe_o_que_abre_o_meio_na_ordem_e_o_que_fecha(monkeypatch):
     assert "Relógio inteligente" in pedidos[0][1] and "46 segundos" in pedidos[0][1] and "{" in pedidos[0][1]
 
 
+def test_o_video_curto_nao_para_na_mesma_cena(monkeypatch):
+    # O exemplo das 6h30 de 27/12/2026: a lista de funções rola na tela do relógio por uns 10 s, sem corte nenhum, e o curto ficou
+    # com quase 9 deles. Da fila ficam as duas pontas; as cenas diferentes em fila não contam.
+    partes = curto.pedacos("relogio.mp4", DURACAO)
+    da_lista = [n for n, (inicio, fim) in enumerate(partes, 1) if inicio >= 17.4 and fim <= 27.33]
+    assert len(da_lista) == 4 and da_lista == list(range(da_lista[0], da_lista[0] + 4))
+    primeiro, ultimo = da_lista[0], da_lista[-1]
+    assert curto._sem_parar_na_cena([1, 3, 4, *da_lista, 18], partes) == [1, 3, 4, primeiro, ultimo, 18]
+    assert curto._sem_parar_na_cena(da_lista[:2], partes) == da_lista[:2] and curto._sem_parar_na_cena([], partes) == []
+    # A IA fica sabendo quais são da mesma cena, e a fila que ela mandar mesmo assim também sai.
+    pedidos = _responder(monkeypatch, {"abre": 3, "meio": [4, 5, *da_lista, 14], "fecha": 18, "passo_a_passo": False})
+    escolhidos, porque = curto.escolher("relogio.mp4", "Relógio inteligente", DURACAO, partes)
+    assert porque == "" and escolhidos == [partes[n - 1] for n in (3, 4, 5, primeiro, ultimo, 14, 18)]
+    assert "são da mesma cena, sem corte entre eles:" in pedidos[0][1] and f"{primeiro} a {ultimo};" in pedidos[0][1]
+    assert curto._das_mesmas_cenas(partes[:2]) == ""
+
+
 def test_os_pedacos_que_passam_do_tempo_saem_do_meio_os_vizinhos_antes(monkeypatch):
     partes = curto.pedacos("relogio.mp4", DURACAO)
     _responder(monkeypatch, {"abre": 1, "meio": list(range(2, 18)), "fecha": 18})
