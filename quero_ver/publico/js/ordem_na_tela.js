@@ -60,9 +60,10 @@ export function criarOrdemDaFicha({ aoChegar }) {
 
   /**
    * O que dizer embaixo da ordem: o que falta antes deste ou, de quem já o viu, o que vem depois. Quem conta a história de novo
-   * (`deNovo`) e as sagas em que cada um é uma história inteira (`soltos`) não prendem a pessoa à ordem, e aqui se diz isso.
+   * (`deNovo`) e os de uma saga em que cada um costuma ser uma história inteira (`inteiras`) seguem a ordem como os outros, mas dá para
+   * ver um deles sem ela, e aqui se diz isso.
    */
-  function recado(antes, depois, { deNovo, soltos }) {
+  function recado(antes, depois, { deNovo, inteiras }) {
     if (pulou(t)) return ["Você pulou este: os que vêm depois não esperam por ele."];
     if (t.foraDeOrdem) return ["Você quis ver este sem esperar os de antes."];
     if (t.estado === "visto") {
@@ -71,12 +72,10 @@ export function criarOrdemDaFicha({ aoChegar }) {
       return seguinte ? ["O próximo é ", ...comAno(seguinte), "."] : [];
     }
     const precisa = antes.filter((f) => !f.opcional);
-    if (!precisa.length) {
-      if (soltos) return ["Cada um é uma história inteira: dá para ver em qualquer ordem."];
-      return [antes.length ? "Dá para ver este sem os de antes." : "É por este que a história começa."];
-    }
+    if (!precisa.length) return [antes.length ? "Dá para ver este sem os de antes." : "É por este que a história começa."];
     const faltam = quaisFaltam(precisa);
-    const semEles = deNovo ? " Este conta a história de novo, desde o começo: dá para ver sem os outros." : "";
+    const semEles = deNovo ? " Este conta a história de novo, desde o começo: dá para ver sem os outros."
+      : inteiras ? " Cada um costuma ser uma história inteira: dá para ver sem os outros." : "";
     if (faltam.length && t.vistos) return [`Você já começou este. ${plural(faltam.length, "outro vem", "outros vêm")} antes dele, e você ainda não viu.`];
     if (faltam.length === 1) return ["Falta um antes deste: ", ...comAno(faltam[0]), `.${semEles}`];
     if (faltam.length) return [`Faltam ${faltam.length} antes deste. Comece por `, ...comAno(faltam[0]), `.${semEles}`];
@@ -85,13 +84,13 @@ export function criarOrdemDaFicha({ aoChegar }) {
   }
 
   /**
-   * O que a pessoa pode mudar na ordem deste: voltar atrás no que disse no sorteio ou, do que conta a história de novo, não esperar os
-   * outros.
+   * O que a pessoa pode mudar na ordem deste: voltar atrás no que disse no sorteio ou, do que dá para ver sem os outros, não esperar por
+   * eles.
    */
-  function mudarAOrdem(antes, { deNovo }) {
+  function mudarAOrdem(antes, { deNovo, inteiras }) {
     if (pulou(t)) return h("button", { type: "button", class: "botao", onclick: () => pularNaOrdem(t, false) }, "Não pular mais");
     if (t.foraDeOrdem) return h("button", { type: "button", class: "botao", onclick: () => editar(t.id, { foraDeOrdem: null }) }, "Voltar à ordem");
-    return deNovo && t.estado === "quero" && !t.vistos && quaisFaltam(antes).length > 0
+    return (deNovo || inteiras) && t.estado === "quero" && !t.vistos && quaisFaltam(antes).length > 0
       && h("button", { type: "button", class: "botao", onclick: () => editar(t.id, { foraDeOrdem: true }) }, "Ver sem esperar os outros");
   }
 
@@ -128,7 +127,7 @@ export function criarOrdemDaFicha({ aoChegar }) {
       // depois do Quero ver: a caixinha não pode mudar de lugar embaixo do dedo.
       const asVersoes = osOutros.flat().filter(ehVersao).sort((a, b) => Boolean(a.semOnde) - Boolean(b.semOnde)).map(inteiro);
       // Com um só que faz falta, não há o que numerar.
-      const contam = naOrdem.filter((f) => saga.soltos || !f.opcional);
+      const contam = naOrdem.filter((f) => !f.opcional);
       const lugares = new Map(contam.length > 1 ? contam.map((f, i) => [f.id, i + 1]) : []);
       const daVersao = new Set(asVersoes);
       marcas = new Map([...naOrdem, ...asVersoes].map((f) => [f.id, { ...f, lugar: lugares.get(f.id), versao: daVersao.has(f), comecado: Boolean(f.vistos), ate: mesmoEpisodio(f.ate, O_PRIMEIRO) ? null : f.ate }]));

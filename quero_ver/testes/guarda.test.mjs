@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guardaDaNuvem, guardaDoClaude } from "../publico/js/guarda.js";
+import { tituloConferido } from "../publico/js/titulo.js";
 import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 
@@ -116,6 +117,39 @@ test("uma lista maior que uma remessa vai e volta inteira", async () => {
   await b.guarda.recomecar();
   assert.equal(b.visto.titulos.length, 750);
   assert.equal(b.visto.confirmado, true);
+});
+
+test("na ordem de cada título, quem também está na lista é guardado só como um número, e volta inteiro nos dois celulares", async () => {
+  const casa = await nuvem();
+  const a = await casa.celular();
+  const onde = { assinatura: [{ s: "max", nome: "HBO Max" }] };
+  const [um, serie, deFora] = [{ id: "filme-1", tmdb: 1, titulo: "Farol", ano: 2001, poster: "/a.jpg" }, { id: "serie-2", tmdb: 2, tipo: "serie", titulo: "Farol: A Série", ano: 2002 }, { id: "filme-3", tmdb: 3, titulo: "Farol 2", ano: 2003 }];
+  a.guarda.salvar({ ...um, tipo: "filme", onde, sequencia: { antes: [], em: 5 } });
+  a.guarda.salvar({ ...serie, onde: { compra: [], gratis: [] } });
+  a.guarda.salvar({ id: "filme-4", titulo: "Farol 3", sequencia: { antes: [um, { ...serie, ate: { temporada: 1, episodio: 3 } }, deFora], inteiras: true, em: 7 } });
+  await a.guarda.sincronizar();
+  const guardado = () => JSON.parse(a.loja.getItem("quero-ver:itens"))["titulos/filme-4"].dados.sequencia;
+  assert.deepEqual(guardado(), { antes: [{ id: "filme-1" }, { id: "serie-2", ate: { temporada: 1, episodio: 3 } }, deFora], inteiras: true, em: 7 });
+
+  const deVolta = (visto) => tituloConferido(visto.titulos.find((t) => t.id === "filme-4")).sequencia;
+  const inteira = { antes: [{ ...um, em: ["max"] }, { ...serie, ate: { temporada: 1, episodio: 3 }, semOnde: true }, deFora], inteiras: true, em: 7 };
+  const novo = await casa.celular();
+  await novo.guarda.recomecar();
+  assert.deepEqual([deVolta(novo.visto), deVolta((await casa.celular(a.loja)).visto)], [inteira, inteira]);
+
+  // Quem sai da lista leva junto o que se sabia dele: a ordem vem sem ele e sem a hora em que foi aprendida, para o app perguntar de novo.
+  a.guarda.apagar("filme-1");
+  await a.guarda.sincronizar();
+  assert.deepEqual(deVolta((await casa.celular(a.loja)).visto), { antes: inteira.antes.slice(1), inteiras: true });
+});
+
+test("a remessa que pesa demais para o servidor vai em partes, e o título que passa do limite sozinho vai sozinho", async () => {
+  const pesos = [];
+  const guarda = guardaDaNuvem({ loja: loja(), espera: 1e6, trocar: async ({ mudancas }) => (pesos.push(mudancas.map((m) => m.dados.sinopse.length / 1000)), { itens: [], ate: 1, temMais: false }) });
+  for (const [i, mil] of [90, 90, 90, 300, 10, 10].entries()) guarda.salvar({ id: `filme-${i}`, titulo: "Farol", sinopse: "a".repeat(mil * 1000) });
+  await guarda.sincronizar();
+  assert.deepEqual(pesos, [[90, 90], [90], [300], [10, 10]]);
+  assert.deepEqual(guarda.nuvem(), { situacao: "salvo", faltam: 0 });
 });
 
 test("com o passe vencido, a mudança espera a pessoa entrar de novo", async () => {

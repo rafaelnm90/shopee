@@ -82,7 +82,12 @@ const SO_NA_BUSCA = [
   [671, "movie", "Varinhas", "Varinhas", "2001-11-16", [12, 14], 120, 7.0, [1899], [], "L"],
   [672, "movie", "Varinhas 2", "Varinhas 2", "2002-11-13", [12, 14], 120, 7.0, [1899], [], "L"],
   [224377, "tv", "Varinhas: A Série", "Varinhas: A Série", "2024-12-25", [10759, 10765], 1, 7.0, [1899], [], "12"],
-  // Cada um é uma história inteira, e o anime, outra versão.
+  // Quatro histórias inteiras da mesma franquia, com os números da tabela e nomes inventados.
+  [101512, "tv", "Bigodes", "Bigodes", "1958-10-01", [16], 2, 7.0, [1899], [], "L"],
+  [36523, "movie", "Bigodes: O Filme", "Bigodes: O Filme", "1988-02-26", [16], 82, 7.0, [8], [], "L"],
+  [11187, "tv", "O Novo Bigodes", "O Novo Bigodes", "1995-09-16", [16], 2, 7.0, [1899], [], "L"],
+  [105357, "movie", "O Natal do Bigodes", "O Natal do Bigodes", "2004-10-05", [16], 72, 7.0, [8], [], "L"],
+  // A série e a outra versão dela.
   [60625, "tv", "Rick and Morty", "Rick and Morty", "2013-12-02", [16, 35], 2, 8.7, [1899], [], "16"],
   [202282, "tv", "Rick and Morty: O Anime", "Rick and Morty: Anime", "2024-08-15", [16, 35], 1, 7.0, [1899], [], "16"],
   // Três versões da mesma história, com os números da tabela e nomes inventados. A primeira não está em streaming nenhum.

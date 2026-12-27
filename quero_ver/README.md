@@ -179,8 +179,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   ninguém no sorteio. O app as acha sozinho, pelo nome e pelos personagens, seja quem for que os faça; as de outro nome, e as
   famílias compridas, estão na tabela.
 - 26/12/2026, com o vídeo do desenho do Scooby-Doo: "Tem muito mais desenho e filmes nessa sequência". A franquia vai inteira, dos
-  desenhos aos filmes para a TV, sem os discos que só repetem episódios. Onde cada um é uma história inteira, os números são os da
-  estreia, e o sorteio só segura o que continua outro. O Pôr na lista os que faltam põe a franquia de uma vez, com o Desfazer.
+  desenhos aos filmes para a TV, sem os discos que só repetem episódios. O Pôr na lista os que faltam põe a franquia de uma vez, com
+  o Desfazer.
+- 26/12/2026, sobre as franquias em que cada um é uma história inteira: "eu gostaria [que] tivesse sequência" e "não só do Scooby
+  doo, todos que caírem nesse limbo de não ser opcional". O sorteio segue a ordem da estreia em todas elas (Scooby-Doo, South Park,
+  007, Doraemon...), como nas histórias que continuam. Só não seguram ninguém o que é opcional e as Outras versões. A ficha diz quando
+  dá para ver um sem os outros, e o Ver sem esperar os outros o tira da fila.
 - 26/12/2026: "isso tem [que] ser dinâmico e [quando] colocar pra aleatorizar dentro da minha lista tem [que] considerar apenas o
   da minha lista, se falar dos streamings tem [que] colocar dos [que] estão nos streamings" e "se eu colocar na lista um filme
   [que] não tem [nos] streamings (como por exemplo um filme [que] está no cinema) ele tem [que] considerar apenas os [que] eu
@@ -216,7 +220,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `publico/app.js`: o arranque, a escolha entre os dois jeitos de abrir e as rotas.
 - `publico/js/`:
   - `nucleo.js`: a lista na memória e o que acontece quando se mexe nela. As telas só falam com ele.
-  - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact).
+  - `guarda.js`: onde a lista fica (celular e internet, ou banco do artifact). Na ordem de cada título, quem também está na lista vai
+    só como um número, e volta inteiro.
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato.
   - `wikipedia.js`: a sinopse em português, por este lado: acha o artigo do título e separa o trecho que vai à IA.
   - `servicos.js` e `paginas.js`: os streamings, como é a página de um título em cada um e as que já foram conferidas.

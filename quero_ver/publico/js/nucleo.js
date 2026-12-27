@@ -338,8 +338,8 @@ export function faltaASequencia(t, agora = Date.now()) {
 }
 
 /**
- * O que vem antes deste, quando ele veio sem essa resposta: devolve um Map de id para {antes, deNovo}, vazio quando ninguém respondeu. Na
- * pergunta ao Claude vão junto os outros da lista que também estão sem ela.
+ * O que vem antes deste, quando ele veio sem essa resposta: devolve um Map de id para {antes, deNovo, inteiras}, vazio quando ninguém
+ * respondeu. Na pergunta ao Claude vão junto os outros da lista que também estão sem ela.
  */
 async function sequenciaDe(t, sinal = AbortSignal.timeout(ESPERA_DA_SEQUENCIA)) {
   const outros = estado.fonte.automatica ? [] : lista().filter((outro) => outro.id !== t.id && outro.estado === "quero" && faltaASequencia(outro));

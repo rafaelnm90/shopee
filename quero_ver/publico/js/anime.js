@@ -29,40 +29,63 @@ const RECOMECAM = ids(`
   filme-271709 New Initial D, filme-118410 Yamato 2199, serie-74018 Legend of the Galactic Heroes: Die Neue These,
   serie-229676 Spice and Wolf de 2024, serie-74097 Kino's Journey de 2017, serie-78484 Super Onze: Ares, filme-15227 Galaxy Express 999`);
 
-/** Têm o nome da saga, mas a história é outra: nem eles pedem os outros, nem os outros os pedem. */
+/** Contam a história de novo só neles: os que vêm depois continuam a dos outros. */
+const SO_ELES = ids("serie-98034 Digimon Adventure de 2020");
+
+/** Têm o nome da saga, mas a história é outra, com a ordem dela: nem eles pedem os outros, nem os outros os pedem. */
 export const A_PARTE = ids(`
   filme-287590 Cavaleiros do Zodíaco: A Lenda do Santuário, filme-571891 Pokémon: Mewtwo Contra-Ataca, Evolução, serie-61295 Pokémon Origins,
-  serie-207567 Pokémon: As Crônicas de Arceus, serie-286791 Digimon Beatbreak, serie-12536 Yu-Gi-Oh! GX, serie-20695 Yu-Gi-Oh! 5D's,
-  serie-45854 Yu-Gi-Oh! Zexal, serie-67460 Yu-Gi-Oh! Arc-V, serie-71360 Yu-Gi-Oh! VRAINS, serie-100368 Yu-Gi-Oh! Sevens, serie-196257 Yu-Gi-Oh! Go Rush!!,
   serie-20111 Gundam SEED, serie-21732 Gundam 00, serie-45835 Gundam AGE, serie-64375 Gundam: Iron-Blooded Orphans,
-  serie-196400 Gundam: The Witch from Mercury, serie-46512 Gundam 0080, serie-72677 Gundam 0083, serie-43887 Gundam: The 08th MS Team,
-  serie-64809 Gundam Thunderbolt, serie-229906 Gundam: Requiem for Vengeance, filme-16308 Gundam F91, filme-396263 GANTZ:O,
-  filme-192577 Capitão Harlock, serie-45610 Devilman Lady, filme-387470 JoJo: Phantom Blood, filme-1021679 Rosa de Versalhes,
-  serie-101873 Cells at Work! Code Black, serie-43270 Blood-C, serie-211057 Berserk: Memorial Edition, serie-21733 Macross Plus`);
+  serie-196400 Gundam: The Witch from Mercury, filme-192577 Capitão Harlock, filme-387470 JoJo: Phantom Blood, filme-1021679 Rosa de Versalhes,
+  serie-211057 Berserk: Memorial Edition`);
 
 /** São opcionais, porque ninguém precisa deles para entender os outros: recontam uma parte, ou são uma história ao lado. */
 const SOLTOS = ids(`
   serie-61709 Dragon Ball Z Kai, filme-39148 Dragon Ball: Em Busca do Poder, serie-312359 Dragon Ball Super: Beerus,
   serie-80020 Super Dragon Ball Heroes, serie-61389 The Lost Canvas, serie-78122 Saintia Shô, serie-13230 Pokémon Crônicas,
+  serie-207567 Pokémon: As Crônicas de Arceus, serie-101873 Cells at Work! Code Black,
   filme-25278 One Piece: Saga de Alabasta, filme-44731 One Piece: Flor do Inverno, filme-72013 Yu-Gi-Oh! Vínculos Além do Tempo,
   serie-78204 Gun Gale Online, serie-138183 Kakegurui Twin, serie-118541 The Slime Diaries, serie-110837 Bungo Stray Dogs WAN!,
   filme-152042 o 1º filme de Madoka, filme-54270 O Renascimento do Evangelho, filme-46304 o filme de Unlimited Blade Works,
   filme-145675 e filme-210227 Rurouni Kenshin: New Kyoto Arc, filme-1530941 Gintama: Yoshiwara, filme-19877 o filme de Hokuto no Ken,
-  serie-23436 Hokuto no Ken: Raoh, serie-67524 Gundam Unicorn RE:0096`);
+  serie-23436 Hokuto no Ken: Raoh, serie-67524 Gundam Unicorn RE:0096, serie-46512 e filme-276957 Gundam 0080,
+  serie-72677 Gundam 0083, serie-43887 e filme-464038 Gundam: The 08th MS Team, serie-44919 Gundam MS IGLOO, serie-64809 Gundam Thunderbolt,
+  serie-229906 Gundam: Requiem for Vengeance, filme-16308 Gundam F91, filme-14132 Macross: A Batalha Final, serie-82247 Macross II,
+  filme-18837 o filme de Macross Plus, filme-48625 e filme-60964 os de Macross Frontier, filme-258156 Macross FB7, filme-496349 o de Macross Delta`);
 
-/** As sagas em que cada título é uma história inteira, em qualquer ordem. */
-const SEM_ORDEM = ids(`
-  serie-57912, serie-57911 e serie-65733 Doraemon, serie-30623 Crayon Shin-chan, serie-31572 Lupin III, serie-30983 Detetive Conan`);
+/** São histórias inteiras: têm a vez deles na ordem, e a ficha diz que dá para ver sem os outros. A primeira série vale pela saga toda. */
+const INTEIRAS = ids(`
+  serie-57912, serie-57911 e serie-65733 Doraemon, serie-30623 Crayon Shin-chan, serie-31572 Lupin III, serie-30983 Detetive Conan,
+  serie-9302 Digimon Tamers, serie-8991 Digimon Frontier, serie-39980 Digimon Data Squad, serie-37851 Digimon Xros Wars,
+  serie-68099 Digimon Universe: App Monsters, serie-134843 Digimon Ghost Game, serie-286791 Digimon Beatbreak, serie-12536 Yu-Gi-Oh! GX,
+  serie-20695 Yu-Gi-Oh! 5D's, serie-45854 Yu-Gi-Oh! Zexal, serie-67460 Yu-Gi-Oh! Arc-V, serie-71360 Yu-Gi-Oh! VRAINS, serie-100368 Yu-Gi-Oh! Sevens,
+  serie-196257 Yu-Gi-Oh! Go Rush!!, serie-46512 Gundam 0080, serie-72677 Gundam 0083, serie-43887 Gundam: The 08th MS Team,
+  serie-64809 Gundam Thunderbolt, serie-229906 Gundam: Requiem for Vengeance, filme-16308 Gundam F91, filme-396263 GANTZ:O,
+  serie-45610 Devilman Lady, serie-43270 Blood-C, serie-21733 Macross Plus, serie-21735 Macross 7, serie-60682 Macross Zero,
+  serie-5857 Macross Frontier, serie-66111 Macross Delta, serie-37807 Beyblade: Metal Fusion, serie-67667 Beyblade Burst, serie-226688 Beyblade X`);
 
-/** São da saga da série desse número, com outro nome. */
-const RAIZ_DE = {
-  "serie-70881": 46260, // Boruto, do Naruto.
-  "serie-80020": 12609, // Super Dragon Ball Heroes.
-  "serie-80623": 56425, "serie-129600": 56425, "serie-300054": 56425, // Baki, Baki Hanma e Baki-Dou, do Grappler.
-  "serie-66053": 35935, // Berserk de 2016, do de 1997.
-  "serie-90293": 1095, // Ghost in the Shell: SAC_2045.
-  "serie-13674": 21731, // Zeta Gundam.
+/** Os da saga de uma série que não têm o nome dela, pelo número dela. */
+const COM_OUTRO_NOME = {
+  1095: ids("serie-90293 Ghost in the Shell: SAC_2045"),
+  12609: ids("serie-80020 Super Dragon Ball Heroes"),
+  19849: ids("filme-919 Blood: The Last Vampire"),
+  21731: ids("serie-13674 Zeta Gundam"),
+  21734: ids(`serie-21733 Macross Plus, serie-21735 Macross 7, serie-60682 Macross Zero, serie-5857 Macross Frontier, filme-48625, filme-60964 e
+    filme-258156 os filmes dele, serie-66111 Macross Delta, filme-496349 e filme-749401 os filmes dele`),
+  31572: ids(`serie-45860 A Mulher Chamada Fujiko Mine, serie-213044 Lupin Zero, filme-260516 A Tumba de Jigen, filme-456611 Goemon, Rastros de Sangue,
+    filme-587870 A Mentira de Fujiko, filme-1474048 Zenigata e os Dois Lupins, filme-1395140 Lupin the IIIrd: The Movie`),
+  31654: ids(`serie-9302 Digimon Tamers, serie-8991 Digimon Frontier, serie-39980 Digimon Data Squad, serie-37851 Digimon Xros Wars,
+    serie-68099 Digimon Universe: App Monsters, serie-134843 Digimon Ghost Game, serie-286791 Digimon Beatbreak`),
+  35935: ids("serie-66053 Berserk de 2016"),
+  36406: ids("filme-11052 Yu-Gi-Oh!: Pirâmide de Luz, serie-11767 Yu-Gi-Oh! Capsule Monsters"),
+  46260: ids("serie-70881 Boruto"),
+  54728: ids("serie-37807 Beyblade: Metal Fusion, filme-417179 o filme dele, serie-67667 Beyblade Burst, serie-226688 Beyblade X"),
+  56425: ids("serie-80623 Baki, serie-129600 Baki Hanma, serie-300054 Baki-Dou"),
+  65733: ids("filme-265712 e filme-728754 Stand by Me Doraemon"),
 };
+const RAIZ_DE = new Map(Object.entries(COM_OUTRO_NOME).flatMap(([raiz, daSaga]) => [...daSaga].map((id) => [id, `serie-${raiz}`])));
+/** Se a ordem deste é a da saga de um anime. O filme feito para os Estados Unidos não é um, e a tabela diz de qual ele é. */
+export const daSagaDeAnime = (t) => ehAnime(t.item) || RAIZ_DE.has(t.id);
 
 /** Na ordem, ficam no lugar deste outro, ou logo depois dele: refazem o que ele conta ou continuam dali. */
 const NO_LUGAR_DE = {
@@ -72,7 +95,7 @@ const NO_LUGAR_DE = {
   "filme-19877": "serie-56387", // O filme de Hokuto no Ken.
   "serie-67524": "serie-45500", // Gundam Unicorn RE:0096.
   "filme-872976": "filme-571265", // Digimon Adventure 02: O Início, depois do Kizuna.
-  "filme-366170": "serie-902", // Yu-Gi-Oh! O Lado Negro das Dimensões.
+  "filme-366170": "filme-11052", // Yu-Gi-Oh! O Lado Negro das Dimensões, depois da Pirâmide de Luz.
 };
 
 /** As versões feitas fora do anime que nem o nome nem os personagens ligam a ele, pelo número da primeira série da saga. */
@@ -163,7 +186,7 @@ function comLugar(titulos) {
 }
 
 /** Se este conta a história de novo: está na tabela, ou é uma série com o nome de outra mais antiga da saga. */
-const recomeca = (este, saga) => RECOMECAM.has(este.id) || (este.tipo === "serie" && !RAIZ_DE[este.id] && saga.some((outro) => {
+const recomeca = (este, saga) => RECOMECAM.has(este.id) || (este.tipo === "serie" && !RAIZ_DE.has(este.id) && saga.some((outro) => {
   if (outro.tipo !== "serie" || estreiaDe(outro.item) >= estreiaDe(este.item)) return false;
   const [a, b] = [nomesDe(este.item), nomesDe(outro.item)];
   return a.original.letras === b.original.letras || a.daqui.letras === b.daqui.letras;
@@ -174,14 +197,14 @@ const recomeca = (este, saga) => RECOMECAM.has(este.id) || (este.tipo === "serie
  * vista. O que é de antes de ela recomeçar, ou de depois, vem como outra versão.
  */
 function emVolta(saga, este) {
-  const inicios = saga.filter((t) => recomeca(t, saga)).map((t) => t.dia).sort();
+  const inicios = saga.filter((t) => recomeca(t, saga) && (t.id === este.id || !SO_ELES.has(t.id))).map((t) => t.dia).sort();
   const de = inicios.findLast((dia) => dia <= este.dia) || "";
   const ate = inicios.find((dia) => dia > este.dia) || "9999";
   const refaz = SOLTOS.has(este.id) ? NO_LUGAR_DE[este.id] : null;
   const continua = refaz ? null : NO_LUGAR_DE[este.id];
   const saiuAntes = (t) => estreiaDe(t.item) < estreiaDe(este.item);
   const outros = saga.filter((t) => t.id !== este.id).map((t) => {
-    const outraVersao = t.dia < de || t.dia >= ate;
+    const outraVersao = t.dia < de || t.dia >= ate || SO_ELES.has(t.id);
     return { ...t, outraVersao, opcional: outraVersao || SOLTOS.has(t.id) || soJunta(t) || t.id === refaz };
   });
   const vemAntes = (t) => t.dia < de || (saiuAntes(t) && (t.dia < este.dia || t.id === continua));
@@ -196,7 +219,7 @@ function emVolta(saga, este) {
 
 /** Quem acha a saga de um anime, com as perguntas ao TMDB do saga.js. */
 export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
-  const serieDe = (numero, sinal) => ficha("keywords", sinal)(comoTitulo("serie")({ id: numero }));
+  const peloNumero = (id, sinal) => ficha("keywords", sinal)(comoTitulo(id.split("-")[0])({ id: Number(id.split("-")[1]) }));
   const animes = (titulos) => titulos.filter((t) => ehAnime(t.item) && estreiaDe(t.item));
   const buscar = (tipo, nome, sinal, paginas) => procurar(tipo, nome, sinal, paginas).then(animes);
   const daColecao = (id, sinal) => colecao(id, sinal).then(animes, () => []);
@@ -217,14 +240,14 @@ export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
 
   /** A raiz pelo nome ou, no filme que não tem o nome da saga, pelo de outro da mesma coleção. */
   async function acharRaiz(t, sinal) {
-    if (RAIZ_DE[t.id]) return serieDe(RAIZ_DE[t.id], sinal);
+    if (RAIZ_DE.has(t.id)) return peloNumero(RAIZ_DE.get(t.id), sinal);
     if (t.tipo === "filme" && A_PARTE.has(t.id)) return null;
     let achada = await raizPeloNome(t, sinal);
     if (!achada && t.item.belongs_to_collection) {
       const outro = (await daColecao(t.item.belongs_to_collection.id, sinal)).filter(({ id }) => id !== t.id).sort(pelaEstreia)[0];
       achada = outro ? await raizPeloNome(outro, sinal) : null;
     }
-    return RAIZ_DE[achada?.id] ? serieDe(RAIZ_DE[achada.id], sinal) : achada;
+    return RAIZ_DE.has(achada?.id) ? peloNumero(RAIZ_DE.get(achada.id), sinal) : achada;
   }
 
   /** Todos os títulos da saga, do primeiro ao último, cada um com a ficha dele no TMDB e o `dia` do lugar dele na ordem. */
@@ -236,31 +259,27 @@ export function criarAnimes({ procurar, colecao, ficha, umaVez }) {
     const deOutraHistoria = series.filter((s) => A_PARTE.has(s.id) && s.id !== raiz.id);
     const conta = (t) => t.id !== raiz.id && bemVisto(raiz)(t) && !A_PARTE.has(t.id) && !deOutraHistoria.some((s) => daSagaDe(s.item, t.item));
     const ehFilme = (f) => conta(f) && !(estreiaDe(f.item) < estreiaDe(raiz.item) && depoisDe(estreiaDe(f.item), PRE_ESTREIA) >= estreiaDe(raiz.item));
-    const comOutroNome = Object.keys(RAIZ_DE).filter((id) => `serie-${RAIZ_DE[id]}` === raiz.id).map((id) => serieDe(Number(id.split("-")[1]), sinal));
+    const comOutroNome = [...(COM_OUTRO_NOME[raiz.item.id] || [])].map((id) => peloNumero(id, sinal));
     const daRaiz = ({ item }) => daSagaDe(raiz.item, item);
-    const [asSeries, osFilmes] = await Promise.all([
-      Promise.all([inteiro(raiz), ...comOutroNome, ...series.filter((s) => conta(s) && daRaiz(s)).map(inteiro)]),
-      Promise.all(filmes.filter((f) => ehFilme(f) && daRaiz(f)).map(inteiro)),
-    ]);
+    const [asSeries, osFilmes, osOutros] = await Promise.all([
+      [inteiro(raiz), ...series.filter((s) => conta(s) && daRaiz(s)).map(inteiro)], filmes.filter((f) => ehFilme(f) && daRaiz(f)).map(inteiro), comOutroNome,
+    ].map((titulos) => Promise.all(titulos)));
     // A coleção do TMDB traz o filme da saga que não tem o nome dela.
     const colecoes = [...new Set(osFilmes.map((f) => f.item.belongs_to_collection?.id).filter(Boolean))];
     const partes = semRepetir((await Promise.all(colecoes.map((id) => daColecao(id, sinal)))).flat()).filter((p) => ehFilme(p) && !osFilmes.some((f) => f.id === p.id));
-    return comLugar([...asSeries, ...osFilmes, ...(await Promise.all(partes.map(inteiro)))]
-      .filter((t) => t && (t.id === raiz.id || (estreiaDe(t.item) && !ehCurta(t)))));
+    const todos = semRepetir([...asSeries, ...osFilmes, ...osOutros, ...(await Promise.all(partes.map(inteiro)))].filter(Boolean));
+    return comLugar(todos.filter((t) => t.id === raiz.id || (estreiaDe(t.item) && !ehCurta(t))));
   }
 
   /**
    * O que vem antes e depois de um anime, até que dia vale o que vem antes, se ele conta a história de novo e a primeira série dela:
-   * {antes, depois, ate, deNovo, raiz}. Com `soltos`, cada um da saga é uma história inteira. Null, ele não é de uma.
+   * {antes, depois, ate, deNovo, inteiras, raiz}. Com `inteiras`, dá para ver este sem os outros. Null, ele não é de uma.
    */
   return async function sagaDoAnime(pedido, sinal) {
     const raiz = await acharRaiz(pedido, sinal);
     if (!raiz) return null;
     const daSaga = await umaVez(raiz.id, (sinal) => montar(raiz, sinal), sinal);
     const saga = daSaga.some((t) => t.id === pedido.id) ? daSaga : comLugar([...daSaga, pedido]);
-    const volta = { ...emVolta(saga, saga.find((t) => t.id === pedido.id)), raiz };
-    if (!SEM_ORDEM.has(raiz.id)) return volta;
-    const [antes, depois] = [volta.antes, volta.depois].map((titulos) => titulos.map((t) => ({ ...t, opcional: true, outraVersao: false })));
-    return { ...volta, antes, depois, deNovo: false, soltos: true };
+    return { ...emVolta(saga, saga.find((t) => t.id === pedido.id)), inteiras: INTEIRAS.has(raiz.id) || INTEIRAS.has(pedido.id), raiz };
   };
 }

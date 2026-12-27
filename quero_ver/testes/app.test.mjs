@@ -1055,6 +1055,34 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("onde cada um é uma história inteira, o sorteio também segue a ordem, e a ficha deixa ver um sem esperar os outros", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const ordem = pagina.getByRole("region", { name: "Na ordem" });
+    const pe = (texto) => ordem.locator(".pe-da-prateleira").getByText(texto, { exact: true }).waitFor();
+    const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    await primeiraVez(c);
+    await porNaLista(c, "Bigodes", "Bigodes: O Filme", "O Novo Bigodes");
+    await elo("Sortear").click();
+    await pagina.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "1995" });
+    await botao("Sortear").click();
+    await naPlaca("Bigodes");
+    await pagina.getByText("Saiu O Novo Bigodes, mas este vem antes, mesmo fora dos filtros.").waitFor();
+    await botao("Já vi até o T2 E9").click();
+    await naPlaca("Bigodes: O Filme");
+    await elo("O Novo Bigodes").click();
+    await pe("Falta um antes deste: Bigodes: O Filme, de 1988. Cada um costuma ser uma história inteira: dá para ver sem os outros.");
+    await ordem.getByText("4º", { exact: true }).waitFor();
+    assert.deepEqual(await ordem.locator(".selo").allTextContents(), ["1º · visto", "2º", "3º · este", "4º"]);
+    await ordem.scrollIntoViewIfNeeded();
+    await c.fiscalizar("as histórias inteiras na ficha");
+    await botao("Ver sem esperar os outros").click();
+    await pe("Você quis ver este sem esperar os de antes.");
+    await botao("Voltar").click();
+    await naPlaca("O Novo Bigodes");
+    await c.fechar();
+  });
+
   naCasa("na ficha, o Quero ver de um parecido muda na hora, e a prateleira fica onde estava", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, elo } = c;

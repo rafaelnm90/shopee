@@ -46,11 +46,12 @@ const anterior = (f) => semVazios({
 const MAIS_ANTES = 100;
 
 /**
- * O que vem antes deste, na ordem, e quando o app soube (`em`). Sem o campo, ainda não se sabe; com ele vazio, não há nada. O `deNovo` diz
- * que este conta a história outra vez, desde o começo.
+ * O que vem antes deste, na ordem, e quando o app soube (`em`). Sem o campo, ainda não se sabe; com ele vazio, não há nada. Dá para ver sem
+ * os outros quem conta a história outra vez, desde o começo (`deNovo`), e quem é de uma saga de histórias inteiras (`inteiras`).
  */
 const sequencia = (v) => (Array.isArray(v?.antes) ? {
-  antes: v.antes.map(anterior).filter((f) => f.id && f.titulo).slice(0, MAIS_ANTES), ...(v.deNovo === true && { deNovo: true }), ...(numero(v.em) && { em: v.em }),
+  antes: v.antes.map(anterior).filter((f) => f.id && f.titulo).slice(0, MAIS_ANTES),
+  ...semVazios({ deNovo: simOuNao(v.deNovo), inteiras: simOuNao(v.inteiras), em: numero(v.em) }),
 } : null);
 
 /** Quantos episódios já saíram em cada temporada: [[1, 6], [2, 22]]. */

@@ -459,13 +459,13 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     sequenciasDesde: SAGAS_DESDE,
 
     /**
-     * De cada título, os que é preciso ver antes dele, sem os opcionais: um Map de id para {antes, deNovo}, com o `deNovo` em quem conta a
-     * história desde o começo outra vez. O que ficou sem resposta não vem.
+     * De cada título, os que é preciso ver antes dele, sem os opcionais: um Map de id para {antes, deNovo, inteiras}, como no saga.js. O
+     * que ficou sem resposta não vem.
      */
     async sequencias(titulos, { sinal } = {}) {
       const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).slice(0, SEQUENCIAS_POR_VEZ).map(async (t) => {
-        const { antes, deNovo } = await sagaDe(await soOItem(t, sinal), t.tipo, sinal);
-        return [t.id, { antes: antes.filter((outro) => !outro.opcional), ...(deNovo && { deNovo }) }];
+        const { antes, depois, ...comoE } = await sagaDe(await soOItem(t, sinal), t.tipo, sinal);
+        return [t.id, { antes: antes.filter((outro) => !outro.opcional), ...comoE }];
       }));
       return new Map(respostas.filter((r) => r.status === "fulfilled").map((r) => r.value));
     },

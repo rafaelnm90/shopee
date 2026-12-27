@@ -10,12 +10,15 @@
  * O aoChegar recebe {titulos, ajustes, confirmado}: sem a confirmação, uma lista vazia pode ser só a internet demorando.
  */
 
+import { lugaresDe, semLugar } from "./filtros.js";
 import { nomeNoBrasil } from "./originais.js";
 import { pedirAoServidor } from "./servidor.js";
 
 const NO_CELULAR = "quero-ver:";
 /** O servidor não aceita mais que isto de uma vez (ITENS_POR_VEZ, no servidor/index.js); o resto vai na volta seguinte. */
 const POR_VEZ = 100;
+/** Nem mais letras que isto: no plano grátis, ele tem poucos milésimos de segundo para cada pedido. */
+const LETRAS_POR_VEZ = 200_000;
 const AJUSTES = "ajustes/geral";
 
 const emListas = (pares, confirmado) => {
@@ -28,6 +31,29 @@ const emListas = (pares, confirmado) => {
   }
   return { titulos, ajustes, confirmado };
 };
+
+/**
+ * O título como ele fica na guarda da nuvem: na ordem dele, quem também está na lista é só um número. O resto a lista já sabe, e numa
+ * franquia de setenta cada um repetiria todos os que vêm antes.
+ */
+function semRepetirALista(t, daLista) {
+  if (!t?.sequencia) return t;
+  return { ...t, sequencia: { ...t.sequencia, antes: t.sequencia.antes.map((f) => (daLista(f.id) ? { id: f.id, ...(f.ate && { ate: f.ate }) } : f)) } };
+}
+
+/**
+ * O título de volta, com a ordem inteira. Quem saiu da lista leva junto o que se sabia dele: a ordem vem sem ele e sem a hora em que foi
+ * aprendida, e o app a pergunta de novo.
+ */
+function comALista(t, daLista) {
+  if (!t.sequencia) return t;
+  const antes = t.sequencia.antes.map((f) => {
+    const outro = f.titulo ? null : daLista(f.id);
+    return outro ? { ...outro, ...f, em: lugaresDe(outro), semOnde: semLugar(outro) } : f;
+  });
+  const sabidos = antes.filter((f) => f.titulo);
+  return { ...t, sequencia: { ...t.sequencia, antes: sabidos, em: sabidos.length === antes.length ? t.sequencia.em : null } };
+}
 
 export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => pedirAoServidor("POST", "trocar", { corpo }), agora = Date.now, espera = 700 } = {}) {
   const ler = (nome, vazio) => {
@@ -49,7 +75,12 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
   let relogio = null;
   let situacao = "salvo";
 
-  const contar = () => ouvir.aoChegar?.(emListas(Object.entries(itens).map(([id, i]) => [id, i.dados]), ate > 0));
+  const daLista = (id) => itens[`titulos/${id}`]?.dados;
+
+  function contar(confirmado = ate > 0) {
+    const { titulos, ajustes } = emListas(Object.entries(itens).map(([id, i]) => [id, i.dados]));
+    ouvir.aoChegar?.({ titulos: titulos.map((t) => comALista(t, daLista)), ajustes, confirmado });
+  }
 
   function dizer(nova) {
     situacao = nova;
@@ -87,6 +118,14 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
     return novidade;
   }
 
+  /** Os próximos que vão ao servidor, até onde ele dá conta de uma vez. O que passa disso sozinho vai sozinho. */
+  function daVez() {
+    const mudancas = [...saida].slice(0, POR_VEZ).map((id) => ({ id, ...itens[id] }));
+    let letras = 0;
+    const passou = mudancas.findIndex((m, i) => (letras += JSON.stringify(m).length) > LETRAS_POR_VEZ && i > 0);
+    return passou < 0 ? mudancas : mudancas.slice(0, passou);
+  }
+
   /** Manda o que falta e busca o que mudou nos outros aparelhos. Chamado de novo no meio, faz mais uma volta no fim. */
   function sincronizar() {
     clearTimeout(relogio);
@@ -100,13 +139,13 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
         do {
           deNovo = false;
           const primeira = ate === 0;
-          const mudancas = [...saida].slice(0, POR_VEZ).map((id) => ({ id, ...itens[id] }));
+          const mudancas = daVez();
           const resposta = await trocar({ desde: ate, mudancas });
           for (const m of mudancas) if (itens[m.id]?.mudou === m.mudou) saida.delete(m.id);
           const novidade = receber(resposta.itens);
           ate = resposta.ate;
           gravar();
-          if (novidade || primeira) ouvir.aoChegar?.(emListas(Object.entries(itens).map(([id, i]) => [id, i.dados]), !resposta.temMais));
+          if (novidade || primeira) contar(!resposta.temMais);
           if (saida.size || resposta.temMais) deNovo = true;
         } while (deNovo);
         dizer("salvo");
@@ -152,7 +191,7 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
 
     sincronizar,
     nuvem: () => ({ situacao, faltam: saida.size }),
-    salvar: (t) => mudar(`titulos/${t.id}`, t),
+    salvar: (t) => mudar(`titulos/${t.id}`, semRepetirALista(t, daLista)),
     apagar: (id) => mudar(`titulos/${id}`, null),
     salvarAjustes: (ajustes) => mudar(AJUSTES, ajustes),
 
