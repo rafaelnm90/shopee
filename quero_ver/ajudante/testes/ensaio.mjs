@@ -493,7 +493,7 @@ if (ligou && TRECHO === "tvs") {
     celular.foto("a mistura");
     celular.shell("cmd statusbar collapse; input keyevent SLEEP");
     await ate("a TV abriu o segundo sozinha", tocaNaTv("Pingu"), 240);
-    await ate("acabou", temAviso(/^A mistura .*acabou/), 240);
+    await ate("acabou", temAviso(/^O sorteio automático de Desenho acabou:/), 240);
     const vistos = await Promise.all(series.map(async (t) => (await naLista(t.id)).vistos));
     conferir("marcou os dois", vistos.every((v) => v?.[1] === "1"), JSON.stringify(vistos));
     celular.shell("input keyevent WAKEUP; wm dismiss-keyguard");
