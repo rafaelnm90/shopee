@@ -823,6 +823,22 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - quando o bruto acaba com a câmera balançando, o fim vai num quadro parado, com a câmera chegando devagar e um brilho passando por ele;
     - um desenho de cada vez: dois ao mesmo tempo fazem a prova estourar o tempo.
 
+92. **A folhinha da semana, e as três cores que saem de uma foto só (27/12, 3h).** O produto sem vídeo, com as três cores empilhadas na foto do
+    anúncio. A abertura: na parede, embaixo da frase dourada, o calendário de arrancar; os dias da semana saem um a um, o sábado fica, e a folha
+    dele se levanta: atrás está o vídeo. Serve ao que é da folga (chinelo, bermuda, cooler, rede, churrasco). Depois, o deck de madeira no sol,
+    com a sombra da palmeira andando por cima do chão e do produto. **O que aprendi:**
+    - a foto com as cores empilhadas dá uma camada para cada cor: a da frente está inteira, e as de trás saem **de trás dela**, na batida ("Nessa
+      cor, nessa... e nessa!"). Nesse caminho, o pedaço que falta delas nunca aparece;
+    - o recorte tira a parte do produto que é da cor do fundo (a lingueta cinza clara): olhar o recorte em cima de uma cor forte antes de usar, e
+      devolver o pedaço à mão, com a cor da própria foto;
+    - o papel que voa precisa de 9 passos bem juntos no borrão: com 3, apareciam três folhas fantasmas;
+    - na abertura em que o vídeo aparece dentro de uma janela, ele cobre a janela inteira o tempo todo; menor que ela, a beira do quadro estica;
+    - o alto livre para o texto e a miniatura limita o zoom: de perto, o produto cabe do pé do texto até o cartão do app, e quem mostra o resto é
+      a câmera andando de lado;
+    - a caixa do produto é medida antes de desenhar, contra o que o app mostra (x de 70 a 1010; com o Rótulo de IA, o cartão do produto entra em
+      y 1245; a seta, x até 345 e y de 975 a 1180). Na 1ª versão, a ponta do chinelo saía da tela, e o cartão tapava a sola do da frente: os três
+      foram para 86% do tamanho, e os de trás, um pouco mais para a esquerda que na foto.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
