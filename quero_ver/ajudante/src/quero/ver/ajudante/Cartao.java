@@ -118,7 +118,7 @@ final class Cartao extends LinearLayout {
 
     /** A frase com o começo de outra cor. */
     private SpannableString colorir(String comeco, int cor, String resto) {
-        SpannableString frase = new SpannableString(comeco + resto);
+        SpannableString frase = new SpannableString(Pecas.semPartir(comeco + resto));
         frase.setSpan(new ForegroundColorSpan(getContext().getColor(cor)), 0, comeco.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return frase;
     }

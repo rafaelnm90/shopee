@@ -15,7 +15,7 @@ export function aparelho(nome) {
     try {
       const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
       return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
-        const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replaceAll("&#10;", " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+        const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replace(/&#10;|&#160;|\u00a0/g, " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
         const [a, b, c, d] = de("bounds").match(/\d+/g).map(Number);
         return { texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), x: Math.round((a + c) / 2), y: Math.round((b + d) / 2), embaixo: d, marcado: de("checked") === "true" };
       });

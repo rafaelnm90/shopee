@@ -18,6 +18,11 @@ final class Pecas {
         return Math.round(medida * contexto.getResources().getDisplayMetrics().density);
     }
 
+    /** A frase em que "T1 E3" não se parte entre duas linhas. */
+    static String semPartir(String frase) {
+        return frase.replaceAll("\\bT(\\d+) E(?=\\d)", "T$1\u00A0E");
+    }
+
     /** O `peso` é o da letra: 400 é a comum, e 700, a grossa. */
     TextView letras(CharSequence dizeres, int tamanho, int peso, int cor) {
         TextView letras = new TextView(contexto);
@@ -36,7 +41,7 @@ final class Pecas {
     }
 
     private void vestir(TextView peca, CharSequence dizeres, int tamanho, int peso, int cor) {
-        peca.setText(dizeres);
+        peca.setText(dizeres instanceof String ? semPartir((String) dizeres) : dizeres);
         peca.setTextSize(tamanho);
         peca.setTextColor(contexto.getColor(cor));
         peca.setTypeface(contexto.getResources().getFont(R.font.archivo));
