@@ -312,7 +312,21 @@ def guardar_a_indicacao(texto_cifrado, valor_chave):
     return "" if db.salvar_config(CHAVE_DA_INDICACAO, guardado) else "o link não foi gravado no banco"
 
 
+def levar_as_de_antes():
+    """As fotos que os canais tinham antes das nossas (CHAVE_DAS_FOTOS), num caso, para o Claude as pôr no Drive do Rafael."""
+    import casos_robo
+    guardadas = db.ler_config(CHAVE_DAS_FOTOS, {}) or {}
+    pasta = casos_robo.guardar(None, "fotos-de-antes", "fotos", "as fotos de antes dos canais, para o Claude") if guardadas else None
+    for lugar, foto in (guardadas.items() if pasta else ()):
+        with open(os.path.join(pasta, f"{lugar}.jpg"), "wb") as arquivo:
+            arquivo.write(base64.b64decode(foto))
+    print(f"Fotos de antes: {len(guardadas)}")
+    return 0
+
+
 def main(argumentos):
+    if argumentos[:1] == ["fotos-de-antes"]:
+        return levar_as_de_antes()
     if len(argumentos) != 2 or argumentos[0] != "guardar":
         print("uso: apresentacao_canais.py guardar TEXTO_CIFRADO")
         return 2
