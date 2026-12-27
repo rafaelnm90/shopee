@@ -1233,7 +1233,7 @@ def _tinta(texto, letra, tamanho):
 
 
 def _coluna(letra):
-    """A largura dos textos: a de sempre ou, no comercial da foto, a do lugar ao lado da miniatura (letra["coluna"])."""
+    """A largura dos textos: a de sempre ou a do lugar ao lado da miniatura (letra["coluna"]: no comercial da foto e _ao_lado_dela)."""
     return letra.get("coluna") or LARGURA_DOS_TEXTOS
 
 
@@ -1350,8 +1350,27 @@ def _faixa(marcas):
 
 
 def _meio_da_faixa(marcas):
-    """O meio dos textos na largura: o da tela ou, no alto do comercial da foto, o do lugar ao lado da miniatura."""
-    return marcas.get("meio_do_alto", MEIO) if marcas.get("da_foto") else MEIO
+    """O meio dos textos na largura: o da tela ou o do lugar ao lado da miniatura, no comercial da foto e no _ao_lado_dela."""
+    return marcas.get("meio_ao_lado", MEIO)
+
+
+def _ao_lado_dela(escolhas):
+    """
+    (esquerda, direita) do lugar dos textos quando a miniatura desceu para baixo da coisa que o criador pôs nos dois cantos de cima
+    (edicao_video.miniatura_abaixo), na altura deles: ficam ao lado dela, como em todo vídeo (pedido do Rafael de 25/12/2026,
+    10h47: DECISOES.md, Shopee Vídeo). None quando ela está no canto de sempre ou acima deles.
+    """
+    import edicao_video
+    desce, largura = escolhas.get(edicao_video.MINIATURA_ABAIXO) or (0, 0)
+    if not desce or escolhas.get("miniatura") == edicao_video.SEM_MINIATURA:
+        return None
+    x, y = edicao_video.centro_da_miniatura(largura, escolhas.get("miniatura"), desce)
+    if y + largura / 2 + FOLGA_DA_MINIATURA <= TOPO:
+        return None
+    borda = MEIO - LARGURA_DOS_TEXTOS // 2
+    if x > MEIO:
+        return borda, x - largura // 2 - FOLGA_DA_MINIATURA
+    return x + largura // 2 + FOLGA_DA_MINIATURA, 2 * MEIO - borda
 
 
 def _no_alto_do_comercial(linhas, letra, estilo):
@@ -1729,6 +1748,7 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     O plano do vídeo no estilo, ou None quando não há nenhum texto para pôr nele. legendas: as da fala, no tempo do
     áudio; com_legenda e com_musica: as escolhas do painel; cor: a do produto (RGB). Com textos["da_foto"] (o comercial feito
     com a foto do anúncio, e o lado da miniatura nele), os textos vão no alto da tela, ao lado dela (_faixa); com
+    textos["ao_lado_dela"] (a miniatura desceu até a altura deles: _ao_lado_dela), na coluna que sobra; com
     textos["com_o_rotulo"] (o vídeo vai com o Rótulo de IA ligado), acima da seta, que sobe com o cartão do app.
     """
     palavras, chamada = palavras_da_legenda(legendas) if legendas else [], None
@@ -1751,7 +1771,11 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
         esquerda += FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_ESQUERDA else 0
         direita -= FOLGA_DA_MINIATURA if textos["da_foto"] == edicao_video.MINIATURA_A_DIREITA else 0
         letra.update(no_comercial=True, coluna=direita - esquerda)
-        marcas = dict(marcas, da_foto=True, meio_do_alto=round((esquerda + direita) / 2))
+        marcas = dict(marcas, da_foto=True, meio_ao_lado=round((esquerda + direita) / 2))
+    elif textos.get("ao_lado_dela"):
+        esquerda, direita = textos["ao_lado_dela"]
+        letra["coluna"] = direita - esquerda
+        marcas = dict(marcas, meio_ao_lado=round((esquerda + direita) / 2))
     suspense = None
     if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
         suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao, chamada)
@@ -2008,6 +2032,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
     porque = porque_nao_serve(video, textos, duracao)
     plano, marcas, na_ia = None, {}, 0.0
     if not porque:
+        textos = dict(textos, ao_lado_dela=_ao_lado_dela(escolhas))
         legendas, _sem = edicao_video.legendas_da_fala(textos)
         legendas = edicao_video.legendas_no_tempo(video, legendas)[0]
         antes_da_ia = time.monotonic()

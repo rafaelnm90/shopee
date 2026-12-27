@@ -325,6 +325,62 @@ def test_no_comercial_da_foto_todos_os_textos_vao_ao_lado_da_miniatura(som_do_vi
     assert {linha["x"] for texto in do_outro_lado["textos"] for linha in texto["linhas"]} == {458}
 
 
+def test_o_lugar_dos_textos_ao_lado_da_miniatura_que_desceu():
+    abaixo, direita, esquerda = edicao_video.MINIATURA_ABAIXO, edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA
+    # Embaixo do texto que o criador pôs nos dois cantos, ela chega à altura dos nossos: sobra a coluna do outro lado.
+    assert ee._ao_lado_dela({"miniatura": direita, abaixo: [204, 180]}) == (60, 463)
+    assert ee._ao_lado_dela({"miniatura": direita, abaixo: [204, 120]}) == (60, 523)
+    assert ee._ao_lado_dela({"miniatura": esquerda, abaixo: [204, 180]}) == (257, 660)
+    # No canto de sempre, ou descida só um pouco, ela não chega neles.
+    for escolhas in ({}, {"miniatura": direita}, {"miniatura": direita, abaixo: [20, 180]},
+                     {"miniatura": edicao_video.SEM_MINIATURA, abaixo: [204, 180]}):
+        assert ee._ao_lado_dela(escolhas) is None, escolhas
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("letra", [0, 1, 2])
+def test_com_a_miniatura_embaixo_do_texto_do_criador_os_nossos_vao_ao_lado_dela(som_do_video, estilo, letra):
+    # O gloss de 27/12/2026 ("POV: Não sei o que te dar de presente" no meio do alto): nos estilos, a miniatura ficava de fora.
+    lado = {"ao_lado_dela": (60, 463), "por_cima": [[16.0, 82.0, 11.6, 25.2, 0.0, 9.0]]}
+    p = plano(estilo, letra=ee.LETRAS[estilo][letra], textos=dict(lado, chamada="Toca aqui"))
+    assert ee.defeitos_do_plano(p) == [] and p["textos"]
+    for texto in p["textos"]:
+        for linha in texto["linhas"]:
+            meia = ee._largura(" ".join(w["texto"] for w in linha["palavras"]), p["letra"], linha["tam"]) / 2 \
+                + linha["tam"] * ee.CONTORNO_POR_TAMANHO
+            assert linha["x"] - meia >= edicao_video.VISIVEL_NO_APP[0] and linha["x"] + meia <= 477 and linha["tam"] >= 40, linha
+        assert tuple(texto["faixa"]) == (ee.TOPO, ee.PE)
+    assert all(emoji["x"] == p["textos"][0]["linhas"][0]["x"] for emoji in p["emojis"])
+
+
+def test_nos_estilos_a_miniatura_tambem_desce_ate_embaixo_do_texto_do_criador(monkeypatch, tmp_path):
+    recebidos, chamadas = [], []
+    monkeypatch.setattr(videos, "mudo", lambda v: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda v: -16.0)
+    monkeypatch.setattr(videos, "duracao", lambda v, *a, **k: 12.0)
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *a, **k: {
+        "nome": "Gloss", "chamada": "Toca aqui", "vantagem": "Brilha", "gancho": "Achei o presente dela", "legendas": [], "musica": "calma",
+        "canto_ocupado": True, "outro_canto_ocupado": True, "por_cima": [[19.0, 81.5, 14.0, 25.3, 0.0, 12.0]]})
+    monkeypatch.setattr(edicao_video, "conferir_o_alto", lambda *a, **k: ({}, 0, 0))
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda video, lugares, nome, o_que, **_k: ([False] * len(lugares), ""))
+
+    def corpo(video, estilo, nome, textos, destino, escolhas=None, musica="", cor=None):
+        recebidos.append((escolhas["miniatura"], escolhas[edicao_video.MINIATURA_ABAIXO]))
+        open(destino, "wb").write(b"corpo")
+        return "", {}
+
+    def editar_2(*resto, escolhas=None, **_mais):
+        chamadas.append((resto[10], escolhas.get(edicao_video.MINIATURA_ABAIXO)))
+        return "", {"textos": ["x"], "original": 12.0}
+    monkeypatch.setattr(ee, "corpo", corpo)
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    motivo, como, _d = edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "pronto.mp4"), "Gloss", estilo=ee.ZOEIRA)
+    # Uma pergunta só diz o tamanho dela: vale para o estilo, que deixa o lado livre, e para a montagem.
+    da_vez = [204, edicao_video.LARGURA_DA_MINIATURA]
+    assert motivo == "" and "no estilo Zoeira" in como and edicao_video.SEM_A_MINIATURA not in como
+    assert recebidos == [(edicao_video.MINIATURA_A_DIREITA, da_vez)] and chamadas == [(edicao_video.LARGURA_DA_MINIATURA, da_vez)]
+
+
 @pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
 @pytest.mark.parametrize("da_foto", [{}, {"da_foto": edicao_video.MINIATURA_A_DIREITA}])
 def test_nenhum_texto_curto_fica_junto_da_chamada_vermelha(som_do_video, monkeypatch, estilo, da_foto):

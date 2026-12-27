@@ -5999,6 +5999,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # No corpo que o Claude editou, o lugar da seta já ficou livre: o que o criador pôs no vídeo de antes não conta.
     a_seta = None if not textos or not escolhas["setinhas"] else (lambda: True) if corpo_da_skill \
         else _conferir_a_seta(video, textos, rotulo_de_ia)
+    # Com coisa do criador nos dois cantos de cima, a miniatura vai logo embaixo dela: antes do estilo, que põe os textos ao lado.
+    if textos and not corpo_da_skill and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
+        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_ABAIXO: miniatura_abaixo(video, textos, canto, produto)}))
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
@@ -6104,8 +6107,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
                                          f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
         escolhas = dict(escolhas, miniatura=canto)
-    if textos and not corpo and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
-        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_ABAIXO: miniatura_abaixo(video, textos, canto, produto)}))
     # No corpo que o Claude editou, os cantos já foram conferidos nele (_canto_no_corpo): a coisa do criador do vídeo de antes não conta.
     miniatura = LARGURA_DA_MINIATURA if corpo_da_skill and canto != SEM_MINIATURA else largura_nas_escolhas(textos, escolhas)
     if textos.get("canto_filmado"):
