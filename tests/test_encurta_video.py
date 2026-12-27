@@ -1,0 +1,231 @@
+"""O vídeo comprido em que ninguém fala, encurtado pelo servidor (encurta_video; a resposta do Rafael à P475, em 27/12/2026)."""
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+import encurta_video as curto
+import registro_processos
+from conftest import inserir
+
+SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+DURACAO = 46.35
+TROCAS = [1.53, 2.57, 3.97, 5.17, 7.83, 11.07, 12.27, 14.83, 17.4, 27.33, 29.17, 38.27]     # as do relógio de 27/12
+
+
+@pytest.fixture(autouse=True)
+def _o_video(monkeypatch):
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+    monkeypatch.setattr(curto.videos, "cortes", lambda video: list(TROCAS))
+    monkeypatch.setattr(curto.videos, "duracao", lambda video: DURACAO)
+    monkeypatch.setattr(curto.videos, "compasso", lambda video: (0.8572, 0.832))
+
+
+def _responder(monkeypatch, resposta):
+    pedidos = []
+
+    def perguntar(video, momentos, duracao, pedido, instantes=None, partes=None):
+        pedidos.append((momentos, pedido))
+        return resposta if isinstance(resposta, (str, type(None))) else json.dumps(resposta)
+    monkeypatch.setattr(curto.estilos_da_edicao, "perguntar_com_as_imagens", perguntar)
+    return pedidos
+
+
+def test_fica_desligado_ate_o_ok_do_rafael():
+    # P475 1 (27/12/2026): 3 exemplos ao lado do inteiro antes, e nada ligado sem o ok dele.
+    assert curto.LIGADO is False
+
+
+# --- Os pedaços ---
+
+def test_os_pedacos_seguem_as_cenas_e_cobrem_o_video():
+    partes = curto.pedacos("relogio.mp4", DURACAO)
+    assert len(partes) == 18 and all(curto.PEDACO[0] * 0.9 <= fim - inicio <= curto.PEDACO[1] for inicio, fim in partes)
+    assert all(antes[1] <= depois[0] for antes, depois in zip(partes, partes[1:]))
+    # Nenhum pedaço passa por cima de uma troca de cena de verdade: só as curtinhas seguidas ficam juntas.
+    dentro = [t for t in TROCAS if any(inicio < t < fim for inicio, fim in partes)]
+    assert dentro == [1.53, 3.97, 12.27]
+    # A cena comprida (de 17,4 a 27,3 s) vira partes iguais.
+    assert [round(fim - inicio, 2) for inicio, fim in partes if 17.4 < inicio < 27.3] == [2.42] * 4
+
+
+def test_o_video_sem_troca_de_cena_e_o_muito_comprido(monkeypatch):
+    monkeypatch.setattr(curto.videos, "cortes", lambda video: [])
+    assert len(curto.pedacos("um_plano_so.mp4", 40.0)) == 13
+    # Um vídeo de 3 min: pedaços maiores, para a IA ver ele todo.
+    partes = curto.pedacos("tres_minutos.mp4", 180.0)
+    assert len(partes) <= curto.MAIS_PEDACOS and partes[-1][1] > 179
+
+
+# --- A escolha ---
+
+def test_a_ia_escolhe_o_que_abre_o_meio_na_ordem_e_o_que_fecha(monkeypatch):
+    partes = curto.pedacos("relogio.mp4", DURACAO)
+    pedidos = _responder(monkeypatch, {"abre": 7, "meio": [13, 3, 5, 6, 8, 11, 7, 99, "x"], "fecha": 18, "passo_a_passo": False})
+    escolhidos, porque = curto.escolher("relogio.mp4", "Relógio inteligente", DURACAO, partes)
+    assert porque == "" and escolhidos == [partes[n - 1] for n in (7, 3, 5, 6, 8, 11, 13, 18)]
+    assert "Relógio inteligente" in pedidos[0][1] and "46 segundos" in pedidos[0][1] and "{" in pedidos[0][1]
+
+
+def test_os_pedacos_que_passam_do_tempo_saem_do_meio_os_vizinhos_antes(monkeypatch):
+    partes = curto.pedacos("relogio.mp4", DURACAO)
+    _responder(monkeypatch, {"abre": 1, "meio": list(range(2, 18)), "fecha": 18})
+    escolhidos, porque = curto.escolher("relogio.mp4", "Relógio", DURACAO, partes)
+    assert porque == "" and escolhidos[0] == partes[0] and escolhidos[-1] == partes[17]
+    assert curto.ALVO[0] <= sum(fim - inicio for inicio, fim in escolhidos) <= curto.ALVO[1]
+
+
+@pytest.mark.parametrize("resposta, porque", [
+    (None, curto.SEM_A_IA), ("", curto.SEM_A_IA), ("não sei", curto.SEM_A_IA), ("{quebrado}", curto.SEM_A_IA), ([1, 2], curto.SEM_A_IA),
+    ({"abre": 1, "meio": [2, 3, 4, 5, 6, 7, 8], "fecha": 9, "passo_a_passo": True}, curto.PASSO_A_PASSO),
+    ({"abre": 1, "meio": [4], "fecha": 9}, curto.POUCOS), ({"abre": 0, "meio": "tudo", "fecha": 40}, curto.SEM_A_IA)])
+def test_sem_uma_boa_escolha_o_video_fica_inteiro(monkeypatch, resposta, porque):
+    _responder(monkeypatch, resposta)
+    assert curto.escolher("relogio.mp4", "Relógio", DURACAO, curto.pedacos("relogio.mp4", DURACAO)) == ([], porque)
+
+
+# --- A batida ---
+
+def test_cada_corte_cai_na_batida_sem_mostrar_a_cena_seguinte():
+    partes = curto.pedacos("relogio.mp4", DURACAO)
+    escolhidos = [partes[n - 1] for n in (7, 3, 5, 6, 8, 11, 13, 15, 16, 18)]
+    entre, primeira = 0.8572, 0.832
+    prontos = curto.no_compasso(escolhidos, (entre, primeira), TROCAS, DURACAO)
+    agora = 0.0
+    for inicio, fim in prontos:
+        agora += fim - inicio
+        batidas = (agora - primeira) / entre
+        assert abs(batidas - round(batidas)) < 0.02
+    # O 1º pedaço (de 14,95 a 17,28 s) crescia até 17,5 s e mostrava 3 quadros da cena seguinte (a troca é aos 17,4 s).
+    seguinte = [min(t for t in TROCAS if t > inicio + 0.2) for inicio, _fim in escolhidos[:2]]
+    assert all(fim <= troca for (_inicio, fim), troca in zip(prontos, seguinte))
+    assert all(fim - inicio >= curto.PEDACO[0] * 0.6 for inicio, fim in prontos)
+    # Sem batida, ficam como vieram; na música rápida, uma batida sim e outra não.
+    assert curto.no_compasso(escolhidos, None, TROCAS, DURACAO) == escolhidos
+    rapida = curto.no_compasso([(0.0, 2.3)], (0.35, 0.1), [], 20.0)
+    assert rapida == [(0.0, 2.2)]
+
+
+# --- Quem fala ---
+
+def test_o_video_com_alguem_falando_nunca_e_cortado(monkeypatch):
+    monkeypatch.setattr(curto.videos, "mudo", lambda video: False)
+    monkeypatch.setattr(curto.narracao, "sem_fala", lambda video: False)
+    respostas = {"fala.mp4": True, "canto.mp4": False, "sem_a_ia.mp4": None}
+    monkeypatch.setattr(curto.separacao, "alguem_fala", respostas.get)
+    assert [curto.ninguem_fala(video) for video in respostas] == [curto.COM_FALA, "", curto.SEM_OUVIR]
+    # Sem palavra nenhuma, ou mudo, nem pergunta à IA.
+    monkeypatch.setattr(curto.separacao, "alguem_fala", lambda video: pytest.fail("não precisava da IA"))
+    monkeypatch.setattr(curto.narracao, "sem_fala", lambda video: True)
+    assert curto.ninguem_fala("mao.mp4") == ""
+    monkeypatch.setattr(curto.videos, "mudo", lambda video: True)
+    assert curto.ninguem_fala("mudo.mp4") == ""
+
+
+def test_a_ia_diz_se_alguem_fala(monkeypatch):
+    for resposta, esperado in (({"fala": True, "canto": True}, True), ({"fala": False, "canto": True}, False), ({}, None),
+                               ({"fala": "sim"}, None)):
+        monkeypatch.setattr(curto.separacao, "_resposta_da_ia", lambda video, pedido, r=resposta: r)
+        assert curto.separacao.alguem_fala("x.mp4") is esperado
+
+
+def test_o_registro_conta_o_encurtado_e_o_porque_do_inteiro(monkeypatch):
+    monkeypatch.setattr(curto, "ninguem_fala", lambda video: "")
+    monkeypatch.setattr(curto, "cortar", lambda video, escolhidos, destino: "")
+    _responder(monkeypatch, {"abre": 7, "meio": [3, 5, 6, 8, 11, 13], "fecha": 18})
+    usados = curto.encurtar("relogio.mp4", "Relógio", "curto.mp4")
+    assert len(usados) == 8
+    monkeypatch.setattr(curto, "ninguem_fala", lambda video: curto.COM_FALA)
+    assert curto.encurtar("relogio.mp4", "Relógio", "curto.mp4") == []
+    linhas = registro_processos.sequencia("shopee_video", curto.PROCESSO, "2000-01-01 00:00:00")
+    assert [(linha[2], linha[3]) for linha in linhas] == [
+        (curto.ENCURTADO, f"46 s em {sum(b - a for a, b in usados):.0f} s, 8 pedaços, na batida"), (curto.INTEIRO, curto.COM_FALA)]
+    # O vídeo de até 30 s e o sem o nome do produto vão inteiros, sem gastar nada.
+    monkeypatch.setattr(curto, "ninguem_fala", lambda video: pytest.fail("nem era para ouvir"))
+    monkeypatch.setattr(curto.videos, "duracao", lambda video: 30.0)
+    assert curto.encurtar("curto.mp4", "Relógio", "x.mp4") == []
+    monkeypatch.setattr(curto.videos, "duracao", lambda video: 46.0)
+    assert curto.encurtar("relogio.mp4", "", "x.mp4") == []
+
+
+# --- O corte de verdade ---
+
+@SEM_FFMPEG
+def test_o_curto_leva_a_musica_inteira_desde_o_comeco(monkeypatch, tmp_path):
+    monkeypatch.undo()
+    comprido, destino = str(tmp_path / "comprido.mp4"), str(tmp_path / "curto.mp4")
+    # Três cenas lisas de 3 s, e um som que sobe de volume: a emenda no meio da música apareceria.
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=90x160:d=3:r=30", "-f", "lavfi", "-i",
+                    "color=green:s=90x160:d=3:r=30", "-f", "lavfi", "-i", "color=blue:s=90x160:d=3:r=30", "-f", "lavfi", "-i",
+                    "aevalsrc='0.02*t*sin(440*2*PI*t)':d=9:s=44100", "-filter_complex", "[0][1][2]concat=n=3[v]", "-map", "[v]", "-map",
+                    "3:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", comprido], check=True)
+    volumes = {}
+    for musica in (True, False):
+        monkeypatch.setattr(curto.videos, "soa_como_musica", lambda video, m=musica: m)
+        assert curto.cortar(comprido, [(6.2, 7.7), (0.2, 1.7)], destino) == ""
+        assert abs(curto.videos.duracao(destino) - 3.0) < 0.15
+        volumes[musica] = curto.videos.som_por_janela(destino, 0.5)
+    com, sem = volumes[True], volumes[False]
+    # Com música, o som é o do começo dela, subindo; no de barulho, cada pedaço leva o seu (o 1º, do fim do vídeo, é o mais alto).
+    assert com[0] < com[2] < com[4] or com[0] < com[2] < com[3]
+    assert sem[0] > sem[-2] + 6
+    assert sorted(nome for nome in os.listdir(tmp_path) if nome.endswith(".mp4") or nome.startswith("tmp")) == ["comprido.mp4", "curto.mp4"]
+
+
+# --- As amostras ---
+
+@SEM_FFMPEG
+def test_o_link_vem_gravado_no_arquivo(monkeypatch, tmp_path):
+    monkeypatch.undo()
+    com, sem = str(tmp_path / "com.mp4"), str(tmp_path / "sem.mp4")
+    for destino, texto in ((com, "https://s.shopee.com.br/abc"), (sem, "um texto qualquer")):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=90x160:d=1:r=10", "-pix_fmt", "yuv420p",
+                        "-metadata", f"comment={texto}", destino], check=True)
+    assert [curto._link_no_arquivo(arquivo) for arquivo in (com, sem, "nao_ha.mp4")] == ["https://s.shopee.com.br/abc", "", ""]
+
+
+def test_as_amostras_comecam_pelo_video_que_o_claude_mandou(monkeypatch, tmp_path):
+    pasta = tmp_path / "mudancas"
+    pasta.mkdir()
+    for nome in ("mudanca_curto_1.mp4", "mudanca_outra.mp4"):
+        (pasta / nome).write_bytes(b"video")
+    da_fonte = tmp_path / "fonte.mp4"
+    da_fonte.write_bytes(b"video")
+    monkeypatch.setattr(curto.mudancas_rafael, "PASTA_DOS_VIDEOS", str(pasta))
+    monkeypatch.setattr(curto, "_link_no_arquivo", lambda caminho: "https://s.shopee.com.br/x")
+    monkeypatch.setattr(curto.narracao, "_candidatos", lambda: [
+        ("1", str(da_fonte), "https://s.shopee.com.br/y", ""), ("2", str(tmp_path / "sumiu.mp4"), "https://s.shopee.com.br/z", "")])
+    assert curto.compridos() == [(str(pasta / "mudanca_curto_1.mp4"), "https://s.shopee.com.br/x", DURACAO),
+                                 (str(da_fonte), "https://s.shopee.com.br/y", DURACAO)]
+    monkeypatch.setattr(curto.videos, "duracao", lambda video: 20.0)
+    assert curto.compridos() == []
+
+
+def test_as_amostras_vao_aos_casos_com_o_inteiro_e_o_curto_no_mesmo_estilo(monkeypatch, tmp_path, capsys):
+    import casos_robo
+    arquivo, caso = tmp_path / "relogio.mp4", tmp_path / "caso"
+    arquivo.write_bytes(b"video")
+    caso.mkdir()
+    monkeypatch.setattr(casos_robo, "guardar", lambda *a, **k: str(caso))
+    monkeypatch.setattr(curto, "compridos", lambda: [(str(arquivo), "https://s.shopee.com.br/x", 46.0), (str(arquivo), "https://y", 90.0)])
+    monkeypatch.setattr(curto.narracao, "_produto", lambda link: ("Relógio Segredo", b"foto", "https://shopee.com.br/x"))
+
+    def cortar(video, nome, destino):
+        shutil.copy(video, destino)
+        return [(1.0, 3.0), (5.0, 8.0)]
+    monkeypatch.setattr(curto, "encurtar", cortar)
+    editados = []
+
+    def editar(entrada, foto, destino, nome, estilo="", anotar=None):
+        editados.append((os.path.basename(entrada), estilo))
+        shutil.copy(entrada, destino)
+        return "", "editado", ""
+    monkeypatch.setattr(curto.edicao_video, "editar_para_postar", editar)
+    assert curto.main(["amostras", "1"]) == 0
+    assert editados == [("relogio.mp4", curto.ESTILOS_DAS_AMOSTRAS[0]), ("1_curto_sem_edicao.mp4", curto.ESTILOS_DAS_AMOSTRAS[0])]
+    assert {"1_inteiro.mp4", "1_curto.mp4", "1_como_veio.mp4", "1.json", "1_foto.jpg"} <= set(os.listdir(caso))
+    dito = capsys.readouterr().out
+    assert "Amostras nos casos: 1 de 1" in dito and "Segredo" not in dito and "https" not in dito
+    assert curto.main([]) == 2

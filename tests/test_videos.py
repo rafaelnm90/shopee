@@ -1143,3 +1143,22 @@ def test_a_musica_tem_batida_ou_notas_e_o_barulho_da_cena_nao(tmp_path):
 def test_as_nossas_musicas_tem_batida():
     for _nome, arquivo in edicao_video.MUSICAS:
         assert videos.tem_batida(os.path.join(edicao_video.PASTA_DA_MIDIA, arquivo)), arquivo
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_o_compasso_da_musica_diz_onde_cada_batida_cai(tmp_path):
+    # O vídeo encurtado (P475 1) corta na batida: num som com uma batida a cada 0,6 s a partir de 0,25 s, a conta tem de achar as duas
+    # coisas, e, 20 batidas depois, continuar em cima.
+    numpy = pytest.importorskip("numpy")
+    taxa, som = 44100, None
+    som = numpy.random.default_rng(5).standard_normal(taxa * 14) * 0.01
+    toque = numpy.sin(2 * numpy.pi * 180 * numpy.arange(9000) / taxa) * numpy.exp(-numpy.arange(9000) / 1800) * 0.7
+    for inicio in numpy.arange(0.25, 13.5, 0.6):
+        som[int(inicio * taxa):int(inicio * taxa) + 9000] += toque
+    entre, primeira = videos.compasso(_wav(tmp_path / "batida.wav", som))
+    assert entre == pytest.approx(0.6, abs=0.004) or entre == pytest.approx(1.2, abs=0.008)
+    fora = (primeira - 0.25) / 0.6
+    assert abs(fora - round(fora)) * 0.6 < 0.06
+    # Sem batida (o chiado) ou sem som, nenhum compasso.
+    assert videos.compasso(_wav(tmp_path / "chiado.wav", numpy.random.default_rng(6).standard_normal(taxa * 8) * 0.1)) is None
+    assert videos.compasso(str(tmp_path / "nao_ha.mp4")) is None

@@ -283,6 +283,12 @@ def _resposta_da_ia(video, pedido):
     return dados if isinstance(dados, dict) else {}
 
 
+def alguem_fala(video):
+    """A IA, ouvindo o vídeo, diz se alguém fala nele (o canto não conta): True ou False; None sem a resposta dela."""
+    fala = _resposta_da_ia(video, PROMPT_DA_FALA_OU_CANTO).get("fala")
+    return fala if isinstance(fala, bool) else None
+
+
 def porque_nao_separar(video):
     """
     "" quando a IA, ouvindo o vídeo, diz que alguém fala nele e ninguém canta; senão, o porquê fixo: COM_CANTO (com ou

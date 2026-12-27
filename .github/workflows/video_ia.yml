@@ -72,6 +72,9 @@ name: Vídeo de IA (Shopee Vídeo)
 # "replicas-sonda" procura, pela API de afiliado, quem vende um produto e os anúncios da mesma busca, com o tipo de cada
 # loja (replicas.py), e os põe num caso cifrado, do mesmo jeito; "replicas-tirar" e "replicas-devolver" põem um produto
 # fora dos vídeos, e de volta. O pedido vai cifrado em "dados".
+# "curtos-contar" conta quantos dos próximos vídeos da fonte são compridos e sem ninguém falando, sem a IA; "curtos-amostras"
+# encurta alguns deles (com "quais" = quantos; 3 sem ele) e põe nos casos o inteiro e o curto, editados no mesmo estilo
+# (encurta_video.py, P475 1), do mesmo jeito: com o código do ramo, e nada vai a ninguém.
 # "vozes-para-o-claude" grava, com a voz do Google e só pela chave grátis do servidor, as falas que o Claude escreveu
 # para a narração de uma edição com a skill (cifradas em "dados", narracao_shopee_video.py cifrar-falas) e as põe nos
 # casos, que o casos_robo.yml leva cifrados de volta (pedido do Rafael de 20/12/2026). O log diz só o modelo, as vozes e
@@ -94,7 +97,7 @@ on:
                   separacao-amostras, estilos-amostras, textos-amostras, conferencia-amostras, para-o-claude,
                   vozes-para-o-claude, comercial-instalar, comercial-amostra, fotos-dos-anuncios,
                   roteiros-amostras, lojas-sonda, irmaos-sonda, recurso-amostra, replicas-sonda, replicas-tirar,
-                  replicas-devolver]
+                  replicas-devolver, curtos-contar, curtos-amostras]
         default: modelos
       quais:
         description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10). No estilos-amostras: só estas (ex.: dinamico-sem-fala); vazio = todas. No comercial-amostra: quantos (vazio = 1)"
@@ -160,7 +163,7 @@ jobs:
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
-              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda|irmaos-sonda|recurso-amostra|replicas-sonda|replicas-tirar|replicas-devolver|produtos)
+              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda|irmaos-sonda|recurso-amostra|replicas-sonda|replicas-tirar|replicas-devolver|curtos-contar|curtos-amostras|produtos)
                 case "${{ inputs.acao }}" in
                   estilos-amostras) set -- estilos_da_edicao.py amostras "$QUAIS" ;;
                   textos-amostras) set -- edicao_video.py textos-amostras ;;
@@ -172,6 +175,7 @@ jobs:
                   irmaos-sonda) set -- irmaos_dos_campeoes.py sonda ;;
                   recurso-amostra) set -- robo_shopee_video.py recurso-amostra ;;
                   replicas-*) set -- replicas.py "${ACAO#replicas-}" "$DADOS" ;;
+                  curtos-*) set -- encurta_video.py "${ACAO#curtos-}" "$QUAIS" ;;
                   produtos) set -- video_ia.py produtos ;;
                   *) set -- postador_shopee_video.py conferencia-amostras ;;
                 esac

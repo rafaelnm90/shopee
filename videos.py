@@ -1052,10 +1052,45 @@ def so_barulho(caminho):
     return medida is not None and medida[0] < BATIDA_DE_MUSICA and medida[1] < NOTAS_DE_MUSICA
 
 
-def _medir_a_batida(caminho, timeout):
+def compasso(caminho, timeout=60):
+    """
+    (o tempo entre as batidas da música, o tempo da primeira), em segundos, contados do começo do som; None no som sem batida
+    (tem_batida) ou sem dar para medir. O mesmo arquivo é medido uma vez só.
+    """
+    if not tem_batida(caminho):
+        return None
+    return medida_uma_vez("compasso", caminho, lambda: _medir_o_compasso(caminho, timeout)) or None
+
+
+def _medir_o_compasso(caminho, timeout):
+    """O passo que mais se repete na subida do som, perto de 120 batidas por minuto no empate, e o começo que cai em mais subidas."""
+    import numpy
+    subida = _subida_do_som(caminho, timeout, 60)
+    if subida is None:
+        return None
+    por_segundo = TAXA_DA_BATIDA / PASSO_DA_BATIDA
+    # A média de 1 s em volta sai: fica só o que se destaca, e não o refrão mais cheio que a estrofe.
+    subida = subida - numpy.convolve(subida, numpy.ones(int(por_segundo)) / int(por_segundo), "same")
+    repete = numpy.correlate(subida, subida, "full")[len(subida) - 1:]
+    passos = numpy.arange(int(ENTRE_AS_BATIDAS[0] * por_segundo), int(ENTRE_AS_BATIDAS[1] * por_segundo))
+    if len(repete) <= passos[-1] + 1:
+        return None
+    passo = int(passos[numpy.argmax(repete[passos] * (1 - 0.15 * numpy.abs(numpy.log2(passos / por_segundo / 0.5))))])
+    # O pico entre dois quadros da conta: sem isso, a batida anda até meio quadro por compasso e sai do lugar no fim do vídeo.
+    a, b, c = (float(repete[passo + k]) for k in (-1, 0, 1))
+    entre = (passo + (0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c else 0.0)) / por_segundo
+    tempos = numpy.arange(len(subida)) / por_segundo
+    comecos = numpy.linspace(0, entre, 48, endpoint=False)
+    primeira = max(comecos, key=lambda comeco: numpy.interp(numpy.arange(comeco, tempos[-1], entre), tempos, subida).mean())
+    # Cada quadro da conta olha JANELA_DA_BATIDA amostras: a batida está no meio dele.
+    return round(float(entre), 4), round(float(primeira) + JANELA_DA_BATIDA / 2 / TAXA_DA_BATIDA, 3)
+
+
+def _espectro_do_som(caminho, timeout, segundos):
+    """O espectro do som, quadro a quadro (JANELA_DA_BATIDA, PASSO_DA_BATIDA), num volume só; None sem som ou curto demais."""
     import numpy
     try:
-        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", "30", "-ac", "1", "-ar", str(TAXA_DA_BATIDA),
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-i", caminho, "-vn", "-t", str(segundos), "-ac", "1", "-ar", str(TAXA_DA_BATIDA),
                                 "-f", "s16le", "-"], capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1064,15 +1099,33 @@ def _medir_a_batida(caminho, timeout):
         return None
     volume = float(numpy.sqrt((som ** 2).mean()))
     if volume < 1.0:
-        return 0.0, 0.0
+        return numpy.zeros((0, 0))
     som *= 0.1 / volume
     janela, passo = JANELA_DA_BATIDA, PASSO_DA_BATIDA
     quadros = numpy.stack([som[i:i + janela] for i in range(0, len(som) - janela, passo)]) * numpy.hanning(janela)
-    espectro = numpy.abs(numpy.fft.rfft(quadros, axis=1))
+    return numpy.abs(numpy.fft.rfft(quadros, axis=1))
+
+
+def _subida_do_som(caminho, timeout, segundos):
+    """Quanto o som sobe de um quadro para o seguinte, em todas as frequências somadas; None sem som."""
+    import numpy
+    espectro = _espectro_do_som(caminho, timeout, segundos)
+    if espectro is None or not espectro.size:
+        return None
+    return numpy.maximum(0.0, numpy.diff(numpy.log1p(1000 * espectro), axis=0)).sum(axis=1)
+
+
+def _medir_a_batida(caminho, timeout):
+    import numpy
+    espectro = _espectro_do_som(caminho, timeout, 30)
+    if espectro is None:
+        return None
+    if not espectro.size:
+        return 0.0, 0.0
     sobe = numpy.maximum(0.0, numpy.diff(numpy.log1p(1000 * espectro), axis=0)).sum(axis=1)
     sobe -= sobe.mean()
     repete = numpy.correlate(sobe, sobe, "full")[len(sobe) - 1:]
-    de, ate = (int(segundos * TAXA_DA_BATIDA / passo) for segundos in ENTRE_AS_BATIDAS)
+    de, ate = (int(segundos * TAXA_DA_BATIDA / PASSO_DA_BATIDA) for segundos in ENTRE_AS_BATIDAS)
     # Uma nota é um pico do espectro, a menos de 20 dB do mais alto, no mesmo lugar por QUADROS_DE_UMA_NOTA seguidos.
     meio = espectro[:, 1:-1]
     pico = ((meio > espectro[:, :-2]) & (meio > espectro[:, 2:])
@@ -1408,6 +1461,15 @@ def quadros_dos_tempos(caminho, tempos, largura=240, timeout=120):
     if len(bruto) != cada * len(tempos):
         return []
     return [Image.frombytes("RGB", (largura, altura), bruto[i * cada:(i + 1) * cada]) for i in range(len(tempos))]
+
+
+def comentario_do_arquivo(caminho, timeout=30):
+    """O texto gravado na etiqueta comment do próprio arquivo do vídeo; "" sem ele."""
+    try:
+        return subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment", "-of", "csv=p=0", caminho],
+                              capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def tamanho_do_quadro(caminho, timeout=30):

@@ -546,7 +546,7 @@ def _momentos_na_tela(curtos, duracao):
     return momentos
 
 
-def _perguntar_com_as_imagens(video, momentos, duracao, pedido, instantes=None, partes=None):
+def perguntar_com_as_imagens(video, momentos, duracao, pedido, instantes=None, partes=None):
     """
     O texto que a IA responde ao pedido vendo cada momento do vídeo ([(início, fim)], em segundos): as partes do tempo dele (os
     QUADROS_DE_CADA_TEXTO, sem elas) ou os instantes ({letra: parte do tempo dele}), com a letra de cada um, numa imagem com o
@@ -580,7 +580,7 @@ def ver_as_imagens(video, momentos, duracao, pedido, partes=None):
     resposta dela e None sem os quadros. Também a narração (narracao_shopee_video._com_a_imagem).
     """
     import edicao_video
-    resposta = _perguntar_com_as_imagens(video, momentos, duracao, pedido, partes=partes)
+    resposta = perguntar_com_as_imagens(video, momentos, duracao, pedido, partes=partes)
     if resposta is None:
         return None
     return _por_numero((edicao_video._json_do_texto(resposta) or {}).get("textos"), len(momentos))
@@ -844,7 +844,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
         return None
     depois_da_frase = (f"Antes delas, a pessoa lê esta frase: \"{cena_da_frase.com_a_resposta(frase, ' / ')}\". As linhas seguem dela, "
                        "sem repeti-la. ") if frase else ""
-    resposta = _perguntar_com_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
+    resposta = perguntar_com_as_imagens(video, momentos, duracao, PROMPT_DOS_MOMENTOS.format(
         nome=nome, estilo=NOMES[estilo], tom=_TOM_DOS_MOMENTOS[estilo], frase=depois_da_frase, limite=LIMITE_DO_TEXTO_CURTO,
         o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], emojis=", ".join(emojis),
         exemplo="\n".join("- " + "; ".join(f"{vista}: \"{texto}\"" for vista, texto in historinha)
