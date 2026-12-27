@@ -849,6 +849,12 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - "Garanta o seu..." pede o produto, nunca uma função dele ("toque inteligente");
     - no vídeo encurtado, cada corte precisa do seu texto: 4 s só com a imagem, no meio de um vídeo de 17 s, parece esquecimento.
 
+94. **A resposta que chega tarde não serve, e o texto que narra a mão não vende (27/12, 12h40).** No relógio e na mochila inteiros, a 1ª
+    resposta da IA dizia que o alto da tela estava ocupado, a conferência nos quadros dizia que estava livre, e o texto foi para cima do
+    produto porque o lugar já tinha sido escolhido quando ela chegou. E, das duas historinhas da mochila, ganhou "Encaixou o estojo",
+    "Fechou o zíper", "Abriu tudo", por uma linha a mais. **Regra:** a conferência entra antes da decisão que ela confere, e a história
+    se escolhe pelo que ela conta, nunca só pela conta de linhas. Texto que diz o que o olho já viu é o mesmo que nenhum.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
