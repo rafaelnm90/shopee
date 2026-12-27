@@ -1651,8 +1651,8 @@ COMO_FUNCIONA = (
     "3️⃣ <b>No dia a dia.</b> O robô avisa quando deixa um rascunho pronto. Toque em Rascunhos do Robô 📝 "
     "e aprove ✅ ou recuse ❌. O recusado que foi feito hoje ganha outro no lugar ainda hoje, com outro vídeo, "
     "quando cabe no horário do robô. Os aprovados ficam em Aprovados para Postar ⏳ (lá, o Postar Agora 🚀 posta na "
-    "hora) e saem espalhados no horário do robô, e você recebe o link do post. Depois de postar, o robô curte "
-    "o vídeo, comenta nele (um texto curto chamando para comprar) e "
+    "hora) e saem espalhados pelo horário do robô, com o maior espaço que couber entre um e outro, e você recebe o "
+    "link do post. Depois de postar, o robô curte o vídeo, comenta nele (um texto curto chamando para comprar) e "
     "curte o comentário; 1 vez por dia, faz o mesmo num post dos últimos 30 dias.\n\n"
     "4️⃣ <b>Motorola desconectou?</b> Chega um aviso. No Motorola: Configurações → Sistema → Opções do "
     "desenvolvedor → ligue a <b>Depuração por Wi-Fi</b>. Depois: Robô Automático 🤖 → <b>Retomar "
@@ -3369,7 +3369,8 @@ async def aprovar_handler(message: types.Message, state: FSMContext):
                              + sem_eles, parse_mode="HTML")
     else:
         await message.answer(f"✅ Aprovado. O robô posta por volta de <b>{_data_curta(quando)}</b> e manda aqui o "
-                             f"link do post e o comentário.{sem_eles} Até lá, ele fica em <b>{BOTAO_APROVADOS}</b>, "
+                             f"link do post e o comentário.{sem_eles} Aprovando outros, os horários se ajustam, para todos "
+                             f"saírem bem espaçados no dia. Até lá, ele fica em <b>{BOTAO_APROVADOS}</b>, "
                              f"onde o {BOTAO_POSTAR_AGORA} posta na hora.", parse_mode="HTML")
     await mostrar_rascunho(message, state, depois_de=rascunho["id"], depois_de_resolver=True,
                            lista=LISTA_DOS_RASCUNHOS)

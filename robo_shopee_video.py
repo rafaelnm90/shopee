@@ -267,8 +267,13 @@ PLAYER_DO_VIDEO = "rn_vod_player_view_with_surface"
 ESPERA_DO_VER_PRODUTOS = 8
 CHAVE_ESTADO = "shopee_video_robo"
 PASTA_RASCUNHOS = os.path.join(av.PASTA_TRABALHO, "rascunhos")
-# Minutos sorteados entre uma postagem aprovada e a seguinte.
-INTERVALO_DAS_POSTAGENS = (30, 90)
+# Minutos entre uma postagem aprovada e a seguinte: o maior espaço que cabe no resto do Horário do Robô, entre estes dois. Nos 113
+# posts do robô em novembro de 2026, os que saíram menos de 90 min depois do anterior foram vistos 32% menos no 1º dia e 20% menos em 3
+# dias; daí para cima, mais espaço não mudou nada, e o que sobra do dia fica para os que o Rafael ainda vai aprovar. Escolha dele
+# (P476 1): DECISOES.md, Shopee Vídeo.
+INTERVALO_DAS_POSTAGENS = (30, 180)
+FOLGA_DO_FIM = 60               # minutos antes do fim do Horário do Robô em que sai o último do dia
+JA_VAI_SAIR = 10                # minutos: o aprovado com a hora mais perto que isso não muda de horário
 # Minutos sorteados até a primeira postagem, quando nenhuma está marcada.
 ESPERA_DA_PRIMEIRA = (5, 40)
 # Segunda-feira: o treino da semana roda na primeira rodada do dia. Escolha do Rafael.
@@ -1007,16 +1012,35 @@ def guardar_suspensao(ate):
     return bool(db.atualizar_config(CHAVE_CONFIG, gravar))
 
 
-def remarcar_aprovados(config, agora=None):
+def remarcar_aprovados(config, agora=None, sorteio=random):
     """
-    Os aprovados que esperaram a suspensão ganham horário novo, espalhados como na
-    aprovação (proxima_postagem): no fim dela, nunca saem todos de uma vez.
+    Todos os aprovados ganham horário novo, também os atrasados, espalhados como na aprovação (horarios_espalhados): no fim da suspensão
+    e na volta do robô, nunca saem todos de uma vez. Devolve quantos são.
     """
-    aprovados = sorted(listar("aprovado"), key=lambda r: (r["postar_em"] or "", r["id"]))
-    for rascunho in aprovados:
-        atualizar(rascunho["id"], postar_em=None)
-    for rascunho in aprovados:
-        atualizar(rascunho["id"], postar_em=proxima_postagem(config, agora))
+    return _dar_os_horarios(sorted(listar("aprovado"), key=_na_ordem_de_sair), config, agora, "", sorteio)
+
+
+def espalhar_os_aprovados(config, agora=None, sorteio=random):
+    """
+    Os aprovados que ainda esperam a hora se espalham de novo pelo resto do Horário do Robô, na ordem em que estavam, a cada um que
+    entra na fila (P476 1). O que já vai sair (JA_VAI_SAIR) e o atrasado, que sai na próxima rodada, ficam com a hora deles.
+    """
+    perto = _momento(agora_br(agora) + timedelta(minutes=JA_VAI_SAIR))
+    aprovados = sorted(listar("aprovado"), key=_na_ordem_de_sair)
+    na_vez = [r["postar_em"] for r in aprovados if r["postar_em"] and r["postar_em"] <= perto]
+    return _dar_os_horarios([r for r in aprovados if not r["postar_em"] or r["postar_em"] > perto], config, agora, max(na_vez, default=""),
+                     sorteio)
+
+
+def _na_ordem_de_sair(rascunho):
+    return rascunho["postar_em"] or "9999", rascunho["aprovado_em"] or "", rascunho["id"]
+
+
+def _dar_os_horarios(aprovados, config, agora, marcado, sorteio):
+    ultimo = max([r["postado_em"] for r in listar("postado") if r["postado_em"]] + [marcado])
+    horarios = horarios_espalhados(len(aprovados), config, agora, ultimo, sorteio)
+    for rascunho, quando in zip(aprovados, horarios):
+        atualizar(rascunho["id"], postar_em=quando)
     return len(aprovados)
 
 
@@ -1844,7 +1868,7 @@ def esperando_aprovacao():
 
 # A aprovação dos rascunhos (pedido do Rafael, 18/11): ligada, o padrão, todo rascunho espera o Aprovar dele em
 # Rascunhos do Robô 📝 (P227); desligada no painel (Robô Automático 🤖 → Aprovação 👍), o robô aprova sozinho cada
-# rascunho novo logo depois de salvar, e ele vai ao ar como depois do Aprovar (proxima_postagem). O aprovado
+# rascunho novo logo depois de salvar, e ele vai ao ar como depois do Aprovar (espalhar_os_aprovados). O aprovado
 # sozinho que não vai ao ar em TENTATIVAS_DE_POSTAR tentativas é recusado sozinho, com a aprovação ainda desligada
 # (P254 3); o que o Rafael aprovou, o refazer que não deu certo e o recusado que não saiu do celular voltam para ele.
 # Pedido do Rafael (18/11/2026) e P254 3: DECISOES.md, Shopee Vídeo.
@@ -1892,36 +1916,36 @@ def aprovados_na_fila(agora=None):
                   key=lambda r: (r["postar_em"] or "", r["id"]))
 
 
-def proxima_postagem(config, agora=None, sorteio=random):
+def horarios_espalhados(quantos, config, agora=None, ultimo="", sorteio=random):
     """
-    Quando postar um rascunho que o Rafael acabou de aprovar: depois do último aprovado
-    (ou postado) com um intervalo sorteado, ou daqui a poucos minutos se nenhum está
-    marcado. Fora do Horário do Robô, vai para o começo do próximo horário, com uns minutos
-    sorteados: os aprovados saem espalhados, nunca todos de uma vez. Na hora do descurtir, o
-    post espera a limpeza acabar (o_que_fazer, P161 1). Decisão do Rafael: DECISOES.md, Shopee Vídeo.
+    Os horários dos próximos `quantos` aprovados, em ordem: o 1º daqui a poucos minutos (ESPERA_DA_PRIMEIRA) ou, com um post há pouco
+    (ultimo), depois do espaço, e os outros pelo resto do Horário do Robô, com o maior espaço que couber (INTERVALO_DAS_POSTAGENS). O
+    que não cabe no dia sai no seguinte, desde o começo do horário. Na hora do descurtir, o post espera a limpeza acabar (o_que_fazer,
+    P161 1). Decisões do Rafael: DECISOES.md, Shopee Vídeo.
     """
     momento = agora_br(agora)
-    marcados = [r["postar_em"] for r in listar("aprovado") if r["postar_em"]]
-    postados = [r["postado_em"] for r in listar("postado") if r["postado_em"]]
-    ultima = max(marcados + postados, default="")
-    if ultima and ultima >= _momento(momento - timedelta(minutes=INTERVALO_DAS_POSTAGENS[1])):
-        base = datetime.strptime(ultima, "%Y-%m-%d %H:%M:%S").replace(tzinfo=momento.tzinfo)
-        quando = max(base, momento) + timedelta(minutes=sorteio.randint(*INTERVALO_DAS_POSTAGENS))
-    else:
-        quando = momento + timedelta(minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
-    # Ajusta até cair no Horário do Robô: fora dele, o começo do próximo, com uns minutos sorteados.
     inicio, fim = janela_do_robo(config)
-    for _ in range(6):
-        if quando.hour >= fim or (quando.date() > momento.date() and quando.hour < inicio):
-            dia = quando.date() if quando.hour < inicio else quando.date() + timedelta(days=1)
-            quando = datetime(dia.year, dia.month, dia.day, inicio, tzinfo=momento.tzinfo)
-            quando += timedelta(minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
-        elif quando.hour < inicio:
-            quando = quando.replace(hour=inicio, minute=0) + timedelta(
-                minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
-        else:
-            break
-    return _momento(quando)
+    menor, maior = INTERVALO_DAS_POSTAGENS
+    anterior = datetime.strptime(ultimo, "%Y-%m-%d %H:%M:%S").replace(tzinfo=momento.tzinfo) if ultimo else None
+    dia, saida = momento.replace(hour=0, minute=0, second=0, microsecond=0), []
+
+    def espaco(de, ate, partes):
+        return max(menor, min(maior, (ate - de).total_seconds() / 60 / max(1, partes)))
+    while len(saida) < quantos:
+        faltam = quantos - len(saida)
+        acaba = dia + timedelta(hours=fim)
+        limite = acaba - timedelta(minutes=FOLGA_DO_FIM)
+        primeiro = max(dia + timedelta(hours=inicio), momento) + timedelta(minutes=sorteio.randint(*ESPERA_DA_PRIMEIRA))
+        if anterior:
+            primeiro = max(primeiro, anterior + timedelta(minutes=espaco(anterior, limite, faltam)))
+        if primeiro < acaba:
+            entre = espaco(primeiro, limite, faltam - 1)
+            quando = primeiro
+            while len(saida) < quantos and (quando == primeiro or quando <= limite + timedelta(seconds=30)):
+                saida.append(_momento(quando))
+                quando += timedelta(minutes=entre)
+        dia += timedelta(days=1)
+    return saida
 
 
 def postou_ha_pouco(agora=None):
@@ -1943,10 +1967,10 @@ def aprovar(ident, agora=None, por=""):
         atualizar(ident, estado="refazer", aprovado_em=_momento(agora), postar_em=None, falhas_ao_postar="0",
                   postar_agora_em=None, motivo="", aprovado_por=por)
         return None
-    quando = proxima_postagem(ler_config(), agora)
-    atualizar(ident, estado="aprovado", aprovado_em=_momento(agora), postar_em=quando, falhas_ao_postar="0",
+    atualizar(ident, estado="aprovado", aprovado_em=_momento(agora), postar_em=None, falhas_ao_postar="0",
               postar_agora_em=None, aprovado_por=por)
-    return quando
+    espalhar_os_aprovados(ler_config(), agora)
+    return (pegar(ident) or {}).get("postar_em")
 
 
 def recusar(ident, agora=None):
@@ -12750,11 +12774,12 @@ def refazer_no_app(d, rascunho, agora=None):
         antigo = _guardar_a_versao_de_antes(rascunho)
         escolhas = edicao_video.escolhas_certas((rascunho.get("edicao") or {}).get("escolhas"))
         escolhas.update(miniatura=nova.get("miniatura") or escolhas["miniatura"], legenda=bool(nova.get("legenda")))
-        quando = proxima_postagem(ler_config(), agora)
         atualizar(rascunho["id"], arquivo=arquivo, print=print_tela, no_app_em=_momento(agora), nova_versao={},
                   produtos=anexados, anuncios=anuncios,
                   edicao=dict(rascunho.get("edicao") or {}, versoes=versao, escolhas=escolhas), estado="aprovado",
-                  postar_em=quando, falhas_ao_postar="0", postar_agora_em=None, motivo="")
+                  postar_em=None, falhas_ao_postar="0", postar_agora_em=None, motivo="")
+        espalhar_os_aprovados(ler_config(), agora)
+        quando = (pegar(rascunho["id"]) or {}).get("postar_em")
         registro_processos.registrar(REGISTRO, PROCESSO_DO_REFAZER, "refeito no app",
                                      f"{len(nomes)} produto(s), versão {versao}", ok=True, agora=agora)
         apagado = ""
