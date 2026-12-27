@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { compilar } from "./compilar.mjs";
-import { abrirFire, abrirGoogle, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
+import { abrirFire, abrirGoogle, abrirGoogleConhecida, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 describe("as outras marcas", { concurrency: 4 }, () => {
   let classes;
@@ -55,9 +55,9 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         assert.ok(cru, "a resposta como veio vai junto");
         return vista;
       },
-      /** Abre um endereço na TV e devolve o que ela respondeu. */
-      abrir: async (link, aplicativos = []) => {
-        const { escrito, erro } = await rodar("abrir", tipo, endereco, link, JSON.stringify(aplicativos));
+      /** Abre na TV o que o servidor mandaria, {link, aplicativos, acordar, pedidos}, e devolve o que ela respondeu. */
+      abrir: async (pedido) => {
+        const { escrito, erro } = await rodar("abrir", tipo, endereco, JSON.stringify(pedido));
         return escrito.trim() || erro;
       },
       /** A foto da tela da TV, em bytes, ou o erro de quem não a deu. */
@@ -123,6 +123,29 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await celular.foto(), FOTO);
     tv.fotoEm = "https://lgsmarttv.lan:3001";
     assert.deepEqual(await celular.foto(), FOTO, "pela porta em que esta atende");
+  }));
+
+  test("a LG abre o streaming com os pedidos que o servidor escreve, e nenhum outro sai do celular", com("lg", abrirLg, {}, async (tv, celular) => {
+    await celular.ligar();
+    const link = "https://play.hbomax.com/video/watch/76331102";
+    const disse = (await celular.abrir({ link, pedidos: [
+      { uri: "com.webos.applicationManager/listApps", so: "com.wbd.stream" },
+      { uri: "system.launcher/close", payload: { id: "com.wbd.stream" }, espera: 1 },
+      { uri: "system.launcher/launch", payload: { id: "com.wbd.stream", contentId: link, params: { contentTarget: link } } },
+    ] })).split("\n");
+    assert.equal(disse.length, 3, "uma resposta por linha");
+    assert.deepEqual(JSON.parse(disse[0].replace("com.webos.applicationManager/listApps: ", "")), [{ id: "com.wbd.stream", title: "HBO Max", deeplinkingParams: '{"contentTarget":"$CONTENTID"}' }]);
+    assert.deepEqual(JSON.parse(disse[2].replace("system.launcher/launch: ", "")).payload, { returnValue: true, id: "com.wbd.stream", sessionId: "1" });
+    assert.deepEqual(tv.mandou, [["close", { id: "com.wbd.stream" }], ["launch", { id: "com.wbd.stream", contentId: link, params: { contentTarget: link } }]]);
+    assert.equal(tv.app, "com.wbd.stream");
+    // O aplicativo que ela não tem: a resposta diz que não abriu.
+    assert.match(await celular.abrir({ link, pedidos: [{ uri: "system.launcher/launch", payload: { id: "globoplaywebos" } }] }), /"type":"error"/);
+    for (const uri of ["system/turnOff", "audio/setVolume", "system.launcher/launch?x", ""]) {
+      assert.match(await celular.abrir({ link, pedidos: [{ uri }] }), /este pedido não é de abrir/, uri);
+    }
+    assert.equal(await celular.abrir({ link }), "null", "sem pedidos, nada");
+    tv.chaves.clear();
+    assert.match(await celular.abrir({ link, pedidos: [] }), /NaoConhece/);
   }));
 
   test("a LG que diz não, e a que esqueceu o celular", com("lg", abrirLg, {}, async (tv, celular) => {
@@ -271,11 +294,11 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     const NAVEGADOR = "com.amazon.cloud9/.Navegador";
     tv.abre = { "https://": [NAVEGADOR], "https://play.hbomax.com/video": ["com.hbo.hbonow/com.wbd.beam.Tela$Inicial"], "hbomax://abrir": ["com.hbo.hbonow/.Outra"] };
     const episodio = "https://play.hbomax.com/video/watch/76331102?de=lista&para=tv";
-    assert.equal(await celular.abrir(episodio), `Starting: Intent { act=android.intent.action.VIEW dat=${episodio} cmp=com.hbo.hbonow/com.wbd.beam.Tela$Inicial }`);
+    assert.equal(await celular.abrir({ link: episodio }), `Starting: Intent { act=android.intent.action.VIEW dat=${episodio} cmp=com.hbo.hbonow/com.wbd.beam.Tela$Inicial }`);
     // O que viesse no endereço como um comando continua sendo só o endereço.
-    assert.equal(await celular.abrir(`${episodio}'; echo entrei; '`), `Starting: Intent { act=android.intent.action.VIEW dat=${episodio}%27; echo entrei; %27 cmp=com.hbo.hbonow/com.wbd.beam.Tela$Inicial }`);
+    assert.equal(await celular.abrir({ link: `${episodio}'; echo entrei; '` }), `Starting: Intent { act=android.intent.action.VIEW dat=${episodio}%27; echo entrei; %27 cmp=com.hbo.hbonow/com.wbd.beam.Tela$Inicial }`);
     // Este, só o navegador abre: ela fica como está, e conta os endereços que os aplicativos daquele streaming abrem.
-    assert.equal(await celular.abrir("https://play.hbomax.com/show/1", ["com.wbd.stream", "com.hbo.hbonow", "x; echo entrei"]), [
+    assert.equal(await celular.abrir({ link: "https://play.hbomax.com/show/1", aplicativos: ["com.wbd.stream", "com.hbo.hbonow", "x; echo entrei"] }), [
       "nenhum aplicativo abre https://play.hbomax.com/show/1",
       "com.wbd.stream:",
       "com.hbo.hbonow:",
@@ -286,8 +309,29 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       '          Authority: "abrir": -1',
       '          Path: "PatternMatcher{PREFIX: }"',
     ].join("\n"));
+    assert.deepEqual(tv.teclas, []);
+    // No toque da pessoa, a que dorme acorda antes de abrir.
+    assert.match(await celular.abrir({ link: episodio, acordar: true }), /^Starting: /);
+    assert.deepEqual([tv.teclas, tv.abriu.length], [["KEYCODE_WAKEUP"], 3]);
     tv.chaves.length = 0;
-    assert.match(await celular.abrir(episodio), /NaoConhece/);
+    assert.match(await celular.abrir({ link: episodio }), /NaoConhece/);
+  }));
+
+  test("a Google TV abre o endereço e, desligada, só quando é para a acordar", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
+    const link = "https://play.hbomax.com/video/watch/76331102";
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.google.android.apps.tv.launcherx" });
+    assert.equal(await celular.abrir({ link }), "pedi para abrir");
+    // Há a que só diz o aplicativo da frente quando ele muda.
+    tv.quieta = true;
+    assert.equal(await celular.abrir({ link }), "pedi para abrir");
+    tv.ligada = false;
+    assert.equal(await celular.abrir({ link }), "continua desligada");
+    assert.deepEqual(tv.mandou.splice(0), [link, link]);
+    assert.equal(await celular.abrir({ link, acordar: true }), "pedi para abrir");
+    assert.deepEqual(tv.mandou.splice(0), ["tecla 224", link]);
+    Object.assign(tv, { ligada: false, acorda: false });
+    assert.equal(await celular.abrir({ link, acordar: true }), "continua desligada");
+    assert.deepEqual(tv.mandou, ["tecla 224"]);
   }));
 
   test("a Fire TV que não responde na rede é achada pela porta da depuração, ou pelo endereço digitado", com("fire", abrirFire, { rede: "127.0.9" }, async (tv, celular) => {

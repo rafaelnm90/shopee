@@ -16,7 +16,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -36,11 +35,14 @@ final class GoogleTv extends Tv {
     private static final int ATIVAR = 2;
     private static final int PING = 8;
     private static final int PONG = 9;
+    private static final int TECLA = 10;
     private static final int NA_FRENTE = 20;
     private static final int LIGADA = 40;
     private static final int ABRIR = 90;
     /** O que este controle diz saber fazer: ping, botões, texto, ligar, volume e links. É o "texto" que faz a TV dizer o aplicativo da frente. */
     private static final int RECURSOS = 1 | 2 | 4 | 32 | 64 | 512;
+    /** A tecla do Android que liga a tela, num toque só. */
+    private static final Mensagem ACORDAR = new Mensagem().com(1, 224).com(2, 3);
 
     /** E os da conversa do código. */
     private static final int PEDIDO = 10;
@@ -146,17 +148,22 @@ final class GoogleTv extends Tv {
         return vista;
     }
 
-    @Override public String abrir(String link, JSONArray aplicativos) throws IOException {
-        peloControle(new LinkedHashMap<>(), link);
-        return null;
+    @Override public String abrir(JSONObject pedido) throws IOException {
+        Map<String, Object> vista = new LinkedHashMap<>();
+        peloControle(vista, pedido);
+        return Boolean.TRUE.equals(vista.get("ligada")) ? "pedi para abrir" : "continua desligada";
     }
 
-    /** O controle conta as duas coisas assim que é ligado: se a TV está ligada e o aplicativo da frente. O `link` é para ela abrir. */
-    private void peloControle(Map<String, Object> vista, String link) throws IOException {
+    /**
+     * O controle conta as duas coisas assim que é ligado: se a TV está ligada e o aplicativo da frente. O `pedido` é o que ela tem para
+     * abrir (Tv.java), e para isso basta ela estar ligada.
+     */
+    private void peloControle(Map<String, Object> vista, JSONObject pedido) throws IOException {
+        boolean acordou = false;
         try (SSLSocket tv = identidade.ligar(rede, endereco, COMANDOS)) {
             DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
             long recursos = RECURSOS;
-            while (!Boolean.FALSE.equals(vista.get("ligada")) && !(vista.containsKey("ligada") && vista.containsKey("app"))) {
+            while (!vista.containsKey("ligada") || (pedido == null && Boolean.TRUE.equals(vista.get("ligada")) && !vista.containsKey("app"))) {
                 Mensagem veio = Mensagem.receber(entrada);
                 Mensagem resposta = new Mensagem();
                 if (veio.tem(CONFIGURAR)) {
@@ -168,15 +175,20 @@ final class GoogleTv extends Tv {
                 } else if (veio.tem(PING)) {
                     resposta.com(PONG, new Mensagem().com(1, veio.dentro(PING).inteiro(1)));
                 } else if (veio.tem(LIGADA)) {
-                    vista.put("ligada", veio.dentro(LIGADA).inteiro(1) != 0);
+                    boolean ligada = veio.dentro(LIGADA).inteiro(1) != 0;
+                    boolean acordar = !ligada && !acordou && pedido != null && pedido.optBoolean("acordar");
+                    if (acordar) resposta.com(TECLA, ACORDAR);
+                    else vista.put("ligada", ligada);
+                    acordou |= acordar;
                 } else if (veio.tem(NA_FRENTE)) {
                     vista.put("app", veio.dentro(NA_FRENTE).dentro(1).texto(12));
                 }
                 byte[] volta = resposta.comTamanho();
                 if (volta.length > 1) tv.getOutputStream().write(volta);
             }
-            if (link == null || !Boolean.TRUE.equals(vista.get("ligada"))) return;
-            tv.getOutputStream().write(new Mensagem().com(ABRIR, new Mensagem().com(1, link)).comTamanho());
+            if (pedido == null || !Boolean.TRUE.equals(vista.get("ligada"))) return;
+            if (acordou) esperar(ACORDANDO);
+            tv.getOutputStream().write(new Mensagem().com(ABRIR, new Mensagem().com(1, pedido.optString("link"))).comTamanho());
             tv.setSoTimeout(ESPERA_DO_PEDIDO);
             while (true) Mensagem.receber(entrada);
         } catch (SocketTimeoutException e) {

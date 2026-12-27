@@ -6,7 +6,7 @@ import android.net.Uri;
 import android.os.Bundle;
 
 /**
- * O toque no Vou ver na TV do Quero Ver, em quero-ver-ajudante://acompanhar?em=…, com a hora dele: põe o ajudante para olhar e
+ * O toque no Vamos assistir do Quero Ver, em quero-ver-ajudante://acompanhar?em=…, com a hora dele: põe o ajudante para olhar e
  * some, sem mostrar nada. Sem uma TV ligada, abre a tela dele. Qualquer página pode chamar este endereço, e por isso ele não
  * traz nada além da hora: o que a pessoa foi ver, o Quero Ver conta ao servidor.
  */

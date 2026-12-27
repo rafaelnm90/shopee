@@ -44,6 +44,7 @@ final class FireTv extends Tv {
     /** Este não é de streaming nenhum: quem o abre é navegador, que abre qualquer um. */
     private static final String DE_NINGUEM = "https://quero-ver.invalid/";
     private static final String ABRIR = "am start -a android.intent.action.VIEW -d '%s' -n '%s'";
+    private static final String ACORDAR = "input keyevent KEYCODE_WAKEUP";
     /** Os endereços que um aplicativo diz que abre. */
     private static final String O_QUE_ABRE = "dumpsys package -f %s | grep -E '^ +(Scheme|Authority|Path): '";
 
@@ -129,15 +130,20 @@ final class FireTv extends Tv {
      * Quem abre é o aplicativo do streaming. Sem nenhum que abra este endereço, ela não faz nada, e a resposta diz quais os
      * `aplicativos` dele abrem: é assim que o servidor aprende o que mandar da próxima vez.
      */
-    @Override public String abrir(String link, JSONArray aplicativos) throws IOException {
+    @Override public String abrir(JSONObject pedido) throws IOException {
         // Entre aspas simples, nada do que está no endereço vira comando.
-        String endereco = link.replace("'", "%27");
+        String endereco = pedido.optString("link").replace("'", "%27");
+        JSONArray aplicativos = pedido.optJSONArray("aplicativos");
         try (Adb adb = Adb.comecar(ligacaoAberta(PORTA), identidade, null)) {
+            if (pedido.optBoolean("acordar")) {
+                adb.rodar(ACORDAR);
+                esperar(ACORDANDO);
+            }
             List<String> telas = quemAbre(adb, endereco);
             telas.removeAll(quemAbre(adb, DE_NINGUEM));
             if (!telas.isEmpty()) return adb.rodar(String.format(ABRIR, endereco, telas.get(0)));
             StringBuilder resposta = new StringBuilder("nenhum aplicativo abre " + endereco + "\n");
-            for (int i = 0; i < aplicativos.length(); i++) {
+            for (int i = 0; aplicativos != null && i < aplicativos.length(); i++) {
                 String app = aplicativos.optString(i);
                 if (app.matches("[\\w.]+")) resposta.append(app).append(":\n").append(adb.rodar(String.format(O_QUE_ABRE, app)));
             }

@@ -10,15 +10,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele, os
  * dois com o relato do que viram na última linha, `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO [LEITURAS]`
- * mostra o que a TV conta, com as leituras a fundo que o servidor pediria, `abrir TIPO ENDERECO LINK [APLICATIVOS]` abre um título
- * nela e mostra o que ela respondeu, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO` mostra só o que o
- * Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
+ * mostra o que a TV conta, com as leituras a fundo que o servidor pediria, `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor
+ * mandaria (Tv.java) e mostra o que ela respondeu, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO` mostra
+ * só o que o Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -51,7 +50,7 @@ public final class Olhar {
         JSONObject ficha = guardada.exists() ? new JSONObject(new String(Files.readAllBytes(guardada.toPath()), StandardCharsets.UTF_8)) : new JSONObject().put("tipo", args[1]).put("endereco", args[2]);
         Tv tv = Tv.de(ficha, REDE, identidade);
         if (args[0].equals("abrir")) {
-            System.out.println(tv.abrir(args[3], new JSONArray(args.length > 4 ? args[4] : "[]")));
+            System.out.println(tv.abrir(new JSONObject(args[3])));
             return;
         }
         if (args[0].equals("foto")) {

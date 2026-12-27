@@ -5,6 +5,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,11 +32,20 @@ final class Lg extends Tv {
     private static final String LIGADA = "com.webos.service.tvpower/power/getPowerState";
     private static final String APLICATIVOS = "com.webos.applicationManager/listLaunchPoints";
     private static final String FOTO = "tv/executeOneShot";
+    /**
+     * Para abrir algo nela, é o servidor que escreve os pedidos: cada streaming quer o endereço de um jeito, e é lá que se aprende qual.
+     * Daqui só saem estes, os que abrem e fecham um aplicativo e os que contam como ele e a TV são.
+     */
+    private static final List<String> PARA_ABRIR = List.of("system.launcher/launch", "system.launcher/open", "system.launcher/close", "system.launcher/getAppState",
+            "com.webos.applicationManager/launch", "com.webos.applicationManager/listApps", "com.webos.applicationManager/getAppInfo", APLICATIVOS, NA_FRENTE,
+            "com.webos.service.update/getCurrentSWInformation", "system/getSystemInfo", "media.controls/play");
 
     private static final int ESPERA_DA_TV = 10_000;
     /** A pergunta fica dois minutos na tela da TV. */
     private static final int ESPERA_DO_SIM = 130_000;
     private static final int MAIS_RECADOS = 20;
+    /** Em segundos: o mais que se espera entre um pedido do servidor e o seguinte. */
+    private static final int MAIOR_PAUSA = 15;
 
     /**
      * O que o celular pede para ver. A LG não diz qual permissão cada pergunta usa, e a lista é a da biblioteca; daqui só saem
@@ -134,10 +144,14 @@ final class Lg extends Tv {
         return conversa.receber();
     }
 
-    /** A resposta dela a um pedido, como veio. */
     private JSONObject pedir(Conversa conversa, String oQue) throws IOException, JSONException {
+        return pedir(conversa, oQue, new JSONObject());
+    }
+
+    /** A resposta dela a um pedido, como veio. */
+    private JSONObject pedir(Conversa conversa, String oQue, JSONObject dados) throws IOException, JSONException {
         int id = ++pedidos;
-        conversa.mandar(new JSONObject().put("id", id).put("type", "request").put("uri", "ssap://" + oQue).put("payload", new JSONObject()));
+        conversa.mandar(new JSONObject().put("id", id).put("type", "request").put("uri", "ssap://" + oQue).put("payload", dados));
         for (int i = 0; i < MAIS_RECADOS; i++) {
             JSONObject veio = conversa.receber();
             if (veio.optInt("id") == id) return veio;
@@ -183,6 +197,42 @@ final class Lg extends Tv {
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    /**
+     * Faz os `pedidos` do servidor, {uri, payload, so, espera}, um depois do outro, com a `espera` em segundos depois de cada um. Devolve
+     * as respostas, uma por linha. Da que é uma lista de aplicativos, comprida demais, com o `so` fica só o que é dele.
+     */
+    @Override public String abrir(JSONObject pedido) throws IOException {
+        JSONArray todos = pedido.optJSONArray("pedidos");
+        if (todos == null) return null;
+        StringBuilder disse = new StringBuilder();
+        try (Conversa conversa = conversar()) {
+            entrar(conversa, null);
+            for (int i = 0; i < todos.length(); i++) {
+                JSONObject este = todos.getJSONObject(i);
+                String qual = este.optString("uri");
+                if (!PARA_ABRIR.contains(qual)) throw new IOException("este pedido não é de abrir: " + qual);
+                JSONObject dados = este.optJSONObject("payload");
+                JSONObject veio = pedir(conversa, qual, dados == null ? new JSONObject() : dados);
+                disse.append(qual).append(": ").append(soDele(veio, este.optString("so"))).append('\n');
+                esperar(1000L * Math.min(este.optInt("espera"), MAIOR_PAUSA));
+            }
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        return disse.toString();
+    }
+
+    private static String soDele(JSONObject veio, String app) throws JSONException {
+        JSONObject resposta = veio.optJSONObject("payload");
+        if (app.isEmpty() || resposta == null) return veio.toString();
+        JSONArray dele = new JSONArray();
+        for (Iterator<String> campos = resposta.keys(); campos.hasNext(); ) {
+            JSONArray lista = resposta.optJSONArray(campos.next());
+            for (int i = 0; lista != null && i < lista.length(); i++) if (lista.optJSONObject(i) != null && lista.getJSONObject(i).optString("id").equals(app)) dele.put(lista.getJSONObject(i));
+        }
+        return dele.toString();
     }
 
     /** Ela guarda a foto numa página dela mesma e diz o endereço. */

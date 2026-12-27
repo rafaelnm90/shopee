@@ -215,7 +215,7 @@ final class Guardado {
         }
     }
 
-    /** A hora do Vou ver na TV que ele está acompanhando, a mesma que o Quero Ver mandou ao servidor. Null é nenhuma. */
+    /** A hora do Vamos assistir que ele está acompanhando, a mesma que o Quero Ver mandou ao servidor. Null é nenhuma. */
     Long sessao() {
         long em = gaveta.getLong("sessao", SEM_SESSAO);
         return em == SEM_SESSAO ? null : em;

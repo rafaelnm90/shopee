@@ -433,7 +433,7 @@ public final class Tela extends Activity {
         }
         // O celular que o fechou à força apagou a hora marcada. É aqui que ela volta e que ele descobre quanto tempo ficou parado.
         Despertar.marcar(this, Despertar.SOZINHO);
-        if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, toque em Vou ver na TV no que for assistir. Eu acompanho e marco sozinho quando acabar.");
+        if (guardado.pronto()) limpar("Tudo ligado", "No Quero Ver, sorteie ou escolha um filme ou série e toque em Vamos assistir. Eu conto o tempo na TV e marco sozinho quando acabar.");
         else limpar("Não estou olhando nenhuma TV", "Ligue a chave de uma delas para eu voltar a marcar sozinho o que você vê.");
         if (SystemClock.elapsedRealtime() - contaramEm > AINDA_VALE) contaram.clear();
         List<Cartao> cartoes = new ArrayList<>();
@@ -708,7 +708,7 @@ public final class Tela extends Activity {
 
     private void tirarFoto(int desta, JSONObject tv, JSONObject leitura, int quantas, TextView como) {
         trabalhar(() -> {
-            JSONObject resposta = Vigia.lerNaTela(this, tv, quantas);
+            JSONObject resposta = Vigia.lerNaTela(this, tv, quantas, false);
             boolean acabou = resposta.isNull("deNovo");
             naTela(desta, () -> {
                 if (acabou) {

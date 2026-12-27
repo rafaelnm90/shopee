@@ -1,9 +1,10 @@
 /**
  * O caminho do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar, ligar e
  * digitar o código. Daí ele segue por um de dois trechos, porque inteiro levaria quase meia hora:
- * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, deixar a TV passar uma mistura sozinha, pôr também uma LG
- *   de mentira, ler o nome do que passa nela numa foto da tela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está
- *   escrito na tela de uma Fire TV de mentira e passar a mistura nela, tirar as duas e desligar o ajudante;
+ * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, acordar a TV com o toque, deixar a TV passar uma mistura sozinha,
+ *   pôr também uma LG de mentira, ler o nome do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e
+ *   ligá-la pela chave, ler o que está escrito na tela de uma Fire TV de mentira e passar a mistura nela, tirar as duas e desligar o
+ *   ajudante;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
@@ -398,14 +399,16 @@ const ligou = await parte("ligar: o convite, a TV, o código e as permissões", 
   celular.foto("ajustes ligado");
 });
 
-const vendo = ligou && TRECHO === "tvs" && await parte("o Vou ver na TV", async () => {
+/** A página do Duna na HBO Max sai do Wikidata, que daqui é o de verdade: se ele não responder, quem o põe na TV é a pessoa. */
+const CHAMADO = /^Duna: .*(está abrindo a página do filme na HBO Max|Entre na HBO Max com o controle)/;
+const vendo = ligou && TRECHO === "tvs" && await parte("o Vamos assistir", async () => {
   await tocarNaPagina(/^Minha lista$/);
   await tocarNaPagina(/^Duna,/);
-  await tocarNaPagina(/^Vou ver na TV$/);
+  await tocarNaPagina(/^Vamos assistir$/);
   celular.foto("ficha chamando");
   await esperar(1500);
   conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
-  await ate("o ajudante começou", temAviso(/^Duna na TV: Esperando a TV entrar/), 40);
+  await ate("o ajudante começou", temAviso(CHAMADO), 60);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
   await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho quando acabar/), 90);
   dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho quando acabar/, 150)).texto);
@@ -431,7 +434,7 @@ if (vendo) {
     conferir("o aviso saiu com o Desfazer", !avisos().some((a) => /Já vi/.test(a)));
     celular.shell("cmd statusbar collapse");
     // O Quero Ver ficou aberto por baixo dos avisos: ele mostra o que mudou sem a pessoa sair dele.
-    dizer("na ficha, por baixo dos avisos:", (await acharNaPagina(/^Vou ver na TV$/, 40)).texto);
+    dizer("na ficha, por baixo dos avisos:", (await acharNaPagina(/^Vamos assistir$/, 40)).texto);
   });
 }
 
@@ -452,41 +455,70 @@ async function darNome(tv, nome) {
   await ate("o servidor sabe o nome", async () => (await ajudante()).tv.includes(nome) && nome, 20);
 }
 const chaves = () => celular.tela().filter((no) => no.classe === "Switch");
+/** O toque no Quero Ver chama o ajudante com a hora dele. */
+const chamarOAjudante = (em) => celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
+/** A pessoa quer ver o Duna, neste streaming e com este endereço, na TV que o abrir. */
+async function vamosAssistir(s, nome, link) {
+  const em = Date.now();
+  await dono("PUT", "vendo", { em, t: await naLista("filme-438631"), servicos: [{ s, nome }], partes: [{ ms: 360_000 }], abrir: { s, link } });
+  chamarOAjudante(em);
+}
+/** Na TV de verdade, quem abre o endereço é o streaming; aqui, o tocador. */
+const SITE = "tocador.example";
+const oEnderecoDe = (titulo, segundos) => `https://${SITE}/ver?titulo=${encodeURIComponent(titulo)}&duracao=${segundos}`;
+/** O tocador fechado de vez não conta mais o que tocava. */
+const fecharOTocador = () => tv.shell("am force-stop quero.ver.tocador; input keyevent HOME");
+/** A TV emulada dorme, e o controle dela já sabe. */
+async function dormirATv() {
+  tv.shell("input keyevent SLEEP");
+  await ate("a TV dormiu", () => tv.shell("dumpsys power | grep -m1 mWakefulness=").match(/Asleep|Dozing/)?.[0], 30);
+  await esperar(3000);
+}
+const tocaNaTv = (titulo) => () => tv.shell("dumpsys media_session | grep -o 'description=[^,]*'; true").split("\n").find((d) => d.includes(titulo));
+/** Uma imagem com só este desenho, em branco, no fundo preto. */
+const imagem = (desenho) => execFileSync("convert", ["-size", "1280x720", "xc:black", "-fill", "white", "-draw", desenho, "jpg:-"]);
 
 if (ligou && TRECHO === "tvs") {
   await parte("a TV que se apaga, e o Parar no aviso", async () => {
-    tv.shell("input keyevent HOME");
+    fecharOTocador();
     // Quem sai do Quero Ver e volta o encontra com o que mudou enquanto isso.
     celular.shell("input keyevent HOME");
     await chromeNaFrente();
-    if (!avisos().some((a) => /^Duna na TV:/.test(a))) await tocarNaPagina(/^Vou ver na TV$/);
-    await ate("começou de novo", temAviso(/^Duna na TV:/), 40);
-    tv.shell("input keyevent SLEEP");
+    await tocarNaPagina(/^Vamos assistir$/);
+    // Depois disto, a TV que se apaga não é acordada.
+    await ate("começou de novo", temAviso(CHAMADO), 60);
+    await dormirATv();
     celular.shell(`am start -n ${AJUDANTE}/.Tela`);
     await celular.achar("TV desligada.", 100);
     celular.foto("a TV apagada");
-    await tocarNoAviso("Duna na TV", /^Parar$/);
-    await ate("parou", () => !avisos().some((a) => / na TV: /.test(a)), 30);
+    await tocarNoAviso("Duna", /^Parar$/);
+    await ate("parou", () => !avisos().some((a) => /^Duna/.test(a)), 30);
     celular.shell("cmd statusbar collapse");
-    tv.shell("input keyevent WAKEUP");
+  });
+
+  await parte("o toque acorda a TV que está dormindo, e ela abre o filme", async () => {
+    // Os streamings já têm a licença de abrir os endereços deles.
+    tv.shell(`pm set-app-links-allowed --user 0 --package quero.ver.tocador true; pm set-app-links-user-selection --user 0 --package quero.ver.tocador true ${SITE}`);
+    await vamosAssistir("netflix", "Netflix", oEnderecoDe("Duna", 360));
+    await ate("ela acordou e abriu", tocaNaTv("Duna"), 60);
+    await ate("contando", temAviso(/^Duna na TV: .*Marco sozinho quando acabar/), 60);
+    await tocarNoAviso("Duna na TV", /^Parar$/);
+    celular.shell("cmd statusbar collapse");
   });
 
   await parte("a mistura: na TV, um episódio abre sozinho atrás do outro", async () => {
-    // Na TV de verdade, quem abre o endereço é o streaming; aqui, o tocador, que precisa da licença que eles já têm.
-    const SITE = "tocador.example";
-    tv.shell(`pm set-app-links-allowed --user 0 --package quero.ver.tocador true; pm set-app-links-user-selection --user 0 --package quero.ver.tocador true ${SITE}`);
-    tv.shell("input keyevent HOME");
+    tv.shell("input keyevent WAKEUP");
+    fecharOTocador();
     const series = [[60625, "Rick and Morty"], [2085, "Pingu"]].map(([tmdb, titulo]) => ({
       id: `serie-${tmdb}`, tmdb, tipo: "serie", titulo, duracao: 2, porTemporada: [[1, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "netflix", nome: "Netflix" }] },
     }));
     const em = Date.now();
     await dono("POST", "trocar", { desde: 0, mudancas: series.map((t) => ({ id: `titulos/${t.id}`, dados: t, mudou: em })) });
     const fila = series.map((t) => ({
-      id: t.id, temporada: 1, episodio: 1, ms: 120_000, nome: `${t.titulo} T1 E1`, servico: t.onde.assinatura[0], link: `https://${SITE}/ver?titulo=${encodeURIComponent(t.titulo)}&duracao=120`,
+      id: t.id, temporada: 1, episodio: 1, ms: 120_000, nome: `${t.titulo} T1 E1`, servico: t.onde.assinatura[0], link: oEnderecoDe(t.titulo, 120),
     }));
     conferir("começou", (await dono("PUT", "mistura", { em, topico: "Desenho", fila })).ok);
-    celular.shell(`input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
-    const tocaNaTv = (titulo) => () => tv.shell("dumpsys media_session | grep -o 'description=[^,]*'; true").split("\n").find((d) => d.includes(titulo));
+    chamarOAjudante(em);
     await ate("a TV abriu o primeiro", tocaNaTv("Rick and Morty"), 60);
     await ate("contando", temAviso(/Rick and Morty/), 90);
     await abrirAGaveta(/Rick and Morty/);
@@ -532,17 +564,16 @@ if (ligou && TRECHO === "tvs") {
     const serie = { id: "serie-61222", tmdb: 61222, tipo: "serie", titulo: "BoJack Horseman", duracao: 25, porTemporada: [[1, 12]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "netflix", nome: "Netflix" }] } };
     await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${serie.id}`, dados: serie, mudou: Date.now() }] });
     // O que se lê nela é a IA de mentira que diz: para o ajudante, só importa se a foto é preta ou tem algo claro.
-    const tela = (desenho) => execFileSync("convert", ["-size", "1280x720", "xc:black", "-fill", "white", "-draw", desenho, "jpg:-"]);
     let recebida;
     casa.mundo.ia = (pedido) => ((recebida = pedido.at(-1).image_url.url), "BoJack Horseman\nT1:E3 O nome do episódio\n10:00\n-15:00");
     // O vídeo que o streaming protege sai preto, até a pessoa pausar e os dizeres aparecerem por cima dele.
-    lg.foto = tela("point 0,0");
+    lg.foto = imagem("point 0,0");
     await tocarRolando(/^Ler o nome na tela da TV$/, 60);
     await celular.achar("Lendo a tela da TV");
     await celular.achar("A foto da tela veio toda preta.");
     celular.foto("lendo a tela da LG");
     conferir("a foto preta não vai à IA", !recebida);
-    lg.foto = tela("rectangle 60,60 600,120");
+    lg.foto = imagem("rectangle 60,60 600,120");
     await celular.achar("Achei: BoJack Horseman T1 E3");
     celular.foto("leu na tela da LG");
     conferir("a IA recebeu a foto, em JPG", recebida?.startsWith("data:image/jpeg;base64,/9j/"), recebida?.length);
@@ -552,6 +583,28 @@ if (ligou && TRECHO === "tvs") {
     await rolarAte("Vendo: BoJack Horseman T1 E3");
     await rolarAte(/^1\d min de 25 min\. Marco sozinho quando acabar\.$/);
     celular.foto("o que passa na LG");
+  });
+
+  await parte("o Vamos assistir na LG: ela abre o streaming, e a conta só começa quando a foto mostra o vídeo", async () => {
+    // Com a Google TV dormindo, a que recebe é a LG.
+    await dormirATv();
+    Object.assign(lg, { app: "", mandou: [], foto: imagem("rectangle 60,60 600,120") });
+    casa.mundo.ia = () => "Quem está assistindo?\nAna\nBeto";
+    const link = "https://www.netflix.com/watch/438631";
+    await vamosAssistir("netflix", "Netflix", link);
+    await ate("ela fechou e abriu o aplicativo com o endereço", () => lg.mandou.map(([oQue]) => oQue).join() === "close,launch" && lg.mandou[1][1].contentId === link && JSON.stringify(lg.mandou), 60);
+    await ate("espera a pessoa escolher o perfil", temAviso(/^Duna: .* está na Netflix\. Escolha o seu perfil nela\.$/), 60);
+    celular.foto("a LG na escolha do perfil");
+    lg.foto = imagem("point 0,0");
+    await ate("contando", temAviso(/^Duna na TV: Começou agora\./), 60);
+    // Pode haver uma ainda a caminho.
+    await esperar(10_000);
+    const { fotos } = lg;
+    await esperar(15_000);
+    conferir("daí em diante, ninguém a fotografa", lg.fotos === fotos, `${fotos} fotos`);
+    await tocarNoAviso("Duna na TV", /^Parar$/);
+    celular.shell("cmd statusbar collapse");
+    tv.shell("input keyevent WAKEUP");
   });
 
   await parte("dar um nome a uma TV, desligá-la e ligá-la de novo pela chave", async () => {
@@ -571,8 +624,8 @@ if (ligou && TRECHO === "tvs") {
     await celular.achar("Não estou olhando nenhuma TV");
     await ate("o servidor sabe que ele não olha nenhuma", async () => (await olhadas()) === "" && "nenhuma", 20);
     celular.foto("todas com a chave desligada");
-    // O Vou ver na TV leva a esta tela, que diz por que ele não começa.
-    celular.shell("input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=1'");
+    // O Vamos assistir leva a esta tela, que diz por que ele não começa.
+    chamarOAjudante(1);
     await celular.achar("Não estou olhando nenhuma TV");
     for (const { texto } of chaves()) await celular.tocarEm(chaves().find((no) => no.texto === texto));
     await celular.achar("Tudo ligado");
@@ -642,7 +695,7 @@ if (ligou && TRECHO === "tvs") {
     ].map(([id, titulo, servico, link]) => ({ id, temporada: 1, episodio: 2, ms: 60_000, nome: `${titulo} T1 E2`, servico, link }));
     const em = Date.now();
     conferir("começou", (await dono("PUT", "mistura", { em, topico: "Desenho", fila })).ok);
-    celular.shell(`input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
+    chamarOAjudante(em);
     await ate("ela abriu o episódio na HBO Max", () => fire.abriu[0]?.[1] === "com.hbo.hbonow/.Tela" && fire.abriu[0][0], 60);
     // Primeiro vem a escolha do perfil: o aplicativo aberto, sem tocar nada.
     fire.app = "com.hbo.hbonow";

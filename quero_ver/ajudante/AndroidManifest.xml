@@ -49,7 +49,7 @@
             </intent-filter>
         </activity>
 
-        <!-- O toque no Vou ver na TV: acorda o ajudante e some, sem tirar a pessoa do Quero Ver. -->
+        <!-- O toque no Vamos assistir: acorda o ajudante e some, sem tirar a pessoa do Quero Ver. -->
         <activity
             android:name=".Chamada"
             android:exported="true"

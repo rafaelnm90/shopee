@@ -147,8 +147,8 @@ if (comPaginas) {
 }
 
 // O endereço de um título abre no aplicativo que o conhece, já tocando. Quem abre qualquer endereço, como um navegador, fica de fora.
-const abrir = async (link) => {
-  const disse = await rodar(conhecido, "abrir", { dados: [link, '["quero.ver.tocador"]'] });
+const abrir = async (link, mais) => {
+  const disse = await rodar(conhecido, "abrir", { dados: [JSON.stringify({ link, aplicativos: ["quero.ver.tocador"], ...mais })] });
   dizer(disse);
   await esperar(5000);
   return disse;
@@ -170,5 +170,8 @@ assert.equal((await olhar()).titulo, "Dark", "a TV fica como estava");
 tv.shell("input keyevent SLEEP");
 await esperar(4000);
 assert.equal((await olhar()).ligada, false);
+await abrir("https://tocador.example/ver?titulo=Pingu&duracao=300", { acordar: true });
+vista = await olhar();
+assert.deepEqual([vista.ligada, vista.app, vista.titulo], [true, "quero.ver.tocador", "Pingu"], "acorda no toque, e o que abre fica na frente");
 dizer("tudo certo");
 process.exit(0);

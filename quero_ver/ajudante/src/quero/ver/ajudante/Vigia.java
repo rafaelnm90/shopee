@@ -7,6 +7,8 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,6 +40,8 @@ final class Vigia {
 
     /** As olhadas que ficaram sem internet para chegar ao servidor. */
     private static final List<JSONObject> porMandar = new ArrayList<>();
+    /** As TVs de que ele está tirando uma foto porque o servidor pediu, pela chave delas: uma de cada vez. */
+    private static final Set<String> fotografando = ConcurrentHashMap.newKeySet();
 
     private Vigia() {}
 
@@ -70,6 +74,9 @@ final class Vigia {
             Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
             JSONObject paraAbrir = resposta.optJSONObject("abrirNaTv");
             if (paraAbrir != null && paraAbrir.optInt("tv") < tvs.size()) abrir(contexto, guardado, tvs.get(paraAbrir.optInt("tv")), paraAbrir);
+            JSONObject paraVer = resposta.optJSONObject("fotografar");
+            // Da hora marcada, sem o serviço de pé, o Android poderia parar tudo no meio da foto: ela vem na olhada seguinte.
+            if (paraVer != null && !sozinho && paraVer.optInt("tv") < tvs.size()) fotografar(contexto, tvs.get(paraVer.optInt("tv")), paraVer.optInt("daqui"));
             return resposta;
         } catch (Casa.Recusou e) {
             Log.w(REGISTRO, e.getMessage());
@@ -88,13 +95,36 @@ final class Vigia {
     }
 
     /**
-     * Fotografa a tela de uma TV e devolve o que o servidor leu nela (servidor/foto.js). Vai junto o que ela conta na mesma hora, que é
-     * como ele sabe em que streaming ela está. A `quantas` está é a conta das fotos desde o toque da pessoa.
+     * O servidor quer ver a tela desta TV, que não conta o que passa nela: fotografa-a daqui a uns segundos, sem ninguém tocar em nada.
+     * O que ele descobrir na foto muda o que se acompanha, e vale olhar de novo na hora.
      */
-    static JSONObject lerNaTela(Context contexto, JSONObject tv, int quantas) throws IOException, GeneralSecurityException, JSONException {
+    private static void fotografar(Context contexto, JSONObject tv, int daqui) {
+        if (!fotografando.add(Guardado.chave(tv))) return;
+        new Thread(() -> {
+            try {
+                Thread.sleep(daqui * 1000L);
+                JSONObject resposta = lerNaTela(contexto, tv, 1, true);
+                Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
+                if (resposta.optBoolean("olhar")) Olheiro.acordar(contexto);
+            } catch (IOException | GeneralSecurityException | JSONException e) {
+                Log.w(REGISTRO, "a foto não foi lida: " + e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                fotografando.remove(Guardado.chave(tv));
+            }
+        }, "foto").start();
+    }
+
+    /**
+     * Fotografa a tela de uma TV e devolve o que o servidor leu nela (servidor/foto.js). Vai junto o que ela conta na mesma hora, que é
+     * como ele sabe em que streaming ela está. A `quantas` está é a conta das fotos desde o toque da pessoa, e a `sozinha` é a que ela
+     * não pediu.
+     */
+    static JSONObject lerNaTela(Context contexto, JSONObject tv, int quantas, boolean sozinha) throws IOException, GeneralSecurityException, JSONException {
         Guardado guardado = new Guardado(contexto);
         JSONObject olhada = asTvs(contexto, guardado, List.of(tv), false).get(0);
-        JSONObject corpo = new JSONObject().put("vez", quantas).put("olhada", olhada);
+        JSONObject corpo = new JSONObject().put("vez", quantas).put("sozinha", sozinha).put("olhada", olhada);
         Wifi wifi = Wifi.agora(contexto);
         if (wifi != null && ligada(olhada)) {
             try {
@@ -109,10 +139,16 @@ final class Vigia {
         return Casa.pedir(guardado.casa(), guardado.passe(), "foto", corpo, ESPERA_DA_LEITURA);
     }
 
-    /** As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, e o que a pessoa lhes deu. */
+    /**
+     * As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, o que a pessoa lhes deu e, das que o contam, os
+     * aplicativos que têm, {código: nome}, para ele saber qual abrir.
+     */
     private static JSONArray quais(List<JSONObject> tvs) throws JSONException {
         JSONArray quais = new JSONArray();
-        for (JSONObject tv : tvs) quais.put(new JSONObject().put("tv", tv.optString("nome")).put("tipo", tv.optString("tipo")).put("apelido", tv.optString("apelido")));
+        for (JSONObject tv : tvs) {
+            JSONObject esta = new JSONObject().put("tv", tv.optString("nome")).put("tipo", tv.optString("tipo")).put("apelido", tv.optString("apelido"));
+            quais.put(esta.put("aplicativos", tv.optJSONObject("aplicativos")));
+        }
         return quais;
     }
 
@@ -166,23 +202,21 @@ final class Vigia {
     }
 
     /**
-     * Abre o título na TV e conta ao servidor o que ela respondeu ou por que não deu. Se ela não quiser, a pessoa o abre com o
-     * controle: a olhada que trouxe o `pedido` vale do mesmo jeito.
+     * Abre o título na TV e conta ao servidor o que ela respondeu ou por que não deu, com o `volta` que ele tenha posto no `pedido`. Se
+     * ela não quiser, a pessoa o abre com o controle: a olhada que trouxe o pedido vale do mesmo jeito.
      */
     private static void abrir(Context contexto, Guardado guardado, JSONObject tv, JSONObject pedido) {
-        String link = pedido.optString("link");
         String disse = null;
         try {
             Wifi wifi = Wifi.agora(contexto);
-            JSONArray aplicativos = pedido.optJSONArray("aplicativos");
-            if (wifi != null) disse = Tv.de(tv, wifi, guardado.identidade()).abrir(link, aplicativos == null ? new JSONArray() : aplicativos);
+            if (wifi != null) disse = Tv.de(tv, wifi, guardado.identidade()).abrir(pedido);
         } catch (IOException | GeneralSecurityException e) {
             disse = e.toString();
         }
         if (disse == null) return;
         Log.i(REGISTRO, "ao abrir, a TV disse: " + disse);
         try {
-            Casa.pedir(guardado.casa(), guardado.passe(), "abriu", new JSONObject().put("link", link).put("disse", disse));
+            Casa.pedir(guardado.casa(), guardado.passe(), "abriu", new JSONObject().put("link", pedido.optString("link")).put("disse", disse).put("volta", pedido.opt("volta")));
         } catch (IOException | JSONException e) {
             Log.w(REGISTRO, "não contei o que ela disse: " + e);
         }

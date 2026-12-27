@@ -4,12 +4,12 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -44,6 +44,8 @@ public abstract class Tv {
     }
 
     private static final int ESPERA = 5000;
+    /** Quanto a TV que acaba de acordar leva para mostrar a tela inicial dela: o que se abre antes disso fica atrás dela. */
+    protected static final int ACORDANDO = 3000;
     /** Em bytes. A foto da tela, a maior página que se pede a uma TV, não chega perto disto. */
     private static final int MAIOR_PAGINA = 8 << 20;
 
@@ -124,10 +126,21 @@ public abstract class Tv {
     }
 
     /**
-     * Abre na TV o endereço de um título, que ela entrega ao aplicativo do streaming dele. As que não sabem fazer isso não fazem nada.
-     * Devolve o que ela respondeu ou, da que não responde, null. Os `aplicativos` são os códigos que o streaming pode ter nela.
+     * Abre na TV o que o servidor pediu: {link, aplicativos, acordar, pedidos}, o endereço do título, que ela entrega ao aplicativo do
+     * streaming dele, os códigos que esse aplicativo pode ter nela, se é para acordar a que está desligada e, na LG, os pedidos dela
+     * (Lg.java). As que não sabem fazer isso não fazem nada. Devolve o que ela respondeu, ou null.
      */
-    public String abrir(String link, JSONArray aplicativos) throws IOException {
+    public String abrir(JSONObject pedido) throws IOException {
         return null;
+    }
+
+    /** Espera a TV atender ao que se pediu a ela. */
+    protected static void esperar(long ms) throws IOException {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
+        }
     }
 }
