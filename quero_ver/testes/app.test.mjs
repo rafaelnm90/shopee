@@ -1108,6 +1108,20 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Voltar").click();
     await pe("Você já viu o que vem antes deste.");
     assert.deepEqual(await fitas(), ["1º · visto", "2º · este", "3º", "4º", "5º · em 2099"]);
+    // O que ela já viu se vê de longe, e um toque sem querer não o tira da lista.
+    const [visto, naLista] = [botao("Abrir Matrix, que você já viu", ordem), botao("Tirar Matrix Reloaded da lista", ordem)];
+    assert.deepEqual([await visto.innerText(), await naLista.innerText()], ["Visto", "Na lista"]);
+    const corDe = (lugar) => lugar.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const verde = await corDe(ordem.getByText("1º · visto"));
+    assert.equal(await corDe(visto.locator("span")), verde);
+    for (const outro of [naLista.locator("span"), ordem.getByText("2º · este"), ordem.getByText("3º", { exact: true })]) assert.notEqual(await corDe(outro), verde);
+    await c.fiscalizar("o que já viu, na ordem");
+    await visto.click();
+    await naPlaca("Matrix");
+    const jaVi = botao("Já vi", pagina.locator("#ficha"));
+    assert.deepEqual([await jaVi.getAttribute("aria-pressed"), await corDe(jaVi)], ["true", verde]);
+    await botao("Voltar").click();
+    await naPlaca("Matrix Reloaded");
     await botao("Voltar").click();
 
     // No sorteio: pular o que vem antes, ou ver assim mesmo. Na ficha, cada um tem a volta.

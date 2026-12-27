@@ -1,6 +1,6 @@
 /**
  * As duas prateleiras da história de um título, na ficha dele. Na ordem tem os filmes, as séries e os desenhos dela, do primeiro ao
- * último, com o desta ficha à vista e o que a pessoa já viu de cada um. Os números são só dos que fazem falta: os complementos aparecem
+ * último, com o desta ficha à vista e, em verde, o que a pessoa já viu. Os números são só dos que fazem falta: os complementos aparecem
  * no lugar deles, sem número. Outras versões, embaixo, tem os que contam a mesma história de outro jeito, e que ninguém precisa ver. O pé
  * de cada uma diz o que falta ver antes deste e põe na lista, de uma vez, os que ainda não estão nela. A ordem vem do `naOrdem` da fonte;
  * enquanto ele não responde, e na fonte que não tem um, valem os de antes, que o título já sabe.
@@ -35,13 +35,13 @@ export function criarOrdemDaFicha({ aoChegar }) {
   }
   fila.el.classList.add("da-ordem");
 
-  /** A fita colada na capa: o lugar na ordem e o que falta ver dele. A deste acende. */
+  /** A fita colada na capa: o lugar na ordem e o que falta ver dele. A deste acende, e a do que a pessoa já viu é verde. */
   function fitaDe(outro) {
     const { lugar, este, visto, pulado, versao, comecado, ate, semOnde } = marcas.get(outro.id);
     const oQue = este ? "este" : visto ? "visto" : pulado ? "pulado" : outro.ano > new Date().getFullYear() ? `em ${outro.ano}`
       : !lugar && !versao ? "opcional" : semOnde ? "sem streaming" : ate ? `até ${sigla(outro, ate)}` : comecado && "vendo";
     const texto = [lugar && `${lugar}º`, oQue].filter(Boolean).join(" · ");
-    return texto && { texto, apagada: !este };
+    return texto && { texto, cor: este ? "" : visto ? "visto" : "apagado" };
   }
 
   async function pedir({ id, tmdb, tipo }) {

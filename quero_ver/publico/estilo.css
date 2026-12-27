@@ -2,7 +2,7 @@
  * O visual do Quero Ver: uma videolocadora à noite (README.md, Decisões do Rafael). Parede azul, letreiro de neon e
  * caixinhas com lombada em pé nas prateleiras de madeira, com a etiqueta na beirada. A regra que vale no app inteiro:
  * colorido ou aceso é o que está escolhido ou o que a pessoa assina; apagado é o resto. O amarelo cheio fica só para o
- * botão principal de cada tela.
+ * botão principal de cada tela, e o verde, para o que ela já viu.
  */
 
 @font-face {
@@ -35,8 +35,10 @@
   --amarelo: #ffe04a;
   --ciano: #6be9ff;
   --aceso: #d3f9ff;
+  --verde: #62f59b;
   --vidro: rgb(18 12 50 / .76);
   --brilho: 0 0 4px var(--ciano), 0 0 16px rgb(0 183 255 / .75);
+  --brilho-verde: 0 0 4px var(--verde), 0 0 14px rgb(0 220 110 / .6);
   --madeira:
     repeating-linear-gradient(90deg, rgb(60 25 5 / .18) 0 1px, transparent 1px 13px, rgb(60 25 5 / .09) 13px 15px, transparent 15px 34px),
     linear-gradient(#f0b67b 0, #c98546 3px, #a4622f 5px, #8c4f24 60%, #6f3b18 calc(100% - 4px), #45210b);
@@ -143,6 +145,7 @@ button:disabled { opacity: .45; cursor: default; }
 .botao:active { transform: translateY(1px); }
 .botao.forte { background: var(--amarelo); border-color: var(--amarelo); color: var(--tinta); font-weight: 740; }
 .botao.aceso { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); box-shadow: var(--brilho); }
+.botao.visto { background: var(--verde); border-color: var(--verde); color: var(--tinta); box-shadow: var(--brilho-verde); }
 .botao.largo { width: 100%; }
 /* O Sorteio automático na TV diz embaixo do nome o que faz. */
 .do-automatico { justify-content: start; gap: 14px; padding: 9px 14px; text-align: left; }
@@ -251,6 +254,7 @@ option { background: var(--mesa); color: var(--texto); }
 .mais { display: grid; place-items: center; width: 48px; height: 48px; flex: none; padding: 6px; border: 0; border-radius: 50%; background: var(--amarelo) content-box; color: var(--tinta); }
 .mais .icone { width: 22px; height: 22px; stroke-width: 2.6; }
 .mais[aria-pressed="true"] { background-color: var(--aceso); }
+.mais.visto { background-color: var(--verde); }
 
 /* A caixinha: a lombada, a capa com o reflexo do plástico e a etiqueta. As medidas são em cqw, a largura dela. */
 
@@ -307,13 +311,16 @@ option { background: var(--mesa); color: var(--texto); }
 .placa span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 2px 0; }
 .placa b { font-weight: 700; opacity: .85; }
 .placa.apagada, .placa.de-fora { background: var(--vidro); color: var(--texto); }
+.placa.visto { background: var(--verde); }
 .selo { position: absolute; left: 11%; bottom: 8px; max-width: 86%; padding: 4px 8px; background: var(--aceso); color: var(--tinta); font-size: 13px; font-weight: 760; font-stretch: 84%; line-height: 1.1; box-shadow: var(--brilho); }
 .selo.apagado { background: var(--tinta); color: var(--apoio); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
+.selo.visto { background: var(--verde); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
 
 .por { display: grid; align-content: center; width: 100%; height: var(--beirada); padding: 0; border: 0; background: none; }
 .por span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 27px; border-radius: 3px; background: var(--vidro); font-size: 14px; font-weight: 700; font-stretch: 80%; line-height: 1; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .45), inset 0 0 0 1px rgb(255 255 255 / .16); }
 .por .icone { width: 15px; height: 15px; stroke-width: 3; }
 .por[aria-pressed="true"] span { background: var(--aceso); color: var(--tinta); box-shadow: var(--brilho); }
+.por.visto span { background: var(--verde); color: var(--tinta); box-shadow: var(--brilho-verde); }
 
 .sob-a-tabua { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px var(--margem) 0; }
 .posicao { color: var(--apoio); font-size: 13px; font-weight: 680; letter-spacing: .13em; text-transform: uppercase; }
@@ -511,6 +518,7 @@ option { background: var(--mesa); color: var(--texto); }
 .bolinha .icone { width: 20px; height: 20px; stroke-width: 3; opacity: 0; }
 [aria-pressed="true"] > .bolinha { background: var(--aceso); border-color: var(--aceso); color: var(--tinta); }
 [aria-pressed="true"] > .bolinha .icone { opacity: 1; }
+.episodio[aria-pressed="true"] > .bolinha { background: var(--verde); border-color: var(--verde); }
 /* Os créditos, como no verso da caixinha: letra alta e estreita, tudo junto. */
 .creditos { padding: 6px 0; text-align: center; text-transform: uppercase; font-size: 23px; font-weight: 460; font-stretch: 62%; line-height: 1.12; white-space: pre-wrap; text-wrap: balance; }
 .creditos span { color: var(--apoio); text-transform: lowercase; font-size: 17px; }
@@ -625,7 +633,7 @@ option { background: var(--mesa); color: var(--texto); }
   .botao:hover, .placa-botao:hover, .seletor select:hover, .seta:not(:disabled):hover { border-color: var(--aceso); }
   .cartao:hover .caixinha { transform: translateY(-5px); }
   .por:hover span { background-color: var(--anil); }
-  .por[aria-pressed="true"]:hover span { background-color: #fff; }
+  .por[aria-pressed="true"]:hover span, .por.visto:hover span { background-color: #fff; }
 }
 
 @media (prefers-reduced-motion: reduce) {

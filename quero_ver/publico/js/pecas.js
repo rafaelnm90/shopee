@@ -105,7 +105,7 @@ export function marcaDoServico({ s, nome, logo }) {
 
 /** O que vai na beirada da prateleira, embaixo da caixinha da lista: o streaming, na cor dele só quando a pessoa assina. */
 function rodapeDoCartaz(t) {
-  if (t.estado === "visto") return h("span", { class: "placa apagada" }, h("span", null, t.vistoEm ? `Visto em ${quando(t.vistoEm)}` : "Visto"));
+  if (t.estado === "visto") return h("span", { class: "placa visto" }, h("span", null, t.vistoEm ? `Visto em ${quando(t.vistoEm)}` : "Visto"));
   const { meus } = estado.ajustes;
   const onde = ondeVer(t, meus);
   if (!onde.length) {
@@ -199,15 +199,19 @@ const jaViu = (item) => Boolean(item) && ["visto", "espera"].includes(parteDaLis
 function botaoDaLista(t, { escrito = false } = {}) {
   const botao = h("button", { type: "button", class: escrito ? "por" : "mais" });
   const atualizar = () => {
-    const dentro = Boolean(naLista(t));
-    botao.setAttribute("aria-pressed", String(dentro));
-    botao.setAttribute("aria-label", dentro ? `Tirar ${t.titulo} da lista` : `Pôr ${t.titulo} na lista`);
-    const sinal = icone(dentro ? "feito" : "mais");
-    botao.replaceChildren(escrito ? h("span", null, sinal, dentro ? "Na lista" : "Quero ver") : sinal);
+    const item = naLista(t);
+    const viu = jaViu(item);
+    botao.classList.toggle("visto", viu);
+    if (viu) botao.removeAttribute("aria-pressed");
+    else botao.setAttribute("aria-pressed", String(Boolean(item)));
+    botao.setAttribute("aria-label", viu ? `Abrir ${t.titulo}, que você já viu` : item ? `Tirar ${t.titulo} da lista` : `Pôr ${t.titulo} na lista`);
+    const sinal = icone(item ? "feito" : "mais");
+    botao.replaceChildren(escrito ? h("span", null, sinal, viu ? "Visto" : item ? "Na lista" : "Quero ver") : sinal);
   };
   botao.addEventListener("click", () => {
     const item = naLista(t);
-    if (item) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
+    if (jaViu(item)) location.hash = `t-${item.id}`;
+    else if (item) avisar(`${t.titulo} saiu da lista.`, ["Desfazer", remover(item.id)]);
     else avisar(`${t.titulo} entrou na lista.`, ["Desfazer", adicionar(conhecidos.get(t.id) || t)]);
   });
   atualizar();
@@ -236,14 +240,13 @@ export function ondeFicou(t) {
 /** Na ficha e no sorteio: marca como visto, ou traz de volta para ver de novo. */
 export function botaoJaVi(t) {
   const item = naLista(t);
-  const espera = Boolean(item) && parteDaLista(item) === "espera";
-  const viu = item?.estado === "visto" || espera;
+  const viu = jaViu(item);
   const aoTocar = () => {
-    if (viu) return avisar(espera ? `${t.titulo}: episódios desmarcados.` : `${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
+    if (viu) return avisar(item.estado === "quero" ? `${t.titulo}: episódios desmarcados.` : `${t.titulo} voltou para a lista.`, ["Desfazer", adicionar(item)]);
     const desfazer = marcarVisto(t);
     avisar(ondeFicou(naLista(t)), ["Desfazer", desfazer]);
   };
-  return h("button", { type: "button", class: viu ? "botao aceso" : "botao", "aria-pressed": String(viu), onclick: aoTocar }, icone(viu ? "feito" : "olho"), t.porTemporada ? "Já vi tudo" : "Já vi");
+  return h("button", { type: "button", class: viu ? "botao visto" : "botao", "aria-pressed": String(viu), onclick: aoTocar }, icone(viu ? "feito" : "olho"), t.porTemporada ? "Já vi tudo" : "Já vi");
 }
 
 /** O que dizer depois de marcar episódios: a série que acabou, a que entrou na lista ou o que foi marcado (`feito`). */
@@ -270,7 +273,7 @@ export const viEpisodio = (t, episodio) => avisarEpisodios(t, marcarEpisodios(t,
 
 /**
  * A caixinha do catálogo: abre a ficha, e a etiqueta da beirada põe na lista sem sair da tela. `fitaDe(t)`, quando vem, é o que a
- * fita colada na capa conta dele: {texto, apagada}.
+ * fita colada na capa conta dele: {texto, cor}, com a cor "apagado" ou "visto"; sem ela, a fita acende.
  */
 export function cartaoDoCatalogo(t, fitaDe = null) {
   lembrar(t);
@@ -281,7 +284,7 @@ export function cartaoDoCatalogo(t, fitaDe = null) {
   const atualizar = (novo = t) => {
     t = novo;
     const fita = fitaDe?.(t);
-    trocarFilhos(lugar, [caixa, fita && h("span", { class: fita.apagada ? "selo apagado" : "selo" }, fita.texto)].filter(Boolean));
+    trocarFilhos(lugar, [caixa, fita && h("span", { class: ["selo", fita.cor].filter(Boolean).join(" ") }, fita.texto)].filter(Boolean));
     elo.setAttribute("aria-label", emPalavras(t, fita?.texto));
     botao.atualizar();
   };

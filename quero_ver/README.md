@@ -253,6 +253,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   o episódio 2". A TV desligada quase nunca avisa, só deixa de responder. Por isso, na primeira vez sem resposta, o ajudante olha de novo
   em 15 segundos, e na segunda diz que ela foi desligada e em que ponto ele parou. Esse ponto fica no app: a ficha manda continuar dali, e
   a prateleira Assistindo mostra também o filme que ficou no meio. O alto da lista só diz "Na TV" enquanto passa alguma coisa nela.
+- 27/12/2026, num vídeo da prateleira Na ordem: "os que eu já vi [...] eles continuam aqui na ordem, lógico, tem que estar na lista [...]
+  dar uma diferenciada", "em uma cor diferente, [como] verde". Por isso, no app inteiro, o verde é do que ele já viu: na ordem, a fita e o
+  botão, que diz Visto no lugar de Na lista. O toque nele abre a ficha: tirar da lista ali apagaria que ele viu.
 
 ## Onde fica cada coisa
 
