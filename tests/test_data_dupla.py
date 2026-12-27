@@ -79,7 +79,7 @@ def test_na_vespera_as_19h_os_tres_lugares_recebem_o_aviso_com_som(bm, envio, co
     rodar(bm.avisos_da_data_dupla(_instante(bm, 11, 12, 19)))
     assert {(chat, topico) for chat, _t, topico, _s in envio} == {
         (bm.GRUPO_ID, None), (bm.GRUPO_VIRAL_ID, None), (GRUPO_PUBLICO, None), (GRUPO_PUBLICO, 55)}
-    esperado = rotinas.TEXTO_DA_VESPERA.format(data="12.12") + "\n" + CONVERTIDO
+    esperado = rotinas.texto_da_data(rotinas.TEXTO_DA_VESPERA, date(2026, 12, 12)) + "\n" + CONVERTIDO
     assert all(texto == esperado and sem_som is False for _c, texto, _t, sem_som in envio)
     assert "Amanhã é 12.12" in esperado
     # O link de cada lugar leva as etiquetas da isca dele e a da data dupla; o do Mandar no WhatsApp, a de quem veio
@@ -109,7 +109,7 @@ def test_tres_dias_antes_sai_o_lembrete_do_carrinho(bm, envio, conversao, lugare
 def test_a_0h_da_data_o_post_sai_sem_notificacao(bm, envio, conversao, lugares):
     rodar(bm.avisos_da_data_dupla(_instante(bm, 12, 12, 0)))
     assert len(envio) == 4
-    esperado = rotinas.TEXTO_DO_DIA_DUPLO.format(data="12.12") + "\n" + CONVERTIDO
+    esperado = rotinas.texto_da_data(rotinas.TEXTO_DO_DIA_DUPLO, date(2026, 12, 12)) + "\n" + CONVERTIDO
     assert all(texto == esperado and sem_som is True for _c, texto, _t, sem_som in envio)
     assert "Começou o 12.12" in esperado
 
@@ -229,13 +229,42 @@ def test_na_vespera_o_rafael_recebe_o_texto_pronto_para_o_whatsapp_uma_vez(bm, c
     rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 11, 12, 19, 5)))
     rodar(bm.texto_da_vespera_para_o_whatsapp(_instante(bm, 11, 12, 19, 35)))
     [(chat, texto, botao)] = enviados
-    pronto = rotinas.TEXTO_DO_WHATSAPP.format(data="12.12", link=CONVERTIDO)
+    pronto = rotinas.texto_da_data(rotinas.TEXTO_DO_WHATSAPP, date(2026, 12, 12), link=CONVERTIDO)
     assert chat == bm.ADMIN_ID and f"<code>{pronto}</code>" in texto and botao.copy_text.text == pronto
     assert "12.12" in pronto and pronto.endswith(CONVERTIDO) and len(pronto) <= 256
     assert conversao.pedidos == [(PAGINA, [api_shopee.ETIQUETA_ISCA, rotinas.ETIQUETA_DO_WHATSAPP,
                                            rotinas.ETIQUETA_DA_DATA_DUPLA])]
     import vendas
     assert vendas.canal("isca-whatsapp-datadupla") in vendas.NOMES_DOS_CANAIS
+
+
+def test_o_que_a_shopee_anunciou_para_a_data_vai_nos_quatro_textos_so_nela(bm, envio, conversao, lugares, monkeypatch):
+    # 27/12/2026 (P449 1, da aula 146 do curso 26): o número da página inicial da Shopee vale só para a data dele, e as outras
+    # datas saem sem número nenhum, com o texto de sempre.
+    monkeypatch.setattr(rotinas, "ANUNCIADO_PELA_SHOPEE", {date(2027, 1, 1): "R$ 17 milhões em cupons"})
+    numero, enviados = " Ela anunciou R$ 17 milhões em cupons. ", []
+    for momento in (datetime(2026, 12, 29, 12, 0), datetime(2026, 12, 31, 19, 0), datetime(2027, 1, 1, 0, 0)):
+        rodar(bm.avisos_da_data_dupla(momento.replace(tzinfo=bm.fuso_horario)))
+        texto = envio[-1][1]
+        assert numero in texto and "1.1 na Shopee" in texto and texto.endswith(CONVERTIDO) and "{" not in texto
+    assert len(envio) == 12
+
+    async def send_message(chat, texto, reply_markup=None, **k):
+        enviados.append(reply_markup.inline_keyboard[0][0].copy_text.text)
+    monkeypatch.setattr(bm.bot, "send_message", send_message)
+    rodar(bm.texto_da_vespera_para_o_whatsapp(datetime(2026, 12, 31, 19, 5, tzinfo=bm.fuso_horario)))
+    assert len(enviados) == 1 and numero in enviados[0] and enviados[0].endswith(CONVERTIDO)
+    for modelo in (rotinas.TEXTO_DO_LEMBRETE, rotinas.TEXTO_DA_VESPERA, rotinas.TEXTO_DO_DIA_DUPLO, rotinas.TEXTO_DO_WHATSAPP):
+        texto = rotinas.texto_da_data(modelo, date(2027, 2, 2), vespera="01/02", link=CONVERTIDO)
+        assert "2.2 na Shopee" in texto and "anunciou" not in texto and "  " not in texto
+
+
+def test_o_anunciado_e_de_uma_data_dupla_e_cabe_no_botao_de_copiar():
+    # O botão de copiar do Telegram aceita 256 letras, e o link convertido da Shopee tem umas 30.
+    link = "https://s.shopee.com.br/" + "x" * 12
+    for dia in rotinas.ANUNCIADO_PELA_SHOPEE:
+        assert rotinas.data_dupla(dia), dia
+        assert len(rotinas.texto_da_data(rotinas.TEXTO_DO_WHATSAPP, dia, link=link)) <= 256
 
 
 def test_o_texto_do_whatsapp_sem_o_link_convertido_tenta_de_novo_depois(bm, conversao, lugares, monkeypatch):

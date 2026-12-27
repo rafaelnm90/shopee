@@ -75,6 +75,25 @@ def test_falha_de_envio_tenta_de_novo_ate_3_vezes(bm, telegram):
     assert sorted(resultados) == sorted(["falhou, tenta de novo"] * 4 + ["postado", "desistiu"])
 
 
+def test_video_que_chegou_ao_canal_quando_a_rede_caiu_nao_sai_duas_vezes(bm, telegram, monkeypatch):
+    from aiogram.exceptions import TelegramNetworkError
+    caminho = "temp/c1.mp4"
+    open(caminho, "wb").write(b"v")
+    video(bm, "c1", caminho=caminho)
+
+    async def cai_no_fim(**k):
+        telegram.enviados.append(k["video"])
+        raise TelegramNetworkError(method=None, message="Request timeout error")
+
+    async def procurar(*_a, **_k):
+        return 555
+    monkeypatch.setattr(bm.bot, "send_video", cai_no_fim)
+    monkeypatch.setattr(bm.chegou_ao_canal, "procurar", procurar)
+    rodar(bm.executar_postagem_fila("c1"))
+    # Vale como postado. Sem o file_id, o arquivo fica para outra cópia do mesmo vídeo na fila.
+    assert status("c1") == "CONCLUIDO" and len(telegram.enviados) == 1 and os.path.exists(caminho)
+
+
 def test_video_nao_sai_depois_da_boa_noite_e_fica_para_o_dia_seguinte(bm, telegram, relogio):
     # Vídeo do Rafael (07/11, 22:03): a Boa Noite saiu às 21:05 no Canal Afiliados, e 3 vídeos ainda
     # saíram depois (21:14, 21:34 e 21:47). Vídeo só entre o Bom Dia e a Boa Noite: o job que chega

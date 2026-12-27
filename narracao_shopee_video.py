@@ -238,8 +238,8 @@ DIZ_QUE_COMPROU = "diz que comprou ou usou"
 TOM_DE_COMERCIAL = "tem palavra de comercial"
 SO_DESCREVE = "só descreve o que a imagem já mostra"
 COPIA_O_EXEMPLO = "copia o exemplo do pedido"
-PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_NO_CORPO, promessas.PROMETE_DEMAIS, promessas.AFIRMA_SEM_PROVA, FALA_DA_MARCA,
-             FALA_DE_PRECO, DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
+PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_NO_CORPO, promessas.PROMETE_COM_PRAZO, promessas.PROMETE_DEMAIS,
+             promessas.AFIRMA_SEM_PROVA, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
 _NAO_DIZ = (
     (FALA_DA_MARCA, re.compile(
         r"\b(?:da|de|pela) marca\b|\b(?:a|uma) marca\b(?! d)|\bmarca (?:famosa|conhecida|registrada|original)\b|\blogotipo\w*"

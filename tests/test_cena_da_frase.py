@@ -205,10 +205,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         # frase, dourada, no meio da tela.
         (dela, do_video) = (quadro[1100:1240, 40:680].mean((1, 2)) for quadro in (com_a_frase, inteiro))
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if nome == "nuvens" else dela.mean() < 0.62 * do_video.mean(), nome
-        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo, e
-        # no tecido, com o zíper.
+        # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
+        # tecido, com o zíper; e, na folhinha, com o calendário.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "livro": slice(380, 600),
-                "ziper": slice(230, 470)}.get(nome, slice(430, 640))
+                "ziper": slice(230, 470), "folhinha": slice(190, 440)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -768,6 +768,85 @@ def test_o_vento_das_nuvens_e_mais_forte_quando_a_nevoa_tampa_a_tela():
     branca = comeca + desenho_das_nuvens.BRANCO[0] * desenho_das_nuvens.REVELACAO
     assert abs(forca.index(max(forca)) * 0.05 + 0.05 - branca) < 0.13
     assert max(forca) > 3 * forca[int(comeca * 0.6 / 0.05)] and forca[-1] < 0.1 * max(forca)
+
+
+def test_o_calendario_so_vai_no_que_e_da_folga(banco):
+    """Os dias da semana arrancados até o sábado (27/12/2026): no chinelo, na bermuda, no churrasco, na rede e na pescaria."""
+    for nome in ("Chinelo Masculino Slide", "Bermuda Jeans Masculina", "Cooler Térmico 32 Litros", "Churrasqueira a Bafo Portátil",
+                 "Kit 12 Espetos Inox", "Rede de Descanso Casal", "Cadeira de Praia Reclinável", "Kit Pesca com Molinete", "Baralho Truco",
+                 "Barraca Camping 4 Pessoas", "Bola de Futebol Society"):
+        assert cena_da_frase.de_folga(nome, "Olha isso"), nome
+    for nome in ("Chinelo de Banho Antiderrapante", "Bermuda de Compressão Treino", "Cooler Gamer para Notebook", "Isca para Barata",
+                 "Rede de Proteção para Janela", "Cadeira de Escritório", "Bola de Pilates", "Capa de Banco Pescador", "Rede Wifi Repetidor",
+                 "Vestido Longo", "Caixa Térmica para Marmita"):
+        assert not cena_da_frase.de_folga(nome, "Olha isso"), nome
+    # Pelo nome, e não pela frase; e a escolha da IA não a põe em outra coisa.
+    assert not cena_da_frase.de_folga("Panela", "O fim de semana pede um churrasco")
+    assert "folhinha" not in {cena_da_frase.escolher({"cenas": ["folhinha"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    # Pelas palavras, ela vai no que não tem outra abertura só dele; no chinelo, ela e a onda se revezam quando a IA dá as duas.
+    assert cena_da_frase.pelas_palavras("Churrasqueira Portátil", "Olha isso") == "folhinha"
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["cortina", "folhinha", "onda"], "por_cima": []}
+    vieram = [cena_da_frase.escolher(textos, "Chinelo Slide") for _ in range(4)]
+    assert set(vieram[:2]) == {"folhinha", "onda"} and vieram[:2] == vieram[2:]
+    assert '\"folhinha\"' in edicao_video.prompt_dos_textos("Chinelo") and "folhinha" in cena_da_frase.TAPAM_TUDO
+
+
+def test_os_dias_da_semana_saem_um_a_um_e_atras_do_sabado_esta_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_folhinha as desenho
+    cena, revela = _desenho(tmp_path, "folhinha")
+    folhinha, dura = cena.folhinha, cena_da_frase.REVELACAO["folhinha"]
+    # Cinco dias, um a cada passo, desde o começo da cena, e o sábado fica à vista antes de se abrir.
+    assert len(folhinha.saem) == 5 and folhinha.saem[0] >= 0 and folhinha.saem[-1] == pytest.approx(revela - desenho.DO_SABADO)
+    assert numpy.allclose(numpy.diff(folhinha.saem), desenho.PASSO)
+    y, x = round(folhinha.y0 / desenho.E) + 8, round(folhinha.x0 / desenho.E) + 6
+    canto = slice(y, y + 30), slice(x, x + 24)
+    papel, do_sol = (_no_tempo(cena, t)[canto].astype(float).mean((0, 1)) for t in (max(0, folhinha.saem[0] - 0.01), revela - 0.05))
+    assert papel.min() > 200 and do_sol[0] > 200 and do_sol[2] < 0.55 * do_sol[0], "a folha branca do dia e a do sábado, na cor do sol"
+    # Quando a folha dele se levanta, o vídeo aparece no lugar dela, a parede ainda está em volta, e o último quadro é o do vídeo.
+    no_fim = _no_tempo(cena, 99).astype(float)
+    diferenca = lambda parte: numpy.abs(_no_tempo(cena, revela + parte * dura).astype(float) - no_fim)
+    assert diferenca(0.35)[20:200, 20:120].mean() > 25 and diferenca(0.999).mean() < 3
+    vezes = [diferenca(parte).mean() for parte in (0.0, 0.45, 0.7, 0.9, 0.999)]
+    assert all(a >= b - 1 for a, b in zip(vezes, vezes[1:])), vezes
+
+
+def test_o_calendario_cabe_embaixo_da_frase_mais_comprida_e_longe_do_cartao(tmp_path):
+    pytest.importorskip("cv2")
+    import desenho_da_folhinha as desenho
+    for frase in (FRASE, "Achei na Shopee o chinelo que me espera na porta do box", "Eu: meu pé não aguenta mais esse sapato apertado"):
+        cena, _revela = _desenho(tmp_path, "folhinha", frase=cena_da_frase.partes_da_frase(frase))
+        folhinha = cena.folhinha
+        assert folhinha.y0 - folhinha.cabeca >= (cena.frase.ate + 20) * desenho.E, frase
+        assert folhinha.y0 + folhinha.alta <= desenho.ATE * desenho.E + 2 and folhinha.alta >= 200 * desenho.E, (frase, folhinha.alta)
+
+
+def test_a_parede_do_calendario_vai_na_cor_do_produto_escura_para_o_ouro_aparecer():
+    pytest.importorskip("cv2")
+    import desenho_da_folhinha as desenho
+    for sem_cor in (None, (240, 240, 238), (30, 30, 30)):
+        assert desenho.tom_da_parede(sem_cor) == desenho.PAREDE
+    vermelha, verde = desenho.tom_da_parede((220, 40, 60)), desenho.tom_da_parede((40, 200, 90))
+    assert max(vermelha + verde) <= desenho.CLARIDADE and vermelha[0] > 2 * vermelha[1] and verde[1] > 1.4 * verde[2]
+
+
+@SEM_FFMPEG
+def test_o_papel_rasga_na_hora_em_que_cada_folha_sai():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_folhinha as desenho
+    nome, comeca, _volume = cena_da_frase.SONS["folhinha"]
+    # O som começa na 1ª folha arrancada, e a imagem se revela em `comeca` dele.
+    assert comeca == pytest.approx(desenho.PASSO * (len(desenho.SEMANA) - 1) + desenho.DO_SABADO)
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-af", "highpass=f=1800", "-ac", "1", "-ar", str(taxa), "-f", "s16le",
+                          "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    for k in range(len(desenho.SEMANA)):
+        assert forca(k * desenho.PASSO + 0.05, 0.09) > 2 * forca(k * desenho.PASSO + 0.185, 0.05), k
 
 
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():

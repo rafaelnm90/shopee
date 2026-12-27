@@ -1962,7 +1962,8 @@ def abertura_dos_textos(textos, formula):
 _CHAMADA_NO_PROMPT = ("- \"chamada\": uma frase curta para o fim do vídeo, com palavras suas, chamando para o "
                       f"produto anexado aqui embaixo, até {MAXIMO_DA_CHAMADA} caracteres, sem mandar para fora da "
                       "Shopee; quem vê compra tocando no produto, e a loja não é nossa: nunca escreva link, bio, site, "
-                      "loja ou lojinha;\n")
+                      "loja ou lojinha; depois de \"garanta o seu\" vem o produto, pelo nome que todo mundo usa (o relógio, a "
+                      "mochila), nunca uma parte ou uma função dele;\n")
 # Como cada texto é escrito, com a fórmula e sem ela (as duas metades da P390 1 seguem as mesmas regras): a palavra que
 # todo mundo conhece no lugar da técnica (quem não sabe o que é um cueiro passa direto pelo vídeo dele), o que mais
 # importa a quem compra no lugar de como o produto é, a frase que se fala em voz alta sem travar e nada de pressa
@@ -2486,15 +2487,18 @@ def letreiro_do_momento(momento, tamanho, cor=COR_DA_FORTE):
     return saida.getvalue()
 
 
-def _momento_no_lugar(momento, tamanho, cor, lado=MINIATURA_A_DIREITA):
-    """(imagem, x, y) do texto do momento no alto, do lado oposto ao da miniatura (lado) ou, sem ela, no meio."""
+def _momento_no_lugar(momento, tamanho, cor, lado=MINIATURA_A_DIREITA, desce=0):
+    """
+    (imagem, x, y) do texto do momento no alto, do lado oposto ao da miniatura (lado) ou, sem ela, no meio; desce: os px que ele desce
+    junto com ela (miniatura_abaixo).
+    """
     imagem = letreiro_do_momento(momento, tamanho, cor)
     x = X_DO_MOMENTO - FOLGA_DO_MOMENTO
     if lado == MINIATURA_A_ESQUERDA:
         x = TELA[0] - x - _medidas_do_png(imagem)[0]
     elif lado == SEM_MINIATURA:
         x = (TELA[0] - _medidas_do_png(imagem)[0]) // 2
-    return imagem, x, LUGARES_DOS_TEXTOS[LUGAR_PADRAO][1] - FOLGA_DO_MOMENTO
+    return imagem, x, LUGARES_DOS_TEXTOS[LUGAR_PADRAO][1] - FOLGA_DO_MOMENTO + desce
 
 
 def letreiro_da_chamada(texto, largura_maxima=None, linhas_maximas=2):
@@ -2510,20 +2514,35 @@ def letreiro_da_chamada(texto, largura_maxima=None, linhas_maximas=2):
 PALAVRAS_DE_LIGACAO = {"a", "o", "as", "os", "ao", "aos", "à", "às", "e", "ou", "de", "da", "do", "das", "dos",
                        "em", "na", "no", "nas", "nos", "com", "sem", "para", "pra", "por", "um", "uma", "que", "nossa",
                        "nosso", "nossas", "nossos", "pelo", "pela"}
+# Nem o começo de uma palavra que a IA escreveu separada, nem o verbo que pede o resto: "Garanta o seu brinquedo anti", de
+# "anti estresse", foi para a caixa vermelha de um exemplo de 27/12/2026, e "Toque no produto e garanta" sairia do mesmo jeito.
+NAO_FECHAM_O_CORTE = PALAVRAS_DE_LIGACAO | {
+    "anti", "super", "hiper", "ultra", "multi", "mini", "micro", "semi", "auto", "pré", "pós",
+    "esse", "essa", "esses", "essas", "este", "esta", "estes", "estas", "desse", "dessa", "deste", "desta", "nesse", "nessa",
+    "garanta", "leve", "pegue", "aproveite", "conheça", "veja", "confira", "tenha", "deixe", "escolha", "compre"}
+POSSESSIVOS = {"seu", "sua", "seus", "suas", "meu", "minha", "meus", "minhas"}
+
+
+def _pede_o_resto(palavras):
+    """A última palavra do texto cortado pede outra depois dela? "Garanta o seu" já diz tudo; "garanta sua" e "para o seu", não."""
+    fim = [palavra.lower().strip(",.-:") for palavra in palavras[-3:]]
+    if fim[-1] in POSSESSIVOS:
+        return fim[-2:-1] not in (["o"], ["a"], ["os"], ["as"]) or len(fim) < 3 or fim[0] in PALAVRAS_DE_LIGACAO
+    return fim[-1] in NAO_FECHAM_O_CORTE
 
 
 def _so_letras(texto, maximo):
     """
     O texto da IA só com letras, números e pontuação simples (a fonte não tem emoji), até
     `maximo` caracteres. Maior que isso, é cortado na última palavra inteira, sem terminar
-    numa palavra de ligação.
+    numa que pede outra depois dela (_pede_o_resto).
     """
     import re
     limpo = " ".join(re.sub(r"[^\w\s.,!?%/+\-:()]", " ", texto or "").split())
     if len(limpo) <= maximo:
         return limpo
     palavras = limpo[:maximo].rsplit(" ", 1)[0].rstrip(" ,.-:").split()
-    while palavras and palavras[-1].lower().strip(",.-:") in PALAVRAS_DE_LIGACAO:
+    while palavras and _pede_o_resto(palavras):
         palavras.pop()
     return " ".join(palavras).rstrip(" ,.-:")
 
@@ -2576,7 +2595,12 @@ PROMPT_DA_REVISAO = (
     "voz de um vídeo. Corrija só letras, acentos, palavras escritas errado e o plural ou o singular trocado (ex.: \"os fios "
     "parecem que nunca crescem\" vira \"os fios parece que nunca crescem\"): não mude o sentido, o jeito de falar nem o \"pra\", "
     "não troque palavra certa, não acrescente nem tire nada. Responda só com o mesmo JSON, as mesmas chaves e os textos "
-    "revisados:\n{textos}")
+    "revisados, e mais a chave \"sem_sentido\": a lista das chaves dos textos que, lidos sozinhos na tela, ninguém entende, "
+    "porque a frase foi cortada no meio ou as palavras não combinam (ex.: \"Garanta o seu brinquedo anti\", \"Cores intensas "
+    "com acabamento\", \"Fechando o teste com cheiro\", \"Garanta o seu toque inteligente\", porque ninguém compra um toque). "
+    "Gíria, piada, exagero e frase curta de quem conversa têm sentido e não entram nela; sem nenhum, []:\n{textos}")
+# Com mais de um em cada três sem sentido, é a IA que não entendeu o pedido: ficam todos.
+SEM_SENTIDO_DEMAIS = 3
 # A revisão que muda mais que a ortografia (outra frase, palavra a mais ou a menos, texto cortado)
 # não vale: fica o texto como a IA o deu.
 PARECIDO_NA_REVISAO = 0.8
@@ -2598,13 +2622,17 @@ def _so_ortografia(antes, depois, maximo):
 def _revisar_ortografia(textos):
     """
     Revisa pela IA, numa chamada só, os textos da tela (a frase do começo, o nome, a vantagem e a chamada, também os
-    das versões) e troca cada um pelo revisado quando a revisão mexeu só na ortografia. Sem
-    resposta, os textos ficam como vieram. Muda textos e o devolve.
+    das versões) e troca cada um pelo revisado quando a revisão mexeu só na ortografia; a vantagem que ninguém entende
+    sai, e a chamada dá lugar à de reserva. Sem resposta, os textos ficam como vieram. Muda textos e o devolve.
     """
     lugares = [(textos, chave, MAXIMOS_DOS_TEXTOS[chave]) for chave in MAXIMOS_DOS_TEXTOS if textos.get(chave)]
     lugares += [(versao, chave, MAXIMOS_DOS_TEXTOS[chave]) for versao in textos.get("versoes") or []
                 for chave in ("vantagem", "chamada") if versao.get(chave)]
-    revisar_lugares(lugares)
+    for i in revisar_lugares(lugares):
+        lugar, chave, _maximo = lugares[i]
+        # A frase do começo e a da capa têm as conferências delas, e o nome não sai: aqui, só a vantagem e a chamada.
+        if chave in ("vantagem", "chamada"):
+            lugar[chave] = CHAMADA_DE_RESERVA if chave == "chamada" else ""
     return textos
 
 
@@ -2612,6 +2640,7 @@ def revisar_lugares(lugares):
     """
     A revisão da ortografia de uma lista de textos curtos [(onde fica, a chave, o maior tamanho)], numa chamada só à IA:
     cada um é trocado no lugar dele quando ela mexeu só na ortografia. Também os textos dos estilos (estilos_da_edicao).
+    Devolve os números, na lista, dos que ninguém entende (a frase cortada no meio), para quem chamou tirar; [] sem nenhum.
     """
     import asyncio
     import json
@@ -2619,7 +2648,7 @@ def revisar_lugares(lugares):
 
     import api_gemini
     if not lugares:
-        return
+        return []
     pedido = json.dumps({f"t{i}": lugar[chave] for i, (lugar, chave, _m) in enumerate(lugares)}, ensure_ascii=False)
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(PROMPT_DA_REVISAO.format(textos=pedido)))
@@ -2629,15 +2658,22 @@ def revisar_lugares(lugares):
         revisados = {}
     if not isinstance(revisados, dict) or not revisados:
         registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "sem a revisão", "a IA não respondeu")
-        return
+        return []
     corrigidos = 0
     for i, (lugar, chave, maximo) in enumerate(lugares):
         revisado = _so_ortografia(lugar[chave], str(revisados.get(f"t{i}") or ""), maximo)
         if revisado:
             lugar[chave] = revisado
             corrigidos += 1
-    registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "revisada",
-                                 f"{corrigidos} corrigido(s)" if corrigidos else "nada a corrigir", ok=True)
+    ditos = revisados.get("sem_sentido")
+    sem_sentido = [i for i in range(len(lugares)) if f"t{i}" in ditos] if isinstance(ditos, list) else []
+    contados = [f"{corrigidos} corrigido(s)" if corrigidos else "nada a corrigir"]
+    if sem_sentido:
+        demais = len(sem_sentido) * SEM_SENTIDO_DEMAIS > len(lugares)
+        contados.append(f"{len(sem_sentido)} sem sentido" + ", demais: ficam" * demais)
+        sem_sentido = [] if demais else sem_sentido
+    registro_processos.registrar("shopee_video", PROCESSO_DA_ORTOGRAFIA, "revisada", "; ".join(contados), ok=True)
+    return sem_sentido
 
 
 def _resposta_da_ia(video, prompt):
@@ -2806,8 +2842,9 @@ def momentos_nos_vaos(momentos, ocupados, duracao):
     """
     Os textos do momento que cabem entre os ocupados ([(início, fim)], a frase do começo e a chamada), com ENTRE_OS_TEXTOS de
     folga e o "inicio" e o "fim" em que cada um fica na tela: até FICA_O_DO_MOMENTO, e o que ficaria menos de
-    MINIMO_DO_DO_MOMENTO sai.
+    MINIMO_DO_DO_MOMENTO, ou menos do que leva para ler (estilos_da_edicao.letras_no_tempo), sai.
     """
+    import estilos_da_edicao
     momentos, prontos = sorted(momentos or (), key=lambda m: m["inicio"]), []
     for n, momento in enumerate(momentos):
         inicio, fim = max(0.0, float(momento["inicio"])), min(float(momento["fim"]), duracao - 0.1)
@@ -2818,7 +2855,7 @@ def momentos_nos_vaos(momentos, ocupados, duracao):
                 # O texto fica do lado do vão em que sobra mais dele.
                 antes, depois = comeco - ENTRE_OS_TEXTOS - inicio, fim - termino - ENTRE_OS_TEXTOS
                 inicio, fim = (inicio, comeco - ENTRE_OS_TEXTOS) if antes >= depois else (termino + ENTRE_OS_TEXTOS, fim)
-        if fim - inicio >= MINIMO_DO_DO_MOMENTO:
+        if fim - inicio >= MINIMO_DO_DO_MOMENTO and len(momento["texto"]) <= estilos_da_edicao.letras_no_tempo(fim - inicio):
             prontos.append(dict(momento, inicio=round(inicio, 2), fim=round(min(fim, inicio + FICA_O_DO_MOMENTO), 2)))
     return prontos
 
@@ -2973,12 +3010,17 @@ ALTO_SEM_A_IA = "a IA não respondeu"
 ALTO_FORA_DO_FORMATO = "a resposta veio fora do formato"
 
 
-def caixa_do_alto(lado=MINIATURA_A_DIREITA):
-    """O retângulo dos nossos textos no alto (CAIXA_DO_ALTO), do lado oposto ao da miniatura (lado) ou, sem ela, no meio."""
+def caixa_do_alto(lado=MINIATURA_A_DIREITA, desce=0):
+    """
+    O retângulo dos nossos textos no alto (CAIXA_DO_ALTO), do lado oposto ao da miniatura (lado) ou, sem ela, no meio; desce: os px que
+    ele desce junto com ela (miniatura_abaixo).
+    """
     x1, y1, x2, y2 = CAIXA_DO_ALTO
     if lado == SEM_MINIATURA:
-        return ((TELA[0] - x2 + x1) // 2, y1, (TELA[0] + x2 - x1) // 2, y2)
-    return (TELA[0] - x2, y1, TELA[0] - x1, y2) if lado == MINIATURA_A_ESQUERDA else CAIXA_DO_ALTO
+        x1, x2 = (TELA[0] - x2 + x1) // 2, (TELA[0] + x2 - x1) // 2
+    elif lado == MINIATURA_A_ESQUERDA:
+        x1, x2 = TELA[0] - x2, TELA[0] - x1
+    return x1, y1 + desce, x2, y2 + desce
 
 
 def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
@@ -2988,18 +3030,20 @@ def caixas_do_alto(textos, lado=MINIATURA_A_DIREITA):
     começo, a vantagem e a chamada, P442 1), do tamanho dele (_letreiro_no_lugar, como o _letreiros o põe: as
     manchetes no vidro nos textos feitos desde a P442 1) e com a folga FOLGA_DA_CAIXA_DO_ALTO, para a 2ª pergunta do
     alto ver o lugar de cada um. Quando falta ou se repete um deles, os tempos dos que ficam mudam
-    (horarios_dos_textos), e cada momento leva o retângulo dos maiores (caixa_do_alto).
+    (horarios_dos_textos), e cada momento leva o retângulo dos maiores (caixa_do_alto). Com a miniatura embaixo da coisa do
+    criador, eles descem com ela (textos["desce"]).
     """
-    partes = partes_na_tela(textos)
+    partes, desce = partes_na_tela(textos), textos.get("desce") or 0
     manchete = VIDRO if manchetes_no_vidro(textos) else caixa_dos_textos()
     escritos, fundos = [], []
     for n, texto in enumerate(partes):
         if texto is not None:
             escritos.append(str(texto or ""))
             fundos.append(FUNDO_DA_CHAMADA if n == len(partes) - 1 else manchete)
-    caixas = [_caixa_no_alto(_letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado)) for texto, fundo in zip(escritos, fundos) if texto]
+    caixas = [_caixa_no_alto(_letreiro_no_lugar(texto, fundo, LUGAR_PADRAO, lado, desce))
+              for texto, fundo in zip(escritos, fundos) if texto]
     if not all(escritos) or len(set(escritos)) < len(escritos):
-        x1, y1, x2, y2 = caixa_do_alto(lado)
+        x1, y1, x2, y2 = caixa_do_alto(lado, desce)
         # Com a frase do começo em 3 linhas, o retângulo dos maiores desce até o pé dela.
         pes = [caixa[3] for caixa, texto in zip(caixas, filter(None, escritos)) if _em_tres_linhas(texto)]
         return [(x1, y1, x2, max([y2, *pes]))] * len(escritos)
@@ -3145,7 +3189,8 @@ def conferir_o_alto(video, textos, lado=MINIATURA_A_DIREITA, nome="", na_cena=Fa
         duracao = videos.duracao(video)
         do_momento = momentos_nos_vaos(textos["momentos"], _tempos_das_partes(textos, duracao, na_cena), duracao)
         textos["momentos"], tamanho = do_momento, tamanho_dos_momentos(do_momento)
-        conferidos += [(momento, _caixa_no_alto(_momento_no_lugar(momento, tamanho, COR_DA_FORTE, lado))) for momento in do_momento]
+        conferidos += [(momento, _caixa_no_alto(_momento_no_lugar(momento, tamanho, COR_DA_FORTE, lado, textos.get("desce") or 0)))
+                       for momento in do_momento]
     if not conferidos:
         return 0, 0, {}
     lugares = [(*((momento["inicio"], momento["fim"]) if isinstance(momento, dict) else momento[:2]), caixa)
@@ -3390,19 +3435,25 @@ FOLGA_DA_SETA = 10
 def _quanto_desce(textos, lado):
     """
     Quantos px a miniatura desce, no lado dela, para ficar embaixo de tudo o que o criador pôs no alto, com a folga; None quando ela
-    chegaria à seta ou aos ícones do app, ou sem saber onde a coisa dele está (P81).
+    chegaria à seta ou aos ícones do app, ou sem saber onde a coisa dele está (P81). O que ele pôs no lado dos nossos textos também
+    conta, porque eles descem com ela (_letreiros), a não ser que só por isso ela já não coubesse.
     """
     if _canto_ocupado_sem_onde(textos, lado):
         return None
     largura, altura = TELA
     x, meia = centro_da_miniatura(LARGURA_DA_MINIATURA, lado)[0], LARGURA_DA_MINIATURA / 2 + FOLGA_DA_MINIATURA
-    topo = CANTO_DA_MINIATURA[1]
-    for esquerda, direita, de_cima, base, *_tempo in sorted(textos.get("por_cima", ()), key=lambda caixa: caixa[2]):
-        if (esquerda * largura / 100 < x + meia and direita * largura / 100 > x - meia and base * altura / 100 > topo - FOLGA_DA_MINIATURA
-                and de_cima * altura / 100 < topo + LARGURA_DA_MINIATURA + FOLGA_DA_MINIATURA):
-            topo = math.ceil(base * altura / 100) + FOLGA_DA_MINIATURA
+    dos_textos = caixa_do_alto(lado)
     limite = min(ALTO_DOS_ICONES, caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA)[1]) - FOLGA_DA_SETA
-    return topo - CANTO_DA_MINIATURA[1] if topo + LARGURA_DA_MINIATURA <= limite else None
+    for colunas in ([(x - meia, x + meia), (dos_textos[0], dos_textos[2])], [(x - meia, x + meia)]):
+        topo = CANTO_DA_MINIATURA[1]
+        for esquerda, direita, de_cima, base, *_tempo in sorted(textos.get("por_cima", ()), key=lambda caixa: caixa[2]):
+            if (any(esquerda * largura / 100 < x2 and direita * largura / 100 > x1 for x1, x2 in colunas)
+                    and base * altura / 100 > topo - FOLGA_DA_MINIATURA
+                    and de_cima * altura / 100 < topo + LARGURA_DA_MINIATURA + FOLGA_DA_MINIATURA):
+                topo = math.ceil(base * altura / 100) + FOLGA_DA_MINIATURA
+        if topo + LARGURA_DA_MINIATURA <= limite:
+            return topo - CANTO_DA_MINIATURA[1]
+    return None
 
 
 def miniatura_abaixo(video, textos, lado=MINIATURA_A_DIREITA, nome=""):
@@ -3589,8 +3640,10 @@ def _vantagem_e_chamada(dados, textos):
         if chave == "chamada":
             # O lugar que não existe sai antes do corte pelo tamanho: cortada antes, "Garanta já o seu na nossa lojinha"
             # ia para a tela como "Garanta já o seu na nossa" (amostra de 24/12/2026).
-            bruto = chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6))
+            bruto = em_duas_frases(chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6)))
         limpo = _texto_certo(bruto, maximo)
+        if chave == "chamada" and len(bruto) > maximo and len(limpo.split()) < 3:
+            limpo = CHAMADA_DE_RESERVA
         if limpo:
             textos[chave] = limpo
     return textos
@@ -3659,6 +3712,9 @@ CHAMADA_DE_RESERVA = "Toque no produto aqui embaixo"
 _FORA_DO_VIDEO = r"(?:links?|bio|sites?|loj(?:a|as|inha|inhas)|direct|inbox|stories|perfil)"
 _ONDE_NAO_EXISTE = (r"[\s,]+(?:(?:aqui|l[aá]|clicando|clique|acesse|pelo|pela|no|na|nos|nas|do|da|nosso|nossa|meu|minha)\s+)+"
                     + _FORA_DO_VIDEO + r"\b.*$")
+# Duas frases coladas: "Garanta o seu toque aqui embaixo" (27/12/2026) parece que a pessoa garante um toque.
+_COLADAS = (r"\b((?:o|a|os|as) (?:seu|sua|seus|suas)|embaixo|abaixo|produto) "
+            r"(toque(?= (?:aqui|no produto|embaixo|abaixo|agora|j[áa])\b)|clique|veja|confira|olhe|garanta|leve|aproveite|pegue)\b")
 PROCESSO_DA_PROMOCAO = "edição do vídeo: promoção nos textos"
 SEM_PROMOCAO, PROMOCAO_TIRADA = "sem promoção", "com promoção, tirada"
 
@@ -3681,6 +3737,12 @@ def chamada_no_lugar_certo(chamada):
     resto = re.sub(_ONDE_NAO_EXISTE, "", texto, flags=re.I).rstrip(" ,;:-")
     certo = len(resto.split()) >= 3 and not re.search(rf"\b{_FORA_DO_VIDEO}\b", resto, re.I)
     return resto + (texto[-1] if texto[-1:] in "!?" and resto[-1:] not in "!?" else "") if certo else CHAMADA_DE_RESERVA
+
+
+def em_duas_frases(chamada):
+    """A chamada com as duas frases separadas: "Garanta o seu! Toque aqui embaixo"."""
+    import re
+    return re.sub(_COLADAS, lambda achado: f"{achado.group(1)}! {achado.group(2).capitalize()}", chamada or "", flags=re.I)
 
 
 # Nos estilos do servidor, a legenda da fala vai grande no meio da tela: com a pessoa (ou a nossa narração) já chamando para o
@@ -3757,7 +3819,7 @@ QUADROS_DA_FRASE = 5
 TAMANHO_PEDIDO = 40
 MAXIMO_DO_FATO = 300
 PROCESSO_DA_MELHOR_FRASE = "edição do vídeo: frase do começo escolhida"
-UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA = "uma das opções", "a da 1ª resposta"
+UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA, SEM_NENHUMA_FRASE = "uma das opções", "a da 1ª resposta", "nenhuma: o nome no lugar"
 SEM_AS_OPCOES = "a IA não deu as opções"
 # As opções passam por uma 2ª pergunta, só de quem lê: um tênis abriu com "POV: você esqueceu que o dia tem dez horas" (26/12/2026), que
 # segue todas as regras e não quer dizer nada. Quem escreveu a lista a tinha posto na frente.
@@ -3807,7 +3869,8 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "- usa a palavra que todo mundo conhece, e não o nome técnico;\n"
     "- não promete o que não dá para ver nos quadros, como \"não machuca\", \"não escorrega\", \"não cansa\", \"não rasga\", "
     "\"é seguro\", \"não esquenta\" ou \"dura mais\", nem resultado no corpo de quem usa (\"meu cabelo parou de cair\", "
-    "\"minha pele clareou\");\n"
+    "\"minha pele clareou\"), nem pela queixa de outro produto (\"Chega de relógio que descarrega\" promete que este não "
+    "descarrega);\n"
     "- não aumenta o que o vídeo diz: se ele fala em menos óleo, a frase não diz sem óleo;\n"
     "- se fala em voz alta sem travar;\n"
     "- tem de 4 a 8 palavras e no máximo {maximo} caracteres, contando os espaços;\n"
@@ -3942,25 +4005,32 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), d
     return ""
 
 
-def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto=""):
+def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto="", de_novo=None):
     """
     Troca a frase do começo de textos pela primeira das opções (opcoes_da_frase_do_comeco) que serve, na vez da fórmula de
-    preferência a que não é da fórmula do vídeo anterior dela (a_ultima_formula); sem nenhuma, fica a da 1ª resposta. O registro diz
-    só qual opção foi ou os porquês fixos. visto: o que a IA vê no vídeo. Muda textos e o devolve.
+    preferência a que não é da fórmula do vídeo anterior dela (a_ultima_formula). Sem nenhuma, a IA escreve outras uma vez (de_novo), e,
+    sem nenhuma outra vez, fica a da 1ª resposta, que ninguém conferiu, menos a que serve para qualquer produto: "Achado incrível que
+    vai facilitar seu dia" abriu o exemplo de um relógio (27/12/2026). O registro diz só qual opção foi ou os porquês fixos. visto: o que
+    a IA vê no vídeo. Muda textos e o devolve.
     """
     porques, servem = [], []
-    for numero, opcao in enumerate(opcoes, 1):
-        porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas, _dito(textos, nome), visto)
-        if porque:
-            porques.append(porque)
-        else:
-            servem.append((numero, _frase_limpa(opcao)))
+    for pedir in (lambda: opcoes, de_novo):
+        for numero, opcao in enumerate(pedir() if pedir and not servem else [], 1):
+            porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas,
+                                                         _dito(textos, nome), visto)
+            if porque:
+                porques.append(porque)
+            else:
+                servem.append((numero, _frase_limpa(opcao)))
     if servem:
         ultima = a_ultima_formula() if formula else ""
         numero, textos["gancho"] = next((serve for serve in servem if ultima and qual_formula(serve[1]) != ultima), servem[0])
         registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, UMA_DAS_OPCOES, f"a {numero}ª", ok=True)
         return textos
-    registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, A_DA_PRIMEIRA_RESPOSTA,
+    generica = bool(PALAVRAS_GENERICAS & set(_sem_acento(textos.get("gancho"))))
+    if generica:
+        textos["gancho"] = ""
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, SEM_NENHUMA_FRASE if generica else A_DA_PRIMEIRA_RESPOSTA,
                                  ", ".join(sorted(set(porques))) or SEM_AS_OPCOES, ok=None)
     return textos
 
@@ -4312,7 +4382,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
             textos = _conferir_o_canto(video, textos, olhado)
         textos = _com_a_fala_certa(video, textos)
         if opcoes:
-            textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas, visto)
+            textos = _com_a_melhor_frase(textos, opcoes.result(), nome, bool(formula), marcas, visto, lambda: opcoes_da_frase_do_comeco(
+                textos.get("nome") or nome, dados, bool(formula), video))
     textos = _revisar_ortografia(textos)
     if frase and textos:
         textos["gancho"] = _frase_limpa(frase)
@@ -5069,11 +5140,11 @@ def _em_tres_linhas(texto):
     return len(texto) > MAXIMO_EM_DUAS_LINHAS or "\n" in texto
 
 
-def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
+def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA, desce=0):
     """
     (imagem, x, y) do texto da tela (com o fundo; a chamada, na caixa dela; o fundo VIDRO, a manchete no vidro, P442
     1) no lugar (LUGARES_DOS_TEXTOS). Com a miniatura à esquerda (lado, P192 1), o "alto" passa para a direita, ao lado
-    dela; sem ela, para o meio.
+    dela; sem ela, para o meio. desce: os px que o "alto" desce junto com a miniatura (miniatura_abaixo).
     """
     x_do_lugar, topo, largura_maxima, linhas_maximas = LUGARES_DOS_TEXTOS[lugar]
     if lugar == "alto" and lado != MINIATURA_A_DIREITA:
@@ -5096,7 +5167,7 @@ def _letreiro_no_lugar(texto, fundo, lugar, lado=MINIATURA_A_DIREITA):
         if x_do_lugar is not None:
             x += MARGEM_DO_VIDRO if x_do_lugar < 0 else -MARGEM_DO_VIDRO
         topo -= MARGEM_DO_VIDRO
-    return imagem, x, topo
+    return imagem, x, topo + (desce if lugar == "alto" else 0)
 
 
 def _cobre_o_criador(caixa, inicio, fim, do_criador):
@@ -5303,7 +5374,7 @@ def com_pulinho(letreiro):
 
 
 def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, por_cima=(), anotar=None,
-               nos_momentos=None, momentos=(), cor_da_forte=COR_DA_FORTE):
+               nos_momentos=None, momentos=(), cor_da_forte=COR_DA_FORTE, desce=0):
     """
     ([(imagem, início, fim, x, y)], textos que entraram): os textos ([(texto, fundo)], na ordem; vazios e
     repetidos saem; o texto None deixa a parte dele vazia, e os outros ficam no tempo da parte deles: a parte do
@@ -5315,7 +5386,9 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
     na maior parte do vídeo, lugares: lugares_dos_textos) não aparece, e os outros aparecem no tempo deles
     (escolha do Rafael, 13/11, P220 1: DECISOES.md, Shopee Vídeo). momentos: os textos do momento (textos["momentos"]), na
     letra deles, nos vãos dos outros (momentos_nos_vaos), com a palavra forte na cor_da_forte. anotar (dict) recebe quantos
-    não entraram "pelo_criador" e "pelo_produto" (o produto ou um rosto), quando algum.
+    não entraram "pelo_criador" e "pelo_produto" (o produto ou um rosto), quando algum. desce: os px que todos descem junto com a
+    miniatura, quando ela vai embaixo da coisa que o criador pôs nos dois cantos de cima (miniatura_abaixo); o que chegaria à seta
+    não entra.
     """
     fundos, ordem = {}, []
     for texto, fundo in textos:
@@ -5337,11 +5410,15 @@ def _letreiros(textos, lugar, duracao, lado=MINIATURA_A_DIREITA, lugares=None, p
     todos = [(texto, inicio, fim, None) for texto, inicio, fim in das_partes]
     todos += [(momento["texto"], momento["inicio"], momento["fim"], momento) for momento in do_momento]
     for texto, inicio, fim, momento in sorted(todos, key=lambda item: item[1]):
-        imagem, x, y = _momento_no_lugar(momento, tamanho, cor_da_forte, lado) if momento \
-            else _letreiro_no_lugar(texto, fundos[texto], lugar, lado)
+        imagem, x, y = _momento_no_lugar(momento, tamanho, cor_da_forte, lado, desce) if momento \
+            else _letreiro_no_lugar(texto, fundos[texto], lugar, lado, desce)
         largura, altura = _medidas_do_png(imagem)
         livre = momento.get("livre") if momento else None
-        if _cobre_o_criador((x, y, x + largura, y + altura), inicio, fim, do_criador):
+        # Embaixo da coisa do criador, só o que se vê do texto conta: a folga transparente do PNG dele encosta nela.
+        folga = 0 if not desce else FOLGA_DO_MOMENTO if momento else MARGEM_DO_VIDRO if fundos[texto] == VIDRO else 0
+        visto = (x + folga, y + folga, x + largura - folga, y + altura - folga)
+        if (_cobre_o_criador(visto, inicio, fim, do_criador)
+                or desce and visto[3] > caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA)[1]):
             pelo_criador += 1
         elif not (_livre_na_hora(lugar, inicio, fim, nos_momentos, lugares) if livre is None else livre):
             pelo_produto += 1
@@ -5406,8 +5483,10 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     escolhas = escolhas_certas(escolhas)
     caixa = VIDRO if vidro else caixa_dos_textos(cor)
     fora = {}
+    # Com a miniatura embaixo da coisa do criador, os textos vão ao lado dela, como em todo vídeo.
+    desce = (escolhas.get(MINIATURA_ABAIXO) or [0])[0] if escolhas["miniatura"] != SEM_MINIATURA else 0
     letreiros, textos = _letreiros([(nome, caixa), (vantagem, caixa), (chamada, FUNDO_DA_CHAMADA)], lugar, original,
-                                   escolhas["miniatura"], lugares, por_cima, fora, nos_momentos, momentos, cor_da_forte)
+                                   escolhas["miniatura"], lugares, por_cima, fora, nos_momentos, momentos, cor_da_forte, desce)
     # As caixas do alto entram com o pulinho e saem sumindo (P240 1); a legenda da fala fica parada.
     letreiros = [com_pulinho(letreiro) for letreiro in letreiros]
     subida = SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0
@@ -5986,31 +6065,37 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         canto = _canto_no_corpo(corpo_da_skill, dict(escolhas, miniatura=canto))
     if da_foto and textos:
         textos["da_foto"] = canto
-    # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira.
-    com_estilo = bool(estilo and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
+    # Com coisa do criador nos dois cantos de cima, a miniatura vai logo embaixo dela, e os nossos textos e a chamada descem junto: antes
+    # da conferência do lugar deles e do estilo.
+    if textos and not corpo_da_skill and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
+        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_ABAIXO: miniatura_abaixo(video, textos, canto, produto)}))
+        textos["desce"] = (escolhas.get(MINIATURA_ABAIXO) or [0])[0]
+    # Num corpo já editado, por cima vai só a chamada do fim, e a voz que já a faz a tira. O Normal é um dos três do sorteio
+    # (estilos_da_edicao.estilo_da_vez), mas é a edição de sempre, sem corpo.
+    com_estilo = bool(estilo and estilo != ESTILO_NORMAL and textos and not avisos and not corpo_da_skill and not musica_no_lugar)
     sem_a_nossa_chamada = com_estilo and escolhas["legenda"] and textos.get("chamada") and a_fala_ja_chama(textos)
     # Na edição normal do vídeo em que ninguém fala, os textos do momento no lugar da vantagem.
-    os_do_momento = bool(textos and not com_estilo and not avisos and not corpo_da_skill and manchetes_no_vidro(textos)
-                         and not (textos.get("legendas") or textos.get("falas") or textos.get("por_cima")))
+    na_normal = {"os_do_momento": True, "na_cena": vai_a_cena} \
+        if textos and not avisos and not corpo_da_skill and manchetes_no_vidro(textos) \
+        and not (textos.get("legendas") or textos.get("falas") or textos.get("por_cima") and not textos.get("desce")) else {}
     o_alto = None if sem_a_nossa_chamada or corpo_da_skill and not textos.get("chamada") \
-        else _conferir_o_alto_ao_lado(video, textos, canto, produto,
-                                      **({"os_do_momento": True, "na_cena": vai_a_cena} if os_do_momento else {}))
+        else _conferir_o_alto_ao_lado(video, textos, canto, produto, **({} if com_estilo else na_normal))
     # No corpo que o Claude editou, o lugar da seta já ficou livre: o que o criador pôs no vídeo de antes não conta.
     a_seta = None if not textos or not escolhas["setinhas"] else (lambda: True) if corpo_da_skill \
         else _conferir_a_seta(video, textos, rotulo_de_ia)
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
-        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, escolhas, cor, vai_a_cena,
-                                                        rotulo_de_ia)
+        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, dict(escolhas, miniatura=canto), cor,
+                                                        vai_a_cena, rotulo_de_ia)
         if corpo:
             if sem_a_nossa_chamada:
                 textos["chamada"] = ""
                 registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
-        elif sem_a_nossa_chamada:
-            # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto.
-            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto)
+        elif sem_a_nossa_chamada or na_normal:
+            # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto e, sem ninguém falando, os do momento.
+            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto, **na_normal)
         etapas.feita("estilo")
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.
@@ -6103,8 +6188,6 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             registro_processos.registrar("shopee_video", PROCESSO_DO_CANTO, MINIATURA_NO_OUTRO_CANTO,
                                          f"o do painel: {por_que_a_miniatura(textos, lado)}", ok=True)
         escolhas = dict(escolhas, miniatura=canto)
-    if textos and not corpo and canto != SEM_MINIATURA and not miniatura_no_video(textos, canto):
-        escolhas = escolhas_certas(dict(escolhas, **{MINIATURA_ABAIXO: miniatura_abaixo(video, textos, canto, produto)}))
     # No corpo que o Claude editou, os cantos já foram conferidos nele (_canto_no_corpo): a coisa do criador do vídeo de antes não conta.
     miniatura = LARGURA_DA_MINIATURA if corpo_da_skill and canto != SEM_MINIATURA else largura_nas_escolhas(textos, escolhas)
     if textos.get("canto_filmado"):
@@ -6764,10 +6847,11 @@ def editar_2_e_versoes(video, foto, destino, nome="", vantagem="", versoes_da_ia
         resumo["nao_entraram"] = do_completo["nao_entraram"]
     if motivo:
         return motivo, resumo
-    lado = escolhas_certas(escolhas)["miniatura"]
+    certas = escolhas_certas(escolhas)
+    lado, desce = certas["miniatura"], (certas.get(MINIATURA_ABAIXO) or [0])[0]
     return _versoes_modificadas(video, foto, destino, planos, versoes_da_ia, resumo, lambda plano, da_ia: _letreiros(
         [(da_ia.get("vantagem", ""), caixa), (nome, caixa), (da_ia.get("chamada", ""), FUNDO_DA_CHAMADA)],
-        lugar, _segundos_remontados(plano["trechos"]), lado, lugares), musicas[1:], miniatura, cor, escolhas)
+        lugar, _segundos_remontados(plano["trechos"]), lado, lugares, desce=desce), musicas[1:], miniatura, cor, escolhas)
 
 
 def _exemplo_das_versoes(destino, lista, editar_versoes, escolhas=None):
@@ -6958,17 +7042,43 @@ def fazer_as_amostras_dos_textos():
           f"{sum(len(voz['comercial']) for voz in vozes)} frase(s) com tom de comercial")
     for amostra in feitas:
         for estilo, dito in amostra.get("estilos", {}).items():
-            da_versao = [porque for *_resto, porque in dito["momentos"] if not porque.startswith(estilos_da_edicao.OUTRA_VERSAO)]
+            da_versao = [porque for *_resto, porque in dito["momentos"]
+                         if not porque.startswith((estilos_da_edicao.OUTRA_VERSAO, estilos_da_edicao.NA_CONFERENCIA))]
             print(f"Textos curtos, {estilo}: {da_versao.count('')} em {len(da_versao)} momento(s), {dito['segundos']} s; fora: "
                   f"{', '.join(sorted(filter(None, da_versao))) or 'nenhum'}")
     return 0 if feitas else 1
+
+
+# As frases da prova da revisão (prova_da_revisao): as que ninguém entende e, em volta delas, gíria, piada e frase curta, que
+# têm de ficar. Rodar antes e depois de mudar o PROMPT_DA_REVISAO.
+FRASES_DA_PROVA = (
+    ({"Fechando o teste com cheiro", "Garanta o seu brinquedo anti"},
+     ("Vai dar dó de dar", "Brilho que cega a inimiga", "Tirando o primeiro tesouro", "Seguindo com o rosa", "Agora quero um pra mim",
+      "Testando todas juntas", "Toque no produto aqui embaixo", "Pus na mesa para descansar")),
+    ({"Cores intensas com acabamento", "Deixa o pé muito"},
+     ("Textura que gruda na alma", "Amei a flexibilidade dele", "O pé agradece", "Olha o tamanho disso", "Nem parece que é de plástico",
+      "Deformei tudo com as mãos", "Clique no carrinho e leve o seu", "Cabe na bolsa")))
+
+
+def prova_da_revisao():
+    """No log, o que a revisão dos textos achou de cada frase fixa da prova: as sem sentido que passaram e as boas que ela tirou."""
+    certas = total = 0
+    for sem_sentido, boas in FRASES_DA_PROVA:
+        frases = [*boas[:3], *sorted(sem_sentido), *boas[3:]]
+        ditas = {frases[i] for i in revisar_lugares([({"texto": frase}, "texto", 60) for frase in frases])}
+        certas += len(ditas & sem_sentido)
+        total += len(sem_sentido)
+        print(f"Passaram: {', '.join(sorted(sem_sentido - ditas)) or 'nenhuma'}; tiradas por engano: "
+              f"{', '.join(sorted(ditas - sem_sentido)) or 'nenhuma'}")
+    print(f"Amostra da revisão: {certas} de {total} sem sentido achadas")
+    return 0
 
 
 def main(argumentos):
     import logging
     if argumentos[:1] == ["textos-amostras"]:
         logging.disable(logging.CRITICAL)
-        return fazer_as_amostras_dos_textos()
+        return prova_da_revisao() if argumentos[1:2] == ["revisao"] else fazer_as_amostras_dos_textos()
     print(__doc__)
     return 2
 

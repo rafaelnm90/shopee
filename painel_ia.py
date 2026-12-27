@@ -8,10 +8,10 @@ Junta num lugar os atalhos para as IAs que cuidam dos robôs:
   segredo: só abre na conta do Rafael, e já aparece em cada commit do repositório. Pedido do
   Rafael (vídeo de 25/10/2026): DECISOES.md, Trabalho com o Claude.
 - Chave Grátis da IA 🔑 (P415 2, 18/12/2026): a chave do Gemini de um projeto sem faturamento,
-  que os robôs usam primeiro; a paga (a do .env) só entra quando nenhum modelo da grátis responde
-  (api_gemini). A chave é conferida com uma chamada curta antes de ser guardada no banco, a
-  mensagem dela sai da conversa e nada dela vai ao log. A tela mostra quantos pedidos cada chave
-  respondeu hoje. DECISOES.md, Código e manutenção.
+  que os robôs usam primeiro, a principal; a do .env, a reserva, só entra quando nenhum modelo dela
+  responde (api_gemini). Desde 20/12/2026, as duas são do plano grátis. A chave é conferida com uma
+  chamada curta antes de ser guardada no banco, a mensagem dela sai da conversa e nada dela vai ao
+  log. A tela mostra quantos pedidos cada chave respondeu hoje. DECISOES.md, Código e manutenção.
 """
 import asyncio
 import logging
@@ -79,11 +79,11 @@ def situacao_das_chaves():
     guardada = api_gemini.quando_a_gratis_foi_guardada()
     uso = api_gemini.uso_do_dia()
     if guardada:
-        linhas = [f"🔑 Chave grátis guardada em {_data(guardada)}: os robôs usam a grátis primeiro e a paga só "
-                  "quando o limite do dia da grátis acaba."]
+        linhas = [f"🔑 Chave principal guardada em {_data(guardada)}. Os robôs usam ela primeiro, e a reserva quando o "
+                  "limite do dia dela acaba. As duas são do plano grátis do Google: nada é cobrado."]
     else:
-        linhas = ["🔑 Nenhuma chave grátis guardada: os robôs usam só a paga."]
-    linhas.append(f"📊 Hoje: {uso[api_gemini.GRATIS]} pedido(s) pela grátis e {uso[api_gemini.PAGA]} pela paga.")
+        linhas = ["🔑 Nenhuma chave principal guardada: os robôs usam só a reserva."]
+    linhas.append(f"📊 Hoje: {uso[api_gemini.GRATIS]} pedido(s) pela principal e {uso[api_gemini.PAGA]} pela reserva.")
     return "\n".join(linhas)
 
 
@@ -105,8 +105,8 @@ async def painel_handler(message: types.Message, state: FSMContext):
         f"🧠 <b>{BOTAO_CLAUDE}</b>: manda o link da nossa conversa com o Claude, onde os robôs são feitos e "
         "consertados; toque no link e a conversa abre.\n"
         f"🔑 <b>{BOTAO_CHAVE}</b>: guarda a chave do Gemini de um projeto sem faturamento (o plano grátis), que os "
-        "robôs usam primeiro. A paga entra só quando o limite do dia da grátis acaba e, sem crédito nela, os robôs "
-        "esperam o limite voltar, de madrugada.\n"
+        "robôs usam primeiro. Quando o limite do dia dela acaba, entra a reserva, e, com as duas no limite, os robôs "
+        "esperam ele voltar, de madrugada.\n"
         f"🔙 <b>{VOLTAR}</b>: volta ao menu anterior.",
         parse_mode="HTML", reply_markup=teclado_painel())
 
@@ -131,7 +131,7 @@ async def chave_handler(message: types.Message, state: FSMContext):
     await state.clear()
     tem_chave = bool(api_gemini.quando_a_gratis_foi_guardada())
     logger.info("🔑 Abrindo a chave grátis da IA.")
-    tirar = (f"🗑️ <b>{TIRAR_A_CHAVE}</b>: tira a chave grátis, e os robôs voltam a usar só a paga.\n"
+    tirar = (f"🗑️ <b>{TIRAR_A_CHAVE}</b>: tira a chave principal, e os robôs usam só a reserva.\n"
              if tem_chave else "")
     await message.answer(
         "🔑 <b>Chave Grátis da IA</b>\n"
@@ -185,7 +185,7 @@ def resposta_da_conferencia(resposta):
         return True, "✅ Chave grátis guardada. Os robôs passam a usar a grátis primeiro."
     if resposta.startswith(("cota do dia", "cota do minuto")):
         return True, ("✅ Chave grátis guardada. Ela está no limite agora e volta sozinha (o do dia, de "
-                      "madrugada); até lá, os robôs seguem pela paga, se ela tiver crédito.")
+                      "madrugada); até lá, os robôs seguem pela reserva.")
     if "sem crédito" in resposta or "faturamento" in resposta:
         return False, ("⚠️ Essa chave é de um projeto com faturamento: o Google pediu o crédito pré-pago. A grátis "
                        "precisa ser de um projeto novo, sem faturamento. Crie outra e mande aqui.")
@@ -206,7 +206,7 @@ async def receber_chave(message: types.Message, state: FSMContext):
         api_gemini.tirar_chave_gratis()
         await state.clear()
         logger.info("🗑️ IA: chave grátis tirada.")
-        await message.answer("🗑️ Chave grátis tirada. Os robôs voltam a usar só a paga.")
+        await message.answer("🗑️ Chave principal tirada. Os robôs usam só a reserva.")
         await painel_handler(message, state)
         return
     if not PARECE_CHAVE.fullmatch(texto):
@@ -215,8 +215,8 @@ async def receber_chave(message: types.Message, state: FSMContext):
         return
     apagada = await _apagar_a_mensagem(message)
     if texto == api_gemini.GEMINI_API_KEY:
-        await message.answer(f"⚠️ Essa é a chave que os robôs já usam, a paga. A grátis precisa ser de um projeto "
-                             f"novo, sem faturamento. {apagada}")
+        await message.answer(f"⚠️ Essa é a chave que os robôs já usam, a reserva. A principal precisa ser de um "
+                             f"projeto novo, sem faturamento. {apagada}")
         return
     resposta = await asyncio.to_thread(conferir_a_chave, texto)
     guarda, aviso = resposta_da_conferencia(resposta)

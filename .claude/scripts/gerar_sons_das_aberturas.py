@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
-capacete, da lousa, da porta e das nuvens (cena_da_frase.py). Os três primeiros e o da porta, montados com pancadinhas gravadas de madeira,
-louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o vento, os fogos, o mar, a
-moto, a trava, o giz e o apagador são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a
-viseira, o apagador ou a maçaneta se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido;
-desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu; desenho_da_lousa.PASSADAS;
-desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO): mudou o tempo lá, muda aqui. Saem em WAV mono de 48 kHz, e a midia/estilos/sons os
-guarda em FLAC; nenhum robô importa este arquivo.
+capacete, da lousa, da porta, das nuvens e do calendário (cena_da_frase.py). Os três primeiros e o da porta, montados com pancadinhas
+gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o
+vento, os fogos, o mar, a moto, a trava, o giz, o apagador e o papel são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o
+azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta ou a folha se mexe no desenho (desenho_da_cena._com_a_persiana e
+_com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
+desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO): mudou o tempo lá, muda aqui.
+Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
 """
@@ -288,9 +288,52 @@ def nuvens(_pacote):
     return som * np.clip((t[-1] - t) / 0.25, 0, 1)
 
 
+def _rasgo(dura):
+    """O picote que cede: estalinhos cada vez mais juntos, sobre um chiado que sobe."""
+    n = int(dura * R)
+    parte, som = np.arange(n) / n, np.zeros(n)
+    quando = np.cumsum(SORTE.exponential(1 / np.linspace(260, 620, 90)))
+    for segundo in quando[quando < dura - 0.01]:
+        onde, comprido = int(segundo * R), int(SORTE.uniform(0.0012, 0.0042) * R)
+        comprido = min(comprido, n - onde)
+        cai = np.exp(-np.arange(comprido) / (comprido * 0.30)) * SORTE.uniform(0.35, 1)
+        som[onde:onde + comprido] += SORTE.standard_normal(comprido) * cai
+    um = lambda s: s / np.abs(s).max()
+    som = um(filtrado(som, 1300, 8200)) * 0.85 + um(filtrado(SORTE.standard_normal(n), 1800, 7000)) * 0.30 * parte
+    return som * np.clip(parte / 0.06, 0, 1) * np.clip((1 - parte) / 0.10, 0, 1) * (0.55 + 0.45 * parte)
+
+
+def _papel(dura, batidas, de=420, ate=3800):
+    """A folha solta no ar: o papel que bate algumas vezes, cada vez mais fraco."""
+    n = int(dura * R)
+    parte = np.arange(n) / n
+    som = filtrado(SORTE.standard_normal(n), de, ate)
+    onda = np.abs(np.sin(np.pi * batidas * parte ** 0.8)) ** 1.6 * (1 - parte) ** 1.2
+    return som / np.abs(som).max() * onda * np.clip(parte / 0.04, 0, 1)
+
+
+DIAS, PASSO_DA_FOLHA, DO_SABADO = 5, 0.25, 0.42     # como em desenho_da_folhinha
+
+
+def folhinha(_pacote):
+    """Cinco folhas arrancadas, uma a cada passo, o toque do sábado e a folha dele que se levanta, com o ar da câmera entrando."""
+    abre = PASSO_DA_FOLHA * (DIAS - 1) + DO_SABADO
+    som = np.zeros(int((abre + 1.05) * R))
+    for k in range(DIAS):
+        por(som, _rasgo(0.15 + 0.012 * (k % 3)), k * PASSO_DA_FOLHA, 0.84 + 0.04 * k)
+        por(som, _papel(0.34, 3 + k % 2), k * PASSO_DA_FOLHA + 0.09, 0.30)
+    t = np.arange(int(0.16 * R)) / R
+    por(som, np.sin(2 * np.pi * (190 - 420 * t) * t) * np.exp(-t / 0.032), abre - DO_SABADO + 0.05, 0.30)
+    por(som, _papel(0.42, 2, 300, 3000), abre, 0.70)
+    t = np.arange(int(0.95 * R)) / R / 0.95
+    ar = filtrado(SORTE.standard_normal(len(t)), 260, 1700)
+    por(som, ar / np.abs(ar).max() * np.sin(np.pi * t ** 1.4) ** 1.5, abre + 0.08, 0.62)
+    return som
+
+
 def main(pacote, pasta):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
-                      ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens)):
+                      ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha)):
         som = faz(pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:

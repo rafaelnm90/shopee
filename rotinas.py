@@ -12,7 +12,7 @@ robôs, como o Rafael guardaria pelo botão (avisar.yml, acao=link-cupons):
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import date, datetime
 
 # Cada uma tem o seu texto no bot_mestre.disparar_mensagem (o tests/test_rotinas.py confere).
 ROTINAS_PRINCIPAIS = ("bom_dia", "boa_noite", "incentivo", "link_grupo", "divulgar_gem", "promo_viral",
@@ -67,22 +67,27 @@ MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE = 60
 # Decisão do Rafael: DECISOES.md, Canal principal.
 HORA_DO_AVISO_DA_VESPERA = 19
 JANELA_DO_AVISO_ATRASADO_H = 2
-TEXTO_DA_VESPERA = "Amanhã é {data} na Shopee 🎟️ Os cupons saem hoje à noite: pegue os seus aqui"
-TEXTO_DO_DIA_DUPLO = "Começou o {data} na Shopee 🎟️ Pegue os seus cupons aqui"
+TEXTO_DA_VESPERA = "Amanhã é {data} na Shopee 🎟️{anunciado} Os cupons saem hoje à noite: pegue os seus aqui"
+TEXTO_DO_DIA_DUPLO = "Começou o {data} na Shopee 🎟️{anunciado} Pegue os seus cupons aqui"
 # Três dias antes, ao meio-dia, o lembrete do carrinho: a pessoa monta a compra com calma, e o clique dela vale por 7 dias,
 # até a data (aula 326 do curso 25). Só o que é certo, sem número que a Shopee não disse. Decisão do Claude pela P449 1
 # (24/12/2026): DECISOES.md, Canal principal.
 DIAS_DO_LEMBRETE, HORA_DO_LEMBRETE = 3, 12
-TEXTO_DO_LEMBRETE = ("Faltam 3 dias para o {data} na Shopee 🛒 Já vá pondo no carrinho o que você quer: os cupons da data saem "
-                     "na noite de {vespera}. Os de hoje estão aqui")
+TEXTO_DO_LEMBRETE = ("Faltam 3 dias para o {data} na Shopee 🛒{anunciado} Já vá pondo no carrinho o que você quer: os cupons da "
+                     "data saem na noite de {vespera}. Os de hoje estão aqui")
 ETIQUETA_DA_DATA_DUPLA = "datadupla"
 # Na véspera, o Rafael também recebe no privado um texto pronto para colar no status do WhatsApp dele e nos grupos em que
 # já está (bot_mestre.texto_da_vespera_para_o_whatsapp): só o cupom, como uma indicação, com a etiqueta própria, que
 # mostra no relatório das vendas se vale a pena. Cabe no botão de copiar do Telegram (256 letras).
 # Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Canal principal.
-TEXTO_DO_WHATSAPP = ("Amanhã é {data} na Shopee, e os cupons saem hoje à noite 🎟️ Quem quiser economizar, é só pegar aqui: "
-                     "{link}")
+TEXTO_DO_WHATSAPP = ("Amanhã é {data} na Shopee, e os cupons saem hoje à noite 🎟️{anunciado} Quem quiser economizar, é só pegar "
+                     "aqui: {link}")
 ETIQUETA_DO_WHATSAPP = "whatsapp"
+# O que a própria Shopee anuncia para a data (o quadro grande da página inicial dela, uns 5 dias antes): vai nos três avisos e
+# no texto do WhatsApp, só naquela data. Data sem a linha dela aqui sai como sempre, sem número nenhum. Da aula 146 do curso 26;
+# decisão do Claude pela P449 1 (27/12/2026): DECISOES.md, Canal principal.
+ANUNCIADO_PELA_SHOPEE = {
+    date(2027, 1, 1): "R$ 17 milhões em cupons, mais um frete grátis acima de R$ 10 e ofertas de até 50%"}
 
 
 # O dia de festa no Bom Dia e na Boa Noite do Canal Afiliados: no Natal, no Ano Novo, na Páscoa, no Dia das Mães e no Dia dos
@@ -130,6 +135,14 @@ def epoca_do_ano(hoje):
 def data_dupla(dia):
     """O nome da data dupla ("12.12") quando o dia (um date) é uma delas, dia igual ao mês; senão None."""
     return f"{dia.day}.{dia.month}" if dia.day == dia.month else None
+
+
+def texto_da_data(modelo, dia, **resto):
+    """O texto de um aviso da data dupla, com o que a Shopee anunciou para ela (ANUNCIADO_PELA_SHOPEE) ou sem número nenhum."""
+    anunciado = ANUNCIADO_PELA_SHOPEE.get(dia)
+    return modelo.format(data=data_dupla(dia), anunciado=f" Ela anunciou {anunciado}." if anunciado else "", **resto)
+
+
 # Cada robô tem o seu link, guardado no Editar Rotinas ✏️ dele (pedido do Rafael, 30/11/2026: o
 # botão no painel de um robô parecia valer só para ele): em CHAVE_DA_ISCA, "por_lugar" guarda o
 # de cada isca. O "link" de antes, um só para os 3, vale onde o robô ainda não tem o dele.

@@ -49,6 +49,9 @@ name: Avisar o Rafael
 #               log mostra só quantos grupos.
 #   gaveta      o vídeo pronto do grupo dos amigos que o Claude viu no olhar_canais.yml e achou ruim sai antes de
 #               alguém receber (gaveta_dos_amigos.py): "dados" = tirar:MARCA; o log mostra só quantos ficaram.
+#   sobra-no-canal  o texto automático que ficou num canal (a rede caiu no envio) sai pela conta principal
+#               (chegou_ao_canal.py): "dados" = o texto cifrado de python3 chegou_ao_canal.py cifrar ARQUIVO, o JSON com
+#               "lugar" (canal, viral ou central), "texto" (o começo dele) e "quando" (AAAA-MM-DD HH:MM); o log só diz se saiu.
 #   perfil      a foto, o nome e a bio que o Rafael escolheu para o Perfil dele na Shopee Vídeo, cifrados em "dados"
 #               (perfil_da_shopee.py); quem troca é o passo perfil-novo do explorar; o log mostra só quais vieram.
 # Só roda à mão (run_workflow).
@@ -60,10 +63,10 @@ on:
   workflow_dispatch:
     inputs:
       acao:
-        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), mudanca (cifrada), desfeita, lida, print (do rascunho mais novo), acesso (cifrado), link-cupons (cifrado), link-indicacao (cifrado), video-do-produto (cifrado), video-para-postar (cifrado), nao-postados (levantar, estado, mais:N ou cifrado), convites (ligar ou parar), gaveta (tirar:MARCA) ou perfil (cifrado)"
+        description: "aviso (lembrete diário ou pedido de ajuda), pergunta (nova, cifrada), respondida, informacao (cifrada), vista, informacoes (as abertas de novo, juntas), mudanca (cifrada), desfeita, lida, print (do rascunho mais novo), acesso (cifrado), link-cupons (cifrado), link-indicacao (cifrado), video-do-produto (cifrado), video-para-postar (cifrado), nao-postados (levantar, estado, mais:N ou cifrado), convites (ligar ou parar), gaveta (tirar:MARCA), perfil (cifrado) ou sobra-no-canal (cifrado)"
         required: false
         type: choice
-        options: [aviso, pergunta, respondida, informacao, vista, informacoes, mudanca, desfeita, lida, print, acesso, link-cupons, link-indicacao, video-do-produto, video-para-postar, nao-postados, convites, gaveta, perfil]
+        options: [aviso, pergunta, respondida, informacao, vista, informacoes, mudanca, desfeita, lida, print, acesso, link-cupons, link-indicacao, video-do-produto, video-para-postar, nao-postados, convites, gaveta, perfil, sobra-no-canal]
         default: aviso
       assunto:
         description: "Só no aviso: assunto em poucas palavras e sem dado privado"
@@ -74,7 +77,7 @@ on:
         required: false
         type: string
       dados:
-        description: "pergunta, informacao, mudanca, acesso, link-cupons, link-indicacao, video-do-produto, video-para-postar e perfil: o texto cifrado; respondida e vista: o código (ex.: P3, I3); desfeita e lida: o número; nao-postados: levantar, estado, mais:N ou o texto cifrado; convites: ligar ou parar; gaveta: tirar:MARCA; print: desde quando (AAAA-MM-DDTHH:MM)"
+        description: "pergunta, informacao, mudanca, acesso, link-cupons, link-indicacao, video-do-produto, video-para-postar, perfil e sobra-no-canal: o texto cifrado; respondida e vista: o código (ex.: P3, I3); desfeita e lida: o número; nao-postados: levantar, estado, mais:N ou o texto cifrado; convites: ligar ou parar; gaveta: tirar:MARCA; print: desde quando (AAAA-MM-DDTHH:MM)"
         required: false
         type: string
 
@@ -119,6 +122,7 @@ jobs:
               nao-postados) venv/bin/python3 painel_nao_postados.py claude "$DADOS" ;;
               convites) venv/bin/python3 convites_nos_grupos.py "$DADOS" ;;
               gaveta) venv/bin/python3 gaveta_dos_amigos.py "$DADOS" ;;
+              sobra-no-canal) venv/bin/python3 chegou_ao_canal.py sobra "$DADOS" ;;
               perfil) venv/bin/python3 perfil_da_shopee.py guardar "$DADOS" ;;
               *) venv/bin/python3 avisar_rafael.py "$ASSUNTO" "$LINK" ;;
             esac

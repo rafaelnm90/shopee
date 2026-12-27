@@ -525,7 +525,8 @@ SEM_META = {
     ("bot_mestre", "relatório semanal de vendas"),
     ("bot_mestre", "postagem "), ("bot_mestre", "rotina "),
     ("divulgacao", "envio ("), ("divulgacao", "verificação semanal do Grupo Público"),
-    ("divulgacao", "olhar do Claude"),
+    ("divulgacao", "olhar do Claude"), ("divulgacao", "post sem resposta do Telegram"),
+    ("divulgacao", "faxina dos textos: "), ("bot_mestre", "faxina dos textos: "),
     ("espelhador", "captura da rota"), ("espelhador", "envio da rota"),
     ("espelhador", "rota sem permissão no destino"),
     ("espelhador", "vídeo com link na origem da rota"),
@@ -2792,20 +2793,21 @@ def post_antigo_para_hoje(agora=None):
 
 def pedidos_da_ia():
     """
-    Quantos pedidos cada chave da IA respondeu em cada dia (os últimos 7, api_gemini.CHAVE_DO_USO). A grátis vem antes, e a
-    paga só entra quando ela não responde (P415 2): a paga que cresce mostra que um processo novo passou do limite do dia.
+    Quantos pedidos cada chave da IA respondeu em cada dia (os últimos 7, api_gemini.CHAVE_DO_USO). A principal vem antes, e a
+    reserva só entra quando ela não responde (P415 2) e nas amostras do Claude: a que cresce mostra que um processo novo passou do
+    limite do dia. As duas são do plano grátis desde 20/12/2026.
     """
     import api_gemini
     dados = db.ler_config(api_gemini.CHAVE_DO_USO, {}) or {}
     dias = [f"{dia[8:10]}/{dia[5:7]} {int(uso.get(api_gemini.GRATIS, 0))} e {int(uso.get(api_gemini.PAGA, 0))}"
             for dia, uso in sorted(dados.items())]
-    return f"IA, pedidos atendidos por dia (chave grátis e chave paga): {'; '.join(dias) or 'nenhum'}"
+    return f"IA, pedidos atendidos por dia (chave principal e chave reserva, as duas grátis): {'; '.join(dias) or 'nenhum'}"
 
 
 def quem_mais_pediu_a_ia(quantos=12):
     """
     As funções dos robôs que mais pediram à IA no último dia da conta (api_gemini._quem_pediu), as duas chaves juntas: é por
-    onde começar quando a cota grátis do dia acaba cedo e o resto vai na paga.
+    onde começar quando a cota do dia da principal acaba cedo e o resto vai na reserva.
     """
     import api_gemini
     dados = db.ler_config(api_gemini.CHAVE_DO_USO, {}) or {}

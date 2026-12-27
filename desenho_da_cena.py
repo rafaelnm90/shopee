@@ -14,7 +14,8 @@ em que o último abre a imagem (desenho_dos_fogos.py); e, no que é de praia, a 
 deixa a imagem (desenho_da_onda.py); e, no que é de moto, a viseira escura do capacete, com a estrada da noite, que sobe com a frase
 (desenho_da_viseira.py); e, no que é de escola, a lousa com a frase escrita a giz, que o apagador vai trocando pela imagem
 (desenho_da_lousa.py); e, no que é macio ou de dormir, o mar de nuvens do amanhecer, em que a câmera entra, e a névoa se abre na imagem
-(desenho_das_nuvens.py). O último quadro é o 1º do vídeo, para um emendar no outro.
+(desenho_das_nuvens.py); e, no que é da folga, o calendário de arrancar, em que os dias da semana saem um a um, e a imagem está atrás do
+sábado (desenho_da_folhinha.py). O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s}. Os tempos e os tamanhos são os do
@@ -39,6 +40,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import desenho_do_tecido
 import desenho_dos_estilos as base
 import desenho_dos_fogos
+import desenho_da_folhinha
 import desenho_da_lousa
 import desenho_da_onda
 import desenho_da_porta
@@ -51,17 +53,18 @@ MEIO = base.MEIO
 MENOR = (round(2 * MEIO[0]), round(2 * MEIO[1]))        # a tela menor, 720x1280 (largura, altura)
 LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embacado", "holofote", "corte", "caixa", "livro"
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
-GIZ, PORTA, NUVENS = "lousa", "porta", "nuvens"
-CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS)
+GIZ, PORTA, NUVENS, FOLHINHA = "lousa", "porta", "nuvens", "folhinha"
+CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
+         FOLHINHA)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
              VISEIRA: desenho_da_viseira.REVELACAO, GIZ: desenho_da_lousa.REVELACAO, PORTA: desenho_da_porta.REVELACAO,
-             NUVENS: desenho_das_nuvens.REVELACAO}
+             NUVENS: desenho_das_nuvens.REVELACAO, FOLHINHA: desenho_da_folhinha.REVELACAO}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
                 PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05,
-                GIZ: 1.05, PORTA: 1.05, NUVENS: 1.05}
+                GIZ: 1.05, PORTA: 1.05, NUVENS: 1.05, FOLHINHA: 1.05}
 
 # --- A frase ---
 
@@ -75,6 +78,7 @@ MEIO_NO_LIVRO = 455                     # o dela na capa do livro: em cima do se
 MEIO_NO_ZIPER = 328                     # o dela no tecido: em cima do zíper
 MEIO_NA_VISEIRA = 360                   # o dela na viseira: em cima do ponto de onde as luzes da estrada vêm
 MEIO_NA_PORTA = 442                     # o dela na porta: no painel de cima, longe da maçaneta
+MEIO_NA_FOLHINHA = 300                  # o dela no calendário: em cima dele
 # De 70 a 650 px dos 720: o app corta 47 px de cada lado (edicao_video.VISIVEL_NO_APP), e a letra não encosta na beira da tela.
 # A do livro e a da porta são as de dentro da moldura.
 LARGURA_DA_FRASE, LARGURA_NO_LIVRO, LARGURA_NA_PORTA = 580, 528, 482
@@ -1047,9 +1051,9 @@ class Cena:
         if self.cena == GIZ:
             tinta = desenho_da_lousa.NA_LOUSA
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
-        # selo dourado; no tecido, o do zíper; na viseira, o da estrada; na porta, o da maçaneta.
+        # selo dourado; no tecido, o do zíper; na viseira, o da estrada; na porta, o da maçaneta; e, na folhinha, o do calendário.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER,
-                VISEIRA: MEIO_NA_VISEIRA, PORTA: MEIO_NA_PORTA}.get(self.cena, MEIO_DA_FRASE)
+                VISEIRA: MEIO_NA_VISEIRA, PORTA: MEIO_NA_PORTA, FOLHINHA: MEIO_NA_FOLHINHA}.get(self.cena, MEIO_DA_FRASE)
         larga = {LIVRO: LARGURA_NO_LIVRO, PORTA: LARGURA_NA_PORTA}.get(self.cena, LARGURA_DA_FRASE)
         self.frase = Frase(plano["frase"], self.revela, meio, larga, tinta)
         self.fogos = desenho_dos_fogos.Fogos(self.revela, E * self.frase.de, E * self.frase.ate) if self.cena == FOGOS else None
@@ -1057,6 +1061,7 @@ class Cena:
         self.viseira = desenho_da_viseira.Viseira(self.revela, self.quadro) if self.cena == VISEIRA else None
         self.porta = desenho_da_porta.Porta(self.revela, desenho_da_porta.tom_da_porta(plano.get("cor"))) if self.cena == PORTA else None
         self.nuvens = desenho_das_nuvens.Nuvens(self.revela) if self.cena == NUVENS else None
+        self.folhinha = desenho_da_folhinha.Folhinha(self.revela, self.frase.ate, plano.get("cor")) if self.cena == FOLHINHA else None
         # O giz escreve a frase já pronta, antes do brilho que passa por ela nas outras.
         self.lousa = desenho_da_lousa.Lousa(
             self.revela, lambda quadro: self.frase.no_quadro(quadro, self.revela - 0.5, fica=True, inteira=True)) \
@@ -1130,12 +1135,15 @@ class Cena:
         elif self.cena == NUVENS:
             # A frase vai no céu, atrás das nuvens, e a névoa a cobre.
             pronta = self.nuvens.no_tempo(imagem, lambda ceu: self.frase.no_quadro(ceu, t, fica=True), t)
+        elif self.cena == FOLHINHA:
+            # A frase vai na parede, em cima do calendário, e passa da tela quando a câmera entra nele.
+            pronta = self.folhinha.no_tempo(imagem, lambda parede: self.frase.no_quadro(parede, t, fica=True), t)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)
             self.frase.no_quadro(tapa, t, fica=True)
             pronta = _cortada(imagem, tapa, t, self.revela)
         quadro = np.clip(pronta, 0, 255).astype(np.uint8)
-        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, ONDA, VISEIRA, GIZ, PORTA, NUVENS):
+        if self.cena not in (CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, ONDA, VISEIRA, GIZ, PORTA, NUVENS, FOLHINHA):
             self.frase.no_quadro(quadro, t)
         return quadro
 

@@ -1052,6 +1052,62 @@ def test_texto_da_ia_comprido_nao_termina_em_palavra_de_ligacao():
     assert edicao_video.MAXIMO_DA_VANTAGEM == 36
 
 
+def test_a_chamada_cortada_pelo_tamanho_fica_inteira(monkeypatch):
+    # Exemplo de 27/12/2026: "Garanta o seu brinquedo anti", de "anti estresse", na caixa vermelha do fim.
+    def chamada(texto):
+        return edicao_video._vantagem_e_chamada({"chamada": texto}, {}).get("chamada")
+    assert chamada("Garanta o seu brinquedo anti estresse") == "Garanta o seu brinquedo"
+    assert chamada("Toque no produto e garanta a sua bolsa") == "Toque no produto"
+    assert chamada("Clique no carrinho e leve o seu squishy") == "Clique no carrinho e leve o seu"
+    assert chamada("Veja mais detalhes desse produto aqui embaixo") == "Veja mais detalhes"
+    assert chamada("Leve para dentro da sua casa hoje o conforto") == "Leve para dentro da sua casa"
+    assert chamada("Garanta sua bolsa de praia") == "Garanta sua bolsa de praia"
+    # O que sobra curto demais dá lugar à de reserva; o texto que coube fica como veio.
+    assert chamada("Garanta sua supermochilaimpermeável grande") == edicao_video.CHAMADA_DE_RESERVA
+    assert chamada("Garanta já") == "Garanta já"
+
+
+def test_o_texto_que_ninguem_entende_sai_na_revisao(monkeypatch, capsys):
+    # Exemplos de 27/12/2026: "Cores intensas com acabamento", cortado antes do "brilhante", e "Garanta o seu brinquedo anti".
+    import json
+    import logging
+    import re
+
+    import api_gemini
+    import registro_processos as rp
+    ditos = []
+    monkeypatch.setattr(logging, "disable", lambda *_a: None)
+
+    async def revisar(prompt, imagens=None):
+        assert '"sem_sentido"' in prompt and "Gíria, piada" in prompt
+        textos = json.loads(re.search(r"\{.*\}", prompt, re.S).group(0))
+        return json.dumps({**textos, "sem_sentido": [chave for chave, texto in textos.items() if texto in ditos]})
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", revisar)
+
+    def revisado(**textos):
+        return edicao_video._revisar_ortografia({"gancho": "Vai dar dó de dar", "nome": "Kit de gloss", **textos})
+    ditos[:] = ["Cores intensas com acabamento"]
+    textos = revisado(vantagem="Cores intensas com acabamento", chamada="Garanta o seu")
+    assert (textos["vantagem"], textos["chamada"], textos["gancho"]) == ("", "Garanta o seu", "Vai dar dó de dar")
+    ditos[:] = ["Garanta o seu brinquedo anti"]
+    textos = revisado(vantagem="Macio de apertar", chamada="Garanta o seu brinquedo anti")
+    assert (textos["vantagem"], textos["chamada"]) == ("Macio de apertar", edicao_video.CHAMADA_DE_RESERVA)
+    # A frase do começo e o nome têm as conferências deles, e a revisão que não entende quase nada não vale.
+    ditos[:] = ["Vai dar dó de dar"]
+    assert revisado(vantagem="Macio", chamada="Garanta o seu")["gancho"] == "Vai dar dó de dar"
+    ditos[:] = ["Macio", "Garanta o seu"]
+    assert revisado(vantagem="Macio", chamada="Garanta o seu")["vantagem"] == "Macio"
+    detalhes = [l[3] for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_ORTOGRAFIA]
+    assert sorted(set(detalhes)) == ["nada a corrigir; 1 sem sentido", "nada a corrigir; 2 sem sentido, demais: ficam"]
+    # A prova da revisão (video_ia.yml, textos-amostras com "revisao") diz a sem sentido que passou e a boa que saiu.
+    ditos[:] = ["Garanta o seu brinquedo anti", "Vai dar dó de dar"]
+    capsys.readouterr()
+    assert edicao_video.main(["textos-amostras", "revisao"]) == 0
+    dito = capsys.readouterr().out
+    assert "Passaram: Fechando o teste com cheiro; tiradas por engano: Vai dar dó de dar" in dito
+    assert "Amostra da revisão: 1 de 4 sem sentido achadas" in dito
+
+
 def _no_original(trechos, segundo):
     """O segundo do vídeo original que a versão mostra no segundo dado dela."""
     for a, b, v in trechos:
@@ -5087,6 +5143,9 @@ def test_os_textos_do_momento_vao_nos_vaos_dos_outros():
     assert vaos([_momento(0.5, 6.0, "Um")], [(0.3, 3.3)]) == [("Um", 3.55, 6.0)]
     assert vaos([_momento(8.0, 13.0, "Um"), _momento(13.0, 18.0, "Dois")], chamada) == [("Um", 8.0, 10.75), ("Dois", 14.25, 17.45)]
     assert vaos([], chamada) == vaos(None, ()) == []
+    # O que a chamada deixa com 1,4 s só fica quando dá para ler nesse tempo (o kit de gloss de 27/12/2026).
+    assert vaos([_momento(9.35, 13.0, "Esse marrom chegou cheio de marra")], chamada) == []
+    assert vaos([_momento(9.35, 13.0, "O marrom veio com marra")], chamada) == [("O marrom veio com marra", 9.35, 10.75)]
     # O que já se sabe do lugar dele vai junto, e o que veio da IA não muda.
     veio = _momento(1.0, 9.0, "Um", livre=False)
     assert edicao_video.momentos_nos_vaos([veio], (), 20.0) == [_momento(1.0, 4.2, "Um", livre=False)] and veio["fim"] == 9.0
@@ -5165,8 +5224,12 @@ def test_o_alto_de_cada_texto_do_momento_e_conferido_na_mesma_pergunta(monkeypat
     assert textos["momentos"] == [_momento(0.5, 3.0, "Já chega com o estojo")]
 
 
-def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantagem(monkeypatch, tmp_path):
+@pytest.mark.parametrize("estilo", ["", "normal", "zoeira"])
+def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantagem(monkeypatch, tmp_path, estilo):
+    # O modo assistente e o grupo dos amigos pedem o Normal pelo nome (estilos_da_edicao.estilo_da_vez), e o robô, sem nome nenhum:
+    # até 27/12/2026, só o do robô ganhava a historinha. A Zoeira que não sai também vai com a edição normal, inteira.
     import estilos_da_edicao
+    monkeypatch.setattr(estilos_da_edicao, "corpo", lambda *_a: ("a IA não respondeu", None))
     _versoes_de_mentira(monkeypatch)
     pedidos, editores = [], []
     monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", lambda video, nome, duracao, textos, na_cena: pedidos.append(
@@ -5182,7 +5245,7 @@ def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantage
     _textos_da_tela(monkeypatch, textos)
     monkeypatch.setattr(edicao_video.cena_da_frase, "LIGADA", False)
     anotado = {}
-    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", anotar=anotado)
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", anotar=anotado, estilo=estilo)
     assert pedidos == [("Mochila Escolar", 12.0, False)]
     assert editores == [("Você leva tudo arrumado", None, "Toque aqui embaixo", ["Já chega com o estojo"])]
     # O Editar ✏️ refaz com os mesmos textos; com a miniatura do outro lado, sem o lugar que foi conferido só neste.
@@ -5200,14 +5263,14 @@ def test_no_video_sem_fala_a_edicao_normal_leva_a_historinha_no_lugar_da_vantage
                  {"por_cima": [(10.0, 60.0, 12.0, 19.0, 0.0, 2.0)]}):
         pedidos.clear()
         _textos_da_tela(monkeypatch, dict(textos, **mais))
-        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar")
+        edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", estilo=estilo)
         assert pedidos == [] and editores[-1][1] == "Vários bolsos" and editores[-1][3] == [], mais
 
     def quebrado(*_args):
         raise RuntimeError("a IA caiu")
     monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", quebrado)
     _textos_da_tela(monkeypatch, textos)
-    assert edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar")[0] == ""
+    assert edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Mochila Escolar", estilo=estilo)[0] == ""
     assert editores[-1][1] == "Vários bolsos"
     linhas = edicao_video.registro_processos.sequencia("shopee_video", edicao_video.PROCESSO_DOS_TEXTOS_DO_MOMENTO,
                                                        "2000-01-01 00:00:00")
@@ -5325,6 +5388,38 @@ def test_a_frase_em_duas_falas_e_a_3a_formula_e_nenhuma_se_repete_no_video_segui
     assert "A Shopee:" not in pedidos[1]
 
 
+def test_sem_nenhuma_opcao_que_sirva_a_ia_escreve_outras_e_a_frase_generica_nunca_vai(monkeypatch):
+    # O exemplo do relógio de 27/12/2026 abriu com a frase da 1ª resposta, "Achado incrível que vai facilitar seu dia".
+    anotados = []
+    monkeypatch.setattr(edicao_video.registro_processos, "registrar",
+                        lambda robo, processo, resultado, detalhe="", ok=True, **_: anotados.append((processo, resultado, detalhe)))
+    ruins, boa = ["Relógio perfeito para você", "Chega de relógio que trava"], "Vejo quem ligou sem pegar o celular"
+
+    def com(opcoes, outras, primeira="Achado incrível que vai facilitar seu dia"):
+        pedidos = []
+
+        def de_novo():
+            pedidos.append(1)
+            return outras
+        textos = edicao_video._com_a_melhor_frase({"nome": "Relógio", "gancho": primeira}, opcoes, "Relógio Inteligente", de_novo=de_novo)
+        return textos["gancho"], len(pedidos), anotados[-1][1:]
+    assert com(ruins, [ruins[0], boa]) == (boa, 1, (edicao_video.UMA_DAS_OPCOES, "a 2ª"))
+    assert com([boa], ruins) == (boa, 0, (edicao_video.UMA_DAS_OPCOES, "a 1ª"))
+    # Sem nenhuma nas duas vezes: a da 1ª resposta fica, menos a que serve para qualquer produto.
+    assert com(ruins, ruins)[:2] == ("", 1) and anotados[-1][1] == edicao_video.SEM_NENHUMA_FRASE
+    assert com(ruins, [], "O despertador mora no meu pulso")[:2] == ("O despertador mora no meu pulso", 1)
+    assert anotados[-1][1] == edicao_video.A_DA_PRIMEIRA_RESPOSTA
+
+
+@pytest.mark.parametrize("escrita, certa", [
+    ("Garanta o seu toque aqui embaixo", "Garanta o seu! Toque aqui"), ("Leve a sua clique no produto", "Leve a sua! Clique no produto"),
+    ("Toque aqui embaixo garanta o seu", "Toque aqui embaixo!"), ("Garanta o seu aqui embaixo", "Garanta o seu aqui embaixo"),
+    ("Dê o seu toque no look", "Dê o seu toque no look"), ("Toque no produto e garanta", "Toque no produto e garanta")])
+def test_a_chamada_com_duas_frases_coladas_ganha_a_pontuacao(escrita, certa):
+    # O exemplo do relógio de 27/12/2026: "GARANTA O SEU TOQUE AQUI EMBAIXO" parece que a pessoa garante um toque.
+    assert edicao_video._vantagem_e_chamada({"chamada": escrita}, {})["chamada"] == certa
+
+
 def test_sem_a_cena_a_resposta_da_shopee_vai_na_ultima_linha_do_vidro(monkeypatch):
     textos = {"gancho": "Eu: não sei onde guardar as cobertas", "nome": "Baú", "vantagem": "", "chamada": "Toque aqui",
               edicao_video.CHAVE_DAS_MANCHETES: edicao_video.MANCHETES_NO_VIDRO}
@@ -5427,7 +5522,7 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     pedidos, respostas = [], []
     video = {"mostra": "a mão empurra o fundo e o gelo solta inteiro", "dor": "o gelo gruda na forma", "marcas": ["Tal"],
              "nome": "Forma de Gelo", "vantagem": "Solta fácil", "capa": "Forma de gelo com tampa", "chamada": "Veja aqui",
-             "gancho": "Achei na Shopee a forma ideal"}
+             "gancho": "Achei na Shopee a forma que solta"}
 
     async def analisar(arquivo, prompt, imagens=None):
         return json.dumps(video)
@@ -5466,13 +5561,17 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     # Sem a fórmula, a frase também pode dizer para quem é o produto, quando ele é de um grupo certo de pessoas.
     assert "Quem mora de aluguel precisa disso" in pedidos[0]
     assert frase(False, "Quem faz festa em casa precisa disso", "O gelo sai fácil") == "Quem faz festa em casa precisa disso"
-    # Nenhuma opção serve, ou a IA não responde: fica a da 1ª resposta.
-    assert frase(True, "Achei na Shopee a forma top") == "Achei na Shopee a forma ideal"
+    # Nenhuma opção serve, ou a IA não responde, nem na 2ª vez: fica a da 1ª resposta, menos a que serve para qualquer produto.
+    assert frase(True, "Achei na Shopee a forma top") == video["gancho"]
+    assert sum("3 primeiros segundos" in pedido for pedido in pedidos) == 2
     respostas[:] = ["sem json"]
     assert edicao_video.textos_da_tela("v.mp4", "Forma", edicao_video.SEM_MINIATURA)["gancho"] == video["gancho"]
+    video["gancho"] = "Achei na Shopee a forma ideal"
+    assert frase(True, "Achei na Shopee a forma top") == ""
     linhas = [(l[2], l[3], l[5]) for l in rp.contagem("2000-01-01 00:00:00") if l[1] == edicao_video.PROCESSO_DA_MELHOR_FRASE]
     assert sorted(linhas) == [
         ("a da 1ª resposta", "a IA não deu as opções", 1), ("a da 1ª resposta", "serve para qualquer produto", 1),
+        ("nenhuma: o nome no lugar", "serve para qualquer produto", 1),
         ("uma das opções", "a 1ª", 1), ("uma das opções", "a 2ª", 1), ("uma das opções", "a 7ª", 1)]
     # A que manda parar com o incômodo (o livrinho dos ganchos da aula 101 do curso 26) também só entra na metade sem a fórmula.
     assert frase(False, "Pare de bater a forma na pia", "O gelo sai fácil") == "Pare de bater a forma na pia"
@@ -6593,6 +6692,21 @@ def test_o_comercial_da_foto_vai_com_a_miniatura_e_os_textos_ao_lado_dela(monkey
     assert textos_do_estilo == [direita, None, esquerda]
 
 
+def test_o_estilo_recebe_o_canto_em_que_a_miniatura_ficou(monkeypatch, tmp_path):
+    # Com a coisa do criador no canto dela, a miniatura vai ao outro (P213 1), e os textos do estilo no alto vão ao lado certo.
+    _versoes_de_mentira(monkeypatch)
+    cantos = []
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *_, **__: {
+        "gancho": "O relógio que faltava", "chamada": "Toque no produto", "lugar": "alto", "falas": [], "legendas": []})
+    monkeypatch.setattr(edicao_video, "canto_da_miniatura", lambda video, textos, lado: edicao_video.MINIATURA_A_ESQUERDA)
+    monkeypatch.setattr(edicao_video, "_corpo_do_estilo", lambda video, estilo, produto, textos, destino, escolhas, *resto:
+                        cantos.append(escolhas["miniatura"]) or ("estilo.mp4", "Dinâmico", None))
+    monkeypatch.setattr(edicao_video, "editar_2", lambda *a, **k: ("", {"textos": [], "legendas": 0}))
+    monkeypatch.setattr(edicao_video, "_largar_o_corpo", lambda corpo: None)
+    edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Relógio", estilo="dinamico")
+    assert cantos == [edicao_video.MINIATURA_A_ESQUERDA]
+
+
 def test_o_estilo_sabe_que_o_video_vai_com_o_rotulo_de_ia(monkeypatch, tmp_path):
     # O vestido de 26/12/2026: a seta subia com o cartão do app, e a legenda do estilo não.
     import estilos_da_edicao
@@ -6826,6 +6940,46 @@ def test_a_miniatura_desce_ate_embaixo_do_que_o_criador_pos_nos_dois_cantos(monk
     assert len(pedidas) == quantas
 
 
+def test_os_textos_e_a_chamada_descem_junto_com_a_miniatura():
+    # O kit de gloss de 27/12/2026: com o título do criador no alto o vídeo todo, a miniatura descia, e a chamada vermelha sumia.
+    direita, desce = edicao_video.MINIATURA_A_DIREITA, 204
+    titulo = [POV_NO_MEIO_DO_ALTO[:5] + (18.0,)]
+    textos = [(None, None), ("Brilha sem grudar", edicao_video.VIDRO), ("Garanta o seu", edicao_video.FUNDO_DA_CHAMADA)]
+    momentos = [{"inicio": 0.5, "fim": 3.0, "texto": "Abri a caixa agora", "forte": "agora", "livre": True}]
+    fora = {}
+    assert edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], titulo, fora, momentos=momentos) == ([], [])
+    assert fora == {"pelo_criador": 3, "pelo_produto": 0}
+    no_alto, postos = edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], momentos=momentos)
+    abaixo, tambem = edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], titulo, momentos=momentos, desce=desce)
+    assert tambem == postos and "Garanta o seu" in postos and len(postos) == 3
+    assert [(l[1], l[2], l[3], l[4] + desce) for l in no_alto] == [l[1:] for l in abaixo]
+    # Ao lado dela, embaixo do texto dele e acima da seta.
+    for _imagem, _inicio, _fim, _x, y in abaixo:
+        assert y > POV_NO_MEIO_DO_ALTO[3] * 12.8 and y < edicao_video.caixa_das_setinhas(edicao_video.SUBIDA_COM_O_ROTULO_DE_IA)[1] - 60
+    # O que chegaria à seta não entra.
+    assert edicao_video._letreiros(textos, "alto", 18.0, direita, ["alto"], titulo, momentos=momentos, desce=480) == ([], [])
+    # A conferência vê o lugar em que cada um vai entrar.
+    deles = {"gancho": "Já sei o que dar de presente", "vantagem": "Brilha sem grudar", "chamada": "Garanta o seu", "manchetes": "vidro"}
+    for lado in edicao_video.LADOS_DA_MINIATURA:
+        de_antes, de_agora = edicao_video.caixas_do_alto(deles, lado), edicao_video.caixas_do_alto(dict(deles, desce=desce), lado)
+        assert de_agora == [(x1, y1 + desce, x2, y2 + desce) for x1, y1, x2, y2 in de_antes]
+        x1, y1, x2, y2 = edicao_video.caixa_do_alto(lado)
+        assert edicao_video.caixa_do_alto(lado, desce) == (x1, y1 + desce, x2, y2 + desce)
+
+
+def test_a_conferencia_dos_textos_do_momento_tambem_desce(monkeypatch):
+    lugares = []
+    monkeypatch.setattr(edicao_video.videos, "duracao", lambda *_a: 18.0)
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda _v, vistos, *_a, **_k: (lugares.append(vistos) or [False] * len(vistos), ""))
+    textos = {"gancho": "Já sei o que dar", "vantagem": "", "chamada": "Garanta o seu", "manchetes": "vidro",
+              "momentos": [{"inicio": 5.0, "fim": 8.0, "texto": "Abri a caixa agora", "forte": "agora"}]}
+    for desce in (0, 204):
+        edicao_video.conferir_o_alto("v.mp4", dict(textos, desce=desce), na_cena=True)
+    antes, agora = lugares
+    assert len(antes) == len(agora) >= 2
+    assert [(i, f, (x1, y1 + 204, x2, y2 + 204)) for i, f, (x1, y1, x2, y2) in antes] == agora
+
+
 def test_as_escolhas_guardam_o_quanto_ela_desceu_e_o_centro_desce_junto():
     abaixo = edicao_video.MINIATURA_ABAIXO
     assert edicao_video.escolhas_certas({abaixo: [204, 120]})[abaixo] == [204, 120]
@@ -6833,6 +6987,30 @@ def test_as_escolhas_guardam_o_quanto_ela_desceu_e_o_centro_desce_junto():
         assert abaixo not in edicao_video.escolhas_certas({abaixo: errado})
     x, y = edicao_video.centro_da_miniatura(120)
     assert edicao_video.centro_da_miniatura(120, desce=204) == (x, y + 204)
+
+
+@pytest.mark.parametrize("estilo", ["", "normal"])
+def test_com_o_titulo_do_criador_no_alto_a_normal_tambem_ganha_os_textos_curtos(monkeypatch, tmp_path, estilo):
+    _versoes_de_mentira(monkeypatch)
+    _textos_da_tela(monkeypatch, {"nome": "Kit de gloss", "gancho": "Já sei o que dar", "vantagem": "Brilha", "chamada": "Garanta o seu",
+                                  "manchetes": "vidro", "legendas": [], "lugares": ["alto"], "canto_ocupado": True,
+                                  "outro_canto_ocupado": True, "por_cima": [POV_NO_MEIO_DO_ALTO]})
+    monkeypatch.setattr(estilos_da_edicao, "textos_da_normal", lambda *_a, **_k: [
+        {"inicio": 3.0, "fim": 6.0, "texto": "Abri a caixa agora", "forte": "agora"}])
+    vistos, recebidos = [], []
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda _v, lugares, _n, o_que, **_k: (
+        vistos.append((o_que, [lugar[2][1] for lugar in lugares])) or [False] * len(lugares), ""))
+
+    def editar_2(*_a, escolhas=None, momentos=(), **_mais):
+        recebidos.append((escolhas.get(edicao_video.MINIATURA_ABAIXO), [momento["texto"] for momento in momentos]))
+        return "", {"textos": [], "legendas": 0}
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    motivo, _como, _porque = edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Kit de gloss",
+                                                             escolhas=edicao_video.ESCOLHAS_PADRAO, estilo=estilo)
+    assert motivo == "" and recebidos == [([204, edicao_video.LARGURA_DA_MINIATURA], ["Abri a caixa agora"])]
+    # Primeiro a miniatura, e os textos conferidos já embaixo do título dele.
+    assert vistos[0][0] == edicao_video.A_FOTO_DO_ANUNCIO
+    assert vistos[1][0] == edicao_video.UM_TEXTO_NOSSO and min(vistos[1][1]) > POV_NO_MEIO_DO_ALTO[3] * 12.8
 
 
 def test_no_que_vai_ao_ar_ela_vai_embaixo_do_texto_do_criador_e_o_editar_a_repete(monkeypatch, tmp_path):

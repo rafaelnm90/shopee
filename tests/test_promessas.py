@@ -84,6 +84,33 @@ def test_resultado_no_corpo_de_quem_usa_e_promessa():
     assert promessas.promessa("Faz o cabelo crescer", "Tônico do Crescimento Capilar") == promessas.PROMETE_NO_CORPO
 
 
+def test_a_boca_e_a_pele_que_param_de_ressecar_sao_promessa():
+    # As frases do óleo labial na amostra das 5h43 de 27/12/2026.
+    for texto in ("Pare de sofrer com a boca descamando", "Meus lábios não ressecam mais", "Minha boca nunca mais descascou",
+                  "Nunca mais fiquei com a boca seca", "Acabou a boca rachada no frio", "Adeus, calcanhar rachado",
+                  "Chega de ressecamento na pele", "Meu cabelo não resseca mais"):
+        assert promessas.promessa(texto, "Óleo Labial Hidratante") == promessas.PROMETE_NO_CORPO, texto
+    for texto in ("Lábios hidratados o dia inteiro", "POV: você come no carro sem derrubar nada", "Cozinhe sem sujar quase nada"):
+        assert promessas.promessa(texto) == promessas.PROMETE_DEMAIS, texto
+    for texto in ("Minha boca ficou macia e hidratada", "Descasca o alho sem sujar a mão", "Descasca o fio em um segundo",
+                  "A mão segura firme e descasca tudo", "A roupa seca na varanda", "Eu: derrubo o lanche no banco do carro",
+                  "O cabelo seca enquanto eu me arrumo"):
+        assert promessas.promessa(texto) == "", texto
+
+
+def test_resultado_com_prazo_e_promessa():
+    # A aula 137 do curso 26 (27/12/2026): "elimine", "acabe com" e "em 12 dias" são o que mais dá vídeo restrito.
+    for texto in ("Elimine manchas em 12 dias", "Resultado em 7 dias", "Cabelo novo em três lavagens", "Mudou em só uma semana",
+                  "Senti diferença já no primeiro uso", "Brilha desde a primeira aplicação", "Resultado imediato", "Em 1 mês já não parece o mesmo"):
+        assert promessas.promessa(texto) == promessas.PROMETE_COM_PRAZO, texto
+    for texto in ("Coube a roupa de 3 dias", "Foi comigo em 5 dias de praia", "Pipoca pronta em 5 minutos", "Usei no primeiro dia de aula",
+                  "Paguei e chegou", "Em casa todo mundo quer um", "Um para cada dia da semana"):
+        assert promessas.promessa(texto) == "", texto
+    # "Mancha", sozinha: a do sofá pode, a da pele não.
+    assert promessas.promessa("Some com as manchas", "Escova Elétrica Limpa Estofado") == ""
+    assert promessas.promessa("Some com as manchas", "Creme Clareador de Axilas 60g") == promessas.PROMETE_NO_CORPO
+
+
 def test_o_que_o_produto_faz_pelo_nome_dele_nao_e_promessa():
     assert promessas.promessa("Ele massageia o pescoço", "Massageador de Pescoço Elétrico") == ""
     assert promessas.promessa("Alinha a postura", "Corretor Postural") == ""
@@ -91,6 +118,9 @@ def test_o_que_o_produto_faz_pelo_nome_dele_nao_e_promessa():
     assert promessas.promessa("Não marca o corpo", "Calcinha Sem Marcar") == ""
     # A promessa por cima do que ele faz continua sendo uma.
     assert promessas.promessa("Massageia e alivia a dor", "Massageador de Pescoço") == promessas.PROMETE_SAUDE
+    # Com o acento também: "Alívio imediato do estresse" passou no brinquedo de apertar de 27/12/2026, que tem o alívio no nome.
+    for texto in ("Alívio imediato do estresse", "Um alivio para as costas", "Aliviou na hora"):
+        assert promessas.promessa(texto, "Brinquedo Sensorial de Alívio de Estresse") == promessas.PROMETE_SAUDE
     assert promessas.promessa("Massageia os pés", "Chinelo Slide") == promessas.PROMETE_SAUDE
 
 
@@ -139,6 +169,34 @@ def test_a_frase_so_afirma_o_que_alguem_disse_ou_mostrou():
     assert edicao_video._sem_promessa_nos_textos(dict(com_a_fala), vestido) == com_a_fala
 
 
+def test_a_queixa_do_produto_dos_outros_promete_que_o_nosso_nao_tem_o_defeito():
+    # Os exemplos do relógio de 27/12/2026: as duas primeiras abriram o vídeo, e a terceira foi para a tela no meio dele. O anúncio não
+    # falava da bateria, da pulseira nem do material.
+    relogio, porque = "Relógio Inteligente Smartwatch Pulseira Silicone", edicao_video.por_que_a_frase_do_comeco_nao_serve
+    for frase in ("Chega de relógio que trava no pulso", "Chega de relógio que descarrega rápido", "Eu: meu relógio vive descarregando",
+                  "Pare de comprar relógio que quebra", "Cansada de ficar com o relógio sem bateria", "Nunca mais comprei fone que falha"):
+        assert porque(frase, relogio, frase.startswith("Eu:"), dito=relogio) == promessas.AFIRMA_SEM_PROVA, frase
+    assert promessas.promessa("O material resiste ao uso diário") == promessas.PROMETE_DEMAIS
+    assert promessas.promessa("Aguenta o dia a dia") == promessas.PROMETE_DEMAIS == promessas.promessa("A bateria dura dias")
+    assert promessas.promessa("Cansada de sandália que machuca") == promessas.PROMETE_DEMAIS
+    # Com o nome do anúncio ou a fala dizendo, a frase pode.
+    for frase, prova in (("Chega de relógio que descarrega rápido", relogio + " Bateria 10 Dias"),
+                         ("Pulseira resistente", "Relógio Resistente à Água"), ("Chega de sacola que rasga", "Sacola Reforçada 30kg"),
+                         ("Chega de garrafa que vaza", "Garrafa Com Vedação"), ("Alça reforçada", "Mochila Alça Reforcada")):
+        assert promessas.sem_prova(frase, "Produto Novo") == promessas.AFIRMA_SEM_PROVA and promessas.sem_prova(frase, prova) == "", frase
+    assert porque("Chega de relógio que descarrega rápido", relogio, dito=relogio + " e a bateria dele dura") == ""
+    # O incômodo que o vídeo mostra resolvido continua valendo.
+    for frase in ("Pare de torcer o pano na mão", "Chega de gaveta bagunçada", "Eu: nunca acho nada nesta gaveta", "Pare de furar a parede",
+                  "Quem resiste a essa mochila", "Não resisti a essa mochila", "Pare de quebrar a cabeça com fio solto",
+                  "Achei na Shopee a serra que não trava", "A alça solta vira pochete"):
+        assert promessas.promessa(frase) == "" == promessas.sem_prova(frase, "Produto Novo"), frase
+    # Nem os textos dos estilos nem a voz, e a IA já recebe a regra.
+    curtos = [{"inicio": n * 3, "texto": texto} for n, texto in enumerate(("O material resiste a tudo", "Alça reforçada", "Cabe na bolsa"))]
+    assert [texto["texto"] for texto in estilos_da_edicao._textos_curtos(curtos, 15, nome=relogio)] == ["Cabe na bolsa"]
+    assert narracao_shopee_video.por_que_a_voz_nao_diz("Chega de relógio que trava.", relogio) == promessas.AFIRMA_SEM_PROVA
+    assert "Chega de relógio que descarrega" in edicao_video.PROMPT_DA_FRASE_DO_COMECO
+
+
 def test_os_outros_textos_tambem_pedem_a_prova():
     # A capa só tem o nome; os textos dos estilos e a voz passam depois pelos quadros da hora deles, que provam o tecido esticando,
     # mas não o que imagem nenhuma mostra.
@@ -147,7 +205,7 @@ def test_os_outros_textos_tambem_pedem_a_prova():
     curtos = [{"inicio": n * 3, "texto": texto} for n, texto in enumerate(("Estica de verdade", "Seca rápido no varal", "Bolsa de couro"))]
     assert [texto["texto"] for texto in estilos_da_edicao._textos_curtos(curtos, 15, nome="Vestido Longo")] == ["Estica de verdade"]
     assert narracao_shopee_video.por_que_a_voz_nao_diz("Olha só, seca rápido.", "Vestido") == promessas.AFIRMA_SEM_PROVA
-    assert promessas.AFIRMA_SEM_PROVA in narracao_shopee_video.PROIBIDAS
+    assert {promessas.AFIRMA_SEM_PROVA, promessas.PROMETE_COM_PRAZO} <= set(narracao_shopee_video.PROIBIDAS)
 
 
 def test_os_textos_dos_estilos_nao_prometem():

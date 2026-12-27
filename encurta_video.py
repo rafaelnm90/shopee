@@ -11,6 +11,7 @@ exemplos ao lado do inteiro antes de ligar. As amostras saem pelo video_ia.yml (
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import json
+import logging
 import math
 import os
 import re
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import time
 
+import api_gemini
 import avisar_rafael
 import edicao_video
 import estilos_da_edicao
@@ -28,6 +30,8 @@ import narracao_shopee_video as narracao
 import registro_processos
 import separacao_shopee_video as separacao
 import videos
+
+logger = logging.getLogger(__name__)
 
 LIGADO = False
 
@@ -41,6 +45,7 @@ PEDACO = (1.6, 3.2)             # s de cada pedaço
 BEIRADA = 0.12                  # s que ficam de fora em volta da troca de cena, onde os dois quadros se misturam
 MAIS_PEDACOS = 28               # quantos a IA vê, um por imagem
 PARTES_DO_PEDACO = (0.15, 0.5, 0.85)
+SEGUIDOS_DA_CENA = 2            # pedaços em fila da mesma cena: com mais, o vídeo curto para nela, e a pessoa desiste do mesmo jeito
 SUMICO_DA_MUSICA = 0.8          # s do fim em que a música some
 
 PROCESSO = "edição do vídeo: encurtado"
@@ -59,6 +64,7 @@ PEDIDO = (
     "- \"fecha\": o último, com o produto inteiro ou o resultado.\n"
     "Deixe de fora o pedaço parado, tremido, escuro ou desfocado, o que não mostra o produto, o que tem a mão tampando o produto, o que "
     "mostra preço, telefone, site ou nome de loja, e o que tem um texto que começa ou acaba noutro pedaço.\n"
+    "{cenas}"
     "\"passo_a_passo\": true só quando o vídeo ensina uma coisa em etapas que não fazem sentido se faltar uma (uma receita, uma "
     "montagem).\n"
     "Responda só com um JSON, como {{\"abre\": 7, \"meio\": [2, 4, 9, 12, 15, 18], \"fecha\": 21, \"passo_a_passo\": false}}."
@@ -84,16 +90,10 @@ def ninguem_fala(video):
 
 def trocas_de_cena(video, duracao):
     """
-    [(início, fim)] de cada troca de cena do vídeo, na ordem: as da nota do ffmpeg e as medidas nos quadros pequenos (videos.passagens),
-    que pegam o corte entre duas cenas parecidas e a mistura das duas imagens, que nunca pode sobrar na ponta de um pedaço.
+    [(início, fim)] de cada troca de cena do vídeo, na ordem (videos.trocas_de_cena), sem as das duas pontas: a mistura de duas cenas
+    nunca pode sobrar na ponta de um pedaço.
     """
-    juntas = []
-    for inicio, fim in sorted([(t, t) for t in videos.cortes(video)] + videos.passagens(video)):
-        if juntas and inicio - juntas[-1][1] <= videos.TROCA_JUNTA_S:
-            juntas[-1] = (juntas[-1][0], max(fim, juntas[-1][1]))
-        elif BEIRADA < inicio and fim < duracao - BEIRADA:
-            juntas.append((inicio, fim))
-    return juntas
+    return [(inicio, fim) for inicio, fim in videos.trocas_de_cena(video) if BEIRADA < inicio and fim < duracao - BEIRADA]
 
 
 def pedacos(video, duracao):
@@ -142,6 +142,37 @@ def _os_da_resposta(resposta, quantos):
     return [n for n in [abre, *meio, fecha if fecha != abre else None] if n], dados.get("passo_a_passo") is True
 
 
+def _emendam(partes, numero):
+    """O pedaço seguinte a este (o número dele) continua a mesma cena? Entre duas cenas, fica de fora a BEIRADA da troca."""
+    return numero < len(partes) and partes[numero][0] - partes[numero - 1][1] < 0.01
+
+
+def _das_mesmas_cenas(partes):
+    """A linha do pedido com os pedaços de cada cena comprida, de que só entram SEGUIDOS_DA_CENA em fila; "" sem nenhuma."""
+    cenas, comeca = [], 1
+    for numero in range(1, len(partes) + 1):
+        if not _emendam(partes, numero):
+            if numero - comeca >= SEGUIDOS_DA_CENA:
+                cenas.append(f"{comeca} a {numero}")
+            comeca = numero + 1
+    return (f"Estes pedaços são da mesma cena, sem corte entre eles: {'; '.join(cenas)}. De cada uma, escolha poucos e nunca três em "
+            "fila: a tela parada na mesma coisa cansa.\n") if cenas else ""
+
+
+def _sem_parar_na_cena(numeros, partes):
+    """
+    Os pedaços escolhidos com até SEGUIDOS_DA_CENA em fila na mesma cena: da fila maior ficam o primeiro e o último, os mais
+    diferentes entre si. No relógio de 27/12/2026, quase 9 dos 22 segundos eram a mesma lista rolando na tela.
+    """
+    saida, fila = [], []
+    for numero in [*numeros, 0]:
+        if fila and not (numero == fila[-1] + 1 and _emendam(partes, fila[-1])):
+            saida += fila if len(fila) <= SEGUIDOS_DA_CENA else [fila[0], fila[-1]]
+            fila = []
+        fila.append(numero)
+    return saida
+
+
 def _que_cabem(numeros, partes):
     """Os pedaços escolhidos que cabem no ALVO: do meio saem antes os que emendam no vizinho, que mostram quase a mesma coisa."""
     numeros = list(numeros)
@@ -160,13 +191,13 @@ def escolher(video, nome, duracao, partes):
     """([(início, fim)] do vídeo curto, na ordem dele, ""), ou ([], o porquê fixo) quando ele fica inteiro."""
     quantos = max(5, round(sum(ALVO) / 2 / (sum(fim - inicio for inicio, fim in partes) / len(partes))))
     resposta = estilos_da_edicao.perguntar_com_as_imagens(video, partes, duracao, PEDIDO.format(
-        nome=nome, segundos=round(duracao), quantos=quantos), partes=PARTES_DO_PEDACO)
+        nome=nome, segundos=round(duracao), quantos=quantos, cenas=_das_mesmas_cenas(partes)), partes=PARTES_DO_PEDACO)
     numeros, passo_a_passo = _os_da_resposta(resposta, len(partes))
     if passo_a_passo:
         return [], PASSO_A_PASSO
     if not numeros:
         return [], SEM_A_IA
-    escolhidos = [partes[n - 1] for n in _que_cabem(numeros, partes)]
+    escolhidos = [partes[n - 1] for n in _que_cabem(_sem_parar_na_cena(numeros, partes), partes)]
     if sum(fim - inicio for inicio, fim in escolhidos) < ALVO[0] * 0.8:
         return [], POUCOS
     return escolhidos, ""
@@ -255,9 +286,29 @@ def encurtar(video, nome, destino):
     return escolhidos
 
 
+PRAZO_A_MAIS_S = 45             # s de IA que o comprido pede a mais no vídeo pedido na hora: ouvir se há fala e ver os pedaços
+
+
+def para_postar(video, nome, destino):
+    """
+    destino, com o vídeo encurtado, para a edição usar no lugar do comprido, ou "" quando ele vai inteiro (encurtar). Desligado (LIGADO) ou
+    com um erro, vai sempre inteiro. Usado pelos rascunhos do robô (robo_shopee_video), pelo modo assistente e pelo grupo dos amigos
+    (assistente_shopee_video._editar), antes da narração e da separação da voz.
+    """
+    if not LIGADO or not nome or videos.duracao(video) <= COMPRIDO:
+        return ""
+    api_gemini.prazo_a_mais(PRAZO_A_MAIS_S)
+    try:
+        return destino if encurtar(video, nome, destino) else ""
+    except Exception as e:
+        logger.warning(f"⚠️ [Shopee Vídeo] O vídeo comprido vai inteiro, o encurtador deu erro: {type(e).__name__}")
+        _registrar(INTEIRO, f"erro: {type(e).__name__}")
+        return ""
+
+
 # --- As amostras para o Rafael ver (P475 1) ---
 
-VIDEOS_OLHADOS = 60
+VIDEOS_OLHADOS = 250               # os compridos são poucos: a fila do Viral e o pack inteiros
 ESTILOS_DAS_AMOSTRAS = (estilos_da_edicao.DINAMICO, estilos_da_edicao.NORMAL, estilos_da_edicao.ZOEIRA)
 DO_CLAUDE = "mudanca_curto"         # o vídeo que o Claude mandou para a amostra, com o link do produto gravado no arquivo
 
@@ -299,42 +350,53 @@ def contar():
     return 0
 
 
-def fazer_as_amostras(quantas=3):
+def fazer_as_amostras(quantas=3, de_novo=None):
     """
     No servidor: `quantas` amostras, cada uma com o vídeo como veio, o inteiro editado e o encurtado editado, no mesmo estilo: os dois
-    editados na PASTA_DOS_EXEMPLOS e uma cópia leve de tudo nos casos do Claude (casos_robo). Nada é postado nem mandado a ninguém, e o log
-    só tem números e motivos fixos.
+    editados na PASTA_DOS_EXEMPLOS e uma cópia leve de tudo nos casos do Claude (casos_robo). de_novo: {os segundos do vídeo como veio:
+    (o número, a versão, "inteiro", "curto" ou "" para as duas)} das únicas a refazer, com as outras no lugar. Nada é postado nem
+    mandado a ninguém, e o log só tem números e motivos fixos.
     """
     import casos_robo
     pasta = casos_robo.guardar(None, "curtos", "amostra", "o vídeo comprido sem fala encurtado (P475 1), para o Claude ver")
     if not pasta:
         print("O caso não abriu")
         return 1
-    shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
-    os.makedirs(PASTA_DOS_EXEMPLOS)
+    so_estes, faltam = bool(de_novo), dict(de_novo or {})
+    if so_estes:
+        quantas = len(faltam)
+    else:
+        shutil.rmtree(PASTA_DOS_EXEMPLOS, ignore_errors=True)
+    os.makedirs(PASTA_DOS_EXEMPLOS, exist_ok=True)
     feitas = 0
     for arquivo, link, duracao in compridos():
         if feitas >= quantas:
             break
-        if duracao > 61:                    # a Shopee Vídeo aceita até 1 minuto
+        if duracao > 61 or so_estes and round(duracao) not in faltam:    # a Shopee Vídeo aceita até 1 minuto
             continue
         produto = narracao._produto(link)
         if not produto:
             continue
         nome, foto, _link = produto
-        numero, comeco = feitas + 1, time.monotonic()
-        curto = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_curto_sem_edicao.mp4")
-        usados = encurtar(arquivo, nome, curto)
+        numero, versao = faltam[round(duracao)] if so_estes else (feitas + 1, "")
+        comeco, curto = time.monotonic(), os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_curto_sem_edicao.mp4")
+        # Só uma das versões: o encurtado de antes fica, com os pedaços que a IA já escolheu.
+        usados = encurtar(arquivo, nome, curto) if not versao else [(0.0, videos.duracao(curto))]
         if not usados:
             motivo = registro_processos.sequencia("shopee_video", PROCESSO, "2000-01-01 00:00:00")
             print(f"Vídeo de {duracao:.0f} s fica inteiro: {motivo[-1][3] if motivo else 'sem o porquê'}")
-            continue
-        estilo = ESTILOS_DAS_AMOSTRAS[feitas % len(ESTILOS_DAS_AMOSTRAS)]
+            continue    # o pedido segue de pé para outro do mesmo tamanho, e nunca passa para um vídeo que não foi pedido
+        faltam.pop(round(duracao), None)
+        estilo = ESTILOS_DAS_AMOSTRAS[(numero - 1) % len(ESTILOS_DAS_AMOSTRAS)]
         como, anotado = [], {}
         for entrada, sobra in ((arquivo, "inteiro"), (curto, "curto")):
+            if versao not in ("", sobra):
+                continue
             destino = os.path.join(PASTA_DOS_EXEMPLOS, f"{numero}_{sobra}.mp4")
+            estilos_da_edicao.ULTIMO.clear()
             motivo, jeito, _detalhe = edicao_video.editar_para_postar(entrada, foto, destino, nome, estilo=estilo,
                                                                       anotar=anotado.setdefault(sobra, {}))
+            anotado[sobra]["textos_do_estilo"] = (estilos_da_edicao.ULTIMO.get("marcas") or {}).get("diario") or []
             segundos = f" ({videos.duracao(destino):.0f} s)" if os.path.exists(destino) else ""
             como.append(f"{sobra}: {motivo or jeito}{segundos}")
         for video, sobra in ((arquivo, "como_veio"), (curto, "curto_sem_edicao"), *(
@@ -382,8 +444,11 @@ def main(argumentos):
         return mandar_as_amostras(argumentos[1] if len(argumentos) > 1 else "")
     if argumentos[:1] == ["amostras"]:
         quantas = argumentos[1] if len(argumentos) > 1 else ""
-        return fazer_as_amostras(int(quantas) if quantas.isdigit() else 3)
-    print("uso: encurta_video.py contar | amostras [QUANTAS] | mandar N,N,N")
+        de_novo = {int(segundos): (int(numero), versao) for numero, segundos, versao in
+                   re.findall(r"\b(\d):(\d{2})(?::(inteiro|curto))?\b", quantas)}
+        return fazer_as_amostras(int(quantas) if quantas.isdigit() else 3, de_novo or None)
+    print("uso: encurta_video.py contar | amostras [QUANTAS ou, para refazer só algumas, NÚMERO:SEGUNDOS[:inteiro|:curto],...] | "
+          "mandar N,N,N")
     return 2
 
 

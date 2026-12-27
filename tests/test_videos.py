@@ -916,22 +916,33 @@ MANDAM_VIDEO = {"send_video": "para_o_telegram", "answer_video": "para_o_telegra
 
 
 def _envios_de_video():
+    """(o arquivo, o envio, o que ele leva em **) de cada um; o nome de uma variável (**medidas) vale pelo que a função pôs nela antes."""
     for caminho in sorted(glob.glob(os.path.join(PASTA, "*.py"))):
         with open(caminho, encoding="utf-8") as arquivo:
             arvore = ast.parse(arquivo.read())
-        for no in ast.walk(arvore):
-            if isinstance(no, ast.Call) and getattr(no.func, "attr", "") in MANDAM_VIDEO:
-                yield os.path.basename(caminho), no
+        for funcao in ast.walk(arvore):
+            if not isinstance(funcao, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            postos = {}
+            for no in ast.walk(funcao):
+                if isinstance(no, ast.Assign):
+                    alvo, valor = no.targets[0], no.value
+                    juntos = zip(alvo.elts, valor.elts) if isinstance(alvo, ast.Tuple) and isinstance(valor, ast.Tuple) else [(alvo, valor)]
+                    postos.update({nome.id: ast.unparse(posto) for nome, posto in juntos if isinstance(nome, ast.Name)})
+            for no in ast.walk(funcao):
+                if isinstance(no, ast.Call) and getattr(no.func, "attr", "") in MANDAM_VIDEO:
+                    soltos = [ast.unparse(chave.value) for chave in no.keywords if chave.arg is None]
+                    yield os.path.basename(caminho), no, [postos.get(solto, solto) for solto in soltos]
 
 
 def test_todo_envio_de_video_do_disco_leva_as_medidas():
     faltam, conferidos = [], 0
-    for nome, no in _envios_de_video():
+    for nome, no, soltos in _envios_de_video():
         video = next((chave.value for chave in no.keywords if chave.arg in ("video", "file")), None)
         if isinstance(video, ast.Name) and video.id in IDS_DO_TELEGRAM:
             continue
         conferidos += 1
-        if not any(chave.arg is None and MANDAM_VIDEO[no.func.attr] in ast.unparse(chave.value) for chave in no.keywords):
+        if not any(MANDAM_VIDEO[no.func.attr] in solto for solto in soltos):
             faltam.append(f"{nome}:{no.lineno}")
     assert not faltam, f"mande com **await videos.para_o_telegram(caminho): {faltam}"
     assert conferidos >= 18
@@ -1163,6 +1174,16 @@ def test_as_passagens_de_cena_pegam_o_corte_parecido_e_a_mistura_e_nao_a_camera_
     assert abs(mistura[0] - 3.55) <= 0.15 and abs(mistura[1] - 3.95) <= 0.15
     # Quem não abre não tem passagem nenhuma.
     assert videos.passagens(str(tmp_path / "nada.mp4")) == []
+    # As duas medidas juntas: o corte que só os quadros viram e a mistura, cada um uma vez.
+    assert [round(inicio) for inicio, _fim in videos.trocas_de_cena(video)] == [2, 4]
+
+
+def test_a_troca_que_a_nota_nao_ve_tambem_conta(monkeypatch):
+    # 27/12/2026: em 34 vídeos da fonte, a nota do ffmpeg deixava passar 32 trocas, e o texto de uma cena ficava com a seguinte.
+    monkeypatch.setattr(videos, "cortes", lambda caminho, limiar: [1.8, 2.7, 4.67] if limiar == 0.2 else [2.7])
+    monkeypatch.setattr(videos, "passagens", lambda caminho: [(1.8, 1.8), (3.2, 3.2), (4.6, 4.87)])
+    assert videos.trocas_de_cena("v.mp4", 0.2) == [(1.8, 1.8), (2.7, 2.7), (3.2, 3.2), (4.6, 4.87)]
+    assert videos.trocas_de_cena("v.mp4") == [(1.8, 1.8), (2.7, 2.7), (3.2, 3.2), (4.6, 4.87)]
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")

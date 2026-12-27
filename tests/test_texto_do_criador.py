@@ -75,6 +75,40 @@ def test_a_fala_que_o_criador_ja_escreveu_nao_ganha_a_nossa_legenda():
     assert "legenda_no_video" not in tc.juntar({"legendas": legendas}, titulo)
 
 
+def _titulo_lido(*leituras):
+    return [{"caixa": (16.0, 81.0, 13.9, 18.4, inicio, fim), "palavras": palavras} for inicio, fim, palavras in leituras]
+
+
+# Como o leitor viu, em 27/12/2026, o "Pov: Não sei o que te dar de presente", parado o vídeo todo na letra fina e clara.
+O_TITULO_DO_GLOSS = _titulo_lido((0.1, 1.45, ["pre"]), (0.6, 2.45, ["presente"]), (1.6, 2.95, ["nao"]), (4.1, 5.45, ["que", "dar"]),
+                                 (5.1, 10.45, ["pov", "nao", "seio", "que"]), (7.6, 13.45, ["presente"]), (11.1, 15.45, ["nao"]),
+                                 (11.6, 12.95, ["dar"]), (12.1, 13.95, ["selo"]), (13.1, 15.45, ["pov"]), (14.1, 15.45, ["seio", "que"]))
+
+
+def test_os_nossos_embaixo_do_titulo_fixo_do_criador_so_com_o_sim_do_rafael(monkeypatch):
+    # A P52 (28/10/2026): o vídeo que já vem com texto na maior parte do tempo vai sem os nossos. Até ele responder, nada muda.
+    anotados = []
+    monkeypatch.setattr(tc.registro_processos, "registrar", lambda *a, **k: anotados.append(a[3]))
+    assert tc.NOSSOS_EMBAIXO_DO_TITULO is False and tc.e_um_titulo(O_TITULO_DO_GLOSS)
+    com_as_duas = {"legendas": [], "legenda_no_video": True, "texto_no_video": True}
+    textos = tc.juntar(dict(com_as_duas), O_TITULO_DO_GLOSS)
+    assert textos["legenda_no_video"] is textos["texto_no_video"] is True and "só um título fixo, sem fala" in anotados[-1]
+    monkeypatch.setattr(tc, "NOSSOS_EMBAIXO_DO_TITULO", True)
+    textos = tc.juntar(dict(com_as_duas), O_TITULO_DO_GLOSS)
+    assert textos["legenda_no_video"] is textos["texto_no_video"] is False and "só um título fixo, sem fala" in anotados[-1]
+    monkeypatch.setattr(ee.videos, "medidas_na_tela", lambda _v: (720, 1280))
+    assert ee.porque_nao_serve("v.mp4", dict(textos, por_cima=[]), 16.0) == ""
+    assert ee.porque_nao_serve("v.mp4", {"legendas": [], "legenda_no_video": True}, 16.0) == "o vídeo já tem texto próprio na tela"
+    # Os textos que mudam a cada cena são a historinha dele: o nosso não entra por cima dela.
+    muda = _titulo_lido((0.0, 3.0, ["olha", "essa", "caixa"]), (3.0, 6.0, ["abre", "dos", "lados"]), (6.0, 9.0, ["cabe", "tudo"]),
+                        (9.0, 12.0, ["leva", "para", "praia"]))
+    assert not tc.e_um_titulo(muda) and not tc.e_um_titulo([]) and not tc.e_um_titulo(None)
+    assert tc.juntar({"legendas": [], "legenda_no_video": True}, muda)["legenda_no_video"] is True
+    # Com alguém falando, ou sem a IA ter dito se fala, vale o que ela disse: duas legendas na tela é pior do que nenhuma.
+    for legendas in ({"legendas": [(0.0, 3.0, "Olha que gloss lindo")]}, {}):
+        assert tc.juntar(dict(legendas, legenda_no_video=True), O_TITULO_DO_GLOSS)["legenda_no_video"] is True
+
+
 def test_o_leitor_corre_ao_lado_da_ia_e_entra_nos_textos(monkeypatch):
     caixa = (34.0, 69.0, 47.0, 59.0, 0.0, 1.45)
     monkeypatch.setattr(tc, "achar", lambda video: [{"caixa": caixa, "palavras": ["forninho"]}])

@@ -1304,6 +1304,21 @@ def _medir_as_passagens(caminho, timeout):
     return [(round(inicio / QUADROS_DA_PASSAGEM, 2), round(fim / QUADROS_DA_PASSAGEM, 2)) for inicio, fim in juntas]
 
 
+def trocas_de_cena(caminho, limiar=0.30):
+    """
+    [(início, fim)] de cada troca de cena do próprio vídeo, em segundos, na ordem: as da nota do ffmpeg acima do limiar (cortes) e as
+    medidas nos quadros pequenos (passagens), as que se encostam juntas. Nos 34 vídeos da fonte medidos em 27/12/2026, a nota sozinha
+    deixava passar 32 trocas.
+    """
+    juntas = []
+    for inicio, fim in sorted([(t, t) for t in cortes(caminho, limiar)] + passagens(caminho)):
+        if juntas and inicio - juntas[-1][1] <= TROCA_JUNTA_S:
+            juntas[-1] = (juntas[-1][0], max(fim, juntas[-1][1]))
+        else:
+            juntas.append((inicio, fim))
+    return juntas
+
+
 # A marca que a ferramenta de IA grava dentro do vídeo que ela faz: a credencial C2PA, com o tipo da origem (Veo, Flow, Gemini,
 # Sora), e o rótulo AIGC das ferramentas da China. Ela não erra, mas some quando o vídeo passa por um editor ou é mandado pelo
 # celular: em 23/12/2026, 4 dos 122 vídeos da fila a tinham, e num deles a IA que olha a imagem disse "filmado, com certeza".

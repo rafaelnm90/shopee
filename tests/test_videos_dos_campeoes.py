@@ -18,6 +18,7 @@ from conftest import consultar, inserir, rodar
 
 AGORA = datetime(2026, 12, 23, 16, 0, tzinfo=campeoes.fuso_horario)
 PACK, VIGIADO, PELO_NOME, PROIBIDO, MEU = -1001, -1002, -1003, -1004, -1005
+GERAR_DE_VERDADE = api_gemini.gerar_texto_gemini          # a fixture base o troca
 
 
 def _pedido(item, nome, unidades, comissao, data="2026-12-10", tipo="Shopee Video", status="COMPLETED"):
@@ -59,7 +60,7 @@ def base(bm, monkeypatch):
         with open(video["arquivo"], encoding="utf-8") as arquivo:
             return arquivo.read()
 
-    async def confere(arquivo, _campeao, foto):
+    async def confere(arquivo, _campeao, foto, pelos_quadros=None):
         assert foto == b"foto"
         return feito.respostas.get(miolo({"arquivo": arquivo}), True)
 
@@ -246,14 +247,16 @@ def test_so_fica_o_video_do_produto_e_o_que_a_ia_nao_respondeu_volta(base):
     conta = _Conta(_Post(1, horas=2), _Post(2, horas=3), _Post(3, horas=4), _Post(4, horas=5), _Post(5, horas=6, miolo="comprido"),
                    _Post(6, horas=7, miolo="quebra"), _Post(7, horas=8))
     contas = rodar(campeoes.procurar(conta, AGORA))
-    assert contas["sem anúncio bom"] == 1 and _registros() == ["outro produto no vídeo"] + ["sem resposta da IA"] * 2
+    # Dois seguidos sem resposta param a busca; o que veio junto e nem chegou à IA (já usado) não recomeça a conta.
+    assert contas["sem anúncio bom"] == 1 and _registros() == ["outro produto no vídeo"] + ["sem resposta da IA"] * 2 + ["já usado"]
     assert not campeoes.guardados() and os.listdir(campeoes.PASTA) == []        # nada sobra no disco
     base.respostas = {}
     rodar(campeoes.procurar(conta, AGORA + timedelta(days=1)))
-    assert _registros()[3:] == ["guardado"] * 2                                  # o de outro produto não é olhado de novo
+    # O de outro produto e o já usado não são olhados de novo.
+    assert _registros()[4:] == ["guardado"] * 2 + ["fora do tempo da Shopee Vídeo", "não baixou"]
     db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(videos=[]))
     rodar(campeoes.procurar(conta, AGORA + timedelta(days=2)))
-    assert _registros()[5:] == ["já usado", "fora do tempo da Shopee Vídeo", "não baixou", "guardado"]
+    assert _registros()[8:] == ["não baixou", "guardado"]
 
 
 def test_o_campeao_com_videos_por_usar_nao_e_procurado_e_o_dia_tem_limite(base, monkeypatch):
@@ -954,7 +957,7 @@ def test_o_video_que_mostra_outro_produto_para_nos_quadros(monkeypatch):
     # O sim, a dúvida e a falta de resposta seguem para o vídeo inteiro, que é quem confirma.
     for da_ia in ('{"pode_ser": true}', "não sei", None, '{"pode_ser": "talvez"}'):
         assert conferir(da_ia) is True and len(vistos) == campeoes.VEZES_DA_IA
-    # Um em cada quatro dos que param nos quadros vai também ao vídeo inteiro, e o registro conta se eles acertaram; o do pedido do
+    # Parte dos que param nos quadros vai também ao vídeo inteiro, e o registro conta se eles acertaram; o do pedido do
     # Rafael, que está esperando, não.
     sorteio[0] = 0.0
     assert conferir(outro, pedido=True) is False and not vistos and not registros
@@ -965,6 +968,126 @@ def test_o_video_que_mostra_outro_produto_para_nos_quadros(monkeypatch):
     assert conferir(outro) is None
     assert registros == [(campeoes.PROCESSO_DOS_QUADROS, campeoes.QUADROS_ERRADOS, False),
                          (campeoes.PROCESSO_DOS_QUADROS, campeoes.QUADROS_CERTOS, True)]
+
+
+def test_a_olhada_de_ate_quatro_videos_vai_num_pedido_so(monkeypatch):
+    # Um pedido para cada vídeo gastou, em 27/12/2026, 65 da cota grátis do dia, e a busca guardou um.
+    monkeypatch.undo()
+    pedidos, resposta = [], []
+
+    async def pelos_quadros(texto, imagens=None):
+        pedidos.append((texto, [dados for dados, _tipo in imagens]))
+        return resposta[-1]
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", pelos_quadros)
+    monkeypatch.setattr(campeoes, "_folha", lambda arquivo: None if "nao_abre" in arquivo else arquivo.encode())
+
+    def olhar(*arquivos, da_ia):
+        resposta.append(da_ia)
+        return rodar(campeoes._podem_ser(list(arquivos), {"nome": "Chinelo Confortável"}, b"foto"))
+    # O que não abre fica de fora do pedido e segue para o vídeo inteiro; a resposta é achada pelo número, em qualquer ordem.
+    fora_de_ordem = ('{"videos": [{"video": 3, "produto_do_video": "uma panela", "pode_ser": false}, {"video": 1, "pode_ser": false}, '
+                     '{"video": 2, "pode_ser": true}]}')
+    assert olhar("a", "nao_abre", "b", "c", da_ia=fora_de_ordem) == [False, True, True, False]
+    texto, imagens = pedidos[0]
+    assert len(pedidos) == 1 and imagens == [b"foto", b"a", b"b", b"c"]
+    assert '"Chinelo Confortável"' in texto and "Cada uma das outras 3 imagens" in texto and "dúvida, true" in texto
+    assert '{"videos": [{"video": 1,' in texto
+    # Sem a resposta, ou com uma torta, todos seguem para o vídeo inteiro, que é quem confirma.
+    for da_ia in (None, "não sei", '{"videos": "nenhum"}', '{"videos": [false, {"video": 9, "pode_ser": false}, {"video": 2, "pode_ser": "não"}]}'):
+        assert olhar("a", "b", da_ia=da_ia) == [True, True]
+    # Um vídeo só vai como antes, com os quadros separados.
+    monkeypatch.setattr(campeoes, "_alguns_quadros", lambda _arquivo: [b"q1", b"q2"])
+    assert olhar("a", da_ia='{"pode_ser": false}') == [False] and pedidos[-1][1] == [b"foto", b"q1", b"q2"]
+    quantos = len(pedidos)
+    assert olhar("nao_abre", "nao_abre_2", da_ia=None) == [True, True] and len(pedidos) == quantos
+
+
+def test_a_folha_da_olhada_tem_os_quadros_em_ordem(monkeypatch):
+    import io
+
+    from PIL import Image
+    monkeypatch.undo()
+    cores = [(200, 0, 0), (0, 200, 0), (0, 0, 200), (200, 200, 0), (0, 200, 200), (200, 0, 200)]
+
+    def quadro(cor):
+        guardado = io.BytesIO()
+        Image.new("RGB", (40, 70), cor).save(guardado, "JPEG", quality=95)
+        return guardado.getvalue()
+    monkeypatch.setattr(campeoes, "_alguns_quadros", lambda arquivo: [quadro(cor) for cor in cores] if arquivo else [])
+    folha = Image.open(io.BytesIO(campeoes._folha("v.mp4")))
+    assert folha.size == (120, 140) and campeoes._folha("") is None
+    for n, cor in enumerate(cores):
+        visto = folha.getpixel((n % 3 * 40 + 20, n // 3 * 70 + 35))
+        assert all(abs(a - b) < 25 for a, b in zip(visto, cor)), (n, visto, cor)
+
+
+def test_a_busca_do_dia_olha_os_posts_de_quatro_em_quatro(base, monkeypatch):
+    juntos = []
+
+    async def podem(arquivos, _campeao, _foto):
+        juntos.append(len(arquivos))
+        return [False] * len(arquivos)
+    monkeypatch.setattr(campeoes, "_podem_ser", podem)
+    base.sem_anuncio = {"22"}
+    base.respostas = {f"vídeo {n}": False for n in range(1, 12)}
+    conta = _Conta(*[_Post(n, horas=n) for n in range(1, 12)])
+    contas = rodar(campeoes.procurar(conta, AGORA))
+    assert juntos == [4, 4] and contas["olhados"] == campeoes.OLHADOS_POR_CAMPEAO == 8
+    # O limite do dia corta a olhada no meio, e o que não foi olhado volta no dia seguinte.
+    juntos.clear()
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(vistos=[]))
+    monkeypatch.setattr(campeoes, "OLHADOS_POR_DIA", 6)
+    assert rodar(campeoes.procurar(conta, AGORA))["olhados"] == 6 and juntos == [4, 2]
+    juntos.clear()
+    assert rodar(campeoes.procurar(conta, AGORA))["olhados"] == 5 and juntos == [4, 1]
+
+
+def test_guardados_os_que_cabem_os_outros_da_mesma_olhada_voltam_outro_dia(base):
+    base.sem_anuncio = {"22"}
+    # O 2º é o mesmo vídeo do 1º, noutro post: um só fica guardado, também na mesma olhada.
+    conta = _Conta(_Post(1, horas=1), _Post(2, horas=2, miolo="vídeo 1"), _Post(3, horas=3), _Post(4, horas=4))
+    contas = rodar(campeoes.procurar(conta, AGORA))
+    assert _registros() == ["guardado", "repetido", "guardado"] and contas["olhados"] == 3 and contas["guardados"] == 2
+    assert len(os.listdir(campeoes.PASTA)) == 2                                  # o que não teve lugar sai do disco
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(videos=[]))
+    rodar(campeoes.procurar(conta, AGORA + timedelta(days=1)))
+    assert _registros()[3:] == ["guardado"]                                      # o 4, que não conta como visto
+
+
+def test_a_busca_sem_a_cota_da_ia_volta_quando_ela_vira(base, monkeypatch):
+    # A busca das 3h usa o que sobrou da cota da véspera: no dia em que não sobra nada, ela ficava para o dia seguinte.
+    cota = ["429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier"]
+
+    def responder(model, contents, config=None):
+        if cota[0]:
+            raise RuntimeError(cota[0])
+        return N(text="ok")
+    cliente = N(models=N(generate_content=responder))
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", GERAR_DE_VERDADE)
+    monkeypatch.setattr(api_gemini, "_novo_cliente", lambda _chave: cliente)
+    monkeypatch.setattr(api_gemini, "client_genai", cliente)
+    monkeypatch.setattr(api_gemini, "segundos_ate_virada_da_cota", lambda: 2 * 3600 + 5 * 60)
+    api_gemini.guardar_chave_gratis("chave-de-teste")
+    rodadas = []
+
+    async def procurar(_client, agora):
+        rodadas.append((agora.strftime("%H:%M"), await api_gemini.gerar_texto_gemini("p")))
+    monkeypatch.setattr(campeoes, "procurar", procurar)
+    tres_horas = AGORA.replace(hour=3, minute=0)
+
+    def as_(hora, minuto, dia=0):
+        return rodar(campeoes._a_busca_do_dia(None, tres_horas.replace(hour=hora, minute=minuto) + timedelta(days=dia)))
+    assert as_(3, 0) is True and rodadas == [("03:00", None)]
+    assert campeoes.ler()["volta_em"][11:16] == "05:15" and _registros(campeoes.PROCESSO_DA_BUSCA) == [campeoes.SEM_COTA]
+    assert as_(3, 30) is False and as_(5, 0) is False and len(rodadas) == 1
+    cota[0] = ""
+    monkeypatch.setattr(api_gemini, "_fora_ate", {})
+    db.salvar_config(api_gemini.CHAVE_DA_PAUSA, {})
+    assert as_(5, 20) is True and rodadas[1:] == [("05:20", "ok")] and as_(5, 50) is False
+    # No dia seguinte ela volta às 3h; se a cota nova também acaba, para por ali.
+    cota[0] = "429 RESOURCE_EXHAUSTED PerDay"
+    assert as_(3, 0, dia=1) is True and as_(5, 20, dia=1) is True and as_(6, 0, dia=1) is False
+    assert [resposta for _hora, resposta in rodadas] == [None, "ok", None, None]
 
 
 def test_os_quadros_da_olhada_vem_do_video_inteiro(tmp_path):

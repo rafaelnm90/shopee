@@ -178,6 +178,21 @@ def test_o_dinamico_abre_com_a_frase_do_comeco_e_nao_diz_o_que_serve_para_qualqu
         assert marcas["textos"][0]["texto"] == "Estilo que marca" and "O 1º texto é esta frase" not in pedidos[-1]
 
 
+def test_o_texto_curto_que_ninguem_entende_sai(monkeypatch):
+    # Exemplo de 27/12/2026, um kit de gloss na Zoeira: "Fechando o teste com cheiro".
+    import edicao_video
+    textos = [{"inicio": inicio, "texto": texto, "forte": ""} for inicio, texto in (
+        (0.0, "Vai dar dó de dar"), (2.5, "Tirando o primeiro tesouro"), (5.0, "Fechando o teste com cheiro"), (8.0, "Agora quero um pra mim"))]
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: [2])
+    assert [texto["texto"] for texto in ee._revisados(textos)] == [
+        "Vai dar dó de dar", "Tirando o primeiro tesouro", "Agora quero um pra mim"]
+    # A frase do começo, já escolhida, não sai por aqui; e a revisão que não respondeu não tira nada.
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: [0])
+    assert len(ee._revisados(textos)) == 4
+    monkeypatch.setattr(edicao_video, "revisar_lugares", lambda lugares: [])
+    assert len(ee._revisados(textos)) == 4
+
+
 def test_os_pedidos_a_ia_dizem_as_regras(monkeypatch):
     pedido = ee._pedido_sem_fala(ee.ZOEIRA, "Mop", 12.0, 6)
     assert "nome de marca" in pedido and "corpo" in pedido and "sem mandar comprar" in pedido and "preço" in pedido
@@ -323,6 +338,138 @@ def test_no_comercial_da_foto_todos_os_textos_vao_ao_lado_da_miniatura(som_do_vi
     assert all("x" in linha for texto in p["textos"] for linha in texto["linhas"]) and ee.defeitos_do_plano(p) == []
     do_outro_lado = plano(ee.DINAMICO, textos={"da_foto": edicao_video.MINIATURA_A_ESQUERDA})
     assert {linha["x"] for texto in do_outro_lado["textos"] for linha in texto["linhas"]} == {458}
+
+
+def _quadro_de_teste(no_alto=False, no_meio=True):
+    """Um quadro do vídeo com a parede lisa e, onde pedem, listras (o produto de perto) no alto ou no meio da tela."""
+    from PIL import Image, ImageDraw
+    quadro = Image.new("RGB", (240, 426), (200, 200, 200))
+    desenho = ImageDraw.Draw(quadro)
+    for vai, (de, ate) in ((no_alto, (40, 122)), (no_meio, (124, 214))):
+        for x in range(0, 240, 6) if vai else ():
+            desenho.line([(x, de), (x, ate)], fill=(20, 20, 20), width=2)
+    return quadro
+
+
+ALTO_LIVRE = {"lugares_nos_momentos": [[0.3, 3.3, ["alto_esquerda", "meio"]], [8.0, 11.0, ["alto_esquerda"]]]}
+CURTOS = {"textos": [{"inicio": 0.5, "texto": "O visor é nítido"}]}
+
+
+@pytest.mark.parametrize("quadro, textos, marcas, escolhas, lado", [
+    ({}, {}, {}, {}, "direita"),
+    ({"no_alto": True}, {}, {}, {}, ""),                                                 # o alto também está cheio
+    ({"no_meio": False}, {}, {}, {}, ""),                                                # o lugar de sempre está vazio
+    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["meio"]]]}, {}, {}, ""),                  # a IA viu o produto no alto
+    ({}, {"lugares_nos_momentos": []}, {}, {}, ""),
+    ({}, {"por_cima": [[10.0, 60.0, 12.0, 20.0, 0.0, 9.0]]}, {}, {}, ""),                # o título do criador no alto
+    ({}, {}, {"rostos": [(0.0, 9.0, 150, 300)]}, {}, ""),
+    ({}, {}, {"rostos": [(0.0, 9.0, 700, 900)]}, {}, "direita"),
+    ({}, {}, {"textos": []}, {}, ""),                                                    # alguém fala: a legenda fica no meio
+    ({}, {"ao_lado_dela": (60, 463)}, {}, {}, ""),
+    ({}, {}, {}, {"miniatura": "esquerda"}, ""),
+    ({}, {"lugares_nos_momentos": [[0.3, 3.3, ["alto_direita"]]]}, {}, {"miniatura": "esquerda"}, "esquerda"),
+    ({}, {}, {}, {"miniatura": "sem"}, "")])
+def test_o_texto_vai_no_alto_quando_o_produto_esta_no_lugar_dele(monkeypatch, quadro, textos, marcas, escolhas, lado):
+    # Exemplo de 27/12/2026: "O visor é nítido" em cima do visor do relógio, com a parede vazia no alto da tela.
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [_quadro_de_teste(**quadro) for _ in tempos])
+    achado = ee._no_alto("v.mp4", {**ALTO_LIVRE, **textos}, {**CURTOS, **marcas}, escolhas, 12.0)
+    assert achado == lado
+    monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos: [])
+    assert ee._no_alto("v.mp4", {**ALTO_LIVRE, **textos}, {**CURTOS, **marcas}, escolhas, 12.0) == ""
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("letra", [0, 1, 2])
+def test_no_alto_os_textos_do_estilo_ficam_ao_lado_da_miniatura_e_a_camera_e_a_de_sempre(som_do_video, monkeypatch, estilo, letra):
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, *a: [4.0, 8.0])
+    curtos = [{"inicio": 0.5, "fim": 4.0, "texto": "O visor é nítido", "forte": "nítido", "emoji": "estrela"},
+              {"inicio": 4.5, "fim": 8.0, "texto": "Conto meus passos", "forte": "passos", "emoji": ""}]
+    p = plano(estilo, texto="", letra=ee.LETRAS[estilo][letra], duracao=12.0, textos={"no_alto": edicao_video.MINIATURA_A_DIREITA},
+              marcas={"textos": curtos, "fala": "", "arremate": None})
+    da_miniatura = edicao_video.CANTO_DA_MINIATURA[0] - edicao_video.LARGURA_DA_MINIATURA
+    assert len(p["textos"]) == 2 and ee.defeitos_do_plano(p) == []
+    for texto in p["textos"]:
+        assert tuple(texto["faixa"]) == (ee.TOPO_NO_COMERCIAL, ee.PE_NO_COMERCIAL)
+        for linha in texto["linhas"]:
+            meia = ee._largura(" ".join(w["texto"] for w in linha["palavras"]), p["letra"], linha["tam"]) / 2 \
+                + linha["tam"] * ee.CONTORNO_POR_TAMANHO
+            assert edicao_video.VISIVEL_NO_APP[0] <= linha["x"] - meia and linha["x"] + meia <= da_miniatura - 8
+    # A câmera continua a do estilo: só o comercial da foto tem a dele. E o emoji continua embaixo do texto, também no alto.
+    vezes = [v for cena in p.get("cenas") or () for v in (cena["de"], cena["ate"])] + [c["vezes"] for c in p.get("aproximacoes") or ()]
+    assert max(vezes) > ee.PERTO_NO_COMERCIAL
+    if estilo == ee.ZOEIRA:
+        assert [emoji["nome"] for emoji in p["emojis"]] == ["estrela"]
+        assert ee.TOPO_NO_COMERCIAL < p["emojis"][0]["y"] < ee.PE_NO_COMERCIAL + ee.ABAIXO_DO_ALTO
+
+
+def test_o_corpo_do_estilo_decide_o_lugar_dos_textos_pelos_quadros(som_do_video, monkeypatch, tmp_path):
+    monkeypatch.setattr(videos, "duracao", lambda v: 12.0)
+    monkeypatch.setattr(videos, "recorte_da_tela", lambda v: "")
+    monkeypatch.setattr(ee, "porque_nao_serve", lambda *a: "")
+    monkeypatch.setattr(edicao_video, "legendas_no_tempo", lambda v, legendas: (legendas, "", ""))
+    monkeypatch.setattr(ee, "marcas_da_ia", lambda *a, **k: {
+        "textos": [{"inicio": 0.5, "fim": 4.0, "texto": "O visor é nítido", "forte": "nítido", "emoji": ""}], "respondeu": True})
+    monkeypatch.setattr(ee, "desenhar", lambda plano, destino: ee.SEM_O_DESENHO)
+    for quadro, topo in (({}, ee.TOPO_NO_COMERCIAL), ({"no_alto": True}, ee.TOPO)):
+        monkeypatch.setattr(videos, "quadros_dos_tempos", lambda video, tempos, q=quadro: [_quadro_de_teste(**q) for _ in tempos])
+        ee.corpo("v.mp4", ee.DINAMICO, "Relógio", dict(ALTO_LIVRE), str(tmp_path / "c.mp4"), {"miniatura": "direita"})
+        assert [texto["faixa"][0] for texto in ee.ULTIMO["plano"]["textos"]] == [topo]
+
+
+def test_o_lugar_dos_textos_ao_lado_da_miniatura_que_desceu():
+    abaixo, direita, esquerda = edicao_video.MINIATURA_ABAIXO, edicao_video.MINIATURA_A_DIREITA, edicao_video.MINIATURA_A_ESQUERDA
+    # Embaixo do texto que o criador pôs nos dois cantos, ela chega à altura dos nossos: sobra a coluna do outro lado.
+    assert ee._ao_lado_dela({"miniatura": direita, abaixo: [204, 180]}) == (60, 463)
+    assert ee._ao_lado_dela({"miniatura": direita, abaixo: [204, 120]}) == (60, 523)
+    assert ee._ao_lado_dela({"miniatura": esquerda, abaixo: [204, 180]}) == (257, 660)
+    # No canto de sempre, ou descida só um pouco, ela não chega neles.
+    for escolhas in ({}, {"miniatura": direita}, {"miniatura": direita, abaixo: [20, 180]},
+                     {"miniatura": edicao_video.SEM_MINIATURA, abaixo: [204, 180]}):
+        assert ee._ao_lado_dela(escolhas) is None, escolhas
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+@pytest.mark.parametrize("letra", [0, 1, 2])
+def test_com_a_miniatura_embaixo_do_texto_do_criador_os_nossos_vao_ao_lado_dela(som_do_video, estilo, letra):
+    # O gloss de 27/12/2026 ("POV: Não sei o que te dar de presente" no meio do alto): nos estilos, a miniatura ficava de fora.
+    lado = {"ao_lado_dela": (60, 463), "por_cima": [[16.0, 82.0, 11.6, 25.2, 0.0, 9.0]]}
+    p = plano(estilo, letra=ee.LETRAS[estilo][letra], textos=dict(lado, chamada="Toca aqui"))
+    assert ee.defeitos_do_plano(p) == [] and p["textos"]
+    for texto in p["textos"]:
+        for linha in texto["linhas"]:
+            meia = ee._largura(" ".join(w["texto"] for w in linha["palavras"]), p["letra"], linha["tam"]) / 2 \
+                + linha["tam"] * ee.CONTORNO_POR_TAMANHO
+            assert linha["x"] - meia >= edicao_video.VISIVEL_NO_APP[0] and linha["x"] + meia <= 477 and linha["tam"] >= 40, linha
+        assert tuple(texto["faixa"]) == (ee.TOPO, ee.PE)
+    assert all(emoji["x"] == p["textos"][0]["linhas"][0]["x"] for emoji in p["emojis"])
+
+
+def test_nos_estilos_a_miniatura_tambem_desce_ate_embaixo_do_texto_do_criador(monkeypatch, tmp_path):
+    recebidos, chamadas = [], []
+    monkeypatch.setattr(videos, "mudo", lambda v: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda v: -16.0)
+    monkeypatch.setattr(videos, "duracao", lambda v, *a, **k: 12.0)
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda *a, **k: {
+        "nome": "Gloss", "chamada": "Toca aqui", "vantagem": "Brilha", "gancho": "Achei o presente dela", "legendas": [], "musica": "calma",
+        "canto_ocupado": True, "outro_canto_ocupado": True, "por_cima": [[19.0, 81.5, 14.0, 25.3, 0.0, 12.0]]})
+    monkeypatch.setattr(edicao_video, "conferir_o_alto", lambda *a, **k: ({}, 0, 0))
+    monkeypatch.setattr(edicao_video, "_o_que_cobrem", lambda video, lugares, nome, o_que, **_k: ([False] * len(lugares), ""))
+
+    def corpo(video, estilo, nome, textos, destino, escolhas=None, musica="", cor=None):
+        recebidos.append((escolhas["miniatura"], escolhas[edicao_video.MINIATURA_ABAIXO]))
+        open(destino, "wb").write(b"corpo")
+        return "", {}
+
+    def editar_2(*resto, escolhas=None, **_mais):
+        chamadas.append((resto[10], escolhas.get(edicao_video.MINIATURA_ABAIXO)))
+        return "", {"textos": ["x"], "original": 12.0}
+    monkeypatch.setattr(ee, "corpo", corpo)
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    motivo, como, _d = edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "pronto.mp4"), "Gloss", estilo=ee.ZOEIRA)
+    # Uma pergunta só diz o tamanho dela: vale para o estilo, que deixa o lado livre, e para a montagem.
+    da_vez = [204, edicao_video.LARGURA_DA_MINIATURA]
+    assert motivo == "" and "no estilo Zoeira" in como and edicao_video.SEM_A_MINIATURA not in como
+    assert recebidos == [(edicao_video.MINIATURA_A_DIREITA, da_vez)] and chamadas == [(edicao_video.LARGURA_DA_MINIATURA, da_vez)]
 
 
 @pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
@@ -963,10 +1110,11 @@ def test_as_amostras_saem_como_o_video_pedido_na_hora(monkeypatch, tmp_path, cap
     assert ee.fazer_as_amostras("dinamico-sem-fala") == 0
     assert edicoes == [("mudo1.mp4", ee.DINAMICO, False), ("mudo1.mp4", "", False)]
     assert "Amostras nos casos: 1 de 1" in capsys.readouterr().out
-    # A da edição normal, só quando pedida, com o que o Claude precisa para refazê-la sem a IA.
+    # A da edição normal, só quando pedida, com o que o Claude precisa para refazê-la sem a IA, e pedida pelo nome, como no
+    # sorteio do modo assistente.
     edicoes.clear()
     assert ee.fazer_as_amostras("normal-sem-fala") == 0
-    assert edicoes == [("mudo1.mp4", "", False)] and (pasta / "1_foto.jpg").read_bytes() == b"foto"
+    assert edicoes == [("mudo1.mp4", ee.NORMAL, False)] and (pasta / "1_foto.jpg").read_bytes() == b"foto"
     assert (pasta / "1_fonte.mp4").exists() and "Acende no toque" in (pasta / "1.json").read_text(encoding="utf-8")
 
 
@@ -1088,6 +1236,32 @@ def test_o_texto_que_a_imagem_nao_mostra_da_lugar_a_outro(conferencia):
     assert conferencia.anotados == [(ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 1 tirado(s) de 4")]
 
 
+def test_a_piada_lida_ao_pe_da_letra_fica(conferencia):
+    # O exemplo da mochila de 27/12/2026: a historinha engraçada, escrita com as imagens na mão, voltou da conferência como "Estojo
+    # solto", "Estojo na lateral", "Muitas divisórias" e "Mochila completa".
+    curtos = [_curto(0.0, "Levei a casa inteira pra aula"), _curto(3.0, "Coube até o que não precisava"),
+              _curto(6.0, "A preta é a cara da rica"), _curto(9.0, "Pronta pra guerra diária")]
+    resposta = {"textos": [
+        {"numero": 1, "na_imagem": "mochila azul com o estojo", "combina": False, "outro": "Estojo solto"},
+        {"numero": 2, "na_imagem": "o estojo aberto", "combina": False, "outro": "Muitas divisórias"},
+        {"numero": 3, "na_imagem": "mochila azul de costas", "combina": False, "outro": "A azul é a cara da rica"},
+        {"numero": 4, "na_imagem": "mochila azul de frente", "combina": True}]}
+    conferencia.resposta, diario = resposta, []
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0, das_imagens=True, diario=diario)
+    # O que diz outra cor continua trocado.
+    assert [t["texto"] for t in prontos] == ["Levei a casa inteira pra aula", "Coube até o que não precisava", "A azul é a cara da rica",
+                                             "Pronta pra guerra diária"]
+    assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.AO_PE_DA_LETRA, "3 recusado(s), 1 trocado(s) e 0 tirado(s) de 4")
+    assert diario[0] == [1, 0.0, 3.0, "mochila azul com o estojo", "Levei a casa inteira pra aula",
+                         f"{ee.NA_CONFERENCIA}: não combina, Estojo solto"] and diario[3][5] == f"{ee.NA_CONFERENCIA}: combina"
+    # A recusa de um só, ou de textos que a IA escreveu sem as imagens, vale como antes.
+    assert [t["texto"] for t in ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0)][:2] == ["Estojo solto", "Muitas divisórias"]
+    for item in resposta["textos"][1:3]:
+        item["combina"] = True
+    assert ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0, das_imagens=True)[0]["texto"] == "Estojo solto"
+    assert "Levei a casa inteira pra aula" in ee.PROMPT_DA_IMAGEM and "nunca uma etiqueta" in ee.PROMPT_DA_IMAGEM
+
+
 def test_a_cor_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
     # A amostra das 15h11 de 24/12/2026: "O chinelo branco estiloso" em cima do chinelo preto, com a conferência ligada.
     curtos = [_curto(0.0, "Passos leves todo dia"), _curto(3.0, "O branco combina com tudo"), _curto(6.0, "O marrom é um charme"),
@@ -1124,6 +1298,30 @@ def test_o_comodo_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
                                     ("Leve pra varanda", "banheiro branco", True), ("Tem cara de sala de hotel", "quarto de casal", False)]:
         assert ee._outro_comodo(texto, na_imagem) is outro, texto
     assert ee._porque_o_texto_sai("O quarto ficou outro", "ficou", "sala de jantar", ee.DINAMICO, []) == ee.DE_OUTRO_COMODO
+
+
+def test_o_texto_que_diz_no_corpo_precisa_do_produto_no_corpo(conferencia):
+    # O relógio de 27/12/2026: "Testei a pulseira no meu pulso" com ele ainda na mão, e a conferência da IA deixou passar.
+    curtos = [_curto(0.0, "Abri a caixa hoje cedo"), _curto(3.0, "Testei a pulseira no meu pulso"), _curto(6.0, "Coube certinho no braço"),
+              _curto(9.0, "Ficou leve no pulso")]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "a caixa preta fechada", "combina": True},
+        {"numero": 2, "na_imagem": "a mão segura o relógio pela pulseira preta", "combina": True, "outro": "A pulseira dobra fácil",
+         "forte": "dobra"},
+        {"numero": 3, "na_imagem": "o relógio na mão, de lado", "combina": True, "outro": "Coube no meu braço"},
+        {"numero": 4, "na_imagem": "o relógio preto no pulso de uma mulher", "combina": True}]}
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Relógio Inteligente", curtos, 12.0)
+    assert [t["texto"] for t in prontos] == ["Abri a caixa hoje cedo", "A pulseira dobra fácil", "Ficou leve no pulso"]
+    for texto, na_imagem, fora in [("Ficou lindo no pé", "o chinelo na mão", True), ("Ficou lindo no pé", "a pessoa calça o chinelo", False),
+                                   ("Vesti no corpo", "mulher com o vestido azul", False), ("Pus no pescoço", "", False),
+                                   ("Um tapete no pé da cama", "o tapete no quarto", False),
+                                   ("Cabe na palma da mão", "a mão segura", False), ("Caiu bem no corpo", "o vestido no cabide", True),
+                                   ("Achei bem leve no braço", "a mulher segura o relógio pela pulseira", True),
+                                   ("Achei leve no pé", "o chinelo no piso de madeira", True),
+                                   ("Firme na cabeça", "a pessoa de capacete", False)]:
+        assert ee._fora_do_corpo(texto, na_imagem) is fora, texto
+    assert ee._porque_o_texto_sai("Testei no meu pulso", "testei", "a mão segura o relógio", ee.DINAMICO, []) == ee.FORA_DO_CORPO
+    assert "no pulso" in ee.PROMPT_DA_IMAGEM and "no meu pulso" in ee.PROMPT_DOS_MOMENTOS
 
 
 def test_sem_a_resposta_da_ia_os_textos_ficam_e_os_errados_nao_voltam(conferencia, monkeypatch):
@@ -1173,6 +1371,29 @@ def test_o_video_e_partido_nos_momentos_dele(monkeypatch):
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [t * 1.5 for t in range(1, 20)])
     momentos = ee.momentos_do_video("v.mp4", 30.0, ee.DINAMICO)
     assert len(momentos) == ee.MAXIMO_DE_MOMENTOS and momentos == sorted(momentos)
+    assert ee._pedido_das_rapidas("v.mp4", momentos, 30.0) == ""
+
+
+def test_as_cenas_rapidas_seguidas_viram_um_momento_so(monkeypatch):
+    # Os shorts de 23/12/2026: uma estampa por segundo. A linha vale para todas as que passam enquanto ela está na tela.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [1.8, 2.2, 2.7, 3.2, 4.13, 4.67, 6.83, 7.77, 8.67, 9.77, 10.63,
+                                                                          11.4])
+    momentos = ee.momentos_do_video("v.mp4", 12.1, ee.DINAMICO)
+    assert momentos == [(0.0, 1.8), (1.8, 4.67), (4.67, 6.83), (6.83, 10.63), (10.63, 12.1)]
+    assert "de número 2, 4, 5," in ee._pedido_das_rapidas("v.mp4", momentos, 12.1)
+    # Na Zoeira, o momento é mais curto; a cena curtinha que sobra sozinha fica sem texto.
+    assert ee.momentos_do_video("v.mp4", 12.1, ee.ZOEIRA)[:3] == [(0.0, 1.8), (1.8, 4.67), (4.67, 6.83)]
+    # Também com a chamada vermelha no meio: as de antes dela seguem juntas, e as de depois também (a amostra de 27/12/2026, 6h40,
+    # ficou com dois textos em 16 s).
+    assert ee.momentos_do_video("v.mp4", 12.1, ee.DINAMICO, chamada=(7.0, 8.0)) == [
+        (0.0, 1.8), (1.8, 4.67), (4.67, 6.83), (8.0, 11.4)]
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 3.8])
+    assert ee.momentos_do_video("v.mp4", 6.0, ee.DINAMICO) == [(0.0, 3.0), (3.8, 6.0)]
+
+
+def test_a_troca_de_cena_vale_pelo_comeco_da_cena_nova(monkeypatch):
+    monkeypatch.setattr(ee.videos, "trocas_de_cena", lambda v, limiar: [(0.07, 0.07), (2.87, 2.93), (22.27, 22.8), (38.8, 38.87)])
+    assert ee.cortes_do_video("v.mp4", 38.9) == [2.93, 22.8]
 
 
 def test_o_texto_sai_da_imagem_do_momento_dele(conferencia, monkeypatch):
@@ -1241,7 +1462,9 @@ def test_o_que_nenhum_instante_mostra_nao_vai_para_a_tela(conferencia, monkeypat
     diario = []
     textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 12.0, diario=diario)
     assert [(t["inicio"], t["texto"]) for t in textos] == [(0.0, "Essa vai comigo na bolsa"), (4.0, "Tem lugar pra cada anel")]
-    assert [linha[-1] for linha in diario] == ["", "", ee.NAO_APARECE]
+    # O diário das amostras traz as linhas da historinha e, depois, o que a conferência disse de cada texto.
+    assert [linha[-1] for linha in diario] == ["", "", ee.NAO_APARECE, f"{ee.NA_CONFERENCIA}: combina",
+                                               f"{ee.NA_CONFERENCIA}: não combina, Tem lugar pra cada anel"]
     assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.COM_A_IMAGEM, "1 trocado(s) e 0 tirado(s) de 2")
     # A frase que abre o vídeo já foi escolhida e não passa pela conferência.
     textos = ee.textos_dos_momentos("v.mp4", ee.DINAMICO, "Porta-joias", 12.0, "Cansei de perder brinco")
@@ -1310,6 +1533,48 @@ def test_das_duas_historinhas_fica_a_que_soa_como_gente_contando(conferencia, mo
         "Esse eu passo antes", "Hoje eu nem saio do box"]
 
 
+def test_o_texto_curto_da_tempo_de_ler_antes_de_sair(conferencia, monkeypatch):
+    # O kit de gloss de 27/12/2026: "Esse marrom chegou cheio de MARRA" num momento de 1,4 s, antes da chamada vermelha, e a última
+    # palavra apareceu e sumiu em 0,15 s.
+    frase = "Esse marrom chegou cheio de marra"
+    assert ee._comprido(frase, 1.4) and not ee._comprido(frase, 1.7) and not ee._comprido("O marrom chegou com marra", 1.4)
+    assert [ee.letras_no_tempo(tempo) for tempo in (1.2, 1.4, 1.7, 2.1, 2.2, 5.0)] == [24, 28, 34, 34, 42, 42]
+    # As palavras entram mais juntas no texto que sai cedo, também quando o seguinte só vem bem depois.
+    for texto, sai in (("O marrom chegou com marra", 29.98), ("O marrom chegou com marra", 32.0)):
+        bloco = ee._tempos_dos_textos([{"inicio": 28.58, "fim": sai, "texto": texto, "forte": "marra", "emoji": ""},
+                                       {"inicio": 33.53, "texto": "Ficou comigo", "forte": "", "emoji": ""}], 36.2)[0]
+        assert sai - bloco[-1]["t"] >= 0.6 and round(bloco[1]["t"] - bloco[0]["t"], 2) <= 0.24
+    # O que a chamada cortaria sem tempo de ler fica de fora; o que ainda dá para ler sai antes dela.
+    curtos = [{"inicio": 10.0, "fim": 14.0, "texto": texto, "forte": "", "emoji": ""} for texto in (frase, "O marrom chegou com marra")]
+    assert [t["texto"] for t in ee._fora_da_chamada(curtos, (11.4, 15.0))] == ["O marrom chegou com marra"]
+    # A IA recebe quantas letras cabem no tempo de cada linha, para encurtar.
+    pedidos = []
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 4.4])
+    conferencia.resposta = _resposta([_momento(1, "a caixa", "Jurei que era só um presente", "Jurei"),
+                                      _momento(2, "o marrom", frase, "chegou", forte="marra"),
+                                      _momento(3, "o rosa", "O rosa quase roubou a cena de todos", "roubou", forte="cena")])
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pedidos.append(pedido) or json.dumps(
+        {"1": {"texto": "O marrom veio com marra", "verbo": "veio"},
+         "2": {"texto": "O rosa quase roubou a cena toda", "verbo": "roubou"}}))
+    textos = ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 5.9)
+    # O do rosa voltou com 31 letras para 1,5 s: ainda não dá para ler.
+    assert [t["texto"] for t in textos] == ["Jurei que era só um presente", "O marrom veio com marra"]
+    assert len(pedidos) == 1 and f"1. {frase} (até 28 letras)" in pedidos[0] and "de todos (até 30 letras)" in pedidos[0]
+
+
+def test_o_texto_trocado_pela_imagem_tambem_da_tempo_de_ler(conferencia):
+    curtos = [_curto(0.0, "O preto combina com tudo", fim=3.0), _curto(3.0, "O azul na mão", fim=4.4), _curto(6.0, "Esse já é meu", fim=9.0)]
+    conferencia.resposta = {"textos": [
+        {"numero": 1, "na_imagem": "azul", "combina": False, "outro": "O azul combina com quase tudo", "forte": "azul"},
+        {"numero": 2, "na_imagem": "rosa", "combina": False, "outro": "O rosa combina com tudo que é meu", "forte": "rosa"},
+        {"numero": 3, "na_imagem": "rosa", "combina": True}]}
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Chinelo", curtos, 12.0)
+    # O 2º fica 1,4 s na tela: a troca de 33 letras não daria para ler, e ele sai.
+    assert [t["texto"] for t in prontos] == ["O azul combina com quase tudo", "Esse já é meu"]
+    pedido, _imagens = conferencia.pedidos[-1]
+    assert '2. "O azul na mão" (até 28 letras)' in pedido and '3. "Esse já é meu" (até 34 letras)' in pedido
+
+
 def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):
     # O vídeo sem texto nenhum por muito tempo perde mais que a etiqueta; na Zoeira ela não conta, a graça tem outra forma.
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0, 9.0])
@@ -1320,6 +1585,44 @@ def test_a_etiqueta_so_volta_quando_quase_nada_sobra(conferencia, monkeypatch):
     assert [t["texto"] for t in textos] == ["A tampa abre fácil", "Esse já mora na minha bolsa"]
     assert _dos_momentos(conferencia)[-1] == "2 texto(s) em 4 momento(s), da versão 1 de 1; 2 etiqueta, 1 etiqueta de volta"
     assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Pote", 12.0)) == 4
+
+
+def test_as_linhas_compridas_voltam_a_ia_para_ficarem_curtas(conferencia, monkeypatch):
+    # O vídeo encurtado de 27/12/2026: momentos de 2 s, e quatro das cinco linhas compridas demais. Ele ficou quase sem texto.
+    pedidos = []
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [2.0, 4.0, 6.0, 8.0])
+    compridas = {1: "Abri a caixa e já quis levar as três", 2: "Passei a vermelha primeiro para testar",
+                 3: "A rosa brilha na hora em que encosta", 4: "Esse tom combina com o meu dia a dia"}
+    conferencia.resposta = _resposta(
+        [_momento(n, "o gloss", texto, texto.split()[0], forte="caixa") for n, texto in compridas.items()]
+        + [_momento(5, "os três juntos", "Agora divido com a minha irmã", "divido")], [_momento(5, "os três juntos", "Fiquei com os três", "Fiquei")])
+    curtas = {"1": {"texto": "Abri a caixa e quis as três", "verbo": "Abri"}, "2": {"texto": "Testei a vermelha primeiro", "verbo": "Testei"},
+              "3": {"texto": "A rosa que brilha na hora em que encosta nela", "verbo": "brilha"}, "4": "Esse tom é do meu dia"}
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pedidos.append(pedido) or json.dumps(curtas))
+    textos = ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 10.0)
+    # Uma pergunta só, com todas; a que voltou comprida e a que veio fora do jeito continuam fora.
+    assert len(pedidos) == 1 and all(f"{n}. {texto}" in pedidos[0] for n, texto in compridas.items()) and "até 34 letras" in pedidos[0]
+    assert [(t["texto"], t["forte"]) for t in textos] == [
+        ("Abri a caixa e quis as três", "caixa"), ("Testei a vermelha primeiro", "vermelha"), ("Agora divido com a minha irmã", "")]
+    assert _dos_momentos(conferencia)[-1] == "3 texto(s) em 5 momento(s), da versão 1 de 2; 2 comprido demais, 2 encurtada(s)"
+    # Sem a resposta, tudo como veio; com uma só comprida e o resto cheio, nem pergunta.
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: "")
+    assert ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 10.0) == []
+    pedidos.clear()
+    monkeypatch.setattr(ee, "_so_texto", lambda pedido: pedidos.append(pedido) or "")
+    conferencia.resposta = _resposta([_momento(1, "a caixa", compridas[1], "Abri"), _momento(2, "o vermelho", "Testei a vermelha primeiro", "Testei"),
+                                      _momento(3, "a mão", "Risquei a mão inteira", "Risquei"), _momento(4, "a rosa", "Essa rosa ganhou de mim", "ganhou"),
+                                      _momento(5, "os três", "Agora divido com a minha irmã", "divido")])
+    assert len(ee.textos_dos_momentos("v.mp4", ee.ZOEIRA, "Kit de gloss", 10.0)) == 4 and not pedidos
+
+
+def test_o_pedido_so_de_texto_sem_a_ia_volta_vazio(monkeypatch):
+    import api_gemini
+
+    async def caiu(_pedido):
+        raise RuntimeError("503")
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", caiu)
+    assert ee._so_texto("Encurte") == ""
 
 
 def test_a_linha_comprida_ou_sem_o_fim_nao_vai_pela_metade(conferencia, monkeypatch):

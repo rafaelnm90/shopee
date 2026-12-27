@@ -28,6 +28,7 @@ from utils import registrar_erro_json, salvar_nome_grupo
 
 from api_gemini import gerar_texto_gemini
 import alvos_sem_acesso
+import chegou_ao_canal  # o post que chegou ao canal quando a rede caiu no meio do envio do bot
 import faxina_baixador
 import faxina_viral  # vídeos que já não servem saem do Acervo Viral
 import registro_admins  # quem administra os grupos e canais do Rafael, conferido todo dia
@@ -655,6 +656,10 @@ async def main():
     # O olho do Claude nos canais e grupos do Rafael (pedido dele de 21/12/2026): esta conta lê, só lendo, o que o
     # olhar_canais.yml pede. Decisão do Rafael: DECISOES.md, Trabalho com o Claude.
     asyncio.create_task(olhar_canais.loop_da_conta(client))
+
+    # O post que chegou ao canal quando a rede caiu no meio do envio do bot: esta conta o acha e diz o número dele, e apaga
+    # os textos da faxina que passaram das 48 h do bot. Decisão do Claude pela P449 1: DECISOES.md, Canal principal.
+    asyncio.create_task(chegou_ao_canal.loop_da_conta(client))
 
     # Os vídeos que o bot já mandou ao Rafael e ele ainda não postou (Não Postados 📼): só esta conta relê a conversa.
     # Pedido do Rafael (25/12/2026): DECISOES.md, Shopee Vídeo.
