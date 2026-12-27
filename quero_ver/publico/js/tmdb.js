@@ -8,6 +8,7 @@
 import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
+import { ehCurta } from "./item_tmdb.js";
 import { SAGAS_DESDE, criarSagas } from "./saga.js";
 import { pedirAoServidor } from "./servidor.js";
 import { SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
@@ -260,7 +261,10 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     const { id, tmdb, titulo, ano, poster } = resumoDoItem(item, tipo);
     const onde = item["watch/providers"] && ondeNoBrasil(item["watch/providers"]);
     const em = onde ? ondeVer({ onde }).map((s) => s.s) : [];
-    return { id, tmdb, tipo, titulo, ano, poster, ...(em.length && { em }), ...(onde && semLugar({ onde }) && { semOnde: true }) };
+    return {
+      id, tmdb, tipo, titulo, ano, poster,
+      ...(ehCurta({ tipo, item }) && { duracao: item.runtime }), ...(em.length && { em }), ...(onde && semLugar({ onde }) && { semOnde: true }),
+    };
   }
 
   const sagaDe = criarSagas({ pedir, resumir: naOrdemDeVer, lingua: LINGUA });

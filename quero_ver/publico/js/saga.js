@@ -12,7 +12,7 @@ import { LUGAR_CERTO, franquiaDe, precisaDe, versoesDe } from "./franquias.js";
 import { comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, falaDaHistoria, nomesDoItem, semRepetir, soJunta, temporadasDe } from "./item_tmdb.js";
 
 /** Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, muda aqui. */
-export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 2, 13);
+export const SAGAS_DESDE = Date.UTC(2026, 11, 27, 3, 50);
 
 const PERGUNTAS_POR_VEZ = 10;
 /** Quanto a ordem inteira pode demorar a chegar. */

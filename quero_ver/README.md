@@ -203,6 +203,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   passou, com o palpite já escolhido, e só conta daí em diante. A pergunta diz apenas onde ele ficou da última vez. Os 12 minutos de
   escolher não entram na conta, e o tempo do streaming aberto que ninguém confirmou não soma no palpite do dia seguinte. O Outra coisa
   abre a lista do que ele pode estar vendo, e a resposta vale só para agora: o que passou noutro dia continua esperando a dele.
+- 27/12/2026, com o print da ficha dos Simpsons, que só tinha a série e os dois filmes: "teve muito mais [sequência] que esses 3. Teve
+  muito curtas". Por isso a ordem leva também os curtas e os especiais, cada um no lugar dele. A capa diz Curta quando ele tem menos de
+  40 minutos. O curta é opcional: aparece na ficha, e não segura ninguém no sorteio.
 
 ## Onde fica cada coisa
 

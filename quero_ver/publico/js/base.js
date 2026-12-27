@@ -104,7 +104,9 @@ export class ErroDaFonte extends Error {
   }
 }
 
-export const nomeDoTipo = (tipo) => (tipo === "serie" ? "Série" : "Filme");
+/** Com menos minutos que isto, não é um filme: é o curta que passou junto de outro, ou um especial. */
+export const MENOR_FILME = 40;
+export const nomeDoTipo = ({ tipo, duracao }) => (tipo === "serie" ? "Série" : duracao > 0 && duracao < MENOR_FILME ? "Curta" : "Filme");
 
 /** 155 vira "2h35"; 45 vira "45 min". */
 export function duracao(minutos) {
@@ -124,7 +126,7 @@ export function plural(quantos, um, varios) {
 /** A linha curta do título: "2021 · Filme · 2h35" ou "2019 · Série · 5 temporadas". */
 export function linhaCurta(t, { comTipo = true } = {}) {
   const tamanho = t.tipo === "serie" ? (t.temporadas ? plural(t.temporadas, "temporada", "temporadas") : "") : duracao(t.duracao);
-  return [t.ano, comTipo && nomeDoTipo(t.tipo), tamanho].filter(Boolean).join(" · ");
+  return [t.ano, comTipo && nomeDoTipo(t), tamanho].filter(Boolean).join(" · ");
 }
 
 /** A data de hoje no relógio da pessoa, em AAAA-MM-DD (o toISOString daria o dia de Londres). */

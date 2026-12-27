@@ -3,15 +3,13 @@
  * título é {id, tipo, item}, com o `item` do TMDB.
  */
 
-import { hoje } from "./base.js";
+import { MENOR_FILME, hoje } from "./base.js";
 
 const ANIMACAO = 16;
 /** Documentário, reality, jornal e entrevista falam da história, mas não são ela. */
 const FALAM_DELA = [99, 10764, 10763, 10767];
 /** As palavras-chave "edited from tv series" e "compilation" do TMDB. */
 const RESUMOS = [194008, 12197];
-/** Com menos minutos que isto, não é um filme: é o curta que passou junto de outro, ou um especial. */
-const MENOR_FILME = 40;
 const UM_DIA = 24 * 60 * 60 * 1000;
 
 /* Os títulos. */

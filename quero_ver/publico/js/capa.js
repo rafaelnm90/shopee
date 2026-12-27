@@ -1,5 +1,5 @@
 /**
- * A caixinha de cada título, como as da locadora: a lombada com o nome, a etiqueta de filme ou série e a capa. A capa é o
+ * A caixinha de cada título, como as da locadora: a lombada com o nome, a etiqueta de filme, curta ou série e a capa. A capa é o
  * pôster do TMDB, a original que veio com o app ou, sem elas (cadastro à mão, busca pelo Claude, sem internet), uma
  * desenhada aqui. A desenhada segue os cartazes de tipo de madeira: cada linha do título cresce até encher a largura, em
  * cima de um desenho do gênero (a lua com dentes do terror, o planeta da ficção científica).
@@ -197,5 +197,5 @@ export function caixinha(t, tamanho) {
   return h("span", { class: "caixinha" },
     h("span", { class: "lombada", "aria-hidden": "true" }, h("span", { estilo: { "font-size": `${corpo.toFixed(2)}cqw` } }, nome)),
     h("span", { class: "quadro" }, cartaz(t, tamanho)),
-    h("span", { class: `etiqueta ${t.tipo}`, "aria-hidden": "true" }, nomeDoTipo(t.tipo)));
+    h("span", { class: `etiqueta ${t.tipo}`, "aria-hidden": "true" }, nomeDoTipo(t)));
 }

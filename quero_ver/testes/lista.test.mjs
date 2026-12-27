@@ -714,6 +714,7 @@ test("a sequência guardada: ausente é não saber, vazia é não haver nada ant
 test("os formatos dos textos curtos", () => {
   assert.deepEqual([45, 60, 125, 155, 0].map(duracao), ["45 min", "1h", "2h05", "2h35", ""]);
   assert.equal(linhaCurta(duna), "2021 · Filme · 2h35");
+  assert.deepEqual([5, 39, 40, null].map((minutos) => linhaCurta({ tipo: "filme", ano: 2012, duracao: minutos })), ["2012 · Curta · 5 min", "2012 · Curta · 39 min", "2012 · Filme · 40 min", "2012 · Filme"]);
   assert.equal(linhaCurta({ tipo: "serie", ano: 2019, temporadas: 1 }), "2019 · Série · 1 temporada");
   assert.equal(idDoNome("claude", "Ação & Reação!", 2020), "claude-acao-reacao-2020");
   assert.match(idDoNome("claude", "기생충", null), /^claude-\w+$/);

@@ -227,7 +227,7 @@ export function criarFicha(raiz, { aoFechar }) {
           outroNome && h("p", { class: "apoio" }, outroNome),
           t.nota && h("p", { class: "ficha-nota" }, h("strong", null, nota(t.nota)), ` no ${t.tmdb ? "TMDB" : "IMDb"}`)),
         h("p", { class: "ficha-beirada" },
-          [nomeDoTipo(t.tipo), t.ano, tamanho].filter(Boolean).map((dado) => h("span", { class: "dado" }, String(dado))),
+          [nomeDoTipo(t), t.ano, tamanho].filter(Boolean).map((dado) => h("span", { class: "dado" }, String(dado))),
           t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao))),
       h("div", { class: "ficha-acoes" }, botaoQuero(t, { destaque: true }), botaoJaVi(t)),
       topicos.el,
