@@ -801,6 +801,16 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o "Eu:" vai na mesma linha do começo da frase: miúdo em cima, como o "Achei na Shopee", ninguém o lê;
     - o 1º quadro do vídeo tem de mostrar o produto inteiro, porque ele é a resposta: com uma mão ou uma sala vazia, a piada não fecha.
 
+90. **As nuvens do amanhecer (27/12, 0h).** Para o que é macio ou de dormir: a frase dourada no céu do amanhecer, a câmera entra na nuvem, a
+    tela fica branca, e o vídeo aparece quando a névoa se abre. Foi para o robô (`desenho_das_nuvens.py`). **O que aprendi:**
+    - nuvem feita só de manchas parece pedra: o que a faz macia é o vinco redondo entre um gomo e outro e a luz de um lado só, dourada no
+      alto e lilás embaixo, com o pé sumindo na névoa;
+    - a nuvem é macia: desenhada na metade do tamanho e aumentada, ninguém vê a diferença, e a cena sai umas 6 vezes mais rápida. O que
+      tem letra, o céu com a frase e o vídeo, fica no tamanho inteiro;
+    - a tela branca dura 0,15 s: mais que isso parece defeito;
+    - o vídeo aparece primeiro no meio, onde o produto está, e as beiradas da névoa somem por último;
+    - o alto de cada banco precisa de folga em cima: sem ela, a nuvem saía cortada reta.
+
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o

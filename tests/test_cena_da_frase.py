@@ -201,8 +201,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
                                      "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
         com_a_frase = _no_tempo(cena, revela - 0.05)
-        # A imagem fica escondida, e a parte forte da frase, dourada, no meio da tela.
-        assert com_a_frase[1100:1240, 40:680].mean() < 0.62 * inteiro[1100:1240, 40:680].mean(), nome
+        # A imagem fica escondida, no escuro ou, nas nuvens, que são claras, sem nada das listras dela à vista; e a parte forte da
+        # frase, dourada, no meio da tela.
+        (dela, do_video) = (quadro[1100:1240, 40:680].mean((1, 2)) for quadro in (com_a_frase, inteiro))
+        assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if nome == "nuvens" else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo, e
         # no tecido, com o zíper.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "livro": slice(380, 600),
@@ -453,7 +455,7 @@ def test_o_som_dos_fogos_estoura_na_hora_de_cada_um():
 
 def test_a_onda_so_passa_no_que_vai_a_praia(banco):
     """A abertura do verão (26/12/2026): só onde ela faz sentido."""
-    for nome in ("Biquíni Cortininha", "Maiô Feminino", "Toalha de Praia", "Chinelo Masculino Nuvem", "Óculos de Sol Polarizado",
+    for nome in ("Biquíni Cortininha", "Maiô Feminino", "Toalha de Praia", "Chinelo Masculino Slide", "Óculos de Sol Polarizado",
                  "Guarda-Sol Articulado", "Bóia Inflável", "Piscina Inflável com Bomba de Ar", "Caixa Térmica 32L", "Protetor Solar"):
         assert cena_da_frase.de_praia(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "onda", nome
     # Na saída de praia, na canga e na bolsa, ela vai quando a IA a escolhe; pelas palavras, vão o pano ao vento e o zíper.
@@ -679,7 +681,7 @@ def test_a_macaneta_desce_e_a_porta_se_abre_da_direita_para_a_esquerda(tmp_path)
     assert all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(jeito, jeito[1:]))
 
 
-@pytest.mark.parametrize("nome, em", [("porta", 0.45), ("viseira", 0.35), ("fogos", 0.20), ("luz", 0.76)])
+@pytest.mark.parametrize("nome, em", [("porta", 0.45), ("viseira", 0.35), ("fogos", 0.20), ("luz", 0.76), ("nuvens", 0.86)])
 def test_a_claridade_da_abertura_nao_apaga_o_desenho_do_produto_branco(tmp_path, nome, em):
     """O vídeo chega mais claro e assenta (26/12/2026): o chinelo branco virava uma mancha sem desenho por uns 0,3 s."""
     numpy = pytest.importorskip("numpy")
@@ -714,6 +716,58 @@ def test_o_trinco_da_porta_estala_na_hora_em_que_ela_se_abre():
     pico = float(numpy.argmax(numpy.abs(som)) / taxa)
     assert comeca - 0.05 < pico < comeca + 0.10
     assert forca(0.07, 0.08) > 4 * forca(0.0, 0.05) and forca(comeca + 0.3, 0.4) > 3 * forca(len(som) / taxa - 0.12, 0.12)
+
+
+def test_as_nuvens_so_vao_no_que_e_macio_ou_de_dormir(banco):
+    """A câmera que entra nas nuvens do amanhecer (27/12/2026): no travesseiro, na manta, no berço e no chinelo nuvem."""
+    for nome in ("Travesseiro Nasa Viscoelástico", "Kit 2 Fronhas", "Manta Microfibra Casal", "Edredom Queen Dupla Face", "Naninha de Bebê",
+                 "Berço Portátil", "Chinelo Masculino Nuvem", "Luminária Nuvem", "Máscara de Dormir 3D", "Móbile Musical para Berço"):
+        assert cena_da_frase.de_nuvem(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "nuvens", nome
+    for nome in ("Manta Térmica Aluminizada", "Manta Asfáltica 10m", "Câmera Wifi com Gravação em Nuvem", "Escova de Dente Nuvem",
+                 "Colchão Inflável de Piscina", "Controle Gamepad Mobile", "Suporte de Celular Berço", "Almofada de Carimbo", "Chinelo Slide"):
+        assert not cena_da_frase.de_nuvem(nome, "Olha isso"), nome
+    # Pelo nome, e não pela frase; e a escolha da IA não a põe em outra coisa.
+    assert not cena_da_frase.de_nuvem("Tapete", "O tapete que parece uma nuvem")
+    assert "nuvens" not in {cena_da_frase.escolher({"cenas": ["nuvens"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    # No chinelo nuvem, ela e a onda se revezam, na frente das outras que a IA deu.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"gancho": FRASE, "cenas": ["cortina", "nuvens", "onda"], "por_cima": []}
+    vieram = [cena_da_frase.escolher(textos, "Chinelo Nuvem") for _ in range(4)]
+    assert set(vieram[:2]) == {"nuvens", "onda"} and vieram[:2] == vieram[2:]
+    assert '\"nuvens\"' in edicao_video.prompt_dos_textos("Manta") and "nuvens" in cena_da_frase.TAPAM_TUDO
+
+
+def test_a_camera_entra_na_nuvem_e_a_nevoa_se_abre_do_meio_para_as_beiradas(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_das_nuvens
+    cena, revela = _desenho(tmp_path, "nuvens")
+    dura, no_fim = cena_da_frase.REVELACAO["nuvens"], _no_tempo(cena, 99).astype(float)
+    na_hora = lambda parte: _no_tempo(cena, revela + parte * dura).astype(float)
+    # Dentro da nuvem, a tela inteira fica clara: nem a frase, nem o céu, nem o vídeo.
+    assert na_hora(sum(desenho_das_nuvens.BRANCO) / 2).min() > 205
+    # Depois, o meio da tela aparece antes dos cantos, e o último quadro é o do vídeo.
+    longe = lambda quadro, linhas, colunas: float(numpy.abs(quadro - no_fim)[linhas, colunas].mean())
+    abrindo = na_hora(0.72)
+    assert longe(abrindo, slice(560, 720), slice(280, 440)) < 0.5 * longe(abrindo, slice(20, 140), slice(20, 140))
+    assert numpy.abs(na_hora(0.999) - no_fim).mean() < 3
+    # A crista de cada banco cabe nele: nenhuma nuvem com o alto cortado reto.
+    assert all(banco[0, :, 3].max() < 0.02 and banco[-1, :, 3].min() > 0.9 for banco, *_resto in cena.nuvens.bancos)
+
+
+@SEM_FFMPEG
+def test_o_vento_das_nuvens_e_mais_forte_quando_a_nevoa_tampa_a_tela():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_das_nuvens
+    nome, comeca, _volume = cena_da_frase.SONS["nuvens"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = [float(numpy.sqrt((som[k:k + 4410] ** 2).mean())) for k in range(0, len(som) - 4410, 2205)]
+    branca = comeca + desenho_das_nuvens.BRANCO[0] * desenho_das_nuvens.REVELACAO
+    assert abs(forca.index(max(forca)) * 0.05 + 0.05 - branca) < 0.13
+    assert max(forca) > 3 * forca[int(comeca * 0.6 / 0.05)] and forca[-1] < 0.1 * max(forca)
 
 
 def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
