@@ -141,7 +141,8 @@ if (comPaginas) {
     await tocar("--ez calado true --ez pagina true --ez pausa true");
   };
   await naPagina();
-  const lida = () => tv.shell("uiautomator dump /data/local/tmp/pagina.xml; cat /data/local/tmp/pagina.xml").includes("Segredos");
+  // Há leitura que não encontra tela nenhuma, com a máquina emprestada ocupada: aqui é só para o registro.
+  const lida = () => tv.shell("rm -f /data/local/tmp/pagina.xml; uiautomator dump /data/local/tmp/pagina.xml; cat /data/local/tmp/pagina.xml; true").includes("Segredos");
   dizer("três leituras seguidas da mesma página:", lida(), lida(), lida());
   await naPagina();
   const { aFundo } = await olhar(LEITURAS);

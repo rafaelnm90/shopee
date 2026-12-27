@@ -359,7 +359,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   }));
 
   test("a Google TV cujo Cast conta em qual Wi-Fi está, e a que não conta", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
-    await celular.olhar();
+    assert.equal((await celular.olhar()).ligada, true, "a que não conta não estraga a olhada");
     assert.equal(celular.ficha().wifi, undefined);
     tv.rede = { wifi: { bssid: "", ssid: "", wpa_state: 0 } };
     assert.deepEqual(await celular.wifi(), [undefined, undefined]);
