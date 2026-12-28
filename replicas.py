@@ -38,8 +38,10 @@ NO_PEDIDO = ("Diga também a marca que aparece no produto: a marca famosa (de ca
              "anúncio. Conta também a imitação dela: o nome com uma letra trocada, o logotipo quase igual ou a estampa de letras e "
              "símbolos repetidos que copia a dela; nesse caso, diga a marca imitada. Não conta a marca que quase ninguém conhece, a "
              "da loja, a estampa que qualquer um usa (listras, xadrez, bolinhas, flores, oncinha), nem a marca de outra coisa que só "
-             "aparece no vídeo.")
-NO_JSON = '"marca": "o nome dela, ou vazio sem nenhuma"'
+             "aparece no vídeo. Em \"marca_famosa\", diga se a maioria das pessoas no Brasil conhece essa marca, esse time ou esse "
+             "personagem.")
+# A 2ª resposta separa o nome da loja, escrito na foto do anúncio, da marca de verdade: a IA dava os dois na primeira (28/12/2026, 5h).
+NO_JSON = '"marca": "o nome dela, ou vazio sem nenhuma", "marca_famosa": true ou false'
 PROCESSO = "conferência da IA: a marca que o anúncio não diz"
 PARECE_REPLICA, EM_LOJA_OFICIAL = "parece réplica", "da loja oficial"
 # As palavras comuns que fazem parte do nome de uma marca: sozinhas no nome do anúncio, não dizem a marca.
@@ -78,14 +80,19 @@ def loja_oficial(oferta):
     return LOJA_OFICIAL in (tipos if isinstance(tipos, list) else [tipos])
 
 
+def e_famosa(dados):
+    """A marca que a IA viu é famosa? Só o "não" dela conta: sem essa resposta, na dúvida, é."""
+    return (dados or {}).get("marca_famosa") is not False
+
+
 async def suspeita(dados, nome, item, quem):
     """
     O produto parece réplica? dados é a resposta da IA à conferência, com a "marca" que ela viu no produto (NO_PEDIDO), nome o do anúncio,
     item o número dele e quem, no registro, a conferência que perguntou. A marca que o nome não diz só passa na loja oficial dela; sem a
-    resposta da API, não passa.
+    resposta da API, não passa. A marca que quase ninguém conhece, como a da loja, não é de réplica.
     """
     marca = " ".join(str((dados or {}).get("marca") or "").split())
-    if not marca or not nome or diz_a_marca(marca, nome):
+    if not marca or not nome or not e_famosa(dados) or diz_a_marca(marca, nome):
         return False
     oficial = loja_oficial(await api_shopee.quem_vende(item))
     registro_processos.registrar("shopee_video", PROCESSO, EM_LOJA_OFICIAL if oficial else PARECE_REPLICA, quem, ok=None)
@@ -133,7 +140,8 @@ def _a_marca_na_foto(oferta):
     if dados is None:
         return None
     marca = " ".join(str(dados.get("marca") or "").split())
-    return {"nome": nome, "marca": marca, "sairia": bool(marca) and not diz_a_marca(marca, nome) and not loja_oficial(oferta)}
+    return {"nome": nome, "marca": marca, "famosa": e_famosa(dados),
+            "sairia": bool(marca) and e_famosa(dados) and not diz_a_marca(marca, nome) and not loja_oficial(oferta)}
 
 
 def sonda(pedido):
