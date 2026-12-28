@@ -85,7 +85,8 @@ jobs:
           cat > README.md <<'FIM'
           # Casos das falhas do robô da Shopee Vídeo (cifrados)
 
-          Este ramo guarda o `casos.zip.cifrado`, montado pelo servidor dos robôs
+          Este ramo guarda o `casos.zip.cifrado` (o grande, em pedaços: `casos.zip.cifrado.00`,
+          `.01`...), montado pelo servidor dos robôs
           (`casos_robo.py`) e gravado pelo workflow `casos_robo.yml`, e o nome do caso mais
           novo da exportação (`ultimo_caso.txt`). Sem a chave do servidor, o arquivo não abre.
           Depois de analisado, o workflow apaga o ramo e, no servidor, os casos até esse nome.
@@ -100,8 +101,16 @@ jobs:
               echo "❌ O servidor não devolveu os casos cifrados."
               exit 1
             fi
-            mv ../novo casos.zip.cifrado
-            git add README.md casos.zip.cifrado ultimo_caso.txt
+            # O GitHub recusa o arquivo de mais de 100 MB (as amostras das edições passam disso): o pacote grande vai em
+            # pedaços de 45 MB, casos.zip.cifrado.00, .01..., que quem lê junta na ordem dos nomes.
+            rm -f casos.zip.cifrado casos.zip.cifrado.*
+            if [ "$(stat -c %s ../novo)" -gt 90000000 ]; then
+              split -b 45m -d -a 2 ../novo casos.zip.cifrado.
+              rm -f ../novo
+            else
+              mv ../novo casos.zip.cifrado
+            fi
+            git add -A .
             if [ "$TENTATIVA" = 1 ]; then EMENDA=""; else EMENDA="--amend"; fi
             git -c user.name="github-actions[bot]" \
                 -c user.email="41898173+github-actions[bot]@users.noreply.github.com" \
