@@ -114,6 +114,7 @@ import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
 import irmaos_dos_campeoes
 import narracao_shopee_video as narracao
+import nitidez_do_video
 import ofertas_exclusivas
 import pack_de_videos
 import pedidos_do_canal
@@ -5991,7 +5992,7 @@ def separar_para_o_claude(config, agora=None):
     ja_postados = produtos_ja_postados(agora)
     de_volta = campeoes_de_volta(agora, ja_postados)
     video, sem_video = escolher_da_fonte(config, evitar, agora, ja_postados - de_volta, de_volta,
-                                         anotar_sem_video=False)
+                                         anotar_sem_video=False, ha_tempo=True)
     if not video:
         db.salvar_config(CHAVE_DO_SEPARADO, {"sem_video_em": _momento(agora)})
         registro_processos.registrar(REGISTRO, PROCESSO_DO_SEPARADO, "sem vídeo", ok=None, agora=agora)
@@ -6006,6 +6007,8 @@ def separar_para_o_claude(config, agora=None):
     guardado = {campo: video[campo] for campo in CAMPOS_DO_SEPARADO
                 if isinstance(video.get(campo), (str, int, float, bool))}
     db.salvar_config(CHAVE_DO_SEPARADO, {"video": guardado, "ident": ident, "separado_em": _momento(agora)})
+    # O fraco ganha a nitidez até o horário: ela entra no rascunho que sai com a edição do servidor (copiar_para_o_rascunho).
+    nitidez_do_video.adiantar(video["arquivo"], ident)
     registro_processos.registrar(REGISTRO, PROCESSO_DO_SEPARADO, "guardado",
                                  "link de vídeo" if video.get("de_video") else "link de produto", ok=True, agora=agora)
     return "o vídeo do próximo rascunho foi ao Claude"
@@ -6026,6 +6029,7 @@ def soltar_o_separado(motivo, agora=None, tirar_a_reserva=True):
     if not atual:
         return
     edicao_claude.largar(atual["ident"])
+    nitidez_do_video.largar()
     if tirar_a_reserva:
         with db.conexao() as con:
             assistente._criar_tabela(con)
@@ -6165,13 +6169,14 @@ def _o_que_a_ia_viu(ident):
     return str(vistos[-1]).strip() if isinstance(vistos, list) and vistos else ""
 
 
-def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_video=True):
+def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_video=True, ha_tempo=False):
     """
     (o vídeo da fonte do rascunho, "") ou (None, o porquê): o de produto que paga mais por venda entre os próximos
     (escolher_o_video, P194 1), passando ao seguinte, até VIDEOS_SEM_OFERTA_POR_RODADA vezes, o vídeo já usado (P307),
     o de produto sem oferta e o de produto já postado nos últimos 7 dias (P307 e P323 1), cada um anotado como pulado.
     anotar_sem_video=False (a separação para o Claude, P443 1): sem a tentativa "sem vídeo" no histórico, que é do
-    rascunho.
+    rascunho. ha_tempo (também a separação, 1 h antes do horário): dá tempo de refazer a imagem muito fraca
+    (nitidez_do_video.adiantar); sem ele, o vídeo só com esse defeito fica na fonte, para um horário com tempo.
     """
     for _ in range(VIDEOS_SEM_OFERTA_POR_RODADA):
         # O de produto que paga mais por venda entre os próximos da fonte (P194 1).
@@ -6186,8 +6191,11 @@ def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_vi
             motivo = MESMO_VIDEO
         elif not videos.cabe_na_shopee_video(video["arquivo"], edicao_video.SEGUNDOS_DA_FOTO):
             motivo = FORA_DO_TEMPO
-        elif achados := defeitos_da_origem.porque_pular(video["arquivo"]):
+        elif achados := defeitos_da_origem.porque_pular(video["arquivo"], ha_tempo):
             motivo = f"{COM_DEFEITOS}: {achados}"
+            if achados == defeitos_da_origem.IMAGEM:
+                evitar = [*evitar, video["id"]]
+                continue
         # No link de vídeo, os produtos vêm do Ver Produtos, no celular.
         elif video["de_video"]:
             return video, ""
@@ -9378,9 +9386,10 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
     # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original, ou o do pack em que
     # ninguém fala, sem a música dele (pack_de_videos.sem_a_musica_dele), que vai como um vídeo mudo. curto: o comprido em que
-    # ninguém fala, encurtado, e todo o resto é feito em cima dele (P475 1: encurta_video.para_postar). inteira: o que vem com a
+    # ninguém fala, encurtado, e todo o resto é feito em cima dele (P475 1: encurta_video.para_postar). nitido: o fraco, com a
+    # nitidez que o servidor adiantou enquanto o separado esperava o horário (nitidez_do_video.adiantar). inteira: o que vem com a
     # última palavra da fala pela metade, sem essa frase (fala_cortada).
-    som_refeito, sem_musica, curto, inteira = None, "", "", ""
+    som_refeito, sem_musica, curto, nitido, inteira = None, "", "", "", ""
     # O vídeo editado pelo Claude com a skill (o de IA, P420 1 e P421 1, e o da fonte do rascunho, P434 1): o corpo dele
     # vai com a capa, a seta, a miniatura e a chamada do fim por cima, como hoje (edicao_claude).
     corpo = video.get("corpo_da_skill") or ""
@@ -9390,10 +9399,11 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     medir = narrar and not alcool and not video.get("video_ia") and not corpo
     if medir:
         curto = encurta_video.para_postar(video["arquivo"], anuncio.get("nome", ""), os.path.splitext(copia)[0] + "_curto.mp4")
-        inteira = fala_cortada.para_postar(curto or video["arquivo"], os.path.splitext(copia)[0] + "_fala_inteira.mp4")
-        sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), inteira or curto or video["arquivo"],
+        nitido = "" if curto else nitidez_do_video.adiantado(video["arquivo"], ident_da_fonte(video.get("id")))
+        inteira = fala_cortada.para_postar(curto or nitido or video["arquivo"], os.path.splitext(copia)[0] + "_fala_inteira.mp4")
+        sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), inteira or curto or nitido or video["arquivo"],
                                                       os.path.splitext(copia)[0] + "_sem_a_musica.mp4")
-        som_refeito = sem_musica or inteira or curto or None
+        som_refeito = sem_musica or inteira or curto or nitido or None
         caminho = os.path.splitext(copia)[0] + "_narrado.mp4"
         vez = narracao.narrar_para_postar(som_refeito or video["arquivo"], anuncio.get("nome", ""), caminho)
         if edicao is not None:
@@ -9440,8 +9450,9 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             edicao["guardado"] = guardar_para_o_editar(copia, corpo or som_refeito or video["arquivo"],
                                                        anuncio.get("foto"), trocam, edicao.get("refazer"))
     finally:
-        for refeito in {som_refeito, sem_musica, inteira, curto} - {None, ""}:
-            # O Editar ✏️ fica com a ligação dele no disco ({id}_original.mp4).
+        for refeito in {som_refeito, sem_musica, inteira, curto} - {None, "", nitido}:
+            # O Editar ✏️ fica com a ligação dele no disco ({id}_original.mp4). O nítido sai com o separado (soltar_o_separado): o
+            # rascunho que para no celular volta no horário seguinte com ele.
             try:
                 os.remove(refeito)
             except OSError:

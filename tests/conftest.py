@@ -148,6 +148,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     import flow_shopee_video
     import encurta_video
     import gaveta_dos_amigos
+    import nitidez_do_video
     import pack_de_videos
     import pedidos_do_canal
     import robo_shopee_video
@@ -166,6 +167,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     monkeypatch.setattr(apelacoes_shopee_video, "PASTA_DOS_QUADROS", str(tmp_path / "quadros"))
     monkeypatch.setattr(pack_de_videos, "PASTA", str(tmp_path / "pack"))
     monkeypatch.setattr(gaveta_dos_amigos, "PASTA", str(tmp_path / "gaveta"))
+    monkeypatch.setattr(nitidez_do_video, "PASTA", str(tmp_path / "nitidez"))
     monkeypatch.setattr(encurta_video, "PASTA_DOS_EXEMPLOS", str(tmp_path / "exemplos_curtos"))
     monkeypatch.setattr(videos_dos_campeoes, "PASTA", str(tmp_path / "campeoes"))
     monkeypatch.setattr(cursos_robo, "PASTA_DOS_SEGUNDOS", str(tmp_path / "segundos"))

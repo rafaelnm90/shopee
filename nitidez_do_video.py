@@ -3,8 +3,9 @@ A nitidez refeita do vídeo que já vem fraco da fonte (pouca resolução ou mui
 definido, no próprio servidor, sem a IA do Google e sem custo.
 
 O pedido veio do vídeo da piscina (Rafael, 27/12/2026, 21h15: "vc conseguiria melhorar a nitidez e resolução do vídeo?"). Só passa por
-aqui o vídeo que pede (pede: as beiradas da imagem largas demais) e que tem tempo: o da gaveta dos amigos e o que é preparado antes da
-hora. O pedido na hora vai como veio. DECISOES.md, Shopee Vídeo.
+aqui o vídeo que pede (pede: as beiradas da imagem largas demais) e que tem tempo: o da gaveta dos amigos, o que é preparado antes da
+hora e o do próximo rascunho do robô, que o servidor adianta numa unidade própria (adiantar). O pedido na hora vai como veio.
+DECISOES.md, Shopee Vídeo.
 
 Como é feito:
 1. medir diz a largura das beiradas fortes da imagem, em px da tela do arquivo (1080 de largura): uns 2 num vídeo bom, 4 ou mais num
@@ -21,9 +22,11 @@ O som é o mesmo. Programa à parte, com prioridade baixa, para o OpenCV e a red
 
     python3 nitidez_do_video.py medir VIDEO          imprime, em JSON, a largura das beiradas e se o vídeo pede a nitidez
     python3 nitidez_do_video.py VIDEO SAIDA.mp4      grava o vídeo mais nítido e imprime as contagens, em JSON
+    python3 nitidez_do_video.py adiantar VIDEO NOME  o do próximo rascunho do robô, na unidade própria: fica pronto na PASTA
     python3 nitidez_do_video.py contar [QUANTOS]     a largura das beiradas dos próximos vídeos da fonte, só os números
     python3 nitidez_do_video.py amostras [QUANTAS]   os próximos fracos, com o antes e o depois lado a lado, nos casos do Claude
 """
+import glob
 import json
 import logging
 import os
@@ -64,6 +67,12 @@ NUCLEOS = 3                             # o servidor tem 4, e um fica para os ro
 GRAVACAO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"]
 CONTAS_CERTAS = "accurate_rnd+full_chroma_int+full_chroma_inp"      # sem isso, a ida e volta das cores escurece o vídeo um pouco
 ESPERA_DA_MEDIDA, ESPERA = 60, 45 * 60
+# --- O do próximo rascunho, adiantado ---
+# A rodada do robô segura o celular e acaba em 30 min: os minutos da nitidez não cabem nela. O vídeo do próximo horário é separado 1 h
+# antes (robo_shopee_video.separar_para_o_claude), e nessa hora a nitidez dele sai fora da rodada.
+PASTA = os.path.expanduser("~/shopee_video/nitidez")
+UNIDADE, NO_LOG = "robo-nitidez", "robo_nitidez"
+ATRASADA, USADA = "não ficou pronta a tempo", "no rascunho do robô"
 
 
 def _programa(argumentos, espera):
@@ -108,6 +117,81 @@ def para_postar(video, destino, ate=ESPERA):
                                  f"beirada de {beirada:.1f} px; {feito['quadros']} quadros, {feito['pela_rede']} pela rede, em "
                                  f"{round((time.monotonic() - inicio) / 60)} min", ok=True)
     return destino
+
+
+def _pronto(nome):
+    return os.path.join(PASTA, f"{nome}.mp4")
+
+
+def _pedida(nome):
+    return os.path.join(PASTA, f"{nome}.pedida")
+
+
+def _rodar(argumentos):
+    try:
+        return subprocess.run(argumentos, capture_output=True, timeout=60).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 1
+
+
+def largar(rodar=None):
+    """O rascunho saiu, ou o vídeo não serve mais: a unidade que ainda roda para, e a PASTA fica vazia (há um separado de cada vez)."""
+    if glob.glob(_pedida("*")):
+        (rodar or _rodar)(["sudo", "-n", "systemctl", "stop", UNIDADE])
+    for caminho in glob.glob(os.path.join(PASTA, "*")):
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+
+
+def adiantar(video, nome, rodar=None):
+    """
+    Liga, numa unidade própria do systemd e com prioridade baixa, a nitidez do vídeo fraco do próximo rascunho; nome é o do separado
+    (adiantado o devolve pronto). O que sobrou do rascunho anterior sai. Devolve True quando a unidade ligou; o vídeo nítido não a liga.
+    """
+    if not LIGADO or not os.path.exists(REDE):
+        return False
+    rodar = rodar or _rodar
+    largar(rodar)
+    if not pede(beirada_do(video)):
+        return False
+    pasta = os.path.dirname(os.path.abspath(__file__))
+    ligou = rodar(["sudo", "-n", "systemd-run", f"--unit={UNIDADE}", "--collect", "--quiet", f"--uid={os.getuid()}",
+                   f"--working-directory={pasta}", f"--property=RuntimeMaxSec={ESPERA + 5 * 60}", "--property=Nice=10",
+                   f"--property=SyslogIdentifier={NO_LOG}", "--setenv=PYTHONUNBUFFERED=1", sys.executable,
+                   os.path.abspath(__file__), "adiantar", video, nome]) == 0
+    if not ligou:
+        registro_processos.registrar("shopee_video", PROCESSO, NAO_SAIU, "a unidade não ligou", ok=False)
+        return False
+    os.makedirs(PASTA, exist_ok=True)
+    with open(_pedida(nome), "w", encoding="utf-8"):
+        pass
+    return True
+
+
+def adiantado(video, nome):
+    """O vídeo mais nítido que o adiantar deixou pronto para o rascunho (o caminho), ou "" sem ele; o som é o mesmo do original."""
+    pronto = _pronto(nome)
+    if nome and os.path.exists(pronto):
+        videos.mesmo_som(video, pronto)
+        registro_processos.registrar("shopee_video", PROCESSO, USADA, ok=True)
+        return pronto
+    if nome and os.path.exists(_pedida(nome)):
+        registro_processos.registrar("shopee_video", PROCESSO, ATRASADA, ok=None)
+    return ""
+
+
+def _adiantar_aqui(video, nome):
+    """O trabalho da unidade: só o vídeo inteiro ganha o nome que o rascunho procura."""
+    os.makedirs(PASTA, exist_ok=True)
+    meio = os.path.join(PASTA, f"{nome}.meio.mp4")
+    if para_postar(video, meio):
+        os.replace(meio, _pronto(nome))
+        return 0
+    if os.path.exists(meio):
+        os.remove(meio)
+    return 1
 
 
 # --- O programa à parte ---
@@ -386,6 +470,8 @@ def main(argumentos):
         return contar(numero or 40)
     if argumentos[:1] == ["amostras"]:
         return fazer_as_amostras(numero or 2)
+    if argumentos[:1] == ["adiantar"]:
+        return _adiantar_aqui(argumentos[1], argumentos[2])
     if argumentos[:1] == ["medir"]:
         beirada = medir(argumentos[1])
         print(json.dumps({"beirada": round(beirada, 2), "pede": pede(beirada)}))

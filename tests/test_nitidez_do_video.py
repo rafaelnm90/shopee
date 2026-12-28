@@ -207,3 +207,95 @@ def test_a_edicao_e_feita_em_cima_do_nitido_e_a_copia_sai_do_disco(monkeypatch, 
     assert pedidos == ([("original.mp4", 900)] if com_calma else []) and editados == [b"nitido" if com_calma else b"como veio"]
     assert ouvidos == ["pronto_nitido.mp4" if com_calma else "original.mp4"]
     assert not (tmp_path / "pronto_nitido.mp4").exists() and original.read_bytes() == b"como veio"
+
+
+# --- Nos rascunhos do robô: adiantada enquanto o vídeo separado espera o horário ---
+
+def _comandos(monkeypatch, beirada, resultado=0):
+    monkeypatch.setattr(nitidez, "beirada_do", lambda _video: beirada)
+    comandos = []
+    return comandos, lambda argumentos: comandos.append(argumentos) or resultado
+
+
+def test_a_nitidez_do_proximo_rascunho_sai_numa_unidade_propria(monkeypatch):
+    comandos, rodar = _comandos(monkeypatch, 2.1)
+    assert nitidez.adiantar("v.mp4", "robo_1", rodar) is False and comandos == []
+    comandos, rodar = _comandos(monkeypatch, 5.2)
+    assert nitidez.adiantar("v.mp4", "robo_1", rodar) is True
+    (ligada,) = comandos
+    assert ligada[:4] == ["sudo", "-n", "systemd-run", f"--unit={nitidez.UNIDADE}"] and "--property=Nice=10" in ligada
+    assert ligada[-3:] == ["adiantar", "v.mp4", "robo_1"]
+    # O do rascunho seguinte tira o que sobrou do anterior e para a unidade que ainda roda: ela é uma só.
+    comandos, rodar = _comandos(monkeypatch, 5.2)
+    assert nitidez.adiantar("w.mp4", "robo_2", rodar) is True
+    assert comandos[0] == ["sudo", "-n", "systemctl", "stop", nitidez.UNIDADE] and len(comandos) == 2
+    assert os.listdir(nitidez.PASTA) == ["robo_2.pedida"]
+    # Sem a unidade, o rascunho segue como veio, e o registro diz.
+    comandos, rodar = _comandos(monkeypatch, 5.2, resultado=1)
+    assert nitidez.adiantar("w.mp4", "robo_3", rodar) is False and nitidez.NAO_SAIU in _anotado()
+    monkeypatch.setattr(nitidez, "LIGADO", False)
+    assert nitidez.adiantar("w.mp4", "robo_3", lambda _a: pytest.fail("desligada, nem liga")) is False
+
+
+def test_o_rascunho_so_usa_o_video_inteiro(monkeypatch):
+    _comandos_, rodar = _comandos(monkeypatch, 5.2)
+    assert nitidez.adiantado("v.mp4", "robo_1") == ""
+    assert nitidez.adiantar("v.mp4", "robo_1", rodar)
+    # Ainda rodando: o rascunho vai sem ela, e o registro conta.
+    assert nitidez.adiantado("v.mp4", "robo_1") == "" and nitidez.ATRASADA in _anotado()
+
+    def refazer(_video, destino, ate=nitidez.ESPERA):
+        assert os.listdir(nitidez.PASTA) == ["robo_1.pedida"]
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"nitido")
+        assert nitidez.adiantado("v.mp4", "robo_1") == ""
+        return destino
+    monkeypatch.setattr(nitidez, "para_postar", refazer)
+    assert nitidez.main(["adiantar", "v.mp4", "robo_1"]) == 0
+    pronto = nitidez.adiantado("v.mp4", "robo_1")
+    assert os.path.basename(pronto) == "robo_1.mp4" and nitidez.USADA in _anotado()
+    assert nitidez.adiantado("w.mp4", "robo_2") == "" and nitidez.adiantado("w.mp4", "") == ""
+    parados = []
+    nitidez.largar(lambda argumentos: parados.append(argumentos) or 0)
+    assert len(parados) == 1 and os.listdir(nitidez.PASTA) == []
+    nitidez.largar(lambda _a: pytest.fail("sem nada pedido, nada a parar"))
+    # A que não sai não deixa sobra com o nome que o rascunho procura.
+    monkeypatch.setattr(nitidez, "para_postar", lambda _video, destino, ate=nitidez.ESPERA: open(destino, "wb").close() or "")
+    assert nitidez.main(["adiantar", "v.mp4", "robo_1"]) == 1 and os.listdir(nitidez.PASTA) == []
+
+
+def test_o_rascunho_do_robo_e_editado_em_cima_do_nitido_que_fica_ate_o_separado_sair(monkeypatch, tmp_path):
+    import db
+    import robo_shopee_video as robo
+    editados = []
+
+    def editar(video, _foto, destino, _nome, anotar=None, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append(arquivo.read())
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        anotar["refazer"] = {"textos": {}}
+        return "", robo.edicao_video.COM_LEGENDAS, ""
+    db.salvar_config(robo.CHAVE_CONFIG, {**robo.PADRAO, "edicao_ligada": True})
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto", lambda _video: {"foto": b"\xff\xd8\xfffoto", "nome": "Piscina", "preco": 9.9})
+    monkeypatch.setattr(robo, "cupom_do_video", lambda *_a: "")
+    monkeypatch.setattr(robo.narracao, "narrar_para_postar", lambda *_a: "")
+    monkeypatch.setattr(robo.separacao, "separar_para_postar", lambda *_a: "")
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar", editar)
+    monkeypatch.setattr(nitidez, "_rodar", lambda _argumentos: 0)
+    original, copia, edicao = tmp_path / "original.mp4", str(tmp_path / "copia.mp4"), {}
+    original.write_bytes(b"como veio")
+    video = {"id": "viral:clone_1_1", "arquivo": str(original), "link": "https://s.shopee.com.br/x"}
+    nome = robo.ident_da_fonte(video["id"])
+    os.makedirs(nitidez.PASTA)
+    with open(os.path.join(nitidez.PASTA, f"{nome}.mp4"), "wb") as arquivo:
+        arquivo.write(b"nitido")
+    robo.copiar_para_o_rascunho(video, "viral", copia, edicao=edicao, narrar=True)
+    assert editados == [b"nitido"]
+    with open(edicao["guardado"]["original"], "rb") as arquivo:
+        assert arquivo.read() == b"nitido"
+    # O rascunho que para no celular volta no horário seguinte com ele; com o separado solto, ele sai do disco.
+    assert os.listdir(nitidez.PASTA) == [f"{nome}.mp4"] and original.exists()
+    db.salvar_config(robo.CHAVE_DO_SEPARADO, {"video": video, "ident": nome, "separado_em": "2026-10-22T09:00:00"})
+    robo.soltar_o_separado("rascunho salvo", tirar_a_reserva=False)
+    assert os.listdir(nitidez.PASTA) == []

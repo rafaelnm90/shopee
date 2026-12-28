@@ -4,7 +4,8 @@ O vídeo da fonte que já vem cheio de defeitos fica de lado, e vai o próximo.
 O pedido veio do vídeo da piscina (Rafael, 27/12/2026, 22h36): ele trazia a imagem fraca, a foto do criador colada no alto e a última
 palavra da fala cortada, e cada conserto mostrava o defeito seguinte. "Esse vídeo como está cheios de problemas eu pularia e não usaria
 esse vídeo." Um defeito só, a edição conserta (nitidez_do_video, tira_do_alto e fala_cortada); com dois ou mais, o vídeo é pulado. O de
-imagem muito fraca também é, sozinho, quando não há os minutos que a nitidez pede: o pedido na hora e o rascunho do robô.
+imagem muito fraca também é, sozinho, quando não há os minutos que a nitidez pede: o pedido na hora e o rascunho do robô sem o vídeo
+separado antes do horário.
 
 Tudo é medido no arquivo, sem a IA, antes de ela e a edição serem gastas (porque_pular). Quem usa: o modo assistente e o grupo dos amigos
 (assistente_shopee_video), os rascunhos do robô (robo_shopee_video) e a busca da madrugada (videos_dos_campeoes). O vídeo que o Rafael
