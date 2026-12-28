@@ -334,6 +334,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
   cada uma com a lista, a senha, os streamings e o ajudante só dela, noutro endereço: uma não vê nem mexe na lista da outra. As chaves
   são as dele, e nem aparecem nos ajustes de quem foi convidado. Quem abre o app pelo navegador vê na tela inicial o convite para
   instalar, com um botão que abre a janela do próprio celular. Quem preferir a mesma lista para os dois usa o endereço e a senha dele.
+- 28/12/2026, com a LG: "ele pede para selecionar o usuário [...]. Na hora que eu seleciono, ele vai cair na página inicial do aplicativo
+  e pronto, e aí não entra no episódio que eu quero". E, ao cancelar e tocar de novo: "volta aqui escolher o usuário de novo e fica nessa".
+  Por isso, quando a foto mostra a página inicial, ele pede o episódio de novo na mesma hora, com o aplicativo aberto como está: primeiro
+  do mesmo jeito, que pode ter se perdido na escolha do perfil, e depois dos outros, até um servir. O que serviu fica guardado, o que não
+  serviu não se repete, e cancelar não perde nada: o toque seguinte continua dali. O perfil se escolhe uma vez só: o aplicativo só é
+  fechado antes quando está, ou pode estar, num vídeo. Se só a página da série abrir, ele leva até ela e pede o play. Enquanto isso, o
+  celular diz o que está tentando e que é só esperar; e, se nada servir, diz isso, e a pessoa põe com o controle.
 
 ## Onde fica cada coisa
 
@@ -350,8 +357,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/entrega.js`: pôr na TV o que ela mandou abrir, no Vamos assistir e na mistura: o endereço que espera uma TV, quando ele vai a
   ela, se ela acorda para o receber e como se sabe que já chegou a ele.
 - `servidor/lg.js`: a LG. Quando fotografar a tela dela e o que as fotos juntas dizem: o que passa, se o vídeo começou, se está em pausa e
-  se a pessoa saiu dele. E, no Vamos assistir, os pedidos que o ajudante faz a ela e os jeitos de mandar o endereço a cada aplicativo, com
-  o que já serviu.
+  se a pessoa saiu dele. E, no Vamos assistir, os pedidos que o ajudante faz a ela e os jeitos de mandar o endereço a cada aplicativo, um
+  depois do outro, com o que já serviu.
 - `servidor/mistura.js`: o Sorteio automático na TV, que no código é a mistura: a fila que o app sorteou, a hora de abrir o seguinte e o
   que fazer quando a pessoa sai no meio. O `vendo.js`, que ela e o ajudante dividem, guarda e encerra o que está sendo visto.
 - `servidor/tv.js`, `contagem.js` e `marcas.js`: as três partes dele. O que uma TV conta, e em que streaming e título ela está (fica
@@ -512,9 +519,11 @@ não são o vídeo. O que ele leu em cada aplicativo, ou o porquê de não ter f
 
 Na LG, cada aplicativo recebe o endereço num campo que ele mesmo escolhe, e só a Netflix e o YouTube são conhecidos: o
 [guia da LG](https://res.cloudinary.com/dcsdn4mzr/image/upload/v1720500015/webOS-TV/assets/Dev%20Guide/webOS_TV_Deep_Linking_Development_Guide_v2.3_zlu4op.pdf)
-deixa isso com o streaming, e nenhum outro diz como faz. Por isso o `lg.js` manda o endereço nos campos mais usados, escrito de três
-jeitos, um por vez, e a foto da tela diz qual serviu: fica na gaveta `lg`, nos `segredos`. O que a TV respondeu a cada jeito está nas
-`leituras`, nas linhas `abrir em <aplicativo>, <jeito>`, com o que ela conta do aplicativo (`deeplinkingParams`, no `listApps`).
+deixa isso com o streaming, e nenhum outro diz como faz. A própria TV conta em que campos cada aplicativo o recebe (`deeplinkingParams`,
+no `listApps`), mas não como ele deve vir escrito. Por isso o `lg.js` o manda de vários jeitos, um por vez, primeiro o endereço que abre
+tocando e, no meio, o da página, e a foto da tela diz qual serviu: fica na gaveta `lg`, nos `segredos`. O que a TV respondeu a cada um
+está nas `leituras`, nas linhas `abrir em <aplicativo>, <endereço> <jeito>`. Na HBO Max de verdade, o endereço do vídeo inteiro abriu o
+aplicativo, passou pela escolha do perfil e parou na página inicial (28/12/2026). O campo dela é o `contentTarget`.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB

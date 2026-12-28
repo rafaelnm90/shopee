@@ -5,9 +5,13 @@
  * serve a cada aplicativo, e o tempo só conta quando o vídeo começa. Sem ninguém ter dito o que vê, é ela que o conta, quando o nome
  * aparece na tela; depois disso, diz se o vídeo está em pausa e se a pessoa saiu dele.
  *
- * São duas gavetas. A `lg` guarda o que já se sabe de cada aplicativo, {código: {video, pagina}}, um {certo, errados} para o endereço
- * que abre tocando e outro para o da página: o jeito que serviu e os que não serviram. A `na-tela` guarda como está a tela de cada TV,
- * pelas fotos:
+ * São duas gavetas. A `lg` guarda o que já se sabe de cada aplicativo, pelo código dele:
+ * - `video`, `pagina`: do endereço que abre tocando e do da página, o jeito `certo`, que serviu, e os `errados`, que não serviram;
+ * - `modelo`: os campos em que ele recebe o endereço, como a TV contou, ou vazio, se ela não os diz;
+ * - `obedece`, `reabre`: se, já aberto, ele foi aonde o endereço mandava, e se o pedido o faz começar do zero;
+ * - `perfil`: se ele pergunta quem está assistindo.
+ *
+ * A `na-tela` guarda como está a tela de cada TV, pelas fotos:
  * - `em`, `app`, `oQue`: a hora da última, o aplicativo e em que parte dele a TV estava, "abrindo", "perfil", "catalogo", "pagina" ou
  *   "video", se não deixa fotografar, "negada", ou vazio, se não deu para ler;
  * - `negou`: desde quando ela só responde que não dá a foto;
@@ -26,23 +30,39 @@ import { seguiuNele, soOLugar } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 import { aplicativoDe, ehEste, episodioDa, servicoDa } from "./tv.js";
 
-/** Os jeitos de escrever o endereço para um aplicativo, na ordem em que se tentam. */
+/** Os jeitos de escrever o endereço para um aplicativo, na ordem em que se tentam. O que não vale para este endereço dá vazio. */
 const JEITOS = {
   inteiro: ({ href }) => href,
+  codigo: ({ pathname, searchParams }) => searchParams.get("gti") || pathname.match(UM_CODIGO)?.[0] || pathname.split("/").findLast(Boolean),
+  antigo: ({ href }) => (href.startsWith(DA_HBO) ? href.replace(DA_HBO, "https://play.max.com/") : ""),
   caminho: ({ pathname, search }) => pathname.slice(1) + search,
-  codigo: ({ pathname }) => pathname.split("/").findLast(Boolean),
+  barra: ({ pathname, search }) => pathname + search,
 };
-/** Os nomes que o campo dele costuma ter. Cada aplicativo só olha o seu. */
-const CAMPOS = ["contentTarget", "contentId", "deeplink", "url"];
-/** Em segundos: quanto o aplicativo leva para se fechar e, depois de aberto, para sair da tela de entrada. */
+const DA_HBO = "https://play.hbomax.com/";
+/** O do vídeo vem antes do da versão dele, quando o endereço tem os dois. */
+const UM_CODIGO = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+/** O jeito com que se começa num aplicativo, quando não é o primeiro: com o endereço do vídeo inteiro, a HBO Max parou na inicial. */
+const COMECA_POR = { "com.wbd.stream": { video: "codigo" } };
+/** De quantos jeitos se tenta o endereço que abre tocando antes de tentar a página do título, de onde só falta a pessoa dar o play. */
+const ANTES_DA_PAGINA = 2;
+/**
+ * Em que campos o endereço vai enquanto a TV não disse quais são os deste aplicativo: os nomes que eles costumam ter. Cada um só olha
+ * o seu, e o `handledBy` diz que é ele, e não a TV, quem cuida do endereço que chega com ele já aberto.
+ */
+const VAGO = "$CONTENTID";
+const MODELO = JSON.stringify({ handledBy: "app", contentTarget: VAGO, contentId: VAGO, deeplink: VAGO, url: VAGO });
+/** Em segundos: quanto o aplicativo leva para se fechar, para sair da tela de entrada e, já aberto, para ir aonde se pediu. */
 const FECHANDO = 2;
 const ABRINDO = 8;
+const JA_ABERTO = 6;
 
 /** Onde o vídeo não está. */
 const FORA_DO_VIDEO = ["abrindo", "perfil", "catalogo", "pagina"];
 /** A tela preta pode ser só a passagem de uma à outra, e o catálogo, um instante a caminho do vídeo: vale o que duas fotos mostram. */
 const COM_CERTEZA = 2;
 const ENTRE_FOTOS = 6000;
+/** Com a TV na escolha do perfil, elas vão mais juntas: é logo depois dela que se vê se o endereço se perdeu. */
+const NO_PERFIL = 3000;
 /** Até quando a foto ainda diz como a TV está e, com o nome e o tempo do vídeo nela, em que ponto ele vai. */
 const AINDA_VALE = 2.5 * UM_MINUTO;
 const O_PONTO_VALE = UM_MINUTO / 2;
@@ -215,8 +235,11 @@ const faltam = (tela, em, cada) => (tela ? Math.max(0, Math.ceil((cada - (em - t
 export function quandoFotografar(vendo, olhada, abriu) {
   const { fotografa, chega, tv, em, tela } = olhada;
   if (!fotografa) return null;
-  if (abriu) return { daqui: ABRINDO, cada: ENTRE_FOTOS / 1000 };
-  if (!vendo.certoEm) return vendo.tela ? { daqui: faltam(vendo.tela, em, ENTRE_FOTOS), cada: ENTRE_FOTOS / 1000 } : null;
+  if (abriu) return { daqui: vendo.entregue.novo ? ABRINDO : JA_ABERTO, cada: ENTRE_FOTOS / 1000 };
+  if (!vendo.certoEm) {
+    const cada = vendo.tela?.oQue === "perfil" ? NO_PERFIL : ENTRE_FOTOS;
+    return vendo.tela ? { daqui: faltam(vendo.tela, em, cada), cada: cada / 1000 } : null;
+  }
   if (chega || tv !== vendo.tv || !soOLugar({ ...olhada, tocando: null, noMenu: false })) return null;
   const sabe = servicoDa(olhada) === vendo.aberto && vendo.duvida?.porque !== "lugar";
   const cada = sabe ? depoisDeAchar(olhada, vendo) : ateAchar(olhada);
@@ -241,62 +264,124 @@ export function procurarNaTela(quemVia, rodada) {
 
 /* Abrir nela. */
 
-const queEndereco = ({ pagina }) => (pagina ? "pagina" : "video");
-/** O jeito que serviu ao aplicativo ou, sem ele, o primeiro que ainda não falhou. Null é que todos falharam. */
-function oJeito(memoria, { app, ...entregue }) {
-  const { certo, errados = [] } = memoria[app]?.[queEndereco(entregue)] || {};
-  return certo || Object.keys(JEITOS).find((jeito) => !errados.includes(jeito)) || null;
+const oNome = ({ qual, jeito }) => `${qual} ${jeito}`;
+
+/**
+ * O que ainda se pode mandar ao aplicativo `app` para ele abrir isto, na ordem, cada um {qual, jeito, valor}, com o `qual` "video" ou
+ * "pagina": primeiro o jeito que já serviu e, depois, os que nunca falharam. Os que esta vez já `tentou` ficam de fora.
+ */
+function oQueTentar(sabe, app, { link, pagina, aPagina, tentou = [] }) {
+  const enderecos = pagina ? { pagina: link } : { video: link, pagina: aPagina };
+  const [video, daPagina] = ["video", "pagina"].map((qual) => {
+    const { certo, errados = [] } = sabe[qual] || {};
+    const jeitos = enderecos[qual] ? new Set([certo, COMECA_POR[app]?.[qual], ...Object.keys(JEITOS)].filter(Boolean)) : [];
+    return [...jeitos].map((jeito) => ({ qual, jeito, valor: JEITOS[jeito](new URL(enderecos[qual])), errado: jeito !== certo && errados.includes(jeito) }));
+  });
+  return [...video.slice(0, ANTES_DA_PAGINA), ...daPagina.slice(0, 1), ...video.slice(ANTES_DA_PAGINA), ...daPagina.slice(1)]
+    .filter((um) => um.valor && !um.errado && !tentou.includes(oNome(um)));
+}
+
+/** Os campos do aplicativo com o endereço no lugar dele. */
+const preencher = (modelo, valor) => JSON.parse(modelo, (_, campo) => (typeof campo === "string" ? campo.replaceAll(VAGO, () => valor) : campo));
+
+/** Se a última foto do aplicativo, que está na frente ou acabou de sair dela, não era a de um vídeo: ele não precisa ser fechado. */
+function foraDoVideo(tela, app, { em, app: naFrente }) {
+  return tela?.app === app && Boolean(tela.fora) && em - tela.em < (naFrente === app ? AINDA_VALE : MESMA_VEZ);
 }
 
 /**
  * O que o ajudante pede à LG para abrir o que o `vendo` acabou de lhe entregar: {pedidos, volta}, com o que volta junto da resposta dela.
  * Sem um jeito de mandar o endereço, abre só o aplicativo, e o `so` diz isso.
  *
- * O aplicativo é fechado antes: aberto noutro vídeo, ele pode não ligar para o endereço, e o de antes passaria pelo novo. Na segunda
- * tentativa, não, que a pessoa já pode ter escolhido o perfil dela. Na primeira vez de cada um, vai junto a pergunta de como ele é.
+ * O aplicativo que pode estar num vídeo é fechado antes: ele pode não ligar para o endereço, e o vídeo de antes passaria pelo novo. Os
+ * outros, não, que fechar faz a pessoa escolher o perfil de novo. Na primeira vez de cada um, vai junto a pergunta de como ele é.
  */
-export async function pedidosPara(gaveta, { entregue }, { aplicativos }) {
-  const memoria = (await lerJson(gaveta, "lg")) || {};
-  const app = aplicativoDe(aplicativos, entregue.s);
-  const jeito = entregue.link ? oJeito(memoria, { ...entregue, app }) : null;
-  Object.assign(entregue, { app, jeito, so: !jeito, sabido: false });
-  const valor = jeito && JEITOS[jeito](new URL(entregue.link));
+export async function pedidosPara(gaveta, { entregue }, olhada) {
+  const app = aplicativoDe(olhada.aplicativos, entregue.s);
+  const sabe = (await lerJson(gaveta, "lg"))?.[app] || {};
+  const tela = (await lerJson(gaveta, "na-tela"))?.[olhada.tv];
+  const restam = entregue.link ? oQueTentar(sabe, app, entregue) : [];
+  const [{ qual = null, jeito = null, valor } = {}] = restam;
+  const naFrente = olhada.app === app;
+  const fechar = Boolean(jeito) && !entregue.vez && !foraDoVideo(tela, app, olhada) && (naFrente || !sabe.obedece);
+  const quantas = (entregue.tentou?.length ?? 0) + restam.length;
+  Object.assign(entregue, { app, qual, jeito, so: !jeito, sabido: false, novo: fechar || !naFrente, perfil: false, pedePerfil: Boolean(sabe.perfil), quantas });
   const pedidos = [
-    jeito && !entregue.vez && { uri: "system.launcher/close", payload: { id: app }, espera: FECHANDO },
-    { uri: "system.launcher/launch", payload: { id: app, ...(jeito && { contentId: valor, params: Object.fromEntries(CAMPOS.map((campo) => [campo, valor])) }) } },
-    !memoria[app] && { uri: "com.webos.applicationManager/listApps", so: app },
-    !memoria[app] && { uri: "com.webos.service.update/getCurrentSWInformation" },
+    fechar && { uri: "system.launcher/close", payload: { id: app }, espera: FECHANDO },
+    { uri: "system.launcher/launch", payload: { id: app, ...(jeito && { contentId: valor, params: preencher(sabe.modelo || MODELO, valor) }) } },
+    sabe.modelo === undefined && { uri: OS_APLICATIVOS, so: app },
+    sabe.modelo === undefined && { uri: "com.webos.service.update/getCurrentSWInformation" },
   ];
-  return { pedidos: pedidos.filter(Boolean), volta: { tipo: "lg", app, jeito } };
+  return { pedidos: pedidos.filter(Boolean), volta: { tipo: "lg", app, jeito: jeito && oNome({ qual, jeito }) } };
 }
+const OS_APLICATIVOS = "com.webos.applicationManager/listApps";
 
-/** Se ela não abriu o aplicativo, pelo que respondeu a cada pedido, numa linha para cada um. Sem a resposta, nem recebeu. */
-export function naoAbriuNela(disse) {
+/** O que ela respondeu a um dos pedidos, que vêm um em cada linha, ou null. */
+function aResposta(disse, uri) {
   try {
-    const { type, payload } = JSON.parse(disse.match(/^system\.launcher\/launch: (.*)$/m)[1]);
-    return type === "error" || payload?.returnValue === false;
+    return JSON.parse(disse.split("\n").find((linha) => linha.startsWith(`${uri}: `)).slice(uri.length + 2));
   } catch {
-    return true;
+    return null;
   }
 }
 
+/** Se ela não abriu o aplicativo, pelo que respondeu ao pedido. Sem a resposta, nem recebeu. */
+export function naoAbriuNela(disse) {
+  const resposta = aResposta(disse, "system.launcher/launch");
+  return !resposta || resposta.type === "error" || resposta.payload?.returnValue === false;
+}
+
+const MAIOR_MODELO = 500;
+/** Os campos em que um aplicativo diz que recebe o endereço, conferidos. Vazio é que ele não diz, ou que não dá para usar. */
+function oModelo(campos) {
+  try {
+    const certos = Object.values(JSON.parse(campos)).some((campo) => typeof campo === "string" && campo.includes(VAGO));
+    return certos && campos.length <= MAIOR_MODELO ? campos : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Guarda como o aplicativo `app` recebe o endereço, se ela acabou de o contar. */
+export async function guardarOModelo(gaveta, app, disse) {
+  const contou = aResposta(disse, OS_APLICATIVOS);
+  if (!Array.isArray(contou)) return;
+  const memoria = (await lerJson(gaveta, "lg")) || {};
+  memoria[app] = { ...memoria[app], modelo: oModelo(contou.find((um) => um?.id === app)?.deeplinkingParams) };
+  await gaveta.guardar("lg", JSON.stringify(memoria));
+}
+
 /**
- * A foto mostrou aonde a LG chegou com o endereço: guarda se o jeito serviu. Se não serviu e ainda há outro, ele volta a esperar por ela;
- * o que já tinha servido antes pode ter falhado só desta vez, e fica para a próxima.
+ * A foto mostrou aonde a LG chegou com o endereço. Se foi à página inicial, ele volta a esperar por ela: o mesmo, se pode ter se perdido
+ * enquanto o aplicativo abria ou a pessoa escolhia o perfil, ou o seguinte, com o aplicativo aberto como está. O que já serviu uma vez
+ * pode ter falhado só agora, e continua sendo o primeiro.
  */
 export async function aprenderAAbrir(gaveta, vendo) {
   const { entregue, tela } = vendo;
   if (!entregue?.jeito || entregue.sabido || !tela) return;
+  if (tela.oQue === "perfil") entregue.perfil = true;
   const serviu = tela.oQue === "pagina" || noVideo(tela);
-  if (!serviu && !(tela.oQue === "catalogo" && tela.seguidas >= COM_CERTEZA)) return;
-  const { app, jeito, s, link, pagina, vez = 0 } = entregue;
-  const memoria = (await lerJson(gaveta, "lg")) || {};
-  const { certo, errados = [] } = memoria[app]?.[queEndereco(entregue)] || {};
-  const aprendido = serviu ? { certo: jeito, errados } : { errados: certo ? errados : [...errados, jeito] };
-  memoria[app] = { ...memoria[app], [queEndereco(entregue)]: aprendido };
-  await gaveta.guardar("lg", JSON.stringify(memoria));
+  if (!serviu && tela.oQue !== "catalogo") return;
   entregue.sabido = true;
+  const { app, s, link, pagina, aPagina, qual, jeito, novo, perfil, vez = 0, tentou = [] } = entregue;
+  const memoria = (await lerJson(gaveta, "lg")) || {};
+  const sabe = (memoria[app] ??= {});
+  if (perfil) sabe.perfil = true;
+  if (perfil && vez) sabe.reabre = true;
+  const seguinte = { s, link, ...(pagina && { pagina }), ...(aPagina && { aPagina }), vez: vez + 1, tentou };
+  const perdeu = !serviu && (novo || perfil) && !vez && !sabe.reabre;
+  const { certo, errados = [] } = sabe[qual] || {};
+  if (serviu) {
+    sabe[qual] = { certo: jeito, errados: [] };
+    if (!novo && !perfil) sabe.obedece = true;
+    // O que abre a página pelo endereço dela, e não o vídeo, não abre vídeo nenhum assim.
+    if (qual === "pagina" && !pagina && !sabe.video?.certo) sabe.video = { errados: Object.keys(JEITOS) };
+  } else if (!perdeu) {
+    seguinte.tentou = [...tentou, oNome(entregue)];
+    if (jeito !== certo) sabe[qual] = { ...(certo && { certo }), errados: [...errados, jeito] };
+  }
+  await gaveta.guardar("lg", JSON.stringify(memoria));
   if (serviu) return;
-  if (!certo && oJeito(memoria, entregue)) vendo.abrir = { s, link, ...(pagina && { pagina }), vez: vez + 1 };
+  if (perdeu || (!sabe.reabre && oQueTentar(sabe, app, seguinte).length)) vendo.abrir = seguinte;
   else vendo.naoAbriu = true;
 }

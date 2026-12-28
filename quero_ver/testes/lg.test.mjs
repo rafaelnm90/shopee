@@ -47,7 +47,8 @@ async function fotoEOlhar(minuto, tela) {
 }
 const uris = ({ abrirNaTv }) => abrirNaTv.pedidos.map(({ uri }) => uri.split("/").at(-1));
 const aberta = ({ abrirNaTv }) => abrirNaTv.pedidos.find(({ uri }) => uri.endsWith("/launch")).payload;
-const abriu = (link, volta, resposta = { type: "response", payload: { returnValue: true } }) => ajudante("abriu", { link, volta, disse: `system.launcher/close: {}\nsystem.launcher/launch: ${JSON.stringify(resposta)}\n` });
+const abriu = (link, volta, resposta = { type: "response", payload: { returnValue: true } }) =>
+  ajudante("abriu", { link, volta, disse: `system.launcher/close: {}\nsystem.launcher/launch: ${JSON.stringify(resposta)}\ncom.webos.applicationManager/listApps: [{"id":"com.wbd.stream"}]\n` });
 const gaveta = async (nome) => JSON.parse((await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = ?1").bind(nome).first())?.valor ?? "null");
 
 test("abre o streaming com o endereço, espera o vídeo aparecer na foto e só então começa a contar", async () => {
@@ -55,12 +56,12 @@ test("abre o streaming com o endereço, espera o vídeo aparecer na foto e só e
   await foiVer(DUNA, NA_REDE);
   const veio = await olhar(0, NA_ANTENA);
   assert.equal(veio.fixo.texto, "TV da varanda está abrindo o filme na HBO Max.");
-  const campos = { contentTarget: LINK, contentId: LINK, deeplink: LINK, url: LINK };
+  const campos = { handledBy: "app", contentTarget: "1", contentId: "1", deeplink: "1", url: "1" };
   assert.deepEqual(veio.abrirNaTv, {
-    tv: 0, link: LINK, aplicativos: ["com.wbd.stream", "com.hbo.hbonow"], volta: { tipo: "lg", app: "com.wbd.stream", jeito: "inteiro" },
+    tv: 0, link: LINK, aplicativos: ["com.wbd.stream", "com.hbo.hbonow"], volta: { tipo: "lg", app: "com.wbd.stream", jeito: "video codigo" },
     pedidos: [
       { uri: "system.launcher/close", payload: { id: "com.wbd.stream" }, espera: 2 },
-      { uri: "system.launcher/launch", payload: { id: "com.wbd.stream", contentId: LINK, params: campos } },
+      { uri: "system.launcher/launch", payload: { id: "com.wbd.stream", contentId: "1", params: campos } },
       { uri: "com.webos.applicationManager/listApps", so: "com.wbd.stream" },
       { uri: "com.webos.service.update/getCurrentSWInformation" },
     ],
@@ -70,11 +71,11 @@ test("abre o streaming com o endereço, espera o vídeo aparecer na foto e só e
 
   for (const [minuto, logotipo] of [[0.15, ["HBO Max"]], [0.25, ["HBO", "max"]]]) assert.deepEqual(await fotoEOlhar(minuto, logotipo), ["TV da varanda está abrindo o filme na HBO Max.", 5]);
   assert.equal((await dono("GET", "ajudante")).naTv.comecou, false, "o aplicativo abriu, e o vídeo ainda não");
-  assert.deepEqual(await fotoEOlhar(0.3, PERFIS), ["TV da varanda está na HBO Max. Escolha o seu perfil nela.", 5]);
+  assert.deepEqual(await fotoEOlhar(0.3, PERFIS), ["TV da varanda está na HBO Max. Escolha o seu perfil nela, e eu abro o filme em seguida.", 2]);
   assert.deepEqual(await fotoEOlhar(0.5, "preta"), ["TV da varanda está abrindo o filme na HBO Max.", 5], "pode ser só a passagem de uma tela à outra");
   assert.deepEqual(await fotoEOlhar(0.6, "preta"), ["Começou agora. Marco sozinho quando acabar.", 9], "daí em diante, é a foto que diz se ele parou");
   assert.equal((await olhar(10.6, NA_HBO)).fixo.texto, "10 min de 2h35. Marco sozinho quando acabar.");
-  assert.deepEqual(await gaveta("lg"), { "com.wbd.stream": { video: { certo: "inteiro", errados: [] } } });
+  assert.deepEqual(await gaveta("lg"), { "com.wbd.stream": { modelo: "", perfil: true, video: { certo: "codigo", errados: [] } } });
 
   // O que já se sabe do aplicativo não se pergunta de novo.
   sessao = 20;
@@ -86,34 +87,40 @@ test("o jeito que a TV não entende: vai o seguinte, sem fechar o que a pessoa j
   await foiVer(DUNA, NA_REDE);
   const primeira = await olhar(0, NA_ANTENA);
   await foto(0.1, CATALOGO, { ...LG, app: "netflix", nome: "Netflix" });
-  await olhar(0.12, NA_HBO);
+  assert.equal((await olhar(0.12, NA_HBO)).abrirNaTv, null, "a tela de outro streaming não diz nada deste");
   assert.equal(await foto(0.2, CATALOGO), true);
-  assert.equal((await olhar(0.21, NA_HBO)).abrirNaTv, null, "o catálogo pode ser só a passagem para o vídeo");
-  assert.equal(await foto(0.35, CATALOGO), false, "nada mudou: ele olha na hora de sempre");
-  const segunda = await olhar(0.4, NA_HBO);
-  assert.deepEqual([uris(primeira).slice(0, 2), uris(segunda)], [["close", "launch"], ["launch"]]);
-  assert.deepEqual([segunda.abrirNaTv.volta.jeito, aberta(segunda).contentId], ["caminho", "video/watch/duna/1?a=b"]);
-  assert.deepEqual([segunda.fixo.texto, segunda.fotografar], ["TV da varanda está abrindo o filme na HBO Max.", { tv: 0, daqui: 8 }]);
-  await foto(0.6, CATALOGO);
-  await olhar(0.65, NA_HBO);
-  await foto(0.8, CATALOGO);
-  const terceira = await olhar(0.85, NA_HBO);
-  assert.deepEqual([terceira.abrirNaTv.volta.jeito, aberta(terceira).contentId], ["codigo", "1"]);
-  await foto(1, CATALOGO);
-  await olhar(1.05, NA_HBO);
-  assert.deepEqual(await fotoEOlhar(1.2, CATALOGO), ["TV da varanda já está na HBO Max. Ponha o filme: eu conto e marco sozinho.", 5]);
-  assert.deepEqual(await gaveta("lg"), { "com.wbd.stream": { video: { errados: ["inteiro", "caminho", "codigo"] } } });
+  // O aplicativo estava abrindo quando recebeu o endereço, e pode tê-lo perdido: agora que está aberto, vai o mesmo.
+  const segunda = await olhar(0.21, NA_HBO);
+  assert.deepEqual([uris(primeira).slice(0, 2), uris(segunda).slice(0, 1)], [["close", "launch"], ["launch"]]);
+  assert.deepEqual([segunda.abrirNaTv.volta.jeito, aberta(segunda).contentId, segunda.fotografar], ["video codigo", "1", { tv: 0, daqui: 6 }]);
+  assert.equal(segunda.fixo.texto, "TV da varanda está na página inicial da HBO Max. Estou pedindo o filme de novo: espere uns segundos, sem mexer nela.");
+  const mandou = [];
+  for (let minuto = 0.4; minuto < 1.6; minuto += 0.2) {
+    // Nada mudou na tela, e mesmo assim ele olha já: a pessoa está na frente da TV.
+    assert.equal(await foto(minuto, CATALOGO), true);
+    const { abrirNaTv, fixo } = await olhar(minuto + 0.05, NA_HBO);
+    if (!abrirNaTv) break;
+    mandou.push([abrirNaTv.volta.jeito, aberta({ abrirNaTv }).params.contentTarget, fixo.texto.match(/\((.*)\)/)[1]]);
+  }
+  assert.deepEqual(mandou, [
+    ["video inteiro", LINK, "2 de 5"],
+    ["video antigo", "https://play.max.com/video/watch/duna/1?a=b", "3 de 5"],
+    ["video caminho", "video/watch/duna/1?a=b", "4 de 5"],
+    ["video barra", "/video/watch/duna/1?a=b", "5 de 5"],
+  ]);
+  assert.deepEqual(await fotoEOlhar(1.7, CATALOGO), ["TV da varanda já está na HBO Max, mas não consegui abrir o filme nela. Ponha com o controle: eu conto e marco sozinho.", 5]);
+  assert.deepEqual(await gaveta("lg"), { "com.wbd.stream": { video: { errados: ["codigo", "inteiro", "antigo", "caminho", "barra"] } } });
 
   // Ela o põe com o controle, e a conta começa com o vídeo.
-  await fotoEOlhar(1.5, ["DUNA", "2021", "2 h 35 min", "Assistir", "Trailer"]);
-  await fotoEOlhar(1.7, ["— Os sonhos são mensagens."]);
-  assert.equal((await fotoEOlhar(1.9, []))[0], "Começou agora. Marco sozinho quando acabar.");
+  await fotoEOlhar(1.9, ["DUNA", "2021", "2 h 35 min", "Assistir", "Trailer"]);
+  await fotoEOlhar(2.1, ["— Os sonhos são mensagens."]);
+  assert.equal((await fotoEOlhar(2.3, []))[0], "Começou agora. Marco sozinho quando acabar.");
 
   // Da vez seguinte, ele não teima: abre o streaming, sem fechar nada.
   sessao = 20;
   await foiVer(DUNA, { em: 20, ...NA_REDE });
   const depois = await olhar(20, NA_ANTENA);
-  assert.deepEqual([uris(depois), aberta(depois)], [["launch"], { id: "com.wbd.stream" }]);
+  assert.deepEqual([uris(depois).slice(0, 1), aberta(depois)], [["launch"], { id: "com.wbd.stream" }]);
   assert.equal(depois.fixo.texto, "TV da varanda está entrando na HBO Max. Ponha o filme: eu conto e marco sozinho.");
   assert.equal(depois.cartoes[0].texto, "Para ver Duna, entre na HBO Max com o controle: eu conto e marco sozinho.");
 });
@@ -184,7 +191,7 @@ test("sem notícia da foto, por falha do Wi-Fi ou da IA, a conta espera um pouco
   sessao = 10;
   await foiVer(DUNA, { em: 10, ...NA_REDE });
   await olhar(10, NA_ANTENA);
-  assert.equal((await fotoEOlhar(10.2, PERFIS))[0], "TV da varanda está na HBO Max. Escolha o seu perfil nela.");
+  assert.equal((await fotoEOlhar(10.2, PERFIS))[0], "TV da varanda está na HBO Max. Escolha o seu perfil nela, e eu abro o filme em seguida.");
   assert.equal((await olhar(13, NA_HBO)).fixo.texto, "Começou agora. Marco sozinho quando acabar.");
 });
 

@@ -32,29 +32,51 @@ function aondeVai({ servicos, abrir, entregue, achada }) {
   return { onde: ondeEle({ servicos: quais.length ? quais : servicos }), jaLa: servicos.some(({ s }) => s === achada?.s) };
 }
 
-/** O que falta a pessoa fazer na LG, pelo que a foto da tela mostrou (lg.js), ou vazio. */
-function faltaNaTela({ t, partes: [primeira], tela }) {
-  if (tela?.oQue === "perfil") return "Escolha o seu perfil nela.";
-  return tela?.oQue === "pagina" ? darOPlay(t, primeira) : "";
+const oQueE = (t, parte) => (parte.episodio ? `o ${sigla(t, parte)}` : "o filme");
+/** O que a TV recebeu para abrir: o que a pessoa vai ver ou, quando o endereço é o da página dele, a página. */
+function oQueAbre({ t, partes: [primeira], entregue: { qual, pagina } }) {
+  const daPagina = qual ? qual === "pagina" : Boolean(pagina);
+  return { daPagina, oQue: daPagina ? `a página ${primeira.episodio ? "da série" : "do filme"}` : oQueE(t, primeira) };
 }
 const darOPlay = (t, parte) => `Dê o play${parte.episodio ? ` no ${sigla(t, parte)}` : ""}: ${MARCO_SOZINHO}`;
+/** O que falta a pessoa fazer na LG, pelo que a foto da tela mostrou (lg.js), ou vazio. */
+function faltaNaTela(vendo) {
+  const { t, partes: [primeira], entregue, tela } = vendo;
+  if (tela?.oQue === "perfil") return `Escolha o seu perfil nela${entregue && !entregue.so ? `, e eu abro ${oQueAbre(vendo).oQue} em seguida` : ""}.`;
+  return tela?.oQue === "pagina" ? darOPlay(t, primeira) : "";
+}
+
+/**
+ * O que a TV está abrindo, `onde` for. Da segunda vez em diante, o que só a LG tem, ela parou na página inicial, e ele insiste com o
+ * aplicativo aberto como está: a pessoa só precisa saber que é para esperar.
+ */
+function abrindoNela(vendo, onde) {
+  const { t, partes: [primeira], entregue: { vez = 0, tentou = [], quantas, pedePerfil } } = vendo;
+  const { daPagina, oQue } = oQueAbre(vendo);
+  if (vez) {
+    const como = tentou.length ? `Estou tentando de outro jeito (${tentou.length + 1} de ${quantas})` : `Estou pedindo ${oQue} de novo`;
+    return `${tentou.length ? "ainda está" : "está"} na página inicial ${onde.replace(/^n/, "d")}. ${como}: espere uns segundos, sem mexer nela.`;
+  }
+  return `está abrindo ${oQue} ${onde}.${daPagina ? ` ${darOPlay(t, primeira)}` : pedePerfil ? " Se ela pedir, escolha o seu perfil." : ""}`;
+}
 
 /**
  * O que falta para começar na TV o que a pessoa escolheu: o que ele já está fazendo ou o que ela faz, com o nome da TV que ele achou. Só
  * quando não achou nenhuma se fala disso (README.md, Decisões do Rafael).
  */
 function paraComecar(vendo) {
-  const { t, partes: [primeira], semTv, achada, longe, abrir, entregue, tela } = vendo;
+  const { t, partes: [primeira], semTv, achada, longe, abrir, entregue, tela, naoAbriu } = vendo;
   const { onde, jaLa } = aondeVai(vendo);
-  const [oQue, pagina] = primeira.episodio ? [`o ${sigla(t, primeira)}`, "página da série"] : ["o filme", "página do filme"];
+  const [oQue, pagina] = [oQueE(t, primeira), primeira.episodio ? "página da série" : "página do filme"];
   const depois = !abrir ? "começo a contar" : abrir.so ? `entro ${onde}` : `abro ${oQue} nela`;
   if (semTv || !achada) return semNenhumaTv(semTv, depois, longe);
   const { nome, ligada, abre } = achada;
   const abrindo = estaAbrindo(vendo);
   if (!ligada) return abrindo && entregue.dormia ? `${nome} está ligando, para abrir ${oQue} ${onde}.` : pedirParaLigar(achada, depois);
   if (faltaNaTela(vendo)) return `${nome} está ${tela.oQue === "pagina" ? `na ${pagina} ` : ""}${onde}. ${faltaNaTela(vendo)}`;
-  if (abrindo && !entregue.so) return `${nome} está abrindo ${entregue.pagina ? `a ${pagina} ${onde}. ${darOPlay(t, primeira)}` : `${oQue} ${onde}.`}`;
+  if (abrindo && !entregue.so) return `${nome} ${abrindoNela(vendo, onde)}`;
   if (abrir && abre) return `Procurando ${oQue} ${onde}…`;
+  if (jaLa && naoAbriu && !entregue.so) return `${nome} já está ${onde}, mas não consegui abrir ${oQue} nela. Ponha com o controle: ${MARCO_SOZINHO}`;
   if (jaLa || abrindo) return `${nome} ${jaLa ? "já está" : "está entrando"} ${onde}. Ponha ${oQue}: ${MARCO_SOZINHO}`;
   return `${nome} ${entregue ? "não abriu sozinha" : "está ligada"}. Entre ${onde} com o controle e ponha ${oQue}: ${MARCO_SOZINHO}`;
 }

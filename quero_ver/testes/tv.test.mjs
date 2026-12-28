@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { deMadrugada } from "../servidor/perguntas.js";
 import { abrirCasa } from "./casa.mjs";
 import { SENHA, abrirCelular, chromium, daVez, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
 import { CHAVE_DOS_LINKS } from "./tmdb_de_mentira.mjs";
@@ -725,7 +726,8 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const dark = (episodio, desde) => (m) => ({ ...passando("Dark", 52, desde)(m), ...NA_NETFLIX, temporada: 1, episodio });
     await ajudante.olhar(ha20, 10, 10, dark(1, 40), null);
     const { avisos } = await ajudante.olhar(ha20, 11, 14, dark(2, -10), null);
-    assert.deepEqual(avisos.map((a) => a.titulo), ["Dark T1 E1 visto"]);
+    // De madrugada, o aviso do que ninguém disse que ia ver espera a manhã.
+    assert.deepEqual(avisos.map((a) => a.titulo), deMadrugada(Date.now()) ? [] : ["Dark T1 E1 visto"]);
     await voltarDepoisDe(pagina, 0);
     await daVez(pagina, "O próximo é o T1 E2");
     await c.contando("T1 E2: 5 min de 52 min. Marco sozinho quando acabar.");

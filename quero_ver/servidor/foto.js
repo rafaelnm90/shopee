@@ -18,6 +18,7 @@ import { daLista, filaDe, oQueFalta, tempoNaTv } from "./achar.js";
 import { foiVerNaTv, verEste } from "./ajudante.js";
 import { DIZER, estadoDa, lerNaTela, naFicha } from "./como_esta.js";
 import { UM_MINUTO } from "./contagem.js";
+import { estaAbrindo } from "./entrega.js";
 import { perguntarAIa } from "./ia.js";
 import { deixouFotografar, guardarATela } from "./lg.js";
 import { nomesDaLista } from "./lista.js";
@@ -52,12 +53,14 @@ const MAIS_LINHAS = 4;
 
 /** O que os streamings escrevem onde ainda não há vídeo: na escolha do perfil, no menu, na entrada e na página de um título. */
 const DO_PERFIL = /\bquem (?:est[áa]|vai) (?:assist|ver|vendo)|\bwho['’]?s watching|\b(?:escolh|selecion|gerenci|adicion|cri)\w* (?:o |um |seu |seus |novo )*perfi[ls]/i;
-const DO_MENU = /^(?:in[íi]cio|home|s[ée]ries|filmes|novelas|minha lista|minhas coisas|buscar?|pesquisar?|categorias|g[êe]neros|novidades|chegou agora|em alta|ao vivo|agora na tv|canais|esportes|infantil|configura[çc][õo]es|(?:continue|continuar) assistindo|continue watching|para voc[êe])$/i;
+const DO_MENU = /^(?:in[íi]cio|home|s[ée]ries|filmes|novelas|minha lista|minhas coisas|buscar?|pesquisar?|categorias|g[êe]neros|novidades|chegou agora|os imperd[íi]veis de hoje|em alta|ao vivo|agora na tv|canais|esportes|infantil|configura[çc][õo]es|(?:continue|continuar) assistindo|continue watching|para voc[êe])$/i;
 /** O botão que começa o vídeo, e não uma frase da legenda. O dos créditos aparece com o vídeo ainda na tela. */
 const DO_PLAY = /^(?:assistir|assista|reproduzir|continuar|retomar|come[çc]ar|ver agora|play)\b(?!.*(?:cr[ée]ditos|[.,!?…]$)).{0,30}$/i;
-const DA_PAGINA = /^(?:trailers?|mais informa[çc][õo]es|mais detalhes|detalhes|semelhantes|mais como est[ea]|elenco|extras)\b/i;
+const DA_PAGINA = /^(?:epis[óo]dios|trailers?|mais informa[çc][õo]es|mais detalhes|detalhes|semelhantes|mais como est[ea]|elenco|extras)\b/i;
 /** O cartaz da entrada também tem o nome de um título e o botão de assistir. Este outro botão, que leva à página dele, só ele tem. */
-const DO_CARTAZ = /^ir para [oa] \p{L}+$/iu;
+const DO_CARTAZ = /^(?:ir para [oa] \p{L}+|v[áa] para [oa] (?:filme|(?:mini)?s[ée]rie|document[áa]rio|especial|evento|programa))$/iu;
+/** O aviso de que o streaming não abriu o que se pediu. */
+const DO_ERRO = /\balgo deu errado\b|\bocorreu um (?:erro|problema)\b|\bconte[úu]do (?:n[ãa]o|in)\s?(?:est[áa] )?dispon[íi]vel|\btente (?:novamente|de novo) mais tarde\b|\bsomething went wrong\b/i;
 /** Um destes dizeres sozinho pode ser da cena; dois, não. */
 const DIZERES_DO_MENU = 2;
 /** Até quantas linhas a tela do vídeo costuma ter sem os controles: a legenda. */
@@ -174,18 +177,19 @@ function soOLogotipo(linhas, olhada) {
 /**
  * Em que parte do streaming a TV está, para o guardarATela (lg.js): {oQue, dela}, pelo que está escrito nela. O `dela` é o título da lista
  * cuja página está na tela, null quando ela é de outra coisa e undefined quando não dá para saber; o `t` é o que a pessoa foi ver, se foi,
- * e só a página dele é "pagina". Na cena só há a legenda ou os créditos: o que não é de nenhuma outra parte é o vídeo.
+ * e só a página dele é "pagina". A que não diz de quem é, com o nome só no desenho, também, se `pediu`: a TV acabou de receber o endereço
+ * dele. Na cena só há a legenda ou os créditos: o que não é de nenhuma outra parte é o vídeo.
  */
-function parteDoStreaming(linhas, olhada, t, lista) {
+function parteDoStreaming(linhas, olhada, t, lista, pediu) {
   if (soOLogotipo(linhas, olhada)) return { oQue: "abrindo", dela: null };
   if (linhas.some((linha) => DO_PERFIL.test(linha))) return { oQue: "perfil", dela: null };
   if (osTempos(linhas, olhada.em).noVideo) return { oQue: "video" };
   const quantas = (...dizeres) => linhas.filter((linha) => dizeres.some((dizer) => dizer.test(linha))).length;
-  if (quantas(DO_MENU) >= DIZERES_DO_MENU || quantas(DO_CARTAZ)) return { oQue: "catalogo", dela: null };
+  if (quantas(DO_MENU) >= DIZERES_DO_MENU || quantas(DO_CARTAZ, DO_ERRO)) return { oQue: "catalogo", dela: null };
   const dela = aPaginaDe(linhas, t ? [t, ...lista] : lista);
   if (dela) return { oQue: dela.id === t?.id ? "pagina" : "catalogo", dela };
   // O botão de assistir, sem o nome de nada da lista em cima dele, é o da página de outro.
-  if (quantas(DO_PLAY)) return { oQue: "catalogo", dela: null };
+  if (quantas(DO_PLAY)) return { oQue: pediu && quantas(DA_PAGINA) ? "pagina" : "catalogo", dela: null };
   return { oQue: quantas(DO_MENU, DA_PAGINA) >= DIZERES_DO_MENU || linhas.length > POUCOS_DIZERES ? "catalogo" : "video" };
 }
 
@@ -271,6 +275,14 @@ export async function lerAFoto(banco, gaveta, ia, { vez, olhada: bruta, foto, pr
   return (await comecarAContar(banco, gaveta, quemVia, seguia, olhada, lido, agora)) || ainda(`Vi "${lido.t.titulo}" na tela, mas não em qual episódio está.`);
 }
 
+/** O que se acompanha agora, ou null. */
+async function oQueSegue(gaveta) {
+  const vendo = await lerJson(gaveta, "vendo");
+  return emAndamento(vendo) ? vendo : null;
+}
+/** Se a pessoa está na frente da TV, à espera do que mandou abrir. */
+const espera = (seguia) => Boolean(seguia) && estaAbrindo(seguia);
+
 /**
  * O que a foto que ninguém pediu mostra, para o guardarATela: {oQue, dela, lido, outro, passou, falta}, com o `lido` do que está tocando
  * ou, se é algo que não está na lista, o `outro`, e o ateOnde. O `oQue` vazio é que não deu para saber.
@@ -291,9 +303,8 @@ async function oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agor
     console.error("a foto da TV não foi lida:", falhou?.message);
     return { oQue: "" };
   }
-  const vendo = await lerJson(gaveta, "vendo");
-  const seguia = emAndamento(vendo) ? vendo : null;
-  const tela = parteDoStreaming(linhas, olhada, seguia?.t, await nomesDaLista(banco));
+  const seguia = await oQueSegue(gaveta);
+  const tela = parteDoStreaming(linhas, olhada, seguia?.t, await nomesDaLista(banco), espera(seguia));
   if (tela.oQue !== "video" || linhas.length > SO_A_LEGENDA) await anotarAFoto(banco, olhada, "foto", linhas);
   if (tela.oQue !== "video" || !linhas.length) return tela;
   const { t, episodio, ms, ponto, outro, passou, falta } = await oQueToca(banco, await lerQuemVia(gaveta, agora), seguia, olhada, linhas);
@@ -303,7 +314,7 @@ async function oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agor
 
 /**
  * Uma foto que o servidor pediu (lg.js), sem ninguém tocar em nada: {olhada, foto, preta, erro}, como no lerAFoto. Devolve {avisos, olhar},
- * com o `olhar` se a tela mudou e vale olhar a TV já. Null é o pedido torto.
+ * com o `olhar` se vale olhar a TV já: a tela mudou, ou a pessoa espera, na frente dela, que abra o que escolheu. Null é o pedido torto.
  */
 export async function verATela(banco, gaveta, ia, { olhada: bruta, foto, preta, erro }, agora = Date.now()) {
   const olhada = Number.isInteger(bruta?.em) ? olhadaCerta(bruta) : null;
@@ -311,5 +322,6 @@ export async function verATela(banco, gaveta, ia, { olhada: bruta, foto, preta, 
   // Entre o pedido e a foto, a pessoa saiu do streaming ou desligou a TV: o que há na tela já não interessa.
   if (!soOLugar(olhada)) return { avisos: [], olhar: false };
   if (!preta && !erro && !eFoto(foto)) return null;
-  return { avisos: [], olhar: await guardarATela(gaveta, olhada, await oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agora)) };
+  const mudou = await guardarATela(gaveta, olhada, await oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agora));
+  return { avisos: [], olhar: mudou || espera(await oQueSegue(gaveta)) };
 }

@@ -20,12 +20,16 @@ function aPagina(t) {
   return servem.find(({ link }) => link) || servem[0] || null;
 }
 
-/** O melhor lugar em que ele abre, {s, link, pagina}, ou null. Gasta uma consulta da cota dos links: só no toque. */
+/**
+ * O melhor lugar em que ele abre, {s, link, pagina, aPagina}, ou null, com o endereço da página de reserva para a TV que não souber abrir
+ * o do vídeo. Gasta uma consulta da cota dos links: só no toque.
+ */
 async function oEndereco(t, episodio) {
   const sinal = AbortSignal.timeout(ESPERA);
   const lugares = episodio ? (await estado.fonte.enderecosDosEpisodios(t, { sinal }))(episodio) : await estado.fonte.enderecosDoFilme(t, { sinal });
   const [melhor] = queATvAbre(lugares);
-  return melhor ? { s: melhor.s, link: melhor.video || melhor.link, pagina: !melhor.video } : null;
+  if (!melhor) return null;
+  return melhor.video ? { s: melhor.s, link: melhor.video, pagina: false, aPagina: melhor.link } : { s: melhor.s, link: melhor.link, pagina: true };
 }
 
 /**

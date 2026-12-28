@@ -4,14 +4,14 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "11aa4485ed";
+const VERSAO = "056a6b8df8";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
 const ARQUIVOS = {
   "/": "sha256-NRjrrcZ9sCn7rdp5JU4jyGELnm8WNbebd7+Fn6OgVLg=",
   "/app.js": "sha256-rMkjbyVd/+B6tZ1H4xVqfKbIC3kC+TcWKixolurdkRk=",
-  "/js/abrir_na_tv.js": "sha256-28fGus+vjjC8VOkuMeSKOJbBPZO8+Q4R7CGneOTCWXM=",
+  "/js/abrir_na_tv.js": "sha256-5yU1HKInoH//S4VRxXOntejjf0H4l7x8AW7pjSv7oug=",
   "/js/ajudante.js": "sha256-h0vipRkX2O34q0gV0yc5zPDKw+cw/bAmI7sF9KphpHQ=",
   "/js/anime.js": "sha256-0uAf5vSYRZVMLhz6N1KfAmHWocSkoOyWCofjQyLOd98=",
   "/js/avisos.js": "sha256-mjUJrgrQjDInS8LcbLo4IHTpk+2kpgcLpIMLZqBlAKQ=",

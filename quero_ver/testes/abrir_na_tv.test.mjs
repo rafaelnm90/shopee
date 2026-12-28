@@ -32,10 +32,11 @@ const vai = async (...t) => {
   return abrir && [abrir.s, await abrir.endereco];
 };
 
-test("vai o endereço que já abre tocando, no streaming da pessoa: o do próximo episódio dela, o do que ela escolheu e o do filme", async () => {
-  assert.deepEqual(await vai(SERIE), ["hbomax", { s: "hbomax", link: "https://hbomax.exemplo/tocar/2", pagina: false }]);
-  assert.deepEqual(await vai(SERIE, { temporada: 1, episodio: 3 }), ["hbomax", { s: "hbomax", link: "https://hbomax.exemplo/tocar/3", pagina: false }]);
-  assert.deepEqual(await vai(DUNA), ["hbomax", { s: "hbomax", link: "https://hbomax.exemplo/tocar", pagina: false }]);
+test("vai o endereço que já abre tocando, no streaming da pessoa, com o da página de reserva: o do próximo episódio dela, o do que ela escolheu e o do filme", async () => {
+  const tocando = (qual) => ["hbomax", { s: "hbomax", link: `https://hbomax.exemplo/${qual}`, pagina: false, aPagina: "https://hbomax.exemplo/pagina" }];
+  assert.deepEqual(await vai(SERIE), tocando("tocar/2"));
+  assert.deepEqual(await vai(SERIE, { temporada: 1, episodio: 3 }), tocando("tocar/3"));
+  assert.deepEqual(await vai(DUNA), tocando("tocar"));
   assert.deepEqual(pedidos, ["T1 E2", "T1 E3", "Duna"]);
 });
 

@@ -1,14 +1,15 @@
 /**
  * Pôr na TV o que a pessoa mandou abrir: o título do Vamos assistir (ajudante.js) e cada episódio da mistura (mistura.js). No `vendo`, o
- * `abrir`, {s, link, pagina, so}, é o streaming e o endereço que esperam uma TV, com o `link` null enquanto o app ainda o procura, a
- * `pagina` quando ele não abre tocando e o `so` quando não há endereço e só resta abrir o streaming, o que só a LG faz; quando uma
- * recebe, ele passa a `entregue`, com o que ela mostrava nessa hora em `antes`. Daqui só sai o endereço: quem o abre nela é o
- * ajudante, do jeito que a LG quer (lg.js), e quem escolhe a TV é o tvDaVez (contagem.js).
+ * `abrir`, {s, link, pagina, aPagina, so}, é o streaming e o endereço que esperam uma TV, com o `link` null enquanto o app ainda o
+ * procura, a `pagina` quando ele não abre tocando, o endereço dela em `aPagina` quando ele abre, para a TV que não o entender, e o `so`
+ * quando não há endereço e só resta abrir o streaming, o que só a LG faz; quando uma recebe, ele passa a `entregue`, com o que ela
+ * mostrava nessa hora em `antes`. Daqui só sai o endereço: quem o abre nela é o ajudante, do jeito que a LG quer (lg.js), e quem escolhe
+ * a TV é o tvDaVez (contagem.js).
  */
 
 import { mesmoEpisodio } from "../publico/js/episodios.js";
 import { TROCANDO, UM_MINUTO } from "./contagem.js";
-import { naoAbriuNela } from "./lg.js";
+import { guardarOModelo, naoAbriuNela } from "./lg.js";
 import { lerJson } from "./segredos.js";
 import { abreNela, aplicativoDe, codigosDe, ehEste, episodioDa, inteiro, mostrando, texto } from "./tv.js";
 import { emAndamento } from "./vendo.js";
@@ -18,14 +19,15 @@ export const ESPERA_ABRIR = 20 * UM_MINUTO;
 /** Quanto o app tem para achar o endereço, contado do toque. */
 const ESPERA_O_ENDERECO = 45_000;
 
-export const endereco = (v) => (/^https:\/\/\S{1,500}$/.test(v) ? v : null);
+export const endereco = (v) => (/^https:\/\/\S{1,500}$/.test(v) && URL.canParse(v) ? v : null);
 
 /**
  * O que o app quer que uma TV abra, conferido. Null é o streaming cujo aplicativo não se conhece nas TVs: mandar o endereço não adiantaria.
  */
-export function paraAbrir({ s, link, pagina } = {}) {
+export function paraAbrir({ s, link, pagina, aPagina } = {}) {
   const certo = texto(s, 60);
-  return codigosDe(certo).length ? { s: certo, link: endereco(link), ...(pagina && { pagina: true }) } : null;
+  const reserva = pagina ? { pagina: true } : endereco(aPagina) && { aPagina };
+  return codigosDe(certo).length ? { s: certo, link: endereco(link), ...reserva } : null;
 }
 
 /**
@@ -138,6 +140,7 @@ const NAO_ACORDOU = /^continua desligada/;
 export async function abriuOuNao(gaveta, { link, disse, volta }) {
   const vendo = await lerJson(gaveta, "vendo");
   if (!emAndamento(vendo) || !vendo.entregue || (vendo.entregue.link || "") !== link) return;
+  if (volta?.tipo === "lg" && vendo.entregue.app) await guardarOModelo(gaveta, vendo.entregue.app, disse);
   if (NAO_ACORDOU.test(disse)) {
     Object.assign(vendo, { abrir: vendo.entregue, naoAcorda: true });
     delete vendo.entregue;
