@@ -42,6 +42,9 @@ def test_o_numero_por_extenso_fica_com_a_palavra_dele():
     assert blocos == ["Essa penteadeira cômoda", "com banqueta estofada", "e três gavetas", "organiza tudo."]
     blocos = em_blocos("ele é todo soltinho, tem bolso dos dois lados e não marca nada.", letras=24)
     assert blocos == ["ele é todo soltinho,", "tem bolso dos dois lados", "e não marca nada."]
+    # O "de" é do nome dito antes: a amostra de 28/12/2026 partiu "ESSE CONJUNTO | DE TAÇAS DEIXA SUA MESA", com o DE sozinho na tela.
+    blocos = em_blocos("Esse conjunto de taças deixa sua mesa muito mais bonita e caprichada.", letras=24)
+    assert blocos == ["Esse conjunto de taças", "deixa sua mesa", "muito mais bonita", "e caprichada."]
 
 
 # A fala do vídeo da piscina que o robô editou para o Rafael (27/12/2026, 19h19), com o tempo de cada palavra.
@@ -596,6 +599,49 @@ def test_nenhum_texto_curto_fica_junto_da_chamada_vermelha(som_do_video, monkeyp
     com_defeito = json.loads(json.dumps(p))
     com_defeito["textos"][-1]["fim"] = 18.5
     assert ee.defeitos_do_plano(com_defeito) == [ee.DOIS_TEXTOS]
+
+
+def test_o_texto_que_entraria_com_a_chamada_espera_ela_sair():
+    # O jogo de jantar da amostra de 28/12/2026: a cena do último texto trocava 0,3 s antes do fim da chamada, e ele sumia.
+    def curto(inicio, fim, texto="Montei o jogo completo"):
+        return {"inicio": inicio, "texto": texto, "forte": "", "emoji": "", **({"fim": fim} if fim else {})}
+    chamada = (11.98, 15.48)
+    for fim, sai in ((17.9, 17.9), (None, 17.9)):
+        ficam = ee._fora_da_chamada([curto(2.0, 5.0, "Um prato para cada"), curto(15.13, fim)], chamada, 17.9)
+        assert [(t["inicio"], t.get("fim")) for t in ficam] == [(2.0, 5.0), (15.48, fim)] and sai - ficam[-1]["inicio"] > 2.4
+    # A imagem dele já saiu, ou o seguinte vem antes de dar tempo de ler: ele não entra.
+    assert ee._fora_da_chamada([curto(15.13, 16.2)], chamada, 17.9) == []
+    ficam = ee._fora_da_chamada([curto(13.0, 14.9), curto(15.13, None), curto(16.0, 17.9, "Cabe na gaveta")], chamada, 17.9)
+    assert [t["texto"] for t in ficam] == ["Cabe na gaveta"]
+
+
+def test_nenhum_trecho_comprido_fica_sem_nada_para_ler(som_do_video, monkeypatch):
+    # A mesma amostra: 5,3 s sem texto no meio do vídeo, nas cenas em que a IA não teve o que dizer.
+    def curto(inicio, fim, texto):
+        return {"inicio": inicio, "fim": fim, "texto": texto, "forte": "", "emoji": ""}
+    curtos, enchem = [curto(0.0, 3.0, "Troquei tudo da mesa"), curto(3.2, 6.67, "Um prato para cada")], ["Vai do forno à mesa", "Jogo de jantar"]
+
+    def vaos(textos, chamada, duracao):
+        agora, achados = 0.0, []
+        for de, ate in sorted([(t["inicio"], t["fim"]) for t in textos] + [chamada] * bool(chamada)) + [(duracao, duracao)]:
+            assert de >= agora - 0.01, "dois textos juntos"
+            achados.append(de - agora)
+            agora = ate
+        return max(achados)
+    cheios = ee.sem_um_vao_comprido(curtos, enchem, (11.98, 15.48), 17.9)
+    assert [(t["inicio"], t["fim"], t["texto"]) for t in cheios[2:]] == [(7.17, 10.37, "Vai do forno à mesa")]
+    assert vaos(cheios, (11.98, 15.48), 17.9) <= ee.VAO_SEM_NADA
+    # Um de cada, nunca o mesmo duas vezes, e nunca o que repete a ideia de outro texto do vídeo.
+    cheios = ee.sem_um_vao_comprido(curtos, enchem, None, 40.0)
+    assert [t["texto"] for t in cheios[2:]] == enchem
+    assert ee.sem_um_vao_comprido(curtos, ["Um prato para cada um", "Troquei a mesa"], None, 40.0) == curtos
+    assert ee.sem_um_vao_comprido(curtos, enchem, None, 10.0) == curtos and ee.sem_um_vao_comprido([], [], None, 9.0) == []
+    # No plano, com a chamada vermelha: a vantagem entra no vão, e nada fica junto.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [])
+    p = ee.plano_do_video("v.mp4", ee.DINAMICO, "Jogo de jantar", {"chamada": "Garanta o seu", "vantagem": enchem[0], "nome": enchem[1]}, [],
+                          17.9, {"textos": curtos, "produto": []}, letra=ee.LETRAS[ee.DINAMICO][0], sorte=random.Random(3))
+    ditos = [" ".join(w["texto"] for linha in t["linhas"] for w in linha["palavras"]).lower() for t in p["textos"]]
+    assert ditos == ["troquei tudo da mesa", "um prato para cada", "vai do forno à mesa"] and ee.defeitos_do_plano(p) == []
 
 
 def test_a_legenda_da_fala_segue_embaixo_da_chamada(som_do_video):
@@ -1713,7 +1759,7 @@ def test_o_texto_curto_da_tempo_de_ler_antes_de_sair(conferencia, monkeypatch):
         assert sai - bloco[-1]["t"] >= 0.6 and round(bloco[1]["t"] - bloco[0]["t"], 2) <= 0.24
     # O que a chamada cortaria sem tempo de ler fica de fora; o que ainda dá para ler sai antes dela.
     curtos = [{"inicio": 10.0, "fim": 14.0, "texto": texto, "forte": "", "emoji": ""} for texto in (frase, "O marrom chegou com marra")]
-    assert [t["texto"] for t in ee._fora_da_chamada(curtos, (11.4, 15.0))] == ["O marrom chegou com marra"]
+    assert [t["texto"] for t in ee._fora_da_chamada(curtos, (11.4, 15.0), 20.0)] == ["O marrom chegou com marra"]
     # A IA recebe quantas letras cabem no tempo de cada linha, para encurtar.
     pedidos = []
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 4.4])
