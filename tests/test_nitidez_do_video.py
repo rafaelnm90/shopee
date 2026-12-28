@@ -172,3 +172,38 @@ def test_o_programa_imprime_so_json(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {"quadros": 9, "beirada": 4.1, "ate": 600.0}
     monkeypatch.setattr(nitidez, "medir", lambda video: 0.0)
     assert nitidez.main(["v.mp4", "d.mp4"]) == 0 and json.loads(capsys.readouterr().out) == {"motivo": nitidez.SEM_BEIRADAS}
+
+
+# --- No modo assistente ---
+
+@pytest.mark.parametrize("com_calma", [0, 900])
+def test_a_edicao_e_feita_em_cima_do_nitido_e_a_copia_sai_do_disco(monkeypatch, tmp_path, com_calma):
+    import assistente_shopee_video as assistente
+    import edicao_video
+    import fala_cortada
+    import narracao_shopee_video as narracao
+    import postador_shopee_video as ps
+    pedidos, ouvidos, editados = [], [], []
+
+    def refazer(video, destino, ate):
+        pedidos.append((os.path.basename(video), ate))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"nitido")
+        return destino
+
+    def editar(video, *_a, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append(arquivo.read())
+        return "", edicao_video.COM_LEGENDAS, ""
+    monkeypatch.setattr(nitidez, "para_postar", refazer)
+    monkeypatch.setattr(fala_cortada, "para_postar", lambda video, destino: ouvidos.append(os.path.basename(video)) or "")
+    monkeypatch.setattr(ps, "baixar_foto", lambda _endereco: b"foto")
+    monkeypatch.setattr(narracao, "narrar_para_postar", lambda *_a, **_k: narracao.SO_A_MUSICA)
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
+    original = tmp_path / "original.mp4"
+    original.write_bytes(b"como veio")
+    video, produtos = {"id": "viral:clone_1_1", "arquivo": str(original)}, [{"nome": "Piscina", "imagem": "https://cf.shopee.com.br/g"}]
+    assert assistente._editar(video, produtos, str(tmp_path / "pronto.mp4"), narrar=True, com_calma=com_calma) == ""
+    assert pedidos == ([("original.mp4", 900)] if com_calma else []) and editados == [b"nitido" if com_calma else b"como veio"]
+    assert ouvidos == ["pronto_nitido.mp4" if com_calma else "original.mp4"]
+    assert not (tmp_path / "pronto_nitido.mp4").exists() and original.read_bytes() == b"como veio"

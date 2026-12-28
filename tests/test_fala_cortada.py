@@ -106,3 +106,65 @@ def test_com_musica_ou_sem_a_pausa_o_video_segue_como_veio_e_o_registro_conta(tm
     assert fala.para_postar(_video(tmp_path, monkeypatch, palavras=()), destino) == ""
     monkeypatch.setattr(fala, "LIGADO", False)
     assert fala.para_postar(_video(tmp_path, monkeypatch), destino) == "" and len(_anotado()) == antes
+
+
+# --- Na edição ---
+
+def _sem_a_frase(monkeypatch):
+    def refazer(video, destino):
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"inteira")
+        return destino
+    monkeypatch.setattr(fala, "para_postar", refazer)
+
+
+def test_no_modo_assistente_a_edicao_ja_comeca_sem_a_frase_cortada(monkeypatch, tmp_path):
+    import assistente_shopee_video as assistente
+    import edicao_video
+    import narracao_shopee_video as narracao
+    import postador_shopee_video as ps
+    editados = []
+
+    def editar(video, *_a, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append(arquivo.read())
+        return "", edicao_video.COM_LEGENDAS, ""
+    _sem_a_frase(monkeypatch)
+    monkeypatch.setattr(ps, "baixar_foto", lambda _endereco: b"foto")
+    monkeypatch.setattr(narracao, "narrar_para_postar", lambda *_a, **_k: "")
+    monkeypatch.setattr(separacao, "separar_para_postar", lambda *_a: "")
+    monkeypatch.setattr(edicao_video, "editar_para_postar", editar)
+    original = tmp_path / "original.mp4"
+    original.write_bytes(b"cortada")
+    video, produtos = {"id": "viral:clone_1_1", "arquivo": str(original)}, [{"nome": "Piscina", "imagem": "https://cf.shopee.com.br/g"}]
+    assert assistente._editar(video, produtos, str(tmp_path / "pronto.mp4"), narrar=True) == "" and editados == [b"inteira"]
+    assert not (tmp_path / "pronto_fala_inteira.mp4").exists() and original.read_bytes() == b"cortada"
+
+
+def test_no_rascunho_do_robo_o_editar_tambem_fica_sem_a_frase_cortada(monkeypatch, tmp_path):
+    import db
+    import robo_shopee_video as robo
+    editados = []
+
+    def editar(video, _foto, destino, *_a, anotar=None, **_k):
+        with open(video, "rb") as arquivo:
+            editados.append(arquivo.read())
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"editado")
+        anotar["refazer"] = {"textos": {}}
+        return "", robo.edicao_video.COM_LEGENDAS, ""
+    _sem_a_frase(monkeypatch)
+    db.salvar_config(robo.CHAVE_CONFIG, {**robo.PADRAO, "edicao_ligada": True})
+    monkeypatch.setattr(robo.ps, "anuncio_do_produto", lambda _video: {"foto": b"\xff\xd8\xfffoto", "nome": "Piscina", "preco": 9.9})
+    monkeypatch.setattr(robo, "cupom_do_video", lambda *_a: "")
+    monkeypatch.setattr(robo.narracao, "narrar_para_postar", lambda *_a: "")
+    monkeypatch.setattr(robo.separacao, "separar_para_postar", lambda *_a: "")
+    monkeypatch.setattr(robo.edicao_video, "editar_para_postar", editar)
+    original, copia, edicao = tmp_path / "original.mp4", str(tmp_path / "copia.mp4"), {}
+    original.write_bytes(b"cortada")
+    robo.copiar_para_o_rascunho({"id": "viral:clone_1_1", "arquivo": str(original), "link": "https://s.shopee.com.br/x"}, "viral", copia,
+                                edicao=edicao, narrar=True)
+    assert editados == [b"inteira"]
+    with open(edicao["guardado"]["original"], "rb") as arquivo:
+        assert arquivo.read() == b"inteira"
+    assert not (tmp_path / "copia_fala_inteira.mp4").exists() and original.exists()

@@ -58,6 +58,9 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   no fim de verdade dela ou sumindo aos poucos.
 - A faixa borrada no pé da tela, mesmo onde o app a cobre: "essa parte de baixo embaçada ficou muito ruim" (27/12, 20h49). O que sobra na
   tela é imagem de verdade: aproximar em vez de completar.
+- A imagem mole, sem nitidez: "vc não considera q a resolução está muito baixa?" (27/12, 21h15). Vídeo fraco é refeito antes de editar, e a
+  nitidez é conferida de perto antes de mandar.
+- A palavra pela metade no fim da fala: "a última palavra ficou cortada" (27/12, 22h), mesmo quando já vem assim da origem.
 - O texto apagado que deixa marca: "ainda ficou bem marcado" (27/12, 18h33). O título de quem gravou sai só quando não sobra mancha nenhuma,
   vista no tamanho real e com o vídeo andando.
 - Som na seta "TOQUE NO PRODUTO": ela é muda ("eu não gostei do som da seta", 25/12).
@@ -73,5 +76,6 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
   está no privado dele, e não só o arquivo de casa.
 - O vídeo que serve para postar chega com o link do produto, os textos e os botões, sem ele pedir (26/12, 0h34).
 - A amostra que mostra só um detalhe parece uma versão do vídeo do dia: dizer nela que não é para postar (25/12).
+- Tudo que melhora um vídeo é aprendizado (27/12, 21h26): a lição escrita e o robô mudado junto, sem ele precisar pedir de novo.
 - O pedido dele costuma ser um detalhe a mais num vídeo que já está bom ("oq vc está fazendo já é uns 90%", 24/12, 23h07): fazer o
   detalhe sem mexer no resto.
