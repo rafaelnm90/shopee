@@ -201,10 +201,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
                                      "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
         com_a_frase = _no_tempo(cena, revela - 0.05)
-        # A imagem fica escondida, no escuro ou, nas nuvens e no vidro embaçado, que são claros, sem nada das listras dela à vista; e a
-        # parte forte da frase, dourada, no meio da tela.
+        # A imagem fica escondida, no escuro ou, nas nuvens, no vidro embaçado e no lençol, que são claros, sem nada das listras dela à
+        # vista; e a parte forte da frase, dourada, no meio da tela.
         (dela, do_video) = (quadro[1100:1240, 40:680].mean((1, 2)) for quadro in (com_a_frase, inteiro))
-        claras = nome in ("nuvens", "vapor")
+        claras = nome in ("nuvens", "vapor", "lencol")
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
         # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; nos faróis, com a moto; e, no
