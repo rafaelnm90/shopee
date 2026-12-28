@@ -166,7 +166,8 @@ VIOLACAO = "vídeo pulado por possível violação das diretrizes"
 # O logo de uma loja, o @ de quem gravou ou a marca de outro app por cima do vídeo dos outros (LOGOS_POR_CIMA, logo_que_tira).
 COM_LOGO = "vídeo de lado: tem por cima o logo de uma loja, o @ de outra pessoa ou a marca de outro app"
 DETALHE_TROCADO = "vídeo de lado: feito por IA, com um detalhe diferente do anúncio"
-# O título que a IA escreve do vídeo fala do Natal em janeiro (epocas.festa_fora_da_hora): ninguém mais procura. O que o Rafael pede vai.
+# O título que a IA escreve, ou o que ela vê na cena ("mostra"), fala do Natal em janeiro (epocas.festa_fora_da_hora): ninguém mais
+# procura. O que o Rafael pede vai.
 DE_OUTRA_FESTA = "vídeo de lado: é de uma festa que já passou ou está longe"
 
 PROMPT = """Atue como um especialista em Growth Hacking e Marketing para Shopee. Analise \
@@ -229,7 +230,8 @@ cortado, longe, borrado ou desenhado. Também só anota.
 outro aplicativo) ou "" (nada disso). A marca impressa no próprio produto não conta. Também só anota.
 
 "mostra": numa frase curta, sem marca, o que o vídeo mostra ou diz do produto: o que ele é, as partes e o que ele faz ali (ex.: \
-"ventilador de pé que dobra ao meio, com controle"). Só o que dá para ver ou ouvir; também só anota.
+"ventilador de pé que dobra ao meio, com controle"). Só o que dá para ver ou ouvir. Com enfeite de Natal, de Páscoa ou de outra \
+festa na cena, diga de qual (ex.: "impressora de etiquetas entre presentes de Natal"); também só anota.
 
 {produto}Diretrizes da Shopee Vídeo:
 {diretrizes}"""
@@ -2838,7 +2840,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if logo:
         registrar(video["id"], "logo_por_cima", logo, agora, amigo=dono)
         return COM_LOGO
-    festa = "" if video.get("pedido") else epocas.festa_fora_da_hora(textos["titulo"], agora)
+    festa = "" if video.get("pedido") else epocas.festa_fora_da_hora(f"{textos.get('mostra') or ''} {textos['titulo']}", agora)
     if festa:
         registrar(video["id"], "de_outra_festa", festa, agora, amigo=dono)
         return DE_OUTRA_FESTA

@@ -691,12 +691,15 @@ def test_o_video_com_o_logo_de_outro_por_cima_fica_de_lado_e_vai_o_proximo(monke
                      "AND resultado = ?", asv.COM_LOGO) == (1, None)
 
 
-def test_o_video_de_uma_festa_que_passou_fica_de_lado_menos_o_que_ele_pediu(monkeypatch):
-    # Os potes de Natal quase foram ao grupo dos amigos em 28/12/2026: o anúncio só dizia "Pote de Vidro".
+@pytest.mark.parametrize("da_festa", [{"titulo": "Pote de Vidro Papai Noel 🎅 #pote"},
+                                      {"mostra": "impressora de etiquetas entre presentes de Natal"}])
+def test_o_video_de_uma_festa_que_passou_fica_de_lado_menos_o_que_ele_pediu(monkeypatch, da_festa):
+    # Os potes de Natal quase foram ao grupo dos amigos em 28/12/2026: o anúncio só dizia "Pote de Vidro". E a impressora de etiquetas da
+    # Volta às Aulas vinha com a cena cheia de enfeites.
     _preparar(monkeypatch, TEXTOS)
 
     async def gerar(arquivo, nome="", leves=False, **_k):
-        return {**TEXTOS, "titulo": "Pote de Vidro Papai Noel 🎅 " + TEXTOS["titulo"]} if arquivo.endswith("natal.mp4") else dict(TEXTOS)
+        return {**TEXTOS, **da_festa} if arquivo.endswith("natal.mp4") else dict(TEXTOS)
     monkeypatch.setattr(asv, "gerar_textos", gerar)
     depois = datetime(2026, 12, 28, 8, 0, tzinfo=asv.fuso_horario)
     _fila(("limpo", LEGENDA, "archive/limpo.mp4", "2026-12-27 09:00"), ("natal", LEGENDA, "archive/natal.mp4", "2026-12-27 11:00"))
