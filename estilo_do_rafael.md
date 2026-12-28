@@ -54,8 +54,9 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - Som que cobre a fala, ou um efeito alto e estranho (19/12).
 - Trocar de música no meio do vídeo: "dá um choque de quebra de ritmo" (25/12).
 - O corte que se ouve: vistos três vídeos compridos encurtados, ele ficou com os inteiros, porque "o áudio fica notável q teve corte, tipo
-  música q foi cortada" (27/12, 17h). Com o som refeito, aceitou o curto (P479 1): a música é uma só, da capa ao fim, sem recomeçar, e acaba
-  no fim de verdade dela ou sumindo aos poucos.
+  música q foi cortada" (27/12, 17h). Com o som refeito, chegou a aceitar o curto e voltou atrás no mesmo dia (P481 1): vídeo comprido de
+  outra pessoa vai inteiro. E, em toda edição, a música é uma só, da capa ao fim, sem recomeçar, e acaba no fim de verdade dela ou sumindo
+  aos poucos.
 - A faixa borrada no pé da tela, mesmo onde o app a cobre: "essa parte de baixo embaçada ficou muito ruim" (27/12, 20h49). O que sobra na
   tela é imagem de verdade: aproximar em vez de completar.
 - A imagem mole, sem nitidez: "vc não considera q a resolução está muito baixa?" (27/12, 21h15). Vídeo fraco é refeito antes de editar, e a
