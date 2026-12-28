@@ -51,10 +51,13 @@ const ANTES_DA_PAGINA = 2;
  */
 const VAGO = "$CONTENTID";
 const MODELO = JSON.stringify({ handledBy: "app", contentTarget: VAGO, contentId: VAGO, deeplink: VAGO, url: VAGO });
-/** Em segundos: quanto o aplicativo leva para se fechar, para sair da tela de entrada e, já aberto, para ir aonde se pediu. */
+/**
+ * Em segundos: quanto o aplicativo leva para se fechar, para sair da tela de entrada e, já aberto, para ir aonde se pediu. Este é com
+ * folga: a TV antiga demora, e a página inicial vista cedo demais faria largar o jeito certo.
+ */
 const FECHANDO = 2;
 const ABRINDO = 8;
-const JA_ABERTO = 6;
+const JA_ABERTO = 10;
 
 /** Onde o vídeo não está. */
 const FORA_DO_VIDEO = ["abrindo", "perfil", "catalogo", "pagina"];
@@ -63,6 +66,8 @@ const COM_CERTEZA = 2;
 const ENTRE_FOTOS = 6000;
 /** Com a TV na escolha do perfil, elas vão mais juntas: é logo depois dela que se vê se o endereço se perdeu. */
 const NO_PERFIL = 3000;
+/** O que cada foto igual à de antes aumenta nesse tempo: a pessoa pode ter saído dali sem cancelar, e a cota do dia é uma só. */
+const A_CADA_IGUAL = 300;
 /** Até quando a foto ainda diz como a TV está e, com o nome e o tempo do vídeo nela, em que ponto ele vai. */
 const AINDA_VALE = 2.5 * UM_MINUTO;
 const O_PONTO_VALE = UM_MINUTO / 2;
@@ -159,12 +164,16 @@ export async function comATela(gaveta, rodada) {
   }
 }
 
+/** A partir de que hora a foto diz aonde a TV foi com o que recebeu, ou 0, se ela não recebeu nada. */
+const jaChegou = ({ entregue, antes }) => (entregue ? antes.em + (entregue.novo ? ABRINDO : JA_ABERTO) * 1000 : 0);
+
 /** Se a foto mostra o vídeo, e não só uma tela preta de passagem. */
 const noVideo = ({ oQue, seguidas, lido }) => oQue === "video" && (Boolean(lido) || seguidas >= COM_CERTEZA);
 
 /**
  * O que a tela da LG mostrou desde que ela entrou no streaming do que a pessoa foi ver: fica no `vendo`, em `tela`, {desde, em, oQue, lido,
- * seguidas}, com a conta das fotos iguais. Enquanto o vídeo não aparece nela, a olhada fica com o `noMenu`, e o tempo não conta.
+ * seguidas}, com a conta das fotos iguais. A que já estava pedida quando ela recebeu o endereço pode vir cedo demais, e não diz nada dele.
+ * Enquanto o vídeo não aparece nela, a olhada fica com o `noMenu`, e o tempo não conta.
  */
 export function seguirATela(vendo, olhada) {
   const { fotografa, tela, em } = olhada;
@@ -175,7 +184,7 @@ export function seguirATela(vendo, olhada) {
     return oQueATelaDesmente(vendo, olhada);
   }
   const antes = vendo.tela || { desde: em, em: vendo.antes?.em ?? vendo.em, oQue: "", seguidas: 0 };
-  vendo.tela = tela?.em > antes.em ? { ...antes, em: tela.em, oQue: tela.oQue, lido: tela.lido, seguidas: tela.oQue === antes.oQue ? antes.seguidas + 1 : 1 } : antes;
+  vendo.tela = tela?.em > antes.em && tela.em >= jaChegou(vendo) ? { ...antes, em: tela.em, oQue: tela.oQue, lido: tela.lido, seguidas: tela.oQue === antes.oQue ? antes.seguidas + 1 : 1 } : antes;
   const { oQue, desde } = vendo.tela;
   olhada.noMenu = oQue ? !noVideo(vendo.tela) && em - vendo.tela.em < AINDA_VALE : em - desde < PRIMEIRA_FOTO;
 }
@@ -235,10 +244,12 @@ const faltam = (tela, em, cada) => (tela ? Math.max(0, Math.ceil((cada - (em - t
 export function quandoFotografar(vendo, olhada, abriu) {
   const { fotografa, chega, tv, em, tela } = olhada;
   if (!fotografa) return null;
-  if (abriu) return { daqui: vendo.entregue.novo ? ABRINDO : JA_ABERTO, cada: ENTRE_FOTOS / 1000 };
+  if (vendo.abrir?.espiar) return { daqui: 0, cada: ENTRE_FOTOS / 1000 };
   if (!vendo.certoEm) {
-    const cada = vendo.tela?.oQue === "perfil" ? NO_PERFIL : ENTRE_FOTOS;
-    return vendo.tela ? { daqui: faltam(vendo.tela, em, cada), cada: cada / 1000 } : null;
+    if (!vendo.tela && !abriu) return null;
+    const { oQue, seguidas = 0 } = vendo.tela || {};
+    const cada = Math.min(DE_VEZ_EM_QUANDO, Math.max(oQue === "perfil" ? NO_PERFIL : ENTRE_FOTOS, seguidas * A_CADA_IGUAL));
+    return { daqui: Math.max(faltam(vendo.tela, em, cada), Math.ceil((jaChegou(vendo) - em) / 1000)), cada: Math.ceil(cada / 1000) };
   }
   if (chega || tv !== vendo.tv || !soOLugar({ ...olhada, tocando: null, noMenu: false })) return null;
   const sabe = servicoDa(olhada) === vendo.aberto && vendo.duvida?.porque !== "lugar";
@@ -275,7 +286,7 @@ function oQueTentar(sabe, app, { link, pagina, aPagina, tentou = [] }) {
   const [video, daPagina] = ["video", "pagina"].map((qual) => {
     const { certo, errados = [] } = sabe[qual] || {};
     const jeitos = enderecos[qual] ? new Set([certo, COMECA_POR[app]?.[qual], ...Object.keys(JEITOS)].filter(Boolean)) : [];
-    return [...jeitos].map((jeito) => ({ qual, jeito, valor: JEITOS[jeito](new URL(enderecos[qual])), errado: jeito !== certo && errados.includes(jeito) }));
+    return [...jeitos].map((jeito) => ({ qual, jeito, valor: JEITOS[jeito](new URL(enderecos[qual])), errado: errados.includes(jeito) }));
   });
   return [...video.slice(0, ANTES_DA_PAGINA), ...daPagina.slice(0, 1), ...video.slice(ANTES_DA_PAGINA), ...daPagina.slice(1)]
     .filter((um) => um.valor && !um.errado && !tentou.includes(oNome(um)));
@@ -286,7 +297,17 @@ const preencher = (modelo, valor) => JSON.parse(modelo, (_, campo) => (typeof ca
 
 /** Se a última foto do aplicativo, que está na frente ou acabou de sair dela, não era a de um vídeo: ele não precisa ser fechado. */
 function foraDoVideo(tela, app, { em, app: naFrente }) {
-  return tela?.app === app && Boolean(tela.fora) && em - tela.em < (naFrente === app ? AINDA_VALE : MESMA_VEZ);
+  return tela?.app === app && FORA_DO_VIDEO.includes(tela.oQue) && em - tela.em < (naFrente === app ? AINDA_VALE : MESMA_VEZ);
+}
+
+/**
+ * Se, antes de mandar o endereço, falta ver como está o aplicativo, que já é o da frente: só o que está num vídeo precisa ser fechado. Uma
+ * foto basta, e fica pedida no `espiar`, do `abrir`; se ela não vier, vai sem.
+ */
+export function faltaEspiar({ abrir, certoEm }, { fotografa, chega, aplicativos, app, tela, em }) {
+  if (!abrir?.link || certoEm || !fotografa || chega || aplicativoDe(aplicativos, abrir.s) !== app) return false;
+  abrir.espiar = abrir.espiar === undefined && !(tela?.oQue && em - tela.em < AINDA_VALE);
+  return abrir.espiar;
 }
 
 /**
@@ -374,8 +395,6 @@ export async function aprenderAAbrir(gaveta, vendo) {
   if (serviu) {
     sabe[qual] = { certo: jeito, errados: [] };
     if (!novo && !perfil) sabe.obedece = true;
-    // O que abre a página pelo endereço dela, e não o vídeo, não abre vídeo nenhum assim.
-    if (qual === "pagina" && !pagina && !sabe.video?.certo) sabe.video = { errados: Object.keys(JEITOS) };
   } else if (!perdeu) {
     seguinte.tentou = [...tentou, oNome(entregue)];
     if (jeito !== certo) sabe[qual] = { ...(certo && { certo }), errados: [...errados, jeito] };

@@ -280,8 +280,8 @@ async function oQueSegue(gaveta) {
   const vendo = await lerJson(gaveta, "vendo");
   return emAndamento(vendo) ? vendo : null;
 }
-/** Se a pessoa está na frente da TV, à espera do que mandou abrir. */
-const espera = (seguia) => Boolean(seguia) && estaAbrindo(seguia);
+/** Se a TV acabou de receber o endereço do que a pessoa foi ver. */
+const pediu = (seguia) => Boolean(seguia) && estaAbrindo(seguia);
 
 /**
  * O que a foto que ninguém pediu mostra, para o guardarATela: {oQue, dela, lido, outro, passou, falta}, com o `lido` do que está tocando
@@ -304,7 +304,7 @@ async function oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agor
     return { oQue: "" };
   }
   const seguia = await oQueSegue(gaveta);
-  const tela = parteDoStreaming(linhas, olhada, seguia?.t, await nomesDaLista(banco), espera(seguia));
+  const tela = parteDoStreaming(linhas, olhada, seguia?.t, await nomesDaLista(banco), pediu(seguia));
   if (tela.oQue !== "video" || linhas.length > SO_A_LEGENDA) await anotarAFoto(banco, olhada, "foto", linhas);
   if (tela.oQue !== "video" || !linhas.length) return tela;
   const { t, episodio, ms, ponto, outro, passou, falta } = await oQueToca(banco, await lerQuemVia(gaveta, agora), seguia, olhada, linhas);
@@ -323,5 +323,6 @@ export async function verATela(banco, gaveta, ia, { olhada: bruta, foto, preta, 
   if (!soOLugar(olhada)) return { avisos: [], olhar: false };
   if (!preta && !erro && !eFoto(foto)) return null;
   const mudou = await guardarATela(gaveta, olhada, await oQueMostra(banco, gaveta, ia, olhada, { foto, preta, erro }, agora));
-  return { avisos: [], olhar: mudou || espera(await oQueSegue(gaveta)) };
+  const seguia = await oQueSegue(gaveta);
+  return { avisos: [], olhar: mudou || pediu(seguia) || Boolean(seguia?.abrir?.espiar) };
 }

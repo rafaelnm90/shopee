@@ -338,9 +338,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   e pronto, e aí não entra no episódio que eu quero". E, ao cancelar e tocar de novo: "volta aqui escolher o usuário de novo e fica nessa".
   Por isso, quando a foto mostra a página inicial, ele pede o episódio de novo na mesma hora, com o aplicativo aberto como está: primeiro
   do mesmo jeito, que pode ter se perdido na escolha do perfil, e depois dos outros, até um servir. O que serviu fica guardado, o que não
-  serviu não se repete, e cancelar não perde nada: o toque seguinte continua dali. O perfil se escolhe uma vez só: o aplicativo só é
-  fechado antes quando está, ou pode estar, num vídeo. Se só a página da série abrir, ele leva até ela e pede o play. Enquanto isso, o
-  celular diz o que está tentando e que é só esperar; e, se nada servir, diz isso, e a pessoa põe com o controle.
+  serviu não se repete, e cancelar não perde nada: o toque seguinte continua dali. O perfil se escolhe uma vez só: o aplicativo já aberto
+  só é fechado antes se estiver num vídeo, e, na dúvida, uma foto da tela diz. Se só a página da série abrir, ele leva até ela e pede o
+  play. Enquanto isso, o celular diz o que está tentando e que é só esperar; e, se nada servir, diz isso, e a pessoa põe com o controle.
 
 ## Onde fica cada coisa
 

@@ -23,17 +23,21 @@ const TELAS = {
   perfil: ["Quem está assistindo?", "Ana", "Beto"],
   inicial: ["HBO ORIGINAL", "Harry Potter", "Novo episódio em 3 de janeiro", "Vá para a série", "Assistir T 1 Ep. 2", "Os imperdíveis de hoje", "Novo", "Chegou Agora"],
   pagina: ["1997 4 temporadas Animação", "Assistir T 1 Ep. 3", "Episódios", "Semelhantes", "Detalhes"],
+  erro: ["Algo deu errado", "Não foi possível abrir este título.", "OK"],
   video: [],
 };
 
 /**
  * A TV. O `entende` diz a que tela leva o que chega no `contentTarget`; o `guarda`, se o aplicativo lembra dele depois da escolha do
- * perfil; o `reabre`, se um pedido com ele já aberto o faz começar do zero; e o `modelo`, os campos que ele diz que usa.
+ * perfil; o `reabre`, se um pedido com ele já aberto o faz começar do zero; o `modelo`, os campos que ele diz que usa; e o `semFoto`,
+ * se ela é "negada" ou se fica "perdida" no caminho. O `fez` são os pedidos de fechar e de abrir que chegaram a ela, e o `pediram`, os
+ * endereços.
  */
-function aLg({ entende = {}, guarda = false, reabre = false, modelo = O_MODELO, tela = "antena" } = {}) {
-  const lg = { tela, perfis: 0, pediram: [], abertos: 0 };
+function aLg({ entende = {}, guarda = false, reabre = false, modelo = O_MODELO, tela = "antena", semFoto = "" } = {}) {
+  const lg = { tela, semFoto, perfis: 0, fez: [], pediram: [], abertos: 0 };
   const zerar = () => Object.assign(lg, { tela: "logotipo", pendente: null, abertos: lg.abertos + 1 });
   lg.pedir = ({ uri, payload = {}, so }) => {
+    lg.fez.push(...(uri.match(/(?:close|launch)$/) || []));
     if (uri.endsWith("/close")) lg.tela = "antena";
     if (uri.endsWith("/listApps")) return [{ id: so, version: "7.8.0", ...(modelo !== null && { deeplinkingParams: modelo }) }];
     if (uri.endsWith("/launch")) {
@@ -67,9 +71,11 @@ async function olhar(lg, sessao) {
 }
 async function fotografar(lg) {
   relogio(agora);
+  if (lg.semFoto === "perdida") return false;
   const linhas = TELAS[lg.tela];
   ambiente.IA = { run: async () => ({ choices: [{ message: { content: linhas.join("\n") || "SEM TEXTO" } }] }) };
-  const { status, dados } = await ajudante("foto", { vez: 1, sozinha: true, olhada: naTv(lg), foto: Buffer.from("a foto").toString("base64") });
+  const mostrou = lg.semFoto ? { erro: "timeout" } : { foto: Buffer.from("a foto").toString("base64") };
+  const { status, dados } = await ajudante("foto", { vez: 1, sozinha: true, olhada: naTv(lg), ...mostrou });
   assert.equal(status, 200);
   return dados.olhar;
 }
@@ -95,7 +101,11 @@ async function acompanhar(lg, segundos, ate = /^Começou/) {
     lg.passar(falta);
     agora += (falta + 1) * UM_SEGUNDO;
     // A foto diz se vale olhar já. Sem ela, ele olha na hora de sempre.
-    if (paraVer && lg.tela !== "antena" && !(await fotografar(lg))) agora += 2 * UM_SEGUNDO;
+    if (paraVer && lg.tela !== "antena" && !(await fotografar(lg))) {
+      const resta = Math.max(0, (resposta.espera ?? 0) - falta);
+      lg.passar(resta);
+      agora += resta * UM_SEGUNDO;
+    }
     if (ate.test(disse.at(-1))) break;
   }
   return { disse, comecou: (await dono("GET", "ajudante")).naTv?.comecou === true };
@@ -127,26 +137,22 @@ test("o endereço se perde na escolha do perfil: ele pede de novo com o aplicati
 
   // Da vez seguinte, com a TV de volta à antena, ele já sabe o jeito e não o fecha: o aplicativo, que ficou aberto, nem pergunta o perfil.
   agora += 60;
-  Object.assign(lg, { pediram: [], perfis: 0 });
-  lg.olhada = ((antes) => () => (lg.fora ? { app: "com.webos.app.livetv", nome: "Live TV" } : antes()))(lg.olhada);
-  lg.fora = true;
-  const pedir = lg.pedir;
-  const uris = [];
+  const { olhada, pedir } = lg;
+  Object.assign(lg, { fez: [], pediram: [], perfis: 0, olhada: () => ({ app: "com.webos.app.livetv", nome: "Live TV" }) });
   lg.pedir = (pedido) => {
-    lg.fora = false;
-    uris.push(pedido.uri.split("/").at(-1));
+    lg.olhada = olhada;
     return pedir(pedido);
   };
   await vamosAssistir();
   const depois = await acompanhar(lg, 60);
-  assert.deepEqual([depois.comecou, uris, lg.perfis, lg.pediram], [true, ["launch"], 0, [O_VIDEO]]);
+  assert.deepEqual([depois.comecou, lg.fez, lg.perfis, lg.pediram], [true, ["launch"], 0, [O_VIDEO]]);
   assert.match(depois.disse[0], /na HBO Max\. Se ela pedir, escolha o seu perfil\.$/);
 });
 
 test("o formato que a TV não entende: ele tenta os outros com o aplicativo aberto, e guarda o que serviu", async () => {
   await vamosAssistir();
   const antigo = VIDEO.replace("hbomax", "max");
-  const lg = aLg({ entende: { [antigo]: "video" } });
+  const lg = aLg({ entende: { [VIDEO]: "erro", [antigo]: "video" } });
   const { disse, comecou } = await acompanhar(lg, 120);
   assert.deepEqual([comecou, lg.perfis, lg.abertos], [true, 1, 1]);
   assert.deepEqual(lg.pediram, [O_VIDEO, O_VIDEO, VIDEO, PAGINA, antigo]);
@@ -222,6 +228,7 @@ test("o jeito que já serviu e falhou uma vez continua sendo o primeiro", async 
   const forma = aLg({ tela: "inicial" });
   await vamosAssistir();
   await acompanhar(forma, 300);
+  assert.deepEqual([forma.pediram.length, new Set(forma.pediram).size], [10, 10], "cada um vai uma vez só");
   const { video } = await oQueSabe();
   assert.equal(video.certo, "codigo");
   assert.ok(!video.errados.includes("codigo"));
@@ -259,18 +266,44 @@ test("o endereço vai nos campos que a TV diz que o aplicativo usa, e o que não
   }
 });
 
-test("o aplicativo que está num vídeo é fechado antes: senão, o de antes passaria pelo novo", async () => {
+test("o aplicativo já aberto só é fechado antes se estiver num vídeo: uma foto diz, para ninguém escolher o perfil à toa", async () => {
+  const [PROCURANDO, ABRINDO] = ["Procurando o T1 E3 na HBO Max…", "TV da varanda está abrindo o T1 E3 na HBO Max."];
+  // Uma foto de `ha` tantos minutos o mostrava na página inicial, e já não diz como ele está agora.
+  for (const [ha, como, fez, perfis, primeiro] of [
+    [10, { tela: "inicial" }, ["launch"], 0, PROCURANDO],
+    // O vídeo de antes passaria pelo novo.
+    [10, { tela: "video" }, ["close", "launch", "launch"], 1, PROCURANDO],
+    [10, { tela: "inicial", semFoto: "negada" }, ["close", "launch"], 1, PROCURANDO],
+    [10, { tela: "inicial", semFoto: "perdida" }, ["close", "launch"], 1, PROCURANDO],
+    [60, { tela: "antena" }, ["close", "launch", "launch"], 1, ABRINDO],
+  ]) {
+    await ambiente.BANCO.prepare("DELETE FROM segredos WHERE nome IN ('lg', 'na-tela')").run();
+    await fotografar(aLg({ tela: "inicial" }));
+    agora += ha;
+    await vamosAssistir();
+    const lg = aLg({ entende: { [O_VIDEO]: "video" }, ...como });
+    const { disse } = await acompanhar(lg, 60);
+    assert.deepEqual([lg.fez, lg.perfis, disse[0]], [fez, perfis, primeiro], JSON.stringify(como));
+    await cancelar();
+  }
+
+  // Com a tela vista há pouco, nem precisa dela.
   await vamosAssistir();
   const lg = aLg({ entende: { [O_VIDEO]: "video" } });
   await acompanhar(lg, 60);
   await cancelar();
-  const uris = [];
-  const pedir = lg.pedir;
-  lg.pedir = (pedido) => {
-    uris.push(pedido.uri.split("/").at(-1));
-    return pedir(pedido);
-  };
+  lg.fez = [];
   await foiVer(DUNA, { em: agora, abrir: { s: "hbomax", link: PAGINA, pagina: true } });
-  await acompanhar(lg, 20);
-  assert.deepEqual(uris.slice(0, 2), ["close", "launch"]);
+  const { disse } = await acompanhar(lg, 20);
+  assert.deepEqual([lg.fez.slice(0, 2), disse[0]], [["close", "launch"], "TV da varanda está abrindo a página do filme na HBO Max. Dê o play: eu conto e marco sozinho."]);
+});
+
+test("a TV esquecida na escolha do perfil: as fotos vão rareando, para não levar a cota do dia", async () => {
+  await vamosAssistir();
+  const lg = aLg();
+  lg.passar = (segundos) => (lg.tela = lg.tela === "logotipo" && segundos >= 5 ? "perfil" : lg.tela);
+  await acompanhar(lg, 50 * 60);
+  const { "TV da varanda": tela } = JSON.parse((await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'na-tela'").first()).valor);
+  assert.equal(tela.oQue, "perfil");
+  assert.ok(tela.fotos < 200, `${tela.fotos} fotos`);
 });

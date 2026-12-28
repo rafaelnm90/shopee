@@ -18,7 +18,7 @@ import { descobrir, retomar } from "./achar.js";
 import { DIZER, cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { MESMA_VEZ, TROCANDO, UM_MINUTO, calouAgora, desligou, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
 import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, podeAcordar, respostaPerdida } from "./entrega.js";
-import { aprenderAAbrir, comATela, oDeAntes, pedidosPara, procurarNaTela, quandoFotografar, seguirATela } from "./lg.js";
+import { aprenderAAbrir, comATela, faltaEspiar, oDeAntes, pedidosPara, procurarNaTela, quandoFotografar, seguirATela } from "./lg.js";
 import { comNome, desmarcar, marcar, naoEraEu } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
 import { botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu } from "./perguntas.js";
@@ -402,7 +402,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   } else if (feitas >= vendo.partes.length || guardouDemais(vendo.duvida) || demorou(vendo, em)) {
     avisar([...(await acabar(banco, gaveta, quemVia, vendo, agora)), ...avisosDeQueParou(vendo)]);
   } else {
-    const abrir = entregar(vendo, ultima, podeAcordar(vendo, ultima));
+    const abrir = faltaEspiar(vendo, ultima) ? null : entregar(vendo, ultima, podeAcordar(vendo, ultima));
     const naLg = abrir && ultima.tipo === "lg" ? await pedidosPara(gaveta, vendo, ultima) : null;
     const foto = quandoFotografar(vendo, ultima, Boolean(naLg));
     const espera = Math.min(proximaOlhada(vendo), foto?.cada ?? Infinity);

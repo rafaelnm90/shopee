@@ -77,10 +77,13 @@ test("abre o streaming com o endereço, espera o vídeo aparecer na foto e só e
   assert.equal((await olhar(10.6, NA_HBO)).fixo.texto, "10 min de 2h35. Marco sozinho quando acabar.");
   assert.deepEqual(await gaveta("lg"), { "com.wbd.stream": { modelo: "", perfil: true, video: { certo: "codigo", errados: [] } } });
 
-  // O que já se sabe do aplicativo não se pergunta de novo.
+  // Da vez seguinte, há muito que ninguém vê a tela dela: antes de fechar o aplicativo, uma foto diz se ele está mesmo num vídeo.
   sessao = 20;
   await foiVer(DUNA, { em: 20, ...NA_REDE });
-  assert.deepEqual(uris(await olhar(20, NA_HBO)), ["close", "launch"]);
+  const antes = await olhar(20, NA_HBO);
+  assert.deepEqual([antes.abrirNaTv, antes.fotografar, antes.fixo.texto], [null, { tv: 0, daqui: 0 }, "Procurando o filme na HBO Max…"]);
+  assert.equal(await foto(20.05, "preta"), true, "ela está à espera disto para abrir");
+  assert.deepEqual(uris(await olhar(20.06, NA_HBO)), ["close", "launch"], "o que já se sabe do aplicativo não se pergunta de novo");
 });
 
 test("o jeito que a TV não entende: vai o seguinte, sem fechar o que a pessoa já abriu, e no fim só o streaming", async () => {
@@ -92,10 +95,14 @@ test("o jeito que a TV não entende: vai o seguinte, sem fechar o que a pessoa j
   // O aplicativo estava abrindo quando recebeu o endereço, e pode tê-lo perdido: agora que está aberto, vai o mesmo.
   const segunda = await olhar(0.21, NA_HBO);
   assert.deepEqual([uris(primeira).slice(0, 2), uris(segunda).slice(0, 1)], [["close", "launch"], ["launch"]]);
-  assert.deepEqual([segunda.abrirNaTv.volta.jeito, aberta(segunda).contentId, segunda.fotografar], ["video codigo", "1", { tv: 0, daqui: 6 }]);
+  assert.deepEqual([segunda.abrirNaTv.volta.jeito, aberta(segunda).contentId, segunda.fotografar], ["video codigo", "1", { tv: 0, daqui: 10 }]);
   assert.equal(segunda.fixo.texto, "TV da varanda está na página inicial da HBO Max. Estou pedindo o filme de novo: espere uns segundos, sem mexer nela.");
+  // Uma foto que já vinha a caminho chega antes de a TV ter como ir a algum lugar: não diz nada deste jeito.
+  assert.equal(await foto(0.3, CATALOGO), true);
+  const cedo = await olhar(0.32, NA_HBO);
+  assert.deepEqual([cedo.abrirNaTv, cedo.fotografar, cedo.fixo.texto], [null, { tv: 0, daqui: 4 }, segunda.fixo.texto]);
   const mandou = [];
-  for (let minuto = 0.4; minuto < 1.6; minuto += 0.2) {
+  for (let minuto = 0.4; minuto < 2; minuto += 0.25) {
     // Nada mudou na tela, e mesmo assim ele olha já: a pessoa está na frente da TV.
     assert.equal(await foto(minuto, CATALOGO), true);
     const { abrirNaTv, fixo } = await olhar(minuto + 0.05, NA_HBO);
@@ -152,15 +159,16 @@ test("o nome, o episódio e o tempo escritos na tela acertam a conta logo no com
   assert.deepEqual([depois.titulo, depois.texto], ["Dark T1 E2 na TV", "11 min de 50 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui."]);
 });
 
-test("a entrada do streaming tem o cartaz de um título, com o botão de assistir, e não é o vídeo", async () => {
+test("a entrada do streaming tem o cartaz de um título, com o botão de assistir, e não é o vídeo nem a página dele", async () => {
   await foiVer(DUNA, NA_REDE);
   await olhar(0, NA_ANTENA);
-  const cartaz = ["HBO", "max", "RESIDENT EVIL", "TOP 10 18 2026 Ação", "Um entregador médico luta para sobreviver.", "Ir para o filme", "Assistir agora", "Novo"];
-  for (const minuto of [0.2, 0.3, 0.4, 0.5]) assert.doesNotMatch((await fotoEOlhar(minuto, cartaz))[0], /Começou/);
+  const deOutro = ["HBO", "max", "RESIDENT EVIL", "TOP 10 18 2026 Ação", "Um entregador médico luta para sobreviver.", "Ir para o filme", "Assistir agora", "Novo"];
+  const doMesmo = ["HBO ORIGINAL", "DUNA", "Em 10 de janeiro", "Vá para o filme", "Assistir", "Novo"];
+  for (const [minuto, cartaz] of [[0.2, deOutro], [0.4, doMesmo], [0.6, deOutro], [0.8, doMesmo]]) assert.doesNotMatch((await fotoEOlhar(minuto, cartaz))[0], /Começou|Dê o play/);
   assert.equal((await dono("GET", "ajudante")).naTv.comecou, false);
   // Os botões do vídeo e a legenda são dele.
-  await fotoEOlhar(0.6, ["Assistir aos créditos", "Próximo episódio em 5"]);
-  assert.equal((await fotoEOlhar(0.7, ["Começar de novo, em outro lugar."]))[0], "Começou agora. Marco sozinho quando acabar.");
+  await fotoEOlhar(1, ["Assistir aos créditos", "Próximo episódio em 5"]);
+  assert.equal((await fotoEOlhar(1.1, ["Começar de novo, em outro lugar."]))[0], "Começou agora. Marco sozinho quando acabar.");
 });
 
 test("a TV que não se deixa fotografar conta assim mesmo, e a que insiste no não fica uns dias sem ser incomodada", async () => {
