@@ -491,6 +491,15 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     cada endereço escrito, sem fim. **Regra:** depois do login, o próprio site volta à página pedida, e o robô segue dela; o endereço só vai
     de novo quando o site parou em outra. A página só com as abas é uma aula que saiu do curso: a aba Aulas diz quantas ele tem agora, e a
     lista é lida de novo. No fim de um curso, a lista é conferida outra vez, porque ele pode ter ganhado aula nova no meio.
+85. **O player que não mostra nada à leitura da tela (28/12, 9h50 a 11h08, o site do curso guardado 3, Chrome 159, Motorola).** Quatro idas
+    ao celular para entender um quadro fechado. (1) As teclas só chegam ao player com ele em foco: a página abre o vídeo tocando mudo, já com
+    a sessão de mídia, ninguém toca nele, e o foco fica no Próximo da página; um toque num lugar do player sem botão (10% da largura, meio da
+    altura) dá o foco e liga o som. (2) Com o foco, a tecla f abre a tela cheia, e a seta para a esquerda volta 10 s; o 0, o Home e a tecla de
+    mídia de voltar não fazem nada. (3) A barra do tempo não está na árvore, mas fica sempre a 64 px da esquerda e a 152 px do pé do player, na
+    página e em tela cheia, e o toque nessa ponta leva ao 0:00 mesmo com os botões escondidos. (4) O site começa o vídeo do zero e só depois o
+    leva ao ponto em que a aula tinha parado: a posição do começo e a do fim estavam certas, e faltavam 7 min no meio. **Regra:** o que prova a
+    aula inteira é o tempo gravado, igual ao do site, e não só a primeira e a última posição; e num player fechado, testar cada tecla lendo a
+    posição pela sessão de mídia antes e depois, com o player em foco.
 
 ## O que deu certo e vale repetir
 
