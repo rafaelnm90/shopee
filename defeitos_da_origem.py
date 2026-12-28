@@ -74,13 +74,15 @@ def porque_pular(video, ha_tempo=True):
 def contar(quantos=40):
     """No servidor, para o Claude: dos próximos vídeos da fonte, quantos têm cada defeito e quantos seriam pulados. No log, só números."""
     import encurta_video
-    arquivos = [arquivo for arquivo, _link in encurta_video._candidatos() if arquivo and arquivo.lower().endswith(".mp4")]
-    medidos = [defeitos(arquivo) for arquivo in [arquivo for arquivo in arquivos if os.path.exists(arquivo)][:quantos]]
+    arquivos = [arquivo for arquivo, _link in encurta_video._candidatos()
+                if arquivo and arquivo.lower().endswith(".mp4") and os.path.exists(arquivo)][:quantos]
+    medidos, atrasos = [defeitos(arquivo) for arquivo in arquivos], [videos.atraso_da_imagem(arquivo) for arquivo in arquivos]
     cada_um = Counter(defeito for achados in medidos for defeito in achados)
     print(f"Vídeos medidos: {len(medidos)}; sem defeito: {sum(not achados for achados in medidos)}; "
           + "".join(f"{defeito}: {cada_um[defeito]}; " for defeito in (IMAGEM, FOTO, FALA))
           + f"pulados: {sum(_pula(achados, True) for achados in medidos)}, e no pedido na hora: "
-          f"{sum(_pula(achados, False) for achados in medidos)}")
+          f"{sum(_pula(achados, False) for achados in medidos)}; a imagem começa mais de 0,05 s depois do som em "
+          f"{sum(atraso > 0.05 for atraso in atrasos)}, o maior com {max(atrasos, default=0.0):.2f} s")
     return 0
 
 

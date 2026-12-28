@@ -919,6 +919,17 @@ def duracao(caminho, timeout=30):
         return 0.0
 
 
+def atraso_da_imagem(caminho, timeout=30):
+    """Quantos segundos a imagem do arquivo começa depois do som, pelo ffprobe; 0 quando começam juntos ou não dá para ler."""
+    try:
+        saida = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,start_time", "-of", "csv=p=0", caminho],
+                               capture_output=True, text=True, timeout=timeout).stdout
+        comecos = dict(linha.split(",")[:2] for linha in reversed(saida.split()) if "," in linha)
+        return max(0.0, float(comecos["video"]) - float(comecos["audio"]))
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+        return 0.0
+
+
 # O tempo de um vídeo na Shopee Vídeo: no mínimo 3 segundos e no máximo 1 minuto (Central de Ajuda do Afiliado,
 # "Principais dúvidas sobre Shopee Video", lida em 22/12/2026). DECISOES.md, Shopee Vídeo.
 TEMPO_NA_SHOPEE_VIDEO = (3.0, 60.0)

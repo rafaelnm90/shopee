@@ -173,6 +173,8 @@ def test_a_conta_da_fila_diz_so_os_numeros(monkeypatch, capsys):
     _vem_com(monkeypatch, cheio={**FRACA, **FOTO}, fraco=FRACA, foto=FOTO)
     fila = [(_video(f"{nome}.mp4"), "https://s.shopee.com.br/abc") for nome in ("cheio", "fraco", "foto", "bom", "fora_do_limite")]
     monkeypatch.setattr(encurta_video, "_candidatos", lambda: [("sumiu.mp4", ""), (None, "")] + fila)
+    monkeypatch.setattr(videos, "atraso_da_imagem", lambda arquivo: {"fraco.mp4": 0.133, "bom.mp4": 0.04}.get(arquivo, 0.0))
     assert origem.contar(4) == 0
-    assert capsys.readouterr().out == (f"Vídeos medidos: 4; sem defeito: 1; {origem.IMAGEM}: 2; {origem.FOTO}: 2; {origem.FALA}: 0; "
-                                       "pulados: 1, e no pedido na hora: 2\n")
+    assert capsys.readouterr().out == (
+        f"Vídeos medidos: 4; sem defeito: 1; {origem.IMAGEM}: 2; {origem.FOTO}: 2; {origem.FALA}: 0; pulados: 1, e no pedido na hora: 2; "
+        "a imagem começa mais de 0,05 s depois do som em 1, o maior com 0.13 s\n")
