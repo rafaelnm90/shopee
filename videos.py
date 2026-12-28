@@ -176,7 +176,8 @@ def mesmo_recorte(de, para):
 
 # As medidas da imagem (medida_uma_vez): as outras são do som, e valem para o arquivo em que só a imagem mudou.
 DEFEITOS_DA_ORIGEM = "defeitos da origem"        # defeitos_da_origem
-MEDIDAS_DA_IMAGEM = ("trocas de cena", "passagens de cena", DEFEITOS_DA_ORIGEM)
+O_QUE_HA_NO_ALTO, BEIRADA = "o que o criador deixou parado no alto", "largura das beiradas"
+MEDIDAS_DA_IMAGEM = ("trocas de cena", "passagens de cena", DEFEITOS_DA_ORIGEM, O_QUE_HA_NO_ALTO, BEIRADA)
 
 
 def mesmo_som(de, para):

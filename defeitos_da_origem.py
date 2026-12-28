@@ -29,16 +29,17 @@ logger = logging.getLogger("defeitos_da_origem")
 LIGADO = True                           # desligado nos testes, menos nos daqui
 PROCESSO = "edição do vídeo: defeitos da origem"
 IMAGEM, FOTO, FALA = "imagem muito fraca", "foto do criador colada no alto", "fala cortada no meio da última palavra"
-MUITO_FRACA = 4.5                       # px da beirada (nitidez_do_video.medir): 5 dos 40 vídeos medidos na fonte em 27/12/2026
+# px da beirada na tela (nitidez_do_video.beirada_na_tela): 5 dos 40 vídeos medidos na fonte em 27/12/2026.
+MUITO_FRACA = 4.5
 MUITOS = 2                              # com tantos defeitos, o vídeo é pulado
 PULADO, SEGUE, NENHUM = "pulado", "segue, para a edição consertar", "sem defeito"
 
 
 def _medir(video):
     achados = []
-    if nitidez_do_video.beirada_do(video) >= MUITO_FRACA:
+    if nitidez_do_video.beirada_na_tela(video) >= MUITO_FRACA:
         achados.append(IMAGEM)
-    if tira_do_alto.parada_no_alto(video):
+    if tira_do_alto.o_que_ha(video)[1] == tira_do_alto.FOTO_COLADA:
         achados.append(FOTO)
     # A fala demora mais para ser ouvida e, sozinha, não tira o vídeo: só conta com outro defeito já achado.
     if len(achados) == MUITOS - 1 and fala_cortada.vem_cortada(video):

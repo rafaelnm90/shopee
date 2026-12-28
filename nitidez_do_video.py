@@ -35,6 +35,7 @@ import sys
 import time
 
 import registro_processos
+import tira_do_alto
 import videos
 
 logger = logging.getLogger("nitidez")
@@ -92,8 +93,17 @@ def pede(beirada):
 
 
 def beirada_do(video):
-    """A largura das beiradas do vídeo, em px da tela de 1080 (medir); 0 sem a medida."""
-    return float(_programa(["medir", video], ESPERA_DA_MEDIDA).get("beirada") or 0)
+    """A largura das beiradas do vídeo, em px da tela de 1080 (medir), medida uma vez por arquivo; 0 sem a medida."""
+    return videos.medida_uma_vez(videos.BEIRADA, video, lambda: float(_programa(["medir", video], ESPERA_DA_MEDIDA).get("beirada") or 0))
+
+
+def _na_tela(beirada, video):
+    return beirada / (1 - (tira_do_alto.o_que_ha(video)[0] or 0)) if beirada else 0.0
+
+
+def beirada_na_tela(video):
+    """A largura das beiradas como elas vão ao ar: a imagem que vai ser aproximada (tira_do_alto) fica mais fraca de perto."""
+    return _na_tela(beirada_do(video), video)
 
 
 def para_postar(video, destino, ate=ESPERA):
@@ -104,7 +114,7 @@ def para_postar(video, destino, ate=ESPERA):
     if not LIGADO or not os.path.exists(REDE):
         return ""
     beirada, feito, inicio = beirada_do(video), {}, time.monotonic()
-    if not pede(beirada):
+    if not pede(_na_tela(beirada, video)):
         registro_processos.registrar("shopee_video", PROCESSO, NAO_PEDE if beirada else SEM_BEIRADAS,
                                      f"beirada de {beirada:.1f} px" if beirada else "", ok=None)
         return ""
@@ -154,7 +164,7 @@ def adiantar(video, nome, rodar=None):
         return False
     rodar = rodar or _rodar
     largar(rodar)
-    if not pede(beirada_do(video)):
+    if not pede(beirada_na_tela(video)):
         return False
     pasta = os.path.dirname(os.path.abspath(__file__))
     ligou = rodar(["sudo", "-n", "systemd-run", f"--unit={UNIDADE}", "--collect", "--quiet", f"--uid={os.getuid()}",

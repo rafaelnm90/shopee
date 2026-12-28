@@ -299,3 +299,13 @@ def test_o_rascunho_do_robo_e_editado_em_cima_do_nitido_que_fica_ate_o_separado_
     db.salvar_config(robo.CHAVE_DO_SEPARADO, {"video": video, "ident": nome, "separado_em": "2026-10-22T09:00:00"})
     robo.soltar_o_separado("rascunho salvo", tirar_a_reserva=False)
     assert os.listdir(nitidez.PASTA) == []
+
+
+def test_a_imagem_que_vai_ser_aproximada_conta_como_fica_na_tela(monkeypatch, tmp_path):
+    # O vídeo com um título ou uma foto do criador no alto vai aproximado (tira_do_alto), e a beirada de 3,3 px passa a ter 4,3.
+    monkeypatch.setattr(nitidez.tira_do_alto, "o_que_ha", lambda _video: (0.225, "título"))
+    pedidos = _programa(monkeypatch, 3.3, {"quadros": 450, "pela_rede": 115, "segundos": 600})
+    destino = str(tmp_path / "nitido.mp4")
+    assert nitidez.para_postar("v.mp4", destino) == destino
+    # A rede trabalha com a medida do arquivo, que ainda não foi aproximado.
+    assert pedidos[1][2:4] == ["--beirada", "3.30"] and round(nitidez.beirada_na_tela("v.mp4"), 1) == 4.3
