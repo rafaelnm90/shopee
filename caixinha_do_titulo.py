@@ -42,6 +42,10 @@ PALAVRAS, LETRAS = 2, 3                     # as que ele tem de ter, e as letras
 # 0 a 255: quanto a imagem anda atrás das letras. A letra impressa no produto parado anda pouco (4 na amostra; no título, 30).
 ANDA_ATRAS = 12.0
 RISCO = 25                                  # 0 a 255, de um ponto ao vizinho: a beirada de letra ou de emoji na imagem do meio
+# A letra branca numa parede clara, que o leitor não lê (o vídeo do blush, 28/12/2026): lida de novo só com o que é mais claro do que está
+# em volta dela, até A_VOLTA px, e esticado até o preto; o que não chega a MAIS_CLARO é o granulado da imagem. Esticada, uma cortina ou um
+# reflexo também parecem letras ("tro" e "pas" num vídeo de móvel): ali o título precisa de uma palavra a mais.
+A_VOLTA, MAIS_CLARO, PALAVRAS_NO_CLARO = 20, 24.0, 3
 ESPERA_DO_LEITOR = 12.0                     # s
 
 MOMENTOS = 3
@@ -60,14 +64,18 @@ PROMPT = (
 
 
 def _o_meio_do_alto(video):
-    """(a imagem do meio dos quadros do alto do vídeo, em tons de cinza; quanto cada ponto anda, em média), ou None sem dar para ler."""
+    """
+    (a imagem do meio dos quadros do alto do vídeo, em tons de cinza; quanto cada ponto anda, em média), ou None sem dar para ler. Na tela
+    da edição, já sem a borda preta fina que o vídeo traz (videos.recorte_da_tela): ela muda o lugar do título.
+    """
     import numpy
     duracao, alto = videos.duracao(video), round(ALTURA * ALTO_LIDO / 200) * 2
     if duracao <= 0:
         return None
+    videos.recorte_da_tela(video)
     try:
         feito = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-vf",
-                                f"fps={min(6.0, QUADROS_LIDOS / duracao):.4f},scale={LARGURA}:{ALTURA},crop={LARGURA}:{alto}:0:0,"
+                                f"fps={min(6.0, QUADROS_LIDOS / duracao):.4f},{videos.tela_720p(video)},crop={LARGURA}:{alto}:0:0,"
                                 "format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -92,6 +100,18 @@ def _o_bloco(palavras):
     return max(grupos, key=lambda grupo: len({palavra[0] for palavra in grupo}), default=[])
 
 
+def _so_o_mais_claro(meio):
+    """A imagem do meio só com o que é mais claro do que está em volta, em preto no branco: a letra clara num fundo claro."""
+    import numpy
+    lado = 2 * A_VOLTA + 1
+    com_beira = numpy.pad(meio.astype(numpy.float32), A_VOLTA, mode="edge")
+    soma = numpy.zeros((com_beira.shape[0] + 1, com_beira.shape[1] + 1))
+    soma[1:, 1:] = com_beira.cumsum(axis=0).cumsum(axis=1)
+    em_volta = (soma[lado:, lado:] - soma[:-lado, lado:] - soma[lado:, :-lado] + soma[:-lado, :-lado]) / lado ** 2
+    sobra = numpy.clip(meio - em_volta, 0, None)
+    return (255 - numpy.clip(sobra * 255 / max(MAIS_CLARO, float(numpy.percentile(sobra, 99.5))), 0, 255)).astype(numpy.uint8)
+
+
 def titulo(video):
     """
     O lugar do título que o criador escreveu e deixou parado no alto do começo ao fim: [x1, y1, x2, y2], em px de 720x1280, com os emojis
@@ -104,10 +124,12 @@ def titulo(video):
     if do_alto is None:
         return None
     meio, anda = do_alto
-    conta = {"leituras": 0, "erros": 0, "sem_tempo": 0, "palavras": 0}
-    lidas = [palavra for palavra in texto_do_criador._ler(meio, time.monotonic() + ESPERA_DO_LEITOR, conta) if len(palavra[0]) >= LETRAS]
-    bloco = _o_bloco(lidas)
-    if len({palavra[0] for palavra in bloco}) < PALAVRAS:
+    conta, limite = {"leituras": 0, "erros": 0, "sem_tempo": 0, "palavras": 0}, time.monotonic() + ESPERA_DO_LEITOR
+    for imagem, quantas in ((lambda: meio, PALAVRAS), (lambda: _so_o_mais_claro(meio), PALAVRAS_NO_CLARO)):
+        bloco = _o_bloco([palavra for palavra in texto_do_criador._ler(imagem(), limite, conta) if len(palavra[0]) >= LETRAS])
+        if len({palavra[0] for palavra in bloco}) >= quantas:
+            break
+    else:
         return None
     x1, y1 = min(palavra[1] for palavra in bloco), min(palavra[2] for palavra in bloco)
     x2, y2 = max(palavra[3] for palavra in bloco), max(palavra[4] for palavra in bloco)
@@ -118,6 +140,8 @@ def titulo(video):
     # Os emojis e a palavra que o leitor não leu também são dele: a beirada firme na imagem do meio, sem um vão depois da anterior.
     firme = numpy.zeros(meio.shape, bool)
     firme[:, 1:] = numpy.abs(numpy.diff(meio.astype(numpy.int16), axis=1)) > RISCO
+    # A linha que corre a altura toda é a beirada do vídeo, de uma porta ou de um móvel, e não de uma letra.
+    firme[:, firme.mean(axis=0) > 0.5] = False
     de_lado = firme[:, max(0, x1 - 6 * alta):x2 + 6 * alta].sum(axis=1)
     while y2 < len(meio) and (de_lado[y2:y2 + max(2, alta // 3)] >= 3).any():
         y2 += 1
