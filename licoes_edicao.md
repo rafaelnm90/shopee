@@ -949,3 +949,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       fina que o recorte come;
     - a abertura saiu da própria cena: o caderno fechado, com a frase na capa, que vira e mostra a folha. A do robô é a mesma, com o vídeo
       no lugar da folha.
+106. **O móvel que chega coberto, e a piada contada pela sombra (28/12).** O vídeo de um kit de duas cadeiras, com uma foto só do anúncio:
+    um lençol claro cobre a tela com a frase ("a cadeira nova chegou e já tem dono"), e, atrás dele, a sombra da cadeira com duas orelhas
+    já conta quem é o dono. Puxado para cima, ele mostra o gato sentado. O que ele ensinou:
+    - a sombra prepara a piada antes de a imagem chegar: vale para tudo o que se descobre (o móvel, a caixa, a cortina). Ela precisa ser lida
+      de longe: o gato vai 16% maior na sombra, para as orelhas passarem do encosto, e com menos borrado do que uma pessoa andando;
+    - o pano que sai depressa pede mais cópias no borrado (27, e não 9): com poucas, a barra dele vira uma escadinha;
+    - a mesma figurinha duas vezes no mesmo quadro parece erro de cópia. "Aí ele chamou visita" só ficou engraçado com a segunda de outra
+      cor: o gato cinza virou laranja, com o pelo pintado e o branco da barriga, dos olhos e da borda como eram;
+    - o bicho sentado pede três camadas: o encosto e o assento atrás dele, e o pé e o braço da frente por cima. Sem isso, ele flutua;
+    - o detalhe do produto (o linho claro, o caramelo de trás, o braço forrado) vai em cenas curtas, uma por batida, e sem o bicho: a piada
+      segura quem vê, e o detalhe vende.

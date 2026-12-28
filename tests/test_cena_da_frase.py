@@ -358,8 +358,8 @@ def test_o_tecido_so_voa_na_roupa_leve(banco):
         assert cena_da_frase.de_tecido_leve(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "tecido", nome
     for nome in ("Lenço umedecido", "Lenços de papel", "Calça jeans", "Casaco de inverno", "Tênis", "Luminária", "Mochila"):
         assert not cena_da_frase.de_tecido_leve(nome, "Olha isso"), nome
-    # No lençol, ele voa quando a IA o escolhe; pelas palavras, vai a persiana do quarto.
-    assert cena_da_frase.de_tecido_leve("Jogo de Lençol Casal", "") and cena_da_frase.pelas_palavras("Jogo de Lençol Casal", "") == "persiana"
+    # No lençol, ele voa quando a IA o escolhe; pelas palavras, é ele que é puxado da cama.
+    assert cena_da_frase.de_tecido_leve("Jogo de Lençol Casal", "") and cena_da_frase.pelas_palavras("Jogo de Lençol Casal", "") == "lencol"
     # A frase não põe pano no que não é roupa, e a escolha da IA também não.
     assert not cena_da_frase.de_tecido_leve("Ferro de passar", "Meu vestido ficou novo")
     assert "tecido" not in {cena_da_frase.escolher({"cenas": ["tecido"], "gancho": FRASE}, "Panela") for _ in range(20)}
@@ -1142,6 +1142,11 @@ def test_o_bipe_toca_na_hora_em_que_os_cantos_ficam_verdes():
       "Fechadura Digital com Teclado", "Webcam Full HD", "Mickey Mouse de Pelúcia", "Mousse para Cabelo", "Panela", "Tapete de Sala")),
     ("caderno", ("Caderno Universitário 10 Matérias", "Fichário Argolado A4", "Kit Escolar Completo", "Lancheira Escolar"),
      ("Uniforme Escolar", "Livro de Receitas", "Capinha para Tablet Escolar", "Panela", "Tapete de Sala")),
+    ("lencol", ("Kit 2 Cadeira de Jantar Estofada", "Mesa de Cabeceira com Gaveta", "Painel para TV 55 Polegadas", "Sofá Retrátil 3 Lugares",
+                "Conjunto 4 Cadeiras Eames", "Novo Rack Suspenso", "Guarda-Roupa Casal", "Sapateira 5 Andares", "Jogo de Lençol Casal 400 Fios"),
+     ("Luminária de Mesa LED", "Capa para Sofá 3 Lugares", "Almofada para Cadeira", "Cadeira Gamer Reclinável", "Cadeira de Praia Alumínio",
+      "Cama para Cachorro", "Cama Elástica Infantil", "Mesa Digitalizadora", "Jogo de Mesa Posta", "Toalha de Mesa", "Raquete de Tênis de Mesa",
+      "Kit 4 Pés para Mesa", "Lenço Umedecido", "Panela", "Tapete de Sala")),
 ])
 def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, serve, nao_serve):
     eh = cena_da_frase.SO_NO_PRODUTO[cena]
@@ -1439,9 +1444,42 @@ def test_o_movimento_do_tecido_vem_pronto_no_repositorio():
     pytest.importorskip("numpy")
     pytest.importorskip("cv2")
     import desenho_do_tecido as tecido
-    instantes = tecido.NA_BRISA * tecido.SOLTA + tecido.NO_VOO * tecido.VOO
-    assert tecido.malha().shape[1:] == (tecido.LINHAS, tecido.COLUNAS, 3) and abs(len(tecido.malha()) - instantes) <= 3
-    assert os.path.getsize(tecido.ARQUIVO) < 800_000 and cena_da_frase.FICA_NO_MAXIMO <= tecido.SOLTA
+    for movimento, cena in ((tecido.VENTO, "tecido"), (tecido.PUXADO, "lencol")):
+        malha, instantes = tecido.malha(movimento), tecido.NA_BRISA * tecido.SOLTA + tecido.NO_VOO * tecido.VOO[movimento]
+        assert malha.shape[1:] == (tecido.LINHAS, tecido.COLUNAS, 3) and abs(len(malha) - instantes) <= 3
+        assert os.path.getsize(tecido.arquivo(movimento)) < 800_000 and tecido.VOO[movimento] == cena_da_frase.REVELACAO[cena]
+    assert cena_da_frase.FICA_NO_MAXIMO <= tecido.SOLTA
+
+
+def test_o_lencol_que_cobre_o_movel_e_puxado_para_cima_com_a_frase(tmp_path):
+    """A abertura do vídeo das duas cadeiras que o Claude fez para 02/01 (28/12/2026)."""
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    cena, revela = _desenho(tmp_path, "lencol", cor=[30, 90, 210])
+    lida, dura = _no_tempo(cena, revela - 0.05), cena_da_frase.REVELACAO["lencol"]
+    # Ele é sempre claro, com o produto de qualquer cor, e a frase vai no ouro fundo.
+    faixa = lida[430:640, 60:660].astype(int)
+    letra = (faixa[..., 0] < 190) & (faixa[..., 0] - faixa[..., 2] > 60)
+    assert lida[700:1200].mean() > 190 and numpy.ptp(lida[700:1200].reshape(-1, 3).mean(0)) < 25 and 0.02 < letra.mean() < 0.30
+    no_fim = _no_tempo(cena, revela + dura).astype(int)
+    tapa = lambda parte, linhas, colunas: float(numpy.abs(_no_tempo(cena, revela + parte * dura).astype(int) - no_fim)[linhas, colunas].mean())
+    antes, solto = _no_tempo(cena, revela - 0.02).astype(int), _no_tempo(cena, revela + 0.02).astype(int)
+    assert numpy.abs(solto - antes).mean() < 6
+    # Puxado pelo meio, ele sai dos lados e do pé primeiro, e do alto, onde está a mão, por último.
+    pe, lado, alto = (slice(1060, 1260), slice(200, 520)), (slice(700, 1000), slice(0, 60)), (slice(60, 260), slice(300, 420))
+    assert tapa(0.20, *pe) > 25 and tapa(0.85, *pe) < 6 and tapa(0.70, *lado) < 0.3 * tapa(0.20, *lado) and tapa(0.70, *alto) > 25
+    assert tapa(0.999, slice(0, 1280), slice(0, 720)) < 2
+
+
+@SEM_FFMPEG
+def test_o_som_do_lencol_cresce_com_a_mao_e_acaba_com_ele_fora_da_tela():
+    numpy = pytest.importorskip("numpy")
+    nome, comeca, _volume = cena_da_frase.SONS["lencol"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    assert comeca < 0.1 and forca(0.35, 0.20) > 1.3 * forca(0.10, 0.10) and forca(1.0, 0.1) < 0.01
 
 
 def test_o_ziper_corre_e_as_duas_partes_do_tecido_saem_da_tela(tmp_path):
@@ -1474,8 +1512,14 @@ def test_o_ziper_corre_e_as_duas_partes_do_tecido_saem_da_tela(tmp_path):
 def test_a_persiana_e_os_azulejos_so_vao_no_que_e_da_casa(banco):
     # As duas de 25/12/2026, à tarde. Elas falam de um lugar: num sapato, não fariam sentido ("quando não fizer sentido, pode ter outro
     # tipo de abertura", o Rafael, 25/12, 1h56).
-    for nome in ("Cadeira de Jantar", "Jogo de Lençol Casal", "Tapete Felpudo", "Capa de Sofá", "Almofada Decorativa"):
+    for nome in ("Tapete Felpudo", "Capa de Sofá", "Almofada Decorativa"):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "persiana", nome
+    # No móvel e no jogo de lençol, ela se reveza com o lençol puxado (28/12/2026).
+    for nome in ("Cadeira de Jantar", "Jogo de Lençol Casal"):
+        db.salvar_config(cena_da_frase.CHAVE, {})
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "lencol", nome
+        assert {cena_da_frase.escolher({"gancho": "Olha isso"}, nome) for _ in range(4)} == {"lencol", "persiana"}, nome
+    db.salvar_config(cena_da_frase.CHAVE, {})
     for nome in ("Porta Temperos Giratório", "Kit Potes Herméticos", "Lixeira de Pia", "Organizador de Geladeira"):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "azulejo", nome
     sorteadas = {cena_da_frase.escolher({"gancho": FRASE}, "Chaveiro") for _ in range(60)}

@@ -1,12 +1,16 @@
 """
-O tecido ao vento da cena da frase do começo (desenho_da_cena.TECIDO), para as roupas leves.
+O pano da cena da frase do começo: o tecido ao vento (desenho_da_cena.TECIDO), para as roupas leves, e o lençol que cobre um móvel
+(LENCOL).
 
 O pano cobre a tela, franzido em cima como o decote de um vestido e com as ondas do vento, a frase bordada nele e a luz do sol por trás.
 Quando ela acaba, uma rajada o solta, e ele voa para o alto, à direita, com a frase, mostrando o vídeo. Na roupa clara, o pano é claro, e
 o bordado, no ouro fundo; na de cor, o pano é da cor dela. Nasceu do vestido que o Rafael aprovou em 26/12/2026.
+O lençol quase não se mexe enquanto a frase é lida: alguém o belisca, em cima da frase, e o puxa para o alto, e o móvel aparece embaixo
+dele. É a abertura do vídeo das cadeiras que o Claude fez em 28/12/2026.
 Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 
-O movimento vem pronto em midia/estilos/tecido.npz (.claude/scripts/gerar_tecido.py): a posição de cada ponto de uma malha, em px do vídeo.
+O movimento de cada um vem pronto em midia/estilos, no tecido.npz e no lencol.npz (.claude/scripts/gerar_tecido.py): a posição de cada
+ponto de uma malha, em px do vídeo.
 Aqui ela só é desenhada. Na brisa, cada ponto da tela acha o seu lugar no pano, numa conta que não custa nada; no voo, o pano se dobra
 por cima dele mesmo, e são os pontos dele que vão à tela, do mais longe ao mais perto, na tela menor, porque ali tudo sai borrado.
 """
@@ -19,9 +23,9 @@ import numpy as np
 import desenho_dos_estilos as base
 
 LARGURA, ALTURA, E = base.LARGURA, base.ALTURA, base.E
-ARQUIVO = os.path.join(base.PASTA, "tecido.npz")
-# A malha guardada, os instantes dela por segundo na brisa e no voo, o segundo em que ele se solta e quanto dura o voo.
-COLUNAS, LINHAS, NA_BRISA, NO_VOO, SOLTA, VOO = 66, 52, 30, 60, 2.10, 0.95
+VENTO, PUXADO = "tecido", "lencol"      # os dois movimentos, com o nome do arquivo de cada um
+# A malha guardada, os instantes dela por segundo na brisa e no voo, o segundo em que ele se solta e quanto dura o voo de cada um.
+COLUNAS, LINHAS, NA_BRISA, NO_VOO, SOLTA, VOO = 66, 52, 30, 60, 2.10, {VENTO: 0.95, PUXADO: 0.80}
 LARGO, ALTO = 1660.0, 2500.0            # o pano esticado, em px do vídeo
 X0, X1, Y0 = -170.0, 1250.0, -150.0     # onde ele está preso
 OLHO = 2700.0                           # do olho até o pano: a perspectiva
@@ -32,6 +36,7 @@ OBTURADOR, BORROES = 1 / 38, 13         # o tempo que cada quadro do voo guarda,
 A_TRAMA_SOME = 0.30                     # s: no ar, os fios somem aos poucos no borrado
 CLARA, TOM_CLARO = (200, 118), 247      # a roupa clara: a cor mais forte e a mais fraca dela, a partir daqui; o tom do pano dela
 LINHO = np.array([246, 241, 232], np.float32)
+DO_LENCOL, TRAMA_DO_LENCOL = (250, 247, 240), 0.55      # a cor dele, sempre claro, e quanto do canelado do vestido ele tem
 
 
 def e_clara(cor):
@@ -45,18 +50,22 @@ def tom_claro(cor):
     return np.clip(0.55 * cor * (TOM_CLARO / cor.max()) + 0.45 * LINHO, 0, TOM_CLARO)
 
 
+def arquivo(movimento):
+    return os.path.join(base.PASTA, f"{movimento}.npz")
+
+
 @lru_cache(None)
-def malha():
-    """As posições guardadas: (instante, linha, coluna, x y z), em px do vídeo."""
-    with np.load(ARQUIVO) as dados:
+def malha(movimento=VENTO):
+    """As posições guardadas do movimento: (instante, linha, coluna, x y z), em px do vídeo."""
+    with np.load(arquivo(movimento)) as dados:
         planos, forma = dados["planos"].astype(np.uint16), tuple(dados["forma"])
     d = (planos[0] | planos[1] << 8).astype(np.uint16).view(np.int16).reshape((3,) + forma[:3])
     return np.moveaxis(np.cumsum(np.cumsum(d, axis=3, dtype=np.int32), axis=1), 0, -1).astype(np.float32)
 
 
-def _no_instante(t, revela):
+def _no_instante(t, revela, movimento=VENTO):
     """A malha no segundo t da cena, em que a imagem se revela em `revela`."""
-    todos, k = malha(), NA_BRISA * SOLTA
+    todos, k = malha(movimento), NA_BRISA * SOLTA
     onde = k + (t - revela) * (NO_VOO if t >= revela else NA_BRISA)
     onde = min(max(onde, 0.0), len(todos) - 1.001)
     return todos[int(onde)] * (1 - onde % 1) + todos[int(onde) + 1] * (onde % 1)
@@ -123,15 +132,19 @@ def _da_trama(u, v):
 class Tecido:
     """O pano de uma cena: na_brisa e no_voo o desenham, com a estampa (o tom dele já com a frase, em px do vídeo) por cima."""
 
-    def __init__(self, revela, claro):
-        self.revela, self.claro = revela, claro
+    def __init__(self, revela, claro, movimento=VENTO):
+        self.revela, self.claro, self.movimento = revela, claro, movimento
+        self.trama = TRAMA_DO_LENCOL if movimento == PUXADO else 1.0
         # Onde cada ponto do pano fica, em média, enquanto a frase é lida: por aí ela é bordada.
-        lidos = [_na_tela(_no_instante(t, revela)) for t in np.arange(0.0, revela - 0.05, 0.1)]
+        lidos = [_na_tela(self._no_instante(t)) for t in np.arange(0.0, revela - 0.05, 0.1)]
         self.parado = [_fina(np.mean([lido[k] for lido in lidos], axis=0)) for k in range(2)]
         colunas, linhas = LARGURA // DE_LADO, ALTURA // DE_LADO
         self.x, self.y = np.meshgrid((np.arange(colunas, dtype=np.float32) + 0.5) * DE_LADO - 0.5,
                                      (np.arange(linhas, dtype=np.float32) + 0.5) * DE_LADO - 0.5)
         _trama()
+
+    def _no_instante(self, t):
+        return _no_instante(t, self.revela, self.movimento)
 
     def _cor(self, estampa, luz):
         cor = estampa * luz[..., None]
@@ -141,7 +154,7 @@ class Tecido:
         return cor
 
     def _fios(self, t):
-        return min(max(1 - (t - self.revela) / A_TRAMA_SOME, 0.0), 1.0)
+        return self.trama * min(max(1 - (t - self.revela) / A_TRAMA_SOME, 0.0), 1.0)
 
     def _junto(self, t):
         """Quanto a frase anda com o pano: na brisa, a metade do que ele balança; na rajada, inteira, sem nenhum pulo."""
@@ -149,7 +162,7 @@ class Tecido:
 
     def na_brisa(self, estampa, t):
         """O quadro inteiro coberto pelo pano, com a frase nele: enquanto ela é lida e até AINDA_PRESO depois de ele se soltar."""
-        g = _no_instante(t, self.revela)
+        g = self._no_instante(t)
         px, py = map(_fina, _na_tela(g))
         por_x, por_y = (COLUNAS - 1) / (X1 - X0), (LINHAS - 1) / (ALTO * 0.985)
         u, v = (self.x - X0) * por_x, (self.y - Y0) * por_y
@@ -169,7 +182,7 @@ class Tecido:
         O pano no ar, na tela menor, com os pontos dele do mais longe ao mais perto: (a cor, onde ele cobre, quanto cada ponto anda
         para o lado e para baixo enquanto o quadro é feito, em px dela). None fora da tela.
         """
-        g, antes, depois = (_no_instante(t + parte * OBTURADOR, self.revela) for parte in (0, -0.5, 0.5))
+        g, antes, depois = (self._no_instante(t + parte * OBTURADOR) for parte in (0, -0.5, 0.5))
         largura, altura = round(LARGURA / E), round(ALTURA / E)
         w, h = int(LARGO / E / FINO), int(ALTO / E / FINO)
         gx, gy = _na_tela(g)
