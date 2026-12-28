@@ -964,3 +964,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     vídeo todo: o vídeo é de IA, mesmo que pareça filmado e que a resposta da IA diga que não. No meu vídeo: o Rótulo de IA ligado, os
     textos acima da altura que o cartão do app ganha com ele, e cada detalhe do produto conferido com a foto do anúncio. Ela não se apaga,
     nem com corte: tirar a marca é esconder que o vídeo é de IA. O robô já a acha sozinho (`estrela_da_ia.py`).
+108. **As cinco amostras que o robô editou sozinho em 28/12, vistas inteiras.** Vale também para os meus:
+    - o texto que a cena pede e que cairia junto da chamada vermelha espera ela sair, se a imagem dele ainda está ali. Sumir com ele deixa
+      o fim do vídeo mudo, justamente onde a pessoa decide;
+    - mais de 4 segundos sem nada para ler é um buraco no vídeo sem fala. Sem uma frase da cena, entra a vantagem ou o nome do produto;
+    - "kit", "conjunto" e "combo" só com o anúncio dizendo. O vídeo mostra duas caixinhas na mão, mas quem compra recebe uma;
+    - a legenda não separa o "de" do nome dele: "ESSE CONJUNTO DE TAÇAS", e não "DE TAÇAS" abrindo a linha seguinte;
+    - o título do criador pode ser branco numa parede clara. Olhar o alto do bruto ampliado antes de dizer que ele não tem título;
+    - o produto de festa que passou não se edita: potes de Natal em 28/12 não vendem a ninguém.
