@@ -7,10 +7,10 @@ embaixo dela, e o vídeo saía com duas fotos do mesmo produto. A 1ª saída do 
 borrada, e o Rafael a recusou ("Essa parte de baixo embaçada ficou muito ruim", 20h49): nenhuma edição põe faixa borrada no pé da tela.
 Aqui a imagem só fica maior, e o que sai são o alto e um pouco dos lados.
 
-A foto é achada pelos pixels, sem a IA (parada_no_alto): ela fica igual do começo ao fim enquanto a imagem em volta anda. Uma pergunta à IA
-confere que nada do que sai junto faz falta (PROMPT); sem a resposta, o vídeo vai como veio. O vídeo aproximado entra na edição no lugar do
-original (edicao_video.editar_para_postar), antes de tudo: os textos, a miniatura e a legenda já o veem assim. O registro conta quantos
-vídeos vêm com essa foto. DECISOES.md, Shopee Vídeo.
+A foto é achada pelos pixels, sem a IA (parada_no_alto): ela fica igual do começo ao fim enquanto a imagem em volta anda. Nenhuma cabeça
+pode ser cortada (rostos), e uma pergunta à IA confere que nada do que sai junto faz falta (PROMPT); sem a resposta, o vídeo vai como
+veio. O vídeo aproximado entra na edição no lugar do original (edicao_video.editar_para_postar), antes de tudo: os textos, a miniatura e a
+legenda já o veem assim. O registro conta quantos vídeos vêm com essa foto. DECISOES.md, Shopee Vídeo.
 
     python3 tira_do_alto.py [QUANTOS]    as amostras (fazer_as_amostras): os que têm a foto, com o antes e o depois nos casos do Claude
 """
@@ -20,6 +20,7 @@ import subprocess
 import sys
 
 import registro_processos
+import rostos
 import videos
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,8 @@ LIGADO = True
 PROCESSO = "edição do vídeo: foto do criador parada no alto"
 SAIU, FICOU = "saiu, com a imagem aproximada", "ficou"
 FAZ_FALTA, SEM_A_IA, NAO_SAIU = "o que sairia junto faz falta", "sem a resposta da IA", "o ffmpeg não aproximou a imagem"
+UM_ROSTO = "a cabeça de alguém seria cortada"
+CABELO = 0.4                                # acima do rosto medido, a testa e o cabelo: esta parte da altura dele
 
 # --- A foto parada, pelos pixels ---
 LARGURA, ALTURA, QUADROS = 180, 320, 48     # px e quantos quadros do vídeo, espalhados do começo ao fim
@@ -49,10 +52,10 @@ PROMPT = (
     "Quem quer comprar {nome} vai ver só o que está embaixo do retângulo. Diga, para cada imagem, na ordem, se a cena dela perde o sentido "
     "sem o que está dentro do retângulo (\"falta\"). Olhe primeiro para o que a cena está mostrando: o que a mão toca ou aponta e o que "
     "está no meio do quadro.\n"
-    "É true só quando fica quase todo dentro do retângulo o rosto de quem fala ou usa o produto, a mão mexendo nele ou o próprio assunto da "
-    "cena, e embaixo dele não sobra o bastante para entender. É false quando dentro dele só há o fundo (céu, parede, teto, plantas), a "
-    "própria foto colada, a beirada de um produto que continua bem à vista embaixo, ou uma parte dele que a cena só mostra de passagem, "
-    "como um cano, uma alça ou uma tampa que também aparece nas outras cenas.\n"
+    "É true quando a linha de baixo do retângulo corta o rosto ou a cabeça de alguém, e quando fica quase toda dentro dele a mão "
+    "mexendo no produto ou o próprio assunto da cena, e embaixo não sobra o bastante para entender. É false quando dentro dele só há o "
+    "fundo (céu, parede, teto, plantas), a própria foto colada, a beirada de um produto que continua bem à vista embaixo, ou uma parte "
+    "dele que a cena só mostra de passagem, como um cano, uma alça ou uma tampa que também aparece nas outras cenas.\n"
     "Diga também, para cada imagem, em que ponto da largura de um quadro está o meio do produto, de 0 (a beirada esquerda) a 100 (a "
     "direita) (\"meio\").\n"
     "Responda só com um JSON: {{\"falta\": [true ou false para cada imagem, na ordem], \"meio\": [um número para cada uma]}}"
@@ -168,8 +171,13 @@ def _perguntar(video, corte, nome):
 def o_que_sai(video, corte, nome, respostas=None):
     """
     ("", o meio do produto na largura) quando nada do que sai com a foto faz falta; (o porquê fixo de ela ficar, 0.5) nos outros.
-    respostas (lista) recebe a da IA para cada momento, nas amostras.
+    O rosto é medido, porque a IA não vê que ele sai pela metade (o vestido da amostra de 27/12/2026). respostas (lista) recebe a dela
+    para cada momento, nas amostras.
     """
+    largura, altura = rostos.TELA
+    cabecas = [(segundo, x1, y1 - CABELO * (y2 - y1), x2, y2) for segundo, x1, y1, x2, y2 in rostos.do_video(video)]
+    if any(rostos.cobertos(cabecas, [(0.0, videos.duracao(video), (0, 0, largura, round(corte * altura)))])):
+        return UM_ROSTO, 0.5
     falta, meio = _perguntar(video, corte, nome)
     if respostas is not None:
         respostas += falta or []

@@ -85,6 +85,19 @@ def test_o_que_faz_falta_ou_fica_sem_resposta_deixa_o_video_como_veio(monkeypatc
     assert alto.o_que_sai("v.mp4", 0.2, "Piscina")[0] == porque
 
 
+@pytest.mark.parametrize("rosto, fica", [
+    ((1.0, 200, 180, 420, 460), True), ((1.0, 200, 20, 420, 240), True), ((1.0, 304, 284, 396, 376), True),
+    ((1.0, 304, 330, 396, 422), False)])
+def test_a_cabeca_que_seria_cortada_deixa_o_video_como_veio(monkeypatch, rosto, fica):
+    # No vestido da amostra, a IA disse que nada fazia falta, e a cabeça de quem o veste saía da tela: o rosto medido começa 12 px abaixo do
+    # corte, e o cabelo, acima dele.
+    pedidos = _da_ia(monkeypatch, {"falta": [False] * 3, "meio": [50, 50, 50]})
+    monkeypatch.setattr(videos, "duracao", lambda _video: 9.0)
+    monkeypatch.setattr(alto.rostos, "do_video", lambda _video: [rosto, (1.5, *rosto[1:])])
+    assert alto.o_que_sai("v.mp4", 0.2125, "Vestido") == ((alto.UM_ROSTO, 0.5) if fica else ("", 0.5))
+    assert bool(pedidos) != fica
+
+
 def test_sem_o_meio_do_produto_vai_o_meio_da_tela(monkeypatch):
     _da_ia(monkeypatch, {"falta": [False] * 3, "meio": [50, "direita", 130]})
     assert alto.o_que_sai("v.mp4", 0.2, "Piscina") == ("", 0.5)
