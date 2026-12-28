@@ -485,6 +485,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     uma conta", com a conta que já entrou e o "Usar outra conta", sem campo nenhum, e o robô parou ali. **Regra:** a conta com o e-mail do
     acesso guardado é tocada, e ela entra sem a senha; sem ela, "Usar outra conta". O Google tem uma tela com o mesmo nome: a barra de
     endereço diz de quem ela é, e num login de fora o robô não toca em nada.
+84. **O curso que mudou depois de lido, e o produto que pede o login a cada abertura (28/12, 6h20).** A lista de um curso guardada em 25/12
+    tinha 33 aulas; três dias depois, o site dizia 30, em outros módulos, e o endereço da 1ª aula abria uma página preta, só com as abas.
+    Parecia problema do login, e o robô ainda somava outro: depois de entrar, ele escrevia o endereço de novo, e esse produto pede o login a
+    cada endereço escrito, sem fim. **Regra:** depois do login, o próprio site volta à página pedida, e o robô segue dela; o endereço só vai
+    de novo quando o site parou em outra. A página só com as abas é uma aula que saiu do curso: a aba Aulas diz quantas ele tem agora, e a
+    lista é lida de novo. No fim de um curso, a lista é conferida outra vez, porque ele pode ter ganhado aula nova no meio.
 
 ## O que deu certo e vale repetir
 

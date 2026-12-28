@@ -810,7 +810,7 @@ def test_a_aula_seguinte_abre_pelo_botao_e_a_outra_pelo_endereco(site):
     assert not d.tocando
 
 
-def test_a_sessao_vencida_recebe_o_acesso_uma_vez_e_o_endereco_vai_de_novo(site, monkeypatch):
+def test_a_sessao_vencida_recebe_o_acesso_uma_vez_e_segue_na_aula_pedida(site, monkeypatch):
     d = _com_a_lista(site, AULAS_DAS_ABAS, _tela_das_abas, 32, aberta=2)
     _com_as_entradas()
     vencida, logins = [True], []
@@ -819,16 +819,34 @@ def test_a_sessao_vencida_recebe_o_acesso_uma_vez_e_o_endereco_vai_de_novo(site,
                         raising=False)
     monkeypatch.setattr(cursos_guardados, "_pede_login", lambda xml: vencida[0])
 
+    escrever, sempre_pede, volta_a_outra = cursos_robo.escrever_o_endereco, [False], [False]
+
+    def escrito(celular, endereco, pausa):
+        vencida[0] = vencida[0] or sempre_pede[0]
+        return escrever(celular, endereco, pausa)
+    monkeypatch.setattr(cursos_robo, "escrever_o_endereco", escrito)
+
     def entrar(celular, numero, pausa):
         logins.append(numero)
         vencida[0] = len(logins) > passa[0]
+        if volta_a_outra[0]:
+            celular.ir(2)
         return not vencida[0], ""
     monkeypatch.setattr(cursos_guardados, "_entrar", entrar)
     passa = [1]
-    assert cursos_guardados.ir_para_a_aula(d, 32, 1, _nada) == (True, "") and logins == [32] and len(d.escritos) == 2
+    # O próprio site volta à aula pedida: o endereço não é escrito de novo, porque o curso 37 pede o login a cada abertura (28/12/2026,
+    # às 6h21).
+    sempre_pede[0] = True
+    assert cursos_guardados.ir_para_a_aula(d, 32, 1, _nada) == (True, "") and logins == [32] and len(d.escritos) == 1
+    # O site que volta a outra página depois do login: aí, sim, o endereço vai de novo.
+    sempre_pede[0], volta_a_outra[0], vencida[0] = False, True, True
+    logins.clear()
+    d.ir(2)
+    assert cursos_guardados.ir_para_a_aula(d, 32, 1, _nada) == (True, "") and logins == [32] and len(d.escritos) == 3
     # O login que não passa para ali, sem insistir.
     passa[0], vencida[0] = 0, True
     logins.clear()
+    d.ir(2)
     assert cursos_guardados.ir_para_a_aula(d, 32, 1, _nada) == (False, cursos_guardados.SEM_O_LOGIN) and logins == [32]
 
 
