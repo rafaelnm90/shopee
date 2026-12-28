@@ -109,6 +109,7 @@ FLUXO_DE_MIDIA = 3
 ESTADOS_DA_MIDIA = {0: "sem vídeo", 1: "parado", 2: "pausado", 3: "tocando", 6: "carregando", 7: "com erro"}
 TOCANDO = 3
 CARREGANDO = 6
+QUASE_NORMAL = 0.02         # a velocidade do vídeo a até este tanto de 1x é a normal
 TECLAS_DA_MIDIA = {"pausar": "KEYCODE_MEDIA_PAUSE", "tocar": "KEYCODE_MEDIA_PLAY", "voltar": "KEYCODE_MEDIA_REWIND"}
 # O que a sessão de mídia aceita, pelos números do Android (as ações do PlaybackState).
 ACOES_DA_MIDIA = {8: "voltar uns segundos", 16: "a de antes", 32: "a seguinte", 64: "avançar uns segundos", 256: "ir a um ponto"}
@@ -518,7 +519,8 @@ def estado_da_midia(texto, agora_ms=None, pacote=PACOTE_DO_CHROME):
     que está tocando. None sem sessão do Chrome. A posição, em segundos, é a que o Chrome anotou e, com o
     vídeo tocando e o relógio do celular (agora_ms, o tempo desde que ele ligou, o mesmo da sessão), a de
     agora. O "tocando" com a velocidade 0 está carregando, e a imagem não anda: em 27/12/2026, a aula 4 do curso 32 ficou
-    quase 2 h assim, no 1º quadro. Só o estado e o tempo: o título da aula, que a sessão também tem, nunca sai daqui.
+    quase 2 h assim, no 1º quadro. O vídeo que toca mais depressa ou mais devagar que o normal leva também a "velocidade".
+    Só o estado e o tempo: o título da aula, que a sessão também tem, nunca sai daqui.
     """
     sessoes = []
     for linha in (texto or "").splitlines():
@@ -542,7 +544,10 @@ def estado_da_midia(texto, agora_ms=None, pacote=PACOTE_DO_CHROME):
         codigo = CARREGANDO
     if agora_ms and codigo == TOCANDO and 0 < escolhida["atualizado"] < agora_ms:
         posicao += (agora_ms - escolhida["atualizado"]) * max(0.0, escolhida["velocidade"] or 0.0)
-    return {"estado": ESTADOS_DA_MIDIA.get(codigo, "outro"), "posicao": int(posicao) // 1000}
+    midia = {"estado": ESTADOS_DA_MIDIA.get(codigo, "outro"), "posicao": int(posicao) // 1000}
+    if codigo == TOCANDO and (escolhida["velocidade"] or 0) > 0 and abs(escolhida["velocidade"] - 1) > QUASE_NORMAL:
+        midia["velocidade"] = escolhida["velocidade"]
+    return midia
 
 
 def acoes_da_midia(texto, pacote=PACOTE_DO_CHROME):
@@ -623,7 +628,8 @@ def descrever_a_midia(midia):
     """O estado do vídeo no Chrome em palavras fixas e números (o log do explorar e o registro da aula)."""
     if not midia:
         return "sem vídeo no Chrome"
-    return f"vídeo do Chrome: {midia['estado']}, em {midia['posicao']} s"
+    velocidade = f", a {midia['velocidade']:g}x" if midia.get("velocidade") else ""
+    return f"vídeo do Chrome: {midia['estado']}, em {midia['posicao']} s{velocidade}"
 
 
 def acesso_do_curso():
@@ -7698,9 +7704,9 @@ NO_FIM_DA_SESSAO = 2
 # depois da duração mostra que ela não serve: dali em diante, vale o fim que a sessão de mídia mostra ou, com ela "tocando" parada no
 # último segundo, PRESO_SEM_DURACAO s sem andar.
 PRESO_SEM_DURACAO = 60
-# O pedaço que o vídeo pula sozinho: uns segundos depois do play, o site leva o vídeo ao ponto em que a aula tinha parado. Em 28/12/2026, a
-# aula 6 do curso 38 (1376 s) saiu com 938 s, dada como inteira, porque a 1ª posição lida era a do começo e a última, a do fim. A posição
-# que anda mais que o relógio (COMECO_TOLERADO) em LEITURAS_DA_VOLTA leituras seguidas é um pulo.
+# O pedaço que o vídeo pula sozinho: uns segundos depois do play, o site pode levar o vídeo ao ponto em que a aula tinha parado, com a 1ª
+# posição lida no começo e a última no fim. A posição que anda mais que o relógio (COMECO_TOLERADO) em LEITURAS_DA_VOLTA leituras seguidas
+# é um pulo.
 
 
 class OlhoNaAula:
@@ -7819,6 +7825,9 @@ COMECO_TOLERADO = 10
 FOLGA_DO_FIM = 20
 NAO_DO_INICIO = "o vídeo não começou do início"
 PULOU_UM_PEDACO = "o vídeo pulou um pedaço da aula"
+# As aulas são gravadas na velocidade normal (P298 3). Em 28/12/2026, o player do curso 38 abria cada aula em 1,5x: a aula 6 (1376 s) saiu
+# com 938 s, e a 1 (95 s), com 87 s, dentro das folgas do começo e do fim, ficou como inteira.
+OUTRA_VELOCIDADE = "o vídeo não toca na velocidade normal"
 SEM_O_VOLUME = "sem o volume de mídia"
 ANTES_DO_FIM = "o vídeo parou antes do fim"
 # O fim que a sessão de mídia do Chrome não mostra (o vídeo segue "tocando" depois do fim, ou parado num segundo): a
@@ -7840,9 +7849,9 @@ DURACAO_ERRADA = "a duração da lista era menor que a do vídeo"
 def no_video_pela_metade(fim):
     """
     O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, PULOU_UM_PEDACO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os
-    segundos, ou NAO_ANDOU)? A noite segue para a aula seguinte, e esta volta numa noite seguinte.
+    segundos, OUTRA_VELOCIDADE ou NAO_ANDOU)? A noite segue para a aula seguinte, e esta volta numa noite seguinte.
     """
-    return fim.startswith((NAO_DO_INICIO, PULOU_UM_PEDACO, ANTES_DO_FIM, PASSOU_DA_DURACAO, NAO_ANDOU))
+    return fim.startswith((NAO_DO_INICIO, PULOU_UM_PEDACO, ANTES_DO_FIM, PASSOU_DA_DURACAO, OUTRA_VELOCIDADE, NAO_ANDOU))
 
 
 def falta_tempo(gravados, duracao):
@@ -8044,6 +8053,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             if not madrugada():
                 return True, False, "a madrugada acabou"
             midia = midia_do_chrome(d)
+            if midia and midia.get("velocidade"):
+                return True, False, f"{OUTRA_VELOCIDADE} ({midia['velocidade']:g}x)"
             fim = olho.olhar(midia, relogio() - comeco)
             if duracao and olho.duracao_errada():
                 registro_processos.registrar("curso", PROCESSO_DA_AULA, DURACAO_ERRADA, f"o vídeo em {olho.maior} s de {duracao} s")

@@ -252,6 +252,15 @@ def _foto_do_player(caixa, em_pe, numero=True, meio=(150, 120, 40)):
     return foto
 
 
+# O menu da engrenagem do player do quadro fechado, como o leitor o leu na foto do celular em 28/12/2026. No alto da imagem, o vídeo de uma
+# aula de edição, que também pode ter a palavra Velocidade.
+MENU_DO_QUADRO = {
+    "configurações": [("Velocidade", (400, 600)), ("Configurações", (282, 1203)), ("Qualidade", (220, 1347)), ("Velocidade", (228, 1471)),
+                      ("Adicionar Dividir Volume Juntar Excluir", (518, 2199)), ("04:14 / 07:15 o ER", (542, 2447))],
+    "velocidade": [("xXx Q", (164, 401)), ("e Velocidade XxX", (540, 978)), ("0.50x", (166, 1118)), ("0.75x", (164, 1234)),
+                   ("1.0x - Normal", (229, 1348)), ("1.25x", (162, 1465)), ("1.50x /", (540, 1580)), ("04:14 / 07:15 $o at", (542, 2447))]}
+
+
 class Site:
     """
     O celular de mentira num dos dois sites: a aula aberta, onde o vídeo está, o quanto a página desceu e a tela cheia. O player chega
@@ -271,6 +280,7 @@ class Site:
         # segue ligado), e o vídeo dele, deitado ou em pé.
         self.aceita, self.foco, self.do_player, self.em_pe = {"KEYCODE_F", "KEYCODE_DPAD_LEFT"}, False, [], False
         self.barra_do_quadro = True      # o toque na ponta da barra do tempo dele leva ao começo
+        self.velocidade, self.menu = 1, ""      # o menu da engrenagem, que só a foto mostra: "", "configurações" ou "velocidade"
         self.recarregada = 0
         self.no_produto, self.em_lista, self.modulos_abertos, self.toques_nos_modulos = False, False, {1}, []
         self.ir(aberta)
@@ -353,6 +363,12 @@ class Site:
             self.cheia = True
         elif no["id"].startswith("plyr-seek"):
             self.posicoes[self.aberta] = 0
+        elif self.menu:
+            linha = next((texto for texto, ponto in MENU_DO_QUADRO[self.menu] if ponto == (x, y)), "")
+            self.velocidade = 1 if "Normal" in linha else self.velocidade
+            self.menu = "velocidade" if self.menu == "configurações" and linha == "Velocidade" else ""
+        elif cursos_guardados.quadro_fechado(self.dump_hierarchy()) and self._no_quadro(x, y) == "a engrenagem":
+            self.menu = "configurações"
         elif cursos_guardados.quadro_fechado(self.dump_hierarchy()) and self._no_quadro(x, y):
             if self.barra_do_quadro and self._no_quadro(x, y) == "a ponta da barra" and not self.sem_sessao:
                 self.posicoes[self.aberta] = 0
@@ -366,10 +382,14 @@ class Site:
         x1, y1, x2, y2 = (0, 120, 1080, 2520) if self.cheia else (42, 831, 1039, 1395)
         if not (x1 <= x <= x2 and y1 <= y <= y2):
             return ""
+        if abs(x2 - x - 169) <= 12 and abs(y2 - y - 74) <= 12:
+            return "a engrenagem"
         return "a ponta da barra" if abs(x - x1 - 64) <= 12 and abs(y2 - y - 152) <= 12 else "o meio"
 
     def screenshot(self):
-        return _foto_do_player([42, 831, 1039, 1395], self.em_pe)
+        foto = _foto_do_player([42, 831, 1039, 1395], self.em_pe)
+        foto.linhas = MENU_DO_QUADRO.get(self.menu, [])
+        return foto
 
     def swipe_points(self, pontos, tempo=None):
         self.arrastos.append(pontos)
@@ -426,7 +446,9 @@ def site(bm, monkeypatch, tmp_path):
     monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", pausar)
     monkeypatch.setattr(cursos_robo, "_saida", saida)
     monkeypatch.setattr(cursos_robo, "midia_do_chrome", lambda d: None if d.sem_sessao else {
-        "estado": "tocando" if d.tocando else "pausado", "posicao": d.posicao})
+        "estado": "tocando" if d.tocando else "pausado", "posicao": d.posicao,
+        **({"velocidade": d.velocidade} if d.tocando and d.velocidade != 1 else {})})
+    monkeypatch.setattr(cursos_robo, "linhas_da_foto", lambda foto: foto.linhas)
     monkeypatch.setattr(cursos_robo, "rotacao_da_tela", lambda d: 1 if d.deitada else 0)
     monkeypatch.setattr(celular_robo, "deixar_a_tela_em_pe", lambda d: "")
     monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda d, destino: None)
@@ -1079,6 +1101,29 @@ def test_o_video_em_pe_enche_a_tela_em_pe(site, paginas, monkeypatch):
     assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
     assert anotado["cheia"] and not anotado["deitada"] and anotado["quadro"] == [0, 120, 1080, 2520] and anotado["certa"]
     assert not d.cheia and d.teclas == ["back"]
+
+
+def test_o_player_que_abre_a_aula_em_1_5x_volta_a_normal_antes_da_gravacao(site, paginas, monkeypatch):
+    # 28/12/2026: o player do curso 38 abre cada aula em 1.50x, e a gravação saía com dois terços do tempo da aula.
+    d = _com_a_lista(site, AULAS_DO_QUADRO, _tela_do_quadro, 38)
+    d.velocidade, d.em_pe = 1.5, True
+    velocidades, gravar = [], _gravador(monkeypatch, d)
+    de_mentira = cursos_robo.gravar_a_aula
+    monkeypatch.setattr(cursos_robo, "gravar_a_aula", lambda *a, **o: velocidades.append(d.velocidade) or de_mentira(*a, **o))
+    assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
+    assert velocidades == [1] and gravar["posicao"] == 0 and gravar["cheia"] and d.menu == "" and d.proibidos == []
+    assert d.toques[-3:] == [(911, 2446), (228, 1471), (229, 1348)]
+    # Na velocidade normal, o menu nem abre.
+    d.toques = []
+    assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 2, "x.mkv", _nada)[1] and (911, 2446) not in d.toques
+    # Sem o menu na foto, nada mais é tocado, e a gravação confere a velocidade.
+    d.velocidade, d.toques = 1.5, []
+    monkeypatch.setattr(cursos_robo, "linhas_da_foto", lambda foto: [("Velocidade", (400, 600))])
+    cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)
+    assert d.toques[-1] == (911, 2446) and velocidades == [1, 1, 1.5]
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_guardados.PROCESSO_DA_TELA, "2000-01-01")
+    assert [detalhe for _m, _p, resultado, detalhe, _o in linhas if resultado == "velocidade do vídeo"] == [
+        "1.5x; a normal escolhida no player", "1.5x; a normal não achada no menu dele"]
 
 
 def test_o_video_em_pe_e_conhecido_pelo_preto_dos_dois_lados(site):
