@@ -364,13 +364,13 @@ def _link_no_arquivo(caminho):
     return dito if dito.startswith("https://") else ""
 
 
-def _candidatos():
-    """[(arquivo, link)]: primeiro os que o Claude mandou (DO_CLAUDE), depois os da Fonte dos Vídeos ainda não usados."""
+def _candidatos(do_claude=DO_CLAUDE):
+    """[(arquivo, link)]: primeiro os que o Claude mandou (o começo do nome deles), depois os da Fonte dos Vídeos ainda não usados."""
     pasta = mudancas_rafael.PASTA_DOS_VIDEOS
     nomes = sorted(os.listdir(pasta)) if os.path.isdir(pasta) else []
-    do_claude = [os.path.join(pasta, nome) for nome in nomes if nome.startswith(DO_CLAUDE)]
+    mandados = [os.path.join(pasta, nome) for nome in nomes if nome.startswith(do_claude)]
     da_fonte = [(arquivo, link) for _id, arquivo, link, _legenda in narracao._candidatos()]
-    return [(arquivo, _link_no_arquivo(arquivo)) for arquivo in do_claude] + da_fonte
+    return [(arquivo, _link_no_arquivo(arquivo)) for arquivo in mandados] + da_fonte
 
 
 def compridos(quantos=VIDEOS_OLHADOS):

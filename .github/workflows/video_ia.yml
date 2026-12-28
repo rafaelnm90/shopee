@@ -80,6 +80,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # "nitidez-contar" mede a nitidez dos próximos vídeos da fonte (com "quais" = quantos) e diz só os números; "nitidez-amostras"
 # refaz a nitidez de alguns dos fracos (com "quais" = quantos; 2 sem ele) e põe nos casos o antes e o depois
 # (nitidez_do_video.py, pedido do Rafael de 27/12/2026), do mesmo jeito: com o código do ramo, e nada vai a ninguém.
+# "alto-amostras" procura, nos próximos vídeos da fonte (com "quais" = quantos; 60 sem ele), a foto que o criador deixou parada
+# no alto, pergunta à IA se dá para tirá-la e põe nos casos o antes e o depois (tira_do_alto.py), do mesmo jeito.
 # "vozes-para-o-claude" grava, com a voz do Google e só pela chave grátis do servidor, as falas que o Claude escreveu
 # para a narração de uma edição com a skill (cifradas em "dados", narracao_shopee_video.py cifrar-falas) e as põe nos
 # casos, que o casos_robo.yml leva cifrados de volta (pedido do Rafael de 20/12/2026). O log diz só o modelo, as vozes e
@@ -102,7 +104,8 @@ on:
                   separacao-amostras, estilos-amostras, textos-amostras, conferencia-amostras, para-o-claude,
                   vozes-para-o-claude, comercial-instalar, comercial-amostra, fotos-dos-anuncios,
                   roteiros-amostras, lojas-sonda, irmaos-sonda, recurso-amostra, replicas-sonda, replicas-tirar,
-                  replicas-devolver, curtos-contar, curtos-amostras, curtos-mandar, nitidez-contar, nitidez-amostras]
+                  replicas-devolver, curtos-contar, curtos-amostras, curtos-mandar, nitidez-contar, nitidez-amostras,
+                  alto-amostras]
         default: modelos
       quais:
         description: "Só no personagens (refazer) e no aprovar-personagens: as chaves, separadas por vírgula (ex.: bonitao,vovo); vazio = as que faltam (no aprovar, as 10). No estilos-amostras: só estas (ex.: dinamico-sem-fala); vazio = todas. No comercial-amostra: quantos (vazio = 1)"
@@ -171,7 +174,7 @@ jobs:
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
-              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda|irmaos-sonda|recurso-amostra|replicas-sonda|replicas-tirar|replicas-devolver|curtos-contar|curtos-amostras|curtos-mandar|nitidez-contar|nitidez-amostras|produtos)
+              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda|irmaos-sonda|recurso-amostra|replicas-sonda|replicas-tirar|replicas-devolver|curtos-contar|curtos-amostras|curtos-mandar|nitidez-contar|nitidez-amostras|alto-amostras|produtos)
                 case "${{ inputs.acao }}" in
                   estilos-amostras) set -- estilos_da_edicao.py amostras "$QUAIS" ;;
                   textos-amostras) set -- edicao_video.py textos-amostras "$QUAIS" ;;
@@ -185,6 +188,7 @@ jobs:
                   replicas-*) set -- replicas.py "${ACAO#replicas-}" "$DADOS" ;;
                   curtos-*) set -- encurta_video.py "${ACAO#curtos-}" "$QUAIS" ;;
                   nitidez-*) set -- nitidez_do_video.py "${ACAO#nitidez-}" "$QUAIS" ;;
+                  alto-amostras) set -- tira_do_alto.py "$QUAIS" ;;
                   produtos) set -- video_ia.py produtos ;;
                   *) set -- postador_shopee_video.py conferencia-amostras ;;
                 esac

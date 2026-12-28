@@ -232,3 +232,34 @@ def test_o_editado_pelo_claude_o_comercial_e_o_de_avisos_vao_como_vieram(monkeyp
     monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda video, quantas=1, **_: [None])
     monkeypatch.setattr(videos, "duracao", lambda video, timeout=30: 12.0)
     assert edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Piscina", **como)[0] == ""
+
+
+def test_as_amostras_poem_nos_casos_o_antes_e_o_depois_dos_que_tem_a_foto(monkeypatch, tmp_path, capsys):
+    # Antes de o conserto ir ao ar, o Claude vê a resposta da IA de verdade, com o código do ramo; o log fica só com números.
+    import casos_robo
+    import encurta_video
+    import narracao_shopee_video as narracao
+    pasta, fonte = tmp_path / "caso", tmp_path / "fonte"
+    pasta.mkdir()
+    fonte.mkdir()
+    for nome in ("mudanca_alto_1.mp4", "com_a_foto.mp4", "sem_a_foto.mp4", "fora_do_limite.mp4"):
+        (fonte / nome).write_bytes(b"video")
+    pedidos = []
+
+    def candidatos(do_claude):
+        pedidos.append(do_claude)
+        return [(str(fonte / nome), "https://s.shopee.com.br/um-produto")
+                for nome in ("mudanca_alto_1.mp4", "com_a_foto.mp4", "sumiu.mp4", "sem_a_foto.mp4", "fora_do_limite.mp4")]
+    monkeypatch.setattr(encurta_video, "_candidatos", candidatos)
+    monkeypatch.setattr(casos_robo, "guardar", lambda *_a, **_k: str(pasta))
+    monkeypatch.setattr(narracao, "_produto", lambda _link: ("Produto Secreto", b"foto", "link"))
+    monkeypatch.setattr(alto, "parada_no_alto", lambda arquivo: None if "sem_a_foto" in arquivo else 0.2125)
+    monkeypatch.setattr(alto, "o_que_sai", lambda arquivo, _corte, nome: (alto.FAZ_FALTA if "com_a_foto" in arquivo else "", 0.6))
+    monkeypatch.setattr(videos, "aproximado", lambda _video, novo, *_como: open(novo, "wb").write(b"novo") > 0)
+    monkeypatch.setattr(videos, "copia_leve", lambda video, destino: shutil.copy(video, destino) and True)
+    assert alto.fazer_as_amostras(2) == 0 and pedidos == [alto.DO_CLAUDE]
+    dito = capsys.readouterr().out
+    assert "Vídeos olhados: 3; com a foto do criador parada no alto: 2" in dito and "Produto Secreto" not in dito and "https" not in dito
+    assert f"Amostra 1: 21% do alto; {alto.SAIU}" in dito and f"Amostra 2: 21% do alto; {alto.FAZ_FALTA}" in dito
+    # O que ficou vai só como veio, e o aproximado inteiro não pesa no pacote.
+    assert sorted(os.listdir(pasta)) == ["1_aproximado.mp4", "1_como_veio.mp4", "2_como_veio.mp4"]

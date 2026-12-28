@@ -11,9 +11,13 @@ A foto é achada pelos pixels, sem a IA (parada_no_alto): ela fica igual do come
 confere que nada do que sai junto faz falta (PROMPT); sem a resposta, o vídeo vai como veio. O vídeo aproximado entra na edição no lugar do
 original (edicao_video.editar_para_postar), antes de tudo: os textos, a miniatura e a legenda já o veem assim. O registro conta quantos
 vídeos vêm com essa foto. DECISOES.md, Shopee Vídeo.
+
+    python3 tira_do_alto.py [QUANTOS]    as amostras (fazer_as_amostras): os que têm a foto, com o antes e o depois nos casos do Claude
 """
 import logging
+import os
 import subprocess
+import sys
 
 import registro_processos
 import videos
@@ -190,3 +194,43 @@ def de_novo(video, destino, como):
     """O vídeo aproximado do mesmo jeito (como: o corte do alto e o meio do produto), ao lado do destino; "" quando não sai."""
     novo = f"{destino}.aproximado.mp4"
     return novo if videos.aproximado(video, novo, *como) else ""
+
+
+# --- As amostras, com a resposta da IA de verdade, para o Claude ver antes de um vídeo ir a alguém ---
+
+DO_CLAUDE = "mudanca_alto"          # o vídeo que o Claude mandou para a amostra, com o link do produto gravado no arquivo
+VIDEOS_OLHADOS = 60
+
+
+def fazer_as_amostras(quantos=VIDEOS_OLHADOS):
+    """
+    No servidor: dos vídeos que o Claude mandou e dos próximos `quantos` da fonte, os que têm a foto parada no alto, com o que a IA disse e
+    uma cópia leve do antes e do depois nos casos (casos_robo). Nada vai a ninguém, e o log só tem números e motivos fixos.
+    """
+    import casos_robo
+    import encurta_video
+    import narracao_shopee_video as narracao
+    arquivos = [(arquivo, link) for arquivo, link in encurta_video._candidatos(DO_CLAUDE)
+                if arquivo and link and os.path.exists(arquivo) and arquivo.lower().endswith(".mp4")]
+    do_claude = sum(1 for arquivo, _link in arquivos if os.path.basename(arquivo).startswith(DO_CLAUDE))
+    olhados = arquivos[:do_claude + quantos]
+    com_foto = [(arquivo, link, corte) for arquivo, link in olhados if (corte := parada_no_alto(arquivo))]
+    print(f"Vídeos olhados: {len(olhados)}; com a foto do criador parada no alto: {len(com_foto)}")
+    pasta = casos_robo.guardar(None, "alto", "amostra", "a foto do criador parada no alto, para o Claude ver") if com_foto else ""
+    if not pasta:
+        return 0 if olhados else 1
+    for numero, (arquivo, link, corte) in enumerate(com_foto, 1):
+        nome = (narracao._produto(link) or ("",))[0]
+        porque, meio = o_que_sai(arquivo, corte, nome)
+        novo = "" if porque else de_novo(arquivo, os.path.join(pasta, str(numero)), [corte, meio])
+        print(f"Amostra {numero}: {corte:.0%} do alto; {porque or (SAIU if novo else NAO_SAIU)}; o produto em {meio:.0%} da largura")
+        for video, sobra in ((arquivo, "como_veio"), (novo, "aproximado")):
+            if video:
+                videos.copia_leve(video, os.path.join(pasta, f"{numero}_{sobra}.mp4"))
+        if novo:
+            os.remove(novo)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(fazer_as_amostras(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else VIDEOS_OLHADOS))
