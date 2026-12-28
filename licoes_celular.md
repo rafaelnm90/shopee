@@ -480,6 +480,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     contar com mais telas do que se vê: o robô segue pelos ids já vistos, para na que não conhece com o caso, e o teste ganha a tela com a
     árvore de verdade; o filtro que já vem escolhido (o Original) fica como está.
 
+83. **A escolha da conta já aberta (28/12, 5h48).** Os produtos de uma plataforma podem ser de áreas de membros diferentes, cada uma com a
+    própria porta: a sessão feita numa não vale na outra, e a página da aula vem preta, só com as abas. O botão da porta leva então a "Escolha
+    uma conta", com a conta que já entrou e o "Usar outra conta", sem campo nenhum, e o robô parou ali. **Regra:** a conta com o e-mail do
+    acesso guardado é tocada, e ela entra sem a senha; sem ela, "Usar outra conta". O Google tem uma tela com o mesmo nome: a barra de
+    endereço diz de quem ela é, e num login de fora o robô não toca em nada.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

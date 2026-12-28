@@ -670,6 +670,64 @@ def test_o_robo_passa_pela_porta_da_area_de_membros_e_entra_com_o_acesso_guardad
     assert celular.toques == [(539, 1608), (540, 1430), (471, 1044)]
 
 
+def _escolha_da_conta(conta=EMAIL_DO_TESTE, barra="painel.plataformaexemplo.test/sso?curso=2"):
+    """A escolha da conta já aberta na plataforma, na forma da tela das 5h48 de 28/12/2026: um botão por conta e o "Usar outra conta"."""
+    return ('<hierarchy><node class="android.widget.TextView" text="Escolha uma conta" bounds="[0,1057][1080,1154]" />'
+            '<node class="android.widget.TextView" text="para continuar para Curso" bounds="[0,1193][1080,1251]" />'
+            f'<node class="android.widget.Button" text="{conta} {conta}" clickable="true" bounds="[42,1416][1039,1616]" />'
+            '<node class="android.widget.Button" text="Usar outra conta" clickable="true" bounds="[42,1655][1039,1855]" />'
+            '<node class="android.widget.EditText" resource-id="com.android.chrome:id/url_bar" clickable="true" '
+            f'text="{barra}" password="false" focused="false" bounds="[211,120][691,267]" /></hierarchy>')
+
+
+class PortaComAConta(PortaDaArea):
+    """A porta da área de membros com a plataforma já aberta: o botão dela leva à escolha da conta, e a conta entra sem a senha."""
+
+    def __init__(self, conta=EMAIL_DO_TESTE):
+        super().__init__()
+        self.conta, self.na_conta = conta, True
+
+    def dump_hierarchy(self):
+        return _escolha_da_conta(self.conta) if self.na_conta and not self.na_porta else super().dump_hierarchy()
+
+    def click(self, x, y):
+        if self.na_porta or not self.na_conta:
+            super().click(x, y)
+            return
+        self.toques.append((x, y))
+        self.na_conta = not (42 <= x <= 1039 and 1416 <= y <= 1855)
+        self.entrou = not self.na_conta and y <= 1616
+
+
+def test_a_escolha_da_conta_so_da_propria_plataforma_e_so_na_conta_do_acesso_guardado():
+    assert cursos_robo.etapa_do_login(_escolha_da_conta()) == ("conta", None)
+    assert cursos_robo.conta_para_entrar(_escolha_da_conta(), EMAIL_DO_TESTE.upper()) == (540, 1516)
+    # A conta de outra pessoa nunca: com ela na lista, o caminho é o "Usar outra conta", que leva ao e-mail.
+    assert cursos_robo.conta_para_entrar(_escolha_da_conta("outra@exemplo.com"), EMAIL_DO_TESTE) == (540, 1755)
+    assert cursos_robo.conta_para_entrar(_escolha_da_conta("x" + EMAIL_DO_TESTE), EMAIL_DO_TESTE) == (540, 1755)
+    # A tela do Google com o mesmo nome, a página sem a barra à vista, a do curso e a leitura quebrada: nenhuma conta.
+    for tela in (_escolha_da_conta(barra="accounts.google.com/signin"), _escolha_da_conta().replace("url_bar", "outro"), TELA_DO_CURSO,
+                 "<quebrado"):
+        assert cursos_robo.contas_na_tela(tela) == [] and cursos_robo.conta_para_entrar(tela, EMAIL_DO_TESTE) is None
+        assert cursos_robo.etapa_do_login(tela) is None
+
+
+def test_o_robo_entra_pela_conta_ja_aberta_na_plataforma(bm, monkeypatch):
+    # 28/12/2026, às 5h48: o curso 37 é de outra área de membros, e a vez parou na escolha da conta ("numa tela que não é de login").
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE})
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a: casos.append(a))
+    entrar = lambda celular: cursos_robo.entrar_no_curso(celular, lambda d, texto: d.escrever(texto), lambda tela, alvo: None,
+                                                         pausa=lambda s: None, numero=1)
+    celular = PortaComAConta()
+    assert entrar(celular) == (True, "login feito pela conta já aberta na plataforma")
+    assert celular.toques == [(539, 1608), (540, 1516)] and celular.campos == {"email": "", "senha": ""} and casos == []
+    # Outra conta aberta na plataforma: o "Usar outra conta", e o e-mail e a senha do acesso guardado.
+    celular = PortaComAConta("outra@exemplo.com")
+    assert entrar(celular) == (True, "login feito")
+    assert celular.toques[:2] == [(539, 1608), (540, 1755)] and celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE}
+
+
 def _no_do_site(classe, caixa, texto="", senha=False, foco=False, clicavel=False, dica="", pacote="com.android.chrome"):
     x1, y1, x2, y2 = caixa
     return (f'<node class="android.{classe}" package="{pacote}" text="{texto}" hint="{dica}" password="{str(senha).lower()}" '

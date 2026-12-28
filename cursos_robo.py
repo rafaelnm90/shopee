@@ -723,7 +723,7 @@ def campo_em_foco(xml):
 # numa tela seguinte. O robô só escolhe a entrada pelo e-mail, nunca o WhatsApp, o SMS, o Google ou outro login de
 # fora, nem o "Crie sua conta"; escreve o e-mail guardado, segue pelo Enter ou pelo botão da etapa (o rótulo inteiro,
 # nunca um "Continuar com ...") e escreve a senha guardada só no campo de senha.
-ETAPAS_DO_LOGIN = 4
+ETAPAS_DO_LOGIN = 5
 ESPERA_DA_ETAPA = 4
 ESCOLHAS_DO_EMAIL = ("continuar com e-mail", "continuar com email", "entrar com e-mail", "entrar com email")
 # A porta da área de membros (o curso guardado 2, em 27/12/2026, às 16h32): com a sessão vencida, o endereço da aula leva a uma página sem
@@ -731,6 +731,12 @@ ESCOLHAS_DO_EMAIL = ("continuar com e-mail", "continuar com email", "entrar com 
 # botão quando o nome dele é o do site da barra de endereço: no do Google, no da Apple ou noutro login de fora, nunca.
 LOGIN_COM = re.compile(r"\bfazer login com (?P<quem>[a-z0-9 ]{4,40})$")
 LOGINS_DE_FORA = ("google", "apple", "facebook", "microsoft", "whatsapp", "instagram", "tiktok")
+# A conta já aberta na plataforma: cada produto do curso guardado 2 é de uma área de membros, e, com o login já feito numa delas, a porta
+# da seguinte leva a "Escolha uma conta", com a conta que já entrou e o "Usar outra conta" (o curso 37, em 28/12/2026, às 5h48). O robô só
+# toca na conta do acesso guardado, que entra sem a senha; sem ela na lista, vai pelo "Usar outra conta", que leva ao e-mail. O Google
+# também tem uma tela com esse nome: no endereço de um login de fora, ou sem a barra à vista, nunca.
+TITULO_DAS_CONTAS = "escolha uma conta"
+OUTRA_CONTA = "usar outra conta"
 BOTOES_DA_ETAPA = ("continuar", "proximo", "avancar", "entrar", "acessar")
 PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
 PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
@@ -778,11 +784,34 @@ def _login_do_proprio_site(rotulo, xml):
     return login["quem"].replace(" ", "") in site
 
 
+def contas_na_tela(xml):
+    """As contas da tela "Escolha uma conta" da própria plataforma (TITULO_DAS_CONTAS): [(o rótulo, o centro)]. [] nas outras telas."""
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return []
+    site = _texto_normal(_sem_o_https(texto_da_barra(xml)).split("/")[0])
+    nos = [(no, _texto_normal(no.get("text") or no.get("content-desc") or "")) for no in raiz.iter("node")
+           if not no.get("resource-id", "").startswith(ID_DO_CHROME)]
+    if not site or any(fora in site for fora in LOGINS_DE_FORA) or not any(rotulo == TITULO_DAS_CONTAS for _no, rotulo in nos):
+        return []
+    return [(rotulo, _centro_do_no(no)) for no, rotulo in nos
+            if no.get("clickable") == "true" and _centro_do_no(no) and ("@" in rotulo or rotulo == OUTRA_CONTA)]
+
+
+def conta_para_entrar(xml, email):
+    """O centro da conta desse e-mail na tela "Escolha uma conta" ou, sem ela, o do "Usar outra conta". None nas outras telas."""
+    contas = contas_na_tela(xml)
+    da_conta = next((centro for rotulo, centro in contas if _texto_normal(email) in rotulo.split()), None)
+    return da_conta or next((centro for rotulo, centro in contas if rotulo == OUTRA_CONTA), None)
+
+
 def etapa_do_login(xml):
     """
     A etapa do login em etapas que a tela mostra: ("escolha", o centro do "Continuar com e-mail" ou, na porta da área de
     membros, o do login da própria plataforma), ("email", o centro do campo, o centro do botão da etapa ou None),
-    ("senha", o centro do campo, o do botão ou None), ("codigo", None) ou None, quando a tela não é uma etapa do login
+    ("senha", o centro do campo, o do botão ou None), ("codigo", None), ("conta", None), a escolha da conta já aberta na
+    plataforma (contas_na_tela), ou None, quando a tela não é uma etapa do login
     (também com o e-mail e a senha juntos, o caminho de sempre). Os campos do próprio Chrome, como a barra de endereço,
     não contam.
     """
@@ -824,7 +853,7 @@ def etapa_do_login(xml):
         return "codigo", None
     if escolha:
         return "escolha", escolha
-    return None
+    return ("conta", None) if contas_na_tela(xml) else None
 
 
 # As janelas que o próprio Chrome abre embaixo da página: a do gerenciador de senhas ("touch to fill"), que oferece a
@@ -1222,6 +1251,17 @@ def _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela):
         if etapa[0] == "senha":
             ok, porque = _escrever_no_campo(d, escrever, pausa, _campo_da_etapa("senha"), True, acesso["senha"])
             return _entrou(d, escrever, pausa, etapa[2], desde, acesso["email"]) if ok else (False, porque)
+        if etapa[0] == "conta":
+            ponto = conta_para_entrar(tela, acesso["email"])
+            if not ponto:
+                return False, "a conta do acesso guardado não está na escolha da conta"
+            d.click(*ponto)
+            saiu, tela = _saiu_do_login(d, pausa, em_etapas=True)
+            if saiu:
+                # A plataforma ainda leva a página até a área de membros: o endereço da aula só vai depois.
+                pausa(ESPERA_DA_ETAPA)
+                return True, "login feito pela conta já aberta na plataforma"
+            continue
         if etapa[0] == "escolha":
             d.click(*etapa[1])
         else:
