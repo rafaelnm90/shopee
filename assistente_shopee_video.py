@@ -166,6 +166,8 @@ VIOLACAO = "vídeo pulado por possível violação das diretrizes"
 # O logo de uma loja, o @ de quem gravou ou a marca de outro app por cima do vídeo dos outros (LOGOS_POR_CIMA, logo_que_tira).
 COM_LOGO = "vídeo de lado: tem por cima o logo de uma loja, o @ de outra pessoa ou a marca de outro app"
 DETALHE_TROCADO = "vídeo de lado: feito por IA, com um detalhe diferente do anúncio"
+# O título que a IA escreve do vídeo fala do Natal em janeiro (epocas.festa_fora_da_hora): ninguém mais procura. O que o Rafael pede vai.
+DE_OUTRA_FESTA = "vídeo de lado: é de uma festa que já passou ou está longe"
 
 PROMPT = """Atue como um especialista em Growth Hacking e Marketing para Shopee. Analise \
 detalhadamente o vídeo (produto, estilo e público-alvo) e gere o texto para postar na Shopee Vídeo.
@@ -2375,10 +2377,10 @@ PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
 DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO,
-           COM_DEFEITOS, SEM_TEMPO_PARA_A_IMAGEM, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
+           COM_DEFEITOS, SEM_TEMPO_PARA_A_IMAGEM, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO, DE_OUTRA_FESTA)
 # Dos de lado, os que não são falha do robô: o defeito é do vídeo.
 DO_PROPRIO_VIDEO = (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO, FORA_DO_TEMPO, COM_DEFEITOS, SEM_TEMPO_PARA_A_IMAGEM,
-                    OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
+                    OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO, DE_OUTRA_FESTA)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -2836,6 +2838,10 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if logo:
         registrar(video["id"], "logo_por_cima", logo, agora, amigo=dono)
         return COM_LOGO
+    festa = "" if video.get("pedido") else epocas.festa_fora_da_hora(textos["titulo"], agora)
+    if festa:
+        registrar(video["id"], "de_outra_festa", festa, agora, amigo=dono)
+        return DE_OUTRA_FESTA
     # Bebida alcoólica em espera (P111): fica de lado, e vai o próximo vídeo.
     if bebida_em_espera(textos):
         registrar(video["id"], "bebida_em_espera", MOTIVO_BEBIDA_EM_ESPERA, agora, amigo=dono)

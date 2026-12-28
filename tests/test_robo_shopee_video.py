@@ -3093,6 +3093,18 @@ def test_o_robo_deixa_de_lado_o_video_dos_outros_com_logo_por_cima(monkeypatch, 
     assert bool(robo.listar("pulado")) is pula
 
 
+@pytest.mark.parametrize("quando, pula", [("2026-12-28 23:59", True), ("2026-12-10 23:59", False)])
+def test_o_robo_deixa_de_lado_o_video_de_uma_festa_que_passou(monkeypatch, avisos, quando, pula):
+    _fonte(monkeypatch)
+
+    async def textos(arquivo, nome, **_k):
+        return {"violacao": False, "motivo": "", "titulo": "Pote Feliz Natal 🎄 " + TITULO, "comentario": "Amei! #achadinhos"}
+
+    monkeypatch.setattr(robo.assistente, "textos_do_video", textos)
+    resultado = robo.rodada(preparar=True, d=AppDeMentira(), agora=momento(quando))
+    assert (robo.assistente.DE_OUTRA_FESTA in resultado) is pula and bool(robo.listar("pulado")) is pula
+
+
 def test_ia_sem_o_json_ou_sem_o_titulo_anota_qual_dos_dois(monkeypatch, avisos):
     # Sem erro do Google, o registro diz se a IA respondeu sem o JSON ou com o JSON sem o título.
     from conftest import consultar

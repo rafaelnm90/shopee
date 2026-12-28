@@ -691,6 +691,26 @@ def test_o_video_com_o_logo_de_outro_por_cima_fica_de_lado_e_vai_o_proximo(monke
                      "AND resultado = ?", asv.COM_LOGO) == (1, None)
 
 
+def test_o_video_de_uma_festa_que_passou_fica_de_lado_menos_o_que_ele_pediu(monkeypatch):
+    # Os potes de Natal quase foram ao grupo dos amigos em 28/12/2026: o anúncio só dizia "Pote de Vidro".
+    _preparar(monkeypatch, TEXTOS)
+
+    async def gerar(arquivo, nome="", leves=False, **_k):
+        return {**TEXTOS, "titulo": "Pote de Vidro Papai Noel 🎅 " + TEXTOS["titulo"]} if arquivo.endswith("natal.mp4") else dict(TEXTOS)
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    depois = datetime(2026, 12, 28, 8, 0, tzinfo=asv.fuso_horario)
+    _fila(("limpo", LEGENDA, "archive/limpo.mp4", "2026-12-27 09:00"), ("natal", LEGENDA, "archive/natal.mp4", "2026-12-27 11:00"))
+    bot = Bot()
+    assert rodar(asv.preparar_e_enviar(bot, 42, agora=depois)) == "postagem mandada no seu privado"
+    assert [nome for _para, nome in bot.videos] == ["limpo.mp4"]
+    assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = 'natal'") == ("de_outra_festa", "Natal")
+    assert asv.DE_OUTRA_FESTA in asv.DE_LADO and asv.DE_OUTRA_FESTA in asv.DO_PROPRIO_VIDEO
+    # O produto que ele pediu pelo link vai assim mesmo.
+    guardado = {"id": "pedido_1", "caminho_video": "archive/natal.mp4", "link_original": "https://s.shopee.com.br/xyz",
+                "nome": "Pote de Vidro"}
+    assert rodar(asv.enviar_este(bot, 42, guardado, {"valor": 5.0}, agora=depois)) == asv.MANDADO_NO_PRIVADO
+
+
 def test_nos_videos_do_proprio_rafael_o_logo_por_cima_pode_ser_o_dele():
     assert asv.logo_que_tira({"logo": "criador"}, "autorais") == "" == asv.logo_que_tira({"logo": ""}, "viral")
     assert asv.logo_que_tira(None, "viral") == "" == asv.logo_que_tira({"logo": None}, "viral")

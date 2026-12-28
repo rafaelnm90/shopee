@@ -9121,6 +9121,9 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
     logo = "" if video.get("video_ia") else assistente.logo_que_tira(textos, fonte)
     if logo:
         raise Parada(f"o vídeo tem por cima: {logo}", do_video=True)
+    # O de uma festa que já passou, pelo título que a IA escreveu; o de IA do dia já nasce da época (epocas.proxima_epoca).
+    if not video.get("video_ia") and epocas.festa_fora_da_hora(textos["titulo"], agora):
+        raise Parada(assistente.DE_OUTRA_FESTA, do_video=True)
     # Bebida alcoólica em espera enquanto a página oficial das diretrizes a proíbe: fica de lado
     # antes dos produtos a mais e da edição. Escolha do Rafael (31/10, P111): DECISOES.md,
     # Shopee Vídeo.

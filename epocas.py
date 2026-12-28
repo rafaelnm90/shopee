@@ -9,6 +9,7 @@ As datas de promoção geral (a Black Friday, o 11.11, o Dia do Consumidor) fica
 Decisões: DECISOES.md, Shopee Vídeo.
 """
 import re
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from fuso import fuso_horario
@@ -59,6 +60,9 @@ NAS_HASHTAGS = {
     "Dia dos Namorados": r"dias?dos?namorad", "Festa Junina": r"festas?junina|saojoao|arraia", "Dia dos Pais": r"dias?dos?pa(?:i|is)$",
     "Dia das Crianças": r"dias?das?crianca", "Halloween": r"halloween|diadasbruxas", "Natal": r"natal(?!i[ae]|idade)|natalin[oa]|papainoel"}
 DIAS_ANTES_NA_HASHTAG = 45
+# E como as festas de um dia aparecem num texto corrido, sem acento.
+NOS_TEXTOS = {"Ano Novo": r"\bano novo\b|\breveillon\b|\bvirada do ano\b", "Carnaval": r"\bcarnaval\b", "Páscoa": r"\bpascoa\b",
+              "Halloween": r"\bhalloween\b|\bdia das bruxas\b", "Natal": r"\bnatal\b|\bnatalin[oa]s?\b|\bpapai noel\b"}
 
 
 def _hoje(agora=None):
@@ -130,6 +134,16 @@ def fora_da_hora(hashtag, agora=None):
     limpa = re.sub(r"[^a-z]", "", hashtag)
     dela = {nome for nome, padrao in NAS_HASHTAGS.items() if re.search(padrao, limpa)}
     return bool(dela) and not dela & {nome for _data, nome in _entre(_hoje(agora), 0, DIAS_ANTES_NA_HASHTAG)}
+
+
+def festa_fora_da_hora(texto, agora=None):
+    """
+    A festa de um dia de que o texto (sem as hashtags) fala e que já passou ou ainda está longe, ou "": os potes com "Feliz Natal" escrito,
+    com o anúncio que só diz "Pote de Vidro", quase foram ao grupo dos amigos em 28/12/2026. O dia dela já conta como passado.
+    """
+    limpo = unicodedata.normalize("NFKD", (texto or "").split("#")[0]).encode("ascii", "ignore").decode().lower()
+    perto = {nome for _data, nome in _entre(_hoje(agora), 1, DIAS_ANTES_NA_HASHTAG)}
+    return next((nome for nome, padrao in NOS_TEXTOS.items() if nome not in perto and re.search(padrao, limpo)), "")
 
 
 def na_shopee(nome):
