@@ -120,9 +120,11 @@ export function criarTelaEstante({ aoVoltar, aoSortear }) {
     const servem = filtrar(daqui, filtro, meus);
     const visiveis = espera ? pelaData(servem) : ordenar(servem, filtro.ordem);
     quantos.textContent = contagem(contar(visiveis));
-    const noMeio = filtro.parte === "assistindo";
-    grid.mostrar(noMeio ? [] : visiveis);
-    comecadas.mostrar(noMeio ? visiveis : []);
+    const daVez = filtro.parte === "assistindo" ? comecadas : grid;
+    for (const qual of [grid, comecadas]) {
+      qual.el.hidden = qual !== daVez;
+      qual.mostrar(qual === daVez ? visiveis : []);
+    }
     recados.replaceChildren(...(visiveis.length ? [] : [recadoDaVez(todos)]));
   }
 
