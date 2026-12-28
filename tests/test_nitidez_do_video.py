@@ -237,6 +237,32 @@ def test_a_nitidez_do_proximo_rascunho_sai_numa_unidade_propria(monkeypatch):
     assert nitidez.adiantar("w.mp4", "robo_3", lambda _a: pytest.fail("desligada, nem liga")) is False
 
 
+@pytest.mark.parametrize("fica_pronto", [True, False])
+def test_o_ensaio_faz_o_caminho_do_rascunho_e_limpa_a_pasta(monkeypatch, capsys, fica_pronto):
+    monkeypatch.setattr(nitidez, "_da_fonte", lambda _quantos: [("bom.mp4", 2.0), ("fraco.mp4", 5.0)])
+    monkeypatch.setattr(nitidez, "beirada_do", lambda video: 5.0 if video == "fraco.mp4" else 2.6)
+    monkeypatch.setattr(nitidez.videos, "duracao", lambda _video, timeout=30: 19.0)
+    ligados = []
+
+    def rodar(argumentos):
+        ligados.append(argumentos)
+        if fica_pronto and "adiantar" in argumentos:
+            assert argumentos[-2:] == ["fraco.mp4", nitidez.ENSAIO]
+            os.makedirs(nitidez.PASTA, exist_ok=True)
+            open(nitidez._pronto(nitidez.ENSAIO), "wb").close()
+        return 0
+    monkeypatch.setattr(nitidez, "_rodar", rodar)
+    monkeypatch.setattr(nitidez.time, "sleep", lambda _s: None)
+    assert nitidez.ensaiar(espera=0.05) == (0 if fica_pronto else 1)
+    dito = capsys.readouterr().out
+    assert ("beirada de 5.0 px para 2.6 px" in dito) is fica_pronto and "Pasta limpa: sim" in dito and "fraco" not in dito
+    assert len(ligados) == 2 and ligados[1][2:4] == ["systemctl", "stop"]
+    # Com o rascunho de verdade em andamento, o ensaio não mexe na pasta.
+    with open(nitidez._pedida("robo_1"), "w", encoding="utf-8"):
+        pass
+    assert nitidez.ensaiar() == 1 and os.listdir(nitidez.PASTA) == ["robo_1.pedida"] and len(ligados) == 2
+
+
 def test_o_rascunho_so_usa_o_video_inteiro(monkeypatch):
     _comandos_, rodar = _comandos(monkeypatch, 5.2)
     assert nitidez.adiantado("v.mp4", "robo_1") == ""

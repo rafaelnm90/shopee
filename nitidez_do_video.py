@@ -72,7 +72,7 @@ ESPERA_DA_MEDIDA, ESPERA = 60, 45 * 60
 # A rodada do robô segura o celular e acaba em 30 min: os minutos da nitidez não cabem nela. O vídeo do próximo horário é separado 1 h
 # antes (robo_shopee_video.separar_para_o_claude), e nessa hora a nitidez dele sai fora da rodada.
 PASTA = os.path.expanduser("~/shopee_video/nitidez")
-UNIDADE, NO_LOG = "robo-nitidez", "robo_nitidez"
+UNIDADE, NO_LOG, ENSAIO = "robo-nitidez", "robo_nitidez", "ensaio"
 ATRASADA, USADA = "não ficou pronta a tempo", "no rascunho do robô"
 
 
@@ -474,12 +474,41 @@ def fazer_as_amostras(quantas=2):
     return 0 if feitas else 1
 
 
+def ensaiar(quantos=60, espera=40 * 60, passo=20):
+    """
+    No servidor: o caminho do próximo rascunho inteiro, com um vídeo fraco da fonte: a unidade liga, o vídeo fica pronto com o nome que o
+    rascunho procura e a pasta fica limpa. Nada vai a ninguém, e o log só tem números.
+    """
+    if os.path.isdir(PASTA) and os.listdir(PASTA):
+        print("O próximo rascunho já está usando a nitidez: o ensaio fica para depois")
+        return 1
+    video = next((arquivo for arquivo, beirada in _da_fonte(quantos) if pede(beirada)), None)
+    if not video:
+        print("Nenhum vídeo fraco nos próximos da fonte")
+        return 1
+    comeco = time.monotonic()
+    ligou = adiantar(video, ENSAIO)
+    while ligou and time.monotonic() - comeco < espera and not os.path.exists(_pronto(ENSAIO)):
+        time.sleep(passo)
+    pronto = _pronto(ENSAIO) if os.path.exists(_pronto(ENSAIO)) else ""
+    if pronto:
+        print(f"Vídeo de {videos.duracao(video):.0f} s pronto em {(time.monotonic() - comeco) / 60:.0f} min: beirada de "
+              f"{beirada_na_tela(video):.1f} px para {beirada_do(pronto):.1f} px")
+    else:
+        print("A unidade não ligou" if not ligou else "Não ficou pronto a tempo")
+    largar()
+    print(f"Pasta limpa: {'sim' if not os.listdir(PASTA) else 'não'}")
+    return 0 if pronto else 1
+
+
 def main(argumentos):
     numero = int(argumentos[1]) if len(argumentos) > 1 and argumentos[1].isdigit() else 0
     if argumentos[:1] == ["contar"]:
         return contar(numero or 40)
     if argumentos[:1] == ["amostras"]:
         return fazer_as_amostras(numero or 2)
+    if argumentos[:1] == ["ensaio"]:
+        return ensaiar(numero or 60)
     if argumentos[:1] == ["adiantar"]:
         return _adiantar_aqui(argumentos[1], argumentos[2])
     if argumentos[:1] == ["medir"]:
