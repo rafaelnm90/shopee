@@ -2396,8 +2396,10 @@ CONVITE_NAO_ABERTO = " (convite de grupo: nunca aberto)"
 # nem outra aula da própria plataforma.
 CONVERSA_DO_WHATSAPP = re.compile(r"^https?://(?:wa\.me|(?:api|web)\.whatsapp\.com)/", re.I)
 FORMULARIO = re.compile(r"^https?://(?:forms\.gle|docs\.google\.com/forms)/", re.I)
+# O convite para vender o próprio curso: a página dele manda um código ao e-mail do Rafael cada vez que abre (27/12/2026).
+CADASTRO_DE_AFILIADO = re.compile(r"^https?://[^/]+/(?:\S*/)?join/affiliate(?:/|$)", re.I)
 NUNCA_ABERTOS = ((CONVITE_DE_GRUPO, CONVITE_NAO_ABERTO), (CONVERSA_DO_WHATSAPP, " (conversa do WhatsApp: nunca aberta)"),
-                 (FORMULARIO, " (formulário: nunca aberto)"))
+                 (FORMULARIO, " (formulário: nunca aberto)"), (CADASTRO_DE_AFILIADO, " (cadastro de afiliado: nunca aberto)"))
 OUTRA_AULA_DO_SITE = " (outra aula da plataforma: não aberta)"
 CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "EditText")
 
