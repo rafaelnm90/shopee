@@ -75,7 +75,8 @@ PASTAS_DO_SISTEMA = ("/usr/local/bin", "/usr/bin", "/bin")
 ESPERA_DO_LACO = 5                # s entre uma olhada no banco e outra
 VALIDADE_DO_PEDIDO = timedelta(minutes=10)
 LIMITE_DA_ESPERA = 420            # s que o workflow espera o pacote ficar pronto
-LIMITE_DA_ESPERA_DE_FORA = 660    # o mesmo nas fontes de fora, que leem a lista do Espião e os canais da busca
+# O mesmo nas fontes de fora, que leem a lista do Espião e os canais da busca, e no radar, que passa pela IA.
+LIMITE_DA_ESPERA_DE_FORA = 660
 HORAS_PADRAO, HORAS_DO_RADAR, HORAS_MAXIMAS = 3, 24, 48
 
 # Os tetos de cada olhada: o pacote cabe na leitura do Claude, e a conta não pede demais ao Telegram.
@@ -1219,7 +1220,7 @@ def _ler(caminho, destino):
 
 
 def _pedir_e_esperar(tipo, horas):
-    pedido = esperar(pedir(tipo, horas), LIMITE_DA_ESPERA_DE_FORA if tipo == FONTES_DE_FORA else LIMITE_DA_ESPERA)
+    pedido = esperar(pedir(tipo, horas), LIMITE_DA_ESPERA_DE_FORA if tipo in (FONTES_DE_FORA, RADAR) else LIMITE_DA_ESPERA)
     if pedido is None:
         print("A conta principal não atendeu a tempo (o divulgacao_canal está no ar?).")
         return 1
