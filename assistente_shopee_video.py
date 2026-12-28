@@ -256,7 +256,8 @@ ANUNCIO_NO_TITULO = (
     "palavras do título continuam as da busca, escolhidas por você, sem copiar o nome do anúncio nem a marca, mas nenhuma "
     "delas pode contradizer o anúncio no tipo do produto, no comprimento, no tamanho, na quantidade ou no material. Se "
     "ele diz vestido longo, e você diria midi, ou ele diz fatiador, e você diria faca, vale o que ele diz, também nas "
-    "hashtags.\n")
+    "hashtags. A hashtag de um produto parecido que não é este também contradiz: numa piscina de armação, nada de "
+    "#piscinainflavel; numa mochila sem rodas, nada de #mochilacomrodinhas.\n")
 
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, sem valor mínimo, que o robô
 # lê uma vez por dia em Meus Cupons), o comentário para colar fala dele, sem prometer mais do que ele diz, como o
