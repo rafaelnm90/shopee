@@ -1096,9 +1096,9 @@ def test_o_bipe_toca_na_hora_em_que_os_cantos_ficam_verdes():
       "Cadeirinha para Carro", "Espelho de Carro para Bebê", "Volante Gamer", "Carro de Mão", "Capacete de Obra", "Panela",
       "Tapete de Sala")),
     ("teclado", ("Kit Teclado e Mouse Gamer", "Mouse sem Fio Recarregável", "Suporte para Notebook", "Headset com Microfone", "Mesa para PC",
-                 "Mouse Pad Grande", "Cadeira Gamer Reclinável", "Webcam Full HD"),
+                 "Mouse Pad Grande", "Cadeira Gamer Reclinável"),
      ("Teclado Musical Infantil", "Mochila para Notebook", "Capa para Notebook 15,6", "Kit 10 pcs de Pregadores", "Camiseta Gamer",
-      "Fechadura Digital com Teclado", "Mickey Mouse de Pelúcia", "Mousse para Cabelo", "Panela", "Tapete de Sala")),
+      "Fechadura Digital com Teclado", "Webcam Full HD", "Mickey Mouse de Pelúcia", "Mousse para Cabelo", "Panela", "Tapete de Sala")),
 ])
 def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, serve, nao_serve):
     eh = cena_da_frase.SO_NO_PRODUTO[cena]

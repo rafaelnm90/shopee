@@ -108,7 +108,7 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "praia, pescaria, camping, baralho e jogo de tabuleiro), \"mostrador\" (a frase vai no meio de um mostrador de relógio "
              "dourado, e o ponteiro dá uma volta e mostra a imagem: só para relógio, smartwatch, despertador ou cronômetro) ou "
              "\"teclado\" (no escuro, a frase é digitada num teclado com luz, letra por letra, e o Enter acende a imagem: só para o que é "
-             "de computador: teclado, mouse, headset, webcam, notebook e o que é dele, mesa, cadeira e acessório gamer);\n"
+             "de computador: teclado, mouse, headset, notebook e o que é dele, mesa, cadeira e acessório gamer);\n"
              "- \"produto_em\": onde está o centro do produto no 1º quadro do vídeo: {{\"x\": de 0 a 100, \"y\": de 0 a 100}} "
              "(x: 0 é a esquerda; y: 0 é o alto), ou null se ele não aparece nesse quadro;\n")
 # O que tem capa e folhas: só nele a capa dura vira (LIVRO), escolhida pela IA ou pelas palavras.
@@ -220,9 +220,10 @@ _NAO_E_DE_FAROL = r"\b(?:brinquedos?|miniaturas?|fric[çc][ãa]o|controle remoto
                   r"cadeirinhas?|carros? de (?:m[ãa]o|feira|compras|bonecas?)|gamers?|videogames?|festas?|juninas?|papel|japonesas?|" \
                   r"marroquinas?|decorativ\w+|de parede|quadros?|capinhas?|camis\w+)\b"
 # O que é de computador: só nele a frase é digitada (TECLADO), e, no próprio teclado, ela vem antes de todas. O teclado de música, o de
-# brinquedo e o da fechadura não são, nem as 10 "pcs" de um kit; a mochila e a capa de notebook fecham com zíper.
+# brinquedo e o da fechadura não são, nem as 10 "pcs" de um kit; a mochila e a capa de notebook fecham com zíper, e a webcam é uma câmera
+# (FOCO).
 _E_O_TECLADO = r"\bteclados?\b"
-_DE_COMPUTADOR = _E_O_TECLADO + r"|\b(?:mouses?|mouse ?pads?|headsets?|notebooks?|laptops?|computador(?:es)?|webcams?|gamers?|" \
+_DE_COMPUTADOR = _E_O_TECLADO + r"|\b(?:mouses?|mouse ?pads?|headsets?|notebooks?|laptops?|computador(?:es)?|gamers?|" \
                  r"(?:(?:para|pra|p/|de|do|no) (?:o )?|mini )pc|pc gamer|desktops?|" \
                  r"monitor(?:es)? (?:de |para |pra )?(?:computador|led|ips))\b"
 _NAO_E_DE_COMPUTADOR = r"\b(?:musica(?:l|is)|pianos?|infantil|infantis|beb[êe]s?|brinquedos?|mickey|minnie|fechaduras?|cofres?|alarmes?|" \
