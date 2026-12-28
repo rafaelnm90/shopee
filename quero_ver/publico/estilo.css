@@ -198,6 +198,10 @@ option { background: var(--mesa); color: var(--texto); }
 .segmentos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 6px 0; padding: 3px; border: 1px solid var(--fio); border-radius: var(--raio); }
 .segmentos button { min-height: 44px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--apoio); font-weight: 620; white-space: nowrap; }
 .segmentos button[aria-pressed="true"] { background: var(--aceso); color: var(--tinta); font-weight: 720; }
+/* As partes da estante são quatro: o número vai embaixo do nome, e cada uma tem a largura do nome dela. */
+.partes { grid-auto-columns: auto; }
+.partes button { min-width: 44px; padding: 5px 4px; font-size: 16px; font-stretch: 84%; line-height: 1.2; }
+.partes b { display: block; font-weight: inherit; }
 
 /* A chave de liga e desliga: a linha inteira acerta no toque, e a trava acende no lado em que ela está. */
 .liga { display: flex; align-items: center; gap: 14px; width: 100%; padding: 9px 14px; border: 1px solid var(--fio); border-radius: var(--raio); background: var(--mesa); text-align: left; }

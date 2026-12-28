@@ -335,6 +335,10 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao("Voltar").click();
     assert.deepEqual(await c.cartazes("Assistindo"), ["Duna", "Dark"]);
     await elo(/^Duna, .*parou: 1h02$/i).waitFor();
+    await elo("Ver tudo o que estou assistindo").click();
+    await botao("Assistindo 2").waitFor();
+    assert.deepEqual(await c.cartazes("Assistindo"), ["Duna", "Dark"]);
+    await pagina.locator(".estante").getByText("Parou: 1h02").waitFor();
   }, { tela: [360, 640] }));
 
   test("na série, diz o episódio; o Cancelar para o ajudante, também no que ele achou sozinho", () => noCelular(async (c, casa) => {

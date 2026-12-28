@@ -92,6 +92,9 @@ describe("no celular", { concurrency: 4 }, () => {
       await botao("Para ver 3").click();
       assert.deepEqual(await c.cartazes("Títulos da lista"), ["Ainda Estou Aqui", "Dark", "fita do casamento"]);
       await c.fiscalizar("estante");
+      await botao("Assistindo 0").click();
+      await pagina.getByText("Nada começado por enquanto").waitFor();
+      await c.fiscalizar("a estante de quem não começou nada");
       await botao("Voltar").click();
 
       await elo("Ajustes").click();
@@ -1367,6 +1370,21 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await c.cartazes("Assistindo"), ["The Last of Us"]);
     await elo(/^The Last of Us,.*, ver t2 e4$/).waitFor();
     await c.fiscalizar("a prateleira das começadas");
+    // Na estante, o que ela está assistindo tem a parte dele, com o próximo episódio, e continua no que há para ver.
+    await porNaLista(c, "Dark");
+    await elo("Ver tudo o que estou assistindo").click();
+    const estante = pagina.locator(".estante");
+    assert.equal(await botao("Assistindo 1").getAttribute("aria-pressed"), "true");
+    const partes = await estante.getByRole("group", { name: "Mostrar" }).getByRole("button").evaluateAll((botoes) => botoes.map((b) => b.innerText.replace(/\s+/g, " ")));
+    assert.deepEqual(partes, ["Para ver 2", "Assistindo 1", "Esperando 0", "Já vi 0"]);
+    assert.deepEqual(await c.cartazes("Assistindo"), ["The Last of Us"]);
+    assert.equal(await estante.locator(".cartao").count(), 1);
+    await elo(/^The Last of Us,.*, próximo: t2 e4$/).waitFor();
+    await c.fiscalizar("a estante do que ela está assistindo");
+    await botao("Para ver 2").click();
+    assert.deepEqual(await c.cartazes("Títulos da lista"), ["Dark", "The Last of Us"]);
+    assert.equal(await estante.locator(".cartao").count(), 2);
+    await elo("Minha lista").click();
     // A plaquinha só diz qual é o próximo: o toque nela abre a ficha, e marcar é lá dentro.
     await elo(/^The Last of Us,.*, próximo: t2 e4$/).getByText("Próximo: T2 E4").click();
     await daVez(pagina, "T2 E4 A Volta 52 min · Você viu 12 de 16");
@@ -1472,8 +1490,8 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(new RegExp(`^Estreia da Semana,.*, sai ${diaEMes(-5)}$`)).waitFor();
     assert.equal(await pagina.getByRole("heading", { name: /^Já vi/ }).isHidden(), true);
     await c.fiscalizar("a prateleira das que esperam episódio");
-    await elo("Ver tudo o que quero ver").click();
-    await botao("Esperando 2").click();
+    await elo("Ver tudo o que espera episódio novo").click();
+    assert.equal(await botao("Esperando 2").getAttribute("aria-pressed"), "true");
     await elo(/^Estreia da Semana,/).waitFor();
     assert.deepEqual(await c.cartazes("Títulos da lista"), ["Estreia da Semana", "Dan Da Dan"]);
     await c.fiscalizar("a estante das que esperam episódio");

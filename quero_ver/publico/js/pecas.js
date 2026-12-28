@@ -445,7 +445,7 @@ export function seletor({ rotulo, opcoes, valor = "", filtra = true, aoMudar }) 
   return { el, oferecer, escolher, valor: () => campo.value };
 }
 
-/** Duas ou três escolhas lado a lado; a acesa é a que vale. */
+/** Umas poucas escolhas lado a lado; a acesa é a que vale. */
 export function segmentos({ rotulo, opcoes, valor, aoMudar }) {
   const botoes = new Map();
   const el = h("div", { class: "segmentos", role: "group", "aria-label": rotulo });
@@ -463,7 +463,7 @@ export function segmentos({ rotulo, opcoes, valor, aoMudar }) {
     el.append(b);
   }
   marcar(valor);
-  return { el, marcar, escrever: (v, nome) => botoes.get(v).replaceChildren(nome) };
+  return { el, marcar, escrever: (v, ...dizeres) => botoes.get(v).replaceChildren(...dizeres) };
 }
 
 /** Uma chave de liga e desliga, com o que ela faz embaixo do nome. `aoMudar(ligada)` é chamada a cada toque. */

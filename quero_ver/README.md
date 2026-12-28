@@ -326,6 +326,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, sobre as outras cores da bolinha: "a tv desligada pode deixar em vermelho. A que não responde deixa na cor que você
   colocou aí", que é o cinza. O vermelho é da que diz que está desligada e da que ele via e parou de responder. O cinza é das outras
   TVs, que podem estar desligadas ou em outra casa: delas só se mostra em que Wi-Fi estão, com a bolinha na frente.
+- 27/12/2026, num vídeo, na estante, com Para ver, Esperando e Já vi no alto: "tá legal, mas faltou o Assistindo também, né? Por
+  exemplo, assistindo 3." Por isso a estante, e a página de cada tópico, tem a parte **Assistindo**, com o que ela tem no alto da tela
+  inicial: o próximo episódio de cada série, ou o ponto em que ela parou. O que está nela continua também em Para ver.
 
 ## Onde fica cada coisa
 

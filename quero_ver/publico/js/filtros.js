@@ -47,7 +47,7 @@ export const parteDaLista = (t) => (t.estado === "quero" && emDia(t) ? "espera" 
 export const pelaData = (titulos) => [...titulos].sort((a, b) => (a.proximoEm || "9999").localeCompare(b.proximoEm || "9999") || porNome(a, b));
 
 /**
- * `filtro`: {parte, topico, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos`
+ * `filtro`: {topico, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos`
  * é uma das escolhasDeAno; o `ate` é o tempo máximo em minutos (o do episódio, em série). O título sem ano ou sem duração
  * conhecida fica de fora do filtro dele.
  */
@@ -55,7 +55,6 @@ export function filtrar(titulos, filtro, meus = []) {
   const texto = normalizar(filtro.texto);
   const [doAno, aoAno] = anosDe(filtro.anos);
   return titulos.filter((t) => {
-    if (filtro.parte && parteDaLista(t) !== filtro.parte) return false;
     if (filtro.topico && !estaNoTopico(t, filtro.topico)) return false;
     if (filtro.tipo && filtro.tipo !== "tudo" && t.tipo !== filtro.tipo) return false;
     if (filtro.genero && !(t.generos || []).includes(filtro.genero)) return false;

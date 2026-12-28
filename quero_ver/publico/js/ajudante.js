@@ -5,8 +5,8 @@
  */
 
 import { avisar, h } from "./base.js";
-import { andamento, mesmoEpisodio, quemViu, sigla } from "./episodios.js";
-import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
+import { andamento, comecou, mesmoEpisodio, quemViu, sigla } from "./episodios.js";
+import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { estado, mudou, naLista } from "./nucleo.js";
 import { dadosDoServico, quemAbre, semRepetir } from "./servicos.js";
 import { pedirAoServidor } from "./servidor.js";
@@ -99,6 +99,8 @@ export function ondeParou(t) {
   const lugar = temAjudante() && sei.parou[t.id];
   return lugar && (lugar.episodio ? mesmoEpisodio(andamento(t).proximo, lugar) : t.estado !== "visto") ? lugar : null;
 }
+/** Se a pessoa está assistindo a este título da lista: a série de que já viu um episódio e tem outro para ver, ou o que parou no meio. */
+export const estaAssistindo = (t) => parteDaLista(t) === "quero" && Boolean((comecou(t) && andamento(t).proximo) || ondeParou(t));
 /** Como vai o que a pessoa foi ver no toque `em`; undefined é que ainda não se sabe. */
 export const comoVaiOToque = (em) => (temAjudante() ? situacoes.get(em) : "perdeu");
 

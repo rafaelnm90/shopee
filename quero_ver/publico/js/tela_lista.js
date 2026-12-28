@@ -4,11 +4,10 @@
  * com os filtros, fica na estante.
  */
 
-import { naTvAgora, ondeParou, temAjudante } from "./ajudante.js";
+import { estaAssistindo, naTvAgora, temAjudante } from "./ajudante.js";
 import { podeOferecerAvisos, recusarAvisos } from "./avisos.js";
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
-import { andamento, comecou } from "./episodios.js";
 import { ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
@@ -21,7 +20,7 @@ import { perguntarPeloCelular, responderDaTv } from "./vendo.js";
 
 const NA_PRATELEIRA = 24;
 
-/** `aoVerTudo` abre a estante no que a pessoa quer ver ("quero") ou no que já viu ("visto") e, com um tópico, só no que é dele. */
+/** `aoVerTudo` abre a estante numa das partes dela (PARTES, na tela_estante.js) e, com um tópico, só no que é dele. */
 export function criarTelaLista({ aoVerTudo }) {
   const topo = letreiro();
   topo.el.classList.add("da-casa");
@@ -47,9 +46,9 @@ export function criarTelaLista({ aoVerTudo }) {
     evento.preventDefault();
     aoVerTudo(qual);
   } }, "Ver tudo", icone("depois"));
-  const assistindo = prateleira(cartaoDaComecada, { nome: "Assistindo" });
+  const assistindo = prateleira(cartaoDaComecada, { nome: "Assistindo", acao: verTudo("assistindo", "Ver tudo o que estou assistindo") });
   const paraVer = prateleira(cartaoDaLista, { nome: "Para ver", acao: verTudo("quero", "Ver tudo o que quero ver") });
-  const esperando = prateleira(cartaoDaLista, { nome: "Esperando episódio novo" });
+  const esperando = prateleira(cartaoDaLista, { nome: "Esperando episódio novo", acao: verTudo("espera", "Ver tudo o que espera episódio novo") });
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
   const sugestoes = criarSugestoes();
   const topicos = criarTrilhoDeTopicos({ aoEscolher: (topico) => aoVerTudo("quero", topico) });
@@ -103,7 +102,7 @@ export function criarTelaLista({ aoVerTudo }) {
     faltaDizer.mostrar(lugarParaPerguntar());
     mostrarNovidades(quer);
     mostrarOferta({ quer, espera });
-    const comecadas = quer.filter((t) => (comecou(t) && andamento(t).proximo) || ondeParou(t));
+    const comecadas = quer.filter(estaAssistindo);
     assistindo.el.hidden = !comecadas.length;
     assistindo.mostrar(comecadas, { contagem: `— ${comecadas.length}` });
     paraVer.mostrar(quer.slice(0, NA_PRATELEIRA), {
