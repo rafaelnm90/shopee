@@ -61,6 +61,7 @@ import api_gemini
 import api_shopee
 import apelacoes_shopee_video as apelacoes
 import db
+import defeitos_da_origem
 import destaques_shopee_video as destaques
 import edicao_claude
 import epocas
@@ -144,6 +145,11 @@ MESMO_VIDEO = "vídeo de lado: o mesmo vídeo já foi usado (pelo robô ou pelo 
 # O vídeo que, com a capa da edição, não cabe no tempo da Shopee Vídeo (videos.TEMPO_NA_SHOPEE_VIDEO): o app corta o que
 # passa de 1 minuto, com a chamada do fim (22/12/2026). DECISOES.md, Shopee Vídeo.
 FORA_DO_TEMPO = "vídeo de lado: fora do tempo da Shopee Vídeo (de 3 segundos a 1 minuto)"
+# O vídeo que já vem da origem com dois defeitos ou mais (defeitos_da_origem) é pulado, e o de imagem muito fraca fica na fonte quando o
+# pedido é para já: a nitidez dele leva minutos. Pedido do Rafael (27/12/2026, 22h36: "eu pularia e não usaria esse vídeo"):
+# DECISOES.md, Shopee Vídeo.
+COM_DEFEITOS = "vídeo de lado: já vem da origem cheio de defeitos"
+SEM_TEMPO_PARA_A_IMAGEM = "vídeo deixado na fonte: a imagem é muito fraca, e não dá tempo de refazer"
 # O produto do link é conferido com o vídeo pela foto do anúncio, como o robô confere os rascunhos dele (P13 e P19): em
 # 03/11/2026, 4 punições no mesmo dia deixaram as visualizações de cada vídeo em um terço, e quem posta agora é o
 # Rafael. Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
@@ -2259,16 +2265,15 @@ async def preparar_e_enviar(bot, admin_id, agora=None, fonte=FONTE_PADRAO, cobri
             raise
         # As frases do resultado são fixas (_preparar_e_enviar).
         registro_processos.registrar("shopee_video", "assistente: envio", resultado,
-                                     ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO,
-                                                              FORA_DO_TEMPO, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
+                                     ok=None if resultado in DO_PROPRIO_VIDEO
                                      else resultado in (MANDADO_NO_PRIVADO, ESPERANDO_O_CLAUDE))
         if na_hora and resultado == MANDADO_NO_PRIVADO:
             _anotar_o_tempo(medida)
         if resultado not in (*DE_LADO, JA_POSTADO):
             return resultado
-        if no_grupo and resultado in SEM_CUSTO:
+        if resultado == SEM_TEMPO_PARA_A_IMAGEM or no_grupo and resultado in SEM_CUSTO:
             # O pedido do Rafael no grupo passa pelo vídeo que fica de lado sem gastar a IA nem a edição sem contar nas
-            # tentativas (P318 1); no privado, cada um conta, como antes.
+            # tentativas (P318 1); no privado, cada um conta, como antes, menos o que continua na fonte e voltaria na vez seguinte.
             pular.add(video["id"])
             continue
         tentativas += 1
@@ -2351,13 +2356,17 @@ NAO_SERVE_PARA_A_GAVETA = "vídeo deixado na fonte: a edição não ficou boa pa
 # (link de vídeo ou sem oferta), o vídeo já usado e o de produto que o Rafael postou nos últimos 7 dias. Sem a regra, os
 # 5 mais novos de link de vídeo deixavam o amigo sem vídeo (26/11, às 21:00). Escolha do Rafael (P318 1): DECISOES.md,
 # Shopee Vídeo.
-SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_TEMPO, FORA_DO_TEMPO_DA_GAVETA)
+SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_TEMPO, FORA_DO_TEMPO_DA_GAVETA, COM_DEFEITOS,
+             SEM_TEMPO_PARA_A_IMAGEM)
 # Os vídeos que um pedido passa assim, antes de desistir.
 PASSADOS_POR_PEDIDO = 30
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
 DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO,
-           OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
+           COM_DEFEITOS, SEM_TEMPO_PARA_A_IMAGEM, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
+# Dos de lado, os que não são falha do robô: o defeito é do vídeo.
+DO_PROPRIO_VIDEO = (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, JA_POSTADO, MESMO_VIDEO, FORA_DO_TEMPO, COM_DEFEITOS, SEM_TEMPO_PARA_A_IMAGEM,
+                    OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
 
 
 async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PADRAO):
@@ -2386,9 +2395,7 @@ async def preparar_para_o_amigo(bot, admin_id, amigo, agora=None, fonte=FONTE_PA
             raise
         if resultado != JA_RECEBIDO:
             registro_processos.registrar("shopee_video", PROCESSO_DO_AMIGO, resultado,
-                                         ok=None if resultado in (SEM_PRODUTO_NO_LINK, SEM_BEBIDA, MESMO_VIDEO,
-                                                                  FORA_DO_TEMPO, OUTRO_PRODUTO, DETALHE_TROCADO, COM_LOGO)
-                                         else resultado == MANDADO_AO_AMIGO)
+                                         ok=None if resultado in DO_PROPRIO_VIDEO else resultado == MANDADO_AO_AMIGO)
         if resultado == MANDADO_AO_AMIGO:
             _anotar_o_tempo(medida)
         if resultado in SEM_CUSTO:
@@ -2732,6 +2739,17 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if not await asyncio.to_thread(_cabe_no_tempo, video["arquivo"]):
         registrar(video["id"], "fora_do_tempo", FORA_DO_TEMPO, agora, amigo=dono)
         return FORA_DO_TEMPO
+    # O que não é para já tem tempo para a nitidez do vídeo fraco: o da gaveta, o do horário e o que volta de outro dia.
+    com_calma = CALMA_DA_GAVETA if (amigo or {}).get("gaveta") or video.get("de_volta") else (
+        CALMA_DO_HORARIO if horario and not amigo and not na_hora else 0)
+    # O cheio de defeitos é pulado antes de gastar a IA e a edição, menos o que o Rafael escolheu e o comercial que o servidor desenhou.
+    if not video.get("pedido") and not videos_dos_campeoes.eh_comercial(video["id"]):
+        achados = await asyncio.to_thread(defeitos_da_origem.porque_pular, video["arquivo"], bool(com_calma))
+        if achados == defeitos_da_origem.IMAGEM:
+            return SEM_TEMPO_PARA_A_IMAGEM
+        if achados:
+            registrar(video["id"], "com_defeitos", achados, agora, amigo=dono)
+            return COM_DEFEITOS
     arquivo = video["arquivo"]
     # O vídeo do Rafael sem fala, na vez da voz, vai com a narração por voz de IA (P355 1); o do amigo, por sorteio
     # (P447 1).
@@ -2760,9 +2778,6 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             conferindo = asyncio.create_task(_o_produto_confere(video))
             correndo += [escrevendo, procurando, conferindo]
         comeco = time.monotonic()
-        # O que não é para já tem tempo para a nitidez do vídeo fraco: o da gaveta, o do horário e o que volta de outro dia.
-        com_calma = CALMA_DA_GAVETA if (amigo or {}).get("gaveta") or video.get("de_volta") else (
-            CALMA_DO_HORARIO if horario and not amigo and not na_hora else 0)
         motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo, vez_da_narracao,
                                          **({"estilo": estilo} if estilo else {}),
                                          **({"do_amigo": True} if amigo else {}),

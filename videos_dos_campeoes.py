@@ -39,6 +39,7 @@ import apelacoes_shopee_video as apelacoes
 import api_shopee
 import convites_nos_grupos
 import db
+import defeitos_da_origem
 import irmaos_dos_campeoes
 import lojas_pela_comissao
 import ofertas_exclusivas
@@ -111,6 +112,7 @@ OLHADOS_DO_PEDIDO, DE_CADA_VEZ = 6, 3       # quantos a IA olha, e quantos ao me
 GUARDADO, OUTRO_PRODUTO, SEM_OS_PRODUTOS = "guardado", "outro produto no vídeo", "sem os produtos"
 SEM_COTA = "sem a cota da IA: volta depois da virada"
 REPETIDO, JA_USADO, FORA_DO_TEMPO = "repetido", "já usado", "fora do tempo da Shopee Vídeo"
+COM_DEFEITOS = "cheio de defeitos"          # já na origem (defeitos_da_origem): nem é guardado
 NAO_BAIXOU, SEM_RESPOSTA = "não baixou", "sem resposta da IA"
 # Os que ficam para olhar de novo no dia seguinte.
 DE_NOVO = (NAO_BAIXOU, SEM_RESPOSTA)
@@ -698,7 +700,7 @@ def _ident_livre(comeco):
 async def _baixar(post, campeao):
     """
     O vídeo do post baixado, se ainda serve antes de a IA olhar: {"ident", "caminho", "assinatura", "marca"}; o que não serve sai do
-    disco, e volta o porquê (NAO_BAIXOU, FORA_DO_TEMPO, JA_USADO ou REPETIDO).
+    disco, e volta o porquê (NAO_BAIXOU, FORA_DO_TEMPO, JA_USADO, REPETIDO ou COM_DEFEITOS).
     """
     import assistente_shopee_video as assistente
     do_pack = str(post.chat_id) == pack_de_videos.grupo_liberado()
@@ -724,6 +726,9 @@ async def _baixar(post, campeao):
         marca = calcular_hash_video(caminho)
         if _ja_guardado(marca, assinatura):
             return REPETIDO
+        # O do produto que o Rafael pediu pelo link vai mesmo com defeitos: ele está esperando, e a edição conserta o que dá.
+        if not campeao.get("pedido") and await asyncio.to_thread(defeitos_da_origem.porque_pular, caminho):
+            return COM_DEFEITOS
         serve = True
         return {"ident": ident, "caminho": caminho, "assinatura": assinatura, "marca": marca}
     finally:

@@ -91,15 +91,28 @@ def _som(video):
     return np.frombuffer(feito.stdout[:len(feito.stdout) // 2 * 2], np.int16) / 32768.0 if feito.stdout else None
 
 
+def _a_cortada(video):
+    """(o som, as palavras ouvidas) do vídeo em que a fala acaba no meio de uma palavra; None nos outros."""
+    palavras = videos.palavras_faladas(video)
+    if not palavras or len(palavras) <= POUCAS_PALAVRAS:
+        return None
+    amostras = _som(video)
+    return (amostras, palavras) if amostras is not None and cortada_no_fim(amostras, palavras) else None
+
+
+def vem_cortada(video):
+    """A origem cortou a fala no meio da última palavra? Só com a voz sozinha: a música que segue até o fim engana a medida."""
+    import separacao_shopee_video as separacao
+    return bool(_a_cortada(video)) and separacao.sem_musica(video)
+
+
 def para_postar(video, destino):
     """O vídeo em destino sem a última frase da fala, quando a origem a cortou no meio; devolve o caminho, ou "": segue como veio."""
     import separacao_shopee_video as separacao
-    palavras = videos.palavras_faladas(video) if LIGADO else None
-    if not palavras or len(palavras) <= POUCAS_PALAVRAS:
+    cortada = _a_cortada(video) if LIGADO else None
+    if not cortada:
         return ""
-    amostras = _som(video)
-    if amostras is None or not cortada_no_fim(amostras, palavras):
-        return ""
+    amostras, palavras = cortada
     if not separacao.sem_musica(video):
         return _anotar(COM_MUSICA)
     onde = onde_para(amostras, palavras)

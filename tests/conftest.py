@@ -239,7 +239,11 @@ def curso_so_de_madrugada(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def sem_o_leitor_de_texto(monkeypatch):
-    """O leitor do texto do criador (o tesseract), a medida dos rostos, a nitidez refeita e a fala cortada: só os testes deles os ligam."""
+    """
+    O leitor do texto do criador (o tesseract), a medida dos rostos, a nitidez refeita, a fala cortada e os defeitos da origem: só os testes
+    deles os ligam.
+    """
+    import defeitos_da_origem
     import fala_cortada
     import nitidez_do_video
     import rostos
@@ -248,6 +252,7 @@ def sem_o_leitor_de_texto(monkeypatch):
     monkeypatch.setattr(rostos, "LIGADO", False)
     monkeypatch.setattr(nitidez_do_video, "LIGADO", False)
     monkeypatch.setattr(fala_cortada, "LIGADO", False)
+    monkeypatch.setattr(defeitos_da_origem, "LIGADO", False)
 
 
 @pytest.fixture(autouse=True)

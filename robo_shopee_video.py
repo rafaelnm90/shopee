@@ -102,6 +102,7 @@ import celular_robo
 import cliques_do_site
 import cursos_robo
 import db
+import defeitos_da_origem
 import destaques_shopee_video as destaques
 import edicao_claude
 import edicao_video
@@ -194,6 +195,8 @@ MESMO_VIDEO = "o mesmo vídeo já foi usado (pelo robô ou pelo assistente), tam
 # O vídeo que, com a capa da edição, não cabe no tempo que a Shopee Vídeo aceita (videos.TEMPO_NA_SHOPEE_VIDEO): o app
 # corta o que passa de 1 minuto (22/12/2026). DECISOES.md, Shopee Vídeo.
 FORA_DO_TEMPO = "fora do tempo da Shopee Vídeo (de 3 segundos a 1 minuto)"
+# O que já vem da origem com dois defeitos ou mais (defeitos_da_origem), como no modo assistente (pedido do Rafael de 27/12/2026, 22h36).
+COM_DEFEITOS = "o vídeo já vem cheio de defeitos"
 # Onde estava o produto do vídeo que ficou de lado por já ter sido postado: o registro diz só o
 # rótulo fixo e quem deixou de lado, para o checkup conferir que o produto foi ou vai mesmo ao ar
 # (anotar_onde_ja_foi; P166 1, P167 1 e P307).
@@ -1603,6 +1606,7 @@ PASSOS = (
     ("já foi postado", "produto já postado"),
     ("mesmo vídeo", "mesmo vídeo"),
     ("fora do tempo da Shopee", "tempo do vídeo"),
+    ("cheio de defeitos", "defeitos da origem"),
     ("o link não diz o produto", "achar o produto do link"),
     ("violação", "diretrizes da Shopee"),
     ("não devolveu o título", "título da IA"),
@@ -6182,6 +6186,8 @@ def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_vi
             motivo = MESMO_VIDEO
         elif not videos.cabe_na_shopee_video(video["arquivo"], edicao_video.SEGUNDOS_DA_FOTO):
             motivo = FORA_DO_TEMPO
+        elif achados := defeitos_da_origem.porque_pular(video["arquivo"]):
+            motivo = f"{COM_DEFEITOS}: {achados}"
         # No link de vídeo, os produtos vêm do Ver Produtos, no celular.
         elif video["de_video"]:
             return video, ""
@@ -6198,7 +6204,7 @@ def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_vi
         atualizar(criar(video["id"], agora), estado="pulado", motivo=motivo)
         registrar_tentativa("rascunho", "pulado", motivo, agora=agora, video=video["id"])
     resultado = (f"os próximos {VIDEOS_SEM_OFERTA_POR_RODADA} vídeos da fonte são de produtos sem oferta de "
-                 "afiliado ou já postados, ou vídeos já usados ou fora do tempo da Shopee Vídeo")
+                 "afiliado ou já postados, ou vídeos já usados, fora do tempo da Shopee Vídeo ou cheios de defeitos")
     if anotar_sem_video:
         registrar_tentativa("rascunho", "sem vídeo", resultado, agora=agora)
     return None, resultado
