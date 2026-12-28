@@ -982,3 +982,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o vídeo pronto, com a seta por cima, mostrou o que a cena sozinha não mostrava: o balão da resposta encostava nela. Subir a conversa
       resolveu;
     - nada com a cara de um aplicativo de verdade: balão, risquinho e pontinhos nossos, na cor do produto.
+110. **O espelho de camarim, a abertura do que é de beleza (28/12).** As lâmpadas acendem de baixo para cima, a imagem aparece no vidro, e a
+    câmera entra nele. O que ela ensinou:
+    - a luz que só multiplica a cor da moldura a deixa neon: a cor clareia pouco, e a luz quente soma por cima dela;
+    - o espelho cresce um pouco mais que o tamanho da tela, porque os cantos redondos do vidro também precisam sair dela;
+    - as lâmpadas são contadas da revelação para trás, e não do começo: a frase comprida só atrasa a primeira, e cada estalinho continua na
+      hora da luz dele;
+    - o vidro é mais estreito que a tela: a frase é escrita na largura dele, com folga para a moldura;
+    - a frase da prova passa pelas mesmas regras das de verdade: "A boca hidratada o dia inteiro" promete duração, e o robô a tirou.

@@ -16,10 +16,10 @@ laço do cadarço se desfaz; no terno, o paletó se abre; no que vem na caixa, o
 o plástico; no que é de carro ou de moto, o farol acende numa garagem, e a luz dele vira o vídeo; e, no que é de computador, a frase é
 digitada num teclado aceso, no escuro, e o Enter solta a luz que mostra o vídeo; no móvel, o lençol branco que o cobre é puxado para cima
 com a frase; no que é de escola, além da lousa, a capa de um caderno vira na espiral; e, na frase de quem procurou e achou ("Achei na
-Shopee...", "Como tirar..."), ela é digitada numa barra de busca, que se abre no vídeo (desenho_da_cena.CENAS). Toda abertura que o Claude
-cria num vídeo entra aqui também (pedido do Rafael, 27/12/2026). A música vai abafada e abre no mesmo instante, com o som da coisa. O
-vídeo começa logo depois, inteiro, e a miniatura entra com ele. O padrão que o Rafael aprovou em três vídeos do Claude:
-DECISOES.md, Trabalho com o Claude.
+Shopee...", "Como tirar..."), ela é digitada numa barra de busca, que se abre no vídeo; e, no que é de beleza, as lâmpadas de um espelho de
+camarim acendem, e a câmera entra nele (desenho_da_cena.CENAS). Toda abertura que o Claude cria num vídeo entra aqui também (pedido do
+Rafael, 27/12/2026). A música vai abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a
+miniatura entra com ele. O padrão que o Rafael aprovou em três vídeos do Claude: DECISOES.md, Trabalho com o Claude.
 
 Vale nos três estilos (Normal, Zoeira e Dinâmico). Quem usa é o edicao_video, que põe a cena entre a capa e o vídeo
 (videos.com_foto_e_miniatura, cena). Sem a frase, com o texto do próprio criador na tela, sem o tempo que a Shopee Vídeo
@@ -54,9 +54,9 @@ LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embac
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
-TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA = "teclado", "caderno", "lencol", "busca", "conversa"
+TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM = "teclado", "caderno", "lencol", "busca", "conversa", "camarim"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre", LIVRO: "a capa de livro que vira",
          ZIPER: "o zíper que corre", PERSIANA: "a persiana que sobe", AZULEJO: "os azulejos que viram",
@@ -67,7 +67,7 @@ NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a im
          PALETO: "o paletó que se abre", SEDA: "o papel de seda da caixa", PLASTICO: "o plástico que a lâmina corta",
          FAROL: "o farol que acende", TECLADO: "a frase digitada e o Enter", CADERNO: "a capa do caderno que vira",
          LENCOL: "o lençol puxado do móvel", BUSCA: "a busca que se abre no vídeo",
-         CONVERSA: "a conversa em que a resposta é o vídeo"}
+         CONVERSA: "a conversa em que a resposta é o vídeo", CAMARIM: "o espelho de camarim que acende"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -113,7 +113,9 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "travesseiro, manta, cobertor, edredom, colchão, pantufa, chinelo nuvem, naninha, berço e enxoval de bebê), "
              "\"folhinha\" (os dias da semana são arrancados de um calendário, um a um, e atrás do sábado está a imagem: só para o que é "
              "da folga e do fim de semana: chinelo, bermuda, cooler, churrasqueira e o que é de churrasco, rede de descanso, cadeira de "
-             "praia, pescaria, camping, baralho e jogo de tabuleiro), \"mostrador\" (a frase vai no meio de um mostrador de relógio "
+             "praia, pescaria, camping, baralho e jogo de tabuleiro), \"camarim\" (as lâmpadas de um espelho de camarim acendem uma a uma, e a "
+             "câmera entra nele: só para o que é de beleza: maquiagem, pele, cabelo, unha, perfume, e para espelho e penteadeira), "
+             "\"mostrador\" (a frase vai no meio de um mostrador de relógio "
              "dourado, e o ponteiro dá uma volta e mostra a imagem: só para relógio, smartwatch, despertador ou cronômetro) ou "
              "\"teclado\" (no escuro, a frase é digitada num teclado com luz, letra por letra, e o Enter acende a imagem: só para o que é "
              "de computador: teclado, mouse, headset, notebook e o que é dele, mesa, cadeira e acessório gamer);\n"
@@ -192,15 +194,37 @@ _DE_RELOGIO = r"\b(?:rel[óo]gios?|smart[- ]?watch\w*|despertador(?:es)?|cron[ô
 _NAO_E_RELOGIO = r"\b(?:comparador\w*|rel[óo]gios? (?:medidor\w* )?(?:de |da )?(?:luz|água|energia|gás|pressão)|medidor\w*|brinquedos?|" \
                  r"carregador\w*|cabos?|pel[ií]culas?|capinhas?|cases?|capas?|suportes?|expositor\w*|baterias?|pilhas?|" \
                  r"(?:caixas?|porta|estojos?|organizador\w*)[- ](?:(?:de|para|pra|p/) )?rel[óo]gios?)\b"
-# O que é do banheiro, do banho e do vidro: só nele a mão limpa o vapor (VAPOR). A joia com banho de ouro, a toalha de mesa, a de praia, o
-# retrovisor e o espelho da sala não são.
+# O que é do banheiro, do banho e do vidro: só nele a mão limpa o vapor (VAPOR). A joia com banho de ouro, a toalha de mesa, a de praia e o
+# retrovisor não são, e o espelho, só o do banheiro.
 _DE_BANHEIRO = r"\b(?:banheir(?:o|os|a|as)|chuveir\w+|duchas?|banho|roup(?:ão|ões)|saboneteiras?|sabonetes?|shampoos?|xampus?|" \
                r"condicionador(?:es)?|toalh(?:a|as|eiro|eiros|inha|inhas)|porta[- ](?:escovas?|papel higi[êe]nico)|desemba[çc]\w+|" \
-               r"limpa[- ]?vidros?|rod(?:o|os|inho|inhos)|espelhos?|umidificador(?:es)?|sauna|privadas?|vasos? sanit[áa]rios?|" \
+               r"limpa[- ]?vidros?|rod(?:o|os|inho|inhos)|umidificador(?:es)?|sauna|privadas?|vasos? sanit[áa]rios?|" \
                r"box (?:de |do |para |pra )?(?:banheiro|vidro))\b"
 _NAO_E_DE_BANHEIRO = r"\b(?:mesa|praia|piscina|banho[- ]maria|banho de (?:ouro|prata|r[óo]dio|loja|lua|sol)|(?:em|com|no|de) ouro|" \
                      r"retrovisor(?:es)?|carros?|automotiv\w+|motos?|cachorros?|gatos?|pets?|camarim|salas?|quartos?|decorativ\w+|" \
                      r"m[ãa]e d'água|livros?)\b"
+# O que é de beleza (maquiagem, pele, cabelo, unha, perfume), a penteadeira e o próprio espelho: só nele as lâmpadas do camarim acendem
+# (CAMARIM), e no espelho ele vem antes de todas. A base da mesa, o pó de café, a paleta de pintura, a máscara de solda, o esmalte dos
+# dentes, a escova da louça e o espelho do carro, o do banheiro e o da tomada não são. O que é de banho (sabonete, shampoo) segue no box.
+_DE_BELEZA = r"\b(?:maquiage(?:m|ns)|make(?: ?up)?|bat(?:om|ons)|gloss|lip (?:oil|tint|balm|gloss)|r[íi]me(?:l|is)|delineador(?:es)?|" \
+             r"m[áa]scaras? (?:de |para |pra )?(?:c[íi]lios|cabelos?|capila(?:r|res)|facia(?:l|is)|faciais)|blush(?:es)?|c[íi]lios|" \
+             r"corretivos? (?:facia(?:l|is)|l[íi]quidos?|matte|de (?:olheiras?|maquiagem))|sobrancelhas?|" \
+             r"iluminador(?:es)? (?:facia(?:l|is)|corpora(?:l|is)|l[íi]quidos?|de maquiagem)|primer(?:s)?(?: facia(?:l|is))?|" \
+             r"paletas? (?:de )?(?:sombras?|maquiagem|contornos?|blush)|sombras? (?:para |de )?(?:os )?olhos|" \
+             r"base (?:l[íi]quida|matte|facial|de maquiagem|cover\w*|stick|mousse|cushion)|p[óo] (?:compacto|facial|solto|banana|" \
+             r"transl[úu]cido|matte)|demaquilante|skin ?care|s[ée]rum|hidratantes?|protetor(?:es)? sola(?:r|res)|[áa]gua micelar|" \
+             r"cremes? (?:facia(?:l|is)|corpora(?:l|is)|anti\w*|clareador(?:es)?|(?:de |para |pra )(?:as )?(?:m[ãa]os|p[ée]s|rosto|pele|" \
+             r"cabelos?|pentear))|esmaltes?|unhas?|chapinhas?|babyliss|perfumes?|leave[- ]in|[óo]leos? (?:capila(?:r|res)|facia(?:l|is)|" \
+             r"corpora(?:l|is))|(?:pranchas?|escovas?) (?:alisador\w*|secador\w*|modelador\w*|rotativ\w+|(?:de |para |pra )cabelos?)|" \
+             r"secador(?:es)? (?:de |para |pra )cabelos?|modelador(?:es)? (?:de |para |pra )(?:cachos?|cabelos?)|penteadeiras?|" \
+             r"mega ?hair|perucas?|apliques? (?:de |para |pra )?cabelos?|cabelos? (?:cachead\w+|humanos?|org[âa]nic\w+|sint[ée]tic\w+))\b"
+_NAO_E_DE_BELEZA = r"\b(?:pets?|cachorros?|gatos?|pel[uú]cias?|carros?|motos?|automotiv\w+|soldas?|dentes?|denta(?:l|is)|unha de gato|" \
+                   r"(?:tinta|pistola|compressor|esp[áa]tula)s?|esmaltes? sint[ée]tic\w+|caf[ée]|roupas?|sof[áa]s?|parede|piso|ambientes?|" \
+                   r"joias?|bijuterias?|formigas?|baratas?)\b"
+_E_O_ESPELHO = r"\b(?:espelhos?|penteadeiras?)\b"
+_NAO_E_O_ESPELHO = r"\b(?:retrovisor(?:es)?|carros?|automotiv\w+|motos?|bikes?|bicicletas?|banheir\w+|tomadas?|interruptor(?:es)?|4x[24]|" \
+                   r"odontol[óo]gic\w+|denta(?:l|is)|adesivos?|d'água|limpa\w*|desemba[çc]\w+|suportes?|rack|pel[ií]culas?|guarda-?\s?roupas?|" \
+                   r"arm[áa]rios?|quadros?|porta|joias?|capinhas?|cases?|bolsas?)\b"
 # O calçado de amarrar: só nele o laço se desfaz (CADARCO). O tênis sem cadarço só com a frase que fala disso, e o que é do esporte ou
 # para guardar, limpar e calçar o tênis não é o tênis.
 _DE_AMARRAR = r"\b(?:t[êe]nis|sapat[êe]nis|chuteiras?|coturnos?|cadar[çc]os?|sapatos? oxford)\b"
@@ -294,6 +318,8 @@ _PELAS_PALAVRAS = (
     (CADARCO, _DE_AMARRAR + "|" + _FALA_DE_AMARRAR),
     (VAPOR, _DE_BANHEIRO),
     (ONDA, _DE_PRAIA),
+    (SEDA, r"\bperfumes?\b"),
+    (CAMARIM, _DE_BELEZA),
     (FOLHINHA, _DE_FOLGA),
     (PORTA, r"\b(?:pantufas?|sapateiras?|cabideiros?|porta[- ]chaves|casa nova|chegar em casa|aparador(?:es)? (?:de |para |pra )?(?:sala|"
             r"entrada|hall))\b"),
@@ -429,7 +455,7 @@ REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15, ONDA: 1.35, VISEIRA: 1.00, GIZ: 1.15, PORTA: 1.10,
              NUVENS: 1.20, FOLHINHA: 1.05, MOSTRADOR: 1.15, FOCO: 0.90, VAPOR: 1.25, CADARCO: 0.95, PALETO: 1.10, SEDA: 1.50,
              PLASTICO: 0.72, FAROL: 0.90, TECLADO: 0.85, CADERNO: 1.05, LENCOL: 0.80,
-             BUSCA: 0.62, CONVERSA: 0.62}
+             BUSCA: 0.62, CONVERSA: 0.62, CAMARIM: 1.10}
 DIGITADAS = (TECLADO, BUSCA)            # as cenas em que a frase entra letra por letra, nas batidas do som (batidas_do_teclado)
 SOBRA = 0.05
 # No teclado, a frase é digitada: uma tecla a cada POR_TECLA, no ritmo de quem digita, e uma PAUSA antes do Enter. A partir de
@@ -569,6 +595,13 @@ def de_banheiro(nome, frase):
     return bool(re.search(_DE_BANHEIRO, texto, re.I)) and not re.search(_NAO_E_DE_BANHEIRO, texto, re.I)
 
 
+def de_beleza(nome, frase):
+    """O produto é de beleza (maquiagem, pele, cabelo, unha, perfume), uma penteadeira ou um espelho? Pelo nome dele, como no zíper."""
+    texto = nome or frase or ""
+    return (bool(re.search(_DE_BELEZA, texto, re.I)) and not re.search(_NAO_E_DE_BELEZA, texto, re.I)
+            or bool(re.search(_E_O_ESPELHO, texto, re.I)) and not re.search(_NAO_E_O_ESPELHO, texto, re.I))
+
+
 def de_amarrar(nome, frase):
     """
     O produto é um calçado de amarrar (tênis, chuteira, coturno)? Pelo nome dele, como no zíper. O calçado sem cadarço, também o chinelo,
@@ -633,8 +666,8 @@ def de_usar(nome, frase):
 def a_do_produto(nome, frase):
     """
     A cena que o próprio produto é: MOSTRADOR no relógio, PERSIANA na persiana, PORTA na fechadura e no capacho, FOCO na placa de Pix e na
-    de QR code, FAROL no farol e na lanterna do carro, da moto e da bicicleta, TECLADO no teclado, CADERNO no caderno, CORTINA na cortina,
-    "" nos outros. Pelo nome dele, como no zíper.
+    de QR code, FAROL no farol e na lanterna do carro, da moto e da bicicleta, TECLADO no teclado, CADERNO no caderno, CAMARIM no espelho,
+    CORTINA na cortina, "" nos outros. Pelo nome dele, como no zíper.
     """
     texto = nome or frase or ""
     if de_relogio(nome, frase):
@@ -651,6 +684,8 @@ def a_do_produto(nome, frase):
         return TECLADO
     if re.search(_E_O_CADERNO, texto, re.I) and de_escola(nome, frase):
         return CADERNO
+    if re.search(_E_O_ESPELHO, texto, re.I) and not re.search(_NAO_E_O_ESPELHO, texto, re.I):
+        return CAMARIM
     return CORTINA if re.search(_DE_CORTINA, texto, re.I) and not re.search(_NAO_E_CORTINA, texto, re.I) else ""
 
 
@@ -673,7 +708,7 @@ SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOG
                  GIZ: de_escola, NUVENS: de_nuvem, FOLHINHA: de_folga, MOSTRADOR: de_relogio, VAPOR: de_banheiro, CADARCO: de_amarrar,
                  PALETO: de_terno, SEDA: de_caixa_com_papel, PLASTICO: de_embalar, FAROL: de_farol,
                  TECLADO: de_computador, CADERNO: de_escola, LENCOL: de_movel, BUSCA: de_busca,
-                 CONVERSA: de_conversa}
+                 CONVERSA: de_conversa, CAMARIM: de_beleza}
 # As que quem diz se servem é a frase, em qualquer produto: a IA não as escolhe, e elas se revezam com as que combinam.
 PELA_FRASE = (BUSCA, CONVERSA)
 
@@ -684,12 +719,12 @@ def serve_na_frase(cena, frase):
 
 
 # Sem a escolha da IA, a que se reveza com a das palavras do produto.
-TAMBEM = {GIZ: CADERNO, LENCOL: PERSIANA}
+TAMBEM = {GIZ: CADERNO, LENCOL: PERSIANA, CAMARIM: CORTINA}
 # As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas nem num sapato (de_usar).
 SO_COM_MOTIVO = (PERSIANA, AZULEJO, PORTA)
 # As que tapam o quadro inteiro até a frase acabar.
 TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR,
-              PALETO, SEDA, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA)
+              PALETO, SEDA, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM)
 
 
 def _no_corpo(cena, nome, frase):
@@ -788,7 +823,7 @@ SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("
         FOCO: ("foco", 0.60, 0.22), VAPOR: ("vapor", 0.0, 0.30), CADARCO: ("cadarco", 0.0, 0.44), PALETO: ("paleto", 0.0, 0.42),
         SEDA: ("seda", 0.0, 0.40), PLASTICO: ("plastico", 0.55, 0.42), FAROL: ("farol", 0.52, 0.50),
         TECLADO: ("teclado", 2.50, 0.46), CADERNO: ("caderno", 0.0, 0.44), LENCOL: ("lencol", 0.02, 0.48),
-        BUSCA: ("busca", 2.50, 0.52), CONVERSA: ("conversa", 2.00, 0.46)}
+        BUSCA: ("busca", 2.50, 0.52), CONVERSA: ("conversa", 2.00, 0.46), CAMARIM: ("camarim", 1.42, 0.44)}
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10

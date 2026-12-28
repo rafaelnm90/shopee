@@ -3,7 +3,7 @@
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
 cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do
-caderno e do lençol do móvel (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas
+caderno, do lençol do móvel e das lâmpadas do camarim (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas
 de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o
 da busca, o da conversa e o do caderno, com teclas, toques, bolhas, folha e livro gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`,
 do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o
@@ -12,7 +12,7 @@ apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a te
 desenho_da_viseira.Viseira.quanto_abriu; desenho_da_conversa.ENTRA, LIDO e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
 desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
 desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado, que o som lê de lá;
-desenho_do_caderno.VIRA): mudou o tempo lá, muda aqui.
+desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO, que o som lê de lá): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
@@ -638,12 +638,36 @@ def conversa(pacote):
     return np.tanh((som + _a_janela(np.arange(len(som)) / R - ANTES_DA_RESPOSTA)) * 1.8)
 
 
+def camarim(_pacote):
+    """
+    As fileiras de lâmpadas que acendem, uma a cada passo e um pouco mais aguda que a de antes, com o zumbido quente delas crescendo por
+    baixo, e o clarão macio da imagem no espelho, com o ar da câmera que entra.
+    """
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import desenho_do_camarim as desenho
+
+    som = np.zeros(int((desenho.ANTES + 1.25) * R))
+    for k in range(desenho.FILEIRAS):
+        t, tom = np.arange(int(0.10 * R)) / R, 2 ** (k / 24)
+        estalo = _no_pico(filtrado(SORTE.standard_normal(len(t)), 1300, 5200)) * np.exp(-t / 0.0024)
+        corpo = np.sin(2 * np.pi * 430 * tom * t) * np.exp(-t / 0.013) + 0.16 * np.sin(2 * np.pi * 2150 * tom * t) * np.exp(-t / 0.020)
+        por(som, (0.34 * estalo + 0.66 * corpo) * np.clip(t / 0.0006, 0, 1), desenho.PASSO * k + 0.03, 0.42 + 0.03 * k)
+    t = np.arange(len(som)) / R - desenho.ANTES
+    zumbe = sum(forca * np.sin(2 * np.pi * hz * t) for hz, forca in ((120, 1.0), (240, 0.5), (360, 0.28), (600, 0.10)))
+    som += zumbe * 0.035 * np.clip((t + desenho.ANTES) / 1.1, 0, 1) ** 1.5 * np.clip((0.55 - t) / 0.45, 0, 1)
+    for de, ate, volume, sobe, desce in ((120, 1100, 0.62, 0.13, 0.34), (900, 3400, 0.30, 0.22, 0.26), (2600, 7000, 0.08, 0.10, 0.16)):
+        ar = _no_pico(filtrado(SORTE.standard_normal(len(t)), de, ate))
+        entra = np.where(t < sobe, np.clip(t / sobe, 0, 1) ** 1.6, np.exp(-np.clip(t - sobe, 0, None) / desce))
+        som += ar * volume * entra * np.clip((1.22 - t) / 0.25, 0, 1)
+    return np.tanh(som * 1.5)
+
+
 def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
                       ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno),
-                      ("lencol", lencol), ("busca", busca), ("conversa", conversa)):
+                      ("lencol", lencol), ("busca", busca), ("conversa", conversa), ("camarim", camarim)):
         if so_este not in ("", nome):
             continue
         som = faz(das_teclas if faz in (teclado, caderno, busca, conversa) else pacote)
