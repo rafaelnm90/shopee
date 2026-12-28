@@ -1281,6 +1281,26 @@ def test_uma_leitura_fora_do_lugar_nao_para_a_aula():
     assert olho.olhar({"estado": "tocando", "posicao": 2802}, 2812) is None and olho.maior == 2802
 
 
+def test_o_pedaco_que_o_video_pula_e_visto_em_duas_leituras():
+    # Em 28/12/2026, a aula 6 do curso 38 (1376 s) saiu com 938 s, dada como inteira: uns segundos depois do play, o site levou o vídeo ao
+    # ponto em que ela tinha parado.
+    olho = cursos_robo.OlhoNaAula(duracao=1376)
+    for segundos, posicao in ((3, 3), (6, 6), (9, 446)):
+        assert olho.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None and olho.buraco is None
+    assert olho.olhar({"estado": "tocando", "posicao": 449}, 12) is None and olho.buraco == (6, 446)
+    # Uma leitura só fora do lugar, para a frente ou para trás, e o vídeo que carrega e segue de onde estava não são pulo.
+    for leituras in (((3, 3), (6, 446), (9, 9), (12, 12)), ((3, 3), (50, 50), (53, 20), (56, 56), (59, 59)), ((3, 3), (90, 6), (93, 9))):
+        olho = cursos_robo.OlhoNaAula(duracao=1376)
+        for segundos, posicao in leituras:
+            olho.olhar({"estado": "tocando", "posicao": posicao}, segundos)
+        assert olho.buraco is None, leituras
+    # No fim da aula, o que vem adiantado é o vídeo seguinte, que o site abre de onde ele tinha parado: não falta nada.
+    curta = cursos_robo.OlhoNaAula(duracao=60)
+    for segundos, posicao in ((3, 3), (57, 57), (60, 200), (63, 203)):
+        curta.olhar({"estado": "tocando", "posicao": posicao}, segundos)
+    assert curta.pulou and curta.buraco is None
+
+
 def test_a_posicao_sem_as_horas_do_celular_vem_marcada():
     # Tocando, a sessão de mídia guarda a posição de quando o vídeo começou a tocar: sem as horas, ela não serve.
     celular = CelularDoVolume(midia=DUMP_DA_MIDIA)
@@ -1354,11 +1374,13 @@ class AulaNoCelular(CelularDoVolume):
     """
     O celular de mentira com a aula no Chrome: a página abre como em abre (o tipo e o porquê de ir_para_o_endereco),
     toca no play e para sozinha aos `dura` s do vídeo; comeca_em: o segundo do vídeo em que o play começa (o site
-    lembra onde a pessoa parou).
+    lembra onde a pessoa parou); pula: (aos tantos s, para o segundo tal), o site que só leva o vídeo a esse ponto
+    depois de ele começar.
     """
 
-    def __init__(self, relogio, dura=60, carrega=False, abre=("com vídeo", ""), comeca_em=0, **opcoes):
+    def __init__(self, relogio, dura=60, carrega=False, abre=("com vídeo", ""), comeca_em=0, pula=None, **opcoes):
         super().__init__(**opcoes)
+        self.pula = pula
         self.relogio, self.dura, self.carrega, self.abre, self.comeca_em = relogio, dura, carrega, abre, comeca_em
         self.comeco, self.pausada, self.eventos = None, False, []
 
@@ -1370,7 +1392,7 @@ class AulaNoCelular(CelularDoVolume):
     def reiniciar(self, d):
         """O Reiniciar do player: o vídeo, pausado, volta ao começo, e o play seguinte toca dali."""
         self.eventos.append("reiniciar")
-        self.comeca_em, self.comeco, self.pausada = 0, None, False
+        self.comeca_em, self.comeco, self.pausada, self.pula = 0, None, False, None
         return True
 
     def shell(self, partes):
@@ -1389,6 +1411,8 @@ class AulaNoCelular(CelularDoVolume):
         if self.comeco is None:
             return SEM_SESSOES
         posicao = self.comeca_em + self.relogio() - self.comeco
+        if self.pula and posicao >= self.pula[0]:
+            posicao += self.pula[1] - self.pula[0]
         if self.pausada or posicao >= self.dura:
             return _sessao_do_chrome(2, min(posicao, self.dura))
         if self.carrega and posicao >= 20:
@@ -1884,6 +1908,32 @@ def test_o_video_adiantado_volta_ao_comeco_e_a_gravacao_comeca_de_novo(bm, tmp_p
     celular = AulaNoCelular(lambda: tempo[0], dura=600, comeca_em=200, volume=2)
     feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=lambda d: True)
     assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.NAO_DO_INICIO) and len(gravadores) == 2
+
+
+def test_o_video_que_pula_um_pedaco_volta_ao_comeco_e_e_gravado_de_novo(bm, tmp_path):
+    # O site do curso 38 começa o vídeo do zero e, uns segundos depois, o leva ao ponto em que a aula tinha parado: a gravação saía com um
+    # pedaço a menos e valia como inteira.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, pula=(6, 440))
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=celular.reiniciar)
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 2 and celular.eventos.count("reiniciar") == 1
+    assert tempo[0] > 600
+    # Sem como voltar ao começo, a aula fica pela metade, e a noite segue para a seguinte.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, pula=(6, 440))
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=lambda d: False)
+    assert feito[:2] == (True, False) and feito[2].startswith(f"{cursos_robo.PULOU_UM_PEDACO} (de ") and tempo[0] < 30
+    assert cursos_robo.no_video_pela_metade(feito[2])
+
+
+def test_a_gravacao_mais_curta_que_a_aula_nunca_e_inteira(bm, tmp_path, monkeypatch):
+    # Também com o pulo que as leituras não viram: o tempo gravado tem de ter o tamanho da aula (pedido do Rafael, 27/12/2026).
+    monkeypatch.setattr(cursos_robo.OlhoNaAula, "_conferir_o_pulo", lambda olho, posicao, segundos: None)
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, pula=(6, 440))
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=celular.reiniciar)
+    assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.PULOU_UM_PEDACO) and feito[2].endswith("s gravados de 600 s)")
+    assert not cursos_robo.falta_tempo(572, 600) and cursos_robo.falta_tempo(560, 600) and not cursos_robo.falta_tempo(5, None)
 
 
 # A barra do player com o vídeo pausado, na forma do Chrome do Motorola (24/11/2026), com o endereço inventado.
