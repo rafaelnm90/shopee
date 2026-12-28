@@ -23,13 +23,15 @@ import sys
 from datetime import datetime, timedelta
 
 import db
+import epocas
 import registro_processos
 from fuso import fuso_horario
 
 logger = logging.getLogger(__name__)
 
 # {"prontos": [envio], "dia": "AAAA-MM-DD", "tentativas": n, "fora": [ids dos que a gaveta olhou e não quis]}. De cada envio:
-# "video_id", "arquivo" (o nome dele na PASTA), "passos", "botoes", "estilo", "item", "assinatura" e "guardado_em".
+# "video_id", "arquivo" (o nome dele na PASTA), "passos", "botoes", "estilo", "item", "assinatura", "epoca" (a data do comércio com que o
+# produto combinava) e "guardado_em".
 CHAVE = "gaveta_dos_amigos"
 PASTA = os.path.expanduser("~/shopee_video/gaveta")
 TAMANHO = 2
@@ -53,6 +55,7 @@ REGISTRO = "shopee_video"
 PROCESSO = "grupo dos amigos: gaveta"
 GUARDADO, ENTREGUE, NAO_SERVE, SAIU = "guardado", "entregue", "não serve", "saiu da gaveta"
 SEM_O_ANUNCIO, VELHO, SEM_O_ARQUIVO = "o anúncio saiu da Shopee", "passou da validade", "o arquivo sumiu"
+FORA_DE_EPOCA = "a festa dele já passou"
 VISTO_E_TIRADO = "o Claude viu e tirou"
 
 
@@ -173,11 +176,16 @@ def tirar(video_id, porque=""):
 
 
 def os_que_servem(recebidos=(), agora=None):
-    """Os vídeos prontos para quem já recebeu os produtos recebidos (itemId), do mais velho para o mais novo; o vencido sai."""
-    servem = []
+    """
+    Os vídeos prontos para quem já recebeu os produtos recebidos (itemId), do mais velho para o mais novo; saem o vencido e o da festa
+    que passou enquanto ele esperava.
+    """
+    servem, passaram = [], {nome for _data, nome in epocas.festas_que_passaram(agora)}
     for envio in ler()["prontos"]:
         if _idade(envio, agora) >= VALIDADE:
             tirar(envio.get("video_id"), VELHO)
+        elif envio.get("epoca") in passaram:
+            tirar(envio.get("video_id"), FORA_DE_EPOCA)
         elif not os.path.exists(caminho(envio)):
             tirar(envio.get("video_id"), SEM_O_ARQUIVO)
         elif envio.get("item") not in recebidos:

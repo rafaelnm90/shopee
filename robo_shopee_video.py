@@ -4816,20 +4816,21 @@ def com_os_bonus(opcoes, agora=None):
     1), do que está na lista dos mais vendidos da semana (P324 1), do que custa o mínimo do cupom do vídeo com valor e
     mínimo (P338 1) e do que já vendeu pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles
     (bonus_da_escolha); o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale, com
-    "passou". Com uma só, nada muda. E "destaques", quantos vídeos em destaque a página do produto tem (None sem a
-    contagem), que a na_ordem_da_escolha olha.
+    "passou". Com uma só, os pontos não mudam, mas o "passou" vem: o grupo dos amigos não recebe esse vídeo. E "destaques", quantos
+    vídeos em destaque a página do produto tem (None sem a contagem), que a na_ordem_da_escolha olha.
     """
     epoca, contados = None, destaques.contagens(agora)
     opcoes = [dict(opcao, destaques=contados.get(opcao["item"])) for opcao in
               marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(opcoes, agora), agora), agora)]
+    com_nome = [o for o in opcoes if o["item"] and o["nome"]]
+    passados = so_da_festa_que_passou(com_nome, agora)
+    for opcao in opcoes:
+        opcao["passou"] = opcao["item"] in passados
     if len(opcoes) > 1:
-        com_nome = [o for o in opcoes if o["item"] and o["nome"]]
         combinam, epoca = combinam_com_a_epoca(com_nome, agora)
-        passados = so_da_festa_que_passou(com_nome, agora)
         for opcao in opcoes:
             if combinam.get(opcao["item"]):
                 opcao["epoca"] = epoca[1]
-            opcao["passou"] = opcao["item"] in passados
             opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"], opcao["campeao"],
                                                 opcao["tendencia"])
             opcao["pontos"] *= PESO_DEPOIS_DA_FESTA if opcao["passou"] else 1

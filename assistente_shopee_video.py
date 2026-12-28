@@ -600,9 +600,12 @@ PROCESSO_DA_ESCOLHA_DO_AMIGO = "grupo dos amigos: escolha do vídeo"
 async def na_ordem_do_amigo(fonte=FONTE_PADRAO, agora=None):
     """
     Os próximos vídeos da fonte na ordem em que um amigo do grupo os recebe: os que pagam pelo menos o mínimo por venda, na ordem do
-    valor, com os FICAM_PARA_O_RAFAEL melhores no fim deles, e depois os que pagam menos; [] sem o que comparar.
+    valor, com os FICAM_PARA_O_RAFAEL melhores no fim deles, e depois os que pagam menos; [] sem o que comparar. O que só serve para
+    a festa que já passou é o último de todos: em 28/12/2026, uns potes de Natal vinham antes dos 3 melhores.
     """
-    ordem = await na_ordem_do_valor(fonte, agora, para_outro=True)
+    todos = await na_ordem_do_valor(fonte, agora, para_outro=True)
+    passados = [video for video in todos if video["escolha"].get("passou")]
+    ordem = [video for video in todos if not video["escolha"].get("passou")]
     pagam = [video for video in ordem if not video["escolha"]["pouco"]]
     dele = pagam[FICAM_PARA_O_RAFAEL:] + pagam[:FICAM_PARA_O_RAFAEL]
     if ordem:
@@ -610,7 +613,7 @@ async def na_ordem_do_amigo(fonte=FONTE_PADRAO, agora=None):
                                      "um dos que pagam mais" if len(pagam) > FICAM_PARA_O_RAFAEL else
                                      "um dos que ficariam para o Rafael" if pagam else "nenhum paga o mínimo",
                                      f"{len(pagam)} de {len(ordem)} acima do mínimo", ok=None)
-    return dele + [video for video in ordem if video["escolha"]["pouco"]]
+    return dele + [video for video in ordem if video["escolha"]["pouco"]] + passados
 
 
 async def _oferta_do_link(link, vez):
@@ -665,7 +668,7 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
     return [dict(opcao["video"], escolha=dict(
         {campo: opcao.get(campo) for campo in ("valor", "preco", "vendas", "nota", "epoca", "mais_vendido", "tendencia", "cupom", "campeao",
                                                "do_dia", "destaques")},
-        entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA,
+        entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA, passou=bool(opcao.get("passou")),
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
         irmao=videos_dos_campeoes.irmao_de(opcao["video"]["id"]),
         exclusiva=videos_dos_campeoes.das_exclusivas(opcao["video"]["id"]),
@@ -2445,7 +2448,7 @@ async def preparar_para_a_gaveta(bot, admin_id, agora=None, fonte=FONTE_PADRAO):
     amigo = {"id": gaveta.DONO, "mencao": gaveta.QUEM, "grupo": None, "gaveta": True}
     de_fora = gaveta.de_fora()
     for video in await na_ordem_do_amigo(fonte, agora):
-        if video["escolha"]["pouco"] or video["id"] in de_fora:
+        if video["escolha"]["pouco"] or video["escolha"].get("passou") or video["id"] in de_fora:
             continue
         with tempfile.TemporaryDirectory() as pasta:
             resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, amigo=amigo)
@@ -2893,7 +2896,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
                 return NAO_SERVE_PARA_A_GAVETA
             await asyncio.to_thread(gaveta.guardar, {
                 "video_id": video["id"], "passos": passos, "botoes": botoes, "estilo": vez_da_narracao.get("estilo") or "",
-                "item": item, "assinatura": assinatura}, arquivo, agora)
+                "item": item, "assinatura": assinatura, "epoca": (video.get("escolha") or {}).get("epoca") or ""}, arquivo, agora)
             registrar(video["id"], STATUS_NA_GAVETA, "", agora, item=item, amigo=dono, assinatura=assinatura)
             return NA_GAVETA
         # O vídeo do amigo vai só com a edição do servidor: a do Claude é dos vídeos automáticos do Rafael ("apenas para
