@@ -121,22 +121,86 @@ def _as_teclas(desce):
     return pe * 0.55 * (1 - tampo) + tampo * (1.25 - 0.45 * linha[:, None]) + beira * 1.5, tampo, letra
 
 
-class Teclado:
+class Digitada:
     """
-    O teclado de uma cena que se revela em `revela`; frase: a desenho_da_cena.Frase dela, com o lugar de cada linha digitada; partes: a
-    frase em partes; escrever(quadro): a põe inteira no quadro (uint8).
+    A frase de uma cena digitada letra por letra, com o cursor na frente (a do teclado e a da barra de busca, desenho_da_busca). frase: a
+    desenho_da_cena.Frase dela, com o lugar de cada linha digitada; partes: a frase em partes; inteira(quadro): a põe inteira no quadro
+    (uint8). teclas: [(a hora, a tecla, a linha, quantas letras dela já ficam escritas)].
     """
 
-    def __init__(self, revela, frase, partes, escrever):
-        self.revela, self.frase = revela, frase
-        # O que é digitado: [(a hora, a tecla, a linha, quantas letras dela já ficam escritas)].
-        horas, self.teclas = iter(cena_da_frase.teclas_da_frase(partes)), []
+    def __init__(self, revela, frase, partes, inteira):
+        self.frase, self.teclas = frase, []
+        horas = iter(cena_da_frase.teclas_da_frase(partes))
         for n, linha in enumerate(frase.digitadas):
             self.teclas += [(revela - next(horas), _sem_acento(letra), n, k + 1) for k, letra in enumerate(linha["texto"])]
+        self._guardar(inteira)
+
+    def _guardar(self, inteira):
+        """A frase inteira, com quanto do fundo passa por ela e a tinta, e as faixas da tela de cada linha digitada."""
+        no_preto, no_branco = (np.full((ALTURA, LARGURA, 3), tom, np.uint8) for tom in (0, 255))
+        inteira(no_preto)
+        inteira(no_branco)
+        self.tinta = no_preto.astype(np.float32)
+        self.passa = np.clip((no_branco.astype(np.float32) - self.tinta) / 255, 0, 1)
+        self.linhas, de = [], round(self.frase.y_do_fio + 7 * E)
+        for linha in self.frase.digitadas:
+            ate = round(linha["base"] + 0.32 * linha["alta"])
+            self.linhas.append(dict(linha, de=de, ate=ate))
+            de = ate
+        self.linhas[-1]["ate"] = min(ALTURA, self.linhas[-1]["ate"] + round(30 * E))
+
+    def _ate_a_letra(self, linha, k):
+        """Onde estão as k primeiras letras da linha (0 a 1), com a sombra perto delas, sem pegar a ponta da seguinte."""
+        imagem = Image.new("L", (LARGURA, linha["ate"] - linha["de"]), 0)
+        if k:
+            ImageDraw.Draw(imagem).text((linha["x"], linha["base"] - linha["de"]), linha["texto"][:k], font=linha["letra"], fill=255,
+                                        anchor="ls")
+        return np.clip(cv2.GaussianBlur(np.asarray(imagem, np.float32) / 255, (0, 0), 2.5 * E) * 6, 0, 1)[..., None]
+
+    def escrever(self, quadro, t):
+        """A frase até a letra já digitada, com o cursor na frente, no quadro (float, 0 a 255)."""
+        ja_foram = [tecla for tecla in self.teclas if tecla[0] <= t + 1e-6]
+        n, k = ja_foram[-1][2:] if ja_foram else (0, 0)
+        de, ate = round((self.frase.de - 14) * E), self.linhas[0]["de"]
+        entra = base.suave(t / 0.34)
+        quadro[de:ate] = quadro[de:ate] * (1 - (1 - self.passa[de:ate]) * entra) + self.tinta[de:ate] * entra
+        x = np.arange(LARGURA, dtype=np.float32)[None]
+        for i, linha in enumerate(self.linhas[:n + 1]):
+            de, ate = linha["de"], linha["ate"]
+            ja = 1.0 if i < n or k == len(linha["texto"]) else self._ate_a_letra(linha, k)
+            tinta, passa = self.tinta[de:ate], self.passa[de:ate]
+            # A letra que acabou de sair ainda está quente.
+            quente = np.zeros_like(x)
+            for hora, _tecla, dela, quantas in ja_foram[-6:]:
+                if dela == i:
+                    da, a = (linha["x"] + linha["letra"].getlength(linha["texto"][:q]) for q in (quantas - 1, quantas))
+                    quente += ((x >= da) & (x < a)) * math.exp(-(t - hora) / 0.09)
+            if quente.any():
+                quente = cv2.GaussianBlur(quente, (0, 0), 4)[..., None]
+                tinta = np.minimum(tinta * (1 + 0.35 * quente) + 46 * quente * (1 - passa), 255)
+            quadro[de:ate] = quadro[de:ate] * (1 - (1 - passa) * ja) + tinta * ja
+        self._o_cursor(quadro, self.linhas[n], k, t - (ja_foram[-1][0] if ja_foram else -1.0))
+
+    def _o_cursor(self, quadro, linha, k, parado):
+        """O cursor fica aceso enquanto alguém digita e, parado, pisca."""
+        if parado > 0.20 and int((parado - 0.20) / 0.13) % 2 == 0:
+            return
+        x = round(linha["x"] + linha["letra"].getlength(linha["texto"][:k]) + 8 * E)
+        de, ate, larga = round(linha["base"] - 0.80 * linha["alta"]), round(linha["base"] + 0.14 * linha["alta"]), round(3 * E)
+        quadro[de:ate, x:x + larga] = np.float32(self.frase.tinta["fio"])
+
+
+class Teclado:
+    """
+    O teclado de uma cena que se revela em `revela`; frase, partes e inteira: os da Digitada.
+    """
+
+    def __init__(self, revela, frase, partes, inteira):
+        self.revela, self.frase, self.digitada = revela, frase, Digitada(revela, frase, partes, inteira)
+        self.teclas = self.digitada.teclas
         self.lugares = onde_ficam()
         self._desenhar_o_teclado()
         self._deitar_na_mesa()
-        self._guardar_a_frase(escrever)
 
     # --- O teclado ---
 
@@ -231,62 +295,6 @@ class Teclado:
         tela = no_ar[..., None] * np.float32(AR) + no_led[..., None] * luz + brilha[..., None] * (0.55 * np.float32(BRANCA) + 0.45 * cor)
         return np.dstack([tela, self.corpo]).astype(np.float32)
 
-    # --- A frase ---
-
-    def _guardar_a_frase(self, escrever):
-        """A frase inteira, com quanto do fundo passa por ela e a tinta, e as faixas da tela de cada linha digitada."""
-        no_preto, no_branco = (np.full((ALTURA, LARGURA, 3), tom, np.uint8) for tom in (0, 255))
-        escrever(no_preto)
-        escrever(no_branco)
-        self.tinta = no_preto.astype(np.float32)
-        self.passa = np.clip((no_branco.astype(np.float32) - self.tinta) / 255, 0, 1)
-        self.linhas, de = [], round(self.frase.y_do_fio + 7 * E)
-        for linha in self.frase.digitadas:
-            ate = round(linha["base"] + 0.32 * linha["alta"])
-            self.linhas.append(dict(linha, de=de, ate=ate))
-            de = ate
-        self.linhas[-1]["ate"] = min(ALTURA, self.linhas[-1]["ate"] + round(30 * E))
-
-    def _ate_a_letra(self, linha, k):
-        """Onde estão as k primeiras letras da linha (0 a 1), com a sombra perto delas, sem pegar a ponta da seguinte."""
-        imagem = Image.new("L", (LARGURA, linha["ate"] - linha["de"]), 0)
-        if k:
-            ImageDraw.Draw(imagem).text((linha["x"], linha["base"] - linha["de"]), linha["texto"][:k], font=linha["letra"], fill=255,
-                                        anchor="ls")
-        return np.clip(cv2.GaussianBlur(np.asarray(imagem, np.float32) / 255, (0, 0), 2.5 * E) * 6, 0, 1)[..., None]
-
-    def _escrever(self, quadro, t):
-        """A frase até a letra já digitada, com o cursor na frente, no quadro (float, 0 a 255)."""
-        ja_foram = [tecla for tecla in self.teclas if tecla[0] <= t + 1e-6]
-        n, k = ja_foram[-1][2:] if ja_foram else (0, 0)
-        de, ate = round((self.frase.de - 14) * E), self.linhas[0]["de"]
-        entra = base.suave(t / 0.34)
-        quadro[de:ate] = quadro[de:ate] * (1 - (1 - self.passa[de:ate]) * entra) + self.tinta[de:ate] * entra
-        x = np.arange(LARGURA, dtype=np.float32)[None]
-        for i, linha in enumerate(self.linhas[:n + 1]):
-            de, ate = linha["de"], linha["ate"]
-            ja = 1.0 if i < n or k == len(linha["texto"]) else self._ate_a_letra(linha, k)
-            tinta, passa = self.tinta[de:ate], self.passa[de:ate]
-            # A letra que acabou de sair ainda está quente.
-            quente = np.zeros_like(x)
-            for hora, _tecla, dela, quantas in ja_foram[-6:]:
-                if dela == i:
-                    da, a = (linha["x"] + linha["letra"].getlength(linha["texto"][:q]) for q in (quantas - 1, quantas))
-                    quente += ((x >= da) & (x < a)) * math.exp(-(t - hora) / 0.09)
-            if quente.any():
-                quente = cv2.GaussianBlur(quente, (0, 0), 4)[..., None]
-                tinta = np.minimum(tinta * (1 + 0.35 * quente) + 46 * quente * (1 - passa), 255)
-            quadro[de:ate] = quadro[de:ate] * (1 - (1 - passa) * ja) + tinta * ja
-        self._o_cursor(quadro, self.linhas[n], k, t - (ja_foram[-1][0] if ja_foram else -1.0))
-
-    def _o_cursor(self, quadro, linha, k, parado):
-        """O cursor fica aceso enquanto alguém digita e, parado, pisca."""
-        if parado > 0.20 and int((parado - 0.20) / 0.13) % 2 == 0:
-            return
-        x = round(linha["x"] + linha["letra"].getlength(linha["texto"][:k]) + 8 * E)
-        de, ate, larga = round(linha["base"] - 0.80 * linha["alta"]), round(linha["base"] + 0.14 * linha["alta"]), round(3 * E)
-        quadro[de:ate, x:x + larga] = np.float32(self.frase.tinta["fio"])
-
     # --- O quadro ---
 
     def no_tempo(self, imagem, t):
@@ -305,7 +313,7 @@ class Teclado:
         no_ar = cv2.resize(clarao, (LARGURA, ALTURA), interpolation=cv2.INTER_LINEAR)[self.de:self.ate]
         tapa = faixa[..., 3:]
         tela[self.de:self.ate] = tela[self.de:self.ate] * (1 - tapa) + _na_tela(faixa[..., :3] + 0.40 * no_ar * tapa)
-        self._escrever(tela, t)
+        self.digitada.escrever(tela, t)
         return tela if raio is None else self._com_a_roda(tela, imagem, t, p, raio)
 
     def _com_a_roda(self, tela, imagem, t, p, raio):

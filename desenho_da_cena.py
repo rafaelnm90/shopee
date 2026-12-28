@@ -23,7 +23,8 @@ desabotoa e se abre (desenho_do_paleto.py); no que vem na caixa, a caixa com o p
 embala, o plástico esticado, que uma lâmina corta (desenho_do_plastico.py); e, no que é de carro ou de moto, o farol na garagem, que
 acende, e a luz dele cresce até encher a tela (desenho_do_farol.py); e, no que é de computador, a frase digitada num teclado com luz, no
 escuro, e o Enter, de onde a luz corre e deixa a imagem (desenho_do_teclado.py); e, no que é de escola, também a capa de um caderno, que
-vira na espiral, com a imagem no lugar da folha (desenho_do_caderno.py). O último quadro é o 1º do vídeo, para um emendar no outro.
+vira na espiral, com a imagem no lugar da folha (desenho_do_caderno.py); e, na frase de quem procurou e achou, a barra de busca em que ela
+é digitada, e que se abre na imagem (desenho_da_busca.py). O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s, "carro": true, no farol do que é de carro}. Os
@@ -47,6 +48,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import desenho_do_tecido
 import desenho_dos_estilos as base
 import desenho_dos_fogos
+import desenho_da_busca
 import desenho_da_folhinha
 import desenho_da_lousa
 import desenho_da_onda
@@ -72,9 +74,9 @@ LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embac
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
-TECLADO, CADERNO, LENCOL = "teclado", "caderno", "lencol"
+TECLADO, CADERNO, LENCOL, BUSCA = "teclado", "caderno", "lencol", "busca"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: desenho_do_tecido.VOO[desenho_do_tecido.VENTO], FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
@@ -83,12 +85,14 @@ REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.
              MOSTRADOR: desenho_do_mostrador.REVELACAO, FOCO: desenho_do_foco.REVELACAO, VAPOR: desenho_do_vapor.REVELACAO,
              CADARCO: desenho_do_cadarco.REVELACAO, PALETO: desenho_do_paleto.REVELACAO, SEDA: desenho_da_seda.REVELACAO,
              PLASTICO: desenho_do_plastico.REVELACAO, FAROL: desenho_do_farol.REVELACAO, TECLADO: desenho_do_teclado.REVELACAO,
-             CADERNO: desenho_do_caderno.REVELACAO, LENCOL: desenho_do_tecido.VOO[desenho_do_tecido.PUXADO]}
+             CADERNO: desenho_do_caderno.REVELACAO, LENCOL: desenho_do_tecido.VOO[desenho_do_tecido.PUXADO],
+             BUSCA: desenho_da_busca.REVELACAO}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
                 PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05,
                 GIZ: 1.05, PORTA: 1.05, NUVENS: 1.05, FOLHINHA: 1.05, MOSTRADOR: 1.03, FOCO: 1.04, VAPOR: 1.05, CADARCO: 1.05,
-                PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05, CADERNO: 1.05, LENCOL: 1.05}
+                PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05, CADERNO: 1.05, LENCOL: 1.05,
+                BUSCA: 1.03}
 
 # --- A frase ---
 
@@ -109,6 +113,7 @@ MEIO_NO_CADARCO = 300                   # o dela no cadarço: em cima do laço
 MEIO_NO_PALETO = 300                    # o dela no paletó: dentro da gola
 MEIO_NO_FAROL = 300                     # o dela na garagem: em cima do guidão da moto
 MEIO_NO_TECLADO = 300                   # o dela no escuro: em cima do teclado
+MEIO_NA_BUSCA, RESPIRO_NA_BUSCA = 462, 40       # o dela na barra de busca, acima da seta, e o que a linha miúda fica acima da barra
 # De 70 a 650 px dos 720: o app corta 47 px de cada lado (edicao_video.VISIVEL_NO_APP), e a letra não encosta na beira da tela.
 # A do livro e a da porta são as de dentro da moldura (a do caderno, igual à do livro, a da capa sem a espiral); a do mostrador, a de
 # dentro dos riscos dos minutos; e a do paletó, a de dentro da gola.
@@ -127,6 +132,7 @@ ENTRADAS = {"cima": (0.04, 0.34), "fio": (0.12, 0.40), "meio": (0.20, 0.40), "fo
 A_RESPOSTA_ENTRA = (0.62, 0.24)         # a 2ª fala: quanto antes de a imagem se revelar, e em quanto tempo
 BRILHO = 0.62                           # s que o brilho leva para atravessar a parte forte
 SAIDA_DA_FRASE = 0.20
+FOLGA_DA_MASCARA = 40                   # em volta do texto de cada máscara, para as sombras dele
 
 
 @lru_cache(None)
@@ -146,7 +152,7 @@ def _que_cabe(texto, arquivo, peso, tamanho, menor, larga=LARGURA_DA_FRASE):
 
 def _mascara(texto, letra, espaco=0.0):
     """(máscara L do texto, com uma folga em volta para as sombras, a linha de base dele, a largura do texto), em px do vídeo."""
-    folga = videos.px(40)
+    folga = videos.px(FOLGA_DA_MASCARA)
     sobe, desce = letra.getmetrics()
     larguras = [letra.getlength(c) + espaco for c in texto] if espaco else []
     largura = sum(larguras) - espaco if espaco else letra.getlength(texto)
@@ -190,22 +196,25 @@ class Frase:
     As partes da frase, já desenhadas no tamanho do vídeo, com o lugar de cada uma; no_quadro as põe no quadro, no tempo t. As
     contas do lugar são na tela menor, e de e ate (a faixa que ela ocupa) também. tinta: as cores dela (DE_SEMPRE ou NO_CLARO).
     A frase em duas falas (cena_da_frase.em_duas_falas) tem a "resposta" embaixo, que entra pouco antes de a imagem se revelar.
+    esquerda: onde as linhas começam, no lugar do meio da tela; sem o fio, e a linha miúda `respiro` px mais longe delas; menores: a menor
+    letra da parte forte e a das linhas do meio.
     """
 
-    def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE, tinta=None):
-        self.revela, self.tinta = revela, tinta or DE_SEMPRE
+    def __init__(self, frase, revela, meio=MEIO_DA_FRASE, larga=LARGURA_DA_FRASE, tinta=None, esquerda=None, respiro=0,
+                 menores=(MENOR_DA_FORTE, MENOR_DO_MEIO)):
+        self.revela, self.tinta, self.esquerda = revela, tinta or DE_SEMPRE, esquerda
         self.entradas = dict(ENTRADAS, resposta=(max(0.0, revela - A_RESPOSTA_ENTRA[0]), A_RESPOSTA_ENTRA[1]))
         letra_dela, sombra = self.tinta["letra"], self.tinta["sombra"]
         # Onde cada linha é escrita, para quem a digita (desenho_do_teclado): o texto, a letra, o x em que ele começa e a linha de base.
         self.digitadas = []
         linhas = [linha for linha in frase.get("linhas") or () if linha]
         forte = frase["forte"]
-        tamanho = _que_cabe(forte, SERIFA, 700, LETRA_DA_FORTE, MENOR_DA_FORTE, larga)
-        do_meio = min([LETRA_DO_MEIO] + [_que_cabe(linha, SERIFA, 500, LETRA_DO_MEIO, MENOR_DO_MEIO, larga) for linha in linhas])
+        tamanho = _que_cabe(forte, SERIFA, 700, LETRA_DA_FORTE, menores[0], larga)
+        do_meio = min([LETRA_DO_MEIO] + [_que_cabe(linha, SERIFA, 500, LETRA_DO_MEIO, menores[1], larga) for linha in linhas])
         # As alturas, de cima para baixo: a linha miúda, o fio, o meio e a parte forte.
         altura_de_cima = (LETRA_DE_CIMA + 14) if frase.get("cima") else 0
         da_resposta = FOLGA_DA_RESPOSTA + LETRA_DA_RESPOSTA * 1.12 if frase.get("resposta") else 0
-        altura = altura_de_cima + 12 + len(linhas) * do_meio * 1.12 + tamanho * 1.10 + da_resposta
+        altura = altura_de_cima + 12 + respiro + len(linhas) * do_meio * 1.12 + tamanho * 1.10 + da_resposta
         y = max(TOPO_DA_FRASE, meio - altura / 2)
         self.de, self.ate = y, y + altura           # a faixa da tela que ela ocupa
         self.partes = []
@@ -216,7 +225,8 @@ class Frase:
             self._por("cima", _com_as_sombras(mascara, letra_dela, suaves, sombra), E * (y + LETRA_DE_CIMA) - linha_de_base)
         y += altura_de_cima
         self.y_do_fio = E * y
-        y += 12
+        y += 12 + respiro
+        self.do_texto = y                           # o alto das linhas, embaixo da miúda
         for n, linha in enumerate(linhas):
             mascara, linha_de_base, larga_dela = _mascara(linha, _fonte(SERIFA, videos.px(do_meio), 500))
             y += do_meio * 1.12
@@ -236,11 +246,16 @@ class Frase:
             self._digitada(frase["resposta"], letra, larga_dela, E * (self.ate - LETRA_DA_RESPOSTA * 0.26), E * LETRA_DA_RESPOSTA)
 
     def _digitada(self, texto, letra, largura, linha_de_base, alta):
-        x = (LARGURA - math.ceil(largura)) / 2
+        x = (LARGURA - math.ceil(largura)) / 2 if self.esquerda is None else E * self.esquerda
         self.digitadas.append({"texto": texto, "letra": letra, "x": x, "base": linha_de_base, "alta": alta})
 
+    def _x_de(self, largura):
+        """O x de uma máscara dessa largura: no meio da tela ou, com a esquerda marcada, com o texto, sem a folga dela, começando ali."""
+        return (LARGURA - largura) / 2 if self.esquerda is None else E * self.esquerda - videos.px(FOLGA_DA_MASCARA)
+
     def _por(self, nome, imagem, y, atraso=0.0):
-        self.partes.append((nome, imagem, (LARGURA - imagem.shape[1]) / 2, y, atraso))
+        x = (LARGURA - imagem.shape[1]) / 2 if nome == "cima" else self._x_de(imagem.shape[1])
+        self.partes.append((nome, imagem, x, y, atraso))
 
     def _entrada(self, nome, t, atraso=0.0):
         """De 0 a 1: rápida no começo e bem devagar no fim, como a do molde."""
@@ -266,7 +281,7 @@ class Frase:
             p = 1.0 if inteira else self._entrada(nome, t, atraso)
             if p > 0:
                 base.colar(quadro, imagem, x, y + 17 * E * (1 - p) + sobe, alfa=p * some, borrao=4 * E * (1 - p))
-        p = self._entrada("fio", t)
+        p = self._entrada("fio", t) if self.esquerda is None else 0
         if p > 0:
             meia = 70 * E * p
             xx = np.abs(np.arange(LARGURA, dtype=np.float32) - LARGURA / 2) / max(meia, 1)
@@ -280,7 +295,7 @@ class Frase:
             largura, altura = self.mascara_forte.size
             brilho = base.suave((t - (self.revela - BRILHO * 0.72)) / BRILHO)
             cor = _ouro(largura, altura, brilho, self.tinta["ouro"])
-            x, y = (LARGURA - largura) / 2, self.y_da_forte + 23 * E * (1 - p) + sobe
+            x, y = self._x_de(largura), self.y_da_forte + 23 * E * (1 - p) + sobe
             base.colar(quadro, self.sombra_da_forte, x, y, alfa=p * some)
             base.colar(quadro, np.dstack([cor, np.asarray(self.mascara_forte, np.float32)]).astype(np.uint8), x, y, alfa=p * some)
 
@@ -1101,10 +1116,13 @@ class Cena:
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, SEDA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER,
                 VISEIRA: MEIO_NA_VISEIRA, PORTA: MEIO_NA_PORTA, FOLHINHA: MEIO_NA_FOLHINHA, MOSTRADOR: MEIO_NO_MOSTRADOR,
                 FOCO: MEIO_NO_FOCO, CADARCO: MEIO_NO_CADARCO, PALETO: MEIO_NO_PALETO,
-                FAROL: MEIO_NO_FAROL, TECLADO: MEIO_NO_TECLADO}.get(self.cena, MEIO_DA_FRASE)
+                FAROL: MEIO_NO_FAROL, TECLADO: MEIO_NO_TECLADO, BUSCA: MEIO_NA_BUSCA}.get(self.cena, MEIO_DA_FRASE)
         larga = {LIVRO: LARGURA_NO_LIVRO, CADERNO: LARGURA_NO_LIVRO, PORTA: LARGURA_NA_PORTA, MOSTRADOR: LARGURA_NO_MOSTRADOR,
-                 PALETO: LARGURA_NO_PALETO}.get(self.cena, LARGURA_DA_FRASE)
-        self.frase = Frase(plano["frase"], self.revela, meio, larga, tinta)
+                 PALETO: LARGURA_NO_PALETO, BUSCA: desenho_da_busca.LARGA_DO_TEXTO}.get(self.cena, LARGURA_DA_FRASE)
+        # Na barra de busca, as linhas começam depois da lupa, com a miúda em cima da barra.
+        na_barra = {"esquerda": desenho_da_busca.DO_TEXTO, "respiro": RESPIRO_NA_BUSCA,
+                    "menores": desenho_da_busca.MENORES} if self.cena == BUSCA else {}
+        self.frase = Frase(plano["frase"], self.revela, meio, larga, tinta, **na_barra)
         self.fogos = desenho_dos_fogos.Fogos(self.revela, E * self.frase.de, E * self.frase.ate) if self.cena == FOGOS else None
         self.onda = desenho_da_onda.Onda(self.revela) if self.cena == ONDA else None
         self.viseira = desenho_da_viseira.Viseira(self.revela, self.quadro) if self.cena == VISEIRA else None
@@ -1123,11 +1141,13 @@ class Cena:
         self.farol = desenho_do_farol.Farol(self.revela, bool(plano.get("carro"))) if self.cena == FAROL else None
         self.caderno = desenho_do_caderno.Caderno(self.revela, desenho_do_caderno.tom_da_capa(plano.get("cor"))) \
             if self.cena == CADERNO else None
-        # O giz e o teclado escrevem a frase já pronta, antes do brilho que passa por ela nas outras.
+        # O giz, o teclado e a barra de busca escrevem a frase já pronta, antes do brilho que passa por ela nas outras.
         def inteira(quadro):
             self.frase.no_quadro(quadro, self.revela - 0.5, fica=True, inteira=True)
         self.lousa = desenho_da_lousa.Lousa(self.revela, inteira) if self.cena == GIZ else None
         self.teclado = desenho_do_teclado.Teclado(self.revela, self.frase, plano["frase"], inteira) if self.cena == TECLADO else None
+        self.busca = (desenho_da_busca.Busca(self.revela, self.frase, plano["frase"], inteira, plano.get("cor"))
+                      if self.cena == BUSCA else None)
 
     def _atras_da_frase(self, t):
         """Por linha da tela menor, quanto do galão da cortina se apaga atrás das letras, com as pontas macias."""
@@ -1189,8 +1209,8 @@ class Cena:
         elif self.cena == VISEIRA:
             # A frase vai colada na viseira e sobe com ela.
             pronta = self.viseira.no_tempo(imagem, lambda vidro: self.frase.no_quadro(vidro, t, fica=True), t)
-        elif self.cena in (GIZ, TECLADO):
-            pronta = (self.lousa or self.teclado).no_tempo(imagem, t)
+        elif self.cena in (GIZ, TECLADO, BUSCA):
+            pronta = (self.lousa or self.teclado or self.busca).no_tempo(imagem, t)
         elif self.cena == PORTA:
             # A frase vai pintada na porta e gira com ela.
             pronta = self.porta.no_tempo(imagem, lambda folha: self.frase.no_quadro(folha, min(t, self.revela), fica=True), t)
