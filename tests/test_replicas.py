@@ -125,6 +125,30 @@ def test_a_sonda_guarda_quem_vende_num_caso_e_diz_so_contagens(monkeypatch, caps
     assert achado["itens"] == [{"itemId": "77", "shopType": []}, None] and list(achado["buscas"]) == ["chinelo tal"]
 
 
+def test_a_sonda_tambem_diz_a_marca_que_a_ia_ve_na_foto(monkeypatch, capsys, tmp_path):
+    # Antes de mudar o NO_PEDIDO, o Claude confere a pergunta nova com as fotos de produtos que ele já conhece.
+    import casos_robo
+    import edicao_video
+    import postador_shopee_video as ps
+    anuncios = {"1": {"productName": "Mochila Escolar", "imageUrl": "a", "shopType": []},
+                "2": {"productName": "Tênis da Marca", "imageUrl": "b", "shopType": [1]},
+                "3": {"productName": "Garrafa Térmica", "imageUrl": "c", "shopType": []},
+                "4": {"productName": "Sem Foto", "imageUrl": "", "shopType": []}}
+
+    async def quem_vende(item):
+        return anuncios.get(item)
+    monkeypatch.setattr(api_shopee, "quem_vende", quem_vende)
+    monkeypatch.setattr(casos_robo, "guardar", lambda *_a, **_k: str(tmp_path))
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: endereco.encode() if endereco else None)
+    respostas, perguntas = {b"a": '{"marca": "Famosa"}', b"b": '{"marca": "Outra"}', b"c": '{"marca": ""}'}, []
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", lambda pergunta, imagens: perguntas.append(pergunta) or respostas[imagens[0][0]])
+    assert replicas.sonda({"itens": ["1", "2", "3", "4", "5"], "olhar": True}) == 0
+    assert "Fotos olhadas: 3; com marca: 2; sairiam: 1" in capsys.readouterr().out
+    marcas = json.loads((tmp_path / "achado.json").read_text(encoding="utf-8"))["marcas"]
+    assert [m and (m["marca"], m["sairia"]) for m in marcas] == [("Famosa", True), ("Outra", False), ("", False), None, None]
+    assert "Mochila Escolar" in perguntas[0] and "imitação" in perguntas[0] and "no vídeo ou" not in perguntas[0]
+
+
 @pytest.mark.parametrize("item", ["", None, "abc"])
 def test_quem_vende_sem_o_numero_nao_chama_a_api(monkeypatch, item):
     monkeypatch.undo()

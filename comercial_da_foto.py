@@ -133,7 +133,8 @@ PROMPT_DA_FOTO = (
     '- "no_chao": é um móvel ou outra coisa que fica no chão da casa, e não em cima de uma mesa ou bancada (cadeira, banqueta, cômoda, '
     "rack, sapateira, berço, bicicleta, mala grande)?\n"
     '- "graus": de quanto acima a câmera o vê: 0 bem de frente, na altura dele; 15 um pouco de cima; 45 bem de cima; 90 de cima.\n'
-    '- "personagem": há nele personagem de desenho, filme ou jogo, time de futebol, ou o logo de uma marca famosa que parece cópia?\n'
+    '- "personagem": há nele personagem de desenho, filme ou jogo, time de futebol, o logo de uma marca famosa que parece cópia, ou uma '
+    "imitação dela (o nome com uma letra trocada, o logo quase igual, a estampa de letras e símbolos repetidos que copia a dela)?\n"
     '- "detalhes": os dois pontos do produto que mais dão vontade de comprar, vistos de perto (o acabamento, a costura, o painel, o '
     "fecho, o material), longe um do outro, cada um como [y, x], de 0 a 1000 na foto.\n"
     '- "cenario" e "segundo": os dois lugares que mais combinam com ele, diferentes um do outro, entre estes: {cenarios}.\n'
