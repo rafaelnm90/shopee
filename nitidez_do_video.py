@@ -329,11 +329,14 @@ def contar(quantos=40):
 
 
 def _lado_a_lado(antes, depois, destino):
-    """Três instantes dos dois vídeos, com o miolo da tela no tamanho de verdade: em cima o de antes, embaixo o refeito."""
+    """
+    Três instantes dos dois vídeos, com o miolo da tela no tamanho de verdade: em cima o de antes, embaixo o refeito. Pelo tempo, nunca pela
+    conta dos quadros: a imagem do original pode começar um pouco depois do som, e o refeito já vem com esse pedaço.
+    """
     duracao, linhas = videos.duracao(antes), []
     for video in (antes, depois):
         pedacos = [f"[0:v]fps={videos.QUADROS_POR_SEGUNDO},{videos.FILTRO_DA_EDICAO},crop=640:900:220:560,"
-                   f"select='gte(n,{round(duracao * parte * videos.QUADROS_POR_SEGUNDO)})',setpts=N/TB[p{n}]"
+                   f"select='gte(t,{duracao * parte:.3f})',setpts=N/TB[p{n}]"
                    for n, parte in enumerate((0.2, 0.5, 0.8))]
         linhas.append(destino + f".{len(linhas)}.png")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-filter_complex",
