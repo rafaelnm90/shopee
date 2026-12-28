@@ -130,6 +130,21 @@ def test_a_chamada_nao_manda_para_link_nem_diz_que_a_loja_e_nossa(escrita, certa
     assert textos["chamada"] == pronta and textos["vantagem"] == "Não amassa"
 
 
+@pytest.mark.parametrize("escrita, certa", [
+    ("Garanta o seu calça jeans", "Garanta a sua calça jeans"), ("Garanta a sua relógio", "Garanta o seu relógio"),
+    ("Garanta o seu cadeiras", "Garanta as suas cadeiras"), ("Garanta o seu iluminação de led", "Garanta a sua iluminação de led"),
+    ("Leve a sua aspirador", "Leve o seu aspirador"), ("Garanta o seu chinelos", "Garanta os seus chinelos"),
+    ("Leve o kit taças de vidro", "Leve o kit de taças de vidro"),
+    # O que a terminação não diz, ou engana, fica como veio.
+    *((certo, certo) for certo in (
+        "Garanta o seu pijama", "Garanta o seu sofá", "Garanta o seu porta joias", "Garanta o seu guarda-roupa", "Garanta o seu tênis",
+        "Garanta a sua moto elétrica", "Garanta o seu óculos", "Garanta o seu colchão", "Garanta o seu kit de taças", "Garanta o seu!",
+        "Garanta o seu kit 2 cadeiras", "Garanta o seu kit simples", "Garanta o seu quebra cabeça", "Garanta a sua flor"))])
+def test_o_seu_da_chamada_concorda_com_o_produto(escrita, certa):
+    # Amostra de 28/12/2026: "Garanta o seu calça jeans" e "Garanta o seu kit taças e bowl de vidro".
+    assert edicao_video._vantagem_e_chamada({"chamada": escrita}, {})["chamada"] == certa
+
+
 def test_a_chamada_cortada_pelo_tamanho_nao_fica_com_a_frase_pela_metade():
     # Amostra de 24/12/2026: "Garanta já o seu na nossa lojinha" tem uma letra a mais que o tamanho e foi cortada antes
     # de o lugar que não existe sair: a caixa vermelha disse "GARANTA JÁ O SEU NA NOSSA".

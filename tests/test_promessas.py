@@ -180,14 +180,15 @@ def test_a_frase_so_afirma_o_que_alguem_disse_ou_mostrou():
     # O material e o que imagem nenhuma prova: só com o nome ou a fala dizendo.
     for texto, prova in (("Bolsa de couro de verdade", "Bolsa Feminina Couro Ecológico"), ("Tecido 100% algodão", "Camiseta de Algodao"),
                          ("Água gelada por 24 horas", "Garrafa Térmica 24 horas"), ("Fica fresquinha a noite toda", "Pijama 12h Fresco"),
-                         ("Não vaza na mochila", "Pote Hermético"), ("Dispensa ferro", "Camisa Que Não Amassa")):
+                         ("Não vaza na mochila", "Pote Hermético"), ("Dispensa ferro", "Camisa Que Não Amassa"),
+                         ("Toque acetinado que não faz bolinha", "Jogo de Lençol Anti Bolinhas")):
         assert promessas.sem_prova(texto, "Produto Novo") == promessas.AFIRMA_SEM_PROVA and promessas.sem_prova(texto, prova) == "", texto
     # A garrafa virada um segundo na imagem não prova que ela não vaza na bolsa (26/12/2026).
     vaza, virada = "Não vaza nada dentro da bolsa", "a garrafa de cabeça para baixo, sem vazar"
     assert promessas.sem_prova(vaza, "Garrafa Térmica 1L", virada) == promessas.AFIRMA_SEM_PROVA
     assert promessas.sem_prova(vaza, "Garrafa Térmica 1L", virada, a_imagem_confere=True) == promessas.AFIRMA_SEM_PROVA
     assert promessas.sem_prova(vaza, "Garrafa Térmica 1L Tampa Vedada") == ""
-    for texto in ("Conforto o dia todo", "Estojo com elásticos", "Corta piso e cerâmica", "Guarda sem amarrotar", "Vazio cabe na gaveta"):
+    for texto in ("Tira as bolinhas da roupa", "Conforto o dia todo", "Estojo com elásticos", "Corta piso e cerâmica", "Guarda sem amarrotar", "Vazio cabe na gaveta"):
         assert promessas.sem_prova(texto, "Produto Novo") == "", texto
     # A da 1ª resposta e a vantagem também saem; com a fala dizendo, ficam.
     textos = {"gancho": "O tecido estica", "vantagem": "Estica e volta"}

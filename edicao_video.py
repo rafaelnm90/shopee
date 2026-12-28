@@ -3655,7 +3655,7 @@ def _vantagem_e_chamada(dados, textos):
         if chave == "chamada":
             # O lugar que não existe sai antes do corte pelo tamanho: cortada antes, "Garanta já o seu na nossa lojinha"
             # ia para a tela como "Garanta já o seu na nossa" (amostra de 24/12/2026).
-            bruto = em_duas_frases(chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6)))
+            bruto = em_duas_frases(com_o_nome_certo(chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6))))
         limpo = _texto_certo(bruto, maximo)
         if chave == "chamada" and len(bruto) > maximo and len(limpo.split()) < 3:
             limpo = CHAMADA_DE_RESERVA
@@ -3758,6 +3758,38 @@ def em_duas_frases(chamada):
     """A chamada com as duas frases separadas: "Garanta o seu! Toque aqui embaixo"."""
     import re
     return re.sub(_COLADAS, lambda achado: f"{achado.group(1)}! {achado.group(2).capitalize()}", chamada or "", flags=re.I)
+
+
+# "Garanta o seu calça jeans" e "o seu kit taças e bowl de vidro" (amostra de 28/12/2026): a IA copia o "o seu" do pedido sem o fazer
+# concordar com o produto. O servidor acerta pela terminação do nome dele; o que ela não diz (tênis, kit, sofá) fica como veio, e os
+# nomes que enganam (o pijama, o porta-joias, a moto) estão nas duas listas.
+_O_SEU = r"\b([oa]s?) (seus?|suas?) (\w+)\b(?!-)"
+_DELE_EM_A = {"pijama", "mapa", "sistema", "aroma", "programa", "cinema", "planeta", "dia", "diadema", "ima",
+              *"porta guarda para lava seca saca tira corta limpa cata mata apara conta tapa puxa quebra vira espanta espreme afia".split()}
+_DELA_EM_O = {"moto", "foto", "flor", "cor", "oculos"}
+_KIT_SEM_O_DE = (r"\b(kit|jogo|conjunto) (?!(?:de|do|da|dos|das|com|sem|para|pra|mais|tr[êe]s|seis|dois|duas|v[áa]rios|v[áa]rias|simples|gr[áa]tis)\b)"
+                 r"([^\W\d]+s)\b")
+
+
+def com_o_nome_certo(chamada):
+    """A chamada com "o seu" concordando com o nome do produto ("a sua calça jeans") e com o "de" do kit ("kit de taças")."""
+    import re
+
+    def acertar(achado):
+        artigo, dono, nome = achado.groups()
+        simples = "".join(_sem_acento(nome))
+        um_so = simples[:-1] if simples.endswith("s") else simples
+        if {simples, um_so} & (_DELE_EM_A | _DELA_EM_O):
+            return achado.group(0)
+        dela = bool(re.search(r"(?:a|[çs]ão|ções|sões|dades?|gem|gens)$", nome[:-1] if nome.endswith("as") else nome, re.I))
+        dele = not dela and bool(re.search(r"(?:o|or|ores)$", nome[:-1] if nome.endswith("os") else nome, re.I))
+        if not dela and not dele:
+            return achado.group(0)
+        varios = nome.endswith("s")
+        certo = (("as suas" if varios else "a sua") if dela else ("os seus" if varios else "o seu"))
+        return f"{certo.capitalize() if artigo[0].isupper() else certo} {nome}" if certo != f"{artigo} {dono}".lower() else achado.group(0)
+
+    return re.sub(_KIT_SEM_O_DE, r"\1 de \2", re.sub(_O_SEU, acertar, chamada or "", flags=re.I), flags=re.I)
 
 
 # Nos estilos do servidor, a legenda da fala vai grande no meio da tela: com a pessoa (ou a nossa narração) já chamando para o
