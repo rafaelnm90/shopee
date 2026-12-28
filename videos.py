@@ -199,6 +199,9 @@ def mesmo_som(de, para):
     inteira, segundo = musica_de_antes(de)
     if inteira:
         lembrar_a_musica(para, inteira, segundo)
+    arquivo, segundo, mudou, nossa = fundo_da_voz(de) or ("", 0.0, 0.0, False)
+    if arquivo:
+        lembrar_o_fundo(para, arquivo, segundo, mudou, nossa)
 
 
 def lembrar_a_fala(caminho, palavras):
@@ -442,9 +445,31 @@ MUSICA_CHEIA = {"musica_aconchegante.m4a": 22.857, "musica_animada.m4a": 8.136, 
                 "musica_tecnologia.m4a": 8.571, "musica_tropical.m4a": 9.6}
 
 
+# O compasso de cada uma, em segundos: a volta dela ao fim do arquivo cai nele, sem tropeçar.
+COMPASSO_DA_MUSICA = {"musica_aconchegante.m4a": 2.85714, "musica_animada.m4a": 2.0339, "musica_calma.m4a": 3.07692,
+                      "musica_divertida.m4a": 1.93548, "musica_elegante.m4a": 2.6087, "musica_energia.m4a": 1.875,
+                      "musica_fofa.m4a": 2.30769, "musica_misterio.m4a": 2.5, "musica_romantica.m4a": 3.33333,
+                      "musica_tecnologia.m4a": 2.14286, "musica_tropical.m4a": 2.4}
+# A abertura mais comprida, a foto do começo e a cena da frase (cena_da_frase.tempos): ela toca o que vem logo antes, na música, do que
+# segue no vídeo. Com a do vídeo começando na parte cheia, a abertura caía inteira na introdução, de 1 a 15 dB mais baixa, e a capa
+# e a frase do começo iam quase mudas (medido em 28/12/2026).
+ABERTURA_MAIS_LONGA = 5.5
+
+
 def comeco_da_parte_cheia(musica):
     """O segundo em que a música de fundo (o caminho dela) fica cheia; 0 na que não está na tabela."""
     return MUSICA_CHEIA.get(os.path.basename(musica or ""), 0.0)
+
+
+def comeco_depois_da_abertura(musica):
+    """
+    O segundo da música em que começa o vídeo que ela já abriu: a abertura, até a mais comprida, fica na parte cheia dela, e o vídeo
+    segue do ponto em que a abertura parou, no começo de um compasso. 0 na que não está na tabela.
+    """
+    compasso = COMPASSO_DA_MUSICA.get(os.path.basename(musica or ""))
+    if not compasso:
+        return comeco_da_parte_cheia(musica)
+    return round(comeco_da_parte_cheia(musica) + math.ceil(ABERTURA_MAIS_LONGA / compasso) * compasso, 3)
 
 
 def _capa_do_resto_na_abertura(indice, passagem=0.0):
@@ -1072,6 +1097,44 @@ def som_por_janela(caminho, janela=0.5, timeout=120):
     return volumes
 
 
+def volume_nos_trechos(trechos, db, rampa):
+    """
+    O filtro do ffmpeg que muda o volume em db dentro de cada trecho [(início, fim)], com uma rampa de `rampa` s de cada lado, fora
+    dele, e deixa o resto como está: a música que baixa sob cada fala, ou que sobe onde a voz para. "" sem trechos.
+    """
+    if not trechos:
+        return ""
+    soma = "+".join(f"min(1\\,max(0\\,min((t-{a - rampa:.2f})/{rampa}\\,({b + rampa:.2f}-t)/{rampa})))" for a, b in trechos)
+    return f"volume=eval=frame:volume='pow(10\\,{db}*min(1\\,{soma})/20)'"
+
+
+# Onde uma voz para: as janelas seguidas em que ela fica PAUSA_ABAIXO dB abaixo da parte alta dela. Vale para o arquivo só da voz: a
+# narração, ou a fala que a separação tirou da música, que deixa um resto dela bem baixinho.
+JANELA_DA_PAUSA, PAUSA_ABAIXO = 0.05, 26.0
+
+
+def pausas_da_voz(voz, minimo, comeca, duracao):
+    """
+    [(início, fim)] de cada pausa de `minimo` s ou mais de uma voz sozinha num arquivo (voz), nos segundos do vídeo de `duracao` s em que
+    ele entra no segundo `comeca`: entre as frases, antes da 1ª e depois da última. [] sem dar para medir.
+    """
+    volumes = som_por_janela(voz, janela=JANELA_DA_PAUSA)
+    if not volumes:
+        return []
+    alta = sorted(volumes)[int(len(volumes) * 0.9)]
+    volumes = [-100.0] * round(comeca / JANELA_DA_PAUSA) + volumes
+    volumes += [-100.0] * (round(duracao / JANELA_DA_PAUSA) - len(volumes))
+    pausas, desde = [], None
+    for i, volume in enumerate([*volumes, 0.0]):
+        if volume < alta - PAUSA_ABAIXO:
+            desde = i if desde is None else desde
+        elif desde is not None:
+            if (i - desde) * JANELA_DA_PAUSA >= minimo - 1e-6:
+                pausas.append((round(desde * JANELA_DA_PAUSA, 2), round(i * JANELA_DA_PAUSA, 2)))
+            desde = None
+    return pausas
+
+
 # A música do próprio vídeo na abertura (a foto do começo e a cena da frase): o vídeo começa do zero depois dela, e a música
 # que começa baixinha (um fade, o fim da frase de antes) deixava um buraco bem quando a imagem se revela (visto em 24/12/2026).
 # O som da abertura sai do trecho dela que emenda na primeira batida, e toca até ela. DECISOES.md, Shopee Vídeo.
@@ -1163,6 +1226,33 @@ def musica_de_antes(video):
     with _trava_das_medidas:
         inteira, segundo = _musicas_inteiras.get(marca, ("", 0.0)) if marca is not None else ("", 0.0)
     return (inteira, segundo) if inteira and os.path.exists(inteira) else ("", 0.0)
+
+
+# O que o robô pôs por baixo da narração (narracao_shopee_video), a nossa música ou o som do próprio vídeo: a abertura toca a mesma, sem
+# separar a voz dela. {a marca do narrado: (o arquivo, o segundo dele em que o vídeo começa, quantos dB ele mudou, se é a nossa)}
+_fundos_da_voz = OrderedDict()
+
+
+def lembrar_o_fundo(video, arquivo, segundo, mudou, nossa):
+    """Guarda o que toca por baixo da narração do vídeo (fundo_da_voz)."""
+    marca = marca_do_arquivo(video)
+    if marca is None:
+        return
+    with _trava_das_medidas:
+        _fundos_da_voz[marca] = (arquivo, segundo, mudou, nossa)
+        while len(_fundos_da_voz) > MEDIDAS_GUARDADAS:
+            _fundos_da_voz.popitem(last=False)
+
+
+def fundo_da_voz(video):
+    """
+    (o arquivo, o segundo dele em que o vídeo começa, quantos dB ele mudou ao entrar, se é a nossa música) do que toca por baixo da
+    narração do vídeo; None no vídeo que não foi narrado aqui ou sem o arquivo.
+    """
+    marca = marca_do_arquivo(video)
+    with _trava_das_medidas:
+        fundo = _fundos_da_voz.get(marca) if marca is not None else None
+    return fundo if fundo and os.path.exists(fundo[0]) else None
 
 
 # A música acaba no vídeo ou foi cortada nele? A que acaba já vem baixando antes do fim; a cortada está no volume dela, ou some num

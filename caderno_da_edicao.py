@@ -68,6 +68,12 @@ def _sem_os_bytes(dados):
     return {chave: valor for chave, valor in (dados or {}).items() if not isinstance(valor, (bytes, bytearray))}
 
 
+def _a_nossa_por_baixo(video):
+    """[o nome, o segundo em que ela começa, quantos dB mudou] da nossa música por baixo da narração (videos.fundo_da_voz); [] sem ela."""
+    arquivo, segundo, mudou, nossa = videos.fundo_da_voz(video) or ("", 0.0, 0.0, False)
+    return [os.path.basename(arquivo), segundo, mudou] if nossa else []
+
+
 def guardar(de_quem, video, foto, produto, argumentos, respostas, feito, painel=None, agora=None):
     """
     O caderno de uma edição, numa pasta própria (a marca dela: a hora e de quem foi): o vídeo como a edição o recebeu, a foto do anúncio
@@ -89,7 +95,7 @@ def guardar(de_quem, video, foto, produto, argumentos, respostas, feito, painel=
             # A 2ª foto dos produtos a mais não vem: a miniatura só troca de imagem com ela.
             "argumentos": {chave: valor for chave, valor in argumentos.items() if chave not in ("anotar", "outras_fotos")},
             "anotado": _sem_os_bytes(argumentos.get("anotar")), "respostas": list(respostas), "feito": list(feito),
-            "fala": videos.fala_lembrada(video), "painel": painel or {},
+            "fala": videos.fala_lembrada(video), "por_baixo_da_voz": _a_nossa_por_baixo(video), "painel": painel or {},
         }
         with open(os.path.join(pasta, DADOS), "w", encoding="utf-8") as arquivo:
             json.dump(dados, arquivo, ensure_ascii=False, default=str)

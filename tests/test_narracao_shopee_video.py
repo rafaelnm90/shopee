@@ -3,6 +3,8 @@ narracao_shopee_video: a narração por voz de IA nos vídeos sem fala (as amost
 ao ar, P355 1).
 """
 import os
+import shutil
+import subprocess
 import wave
 
 import pytest
@@ -11,6 +13,7 @@ import edicao_video
 import narracao_shopee_video as narracao
 import promessas
 import registro_processos
+import videos
 from conftest import inserir
 
 
@@ -63,12 +66,58 @@ def test_a_voz_vai_por_cima_do_som_do_video_baixinho():
 
 
 def test_no_video_mudo_a_musica_vai_baixinho_do_comeco_ao_fim():
-    comando = narracao.comando_da_mistura("v.mp4", "f.wav", "s.mp4", 9, 0.0, -12.0, musica="m.m4a")
-    # O laço da música vem antes da entrada dela.
-    assert comando[comando.index("m.m4a") - 3:comando.index("m.m4a") + 1] == ["-stream_loop", "-1", "-i", "m.m4a"]
-    assert "[2:a]volume=-12.0dB[fundo]" in comando[comando.index("-filter_complex") + 1]
+    comando = narracao.comando_da_mistura("v.mp4", "f.wav", "s.mp4", 9, 0.0, -12.0, musica="midia/musica_fofa.m4a")
+    filtros = comando[comando.index("-filter_complex") + 1]
+    assert comando[comando.index("midia/musica_fofa.m4a") - 1] == "-i"
+    # Da parte cheia dela em diante, em volta: da introdução, os primeiros 9 s iam uns 19 dB mais baixos (28/12/2026).
+    comeca = videos.comeco_depois_da_abertura("midia/musica_fofa.m4a")
+    assert comeca > videos.MUSICA_CHEIA["musica_fofa.m4a"]
+    assert f"[2:a]atrim=start={comeca:g},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,volume=-12.0dB[fundo]" in filtros
     sozinha = narracao.comando_da_mistura("v.mp4", "f.wav", "s.mp4", 9, 0.0)
     assert "[voz]apad" in sozinha[sozinha.index("-filter_complex") + 1]
+
+
+# --- O fundo sobe onde a voz para (a aula de som do curso de edição, 28/12/2026) ---
+
+def test_o_fundo_sobe_nas_pausas_da_voz_sem_encostar_na_fala(monkeypatch):
+    def voz(*partes):
+        """Os volumes das janelas de 0,05 s da voz: cada parte (segundos, dB)."""
+        return [volume for segundos, volume in partes for _ in range(round(segundos * 20))]
+    # 2 s de fala, 1,5 s de pausa, 1 s de fala, uma pausa curta, 1 s de fala; ela entra aos 0,4 s de um vídeo de 9 s.
+    monkeypatch.setattr(videos, "som_por_janela", lambda arquivo, janela: voz((2, -20.0), (1.5, -60.0), (1, -22.0), (0.5, -60.0), (1, -20.0)))
+    assert videos.pausas_da_voz("v.wav", 0.8, 0.4, 9.0) == [(2.4, 3.9), (6.4, 9.0)]
+    # A rampa cabe dentro da pausa; a que vai até o fim do vídeo não desce antes dele, e a de 0,5 s fica como está.
+    r = narracao.RAMPA_DA_PAUSA
+    dentro = [pytest.approx((2.4 + r, 3.9 - r)), pytest.approx((6.4 + r, 9.0 + r))]
+    assert narracao.onde_o_fundo_sobe("v.wav", 9.0, 0.4) == dentro
+    # A fala que só começa no meio do vídeo: antes dela, o fundo já vem alto.
+    monkeypatch.setattr(videos, "som_por_janela", lambda arquivo, janela: voz((3, -70.0), (6, -20.0)))
+    assert narracao.onde_o_fundo_sobe("v.wav", 9.0) == [pytest.approx((-r, 3.0 - r))]
+    # O ruído baixo entre as palavras não é pausa, e o arquivo que não deu para medir fica sem a subida.
+    monkeypatch.setattr(videos, "som_por_janela", lambda arquivo, janela: voz((4, -20.0), (1, -40.0), (4, -20.0)))
+    assert narracao.onde_o_fundo_sobe("v.wav", 9.0) == []
+    monkeypatch.setattr(videos, "som_por_janela", lambda arquivo, janela: [])
+    assert narracao.onde_o_fundo_sobe("v.wav", 9.0) == []
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+def test_o_som_do_fundo_fica_mais_alto_na_pausa_e_igual_debaixo_da_voz(tmp_path):
+    def som(nome, expressao, segundos):
+        destino = str(tmp_path / nome)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"aevalsrc={expressao}:s=24000:d={segundos}", destino], check=True)
+        return destino
+    # Uma voz de 1 s, uma pausa de 3 s e mais 1 s de voz, por cima de um som igual do começo ao fim.
+    voz = som("voz.wav", "'0.3*sin(2*PI*300*t)*(lt(t,1)+gt(t,4))'", 5)
+    video, destino = str(tmp_path / "video.mp4"), str(tmp_path / "pronto.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=90x160:r=10:d=6", "-f", "lavfi", "-i",
+                    "aevalsrc=0.02*sin(2*PI*2000*t):s=24000:d=6", "-shortest", video], check=True)
+    sobe = narracao.onde_o_fundo_sobe(voz, 6.0, narracao.COMECO_DA_VOZ)
+    assert len(sobe) == 1                                # os 0,6 s do fim não chegam a uma pausa
+    feito = narracao.comando_da_mistura(video, voz, destino, 6.0, 0.0, 0.0, com_som=True, sobe=sobe)
+    assert not subprocess.run(feito, capture_output=True).returncode
+    volumes = videos.som_por_janela(destino, janela=0.1)
+    # No meio da pausa (2,9 s) e no fim do vídeo (5,7 s), só o fundo toca.
+    assert volumes[29] - volumes[57] == pytest.approx(narracao.SOBE_NAS_PAUSAS, abs=0.6)
 
 
 def test_o_ganho_leva_ao_volume_sem_subir_demais():
@@ -756,6 +805,7 @@ def _mistura(monkeypatch, tmp_path, medidos):
         return [("calma", "calma.m4a")]
 
     monkeypatch.setattr(narracao.subprocess, "run", rodar)
+    monkeypatch.setattr(narracao.videos, "som_por_janela", lambda caminho, janela: [])
     monkeypatch.setattr(narracao.videos, "volume_do_som", lambda caminho: medidos.get(caminho))
     monkeypatch.setattr(edicao_video, "musicas_de_fundo", musicas_de_fundo)
     return comandos, musicas, destino
@@ -772,11 +822,41 @@ def test_a_voz_vai_por_cima_do_fundo_de_como_o_video_iria_sem_ela(monkeypatch, t
         comandos, musicas, destino = _mistura(monkeypatch, tmp_path, medidos)
         assert narracao.misturar_para_postar("v.mp4", "f.wav", destino, 12.0, mudo=mudo)
         assert "calma.m4a" in comandos[0] and musicas == [{"forcar": True}]
-        assert "[2:a]volume=-14.0dB[fundo]" in comandos[0][comandos[0].index("-filter_complex") + 1]
+        assert "volume=-14.0dB" in comandos[0][comandos[0].index("-filter_complex") + 1].split("[2:a]")[1]
     # O som que não dá para medir iria no volume cheio, por cima da voz: a mistura não sai.
     comandos, musicas, destino = _mistura(monkeypatch, tmp_path, {})
     assert not narracao.misturar_para_postar("v.mp4", "f.wav", destino, 12.0, mudo=False)
     assert comandos == []
+
+
+def test_a_edicao_fica_sabendo_o_que_toca_por_baixo_da_narracao(monkeypatch, tmp_path):
+    video, musica = str(tmp_path / "v.mp4"), str(tmp_path / "musica_calma.m4a")
+    for caminho in (video, musica):
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(b"um som")
+    sobe = [(3.0, 4.0)]
+    monkeypatch.setattr(narracao, "onde_o_fundo_sobe", lambda voz, duracao, comeca: sobe if (voz, duracao, comeca) == (
+        "f.wav", 12.0, narracao.COMECO_DA_VOZ) else 1 / 0)
+    comandos, _musicas, destino = _mistura(monkeypatch, tmp_path, {video: -20.0, musica: -16.0, "f.wav": -16.0})
+    import edicao_video
+    monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda *a, **k: [("calma", musica)])
+    # O mudo: a nossa, do ponto em que ela começa no vídeo, 14 dB mais baixa.
+    assert narracao.misturar_para_postar(video, "f.wav", destino, 12.0, mudo=True)
+    assert videos.fundo_da_voz(destino) == (musica, videos.comeco_depois_da_abertura(musica), -14.0, True)
+    # O que tem o som dele: o próprio, 10 dB mais baixo.
+    assert narracao.misturar_para_postar(video, "f.wav", destino, 12.0, mudo=False)
+    assert videos.fundo_da_voz(destino) == (video, 0.0, -10.0, False)
+    # Nos dois, o fundo sobe onde a voz para.
+    assert all(videos.volume_nos_trechos(sobe, narracao.SOBE_NAS_PAUSAS, narracao.RAMPA_DA_PAUSA) in c[c.index("-filter_complex") + 1]
+               for c in comandos)
+    # Só a imagem mudou: o que se sabe do som anda com ela. Sem o arquivo no disco, não se sabe nada.
+    outro = str(tmp_path / "outro.mp4")
+    with open(outro, "wb") as arquivo:
+        arquivo.write(b"a mesma voz, outra imagem")
+    videos.mesmo_som(destino, outro)
+    assert videos.fundo_da_voz(outro) == (video, 0.0, -10.0, False)
+    os.remove(video)
+    assert videos.fundo_da_voz(outro) is None and videos.fundo_da_voz(str(tmp_path / "nenhum.mp4")) is None
 
 
 # --- As vozes do Google para as edições do Claude (pedido do Rafael de 20/12/2026) ---

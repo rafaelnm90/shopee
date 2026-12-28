@@ -990,3 +990,10 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       hora da luz dele;
     - o vidro é mais estreito que a tela: a frase é escrita na largura dele, com folga para a moldura;
     - a frase da prova passa pelas mesmas regras das de verdade: "A boca hidratada o dia inteiro" promete duração, e o robô a tirou.
+111. **A nossa música começa cheia e respira nas pausas (28/12).** A aula de som do curso de edição: a música baixa sob a fala e sobe onde a
+    voz para. O que a medida mostrou no robô:
+    - as nossas músicas têm uma introdução de 2 a 19 dB mais baixa: o vídeo começa depois dela, e a abertura toca o trecho logo antes, já cheio;
+    - num volume só por baixo da voz, os 2 segundos entre uma frase e outra soam como silêncio: o fundo sobe 6 dB na pausa de 0,8 s ou mais,
+      com 0,3 s para subir e 0,3 s para baixar, os dois dentro dela;
+    - a pausa se mede no arquivo só da voz, e não nas palavras que o reconhecimento de voz ouviu: a que ele perde não pode ganhar a música alta;
+    - a música quase muda passa por silêncio nas contas seguintes, e outra entra por cima. Quem pôs a música diz que ela está lá.

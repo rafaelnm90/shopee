@@ -804,7 +804,7 @@ def test_o_mesmo_estilo_nunca_vem_duas_vezes_seguidas(bm):     # bm: o banco com
 def test_a_musica_so_entra_no_video_sem_musica(som_do_video):
     # "Duas músicas em cima, não faz sentido" (Rafael, 21/12/2026).
     com = plano(ee.ZOEIRA, marcas={"musica": False})["som"]
-    assert com["musica"]["de"] == ee.videos.MUSICA_CHEIA["musica_calma.m4a"] and com["musica"]["ganho_db"] == ee.MUSICA_COM_VOZ
+    assert com["musica"]["de"] == videos.comeco_depois_da_abertura("musica_calma.m4a") and com["musica"]["ganho_db"] == ee.MUSICA_COM_VOZ
     assert com["original"]["ganho_db"] == 8.0 and len(com["musica"]["abaixar"]) == 1
     assert "musica" not in plano(ee.ZOEIRA, marcas={"musica": True})["som"]
     som_do_video["fundo"] = 6.0                              # a IA não ouviu, mas o fundo das pausas está cheio
@@ -975,6 +975,32 @@ def test_o_barulho_que_a_ia_tomou_por_musica_nao_deixa_o_video_sem_a_nossa(tmp_p
     # A que o robô pôs com a narração, por baixo da voz, está lá mesmo quando a medida não a acha.
     edicao_video.editar_para_postar(video, b"foto", destino, "Luminária", tem_musica=True)
     assert len(chamadas) == 1 and recebidos[-1][0] == "bruto.mp4"
+
+
+def test_no_rascunho_narrado_com_a_nossa_musica_outra_nao_entra_por_cima(tmp_path, monkeypatch):
+    # Em 28/12/2026, o vídeo sem som narrado no rascunho do robô ia com duas músicas nossas: a introdução da primeira, baixinha por
+    # baixo da voz, passava por silêncio, e quem chama a edição não dizia que ela estava lá.
+    video, destino, chamadas = str(tmp_path / "bruto.mp4"), str(tmp_path / "pronto.mp4"), []
+    musica, original = str(tmp_path / "musica_fofa.m4a"), str(tmp_path / "original.mp4")
+    for caminho in (video, musica, original):
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(b"v")
+    recebidos = _editor_que_anota(monkeypatch, {"tem_musica": False})
+    monkeypatch.setattr(videos, "palavras_faladas", lambda v: [(0.0, 0.4, "Olha")])
+    monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda v: pytest.fail("separou à toa"))
+    monkeypatch.setattr(ee, "musica_por_baixo", lambda *a: chamadas.append(a) or open(a[-1], "wb").close() or "")
+    videos.lembrar_o_fundo(video, musica, 16.154, -14.0, True)
+    edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
+    assert chamadas == [] and recebidos[-1][0] == "bruto.mp4"
+    # Por baixo da voz vai o som do próprio vídeo: o som de antes dela diz se é música ou só o barulho da cena.
+    videos.lembrar_o_fundo(video, original, 0.0, -6.0, False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda v: -20.0)
+    for musica_nele in (True, False):
+        monkeypatch.setattr(videos, "tem_batida", lambda v: musica_nele if v == original else 1 / 0)
+        monkeypatch.setattr(videos, "so_barulho", lambda v: not musica_nele if v == original else 1 / 0)
+        assert separacao_shopee_video.sem_musica(video) is not musica_nele
+        edicao_video.editar_para_postar(video, b"foto", destino, "Luminária")
+        assert len(chamadas) == (0 if musica_nele else 1)
 
 
 @pytest.mark.parametrize("palavras, marcas, fundo", [

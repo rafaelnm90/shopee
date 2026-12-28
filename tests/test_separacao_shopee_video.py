@@ -3,9 +3,12 @@ A separação da voz e da música (P367 1 e P371 1): a transformada de ida e vol
 música que abafa a fala, a mistura nova, a fala ou o canto pela IA, a separação nos vídeos que vão ao ar, a escolha dos
 vídeos das amostras e a legenda, sem o modelo de verdade.
 """
+import io
 import os
+import wave
 
 import numpy as np
+import pytest
 
 import db
 import separacao_shopee_video as sep
@@ -65,9 +68,14 @@ def test_a_mistura_nova_poe_a_fala_no_volume_das_musicas_e_a_musica_bem_baixa(mo
         return Feito()
 
     monkeypatch.setattr(sep.subprocess, "run", rodar)
+    monkeypatch.setattr(sep.videos, "duracao", lambda arquivo: 20.0)
+    monkeypatch.setattr(sep.narracao, "onde_o_fundo_sobe", lambda voz, duracao: [(3.3, 4.7)] if (voz, duracao) == ("voz.wav", 20.0) else 1 / 0)
     destino = str(tmp_path / "depois.mp4")
     assert sep.remisturar("video.mp4", ("voz.wav", "musica.wav", -18.5, -19.9), destino)
     filtros = feitos[0][feitos[0].index("-filter_complex") + 1]
+    # E sobe onde a voz para, como na narração.
+    sobe = sep.videos.volume_nos_trechos([(3.3, 4.7)], sep.narracao.SOBE_NAS_PAUSAS, sep.narracao.RAMPA_DA_PAUSA)
+    assert f"[2:a]volume=-10.1dB,{sobe}[musica]" in filtros
     # A fala sobe 2,5 dB (de -18,5 a -16) e a música desce 10,1 dB (de -19,9 a -30); a imagem vai copiada.
     assert "[1:a]volume=2.5dB" in filtros and "[2:a]volume=-10.1dB" in filtros and "normalize=0" in filtros
     assert feitos[0][feitos[0].index("-c:v") + 1] == "copy"
@@ -335,3 +343,12 @@ def test_a_separacao_do_envio_serve_tambem_para_a_abertura(monkeypatch, tmp_path
     assert sep._separar(video, destino, str(tmp_path))[0] == sep.SEM_ABAFAR and lidos == ["v.mp4", "musica.wav"]
     som, medido, batida = sep.so_a_musica(video)
     assert som.startswith(b"RIFF") and medido == -30.0 and not batida and lidos == ["v.mp4", "musica.wav"]
+    # E no vídeo que vai com a voz separada: a mesma música, no volume com que ela ficou nele, sem a subida das pausas.
+    monkeypatch.setattr(sep.videos, "volume_do_som", lambda caminho: -16.0 if "voz" in caminho else -18.0)
+    monkeypatch.setattr(sep, "porque_nao_separar", lambda video: "")
+    monkeypatch.setattr(sep, "remisturar", lambda video, separado, destino: open(destino, "wb").write(b"remisturado"))
+    assert sep._separar(video, destino, str(tmp_path))[0] == sep.FALA_SEPARADA
+    monkeypatch.setattr(sep, "separar", lambda som, prever: pytest.fail("separou de novo"))
+    with wave.open(io.BytesIO(sep.so_a_musica(destino)[0])) as arquivo:
+        ondas = np.frombuffer(arquivo.readframes(sep.TAXA), dtype="<i2") / 32768
+    assert np.abs(ondas).max() == pytest.approx(0.2 * 10 ** (-12 / 20), rel=0.02)          # de -18 a -30 LUFS

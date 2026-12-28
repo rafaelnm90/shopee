@@ -5793,11 +5793,14 @@ def _conferir_a_musica(video, textos):
             registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_VIDEO, SO_HA_BARULHO, "", ok=None)
             textos["tem_musica"] = False
         return
-    if _tem_fala(textos) or videos.palavras_faladas(video):
+    # Por baixo da nossa narração, o som que o vídeo tinha antes dela (videos.fundo_da_voz), sem separar a voz.
+    fundo = videos.fundo_da_voz(video)
+    if not fundo and (_tem_fala(textos) or videos.palavras_faladas(video)):
         achada = separacao.so_a_musica(video) if _pode_ter_musica(video) else None
         ha = bool(achada and achada[2])
     else:
-        ha = videos.tem_batida(video) and (videos.volume_do_som(video) or -99.0) >= SOM_DE_MUSICA
+        som = fundo[0] if fundo else video
+        ha = videos.tem_batida(som) and (videos.volume_do_som(som) or -99.0) >= SOM_DE_MUSICA
     if ha:
         textos["tem_musica"] = True
         registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_VIDEO, A_IA_NAO_OUVIU, "", ok=None)
@@ -5838,7 +5841,7 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
     do_plano = ((plano or {}).get("som") or {}).get("musica") or {}
     nossa = do_plano.get("arquivo") or musica
     if nossa:
-        comeca = do_plano.get("de", videos.comeco_da_parte_cheia(nossa))
+        comeca = do_plano.get("de", videos.comeco_depois_da_abertura(nossa))
         qual, base = A_QUE_SEGUE, {"arquivo": nossa, "de": comeca - duracao, "ganho_db": 0.0,
                                    "ate_db": do_plano.get("ganho_db", estilos_da_edicao.MUSICA_COM_VOZ)}
     elif videos.mudo(video):
@@ -5854,9 +5857,30 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
         qual, base = A_DO_VIDEO, {"arquivo": inteira, "de": de, "ganho_db": ganho_do_som(videos.volume_do_som(video)), "passa": batida}
         registro_processos.registrar("shopee_video", PROCESSO_DA_EMENDA, como, conta)
     else:
-        qual, base = A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, duracao, pasta)
+        qual, base = _a_de_baixo_da_narracao(video, duracao) or (A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, duracao, pasta))
     registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_COMECO, qual if base else SO_O_DA_CENA, "", ok=None)
     return base and dict(base, qual=qual)
+
+
+def _a_de_baixo_da_narracao(video, duracao):
+    """
+    (qual, base) da música que toca por baixo da narração, para a abertura (_musica_da_cena), do arquivo dela, sem separar a voz
+    (videos.fundo_da_voz): a nossa, no trecho logo antes do que segue no vídeo; ou a do próprio vídeo, no que emenda no começo dela, sem
+    base quando o som dele não é música. None no vídeo que não foi narrado aqui.
+    """
+    fundo = videos.fundo_da_voz(video)
+    if not fundo:
+        return None
+    arquivo, segundo, mudou, nossa = fundo
+    segue = round(mudou + ganho_do_som(videos.volume_do_som(video)), 1)
+    if nossa:
+        return A_QUE_SEGUE, {"arquivo": arquivo, "de": segundo - duracao, "ganho_db": 0.0, "ate_db": segue}
+    volume = videos.volume_do_som(arquivo)
+    if volume is None or not videos.soa_como_musica(arquivo):
+        return A_DO_VIDEO, None
+    _batida, de, _parecido = videos.emenda_da_musica(arquivo, duracao)
+    return A_DO_VIDEO, {"arquivo": arquivo, "de": de, "ganho_db": round(min(SOBE_SEM_A_VOZ, MUSICA_DELE_SOZINHA - volume), 1),
+                        "ate_db": segue}
 
 
 def _a_dele_sem_a_voz(video, duracao, pasta):
@@ -5972,7 +5996,7 @@ def _adiantar_as_medidas(video):
         threading.Thread(target=rostos.do_video, args=(video,), daemon=True).start()
         for medida in (videos.mudo, videos.volume_do_som, videos.batida_e_notas):
             medida(video)
-        if videos.palavras_faladas(video) and _pode_ter_musica(video):
+        if videos.palavras_faladas(video) and not videos.fundo_da_voz(video) and _pode_ter_musica(video):
             import separacao_shopee_video as separacao
             separacao.so_a_musica(video)
     ao_lado = threading.Thread(target=medir, daemon=True)
@@ -6132,7 +6156,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     if esperar_as_medidas:
         esperar_as_medidas()
         etapas.feita("som")
-    if textos and tem_musica:
+    if textos and (tem_musica or (videos.fundo_da_voz(video) or (False,))[-1]):
+        # Também no vídeo em que a nossa toca por baixo da narração: outra nossa nunca entra por cima dela.
         textos["tem_musica"] = textos["musica_certa"] = True
     elif textos and not corpo_da_skill:
         _conferir_a_musica(video, textos)

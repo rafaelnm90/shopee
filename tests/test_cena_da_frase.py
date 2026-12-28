@@ -2160,10 +2160,10 @@ assert base.em_pedacos(cinzas, {}, 47, sys.argv[1], 4, 8) == 47
 
 def test_a_nossa_que_vai_no_video_e_a_que_abre_a_cena(monkeypatch, banco, tmp_path):
     do_plano = {"som": {"musica": {"arquivo": "musica_calma.m4a", "de": 6.154, "ganho_db": -2.0}}}
-    for musica, plano in (("", do_plano), ("musica_calma.m4a", None)):
+    # Do ponto logo antes do dela no vídeo: uma emenda na outra. Na música baixinha, o vídeo começa 2 compassos dentro da parte cheia.
+    for musica, plano, antes in (("", do_plano, 4.154), ("musica_calma.m4a", None, 10.308)):
         base = edicao_video._musica_da_cena("v.mp4", {}, musica, plano, 2.0, str(tmp_path))
-        # Do ponto logo antes do dela no vídeo: uma emenda na outra.
-        assert base["arquivo"] == "musica_calma.m4a" and base["de"] == pytest.approx(4.154) and base["ate_db"] == -2.0
+        assert base["arquivo"] == "musica_calma.m4a" and base["de"] == pytest.approx(antes, abs=0.001) and base["ate_db"] == -2.0
     monkeypatch.setattr(videos, "mudo", lambda video: True)
     assert edicao_video._musica_da_cena("v.mp4", {}, "", None, 2.0, str(tmp_path)) is None
     assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_QUE_SEGUE] * 2
@@ -2199,6 +2199,45 @@ def test_no_encurtado_a_abertura_toca_o_que_vem_logo_antes_na_musica_inteira(mon
     os.remove(inteiro)
     assert edicao_video._musica_da_cena(curto, {}, "", None, 3.8, "pasta")["arquivo"] == curto
     assert _anotados(edicao_video.PROCESSO_DA_EMENDA) == [edicao_video.SEGUIDA] + [edicao_video.SEM_EMENDA] * 2
+
+
+# Em 28/12/2026, a abertura do vídeo narrado ia muda (a introdução da música some por baixo da voz, e a separação não acha nada).
+def test_no_narrado_pelo_robo_a_abertura_toca_a_que_vai_por_baixo_da_voz(monkeypatch, banco, tmp_path):
+    monkeypatch.setattr(videos, "mudo", lambda video: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda video: {"narrado.mp4": -18.0, "original.mp4": -24.0}[os.path.basename(video)])
+    monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda video: pytest.fail("separou à toa"))
+    narrado, original, musica = (str(tmp_path / nome) for nome in ("narrado.mp4", "original.mp4", "musica_fofa.m4a"))
+    for caminho in (narrado, original, musica):
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(b"um som")
+    com_voz = {"legendas": [(0.3, 2.0, "oi")]}
+    # A nossa: o trecho logo antes do que segue no vídeo, que desce para o volume dela quando a voz entra.
+    videos.lembrar_o_fundo(narrado, musica, 16.154, -14.0, True)
+    base = edicao_video._musica_da_cena(narrado, com_voz, "", None, 3.8, str(tmp_path))
+    assert base["arquivo"] == musica and base["de"] == pytest.approx(12.354) and (base["ganho_db"], base["ate_db"]) == (0.0, -12.0)
+    # A do próprio vídeo: a do arquivo de antes da voz, no trecho que emenda no começo dela.
+    videos.lembrar_o_fundo(narrado, original, 0.0, -6.0, False)
+    monkeypatch.setattr(videos, "soa_como_musica", lambda som: True)
+    monkeypatch.setattr(videos, "emenda_da_musica", lambda som, antes: (0.0, 7.5, 0.8) if (som, antes) == (original, 3.8) else 1 / 0)
+    base = edicao_video._musica_da_cena(narrado, com_voz, "", None, 3.8, str(tmp_path))
+    assert (base["arquivo"], base["de"], base["ganho_db"], base["ate_db"]) == (original, 7.5, 6.0, -4.0)
+    # O que tocava antes da voz é só o barulho da cena: a abertura vai com o som dela.
+    monkeypatch.setattr(videos, "soa_como_musica", lambda som: False)
+    assert edicao_video._musica_da_cena(narrado, com_voz, "", None, 3.8, str(tmp_path)) is None
+    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_QUE_SEGUE, edicao_video.A_DO_VIDEO, edicao_video.SO_O_DA_CENA]
+
+
+def test_a_abertura_mais_comprida_cabe_na_parte_cheia_de_cada_musica_nossa():
+    mais_longa = max(cena_da_frase.tempos(frase, cena)[1] for cena in cena_da_frase.CENAS for frase in (
+        "Achei na Shopee uma mochila que cabe a escola toda", "Eu: um chinelo macio. A Shopee: olha esse aqui"))
+    assert edicao_video.SEGUNDOS_DA_FOTO + mais_longa <= videos.ABERTURA_MAIS_LONGA
+    assert set(videos.COMPASSO_DA_MUSICA) == set(videos.MUSICA_CHEIA)
+    for musica, cheia in videos.MUSICA_CHEIA.items():
+        comeca, compasso = videos.comeco_depois_da_abertura(f"midia/{musica}"), videos.COMPASSO_DA_MUSICA[musica]
+        # A abertura começa já na parte cheia, e o vídeo, no começo de um compasso, para a volta da música não tropeçar.
+        assert comeca - videos.ABERTURA_MAIS_LONGA >= cheia - 0.001
+        assert comeca / compasso == pytest.approx(round(comeca / compasso), abs=0.01), musica
+    assert videos.comeco_depois_da_abertura("outra.m4a") == 0.0
 
 
 def test_com_alguem_falando_a_abertura_leva_a_musica_do_video_sem_a_voz(monkeypatch, banco, tmp_path):
