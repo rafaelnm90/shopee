@@ -165,6 +165,24 @@ def test_teste_do_modelo_diz_o_motivo_fixo(gemini):
     assert [ia.testar_modelo(m) for m in "abc"] == ["responde", "cota do dia", "modelo não encontrado"]
 
 
+def test_um_modelo_sem_resposta_nao_segura_o_teste_dos_outros(monkeypatch):
+    # Em 28/12/2026, um pedido preso levou os 8 minutos do modelos_ia.yml, e o log saiu vazio: cada modelo tem o seu limite,
+    # e eles vão uns ao lado dos outros.
+    import threading
+    juntos, limites = threading.Barrier(2, timeout=5), {}
+
+    def gerar(model, contents, config):
+        limites[model] = config.http_options.timeout
+        if model in ("a", "b"):
+            juntos.wait()   # só passa com os dois pedidos no ar ao mesmo tempo
+        if model == "b":
+            raise TimeoutError("The read operation timed out")
+        return SimpleNamespace(text="ok")
+    monkeypatch.setattr(ia, "client_genai", SimpleNamespace(models=SimpleNamespace(generate_content=gerar)))
+    assert ia.testar_todos(["a", "b", "c"]) == {"a": "responde", "b": "erro TimeoutError", "c": "responde"}
+    assert set(limites.values()) == {ia.LIMITE_DO_TESTE_S * 1000} and ia.LIMITE_DO_TESTE_S < 60
+
+
 def test_cascata_sem_repetidos_e_so_modelos_de_texto():
     # A cascata é atualizada à mão pelo resultado do modelos_ia.yml: um nome repetido gastaria
     # duas chamadas na mesma cota, e um modelo de imagem ou voz nunca devolve o texto pedido.

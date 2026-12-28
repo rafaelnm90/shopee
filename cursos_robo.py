@@ -4806,6 +4806,12 @@ DEDO_SEGURADO = 2.0
 TOQUES_LONGOS_POR_AULA = 40
 LINKS_POR_AULA = 20
 TELAS_DO_LINK = 6
+# O guia que o professor escreveu para a aula, com o passo a passo e os pedidos prontos, é conteúdo dela, e é lido até o
+# fim: nos do curso 37 (28/12/2026), as 6 telas acabavam na 2ª das cinco etapas. A página dos outros sites segue nas 6
+# telas (há a que nunca acaba, como a dos bancos de fotos), e o resumo do link diz que ela pode continuar.
+GUIA_DA_AULA = re.compile(r"^https?://(?:(?:www\.)?claude\.ai/(?:public/)?artifacts?/|(?:www\.)?notion\.so/"
+                          r"|[^/]+\.notion\.(?:site|so)/)", re.I)
+TELAS_DO_GUIA = 150
 # O documento do Google desenha o texto na página, e a leitura da tela não traz nenhum nó com ele (no pacote do curso
 # de 29/11/2026, o link de dentro do documento da aula 6 do curso 5 ficou só com a propaganda do app por cima): cada
 # tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até o fim (a tela que não muda mais) ou até
@@ -5474,7 +5480,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     """
     A página do link aberta numa guia nova do Chrome, pelo Android (o endereço nunca é escrito na barra da aula), e
     guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas;
-    o documento do Google, lido na foto de cada tela, até TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO). Na página, só o
+    o guia da aula, até o fim ou TELAS_DO_GUIA (GUIA_DA_AULA); o documento do Google, lido na foto de cada tela, até
+    TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO). Na página, só o
     Fechar (ou o "Agora não" da propaganda do app) e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa
     mental, conferido a cada tela, o Continuar da propaganda do app que só a foto mostra e os botões do próprio mapa
     (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
@@ -5528,10 +5535,13 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
             _guardar_a_foto_da_causa(d, foto_da_frente)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
+    guia = app == PACOTE_DO_CHROME and bool(GUIA_DA_AULA.match(endereco))
     if info["baixou"] or info["nao_veio"]:
         telas = 0
     elif desenhado:
         telas = TELAS_DO_DOCUMENTO
+    elif guia:
+        telas = TELAS_DO_GUIA
     elif app == PACOTE_DO_CHROME and not CURTO_DO_YOUTUBE.match(endereco):
         telas = TELAS_DO_LINK
     else:
@@ -5585,8 +5595,11 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
         rolar_a_pagina(d, sem_embalo=desenhado)
         pausa(ESPERA_DA_ROLAGEM)
         tela = d.dump_hierarchy()
-    if desenhado and not chegou_ao_fim and not info["problema"] and info["telas"] >= telas:
-        info["no_limite"] = True
+    if not chegou_ao_fim and not info["problema"] and info["telas"] >= telas:
+        if desenhado or guia:
+            info["no_limite"] = True
+        elif telas == TELAS_DO_LINK and not info["mapa"]:
+            info["continua"] = True
     pausar_o_que_toca(d, pausa)
     if info["baixou"] or baixados_depois_da_marca(d):
         # O link que só baixou espera o arquivo terminar de chegar (trazer_o_baixado), para nada ficar no celular.
@@ -5631,6 +5644,8 @@ def resumo_do_link(item):
         partes.append(f"texto lido na foto em {item['pela_foto']} tela(s)")
     if item.get("no_limite"):
         partes.append(f"parou no limite de {item.get('telas', 0)} telas, sem chegar ao fim")
+    if item.get("continua"):
+        partes.append("a página pode continuar depois da última tela")
     if item.get("app") == "outro app":
         partes.append("abriu outro app")
     if item.get("de_novo"):
@@ -5679,7 +5694,7 @@ def resumo_do_link(item):
 CHAVE_DOS_LINKS_LIDOS = "curso_links_lidos"
 DIAS_DO_LINK_LIDO = 7
 LINKS_LIDOS_GUARDADOS = 500
-JA_LIDO = "já lido inteiro na aula {curso}:{aula}, em {quando} ({telas} tela(s)), não lido de novo"
+JA_LIDO = "já lido na aula {curso}:{aula}, em {quando} ({telas} tela(s)), não lido de novo"
 
 
 def marca_do_link(endereco):
@@ -5705,7 +5720,7 @@ def marca_do_link(endereco):
 
 
 def links_lidos(agora=None):
-    """As leituras inteiras de link que ainda valem: {marca: {"curso", "aula", "em", "telas", "linhas"}}."""
+    """As leituras de link que ainda valem: {marca: {"curso", "aula", "em", "telas", "linhas", "ate_o_fim"}}."""
     limite = _texto(_agora(agora) - timedelta(days=DIAS_DO_LINK_LIDO))
     return {marca: lido for marca, lido in (db.ler_config(CHAVE_DOS_LINKS_LIDOS, {}) or {}).items()
             if isinstance(lido, dict) and str(lido.get("em", "")) >= limite}
@@ -5746,7 +5761,8 @@ def guardar_os_links_lidos(pasta, curso, numero, agora=None):
     momento = _agora(agora)
     novos = {marca_do_link(item["endereco"]): {"curso": int(curso), "aula": int(numero), "em": _texto(momento),
                                                 "telas": int(item.get("telas") or 0),
-                                                "linhas": int(item.get("linhas") or 0)}
+                                                "linhas": int(item.get("linhas") or 0),
+                                                "ate_o_fim": not item.get("continua")}
              for item in itens if isinstance(item, dict) and _lido_inteiro(item)}
     if not novos:
         return 0
@@ -5788,11 +5804,15 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
     Cada endereço achado na aula aberto uma vez (abrir_o_link), na ordem da página, até LINKS_POR_AULA; o que não é
     uma página da internet (um e-mail, um telefone) só fica anotado. A aula que não volta depois de um link não para os
     outros (cada um abre pelo endereço; a noite abre a aula de novo pela lista). Para quando vigiar() diz o porquê. Com
-    memoria=True, o link já lido inteiro noutra aula (links_lidos) não abre: o link_NN.txt diz onde o texto está. (os
-    links com o que cada um deu, o porquê de parar ou "").
+    memoria=True, o link já lido noutra aula (links_lidos) não abre: o link_NN.txt diz onde o texto está; o guia da
+    aula só com a leitura que chegou ao fim. (os links com o que cada um deu, o porquê de parar ou "").
     """
     vistos, resultado = set(), []
     lidos = links_lidos() if memoria else {}
+
+    def ja_lido(endereco):
+        lido = lidos.get(marca_do_link(endereco))
+        return lido if lido and (lido.get("ate_o_fim") or not GUIA_DA_AULA.match(endereco)) else None
     for texto, endereco in achados:
         if endereco in vistos or len(resultado) >= LINKS_POR_AULA:
             continue
@@ -5805,8 +5825,8 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
             item["problema"] = NAO_E_PAGINA
-        elif lidos.get(marca_do_link(endereco)):
-            item["ja_lido"] = lidos[marca_do_link(endereco)]
+        elif ja_lido(endereco):
+            item["ja_lido"] = ja_lido(endereco)
             _anotar_o_link_ja_lido(pasta, len(resultado) + 1, endereco, item["ja_lido"])
         else:
             item.update(abrir_o_link(d, endereco, pasta, len(resultado) + 1, pausa, vigiar, e_a_aula))
@@ -7678,6 +7698,9 @@ NO_FIM_DA_SESSAO = 2
 # depois da duração mostra que ela não serve: dali em diante, vale o fim que a sessão de mídia mostra ou, com ela "tocando" parada no
 # último segundo, PRESO_SEM_DURACAO s sem andar.
 PRESO_SEM_DURACAO = 60
+# O pedaço que o vídeo pula sozinho: uns segundos depois do play, o site leva o vídeo ao ponto em que a aula tinha parado. Em 28/12/2026, a
+# aula 6 do curso 38 (1376 s) saiu com 938 s, dada como inteira, porque a 1ª posição lida era a do começo e a última, a do fim. A posição
+# que anda mais que o relógio (COMECO_TOLERADO) em LEITURAS_DA_VOLTA leituras seguidas é um pulo.
 
 
 class OlhoNaAula:
@@ -7692,6 +7715,21 @@ class OlhoNaAula:
         self.preso_desde = None
         self.voltas = 0
         self.ultima, self.pulou = None, False
+        self.maior_em, self.suspeita, self.buraco = None, None, None
+
+    def _conferir_o_pulo(self, posicao, segundos):
+        """
+        O pedaço da aula que o vídeo pulou para a frente (buraco: de que segundo a que segundo), visto em LEITURAS_DA_VOLTA leituras
+        seguidas. Perto do fim dela, o que vem é o vídeo seguinte, que o site abre do ponto em que ele parou, e não falta nada.
+        """
+        if self.suspeita:
+            quando, de, ate = self.suspeita
+            no_fim = bool(self.duracao) and de + FOLGA_DO_FIM >= self.duracao
+            if posicao - de > segundos - quando + COMECO_TOLERADO and not no_fim:
+                self.buraco = self.buraco or (de, ate)
+            self.suspeita = None
+        elif self.maior_em is not None and posicao - self.maior > segundos - self.maior_em + COMECO_TOLERADO:
+            self.suspeita = (self.maior_em, self.maior, posicao)
 
     def duracao_errada(self):
         """
@@ -7738,9 +7776,12 @@ class OlhoNaAula:
                 self.primeira = midia["posicao"]
             if self.ultima and midia["posicao"] - self.ultima[1] > segundos - self.ultima[0] + COMECO_TOLERADO:
                 self.pulou = True
+            self._conferir_o_pulo(midia["posicao"], segundos)
             self.ultima = (segundos, midia["posicao"])
             andou = not self.tocou or midia["posicao"] > self.maior
             self.tocou, self.parado_desde = True, None
+            if andou:
+                self.maior_em = segundos
             self.maior = max(self.maior, midia["posicao"])
             return self._preso_no_fim(midia["posicao"], andou, segundos)
         self.preso_desde = None
@@ -7777,6 +7818,7 @@ NAO_ANDOU = "o vídeo não andou no player, nem com a página aberta de novo"
 COMECO_TOLERADO = 10
 FOLGA_DO_FIM = 20
 NAO_DO_INICIO = "o vídeo não começou do início"
+PULOU_UM_PEDACO = "o vídeo pulou um pedaço da aula"
 SEM_O_VOLUME = "sem o volume de mídia"
 ANTES_DO_FIM = "o vídeo parou antes do fim"
 # O fim que a sessão de mídia do Chrome não mostra (o vídeo segue "tocando" depois do fim, ou parado num segundo): a
@@ -7797,10 +7839,18 @@ DURACAO_ERRADA = "a duração da lista era menor que a do vídeo"
 
 def no_video_pela_metade(fim):
     """
-    O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os segundos, ou
-    NAO_ANDOU)? A noite segue para a aula seguinte, e esta volta numa noite seguinte.
+    O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, PULOU_UM_PEDACO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os
+    segundos, ou NAO_ANDOU)? A noite segue para a aula seguinte, e esta volta numa noite seguinte.
     """
-    return fim.startswith((NAO_DO_INICIO, ANTES_DO_FIM, PASSOU_DA_DURACAO, NAO_ANDOU))
+    return fim.startswith((NAO_DO_INICIO, PULOU_UM_PEDACO, ANTES_DO_FIM, PASSOU_DA_DURACAO, NAO_ANDOU))
+
+
+def falta_tempo(gravados, duracao):
+    """
+    A certeza é pelo tempo gravado (pedido do Rafael, 27/12/2026): a gravação mais curta que a aula, com as folgas do começo e do fim, não a
+    tem inteira, diga o que disser a posição do vídeo. Sem a duração da lista, não dá para dizer.
+    """
+    return bool(duracao) and gravados + COMECO_TOLERADO + FOLGA_DO_FIM < duracao
 
 
 def passou_da_duracao(midia, maior, duracao):
@@ -7922,7 +7972,9 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     o vídeo que parou antes do fim fica pela metade, e o que não começou do início (o site lembra onde a aula parou)
     volta ao começo por reiniciar(d) (voltar_ao_comeco), uma vez, com a gravação começada de novo (_gravar_de_novo);
     antes disso, o que para sozinho no meio é mandado tocar de novo, na mesma gravação (RETOMADAS_DO_VIDEO);
-    sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade; e a gravação que passa dela
+    sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade; o que pula um pedaço no meio
+    (PULOU_UM_PEDACO) volta ao começo do mesmo jeito, e a gravação mais curta que a aula nunca fica como inteira; e a
+    gravação que passa dela
     mais FOLGA_DA_DURACAO sem o fim visto para (PASSOU_DA_DURACAO), inteira se o vídeo foi lido até o fim. A duração que o
     próprio vídeo já passou, tocando (DURACAO_ERRADA), deixa de valer, e a gravação segue até o fim dele.
     na_aula_certa(d): com o vídeo tocando, a página ainda é a da aula da vez? Sem ela, a gravação para: o vídeo que
@@ -7983,7 +8035,7 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
             pausa(OLHADA_DA_AULA)
             anotar_o_sinal()
             if not gravacao.rodando():
-                no_fim = bool(duracao) and olho.maior + FOLGA_DO_FIM >= duracao
+                no_fim = bool(duracao) and olho.maior + FOLGA_DO_FIM >= duracao and not falta_tempo(relogio() - comeco, duracao)
                 return True, no_fim, "o gravador parou no fim da aula" if no_fim else "o gravador parou no meio"
             if parada_pedida():
                 return True, False, PARADA_POR_SINAL
@@ -7997,24 +8049,28 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 registro_processos.registrar("curso", PROCESSO_DA_AULA, DURACAO_ERRADA, f"o vídeo em {olho.maior} s de {duracao} s")
                 olho.sem_a_duracao()
                 duracao = None
+            adiantada = ""
             if (duracao or olho.confere_o_comeco) and olho.primeira is not None and not comeco_conferido:
                 # Do início, o vídeo não pode ter tocado mais que o tempo desde que a página da aula começou a abrir.
                 comeco_conferido = True
                 if olho.primeira > relogio() - aberta_em + COMECO_TOLERADO:
                     adiantada = (f"{NAO_DO_INICIO} (em {olho.primeira} s de {duracao} s)" if duracao
                                  else f"{NAO_DO_INICIO} (em {olho.primeira} s)")
-                    if reiniciada or not reiniciar or not reiniciar(d):
-                        return True, False, adiantada
-                    # O vídeo está pausado no começo: a gravação começa de novo, sem o pedaço adiantado.
-                    reiniciada = True
-                    gravacao, porque = _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa)
-                    if porque:
-                        return True, False, porque
-                    aberta_em = relogio()
-                    if not tocar(d):
-                        return True, False, NAO_TOCOU
-                    olho, comeco, comeco_conferido = olho_do_video(duracao), relogio(), False
-                    continue
+            if duracao and olho.buraco and not adiantada:
+                adiantada = f"{PULOU_UM_PEDACO} (de {olho.buraco[0]} s a {olho.buraco[1]} s, de {duracao} s)"
+            if adiantada:
+                if reiniciada or not reiniciar or not reiniciar(d):
+                    return True, False, adiantada
+                # O vídeo está pausado no começo: a gravação começa de novo, sem o pedaço adiantado.
+                reiniciada = True
+                gravacao, porque = _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa)
+                if porque:
+                    return True, False, porque
+                aberta_em = relogio()
+                if not tocar(d):
+                    return True, False, NAO_TOCOU
+                olho, comeco, comeco_conferido = olho_do_video(duracao), relogio(), False
+                continue
             if fim in ("o vídeo parou", "carregando demais") and duracao and olho.maior + FOLGA_DO_FIM < duracao \
                     and retomadas < RETOMADAS_DO_VIDEO:
                 retomadas += 1
@@ -8039,6 +8095,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 # parou mesmo ou voltou atrás (a página recarregada), e cada caso tem outro conserto.
                 onde = f", e ele está em {midia['posicao']} s" if midia else ", e o Chrome está sem vídeo"
                 return True, False, f"{ANTES_DO_FIM} (em {olho.maior} s de {duracao} s): {fim}{onde}"
+            if fim and fim != "carregando demais" and falta_tempo(relogio() - comeco, duracao):
+                return True, False, f"{PULOU_UM_PEDACO} ({round(relogio() - comeco)} s gravados de {duracao} s)"
             if fim:
                 return True, fim != "carregando demais", fim
     finally:
@@ -9421,7 +9479,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
             if fim in PARADAS_DA_AULA:
                 motivo = fim
                 break
-            if fim.startswith(NAO_DO_INICIO):
+            if fim.startswith((NAO_DO_INICIO, PULOU_UM_PEDACO)):
                 # O site guarda onde a aula parou, e o Reiniciar do player não a voltou ao começo: não é falha do
                 # caminho, e a noite segue (o registro diz em que segundo o vídeo começou).
                 continue

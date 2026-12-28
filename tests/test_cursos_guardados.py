@@ -238,6 +238,20 @@ AULAS_DO_QUADRO = [
      "abas": ["Descrição", "Materiais"], "textos": ["O que a aula ensina"], "links": ["CLIQUE AQUI"]}]
 
 
+def _foto_do_player(caixa, em_pe, numero=True, meio=(150, 120, 40)):
+    """A tela com o player da página: o vídeo deitado o enche; o em pé fica no meio, com o preto dos lados e o número da conta num deles."""
+    from PIL import Image
+    foto = Image.new("RGB", (1080, 2520), (24, 24, 24))
+    x1, y1, x2, y2 = caixa
+    foto.paste((0, 0, 0), (x1, y1, x2, y2))
+    largura = (y2 - y1) * 9 // 16 if em_pe else x2 - x1
+    centro = (x1 + x2) // 2
+    foto.paste(meio, (centro - largura // 2, y1, centro + largura // 2, y2))
+    if numero:
+        foto.paste((60, 60, 60), (x1 + 60, y1 + 60, x1 + 290, y1 + 110))
+    return foto
+
+
 class Site:
     """
     O celular de mentira num dos dois sites: a aula aberta, onde o vídeo está, o quanto a página desceu e a tela cheia. O player chega
@@ -253,8 +267,10 @@ class Site:
         self.toques, self.teclas, self.arrastos, self.abertas, self.proibidos = [], [], [], [], []
         self.posicoes = {}
         self.cheia = self.tocando = self.deitada = self.sem_sessao = False
-        # O player do quadro fechado: as teclas que ele aceita com o foco nele, que vem do toque que liga o som.
-        self.aceita, self.som_ligado, self.do_player = {"KEYCODE_0", "KEYCODE_F"}, False, []
+        # O player do quadro fechado: as teclas que ele aceita com o foco nele, que só um toque no player dá (a aula nova o perde, e o som
+        # segue ligado), e o vídeo dele, deitado ou em pé.
+        self.aceita, self.foco, self.do_player, self.em_pe = {"KEYCODE_F", "KEYCODE_DPAD_LEFT"}, False, [], False
+        self.barra_do_quadro = True      # o toque na ponta da barra do tempo dele leva ao começo
         self.recarregada = 0
         self.no_produto, self.em_lista, self.modulos_abertos, self.toques_nos_modulos = False, False, {1}, []
         self.ir(aberta)
@@ -264,7 +280,7 @@ class Site:
         self.aberta, self.descida, self.leituras, self.no_produto = indice, 0, 0, False
         self.descida = 0 if self.aula.get("segundos") else self.abre_em
         self.abertas.append(indice)
-        self.tocando = bool(self.aula.get("segundos"))
+        self.tocando, self.foco = bool(self.aula.get("segundos")), False
         self.abertos_na_aba = {self.aula["modulo"].capitalize()}      # a aba abre só com o módulo da aula aberto
 
     @property
@@ -284,7 +300,8 @@ class Site:
             return _tela_das_abas(self.aula, self.tem_vizinha(-1), self.tem_vizinha(1), self.posicao, self.descida, chegou,
                                   self.cheia, self.na_aba, self.modulos_da_aba())
         if self.cheia:
-            return _xml([_no("WebView", (0, 0, 2400, 1080)), _no("View", (0, 0, 2400, 1080), rid="site-player-embed")])
+            caixa = (0, 0, 2400, 1080) if self.deitada else (0, 120, 1080, 2520)
+            return _xml([_no("WebView", caixa), _no("View", caixa, rid="site-player-embed")])
         return _tela_do_quadro(self.aula, self.posicao, self.descida, chegou, self.barra)
 
     def tem_vizinha(self, passo):
@@ -336,8 +353,23 @@ class Site:
             self.cheia = True
         elif no["id"].startswith("plyr-seek"):
             self.posicoes[self.aberta] = 0
-        elif cursos_guardados.quadro_fechado(self.dump_hierarchy()) and 831 <= y <= 1395:
-            self.som_ligado, self.sem_sessao, self.tocando = True, False, True
+        elif cursos_guardados.quadro_fechado(self.dump_hierarchy()) and self._no_quadro(x, y):
+            if self.barra_do_quadro and self._no_quadro(x, y) == "a ponta da barra" and not self.sem_sessao:
+                self.posicoes[self.aberta] = 0
+            else:
+                # O toque no meio do player liga o som e dá o foco a ele; com o vídeo pausado, só mostra os botões.
+                self.tocando = self.tocando or self.sem_sessao
+            self.foco, self.sem_sessao = True, False
+
+    def _no_quadro(self, x, y):
+        """O lugar do toque no player do quadro fechado, na página ou em tela cheia."""
+        x1, y1, x2, y2 = (0, 120, 1080, 2520) if self.cheia else (42, 831, 1039, 1395)
+        if not (x1 <= x <= x2 and y1 <= y <= y2):
+            return ""
+        return "a ponta da barra" if abs(x - x1 - 64) <= 12 and abs(y2 - y - 152) <= 12 else "o meio"
+
+    def screenshot(self):
+        return _foto_do_player([42, 831, 1039, 1395], self.em_pe)
 
     def swipe_points(self, pontos, tempo=None):
         self.arrastos.append(pontos)
@@ -384,12 +416,10 @@ def site(bm, monkeypatch, tmp_path):
             d.deitada = False
         elif partes[:2] == ["input", "keyevent"]:
             d.do_player.append(partes[2])
-            if d.som_ligado and partes[2] in d.aceita:
-                if partes[2] == "KEYCODE_0":
-                    d.posicoes[d.aberta] = 0
-                elif partes[2] == "KEYCODE_F":
+            if d.foco and partes[2] in d.aceita:
+                if partes[2] == "KEYCODE_F":
                     d.cheia = True
-                elif partes[2] == cursos_robo.TECLAS_DA_MIDIA["voltar"]:
+                elif partes[2] == "KEYCODE_DPAD_LEFT":
                     d.posicoes[d.aberta] = max(0, d.posicao - 10)
         return ""
     monkeypatch.setattr(cursos_robo, "escrever_o_endereco", escrever)
@@ -937,6 +967,41 @@ def test_dois_clique_aqui_na_mesma_pagina_sao_dois_links(monkeypatch, tmp_path):
                      ("A planilha", "https://exemplo.com/3")] and len(segurados) == 3
 
 
+def test_o_material_do_site_do_quadro_tem_o_download_na_ponta_da_linha():
+    # Em 28/12/2026, a aula 4 do curso 38 ficou guardada sem o PDF dela: a aba Materiais mostra o nome, o tamanho embaixo e um botão sem
+    # texto na ponta, e o robô só conhecia o botão com o nome do arquivo.
+    def tela(nome, y=936, barra=2185):
+        return _xml([_no("WebView", (0, ALTO, LARGURA, PE)), _no("View", (42, 781, 349, 873), "Materiais 1", clicavel=True),
+                     _no("TextView", (147, y, 656, y + 47), nome), _no("TextView", (147, y + 52, 409, y + 100), "PDF - 431.91 KB"),
+                     _no("Button", (931, y + 13, 1039, y + 89), descricao="Download", clicavel=True),
+                     _no("Button", (115, barra + 32, 228, barra + 140), descricao="Anterior", clicavel=True),
+                     _no("Button", (850, barra + 32, 963, barra + 140), descricao="Próximo", clicavel=True)])
+    assert cursos_guardados.anexos_na_tela(tela("Material de Apoio - Aula 3.pdf")) == [
+        ("Material de Apoio - Aula 3.pdf", True, (985, 987), "Material de Apoio - Aula 3.pdf (PDF - 431.91 KB)")]
+    # O compactado só fica anotado, e o Download por baixo da barra do site espera a página andar.
+    assert [vem for _nome, vem, _ponto, _texto in cursos_guardados.anexos_na_tela(tela("Presets.zip"))] == [False]
+    assert cursos_guardados.anexos_na_tela(tela("Material.pdf", y=2150)) == []
+
+
+def test_o_endereco_escrito_no_meio_da_frase_tambem_e_um_link(monkeypatch, tmp_path):
+    # Nas aulas 16, 18, 20, 22 e 23 do curso 37 (28/12/2026), o guia vinha numa frase, sem ser um link, e não foi lido; na 28, uma linha
+    # com dois endereços abriu só o primeiro. O que um aluno escreve nos comentários nunca é aberto.
+    frases = ["Guia dos efeitos visuais: https://claude.ai/artifact/guia.", "https://claude.ai/artifact/outro https://exemplo.pro/pedidos",
+              "Comentários", "olhem isto https://exemplo.pro/do-aluno"]
+    assert cursos_guardados.enderecos_no_texto(frases) == [
+        "https://claude.ai/artifact/guia", "https://claude.ai/artifact/outro", "https://exemplo.pro/pedidos"]
+    aula = dict(AULAS_DO_QUADRO[1], links=["https://claude.ai/artifact/outro"], textos=frases[:2])
+    monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda _d, _caminho: None)
+    monkeypatch.setattr(cursos_guardados, "_rolar", lambda _d, _pausa, **_: None)
+
+    class Celular:
+        def dump_hierarchy(self):
+            return _tela_do_quadro(aula, descida=600)
+    _textos, links, _telas, _anexos, _ditos = cursos_guardados._ler_a_pagina(Celular(), str(tmp_path), _nada)
+    assert [endereco for _texto, endereco in links] == ["https://claude.ai/artifact/outro", "https://claude.ai/artifact/guia",
+                                                        "https://exemplo.pro/pedidos"]
+
+
 def test_a_pagina_sem_texto_nem_anexo_nao_fica_guardada(site, paginas, tmp_path):
     vazia = dict(AULAS_DAS_ABAS[1], textos=[])
     d = _com_a_lista(site, [vazia], _tela_das_abas, 32)
@@ -977,7 +1042,7 @@ def test_a_aula_e_gravada_do_comeco_em_tela_cheia_com_a_pagina_guardada_antes(si
 
 def test_no_site_do_quadro_a_aula_e_gravada_na_pagina_com_a_duracao_da_lista(site, paginas, monkeypatch):
     d = _com_a_lista(site, AULAS_DO_QUADRO, _tela_do_quadro, 38)
-    d.sem_sessao = True
+    d.sem_sessao, d.aceita, d.barra_do_quadro = True, set(), False       # o player que não aceita tecla nenhuma
     anotado = _gravador(monkeypatch, d)
     monkeypatch.setattr(cursos_guardados, "tocar_o_video", lambda celular, pausa: True)
     assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
@@ -985,29 +1050,69 @@ def test_no_site_do_quadro_a_aula_e_gravada_na_pagina_com_a_duracao_da_lista(sit
     assert anotado["certa"] and d.teclas == [] and d.proibidos == []
 
 
-def test_no_site_do_quadro_o_toque_liga_o_som_e_as_teclas_voltam_o_video_e_abrem_a_tela_cheia(site, paginas, monkeypatch):
+def test_no_site_do_quadro_o_toque_liga_o_som_a_barra_volta_o_video_e_a_tecla_abre_a_tela_cheia(site, paginas, monkeypatch):
     """O teste de 26/12/2026, 0h20: o vídeo retomado aos 74 s de 95 s foi recusado, porque nada voltava ao começo."""
     d = _com_a_lista(site, AULAS_DO_QUADRO, _tela_do_quadro, 38)
     d.posicoes[0], d.sem_sessao = 74, True      # começa sozinho e mudo, sem a sessão de mídia, de onde parou
     anotado = _gravador(monkeypatch, d)
     assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
     assert anotado["posicao"] == 0 and anotado["cheia"] and anotado["deitada"] and anotado["tocou"] and anotado["certa"]
-    assert d.do_player == ["KEYCODE_0", "KEYCODE_F"] and d.toques.count((540, 1113)) == 1 and d.proibidos == []
+    assert d.do_player == ["KEYCODE_F"] and d.toques.count((540, 1113)) == 1 and (106, 1243) in d.toques and d.proibidos == []
 
 
-def test_sem_a_tecla_do_player_o_video_volta_pela_tecla_de_midia(site):
+def test_com_o_som_ja_ligado_o_player_ganha_o_foco_antes_das_teclas(site, paginas, monkeypatch):
+    # Em 28/12/2026, as aulas do curso 38 pararam em "não começou do início (em 32 s de 624 s)": o vídeo abria já com a sessão de mídia,
+    # nada tocava no player, e as teclas do começo e da tela cheia iam para a página.
+    d = _com_a_lista(site, AULAS_DO_QUADRO, _tela_do_quadro, 38)
+    d.posicoes[0] = 32
+    anotado = _gravador(monkeypatch, d)
+    assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
+    assert anotado["posicao"] == 0 and anotado["cheia"] and anotado["deitada"] and d.do_player == ["KEYCODE_F"]
+    assert d.toques == [(142, 1113), (106, 1243)] and d.proibidos == []
+
+
+def test_o_video_em_pe_enche_a_tela_em_pe(site, paginas, monkeypatch):
+    # As aulas do curso 38 são gravadas no celular: na página, o vídeo em pé tem 300 px de largura, e, deitado, uns 600.
+    d = _com_a_lista(site, AULAS_DO_QUADRO, _tela_do_quadro, 38)
+    d.em_pe = True
+    anotado = _gravador(monkeypatch, d)
+    assert cursos_guardados.gravar_a_aula_da_vez(d, 38, 1, "x.mkv", _nada)[1]
+    assert anotado["cheia"] and not anotado["deitada"] and anotado["quadro"] == [0, 120, 1080, 2520] and anotado["certa"]
+    assert not d.cheia and d.teclas == ["back"]
+
+
+def test_o_video_em_pe_e_conhecido_pelo_preto_dos_dois_lados(site):
     d = site(AULAS_DO_QUADRO, _tela_do_quadro)
-    d.posicoes[0], d.som_ligado, d.aceita = 35, True, {cursos_robo.TECLAS_DA_MIDIA["voltar"]}
-    assert cursos_guardados.voltar_ao_comeco(d, _nada) and d.posicao == 0
-    assert d.do_player == [*cursos_guardados.TECLAS_DO_COMECO, *[cursos_robo.TECLAS_DA_MIDIA["voltar"]] * 4]
+    xml = d.dump_hierarchy()
+
+    def em_pe(**foto):
+        d.screenshot = lambda: _foto_do_player([42, 831, 1039, 1395], **foto)
+        return cursos_guardados.video_em_pe(d, xml)
+    assert em_pe(em_pe=True) is True and em_pe(em_pe=True, numero=False) is True and em_pe(em_pe=False) is False
+    # O quadro preto do começo não diz nada, e a página sem o player também não.
+    assert em_pe(em_pe=False, numero=False, meio=(0, 0, 0)) is None and em_pe(em_pe=True, meio=(4, 4, 4)) is None
+    assert cursos_guardados.video_em_pe(d, _tela_do_quadro(AULAS_DO_QUADRO[0], player=False)) is None
+
+
+def test_o_video_do_quadro_fechado_volta_ao_comeco_pela_barra_ou_pela_seta(site):
+    # O que o player do curso 38 aceitou em 28/12/2026: o toque na ponta da barra (de 104 s ao 0:00, na página e em tela cheia) e a seta para
+    # a esquerda, de 10 em 10 s. O 0, o Home e a tecla de mídia de voltar não mexeram nele.
+    d = site(AULAS_DO_QUADRO, _tela_do_quadro)
+    d.posicoes[0] = 35
+    assert cursos_guardados.voltar_ao_comeco(d, _nada) and d.posicao == 0 and d.do_player == [] and d.toques == [(142, 1113), (106, 1243)]
+    d.posicoes[0], d.cheia, d.toques = 35, True, []
+    assert cursos_guardados.voltar_ao_comeco(d, _nada) and d.posicao == 0 and d.do_player == [] and d.toques == [(64, 2368)]
+    # Sem a barra naquele lugar, a seta: quatro vezes, dos 35 s ao começo.
+    d.posicoes[0], d.cheia, d.barra_do_quadro = 35, False, False
+    assert cursos_guardados.voltar_ao_comeco(d, _nada) and d.posicao == 0 and d.do_player == [cursos_guardados.TECLA_DE_VOLTAR] * 4
     # O player que não aceita nada: a resposta é não, sem insistir.
     d.posicoes[0], d.aceita, d.do_player = 35, set(), []
-    assert not cursos_guardados.voltar_ao_comeco(d, _nada) and len(d.do_player) == 3
-    # Com o cursor num campo (o do comentário), nenhuma tecla: ela seria escrita nele.
-    d.aceita, d.do_player = {"KEYCODE_0"}, []
+    assert not cursos_guardados.voltar_ao_comeco(d, _nada) and len(d.do_player) == 1
+    # Com o cursor num campo (o do comentário), nada: a tecla seria escrita nele.
+    d.do_player, d.toques = [], []
     com_cursor = d.dump_hierarchy().replace('class="android.widget.EditText"', 'class="android.widget.EditText" focused="true"')
     assert cursos_robo.campo_em_foco(com_cursor) is False
-    assert not cursos_guardados._ao_comeco_pelas_teclas(d, com_cursor, _nada) and d.do_player == []
+    assert not cursos_guardados._ao_comeco_do_quadro(d, com_cursor, _nada) and d.do_player == [] and d.toques == []
 
 
 def _que_trava(monkeypatch, d, soltam):

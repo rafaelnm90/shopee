@@ -575,13 +575,13 @@ def tempo_fora_pela_demora(segundos):
     return None
 
 
-def limite_da_resposta():
+def limite_da_resposta(limite=LIMITE_DA_RESPOSTA_S):
     """
-    A configuração de cada pedido aos modelos: o limite de tempo (LIMITE_DA_RESPOSTA_S; com pressa,
+    A configuração de cada pedido aos modelos: o limite de tempo (LIMITE_DA_RESPOSTA_S, ou o pedido; com pressa,
     LIMITE_COM_PRESSA_S, e nunca além do prazo).
     """
     from google.genai import types
-    pressa, segundos = _pressa.get(), LIMITE_DA_RESPOSTA_S
+    pressa, segundos = _pressa.get(), limite
     if pressa is not None:
         segundos = max(MENOR_LIMITE_S, min(LIMITE_COM_PRESSA_S, pressa.resta()))
     return types.GenerateContentConfig(http_options=types.HttpOptions(timeout=int(segundos * 1000)))
@@ -1023,19 +1023,19 @@ def clientes_das_chaves():
     return ([(GRATIS, gratis)] if gratis is not None else []) + [(PAGA, client_genai)]
 
 
-def testar_modelo(modelo, com_limite=False, chave=PAGA, cliente=None):
+def testar_modelo(modelo, com_limite=False, chave=PAGA, cliente=None, limite=LIMITE_DA_RESPOSTA_S):
     """
     Uma chamada curta ao modelo: "responde", ou o motivo fixo de não responder (a cota, com as pistas dela).
-    com_limite: com o limite de tempo dos pedidos (LIMITE_DA_RESPOSTA_S), para quem não pode ficar preso
-    esperando (o aviso dos graves, alertas.py). chave: a do .env (PAGA) ou a grátis (GRATIS); cliente: o de uma
-    chave que ainda não foi guardada (a que o Rafael manda pelo bot, conferida antes de guardar).
+    com_limite: com o limite de tempo dos pedidos (LIMITE_DA_RESPOSTA_S, ou o de limite, em segundos), para quem não
+    pode ficar preso esperando (o aviso dos graves, alertas.py). chave: a do .env (PAGA) ou a grátis (GRATIS); cliente:
+    o de uma chave que ainda não foi guardada (a que o Rafael manda pelo bot, conferida antes de guardar).
     """
     if cliente is None:
         cliente = client_genai if chave == PAGA else cliente_da_gratis()
     if cliente is None:
         return "sem a chave"
     try:
-        extra = {"config": limite_da_resposta()} if com_limite else {}
+        extra = {"config": limite_da_resposta(limite)} if com_limite else {}
         resposta = cliente.models.generate_content(model=modelo, contents="Responda só: ok", **extra)
         return "responde" if (resposta and resposta.text) else "resposta vazia"
     except Exception as e:
@@ -1043,6 +1043,20 @@ def testar_modelo(modelo, com_limite=False, chave=PAGA, cliente=None):
         if not fora:
             return f"erro {type(e).__name__}"
         return fora[1] + pistas_da_cota(str(e)) if fora[1] == "cota" else fora[1]
+
+
+# O teste do modelos_ia.yml tem 8 minutos para todos os modelos nas duas chaves. Em 28/12/2026, um pedido sem resposta
+# segurou os outros até o fim deles, e o log saiu vazio: cada modelo tem o seu limite, e quatro vão ao mesmo tempo.
+LIMITE_DO_TESTE_S = 45
+TESTES_AO_MESMO_TEMPO = 4
+
+
+def testar_todos(modelos, chave=PAGA):
+    """{modelo: o que ele respondeu à chamada curta}, na chave pedida, cada um por até LIMITE_DO_TESTE_S."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(TESTES_AO_MESMO_TEMPO) as fila:
+        respostas = fila.map(lambda modelo: testar_modelo(modelo, True, chave, limite=LIMITE_DO_TESTE_S), modelos)
+        return dict(zip(modelos, respostas))
 
 
 def relatorio_dos_modelos(da_chave, testar=None):
@@ -1086,5 +1100,10 @@ if __name__ == "__main__":
         print("Uso: python3 api_gemini.py modelos [--testar]")
         sys.exit(2)
     logging.disable(logging.CRITICAL)
-    testar = testar_modelo if "--testar" in sys.argv else None
-    print("\n".join(relatorio_dos_modelos(modelos_da_chave(), testar) + relatorio_da_gratis(testar)))
+    testando, enxerga = "--testar" in sys.argv, modelos_da_chave()
+    # As linhas de cada chave saem logo que ela acaba: o que passar do tempo do workflow não leva as de antes.
+    na_paga = testar_todos([m for m in {**dict.fromkeys(MODELOS_CASCATA_GEMINI), **dict.fromkeys(enxerga)}
+                            if m not in DESCONTINUADOS]) if testando else None
+    print("\n".join(relatorio_dos_modelos(enxerga, na_paga and na_paga.get)), flush=True)
+    na_gratis = testar_todos(MODELOS_CASCATA_GEMINI, GRATIS) if testando and quando_a_gratis_foi_guardada() else None
+    print("\n".join(relatorio_da_gratis(na_gratis and (lambda modelo, chave: na_gratis[modelo]))), flush=True)

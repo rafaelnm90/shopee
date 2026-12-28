@@ -120,6 +120,9 @@ ALTURA_DA_LINHA = 60        # px: a linha de uma aula, embaixo do módulo aberto
 TEMPO_DO_PLAYER = re.compile(r"(?P<resta>-)?(?:(?:\d+):)?\d{1,2}:\d{2}")
 # O nome do anexo, com o tipo na frente e o tamanho no fim ("PDF Guia.pdf 0.11 MB"): só estes vêm ao servidor. O compactado nunca.
 ANEXO = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g)\s+[\d.,]+\s*[KMG]?B", re.I)
+# Na aba Materiais do 2º site (28/12/2026, a aula 4 do curso 38), o nome e o tamanho ("PDF - 431.91 KB") são dois textos, e o Download, um
+# botão sem texto na ponta da linha deles.
+BAIXAR_DO_QUADRO, MEIA_LINHA_DO_MATERIAL, TAMANHO_DO_MATERIAL = "Download", 60, re.compile(r"\w+ - [\d.,]+ [KMG]?B", re.I)
 PROIBIDOS = ("Concluir", "Concluída", "Responder", "Gostei", "Comprar", "Comprar agora", "Seja um Afiliado", "Seja um afiliado")
 PROIBIDOS_NO_COMECO = ("Marcar aula",)
 CLASSES_PROIBIDAS = ("CheckBox", "EditText")
@@ -191,13 +194,14 @@ def quadro_fechado(xml):
 
 def em_tela_cheia(xml):
     """
-    O vídeo em tela cheia: a página sem a barra do Chrome, com o botão de sair dela ou deitada. Tocando, os botões do player somem da
-    leitura da tela, e só a página deitada diz (fora da tela cheia, o celular fica travado em pé).
+    O vídeo em tela cheia: a página sem a barra do Chrome, com o botão de sair dela, deitada ou, no vídeo em pé do site do quadro fechado,
+    com o player do tamanho dela. Tocando, os botões do player somem da leitura da tela (fora da tela cheia, o celular fica em pé).
     """
     if cursos_robo.texto_da_barra(xml) is not None:
         return False
-    pagina = _caixa_da_pagina(xml)
-    return bool(pagina) and (pagina[2] - pagina[0] > pagina[3] - pagina[1] or bool(_rotulado(_nos(xml), SAIR_DA_TELA_CHEIA)))
+    pagina, nos = _caixa_da_pagina(xml), _nos(xml)
+    return bool(pagina) and (pagina[2] - pagina[0] > pagina[3] - pagina[1] or bool(_rotulado(nos, SAIR_DA_TELA_CHEIA))
+                             or any(no["id"].endswith(FIM_DO_ID_DO_QUADRO) and list(no["caixa"]) == list(pagina) for no in nos))
 
 
 def _na_barra_de_baixo(nos):
@@ -264,9 +268,27 @@ def _com_as_vizinhas(xml):
 
 
 def anexos_na_tela(xml):
-    """Os anexos da aula que vêm ao servidor, como os da plataforma nova: o texto do botão tem o nome do arquivo, o tipo e o tamanho."""
-    return [(_texto(no), True, cursos_robo._centro(no["caixa"]), _texto(no)) for no in _nos(xml)
-            if no["classe"] == "Button" and ANEXO.fullmatch(_texto(no))]
+    """
+    Os anexos da aula que vêm ao servidor, como os da plataforma nova: no 1º site, o texto do botão tem o nome do arquivo, o tipo e o
+    tamanho; no do quadro fechado, na aba Materiais, o botão Download fica na ponta da linha do nome, com o tamanho embaixo dele. O
+    compactado nunca vem.
+    """
+    nos, achados = _nos(xml), []
+    barra = min((no["caixa"][1] for no in _na_barra_de_baixo(nos)), default=None)
+    for no in nos:
+        if no["classe"] != "Button":
+            continue
+        ponto = cursos_robo._centro(no["caixa"])
+        if ANEXO.fullmatch(_texto(no)):
+            achados.append((_texto(no), True, ponto, _texto(no)))
+        elif no["descricao"].strip() == BAIXAR_DO_QUADRO and (barra is None or ponto[1] < barra - 20):
+            linha = [_texto(outro) for outro in nos if outro["classe"] == "TextView" and outro["caixa"][2] <= no["caixa"][0]
+                     and abs(cursos_robo._centro(outro["caixa"])[1] - ponto[1]) <= MEIA_LINHA_DO_MATERIAL]
+            nome = next((texto for texto in linha if nova.ARQUIVO_ANEXO.fullmatch(texto)), None)
+            if nome:
+                achados.append((nome, bool(nova.ANEXO_QUE_VEM.fullmatch(nome)) and not nome.lower().endswith(".zip"), ponto,
+                                " ".join([nome, *(f"({texto})" for texto in linha if TAMANHO_DO_MATERIAL.fullmatch(texto))])))
+    return achados
 
 
 def tem_video(xml):
@@ -952,6 +974,21 @@ def links_na_tela(xml):
     return links
 
 
+def enderecos_no_texto(textos):
+    """
+    Os endereços escritos no meio das frases da página, na ordem e sem a pontuação do fim, só até os comentários dos alunos: nas aulas
+    16, 18, 20, 22 e 23 do curso 37 (28/12/2026), o "Guia dos efeitos: https://..." era só um texto, sem link nenhum, e o guia não foi
+    lido; na 28, a linha com dois endereços era um link só, para o primeiro.
+    """
+    achados = []
+    for texto in textos[:textos.index(TITULO_DOS_COMENTARIOS)] if TITULO_DOS_COMENTARIOS in textos else textos:
+        for achado in nova.LINK.findall(texto):
+            endereco = achado.rstrip(".,;:!?)]}\"'”»")
+            if endereco not in achados:
+                achados.append(endereco)
+    return achados
+
+
 def _ir_ao_texto(d, pausa):
     """No site das abas, a aba do texto aberta (a de Aulas mostra a lista)."""
     xml = d.dump_hierarchy()
@@ -970,7 +1007,8 @@ def _rolar(d, pausa, para_cima=False):
 def _ler_a_pagina(d, pasta, pausa):
     """
     A página da aula lida do alto ao fim: uma foto de cada tela, o texto na ordem (com os comentários, sem os nomes), os links com o
-    endereço, os anexos e quantos comentários o site diz. (textos, [(texto, endereço)], telas, anexos, a conta ou None).
+    endereço (também o que só está escrito no texto, enderecos_no_texto), os anexos e quantos comentários o site diz. (textos,
+    [(texto, endereço)], telas, anexos, a conta ou None).
     """
     textos, links, telas, anexos, antes, ditos = [], [], 0, {}, None, None
     for _ in range(TELAS_DA_PAGINA):
@@ -994,6 +1032,8 @@ def _ler_a_pagina(d, pasta, pausa):
                 links.append(achado)
         nova.trazer_os_anexos(d, xml, pasta, anexos, pausa, anexos_na_tela, _tocar, pagina_de_aula)
         _rolar(d, pausa)
+    lidos = {cursos_robo.marca_do_link(endereco) for _texto_do_link, endereco in links}
+    links += [(endereco, endereco) for endereco in enderecos_no_texto(textos) if cursos_robo.marca_do_link(endereco) not in lidos]
     return textos, links, telas, list(anexos.values()), ditos
 
 
@@ -1065,9 +1105,13 @@ def em_numeros(info):
 
 
 # --- O vídeo ---
-# As teclas que os players de vídeo dos sites costumam aceitar, com o player em foco: 0 e Home, o começo; f, a tela cheia.
-TECLAS_DO_COMECO, TECLA_DA_TELA_CHEIA = ("KEYCODE_0", "KEYCODE_MOVE_HOME"), "KEYCODE_F"
-VOLTAS_PELA_MIDIA = 60      # vezes que a tecla de mídia volta uns segundos, no máximo
+# As teclas que o player do quadro fechado aceita, em foco: f, a tela cheia, e a seta para a esquerda, 10 s para trás. O 0, o Home e a tecla
+# de mídia de voltar não mexem nele (28/12/2026).
+TECLA_DA_TELA_CHEIA, TECLA_DE_VOLTAR = "KEYCODE_F", "KEYCODE_DPAD_LEFT"
+VOLTAS_PELA_SETA = 150      # vezes, no máximo: a aula mais longa do site do quadro fechado tem uns 23 min
+# A barra do tempo desse player não está na leitura da tela: a ponta em que o vídeo começa fica a estes px da esquerda e do pé dele, e o
+# toque ali a pega mesmo com os botões escondidos (28/12/2026: de 74 s ao 0:00).
+PONTA_DA_BARRA_DO_QUADRO = (64, 152)
 # Leituras seguidas (2 s cada) do vídeo carregando, sem andar, até ele ser posto de novo no ponto em que está.
 PRESO_AO_CARREGAR = 5
 
@@ -1112,19 +1156,68 @@ def _no_comeco(d):
     return bool(midia) and midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR
 
 
-def acertar_o_comeco(d, numero, aula, pausa):
+# O lugar do player do quadro fechado em que o dedo não pega botão nenhum (os dele ficam no meio, no alto e embaixo): partes da largura e
+# da altura.
+LUGAR_DO_FOCO = (0.1, 0.5)
+
+
+def por_o_player_em_foco(d, pausa):
+    """
+    No site do quadro fechado, as teclas só chegam ao player com ele em foco: um toque num lugar dele sem botão, que também liga o som, e o
+    vídeo pausado de novo.
+
+    Em 28/12/2026, no curso 38, a página abria o vídeo já com a sessão de mídia: nada tocava no player, o foco ficava no Próximo, e nem o
+    começo nem a tela cheia pegavam (as aulas de vídeo em pé, na página, ficam com 300 px de largura).
+    """
+    xml = d.dump_hierarchy()
+    if not quadro_fechado(xml) or em_tela_cheia(xml):
+        return
+    x1, y1, x2, y2 = quadro_do_video(xml)
+    if _tocar(d, xml, (round(x1 + LUGAR_DO_FOCO[0] * (x2 - x1)), round(y1 + LUGAR_DO_FOCO[1] * (y2 - y1)))):
+        pausa(1)
+        cursos_robo.pausar_o_que_toca(d, pausa)
+
+
+# O vídeo em pé dentro do player deitado da página tem o preto do player dos dois lados. Um dos lados pode ter o número da conta por cima.
+PRETO, LADO_PRETO, LADO_COM_O_NUMERO, MEIO_COM_IMAGEM = 10, 0.995, 0.85, 0.3
+ESPERA_SEM_OS_BOTOES = 4    # s tocando até os botões do player saírem de cima da imagem
+
+
+def video_em_pe(d, xml):
+    """O vídeo que toca é mais alto do que largo, pelos dois lados pretos do player na página; None sem dar para dizer."""
+    caixa = quadro_do_video(xml)
+    if not caixa:
+        return None
+    imagem = d.screenshot().convert("L").crop(tuple(caixa))
+    largura, altura = imagem.size
+
+    def pretos(de, ate):
+        parte = imagem.crop((round(largura * de), round(altura * 0.05), round(largura * ate), round(altura * 0.95)))
+        return sum(parte.histogram()[:PRETO + 1]) / (parte.width * parte.height)
+    lados, meio = sorted((pretos(0.02, 0.25), pretos(0.75, 0.98))), pretos(0.4, 0.6)
+    if meio > 1 - MEIO_COM_IMAGEM:
+        return None
+    return lados[1] >= LADO_PRETO and lados[0] >= LADO_COM_O_NUMERO
+
+
+def acertar_o_comeco(d, numero, aula, pausa, visto=None):
     """
     Antes de o gravador ligar, com o celular mudo: o vídeo toca uns segundos, prova que anda e volta ao começo, pausado. O que não anda
-    tem a página aberta de novo pelo endereço, uma vez. True com o vídeo que anda.
+    tem a página aberta de novo pelo endereço, uma vez. True com o vídeo que anda. visto: recebe se o vídeo do site do quadro fechado é em
+    pé ("em_pe", video_em_pe).
 
     Em 27/12/2026, a aula 4 do curso 32 só mostrou de onde o site a retomava (23 min) com o gravador ligado; a volta ao começo religou o
     gravador no meio, e o vídeo ficou preso no 1º quadro, "tocando", por quase 2 h, duas vezes, porque a página presa seguiu aberta.
     """
     for vez in (1, 2):
         if tocar_o_video(d, pausa):
+            fechado = quadro_fechado(d.dump_hierarchy())
+            if fechado and visto is not None:
+                pausa(ESPERA_SEM_OS_BOTOES)
+                visto["em_pe"] = video_em_pe(d, d.dump_hierarchy())
             cursos_robo.pausar_o_que_toca(d, pausa)
             midia = cursos_robo.midia_do_chrome(d)
-            if midia and midia["posicao"] > cursos_robo.COMECO_DO_REINICIAR:
+            if fechado or midia and midia["posicao"] > cursos_robo.COMECO_DO_REINICIAR:
                 voltar_ao_comeco(d, pausa)
             return True
         if vez == 1 and (abrir_o_endereco(d, numero, aula.get("endereco") or "", pausa) or not _voltar_ao_alto(d, pausa, aula)):
@@ -1132,51 +1225,51 @@ def acertar_o_comeco(d, numero, aula, pausa):
     return False
 
 
-def _ao_comeco_pelas_teclas(d, xml, pausa):
+def _ao_comeco_do_quadro(d, xml, pausa):
     """
-    No site do quadro fechado, a barra do tempo não aparece na leitura da tela: a tecla 0, que os players costumam aceitar com o player em
-    foco (o toque que liga o som o põe em foco), e, sem ela, a tecla de mídia que volta uns segundos, até o começo. True com o vídeo lá.
+    No site do quadro fechado, com o player em foco e o vídeo pausado: o toque na ponta da barra do tempo, pelo lugar dela no player, e, sem
+    ele, a seta para a esquerda, de 10 em 10 s. True com o vídeo no começo.
     """
     if not quadro_fechado(xml) or cursos_robo.campo_em_foco(xml) is not None:
         return False
-    for tecla in TECLAS_DO_COMECO:
-        cursos_robo._saida(d, ["input", "keyevent", tecla])
+    x1, _y1, _x2, y2 = quadro_do_video(xml)
+    if _tocar(d, xml, (x1 + PONTA_DA_BARRA_DO_QUADRO[0], y2 - PONTA_DA_BARRA_DO_QUADRO[1])):
         pausa(cursos_robo.PASSO_DA_ESPERA)
-        if _no_comeco(d):
-            return True
+        cursos_robo.pausar_o_que_toca(d, pausa)
     antes = None
-    for _ in range(VOLTAS_PELA_MIDIA):
+    for _ in range(VOLTAS_PELA_SETA):
         midia = cursos_robo.midia_do_chrome(d)
         if not midia or antes is not None and midia["posicao"] >= antes:
             return False
         if midia["posicao"] <= cursos_robo.COMECO_DO_REINICIAR:
             return True
         antes = midia["posicao"]
-        cursos_robo._saida(d, ["input", "keyevent", cursos_robo.TECLAS_DA_MIDIA["voltar"]])
+        cursos_robo._saida(d, ["input", "keyevent", TECLA_DE_VOLTAR])
         pausa(1)
     return False
 
 
 def voltar_ao_comeco(d, pausa):
     """
-    O vídeo que o site retoma de onde parou volta ao começo, pausado, pela ponta esquerda da barra do tempo ou, no site do quadro fechado,
-    pelas teclas. True com a sessão de mídia no começo.
+    O vídeo que o site retoma de onde parou volta ao começo, pausado, pela ponta esquerda da barra do tempo (no site do quadro fechado,
+    _ao_comeco_do_quadro). True com a sessão de mídia no começo.
     """
     if not cursos_robo.pausar_o_que_toca(d, pausa):
         return False
+    por_o_player_em_foco(d, pausa)
     xml = d.dump_hierarchy()
     barra = next((no["caixa"] for no in _nos(xml) if no["id"].startswith(INICIO_DO_ID_DA_BARRA)), None)
-    if not (_tocar(d, xml, (barra[0] + 1, (barra[1] + barra[3]) // 2)) if barra else _ao_comeco_pelas_teclas(d, xml, pausa)):
+    if not (_tocar(d, xml, (barra[0] + 1, (barra[1] + barra[3]) // 2)) if barra else _ao_comeco_do_quadro(d, xml, pausa)):
         return False
     pausa(cursos_robo.PASSO_DA_ESPERA)
     cursos_robo.pausar_o_que_toca(d, pausa)
     return _no_comeco(d)
 
 
-def entrar_na_tela_cheia(d, pausa):
+def entrar_na_tela_cheia(d, pausa, em_pe=False):
     """
-    Com o vídeo pausado: o botão da tela cheia do player tocado (no quadro fechado, a tecla f) e a tela deitada. "" com a tela cheia
-    conferida; o porquê fixo sem ela, com a tela de volta em pé.
+    Com o vídeo pausado: o botão da tela cheia do player tocado (no quadro fechado, a tecla f) e a tela deitada, menos no vídeo em pé
+    (em_pe), que enche a tela em pé. "" com a tela cheia conferida; o porquê fixo sem ela, com a tela de volta em pé.
     """
     xml = d.dump_hierarchy()
     botao = _rotulado(_nos(xml), ENTRAR_NA_TELA_CHEIA)
@@ -1188,10 +1281,11 @@ def entrar_na_tela_cheia(d, pausa):
     else:
         return cursos_robo.SEM_O_BOTAO_DA_TELA_CHEIA
     pausa(cursos_robo.ESPERA_DA_TELA_CHEIA)
-    cursos_robo._saida(d, cursos_robo.DEITAR_A_TELA)
+    if not em_pe:
+        cursos_robo._saida(d, cursos_robo.DEITAR_A_TELA)
     for _ in range(cursos_robo.VEZES_DA_TELA_CHEIA):
         pausa(cursos_robo.ESPERA_DA_TELA_CHEIA)
-        if em_tela_cheia(d.dump_hierarchy()) and cursos_robo.rotacao_da_tela(d) in cursos_robo.TELA_DEITADA:
+        if em_tela_cheia(d.dump_hierarchy()) and (em_pe or cursos_robo.rotacao_da_tela(d) in cursos_robo.TELA_DEITADA):
             return ""
     sair_da_tela_cheia(d, pausa)
     return "o player não ficou em tela cheia"
@@ -1252,10 +1346,11 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
     if not _guardar_a_pagina_antes(d, numero, indice, aula, pausa, vigiar):
         return False, False, nova.SAIU_NA_LEITURA_DO_TEXTO
     cursos_robo.pausar_o_que_toca(d, pausa)   # a página aberta de novo começa a tocar sozinha
-    # No site do quadro fechado, o player começa sozinho e mudo, sem a sessão de mídia: o toque nele liga o som e o põe em foco.
-    if not acertar_o_comeco(d, numero, aula, pausa):
+    # No site do quadro fechado, o player começa sozinho e mudo, sem a sessão de mídia: o toque nele liga o som.
+    visto = {}
+    if not acertar_o_comeco(d, numero, aula, pausa, visto):
         return True, False, cursos_robo.NAO_ANDOU
-    porque = entrar_na_tela_cheia(d, pausa) if cursos_robo.VIDEO_DEITADO else "desligada"
+    porque = entrar_na_tela_cheia(d, pausa, bool(visto.get("em_pe"))) if cursos_robo.VIDEO_DEITADO else "desligada"
     cursos_robo._anotar_a_tela_cheia(not porque, porque)
     conferida = []
 

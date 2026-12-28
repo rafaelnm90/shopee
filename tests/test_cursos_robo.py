@@ -1281,6 +1281,26 @@ def test_uma_leitura_fora_do_lugar_nao_para_a_aula():
     assert olho.olhar({"estado": "tocando", "posicao": 2802}, 2812) is None and olho.maior == 2802
 
 
+def test_o_pedaco_que_o_video_pula_e_visto_em_duas_leituras():
+    # Em 28/12/2026, a aula 6 do curso 38 (1376 s) saiu com 938 s, dada como inteira: uns segundos depois do play, o site levou o vídeo ao
+    # ponto em que ela tinha parado.
+    olho = cursos_robo.OlhoNaAula(duracao=1376)
+    for segundos, posicao in ((3, 3), (6, 6), (9, 446)):
+        assert olho.olhar({"estado": "tocando", "posicao": posicao}, segundos) is None and olho.buraco is None
+    assert olho.olhar({"estado": "tocando", "posicao": 449}, 12) is None and olho.buraco == (6, 446)
+    # Uma leitura só fora do lugar, para a frente ou para trás, e o vídeo que carrega e segue de onde estava não são pulo.
+    for leituras in (((3, 3), (6, 446), (9, 9), (12, 12)), ((3, 3), (50, 50), (53, 20), (56, 56), (59, 59)), ((3, 3), (90, 6), (93, 9))):
+        olho = cursos_robo.OlhoNaAula(duracao=1376)
+        for segundos, posicao in leituras:
+            olho.olhar({"estado": "tocando", "posicao": posicao}, segundos)
+        assert olho.buraco is None, leituras
+    # No fim da aula, o que vem adiantado é o vídeo seguinte, que o site abre de onde ele tinha parado: não falta nada.
+    curta = cursos_robo.OlhoNaAula(duracao=60)
+    for segundos, posicao in ((3, 3), (57, 57), (60, 200), (63, 203)):
+        curta.olhar({"estado": "tocando", "posicao": posicao}, segundos)
+    assert curta.pulou and curta.buraco is None
+
+
 def test_a_posicao_sem_as_horas_do_celular_vem_marcada():
     # Tocando, a sessão de mídia guarda a posição de quando o vídeo começou a tocar: sem as horas, ela não serve.
     celular = CelularDoVolume(midia=DUMP_DA_MIDIA)
@@ -1354,11 +1374,13 @@ class AulaNoCelular(CelularDoVolume):
     """
     O celular de mentira com a aula no Chrome: a página abre como em abre (o tipo e o porquê de ir_para_o_endereco),
     toca no play e para sozinha aos `dura` s do vídeo; comeca_em: o segundo do vídeo em que o play começa (o site
-    lembra onde a pessoa parou).
+    lembra onde a pessoa parou); pula: (aos tantos s, para o segundo tal), o site que só leva o vídeo a esse ponto
+    depois de ele começar.
     """
 
-    def __init__(self, relogio, dura=60, carrega=False, abre=("com vídeo", ""), comeca_em=0, **opcoes):
+    def __init__(self, relogio, dura=60, carrega=False, abre=("com vídeo", ""), comeca_em=0, pula=None, **opcoes):
         super().__init__(**opcoes)
+        self.pula = pula
         self.relogio, self.dura, self.carrega, self.abre, self.comeca_em = relogio, dura, carrega, abre, comeca_em
         self.comeco, self.pausada, self.eventos = None, False, []
 
@@ -1370,7 +1392,7 @@ class AulaNoCelular(CelularDoVolume):
     def reiniciar(self, d):
         """O Reiniciar do player: o vídeo, pausado, volta ao começo, e o play seguinte toca dali."""
         self.eventos.append("reiniciar")
-        self.comeca_em, self.comeco, self.pausada = 0, None, False
+        self.comeca_em, self.comeco, self.pausada, self.pula = 0, None, False, None
         return True
 
     def shell(self, partes):
@@ -1389,6 +1411,8 @@ class AulaNoCelular(CelularDoVolume):
         if self.comeco is None:
             return SEM_SESSOES
         posicao = self.comeca_em + self.relogio() - self.comeco
+        if self.pula and posicao >= self.pula[0]:
+            posicao += self.pula[1] - self.pula[0]
         if self.pausada or posicao >= self.dura:
             return _sessao_do_chrome(2, min(posicao, self.dura))
         if self.carrega and posicao >= 20:
@@ -1884,6 +1908,32 @@ def test_o_video_adiantado_volta_ao_comeco_e_a_gravacao_comeca_de_novo(bm, tmp_p
     celular = AulaNoCelular(lambda: tempo[0], dura=600, comeca_em=200, volume=2)
     feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=lambda d: True)
     assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.NAO_DO_INICIO) and len(gravadores) == 2
+
+
+def test_o_video_que_pula_um_pedaco_volta_ao_comeco_e_e_gravado_de_novo(bm, tmp_path):
+    # O site do curso 38 começa o vídeo do zero e, uns segundos depois, o leva ao ponto em que a aula tinha parado: a gravação saía com um
+    # pedaço a menos e valia como inteira.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, pula=(6, 440))
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=celular.reiniciar)
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 2 and celular.eventos.count("reiniciar") == 1
+    assert tempo[0] > 600
+    # Sem como voltar ao começo, a aula fica pela metade, e a noite segue para a seguinte.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, pula=(6, 440))
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=lambda d: False)
+    assert feito[:2] == (True, False) and feito[2].startswith(f"{cursos_robo.PULOU_UM_PEDACO} (de ") and tempo[0] < 30
+    assert cursos_robo.no_video_pela_metade(feito[2])
+
+
+def test_a_gravacao_mais_curta_que_a_aula_nunca_e_inteira(bm, tmp_path, monkeypatch):
+    # Também com o pulo que as leituras não viram: o tempo gravado tem de ter o tamanho da aula (pedido do Rafael, 27/12/2026).
+    monkeypatch.setattr(cursos_robo.OlhoNaAula, "_conferir_o_pulo", lambda olho, posicao, segundos: None)
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=600, pula=(6, 440))
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=celular.reiniciar)
+    assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.PULOU_UM_PEDACO) and feito[2].endswith("s gravados de 600 s)")
+    assert not cursos_robo.falta_tempo(572, 600) and cursos_robo.falta_tempo(560, 600) and not cursos_robo.falta_tempo(5, None)
 
 
 # A barra do player com o vídeo pausado, na forma do Chrome do Motorola (24/11/2026), com o endereço inventado.
@@ -3748,9 +3798,9 @@ def test_o_link_ja_lido_inteiro_noutra_aula_nao_e_lido_de_novo(bm, monkeypatch, 
         cursos_robo.descrever_a_aula_guardada(info))
     with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
         anotado = arquivo.read()
-    assert anotado.startswith("https://docs.exemplo.pro/d/dia01\n\nO mesmo link: já lido inteiro na aula 5:7, em ")
+    assert anotado.startswith("https://docs.exemplo.pro/d/dia01\n\nO mesmo link: já lido na aula 5:7, em ")
     with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
-        assert "já lido inteiro na aula 5:7" in arquivo.read()
+        assert "já lido na aula 5:7" in arquivo.read()
     # A aula que só apontou para a leitura de outra não entra na memória no lugar dela.
     memoria = db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {})
     assert {(lido["curso"], lido["aula"]) for lido in memoria.values()} == {(5, 7)}
@@ -4276,6 +4326,49 @@ def test_o_documento_do_google_maior_que_o_limite_de_telas_fica_marcado(bm, monk
         documento = json.load(arquivo)[1]
     assert ok and documento["telas"] == 2 and documento["no_limite"] is True
     assert "parou no limite de 2 telas, sem chegar ao fim" in cursos_robo.resumo_do_link(documento)
+
+
+def test_o_guia_da_aula_e_lido_ate_o_fim_e_a_pagina_de_outro_site_diz_que_continua(bm, monkeypatch, tmp_path):
+    # Nas aulas do curso 37 (28/12/2026), o guia que o professor escreveu tem cinco etapas, e as 6 telas acabavam na 2ª, com o resumo
+    # dizendo "já lido inteiro" nas aulas seguintes: o guia vai até o fim, e a página de outro site, que para nas telas dela, diz isso.
+    monkeypatch.setattr(cursos_robo, "TELAS_DO_LINK", 1)
+    lidos = {}
+    for aula, endereco in enumerate(("https://claude.ai/artifact/teste", "https://exemplo.pro/produto"), 8):
+        monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / f"aulas{aula}"))
+        site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+        site.conteudo_do_pdf = _pdf_com_links(endereco.encode())
+        pasta, _info = cursos_robo.guardar_a_aula_sem_video(site, 5, aula, **SEM_ESPERA)
+        with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+            lidos[endereco] = json.load(arquivo)[1]
+        with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
+            assert ("Rodapé da página" in arquivo.read()) == ("claude.ai" in endereco)
+    guia, outro = lidos.values()
+    assert guia["telas"] == 2 and not guia.get("continua") and not guia.get("no_limite")
+    assert outro["telas"] == 1 and cursos_robo.resumo_do_link(outro).endswith("a página pode continuar depois da última tela")
+    for endereco in ("https://claude.ai/public/artifacts/abc", "https://professor.notion.site/Guia-123", "https://www.notion.so/Guia-123"):
+        assert cursos_robo.GUIA_DA_AULA.match(endereco), endereco
+    for endereco in ("https://claude.com/download", "https://claude.ai/new", "https://exemplo.pro/?u=https://claude.ai/artifact/x"):
+        assert not cursos_robo.GUIA_DA_AULA.match(endereco), endereco
+
+
+def test_o_guia_da_aula_so_conta_como_lido_com_a_leitura_que_chegou_ao_fim(bm, monkeypatch, tmp_path):
+    # As leituras de antes, de 6 telas, seguem na memória dos links por 7 dias: elas valem para as páginas dos outros sites, e não para
+    # o guia, que é lido de novo, agora inteiro.
+    import db
+    guia, outro = "https://claude.ai/artifact/teste", "https://exemplo.pro/produto"
+    antes = {"curso": 37, "aula": 24, "em": cursos_robo._texto(cursos_robo._agora(None)), "telas": 6, "linhas": 90}
+    db.salvar_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {cursos_robo.marca_do_link(endereco): antes for endereco in (guia, outro)})
+    abertos = []
+    monkeypatch.setattr(cursos_robo, "abrir_o_link", lambda _d, endereco, *_: abertos.append(endereco) or {"telas": 30, "voltou": True})
+    os.makedirs(tmp_path / "aula")
+    achados = [("Guia", guia), ("Produto", outro)]
+    itens, _porque = cursos_robo._abrir_os_links(None, str(tmp_path / "aula"), achados, lambda _s: None, lambda: "", memoria=True)
+    assert abertos == [guia] and itens[1]["ja_lido"]["aula"] == 24
+    with open(tmp_path / "aula" / "links.json", "w", encoding="utf-8") as saida:
+        json.dump(itens, saida)
+    assert cursos_robo.guardar_os_links_lidos(str(tmp_path / "aula"), 37, 26) == 1
+    cursos_robo._abrir_os_links(None, str(tmp_path / "aula"), achados, lambda _s: None, lambda: "", memoria=True)
+    assert abertos == [guia]
 
 
 def test_o_video_curto_do_youtube_do_link_fica_so_na_1a_tela(bm, monkeypatch, tmp_path):

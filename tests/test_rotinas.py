@@ -123,6 +123,31 @@ def test_a_mensagem_da_festa_sai_no_lugar_da_de_sempre(bm, monkeypatch, tipo, qu
     assert "vídeos" not in pedidos[0] and "links para amanhã" not in pedidos[0] and "Feliz " in pedidos[0]
 
 
+@pytest.mark.parametrize("tipo, canal", [("divulgar_gem", "GRUPO_ID"), ("divulgar_gem_viral", "GRUPO_VIRAL_ID")])
+def test_o_assistente_do_gemini_diz_o_que_faz_e_abre_pelo_botao(bm, monkeypatch, tipo, canal):
+    # Em 28/12/2026, 8h51, o Viral recebeu "Convidamos a equipe a usar nosso prompt automatizado de legendas": quem lê não é da equipe, e o
+    # texto não dizia para que serve.
+    pedidos, enviadas = [], []
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return "🎬 Mande o vídeo do produto e receba o título e o comentário prontos."
+
+    async def enviar(chat, texto, **mais):
+        enviadas.append((chat, texto, mais.get("reply_markup")))
+        return SimpleNamespace(message_id=len(enviadas))
+    monkeypatch.setattr(bm, "gerar_mensagem_gemini", gerar)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    rodar(bm.disparar_mensagem(tipo, forcar=True))
+    assert "equipe" not in pedidos[0] and "manda o vídeo do produto" in pedidos[0] and "o título com as hashtags" in pedidos[0]
+    (chat, _texto, sem_botao), (o_mesmo, do_link, teclado) = enviadas
+    assert chat == o_mesmo == getattr(bm, canal) and sem_botao is None and do_link.endswith(bm.LINK_DO_GEM)
+    [[abrir]] = teclado.inline_keyboard
+    assert (abrir.text, abrir.url) == (rotinas.BOTAO_DO_GEM, bm.LINK_DO_GEM)
+
+
 @pytest.mark.parametrize("dia, epoca", [
     (date(2026, 12, 23), "23/12, no verão, com as escolas de férias"), (date(2026, 12, 14), "14/12, na primavera"),
     (date(2027, 1, 12), "12/01, no verão, com as escolas de férias até a volta às aulas, em fevereiro"),
