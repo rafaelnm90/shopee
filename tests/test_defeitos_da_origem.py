@@ -166,3 +166,13 @@ def test_a_busca_da_madrugada_nem_guarda_o_cheio_de_defeitos(monkeypatch, campea
     feito = rodar(campeoes._baixar(Post(), {"id": "1", "nome": "Garrafa", **campeao}))
     assert isinstance(feito, dict) if guarda else feito == campeoes.COM_DEFEITOS
     assert len(os.listdir(campeoes.PASTA)) == guarda
+
+
+def test_a_conta_da_fila_diz_so_os_numeros(monkeypatch, capsys):
+    import encurta_video
+    _vem_com(monkeypatch, cheio={**FRACA, **FOTO}, fraco=FRACA, foto=FOTO)
+    fila = [(_video(f"{nome}.mp4"), "https://s.shopee.com.br/abc") for nome in ("cheio", "fraco", "foto", "bom", "fora_do_limite")]
+    monkeypatch.setattr(encurta_video, "_candidatos", lambda: [("sumiu.mp4", ""), (None, "")] + fila)
+    assert origem.contar(4) == 0
+    assert capsys.readouterr().out == (f"Vídeos medidos: 4; sem defeito: 1; {origem.IMAGEM}: 2; {origem.FOTO}: 2; {origem.FALA}: 0; "
+                                       "pulados: 1, e no pedido na hora: 2\n")

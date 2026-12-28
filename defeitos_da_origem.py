@@ -9,8 +9,13 @@ imagem muito fraca também é, sozinho, quando não há os minutos que a nitidez
 Tudo é medido no arquivo, sem a IA, antes de ela e a edição serem gastas (porque_pular). Quem usa: o modo assistente e o grupo dos amigos
 (assistente_shopee_video), os rascunhos do robô (robo_shopee_video) e a busca da madrugada (videos_dos_campeoes). O vídeo que o Rafael
 escolhe (o de um produto que ele pediu e o que volta de outro dia) não passa por aqui. DECISOES.md, Shopee Vídeo.
+
+    python3 defeitos_da_origem.py [QUANTOS]     quantos dos próximos vídeos da fonte seriam pulados, só os números
 """
 import logging
+import os
+import sys
+from collections import Counter
 
 import fala_cortada
 import nitidez_do_video
@@ -49,6 +54,10 @@ def defeitos(video):
         return []
 
 
+def _pula(achados, ha_tempo):
+    return len(achados) >= MUITOS or (IMAGEM in achados and not ha_tempo)
+
+
 def porque_pular(video, ha_tempo=True):
     """
     Os defeitos do vídeo que tem de ser pulado, numa frase; "" no que segue. ha_tempo: quem pergunta tem os minutos que a nitidez refeita
@@ -57,6 +66,23 @@ def porque_pular(video, ha_tempo=True):
     if not LIGADO:
         return ""
     achados = defeitos(video)
-    pula = len(achados) >= MUITOS or (IMAGEM in achados and not ha_tempo)
+    pula = _pula(achados, ha_tempo)
     registro_processos.registrar("shopee_video", PROCESSO, PULADO if pula else SEGUE if achados else NENHUM, ", ".join(achados), ok=None)
     return ", ".join(achados) if pula else ""
+
+
+def contar(quantos=40):
+    """No servidor, para o Claude: dos próximos vídeos da fonte, quantos têm cada defeito e quantos seriam pulados. No log, só números."""
+    import encurta_video
+    arquivos = [arquivo for arquivo, _link in encurta_video._candidatos() if arquivo and arquivo.lower().endswith(".mp4")]
+    medidos = [defeitos(arquivo) for arquivo in [arquivo for arquivo in arquivos if os.path.exists(arquivo)][:quantos]]
+    cada_um = Counter(defeito for achados in medidos for defeito in achados)
+    print(f"Vídeos medidos: {len(medidos)}; sem defeito: {sum(not achados for achados in medidos)}; "
+          + "".join(f"{defeito}: {cada_um[defeito]}; " for defeito in (IMAGEM, FOTO, FALA))
+          + f"pulados: {sum(_pula(achados, True) for achados in medidos)}, e no pedido na hora: "
+          f"{sum(_pula(achados, False) for achados in medidos)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(contar(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 40))
