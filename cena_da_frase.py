@@ -13,9 +13,11 @@ de dormir, a câmera entra nas nuvens do amanhecer, e a névoa se abre no vídeo
 calendário, e atrás do sábado está o vídeo; no relógio, o ponteiro de um mostrador dourado dá a volta e troca a frase pelo vídeo; e, em
 qualquer produto, a câmera do celular, fora de foco, acha o foco nele; no que é do banheiro, a mão limpa o vidro embaçado; no tênis, o
 laço do cadarço se desfaz; no terno, o paletó se abre; no que vem na caixa, o papel de seda se afasta; no que embala, uma lâmina corta
-o plástico; e, no que é de carro ou de moto, o farol acende numa garagem, e a luz dele vira o vídeo (desenho_da_cena.CENAS). Toda abertura
-que o Claude cria num vídeo entra aqui também (pedido do Rafael, 27/12/2026). A música vai abafada e abre no mesmo instante, com o som da
-coisa. O vídeo começa logo depois, inteiro, e a miniatura entra com ele. O padrão que o Rafael aprovou em três vídeos do Claude:
+o plástico; no que é de carro ou de moto, o farol acende numa garagem, e a luz dele vira o vídeo; e, no que é de computador, a frase é
+digitada num teclado aceso, no escuro, e o Enter solta a luz que mostra o vídeo; e, no que é de escola, além da lousa, a capa de um
+caderno vira na espiral (desenho_da_cena.CENAS). Toda abertura que o Claude cria num vídeo entra aqui também (pedido do Rafael,
+27/12/2026). A música vai abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra
+com ele. O padrão que o Rafael aprovou em três vídeos do Claude:
 DECISOES.md, Trabalho com o Claude.
 
 Vale nos três estilos (Normal, Zoeira e Dinâmico). Quem usa é o edicao_video, que põe a cena entre a capa e o vídeo
@@ -25,6 +27,7 @@ parte (desenho_da_cena.py). Aqui ficam a escolha da cena, a frase em partes, o s
 """
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -50,8 +53,9 @@ LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embac
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
+TECLADO, CADERNO = "teclado", "caderno"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre", LIVRO: "a capa de livro que vira",
          ZIPER: "o zíper que corre", PERSIANA: "a persiana que sobe", AZULEJO: "os azulejos que viram",
@@ -60,7 +64,7 @@ NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a im
          FOLHINHA: "o calendário até o sábado", MOSTRADOR: "o ponteiro do relógio que dá a volta",
          FOCO: "a câmera que acha o foco", VAPOR: "a mão que limpa o vidro", CADARCO: "o cadarço que desamarra",
          PALETO: "o paletó que se abre", SEDA: "o papel de seda da caixa", PLASTICO: "o plástico que a lâmina corta",
-         FAROL: "o farol que acende"}
+         FAROL: "o farol que acende", TECLADO: "a frase digitada e o Enter", CADERNO: "a capa do caderno que vira"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -97,13 +101,17 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "farol de um carro ou de uma moto na garagem, à noite, acende, e a luz dele cresce e vira a imagem: só para o que é de carro "
              "ou de moto, e para farol, também o de bicicleta), \"lousa\" (a "
              "frase é escrita a giz na lousa da escola, e o apagador a troca pela imagem: só para o que é de escola ou de papelaria: "
-             "caderno, estojo, lápis, caneta, mochila escolar, lancheira, livro didático, brinquedo de aprender), \"nuvens\" (a "
+             "caderno, estojo, lápis, caneta, mochila escolar, lancheira, livro didático, brinquedo de aprender), \"caderno\" (a frase "
+             "vai na capa de um caderno de espiral, na cor do produto, e ela vira e mostra a imagem: também só para o que é de escola "
+             "ou de papelaria), \"nuvens\" (a "
              "câmera entra nas nuvens do amanhecer, e a névoa se abre na imagem: só para o que é macio como uma nuvem ou de dormir: "
              "travesseiro, manta, cobertor, edredom, colchão, pantufa, chinelo nuvem, naninha, berço e enxoval de bebê), "
              "\"folhinha\" (os dias da semana são arrancados de um calendário, um a um, e atrás do sábado está a imagem: só para o que é "
              "da folga e do fim de semana: chinelo, bermuda, cooler, churrasqueira e o que é de churrasco, rede de descanso, cadeira de "
-             "praia, pescaria, camping, baralho e jogo de tabuleiro) ou \"mostrador\" (a frase vai no meio de um mostrador de relógio "
-             "dourado, e o ponteiro dá uma volta e mostra a imagem: só para relógio, smartwatch, despertador ou cronômetro);\n"
+             "praia, pescaria, camping, baralho e jogo de tabuleiro), \"mostrador\" (a frase vai no meio de um mostrador de relógio "
+             "dourado, e o ponteiro dá uma volta e mostra a imagem: só para relógio, smartwatch, despertador ou cronômetro) ou "
+             "\"teclado\" (no escuro, a frase é digitada num teclado com luz, letra por letra, e o Enter acende a imagem: só para o que é "
+             "de computador: teclado, mouse, headset, notebook e o que é dele, mesa, cadeira e acessório gamer);\n"
              "- \"produto_em\": onde está o centro do produto no 1º quadro do vídeo: {{\"x\": de 0 a 100, \"y\": de 0 a 100}} "
              "(x: 0 é a esquerda; y: 0 é o alto), ou null se ele não aparece nesse quadro;\n")
 # O que tem capa e folhas: só nele a capa dura vira (LIVRO), escolhida pela IA ou pelas palavras.
@@ -144,13 +152,15 @@ _DE_MOTO = r"\b(?:capacetes?|viseiras? (?:fum[êe]|cristal|(?:(?:de |do |para |p
            r"motos?(?! ?(?:[gxz]\d*|e\d+|edge|one|serras?)\b)|motociclet\w+|motociclis\w+|motoqueir\w+|motoboys?|intercomunicador\w*)\b"
 _NAO_E_DE_MOTO = r"\b(?:obras?|epis?|eletricistas?|pedreiros?|constru[çc][ãa]o|bikes?|bicicletas?|ciclis\w+|patins|patinetes?|skates?|" \
                  r"capilar|cabelos?|brinquedos?|miniaturas?|fric[çc][ãa]o|pel[uú]cias?|motorola|pel[ií]culas?|capinhas?|hot wheels)\b"
-# O que é de escola: só nele a frase vai na lousa (GIZ). A caneta de tatuagem, a de tela e o lápis de olho não são de papelaria.
+# O que é de escola: só nele a frase vai na lousa (GIZ) ou na capa do caderno (CADERNO). A caneta de tatuagem, a de tela e o lápis de olho
+# não são de papelaria.
 _DE_ESCOLA = r"\b(?:escolar(?:es)?|escolas?|volta [àa]s aulas|papelaria|cadern\w+|fich[áa]rios?|lapiseiras?|apontador(?:es)?|canetinhas?|" \
              r"hidrocor|marca[- ]?textos?|lancheiras?|giz(?: de cera)?|lousas?|quadros? negros?|did[áa]tic\w+|alfabetiza\w+|tabuada|" \
              r"caligrafia|post[- ]?its?|planners?|" \
              r"l[áa]pis(?! (?:de |para |pra )?(?:olhos?|boca|l[áa]bios|sobrancelhas?|labial|delineador))|" \
              r"canetas?(?! (?:de |para |pra )?(?:tatuagem|toque|touch|delineador\w*|sobrancelhas?|c[íi]lios|laser|espi[ãa]|tira))|" \
              r"estojos?(?= (?:escolar|de (?:l[áa]pis|canetas?)|box|duplo|triplo|100)))\b"
+_E_O_CADERNO = r"\b(?:cadernos?|fich[áa]rios?)\b"
 _NAO_E_DE_ESCOLA = r"\b(?:tatuagem|maquiagem|delineador\w*|sobrancelhas?|c[íi]lios|stylus|tablets?|ipad|celular|galaxy|iphone|uniforme)\b"
 # O que é macio como uma nuvem ou de dormir: só nele a câmera entra nas nuvens (NUVENS). A manta térmica e a asfáltica, a câmera que grava
 # na nuvem, a escova de cerdas macias, o berço de carregar o celular e o colchão da piscina não são.
@@ -214,6 +224,16 @@ _DE_FAROL = "|".join((_E_O_FAROL, _DE_CARRO, r"\bretrovisor(?:es)?\b"))
 _NAO_E_DE_FAROL = r"\b(?:brinquedos?|miniaturas?|fric[çc][ãa]o|controle remoto|pel[uú]cias?|hot wheels|infantil|infantis|beb[êe]s?|" \
                   r"cadeirinhas?|carros? de (?:m[ãa]o|feira|compras|bonecas?)|gamers?|videogames?|festas?|juninas?|papel|japonesas?|" \
                   r"marroquinas?|decorativ\w+|de parede|quadros?|capinhas?|camis\w+)\b"
+# O que é de computador: só nele a frase é digitada (TECLADO), e, no próprio teclado, ela vem antes de todas. O teclado de música, o de
+# brinquedo e o da fechadura não são, nem as 10 "pcs" de um kit; a mochila e a capa de notebook fecham com zíper, e a webcam é uma câmera
+# (FOCO).
+_E_O_TECLADO = r"\bteclados?\b"
+_DE_COMPUTADOR = _E_O_TECLADO + r"|\b(?:mouses?|mouse ?pads?|headsets?|notebooks?|laptops?|computador(?:es)?|gamers?|" \
+                 r"(?:(?:para|pra|p/|de|do|no) (?:o )?|mini )pc|pc gamer|desktops?|" \
+                 r"monitor(?:es)? (?:de |para |pra )?(?:computador|led|ips))\b"
+_NAO_E_DE_COMPUTADOR = r"\b(?:musica(?:l|is)|pianos?|infantil|infantis|beb[êe]s?|brinquedos?|mickey|minnie|fechaduras?|cofres?|alarmes?|" \
+                       r"interfones?|capas?|cases?|capinhas?|mochilas?|bolsas?|pastas?|camis\w+|moletons?|moletom|pijamas?|canecas?|" \
+                       r"copos?|quadros?|adesivos? de parede|tapetes?|luvas?)\b"
 # O que embala, sela ou corta o filme de cozinha: só nele a lâmina corta o plástico (PLASTICO). A película do celular não é ele.
 _DE_EMBALAR = r"\b(?:(?:papel|pl[áa]stico|rolos? de)[- ]?filmes?|filmes? (?:pl[áa]sticos?|pvc|aderentes?|stretch|de pvc)|" \
               r"cortador(?:es)? de (?:papel|filmes?|pl[áa]stico)|porta[- ]?(?:rolos?|filmes?)|seladoras?|embaladoras?|pl[áa]stico bolha|" \
@@ -245,6 +265,7 @@ _PELAS_PALAVRAS = (
     (FOGOS, _DE_FESTA + "|" + _DA_VIRADA),
     (VISEIRA, _DE_MOTO),
     (FAROL, _DE_FAROL),
+    (TECLADO, _DE_COMPUTADOR),
     (PLASTICO, _DE_EMBALAR),
     (PALETO, _DE_TERNO),
     (ZIPER, _DE_ZIPER),
@@ -330,12 +351,12 @@ def _nota_do_corte(meio, forte):
 
 
 def _em_linhas(palavras):
-    """O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação."""
+    """O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação, e de preferência numa vírgula."""
     if not palavras or _letras(palavras) <= LETRAS_DE_UMA_LINHA:
         return [" ".join(palavras)] if palavras else []
     cortes = range(1, len(palavras))
     k = min(cortes, key=lambda i: abs(_letras(palavras[:i]) - _letras(palavras[i:]))
-            + (6 if palavras[i - 1].lower() in _ARTIGOS | _LIGACOES else 0))
+            + (6 if palavras[i - 1].lower() in _ARTIGOS | _LIGACOES else 0) - (10 if palavras[i - 1].endswith(",") else 0))
     return [" ".join(palavras[:k]), " ".join(palavras[k:])]
 
 
@@ -371,8 +392,11 @@ FICA, FICA_NO_MAXIMO, LETRAS_NO_MOLDE, POR_LETRA = 1.45, 2.05, 40, 0.025
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15, ONDA: 1.35, VISEIRA: 1.00, GIZ: 1.15, PORTA: 1.10,
              NUVENS: 1.20, FOLHINHA: 1.05, MOSTRADOR: 1.15, FOCO: 0.90, VAPOR: 1.25, CADARCO: 0.95, PALETO: 1.10, SEDA: 1.50,
-             PLASTICO: 0.72, FAROL: 0.90}
+             PLASTICO: 0.72, FAROL: 0.90, TECLADO: 0.85, CADERNO: 1.05}
 SOBRA = 0.05
+# No teclado, a frase é digitada: uma tecla a cada POR_TECLA, no ritmo de quem digita, e uma PAUSA antes do Enter. A partir de
+# TECLAS_NO_SOM letras, algumas teclas caem juntas, como em quem digita depressa.
+COMECA_A_DIGITAR, PAUSA, POR_TECLA, TECLAS_NO_SOM = 0.12, 0.42, 0.055, 36
 SEM_FRASE, TEXTO_DO_CRIADOR = "a IA não deu a frase do começo", "o vídeo já tem o texto do criador"
 LONGO_DEMAIS = "passaria do tempo que a Shopee Vídeo aceita"
 QUADRO_RUIM = "o 1º quadro é escuro ou liso demais"
@@ -381,9 +405,27 @@ FALHAS = (SEM_O_DESENHO, DESENHO_LENTO)
 LIMITE_DO_DESENHO = 90                  # s, com o servidor ocupado; o normal são uns 10
 
 
+def batidas_do_teclado(quantas=TECLAS_NO_SOM):
+    """Quantos segundos antes do Enter cai cada uma das últimas `quantas` teclas, da última para a primeira (o som sai destas mesmas)."""
+    batidas, antes = [], PAUSA
+    for k in range(quantas):
+        batidas.append(round(antes, 4))
+        antes += POR_TECLA * (1 + 0.30 * math.sin(2.4 * k + 0.7 * math.sin(0.9 * k)))
+    return batidas
+
+
+def teclas_da_frase(partes):
+    """Quantos segundos antes do Enter cai cada letra digitada, na ordem delas: o meio, a parte forte e a resposta."""
+    quantas = sum(map(len, [*partes["linhas"], partes["forte"], partes.get("resposta", "")]))
+    batidas = batidas_do_teclado(min(quantas, TECLAS_NO_SOM))
+    return [batidas[(quantas - 1 - k) * len(batidas) // quantas] for k in range(quantas)]
+
+
 def tempos(frase, cena):
     """(o segundo em que a imagem se revela, a duração da cena)."""
     revela = min(FICA_NO_MAXIMO, FICA + max(0, len(frase) - LETRAS_NO_MOLDE) * POR_LETRA) + (A_RESPOSTA_FICA if em_duas_falas(frase) else 0)
+    if cena == TECLADO:
+        revela = max(FICA, COMECA_A_DIGITAR + teclas_da_frase(partes_da_frase(frase))[0])
     # Em quadros inteiros, para o vídeo entrar no quadro seguinte ao último da cena.
     duracao = round((revela + REVELACAO[cena] + SOBRA) * videos.QUADROS_POR_SEGUNDO) / videos.QUADROS_POR_SEGUNDO
     return round(revela, 3), round(duracao, 3)
@@ -532,6 +574,12 @@ def de_carro(nome, frase):
     return bool(re.search(_DE_CARRO, texto, re.I)) and not re.search(_DE_MOTO, texto, re.I)
 
 
+def de_computador(nome, frase):
+    """O produto é de computador ou de quem joga nele? Pelo nome dele, como no zíper."""
+    texto = nome or frase or ""
+    return bool(re.search(_DE_COMPUTADOR, texto, re.I)) and not re.search(_NAO_E_DE_COMPUTADOR, texto, re.I)
+
+
 def de_usar(nome, frase):
     """O produto se veste, se calça ou vai no corpo (o tênis, a blusa, a bolsa, o perfume)? Pelo nome dele, como no zíper."""
     texto = nome or frase or ""
@@ -541,8 +589,8 @@ def de_usar(nome, frase):
 def a_do_produto(nome, frase):
     """
     A cena que o próprio produto é: MOSTRADOR no relógio, PERSIANA na persiana, PORTA na fechadura e no capacho, FOCO na placa de Pix e na
-    de QR code, FAROL no farol e na lanterna do carro, da moto e da bicicleta, CORTINA na cortina, "" nos outros. Pelo nome dele, como no
-    zíper.
+    de QR code, FAROL no farol e na lanterna do carro, da moto e da bicicleta, TECLADO no teclado, CADERNO no caderno, CORTINA na cortina,
+    "" nos outros. Pelo nome dele, como no zíper.
     """
     texto = nome or frase or ""
     if de_relogio(nome, frase):
@@ -555,18 +603,25 @@ def a_do_produto(nome, frase):
         return FOCO
     if re.search(_E_O_FAROL, texto, re.I) and de_farol(nome, frase):
         return FAROL
+    if re.search(_E_O_TECLADO, texto, re.I) and de_computador(nome, frase):
+        return TECLADO
+    if re.search(_E_O_CADERNO, texto, re.I) and de_escola(nome, frase):
+        return CADERNO
     return CORTINA if re.search(_DE_CORTINA, texto, re.I) and not re.search(_NAO_E_CORTINA, texto, re.I) else ""
 
 
 # As cenas que só servem num tipo de produto, com a pergunta que diz se é ele.
 SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa, ONDA: de_praia, VISEIRA: de_moto,
                  GIZ: de_escola, NUVENS: de_nuvem, FOLHINHA: de_folga, MOSTRADOR: de_relogio, VAPOR: de_banheiro, CADARCO: de_amarrar,
-                 PALETO: de_terno, SEDA: de_caixa_com_papel, PLASTICO: de_embalar, FAROL: de_farol}
+                 PALETO: de_terno, SEDA: de_caixa_com_papel, PLASTICO: de_embalar, FAROL: de_farol,
+                 TECLADO: de_computador, CADERNO: de_escola}
+# Sem a escolha da IA, a que se reveza com a das palavras do produto.
+TAMBEM = {GIZ: CADERNO}
 # As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas nem num sapato (de_usar).
 SO_COM_MOTIVO = (PERSIANA, AZULEJO, PORTA)
 # As que tapam o quadro inteiro até a frase acabar.
 TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR,
-              PALETO, SEDA, FAROL)
+              PALETO, SEDA, FAROL, TECLADO, CADERNO)
 
 
 def _no_corpo(cena, nome, frase):
@@ -614,9 +669,10 @@ def escolher(textos, nome="", sorte=random, onde=None):
               and (cena not in SO_NO_PRODUTO or SO_NO_PRODUTO[cena](nome, frase))
               and not _no_corpo(cena, nome, frase)]
     sorte.shuffle(outras)
-    da_ia = [cena for cena in (textos or {}).get("cenas") or () if cena in outras]
+    da_ia, da_palavra = [cena for cena in (textos or {}).get("cenas") or () if cena in outras], pelas_palavras(nome, frase)
     grupos = [[cena for cena in (a_do_produto(nome, frase),) if cena in outras], [cena for cena in da_ia if cena in SO_NO_PRODUTO], da_ia,
-              [cena for cena in (pelas_palavras(nome, frase),) if cena in outras], [cena for cena in outras if cena not in SO_COM_MOTIVO]]
+              [cena for cena in (da_palavra, TAMBEM.get(da_palavra)) if cena in outras],
+              [cena for cena in outras if cena not in SO_COM_MOTIVO]]
 
     def andar(dados):
         usadas = list(dados.get("usadas") or [])
@@ -660,23 +716,29 @@ SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("
         VISEIRA: ("viseira", 1.30, 0.42), GIZ: ("lousa", 1.40, 0.42), PORTA: ("porta", 0.34, 0.50),
         NUVENS: ("nuvens", 0.90, 0.44), FOLHINHA: ("folhinha", 1.42, 0.46), MOSTRADOR: ("mostrador", 1.335, 0.42),
         FOCO: ("foco", 0.60, 0.22), VAPOR: ("vapor", 0.0, 0.30), CADARCO: ("cadarco", 0.0, 0.44), PALETO: ("paleto", 0.0, 0.42),
-        SEDA: ("seda", 0.0, 0.40), PLASTICO: ("plastico", 0.55, 0.42), FAROL: ("farol", 0.52, 0.50)}
+        SEDA: ("seda", 0.0, 0.40), PLASTICO: ("plastico", 0.55, 0.42), FAROL: ("farol", 0.52, 0.50),
+        TECLADO: ("teclado", 2.50, 0.46), CADERNO: ("caderno", 0.0, 0.44)}
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10
 
 
-def _comando_do_som(cena, revela, duracao, destino, base=None):
+def _comando_do_som(cena, revela, duracao, destino, base=None, desde=0.0):
     """
     O ffmpeg do som da cena, já no volume em que ele vai: só o som da revelação ou, com a base ({"arquivo", "de", "ganho_db",
     "ate_db", "passa"}), a música por baixo, abafada até a revelação. ate_db: o volume com que ela segue no vídeo; passa: os
-    segundos em que ela segue vídeo adentro, por cima do começo baixinho da música dele (videos.emenda_da_musica).
+    segundos em que ela segue vídeo adentro, por cima do começo baixinho da música dele (videos.emenda_da_musica). desde: o segundo
+    antes do qual o som da revelação não toca (no teclado, o da 1ª letra: o começo do arquivo, que sobra, sai).
     """
     nome, antes, volume = SONS.get(cena, SOM_DO_VIDEO_ENTRANDO)
-    atraso = round(max(0.0, revela - antes) * 1000)
+    sobra = max(0.0, desde - (revela - antes))
+    atraso = round(max(0.0, revela - antes + sobra) * 1000)
     preparo = "aresample=44100,aformat=channel_layouts=stereo"
     entradas = ["-i", os.path.join(PASTA_DOS_SONS, f"{nome}.flac")]
-    filtros, vozes = [f"[0:a]{preparo},volume={volume},adelay={atraso}|{atraso}[efeito]"], "[efeito]"
+    # Depois do corte, os tempos são contados de novo no fim: sem isso, o amix perde o silêncio que o adelay põe na frente.
+    corta = f"atrim=start={sobra:.4f},asetpts=PTS-STARTPTS,afade=t=in:d=0.004," if sobra else ""
+    conta = ",asetpts=N/SR/TB" if sobra else ""
+    filtros, vozes = [f"[0:a]{preparo},{corta}volume={volume},adelay={atraso}|{atraso}{conta}[efeito]"], "[efeito]"
     inteiro = duracao + (float(base.get("passa", 0.0)) if base else 0.0)
     if base:
         entradas += ["-i", base["arquivo"]]
@@ -696,11 +758,12 @@ def _comando_do_som(cena, revela, duracao, destino, base=None):
             "-c:a", "pcm_s16le", destino])
 
 
-def fazer_o_som(cena, revela, duracao, destino, base=None):
+def fazer_o_som(cena, revela, duracao, destino, base=None, desde=0.0):
     """O som da cena (_comando_do_som) em destino; False quando não saiu, e ela vai muda."""
     for tentativa in ([base, None] if base else [None]):
         try:
-            feito = subprocess.run(_comando_do_som(cena, revela, duracao, destino, tentativa), capture_output=True, timeout=60)
+            feito = subprocess.run(_comando_do_som(cena, revela, duracao, destino, tentativa, desde), capture_output=True,
+                                   timeout=60)
             if not feito.returncode and os.path.exists(destino):
                 return True
         except (OSError, subprocess.SubprocessError):
@@ -761,7 +824,8 @@ def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=
                        **({"carro": True} if cena == FAROL and de_carro(nome, frase) else {})}, video)
     if porque:
         return porque
-    feito = fazer_o_som(cena, da_foto + revela, da_foto + duracao, som, base)
+    desde = da_foto + (revela - teclas_da_frase(partes_da_frase(frase))[0] if cena == TECLADO else 0.0)
+    feito = fazer_o_som(cena, da_foto + revela, da_foto + duracao, som, base, desde)
     return {"video": video, "som": som if feito else None, "segundos": duracao, "revela": revela, "cena": cena, "frase": frase,
             "desde_a_foto": bool(feito and da_foto)}
 

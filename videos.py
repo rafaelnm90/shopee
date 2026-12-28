@@ -176,7 +176,8 @@ def mesmo_recorte(de, para):
 
 # As medidas da imagem (medida_uma_vez): as outras são do som, e valem para o arquivo em que só a imagem mudou.
 DEFEITOS_DA_ORIGEM = "defeitos da origem"        # defeitos_da_origem
-MEDIDAS_DA_IMAGEM = ("trocas de cena", "passagens de cena", DEFEITOS_DA_ORIGEM)
+FOTO_NO_ALTO, BEIRADA = "foto parada no alto", "largura das beiradas"        # tira_do_alto e nitidez_do_video
+MEDIDAS_DA_IMAGEM = ("trocas de cena", "passagens de cena", DEFEITOS_DA_ORIGEM, FOTO_NO_ALTO, BEIRADA)
 
 
 def mesmo_som(de, para):
@@ -210,6 +211,13 @@ def lembrar_a_fala(caminho, palavras):
         _falas_ouvidas.move_to_end(marca)
         while len(_falas_ouvidas) > FALAS_GUARDADAS:
             _falas_ouvidas.popitem(last=False)
+
+
+def fala_lembrada(caminho):
+    """As palavras [(início, fim, palavra)] que o palavras_faladas já ouviu neste arquivo; None quando ninguém perguntou ainda."""
+    with _trava_das_falas:
+        palavras = _falas_ouvidas.get(marca_do_arquivo(caminho))
+    return None if palavras is None else list(palavras)
 
 
 def aproximado(caminho, destino, corte, meio=0.5, espera=180):

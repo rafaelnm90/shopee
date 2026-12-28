@@ -14743,7 +14743,8 @@ def fonte_com_o_claude(monkeypatch, tmp_path):
     bruto.write_bytes(b"video da fonte")
     escolhas = []
 
-    def escolher(config, evitar, agora, nao_voltam, de_volta, anotar_sem_video=True):
+    def escolher(config, evitar, agora, nao_voltam, de_volta, anotar_sem_video=True, ha_tempo=False):
+        assert ha_tempo is (not anotar_sem_video)
         escolhas.append(anotar_sem_video)
         numero = len(escolhas)
         return {"id": f"autorais:{numero}", "arquivo": str(bruto), "link": LINK, "nome": "Ventilador 🌀",
@@ -14769,16 +14770,20 @@ def _editado_pelo_claude(ident):
     return caminho
 
 
-def test_video_da_fonte_vai_ao_claude_uma_hora_antes_do_horario_e_o_horario_espera_a_edicao(fonte_com_o_claude):
+def test_video_da_fonte_vai_ao_claude_uma_hora_antes_do_horario_e_o_horario_espera_a_edicao(fonte_com_o_claude, monkeypatch):
     # P434 1 e P443 1: o vídeo do próximo rascunho vai ao Claude até 1 h antes do horário, reservado, sem a voz de IA;
     # o horário espera a edição até os prazos da P434 1.
     config = robo.ler_config()
     assert not robo.separar_para_o_claude_pendente(config, momento("2026-10-22 08:59"))
     robo._separar_junto(config, momento("2026-10-22 08:59"))
     assert robo.separado() == {} and fonte_com_o_claude == []
+    adiantados = []
+    monkeypatch.setattr(robo.nitidez_do_video, "adiantar", lambda *argumentos: adiantados.append(argumentos))
     robo._separar_junto(config, momento("2026-10-22 09:00"))
     atual = robo.separado()
     assert fonte_com_o_claude == [False] and atual["ident"] == robo.ident_da_fonte("autorais:1")
+    # A imagem fraca é refeita enquanto o vídeo espera, para o rascunho que sai com a edição do servidor.
+    assert adiantados == [(atual["video"]["arquivo"], atual["ident"])]
     # O que não é um valor simples (o conjunto de teste) não vai ao banco.
     assert "nao_vai" not in atual["video"] and atual["video"]["item_do_link"] == "121"
     assert robo.edicao_claude.esperando() == [atual["ident"]]

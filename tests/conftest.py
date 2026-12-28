@@ -140,6 +140,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     do Claude e os vídeos de todos os segundos das aulas na pasta do teste, nunca na casa de quem roda.
     """
     import apelacoes_shopee_video
+    import caderno_da_edicao
     import casos_robo
     import celular_robo
     import cursos_robo
@@ -148,6 +149,7 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     import flow_shopee_video
     import encurta_video
     import gaveta_dos_amigos
+    import nitidez_do_video
     import pack_de_videos
     import pedidos_do_canal
     import robo_shopee_video
@@ -166,6 +168,8 @@ def celular_na_pasta_do_teste(tmp_path, monkeypatch):
     monkeypatch.setattr(apelacoes_shopee_video, "PASTA_DOS_QUADROS", str(tmp_path / "quadros"))
     monkeypatch.setattr(pack_de_videos, "PASTA", str(tmp_path / "pack"))
     monkeypatch.setattr(gaveta_dos_amigos, "PASTA", str(tmp_path / "gaveta"))
+    monkeypatch.setattr(nitidez_do_video, "PASTA", str(tmp_path / "nitidez"))
+    monkeypatch.setattr(caderno_da_edicao, "PASTA", str(tmp_path / "cadernos"))
     monkeypatch.setattr(encurta_video, "PASTA_DOS_EXEMPLOS", str(tmp_path / "exemplos_curtos"))
     monkeypatch.setattr(videos_dos_campeoes, "PASTA", str(tmp_path / "campeoes"))
     monkeypatch.setattr(cursos_robo, "PASTA_DOS_SEGUNDOS", str(tmp_path / "segundos"))
@@ -240,9 +244,11 @@ def curso_so_de_madrugada(monkeypatch):
 @pytest.fixture(autouse=True)
 def sem_o_leitor_de_texto(monkeypatch):
     """
-    O leitor do texto do criador (o tesseract), a medida dos rostos, a nitidez refeita, a fala cortada e os defeitos da origem: só os testes
-    deles os ligam.
+    O leitor do texto do criador (o tesseract), a medida dos rostos, a nitidez refeita, a fala cortada, os defeitos da origem, a caixinha
+    no lugar do título e o caderno da edição: só os testes deles os ligam.
     """
+    import caderno_da_edicao
+    import caixinha_do_titulo
     import defeitos_da_origem
     import fala_cortada
     import nitidez_do_video
@@ -253,6 +259,8 @@ def sem_o_leitor_de_texto(monkeypatch):
     monkeypatch.setattr(nitidez_do_video, "LIGADO", False)
     monkeypatch.setattr(fala_cortada, "LIGADO", False)
     monkeypatch.setattr(defeitos_da_origem, "LIGADO", False)
+    monkeypatch.setattr(caixinha_do_titulo, "LIGADA", False)
+    monkeypatch.setattr(caderno_da_edicao, "LIGADO", False)
 
 
 @pytest.fixture(autouse=True)

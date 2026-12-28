@@ -3,8 +3,9 @@ A nitidez refeita do vídeo que já vem fraco da fonte (pouca resolução ou mui
 definido, no próprio servidor, sem a IA do Google e sem custo.
 
 O pedido veio do vídeo da piscina (Rafael, 27/12/2026, 21h15: "vc conseguiria melhorar a nitidez e resolução do vídeo?"). Só passa por
-aqui o vídeo que pede (pede: as beiradas da imagem largas demais) e que tem tempo: o da gaveta dos amigos e o que é preparado antes da
-hora. O pedido na hora vai como veio. DECISOES.md, Shopee Vídeo.
+aqui o vídeo que pede (pede: as beiradas da imagem largas demais) e que tem tempo: o da gaveta dos amigos, o que é preparado antes da
+hora e o do próximo rascunho do robô, que o servidor adianta numa unidade própria (adiantar). O pedido na hora vai como veio.
+DECISOES.md, Shopee Vídeo.
 
 Como é feito:
 1. medir diz a largura das beiradas fortes da imagem, em px da tela do arquivo (1080 de largura): uns 2 num vídeo bom, 4 ou mais num
@@ -13,17 +14,21 @@ Como é feito:
    beirada que chega fina: o quadro entra reduzido, tanto mais quanto mais borrado ele é, e sai quatro vezes maior.
 3. O que ela refaz só vale onde, borrado de novo, ele volta a ser o quadro de antes. Na trama do tecido, na letra miúda e na água, ela
    alisaria ou inventaria um risco, e ali fica o quadro de antes, só um pouco mais firme.
-4. Ela passa por um quadro a cada PASSO, e o que ela acrescentou anda com a imagem até os do meio (o movimento medido pelo OpenCV): os
-   quadros saem sem tremer, e o servidor leva minutos, não horas. Onde o movimento não explica o quadro, como numa troca de cena, ela
-   passa por ele também.
+4. Ela passa por um quadro a cada tantos, e o que ela acrescentou anda com a imagem até os do meio (o movimento medido pelo OpenCV):
+   os quadros saem sem tremer, e o servidor leva minutos, não horas. Quanto mais o movimento explica os do meio, mais longe fica o
+   quadro seguinte dela (PASSOS). Onde ele não explica, como na textura que gira rápido, fica a firmeza do próprio quadro, que custa
+   pouco, e nos quadros dela também, para a imagem não pulsar. Só o quadro que nada explica, o de outra cena, passa por ela também.
 
 O som é o mesmo. Programa à parte, com prioridade baixa, para o OpenCV e a rede ficarem fora da memória dos robôs:
 
     python3 nitidez_do_video.py medir VIDEO          imprime, em JSON, a largura das beiradas e se o vídeo pede a nitidez
     python3 nitidez_do_video.py VIDEO SAIDA.mp4      grava o vídeo mais nítido e imprime as contagens, em JSON
+    python3 nitidez_do_video.py adiantar VIDEO NOME  o do próximo rascunho do robô, na unidade própria: fica pronto na PASTA
     python3 nitidez_do_video.py contar [QUANTOS]     a largura das beiradas dos próximos vídeos da fonte, só os números
     python3 nitidez_do_video.py amostras [QUANTAS]   os próximos fracos, com o antes e o depois lado a lado, nos casos do Claude
 """
+import collections
+import glob
 import json
 import logging
 import os
@@ -32,6 +37,7 @@ import sys
 import time
 
 import registro_processos
+import tira_do_alto
 import videos
 
 logger = logging.getLogger("nitidez")
@@ -50,8 +56,10 @@ FRACA = 3.5                             # px: a beirada do vídeo bom tem uns 2,
 # --- A rede ---
 BEIRADA_NA_REDE = 1.3                   # px que a beirada tem no quadro que entra nela
 MENOR, MAIOR = 200, 420                 # px de largura do quadro que entra nela: menor, o desenho some; maior, demora demais
-PASSO = 4                               # ela passa por um quadro a cada tantos
-SEM_EXPLICACAO = 0.72                   # de 0 a 1: abaixo disso, em média, o movimento não explica o quadro, e ela passa por ele
+# Ela passa por um quadro a cada tantos, por quanto o movimento explicou os do bloco de antes, no pior deles (de 0 a 1): o vídeo sai
+# com um quinto a um terço do tempo a menos, com o mesmo desenho e sem tremer (medido em 28/12/2026).
+PASSOS = ((8, 0.93), (6, 0.75), (4, 0.0))
+SEM_EXPLICACAO = 0.35                   # de 0 a 1: abaixo disso, em média, o quadro é de outra cena, e ela passa por ele
 # 0 a 255: quanto o refeito, borrado de novo, pode fugir do de antes, e mais esta parte do contraste dali (na beirada forte, a menor
 # diferença de lugar já pesa); e em volta de quantos px.
 TOLERANCIA, DO_CONTRASTE, EM_VOLTA = 3.0, 0.05, 6.0
@@ -64,6 +72,12 @@ NUCLEOS = 3                             # o servidor tem 4, e um fica para os ro
 GRAVACAO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"]
 CONTAS_CERTAS = "accurate_rnd+full_chroma_int+full_chroma_inp"      # sem isso, a ida e volta das cores escurece o vídeo um pouco
 ESPERA_DA_MEDIDA, ESPERA = 60, 45 * 60
+# --- O do próximo rascunho, adiantado ---
+# A rodada do robô segura o celular e acaba em 30 min: os minutos da nitidez não cabem nela. O vídeo do próximo horário é separado 1 h
+# antes (robo_shopee_video.separar_para_o_claude), e nessa hora a nitidez dele sai fora da rodada.
+PASTA = os.path.expanduser("~/shopee_video/nitidez")
+UNIDADE, NO_LOG, ENSAIO = "robo-nitidez", "robo_nitidez", "ensaio"
+ATRASADA, USADA = "não ficou pronta a tempo", "no rascunho do robô"
 
 
 def _programa(argumentos, espera):
@@ -83,8 +97,17 @@ def pede(beirada):
 
 
 def beirada_do(video):
-    """A largura das beiradas do vídeo, em px da tela de 1080 (medir); 0 sem a medida."""
-    return float(_programa(["medir", video], ESPERA_DA_MEDIDA).get("beirada") or 0)
+    """A largura das beiradas do vídeo, em px da tela de 1080 (medir), medida uma vez por arquivo; 0 sem a medida."""
+    return videos.medida_uma_vez(videos.BEIRADA, video, lambda: float(_programa(["medir", video], ESPERA_DA_MEDIDA).get("beirada") or 0))
+
+
+def _na_tela(beirada, video):
+    return beirada / (1 - tira_do_alto.corte_do_alto(video)) if beirada else 0.0
+
+
+def beirada_na_tela(video):
+    """A largura das beiradas como elas vão ao ar: a imagem que vai ser aproximada (tira_do_alto) fica mais fraca de perto."""
+    return _na_tela(beirada_do(video), video)
 
 
 def para_postar(video, destino, ate=ESPERA):
@@ -95,7 +118,7 @@ def para_postar(video, destino, ate=ESPERA):
     if not LIGADO or not os.path.exists(REDE):
         return ""
     beirada, feito, inicio = beirada_do(video), {}, time.monotonic()
-    if not pede(beirada):
+    if not pede(_na_tela(beirada, video)):
         registro_processos.registrar("shopee_video", PROCESSO, NAO_PEDE if beirada else SEM_BEIRADAS,
                                      f"beirada de {beirada:.1f} px" if beirada else "", ok=None)
         return ""
@@ -108,6 +131,81 @@ def para_postar(video, destino, ate=ESPERA):
                                  f"beirada de {beirada:.1f} px; {feito['quadros']} quadros, {feito['pela_rede']} pela rede, em "
                                  f"{round((time.monotonic() - inicio) / 60)} min", ok=True)
     return destino
+
+
+def _pronto(nome):
+    return os.path.join(PASTA, f"{nome}.mp4")
+
+
+def _pedida(nome):
+    return os.path.join(PASTA, f"{nome}.pedida")
+
+
+def _rodar(argumentos):
+    try:
+        return subprocess.run(argumentos, capture_output=True, timeout=60).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 1
+
+
+def largar(rodar=None):
+    """O rascunho saiu, ou o vídeo não serve mais: a unidade que ainda roda para, e a PASTA fica vazia (há um separado de cada vez)."""
+    if glob.glob(_pedida("*")):
+        (rodar or _rodar)(["sudo", "-n", "systemctl", "stop", UNIDADE])
+    for caminho in glob.glob(os.path.join(PASTA, "*")):
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+
+
+def adiantar(video, nome, rodar=None):
+    """
+    Liga, numa unidade própria do systemd e com prioridade baixa, a nitidez do vídeo fraco do próximo rascunho; nome é o do separado
+    (adiantado o devolve pronto). O que sobrou do rascunho anterior sai. Devolve True quando a unidade ligou; o vídeo nítido não a liga.
+    """
+    if not LIGADO or not os.path.exists(REDE):
+        return False
+    rodar = rodar or _rodar
+    largar(rodar)
+    if not pede(beirada_na_tela(video)):
+        return False
+    pasta = os.path.dirname(os.path.abspath(__file__))
+    ligou = rodar(["sudo", "-n", "systemd-run", f"--unit={UNIDADE}", "--collect", "--quiet", f"--uid={os.getuid()}",
+                   f"--working-directory={pasta}", f"--property=RuntimeMaxSec={ESPERA + 5 * 60}", "--property=Nice=10",
+                   f"--property=SyslogIdentifier={NO_LOG}", "--setenv=PYTHONUNBUFFERED=1", sys.executable,
+                   os.path.abspath(__file__), "adiantar", video, nome]) == 0
+    if not ligou:
+        registro_processos.registrar("shopee_video", PROCESSO, NAO_SAIU, "a unidade não ligou", ok=False)
+        return False
+    os.makedirs(PASTA, exist_ok=True)
+    with open(_pedida(nome), "w", encoding="utf-8"):
+        pass
+    return True
+
+
+def adiantado(video, nome):
+    """O vídeo mais nítido que o adiantar deixou pronto para o rascunho (o caminho), ou "" sem ele; o som é o mesmo do original."""
+    pronto = _pronto(nome)
+    if nome and os.path.exists(pronto):
+        videos.mesmo_som(video, pronto)
+        registro_processos.registrar("shopee_video", PROCESSO, USADA, ok=True)
+        return pronto
+    if nome and os.path.exists(_pedida(nome)):
+        registro_processos.registrar("shopee_video", PROCESSO, ATRASADA, ok=None)
+    return ""
+
+
+def _adiantar_aqui(video, nome):
+    """O trabalho da unidade: só o vídeo inteiro ganha o nome que o rascunho procura."""
+    os.makedirs(PASTA, exist_ok=True)
+    meio = os.path.join(PASTA, f"{nome}.meio.mp4")
+    if para_postar(video, meio):
+        os.replace(meio, _pronto(nome))
+        return 0
+    if os.path.exists(meio):
+        os.remove(meio)
+    return 1
 
 
 # --- O programa à parte ---
@@ -193,6 +291,8 @@ class Nitidez:
         self.px, self.py = np.meshgrid(np.arange(self.do_movimento[0], dtype=np.float32),
                                        np.arange(self.do_movimento[1], dtype=np.float32))
         self.passadas = 0
+        self.explicou = None            # o pior quadro do bloco, de 0 a 1 (None: nenhum quadro do meio ainda)
+        self.mapa = None                # quanto o movimento explicou cada ponto do último quadro do meio, de 0 a 1
 
     def _borrado(self, imagem, quanto):
         return self.cv2.GaussianBlur(imagem, (0, 0), quanto)
@@ -218,6 +318,11 @@ class Nitidez:
         return min((float(np.abs(antes - self._borrado(feito, self.borrao * vezes / 2))[beiradas].mean()), self.borrao * vezes)
                    for vezes in BORROES)[1]
 
+    def firmeza(self, antes):
+        """O que a firmeza acrescenta ao quadro (grande): barata, vai onde a rede não vale e onde o movimento não o explica."""
+        firme = self.np.clip(antes + FIRMEZA * (antes - self._borrado(antes, RAIO_DA_FIRMEZA)), 0, 255)
+        return ((firme - antes) * (1 - DO_DE_ANTES)).astype(self.np.float32)
+
     def detalhe(self, quadro, antes):
         """O que a rede acrescenta ao quadro (antes é ele ampliado: grande), só onde ela não alisa nem inventa."""
         cv2, np = self.cv2, self.np
@@ -233,8 +338,7 @@ class Nitidez:
         cinza, vizinhos = self._borrado(cv2.cvtColor(antes, cv2.COLOR_BGR2GRAY), 1.0), np.ones((15, 15), np.uint8)
         contraste = self._borrado(cv2.dilate(cinza, vizinhos) - cv2.erode(cinza, vizinhos), EM_VOLTA)
         vale = np.exp(-(self._borrado(foge, EM_VOLTA) / (TOLERANCIA + DO_CONTRASTE * contraste)) ** 2)[..., None]
-        firme = np.clip(antes + FIRMEZA * (antes - self._borrado(antes, RAIO_DA_FIRMEZA)), 0, 255)
-        return ((feito * vale + firme * (1 - vale) - antes) * (1 - DO_DE_ANTES)).astype(np.float32)
+        return ((feito - antes) * vale * (1 - DO_DE_ANTES) + self.firmeza(antes) * (1 - vale)).astype(np.float32)
 
     def levado(self, detalhe, do_quadro, ao_quadro):
         """(o detalhe de um quadro na posição de outro, quanto o movimento explica cada ponto, de 0 a 1), pelos dois em pequeno."""
@@ -243,14 +347,15 @@ class Nitidez:
         volta = cv2.remap(do_quadro, self.px + anda[..., 0], self.py + anda[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         foge = self._borrado(np.abs(volta.astype(np.float32) - ao_quadro.astype(np.float32)), 2.0)
         explica = cv2.resize(np.exp(-(foge / 9.0) ** 2), self.tela, interpolation=cv2.INTER_LINEAR)
+        self.explicou = min(float(explica.mean()), 1.0 if self.explicou is None else self.explicou)
         anda = cv2.resize(anda, self.tela, interpolation=cv2.INTER_LINEAR)
         em_x = self.x + anda[..., 0] * (self.tela[0] / self.do_movimento[0])
         em_y = self.y + anda[..., 1] * (self.tela[1] / self.do_movimento[1])
         return cv2.remap(detalhe, em_x, em_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), explica
 
     def do_meio(self, quadro, antes, chaves):
-        """O detalhe de um quadro entre duas chaves [(detalhe, pequeno, a que distância)]; None quando nenhuma delas o explica."""
-        np, pequeno = self.np, self.pequeno(quadro)
+        """O detalhe de um quadro entre duas chaves [(detalhe, pequeno, a que distância)]; None quando ele é de outra cena."""
+        np, pequeno, self.mapa = self.np, self.pequeno(quadro), None
         vindos = [(*self.levado(detalhe, da_chave, pequeno), longe) for detalhe, da_chave, longe in chaves]
         explica = np.maximum.reduce([parte for _detalhe, parte, _longe in vindos])
         if float(explica.mean()) < SEM_EXPLICACAO:
@@ -258,7 +363,18 @@ class Nitidez:
         pesos = [parte / longe for _detalhe, parte, longe in vindos]
         soma = np.add.reduce(pesos) + 1e-6
         juntos = np.add.reduce([detalhe * (peso / soma)[..., None] for (detalhe, _parte, _longe), peso in zip(vindos, pesos)])
-        return juntos * explica[..., None]
+        self.mapa = explica[..., None]
+        return juntos * self.mapa + self.firmeza(antes) * (1 - self.mapa)
+
+    def da_chave(self, antes, detalhe):
+        """O detalhe de um quadro que passou pela rede, com a firmeza onde o movimento não explicou o de logo antes: sem pulsar."""
+        mapa, self.mapa = self.mapa, None
+        return detalhe if mapa is None else detalhe * mapa + self.firmeza(antes) * (1 - mapa)
+
+
+def passo_seguinte(explicou):
+    """A quantos quadros a rede passa de novo, por quanto o movimento explicou o pior quadro do bloco de antes (None: não houve um)."""
+    return next(tantos for tantos, minimo in PASSOS if (explicou or 0.0) >= minimo)
 
 
 def refazer(video, destino, beirada, ate=ESPERA):
@@ -273,6 +389,8 @@ def refazer(video, destino, beirada, ate=ESPERA):
     nitidez, inicio = Nitidez(LARGURA, alta, beirada), time.monotonic()
     esperados = max(1, round(videos.duracao(video) * videos.QUADROS_POR_SEGUNDO))
     gravador, escritos = _gravador(video, destino, LARGURA, alta), 0
+    # (quadros, segundos) dos últimos blocos, para saber no começo se passaria do tempo: o passo muda no caminho.
+    ritmo = collections.deque(maxlen=3)
 
     def escrever(antes, detalhe):
         nonlocal escritos
@@ -282,24 +400,27 @@ def refazer(video, destino, beirada, ate=ESPERA):
     def fechar(bloco, chave):
         """Os quadros até o último do bloco, que vira a chave seguinte: devolve (detalhe, pequeno) dele."""
         *do_meio, ultimo = bloco
+        nitidez.explicou, comecou = None, time.monotonic()
         antes = nitidez.grande(ultimo)
         detalhe, pequeno = nitidez.detalhe(ultimo, antes), nitidez.pequeno(ultimo)
         for n, quadro in enumerate(do_meio, 1):
             ampliado = nitidez.grande(quadro)
             novo = nitidez.do_meio(quadro, ampliado, [(*chave, n), (detalhe, pequeno, len(bloco) - n)]) if chave else None
             escrever(ampliado, nitidez.detalhe(quadro, ampliado) if novo is None else novo)
-        escrever(antes, detalhe)
+        escrever(antes, nitidez.da_chave(antes, detalhe))
+        ritmo.append((len(bloco), time.monotonic() - comecou))
         return detalhe, pequeno
 
     try:
-        chave, bloco = None, []
+        chave, bloco, passo = None, [], 1
         for quadro in _quadros(video, min(largura, LARGURA), round(altura * min(largura, LARGURA) / largura / 2) * 2,
                                f"fps={videos.QUADROS_POR_SEGUNDO},", _faixa(video)):
             bloco.append(quadro)
-            if chave is None or len(bloco) == PASSO:
+            if len(bloco) == passo:
                 chave, bloco = fechar(bloco, chave), []
-                passou = time.monotonic() - inicio
-                if escritos > 2 * PASSO and passou / escritos * esperados > ate:
+                passo = passo_seguinte(nitidez.explicou)
+                por_quadro = sum(segundos for _quantos, segundos in ritmo) / sum(quantos for quantos, _segundos in ritmo)
+                if len(ritmo) == ritmo.maxlen and time.monotonic() - inicio + (esperados - escritos) * por_quadro > ate:
                     return {"motivo": DEMORADA}
         if bloco:
             fechar(bloco, chave)
@@ -380,12 +501,43 @@ def fazer_as_amostras(quantas=2):
     return 0 if feitas else 1
 
 
+def ensaiar(quantos=60, espera=40 * 60, passo=20):
+    """
+    No servidor: o caminho do próximo rascunho inteiro, com um vídeo fraco da fonte: a unidade liga, o vídeo fica pronto com o nome que o
+    rascunho procura e a pasta fica limpa. Nada vai a ninguém, e o log só tem números.
+    """
+    if os.path.isdir(PASTA) and os.listdir(PASTA):
+        print("O próximo rascunho já está usando a nitidez: o ensaio fica para depois")
+        return 1
+    video = next((arquivo for arquivo, beirada in _da_fonte(quantos) if pede(beirada)), None)
+    if not video:
+        print("Nenhum vídeo fraco nos próximos da fonte")
+        return 1
+    comeco = time.monotonic()
+    ligou = adiantar(video, ENSAIO)
+    while ligou and time.monotonic() - comeco < espera and not os.path.exists(_pronto(ENSAIO)):
+        time.sleep(passo)
+    pronto = _pronto(ENSAIO) if os.path.exists(_pronto(ENSAIO)) else ""
+    if pronto:
+        print(f"Vídeo de {videos.duracao(video):.0f} s pronto em {(time.monotonic() - comeco) / 60:.0f} min: beirada de "
+              f"{beirada_na_tela(video):.1f} px para {beirada_do(pronto):.1f} px")
+    else:
+        print("A unidade não ligou" if not ligou else "Não ficou pronto a tempo")
+    largar()
+    print(f"Pasta limpa: {'sim' if not os.listdir(PASTA) else 'não'}")
+    return 0 if pronto else 1
+
+
 def main(argumentos):
     numero = int(argumentos[1]) if len(argumentos) > 1 and argumentos[1].isdigit() else 0
     if argumentos[:1] == ["contar"]:
         return contar(numero or 40)
     if argumentos[:1] == ["amostras"]:
         return fazer_as_amostras(numero or 2)
+    if argumentos[:1] == ["ensaio"]:
+        return ensaiar(numero or 60)
+    if argumentos[:1] == ["adiantar"]:
+        return _adiantar_aqui(argumentos[1], argumentos[2])
     if argumentos[:1] == ["medir"]:
         beirada = medir(argumentos[1])
         print(json.dumps({"beirada": round(beirada, 2), "pede": pede(beirada)}))

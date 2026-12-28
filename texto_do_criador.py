@@ -258,7 +258,8 @@ def e_a_fala(achados, legendas):
 # vídeo. A legenda muda a cada frase, e quase nenhuma volta.
 PARTE_DO_TITULO, PALAVRAS_DO_TITULO = 0.6, 12
 # Os nossos textos embaixo desse título, no vídeo em que ninguém fala: escolha do Rafael (P478, 27/12/2026), no lugar da P52, que os
-# deixava de fora. Ele quer o título fora e os nossos no lugar: enquanto ele não sai sem marca, vão embaixo. DECISOES.md, Shopee Vídeo.
+# deixava de fora. Ele quer o título fora e os nossos no lugar: vai a caixinha (caixinha_do_titulo, P480 1), e, onde ela não pode ir, os
+# nossos embaixo. DECISOES.md, Shopee Vídeo.
 NOSSOS_EMBAIXO_DO_TITULO = True
 
 

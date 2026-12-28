@@ -4327,7 +4327,8 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
     No servidor: a conferência do produto (ia_confere_produto) e a das diretrizes (com o título,
     assistente.textos_do_video) nos próximos vídeos da fonte do robô, num caso do Claude (casos_robo) com uma folha de
     quadros de cada vídeo, a foto do anúncio, o que a IA viu, se ela o disse feito por IA e a comparação dos quadros
-    (apelacoes_shopee_video.comparar). Nada muda na fila nem vai a ninguém, e o log só tem números.
+    (apelacoes_shopee_video.comparar). Nada muda na fila nem vai a ninguém, e o log só tem números. Cada vídeo é guardado
+    logo que acaba: com o servidor cheio, eles levam minutos, e o que passa do tempo da ação ainda deixa os de antes.
     """
     fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte") or assistente.FONTE_PADRAO
     pasta = casos_robo.guardar(None, "conferencia", "amostra", "a conferência do produto, para o Claude ver")
@@ -4356,8 +4357,8 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"video_{numero}.jpg"), quantos=8, largura=300)
         with open(os.path.join(pasta, f"anuncio_{numero}.jpg"), "wb") as saida:
             saida.write(anuncio["foto"])
-    with open(os.path.join(pasta, "conferencia.json"), "w", encoding="utf-8") as saida:
-        json.dump(feitas, saida, ensure_ascii=False, indent=1)
+        with open(os.path.join(pasta, "conferencia.json"), "w", encoding="utf-8") as saida:
+            json.dump(feitas, saida, ensure_ascii=False, indent=1)
     outros = sum(amostra["motivo"].startswith(MOTIVO_OUTRO_PRODUTO) for amostra in feitas)
     conferem = sum(amostra["confere"] for amostra in feitas)
     print(f"Conferência: {conferem} de {len(feitas)} vídeo(s) com o produto do anúncio, {outros} com outro produto, "
@@ -4374,7 +4375,8 @@ if __name__ == "__main__":
         logging.disable(logging.CRITICAL)
         # Os outros módulos importam este pelo nome: as amostras rodam nele, e não numa 2ª cópia.
         import postador_shopee_video
-        sys.exit(postador_shopee_video.amostras_da_conferencia())
+        quantos = "".join(sys.argv[2:3])
+        sys.exit(postador_shopee_video.amostras_da_conferencia(int(quantos) if quantos.isdigit() else AMOSTRAS_DA_CONFERENCIA))
     if len(sys.argv) >= 2 and sys.argv[1] == "--explorar":
         no_celular = sys.argv[2:3] == ["--celular"]
         passos = " ".join(sys.argv[3:] if no_celular else sys.argv[2:])

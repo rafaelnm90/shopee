@@ -894,7 +894,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     ambiente do Claude) enquanto o plano é escrito, e editar em cima do refeito. Não aproximar um vídeo fraco sem isso. O que se aprendeu da
     rede: ela só afia a beirada que chega fina, então o quadro entra nela tanto menor quanto mais borrado é (a 60% do tamanho quase não
     mudou, a 36% ficou definido); na água, na trama do tecido e na letra miúda ela alisa ou risca, e ali fica o original. Comparar recortes
-    no tamanho real, o de antes ao lado do novo, em pelo menos três cenas, e o vídeo andando, por causa do tremor.
+    no tamanho real, o de antes ao lado do novo, em pelo menos três cenas, e o vídeo andando, por causa do tremor. Quando um quadro é refeito
+    e os vizinhos não, a imagem pulsa: medir a força do desenho fino de quadro em quadro, e o quadro refeito leva o mesmo que os vizinhos
+    onde o movimento é rápido (28/12, 3h36: a pulsação caiu de 13% para 8%, a mesma de antes).
 
 100. **O reconhecimento de voz esconde a palavra cortada (27/12, 22h).** O vídeo de origem parava em "é perfeita pra famí", a transcrição
     escreveu "família", e a legenda saiu inteira por cima de uma palavra pela metade. O Rafael ouviu na hora. **Regra:** a transcrição não
@@ -914,3 +916,36 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     antes de escrever o plano, contar os defeitos que já vêm nele (a nitidez, da lição 99; o fim da fala, da lição 100; foto, título ou marca
     de outra pessoa por cima). Um só, consertar. Dois ou mais, devolver com o porquê no `avisos.json` e pedir outro, a não ser que o Rafael
     tenha escolhido aquele vídeo.
+102. **A caixinha no lugar do título do criador (P480, 28/12).** O título parado some atrás de uma caixinha escura, que fica do começo ao fim
+    com as nossas frases e a miniatura. O que ela ensinou:
+    - vazia, ela parece defeito: cada frase sai com a cena dela, e o vão até a seguinte leva a vantagem ou o nome do produto, que servem
+      em qualquer cena. A frase que ficava até a seguinte dizia "os três" com um só na mão;
+    - o texto vai no meio do lugar livre, e não encostado na borda;
+    - conferir o vídeo nos três estilos, e não só no que mudou: o conserto da edição Normal pôs os textos dela em cima dos da Zoeira, e só
+      apareceu porque a Zoeira foi vista de novo, inteira;
+    - aumentar a imagem até o título sair foi comparado antes: cortava o produto dos lados, e as frases caíam em cima dele.
+103. **O pé da letra dourada (28/12).** Na frase do começo dos vídeos do Claude, o "j", o "p", o "g" e o "ç" saíam com o pé cortado reto: o
+    dourado (um degradê com `background-clip: text`) só pinta dentro da caixa da linha, e o pé passa dela. Dois vídeos do estoque já
+    prontos tinham isso ("pediu folga", "parece uma nuvem") e foram refeitos. Conserto no molde: a caixa com `padding-bottom` de 0,24 em e a
+    margem negativa igual. **Regra:** a frase do começo é vista no tamanho real, com o pé das letras, e não só na folha de quadros. A do
+    robô, desenhada letra por letra, não tem esse defeito.
+104. **O kit de teclado, e a abertura digitada (28/12).** Um campeão sem vídeo nos grupos, feito da foto do anúncio: a frase digitada no
+    escuro, com cada letra na tecla dela, e o Enter que acende tudo. O que ele ensinou:
+    - o mesmo produto com a luz apagada e com ela acesa rende duas cenas diferentes, e as duas são verdade: o LED e as cores estão na foto;
+    - a mesa do cenário tem de sobrar nos quatro lados na câmera mais aberta: ela acabava 100 px antes do pé da tela, e o que faltava saía
+      riscado. Conferir as beiras no plano mais aberto, sem o desenho do app por cima;
+    - para mostrar só as letras já digitadas, desenhar o pedaço da frase até ali: cortando por coluna, a ponta da letra inclinada seguinte
+      aparecia antes da hora;
+    - o som que acompanha uma frase de tamanho variável é contado do fim para trás, e o que sobra no começo dele sai. No ffmpeg, depois de
+      cortar e adiar o som, contar os tempos de novo (`asetpts=N/SR/TB`): sem isso, o silêncio da frente some, e tudo toca antes da hora.
+105. **O kit em peças separadas, e a lista que se risca (28/12).** A foto do anúncio trazia quatro peças soltas num fundo branco (tênis,
+    boné, óculos e relógio). Não havia cena para mostrar um kit assim, e saiu uma: a folha de um caderno com a lista escrita à mão, cada
+    peça que cai nela na batida da música, e um lápis vermelho que marca o item uma batida depois. O que ele ensinou:
+    - a história se entende sem som e sem ler tudo: a lista promete, cada queda cumpre um pedaço, e "um kit só!" fecha a conta;
+    - a peça que espera não some atrás da que cai: as quedas ficam mais altas, e a de baixo continua à vista;
+    - o que é escrito na cena também foge da miniatura e da seta: "um kit" acabava a 8 px da miniatura, e a plaquinha cobria o calcanhar
+      do tênis. Conferir com o que o robô põe por cima, e não só na cena limpa;
+    - recortar cada peça da foto pede olho em três lugares: a sombra do chão embaixo do sapato, o vão da alça que fica branco, e a haste
+      fina que o recorte come;
+    - a abertura saiu da própria cena: o caderno fechado, com a frase na capa, que vira e mostra a folha. A do robô é a mesma, com o vídeo
+      no lugar da folha.

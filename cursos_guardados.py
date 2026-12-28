@@ -413,7 +413,7 @@ def _botao_que_abre(xml):
 def _na_pagina(d, numero, endereco, pausa, chegou):
     """
     O endereço aberto na guia da frente do Chrome até chegou(tela), com o que tocar pausado: a página de login recebe o acesso guardado,
-    uma vez, e o endereço vai de novo. ("", a tela) ou (o porquê fixo, a última tela).
+    uma vez, e, se o site não voltar sozinho à página pedida, o endereço vai de novo. ("", a tela) ou (o porquê fixo, a última tela).
     """
     logado, porque, xml = False, SEM_A_PAGINA, ""
     for _ in range(VEZES_NO_ENDERECO):
@@ -425,7 +425,11 @@ def _na_pagina(d, numero, endereco, pausa, chegou):
             if logado or not _entrar(d, numero, pausa)[0]:
                 return SEM_O_LOGIN, xml
             logado = True
-            continue
+            # Depois do login, o próprio site volta à página pedida. Escrever o endereço de novo, no produto que não guarda a entrada (o
+            # curso 37, em 28/12/2026, às 6h21), pedia o login outra vez, e a aula nunca abria.
+            achado, xml = _esperar(d, pausa, lambda tela: endereco_na_barra(tela) == endereco and chegou(tela))
+            if not achado:
+                continue
         if achado:
             # O vídeo começa sozinho com a página: ele espera, mudo, a gravação.
             cursos_robo.pausar_o_que_toca(d, pausa)

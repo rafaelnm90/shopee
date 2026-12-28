@@ -4,7 +4,8 @@ O vídeo da fonte que já vem cheio de defeitos fica de lado, e vai o próximo.
 O pedido veio do vídeo da piscina (Rafael, 27/12/2026, 22h36): ele trazia a imagem fraca, a foto do criador colada no alto e a última
 palavra da fala cortada, e cada conserto mostrava o defeito seguinte. "Esse vídeo como está cheios de problemas eu pularia e não usaria
 esse vídeo." Um defeito só, a edição conserta (nitidez_do_video, tira_do_alto e fala_cortada); com dois ou mais, o vídeo é pulado. O de
-imagem muito fraca também é, sozinho, quando não há os minutos que a nitidez pede: o pedido na hora e o rascunho do robô.
+imagem muito fraca também é, sozinho, quando não há os minutos que a nitidez pede: o pedido na hora e o rascunho do robô sem o vídeo
+separado antes do horário.
 
 Tudo é medido no arquivo, sem a IA, antes de ela e a edição serem gastas (porque_pular). Quem usa: o modo assistente e o grupo dos amigos
 (assistente_shopee_video), os rascunhos do robô (robo_shopee_video) e a busca da madrugada (videos_dos_campeoes). O vídeo que o Rafael
@@ -28,16 +29,17 @@ logger = logging.getLogger("defeitos_da_origem")
 LIGADO = True                           # desligado nos testes, menos nos daqui
 PROCESSO = "edição do vídeo: defeitos da origem"
 IMAGEM, FOTO, FALA = "imagem muito fraca", "foto do criador colada no alto", "fala cortada no meio da última palavra"
-MUITO_FRACA = 4.5                       # px da beirada (nitidez_do_video.medir): 5 dos 40 vídeos medidos na fonte em 27/12/2026
+# px da beirada na tela (nitidez_do_video.beirada_na_tela): 5 dos 40 vídeos medidos na fonte em 27/12/2026.
+MUITO_FRACA = 4.5
 MUITOS = 2                              # com tantos defeitos, o vídeo é pulado
 PULADO, SEGUE, NENHUM = "pulado", "segue, para a edição consertar", "sem defeito"
 
 
 def _medir(video):
     achados = []
-    if nitidez_do_video.beirada_do(video) >= MUITO_FRACA:
+    if nitidez_do_video.beirada_na_tela(video) >= MUITO_FRACA:
         achados.append(IMAGEM)
-    if tira_do_alto.parada_no_alto(video):
+    if tira_do_alto.corte_do_alto(video):
         achados.append(FOTO)
     # A fala demora mais para ser ouvida e, sozinha, não tira o vídeo: só conta com outro defeito já achado.
     if len(achados) == MUITOS - 1 and fala_cortada.vem_cortada(video):

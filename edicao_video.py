@@ -41,6 +41,7 @@ import tempfile
 import threading
 
 import assistente_shopee_video as assistente
+import caixinha_do_titulo
 import cena_da_frase
 import db
 import postador_shopee_video as ps
@@ -567,6 +568,10 @@ ESCOLHAS_PADRAO = {"miniatura": MINIATURA_A_DIREITA, "legenda": True, "setinhas"
 MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "miniatura_em", 6.0
 # [quanto ela desce, a largura], em px do vídeo de 720x1280, quando a coisa do criador ocupa os dois cantos de cima (miniatura_abaixo).
 MINIATURA_ABAIXO = "miniatura_abaixo"
+# O vídeo com a caixinha no lugar do título do criador (caixinha_do_titulo): os textos do alto vão dentro dela, e os desta lista, que servem
+# em qualquer cena, enchem os vãos. A lista vazia é a do corpo de um estilo, que já traz os textos dele.
+NA_CAIXINHA = "na_caixinha"
+SEM_A_CAIXINHA = "a caixinha no lugar do título do criador não saiu"
 # Só para o estilo, nas escolhas dele: quem espera a conferência do alto nos quadros (_conferir_o_alto_ao_lado) e devolve os lugares de
 # cada momento já conferidos.
 ALTO_CONFERIDO = "alto_conferido"
@@ -595,6 +600,9 @@ def escolhas_certas(escolhas):
         certas[MINIATURA_ABAIXO] = list(abaixo)
     if escolhas.get(SETA_LIVRE) is True:
         certas[SETA_LIVRE] = True
+    enchem = escolhas.get(NA_CAIXINHA)
+    if isinstance(enchem, (list, tuple)) and all(isinstance(frase, str) and frase for frase in enchem):
+        certas[NA_CAIXINHA] = list(enchem)
     return certas
 
 
@@ -2846,7 +2854,8 @@ def momentos_nos_vaos(momentos, ocupados, duracao):
     """
     Os textos do momento que cabem entre os ocupados ([(início, fim)], a frase do começo e a chamada), com ENTRE_OS_TEXTOS de
     folga e o "inicio" e o "fim" em que cada um fica na tela: até FICA_O_DO_MOMENTO, e o que ficaria menos de
-    MINIMO_DO_DO_MOMENTO, ou menos do que leva para ler (estilos_da_edicao.letras_no_tempo), sai.
+    MINIMO_DO_DO_MOMENTO, ou menos do que leva para ler (estilos_da_edicao.letras_no_tempo), sai. Os da caixinha no lugar do título do
+    criador ("na_caixinha") já vêm com o tempo certo (caixinha_do_titulo.textos_dela).
     """
     import estilos_da_edicao
     momentos, prontos = sorted(momentos or (), key=lambda m: m["inicio"]), []
@@ -2859,7 +2868,9 @@ def momentos_nos_vaos(momentos, ocupados, duracao):
                 # O texto fica do lado do vão em que sobra mais dele.
                 antes, depois = comeco - ENTRE_OS_TEXTOS - inicio, fim - termino - ENTRE_OS_TEXTOS
                 inicio, fim = (inicio, comeco - ENTRE_OS_TEXTOS) if antes >= depois else (termino + ENTRE_OS_TEXTOS, fim)
-        if fim - inicio >= MINIMO_DO_DO_MOMENTO and len(momento["texto"]) <= estilos_da_edicao.letras_no_tempo(fim - inicio):
+        if momento.get("na_caixinha"):
+            prontos.append(dict(momento, inicio=round(inicio, 2), fim=round(fim, 2)))
+        elif fim - inicio >= MINIMO_DO_DO_MOMENTO and len(momento["texto"]) <= estilos_da_edicao.letras_no_tempo(fim - inicio):
             prontos.append(dict(momento, inicio=round(inicio, 2), fim=round(min(fim, inicio + FICA_O_DO_MOMENTO), 2)))
     return prontos
 
@@ -3884,7 +3895,8 @@ PROMPT_DA_FRASE_DO_COMECO = (
 # Quem se reconhece na frase para de rolar: a frase que diz para quem é o produto (aula 318 do curso 25) só entra quando
 # ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo. A que manda parar com o
 # incômodo ("Pare de...") vem do livrinho dos ganchos da aula 101 do curso 26: das 51 dele, as que o robô pode dizer sem ter
-# comprado nem testado o produto e sem falar de preço. A pergunta com "Olha isso" é da mesma lista.
+# comprado nem testado o produto e sem falar de preço. A pergunta com "Olha isso" é da mesma lista. E a que junta o que a pessoa ama com o
+# trabalho que ela odeia é das mais vistas do perfil que vende, na aula 6 do curso 32 (28/12/2026).
 _FRASES_DE_HOJE = (
     "de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de gelo: \"Olha "
     "como o gelo sai fácil\"). Se o produto é de um grupo certo de pessoas (quem tem gato, quem mora de aluguel, quem tem "
@@ -3894,7 +3906,9 @@ _FRASES_DE_HOJE = (
     "frases manda parar com ela, começando por \"Pare de\" (ex., para um mop: \"Pare de torcer o pano na mão\"; para um "
     "passador a vapor: \"Pare de montar a tábua de passar\"). E uma das frases é a pergunta a quem vive esse incômodo, acabando em "
     "\"Olha isso\", só quando os quadros mostram ele resolvido (ex., para uma forma de gelo: \"Seu gelo nunca sai da forma? Olha "
-    "isso\"; para um organizador: \"Sua gaveta não fecha? Olha isso\")")
+    "isso\"; para um organizador: \"Sua gaveta não fecha? Olha isso\"). E, quando este produto tira o trabalho de uma coisa de que a "
+    "pessoa gosta, uma das frases junta as duas, começando por \"Ama\" e com \"mas odeia\" no meio (ex., para um ralador de coco: "
+    "\"Ama coco fresco, mas odeia tirar a polpa?\"; para um mop: \"Ama casa limpa, mas odeia torcer o pano?\")")
 _FRASES_NA_FORMULA = (
     "três começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
     "Shopee o varal que some na parede\"), três começando exatamente por \"POV: você\" e a pessoa com o incômodo "
@@ -5492,8 +5506,13 @@ def _editor_2_no_original(video, foto, destino, original, nome, vantagem, chamad
     fora = {}
     # Com a miniatura embaixo da coisa do criador, os textos vão ao lado dela, como em todo vídeo.
     desce = (escolhas.get(MINIATURA_ABAIXO) or [0])[0] if escolhas["miniatura"] != SEM_MINIATURA else 0
+    if escolhas.get(NA_CAIXINHA):
+        momentos, nome, vantagem = caixinha_do_titulo.textos_dela(nome, chamada, momentos, escolhas[NA_CAIXINHA], original), None, None
     letreiros, textos = _letreiros([(nome, caixa), (vantagem, caixa), (chamada, FUNDO_DA_CHAMADA)], lugar, original,
                                    escolhas["miniatura"], lugares, por_cima, fora, nos_momentos, momentos, cor_da_forte, desce)
+    if NA_CAIXINHA in escolhas:
+        letreiros = [(imagem, inicio, fim) + caixinha_do_titulo.no_meio(*_medidas_do_png(imagem), escolhas["miniatura"])
+                     for imagem, inicio, fim, _x, _y in letreiros]
     # As caixas do alto entram com o pulinho e saem sumindo (P240 1); a legenda da fala fica parada.
     letreiros = [com_pulinho(letreiro) for letreiro in letreiros]
     subida = SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0
@@ -5925,13 +5944,14 @@ def _com_os_do_momento(video, textos, produto, na_cena):
                                  f"{len(momentos)} texto(s)" if momentos else porque, ok=None)
 
 
-def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False, na_cena=False):
+def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False, na_cena=False, na_caixinha=False):
     """
     O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
     (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre, enquanto o servidor desenha o vídeo (P447 1). Devolve
     o que espera a resposta, põe em textos os lugares já conferidos, que o Editar ✏️ guarda e que ele devolve, e anota no registro o que
     a 2ª pergunta viu e em quantos momentos ela discordou da 1ª; None sem texto nosso no alto. os_do_momento: a IA escreve antes, ali
     mesmo, os textos do momento (_com_os_do_momento), que são conferidos junto; na_cena: a frase do começo abre antes do vídeo.
+    na_caixinha: o alto é da caixinha no lugar do título do criador (caixinha_do_titulo), já conferida, e nada mais é perguntado.
     """
     if lugar_dos_textos(textos) == SEM_LUGAR or not tem_texto_na_tela(textos):
         return None
@@ -5942,6 +5962,8 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
     def escrever_e_conferir():
         if os_do_momento:
             _com_os_do_momento(video, dele, produto, na_cena)
+        if na_caixinha:
+            return 0, 0, 0
         return conferir_o_alto(video, dele, canto, produto, **({"na_cena": True} if na_cena and dele.get("momentos") else {}))
     feita = fio.submit(contextvars.copy_context().run, escrever_e_conferir)
     fio.shutdown(wait=False)
@@ -6045,6 +6067,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             formula = medida = tirar_a_vez_da_formula() == COM_A_FORMULA
         elif sortear_a_abertura:
             formula = random.random() < 0.5
+        if anotar is not None and formula is not None:
+            anotar["formula"] = formula         # para o caderno da edição repetir o mesmo vídeo (caderno_da_edicao)
     etapas = registro_processos.Etapas()
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
@@ -6060,6 +6084,12 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         _conferir_a_musica(video, textos)
     if corpo_da_skill and sem_a_chamada and textos:
         textos["chamada"] = ""
+    # O título que o criador escreveu e deixou parado no alto some atrás da caixinha, com os nossos textos e a miniatura nela (P480 1):
+    # antes da cena da frase, que não abre o vídeo com texto dele.
+    na_caixinha, com_a_caixinha = {}, ""
+    if textos and lado != SEM_MINIATURA and not (avisos or corpo_da_skill or da_foto) and caixinha_do_titulo.entra(video, textos, produto):
+        na_caixinha = {"na_caixinha": True}
+        escolhas = escolhas_certas(dict(escolhas, **{NA_CAIXINHA: caixinha_do_titulo.que_enchem(textos)}))
     vez_da_frase = textos.get("abertura", "")
     # A música de fundo no vídeo sem som (P55) e no de som baixo demais em que ninguém fala (P237 1): a fala que a IA
     # ouviu evita perguntar ao reconhecimento de voz.
@@ -6101,7 +6131,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         if textos and not avisos and not corpo_da_skill and manchetes_no_vidro(textos) \
         and not (textos.get("legendas") or textos.get("falas") or textos.get("por_cima") and not textos.get("desce")) else {}
     o_alto = None if sem_a_nossa_chamada or corpo_da_skill and not textos.get("chamada") \
-        else _conferir_o_alto_ao_lado(video, textos, canto, produto, **({} if com_estilo else na_normal))
+        else _conferir_o_alto_ao_lado(video, textos, canto, produto, **({} if com_estilo else na_normal), **na_caixinha)
     # No corpo que o Claude editou, o lugar da seta já ficou livre: o que o criador pôs no vídeo de antes não conta.
     a_seta = None if not textos or not escolhas["setinhas"] else (lambda: True) if corpo_da_skill \
         else _conferir_a_seta(video, textos, rotulo_de_ia)
@@ -6116,11 +6146,18 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                 textos["chamada"] = ""
                 registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM,
                                              NA_VOZ if sem_a_nossa_chamada else EM_CIMA_DA_LEGENDA, "", ok=None)
-            escolhas = dict(escolhas, legenda=False)
+            escolhas = dict(escolhas, legenda=False, **({NA_CAIXINHA: []} if na_caixinha else {}))
         elif sem_a_nossa_chamada or na_normal:
             # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto e, sem ninguém falando, os do momento.
-            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto, **na_normal)
+            o_alto = _conferir_o_alto_ao_lado(video, textos, canto, produto, **na_normal, **na_caixinha)
         etapas.feita("estilo")
+    if na_caixinha and not corpo:
+        com_a_caixinha = _com_a_caixinha(video, textos, destino)
+        if not com_a_caixinha:
+            # Sem ela, o título do criador continua à vista, e nada nosso vai por cima dele.
+            escolhas = escolhas_certas(dict(escolhas, **{NA_CAIXINHA: None}))
+            textos["texto_no_video"] = True
+        video = com_a_caixinha or video
     # O corpo pronto vai com o som dele: o que o Claude deixou (o do Flow como veio, lição 12 do licoes_edicao.md) ou o
     # do estilo.
     musica_da_vez = None if corpo else musicas_de_fundo(
@@ -6331,6 +6368,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             anotar["na_tela"] = na_tela
         _largar_o_corpo(corpo if nome_do_estilo else com_musica)
         _largar_o_corpo(aproximado)
+        _largar_o_corpo(com_a_caixinha)
         _largar_a_cena(pasta_da_cena)
         cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
@@ -6348,8 +6386,21 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     _anotar_a_abertura(anotar, medida, vez_da_frase if cena else "", textos.get("gancho"))
     _largar_o_corpo(corpo if nome_do_estilo else com_musica)
     _largar_o_corpo(aproximado)
+    _largar_o_corpo(com_a_caixinha)
     _largar_a_cena(pasta_da_cena)
     return motivo_1, SO_COM_O_EDITOR_1 + avisado, f"o Editor 2 não saiu: {motivo_2}"
+
+
+def _com_a_caixinha(video, textos, destino):
+    """O vídeo com a caixinha no lugar do título do criador (textos["titulo"]), para a edição Normal ir por cima; "" quando não saiu."""
+    import estilos_da_edicao
+    novo = f"{destino}.caixinha.mp4"
+    porque = estilos_da_edicao.com_a_caixinha(video, textos["titulo"], novo)
+    if not porque:
+        return novo
+    caixinha_do_titulo.nao_saiu(porque)
+    _largar_o_corpo(novo)
+    return ""
 
 
 def _tempos_na_tela(plano, resumo):
@@ -6393,7 +6444,7 @@ def _anotar_a_abertura(anotar, formula, abertura, gancho=""):
 # capa, que vai à parte.
 TEXTOS_GUARDADOS = ("nome", "vantagem", "chamada", "lugar", "texto_no_video", "canto_ocupado", "por_cima",
                     "lado_olhado", "legendas", "legenda_no_video", "cor", "cor_2", "lugares", "outro_canto_ocupado",
-                    "lugares_nos_momentos", "gancho", "produto_em", "momentos", "tem_musica", CHAVE_DAS_MANCHETES)
+                    "lugares_nos_momentos", "gancho", "produto_em", "momentos", "tem_musica", "titulo", CHAVE_DAS_MANCHETES)
 
 
 def textos_para_guardar(textos):
@@ -6460,6 +6511,12 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
         # (cor_fora_da_foto); o rascunho de antes, na do produto.
         na_capa, segunda = tuple(guardado["cor_da_capa"]), None
         na_moldura = cor if textos.get("cor") in SEM_COR else na_capa
+    # A caixinha no lugar do título do criador, a mesma do rascunho; o corpo pronto já a traz.
+    com_a_caixinha = _com_a_caixinha(video, textos, destino) if escolhas.get(NA_CAIXINHA) and textos.get("titulo") and not da_skill else ""
+    if escolhas.get(NA_CAIXINHA) and not da_skill and not com_a_caixinha:
+        _largar_o_corpo(aproximado)
+        return SEM_A_CAIXINHA, ""
+    video = com_a_caixinha or video
     musica = dict(MUSICAS).get((guardado or {}).get("musica") or "")
     musica = os.path.join(PASTA_DA_MIDIA, musica) if musica else None
     avisos, frase = bool((guardado or {}).get("avisos")), (guardado or {}).get("frase") or ""
@@ -6511,6 +6568,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
                                  if momentos and not da_skill else {}))
     _largar_o_corpo(com_musica)
     _largar_o_corpo(aproximado)
+    _largar_o_corpo(com_a_caixinha)
     _largar_a_cena(pasta_da_cena)
     if motivo:
         return motivo, ""

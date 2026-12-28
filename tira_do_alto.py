@@ -139,6 +139,11 @@ def parada_no_alto(video):
     return base if 0 < base <= MAIS_BAIXA / 100 else None
 
 
+def corte_do_alto(video):
+    """Até que parte da altura a foto parada no alto vai (parada_no_alto), medida uma vez por arquivo; 0 sem ela."""
+    return videos.medida_uma_vez(videos.FOTO_NO_ALTO, video, lambda: parada_no_alto(video) or 0.0)
+
+
 # --- O que sai junto ---
 
 def _resposta(texto, quantos):
@@ -196,7 +201,7 @@ def sem_a_foto(video, nome, destino):
     if not LIGADO or not nome or not altura or abs(largura / altura * 16 / 9 - 1) > videos.PERTO_DA_TELA:
         return "", None
     try:
-        corte = parada_no_alto(video)
+        corte = corte_do_alto(video)
         if not corte:
             return "", None
         porque, meio = o_que_sai(video, corte, nome)

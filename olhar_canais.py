@@ -45,6 +45,7 @@ from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import Fernet, InvalidToken
 
+import caderno_da_edicao
 import convites_nos_grupos
 import db
 import estatisticas_dos_canais
@@ -88,6 +89,8 @@ QUADROS_POR_CONVERSA, QUADROS_POR_VIDEO = 3, 5
 # Os vídeos que o robô e o Claude fizeram (na conversa com o bot, no grupo dos amigos e nos rascunhos) vêm inteiros, com as
 # medidas, para a ficha de cada um. Pedido do Rafael (25/12/2026, 4h52): DECISOES.md, Trabalho com o Claude.
 INTEIROS_POR_OLHADA, TAMANHO_DOS_INTEIROS, TROCA_DE_CENA = 8, 250 * 1024 * 1024, 0.25
+# Os cadernos dos vídeos que o servidor editou sozinho (caderno_da_edicao), para o Claude repetir a edição e consertar o robô.
+CADERNOS_POR_OLHADA, TAMANHO_DOS_CADERNOS = 6, 30 * 1024 * 1024
 # Os vídeos novos guardados para o Rafael postar: os dos campeões e os do pack.
 CAMPEOES_POR_OLHADA, DO_PACK_POR_OLHADA = 6, 4
 TAMANHO_DO_VIDEO = 25 * 1024 * 1024
@@ -517,6 +520,18 @@ async def _da_gaveta(pasta):
     return linhas
 
 
+def _dos_cadernos(pasta, desde):
+    """As marcas dos cadernos da edição de desde (datetime) em diante que foram no pacote, os mais novos, até TAMANHO_DOS_CADERNOS."""
+    foram, gastos = [], 0
+    for marca in caderno_da_edicao.novos(desde, CADERNOS_POR_OLHADA):
+        if gastos >= TAMANHO_DOS_CADERNOS:
+            break
+        tamanho = caderno_da_edicao.levar(marca, pasta)
+        foram += [marca] * bool(tamanho)
+        gastos += tamanho
+    return foram
+
+
 async def _dos_guardados(pasta, desde):
     """
     As folhas dos vídeos guardados para o Rafael postar que entraram de desde (AAAA-MM-DD HH:MM:SS) em diante, uma por vídeo: os
@@ -634,10 +649,12 @@ async def olhar(client, horas, pasta):
     comeco = (_agora() - timedelta(hours=horas)).strftime(videos_dos_campeoes.FORMATO)
     novos, rascunhos = await _dos_guardados(pasta, comeco), await _dos_rascunhos(pasta, comeco)
     na_gaveta = await _da_gaveta(pasta)
+    cadernos = await asyncio.to_thread(_dos_cadernos, pasta, _agora() - timedelta(hours=horas))
     contas["imagens"] += len(novos) + len(rascunhos) + len(na_gaveta)
     dos_guardados = "Vídeos novos guardados para ele postar: " + ", ".join(novos) + "\n" if novos else ""
     dos_guardados += "".join(f"Rascunho do robô, inteiro: {linha}\n" for linha in rascunhos)
     dos_guardados += "".join(f"Pronto para o grupo dos amigos, inteiro: {linha}\n" for linha in na_gaveta)
+    dos_guardados += "".join(f"Caderno da edição (repetir_edicao.py): caderno_{marca}\n" for marca in cadernos)
     with open(os.path.join(pasta, "canais.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# Os canais e grupos do Rafael, as últimas {horas} h (até {_agora():%d/%m %H:%M})\n\n"
                       + "\n".join(partes + [pack_de_videos.para_o_claude(), videos_dos_campeoes.para_o_claude(), dos_guardados]))

@@ -207,10 +207,11 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         claras = nome in ("nuvens", "vapor")
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
-        # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; e, nos faróis, com a moto.
+        # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; nos faróis, com a moto; e, no
+        # teclado, com ele.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "seda": slice(190, 430), "livro": slice(380, 600),
                 "ziper": slice(230, 470), "folhinha": slice(190, 440), "cadarco": slice(190, 430), "paleto": slice(190, 430),
-                "farois": slice(190, 430)}.get(nome, slice(430, 640))
+                "farois": slice(190, 430), "teclado": slice(190, 430)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -589,13 +590,17 @@ def test_a_lousa_so_vai_no_que_e_de_escola(banco):
     for nome in ("Kit 100 Canetas Coloridas", "Lápis de Cor 48 Cores", "Marca Texto Pastel", "Apontador Elétrico",
                  "Brinquedo de Alfabetização", "Quadro Negro Infantil"):
         assert cena_da_frase.de_escola(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "lousa", nome
-    # No caderno, na mochila e no estojo, pelas palavras vão a capa dura e o zíper; a lousa se reveza com eles quando a IA dá as duas.
-    for nome, das_palavras in (("Caderno Inteligente A5", "livro"), ("Mochila Escolar Infantil", "ziper"), ("Estojo Escolar Box", "ziper"),
-                               ("Lancheira Térmica", "ziper")):
+    # No caderno vai a capa dele, e, na mochila e no estojo, pelas palavras, o zíper; a lousa se reveza com elas quando a IA dá as duas.
+    for nome, das_palavras in (("Caderno Inteligente A5", "caderno"), ("Mochila Escolar Infantil", "ziper"),
+                               ("Estojo Escolar Box", "ziper"), ("Lancheira Térmica", "ziper")):
         assert cena_da_frase.de_escola(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == das_palavras, nome
     db.salvar_config(cena_da_frase.CHAVE, {})
     textos = {"gancho": FRASE, "cenas": ["livro", "lousa", "luz"], "por_cima": []}
-    assert sorted(cena_da_frase.escolher(textos, "Caderno Inteligente A5") for _ in range(4)) == ["livro", "livro", "lousa", "lousa"]
+    assert [cena_da_frase.escolher(textos, "Caderno Inteligente A5") for _ in range(4)] == ["caderno", "livro", "caderno", "lousa"]
+    # Sem a escolha da IA, a lousa se reveza com a capa do caderno, em vez de abrir todos os vídeos de escola (28/12/2026).
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    da_escola = [cena_da_frase.escolher({"gancho": FRASE}, "Kit 100 Canetas Coloridas") for _ in range(4)]
+    assert da_escola in (["lousa", "caderno"] * 2, ["caderno", "lousa"] * 2)
     for nome in ("Caneta Delineador", "Lápis de Olho Preto", "Caneta Touch para Celular", "Caneta Tira Manchas", "Estojo de Maquiagem",
                  "Mochila de Viagem", "Borracha da Geladeira", "Quadro Decorativo", "Livro de Receitas", "Tapete de Sala"):
         assert not cena_da_frase.de_escola(nome, "Olha isso"), nome
@@ -642,6 +647,43 @@ def test_o_som_do_giz_vem_antes_e_o_do_apagador_em_tres_passadas():
         inicio = comeca + k * passada
         assert forca(inicio + 0.15, 0.12) > 1.4 * forca(inicio + passada - 0.02, 0.05), k
     assert forca(len(som) / taxa - 0.1, 0.1) < 0.02
+
+
+def test_a_capa_do_caderno_vira_na_espiral_e_a_camera_a_deixa_fora_da_tela(tmp_path):
+    """A abertura do vídeo que o Claude fez para um kit de volta às aulas (28/12/2026)."""
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_caderno as desenho
+    assert desenho.tom_da_capa([20, 20, 20]) == desenho.tom_da_capa(None) == desenho.AZUL
+    rosa = desenho.tom_da_capa([232, 90, 150])
+    assert max(rosa) <= desenho.FUNDO_DA_COR and rosa[0] > rosa[2] > rosa[1]            # a cor do produto, funda, para o ouro aparecer
+    cena, revela = _desenho(tmp_path, "caderno")
+    dura = cena_da_frase.REVELACAO["caderno"]
+    fechado, no_fim = _no_tempo(cena, revela - 0.02).astype(int), _no_tempo(cena, revela + dura).astype(int)
+    # Fechado, a mesa de madeira à esquerda, a espiral no lugar dela e a capa azul no resto; a frase no meio da capa que se vê.
+    r, _g, b = (fechado[700:760, :, k] for k in range(3))
+    assert (r - b)[:, 4:40].mean() > 40 and (b - r)[:, 130:700].mean() > 30
+    arame = fechado[:, round(desenho.ESPIRAL) - 14:round(desenho.ESPIRAL) + 14].min(2)
+    assert (arame > 200).mean() > 0.02 and (fechado[:, 130:700].min(2)[700:] > 200).mean() < 0.002
+    # A capa vira de lado a lado, sempre para a frente, e a câmera anda atrás dela.
+    como = [cena.caderno.como_esta(revela + k * dura / 20) for k in range(21)]
+    assert como[0] == (0.0, 0.0) and como[-1] == (180.0, 1.0) and como == sorted(como)
+    perto = lambda parte, de, ate: float(numpy.abs(_no_tempo(cena, revela + parte * dura).astype(int) - no_fim)[:, de:ate].mean())
+    # No meio, o vídeo já aparece à direita, com a capa ainda à esquerda; no fim, a espiral e a mesa saíram, e só ele fica.
+    assert perto(0.40, 560, 720) < 0.6 * perto(0.05, 560, 720) and perto(0.40, 0, 90) > 25 and perto(0.999, 0, 720) < 3
+
+
+@SEM_FFMPEG
+def test_o_som_da_capa_comeca_com_a_folha_e_acaba_com_ela_deitando():
+    numpy = pytest.importorskip("numpy")
+    nome, comeca, _volume = cena_da_frase.SONS["caderno"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int((comeca + de) * taxa):int((comeca + de + dura) * taxa)] ** 2).mean()))
+    # Ela corre no ar no meio do giro e bate quando chega ao outro lado, já quase no fim da revelação.
+    assert forca(0.35, 0.15) > 0.05 and forca(0.84, 0.10) > 3 * forca(1.02, 0.10)
+    assert forca(len(som) / taxa - comeca - 0.1, 0.1) < 0.01
 
 
 def test_a_porta_so_vai_no_que_e_da_casa_e_nunca_por_sorteio(banco):
@@ -1094,6 +1136,12 @@ def test_o_bipe_toca_na_hora_em_que_os_cantos_ficam_verdes():
      ("Lanterna Tática Recarregável", "Lanterna Japonesa de Papel", "Carro de Controle Remoto", "Caminhão de Brinquedo", "Capinha Moto G54",
       "Cadeirinha para Carro", "Espelho de Carro para Bebê", "Volante Gamer", "Carro de Mão", "Capacete de Obra", "Panela",
       "Tapete de Sala")),
+    ("teclado", ("Kit Teclado e Mouse Gamer", "Mouse sem Fio Recarregável", "Suporte para Notebook", "Headset com Microfone", "Mesa para PC",
+                 "Mouse Pad Grande", "Cadeira Gamer Reclinável"),
+     ("Teclado Musical Infantil", "Mochila para Notebook", "Capa para Notebook 15,6", "Kit 10 pcs de Pregadores", "Camiseta Gamer",
+      "Fechadura Digital com Teclado", "Webcam Full HD", "Mickey Mouse de Pelúcia", "Mousse para Cabelo", "Panela", "Tapete de Sala")),
+    ("caderno", ("Caderno Universitário 10 Matérias", "Fichário Argolado A4", "Kit Escolar Completo", "Lancheira Escolar"),
+     ("Uniforme Escolar", "Livro de Receitas", "Capinha para Tablet Escolar", "Panela", "Tapete de Sala")),
 ])
 def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, serve, nao_serve):
     eh = cena_da_frase.SO_NO_PRODUTO[cena]
@@ -1265,6 +1313,93 @@ def test_o_farol_acende_e_a_luz_dele_vira_o_video(tmp_path, carro):
     meio = numpy.abs(_no_tempo(cena, revela + 0.55 * dura).astype(int) - no_fim)
     assert meio[y - 40:y + 40, x - 40:x + 40].mean() < 0.6 * meio[:80, :80].mean()
     assert numpy.abs(_no_tempo(cena, revela + 0.999 * dura).astype(int) - no_fim).mean() < 3
+
+
+def test_no_teclado_a_frase_e_digitada_e_no_mouse_tambem(banco):
+    """O produto que já é a abertura: ela vem antes das outras que a IA deu (28/12/2026, o vídeo do kit de teclado do Claude)."""
+    textos = {"cenas": ["luz", "caixa"], "gancho": FRASE, "por_cima": []}
+    assert cena_da_frase.escolher(textos, "Kit Teclado e Mouse Gamer RGB") == "teclado"
+    assert cena_da_frase.pelas_palavras("Mouse Gamer", "Olha isso") == "teclado"
+    assert cena_da_frase.pelas_palavras("Mochila para Notebook", "Olha isso") == "ziper"
+    assert cena_da_frase.pelas_palavras("Fechadura Digital com Teclado Numérico", "Olha isso") == "porta"
+
+
+def test_cada_letra_digitada_tem_a_hora_dela_e_a_cena_o_tempo_delas():
+    for frase in (FRASE, DUAS_FALAS, "O teclado", "POV: você montou o seu cantinho gamer sem gastar",
+                  "Eu: nunca acho nada nesta gaveta tão bagunçada"):
+        partes = cena_da_frase.partes_da_frase(frase)
+        antes, revela = cena_da_frase.teclas_da_frase(partes), cena_da_frase.tempos(frase, "teclado")[0]
+        assert len(antes) == sum(map(len, [*partes["linhas"], partes["forte"], partes.get("resposta", "")]))
+        assert antes == sorted(antes, reverse=True) and antes[-1] == cena_da_frase.PAUSA
+        # A 1ª letra logo que a cena começa, e a mais comprida sem passar muito do tempo das outras cenas.
+        assert revela - antes[0] >= cena_da_frase.COMECA_A_DIGITAR - 0.001 and cena_da_frase.FICA <= revela < 2.6
+        # O som começa antes da mais comprida.
+        assert antes[0] < cena_da_frase.SONS["teclado"][1]
+
+
+def test_a_frase_aparece_letra_por_letra_e_a_tecla_dela_acende(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_teclado as desenho
+    assert [desenho._sem_acento(letra) for letra in "ãÉç3?"] == ["A", "E", "Ç", "E", ","]
+    cena, revela = _desenho(tmp_path, "teclado")
+    teclado = cena.teclado
+    assert [tecla for _hora, tecla, _linha, _k in teclado.teclas][:4] == [letra.upper() for letra in cena.frase.digitadas[0]["texto"][:4]]
+    faixas = [slice(round(linha["de"] / videos.ESCALA), round(linha["ate"] / videos.ESCALA)) for linha in teclado.linhas]
+    letras = lambda quadro, n: int((quadro[faixas[n], 60:660].max(2) > 200).sum())
+    comeco, meio, fim = (_no_tempo(cena, t) for t in (0.0, teclado.teclas[len(cena.frase.digitadas[0]["texto"]) // 2][0], revela - 0.05))
+    # Nada escrito no começo (só o cursor, que pisca), metade da 1ª linha no meio dela, sem a seguinte, e tudo antes do Enter.
+    assert letras(comeco, 0) < 160 and 160 < letras(meio, 0) < 0.8 * letras(fim, 0) and letras(meio, len(faixas) - 1) == 0
+    assert letras(fim, len(faixas) - 1) > 1000
+
+    def na_tecla(quadro, tecla):
+        x0, y0, x1, y1 = teclado.lugares[tecla]
+        import cv2
+        x, y = cv2.perspectiveTransform(numpy.float32([[((x0 + x1) / 2, (y0 + y1) / 2)]]), teclado.jeito)[0, 0]
+        x, y = round(x / videos.ESCALA), round((y + teclado.de) / videos.ESCALA)
+        return float(quadro[y - 9:y + 9, x - 9:x + 9].mean())
+    hora, tecla, _linha, _k = next(dela for dela in teclado.teclas if dela[1] not in " AEO")
+    assert na_tecla(_no_tempo(cena, hora + 0.01), tecla) > 2 * na_tecla(comeco, tecla)
+    # O teclado fica embaixo da frase e acima do cartão do produto do app.
+    assert cena.frase.ate + 30 <= teclado.de / videos.ESCALA and teclado.ate / videos.ESCALA < 870
+
+
+def test_a_luz_corre_do_enter_e_deixa_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_teclado as desenho
+    cena, revela = _desenho(tmp_path, "teclado")
+    x, y = (round(medida / videos.ESCALA) for medida in cena.teclado.do_enter)
+    no_fim = _no_tempo(cena, revela + desenho.REVELACAO).astype(int)
+    falta = lambda quadro, onde: float(numpy.abs(quadro[onde].astype(int) - no_fim[onde]).mean())
+    perto, longe = (slice(y - 40, y + 40), slice(x - 40, x + 40)), (slice(1180, 1270), slice(20, 110))
+    meio = _no_tempo(cena, revela + 0.6 * desenho.REVELACAO)
+    assert falta(meio, perto) < 0.4 * falta(meio, longe)
+    # Um clarão só, e o último quadro já é o do vídeo.
+    luz = [float(_no_tempo(cena, revela + parte * desenho.REVELACAO).mean()) for parte in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)]
+    assert luz == sorted(luz) or max(luz) < 1.15 * luz[-1]
+    assert numpy.abs(_no_tempo(cena, revela + 0.999 * desenho.REVELACAO).astype(int) - no_fim).mean() < 3
+
+
+@SEM_FFMPEG
+@pytest.mark.parametrize("frase", [FRASE, "O teclado silencioso", DUAS_FALAS])
+def test_cada_tecla_soa_na_hora_da_letra_dela_e_nada_antes_da_primeira(tmp_path, frase):
+    """O som é um só para todas as frases, contado do Enter para trás: o que sobra no começo dele sai (28/12/2026)."""
+    numpy = pytest.importorskip("numpy")
+    antes, (revela, duracao) = cena_da_frase.teclas_da_frase(cena_da_frase.partes_da_frase(frase)), cena_da_frase.tempos(frase, "teclado")
+    da_foto, destino, taxa = 1.5, str(tmp_path / "cena.wav"), 44100
+    assert cena_da_frase.fazer_o_som("teclado", da_foto + revela, da_foto + duracao, destino, None, da_foto + revela - antes[0])
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", destino, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    assert len(som) / taxa == pytest.approx(da_foto + duracao, abs=0.01)
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * taxa):int((de + dura) * taxa)] ** 2).mean()))
+    primeira = da_foto + revela - antes[0]
+    assert forca(0.0, primeira - 0.01) < 0.0005 < forca(primeira, 0.03)
+    for quanto in sorted(set(antes)):
+        batida = da_foto + revela - quanto
+        assert forca(batida, 0.012) > 1.2 * forca(batida - 0.014, 0.010), quanto
+    # O Enter, com a luz que cresce depois dele.
+    assert forca(da_foto + revela - 0.02, 0.05) > 4 * forca(da_foto + revela - 0.20, 0.10) and forca(da_foto + revela + 0.35, 0.2) > 0.01
 
 
 @SEM_FFMPEG

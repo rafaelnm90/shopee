@@ -9,8 +9,8 @@ Quem usa:
   modo assistente e no grupo dos amigos, e videos_dos_campeoes, na busca de vídeos): ela diz também a marca que vê no produto (NO_PEDIDO),
   e o servidor procura a marca no nome do anúncio (suspeita), sem nenhuma chamada a mais;
 - quem escolhe produto (robo_shopee_video.ditos_falsos): os que estão fora de vez (fora);
-- o Claude, pelo video_ia.yml: a sonda (quem vende um produto e os anúncios de uma busca, com o tipo de cada loja, num caso cifrado) e o
-  tirar e o devolver de um produto, com o pedido cifrado. O log diz só contagens.
+- o Claude, pelo video_ia.yml: a sonda (quem vende um produto e os anúncios de uma busca, com o tipo de cada loja, e a marca que a IA vê na
+  foto deles, num caso cifrado) e o tirar e o devolver de um produto, com o pedido cifrado. O log diz só contagens.
 
   python3 replicas.py sonda|tirar|devolver TEXTO_CIFRADO
 """
@@ -35,8 +35,13 @@ LOJA_OFICIAL = 1
 # O que a IA diz a mais, na conferência que ela já faz.
 NO_PEDIDO = ("Diga também a marca que aparece no produto: a marca famosa (de calçado, roupa, relógio, óculos, bolsa, perfume ou "
              "eletrônico), o time ou o personagem de desenho cujo nome ou logotipo está no próprio produto, no vídeo ou na foto do "
-             "anúncio. Não conta a marca que quase ninguém conhece, a da loja, nem a de outra coisa que só aparece no vídeo.")
-NO_JSON = '"marca": "o nome dela, ou vazio sem nenhuma"'
+             "anúncio. Conta também a imitação dela: o nome com uma letra trocada, o logotipo quase igual ou a estampa de letras e "
+             "símbolos repetidos que copia a dela; nesse caso, diga a marca imitada. Não conta a marca que quase ninguém conhece, a "
+             "da loja, a estampa que qualquer um usa (listras, xadrez, bolinhas, flores, oncinha), nem a marca de outra coisa que só "
+             "aparece no vídeo. Em \"marca_famosa\", diga se a maioria das pessoas no Brasil conhece essa marca, esse time ou esse "
+             "personagem.")
+# A 2ª resposta separa o nome da loja, escrito na foto do anúncio, da marca de verdade: a IA dava os dois na primeira (28/12/2026, 5h).
+NO_JSON = '"marca": "o nome dela, ou vazio sem nenhuma", "marca_famosa": true ou false'
 PROCESSO = "conferência da IA: a marca que o anúncio não diz"
 PARECE_REPLICA, EM_LOJA_OFICIAL = "parece réplica", "da loja oficial"
 # As palavras comuns que fazem parte do nome de uma marca: sozinhas no nome do anúncio, não dizem a marca.
@@ -75,14 +80,19 @@ def loja_oficial(oferta):
     return LOJA_OFICIAL in (tipos if isinstance(tipos, list) else [tipos])
 
 
+def e_famosa(dados):
+    """A marca que a IA viu é famosa? Só o "não" dela conta: sem essa resposta, na dúvida, é."""
+    return (dados or {}).get("marca_famosa") is not False
+
+
 async def suspeita(dados, nome, item, quem):
     """
     O produto parece réplica? dados é a resposta da IA à conferência, com a "marca" que ela viu no produto (NO_PEDIDO), nome o do anúncio,
     item o número dele e quem, no registro, a conferência que perguntou. A marca que o nome não diz só passa na loja oficial dela; sem a
-    resposta da API, não passa.
+    resposta da API, não passa. A marca que quase ninguém conhece, como a da loja, não é de réplica.
     """
     marca = " ".join(str((dados or {}).get("marca") or "").split())
-    if not marca or not nome or diz_a_marca(marca, nome):
+    if not marca or not nome or not e_famosa(dados) or diz_a_marca(marca, nome):
         return False
     oficial = loja_oficial(await api_shopee.quem_vende(item))
     registro_processos.registrar("shopee_video", PROCESSO, EM_LOJA_OFICIAL if oficial else PARECE_REPLICA, quem, ok=None)
@@ -117,9 +127,32 @@ async def _sondar(pedido):
             "buscas": {busca: await api_shopee.quem_vende_na_busca(busca) for busca in pedido.get("buscas") or []}}
 
 
+def _a_marca_na_foto(oferta):
+    """O que a IA responde ao NO_PEDIDO vendo só a foto do anúncio, e se a suspeita o tiraria dos vídeos; None sem a foto ou a resposta."""
+    import edicao_video
+    import postador_shopee_video as ps
+    nome, foto = (oferta or {}).get("productName") or "", ps.baixar_foto((oferta or {}).get("imageUrl"))
+    if not nome or not foto:
+        return None
+    pergunta = (f'A imagem é a foto do anúncio de "{nome}" na Shopee.\n' + NO_PEDIDO.replace("no vídeo ou na foto do anúncio", "na foto")
+                + f"\nResponda só com um JSON: {{{NO_JSON}}}")
+    dados = edicao_video._json_do_texto(edicao_video._resposta_das_fotos(pergunta, [(foto, "image/jpeg")]))
+    if dados is None:
+        return None
+    marca = " ".join(str(dados.get("marca") or "").split())
+    return {"nome": nome, "marca": marca, "famosa": e_famosa(dados),
+            "sairia": bool(marca) and e_famosa(dados) and not diz_a_marca(marca, nome) and not loja_oficial(oferta)}
+
+
 def sonda(pedido):
+    """O pedido do Claude: "itens" e "buscas" (_sondar) e, com "olhar" verdadeiro, a marca que a IA vê na foto de cada item."""
     import casos_robo
     achado = asyncio.run(_sondar(pedido))
+    if pedido.get("olhar"):
+        achado["marcas"] = [_a_marca_na_foto(oferta) for oferta in achado["itens"]]
+        respostas = [marca for marca in achado["marcas"] if marca]
+        print(f"Fotos olhadas: {len(respostas)}; com marca: {sum(bool(m['marca']) for m in respostas)}; sairiam: "
+              f"{sum(m['sairia'] for m in respostas)}")
     buscas = [oferta for ofertas in achado["buscas"].values() for oferta in ofertas]
     print(f"Anúncios: {sum(map(bool, achado['itens']))} de {len(achado['itens'])}; nas buscas: {len(buscas)}, de loja oficial: "
           f"{sum(map(loja_oficial, buscas))}")

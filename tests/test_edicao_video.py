@@ -5581,8 +5581,13 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     assert "Sua gaveta não fecha? Olha isso" in pedidos[0]
     assert edicao_video.cena_da_frase.partes_da_frase("Seu gelo nunca sai da forma? Olha isso") == {
         "cima": "", "linhas": ["Seu gelo nunca", "sai da forma?"], "forte": "Olha isso"}
+    # E a que junta o que a pessoa ama com o trabalho que ela odeia (aula 6 do curso 32), partida na vírgula, com o trabalho em dourado.
+    assert frase(False, "Ama gelo, mas odeia bater a forma?", "O gelo sai fácil") == "Ama gelo, mas odeia bater a forma?"
+    assert "Ama coco fresco, mas odeia tirar a polpa?" in pedidos[0]
+    assert edicao_video.cena_da_frase.partes_da_frase("Ama batata frita, mas odeia limpar o fogão?") == {
+        "cima": "", "linhas": ["Ama batata frita,", "mas odeia"], "forte": "limpar o fogão?"}
     frase(True, "POV: você solta o gelo inteiro")
-    assert "Pare de" not in pedidos[0] and "Olha isso" not in pedidos[0]
+    assert "Pare de" not in pedidos[0] and "Olha isso" not in pedidos[0] and "mas odeia" not in pedidos[0]
     # Sem os fatos, a pergunta nem sai.
     pedidos.clear()
     assert edicao_video.opcoes_da_frase_do_comeco("Forma", {"dor": "gruda"}) == [] and not pedidos

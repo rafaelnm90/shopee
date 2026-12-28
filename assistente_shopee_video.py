@@ -60,6 +60,7 @@ import aiohttp
 import api_gemini
 import api_shopee
 import apelacoes_shopee_video as apelacoes
+import caderno_da_edicao
 import db
 import defeitos_da_origem
 import destaques_shopee_video as destaques
@@ -256,7 +257,8 @@ ANUNCIO_NO_TITULO = (
     "palavras do título continuam as da busca, escolhidas por você, sem copiar o nome do anúncio nem a marca, mas nenhuma "
     "delas pode contradizer o anúncio no tipo do produto, no comprimento, no tamanho, na quantidade ou no material. Se "
     "ele diz vestido longo, e você diria midi, ou ele diz fatiador, e você diria faca, vale o que ele diz, também nas "
-    "hashtags.\n")
+    "hashtags. A hashtag de um produto parecido que não é este também contradiz: numa piscina de armação, nada de "
+    "#piscinainflavel; numa mochila sem rodas, nada de #mochilacomrodinhas.\n")
 
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, sem valor mínimo, que o robô
 # lê uma vez por dia em Meus Cupons), o comentário para colar fala dele, sem prometer mais do que ele diz, como o
@@ -2553,16 +2555,17 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     def editar(estilo):
         # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade
         # com a de hoje, um e outro (P390 1); nos do grupo dos amigos, por sorteio, fora da medição.
-        return edicao_video.editar_para_postar(som_refeito or original, foto, destino, produto.get("nome", ""),
-                                               avisos=avisos, **({"cupom": cupom} if cupom else {}),
-                                               **({"medir_a_abertura": True} if narrar and not avisos else {}),
-                                               **({"sortear_a_abertura": True} if do_amigo and not avisos else {}),
-                                               **({"da_foto": True} if videos_dos_campeoes.eh_comercial(video.get("id")) else {}),
-                                               **({"rotulo_de_ia": True} if com_o_rotulo else {}),
-                                               **({"anotar": anotar} if anotar is not None else {}),
-                                               **({"frase": video["frase"]} if video.get("frase") else {}),
-                                               **({"estilo": estilo, "tem_musica": tem_musica}
-                                                  if estilo and not avisos else {}))
+        return caderno_da_edicao.editar("amigo" if do_amigo else "assistente", som_refeito or original, foto, destino,
+                                        produto.get("nome", ""),
+                                        avisos=avisos, **({"cupom": cupom} if cupom else {}),
+                                        **({"medir_a_abertura": True} if narrar and not avisos else {}),
+                                        **({"sortear_a_abertura": True} if do_amigo and not avisos else {}),
+                                        **({"da_foto": True} if videos_dos_campeoes.eh_comercial(video.get("id")) else {}),
+                                        **({"rotulo_de_ia": True} if com_o_rotulo else {}),
+                                        **({"anotar": anotar} if anotar is not None else {}),
+                                        **({"frase": video["frase"]} if video.get("frase") else {}),
+                                        **({"estilo": estilo, "tem_musica": tem_musica}
+                                           if estilo and not avisos else {}))
     try:
         motivo, como, detalhe = editar(estilo)
         if not motivo:

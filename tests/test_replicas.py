@@ -44,10 +44,15 @@ def test_a_marca_que_o_anuncio_nao_diz_so_passa_na_loja_oficial(lojas):
     assert not parece("", "3") and not parece(None, "3") and not parece("Tal", "3", "Chinelo Tal") and not parece("Tal", "3", "")
     assert vistos == []
     assert not parece("Tal", "1") and parece("Tal", "2") and parece("Tal", "3")
+    # O nome da loja escrito na foto do anúncio, que quase ninguém conhece (a conferência das 5h de 28/12/2026): não é réplica.
+    antes = len(vistos)
+    assert not rodar(replicas.suspeita({"marca": "Lojinha", "marca_famosa": False}, "Jogo de Tabuleiro", "3", "vídeo da fonte"))
+    assert len(vistos) == antes
+    assert rodar(replicas.suspeita({"marca": "Tal", "marca_famosa": True}, "Chinelo Leve", "3", "vídeo da fonte"))
     # A loja que a API não diz qual é não passa.
     assert parece("Tal", "4") and parece("Tal", "")
     assert consultar("SELECT COUNT(*) FROM registro_processos WHERE processo = ? AND resultado = ?", replicas.PROCESSO,
-                     replicas.PARECE_REPLICA) == (4,)
+                     replicas.PARECE_REPLICA) == (5,)
 
 
 @pytest.fixture
@@ -123,6 +128,33 @@ def test_a_sonda_guarda_quem_vende_num_caso_e_diz_so_contagens(monkeypatch, caps
     assert capsys.readouterr().out == "Anúncios: 1 de 2; nas buscas: 2, de loja oficial: 1\n"
     achado = json.loads((tmp_path / "achado.json").read_text(encoding="utf-8"))
     assert achado["itens"] == [{"itemId": "77", "shopType": []}, None] and list(achado["buscas"]) == ["chinelo tal"]
+
+
+def test_a_sonda_tambem_diz_a_marca_que_a_ia_ve_na_foto(monkeypatch, capsys, tmp_path):
+    # Antes de mudar o NO_PEDIDO, o Claude confere a pergunta nova com as fotos de produtos que ele já conhece.
+    import casos_robo
+    import edicao_video
+    import postador_shopee_video as ps
+    anuncios = {"1": {"productName": "Mochila Escolar", "imageUrl": "a", "shopType": []},
+                "2": {"productName": "Tênis da Marca", "imageUrl": "b", "shopType": [1]},
+                "3": {"productName": "Garrafa Térmica", "imageUrl": "c", "shopType": []},
+                "4": {"productName": "Sem Foto", "imageUrl": "", "shopType": []},
+                "6": {"productName": "Jogo de Tabuleiro", "imageUrl": "d", "shopType": []}}
+
+    async def quem_vende(item):
+        return anuncios.get(item)
+    monkeypatch.setattr(api_shopee, "quem_vende", quem_vende)
+    monkeypatch.setattr(casos_robo, "guardar", lambda *_a, **_k: str(tmp_path))
+    monkeypatch.setattr(ps, "baixar_foto", lambda endereco: endereco.encode() if endereco else None)
+    respostas, perguntas = {b"a": '{"marca": "Famosa", "marca_famosa": true}', b"b": '{"marca": "Outra"}', b"c": '{"marca": ""}',
+                            b"d": '{"marca": "Lojinha", "marca_famosa": false}'}, []
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", lambda pergunta, imagens: perguntas.append(pergunta) or respostas[imagens[0][0]])
+    assert replicas.sonda({"itens": ["1", "2", "3", "4", "5", "6"], "olhar": True}) == 0
+    assert "Fotos olhadas: 4; com marca: 3; sairiam: 1" in capsys.readouterr().out
+    marcas = json.loads((tmp_path / "achado.json").read_text(encoding="utf-8"))["marcas"]
+    assert [m and (m["marca"], m["sairia"]) for m in marcas] == [("Famosa", True), ("Outra", False), ("", False), None, None,
+                                                                 ("Lojinha", False)]
+    assert "Mochila Escolar" in perguntas[0] and "imitação" in perguntas[0] and "no vídeo ou" not in perguntas[0]
 
 
 @pytest.mark.parametrize("item", ["", None, "abc"])

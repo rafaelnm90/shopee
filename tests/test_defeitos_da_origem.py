@@ -144,11 +144,31 @@ def test_os_rascunhos_do_robo_tambem_pulam(monkeypatch, tmp_path):
     monkeypatch.setattr(robo, "assinatura_do", lambda _video: "")
     monkeypatch.setattr(robo, "item_do_video", lambda _video: "1")
     monkeypatch.setattr(robo.ps, "nome_do_produto", lambda _video: "Garrafa")
-    video, porque = robo.escolher_da_fonte({}, set(), None, set(), set())
+    video, porque = robo.escolher_da_fonte({}, set(), None, set(), set(), ha_tempo=True)
     assert (video["id"], porque) == ("fraco", "")
     (pulado,) = robo.listar("pulado")
     assert pulado["id_video"] == "cheio" and pulado["motivo"] == f"{robo.COM_DEFEITOS}: {origem.IMAGEM}, {origem.FOTO}"
     assert robo.passo_do_motivo(pulado["motivo"]) == "defeitos da origem"
+
+
+def test_sem_tempo_o_rascunho_deixa_o_de_imagem_muito_fraca_na_fonte(monkeypatch):
+    # O Preparar 1 Agora ⚡ e o rascunho sem o vídeo separado antes não têm os minutos da nitidez: o fraco fica para outro horário, sem
+    # ser marcado, e vai o próximo.
+    import robo_shopee_video as robo
+    _vem_com(monkeypatch, fraco=FRACA)
+    fila, evitados = {"fraco": _video("fraco.mp4"), "bom": _video("bom.mp4")}, []
+
+    def escolher(_config, evitar, *_a):
+        evitados.append(list(evitar))
+        nome = next(nome for nome in fila if nome not in evitar)
+        return {"id": nome, "arquivo": fila[nome], "de_video": False}, ""
+    monkeypatch.setattr(robo, "escolher_o_video", escolher)
+    monkeypatch.setattr(robo, "assinatura_do", lambda _video: "")
+    monkeypatch.setattr(robo, "item_do_video", lambda _video: "1")
+    monkeypatch.setattr(robo.ps, "nome_do_produto", lambda _video: "Garrafa")
+    video, porque = robo.escolher_da_fonte({}, ["de_antes"], None, set(), set())
+    assert (video["id"], porque) == ("bom", "") and evitados == [["de_antes"], ["de_antes", "fraco"]]
+    assert robo.listar("pulado") == []
 
 
 @pytest.mark.parametrize("campeao, guarda", [({}, False), ({"pedido": True}, True)])

@@ -79,7 +79,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # Rafael, lado a lado, as que o Claude viu e aprovou (com "quais" = os números delas).
 # "nitidez-contar" mede a nitidez dos próximos vídeos da fonte (com "quais" = quantos) e diz só os números; "nitidez-amostras"
 # refaz a nitidez de alguns dos fracos (com "quais" = quantos; 2 sem ele) e põe nos casos o antes e o depois
-# (nitidez_do_video.py, pedido do Rafael de 27/12/2026), do mesmo jeito: com o código do ramo, e nada vai a ninguém.
+# (nitidez_do_video.py, pedido do Rafael de 27/12/2026), do mesmo jeito: com o código do ramo, e nada vai a ninguém;
+# "nitidez-ensaio" faz com um vídeo fraco da fonte o caminho do próximo rascunho do robô, com a unidade à parte, e diz em quanto tempo.
 # "alto-amostras" procura, nos próximos vídeos da fonte (com "quais" = quantos; 60 sem ele), a foto que o criador deixou parada
 # no alto, pergunta à IA se dá para tirá-la e põe nos casos o antes e o depois (tira_do_alto.py), do mesmo jeito.
 # "defeitos-contar" conta quantos dos próximos vídeos da fonte (com "quais" = quantos; 40 sem ele) já vêm cheios de defeitos e
@@ -106,7 +107,7 @@ on:
                   separacao-amostras, estilos-amostras, textos-amostras, conferencia-amostras, para-o-claude,
                   vozes-para-o-claude, comercial-instalar, comercial-amostra, fotos-dos-anuncios,
                   roteiros-amostras, lojas-sonda, irmaos-sonda, recurso-amostra, replicas-sonda, replicas-tirar,
-                  replicas-devolver, curtos-contar, curtos-amostras, curtos-mandar, nitidez-contar, nitidez-amostras,
+                  replicas-devolver, curtos-contar, curtos-amostras, curtos-mandar, nitidez-contar, nitidez-amostras, nitidez-ensaio,
                   alto-amostras, defeitos-contar]
         default: modelos
       quais:
@@ -176,7 +177,7 @@ jobs:
               narracao-amostras) venv/bin/python3 narracao_shopee_video.py amostras ;;
               separacao-instalar) venv/bin/python3 separacao_shopee_video.py instalar ;;
               separacao-amostras) venv/bin/python3 separacao_shopee_video.py amostras ;;
-              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda|irmaos-sonda|recurso-amostra|replicas-sonda|replicas-tirar|replicas-devolver|curtos-contar|curtos-amostras|curtos-mandar|nitidez-contar|nitidez-amostras|alto-amostras|defeitos-contar|produtos)
+              estilos-amostras|textos-amostras|conferencia-amostras|fotos-dos-anuncios|comercial-instalar|comercial-amostra|roteiros-amostras|lojas-sonda|irmaos-sonda|recurso-amostra|replicas-sonda|replicas-tirar|replicas-devolver|curtos-contar|curtos-amostras|curtos-mandar|nitidez-contar|nitidez-amostras|nitidez-ensaio|alto-amostras|defeitos-contar|produtos)
                 case "${{ inputs.acao }}" in
                   estilos-amostras) set -- estilos_da_edicao.py amostras "$QUAIS" ;;
                   textos-amostras) set -- edicao_video.py textos-amostras "$QUAIS" ;;
@@ -193,7 +194,7 @@ jobs:
                   alto-amostras) set -- tira_do_alto.py "$QUAIS" ;;
                   defeitos-contar) set -- defeitos_da_origem.py "$QUAIS" ;;
                   produtos) set -- video_ia.py produtos ;;
-                  *) set -- postador_shopee_video.py conferencia-amostras ;;
+                  *) set -- postador_shopee_video.py conferencia-amostras "$QUAIS" ;;
                 esac
                 if [ "$RAMO" = main ]; then
                   venv/bin/python3 "$@"

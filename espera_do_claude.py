@@ -192,6 +192,8 @@ def _com_o_claude(ident, envio):
     destino = os.path.join(_pasta(ident), EDITADO)
     # O corpo do Claude já tem o som dele (a fala, a música ou a narração): a música da edição normal não vai.
     guardado = dict(guardado, da_skill=True, musica="")
+    # Os textos do corpo do Claude estão nos lugares dele, sem a caixinha da edição normal (caixinha_do_titulo).
+    guardado["escolhas"] = {chave: valor for chave, valor in (guardado.get("escolhas") or {}).items() if chave != edicao_video.NA_CAIXINHA}
     if edicao_claude.sem_a_chamada(ident):
         guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
     if edicao_claude.miniatura_em(ident):
