@@ -271,7 +271,8 @@ function secaoDaNuvem({ aoSair }) {
     h("button", { type: "submit", class: "botao forte" }, "Trocar a senha"));
   const el = secao("Sua lista na internet",
     frase,
-    h("p", { class: "apoio" }, "Trocou ou resetou o celular? Abra o app de novo, ponha a senha e a lista volta inteira."),
+    // Cada pessoa tem o próprio endereço: no celular novo, é por ele que a lista volta.
+    h("p", { class: "apoio" }, "Trocou ou resetou o celular? Abra no navegador ", h("strong", null, location.host), ", ponha a senha e a lista volta inteira."),
     h("div", { class: "botoes" },
       h("button", { type: "button", class: "botao", onclick: () => (troca.hidden = !troca.hidden) }, "Trocar a senha"),
       h("button", { type: "button", class: "botao", onclick: aoSair }, "Sair deste celular")),
@@ -279,10 +280,30 @@ function secaoDaNuvem({ aoSair }) {
   return { el, atualizar: () => (frase.textContent = fraseDaNuvem(estado.nuvem || estado.guarda?.nuvem?.())) };
 }
 
-/** Uma chave que já está guardada mostra só o botão de trocar; a que falta, o passo a passo aberto. */
-function secaoDaChave(titulo, { tem, frase, formulario }) {
-  const chave = h("div", { hidden: tem }, formulario);
-  return secao(titulo, h("p", { class: "apoio" }, frase), tem && h("button", { type: "button", class: "botao", onclick: () => (chave.hidden = !chave.hidden) }, "Trocar a chave"), chave);
+/**
+ * Uma chave que já está guardada mostra só o botão de trocar; a que falta, o passo a passo aberto. O `como()` diz como ela está agora,
+ * {tem, frase}, ou null quando ainda não serve. A de quem foi convidado por outra pessoa não se troca aqui, e a seção nem aparece.
+ */
+function secaoDaChave(titulo, { como, formulario, aoGuardar }) {
+  const frase = h("p", { class: "apoio" });
+  const chave = h("div", null, formulario((resposta) => {
+    chave.hidden = true;
+    aoGuardar(resposta);
+  }));
+  const trocar = h("button", { type: "button", class: "botao", onclick: () => (chave.hidden = !chave.hidden) }, "Trocar a chave");
+  const el = secao(titulo, frase, trocar, chave);
+  let tinha = null;
+  function atualizar() {
+    const agora = estado.chavesDaqui ? como() : null;
+    el.hidden = !agora;
+    if (!agora) return;
+    frase.textContent = agora.frase;
+    // Só quando ela chega ou falta: quem abriu o passo a passo para trocar não o perde na mudança seguinte da lista.
+    if (agora.tem !== tinha) chave.hidden = agora.tem;
+    trocar.hidden = !agora.tem;
+    tinha = agora.tem;
+  }
+  return { el, atualizar };
 }
 
 /** Como estão os links diretos, em uma frase. */
@@ -295,9 +316,8 @@ function fraseDosLinks(links) {
 
 export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks, versao }) {
   const el = h("section", { class: "tela ajustes", "aria-label": "Ajustes" });
-  let nuvem = null;
-  let avisos = null;
-  let ajudante = null;
+  /** As seções que mudam com a tela aberta. */
+  let vivas = [];
 
   function montar() {
     const partes = [
@@ -306,31 +326,32 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
       secaoDaPlaca(),
     ];
     if (!estado.noClaude) {
-      avisos = avisosAgora() && secaoDosAvisos();
-      if (avisos) partes.push(avisos.el);
-      ajudante = secaoDoAjudante();
-      partes.push(ajudante.el);
-      nuvem = secaoDaNuvem({ aoSair });
-      partes.push(nuvem.el);
-      // A API dos links conhece os títulos pelo número do TMDB: sem a chave dele, a dela não serve para nada.
-      if (estado.fonte) partes.push(secaoDaChave("Links diretos", {
-        tem: Boolean(estado.links),
-        frase: fraseDosLinks(estado.links),
-        formulario: formularioDosLinks((links) => {
-          avisar("Chave guardada. O Abrir já procura a página de cada título.");
-          aoMudarLinks(links);
-          montar();
+      vivas = [
+        avisosAgora() && secaoDosAvisos(),
+        secaoDoAjudante(),
+        secaoDaNuvem({ aoSair }),
+        secaoDaChave("Links diretos", {
+          // A API dos links conhece os títulos pelo número do TMDB: sem a chave dele, a dela não serve para nada.
+          como: () => estado.fonte && { tem: Boolean(estado.links), frase: fraseDosLinks(estado.links) },
+          formulario: formularioDosLinks,
+          aoGuardar(links) {
+            avisar("Chave guardada. O Abrir já procura a página de cada título.");
+            aoMudarLinks(links);
+          },
         }),
-      }));
-      partes.push(secaoDaChave("Chave do TMDB", {
-        tem: Boolean(estado.fonte),
-        frase: estado.fonte ? "A chave está guardada no servidor do app, e não no celular." : "É ela que traz a busca, os pôsteres e os catálogos. Você põe uma vez só.",
-        formulario: formularioDaChave(() => {
-          avisar("Chave guardada. A busca e os catálogos já funcionam.");
-          aoMudarChave();
-          montar();
+        secaoDaChave("Chave do TMDB", {
+          como: () => ({
+            tem: Boolean(estado.fonte),
+            frase: estado.fonte ? "A chave está guardada no servidor do app, e não no celular." : "É ela que traz a busca, os pôsteres e os catálogos. Você põe uma vez só.",
+          }),
+          formulario: formularioDaChave,
+          aoGuardar() {
+            avisar("Chave guardada. A busca e os catálogos já funcionam.");
+            aoMudarChave();
+          },
         }),
-      }));
+      ].filter(Boolean);
+      partes.push(...vivas.map((viva) => viva.el));
     }
     partes.push(secaoDaCopia());
     partes.push(secao("Sobre",
@@ -344,11 +365,7 @@ export function criarTelaAjustes({ aoVoltar, aoSair, aoMudarChave, aoMudarLinks,
     atualizar();
   }
 
-  function atualizar() {
-    nuvem?.atualizar();
-    avisos?.atualizar();
-    ajudante?.atualizar();
-  }
+  const atualizar = () => vivas.forEach((viva) => viva.atualizar());
 
   return { el, nome: "Ajustes", aoEntrar: montar, aoMudar: atualizar };
 }

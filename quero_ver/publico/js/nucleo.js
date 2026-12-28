@@ -54,6 +54,8 @@ export const estado = {
   fonte: null,
   /** Os links diretos que o servidor acha: {desde, parados}. Sem a chave deles, null. */
   links: null,
+  /** As chaves se trocam neste app, e não no de quem convidou a pessoa. Só o servidor sabe. */
+  chavesDaqui: false,
   nuvem: null,
   /** O app está aberto dentro do Claude, e não instalado pelo Chrome. */
   noClaude: false,

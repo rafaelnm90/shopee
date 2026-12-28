@@ -6,7 +6,7 @@ import { montar } from "../servidor/index.js";
 import { aparelhoDeMentira, conferirAssinatura } from "./avisos_de_mentira.mjs";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 import { abrirCasa } from "./casa.mjs";
-import { SENHA, abrirCelular, chromium, daVez, irAoStreaming, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
+import { SENHA, abrirCelular, chromium, daVez, irAoStreaming, oferecerInstalar, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
 import { haDias } from "./tmdb_de_mentira.mjs";
 
 const UM_MINUTO = 60_000;
@@ -406,6 +406,19 @@ describe("no celular", { concurrency: 3 }, () => {
     assert.deepEqual(await c.naTela(), ["Viu Dark T3 E2 até o fim?"], "os 20 minutos que já tinham passado são dele");
     await c.tocar("vi");
     await pagina.getByText("Dark: T3 E2 visto.").waitFor();
+  }));
+
+  test("quem ainda não instalou o app vê primeiro essa oferta e, depois dela, a dos avisos", () => comAvisos(async (c) => {
+    const { pagina, botao } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Duna");
+    await botao("Ligar os avisos").waitFor();
+    await oferecerInstalar(pagina);
+    await botao("Instalar").waitFor();
+    assert.equal(await botao("Ligar os avisos").isHidden(), true, "uma de cada vez");
+    await botao("Instalar").click();
+    await botao("Ligar os avisos").waitFor();
+    assert.equal(await botao("Instalar").isHidden(), true);
   }));
 
   test("nos ajustes: o aviso de teste, desligar e ligar de novo; e quem sai do app deixa de receber", () => comAvisos(async (c, casa) => {

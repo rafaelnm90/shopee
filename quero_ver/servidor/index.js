@@ -16,6 +16,9 @@
  * - confere todo dia as séries que esperam episódio, e avisa quando sai (episodios_novos.js).
  *
  * O banco é o D1. A senha e o passe de cada aparelho ficam nele só embaralhados (hash).
+ *
+ * Outra pessoa tem o app dela: este mesmo servidor noutro endereço, com a lista e a senha num BANCO só dela. Do banco de quem a convidou,
+ * o COMUM, ela só usa as chaves e o que não é de ninguém: as páginas dos títulos nos streamings e as sinopses já escritas.
  */
 
 import { TABELAS_DAS_LEITURAS } from "./a_fundo.js";
@@ -83,6 +86,9 @@ const TABELAS = [
   ...TABELAS_DAS_LEITURAS,
   ...TABELAS_DAS_SINOPSES,
 ];
+
+/** Onde ficam as chaves, os links e as sinopses: no banco de quem convidou a pessoa ou, sem convite de ninguém, no dela mesma. */
+const comum = (ambiente) => ambiente.COMUM || ambiente.BANCO;
 
 /** O erro que o app sabe explicar: o número do HTTP e uma palavra, o `motivo`. Em `veio`, o número que o serviço de fora respondeu. */
 class Recusa extends Error {
@@ -224,10 +230,11 @@ function perguntarAoTmdb(ambiente, chave, caminho, params = new URLSearchParams(
 
 /** A pergunta ao TMDB com a chave guardada, e a resposta dele quando é uma que serve. */
 async function comAChaveDele(ambiente, caminho, params) {
-  const chave = await segredos(ambiente.BANCO).ler("tmdb");
-  if (!chave) throw new Recusa(424, "chave");
+  const chave = await segredos(comum(ambiente)).ler("tmdb");
+  const semChave = () => new Recusa(424, ambiente.COMUM ? "chave-emprestada" : "chave");
+  if (!chave) throw semChave();
   const resposta = await perguntarAoTmdb(ambiente, chave, caminho, params);
-  if (resposta.status === 401) throw new Recusa(424, "chave");
+  if (resposta.status === 401) throw semChave();
   if (resposta.status === 404) throw new Recusa(404, "sumiu");
   if (resposta.status === 429) throw new Recusa(429, "devagar");
   if (!resposta.ok) throw new Recusa(502, "fora");
@@ -250,7 +257,13 @@ async function chaveDo(pedido) {
   return chave;
 }
 
+/** Quem usa as chaves de outra pessoa não as troca: elas são também o app dela. */
+function exigirChavesProprias(ambiente) {
+  if (ambiente.COMUM) throw new Recusa(403, "chave-emprestada");
+}
+
 async function guardarChave(pedido, ambiente) {
+  exigirChavesProprias(ambiente);
   const chave = await chaveDo(pedido);
   const resposta = await perguntarAoTmdb(ambiente, chave, "configuration");
   if (resposta.status === 401) throw new Recusa(422, "chave");
@@ -294,7 +307,7 @@ async function perguntarAosLinks(ambiente, chave, titulo, ate = "show") {
 
 /** Faz a pergunta aos links com a chave guardada. Depois de uma recusa, ninguém pergunta de novo por um tempo. */
 async function comAChaveDosLinks(ambiente, perguntar) {
-  const gaveta = segredos(ambiente.BANCO);
+  const gaveta = segredos(comum(ambiente));
   const agora = Date.now();
   const { chave } = (await lerJson(gaveta, "links")) || {};
   if (!chave) throw new Recusa(424, "chave");
@@ -360,7 +373,7 @@ function valeAte(opcoes, em, { falta, video, estreia }, folga = 1) {
  * resposta nova, vale a de antes, mesmo vencida. Vai junto o `ate`, quando o app pode perguntar de novo.
  */
 async function links(titulo, quer, ambiente) {
-  const banco = ambiente.BANCO;
+  const banco = comum(ambiente);
   const agora = Date.now();
   const linha = await banco.prepare("SELECT opcoes, em, (SELECT COUNT(*) FROM links) AS quantos FROM links WHERE titulo = ?1").bind(titulo).first();
   const deAntes = linha && { opcoes: JSON.parse(linha.opcoes) };
@@ -377,6 +390,7 @@ async function links(titulo, quer, ambiente) {
 }
 
 async function guardarChaveDosLinks(pedido, ambiente) {
+  exigirChavesProprias(ambiente);
   const chave = await chaveDo(pedido);
   let parados = null;
   // O Poderoso Chefão serve de prova: se nem ele a API conhece, os endereços dela mudaram, e a chave não adiantaria nada. A
@@ -396,7 +410,7 @@ async function guardarChaveDosLinks(pedido, ambiente) {
 
 /** A sinopse em português de um título ("tv/711"): no GET, a que já está guardada; no POST, a que a IA escreve com os artigos que o celular leu. */
 async function sinopse(pedido, titulo, ambiente) {
-  const banco = ambiente.BANCO;
+  const banco = comum(ambiente);
   if (pedido.method === "GET") return responder({ sinopse: await sinopseGuardada(banco, titulo) });
   const pedida = await corpoDo(pedido);
   const escrita = await escreverSinopse(banco, ambiente.IA, titulo, pedida).catch((erro) => {
@@ -413,9 +427,16 @@ async function atender(pedido, ambiente, aplicativo) {
   await prepararBanco(banco);
   switch (`${pedido.method} ${url.pathname}`) {
     case "GET /api/estado": {
-      const gaveta = segredos(banco);
-      const temSenha = Boolean(await gaveta.ler("senha"));
-      return responder({ app: "quero-ver", temSenha, temChave: Boolean(await gaveta.ler("tmdb")), links: await estadoDosLinks(gaveta), pedeConvite: !temSenha && Boolean(ambiente.CONVITE) });
+      const temSenha = Boolean(await segredos(banco).ler("senha"));
+      const chaves = segredos(comum(ambiente));
+      return responder({
+        app: "quero-ver",
+        temSenha,
+        pedeConvite: !temSenha && Boolean(ambiente.CONVITE),
+        temChave: Boolean(await chaves.ler("tmdb")),
+        links: await estadoDosLinks(chaves),
+        emprestadas: Boolean(ambiente.COMUM),
+      });
     }
     case "POST /api/comecar": {
       const { senha, convite } = await corpoDo(pedido);

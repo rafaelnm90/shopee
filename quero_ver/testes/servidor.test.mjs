@@ -38,15 +38,14 @@ beforeEach(() => {
 });
 afterEach(() => (globalThis.fetch = fetchDeVerdade));
 
-/** Um aparelho com o próprio cookie, como o Chrome de um celular. */
-function aparelho() {
-  let cookie = "";
+/** Um aparelho com o próprio cookie, como o Chrome de um celular. O `noApp` é o de outra pessoa; sem ele, o de sempre. */
+function aparelho(noApp, cookie = "") {
   return async (metodo, caminho, corpo) => {
     const resposta = await servidor.fetch(new Request(CASA + caminho, {
       method: metodo,
       headers: { ...(cookie && { cookie }), "content-type": "application/json" },
       body: corpo && JSON.stringify(corpo),
-    }), ambiente);
+    }), noApp || ambiente);
     const novo = resposta.headers.get("set-cookie");
     if (novo) cookie = novo.split(";")[0];
     const texto = await resposta.text();
@@ -58,7 +57,7 @@ const titulo = (id, nome, mudou) => ({ id: `titulos/${id}`, dados: { titulo: nom
 
 test("celular resetado: entra com a senha e a lista volta inteira", async () => {
   const antigo = aparelho();
-  assert.deepEqual((await antigo("GET", "/api/estado")).dados, { app: "quero-ver", temSenha: false, temChave: false, links: null, pedeConvite: false });
+  assert.deepEqual((await antigo("GET", "/api/estado")).dados, { app: "quero-ver", temSenha: false, pedeConvite: false, temChave: false, links: null, emprestadas: false });
   assert.equal((await antigo("POST", "/api/comecar", { senha: "pipoca doce" })).status, 200);
   const ida = await antigo("POST", "/api/trocar", {
     desde: 0,
@@ -90,6 +89,51 @@ test("com convite, só cria a senha quem tem o link; depois dela, o convite não
   assert.equal((await estranho("POST", "/api/comecar", { senha: "tomei para mim", convite: ambiente.CONVITE })).status, 409);
   const novo = aparelho();
   assert.equal((await novo("POST", "/api/entrar", { senha: "pipoca doce" })).status, 200, "no celular novo, basta a senha");
+});
+
+test("quem foi convidado tem a lista e a senha só dele, com as chaves, os links e as sinopses de quem convidou", async () => {
+  const dono = aparelho();
+  const passeDoDono = (await dono("POST", "/api/comecar", { senha: "pipoca doce" })).cookie.split(";")[0];
+  await dono("PUT", "/api/chave", { chave: CHAVE });
+  await dono("PUT", "/api/links/chave", { chave: CHAVE_DOS_LINKS });
+  await dono("POST", "/api/trocar", { desde: 0, mudancas: [titulo("filme-1", "Duna", 10)] });
+  await dono("GET", "/api/links/movie/900002");
+
+  const dela = { BANCO: bancoDeMentira(), COMUM: ambiente.BANCO, CONVITE: "0123456789abcdef0123456789abcdef", FOLGA: 0 };
+  const ela = aparelho(dela);
+  const { links, ...estado } = (await ela("GET", "/api/estado")).dados;
+  assert.deepEqual(estado, { app: "quero-ver", temSenha: false, pedeConvite: true, temChave: true, emprestadas: true });
+  assert.equal(links.parados, null);
+  assert.equal((await ela("POST", "/api/entrar", { senha: "pipoca doce" })).status, 409, "a senha de quem convidou não vale no app dela");
+  const passeDela = (await ela("POST", "/api/comecar", { senha: "guaraná com pipoca", convite: dela.CONVITE })).cookie.split(";")[0];
+
+  // Cada um na sua lista, e nenhum entra na do outro.
+  assert.deepEqual((await ela("POST", "/api/trocar", { desde: 0, mudancas: [] })).dados.itens, []);
+  await ela("POST", "/api/trocar", { desde: 0, mudancas: [titulo("serie-2", "Dark", 11)] });
+  const nomes = async (quem) => (await quem("POST", "/api/trocar", { desde: 0, mudancas: [] })).dados.itens.map((i) => i.dados.titulo);
+  assert.deepEqual([await nomes(dono), await nomes(ela)], [["Duna"], ["Dark"]]);
+  for (const intruso of [aparelho(dela, passeDoDono), aparelho(ambiente, passeDela)]) assert.equal((await intruso("POST", "/api/trocar", { desde: 0, mudancas: [] })).status, 401);
+  assert.equal((await aparelho()("POST", "/api/entrar", { senha: "guaraná com pipoca" })).status, 403);
+
+  // O que não é de ninguém: a busca pela chave de quem convidou, e a página que ele já achou, sem gastar outra pergunta.
+  perguntas = [];
+  assert.equal((await ela("GET", "/api/tmdb/movie/438631")).status, 200);
+  assert.equal(perguntas.pop().url.searchParams.get("api_key"), CHAVE);
+  assert.deepEqual((await ela("GET", "/api/links/movie/900002")).dados.opcoes, FAROL);
+  assert.deepEqual(perguntas, []);
+  const texto = "Em Londres, uma mulher toca um café que ninguém visita e conta para a câmera o que esconde da família.";
+  dela.IA = { run: async () => ({ choices: [{ message: { content: texto } }] }) };
+  await ela("POST", "/api/sinopses/tv/67070", { artigos: [{ artigo: "https://en.wikipedia.org/wiki/Fleabag", texto: "A woman runs a small café in London that nobody visits." }] });
+  assert.equal((await dono("GET", "/api/sinopses/tv/67070")).dados.sinopse.texto, texto);
+
+  // As chaves só se trocam no app de quem as pôs, e a que parou de valer diz de quem ela é.
+  for (const caminho of ["/api/chave", "/api/links/chave"]) {
+    const { status, dados } = await ela("PUT", caminho, { chave: "outra-chave-de-mentira-qualquer" });
+    assert.deepEqual([status, dados.erro], [403, "chave-emprestada"], caminho);
+  }
+  assert.equal((await dono("GET", "/api/tmdb/movie/438631")).status, 200);
+  await ambiente.BANCO.prepare("UPDATE segredos SET valor = 'chave-que-o-tmdb-cancelou' WHERE nome = 'tmdb'").run();
+  assert.deepEqual([(await ela("GET", "/api/tmdb/movie/438631")).dados.erro, (await dono("GET", "/api/tmdb/movie/438631")).dados.erro], ["chave-emprestada", "chave"]);
 });
 
 test("a mudança mais nova vale, e o que foi tirado chega como tirado", async () => {

@@ -14,6 +14,7 @@ import { ErroDaFonte, avisar, h, icone } from "./js/base.js";
 import { fonteClaude } from "./js/claude.js";
 import { criarFicha } from "./js/ficha.js";
 import { guardaDaNuvem, guardaDoClaude } from "./js/guarda.js";
+import { esperarAVez } from "./js/instalar.js";
 import { acharPaginasDaLista, conferirOnde, estado, ligarFonte, ligarGuarda, ligarLinks, ouvir, procurarOQueFalta, saberMaisDaLista } from "./js/nucleo.js";
 import { dizerOQueVe, marcarOQueViu } from "./js/o_que_viu.js";
 import { lerCapas } from "./js/originais.js";
@@ -258,9 +259,11 @@ async function abrirPorta() {
       }
     }
     if (convite()) history.replaceState(null, "", location.pathname + location.search);
-    ligarTmdb(servidor.temChave);
+    // A chave que falta e é de outra pessoa não se pede aqui: cada busca diz o que houve com ela.
+    estado.chavesDaqui = !servidor.emprestadas;
+    ligarTmdb(servidor.temChave || !estado.chavesDaqui);
     ligarLinks(servidor.links || null);
-    if (!servidor.temChave && !estado.ajustes.comecou && (await porta.chave())) ligarTmdb(true);
+    if (!servidor.temChave && estado.chavesDaqui && !estado.ajustes.comecou && (await porta.chave())) ligarTmdb(true);
     if (!estado.ajustes.comecou) await porta.streamings();
     porta.fechar();
     conferirALista();
@@ -290,6 +293,7 @@ function nomeCompartilhado(busca) {
 
 function iniciarNoCelular() {
   seguirAVersao();
+  esperarAVez();
   ligarGuarda(guarda, { aoFalhar: (motivo) => avisar(explicar(motivo)) });
   if (guarda.temDados()) {
     ligarTmdb(localStorage.getItem(TEM_CHAVE) === "sim");

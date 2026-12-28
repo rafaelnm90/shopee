@@ -12,6 +12,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
 | As capas | as originais, do TMDB | as originais que foram junto com o app; nas outras, uma desenhada |
 | Onde a lista fica guardada | no celular e no banco D1 da Cloudflare, atrás de uma senha | no banco do artifact, na conta do Claude |
 | Sem internet | abre e deixa mexer na lista; manda depois sozinho | não abre |
+| Outra pessoa | tem o app dela: o mesmo, noutro endereço, com a lista e a senha dela | não |
 
 ## Decisões do Rafael
 
@@ -329,6 +330,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, num vídeo, na estante, com Para ver, Esperando e Já vi no alto: "tá legal, mas faltou o Assistindo também, né? Por
   exemplo, assistindo 3." Por isso a estante, e a página de cada tópico, tem a parte **Assistindo**, com o que ela tem no alto da tela
   inicial: o próximo episódio de cada série, ou o ponto em que ela parou. O que está nela continua também em Para ver.
+- 27/12/2026: "Depois me manda o link para a minha namorada baixar e colocar no celular dela". Por isso o app serve a mais de uma pessoa,
+  cada uma com a lista, a senha, os streamings e o ajudante só dela, noutro endereço: uma não vê nem mexe na lista da outra. As chaves
+  são as dele, e nem aparecem nos ajustes de quem foi convidado. Quem abre o app pelo navegador vê na tela inicial o convite para
+  instalar, com um botão que abre a janela do próprio celular. Quem preferir a mesma lista para os dois usa o endereço e a senha dele.
 
 ## Onde fica cada coisa
 
@@ -409,6 +414,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `mistura.js` e `mistura_na_tela.js`: o Sorteio automático na TV, que no código é a mistura: que séries a TV pode passar uma atrás da
     outra, por que as outras ficam de fora, e o sorteio da fila, com o endereço de cada episódio.
   - `episodio_aleatorio.js`: o episódio que sai no sorteio com a chave ligada, e onde ele abre.
+  - `instalar.js`: o convite para pôr o app na tela do celular, com o botão que o Chrome deixa ou, no iPhone, onde tocar.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
   - `ajudante.js`: o ajudante, por este lado: ligar, chamar no Vamos assistir, mostrar como vai e levar as respostas dela.
   - `versao_nova.js`: a página aberta que passa sozinha para a versão que acabou de sair, sem esperar fechar e abrir.
@@ -544,8 +550,12 @@ que estrearam de outubro de 2025 a dezembro de 2026, o TMDB acha 29 no Brasil, e
 Fica numa conta grátis só dele. O Claude publica pelo ambiente "Quero Ver (app de filmes)": é nele que estão a chave da
 conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na lista dos sites liberados.
 
-- `npm run publicar` manda o servidor com os arquivos dentro. O banco D1 é criado sozinho na primeira vez, e o número dele,
-  que o wrangler escreve no `wrangler.jsonc`, não precisa ir para o repositório.
+- `npm run publicar` manda o servidor com os arquivos dentro, uma vez para cada pessoa: o app dele e o de quem ele convidou. O banco D1
+  de cada um é criado sozinho na primeira vez, e o número dele, que o wrangler escreve no `wrangler.jsonc`, não precisa ir para o
+  repositório.
+- Mais uma pessoa é outra entrada no `env` do `wrangler.jsonc`: um nome curto, que vira o começo do endereço, o `BANCO` só dela e o
+  `COMUM` de quem a convidou. A primeira publicação leva um `CONVITE` sorteado na hora, e o link dele vai só para ela. O plano grátis
+  da conta se divide entre todos, com cinco relógios (um por app), como as mil consultas dos links por mês.
 - O relógio dos avisos e dos episódios novos (`triggers`, no `wrangler.jsonc`) vai junto. Cada celular liga os avisos uma vez, e
   quem entrega é o serviço do navegador dele (no Chrome, o do Google), que recebe a mensagem cifrada, sem saber do filme. A chave
   com que o app se apresenta a esse serviço nasce sozinha no banco; sem ela, todo celular teria de ligar os avisos de novo.
@@ -558,8 +568,8 @@ conta, que o proxy põe nos pedidos sem ninguém ver, e o endereço do app, na l
   a exigir que quem o fez esteja registrado (a [verificação de desenvolvedor](https://developer.android.com/developer-verification/guides/faq),
   vista em 26/12/2026; no Brasil, até lá, só vale para as lojas participantes). Há uma conta grátis para até 50 aparelhos. O
   registro do ajudante é na conta do Google do Rafael: só com o sim dele, quando estiver perto.
-- O convite: antes de alguém criar a senha, o app não tem dono. Por isso o Worker tem o segredo `CONVITE` (32 letras e
+- O convite: antes de alguém criar a senha, o app não tem dono. Por isso cada Worker tem o segredo `CONVITE` (32 letras e
   números, de 0 a 9 e de a a f, por `wrangler deploy --secrets-file`), e a senha só nasce pelo link `/#convite-<segredo>`.
   Depois dela, o convite não abre mais nada, e o celular novo entra só com a senha.
-- A chave do TMDB e a dos links diretos são grátis e entram pela própria tela do app: a primeira, na primeira vez ou nos
-  ajustes; a outra, nos ajustes. Nunca no código.
+- A chave do TMDB e a dos links diretos são grátis e entram pela própria tela do app dele: a primeira, na primeira vez ou nos
+  ajustes; a outra, nos ajustes. Nunca no código. Quem foi convidado as usa sem ver.

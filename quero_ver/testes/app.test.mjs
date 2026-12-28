@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { DA_IA, abrirCasa } from "./casa.mjs";
-import { CHAVE, SENHA, abrirCelular, chromium, daVez, irAoStreaming, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
+import { CHAVE, SENHA, abrirCelular, chromium, daVez, escolherStreamings, irAoStreaming, oferecerInstalar, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
 import { CHAVE_DOS_LINKS, haDias } from "./tmdb_de_mentira.mjs";
 
 const UM_DIA = 86_400_000;
@@ -550,6 +550,83 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await novo.cartazes("Para ver"), ["Duna"]);
     await novo.fechar();
   }, { convite: CONVITE });
+
+  naCasa("o app de quem foi convidado: o link abre direto na senha dela, sem pedir chave, com a lista só dela", async (casa, abrir) => {
+    const dono = await abrir();
+    await primeiraVez(dono);
+    await porNaLista(dono, "Duna");
+    await tudoSalvo(dono.pagina);
+
+    const casaDela = await abrirCasa({ convite: CONVITE, comum: casa.banco });
+    try {
+      const ela = await abrirCelular(navegador, casaDela, { tela: [360, 640], noCaminho: `/#convite-${CONVITE}` });
+      const { pagina, botao, elo } = ela;
+      await pagina.getByRole("heading", { name: "Crie a senha da sua lista" }).waitFor();
+      await pagina.getByText("Aqui ficam os filmes e as séries que você quer ver").waitFor();
+      await ela.fiscalizar("a primeira tela de quem foi convidado");
+      await pagina.getByLabel("Senha", { exact: true }).fill("guaraná com pipoca");
+      await botao("Criar a senha").click();
+      await escolherStreamings(ela, ["Netflix"]);
+      await pagina.getByText("Sua prateleira está vazia").waitFor();
+      await porNaLista(ela, "Dark");
+      assert.deepEqual(await ela.cartazes("Para ver"), ["Dark"]);
+
+      // As chaves não são dela: os ajustes nem falam delas.
+      await elo("Ajustes").click();
+      await pagina.getByText("Tudo salvo.").waitFor();
+      const secoes = () => pagina.locator(".ajustes > section:visible > h2").allInnerTexts();
+      assert.deepEqual(await secoes(), ["Meus streamings", "Nome na placa", "Avisos no celular", "Sua lista na internet", "Cópia da lista", "Sobre"]);
+      await pagina.getByText(`Abra no navegador ${new URL(casaDela.endereco).host}, ponha a senha`).waitFor();
+      await ela.fiscalizar("os ajustes de quem foi convidado");
+      await ela.fechar();
+    } finally {
+      await casaDela.fechar();
+    }
+
+    await dono.pagina.reload();
+    assert.deepEqual(await dono.cartazes("Para ver"), ["Duna"]);
+    // Quem chega direto nos ajustes, como o ajudante faz, também vê as chaves e como elas estão.
+    await dono.pagina.goto(`${casa.endereco}/#ajustes`);
+    await dono.pagina.reload();
+    await dono.pagina.getByRole("heading", { name: "Chave do TMDB" }).waitFor();
+    await dono.pagina.getByText("A chave está guardada no servidor do app, e não no celular.").waitFor();
+    await dono.fechar();
+  });
+
+  naCasa("o convite para instalar: o botão abre a janela do celular, e o Agora não vale para sempre", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao } = c;
+    await primeiraVez(c);
+    await pagina.getByText("Sua prateleira está vazia").waitFor();
+    const convite = pagina.getByText("Ponha o Quero Ver na tela do celular, para abrir como um aplicativo.");
+    assert.equal(await convite.isHidden(), true, "sem ter como instalar, não há o que oferecer");
+    assert.equal(await oferecerInstalar(pagina), false, "a faixa do próprio Chrome não aparece");
+    await convite.waitFor();
+    await c.fiscalizar("o convite para instalar");
+    await botao("Instalar").click();
+    await convite.waitFor({ state: "hidden" });
+    assert.equal(await pagina.evaluate(() => window.pediram), 1);
+
+    await oferecerInstalar(pagina);
+    await botao("Agora não").click();
+    await convite.waitFor({ state: "hidden" });
+    await pagina.reload();
+    await pagina.getByText("Sua prateleira está vazia").waitFor();
+    await oferecerInstalar(pagina);
+    assert.equal(await convite.isHidden(), true);
+    await c.fechar();
+  });
+
+  naCasa("no iPhone, que não instala por um botão, o app diz onde tocar", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640], iphone: true });
+    await primeiraVez(c);
+    await c.pagina.getByText("toque em Compartilhar, o quadrado com a seta para cima, e em Adicionar à Tela de Início.").waitFor();
+    assert.equal(await c.botao("Instalar").isHidden(), true);
+    await c.fiscalizar("como pôr na tela do iPhone");
+    await c.botao("Agora não").first().click();
+    await c.pagina.getByText("Adicionar à Tela de Início").waitFor({ state: "hidden" });
+    await c.fechar();
+  });
 
   naCasa("o sorteio tira da lista, respeita os filtros e passa por todos antes de repetir", async (casa, abrir) => {
     const c = await abrir({ movimento: true });

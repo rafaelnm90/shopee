@@ -19,7 +19,7 @@ import { lerJson } from "./segredos.js";
 
 const DEZ_DA_MANHA = 10;
 /** As recusas do TMDB que serão as mesmas daqui a um minuto: a série que ele não tem mais e a chave que não vale. */
-const SEM_VOLTA = ["sumiu", "chave"];
+const SEM_VOLTA = ["sumiu", "chave", "chave-emprestada"];
 
 /** Os ids das séries da lista que ainda podem ter episódio, as de data mais próxima na frente. Da que está sem a ficha, nada se sabe. */
 async function asDeHoje(banco) {

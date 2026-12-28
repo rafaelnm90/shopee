@@ -35,7 +35,7 @@ export function criarPorta(raiz) {
         return [
           h("h2", null, nova ? "Crie a senha da sua lista" : "Que bom te ver de novo"),
           h("p", { class: "apoio" }, nova
-            ? "A lista fica guardada na internet, e a senha é só sua. É com ela que tudo volta se você trocar ou resetar o celular."
+            ? "Aqui ficam os filmes e as séries que você quer ver, com o streaming de cada um e um sorteio para quando não souber o que escolher. A lista é só sua: fica guardada na internet, e é com a senha que tudo volta se você trocar ou resetar o celular."
             : "Entre com a sua senha: a lista que está guardada na internet volta inteira para este celular."),
           h("form", {
             class: "formulario",

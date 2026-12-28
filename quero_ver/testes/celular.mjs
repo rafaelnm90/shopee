@@ -27,11 +27,12 @@ function acusarPalavraDePrograma() {
 /**
  * Cada celular tem a própria memória: um novo é como o de antes resetado. `erros` junta o que a página reclamou. `capas`
  * é a lista das capas originais que vão com a versão do Claude; sem ela, a pasta não existe. `permissoes` são as que a pessoa
- * já deu ao app, e `android` é o Chrome que se apresenta como o do Android.
+ * já deu ao app, `android` é o Chrome que se apresenta como o do Android, e `iphone`, o que se passa pelo navegador do iPhone.
  */
-export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, capas = null, semInternet = false, movimento = false, noCaminho = "/", permissoes = [], android = false } = {}) {
+export async function abrirCelular(navegador, casa, { tela = [393, 852], claude = false, capas = null, semInternet = false, movimento = false, noCaminho = "/", permissoes = [], android = false, iphone = false } = {}) {
   const contexto = await navegador.newContext({
     ...(android && { userAgent: `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${navegador.version().split(".")[0]}.0.0.0 Mobile Safari/537.36` }),
+    ...(iphone && { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" }),
     viewport: { width: tela[0], height: tela[1] }, isMobile: tela[0] < 700, hasTouch: tela[0] < 700, locale: "pt-BR", timezoneId: "America/Sao_Paulo",
     reducedMotion: movimento ? "no-preference" : "reduce", serviceWorkers: semInternet ? "allow" : "block", permissions: ["clipboard-read", "clipboard-write", ...permissoes],
   });
@@ -93,6 +94,13 @@ export async function porNaLista({ pagina, botao }, ...nomes) {
   }
   await botao("Limpar a busca").click();
 }
+
+/** Diz ao app que dá para instalar, como o Chrome do celular diz. Falso é o app ter ficado com a vez, no lugar da faixa do Chrome. */
+export const oferecerInstalar = (pagina) => pagina.evaluate(() => {
+  const evento = new Event("beforeinstallprompt", { cancelable: true });
+  evento.prompt = () => (window.pediram = (window.pediram || 0) + 1);
+  return dispatchEvent(evento);
+});
 
 /** Espera o painel do episódio da vez, na ficha, dizer isto. */
 export const daVez = (pagina, frase) => pagina.waitForFunction((f) => document.querySelector("#ficha .da-vez")?.innerText.replace(/\s+/g, " ").includes(f), frase);

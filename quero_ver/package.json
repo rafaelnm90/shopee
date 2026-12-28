@@ -6,7 +6,7 @@
     "test": "node --test \"testes/*.test.mjs\"",
     "carimbar": "node ferramentas/versao.mjs",
     "ver": "node testes/casa.mjs",
-    "publicar": "node ferramentas/versao.mjs && wrangler deploy"
+    "publicar": "node ferramentas/versao.mjs && wrangler deploy --env= && wrangler deploy --env=tambem"
   },
   "devDependencies": {
     "playwright": "^1.63.0",

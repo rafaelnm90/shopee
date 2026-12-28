@@ -13,15 +13,16 @@ import { responderLinks, responderTmdb } from "./tmdb_de_mentira.mjs";
 export const DA_IA = "Em Londres, uma mulher toca um café que ninguém visita. Entre uma confusão e outra com a família, ela conta para a câmera tudo o que esconde dos outros.";
 
 /**
- * Sobe a casa, com o `aplicativo` do ajudante que o celular baixa, {corpo, versao}, se houver. No meio do teste, `mundo.mudar`
+ * Sobe a casa, com o `aplicativo` do ajudante que o celular baixa, {corpo, versao}, se houver. A de quem foi convidado usa as chaves do
+ * banco `comum`, o de outra casa. No meio do teste, `mundo.mudar`
  * troca um título do TMDB, `mundo.fora` tira a internet do celular, `mundo.pedidos` e `mundo.respondidos` são os que chegaram e
  * os que já tiveram resposta, `mundo.arquivos` são os arquivos do app que estão no ar, `mundo.relogio(hora)` é a batida do
  * relógio do Worker, `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço de avisos do celular e `mundo.ia(pedido)`
  * é o que a IA responde ao que o servidor lhe dá: o trecho de um artigo ou, em partes, a pergunta e a foto da tela da TV.
  */
-export async function abrirCasa({ porta = 0, convite, aplicativo } = {}) {
+export async function abrirCasa({ porta = 0, convite, comum, aplicativo } = {}) {
   const mundo = { mudar: {}, fora: false, pedidos: [], respondidos: [], arquivos: arquivosDoApp(), ia: () => DA_IA };
-  const ambiente = { BANCO: bancoDeMentira(), CONVITE: convite, IA: { run: async (_modelo, { messages }) => ({ choices: [{ message: { content: await mundo.ia(messages.at(-1).content) } }] }) } };
+  const ambiente = { BANCO: bancoDeMentira(), COMUM: comum, CONVITE: convite, IA: { run: async (_modelo, { messages }) => ({ choices: [{ message: { content: await mundo.ia(messages.at(-1).content) } }] }) } };
   const servidor = montar(mundo.arquivos, aplicativo);
   mundo.relogio = (hora) => servidor.scheduled({ scheduledTime: hora }, ambiente);
   const http = createServer(async (req, res) => {
@@ -49,7 +50,7 @@ export async function abrirCasa({ porta = 0, convite, aplicativo } = {}) {
   await new Promise((pronto) => http.listen(porta, "127.0.0.1", pronto));
   const endereco = `http://localhost:${http.address().port}`;
   Object.assign(ambiente, { TMDB: `${endereco}/tmdb`, LINKS: `${endereco}/links` });
-  return { endereco, mundo, fechar: () => new Promise((pronto) => (http.closeAllConnections(), http.close(pronto))) };
+  return { endereco, mundo, banco: ambiente.BANCO, fechar: () => new Promise((pronto) => (http.closeAllConnections(), http.close(pronto))) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) console.log((await abrirCasa({ porta: 8787 })).endereco);

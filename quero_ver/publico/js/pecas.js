@@ -24,6 +24,7 @@ export function lembrar(t) {
 const EXPLICACOES = {
   rede: "Sem internet agora. A sua lista continua aqui.",
   chave: "O TMDB não aceitou a chave. Confira em Ajustes.",
+  "chave-emprestada": "O TMDB não aceitou a chave, que fica no Quero Ver de quem convidou você. Peça a essa pessoa para conferir nos ajustes dela.",
   entrar: "Entre de novo com a sua senha para continuar.",
   limite: "O limite do Claude acabou por agora. Tente de novo mais tarde.",
   permissao: "O Claude só pesquisa se você permitir. Feche e abra o app: o pedido aparece de novo na próxima busca.",

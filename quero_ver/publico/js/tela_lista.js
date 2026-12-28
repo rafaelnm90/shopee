@@ -9,6 +9,7 @@ import { podeOferecerAvisos, recusarAvisos } from "./avisos.js";
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
 import { ordenar, parteDaLista, pelaData } from "./filtros.js";
+import { comoInstalar, instalar, recusarInstalar } from "./instalar.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
 import { dizerOQueVe, lugarDeAgora, lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
@@ -42,6 +43,11 @@ export function criarTelaLista({ aoVerTudo }) {
     h("div", { class: "botoes" },
       h("button", { type: "button", class: "botao forte", onclick: perguntarPeloCelular }, "Ligar os avisos"),
       h("button", { type: "button", class: "botao", onclick: recusarAvisos }, "Agora não")));
+  const paraInstalar = h("p");
+  const botaoDeInstalar = h("button", { type: "button", class: "botao forte", onclick: instalar }, "Instalar");
+  const ofertaDeInstalar = h("div", { class: "novidades", hidden: true },
+    paraInstalar,
+    h("div", { class: "botoes" }, botaoDeInstalar, h("button", { type: "button", class: "botao", onclick: recusarInstalar }, "Agora não")));
   const verTudo = (qual, rotulo) => h("a", { class: "ver-tudo", href: "#estante", "aria-label": rotulo, onclick: (evento) => {
     evento.preventDefault();
     aoVerTudo(qual);
@@ -54,7 +60,7 @@ export function criarTelaLista({ aoVerTudo }) {
   const topicos = criarTrilhoDeTopicos({ aoEscolher: (topico) => aoVerTudo("quero", topico) });
   paraVer.pe.append(topicos.el);
 
-  const minha = h("div", null, naTv.el, vendoAgora.el, faltaDizer.el, novidades, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, naTv.el, vendoAgora.el, faltaDizer.el, novidades, ofertaDeInstalar, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -76,10 +82,17 @@ export function criarTelaLista({ aoVerTudo }) {
     ]), chegaram.length > 3 ? ` e mais ${chegaram.length - 3}` : "");
   }
 
-  /** Com o ajudante, quem sabe se a pessoa viu até o fim é ele; o episódio novo, só o servidor. */
+  /** Uma oferta de cada vez: a de instalar e, depois dela, a dos avisos. */
   function mostrarOferta({ quer, espera }) {
+    const como = comoInstalar();
+    ofertaDeInstalar.hidden = !como;
+    botaoDeInstalar.hidden = como !== "botao";
+    paraInstalar.textContent = como === "iphone"
+      ? "Para abrir o Quero Ver como um aplicativo, toque em Compartilhar, o quadrado com a seta para cima, e em Adicionar à Tela de Início."
+      : "Ponha o Quero Ver na tela do celular, para abrir como um aplicativo.";
+    // Com o ajudante, quem sabe se a pessoa viu até o fim é ele; o episódio novo, só o servidor.
     const doFim = quer.length && !temAjudante();
-    ofertaDosAvisos.hidden = !(doFim || espera.length) || !podeOferecerAvisos();
+    ofertaDosAvisos.hidden = Boolean(como) || !(doFim || espera.length) || !podeOferecerAvisos();
     paraOsAvisos.textContent = `Quer que o celular ${doFim ? "pergunte se você viu até o fim, na hora em que acaba, e " : ""}avise quando sair episódio novo das suas séries?`;
   }
 
