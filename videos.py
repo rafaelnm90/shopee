@@ -56,6 +56,12 @@ def px(medida):
     return math.floor(medida * ESCALA + 0.5)
 
 
+# A compressão do vídeo pronto (o CRF do x264: quanto menor, mais fiel). A Shopee comprime o vídeo de novo, e o que chega já
+# comprimido demais perde o contorno do produto (pedido do Rafael, 27/12, 21h15: DECISOES.md, Shopee Vídeo). O arquivo
+# maior segue cabendo no que o bot manda (taxa_que_cabe).
+QUALIDADE_DO_PRONTO = 19
+
+
 async def dimensoes(caminho, timeout=None):
     """
     (largura, altura) do vídeo pelo ffprobe, ou (None, None) se não der para ler.
@@ -661,8 +667,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         filtro += ";" + por_cima
     limite = ["-maxrate", f"{taxa}k", "-bufsize", f"{2 * taxa}k"] if taxa else []
     return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", filtro] + saida
-            + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *limite, *ETIQUETA_DAS_CORES, "-movflags", "+faststart",
-               destino])
+            + ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(QUALIDADE_DO_PRONTO), *limite, *ETIQUETA_DAS_CORES,
+               "-movflags", "+faststart", destino])
 
 
 def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro=(576, 128), seta=None,
@@ -772,7 +778,7 @@ def abertura_com_passagem(capa, resto, destino, segundos=2, passagem=0.3, espera
         filtro = f"[0:v]{TELA_DA_IMAGEM}[primeiro];" + _capa_do_resto_na_abertura(1, passagem)
         comando = (["ffmpeg", "-v", "error", "-y", "-loop", "1", "-t", str(segundos), "-i", caminhos[0],
                     "-loop", "1", "-t", str(segundos), "-i", caminhos[1], "-filter_complex", filtro,
-                    "-map", "[foto]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    "-map", "[foto]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(QUALIDADE_DO_PRONTO),
                     "-pix_fmt", "yuv420p", *ETIQUETA_DAS_CORES, "-movflags", "+faststart", temporario])
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
