@@ -922,3 +922,17 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - conferir o vídeo nos três estilos, e não só no que mudou: o conserto da edição Normal pôs os textos dela em cima dos da Zoeira, e só
       apareceu porque a Zoeira foi vista de novo, inteira;
     - aumentar a imagem até o título sair foi comparado antes: cortava o produto dos lados, e as frases caíam em cima dele.
+103. **O pé da letra dourada (28/12).** Na frase do começo dos vídeos do Claude, o "j", o "p", o "g" e o "ç" saíam com o pé cortado reto: o
+    dourado (um degradê com `background-clip: text`) só pinta dentro da caixa da linha, e o pé passa dela. Dois vídeos do estoque já
+    prontos tinham isso ("pediu folga", "parece uma nuvem") e foram refeitos. Conserto no molde: a caixa com `padding-bottom` de 0,24 em e a
+    margem negativa igual. **Regra:** a frase do começo é vista no tamanho real, com o pé das letras, e não só na folha de quadros. A do
+    robô, desenhada letra por letra, não tem esse defeito.
+104. **O kit de teclado, e a abertura digitada (28/12).** Um campeão sem vídeo nos grupos, feito da foto do anúncio: a frase digitada no
+    escuro, com cada letra na tecla dela, e o Enter que acende tudo. O que ele ensinou:
+    - o mesmo produto com a luz apagada e com ela acesa rende duas cenas diferentes, e as duas são verdade: o LED e as cores estão na foto;
+    - a mesa do cenário tem de sobrar nos quatro lados na câmera mais aberta: ela acabava 100 px antes do pé da tela, e o que faltava saía
+      riscado. Conferir as beiras no plano mais aberto, sem o desenho do app por cima;
+    - para mostrar só as letras já digitadas, desenhar o pedaço da frase até ali: cortando por coluna, a ponta da letra inclinada seguinte
+      aparecia antes da hora;
+    - o som que acompanha uma frase de tamanho variável é contado do fim para trás, e o que sobra no começo dele sai. No ffmpeg, depois de
+      cortar e adiar o som, contar os tempos de novo (`asetpts=N/SR/TB`): sem isso, o silêncio da frente some, e tudo toca antes da hora.

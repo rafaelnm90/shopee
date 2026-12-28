@@ -2,17 +2,20 @@
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
-cadarço, do paletó, do papel de seda, do plástico cortado e do farol que acende (cena_da_frase.py). Os três primeiros, o da porta e o do
-paletó, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no
-`game-sound-effects@0.2.5`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o
-fogo, a água, a viseira, o apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão ou a luz se mexe no desenho
+cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende e do teclado (cena_da_frase.py). Os três primeiros, o da
+porta e o do paletó, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm
+no `game-sound-effects@0.2.5`, do npm; o do teclado, com teclas gravadas, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm; os outros
+são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta, a
+folha, o ponteiro, a mão, o nó, o botão, a luz ou a tecla se mexe no desenho
 (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
 desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
 desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
-desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM): mudou o tempo lá, muda aqui.
+desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado, que o som lê de lá): mudou o tempo lá, muda
+aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
-Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA      (a do pacote: a que tem public/sounds)
+Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
+     (a do pacote: a que tem public/sounds; a das teclas: a que tem audio/keyboard)
 """
 import os
 import subprocess
@@ -505,12 +508,50 @@ def farol(_pacote):
     return (som + abre * (0.62 * sopro / np.abs(sopro).max() + 0.20 * corpo)) * np.clip((1.55 - t) / 0.18, 0, 1)
 
 
-def main(pacote, pasta):
+ANTES_DO_ENTER = 2.50                           # s: do começo do som à revelação (cena_da_frase.SONS)
+
+
+def teclado(pacote):
+    """
+    Uma tecla em cada batida da frase digitada, contada do fim para o começo, com a de espaço de vez em quando; o Enter, com o corpo da
+    mesa; e a luz que corre dele: um sopro que abre, com um acorde baixinho embaixo.
+    """
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import cena_da_frase
+
+    def tecla(nome):
+        arquivo = os.path.join(pacote, "audio", "keyboard", f"keyboard-{nome}.wav")
+        bruto = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(R), "-f", "f32le", "-"],
+                               capture_output=True, check=True).stdout
+        som = np.frombuffer(bruto, np.float32).astype(np.float64)
+        som = som / np.abs(som).max()
+        return som[max(0, np.argmax(np.abs(som) > 0.05) - 24):]
+    letras, espaco = [tecla(f"letter-{forca}") for forca in ("medium", "soft", "firm")], tecla("space-medium")
+    som = np.zeros(int((ANTES_DO_ENTER + 1.05) * R))
+    t = np.arange(len(som)) / R - ANTES_DO_ENTER
+    for k, antes in enumerate(cena_da_frase.batidas_do_teclado()):
+        qual = espaco if k % 6 == 4 else letras[(k * 2 + k // 4) % 3]
+        por(som, no_tom(qual, SORTE.uniform(0.92, 1.10)), ANTES_DO_ENTER - antes, SORTE.uniform(0.42, 0.62))
+    por(som, no_tom(tecla("return-firm"), 0.88), ANTES_DO_ENTER - 0.02, 1.0)
+    depois = np.maximum(t, 0)
+    mesa = np.sin(2 * np.pi * (58 * depois + 40 * (1 - np.exp(-depois * 30)) / 30))
+    som += 0.42 * mesa * np.exp(-depois / 0.09) * np.clip(depois / 0.003, 0, 1)
+    abre = np.clip(depois / 0.42, 0, 1) ** 1.5 * np.clip((0.98 - t) / 0.50, 0, 1) ** 1.3
+    fundo, brilho = (filtrado(SORTE.standard_normal(len(t)), de, ate) for de, ate in ((160, 900), (1400, 7000)))
+    som += abre * (0.30 * fundo / np.abs(fundo).max() + 0.26 * brilho / np.abs(brilho).max() * np.clip(depois / 0.5, 0, 1))
+    acorde = sum(peso * np.sin(2 * np.pi * tom * (t + 3) + fase) for tom, peso, fase in ((220, 1.0, 0), (277.2, 0.7, 1), (329.6, 0.7, 2),
+                                                                                        (440, 0.5, 3)))
+    return np.tanh((som + 0.055 * acorde * abre) * 2.2)
+
+
+def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
-                      ("seda", seda), ("plastico", plastico), ("farol", farol)):
-        som = faz(pacote)
+                      ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado)):
+        if so_este not in ("", nome):
+            continue
+        som = faz(das_teclas if faz is teclado else pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
             arquivo.setnchannels(1)
@@ -521,4 +562,4 @@ def main(pacote, pasta):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:5])
