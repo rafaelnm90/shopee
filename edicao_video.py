@@ -5899,7 +5899,7 @@ def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, 
     try:
         frase = textos["gancho"]
         onde = videos.na_tela(video, *textos["produto_em"]) if textos.get("produto_em") else (plano or {}).get("produto_no_comeco")
-        cena = qual if qual in cena_da_frase.CENAS else cena_da_frase.escolher(textos, produto, onde=onde)
+        cena = qual if cena_da_frase.serve_na_frase(qual, frase) else cena_da_frase.escolher(textos, produto, onde=onde)
         duracao = cena_da_frase.tempos(frase, cena)[1]
         quadro = estilos_da_edicao.primeiro_quadro(plano, pasta) if plano else videos.quadro_na_tela(video, 0, do_arquivo=True)
         da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto

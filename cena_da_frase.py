@@ -54,9 +54,9 @@ LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embac
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
-TECLADO, CADERNO, LENCOL, BUSCA = "teclado", "caderno", "lencol", "busca"
+TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA = "teclado", "caderno", "lencol", "busca", "conversa"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre", LIVRO: "a capa de livro que vira",
          ZIPER: "o zíper que corre", PERSIANA: "a persiana que sobe", AZULEJO: "os azulejos que viram",
@@ -66,7 +66,8 @@ NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a im
          FOCO: "a câmera que acha o foco", VAPOR: "a mão que limpa o vidro", CADARCO: "o cadarço que desamarra",
          PALETO: "o paletó que se abre", SEDA: "o papel de seda da caixa", PLASTICO: "o plástico que a lâmina corta",
          FAROL: "o farol que acende", TECLADO: "a frase digitada e o Enter", CADERNO: "a capa do caderno que vira",
-         LENCOL: "o lençol puxado do móvel", BUSCA: "a busca que se abre no vídeo"}
+         LENCOL: "o lençol puxado do móvel", BUSCA: "a busca que se abre no vídeo",
+         CONVERSA: "a conversa em que a resposta é o vídeo"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -369,15 +370,16 @@ def _nota_do_corte(meio, forte):
     return nota
 
 
-def _em_linhas(palavras):
+def _em_linhas(palavras, de_uma=LETRAS_DE_UMA_LINHA):
     """
     O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação, e de preferência numa vírgula; as
-    reticências do espanto ("Espera aí... um rodo que") fecham sempre a de cima, que é onde quem lê para.
+    reticências do espanto ("Espera aí... um rodo que") fecham sempre a de cima, que é onde quem lê para. de_uma: até quantas letras ele
+    cabe numa linha só.
     """
     pausa = next((i for i, palavra in enumerate(palavras[:-1], 1) if palavra.endswith("...")), 0)
     if pausa:
         return [" ".join(palavras[:pausa]), " ".join(palavras[pausa:])]
-    if not palavras or _letras(palavras) <= LETRAS_DE_UMA_LINHA:
+    if not palavras or _letras(palavras) <= de_uma:
         return [" ".join(palavras)] if palavras else []
     cortes = range(1, len(palavras))
     k = min(cortes, key=lambda i: abs(_letras(palavras[:i]) - _letras(palavras[i:]))
@@ -409,6 +411,15 @@ def partes_da_frase(frase):
             **({"resposta": A_RESPOSTA} if duas else {})}
 
 
+LETRAS_NO_BALAO = 16                    # o mesmo, no balão da conversa, mais estreito que a tela
+
+
+def no_balao(partes):
+    """As partes da frase em duas falas na conversa (CONVERSA): sem o "Eu:" e sem a resposta, que são os nomes em cima dos dois balões."""
+    palavras = " ".join(partes["linhas"]).removeprefix("Eu:").split()
+    return {"cima": "", "linhas": _em_linhas(palavras, LETRAS_NO_BALAO), "forte": partes["forte"]}
+
+
 # --- A escolha e o tempo ---
 
 # Quanto a frase fica antes de a imagem se revelar: a do molde e, na mais comprida, mais um pouco para dar tempo de ler.
@@ -418,7 +429,7 @@ REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15, ONDA: 1.35, VISEIRA: 1.00, GIZ: 1.15, PORTA: 1.10,
              NUVENS: 1.20, FOLHINHA: 1.05, MOSTRADOR: 1.15, FOCO: 0.90, VAPOR: 1.25, CADARCO: 0.95, PALETO: 1.10, SEDA: 1.50,
              PLASTICO: 0.72, FAROL: 0.90, TECLADO: 0.85, CADERNO: 1.05, LENCOL: 0.80,
-             BUSCA: 0.62}
+             BUSCA: 0.62, CONVERSA: 0.62}
 DIGITADAS = (TECLADO, BUSCA)            # as cenas em que a frase entra letra por letra, nas batidas do som (batidas_do_teclado)
 SOBRA = 0.05
 # No teclado, a frase é digitada: uma tecla a cada POR_TECLA, no ritmo de quem digita, e uma PAUSA antes do Enter. A partir de
@@ -652,18 +663,33 @@ def de_busca(nome, frase):
     return bool(re.search(_DE_BUSCA, frase or "", re.I))
 
 
-# As cenas que só servem num tipo de produto (a BUSCA, num tipo de frase), com a pergunta que diz se é ele.
+def de_conversa(nome, frase):
+    """A frase tem as duas falas (em_duas_falas)? Na conversa (CONVERSA), o "Eu" é o balão da direita, e a resposta da Shopee, o vídeo."""
+    return em_duas_falas(frase)
+
+
+# As cenas que só servem num tipo de produto (as PELA_FRASE, num tipo de frase), com a pergunta que diz se é ele.
 SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa, ONDA: de_praia, VISEIRA: de_moto,
                  GIZ: de_escola, NUVENS: de_nuvem, FOLHINHA: de_folga, MOSTRADOR: de_relogio, VAPOR: de_banheiro, CADARCO: de_amarrar,
                  PALETO: de_terno, SEDA: de_caixa_com_papel, PLASTICO: de_embalar, FAROL: de_farol,
-                 TECLADO: de_computador, CADERNO: de_escola, LENCOL: de_movel, BUSCA: de_busca}
+                 TECLADO: de_computador, CADERNO: de_escola, LENCOL: de_movel, BUSCA: de_busca,
+                 CONVERSA: de_conversa}
+# As que quem diz se servem é a frase, em qualquer produto: a IA não as escolhe, e elas se revezam com as que combinam.
+PELA_FRASE = (BUSCA, CONVERSA)
+
+
+def serve_na_frase(cena, frase):
+    """A cena guardada serve com esta frase, que o Rafael pode ter trocado no Editar ✏️? Só as PELA_FRASE dependem dela."""
+    return cena in CENAS and (cena not in PELA_FRASE or SO_NO_PRODUTO[cena]("", frase))
+
+
 # Sem a escolha da IA, a que se reveza com a das palavras do produto.
 TAMBEM = {GIZ: CADERNO, LENCOL: PERSIANA}
 # As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas nem num sapato (de_usar).
 SO_COM_MOTIVO = (PERSIANA, AZULEJO, PORTA)
 # As que tapam o quadro inteiro até a frase acabar.
 TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR,
-              PALETO, SEDA, FAROL, TECLADO, CADERNO, LENCOL, BUSCA)
+              PALETO, SEDA, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA)
 
 
 def _no_corpo(cena, nome, frase):
@@ -702,8 +728,8 @@ def escolher(textos, nome="", sorte=random, onde=None):
     (SO_NO_PRODUTO) ou a que está há mais tempo sem aparecer; sem elas, a das palavras dele ou uma sorteada; e nunca a do vídeo
     anterior. onde: o produto no 1º quadro (px); sem ele num lugar que a luz alcança, o holofote fica de fora. As de um tipo de produto
     só (SO_NO_PRODUTO: o livro no que tem folhas, a onda no que é de praia, o cadarço no tênis) não vão nos outros, nem com a escolha da
-    IA, e as de um lugar da casa (SO_COM_MOTIVO) não entram no sorteio nem no que se usa no corpo (de_usar). A BUSCA, que quem diz se
-    serve é a frase (de_busca), entra na vez das que a IA deu ou, sem elas, das que vêm das palavras. Com o texto do criador atrás da
+    IA, e as de um lugar da casa (SO_COM_MOTIVO) não entram no sorteio nem no que se usa no corpo (de_usar). As PELA_FRASE, que quem
+    diz se servem é a frase, entram na vez das que a IA deu ou, sem elas, das que vêm das palavras. Com o texto do criador atrás da
     frase (do_criador_no_comeco), só as que tapam o quadro inteiro (TAPAM_TUDO).
     """
     podem = TAPAM_TUDO if do_criador_no_comeco(textos) else CENAS
@@ -713,9 +739,9 @@ def escolher(textos, nome="", sorte=random, onde=None):
               and not _no_corpo(cena, nome, frase)]
     sorte.shuffle(outras)
     da_ia, da_palavra = [cena for cena in (textos or {}).get("cenas") or () if cena in outras], pelas_palavras(nome, frase)
-    busca = [BUSCA] if BUSCA in outras else []
+    pela_frase = [cena for cena in PELA_FRASE if cena in outras]
     grupos = [[cena for cena in (a_do_produto(nome, frase),) if cena in outras], [cena for cena in da_ia if cena in SO_NO_PRODUTO],
-              da_ia and da_ia + busca, [cena for cena in (da_palavra, TAMBEM.get(da_palavra), *busca) if cena in outras],
+              da_ia and da_ia + pela_frase, [cena for cena in (da_palavra, TAMBEM.get(da_palavra), *pela_frase) if cena in outras],
               [cena for cena in outras if cena not in SO_COM_MOTIVO]]
 
     def andar(dados):
@@ -762,7 +788,7 @@ SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("
         FOCO: ("foco", 0.60, 0.22), VAPOR: ("vapor", 0.0, 0.30), CADARCO: ("cadarco", 0.0, 0.44), PALETO: ("paleto", 0.0, 0.42),
         SEDA: ("seda", 0.0, 0.40), PLASTICO: ("plastico", 0.55, 0.42), FAROL: ("farol", 0.52, 0.50),
         TECLADO: ("teclado", 2.50, 0.46), CADERNO: ("caderno", 0.0, 0.44), LENCOL: ("lencol", 0.02, 0.48),
-        BUSCA: ("busca", 2.50, 0.52)}
+        BUSCA: ("busca", 2.50, 0.52), CONVERSA: ("conversa", 2.00, 0.46)}
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10

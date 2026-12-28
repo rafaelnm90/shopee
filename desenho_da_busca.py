@@ -45,6 +45,53 @@ def caixa_redonda(formato, x0, y0, x1, y1, raio):
     return raio - np.sqrt(np.maximum(x, 0) ** 2 + np.maximum(y, 0) ** 2) - np.minimum(np.maximum(x, y), 0)
 
 
+def fundo_na_cor(cor):
+    """O fundo de uma cena na cor do produto (ou SEM_COR), escurecida, com a luz do alto e as bolhas desfocadas; em float, sem limite."""
+    cor = np.float32(cor or SEM_COR)
+    pequena = (ALTURA // 4, LARGURA // 4)
+    y, x = np.mgrid[0:pequena[0], 0:pequena[1]].astype(np.float32)
+    y, x = y / pequena[0], x / pequena[1]
+    forte = cor / max(float(cor.max()), 1.0)
+    escura = 16 + 82 * forte ** 1.15
+    luz = np.exp(-(((x - 0.30) / 0.55) ** 2 + ((y - 0.16) / 0.34) ** 2))
+    chao = np.exp(-(((x - 0.75) / 0.60) ** 2 + ((y - 0.95) / 0.30) ** 2))
+    fundo = escura[None, None] * (0.42 + 0.95 * luz[..., None] + 0.45 * chao[..., None])
+    sorte = np.random.default_rng(11)
+    for _ in range(17):
+        cx, cy, r = sorte.uniform(-0.05, 1.05), sorte.uniform(0, 1), sorte.uniform(0.035, 0.115)
+        bolha = np.clip((r - np.hypot((x - cx), (y - cy) * ALTURA / LARGURA)) / (r * 0.16), 0, 1)
+        tom = np.float32(OURO_CLARO) if sorte.random() < 0.35 else 90 + 165 * forte
+        fundo += (bolha * sorte.uniform(0.04, 0.12))[..., None] * tom
+    fundo = cv2.GaussianBlur(fundo, (0, 0), 4.0)
+    grao = np.random.default_rng(5).standard_normal((ALTURA, LARGURA)).astype(np.float32)
+    grao = 1.6 * cv2.GaussianBlur(grao, (0, 0), 0.8)
+    return cv2.resize(fundo, (LARGURA, ALTURA), interpolation=cv2.INTER_CUBIC) + grao[..., None]
+
+
+def abrir(tela, imagem, p, caixa, vidro):
+    """
+    A caixa de vidro da tela (x0, y0, x1, y1, em px) cresce até as beiras, com p de 0 a 1, e dela sai o vídeo (imagem), um pouco mais perto
+    e de volta ao lugar. vidro(): o que está nela enquanto o vídeo chega, do tamanho da tela.
+    """
+    anda = float(1 - (1 - p ** 1.2) ** 2.7)
+    folga = 6 * E * anda
+    x0, x1 = caixa[0] * (1 - anda) - folga, caixa[2] + (LARGURA - caixa[2]) * anda + folga
+    y0, y1 = caixa[1] * (1 - anda) - folga, caixa[3] + (ALTURA - caixa[3]) * anda + folga
+    dentro = caixa_redonda((ALTURA, LARGURA), x0, y0, x1, y1, RAIO * E * (1 - anda) + 2)[..., None]
+    maior = 1 + 0.10 * (1 - anda)
+    if maior > 1.001:
+        gira = cv2.getRotationMatrix2D((LARGURA / 2, ALTURA / 2), 0, maior)
+        imagem = cv2.warpAffine(imagem, gira, (LARGURA, ALTURA), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    chega = float(base.suave((p - 0.03) / 0.24))
+    janela = imagem.astype(np.float32) * chega
+    if chega < 1:
+        janela += vidro() * (1 - chega)
+    cobre = np.clip(dentro + 0.5, 0, 1)
+    pronta = tela * ((1 - 0.45 * anda) * (1 - cobre)) + janela * cobre
+    aro = np.exp(-((dentro - 1.6 * E) / (1.7 * E)) ** 2) * (1 - float(base.suave((p - 0.35) / 0.5)))
+    return np.minimum(pronta + aro * (0.9 * np.float32(OURO_CLARO)), 255)
+
+
 class Busca:
     """A barra de busca de uma cena que se revela em `revela`; frase, partes e inteira: os da Digitada; cor: a do produto, ou None."""
 
@@ -53,31 +100,10 @@ class Busca:
         self.digitada = desenho_do_teclado.Digitada(revela, frase, partes, inteira)
         self.alto, self.pe = (frase.do_texto - FOLGA_ALTO) * E, (frase.ate + FOLGA_BAIXO) * E
         self.x0, self.x1 = ESQUERDA * E, DIREITA * E
-        self._o_fundo(np.float32(cor or SEM_COR))
+        self.fundo = fundo_na_cor(cor)
         self._a_barra()
 
     # --- O que não muda ---
-
-    def _o_fundo(self, cor):
-        """A cor do produto escurecida, com a luz do alto e as bolhas desfocadas."""
-        pequena = (ALTURA // 4, LARGURA // 4)
-        y, x = np.mgrid[0:pequena[0], 0:pequena[1]].astype(np.float32)
-        y, x = y / pequena[0], x / pequena[1]
-        forte = cor / max(float(cor.max()), 1.0)
-        escura = 16 + 82 * forte ** 1.15
-        luz = np.exp(-(((x - 0.30) / 0.55) ** 2 + ((y - 0.16) / 0.34) ** 2))
-        chao = np.exp(-(((x - 0.75) / 0.60) ** 2 + ((y - 0.95) / 0.30) ** 2))
-        fundo = escura[None, None] * (0.42 + 0.95 * luz[..., None] + 0.45 * chao[..., None])
-        sorte = np.random.default_rng(11)
-        for _ in range(17):
-            cx, cy, r = sorte.uniform(-0.05, 1.05), sorte.uniform(0, 1), sorte.uniform(0.035, 0.115)
-            bolha = np.clip((r - np.hypot((x - cx), (y - cy) * ALTURA / LARGURA)) / (r * 0.16), 0, 1)
-            tom = np.float32(OURO_CLARO) if sorte.random() < 0.35 else 90 + 165 * forte
-            fundo += (bolha * sorte.uniform(0.04, 0.12))[..., None] * tom
-        fundo = cv2.GaussianBlur(fundo, (0, 0), 4.0)
-        grao = np.random.default_rng(5).standard_normal((ALTURA, LARGURA)).astype(np.float32)
-        grao = 1.6 * cv2.GaussianBlur(grao, (0, 0), 0.8)
-        self.fundo = cv2.resize(fundo, (LARGURA, ALTURA), interpolation=cv2.INTER_CUBIC) + grao[..., None]
 
     def _a_barra(self):
         """O vidro da barra em cima do fundo, com a sombra, o aro e a lupa."""
@@ -125,7 +151,8 @@ class Busca:
         if p <= 0:
             self.digitada.escrever(tela, t)
             return tela
-        return self._abre(tela, imagem, t, p)
+        # A barra cresce: a frase se apaga logo no vidro aceso, e o resultado da busca é o vídeo.
+        return abrir(tela, imagem, p, (self.x0, self.alto, self.x1, self.pe), lambda: self._sem_a_frase(t, p))
 
     def _a_luz(self, tela, t, aceso):
         """A lupa, o brilho dourado que corre pelo aro e, no Enter, o clarão da barra inteira (só na faixa da tela em que ela está)."""
@@ -143,28 +170,11 @@ class Busca:
             fora = np.exp(np.minimum(dentro, 0) / (26 * E)) * np.clip(1 + dentro / (BRILHA_ATE * E), 0, 1) * (dentro <= 0)
             dela += (fora * 0.42 * aceso) * np.float32(OURO_CLARO) + np.clip(dentro + 0.5, 0, 1) * (26 * aceso)
 
-    def _abre(self, tela, imagem, t, p):
-        """A barra cresce até as beiras da tela: a frase se apaga no vidro, e dele sai o vídeo, um pouco mais perto e de volta ao lugar."""
-        anda = float(1 - (1 - p ** 1.2) ** 2.7)
-        folga = 6 * E * anda
-        x0, x1 = self.x0 * (1 - anda) - folga, self.x1 + (LARGURA - self.x1) * anda + folga
-        y0, y1 = self.alto * (1 - anda) - folga, self.pe + (ALTURA - self.pe) * anda + folga
-        dentro = caixa_redonda((ALTURA, LARGURA), x0, y0, x1, y1, RAIO * E * (1 - anda) + 2)[..., None]
-        maior = 1 + 0.10 * (1 - anda)
-        if maior > 1.001:
-            gira = cv2.getRotationMatrix2D((LARGURA / 2, ALTURA / 2), 0, maior)
-            imagem = cv2.warpAffine(imagem, gira, (LARGURA, ALTURA), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-        # O que está dentro da janela: o vidro aceso, em que a frase se apaga logo, e o vídeo que sai dele.
-        some, chega = 1 - float(base.suave(p / 0.12)), float(base.suave((p - 0.03) / 0.24))
-        janela = imagem.astype(np.float32) * chega
-        if chega < 1:
-            vidro = self.vidro + 70 * float(base.suave(p / 0.10))
-            if some > 0:
-                com_a_frase = vidro.copy()
-                self.digitada.escrever(com_a_frase, t)
-                vidro = vidro * (1 - some) + com_a_frase * some
-            janela += vidro * (1 - chega)
-        cobre = np.clip(dentro + 0.5, 0, 1)
-        pronta = tela * ((1 - 0.45 * anda) * (1 - cobre)) + janela * cobre
-        aro = np.exp(-((dentro - 1.6 * E) / (1.7 * E)) ** 2) * (1 - float(base.suave((p - 0.35) / 0.5)))
-        return np.minimum(pronta + aro * (0.9 * np.float32(OURO_CLARO)), 255)
+    def _sem_a_frase(self, t, p):
+        """O vidro da barra aceso, em que a frase se apaga."""
+        vidro, some = self.vidro + 70 * float(base.suave(p / 0.10)), 1 - float(base.suave(p / 0.12))
+        if some > 0:
+            com_a_frase = vidro.copy()
+            self.digitada.escrever(com_a_frase, t)
+            vidro = vidro * (1 - some) + com_a_frase * some
+        return vidro

@@ -121,6 +121,30 @@ def test_a_busca_so_vai_na_frase_de_quem_procurou_e_entra_na_vez_dela(banco):
     assert "busca" in cena_da_frase.TAPAM_TUDO and "busca" in cena_da_frase.NOMES and "busca" in cena_da_frase.SONS
 
 
+def test_a_conversa_so_vai_na_frase_em_duas_falas_e_entra_na_vez_dela(banco):
+    """Os balões (28/12/2026): só na frase que já é uma conversa, em qualquer produto, e na vez dela, como a busca."""
+    assert cena_da_frase.PELA_FRASE == ("busca", "conversa") and "conversa" in cena_da_frase.TAPAM_TUDO
+    for frase, eh in ((DUAS_FALAS, True), ("eu:queria uma cadeira boa", True), ("Eu não sabia que existia", False), (FRASE, False),
+                      (None, False)):
+        assert cena_da_frase.de_conversa("Tênis", frase) is eh, frase
+    textos = {"gancho": DUAS_FALAS, "cenas": ["luz", "corte"]}
+    assert [cena_da_frase.escolher(textos, "Chaveiro") for _ in range(6)] == ["luz", "corte", "conversa"] * 2
+    assert cena_da_frase.escolher({"gancho": DUAS_FALAS, "cenas": ["ziper"]}, "Mochila Escolar") == "ziper"
+    assert [cena_da_frase.escolher({"gancho": DUAS_FALAS}, "Batom matte") for _ in range(4)] == ["cortina", "conversa"] * 2
+    assert "conversa" not in [cena_da_frase.escolher({"gancho": SEM_BUSCA}, "Chaveiro") for _ in range(30)]
+    # A cena guardada no rascunho só fica se a frase trocada no Editar ainda for dela; as outras servem em qualquer frase.
+    assert cena_da_frase.serve_na_frase("conversa", DUAS_FALAS) and not cena_da_frase.serve_na_frase("conversa", FRASE)
+    assert cena_da_frase.serve_na_frase("busca", FRASE) and not cena_da_frase.serve_na_frase("busca", DUAS_FALAS)
+    assert cena_da_frase.serve_na_frase("luz", FRASE) and not cena_da_frase.serve_na_frase("", FRASE)
+
+
+def test_no_balao_a_frase_vai_sem_o_nome_de_quem_fala_e_em_linhas_dele():
+    no_balao = lambda frase: cena_da_frase.no_balao(cena_da_frase.partes_da_frase(frase))
+    assert no_balao(DUAS_FALAS) == {"cima": "", "linhas": ["não tenho", "um tênis que"], "forte": "combina com tudo"}
+    assert no_balao("Eu: cansada de escorregar no banheiro molhado")["linhas"] == ["cansada de escorregar", "no banheiro"]
+    assert no_balao("Eu: cansada") == {"cima": "", "linhas": [], "forte": "cansada"}
+
+
 def test_a_resposta_da_ia_so_deixa_as_cenas_que_existem():
     assert cena_da_frase.da_resposta({"cenas": ["luz", "inventada", "luz", 3, "caixa", "corte", "cortina"]}) == ["luz", "caixa", "corte"]
     assert cena_da_frase.da_resposta({"cenas": "holofote"}) == ["holofote"]
@@ -227,10 +251,11 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
         # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; nos faróis, com a moto; e, no
-        # teclado, com ele. A barra da busca fica um pouco acima do meio.
+        # teclado, com ele. A barra da busca fica um pouco acima do meio, e o balão da conversa, mais, com o da resposta embaixo.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "seda": slice(190, 430), "livro": slice(380, 600),
                 "ziper": slice(230, 470), "folhinha": slice(190, 440), "cadarco": slice(190, 430), "paleto": slice(190, 430),
-                "farois": slice(190, 430), "teclado": slice(190, 430), "busca": slice(400, 610)}.get(nome, slice(430, 640))
+                "farois": slice(190, 430), "teclado": slice(190, 430), "busca": slice(400, 610),
+                "conversa": slice(300, 500)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -1457,6 +1482,82 @@ def test_a_barra_de_busca_se_abre_no_video_e_o_fundo_vai_no_tom_do_produto(tmp_p
     assert numpy.abs(_no_tempo(vermelha, revela + 0.999 * desenho.REVELACAO).astype(int) - no_fim).mean() < 3
 
 
+def _a_conversa(tmp_path, frase=DUAS_FALAS, **mais):
+    """A cena da conversa com o tempo da frase dela."""
+    revela, duracao = cena_da_frase.tempos(frase, "conversa")
+    return _desenho(tmp_path, "conversa", frase=cena_da_frase.partes_da_frase(frase), revela=revela, duracao=duracao, **mais)[0], revela
+
+
+def test_na_conversa_o_balao_entra_a_direita_e_os_pontinhos_da_resposta_a_esquerda(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    cena, revela = _a_conversa(tmp_path)
+    conversa = cena.conversa
+    x0, alto, x1, pe = (round(k / videos.ESCALA) for k in conversa.resposta)
+    meu = (slice(round(cena.frase.do_texto), round(cena.frase.ate)), slice(round(cena.frase.esquerda), desenho.DIREITA - 20))
+    letras = lambda quadro: int((quadro[meu].max(2) > 215).sum())
+    vazia, parada, digita = (_no_tempo(cena, t) for t in (conversa.entra, revela - desenho.DIGITA - 0.02, revela - 0.30))
+    # O balão de quem fala entra com a frase e fica; o da resposta, claro, só nos últimos instantes, embaixo dele e do outro lado.
+    assert letras(vazia) < 50 < 2000 < letras(parada) and letras(digita) == pytest.approx(letras(parada), rel=0.05)
+    da_resposta = lambda quadro: float(quadro[alto + 12:pe - 12, x0 + 14:x1 - 14].mean())
+    assert da_resposta(parada) < 110 < 170 < da_resposta(digita)
+    # Os três pontinhos sobem um depois do outro.
+    onde = (slice(alto + 6, pe - 6), slice(x0 + 24, x1 - 24))
+    outro = _no_tempo(cena, revela - 0.08)
+    escuros = [(quadro[onde].max(2) < 150) for quadro in (digita, outro)]
+    assert all(e.sum() > 300 for e in escuros) and (escuros[0] != escuros[1]).sum() > 60
+    # Tudo no que o app mostra e acima da seta, e o texto dentro do balão.
+    assert x0 >= 47 + 12 and desenho.DIREITA + 12 <= 673 and pe <= 660 and cena.frase.de - desenho.FOLGA_ALTO - 40 > 140
+    for linha in cena.frase.digitadas:
+        assert linha["x"] / videos.ESCALA + linha["larga"] <= desenho.DIREITA - desenho.FOLGA_DOS_LADOS + 1, linha["texto"]
+    assert numpy.abs(parada.astype(int) - _no_tempo(cena, revela - desenho.DIGITA - 0.10).astype(int)).mean() < 2
+
+
+@pytest.mark.parametrize("frase", ["Eu: nunca acho nada nesta gaveta tão bagunçada", "Eu: cansada",
+                                   "Eu: queria um vestido longo e bem fresquinho",
+                                   "Eu: preciso de um organizador que caiba embaixo da pia da cozinha"])
+def test_a_frase_curta_ou_comprida_cabe_no_balao(tmp_path, frase):
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    cena, revela = _a_conversa(tmp_path, frase)
+    assert max(linha["larga"] for linha in cena.frase.digitadas) <= desenho.LARGA_DO_TEXTO + 1
+    # A seta vermelha começa a 691 px: entre os dois, um vão.
+    assert cena.conversa.resposta[3] / videos.ESCALA <= 672 and cena.conversa.entra >= desenho.ENTRA_DEPOIS_DE
+    assert revela - cena.conversa.entra >= desenho.ENTRA - 0.01
+
+
+def test_o_balao_da_resposta_cresce_e_e_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    cena, revela = _a_conversa(tmp_path, cor=[200, 40, 44])
+    r, _g, b = _no_tempo(cena, 0.5)[700:1250, 60:660].mean((0, 1))
+    assert r > 1.6 * b                          # o fundo, na cor do produto
+    no_fim = _no_tempo(cena, revela + desenho.REVELACAO).astype(int)
+    falta = lambda quadro, onde: float(numpy.abs(quadro[onde].astype(int) - no_fim[onde]).mean())
+    da_resposta, canto = (slice(580, 650), slice(90, 200)), (slice(1180, 1270), slice(600, 700))
+    cresce = _no_tempo(cena, revela + 0.35 * desenho.REVELACAO)
+    assert falta(cresce, canto) > 40 and falta(cresce, canto) > 3 * falta(cresce, da_resposta)
+    assert numpy.abs(_no_tempo(cena, revela + 0.999 * desenho.REVELACAO).astype(int) - no_fim).mean() < 3
+
+
+@SEM_FFMPEG
+def test_cada_bolha_da_conversa_soa_na_hora_do_balao_dela():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    nome, antes, _volume = cena_da_frase.SONS["conversa"]
+    arquivo = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac")
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", "44100", "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int((antes + de) * 44100):int((antes + de + dura) * 44100)] ** 2).mean()))
+    for quando in (-desenho.ENTRA, -desenho.DIGITA, 0.0):
+        sossego = max(-antes, quando - 0.10)
+        assert forca(quando + (0.05 if quando else 0.0), 0.06) > 5 * forca(sossego, quando - 0.02 - sossego), quando
+    assert forca(-antes, antes - desenho.ENTRA) < 0.001
+
+
 @SEM_FFMPEG
 @pytest.mark.parametrize("cena, frase", [("teclado", FRASE), ("teclado", "O teclado silencioso"), ("teclado", DUAS_FALAS), ("busca", FRASE),
                                          ("busca", "Como tirar mancha do sofá sem lavar")])
@@ -2086,9 +2187,9 @@ def test_a_abertura_e_o_video_tocam_a_mesma_musica(monkeypatch, banco, tmp_path)
 def test_a_ia_escolhe_a_cena_com_os_textos():
     pedido = edicao_video.prompt_dos_textos("Vestido")
     assert "\"cenas\": como a imagem se revela" in pedido and "\"cenas\": [\"...\"]" in pedido
-    # A barra de busca fica fora do pedido: quem diz se ela serve é a frase (de_busca).
+    # A barra de busca e a conversa ficam fora do pedido: quem diz se elas servem é a frase.
     for cena in cena_da_frase.CENAS:
-        assert (f"\"{cena}\"" in pedido) is (cena != cena_da_frase.BUSCA), cena
+        assert (f"\"{cena}\"" in pedido) is (cena not in cena_da_frase.PELA_FRASE), cena
 
 
 def test_com_o_texto_do_criador_atras_da_frase_a_cortina_ou_a_caixa_tapa_tudo(banco):

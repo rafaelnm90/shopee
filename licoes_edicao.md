@@ -974,3 +974,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o produto de festa que passou não se edita: potes de Natal em 28/12 não vendem a ninguém.
     - o texto diz o que a pessoa ganha ou sente, e não o que a mão faz: "O marrom serve para tudo", e não "Mostro o gloss marrom claro". Quem vê
       já está vendo a mão.
+109. **A abertura também nasce do jeito da frase, e não só do produto (28/12).** "Achei na Shopee" é uma busca; "Eu: ..." e "A Shopee:" já são
+    uma conversa. Desenhar isso, e não um efeito qualquer, faz a pessoa entender em meio segundo e esperar o que vem:
+    - os três pontinhos valem mais que a resposta escrita: todo mundo conhece e espera por eles, e a resposta é o próprio produto;
+    - o nome de quem fala sai da frase e vira o nome do balão: menos letra para ler, e a frase fica maior;
+    - o balão é mais estreito que a tela: a frase é dividida de novo nele, senão a letra encolhe;
+    - o vídeo pronto, com a seta por cima, mostrou o que a cena sozinha não mostrava: o balão da resposta encostava nela. Subir a conversa
+      resolveu;
+    - nada com a cara de um aplicativo de verdade: balão, risquinho e pontinhos nossos, na cor do produto.
