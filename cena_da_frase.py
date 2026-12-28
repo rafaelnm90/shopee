@@ -346,12 +346,12 @@ def _nota_do_corte(meio, forte):
 
 
 def _em_linhas(palavras):
-    """O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação."""
+    """O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação, e de preferência numa vírgula."""
     if not palavras or _letras(palavras) <= LETRAS_DE_UMA_LINHA:
         return [" ".join(palavras)] if palavras else []
     cortes = range(1, len(palavras))
     k = min(cortes, key=lambda i: abs(_letras(palavras[:i]) - _letras(palavras[i:]))
-            + (6 if palavras[i - 1].lower() in _ARTIGOS | _LIGACOES else 0))
+            + (6 if palavras[i - 1].lower() in _ARTIGOS | _LIGACOES else 0) - (10 if palavras[i - 1].endswith(",") else 0))
     return [" ".join(palavras[:k]), " ".join(palavras[k:])]
 
 

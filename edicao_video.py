@@ -3895,7 +3895,8 @@ PROMPT_DA_FRASE_DO_COMECO = (
 # Quem se reconhece na frase para de rolar: a frase que diz para quem é o produto (aula 318 do curso 25) só entra quando
 # ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo. A que manda parar com o
 # incômodo ("Pare de...") vem do livrinho dos ganchos da aula 101 do curso 26: das 51 dele, as que o robô pode dizer sem ter
-# comprado nem testado o produto e sem falar de preço. A pergunta com "Olha isso" é da mesma lista.
+# comprado nem testado o produto e sem falar de preço. A pergunta com "Olha isso" é da mesma lista. E a que junta o que a pessoa ama com o
+# trabalho que ela odeia é das mais vistas do perfil que vende, na aula 6 do curso 32 (28/12/2026).
 _FRASES_DE_HOJE = (
     "de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de gelo: \"Olha "
     "como o gelo sai fácil\"). Se o produto é de um grupo certo de pessoas (quem tem gato, quem mora de aluguel, quem tem "
@@ -3905,7 +3906,9 @@ _FRASES_DE_HOJE = (
     "frases manda parar com ela, começando por \"Pare de\" (ex., para um mop: \"Pare de torcer o pano na mão\"; para um "
     "passador a vapor: \"Pare de montar a tábua de passar\"). E uma das frases é a pergunta a quem vive esse incômodo, acabando em "
     "\"Olha isso\", só quando os quadros mostram ele resolvido (ex., para uma forma de gelo: \"Seu gelo nunca sai da forma? Olha "
-    "isso\"; para um organizador: \"Sua gaveta não fecha? Olha isso\")")
+    "isso\"; para um organizador: \"Sua gaveta não fecha? Olha isso\"). E, quando este produto tira o trabalho de uma coisa de que a "
+    "pessoa gosta, uma das frases junta as duas, começando por \"Ama\" e com \"mas odeia\" no meio (ex., para um ralador de coco: "
+    "\"Ama coco fresco, mas odeia tirar a polpa?\"; para um mop: \"Ama casa limpa, mas odeia torcer o pano?\")")
 _FRASES_NA_FORMULA = (
     "três começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
     "Shopee o varal que some na parede\"), três começando exatamente por \"POV: você\" e a pessoa com o incômodo "
