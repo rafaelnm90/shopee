@@ -14,7 +14,10 @@ from conftest import consultar, rodar
     ("Fone De Ouvido Bluetooth Com -", "Fone De Ouvido Bluetooth"),
     ("Tênis De Corrida , Palma Completa , Placa De Carbono", "Tênis De Corrida, Palma Completa, Placa De Carbono"),
     ("Garrafa Térmica (500 ml) Inox", "Garrafa Térmica (500 ml) Inox"),
-    ("Copo Térmico (Preto)", "Copo Térmico (Preto)"), ("", ""), (None, "")])
+    ("Copo Térmico (Preto)", "Copo Térmico (Preto)"), ("", ""), (None, ""),
+    # Visto na Central em 27/12/2026: o vendedor escreve sem o acento, e a mesma palavra às vezes vem com ele mais adiante.
+    ("Relogio Feminino Cobra Dourado", "Relógio Feminino Cobra Dourado"), ("MAQUINA De Café Eletrica", "MÁQUINA De Café Elétrica"),
+    ("Pufe Baú Pufe Redondo Bau Sala", "Pufe Baú Redondo Sala")])
 def test_o_nome_do_anuncio_sai_sem_a_sobra(bm, anuncio, limpo):
     assert bm.limpar_nome_produto(anuncio) == limpo
 
@@ -69,7 +72,7 @@ CORTADO = "Conjunto De Relógios Femininos De 6 Peças, De Quartzo"
 @pytest.mark.parametrize("curto, nome", [
     ("Kit com 6 Relógios Femininos de Quartzo", "Kit com 6 Relógios Femininos de Quartzo"),
     ("\"Relógios Femininos 6 Peças\"", "Relógios Femininos 6 Peças"),
-    ("Relógio Feminino", "Relógio Feminino"),
+    ("Relógio Feminino", "Relógio Feminino"), ("Relogio Feminino de Pecas", "Relógio Feminino de Peças"),
     # O que não é do anúncio, tem um número que ele não diz ou passa do tamanho dá lugar ao nome dele, cortado.
     ("Pulseira de couro com 12 peças", CORTADO), ("Bolsa térmica grande", CORTADO), ("Colares 6", CORTADO),
     ("Conjunto de relógios femininos lindos para toda ocasião especial", CORTADO), ("", CORTADO), (None, CORTADO)])
