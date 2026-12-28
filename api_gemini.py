@@ -389,6 +389,32 @@ def _sem_resposta_no_fundo():
     return True
 
 
+# O que a IA respondeu durante uma edição, para o Claude repetir a mesma edição depois (caderno_da_edicao). Só quem abre o bloco recebe, e
+# nada disso vai a log.
+_caderno = contextvars.ContextVar("respostas_da_ia", default=None)
+
+
+@contextlib.contextmanager
+def anotando():
+    """
+    As respostas da IA aos pedidos feitos dentro do bloco, também os das tarefas e threads que ele abre, na ordem em que chegaram:
+    [{"quem": "módulo.função" de quem pediu, "resposta": o texto, ou None sem resposta}].
+    """
+    respostas = []
+    ficha = _caderno.set(respostas)
+    try:
+        yield respostas
+    finally:
+        _caderno.reset(ficha)
+
+
+def _no_caderno(quem, texto):
+    """O próprio texto da resposta, depois de anotado para quem abriu o bloco (anotando)."""
+    if _caderno.get() is not None:
+        _caderno.get().append({"quem": quem, "resposta": texto})
+    return texto
+
+
 def _no_relogio_da_pressa():
     """O bloco de um pedido à IA, que conta no prazo do vídeo pedido na hora; sem pressa, nada muda."""
     pressa = _pressa.get()
@@ -696,7 +722,7 @@ async def gerar_texto_gemini(prompt, imagens=None):
         conteudo = [*(types.Part.from_bytes(data=dados, mime_type=tipo) for dados, tipo in imagens), prompt]
     quem = _quem_pediu()
     with _no_relogio_da_pressa():
-        return await _texto_da_cascata(conteudo, quem)
+        return _no_caderno(quem, await _texto_da_cascata(conteudo, quem))
 
 
 async def _texto_da_cascata(conteudo, quem):
@@ -894,14 +920,18 @@ async def analisar_video_gemini(caminho_video, prompt, imagens=None):
     modelo da grátis respondeu (_analisar_na_chave). Roda numa thread porque a SDK
     é bloqueante. Devolve o texto ou None; em falha, o motivo fica em ULTIMO_ERRO_IA.
     """
+    quem = _quem_pediu()   # antes da thread, que não mostra quem pediu
+    return _no_caderno(quem, await _analise_do_video(caminho_video, prompt, imagens, quem))
+
+
+async def _analise_do_video(caminho_video, prompt, imagens, quem):
+    """O analisar_video_gemini, com quem já sabido."""
     global ULTIMO_ERRO_IA, ULTIMA_RECUSA
     ULTIMA_RECUSA = None
     if _sem_tempo():
         ULTIMO_ERRO_IA = SEM_TEMPO
         logger.warning(f"⚠️ [IA] {SEM_TEMPO}.")
         return None
-
-    quem = _quem_pediu()   # antes da thread, que não mostra quem pediu
 
     def processar_ia():
         TEMPOS_DA_IA["analises"] += 1

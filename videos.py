@@ -213,6 +213,13 @@ def lembrar_a_fala(caminho, palavras):
             _falas_ouvidas.popitem(last=False)
 
 
+def fala_lembrada(caminho):
+    """As palavras [(início, fim, palavra)] que o palavras_faladas já ouviu neste arquivo; None quando ninguém perguntou ainda."""
+    with _trava_das_falas:
+        palavras = _falas_ouvidas.get(marca_do_arquivo(caminho))
+    return None if palavras is None else list(palavras)
+
+
 def aproximado(caminho, destino, corte, meio=0.5, espera=180):
     """
     Grava em destino o vídeo em pé com a imagem mais perto, em TELA_DO_ARQUIVO: sai o alto (corte, de 0 a 1 da altura) e a mesma parte dos

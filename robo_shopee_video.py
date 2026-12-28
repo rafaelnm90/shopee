@@ -72,6 +72,7 @@ estados e números: nada de nome de produto, título ou link.
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
+import functools
 import hashlib
 import html
 import io
@@ -97,6 +98,7 @@ import apelacoes_shopee_video as apelacoes
 import api_shopee
 import assistente_shopee_video as assistente
 import avisar_rafael
+import caderno_da_edicao
 import casos_robo
 import celular_robo
 import cliques_do_site
@@ -9416,16 +9418,18 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
                 som_refeito = caminho
 
     def editar(corpo_da_skill=""):
-        return edicao_video.editar_para_postar(som_refeito or video["arquivo"], anuncio.get("foto"), copia,
-                                               anuncio.get("nome", ""), avisos=alcool, outras_fotos=trocam,
-                                               rotulo_de_ia=rotulo_de_ia, anotar=edicao,
-                                               **({"musica_no_lugar": True} if unboxing else {}),
-                                               **({"cupom": cupom} if cupom else {}),
-                                               **({"medir_a_abertura": True} if medir else {}),
-                                               **({"corpo_da_skill": corpo_da_skill} if corpo_da_skill else {}),
-                                               **({"da_foto": True} if videos_dos_campeoes.eh_comercial(video.get("id")) else {}),
-                                               **({chave: video[chave] for chave in ("sem_a_chamada", "miniatura_em", "som_da_capa")
-                                                   if video.get(chave)} if corpo_da_skill else {}))
+        # O corpo que o Claude editou vai sem caderno: ele tem os arquivos da própria edição.
+        editar_o_video = edicao_video.editar_para_postar if corpo_da_skill else functools.partial(caderno_da_edicao.editar, "rascunho")
+        return editar_o_video(som_refeito or video["arquivo"], anuncio.get("foto"), copia,
+                              anuncio.get("nome", ""), avisos=alcool, outras_fotos=trocam,
+                              rotulo_de_ia=rotulo_de_ia, anotar=edicao,
+                              **({"musica_no_lugar": True} if unboxing else {}),
+                              **({"cupom": cupom} if cupom else {}),
+                              **({"medir_a_abertura": True} if medir else {}),
+                              **({"corpo_da_skill": corpo_da_skill} if corpo_da_skill else {}),
+                              **({"da_foto": True} if videos_dos_campeoes.eh_comercial(video.get("id")) else {}),
+                              **({chave: video[chave] for chave in ("sem_a_chamada", "miniatura_em", "som_da_capa")
+                                  if video.get(chave)} if corpo_da_skill else {}))
     try:
         motivo, como, detalhe = editar(corpo)
         if motivo and corpo:

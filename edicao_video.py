@@ -6064,6 +6064,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
             formula = medida = tirar_a_vez_da_formula() == COM_A_FORMULA
         elif sortear_a_abertura:
             formula = random.random() < 0.5
+        if anotar is not None and formula is not None:
+            anotar["formula"] = formula         # para o caderno da edição repetir o mesmo vídeo (caderno_da_edicao)
     etapas = registro_processos.Etapas()
     esperar_as_medidas = _adiantar_as_medidas(video) if produto and not corpo_da_skill else None
     textos = textos_da_tela(video, produto, lado, **({"cupom": cupom} if cupom else {}),
