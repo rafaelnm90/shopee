@@ -3958,6 +3958,8 @@ def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeyp
 
     def conferir(video, vistos, avisar=True):
         assert avisar is False
+        # O vídeo de antes já está guardado: a amostra cortada pelo tempo da ação não perde o que fez (28/12/2026, às 5h48).
+        assert not folhas or len(json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))) == len(folhas)
         vistos.append("a manta azul")
         return respostas[video["link"][-1]]
 

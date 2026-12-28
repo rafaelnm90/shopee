@@ -194,7 +194,7 @@ jobs:
                   alto-amostras) set -- tira_do_alto.py "$QUAIS" ;;
                   defeitos-contar) set -- defeitos_da_origem.py "$QUAIS" ;;
                   produtos) set -- video_ia.py produtos ;;
-                  *) set -- postador_shopee_video.py conferencia-amostras ;;
+                  *) set -- postador_shopee_video.py conferencia-amostras "$QUAIS" ;;
                 esac
                 if [ "$RAMO" = main ]; then
                   venv/bin/python3 "$@"
