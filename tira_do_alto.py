@@ -46,10 +46,13 @@ PROMPT = (
     "Você confere um vídeo de afiliado da Shopee antes de ele ir para a Shopee Vídeo.\n"
     "Cada imagem é um momento do vídeo, com {quadros} quadros dele lado a lado. Quem fez o vídeo deixou uma foto colada no alto. Para "
     "tirá-la, a imagem vai ser aproximada: o que está dentro do retângulo vermelho sai da tela, e o resto fica maior.\n"
-    "Diga, para cada imagem, na ordem, se quem quer comprar {nome} sentiria falta de alguma coisa que está dentro do retângulo "
-    "(\"falta\"). É true só quando ali aparece o rosto de quem fala ou usa o produto, a mão mexendo nele ou a parte dele que aquela cena "
-    "está mostrando. É false quando ali só há o fundo (céu, parede, teto, plantas), a própria foto colada ou a beirada de um produto "
-    "grande que continua bem à vista embaixo do retângulo.\n"
+    "Quem quer comprar {nome} vai ver só o que está embaixo do retângulo. Diga, para cada imagem, na ordem, se a cena dela perde o sentido "
+    "sem o que está dentro do retângulo (\"falta\"). Olhe primeiro para o que a cena está mostrando: o que a mão toca ou aponta e o que "
+    "está no meio do quadro.\n"
+    "É true só quando fica quase todo dentro do retângulo o rosto de quem fala ou usa o produto, a mão mexendo nele ou o próprio assunto da "
+    "cena, e embaixo dele não sobra o bastante para entender. É false quando dentro dele só há o fundo (céu, parede, teto, plantas), a "
+    "própria foto colada, a beirada de um produto que continua bem à vista embaixo, ou uma parte dele que a cena só mostra de passagem, "
+    "como um cano, uma alça ou uma tampa que também aparece nas outras cenas.\n"
     "Diga também, para cada imagem, em que ponto da largura de um quadro está o meio do produto, de 0 (a beirada esquerda) a 100 (a "
     "direita) (\"meio\").\n"
     "Responda só com um JSON: {{\"falta\": [true ou false para cada imagem, na ordem], \"meio\": [um número para cada uma]}}"
@@ -147,8 +150,8 @@ def _resposta(texto, quantos):
     return falta, (sum(meios) / len(meios) / 100 if len(meios) == quantos else 0.5)
 
 
-def o_que_sai(video, corte, nome):
-    """("", o meio do produto na largura) quando nada do que sai com a foto faz falta; (o porquê fixo de ela ficar, 0.5) nos outros."""
+def _perguntar(video, corte, nome):
+    """([falta em cada momento?], o meio do produto na largura), pela IA; (None, 0.5) sem a resposta."""
     import edicao_video
     duracao, (largura, altura) = videos.duracao(video), edicao_video.TELA
     imagens = []
@@ -156,10 +159,20 @@ def o_que_sai(video, corte, nome):
         imagem = edicao_video._quadros_do_momento(video, duracao * n / MOMENTOS, duracao * (n + 1) / MOMENTOS,
                                                   (0, 0, largura - 1, round(corte * altura)))
         if imagem is None:
-            return SEM_A_IA, 0.5
+            return None, 0.5
         imagens.append((imagem, "image/jpeg"))
-    falta, meio = _resposta(edicao_video._resposta_das_fotos(
+    return _resposta(edicao_video._resposta_das_fotos(
         PROMPT.format(quadros=edicao_video.QUADROS_DO_ALTO, nome=nome or "o produto anunciado"), imagens), MOMENTOS)
+
+
+def o_que_sai(video, corte, nome, respostas=None):
+    """
+    ("", o meio do produto na largura) quando nada do que sai com a foto faz falta; (o porquê fixo de ela ficar, 0.5) nos outros.
+    respostas (lista) recebe a da IA para cada momento, nas amostras.
+    """
+    falta, meio = _perguntar(video, corte, nome)
+    if respostas is not None:
+        respostas += falta or []
     return (SEM_A_IA if falta is None else FAZ_FALTA if any(falta) else ""), meio
 
 
@@ -198,7 +211,7 @@ def de_novo(video, destino, como):
 
 # --- As amostras, com a resposta da IA de verdade, para o Claude ver antes de um vídeo ir a alguém ---
 
-DO_CLAUDE = "mudanca_alto"          # o vídeo que o Claude mandou para a amostra, com o link do produto gravado no arquivo
+DO_CLAUDE = "mudanca_alto"          # o vídeo que o Claude mandou, com o link do produto gravado no arquivo (e o nome, depois de um #)
 VIDEOS_OLHADOS = 60
 
 
@@ -220,10 +233,12 @@ def fazer_as_amostras(quantos=VIDEOS_OLHADOS):
     if not pasta:
         return 0 if olhados else 1
     for numero, (arquivo, link, corte) in enumerate(com_foto, 1):
-        nome = (narracao._produto(link) or ("",))[0]
-        porque, meio = o_que_sai(arquivo, corte, nome)
+        link, _, nome = link.partition("#")
+        nome, respostas = nome or (narracao._produto(link) or ("",))[0], []
+        porque, meio = o_que_sai(arquivo, corte, nome, respostas)
         novo = "" if porque else de_novo(arquivo, os.path.join(pasta, str(numero)), [corte, meio])
-        print(f"Amostra {numero}: {corte:.0%} do alto; {porque or (SAIU if novo else NAO_SAIU)}; o produto em {meio:.0%} da largura")
+        print(f"Amostra {numero}: {corte:.0%} do alto; {porque or (SAIU if novo else NAO_SAIU)}; falta em cada momento: "
+              f"{', '.join('sim' if falta else 'não' for falta in respostas) or '—'}; o produto em {meio:.0%} da largura")
         for video, sobra in ((arquivo, "como_veio"), (novo, "aproximado")):
             if video:
                 videos.copia_leve(video, os.path.join(pasta, f"{numero}_{sobra}.mp4"))

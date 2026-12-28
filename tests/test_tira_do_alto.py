@@ -248,18 +248,24 @@ def test_as_amostras_poem_nos_casos_o_antes_e_o_depois_dos_que_tem_a_foto(monkey
 
     def candidatos(do_claude):
         pedidos.append(do_claude)
-        return [(str(fonte / nome), "https://s.shopee.com.br/um-produto")
+        return [(str(fonte / nome), "https://s.shopee.com.br/um-produto" + ("#Terno" if "mudanca" in nome else ""))
                 for nome in ("mudanca_alto_1.mp4", "com_a_foto.mp4", "sumiu.mp4", "sem_a_foto.mp4", "fora_do_limite.mp4")]
     monkeypatch.setattr(encurta_video, "_candidatos", candidatos)
     monkeypatch.setattr(casos_robo, "guardar", lambda *_a, **_k: str(pasta))
     monkeypatch.setattr(narracao, "_produto", lambda _link: ("Produto Secreto", b"foto", "link"))
     monkeypatch.setattr(alto, "parada_no_alto", lambda arquivo: None if "sem_a_foto" in arquivo else 0.2125)
-    monkeypatch.setattr(alto, "o_que_sai", lambda arquivo, _corte, nome: (alto.FAZ_FALTA if "com_a_foto" in arquivo else "", 0.6))
+    vistos = []
+
+    def perguntar(arquivo, _corte, nome):
+        vistos.append(nome)
+        return [False, "com_a_foto" in arquivo, False], 0.6
+    monkeypatch.setattr(alto, "_perguntar", perguntar)
     monkeypatch.setattr(videos, "aproximado", lambda _video, novo, *_como: open(novo, "wb").write(b"novo") > 0)
     monkeypatch.setattr(videos, "copia_leve", lambda video, destino: shutil.copy(video, destino) and True)
     assert alto.fazer_as_amostras(2) == 0 and pedidos == [alto.DO_CLAUDE]
     dito = capsys.readouterr().out
     assert "Vídeos olhados: 3; com a foto do criador parada no alto: 2" in dito and "Produto Secreto" not in dito and "https" not in dito
-    assert f"Amostra 1: 21% do alto; {alto.SAIU}" in dito and f"Amostra 2: 21% do alto; {alto.FAZ_FALTA}" in dito
+    assert f"Amostra 1: 21% do alto; {alto.SAIU}; falta em cada momento: não, não, não" in dito and vistos == ["Terno", "Produto Secreto"]
+    assert f"Amostra 2: 21% do alto; {alto.FAZ_FALTA}; falta em cada momento: não, sim, não" in dito
     # O que ficou vai só como veio, e o aproximado inteiro não pesa no pacote.
     assert sorted(os.listdir(pasta)) == ["1_aproximado.mp4", "1_como_veio.mp4", "2_como_veio.mp4"]
