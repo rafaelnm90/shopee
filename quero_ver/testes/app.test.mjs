@@ -1370,8 +1370,9 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await c.cartazes("Assistindo"), ["The Last of Us"]);
     await elo(/^The Last of Us,.*, ver t2 e4$/).waitFor();
     await c.fiscalizar("a prateleira das começadas");
-    // Na estante, o que ela está assistindo tem a parte dele, com o próximo episódio, e continua no que há para ver.
-    await porNaLista(c, "Dark");
+    // Na estante, o que ela está assistindo tem a parte dele, com o próximo episódio, e continua no que há para ver. A outra série
+    // é de um streaming apagado: o sorteio lá embaixo só tem a começada para tirar.
+    await porNaLista(c, "Fleabag");
     await elo("Ver tudo o que estou assistindo").click();
     const estante = pagina.locator(".estante");
     assert.equal(await botao("Assistindo 1").getAttribute("aria-pressed"), "true");
@@ -1382,7 +1383,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^The Last of Us,.*, próximo: t2 e4$/).waitFor();
     await c.fiscalizar("a estante do que ela está assistindo");
     await botao("Para ver 2").click();
-    assert.deepEqual(await c.cartazes("Títulos da lista"), ["Dark", "The Last of Us"]);
+    assert.deepEqual(await c.cartazes("Títulos da lista"), ["Fleabag", "The Last of Us"]);
     assert.equal(await estante.locator(".cartao").count(), 2);
     await elo("Minha lista").click();
     // A plaquinha só diz qual é o próximo: o toque nela abre a ficha, e marcar é lá dentro.
