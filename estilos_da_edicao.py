@@ -648,7 +648,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     IA recusa a metade dela ou mais, está lendo a piada ao pé da letra: num exemplo de 27/12/2026, a da mochila virou "Estojo solto",
     "Muitas divisórias" e "Mochila completa". Aí ela fica, menos o que diz outra cor, outro cômodo ou outro lugar (_de_outra_imagem).
     A linha dela recusada também fica, menos a que narra um gesto que a imagem não mostra (_so_da_mao): em 15 recusas das amostras de 27 e
-    28/12/2026, o texto novo era sempre pior ("O marrom serve para tudo" virava "Mostro o gloss marrom claro"). Na Zoeira (estilo), a do
+    28/12/2026, o texto novo era quase sempre pior ("O marrom serve para tudo" virava "Mostro o gloss marrom claro"). Na Zoeira (estilo), a do
     gesto fica quando o novo não serve.
     diario: a lista do textos_dos_momentos, que recebe também uma linha de cada texto conferido (NA_CONFERENCIA), para as amostras.
     """
