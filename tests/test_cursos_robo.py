@@ -10099,6 +10099,22 @@ def test_os_videos_do_youtube_guardados_cifrados_e_conferidos(bm):
     assert len(cursos_robo.videos_recomendados()) == 1
 
 
+def test_o_tutorial_do_tiktok_entra_na_lista_e_a_vez_so_grava_os_do_youtube(bm):
+    # A aula 5 do curso 38 indica 20 tutoriais, 13 deles no TikTok (28/12/2026): a lista só aceitava os 7 primeiros cursos e o YouTube.
+    from cryptography.fernet import Fernet
+    cursos_robo.guardar_a_lista(38, [{"modulo": "AULAS", "nome": f"Aula {numero}", "segundos": 60} for numero in range(1, 11)])
+    chave = Fernet.generate_key()
+    tiktok = {"endereco": "https://www.tiktok.com/@um.editor_br/video/7340706678914092294", "aulas": ["38:5"]}
+    youtube = {"endereco": "https://www.youtube.com/watch?v=abcdefghijk", "aulas": ["38:5"]}
+    assert cursos_robo.guardar_os_videos(_lista_cifrada(chave, [tiktok, youtube, dict(tiktok, endereco=tiktok["endereco"][:-1] + "9")]), chave) == 3
+    # A vez pula os do TikTok, que o Claude vê pelo explorar, e a lista só com eles não a liga.
+    assert cursos_robo.video_por_gravar() == (2, youtube) and cursos_robo.video_por_gravar(pular=(2,)) is None
+    for endereco in ("https://www.tiktok.com/@um.editor_br", "https://exemplo.com/@um/video/7340706678914092294",
+                     "https://www.tiktok.com/@um/video/7340706678914092294/../../x"):
+        with pytest.raises(cursos_robo.VideosRecusados, match="nem do TikTok"):
+            cursos_robo.guardar_os_videos(_lista_cifrada(chave, [dict(tiktok, endereco=endereco)]), chave)
+
+
 def test_comando_youtube_do_workflow_so_com_a_contagem(bm, monkeypatch, capsys):
     from cryptography.fernet import Fernet
     import registro_privado

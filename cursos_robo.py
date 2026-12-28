@@ -2332,6 +2332,9 @@ def numeros_das_aulas(texto):
 CHAVE_DOS_VIDEOS = "curso_videos_recomendados"
 ENDERECO_DO_YOUTUBE = re.compile(r"https://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)"
                                  r"[A-Za-z0-9_-]{11}(?:[?&][A-Za-z0-9_=&.%-]*)?")
+# O tutorial do TikTok que uma aula indica entra na mesma lista, mas a vez não o grava: a página dele não tem o player do
+# YouTube. O Claude o vê pelo explorar (curso:youtube:K, o aviso de som e gravar:SEGUNDOS), em 28/12/2026.
+ENDERECO_DO_TIKTOK = re.compile(r"https://(?:www\.|m\.)?tiktok\.com/@[\w.-]+/video/\d{15,21}")
 AULA_DO_VIDEO = re.compile(r"(\d+):(\d+)")
 MAXIMO_DE_VIDEOS = 30
 # A página do vídeo aberta pelo explorar espera este tanto antes do print: o anúncio ou o vídeo já começou.
@@ -2352,15 +2355,16 @@ def _video_para_guardar(video, mapa):
     if not isinstance(video, dict) or set(video) - {"endereco", "aulas"}:
         raise VideosRecusados("um vídeo com um campo desconhecido")
     endereco = video.get("endereco")
-    if not isinstance(endereco, str) or not ENDERECO_DO_YOUTUBE.fullmatch(endereco.strip()):
-        raise VideosRecusados("um endereço que não é o de um vídeo do YouTube")
+    if not isinstance(endereco, str) or not (ENDERECO_DO_YOUTUBE.fullmatch(endereco.strip())
+                                             or ENDERECO_DO_TIKTOK.fullmatch(endereco.strip())):
+        raise VideosRecusados("um endereço que não é o de um vídeo do YouTube nem do TikTok")
     aulas = video.get("aulas")
     if not isinstance(aulas, list) or not aulas:
         raise VideosRecusados("um vídeo sem a aula que o recomenda")
     limpas = []
     for aula in aulas:
         achado = AULA_DO_VIDEO.fullmatch(str(aula).strip())
-        if not achado or int(achado.group(1)) not in ORDEM_DOS_CURSOS:
+        if not achado or int(achado.group(1)) not in TODOS_OS_CURSOS:
             raise VideosRecusados("uma aula fora do formato CURSO:AULA")
         posicao, numero = int(achado.group(1)), int(achado.group(2))
         if not 1 <= numero <= len(lista_do_curso(posicao, mapa)):
@@ -2372,7 +2376,7 @@ def _video_para_guardar(video, mapa):
 def guardar_os_videos(texto_cifrado, valor_chave=None, agora=None):
     """
     A lista dos vídeos do YouTube que o Claude mandou cifrada ({"videos": [{"endereco", "aulas": ["3:23", ...]}]}),
-    aberta com a chave do servidor e conferida antes de gravar: só endereços de vídeo do YouTube, cada um uma vez, e
+    aberta com a chave do servidor e conferida antes de gravar: só endereços de vídeo do YouTube ou do TikTok, cada um uma vez, e
     aulas da lista de cada curso. A lista nova substitui a de antes; o mesmo endereço fica com o que a vez já anotou
     dele. Devolve quantos vídeos ficaram; VideosRecusados quando algo não vale.
     """
@@ -2415,11 +2419,12 @@ PROCESSO_DO_VIDEO = "vídeo do YouTube"
 
 def video_por_gravar(pular=()):
     """
-    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez e dos que
-    ficaram de lado (TENTATIVAS_DO_VIDEO); None sem nenhum.
+    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez, dos que
+    ficaram de lado (TENTATIVAS_DO_VIDEO) e dos do TikTok, que o Claude vê pelo explorar; None sem nenhum.
     """
     for numero, video in enumerate(videos_recomendados(), 1):
-        if video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO:
+        if (video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO
+                or ENDERECO_DO_TIKTOK.fullmatch(video.get("endereco") or "")):
             continue
         return numero, video
     return None
