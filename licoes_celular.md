@@ -505,6 +505,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     lista dela tem "1.0x - Normal". Tocada, o menu se fecha sozinho, mas a aula seguinte volta a 1.50x. Nada disso está na leitura da tela: o
     robô lê a foto. **Regra:** gravação mais curta que a aula pede primeiro a conta (gravado × 1,25, 1,5 e 2) e as palavras por segundo da
     fala; e a sessão de mídia do Chrome diz a velocidade, que a gravação confere a cada olhada.
+87. **A página que parou no meio e passou por lida inteira (28/12, 12h49, um guia embaixo de uma aula).** Eram 41 cartões, e a leitura
+    parou no 2º: a rolagem pelo meio da tela não mudou nada em duas leituras seguidas, e tela parada valia como fim da página, sem nada no
+    registro. Só a lista do próprio guia, com os 41 nomes no alto, mostrou a falta. **Regra:** a página só acaba depois de o dedo tentar de
+    novo noutro lugar (pela beirada, fora das caixas que rolam por dentro, e por meia tela, que não pula nada), o registro diz quando ela
+    tinha parado, e quem lê confere o fim do texto com o que o começo dela promete (quantos itens, quantas etapas).
 
 ## O que deu certo e vale repetir
 

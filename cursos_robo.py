@@ -4818,6 +4818,10 @@ TELAS_DO_LINK = 6
 GUIA_DA_AULA = re.compile(r"^https?://(?:(?:www\.)?claude\.ai/(?:public/)?artifacts?/|(?:www\.)?notion\.so/"
                           r"|[^/]+\.notion\.(?:site|so)/)", re.I)
 TELAS_DO_GUIA = 150
+# O dedo de novo na página do link que parou de mudar: o guia dos 41 efeitos da aula 37:19 (28/12/2026) parou no 2º cartão,
+# com a rolagem sem efeito em duas leituras seguidas, e a leitura tomou a tela parada pelo fim da página, sem nada no registro.
+# Pela beirada da esquerda, fora das caixas que rolam por dentro, e por meia tela, que não pula nada se a página já tinha andado.
+DEDO_DE_NOVO = (60, 1500, 1050)
 # O documento do Google desenha o texto na página, e a leitura da tela não traz nenhum nó com ele (no pacote do curso
 # de 29/11/2026, o link de dentro do documento da aula 6 do curso 5 ficou só com a propaganda do app por cima): cada
 # tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até o fim (a tela que não muda mais) ou até
@@ -5503,7 +5507,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     na_frente = e_a_aula or aula_na_frente
     info = {"telas": 0, "linhas": 0, "pela_foto": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None,
             "documento": None, "voltou": False, "problema": "", "folhas": 0, "baixou": False, "de_novo": False,
-            "respostas_de_novo": [], "nao_veio": False}
+            "respostas_de_novo": [], "nao_veio": False, "parou_no_meio": 0}
     foto_da_janela = os.path.join(pasta, f"link_{numero:02d}_de_novo.jpg")
     foto_da_frente = os.path.join(pasta, f"link_{numero:02d}_frente.jpg")
     marcar_antes_de_baixar(d)
@@ -5585,6 +5589,13 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
                 continue
             atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
             if atuais == anterior:
+                # A tela parada só é o fim da página depois de o dedo tentar de novo, noutro lugar (DEDO_DE_NOVO).
+                rolar_a_pagina(d, sem_embalo=desenhado, dedo=DEDO_DE_NOVO)
+                pausa(PASSO_DA_ESPERA)
+                tela = d.dump_hierarchy()
+                atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
+                info["parou_no_meio"] += atuais != anterior
+            if atuais == anterior:
                 if pela_foto:
                     os.remove(foto)
                 chegou_ao_fim = True
@@ -5652,6 +5663,8 @@ def resumo_do_link(item):
         partes.append(f"parou no limite de {item.get('telas', 0)} telas, sem chegar ao fim")
     if item.get("continua"):
         partes.append("a página pode continuar depois da última tela")
+    if item.get("parou_no_meio"):
+        partes.append(f"parou no meio {item['parou_no_meio']} vez(es), e o dedo noutro lugar a fez seguir")
     if item.get("app") == "outro app":
         partes.append("abriu outro app")
     if item.get("de_novo"):
@@ -6043,16 +6056,17 @@ def guardar_a_tela(d, caminho):
     return imagem
 
 
-def rolar_a_pagina(d, sem_embalo=False):
+def rolar_a_pagina(d, sem_embalo=False, dedo=(540, 1800, 900)):
     """
     A página da aula uma tela para baixo, pelo meio, longe do Próximo e da bolha do chat. sem_embalo: o dedo para
     antes de sair da tela (arrastar_sem_embalo), e a página anda só o arrasto: na leitura da aula e dos comentários,
-    nada passa direto pela tela (um link, um "Ver mais").
+    nada passa direto pela tela (um link, um "Ver mais"). dedo: a coluna do arrasto, de onde e até onde.
     """
+    x, de, ate = dedo
     if sem_embalo:
-        arrastar_sem_embalo(d, 540, 1800, 900, 0.4)
+        arrastar_sem_embalo(d, x, de, ate, 0.4)
     else:
-        d.swipe(540, 1800, 540, 900, 0.4)
+        d.swipe(x, de, x, ate, 0.4)
 
 
 def _baixar_o_documento(d, ponto, pasta, pausa):
