@@ -1010,6 +1010,11 @@ def test_estado_do_video_no_chrome_sem_o_titulo_da_aula():
     # "Tocando" com a velocidade 0 é o vídeo preso: em 27/12/2026, a aula 4 do curso 32 ficou quase 2 h assim, no 1º quadro.
     preso = DUMP_DA_MIDIA.replace("position=40311, buffered position=0, speed=1.0", "position=0, buffered position=0, speed=0.0")
     assert cursos_robo.estado_da_midia(preso, agora_ms=3 + 20000) == {"estado": "carregando", "posicao": 0}
+    # O que toca mais depressa diz a velocidade, e a posição anda com ela.
+    depressa = DUMP_DA_MIDIA.replace("position=40311, buffered position=0, speed=1.0", "position=40311, buffered position=0, speed=1.5")
+    estado = cursos_robo.estado_da_midia(depressa, agora_ms=3 + 20000)
+    assert estado == {"estado": "tocando", "posicao": 70, "velocidade": 1.5}
+    assert cursos_robo.descrever_a_midia(estado) == "vídeo do Chrome: tocando, em 70 s, a 1.5x"
 
 
 def test_relogio_do_celular_pelo_uptime():
@@ -1361,12 +1366,12 @@ def test_o_video_tocando_parado_no_ultimo_segundo_acabou():
         assert sem.olhar({"estado": "tocando", "posicao": 64}, segundos) is None
 
 
-def _sessao_do_chrome(estado, posicao_s):
+def _sessao_do_chrome(estado, posicao_s, velocidade=1.0):
     """O dumpsys media_session com só a aula no Chrome, nesse estado (3 tocando, 2 pausada, 6 carregando)."""
     return ("MEDIA SESSION SERVICE (dumpsys media_session)\nSessions Stack - have 1 sessions:\n"
             "  Chrome com.android.chrome/MediaSession (userId=0)\n    package=com.android.chrome\n    active=true\n"
             f"    state=PlaybackState {{state={estado}, position={int(posicao_s * 1000)}, buffered position=0, "
-            f"speed={1.0 if estado == 3 else 0.0}, updated=1, actions=0, error=null}}\n"
+            f"speed={velocidade if estado == 3 else 0.0}, updated=1, actions=0, error=null}}\n"
             "    metadata: size=3, description=Aula, Curso, null\n")
 
 
@@ -1375,12 +1380,12 @@ class AulaNoCelular(CelularDoVolume):
     O celular de mentira com a aula no Chrome: a página abre como em abre (o tipo e o porquê de ir_para_o_endereco),
     toca no play e para sozinha aos `dura` s do vídeo; comeca_em: o segundo do vídeo em que o play começa (o site
     lembra onde a pessoa parou); pula: (aos tantos s, para o segundo tal), o site que só leva o vídeo a esse ponto
-    depois de ele começar.
+    depois de ele começar; velocidade: a do player.
     """
 
-    def __init__(self, relogio, dura=60, carrega=False, abre=("com vídeo", ""), comeca_em=0, pula=None, **opcoes):
+    def __init__(self, relogio, dura=60, carrega=False, abre=("com vídeo", ""), comeca_em=0, pula=None, velocidade=1.0, **opcoes):
         super().__init__(**opcoes)
-        self.pula = pula
+        self.pula, self.velocidade = pula, velocidade
         self.relogio, self.dura, self.carrega, self.abre, self.comeca_em = relogio, dura, carrega, abre, comeca_em
         self.comeco, self.pausada, self.eventos = None, False, []
 
@@ -1410,14 +1415,14 @@ class AulaNoCelular(CelularDoVolume):
     def _midia(self):
         if self.comeco is None:
             return SEM_SESSOES
-        posicao = self.comeca_em + self.relogio() - self.comeco
+        posicao = self.comeca_em + (self.relogio() - self.comeco) * self.velocidade
         if self.pula and posicao >= self.pula[0]:
             posicao += self.pula[1] - self.pula[0]
         if self.pausada or posicao >= self.dura:
             return _sessao_do_chrome(2, min(posicao, self.dura))
         if self.carrega and posicao >= 20:
             return _sessao_do_chrome(6, 20)
-        return _sessao_do_chrome(3, posicao)
+        return _sessao_do_chrome(3, posicao, self.velocidade)
 
 
 def _gravar_a_aula(celular, tmp_path, tempo, quando=None, madrugada=lambda: True, gravador_vivo=True, **opcoes):
@@ -1924,6 +1929,19 @@ def test_o_video_que_pula_um_pedaco_volta_ao_comeco_e_e_gravado_de_novo(bm, tmp_
     feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600, reiniciar=lambda d: False)
     assert feito[:2] == (True, False) and feito[2].startswith(f"{cursos_robo.PULOU_UM_PEDACO} (de ") and tempo[0] < 30
     assert cursos_robo.no_video_pela_metade(feito[2])
+
+
+def test_a_aula_que_toca_em_outra_velocidade_para_logo_e_fica_para_depois(bm, tmp_path):
+    # 28/12/2026: o player do curso 38 tocava a 1,5x. A aula de 95 s saiu com 87 s, dentro das folgas, e ficou como inteira.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=95, velocidade=1.5)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=95, reiniciar=celular.reiniciar)
+    assert feito == (True, False, f"{cursos_robo.OUTRA_VELOCIDADE} (1.5x)") and tempo[0] < 30 and len(gravadores) == 1
+    assert cursos_robo.no_video_pela_metade(feito[2]) and celular.eventos[-1] == "gravador parou"
+    # Na normal, a mesma aula fica inteira.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=95)
+    assert _gravar_a_aula(celular, tmp_path, tempo, duracao=95, reiniciar=celular.reiniciar)[0] == (True, True, "o vídeo parou")
 
 
 def test_a_gravacao_mais_curta_que_a_aula_nunca_e_inteira(bm, tmp_path, monkeypatch):

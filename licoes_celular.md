@@ -497,9 +497,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     altura) dá o foco e liga o som. (2) Com o foco, a tecla f abre a tela cheia, e a seta para a esquerda volta 10 s; o 0, o Home e a tecla de
     mídia de voltar não fazem nada. (3) A barra do tempo não está na árvore, mas fica sempre a 64 px da esquerda e a 152 px do pé do player, na
     página e em tela cheia, e o toque nessa ponta leva ao 0:00 mesmo com os botões escondidos. (4) O site começa o vídeo do zero e só depois o
-    leva ao ponto em que a aula tinha parado: a posição do começo e a do fim estavam certas, e faltavam 7 min no meio. **Regra:** o que prova a
-    aula inteira é o tempo gravado, igual ao do site, e não só a primeira e a última posição; e num player fechado, testar cada tecla lendo a
-    posição pela sessão de mídia antes e depois, com o player em foco.
+    leva ao ponto em que a aula tinha parado. **Regra:** o que prova a aula inteira é o tempo gravado, igual ao do site, e não só a primeira
+    e a última posição; e num player fechado, testar cada tecla lendo a posição pela sessão de mídia antes e depois, com o player em foco.
+86. **A aula que saía mais curta tocava em 1,5x (28/12, 12h, o mesmo player).** A aula 6 do curso 38 saiu com 15 min 38 s de 22 min 56 s, e
+    a primeira explicação (um pedaço pulado) estava errada: 307 palavras em 66 s de fala na aula 1 são uma vez e meia o ritmo de quem fala. O
+    menu da engrenagem, a 169 px da direita e a 74 px do pé do player, mostrou "Velocidade 1.50x"; em tela cheia ele aparece inteiro, e a
+    lista dela tem "1.0x - Normal". Tocada, o menu se fecha sozinho, mas a aula seguinte volta a 1.50x. Nada disso está na leitura da tela: o
+    robô lê a foto. **Regra:** gravação mais curta que a aula pede primeiro a conta (gravado × 1,25, 1,5 e 2) e as palavras por segundo da
+    fala; e a sessão de mídia do Chrome diz a velocidade, que a gravação confere a cada olhada.
 
 ## O que deu certo e vale repetir
 

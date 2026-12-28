@@ -1200,11 +1200,49 @@ def video_em_pe(d, xml):
     return lados[1] >= LADO_PRETO and lados[0] >= LADO_COM_O_NUMERO
 
 
+# O menu do player do quadro fechado, que só a foto da tela mostra: a engrenagem, a estes px da direita e do pé dele, abre as Configurações;
+# a linha da Velocidade, a lista delas; e a de sempre é "1.0x - Normal". Tocada, o menu se fecha sozinho. O player abre cada aula em 1.50x,
+# também depois de a normal ser escolhida noutra (28/12/2026).
+ENGRENAGEM_DO_QUADRO = (169, 74)
+CAMINHO_DA_NORMAL = ((re.compile(r"\bconfigura", re.I), re.compile(r"\bvelocidade\b", re.I)),
+                     (re.compile(r"\bvelocidade\b", re.I), re.compile(r"\bnormal\b", re.I)))
+ESPERA_DO_AVISO_DO_CHROME = 6   # s: o "Para sair da tela cheia" fica por cima da engrenagem logo depois de ela abrir
+
+
+def _linha_do_menu(linhas, titulo, procurada):
+    """O meio da 1ª linha procurada embaixo do título do menu; None sem os dois. O vídeo atrás dele também pode ter essas palavras."""
+    alto = min((ponto[1] for texto, ponto in linhas if titulo.search(texto)), default=None)
+    abaixo = [ponto for texto, ponto in linhas if alto is not None and ponto[1] > alto and procurada.search(texto)]
+    return min(abaixo, key=lambda ponto: ponto[1], default=None)
+
+
+def por_na_velocidade_normal(d, pausa):
+    """
+    No site do quadro fechado, com o vídeo pausado em tela cheia: a velocidade normal escolhida no menu do player, lido na foto da tela.
+    True com a opção tocada; se ela pegou, a gravação confere pela sessão de mídia (cursos_robo.OUTRA_VELOCIDADE).
+    """
+    xml = d.dump_hierarchy()
+    if not quadro_fechado(xml) or not em_tela_cheia(xml):
+        return False
+    pausa(ESPERA_DO_AVISO_DO_CHROME)
+    _x1, _y1, x2, y2 = quadro_do_video(xml)
+    ponto = (x2 - ENGRENAGEM_DO_QUADRO[0], y2 - ENGRENAGEM_DO_QUADRO[1])
+    for titulo, procurada in CAMINHO_DA_NORMAL:
+        if not _tocar(d, xml, ponto):
+            return False
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+        ponto = _linha_do_menu(cursos_robo.linhas_da_foto(d.screenshot()), titulo, procurada)
+    if not _tocar(d, xml, ponto):
+        return False
+    pausa(cursos_robo.PASSO_DA_ESPERA)
+    return True
+
+
 def acertar_o_comeco(d, numero, aula, pausa, visto=None):
     """
     Antes de o gravador ligar, com o celular mudo: o vídeo toca uns segundos, prova que anda e volta ao começo, pausado. O que não anda
     tem a página aberta de novo pelo endereço, uma vez. True com o vídeo que anda. visto: recebe se o vídeo do site do quadro fechado é em
-    pé ("em_pe", video_em_pe).
+    pé ("em_pe", video_em_pe) e a "velocidade" dele, quando não é a normal.
 
     Em 27/12/2026, a aula 4 do curso 32 só mostrou de onde o site a retomava (23 min) com o gravador ligado; a volta ao começo religou o
     gravador no meio, e o vídeo ficou preso no 1º quadro, "tocando", por quase 2 h, duas vezes, porque a página presa seguiu aberta.
@@ -1214,6 +1252,7 @@ def acertar_o_comeco(d, numero, aula, pausa, visto=None):
             fechado = quadro_fechado(d.dump_hierarchy())
             if fechado and visto is not None:
                 pausa(ESPERA_SEM_OS_BOTOES)
+                visto["velocidade"] = (cursos_robo.midia_do_chrome(d) or {}).get("velocidade")
                 visto["em_pe"] = video_em_pe(d, d.dump_hierarchy())
             cursos_robo.pausar_o_que_toca(d, pausa)
             midia = cursos_robo.midia_do_chrome(d)
@@ -1327,8 +1366,8 @@ def _guardar_a_pagina_antes(d, numero, indice, aula, pausa, vigiar):
 def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **outros):
     """
     A aula em vídeo gravada do começo ao fim, como as dos cursos de antes (cursos_robo.gravar_a_aula): aberta antes, muda e pausada, com
-    a página dela guardada, a duração do player anotada e o vídeo em tela cheia no site em que o player tem o botão. (aberta,
-    inteira, motivo fixo).
+    a página dela guardada, a duração do player anotada, o vídeo em tela cheia no site em que o player tem o botão e na velocidade
+    normal. (aberta, inteira, motivo fixo).
     """
     pausa = pausa or time.sleep
     lista = cursos_robo.lista_do_curso(numero)
@@ -1352,6 +1391,11 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
         return True, False, cursos_robo.NAO_ANDOU
     porque = entrar_na_tela_cheia(d, pausa, bool(visto.get("em_pe"))) if cursos_robo.VIDEO_DEITADO else "desligada"
     cursos_robo._anotar_a_tela_cheia(not porque, porque)
+    if visto.get("velocidade"):
+        posta = not porque and por_na_velocidade_normal(d, pausa)
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, "velocidade do vídeo",
+                                     f"{visto['velocidade']:g}x; a normal {'escolhida no player' if posta else 'não achada no menu dele'}",
+                                     ok=True if posta else None)
     conferida = []
 
     def na_aula(celular, depois_do_play=False):
