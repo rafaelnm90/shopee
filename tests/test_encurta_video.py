@@ -37,9 +37,9 @@ def _responder(monkeypatch, resposta):
     return pedidos
 
 
-def test_ligado_pela_resposta_do_rafael():
-    # P479 1 (27/12/2026), com o som refeito: na P477, vistos os 3 exemplos, ele ouvia o corte na música.
-    assert curto.LIGADO is True
+def test_desligado_pela_resposta_do_rafael():
+    # P481 1 (27/12/2026, 23h24): na dúvida, os vídeos compridos saem inteiros. Só ele liga de novo.
+    assert curto.LIGADO is False
 
 
 # --- Os pedaços ---

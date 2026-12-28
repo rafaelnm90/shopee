@@ -2,7 +2,7 @@
 O que nenhum texto nosso dos vídeos da Shopee Vídeo promete, porque quem assiste não tem como conferir: saúde e bem-estar
 ("massageia", "alivia o cansaço", "meu pé não cansa"), resultado no corpo de quem usa ("meu cabelo parou de cair", "clareia a
 pele"), resultado com prazo ("em 7 dias", "já no primeiro uso") e que o produto dura, não estraga, não machuca ou não escorrega
-(promessa). E o que ele só pode afirmar com prova, no nome do anúncio, na fala ou na imagem do vídeo: que o tecido estica, que é
+(promessa); nem faz graça de enganar alguém, como o dono do imóvel (ENGANA_ALGUEM). E o que ele só pode afirmar com prova, no nome do anúncio, na fala ou na imagem do vídeo: que o tecido estica, que é
 impermeável, que é de couro, que é resistente, e a queixa que diz que o nosso não tem o defeito ("Chega de relógio que descarrega
 rápido") (sem_prova).
 
@@ -21,6 +21,8 @@ PROMETE_SAUDE = "promete saúde ou bem-estar"
 PROMETE_NO_CORPO = "promete resultado no corpo"
 PROMETE_DEMAIS = "promete o que o vídeo não mostra"
 PROMETE_COM_PRAZO = "promete resultado com prazo"
+# A Zoeira do piso de 27/12/2026, na Fábrica, disse "Decidi enganar o proprietário do imóvel". "Parece madeira, engana todo mundo" serve.
+ENGANA_ALGUEM = "faz graça de enganar alguém"
 AFIRMA_SEM_PROVA = "afirma o que ninguém mostra nem diz"           # sem_prova
 
 _CORPO = (r"(?:o|os|a|as|(?:a |o )?(?:seu|sua|meu|minha)s?) (?:corpo|p[ée]s?|m[úu]scul\w+|costas|pernas?|ombros?|pesco[çc]o|coluna"
@@ -99,6 +101,10 @@ _PROMESSAS = (
         r"(?! d[eao] (?:praia|viagem|f[ée]rias|folga|chuva|sol|festa|calor))"
         r"|\b(?:n[oa]|desde [oa]) (?:1[ªº]|primeir[oa]) (?:(?:uso|aplica[çc][ãa]o|lavagem)\b|(?:semana|dia)\b(?! d[eao]))"
         r"|\bresultados? (?:\w+ ){0,2}(?:r[áa]pid|imediat|vis[íi]ve|na hora)\w*", re.I)),
+    (ENGANA_ALGUEM, re.compile(
+        r"\b(?:engan|enrol|ludibri|mint|ment|tapei)\w* (?:\w+ ){0,2}(?:propriet[áa]ri|don[oa]s? d|locador|senhori|imobili[áa]ri|s[íi]ndic"
+        r"|marido|espos[oa]|mulher|namorad|chefe|patr[ãa]o|patroa|sogr|vizinh|fiscal|pol[íi]ci|cliente|visita)\w*"
+        r"|\bpass\w* a perna\b|\bcalote\w*|\bsoneg\w*|\btrapac\w*|\bfalsific\w*", re.I)),
 )
 # "Manchas", sozinha, é a do sofá na escova de limpar e a da pele no creme.
 _DE_PASSAR_NA_PELE = re.compile(r"\b(?:cremes?|s[ée]rum|clareador\w*|sabonetes?|hidratantes?|faciai?s?|corpora(?:l|is)|axilas?"

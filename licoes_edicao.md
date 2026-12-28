@@ -872,14 +872,45 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 
 97. **A foto que o criador colou no canto sai da tela, sem apagar nada (27/12, 19h20).** O criador tinha posto a foto do anúncio no canto de
     cima. No robô, ela empurrou a nossa miniatura e a chamada para baixo, a chamada tampou a legenda, e o zoom cortou a foto dele. Na minha
-    versão, a imagem inteira subiu, na largura toda, até a foto sair da tela, e o pé que faltou, que o cartão do produto e a legenda do app
-    cobrem, foi preenchido com a cor da última linha, escurecendo. Nada foi apagado, o produto apareceu inteiro, e a miniatura e os textos
-    voltaram ao lugar de sempre. **Regra:** coisa do criador numa faixa de cima (até uns 25% da altura) em que o produto não está: subir a
-    imagem em vez de desviar dela; o fundo continua com a cor do chão até o escuro, nunca espelhado (o espelho mostra a piscina de cabeça
-    para baixo). A fala vem antes da imagem: com a voz por cima, as cenas podem mudar de ordem para mostrar o que ela diz (o encaixe do cano
-    em "estrutura reforçada", a trena de ponta a ponta em "3 metros"), e a cena em que a IA errou a mão da pessoa fica de fora.
+    1ª versão, a imagem subiu até a foto sair da tela, e o pé que faltou foi preenchido com a cor da última linha, borrada e escurecendo. O
+    Rafael recusou: "Essa foi a melhor saída? Essa parte de baixo embaçada ficou muito ruim" (20h49). Refeita, a imagem foi aproximada até
+    o que fica embaixo da foto encher a tela, e nada precisou ser completado. **Regra:** coisa do criador numa faixa de cima (até uns 25% da
+    altura) em que o produto não está: cortar essa faixa e aproximar a imagem (1.920 dividido pelas linhas que sobram), escolhendo de que
+    lado cortar em cada cena. Nunca completar a tela com faixa borrada, escura ou espelhada. Na cena em que o produto tem de aparecer de
+    ponta a ponta (a medida dele), só o chão pode ser esticado, aos poucos, a partir da base do produto, e nunca o próprio produto. O que foi
+    desenhado por cima (o círculo, a linha da medida) muda de lugar junto com a imagem: conferir cada um nos quadros. A fala vem antes da
+    imagem: com a voz por cima, as cenas podem mudar de ordem para mostrar o que ela diz (o encaixe do cano em "estrutura reforçada", a
+    piscina de ponta a ponta em "3 metros"), e a cena em que a IA errou a mão da pessoa fica de fora.
+
+98. **A solução que resolve um defeito não pode criar outro que se vê mais (27/12, 20h49).** A faixa do pé parecia escondida pelo cartão do
+    produto e pela legenda do app, e eu a deixei por isso. No Telegram, no salvo na galeria e embaixo do cartão, ela aparece o vídeo inteiro.
+    **Regra:** olhar o pronto também sem o desenho do app por cima, de longe, como quem abre no celular: se o olho vai para a emenda, ela não
+    serve, mesmo que o app a cubra. Antes de escolher, comparar pelo menos três saídas lado a lado, na mesma cena.
+
+99. **A nitidez se confere de perto antes de mandar (27/12, 21h15).** O vídeo aproximado da lição 97 foi com a imagem mole, e o Rafael
+    perguntou se compensava usar. A origem era fraca (720p, muito comprimida), a aproximação aumentou o defeito, e o arquivo final ainda
+    saía comprimido demais. Refeito o contorno com a rede livre da nitidez, ficou bom. **Regra:** ao abrir o pacote, medir o bruto
+    (`python3 nitidez_do_video.py medir BRUTO`): com 3,5 px ou mais, refazer (`python3 nitidez_do_video.py BRUTO SAIDA.mp4`, de 3 a 5 min no
+    ambiente do Claude) enquanto o plano é escrito, e editar em cima do refeito. Não aproximar um vídeo fraco sem isso. O que se aprendeu da
+    rede: ela só afia a beirada que chega fina, então o quadro entra nela tanto menor quanto mais borrado é (a 60% do tamanho quase não
+    mudou, a 36% ficou definido); na água, na trama do tecido e na letra miúda ela alisa ou risca, e ali fica o original. Comparar recortes
+    no tamanho real, o de antes ao lado do novo, em pelo menos três cenas, e o vídeo andando, por causa do tremor.
+
+100. **O reconhecimento de voz esconde a palavra cortada (27/12, 22h).** O vídeo de origem parava em "é perfeita pra famí", a transcrição
+    escreveu "família", e a legenda saiu inteira por cima de uma palavra pela metade. O Rafael ouviu na hora. **Regra:** a transcrição não
+    prova que a fala está inteira. Medir os últimos 0,2 s do som do bruto: a palavra dita até o fim some aos poucos, e a cortada fica alta
+    até o último instante; a palavra que acaba depois do fim do arquivo ou vem com pouca certeza também é sinal. Cortada, a frase sai da voz
+    e da legenda, na pausa de antes dela (com 50 ms sumindo), a música abre ali, e o que ela dizia vai escrito na tela, ao lado da
+    miniatura. O texto novo pede a conferência de sempre: longe do produto e das outras letras.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
     proxy. **Regra:** quadros de prova pela linha de comando ou tirados do render inteiro.
+
+101. **Vídeo cheio de defeitos não se conserta: pula (27/12, 22h36).** O da piscina voltou quatro vezes. A foto do criador saiu, a faixa ficou
+    feia; a faixa saiu, a imagem ficou mole; a imagem ficou nítida, a última palavra estava cortada. O Rafael concluiu que não usaria esse
+    vídeo, e tinha razão: eram três defeitos da origem, e as horas de conserto dariam uns três vídeos novos. **Regra:** ao abrir o bruto,
+    antes de escrever o plano, contar os defeitos que já vêm nele (a nitidez, da lição 99; o fim da fala, da lição 100; foto, título ou marca
+    de outra pessoa por cima). Um só, consertar. Dois ou mais, devolver com o porquê no `avisos.json` e pedir outro, a não ser que o Rafael
+    tenha escolhido aquele vídeo.

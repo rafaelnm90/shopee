@@ -1049,6 +1049,25 @@ def test_a_borda_preta_fina_sai_e_a_faixa_larga_fica(tmp_path, lados, recorte):
     assert (quadro[600, :4].mean() > 100 and quadro[600, -4:].mean() > 100) == bool(recorte)
 
 
+def test_a_imagem_que_comeca_depois_do_som_nao_corre_na_frente_da_fala(video, tmp_path):
+    # 27/12/2026: os vídeos baixados das redes trazem a imagem uns décimos de segundo depois do som. O estilo contava os quadros do 1º dela,
+    # e a boca andava na frente da voz.
+    pytest.importorskip("cv2")
+    import desenho_dos_estilos as desenho
+    atrasado = str(tmp_path / "atrasado.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-itsoffset", "0.2", "-i", video, "-map", "1:v", "-map", "0:a", "-c", "copy",
+                    atrasado], check=True)
+    assert videos.atraso_da_imagem(video) == 0.0 and round(videos.atraso_da_imagem(atrasado), 2) == 0.2
+    assert videos.atraso_da_imagem("sumiu.mp4") == 0.0
+
+    def brilhos(arquivo, de, ate):
+        return [round(float(quadro[900, 500].mean())) for quadro in desenho.quadros_do_video({"video": arquivo}, de, ate)]
+    certos = brilhos(video, 0, 40)
+    assert len(set(certos)) > 30                                        # cada quadro é mais claro que o de antes
+    assert brilhos(atrasado, 0, 40) == [certos[0]] * 6 + certos[:34]    # 0,2 s, a 30 quadros por segundo, no 1º
+    assert brilhos(atrasado, 20, 30) == certos[14:24]                   # e o pedaço do meio, desenhado à parte, no mesmo tempo
+
+
 def test_o_video_sem_as_medidas_vai_como_veio(monkeypatch):
     monkeypatch.setattr(videos, "medidas_na_tela", lambda v: None)
     assert videos.recorte_da_tela("v.mp4") == ""

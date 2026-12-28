@@ -1181,6 +1181,21 @@ def test_o_video_de_outro_produto_da_lugar_ao_proximo(monkeypatch, na_hora):
     assert asv.CONFERIDO in bot.mensagens[-1][1]
 
 
+@pytest.mark.parametrize("como, calma", [
+    ({"horario": datetime(2026, 12, 28, 18, 0)}, "CALMA_DO_HORARIO"), ({"na_hora": True}, ""), ({}, "")])
+def test_so_o_video_que_nao_e_para_ja_espera_a_nitidez(monkeypatch, como, calma):
+    # Pedido do Rafael (27/12/2026, 21h15): o do horário é preparado 1 h antes, e o vídeo fraco ganha a nitidez; o pedido na hora vai já.
+    bot, tempos, editar = _com_edicao(monkeypatch, [], []), [], asv._editar
+
+    def editar_anotando(*resto, com_calma=0, **mais):
+        tempos.append(com_calma)
+        return editar(*resto, **mais)
+    monkeypatch.setattr(asv, "_editar", editar_anotando)
+    _fila(("certo", LEGENDA, "archive/certo.mp4", "2026-10-02 09:00"))
+    rodar(asv.preparar_e_enviar(bot, 42, **como))
+    assert tempos == [getattr(asv, calma) if calma else 0] and asv.CALMA_DO_HORARIO < asv.espera.ADIANTO.total_seconds() / 2
+
+
 def test_o_video_feito_por_ia_com_um_detalhe_diferente_do_anuncio_fica_de_lado(monkeypatch):
     # 26/12/2026: o tênis punido era feito por IA pelo criador, com a língua e a etiqueta trocadas. A página da Shopee sobre vídeos de IA
     # diz que a troca pequena já faz dele um Produto Irrelevante: os quadros são comparados com a foto do anúncio, e vai o próximo.

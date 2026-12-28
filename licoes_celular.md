@@ -474,6 +474,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     vale com a velocidade da sessão acima de 0; o começo do vídeo é acertado antes de o gravador ligar, com o celular mudo e o vídeo
     andando; e a página de um vídeo que não anda é aberta de novo, nunca reaproveitada. Para ver uma gravação longa sem parar nada, o
     `cursos_robo.yml` com `espiar`: 46 MB em 30 min já diziam que a imagem não mudava.
+82. **Depois de um ✓ pode vir outra tela com outro ✓** (27/12, 22h22, a foto do perfil na Shopee, app 3.88, Motorola). Passado o corte, o
+    app abriu um editor com filtros, que nenhum teste tinha: o ✓ dele também não tem nome, só o id (`save_button`), ao lado de um desfazer
+    e de um refazer, e o robô parou certo. Foram três idas ao celular, uma por tela, cada uma entre duas aulas. **Regra:** num caminho novo,
+    contar com mais telas do que se vê: o robô segue pelos ids já vistos, para na que não conhece com o caso, e o teste ganha a tela com a
+    árvore de verdade; o filtro que já vem escolhido (o Original) fica como está.
 
 ## O que deu certo e vale repetir
 

@@ -16,6 +16,16 @@ def test_a_vida_inteira_que_cabe_e_exagero_e_a_que_dura_e_promessa():
         assert promessas.promessa(texto) == promessas.PROMETE_DEMAIS, texto
 
 
+def test_nenhum_texto_faz_graca_de_enganar_alguem():
+    # O vídeo do piso que o Rafael pediu na Fábrica (27/12/2026, 19h22), no estilo Zoeira.
+    for texto in ("Decidi enganar o proprietário do imóvel", "Enganei a dona do apartamento", "Menti pro meu marido sobre o preço",
+                  "Passei a perna no síndico"):
+        assert promessas.promessa(texto, "Piso Vinílico") == promessas.ENGANA_ALGUEM, texto
+    for texto in ("Parece madeira e engana todo mundo", "Meu marido jura que é madeira", "Mostrei pro proprietário e ele amou"):
+        assert promessas.promessa(texto, "Piso Vinílico") == "", texto
+    assert promessas.ENGANA_ALGUEM in narracao_shopee_video.PROIBIDAS
+
+
 def test_a_funcao_que_ninguem_mostrou_so_vai_com_prova():
     # O relógio de 27/12/2026: "Ouço som sem o celular", com a tela só no controle da música.
     for texto in ("Ouço som sem o celular", "Funciona sem internet", "Não precisa de celular", "Ligo sem usar o telefone"):

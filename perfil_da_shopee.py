@@ -196,11 +196,13 @@ def _trocar_o_texto(d, item, pedido):
 # O "Editar" embaixo da foto abre "Selecione um arquivo de", com Câmera e Galeria. O Galeria mostra o aviso do próprio app, que pede as
 # fotos (o Android já deu a permissão ao app, para a busca pela foto), e o Permitir abre a galeria dele: uma grade, com a mais nova em 1º.
 # O toque na foto a mostra inteira, no fundo preto, com o ✓ no canto de cima à direita, sem nome nenhum, e ele abre a tela do corte, que se
-# chama "Cortar" e tem outro ✓ sem nome no mesmo canto (mapeadas no Motorola em 27/12/2026). Só um botão de confirmar conhecido é tocado,
-# nunca o título da tela, que pode ter a mesma palavra, e a troca só vale com a página mostrando a foto pedida. O corte e o envio leem o
-# arquivo da galeria: ele só sai de lá depois que a página fica com a foto.
+# chama "Cortar" e tem outro ✓ sem nome no mesmo canto; depois dela vem o editor do app, com os filtros (o Original, já escolhido) e mais um
+# ✓ sem nome (mapeadas no Motorola em 27/12/2026). Só um botão de confirmar conhecido é tocado, nunca o título da tela, que pode ter a mesma
+# palavra, e a troca só vale com a página mostrando a foto pedida. O corte e o envio leem o arquivo da galeria: ele só sai de lá depois que
+# a página fica com a foto.
 GALERIA, PERMITIR = "Galeria", "Permitir"
-GRADE, FOTO_DA_GRADE, TITULO, ACAO, PRONTO = "recycler_view", "image", "title_text", "action", "done_button"
+GRADE, FOTO_DA_GRADE, TITULO, ACAO = "recycler_view", "image", "title_text", "action"
+PRONTO = ("done_button", "save_button")     # o ✓ da foto inteira e o do editor com os filtros
 CONFIRMAM_A_FOTO = ("concluído", "concluir", "confirmar", "salvar", "feito", "pronto", "ok", "cortar", "escolher", "usar foto", "usar")
 VEZES_DE_CONFIRMAR = 8
 ESPERA_DO_ENVIO = 12            # segundos para o app mandar a foto à Shopee, com o arquivo ainda na galeria
@@ -220,12 +222,12 @@ def fotos_da_grade(xml):
 
 def botao_de_confirmar(xml):
     """
-    O meio do botão que confirma a foto escolhida: o ✓ da foto inteira, o de texto conhecido, nunca o título da tela, ou, sem eles, o ✓ da
-    barra de cima fora da galeria, como o do corte; None sem nenhum.
+    O meio do botão que confirma a foto escolhida: o ✓ da foto inteira ou do editor, o de texto conhecido, nunca o título da tela, ou, sem
+    eles, o ✓ da barra de cima fora da galeria, como o do corte; None sem nenhum.
     """
     elementos = [el for el in ps.elementos(xml) if el["pacote"] == ps.PACOTE]
     for el in elementos:
-        if el["id"] == PRONTO or (el["id"] != TITULO and _limpo(el["texto"] or el["descricao"]).casefold() in CONFIRMAM_A_FOTO):
+        if el["id"] in PRONTO or (el["id"] != TITULO and _limpo(el["texto"] or el["descricao"]).casefold() in CONFIRMAM_A_FOTO):
             return _meio(el["caixa"])
     titulo = next((_limpo(el["texto"]) for el in elementos if el["id"] == TITULO), "")
     if titulo and titulo != GALERIA:

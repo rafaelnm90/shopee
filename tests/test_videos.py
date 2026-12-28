@@ -412,6 +412,8 @@ def test_a_edicao_sai_em_1080_e_o_video_comprido_cabe_no_que_o_bot_manda(monkeyp
     assert "-maxrate" not in videos.comando_foto_e_miniatura(**base)
     comando = videos.comando_foto_e_miniatura(**base, taxa=taxa)
     assert comando[comando.index("-maxrate") + 1] == f"{taxa}k" and comando[comando.index("-bufsize") + 1] == f"{2 * taxa}k"
+    # O pronto vai pouco comprimido: a Shopee comprime de novo, e o contorno do produto sumia (Rafael, 27/12/2026, 21h15).
+    assert videos.QUALIDADE_DO_PRONTO <= 20 and comando[comando.index("-crf") + 1] == str(videos.QUALIDADE_DO_PRONTO)
     # A duração conta a capa, a cena da frase e o vídeo.
     pedidos = []
     monkeypatch.setattr(videos, "duracao", lambda caminho, timeout=30: 56.5)

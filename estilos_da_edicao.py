@@ -281,8 +281,8 @@ _NUNCA = (
     "Nunca: preço, desconto, promoção, prazo, garantia, número que o vídeo não mostra, nome de marca, de linha ou de "
     "coleção (nem o que está escrito na embalagem ou no vídeo), promessa de saúde (aliviar dor ou cansaço, massagear, "
     "relaxar o corpo), de resultado no corpo (o cabelo que para de cair ou cresce, a pele que clareia) ou de que o produto "
-    "dura (não quebra, não desbota, não escorrega), palavrão, e piada com o corpo, a aparência, a idade, a profissão ou "
-    "qualquer grupo de pessoas. ")
+    "dura (não quebra, não desbota, não escorrega), palavrão, piada com o corpo, a aparência, a idade, a profissão ou "
+    "qualquer grupo de pessoas, e piada de enganar, mentir ou passar a perna em alguém (o dono do imóvel, o marido, o chefe). ")
 
 
 def emojis_do_produto(nome):

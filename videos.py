@@ -56,6 +56,12 @@ def px(medida):
     return math.floor(medida * ESCALA + 0.5)
 
 
+# A compressão do vídeo pronto (o CRF do x264: quanto menor, mais fiel). A Shopee comprime o vídeo de novo, e o que chega já
+# comprimido demais perde o contorno do produto (pedido do Rafael, 27/12, 21h15: DECISOES.md, Shopee Vídeo). O arquivo
+# maior segue cabendo no que o bot manda (taxa_que_cabe).
+QUALIDADE_DO_PRONTO = 19
+
+
 async def dimensoes(caminho, timeout=None):
     """
     (largura, altura) do vídeo pelo ffprobe, ou (None, None) se não der para ler.
@@ -95,6 +101,23 @@ def medidas_na_tela(caminho, timeout=30):
     except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
         return 0, 0
     return (altura, largura) if any(giro % 180 for giro in giros) else (largura, altura)
+
+
+def etiqueta_do_video(caminho, timeout=30):
+    """
+    A etiqueta das cores do vídeo (a faixa e a tabela), em opções do ffmpeg, para o arquivo feito dele sair com a mesma: sem ela, a
+    cor que se lê muda. [] no que vem sem etiqueta e sem dar para ler.
+    """
+    try:
+        trilha = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                            "stream=color_range,color_space,color_transfer,color_primaries", "-of", "json", caminho],
+                                           capture_output=True, text=True, timeout=timeout).stdout)["streams"][0]
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        return []
+    opcoes = {"color_range": "-color_range", "color_space": "-colorspace", "color_transfer": "-color_trc",
+              "color_primaries": "-color_primaries"}
+    return [parte for nome, opcao in opcoes.items() if trilha.get(nome) not in (None, "unknown", "reserved")
+            for parte in (opcao, trilha[nome])]
 
 
 def imagem_sem_as_bordas(caminho, timeout=120):
@@ -149,6 +172,69 @@ def mesmo_recorte(de, para):
     recorte = recorte_lembrado(de)
     if recorte is not None:
         _lembrar_o_recorte(para, recorte)
+
+
+# As medidas da imagem (medida_uma_vez): as outras são do som, e valem para o arquivo em que só a imagem mudou.
+DEFEITOS_DA_ORIGEM = "defeitos da origem"        # defeitos_da_origem
+MEDIDAS_DA_IMAGEM = ("trocas de cena", "passagens de cena", DEFEITOS_DA_ORIGEM)
+
+
+def mesmo_som(de, para):
+    """O arquivo `para` tem o som de `de` (só a imagem mudou): a fala já ouvida, as medidas do som e a música inteira valem para os dois."""
+    antes, agora = marca_do_arquivo(de), marca_do_arquivo(para)
+    if antes is None or agora is None:
+        return
+    with _trava_das_falas:
+        if antes in _falas_ouvidas:
+            _falas_ouvidas[agora] = _falas_ouvidas[antes]
+            while len(_falas_ouvidas) > FALAS_GUARDADAS:
+                _falas_ouvidas.popitem(last=False)
+    with _trava_das_medidas:
+        for (nome, marca), medida in list(_medidas.items()):
+            if marca == antes and nome not in MEDIDAS_DA_IMAGEM:
+                _medidas[(nome, agora)] = medida
+        while len(_medidas) > MEDIDAS_GUARDADAS:
+            _medidas.popitem(last=False)
+    inteira, segundo = musica_de_antes(de)
+    if inteira:
+        lembrar_a_musica(para, inteira, segundo)
+
+
+def lembrar_a_fala(caminho, palavras):
+    """As palavras [(início, fim, palavra)] que já se sabe da fala do arquivo: o palavras_faladas responde com elas, sem ouvir de novo."""
+    marca = marca_do_arquivo(caminho)
+    if marca is None:
+        return
+    with _trava_das_falas:
+        _falas_ouvidas[marca] = tuple(palavras)
+        _falas_ouvidas.move_to_end(marca)
+        while len(_falas_ouvidas) > FALAS_GUARDADAS:
+            _falas_ouvidas.popitem(last=False)
+
+
+def aproximado(caminho, destino, corte, meio=0.5, espera=180):
+    """
+    Grava em destino o vídeo em pé com a imagem mais perto, em TELA_DO_ARQUIVO: sai o alto (corte, de 0 a 1 da altura) e a mesma parte dos
+    lados, com o ponto `meio` da largura (de 0 a 1) o mais no meio que der; o som é o mesmo (mesmo_som). True quando saiu.
+    """
+    largura, altura = medidas_na_tela(caminho) or (0, 0)
+    if not largura or not altura or not 0 < corte < 1:
+        return False
+    fica = 1 - corte
+    da_largura, da_altura = round(largura * fica / 2) * 2, round(altura * fica / 2) * 2
+    x = round(min(max(meio - fica / 2, 0.0), corte) * largura / 2) * 2
+    filtro = (f"crop={da_largura}:{da_altura}:{min(x, largura - da_largura)}:{altura - da_altura},"
+              f"scale={TELA_DO_ARQUIVO[0]}:{TELA_DO_ARQUIVO[1]}:flags=lanczos,unsharp=5:5:0.5:5:5:0,setsar=1")
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", caminho, "-map", "0:v:0", "-map", "0:a:0?", "-vf", filtro,
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "copy",
+                                "-movflags", "+faststart", destino], capture_output=True, timeout=espera)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if feito.returncode != 0 or not os.path.exists(destino):
+        return False
+    mesmo_som(caminho, destino)
+    return True
 
 
 def _medir_o_recorte(caminho):
@@ -611,8 +697,8 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
         filtro += ";" + por_cima
     limite = ["-maxrate", f"{taxa}k", "-bufsize", f"{2 * taxa}k"] if taxa else []
     return (["ffmpeg", "-v", "error", "-y"] + entradas + ["-filter_complex", filtro] + saida
-            + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *limite, *ETIQUETA_DAS_CORES, "-movflags", "+faststart",
-               destino])
+            + ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(QUALIDADE_DO_PRONTO), *limite, *ETIQUETA_DAS_CORES,
+               "-movflags", "+faststart", destino])
 
 
 def com_foto_e_miniatura(video, foto, destino, segundos=2, miniatura=180, centro=(576, 128), seta=None,
@@ -722,7 +808,7 @@ def abertura_com_passagem(capa, resto, destino, segundos=2, passagem=0.3, espera
         filtro = f"[0:v]{TELA_DA_IMAGEM}[primeiro];" + _capa_do_resto_na_abertura(1, passagem)
         comando = (["ffmpeg", "-v", "error", "-y", "-loop", "1", "-t", str(segundos), "-i", caminhos[0],
                     "-loop", "1", "-t", str(segundos), "-i", caminhos[1], "-filter_complex", filtro,
-                    "-map", "[foto]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    "-map", "[foto]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(QUALIDADE_DO_PRONTO),
                     "-pix_fmt", "yuv420p", *ETIQUETA_DAS_CORES, "-movflags", "+faststart", temporario])
         try:
             feito = subprocess.run(comando, capture_output=True, timeout=espera)
@@ -830,6 +916,17 @@ def duracao(caminho, timeout=30):
             capture_output=True, text=True, timeout=timeout).stdout.strip()
         return max(0.0, float(saida or 0))
     except (OSError, ValueError, subprocess.SubprocessError):
+        return 0.0
+
+
+def atraso_da_imagem(caminho, timeout=30):
+    """Quantos segundos a imagem do arquivo começa depois do som, pelo ffprobe; 0 quando começam juntos ou não dá para ler."""
+    try:
+        saida = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,start_time", "-of", "csv=p=0", caminho],
+                               capture_output=True, text=True, timeout=timeout).stdout
+        comecos = dict(linha.split(",")[:2] for linha in reversed(saida.split()) if "," in linha)
+        return max(0.0, float(comecos["video"]) - float(comecos["audio"]))
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError):
         return 0.0
 
 

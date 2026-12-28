@@ -102,12 +102,14 @@ import celular_robo
 import cliques_do_site
 import cursos_robo
 import db
+import defeitos_da_origem
 import destaques_shopee_video as destaques
 import edicao_claude
 import edicao_video
 import encurta_video
 import epocas
 import espera_do_claude
+import fala_cortada
 import flow_shopee_video as flow
 import interacoes_shopee_video as interacoes
 import irmaos_dos_campeoes
@@ -193,6 +195,8 @@ MESMO_VIDEO = "o mesmo vídeo já foi usado (pelo robô ou pelo assistente), tam
 # O vídeo que, com a capa da edição, não cabe no tempo que a Shopee Vídeo aceita (videos.TEMPO_NA_SHOPEE_VIDEO): o app
 # corta o que passa de 1 minuto (22/12/2026). DECISOES.md, Shopee Vídeo.
 FORA_DO_TEMPO = "fora do tempo da Shopee Vídeo (de 3 segundos a 1 minuto)"
+# O que já vem da origem com dois defeitos ou mais (defeitos_da_origem), como no modo assistente (pedido do Rafael de 27/12/2026, 22h36).
+COM_DEFEITOS = "o vídeo já vem cheio de defeitos"
 # Onde estava o produto do vídeo que ficou de lado por já ter sido postado: o registro diz só o
 # rótulo fixo e quem deixou de lado, para o checkup conferir que o produto foi ou vai mesmo ao ar
 # (anotar_onde_ja_foi; P166 1, P167 1 e P307).
@@ -1602,6 +1606,7 @@ PASSOS = (
     ("já foi postado", "produto já postado"),
     ("mesmo vídeo", "mesmo vídeo"),
     ("fora do tempo da Shopee", "tempo do vídeo"),
+    ("cheio de defeitos", "defeitos da origem"),
     ("o link não diz o produto", "achar o produto do link"),
     ("violação", "diretrizes da Shopee"),
     ("não devolveu o título", "título da IA"),
@@ -6181,6 +6186,8 @@ def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_vi
             motivo = MESMO_VIDEO
         elif not videos.cabe_na_shopee_video(video["arquivo"], edicao_video.SEGUNDOS_DA_FOTO):
             motivo = FORA_DO_TEMPO
+        elif achados := defeitos_da_origem.porque_pular(video["arquivo"]):
+            motivo = f"{COM_DEFEITOS}: {achados}"
         # No link de vídeo, os produtos vêm do Ver Produtos, no celular.
         elif video["de_video"]:
             return video, ""
@@ -6197,7 +6204,7 @@ def escolher_da_fonte(config, evitar, agora, nao_voltam, de_volta, anotar_sem_vi
         atualizar(criar(video["id"], agora), estado="pulado", motivo=motivo)
         registrar_tentativa("rascunho", "pulado", motivo, agora=agora, video=video["id"])
     resultado = (f"os próximos {VIDEOS_SEM_OFERTA_POR_RODADA} vídeos da fonte são de produtos sem oferta de "
-                 "afiliado ou já postados, ou vídeos já usados ou fora do tempo da Shopee Vídeo")
+                 "afiliado ou já postados, ou vídeos já usados, fora do tempo da Shopee Vídeo ou cheios de defeitos")
     if anotar_sem_video:
         registrar_tentativa("rascunho", "sem vídeo", resultado, agora=agora)
     return None, resultado
@@ -9371,8 +9378,9 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     # O vídeo em que alguém fala por cima de uma música que abafa a fala vai com a fala separada; com alguém cantando,
     # como veio (P371 1). som_refeito: o vídeo narrado ou o separado, que entra no lugar do original, ou o do pack em que
     # ninguém fala, sem a música dele (pack_de_videos.sem_a_musica_dele), que vai como um vídeo mudo. curto: o comprido em que
-    # ninguém fala, encurtado, e todo o resto é feito em cima dele (P475 1: encurta_video.para_postar).
-    som_refeito, sem_musica, curto = None, "", ""
+    # ninguém fala, encurtado, e todo o resto é feito em cima dele (P475 1: encurta_video.para_postar). inteira: o que vem com a
+    # última palavra da fala pela metade, sem essa frase (fala_cortada).
+    som_refeito, sem_musica, curto, inteira = None, "", "", ""
     # O vídeo editado pelo Claude com a skill (o de IA, P420 1 e P421 1, e o da fonte do rascunho, P434 1): o corpo dele
     # vai com a capa, a seta, a miniatura e a chamada do fim por cima, como hoje (edicao_claude).
     corpo = video.get("corpo_da_skill") or ""
@@ -9382,9 +9390,10 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
     medir = narrar and not alcool and not video.get("video_ia") and not corpo
     if medir:
         curto = encurta_video.para_postar(video["arquivo"], anuncio.get("nome", ""), os.path.splitext(copia)[0] + "_curto.mp4")
-        sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), curto or video["arquivo"],
+        inteira = fala_cortada.para_postar(curto or video["arquivo"], os.path.splitext(copia)[0] + "_fala_inteira.mp4")
+        sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), inteira or curto or video["arquivo"],
                                                       os.path.splitext(copia)[0] + "_sem_a_musica.mp4")
-        som_refeito = sem_musica or curto or None
+        som_refeito = sem_musica or inteira or curto or None
         caminho = os.path.splitext(copia)[0] + "_narrado.mp4"
         vez = narracao.narrar_para_postar(som_refeito or video["arquivo"], anuncio.get("nome", ""), caminho)
         if edicao is not None:
@@ -9431,7 +9440,7 @@ def copiar_para_o_rascunho(video, fonte, copia, nomes=(), alcool=False, outras=(
             edicao["guardado"] = guardar_para_o_editar(copia, corpo or som_refeito or video["arquivo"],
                                                        anuncio.get("foto"), trocam, edicao.get("refazer"))
     finally:
-        for refeito in {som_refeito, sem_musica, curto} - {None, ""}:
+        for refeito in {som_refeito, sem_musica, inteira, curto} - {None, ""}:
             # O Editar ✏️ fica com a ligação dele no disco ({id}_original.mp4).
             try:
                 os.remove(refeito)

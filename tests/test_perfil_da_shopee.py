@@ -197,10 +197,10 @@ class CelularDaFoto(CelularDoPerfil):
     """O caminho da foto: o "Editar", a janela com Câmera e Galeria, o aviso das fotos, a grade, a foto inteira com o ✓ e, se for o
     caso, o corte."""
 
-    def __init__(self, corte=None, grade=(NOVA, DE_OUTRA_COISA), sobe=True, visto="done_button", **outros):
+    def __init__(self, corte=None, grade=(NOVA, DE_OUTRA_COISA), sobe=True, visto="done_button", filtros=False, **outros):
         super().__init__(**outros)
         self.passo, self.foto, self.corte, self.grade, self.sobe, self.escolhida = "página", VELHA, corte, list(grade), sobe, None
-        self.visto = visto
+        self.visto, self.filtros = visto, filtros
 
     def dump_hierarchy(self):
         app = perfil.ps.PACOTE
@@ -228,6 +228,11 @@ class CelularDaFoto(CelularDoPerfil):
                    com_id((0, 267, 1080, 2394), "origin_image")]
         elif self.passo == "corte":
             nos = [_no((800, 2290, 1000, 2350), self.corte)]
+        elif self.passo == "filtros":
+            # O editor do app, depois do corte: os quatro botões de cima são só desenhos, e os filtros têm nome.
+            de_cima = {"back_button": (0, 126), "undo_button": (372, 498), "redo_button": (582, 708), "save_button": (954, 1080)}
+            nos = [com_id((x0, 120, x1, 267), ident, classe="android.widget.ImageButton") for ident, (x0, x1) in de_cima.items()]
+            nos += [_no((32, 2195, 192, 2231), "Original"), _no((215, 2195, 375, 2231), "Cantata")]
         else:
             return super().dump_hierarchy()
         return "<hierarchy>" + "".join(nos) + "</hierarchy>"
@@ -259,6 +264,9 @@ class CelularDaFoto(CelularDoPerfil):
             assert (x, y) == (1006, 193), "só o ✓, nunca o voltar"
             self.passo = "corte" if self.corte else "página"
         elif self.passo == "corte" and (self.corte != "Cortar" or (x, y) == (1017, 193)):
+            self.passo = "filtros" if self.filtros else "página"
+        elif self.passo == "filtros":
+            assert (x, y) == (1017, 193), "só o ✓: nem o voltar, nem o desfazer, nem um filtro"
             self.passo = "página"
         if self.passo == "página" and self.escolhida and self.sobe:
             self.foto = self.escolhida
@@ -272,10 +280,11 @@ def galeria(monkeypatch):
     return postas, tiradas
 
 
-@pytest.mark.parametrize("corte", ["Cortar", "Concluído", "OK", None])
-def test_a_foto_e_trocada_pela_galeria_do_app(no_perfil, galeria, corte):
+@pytest.mark.parametrize("corte, filtros", [("Cortar", True), ("Cortar", False), ("Concluído", False), ("OK", False), (None, False)])
+def test_a_foto_e_trocada_pela_galeria_do_app(no_perfil, galeria, corte, filtros):
+    # Com os filtros, o caminho do Motorola em 27/12/2026, 22h22: a foto inteira, o corte e o editor, cada um com o seu ✓ sem nome.
     _pedir(foto=base64.b64encode(NOVA).decode(), nome=NOME)
-    celular = CelularDaFoto(corte=corte)
+    celular = CelularDaFoto(corte=corte, filtros=filtros)
     assert perfil.trocar(celular) == {"foto": perfil.TROCADO, "nome": perfil.TROCADO}
     assert celular.foto == NOVA and celular.valores["nome"] == NOME
     # A foto sai da galeria do celular no fim, e a câmera nunca é aberta.

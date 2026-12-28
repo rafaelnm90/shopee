@@ -170,6 +170,24 @@ def test_o_video_pronto_vai_ao_amigo_em_segundos_e_a_mais_ninguem(fonte):
     assert rodar(asv.entregar_da_gaveta(bot, AMIGO, _as("12:05"))) is False and len(bot.envios) == 2
 
 
+def test_o_video_fraco_da_gaveta_e_editado_com_a_nitidez_refeita(fonte, monkeypatch):
+    # O da gaveta não tem hora: o fraco da fonte passa antes pela rede da nitidez (pedido do Rafael de 27/12/2026, 21h15).
+    import nitidez_do_video
+    pedidos = []
+
+    def refazer(video, destino, ate):
+        pedidos.append((os.path.basename(video), ate))
+        with open(destino, "wb") as arquivo:
+            arquivo.write(b"nitido")
+        return destino
+    monkeypatch.setattr(nitidez_do_video, "para_postar", refazer)
+    assert rodar(asv.preparar_para_a_gaveta(BotDoGrupo(), 42, _as("06:00"))) == asv.NA_GAVETA
+    assert pedidos == [("d.mp4", asv.CALMA_DA_GAVETA)]
+    pronto = os.path.join(gaveta.PASTA, os.listdir(gaveta.PASTA)[0])
+    with open(pronto, "rb") as arquivo:
+        assert arquivo.read().startswith(b"editado ") and b"_nitido.mp4" in open(pronto, "rb").read()
+
+
 def test_a_edicao_fraca_fica_na_fonte_e_a_gaveta_nao_a_tenta_de_novo(fonte):
     fonte["anotado"] = dict(BOM, na_tela=[[6.0, 9.0]])
     assert rodar(asv.preparar_para_a_gaveta(BotDoGrupo(), 42, _as("06:00"))) == asv.NAO_SERVE_PARA_A_GAVETA

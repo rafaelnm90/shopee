@@ -8,8 +8,8 @@ aparece no som: a música que acaba sozinha no comprido acaba também no curto, 
 poucos; e a abertura toca o que vem logo antes do pedaço do curto (videos.lembrar_a_musica). O vídeo em que alguém fala nunca é cortado
 (ninguem_fala), nem o que conta um passo a passo, que a IA diz. Sem a resposta dela, ele fica inteiro.
 
-Ligado (LIGADO) em 27/12/2026 (P479 1), com o som refeito: nos exemplos de antes, o Rafael percebia o corte na música (P477). As amostras
-saem pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
+Desligado (LIGADO) em 27/12/2026 pela resposta do Rafael (P481 1): os compridos saem inteiros, na edição que cada um já teria. O código
+fica pronto para o dia em que ele quiser. As amostras saem pelo video_ia.yml (curtos-amostras), só nos casos do Claude (casos_robo).
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import json
@@ -35,7 +35,7 @@ import videos
 
 logger = logging.getLogger(__name__)
 
-LIGADO = True
+LIGADO = False
 
 # Os exemplos em qualidade total, que vão ao privado do Rafael: só os da última amostra, apagados depois de mandados. Ao Claude, pelos
 # casos, vai uma cópia leve de cada um: três vídeos compridos em 1080x1920 passariam do que o GitHub aceita num arquivo.
@@ -364,13 +364,13 @@ def _link_no_arquivo(caminho):
     return dito if dito.startswith("https://") else ""
 
 
-def _candidatos():
-    """[(arquivo, link)]: primeiro os que o Claude mandou (DO_CLAUDE), depois os da Fonte dos Vídeos ainda não usados."""
+def _candidatos(do_claude=DO_CLAUDE):
+    """[(arquivo, link)]: primeiro os que o Claude mandou (o começo do nome deles), depois os da Fonte dos Vídeos ainda não usados."""
     pasta = mudancas_rafael.PASTA_DOS_VIDEOS
     nomes = sorted(os.listdir(pasta)) if os.path.isdir(pasta) else []
-    do_claude = [os.path.join(pasta, nome) for nome in nomes if nome.startswith(DO_CLAUDE)]
+    mandados = [os.path.join(pasta, nome) for nome in nomes if nome.startswith(do_claude)]
     da_fonte = [(arquivo, link) for _id, arquivo, link, _legenda in narracao._candidatos()]
-    return [(arquivo, _link_no_arquivo(arquivo)) for arquivo in do_claude] + da_fonte
+    return [(arquivo, _link_no_arquivo(arquivo)) for arquivo in mandados] + da_fonte
 
 
 def compridos(quantos=VIDEOS_OLHADOS):

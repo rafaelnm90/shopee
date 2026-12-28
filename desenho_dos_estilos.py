@@ -368,8 +368,10 @@ def _filtro(plano, de, ate):
     """O filtro dos quadros de a até do vídeo (sem o último): só eles são ampliados, e a luz vai antes, no tamanho do arquivo dele."""
     # A imagem sem a borda preta fina enche a tela (videos.recorte_da_tela).
     tela = f"crop={plano['recorte']},{videos.ENCHE_A_TELA_DA_EDICAO}" if plano.get("recorte") else videos.FILTRO_DA_EDICAO
-    # O setpts leva o pedaço ao tempo zero: sem ele, o ffmpeg enche o começo repetindo o 1º quadro, e a imagem congela.
-    return (f"fps={QUADROS},trim=start_frame={de}:end_frame={ate},setpts=PTS-STARTPTS,"
+    # O setpts leva o pedaço ao tempo zero: sem ele, o ffmpeg enche o começo repetindo o 1º quadro, e a imagem congela. O start_time é do
+    # vídeo inteiro: a imagem que começa um pouco depois do som, como nos baixados das redes, espera por ele no 1º quadro. Sem isso, a boca
+    # corria na frente da fala.
+    return (f"fps={QUADROS}:start_time=0,trim=start_frame={de}:end_frame={ate},setpts=PTS-STARTPTS,"
             + (f"{LUZ_DE_CINEMA}," if plano.get("cenas") else "") + f"{tela},setsar=1")
 
 
