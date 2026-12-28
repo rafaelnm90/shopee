@@ -123,6 +123,9 @@ FONTE_PADRAO = "autorais"
 # Com a edição ligada, quantos vídeos o assistente tenta numa vez até achar um que sai
 # editado; e a frase do resultado do que fica de lado por isso.
 VIDEOS_POR_ENVIO = 5
+# Os segundos a mais que a nitidez de um vídeo fraco da fonte pode levar (nitidez_do_video): o do horário é preparado 1 h antes, e o
+# Claude ainda o edita (espera_do_claude.ADIANTO); o da gaveta do grupo não tem hora.
+CALMA_DO_HORARIO, CALMA_DA_GAVETA = 15 * 60, 40 * 60
 SEM_EDICAO = "vídeo de lado: a edição não saiu (só vídeo editado vai)"
 # O link que não diz o produto (link de vídeo do Ver Produtos, ou produto sem oferta): sem o
 # celular, o assistente não tem a foto do anúncio para a edição. Fica de lado, como o que não
@@ -2470,7 +2473,7 @@ def _conferir_o_pronto(pronto, original, feito, estilo, editar, anotar=None):
     return feito
 
 
-def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anotar=None, estilo="", do_amigo=False):
+def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anotar=None, estilo="", do_amigo=False, com_calma=0):
     """
     O vídeo editado em destino, com o Editor 2 (ou o Editor 1, se ele não sai) e a foto do
     anúncio do produto do link; com avisos=True, a capa dos avisos da bebida alcoólica no
@@ -2482,11 +2485,15 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     ("Achei na Shopee" ou "POV: você") num vídeo e na de hoje no seguinte (P390 1: edicao_video.editar_para_postar com
     medir_a_abertura). estilo é o da edição do servidor (_estilo_da_vez), e o vídeo de um amigo do grupo (do_amigo) vai como o
     dele, com a narração e a fórmula da frase por sorteio, fora das medições (P447 1 e o pedido de 27/12/2026).
+    com_calma: os segundos que o vídeo que não é para já tem a mais, para a nitidez do que vem fraco da fonte ser refeita
+    (nitidez_do_video); 0, sem ela.
     Anota no registro como saiu e devolve "" quando deu certo, ou o motivo
     fixo. O edicao_video importa este módulo: o import fica aqui dentro.
     """
     import edicao_video
     import encurta_video
+    import fala_cortada
+    import nitidez_do_video
     import postador_shopee_video as ps
     try:
         foto = ps.baixar_foto(produtos[0].get("imagem")) if produtos else None
@@ -2503,12 +2510,19 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
     # leva a nossa música por baixo da narração, ou a dele, separada da fala, e nenhuma outra entra (P447 1). O vídeo do
     # pack em que ninguém fala entra sem a música dele (sem_musica), como um vídeo mudo (pack_de_videos).
     # O comprido em que ninguém fala vai encurtado (curto), e todo o resto é feito em cima dele (P475 1: encurta_video.para_postar).
+    # Depois dele, o fraco com a nitidez refeita (nitido) e o que vem com a última palavra pela metade, sem essa frase (inteira).
     original, curto, som_refeito, sem_musica, tem_musica, narrado = video["arquivo"], "", None, "", False, False
+    nitido = inteira = ""
     if (narrar or do_amigo) and not avisos:
         curto = encurta_video.para_postar(original, produto.get("nome", ""), os.path.splitext(destino)[0] + "_curto.mp4")
         if curto and anotar is not None:
             anotar["encurtado"] = [round(videos.duracao(original)), round(videos.duracao(curto))]
         original = curto or original
+        if com_calma:
+            nitido = nitidez_do_video.para_postar(original, os.path.splitext(destino)[0] + "_nitido.mp4", ate=com_calma)
+            original = nitido or original
+        inteira = fala_cortada.para_postar(original, os.path.splitext(destino)[0] + "_fala_inteira.mp4")
+        original = inteira or original
         sem_musica = pack_de_videos.sem_a_musica_dele(video.get("id"), original,
                                                       os.path.splitext(destino)[0] + "_sem_a_musica.mp4")
         original = sem_musica or original
@@ -2547,7 +2561,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
         if not motivo:
             motivo, como, detalhe = _conferir_o_pronto(destino, original, (motivo, como, detalhe), estilo, editar, anotar)
     finally:
-        for refeito in filter(None, (som_refeito, sem_musica, curto)):
+        for refeito in filter(None, (som_refeito, sem_musica, inteira, nitido, curto)):
             try:
                 os.remove(refeito)
             except OSError:
@@ -2746,9 +2760,13 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             conferindo = asyncio.create_task(_o_produto_confere(video))
             correndo += [escrevendo, procurando, conferindo]
         comeco = time.monotonic()
+        # O que não é para já tem tempo para a nitidez do vídeo fraco: o da gaveta, o do horário e o que volta de outro dia.
+        com_calma = CALMA_DA_GAVETA if (amigo or {}).get("gaveta") or video.get("de_volta") else (
+            CALMA_DO_HORARIO if horario and not amigo and not na_hora else 0)
         motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo, vez_da_narracao,
                                          **({"estilo": estilo} if estilo else {}),
-                                         **({"do_amigo": True} if amigo else {}))
+                                         **({"do_amigo": True} if amigo else {}),
+                                         **({"com_calma": com_calma} if com_calma else {}))
         if medida is not None:
             medida["edicao"] = time.monotonic() - comeco
         if motivo:

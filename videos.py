@@ -103,6 +103,23 @@ def medidas_na_tela(caminho, timeout=30):
     return (altura, largura) if any(giro % 180 for giro in giros) else (largura, altura)
 
 
+def etiqueta_do_video(caminho, timeout=30):
+    """
+    A etiqueta das cores do vídeo (a faixa e a tabela), em opções do ffmpeg, para o arquivo feito dele sair com a mesma: sem ela, a
+    cor que se lê muda. [] no que vem sem etiqueta e sem dar para ler.
+    """
+    try:
+        trilha = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                            "stream=color_range,color_space,color_transfer,color_primaries", "-of", "json", caminho],
+                                           capture_output=True, text=True, timeout=timeout).stdout)["streams"][0]
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        return []
+    opcoes = {"color_range": "-color_range", "color_space": "-colorspace", "color_transfer": "-color_trc",
+              "color_primaries": "-color_primaries"}
+    return [parte for nome, opcao in opcoes.items() if trilha.get(nome) not in (None, "unknown", "reserved")
+            for parte in (opcao, trilha[nome])]
+
+
 def imagem_sem_as_bordas(caminho, timeout=120):
     """
     (largura, altura, x, y, até x, até y): as medidas do vídeo e onde começa e acaba a imagem dele, sem a borda preta que
@@ -180,6 +197,18 @@ def mesmo_som(de, para):
     inteira, segundo = musica_de_antes(de)
     if inteira:
         lembrar_a_musica(para, inteira, segundo)
+
+
+def lembrar_a_fala(caminho, palavras):
+    """As palavras [(início, fim, palavra)] que já se sabe da fala do arquivo: o palavras_faladas responde com elas, sem ouvir de novo."""
+    marca = marca_do_arquivo(caminho)
+    if marca is None:
+        return
+    with _trava_das_falas:
+        _falas_ouvidas[marca] = tuple(palavras)
+        _falas_ouvidas.move_to_end(marca)
+        while len(_falas_ouvidas) > FALAS_GUARDADAS:
+            _falas_ouvidas.popitem(last=False)
 
 
 def aproximado(caminho, destino, corte, meio=0.5, espera=180):
