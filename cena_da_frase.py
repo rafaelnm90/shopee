@@ -370,7 +370,13 @@ def _nota_do_corte(meio, forte):
 
 
 def _em_linhas(palavras):
-    """O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação, e de preferência numa vírgula."""
+    """
+    O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação, e de preferência numa vírgula; as
+    reticências do espanto ("Espera aí... um rodo que") fecham sempre a de cima, que é onde quem lê para.
+    """
+    pausa = next((i for i, palavra in enumerate(palavras[:-1], 1) if palavra.endswith("...")), 0)
+    if pausa:
+        return [" ".join(palavras[:pausa]), " ".join(palavras[pausa:])]
     if not palavras or _letras(palavras) <= LETRAS_DE_UMA_LINHA:
         return [" ".join(palavras)] if palavras else []
     cortes = range(1, len(palavras))
