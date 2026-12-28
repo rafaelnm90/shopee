@@ -960,3 +960,7 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o bicho sentado pede três camadas: o encosto e o assento atrás dele, e o pé e o braço da frente por cima. Sem isso, ele flutua;
     - o detalhe do produto (o linho claro, o caramelo de trás, o braço forrado) vai em cenas curtas, uma por batida, e sem o bicho: a piada
       segura quem vê, e o detalhe vende.
+107. **A estrelinha de quatro pontas no canto de baixo é a marca da IA do Google (28/12).** Meio transparente, no canto da direita, parada o
+    vídeo todo: o vídeo é de IA, mesmo que pareça filmado e que a resposta da IA diga que não. No meu vídeo: o Rótulo de IA ligado, os
+    textos acima da altura que o cartão do app ganha com ele, e cada detalhe do produto conferido com a foto do anúncio. Ela não se apaga,
+    nem com corte: tirar a marca é esconder que o vídeo é de IA. O robô já a acha sozinho (`estrela_da_ia.py`).
