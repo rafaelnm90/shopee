@@ -56,6 +56,8 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - O corte que se ouve: vistos três vídeos compridos encurtados, ele ficou com os inteiros, porque "o áudio fica notável q teve corte, tipo
   música q foi cortada" (27/12, 17h). Com o som refeito, aceitou o curto (P479 1): a música é uma só, da capa ao fim, sem recomeçar, e acaba
   no fim de verdade dela ou sumindo aos poucos.
+- A faixa borrada no pé da tela, mesmo onde o app a cobre: "essa parte de baixo embaçada ficou muito ruim" (27/12, 20h49). O que sobra na
+  tela é imagem de verdade: aproximar em vez de completar.
 - O texto apagado que deixa marca: "ainda ficou bem marcado" (27/12, 18h33). O título de quem gravou sai só quando não sobra mancha nenhuma,
   vista no tamanho real e com o vídeo andando.
 - Som na seta "TOQUE NO PRODUTO": ela é muda ("eu não gostei do som da seta", 25/12).

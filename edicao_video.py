@@ -48,6 +48,7 @@ import promessas
 import registro_processos
 import rostos
 import texto_do_criador
+import tira_do_alto
 import videos
 
 logger = logging.getLogger(__name__)
@@ -6033,6 +6034,9 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         # Sem a foto do anúncio nenhum dos dois sai: o motivo é o do Editor 1, sem gastar a IA.
         return (editar(video, foto, destino, avisos, escolhas=escolhas),
                 SO_COM_O_EDITOR_1 + (COM_OS_AVISOS if avisos else ""), "")
+    # A foto que o criador deixou parada no alto sai antes de tudo: a IA, os textos e a miniatura já veem o vídeo aproximado.
+    aproximado, como_aproximou = ("", None) if corpo_da_skill or da_foto or avisos else tira_do_alto.sem_a_foto(video, produto, destino)
+    video = aproximado or video
     # A frase do começo na fórmula num vídeo e na de hoje no seguinte (P390 1): a vez só anda no vídeo que pede os
     # textos à IA.
     formula = medida = None
@@ -6256,7 +6260,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
                              **({"cor_da_capa": list(cor_da_faixa(foto, na_capa, segunda))}
                                 if capa and pela_foto else {}),
                              **({"baixinha": a_baixinha[0]} if a_baixinha else {}),
-                             **({"cena": cena["cena"]} if cena else {})}
+                             **({"cena": cena["cena"]} if cena else {}),
+                             **({"aproximado": como_aproximou} if aproximado and not corpo else {})}
     if "gancho" in textos and lugar_dos_textos(textos) != SEM_LUGAR and (cena or not corpo):
         # Quantos vídeos abrem com a frase do começo e quantos com o nome no lugar dela (P343 2).
         registro_processos.registrar("shopee_video", PROCESSO_DO_GANCHO,
@@ -6325,6 +6330,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
         if anotar is not None and na_tela:
             anotar["na_tela"] = na_tela
         _largar_o_corpo(corpo if nome_do_estilo else com_musica)
+        _largar_o_corpo(aproximado)
         _largar_a_cena(pasta_da_cena)
         cena_da_frase.lembrar(destino, cena["segundos"] if cena else 0.0)
         return "", (COM_LEGENDAS if resumo.get("textos") else SEM_LEGENDAS_NA_TELA) + avisado, detalhe
@@ -6341,6 +6347,7 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # O Editor 1 vai sem os textos da tela: sem a cena, a frase do começo não aparece, e o vídeo fica de fora da medição.
     _anotar_a_abertura(anotar, medida, vez_da_frase if cena else "", textos.get("gancho"))
     _largar_o_corpo(corpo if nome_do_estilo else com_musica)
+    _largar_o_corpo(aproximado)
     _largar_a_cena(pasta_da_cena)
     return motivo_1, SO_COM_O_EDITOR_1 + avisado, f"o Editor 2 não saiu: {motivo_2}"
 
@@ -6429,6 +6436,13 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     # O corpo editado pelo Claude (edicao_claude) ou por um estilo: o vídeo guardado já traz a legenda e os textos dele; por
     # cima, como no rascunho, só a capa, a seta, a miniatura e a chamada do fim.
     da_skill = bool((guardado or {}).get("da_skill"))
+    # O rascunho que saiu com a imagem aproximada, sem a foto do criador no alto (tira_do_alto): os lugares dos textos são os dela.
+    aproximado = ""
+    if (guardado or {}).get("aproximado") and not da_skill:
+        aproximado = tira_do_alto.de_novo(video, destino, guardado["aproximado"])
+        if not aproximado:
+            return tira_do_alto.NAO_SAIU, ""
+    video = aproximado or video
     if lado in LADOS_DA_MINIATURA:
         escolhas["miniatura"] = lado
     elif da_skill:
@@ -6496,6 +6510,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
                               **({"momentos": momentos, "cor_da_forte": cor_do_momento(textos)}
                                  if momentos and not da_skill else {}))
     _largar_o_corpo(com_musica)
+    _largar_o_corpo(aproximado)
     _largar_a_cena(pasta_da_cena)
     if motivo:
         return motivo, ""

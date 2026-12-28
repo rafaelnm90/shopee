@@ -1,0 +1,234 @@
+"""A foto que o criador deixou parada no alto sai com a imagem aproximada, sem faixa nenhuma (tira_do_alto; o Rafael, em 27/12/2026)."""
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+import edicao_video
+import registro_processos
+import tira_do_alto as alto
+import videos
+from conftest import consultar, inserir
+
+SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
+
+
+@pytest.fixture(autouse=True)
+def _banco():
+    inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
+
+
+def _quadros(foto=(116, 6, 172, 66), anda=True, camera=True):
+    """48 quadros em tons de cinza de uma imagem que anda, com a foto (x1, y1, x2, y2, em px de 180x320) parada por cima."""
+    numpy = pytest.importorskip("numpy")
+    y, x = numpy.mgrid[0:alto.ALTURA, 0:alto.LARGURA]
+    quadros = numpy.stack([128 + 90 * numpy.sin((x + (7 * k if camera else 0)) / 9) * numpy.cos((y + (5 * k if camera else 0)) / 13)
+                           for k in range(alto.QUADROS)]).astype(numpy.float32)
+    if foto:
+        x1, y1, x2, y2 = foto
+        dentro = 200 + 40 * numpy.sin(x[y1:y2, x1:x2] / 3)
+        for k, quadro in enumerate(quadros):
+            quadro[y1:y2, x1:x2] = dentro if anda is True else dentro + 30 * (k % 3)
+    return quadros
+
+
+@pytest.mark.parametrize("foto, ate", [
+    ((116, 6, 172, 66), 68),                    # a do vídeo da piscina: 240x240 px no canto da direita, até 265 de 1.280
+    ((8, 6, 66, 62), 64),                       # a mesma no canto da esquerda
+    ((60, 0, 120, 40), 42)])                    # no meio, encostada no alto
+def test_a_foto_parada_no_alto_e_achada_pelos_pixels(monkeypatch, foto, ate):
+    monkeypatch.setattr(alto, "_os_quadros", lambda video: _quadros(foto))
+    assert alto.parada_no_alto("v.mp4") == ate / alto.ALTURA
+
+
+@pytest.mark.parametrize("quadros", [
+    lambda: _quadros(None),                                 # sem foto nenhuma
+    lambda: _quadros(camera=False),                         # a câmera no tripé: o fundo também não anda
+    lambda: _quadros((116, 120, 172, 180)),                 # no meio da tela
+    lambda: _quadros((116, 30, 172, 90)),                   # perto demais do meio: a imagem ficaria grande demais
+    lambda: _quadros((0, 0, 180, 60)),                      # de ponta a ponta: uma faixa, não uma foto
+    lambda: _quadros((140, 6, 152, 60)),                    # estreita demais
+    lambda: _quadros(anda=False),                           # a figura que mexe
+    lambda: None])                                          # o vídeo que não abre
+def test_o_que_nao_e_a_foto_parada_fica(monkeypatch, quadros):
+    monkeypatch.setattr(alto, "_os_quadros", lambda video: quadros())
+    assert alto.parada_no_alto("v.mp4") is None
+
+
+# --- O que sai junto ---
+
+def _da_ia(monkeypatch, resposta):
+    pedidos = []
+    monkeypatch.setattr(edicao_video, "_quadros_do_momento", lambda video, inicio, fim, caixa: pedidos.append((inicio, fim, caixa))
+                        or b"jpg")
+    monkeypatch.setattr(edicao_video, "_resposta_das_fotos", lambda pergunta, imagens: pedidos.append((pergunta, len(imagens)))
+                        or (resposta if isinstance(resposta, str) else json.dumps(resposta)))
+    monkeypatch.setattr(videos, "duracao", lambda video: 9.0)
+    return pedidos
+
+
+def test_a_ia_ve_o_que_sai_e_diz_onde_o_produto_esta(monkeypatch):
+    pedidos = _da_ia(monkeypatch, {"falta": [False, False, False], "meio": [40, 50, 60]})
+    assert alto.o_que_sai("v.mp4", 0.2125, "Piscina") == ("", 0.5)
+    # Três momentos, com o alto inteiro marcado, e o nome do produto na pergunta.
+    assert [pedido[:2] for pedido in pedidos[:3]] == [(0.0, 3.0), (3.0, 6.0), (6.0, 9.0)] and pedidos[0][2] == (0, 0, 719, 272)
+    assert "Piscina" in pedidos[3][0] and pedidos[3][1] == 3
+
+
+@pytest.mark.parametrize("resposta, porque", [
+    ({"falta": [False, True, False], "meio": [40, 50, 60]}, alto.FAZ_FALTA), ("", alto.SEM_A_IA),
+    ({"falta": [False], "meio": [50]}, alto.SEM_A_IA), ({"falta": ["não"] * 3}, alto.SEM_A_IA)])
+def test_o_que_faz_falta_ou_fica_sem_resposta_deixa_o_video_como_veio(monkeypatch, resposta, porque):
+    _da_ia(monkeypatch, resposta)
+    assert alto.o_que_sai("v.mp4", 0.2, "Piscina")[0] == porque
+
+
+def test_sem_o_meio_do_produto_vai_o_meio_da_tela(monkeypatch):
+    _da_ia(monkeypatch, {"falta": [False] * 3, "meio": [50, "direita", 130]})
+    assert alto.o_que_sai("v.mp4", 0.2, "Piscina") == ("", 0.5)
+
+
+# --- O vídeo aproximado ---
+
+def _um_video(monkeypatch, medidas=(720, 1280), corte=0.2125, falta="", sai=True):
+    feitos = []
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda video: medidas)
+    monkeypatch.setattr(alto, "parada_no_alto", lambda video: corte)
+    monkeypatch.setattr(alto, "o_que_sai", lambda video, corte, nome: (falta, 0.4))
+    monkeypatch.setattr(videos, "aproximado", lambda video, destino, corte, meio: feitos.append((video, destino, corte, meio)) or sai)
+    return feitos
+
+
+def _no_registro():
+    return consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ?", alto.PROCESSO)
+
+
+def test_o_video_com_a_foto_vai_aproximado(monkeypatch):
+    registro_processos.registrar("shopee_video", "outro", "x", "", ok=None)
+    feitos = _um_video(monkeypatch)
+    assert alto.sem_a_foto("v.mp4", "Piscina", "/p/pronto.mp4") == ("/p/pronto.mp4.aproximado.mp4", [0.2125, 0.4])
+    assert feitos == [("v.mp4", "/p/pronto.mp4.aproximado.mp4", 0.2125, 0.4)]
+    assert _no_registro() == (alto.SAIU, "21% do alto, com o produto em 40% da largura")
+
+
+@pytest.mark.parametrize("muda, porque", [
+    ({"falta": alto.FAZ_FALTA}, alto.FAZ_FALTA), ({"sai": False}, alto.NAO_SAIU)])
+def test_o_que_nao_da_certo_vai_como_veio_e_conta_no_registro(monkeypatch, muda, porque):
+    registro_processos.registrar("shopee_video", "outro", "x", "", ok=None)
+    _um_video(monkeypatch, **muda)
+    assert alto.sem_a_foto("v.mp4", "Piscina", "/p/pronto.mp4") == ("", None)
+    assert _no_registro() == (alto.FICOU, porque)
+
+
+@pytest.mark.parametrize("muda, nome", [({"corte": None}, "Piscina"), ({"medidas": (1280, 720)}, "Piscina"), ({"medidas": None}, "Piscina"),
+                                        ({}, "")])
+def test_sem_a_foto_deitado_ou_sem_o_nome_nada_muda(monkeypatch, muda, nome):
+    registro_processos.registrar("shopee_video", "outro", "x", "", ok=None)
+    feitos = _um_video(monkeypatch, **muda)
+    assert alto.sem_a_foto("v.mp4", nome, "/p/pronto.mp4") == ("", None)
+    assert feitos == [] and _no_registro() is None
+
+
+def test_o_erro_na_conferencia_nao_derruba_a_edicao(monkeypatch):
+    def quebra(video):
+        raise MemoryError
+    _um_video(monkeypatch)
+    monkeypatch.setattr(alto, "parada_no_alto", quebra)
+    assert alto.sem_a_foto("v.mp4", "Piscina", "/p/pronto.mp4") == ("", None)
+
+
+@pytest.mark.parametrize("meio, x", [(0.5, 76), (0.0, 0), (1.0, 152)])
+def test_a_imagem_aproximada_enche_a_tela_sem_faixa(monkeypatch, tmp_path, meio, x):
+    # "Essa parte de baixo embaçada ficou muito ruim" (o Rafael, 27/12/2026, 20h49): nada é completado, a imagem só fica maior.
+    comandos, destino = [], tmp_path / "a.mp4"
+
+    def ffmpeg(comando, **_):
+        comandos.append(comando)
+        destino.write_bytes(b"mp4")
+        return subprocess.CompletedProcess(comando, 0)
+    monkeypatch.setattr(videos, "medidas_na_tela", lambda video: (720, 1280))
+    monkeypatch.setattr(videos.subprocess, "run", ffmpeg)
+    assert videos.aproximado("v.mp4", str(destino), 0.2125, meio)
+    filtro = comandos[0][comandos[0].index("-vf") + 1]
+    assert filtro.startswith(f"crop=568:1008:{x}:272,scale=1080:1920:") and "pad" not in filtro and "blur" not in filtro
+
+
+@SEM_FFMPEG
+def test_do_comeco_ao_fim_num_video_de_verdade(monkeypatch, tmp_path):
+    pytest.importorskip("numpy")
+    video, destino = str(tmp_path / "v.mp4"), str(tmp_path / "pronto.mp4")
+    anda = "nullsrc=s=360x640:r=10:d=4,geq=lum='128+90*sin((X+T*70)/18)*cos((Y+T*50)/26)':cb=128:cr=128"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", anda, "-f", "lavfi", "-i", "color=white:s=112x120:r=10:d=4",
+                    "-f", "lavfi", "-i", "sine=frequency=440:d=4", "-filter_complex", "[0][1]overlay=232:12", "-map", "2:a", "-c:a", "aac",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", video], check=True)
+    corte = alto.parada_no_alto(video)
+    assert 132 / 640 <= corte <= 142 / 640
+    monkeypatch.setattr(alto, "o_que_sai", lambda video, corte, nome: ("", 0.5))
+    novo, como = alto.sem_a_foto(video, "Piscina", destino)
+    assert videos.medidas_na_tela(novo) == (1080, 1920) and abs(videos.duracao(novo) - 4) < 0.15 and videos.tem_audio(novo)
+    assert alto.parada_no_alto(novo) is None and como == [round(corte, 4), 0.5]
+
+
+def test_o_som_ja_ouvido_vale_para_o_video_aproximado(monkeypatch, tmp_path):
+    antes, agora, inteira = tmp_path / "antes.mp4", tmp_path / "agora.mp4", tmp_path / "inteira.mp4"
+    for n, arquivo in enumerate((antes, agora, inteira)):
+        arquivo.write_bytes(b"x" * (n + 1))
+    monkeypatch.setattr(videos, "_ouvir_as_palavras", lambda caminho, modelo: [(0.0, 1.0, str(os.path.getsize(caminho)))])
+    videos.palavras_faladas(str(antes))
+    videos.medida_uma_vez("volume", str(antes), lambda: -14.0)
+    videos.medida_uma_vez("trocas de cena", str(antes), lambda: ((1.0, 0.5),))
+    videos.lembrar_a_musica(str(antes), str(inteira), 3.0)
+    videos.mesmo_som(str(antes), str(agora))
+    assert videos.palavras_faladas(str(agora)) == [(0.0, 1.0, "1")] and videos.musica_de_antes(str(agora)) == (str(inteira), 3.0)
+    assert videos.medida_uma_vez("volume", str(agora), lambda: 0.0) == -14.0
+    # A imagem é outra: as trocas de cena são medidas de novo.
+    assert videos.medida_uma_vez("trocas de cena", str(agora), lambda: ()) == ()
+
+
+# --- Na edição ---
+
+def test_a_edicao_inteira_ve_o_video_aproximado_e_o_editar_o_refaz(monkeypatch, tmp_path):
+    aproximado, vistos, montados = str(tmp_path / "r.mp4.aproximado.mp4"), [], []
+
+    def sem_a_foto(video, nome, destino):
+        vistos.append((video, nome))
+        open(aproximado, "wb").close()
+        return aproximado, [0.21, 0.4]
+
+    def editar_2(video, *_, **__):
+        montados.append((video, os.path.exists(video)))
+        return "", {"textos": ["Piscina"], "legendas": 0}
+    monkeypatch.setattr(alto, "sem_a_foto", sem_a_foto)
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda video, nome, *_: vistos.append(video)
+                        or {"nome": "Piscina", "lugar": "alto"})
+    monkeypatch.setattr(edicao_video, "editar_2", editar_2)
+    monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda video, quantas=1, **_: [("calma", "/m/musica_calma.m4a")])
+    monkeypatch.setattr(edicao_video, "capa_ligada", lambda: False)
+    monkeypatch.setattr(videos, "duracao", lambda video, timeout=30: 12.0)
+    anotado, destino = {}, str(tmp_path / "r.mp4")
+    assert edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Piscina", anotar=anotado)[0] == ""
+    # A IA e a montagem veem o vídeo aproximado, que sai do disco no fim.
+    assert vistos == [("v.mp4", "Piscina"), aproximado] and montados == [(aproximado, True)] and not os.path.exists(aproximado)
+    guardado = json.loads(json.dumps(anotado["refazer"]))
+    assert guardado["aproximado"] == [0.21, 0.4]
+    # O Editar ✏️ refaz o mesmo corte a partir do vídeo original, sem perguntar à IA.
+    refeitos = []
+    monkeypatch.setattr(alto, "de_novo", lambda video, destino, como: refeitos.append((video, como)) or open(aproximado, "wb").close()
+                        or aproximado)
+    assert edicao_video.refazer_para_postar("v.mp4", b"foto", destino, guardado)[0] == ""
+    assert refeitos == [("v.mp4", [0.21, 0.4])] and montados[-1] == (aproximado, True) and not os.path.exists(aproximado)
+    # Sem o vídeo aproximado, os lugares guardados não servem: o Editar diz que não deu, e o rascunho fica como estava.
+    monkeypatch.setattr(alto, "de_novo", lambda video, destino, como: "")
+    assert edicao_video.refazer_para_postar("v.mp4", b"foto", destino, guardado) == (alto.NAO_SAIU, "")
+
+
+@pytest.mark.parametrize("como", [{"corpo_da_skill": "corpo.mp4"}, {"da_foto": True}, {"avisos": True}])
+def test_o_editado_pelo_claude_o_comercial_e_o_de_avisos_vao_como_vieram(monkeypatch, tmp_path, como):
+    monkeypatch.setattr(alto, "sem_a_foto", lambda *_: pytest.fail("não era para olhar"))
+    monkeypatch.setattr(edicao_video, "textos_da_tela", lambda video, nome, *_: {})
+    monkeypatch.setattr(edicao_video, "editar_2", lambda video, *_, **__: ("", {}))
+    monkeypatch.setattr(edicao_video, "musicas_de_fundo", lambda video, quantas=1, **_: [None])
+    monkeypatch.setattr(videos, "duracao", lambda video, timeout=30: 12.0)
+    assert edicao_video.editar_para_postar("v.mp4", b"foto", str(tmp_path / "r.mp4"), "Piscina", **como)[0] == ""

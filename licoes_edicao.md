@@ -872,12 +872,20 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 
 97. **A foto que o criador colou no canto sai da tela, sem apagar nada (27/12, 19h20).** O criador tinha posto a foto do anúncio no canto de
     cima. No robô, ela empurrou a nossa miniatura e a chamada para baixo, a chamada tampou a legenda, e o zoom cortou a foto dele. Na minha
-    versão, a imagem inteira subiu, na largura toda, até a foto sair da tela, e o pé que faltou, que o cartão do produto e a legenda do app
-    cobrem, foi preenchido com a cor da última linha, escurecendo. Nada foi apagado, o produto apareceu inteiro, e a miniatura e os textos
-    voltaram ao lugar de sempre. **Regra:** coisa do criador numa faixa de cima (até uns 25% da altura) em que o produto não está: subir a
-    imagem em vez de desviar dela; o fundo continua com a cor do chão até o escuro, nunca espelhado (o espelho mostra a piscina de cabeça
-    para baixo). A fala vem antes da imagem: com a voz por cima, as cenas podem mudar de ordem para mostrar o que ela diz (o encaixe do cano
-    em "estrutura reforçada", a trena de ponta a ponta em "3 metros"), e a cena em que a IA errou a mão da pessoa fica de fora.
+    1ª versão, a imagem subiu até a foto sair da tela, e o pé que faltou foi preenchido com a cor da última linha, borrada e escurecendo. O
+    Rafael recusou: "Essa foi a melhor saída? Essa parte de baixo embaçada ficou muito ruim" (20h49). Refeita, a imagem foi aproximada até
+    o que fica embaixo da foto encher a tela, e nada precisou ser completado. **Regra:** coisa do criador numa faixa de cima (até uns 25% da
+    altura) em que o produto não está: cortar essa faixa e aproximar a imagem (1.920 dividido pelas linhas que sobram), escolhendo de que
+    lado cortar em cada cena. Nunca completar a tela com faixa borrada, escura ou espelhada. Na cena em que o produto tem de aparecer de
+    ponta a ponta (a medida dele), só o chão pode ser esticado, aos poucos, a partir da base do produto, e nunca o próprio produto. O que foi
+    desenhado por cima (o círculo, a linha da medida) muda de lugar junto com a imagem: conferir cada um nos quadros. A fala vem antes da
+    imagem: com a voz por cima, as cenas podem mudar de ordem para mostrar o que ela diz (o encaixe do cano em "estrutura reforçada", a
+    piscina de ponta a ponta em "3 metros"), e a cena em que a IA errou a mão da pessoa fica de fora.
+
+98. **A solução que resolve um defeito não pode criar outro que se vê mais (27/12, 20h49).** A faixa do pé parecia escondida pelo cartão do
+    produto e pela legenda do app, e eu a deixei por isso. No Telegram, no salvo na galeria e embaixo do cartão, ela aparece o vídeo inteiro.
+    **Regra:** olhar o pronto também sem o desenho do app por cima, de longe, como quem abre no celular: se o olho vai para a emenda, ela não
+    serve, mesmo que o app a cubra. Antes de escolher, comparar pelo menos três saídas lado a lado, na mesma cena.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

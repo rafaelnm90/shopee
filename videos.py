@@ -151,6 +151,56 @@ def mesmo_recorte(de, para):
         _lembrar_o_recorte(para, recorte)
 
 
+# As medidas da imagem (medida_uma_vez): as outras são do som, e valem para o arquivo em que só a imagem mudou.
+MEDIDAS_DA_IMAGEM = ("trocas de cena", "passagens de cena")
+
+
+def mesmo_som(de, para):
+    """O arquivo `para` tem o som de `de` (só a imagem mudou): a fala já ouvida, as medidas do som e a música inteira valem para os dois."""
+    antes, agora = marca_do_arquivo(de), marca_do_arquivo(para)
+    if antes is None or agora is None:
+        return
+    with _trava_das_falas:
+        if antes in _falas_ouvidas:
+            _falas_ouvidas[agora] = _falas_ouvidas[antes]
+            while len(_falas_ouvidas) > FALAS_GUARDADAS:
+                _falas_ouvidas.popitem(last=False)
+    with _trava_das_medidas:
+        for (nome, marca), medida in list(_medidas.items()):
+            if marca == antes and nome not in MEDIDAS_DA_IMAGEM:
+                _medidas[(nome, agora)] = medida
+        while len(_medidas) > MEDIDAS_GUARDADAS:
+            _medidas.popitem(last=False)
+    inteira, segundo = musica_de_antes(de)
+    if inteira:
+        lembrar_a_musica(para, inteira, segundo)
+
+
+def aproximado(caminho, destino, corte, meio=0.5, espera=180):
+    """
+    Grava em destino o vídeo em pé com a imagem mais perto, em TELA_DO_ARQUIVO: sai o alto (corte, de 0 a 1 da altura) e a mesma parte dos
+    lados, com o ponto `meio` da largura (de 0 a 1) o mais no meio que der; o som é o mesmo (mesmo_som). True quando saiu.
+    """
+    largura, altura = medidas_na_tela(caminho) or (0, 0)
+    if not largura or not altura or not 0 < corte < 1:
+        return False
+    fica = 1 - corte
+    da_largura, da_altura = round(largura * fica / 2) * 2, round(altura * fica / 2) * 2
+    x = round(min(max(meio - fica / 2, 0.0), corte) * largura / 2) * 2
+    filtro = (f"crop={da_largura}:{da_altura}:{min(x, largura - da_largura)}:{altura - da_altura},"
+              f"scale={TELA_DO_ARQUIVO[0]}:{TELA_DO_ARQUIVO[1]}:flags=lanczos,unsharp=5:5:0.5:5:5:0,setsar=1")
+    try:
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", caminho, "-map", "0:v:0", "-map", "0:a:0?", "-vf", filtro,
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "copy",
+                                "-movflags", "+faststart", destino], capture_output=True, timeout=espera)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if feito.returncode != 0 or not os.path.exists(destino):
+        return False
+    mesmo_som(caminho, destino)
+    return True
+
+
 def _medir_o_recorte(caminho):
     medidas = imagem_sem_as_bordas(caminho)
     if not medidas:
