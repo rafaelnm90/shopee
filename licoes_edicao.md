@@ -894,7 +894,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     ambiente do Claude) enquanto o plano é escrito, e editar em cima do refeito. Não aproximar um vídeo fraco sem isso. O que se aprendeu da
     rede: ela só afia a beirada que chega fina, então o quadro entra nela tanto menor quanto mais borrado é (a 60% do tamanho quase não
     mudou, a 36% ficou definido); na água, na trama do tecido e na letra miúda ela alisa ou risca, e ali fica o original. Comparar recortes
-    no tamanho real, o de antes ao lado do novo, em pelo menos três cenas, e o vídeo andando, por causa do tremor.
+    no tamanho real, o de antes ao lado do novo, em pelo menos três cenas, e o vídeo andando, por causa do tremor. Quando um quadro é refeito
+    e os vizinhos não, a imagem pulsa: medir a força do desenho fino de quadro em quadro, e o quadro refeito leva o mesmo que os vizinhos
+    onde o movimento é rápido (28/12, 3h36: a pulsação caiu de 13% para 8%, a mesma de antes).
 
 100. **O reconhecimento de voz esconde a palavra cortada (27/12, 22h).** O vídeo de origem parava em "é perfeita pra famí", a transcrição
     escreveu "família", e a legenda saiu inteira por cima de uma palavra pela metade. O Rafael ouviu na hora. **Regra:** a transcrição não

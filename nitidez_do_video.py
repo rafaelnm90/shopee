@@ -14,9 +14,10 @@ Como é feito:
    beirada que chega fina: o quadro entra reduzido, tanto mais quanto mais borrado ele é, e sai quatro vezes maior.
 3. O que ela refaz só vale onde, borrado de novo, ele volta a ser o quadro de antes. Na trama do tecido, na letra miúda e na água, ela
    alisaria ou inventaria um risco, e ali fica o quadro de antes, só um pouco mais firme.
-4. Ela passa por um quadro a cada PASSO, e o que ela acrescentou anda com a imagem até os do meio (o movimento medido pelo OpenCV): os
-   quadros saem sem tremer, e o servidor leva minutos, não horas. Onde o movimento não explica o quadro, como numa troca de cena, ela
-   passa por ele também.
+4. Ela passa por um quadro a cada tantos, e o que ela acrescentou anda com a imagem até os do meio (o movimento medido pelo OpenCV):
+   os quadros saem sem tremer, e o servidor leva minutos, não horas. Quanto mais o movimento explica os do meio, mais longe fica o
+   quadro seguinte dela (PASSOS). Onde ele não explica, como na textura que gira rápido, fica a firmeza do próprio quadro, que custa
+   pouco, e nos quadros dela também, para a imagem não pulsar. Só o quadro que nada explica, o de outra cena, passa por ela também.
 
 O som é o mesmo. Programa à parte, com prioridade baixa, para o OpenCV e a rede ficarem fora da memória dos robôs:
 
@@ -26,6 +27,7 @@ O som é o mesmo. Programa à parte, com prioridade baixa, para o OpenCV e a red
     python3 nitidez_do_video.py contar [QUANTOS]     a largura das beiradas dos próximos vídeos da fonte, só os números
     python3 nitidez_do_video.py amostras [QUANTAS]   os próximos fracos, com o antes e o depois lado a lado, nos casos do Claude
 """
+import collections
 import glob
 import json
 import logging
@@ -54,8 +56,10 @@ FRACA = 3.5                             # px: a beirada do vídeo bom tem uns 2,
 # --- A rede ---
 BEIRADA_NA_REDE = 1.3                   # px que a beirada tem no quadro que entra nela
 MENOR, MAIOR = 200, 420                 # px de largura do quadro que entra nela: menor, o desenho some; maior, demora demais
-PASSO = 4                               # ela passa por um quadro a cada tantos
-SEM_EXPLICACAO = 0.72                   # de 0 a 1: abaixo disso, em média, o movimento não explica o quadro, e ela passa por ele
+# Ela passa por um quadro a cada tantos, por quanto o movimento explicou os do bloco de antes, no pior deles (de 0 a 1): o vídeo sai
+# com um quinto a um terço do tempo a menos, com o mesmo desenho e sem tremer (medido em 28/12/2026).
+PASSOS = ((8, 0.93), (6, 0.75), (4, 0.0))
+SEM_EXPLICACAO = 0.35                   # de 0 a 1: abaixo disso, em média, o quadro é de outra cena, e ela passa por ele
 # 0 a 255: quanto o refeito, borrado de novo, pode fugir do de antes, e mais esta parte do contraste dali (na beirada forte, a menor
 # diferença de lugar já pesa); e em volta de quantos px.
 TOLERANCIA, DO_CONTRASTE, EM_VOLTA = 3.0, 0.05, 6.0
@@ -287,6 +291,8 @@ class Nitidez:
         self.px, self.py = np.meshgrid(np.arange(self.do_movimento[0], dtype=np.float32),
                                        np.arange(self.do_movimento[1], dtype=np.float32))
         self.passadas = 0
+        self.explicou = None            # o pior quadro do bloco, de 0 a 1 (None: nenhum quadro do meio ainda)
+        self.mapa = None                # quanto o movimento explicou cada ponto do último quadro do meio, de 0 a 1
 
     def _borrado(self, imagem, quanto):
         return self.cv2.GaussianBlur(imagem, (0, 0), quanto)
@@ -312,6 +318,11 @@ class Nitidez:
         return min((float(np.abs(antes - self._borrado(feito, self.borrao * vezes / 2))[beiradas].mean()), self.borrao * vezes)
                    for vezes in BORROES)[1]
 
+    def firmeza(self, antes):
+        """O que a firmeza acrescenta ao quadro (grande): barata, vai onde a rede não vale e onde o movimento não o explica."""
+        firme = self.np.clip(antes + FIRMEZA * (antes - self._borrado(antes, RAIO_DA_FIRMEZA)), 0, 255)
+        return ((firme - antes) * (1 - DO_DE_ANTES)).astype(self.np.float32)
+
     def detalhe(self, quadro, antes):
         """O que a rede acrescenta ao quadro (antes é ele ampliado: grande), só onde ela não alisa nem inventa."""
         cv2, np = self.cv2, self.np
@@ -327,8 +338,7 @@ class Nitidez:
         cinza, vizinhos = self._borrado(cv2.cvtColor(antes, cv2.COLOR_BGR2GRAY), 1.0), np.ones((15, 15), np.uint8)
         contraste = self._borrado(cv2.dilate(cinza, vizinhos) - cv2.erode(cinza, vizinhos), EM_VOLTA)
         vale = np.exp(-(self._borrado(foge, EM_VOLTA) / (TOLERANCIA + DO_CONTRASTE * contraste)) ** 2)[..., None]
-        firme = np.clip(antes + FIRMEZA * (antes - self._borrado(antes, RAIO_DA_FIRMEZA)), 0, 255)
-        return ((feito * vale + firme * (1 - vale) - antes) * (1 - DO_DE_ANTES)).astype(np.float32)
+        return ((feito - antes) * vale * (1 - DO_DE_ANTES) + self.firmeza(antes) * (1 - vale)).astype(np.float32)
 
     def levado(self, detalhe, do_quadro, ao_quadro):
         """(o detalhe de um quadro na posição de outro, quanto o movimento explica cada ponto, de 0 a 1), pelos dois em pequeno."""
@@ -337,14 +347,15 @@ class Nitidez:
         volta = cv2.remap(do_quadro, self.px + anda[..., 0], self.py + anda[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         foge = self._borrado(np.abs(volta.astype(np.float32) - ao_quadro.astype(np.float32)), 2.0)
         explica = cv2.resize(np.exp(-(foge / 9.0) ** 2), self.tela, interpolation=cv2.INTER_LINEAR)
+        self.explicou = min(float(explica.mean()), 1.0 if self.explicou is None else self.explicou)
         anda = cv2.resize(anda, self.tela, interpolation=cv2.INTER_LINEAR)
         em_x = self.x + anda[..., 0] * (self.tela[0] / self.do_movimento[0])
         em_y = self.y + anda[..., 1] * (self.tela[1] / self.do_movimento[1])
         return cv2.remap(detalhe, em_x, em_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), explica
 
     def do_meio(self, quadro, antes, chaves):
-        """O detalhe de um quadro entre duas chaves [(detalhe, pequeno, a que distância)]; None quando nenhuma delas o explica."""
-        np, pequeno = self.np, self.pequeno(quadro)
+        """O detalhe de um quadro entre duas chaves [(detalhe, pequeno, a que distância)]; None quando ele é de outra cena."""
+        np, pequeno, self.mapa = self.np, self.pequeno(quadro), None
         vindos = [(*self.levado(detalhe, da_chave, pequeno), longe) for detalhe, da_chave, longe in chaves]
         explica = np.maximum.reduce([parte for _detalhe, parte, _longe in vindos])
         if float(explica.mean()) < SEM_EXPLICACAO:
@@ -352,7 +363,18 @@ class Nitidez:
         pesos = [parte / longe for _detalhe, parte, longe in vindos]
         soma = np.add.reduce(pesos) + 1e-6
         juntos = np.add.reduce([detalhe * (peso / soma)[..., None] for (detalhe, _parte, _longe), peso in zip(vindos, pesos)])
-        return juntos * explica[..., None]
+        self.mapa = explica[..., None]
+        return juntos * self.mapa + self.firmeza(antes) * (1 - self.mapa)
+
+    def da_chave(self, antes, detalhe):
+        """O detalhe de um quadro que passou pela rede, com a firmeza onde o movimento não explicou o de logo antes: sem pulsar."""
+        mapa, self.mapa = self.mapa, None
+        return detalhe if mapa is None else detalhe * mapa + self.firmeza(antes) * (1 - mapa)
+
+
+def passo_seguinte(explicou):
+    """A quantos quadros a rede passa de novo, por quanto o movimento explicou o pior quadro do bloco de antes (None: não houve um)."""
+    return next(tantos for tantos, minimo in PASSOS if (explicou or 0.0) >= minimo)
 
 
 def refazer(video, destino, beirada, ate=ESPERA):
@@ -367,6 +389,8 @@ def refazer(video, destino, beirada, ate=ESPERA):
     nitidez, inicio = Nitidez(LARGURA, alta, beirada), time.monotonic()
     esperados = max(1, round(videos.duracao(video) * videos.QUADROS_POR_SEGUNDO))
     gravador, escritos = _gravador(video, destino, LARGURA, alta), 0
+    # (quadros, segundos) dos últimos blocos, para saber no começo se passaria do tempo: o passo muda no caminho.
+    ritmo = collections.deque(maxlen=3)
 
     def escrever(antes, detalhe):
         nonlocal escritos
@@ -376,24 +400,27 @@ def refazer(video, destino, beirada, ate=ESPERA):
     def fechar(bloco, chave):
         """Os quadros até o último do bloco, que vira a chave seguinte: devolve (detalhe, pequeno) dele."""
         *do_meio, ultimo = bloco
+        nitidez.explicou, comecou = None, time.monotonic()
         antes = nitidez.grande(ultimo)
         detalhe, pequeno = nitidez.detalhe(ultimo, antes), nitidez.pequeno(ultimo)
         for n, quadro in enumerate(do_meio, 1):
             ampliado = nitidez.grande(quadro)
             novo = nitidez.do_meio(quadro, ampliado, [(*chave, n), (detalhe, pequeno, len(bloco) - n)]) if chave else None
             escrever(ampliado, nitidez.detalhe(quadro, ampliado) if novo is None else novo)
-        escrever(antes, detalhe)
+        escrever(antes, nitidez.da_chave(antes, detalhe))
+        ritmo.append((len(bloco), time.monotonic() - comecou))
         return detalhe, pequeno
 
     try:
-        chave, bloco = None, []
+        chave, bloco, passo = None, [], 1
         for quadro in _quadros(video, min(largura, LARGURA), round(altura * min(largura, LARGURA) / largura / 2) * 2,
                                f"fps={videos.QUADROS_POR_SEGUNDO},", _faixa(video)):
             bloco.append(quadro)
-            if chave is None or len(bloco) == PASSO:
+            if len(bloco) == passo:
                 chave, bloco = fechar(bloco, chave), []
-                passou = time.monotonic() - inicio
-                if escritos > 2 * PASSO and passou / escritos * esperados > ate:
+                passo = passo_seguinte(nitidez.explicou)
+                por_quadro = sum(segundos for _quantos, segundos in ritmo) / sum(quantos for quantos, _segundos in ritmo)
+                if len(ritmo) == ritmo.maxlen and time.monotonic() - inicio + (esperados - escritos) * por_quadro > ate:
                     return {"motivo": DEMORADA}
         if bloco:
             fechar(bloco, chave)

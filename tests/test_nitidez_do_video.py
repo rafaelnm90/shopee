@@ -62,8 +62,8 @@ def test_o_fraco_sai_mais_nitido_no_tamanho_do_arquivo_e_com_o_mesmo_som(tmp_pat
     antes, destino = nitidez.medir(fraco), str(tmp_path / "nitido.mp4")
     feito = nitidez.refazer(fraco, destino, antes)
     assert feito["quadros"] == 14 and videos.medidas_na_tela(destino) == (1080, 1920) and videos.tem_audio(destino)
-    # A rede passa só pelas chaves (a 1ª, uma a cada PASSO e a última); o resto vem do movimento.
-    assert feito["pela_rede"] <= 1 + 14 // nitidez.PASSO + 1
+    # A rede passa só pelas chaves (a 1ª, uma a cada 4 ou mais e a última); o resto vem do movimento.
+    assert feito["pela_rede"] <= 1 + 14 // 4 + 1
     assert nitidez.medir(destino) < 0.7 * antes
     # E a cor é a mesma, medida nos valores do arquivo (P204 1 e a regra da Shopee: o produto igual ao do anúncio).
     np = pytest.importorskip("numpy")
@@ -74,7 +74,7 @@ def test_o_fraco_sai_mais_nitido_no_tamanho_do_arquivo_e_com_o_mesmo_som(tmp_pat
 @SEM_FFMPEG
 def test_a_troca_de_cena_no_meio_nao_mistura_as_duas(tmp_path):
     np = pytest.importorskip("numpy")
-    # A troca cai entre duas chaves (o quadro 6, com a rede no 4 e no 8).
+    # A troca cai entre duas chaves (o quadro 6, com a rede no 4 e a seguinte dele).
     quadros = [_cena(k) for k in range(6)] + [_cena(k, de=1) for k in range(6)]
     video, destino = _gravar(tmp_path / "duas.mp4", quadros, borrao=0.9), str(tmp_path / "nitido.mp4")
     assert nitidez.refazer(video, destino, nitidez.medir(video))["quadros"] == 12
@@ -94,6 +94,48 @@ def test_o_que_o_movimento_nao_explica_passa_pela_rede():
     # Uma da mesma cena já basta, e o detalhe dela vem quase inteiro.
     vindo = refaz.do_meio(quadro, refaz.grande(quadro), [(detalhe, refaz.pequeno(quadro), 1), (detalhe * 0, refaz.pequeno(outra), 3)])
     assert vindo is not None and 3.0 < float(vindo.mean()) <= 4.0
+
+
+def test_o_que_gira_rapido_fica_com_a_firmeza_do_proprio_quadro(monkeypatch):
+    # Um massageador de madeira girando sobre um tapete: a rede passava em 63 de 75 quadros, e o vídeo não ficava pronto a tempo.
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    pytest.importorskip("onnxruntime")
+    refaz, meio = nitidez.Nitidez(LARGURA, ALTURA, 5.0), ALTURA // 2
+    quadro, chave = _cena(0), _cena(0)
+    chave[meio:] = 0                    # nela, a metade de baixo é outra coisa: nenhum movimento leva ao que o quadro mostra ali
+    antes, detalhe = refaz.grande(quadro), np.full((ALTURA, LARGURA, 3), 9.0, np.float32)
+    feito = refaz.do_meio(quadro, antes, [(detalhe, refaz.pequeno(chave), 1)])
+    # Em cima, o que a rede acrescentou à chave; embaixo, a firmeza do próprio quadro, e nenhuma passada a mais.
+    assert refaz.passadas == 0 and abs(float(feito[:meio - 120].mean()) - 9.0) < 0.5
+    assert np.abs(feito[meio + 120:] - refaz.firmeza(antes)[meio + 120:]).mean() < 1.0
+    # O quadro da rede logo depois dele vai do mesmo jeito, para a imagem não pulsar de quatro em quatro quadros.
+    da_rede = refaz.da_chave(antes, detalhe)
+    assert abs(float(da_rede[:meio - 120].mean()) - 9.0) < 0.5
+    assert np.abs(da_rede[meio + 120:] - refaz.firmeza(antes)[meio + 120:]).mean() < 1.0
+    # Sem quadro do meio antes dele, vai inteiro.
+    assert refaz.da_chave(antes, detalhe) is detalhe
+
+
+@pytest.mark.parametrize("explicou, passo", [(None, 4), (0.4, 4), (0.8, 6), (0.93, 8), (1.0, 8)])
+def test_a_rede_vai_mais_longe_quanto_mais_o_movimento_explica(explicou, passo):
+    assert nitidez.passo_seguinte(explicou) == passo
+
+
+@SEM_FFMPEG
+def test_o_passo_alonga_no_video_calmo_e_volta_na_troca_de_cena(monkeypatch, tmp_path):
+    # Pedido de 27/12, 21h15: a nitidez refeita leva minutos. No vídeo que anda devagar, a rede passa por menos quadros.
+    passos, de_verdade = [], nitidez.passo_seguinte
+    monkeypatch.setattr(nitidez, "passo_seguinte", lambda explicou: passos.append((explicou, de_verdade(explicou))) or passos[-1][1])
+    # O desenho parado o movimento explica por inteiro. A troca cai no meio de um bloco.
+    quadros = [_cena(0)] * 26 + [_cena(0, de=1)] * 22
+    video, destino = _gravar(tmp_path / "duas.mp4", quadros, borrao=0.9), str(tmp_path / "nitido.mp4")
+    feito = nitidez.refazer(video, destino, 5.0)
+    assert feito["quadros"] == 48
+    assert [passo for _explicou, passo in passos] == [4, 8, 8, 8, 4, 8, 8]
+    # O bloco da troca é o que ninguém explica, e a rede passa por ele mais vezes, só nele.
+    assert min(explicou for explicou, _passo in passos[1:]) == passos[4][0] < nitidez.SEM_EXPLICACAO
+    assert feito["pela_rede"] < 1 + 48 // 4
 
 
 def test_a_trama_miuda_fica_como_era():
