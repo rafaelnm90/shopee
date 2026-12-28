@@ -22,7 +22,8 @@ correm até ele quando ela acha o foco (desenho_do_foco.py); e, no que é do ban
 desabotoa e se abre (desenho_do_paleto.py); no que vem na caixa, a caixa com o papel de seda dentro (desenho_da_seda.py); e, no que
 embala, o plástico esticado, que uma lâmina corta (desenho_do_plastico.py); e, no que é de carro ou de moto, o farol na garagem, que
 acende, e a luz dele cresce até encher a tela (desenho_do_farol.py); e, no que é de computador, a frase digitada num teclado com luz, no
-escuro, e o Enter, de onde a luz corre e deixa a imagem (desenho_do_teclado.py). O último quadro é o 1º do vídeo, para um emendar no outro.
+escuro, e o Enter, de onde a luz corre e deixa a imagem (desenho_do_teclado.py); e, no que é de escola, também a capa de um caderno, que
+vira na espiral, com a imagem no lugar da folha (desenho_do_caderno.py). O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
 [x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s, "carro": true, no farol do que é de carro}. Os
@@ -54,6 +55,7 @@ import desenho_da_seda
 import desenho_da_viseira
 import desenho_das_nuvens
 import desenho_do_cadarco
+import desenho_do_caderno
 import desenho_do_farol
 import desenho_do_foco
 import desenho_do_mostrador
@@ -70,9 +72,9 @@ LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embac
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
-TECLADO = "teclado"
+TECLADO, CADERNO = "teclado", "caderno"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
@@ -80,12 +82,13 @@ REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.
              NUVENS: desenho_das_nuvens.REVELACAO, FOLHINHA: desenho_da_folhinha.REVELACAO,
              MOSTRADOR: desenho_do_mostrador.REVELACAO, FOCO: desenho_do_foco.REVELACAO, VAPOR: desenho_do_vapor.REVELACAO,
              CADARCO: desenho_do_cadarco.REVELACAO, PALETO: desenho_do_paleto.REVELACAO, SEDA: desenho_da_seda.REVELACAO,
-             PLASTICO: desenho_do_plastico.REVELACAO, FAROL: desenho_do_farol.REVELACAO, TECLADO: desenho_do_teclado.REVELACAO}
+             PLASTICO: desenho_do_plastico.REVELACAO, FAROL: desenho_do_farol.REVELACAO, TECLADO: desenho_do_teclado.REVELACAO,
+             CADERNO: desenho_do_caderno.REVELACAO}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
                 PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05,
                 GIZ: 1.05, PORTA: 1.05, NUVENS: 1.05, FOLHINHA: 1.05, MOSTRADOR: 1.03, FOCO: 1.04, VAPOR: 1.05, CADARCO: 1.05,
-                PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05}
+                PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05, CADERNO: 1.05}
 
 # --- A frase ---
 
@@ -107,8 +110,8 @@ MEIO_NO_PALETO = 300                    # o dela no paletó: dentro da gola
 MEIO_NO_FAROL = 300                     # o dela na garagem: em cima do guidão da moto
 MEIO_NO_TECLADO = 300                   # o dela no escuro: em cima do teclado
 # De 70 a 650 px dos 720: o app corta 47 px de cada lado (edicao_video.VISIVEL_NO_APP), e a letra não encosta na beira da tela.
-# A do livro e a da porta são as de dentro da moldura; a do mostrador, a de dentro dos riscos dos minutos; e a do paletó, a de dentro da
-# gola.
+# A do livro e a da porta são as de dentro da moldura (a do caderno, igual à do livro, a da capa sem a espiral); a do mostrador, a de
+# dentro dos riscos dos minutos; e a do paletó, a de dentro da gola.
 LARGURA_DA_FRASE, LARGURA_NO_LIVRO, LARGURA_NA_PORTA, LARGURA_NO_MOSTRADOR, LARGURA_NO_PALETO = 580, 528, 482, 474, 440
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
@@ -1096,7 +1099,7 @@ class Cena:
                 VISEIRA: MEIO_NA_VISEIRA, PORTA: MEIO_NA_PORTA, FOLHINHA: MEIO_NA_FOLHINHA, MOSTRADOR: MEIO_NO_MOSTRADOR,
                 FOCO: MEIO_NO_FOCO, CADARCO: MEIO_NO_CADARCO, PALETO: MEIO_NO_PALETO,
                 FAROL: MEIO_NO_FAROL, TECLADO: MEIO_NO_TECLADO}.get(self.cena, MEIO_DA_FRASE)
-        larga = {LIVRO: LARGURA_NO_LIVRO, PORTA: LARGURA_NA_PORTA, MOSTRADOR: LARGURA_NO_MOSTRADOR,
+        larga = {LIVRO: LARGURA_NO_LIVRO, CADERNO: LARGURA_NO_LIVRO, PORTA: LARGURA_NA_PORTA, MOSTRADOR: LARGURA_NO_MOSTRADOR,
                  PALETO: LARGURA_NO_PALETO}.get(self.cena, LARGURA_DA_FRASE)
         self.frase = Frase(plano["frase"], self.revela, meio, larga, tinta)
         self.fogos = desenho_dos_fogos.Fogos(self.revela, E * self.frase.de, E * self.frase.ate) if self.cena == FOGOS else None
@@ -1115,6 +1118,8 @@ class Cena:
         self.vapor = desenho_do_vapor.Vapor(self.revela) if self.cena == VAPOR else None
         self.plastico = desenho_do_plastico.Plastico(self.revela) if self.cena == PLASTICO else None
         self.farol = desenho_do_farol.Farol(self.revela, bool(plano.get("carro"))) if self.cena == FAROL else None
+        self.caderno = desenho_do_caderno.Caderno(self.revela, desenho_do_caderno.tom_da_capa(plano.get("cor"))) \
+            if self.cena == CADERNO else None
         # O giz e o teclado escrevem a frase já pronta, antes do brilho que passa por ela nas outras.
         def inteira(quadro):
             self.frase.no_quadro(quadro, self.revela - 0.5, fica=True, inteira=True)
@@ -1186,6 +1191,9 @@ class Cena:
         elif self.cena == PORTA:
             # A frase vai pintada na porta e gira com ela.
             pronta = self.porta.no_tempo(imagem, lambda folha: self.frase.no_quadro(folha, min(t, self.revela), fica=True), t)
+        elif self.cena == CADERNO:
+            # A frase vai impressa na capa e gira com ela.
+            pronta = self.caderno.no_tempo(imagem, lambda capa: self.frase.no_quadro(capa, min(t, self.revela), fica=True), t)
         elif self.cena == NUVENS:
             # A frase vai no céu, atrás das nuvens, e a névoa a cobre.
             pronta = self.nuvens.no_tempo(imagem, lambda ceu: self.frase.no_quadro(ceu, t, fica=True), t)

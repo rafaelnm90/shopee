@@ -2,20 +2,20 @@
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
-cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende e do teclado (cena_da_frase.py). Os três primeiros, o da
-porta e o do paletó, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm
-no `game-sound-effects@0.2.5`, do npm; o do teclado, com teclas gravadas, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm; os outros
-são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta, a
-folha, o ponteiro, a mão, o nó, o botão, a luz ou a tecla se mexe no desenho
+cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado e da capa do caderno (cena_da_frase.py). Os três
+primeiros, o da porta e o do paletó, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do
+Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado e o do caderno, com teclas, folha e livro gravados, livres também (CC0):
+o `sfx-brain-kit@1.0.1`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a
+água, a viseira, o apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla ou a capa se mexe no desenho
 (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
 desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
 desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
-desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado, que o som lê de lá): mudou o tempo lá, muda
-aqui.
+desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado, que o som lê de lá;
+desenho_do_caderno.VIRA): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
-     (a do pacote: a que tem public/sounds; a das teclas: a que tem audio/keyboard)
+     (a do pacote: a que tem public/sounds; a das teclas: a que tem audio/keyboard, com a folha e o livro em audio/everyday-props)
 """
 import os
 import subprocess
@@ -508,6 +508,38 @@ def farol(_pacote):
     return (som + abre * (0.62 * sopro / np.abs(sopro).max() + 0.20 * corpo)) * np.clip((1.55 - t) / 0.18, 0, 1)
 
 
+def gravado(pacote, pasta, nome):
+    """Um som gravado do sfx-brain-kit, no tom dele, começando no ataque e com o pico em 1."""
+    arquivo = os.path.join(pacote, "audio", pasta, f"{nome}.wav")
+    bruto = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(R), "-f", "f32le", "-"],
+                           capture_output=True, check=True).stdout
+    som = np.frombuffer(bruto, np.float32).astype(np.float64)
+    som = som / np.abs(som).max()
+    return som[max(0, np.argmax(np.abs(som) > 0.05) - 24):]
+
+
+def caderno(pacote):
+    """
+    A capa dura que vira na espiral: ela descola e corre no ar, uma folha pesada, mais grave que a de papel fino; os anéis de arame tilintam
+    baixinho enquanto ela gira; e ela deita na mesa, com o baque macio de um livro.
+    """
+    dura, deita = 1.05, 0.84                                # s: a revelação, e quando ela chega ao outro lado (desenho_do_caderno.VIRA)
+    som = np.zeros(int((dura + 0.55) * R))
+    t = np.arange(len(som)) / R
+    por(som, no_tom(gravado(pacote, "everyday-props", "props-page-turn"), 0.62), 0.02, 0.95)
+    vento = filtrado(SORTE.standard_normal(len(t)), 120, 700)
+    som += 0.34 * vento / np.abs(vento).max() * np.exp(-((t - 0.40) / 0.16) ** 2)
+    for quando, tom, forca in ((0.13, 3150, 0.7), (0.21, 4120, 0.5), (0.30, 2780, 1.0), (0.37, 3640, 0.6), (0.47, 4480, 0.5),
+                               (0.58, 3010, 0.6)):
+        depois = np.maximum(t - quando, 0)
+        toque = sum(peso * np.sin(2 * np.pi * tom * vezes * depois) for vezes, peso in ((1, 1.0), (1.52, 0.5), (2.31, 0.3)))
+        som += 0.035 * forca * toque * np.exp(-depois / 0.045) * (t >= quando)
+    por(som, no_tom(gravado(pacote, "everyday-props", "props-book-close"), 0.72), deita, 0.62)
+    depois = np.maximum(t - deita, 0)
+    som += 0.30 * np.sin(2 * np.pi * (64 * depois + 26 * (1 - np.exp(-depois * 26)) / 26)) * np.exp(-depois / 0.07) * (t >= deita)
+    return som * np.clip((dura + 0.50 - t) / 0.12, 0, 1)
+
+
 ANTES_DO_ENTER = 2.50                           # s: do começo do som à revelação (cena_da_frase.SONS)
 
 
@@ -520,12 +552,7 @@ def teclado(pacote):
     import cena_da_frase
 
     def tecla(nome):
-        arquivo = os.path.join(pacote, "audio", "keyboard", f"keyboard-{nome}.wav")
-        bruto = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(R), "-f", "f32le", "-"],
-                               capture_output=True, check=True).stdout
-        som = np.frombuffer(bruto, np.float32).astype(np.float64)
-        som = som / np.abs(som).max()
-        return som[max(0, np.argmax(np.abs(som) > 0.05) - 24):]
+        return gravado(pacote, "keyboard", f"keyboard-{nome}")
     letras, espaco = [tecla(f"letter-{forca}") for forca in ("medium", "soft", "firm")], tecla("space-medium")
     som = np.zeros(int((ANTES_DO_ENTER + 1.05) * R))
     t = np.arange(len(som)) / R - ANTES_DO_ENTER
@@ -548,10 +575,10 @@ def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
-                      ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado)):
+                      ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno)):
         if so_este not in ("", nome):
             continue
-        som = faz(das_teclas if faz is teclado else pacote)
+        som = faz(das_teclas if faz in (teclado, caderno) else pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
             arquivo.setnchannels(1)

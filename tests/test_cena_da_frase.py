@@ -590,13 +590,17 @@ def test_a_lousa_so_vai_no_que_e_de_escola(banco):
     for nome in ("Kit 100 Canetas Coloridas", "Lápis de Cor 48 Cores", "Marca Texto Pastel", "Apontador Elétrico",
                  "Brinquedo de Alfabetização", "Quadro Negro Infantil"):
         assert cena_da_frase.de_escola(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "lousa", nome
-    # No caderno, na mochila e no estojo, pelas palavras vão a capa dura e o zíper; a lousa se reveza com eles quando a IA dá as duas.
-    for nome, das_palavras in (("Caderno Inteligente A5", "livro"), ("Mochila Escolar Infantil", "ziper"), ("Estojo Escolar Box", "ziper"),
-                               ("Lancheira Térmica", "ziper")):
+    # No caderno vai a capa dele, e, na mochila e no estojo, pelas palavras, o zíper; a lousa se reveza com elas quando a IA dá as duas.
+    for nome, das_palavras in (("Caderno Inteligente A5", "caderno"), ("Mochila Escolar Infantil", "ziper"),
+                               ("Estojo Escolar Box", "ziper"), ("Lancheira Térmica", "ziper")):
         assert cena_da_frase.de_escola(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == das_palavras, nome
     db.salvar_config(cena_da_frase.CHAVE, {})
     textos = {"gancho": FRASE, "cenas": ["livro", "lousa", "luz"], "por_cima": []}
-    assert sorted(cena_da_frase.escolher(textos, "Caderno Inteligente A5") for _ in range(4)) == ["livro", "livro", "lousa", "lousa"]
+    assert [cena_da_frase.escolher(textos, "Caderno Inteligente A5") for _ in range(4)] == ["caderno", "livro", "caderno", "lousa"]
+    # Sem a escolha da IA, a lousa se reveza com a capa do caderno, em vez de abrir todos os vídeos de escola (28/12/2026).
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    da_escola = [cena_da_frase.escolher({"gancho": FRASE}, "Kit 100 Canetas Coloridas") for _ in range(4)]
+    assert da_escola in (["lousa", "caderno"] * 2, ["caderno", "lousa"] * 2)
     for nome in ("Caneta Delineador", "Lápis de Olho Preto", "Caneta Touch para Celular", "Caneta Tira Manchas", "Estojo de Maquiagem",
                  "Mochila de Viagem", "Borracha da Geladeira", "Quadro Decorativo", "Livro de Receitas", "Tapete de Sala"):
         assert not cena_da_frase.de_escola(nome, "Olha isso"), nome
@@ -643,6 +647,43 @@ def test_o_som_do_giz_vem_antes_e_o_do_apagador_em_tres_passadas():
         inicio = comeca + k * passada
         assert forca(inicio + 0.15, 0.12) > 1.4 * forca(inicio + passada - 0.02, 0.05), k
     assert forca(len(som) / taxa - 0.1, 0.1) < 0.02
+
+
+def test_a_capa_do_caderno_vira_na_espiral_e_a_camera_a_deixa_fora_da_tela(tmp_path):
+    """A abertura do vídeo que o Claude fez para um kit de volta às aulas (28/12/2026)."""
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_caderno as desenho
+    assert desenho.tom_da_capa([20, 20, 20]) == desenho.tom_da_capa(None) == desenho.AZUL
+    rosa = desenho.tom_da_capa([232, 90, 150])
+    assert max(rosa) <= desenho.FUNDO_DA_COR and rosa[0] > rosa[2] > rosa[1]            # a cor do produto, funda, para o ouro aparecer
+    cena, revela = _desenho(tmp_path, "caderno")
+    dura = cena_da_frase.REVELACAO["caderno"]
+    fechado, no_fim = _no_tempo(cena, revela - 0.02).astype(int), _no_tempo(cena, revela + dura).astype(int)
+    # Fechado, a mesa de madeira à esquerda, a espiral no lugar dela e a capa azul no resto; a frase no meio da capa que se vê.
+    r, _g, b = (fechado[700:760, :, k] for k in range(3))
+    assert (r - b)[:, 4:40].mean() > 40 and (b - r)[:, 130:700].mean() > 30
+    arame = fechado[:, round(desenho.ESPIRAL) - 14:round(desenho.ESPIRAL) + 14].min(2)
+    assert (arame > 200).mean() > 0.02 and (fechado[:, 130:700].min(2)[700:] > 200).mean() < 0.002
+    # A capa vira de lado a lado, sempre para a frente, e a câmera anda atrás dela.
+    como = [cena.caderno.como_esta(revela + k * dura / 20) for k in range(21)]
+    assert como[0] == (0.0, 0.0) and como[-1] == (180.0, 1.0) and como == sorted(como)
+    perto = lambda parte, de, ate: float(numpy.abs(_no_tempo(cena, revela + parte * dura).astype(int) - no_fim)[:, de:ate].mean())
+    # No meio, o vídeo já aparece à direita, com a capa ainda à esquerda; no fim, a espiral e a mesa saíram, e só ele fica.
+    assert perto(0.40, 560, 720) < 0.6 * perto(0.05, 560, 720) and perto(0.40, 0, 90) > 25 and perto(0.999, 0, 720) < 3
+
+
+@SEM_FFMPEG
+def test_o_som_da_capa_comeca_com_a_folha_e_acaba_com_ela_deitando():
+    numpy = pytest.importorskip("numpy")
+    nome, comeca, _volume = cena_da_frase.SONS["caderno"]
+    arquivo, taxa = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), 44100
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int((comeca + de) * taxa):int((comeca + de + dura) * taxa)] ** 2).mean()))
+    # Ela corre no ar no meio do giro e bate quando chega ao outro lado, já quase no fim da revelação.
+    assert forca(0.35, 0.15) > 0.05 and forca(0.84, 0.10) > 3 * forca(1.02, 0.10)
+    assert forca(len(som) / taxa - comeca - 0.1, 0.1) < 0.01
 
 
 def test_a_porta_so_vai_no_que_e_da_casa_e_nunca_por_sorteio(banco):
@@ -1099,6 +1140,8 @@ def test_o_bipe_toca_na_hora_em_que_os_cantos_ficam_verdes():
                  "Mouse Pad Grande", "Cadeira Gamer Reclinável"),
      ("Teclado Musical Infantil", "Mochila para Notebook", "Capa para Notebook 15,6", "Kit 10 pcs de Pregadores", "Camiseta Gamer",
       "Fechadura Digital com Teclado", "Webcam Full HD", "Mickey Mouse de Pelúcia", "Mousse para Cabelo", "Panela", "Tapete de Sala")),
+    ("caderno", ("Caderno Universitário 10 Matérias", "Fichário Argolado A4", "Kit Escolar Completo", "Lancheira Escolar"),
+     ("Uniforme Escolar", "Livro de Receitas", "Capinha para Tablet Escolar", "Panela", "Tapete de Sala")),
 ])
 def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, serve, nao_serve):
     eh = cena_da_frase.SO_NO_PRODUTO[cena]

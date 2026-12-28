@@ -938,3 +938,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       aparecia antes da hora;
     - o som que acompanha uma frase de tamanho variável é contado do fim para trás, e o que sobra no começo dele sai. No ffmpeg, depois de
       cortar e adiar o som, contar os tempos de novo (`asetpts=N/SR/TB`): sem isso, o silêncio da frente some, e tudo toca antes da hora.
+105. **O kit em peças separadas, e a lista que se risca (28/12).** A foto do anúncio trazia quatro peças soltas num fundo branco (tênis,
+    boné, óculos e relógio). Não havia cena para mostrar um kit assim, e saiu uma: a folha de um caderno com a lista escrita à mão, cada
+    peça que cai nela na batida da música, e um lápis vermelho que marca o item uma batida depois. O que ele ensinou:
+    - a história se entende sem som e sem ler tudo: a lista promete, cada queda cumpre um pedaço, e "um kit só!" fecha a conta;
+    - a peça que espera não some atrás da que cai: as quedas ficam mais altas, e a de baixo continua à vista;
+    - o que é escrito na cena também foge da miniatura e da seta: "um kit" acabava a 8 px da miniatura, e a plaquinha cobria o calcanhar
+      do tênis. Conferir com o que o robô põe por cima, e não só na cena limpa;
+    - recortar cada peça da foto pede olho em três lugares: a sombra do chão embaixo do sapato, o vão da alça que fica branco, e a haste
+      fina que o recorte come;
+    - a abertura saiu da própria cena: o caderno fechado, com a frase na capa, que vira e mostra a folha. A do robô é a mesma, com o vídeo
+      no lugar da folha.
