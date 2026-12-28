@@ -937,6 +937,25 @@ def test_dois_clique_aqui_na_mesma_pagina_sao_dois_links(monkeypatch, tmp_path):
                      ("A planilha", "https://exemplo.com/3")] and len(segurados) == 3
 
 
+def test_o_endereco_escrito_no_meio_da_frase_tambem_e_um_link(monkeypatch, tmp_path):
+    # Nas aulas 16, 18, 20, 22 e 23 do curso 37 (28/12/2026), o guia vinha numa frase, sem ser um link, e não foi lido; na 28, uma linha
+    # com dois endereços abriu só o primeiro. O que um aluno escreve nos comentários nunca é aberto.
+    frases = ["Guia dos efeitos visuais: https://claude.ai/artifact/guia.", "https://claude.ai/artifact/outro https://exemplo.pro/pedidos",
+              "Comentários", "olhem isto https://exemplo.pro/do-aluno"]
+    assert cursos_guardados.enderecos_no_texto(frases) == [
+        "https://claude.ai/artifact/guia", "https://claude.ai/artifact/outro", "https://exemplo.pro/pedidos"]
+    aula = dict(AULAS_DO_QUADRO[1], links=["https://claude.ai/artifact/outro"], textos=frases[:2])
+    monkeypatch.setattr(cursos_robo, "guardar_a_tela", lambda _d, _caminho: None)
+    monkeypatch.setattr(cursos_guardados, "_rolar", lambda _d, _pausa, **_: None)
+
+    class Celular:
+        def dump_hierarchy(self):
+            return _tela_do_quadro(aula, descida=600)
+    _textos, links, _telas, _anexos, _ditos = cursos_guardados._ler_a_pagina(Celular(), str(tmp_path), _nada)
+    assert [endereco for _texto, endereco in links] == ["https://claude.ai/artifact/outro", "https://claude.ai/artifact/guia",
+                                                        "https://exemplo.pro/pedidos"]
+
+
 def test_a_pagina_sem_texto_nem_anexo_nao_fica_guardada(site, paginas, tmp_path):
     vazia = dict(AULAS_DAS_ABAS[1], textos=[])
     d = _com_a_lista(site, [vazia], _tela_das_abas, 32)

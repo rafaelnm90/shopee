@@ -3748,9 +3748,9 @@ def test_o_link_ja_lido_inteiro_noutra_aula_nao_e_lido_de_novo(bm, monkeypatch, 
         cursos_robo.descrever_a_aula_guardada(info))
     with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
         anotado = arquivo.read()
-    assert anotado.startswith("https://docs.exemplo.pro/d/dia01\n\nO mesmo link: já lido inteiro na aula 5:7, em ")
+    assert anotado.startswith("https://docs.exemplo.pro/d/dia01\n\nO mesmo link: já lido na aula 5:7, em ")
     with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
-        assert "já lido inteiro na aula 5:7" in arquivo.read()
+        assert "já lido na aula 5:7" in arquivo.read()
     # A aula que só apontou para a leitura de outra não entra na memória no lugar dela.
     memoria = db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {})
     assert {(lido["curso"], lido["aula"]) for lido in memoria.values()} == {(5, 7)}
@@ -4276,6 +4276,49 @@ def test_o_documento_do_google_maior_que_o_limite_de_telas_fica_marcado(bm, monk
         documento = json.load(arquivo)[1]
     assert ok and documento["telas"] == 2 and documento["no_limite"] is True
     assert "parou no limite de 2 telas, sem chegar ao fim" in cursos_robo.resumo_do_link(documento)
+
+
+def test_o_guia_da_aula_e_lido_ate_o_fim_e_a_pagina_de_outro_site_diz_que_continua(bm, monkeypatch, tmp_path):
+    # Nas aulas do curso 37 (28/12/2026), o guia que o professor escreveu tem cinco etapas, e as 6 telas acabavam na 2ª, com o resumo
+    # dizendo "já lido inteiro" nas aulas seguintes: o guia vai até o fim, e a página de outro site, que para nas telas dela, diz isso.
+    monkeypatch.setattr(cursos_robo, "TELAS_DO_LINK", 1)
+    lidos = {}
+    for aula, endereco in enumerate(("https://claude.ai/artifact/teste", "https://exemplo.pro/produto"), 8):
+        monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / f"aulas{aula}"))
+        site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+        site.conteudo_do_pdf = _pdf_com_links(endereco.encode())
+        pasta, _info = cursos_robo.guardar_a_aula_sem_video(site, 5, aula, **SEM_ESPERA)
+        with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+            lidos[endereco] = json.load(arquivo)[1]
+        with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
+            assert ("Rodapé da página" in arquivo.read()) == ("claude.ai" in endereco)
+    guia, outro = lidos.values()
+    assert guia["telas"] == 2 and not guia.get("continua") and not guia.get("no_limite")
+    assert outro["telas"] == 1 and cursos_robo.resumo_do_link(outro).endswith("a página pode continuar depois da última tela")
+    for endereco in ("https://claude.ai/public/artifacts/abc", "https://professor.notion.site/Guia-123", "https://www.notion.so/Guia-123"):
+        assert cursos_robo.GUIA_DA_AULA.match(endereco), endereco
+    for endereco in ("https://claude.com/download", "https://claude.ai/new", "https://exemplo.pro/?u=https://claude.ai/artifact/x"):
+        assert not cursos_robo.GUIA_DA_AULA.match(endereco), endereco
+
+
+def test_o_guia_da_aula_so_conta_como_lido_com_a_leitura_que_chegou_ao_fim(bm, monkeypatch, tmp_path):
+    # As leituras de antes, de 6 telas, seguem na memória dos links por 7 dias: elas valem para as páginas dos outros sites, e não para
+    # o guia, que é lido de novo, agora inteiro.
+    import db
+    guia, outro = "https://claude.ai/artifact/teste", "https://exemplo.pro/produto"
+    antes = {"curso": 37, "aula": 24, "em": cursos_robo._texto(cursos_robo._agora(None)), "telas": 6, "linhas": 90}
+    db.salvar_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {cursos_robo.marca_do_link(endereco): antes for endereco in (guia, outro)})
+    abertos = []
+    monkeypatch.setattr(cursos_robo, "abrir_o_link", lambda _d, endereco, *_: abertos.append(endereco) or {"telas": 30, "voltou": True})
+    os.makedirs(tmp_path / "aula")
+    achados = [("Guia", guia), ("Produto", outro)]
+    itens, _porque = cursos_robo._abrir_os_links(None, str(tmp_path / "aula"), achados, lambda _s: None, lambda: "", memoria=True)
+    assert abertos == [guia] and itens[1]["ja_lido"]["aula"] == 24
+    with open(tmp_path / "aula" / "links.json", "w", encoding="utf-8") as saida:
+        json.dump(itens, saida)
+    assert cursos_robo.guardar_os_links_lidos(str(tmp_path / "aula"), 37, 26) == 1
+    cursos_robo._abrir_os_links(None, str(tmp_path / "aula"), achados, lambda _s: None, lambda: "", memoria=True)
+    assert abertos == [guia]
 
 
 def test_o_video_curto_do_youtube_do_link_fica_so_na_1a_tela(bm, monkeypatch, tmp_path):

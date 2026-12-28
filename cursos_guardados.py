@@ -952,6 +952,21 @@ def links_na_tela(xml):
     return links
 
 
+def enderecos_no_texto(textos):
+    """
+    Os endereços escritos no meio das frases da página, na ordem e sem a pontuação do fim, só até os comentários dos alunos: nas aulas
+    16, 18, 20, 22 e 23 do curso 37 (28/12/2026), o "Guia dos efeitos: https://..." era só um texto, sem link nenhum, e o guia não foi
+    lido; na 28, a linha com dois endereços era um link só, para o primeiro.
+    """
+    achados = []
+    for texto in textos[:textos.index(TITULO_DOS_COMENTARIOS)] if TITULO_DOS_COMENTARIOS in textos else textos:
+        for achado in nova.LINK.findall(texto):
+            endereco = achado.rstrip(".,;:!?)]}\"'”»")
+            if endereco not in achados:
+                achados.append(endereco)
+    return achados
+
+
 def _ir_ao_texto(d, pausa):
     """No site das abas, a aba do texto aberta (a de Aulas mostra a lista)."""
     xml = d.dump_hierarchy()
@@ -970,7 +985,8 @@ def _rolar(d, pausa, para_cima=False):
 def _ler_a_pagina(d, pasta, pausa):
     """
     A página da aula lida do alto ao fim: uma foto de cada tela, o texto na ordem (com os comentários, sem os nomes), os links com o
-    endereço, os anexos e quantos comentários o site diz. (textos, [(texto, endereço)], telas, anexos, a conta ou None).
+    endereço (também o que só está escrito no texto, enderecos_no_texto), os anexos e quantos comentários o site diz. (textos,
+    [(texto, endereço)], telas, anexos, a conta ou None).
     """
     textos, links, telas, anexos, antes, ditos = [], [], 0, {}, None, None
     for _ in range(TELAS_DA_PAGINA):
@@ -994,6 +1010,8 @@ def _ler_a_pagina(d, pasta, pausa):
                 links.append(achado)
         nova.trazer_os_anexos(d, xml, pasta, anexos, pausa, anexos_na_tela, _tocar, pagina_de_aula)
         _rolar(d, pausa)
+    lidos = {cursos_robo.marca_do_link(endereco) for _texto_do_link, endereco in links}
+    links += [(endereco, endereco) for endereco in enderecos_no_texto(textos) if cursos_robo.marca_do_link(endereco) not in lidos]
     return textos, links, telas, list(anexos.values()), ditos
 
 

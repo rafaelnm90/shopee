@@ -4806,6 +4806,12 @@ DEDO_SEGURADO = 2.0
 TOQUES_LONGOS_POR_AULA = 40
 LINKS_POR_AULA = 20
 TELAS_DO_LINK = 6
+# O guia que o professor escreveu para a aula, com o passo a passo e os pedidos prontos, é conteúdo dela, e é lido até o
+# fim: nos do curso 37 (28/12/2026), as 6 telas acabavam na 2ª das cinco etapas. A página dos outros sites segue nas 6
+# telas (há a que nunca acaba, como a dos bancos de fotos), e o resumo do link diz que ela pode continuar.
+GUIA_DA_AULA = re.compile(r"^https?://(?:(?:www\.)?claude\.ai/(?:public/)?artifacts?/|(?:www\.)?notion\.so/"
+                          r"|[^/]+\.notion\.(?:site|so)/)", re.I)
+TELAS_DO_GUIA = 150
 # O documento do Google desenha o texto na página, e a leitura da tela não traz nenhum nó com ele (no pacote do curso
 # de 29/11/2026, o link de dentro do documento da aula 6 do curso 5 ficou só com a propaganda do app por cima): cada
 # tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até o fim (a tela que não muda mais) ou até
@@ -5474,7 +5480,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     """
     A página do link aberta numa guia nova do Chrome, pelo Android (o endereço nunca é escrito na barra da aula), e
     guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas;
-    o documento do Google, lido na foto de cada tela, até TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO). Na página, só o
+    o guia da aula, até o fim ou TELAS_DO_GUIA (GUIA_DA_AULA); o documento do Google, lido na foto de cada tela, até
+    TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO). Na página, só o
     Fechar (ou o "Agora não" da propaganda do app) e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa
     mental, conferido a cada tela, o Continuar da propaganda do app que só a foto mostra e os botões do próprio mapa
     (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
@@ -5528,10 +5535,13 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
             _guardar_a_foto_da_causa(d, foto_da_frente)
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
+    guia = app == PACOTE_DO_CHROME and bool(GUIA_DA_AULA.match(endereco))
     if info["baixou"] or info["nao_veio"]:
         telas = 0
     elif desenhado:
         telas = TELAS_DO_DOCUMENTO
+    elif guia:
+        telas = TELAS_DO_GUIA
     elif app == PACOTE_DO_CHROME and not CURTO_DO_YOUTUBE.match(endereco):
         telas = TELAS_DO_LINK
     else:
@@ -5585,8 +5595,11 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
         rolar_a_pagina(d, sem_embalo=desenhado)
         pausa(ESPERA_DA_ROLAGEM)
         tela = d.dump_hierarchy()
-    if desenhado and not chegou_ao_fim and not info["problema"] and info["telas"] >= telas:
-        info["no_limite"] = True
+    if not chegou_ao_fim and not info["problema"] and info["telas"] >= telas:
+        if desenhado or guia:
+            info["no_limite"] = True
+        elif telas == TELAS_DO_LINK and not info["mapa"]:
+            info["continua"] = True
     pausar_o_que_toca(d, pausa)
     if info["baixou"] or baixados_depois_da_marca(d):
         # O link que só baixou espera o arquivo terminar de chegar (trazer_o_baixado), para nada ficar no celular.
@@ -5631,6 +5644,8 @@ def resumo_do_link(item):
         partes.append(f"texto lido na foto em {item['pela_foto']} tela(s)")
     if item.get("no_limite"):
         partes.append(f"parou no limite de {item.get('telas', 0)} telas, sem chegar ao fim")
+    if item.get("continua"):
+        partes.append("a página pode continuar depois da última tela")
     if item.get("app") == "outro app":
         partes.append("abriu outro app")
     if item.get("de_novo"):
@@ -5679,7 +5694,7 @@ def resumo_do_link(item):
 CHAVE_DOS_LINKS_LIDOS = "curso_links_lidos"
 DIAS_DO_LINK_LIDO = 7
 LINKS_LIDOS_GUARDADOS = 500
-JA_LIDO = "já lido inteiro na aula {curso}:{aula}, em {quando} ({telas} tela(s)), não lido de novo"
+JA_LIDO = "já lido na aula {curso}:{aula}, em {quando} ({telas} tela(s)), não lido de novo"
 
 
 def marca_do_link(endereco):
@@ -5705,7 +5720,7 @@ def marca_do_link(endereco):
 
 
 def links_lidos(agora=None):
-    """As leituras inteiras de link que ainda valem: {marca: {"curso", "aula", "em", "telas", "linhas"}}."""
+    """As leituras de link que ainda valem: {marca: {"curso", "aula", "em", "telas", "linhas", "ate_o_fim"}}."""
     limite = _texto(_agora(agora) - timedelta(days=DIAS_DO_LINK_LIDO))
     return {marca: lido for marca, lido in (db.ler_config(CHAVE_DOS_LINKS_LIDOS, {}) or {}).items()
             if isinstance(lido, dict) and str(lido.get("em", "")) >= limite}
@@ -5746,7 +5761,8 @@ def guardar_os_links_lidos(pasta, curso, numero, agora=None):
     momento = _agora(agora)
     novos = {marca_do_link(item["endereco"]): {"curso": int(curso), "aula": int(numero), "em": _texto(momento),
                                                 "telas": int(item.get("telas") or 0),
-                                                "linhas": int(item.get("linhas") or 0)}
+                                                "linhas": int(item.get("linhas") or 0),
+                                                "ate_o_fim": not item.get("continua")}
              for item in itens if isinstance(item, dict) and _lido_inteiro(item)}
     if not novos:
         return 0
@@ -5788,11 +5804,15 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
     Cada endereço achado na aula aberto uma vez (abrir_o_link), na ordem da página, até LINKS_POR_AULA; o que não é
     uma página da internet (um e-mail, um telefone) só fica anotado. A aula que não volta depois de um link não para os
     outros (cada um abre pelo endereço; a noite abre a aula de novo pela lista). Para quando vigiar() diz o porquê. Com
-    memoria=True, o link já lido inteiro noutra aula (links_lidos) não abre: o link_NN.txt diz onde o texto está. (os
-    links com o que cada um deu, o porquê de parar ou "").
+    memoria=True, o link já lido noutra aula (links_lidos) não abre: o link_NN.txt diz onde o texto está; o guia da
+    aula só com a leitura que chegou ao fim. (os links com o que cada um deu, o porquê de parar ou "").
     """
     vistos, resultado = set(), []
     lidos = links_lidos() if memoria else {}
+
+    def ja_lido(endereco):
+        lido = lidos.get(marca_do_link(endereco))
+        return lido if lido and (lido.get("ate_o_fim") or not GUIA_DA_AULA.match(endereco)) else None
     for texto, endereco in achados:
         if endereco in vistos or len(resultado) >= LINKS_POR_AULA:
             continue
@@ -5805,8 +5825,8 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
             item["problema"] = NAO_E_PAGINA
-        elif lidos.get(marca_do_link(endereco)):
-            item["ja_lido"] = lidos[marca_do_link(endereco)]
+        elif ja_lido(endereco):
+            item["ja_lido"] = ja_lido(endereco)
             _anotar_o_link_ja_lido(pasta, len(resultado) + 1, endereco, item["ja_lido"])
         else:
             item.update(abrir_o_link(d, endereco, pasta, len(resultado) + 1, pausa, vigiar, e_a_aula))
