@@ -6393,7 +6393,7 @@ def _com_a_caixinha(video, textos, destino):
     porque = estilos_da_edicao.com_a_caixinha(video, textos["titulo"], novo)
     if not porque:
         return novo
-    registro_processos.registrar("shopee_video", caixinha_do_titulo.PROCESSO, "não saiu", porque, ok=False)
+    caixinha_do_titulo.nao_saiu(porque)
     _largar_o_corpo(novo)
     return ""
 

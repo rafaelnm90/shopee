@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 LIGADA = True                               # desligada nos testes, menos nos daqui
 PROCESSO = "edição do vídeo: caixinha no lugar do título"
-POSTA, FICOU = "posta", "o título ficou"
+POSTA, FICOU, NAO_SAIU = "posta", "o título ficou", "não saiu"
 UM_ROSTO, FAZ_FALTA = "taparia o rosto de alguém", "taparia o que a cena mostra"
 UMA_MARCA, SEM_A_IA = "é a marca ou o @ de alguém", "sem a resposta da IA"
 NAO_CABE = "o título não cabe na caixinha"
@@ -180,6 +180,11 @@ def _sem_o_titulo(textos, lugar, duracao):
     textos.update(titulo=list(lugar), por_cima=[coisa for coisa in textos.get("por_cima") or () if not atras(coisa)],
                   canto_ocupado=False, outro_canto_ocupado=False, legenda_no_video=False, texto_no_video=False, lugares=livres,
                   lugares_nos_momentos=[[0.0, round(duracao, 2), livres]])
+
+
+def nao_saiu(porque):
+    """No registro: o desenho da caixinha falhou na edição Normal, e o título dele ficou."""
+    registro_processos.registrar("shopee_video", PROCESSO, NAO_SAIU, porque, ok=False)
 
 
 def que_enchem(textos):

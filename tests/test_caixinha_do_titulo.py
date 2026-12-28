@@ -368,7 +368,7 @@ def test_a_caixinha_que_nao_sai_deixa_o_titulo_dele_sem_nada_nosso_por_cima(monk
     recebidos, bruto, destino = _edicao(monkeypatch, tmp_path, sai=False)
     anotado = {}
     assert edicao_video.editar_para_postar(bruto, b"foto", destino, "Gloss", anotar=anotado)[0] == ""
-    assert recebidos == [("bruto.mp4", True, edicao_video.SEM_LUGAR, None)] and _no_registro() == ("não saiu", estilos_da_edicao.SEM_O_DESENHO)
+    assert recebidos == [("bruto.mp4", True, edicao_video.SEM_LUGAR, None)] and _no_registro() == (caixinha.NAO_SAIU, estilos_da_edicao.SEM_O_DESENHO)
     # O rascunho que foi com ela e, no Editar, não consegue a caixinha: fica como estava.
     com_ela = dict(anotado["refazer"], escolhas=dict(anotado["refazer"]["escolhas"], **{edicao_video.NA_CAIXINHA: ["Gloss"]}))
     assert edicao_video.refazer_para_postar(bruto, b"foto", destino, com_ela) == (edicao_video.SEM_A_CAIXINHA, "")
