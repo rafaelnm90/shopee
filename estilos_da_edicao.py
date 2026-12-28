@@ -647,7 +647,9 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     2, nenhum: o errado não vai para a tela. das_imagens: a historinha já foi escrita com as imagens na mão (textos_dos_momentos); se a
     IA recusa a metade dela ou mais, está lendo a piada ao pé da letra: num exemplo de 27/12/2026, a da mochila virou "Estojo solto",
     "Muitas divisórias" e "Mochila completa". Aí ela fica, menos o que diz outra cor, outro cômodo ou outro lugar (_de_outra_imagem).
-    Na Zoeira (estilo), a piada recusada também fica quando o texto novo só descreve a imagem ou não serve.
+    A linha dela recusada também fica, menos a que narra um gesto que a imagem não mostra (_so_da_mao): em 15 recusas das amostras de 27 e
+    28/12/2026, o texto novo era sempre pior ("O marrom serve para tudo" virava "Mostro o gloss marrom claro"). Na Zoeira (estilo), a do
+    gesto fica quando o novo não serve.
     diario: a lista do textos_dos_momentos, que recebe também uma linha de cada texto conferido (NA_CONFERENCIA), para as amostras.
     """
     olhados = curtos[1:] if fixo else curtos
@@ -674,12 +676,16 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
         if (resposta.get("combina") is not False or ao_pe_da_letra) and not _de_outra_imagem(texto["texto"], vista):
             certos.append(texto)
             continue
+        if das_imagens and not _so_da_mao(texto["texto"]) and not _de_outra_imagem(texto["texto"], vista):
+            certos.append(texto)
+            ficaram += 1
+            continue
         novo = _textos_curtos([{"inicio": texto["inicio"], "texto": resposta.get("outro"), "forte": resposta.get("forte")}],
                               duracao, do_produto, nome=nome)
         ditos = {outro["texto"].lower() for outro in curtos + certos}
         if novo and novo[0]["texto"].lower() not in ditos and not ELOGIO_VAZIO.search(novo[0]["texto"]) \
                 and not SO_DESCREVEM & set(edicao_video._sem_acento(novo[0]["texto"])) \
-                and not E_UMA_ORDEM.match(novo[0]["texto"]) and not NARRA_A_MAO.match(novo[0]["texto"]) \
+                and not E_UMA_ORDEM.match(novo[0]["texto"]) and not _so_da_mao(novo[0]["texto"]) \
                 and not _de_outra_imagem(novo[0]["texto"], vista) and not _comprido(novo[0]["texto"], fim - inicio):
             certos.append(dict(novo[0], **({"fim": texto["fim"]} if texto.get("fim") else {})))
             trocados += 1
@@ -691,7 +697,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, AO_PE_DA_LETRA if ao_pe_da_letra else COM_A_IMAGEM,
                                  (f"{recusados} recusado(s), " if ao_pe_da_letra else "")
                                  + f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}"
-                                 + (f", {ficaram} piada(s) fica(m)" if ficaram else ""), ok=None)
+                                 + (f", {ficaram} fica(m)" if ficaram else ""), ok=None)
     prontos = curtos[:1] * bool(fixo) + certos
     return prontos if len(prontos) >= 2 else []
 
@@ -766,6 +772,13 @@ PELA_MINHA_MAO = re.compile(
     r"|dobrei|enrolei|toquei|passei|olhei|li|conferi|senti|mexi|examinei|analisei|medi|testei|guardei|mostro|coloco|abro|fecho|tiro|passo"
     r"|seguro|encaixo|puxo) (?!.*\b(?:e|pra?)\b|.*\bpara (?!ver\b|mostrar\b|testar\b))", re.IGNORECASE)
 MUITAS_PELA_MAO = 3
+
+
+def _so_da_mao(texto):
+    """O texto só conta o gesto da mão ("Encaixei o estojo no bolso", "Abriu a tampa")?"""
+    return bool(PELA_MINHA_MAO.match(texto) or NARRA_A_MAO.match(texto))
+
+
 # A ordem a quem vê: "Toque no pompom", que a conferência pôs no lugar de "Achei o pompom" na mesma mochila, parece a seta do produto.
 E_UMA_ORDEM = re.compile(
     r"^(?:toque|encaixe|aperte|puxe|gire|abra|feche|guarde|coloque|ponha|pegue|lave|use|leve|sinta|veja|olhe|repare|note|confira"

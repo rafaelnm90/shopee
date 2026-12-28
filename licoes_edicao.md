@@ -972,3 +972,5 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - a legenda não separa o "de" do nome dele: "ESSE CONJUNTO DE TAÇAS", e não "DE TAÇAS" abrindo a linha seguinte;
     - o título do criador pode ser branco numa parede clara. Olhar o alto do bruto ampliado antes de dizer que ele não tem título;
     - o produto de festa que passou não se edita: potes de Natal em 28/12 não vendem a ninguém.
+    - o texto diz o que a pessoa ganha ou sente, e não o que a mão faz: "O marrom serve para tudo", e não "Mostro o gloss marrom claro". Quem vê
+      já está vendo a mão.
