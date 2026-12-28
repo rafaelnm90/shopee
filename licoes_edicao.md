@@ -907,3 +907,10 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não
     carregaram em 30 s. A linha de comando (`npx remotion still` e `render`, com `--timeout=120000`) funciona com o
     proxy. **Regra:** quadros de prova pela linha de comando ou tirados do render inteiro.
+
+101. **Vídeo cheio de defeitos não se conserta: pula (27/12, 22h36).** O da piscina voltou quatro vezes. A foto do criador saiu, a faixa ficou
+    feia; a faixa saiu, a imagem ficou mole; a imagem ficou nítida, a última palavra estava cortada. O Rafael concluiu que não usaria esse
+    vídeo, e tinha razão: eram três defeitos da origem, e as horas de conserto dariam uns três vídeos novos. **Regra:** ao abrir o bruto,
+    antes de escrever o plano, contar os defeitos que já vêm nele (a nitidez, da lição 99; o fim da fala, da lição 100; foto, título ou marca
+    de outra pessoa por cima). Um só, consertar. Dois ou mais, devolver com o porquê no `avisos.json` e pedir outro, a não ser que o Rafael
+    tenha escolhido aquele vídeo.
