@@ -245,11 +245,12 @@ def curso_so_de_madrugada(monkeypatch):
 def sem_o_leitor_de_texto(monkeypatch):
     """
     O leitor do texto do criador (o tesseract), a medida dos rostos, a nitidez refeita, a fala cortada, os defeitos da origem, a caixinha
-    no lugar do título e o caderno da edição: só os testes deles os ligam.
+    no lugar do título, a estrela da IA e o caderno da edição: só os testes deles os ligam.
     """
     import caderno_da_edicao
     import caixinha_do_titulo
     import defeitos_da_origem
+    import estrela_da_ia
     import fala_cortada
     import nitidez_do_video
     import rostos
@@ -259,6 +260,7 @@ def sem_o_leitor_de_texto(monkeypatch):
     monkeypatch.setattr(nitidez_do_video, "LIGADO", False)
     monkeypatch.setattr(fala_cortada, "LIGADO", False)
     monkeypatch.setattr(defeitos_da_origem, "LIGADO", False)
+    monkeypatch.setattr(estrela_da_ia, "LIGADO", False)
     monkeypatch.setattr(caixinha_do_titulo, "LIGADA", False)
     monkeypatch.setattr(caderno_da_edicao, "LIGADO", False)
 

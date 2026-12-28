@@ -2,8 +2,8 @@
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
-cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado e da capa do caderno (cena_da_frase.py). Os três
-primeiros, o da porta e o do paletó, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do
+cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da capa do caderno e do lençol do móvel
+(cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do
 Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado e o do caderno, com teclas, folha e livro gravados, livres também (CC0):
 o `sfx-brain-kit@1.0.1`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a
 água, a viseira, o apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla ou a capa se mexe no desenho
@@ -113,6 +113,22 @@ def tecido(pacote):
     for pano, tom, segundo, volume in zip(panos, (0.78, 0.86, 0.92, 1.0), (0.02, 0.21, 0.39, 0.56), (0.95, 0.72, 0.50, 0.30)):
         por(som, filtrado(curta(no_tom(pano, tom), 0.42, 0.20), 110, 5200), ANTES_DA_RAJADA + segundo, volume)
     return np.tanh(som * 1.3)
+
+
+def lencol(pacote):
+    """O lençol do móvel: a mão o belisca, e ele corre pelo encosto e pelo braço, cada vez mais depressa, e sai batendo no ar."""
+    dura = 1.15                                 # s: ele sai da tela aos 0,70 (desenho_do_tecido.VOO)
+    som, t = np.zeros(int(dura * R)), np.arange(int(dura * R)) / R
+    # O pano que raspa no móvel: o chiado cresce com a velocidade da mão e some quando ele se solta.
+    corre = np.clip(t / 0.46, 0, 1) ** 1.3 * np.clip((0.86 - t) / 0.34, 0, 1) ** 1.2
+    for de, ate, quanto in ((260, 1500, 0.55), (1200, 4800, 0.75)):
+        pano = filtrado(SORTE.standard_normal(len(som)), de, ate)
+        fios = np.interp(t, np.linspace(0, dura, 60), SORTE.uniform(0.55, 1.0, 60))
+        som += pano / np.abs(pano).max() * quanto * corre * fios
+    panos = [ler(pacote, f"rpg-audio/cloth{k}") for k in (2, 1, 4, 3)]
+    for pano, tom, segundo, volume in zip(panos, (1.05, 0.88, 0.94, 0.82), (0.0, 0.10, 0.30, 0.52), (0.45, 0.80, 0.70, 0.42)):
+        por(som, filtrado(curta(no_tom(pano, tom), 0.40, 0.18), 130, 6000), segundo, volume)
+    return np.tanh(som * 1.3) * np.clip((dura - t) / 0.12, 0, 1)
 
 
 ANTES_DOS_FOGOS = 1.36                          # s: do começo do som à revelação (cena_da_frase.SONS)
@@ -575,7 +591,8 @@ def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
-                      ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno)):
+                      ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno),
+                      ("lencol", lencol)):
         if so_este not in ("", nome):
             continue
         som = faz(das_teclas if faz in (teclado, caderno) else pacote)

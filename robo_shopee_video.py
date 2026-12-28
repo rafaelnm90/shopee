@@ -4816,20 +4816,21 @@ def com_os_bonus(opcoes, agora=None):
     1), do que está na lista dos mais vendidos da semana (P324 1), do que custa o mínimo do cupom do vídeo com valor e
     mínimo (P338 1) e do que já vendeu pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles
     (bonus_da_escolha); o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale, com
-    "passou". Com uma só, nada muda. E "destaques", quantos vídeos em destaque a página do produto tem (None sem a
-    contagem), que a na_ordem_da_escolha olha.
+    "passou". Com uma só, os pontos não mudam, mas o "passou" vem: o grupo dos amigos não recebe esse vídeo. E "destaques", quantos
+    vídeos em destaque a página do produto tem (None sem a contagem), que a na_ordem_da_escolha olha.
     """
     epoca, contados = None, destaques.contagens(agora)
     opcoes = [dict(opcao, destaques=contados.get(opcao["item"])) for opcao in
               marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(opcoes, agora), agora), agora)]
+    com_nome = [o for o in opcoes if o["item"] and o["nome"]]
+    passados = so_da_festa_que_passou(com_nome, agora)
+    for opcao in opcoes:
+        opcao["passou"] = opcao["item"] in passados
     if len(opcoes) > 1:
-        com_nome = [o for o in opcoes if o["item"] and o["nome"]]
         combinam, epoca = combinam_com_a_epoca(com_nome, agora)
-        passados = so_da_festa_que_passou(com_nome, agora)
         for opcao in opcoes:
             if combinam.get(opcao["item"]):
                 opcao["epoca"] = epoca[1]
-            opcao["passou"] = opcao["item"] in passados
             opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"], opcao["campeao"],
                                                 opcao["tendencia"])
             opcao["pontos"] *= PESO_DEPOIS_DA_FESTA if opcao["passou"] else 1
@@ -9120,6 +9121,10 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
     logo = "" if video.get("video_ia") else assistente.logo_que_tira(textos, fonte)
     if logo:
         raise Parada(f"o vídeo tem por cima: {logo}", do_video=True)
+    # O de uma festa que já passou, pelo título que a IA escreveu e pelo que ela viu na cena; o de IA do dia já nasce da época
+    # (epocas.proxima_epoca).
+    if not video.get("video_ia") and epocas.festa_fora_da_hora(f"{textos.get('mostra') or ''} {textos['titulo']}", agora):
+        raise Parada(assistente.DE_OUTRA_FESTA, do_video=True)
     # Bebida alcoólica em espera enquanto a página oficial das diretrizes a proíbe: fica de lado
     # antes dos produtos a mais e da edição. Escolha do Rafael (31/10, P111): DECISOES.md,
     # Shopee Vídeo.

@@ -1034,6 +1034,13 @@ Escreva UM comentário curto, em português do Brasil, com no máximo {limite} c
 - com palavras que não mostram o gênero de quem escreve;
 - sem hashtags, no máximo 1 emoji e sem aspas."""
 
+# Metade dos comentários termina numa pergunta de escolher ou de opinião: o vídeo que gera conversa é mais entregue (aula 6 do curso 3),
+# e quem responde ganha a resposta do robô, que já lê os comentários três vezes por dia. Só no comentário sem cupom, que gastaria as
+# letras. Decisão do Claude pela P449 1 (28/12/2026): DECISOES.md, Shopee Vídeo.
+COM_PERGUNTA = 0.5
+PERGUNTA_NO_PROPRIO = """
+- termine com uma pergunta bem curta, de escolher ou de opinião, sobre este produto no dia a dia de quem lê, daquelas que dão vontade de responder (exemplos do tom: "Qual cor você levaria?", "Você teria na sua cozinha?", "Quem senta primeiro: o gato ou a visita?"), sem mandar comentar nem responder. A cor, só se o título ou o produto falar em mais de uma."""
+
 # Enquanto o cupom do vídeo vale (o frete grátis exclusivo para a compra feita pelo vídeo, que o robô lê uma vez por
 # dia em Meus Cupons), o comentário de depois do post fala dele, sem prometer mais do que ele diz. É a única exceção à
 # regra do frete acima. Escolha do Rafael (26/11/2026, P313 1): DECISOES.md, Shopee Vídeo.
@@ -1231,8 +1238,8 @@ async def gerar_proprio(*args, **kwargs):
 async def _escrever_o_proprio(produto="", titulo="", anteriores=(), cupom="", cupom_com_o_preco="", preco="",
                               cupom_restrito="", cupom_sem_o_preco="", valores_do_cupom=(), mostra=""):
     """
-    O comentário do Rafael no próprio vídeo (P148 2): curto, sem hashtag, chamando para comprar,
-    diferente dos que já estão no vídeo e dos últimos que o robô escreveu. Volta para a IA
+    O comentário do Rafael no próprio vídeo (P148 2): curto, sem hashtag, chamando para comprar (metade deles, sem cupom, com uma
+    pergunta no fim: PERGUNTA_NO_PROPRIO), diferente dos que já estão no vídeo e dos últimos que o robô escreveu. Volta para a IA
     uma vez quando o texto sai igual a um deles; None se ela não escreveu um novo. Com o cupom (o
     cupom do vídeo que vale agora, P313 1), o comentário fala dele (CUPOM_NO_PROPRIO). Com o cupom com valor e mínimo
     que vale para o preço do produto (cupom_com_o_preco, o texto dele para a IA, e preco, o preço com ele: P338 1), o
@@ -1251,6 +1258,9 @@ async def _escrever_o_proprio(produto="", titulo="", anteriores=(), cupom="", cu
                                    mostra=O_QUE_MOSTRA.format(mostra=mostra) if mostra else "", anteriores="; ".join(anteriores) or "nenhum", limite=TAMANHO_DO_PROPRIO)
     if cupom:
         prompt += CUPOM_NO_PROPRIO.format(cupom=cupom)
+    sem_cupom = not (cupom or cupom_com_o_preco or cupom_restrito or cupom_sem_o_preco)
+    if sem_cupom and random.random() < COM_PERGUNTA:
+        prompt += PERGUNTA_NO_PROPRIO
     if cupom_com_o_preco and preco:
         texto = await gerar(prompt + PRECO_NO_PROPRIO.format(cupom_com_o_preco=cupom_com_o_preco, preco=preco),
                             lambda texto: com_o_preco_certo(texto, preco))

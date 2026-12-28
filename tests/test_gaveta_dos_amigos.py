@@ -206,6 +206,28 @@ def test_o_video_comprido_demais_nem_e_editado_para_a_gaveta(fonte, monkeypatch)
     assert "opcoes" not in fonte and gaveta.de_fora() == set()
 
 
+def test_o_produto_da_festa_que_passou_nao_vai_para_a_gaveta(fonte, monkeypatch):
+    # Em 28/12/2026, a gaveta guardou uns potes de Natal: contando só um quinto do valor, eles vinham logo depois dos 3 melhores, que
+    # ficam para o Rafael, e antes deles na ordem do amigo.
+    import robo_shopee_video as robo
+    monkeypatch.setattr(robo, "so_da_festa_que_passou", lambda produtos, agora=None: {"1"})
+    ordem = [video["id"] for video in rodar(asv.na_ordem_do_amigo(agora=_as("06:00", 28)))]
+    assert ordem[-1] == "a" and set(ordem) == {"a", "b", "c", "d", "e"}
+    foram = [rodar(asv.preparar_para_a_gaveta(BotDoGrupo(), 42, _as("06:10", 28))) for _ in range(4)]
+    assert foram == [asv.NA_GAVETA] * 3 + [asv.NENHUM_PARA_O_AMIGO]
+    assert "a" not in [envio["video_id"] for envio in gaveta.ler()["prontos"]]
+
+
+def test_o_video_da_festa_sai_da_gaveta_quando_ela_passa():
+    with open("pronto.mp4", "wb") as arquivo:
+        arquivo.write(b"editado")
+    for video_id, epoca in (("natal", "Natal"), ("escola", "Volta às Aulas"), ("comum", "")):
+        gaveta.guardar({"video_id": video_id, "item": video_id, "epoca": epoca}, "pronto.mp4", _as("06:00", 24))
+    assert len(gaveta.os_que_servem(agora=_as("12:00", 24))) == 3
+    assert [envio["video_id"] for envio in gaveta.os_que_servem(agora=_as("08:00", 26))] == ["escola", "comum"]
+    assert len(gaveta.ler()["prontos"]) == 2
+
+
 def test_o_anuncio_que_saiu_da_shopee_sai_da_gaveta(fonte):
     _guardar("x", "77", _as("06:00"))
     _guardar("y", "88", _as("06:10"))

@@ -130,6 +130,13 @@ _PEDE_PROVA = tuple(tuple(re.compile(padrao, re.I) for padrao in padroes) for pa
     (r"\bsec(?:a|am|agem) (?:\w+ ){0,2}r[áa]pid\w*", r"\bsec|\bdry|tactel|microfibra", _NUNCA),
     (r"\b(?:n[ãa]o|sem) amassa\w*|\bdispensa (?:o )?ferro\b|\bn[ãa]o precisa (?:de |passar )?ferro\b",
      r"amass|ferro|r[íi]gid", r"amass|r[íi]gid"),
+    # O tecido que não cria bolinha com o uso: "Toque acetinado que não faz bolinha", num lençol dobrado (amostra de 28/12/2026).
+    (r"\b(?:n[ãa]o|nunca|sem|nem) (?:\w+ ){0,2}bolinhas?\b", r"bolinha|pilling", _NUNCA),
+    # O kit que não é kit: "Ganhei este kit de presente", com um blush só (amostra de 28/12/2026).
+    (r"\b(?:kits?|combos?|conjuntos?)\b|\bjogos? (?:complet|inteir)[oa]s?\b",
+     r"\b(?:kits?|combos?|conjuntos?|jogos?|pares|sets?|trio|dupla|dois|duas|tr[êe]s|quatro|cinco|seis)\b"
+     r"|\b(?:[2-9]|[1-9]\d{1,2}) ?(?!(?:ml|cm|mm|kg|gr?|mg|mah|gb|hz|litros?|gramas?|watts?|volts?|polegadas?|metros?|andares|camadas"
+     r"|bocas|velocidades|divis\w*|anos|meses|horas?|em)\b)(?:x\b|[a-zç]{2,})", _NUNCA),
     # A garrafa virada um segundo não prova que ela não vaza na bolsa: "Não vaza nada dentro da bolsa" (26/12/2026).
     (r"\b(?:n[ãa]o|sem|nem) (?:\w+ ){0,2}vaz(?:a|am|ar|amentos?)\b|" + _QUEIXA + r"vaz(?:a|am|ando)\b",
      r"vaz|veda|herm[ée]tic|imperme", _NUNCA),

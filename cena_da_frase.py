@@ -14,7 +14,8 @@ calendário, e atrás do sábado está o vídeo; no relógio, o ponteiro de um m
 qualquer produto, a câmera do celular, fora de foco, acha o foco nele; no que é do banheiro, a mão limpa o vidro embaçado; no tênis, o
 laço do cadarço se desfaz; no terno, o paletó se abre; no que vem na caixa, o papel de seda se afasta; no que embala, uma lâmina corta
 o plástico; no que é de carro ou de moto, o farol acende numa garagem, e a luz dele vira o vídeo; e, no que é de computador, a frase é
-digitada num teclado aceso, no escuro, e o Enter solta a luz que mostra o vídeo; e, no que é de escola, além da lousa, a capa de um
+digitada num teclado aceso, no escuro, e o Enter solta a luz que mostra o vídeo; no móvel, o lençol branco que o cobre é puxado para cima
+com a frase; e, no que é de escola, além da lousa, a capa de um
 caderno vira na espiral (desenho_da_cena.CENAS). Toda abertura que o Claude cria num vídeo entra aqui também (pedido do Rafael,
 27/12/2026). A música vai abafada e abre no mesmo instante, com o som da coisa. O vídeo começa logo depois, inteiro, e a miniatura entra
 com ele. O padrão que o Rafael aprovou em três vídeos do Claude:
@@ -53,9 +54,9 @@ LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embac
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
-TECLADO, CADERNO = "teclado", "caderno"
+TECLADO, CADERNO, LENCOL = "teclado", "caderno", "lencol"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL)
 NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a imagem que desembaça",
          HOLOFOTE: "o holofote", CORTE: "a lâmina de luz", CAIXA: "a caixa que se abre", LIVRO: "a capa de livro que vira",
          ZIPER: "o zíper que corre", PERSIANA: "a persiana que sobe", AZULEJO: "os azulejos que viram",
@@ -64,7 +65,8 @@ NOMES = {LUZ: "a luz que acende", CORTINA: "a cortina que abre", EMBACADO: "a im
          FOLHINHA: "o calendário até o sábado", MOSTRADOR: "o ponteiro do relógio que dá a volta",
          FOCO: "a câmera que acha o foco", VAPOR: "a mão que limpa o vidro", CADARCO: "o cadarço que desamarra",
          PALETO: "o paletó que se abre", SEDA: "o papel de seda da caixa", PLASTICO: "o plástico que a lâmina corta",
-         FAROL: "o farol que acende", TECLADO: "a frase digitada e o Enter", CADERNO: "a capa do caderno que vira"}
+         FAROL: "o farol que acende", TECLADO: "a frase digitada e o Enter", CADERNO: "a capa do caderno que vira",
+         LENCOL: "o lençol puxado do móvel"}
 SEM_A_CENA = "sem a cena"
 
 # O que a IA lê para escolher, no pedido dos textos da tela (edicao_video.prompt_dos_textos, com as chaves dobradas do
@@ -87,7 +89,9 @@ NO_PROMPT = ("- \"cenas\": como a imagem se revela quando a frase do começo aca
              "\"ziper\" (o tecido na cor do produto, com um zíper dourado que corre e "
              "abre a tela: só para o que fecha com zíper: mochila, bolsa, estojo, mala, necessaire, jaqueta), \"persiana\" (uma "
              "persiana na cor do produto vira as lâminas, deixa a luz entrar e sobe: só para o que é da casa: sala, quarto, móvel, "
-             "cama, tapete, decoração), \"porta\" (a porta de entrada da casa, na cor do produto, se abre, e a câmera entra na imagem: "
+             "cama, tapete, decoração), \"lencol\" (o lençol branco que cobre um móvel novo é puxado para cima, e ele aparece: só para "
+             "móvel e jogo de cama: cadeira, banqueta, mesa, sofá, poltrona, rack, painel de TV, cômoda, estante, sapateira, "
+             "guarda-roupa, cama, cabeceira, escrivaninha, penteadeira, lençol), \"porta\" (a porta de entrada da casa, na cor do produto, se abre, e a câmera entra na imagem: "
              "só para o que é da casa ou se usa ao chegar nela: móvel, tapete, capacho, sapateira, decoração, organizador, fechadura, "
              "chinelo, pantufa, presente de casa nova), \"azulejo\" (os azulejos de uma parede viram, um a um, e formam a imagem: só "
              "para cozinha, banheiro, lavanderia, limpeza ou organização), \"tecido\" (o pano da roupa balança ao vento com a "
@@ -247,6 +251,20 @@ _DE_LEITOR = r"\b(?:placas?|plaquinhas?|displays?|tote(?:m|ns)|adesivos?|suporte
 _DE_PERSIANA = r"\bpersianas?\b|\bcortinas? (?:tipo )?(?:rol[oôó]s?|romanas?|de rolo)\b"
 _DE_CORTINA = r"\bcortinas?\b(?! (?:de )?(?:led|luz|luzes|ar)\b)"
 _NAO_E_CORTINA = r"\b(?:biqu[ií]nis?|mai[oôó]s?|tops?|sutiãs?|calcinhas?|blus\w+|vestid\w+|pisca\w*|led|cascata)\b"
+# O móvel, que chega coberto, e o jogo de lençol: só neles o lençol é puxado (LENCOL). O nome do anúncio diz o móvel logo no começo, depois
+# do "Kit 2" ou do "Conjunto": a luminária de mesa, a capa de sofá, a almofada para cadeira e a mesa posta não são ele. A cadeira gamer é
+# de computador, a de praia é da folga, a do carro é do bebê, a cama elástica e a do cachorro são outra coisa.
+_DE_MOVEL = r"^\W*(?:(?:kits?|conjuntos?|jogos?|par(?:es)?|nov[oa]s?|lind[oa]s?|mini|promo[çc][ãa]o|oferta|de|com|c/|x|un(?:idades?)?|" \
+            r"pe[çc]as?|\d+)\W+)*" \
+            r"(?:cadeiras?|banquetas?|banquinhos?|bancos?|mesas?|mesinhas?|escrivaninhas?|sof[áa]s?|poltronas?|namoradeiras?|" \
+            r"pu(?:ffs?|fes?|f)|racks?|pain(?:el|éis) (?:de |para |pra |p/ ?)?(?:tv|televis\w+|sala|home)|c[ôo]modas?|gaveteiros?|" \
+            r"sapateiras?|estantes?|guarda-?\s?roupas?|roupeiros?|arm[áa]rios?|cabeceiras?|camas?|beliches?|penteadeiras?|" \
+            r"aparador(?:es)?|buffets?|cristaleiras?|criados?-?\s?mudos?|balc[ãa]o|balc[õo]es)\b"
+_DE_LENCOL = r"\blen[çc](?:ol|óis)\b"
+_NAO_E_DE_MOVEL = r"\b(?:gamers?|praias?|camping|pesca(?:ria)?|carros?|autom[óo]ve(?:l|is)|veicular\w*|motos?|bikes?|bicicletas?|" \
+                  r"el[áa]sticas?|cachorros?|gatos?|pets?|brinquedos?|miniaturas?|bonecas?|infl[áa]ve(?:l|is)|digitalizadoras?|de som|" \
+                  r"posta|t[êe]nis de mesa|ping-?\s?pong|sinuca|bilhar|massagem|maca|hospitala\w+|len[çc](?:o|os|ol|óis) (?:de papel|" \
+                  r"umedecid\w+|t[ée]rmic\w+|descart[áa]ve(?:l|is)))\b"
 # O que já é da porta de entrada: só nele ela vem antes de todas (PORTA). A campainha da bicicleta e o trinco do carro não são da casa.
 _DE_PORTA = r"\b(?:fechaduras?|ma[çc]anetas?|capachos?|campainhas?|olhos? m[áa]gicos?|trincos?|veda[- ]?portas?|" \
             r"puxador(?:es)? (?:de |para |pra )?portas?|(?:tapetes?|enfeites?|guirlandas?) (?:de |para |pra )?(?:portas?|entrada))\b"
@@ -278,6 +296,7 @@ _PELAS_PALAVRAS = (
     (FOLHINHA, _DE_FOLGA),
     (PORTA, r"\b(?:pantufas?|sapateiras?|cabideiros?|porta[- ]chaves|casa nova|chegar em casa|aparador(?:es)? (?:de |para |pra )?(?:sala|"
             r"entrada|hall))\b"),
+    (LENCOL, _DE_MOVEL + "|" + _DE_LENCOL),
     (NUVENS, _DE_NUVEM),
     (FOCO, r"\b(?:c[âa]meras?|webcams?|trip[ée]s?|ring ?lights?|selfies?|maquininhas?|lupas?|bin[óo]culos?|telesc[óo]pios?|"
            r"microsc[óo]pios?|endosc[óo]pios?|leitor(?:es)? de c[óo]digos?)\b"),
@@ -351,7 +370,13 @@ def _nota_do_corte(meio, forte):
 
 
 def _em_linhas(palavras):
-    """O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação, e de preferência numa vírgula."""
+    """
+    O meio em até 2 linhas parecidas, sem acabar a de cima num artigo nem numa palavra de ligação, e de preferência numa vírgula; as
+    reticências do espanto ("Espera aí... um rodo que") fecham sempre a de cima, que é onde quem lê para.
+    """
+    pausa = next((i for i, palavra in enumerate(palavras[:-1], 1) if palavra.endswith("...")), 0)
+    if pausa:
+        return [" ".join(palavras[:pausa]), " ".join(palavras[pausa:])]
     if not palavras or _letras(palavras) <= LETRAS_DE_UMA_LINHA:
         return [" ".join(palavras)] if palavras else []
     cortes = range(1, len(palavras))
@@ -392,7 +417,7 @@ FICA, FICA_NO_MAXIMO, LETRAS_NO_MOLDE, POR_LETRA = 1.45, 2.05, 40, 0.025
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: 1.15, ONDA: 1.35, VISEIRA: 1.00, GIZ: 1.15, PORTA: 1.10,
              NUVENS: 1.20, FOLHINHA: 1.05, MOSTRADOR: 1.15, FOCO: 0.90, VAPOR: 1.25, CADARCO: 0.95, PALETO: 1.10, SEDA: 1.50,
-             PLASTICO: 0.72, FAROL: 0.90, TECLADO: 0.85, CADERNO: 1.05}
+             PLASTICO: 0.72, FAROL: 0.90, TECLADO: 0.85, CADERNO: 1.05, LENCOL: 0.80}
 SOBRA = 0.05
 # No teclado, a frase é digitada: uma tecla a cada POR_TECLA, no ritmo de quem digita, e uma PAUSA antes do Enter. A partir de
 # TECLAS_NO_SOM letras, algumas teclas caem juntas, como em quem digita depressa.
@@ -580,6 +605,12 @@ def de_computador(nome, frase):
     return bool(re.search(_DE_COMPUTADOR, texto, re.I)) and not re.search(_NAO_E_DE_COMPUTADOR, texto, re.I)
 
 
+def de_movel(nome, frase):
+    """O produto é um móvel ou um jogo de lençol? Pelo nome dele, como no zíper."""
+    texto = nome or frase or ""
+    return bool(re.search(f"{_DE_MOVEL}|{_DE_LENCOL}", texto, re.I)) and not re.search(_NAO_E_DE_MOVEL, texto, re.I)
+
+
 def de_usar(nome, frase):
     """O produto se veste, se calça ou vai no corpo (o tênis, a blusa, a bolsa, o perfume)? Pelo nome dele, como no zíper."""
     texto = nome or frase or ""
@@ -614,14 +645,14 @@ def a_do_produto(nome, frase):
 SO_NO_PRODUTO = {LIVRO: de_folhear, ZIPER: de_ziper, TECIDO: de_tecido_leve, FOGOS: de_festa, ONDA: de_praia, VISEIRA: de_moto,
                  GIZ: de_escola, NUVENS: de_nuvem, FOLHINHA: de_folga, MOSTRADOR: de_relogio, VAPOR: de_banheiro, CADARCO: de_amarrar,
                  PALETO: de_terno, SEDA: de_caixa_com_papel, PLASTICO: de_embalar, FAROL: de_farol,
-                 TECLADO: de_computador, CADERNO: de_escola}
+                 TECLADO: de_computador, CADERNO: de_escola, LENCOL: de_movel}
 # Sem a escolha da IA, a que se reveza com a das palavras do produto.
-TAMBEM = {GIZ: CADERNO}
+TAMBEM = {GIZ: CADERNO, LENCOL: PERSIANA}
 # As que falam de um lugar da casa: vão quando a IA as escolhe ou pelas palavras do produto, e nunca sorteadas nem num sapato (de_usar).
 SO_COM_MOTIVO = (PERSIANA, AZULEJO, PORTA)
 # As que tapam o quadro inteiro até a frase acabar.
 TAPAM_TUDO = (CORTINA, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR,
-              PALETO, SEDA, FAROL, TECLADO, CADERNO)
+              PALETO, SEDA, FAROL, TECLADO, CADERNO, LENCOL)
 
 
 def _no_corpo(cena, nome, frase):
@@ -717,7 +748,7 @@ SONS = {LUZ: ("clique", 0.01, 0.62), CORTINA: ("pano", 0.16, 0.50), EMBACADO: ("
         NUVENS: ("nuvens", 0.90, 0.44), FOLHINHA: ("folhinha", 1.42, 0.46), MOSTRADOR: ("mostrador", 1.335, 0.42),
         FOCO: ("foco", 0.60, 0.22), VAPOR: ("vapor", 0.0, 0.30), CADARCO: ("cadarco", 0.0, 0.44), PALETO: ("paleto", 0.0, 0.42),
         SEDA: ("seda", 0.0, 0.40), PLASTICO: ("plastico", 0.55, 0.42), FAROL: ("farol", 0.52, 0.50),
-        TECLADO: ("teclado", 2.50, 0.46), CADERNO: ("caderno", 0.0, 0.44)}
+        TECLADO: ("teclado", 2.50, 0.46), CADERNO: ("caderno", 0.0, 0.44), LENCOL: ("lencol", 0.02, 0.48)}
 FIM_NA_BATIDA = 0.03                    # s: a do próprio vídeo acaba na batida em que ele continua
 # Sem a cena, a foto do começo leva só a música, e o vídeo entra com este som.
 SEM_CENA, SOM_DO_VIDEO_ENTRANDO, ABRE_ANTES_DO_VIDEO = "", ("sopro", 0.10, 0.30), 0.10

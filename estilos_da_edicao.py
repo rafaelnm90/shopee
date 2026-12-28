@@ -142,7 +142,9 @@ PEDEM_A_SEGUINTE = {"é", "são", "foi", "era", "tá", "tem", "ele", "ela", "ele
                     "só", "já", "não", "nem", "se", "como", "quando", "onde", "mas", "pro", "ainda", "até", "cada", "todo",
                     "toda", "olha", "vai", "pode", "fica", "qualquer", "outro", "outra", "dois", "duas", "três", "quatro",
                     "cinco", "seis", "sete", "oito", "nove", "dez", "doze", "quinze", "vinte", "trinta", "cem", "mil", "meia"}
-COMECA_NA_LIGACAO = 0.2             # o desconto do bloco que começa em "com", "de", "e", "para"...
+COMECA_NA_LIGACAO = 0.2             # o desconto do bloco que começa em "com", "e", "para"...
+# Menos no "de", que é do nome dito antes dele: "ESSE CONJUNTO" e, no bloco seguinte, "DE TAÇAS DEIXA SUA MESA" (amostra de 28/12/2026).
+DO_NOME_DE_ANTES = {"de", "do", "da", "dos", "das"}
 PAUSA_QUE_SEPARA = 0.45             # s sem fala: o bloco seguinte começa outro
 FICA_DEPOIS_DA_FALA = 0.45          # s que o bloco fica na pausa, para dar tempo de ler
 ADIANTA = 0.05                      # a palavra aparece um tiquinho antes de ser dita
@@ -157,6 +159,9 @@ O_CURTO_FICA = 4.5                  # s: o texto curto do vídeo sem fala sai, m
 # A caixinha no lugar do título do criador (caixinha_do_titulo, P480 1), em s: o máximo sem um texto nela; o vão entre dois textos em que
 # dá tempo de ler outro com calma; o mínimo de cada um; e o que se perde de um para o outro.
 CAIXINHA_VAZIA, VAO_PARA_OUTRO, O_DELA_FICA, DE_UM_AO_OUTRO = 1.2, 2.0, 1.6, 0.3
+# s: sem a caixinha, o trecho sem nada para ler que já pede um texto, quanto o texto espera para entrar nele e quanto fica
+# (sem_um_vao_comprido).
+VAO_SEM_NADA, ENTRA_NO_VAO, O_DO_VAO_FICA = 4.0, 0.5, 3.2
 
 # O ritmo de cada estilo.
 CAMERA_ATE = 1.05
@@ -642,7 +647,9 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     2, nenhum: o errado não vai para a tela. das_imagens: a historinha já foi escrita com as imagens na mão (textos_dos_momentos); se a
     IA recusa a metade dela ou mais, está lendo a piada ao pé da letra: num exemplo de 27/12/2026, a da mochila virou "Estojo solto",
     "Muitas divisórias" e "Mochila completa". Aí ela fica, menos o que diz outra cor, outro cômodo ou outro lugar (_de_outra_imagem).
-    Na Zoeira (estilo), a piada recusada também fica quando o texto novo só descreve a imagem ou não serve.
+    A linha dela recusada também fica, menos a que narra um gesto que a imagem não mostra (_so_da_mao): em 15 recusas das amostras de 27 e
+    28/12/2026, o texto novo era quase sempre pior ("O marrom serve para tudo" virava "Mostro o gloss marrom claro"). Na Zoeira (estilo), a do
+    gesto fica quando o novo não serve.
     diario: a lista do textos_dos_momentos, que recebe também uma linha de cada texto conferido (NA_CONFERENCIA), para as amostras.
     """
     olhados = curtos[1:] if fixo else curtos
@@ -669,12 +676,16 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
         if (resposta.get("combina") is not False or ao_pe_da_letra) and not _de_outra_imagem(texto["texto"], vista):
             certos.append(texto)
             continue
+        if das_imagens and not _so_da_mao(texto["texto"]) and not _de_outra_imagem(texto["texto"], vista):
+            certos.append(texto)
+            ficaram += 1
+            continue
         novo = _textos_curtos([{"inicio": texto["inicio"], "texto": resposta.get("outro"), "forte": resposta.get("forte")}],
                               duracao, do_produto, nome=nome)
         ditos = {outro["texto"].lower() for outro in curtos + certos}
         if novo and novo[0]["texto"].lower() not in ditos and not ELOGIO_VAZIO.search(novo[0]["texto"]) \
                 and not SO_DESCREVEM & set(edicao_video._sem_acento(novo[0]["texto"])) \
-                and not E_UMA_ORDEM.match(novo[0]["texto"]) and not NARRA_A_MAO.match(novo[0]["texto"]) \
+                and not E_UMA_ORDEM.match(novo[0]["texto"]) and not _so_da_mao(novo[0]["texto"]) \
                 and not _de_outra_imagem(novo[0]["texto"], vista) and not _comprido(novo[0]["texto"], fim - inicio):
             certos.append(dict(novo[0], **({"fim": texto["fim"]} if texto.get("fim") else {})))
             trocados += 1
@@ -686,7 +697,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, AO_PE_DA_LETRA if ao_pe_da_letra else COM_A_IMAGEM,
                                  (f"{recusados} recusado(s), " if ao_pe_da_letra else "")
                                  + f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}"
-                                 + (f", {ficaram} piada(s) fica(m)" if ficaram else ""), ok=None)
+                                 + (f", {ficaram} fica(m)" if ficaram else ""), ok=None)
     prontos = curtos[:1] * bool(fixo) + certos
     return prontos if len(prontos) >= 2 else []
 
@@ -761,6 +772,13 @@ PELA_MINHA_MAO = re.compile(
     r"|dobrei|enrolei|toquei|passei|olhei|li|conferi|senti|mexi|examinei|analisei|medi|testei|guardei|mostro|coloco|abro|fecho|tiro|passo"
     r"|seguro|encaixo|puxo) (?!.*\b(?:e|pra?)\b|.*\bpara (?!ver\b|mostrar\b|testar\b))", re.IGNORECASE)
 MUITAS_PELA_MAO = 3
+
+
+def _so_da_mao(texto):
+    """O texto só conta o gesto da mão ("Encaixei o estojo no bolso", "Abriu a tampa")?"""
+    return bool(PELA_MINHA_MAO.match(texto) or NARRA_A_MAO.match(texto))
+
+
 # A ordem a quem vê: "Toque no pompom", que a conferência pôs no lugar de "Achei o pompom" na mesma mochila, parece a seta do produto.
 E_UMA_ORDEM = re.compile(
     r"^(?:toque|encaixe|aperte|puxe|gire|abra|feche|guarde|coloque|ponha|pegue|lave|use|leve|sinta|veja|olhe|repare|note|confira"
@@ -1308,7 +1326,7 @@ def _custo_do_bloco(palavras, ultimo_da_fala, letras):
         if depois["t"] - antes["fim"] > PAUSA_QUE_SEPARA:
             return None
         custo += 3.0 if _fim_de_frase(antes["texto"]) else 0.7 if antes["texto"][-1:] in ",;:" else 0.0
-    if palavras[0]["numero"] and _de_ligacao(textos[0]):
+    if palavras[0]["numero"] and _de_ligacao(textos[0]) and textos[0].lower() not in DO_NOME_DE_ANTES:
         custo -= COMECA_NA_LIGACAO
     if ultimo_da_fala:
         return custo
@@ -2076,9 +2094,9 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     else:
         curtos = marcas.get("textos") or ([] if fala_do_produto else _textos_de_reserva(textos, duracao))
         chamada = tempo_da_chamada(textos, duracao)
-        curtos = _fora_da_chamada(_na_troca(curtos, cortes_do_video(video, duracao)), chamada)
-        if marcas.get("na_caixinha"):
-            curtos = sem_a_caixinha_vazia(curtos, caixinha_do_titulo.que_enchem(textos), chamada, duracao)
+        curtos = _fora_da_chamada(_na_troca(curtos, cortes_do_video(video, duracao)), chamada, duracao)
+        curtos = (sem_a_caixinha_vazia if marcas.get("na_caixinha") else sem_um_vao_comprido)(
+            curtos, caixinha_do_titulo.que_enchem(textos), chamada, duracao)
         blocos = _tempos_dos_textos(curtos, duracao)
     if not blocos:
         return None
@@ -2170,18 +2188,51 @@ def a_chamada_tapa(na_tela, textos, letra, duracao):
     return False
 
 
-def _fora_da_chamada(curtos, chamada):
+def _fora_da_chamada(curtos, chamada, duracao):
     """
-    Os textos curtos sem ficar na tela junto da chamada do robô (tempo_da_chamada): o que ainda estaria nela sai antes, e o que
-    entraria com ela, ou não daria tempo de ler antes (_comprido), fica de fora.
+    Os textos curtos sem ficar na tela junto da chamada do robô (tempo_da_chamada): o que ainda estaria nela sai antes, o que entraria com
+    ela espera ela sair, quando a imagem dele continua ali, e o que não daria tempo de ler (_comprido) fica de fora. Sem a espera, o último
+    texto de uma amostra de 28/12/2026 sumia, porque a troca da cena dele caía 0,3 s antes do fim da chamada.
     """
     if not chamada:
         return curtos
     de, ate = chamada
-    antes = [dict(texto, fim=round(min(texto.get("fim") or de, de), 2)) for texto in curtos if texto["inicio"] < de]
-    return [texto for texto in antes if texto["fim"] - texto["inicio"] >= MOMENTO_CURTO
-            and not _comprido(texto["texto"], texto["fim"] - texto["inicio"])] \
-        + [texto for texto in curtos if texto["inicio"] >= ate]
+    certos = []
+    for texto, seguinte in zip(curtos, curtos[1:] + [None]):
+        if texto["inicio"] < de:
+            certos.append(dict(texto, fim=round(min(texto.get("fim") or de, de), 2)))
+        else:
+            certos.append(dict(texto, inicio=max(texto["inicio"], ate)))
+        sai = min(certos[-1].get("fim") or duracao, max(seguinte["inicio"], ate) if seguinte else duracao)
+        na_tela = sai - certos[-1]["inicio"]
+        if texto["inicio"] < ate and (na_tela < MOMENTO_CURTO or _comprido(texto["texto"], na_tela)):
+            certos.pop()
+    return certos
+
+
+def sem_um_vao_comprido(curtos, enchem, chamada, duracao):
+    """
+    Os textos curtos do vídeo sem um trecho comprido (VAO_SEM_NADA) sem nada para ler, como o das cenas em que a IA não teve o que dizer
+    (5 s numa amostra de 28/12/2026): nele entra um dos que servem em qualquer cena (enchem: a vantagem e o nome do produto), uma vez cada
+    um, quando não repete a ideia de outro texto do vídeo.
+    """
+    na_tela = sorted([(texto["inicio"], min(texto.get("fim") or duracao, texto["inicio"] + O_CURTO_FICA)) for texto in curtos]
+                     + ([chamada] if chamada else [])) + [(duracao, duracao)]
+    ditas = [_ideias(texto["texto"]) for texto in curtos]
+    livres = [frase for frase in enchem if all(len(_ideias(frase) & dita) < 2 and _ideias(frase) != dita for dita in ditas)]
+    novos, agora = [], 0.0
+    for de, ate in na_tela:
+        while de - agora > VAO_SEM_NADA:
+            entra = agora + (ENTRA_NO_VAO if agora else ADIANTA)
+            frase = next((frase for frase in livres if len(frase) <= letras_no_tempo(min(O_DO_VAO_FICA, de - entra))), None)
+            if frase is None:
+                break
+            livres.remove(frase)
+            agora = min(entra + O_DO_VAO_FICA, de)
+            novos.append({"inicio": round(entra, 2), "fim": round(agora, 2), "texto": frase, "forte": max(frase.split(), key=len),
+                          "emoji": ""})
+        agora = max(agora, ate)
+    return sorted(curtos + novos, key=lambda texto: texto["inicio"])
 
 
 def sem_a_caixinha_vazia(curtos, enchem, chamada, duracao):

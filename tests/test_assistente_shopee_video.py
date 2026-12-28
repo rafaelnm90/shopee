@@ -691,6 +691,29 @@ def test_o_video_com_o_logo_de_outro_por_cima_fica_de_lado_e_vai_o_proximo(monke
                      "AND resultado = ?", asv.COM_LOGO) == (1, None)
 
 
+@pytest.mark.parametrize("da_festa", [{"titulo": "Pote de Vidro Papai Noel 🎅 #pote"},
+                                      {"mostra": "impressora de etiquetas entre presentes de Natal"}])
+def test_o_video_de_uma_festa_que_passou_fica_de_lado_menos_o_que_ele_pediu(monkeypatch, da_festa):
+    # Os potes de Natal quase foram ao grupo dos amigos em 28/12/2026: o anúncio só dizia "Pote de Vidro". E a impressora de etiquetas da
+    # Volta às Aulas vinha com a cena cheia de enfeites.
+    _preparar(monkeypatch, TEXTOS)
+
+    async def gerar(arquivo, nome="", leves=False, **_k):
+        return {**TEXTOS, **da_festa} if arquivo.endswith("natal.mp4") else dict(TEXTOS)
+    monkeypatch.setattr(asv, "gerar_textos", gerar)
+    depois = datetime(2026, 12, 28, 8, 0, tzinfo=asv.fuso_horario)
+    _fila(("limpo", LEGENDA, "archive/limpo.mp4", "2026-12-27 09:00"), ("natal", LEGENDA, "archive/natal.mp4", "2026-12-27 11:00"))
+    bot = Bot()
+    assert rodar(asv.preparar_e_enviar(bot, 42, agora=depois)) == "postagem mandada no seu privado"
+    assert [nome for _para, nome in bot.videos] == ["limpo.mp4"]
+    assert consultar("SELECT status, motivo FROM shopee_video_enviados WHERE id_unico = 'natal'") == ("de_outra_festa", "Natal")
+    assert asv.DE_OUTRA_FESTA in asv.DE_LADO and asv.DE_OUTRA_FESTA in asv.DO_PROPRIO_VIDEO
+    # O produto que ele pediu pelo link vai assim mesmo.
+    guardado = {"id": "pedido_1", "caminho_video": "archive/natal.mp4", "link_original": "https://s.shopee.com.br/xyz",
+                "nome": "Pote de Vidro"}
+    assert rodar(asv.enviar_este(bot, 42, guardado, {"valor": 5.0}, agora=depois)) == asv.MANDADO_NO_PRIVADO
+
+
 def test_nos_videos_do_proprio_rafael_o_logo_por_cima_pode_ser_o_dele():
     assert asv.logo_que_tira({"logo": "criador"}, "autorais") == "" == asv.logo_que_tira({"logo": ""}, "viral")
     assert asv.logo_que_tira(None, "viral") == "" == asv.logo_que_tira({"logo": None}, "viral")
@@ -3019,16 +3042,17 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     assert recebidos[3]["frase"] == "Achei a garrafa"
 
 
-@pytest.mark.parametrize("vez, no_arquivo, dito, sobe", [
-    ("voz", b"..", False, True), ("musica", b"..AIGC..{'Label':'1','ContentProducer':'x'}..", False, True), ("", b"..", True, True),
-    ("musica", b"..", False, False)])
-def test_com_o_rotulo_de_ia_a_legenda_sobe_com_o_cartao_do_app(monkeypatch, tmp_path, vez, no_arquivo, dito, sobe):
+@pytest.mark.parametrize("vez, no_arquivo, dito, estrela, sobe", [
+    ("voz", b"..", False, False, True), ("musica", b"..AIGC..{'Label':'1','ContentProducer':'x'}..", False, False, True),
+    ("", b"..", True, False, True), ("musica", b"..", False, True, True), ("musica", b"..", False, False, False)])
+def test_com_o_rotulo_de_ia_a_legenda_sobe_com_o_cartao_do_app(monkeypatch, tmp_path, vez, no_arquivo, dito, estrela, sobe):
     # Os passos pedem o rótulo no vídeo narrado e no feito por IA, e com ele o cartão do produto sobe: a segunda linha da legenda ficava
     # embaixo dele (visto em 26/12/2026, no vestido que o Rafael não postou).
     import edicao_video
     import postador_shopee_video as ps
     recebidos, video = [], tmp_path / "v.mp4"
     video.write_bytes(no_arquivo)
+    monkeypatch.setattr(asv.estrela_da_ia, "no_video", lambda caminho: estrela)
     monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
     monkeypatch.setattr(asv.narracao, "narrar_para_postar", lambda *a, **k: vez)
     monkeypatch.setattr(asv.separacao, "separar_para_postar", lambda video, destino: "sem fala")

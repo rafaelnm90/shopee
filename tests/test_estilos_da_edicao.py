@@ -42,6 +42,9 @@ def test_o_numero_por_extenso_fica_com_a_palavra_dele():
     assert blocos == ["Essa penteadeira cômoda", "com banqueta estofada", "e três gavetas", "organiza tudo."]
     blocos = em_blocos("ele é todo soltinho, tem bolso dos dois lados e não marca nada.", letras=24)
     assert blocos == ["ele é todo soltinho,", "tem bolso dos dois lados", "e não marca nada."]
+    # O "de" é do nome dito antes: a amostra de 28/12/2026 partiu "ESSE CONJUNTO | DE TAÇAS DEIXA SUA MESA", com o DE sozinho na tela.
+    blocos = em_blocos("Esse conjunto de taças deixa sua mesa muito mais bonita e caprichada.", letras=24)
+    assert blocos == ["Esse conjunto de taças", "deixa sua mesa", "muito mais bonita", "e caprichada."]
 
 
 # A fala do vídeo da piscina que o robô editou para o Rafael (27/12/2026, 19h19), com o tempo de cada palavra.
@@ -596,6 +599,49 @@ def test_nenhum_texto_curto_fica_junto_da_chamada_vermelha(som_do_video, monkeyp
     com_defeito = json.loads(json.dumps(p))
     com_defeito["textos"][-1]["fim"] = 18.5
     assert ee.defeitos_do_plano(com_defeito) == [ee.DOIS_TEXTOS]
+
+
+def test_o_texto_que_entraria_com_a_chamada_espera_ela_sair():
+    # O jogo de jantar da amostra de 28/12/2026: a cena do último texto trocava 0,3 s antes do fim da chamada, e ele sumia.
+    def curto(inicio, fim, texto="Montei o jogo completo"):
+        return {"inicio": inicio, "texto": texto, "forte": "", "emoji": "", **({"fim": fim} if fim else {})}
+    chamada = (11.98, 15.48)
+    for fim, sai in ((17.9, 17.9), (None, 17.9)):
+        ficam = ee._fora_da_chamada([curto(2.0, 5.0, "Um prato para cada"), curto(15.13, fim)], chamada, 17.9)
+        assert [(t["inicio"], t.get("fim")) for t in ficam] == [(2.0, 5.0), (15.48, fim)] and sai - ficam[-1]["inicio"] > 2.4
+    # A imagem dele já saiu, ou o seguinte vem antes de dar tempo de ler: ele não entra.
+    assert ee._fora_da_chamada([curto(15.13, 16.2)], chamada, 17.9) == []
+    ficam = ee._fora_da_chamada([curto(13.0, 14.9), curto(15.13, None), curto(16.0, 17.9, "Cabe na gaveta")], chamada, 17.9)
+    assert [t["texto"] for t in ficam] == ["Cabe na gaveta"]
+
+
+def test_nenhum_trecho_comprido_fica_sem_nada_para_ler(som_do_video, monkeypatch):
+    # A mesma amostra: 5,3 s sem texto no meio do vídeo, nas cenas em que a IA não teve o que dizer.
+    def curto(inicio, fim, texto):
+        return {"inicio": inicio, "fim": fim, "texto": texto, "forte": "", "emoji": ""}
+    curtos, enchem = [curto(0.0, 3.0, "Troquei tudo da mesa"), curto(3.2, 6.67, "Um prato para cada")], ["Vai do forno à mesa", "Jogo de jantar"]
+
+    def vaos(textos, chamada, duracao):
+        agora, achados = 0.0, []
+        for de, ate in sorted([(t["inicio"], t["fim"]) for t in textos] + [chamada] * bool(chamada)) + [(duracao, duracao)]:
+            assert de >= agora - 0.01, "dois textos juntos"
+            achados.append(de - agora)
+            agora = ate
+        return max(achados)
+    cheios = ee.sem_um_vao_comprido(curtos, enchem, (11.98, 15.48), 17.9)
+    assert [(t["inicio"], t["fim"], t["texto"]) for t in cheios[2:]] == [(7.17, 10.37, "Vai do forno à mesa")]
+    assert vaos(cheios, (11.98, 15.48), 17.9) <= ee.VAO_SEM_NADA
+    # Um de cada, nunca o mesmo duas vezes, e nunca o que repete a ideia de outro texto do vídeo.
+    cheios = ee.sem_um_vao_comprido(curtos, enchem, None, 40.0)
+    assert [t["texto"] for t in cheios[2:]] == enchem
+    assert ee.sem_um_vao_comprido(curtos, ["Um prato para cada um", "Troquei a mesa"], None, 40.0) == curtos
+    assert ee.sem_um_vao_comprido(curtos, enchem, None, 10.0) == curtos and ee.sem_um_vao_comprido([], [], None, 9.0) == []
+    # No plano, com a chamada vermelha: a vantagem entra no vão, e nada fica junto.
+    monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [])
+    p = ee.plano_do_video("v.mp4", ee.DINAMICO, "Jogo de jantar", {"chamada": "Garanta o seu", "vantagem": enchem[0], "nome": enchem[1]}, [],
+                          17.9, {"textos": curtos, "produto": []}, letra=ee.LETRAS[ee.DINAMICO][0], sorte=random.Random(3))
+    ditos = [" ".join(w["texto"] for linha in t["linhas"] for w in linha["palavras"]).lower() for t in p["textos"]]
+    assert ditos == ["troquei tudo da mesa", "um prato para cada", "vai do forno à mesa"] and ee.defeitos_do_plano(p) == []
 
 
 def test_a_legenda_da_fala_segue_embaixo_da_chamada(som_do_video):
@@ -1377,29 +1423,44 @@ def test_a_piada_lida_ao_pe_da_letra_fica(conferencia):
     assert conferencia.anotados[-1] == (ee.PROCESSO_DA_IMAGEM, ee.AO_PE_DA_LETRA, "3 recusado(s), 1 trocado(s) e 0 tirado(s) de 4")
     assert diario[0] == [1, 0.0, 3.0, "mochila azul com o estojo", "Levei a casa inteira pra aula",
                          f"{ee.NA_CONFERENCIA}: não combina, Estojo solto"] and diario[3][5] == f"{ee.NA_CONFERENCIA}: combina"
-    # A recusa de um só, ou de textos que a IA escreveu sem as imagens, vale como antes.
+    # A recusa de textos que a IA escreveu sem as imagens vale como antes.
     assert [t["texto"] for t in ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0)][:2] == ["Estojo solto", "Muitas divisórias"]
     for item in resposta["textos"][1:3]:
         item["combina"] = True
-    assert ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0, das_imagens=True)[0]["texto"] == "Estojo solto"
+    assert ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 12.0, das_imagens=True)[0]["texto"] == "Levei a casa inteira pra aula"
     assert "Levei a casa inteira pra aula" in ee.PROMPT_DA_IMAGEM and "nunca uma etiqueta" in ee.PROMPT_DA_IMAGEM
 
 
-def test_na_zoeira_a_piada_recusada_fica_quando_o_texto_novo_so_descreve(conferencia):
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+def test_a_linha_recusada_fica_quando_o_texto_novo_so_descreve(conferencia, estilo):
     # Da mochila de 27/12/2026: "Minhas costas mereciam férias definitivas" virou "Mostra o estojo da mochila".
     curtos = [_curto(0.0, "Minhas costas mereciam férias"), _curto(3.0, "Cabe minha vida inteira"), _curto(6.0, "A preta eu levo já"),
               _curto(9.0, "Pronta pra faculdade"), _curto(12.0, "Virou meu xodó")]
     conferencia.resposta = {"textos": [
         {"numero": 1, "na_imagem": "o estojo da mochila azul", "combina": False, "outro": "Mostra o estojo da mochila"},
         {"numero": 3, "na_imagem": "a mochila azul", "combina": False, "outro": "Mostra a mochila azul"}]}
-    def ficam(estilo):
-        prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 15.0, das_imagens=True, estilo=estilo)
-        return [t["texto"] for t in prontos], conferencia.anotados[-1][2]
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", curtos, 15.0, das_imagens=True, estilo=estilo)
     # O que diz outra cor sai do mesmo jeito.
-    assert ficam(ee.ZOEIRA) == (["Minhas costas mereciam férias", "Cabe minha vida inteira", "Pronta pra faculdade", "Virou meu xodó"],
-                                "0 trocado(s) e 1 tirado(s) de 5, 1 piada(s) fica(m)")
-    assert ficam(ee.DINAMICO) == (["Cabe minha vida inteira", "Pronta pra faculdade", "Virou meu xodó"],
-                                  "0 trocado(s) e 2 tirado(s) de 5")
+    assert [t["texto"] for t in prontos] == ["Minhas costas mereciam férias", "Cabe minha vida inteira", "Pronta pra faculdade",
+                                             "Virou meu xodó"]
+    assert conferencia.anotados[-1][2] == "0 trocado(s) e 1 tirado(s) de 5, 1 fica(m)"
+
+
+@pytest.mark.parametrize("estilo", [ee.ZOEIRA, ee.DINAMICO])
+def test_a_conferencia_nao_troca_a_historinha_por_uma_narracao(conferencia, estilo):
+    # O kit de gloss refeito com a IA de verdade em 28/12/2026: três linhas boas viraram o que a mão faz na tela.
+    ditos = (("Esse rosa fica muito delicado", "o gloss rosa volta ao suporte", "Guardo o gloss na caixinha"),
+             ("O marrom serve para tudo", "a mão gira o gloss marrom", "Mostro o gloss marrom claro"),
+             ("Abro um diferente todo dia", "a mão abre o gloss marrom", "Abro o frasco com cuidado"),
+             ("Misturo os tons na pele", "duas faixas de gloss na mão", None), ("Acertei no presente", "a caixa do kit", None),
+             ("Comprei logo dois", "a caixa fechada", None), ("São três opções de cores", "os três tubos", None))
+    curtos = [_curto(3.0 * k, texto) for k, (texto, _vista, _outro) in enumerate(ditos)]
+    conferencia.resposta = {"textos": [{"numero": k, "na_imagem": vista, "combina": outro is None, "outro": outro or ""}
+                                       for k, (_texto, vista, outro) in enumerate(ditos, 1)]}
+    prontos = [t["texto"] for t in ee._que_a_imagem_mostra("v.mp4", "Kit de gloss", curtos, 21.0, das_imagens=True, estilo=estilo)]
+    # A que conta um gesto que a imagem não mostra continua saindo, e o texto novo que só narra a mão nunca entra no lugar.
+    assert prontos[0] == ditos[0][0] and prontos[1] == ditos[1][0] and not {outro for *_resto, outro in ditos} & set(prontos)
+    assert ("Abro um diferente todo dia" in prontos) is (estilo == ee.ZOEIRA)
 
 
 def test_a_cor_que_a_ia_viu_vale_mais_que_o_veredito_dela(conferencia):
@@ -1713,7 +1774,7 @@ def test_o_texto_curto_da_tempo_de_ler_antes_de_sair(conferencia, monkeypatch):
         assert sai - bloco[-1]["t"] >= 0.6 and round(bloco[1]["t"] - bloco[0]["t"], 2) <= 0.24
     # O que a chamada cortaria sem tempo de ler fica de fora; o que ainda dá para ler sai antes dela.
     curtos = [{"inicio": 10.0, "fim": 14.0, "texto": texto, "forte": "", "emoji": ""} for texto in (frase, "O marrom chegou com marra")]
-    assert [t["texto"] for t in ee._fora_da_chamada(curtos, (11.4, 15.0))] == ["O marrom chegou com marra"]
+    assert [t["texto"] for t in ee._fora_da_chamada(curtos, (11.4, 15.0), 20.0)] == ["O marrom chegou com marra"]
     # A IA recebe quantas letras cabem no tempo de cada linha, para encurtar.
     pedidos = []
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 4.4])
@@ -1839,10 +1900,9 @@ def test_a_ordem_nao_vai_para_a_tela_nem_no_lugar_do_que_a_conferencia_recusa(co
         {"numero": 1, "na_imagem": "a mochila", "combina": True},
         {"numero": 2, "na_imagem": "a mão no pompom", "combina": False, "outro": "Toque no pompom", "forte": "pompom"},
         {"numero": 3, "na_imagem": "a mochila", "combina": True}]}
-    for estilo, ficam in ((ee.ZOEIRA, ["Já veio com estojo", "Achei o pompom", "Essa já é minha"]),
-                          (ee.DINAMICO, ["Já veio com estojo", "Essa já é minha"])):
-        prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", [dict(curto) for curto in curtos], 12.0, das_imagens=True, estilo=estilo)
-        assert [t["texto"] for t in prontos] == ficam, estilo
+    # Os textos escritos sem as imagens na mão, que a conferência ainda troca.
+    prontos = ee._que_a_imagem_mostra("v.mp4", "Mochila", [dict(curto) for curto in curtos], 12.0)
+    assert [t["texto"] for t in prontos] == ["Já veio com estojo", "Essa já é minha"]
     assert "nem uma ordem" in conferencia.pedidos[-1][0]
     monkeypatch.setattr(ee, "cortes_do_video", lambda v, d, limiar=0.3: [3.0, 6.0])
     conferencia.resposta = _resposta([_momento(1, "a alça", "Guarde a garrafinha aqui", "Guarde"),

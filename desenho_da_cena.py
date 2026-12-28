@@ -9,7 +9,7 @@ presente com o lacre dourado, que se parte, e as abas se abrem, ou, nos livros e
 atrás dela, e, nas mochilas, bolsas e estojos, o tecido na cor do produto com o zíper dourado que corre e abre a tela; no que é da
 casa, a persiana que vira as lâminas e sobe ou a porta de entrada, com a frase nela, que se abre (desenho_da_porta.py); na cozinha, no
 banheiro e na limpeza, os azulejos que viram um a um; na roupa leve, o pano dela ao vento, com a frase bordada, que a rajada leva
-(desenho_do_tecido.py); e, no produto de festa, o céu da noite com os fogos,
+(desenho_do_tecido.py), e, no móvel, o lençol branco que o cobre, puxado para cima; e, no produto de festa, o céu da noite com os fogos,
 em que o último abre a imagem (desenho_dos_fogos.py); e, no que é de praia, a areia com a frase escrita, e a onda que a leva e, ao recuar,
 deixa a imagem (desenho_da_onda.py); e, no que é de moto, a viseira escura do capacete, com a estrada da noite, que sobe com a frase
 (desenho_da_viseira.py); e, no que é de escola, a lousa com a frase escrita a giz, que o apagador vai trocando pela imagem
@@ -72,23 +72,23 @@ LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO = "luz", "cortina", "embac
 ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "azulejo", "tecido", "fogos", "onda", "viseira"
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
-TECLADO, CADERNO = "teclado", "caderno"
+TECLADO, CADERNO, LENCOL = "teclado", "caderno", "lencol"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
-             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 0.95, FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
+             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: desenho_do_tecido.VOO[desenho_do_tecido.VENTO], FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
              VISEIRA: desenho_da_viseira.REVELACAO, GIZ: desenho_da_lousa.REVELACAO, PORTA: desenho_da_porta.REVELACAO,
              NUVENS: desenho_das_nuvens.REVELACAO, FOLHINHA: desenho_da_folhinha.REVELACAO,
              MOSTRADOR: desenho_do_mostrador.REVELACAO, FOCO: desenho_do_foco.REVELACAO, VAPOR: desenho_do_vapor.REVELACAO,
              CADARCO: desenho_do_cadarco.REVELACAO, PALETO: desenho_do_paleto.REVELACAO, SEDA: desenho_da_seda.REVELACAO,
              PLASTICO: desenho_do_plastico.REVELACAO, FAROL: desenho_do_farol.REVELACAO, TECLADO: desenho_do_teclado.REVELACAO,
-             CADERNO: desenho_do_caderno.REVELACAO}
+             CADERNO: desenho_do_caderno.REVELACAO, LENCOL: desenho_do_tecido.VOO[desenho_do_tecido.PUXADO]}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
                 PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05,
                 GIZ: 1.05, PORTA: 1.05, NUVENS: 1.05, FOLHINHA: 1.05, MOSTRADOR: 1.03, FOCO: 1.04, VAPOR: 1.05, CADARCO: 1.05,
-                PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05, CADERNO: 1.05}
+                PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05, CADERNO: 1.05, LENCOL: 1.05}
 
 # --- A frase ---
 
@@ -1083,11 +1083,14 @@ class Cena:
         self.tampa = tampas[self.cena](plano.get("cor")) if self.cena in tampas else None
         self.fechado = _o_tecido([cobre for _cor, cobre in self.tampa], 0.0) if self.cena == ZIPER else None
         self.pano = tinta = None
-        if self.cena == TECIDO:
-            # Na roupa clara, o pano claro e a frase no ouro fundo; na de cor, o pano na cor dela e a frase de sempre.
-            claro = desenho_do_tecido.e_clara(plano.get("cor"))
-            self.pano, tinta = desenho_do_tecido.Tecido(self.revela, claro), NO_CLARO if claro else None
-            tom = desenho_do_tecido.tom_claro(plano["cor"]) if claro else _tom_do_tecido(plano.get("cor"))
+        if self.cena in (TECIDO, LENCOL):
+            # Na roupa clara, o pano claro e a frase no ouro fundo; na de cor, o pano na cor dela e a frase de sempre. O lençol que cobre o
+            # móvel é sempre claro.
+            puxado = self.cena == LENCOL
+            cor = desenho_do_tecido.DO_LENCOL if puxado else plano.get("cor")
+            claro = desenho_do_tecido.e_clara(cor)
+            self.pano = desenho_do_tecido.Tecido(self.revela, claro, desenho_do_tecido.PUXADO if puxado else desenho_do_tecido.VENTO)
+            tinta, tom = (NO_CLARO, desenho_do_tecido.tom_claro(cor)) if claro else (None, _tom_do_tecido(cor))
             self.tampa = np.full((ALTURA, LARGURA, 3), np.round(tom), np.uint8)
         if self.cena == GIZ:
             tinta = desenho_da_lousa.NA_LOUSA
@@ -1173,8 +1176,8 @@ class Cena:
             tampa = self.tampa.copy()
             self.frase.no_quadro(tampa, t, fica=self.cena == AZULEJO)
             pronta = (_com_a_persiana if self.cena == PERSIANA else _com_os_azulejos)(imagem, tampa, p)
-        elif self.cena == TECIDO:
-            # A frase vai bordada no pano, balança com ele e vai embora na rajada.
+        elif self.cena in (TECIDO, LENCOL):
+            # A frase vai bordada no pano, balança com ele e vai embora na rajada; no lençol, ela franze na mão que o puxa.
             estampa = self.tampa.copy()
             self.frase.no_quadro(estampa, t, fica=True)
             pronta = self.pano.na_brisa(estampa, t) if p <= 0 else self.pano.no_voo(imagem, estampa, t)

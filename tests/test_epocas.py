@@ -53,6 +53,17 @@ def test_toda_data_do_comercio_tem_o_que_procurar(nome):
     assert all(busca == busca.strip().lower() and 1 <= len(busca.split()) <= 5 for busca in na_shopee + nas_legendas)
 
 
+@pytest.mark.parametrize("dia, titulo, festa", [
+    ("2026-12-28 07:38", "Kit Potes Herméticos Feliz Natal 🎄 #potes", "Natal"), ("2026-12-25 09:00", "Toalha Natalina 🎅 #mesa", "Natal"),
+    ("2026-12-10 09:00", "Toalha Natalina 🎅 #mesa", ""), ("2026-12-28 07:38", "Vestido Branco Réveillon 🤍 #vestido", ""),
+    ("2027-01-02 13:30", "Vestido Branco Réveillon 🤍 #vestido", "Ano Novo"), ("2027-01-02 13:30", "Taça de Vidro 🥂 #anonovo #natal", ""),
+    ("2026-12-28 07:38", "Forma de Ovo de Páscoa 🐰 #forma", "Páscoa"), ("2027-03-01 08:00", "Forma de Ovo de Páscoa 🐰 #forma", ""),
+    ("2027-01-02 13:30", "Mochila Escolar Volta às Aulas 🎒 #mochila", ""), ("2027-01-02 13:30", "Cano Novo para Pia 🔧 #cano", ""),
+    ("2027-01-02 13:30", "", ""), ("2027-01-02 13:30", None, "")])
+def test_o_titulo_de_uma_festa_que_passou_ou_esta_longe(dia, titulo, festa):
+    assert epocas.festa_fora_da_hora(titulo, _dia(dia)) == festa and set(epocas.NOS_TEXTOS) == epocas.FESTAS_DE_UM_DIA
+
+
 def test_a_hashtag_de_uma_data_longe_esta_fora_da_hora():
     fora = lambda hashtag, dia: epocas.fora_da_hora(hashtag, _dia(dia))                  # noqa: E731
     assert set(epocas.NAS_HASHTAGS) == set(epocas.PALAVRAS)

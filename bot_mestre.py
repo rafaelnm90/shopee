@@ -56,6 +56,7 @@ import videos
 from api_shopee import converter_link_shopee, buscar_ofertas_shopee, testar_chaves_afiliado, ORIGEM_SEM_CONVERSAO
 import chegou_ao_canal  # o post que chegou ao canal quando a rede caiu no meio do envio
 import links_shopee  # achar links da Shopee do mesmo jeito em todos os robôs
+from assistente_shopee_video import com_os_acentos  # o acento que faltou no nome do produto
 import legendas  # legenda dos posts e pedido de nome e hashtags à IA, iguais em todos os robôs
 from links_grupos import nome_clicavel  # nome do grupo como atalho para abri-lo
 from links_grupos import arroba as arroba_do_grupo
@@ -8382,7 +8383,7 @@ def nome_do_achadinho(curto, anuncio):
     O nome do produto no post: o curto da IA, quando ele fala do mesmo produto (uma palavra do anúncio, e nenhum número
     que não esteja nele) e cabe em MAXIMO_DO_NOME_DO_ACHADINHO; senão, o do anúncio, limpo e cortado numa palavra.
     """
-    curto = limpar_nome_produto(str(curto or "").strip().strip("\"'"))
+    curto = com_os_acentos(limpar_nome_produto(str(curto or "").strip().strip("\"'")), anuncio)
     (palavras, numeros), (do_anuncio, numeros_dele) = _palavras_do_nome(curto), _palavras_do_nome(anuncio)
     if 8 <= len(curto) <= MAXIMO_DO_NOME_DO_ACHADINHO and palavras & do_anuncio and numeros <= numeros_dele:
         return curto
@@ -17891,7 +17892,8 @@ def limpar_nome_produto(nome, limite=999):
     """Vendedor da Shopee empilha palavra-chave no título: 'Chinelo Bebê Chinelo
     Infantil Baby Chinelo Baby Chinelo Bebe'. Remove a repetição (ignorando
     acento e caixa) e corta em fronteira de palavra, nunca no meio. O título que já vem
-    cortado do anúncio ("Porta Joias (Sem Ca") perde o parêntese que não fecha."""
+    cortado do anúncio ("Porta Joias (Sem Ca") perde o parêntese que não fecha, e o acento que
+    o vendedor esqueceu volta: "Relogio Feminino" foi ao Achadinhos em 27/12/2026."""
     palavras = re.sub(r"\s+(?=[,;:.](\s|$))", "", str(nome or "")).split()
     vistas, saida = set(), []
     for p in palavras:
@@ -17915,7 +17917,7 @@ def limpar_nome_produto(nome, limite=999):
         partes.pop()
     texto = " ".join(partes)
 
-    return texto
+    return com_os_acentos(texto, nome)
 
 
 def _preco_num(oferta, campo="priceMin"):

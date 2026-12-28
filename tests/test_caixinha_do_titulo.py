@@ -67,6 +67,43 @@ def test_sem_o_leitor_ou_sem_abrir_o_video_nao_ha_titulo(monkeypatch):
     assert caixinha.titulo("v.mp4") is None
 
 
+@pytest.mark.parametrize("lidas, achou", [(LIDAS, True), (LIDAS[:2], False)])
+def test_a_letra_clara_numa_parede_clara_e_lida_esticada(monkeypatch, lidas, achou):
+    """
+    O blush de 28/12/2026: a letra branca numa parede clara, que o leitor não lia, e a caixinha não foi. Na imagem esticada, uma cortina
+    também parece letra, e o título pede uma palavra a mais.
+    """
+    numpy = pytest.importorskip("numpy")
+    y, x = numpy.mgrid[0:434, 0:720]
+    meio = (196 + 12 * numpy.sin(x / 90) * numpy.cos(y / 70)).astype(numpy.uint8)
+    letras = numpy.zeros(meio.shape, bool)
+    for y1, y2, x1, x2 in ((192, 221, 130, 570), (248, 283, 170, 390)):
+        letras[y1:y2, x1:x2] = x[y1:y2, x1:x2] // 5 % 2 == 1
+    meio[letras] = 238
+    lidos = []
+
+    def ler(imagem, _limite, _conta):
+        # O leitor só lê a letra escura num fundo claro, bem separada dele.
+        lidos.append(float(imagem[~letras].mean()) - float(imagem[letras].mean()))
+        return list(lidas) if lidos[-1] > 90 else []
+    monkeypatch.setattr(caixinha, "_o_meio_do_alto", lambda _video: (meio, numpy.full(meio.shape, 30.0, numpy.float32)))
+    monkeypatch.setattr(caixinha.texto_do_criador, "_ler", ler)
+    lugar = caixinha.titulo("v.mp4")
+    assert len(lidos) == 2 and lidos[0] < 0 and bool(lugar) is achou
+    if achou:
+        assert abs(lugar[0] - 130) <= 4 and lugar[1] == 192 and abs(lugar[2] - 570) <= 6 and abs(lugar[3] - 283) <= 4
+
+
+def test_a_beirada_do_video_nao_e_do_titulo(monkeypatch):
+    # O mesmo vídeo tem uma borda preta fina dos lados: a linha dela, de cima a baixo, levava o título até o pé da leitura.
+    meio, anda = _do_meio()
+    meio[:, :100], meio[:, 640:] = 8, 8
+    monkeypatch.setattr(caixinha, "_o_meio_do_alto", lambda _video: (meio, anda))
+    monkeypatch.setattr(caixinha.texto_do_criador, "_ler", lambda _quadro, _limite, _conta: list(LIDAS))
+    x1, _y1, x2, y2 = caixinha.titulo("v.mp4")
+    assert abs(x1 - 130) <= 4 and abs(x2 - 570) <= 6 and y2 <= 290
+
+
 def test_a_palavra_solta_longe_nao_entra_no_titulo():
     assert caixinha._o_bloco(LIDAS + [("mor", 600, 20, 660, 40)]) == LIDAS and caixinha._o_bloco([]) == []
 

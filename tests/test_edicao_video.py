@@ -130,6 +130,21 @@ def test_a_chamada_nao_manda_para_link_nem_diz_que_a_loja_e_nossa(escrita, certa
     assert textos["chamada"] == pronta and textos["vantagem"] == "Não amassa"
 
 
+@pytest.mark.parametrize("escrita, certa", [
+    ("Garanta o seu calça jeans", "Garanta a sua calça jeans"), ("Garanta a sua relógio", "Garanta o seu relógio"),
+    ("Garanta o seu cadeiras", "Garanta as suas cadeiras"), ("Garanta o seu iluminação de led", "Garanta a sua iluminação de led"),
+    ("Leve a sua aspirador", "Leve o seu aspirador"), ("Garanta o seu chinelos", "Garanta os seus chinelos"),
+    ("Leve o kit taças de vidro", "Leve o kit de taças de vidro"),
+    # O que a terminação não diz, ou engana, fica como veio.
+    *((certo, certo) for certo in (
+        "Garanta o seu pijama", "Garanta o seu sofá", "Garanta o seu porta joias", "Garanta o seu guarda-roupa", "Garanta o seu tênis",
+        "Garanta a sua moto elétrica", "Garanta o seu óculos", "Garanta o seu colchão", "Garanta o seu kit de taças", "Garanta o seu!",
+        "Garanta o seu kit 2 cadeiras", "Garanta o seu kit simples", "Garanta o seu quebra cabeça", "Garanta a sua flor"))])
+def test_o_seu_da_chamada_concorda_com_o_produto(escrita, certa):
+    # Amostra de 28/12/2026: "Garanta o seu calça jeans" e "Garanta o seu kit taças e bowl de vidro".
+    assert edicao_video._vantagem_e_chamada({"chamada": escrita}, {})["chamada"] == certa
+
+
 def test_a_chamada_cortada_pelo_tamanho_nao_fica_com_a_frase_pela_metade():
     # Amostra de 24/12/2026: "Garanta já o seu na nossa lojinha" tem uma letra a mais que o tamanho e foi cortada antes
     # de o lugar que não existe sair: a caixa vermelha disse "GARANTA JÁ O SEU NA NOSSA".
@@ -5512,6 +5527,29 @@ def test_os_textos_com_a_palavra_que_todo_mundo_conhece_e_o_que_importa_a_quem_c
     assert "que todo mundo conhece" in narracao.PROMPT_DO_ROTEIRO
 
 
+def test_cada_video_recebe_so_alguns_jeitos_da_frase_do_comeco_sorteados():
+    # Com os seis no mesmo pedido, a IA passa do tamanho; e, com os mesmos três sempre, um vídeo abre como o outro (28/12/2026).
+    pedidos = {edicao_video._frases_de_hoje() for _ in range(60)}
+    quantos = [sum(jeito in pedido for jeito in edicao_video.JEITOS_DA_FRASE_DE_HOJE) for pedido in pedidos]
+    assert set(quantos) == {edicao_video.JEITOS_POR_VIDEO} and len(pedidos) > 10
+    assert all(pedido.startswith("de curiosidade ou de emoção") and not pedido.endswith(".") for pedido in pedidos)
+    assert all(any(jeito in pedido for pedido in pedidos) for jeito in edicao_video.JEITOS_DA_FRASE_DE_HOJE)
+    # Os exemplos seguem as regras que o servidor confere, ou a IA aprenderia a frase que ele recusa.
+    exemplos = {"Mop Giratório com Balde": ["Pare de torcer o pano na mão", "Ama casa limpa, mas odeia torcer o pano?",
+                                            "Espera aí... um rodo que torce sozinho?"],
+                "Organizador de Gaveta": ["Sua gaveta não fecha? Olha isso"], "Varal Retrátil": ["Espera aí... um varal que some?"],
+                "Aspirador de Mesa USB": ["É tipo um aspirador, só que pro teclado"],
+                "Centrífuga para Salada": ["É tipo um secador, só que de salada"],
+                "Mochila Escolar": ["Antes de comprar mochila, olha os bolsos"],
+                "Panela Antiaderente": ["Antes de comprar panela, olha essa tampa"],
+                "Tira Pelos": ["Se você tem cachorro, precisa ver isso"]}
+    todos = edicao_video._FRASES_DE_HOJE + "".join(edicao_video.JEITOS_DA_FRASE_DE_HOJE)
+    for nome, frases in exemplos.items():
+        for frase in frases:
+            assert f'"{frase}"' in todos and len(frase) <= edicao_video.TAMANHO_PEDIDO, frase
+            assert edicao_video.por_que_a_frase_do_comeco_nao_serve(frase, nome) == "", frase
+
+
 def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opcao(monkeypatch):
     # Amostras de 23/12: pedida junto com os outros campos, a frase saía "Achei na Shopee o chinelo perfeito" ou "Achei
     # na Shopee a serra mármore". Agora sai dos fatos do vídeo, e a que serve para qualquer produto não entra.
@@ -5573,6 +5611,12 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
         ("a da 1ª resposta", "a IA não deu as opções", 1), ("a da 1ª resposta", "serve para qualquer produto", 1),
         ("nenhuma: o nome no lugar", "serve para qualquer produto", 1),
         ("uma das opções", "a 1ª", 1), ("uma das opções", "a 2ª", 1), ("uma das opções", "a 7ª", 1)]
+    # Os outros jeitos dessa metade: cada vídeo recebe três, sorteados (28/12/2026).
+    def sorteia(*trechos):
+        monkeypatch.setattr(edicao_video.random, "sample", lambda jeitos, quantos: [
+            next(jeito for jeito in jeitos if trecho in jeito) for trecho in trechos])
+
+    sorteia("Pare de", "Olha isso", "mas odeia")
     # A que manda parar com o incômodo (o livrinho dos ganchos da aula 101 do curso 26) também só entra na metade sem a fórmula.
     assert frase(False, "Pare de bater a forma na pia", "O gelo sai fácil") == "Pare de bater a forma na pia"
     assert "Pare de torcer o pano na mão" in pedidos[0]
@@ -5586,8 +5630,17 @@ def test_a_frase_do_comeco_sai_da_pergunta_so_dela_e_o_servidor_confere_cada_opc
     assert "Ama coco fresco, mas odeia tirar a polpa?" in pedidos[0]
     assert edicao_video.cena_da_frase.partes_da_frase("Ama batata frita, mas odeia limpar o fogão?") == {
         "cima": "", "linhas": ["Ama batata frita,", "mas odeia"], "forte": "limpar o fogão?"}
+    # O espanto, a comparação e a de quem vai comprar (a aula 1 do curso 35), também inteiras na cena.
+    sorteia("Espera aí", "só que", "Antes de comprar")
+    novas = {"Espera aí... uma forma que solta o gelo?": (["Espera aí...", "uma forma que"], "solta o gelo?"),
+             "É tipo um saca-rolha, só que de gelo": (["É tipo um saca-rolha,"], "só que de gelo"),
+             "Antes de comprar forma, olha esse fundo": (["Antes de comprar forma,"], "olha esse fundo")}
+    for opcao, (linhas_dela, forte) in novas.items():
+        assert frase(False, opcao, "O gelo sai fácil") == opcao
+        assert edicao_video.cena_da_frase.partes_da_frase(opcao) == {"cima": "", "linhas": linhas_dela, "forte": forte}
+    assert "Espera aí... um rodo que torce sozinho?" in pedidos[0] and "Pare de" not in pedidos[0]
     frase(True, "POV: você solta o gelo inteiro")
-    assert "Pare de" not in pedidos[0] and "Olha isso" not in pedidos[0] and "mas odeia" not in pedidos[0]
+    assert not any(jeito in pedidos[0] for jeito in ("Pare de", "Olha isso", "mas odeia", "Espera aí", "É tipo", "Antes de comprar"))
     # Sem os fatos, a pergunta nem sai.
     pedidos.clear()
     assert edicao_video.opcoes_da_frase_do_comeco("Forma", {"dor": "gruda"}) == [] and not pedidos

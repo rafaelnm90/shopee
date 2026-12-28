@@ -1568,6 +1568,30 @@ def test_o_comentario_no_proprio_video_fala_do_que_o_video_mostra(monkeypatch):
     assert not any("O que o vídeo mostra:" in pedido for pedido in pedidos[1:] if "Título do vídeo" in pedido and pedido != pedidos[0])
 
 
+def test_metade_dos_comentarios_no_proprio_video_termina_numa_pergunta(monkeypatch):
+    # O vídeo que gera conversa é mais entregue (aula 6 do curso 3), e "Esse aqui vale muito a pena!" não pede resposta de ninguém.
+    import api_gemini
+    pedidos = []
+
+    async def gerar(prompt):
+        pedidos.append(prompt)
+        return "Já está nos produtos do vídeo! Você teria na sua cozinha?"
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    monkeypatch.setattr(it.random, "random", lambda: 0.49)
+    assert asyncio.run(it.gerar_proprio("Panela", TITULO_DO_POST, [])).endswith("Você teria na sua cozinha?")
+    assert it.PERGUNTA_NO_PROPRIO in pedidos[0] and "sem mandar comentar" in pedidos[0]
+    # Com o cupom do vídeo valendo, as letras são dele.
+    for cupom in ({"cupom": "frete grátis"}, {"cupom_restrito": "R$ 20 em compras acima de R$ 129"}):
+        pedidos.clear()
+        asyncio.run(it.gerar_proprio("Panela", TITULO_DO_POST, [], **cupom))
+        assert pedidos and not any(it.PERGUNTA_NO_PROPRIO in pedido for pedido in pedidos)
+    pedidos.clear()
+    monkeypatch.setattr(it.random, "random", lambda: 0.51)
+    asyncio.run(it.gerar_proprio("Panela", TITULO_DO_POST, []))
+    assert it.PERGUNTA_NO_PROPRIO not in pedidos[0]
+
+
 def test_o_comentario_no_proprio_video_nao_promete(monkeypatch):
     # O título e os textos do vídeo já passavam pela conferência (promessas), e o comentário do Rafael, não.
     respostas = iter(["Meu cabelo parou de cair com esse kit!", "Esse kit vem completo, corre no produto do vídeo"])

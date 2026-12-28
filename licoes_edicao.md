@@ -949,3 +949,28 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       fina que o recorte come;
     - a abertura saiu da própria cena: o caderno fechado, com a frase na capa, que vira e mostra a folha. A do robô é a mesma, com o vídeo
       no lugar da folha.
+106. **O móvel que chega coberto, e a piada contada pela sombra (28/12).** O vídeo de um kit de duas cadeiras, com uma foto só do anúncio:
+    um lençol claro cobre a tela com a frase ("a cadeira nova chegou e já tem dono"), e, atrás dele, a sombra da cadeira com duas orelhas
+    já conta quem é o dono. Puxado para cima, ele mostra o gato sentado. O que ele ensinou:
+    - a sombra prepara a piada antes de a imagem chegar: vale para tudo o que se descobre (o móvel, a caixa, a cortina). Ela precisa ser lida
+      de longe: o gato vai 16% maior na sombra, para as orelhas passarem do encosto, e com menos borrado do que uma pessoa andando;
+    - o pano que sai depressa pede mais cópias no borrado (27, e não 9): com poucas, a barra dele vira uma escadinha;
+    - a mesma figurinha duas vezes no mesmo quadro parece erro de cópia. "Aí ele chamou visita" só ficou engraçado com a segunda de outra
+      cor: o gato cinza virou laranja, com o pelo pintado e o branco da barriga, dos olhos e da borda como eram;
+    - o bicho sentado pede três camadas: o encosto e o assento atrás dele, e o pé e o braço da frente por cima. Sem isso, ele flutua;
+    - o detalhe do produto (o linho claro, o caramelo de trás, o braço forrado) vai em cenas curtas, uma por batida, e sem o bicho: a piada
+      segura quem vê, e o detalhe vende.
+107. **A estrelinha de quatro pontas no canto de baixo é a marca da IA do Google (28/12).** Meio transparente, no canto da direita, parada o
+    vídeo todo: o vídeo é de IA, mesmo que pareça filmado e que a resposta da IA diga que não. No meu vídeo: o Rótulo de IA ligado, os
+    textos acima da altura que o cartão do app ganha com ele, e cada detalhe do produto conferido com a foto do anúncio. Ela não se apaga,
+    nem com corte: tirar a marca é esconder que o vídeo é de IA. O robô já a acha sozinho (`estrela_da_ia.py`).
+108. **As cinco amostras que o robô editou sozinho em 28/12, vistas inteiras.** Vale também para os meus:
+    - o texto que a cena pede e que cairia junto da chamada vermelha espera ela sair, se a imagem dele ainda está ali. Sumir com ele deixa
+      o fim do vídeo mudo, justamente onde a pessoa decide;
+    - mais de 4 segundos sem nada para ler é um buraco no vídeo sem fala. Sem uma frase da cena, entra a vantagem ou o nome do produto;
+    - "kit", "conjunto" e "combo" só com o anúncio dizendo. O vídeo mostra duas caixinhas na mão, mas quem compra recebe uma;
+    - a legenda não separa o "de" do nome dele: "ESSE CONJUNTO DE TAÇAS", e não "DE TAÇAS" abrindo a linha seguinte;
+    - o título do criador pode ser branco numa parede clara. Olhar o alto do bruto ampliado antes de dizer que ele não tem título;
+    - o produto de festa que passou não se edita: potes de Natal em 28/12 não vendem a ninguém.
+    - o texto diz o que a pessoa ganha ou sente, e não o que a mão faz: "O marrom serve para tudo", e não "Mostro o gloss marrom claro". Quem vê
+      já está vendo a mão.

@@ -3655,7 +3655,7 @@ def _vantagem_e_chamada(dados, textos):
         if chave == "chamada":
             # O lugar que não existe sai antes do corte pelo tamanho: cortada antes, "Garanta já o seu na nossa lojinha"
             # ia para a tela como "Garanta já o seu na nossa" (amostra de 24/12/2026).
-            bruto = em_duas_frases(chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6)))
+            bruto = em_duas_frases(com_o_nome_certo(chamada_no_lugar_certo(_so_letras(bruto, 10 ** 6))))
         limpo = _texto_certo(bruto, maximo)
         if chave == "chamada" and len(bruto) > maximo and len(limpo.split()) < 3:
             limpo = CHAMADA_DE_RESERVA
@@ -3758,6 +3758,38 @@ def em_duas_frases(chamada):
     """A chamada com as duas frases separadas: "Garanta o seu! Toque aqui embaixo"."""
     import re
     return re.sub(_COLADAS, lambda achado: f"{achado.group(1)}! {achado.group(2).capitalize()}", chamada or "", flags=re.I)
+
+
+# "Garanta o seu calça jeans" e "o seu kit taças e bowl de vidro" (amostra de 28/12/2026): a IA copia o "o seu" do pedido sem o fazer
+# concordar com o produto. O servidor acerta pela terminação do nome dele; o que ela não diz (tênis, kit, sofá) fica como veio, e os
+# nomes que enganam (o pijama, o porta-joias, a moto) estão nas duas listas.
+_O_SEU = r"\b([oa]s?) (seus?|suas?) (\w+)\b(?!-)"
+_DELE_EM_A = {"pijama", "mapa", "sistema", "aroma", "programa", "cinema", "planeta", "dia", "diadema", "ima",
+              *"porta guarda para lava seca saca tira corta limpa cata mata apara conta tapa puxa quebra vira espanta espreme afia".split()}
+_DELA_EM_O = {"moto", "foto", "flor", "cor", "oculos"}
+_KIT_SEM_O_DE = (r"\b(kit|jogo|conjunto) (?!(?:de|do|da|dos|das|com|sem|para|pra|mais|tr[êe]s|seis|dois|duas|v[áa]rios|v[áa]rias|simples|gr[áa]tis)\b)"
+                 r"([^\W\d]+s)\b")
+
+
+def com_o_nome_certo(chamada):
+    """A chamada com "o seu" concordando com o nome do produto ("a sua calça jeans") e com o "de" do kit ("kit de taças")."""
+    import re
+
+    def acertar(achado):
+        artigo, dono, nome = achado.groups()
+        simples = "".join(_sem_acento(nome))
+        um_so = simples[:-1] if simples.endswith("s") else simples
+        if {simples, um_so} & (_DELE_EM_A | _DELA_EM_O):
+            return achado.group(0)
+        dela = bool(re.search(r"(?:a|[çs]ão|ções|sões|dades?|gem|gens)$", nome[:-1] if nome.endswith("as") else nome, re.I))
+        dele = not dela and bool(re.search(r"(?:o|or|ores)$", nome[:-1] if nome.endswith("os") else nome, re.I))
+        if not dela and not dele:
+            return achado.group(0)
+        varios = nome.endswith("s")
+        certo = (("as suas" if varios else "a sua") if dela else ("os seus" if varios else "o seu"))
+        return f"{certo.capitalize() if artigo[0].isupper() else certo} {nome}" if certo != f"{artigo} {dono}".lower() else achado.group(0)
+
+    return re.sub(_KIT_SEM_O_DE, r"\1 de \2", re.sub(_O_SEU, acertar, chamada or "", flags=re.I), flags=re.I)
 
 
 # Nos estilos do servidor, a legenda da fala vai grande no meio da tela: com a pessoa (ou a nossa narração) já chamando para o
@@ -3893,22 +3925,44 @@ PROMPT_DA_FRASE_DO_COMECO = (
     "- não tem marca, preço, desconto, promoção, pressa (\"antes que acabe\"), emoji nem hashtag.\n"
     "Responda só com o JSON, da melhor para a pior: {{\"frases\": [\"...\", \"...\"]}}")
 # Quem se reconhece na frase para de rolar: a frase que diz para quem é o produto (aula 318 do curso 25) só entra quando
-# ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo. A que manda parar com o
-# incômodo ("Pare de...") vem do livrinho dos ganchos da aula 101 do curso 26: das 51 dele, as que o robô pode dizer sem ter
-# comprado nem testado o produto e sem falar de preço. A pergunta com "Olha isso" é da mesma lista. E a que junta o que a pessoa ama com o
-# trabalho que ela odeia é das mais vistas do perfil que vende, na aula 6 do curso 32 (28/12/2026).
+# ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo.
 _FRASES_DE_HOJE = (
     "de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de gelo: \"Olha "
     "como o gelo sai fácil\"). Se o produto é de um grupo certo de pessoas (quem tem gato, quem mora de aluguel, quem tem "
     "bebê, quem usa óculos), duas das frases dizem esse grupo logo no começo (ex., para um arranhador: \"Quem tem gato em "
-    "casa vai entender\"; para um gancho que não fura: \"Quem mora de aluguel precisa disso\"); se ele serve para todo "
-    "mundo, nenhuma. Quando o incômodo de quem procura o produto é uma coisa que a pessoa faz e que este produto dispensa, uma das "
-    "frases manda parar com ela, começando por \"Pare de\" (ex., para um mop: \"Pare de torcer o pano na mão\"; para um "
-    "passador a vapor: \"Pare de montar a tábua de passar\"). E uma das frases é a pergunta a quem vive esse incômodo, acabando em "
-    "\"Olha isso\", só quando os quadros mostram ele resolvido (ex., para uma forma de gelo: \"Seu gelo nunca sai da forma? Olha "
-    "isso\"; para um organizador: \"Sua gaveta não fecha? Olha isso\"). E, quando este produto tira o trabalho de uma coisa de que a "
-    "pessoa gosta, uma das frases junta as duas, começando por \"Ama\" e com \"mas odeia\" no meio (ex., para um ralador de coco: "
-    "\"Ama coco fresco, mas odeia tirar a polpa?\"; para um mop: \"Ama casa limpa, mas odeia torcer o pano?\")")
+    "casa vai entender\"; para um gancho que não fura: \"Quem mora de aluguel precisa disso\"; para um tira-pelos: \"Se você "
+    "tem cachorro, precisa ver isso\"); se ele serve para todo mundo, nenhuma")
+# Os outros jeitos dessa metade, cada um só quando combina com o produto. Cada vídeo recebe JEITOS_POR_VIDEO deles, sorteados: com todos
+# no mesmo pedido, a IA passa do tamanho, e as aberturas de um vídeo e do outro saem iguais (decisão do Claude pela P449 1, 28/12/2026:
+# DECISOES.md, Shopee Vídeo.). A que manda parar com o incômodo ("Pare de...") e a pergunta com "Olha isso" vêm do livrinho dos ganchos da
+# aula 101 do curso 26: das 51 dele, as que o robô pode dizer sem ter comprado nem testado o produto e sem falar de preço. A que junta o
+# que a pessoa ama com o trabalho que ela odeia é das mais vistas do perfil que vende, na aula 6 do curso 32. E o espanto, a comparação e
+# a de quem vai comprar vêm das cem frases da aula 1 do curso 35.
+JEITOS_POR_VIDEO = 3
+JEITOS_DA_FRASE_DE_HOJE = (
+    "Quando o incômodo de quem procura o produto é uma coisa que a pessoa faz e que este produto dispensa, uma das frases manda parar "
+    "com ela, começando por \"Pare de\" (ex., para um mop: \"Pare de torcer o pano na mão\"; para um passador a vapor: \"Pare de "
+    "montar a tábua de passar\")",
+    "Uma das frases é a pergunta a quem vive o incômodo, acabando em \"Olha isso\", só quando os quadros mostram ele resolvido (ex., "
+    "para uma forma de gelo: \"Seu gelo nunca sai da forma? Olha isso\"; para um organizador: \"Sua gaveta não fecha? Olha isso\")",
+    "Quando este produto tira o trabalho de uma coisa de que a pessoa gosta, uma das frases junta as duas, começando por \"Ama\" e com "
+    "\"mas odeia\" no meio (ex., para um ralador de coco: \"Ama coco fresco, mas odeia tirar a polpa?\"; para um mop: \"Ama casa limpa, "
+    "mas odeia torcer o pano?\")",
+    "Quando o produto faz uma coisa que ninguém espera dele e os quadros mostram, uma das frases é o espanto, começando por \"Espera "
+    "aí...\" (ex., para um mop: \"Espera aí... um rodo que torce sozinho?\"; para um varal: \"Espera aí... um varal que some?\")",
+    "Quando o produto faz o serviço de uma coisa que todo mundo tem em casa, uma das frases compara os dois, começando por \"É tipo\" "
+    "e com \"só que\" no meio (ex., para um miniaspirador: \"É tipo um aspirador, só que pro teclado\"; para uma centrífuga de salada: "
+    "\"É tipo um secador, só que de salada\")",
+    "Uma das frases fala com quem está para comprar um produto deste, começando por \"Antes de comprar\" e acabando no que os quadros "
+    "mostram de diferente nele (ex., para uma mochila: \"Antes de comprar mochila, olha os bolsos\"; para uma panela: \"Antes de comprar "
+    "panela, olha essa tampa\")")
+
+
+def _frases_de_hoje():
+    """O pedido das frases da metade sem a fórmula, com os jeitos da vez, sorteados."""
+    return ". ".join((_FRASES_DE_HOJE, *random.sample(JEITOS_DA_FRASE_DE_HOJE, JEITOS_POR_VIDEO)))
+
+
 _FRASES_NA_FORMULA = (
     "três começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
     "Shopee o varal que some na parede\"), três começando exatamente por \"POV: você\" e a pessoa com o incômodo "
@@ -3968,7 +4022,7 @@ def opcoes_da_frase_do_comeco(nome, dados, formula=False, video=None):
         return []
     pedido = PROMPT_DA_FRASE_DO_COMECO.format(
         nome=nome, mostra=mostra, dor=dor or "(não se sabe)", quantas=OPCOES_DA_FRASE, maximo=TAMANHO_PEDIDO,
-        jeito=_FRASES_NA_FORMULA if formula else _FRASES_DE_HOJE)
+        jeito=_FRASES_NA_FORMULA if formula else _frases_de_hoje())
     try:
         resposta = asyncio.run(api_gemini.gerar_texto_gemini(pedido, imagens=_quadros_para_a_ia(video)))
         frases = json.loads(re.search(r"\{.*\}", resposta or "", re.S).group(0))["frases"]
