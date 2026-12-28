@@ -99,10 +99,11 @@ PERTO_NO_COMERCIAL, LETRA_MINIMA_NO_COMERCIAL = 1.04, 50
 # px de 720x1280 (o do alto até onde a câmera do estilo traz a imagem), quanto desenho a mais o de sempre precisa ter, o mínimo para
 # haver algo ali e quantos quadros a conta olha. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 LUGAR_DE_SEMPRE, LUGAR_DO_ALTO = (110, 390, 610, 620), (64, 144, 463, 360)
-MAIS_CHEIO, TEM_ALGO, QUADROS_OLHADOS = 1.2, 5.0, 24
+MAIS_CHEIO, TEM_ALGO, QUADROS_OLHADOS, PARTE_DO_ALTO_OCUPADO = 1.2, 5.0, 24, 1 / 3
 ABAIXO_DO_ALTO = 110                # px: o emoji da Zoeira continua embaixo do texto, também com ele no alto
 # px entre os textos e ela, porque o contorno da letra passa um pouco da medida; e a menor letra ali, para a palavra comprida caber.
 FOLGA_DA_MINIATURA, MENOR_AO_LADO_DELA = 14, 28
+MENOR_DO_RESTO = 38                 # px: o resto da frase da Zoeira, no alto, com menos que isso vai em duas linhas
 PARTE_COBERTA_PELO_CRIADOR = 0.35   # do tempo: com o criador nesse lugar mais que isso, a edição normal
 
 # As letras de cada estilo (todas livres: midia/estilos/LICENCAS.md). maiusculas: a palavra inteira em CAIXA ALTA.
@@ -130,7 +131,9 @@ MENOR_LETRA = 40
 ESPACO_DA_LINHA = {ZOEIRA: 1.16, DINAMICO: 1.10}
 CONTORNO_POR_TAMANHO, ENTRE_AS_LINHAS = 0.085, 2
 LETRA_EM_TRES_LINHAS = 70
-LETRAS_DO_BLOCO, PALAVRAS_DO_BLOCO = {ZOEIRA: 24, DINAMICO: 22}, 5
+LETRAS_DO_BLOCO, PALAVRAS_DO_BLOCO = {ZOEIRA: 24, DINAMICO: 24}, 6
+# A frase que se parte bem em duas linhas pode ter um pouco mais: "ESSA PISCINA / DE 5.200 LITROS" não separa o número do que ele conta.
+A_MAIS_EM_DUAS_LINHAS, LETRAS_DA_LINHA = 4, 15
 LETRAS_IDEAIS = 15
 # Além das de ligação, as palavras que ficam penduradas no fim de um bloco: pedem a seguinte.
 PEDEM_A_SEGUINTE = {"é", "são", "foi", "era", "tá", "tem", "ele", "ela", "eles", "elas", "eu", "você", "a", "esse", "essa",
@@ -146,6 +149,9 @@ ADIANTA = 0.05                      # a palavra aparece um tiquinho antes de ser
 # custo). O texto nunca fica além do começo do seguinte: um de cada vez na tela. Pedido do Rafael (23/12/2026, 22h11):
 # DECISOES.md, Shopee Vídeo.
 MINIMO_DO_BLOCO, RAPIDO_DEMAIS = 0.45, 2.5
+# A última palavra que mal aparece antes de o bloco sair ("COM 3 METROS", com o METROS na tela por 0,25 s, no vídeo da piscina que o
+# Rafael mandou, 27/12/2026, 19h19): o bloco acaba noutra palavra ou leva a seguinte junto.
+A_ULTIMA_PALAVRA_FICA, MAL_APARECE = 0.42, 0.35
 O_CURTO_FICA = 4.5                  # s: o texto curto do vídeo sem fala sai, mesmo sem outro depois dele
 
 # O ritmo de cada estilo.
@@ -487,9 +493,9 @@ PROMPT_DA_IMAGEM = (
     "mochila cheia), que não descrevem a imagem. Quando for false, escreva em \"outro\" o texto "
     "certo para essa imagem: troque só a palavra que não bate, quando dá (\"O preto combina com tudo\", na imagem do azul, vira \"O "
     "azul combina com tudo\"); senão, um novo, no mesmo tom (o engraçado continua engraçado), que diga o que a pessoa ganha com o que "
-    "aparece ali, com verbo, e nunca uma etiqueta (\"Estojo solto\", \"Muitas divisórias\"). Ele tem de 2 a 6 "
-    "palavras, até as letras que vêm no fim dele, em português certo, sem emoji, sem elogio que cabe em qualquer produto (bonito, "
-    "lindo, estiloso) "
+    "aparece ali, com verbo, e nunca uma etiqueta (\"Estojo solto\", \"Muitas divisórias\") nem uma ordem (\"Toque no pompom\"). "
+    "Ele tem de 2 a 6 palavras, até as letras que vêm no fim dele, em português certo, sem emoji, sem elogio que cabe em qualquer "
+    "produto (bonito, lindo, estiloso) "
     "e diferente de todos os outros da lista. Em \"forte\", a palavra dele que fica maior. " + _NUNCA + "\n\nResponda só com um "
     "JSON: {{\"textos\": [{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"outro\": \"\", \"forte\": \"\"}}]}}, "
     "com um item para cada número.")
@@ -624,7 +630,7 @@ def ver_as_imagens(video, momentos, duracao, pedido, partes=None):
     return _por_numero((edicao_video._json_do_texto(resposta) or {}).get("textos"), len(momentos))
 
 
-def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False, das_imagens=False, diario=None):
+def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False, das_imagens=False, diario=None, estilo=None):
     """
     Os textos curtos do vídeo sem fala conferidos com os quadros do momento de cada um: o que a imagem não mostra dá lugar ao
     que a IA escreve do que aparece ali, ou sai quando o novo não serve (_textos_curtos, sem ELOGIO_VAZIO nem repetido). fixo:
@@ -632,6 +638,7 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
     2, nenhum: o errado não vai para a tela. das_imagens: a historinha já foi escrita com as imagens na mão (textos_dos_momentos); se a
     IA recusa a metade dela ou mais, está lendo a piada ao pé da letra: num exemplo de 27/12/2026, a da mochila virou "Estojo solto",
     "Muitas divisórias" e "Mochila completa". Aí ela fica, menos o que diz outra cor, outro cômodo ou outro lugar (_de_outra_imagem).
+    Na Zoeira (estilo), a piada recusada também fica quando o texto novo só descreve a imagem ou não serve.
     diario: a lista do textos_dos_momentos, que recebe também uma linha de cada texto conferido (NA_CONFERENCIA), para as amostras.
     """
     olhados = curtos[1:] if fixo else curtos
@@ -645,7 +652,8 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
         registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, SEM_A_CONFERENCIA,
                                      SEM_OS_QUADROS if respostas is None else SEM_A_RESPOSTA, ok=None)
         return curtos
-    certos, trocados, tirados = [], 0, 0
+    import edicao_video
+    certos, trocados, tirados, ficaram = [], 0, 0, 0
     recusados = sum((respostas.get(str(numero)) or {}).get("combina") is False for numero in range(1, len(olhados) + 1))
     ao_pe_da_letra = das_imagens and recusados >= 2 and 2 * recusados >= len(olhados)
     for numero, (texto, (inicio, fim)) in enumerate(zip(olhados, momentos), 1):
@@ -661,14 +669,20 @@ def _que_a_imagem_mostra(video, nome, curtos, duracao, do_produto=(), fixo=False
                               duracao, do_produto, nome=nome)
         ditos = {outro["texto"].lower() for outro in curtos + certos}
         if novo and novo[0]["texto"].lower() not in ditos and not ELOGIO_VAZIO.search(novo[0]["texto"]) \
+                and not SO_DESCREVEM & set(edicao_video._sem_acento(novo[0]["texto"])) \
+                and not E_UMA_ORDEM.match(novo[0]["texto"]) and not NARRA_A_MAO.match(novo[0]["texto"]) \
                 and not _de_outra_imagem(novo[0]["texto"], vista) and not _comprido(novo[0]["texto"], fim - inicio):
             certos.append(dict(novo[0], **({"fim": texto["fim"]} if texto.get("fim") else {})))
             trocados += 1
+        elif das_imagens and estilo == ZOEIRA and not _de_outra_imagem(texto["texto"], vista):
+            certos.append(texto)
+            ficaram += 1
         else:
             tirados += 1
     registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, AO_PE_DA_LETRA if ao_pe_da_letra else COM_A_IMAGEM,
                                  (f"{recusados} recusado(s), " if ao_pe_da_letra else "")
-                                 + f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}", ok=None)
+                                 + f"{trocados} trocado(s) e {tirados} tirado(s) de {len(olhados)}"
+                                 + (f", {ficaram} piada(s) fica(m)" if ficaram else ""), ok=None)
     prontos = curtos[:1] * bool(fixo) + certos
     return prontos if len(prontos) >= 2 else []
 
@@ -693,7 +707,8 @@ MOMENTO_LONGO = {ZOEIRA: 3.0, DINAMICO: 4.0}        # s: a cena mais comprida qu
 MAXIMO_DE_MOMENTOS = 12
 DEPOIS_DA_CENA, A_FRASE_ABRE = 0.5, 2.4             # s: onde o 1º texto começa, com a frase antes do vídeo ou no começo dele
 MINIMO_DOS_MOMENTOS = 2
-MUITAS_COMPRIDAS = 2                    # as linhas compridas demais numa historinha que valem mais um pedido à IA (_encurtadas)
+MUITAS_COMPRIDAS = 2                    # as linhas a refazer numa historinha que valem mais um pedido à IA (_encurtadas e _sem_narrar)
+CHEIA = 0.6                             # a parte dos momentos com texto em que a historinha já está boa, sem mais um pedido à IA
 # As partes do tempo do momento em que a IA o olha. A linha entra na tela no instante em que o que ela diz já aparece, e não no
 # começo do momento: no vídeo do porta-joias (25/12/2026), "Coloquei as correntes nos ganchinhos" ficou 3 s na tela com a caixa
 # ainda vazia. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
@@ -723,8 +738,38 @@ EXEMPLO_DOS_MOMENTOS = {
 # etiquetas da prateleira; com três jeitos de cada linha, na das 16h52, nenhuma linha continuava a de antes ("Eu achava a rotina
 # chata", "Meu cabelo pedia ajuda", "Eu gastava muito tempo"), e a Zoeira só contava o que a mão fazia ("Olhei o lado dela").
 HISTORINHAS = 2
+# O que a mão acabou de fazer, que a pessoa já está vendo: "Encaixou o estojo", "Fechou o zíper", "Abriu tudo" e "Tirou o estojo", na
+# mochila de um exemplo de 27/12/2026, no lugar da outra historinha. Só com uma parte do produto e nada mais: "Apertou, saiu", "Fechou o
+# look" e "Encaixou na pia" contam outra coisa. Decisão do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+_PARTES_DO_PRODUTO = (
+    r"(?:z[íi]per|estojo|tampa|caixa|embalagem|sacola|saco|pacote|bols[oa]|mochila|al[çc]a|aba|fecho|fivela|pulseira|cord[ãa]o|cadar[çc]o"
+    r"|velcro|presilha|trava|bot[ãa]o|gaveta|porta|pote|garrafa|garrafinha|copo|cabo|haste|pino|capa|livro|p[áa]gina|compartimento"
+    r"|divis[óo]ria|etiqueta|visor|tela)s?")
+NARRA_A_MAO = re.compile(
+    r"^(?:(?:encaix|fech|tir|coloc|bot|peg|pux|apert|segur|levant|abaix|mostr|solt|gir|dobr|enrol|toc)(?:ou|uei|ei)|coloquei|toquei"
+    r"|abriu?|p[ôou]s) "
+    r"(?:(?:(?:[oa]s?|uma?|n[oa]s?) )?" + _PARTES_DO_PRODUTO + r"(?: (?:d[aeo]s? )?[\w-]+)?|tudo)\W*$", re.IGNORECASE)
+# E a mesma coisa na 1ª pessoa, uma linha atrás da outra: "Encaixei o estojo no bolso", "Fechei tudo bem certinho", "Olhei as alças bem
+# firmes" e "Li todas as etiquetas penduradas", na mesma mochila, refeita. Uma ou duas são de quem conta ("Testei a vermelha primeiro"), e a
+# que diz o que veio depois também ("Abri e adorei o forro").
+PELA_MINHA_MAO = re.compile(
+    r"^(?:encaixei|fechei|abri|tirei|retirei|coloquei|botei|pus|peguei|puxei|apertei|segurei|levantei|abaixei|mostrei|soltei|girei|virei"
+    r"|dobrei|enrolei|toquei|passei|olhei|li|conferi|senti|mexi|examinei|analisei|medi|testei|guardei|mostro|coloco|abro|fecho|tiro|passo"
+    r"|seguro|encaixo|puxo) (?!.*\b(?:e|pra?)\b|.*\bpara (?!ver\b|mostrar\b|testar\b))", re.IGNORECASE)
+MUITAS_PELA_MAO = 3
+# A ordem a quem vê: "Toque no pompom", que a conferência pôs no lugar de "Achei o pompom" na mesma mochila, parece a seta do produto.
+E_UMA_ORDEM = re.compile(
+    r"^(?:toque|encaixe|aperte|puxe|gire|abra|feche|guarde|coloque|ponha|pegue|lave|use|leve|sinta|veja|olhe|repare|note|confira"
+    r"|experimente|aproveite|compre|garanta) (?:[oa]s?|n[oa]s?|n?uma?|em|com|aqui|agora|s[óo]|como|que|tudo|seus?|suas?|tod[oa]s?)\b",
+    re.IGNORECASE)
 ETIQUETA = re.compile(r"^(?:o|a|os|as)\s+(?:\S+\s+){1,3}(?:(?:bem|f[áa]cil|muito|suave|demais|melhor|sempre)|resolve|resolvem|ajuda"
                       r"|ajudam|compensa|compensam|funciona|funcionam)\W*$", re.IGNORECASE)
+# E a etiqueta sem verbo, na Zoeira também: "Alça macia demais", "Costas bem protegidas", "Lateral espaçosa" e "Alças reforçadas", da IA
+# mais fraca, que responde quando a cota da melhor já acabou (a mochila das 12h49 de 27/12/2026).
+SEM_VERBO = re.compile(
+    r"^(?!.*[,!?])(?!.*\b(?:[ée]|era|s[ãa]o|foi|t[eê]m|veio|vem|fic\w+|achei|ador\w+|am\w+|parec\w+|vir\w+|deix\w+|eu|meus?|minhas?"
+    r"|pra|pro)\b)(?:[oa]s? )?[\w-]+ (?:(?:bem|muito|super|mais|t[ãa]o) )?(?:\w*[aeiou]d[oa]s?|\w+os[oa]s?|\w+[áaeií]ve(?:l|is)|firmes?"
+    r"|maci[oa]s?|leves?|larg[oa]s?|grandes?|fortes?|dupl[oa]s?|secret[oa]s?|resistentes?|frontal|lateral)(?: demais)?\W*$", re.IGNORECASE)
 PROMPT_DOS_MOMENTOS = (
     "Você edita vídeos curtos de produto para o Brasil. As imagens são de um vídeo do produto \"{nome}\", na ordem em que passam. "
     "Cada uma tem um número em cima e mostra três instantes do mesmo momento, A, B e C, um depois do outro. Ninguém fala do produto "
@@ -764,9 +809,27 @@ PROMPT_DAS_COMPRIDAS = (
     "tanto de letras que vem no fim dela, contando os espaços. Encurte cada uma para caber, sem mudar o que ela conta e sem virar "
     "etiqueta: ainda uma frase de gente, com verbo, em português certo.\n{linhas}\n"
     "Responda só com um JSON, com todas elas: {{\"1\": {{\"texto\": \"a linha curta\", \"verbo\": \"a palavra dela que é o verbo\"}}}}.")
+# E as que só narram a mão ou são etiqueta, quando as duas historinhas são assim: a IA as troca, também numa pergunta só, com o que se vê
+# em cada cena.
+PROMPT_DAS_QUE_NARRAM = (
+    "Um vídeo do produto \"{nome}\" passa sem ninguém falar, e cada cena leva uma linha curta na tela. As linhas abaixo só dizem o que a "
+    "mão está fazendo, e quem assiste já está vendo, ou são etiqueta, sem ninguém contando nada. Troque cada uma por outra, para a mesma "
+    "cena: {o_que_diz}. {tom}Só vale o que a cena "
+    "mostra: nunca diga que cabe, que serve ou que faz o que não aparece nela.\n{linhas}\n"
+    "Assim, em outros produtos (não copie): \"Girei o esfregão no balde\" vira \"Ele torce, eu só assisto\"; \"Abaixei a tampa\" vira "
+    "\"Hoje é uma apertada e pronto\"; \"Bolso frontal espaçoso\" vira \"Agora acho a chave na hora\".\n"
+    "Cada linha é uma frase de gente, com verbo, de 3 a 7 palavras, até o tanto de letras que vem no fim dela, em português certo, sem "
+    "emoji, diferente das outras, e nunca começa pelo que a mão fez (\"Abri\", \"Fechei\", \"Tirei\", \"Coloquei\", \"Olhei\"). " + _NUNCA +
+    "\nResponda só com um JSON, com todas elas: {{\"1\": {{\"texto\": \"a linha nova\", \"verbo\": \"a palavra dela que é o verbo\", "
+    "\"forte\": \"a que fica maior\"}}}}.")
 SEM_O_QUE_DIZER, NAO_SERVE, DESCREVE, E_ELOGIO, E_O_EXEMPLO, VERBO_SOLTO = (
     "sem o que dizer", "não serve", "só descreve", "elogio vazio", "o exemplo do pedido", "verbo solto")
 DE_OUTRA_COR, DE_OUTRO_COMODO, REPETE_A_IDEIA, E_ETIQUETA = "de outra cor", "de outro cômodo", "repete", "etiqueta"
+SO_NARRA, E_ORDEM, DA_ETIQUETA_DA_LOJA = "só narra a mão", "é uma ordem", "só aparece a etiqueta da loja"
+NAO_CONTAM = (SO_NARRA, E_ETIQUETA)     # não contam história nenhuma: refeitas pela IA ou, sem ela, de volta quando quase nada sobra
+# A mão na etiqueta da loja não mostra nada do produto, e a IA inventa o que ela seria: "Guardei documento atrás" e "Veio com manual", na
+# mesma mochila de 27/12/2026.
+NA_ETIQUETA_DA_LOJA = re.compile(r"\bm[ãa]os?\b(?: \w+){1,4} etiquetas?\b", re.IGNORECASE)
 APARECE_TARDE, NAO_APARECE, FORA_DO_CORPO = "aparece tarde", "não aparece", "fora do corpo"
 COMPRIDO, SEM_O_FIM = "comprido demais", "sem o fim"
 OUTRA_VERSAO, SERVIA, NA_CONFERENCIA = "outra versão", "servia", "na conferência"
@@ -823,12 +886,17 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
     """O porquê fixo de o texto de um momento não ir para a tela, além dos do _textos_curtos; "" quando ele serve."""
     import edicao_video
     palavras, verbos = edicao_video._sem_acento(texto), edicao_video._sem_acento(verbo)
-    if palavras[-1] in edicao_video.PALAVRAS_DE_LIGACAO or palavras[-1] in ("meu", "meus", "minha", "minhas", "todo", "todos", "ate"):
+    # "Essa já é minha" acaba ali; "Levei pra minha", não.
+    e_dela = palavras[-1] in ("meu", "meus", "minha", "minhas") and palavras[-2:-1] in (["e"], ["foi"], ["sera"], ["so"])
+    if palavras[-1] in edicao_video.PALAVRAS_DE_LIGACAO or not e_dela \
+            and palavras[-1] in ("meu", "meus", "minha", "minhas", "todo", "todos", "ate"):
         return SEM_O_FIM
     if any(len(_ideias(exemplo) & _ideias(texto)) >= 3 for historinha in EXEMPLO_DOS_MOMENTOS[estilo] for _vista, exemplo in historinha):
         return E_O_EXEMPLO
     if palavras[0] in verbos and re.search(r"[aeio]r$", palavras[0]):
         return VERBO_SOLTO
+    if E_UMA_ORDEM.match(texto):
+        return E_ORDEM
     if SO_DESCREVEM & set(palavras) or estilo == DINAMICO and not set(verbos) & set(palavras):
         return DESCREVE
     if ELOGIO_VAZIO.search(texto):
@@ -841,6 +909,10 @@ def _porque_o_texto_sai(texto, verbo, na_imagem, estilo, ditos):
         return FORA_DO_CORPO
     if any(len(_ideias(dito) & _ideias(texto)) >= 2 or _ideias(dito) == _ideias(texto) for dito in ditos):
         return REPETE_A_IDEIA
+    if NARRA_A_MAO.match(texto):
+        return SO_NARRA
+    if SEM_VERBO.match(texto):
+        return E_ETIQUETA
     return E_ETIQUETA if estilo == DINAMICO and ETIQUETA.search(texto) else ""
 
 
@@ -877,28 +949,60 @@ def _historinhas(resposta, quantos):
 
 
 def _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_produto, emojis, nome):
-    """({número: o texto do _textos_curtos}, {número: (a linha, o porquê fixo de ficar fora)}) de uma historinha da IA."""
+    """
+    ({número: o texto do _textos_curtos}, {número: (a linha, o porquê fixo de ficar fora)}) de uma historinha da IA. A linha que só
+    serve no fim do momento dela (APARECE_TARDE) fica enquanto o seguinte passa, quando ele não tem texto: o que ela diz já apareceu, e
+    o vídeo não fica sem nada escrito. No exemplo da mochila de 27/12/2026, "Até o pompom veio junto" saía, com 4 s vazios em seguida.
+    """
     certos, fora = {}, {}
-    for numero, (inicio, fim) in enumerate(momentos, 1):
+    pela_mao = {numero for numero, linha in linhas.items() if PELA_MINHA_MAO.match(str(linha.get("texto") or "").strip())}
+
+    def conferida(numero, ate):
+        """(o texto pronto ou o da IA, o porquê fixo de ele sair, "" quando serve), com a linha na tela até o segundo ate."""
+        inicio, fim = momentos[numero - 1]
         linha, vista = linhas.get(str(numero)) or {}, vistas.get(str(numero)) or {}
         texto, porque, serve = str(linha.get("texto") or "").strip(), SEM_O_QUE_DIZER, []
         letra = _instante_da_linha(linha, texto, vista)
         entra = inicio if letra in ("A", "") else round(inicio + (fim - inicio) * INSTANTES[letra], 2)
         if texto and not letra:
             porque = NAO_APARECE
-        elif texto and letra != "A" and fim - entra < DA_PARA_LER:
+        elif texto and letra != "A" and ate - entra < DA_PARA_LER:
             porque = APARECE_TARDE
-        elif _comprido(texto, fim - entra):
+        elif _comprido(texto, ate - entra):
             porque = COMPRIDO
         elif texto:
-            serve = _textos_curtos([{"inicio": entra, "fim": fim, "texto": texto, "forte": linha.get("forte"),
+            serve = _textos_curtos([{"inicio": entra, "fim": ate, "texto": texto, "forte": linha.get("forte"),
                                      "emoji": linha.get("emoji")}], duracao, do_produto, emojis, nome)
             porque = _porque_o_texto_sai(serve[0]["texto"], str(linha.get("verbo") or ""), vista.get(letra, ""), estilo,
                                          [frase] * bool(frase) + [certo["texto"] for certo in certos.values()]) if serve else NAO_SERVE
+            if serve and NA_ETIQUETA_DA_LOJA.search(vista.get(letra, "")) and "etiquet" not in nome.lower():
+                porque = DA_ETIQUETA_DA_LOJA
+            if not porque and len(pela_mao) >= MUITAS_PELA_MAO and str(numero) in pela_mao:
+                porque = SO_NARRA
+        return serve[0] if serve else {"texto": texto, "inicio": entra}, porque
+    for numero, (_inicio, fim) in enumerate(momentos, 1):
+        texto, porque = conferida(numero, fim)
         if porque:
-            fora[numero] = (serve[0] if serve else {"texto": texto, "inicio": entra}, porque)
+            fora[numero] = (texto, porque)
         else:
-            certos[numero] = serve[0]
+            certos[numero] = texto
+    for numero in [numero for numero, (_texto, porque) in fora.items() if porque == APARECE_TARDE and numero < len(momentos)]:
+        (_de, fim), (de_depois, fim_depois) = momentos[numero - 1:numero + 1]
+        vista = (vistas.get(str(numero + 1)) or {}).get("A", "")
+        if de_depois - fim > 0.3 or _de_outra_imagem(fora[numero][0]["texto"], vista):
+            continue                    # a chamada vermelha está no meio, ou a cena seguinte já mostra outra cor ou outro cômodo
+        livre = certos[numero + 1]["inicio"] if numero + 1 in certos else fim_depois
+        entra, de_antes = fora[numero][0]["inicio"], certos.get(numero - 1) or {}
+        if (de_antes.get("fim") or 0) > entra:
+            # A linha de antes também passou para este momento: ela sai quando esta entra, se der tempo de ler.
+            if entra - de_antes["inicio"] < DA_PARA_LER or _comprido(de_antes["texto"], entra - de_antes["inicio"]):
+                continue
+        texto, porque = conferida(numero, min(livre, entra + MOMENTO_LONGO[estilo]))
+        if not porque:
+            certos[numero] = texto
+            fora.pop(numero)
+            if (de_antes.get("fim") or 0) > entra:
+                de_antes["fim"] = entra
     return certos, fora
 
 
@@ -914,29 +1018,43 @@ def _so_texto(pedido):
         return ""
 
 
-def _encurtadas(linhas, saem, nome, momentos):
+def _refeitas(linhas, saem, motivos, momentos, pedido):
     """
-    A historinha com as linhas que saem por COMPRIDO encurtadas pela IA, todas numa pergunta só, cada uma até as letras que o tempo
-    dela na tela deixa ler (letras_no_tempo); a que ela não encurtou fica como veio. saem: o 2º do _linhas_que_servem.
+    A historinha com as linhas que saem por um dos motivos (saem: o 2º do _linhas_que_servem) trocadas pelas que a IA escreveu, todas numa
+    pergunta só; a que ela não devolveu, ou que passou das letras que dá tempo de ler (letras_no_tempo), fica como veio. pedido: a função
+    que monta a pergunta com [(o número na pergunta, o do momento, a linha, até quantas letras)].
     """
     import edicao_video
-    cabem = {str(numero): min(LIMITE_DO_TEXTO_CURTO, letras_no_tempo(momentos[numero - 1][1] - texto["inicio"]))
-             for numero, (texto, porque) in saem.items() if porque == COMPRIDO}
-    numeros = list(cabem)
-    dados = edicao_video._json_do_texto(_so_texto(PROMPT_DAS_COMPRIDAS.format(
-        nome=nome, linhas="\n".join(f"{i}. {linhas[numero]['texto']} (até {cabem[numero]} letras)"
-                                    for i, numero in enumerate(numeros, 1))))) or {}
+    itens = [(str(i), str(numero), linhas[str(numero)],
+              min(LIMITE_DO_TEXTO_CURTO, letras_no_tempo(momentos[numero - 1][1] - texto["inicio"])))
+             for i, (numero, texto) in enumerate(((n, t) for n, (t, porque) in saem.items() if porque in motivos), 1)]
+    dados = edicao_video._json_do_texto(_so_texto(pedido(itens))) or {}
     prontas = dict(linhas)
-    for i, numero in enumerate(numeros, 1):
-        curta = dados.get(str(i)) if isinstance(dados, dict) else None
-        texto = str(curta.get("texto") or "").strip() if isinstance(curta, dict) else ""
-        if texto and len(texto) <= cabem[numero]:
+    for i, numero, linha, cabem in itens:
+        nova = dados.get(i) if isinstance(dados, dict) else None
+        texto = str(nova.get("texto") or "").strip() if isinstance(nova, dict) else ""
+        if texto and len(texto) <= cabem:
             # A palavra em destaque pode ter saído: fica a mais comprida das que sobraram.
-            forte = str(linhas[numero].get("forte") or "")
+            forte = str(nova.get("forte") or linha.get("forte") or "")
             if not forte or forte.lower() not in texto.lower():
                 forte = _a_mais_comprida(texto)
-            prontas[numero] = dict(linhas[numero], texto=texto, verbo=str(curta.get("verbo") or ""), forte=forte)
+            prontas[numero] = dict(linha, texto=texto, verbo=str(nova.get("verbo") or ""), forte=forte)
     return prontas
+
+
+def _encurtadas(linhas, saem, nome, momentos):
+    """As linhas compridas demais para o tempo delas na tela, encurtadas pela IA (_refeitas)."""
+    return _refeitas(linhas, saem, (COMPRIDO,), momentos, lambda itens: PROMPT_DAS_COMPRIDAS.format(
+        nome=nome, linhas="\n".join(f"{i}. {linha['texto']} (até {cabem} letras)" for i, _numero, linha, cabem in itens)))
+
+
+def _sem_narrar(linhas, saem, nome, momentos, vistas, estilo):
+    """As linhas que só narram a mão e as etiquetas, trocadas pela IA pelo que elas contariam, com o que se vê na cena (_refeitas)."""
+    def na_cena(numero):
+        return next((visto for visto in (vistas.get(numero) or {}).values() if visto), "o produto")
+    return _refeitas(linhas, saem, NAO_CONTAM, momentos, lambda itens: PROMPT_DAS_QUE_NARRAM.format(
+        nome=nome, o_que_diz=_O_QUE_O_TEXTO_DIZ[estilo], tom=_TOM_DOS_MOMENTOS[estilo], linhas="\n".join(
+            f"{i}. {linha['texto']} (na cena: {na_cena(numero)}; até {cabem} letras)" for i, numero, linha, cabem in itens)))
 
 
 def _pedido_das_rapidas(video, momentos, duracao):
@@ -954,10 +1072,10 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     Os textos curtos do vídeo sem fala, escritos pela IA com a imagem de cada momento (momentos_do_video) na mão, no jeito do
     _textos_curtos, cada um a partir do instante em que o que ele diz já aparece (INSTANTES); None sem os quadros ou sem a resposta
     dela, e [] quando quase nenhum serve. Ela manda HISTORINHAS inteiras, e fica a que tem mais linhas que servem, a 1ª no empate;
-    a ETIQUETA só volta quando sobra menos da metade dos momentos com texto. frase: a do começo, que abre o vídeo ou, com na_cena,
-    já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, o que a IA viu, texto, porquê] de cada linha,
-    para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição normal (textos_da_normal), a historinha é a do
-    Dinâmico, a de quem comprou. chamada: o tempo da chamada do robô, sem texto (momentos_do_video).
+    a ETIQUETA e o que só narra a mão só voltam quando sobra menos da metade dos momentos com texto. frase: a do começo, que abre o
+    vídeo ou, com na_cena, já passou sozinha antes dele. diario: a lista que recebe [número, início, fim, o que a IA viu, texto,
+    porquê] de cada linha, para as amostras (edicao_video.fazer_as_amostras_dos_textos). Na edição normal (textos_da_normal), a
+    historinha é a do Dinâmico, a de quem comprou. chamada: o tempo da chamada do robô, sem texto (momentos_do_video).
     """
     do_estilo, estilo = estilo, DINAMICO if estilo == NORMAL else estilo
     momentos = momentos_do_video(video, duracao, estilo, DEPOIS_DA_CENA if na_cena else A_FRASE_ABRE if frase else 0.0, chamada)
@@ -979,18 +1097,29 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
     def ler(linhas):
         return _linhas_que_servem(linhas, vistas, momentos, estilo, frase, duracao, do_produto, emojis, nome)
 
-    def compridas(lida):
-        return sum(porque == COMPRIDO for _texto, porque in lida[1].values())
-    lidas = [ler(linhas) for linhas in versoes]
+    def quantas(lida, *motivos):
+        return sum(porque in motivos for _texto, porque in lida[1].values())
+
+    def melhor(*motivos):
+        return max(range(len(lidas)), key=lambda i: len(lidas[i][0]) + quantas(lidas[i], *motivos))
+    lidas, trocou, encurtou = [ler(linhas) for linhas in versoes], 0, 0
+    # As duas historinhas só narram a mão ou são etiquetas: a IA troca as linhas da que mais ganharia com isso.
+    narra = melhor(*NAO_CONTAM, COMPRIDO)
+    if len(lidas[melhor()][0]) < CHEIA * len(momentos) and quantas(lidas[narra], *NAO_CONTAM) >= MUITAS_COMPRIDAS:
+        antes, versoes[narra] = quantas(lidas[narra], *NAO_CONTAM), _sem_narrar(
+            versoes[narra], lidas[narra][1], nome, momentos, vistas, estilo)
+        lidas[narra] = ler(versoes[narra])
+        trocou = antes - quantas(lidas[narra], *NAO_CONTAM)
     # A versão que mais ganharia com as compridas encurtadas; uma só, com o resto cheio, não vale mais um pedido à IA.
-    ganha, encurtou = max(range(len(lidas)), key=lambda i: len(lidas[i][0]) + compridas(lidas[i])), 0
-    if compridas(lidas[ganha]) >= MUITAS_COMPRIDAS or compridas(lidas[ganha]) and 2 * len(lidas[ganha][0]) < len(momentos):
-        antes, lidas[ganha] = compridas(lidas[ganha]), ler(_encurtadas(versoes[ganha], lidas[ganha][1], nome, momentos))
-        encurtou = antes - compridas(lidas[ganha])
+    ganha = melhor(COMPRIDO)
+    compridas = quantas(lidas[ganha], COMPRIDO)
+    if compridas >= MUITAS_COMPRIDAS or compridas and 2 * len(lidas[ganha][0]) < len(momentos):
+        lidas[ganha] = ler(_encurtadas(versoes[ganha], lidas[ganha][1], nome, momentos))
+        encurtou = compridas - quantas(lidas[ganha], COMPRIDO)
     escolhida = max(range(len(lidas)), key=lambda i: len(lidas[i][0]))
     certos, fora = lidas[escolhida]
     for numero, (etiqueta, porque) in fora.items():
-        if porque == E_ETIQUETA and 2 * len(certos) < len(momentos):
+        if porque in NAO_CONTAM and 2 * len(certos) < len(momentos):
             certos[numero] = etiqueta
     porques = [porque + " de volta" * (numero in certos) for numero, (_texto, porque) in fora.items()]
     for i, (servem, saem) in enumerate(lidas):
@@ -1000,8 +1129,10 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
                            "; ".join(f"{letra}: {dito}" for letra, dito in (vistas.get(str(numero)) or {}).items()), texto["texto"],
                            porque if i == escolhida else f"{OUTRA_VERSAO}: {porque or SERVIA}"])
     esperam = sum(certos[numero]["inicio"] > momentos[numero - 1][0] for numero in certos)
+    seguem = sum((certos[numero].get("fim") or 0) > momentos[numero - 1][1] + 0.01 for numero in certos)
     contados = ", ".join([f"{porques.count(porque)} {porque}" for porque in sorted(set(porques))]
-                         + [f"{esperam} espera(m) a imagem"] * bool(esperam) + [f"{encurtou} encurtada(s)"] * bool(encurtou))
+                         + [f"{esperam} espera(m) a imagem"] * bool(esperam) + [f"{seguem} segue(m) na cena seguinte"] * bool(seguem)
+                         + [f"{encurtou} encurtada(s)"] * bool(encurtou) + [f"{trocou} que não contava(m) nada, trocada(s)"] * bool(trocou))
     registro_processos.registrar("shopee_video", PROCESSO_DOS_MOMENTOS, f"{do_estilo}",
                                  f"{len(certos)} texto(s) em {len(momentos)} momento(s), da versão {escolhida + 1} de {len(lidas)}"
                                  + (f"; {contados}" if contados else ""), ok=None)
@@ -1012,7 +1143,7 @@ def textos_dos_momentos(video, estilo, nome, duracao, frase="", na_cena=False, d
         prontos.insert(0, _a_frase_abre(frase))
     # Quem escreveu não vê o próprio erro: a mesma IA, olhando só se cada texto pronto bate com a imagem dele, pega o que passou.
     return _que_a_imagem_mostra(video, nome, prontos, duracao, do_produto, fixo=bool(frase) and not na_cena, das_imagens=True,
-                                diario=diario)
+                                diario=diario, estilo=do_estilo)
 
 
 def _a_mais_comprida(texto):
@@ -1164,9 +1295,11 @@ def _custo_do_bloco(palavras, ultimo_da_fala, letras):
     """
     textos = [_limpa(p["texto"]) for p in palavras]
     tamanho = len(" ".join(textos))
-    if len(palavras) > PALAVRAS_DO_BLOCO or (tamanho > letras and len(palavras) > 1):
+    em_duas = min((max(len(" ".join(textos[:k])), len(" ".join(textos[k:]))) for k in range(1, len(textos))), default=0)
+    cabe = tamanho <= letras or tamanho <= letras + A_MAIS_EM_DUAS_LINHAS and em_duas <= LETRAS_DA_LINHA
+    if len(palavras) > PALAVRAS_DO_BLOCO or (not cabe and len(palavras) > 1):
         return None
-    custo = 1.0 + ((tamanho - LETRAS_IDEAIS) / LETRAS_IDEAIS) ** 2
+    custo = 1.0 + ((tamanho - LETRAS_IDEAIS) / LETRAS_IDEAIS) ** 2 + (0.7 if tamanho > letras else 0.0)
     for antes, depois in zip(palavras, palavras[1:]):       # nada de pausa ou fim de frase no meio do bloco
         if depois["t"] - antes["fim"] > PAUSA_QUE_SEPARA:
             return None
@@ -1176,14 +1309,17 @@ def _custo_do_bloco(palavras, ultimo_da_fala, letras):
     if ultimo_da_fala:
         return custo
     fim = palavras[-1]
-    if fim["fim"] + fim["pausa"] - palavras[0]["t"] < MINIMO_DO_BLOCO:
+    seguinte = fim["fim"] + fim["pausa"]
+    if seguinte - palavras[0]["t"] < MINIMO_DO_BLOCO:
         custo += RAPIDO_DEMAIS
+    if seguinte - fim["t"] < A_ULTIMA_PALAVRA_FICA:
+        custo += MAL_APARECE
     if _fim_de_frase(fim["texto"]) or fim["pausa"] > PAUSA_QUE_SEPARA:
         return custo - 1.0
     if fim["texto"][-1:] in ",;:":
         return custo - 0.7
     simples = textos[-1].lower()
-    if _de_ligacao(simples) or simples in PEDEM_A_SEGUINTE or simples.isdigit():
+    if _de_ligacao(simples) or simples in PEDEM_A_SEGUINTE or re.fullmatch(r"\d[\d.,]*", simples):
         custo += 1.3
     return custo - (0.3 if fim["pausa"] > 0.2 else 0.0)
 
@@ -1322,6 +1458,14 @@ def _linhas_do_meme(bloco, letra):
         while ate in fortes and _junto(bloco[de:ate + 1], letra, grande * 0.8):
             ate += 1
         grupos = [(bloco[:de], pequena), (bloco[de:ate], grande), (bloco[ate:], pequena)]
+        # Na coluna estreita do alto, o resto comprido de um lado só vai em duas linhas: numa, a letra ficava pequena demais
+        # ("SAIU UM ESTOJO DO BOLSO" em cima de "MÁGICO", num exemplo de 27/12/2026).
+        resto = bloco[:de] + bloco[ate:]
+        if letra.get("no_comercial") and (not bloco[:de] or not bloco[ate:]) and len(resto) > 2 \
+                and _que_cabe(_frase(resto, letra), letra, pequena) < MENOR_DO_RESTO:
+            meio = _meio(resto)
+            partes = [(resto[:meio], pequena), (resto[meio:], pequena)]
+            grupos = [*partes, (bloco[de:ate], grande)] if bloco[:de] else [(bloco[de:ate], grande), *partes]
     else:
         meio = _meio(bloco) if len(bloco) > 2 or not _junto(bloco, letra, media * 0.8) else len(bloco)
         grupos = [(bloco[:meio], media), (bloco[meio:], media)]
@@ -1397,6 +1541,16 @@ def _do_criador(por_cima):
 
 
 FOLGA_DO_CRIADOR = 12                   # px entre o nosso texto e o do criador
+# A foto ou o texto que o criador deixa parado num canto: a câmera que chega perto cortava a beirada dele e o fazia passear pela tela (a
+# piscina, 27/12/2026). Com uma coisa dessas, por mais de FICA_PARADA do vídeo e a menos de PERTO_DA_BEIRADA % dela, a câmera não chega
+# perto. DECISOES.md, Shopee Vídeo.
+FICA_PARADA, PERTO_DA_BEIRADA = 0.5, 12.0
+
+
+def com_coisa_na_beirada(por_cima, duracao):
+    """O criador deixou uma coisa parada perto da beirada do vídeo, que a câmera chegando perto cortaria?"""
+    return any(len(c) >= 6 and min(c[5], duracao) - max(c[4], 0.0) >= FICA_PARADA * duracao
+               and (min(c[0], c[2]) < PERTO_DA_BEIRADA or max(c[1], c[3]) > 100 - PERTO_DA_BEIRADA) for c in por_cima or ())
 
 
 def _la_em_cima(marcas):
@@ -1416,33 +1570,62 @@ def _desenho(quadro, caixa):
 
 def _no_alto(video, textos, marcas, escolhas, duracao):
     """
-    O lado da miniatura quando os textos curtos vão no alto, ao lado dela, e não no meio da tela: o alto está livre em todos os
-    momentos em que a IA o conferiu (lugares_nos_momentos), sem rosto nem coisa do criador, e o lugar de sempre deles tem bem mais
-    desenho que ele, porque é onde o produto está. "" quando eles ficam no lugar de sempre: com alguém falando (a legenda divide a tela
-    com a chamada vermelha, que é do alto), com a miniatura fora do canto dela ou sem a conta.
+    (lado, ocupado) dos textos curtos que vão no alto, ao lado da miniatura, e não no meio da tela. lado: o da miniatura, quando o alto
+    está livre em todos os momentos em que a IA o conferiu (lugares_nos_momentos) e o lugar de sempre deles tem bem mais desenho que
+    ele, porque é onde o produto está; "" quando eles ficam no lugar de sempre: com alguém falando (a legenda divide a tela com a
+    chamada vermelha, que é do alto), com a miniatura fora do canto dela, com o alto ocupado por mais de PARTE_DO_ALTO_OCUPADO do vídeo
+    ou sem a conta. ocupado: [(início, fim)] em que um rosto ou uma coisa do criador está lá, e o texto desse tempo fica no lugar de
+    sempre. O rosto que a IA diz só conta quando o servidor também acha algum no vídeo (rostos).
     """
     import edicao_video
     lado = escolhas.get("miniatura") or edicao_video.MINIATURA_A_DIREITA
     lugar = {edicao_video.MINIATURA_A_DIREITA: "alto_esquerda", edicao_video.MINIATURA_A_ESQUERDA: "alto_direita"}.get(lado)
-    momentos = textos.get("lugares_nos_momentos") or ()
-    if not lugar or not marcas.get("textos") or textos.get("da_foto") or textos.get("ao_lado_dela") \
-            or not momentos or any(lugar not in lugares for _de, _ate, lugares in momentos):
-        return ""
-    por_cima = [faixa[2:4] for faixa in (*(marcas.get("rostos") or ()), *_do_criador(textos.get("por_cima")))]
-    if any(topo < LUGAR_DO_ALTO[3] and base > LUGAR_DO_ALTO[1] for topo, base in por_cima):
-        return ""
+    if not lugar or not marcas.get("textos") or textos.get("da_foto") or textos.get("ao_lado_dela"):
+        return "", []
+    # A 1ª resposta da IA dá por ocupado o alto que os quadros mostram livre (o relógio e a mochila inteiros de 27/12/2026): quem decide
+    # é a conferência nos quadros, que a esta altura já acabou.
+    conferidos = escolhas.get(edicao_video.ALTO_CONFERIDO)
+    momentos = conferidos and conferidos() or textos.get("lugares_nos_momentos") or ()
+    if not momentos:
+        return "", []
+
+    def fica(porque):
+        registro_processos.registrar("shopee_video", PROCESSO_DO_LUGAR, NO_MEIO, porque, ok=None)
+        return "", []
+    if any(lugar not in lugares for _de, _ate, lugares in momentos):
+        return fica("a IA viu o alto ocupado")
+    medidos = rostos.alturas(rostos.do_video(video), duracao)
+    no_caminho = [*(marcas.get("rostos") or () if medidos else ()), *medidos, *_do_criador(textos.get("por_cima"))]
+    ocupado = [(de, ate) for de, ate, topo, base in no_caminho if topo < LUGAR_DO_ALTO[3] and base > LUGAR_DO_ALTO[1]]
+    if _tempo_coberto(ocupado) > PARTE_DO_ALTO_OCUPADO * duracao:
+        return fica(f"um rosto ou o que o criador pôs no alto, {_tempo_coberto(ocupado):.0f} de {duracao:.0f} s")
     from PIL import ImageFilter
     quantos = min(QUADROS_OLHADOS, max(6, round(duracao)))
     quadros = [quadro.convert("L").filter(ImageFilter.GaussianBlur(1)).filter(ImageFilter.FIND_EDGES)
                for quadro in videos.quadros_dos_tempos(video, [(i + 0.5) * duracao / quantos for i in range(quantos)])]
     if not quadros:
-        return ""
+        return fica("sem os quadros")
     do_meio, do_alto = (statistics.median(_desenho(quadro, caixa) for quadro in quadros)
                         for caixa in (LUGAR_DE_SEMPRE, LUGAR_DO_ALTO))
-    vai = do_meio >= TEM_ALGO and do_meio >= MAIS_CHEIO * do_alto
-    registro_processos.registrar("shopee_video", PROCESSO_DO_LUGAR, NO_ALTO if vai else NO_MEIO,
-                                 f"desenho: {do_meio:.1f} no meio, {do_alto:.1f} no alto", ok=None)
-    return lado if vai else ""
+    desenho = f"desenho: {do_meio:.1f} no meio, {do_alto:.1f} no alto"
+    if do_meio < TEM_ALGO or do_meio < MAIS_CHEIO * do_alto:
+        return fica(desenho)
+    registro_processos.registrar("shopee_video", PROCESSO_DO_LUGAR, NO_ALTO, desenho, ok=None)
+    return lado, ocupado
+
+
+def _tempo_coberto(tempos):
+    """Os segundos cobertos por [(início, fim)], uma vez só onde eles se encontram."""
+    total, ate = 0.0, 0.0
+    for inicio, fim in sorted(tempos):
+        total, ate = total + max(0.0, fim - max(inicio, ate)), max(ate, fim)
+    return total
+
+
+def _no_lugar_de_sempre(letra, marcas):
+    """A letra e as marcas do texto que fica no meio da tela, num vídeo em que os outros vão no alto (_no_alto)."""
+    return {chave: valor for chave, valor in letra.items() if chave not in ("no_comercial", "coluna")}, \
+        {chave: valor for chave, valor in marcas.items() if chave not in ("no_alto", "meio_ao_lado")}
 
 
 PROCESSO_DO_LUGAR = "edição do vídeo: lugar dos textos do estilo"
@@ -1484,6 +1667,14 @@ def _ao_lado_dela(escolhas):
     return x + largura // 2 + FOLGA_DA_MINIATURA, 2 * MEIO - borda
 
 
+def _menor(linha, parte):
+    """
+    A linha com a letra diminuída, até MENOR_LETRA, e nunca aumentada: a que já veio menor que ela, para caber na coluna, passava por
+    trás da miniatura.
+    """
+    return dict(linha, tam=min(linha["tam"], max(MENOR_LETRA, math.floor(linha["tam"] * parte))))
+
+
 def _no_alto_do_comercial(linhas, letra, estilo):
     """
     (linhas, alturas, altura, centro) do bloco no alto do comercial da foto, pelo que se vê das letras: o acento da maiúscula não
@@ -1496,7 +1687,7 @@ def _no_alto_do_comercial(linhas, letra, estilo):
         cabe = PE_NO_COMERCIAL - TOPO_NO_COMERCIAL
         if tinta <= cabe:
             break
-        linhas = [dict(linha, tam=max(MENOR_LETRA, math.floor(linha["tam"] * cabe / tinta))) for linha in linhas]
+        linhas = [_menor(linha, cabe / tinta) for linha in linhas]
     return linhas, alturas, altura, round(TOPO_NO_COMERCIAL + max(0, (cabe - tinta) / 2) - alto + altura / 2)
 
 
@@ -1506,7 +1697,7 @@ def _na_altura_da_faixa(linhas, letra, estilo, cabe):
     for _vez in range(4):
         if altura <= cabe:
             break
-        linhas = [dict(linha, tam=max(MENOR_LETRA, math.floor(linha["tam"] * cabe / altura))) for linha in linhas]
+        linhas = [_menor(linha, cabe / altura) for linha in linhas]
         alturas, altura = _alturas_das_linhas(linhas, letra, estilo)
     return linhas, alturas, altura
 
@@ -1555,16 +1746,20 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
             else min(seguinte, inicio + O_CURTO_FICA, bloco[0].get("ate", duracao))
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
-        linhas = _linhas_do_meme(bloco, letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, letra)
-        faixa, na_de_sempre = _faixa(marcas), not _la_em_cima(marcas)
+        # No tempo em que o alto está ocupado, o texto fica no lugar de sempre, mesmo com os outros no alto.
+        fora_do_alto = marcas.get("no_alto") and any(de < fim and ate > inicio for de, ate in marcas.get("alto_ocupado") or ())
+        da_letra, daqui = _no_lugar_de_sempre(letra, marcas) if fora_do_alto else (letra, marcas)
+        linhas = _linhas_do_meme(bloco, da_letra) if estilo == ZOEIRA else _linhas_da_legenda(bloco, da_letra)
+        faixa, na_de_sempre = _faixa(daqui), not _la_em_cima(daqui)
         if na_de_sempre:
-            linhas, alturas, altura = _na_altura_da_faixa(linhas, letra, estilo, faixa[1] - faixa[0] - FOLGA_DO_ALTO)
-            centro = _centro_do_bloco(inicio, fim, altura, estilo, marcas)
+            linhas, alturas, altura = _na_altura_da_faixa(linhas, da_letra, estilo, faixa[1] - faixa[0] - FOLGA_DO_ALTO)
+            centro = _centro_do_bloco(inicio, fim, altura, estilo, daqui)
             # A perna do "g" e do "ç" desce mais que a conta da linha: o que se vê do bloco também fica acima do pé da faixa.
-            desce = max(altura / 2, alturas[-1] - altura / 2 + _tinta(_frase(linhas[-1]["palavras"], letra), letra, linhas[-1]["tam"])[1])
+            desce = max(altura / 2, alturas[-1] - altura / 2 + _tinta(_frase(linhas[-1]["palavras"], da_letra), da_letra,
+                                                                      linhas[-1]["tam"])[1])
             centro = None if centro is None else min(centro, math.floor(faixa[1] - desce))
         else:
-            linhas, alturas, altura, centro = _no_alto_do_comercial(linhas, letra, estilo)
+            linhas, alturas, altura, centro = _no_alto_do_comercial(linhas, da_letra, estilo)
         if centro is None:
             continue                    # o texto do criador ocupa o lugar todo: o nosso não entra por cima dele
         # A legenda que pula de lugar a cada frase cansa: só muda quando a mudança é grande.
@@ -1572,13 +1767,14 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
                 and faixa[0] + altura / 2 <= centro_de_antes <= faixa[1] - desce:
             centro = centro_de_antes
         centro_de_antes = centro
-        alto_do_bloco, x = centro - altura / 2, _meio_da_faixa(marcas)
+        alto_do_bloco, x = centro - altura / 2, _meio_da_faixa(daqui)
         prontas = []
         for linha, meio in zip(linhas, alturas):
             prontas.append({"tam": linha["tam"], "y": round(alto_do_bloco + meio), **({"x": x} if x != MEIO else {}),
                             "palavras": [{"texto": _na_letra(p, letra), "t": round(max(0.0, p["t"] - ADIANTA), 2),
                                           "forte": bool(p["forte"])} for p in linha["palavras"]]})
-        textos.append({"fim": round(fim, 2), "linhas": prontas, "faixa": list(faixa)})
+        textos.append({"fim": round(fim, 2), "linhas": prontas, "faixa": list(faixa),
+                       **({"coluna": _coluna(da_letra)} if fora_do_alto else {})})
         lugares.append((round(inicio, 2), round(fim, 2), round(alto_do_bloco + altura), bloco))
     return textos, lugares
 
@@ -1674,6 +1870,8 @@ def cenas_do_dinamico(blocos, cortes, marcas, duracao, sorte=random):
         x, y = _produto_em(marcas, (inicio + fim) / 2)
         de, ate = ((1.0, 1.08) if k % 3 == 0 else (1.16, 1.24) if k % 3 == 1 else (1.12, 1.03)) if not marcas.get("da_foto") \
             else ((1.0, PERTO_NO_COMERCIAL) if k % 2 == 0 else (PERTO_NO_COMERCIAL, 1.0))
+        if marcas.get("camera_parada"):
+            de = ate = 1.0
         y = _sem_cortar_o_rosto(y, max(de, ate), inicio, fim, marcas)
         cenas.append({"t": inicio, "fim": fim, "de": de, "ate": ate, "x": x, "y": y})
         if k:
@@ -1890,12 +2088,19 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
         letra["coluna"] = direita - esquerda
         marcas = dict(marcas, meio_ao_lado=round((esquerda + direita) / 2))
     suspense = None
-    if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense"):
+    if estilo == ZOEIRA and not fala_do_produto and marcas.get("suspense") \
+            and not com_coisa_na_beirada(textos.get("por_cima"), duracao):
         suspense = _lugar_do_suspense(marcas["suspense"], blocos, duracao, chamada)
-    marcas = dict(marcas, do_criador=_do_criador(textos.get("por_cima")), com_o_rotulo=bool(textos.get("com_o_rotulo")))
+    marcas = dict(marcas, do_criador=_do_criador(textos.get("por_cima")), com_o_rotulo=bool(textos.get("com_o_rotulo")),
+                  camera_parada=com_coisa_na_beirada(textos.get("por_cima"), duracao))
     na_tela, lugares = textos_no_lugar(blocos, estilo, letra, marcas, duracao)
     if not na_tela:
         return None
+    # A chamada vermelha desce junto com a miniatura e, no vídeo em que alguém fala, caía em cima da legenda: ninguém lia nenhuma das
+    # duas (o vídeo da piscina que o Rafael mandou, 27/12/2026, 19h19). Fica a legenda, que é o que a pessoa está dizendo.
+    sem_a_chamada = fala_do_produto and com_legenda and a_chamada_tapa(na_tela, textos, letra, duracao)
+    if sem_a_chamada:
+        textos = dict(textos, chamada="")
     if suspense is not None:
         for texto, (inicio, _fim, _pe, _bloco) in zip(na_tela, lugares):
             if inicio < suspense < texto["fim"]:
@@ -1905,7 +2110,8 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     emojis = emojis_no_lugar(lugares, marcas, duracao)
     arremate = _hora_do_arremate(marcas, palavras, blocos)
     plano = {"video": os.path.abspath(video), "recorte": videos.recorte_da_tela(video), "duracao": round(duracao, 3),
-             "estilo": estilo, "letra": letra, "textos": na_tela, "emojis": emojis, **({"chamada": list(chamada)} if chamada else {})}
+             "estilo": estilo, "letra": letra, "textos": na_tela, "emojis": emojis, **({"chamada": list(chamada)} if chamada else {}),
+             **({"sem_a_chamada": True} if sem_a_chamada else {})}
     if estilo == ZOEIRA:
         efeitos = _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense, fala_do_produto)
         da_chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
@@ -1935,6 +2141,25 @@ def tempo_da_chamada(textos, duracao):
     horarios = edicao_video.horarios_dos_textos([None, None, "chamada"], duracao) if (textos or {}).get("chamada") else ()
     return next(((round(de - edicao_video.ENTRE_OS_TEXTOS, 2), round(ate + edicao_video.ENTRE_OS_TEXTOS, 2))
                  for _texto, de, ate in horarios), None)
+
+
+def a_chamada_tapa(na_tela, textos, letra, duracao):
+    """
+    A chamada vermelha do robô (tempo_da_chamada, no lugar dela, que desce com a miniatura: textos["desce"]) cairia em cima de algum
+    dos textos do plano?
+    """
+    import edicao_video
+    quando = tempo_da_chamada(textos, duracao)
+    if not quando:
+        return False
+    _esquerda, topo, _direita, pe = edicao_video.caixa_do_alto(desce=textos.get("desce") or 0)
+    for texto in na_tela:
+        entrada = min(palavra["t"] for linha in texto["linhas"] for palavra in linha["palavras"])
+        alturas = [linha["y"] + valor for linha in texto["linhas"]
+                   for valor in _tinta(" ".join(palavra["texto"] for palavra in linha["palavras"]), letra, linha["tam"])]
+        if entrada < quando[1] and texto["fim"] > quando[0] and min(alturas) < pe and max(alturas) > topo:
+            return True
+    return False
 
 
 def _fora_da_chamada(curtos, chamada):
@@ -1980,8 +2205,9 @@ def _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense
     """A câmera e os sons da Zoeira no plano. Devolve os efeitos sonoros [{"som", "t"}]."""
     x, y = _produto_em(marcas, duracao / 2)
     y = _sem_cortar_o_rosto(y, CAMERA_ATE, 0, duracao, marcas)
-    plano.update(entrada="pulo", camera={"ate": CAMERA_ATE, "x": x, "y": y},
-                 aproximacoes=_chegadas(blocos, marcas, duracao), degraus=[], tremores=[])
+    parada = marcas.get("camera_parada")
+    plano.update(entrada="pulo", camera={"ate": 1.0 if parada else CAMERA_ATE, "x": x, "y": y},
+                 aproximacoes=[] if parada else _chegadas(blocos, marcas, duracao), degraus=[], tremores=[])
     efeitos, ultimo_pop = [], -9.0 if com_voz else 0.0      # sem voz, o arranhão de disco abre o vídeo
     for inicio, _fim, _pe, _bloco in lugares:
         if inicio - ultimo_pop >= 1.6:
@@ -2063,7 +2289,7 @@ def defeitos_do_plano(plano):
             meia = _largura(frase, letra, linha["tam"]) / 2 + linha["tam"] * CONTORNO_POR_TAMANHO
             if pe_de_antes is not None and alto < pe_de_antes - 1.5:
                 achados.add(LINHA_NA_OUTRA)
-            if alto < topo - 20 or pe > base + 8 or meia > _coluna(letra) / 2 + 12:
+            if alto < topo - 20 or pe > base + 8 or meia > (texto.get("coluna") or _coluna(letra)) / 2 + 12:
                 achados.add(FORA_DO_LUGAR)
             pe_de_antes = pe
         caixas.append((entrada, texto["fim"], pe_de_antes))
@@ -2156,7 +2382,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
             # Basta uma das duas respostas da IA (ou o robô, que já pôs a dele com a narração) dizer que há música.
             marcas["musica"] = True
             marcas["musica_certa"] = bool(textos.get("musica_certa"))
-        textos["no_alto"] = _no_alto(video, textos, marcas, escolhas, duracao)
+        textos["no_alto"], marcas["alto_ocupado"] = _no_alto(video, textos, marcas, escolhas, duracao)
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)

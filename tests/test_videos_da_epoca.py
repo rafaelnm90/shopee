@@ -250,9 +250,82 @@ def test_o_painel_e_o_pacote_do_claude_dizem_as_datas(base):
     rodar(da_epoca.do_dia(_Conta(_Post(1)), AGORA))
     assert da_epoca.linha_do_painel(campeoes.por_usar(), AGORA) == (
         "📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: Volta às Aulas (01/02), 1 na fila, para postar de "
-        "02/01 a 29/01; Carnaval (09/02), 0 na fila, para postar de 10/01 a 06/02.")
+        "02/01 a 29/01; Carnaval (09/02), 0 na fila, para postar de 10/01 a 06/02. Uma madrugada sim e outra não, faço também um "
+        "vídeo com a foto do anúncio (Volta às Aulas).")
     texto = "\n".join(da_epoca.para_o_claude(campeoes.por_usar()))
     assert "## A época: Volta às Aulas: 1 posts, 1 links" in texto and "- Mochila 1 | Volta às Aulas | vale 7.50 na escolha" in texto
     # Os da época não contam como campeões na Fonte dos Vídeos.
     campeoes._guardar(feita_em="2027-01-05 03:10:00")
     assert "🏆 <b>Campeões:</b> 0 vídeo(s)" in campeoes.linha_do_painel()
+
+
+# --- O comercial com a foto do anúncio (comercial_da_foto) ---
+
+def test_a_data_do_comercial_e_a_mais_perto_que_ainda_da_tempo_de_vender():
+    def nome(*dia):
+        epoca = da_epoca.data_do_comercial(datetime(*dia, 4, tzinfo=campeoes.fuso_horario))
+        return epoca and epoca[1]
+    # Em 28/12, o Ano Novo está a 4 dias, e o vídeo dele não venderia mais; a Volta às Aulas (01/02), a 35.
+    assert nome(2026, 12, 28) == "Volta às Aulas" and nome(2027, 1, 22) == "Volta às Aulas"
+    assert nome(2027, 1, 23) == "Carnaval"                  # a Volta às Aulas a 9 dias
+    assert nome(2026, 9, 1) is None                         # o Dia das Crianças a 41
+
+
+def _buscas(monkeypatch, por_palavra):
+    """A busca de ofertas da API de mentira. Devolve as palavras pedidas."""
+    pedidas = []
+
+    async def buscar(palavra, limite=10):
+        pedidas.append(palavra)
+        return por_palavra.get(palavra, [])
+    monkeypatch.setattr(da_epoca.api_shopee, "buscar_ofertas_shopee", buscar)
+    return pedidas
+
+
+def _para_o_comercial(*fora, ja_foram=()):
+    async def todos():
+        return [produto async for produto in da_epoca.para_o_comercial(da_epoca.data_do_comercial(AGORA), set(fora), ja_foram)]
+    return rodar(todos())
+
+
+def test_o_comercial_da_data_vai_ao_anuncio_bom_que_cabe_no_bolso_e_sem_personagem(monkeypatch):
+    # 27/12/2026: das 288 ofertas de Volta às Aulas, as que mais pagavam eram kits de R$ 450 e mochilas de personagem.
+    pedidas = _buscas(monkeypatch, {"mochila escolar": [
+        _oferta("1", "40"), _oferta("2", "90"), _oferta("3", "459"), dict(_oferta("4", "99"), productName="Mochila de Rodinhas Minnie"),
+        _oferta("5", "95", nota="4.1"), _oferta("6", "80", vendas=30), dict(_oferta("7", "70"), imageUrl=""), _oferta("8", "85"),
+        _oferta("9", "10")]})
+    achados = _para_o_comercial("8")
+    assert [produto["item"] for produto in achados] == ["2", "1"]          # o 8 já foi; o 9 paga menos de R$ 2 por venda
+    assert achados[0] == {
+        "item": "2", "nome": "Mochila 2", "link": "https://shopee.com.br/product/9/2", "imagem": "https://foto", "nota": 4.9,
+        "vendas": 500, "valor": 9.0, "comissao": achados[0]["comissao"], "epoca": "Volta às Aulas", "ate": "2027-01-29",
+        "busca": "mochila escolar"}
+    assert achados[0]["comissao"] > achados[1]["comissao"] > 0 and pedidas == epocas.na_shopee("Volta às Aulas")
+
+
+def test_a_palavra_que_mais_vale_vem_antes_e_perde_a_vez_a_cada_comercial_que_ganha(base, monkeypatch):
+    palavras = epocas.na_shopee("Volta às Aulas")
+    monkeypatch.setattr(da_epoca, "FOTOS_DA_PALAVRA", 4)
+    monkeypatch.setattr(da_epoca, "FOTOS_DA_NOITE", 8)
+    precos = {"mochila escolar": 100, "lancheira térmica": 80, "caderno inteligente": 30}
+    pedidas = _buscas(monkeypatch, {palavra: [_oferta(f"{palavras.index(palavra)}{n}", str(preco - n)) for n in range(10)]
+                                    for palavra, preco in precos.items()})
+    achados = _para_o_comercial()
+    assert [produto["busca"] for produto in achados] == ["mochila escolar"] * 4 + ["lancheira térmica"] * 4      # o limite da noite
+    assert achados[0]["item"] == "00" and pedidas == palavras
+
+    def primeira(*ja_foram):
+        return _para_o_comercial(ja_foram=ja_foram)[0]["busca"]
+    assert primeira("mochila escolar") == "lancheira térmica"
+    assert primeira("mochila escolar", "lancheira térmica") == "mochila escolar"
+    # O caderno paga menos de um terço: a vez dele vem depois de umas três de cada um dos outros.
+    assert primeira(*["mochila escolar", "lancheira térmica"] * 3) == "caderno inteligente"
+
+
+def test_o_que_a_busca_traz_e_nao_e_da_data_fica_de_fora_pelo_nome(base, monkeypatch):
+    # 27/12/2026: a busca por "caderno inteligente" trazia um livro de receitas como o que mais valia.
+    _buscas(monkeypatch, {"caderno inteligente": [dict(_oferta("1", "90"), productName="Livro de Receitas Inteligente"), _oferta("2", "40")]})
+    base.combinam = {"2"}
+    assert [produto["item"] for produto in _para_o_comercial()] == ["2"] and base.perguntas == [("Volta às Aulas", ["1", "2"])]
+    base.combinam = None                                    # sem a resposta da IA, vão todos: a foto ainda passa por ela
+    assert [produto["item"] for produto in _para_o_comercial()] == ["1", "2"]

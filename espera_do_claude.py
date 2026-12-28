@@ -13,10 +13,10 @@ edição normal fez (edicao_video.refazer_para_postar, sem perguntar de novo à 
 o pacote, 2 h depois de aberto sem o editado, ou o porquê de não dar), manda a edição normal. Mandado, o envio sai do
 banco e do disco, e o vídeo sai do caminho do Claude.
 
-O vídeo que o Rafael pede na hora não espera: o Quero um vídeo 🎬 dele e o Enviar 1 Agora 📤 (P447 1) vão com a edição do
-servidor, num estilo sorteado, e o envio fica aqui como a 2ª versão (SEGUNDA_VERSAO), sem a reserva: com o editado do
-Claude, ele vai em resposta ao mesmo pedido e ao privado dele, que posta o que preferir; sem o Claude a tempo, nada mais
-vai, porque o vídeo já foi.
+O vídeo que o Rafael pede na hora não espera: o Enviar 1 Agora 📤 (P447 1) vai com a edição do servidor, num estilo sorteado,
+e o envio fica aqui como a 2ª versão (SEGUNDA_VERSAO), sem a reserva: com o editado do Claude, ele vai ao privado dele, que
+posta o que preferir; sem o Claude a tempo, nada mais vai, porque o vídeo já foi. O Quero um vídeo 🎬 do grupo dos amigos, o
+dele também, vai só com a edição do servidor (27/12/2026).
 
 O vídeo automático do Rafael (o do horário) é preparado ADIANTO antes da hora dele, para chegar na hora já com a edição do
 Claude (mensagem dele de 24/12/2026: "pode ser editado via Claude qndo tiver crédito"): pronto antes, espera a hora

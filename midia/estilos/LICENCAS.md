@@ -1,7 +1,7 @@
 # As peças dos estilos da edição: de onde vêm e a licença
 
 Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenho_dos_estilos.py`,
-`cena_da_frase.py`, `desenho_da_cena.py`, `desenho_do_tecido.py` e `desenho_dos_fogos.py`.
+`cena_da_frase.py`, `desenho_da_cena.py` e os `desenho_*.py` das aberturas.
 
 | Pasta | O que é | Origem | Licença |
 |---|---|---|---|
@@ -15,8 +15,8 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `letras/Montserrat-SemiBold.ttf` | a letra Montserrat, só no peso 600 e com as letras do latim | The Montserrat Project Authors (JulietaUla/Montserrat) | SIL Open Font License 1.1 |
 | `emojis/*.png` | os emojis Noto, do Google | googlefonts/noto-emoji, pelo pacote `@iconify-json/noto` | Apache License 2.0 |
 | `tecido.npz` | o movimento do pano ao vento | calculado por nós (`.claude/scripts/gerar_tecido.py`) | nosso |
-| `sons/persiana.flac`, `sons/azulejo.flac`, `sons/tecido.flac` e `sons/porta.flac` | os sons de quatro aberturas | montados por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com pancadas, panos, um trinco e uma porta dos pacotes do Kenney (kenney.nl), pelo `game-sound-effects` do npm | CC0 1.0 |
-| `sons/fogos.flac`, `sons/onda.flac`, `sons/viseira.flac`, `sons/lousa.flac`, `sons/nuvens.flac` e `sons/folhinha.flac` | os sons dos fogos, da onda, da viseira, da lousa, das nuvens e do calendário | feitos por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nossos |
+| `sons/persiana.flac`, `sons/azulejo.flac`, `sons/tecido.flac`, `sons/porta.flac` e `sons/paleto.flac` | os sons de cinco aberturas | montados por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com pancadas, panos, um trinco e uma porta dos pacotes do Kenney (kenney.nl), pelo `game-sound-effects` do npm | CC0 1.0 |
+| `sons/fogos.flac`, `sons/onda.flac`, `sons/viseira.flac`, `sons/lousa.flac`, `sons/nuvens.flac`, `sons/folhinha.flac`, `sons/mostrador.flac`, `sons/foco.flac`, `sons/vapor.flac`, `sons/cadarco.flac`, `sons/seda.flac`, `sons/plastico.flac` e `sons/farol.flac` | os sons dos fogos, da onda, da viseira, da lousa, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do cadarço, do papel de seda, do plástico cortado e do farol que acende | feitos por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nossos |
 | `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 
 Os textos das licenças: `letras/OFL.txt` (SIL Open Font License 1.1) e `APACHE-2.0.txt` (Apache License 2.0). Os emojis

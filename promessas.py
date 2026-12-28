@@ -30,7 +30,9 @@ _SEM_O_FIO = r"(?:cabelos?|barba|unhas?|c[íi]lios|sobrancelhas?)"          # o 
 # "Chega de relógio que trava", "Cansada de sandália que machuca", "Eu: meu relógio vive descarregando": a queixa do produto dos outros
 # promete que o nosso não tem o defeito (o relógio dos exemplos de 27/12/2026).
 _QUEIXA = (r"(?:\b(?:chega|cans(?:ad[oa]s?|ei|ou)|basta|nada|par[ea]|parei) d[eoa]s? (?:\w+ ){1,6}que (?:\w+ ){0,3}"
-           r"|\b(?:nunca mais|adeus|sem|nenhum\w*) (?:\w+ ){1,5}que (?:\w+ ){0,3}|^eu: (?:\w+ ){1,7})")
+           r"|\b(?:nunca mais|adeus|sem|nenhum\w*) (?:\w+ ){1,5}que (?:\w+ ){0,3}|^eu: (?:\w+ ){1,7}"
+           # A pergunta que abre o vídeo: "Seu relógio descarrega rápido? Olha isso" diz que este não descarrega.
+           r"|^(?:[oa]s? )?(?:seu|sua)s? (?=[^?]*\?)(?:[\w-]+ ){1,6})")
 _FORMAS = r"(?:(?:o|os|a|as|no|na|ao|seu|sua|meu|minha) )?(?:corpo|busto|bumbum|cintura|barriga|seios?|silhueta|quadril|gl[úu]teos?)"
 _PROMESSAS = (
     (PROMETE_SAUDE, re.compile(
@@ -61,7 +63,9 @@ _PROMESSAS = (
     (PROMETE_DEMAIS, re.compile(
         r"\bgarant(?!a [oa]s? s|a j[áa]|ir [oa]s? s)\w*|\bdurar[áa]?\b"
         r"|\bduram? (?:mais|muito|bastante|demais|anos?|meses|semanas?|dias|horas|o dia|a (?:vida|semana)|para|pra|por)\b"
-        r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|\b(?:a|uma) vida (?:toda|inteira)\b"
+        r"|\bdur[áa]ve(?:l|is)\b|\bdurabilidade\b|\bduradour\w*|\b(?:pra|para) sempre\b|"
+        # "Cabe a vida inteira", na mochila de 27/12/2026, é exagero do tamanho dela, e não promessa.
+        r"(?<!cabe )(?<!coube )(?<!levo )(?<!leva )(?<!levei )(?<!guardo )(?<!guarda )(?<!carrego )\b(?:a|uma) vida (?:toda|inteira)\b"
         r"|\baguentam? (?:o tranco|o uso|o dia a dia|o corre|a rotina|tudo|qualquer|pancadas?|anos|at[ée] (?!\d))"
         # O relógio de 27/12/2026: "O material resiste ao uso diário".
         r"|\bresist\w* (?:bem |muito )?(?:ao|aos|[àa]) (?:uso|dia|tempo|anos|rotina|corre)\w*"
@@ -126,6 +130,10 @@ _PEDE_PROVA = tuple(tuple(re.compile(padrao, re.I) for padrao in padroes) for pa
     # A bateria do relógio e o defeito que o dos outros teria: "Chega de relógio que descarrega rápido" (27/12/2026).
     (_QUEIXA + r"descarreg\w*|\b(?:n[ãa]o|nunca|sem) (?:\w+ )?descarreg\w*|\b(?:chega|cansad[oa]) d[eoa] (?:\w+ ){0,5}bateria\b",
      r"bateria|carreg|power|autonomia|mah\b|\bdias\b", _NUNCA),
+    # A função que ninguém mostrou: "Ouço som sem o celular", com o relógio só mostrando o controle da música (27/12/2026).
+    (r"\bsem (?:(?:usar|precisar d[eo]) )?(?:(?:o|a|meu|seu) )?(?:celular|telefone|internet|wi-?fi)\b(?! (?:na m[ãa]o|no bolso|por perto))"
+     r"|\bn[ãa]o precis\w* (?:d[eo] )?(?:celular|telefone|internet|wi-?fi)\b",
+     r"\bchip\b|\b[45]g\b|e-?sim\b|offline|sem (?:celular|internet|wi-?fi)|aut[ôo]nom|mem[óo]ria|mp3", _NUNCA),
     (_QUEIXA + r"(?:(?:trav|quebr|arrebent|rasg|fur|solt|descol|desmont|entort|desfi|empen|estrag|enferruj|desbot|encolh|deform|falh"
      r"|engui[çc]|pif)\w*|par(?:a|am) de funcionar|(?:n[ãa]o|nem) (?:dur|funcion|aguent|prest)\w*|dur(?:a|am) pouco)"
      r"|\b(?:n[ãa]o|nunca|sem) (?:\w+ )?(?:arrebent\w+|descol\w+|desmont\w+|entort\w+|desfi(?:a|am|ar)|empen\w+)\b",

@@ -517,7 +517,8 @@ def estado_da_midia(texto, agora_ms=None, pacote=PACOTE_DO_CHROME):
     Na saída do dumpsys media_session, a sessão de mídia do Chrome: {"estado", "posicao"}; com mais de uma, a
     que está tocando. None sem sessão do Chrome. A posição, em segundos, é a que o Chrome anotou e, com o
     vídeo tocando e o relógio do celular (agora_ms, o tempo desde que ele ligou, o mesmo da sessão), a de
-    agora. Só o estado e o tempo: o título da aula, que a sessão também tem, nunca sai daqui.
+    agora. O "tocando" com a velocidade 0 está carregando, e a imagem não anda: em 27/12/2026, a aula 4 do curso 32 ficou
+    quase 2 h assim, no 1º quadro. Só o estado e o tempo: o título da aula, que a sessão também tem, nunca sai daqui.
     """
     sessoes = []
     for linha in (texto or "").splitlines():
@@ -530,16 +531,18 @@ def estado_da_midia(texto, agora_ms=None, pacote=PACOTE_DO_CHROME):
             velocidade = re.search(r"speed=(-?[\d.]+)", linha)
             atualizado = re.search(r"updated=(\d+)", linha)
             sessoes[-1].update(codigo=int(achado.group(1)), posicao=max(0, int(achado.group(2))),
-                               velocidade=float(velocidade.group(1)) if velocidade else 0.0,
+                               velocidade=float(velocidade.group(1)) if velocidade else None,
                                atualizado=int(atualizado.group(1)) if atualizado else 0)
     do_pacote = [s for s in sessoes if s["pacote"] == pacote and "codigo" in s]
     if not do_pacote:
         return None
     escolhida = next((s for s in do_pacote if s["codigo"] == TOCANDO), do_pacote[0])
-    posicao = escolhida["posicao"]
-    if agora_ms and escolhida["codigo"] == TOCANDO and 0 < escolhida["atualizado"] < agora_ms:
-        posicao += (agora_ms - escolhida["atualizado"]) * max(0.0, escolhida["velocidade"])
-    return {"estado": ESTADOS_DA_MIDIA.get(escolhida["codigo"], "outro"), "posicao": int(posicao) // 1000}
+    posicao, codigo = escolhida["posicao"], escolhida["codigo"]
+    if codigo == TOCANDO and escolhida["velocidade"] == 0:
+        codigo = CARREGANDO
+    if agora_ms and codigo == TOCANDO and 0 < escolhida["atualizado"] < agora_ms:
+        posicao += (agora_ms - escolhida["atualizado"]) * max(0.0, escolhida["velocidade"] or 0.0)
+    return {"estado": ESTADOS_DA_MIDIA.get(codigo, "outro"), "posicao": int(posicao) // 1000}
 
 
 def acoes_da_midia(texto, pacote=PACOTE_DO_CHROME):
@@ -723,6 +726,11 @@ def campo_em_foco(xml):
 ETAPAS_DO_LOGIN = 4
 ESPERA_DA_ETAPA = 4
 ESCOLHAS_DO_EMAIL = ("continuar com e-mail", "continuar com email", "entrar com e-mail", "entrar com email")
+# A porta da área de membros (o curso guardado 2, em 27/12/2026, às 16h32): com a sessão vencida, o endereço da aula leva a uma página sem
+# campo nenhum, só com o "Fazer login com" e o nome da própria plataforma, e o e-mail e a senha vêm depois dela. O robô só toca nesse
+# botão quando o nome dele é o do site da barra de endereço: no do Google, no da Apple ou noutro login de fora, nunca.
+LOGIN_COM = re.compile(r"\bfazer login com (?P<quem>[a-z0-9 ]{4,40})$")
+LOGINS_DE_FORA = ("google", "apple", "facebook", "microsoft", "whatsapp", "instagram", "tiktok")
 BOTOES_DA_ETAPA = ("continuar", "proximo", "avancar", "entrar", "acessar")
 PISTAS_DO_EMAIL = ("mail", "login", "usuario", "username")
 PALAVRAS_DO_CODIGO = ("codigo", "code", "token")
@@ -761,12 +769,22 @@ def _centro_do_no(no):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+def _login_do_proprio_site(rotulo, xml):
+    """O botão com esse rótulo (_texto_normal) é o do login da própria plataforma, a do endereço na barra (LOGIN_COM)?"""
+    login = LOGIN_COM.search(rotulo)
+    if not login or login["quem"].startswith(LOGINS_DE_FORA):
+        return False
+    site = re.sub(r"[^a-z0-9]", "", _texto_normal(_sem_o_https(texto_da_barra(xml)).split("/")[0]))
+    return login["quem"].replace(" ", "") in site
+
+
 def etapa_do_login(xml):
     """
-    A etapa do login em etapas que a tela mostra: ("escolha", o centro do "Continuar com e-mail"), ("email", o centro
-    do campo, o centro do botão da etapa ou None), ("senha", o centro do campo, o do botão ou None), ("codigo", None)
-    ou None, quando a tela não é uma etapa do login (também com o e-mail e a senha juntos, o caminho de sempre). Os
-    campos do próprio Chrome, como a barra de endereço, não contam.
+    A etapa do login em etapas que a tela mostra: ("escolha", o centro do "Continuar com e-mail" ou, na porta da área de
+    membros, o do login da própria plataforma), ("email", o centro do campo, o centro do botão da etapa ou None),
+    ("senha", o centro do campo, o do botão ou None), ("codigo", None) ou None, quando a tela não é uma etapa do login
+    (também com o e-mail e a senha juntos, o caminho de sempre). Os campos do próprio Chrome, como a barra de endereço,
+    não contam.
     """
     try:
         raiz = ET.fromstring(xml or "")
@@ -792,7 +810,7 @@ def etapa_do_login(xml):
             continue
         if no.get("clickable") != "true":
             continue
-        if rotulo in ESCOLHAS_DO_EMAIL and escolha is None:
+        if escolha is None and (rotulo in ESCOLHAS_DO_EMAIL or _login_do_proprio_site(rotulo, xml)):
             escolha = centro
         elif rotulo in BOTOES_DA_ETAPA and botao is None:
             botao = centro
@@ -1190,6 +1208,9 @@ def _as_etapas_do_login(d, escrever, achar, pausa, acesso, tela):
             ok, porque = _escrever_no_campo(d, escrever, pausa, lambda t: (campos_do_login(t) or (None, None))[1],
                                             True, acesso["senha"])
             return _entrou(d, escrever, pausa, None, desde, acesso["email"]) if ok else (False, porque)
+        if juntos:
+            # A escolha (a porta da área de membros) levou à página com o e-mail e a senha juntos.
+            return _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso)
         etapa = etapa_do_login(tela)
         if not etapa:
             return False, "o login em etapas parou numa tela que não é de login"
@@ -7612,6 +7633,11 @@ COMECO_DE_OUTRO = 10
 # PARADO_NO_FIM s, também parou. Em 21/12/2026, a aula 91 do curso 25 (64 s) gravou 678 s, até o limite da duração
 # mais FOLGA_DA_DURACAO, com o vídeo "tocando" em 64 s.
 NO_FIM_DA_SESSAO = 2
+# A duração que a lista do site traz errada: em 27/12/2026, a aula 12 do curso 31 (2 h e 2 min) estava lá com 1 segundo, e a gravação
+# parou aos 10 min (FOLGA_DA_DURACAO), dada como inteira, com o vídeo tocando. O vídeo que segue andando, sem pular, mais de FOLGA_DO_FIM s
+# depois da duração mostra que ela não serve: dali em diante, vale o fim que a sessão de mídia mostra ou, com ela "tocando" parada no
+# último segundo, PRESO_SEM_DURACAO s sem andar.
+PRESO_SEM_DURACAO = 60
 
 
 class OlhoNaAula:
@@ -7622,18 +7648,32 @@ class OlhoNaAula:
 
     def __init__(self, duracao=None):
         self.tocou, self.maior, self.parado_desde, self.primeira = False, 0, None, None
-        self.duracao = duracao
+        self.duracao, self.sem_fim_certo = duracao, False
         self.preso_desde = None
         self.voltas = 0
+        self.ultima, self.pulou = None, False
+
+    def duracao_errada(self):
+        """
+        O vídeo seguiu mais de FOLGA_DO_FIM s depois da duração da lista? A dele é maior. O que pulou para a frente não conta: na aula
+        curta, o site emenda a seguinte do ponto em que ela parou.
+        """
+        return bool(self.duracao) and not self.pulou and self.maior > self.duracao + FOLGA_DO_FIM
+
+    def sem_a_duracao(self):
+        """Dali em diante, sem a duração: o fim é o que a sessão de mídia mostra, ou PRESO_SEM_DURACAO s sem andar."""
+        self.duracao, self.sem_fim_certo, self.preso_desde = None, True, None
 
     def _preso_no_fim(self, posicao, andou, segundos):
         """O vídeo "tocando" que não anda no fim dele (NO_FIM_DA_SESSAO) por PARADO_NO_FIM s parou; None até lá."""
-        if andou or not self.duracao or posicao < self.duracao - NO_FIM_DA_SESSAO:
+        no_fim = self.sem_fim_certo or (self.duracao and posicao >= self.duracao - NO_FIM_DA_SESSAO)
+        if andou or not no_fim:
             self.preso_desde = None
             return None
         if self.preso_desde is None:
             self.preso_desde = segundos
-        return "o vídeo parou" if segundos - self.preso_desde >= PARADO_NO_FIM else None
+        espera = PRESO_SEM_DURACAO if self.sem_fim_certo else PARADO_NO_FIM
+        return "o vídeo parou" if segundos - self.preso_desde >= espera else None
 
     def _outro_video(self, posicao):
         """O vídeo voltou ao começo de outro: mais que VOLTA_DE_OUTRO s, ou, perto do fim da aula, até o começo."""
@@ -7656,6 +7696,9 @@ class OlhoNaAula:
             self.voltas = 0
             if self.primeira is None:
                 self.primeira = midia["posicao"]
+            if self.ultima and midia["posicao"] - self.ultima[1] > segundos - self.ultima[0] + COMECO_TOLERADO:
+                self.pulou = True
+            self.ultima = (segundos, midia["posicao"])
             andou = not self.tocou or midia["posicao"] > self.maior
             self.tocou, self.parado_desde = True, None
             self.maior = max(self.maior, midia["posicao"])
@@ -7685,6 +7728,8 @@ AULA_MAIS_LONGA = 4 * 60 * 60
 FOLGA_DO_LIMITE = 30 * 60
 ESPERA_DO_GRAVADOR = 5
 NAO_TOCOU = "a aula não começou a tocar"
+# O vídeo que diz que toca e não sai do 1º quadro, nem com a página aberta de novo (cursos_guardados.acertar_o_comeco).
+NAO_ANDOU = "o vídeo não andou no player, nem com a página aberta de novo"
 # Com a duração da lista das aulas: o vídeo que já começou adiantado (o site lembra onde a pessoa parou) ou que parou
 # antes do fim não fica inteiro na gravação, e a aula volta numa noite seguinte. Do início, a 1ª posição lida não passa
 # do tempo desde que a página começou a abrir (mais COMECO_TOLERADO s); no fim, a maior chega a FOLGA_DO_FIM s da
@@ -7707,14 +7752,15 @@ PASSOU_DA_DURACAO = "a gravação passou da duração da aula"
 # vezes na aula; o que está carregando ganha outra espera. Fica na gravação só o tempo parado, e a aula sai inteira.
 RETOMADAS_DO_VIDEO = 6
 VIDEO_RETOMADO = "vídeo parado no meio, mandado tocar de novo"
+DURACAO_ERRADA = "a duração da lista era menor que a do vídeo"
 
 
 def no_video_pela_metade(fim):
     """
-    O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os segundos)? A
-    noite segue para a aula seguinte, e esta volta numa noite seguinte.
+    O vídeo da aula não tocou do início ao fim (NAO_DO_INICIO, ANTES_DO_FIM ou PASSOU_DA_DURACAO, com os segundos, ou
+    NAO_ANDOU)? A noite segue para a aula seguinte, e esta volta numa noite seguinte.
     """
-    return fim.startswith((NAO_DO_INICIO, ANTES_DO_FIM, PASSOU_DA_DURACAO))
+    return fim.startswith((NAO_DO_INICIO, ANTES_DO_FIM, PASSOU_DA_DURACAO, NAO_ANDOU))
 
 
 def passou_da_duracao(midia, maior, duracao):
@@ -7837,7 +7883,8 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
     volta ao começo por reiniciar(d) (voltar_ao_comeco), uma vez, com a gravação começada de novo (_gravar_de_novo);
     antes disso, o que para sozinho no meio é mandado tocar de novo, na mesma gravação (RETOMADAS_DO_VIDEO);
     sem reiniciar, ou se ele não voltou, a gravação para logo e a aula fica pela metade; e a gravação que passa dela
-    mais FOLGA_DA_DURACAO sem o fim visto para (PASSOU_DA_DURACAO), inteira se o vídeo foi lido até o fim.
+    mais FOLGA_DA_DURACAO sem o fim visto para (PASSOU_DA_DURACAO), inteira se o vídeo foi lido até o fim. A duração que o
+    próprio vídeo já passou, tocando (DURACAO_ERRADA), deixa de valer, e a gravação segue até o fim dele.
     na_aula_certa(d): com o vídeo tocando, a página ainda é a da aula da vez? Sem ela, a gravação para: o vídeo que
     toca é o de outra aula (pedido do Rafael de 24/11/2026: nunca achar que viu a aula sem tê-la visto). deitar(d) e
     endireitar(d), com reiniciar: o vídeo conferido vai à tela cheia com a tela deitada e a gravação começa de novo do
@@ -7906,6 +7953,10 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                 return True, False, "a madrugada acabou"
             midia = midia_do_chrome(d)
             fim = olho.olhar(midia, relogio() - comeco)
+            if duracao and olho.duracao_errada():
+                registro_processos.registrar("curso", PROCESSO_DA_AULA, DURACAO_ERRADA, f"o vídeo em {olho.maior} s de {duracao} s")
+                olho.sem_a_duracao()
+                duracao = None
             if (duracao or olho.confere_o_comeco) and olho.primeira is not None and not comeco_conferido:
                 # Do início, o vídeo não pode ter tocado mais que o tempo desde que a página da aula começou a abrir.
                 comeco_conferido = True
@@ -7933,6 +7984,11 @@ def gravar_a_aula(d, alvo, destino, ir_para_a_aula, tocar, pausa=None, relogio=N
                     _saida(d, ["input", "keyevent", TECLAS_DA_MIDIA["tocar"]])
                 elif fim == "o vídeo parou":
                     tocar(d)
+                else:
+                    # Carregando sem andar: a pausa e o play de novo, no ponto em que ele está.
+                    for tecla in ("pausar", "tocar"):
+                        _saida(d, ["input", "keyevent", TECLAS_DA_MIDIA[tecla]])
+                        pausa(1)
                 olho.de_novo()
                 continue
             if not fim and duracao and relogio() - comeco > duracao + FOLGA_DA_DURACAO + retomadas * CARREGANDO_DEMAIS:
@@ -9750,6 +9806,9 @@ def _aulas(argumentos):
     if argumentos == ["tem-lista"]:
         print(1 if tem_lista() else 0)
         return 0
+    if argumentos == ["espiar"]:
+        print("\n".join(espiar_a_gravacao()))
+        return 0
     if argumentos == ["ajudante"]:
         resultado = recomecar_o_ajudante()
         print(f"Leitor das aulas: {resultado}")
@@ -9792,8 +9851,74 @@ def _aulas(argumentos):
         return 0
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
           "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790) | "
-          "checar [AAAA-MM-DD] | guardados | youtube CIFRADO | entradas CIFRADO | notas NOME CIFRADO")
+          "checar [AAAA-MM-DD] | guardados | espiar | youtube CIFRADO | entradas CIFRADO | notas NOME CIFRADO")
     return 2
+
+
+# --- A gravação em andamento, vista sem parar (cursos_robo.yml, ação espiar) ---
+# Em 27/12/2026, a aula 4 do curso 32 tocou duas vezes por quase 2 h com a sessão de mídia parada em 0 s, e cada gravação foi embora sem
+# o Claude poder ver se o vídeo andava na tela. Só lê, pelo adb, sem o servidor da leitura da tela, que é o da vez: nada é tocado, e a
+# gravação segue. O log diz só números; os prints vão a um caso, cifrados.
+PRINTS_DO_ESPIAR, ESPERA_DO_ESPIAR = 3, 6
+
+
+def numeros_da_sessao(texto, pacote=PACOTE_DO_CHROME):
+    """Os números crus da sessão do Chrome no dumpsys media_session: {"estado", "posicao", "velocidade", "anotada"} (ms); {} sem ela."""
+    do_pacote = False
+    for linha in (texto or "").splitlines():
+        achado = re.match(r"\s*package=(\S+)", linha)
+        if achado:
+            do_pacote = achado.group(1) == pacote
+        achado = re.search(r"state=PlaybackState \{state=(?:[A-Za-z_]+\()?(\d+)\)?, position=(-?\d+)", linha)
+        if achado and do_pacote:
+            velocidade, anotada = re.search(r"speed=(-?[\d.]+)", linha), re.search(r"updated=(\d+)", linha)
+            return {"estado": int(achado.group(1)), "posicao": int(achado.group(2)),
+                    "velocidade": float(velocidade.group(1)) if velocidade else None,
+                    "anotada": int(anotada.group(1)) if anotada else None}
+    return {}
+
+
+def _a_gravacao_de_agora():
+    """(o nome, o tamanho em MB, os minutos desde que começou) do vídeo sem o .json, o que o gravador escreve agora; None sem nenhum."""
+    if not os.path.isdir(PASTA_DAS_GRAVACOES):
+        return None
+    nomes = [nome for nome in os.listdir(PASTA_DAS_GRAVACOES)
+             if nome.endswith(".mkv") and not os.path.exists(os.path.join(PASTA_DAS_GRAVACOES, nome + ".json"))]
+    if not nomes:
+        return None
+    nome = max(nomes)
+    comeco = datetime.strptime(nome[:15], "%Y%m%d-%H%M%S").replace(tzinfo=fuso_horario)
+    return nome, os.path.getsize(os.path.join(PASTA_DAS_GRAVACOES, nome)) / 1e6, (_agora() - comeco).total_seconds() / 60
+
+
+def espiar_a_gravacao(pausa=time.sleep):
+    """As linhas do log (só números) da gravação em andamento, com PRINTS_DO_ESPIAR prints da tela num caso."""
+    import android_virtual as av
+    import casos_robo
+    import celular_robo
+    alvo, gravacao, linhas, prints = celular_robo.endereco(), _a_gravacao_de_agora(), [], []
+    linhas.append(f"gravação: {gravacao[0]}, {gravacao[1]:.0f} MB, começou há {gravacao[2]:.0f} min" if gravacao
+                  else "gravação: nenhuma agora")
+    for vez in range(PRINTS_DO_ESPIAR if alvo else 0):
+        if vez:
+            pausa(ESPERA_DO_ESPIAR)
+        ligado, sessoes = (av._rodar("adb", "-s", alvo, "shell", *partes, timeout=20) for partes in (
+            ("cat", "/proc/uptime"), ("dumpsys", "media_session")))
+        relogio = re.match(r"(\d+(?:\.\d+)?)", ligado[1]) if av._ok(ligado) else None
+        numeros = numeros_da_sessao(sessoes[1] if av._ok(sessoes) else "")
+        ha = (float(relogio.group(1)) * 1000 - numeros["anotada"]) / 1000 if relogio and numeros.get("anotada") else None
+        linhas.append(f"sessão do Chrome: estado {numeros['estado']}, posição {numeros['posicao']} ms, velocidade {numeros['velocidade']}, "
+                      f"anotada há {'?' if ha is None else f'{ha:.0f}'} s" if numeros else "sessão do Chrome: nenhuma")
+        print_da_tela = av._rodar_bytes("adb", "-s", alvo, "exec-out", "screencap", "-p", timeout=30)
+        if print_da_tela and print_da_tela[1].startswith(b"\x89PNG"):
+            prints.append(print_da_tela[1])
+    pasta = casos_robo.guardar(None, "curso", "gravando", "; ".join(linhas), passo="espiar a gravação") if prints else None
+    for n, dados in enumerate(prints if pasta else [], 1):
+        with Image.open(io.BytesIO(dados)) as imagem:
+            menor = imagem.convert("RGB")
+            menor.thumbnail((1280, 1280))
+            menor.save(os.path.join(pasta, f"agora_{n}.jpg"), quality=80)
+    return linhas + [f"prints da tela no caso: {len(prints) if pasta else 0}"]
 
 
 def _guardar_as_entradas(cifrado):

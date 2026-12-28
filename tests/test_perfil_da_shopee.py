@@ -220,6 +220,12 @@ class CelularDaFoto(CelularDoPerfil):
             nos = [com_id((0, 120, 1080, 2394), "browser", classe="android.widget.RelativeLayout"),
                    com_id((0, 120, 147, 267), "back_button", classe="android.widget.ImageButton"),
                    com_id((933, 120, 1080, 267), self.visto, classe="android.widget.ImageButton")]
+        elif self.passo == "corte" and self.corte == "Cortar":
+            # A tela do corte do app: o título tem a palavra do botão, e o ✓ da barra não tem texto nem descrição.
+            nos = [com_id((5, 120, 121, 267), "home_btn", classe="android.widget.ImageButton"),
+                   com_id((147, 159, 933, 227), "title_text", "Cortar", "android.widget.TextView"),
+                   com_id((959, 120, 1075, 267), "action", classe="android.widget.ImageButton"),
+                   com_id((0, 267, 1080, 2394), "origin_image")]
         elif self.passo == "corte":
             nos = [_no((800, 2290, 1000, 2350), self.corte)]
         else:
@@ -252,7 +258,7 @@ class CelularDaFoto(CelularDoPerfil):
         elif self.passo == "inteira":
             assert (x, y) == (1006, 193), "só o ✓, nunca o voltar"
             self.passo = "corte" if self.corte else "página"
-        elif self.passo == "corte":
+        elif self.passo == "corte" and (self.corte != "Cortar" or (x, y) == (1017, 193)):
             self.passo = "página"
         if self.passo == "página" and self.escolhida and self.sobe:
             self.foto = self.escolhida
@@ -266,7 +272,7 @@ def galeria(monkeypatch):
     return postas, tiradas
 
 
-@pytest.mark.parametrize("corte", ["Concluído", "OK", None])
+@pytest.mark.parametrize("corte", ["Cortar", "Concluído", "OK", None])
 def test_a_foto_e_trocada_pela_galeria_do_app(no_perfil, galeria, corte):
     _pedir(foto=base64.b64encode(NOVA).decode(), nome=NOME)
     celular = CelularDaFoto(corte=corte)
@@ -274,6 +280,26 @@ def test_a_foto_e_trocada_pela_galeria_do_app(no_perfil, galeria, corte):
     assert celular.foto == NOVA and celular.valores["nome"] == NOME
     # A foto sai da galeria do celular no fim, e a câmera nunca é aberta.
     assert galeria == ([NOVA], ["busca_pela_foto_1.png"]) and ("janela", 201, 1235) not in celular.tocados
+
+
+def test_o_arquivo_so_sai_da_galeria_depois_do_envio(no_perfil, galeria, monkeypatch):
+    """O corte e o envio leem o arquivo da galeria: sem ele, o ✓ do corte não sai do lugar (27/12, 13h08, no Motorola)."""
+    _pedir(foto=base64.b64encode(NOVA).decode())
+    esperas = []
+    monkeypatch.setattr(robo, "pausa", lambda segundos: esperas.append((segundos, list(galeria[1]))))
+    celular = CelularDaFoto(corte="Cortar")
+    assert perfil.trocar(celular) == {"foto": perfil.TROCADO} and celular.foto == NOVA
+    assert [toque for toque in celular.tocados if toque[0] == "corte"] == [("corte", 1017, 193)]
+    assert (perfil.ESPERA_DO_ENVIO, []) in esperas and galeria[1] == ["busca_pela_foto_1.png"]
+
+
+def test_a_foto_que_a_pagina_perde_depois_do_envio_nao_conta_como_trocada(no_perfil, galeria, monkeypatch):
+    _pedir(foto=base64.b64encode(NOVA).decode())
+    celular = CelularDaFoto(corte="Cortar")
+    monkeypatch.setattr(robo, "pausa",
+                        lambda segundos: setattr(celular, "foto", VELHA) if segundos == perfil.ESPERA_DO_ENVIO else None)
+    with pytest.raises(robo.Parada, match="a foto nova não ficou na página"):
+        perfil.trocar(celular)
 
 
 def test_a_foto_que_ja_esta_certa_nao_e_tocada(no_perfil, galeria):
@@ -306,6 +332,8 @@ def test_o_botao_da_barra_de_cima_confirma_fora_da_galeria():
     # Na galeria, o botão de cima é a câmera; na tela do corte, o de confirmar.
     assert perfil.botao_de_confirmar(tela("Galeria")) is None
     assert perfil.botao_de_confirmar(tela("Mover e dimensionar")) == (1017, 193)
+    # O título com a palavra de um botão nunca é o botão.
+    assert perfil.botao_de_confirmar(tela("Cortar")) == (1017, 193)
 
 
 def test_o_passo_do_explorar_troca_e_diz_so_os_itens(no_perfil, galeria):

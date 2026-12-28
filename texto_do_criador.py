@@ -257,9 +257,9 @@ def e_a_fala(achados, legendas):
 # O título fixo que o criador põe no alto ("POV: ...") é o mesmo do começo ao fim: quase toda palavra dele se lê nas duas metades do
 # vídeo. A legenda muda a cada frase, e quase nenhuma volta.
 PARTE_DO_TITULO, PALAVRAS_DO_TITULO = 0.6, 12
-# Os nossos textos embaixo desse título. O vídeo que já vem com texto na maior parte do tempo vai sem os nossos: escolha do Rafael (P52,
-# 28/10/2026). Só ele muda isso: até a resposta dele à pergunta, False. DECISOES.md, Shopee Vídeo.
-NOSSOS_EMBAIXO_DO_TITULO = False
+# Os nossos textos embaixo desse título, no vídeo em que ninguém fala: escolha do Rafael (P478, 27/12/2026), no lugar da P52, que os
+# deixava de fora. Ele quer o título fora e os nossos no lugar: enquanto ele não sai sem marca, vão embaixo. DECISOES.md, Shopee Vídeo.
+NOSSOS_EMBAIXO_DO_TITULO = True
 
 
 def e_um_titulo(achados):

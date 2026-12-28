@@ -622,6 +622,54 @@ def test_entrar_no_curso_em_etapas_escolhe_o_email_e_escreve_a_senha_so_no_campo
     assert (540, 1108) in celular.toques
 
 
+def _porta_da_area(quem="Plataforma Exemplo", barra="area.plataformaexemplo.test/login?curso=1"):
+    """A página do curso guardado 2 com a sessão vencida, na forma da tela das 16h46 de 27/12/2026: nenhum campo, só o botão."""
+    return ('<hierarchy><node class="android.widget.TextView" text="Acessar área de membros" bounds="[42,1062][1039,1149]" />'
+            f'<node class="android.widget.Button" text="{quem} Fazer login com {quem}" clickable="true" bounds="[283,1553][795,1663]" />'
+            '<node class="android.widget.EditText" resource-id="com.android.chrome:id/url_bar" clickable="true" '
+            f'text="{barra}" password="false" focused="false" bounds="[211,120][691,267]" /></hierarchy>')
+
+
+class PortaDaArea(PaginaDeLogin):
+    """O Chrome na porta da área de membros: o botão da plataforma leva à página com o e-mail e a senha."""
+
+    def __init__(self):
+        super().__init__()
+        self.na_porta = True
+
+    def dump_hierarchy(self):
+        return _porta_da_area() if self.na_porta else super().dump_hierarchy()
+
+    def click(self, x, y):
+        if self.na_porta:
+            self.toques.append((x, y))
+            self.na_porta = not (283 <= x <= 795 and 1553 <= y <= 1663)
+        else:
+            super().click(x, y)
+
+
+def test_a_porta_da_area_de_membros_so_com_o_login_da_propria_plataforma():
+    # 27/12/2026, às 16h32: a 1ª aula do curso 32 não abriu quatro vezes, com o robô parado nesta página.
+    assert cursos_robo.etapa_do_login(_porta_da_area()) == ("escolha", (539, 1608))
+    # O login de fora nunca, nem com o nome dele no endereço; nem o de outra plataforma, nem sem a barra à vista.
+    assert cursos_robo.etapa_do_login(_porta_da_area("Google", "accounts.google.com/signin")) is None
+    assert cursos_robo.etapa_do_login(_porta_da_area("Google")) is None
+    assert cursos_robo.etapa_do_login(_porta_da_area("Outra Coisa")) is None
+    assert cursos_robo.etapa_do_login(_porta_da_area().replace("url_bar", "outro")) is None
+
+
+def test_o_robo_passa_pela_porta_da_area_de_membros_e_entra_com_o_acesso_guardado(bm, monkeypatch):
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE,
+                      "senha": SENHA_DO_TESTE})
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *a: casos.append(a))
+    celular = PortaDaArea()
+    assert cursos_robo.entrar_no_curso(celular, lambda d, texto: d.escrever(texto), lambda tela, alvo: None, pausa=lambda s: None,
+                                       numero=1) == (True, "login feito")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE} and casos == []
+    assert celular.toques == [(539, 1608), (540, 1430), (471, 1044)]
+
+
 def _no_do_site(classe, caixa, texto="", senha=False, foco=False, clicavel=False, dica="", pacote="com.android.chrome"):
     x1, y1, x2, y2 = caixa
     return (f'<node class="android.{classe}" package="{pacote}" text="{texto}" hint="{dica}" password="{str(senha).lower()}" '
@@ -901,6 +949,9 @@ def test_estado_do_video_no_chrome_sem_o_titulo_da_aula():
     # pausado, ela fica onde parou.
     assert cursos_robo.estado_da_midia(DUMP_DA_MIDIA, agora_ms=3 + 20000) == {"estado": "tocando", "posicao": 60}
     assert cursos_robo.estado_da_midia(so_pausada, agora_ms=3 + 20000) == {"estado": "pausado", "posicao": 5}
+    # "Tocando" com a velocidade 0 é o vídeo preso: em 27/12/2026, a aula 4 do curso 32 ficou quase 2 h assim, no 1º quadro.
+    preso = DUMP_DA_MIDIA.replace("position=40311, buffered position=0, speed=1.0", "position=0, buffered position=0, speed=0.0")
+    assert cursos_robo.estado_da_midia(preso, agora_ms=3 + 20000) == {"estado": "carregando", "posicao": 0}
 
 
 def test_relogio_do_celular_pelo_uptime():
@@ -1270,6 +1321,8 @@ class AulaNoCelular(CelularDoVolume):
         if partes == ["input", "keyevent", "KEYCODE_MEDIA_PAUSE"]:
             self.eventos.append("pausa")
             self.pausada = True
+        if partes == ["input", "keyevent", "KEYCODE_MEDIA_PLAY"]:
+            self.pausada = False
         if "--set" in partes:
             self.eventos.append(f"volume {partes[-1]}")
         return super().shell(partes)
@@ -1622,13 +1675,42 @@ def test_o_video_que_para_no_meio_segue_do_ponto_em_que_parou_na_mesma_gravacao(
     assert len(registros) == len(voltas) and "s de 600 s; vez 1" in registros[0][0]
 
 
+class AulaQueTravaCarregando(AulaNoCelular):
+    """O vídeo que fica preso em `preso` s, "tocando" com a velocidade 0, e só anda depois de uma pausa e um play."""
+
+    def __init__(self, relogio, preso, **opcoes):
+        super().__init__(relogio, **opcoes)
+        self.preso, self.destravado = preso, False
+
+    def _posicao(self):
+        return self.comeca_em + self.relogio() - (self.comeco or 0)
+
+    def shell(self, partes):
+        if partes == ["input", "keyevent", "KEYCODE_MEDIA_PLAY"] and self.pausada:
+            self.eventos.append("play pela tecla")
+            self.comeca_em, self.comeco, self.pausada, self.destravado = self.preso, self.relogio(), False, True
+        return super().shell(partes)
+
+    def _midia(self):
+        if self.comeco is not None and not self.pausada and not self.destravado and self._posicao() >= self.preso:
+            return _sessao_do_chrome(3, self.preso).replace("speed=1.0", "speed=0.0")
+        return super()._midia()
+
+
+def test_o_video_que_trava_carregando_no_meio_volta_pela_pausa_e_pelo_play_na_mesma_gravacao(bm, tmp_path):
+    tempo = [0.0]
+    celular = AulaQueTravaCarregando(lambda: tempo[0], 300, dura=600, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
+    assert feito == (True, True, "o vídeo parou") and len(gravadores) == 1 and celular.eventos.count("play pela tecla") == 1
+
+
 def test_o_video_que_nao_volta_a_tocar_fica_pela_metade_como_antes(bm, tmp_path):
     tempo = [0.0]
     celular = AulaQueParaNoMeio(lambda: tempo[0], [300], (), dura=600, volume=2)
     feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=600)
     assert feito[:2] == (True, False) and feito[2].startswith(cursos_robo.ANTES_DO_FIM)
     assert len([e for e in celular.eventos if e in ("tecla de mídia", "play do player")]) == cursos_robo.RETOMADAS_DO_VIDEO
-    # O que só carrega ganha outras esperas, sem toque nenhum, e fica pela metade como antes.
+    # O que só carrega ganha outras esperas, com a pausa e o play, sem toque na tela, e fica pela metade como antes.
     tempo = [0.0]
     cursos_robo._anotar(volume_antes=None)
     celular = AulaNoCelular(lambda: tempo[0], dura=10**6, carrega=True, volume=2)
@@ -1683,6 +1765,49 @@ def test_a_gravacao_para_quando_passa_da_duracao_da_aula_sem_o_fim_visto(bm, tmp
     assert cursos_robo.no_video_pela_metade(feito[2])
     assert cursos_robo.passou_da_duracao(None, 0, 600) == (
         f"{cursos_robo.PASSOU_DA_DURACAO} (o vídeo sem a sessão de mídia; o maior lido 0 s de 600 s)")
+
+
+def _duracoes_erradas(bm):
+    with bm.db.conexao() as con:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'registro_processos'").fetchone():
+            return []                   # nada registrado ainda
+        return [linha[0] for linha in con.execute("SELECT detalhe FROM registro_processos WHERE resultado = ? ORDER BY rowid",
+                                                  (cursos_robo.DURACAO_ERRADA,)).fetchall()]
+
+
+def test_a_duracao_errada_da_lista_nao_corta_a_aula(bm, tmp_path):
+    # Em 27/12/2026, a aula 12 do curso 31, de 2 h e 2 min, estava na lista do site com 1 segundo: a gravação parou aos 10 min, com o
+    # vídeo tocando, dada como inteira.
+    tempo = [0.0]
+    celular = AulaNoCelular(lambda: tempo[0], dura=7340, volume=2)
+    feito, _, gravadores = _gravar_a_aula(celular, tmp_path, tempo, duracao=1)
+    assert feito == (True, True, "o vídeo parou") and tempo[0] >= 7340 and len(gravadores) == 1
+    assert _duracoes_erradas(bm) == ["o vídeo em 24 s de 1 s"]
+    # Com a sessão de mídia "tocando" parada no último segundo, a gravação para PRESO_SEM_DURACAO s depois dele.
+    tempo = [0.0]
+    cursos_robo._anotar(volume_antes=None)
+    celular = AulaQueNaoMostraOFim(lambda: tempo[0], dura=2000, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=300)
+    assert feito == (True, True, "o vídeo parou")
+    assert 2000 + cursos_robo.PRESO_SEM_DURACAO <= tempo[0] < 2000 + cursos_robo.PRESO_SEM_DURACAO + 20
+
+
+class AulaEmendadaNaSeguinte(AulaNoCelular):
+    """A aula curta que o site emenda na seguinte do ponto em que ela parou: a posição pula para a frente."""
+
+    def _midia(self):
+        if self.comeco is None:
+            return SEM_SESSOES
+        andou = self.relogio() - self.comeco
+        return _sessao_do_chrome(2 if self.pausada else 3, andou if andou < self.dura else 900 + andou)
+
+
+def test_o_video_seguinte_que_o_site_emenda_nao_vale_como_duracao_errada(bm, tmp_path):
+    tempo = [0.0]
+    celular = AulaEmendadaNaSeguinte(lambda: tempo[0], dura=24, volume=2)
+    feito, _, _ = _gravar_a_aula(celular, tmp_path, tempo, duracao=24)
+    assert feito[2].startswith(cursos_robo.PASSOU_DA_DURACAO) and not _duracoes_erradas(bm)
+    assert tempo[0] < 24 + cursos_robo.FOLGA_DA_DURACAO + 60
 
 
 def test_o_video_adiantado_volta_ao_comeco_e_a_gravacao_comeca_de_novo(bm, tmp_path):
@@ -10115,3 +10240,42 @@ def test_a_conferencia_das_gravacoes_mostra_os_videos_do_youtube(bm, monkeypatch
     assert "vídeos do YouTube: 2 aula(s) em 2 pasta(s): 1 ok, 1 para refazer, 0 para olhar\n" in saida
     assert "Para refazer: vídeo 2 do YouTube (vídeo, gravada 19/12 13:00): o som saiu mudo" in saida
     assert saida.rstrip().endswith("Para refazer pelo cursos_robo.yml: 99:2") and "youtu." not in saida
+
+
+# --- A gravação em andamento, vista sem parar (27/12/2026) ---
+def test_espiar_a_gravacao_so_le_e_diz_so_numeros(monkeypatch, tmp_path):
+    import io
+    from datetime import datetime
+
+    from PIL import Image
+
+    import android_virtual as av
+    import casos_robo
+    import celular_robo
+    brutas = tmp_path / "brutas"
+    brutas.mkdir()
+    (brutas / "20261227-194436.mkv").write_bytes(b"x" * 3_000_000)
+    (brutas / "20261227-120000.mkv").write_bytes(b"x")
+    (brutas / "20261227-120000.mkv.json").write_text("{}")      # esta já espera o ajudante
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_GRAVACOES", str(brutas))
+    monkeypatch.setattr(cursos_robo, "_agora", lambda: datetime(2026, 12, 27, 20, 14, 36, tzinfo=cursos_robo.fuso_horario))
+    monkeypatch.setattr(celular_robo, "endereco", lambda: "100.1.2.3:5555")
+    tela, comandos = io.BytesIO(), []
+    Image.new("RGB", (1080, 2400), (30, 60, 90)).save(tela, "PNG")
+
+    def rodar_no_adb(*partes, timeout=0):
+        comandos.append(partes[3:])
+        return 0, "5000.00 1.0" if "cat" in partes else (
+            "  package=com.shopee.br\n  state=PlaybackState {state=2, position=9, speed=1.0, updated=9}\n  package=com.android.chrome\n"
+            "  metadata: size=3, description=O nome da aula, null\n"
+            "  state=PlaybackState {state=PLAYING(3), position=0, buffered position=0, speed=0.0, updated=4990000, actions=6}")
+    monkeypatch.setattr(av, "_rodar", rodar_no_adb)
+    monkeypatch.setattr(av, "_rodar_bytes", lambda *partes, timeout=0: comandos.append(partes[3:]) or (0, tela.getvalue(), b""))
+    linhas = cursos_robo.espiar_a_gravacao(pausa=lambda _s: None)
+    assert linhas[0] == "gravação: 20261227-194436.mkv, 3 MB, começou há 30 min"
+    assert linhas[1] == "sessão do Chrome: estado 3, posição 0 ms, velocidade 0.0, anotada há 10 s"
+    assert linhas[-1] == "prints da tela no caso: 3" and "O nome da aula" not in " ".join(linhas)
+    assert {comando[0] for comando in comandos} == {"shell", "exec-out"} and not any("input" in comando for comando in comandos)
+    (caso,) = casos_robo.casos()
+    assert sorted(n for n in os.listdir(os.path.join(casos_robo.PASTA, caso)) if n.endswith(".jpg")) == [
+        "agora_1.jpg", "agora_2.jpg", "agora_3.jpg"]

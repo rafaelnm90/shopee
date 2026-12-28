@@ -450,6 +450,30 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     a mostra inteira num fundo preto, com um ✓ no canto de cima à direita: sem texto nem descrição, só o id (`done_button`). O robô, que
     só confirma num botão conhecido, parou sem tocar em nada e guardou a tela. **Regra:** a tela que ninguém viu ainda é para parar com
     o caso, nunca para tentar; na volta, o botão sem nome entra pelo id, conferido com a árvore de verdade.
+78. **O título da tela não é o botão, e o arquivo é do app até a foto subir** (27/12, 13h04, a foto do perfil na Shopee, Motorola). A tela do
+    corte se chama "Cortar", e o robô, que procurava essa palavra num botão, tocou no título oito vezes; o ✓ certo ficava no canto, sem
+    nome (`action`). Quatro minutos depois, o ✓ tocado à mão também não saiu do lugar: o registro do app dizia que o arquivo não existia
+    mais, porque o robô o tira da galeria quando desiste. **Regra:** o título (`title_text`) nunca é procurado como botão; o que o app
+    ainda vai ler fica no celular até a tela mostrar o resultado e mais uns segundos; e, quando um toque certo não faz nada, o registro
+    do app no caso diz o porquê antes de se tentar de novo.
+79. **A lista do site também erra: a aula de 1 segundo tinha 2 horas.** Em 27/12/2026, a lista da plataforma nova dizia "1 segundo"
+    para uma aula ao vivo de 2 h e 2 min, e a página abriu sem o relógio do vídeo, que só apareceu com ele em tela cheia. A gravação
+    parou aos 10 min, dada como inteira, e só quem abriu a 1ª foto ("0:00 / 2:02:20") viu. **Regra:** o número que vem da lista é
+    conferido com o que a tela mostra, lido de novo quando ela demora; o que o próprio vídeo já passou deixa de valer, e a gravação
+    segue até o fim dele; e, de cada aula, a 1ª foto diz se ela começou do zero e quanto ela tem.
+80. **A sessão vencida pode cair numa porta que ninguém viu** (27/12, 16h32, o site do curso guardado 2, Chrome 159, Motorola). A aula que
+    abria direto passou a levar a uma página "Acessar área de membros", sem campo nenhum, só com o botão "Fazer login com" e o nome da
+    própria plataforma; o e-mail e a senha vêm depois dele. O robô esperou a aula quatro vezes e parou. **Regra:** a página sem campos e
+    com um botão de login é uma etapa do login, e não uma página que não chegou; e o botão só é tocado quando o nome dele é o do site da
+    barra de endereço, nunca o do Google ou da Apple.
+81. **O vídeo que diz "tocando" e não anda** (27/12, 17h32 e 19h44, a 1ª videoaula do site do curso guardado 2, Chrome 159, Motorola). A
+    aula de 1 h 50 foi gravada duas vezes por quase 2 h, e as duas foram embora: a sessão de mídia dizia "tocando, em 0 s", com a
+    velocidade 0, e a tela mostrava o 1º quadro parado. O site só disse de onde retomava o vídeo (23 min) com o gravador já ligado; a volta
+    ao começo religou o gravador no meio, o player travou, e a página travada seguiu aberta para a vez seguinte. Quatro testes no celular
+    acharam isso: a mesma página, sem o gravador, continuava presa; aberta de novo, tocou, foi ao começo e andou. **Regra:** "tocando" só
+    vale com a velocidade da sessão acima de 0; o começo do vídeo é acertado antes de o gravador ligar, com o celular mudo e o vídeo
+    andando; e a página de um vídeo que não anda é aberta de novo, nunca reaproveitada. Para ver uma gravação longa sem parar nada, o
+    `cursos_robo.yml` com `espiar`: 46 MB em 30 min já diziam que a imagem não mudava.
 
 ## O que deu certo e vale repetir
 

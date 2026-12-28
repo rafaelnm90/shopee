@@ -8,6 +8,23 @@ import narracao_shopee_video
 import promessas
 
 
+def test_a_vida_inteira_que_cabe_e_exagero_e_a_que_dura_e_promessa():
+    # A mochila de 27/12/2026: "Cabe a vida inteira" saía, e a historinha sem graça ganhava por uma linha.
+    for texto in ("Cabe a vida inteira", "Coube a vida toda aqui", "Levo a vida inteira nas costas"):
+        assert promessas.promessa(texto) == "", texto
+    for texto in ("Dura a vida inteira", "Pra uma vida toda", "É companheira pra vida toda, a vida inteira"):
+        assert promessas.promessa(texto) == promessas.PROMETE_DEMAIS, texto
+
+
+def test_a_funcao_que_ninguem_mostrou_so_vai_com_prova():
+    # O relógio de 27/12/2026: "Ouço som sem o celular", com a tela só no controle da música.
+    for texto in ("Ouço som sem o celular", "Funciona sem internet", "Não precisa de celular", "Ligo sem usar o telefone"):
+        assert promessas.sem_prova(texto, "Relógio Smartwatch Bluetooth", a_imagem_confere=True), texto
+        assert not promessas.sem_prova(texto, "Relógio 4G com Chip e Memória", a_imagem_confere=True), texto
+    for texto in ("Dirijo sem o celular na mão", "Controlo a música no pulso", "Ando sem o celular no bolso"):
+        assert not promessas.sem_prova(texto, "Suporte Veicular", a_imagem_confere=True), texto
+
+
 def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
     for texto, porque in (("Meu pé não cansa o dia todo", promessas.PROMETE_SAUDE),
                           ("Alivia o cansaço dos pés", promessas.PROMETE_SAUDE),
@@ -179,6 +196,10 @@ def test_a_queixa_do_produto_dos_outros_promete_que_o_nosso_nao_tem_o_defeito():
     assert promessas.promessa("O material resiste ao uso diário") == promessas.PROMETE_DEMAIS
     assert promessas.promessa("Aguenta o dia a dia") == promessas.PROMETE_DEMAIS == promessas.promessa("A bateria dura dias")
     assert promessas.promessa("Cansada de sandália que machuca") == promessas.PROMETE_DEMAIS
+    # A pergunta que abre o vídeo diz a mesma coisa.
+    for frase in ("Seu relógio descarrega rápido? Olha isso", "O seu guarda-chuva quebra com vento? Olha isso"):
+        assert porque(frase, relogio, dito=relogio) == promessas.AFIRMA_SEM_PROVA, frase
+    assert porque("Sua mochila machuca o ombro? Olha isso", "Mochila Escolar") == promessas.PROMETE_DEMAIS
     # Com o nome do anúncio ou a fala dizendo, a frase pode.
     for frase, prova in (("Chega de relógio que descarrega rápido", relogio + " Bateria 10 Dias"),
                          ("Pulseira resistente", "Relógio Resistente à Água"), ("Chega de sacola que rasga", "Sacola Reforçada 30kg"),
@@ -188,7 +209,8 @@ def test_a_queixa_do_produto_dos_outros_promete_que_o_nosso_nao_tem_o_defeito():
     # O incômodo que o vídeo mostra resolvido continua valendo.
     for frase in ("Pare de torcer o pano na mão", "Chega de gaveta bagunçada", "Eu: nunca acho nada nesta gaveta", "Pare de furar a parede",
                   "Quem resiste a essa mochila", "Não resisti a essa mochila", "Pare de quebrar a cabeça com fio solto",
-                  "Achei na Shopee a serra que não trava", "A alça solta vira pochete"):
+                  "Achei na Shopee a serra que não trava", "A alça solta vira pochete", "Seu gelo nunca sai da forma? Olha isso",
+                  "Sua gaveta não fecha? Olha isso", "Sua casa sem fio solto"):
         assert promessas.promessa(frase) == "" == promessas.sem_prova(frase, "Produto Novo"), frase
     # Nem os textos dos estilos nem a voz, e a IA já recebe a regra.
     curtos = [{"inicio": n * 3, "texto": texto} for n, texto in enumerate(("O material resiste a tudo", "Alça reforçada", "Cabe na bolsa"))]

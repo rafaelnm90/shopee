@@ -26,7 +26,8 @@ ainda não pegou o vídeo em ESPERA_DO_AVISO (está na fila: pode estar sem cré
 pode ter parado no meio); e o que o Claude não pôde fazer, com o porquê dele, que acaba o pedido sem o editado ou vai
 com o editado, na legenda. Cada aviso sai uma vez.
 
-No privado, só o Rafael (a trava do bot_mestre só deixa ele lá). No grupo dos amigos (P429 3), o mesmo vale para o
+No privado, só o Rafael (a trava do bot_mestre só deixa ele lá). No grupo dos amigos, desligado desde 27/12/2026 por
+pedido dele (EDITA_NO_GRUPO: lá, o Claude só vê os vídeos do robô), o mesmo valia (P429 3) para o
 vídeo solto do Rafael e dos amigos liberados, com o grupo ligado no painel: a trava deixa passar o vídeo, o toque no
 Editar ✂️ / Não e a resposta a um editado de lá (via_verde); o bot_mestre os trata antes do que fica com as mensagens
 soltas dos grupos (receber_no_grupo); só quem mandou o vídeo toca nos botões e pede o ajuste; o vídeo grande a conta
@@ -138,6 +139,11 @@ FINAIS = (ENTREGUE, RECUSADO, FALHOU)
 # O registro de cada passo, só com rótulos fixos (o checkup conta pelo prefixo "edição do Claude: ").
 REGISTRO = "shopee_video"
 PROCESSO = "edição do Claude: pelo bot"
+# O vídeo solto mandado no grupo dos amigos (P429 3) ganha a pergunta? Não, desde 27/12/2026, 20h12: lá o Claude só vê os vídeos do robô,
+# para ensiná-lo ("eu não quero nem esses"). O do privado dele segue. O que o grupo já tinha pedido termina, e o botão de uma pergunta de
+# antes diz que a edição por ali acabou. DECISOES.md, Trabalho com o Claude.
+EDITA_NO_GRUPO = False
+SEM_A_EDICAO_NO_GRUPO = "A edição de vídeo por aqui acabou. Para pedir um vídeo pronto, use o Quero um vídeo 🎬."
 
 # Os porquês fixos da falha, que vão a quem pediu e ao registro.
 NAO_ACHOU_NA_CONTA = "a sua conta não achou o vídeo na conversa com o bot"
@@ -385,6 +391,11 @@ async def tocar_no_botao(callback):
         await callback.answer("Só quem mandou o vídeo pode responder.", show_alert=True)
         return
     mencao = atual.get("mencao") or ""
+    if atual.get("no_grupo") and not EDITA_NO_GRUPO:
+        _mudar(ident, estado=RECUSADO, fim_em=_agora().isoformat())
+        await _editar_a_pergunta(callback, _com_mencao(mencao, SEM_A_EDICAO_NO_GRUPO))
+        await callback.answer()
+        return
     feitas = escolhas.normalizar(atual.get("escolhas")) if opcao else None
     if opcao:
         estilo = opcao[len(escolhas.PREFIXO_DO_TOM):] if opcao.startswith(escolhas.PREFIXO_DO_TOM) else ""
@@ -532,7 +543,9 @@ def no_grupo_dos_amigos(chat_id):
 
 
 def pode_no_grupo(chat_id, autor):
-    """O vídeo desta pessoa no grupo ganha a pergunta? O grupo dos amigos, ligado, e o Rafael ou um amigo liberado."""
+    """O vídeo desta pessoa no grupo ganha a pergunta (EDITA_NO_GRUPO)? O grupo ligado, e o Rafael ou um amigo liberado."""
+    if not EDITA_NO_GRUPO:
+        return False
     config = _config_do_grupo()
     grupo = config.get("grupo")
     if grupo is None or str(chat_id) != str(grupo) or not config.get("ligado"):
@@ -554,6 +567,8 @@ def via_verde(evento, clique=False):
             return False
         if clique:
             return str(getattr(evento, "data", "") or "").startswith(f"{PREFIXO}:")
+        if not EDITA_NO_GRUPO:
+            return False
         if _video_da_mensagem(evento) is not None:
             return True
         return bool(getattr(evento, "text", None)) and responde_a_um_editado(evento)

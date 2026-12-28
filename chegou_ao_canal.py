@@ -137,13 +137,16 @@ def e_a_mensagem(mensagem, pedido):
 
 
 async def achar(client, pedido):
-    """A mensagem do pedido no canal, ou None."""
+    """A mensagem do pedido no canal, ou None. No pedido ficam as contas do que estava lá na hora do envio: "na_hora" e "com_o_texto"."""
     ate = pedido["desde"] + DEPOIS
     antes_de = datetime.fromtimestamp(ate, timezone.utc) if ate < time.time() else None
     entidade = await client.get_entity(int(pedido["chat"]))
+    pedido.update(na_hora=0, com_o_texto=0)
     async for mensagem in client.iter_messages(entidade, limit=QUANTAS, offset_date=antes_de):
         if mensagem.date.timestamp() < pedido["desde"] - ANTES:
             break
+        pedido["na_hora"] += 1
+        pedido["com_o_texto"] += _letras(getattr(mensagem, "raw_text", "")).startswith(_letras(pedido["texto"]))
         if e_a_mensagem(mensagem, pedido):
             return mensagem
     return None
@@ -181,7 +184,7 @@ async def atender(client):
             continue
         if mensagem is None:
             if time.time() - pedido["pedido_em"] >= OLHAR_DE_NOVO:
-                _responder(pedido["id"], NAO_CHEGOU)
+                _responder(pedido["id"], NAO_CHEGOU, na_hora=pedido.get("na_hora", 0), com_o_texto=pedido.get("com_o_texto", 0))
                 registro_processos.registrar(ROBO, PROCESSO, NAO_CHEGOU, ok=None)
                 respondidos += 1
             continue
@@ -262,12 +265,19 @@ def abrir_o_pedido(texto_cifrado, valor_chave):
     return LUGARES[dados["lugar"]], dados["texto"], quando.timestamp()
 
 
+def _o_que_havia_la(pedido):
+    """Na que não foi achada, só contagens: se ela já saiu do canal ou se está lá com outro texto, fixada ou com foto."""
+    if "na_hora" not in pedido:
+        return ""
+    return f" (na hora dela havia {pedido['na_hora']} mensagem(ns), {pedido.get('com_o_texto', 0)} com esse começo)"
+
+
 async def tirar_a_sobra(chat, texto, quando, limite=50):
     """Pede à conta principal a mensagem do canal e espera: (o estado, se ela já saiu da lista da faxina, quer dizer, foi apagada)."""
     numero = pedir(chat, texto, quando, na_faxina=True)
     pedido = await esperar(numero, limite) if numero else {}
     if pedido.get("estado") != CHEGOU:
-        return pedido.get("estado") or SEM_OLHAR, False
+        return (pedido.get("estado") or SEM_OLHAR) + _o_que_havia_la(pedido), False
     fim = time.monotonic() + limite
     while time.monotonic() < fim:
         with db.conexao() as conexao:

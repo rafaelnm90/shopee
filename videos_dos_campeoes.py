@@ -362,7 +362,7 @@ def _na_frente(agora):
             + [video for video in em_ordem if video.get("irmao")][:IRMAOS_NA_FRENTE]
             + [video for video in em_ordem if _de_loja(video)][:LOJAS_NA_FRENTE]
             + [video for video in em_ordem if video.get("comercial") and not (
-                _de_loja(video) or video.get("campeao") or video.get("irmao"))][:1])[:NO_COMECO]
+                _de_loja(video) or any(video.get(campo) for campo in ("campeao", "irmao", "epoca")))][:1])[:NO_COMECO]
 
 
 # Pelo que o anúncio paga e vende no geral, o produto caro que nunca vendeu pelos vídeos do Rafael passava na frente do que já
@@ -686,6 +686,15 @@ def _ja_guardado(marca, assinatura):
     return any(marca == v.get("marca") or mesmo_video(assinatura, v.get("assinatura")) for v in ler().get("videos") or [])
 
 
+def _ident_livre(comeco):
+    """
+    Um id novo, com o começo dado, que nenhum arquivo da pasta usa: o sorteio que caísse no nome de um vídeo já guardado, no mesmo
+    segundo, o apagaria junto com o repetido (a falha do teste de 27/12, 19h55).
+    """
+    usados = {os.path.splitext(nome)[0] for nome in os.listdir(PASTA)}
+    return next(ident for ident in iter(lambda: f"{comeco}{random.randint(1000, 9999)}", None) if ident not in usados)
+
+
 async def _baixar(post, campeao):
     """
     O vídeo do post baixado, se ainda serve antes de a IA olhar: {"ident", "caminho", "assinatura", "marca"}; o que não serve sai do
@@ -696,8 +705,8 @@ async def _baixar(post, campeao):
     # O "pack_" no id mantém as regras do pack: a música trocada e nunca a outra pessoa.
     tipo = next((nome for nome, campo in (("pedido", "pedido"), ("irmao", "irmao"), ("exclusiva", "loja"), ("comissao", "pela_comissao"),
                                           ("epoca", "epoca")) if campeao.get(campo)), "campeao")
-    ident = f"{tipo}_{'pack_' if do_pack else ''}{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(PASTA, exist_ok=True)
+    ident = _ident_livre(f"{tipo}_{'pack_' if do_pack else ''}{int(time.time())}_")
     try:
         caminho = await post.download_media(file=os.path.join(PASTA, ident))
     except Exception as erro:

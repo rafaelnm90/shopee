@@ -237,8 +237,8 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
     comédia é medido contra a mediana da música (janelas de 0,3 s): os da piada de -2 a -3,5 dB, o pop em -10 dB, e a
     mistura em -16 LUFS.
 
-A 2ª versão do vídeo pedido na hora (P447 1, 22/12): o Quero um vídeo 🎬 do grupo e o Enviar 1 Agora 📤 não têm mais
-perguntas. O vídeo já foi com a edição do servidor, num estilo sorteado, e a do Claude vai depois, com `segunda_versao` e
+A 2ª versão do vídeo pedido na hora (P447 1, 22/12), só no Enviar 1 Agora 📤 (no Quero um vídeo 🎬 do grupo, vai só a edição
+do robô desde 27/12, e o Claude o vê para ensinar o robô): o vídeo já foi num estilo sorteado, e a do Claude vai depois, com `segunda_versao` e
 `estilo_da_primeira` (normal, zoeira ou dinamico) no `dados.json`: ela sai noutro estilo, para a pessoa escolher entre
 duas edições diferentes, e com o jeito próprio do vídeo, que a do servidor não tem.
 
@@ -848,6 +848,36 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       quase tudo, o defeito é dela, e não da historinha. O que ela pega bem é a cor, o cômodo e a parte do produto;
     - "Garanta o seu..." pede o produto, nunca uma função dele ("toque inteligente");
     - no vídeo encurtado, cada corte precisa do seu texto: 4 s só com a imagem, no meio de um vídeo de 17 s, parece esquecimento.
+
+94. **A resposta que chega tarde não serve, e o texto que narra a mão não vende (27/12, 12h40).** No relógio e na mochila inteiros, a 1ª
+    resposta da IA dizia que o alto da tela estava ocupado, a conferência nos quadros dizia que estava livre, e o texto foi para cima do
+    produto porque o lugar já tinha sido escolhido quando ela chegou. E, das duas historinhas da mochila, ganhou "Encaixou o estojo",
+    "Fechou o zíper", "Abriu tudo", por uma linha a mais. **Regra:** a conferência entra antes da decisão que ela confere, e a história
+    se escolhe pelo que ela conta, nunca só pela conta de linhas. Texto que diz o que o olho já viu é o mesmo que nenhum.
+
+95. **O corte se ouve antes de se ver (27/12, 17h).** Os três vídeos compridos encurtados tinham os cortes na batida e a música deles por
+    baixo, e o Rafael ficou com os inteiros: "o áudio fica notável q teve corte, tipo música q foi cortada". A música que acaba no meio de
+    uma frase denuncia o corte, mesmo com a imagem certa. Medido depois, trecho por trecho contra a música inteira, havia um 2º corte: no
+    relógio, ela recomeçava do zero quando o vídeo entrava, 80 ms fora da batida, porque a abertura só conhecia os 17 s do curto. **Regra:**
+    no vídeo montado com pedaços, a música é uma só, da capa ao fim: a abertura toca o que vem logo antes do pedaço do corpo na música
+    inteira, e o fim dela é o fim de verdade ou some aos poucos, em 2,5 s. Antes de mandar, conferir de que segundo da música vem cada
+    trecho do pronto (a diferença tem de ser uma só do começo ao fim) e os 3 últimos segundos, de 0,25 em 0,25 s: a queda seca é o corte.
+
+96. **O texto apagado se vê andando, não parado (27/12, 18h33).** O título de um criador saiu das fotos conferidas uma a uma, mas o Rafael
+    viu na hora: "ainda ficou bem marcado". Preencher letra por letra deixa um borrão com a forma delas, que não treme como o resto da
+    imagem, e uma mancha onde uma beirada passa por trás de um emoji. A linha reta de uma beirada à outra do buraco, no rumo em que os dois
+    lados mais se parecem, resolveu os objetos retos, e nenhum jeito resolveu a mão e o tubo andando. **Regra:** conferir o apagado no
+    tamanho real, com o vídeo andando, nos momentos de mais movimento; onde sobra marca, não apagar: cobrir com um vidro escuro nosso, no
+    lugar e do tamanho do título, com os nossos textos dentro dele.
+
+97. **A foto que o criador colou no canto sai da tela, sem apagar nada (27/12, 19h20).** O criador tinha posto a foto do anúncio no canto de
+    cima. No robô, ela empurrou a nossa miniatura e a chamada para baixo, a chamada tampou a legenda, e o zoom cortou a foto dele. Na minha
+    versão, a imagem inteira subiu, na largura toda, até a foto sair da tela, e o pé que faltou, que o cartão do produto e a legenda do app
+    cobrem, foi preenchido com a cor da última linha, escurecendo. Nada foi apagado, o produto apareceu inteiro, e a miniatura e os textos
+    voltaram ao lugar de sempre. **Regra:** coisa do criador numa faixa de cima (até uns 25% da altura) em que o produto não está: subir a
+    imagem em vez de desviar dela; o fundo continua com a cor do chão até o escuro, nunca espelhado (o espelho mostra a piscina de cabeça
+    para baixo). A fala vem antes da imagem: com a voz por cima, as cenas podem mudar de ordem para mostrar o que ela diz (o encaixe do cano
+    em "estrutura reforçada", a trena de ponta a ponta em "3 metros"), e a cena em que a IA errou a mão da pessoa fica de fora.
 
 23. **Os quadros de prova pela API do Node não abriam o navegador.** O `stills.mjs` não lê o `remotion.config.ts`: sem o
     caminho do navegador, ele tenta baixar o Chrome (sem rede para isso), e, com o caminho, as letras do Google não

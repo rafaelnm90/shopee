@@ -36,7 +36,10 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #             (exportar) e vão no backup de cada dia; o log diz só quantas letras e quantos
 #             lotes.
 #   ajudante  para o leitor das aulas gravadas e liga outro, com o código de agora (a aula
-#             que ele lia volta do começo).
+#             que ele lia volta do começo);
+#   espiar    a gravação em andamento, vista sem parar e sem tocar no celular: o log diz só
+#             números (o tamanho dela e o ponto do vídeo), e três prints da tela vão a um caso
+#             (casos_robo.yml), cifrados. Disparada de um ramo, com o código dele.
 # Pedido do Rafael: o servidor não pode lotar, e nada do curso fica acumulado; o check de
 # cada aula só depois de o Claude conferir que viu a aula certa inteira (24/11/2026).
 #
@@ -48,7 +51,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, entradas, notas, ajudante]
+        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, entradas, notas, ajudante, espiar]
         default: exportar
       aulas:
         description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube ou entradas: o texto cifrado; notas: NOME:o texto cifrado"
@@ -75,6 +78,7 @@ jobs:
           REPOSITORIO: ${{ github.repository }}
           ACAO: ${{ inputs.acao }}
           AULAS: ${{ inputs.aulas }}
+          RAMO: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
@@ -93,6 +97,19 @@ jobs:
 
           if [ "$ACAO" = "ajudante" ]; then
             servidor "ajudante"
+            exit 0
+          fi
+
+          if [ "$ACAO" = "espiar" ]; then
+            if [ "$RAMO" = main ]; then
+              servidor "espiar"
+            else
+              RAMO=$(printf '%s' "$RAMO" | tr -dc 'A-Za-z0-9/_.-')
+              ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
+                -o LogLevel=ERROR "$USUARIO@$HOST" "cd ~/shopee && rm -rf .espiar && mkdir .espiar && git fetch -q origin '$RAMO' \
+                && git archive FETCH_HEAD | tar -x -C .espiar && venv/bin/python3 .espiar/cursos_robo.py aulas espiar; \
+                feito=\$?; rm -rf .espiar; exit \$feito"
+            fi
             exit 0
           fi
 

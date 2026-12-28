@@ -313,6 +313,31 @@ def test_a_vez_grava_a_aula_retomada_na_tela_cheia_sem_a_capa(bm, monkeypatch):
     assert conferencias == [(None, nova.OUTRA_AULA), False]
 
 
+def test_a_duracao_que_a_pagina_nao_mostrou_e_lida_de_novo_com_o_video_aberto(bm, monkeypatch):
+    # Em 27/12/2026, a aula 12 do curso 31 abriu sem o tempo do player e ficou com a duração da lista do site, 1 segundo, para um vídeo
+    # de 2 h e 2 min.
+    sem_o_tempo = PLAYER_RETOMADO.replace("1:27:13", "").replace("34:28", "")
+    assert not nova.duracao_no_player(sem_o_tempo)
+    _mapa_com_a_lista([("Módulo um", [("Aula retomada", 1, nova.VIDEO), ("Aula sem o tempo", 1, nova.VIDEO)])])
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    monkeypatch.setattr(nova, "entrar_na_tela_cheia", lambda d, pausa: "")
+    monkeypatch.setattr(nova, "sair_da_tela_cheia", lambda d, pausa: True)
+    monkeypatch.setattr(nova, "_texto_do_video_antes_do_play", lambda *a: True)
+    monkeypatch.setattr(nova, "do_comeco_antes_do_play", lambda d, pausa: True)
+    duracoes, esperas = [], []
+    monkeypatch.setattr(cursos_robo, "gravar_a_aula",
+                        lambda *a, duracao=None, **opcoes: duracoes.append(duracao) or (True, True, "o vídeo parou"))
+    # O tempo aparece na 2ª leitura da tela cheia: vai à gravação e fica na lista.
+    nova.gravar_a_aula_da_vez(CelularDasTelas(sem_o_tempo, sem_o_tempo, TELA_CHEIA_RETOMADA), 21, 1, "x.mkv", esperas.append)
+    assert duracoes == [5233] and esperas == [nova.ESPERA_DA_DURACAO]
+    aula = cursos_robo.lista_do_curso(21)[0]
+    assert aula["segundos"] == 5233 and aula["exata"]
+    # Sem ele em leitura nenhuma, vale a da lista (e a que o vídeo passar deixa de valer na gravação).
+    duracoes.clear()
+    nova.gravar_a_aula_da_vez(CelularDasTelas(sem_o_tempo), 21, 2, "x.mkv", lambda s: None)
+    assert duracoes == [1] and not cursos_robo.lista_do_curso(21)[1].get("exata")
+
+
 def test_a_aula_que_o_site_comecou_sozinho_volta_ao_comeco_antes_do_play(bm, monkeypatch):
     # 27/12/2026: a aula 117 acabou, o site abriu a 118 e a tocou por 7 s, e a gravação começou dali.
     assert nova.posicao_no_player(PLAYER_RETOMADO) == 34 * 60 + 28 and nova.posicao_no_player(TELA_CHEIA_SEM_OS_BOTOES) is None

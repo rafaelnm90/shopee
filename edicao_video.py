@@ -566,6 +566,9 @@ ESCOLHAS_PADRAO = {"miniatura": MINIATURA_A_DIREITA, "legenda": True, "setinhas"
 MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "miniatura_em", 6.0
 # [quanto ela desce, a largura], em px do vídeo de 720x1280, quando a coisa do criador ocupa os dois cantos de cima (miniatura_abaixo).
 MINIATURA_ABAIXO = "miniatura_abaixo"
+# Só para o estilo, nas escolhas dele: quem espera a conferência do alto nos quadros (_conferir_o_alto_ao_lado) e devolve os lugares de
+# cada momento já conferidos.
+ALTO_CONFERIDO = "alto_conferido"
 # True quando o lugar da seta foi conferido e está livre: ela fica, mesmo com a IA dizendo que o criador pôs algo ali (_conferir_a_seta).
 SETA_LIVRE = "seta_livre"
 
@@ -3753,6 +3756,7 @@ CHAMADA_NA_FALA = (r"\b(?:cli(?:ca|que|car)|to(?:ca|que|car) (?:no|na|aqui|em)|g
                    r"pe(?:ga|gue) (?:j[aá] )?[oa] s(?:eu|ua))\b")
 PROCESSO_DA_CHAMADA_DO_FIM = "edição do vídeo: chamada do fim"
 NA_VOZ = "só na voz, que já chama"
+EM_CIMA_DA_LEGENDA = "ficou de fora: cairia em cima da legenda"          # estilos_da_edicao.a_chamada_tapa
 
 
 def a_fala_ja_chama(textos):
@@ -3879,7 +3883,7 @@ PROMPT_DA_FRASE_DO_COMECO = (
 # Quem se reconhece na frase para de rolar: a frase que diz para quem é o produto (aula 318 do curso 25) só entra quando
 # ele é mesmo de um grupo, e só na metade sem a fórmula, porque as da P390 1 têm o começo fixo. A que manda parar com o
 # incômodo ("Pare de...") vem do livrinho dos ganchos da aula 101 do curso 26: das 51 dele, as que o robô pode dizer sem ter
-# comprado nem testado o produto e sem falar de preço.
+# comprado nem testado o produto e sem falar de preço. A pergunta com "Olha isso" é da mesma lista.
 _FRASES_DE_HOJE = (
     "de curiosidade ou de emoção (ex., para um mop: \"Nunca mais torci o pano na mão\"; para uma forma de gelo: \"Olha "
     "como o gelo sai fácil\"). Se o produto é de um grupo certo de pessoas (quem tem gato, quem mora de aluguel, quem tem "
@@ -3887,7 +3891,9 @@ _FRASES_DE_HOJE = (
     "casa vai entender\"; para um gancho que não fura: \"Quem mora de aluguel precisa disso\"); se ele serve para todo "
     "mundo, nenhuma. Quando o incômodo de quem procura o produto é uma coisa que a pessoa faz e que este produto dispensa, uma das "
     "frases manda parar com ela, começando por \"Pare de\" (ex., para um mop: \"Pare de torcer o pano na mão\"; para um "
-    "passador a vapor: \"Pare de montar a tábua de passar\")")
+    "passador a vapor: \"Pare de montar a tábua de passar\"). E uma das frases é a pergunta a quem vive esse incômodo, acabando em "
+    "\"Olha isso\", só quando os quadros mostram ele resolvido (ex., para uma forma de gelo: \"Seu gelo nunca sai da forma? Olha "
+    "isso\"; para um organizador: \"Sua gaveta não fecha? Olha isso\")")
 _FRASES_NA_FORMULA = (
     "três começando exatamente por \"Achei na Shopee\" e o que ele faz, como um achado (ex., para um varal: \"Achei na "
     "Shopee o varal que some na parede\"), três começando exatamente por \"POV: você\" e a pessoa com o incômodo "
@@ -5734,6 +5740,7 @@ def _pode_ter_musica(video):
 
 PROCESSO_DA_EMENDA = "edição do vídeo: começo da música dele"
 COMECO_COBERTO, EMENDADA, SEM_EMENDA = "o começo baixinho coberto", "emendada na abertura", "sem trecho parecido"
+SEGUIDA = "seguida, sem emenda"          # a do encurtado pelo servidor (encurta_video)
 # Uma música só, da capa ao fim: com o vídeo tendo a dele, uma das nossas tocava na capa e na frase do começo e sumia na hora em que
 # o produto aparecia. O Rafael (25/12/2026, 1h54): "dá um choque de quebra de ritmo". DECISOES.md, Shopee Vídeo.
 PROCESSO_DA_MUSICA_DO_COMECO = "edição do vídeo: música do começo"
@@ -5747,8 +5754,9 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
     """
     A música que toca por baixo da foto do começo e da cena da frase, abafada até a imagem se revelar (cena_da_frase.fazer e
     som_da_foto, base), sempre a mesma que segue no vídeo: a nossa que já vai nele, no trecho logo antes do dele, para uma emendar
-    na outra; a do próprio vídeo, sem ninguém falando, no trecho que emenda na primeira batida dela (videos.emenda_da_musica); ou,
-    com alguém falando, a dele separada da voz (separacao_shopee_video.so_a_musica, na pasta). None no vídeo mudo, em que a nossa
+    na outra; a do próprio vídeo, sem ninguém falando, no trecho que emenda na primeira batida dela (videos.emenda_da_musica) ou, no
+    encurtado pelo servidor, no que vem logo antes do pedaço dele (videos.musica_de_antes); ou, com alguém falando, a dele separada da
+    voz (separacao_shopee_video.so_a_musica, na pasta). None no vídeo mudo, em que a nossa
     música já toca do começo ao fim, e no que não tem música nenhuma: a cena vai só com o som dela. musica: a nossa que vai nele
     por baixo da fala; plano: o do estilo, quando o corpo é dele; duracao: a da foto com a cena.
     """
@@ -5762,11 +5770,15 @@ def _musica_da_cena(video, textos, musica, plano, duracao, pasta):
     elif videos.mudo(video):
         return None
     elif not _tem_fala(textos):
-        batida, de, parecido = videos.emenda_da_musica(video, duracao)
-        qual, base = A_DO_VIDEO, {"arquivo": video, "de": de, "ganho_db": ganho_do_som(videos.volume_do_som(video)), "passa": batida}
-        registro_processos.registrar(
-            "shopee_video", PROCESSO_DA_EMENDA, COMECO_COBERTO if batida else
-            EMENDADA if parecido >= videos.SEMELHANCA_DA_EMENDA else SEM_EMENDA, f"{batida:.1f} s, {parecido:.1f}")
+        inteira, segundo = videos.musica_de_antes(video)
+        if inteira and segundo >= duracao:
+            batida, de, como, conta = 0.0, segundo - duracao, SEGUIDA, f"do segundo {segundo:.1f} da música inteira"
+        else:
+            batida, de, parecido = videos.emenda_da_musica(video, duracao)
+            como = COMECO_COBERTO if batida else EMENDADA if parecido >= videos.SEMELHANCA_DA_EMENDA else SEM_EMENDA
+            inteira, conta = video, f"{batida:.1f} s, {parecido:.1f}"
+        qual, base = A_DO_VIDEO, {"arquivo": inteira, "de": de, "ganho_db": ganho_do_som(videos.volume_do_som(video)), "passa": batida}
+        registro_processos.registrar("shopee_video", PROCESSO_DA_EMENDA, como, conta)
     else:
         qual, base = A_DELE_SEM_A_VOZ, _a_dele_sem_a_voz(video, duracao, pasta)
     registro_processos.registrar("shopee_video", PROCESSO_DA_MUSICA_DO_COMECO, qual if base else SO_O_DA_CENA, "", ok=None)
@@ -5818,7 +5830,8 @@ def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, 
         quadro = estilos_da_edicao.primeiro_quadro(plano, pasta) if plano else videos.quadro_na_tela(video, 0, do_arquivo=True)
         da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto
         base = None if mudo else _musica_da_cena(video, textos, musica, plano, da_foto + duracao, pasta)
-        feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0)
+        feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0,
+                                    nome=produto)
     except Exception as e:
         logger.warning(f"⚠️ [Edição] A cena da frase deu erro: {type(e).__name__}")
         feita = cena_da_frase.SEM_O_DESENHO
@@ -5915,8 +5928,8 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
     """
     O alto dos textos em cada momento é conferido nos quadros, com o retângulo do texto daquele momento desenhado
     (conferir_o_alto), também onde a 1ª resposta da IA o deu como livre, enquanto o servidor desenha o vídeo (P447 1). Devolve
-    o que espera a resposta, põe em textos os lugares já conferidos, que o Editar ✏️ guarda, e anota no registro o que a 2ª
-    pergunta viu e em quantos momentos ela discordou da 1ª; None sem texto nosso no alto. os_do_momento: a IA escreve antes, ali
+    o que espera a resposta, põe em textos os lugares já conferidos, que o Editar ✏️ guarda e que ele devolve, e anota no registro o que
+    a 2ª pergunta viu e em quantos momentos ela discordou da 1ª; None sem texto nosso no alto. os_do_momento: a IA escreve antes, ali
     mesmo, os textos do momento (_com_os_do_momento), que são conferidos junto; na_cena: a frase do começo abre antes do vídeo.
     """
     if lugar_dos_textos(textos) == SEM_LUGAR or not tem_texto_na_tela(textos):
@@ -5931,15 +5944,20 @@ def _conferir_o_alto_ao_lado(video, textos, canto, produto, os_do_momento=False,
         return conferir_o_alto(video, dele, canto, produto, **({"na_cena": True} if na_cena and dele.get("momentos") else {}))
     feita = fio.submit(contextvars.copy_context().run, escrever_e_conferir)
     fio.shutdown(wait=False)
+    ja_veio = []
 
     def esperar():
-        conferidos, livres, discordou = feita.result()
-        for chave in ("lugares_nos_momentos", "momentos"):
-            if chave in dele:
-                textos[chave] = dele[chave]
-        if conferidos:
-            resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
-            registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
+        # O estilo pode perguntar antes do desenho: a resposta entra nos textos e no registro uma vez só.
+        if not ja_veio:
+            conferidos, livres, discordou = feita.result()
+            for chave in ("lugares_nos_momentos", "momentos"):
+                if chave in dele:
+                    textos[chave] = dele[chave]
+            if conferidos:
+                resultado, detalhe = resultado_do_alto(conferidos, livres, discordou)
+                registro_processos.registrar("shopee_video", PROCESSO_DO_ALTO, resultado, detalhe, ok=None)
+            ja_veio.append(True)
+        return textos.get("lugares_nos_momentos")
     return esperar
 
 
@@ -6086,12 +6104,14 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     # O corpo já editado: o do Claude ou, com um estilo, o que o servidor faz agora.
     corpo, nome_do_estilo, plano = corpo_da_skill, "", None
     if com_estilo:
-        corpo, nome_do_estilo, plano = _corpo_do_estilo(video, estilo, produto, textos, destino, dict(escolhas, miniatura=canto), cor,
-                                                        vai_a_cena, rotulo_de_ia)
+        corpo, nome_do_estilo, plano = _corpo_do_estilo(
+            video, estilo, produto, textos, destino, dict(escolhas, miniatura=canto, **{ALTO_CONFERIDO: o_alto}), cor, vai_a_cena,
+            rotulo_de_ia)
         if corpo:
-            if sem_a_nossa_chamada:
+            if sem_a_nossa_chamada or (plano or {}).get("sem_a_chamada"):
                 textos["chamada"] = ""
-                registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM, NA_VOZ, "", ok=None)
+                registro_processos.registrar("shopee_video", PROCESSO_DA_CHAMADA_DO_FIM,
+                                             NA_VOZ if sem_a_nossa_chamada else EM_CIMA_DA_LEGENDA, "", ok=None)
             escolhas = dict(escolhas, legenda=False)
         elif sem_a_nossa_chamada or na_normal:
             # O estilo que não saiu dá lugar à edição de sempre, com os nossos textos no alto e, sem ninguém falando, os do momento.

@@ -56,7 +56,8 @@ PROCESSO = "campeões: comercial da foto"
 FORMATO = "%Y-%m-%d %H:%M:%S"
 # Depois da busca dos vídeos (3h), com a cota grátis da IA já virada, e antes do 1º vídeo do dia.
 HORA = 4
-GUARDADOS = 2                               # quantos comerciais por usar já bastam, fora os dos campeões, um de cada
+GUARDADOS = 2                               # quantos comerciais por usar já bastam, fora os dos campeões, um de cada, e os da época
+DA_EPOCA_GUARDADOS = 3                      # os da próxima data do comércio por usar: com estes na fila, a noite é dos outros
 MINUTOS_SEM_MEDIDA = 10
 _UM_POR_VEZ = asyncio.Lock()                # o do dia e o pedido desenham com o servidor inteiro
 FOTOS_POR_DIA, PELA_IA = 60, 12             # as fotos olhadas no dia, e quantas delas podem ir à IA
@@ -194,6 +195,20 @@ def _fora(agora, dias=DIAS_DO_MESMO):
             | {item for item, quando in (estado.get("recusados") or {}).items() if quando >= recusa})
 
 
+def _data_da_vez(agora, ultimos):
+    """
+    (data, nome) da data do comércio que ganha o comercial desta noite (videos_da_epoca.data_do_comercial), ou None. Uma noite é dela, e
+    a outra, dos outros produtos, para os campeões não perderem a vez, sem passar de DA_EPOCA_GUARDADOS por usar.
+    """
+    import videos_da_epoca
+    import videos_dos_campeoes
+    epoca = videos_da_epoca.data_do_comercial(agora)
+    if not epoca or ultimos and ultimos[-1].get("epoca"):
+        return None
+    dela = [video for video in videos_dos_campeoes.por_usar() if video.get("comercial") and video.get("epoca") == epoca[1]]
+    return epoca if len(dela) < DA_EPOCA_GUARDADOS else None
+
+
 def _em_alta(agora, fora):
     """Os produtos em alta da Shopee, na ordem em que o robô escolhe o do vídeo de IA (a época, o que vende mais, o que paga mais)."""
     import robo_shopee_video as robo
@@ -207,15 +222,23 @@ def _em_alta(agora, fora):
         return []
 
 
-async def candidatos(agora=None, so_campeoes=False):
+async def candidatos(agora=None, so_campeoes=False, ultimos=None):
     """
-    Os produtos sem vídeo, um a um: antes, os campeões (videos_dos_campeoes.para_o_comercial), depois os irmãos deles
+    Os produtos sem vídeo, um a um: na noite da próxima data do comércio (_data_da_vez, pelos últimos comerciais), os dela
+    (videos_da_epoca.para_o_comercial); depois, os campeões (videos_dos_campeoes.para_o_comercial), os irmãos deles
     (irmaos_dos_campeoes, com a oferta de agora), os das lojas das Ofertas Exclusivas, os das lojas que mais pagam (lojas_pela_comissao,
     idem) e, por fim, os em alta da Shopee, os mesmos do vídeo de IA do robô. {"item", "nome", "link", "imagem", "valor", "vendas",
-    "nota", "irmao", "loja", "pela_comissao"}, com o que houver; no campeão, também "campeao", "unidades" e "comissao".
+    "nota", "irmao", "loja", "pela_comissao"}, com o que houver; no campeão, também "campeao", "unidades" e "comissao", e no da data,
+    "comissao", "epoca", "ate" e "busca". so_campeoes: só eles e os da data.
     """
+    import videos_da_epoca
     import videos_dos_campeoes
-    agora = _agora(agora)
+    agora, ultimos = _agora(agora), _os_ultimos() if ultimos is None else ultimos
+    epoca = await asyncio.to_thread(_data_da_vez, agora, ultimos)
+    if epoca:
+        ja_foram = [feito["busca"] for feito in ultimos if feito.get("busca")]
+        async for produto in videos_da_epoca.para_o_comercial(epoca, await asyncio.to_thread(_fora, agora), ja_foram, agora):
+            yield produto
     dos_campeoes = await asyncio.to_thread(_fora, agora, DIAS_DO_CAMPEAO)
     async for produto in videos_dos_campeoes.para_o_comercial(agora, dos_campeoes):
         yield produto
@@ -684,7 +707,7 @@ async def fazer_um(destino, agora=None, ultimos=(), so_campeoes=False, menos=())
     o desenho.
     """
     olhados, pela_ia = [], 0
-    async for produto in candidatos(agora, so_campeoes):
+    async for produto in candidatos(agora, so_campeoes, ultimos or None):
         if produto["item"] in menos:
             continue
         # Dos nove campeões de 25/12/2026, só a foto de um tinha o fundo liso, e os dois que mais rendem ficavam de fora.
@@ -705,8 +728,8 @@ def _guardar(produto, arquivo, feito, agora, minutos):
     """
     import assistente_shopee_video as assistente
     import videos_dos_campeoes
-    tipo = next((nome for nome, campo in (("pedido_", "pedido"), ("campeao_", "campeao"), ("irmao_", "irmao"), ("exclusiva_", "loja"),
-                                          ("comissao_", "pela_comissao")) if produto.get(campo)), "")
+    tipo = next((nome for nome, campo in (("pedido_", "pedido"), ("campeao_", "campeao"), ("epoca_", "epoca"), ("irmao_", "irmao"),
+                                          ("exclusiva_", "loja"), ("comissao_", "pela_comissao")) if produto.get(campo)), "")
     ident = f"{tipo}comercial_{int(time.time())}_{random.randint(1000, 9999)}"
     os.makedirs(videos_dos_campeoes.PASTA, exist_ok=True)
     caminho = os.path.join(videos_dos_campeoes.PASTA, f"{ident}.mp4")
@@ -720,9 +743,11 @@ def _guardar(produto, arquivo, feito, agora, minutos):
         "caminho_video": caminho, "link_original": produto["link"], "marca": videos.calcular_hash_video(caminho),
         "assinatura": assistente._assinatura_do({"arquivo": caminho}), "imagem": produto["imagem"], "chat_origem": "", "nome_origem": "",
         "msg_id": 0, "comercial": True, "roteiro": feito["roteiro"],
-        **{campo: produto[campo] for campo in ("irmao", "loja", "pela_comissao", "pedido", "campeao") if produto.get(campo)}}
+        **{campo: produto[campo] for campo in ("irmao", "loja", "pela_comissao", "pedido", "campeao", "epoca", "ate")
+           if produto.get(campo)}}
     videos_dos_campeoes.guardar(video, agora)
-    feito = dict(feito, item=produto["item"], em=agora.strftime(FORMATO), minutos=round(minutos, 1))
+    feito = dict(feito, item=produto["item"], em=agora.strftime(FORMATO), minutos=round(minutos, 1),
+                 **{campo: produto[campo] for campo in ("epoca", "busca") if produto.get(campo)})
     db.atualizar_config(CHAVE, lambda dados: dados.update(feitos=[*(dados.get("feitos") or []), feito][-FEITOS_GUARDADOS:]))
     return video
 
@@ -750,9 +775,9 @@ def contas_dos_olhados(olhados):
 
 async def do_dia(agora=None):
     """
-    A vez do dia, da HORA em diante: um comercial, do campeão sem vídeo por usar que mais rendeu ou, sem nenhum que sirva, dos outros
-    produtos, quando há menos de GUARDADOS deles por usar. As fotos que não servem são anotadas e passam a vez à seguinte. True quando
-    a vez rodou.
+    A vez do dia, da HORA em diante: um comercial, uma noite de um produto da próxima data do comércio e a outra do campeão sem vídeo por
+    usar que mais rendeu ou, sem nenhum que sirva, dos outros produtos, quando há menos de GUARDADOS deles por usar. As fotos que não
+    servem são anotadas e passam a vez à seguinte. True quando a vez rodou.
     """
     import videos_dos_campeoes
     agora, hoje = _agora(agora), _agora(agora).strftime("%Y-%m-%d")
@@ -773,7 +798,7 @@ async def _a_vez_do_dia(agora):
     """O comercial do dia (do_dia), da escolha do produto ao registro. True quando a vez rodou."""
     import videos_dos_campeoes
     cheia = sum(1 for video in videos_dos_campeoes.por_usar()
-                if video.get("comercial") and not (video.get("pedido") or video.get("campeao"))) >= GUARDADOS
+                if video.get("comercial") and not any(video.get(campo) for campo in ("pedido", "campeao", "epoca"))) >= GUARDADOS
     os.makedirs(PASTA, exist_ok=True)
     comeco, destino = time.monotonic(), os.path.join(PASTA, "fazendo.mp4")
     async with _UM_POR_VEZ:
@@ -786,7 +811,8 @@ async def _a_vez_do_dia(agora):
         registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
         return False
     if produto:
-        de_onde = ("de um campeão" if produto.get("campeao") else "de um irmão dos campeões" if produto.get("irmao")
+        de_onde = ("de um campeão" if produto.get("campeao") else "da próxima data" if produto.get("epoca")
+                   else "de um irmão dos campeões" if produto.get("irmao")
                    else "das Ofertas Exclusivas" if produto.get("loja")
                    else "das lojas que mais pagam" if produto.get("pela_comissao") else "dos produtos em alta")
         de_onde += ", recortado à mão" if feito.get("a_mao") else ""

@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet
 from telethon.tl.types import MessageMediaPhoto, MessageMediaWebPage, WebPageEmpty
 
 import chegou_ao_canal as cc
+import db
 from conftest import RAIZ, consultar, rodar
 
 CANAL = -1003909405581
@@ -218,6 +219,15 @@ def test_a_sobra_de_antes_sai_pelo_comeco_do_texto_e_pela_hora(bm, tmp_path, mon
         robo.join()
     # Só a daquele dia, e na hora: ela já passou das 48 h do bot.
     assert conta.apagadas == [871] and "apagada do canal" in capsys.readouterr().out and _na_faxina() is None
+    # A que não está mais lá, e a que está fixada: o log diz qual das duas, só com contagens.
+    assert cc._o_que_havia_la({"estado": cc.ESPERANDO}) == ""
+    monkeypatch.setattr(cc, "OLHAR_DE_NOVO", 0)
+    for la, dito in (([_mensagem(870, "outro texto do canal", quando)], "havia 1 mensagem(ns), 0 com esse começo"),
+                     ([_mensagem(871, CONVITE, quando, fixada=True)], "havia 1 mensagem(ns), 1 com esse começo")):
+        db.salvar_config(cc.CHAVE, {})
+        numero = cc.pedir(cc.LUGARES["canal"], CONVITE, quando, na_faxina=True)
+        assert rodar(cc.atender(Conta(c1003909405581=la))) == 1
+        assert dito in cc._o_que_havia_la(cc._o_pedido(numero)) and cc._o_pedido(numero)["estado"] == cc.NAO_CHEGOU
     for dados, porque in (({"lugar": "grupo dos outros"}, "lugar"), ({"lugar": "canal", "texto": "Oi"}, "curto"),
                           ({"lugar": "canal", "texto": CONVITE, "quando": "ontem"}, "hora")):
         assert cc.main(["sobra", Fernet(chave).encrypt(json.dumps(dados).encode()).decode()]) == 1

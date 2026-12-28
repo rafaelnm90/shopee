@@ -350,8 +350,9 @@ def _guardar_o_grupo(config):
 
 
 @pytest.fixture
-def grupo(bot):
-    """O grupo dos amigos ligado, com um amigo liberado (o 7)."""
+def grupo(bot, monkeypatch):
+    """O grupo dos amigos ligado, com um amigo liberado (o 7), com a edição por ali ligada, como antes de 27/12/2026."""
+    monkeypatch.setattr(ed, "EDITA_NO_GRUPO", True)
     _guardar_o_grupo({"grupo": GRUPO, "ligado": True, "liberados": {"7": {"nome": "Ana"}}})
     return GRUPO
 
@@ -549,10 +550,32 @@ def test_a_trava_do_bot_deixa_passar_no_grupo_so_o_que_e_do_editor(grupo):
     assert not ed.via_verde(_no_grupo(Mensagem(video=_video())))
 
 
+def test_na_fabrica_o_video_solto_nao_e_mais_editado_e_no_privado_segue(bot, grupo, monkeypatch):
+    # 27/12/2026, 20h12: "eu não quero nem esses". No privado do Rafael, o vídeo solto continua com o Claude.
+    _mensagem, de_antes = _pedir_no_grupo()
+    monkeypatch.setattr(ed, "EDITA_NO_GRUPO", False)
+    entregue = ed._criar({"estado": ed.ENTREGUE, "editado_msg": 555, "chat": GRUPO, "autor": 7, "no_grupo": True})
+    assert entregue and not ed.via_verde(_no_grupo(Mensagem(video=_video())))
+    assert not ed.via_verde(_no_grupo(Mensagem(texto="mais curto", resposta_a=555)))
+    quantos = len(ed.ler_pedidos())
+    for quem in (7, 42):
+        solta = _no_grupo(Mensagem(video=_video()), quem=quem)
+        rodar(ed.receber_o_video(solta))
+        assert len(ed.ler_pedidos()) == quantos
+    # O botão de uma pergunta de antes ainda responde, e nada vai ao Claude.
+    clique = _clique(f"editor:sim:{de_antes['id']}", quem=7)
+    assert ed.via_verde(clique, clique=True)
+    rodar(ed.tocar_no_botao(clique))
+    assert ed.pedido(de_antes["id"])["estado"] == ed.RECUSADO
+    rodar(ed.receber_o_video(Mensagem(video=_video())))
+    assert len(ed.ler_pedidos()) == quantos + 1 and not ed.ler_pedidos()[-1]["no_grupo"]
+
+
 def test_no_bot_mestre_o_video_do_grupo_chega_ao_editor_antes_do_interceptar(bm, monkeypatch):
     # O interceptar_envio_livre fica com toda mensagem solta nos grupos; o editor do grupo dos amigos vem antes dele,
     # e a trava (BloqueioAdminMiddleware) deixa o vídeo do amigo passar.
     from aiogram import types
+    monkeypatch.setattr(ed, "EDITA_NO_GRUPO", True)
     _guardar_o_grupo({"grupo": GRUPO, "ligado": True, "liberados": {"7": {"nome": "Ana"}}})
     chegaram = []
 

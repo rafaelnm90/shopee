@@ -2063,6 +2063,23 @@ def sair_da_tela_cheia(d, pausa):
     return not (cheia or deitada)
 
 
+# O player que, ao abrir a página, ainda não mostrava o tempo do vídeo: em 27/12/2026, a aula 12 do curso 31 ficou só com a duração da
+# lista do site, 1 segundo, e a gravação parou aos 10 min de 2 h e 2 min. Com o vídeo aberto e parado, o tempo já está na tela.
+VEZES_DA_DURACAO, ESPERA_DA_DURACAO = 3, 2
+
+
+def _duracao_lida_de_novo(d, numero, indice, pausa):
+    """A duração exata do vídeo já aberto, antes do play, para a aula que abriu sem ela, guardada na lista; None sem ela."""
+    for vez in range(VEZES_DA_DURACAO):
+        if vez:
+            pausa(ESPERA_DA_DURACAO)
+        exata = duracao_no_player(d.dump_hierarchy())
+        if exata:
+            anotar_a_aula_aberta(numero, indice, segundos=exata)
+            return exata
+    return None
+
+
 def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **outros):
     """
     A aula `indice` do curso novo gravada do começo ao fim, como as do curso de antes (cursos_robo.gravar_a_aula): aberta
@@ -2099,6 +2116,7 @@ def gravar_a_aula_da_vez(d, numero, indice, destino, pausa=None, vigiar=None, **
         deitada = not porque
         if porque != VIDEO_EM_PE:
             cursos_robo._anotar_a_tela_cheia(deitada, porque)
+    exata = exata or _duracao_lida_de_novo(d, numero, indice, pausa)
     conferida = []
 
     def na_aula(celular, depois_do_play=False):
