@@ -35,6 +35,17 @@ def test_a_funcao_que_ninguem_mostrou_so_vai_com_prova():
         assert not promessas.sem_prova(texto, "Suporte Veicular", a_imagem_confere=True), texto
 
 
+def test_o_kit_so_vai_no_que_vem_em_kit():
+    # O blush de 28/12/2026: "Ganhei este kit de presente", com um blush só na caixa.
+    for nome in ("Blush Laranja 6,5g", "Garrafa Térmica 500 ml", "Aspirador 3 em 1 120W", "Relógio Smartwatch 5.3", ""):
+        for texto in ("Ganhei este kit de presente", "Meu conjunto chegou", "Montei o jogo completo"):
+            assert promessas.sem_prova(texto, nome, a_imagem_confere=True), (texto, nome)
+    for nome in ("Kit 7 Peças Bowl", "Aparelho de Jantar 20 Peças", "6 Taças de Vidro", "2 Cadeiras de Jantar", "Conjunto de Moletom",
+                 "Jogo de Panelas", "10x Caneta Gel", "Três Potes Herméticos"):
+        assert promessas.sem_prova("Ganhei este kit de presente", nome, a_imagem_confere=True) == "", nome
+    assert promessas.sem_prova("O jogo prende a família toda", "Quebra-cabeça") == ""
+
+
 def test_o_que_quem_assiste_nao_tem_como_conferir_e_promessa():
     for texto, porque in (("Meu pé não cansa o dia todo", promessas.PROMETE_SAUDE),
                           ("Alivia o cansaço dos pés", promessas.PROMETE_SAUDE),
