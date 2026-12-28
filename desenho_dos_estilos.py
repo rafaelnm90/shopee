@@ -253,6 +253,71 @@ def emoji(nome, tamanho):
 
 # --- O quadro ---
 
+# --- A caixinha no lugar do título do criador (caixinha_do_titulo) ---
+
+FOLGA_DO_TITULO, REDUZ_O_FUNDO = 20, 8          # px de 720x1280 em volta do título; e quantas vezes menor a conta do fundo é feita
+RAIO_DO_VIDRO, ESCURO_DO_VIDRO, COR_DO_VIDRO, ARO_DO_VIDRO = 22, 0.62, (14, 13, 18), 0.26
+
+
+def sem_o_titulo(imagem, titulo):
+    """
+    O quadro sem o título que o criador escreveu nele (x1, y1, x2, y2, px de 720x1280): o lugar se enche com as cores de em volta, sem
+    detalhe, porque o vidro vai por cima. Antes da câmera, que afasta o título do lugar dele.
+    """
+    folga = videos.px(FOLGA_DO_TITULO)
+    x1, y1, x2, y2 = (videos.px(v) for v in titulo)
+    xa, ya, xb, yb = max(0, x1 - 2 * folga), max(0, y1 - 2 * folga), min(LARGURA, x2 + 2 * folga), min(ALTURA, y2 + 2 * folga)
+    trecho = imagem[ya:yb, xa:xb]
+    altura, largura = trecho.shape[:2]
+    pequeno = cv2.resize(trecho, (max(2, largura // REDUZ_O_FUNDO), max(2, altura // REDUZ_O_FUNDO)), interpolation=cv2.INTER_AREA)
+    dentro = np.zeros((altura, largura), np.uint8)
+    dentro[max(0, y1 - folga // 2 - ya):y2 + folga // 2 - ya, max(0, x1 - folga // 2 - xa):x2 + folga // 2 - xa] = 255
+    menor = cv2.resize(dentro, pequeno.shape[1::-1], interpolation=cv2.INTER_AREA)
+    cheio = cv2.GaussianBlur(cv2.inpaint(pequeno, (menor > 20).astype(np.uint8), 3, cv2.INPAINT_TELEA), (0, 0), 1.6)
+    cheio = cv2.resize(cheio, (largura, altura), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    alfa = cv2.GaussianBlur(dentro, (0, 0), folga / 4).astype(np.float32)[..., None] / 255
+    saida = imagem.copy()
+    saida[ya:yb, xa:xb] = (trecho * (1 - alfa) + cheio * alfa).astype(np.uint8)
+    return saida
+
+
+def _vidro(caixa):
+    """(x, y, a máscara do vidro, o aro, a sombra em volta) da caixinha, em px do vídeo, com as bordas lisas."""
+    x, y, largura, altura = (videos.px(v) for v in caixa)
+    lisa, raio, folga = 4, videos.px(RAIO_DO_VIDRO), videos.px(18)
+
+    def caixa_redonda(margem=0):
+        grande = np.zeros((altura * lisa, largura * lisa), np.uint8)
+        a, b, c, d = margem, largura * lisa - 1 - margem, margem, altura * lisa - 1 - margem
+        r = max(1, raio * lisa - margem)
+        cv2.rectangle(grande, (a + r, c), (b - r, d), 255, -1)
+        cv2.rectangle(grande, (a, c + r), (b, d - r), 255, -1)
+        for centro in ((a + r, c + r), (b - r, c + r), (a + r, d - r), (b - r, d - r)):
+            cv2.circle(grande, centro, r, 255, -1)
+        return cv2.resize(grande, (largura, altura), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+    mascara = caixa_redonda()
+    aro = np.clip(mascara - caixa_redonda(round(2.2 * lisa)), 0, 1)
+    sombra = np.zeros((altura + 2 * folga, largura + 2 * folga), np.float32)
+    sombra[folga:-folga, folga:-folga] = mascara
+    sombra = cv2.GaussianBlur(sombra, (0, 0), folga / 2.4) * 0.42
+    sombra[folga:-folga, folga:-folga] *= 1 - mascara
+    return x, y, mascara[..., None], aro[..., None], sombra[..., None], folga
+
+
+def por_o_vidro(quadro, da_caixinha):
+    """O vidro escuro (_vidro) no quadro: a imagem embaçada atrás dele, o aro claro e a sombra em volta."""
+    x, y, mascara, aro, sombra, folga = da_caixinha
+    altura, largura = mascara.shape[:2]
+    em_volta = quadro[y - folga:y + altura + folga, x - folga:x + largura + folga]
+    em_volta[:] = (em_volta * (1 - sombra)).astype(np.uint8)
+    atras = quadro[y:y + altura, x:x + largura]
+    pequeno = cv2.resize(atras, (largura // REDUZ_O_FUNDO, altura // REDUZ_O_FUNDO), interpolation=cv2.INTER_AREA)
+    vidro = cv2.resize(cv2.GaussianBlur(pequeno, (0, 0), 3.2), (largura, altura), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    vidro = vidro * (1 - ESCURO_DO_VIDRO) + np.array(COR_DO_VIDRO, np.float32) * ESCURO_DO_VIDRO
+    vidro = vidro * (1 - aro * ARO_DO_VIDRO) + 255 * aro * ARO_DO_VIDRO
+    atras[:] = np.clip(atras * (1 - mascara) + vidro * mascara, 0, 255).astype(np.uint8)
+
+
 class Desenho:
     """O plano pronto para desenhar: cada palavra já no lugar dela, para o quadro só colar."""
 
@@ -261,6 +326,7 @@ class Desenho:
         self.duracao = plano["duracao"]
         self.entrada = plano.get("entrada", "pulo")
         self.palavras = [self._no_lugar(texto) for texto in plano.get("textos", [])]
+        self.vidro = _vidro(tuple(plano["caixinha"])) if plano.get("caixinha") else None
 
     def _no_lugar(self, texto):
         letra = self.plano["letra"]
@@ -355,8 +421,15 @@ class Desenho:
 
     def quadro(self, imagem, t):
         """O quadro do segundo t, com a câmera, os textos e os emojis dele."""
-        feito = self._camera_do_dinamico(imagem, t) if self.plano.get("cenas") else self._camera_da_zoeira(imagem, t)
-        feito = com_nitidez(feito)
+        if self.vidro:
+            imagem = sem_o_titulo(imagem, self.plano["titulo"])
+        if self.plano.get("so_a_caixinha"):
+            feito = np.ascontiguousarray(imagem)
+        else:
+            feito = self._camera_do_dinamico(imagem, t) if self.plano.get("cenas") else self._camera_da_zoeira(imagem, t)
+            feito = com_nitidez(feito)
+        if self.vidro:
+            por_o_vidro(feito, self.vidro)
         self._textos(feito, t)
         self._emojis(feito, t)
         return feito

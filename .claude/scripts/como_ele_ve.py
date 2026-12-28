@@ -48,6 +48,8 @@ def o_que_vai_por_cima(dados, capa="", sem_a_chamada=False, miniatura_em=0.0, co
         if cor:
             guardado["textos"]["cor"] = cor
     guardado.update(da_skill=True, musica="")
+    # A caixinha no lugar do título do criador é da edição normal: o servidor também a tira do corpo do Claude (espera_do_claude).
+    guardado["escolhas"] = {chave: valor for chave, valor in (guardado.get("escolhas") or {}).items() if chave != "na_caixinha"}
     if sem_a_chamada:
         guardado["textos"] = dict(guardado.get("textos") or {}, chamada="")
     if miniatura_em:

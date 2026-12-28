@@ -136,7 +136,8 @@ def test_o_claude_recebe_o_que_o_robo_poe_por_cima_e_pode_tirar_a_chamada(caminh
     # caixa vermelha do robô não entra no vídeo em que a voz já faz a chamada.
     import edicao_video
     textos = {"gancho": "Achei na Shopee", "chamada": "Garante já a sua"}
-    envio = dict(ENVIO, refazer={"textos": textos, "musica": "musica_1", "escolhas": {"moldura": False}})
+    # A caixinha no lugar do título do criador é da edição normal: o corpo do Claude tem os textos nos lugares dele.
+    envio = dict(ENVIO, refazer={"textos": textos, "musica": "musica_1", "escolhas": {"moldura": False, edicao_video.NA_CAIXINHA: True}})
     bruto, normal = _arquivo(caminho, "original.mp4"), _arquivo(caminho, "normal.mp4", b"edicao normal")
     assert espera.esperar(envio, bruto, normal, b"foto", {"nome": "Air fryer"}, agora=T0)
     ident = espera.ident_do("viral:9")

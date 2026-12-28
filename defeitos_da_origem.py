@@ -39,7 +39,7 @@ def _medir(video):
     achados = []
     if nitidez_do_video.beirada_na_tela(video) >= MUITO_FRACA:
         achados.append(IMAGEM)
-    if tira_do_alto.o_que_ha(video)[1] == tira_do_alto.FOTO_COLADA:
+    if tira_do_alto.corte_do_alto(video):
         achados.append(FOTO)
     # A fala demora mais para ser ouvida e, sozinha, não tira o vídeo: só conta com outro defeito já achado.
     if len(achados) == MUITOS - 1 and fala_cortada.vem_cortada(video):

@@ -302,8 +302,8 @@ def test_o_rascunho_do_robo_e_editado_em_cima_do_nitido_que_fica_ate_o_separado_
 
 
 def test_a_imagem_que_vai_ser_aproximada_conta_como_fica_na_tela(monkeypatch, tmp_path):
-    # O vídeo com um título ou uma foto do criador no alto vai aproximado (tira_do_alto), e a beirada de 3,3 px passa a ter 4,3.
-    monkeypatch.setattr(nitidez.tira_do_alto, "o_que_ha", lambda _video: (0.225, "título"))
+    # O vídeo com a foto do criador no alto vai aproximado (tira_do_alto), e a beirada de 3,3 px passa a ter 4,3.
+    monkeypatch.setattr(nitidez.tira_do_alto, "parada_no_alto", lambda _video: 0.225)
     pedidos = _programa(monkeypatch, 3.3, {"quadros": 450, "pela_rede": 115, "segundos": 600})
     destino = str(tmp_path / "nitido.mp4")
     assert nitidez.para_postar("v.mp4", destino) == destino

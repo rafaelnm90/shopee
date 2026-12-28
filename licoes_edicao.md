@@ -914,3 +914,11 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     antes de escrever o plano, contar os defeitos que já vêm nele (a nitidez, da lição 99; o fim da fala, da lição 100; foto, título ou marca
     de outra pessoa por cima). Um só, consertar. Dois ou mais, devolver com o porquê no `avisos.json` e pedir outro, a não ser que o Rafael
     tenha escolhido aquele vídeo.
+102. **A caixinha no lugar do título do criador (P480, 28/12).** O título parado some atrás de uma caixinha escura, que fica do começo ao fim
+    com as nossas frases e a miniatura. O que ela ensinou:
+    - vazia, ela parece defeito: cada frase sai com a cena dela, e o vão até a seguinte leva a vantagem ou o nome do produto, que servem
+      em qualquer cena. A frase que ficava até a seguinte dizia "os três" com um só na mão;
+    - o texto vai no meio do lugar livre, e não encostado na borda;
+    - conferir o vídeo nos três estilos, e não só no que mudou: o conserto da edição Normal pôs os textos dela em cima dos da Zoeira, e só
+      apareceu porque a Zoeira foi vista de novo, inteira;
+    - aumentar a imagem até o título sair foi comparado antes: cortava o produto dos lados, e as frases caíam em cima dele.

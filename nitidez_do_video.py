@@ -98,7 +98,7 @@ def beirada_do(video):
 
 
 def _na_tela(beirada, video):
-    return beirada / (1 - (tira_do_alto.o_que_ha(video)[0] or 0)) if beirada else 0.0
+    return beirada / (1 - tira_do_alto.corte_do_alto(video)) if beirada else 0.0
 
 
 def beirada_na_tela(video):

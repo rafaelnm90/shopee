@@ -43,6 +43,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import caixinha_do_titulo
 import cena_da_frase
 import db
 import promessas
@@ -153,6 +154,9 @@ MINIMO_DO_BLOCO, RAPIDO_DEMAIS = 0.45, 2.5
 # Rafael mandou, 27/12/2026, 19h19): o bloco acaba noutra palavra ou leva a seguinte junto.
 A_ULTIMA_PALAVRA_FICA, MAL_APARECE = 0.42, 0.35
 O_CURTO_FICA = 4.5                  # s: o texto curto do vídeo sem fala sai, mesmo sem outro depois dele
+# A caixinha no lugar do título do criador (caixinha_do_titulo, P480 1), em s: o máximo sem um texto nela; o vão entre dois textos em que
+# dá tempo de ler outro com calma; o mínimo de cada um; e o que se perde de um para o outro.
+CAIXINHA_VAZIA, VAO_PARA_OUTRO, O_DELA_FICA, DE_UM_AO_OUTRO = 1.2, 2.0, 1.6, 0.3
 
 # O ritmo de cada estilo.
 CAMERA_ATE = 1.05
@@ -1743,7 +1747,7 @@ def textos_no_lugar(blocos, estilo, letra, marcas, duracao):
         seguinte = blocos[k + 1][0]["t"] - ADIANTA if k + 1 < len(blocos) else duracao
         # O último bloco (e o de antes de uma pausa) fica mais um pouco, para dar tempo de ler.
         fim = min(seguinte, max(bloco[-1]["fim"] + FICA_DEPOIS_DA_FALA, inicio + 0.9)) if bloco[0].get("numero") is not None \
-            else min(seguinte, inicio + O_CURTO_FICA, bloco[0].get("ate", duracao))
+            else min(seguinte, inicio + (duracao if marcas.get("na_caixinha") else O_CURTO_FICA), bloco[0].get("ate", duracao))
         if fim - inicio < MINIMO_DO_BLOCO:
             fim = min(seguinte, duracao, inicio + MINIMO_DO_BLOCO)
         # No tempo em que o alto está ocupado, o texto fica no lugar de sempre, mesmo com os outros no alto.
@@ -2072,7 +2076,10 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
     else:
         curtos = marcas.get("textos") or ([] if fala_do_produto else _textos_de_reserva(textos, duracao))
         chamada = tempo_da_chamada(textos, duracao)
-        blocos = _tempos_dos_textos(_fora_da_chamada(_na_troca(curtos, cortes_do_video(video, duracao)), chamada), duracao)
+        curtos = _fora_da_chamada(_na_troca(curtos, cortes_do_video(video, duracao)), chamada)
+        if marcas.get("na_caixinha"):
+            curtos = sem_a_caixinha_vazia(curtos, caixinha_do_titulo.que_enchem(textos), chamada, duracao)
+        blocos = _tempos_dos_textos(curtos, duracao)
     if not blocos:
         return None
     lado = textos.get("da_foto") or textos.get("no_alto")
@@ -2107,11 +2114,12 @@ def plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas, com_l
                 texto["fim"] = round(suspense - 0.05, 2)
         lugares = [(a, min(b, round(suspense - 0.05, 2)) if a < suspense < b else b, pe, bloco)
                    for a, b, pe, bloco in lugares]
-    emojis = emojis_no_lugar(lugares, marcas, duracao)
+    emojis = [] if marcas.get("na_caixinha") else emojis_no_lugar(lugares, marcas, duracao)
     arremate = _hora_do_arremate(marcas, palavras, blocos)
     plano = {"video": os.path.abspath(video), "recorte": videos.recorte_da_tela(video), "duracao": round(duracao, 3),
              "estilo": estilo, "letra": letra, "textos": na_tela, "emojis": emojis, **({"chamada": list(chamada)} if chamada else {}),
-             **({"sem_a_chamada": True} if sem_a_chamada else {})}
+             **({"sem_a_chamada": True} if sem_a_chamada else {}),
+             **({"titulo": list(textos["titulo"]), "caixinha": list(caixinha_do_titulo.CAIXA)} if marcas.get("na_caixinha") else {})}
     if estilo == ZOEIRA:
         efeitos = _montar_a_zoeira(plano, blocos, lugares, marcas, duracao, arremate, suspense, fala_do_produto)
         da_chamada = _hora_da_chamada(duracao) if textos.get("chamada") else None
@@ -2174,6 +2182,36 @@ def _fora_da_chamada(curtos, chamada):
     return [texto for texto in antes if texto["fim"] - texto["inicio"] >= MOMENTO_CURTO
             and not _comprido(texto["texto"], texto["fim"] - texto["inicio"])] \
         + [texto for texto in curtos if texto["inicio"] >= ate]
+
+
+def sem_a_caixinha_vazia(curtos, enchem, chamada, duracao):
+    """
+    Os textos curtos do vídeo com a caixinha (caixinha_do_titulo), que nunca fica vazia. Cada um sai quando a imagem dele sai (o "fim") ou
+    depois de O_CURTO_FICA, e, no vão até o seguinte, entram os que servem em qualquer cena (enchem: a vantagem e o nome do produto), um de
+    cada vez; o vão curto (VAO_PARA_OUTRO), o próprio texto cobre. A chamada vermelha (de, até) também vai dentro dela.
+    """
+    cheios, vez = [], 0
+    for inicio, fim in ((0.0, chamada[0]), (chamada[1], duracao)) if chamada else ((0.0, duracao),):
+        agora, daqui = inicio, []
+        for texto in sorted((texto for texto in curtos if inicio <= texto["inicio"] < fim), key=lambda t: t["inicio"]) + [None]:
+            vem = texto["inicio"] if texto else fim
+            while vem - agora > (VAO_PARA_OUTRO if daqui else CAIXINHA_VAZIA):
+                perto = {outro["texto"] for outro in daqui[-1:] + ([texto] if texto else [])}
+                frase = next((frase for frase in enchem[vez:] + enchem[:vez]
+                              if frase not in perto and len(frase) <= letras_no_tempo(vem - agora - DE_UM_AO_OUTRO)), None)
+                if frase is None:
+                    break
+                sai = vem if vem - agora - O_CURTO_FICA <= VAO_PARA_OUTRO else agora + O_CURTO_FICA
+                daqui.append({"inicio": round(agora + ADIANTA, 2), "fim": sai, "texto": frase, "forte": max(frase.split(), key=len),
+                              "emoji": ""})
+                agora, vez = sai, (enchem.index(frase) + 1) % len(enchem)
+            if daqui:
+                daqui[-1]["fim"] = vem
+            if texto:
+                agora = min(fim, max(texto["inicio"] + O_DELA_FICA, min(texto.get("fim") or duracao, texto["inicio"] + O_CURTO_FICA)))
+                daqui.append(dict(texto, fim=agora))
+        cheios += [dict(texto, fim=round(texto["fim"], 2)) for texto in daqui]
+    return cheios
 
 
 def _hora_do_arremate(marcas, palavras, blocos):
@@ -2323,6 +2361,27 @@ def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
     return ""
 
 
+def com_a_caixinha(video, titulo, destino):
+    """
+    O vídeo em destino só com a caixinha no lugar do título do criador (caixinha_do_titulo), com o som dele: é em cima dele que a edição
+    Normal põe os textos e a miniatura. Devolve "" ou o porquê fixo.
+    """
+    plano = {"video": os.path.abspath(video), "recorte": videos.recorte_da_tela(video), "duracao": round(videos.duracao(video), 3),
+             "so_a_caixinha": True, "titulo": list(titulo), "caixinha": list(caixinha_do_titulo.CAIXA)}
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
+        mudo = os.path.join(pasta, "mudo.mp4")
+        porque = desenhar(plano, mudo)
+        if porque:
+            return porque
+        try:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", mudo, "-i", video, "-map", "0:v:0", "-map", "1:a:0?", "-c", "copy",
+                            "-movflags", "+faststart", destino], capture_output=True, timeout=120, check=True)
+        except (OSError, subprocess.SubprocessError):
+            return SEM_O_SOM
+    videos.mesmo_som(video, destino)
+    return ""
+
+
 def primeiro_quadro(plano, pasta):
     """O 1º quadro do vídeo do plano, sem nenhum texto nem emoji nosso, em PNG (bytes): o que está atrás da cena da frase."""
     limpo, caminho = dict(plano, textos=[], emojis=[]), os.path.join(pasta, "plano_do_quadro.json")
@@ -2382,7 +2441,9 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
             # Basta uma das duas respostas da IA (ou o robô, que já pôs a dele com a narração) dizer que há música.
             marcas["musica"] = True
             marcas["musica_certa"] = bool(textos.get("musica_certa"))
-        textos["no_alto"], marcas["alto_ocupado"] = _no_alto(video, textos, marcas, escolhas, duracao)
+        marcas["na_caixinha"] = bool(textos.get("titulo") and escolhas.get("miniatura") != edicao_video.SEM_MINIATURA)
+        textos["no_alto"], marcas["alto_ocupado"] = _no_alto(video, textos, marcas, escolhas, duracao) if not marcas["na_caixinha"] \
+            else (escolhas.get("miniatura") or edicao_video.MINIATURA_A_DIREITA, [])
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)
