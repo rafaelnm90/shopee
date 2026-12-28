@@ -142,8 +142,11 @@ def test_o_assistente_do_gemini_diz_o_que_faz_e_abre_pelo_botao(bm, monkeypatch,
     monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
     rodar(bm.disparar_mensagem(tipo, forcar=True))
     assert "equipe" not in pedidos[0] and "manda o vídeo do produto" in pedidos[0] and "o título com as hashtags" in pedidos[0]
-    (chat, _texto, sem_botao), (o_mesmo, do_link, teclado) = enviadas
+    (chat, texto, sem_botao), (o_mesmo, do_link, teclado) = enviadas
     assert chat == o_mesmo == getattr(bm, canal) and sem_botao is None and do_link.endswith(bm.LINK_DO_GEM)
+    # O 1º convite com o pedido novo saiu com a reserva ("Dá uma olhada aqui"), às 12h22: a regra do link recusava a palavra "comentário",
+    # que é o que o assistente escreve.
+    assert texto == "🎬 Mande o vídeo do produto e receba o título e o comentário prontos." and len(pedidos) == 1
     [[abrir]] = teclado.inline_keyboard
     assert (abrir.text, abrir.url) == (rotinas.BOTAO_DO_GEM, bm.LINK_DO_GEM)
 
@@ -728,7 +731,7 @@ def test_nenhum_texto_promete_venda_nem_conta_engajamento_que_ninguem_mediu(bm, 
 
 @pytest.mark.parametrize("tipo, no_pedido, no_texto", [
     ("incentivo", "não do resultado", "Constância"), ("bom_dia", "Não prometa vendas", "Bom dia"),
-    ("boa_noite", "Não prometa vendas", "Boa noite"), ("link_grupo", "Não é um grupo de ofertas", "Dá uma olhada")])
+    ("boa_noite", "Não prometa vendas", "Boa noite"), ("link_grupo", "Não é um grupo de ofertas", "Chame para este canal")])
 def test_cada_rotina_diz_a_ia_o_que_nao_prometer(bm, monkeypatch, tipo, no_pedido, no_texto):
     from conftest import rodar
     pedidos, enviados = [], []
@@ -812,6 +815,51 @@ def test_o_elogio_que_nao_e_verdade_nao_sai_no_convite(bm, monkeypatch, texto):
         return texto
     monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
     assert rodar(bm.texto_do_convite("x")) == bm.CONVITE_SEM_A_IA
+
+
+@pytest.mark.parametrize("texto, erra", [
+    ("Cansado de pensar no título e no comentário? O assistente escreve os dois.", False),
+    ("O título, as hashtags e o comentário prontos", False),
+    ("Comenta EU QUERO que eu mando", True), ("Comente aqui embaixo", True), ("O link está nos comentários", True),
+    ("Olha nos meus comentários", True), ("O link fica no primeiro comentário", True), ("Deixe seu comentário e receba", True),
+    ("O link vai no comentário", True), ("Faça um comentário e ganhe", True)])
+def test_o_comentario_so_e_outro_lugar_quando_mandam_a_pessoa_a_ele(texto, erra):
+    import textos_dos_canais
+    assert bool(textos_dos_canais.erra(texto)) is erra, texto
+
+
+def test_cada_convite_tem_a_reserva_dele_e_nenhuma_fala_de_material_novo(bm, monkeypatch):
+    # Sem a IA (a cota do dia acabou), o convite dizia "Novos materiais disponíveis! Bora postar e converter!" ou "Dá uma olhada aqui".
+    import textos_dos_canais
+    from conftest import rodar
+    enviadas = []
+
+    async def sem_ia(_pedido):
+        return None
+
+    async def enviar(chat, texto, **_mais):
+        enviadas.append(texto)
+        return SimpleNamespace(message_id=len(enviadas))
+    monkeypatch.setattr(bm, "gerar_texto_gemini", sem_ia)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    monkeypatch.setattr(bm.random, "random", lambda: 0.99)          # fora do sorteio do modo prova
+    bm.db.salvar_config("submissao_config", {"ativo": True, "grupo_id": "-1001"})
+    convites = [tipo for tipo in rotinas.ROTINAS_PRINCIPAIS + rotinas.ROTINAS_VIRAIS + rotinas.ROTINAS_PUBLICO
+                if tipo.startswith(bm.ROTINAS_COM_O_LINK_EMBAIXO)]
+    for tipo in convites:
+        enviadas.clear()
+        rodar(bm._disparar_mensagem(tipo, forcar=True))
+        assert enviadas[0] == rotinas.convite_sem_a_ia(tipo) and enviadas[0] not in ("", bm.CONVITE_SEM_A_IA), tipo
+        assert not textos_dos_canais.erra(enviadas[0]), enviadas[0]
+    assert "neste" not in rotinas.convite_sem_a_ia("link_grupo_publico") and "título" in rotinas.convite_sem_a_ia("divulgar_gem_viral")
+    assert rotinas.convite_sem_a_ia("bom_dia") == ""
+    # O Boa Noite e a data dupla também dizem o que é deles.
+    for tipo, comeco in (("boa_noite", "🌙 Boa noite!"), ("campanha_1_01.01", "🚨 É AMANHÃ o evento de data dupla 01.01!")):
+        enviadas.clear()
+        rodar(bm._disparar_mensagem(tipo, forcar=True))
+        assert enviadas[0].startswith(comeco), enviadas[0]
 
 
 @pytest.mark.parametrize("tipo, nome", [

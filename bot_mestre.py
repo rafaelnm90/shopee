@@ -1912,8 +1912,11 @@ TEXTOS_SEM_PROMESSA = {
 
 
 async def _texto_conferido(prompt, errado, reserva):
-    """O texto da IA sem o que errado(texto) acha, ou a reserva (textos_dos_canais.conferido)."""
-    return await textos_dos_canais.conferido(gerar_mensagem_gemini, prompt, errado, reserva)
+    """O texto da IA sem o que errado(texto) acha, ou a reserva (textos_dos_canais.conferido), também quando a IA não responde."""
+    async def so_da_ia(pedido):
+        texto = await gerar_mensagem_gemini(pedido)
+        return "" if texto == FRASE_SEM_A_IA else texto
+    return await textos_dos_canais.conferido(so_da_ia, prompt, errado, reserva)
 
 
 async def texto_do_convite(prompt, reserva=CONVITE_SEM_A_IA):
@@ -3025,6 +3028,7 @@ async def _disparar_mensagem(tipo, forcar=False):
         elif dias_restantes == 1: aviso = f"É AMANHÃ o evento de data dupla {data_dupla}!"
         else: aviso = f"Faltam {dias_restantes} dias para o evento de data dupla {data_dupla}."
         prompt = f"{contexto_afiliado} Crie um alerta baseado nisto: '{aviso}'. Transmita urgência. Máximo 100 caracteres."
+        da_campanha = f"🚨 {aviso}"
     elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
         # Quem lê o canal não é "a equipe" nem sabe o que é um "prompt automatizado" (o texto que saiu em 28/12/2026).
         prompt = ("Conte a quem divulga produtos da Shopee que temos um assistente no Gemini: a pessoa manda o vídeo do produto, e ele "
@@ -3059,7 +3063,7 @@ async def _disparar_mensagem(tipo, forcar=False):
 
     # Modo prova: em CHANCE_MODO_PROVA dos disparos, troca o convite por um dado real.
     # Sem número digno, mantém o convite.
-    canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), CONVITE_SEM_A_IA
+    canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), rotinas.convite_sem_a_ia(tipo) or CONVITE_SEM_A_IA
     # A volta do Baixador à Shopee Vídeo é a notícia do convite do Grupo Público na primeira semana (P452 3).
     noticia = canal_prova == "publico" and servico_apify.voltou_ha_pouco()
     if canal_prova and (noticia or random.random() < CHANCE_MODO_PROVA):
@@ -3084,6 +3088,8 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo in TEXTOS_SEM_PROMESSA:
         texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search,
                                        festa[1] if festa else TEXTOS_SEM_PROMESSA[tipo])
+    elif tipo.startswith("campanha_"):
+        texto = await _texto_conferido(prompt, PROMESSA.search, da_campanha)
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     botao = await botoes_da_isca(tipo, links_shopee.primeiro_link(texto_da_isca)) if texto_da_isca else None
