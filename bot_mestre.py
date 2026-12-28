@@ -1901,6 +1901,8 @@ async def _texto_da_pausa(prompt, reserva):
 ROTINAS_COM_O_LINK_EMBAIXO = ("link_grupo", "divulgar_gem", "promo_")
 # As regras dos textos (sem promessa, sem mandar procurar o link noutro lugar): textos_dos_canais.
 CONVITE_SEM_A_IA = "Dá uma olhada aqui 👇"
+# O assistente do Rafael no Gemini (o Gem): recebe o vídeo do produto e escreve o título com as hashtags e o comentário.
+LINK_DO_GEM = "https://gemini.google.com/gem/1HtJMuknyMZ76utOu-i6c_xvc3vmQx7bT?usp=sharing"
 # O que vai no lugar do texto das rotinas sem link embaixo, quando a IA insiste na promessa.
 TEXTOS_SEM_PROMESSA = {
     "bom_dia": "☀️ Bom dia! Bora organizar os posts de hoje?",
@@ -3024,7 +3026,10 @@ async def _disparar_mensagem(tipo, forcar=False):
         else: aviso = f"Faltam {dias_restantes} dias para o evento de data dupla {data_dupla}."
         prompt = f"{contexto_afiliado} Crie um alerta baseado nisto: '{aviso}'. Transmita urgência. Máximo 100 caracteres."
     elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
-        prompt = "Você atua como assistente. Convide a equipe a usar nosso prompt automatizado de legendas no Gemini PRO. Vá direto ao assunto, sem saudações. Use emojis. Máximo 150 caracteres."
+        # Quem lê o canal não é "a equipe" nem sabe o que é um "prompt automatizado" (o texto que saiu em 28/12/2026).
+        prompt = ("Conte a quem divulga produtos da Shopee que temos um assistente no Gemini: a pessoa manda o vídeo do produto, e ele "
+                  "escreve o título com as hashtags e o comentário, prontos para colar. Fale com quem lê, chamando de você, como quem dá "
+                  "uma dica. Vá direto ao assunto, sem saudação e sem elogio vazio. Use emojis. Máximo 150 caracteres. Sem links.")
     elif tipo == "promo_viral":
         prompt = ("Convide para o nosso canal Vídeos Virais para Afiliados, o Acervo Viral: todo dia saem nele vídeos de produtos da Shopee, "
                   "cada um com o link do produto. Fale como quem indica, sem elogio vazio. Máximo 150 caracteres. Sem links.")
@@ -3136,8 +3141,8 @@ async def _disparar_mensagem(tipo, forcar=False):
                 await mandar_o_link(f"👇 <b>Mande para um amigo que também divulga:</b>\n{link_do_canal}",
                                     reply_markup=botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo], link_do_canal, telegram=True))
             elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
-                await mandar_o_link("👇 <b>Acesse o Prompt Automatizado:</b>\n"
-                                    "https://gemini.google.com/gem/1HtJMuknyMZ76utOu-i6c_xvc3vmQx7bT?usp=sharing")
+                await mandar_o_link(f"👇 <b>Mande o vídeo do produto e receba o título e o comentário:</b>\n{LINK_DO_GEM}",
+                                    reply_markup=com_o_botao_de_abrir(rotinas.BOTAO_DO_GEM, LINK_DO_GEM))
             elif tipo == "promo_viral" or tipo == "promo_viral_publico":
                 await mandar_o_link(f"👇 <b>Acesse o canal Vídeos Virais para Afiliados:</b>\n{LINK_GRUPO_VIRAL}")
             elif tipo == "promo_principal" or tipo == "promo_principal_publico":

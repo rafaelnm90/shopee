@@ -48,6 +48,7 @@ CUPONS_PARA_UM_AMIGO = "Os cupons do dia na Shopee 🎟️ É só tocar e pegar 
 # avisos das datas duplas, e em cada Achadinho. Pedido do Rafael (25/12/2026): DECISOES.md, Canal principal.
 BOTAO_DOS_CUPONS = "Resgatar os cupons 🏷️"
 BOTAO_DA_OFERTA = "Ver na Shopee 🛒"
+BOTAO_DO_GEM = "Abrir o assistente ✨"     # no post do assistente do Gemini (as rotinas divulgar_gem)
 # Quem recebe de um amigo uma oferta dos Achadinhos ou os cupons é alguém que compra: embaixo do link vai também o convite
 # da Central de Achadinhos VIP, o grupo das ofertas, para ela não depender do amigo da próxima vez (aula 314 do curso 25).
 # Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Grupo Público e Achadinhos.
