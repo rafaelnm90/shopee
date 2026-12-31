@@ -133,7 +133,7 @@ def test_o_convite_do_canal_abre_o_whatsapp_e_o_telegram_com_ele_pronto(bm, relo
         enviados.append((texto, k.get("reply_markup")))
         return SimpleNamespace(message_id=len(enviados))
 
-    async def texto_do_convite(prompt, reserva):
+    async def texto_do_convite(prompt, reserva, de_outro_canal=False):
         return "Chame um amigo!"
 
     async def sem_espera(_segundos):
