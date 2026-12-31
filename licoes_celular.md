@@ -535,6 +535,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     1ª linha com esse nome à vista, a do módulo aberto: a página que abria não era a da aula pedida, e três dessas seguidas paravam a
     conferência inteira. **Regra:** o que é achado pelo nome numa lista com grupos leva também o grupo (o botão logo acima da linha), e o nome
     só basta quando ele aparece uma vez na lista toda.
+93. **O mesmo site com dois visuais (31/12, das 19h59 às 20h22).** Um curso do 2º site abriu na aula certa, e a leitura disse "a página da aula
+    não chegou": ele usa o visual antigo, sem os ids da página de hoje. O que muda: o módulo e o nome ficam embaixo do "Início"; as abas e os
+    módulos são só textos; as setas das aulas vizinhas não existem na leitura da tela (o toque vai pelo lugar, medido a partir do vídeo); e o
+    vídeo fica preso no alto, por cima da lista que desce, então só se toca no que está embaixo dele. Com o vídeo tocando, os botões do player
+    aparecem na leitura uns 150 px fora do lugar: pausar antes de tocar em qualquer um. **Regra:** antes de pôr um curso novo na fila, ler a
+    lista dele pelo explorar uma vez: a página pode ser outra, mesmo num site já conhecido.
 
 ## O que deu certo e vale repetir
 

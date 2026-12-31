@@ -43,7 +43,7 @@ CONTEUDO_SEM_CAMINHO = nova.CONTEUDO_SEM_CAMINHO
 CHAVE_DAS_ENTRADAS = "cursos_guardados_entradas"
 ENDERECO = re.compile(r"https://[\w.-]+/[^\s]{8,400}")
 MAXIMO_DE_ENTRADAS = 12
-MAXIMO_DE_AULAS = 120
+MAXIMO_DE_AULAS = 200
 
 
 class EntradasRecusadas(ValueError):
@@ -100,7 +100,7 @@ TRECHO_DO_ID_DA_ABA, DESCRICAO = "-trigger-", "Descrição"
 TITULO_DOS_COMENTARIOS = "Comentários"
 ABA_COM_A_CONTA = re.compile(rf"(?:Current page: )?{TITULO_DOS_COMENTARIOS}(?: (?P<quantos>\d+))?")
 PALAVRAS_DE_UM_NOME = 5     # a linha até este tamanho, logo antes de "há 2 dias", é o nome de quem comentou
-TOCAR_O_VIDEO, ENTRAR_NA_TELA_CHEIA, SAIR_DA_TELA_CHEIA = "Play", "Entrar em Tela Cheia", "Sair da Tela Cheia"
+TOCAR_O_VIDEO, ENTRAR_NA_TELA_CHEIA, SAIR_DA_TELA_CHEIA = "Play", ("Entrar em Tela Cheia", "Modo Tela Cheia"), "Sair da Tela Cheia"
 ABA_DO_TEXTO, ANEXOS = "Conteúdo", "Anexos"
 # O diálogo de um curso do 1º site (o cartão tocado) e a página do produto do 2º abrem a aula pelo botão deles. A página do produto diz
 # quantos conteúdos ele tem ("10 conteúdos", ou "2/12 conteúdos" depois de começado) e mostra em lista os módulos, um botão cada, com as
@@ -116,6 +116,14 @@ INICIO_DO_ID_DA_SECAO = "sectionId_"
 # linha por aula, com a caixinha que a marca como vista na frente (nunca tocada).
 ABA_DAS_AULAS, ID_DA_LISTA, TRECHO_DO_ID_DO_MODULO = "Aulas", "lesson__tab__description", "-disclosure-button-"
 MODULO_DA_ABA = re.compile(r"(?P<nome>.+) \d+/(?P<total>\d+)")
+# O visual antigo do 1º site (o curso 40, casos de 31/12/2026, das 19h59 às 20h22): a página da aula vem sem os ids lesson__... O "Início"
+# leva de volta ao produto, com o módulo e o nome da aula logo embaixo dele; as abas e os módulos da lista são só textos; as setas das
+# vizinhas, dos dois lados do vídeo, não aparecem na leitura da tela; e o vídeo fica preso no alto, por cima da lista que desce.
+CAMINHO_DO_ANTIGO, TODOS_OS_MODULOS, MINIATURA = "Início", "Ver todos os módulos", "thumbnail"
+CONTA_DO_MODULO = re.compile(r"\d+/(?P<total>\d+)")
+SETA_DO_ANTIGO = (40, 10)              # px: o meio da seta fica a 40 da borda da página e 10 abaixo do meio do vídeo
+COLUNA_DAS_AULAS = (0.4, 0.6)          # da largura da página: onde começa o nome da aula na lista, à direita da miniatura dela
+FOLGA_DO_MODULO, VAO_DA_LISTA = 35, 120        # px: em volta do nome do módulo na linha dele, e dela até a miniatura da 1ª aula
 ALTURA_DO_MODULO = 80       # px: o botão do módulo tem uns 118; cortado no alto ou no pé da página, ele espera a rolagem
 ALTURA_DA_LINHA = 60        # px: a linha de uma aula, embaixo do módulo aberto, tem uns 108; menor, está cortada
 TEMPO_DO_PLAYER = re.compile(r"(?P<resta>-)?(?:(?:\d+):)?\d{1,2}:\d{2}")
@@ -171,6 +179,21 @@ def _tocar(d, xml, ponto):
     return True
 
 
+def _do_antigo(nos):
+    """A página é a de uma aula no visual antigo do 1º site (CAMINHO_DO_ANTIGO), em qualquer altura dela?"""
+    textos = {_texto(no) for no in nos}
+    if SAIR_DA_TELA_CHEIA in textos or any(no["id"] == ID_DA_AULA for no in nos):
+        return False
+    return (TODOS_OS_MODULOS in textos or any(no["id"].startswith(INICIO_DO_ID_DA_BARRA) for no in nos)
+            or bool({CAMINHO_DO_ANTIGO, ABA_DO_TEXTO, ABA_DAS_AULAS} <= textos))
+
+
+def _livres_do_video(xml):
+    """Os nós da página embaixo do vídeo: no visual antigo, a lista desce por baixo dele, e o toque ali seria do player."""
+    quadro = quadro_do_video(xml)
+    return [no for no in _nos(xml) if not quadro or no["caixa"][1] >= quadro[3]]
+
+
 def quadro_do_video(xml):
     """A caixa [x1, y1, x2, y2] do vídeo: a página inteira na tela cheia, o player nos outros casos; None sem vídeo."""
     nos = _nos(xml)
@@ -183,6 +206,11 @@ def quadro_do_video(xml):
         return None
     # No outro site, o player é o texto vazio que ocupa o alto da página, por baixo da barra dos botões.
     pagina = _caixa_da_pagina(xml)
+    if _do_antigo(nos):
+        # Aqui é a caixa larga de 16 por 9; com o vídeo tocando, a barra e os botões dele saem do lugar na leitura da tela.
+        largura = pagina[2] - pagina[0]
+        return next((list(no["caixa"]) for no in nos if no["classe"] == "View" and no["caixa"][2] - no["caixa"][0] >= 0.9 * largura
+                     and 0.5 <= (no["caixa"][3] - no["caixa"][1]) / (no["caixa"][2] - no["caixa"][0]) <= 0.62), None)
     vazios = [no["caixa"] for no in nos if no["classe"] == "TextView" and not no["texto"]
               and no["caixa"][2] - no["caixa"][0] >= 0.9 * (pagina[2] - pagina[0])]
     return list(max(vazios, key=lambda c: c[3] - c[1])) if vazios else None
@@ -213,13 +241,13 @@ def _na_barra_de_baixo(nos):
 def pagina_de_aula(xml):
     """Uma aula de um dos dois sites na frente, em qualquer altura da página (para onde o robô volta depois de cada link)."""
     nos = _nos(xml)
-    return any(no["id"] == ID_DA_AULA for no in nos) or bool(_na_barra_de_baixo(nos))
+    return any(no["id"] == ID_DA_AULA for no in nos) or bool(_na_barra_de_baixo(nos)) or _do_antigo(nos)
 
 
 def aula_na_pagina(xml):
     """
-    {"modulo", "nome"} da aula aberta, com a página no alto: no 1º site, os dois textos do quadro dos dados; no 2º, os dois textos logo
-    embaixo do Voltar. None sem a página de uma aula ou com ela descida.
+    {"modulo", "nome"} da aula aberta, com a página no alto: no 1º site, os dois textos do quadro dos dados (no visual antigo, os dois
+    embaixo do Início); no 2º, os dois textos logo embaixo do Voltar. None sem a página de uma aula ou com ela descida.
     """
     nos = _nos(xml)
     lugar = next((lugar for lugar, no in enumerate(nos) if no["id"] == ID_DOS_DADOS), None)
@@ -232,6 +260,11 @@ def aula_na_pagina(xml):
         if len(textos) < 2 or textos[1]["caixa"][3] - textos[1]["caixa"][1] < ALTURA_DO_NOME:
             return None
         return {"modulo": _texto(textos[0]), "nome": _texto(textos[1])}
+    inicio = _rotulado(nos, CAMINHO_DO_ANTIGO) if _do_antigo(nos) else None
+    if inicio:
+        textos = sorted((no["caixa"][1], _texto(no)) for no in nos if no["classe"] == "TextView" and _texto(no)
+                        and no["caixa"][1] >= inicio["caixa"][3] and abs(no["caixa"][0] - inicio["caixa"][0]) <= 5)[:2]
+        return {"modulo": textos[0][1], "nome": textos[1][1]} if len(textos) == 2 else None
     voltar = _rotulado(nos, VOLTAR)
     if not voltar or not _na_barra_de_baixo(nos):
         return None
@@ -258,6 +291,11 @@ def botao_vizinho(xml, para_tras=False):
         botoes = [cursos_robo._centro(no["caixa"]) for no in nos if no["classe"] == "Button" and no["clicavel"]
                   and nova._dentro(cursos_robo._centro(no["caixa"]), faixa)]
         return next((ponto for ponto in botoes if (ponto[0] < meio) == para_tras), None)
+    if _do_antigo(nos):
+        # A seta não está na leitura da tela: o lugar dela sai do vídeo. Sem a vizinha, o toque é do player (_para_a_vizinha o pausa).
+        quadro, pagina = quadro_do_video(xml), _caixa_da_pagina(xml)
+        x, y = SETA_DO_ANTIGO
+        return (pagina[0] + x if para_tras else pagina[2] - x, (quadro[1] + quadro[3]) // 2 + y) if quadro else None
     no = _rotulado(nos, ANTERIOR if para_tras else PROXIMO)
     return cursos_robo._centro(no["caixa"]) if no else None
 
@@ -265,6 +303,8 @@ def botao_vizinho(xml, para_tras=False):
 def _com_as_vizinhas(xml):
     """A página já mostra os botões das aulas vizinhas (a faixa em cima do player do 1º site, a barra de baixo do 2º)?"""
     nos = _nos(xml)
+    if _do_antigo(nos):
+        return bool(quadro_do_video(xml))
     return any(no["id"] == ID_DA_NAVEGACAO for no in nos) or bool(_rotulado(nos, ANTERIOR) or _rotulado(nos, PROXIMO))
 
 
@@ -535,10 +575,9 @@ def _para_a_vizinha(d, pausa, para_tras=False):
         agora = aula_na_pagina(tela)
         return agora and (agora, endereco_na_barra(tela)) != antes
     achado, xml = _esperar(d, pausa, mudou)
-    if not achado:
-        return ""
+    # Também sem a aula nova: no visual antigo, o toque onde não há seta toca o vídeo da aula que está aberta.
     cursos_robo.pausar_o_que_toca(d, pausa)
-    return xml
+    return xml if achado else ""
 
 
 def _com_a_barra(d, pausa, xml):
@@ -566,8 +605,22 @@ def _dados_da_aula(d, xml, duracoes, pausa):
     return dict(aula, **({"segundos": segundos} if segundos else {}), **({"abas": outras_abas(tela)} if outras_abas(tela) else {}))
 
 
+def _modulos_do_antigo(xml):
+    """Os módulos à vista na lista do visual antigo, como o modulos_da_aba os diz: o nome e a conta ("1/3") na mesma linha."""
+    textos, pagina, achados = [no for no in _livres_do_video(xml) if no["classe"] == "TextView" and _texto(no)], _caixa_da_pagina(xml), []
+    for conta in textos:
+        total, meio = CONTA_DO_MODULO.fullmatch(_texto(conta)), cursos_robo._centro(conta["caixa"])[1]
+        nome = next((no for no in textos if no["caixa"][2] <= conta["caixa"][0] and no["caixa"][1] <= meio <= no["caixa"][3]), None)
+        if total and nome:
+            achados.append((_texto(nome), int(total["total"]), [pagina[0], max(pagina[1], nome["caixa"][1] - FOLGA_DO_MODULO), pagina[2],
+                                                               min(pagina[3], nome["caixa"][3] + FOLGA_DO_MODULO)]))
+    return achados
+
+
 def modulos_da_aba(xml):
     """Os módulos à vista na aba Aulas do 1º site, [(nome, quantas aulas ele tem, a caixa do botão)], na ordem da tela."""
+    if _do_antigo(_nos(xml)):
+        return _modulos_do_antigo(xml)
     achados = []
     for no in _nos(xml):
         modulo = MODULO_DA_ABA.fullmatch(_texto(no)) if no["classe"] == "Button" and TRECHO_DO_ID_DO_MODULO in no["id"] else None
@@ -582,17 +635,31 @@ def aulas_da_aba(xml, de_cima=""):
     botão de módulo em cima dela; as de antes do 1º botão à vista, do módulo de_cima, que a rolagem escondeu.
     """
     pagina, modulos, achadas = _caixa_da_pagina(xml) or (0, 0, 0, 0), modulos_da_aba(xml), []
+
+    def do_modulo(y1):
+        em_cima = [nome for nome, _total, caixa in modulos if caixa[3] - 10 <= y1]
+        return em_cima[-1] if em_cima else de_cima
+    if _do_antigo(_nos(xml)):
+        livres, largura = _livres_do_video(xml), pagina[2] - pagina[0]
+        inteiras = [no["caixa"] for no in livres if no["classe"] == "Image" and _texto(no) == MINIATURA and no["caixa"][3] < pagina[3]]
+        for no in livres:
+            ponto = cursos_robo._centro(no["caixa"])
+            if (no["classe"] == "TextView" and _texto(no) and COLUNA_DAS_AULAS[0] <= (no["caixa"][0] - pagina[0]) / largura <= COLUNA_DAS_AULAS[1]
+                    and any(caixa[2] <= no["caixa"][0] and caixa[1] <= ponto[1] <= caixa[3] for caixa in inteiras)):
+                achadas.append((do_modulo(no["caixa"][1]), _texto(no), ponto))
+        return achadas
     for no in _nos(xml):
         x1, y1, x2, y2 = no["caixa"]
         linha = no["classe"] == "View" and no["clicavel"] and no["descricao"].strip() and x2 - x1 >= 0.9 * (pagina[2] - pagina[0])
         if linha and y2 - y1 >= ALTURA_DA_LINHA and y2 < pagina[3]:
-            em_cima = [nome for nome, _total, caixa in modulos if caixa[3] - 10 <= y1]
-            achadas.append((em_cima[-1] if em_cima else de_cima, " ".join(no["descricao"].split()), cursos_robo._centro(no["caixa"])))
+            achadas.append((do_modulo(y1), " ".join(no["descricao"].split()), cursos_robo._centro(no["caixa"])))
     return achadas
 
 
 def _modulo_aberto(xml, caixa):
     """Há a linha de uma aula, mesmo cortada, logo embaixo do botão (caixa) do módulo?"""
+    if _do_antigo(_nos(xml)):
+        return any(no["classe"] == "Image" and _texto(no) == MINIATURA and 0 <= no["caixa"][1] - caixa[3] <= VAO_DA_LISTA for no in _nos(xml))
     return any(no["classe"] == "View" and no["clicavel"] and no["descricao"].strip() and abs(no["caixa"][1] - caixa[3]) <= 10
                for no in _nos(xml))
 
@@ -605,6 +672,13 @@ def _o_de_cima(modulos, a_vista, ultimo):
     return modulos[lugar - 1][0] if lugar else ""
 
 
+def _aba(xml, nome):
+    """A aba da página da aula no 1º site, pelo nome (no visual antigo, só um texto); None sem ela."""
+    nos = _nos(xml)
+    return _rotulado(nos, nome) or (next((no for no in nos if no["classe"] == "TextView" and _texto(no) == nome), None)
+                                    if _do_antigo(nos) else None)
+
+
 def abrir_a_aula_que_falta(d, pausa, aulas, tocadas, linhas):
     """
     Pela aba Aulas do 1º site, a 1ª aula que falta em `aulas`, no 1º módulo que diz ter mais aulas do que as lidas dele: (a tela dela, [])
@@ -615,7 +689,7 @@ def abrir_a_aula_que_falta(d, pausa, aulas, tocadas, linhas):
     37 parou na 25ª das 33 aulas, antes de um módulo "0/0".
     """
     xml = d.dump_hierarchy()
-    antes, aba = (aula_na_pagina(xml), endereco_na_barra(xml)), _rotulado(_nos(xml), ABA_DAS_AULAS)
+    antes, aba = (aula_na_pagina(xml), endereco_na_barra(xml)), _aba(xml, ABA_DAS_AULAS)
     if not modulos_da_aba(xml) and not (aba and _tocar(d, xml, cursos_robo._centro(aba["caixa"]))
                                         and _esperar(d, pausa, modulos_da_aba, ESPERA_DO_PLAYER)[0]):
         return "", []
@@ -860,9 +934,11 @@ def ir_para_a_aula(d, numero, indice, pausa):
 
 
 # --- O texto, os links, os anexos e os comentários da página ---
-TELAS_DA_PAGINA = 40
+TELAS_DA_PAGINA = 60        # a lista do curso 40, com mais de 120 aulas, tem umas 33
 FIXO_DA_PAGINA = re.compile(r"Current page:.*|Aulas|Conteúdo|Anexos|Voltar|Lista|Concluir|Concluída|Anterior|Próximo|Descrição|logo"
-                            r"|\+ \d+|Informações da aula|-?(?:\d+:)?\d{1,2}:\d{2}|\w|•|⏤|—|\d+ Curtidas?|\s*", re.I)
+                            r"|\+ \d+|Informações da aula|-?(?:\d+:)?\d{1,2}:\d{2}|\w|•|⏤|—|\d+ Curtidas?|\s*"
+                            # No visual antigo, o caminho, o andamento e o pé do site.
+                            rf"|{CAMINHO_DO_ANTIGO}|{TODOS_OS_MODULOS}|\d+%|Copyright ©.*|Meus Cursos|Ajuda & Suporte|Mudar para .*produtor", re.I)
 QUANDO_COMENTOU = re.compile(r"(?:há )?(?:um|uma|\d+) (?:ano|mês|mes|semana|dia|hora|minuto|segundo)(?:s|es)?(?: atrás)?|agora", re.I)
 DE_UM_COMENTARIO = "Comentário, há"
 CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "ImageView", "EditText", "CheckBox", "SeekBar", "ProgressBar")
@@ -933,7 +1009,7 @@ def enderecos_no_texto(textos):
 def _ir_ao_texto(d, pausa):
     """No site das abas, a aba do texto aberta (a de Aulas mostra a lista)."""
     xml = d.dump_hierarchy()
-    aba = _rotulado(_nos(xml), ABA_DO_TEXTO)
+    aba = _aba(xml, ABA_DO_TEXTO)
     if aba and _tocar(d, xml, cursos_robo._centro(aba["caixa"])):
         pausa(cursos_robo.PASSO_DA_ESPERA)
 
@@ -1313,7 +1389,7 @@ def entrar_na_tela_cheia(d, pausa, em_pe=False):
     (em_pe), que enche a tela em pé. "" com a tela cheia conferida; o porquê fixo sem ela, com a tela de volta em pé.
     """
     xml = d.dump_hierarchy()
-    botao = _rotulado(_nos(xml), ENTRAR_NA_TELA_CHEIA)
+    botao = _rotulado(_nos(xml), *ENTRAR_NA_TELA_CHEIA)
     if botao:
         if not _tocar(d, xml, cursos_robo._centro(botao["caixa"])):
             return cursos_robo.BOTAO_FORA_DO_LUGAR
