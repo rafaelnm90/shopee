@@ -526,6 +526,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     primeira fala só no minuto 12: a anotação dizia "espera da live", e a gravação já não existia para conferir. **Regra:** todo pedaço de 1
     minuto ou mais sem fala é explicado com o que se vê e se ouve nele (a espera, uma música, o professor esperando um site abrir) antes de
     a gravação ser apagada, e a gravação mede o som do primeiro ao último segundo.
+91. **O campo embaixo da faixa do teclado (31/12, 18h59).** Na página de login do 2º site, que não sobe com o teclado, o meio do campo da senha
+    fica em cima do Traduzir da faixa do teclado, bem no meio da tela. O toque foi ao teclado, abriu o aviso do tradutor (Cancelar e OK), e o
+    login parou com a página tampada. **Lição:** com o teclado aberto, a leitura da tela traz também as teclas (o pacote do teclado): o que fica
+    abaixo da 1ª delas não é tocado. O robô vai ao campo pelo Tab ou fecha o teclado antes, e o aviso que o teclado abrir sai pela tecla voltar,
+    nunca pelo OK, que manda ao tradutor o que foi digitado.
 
 ## O que deu certo e vale repetir
 
