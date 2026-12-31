@@ -1700,7 +1700,7 @@ def menu_do_curso(d, pausa=None):
     que o ligar_o_menu deu ("" com o curso terminado ou a chave MENU_PARA_O_CURSO desligada).
     """
     import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
-    if not (CURSO_EM_ANDAMENTO and celular_robo.MENU_PARA_O_CURSO):
+    if not (celular_robo.MENU_PARA_O_CURSO and em_andamento()):
         return ""
     feito = celular_robo.ligar_o_menu(d)
     if feito not in (celular_robo.MENU_LIGADO, celular_robo.MENU_JA_LIGADO):
@@ -7312,6 +7312,29 @@ def curso_o_dia_todo():
     return CURSO_EM_ANDAMENTO and CURSO_O_DIA_TODO
 
 
+# As aulas que a plataforma só libera depois do fim do curso: as 12 do curso 30 que abrem em 23/01/2027, às 10h53. O Rafael, em 31/12/2026,
+# às 16h00: "Automatize isso (...) vamos mudar para dia 24-1, pra ter certeza que abriu. No dia 24-1, você vai automaticamente" (DECISOES.md,
+# Trabalho com o Claude). Mesmo com o curso terminado, a madrugada da 0h às 3h45 volta a ser dele enquanto faltar uma delas, sem parar as
+# postagens do dia; a que não couber numa madrugada fica para a seguinte.
+ABREM_DEPOIS_DO_CURSO = ("2027-01-24 00:00:00", "2027-02-01 00:00:00")
+
+
+def aula_que_abriu(agora=None):
+    """Nos dias de ABREM_DEPOIS_DO_CURSO, falta gravar alguma aula que a plataforma soltou depois (PRESA_ATE, dos cursos da plataforma nova)?"""
+    momento, (desde, ate) = _texto(_agora(agora)), ABREM_DEPOIS_DO_CURSO
+    if not desde <= momento < ate:
+        return False
+    import cursos_plataforma_nova as nova   # aqui dentro: ela importa este módulo
+    mapa = mapa_das_aulas()
+    return any(aula.get(nova.PRESA_ATE) and not nova.presa(aula, agora) and not aula.get("gravada_em") and not aula.get("vista_em")
+               for numero in nova.ORDEM for aula in lista_do_curso(numero, mapa))
+
+
+def em_andamento(agora=None):
+    """A madrugada é do curso: ele não terminou (CURSO_EM_ANDAMENTO) ou falta gravar uma aula que só abriu depois (aula_que_abriu)."""
+    return CURSO_EM_ANDAMENTO or aula_que_abriu(agora)
+
+
 # A aula da vez só começa se cabe no resto da madrugada, com a duração da lista e a FOLGA_DA_AULA (abrir a aula antes e
 # guardar a página dela depois, em segundos): a que para às 3h45 fica pela metade (P295 1), e o site guarda onde ela
 # parou.
@@ -7328,14 +7351,14 @@ def _texto(momento):
     return momento.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def horario_do_robo(inicio, fim):
+def horario_do_robo(inicio, fim, agora=None):
     """
-    (início, fim) do Horário do Robô que vale agora, em horas: o do painel e, enquanto o curso não termina, sem a
+    (início, fim) do Horário do Robô que vale agora, em horas: o do painel e, enquanto o curso não termina (em_andamento), sem a
     madrugada, que é do curso (o robô começa às HORA_DO_ROBO_NO_CURSO). Terminado o curso, volta o do painel, como o
     Dia Todo. Escolha do Rafael (P296 1, 23/11/2026): DECISOES.md, Trabalho com o Claude.
     """
     inicio, fim = int(inicio), int(fim)
-    if CURSO_EM_ANDAMENTO and inicio < HORA_DO_ROBO_NO_CURSO < fim:
+    if inicio < HORA_DO_ROBO_NO_CURSO < fim and em_andamento(agora):
         return HORA_DO_ROBO_NO_CURSO, fim
     return inicio, fim
 
@@ -7349,7 +7372,7 @@ def na_madrugada(config, agora=None):
     if curso_o_dia_todo():
         return True
     momento = _agora(agora)
-    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22))
+    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22), momento)
     if inicio <= 0 and fim >= 24:
         return False
     minutos = momento.hour * 60 + momento.minute
@@ -7389,7 +7412,7 @@ def resto_da_madrugada(config, agora=None):
         return max(0, TEMPO_DA_VEZ - int((momento - _comeco_da_vez).total_seconds()))
     if not na_madrugada(config, momento):
         return 0
-    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22))
+    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22), momento)
     segundos = momento.hour * 3600 + momento.minute * 60 + momento.second
     if segundos >= fim * 3600:
         return 24 * 3600 - segundos + _fim_da_madrugada(inicio) * 60
@@ -8941,7 +8964,7 @@ def pode_comecar_a_noite(agora=None):
     (P403 1), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô, e a do
     explorar do Claude, também uns minutos depois dela (explorar_ha_pouco).
     """
-    return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas() and not explorar_ha_pouco(agora)
+    return (em_andamento(agora) and not pedido_entre_as_aulas() and not explorar_ha_pouco(agora)
             and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
             and disco_usado() < LIMITE_DO_DISCO
             and (video_por_gravar() is not None or aula_por_gravar() is not None
@@ -9332,7 +9355,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     trava = trava or celular_robo.trava
     conectado = conectado or celular_robo.conectado
     reconectar = reconectar or celular_robo.reconectar_sozinho
-    if not CURSO_EM_ANDAMENTO:
+    if not em_andamento():
         return "sem curso por gravar"
     # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
     _anotar(seguinte_logo=False, explorar_acabou_em="")

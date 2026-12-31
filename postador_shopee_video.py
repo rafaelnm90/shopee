@@ -3989,7 +3989,7 @@ PAUSA_DA_ESPERA = 15
 
 
 # De madrugada, fora do Horário do Robô, o explorar mexe só no Chrome do curso (P294 1, 22/11/2026), enquanto o
-# curso não termina (cursos_robo.CURSO_EM_ANDAMENTO) e até as 3h45 (cursos_robo.na_madrugada): o 1º passo abre o
+# curso não termina (cursos_robo.em_andamento) e até as 3h45 (cursos_robo.na_madrugada): o 1º passo abre o
 # curso ou o Chrome, só estes passos valem, e os que mexem no que está na tela conferem antes que o Chrome está na
 # frente. A Shopee continua sem ser aberta de madrugada, como desde 18/10, e o celular fica mudo enquanto isso.
 PASSOS_DA_MADRUGADA = {"abrir", "entrar", "gravar", "volume", "midia", "caso", "esperar", "tela", "xy", "toque", "tecla", "tocar",
@@ -4003,7 +4003,7 @@ def recusa_da_madrugada(passos, agora=None):
     Fora do Horário do Robô: por que o explorar não pode mexer no celular agora (P294 1). None quando pode, na
     madrugada do curso, com o 1º passo abrindo o curso ou o Chrome e só os passos dele.
     """
-    if not cursos_robo.CURSO_EM_ANDAMENTO:
+    if not cursos_robo.em_andamento(agora):
         return "sem curso por gravar"
     if not cursos_robo.na_madrugada(db.ler_config(CHAVE_PAINEL, {}) or {}, agora):
         return "fora da madrugada do curso (até as 3h45)"
