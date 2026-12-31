@@ -72,7 +72,7 @@ def sem_espera(monkeypatch):
     monkeypatch.setattr(robo, "video_de_ia_pendente", lambda config, agora=None: False)
     monkeypatch.setattr(robo, "feed_pendente", lambda agora=None: False)
     # O nome da IA nos produtos e a lista de cupons (P265 1) têm testes próprios: aqui, nenhum nome e nenhuma lista.
-    monkeypatch.setattr(robo, "nomes_da_ia", lambda nomes: {})
+    monkeypatch.setattr(robo, "nomes_da_ia", lambda nomes, titulo="": {})
     monkeypatch.setattr(robo, "_olhar_os_cupons", lambda d, video: None)
     # No servidor a tabela já existe (o bot_mestre cria).
     inserir("CREATE TABLE IF NOT EXISTS configuracoes (chave TEXT PRIMARY KEY, valor TEXT)")
@@ -13831,11 +13831,14 @@ def test_rascunho_guarda_o_anuncio_e_o_tirar_produto_tambem(monkeypatch):
 
 def test_nomes_da_ia_sem_resposta_seguem_os_do_anuncio(monkeypatch):
     # A IA que não responde não para o rascunho: cada produto vai com o nome do anúncio, como antes.
-    async def sem_resposta(nomes):
+    titulos = []
+
+    async def sem_resposta(nomes, titulo=""):
+        titulos.append(titulo)
         raise RuntimeError("sem rede")
 
     monkeypatch.setattr(robo.assistente, "nomes_no_video", sem_resposta)
-    assert NOMES_DA_IA(["A", "B"]) == {}
+    assert NOMES_DA_IA(["A", "B"], "Mop que torce sozinho") == {} and titulos == ["Mop que torce sozinho"]
     assert _registro_do_nome() == [("nomes da IA pedidos", "0 de 2")]
 
 
