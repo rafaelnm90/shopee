@@ -4883,6 +4883,15 @@ VOLTAS_DO_LINK = 3
 ESQUEMAS_ABERTOS = ("http://", "https://")
 SEM_O_MENU = "o menu do link não abriu"
 NAO_E_PAGINA = "não é uma página da internet"
+# Os links que nunca são abertos, em curso nenhum, porque pedem algo à conta do Rafael: ficam só anotados, com o porquê
+# (as regras dos sites dos cursos, 25/12/2026: DECISOES.md, Trabalho com o Claude). O convite de grupo abria o Telegram
+# dele no celular, na janela de entrar, e a tela não mostrava nada da aula (a 1ª do curso 8, 31/12/2026). A página do
+# cadastro de afiliado manda um código ao e-mail dele cada vez que abre (27/12/2026).
+NUNCA_ABERTOS = (
+    (re.compile(r"^https?://(?:t\.me|telegram\.me|chat\.whatsapp\.com)/", re.I), "convite de grupo: nunca aberto"),
+    (re.compile(r"^https?://(?:wa\.me|(?:api|web)\.whatsapp\.com)/", re.I), "conversa do WhatsApp: nunca aberta"),
+    (re.compile(r"^https?://(?:forms\.gle|docs\.google\.com/forms)/", re.I), "formulário: nunca aberto"),
+    (re.compile(r"^https?://[^/]+/(?:\S*/)?join/affiliate(?:/|$)", re.I), "cadastro de afiliado: nunca aberto"))
 NAO_VOLTOU = "a aula não voltou depois do link"
 # O link que só baixa um arquivo (a imagem do checklist do dia, os prints de um fluxo, em 09/12/2026): o Chrome baixa e
 # mostra a lista de Transferências dele, ou fica na aula, e não há página para ler; a leitura pela foto guardava só a
@@ -5540,8 +5549,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     Fechar (ou o "Agora não" da propaganda do app) e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa
     mental, conferido a cada tela, o Continuar da propaganda do app que só a foto mostra e os botões do próprio mapa
     (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
-    nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma
-    tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
+    nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o endereço curto que leva a ele) fica
+    com uma tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
     documento da aula. e_a_aula diz se uma tela é a da aula, para onde o robô volta: sem ele, a da plataforma de antes.
     {"telas", "linhas", "pela_foto", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}:
     pela_foto, as telas sem texto à leitura da tela, lidas na foto (MARCA_DA_FOTO); fechados, os rótulos tocados nos
@@ -5695,9 +5704,14 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     return info
 
 
+def nunca_aberto(endereco):
+    """O porquê de o link nunca ser aberto (NUNCA_ABERTOS), ou ""."""
+    return next((porque for forma, porque in NUNCA_ABERTOS if forma.match(endereco or "")), "")
+
+
 def resumo_do_link(item):
     """O que o link deu, em palavras fixas e números (o texto da aula e o registro)."""
-    if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA):
+    if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA, *(porque for _forma, porque in NUNCA_ABERTOS)):
         return item["problema"]
     if item.get("ja_lido"):
         return ja_lido_em_palavras(item["ja_lido"])
@@ -5866,7 +5880,8 @@ def _anotar_o_link_ja_lido(pasta, numero, endereco, lido):
 def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=None):
     """
     Cada endereço achado na aula aberto uma vez (abrir_o_link), na ordem da página, até LINKS_POR_AULA; o que não é
-    uma página da internet (um e-mail, um telefone) só fica anotado. A aula que não volta depois de um link não para os
+    uma página da internet (um e-mail, um telefone) e o que pede algo à conta do Rafael (nunca_aberto: o convite de
+    grupo, a conversa, o formulário) só ficam anotados. A aula que não volta depois de um link não para os
     outros (cada um abre pelo endereço; a noite abre a aula de novo pela lista). Para quando vigiar() diz o porquê. Com
     memoria=True, o link já lido noutra aula (links_lidos) não abre: o link_NN.txt diz onde o texto está; o guia da
     aula só com a leitura que chegou ao fim. (os links com o que cada um deu, o porquê de parar ou "").
@@ -5889,6 +5904,8 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
             item["problema"] = NAO_E_PAGINA
+        elif nunca_aberto(endereco):
+            item["problema"] = nunca_aberto(endereco)
         elif ja_lido(endereco):
             item["ja_lido"] = ja_lido(endereco)
             _anotar_o_link_ja_lido(pasta, len(resultado) + 1, endereco, item["ja_lido"])

@@ -2203,7 +2203,7 @@ def test_a_publicacao_e_guardada_com_as_telas_o_texto_e_o_convite_so_anotado(bm,
     assert pasta and info["tipo"] == cursos_robo.SEM_VIDEO and info["telas"] == len(site.fotos) >= 2
     texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
     assert "Um parágrafo da publicação." in texto and "O fim do texto." in texto and "Concluir" not in texto
-    assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto
+    assert "https://t.me/+convite (convite de grupo: nunca aberto)" in texto
     assert json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))["links"] == 1
 
 
@@ -2654,7 +2654,7 @@ def test_o_texto_embaixo_do_video_vai_ao_claude_e_a_pagina_volta_ao_player(bm, m
     assert texto.startswith("Copie e mande para quem comentou:\nOi! Obrigada por comentar")
     # Nada do que toda página tem: o título, o módulo, a data, os botões e o tempo do player.
     assert not any(fixo in texto for fixo in ("Aula um", "Conteúdo 1", "Publicado", "Próximo", "Concluir", "0:00"))
-    assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto and len(fotos) >= 2
+    assert "https://t.me/+convite (convite de grupo: nunca aberto)" in texto and len(fotos) >= 2
     info = json.load(open(pastas / pasta / "aula.json", encoding="utf-8"))
     assert info["tipo"] == cursos_robo.PAGINA_DA_VIDEOAULA and (info["curso"], info["aula"]) == (21, 1)
     # De volta ao alto, na mesma aula, sem tocar em nada.
@@ -2793,7 +2793,7 @@ def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, t
 
 
 @pytest.mark.parametrize("endereco, porque", [
-    ("https://t.me/+abc", nova.CONVITE_NAO_ABERTO), ("https://wa.me/5511?text=oi", " (conversa do WhatsApp: nunca aberta)"),
+    ("https://t.me/+abc", " (convite de grupo: nunca aberto)"), ("https://wa.me/5511?text=oi", " (conversa do WhatsApp: nunca aberta)"),
     ("https://api.whatsapp.com/send?phone=1", " (conversa do WhatsApp: nunca aberta)"),
     ("https://forms.gle/abc", " (formulário: nunca aberto)"), ("https://docs.google.com/document/d/abc/edit", ""),
     ("https://painel.exemplo.com/join/affiliate/abc", " (cadastro de afiliado: nunca aberto)"), ("https://exemplo.com/affiliate", ""),
