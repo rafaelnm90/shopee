@@ -464,7 +464,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   os pedidos que o servidor escreve, de uma lista curta que ele mesmo confere. Na tela do ajudante (`Tela.java`), cada TV é um
   `Cartao.java`, que mostra o que o servidor manda, e o `Cartoes.java` os separa, as de perto e as outras. O `quero_ver_ajudante.yml`, no
   GitHub, confere a Google TV com uma TV e um celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só
-  com TVs de mentira escritas pelo protocolo delas. Em `pronto/` fica a versão assinada, a que vai para os celulares.
+  com TVs de mentira escritas pelo protocolo delas. O `quero_ver_menus_da_tv.yml` anda pelos menus de TVs emuladas, em português, e
+  confere cada nome que os passos do Ver em tempo real dizem. Em `pronto/` fica a versão assinada, a que vai para os celulares.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
   pasta da versão do Claude e os ícones.
 
@@ -556,9 +557,9 @@ próprio serviço ([relato no Home Assistant](https://github.com/home-assistant/
 fala dos aplicativos que deixam: numa TV de verdade, só o YouTube apareceu. Resta a depuração, que conta tudo o que o Android sabe do
 aplicativo da frente: o nome dele e a sessão de mídia, com o título, se toca ou está em pausa e o ponto, mas não de quanto é o vídeo. O
 tocador que chegou ao fim fica "parado", com o ponto no último segundo, e é assim que se sabe que acabou. Quase todas abrem a porta com a
-Depuração USB ligada; umas poucas só têm a depuração por Wi-Fi, com um código, que o ajudante ainda não sabe usar. O nome de cada item
-dos menus muda de marca para marca, e por isso os passos do botão trazem os outros nomes. O que cada aplicativo conta nela está na gaveta
-`tv-cru`, nos `segredos`.
+Depuração USB ligada; umas poucas só têm a depuração por Wi-Fi, com um código, que o ajudante ainda não sabe usar. O item que se aperta 7
+vezes é o Build do SO do Android TV: no da versão, que fica perto dele, abre uma brincadeira do Android. Uma marca pode trocar os nomes
+dos menus, e por isso os passos do botão trazem os outros. O que cada aplicativo conta nela está na gaveta `tv-cru`, nos `segredos`.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB
