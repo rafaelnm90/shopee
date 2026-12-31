@@ -478,7 +478,8 @@ public final class Tela extends Activity {
         Wifi wifi = Wifi.agora(this);
         for (JSONObject tv : guardado.tvs()) {
             Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), botao -> {
-                if (botao.has("tecla")) apertar(tv, botao.optString("tecla"), cartoes);
+                if (botao.has("tecla")) mandar(() -> apertar(tv, botao.optString("tecla")), cartoes);
+                else if (botao.has("toque")) mandar(() -> Despertar.tocou(this, botao.optString("aviso"), botao.optString("toque")), cartoes);
                 else fazer(tv, botao);
             });
             cartoes.por(cartao);
@@ -753,13 +754,17 @@ public final class Tela extends Activity {
         });
     }
 
-    /** Uma tecla para a TV. O cartão dela muda com a olhada de logo depois, que já diz como ela ficou. */
-    private void apertar(JSONObject tv, String tecla, Cartoes cartoes) {
+    /** O que a pessoa manda por um botão do cartão, que muda com a olhada de logo depois: ela já diz como a TV ficou. */
+    private void mandar(Trabalho oQue, Cartoes cartoes) {
         int desta = vez;
         trabalhar(() -> {
-            if (!Vigia.apertar(this, tv.optString("nome"), tecla)) Avisos.deRelance(this, Despertar.NAO_ATENDEU);
+            oQue.fazer();
             olharAgora(desta, cartoes);
         }, falhou -> {});
+    }
+
+    private void apertar(JSONObject tv, String tecla) {
+        if (!Vigia.apertar(this, tv.optString("nome"), tecla)) Avisos.deRelance(this, Despertar.NAO_ATENDEU);
     }
 
     private void esquecer() {
@@ -787,8 +792,11 @@ public final class Tela extends Activity {
         limpar(agora.optString("titulo"), agora.optString("texto"));
         // A pessoa segue os passos com o controle na mão, e a tela com eles não pode apagar.
         coluna.setKeepScreenOn(true);
-        botao(agora.optString("rotulo"), agora == ajuste.optJSONObject("aceitou") ? this::continuar : () -> depurar(tv, ajuste));
-        voltarPara(this::continuar);
+        boolean deu = agora == ajuste.optJSONObject("aceitou");
+        botao(agora.optString("rotulo"), deu ? this::continuar : () -> depurar(tv, ajuste));
+        // Quando deu certo, o próprio botão já volta.
+        if (deu) paraTras = this::continuar;
+        else voltarPara(this::continuar);
     }
 
     private void depurar(JSONObject tv, JSONObject ajuste) {

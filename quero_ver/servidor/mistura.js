@@ -241,12 +241,21 @@ function rotuloDoSeguir(vendo) {
   return vendo.mistura.fila[vendo.mistura.vez + 1] ? "Próximo" : "Acabou";
 }
 
+/** Os botões dela, [rótulo, ação]: o que mexe na TV e o que a encerra. */
+const osBotoes = (vendo) => [[rotuloDoSeguir(vendo), SEGUIR], [rotuloDoParar(vendo.controla), PARAR]];
+
+/**
+ * Os mesmos no cartão da TV, na tela do ajudante, {rotulo, toque, aviso, fazendo}: o texto dele manda tocar em um deles. O toque responde
+ * também à pergunta do `aviso`, que assim sai da tela.
+ */
+export const botoesDoCartao = (vendo) => osBotoes(vendo).map(([rotulo, toque]) => ({ rotulo, toque, aviso: "mistura", fazendo: "Um instante…" }));
+
 /** O aviso que fica no celular. O toque nele abre o app na lista, que diz o mesmo no alto. */
 const oFixo = (vendo) => ({
   titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || (acabouNoRelogio(vendo) ? `${nomeDele(vendo)} acabou?`
     : jaPassa(vendo) ? `${nomeDele(vendo)} na TV` : "Sorteio automático"),
   texto: comoEstaAMistura(vendo),
-  botoes: [...teclaDoAviso(vendo), [rotuloDoSeguir(vendo), SEGUIR], [rotuloDoParar(vendo.controla), PARAR]],
+  botoes: [...teclaDoAviso(vendo), ...osBotoes(vendo)],
   abrir: "#lista",
 });
 

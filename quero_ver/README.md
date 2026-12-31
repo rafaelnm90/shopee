@@ -354,9 +354,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   29 minutos do que tem 24. Nos comerciais a conta espera. A pausa nunca é o fim, por mais perto dele que seja, e o sorteio espera por ela
   até 4 horas; o episódio que acaba antes do tempo da ficha, ou passa dele, vale pelo que a TV mostra.
 - Também nele: "às vezes até ter um controle [da] TV por aqui também [...] via uma notificação no topo e eu pausar, dar play, ou entrar
-  aqui dentro também". Por isso o Pausar e o Dar play ficam no aviso do alto do celular e no cartão de cada TV, no ajudante, nas quatro
-  marcas. Na que não conta se está em pausa, vale o que a pessoa mandou por ali, e ele avisa que não fica sabendo do play dado pelo
-  controle da TV. Ao lado do Pausar, o Parar do aviso confundiria: ele se chama Encerrar.
+  aqui dentro também [...] e tudo mais". Por isso o Pausar e o Dar play ficam no aviso do alto do celular e no cartão de cada TV, no
+  ajudante, nas quatro marcas, e os botões do sorteio automático (Pular, Próximo ou Continuar, e Encerrar), nos mesmos dois lugares. Na
+  TV que não conta se está em pausa, vale o que a pessoa mandou por ali, e ele avisa que não fica sabendo do play dado pelo controle
+  dela. Ao lado do Pausar, o Parar do aviso confundiria: ele se chama Encerrar.
 - 30/12/2026, com a Claro tv+ aberta na Google TV: "ele fala [que] não conhece". Desde uma atualização do Google, muitas dessas TVs dão
   sempre o nome do serviço do controle no lugar do aplicativo que está na tela. O cartão diz isso, e não que falta conhecer um aplicativo.
   Com a leitura em tempo real ligada, ele diz o aplicativo de verdade, também nos canais ao vivo, com o nome do canal, se a TV o der.

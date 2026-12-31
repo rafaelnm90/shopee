@@ -62,12 +62,16 @@ export async function esquecerATecla(gaveta, tv) {
 
 /* Os botões. */
 
+/** Se o que se acompanha está na tela da TV, tocando ou em pausa. */
+const naTela = ({ certo, emPausa }) => Boolean(certo || emPausa);
+
 /**
  * No aviso que fica no celular, o botão que pausa ou dá o play na TV em que está o que se acompanha, [rótulo, ação, tv], numa lista, ou
  * nada.
  */
-export function teclaDoAviso({ controla, achada, tv, certo, emPausa }) {
-  if (!controla || achada?.tv !== tv || !(certo || emPausa)) return [];
+export function teclaDoAviso(vendo) {
+  const { controla, achada, tv, emPausa } = vendo;
+  if (!controla || achada?.tv !== tv || !naTela(vendo)) return [];
   const acao = aDaVez(emPausa);
   return [[TECLAS[acao].rotulo, acao, tv]];
 }
@@ -76,12 +80,13 @@ export function teclaDoAviso({ controla, achada, tv, certo, emPausa }) {
 export const rotuloDoParar = (controla) => (controla ? "Encerrar" : "Parar");
 
 /**
- * O mesmo botão no cartão de uma TV ligada, {rotulo, tecla, fazendo}, ou null. A que não diz nem em que aplicativo está pode estar em
- * qualquer coisa: nela, só com o que se acompanha na tela, `nela`.
+ * O mesmo botão no cartão de uma TV ligada, {rotulo, tecla, fazendo}, ou null. Com o que se acompanha na tela dela, é igual ao do aviso.
+ * Sem isso, vale o que ela mostra: a que não diz nem em que aplicativo está pode estar em qualquer coisa, e o vídeo que parou já não toca.
  */
-export function teclaDoCartao(olhada, nela) {
-  const passando = naoDizOnde(olhada) ? nela : mostrando({ ...olhada, tocando: null });
-  if (!olhada.controla || emEspera(olhada) || !passando) return null;
+export function teclaDoCartao(olhada, acompanhado) {
+  const nela = Boolean(acompanhado) && naTela(acompanhado);
+  const emAlgo = !emEspera(olhada) && !naoDizOnde(olhada) && !olhada.parou && mostrando({ ...olhada, tocando: null });
+  if (!olhada.controla || !(nela || emAlgo)) return null;
   const tecla = aDaVez(olhada.tocando === false);
   return { ...TECLAS[tecla], tecla };
 }

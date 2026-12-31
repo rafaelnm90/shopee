@@ -392,11 +392,11 @@ test("só o ajudante que sabe apertar as teclas recebe os botões, e só na TV e
   assert.equal((await olhar(212, parada, { versao: 15 })).fixo, null);
 });
 
-test("no cartão, o botão de pausar aparece no que passa em cada TV, e não na que está em espera, desligada ou sem dizer onde está", async () => {
+test("no cartão, o botão de pausar aparece no que passa em cada TV, e não na que está em espera, desligada, com o vídeo parado ou sem dizer onde está", async () => {
   const teclaDe = async (minuto, tv, opcoes) => (await olhar(minuto, [{ ...SALA, ...tv }], { versao: 15, ...opcoes })).cartoes[0].botoes.find(({ tecla }) => tecla)?.tecla ?? null;
   const casos = [
     [noPonto(1), "pausar"], [emPausa(1), "tocar"], [NA_NETFLIX, "pausar"], [{ ligada: true, app: "br.com.claro.tv", depurou: true, titulo: "Warner Channel", tocando: true }, "pausar"],
-    [NO_INICIO, null], [DESLIGADA, null], [{ erro: "sem resposta" }, null], [SO_O_CONTROLE, null], [{ ligada: true, app: "com.android.tv.settings" }, null],
+    [parou(5), null], [NO_INICIO, null], [DESLIGADA, null], [{ erro: "sem resposta" }, null], [SO_O_CONTROLE, null], [{ ligada: true, app: "com.android.tv.settings" }, null],
     [{ ...emPausa(1), cru: '{"depuracao":{"forca":"Dreaming"}}' }, null],
   ];
   for (const [i, [tv, tecla]] of casos.entries()) assert.equal(await teclaDe(i, tv), tecla, JSON.stringify(tv));
@@ -404,6 +404,57 @@ test("no cartão, o botão de pausar aparece no que passa em cada TV, e não na 
   await foiVer(DUNA, { em: 50 });
   await olhar(50, SO_O_CONTROLE, { sessao: 50, versao: 15 });
   assert.equal(await teclaDe(51, SO_O_CONTROLE, { sessao: 50 }), "pausar");
+});
+
+/** Os botões do cartão da TV em que está o sorteio, só com o rótulo, e o que o aviso que fica no celular traz. */
+const noCartao = async (minuto, tv, opcoes) => {
+  const { cartoes: [{ texto, botoes }], fixo } = await naMistura(minuto, [{ ...SALA, ...tv }], opcoes);
+  return { texto, botoes, rotulos: botoes.map(({ rotulo }) => rotulo), noAviso: fixo?.botoes };
+};
+test("o cartão da TV tem os botões do sorteio automático que o aviso tem, e o toque neles faz o mesmo", async () => {
+  await comecar();
+  await naMistura(0, [{ ...SALA, ...NO_INICIO, depurou: true }]);
+  const { rotulos, botoes, noAviso } = await noCartao(1, noPonto(1));
+  assert.deepEqual([rotulos, noAviso.map(([rotulo]) => rotulo)], [["Pausar", "Pular", "Encerrar"], ["Pausar", "Pular", "Encerrar"]]);
+  assert.deepEqual(botoes[1], { rotulo: "Pular", toque: "parar", aviso: "mistura", fazendo: "Um instante…" });
+  assert.deepEqual(botoes.slice(1).map(({ toque }) => toque), noAviso.slice(1).map(([, acao]) => acao));
+  assert.deepEqual((await noCartao(2, noPonto(2), { versao: 14 })).botoes, [], "a versão de antes não sabe o que fazer com eles");
+
+  await tocar(3, botoes[1].toque);
+  assert.equal((await naMistura(3.1, [{ ...SALA, ...noPonto(3) }])).abrirNaTv.link, `https://exemplo.invalid/${BOJACK.id}/1`);
+  const seguinte = await noCartao(4, noPonto(1, { ...NA_NETFLIX, titulo: "BoJack Horseman" }));
+  assert.deepEqual(seguinte.rotulos, ["Pausar", "Pular", "Encerrar"]);
+  await tocar(5, seguinte.botoes[2].toque);
+  assert.deepEqual((await noCartao(5.1, noPonto(2, { ...NA_NETFLIX, titulo: "BoJack Horseman" }))).noAviso, undefined);
+});
+
+test("o botão de que o texto do cartão fala está nele: o Próximo, no relógio, e o Continuar, com a TV fora do episódio ou desligada", async () => {
+  await comecar();
+  await noCartao(0, SO_O_CONTROLE);
+  const noRelogio = await noCartao(8, SO_O_CONTROLE);
+  assert.match(noRelogio.texto, /Quando acabar, toque em Próximo, .* Para ela contar, toque em Ver em tempo real\.$/, "no próprio ajudante, sem dizer que é nele");
+  assert.deepEqual(noRelogio.rotulos, ["Pausar", "Próximo", "Encerrar", "Ver em tempo real"]);
+  await tocar(9, "chega");
+
+  await comecar(NA_FILA, 20);
+  const depois = (minuto, tv) => noCartao(minuto, tv, { sessao: 20 });
+  await depois(20, { ...NO_INICIO, depurou: true });
+  for (let m = 21; m <= 26; m++) await depois(m, noPonto(m - 21));
+  assert.deepEqual((await depois(27, emPausa(5))).rotulos, ["Dar play", "Pular", "Encerrar"]);
+  // Com a tela de descanso por cima da pausa, o cartão e o aviso dizem o mesmo. O tocador que para no meio pode ser só um comercial.
+  const naPausaLonga = emPausa(5, { cru: '{"depuracao":{"forca":"Dreaming"}}' });
+  for (const [i, tv] of [naPausaLonga, naPausaLonga, parou(5), parou(5), parou(5), parou(5), parou(5)].entries()) {
+    const { rotulos, noAviso, texto } = await depois(27.2 + 0.8 * i, tv);
+    assert.deepEqual(rotulos, noAviso.map(([rotulo]) => rotulo), `${i}: ${texto}`);
+  }
+  const fora = await depois(33, { ...NO_INICIO, depurou: true });
+  assert.match(fora.texto, /Toque em Continuar para voltar a ele\.$/);
+  assert.deepEqual(fora.rotulos, ["Continuar", "Encerrar"]);
+  const apagada = await depois(34, DESLIGADA);
+  assert.deepEqual([apagada.texto, apagada.rotulos], ["Você parou Rick and Morty T1 E1 em 5 min.", ["Continuar", "Encerrar"]]);
+  // A de outra casa não tem nada a ver com o sorteio daqui.
+  const { cartoes } = await naMistura(35, [{ ...SALA, ...DESLIGADA }, { ...QUARTO, ...NA_NETFLIX }], { sessao: 20 });
+  assert.deepEqual(cartoes.map(({ botoes }) => botoes.map(({ rotulo }) => rotulo)), [["Continuar", "Encerrar"], ["Pausar"]]);
 });
 
 /* A Google TV que passa a contar tudo. */

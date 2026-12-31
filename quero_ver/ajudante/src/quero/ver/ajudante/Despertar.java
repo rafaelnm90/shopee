@@ -54,8 +54,8 @@ public final class Despertar extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 switch (String.valueOf(pedido.getAction())) {
-                    case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); break;
-                    case TECLA: apertou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); break;
+                    case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); olharJa(contexto); break;
+                    case TECLA: apertou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); olharJa(contexto); break;
                     case TROCOU: comoFoiATroca(contexto, pedido); break;
                     case Intent.ACTION_BOOT_COMPLETED: ligou(contexto); break;
                     case Intent.ACTION_MY_PACKAGE_REPLACED: estreou(contexto); break;
@@ -114,27 +114,30 @@ public final class Despertar extends BroadcastReceiver {
         Tela.naoTrocou();
     }
 
-    /** O toque num botão de um aviso: quem sabe o que fazer com ele é o servidor. O aviso só sai da tela quando o toque chega lá. */
-    private static void tocou(Context contexto, String id, String acao) {
+    /**
+     * O toque num botão de um aviso, ou no do cartão de uma TV que faz o mesmo: quem sabe o que fazer com ele é o servidor. O aviso só sai
+     * da tela quando o toque chega lá, e o que ele muda aparece na olhada de depois.
+     */
+    static void tocou(Context contexto, String id, String acao) {
         Guardado guardado = new Guardado(contexto);
-        JSONObject resposta;
         try {
-            resposta = Casa.pedir(guardado.casa(), guardado.passe(), "tocou", new JSONObject().put("acao", acao));
+            JSONObject resposta = Casa.pedir(guardado.casa(), guardado.passe(), "tocou", new JSONObject().put("acao", acao));
+            Avisos.tirar(contexto, id);
+            Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
         } catch (IOException | JSONException e) {
             Log.w(Vigia.REGISTRO, "o toque não chegou: " + e);
             Avisos.deRelance(contexto, "Sem internet. Toque de novo daqui a pouco.");
-            return;
         }
-        Avisos.tirar(contexto, id);
-        Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
-        // O aviso que fica enquanto ele olha muda com a olhada, que já sabe do toque: a próxima podia demorar um minuto.
-        if (Olheiro.olhando) Olheiro.acordar(contexto);
     }
 
     /** O toque num botão que é uma tecla da TV. O aviso fica, e muda com a olhada: ela já diz como a TV ficou. */
     private static void apertou(Context contexto, String tv, String acao) {
         Avisos.deRelance(contexto, acao.equals(Vigia.TOCAR) ? "Dando play…" : "Pausando…");
         if (!Vigia.apertar(contexto, tv, acao)) Avisos.deRelance(contexto, NAO_ATENDEU);
-        else if (Olheiro.olhando) Olheiro.acordar(contexto);
+    }
+
+    /** O aviso que fica enquanto ele olha muda com a olhada, que já sabe do toque: a próxima podia demorar um minuto. */
+    private static void olharJa(Context contexto) {
+        if (Olheiro.olhando) Olheiro.acordar(contexto);
     }
 }

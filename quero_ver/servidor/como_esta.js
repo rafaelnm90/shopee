@@ -9,7 +9,7 @@ import { UM_MINUTO, desligou } from "./contagem.js";
 import { SE_VOLTAR, VER_EM_TEMPO_REAL, podeVerEmTempoReal, teclaDoCartao } from "./controle.js";
 import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
-import { comoEstaAMistura } from "./mistura.js";
+import { botoesDoCartao, comoEstaAMistura } from "./mistura.js";
 import { perguntaDeAgora } from "./perguntas.js";
 import { ondeEle, soOLugar } from "./quem_via.js";
 import { daDesligada, emEspera, foraDosStreamings, naoAchada, naoDizOnde, nomeDoServico, pedirParaLigar, porqueSemTv, semNenhumaTv, servicoDa, soOAplicativo } from "./tv.js";
@@ -108,6 +108,9 @@ export const soImagina = ({ partes, parte, duvida, marcada, disse, mistura }) =>
 
 /* O cartão de cada TV. */
 
+/** Como está, na tela do ajudante: ali, dizer que um botão fica "no ajudante" sobra. */
+const comoEstaAqui = (vendo) => comoEsta(vendo).replace(" no ajudante", "");
+
 /** Onde a TV ligada está, para depois do "TV ativa agora". */
 function ondeEsta(olhada) {
   if (foraDosStreamings(olhada)) return "fora dos streamings";
@@ -134,9 +137,9 @@ function oQueAcompanha(vendo) {
   const naTela = vendo?.certo || (vendo?.pausado && vendo.certoEm);
   if (!naTela) return null;
   const { t, partes, parte, duvida, marcada, visto } = vendo;
-  if (duvida?.porque === "lugar") return { vendo: "", foi: null, texto: comoEsta(vendo) };
+  if (duvida?.porque === "lugar") return { vendo: "", foi: null, texto: comoEstaAqui(vendo) };
   const daVez = partes[parte];
-  return { vendo: comNome(t, daVez || partes.at(-1)), foi: marcada || !daVez ? 100 : porCento(visto, daVez.ms), texto: comoEsta(vendo) };
+  return { vendo: comNome(t, daVez || partes.at(-1)), foi: marcada || !daVez ? 100 : porCento(visto, daVez.ms), texto: comoEstaAqui(vendo) };
 }
 
 /** O que ele espera começar nesta TV, ou voltar a ela. Do que ninguém disse que era a pessoa, nada. */
@@ -146,7 +149,7 @@ function oQueEspera(vendo) {
   const { onde, jaLa } = aondeVai(vendo);
   if (faltaNaTela(vendo)) return faltaNaTela(vendo);
   if (estaAbrindo(vendo) && !vendo.entregue.so) return `Abrindo ${oQue} ${onde}.`;
-  const como = comoEsta(vendo);
+  const como = comoEstaAqui(vendo);
   if (vendo.certoEm) return `${oQue}: ${como[0].toLowerCase()}${como.slice(1)}`;
   if (vendo.mistura) return como;
   return jaLa ? `Ponha ${oQue}: ${MARCO_SOZINHO}` : `Para ver ${oQue}, entre ${onde} com o controle: ${MARCO_SOZINHO}`;
@@ -170,9 +173,8 @@ function dica(olhada) {
 
 /*
  * Os botões da tela do ajudante: {rotulo, abrir}, que abre este lugar do Quero Ver, {rotulo, ler}, que lê o nome na foto da tela da TV
- * (foto.js), com o {titulo, texto} de enquanto ele lê, e os do controle.js.
+ * (foto.js), com o {titulo, texto} de enquanto ele lê, os do controle.js e os do sorteio automático (mistura.js).
  */
-
 export const DIZER = { rotulo: "Dizer o que estou vendo", abrir: "#na-tv" };
 export const naFicha = (rotulo, t) => ({ rotulo, abrir: `#t-${t.id}` });
 export const lerNaTela = (rotulo) => ({
@@ -180,16 +182,20 @@ export const lerNaTela = (rotulo) => ({
   ler: { titulo: "Lendo a tela da TV", texto: "Com o controle da TV, pause o que está vendo e deixe o nome aparecer. A foto da tela só serve para eu ler o nome: não fica guardada." },
 });
 
+/** Os do sorteio automático, se é nesta TV que ele está. As versões que não a controlam não sabem o que fazer com eles. */
+const daMistura = (olhada, acompanhado) => (olhada.controla && acompanhado?.mistura ? botoesDoCartao(acompanhado) : []);
+
 /**
- * O que ela pode fazer: pausar ou dar o play, responder se é ela, acertar o episódio que a TV não disse e, na que não conta, ligar o que
- * a faz contar, dizer o que vê ou deixar ler.
+ * O que ela pode fazer: pausar ou dar o play, passar ao seguinte do sorteio, responder se é ela, acertar o episódio que a TV não disse e,
+ * na que não conta, ligar o que a faz contar, dizer o que vê ou deixar ler.
  */
 function botoesDa(olhada, acompanhado) {
   const naoConta = nuncaConta(olhada);
   const nela = oQueAcompanha(acompanhado);
   const sabe = Boolean(nela?.vendo);
   return [
-    teclaDoCartao(olhada, Boolean(nela)),
+    teclaDoCartao(olhada, acompanhado),
+    ...daMistura(olhada, acompanhado),
     sabe && acompanhado.duvida && naFicha("Responder no Quero Ver", acompanhado.t),
     podeVerEmTempoReal(olhada) && VER_EM_TEMPO_REAL,
     naoConta && olhada.tipo === "lg" && lerNaTela(sabe ? "Conferir na tela da TV" : "Ler o nome na tela da TV"),
@@ -239,7 +245,7 @@ function cartaoDa(olhada, acompanhado) {
   const longe = !desligada && (naoAchada(olhada) || olhada.erro === "sem-wifi");
   const comEstado = { ativa: ["emUso", "emEspera"].includes(sinal), cor: SINAIS[sinal].cor, estado };
   if (olhada.erro || olhada.ligada === false) {
-    return { ...comEstado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: [], ...(longe && { longe }) };
+    return { ...comEstado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: desligada ? daMistura(olhada, acompanhado) : [], ...(longe && { longe }) };
   }
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
