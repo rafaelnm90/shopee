@@ -520,7 +520,7 @@ def test_zerar_uma_fila_nao_apaga_arquivos_das_outras(bm, Msg, Est):
 LINK_DO_POST = "https://sv.shopee.com.br/share-video/abc"
 LINKS = ["https://s.shopee.com.br/canal1", "https://s.shopee.com.br/canal2"]
 # O link do post convertido pela API de afiliado, com a etiqueta do canal (P320).
-POST_CONVERTIDO = "https://s.shopee.com.br/canalafiliados-post"
+POST_CONVERTIDO = "https://s.shopee.com.br/canalafiliados-video-post"
 GRUPO_PUBLICO = "-1009"
 
 
@@ -538,6 +538,59 @@ def test_criar_postagem_usa_o_padrao_do_canal_e_o_numero_reservado(bm, Msg, Est,
     assert legenda == legendas.legenda_do_canal(nome, shopee=(LINK_DO_POST, LINKS)) and video_id == "fileid"
     assert legenda.startswith("<b>Vídeo 41 | 📦 Item: Copo &amp; Tampa</b>")
     assert "Vídeo #41 entrou na fila" in msg.saidas[-1]
+    # Os links que a API não converteu vão como ele mandou, e o recibo diz quantos.
+    assert "3 link(s) da Shopee sem a etiqueta do canal" in msg.saidas[-1]
+
+
+def test_os_links_do_criar_postagem_saem_com_a_etiqueta_do_canal(bm, Msg, Est, monkeypatch):
+    # Pedido do Rafael (30/12/2026): "para eu saber se veio do grupo do Viral, do grupo dos afiliados". O link que ele cola no Criar
+    # Postagem ia sem etiqueta, e a venda dele se misturava com as da Shopee Vídeo.
+    import legendas
+    pedidos = []
+
+    async def converter(link, etiquetas):
+        pedidos.append((link, etiquetas))
+        return f"https://s.shopee.com.br/meu{len(pedidos)}" if "recusado" not in link else link
+    monkeypatch.setattr(bm, "agendar_fila_postagens", lambda: None)
+    monkeypatch.setattr(bm, "converter_link_shopee", converter)
+    bm.salvar_contador(8)
+
+    def postar(plataforma, **links):
+        msg = Msg("Finalizar ✅")
+        rodar(bm.finalizar_postagem(msg, Est({"nome_produto": "Vídeo 8\n📦 Item: Copo", "video_id": "fileid", "video_path": None,
+                                              "plataforma_escolhida": plataforma, "numero_reservado": 8, **links})))
+        return consultar("SELECT legenda FROM fila_postagens ORDER BY rowid DESC")[0], msg.saidas[-1]
+    # O que ele escreveu em volta do link fica, e o link do TikTok não passa pela Shopee.
+    escritos = ["A preta: s.shopee.com.br/preta1.", "https://s.shopee.com.br/recusado"]
+    legenda, recibo = postar("Ambos 🛒🎵", link_video_shopee=LINK_DO_POST, links_shopee=escritos,
+                             link_video_tiktok="https://vt.tiktok.com/a", links_tiktok=["https://vt.tiktok.com/b"])
+    assert pedidos == [(link, ["canalafiliados", "video"]) for link in (
+        LINK_DO_POST, "https://s.shopee.com.br/preta1", "https://s.shopee.com.br/recusado")]
+    assert legenda == legendas.legenda_do_canal(
+        "Vídeo 8\n📦 Item: Copo", shopee=("https://s.shopee.com.br/meu1", ["A preta: https://s.shopee.com.br/meu2.", escritos[1]]),
+        tiktok=("https://vt.tiktok.com/a", ["https://vt.tiktok.com/b"]))
+    assert "1 link(s) da Shopee sem a etiqueta do canal" in recibo
+    # Só o TikTok: nada é pedido à Shopee, e o recibo não fala de etiqueta.
+    pedidos.clear()
+    _legenda, recibo = postar("Apenas TikTok 🎵", link_video_tiktok="https://vt.tiktok.com/a", links_tiktok=[])
+    assert pedidos == [] and "etiqueta" not in recibo
+
+
+def test_o_video_dos_autorais_no_grupo_publico_leva_a_etiqueta_do_grupo(bm, monkeypatch):
+    # Pedido do Rafael (30/12/2026): o link da legenda é o dos Autorais, e a venda feita no Grupo Público aparecia como se fosse de lá.
+    pedidos, resposta = [], ["https://s.shopee.com.br/publico"]
+
+    async def converter(link, etiquetas, avisar_falha=True):
+        pedidos.append((link, etiquetas, avisar_falha))
+        return resposta[0] or link
+    monkeypatch.setattr(bm, "converter_link_shopee", converter)
+    legenda = "📦 Item: Copo\n🔗 https://s.shopee.com.br/autoral\n#copo"
+    assert rodar(bm.link_do_repost_publico(legenda)) == "https://s.shopee.com.br/publico"
+    assert pedidos == [("https://s.shopee.com.br/autoral", ["grupopublico", "video"], False)]
+    resposta[0] = ""                                      # a API fora do ar: vai o da legenda, que já é de afiliado
+    assert rodar(bm.link_do_repost_publico(legenda)) == "https://s.shopee.com.br/autoral"
+    pedidos.clear()
+    assert rodar(bm.link_do_repost_publico("sem link nenhum")) == "https://shopee.com.br" and pedidos == []
 
 
 @pytest.fixture
@@ -557,10 +610,10 @@ def canal(bm, monkeypatch, tmp_path):
     def agendar():
         estado.agendados += 1
 
-    async def converter(link, etiqueta):
+    async def converter(link, etiquetas):
         # A API recusada devolve o link como veio (api_shopee.converter_link_shopee).
-        estado.convertidos.append((link, etiqueta))
-        return f"https://s.shopee.com.br/{etiqueta}-post" if estado.converte and link == LINK_DO_POST else link
+        estado.convertidos.append((link, etiquetas))
+        return f"https://s.shopee.com.br/{'-'.join(etiquetas)}-post" if estado.converte and link == LINK_DO_POST else link
 
     monkeypatch.setattr(bm.bot, "send_message", send_message)
     monkeypatch.setattr(bm, "analisar_video_gemini", analisar)
@@ -586,7 +639,7 @@ def test_video_do_robo_entra_na_fila_do_canal_com_o_numero_e_o_padrao(bm, canal)
     # O número é o do contador, nunca o que a IA escreveu. O link do post vai convertido, com a etiqueta do canal
     # (P320 2), como os dos produtos.
     assert legenda == legendas.legenda_do_canal("Vídeo 7\n📦 Item: Copo Térmico", shopee=(POST_CONVERTIDO, LINKS))
-    assert canal.convertidos == [(LINK_DO_POST, "canalafiliados")] and LINK_DO_POST not in legenda
+    assert canal.convertidos == [(LINK_DO_POST, ["canalafiliados", "video"])] and LINK_DO_POST not in legenda
     assert (caminho, video_id, data_alvo) == (copia, None, "2000-01-01")   # o Bom Dia de hoje não saiu
     assert canal.prompts == [legendas.prompt_do_item(7)] and bm.ler_contador() == 8
     assert canal.pedidos.pendentes() == [] and canal.agendados == 1
@@ -702,7 +755,7 @@ def test_video_do_robo_vai_so_ao_canal_e_nunca_ao_grupo_publico(bm, canal, monke
     assert consultar("SELECT caminho_video FROM fila_postagens")[0] == copia and enviados == []
     assert os.listdir(canal.pedidos.PASTA) == [os.path.basename(copia)]
     assert bm.db.ler_config(canal.pedidos.CHAVE, {}).get("publico") is None
-    assert canal.convertidos == [(LINK_DO_POST, "canalafiliados")]
+    assert canal.convertidos == [(LINK_DO_POST, ["canalafiliados", "video"])]
 
 
 def test_destino_do_repost_le_o_grupo_e_o_topico_do_painel(bm):

@@ -32,7 +32,7 @@ def telegram(monkeypatch):
         return estado.ofertas.get(item)
 
     async def converter(link, etiqueta):
-        assert etiqueta == api_shopee.ETIQUETA_AVISO
+        assert etiqueta == ["achadinhos", "aviso"]
         return "https://s.shopee.com.br/dele" if estado.converte else link
 
     class Bot:
@@ -79,7 +79,7 @@ def test_quem_tocou_e_avisado_quando_um_dos_produtos_baixa(telegram):
     assert "De R$ 100,00 por <b>R$ 60,00</b>: 40% a menos do que no dia da busca, 24/12." in telegram.mandadas[-1][1]
     telegram.ofertas["22"] = _oferta(22, 40)
     assert _conferir(telegram, amanha) == 0                                   # no máximo um aviso por dia
-    assert vendas.NOMES_DOS_CANAIS[api_shopee.ETIQUETA_AVISO]
+    assert vendas.NOMES_DOS_CANAIS[vendas.canal("achadinhos-aviso")]
 
 
 def test_sem_queda_de_verdade_ninguem_e_marcado(telegram):

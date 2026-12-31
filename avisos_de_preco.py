@@ -21,6 +21,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParam
 
 import api_shopee
 import db
+import etiquetas_dos_links
 import precos_vistos
 import registro_processos
 import rotinas
@@ -261,7 +262,8 @@ async def conferir(bot, grupo, detalhes_da_oferta=None, agora=None, sem_som=Fals
             with db.conexao() as con:
                 con.execute("DELETE FROM avisos_de_preco WHERE id = ?", (aviso["id"],))
             continue
-        link = await api_shopee.converter_link_shopee(oferta.get("productLink"), api_shopee.ETIQUETA_AVISO)
+        link = await api_shopee.converter_link_shopee(
+            oferta.get("productLink"), [api_shopee.ETIQUETA_ACHADINHOS, etiquetas_dos_links.AVISO])
         if not link or link == oferta.get("productLink"):
             falhas += 1
             continue

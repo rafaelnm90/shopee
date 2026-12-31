@@ -222,35 +222,25 @@ def _motivo_da_recusa(status, resposta):
     return f"a API recusou (status {status})", "recusa", status
 
 
-# A etiqueta (subId) de cada robô nos links de afiliado: o relatório de vendas traz a
-# etiqueta de volta (utmContent), e o relatório semanal soma a comissão por canal e por
-# produto (vendas.py). Pedido do Rafael (P13): DECISOES.md, Financeiro.
+# O grupo de cada link de afiliado, a 1ª etiqueta (o Sub_id1 da Shopee); a 2ª é o tipo do post (etiquetas_dos_links). O relatório de vendas
+# traz as etiquetas de volta (utmContent), e o vendas.py soma a comissão por grupo e por produto. Pedidos do Rafael (P13 e 30/12/2026):
+# DECISOES.md, Financeiro.
 ETIQUETA_VIRAL = "viral"
 ETIQUETA_AUTORAIS = "autorais"
 ETIQUETA_ESPELHADOR = "espelhador"
+# A Central de Achadinhos: as ofertas, o Buscador e os avisos de preço dele.
 ETIQUETA_ACHADINHOS = "achadinhos"
-ETIQUETA_BUSCA = "busca"
-# O link do aviso de quem tocou no Me avise se baixar 🔔 do Buscador (avisos_de_preco.py).
-ETIQUETA_AVISO = "aviso"
+# O vídeo dos Autorais repostado no Grupo Público.
+ETIQUETA_GRUPO_PUBLICO = "grupopublico"
 # O link que o robô da Shopee Vídeo abre no celular para curtir o produto de maior comissão
 # (o app não abre o endereço /product/ direto; o link curto, sim).
 ETIQUETA_SHOPEE_VIDEO = "shopeevideo"
-# Os links dos produtos do vídeo do robô da Shopee Vídeo que vai ao Canal Afiliados depois
-# de postado (pedidos_do_canal.py).
+# Os links do Canal Afiliados: os do vídeo do robô da Shopee Vídeo que vai para lá depois de postado (pedidos_do_canal.py) e os do Criar
+# Postagem 📝.
 ETIQUETA_CANAL_AFILIADOS = "canalafiliados"
 # O link de cada vídeo que vai ao grupo dos amigos (amigos_shopee_video.py), o do Rafael: a compra
 # de quem abre o link, nos 7 dias da Shopee, fica com ele (pedido de 22/11).
 ETIQUETA_GRUPO_DOS_AMIGOS = "grupoamigos"
-# A isca de cupons de cada canal (P327 2 e P334 1): a 1ª etiqueta é esta marca, e a 2ª, o lugar
-# (rotinas.LUGAR_DA_ISCA), para cada isca vir à parte no relatório de vendas.
-ETIQUETA_ISCA = "isca"
-# A segunda chance (P357 2 e P358 1): o link do produto do pedido não pago de ontem, no post da isca do
-# canal, leva esta marca e o lugar, para o relatório de vendas mostrar à parte o que ela trouxe.
-ETIQUETA_CHANCE = "chance"
-# Os links dos produtos dos carrosséis de casa no Instagram e no TikTok (carrosseis.py), com a rede como a 2ª
-# etiqueta, para o relatório de vendas mostrar o que os carrosséis trazem (pedido de 13/12, P393 2 a P397 1).
-ETIQUETA_CARROSSEL = "carrossel"
-
 
 def etiquetas(sub_ids):
     """Os subIds limpos (até 5, o limite da Shopee) de um texto ou de uma lista de textos."""
@@ -263,7 +253,7 @@ async def converter_link_shopee(link_original, sub_id_nicho="geral", app_id=None
     """
     Converte um link da Shopee em link curto de afiliado, marcado com o subId
     do nicho para rastrear de onde veio a venda. sub_id_nicho pode ser uma lista
-    (até 5 etiquetas, da mais geral para a mais detalhada: ["achadinhos", "casa"]).
+    (até 5 etiquetas: o grupo, o tipo do post e os detalhes, ["achadinhos", "foto", "casa"]).
 
     Erro de rede ou recusa da API: tenta de novo duas vezes (PAUSAS_ENTRE_TENTATIVAS).
     Em QUALQUER falha que sobrar (sem chaves, erro de rede, recusa da API) devolve o link

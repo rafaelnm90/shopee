@@ -34,6 +34,7 @@ import api_shopee
 import assistente_shopee_video as assistente
 import avisar_rafael
 import db
+import etiquetas_dos_links
 import postador_shopee_video as ps
 import videos
 
@@ -232,7 +233,7 @@ CAMPOS_DAS_OFERTAS = "offerName offerType periodStartTime periodEndTime original
 BUSCAS_DAS_OFERTAS = (("ofertas da Shopee, sem palavra", "limit: 50"),
                       ("ofertas da Shopee, com a palavra cupom", 'keyword: "cupom", limit: 50'))
 PALAVRAS_DE_CUPOM = ("cupom", "cupons", "cupon", "voucher")
-ETIQUETAS_DA_ISCA_NA_SONDA = (api_shopee.ETIQUETA_CANAL_AFILIADOS, "isca")
+ETIQUETAS_DA_ISCA_NA_SONDA = (api_shopee.ETIQUETA_CANAL_AFILIADOS, etiquetas_dos_links.CUPONS)
 
 
 async def pedir_ofertas(argumentos):
@@ -314,14 +315,14 @@ def _marcas_de_afiliado(caminho):
     """
     (marca, meio, etiquetas) do caminho de um link convertido: algum endereço leva a marca do afiliado
     (utm_source "an_..."), o meio dos afiliados (utm_medium "affiliates") e as etiquetas da isca (um parâmetro com
-    "isca"). Vale qualquer salto, porque a Shopee pode tirar os parâmetros no último.
+    "-cupons"). Vale qualquer salto, porque a Shopee pode tirar os parâmetros no último.
     """
     marca = meio = etiquetas = False
     for endereco in caminho:
         parametros = urllib.parse.parse_qs(urllib.parse.urlsplit(endereco).query)
         marca = marca or any(v.lower().startswith("an_") for v in parametros.get("utm_source", []))
         meio = meio or "affiliates" in [v.lower() for v in parametros.get("utm_medium", [])]
-        etiquetas = etiquetas or any(api_shopee.ETIQUETA_ISCA in v.lower() for valores in parametros.values()
+        etiquetas = etiquetas or any(f"-{etiquetas_dos_links.CUPONS}" in v.lower() for valores in parametros.values()
                                      for v in valores)
     return marca, meio, etiquetas
 
@@ -350,7 +351,7 @@ PAGINAS_PARA_ISCA = (("Ofertas Relâmpago", "https://shopee.com.br/flash_sale"),
 
 async def _caminho_da_pagina(pagina):
     """Por onde passa o link de afiliado da página; [] quando a API não a converte."""
-    convertido = await api_shopee.converter_link_shopee(pagina, [api_shopee.ETIQUETA_ISCA, "teste"], avisar_falha=False)
+    convertido = await api_shopee.converter_link_shopee(pagina, ["teste", etiquetas_dos_links.CUPONS], avisar_falha=False)
     return await api_shopee.seguir_link(convertido) if convertido and convertido != pagina else []
 
 
@@ -381,7 +382,7 @@ def caminhos_das_iscas():
         caminho = await api_shopee.seguir_link(guardado)
         para_a_api = await api_shopee.link_para_converter(guardado)
         convertido = await api_shopee.converter_link_shopee(
-            guardado, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]], avisar_falha=False)
+            guardado, [rotinas.LUGAR_DA_ISCA[tipo], etiquetas_dos_links.CUPONS], avisar_falha=False)
         convertido = convertido if convertido and convertido != guardado else ""
         caminho_convertido = await api_shopee.seguir_link(convertido) if convertido else []
         return caminho, para_a_api, convertido, caminho_convertido

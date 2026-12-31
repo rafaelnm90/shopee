@@ -51,6 +51,7 @@ from api_gemini import analisar_video_gemini
 import api_shopee
 from api_shopee import converter_link_shopee
 from links_shopee import extrair_link_shopee, codigo_do_link_curto, chave_produto
+import etiquetas_dos_links
 import legendas
 from videos import para_o_telethon, verificar_e_otimizar_video
 from motor_filas import calcular_horarios_distribuicao, faixa_de_config, sortear_teto_do_dia
@@ -1238,7 +1239,7 @@ async def interceptar_e_espelhar(event):
             return
 
         logger.info("🔗 A converter o link da Shopee para o seu ID de afiliado via API Central...")
-        link_novo = await converter_link_shopee(link_capturado, api_shopee.ETIQUETA_AUTORAIS)
+        link_novo = await converter_link_shopee(link_capturado, [api_shopee.ETIQUETA_AUTORAIS, etiquetas_dos_links.VIDEO])
 
         logger.info("📥 Iniciando o download do vídeo...")
         caminho_video = await event.download_media(file="temp/temp_espelho_isolado_")

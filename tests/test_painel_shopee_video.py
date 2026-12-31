@@ -1755,7 +1755,7 @@ def test_saude_em_relatorio_geral_lembra_as_punicoes_e_os_botoes_param(bm, Msg, 
     # o lembrete de hora em hora até Já recorri ou Não vou recorrer.
     from types import SimpleNamespace
     sv = _painel(bm)
-    assert sv.BOTAO_SAUDE in _textos(bm.obter_teclado_relatorios())
+    assert sv.BOTAO_SAUDE in _textos(bm.teclado_relatorios)
     ident = sv.apelacoes.guardar("Produto Irrelevante", "23/10/2026 19:04:25", "Não Recorrido",
                                  titulo="Botijão Térmico", texto="O vídeo mostra o produto do anúncio.")
     sv.robo.gravar_estado(saude_lida_em="2026-10-24 10:00:00", saude_pontos=6)

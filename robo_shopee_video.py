@@ -110,6 +110,7 @@ import edicao_claude
 import edicao_video
 import encurta_video
 import epocas
+import etiquetas_dos_links
 import espera_do_claude
 import fala_cortada
 import flow_shopee_video as flow
@@ -12681,7 +12682,8 @@ def produtos_para_o_canal(rascunho):
                                  for produto in rascunho.get("mais_produtos") or []]
     produtos = []
     for endereco in filter(None, enderecos):
-        link = asyncio.run(api_shopee.converter_link_shopee(endereco, api_shopee.ETIQUETA_CANAL_AFILIADOS)) or endereco
+        link = asyncio.run(api_shopee.converter_link_shopee(
+            endereco, [api_shopee.ETIQUETA_CANAL_AFILIADOS, etiquetas_dos_links.VIDEO])) or endereco
         if link not in [ja for ja, _ in produtos]:
             produtos.append((link, endereco))
     return produtos

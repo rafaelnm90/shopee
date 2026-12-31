@@ -61,7 +61,7 @@ import legendas  # legenda dos posts e pedido de nome e hashtags à IA, iguais e
 from links_grupos import nome_clicavel  # nome do grupo como atalho para abri-lo
 from links_grupos import arroba as arroba_do_grupo
 from teclados import (montar_teclado, teclado_com_cancelar, teclado_cancelar, teclado_aprovar_cancelar, teclado_janela_dia_todo,
-                      botoes_para_um_amigo, com_o_botao_de_abrir)
+                      teclado_relatorios, botoes_para_um_amigo, com_o_botao_de_abrir)
 import fila_espelhador  # a fila do Espelhador, no banco
 from motor_filas import calcular_horarios_distribuicao, aplicar_limite_diario_fila, ler_faixa_limite, sortear_teto_do_dia, faixa_de_config, recompactar_horarios
 
@@ -82,6 +82,7 @@ import painel_acessos  # Acessos do Servidor: Tailscale, Oracle e a senha do bac
 import painel_admins  # Administradores dos grupos e canais (Opções do Servidor)
 import registro_privado  # a receita da chave, também a da senha da cópia do backup
 import painel_ia  # IA: o link da conversa com o Claude (Opções do Servidor)
+import painel_vendas  # Vendas por Grupo 🧭: de onde veio cada venda (Relatório Geral)
 import editor_pelo_bot  # o vídeo solto no privado e no grupo dos amigos, editado pelo Claude (P428 1 e P429 3)
 import espera_do_claude  # o vídeo do assistente e do grupo dos amigos esperando a edição do Claude (P434 1)
 import pool_contas  # contas dos userbots (quem espelha, quem reposta)
@@ -111,6 +112,7 @@ import pack_de_videos  # os vídeos do pack que o Rafael comprou (P458 2)
 import faxina_viral  # o resumo da faxina do Acervo Viral, que roda no divulgacao_canal
 import envios_em_curso  # na parada do bot, o vídeo que está subindo termina de ir
 import epocas  # as datas do comércio: a festa do Bom Dia e o achadinho da época
+import etiquetas_dos_links  # o tipo do post na etiqueta de cada link de afiliado
 import ofertas_exclusivas  # as lojas que pagam mais à conta dele: o achadinho do dia
 import exemplos  # os exemplos das perguntas dos painéis, com o que está valendo agora
 import pedidos_do_canal  # os vídeos do robô da Shopee Vídeo que vão ao Canal Afiliados
@@ -622,6 +624,9 @@ painel_admins.configurar_dependencias(bot, ADMIN_ID)
 
 dp.include_router(painel_ia.router)
 painel_ia.configurar_dependencias(bot, ADMIN_ID)
+
+dp.include_router(painel_vendas.router)
+painel_vendas.configurar_dependencias(ADMIN_ID)
 
 # A propaganda de fora sai do Grupo Público antes de qualquer fluxo ver a mensagem, também a editada depois (P450 1).
 dp.include_router(propaganda_publico.router)
@@ -1177,8 +1182,23 @@ async def link_do_post_no_canal(link_post):
     canal; o que chega aos outros grupos (o Viral, pelo Espião) segue os painéis de cada robô (P320 e o
     pedido de 28/11: DECISOES.md, Canal principal).
     """
-    link = await converter_link_shopee(link_post, api_shopee.ETIQUETA_CANAL_AFILIADOS)
+    link = await converter_link_shopee(link_post, [api_shopee.ETIQUETA_CANAL_AFILIADOS, etiquetas_dos_links.VIDEO])
     return (link, True) if link and link != link_post else (link_post, False)
+
+
+async def com_a_etiqueta_do_canal(escrito):
+    """
+    (o que vai no post, se ficou com a etiqueta) do que o Rafael escreveu no Criar Postagem 📝 como link do vídeo ou de um produto: o link da
+    Shopee de dentro do texto dá lugar ao convertido, com a etiqueta do Canal Afiliados, como nos vídeos do robô. Sem ela, a venda do post se
+    misturava com as da Shopee Vídeo, que não têm etiqueta. Sem link da Shopee, ou com o que a API não converte, vai como ele escreveu. Pedido
+    do Rafael (30/12/2026): DECISOES.md, Financeiro.
+    """
+    link = links_shopee.primeiro_link(escrito, links_shopee.PADRAO_LINK_QUALQUER)
+    convertido, certo = await link_do_post_no_canal(link) if link else ("", False)
+    if not certo:
+        return escrito, False
+    # O link escrito sem o https vem completo do primeiro_link.
+    return escrito.replace(link if link in escrito else link.partition("://")[2], convertido, 1), True
 
 
 async def levar_videos_do_robo_ao_canal():
@@ -1469,6 +1489,19 @@ def legenda_repost_publico(user_mention, nome_produto, link, legenda_original):
     """
     return legendas.legenda_grupo_publico(user_mention, nome_produto, link_shopee=link,
                                           hashtags=legendas.hashtags_da_legenda(legenda_original))
+
+
+async def link_do_repost_publico(legenda_original):
+    """
+    O link do vídeo dos Autorais no post do Grupo Público, com a etiqueta do grupo: o da legenda tem a dos Autorais, e a venda do grupo
+    aparecia como se fosse de lá. Sem a conversão, vai o da legenda, que já é de afiliado. Pedido do Rafael (30/12/2026): DECISOES.md,
+    Financeiro.
+    """
+    link = links_shopee.primeiro_link(legenda_original)
+    if not link:
+        return "https://shopee.com.br"
+    return await converter_link_shopee(link, [api_shopee.ETIQUETA_GRUPO_PUBLICO, etiquetas_dos_links.VIDEO], avisar_falha=False) or link
+
 
 # --- Pausa programada ---
 def ler_pausa_programada():
@@ -3244,7 +3277,7 @@ async def texto_da_isca_de_cupons(tipo):
     link = link_da_isca(tipo)
     if not link:
         return None, "sem o link da página dos cupons"
-    convertido = await api_shopee.converter_link_shopee(link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]])
+    convertido = await api_shopee.converter_link_shopee(link, [rotinas.LUGAR_DA_ISCA[tipo], etiquetas_dos_links.CUPONS])
     if not convertido or convertido == link:
         return None, "o link da página dos cupons não converteu"
     texto = f"{rotinas.TEXTO_DA_ISCA}\n{convertido}"
@@ -3261,7 +3294,7 @@ async def botoes_da_isca(tipo, do_post, texto=rotinas.CUPONS_PARA_UM_AMIGO):
     """
     link = link_da_isca(tipo)
     convertido = await api_shopee.converter_link_shopee(
-        link, [api_shopee.ETIQUETA_ISCA, rotinas.lugar_da_isca(tipo), rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
+        link, [rotinas.lugar_da_isca(tipo), etiquetas_dos_links.CUPONS, rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
     para_o_amigo = (botoes_para_um_amigo(texto, convertido, depois=convite_da_central())
                     if convertido and convertido != link else None)
     return com_o_botao_de_abrir(rotinas.BOTAO_DOS_CUPONS, do_post, para_o_amigo)
@@ -3288,7 +3321,7 @@ async def linha_da_segunda_chance(tipo):
     if not anuncio:
         logger.warning(f"⚠️ Segunda chance ({tipo}): a API não deu o link do produto; a isca vai sem ela.")
         return ""
-    convertido = await api_shopee.converter_link_shopee(anuncio, [api_shopee.ETIQUETA_CHANCE, lugar])
+    convertido = await api_shopee.converter_link_shopee(anuncio, [lugar, etiquetas_dos_links.CHANCE])
     if not convertido or convertido == anuncio:
         logger.warning(f"⚠️ Segunda chance ({tipo}): o link do produto não converteu; a isca vai sem ela.")
         return ""
@@ -3372,7 +3405,7 @@ async def teclado_do_comeco(lugar):
     teclado = botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo_do_convite], endereco, telegram=True)
     link = link_da_isca(tipo_da_isca)
     convertido = await api_shopee.converter_link_shopee(
-        link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo_da_isca]], avisar_falha=False) if link else ""
+        link, [rotinas.LUGAR_DA_ISCA[tipo_da_isca], etiquetas_dos_links.CUPONS], avisar_falha=False) if link else ""
     if convertido and convertido != link:
         teclado.inline_keyboard.append([InlineKeyboardButton(text="Cupons de hoje na Shopee 🎟️", url=convertido)])
     if apresentacao_canais.link_da_indicacao():
@@ -3431,7 +3464,7 @@ async def avisos_da_data_dupla(agora=None):
             registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA, f"não saiu ({qual}: {motivo})", tipo)
             continue
         convertido = await api_shopee.converter_link_shopee(
-            link, [api_shopee.ETIQUETA_ISCA, rotinas.lugar_da_isca(tipo), rotinas.ETIQUETA_DA_DATA_DUPLA])
+            link, [rotinas.lugar_da_isca(tipo), etiquetas_dos_links.CUPONS, rotinas.ETIQUETA_DA_DATA_DUPLA])
         if not convertido or convertido == link:
             registro_processos.registrar("bot_mestre", PROCESSO_DA_DATA_DUPLA,
                                          f"não saiu ({qual}: o link da página dos cupons não converteu)", tipo, ok=False)
@@ -3486,7 +3519,7 @@ async def texto_da_vespera_para_o_whatsapp(agora=None):
         registro_processos.registrar("bot_mestre", PROCESSO_DO_TEXTO_DO_WHATSAPP, "não saiu (sem o link dos cupons)")
         return
     convertido = await api_shopee.converter_link_shopee(
-        link, [api_shopee.ETIQUETA_ISCA, rotinas.ETIQUETA_DO_WHATSAPP, rotinas.ETIQUETA_DA_DATA_DUPLA])
+        link, [rotinas.ETIQUETA_DO_WHATSAPP, etiquetas_dos_links.CUPONS, rotinas.ETIQUETA_DA_DATA_DUPLA])
     if not convertido or convertido == link:
         registro_processos.registrar("bot_mestre", PROCESSO_DO_TEXTO_DO_WHATSAPP,
                                      "não saiu (o link dos cupons não converteu)", ok=False)
@@ -6234,7 +6267,7 @@ async def motor_repost_publico_step():
                     logger.info("🚀 [Motor Público] Vídeo elegível detetado. A iniciar a repostagem...")
                     import re
 
-                    link_shopee = links_shopee.primeiro_link(legenda_original) or "https://shopee.com.br"
+                    link_shopee = await link_do_repost_publico(legenda_original)
 
                     match_item = re.search(r'📦\s*Item:\s*([^\n<]+)', legenda_original)
                     nome_produto = match_item.group(1).strip() if match_item else "Produto Exclusivo"
@@ -8276,7 +8309,7 @@ async def video_do_achadinho(item, nicho):
     link = robo_shopee_video.video_do_produto(item)
     if not link:
         return ""
-    convertido = await converter_link_shopee(link, [api_shopee.ETIQUETA_ACHADINHOS, nicho, "video"], avisar_falha=False)
+    convertido = await converter_link_shopee(link, [api_shopee.ETIQUETA_ACHADINHOS, etiquetas_dos_links.VIDEO, nicho], avisar_falha=False)
     certo = bool(convertido) and convertido != link
     registro_processos.registrar("bot_mestre", PROCESSO_DO_VIDEO, "com o link" if certo else "link não converteu", ok=certo)
     return convertido if certo else ""
@@ -8328,7 +8361,7 @@ async def botao_do_achadinho(link_original, nicho, nome, preco, varios_precos=Fa
     """
     _antes, atual, _taxa = preco_de_por(preco, 0)
     convertido = await converter_link_shopee(
-        link_original, [api_shopee.ETIQUETA_ACHADINHOS, nicho, rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
+        link_original, [api_shopee.ETIQUETA_ACHADINHOS, etiquetas_dos_links.FOTO, nicho, rotinas.ETIQUETA_DO_AMIGO], avisar_falha=False)
     if not convertido or convertido == link_original:
         return None
     por = f" {'a partir de' if varios_precos else 'por'} {formatar_brl(atual)}" if atual else ""
@@ -8739,7 +8772,7 @@ async def processar_garimpo_automatico(forcado=False):
                 registro_processos.registrar("bot_mestre", PROCESSO_DO_TOPICO, "sem tópico certo: só nas ofertas do dia"
                                              if numero == SEM_TOPICO_CERTO else "trocado pelo certo", ok=None)
             nome_nicho, destino, thread_id_nicho = certo.get("nome"), certo.get("destino"), certo.get("thread_id", "0")
-        link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, nome_nicho])
+        link_curto = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_ACHADINHOS, etiquetas_dos_links.FOTO, nome_nicho])
         botao = com_o_botao_de_abrir(rotinas.BOTAO_DA_OFERTA, link_curto, await botao_do_achadinho(
             link_original, nome_nicho, nome, preco, varios_precos))
         prova = legendas.prova_do_produto((item_escolhido.get("ratingStar"), item_escolhido.get("sales")))
@@ -9251,15 +9284,6 @@ def processar_e_salvar_pedidos_api(conversoes, ignorar_ledger=False):
             
     salvar_historico_financeiro(historico_limpo)
     return historico_limpo
-
-def obter_teclado_relatorios():
-    botoes = [
-        [KeyboardButton(text="Relatório Financeiro 💰"), KeyboardButton(text="Diagnóstico de IA 🧠")],
-        [KeyboardButton(text="Relatórios de Filas 📋"), KeyboardButton(text="Logs de Erros ⚠️")],
-        [KeyboardButton(text="Disparador de Notas 🧾"), KeyboardButton(text=painel_shopee_video.BOTAO_SAUDE)],
-        [KeyboardButton(text="Voltar ao Início 🔙")]
-    ]
-    return montar_teclado(botoes)
 
 def _disco_da_fila(itens):
     """Bytes que os vídeos da fila ainda ocupam no disco."""
@@ -10315,7 +10339,7 @@ async def nomear_grupo_manual(message: types.Message, state: FSMContext):
 async def menu_relatorio_geral(message: types.Message, state: FSMContext):
     if message.from_user.id != ADMIN_ID: return
     await state.clear()
-    await message.answer("📊 <b>Central de Relatórios</b>\nEscolha qual métrica deseja analisar:", reply_markup=obter_teclado_relatorios(), parse_mode="HTML")
+    await message.answer("📊 <b>Central de Relatórios</b>\nEscolha qual métrica deseja analisar:", reply_markup=teclado_relatorios, parse_mode="HTML")
 
 def salvar_historico_financeiro(dados):
     db.salvar_config("historico_financeiro", dados)
@@ -11307,7 +11331,7 @@ async def manual_repost_autoral(message: types.Message):
     
     legenda_original = video_sorteado["legenda"]
     import re
-    link_shopee = links_shopee.primeiro_link(legenda_original) or "https://shopee.com.br"
+    link_shopee = await link_do_repost_publico(legenda_original)
     
     match_item = re.search(r'📦\s*Item:\s*([^\n<]+)', legenda_original)
     nome_produto = match_item.group(1).strip() if match_item else "Produto Exclusivo"
@@ -11862,6 +11886,11 @@ async def finalizar_postagem(message: types.Message, state: FSMContext):
     # A legenda no padrão do canal (legendas.legenda_do_canal), em níveis até caber nos
     # 1024 caracteres do Telegram: o texto de apoio longo, o curto e só um rodapé; com as
     # duas plataformas sem caber, dois posts.
+    sem_etiqueta = 0
+    if plataforma in ("Ambos 🛒🎵", "Apenas Shopee 🛒"):
+        marcados = await asyncio.gather(*[com_a_etiqueta_do_canal(escrito) for escrito in [link_vid_shopee, *links_shopee]])
+        link_vid_shopee, links_shopee = marcados[0][0], [link for link, _certo in marcados[1:]]
+        sem_etiqueta = sum(not certo for _link, certo in marcados)
     shopee = (link_vid_shopee, links_shopee) if plataforma in ("Ambos 🛒🎵", "Apenas Shopee 🛒") else None
     tiktok = (link_vid_tiktok, links_tiktok) if plataforma in ("Ambos 🛒🎵", "Apenas TikTok 🎵") else None
     legenda_final, coube = legendas.legenda_do_canal_que_cabe(nome, shopee, tiktok)
@@ -11931,6 +11960,8 @@ async def finalizar_postagem(message: types.Message, state: FSMContext):
         na_fila_do_dia = 0
 
     linha_fila = f"\n📋 {na_fila_do_dia} na fila desse dia" if na_fila_do_dia else ""
+    if sem_etiqueta:
+        linha_fila += f"\n⚠️ {sem_etiqueta} link(s) da Shopee sem a etiqueta do canal: a Shopee não os converteu, e vão como você mandou"
 
     await message.answer(
         f"✅ <b>Vídeo #{numero_criado} entrou na fila</b>\n\n"
@@ -15571,7 +15602,7 @@ async def guardar_o_link_da_isca(link, tipo, por):
     canal dela (os horários já marcados das outras rotinas continuam). O link convertido, para o Rafael conferir; None
     quando ele não converte em link de afiliado, e aí nada é guardado.
     """
-    convertido = await api_shopee.converter_link_shopee(link, [api_shopee.ETIQUETA_ISCA, rotinas.LUGAR_DA_ISCA[tipo]])
+    convertido = await api_shopee.converter_link_shopee(link, [rotinas.LUGAR_DA_ISCA[tipo], etiquetas_dos_links.CUPONS])
     if not convertido or convertido == link:
         return None
     agora = datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M")
@@ -16844,7 +16875,7 @@ async def processar_fila_espiao(forcar=False):
             continue
 
         logger.info(f"🕵️ Processando clone agendado: {item_id}")
-        link_final = await converter_link_shopee(link_original, api_shopee.ETIQUETA_VIRAL)
+        link_final = await converter_link_shopee(link_original, [api_shopee.ETIQUETA_VIRAL, etiquetas_dos_links.VIDEO])
         
         try:
             prompt_espiao = legendas.PROMPT_NOME_E_HASHTAGS
@@ -18007,7 +18038,7 @@ async def montar_resposta_busca(termo, ofertas, total_bruto):
 
     for rotulo, oferta in escolhas:
         nome = oferta.get("productName", "Produto")
-        link = await converter_link_shopee(oferta.get("productLink"), api_shopee.ETIQUETA_BUSCA)
+        link = await converter_link_shopee(oferta.get("productLink"), [api_shopee.ETIQUETA_ACHADINHOS, etiquetas_dos_links.BUSCA])
 
         linhas.append(rotulo)
         linhas.append(f"<a href='{link}'>{html_escape(limpar_nome_produto(nome), quote=False)}</a>")
@@ -18049,7 +18080,7 @@ async def responder_link_colado(message, link_colado):
     procurando = await message.reply("🔗 Gerando o seu link...")
     try:
         destino = await api_shopee.link_para_converter(link_colado)
-        convertido = await converter_link_shopee(destino, api_shopee.ETIQUETA_BUSCA)
+        convertido = await converter_link_shopee(destino, [api_shopee.ETIQUETA_ACHADINHOS, etiquetas_dos_links.BUSCA])
         if not convertido or convertido in (destino, link_colado):
             await procurando.edit_text(
                 "😕 Não consegui gerar o link desse produto agora.\n\n"

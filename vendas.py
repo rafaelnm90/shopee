@@ -18,6 +18,8 @@ import sys
 import unicodedata
 from datetime import datetime, timedelta
 
+from etiquetas_dos_links import FOTO, VIDEO, grupo_e_tipo
+
 # Os campos do relatório de vendas. A etiqueta (utmContent) e os produtos são o que diz
 # de onde veio cada venda; sem eles (completa=False), o relatório de antes.
 _CAMPOS_DO_PEDIDO = "orderId orderStatus"
@@ -35,38 +37,34 @@ def consulta_de_conversoes(completa=True):
             f"{utm} orders {{ {pedido} }} }} }} }}")
 
 
-# O nome de cada etiqueta no relatório do Rafael (as etiquetas ficam no api_shopee).
+# O nome de cada lugar no relatório (canal): o grupo e, no que não é um post de vídeo ou de foto, o tipo.
 NOMES_DOS_CANAIS = {
     "viral": "Viral (Espião)",
     "autorais": "Autorais",
     "espelhador": "Espelhador de canais",
     "achadinhos": "Achadinhos (garimpo de ofertas)",
-    "busca": "Buscador da Central de Achadinhos",
-    "aviso": "Aviso de preço do Buscador (Me avise se baixar)",
+    "achadinhos-busca": "Buscador da Central de Achadinhos",
+    "achadinhos-aviso": "Aviso de preço do Buscador (Me avise se baixar)",
     "shopeevideo": "Shopee Vídeo (link aberto no celular do robô)",
-    "canalafiliados": "Canal Afiliados (vídeos do robô da Shopee Vídeo)",
+    "canalafiliados": "Canal Afiliados",
     "grupoamigos": "Grupo dos Amigos (links abertos pelos amigos)",
-    "carrossel": "Carrosséis (Instagram e TikTok)",
-    "grupopublico": "Grupo Público (vídeos do robô da Shopee Vídeo)",
-    "isca-canalafiliados": "Isca de cupons do Canal Afiliados",
-    "isca-viral": "Isca de cupons do Viral",
-    "isca-grupopublico": "Isca de cupons do Grupo Público",
-    "isca-central": "Avisos das datas duplas na Central de Achadinhos",
-    "isca-whatsapp": "Cupons no WhatsApp do Rafael (véspera das datas duplas)",
-    "chance-canalafiliados": "Segunda chance no Canal Afiliados (o produto do pedido não pago, no post da isca)",
-    "chance-viral": "Segunda chance no Viral (o produto do pedido não pago, no post da isca)",
-    "chance-grupopublico": "Segunda chance no Grupo Público (o produto do pedido não pago, no post da isca)",
+    "instagram-carrossel": "Carrosséis do Instagram",
+    "tiktok-carrossel": "Carrosséis do TikTok",
+    "grupopublico": "Grupo Público (vídeos dos Autorais)",
+    "canalafiliados-cupons": "Isca de cupons do Canal Afiliados",
+    "viral-cupons": "Isca de cupons do Viral",
+    "grupopublico-cupons": "Isca de cupons do Grupo Público",
+    "achadinhos-cupons": "Avisos das datas duplas na Central de Achadinhos",
+    "whatsapp-cupons": "Cupons no WhatsApp do Rafael (véspera das datas duplas)",
+    "canalafiliados-chance": "Segunda chance no Canal Afiliados (o produto do pedido não pago, no post da isca)",
+    "viral-chance": "Segunda chance no Viral (o produto do pedido não pago, no post da isca)",
+    "grupopublico-chance": "Segunda chance no Grupo Público (o produto do pedido não pago, no post da isca)",
     "geral": "Links de antes das etiquetas",
     "": "Sem etiqueta (Shopee Vídeo e compras fora dos links dos robôs)",
 }
-# A marca da isca de cupons, a 1ª etiqueta dos links dela (a mesma de api_shopee.ETIQUETA_ISCA; o
-# tests/test_vendas.py confere): o canal da isca leva também o lugar, para cada isca vir à parte (P334 1).
-MARCA_DA_ISCA = "isca"
-# A marca da segunda chance (a mesma de api_shopee.ETIQUETA_CHANCE): o produto do pedido de ontem que ficou sem
-# pagar volta no post da isca de cupons do canal de onde veio o clique, com o link marcado com ela e o lugar
-# (P357 2 e P358 1). A API não diz por que o pedido foi cancelado: o Pix ou o boleto vencido vira cancelado, e
-# conta também. Decisão do Rafael: DECISOES.md, Canal principal.
-MARCA_DA_CHANCE = "chance"
+# A segunda chance (etiquetas_dos_links.CHANCE): o produto do pedido de ontem que ficou sem pagar volta no post da
+# isca de cupons do canal de onde veio o clique (P357 2 e P358 1). A API não diz por que o pedido foi cancelado: o
+# Pix ou o boleto vencido vira cancelado, e conta também. Decisão do Rafael: DECISOES.md, Canal principal.
 SEM_PAGAR = ("UNPAID", "CANCEL")
 PAGOS = ("PENDING", "COMPLETED")
 # Pedido cancelado não conta na comissão.
@@ -84,25 +82,16 @@ def etiqueta_do_utm(utm):
 
 def canal(etiqueta):
     """
-    O canal é a primeira etiqueta (a mais geral): "achadinhos-casa" → "achadinhos". Na isca de
-    cupons, com o lugar dela ("isca-viral"): cada isca vem à parte no relatório (P334 1).
+    O lugar da venda no relatório (NOMES_DOS_CANAIS): o grupo do link, com o tipo do post quando ele não é um vídeo nem uma
+    foto ("viral", "viral-cupons", "achadinhos-busca"), para cada isca de cupons vir à parte (P334 1).
     """
-    partes = (etiqueta or "").split("-")
-    if partes[0] in (MARCA_DA_ISCA, MARCA_DA_CHANCE) and len(partes) > 1:
-        return "-".join(partes[:2])
-    return partes[0]
+    grupo, tipo = grupo_e_tipo(etiqueta)
+    return grupo if tipo in ("", VIDEO, FOTO) else f"{grupo}-{tipo}"
 
 
 def lugar_do_pedido(etiqueta):
-    """
-    O canal de onde veio o clique do pedido: o do link do canal ("viral"), o da isca dele ("isca-viral") ou o da
-    própria segunda chance ("chance-viral") dão todos "viral".
-    """
-    nome = canal(etiqueta)
-    for marca in (MARCA_DA_ISCA, MARCA_DA_CHANCE):
-        if nome.startswith(marca + "-"):
-            return nome[len(marca) + 1:]
-    return nome
+    """O grupo de onde veio o clique do pedido: o do link do canal, o da isca dele ou o da própria segunda chance."""
+    return grupo_e_tipo(etiqueta)[0]
 
 
 def produto_de_segunda_chance(pedidos, ontem, lugar):
@@ -327,6 +316,29 @@ def vendas_dos_produtos_a_mais(pedidos, postados, desde, ate=None):
 # produto (channelType); a dos links das redes é outra ("Social Medias"). A escolha dos fixados do Perfil conta só
 # estas (P317 1).
 ORIGEM_DO_VIDEO = "Shopee Video"
+# O lugar desses pedidos na conta por grupo: o produto do vídeo é anexado dentro do app, sem link e sem etiqueta.
+PELO_VIDEO = "shopeevideo"
+
+
+def por_grupo(pedidos, desde, ate=None):
+    """
+    {grupo: {"pedidos", "comissao", "tipos": {o que era o post: pedidos}}} dos pedidos de desde a ate, sem os cancelados: os da Shopee
+    Vídeo em PELO_VIDEO, e os outros no grupo da etiqueta do link (etiquetas_dos_links), "" sem ela. É a conta da tela Vendas por Grupo 🧭
+    (painel_vendas), pedido do Rafael (30/12/2026): DECISOES.md, Financeiro.
+    """
+    contas = {}
+    for pedido in pedidos.values():
+        data = pedido.get("data") or ""
+        if data < desde or (ate and data > ate) or not _vale(pedido):
+            continue
+        grupo, tipo = grupo_e_tipo(pedido.get("etiqueta"))
+        if not grupo and any(item.get("tipo") == ORIGEM_DO_VIDEO for item in pedido.get("itens") or []):
+            grupo = PELO_VIDEO
+        conta = contas.setdefault(grupo, {"pedidos": 0, "comissao": 0.0, "tipos": {}})
+        conta["pedidos"] += 1
+        conta["comissao"] += float(pedido.get("comissao_total") or 0)
+        conta["tipos"][tipo] = conta["tipos"].get(tipo, 0) + 1
+    return contas
 
 
 def vendidos_pelos_videos(pedidos, desde, ate=None):

@@ -44,6 +44,7 @@ import api_gemini
 import api_shopee
 import avisar_rafael
 import db
+import etiquetas_dos_links
 import links_shopee
 import precos_vistos
 import registro_processos
@@ -480,15 +481,15 @@ async def conferir_e_escrever(tema, candidatos, formula_anterior=None):
 
 async def links_das_redes(produtos, converter=None):
     """
-    {rede: [link de afiliado]} de cada rede (REDES), na ordem dos produtos, com a etiqueta do carrossel e a da
-    rede; None quando algum não converte (o post não sai com link sem a marcação de afiliado).
+    {rede: [link de afiliado]} de cada rede (REDES), na ordem dos produtos, com a etiqueta da rede e a do
+    carrossel; None quando algum não converte (o post não sai com link sem a marcação de afiliado).
     """
     converter = converter or api_shopee.converter_link_shopee
     links = {}
     for rede in REDES:
         da_rede = []
         for produto in produtos:
-            link = await converter(produto["link"], sub_id_nicho=[api_shopee.ETIQUETA_CARROSSEL, rede])
+            link = await converter(produto["link"], sub_id_nicho=[rede, etiquetas_dos_links.CARROSSEL])
             if not link or link == produto["link"]:
                 return None
             da_rede.append(link)

@@ -90,7 +90,7 @@ def test_isca_com_o_link_converte_com_a_marca_e_o_lugar_e_posta_o_texto_fixo(bm,
     monkeypatch.setattr(bm.bot, "send_message", com_botoes)
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
     # O link do post e o do Mandar no WhatsApp, que diz quem veio por um amigo.
-    assert pedidos == [(PAGINA, ["isca", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
+    assert pedidos == [(PAGINA, ["viral", "cupons"]), (PAGINA, ["viral", "cupons", "amigo"])]
     # O de abrir vem em cima, com o link do próprio post (pedido do Rafael de 25/12/2026: "tem pra enviar mas não tem o
     # botão para abrir o link").
     (abrir,), (botao,) = botoes[0].inline_keyboard
@@ -212,7 +212,7 @@ def test_o_link_guardado_no_painel_vem_convertido_para_conferir(bm, Msg, Est, mo
     # O botão do painel do Viral guarda o link só do Viral (pedido do Rafael, 30/11/2026).
     assert bm.link_da_isca("isca_cupons_viral") == PAGINA
     assert bm.link_da_isca("isca_cupons") == "" and bm.link_da_isca("isca_cupons_publico") == ""
-    assert pedidos == [(PAGINA, ["isca", "viral"])]
+    assert pedidos == [(PAGINA, ["viral", "cupons"])]
     assert any(CONVERTIDO in s and "Canal Viral" in s for s in msg.saidas)
     # As outras rotinas de hoje ficam no horário já marcado; só a isca do Viral ganha o dela.
     assert agendados == [("viral", True)]
@@ -233,13 +233,11 @@ def test_o_link_que_nao_converte_nao_e_guardado(bm, Msg, Est, monkeypatch):
 
 
 def test_cada_isca_vem_a_parte_no_relatorio_de_vendas():
-    assert vendas.MARCA_DA_ISCA == api_shopee.ETIQUETA_ISCA
-    assert vendas.canal("isca-viral") == "isca-viral"
-    assert vendas.canal("isca-canalafiliados") == "isca-canalafiliados"
-    assert vendas.canal("achadinhos-casa") == "achadinhos"
-    assert vendas.canal("isca") == "isca"
+    # O pedido guardado de antes de 31/12/2026 traz a marca na frente do lugar, e entra na mesma conta.
+    assert vendas.canal("viral-cupons") == vendas.canal("isca-viral") == vendas.canal("viral-cupons-amigo") == "viral-cupons"
+    assert vendas.canal("achadinhos-foto-casa") == vendas.canal("achadinhos-casa") == "achadinhos"
     for lugar in rotinas.LUGAR_DA_ISCA.values():
-        assert f"isca-{lugar}" in vendas.NOMES_DOS_CANAIS
+        assert f"{lugar}-cupons" in vendas.NOMES_DOS_CANAIS
 
 
 def test_checkup_nao_cobra_a_isca_sem_o_link(bm, relogio):
@@ -292,7 +290,7 @@ def test_o_pedido_do_claude_guarda_o_link_nos_3_como_o_botao_e_avisa(bm, monkeyp
     por_lugar = bm.db.ler_config(rotinas.CHAVE_DA_ISCA)[rotinas.POR_LUGAR]
     assert {item["por"] for item in por_lugar.values()} == {"claude"}
     # Cada robô com a etiqueta dele, como pelo botão, e a grade de hoje de cada um.
-    assert sorted(lugar for _link, (_marca, lugar) in pedidos) == sorted(rotinas.LUGAR_DA_ISCA.values())
+    assert sorted(lugar for _link, (lugar, _cupons) in pedidos) == sorted(rotinas.LUGAR_DA_ISCA.values())
     assert sorted(agendados) == [("principal", True), ("publico", True), ("viral", True)]
     assert len(enviados) == 1 and enviados[0][0] == bm.ADMIN_ID
     assert enviados[0][1].count(CONVERTIDO) == 3 and PAGINA not in enviados[0][1]
@@ -380,11 +378,11 @@ def test_a_segunda_chance_escolhe_o_nao_pago_de_ontem_do_canal_que_paga_mais():
 
 
 def test_a_segunda_chance_vem_a_parte_no_relatorio_e_o_lugar_junta_canal_isca_e_chance():
-    assert vendas.MARCA_DA_CHANCE == api_shopee.ETIQUETA_CHANCE
-    assert vendas.canal("chance-viral") == "chance-viral"
+    assert vendas.canal("viral-chance") == vendas.canal("chance-viral") == "viral-chance"
     for lugar in rotinas.LUGAR_DA_ISCA.values():
-        assert f"chance-{lugar}" in vendas.NOMES_DOS_CANAIS
-        for etiqueta in (lugar, f"isca-{lugar}", f"chance-{lugar}", f"{lugar}-algo"):
+        assert f"{lugar}-chance" in vendas.NOMES_DOS_CANAIS
+        for etiqueta in (lugar, f"{lugar}-video", f"{lugar}-cupons", f"{lugar}-chance", f"isca-{lugar}", f"chance-{lugar}",
+                         f"{lugar}-algo"):
             assert vendas.lugar_do_pedido(etiqueta) == lugar
     assert vendas.lugar_do_pedido("") == ""
 
@@ -437,7 +435,7 @@ def test_a_isca_leva_o_produto_nao_pago_de_ontem_com_o_link_da_segunda_chance(bm
     anuncio = "https://shopee.com.br/product/9/222"
     pedidos = _isca_do_viral(bm, relogio, monkeypatch, anuncio)
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
-    assert pedidos == [(PAGINA, ["isca", "viral"]), (anuncio, ["chance", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
+    assert pedidos == [(PAGINA, ["viral", "cupons"]), (anuncio, ["viral", "chance"]), (PAGINA, ["viral", "cupons", "amigo"])]
     assert len(envio) == 1
     assert envio[0][1] == (f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}\n"
                            f"Ontem quase levaram: Garrafa térmica 🛒\n{CONVERTIDO}")
@@ -446,14 +444,14 @@ def test_a_isca_leva_o_produto_nao_pago_de_ontem_com_o_link_da_segunda_chance(bm
 def test_sem_o_link_do_produto_a_isca_sai_sem_a_segunda_chance(bm, relogio, envio, monkeypatch):
     pedidos = _isca_do_viral(bm, relogio, monkeypatch, None)
     rodar(bm.disparar_mensagem("isca_cupons_viral"))
-    assert pedidos == [(PAGINA, ["isca", "viral"]), (PAGINA, ["isca", "viral", "amigo"])]
+    assert pedidos == [(PAGINA, ["viral", "cupons"]), (PAGINA, ["viral", "cupons", "amigo"])]
     assert envio[0][1] == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}"
 
 
 def test_a_isca_de_outro_canal_nao_leva_o_nao_pago_do_viral(bm, relogio, envio, monkeypatch):
     pedidos = _isca_do_viral(bm, relogio, monkeypatch, "https://shopee.com.br/product/9/222")
     rodar(bm.disparar_mensagem("isca_cupons"))
-    assert pedidos == [(PAGINA, ["isca", "canalafiliados"]), (PAGINA, ["isca", "canalafiliados", "amigo"])]
+    assert pedidos == [(PAGINA, ["canalafiliados", "cupons"]), (PAGINA, ["canalafiliados", "cupons", "amigo"])]
     assert envio[0][1] == f"{rotinas.TEXTO_DA_ISCA}\n{CONVERTIDO}"
 
 

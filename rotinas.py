@@ -14,6 +14,8 @@ import os
 import sys
 from datetime import date, datetime
 
+import etiquetas_dos_links
+
 # Cada uma tem o seu texto no bot_mestre.disparar_mensagem (o tests/test_rotinas.py confere).
 ROTINAS_PRINCIPAIS = ("bom_dia", "boa_noite", "incentivo", "link_grupo", "promo_viral", "promo_achadinhos",
                       "promo_publico", "isca_cupons")
@@ -22,8 +24,8 @@ ROTINAS_VIRAIS = ("promo_principal", "link_grupo_viral", "promo_publico_viral", 
 ROTINAS_PUBLICO = ("link_grupo_publico", "promo_principal_publico", "promo_viral_publico",
                    "promo_achadinhos_publico", "isca_cupons_publico")
 # A isca de cupons de cada canal (P327 2 e P334 1): o link da página dos cupons do dia, que o
-# Rafael guarda no painel (a chave CHAVE_DA_ISCA), convertido em link de afiliado com a marca
-# da isca e a etiqueta do lugar, para as vendas de cada isca virem separadas no relatório.
+# Rafael guarda no painel (a chave CHAVE_DA_ISCA), convertido em link de afiliado com a etiqueta
+# do lugar e a dos cupons, para as vendas de cada isca virem separadas no relatório.
 # Sem o link guardado, a isca não é agendada nem disparada. Decisão do Rafael: DECISOES.md,
 # Canal principal.
 LUGAR_DA_ISCA = {"isca_cupons": "canalafiliados", "isca_cupons_viral": "viral",
@@ -211,8 +213,8 @@ def eh_isca(tipo):
 
 
 def lugar_da_isca(tipo):
-    """A etiqueta do lugar da isca do tipo no link; a da CENTRAL é o próprio nome."""
-    return LUGAR_DA_ISCA.get(tipo, tipo)
+    """A etiqueta do lugar da isca do tipo no link; a da CENTRAL é a das ofertas dela."""
+    return etiquetas_dos_links.ACHADINHOS if tipo == CENTRAL else LUGAR_DA_ISCA[tipo]
 
 
 def link_da_isca(dados, tipo):

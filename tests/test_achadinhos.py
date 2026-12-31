@@ -375,15 +375,15 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     rodar(bm.processar_garimpo_automatico(forcado=True))
     assert envios == [(grupo, topico) for topico in topicos]
     # O link do post e o do Mandar no WhatsApp, que diz quem veio por um amigo; a cópia nas ofertas do dia leva o mesmo botão.
-    do_post = [bm.api_shopee.ETIQUETA_ACHADINHOS, etiqueta]
+    do_post = [bm.api_shopee.ETIQUETA_ACHADINHOS, "foto", etiqueta]
     assert etiquetas_do_link == [do_post, do_post + [bm.rotinas.ETIQUETA_DO_AMIGO]]
     from urllib.parse import unquote
     # O de abrir em cima, com o link do post, como nos cupons (25/12/2026).
     (abrir,), (para_o_amigo,) = botoes[0].inline_keyboard
-    assert (abrir.text, abrir.url) == (bm.rotinas.BOTAO_DA_OFERTA, "https://s.shopee.com.br/2")
+    assert (abrir.text, abrir.url) == (bm.rotinas.BOTAO_DA_OFERTA, "https://s.shopee.com.br/3")
     pronto = unquote(para_o_amigo.url)
     # O amigo que recebe a oferta recebe também o convite do grupo das ofertas (23/12/2026).
-    assert pronto == ("https://wa.me/?text=Lembrei de você 😄 Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/3\n\n"
+    assert pronto == ("https://wa.me/?text=Lembrei de você 😄 Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/4\n\n"
                       f"Todo dia tem mais ofertas garimpadas aqui:\n{bm.LINK_CANAL_ACHADINHOS}")
     assert botoes[1:] == ["o botão do post"] * (len(topicos) - 1)
 
@@ -641,7 +641,7 @@ def test_o_video_so_vai_no_achadinho_com_o_link_de_afiliado(bm, monkeypatch):
     assert rodar(bm.video_do_achadinho("11", "casa")) == "" and not pedidos
     _post_do_robo(bm.robo_shopee_video, "11", "https://br.shp.ee/post")
     assert rodar(bm.video_do_achadinho("11", "casa")) == "https://s.shopee.com.br/video"
-    assert pedidos == [("https://br.shp.ee/post", ["achadinhos", "casa", "video"], False)]
+    assert pedidos == [("https://br.shp.ee/post", ["achadinhos", "video", "casa"], False)]
     resposta["link"] = ""                                                # a conversão que não sai devolve o de antes
     assert rodar(bm.video_do_achadinho("11", "casa")) == ""
 

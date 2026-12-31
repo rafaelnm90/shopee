@@ -8821,7 +8821,7 @@ def test_pedido_ao_canal_leva_a_copia_do_video_e_o_link_do_produto_com_a_etiquet
     [pedido] = robo.pedidos_do_canal.pendentes()
     assert (pedido["id"], pedido["link_post"], pedido["links"], pedido["produto"]) == (
         rascunho["id"], LINK_DO_POST, ["https://s.shopee.com.br/canal1"], VESTIDO)
-    assert convertidos == [("https://shopee.com.br/product/1/2", robo.api_shopee.ETIQUETA_CANAL_AFILIADOS)]
+    assert convertidos == [("https://shopee.com.br/product/1/2", ["canalafiliados", "video"])]
     # A cópia é só do canal: a do rascunho o robô apaga no fim da rodada.
     assert pedido["arquivo"] != rascunho["arquivo"] and open(pedido["arquivo"], "rb").read() == b"video aprovado"
     assert avisos == [] and _resultado_no_registro() == ("pedido", 1)
