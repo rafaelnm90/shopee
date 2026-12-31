@@ -55,6 +55,7 @@ async function entrar(serve, vezes = 1) {
       const nome = escolhido.find(serve);
       if (nome) {
         dizer("no menu:", [...passou].join(" | "));
+        tv.foto(nome);
         if (vezes) tv.shell(`input keyevent${" DPAD_CENTER".repeat(vezes)}`);
         await esperar(2500);
         return nome;
@@ -95,10 +96,8 @@ const desenvolvedor = () => tv.shell("settings get global development_settings_e
 dizer("Android", tv.shell("getprop ro.build.version.release"));
 await falarPortugues();
 tv.shell("settings put global development_settings_enabled 0");
-tv.foto("as configurações");
 await seguir((nome) => /^(Sistema|Preferências do dispositivo)$/.test(nome));
 await seguir((nome) => /^Sobre$/.test(nome));
-tv.foto("o Sobre");
 // O da versão, que fica perto dele, abre uma brincadeira do Android.
 await seguir((nome) => /build|compila/i.test(nome), 7);
 tv.foto("depois dos sete toques");
@@ -106,10 +105,8 @@ conferir(`os 7 toques ligaram as opções: ${tv.escrito()}`, desenvolvedor());
 tv.shell("input keyevent BACK");
 await esperar(2000);
 await seguir((nome) => /^Opções do desenvolvedor$/i.test(nome));
-tv.foto("as opções do desenvolvedor");
 // Ela já está ligada: é por ela que este roteiro mexe na TV.
 await seguir((nome) => /^Depuração (por |de |do )?USB$/i.test(nome), 0);
-tv.foto("a depuração USB");
 tv.shell("input keyevent HOME");
 dizer(falhas ? `${falhas} falhas` : "tudo certo");
 process.exit(falhas ? 1 : 0);

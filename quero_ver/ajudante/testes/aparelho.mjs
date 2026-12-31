@@ -15,7 +15,8 @@ export function aparelho(nome) {
     try {
       const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
       return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
-        const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replace(/&#10;|&#160;|\u00a0/g, " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+        // Uma das TVs emuladas põe marcas de direção, que não se veem, em volta de tudo o que escreve.
+        const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replace(/&#10;|&#160;|\u00a0/g, " ").replace(/[\u200e\u200f]/g, "").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
         const [esquerda, alto, direita, embaixo] = de("bounds").match(/\d+/g).map(Number);
         return {
           texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), marcado: de("checked") === "true", focado: de("focused") === "true",
@@ -62,7 +63,7 @@ export function aparelho(nome) {
   }
   /** A tela vai pequena para o registro, que é o único lugar de onde se pode vê-la depois. */
   function foto(titulo) {
-    const pequena = execFileSync("convert", ["png:-", "-resize", "540x", "-quality", "60", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
+    const pequena = execFileSync("convert", ["png:-", "-resize", "1200x1200", "-quality", "60", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
     console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
   }
   return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, pontosDaCor, foto };
