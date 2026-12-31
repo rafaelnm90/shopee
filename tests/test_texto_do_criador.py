@@ -45,6 +45,69 @@ def test_o_leitor_diz_as_palavras_com_certeza():
     assert tc.palavras_do_tsv("") == [] and tc.palavras_do_tsv(None) == []
 
 
+@pytest.mark.parametrize("escrito, avisa", [
+    ("Feito por IA |", True), ("IMAGENS GERADAS POR I.A.", True), ("Vídeo criado com inteligência artificial", True),
+    ("Conteúdo de IA", True), ("AI-generated", True), ("Made with AI", True), ("Feita pela IA", True),
+    ("Feito por Lia", False), ("Feito por mim", False), ("feito com amor", False), ("Kit de malas", False), ("IA", False)])
+def test_o_aviso_de_que_uma_ia_fez_o_video(escrito, avisa):
+    tsv = "level\n" + "\n".join(f"5\t1\t1\t1\t1\t{k}\t10\t20\t100\t30\t90\t{palavra}" for k, palavra in enumerate(escrito.split(), 1))
+    linhas = tc.linhas_do_tsv(tsv.replace("AI-generated", "AI\n5\t1\t1\t1\t1\t2\t10\t20\t100\t30\t90\tgenerated"))
+    assert len(linhas) == 1 and bool(tc.AVISO_DE_IA.search(linhas[0])) is avisa
+    assert tc.linhas_do_tsv("") == [] and tc.linhas_do_tsv(None) == []
+
+
+def test_o_aviso_vale_em_mais_de_um_quadro_e_o_video_e_lido_uma_vez(monkeypatch, tmp_path):
+    # As malas de 31/12/2026: "Feito por IA" no pé da tela o vídeo todo, e o vídeo ia sem o Rótulo de IA.
+    import numpy
+    video, lidos = tmp_path / "v.mp4", []
+    video.write_bytes(b"video")
+    monkeypatch.setattr(tc, "LIGADO", True)
+    monkeypatch.setattr(tc.shutil, "which", lambda programa: "/usr/bin/tesseract")
+    quantos = {"aviso": 2}
+
+    def quadros(caminho, espera, pedaco=None):
+        lidos.append(caminho)
+        return [numpy.full((4, 4), k, numpy.uint8) for k in range(40)]
+
+    def leitura(imagem, limite, conta):
+        k = int(imagem[0, 0])
+        frase = "Feito por IA" if 0 < k <= 4 * quantos["aviso"] and k % 4 == 0 else "Kit de malas"
+        return "level\n" + "\n".join(f"5\t1\t1\t1\t1\t{n}\t0\t0\t9\t9\t90\t{palavra}" for n, palavra in enumerate(frase.split()))
+    monkeypatch.setattr(tc, "_quadros", quadros)
+    monkeypatch.setattr(tc, "_leitura", leitura)
+    monkeypatch.setattr(tc, "QUADROS_DO_AVISO", 10)                 # os quadros 0, 4, 8...
+    assert tc.avisa_que_e_de_ia(str(video)) is True and tc.avisa_que_e_de_ia(str(video)) is True
+    assert lidos == [str(video)]
+    # Lido num quadro só, pode ser engano do leitor. O arquivo novo é lido de novo.
+    quantos["aviso"] = 1
+    video.write_bytes(b"outro video")
+    assert tc.avisa_que_e_de_ia(str(video)) is False and len(lidos) == 2
+    # Sem o arquivo, sem o leitor ou desligado, não.
+    assert tc.avisa_que_e_de_ia(str(tmp_path / "nenhum.mp4")) is False
+    quantos["aviso"] = 2
+    monkeypatch.setattr(tc.shutil, "which", lambda programa: None)
+    video.write_bytes(b"mais um")
+    assert tc.avisa_que_e_de_ia(str(video)) is False and len(lidos) == 2
+
+
+def test_o_aviso_do_criador_liga_o_rotulo_de_ia(monkeypatch, tmp_path):
+    import assistente_shopee_video as asv
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"filmado")
+    anotados = []
+    monkeypatch.setattr(asv.registro_processos, "registrar", lambda *a, **k: anotados.append(a[2]))
+    monkeypatch.setattr(tc, "avisa_que_e_de_ia", lambda caminho: caminho == str(video))
+    textos = asv.com_a_marca_de_ia({"feito_por_ia": False, "sinal_ia": ""}, str(video))
+    assert textos == {"feito_por_ia": True, "sinal_ia": asv.SINAL_DO_AVISO} and anotados == ["pelo aviso escrito no vídeo"]
+    # A estrela e a marca do arquivo dizem antes.
+    monkeypatch.setattr(asv.estrela_da_ia, "no_video", lambda caminho: True)
+    assert asv.sinal_de_ia(str(video)) == asv.SINAL_DA_ESTRELA
+    monkeypatch.setattr(asv.videos, "marca_de_ia", lambda caminho: True)
+    assert asv.sinal_de_ia(str(video)) == asv.SINAL_DO_ARQUIVO
+    monkeypatch.undo()
+    assert asv.sinal_de_ia(str(tmp_path / "nenhum.mp4")) == ""
+
+
 def test_o_que_a_ia_nao_viu_entra_na_lista_dela(monkeypatch):
     anotados = []
     monkeypatch.setattr(tc, "LIGADO", True)

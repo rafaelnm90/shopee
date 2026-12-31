@@ -3869,6 +3869,10 @@ MAXIMO_DO_FATO = 300
 PROCESSO_DA_MELHOR_FRASE = "edição do vídeo: frase do começo escolhida"
 UMA_DAS_OPCOES, A_DA_PRIMEIRA_RESPOSTA, SEM_NENHUMA_FRASE = "uma das opções", "a da 1ª resposta", "nenhuma: o nome no lugar"
 SEM_AS_OPCOES = "a IA não deu as opções"
+# A legenda da fala vem logo depois da frase: nas malas de 31/12/2026, sem as opções da IA, a frase da 1ª resposta era a própria primeira
+# fala ("Vai viajar e quer praticidade..."), e a tela disse a mesma coisa duas vezes seguidas. A vantagem vai no lugar dela.
+REPETE_A_FALA, A_VANTAGEM_NO_LUGAR = "repete a primeira fala", "a vantagem, no lugar da que repete a fala"
+COMECO_DA_FALA, IGUAIS_A_FALA, PARTE_REPETIDA = 1.5, 3, 0.75
 # As opções passam por uma 2ª pergunta, só de quem lê: um tênis abriu com "POV: você esqueceu que o dia tem dez horas" (26/12/2026), que
 # segue todas as regras e não quer dizer nada. Quem escreveu a lista a tinha posto na frente.
 PROCESSO_DE_QUEM_LE = "edição do vídeo: frases do começo lidas de novo"
@@ -4080,19 +4084,32 @@ def por_que_a_frase_do_comeco_nao_serve(frase, nome, formula=False, marcas=(), d
     return ""
 
 
+def repete_a_fala(frase, legendas):
+    """A frase diz o mesmo que a primeira fala do vídeo (a legenda que começa em até COMECO_DA_FALA segundos)?"""
+    primeira = {palavra for inicio, _fim, texto, *_resto in legendas or () if inicio <= COMECO_DA_FALA for palavra in _sem_acento(texto)}
+    com_peso = [palavra for palavra in _sem_acento(frase) if palavra not in PALAVRAS_DE_LIGACAO]
+    iguais = sum(palavra in primeira or any(_mesmo_comeco(palavra, outra) for outra in primeira) for palavra in com_peso)
+    return iguais >= IGUAIS_A_FALA and iguais >= PARTE_REPETIDA * len(com_peso)
+
+
 def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto="", de_novo=None):
     """
     Troca a frase do começo de textos pela primeira das opções (opcoes_da_frase_do_comeco) que serve, na vez da fórmula de
     preferência a que não é da fórmula do vídeo anterior dela (a_ultima_formula). Sem nenhuma, a IA escreve outras uma vez (de_novo), e,
     sem nenhuma outra vez, fica a da 1ª resposta, que ninguém conferiu, menos a que serve para qualquer produto: "Achado incrível que
-    vai facilitar seu dia" abriu o exemplo de um relógio (27/12/2026). O registro diz só qual opção foi ou os porquês fixos. visto: o que
-    a IA vê no vídeo. Muda textos e o devolve.
+    vai facilitar seu dia" abriu o exemplo de um relógio (27/12/2026). A que repete a primeira fala (repete_a_fala) dá lugar à vantagem,
+    quando ela serve de frase. O registro diz só qual opção foi ou os porquês fixos. visto: o que a IA vê no vídeo. Muda textos e o
+    devolve.
     """
+    nomes, falas = f"{nome} {textos.get('nome', '')}", textos.get("legendas")
+
+    def por_que_nao(frase, formula):
+        return (por_que_a_frase_do_comeco_nao_serve(frase, nomes, formula, marcas, _dito(textos, nome), visto)
+                or (REPETE_A_FALA if repete_a_fala(frase, falas) else ""))
     porques, servem = [], []
     for pedir in (lambda: opcoes, de_novo):
         for numero, opcao in enumerate(pedir() if pedir and not servem else [], 1):
-            porque = por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {textos.get('nome', '')}", formula, marcas,
-                                                         _dito(textos, nome), visto)
+            porque = por_que_nao(opcao, formula)
             if porque:
                 porques.append(porque)
             else:
@@ -4102,11 +4119,12 @@ def _com_a_melhor_frase(textos, opcoes, nome, formula=False, marcas=(), visto=""
         numero, textos["gancho"] = next((serve for serve in servem if ultima and qual_formula(serve[1]) != ultima), servem[0])
         registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, UMA_DAS_OPCOES, f"a {numero}ª", ok=True)
         return textos
-    generica = bool(PALAVRAS_GENERICAS & set(_sem_acento(textos.get("gancho"))))
-    if generica:
-        textos["gancho"] = ""
-    registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, SEM_NENHUMA_FRASE if generica else A_DA_PRIMEIRA_RESPOSTA,
-                                 ", ".join(sorted(set(porques))) or SEM_AS_OPCOES, ok=None)
+    qual = A_DA_PRIMEIRA_RESPOSTA
+    if PALAVRAS_GENERICAS & set(_sem_acento(textos.get("gancho"))):
+        qual, textos["gancho"] = SEM_NENHUMA_FRASE, ""
+    elif repete_a_fala(textos.get("gancho"), falas) and textos.get("vantagem") and not por_que_nao(textos["vantagem"], False):
+        qual, textos["gancho"], textos["vantagem"] = A_VANTAGEM_NO_LUGAR, textos["vantagem"], ""
+    registro_processos.registrar("shopee_video", PROCESSO_DA_MELHOR_FRASE, qual, ", ".join(sorted(set(porques))) or SEM_AS_OPCOES, ok=None)
     return textos
 
 

@@ -3083,10 +3083,11 @@ def test_a_edicao_na_hora_sabe_quando_o_video_ja_leva_musica(monkeypatch, vez, m
     assert recebidos[3]["frase"] == "Achei a garrafa"
 
 
-@pytest.mark.parametrize("vez, no_arquivo, dito, estrela, sobe", [
-    ("voz", b"..", False, False, True), ("musica", b"..AIGC..{'Label':'1','ContentProducer':'x'}..", False, False, True),
-    ("", b"..", True, False, True), ("musica", b"..", False, True, True), ("musica", b"..", False, False, False)])
-def test_com_o_rotulo_de_ia_a_legenda_sobe_com_o_cartao_do_app(monkeypatch, tmp_path, vez, no_arquivo, dito, estrela, sobe):
+@pytest.mark.parametrize("vez, no_arquivo, dito, estrela, aviso, sobe", [
+    ("voz", b"..", False, False, False, True), ("musica", b"..AIGC..{'Label':'1','ContentProducer':'x'}..", False, False, False, True),
+    ("", b"..", True, False, False, True), ("musica", b"..", False, True, False, True), ("musica", b"..", False, False, True, True),
+    ("musica", b"..", False, False, False, False)])
+def test_com_o_rotulo_de_ia_a_legenda_sobe_com_o_cartao_do_app(monkeypatch, tmp_path, vez, no_arquivo, dito, estrela, aviso, sobe):
     # Os passos pedem o rótulo no vídeo narrado e no feito por IA, e com ele o cartão do produto sobe: a segunda linha da legenda ficava
     # embaixo dele (visto em 26/12/2026, no vestido que o Rafael não postou).
     import edicao_video
@@ -3094,6 +3095,7 @@ def test_com_o_rotulo_de_ia_a_legenda_sobe_com_o_cartao_do_app(monkeypatch, tmp_
     recebidos, video = [], tmp_path / "v.mp4"
     video.write_bytes(no_arquivo)
     monkeypatch.setattr(asv.estrela_da_ia, "no_video", lambda caminho: estrela)
+    monkeypatch.setattr(asv.texto_do_criador, "avisa_que_e_de_ia", lambda caminho: aviso)
     monkeypatch.setattr(ps, "baixar_foto", lambda endereco: b"foto")
     monkeypatch.setattr(asv.narracao, "narrar_para_postar", lambda *a, **k: vez)
     monkeypatch.setattr(asv.separacao, "separar_para_postar", lambda video, destino: "sem fala")
