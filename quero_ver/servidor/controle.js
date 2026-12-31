@@ -110,7 +110,7 @@ export const VER_EM_TEMPO_REAL = {
     texto: [
       "Com ela, esta TV me conta o que está aberto, em que minuto está e se está em pausa. Com o controle da TV:",
       "1. Entre em Configurações, a engrenagem, e depois em Sistema. Em algumas TVs, Sistema se chama Preferências do dispositivo.",
-      "2. Entre em Sobre e aperte OK 7 vezes em Versão do SO Android TV. Em algumas, esse item se chama Versão do Android TV OS, Build ou Compilação.",
+      "2. Entre em Sobre, desça até Build do SO do Android TV e aperte OK 7 vezes nele, até a TV dizer que você é um desenvolvedor. Se o nome for outro, é o item que tem Build ou Compilação, e não o da Versão.",
       "3. Volte uma tela, entre em Opções do desenvolvedor, ligue a Depuração USB e confirme.",
       "Depois, toque em Já liguei e olhe para a TV, que vai perguntar se permite.",
     ].join("\n\n"),

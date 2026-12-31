@@ -1,0 +1,39 @@
+# Os menus das TVs com Android, que têm de ter os nomes que o passo a passo do Ver em tempo real diz (quero_ver/servidor/controle.js).
+# Roda só neste ramo, sem segredo nenhum.
+name: Quero Ver, menus da TV
+
+on:
+  push:
+    branches: [claude/fervent-hopper-bzw8na]
+    paths: [.github/workflows/quero_ver_menus_da_tv.yml, quero_ver/ajudante/testes/menus.mjs, quero_ver/servidor/controle.js]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quero-ver-menus-da-tv
+  cancel-in-progress: true
+
+jobs:
+  menus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        tv: [android-28;android-tv, android-30;android-tv, android-33;android-tv, android-33;google-tv, android-34;google-tv]
+    env:
+      IMAGEM: system-images;${{ matrix.tv }};x86
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ligar uma TV emulada
+        run: |
+          set -eu
+          bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM"
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM" tv_1080p 5554 -memory 2560 -cores 2
+          sleep 30
+      - name: Os menus dela, com os nomes que o passo a passo diz
+        run: node quero_ver/ajudante/testes/menus.mjs emulator-5554

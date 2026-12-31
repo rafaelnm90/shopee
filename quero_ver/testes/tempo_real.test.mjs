@@ -470,7 +470,7 @@ test("a Google TV que não conta tudo tem o botão Ver em tempo real, com o que 
   assert.equal(botao.rotulo, "Ver em tempo real");
   const { titulo, texto: passos, rotulo, ...depois } = botao.depurar;
   assert.deepEqual([titulo, rotulo, Object.keys(depois)], ["Ligue uma opção na TV, uma vez só", "Já liguei", ["aceitou", "recusou", "fechada", "sumiu"]]);
-  for (const passo of ["Configurações", "Sobre", "OK 7 vezes", "Opções do desenvolvedor", "Depuração USB"]) assert.ok(passos.includes(passo), passo);
+  for (const passo of ["Configurações", "Sobre", "Build do SO do Android TV", "OK 7 vezes", "Opções do desenvolvedor", "Depuração USB"]) assert.ok(passos.includes(passo), passo);
   for (const tela of Object.values(depois)) assert.ok(tela.titulo && tela.texto && tela.rotulo);
 
   assert.deepEqual(await cartao(1, { ...SO_O_CONTROLE, depurou: false }), ["Ela deixou de me contar em tempo real o que mostra. Toque em Ver em tempo real para ligar de novo.", botao]);

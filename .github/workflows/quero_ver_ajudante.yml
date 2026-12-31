@@ -5,7 +5,7 @@ name: Quero Ver, ajudante da TV
 on:
   push:
     branches: [claude/fervent-hopper-bzw8na]
-    paths: [.github/workflows/quero_ver_ajudante.yml, "quero_ver/ajudante/**"]
+    paths: [.github/workflows/quero_ver_ajudante.yml, "quero_ver/ajudante/**", "!quero_ver/ajudante/testes/menus.mjs"]
 
 permissions:
   contents: read
