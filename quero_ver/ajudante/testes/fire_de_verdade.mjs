@@ -9,13 +9,13 @@
  */
 
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { peloSom } from "../../servidor/a_fundo.js";
 import { olhadaCerta } from "../../servidor/tv.js";
-import { aparelho, dizer, esperar } from "./aparelho.mjs";
+import { aparelho, dizer, esperar, identidadeConhecida } from "./aparelho.mjs";
 import { compilar } from "./compilar.mjs";
 
 const tv = aparelho(process.argv[2]);
@@ -23,19 +23,6 @@ const classes = compilar(resolve("classes")).split(":").map((parte) => resolve(p
 
 /** Um celular novo, que nenhuma TV conhece: a pasta em que o ajudante guarda quem ele é. */
 const celularNovo = () => mkdtempSync(join(tmpdir(), "celular-"));
-
-/**
- * O celular que esta TV já conhece. Quem escreve a lista dos que ela conhece é o emulador, e o Android dela não consegue pôr
- * mais ninguém ali, nem com a caixinha marcada: nela está só o adb desta máquina, e o celular usa a chave dele.
- */
-function celularConhecido() {
-  const pasta = celularNovo();
-  const chave = join(homedir(), ".android", "adbkey");
-  const [certificado, cofre] = ["certificado.pem", "identidade.p12"].map((nome) => join(pasta, nome));
-  execFileSync("openssl", ["req", "-new", "-x509", "-key", chave, "-subj", "/CN=adb", "-days", "30", "-out", certificado]);
-  execFileSync("openssl", ["pkcs12", "-export", "-inkey", chave, "-in", certificado, "-name", "ajudante", "-passout", "pass:quero-ver", "-out", cofre]);
-  return pasta;
-}
 
 /** Roda o ajudante de fora do celular, na pasta dele, com os `dados` do pedido (Olhar.java). O `aoDizer` recebe o que ele vai dizendo. */
 const rodar = (pasta, pedido, { aoDizer = () => {}, dados = [] } = {}) => new Promise((pronto, falhou) => {
@@ -70,7 +57,7 @@ async function aceitar(vez) {
   await tv.tocar(SIM, 20);
 }
 
-const conhecido = celularConhecido();
+const conhecido = dirname(identidadeConhecida());
 const olhar = async (leituras = {}) => {
   const vista = JSON.parse(await rodar(conhecido, "olhar", { dados: [JSON.stringify(leituras)] }));
   dizer(JSON.stringify(vista).slice(0, 1500));

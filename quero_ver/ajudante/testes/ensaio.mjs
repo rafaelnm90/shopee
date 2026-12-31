@@ -5,12 +5,13 @@
  *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na
  *   tela de uma Fire TV de mentira e passar uma mistura nela, tirar as duas e desligar o ajudante;
  * - "tempo": achar nos menus da TV, em português, o que o Ver em tempo real manda fazer neles, ligar a leitura, pausar e dar o play pelo
- *   aviso e pelo cartão e deixar a TV passar uma mistura sozinha, com uma pausa mais comprida que o episódio;
+ *   aviso e pelo cartão, deixar a TV passar uma mistura sozinha, com uma pausa mais comprida que o episódio, e responder à pergunta da TV
+ *   que esqueceu o celular;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
- * Para o "tempo", a depuração da TV atende na porta 5555 desta máquina, com o adb dela mandando em tudo (adb root).
+ * Para o "tempo", a depuração da TV atende na porta 5555 desta máquina.
  *
  * Uso: TRECHO=tvs node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o
  * adb lhes dá e, os outros, as versões 101 a 104 dele, com a mesma assinatura: o servidor trata as antigas de outro jeito, e estas
@@ -26,7 +27,7 @@ import { PRONTOS, versaoPronta } from "../../ferramentas/empacotar.mjs";
 import { VER_EM_TEMPO_REAL } from "../../servidor/controle.js";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
-import { aparelho, dizer, esperar } from "./aparelho.mjs";
+import { aparelho, dizer, esperar, identidadeConhecida } from "./aparelho.mjs";
 import { abrirFire, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 const { _android } = createRequire(import.meta.url)("playwright");
@@ -362,8 +363,18 @@ await parte("baixar e instalar pelo Chrome", async () => {
 });
 if (falhas) celular.adb("install", "-r", APK);
 
+/** O celular passa a ser um que a depuração da TV emulada já conhece, já que ela não consegue guardar mais ninguém (aparelho.mjs). */
+function serConhecido() {
+  const daqui = "/data/local/tmp/identidade.p12";
+  celular.adb("push", identidadeConhecida(), daqui);
+  celular.shell(`chmod 644 ${daqui}; run-as ${AJUDANTE} sh -c 'mkdir -p files && cp ${daqui} files/'; rm ${daqui}`);
+}
+/** O código que a TV mostra para se ligar ao celular. */
+const oCodigo = async () => (await tv.achar(/^[0-9A-F]( ?[0-9A-F]){5}$/i)).texto.replaceAll(" ", "");
+
 // O Chrome, que o Android fechou na instalação, abre de novo na mesma página.
 const ligou = await parte("ligar: o convite, a TV, o código e as permissões", async () => {
+  if (TRECHO === "tempo") serConhecido();
   // O celular emulado acha que tem um teclado de verdade, e não abriria o da tela.
   celular.shell("settings put secure show_ime_with_hard_keyboard 1");
   await chromeNaFrente();
@@ -378,15 +389,14 @@ const ligou = await parte("ligar: o convite, a TV, o código e as permissões", 
   await celular.tocarEm(daTv);
   await celular.achar("Digite o código da TV");
   celular.foto("o código");
-  const { texto: codigo } = await tv.achar(/^[0-9A-F]( ?[0-9A-F]){5}$/i);
+  const codigo = await oCodigo();
   tv.foto("codigo na TV");
   // Primeiro um código errado, e depois o certo.
-  const errado = codigo.replaceAll(" ", "").replace(/.$/, (n) => (n === "0" ? "1" : "0"));
-  celular.shell(`input text ${errado}`);
+  celular.shell(`input text ${codigo.replace(/.$/, (n) => (n === "0" ? "1" : "0"))}`);
   await celular.tocar(/^Pronto$/);
   await celular.achar("Não é esse código");
   celular.foto("codigo errado");
-  celular.shell(`input text ${codigo.replaceAll(" ", "")}`);
+  celular.shell(`input text ${codigo}`);
   await celular.tocar(/^Pronto$/);
   await celular.achar("Faltam duas permissões");
   await celular.tocar(/^Permitir$/);
@@ -765,15 +775,40 @@ if (ligou && TRECHO === "tvs") {
   });
 }
 
-/** A TV passa a falar português, como a de quem vai usar isto. O Android dela se refaz, sem esquecer de nada. */
+/**
+ * Os aplicativos da própria TV passam a falar português, como na de quem vai usar isto. Trocar o idioma dela inteira, daqui, não se pode, e
+ * quem não troca o do aplicativo vai pelos menus.
+ */
 async function porATvEmPortugues() {
-  const fala = () => tv.shell("am get-config 2> /dev/null | head -1; true");
-  if (/\bpt-/.test(fala())) return;
-  tv.shell("setprop persist.sys.locale pt-BR; setprop sys.boot_completed 0; setprop ctl.restart zygote");
-  await ate("a TV fala português", () => tv.shell("getprop sys.boot_completed") === "1" && fala().match(/\bpt-r\w+/)?.[0], 180);
-  await esperar(15_000);
+  const dosMenus = tv.shell("cmd package resolve-activity --brief -a android.settings.SETTINGS | tail -1").split("/")[0];
+  for (const pacote of [dosMenus, "com.android.systemui"]) {
+    dizer("o idioma de", pacote, tv.shell(`cmd locale set-app-locales ${pacote} --user 0 --locales pt-BR 2>&1; cmd locale get-app-locales ${pacote} --user 0 2>&1; true`));
+  }
+  await abrirOsMenus();
+  if (/Sistema|Preferências do dispositivo/.test(tv.escrito())) return;
+  dizer("a TV segue noutro idioma:", tv.escrito());
+  await noMenu((nome) => /^(System|Device Preferences)$/.test(nome));
+  await noMenu((nome) => /^Languages?$/.test(nome));
+  await noMenu((nome) => /^Português \(Brasil\)$/.test(nome));
+  await esperar(10_000);
+  await abrirOsMenus();
+}
+/** As configurações da TV, na primeira tela delas. */
+async function abrirOsMenus() {
+  tv.shell("input keyevent HOME; am start --activity-clear-task -a android.settings.SETTINGS");
+  await esperar(6000);
 }
 
+/** O que está escrito no item do menu em que o controle da TV está. A tela que ainda muda não se deixa ler. */
+async function escolhido() {
+  for (let vez = 0; vez < 8; vez++, await esperar(700)) {
+    const agora = tv.tela();
+    const { esquerda, direita, alto, embaixo } = agora.find((no) => no.focado) || {};
+    const nomes = agora.filter((no) => no.texto && no.x >= esquerda && no.x <= direita && no.y >= alto && no.y <= embaixo).map((no) => no.texto);
+    if (nomes.length) return nomes;
+  }
+  return [];
+}
 /**
  * Com o controle da TV, desce pela lista em que ela está, e depois sobe, até um item que `serve`, e aperta OK nele tantas `vezes`. Devolve
  * o nome que ela lhe dá.
@@ -782,10 +817,8 @@ async function noMenu(serve, vezes = 1) {
   const passou = new Set();
   for (const tecla of ["DPAD_DOWN", "DPAD_UP"]) {
     // Quem repete o mesmo item chegou ao fim da lista.
-    for (let vez = 0, iguais = 0, antes = ""; vez < 50 && iguais < 3; vez++) {
-      const agora = tv.tela();
-      const { esquerda, direita, alto, embaixo } = agora.find((no) => no.focado) || {};
-      const nomes = agora.filter((no) => no.texto && no.x >= esquerda && no.x <= direita && no.y >= alto && no.y <= embaixo).map((no) => no.texto);
+    for (let vez = 0, iguais = 0, antes = ""; vez < 60 && iguais < 2; vez++) {
+      const nomes = await escolhido();
       nomes.forEach((nome) => passou.add(nome));
       if (nomes.some(serve)) {
         if (vezes) tv.shell(`input keyevent${" DPAD_CENTER".repeat(vezes)}`);
@@ -793,7 +826,7 @@ async function noMenu(serve, vezes = 1) {
         dizer("no menu da TV:", [...passou].join(" | "));
         return nomes.find(serve);
       }
-      iguais = nomes.length && nomes.join() === antes ? iguais + 1 : 0;
+      iguais = nomes.join() === antes ? iguais + 1 : 0;
       antes = nomes.join();
       tv.shell(`input keyevent ${tecla}`);
       await esperar(300);
@@ -802,51 +835,13 @@ async function noMenu(serve, vezes = 1) {
   throw new Error(`o menu da TV não tem o que se procura: ${[...passou].join(" | ")}`);
 }
 
-/**
- * A chave pública de um celular, pelo módulo dela, como o adb a escreve: o tamanho, o oposto do inverso, o módulo, o resto de Montgomery e
- * o expoente, cada número do fim para o começo.
- */
-function chaveDoAdb(modulo) {
-  const n = BigInt(`0x${modulo}`);
-  let inverso = 1n;
-  for (let vez = 0; vez < 5; vez++) inverso = BigInt.asUintN(32, inverso * (2n - n * inverso));
-  const aoContrario = (numero, bytes) => Buffer.from(numero.toString(16).padStart(bytes * 2, "0"), "hex").reverse();
-  return Buffer.concat([[64n, 4], [BigInt.asUintN(32, -inverso), 4], [n, 256], [2n ** 4096n % n, 256], [65537n, 4]].map(([numero, bytes]) => aoContrario(numero, bytes))).toString("base64");
-}
-/**
- * Põe o celular entre os que a TV conhece. Na de verdade, é a caixinha marcada na pergunta que faz isso; na emulada, a lista é do
- * emulador, e o Android dela não consegue mexer nela (fire_de_verdade.mjs).
- */
-function aTvLembraDoCelular() {
-  const cofre = celular.adb("exec-out", "run-as", AJUDANTE, "cat", "files/identidade.p12");
-  const certificado = execFileSync("openssl", ["pkcs12", "-legacy", "-passin", "pass:quero-ver", "-nokeys", "-clcerts"], { input: cofre });
-  const modulo = execFileSync("openssl", ["x509", "-noout", "-modulus"], { input: certificado }).toString().trim().replace("Modulus=", "");
-  tv.shell(`(echo; echo '${chaveDoAdb(modulo)} celular') >> /data/misc/adb/adb_keys`);
-}
-/** Responde à pergunta da depuração, na tela da TV, como o celular manda. */
-async function aceitarNaTv() {
-  const SIM = /^(Permitir|OK)$/i;
-  await celular.achar("Olhe para a TV", 40);
-  celular.foto("olhe para a TV que pergunta");
-  await tv.achar(SIM, 40);
-  dizer("a pergunta na TV:", tv.escrito());
-  const caixinha = () => tv.tela().find((no) => no.classe === "CheckBox");
-  conferir("a caixinha se chama Sempre permitir", /^Sempre permitir/.test(caixinha()?.texto), caixinha()?.texto);
-  await tv.tocarEm(caixinha());
-  conferir("e ficou marcada", caixinha()?.marcado);
-  tv.foto("a TV pergunta");
-  aTvLembraDoCelular();
-  await tv.tocar(SIM, 20);
-}
-
 if (ligou && TRECHO === "tempo") {
   await parte("os menus da TV têm os nomes que o Ver em tempo real diz", async () => {
     await porATvEmPortugues();
     const { texto: passos } = VER_EM_TEMPO_REAL.depurar;
     const oNomeDela = (nome) => conferir(`os passos dizem "${nome}"`, passos.includes(nome));
     const desenvolvedor = () => tv.shell("settings get global development_settings_enabled") === "1";
-    tv.shell("settings put global development_settings_enabled 0; am start -a android.settings.SETTINGS");
-    await esperar(6000);
+    tv.shell("settings put global development_settings_enabled 0");
     tv.foto("as configurações da TV");
     oNomeDela(await noMenu((nome) => /^(Sistema|Preferências do dispositivo)$/.test(nome)));
     oNomeDela(await noMenu((nome) => /^Sobre$/.test(nome)));
@@ -871,14 +866,13 @@ if (ligou && TRECHO === "tempo") {
     tv.shell("input keyevent HOME");
   });
 
-  const lendo = await parte("ligar a leitura da Google TV: ela pergunta uma vez, e o cartão passa a dizer o que está nela", async () => {
+  const lendo = await parte("ligar a leitura da Google TV que já conhece o celular: o cartão passa a dizer o que está nela", async () => {
     tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei posicao 600 --ei duracao 3000");
     await abrirOAjudante();
     await tocarRolando(/^Ver em tempo real$/, 60);
     await celular.achar(VER_EM_TEMPO_REAL.depurar.titulo);
     celular.foto("os passos na TV");
     await tocarRolando(/^Já liguei$/);
-    if (tv.shell("getprop ro.adb.secure") === "1") await aceitarNaTv();
     await celular.achar(VER_EM_TEMPO_REAL.depurar.aceitou.titulo, 90);
     celular.foto("a leitura ligada");
     conferir("a TV não vai esquecer o celular", tv.shell("settings get global adb_allowed_connection_time") === "0");
@@ -944,6 +938,40 @@ if (ligou && TRECHO === "tempo") {
     await ate("o Pular do cartão abriu o terceiro", tocaNaTv("BoJack Horseman"), 60);
     await ate("acabou", temAviso(/^O sorteio automático de Desenho acabou:/), 180);
     conferir("marcou os que viu até o fim, e não o que pulou", (await vistos()) === "1, nada, 1", await vistos());
+  });
+
+  if (lendo) await parte("a TV que esqueceu o celular: ela dá outro código e pergunta, na tela, se permite a leitura", async () => {
+    // Sem a identidade que tinha, ele faz outra, que a TV não conhece.
+    celular.shell(`input keyevent HOME; am force-stop ${AJUDANTE}; run-as ${AJUDANTE} rm files/identidade.p12`);
+    await abrirOAjudante();
+    await rolarAte("A TV esqueceu este celular.", 60);
+    celular.foto("a TV esqueceu o celular");
+    await tocarRolando(/^Pôr outra TV$/);
+    await celular.tocar(/ \(já ligada\)$/, 90);
+    await celular.achar("Digite o código da TV");
+    celular.shell(`input text ${await oCodigo()}`);
+    await celular.tocar(/^Pronto$/);
+    await celular.achar("Tudo ligado");
+    await tocarRolando(/^Ver em tempo real$/, 60);
+    await tocarRolando(/^Já liguei$/);
+    const { aceitou, recusou } = VER_EM_TEMPO_REAL.depurar;
+    let perguntas = 0;
+    await ate("o celular diz no que deu", async () => {
+      const naTela = tv.tela();
+      const sim = naTela.find(({ texto }) => /^(Permitir|Allow|OK)$/i.test(texto));
+      if (!sim) return celular.tela().find(({ texto }) => [aceitou.titulo, recusou.titulo].includes(texto))?.texto;
+      perguntas++;
+      dizer("a pergunta na TV:", tv.escrito(), "| no celular:", celular.escrito());
+      tv.foto(`a pergunta na TV ${perguntas}`);
+      celular.foto(`olhe para a TV que pergunta ${perguntas}`);
+      const caixinha = naTela.find((no) => no.classe === "CheckBox");
+      conferir("a caixinha tem o nome que o celular diz", /^Sempre permitir/.test(caixinha?.texto), caixinha?.texto);
+      // Na primeira vez, a pessoa se esquece dela.
+      if (perguntas > 1) await tv.tocarEm(caixinha);
+      await tv.tocarEm(sim);
+    }, 180);
+    conferir("a emulada não lembra de ninguém, e na terceira vez ele para de incomodar", perguntas === 3, perguntas);
+    celular.foto("a TV que não lembra");
   });
 }
 

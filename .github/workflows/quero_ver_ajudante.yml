@@ -35,18 +35,16 @@ jobs:
         run: |
           set -eu
           bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM_DO_CELULAR" "$IMAGEM_DA_TV"
-          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM_DA_TV" tv_1080p 5554 -memory 2560 -cores 2 -change-locale pt-BR & TV=$!
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM_DA_TV" tv_1080p 5554 -memory 2560 -cores 2 & TV=$!
           bash quero_ver/ajudante/testes/emulador.sh celular "$IMAGEM_DO_CELULAR" pixel_7 5556 -memory 4096 -cores 2 -change-locale pt-BR & CELULAR=$!
           wait $TV; wait $CELULAR
       - name: Abrir as portas da TV para o celular e montar o ajudante
         run: |
           set -eu
-          # Sem a depuração pela rede, a TV fecha a pergunta por não ver um cabo USB. Cada um dos dois comandos derruba as portas abertas.
-          for comando in root "tcpip 5555"; do
-            adb -s emulator-5554 $comando
-            sleep 3
-            adb -s emulator-5554 wait-for-device
-          done
+          # Sem a depuração pela rede, a TV fecha a pergunta por não ver um cabo USB. Isto derruba as portas já abertas.
+          adb -s emulator-5554 tcpip 5555
+          sleep 3
+          adb -s emulator-5554 wait-for-device
           # O celular emulado vê esta máquina como 10.0.2.2, e as portas dela levam à TV.
           adb -s emulator-5554 forward tcp:6467 tcp:6467
           adb -s emulator-5554 forward tcp:8009 tcp:8009
