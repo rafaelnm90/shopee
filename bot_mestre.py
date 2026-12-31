@@ -3362,7 +3362,8 @@ async def linha_da_segunda_chance(tipo):
         logger.warning(f"⚠️ Segunda chance ({tipo}): o link do produto não converteu; a isca vai sem ela.")
         return ""
     logger.info(f"🎟️ Segunda chance ({tipo}): o produto de um pedido não pago de ontem vai no post da isca.")
-    nome = rotinas.nome_na_segunda_chance(produto["nome"])
+    # Encurtado como o do achadinho: em 31/12/2026 o nome foi ao Viral acabando em "Para", a palavra solta do corte.
+    nome = limpar_nome_produto(produto["nome"], rotinas.MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE)
     return f"{rotinas.TEXTO_DA_SEGUNDA_CHANCE.format(nome=nome)}\n{convertido}"
 
 
