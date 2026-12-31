@@ -4,6 +4,7 @@ import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -25,9 +26,13 @@ import org.json.JSONObject;
  * qual aplicativo está na frente, e a do Google Cast, que conta o que está tocando nos aplicativos que deixam. A do controle só
  * atende o celular que digitou o código dela.
  *
+ * O serviço de controle das mais novas, da versão 7.1 em diante, diz sempre o nome dele mesmo no lugar do aplicativo da frente, e
+ * quase nenhum streaming conta algo ao Cast. Na que a pessoa liga também a depuração, é por ali que vêm o aplicativo, o ponto e a
+ * pausa (Android.java).
+ *
  * O protocolo do controle é o da biblioteca androidtvremote2 (https://pypi.org/project/androidtvremote2/).
  */
-final class GoogleTv extends Tv {
+final class GoogleTv extends Android {
     static final int COMANDOS = 6466;
     static final int CODIGO = 6467;
 
@@ -46,11 +51,15 @@ final class GoogleTv extends Tv {
     private static final int ABRIR = 90;
     /** O que este controle diz saber fazer: ping, botões, texto, ligar, volume e links. É o "texto" que faz a TV dizer o aplicativo da frente. */
     private static final int RECURSOS = 1 | 2 | 4 | 32 | 64 | 512;
+    /** As teclas do controle remoto, pelo número que o Android dá a cada uma, e o toque curto. */
+    private static final int TOCAR = 126;
+    private static final int PAUSAR = 127;
     /**
-     * A tecla de ligar e desligar, num toque só: a que só acorda, a TV ignora. Vai apenas à que acabou de dizer que está desligada, como
-     * faz o Home Assistant (https://pypi.org/project/homeassistant/, androidtv_remote).
+     * A de ligar e desligar: a que só acorda, a TV ignora. Vai apenas à que acabou de dizer que está desligada, como faz o Home Assistant
+     * (https://pypi.org/project/homeassistant/, androidtv_remote).
      */
-    private static final Mensagem LIGAR = new Mensagem().com(1, 26).com(2, 3);
+    private static final int LIGAR = 26;
+    private static final int UM_TOQUE = 3;
 
     /** E os da conversa do código. */
     private static final int PEDIDO = 10;
@@ -69,6 +78,11 @@ final class GoogleTv extends Tv {
     /** Quanto o controle continua ligado depois de um pedido, para ela o atender antes de ele sumir. */
     private static final int ESPERA_DO_PEDIDO = 2000;
     private static final Pattern NOME_DA_TV = Pattern.compile("CN=((?:[^,\\\\]|\\\\.)+)");
+
+    /** O Android esquece o celular aceito que fica sete dias longe da TV, a não ser com este ajuste, que é o mesmo das opções dela. */
+    private static final String NAO_ESQUECER = "settings put global adb_allowed_connection_time 0";
+    /** De que marca, modelo e Android ela é, e os aplicativos que a pessoa instalou: é onde se aprende o código de cada streaming. */
+    private static final String COMO_E = "getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; pm list packages -3";
 
     GoogleTv(Rede rede, Identidade identidade, JSONObject ficha) {
         super(rede, identidade, ficha);
@@ -139,22 +153,93 @@ final class GoogleTv extends Tv {
         return bytes[0] == 0 ? java.util.Arrays.copyOfRange(bytes, 1, bytes.length) : bytes;
     }
 
-    @Override public Map<String, Object> olhar() throws IOException {
+    @Override public Map<String, Object> olhar(JSONObject leituras) throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
-        JSONObject cru = new JSONObject();
-        peloControle(vista, null);
-        String semCast = "";
-        if (Boolean.TRUE.equals(vista.get("ligada"))) {
-            try {
-                Cast.olhar(rede, identidade, endereco, vista, cru);
-            } catch (IOException | JSONException e) {
-                // Fica o que o controle disse: o aplicativo da frente.
-                semCast = " " + e;
+        try {
+            peloControle(vista, null, false);
+            JSONObject cru = new JSONObject().put("modelo", vista.remove("modelo"));
+            if (ligada(vista)) {
+                if (ficha.optBoolean("depura")) pelaDepuracao(vista, leituras, cru);
+                peloCast(vista, cru);
             }
+            vista.put("cru", cru.toString());
+        } catch (JSONException e) {
+            throw new IOException(e);
         }
-        vista.put("cru", cru + semCast);
         aprenderWifi(this::wifiDela);
         return vista;
+    }
+
+    private static boolean ligada(Map<String, Object> vista) {
+        return Boolean.TRUE.equals(vista.get("ligada"));
+    }
+
+    /** O que só a depuração conta: o aplicativo de verdade, o ponto e a pausa. O `depurou` diz se ela atendeu desta vez. */
+    private void pelaDepuracao(Map<String, Object> vista, JSONObject leituras, JSONObject cru) throws JSONException {
+        vista.put("depurou", false);
+        try (Adb adb = entrar(null)) {
+            Map<String, Object> dela = mostrar(adb, leituras);
+            cru.put("depuracao", new JSONObject((String) dela.remove("cru")));
+            // Sem ninguém na frente, como numa troca de tela, fica o que o controle disse.
+            if (dela.get("app").equals("")) dela.remove("app");
+            vista.putAll(dela);
+            vista.put("depurou", true);
+        } catch (NaoConhece e) {
+            // A pessoa tirou a permissão dele: volta a ser como antes de ela ligar.
+            ficha.put("depura", false);
+        } catch (IOException e) {
+            cru.put("semDepuracao", e.toString());
+        }
+    }
+
+    /**
+     * O que o Cast conta. Ele pode ainda estar com o que outro aplicativo tocou, e só completa a depuração, que não diz a duração, no mesmo
+     * título.
+     */
+    private void peloCast(Map<String, Object> vista, JSONObject cru) throws JSONException {
+        Map<String, Object> dele = new LinkedHashMap<>();
+        try {
+            Cast.olhar(rede, identidade, endereco, dele, cru);
+        } catch (IOException | JSONException e) {
+            cru.put("semCast", e.toString());
+        }
+        boolean contou = vista.containsKey("tocando") || vista.containsKey("titulo");
+        if (!contou || (vista.containsKey("titulo") && vista.get("titulo").equals(dele.get("titulo")))) dele.forEach(vista::putIfAbsent);
+    }
+
+    /** Pela depuração, dá para conferir se o aplicativo atendeu. Sem ela, vai a tecla do controle, e fica por isso. */
+    @Override public void apertar(boolean tocar) throws IOException {
+        try {
+            if (ficha.optBoolean("depura")) {
+                try (Adb adb = entrar(null)) {
+                    teclar(adb, tocar);
+                    return;
+                } catch (IOException e) {
+                    // Não atendeu por ali.
+                }
+            }
+            Map<String, Object> vista = new LinkedHashMap<>();
+            peloControle(vista, tecla(tocar ? TOCAR : PAUSAR), false);
+            if (!ligada(vista)) throw new IOException(CONTINUA_DESLIGADA);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    @Override public String depurar(Pessoa pessoa) throws IOException, InterruptedException {
+        // A porta da depuração é igual em qualquer Android da casa: antes de bater nela, quem atende neste endereço prova que é esta TV.
+        peloControle(new LinkedHashMap<>(), null, false);
+        try {
+            if (!serAceito(pessoa)) return null;
+        } catch (ConnectException | SocketTimeoutException e) {
+            throw new FaltaPreparar(e.toString());
+        }
+        try (Adb adb = entrar(null)) {
+            ficha.put("depura", true);
+            return adb.rodar(NAO_ESQUECER + "; " + COMO_E).trim();
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
     }
 
     private String wifiDela() throws IOException, JSONException {
@@ -166,24 +251,33 @@ final class GoogleTv extends Tv {
 
     @Override public String abrir(JSONObject pedido) throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
-        peloControle(vista, pedido);
-        return Boolean.TRUE.equals(vista.get("ligada")) ? "pedi para abrir" : CONTINUA_DESLIGADA;
+        Mensagem link = new Mensagem().com(ABRIR, new Mensagem().com(1, pedido.optString("link")));
+        peloControle(vista, link, pedido.optBoolean("acordar"));
+        return ligada(vista) ? "pedi para abrir" : CONTINUA_DESLIGADA;
+    }
+
+    private static Mensagem tecla(int qual) {
+        return new Mensagem().com(TECLA, new Mensagem().com(1, qual).com(2, UM_TOQUE));
     }
 
     /**
-     * O controle conta as duas coisas assim que é ligado: se a TV está ligada e o aplicativo da frente. O `pedido` é o que ela tem para
-     * abrir (Tv.java), e para isso basta ela estar ligada.
+     * O controle conta as duas coisas assim que é ligado: se a TV está ligada e o aplicativo da frente. O `pedido` é o que se manda a ela
+     * em seguida, um endereço ou uma tecla, e para isso basta ela estar ligada; null é só olhar. Com o `acordar`, a desligada é ligada
+     * antes.
      */
-    private void peloControle(Map<String, Object> vista, JSONObject pedido) throws IOException {
+    private void peloControle(Map<String, Object> vista, Mensagem pedido, boolean acordar) throws IOException {
         boolean acordou = false;
         try (SSLSocket tv = identidade.ligar(rede, endereco, COMANDOS)) {
             DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
             long recursos = RECURSOS;
-            while (!vista.containsKey("ligada") || (pedido == null && Boolean.TRUE.equals(vista.get("ligada")) && !vista.containsKey("app"))) {
+            while (!vista.containsKey("ligada") || (pedido == null && ligada(vista) && !vista.containsKey("app"))) {
                 Mensagem veio = Mensagem.receber(entrada);
                 Mensagem resposta = new Mensagem();
                 if (veio.tem(CONFIGURAR)) {
                     recursos &= veio.dentro(CONFIGURAR).inteiro(1);
+                    // A marca, o modelo e a versão do serviço dela.
+                    Mensagem dela = veio.dentro(CONFIGURAR).dentro(2);
+                    vista.put("modelo", String.join(" ", dela.texto(2), dela.texto(1), dela.texto(6)).trim());
                     Mensagem quem = new Mensagem().com(3, 1).com(4, "1").com(5, "atvremote").com(6, "1.0.0");
                     resposta.com(CONFIGURAR, new Mensagem().com(1, recursos).com(2, quem));
                 } else if (veio.tem(ATIVAR)) {
@@ -192,9 +286,8 @@ final class GoogleTv extends Tv {
                     resposta.com(PONG, new Mensagem().com(1, veio.dentro(PING).inteiro(1)));
                 } else if (veio.tem(LIGADA)) {
                     boolean ligada = veio.dentro(LIGADA).inteiro(1) != 0;
-                    boolean acordar = !ligada && !acordou && pedido != null && pedido.optBoolean("acordar");
-                    if (acordar) {
-                        resposta.com(TECLA, LIGAR);
+                    if (!ligada && acordar && !acordou) {
+                        resposta = tecla(LIGAR);
                         tv.setSoTimeout(ESPERA_DA_TV);
                         acordou = true;
                     } else vista.put("ligada", ligada);
@@ -204,9 +297,9 @@ final class GoogleTv extends Tv {
                 byte[] volta = resposta.comTamanho();
                 if (volta.length > 1) tv.getOutputStream().write(volta);
             }
-            if (pedido == null || !Boolean.TRUE.equals(vista.get("ligada"))) return;
+            if (pedido == null || !ligada(vista)) return;
             if (acordou) esperar(ACORDANDO);
-            tv.getOutputStream().write(new Mensagem().com(ABRIR, new Mensagem().com(1, pedido.optString("link"))).comTamanho());
+            tv.getOutputStream().write(pedido.comTamanho());
             tv.setSoTimeout(ESPERA_DO_PEDIDO);
             while (true) Mensagem.receber(entrada);
         } catch (SocketTimeoutException e) {

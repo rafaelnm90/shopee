@@ -1,3 +1,3 @@
 #!/bin/sh
-# O nome que a pessoa deu à Fire TV de mentira.
+# O nome que a pessoa deu à Fire TV de mentira. O que muda nos ajustes, quem anota é a própria TV, pelo comando que o celular mandou.
 [ "$*" = "get global device_name" ] && echo "Fire TV do quarto"

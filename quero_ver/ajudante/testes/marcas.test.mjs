@@ -1,6 +1,6 @@
 /**
- * A LG, a Samsung e a Fire TV do ajudante contra as TVs de mentira: ligar, ouvir um não, ser esquecido e contar o que mostram. O
- * código é o do aplicativo, compilado para fora do Android.
+ * O ajudante contra as TVs de mentira da LG, da Samsung, da Fire TV e da Google TV: ligar, ouvir um não, ser esquecido, contar o que
+ * mostram, abrir algo nelas, pausar e tocar. O código é o do aplicativo, compilado para fora do Android.
  *
  * Pede um javac e, no JSON_JAR, a org.json (https://repo1.maven.org/maven2/org/json/json/).
  */
@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { compilar } from "./compilar.mjs";
-import { abrirFire, abrirGoogle, abrirGoogleConhecida, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
+import { abrirFire, abrirGoogle, abrirGoogleComDepuracao, abrirGoogleConhecida, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 describe("as outras marcas", { concurrency: 4 }, () => {
   let classes;
@@ -25,9 +25,9 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   after(() => rmSync(classes, { recursive: true }));
 
   /**
-   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, foto, ficha,
-   * mudarFicha, wifi, atende, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma. O `relato`
-   * do celular é o da última procura.
+   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, apertar, depurar,
+   * foto, ficha, mudarFicha, wifi, atende, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma.
+   * O `relato` do celular é o da última procura, e o `cru`, o da última olhada.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -53,12 +53,19 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         if (!escrito) return { erro };
         const { cru, ...vista } = JSON.parse(escrito);
         assert.ok(cru, "a resposta como veio vai junto");
+        celular.cru = JSON.parse(cru);
         return vista;
       },
       /** Abre na TV o que o servidor mandaria, {link, aplicativos, acordar, pedidos}, e devolve o que ela respondeu. */
       abrir: async (pedido) => {
         const { escrito, erro } = await rodar("abrir", tipo, endereco, JSON.stringify(pedido));
         return escrito.trim() || erro;
+      },
+      /** Aperta "tocar" ou "pausar" na TV, e devolve o erro da que não atendeu. */
+      apertar: async (tecla) => (await rodar("apertar", tipo, endereco, tecla)).erro,
+      depurar: async () => {
+        const { escrito, erro } = await rodar("depurar", tipo, endereco);
+        return escrito.trim() + erro;
       },
       /** A foto da tela da TV, em bytes, ou o erro de quem não a deu. */
       foto: async () => {
@@ -399,6 +406,165 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       assert.equal(await celular.abrir({ link, acordar: true }), "continua desligada", tecla);
       assert.deepEqual(tv.mandou.splice(0), ["tecla 26"], tecla);
     }
+  }));
+
+  test("pausar e tocar na LG, só com um vídeo aberto", com("lg", abrirLg, {}, async (tv, celular) => {
+    await celular.ligar();
+    assert.equal(await celular.apertar("pausar"), "");
+    assert.equal(tv.tocando, "paused");
+    assert.equal(await celular.apertar("tocar"), "");
+    assert.equal(tv.tocando, "playing");
+    tv.tocando = "";
+    assert.match(await celular.apertar("pausar"), /"type":"error"/);
+    tv.chaves.clear();
+    assert.match(await celular.apertar("pausar"), /NaoConhece/);
+  }));
+
+  for (const nova of [true, false]) {
+    test(`pausar e tocar na Samsung${nova ? "" : " antiga"}`, com("samsung", abrirSamsung, { nova }, async (tv, celular) => {
+      await celular.ligar();
+      assert.equal(await celular.apertar("pausar"), "");
+      assert.equal(await celular.apertar("tocar"), "");
+      assert.deepEqual(tv.teclas, ["KEY_PAUSE", "KEY_PLAY"]);
+      if (nova) {
+        Object.assign(tv, { aceita: false, chave: "outra" });
+        assert.match(await celular.apertar("pausar"), /NaoConhece/);
+      }
+      // No endereço dela está a de outra casa: a tecla não é para ela.
+      celular.mudarFicha({ id: "a de casa" });
+      assert.match(await celular.apertar("pausar"), /quem atende neste endereço é outra TV/);
+      assert.equal(tv.teclas.length, 2);
+    }));
+  }
+
+  test("pausar e tocar na Fire TV: confere se o aplicativo atendeu, e a tecla que troca só vai ao que não atendeu", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    const tocando = { app: tv.app, tocando: true, posicao: 60_000, ha: 0, titulo: "Duna, null, null" };
+    /** As teclas que saem com o aplicativo assim, atendendo a estas, e como ele fica. */
+    const apertar = async (qual, sessao, atende) => {
+      Object.assign(tv, { sessao, teclas: [], atende: atende.map((tecla) => `KEYCODE_MEDIA_${tecla}`) });
+      assert.equal(await celular.apertar(qual), "");
+      return [tv.teclas.map((tecla) => tecla.replace("KEYCODE_MEDIA_", "")), tv.sessao?.tocando];
+    };
+    assert.deepEqual(await apertar("pausar", tocando, ["PLAY", "PAUSE", "PLAY_PAUSE"]), [["PAUSE"], false]);
+    assert.deepEqual(await apertar("tocar", { ...tocando, tocando: false }, ["PLAY", "PAUSE", "PLAY_PAUSE"]), [["PLAY"], true]);
+    assert.deepEqual(await apertar("pausar", { ...tocando, tocando: false }, ["PLAY", "PAUSE", "PLAY_PAUSE"]), [["PAUSE"], false], "a que já está em pausa não volta a tocar");
+    assert.deepEqual(await apertar("pausar", tocando, ["PLAY_PAUSE"]), [["PAUSE", "PLAY_PAUSE"], false]);
+    assert.deepEqual(await apertar("tocar", { ...tocando, tocando: false }, ["PLAY_PAUSE"]), [["PLAY", "PLAY_PAUSE"], true]);
+    assert.deepEqual(await apertar("pausar", null, ["PLAY_PAUSE"]), [["PAUSE"], undefined], "sem saber se toca, a que troca poderia desfazer");
+    tv.chaves.length = 0;
+    assert.match(await celular.apertar("pausar"), /NaoConhece/);
+  }));
+
+  test("pausar e tocar na Google TV pelo controle dela", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
+    assert.equal(await celular.apertar("pausar"), "");
+    assert.equal(await celular.apertar("tocar"), "");
+    assert.deepEqual(tv.mandou, ["tecla 127", "tecla 126"]);
+    tv.ligada = false;
+    assert.match(await celular.apertar("tocar"), /continua desligada/);
+    assert.equal(tv.mandou.length, 2, "a desligada não acorda");
+  }));
+
+  // O serviço de controle das mais novas diz o nome dele mesmo no lugar do aplicativo da frente.
+  const O_PROPRIO = "com.google.android.tv.remote.service";
+  const PLUTO = "tv.pluto.android";
+
+  test("a Google TV com a depuração ligada conta o aplicativo de verdade, o ponto e a pausa", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
+    const { depuracao } = tv;
+    tv.app = O_PROPRIO;
+    Object.assign(depuracao, { app: PLUTO, sessao: { app: PLUTO, tocando: false, posicao: 42_000, ha: 9000, titulo: "Pingu, T1:E1, null" } });
+    // Enquanto a pessoa não a liga por aqui, ninguém bate naquela porta: ela perguntaria na tela da TV.
+    assert.deepEqual(await celular.olhar(), { ligada: true, app: O_PROPRIO });
+    assert.deepEqual(celular.cru, { modelo: "Marca Modelo 55 7.1.10351" });
+    assert.equal(depuracao.perguntou, 0);
+
+    assert.match(await celular.depurar(), /^na TV: Ela está perguntando se permite a depuração\. .*\nMarca\nModelo 55\n14\npackage:tv\.pluto\.android\npackage:br\.com\.claro\.now\.smarttvclient$/);
+    assert.deepEqual(depuracao.ajustou, ["global adb_allowed_connection_time 0"], "ela não esquece o celular que passa uns dias longe");
+    assert.deepEqual(await celular.olhar(), { ligada: true, depurou: true, app: PLUTO, tocando: false, posicao: 42_000, titulo: "Pingu", mais: "T1:E1" });
+    assert.equal(celular.cru.depuracao.forca, "Awake");
+    depuracao.sessao.tocando = true;
+    const { posicao } = await celular.olhar();
+    assert.ok(posicao >= 51_000 && posicao < 60_000, `tocando, o ponto anda: ${posicao}`);
+    assert.equal(depuracao.perguntou, 1);
+
+    // Na troca de uma tela por outra, ninguém está na frente.
+    Object.assign(depuracao, { app: "", sessao: null });
+    assert.deepEqual(await celular.olhar(), { ligada: true, depurou: true, app: O_PROPRIO });
+    depuracao.forca = "Dozing";
+    assert.equal((await celular.olhar()).ligada, false, "apagada, com o controle ainda a dizer que não");
+    tv.ligada = false;
+    assert.deepEqual(await celular.olhar(), { ligada: false });
+  }));
+
+  test("na Google TV com a depuração, o Cast só completa o que é do mesmo título", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
+    const { depuracao } = tv;
+    await celular.depurar();
+    const YOUTUBE = "com.google.android.youtube.tv";
+    tv.cast = { nome: "YouTube", titulo: "Pingu", mais: "Canal", tocando: true, posicao: 30, duracao: 300 };
+    Object.assign(depuracao, { app: YOUTUBE, sessao: { app: YOUTUBE, tocando: false, posicao: 42_000, ha: 0, titulo: "Pingu, Outro canal, null" } });
+    const daDepuracao = { ligada: true, depurou: true, app: YOUTUBE, tocando: false, posicao: 42_000 };
+    assert.deepEqual(await celular.olhar(), { ...daDepuracao, titulo: "Pingu", mais: "Outro canal", nome: "YouTube", duracao: 300_000 });
+    // O vídeo que ficou no Cast enquanto a pessoa abriu outra coisa.
+    depuracao.sessao.titulo = "Dark, null, null";
+    assert.deepEqual(await celular.olhar(), { ...daDepuracao, titulo: "Dark" });
+    depuracao.sessao.titulo = "null, null, null";
+    assert.deepEqual(await celular.olhar(), daDepuracao, "sem o título, não se sabe se é o mesmo");
+    depuracao.sessao = null;
+    assert.deepEqual(await celular.olhar(), { ligada: true, depurou: true, app: YOUTUBE, nome: "YouTube", tocando: true, titulo: "Pingu", mais: "Canal", posicao: 30_000, duracao: 300_000 });
+    tv.cast = { nome: "YouTube" };
+    assert.deepEqual(await celular.olhar(), { ligada: true, depurou: true, app: YOUTUBE, nome: "YouTube" });
+  }));
+
+  test("na Google TV com a depuração, a tecla vai por ela, que confere; sem ela responder, pelo controle", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
+    const { depuracao } = tv;
+    await celular.depurar();
+    Object.assign(depuracao, { app: PLUTO, sessao: { app: PLUTO, tocando: true, posicao: 42_000, ha: 0, titulo: "null, null, null" }, atende: ["KEYCODE_MEDIA_PLAY_PAUSE"] });
+    assert.equal(await celular.apertar("pausar"), "");
+    assert.deepEqual([depuracao.sessao.tocando, tv.mandou], [false, []]);
+    // A depuração desligada nos ajustes da TV: o que o controle conta continua valendo, e ele a tenta de novo na olhada seguinte.
+    depuracao.fechar();
+    tv.app = O_PROPRIO;
+    assert.deepEqual(await celular.olhar(), { ligada: true, depurou: false, app: O_PROPRIO });
+    assert.match(celular.cru.semDepuracao, /ConnectException/);
+    assert.equal(celular.ficha().depura, true);
+    assert.equal(await celular.apertar("tocar"), "");
+    assert.deepEqual(tv.mandou, ["tecla 126"]);
+    assert.match(await celular.depurar(), /FaltaPreparar: java\.net\.ConnectException/);
+  }));
+
+  test("a Google TV que esquece o celular da depuração volta a ser como antes, sem perguntar nada na tela dela", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
+    const { depuracao } = tv;
+    depuracao.aceita = false;
+    assert.match(await celular.depurar(), /\ndesistiu$/);
+    assert.equal(celular.ficha().depura, undefined);
+    depuracao.aceita = true;
+    await celular.depurar();
+    const perguntou = depuracao.perguntou;
+    depuracao.chaves.length = 0;
+    assert.equal((await celular.olhar()).depurou, false);
+    assert.equal((await celular.olhar()).depurou, undefined);
+    assert.equal(depuracao.perguntou, perguntou);
+    // A de outra casa no mesmo endereço nem chega a ouvir a batida.
+    celular.mudarFicha({ depura: undefined });
+    tv.fechar();
+    assert.match(await celular.depurar(), /ConnectException/);
+    assert.doesNotMatch(await celular.depurar(), /FaltaPreparar/);
+  }));
+
+  test("a Google TV com a porta da depuração aberta é uma TV só", com("google", abrirGoogleComDepuracao, { rede: "127.0.10" }, async (tv, celular) => {
+    const achada = [{ tipo: "google", nome: "TV da sala", id: "AA:BB:CC:DD:EE:FF", endereco: celular.endereco }];
+    assert.deepEqual(await celular.em(), achada);
+    assert.deepEqual(await celular.procurar(), achada);
+    assert.equal(tv.depuracao.perguntou, 0);
+  }));
+
+  test("o aplicativo que conta o título também se deixa ler a fundo quando o servidor pede", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    Object.assign(tv, { sessao: { app: tv.app, tocando: false, posicao: 42_000, ha: 0, titulo: "Pingu, null, null" }, escrito: [["resta", "-23:47"]] });
+    assert.equal((await celular.olhar({ [tv.app]: ["tela"] })).aFundo, undefined);
+    const { aFundo, titulo } = await celular.olhar({ [tv.app]: ["sempre", "tela", "sessoes"] });
+    assert.deepEqual([titulo, aFundo.tela, Object.keys(aFundo).sort()], ["Pingu", "60,0,600,40\tresta\t-23:47", ["feita", "sessoes", "tela"]]);
+    assert.match(aFundo.sessoes, /package=com\.outra\.musica[^]*package=com\.amazon\.firebat/, "as de todos os aplicativos");
   }));
 
   test("a Fire TV só acorda para abrir no toque da pessoa, que também traz a TV para ela", com("fire", abrirFire, {}, async (tv, celular) => {

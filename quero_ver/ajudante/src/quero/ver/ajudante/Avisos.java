@@ -9,11 +9,17 @@ import android.content.Intent;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Os avisos no celular. Os dizeres e os botões vêm prontos do servidor: {id, titulo, texto, botoes: [[rótulo, ação]], abrir}. */
+/**
+ * Os avisos no celular. Os dizeres e os botões vêm prontos do servidor: {id, titulo, texto, botoes: [[rótulo, ação, tv]], abrir}. O botão
+ * com o nome de uma TV é uma tecla para ela.
+ */
 final class Avisos {
     /** O que fica à vista enquanto ele olha a TV. */
     static final int FIXO = 1;
@@ -113,7 +119,9 @@ final class Avisos {
         JSONArray botoes = aviso.optJSONArray("botoes");
         for (int i = 0; botoes != null && i < botoes.length(); i++) {
             JSONArray botao = botoes.optJSONArray(i);
-            montado.addAction(new Notification.Action.Builder((Icon) null, botao.optString(0), toque(contexto, id, botao.optString(1))).build());
+            String tv = botao.optString(2);
+            PendingIntent aoTocar = tv.isEmpty() ? toque(contexto, Despertar.BOTAO, id, botao.optString(1)) : toque(contexto, Despertar.TECLA, tv, botao.optString(1));
+            montado.addAction(new Notification.Action.Builder((Icon) null, botao.optString(0), aoTocar).build());
         }
         return montado;
     }
@@ -124,9 +132,17 @@ final class Avisos {
         return PendingIntent.getActivity(contexto, 0, quero, PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** O toque no botão vai para o Despertar. É pelo endereço que o Android sabe que cada botão é um pedido diferente. */
-    private static PendingIntent toque(Context contexto, String id, String acao) {
-        Intent quero = new Intent(contexto, Despertar.class).setAction(Despertar.BOTAO).setData(Uri.fromParts("botao", id, acao));
+    /**
+     * O toque no botão vai para o Despertar, com o `onde`, o aviso ou a TV. É pelo endereço que o Android sabe que cada botão é um pedido
+     * diferente.
+     */
+    private static PendingIntent toque(Context contexto, String oQue, String onde, String acao) {
+        Intent quero = new Intent(contexto, Despertar.class).setAction(oQue).setData(Uri.fromParts("botao", onde, acao));
         return PendingIntent.getBroadcast(contexto, 0, quero, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Uma frase por cima do que estiver na tela, que some sozinha. */
+    static void deRelance(Context contexto, String frase) {
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(contexto, frase, Toast.LENGTH_LONG).show());
     }
 }

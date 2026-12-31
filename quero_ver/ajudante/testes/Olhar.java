@@ -16,9 +16,10 @@ import org.json.JSONObject;
  * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele, os
  * dois com o relato do que viram na última linha, `atende TIPO ENDERECO` diz se alguém atende nele por ela, `ligar TIPO ENDERECO` pede o
  * código no teclado, `olhar TIPO ENDERECO [LEITURAS]` mostra o que a TV conta, com as leituras a fundo que o servidor pediria,
- * `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor mandaria (Tv.java) e mostra o que ela respondeu, `foto TIPO ENDERECO ARQUIVO`
- * guarda a foto da tela dela, e `cast ENDERECO` mostra só o que o Google Cast dela conta. A identidade do celular fica no arquivo
- * identidade.p12 da pasta em que ele roda.
+ * `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor mandaria (Tv.java) e mostra o que ela respondeu, `apertar TIPO ENDERECO TECLA`,
+ * o "tocar" ou o "pausar", `depurar TIPO ENDERECO` liga o celular à depuração dela, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela
+ * dela, e `cast ENDERECO` mostra só o que o Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em
+ * que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -58,6 +59,10 @@ public final class Olhar {
             System.out.println(tv.abrir(new JSONObject(args[3])));
             return;
         }
+        if (args[0].equals("apertar")) {
+            tv.apertar(args[3].equals("tocar"));
+            return;
+        }
         if (args[0].equals("foto")) {
             Files.write(new File(args[3]).toPath(), tv.foto());
             return;
@@ -68,7 +73,7 @@ public final class Olhar {
             return;
         }
         BufferedReader teclado = new BufferedReader(new InputStreamReader(System.in));
-        boolean ligou = tv.ligar(new Tv.Pessoa() {
+        Tv.Pessoa pessoa = new Tv.Pessoa() {
             @Override public String codigo(boolean errado) {
                 System.out.println(errado ? "código errado" : "código?");
                 try {
@@ -81,7 +86,14 @@ public final class Olhar {
             @Override public void olharParaATv(String dizeres) {
                 System.out.println("na TV: " + dizeres);
             }
-        });
+        };
+        if (args[0].equals("depurar")) {
+            String disse = tv.depurar(pessoa);
+            Files.write(guardada.toPath(), ficha.toString().getBytes(StandardCharsets.UTF_8));
+            System.out.println(disse == null ? "desistiu" : disse);
+            return;
+        }
+        boolean ligou = tv.ligar(pessoa);
         if (ligou) Files.write(guardada.toPath(), ficha.toString().getBytes(StandardCharsets.UTF_8));
         System.out.println(ligou ? "ligada " + ficha : "desistiu");
     }

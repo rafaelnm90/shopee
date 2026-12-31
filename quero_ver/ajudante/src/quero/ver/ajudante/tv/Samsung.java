@@ -35,6 +35,8 @@ final class Samsung extends Tv {
     /** A pergunta fica meio minuto na tela da TV. */
     private static final int ESPERA_DO_SIM = 45_000;
     private static final int ESPERA_DA_LISTA = 8000;
+    /** Quanto a conversa continua depois de uma tecla: fechada na mesma hora, ela leva a tecla junto. */
+    private static final int ESPERA_DA_TECLA = 1000;
     private static final int MAIS_RECADOS = 20;
     private static final int AO_MESMO_TEMPO = 8;
 
@@ -93,6 +95,21 @@ final class Samsung extends Tv {
         return true;
     }
 
+    @Override public void apertar(boolean tocar) throws IOException {
+        try {
+            conferirQuemE(numero(aparelho()));
+            JSONObject tecla = new JSONObject().put("Cmd", "Click").put("DataOfCmd", tocar ? "KEY_PLAY" : "KEY_PAUSE").put("Option", "false").put("TypeOfRemote", "SendRemoteKey");
+            try (Conversa conversa = conversar()) {
+                conversa.esperar(ESPERA_DA_LISTA);
+                if (esperar(conversa, "ms.channel.connect") == null) throw new NaoConhece(null);
+                conversa.mandar(new JSONObject().put("method", "ms.remote.control").put("params", tecla));
+                esperar(ESPERA_DA_TECLA);
+            }
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
     /** As de 2018 em diante só conversam na porta cifrada, e as mais antigas, só na outra. */
     private Conversa conversar() throws IOException {
         String chave = ficha.optString("chave");
@@ -114,7 +131,7 @@ final class Samsung extends Tv {
         return null;
     }
 
-    @Override public Map<String, Object> olhar() throws IOException {
+    @Override public Map<String, Object> olhar(JSONObject leituras) throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
         try {
             JSONObject quem = aparelho();

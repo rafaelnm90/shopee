@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,11 +38,15 @@ final class Vigia {
     private static final String SEM_WIFI = "sem-wifi";
     private static final String OUTRO_WIFI = "outro-wifi";
     private static final String NAO_CONHECE = "nao-conhece";
+    /** As duas teclas, como o servidor as chama, são "tocar" e "pausar". */
+    static final String TOCAR = "tocar";
     /** Quem lê a foto é uma IA, e a espera do servidor por ela é de 25 segundos. */
     private static final int ESPERA_DA_LEITURA = 35_000;
 
     /** As olhadas que ficaram sem internet para chegar ao servidor. */
     private static final List<JSONObject> porMandar = new ArrayList<>();
+    /** As teclas que a pessoa apertou numa TV pelo ajudante, {tv, acao, em}, e o servidor ainda não sabe. */
+    private static final List<JSONObject> teclas = new CopyOnWriteArrayList<>();
     /** As TVs de que ele está tirando uma foto porque o servidor pediu, pela chave delas: uma de cada vez. */
     private static final Set<String> fotografando = ConcurrentHashMap.newKeySet();
     /** Quando ele tentou as TVs que parecem estar em outro Wi-Fi e o endereço que o celular tinha. */
@@ -64,18 +69,22 @@ final class Vigia {
             if (sozinho && rodada.stream().noneMatch(Vigia::ligada)) return null;
             porMandar.addAll(rodada);
             while (porMandar.size() > MAIS_OLHADAS) porMandar.remove(0);
+            List<JSONObject> apertadas = List.copyOf(teclas);
             JSONObject corpo = new JSONObject()
                     .put("versao", guardado.versao())
                     .put("celular", guardado.celular())
                     .put("sessao", guardado.sessao() == null ? JSONObject.NULL : guardado.sessao())
                     .put("parado", guardado.parado())
                     .put("tvs", quais(tvs))
+                    .put("teclas", new JSONArray(apertadas))
                     .put("olhadas", new JSONArray(porMandar));
             JSONObject resposta = Casa.pedir(guardado.casa(), guardado.passe(), "olhou", corpo);
             porMandar.clear();
+            teclas.removeAll(apertadas);
             if (resposta.has("aFundo")) guardado.guardarLeituras(resposta.getJSONObject("aFundo"));
             // Sem o aviso fixo, acabou o que ele acompanhava: dali em diante, só o que a TV contar sozinha.
             if (resposta.isNull("fixo")) guardado.guardarSessao(null);
+            else if (Olheiro.olhando) Avisos.mudarFixo(contexto, resposta.getJSONObject("fixo"));
             Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
             JSONObject paraAbrir = resposta.optJSONObject("abrirNaTv");
             if (paraAbrir != null && paraAbrir.optInt("tv") < tvs.size()) abrir(contexto, guardado, tvs.get(paraAbrir.optInt("tv")), paraAbrir);
@@ -86,7 +95,10 @@ final class Vigia {
         } catch (Casa.Recusou e) {
             Log.w(REGISTRO, e.getMessage());
             // O pedido que o servidor não entende não vale a pena repetir; o que chegou na hora errada, sim.
-            if (e.porque < 500 && e.porque != 429) porMandar.clear();
+            if (e.porque < 500 && e.porque != 429) {
+                porMandar.clear();
+                teclas.clear();
+            }
             if (e.porque == 401) {
                 guardado.desligar();
                 Avisos.desligado(contexto);
@@ -254,6 +266,26 @@ final class Vigia {
         } catch (IOException | JSONException e) {
             Log.w(REGISTRO, "não contei o que ela disse: " + e);
         }
+    }
+
+    /**
+     * Toca ou pausa o que está nesta TV, pelo nome dela na rede. Vai do celular a ela, sem passar pelo servidor, que fica sabendo com a
+     * olhada seguinte: há TV que não conta como ficou. Devolve false se ela não atendeu.
+     */
+    static boolean apertar(Context contexto, String nome, String acao) {
+        Guardado guardado = new Guardado(contexto);
+        Wifi wifi = Wifi.agora(contexto);
+        try {
+            for (JSONObject tv : guardado.asQueOlha()) {
+                if (wifi == null || !tv.optString("nome").equals(nome)) continue;
+                Tv.de(tv, wifi, guardado.identidade()).apertar(acao.equals(TOCAR));
+                teclas.add(new JSONObject().put("tv", nome).put("acao", acao).put("em", System.currentTimeMillis()));
+                return true;
+            }
+        } catch (IOException | GeneralSecurityException | JSONException e) {
+            Log.w(REGISTRO, "a TV não atendeu à tecla: " + e);
+        }
+        return false;
     }
 
     /** Se a TV pode estar nesta casa com outro endereço: a que não respondeu no dela ou, sem nenhuma outra ligada, a que parece de outra rede, porque o roteador pode ser novo. */

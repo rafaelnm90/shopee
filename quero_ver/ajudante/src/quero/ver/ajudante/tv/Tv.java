@@ -149,12 +149,21 @@ public abstract class Tv {
     /** Liga o celular a ela, com a ajuda da pessoa. Devolve false se ela desistiu. */
     public abstract boolean ligar(Pessoa pessoa) throws IOException, InterruptedException;
 
-    /** O que a TV está mostrando agora. */
-    public abstract Map<String, Object> olhar() throws IOException;
+    /**
+     * O que a TV está mostrando agora. As `leituras` são o que o servidor pediu para ler no aplicativo que não conta o que toca, {código:
+     * [leituras]}, e o que se leu nele vem em `aFundo`, da que se deixa ler.
+     */
+    public abstract Map<String, Object> olhar(JSONObject leituras) throws IOException;
 
-    /** O mesmo e, no aplicativo que não conta o que toca, em `aFundo`, o que o servidor pediu para ler nele: {código: [leituras]}. As que não sabem ler só olham. */
-    public Map<String, Object> olhar(JSONObject leituras) throws IOException {
-        return olhar();
+    /** Toca ou pausa o que está na tela dela, como no controle remoto. */
+    public abstract void apertar(boolean tocar) throws IOException;
+
+    /**
+     * Liga o celular à depuração dela, com a ajuda da pessoa: é só por ali que a Google TV conta o ponto e a pausa. Devolve o que ela disse
+     * de si, ou null se a pessoa não aceitou o celular. A que está com a depuração desligada é a FaltaPreparar.
+     */
+    public String depurar(Pessoa pessoa) throws IOException, InterruptedException {
+        throw new IOException("esta TV não tem o que ligar");
     }
 
     /** Uma foto do que está na tela dela agora, em JPG. O erro de quem não a dá diz por quê. */

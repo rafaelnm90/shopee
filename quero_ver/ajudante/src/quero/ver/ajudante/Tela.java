@@ -201,7 +201,7 @@ public final class Tela extends Activity {
 
     private void apresentar() {
         String casa = casaDe(convite);
-        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. No Fire TV, leio também o que está escrito na tela dos streamings. Na LG, com um streaming aberto, leio o nome numa foto da tela. Não leio nada do seu celular.");
+        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. No Fire TV e na Google TV com a depuração ligada, leio também o que está escrito na tela dos streamings. Na LG, com um streaming aberto, leio o nome numa foto da tela. Não leio nada do seu celular.");
         texto("O que a TV mostra vai só para o seu Quero Ver: " + Uri.parse(casa).getHost() + ".");
         botao("Ligar", () -> {
             int desta = ocupar("Ligando ao Quero Ver…", null);
@@ -325,20 +325,7 @@ public final class Tela extends Activity {
         trabalhar(() -> {
             Wifi wifi = Wifi.agora(this);
             if (wifi == null) throw new IOException("sem Wi-Fi");
-            boolean ligou = Tv.de(tv, wifi, guardado.identidade()).ligar(new Tv.Pessoa() {
-                @Override public String codigo(boolean errado) throws InterruptedException {
-                    naTela(desta, () -> Tela.this.codigo(desta, errado, digitado));
-                    String codigo = digitado.take();
-                    return codigo.equals(DESISTIU) ? null : codigo;
-                }
-
-                @Override public void olharParaATv(String dizeres) {
-                    naTela(desta, () -> {
-                        ocupar("Olhe para a TV", dizeres);
-                        vez = desta;
-                    });
-                }
-            });
+            boolean ligou = Tv.de(tv, wifi, guardado.identidade()).ligar(pessoa(desta, digitado));
             if (ligou) {
                 guardado.guardarTv(tv.put("deOnde", wifi.endereco));
                 Despertar.marcar(this, Despertar.SOZINHO);
@@ -350,6 +337,25 @@ public final class Tela extends Activity {
             else if (google) naoLigou(tv, "A TV não aceitou", "O código pode ter saído da tela dela. Vamos pedir outro.", "Pedir outro código");
             else naoLigou(tv, "A TV não respondeu", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela.", "Tentar de novo");
         }));
+    }
+
+    /** Quem responde à TV por esta tela: digita aqui o código dela, que chega pelo `digitado`, ou responde lá, com o controle. */
+    private Tv.Pessoa pessoa(int desta, LinkedBlockingQueue<String> digitado) {
+        return new Tv.Pessoa() {
+            @Override public String codigo(boolean errado) throws InterruptedException {
+                naTela(desta, () -> Tela.this.codigo(desta, errado, digitado));
+                String codigo = digitado.take();
+                return codigo.equals(DESISTIU) ? null : codigo;
+            }
+
+            @Override public void olharParaATv(String dizeres) {
+                naTela(desta, () -> {
+                    ocupar("Olhe para a TV", dizeres);
+                    coluna.setKeepScreenOn(true);
+                    vez = desta;
+                });
+            }
+        };
     }
 
     private void naoLigou(JSONObject tv, String titulo, String dizeres, String rotulo) {
@@ -471,7 +477,10 @@ public final class Tela extends Activity {
         Cartoes cartoes = new Cartoes(this, pecas);
         Wifi wifi = Wifi.agora(this);
         for (JSONObject tv : guardado.tvs()) {
-            Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), botao -> fazer(tv, botao));
+            Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), botao -> {
+                if (botao.has("tecla")) apertar(tv, botao.optString("tecla"), cartoes);
+                else fazer(tv, botao);
+            });
             cartoes.por(cartao);
             JSONObject contou = contaram.get(cartao.chave);
             if (cartao.olhada() && contou != null) cartao.mostrar(contou);
@@ -706,34 +715,50 @@ public final class Tela extends Activity {
      */
     private void contarAsTvs(int desta, Cartoes cartoes) {
         trabalhar(() -> {
-            JSONObject resposta = Despertar.olhar(this, false);
-            Map<String, JSONObject> fichas = new HashMap<>();
-            for (JSONObject tv : guardado.tvs()) fichas.put(Guardado.chave(tv), tv);
+            olharAgora(desta, cartoes);
             naTela(desta, () -> {
-                if (!guardado.ligado()) {
-                    continuar();
-                    return;
-                }
-                JSONArray agora = resposta == null ? null : resposta.optJSONArray("cartoes");
-                List<Cartao> olhadas = cartoes.olhadas();
-                contaram.clear();
-                contaramEm = SystemClock.elapsedRealtime();
-                for (int i = 0; i < olhadas.size(); i++) {
-                    Cartao cartao = olhadas.get(i);
-                    JSONObject este = agora == null ? null : agora.optJSONObject(i);
-                    if (fichas.containsKey(cartao.chave)) cartao.aprendeu(fichas.get(cartao.chave));
-                    if (este != null) {
-                        contaram.put(cartao.chave, este);
-                        cartao.mostrar(este);
-                    } else if (!cartao.longe()) {
-                        cartao.dizer(SEM_INTERNET);
-                    }
-                }
-                semNenhuma = agora != null ? resposta.optString("nenhuma") : olhadas.stream().allMatch(Cartao::longe) ? SEM_INTERNET : "";
-                cartoes.dizer(olhadas.isEmpty() ? "" : semNenhuma);
-                cartoes.arrumar();
-                if (!olhadas.isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
+                if (!cartoes.olhadas().isEmpty()) depois(desta, OLHAR_DE_NOVO, () -> contarAsTvs(desta, cartoes));
             });
+        }, falhou -> {});
+    }
+
+    /** Olha as TVs uma vez e põe em cada cartão o que a dele contou. */
+    private void olharAgora(int desta, Cartoes cartoes) {
+        JSONObject resposta = Despertar.olhar(this, false);
+        Map<String, JSONObject> fichas = new HashMap<>();
+        for (JSONObject tv : guardado.tvs()) fichas.put(Guardado.chave(tv), tv);
+        naTela(desta, () -> {
+            if (!guardado.ligado()) {
+                continuar();
+                return;
+            }
+            JSONArray agora = resposta == null ? null : resposta.optJSONArray("cartoes");
+            List<Cartao> olhadas = cartoes.olhadas();
+            contaram.clear();
+            contaramEm = SystemClock.elapsedRealtime();
+            for (int i = 0; i < olhadas.size(); i++) {
+                Cartao cartao = olhadas.get(i);
+                JSONObject este = agora == null ? null : agora.optJSONObject(i);
+                if (fichas.containsKey(cartao.chave)) cartao.aprendeu(fichas.get(cartao.chave));
+                if (este != null) {
+                    contaram.put(cartao.chave, este);
+                    cartao.mostrar(este);
+                } else if (!cartao.longe()) {
+                    cartao.dizer(SEM_INTERNET);
+                }
+            }
+            semNenhuma = agora != null ? resposta.optString("nenhuma") : olhadas.stream().allMatch(Cartao::longe) ? SEM_INTERNET : "";
+            cartoes.dizer(olhadas.isEmpty() ? "" : semNenhuma);
+            cartoes.arrumar();
+        });
+    }
+
+    /** Uma tecla para a TV. O cartão dela muda com a olhada de logo depois, que já diz como ela ficou. */
+    private void apertar(JSONObject tv, String tecla, Cartoes cartoes) {
+        int desta = vez;
+        trabalhar(() -> {
+            if (!Vigia.apertar(this, tv.optString("nome"), tecla)) Avisos.deRelance(this, Despertar.NAO_ATENDEU);
+            olharAgora(desta, cartoes);
         }, falhou -> {});
     }
 
@@ -742,13 +767,50 @@ public final class Tela extends Activity {
         semNenhuma = "";
     }
 
-    /** O que faz um botão do servidor: ler o nome na tela desta TV ou abrir um lugar do Quero Ver. */
+    /** O que faz um botão do servidor: ler o nome na tela desta TV, ligar a depuração dela ou abrir um lugar do Quero Ver. */
     private void fazer(JSONObject tv, JSONObject botao) {
         // Na volta, o que os cartões diziam já não vale.
         esquecer();
         JSONObject leitura = botao.optJSONObject("ler");
+        JSONObject ajuste = botao.optJSONObject("depurar");
         if (leitura != null) lerNaTela(tv, leitura);
+        else if (ajuste != null) ajustar(tv, ajuste, ajuste);
         else abrir(guardado.casa() + "/" + botao.optString("abrir"));
+    }
+
+    /**
+     * O ajuste que a pessoa faz uma vez na TV, para ela contar tudo o que mostra. O que fazer e o que dizer de cada jeito como pode acabar
+     * vêm do servidor, no `ajuste`: {titulo, texto, rotulo, aceitou, recusou, fechada, sumiu}, os quatro também {titulo, texto, rotulo}. O
+     * `agora` é o que esta tela mostra dele.
+     */
+    private void ajustar(JSONObject tv, JSONObject ajuste, JSONObject agora) {
+        limpar(agora.optString("titulo"), agora.optString("texto"));
+        // A pessoa segue os passos com o controle na mão, e a tela com eles não pode apagar.
+        coluna.setKeepScreenOn(true);
+        botao(agora.optString("rotulo"), agora == ajuste.optJSONObject("aceitou") ? this::continuar : () -> depurar(tv, ajuste));
+        voltarPara(this::continuar);
+    }
+
+    private void depurar(JSONObject tv, JSONObject ajuste) {
+        int desta = ocupar("Chamando a TV…", null);
+        JSONObject ficha = guardado.guardada(tv);
+        Consumer<String> acabou = como -> naTela(desta, () -> ajustar(tv, ajuste, ajuste.optJSONObject(como)));
+        trabalhar(() -> {
+            Wifi wifi = Wifi.agora(this);
+            if (wifi == null || ficha == null) throw new IOException("sem Wi-Fi ou sem TV");
+            String disse = Tv.de(ficha, wifi, guardado.identidade()).depurar(pessoa(desta, null));
+            if (disse != null) guardado.aprender(ficha);
+            acabou.accept(disse == null ? "recusou" : "aceitou");
+            contarDaDepuracao(tv, String.valueOf(disse));
+        }, falhou -> {
+            acabou.accept(falhou instanceof Tv.FaltaPreparar ? "fechada" : "sumiu");
+            contarDaDepuracao(tv, falhou.toString());
+        });
+    }
+
+    /** Conta ao servidor o que ela disse de si, ou por que não deu: é o que ensina a ler os aplicativos dela, ou a acertar os passos. */
+    private void contarDaDepuracao(JSONObject tv, String disse) {
+        trabalhar(() -> Casa.pedir(guardado.casa(), guardado.passe(), "depurou", new JSONObject().put("tv", tv.optString("nome")).put("disse", disse)), falhou -> {});
     }
 
     /**

@@ -19,18 +19,21 @@ import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
 /**
- * O que se lê num aplicativo da Fire TV que não conta ao Android o que está tocando. São três leituras, e o servidor pede, pelo
- * nome, as que quer: o `som`, se ele toca alguma coisa; as `partes`, as telas de que ele é feito, com o que cada uma recebeu para
- * mostrar; e a `tela`, o que está escrito nela, com o que ela tem dentro em `feita`. Quem as entende é o servidor
- * (servidor/a_fundo.js): assim ele aprende a ler outro aplicativo sem ninguém instalar este de novo. Os comandos são só estes: nenhum
- * vem de fora.
+ * O que se lê num aplicativo da TV que não conta ao Android tudo o que está tocando. O servidor pede, pelo nome, as leituras que quer:
+ * o `som`, se ele toca alguma coisa; as `partes`, as telas de que ele é feito, com o que cada uma recebeu para mostrar; a `tela`, o que
+ * está escrito nela, com o que ela tem dentro em `feita`; e as `sessoes`, o que todos os aplicativos contam do que tocam. Quem as
+ * entende é o servidor (servidor/a_fundo.js): assim ele aprende a ler outro aplicativo sem ninguém instalar este de novo. Os comandos
+ * são só estes: nenhum vem de fora.
  */
 final class AFundo {
     private static final String ESCRITO = "/data/local/tmp/quero-ver.xml";
     private static final Map<String, String> COMANDOS = Map.of(
             "som", "echo $(pidof %s); dumpsys audio | grep u/pid:",
             "partes", "dumpsys activity %s",
+            "sessoes", "dumpsys media_session",
             "tela", "rm -f " + ESCRITO + "; uiautomator dump " + ESCRITO + " 2>&1; cat " + ESCRITO + "; rm -f " + ESCRITO);
+    /** No meio do pedido, quer dizer que ele vale também no aplicativo que conta o título: a duração, só a tela dele diz. */
+    private static final String SEMPRE = "sempre";
     /** Para ler a tela, ela espera até 10 segundos por um momento em que nada se mexa. */
     private static final int ESPERA = 20_000;
     private static final int MAIOR_LEITURA = 30_000;
@@ -47,6 +50,11 @@ final class AFundo {
     private static final String CODIGOS = "[\\w+/.%-]{40,}=*|\\b[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\\b";
 
     private AFundo() {}
+
+    static boolean sempre(JSONArray pedidas) {
+        for (int i = 0; i < pedidas.length(); i++) if (pedidas.optString(i).equals(SEMPRE)) return true;
+        return false;
+    }
 
     /** As leituras pedidas deste aplicativo, as que ela conseguir fazer. */
     static JSONObject ler(Adb adb, String app, JSONArray pedidas) throws JSONException {

@@ -1,3 +1,8 @@
 #!/bin/sh
-# O número da Fire TV de mentira.
-[ "$1" = ro.serialno ] && echo FIRE123
+# O que a Fire TV de mentira diz de si.
+case "$1" in
+  ro.serialno) echo FIRE123 ;;
+  ro.product.manufacturer) echo Marca ;;
+  ro.product.model) echo "Modelo 55" ;;
+  ro.build.version.release) echo 14 ;;
+esac

@@ -6,11 +6,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
-import android.widget.Toast;
 import java.io.IOException;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -21,10 +18,12 @@ import org.json.JSONObject;
  */
 public final class Despertar extends BroadcastReceiver {
     static final String BOTAO = "quero.ver.ajudante.BOTAO";
+    static final String TECLA = "quero.ver.ajudante.TECLA";
     private static final String HORA = "quero.ver.ajudante.HORA";
     /** Como foi a troca pela versão nova, que vem junto, em VERSAO. */
     static final String TROCOU = "quero.ver.ajudante.TROCOU";
     static final String VERSAO = "quero.ver.ajudante.VERSAO";
+    static final String NAO_ATENDEU = "A TV não atendeu. Use o controle dela.";
     /** De quanto em quanto tempo ele dá uma olhada sozinho, em segundos, se o servidor não disser outra coisa. */
     static final int SOZINHO = 15 * 60;
     /** O celular que acabou de ligar ainda vai entrar no Wi-Fi. */
@@ -56,6 +55,7 @@ public final class Despertar extends BroadcastReceiver {
             try {
                 switch (String.valueOf(pedido.getAction())) {
                     case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); break;
+                    case TECLA: apertou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); break;
                     case TROCOU: comoFoiATroca(contexto, pedido); break;
                     case Intent.ACTION_BOOT_COMPLETED: ligou(contexto); break;
                     case Intent.ACTION_MY_PACKAGE_REPLACED: estreou(contexto); break;
@@ -122,12 +122,19 @@ public final class Despertar extends BroadcastReceiver {
             resposta = Casa.pedir(guardado.casa(), guardado.passe(), "tocou", new JSONObject().put("acao", acao));
         } catch (IOException | JSONException e) {
             Log.w(Vigia.REGISTRO, "o toque não chegou: " + e);
-            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(contexto, "Sem internet. Toque de novo daqui a pouco.", Toast.LENGTH_LONG).show());
+            Avisos.deRelance(contexto, "Sem internet. Toque de novo daqui a pouco.");
             return;
         }
         Avisos.tirar(contexto, id);
         Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
         // O aviso que fica enquanto ele olha muda com a olhada, que já sabe do toque: a próxima podia demorar um minuto.
         if (Olheiro.olhando) Olheiro.acordar(contexto);
+    }
+
+    /** O toque num botão que é uma tecla da TV. O aviso fica, e muda com a olhada: ela já diz como a TV ficou. */
+    private static void apertou(Context contexto, String tv, String acao) {
+        Avisos.deRelance(contexto, acao.equals(Vigia.TOCAR) ? "Dando play…" : "Pausando…");
+        if (!Vigia.apertar(contexto, tv, acao)) Avisos.deRelance(contexto, NAO_ATENDEU);
+        else if (Olheiro.olhando) Olheiro.acordar(contexto);
     }
 }

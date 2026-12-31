@@ -9,6 +9,7 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.LeadingMarginSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Switch;
@@ -153,10 +154,24 @@ final class Cartao extends LinearLayout {
         JSONArray quais = agora.optJSONArray("botoes");
         trocar(botoes, String.valueOf(quais), () -> {
             for (int i = 0; quais != null && i < quais.length(); i++) {
-                JSONObject qual = quais.optJSONObject(i);
-                pecas.por(botoes, pecas.botao(qual.optString("rotulo"), 16, R.color.texto, R.drawable.botao_do_cartao, () -> aoTocar.accept(qual)), i == 0 ? 14 : 8);
+                pecas.por(botoes, botao(quais.optJSONObject(i)), i == 0 ? 14 : 8);
             }
         });
+    }
+
+    /**
+     * O que o servidor manda, {rotulo, fazendo} e o que ele faz. O que demora diz que está `fazendo`, até a olhada seguinte pôr os botões
+     * de novo.
+     */
+    private Button botao(JSONObject qual) {
+        Button botao = pecas.botao(qual.optString("rotulo"), 16, R.color.texto, R.drawable.botao_do_cartao, () -> aoTocar.accept(qual));
+        if (qual.has("fazendo")) botao.setOnClickListener(ele -> {
+            botao.setEnabled(false);
+            botao.setText(qual.optString("fazendo"));
+            botoes.setTag(null);
+            aoTocar.accept(qual);
+        });
+        return botao;
     }
 
     /** Enche o lugar de novo, só se mudou: a cada olhada, o botão que se refizesse à toa perderia o dedo que já está nele. */

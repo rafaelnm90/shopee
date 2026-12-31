@@ -32,6 +32,8 @@ final class Lg extends Tv {
     private static final String LIGADA = "com.webos.service.tvpower/power/getPowerState";
     private static final String APLICATIVOS = "com.webos.applicationManager/listLaunchPoints";
     private static final String FOTO = "tv/executeOneShot";
+    private static final String TOCAR = "media.controls/play";
+    private static final String PAUSAR = "media.controls/pause";
     /** A segunda é a das mais antigas. */
     private static final List<String> EM_QUE_REDE = List.of("com.webos.service.connectionmanager/getStatus", "com.webos.service.connectionmanager/getstatus");
     /**
@@ -40,7 +42,7 @@ final class Lg extends Tv {
      */
     private static final List<String> PARA_ABRIR = List.of("system.launcher/launch", "system.launcher/open", "system.launcher/close", "system.launcher/getAppState",
             "com.webos.applicationManager/launch", "com.webos.applicationManager/listApps", "com.webos.applicationManager/getAppInfo", APLICATIVOS, NA_FRENTE,
-            "com.webos.service.update/getCurrentSWInformation", "system/getSystemInfo", "media.controls/play");
+            "com.webos.service.update/getCurrentSWInformation", "system/getSystemInfo", TOCAR);
 
     private static final int ESPERA_DA_TV = 10_000;
     /** A pergunta fica dois minutos na tela da TV. */
@@ -178,7 +180,7 @@ final class Lg extends Tv {
         }
     }
 
-    @Override public Map<String, Object> olhar() throws IOException {
+    @Override public Map<String, Object> olhar(JSONObject leituras) throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
         try (Conversa conversa = conversar()) {
             entrar(conversa, null);
@@ -250,6 +252,16 @@ final class Lg extends Tv {
             for (int i = 0; lista != null && i < lista.length(); i++) if (lista.optJSONObject(i) != null && lista.getJSONObject(i).optString("id").equals(app)) dele.put(lista.getJSONObject(i));
         }
         return dele.toString();
+    }
+
+    @Override public void apertar(boolean tocar) throws IOException {
+        try (Conversa conversa = conversar()) {
+            entrar(conversa, null);
+            JSONObject veio = pedir(conversa, tocar ? TOCAR : PAUSAR);
+            if (veio.optString("type").equals("error")) throw new IOException(veio.toString());
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
     }
 
     /** Ela guarda a foto numa página dela mesma e diz o endereço. */

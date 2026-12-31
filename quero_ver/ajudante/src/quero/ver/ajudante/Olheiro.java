@@ -86,7 +86,6 @@ public final class Olheiro extends Service {
             semResposta = resposta == null ? semResposta + 1 : 0;
             espera = resposta == null ? SEM_RESPOSTA : resposta.optInt("espera");
             if (semResposta > DESISTE || !new Guardado(this).pronto()) espera = 0;
-            if (resposta != null && !resposta.isNull("fixo")) Avisos.mudarFixo(this, resposta.optJSONObject("fixo"));
             if (resposta != null && espera <= 0) Despertar.marcar(this, resposta.optInt("dormir", Despertar.SOZINHO));
         } while (espera > 0 || !acabar());
         acordado.release();

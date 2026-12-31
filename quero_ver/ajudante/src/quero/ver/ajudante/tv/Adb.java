@@ -14,8 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 
 /**
- * Uma conversa com a depuração do Android, por onde a Fire TV responde: cada comando abre um canal, e o que ele escreve volta
- * por ali. Ela só atende quem a pessoa aceitou na tela, e o reconhece pela chave da Identidade.
+ * Uma conversa com a depuração de uma TV que é um Android por dentro: cada comando abre um canal, e o que ele escreve volta por ali.
+ * Ela só atende quem a pessoa aceitou na tela, e o reconhece pela chave da Identidade.
  *
  * O protocolo é o da biblioteca adb-shell (https://pypi.org/project/adb-shell/).
  */

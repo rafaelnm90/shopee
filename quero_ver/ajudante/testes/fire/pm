@@ -1,0 +1,3 @@
+#!/bin/sh
+# Os aplicativos que a pessoa instalou na TV de mentira.
+[ "$*" = "list packages -3" ] && printf 'package:tv.pluto.android\npackage:br.com.claro.now.smarttvclient\n'

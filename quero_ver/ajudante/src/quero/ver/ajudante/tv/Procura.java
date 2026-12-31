@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,7 +46,7 @@ public final class Procura {
         GOOGLE("google", "_androidtvremote2._tcp.local", GoogleTv::nomeEId, GoogleTv.COMANDOS),
         LG("lg", "urn:lge-com:service:webos-second-screen:1", Lg::nomeEId, Lg.CIFRADA, Lg.SIMPLES),
         SAMSUNG("samsung", "urn:samsung.com:device:RemoteControlReceiver:1", Samsung::nomeEId, Samsung.PORTA),
-        FIRE("fire", "_amzn-wplay._tcp.local", FireTv::nomeEId, FireTv.PORTA);
+        FIRE("fire", "_amzn-wplay._tcp.local", FireTv::nomeEId, Android.PORTA);
 
         final String tipo;
         final String servico;
@@ -82,6 +83,8 @@ public final class Procura {
     private final Identidade identidade;
     /** Os endereços em que há um aparelho, seja ele o que for: o que atende na porta em que se bate ou diz que ali não há ninguém. */
     private final Set<String> aparelhos = ConcurrentHashMap.newKeySet();
+    /** Os das TVs que já disseram quem são. */
+    private final Set<String> conhecidos = new HashSet<>();
     private final JSONObject relato = new JSONObject();
 
     public Procura(Rede rede, Identidade identidade) {
@@ -138,18 +141,20 @@ public final class Procura {
     }
 
     /**
-     * Pergunta a cada uma quem ela é. A porta da Fire TV é a da depuração de qualquer Android, e um celular da casa com ela aberta
-     * perguntaria na tela dele se deixa o ajudante mandar nele: a achada só pela porta leva isso no nome.
+     * Pergunta a cada uma quem ela é. A porta da Fire TV é a da depuração de qualquer Android: a da Google TV que a tem aberta não é outra
+     * TV, e um celular da casa perguntaria na tela dele se deixa o ajudante mandar nele, o que a achada só pela porta leva no nome.
      */
     private List<JSONObject> quemSao(Map<Marca, Map<String, String>> achadas, boolean soPelaPorta) {
         List<JSONObject> tvs = new ArrayList<>();
         for (Marca marca : achadas.keySet()) {
             for (Map.Entry<String, String> achada : achadas.get(marca).entrySet()) {
+                if (marca == Marca.FIRE && conhecidos.contains(achada.getKey())) continue;
                 try {
                     String[] nomeEId = marca.apresentacao.nomeEId(rede, identidade, achada.getKey());
                     String nome = achada.getValue().isEmpty() ? nomeEId[0] : achada.getValue();
                     if (soPelaPorta && marca == Marca.FIRE && nomeEId[1].isEmpty()) nome += " ou outro Android (" + achada.getKey() + ")";
                     tvs.add(new JSONObject().put("tipo", marca.tipo).put("nome", nome).put("id", nomeEId[1]).put("endereco", achada.getKey()));
+                    conhecidos.add(achada.getKey());
                 } catch (IOException | JSONException e) {
                     // Respondeu e não atende, ou a porta aberta era de outra coisa: não é uma TV que dê para ligar.
                 }
