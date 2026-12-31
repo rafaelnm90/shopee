@@ -27,6 +27,7 @@ import db
 TEM, NAO_TEM, A_VER = "tem", "não tem", "a ver"
 
 ITENS = {
+    "cursos": "onde o site mostra todos os cursos que ele comprou, até o último",
     "video": "o vídeo da aula, do 0:00 ao fim",
     "texto": "o texto embaixo do vídeo, com o Ver mais aberto",
     "links": "cada link do texto, aberto só para ver",
@@ -46,8 +47,9 @@ ITENS = {
 # (o que a plataforma tem, onde fica ou como se sabe). As aulas de cada uma estão no mapa (cursos_robo.mapa_das_aulas).
 PLATAFORMAS = {
     "A": {
-        "cursos": (1, 2, 3, 4, 5, 6, 7),
+        "cursos": (1, 2, 3, 4, 5, 6, 7, 8, 9),
         "itens": {
+            "cursos": (TEM, "o carrossel do pé da página inicial, que gira sozinho: ver até o 1º cartão voltar; Turmas não mostra todos"),
             "video": (TEM, "o player tem os botões com nome"),
             "texto": (TEM, "uma caixa que rola por dentro, com o Ver mais"),
             "links": (TEM, "no texto da aula"),
@@ -71,6 +73,7 @@ PLATAFORMAS = {
     "B": {
         "cursos": tuple(range(21, 32)),
         "itens": {
+            "cursos": (TEM, "a lista de compras"),
             "video": (TEM, "o player sem nome nos botões, achados pelo lugar"),
             "texto": (TEM, "embaixo dos botões da aula"),
             "links": (TEM, "no texto, também os que só têm nome"),
@@ -96,6 +99,7 @@ PLATAFORMAS = {
     "C": {
         "cursos": (32, 33, 34, 35, 36, 37, 40),
         "itens": {
+            "cursos": (TEM, "Meus Cursos: rolar até o fim"),
             "video": (TEM, "o player com os botões com nome"),
             "texto": (TEM, "a aba Conteúdo"),
             "links": (TEM, "na aba Conteúdo"),
@@ -120,6 +124,7 @@ PLATAFORMAS = {
     "D": {
         "cursos": (38, 39),
         "itens": {
+            "cursos": (TEM, "Minhas compras: rolar até o fim"),
             "video": (TEM, "um quadro fechado, sem botões na leitura da tela"),
             "texto": (TEM, "a aba Descrição"),
             "links": (TEM, "no texto, também o endereço só escrito"),

@@ -2036,7 +2036,10 @@ def passar_para_a_seguinte(d, pausa=None):
 # cursos não vão ao repositório. De cada curso, o mapa guarda o endereço de uma aula (passo curso:primeira:N do
 # explorar), por onde a noite chega ao curso, e a lista de todas as aulas, lida da aba Módulos (curso:lista:N), com o
 # que a noite já guardou de cada uma e o check do Claude (pedidos do Rafael de 24/11/2026).
-ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3)
+ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3, 8, 9)
+# Os dois que não estavam na lista de Turmas e só apareceram no carrossel do pé da página inicial (31/12/2026, no "olhar todos os cursos,
+# mas todos mesmo" do Rafael): enquanto não têm a lista das aulas, a vez passa por eles, para o curso seguinte não parar.
+CURSOS_ACHADOS_DEPOIS = (8, 9)
 # Os cursos da plataforma nova (P403 1 e P418 2), depois destes, no mesmo mapa e com os números daqui, na ordem da P403 1:
 # os 4 bônus (a mentoria em grupo, o canal de vídeos e os 2 e-books), a formação antiga e o curso guardado 1. Depois deles, os 5
 # produtos da plataforma nova que repetem cursos daqui (P432: todos menos os 2 de criptomoedas), de 27 a 31
@@ -2094,11 +2097,13 @@ def proxima_aula(mapa=None, pular=()):
     conferiu. A guardada espera a conferência do Claude, que a marca como vista (o check) ou manda refazer (inteira, do
     início: P295 1). As de `pular` ((posição, número), as que não foram guardadas nesta noite) ficam para a noite
     seguinte: nenhuma aula é pulada. A noite para no curso da vez que ainda não tem a lista (curso:lista:N), sem passar
-    ao seguinte (curso por curso, na ordem). None sem nada a gravar.
+    ao seguinte (curso por curso, na ordem), menos nos CURSOS_ACHADOS_DEPOIS. None sem nada a gravar.
     """
     mapa = mapa or mapa_das_aulas()
     for posicao in ORDEM_DOS_CURSOS:
         lista = lista_do_curso(posicao, mapa)
+        if not lista and posicao in CURSOS_ACHADOS_DEPOIS:
+            continue
         if not lista:
             return None
         for numero, aula in enumerate(lista, 1):
@@ -2112,6 +2117,8 @@ def curso_sem_a_lista(mapa=None):
     mapa = mapa or mapa_das_aulas()
     for posicao in ORDEM_DOS_CURSOS:
         lista = lista_do_curso(posicao, mapa)
+        if not lista and posicao in CURSOS_ACHADOS_DEPOIS:
+            continue
         if not lista:
             return posicao
         if any(not aula.get("gravada_em") and not aula.get("vista_em") for aula in lista):

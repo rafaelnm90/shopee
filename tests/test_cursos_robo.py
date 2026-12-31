@@ -7090,7 +7090,7 @@ def test_o_explorar_abre_a_aula_pela_lista_e_guarda_a_tela_para_o_claude(bm, mon
     assert casos == [("aula aberta pela lista", "aula pela lista", "abrir a aula pela lista")]
     assert cursos_robo.curso_no_explorar(site, "tocar:4:30", pausa=lambda s: None) == (
         False, f"a aula 30 do curso 4 não abriu pela lista ({cursos_robo.FORA_DA_LISTA})")
-    assert not cursos_robo.curso_no_explorar(site, "tocar:9:1", pausa=lambda s: None)[0]
+    assert not cursos_robo.curso_no_explorar(site, "tocar:12:1", pausa=lambda s: None)[0]
 
 
 class CursoComLista(SiteDoCurso):
@@ -7279,7 +7279,7 @@ def test_o_mapa_das_aulas_pela_lista_na_ordem_e_o_check_do_claude(bm):
     # Pedidos do Rafael de 24/11/2026: aula por aula, da 1ª à última de cada curso, curso por curso (P293 1), e o check
     # de cada aula só depois de o Claude conferir que ela foi vista inteira e que algo foi aprendido.
     assert cursos_robo.proxima_aula() is None
-    assert not cursos_robo.guardar_a_primeira_aula(9, AULAS_DA_LISTA[0][2])
+    assert not cursos_robo.guardar_a_primeira_aula(12, AULAS_DA_LISTA[0][2])
     assert not cursos_robo.guardar_a_primeira_aula(4, "x/y")
     _lista_no_mapa(5)
     _lista_no_mapa(4)
@@ -7340,6 +7340,22 @@ def test_sem_aula_nova_as_regravacoes_da_p379_voltam_a_fila_uma_vez_so(bm, monke
         cursos_robo.anotar_a_aula_gravada(posicao, numero)
     assert cursos_robo.aula_por_gravar() is None and cursos_robo.regravacoes_na_fila() == 0
     assert cursos_robo.lista_do_curso(4)[0].get("gravada_em")
+
+
+def test_o_curso_achado_depois_so_entra_na_fila_com_a_lista(bm, monkeypatch):
+    """
+    Os dois do carrossel da página inicial (31/12/2026) não estavam na lista de Turmas: sem a lista das aulas, a vez segue para os cursos
+    seguintes, em vez de parar neles; com ela, as aulas deles são gravadas.
+    """
+    assert set(cursos_robo.CURSOS_ACHADOS_DEPOIS) < set(cursos_robo.ORDEM_DOS_CURSOS)
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 8, 9))
+    assert cursos_robo.curso_sem_a_lista() == 4                                  # os de sempre continuam parando a vez
+    _lista_no_mapa(4)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    assert cursos_robo.proxima_aula() is None and cursos_robo.curso_sem_a_lista() is None
+    _lista_no_mapa(9)
+    assert cursos_robo.proxima_aula() == (9, 1) and cursos_robo.curso_sem_a_lista() is None
+    assert cursos_robo.guardar_a_primeira_aula(8, AULAS_DO_SITE[0][2])
 
 
 def test_as_regravacoes_esperam_a_lista_de_todo_curso_e_o_curso_em_andamento(bm, monkeypatch):
@@ -7438,7 +7454,7 @@ def test_os_numeros_da_conferencia_so_em_numeros():
     assert cursos_robo.numeros_das_aulas("4:15,16;5:2-4") == {4: {15, 16}, 5: {2, 3, 4}}
     assert cursos_robo.numeros_das_aulas(" 1: 3 - 5 , 9 ; ") == {1: {3, 4, 5, 9}}
     assert cursos_robo.numeros_das_aulas("") == {}
-    for errado in ("4", "9:1", "4:a", "4:5-2", "4:0", "Aula um"):
+    for errado in ("4", "12:1", "4:a", "4:5-2", "4:0", "Aula um"):
         with pytest.raises(ValueError):
             cursos_robo.numeros_das_aulas(errado)
 
@@ -7749,8 +7765,8 @@ def test_o_claude_guarda_o_endereco_de_cada_curso_pelo_explorar(bm):
     site = SiteDoCurso(AULAS_DO_SITE, aberta=1)
     assert cursos_robo.curso_no_explorar(site, "primeira:4") == (True, "endereço do curso 4 guardado")
     assert cursos_robo.endereco_do_curso(4) == AULAS_DO_SITE[1][2]
-    assert cursos_robo.curso_no_explorar(site, "primeira:9") == (
-        False, "o curso vai de 1 a 7 (a posição na lista de Turmas)")
+    assert cursos_robo.curso_no_explorar(site, "primeira:12") == (
+        False, "o curso vai de 1 a 9 (a posição na lista de Turmas)")
     assert not cursos_robo.curso_no_explorar(site, "primeira:x")[0]
     assert not cursos_robo.curso_no_explorar(site, "segunda:4")[0]
     fora = SiteDoCurso([("Cursos", 0, "https://escola.exemplo.pro/m/courses")])
@@ -8927,8 +8943,8 @@ def test_o_teste_de_dia_recusa_a_madrugada_o_curso_sem_lista_e_a_aula_sem_video(
     assert teste_de_dia.casos == [(cursos_robo.SEM_VIDEO, "teste da gravação")]
     monkeypatch.setattr(cursos_robo, "_madrugada_agora", lambda: True)
     assert teste_de_dia(site) == (False, "de madrugada, quem grava as aulas é a noite")
-    assert not cursos_robo.curso_no_explorar(site, "gravar:9", **SEM_ESPERA)[0]
-    assert not cursos_robo.curso_no_explorar(site, "gravar:9:1", **SEM_ESPERA)[0]
+    assert not cursos_robo.curso_no_explorar(site, "gravar:12", **SEM_ESPERA)[0]
+    assert not cursos_robo.curso_no_explorar(site, "gravar:12:1", **SEM_ESPERA)[0]
 
 
 def test_o_robo_que_pede_o_celular_no_teste_de_dia_tem_o_celular_na_hora(teste_de_dia):
@@ -10192,7 +10208,7 @@ def test_os_videos_do_youtube_guardados_cifrados_e_conferidos(bm):
     # O que não vale fica de fora, com o porquê fixo, e a lista de antes não muda.
     for errados, porque in [
             ([{"endereco": "https://exemplo.com/video", "aulas": ["3:23"]}], "não é o de um vídeo do YouTube"),
-            ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:20", "9:1"]}], "fora do formato"),
+            ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:20", "12:1"]}], "fora do formato"),
             ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:99"]}], "não está na lista do curso"),
             ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": []}], "sem a aula"),
             ([videos[0], dict(videos[0])], "repetido"),

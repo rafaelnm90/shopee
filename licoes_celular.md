@@ -515,6 +515,17 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     assim, e 8 já tinham mais de um minuto de diferença. A página do vídeo mostra os segundos com ele parado, sem tocar em nada.
     **Regra:** dizer que duas coisas são a mesma pede uma prova que só a mesma passa (os segundos do player, o arquivo, a imagem). O que a
     lista arredonda serve para escolher o que abrir, e a resposta diz como foi conferido.
+89. **O curso comprado que não estava na lista (31/12, 18h05).** No primeiro site, os cursos tinham vindo da tela Turmas: sete. O pé da
+    página inicial tem um carrossel com os 13 cartões dele, e dois eram cursos que ninguém tinha aberto. O carrossel gira sozinho: o mesmo
+    número de toques no Próximo parou em cartões diferentes, e o toque no lugar do cartão visto um minuto antes abriu outro. Na lista de
+    compras do outro site foi igual: as capas chegaram em outra ordem, a página parou em outra altura, e o toque caiu no cartão de cima.
+    **Regra:** procurar os cursos em todos os lugares do site (a página inicial, Turmas, as compras), até o primeiro cartão voltar, e contar
+    quantos são pelo nome de cada um; o cartão só é tocado pelo lugar lido na tela logo antes, pelo nome ou pela busca, e nunca por um
+    lugar decorado de outra vez.
+90. **O começo sem fala que ninguém provou (31/12, a pergunta do Rafael sobre o som da aula inteira).** Uma aula ao vivo, já vista, tinha a
+    primeira fala só no minuto 12: a anotação dizia "espera da live", e a gravação já não existia para conferir. **Regra:** todo pedaço de 1
+    minuto ou mais sem fala é explicado com o que se vê e se ouve nele (a espera, uma música, o professor esperando um site abrir) antes de
+    a gravação ser apagada, e a gravação mede o som do primeiro ao último segundo.
 
 ## O que deu certo e vale repetir
 

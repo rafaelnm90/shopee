@@ -68,5 +68,5 @@ def test_os_rotulos_em_duvida_nao_enchem_o_banco(bm, monkeypatch):
 def test_a_lista_sai_inteira_na_tela_e_diz_o_que_falta_ver():
     linhas = oq.tabela()
     assert len(linhas) == len(oq.ITENS) * (1 + len(oq.PLATAFORMAS))
-    assert linhas[0] == "video: o vídeo da aula, do 0:00 ao fim"
+    assert linhas[0].startswith("cursos: ") and "video: o vídeo da aula, do 0:00 ao fim" in linhas
     assert all(oq.PLATAFORMAS[letra]["itens"][item][0] == oq.A_VER for letra, item in oq.por_ver())
