@@ -1,29 +1,10 @@
-/** Um celular ou uma TV emulados, comandados pelo adb: o que os roteiros daqui fazem com a tela deles, e quem a TV já conhece. */
+/** Um celular ou uma TV emulados, comandados pelo adb: o que os roteiros daqui fazem com a tela deles. */
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
 
 const comecou = Date.now();
 export const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 export const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000)}s]`, ...o);
-
-/**
- * A identidade de um celular que a depuração da TV emulada já conhece, num arquivo como o que o ajudante guarda (Identidade.java). Quem
- * escreve a lista dos que ela conhece é o emulador, e o Android dela não consegue pôr mais ninguém ali, nem com a caixinha marcada: nela
- * está só o adb desta máquina, e a chave é a dele.
- */
-export function identidadeConhecida() {
-  const pasta = mkdtempSync(join(tmpdir(), "celular-"));
-  const chave = join(homedir(), ".android", "adbkey");
-  const [certificado, cofre] = ["certificado.pem", "identidade.p12"].map((nome) => join(pasta, nome));
-  execFileSync("openssl", ["req", "-new", "-x509", "-key", chave, "-subj", "/CN=atvremote", "-days", "30", "-out", certificado]);
-  // As cifras são as que o Android usa num cofre destes.
-  const cifras = ["-keypbe", "PBE-SHA1-3DES", "-certpbe", "PBE-SHA1-3DES", "-macalg", "sha1"];
-  execFileSync("openssl", ["pkcs12", "-export", "-inkey", chave, "-in", certificado, "-name", "ajudante", "-passout", "pass:quero-ver", ...cifras, "-out", cofre]);
-  return cofre;
-}
 
 /** O aparelho, pelo nome que o adb lhe dá. */
 export function aparelho(nome) {

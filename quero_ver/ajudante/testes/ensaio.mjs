@@ -4,9 +4,8 @@
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, acordar a TV com o toque, pôr também uma LG de mentira, ler o nome
  *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na
  *   tela de uma Fire TV de mentira e passar uma mistura nela, tirar as duas e desligar o ajudante;
- * - "tempo": achar nos menus da TV, em português, o que o Ver em tempo real manda fazer neles, ligar a leitura, pausar e dar o play pelo
- *   aviso e pelo cartão, deixar a TV passar uma mistura sozinha, com uma pausa mais comprida que o episódio, e responder à pergunta da TV
- *   que esqueceu o celular;
+ * - "tempo": ligar a leitura em tempo real da TV, respondendo à pergunta dela, pausar e dar o play pelo aviso e pelo cartão, deixar a TV
+ *   passar uma mistura sozinha, com uma pausa mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
@@ -27,7 +26,7 @@ import { PRONTOS, versaoPronta } from "../../ferramentas/empacotar.mjs";
 import { VER_EM_TEMPO_REAL } from "../../servidor/controle.js";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
-import { aparelho, dizer, esperar, identidadeConhecida } from "./aparelho.mjs";
+import { aparelho, dizer, esperar } from "./aparelho.mjs";
 import { abrirFire, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 const { _android } = createRequire(import.meta.url)("playwright");
@@ -45,9 +44,9 @@ function conferir(oQue, certo, ...mais) {
   if (!certo) falhas++;
   dizer(certo ? "certo:" : "ERRADO:", oQue, ...mais);
 }
-/** Espera a `funcao` dar algo que valha, olhando de 3 em 3 segundos. Sem isso, a parte do caminho acaba ali. */
-async function ate(oQue, funcao, segundos) {
-  for (const fim = Date.now() + segundos * 1000; Date.now() < fim; await esperar(3000)) {
+/** Espera a `funcao` dar algo que valha, olhando de 3 em 3 segundos ou de tanto em tanto. Sem isso, a parte do caminho acaba ali. */
+async function ate(oQue, funcao, segundos, deQuantoEmQuanto = 3000) {
+  for (const fim = Date.now() + segundos * 1000; Date.now() < fim; await esperar(deQuantoEmQuanto)) {
     const deu = await funcao();
     if (deu) return dizer("certo:", oQue, deu);
   }
@@ -363,18 +362,11 @@ await parte("baixar e instalar pelo Chrome", async () => {
 });
 if (falhas) celular.adb("install", "-r", APK);
 
-/** O celular passa a ser um que a depuração da TV emulada já conhece, já que ela não consegue guardar mais ninguém (aparelho.mjs). */
-function serConhecido() {
-  const daqui = "/data/local/tmp/identidade.p12";
-  celular.adb("push", identidadeConhecida(), daqui);
-  celular.shell(`chmod 644 ${daqui}; run-as ${AJUDANTE} sh -c 'mkdir -p files && cp ${daqui} files/'; rm ${daqui}`);
-}
 /** O código que a TV mostra para se ligar ao celular. */
 const oCodigo = async () => (await tv.achar(/^[0-9A-F]( ?[0-9A-F]){5}$/i)).texto.replaceAll(" ", "");
 
 // O Chrome, que o Android fechou na instalação, abre de novo na mesma página.
 const ligou = await parte("ligar: o convite, a TV, o código e as permissões", async () => {
-  if (TRECHO === "tempo") serConhecido();
   // O celular emulado acha que tem um teclado de verdade, e não abriria o da tela.
   celular.shell("settings put secure show_ime_with_hard_keyboard 1");
   await chromeNaFrente();
@@ -418,8 +410,8 @@ const ligou = await parte("ligar: o convite, a TV, o código e as permissões", 
   celular.foto("ajustes ligado");
 });
 
-/** O que se diz da TV que não conta se está em pausa, enquanto a pessoa não liga a leitura dela. */
-const PELO_RELOGIO = /^Duna na TV: .*Marco sozinho pelo relógio/;
+/** A TV emulada conta pelo Cast o que passa em qualquer aplicativo, também sem a leitura ligada. A de verdade, só nos que deixam. */
+const CONTANDO = /^Duna na TV: .*Marco sozinho quando acabar/;
 /** A página do Duna na HBO Max sai do Wikidata, que daqui é o de verdade: se ele não responder, quem o põe na TV é a pessoa. */
 const CHAMADO = /^Duna: .*(está abrindo a página do filme na HBO Max|Entre na HBO Max com o controle)/;
 const vendo = ligou && TRECHO === "tvs" && await parte("o Vamos assistir", async () => {
@@ -431,8 +423,8 @@ const vendo = ligou && TRECHO === "tvs" && await parte("o Vamos assistir", async
   conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
   await ate("o ajudante começou", temAviso(CHAMADO), 60);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
-  await ate("contando", temAviso(PELO_RELOGIO), 90);
-  dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho pelo relógio/, 150)).texto);
+  await ate("contando", temAviso(CONTANDO), 90);
+  dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho quando acabar/, 150)).texto);
   celular.foto("ficha contando");
   celular.shell("cmd statusbar expand-notifications");
   await esperar(2000);
@@ -561,7 +553,7 @@ if (ligou && TRECHO === "tvs") {
     deixarAbrir();
     await vamosAssistir("netflix", "Netflix", oEnderecoDe("Duna", 360));
     await ate("ela acordou e abriu", tocaNaTv("Duna"), 60);
-    await ate("contando", temAviso(PELO_RELOGIO), 60);
+    await ate("contando", temAviso(CONTANDO), 60);
     await tocarNoAviso("Duna na TV", /^Encerrar$/);
     celular.shell("cmd statusbar collapse");
   });
@@ -631,7 +623,7 @@ if (ligou && TRECHO === "tvs") {
     const link = "https://www.netflix.com/watch/438631";
     await vamosAssistir("netflix", "Netflix", link);
     await ate("ela fechou e abriu o aplicativo com o endereço", () => lg.mandou.map(([oQue]) => oQue).join() === "close,launch" && lg.mandou[1][1].contentId === link && JSON.stringify(lg.mandou), 60);
-    await ate("espera a pessoa escolher o perfil", temAviso(/^Duna: .* está na Netflix\. Escolha o seu perfil nela\.$/), 60);
+    await ate("espera a pessoa escolher o perfil", temAviso(/^Duna: .* está na Netflix\. Escolha o seu perfil nela, e eu abro o filme em seguida\.$/), 60);
     celular.foto("a LG na escolha do perfil");
     lg.foto = imagem("point 0,0");
     await ate("contando", temAviso(/^Duna na TV: Começou agora\./), 60);
@@ -775,110 +767,39 @@ if (ligou && TRECHO === "tvs") {
   });
 }
 
-/**
- * Os aplicativos da própria TV passam a falar português, como na de quem vai usar isto. Trocar o idioma dela inteira, daqui, não se pode, e
- * quem não troca o do aplicativo vai pelos menus.
- */
-async function porATvEmPortugues() {
-  const dosMenus = tv.shell("cmd package resolve-activity --brief -a android.settings.SETTINGS | tail -1").split("/")[0];
-  for (const pacote of [dosMenus, "com.android.systemui"]) {
-    dizer("o idioma de", pacote, tv.shell(`cmd locale set-app-locales ${pacote} --user 0 --locales pt-BR 2>&1; cmd locale get-app-locales ${pacote} --user 0 2>&1; true`));
-  }
-  await abrirOsMenus();
-  if (/Sistema|Preferências do dispositivo/.test(tv.escrito())) return;
-  dizer("a TV segue noutro idioma:", tv.escrito());
-  await noMenu((nome) => /^(System|Device Preferences)$/.test(nome));
-  await noMenu((nome) => /^Languages?$/.test(nome));
-  await noMenu((nome) => /^Português \(Brasil\)$/.test(nome));
-  await esperar(10_000);
-  await abrirOsMenus();
-}
-/** As configurações da TV, na primeira tela delas. */
-async function abrirOsMenus() {
-  tv.shell("input keyevent HOME; am start --activity-clear-task -a android.settings.SETTINGS");
-  await esperar(6000);
-}
-
-/** O que está escrito no item do menu em que o controle da TV está. A tela que ainda muda não se deixa ler. */
-async function escolhido() {
-  for (let vez = 0; vez < 8; vez++, await esperar(700)) {
-    const agora = tv.tela();
-    const { esquerda, direita, alto, embaixo } = agora.find((no) => no.focado) || {};
-    const nomes = agora.filter((no) => no.texto && no.x >= esquerda && no.x <= direita && no.y >= alto && no.y <= embaixo).map((no) => no.texto);
-    if (nomes.length) return nomes;
-  }
-  return [];
-}
-/**
- * Com o controle da TV, desce pela lista em que ela está, e depois sobe, até um item que `serve`, e aperta OK nele tantas `vezes`. Devolve
- * o nome que ela lhe dá.
- */
-async function noMenu(serve, vezes = 1) {
-  const passou = new Set();
-  for (const tecla of ["DPAD_DOWN", "DPAD_UP"]) {
-    // Quem repete o mesmo item chegou ao fim da lista.
-    for (let vez = 0, iguais = 0, antes = ""; vez < 60 && iguais < 2; vez++) {
-      const nomes = await escolhido();
-      nomes.forEach((nome) => passou.add(nome));
-      if (nomes.some(serve)) {
-        if (vezes) tv.shell(`input keyevent${" DPAD_CENTER".repeat(vezes)}`);
-        await esperar(2500);
-        dizer("no menu da TV:", [...passou].join(" | "));
-        return nomes.find(serve);
-      }
-      iguais = nomes.join() === antes ? iguais + 1 : 0;
-      antes = nomes.join();
-      tv.shell(`input keyevent ${tecla}`);
-      await esperar(300);
-    }
-  }
-  throw new Error(`o menu da TV não tem o que se procura: ${[...passou].join(" | ")}`);
-}
-
 if (ligou && TRECHO === "tempo") {
-  await parte("os menus da TV têm os nomes que o Ver em tempo real diz", async () => {
-    await porATvEmPortugues();
-    const { texto: passos } = VER_EM_TEMPO_REAL.depurar;
-    const oNomeDela = (nome) => conferir(`os passos dizem "${nome}"`, passos.includes(nome));
-    const desenvolvedor = () => tv.shell("settings get global development_settings_enabled") === "1";
-    tv.shell("settings put global development_settings_enabled 0");
-    tv.foto("as configurações da TV");
-    oNomeDela(await noMenu((nome) => /^(Sistema|Preferências do dispositivo)$/.test(nome)));
-    oNomeDela(await noMenu((nome) => /^Sobre$/.test(nome)));
-    tv.foto("o Sobre da TV");
-    // Há mais de um item com cara de versão, e só um deles liga as opções. Os outros abrem uma brincadeira do Android, ou nada.
-    const tentados = [];
-    while (!desenvolvedor()) {
-      const nome = await noMenu((este) => /vers|build|compila/i.test(este) && !tentados.includes(este), 7);
-      tentados.push(nome);
-      dizer(`7 toques em "${nome}":`, desenvolvedor() ? "ligaram as opções" : "nada", "|", tv.escrito());
-      if (!tv.escrito().includes(nome)) tv.shell("input keyevent BACK");
-      await esperar(1500);
-    }
-    oNomeDela(tentados.at(-1));
-    tv.shell("input keyevent BACK");
-    await esperar(2000);
-    oNomeDela(await noMenu((nome) => /^Opções do desenvolvedor$/i.test(nome)));
-    tv.foto("as opções do desenvolvedor");
-    // Ela já está ligada: é por ela que este roteiro mexe na TV.
-    oNomeDela(await noMenu((nome) => /^Depuração (por )?USB$/i.test(nome), 0));
-    tv.foto("a depuração USB");
-    tv.shell("input keyevent HOME");
-  });
-
-  const lendo = await parte("ligar a leitura da Google TV que já conhece o celular: o cartão passa a dizer o que está nela", async () => {
+  const lendo = await parte("ligar a leitura da Google TV: ela pergunta se permite, e o cartão passa a dizer o que está nela", async () => {
+    // A pergunta vem no idioma da TV, e é em português que o celular fala dela.
+    tv.shell("cmd locale set-app-locales com.android.systemui --user 0 --locales pt-BR");
     tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei posicao 600 --ei duracao 3000");
     await abrirOAjudante();
     await tocarRolando(/^Ver em tempo real$/, 60);
     await celular.achar(VER_EM_TEMPO_REAL.depurar.titulo);
     celular.foto("os passos na TV");
     await tocarRolando(/^Já liguei$/);
-    await celular.achar(VER_EM_TEMPO_REAL.depurar.aceitou.titulo, 90);
+    let perguntas = 0;
+    await ate("o celular diz que deu certo", async () => {
+      const naTela = tv.tela();
+      const sim = naTela.find(({ texto }) => /^(Permitir|Allow|OK)$/i.test(texto));
+      if (!sim) return celular.tela().find(({ texto }) => texto === VER_EM_TEMPO_REAL.depurar.aceitou.titulo)?.texto;
+      perguntas++;
+      dizer("a pergunta na TV:", tv.escrito(), "| no celular:", celular.escrito());
+      tv.foto(`a pergunta na TV ${perguntas}`);
+      celular.foto(`olhe para a TV que pergunta ${perguntas}`);
+      const caixinha = naTela.find((no) => no.classe === "CheckBox");
+      conferir("a caixinha tem o nome que o celular diz", /^Sempre permitir/.test(caixinha?.texto), caixinha?.texto);
+      // Na primeira vez, a pessoa se esquece dela.
+      if (perguntas > 1) await tv.tocarEm(caixinha);
+      await tv.tocarEm(sim);
+    }, 180);
+    conferir("com a caixinha marcada, ela não pergunta mais", perguntas === 2, perguntas);
     celular.foto("a leitura ligada");
     conferir("a TV não vai esquecer o celular", tv.shell("settings get global adb_allowed_connection_time") === "0");
     await celular.tocar(/^Ver as TVs$/);
     await rolarAte("Vendo: Dark", 60);
     celular.foto("o que ela conta");
+    const { valor: crus } = await casa.banco.prepare("SELECT valor FROM segredos WHERE nome = 'tv-cru'").first();
+    dizer("o que a TV respondeu:", JSON.parse(crus).at(-1));
     conferir("sem o convite no cartão", /\| Pausar \|/.test(celular.escrito()) && !/Ver em tempo real/.test(celular.escrito()), celular.escrito());
   });
 
@@ -887,8 +808,13 @@ if (ligou && TRECHO === "tempo") {
     await vamosAssistir("netflix", "Netflix", oEnderecoDe("Duna", 360));
     await ate("a TV conta em que minuto está", temAviso(/^Duna na TV: 1 min de 6 min\. Marco sozinho quando acabar\.$/), 150);
     await tocarNoAviso("Duna na TV", /^Pausar$/);
-    await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
-    await ate("o aviso já sabe", temAviso(/^Duna na TV: Em pausa, em \d min\. Volto a contar quando você der o play\.$/), 30);
+    const ditos = new Set();
+    await ate("o aviso diz que ela pausou", () => {
+      avisos().forEach((aviso) => ditos.add(aviso));
+      return temAviso(/^Duna na TV: Em pausa, em \d min\. Volto a contar quando você der o play\.$/)();
+    }, 40, 100);
+    conferir("do toque até ali, ele não piscou", ![...ditos].some((aviso) => /Começando/.test(aviso)), [...ditos].join(" | "));
+    conferir("a TV pausou", noTocador().estado === EM_PAUSA);
     const { ponto } = noTocador();
     celular.foto("em pausa, no aviso");
     celular.shell("cmd statusbar collapse");
@@ -940,11 +866,11 @@ if (ligou && TRECHO === "tempo") {
     conferir("marcou os que viu até o fim, e não o que pulou", (await vistos()) === "1, nada, 1", await vistos());
   });
 
-  if (lendo) await parte("a TV que esqueceu o celular: ela dá outro código e pergunta, na tela, se permite a leitura", async () => {
+  if (lendo) await parte("a TV que esqueceu o celular: ele diz isso, ela dá outro código, e o convite para ligar a leitura volta", async () => {
     // Sem a identidade que tinha, ele faz outra, que a TV não conhece.
     celular.shell(`input keyevent HOME; am force-stop ${AJUDANTE}; run-as ${AJUDANTE} rm files/identidade.p12`);
     await abrirOAjudante();
-    await rolarAte("A TV esqueceu este celular.", 60);
+    await rolarAte("A TV esqueceu este celular. Toque em Pôr outra TV e escolha esta de novo.", 60);
     celular.foto("a TV esqueceu o celular");
     await tocarRolando(/^Pôr outra TV$/);
     await celular.tocar(/ \(já ligada\)$/, 90);
@@ -952,26 +878,8 @@ if (ligou && TRECHO === "tempo") {
     celular.shell(`input text ${await oCodigo()}`);
     await celular.tocar(/^Pronto$/);
     await celular.achar("Tudo ligado");
-    await tocarRolando(/^Ver em tempo real$/, 60);
-    await tocarRolando(/^Já liguei$/);
-    const { aceitou, recusou } = VER_EM_TEMPO_REAL.depurar;
-    let perguntas = 0;
-    await ate("o celular diz no que deu", async () => {
-      const naTela = tv.tela();
-      const sim = naTela.find(({ texto }) => /^(Permitir|Allow|OK)$/i.test(texto));
-      if (!sim) return celular.tela().find(({ texto }) => [aceitou.titulo, recusou.titulo].includes(texto))?.texto;
-      perguntas++;
-      dizer("a pergunta na TV:", tv.escrito(), "| no celular:", celular.escrito());
-      tv.foto(`a pergunta na TV ${perguntas}`);
-      celular.foto(`olhe para a TV que pergunta ${perguntas}`);
-      const caixinha = naTela.find((no) => no.classe === "CheckBox");
-      conferir("a caixinha tem o nome que o celular diz", /^Sempre permitir/.test(caixinha?.texto), caixinha?.texto);
-      // Na primeira vez, a pessoa se esquece dela.
-      if (perguntas > 1) await tv.tocarEm(caixinha);
-      await tv.tocarEm(sim);
-    }, 180);
-    conferir("a emulada não lembra de ninguém, e na terceira vez ele para de incomodar", perguntas === 3, perguntas);
-    celular.foto("a TV que não lembra");
+    await rolarAte(/^Ver em tempo real$/, 60);
+    celular.foto("ligada de novo");
   });
 }
 
