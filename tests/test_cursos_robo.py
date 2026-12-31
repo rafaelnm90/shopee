@@ -7459,6 +7459,31 @@ def test_o_curso_achado_depois_so_entra_na_fila_com_a_lista(bm, monkeypatch):
     assert cursos_robo.guardar_a_primeira_aula(8, AULAS_DO_SITE[0][2])
 
 
+def test_a_aula_repetida_e_a_de_mesmo_nome_e_mesma_duracao_no_segundo_ja_vista(bm, monkeypatch):
+    # O curso 8 (31/12/2026) repete 65 vídeos dos outros cursos do site; a data muda de lugar no nome de um deles.
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 8, 9))
+    aulas = [("Aula um", 300, "https://escola.exemplo.pro/m/lessons/aaa111"),
+             ("01.04.2026 - Como vender mais", 7340, "https://escola.exemplo.pro/m/lessons/bbb222"),
+             ("Boas-vindas", None, "https://escola.exemplo.pro/m/lessons/ccc333"),
+             ("Aula quatro", 120, "https://escola.exemplo.pro/m/lessons/ddd444")]
+    _lista_no_mapa(4, aulas)
+    _lista_no_mapa(8, [("AULA UM.", 300, aulas[0][2]), ("Como vender mais - 01.04.2026", 7340, aulas[1][2]),
+                       ("Boas vindas", None, aulas[2][2]), ("Aula quatro", 121, aulas[3][2])])
+    # Sem o check, nenhuma é tomada por já vista.
+    assert [cursos_robo.repetida_de(8, numero) for numero in (1, 2, 3, 4)] == [None] * 4
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    # A página de texto e a de 1 s a mais seguem como novas; o curso de sempre nunca é repetido.
+    assert [cursos_robo.repetida_de(8, numero) for numero in (1, 2, 3, 4)] == [(4, 1), (4, 2), None, None]
+    assert cursos_robo.repetida_de(4, 1) is None and cursos_robo.repetida_de(cursos_robo.CURSO_DO_YOUTUBE, 1) is None
+    # A que o Claude manda gravar vai inteira, e a lista lida de novo não perde a marca da que já teve a página guardada.
+    cursos_robo.conferir_as_aulas(8, [1], vistas=False)
+    assert cursos_robo.repetida_de(8, 1) is None
+    cursos_robo.anotar_a_aula_gravada(8, 2, sem_video=True, repetida=(4, 2))
+    lista = cursos_robo.lista_do_curso(8)
+    cursos_robo.guardar_a_lista(8, [{chave: aula[chave] for chave in ("modulo", "nome", "segundos")} for aula in lista])
+    assert cursos_robo.lista_do_curso(8)[1][cursos_robo.REPETIDA] == "4:2"
+
+
 def test_as_regravacoes_esperam_a_lista_de_todo_curso_e_o_curso_em_andamento(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 5))
     monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "1-2"})
@@ -8559,6 +8584,47 @@ def test_a_noite_guarda_tambem_a_pagina_de_cada_videoaula(noite_do_curso):
     assert site.links_abertos == ["https://docs.exemplo.com/planilha-de-apoio"] * 3 and site.toques_fora == []
 
 
+def _curso_que_repete(monkeypatch):
+    """O curso 8, de três videoaulas, com a 1ª e a 3ª iguais às do curso 4, que o Claude já viu; a 2ª é nova."""
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 8))
+    aulas, modulos = [aula for aula in AULAS_DA_LISTA if aula is not AULA_DE_DOCUMENTO], [("Comece por aqui", 3)]
+    _lista_no_mapa(4, aulas, modulos, retomada=2)
+    cursos_robo.conferir_as_aulas(4, (1, 3))
+    _lista_no_mapa(8, aulas, modulos, retomada=2)
+    cursos_robo.conferir_as_aulas(4, (2,))
+    cursos_robo._mudar_o_curso(4, lambda curso: cursos_robo._a_aula(curso, 2, lambda aula: aula.update(segundos=599)))
+    return _curso_da_noite(aulas, modulos, retomada=2, texto_na_videoaula=True)
+
+
+def test_o_video_ja_visto_noutro_curso_nao_e_gravado_de_novo_e_a_pagina_dele_e_guardada(noite_do_curso, monkeypatch):
+    site = _curso_que_repete(monkeypatch)
+    resumo = noite_do_curso(site, AjudanteNaHora())
+    assert resumo.startswith("1 aula(s) gravada(s), 1 guardada(s), 0 pela metade, 2 sem vídeo guardada(s), 2 dela(s) com "
+                             "o vídeo já visto noutro curso; parou: ")
+    assert noite_do_curso.gravadas == ["Aula dois"]
+    # A página das três vai ao Claude, com o texto e os links, e o que ficou na lista diz de que aula é o vídeo.
+    assert [nome[-8:] for nome in sorted(os.listdir(cursos_robo.PASTA_DAS_AULAS))] == ["c08-a001", "c08-a002", "c08-a003"]
+    assert [aula.get(cursos_robo.REPETIDA) for aula in cursos_robo.lista_do_curso(8)] == ["4:1", None, "4:3"]
+    assert [(linha[0], linha[1].split(";")[0]) for linha in _registro_das_aulas() if linha[0] == cursos_robo.SO_A_PAGINA] == [
+        (cursos_robo.SO_A_PAGINA, "curso 8, aula 1: o vídeo é o da aula 1 do curso 4"),
+        (cursos_robo.SO_A_PAGINA, "curso 8, aula 3: o vídeo é o da aula 3 do curso 4")]
+    assert site.toques_fora == [] and site.volumes_das_telas == [0] * 9
+
+
+def test_o_robo_que_pede_o_celular_na_pagina_da_repetida_a_deixa_na_fila(noite_do_curso, monkeypatch):
+    site, pedidos = _curso_que_repete(monkeypatch), []
+    guardar = cursos_robo.guardar_a_aula_sem_video
+
+    def cortada(d, posicao, numero, pausa, vigiar=None, tipo=None):
+        pedidos.append(numero)
+        return guardar(d, posicao, numero, pausa, vigiar, tipo=tipo)
+    monkeypatch.setattr(cursos_robo, "guardar_a_aula_sem_video", cortada)
+    monkeypatch.setattr(cursos_robo, "pediram_o_celular", lambda inicio: bool(pedidos))
+    resumo = noite_do_curso(site, AjudanteNaHora())
+    assert resumo.startswith("0 aula(s) gravada(s)") and "parou: o robô pediu o celular" in resumo
+    assert cursos_robo.proxima_aula() == (8, 1) and os.listdir(cursos_robo.PASTA_DAS_AULAS) == []
+
+
 def test_o_robo_que_pede_o_celular_na_pagina_da_videoaula_para_a_noite_com_a_aula_gravada(noite_do_curso, monkeypatch):
     # Pedido o celular enquanto a página é lida, a noite para, e a aula gravada inteira vale (a página pela metade sai).
     _lista_no_mapa(4)
@@ -9046,6 +9112,17 @@ def test_o_teste_de_dia_recusa_a_madrugada_o_curso_sem_lista_e_a_aula_sem_video(
     assert teste_de_dia(site) == (False, "de madrugada, quem grava as aulas é a noite")
     assert not cursos_robo.curso_no_explorar(site, "gravar:12", **SEM_ESPERA)[0]
     assert not cursos_robo.curso_no_explorar(site, "gravar:12:1", **SEM_ESPERA)[0]
+
+
+def test_o_teste_de_dia_com_o_curso_o_dia_todo_so_recusa_a_madrugada_de_verdade(teste_de_dia, monkeypatch, relogio):
+    # 31/12/2026: com o celular no curso o dia todo, toda hora contava como madrugada, e o teste nunca gravava.
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "curso_o_dia_todo", lambda *a: True)
+    monkeypatch.setattr(cursos_robo, "_madrugada_agora", lambda: True)
+    relogio("20:45")
+    assert teste_de_dia(_curso_da_noite())[1].startswith("aula 1 do curso 4 gravada inteira")
+    relogio("02:10")
+    assert teste_de_dia(_curso_da_noite()) == (False, "de madrugada, quem grava as aulas é a noite")
 
 
 def test_o_robo_que_pede_o_celular_no_teste_de_dia_tem_o_celular_na_hora(teste_de_dia):
