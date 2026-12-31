@@ -55,12 +55,14 @@ def separar_nome_e_hashtags(texto_ia):
     return nome, hashtags
 
 
-def montar_legenda(nome, link, hashtags=""):
+def montar_legenda(nome, link, hashtags="", numeros=""):
     """
-    A legenda em HTML: nome em negrito, o link de afiliado e as hashtags em itálico.
+    A legenda em HTML: nome em negrito, o link de afiliado e as hashtags em itálico; com numeros (linhas_para_escolher, só
+    no Viral), as linhas dele logo embaixo do nome.
     Nome e hashtags vão escapados: um "&" ou "<" vindo da IA quebraria o HTML e o post.
     """
-    legenda = f"<b>{html.escape(nome)}</b>\n\n🔗 <b>Link do Produto:</b>\n{link}"
+    legenda = f"<b>{html.escape(nome)}</b>" + (f"\n{html.escape(numeros)}" if numeros else "")
+    legenda += f"\n\n🔗 <b>Link do Produto:</b>\n{link}"
     if hashtags:
         legenda += f"\n\n<i>{html.escape(hashtags)}</i>"
     return legenda
@@ -89,10 +91,10 @@ def legenda_grupo_publico(credito, nome, link_shopee=None, link_tiktok=None, has
     return "\n\n".join(partes)
 
 
-def legenda_da_ia(texto_ia, link):
-    """A legenda a partir da resposta da IA (nome na 1ª linha, hashtags no resto)."""
+def legenda_da_ia(texto_ia, link, numeros=""):
+    """A legenda a partir da resposta da IA (nome na 1ª linha, hashtags no resto), com os numeros do produto embaixo do nome."""
     nome, hashtags = separar_nome_e_hashtags(texto_ia)
-    return montar_legenda(nome, link, hashtags)
+    return montar_legenda(nome, link, hashtags, numeros)
 
 
 def legenda_so_link(link):
@@ -157,6 +159,21 @@ def prova_do_produto(numeros):
     # A folga: 4.8 guardado como 4.7999999 não pode virar 4,7.
     nota = math.floor(nota * 10 + 1e-6) / 10
     return f"⭐ {nota:.1f}".replace(".", ",") + f" · {_vendidos_por_extenso(vendidos)} vendidos"
+
+
+def linhas_para_escolher(produto):
+    """
+    As linhas com que o afiliado escolhe um vídeo do Viral: quanto o produto paga por venda num vídeo da Shopee Vídeo, em reais e em %,
+    e a prova_do_produto. O produto é o da API (preco, comissao em %, nota e vendas); a linha sem o número dela não aparece.
+    Decisão do Claude pela P449 1: DECISOES.md, Canal Viral.
+    """
+    produto, linhas = produto or {}, []
+    porcento = float(produto.get("comissao") or 0)
+    valor = float(produto.get("preco") or 0) * porcento / 100
+    if valor >= 0.01:
+        linhas.append(f"💰 Paga uns R$ {valor:.2f} por venda na Shopee Vídeo ({porcento:g}%)".replace(".", ","))
+    prova = prova_do_produto((produto.get("nota"), produto.get("vendas")))
+    return "\n".join(linhas + ([prova] if prova else []))
 
 
 def _vendidos_por_extenso(vendidos):

@@ -1720,7 +1720,7 @@ def test_os_passos_vem_com_os_botoes_de_abrir_e_de_copiar(monkeypatch):
     # copia cada texto e, no privado do Rafael, o Postei ✅ no fim; o link do botão é o mesmo dos passos.
     _preparar(monkeypatch, TEXTOS)
 
-    async def nomes(lista):
+    async def nomes(lista, titulo=""):
         return {nome: "Garrafa que Mantém Gelado 🧊" for nome in lista}
 
     monkeypatch.setattr(asv, "nomes_no_video", nomes)
@@ -1843,6 +1843,42 @@ def test_nomes_no_video_pede_uma_vez_so_para_a_lista(monkeypatch):
                      "Garrafa B": "Garrafa Térmica que Mantém Gelado 🧊"}
     assert len(pedidos) == 1 and "1. Caneca A\n2. Garrafa B" in pedidos[0]
     assert "diretriz 7" in pedidos[0] and "diretriz 14" in pedidos[0] and "Fiel ao anúncio" in pedidos[0]
+
+
+def test_o_nome_do_cartao_chama_o_produto_como_o_titulo_do_video(monkeypatch):
+    # 31/12/2026, um vídeo do grupo dos amigos: o título dizia "Spray Fixador de Maquiagem", e o cartão, "Primer Facial".
+    pedidos = []
+
+    async def gerar(prompt, imagens=None):
+        pedidos.append(prompt)
+        return json.dumps([{"n": 1, "nome": "Spray Fixador de Maquiagem ✨", "tirados": []}], ensure_ascii=False)
+
+    monkeypatch.setattr(asv.api_gemini, "gerar_texto_gemini", gerar)
+    anuncio = "Primer Facial Disfarça Poros Longa Duração"
+    titulo = 'Spray fixador de maquiagem que "segura" até o fim da festa #maquiagem #beleza'
+    assert rodar(asv.nomes_no_video([anuncio], titulo=titulo)) == {anuncio: "Spray Fixador de Maquiagem ✨"}
+    # Só a frase do título vai ao pedido, sem as hashtags e sem as aspas dela, que fechariam as do pedido.
+    assert 'com este título, já conferido com a imagem: "Spray fixador de maquiagem que segura até o fim da festa".' in pedidos[0]
+    assert "#maquiagem" not in pedidos[0] and "{" not in pedidos[0].split("Produtos:")[1]
+    # Sem o título (a vitrine), o pedido é o de antes.
+    rodar(asv.nomes_no_video([anuncio]))
+    assert "com este título" not in pedidos[1] and "lojas diferentes.\n\nResponda SOMENTE" in pedidos[1]
+
+
+def test_o_titulo_que_falhou_nao_deixa_o_produto_sem_nome():
+    import asyncio
+
+    async def de(resultado):
+        async def escreve():
+            if isinstance(resultado, Exception):
+                raise resultado
+            return resultado
+        tarefa = asyncio.ensure_future(escreve())
+        dito = await asv._titulo_escrito(tarefa)
+        tarefa.exception()
+        return dito
+    assert rodar(de({"titulo": "Mop que torce sozinho"})) == "Mop que torce sozinho"
+    assert rodar(de(None)) == rodar(de({})) == rodar(de(RuntimeError("sem a IA"))) == ""
 
 
 def test_sem_resposta_da_ia_cada_produto_fica_com_o_do_anuncio():
@@ -3212,7 +3248,7 @@ def test_na_hora_os_links_vao_junto_com_a_edicao_e_a_ia_com_pressa(monkeypatch):
     import threading
 
     import edicao_video
-    pressas, achado = [], threading.Event()
+    pressas, achado, titulos = [], threading.Event(), []
     bot = _com_edicao(monkeypatch, [], [])
 
     async def links_a_mais(video, produtos, do_rafael=True):
@@ -3220,7 +3256,8 @@ def test_na_hora_os_links_vao_junto_com_a_edicao_e_a_ia_com_pressa(monkeypatch):
         achado.set()
         return []
 
-    async def nomes_no_video(nomes):
+    async def nomes_no_video(nomes, titulo=""):
+        titulos.append(titulo)
         return {"Garrafa": "Garrafa térmica 🥤"}
 
     def editar_para_postar(video, foto, destino, produto="", avisos=False, **_opcoes):
@@ -3237,6 +3274,8 @@ def test_na_hora_os_links_vao_junto_com_a_edicao_e_a_ia_com_pressa(monkeypatch):
           ("velho", LEGENDA.replace("/abc", "/def"), "archive/velho.mp4", "2026-10-01 10:00"))
     assert rodar(asv.preparar_e_enviar(bot, 42, na_hora=True)) == asv.MANDADO_NO_PRIVADO
     assert ("links", True) in pressas and ("edição", True) in pressas and pressas[-1] == "junto"
+    # O nome do cartão espera o título, que a IA escreve ao mesmo tempo, e sai por ele (31/12).
+    assert titulos == [TEXTOS["titulo"]]
     assert "Garrafa térmica" in bot.mensagens[-1][1]
     detalhe, = consultar("SELECT detalhe FROM registro_processos WHERE processo = ?", asv.PROCESSO_DO_TEMPO)
     assert detalhe.endswith("0 pedido(s) à IA, 0 s somados, o mais lento em 0 s)")

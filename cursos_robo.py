@@ -2036,7 +2036,10 @@ def passar_para_a_seguinte(d, pausa=None):
 # cursos não vão ao repositório. De cada curso, o mapa guarda o endereço de uma aula (passo curso:primeira:N do
 # explorar), por onde a noite chega ao curso, e a lista de todas as aulas, lida da aba Módulos (curso:lista:N), com o
 # que a noite já guardou de cada uma e o check do Claude (pedidos do Rafael de 24/11/2026).
-ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3)
+ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3, 8, 9)
+# Os dois que não estavam na lista de Turmas e só apareceram no carrossel do pé da página inicial (31/12/2026, no "olhar todos os cursos,
+# mas todos mesmo" do Rafael): enquanto não têm a lista das aulas, a vez passa por eles, para o curso seguinte não parar.
+CURSOS_ACHADOS_DEPOIS = (8, 9)
 # Os cursos da plataforma nova (P403 1 e P418 2), depois destes, no mesmo mapa e com os números daqui, na ordem da P403 1:
 # os 4 bônus (a mentoria em grupo, o canal de vídeos e os 2 e-books), a formação antiga e o curso guardado 1. Depois deles, os 5
 # produtos da plataforma nova que repetem cursos daqui (P432: todos menos os 2 de criptomoedas), de 27 a 31
@@ -2094,11 +2097,13 @@ def proxima_aula(mapa=None, pular=()):
     conferiu. A guardada espera a conferência do Claude, que a marca como vista (o check) ou manda refazer (inteira, do
     início: P295 1). As de `pular` ((posição, número), as que não foram guardadas nesta noite) ficam para a noite
     seguinte: nenhuma aula é pulada. A noite para no curso da vez que ainda não tem a lista (curso:lista:N), sem passar
-    ao seguinte (curso por curso, na ordem). None sem nada a gravar.
+    ao seguinte (curso por curso, na ordem), menos nos CURSOS_ACHADOS_DEPOIS. None sem nada a gravar.
     """
     mapa = mapa or mapa_das_aulas()
     for posicao in ORDEM_DOS_CURSOS:
         lista = lista_do_curso(posicao, mapa)
+        if not lista and posicao in CURSOS_ACHADOS_DEPOIS:
+            continue
         if not lista:
             return None
         for numero, aula in enumerate(lista, 1):
@@ -2112,6 +2117,8 @@ def curso_sem_a_lista(mapa=None):
     mapa = mapa or mapa_das_aulas()
     for posicao in ORDEM_DOS_CURSOS:
         lista = lista_do_curso(posicao, mapa)
+        if not lista and posicao in CURSOS_ACHADOS_DEPOIS:
+            continue
         if not lista:
             return posicao
         if any(not aula.get("gravada_em") and not aula.get("vista_em") for aula in lista):
@@ -8478,6 +8485,36 @@ def aulas_guardadas():
                   and not _sendo_escrita(os.path.join(PASTA_DAS_AULAS, nome)))
 
 
+def trechos_sem_som(arquivo, segundos):
+    """
+    [[início, fim]], em segundos inteiros, de cada trecho sem som nenhum da gravação, do primeiro ao último segundo dela; [] sem nenhum e
+    None quando não dá para medir. O que falta de som da aula sai deles (falta_de_som).
+    """
+    trechos = videos.trechos_sem_som(arquivo, minimo=5)
+    if trechos is None:
+        return None
+    return [[round(inicio), round(fim if fim is not None else max(segundos or 0, inicio))] for inicio, fim in trechos]
+
+
+def falta_de_som(info, segundos_da_aula=None):
+    """
+    (quantos segundos da aula ficaram sem som, [início, fim] do maior trecho) pelos números do aula.json dela (info). O gravador liga antes
+    do play e para depois do fim: esses pedaços não contam (ANTES_DO_PLAY e DEPOIS_DO_FIM). O vídeo que para para carregar segue do mesmo
+    ponto: com a duração certa da aula (segundos_da_aula), o que tem som ainda fecha com ela, e nada falta. (0, None) com o som inteiro.
+    """
+    gravados, calados = info.get("segundos") or 0, info.get("sem_som") or []
+    faltas = []
+    for inicio, fim in calados:
+        perdoado = ANTES_DO_PLAY if inicio <= 1 else DEPOIS_DO_FIM if fim >= gravados - 1 else 0
+        faltas.append((fim - inicio - perdoado, [inicio, fim]))
+    faltas = [falta for falta in faltas if falta[0] > 0]
+    falta = sum(segundos for segundos, _trecho in faltas)
+    if segundos_da_aula:
+        com_som = gravados - sum(fim - inicio for inicio, fim in calados)
+        falta = min(falta, max(0, segundos_da_aula - com_som))
+    return (falta, max(faltas)[1]) if falta else (0, None)
+
+
 def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     """
     A aula gravada vira, na pasta das aulas, a fala (fala.txt) e as fotos da tela com o texto de cada uma (as folhas
@@ -8502,7 +8539,7 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
             "fotos_repetidas": contagem.get("repetidas"), "fotos_parecidas": contagem.get("parecidas"),
             "recortada": bool(recorte),
             "deitada": video_deitado(arquivo), "palavras": palavras, "problema": problema(medidos, palavras),
-            "todos_os_segundos": todos}
+            "sem_som": trechos_sem_som(arquivo, medidos.get("segundos")), "todos_os_segundos": todos}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     apagar_a_gravacao(arquivo)
@@ -8812,6 +8849,8 @@ PAGINA_SEM_GUARDAR = "página sem guardar"
 SEM_AULA_POR_GRAVAR = "nenhuma aula por gravar"
 # Os vídeos que repetem os de outro curso, conferidos no segundo antes de ficarem de fora (cursos_plataforma_nova).
 PROCESSO_DAS_REPETIDAS = "aulas repetidas conferidas"
+# As páginas das aulas já vistas que o robô ainda não tinha lido inteiras (cursos_plataforma_nova.ler_as_paginas).
+PROCESSO_DAS_PAGINAS = "páginas das aulas já vistas"
 # A tela sempre em pé (P301 2, 26/11/2026; DECISOES.md, Trabalho com o Claude): deitada, a página da aula não mostra a
 # lista de aulas. Posta em pé, o Chrome leva um instante para desenhar a página de novo.
 PROCESSO_DA_TELA = "tela do celular"
@@ -8882,7 +8921,8 @@ def _aula_da_plataforma_nova():
     """
     Alguma aula dos cursos da plataforma nova por gravar, com o caminho da gravação, depois dos de antes, ou o curso
     novo da vez sem a lista, que a própria vez lê (cursos_plataforma_nova)? Ou um vídeo repetido de outro curso ainda por conferir
-    (repetida_por_conferir)? E, depois deles, o mesmo nos outros dois cursos guardados (cursos_guardados).
+    (repetida_por_conferir)? E, depois deles, o mesmo nos outros dois cursos guardados (cursos_guardados) e, por último, as páginas
+    que faltam ler (pagina_por_ler).
     """
     if curso_sem_a_lista():
         return False
@@ -8899,7 +8939,7 @@ def _aula_da_plataforma_nova():
             return True
         if modulo.curso_sem_preparo():
             return False
-    return False
+    return cursos_plataforma_nova.pagina_por_ler() is not None
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
@@ -8964,10 +9004,56 @@ def apagar_as_sobras_da_gravacao(agora=None):
     return apagados, tamanho
 
 
+# A aula com SEM_SOM_DEMAIS segundos ou mais sem som volta à fila e é gravada de novo, no máximo VEZES_PELO_SOM gravações ao todo. O mesmo
+# trecho calado em duas gravações seguidas (as pontas a até MESMO_TRECHO segundos) é da própria aula, e ela serve.
+# Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.
+CHAVE_SEM_SOM, VEZES_PELO_SOM, MESMO_TRECHO = "curso_sem_som", 3, 10
+DE_NOVO_PELO_SOM = "gravada de novo, sem som num pedaço"
+
+
+def duracao_certa(posicao, aula):
+    """A duração da aula da lista, em segundos, quando ela é a do player; None na da plataforma nova que ainda está em minutos cheios."""
+    if int(posicao) in CURSOS_DA_PLATAFORMA_NOVA and not aula.get("exata"):
+        return None
+    return aula.get("segundos")
+
+
+def _volta_pelo_som(posicao, numero, info, pasta):
+    """
+    O porquê de a gravação lida voltar à fila pela falta de som ("" quando ela serve). O trecho calado de cada uma fica guardado até a
+    seguinte: igual nas duas, o aula.json da pasta ganha a marca "som_da_aula".
+    """
+    lista = videos_recomendados() if int(posicao) == CURSO_DO_YOUTUBE else lista_do_curso(posicao)
+    aula = lista[int(numero) - 1] if 1 <= int(numero) <= len(lista) else {}
+    falta, trecho = falta_de_som(info, duracao_certa(posicao, aula))
+    nome = f"{int(posicao)}:{int(numero)}"
+    antes = (db.ler_config(CHAVE_SEM_SOM, {}) or {}).get(nome) or {}
+    demais, vezes = falta >= SEM_SOM_DEMAIS, (antes.get("vezes") or 0) + 1
+    da_aula = demais and bool(antes.get("trecho")) and all(abs(a - b) <= MESMO_TRECHO for a, b in zip(trecho, antes["trecho"]))
+    volta = demais and not da_aula and vezes < VEZES_PELO_SOM
+
+    def anotar(dados):
+        if volta:
+            dados[nome] = {"vezes": vezes, "trecho": trecho}
+        else:
+            dados.pop(nome, None)
+    if volta or antes:
+        db.atualizar_config(CHAVE_SEM_SOM, anotar)
+    if da_aula and pasta:
+        info["som_da_aula"] = True
+        with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+            json.dump(info, saida, ensure_ascii=False, indent=1)
+    return f"{falta} s, de {trecho[0]} a {trecho[1]} s" if volta else ""
+
+
 def ler_a_gravacao(arquivo, posicao, numero, fim, guardar=None):
-    """A fala e as folhas de quadros de uma aula gravada (guardar_a_aula), e a gravação apagada. Devolve o problema."""
+    """
+    A fala e as folhas de quadros de uma aula gravada (guardar_a_aula), e a gravação apagada; a que ficou sem som num pedaço volta à fila
+    (_volta_pelo_som). Devolve o problema.
+    """
+    pasta = None
     try:
-        _pasta, info = (guardar or guardar_a_aula)(arquivo, posicao, numero, fim)
+        pasta, info = (guardar or guardar_a_aula)(arquivo, posicao, numero, fim)
     except Exception as e:
         info = {"problema": f"a aula não foi lida ({type(e).__name__})"}
     apagar_a_gravacao(arquivo)
@@ -8979,6 +9065,14 @@ def ler_a_gravacao(arquivo, posicao, numero, fim, guardar=None):
         registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "não serviu",
                                      f"{qual_aula(posicao, numero)}: {info['problema']}", ok=False)
         return info["problema"]
+    porque = _volta_pelo_som(posicao, numero, info, pasta)
+    if porque:
+        if pasta:
+            shutil.rmtree(pasta, ignore_errors=True)
+        tirar_os_segundos(posicao, numero)
+        desmarcar_a_aula(posicao, numero)
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, DE_NOVO_PELO_SOM, f"{qual_aula(posicao, numero)}: {porque}")
+        return ""
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "guardada", qual_aula(posicao, numero),
                                  ok=True)
     return ""
@@ -9282,11 +9376,10 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 # que repetem os de outro curso são conferidos no segundo: o que não bate entra na fila da gravação.
                 import cursos_plataforma_nova as nova
                 if nova.repetida_por_conferir():
-                    if not conectado() and not _reconectado(reconectar):
-                        motivo = "o celular desconectado"
-                        break
-                    motivo = _conferir_as_repetidas(nova, conectar, trava, pausa) or motivo
-                    if motivo != SEM_AULA_POR_GRAVAR:
+                    parou = _volta_sem_gravar(nova, nova.conferir_as_repetidas, _anotar_as_repetidas, conectar, trava, pausa,
+                                              conectado, reconectar)
+                    if parou:
+                        motivo = parou
                         break
                     continue
                 da_vez = nova.aula_por_gravar(pular=pular)
@@ -9311,6 +9404,14 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                     continue
                 if not da_vez:
                     motivo = nova.curso_sem_preparo() or SEM_AULA_POR_GRAVAR
+                    import cursos_plataforma_nova as nova
+                    if motivo == SEM_AULA_POR_GRAVAR and nova.pagina_por_ler():
+                        # Com tudo gravado, as páginas das aulas já vistas que o robô ainda não tinha lido inteiras.
+                        parou = _volta_sem_gravar(nova, nova.ler_as_paginas, _anotar_as_paginas, conectar, trava, pausa, conectado,
+                                                  reconectar)
+                        if not parou:
+                            continue
+                        motivo = parou
                     break
             if not da_vez:
                 sem_lista = curso_sem_a_lista()
@@ -9602,12 +9703,15 @@ def _ler_a_lista_da_plataforma_nova(nova, numero, conectar, trava, pausa):
         return lida, detalhe
 
 
-def _conferir_as_repetidas(nova, conectar, trava, pausa):
+def _volta_sem_gravar(nova, fazer, anotar, conectar, trava, pausa, conectado, reconectar):
     """
-    Uma volta da conferência dos vídeos que repetem os de outro curso (cursos_plataforma_nova.conferir_as_repetidas), com o celular
-    preparado como para uma aula: mudo, o Menu de acessibilidade e o Chrome em pé. Nada toca. A ligação com a leitura da tela que cai no
-    meio é religada uma vez, e o que já foi conferido fica guardado. Devolve o porquê fixo de a vez parar, ou "" para seguir.
+    Uma volta da vez pelas aulas da plataforma nova sem gravar nada: a conferência das repetidas (nova.conferir_as_repetidas) ou a
+    leitura das páginas que faltam (nova.ler_as_paginas), com o celular preparado como para uma aula: mudo, o Menu de acessibilidade e o
+    Chrome em pé. A ligação com a leitura da tela que cai no meio é religada uma vez, e o que já foi feito fica guardado. anotar(nova, contas)
+    vai ao registro. Devolve o porquê fixo de a vez parar, ou "" para seguir.
     """
+    if not conectado() and not _reconectado(reconectar):
+        return "o celular desconectado"
     with trava() as livre:
         if not livre:
             return "o celular com o robô"
@@ -9631,17 +9735,27 @@ def _conferir_as_repetidas(nova, conectar, trava, pausa):
                 menu_do_curso(d, pausa)
                 if chrome_em_pe(d, pausa) == CHROME_DEITADO:
                     return CHROME_DEITADO
-                contas, parou = nova.conferir_as_repetidas(d, pausa, vigiar)
-                _anotar_as_repetidas(nova, contas)
+                contas, parou = fazer(d, pausa, vigiar)
+                anotar(nova, contas)
                 return parou
             except Exception as e:
                 if not ligacao_caiu(e):
                     raise
-                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DAS_REPETIDAS, LIGACAO_CAIU,
+                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, LIGACAO_CAIU,
                                              f"{type(e).__name__} em {lugar_do_erro(e)}", ok=False)
                 if tentativa < TENTATIVAS_DA_LISTA:
                     pausa(ESPERA_DA_RELIGACAO)
         return LIGACAO_CAIU
+
+
+def _anotar_as_paginas(nova, contas):
+    """O registro da volta das páginas, por curso: quantas tinham algo para ler, quantas não, as que não abriram e quantas faltam."""
+    for numero, resultados in contas.items():
+        lidas = resultados.get(nova.COM_ALGO_PARA_LER, 0) + resultados.get(nova.SEM_NADA_EMBAIXO, 0)
+        registro_processos.registrar(
+            REGISTRO_DO_CURSO, PROCESSO_DAS_PAGINAS, "lidas" if lidas else "não abriram",
+            f"curso {numero}: " + ", ".join(f"{quantas} {o_que}" for o_que, quantas in resultados.items())
+            + f"; faltam {nova.paginas_por_ler(numero)}", ok=bool(lidas) or (None if nova.PAGINA_CORTADA in resultados else False))
 
 
 def _anotar_as_repetidas(nova, contas):
@@ -9704,16 +9818,21 @@ COBERTURA_MINIMA, COBERTURA_MAXIMA = 0.9, 1.15
 # que passa da lista em mais de 15% e de SOBRA_DO_GRAVADOR segundos é olhada (o vídeo parado no meio ou recomeçado).
 SOBRA_DO_GRAVADOR = 60
 PALAVRAS_POR_MINUTO_MINIMAS = 5
+# O som da aula inteira, do primeiro ao último segundo (pedido do Rafael, 31/12/2026: "tenha garantia de que teve áudio a aula inteira"; a
+# aula que começa muda e só ganha o som na metade não serve): o que o gravador pega antes do play e depois do fim, e quantos segundos da
+# aula sem som pedem o olhar e a gravação de novo.
+ANTES_DO_PLAY, DEPOIS_DO_FIM, SEM_SOM_A_MAIS, SEM_SOM_DEMAIS = 15, 45, 10, 60
 REFAZER, OLHAR = "refazer", "olhar"
 PASTA_DE_AULA = re.compile(r"(\d{8}-\d{6})-c(\d{2})-a(\d{3})")
 
 
-def suspeitas_da_gravacao(info, segundos_da_lista=None):
+def suspeitas_da_gravacao(info, segundos_da_lista=None, exata=True):
     """
     [(o que fazer, porquê fixo)] da aula guardada, pelos números do aula.json dela (info); [] quando ela serve.
     REFAZER: o problema da gravação, a mais curta que a lista (segundos_da_lista) ou a página sem as telas. OLHAR: a
     mais longa que a lista além da sobra do gravador, a fala quase nenhuma (a aula pode ser só música ou tela) e o
-    vídeo sem as fotos da tela.
+    vídeo sem as fotos da tela. O pedaço da aula sem som (falta_de_som) é REFAZER a partir de SEM_SOM_DEMAIS segundos, e
+    OLHAR abaixo disso; exata=False quando a duração da lista é arredondada.
     """
     suspeitas = [(REFAZER, info["problema"])] if info.get("problema") else []
     tipo = info.get("tipo")
@@ -9731,6 +9850,11 @@ def suspeitas_da_gravacao(info, segundos_da_lista=None):
             suspeitas.append((REFAZER, f"mais curta que a lista ({cobertura:.0%})"))
         elif cobertura > COBERTURA_MAXIMA and gravados - segundos_da_lista > SOBRA_DO_GRAVADOR:
             suspeitas.append((OLHAR, f"mais longa que a lista ({cobertura:.0%})"))
+    falta, trecho = falta_de_som(info, segundos_da_lista if exata else None)
+    if falta > SEM_SOM_A_MAIS:
+        # O trecho igual em duas gravações é da própria aula (_volta_pelo_som).
+        suspeitas.append((REFAZER if falta >= SEM_SOM_DEMAIS and not info.get("som_da_aula") else OLHAR,
+                          f"{falta} s da aula sem som, o maior trecho de {trecho[0]} a {trecho[1]} s"))
     minutos = gravados / 60
     if minutos >= 1 and (info.get("palavras") or 0) < PALAVRAS_POR_MINUTO_MINIMAS * minutos:
         suspeitas.append((OLHAR, f"quase sem fala ({info.get('palavras') or 0} palavra(s) em {minutos:.0f} min)"))
@@ -9838,7 +9962,8 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
             continue
         # O vídeo do YouTube de uma aula tem a duração só quando o Claude a manda com a lista dos vídeos.
         lista = videos_recomendados() if posicao == CURSO_DO_YOUTUBE else lista_do_curso(posicao, mapa)
-        da_lista = lista[numero - 1].get("segundos") if 1 <= numero <= len(lista) else None
+        da_vez = lista[numero - 1] if 1 <= numero <= len(lista) else {}
+        da_lista, exata = da_vez.get("segundos"), bool(duracao_certa(posicao, da_vez))
         por_tipo = {}
         for nome in nomes:
             try:
@@ -9857,7 +9982,7 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
         fazeres = set()
         for tipo, gravacoes in sorted(por_tipo.items()):
             contas["pastas"] += len(gravacoes)
-            avaliadas = sorted(((gravada_em, info, suspeitas_da_gravacao(info, da_lista))
+            avaliadas = sorted(((gravada_em, info, suspeitas_da_gravacao(info, da_lista, exata))
                                 for gravada_em, info in gravacoes), key=lambda gravacao: gravacao[0])
             servem = [gravacao for gravacao in avaliadas if _o_que_fazer(gravacao[2]) != REFAZER]
             gravada_em, info, suspeitas = (servem or avaliadas)[-1]

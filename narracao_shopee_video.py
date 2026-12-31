@@ -141,7 +141,9 @@ Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavra
 fala em casa. Não é comercial nem descrição de anúncio.
 
 Escreva frases curtas, de umas {por_frase} palavras cada:
-1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda;
+1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda. É uma cena de verdade, do dia dela, que se entende na
+primeira vez: nunca a brincadeira de dentro de um brinquedo (para um avião de brinquedo, a cena é a criança em casa sem ter o que
+fazer, e não o embarque do voo), nem uma piada que precisa de explicação;
 2. "incomodo", o problema: o que chateia nessa cena, sem exagerar e sem dizer "o problema é";
 3. "partes", a solução: {partes} partes, cada uma de uma coisa diferente que o vídeo mostra, na ordem em que aparece, do começo
 ao fim dele. Em cada uma, nesta ordem: em "de" e "ate", de que segundo a que segundo do vídeo aquilo fica na tela; em "mostra",

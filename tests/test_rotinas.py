@@ -905,3 +905,102 @@ def test_texto_da_ia_sem_a_marcacao_a_vista():
     assert limpo("# Bom dia\n#shopee #achados") == "Bom dia\n#shopee #achados"
     # O asterisco que é do texto fica: a conta, a nota de rodapé.
     assert limpo("2 * 3 = 6 e 5* de nota") == "2 * 3 = 6 e 5* de nota" and limpo(None) == ""
+
+
+@pytest.mark.parametrize("tipo, sem_barulho", [("promo_principal", True), ("link_grupo_viral", True), ("promo_viral", False),
+                                               ("promo_viral_publico", False)])
+def test_o_convite_no_viral_chega_sem_barulho(bm, monkeypatch, tipo, sem_barulho):
+    # No Viral saem uns 20 convites por dia, quase todos em duas mensagens: só os vídeos escolhidos tocam no celular.
+    enviadas = []
+
+    async def ia(_pedido):
+        return "Vem ver o que saiu hoje 👇"
+
+    async def enviar(_chat, _texto, **mais):
+        enviadas.append(mais.get("disable_notification"))
+        return SimpleNamespace(message_id=len(enviadas))
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    monkeypatch.setattr(bm.random, "random", lambda: 0.99)
+    bm.db.salvar_config("submissao_config", {"ativo": True, "grupo_id": "-1001"})
+    rodar(bm._disparar_mensagem(tipo, forcar=True))
+    assert enviadas == [True, True] if sem_barulho else enviadas == [None, None]
+
+
+AQUI_NO_OUTRO = "🚨 Aqui no Vídeos Virais para Afiliados, foram 178 vídeos publicados nos últimos 7 dias! 🔥 Já imaginou o que está rolando por aqui? 🚀"
+
+
+def test_a_noticia_de_outro_canal_nao_diz_aqui(bm, monkeypatch):
+    # Saiu no Grupo Público em 31/12/2026: quem lia estava no grupo, não no Viral.
+    pedidos, enviadas = [], []
+    certo = "🚨 O canal Vídeos Virais para Afiliados publicou 178 vídeos nos últimos 7 dias! 🔥"
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return AQUI_NO_OUTRO if len(pedidos) == 1 else certo
+
+    async def enviar(_chat, texto, **_mais):
+        enviadas.append(texto)
+        return SimpleNamespace(message_id=len(enviadas))
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    monkeypatch.setattr(bm.random, "random", lambda: 0.0)           # no sorteio do modo prova
+    monkeypatch.setattr(bm, "gerar_fato_prova", lambda canal: "178 vídeos publicados nos últimos 7 dias")
+    bm.db.salvar_config("submissao_config", {"ativo": True, "grupo_id": "-1001"})
+    rodar(bm._disparar_mensagem("promo_viral_publico", forcar=True))
+    assert enviadas[0] == certo and len(pedidos) == 2 and "Quem lê este aviso está noutro grupo" in pedidos[0]
+    # Se a IA insistir, sai a notícia escrita pelo próprio bot, com o nome do canal.
+    pedidos.clear(), enviadas.clear()
+
+    async def sempre_errada(pedido):
+        return AQUI_NO_OUTRO
+    monkeypatch.setattr(bm, "gerar_texto_gemini", sempre_errada)
+    rodar(bm._disparar_mensagem("promo_viral_publico", forcar=True))
+    assert enviadas[0] == "📊 canal Vídeos Virais para Afiliados: 178 vídeos publicados nos últimos 7 dias."
+
+
+@pytest.mark.parametrize("texto", [
+    "ÚLTIMAS HORAS! O 01.01 é AMANHÃ! Prepare seus links agora e exploda suas comissões!",
+    "ATENÇÃO! É AMANHÃ o dia duplo 01.01! Prepare seus links agora e maximize suas comissões! Não fique de fora!"])
+def test_o_aviso_da_data_dupla_nao_promete_comissao(bm, monkeypatch, texto):
+    # Os dois saíram no Grupo Público em 31/12/2026.
+    pedidos, enviadas = [], []
+
+    async def ia(pedido):
+        pedidos.append(pedido)
+        return texto
+
+    async def enviar(_chat, texto, **_mais):
+        enviadas.append(texto)
+        return SimpleNamespace(message_id=len(enviadas))
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    bm.db.salvar_config("submissao_config", {"ativo": True, "grupo_id": "-1001"})
+    rodar(bm._disparar_mensagem("campanha_pub_1_01.01", forcar=True))
+    assert "comiss" not in enviadas[0] and "AMANHÃ" in enviadas[0] and "Não prometa vendas" in pedidos[0]
+
+
+def test_os_convites_do_viral_baixam_uma_vez_e_depois_vale_o_painel(bm):
+    # P482 1 (31/12/2026): 30 vídeos e uns 20 convites por dia, e só 4 de cada 100 membros viam cada vídeo.
+    dados = bm.ler_config_rotina()
+    dados["promo_principal"] = {"inicio": 9, "fim": 21, "frequencia": 5}
+    dados["promo_publico_viral"]["frequencia"], dados["link_grupo_viral"]["frequencia"] = 5, 4
+    dados["promo_achadinhos_viral"]["frequencia"], dados["isca_cupons_viral"]["frequencia"] = 0, 3
+    dados["promo_viral"]["frequencia"] = 4                       # o do Canal Afiliados não entra na conta
+    bm.salvar_config_rotina(dados)
+    assert bm.por_os_convites_do_viral() is True
+    dados = bm.ler_config_rotina()
+    assert {tipo: dados[tipo]["frequencia"] for tipo in bm.CONVITES_DO_VIRAL} == {
+        "promo_principal": 1, "link_grupo_viral": 2, "promo_publico_viral": 1, "promo_achadinhos_viral": 0, "isca_cupons_viral": 1}
+    assert dados["promo_principal"] == {"inicio": 9, "fim": 21, "frequencia": 1} and dados["promo_viral"]["frequencia"] == 4
+    assert sum(bm.CONVITES_DO_VIRAL.values()) == 6 and set(bm.CONVITES_DO_VIRAL) == set(rotinas.ROTINAS_VIRAIS)
+    # No próximo início do bot, vale o que ele tiver posto no painel.
+    dados["promo_principal"]["frequencia"] = 3
+    bm.salvar_config_rotina(dados)
+    assert bm.por_os_convites_do_viral() is False and bm.ler_config_rotina()["promo_principal"]["frequencia"] == 3

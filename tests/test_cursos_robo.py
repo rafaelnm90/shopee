@@ -4690,6 +4690,9 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
         return 12.5
 
     monkeypatch.setattr(cursos_robo, "guardar_os_segundos", guardar_os_segundos)
+    # O som, do primeiro ao último segundo, medido antes de a gravação sair.
+    monkeypatch.setattr(cursos_robo.videos, "trechos_sem_som", lambda arquivo, minimo: os.path.exists(arquivo) and [
+        (0.0, 12.4), (59.6, 193.8), (1779.2, None)])
     video = tmp_path / "aula.mkv"
     video.write_bytes(b"video")
     player = tmp_path / "aula.mkv.player.json"
@@ -4701,7 +4704,7 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
                     "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "fotos_candidatas": 52,
                     "fotos_repetidas": 7, "fotos_parecidas": None, "recortada": True, "deitada": False, "palavras": 4100, "problema": "",
-                    "todos_os_segundos": 12.5}
+                    "sem_som": [[0, 12], [60, 194], [1779, 1800]], "todos_os_segundos": 12.5}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
     # Sem o lugar anotado, a tela inteira.
@@ -7087,7 +7090,7 @@ def test_o_explorar_abre_a_aula_pela_lista_e_guarda_a_tela_para_o_claude(bm, mon
     assert casos == [("aula aberta pela lista", "aula pela lista", "abrir a aula pela lista")]
     assert cursos_robo.curso_no_explorar(site, "tocar:4:30", pausa=lambda s: None) == (
         False, f"a aula 30 do curso 4 não abriu pela lista ({cursos_robo.FORA_DA_LISTA})")
-    assert not cursos_robo.curso_no_explorar(site, "tocar:9:1", pausa=lambda s: None)[0]
+    assert not cursos_robo.curso_no_explorar(site, "tocar:12:1", pausa=lambda s: None)[0]
 
 
 class CursoComLista(SiteDoCurso):
@@ -7276,7 +7279,7 @@ def test_o_mapa_das_aulas_pela_lista_na_ordem_e_o_check_do_claude(bm):
     # Pedidos do Rafael de 24/11/2026: aula por aula, da 1ª à última de cada curso, curso por curso (P293 1), e o check
     # de cada aula só depois de o Claude conferir que ela foi vista inteira e que algo foi aprendido.
     assert cursos_robo.proxima_aula() is None
-    assert not cursos_robo.guardar_a_primeira_aula(9, AULAS_DA_LISTA[0][2])
+    assert not cursos_robo.guardar_a_primeira_aula(12, AULAS_DA_LISTA[0][2])
     assert not cursos_robo.guardar_a_primeira_aula(4, "x/y")
     _lista_no_mapa(5)
     _lista_no_mapa(4)
@@ -7337,6 +7340,22 @@ def test_sem_aula_nova_as_regravacoes_da_p379_voltam_a_fila_uma_vez_so(bm, monke
         cursos_robo.anotar_a_aula_gravada(posicao, numero)
     assert cursos_robo.aula_por_gravar() is None and cursos_robo.regravacoes_na_fila() == 0
     assert cursos_robo.lista_do_curso(4)[0].get("gravada_em")
+
+
+def test_o_curso_achado_depois_so_entra_na_fila_com_a_lista(bm, monkeypatch):
+    """
+    Os dois do carrossel da página inicial (31/12/2026) não estavam na lista de Turmas: sem a lista das aulas, a vez segue para os cursos
+    seguintes, em vez de parar neles; com ela, as aulas deles são gravadas.
+    """
+    assert set(cursos_robo.CURSOS_ACHADOS_DEPOIS) < set(cursos_robo.ORDEM_DOS_CURSOS)
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 8, 9))
+    assert cursos_robo.curso_sem_a_lista() == 4                                  # os de sempre continuam parando a vez
+    _lista_no_mapa(4)
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    assert cursos_robo.proxima_aula() is None and cursos_robo.curso_sem_a_lista() is None
+    _lista_no_mapa(9)
+    assert cursos_robo.proxima_aula() == (9, 1) and cursos_robo.curso_sem_a_lista() is None
+    assert cursos_robo.guardar_a_primeira_aula(8, AULAS_DO_SITE[0][2])
 
 
 def test_as_regravacoes_esperam_a_lista_de_todo_curso_e_o_curso_em_andamento(bm, monkeypatch):
@@ -7435,7 +7454,7 @@ def test_os_numeros_da_conferencia_so_em_numeros():
     assert cursos_robo.numeros_das_aulas("4:15,16;5:2-4") == {4: {15, 16}, 5: {2, 3, 4}}
     assert cursos_robo.numeros_das_aulas(" 1: 3 - 5 , 9 ; ") == {1: {3, 4, 5, 9}}
     assert cursos_robo.numeros_das_aulas("") == {}
-    for errado in ("4", "9:1", "4:a", "4:5-2", "4:0", "Aula um"):
+    for errado in ("4", "12:1", "4:a", "4:5-2", "4:0", "Aula um"):
         with pytest.raises(ValueError):
             cursos_robo.numeros_das_aulas(errado)
 
@@ -7639,13 +7658,115 @@ def test_as_suspeitas_de_cada_gravacao_pelos_numeros():
     assert cursos_robo.suspeitas_da_gravacao({"tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "telas": 4}) == []
 
 
+def test_a_aula_tem_de_ter_som_do_primeiro_ao_ultimo_segundo():
+    # Pedido do Rafael (31/12): "tenha garantia de que teve áudio a aula inteira, que às vezes pode pegar que no começo não saiu áudio".
+    def gravada(sem_som, segundos=625):
+        return {"segundos": segundos, "palavras": 900, "folhas": 9, "sem_som": sem_som}
+
+    # O gravador liga antes do play e para depois do fim: a aula de 600 s inteira com som.
+    inteira = gravada([[0, 5], [605, 625]])
+    assert cursos_robo.falta_de_som(inteira, 600) == cursos_robo.falta_de_som(inteira) == (0, None)
+    assert cursos_robo.suspeitas_da_gravacao(inteira, 600) == cursos_robo.suspeitas_da_gravacao(inteira) == []
+    # O começo mudo, com o som ligado só na metade: a gravação não serve, com ou sem a duração da lista.
+    metade = gravada([[0, 305], [605, 625]])
+    assert cursos_robo.falta_de_som(metade, 600) == (290, [0, 305]) and cursos_robo.falta_de_som(metade) == (290, [0, 305])
+    assert cursos_robo.suspeitas_da_gravacao(metade, 600) == [("refazer", "290 s da aula sem som, o maior trecho de 0 a 305 s")]
+    # O som que some no fim, e o que some por pouco tempo no meio, que o Claude olha.
+    assert cursos_robo.suspeitas_da_gravacao(gravada([[0, 5], [400, 625]]), 600) == [
+        ("refazer", "180 s da aula sem som, o maior trecho de 400 a 625 s")]
+    assert cursos_robo.suspeitas_da_gravacao(gravada([[0, 5], [100, 130], [300, 312], [605, 625]]), 600) == [
+        ("olhar", "42 s da aula sem som, o maior trecho de 100 a 130 s")]
+    # O vídeo que parou para carregar seguiu do mesmo ponto: o que tem som ainda fecha com a duração da aula. Sem a duração certa, é olhado.
+    carregou = gravada([[0, 5], [66, 194], [733, 753]], 753)
+    assert cursos_robo.falta_de_som(carregou, 600) == (0, None) and cursos_robo.suspeitas_da_gravacao(carregou, 600)[1:] == []
+    assert ("refazer", "128 s da aula sem som, o maior trecho de 66 a 194 s") in cursos_robo.suspeitas_da_gravacao(carregou, 600, exata=False)
+    # A gravação de antes dessa medida, e a que não deu para medir.
+    assert cursos_robo.falta_de_som({"segundos": 625}, 600) == cursos_robo.falta_de_som(gravada(None), 600) == (0, None)
+
+
+@pytest.fixture
+def le(bm, monkeypatch, tmp_path):
+    """Lê uma gravação de mentira de uma aula, com os trechos sem som dados: (a pasta que ficou ou None, a aula na lista)."""
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "PASTA_DOS_SEGUNDOS", str(tmp_path / "segundos"))
+    vezes = []
+
+    def ler(sem_som, posicao=5, numero=2, segundos=625):
+        vezes.append(1)
+        pasta = tmp_path / "aulas" / f"20261231-1700{len(vezes):02d}-c{posicao:02d}-a{numero:03d}"
+
+        def guardar(arquivo, curso, aula, fim):
+            pasta.mkdir(parents=True)
+            info = {"curso": curso, "aula": aula, "gravada_em": "2026-12-31 17:00:00", "segundos": segundos, "palavras": 1500, "folhas": 9,
+                    "problema": "", "sem_som": sem_som}
+            (pasta / "aula.json").write_text(json.dumps(info))
+            return str(pasta), info
+        cursos_robo.anotar_a_aula_gravada(posicao, numero)
+        assert cursos_robo.ler_a_gravacao(str(tmp_path / "x.mkv"), posicao, numero, "o fim", guardar) == ""
+        lista = cursos_robo.videos_recomendados() if posicao == cursos_robo.CURSO_DO_YOUTUBE else cursos_robo.lista_do_curso(posicao)
+        return pasta if pasta.exists() else None, lista[numero - 1]
+    return ler
+
+
+def _uma_lista(posicao, **da_aula):
+    import db
+    db.atualizar_config(cursos_robo.CHAVE_DO_MAPA, lambda mapa: mapa.setdefault("cursos", {}).update({str(posicao): {
+        "lista": [{"modulo": "M", "nome": "Aula 1", "segundos": 300}, {"modulo": "M", "nome": "Aula 2", "segundos": 600, **da_aula}]}}))
+
+
+def test_a_aula_sem_som_num_pedaco_e_gravada_de_novo_sozinha(le):
+    import db
+    # Pedido do Rafael (31/12): o som do primeiro ao último segundo, e a que falhou gravada de novo, sem ele nem o Claude pedirem.
+    _uma_lista(5)
+    pasta, aula = le([[0, 305], [605, 625]])
+    assert pasta is None and "gravada_em" not in aula
+    assert consultar("SELECT detalhe FROM registro_processos WHERE resultado = ?", cursos_robo.DE_NOVO_PELO_SOM)[0].endswith(
+        "290 s, de 0 a 305 s")
+    # A seguinte, com o som inteiro, fica, e a conta zera.
+    pasta, aula = le([[0, 5], [605, 625]])
+    assert pasta and aula["gravada_em"] and db.ler_config(cursos_robo.CHAVE_SEM_SOM, {}) == {}
+    # Pouco tempo sem som não volta à fila: o Claude olha.
+    pasta, aula = le([[0, 5], [100, 150], [605, 625]])
+    assert pasta and aula["gravada_em"]
+
+
+def test_o_mesmo_silencio_nas_duas_gravacoes_e_da_propria_aula(le):
+    _uma_lista(5)
+    assert le([[0, 4], [200, 290], [605, 625]])[0] is None
+    pasta, aula = le([[0, 5], [202, 293], [605, 625]])
+    info = json.loads((pasta / "aula.json").read_text())
+    assert aula["gravada_em"] and info["som_da_aula"] is True
+    assert cursos_robo.suspeitas_da_gravacao(info, 600) == [("olhar", "91 s da aula sem som, o maior trecho de 202 a 293 s")]
+
+
+def test_a_aula_que_nunca_vem_com_o_som_inteiro_para_na_terceira_gravacao(le):
+    _uma_lista(5)
+    assert le([[0, 100], [605, 625]])[0] is None and le([[300, 400], [605, 625]])[0] is None
+    pasta, aula = le([[0, 5], [500, 625]])
+    assert pasta and aula["gravada_em"]                      # fica para o Claude, com o porquê na conferência
+    suspeitas = cursos_robo.checar_as_gravacoes()["suspeitas"]
+    assert [(s["curso"], s["aula"], s["suspeitas"][0][0]) for s in suspeitas] == [(5, 2, "refazer")]
+
+
+def test_na_plataforma_nova_a_duracao_em_minutos_cheios_nao_perdoa_o_silencio(le):
+    # A lista dela vem em minutos: 10 min podem ser 9:31, e o pedaço que falta sumiria na conta.
+    calado = [[0, 5], [300, 380], [605, 625]]
+    _uma_lista(26)
+    assert le(calado, posicao=26, segundos=700)[0] is None
+    # Com a duração do próprio player, o que tem som fecha com a aula: foi o vídeo que parou para carregar.
+    _uma_lista(26, exata=True)
+    pasta, _aula = le(calado, posicao=26, segundos=705)
+    (suspeita,) = cursos_robo.checar_as_gravacoes()["suspeitas"]
+    assert pasta and suspeita["suspeitas"] == [("olhar", "mais longa que a lista (118%)")]
+
+
 def test_o_claude_guarda_o_endereco_de_cada_curso_pelo_explorar(bm):
     # O passo curso:primeira:N lê o endereço na barra do Chrome e o guarda no banco; o log diz só números.
     site = SiteDoCurso(AULAS_DO_SITE, aberta=1)
     assert cursos_robo.curso_no_explorar(site, "primeira:4") == (True, "endereço do curso 4 guardado")
     assert cursos_robo.endereco_do_curso(4) == AULAS_DO_SITE[1][2]
-    assert cursos_robo.curso_no_explorar(site, "primeira:9") == (
-        False, "o curso vai de 1 a 7 (a posição na lista de Turmas)")
+    assert cursos_robo.curso_no_explorar(site, "primeira:12") == (
+        False, "o curso vai de 1 a 9 (a posição na lista de Turmas)")
     assert not cursos_robo.curso_no_explorar(site, "primeira:x")[0]
     assert not cursos_robo.curso_no_explorar(site, "segunda:4")[0]
     fora = SiteDoCurso([("Cursos", 0, "https://escola.exemplo.pro/m/courses")])
@@ -8822,8 +8943,8 @@ def test_o_teste_de_dia_recusa_a_madrugada_o_curso_sem_lista_e_a_aula_sem_video(
     assert teste_de_dia.casos == [(cursos_robo.SEM_VIDEO, "teste da gravação")]
     monkeypatch.setattr(cursos_robo, "_madrugada_agora", lambda: True)
     assert teste_de_dia(site) == (False, "de madrugada, quem grava as aulas é a noite")
-    assert not cursos_robo.curso_no_explorar(site, "gravar:9", **SEM_ESPERA)[0]
-    assert not cursos_robo.curso_no_explorar(site, "gravar:9:1", **SEM_ESPERA)[0]
+    assert not cursos_robo.curso_no_explorar(site, "gravar:12", **SEM_ESPERA)[0]
+    assert not cursos_robo.curso_no_explorar(site, "gravar:12:1", **SEM_ESPERA)[0]
 
 
 def test_o_robo_que_pede_o_celular_no_teste_de_dia_tem_o_celular_na_hora(teste_de_dia):
@@ -10087,7 +10208,7 @@ def test_os_videos_do_youtube_guardados_cifrados_e_conferidos(bm):
     # O que não vale fica de fora, com o porquê fixo, e a lista de antes não muda.
     for errados, porque in [
             ([{"endereco": "https://exemplo.com/video", "aulas": ["3:23"]}], "não é o de um vídeo do YouTube"),
-            ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:20", "9:1"]}], "fora do formato"),
+            ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:20", "12:1"]}], "fora do formato"),
             ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": ["3:99"]}], "não está na lista do curso"),
             ([{"endereco": "https://youtu.be/abcdefghijk", "aulas": []}], "sem a aula"),
             ([videos[0], dict(videos[0])], "repetido"),

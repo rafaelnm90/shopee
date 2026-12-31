@@ -98,6 +98,8 @@ ALTURA_DO_NOME = 30         # px: com a página descida, o nome da aula fica na 
 PARTE_A_VISTA = 0.95        # do player, para a página contar como no alto
 TRECHO_DO_ID_DA_ABA, DESCRICAO = "-trigger-", "Descrição"
 TITULO_DOS_COMENTARIOS = "Comentários"
+ABA_COM_A_CONTA = re.compile(rf"(?:Current page: )?{TITULO_DOS_COMENTARIOS}(?: (?P<quantos>\d+))?")
+PALAVRAS_DE_UM_NOME = 5     # a linha até este tamanho, logo antes de "há 2 dias", é o nome de quem comentou
 TOCAR_O_VIDEO, ENTRAR_NA_TELA_CHEIA, SAIR_DA_TELA_CHEIA = "Play", "Entrar em Tela Cheia", "Sair da Tela Cheia"
 ABA_DO_TEXTO, ANEXOS = "Conteúdo", "Anexos"
 # O diálogo de um curso do 1º site (o cartão tocado) e a página do produto do 2º abrem a aula pelo botão deles. A página do produto diz
@@ -872,10 +874,12 @@ def textos_da_pagina(xml):
     Os textos da página na tela, na ordem: sem os botões (e, com eles, os nomes de quem comentou), sem o player e sem o que toda página
     tem. O "4 meses" de um comentário diz onde ele começa.
     """
-    nos, player = _nos(xml), quadro_do_video(xml)
+    nos, player, aba = _nos(xml), quadro_do_video(xml), aba_dos_comentarios(xml)[0]
+    # O nome da aba Comentários não é texto da página: no outro site, essa palavra separa o texto da aula dos comentários.
+    fora = [caixa for caixa in (player, aba and aba["caixa"]) if caixa]
     textos, nos_comentarios = [], False
     for no in nos:
-        if no["classe"] in CLASSES_SEM_TEXTO or (player and nova._dentro(cursos_robo._centro(no["caixa"]), player)):
+        if no["classe"] in CLASSES_SEM_TEXTO or any(nova._dentro(cursos_robo._centro(no["caixa"]), caixa) for caixa in fora):
             continue
         for valor in (_texto(no), " ".join(no["descricao"].split())):
             if QUANDO_COMENTOU.fullmatch(valor):
@@ -934,6 +938,60 @@ def _ir_ao_texto(d, pausa):
         pausa(cursos_robo.PASSO_DA_ESPERA)
 
 
+def aba_dos_comentarios(xml):
+    """
+    (a aba Comentários do site das abas, quantos ela diz que há) ou (None, None): só alguns produtos dele a têm, depois de Aulas e
+    Conteúdo, e a conta só aparece com ela aberta ("Current page: Comentários 0", 31/12/2026).
+    """
+    nos = _nos(xml)
+    if not any(no["id"] == ID_DA_AULA for no in nos):
+        return None, None
+    for no in nos:
+        achado = ABA_COM_A_CONTA.fullmatch(" ".join((no["descricao"] or no["texto"]).split()))
+        if achado and no["clicavel"]:
+            return no, int(achado.group("quantos")) if achado.group("quantos") else None
+    return None, None
+
+
+def _ler_a_aba_dos_comentarios(d, pasta, pausa, lidas):
+    """
+    Os comentários do site das abas, lidos antes do texto da aula, com a página no alto: (as linhas, quantos o site diz, as telas). Só
+    lendo: o campo, o Comentar e o Responder nunca são tocados, e a linha do nome de quem comentou, logo antes do "há 2 dias", não
+    fica. No fim, a página volta ao alto e à aba do texto. Sem a aba, ([], None, 0).
+    """
+    xml = d.dump_hierarchy()
+    aba, _quantos = aba_dos_comentarios(xml)
+    if not aba or not _tocar(d, xml, cursos_robo._centro(aba["caixa"])):
+        return [], None, 0
+    pausa(cursos_robo.PASSO_DA_ESPERA)
+    textos, ditos, telas, antes = [], None, 0, None
+    for _ in range(TELAS_DA_PAGINA):
+        xml = d.dump_hierarchy()
+        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        ditos = aba_dos_comentarios(xml)[1] if ditos is None else ditos
+        if not ditos or retrato == antes:
+            break
+        antes, telas = retrato, telas + 1
+        if lidas is not None:
+            lidas.append(xml)
+        cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"comentarios_{telas:02d}.jpg"))
+        textos = cursos_robo.juntar_os_textos(textos, textos_da_pagina(xml))
+        _rolar(d, pausa)
+    for _ in range(telas):
+        # Com as abas à vista, a página está no alto: puxada dali, o Chrome a recarregaria.
+        if _rotulado(_nos(d.dump_hierarchy()), ABA_DO_TEXTO):
+            break
+        _rolar(d, pausa, para_cima=True)
+    _ir_ao_texto(d, pausa)
+    # Antes do 1º comentário fica o que é da página: o módulo e o nome da aula.
+    primeiro = next((i for i, linha in enumerate(textos) if linha.startswith(DE_UM_COMENTARIO)), None)
+    if primeiro is None:
+        return textos, ditos, telas
+    linhas = textos[primeiro:]
+    return [linha for linha, seguinte in zip(linhas, linhas[1:] + [""]) if not seguinte.startswith(DE_UM_COMENTARIO)
+            or linha.startswith(DE_UM_COMENTARIO) or len(linha.split()) > PALAVRAS_DE_UM_NOME], ditos, telas
+
+
 def _rolar(d, pausa, para_cima=False):
     """A página rolada pela margem esquerda, sem o embalo, com o dedo longe da barra de baixo e do player."""
     de_y, ate_y = (900, 1900) if para_cima else (1900, 900)
@@ -941,13 +999,15 @@ def _rolar(d, pausa, para_cima=False):
     pausa(1)
 
 
-def _ler_a_pagina(d, pasta, pausa):
+def _ler_a_pagina(d, pasta, pausa, lidas=None):
     """
     A página da aula lida do alto ao fim: uma foto de cada tela, o texto na ordem (com os comentários, sem os nomes), os links com o
     endereço (também o que só está escrito no texto, enderecos_no_texto), os anexos e quantos comentários o site diz. (textos,
-    [(texto, endereço)], telas, anexos, a conta ou None).
+    [(texto, endereço)], telas, anexos, a conta ou None). `lidas`, a lista de quem chama, recebe cada tela lida (nova.ver_o_que_mudou).
     """
-    textos, links, telas, anexos, antes, ditos = [], [], 0, {}, None, None
+    textos, links, anexos, antes = [], [], {}, None
+    da_aba, ditos, telas_da_aba = _ler_a_aba_dos_comentarios(d, pasta, pausa, lidas)
+    telas = 0
     for _ in range(TELAS_DA_PAGINA):
         xml = d.dump_hierarchy()
         retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
@@ -955,6 +1015,8 @@ def _ler_a_pagina(d, pasta, pausa):
             break
         antes = retrato
         telas += 1
+        if lidas is not None:
+            lidas.append(xml)
         ditos = conta_dos_comentarios(xml) if ditos is None else ditos
         cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
         textos = cursos_robo.juntar_os_textos(textos, textos_da_pagina(xml))
@@ -971,7 +1033,8 @@ def _ler_a_pagina(d, pasta, pausa):
         _rolar(d, pausa)
     lidos = {cursos_robo.marca_do_link(endereco) for _texto_do_link, endereco in links}
     links += [(endereco, endereco) for endereco in enderecos_no_texto(textos) if cursos_robo.marca_do_link(endereco) not in lidos]
-    return textos, links, telas, list(anexos.values()), ditos
+    # Os comentários depois do texto, com o título deles, como nos outros sites: o endereço que um aluno escreveu não é da aula.
+    return textos + ([TITULO_DOS_COMENTARIOS, *da_aba] if da_aba else []), links, telas + telas_da_aba, list(anexos.values()), ditos
 
 
 def _voltar_ao_alto(d, pausa, aula):
@@ -1009,7 +1072,9 @@ def guardar_a_aula_sem_video(d, numero, indice, pausa=None, agora=None, vigiar=N
     pasta = nova._pasta_da_aula(numero, indice, momento)
     try:
         _ir_ao_texto(d, pausa)
-        textos, links, telas, anexos, ditos = _ler_a_pagina(d, pasta, pausa)
+        lidas = []
+        textos, links, telas, anexos, ditos = _ler_a_pagina(d, pasta, pausa, lidas)
+        nova.ver_o_que_mudou(d, numero, indice, lidas, _nos)
         links += nova.links_dos_documentos(pasta, nova.nomes_dos_trazidos(anexos), links)
         abertos, porque = nova._abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento, pagina_de_aula)
     except Exception:

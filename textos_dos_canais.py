@@ -29,8 +29,13 @@ EXPERIENCIA_INVENTADA = re.compile(
     r"\bacabei de (?:achar|descobrir|encontrar|conhecer|entrar|comprar)\b", re.IGNORECASE)
 PROMESSA = re.compile(
     r"engajament|visualiza[çc]|para de crescer|vend\w* (?:muito )?(?:autom[áa]tic|garantid|cert)|vendas? todos os dias|"
-    r"renda extra|dinheiro f[áa]cil|ganh\w+ dinheiro|fi[cq]\w+ ric|\blucr|\bfatur", re.IGNORECASE)
+    r"renda extra|dinheiro f[áa]cil|ganh\w+ dinheiro|fi[cq]\w+ ric|\blucr|\bfatur|"
+    r"\b(?:explod|maximiz|multipliqu|multiplic|turbin|dobr|tripl)\w*\s+(?:\S+\s+){0,2}(?:comiss|vend|ganh)", re.IGNORECASE)
 ELOGIO_FALSO = re.compile(r"\bpremium\b|\ba dedo\b|\bparceir\w+ vip\b|\bcanal vip\b", re.IGNORECASE)
+# O aviso que fala de outro canal dele: quem o lê está noutro lugar ("Aqui no Vídeos Virais...", no Grupo Público).
+REGRA_DE_OUTRO_LUGAR = (
+    " Quem lê este aviso está noutro grupo: chame o canal pelo nome e nunca escreva \"aqui\", \"por aqui\" nem \"neste canal\".")
+COMO_SE_FOSSE_AQUI = re.compile(r"\baqui\b(?!\s*(?:embaixo|abaixo|👇))|\bn(?:este|esse) (?:canal|grupo)\b", re.IGNORECASE)
 
 
 def sem_marcacao(texto):

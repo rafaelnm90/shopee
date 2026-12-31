@@ -7246,11 +7246,40 @@ def prova_da_revisao():
     return 0
 
 
+# As frases do começo da prova de quem lê (prova_de_quem_le), com o que ele não pode deixar passar: a que só entende quem já viu o vídeo.
+# A da raquete foi a 1ª da ordem dele em 31/12/2026, num vídeo do grupo dos amigos. Rodar antes e depois de mudar o PROMPT_DE_QUEM_LE.
+FRASES_DE_QUEM_LE = (
+    ("Raquete elétrica", "Uma raquete elétrica contra mosquitos, com a luz que mostra que está ligada e a base que sai.",
+     ("Mosquito à noite de novo, e agora?", "Quem tem bebê não dorme com mosquito", "Espera aí... raquete que tira a base?",
+      "Antes de comprar raquete, olha o suporte", "O pernilongo acaba com o meu sono", "Zumbido no ouvido de madrugada, de novo"),
+     {"Espera aí... raquete que tira a base?"}),
+    ("Tela para galinheiro", "Um rolo de tela, uma mulher com o rolo na mão e a tela já cercando as galinhas no sítio.",
+     ("Suas galinhas vivem fugindo? Olha isso", "Quem cria galinha vai entender isso", "Chega de correr atrás de galinha",
+      "Olha como ficou o cercado das galinhas", "Espera, a ponta do rolo dobra?"), {"Espera, a ponta do rolo dobra?"}),
+    ("Tênis", "Um tênis de tecido leve, a sola que dobra na mão e alguém andando com ele.",
+     ("Você esqueceu que o dia tem dez horas", "O pé agradece no fim do dia", "Já sei com que tênis eu vou", "Olha como ele dobra fácil",
+      "Quem trabalha em pé vai entender"), {"Você esqueceu que o dia tem dez horas"}))
+
+
+def prova_de_quem_le():
+    """No log, a ordem de quem lê as frases fixas da prova: quantas ficam, a que vem na frente e as que só entende quem viu o vídeo."""
+    passaram = total = 0
+    for nome, mostra, frases, confusas in FRASES_DE_QUEM_LE:
+        ordem = _lidas_de_novo(list(frases), nome, mostra)
+        ficaram = [frase for frase in ordem if frase in confusas]
+        passaram, total = passaram + len(ficaram), total + len(confusas)
+        print(f"Quem lê ({nome}): {len(ordem)} de {len(frases)} ficam; na frente: {ordem[0]}; confusas que passaram: "
+              f"{', '.join(ficaram) or 'nenhuma'}")
+    print(f"Amostra de quem lê: {total - passaram} de {total} confusas fora")
+    return 0
+
+
 def main(argumentos):
     import logging
     if argumentos[:1] == ["textos-amostras"]:
         logging.disable(logging.CRITICAL)
-        return prova_da_revisao() if argumentos[1:2] == ["revisao"] else fazer_as_amostras_dos_textos()
+        provas = {"revisao": prova_da_revisao, "leitura": prova_de_quem_le}
+        return provas.get("".join(argumentos[1:2]), fazer_as_amostras_dos_textos)()
     print(__doc__)
     return 2
 

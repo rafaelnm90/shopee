@@ -8302,13 +8302,14 @@ def itens_postados():
     return [((r["postado_em"] or "")[:10], r["itens"]) for r in listar("postado") if r["itens"] and r["postado_em"]]
 
 
-def nomes_da_ia(nomes):
+def nomes_da_ia(nomes, titulo=""):
     """
-    {nome procurado: nome da IA} dos produtos do rascunho (assistente.nomes_no_video, P265 1); {} quando a IA não
-    responde, e cada produto vai com o nome do anúncio, como antes. O registro conta quantos ganharam o nome.
+    {nome procurado: nome da IA} dos produtos do rascunho (assistente.nomes_no_video, P265 1), com o do vídeo chamado
+    como no título dele; {} quando a IA não responde, e cada produto vai com o nome do anúncio, como antes. O registro
+    conta quantos ganharam o nome.
     """
     try:
-        novos = asyncio.run(assistente.nomes_no_video(nomes))
+        novos = asyncio.run(assistente.nomes_no_video(nomes, titulo=titulo))
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] Os nomes da IA para os produtos não vieram: {type(e).__name__}")
         novos = {}
@@ -9290,7 +9291,7 @@ def _preparar(d, ident, video, fonte, agora=None, curtidos=None, celular=None):
         no_lugar = {i: p["trocado"] for i, p in enumerate(do_ver_produtos or []) if p.get("trocado")}
     # O nome de cada produto no cartão do vídeo, pela IA, num pedido só; o do criador que pode entrar no lugar do
     # trocado também ganha o dele (P265 1).
-    novos = nomes_da_ia(nomes + list(no_lugar.values()))
+    novos = nomes_da_ia(nomes + list(no_lugar.values()), textos["titulo"])
     atualizar(ident, arquivo=copia, link=video["link"], produtos=nomes, titulo=textos["titulo"],
               comentario=textos.get("comentario") or "", rotulo_ia=rotulo_ia,
               mais_produtos=_mais_produtos(produtos[1:] if produtos else []),

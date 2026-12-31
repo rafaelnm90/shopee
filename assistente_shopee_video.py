@@ -1234,7 +1234,7 @@ async def _consultar_produto(loja, item):
     # Números direto na consulta: declarar a variável como Int64 dá "wrong type".
     consulta = (f"query {{ productOfferV2(shopId: {int(loja)}, itemId: {int(item)}, limit: 1) "
                 f"{{ nodes {{ productName priceMin priceMax {api_shopee.CAMPOS_DA_COMISSAO} imageUrl sales "
-                f"ratingStar }} }} }}")
+                f"ratingStar shopName }} }} }}")
     headers, corpo = api_shopee.gerar_headers_e_payload({"query": consulta})
     try:
         async with aiohttp.ClientSession() as sessao:
@@ -1254,7 +1254,7 @@ async def _consultar_produto(loja, item):
     # Os vendidos e a nota do anúncio pesam na escolha do vídeo do robô (P308 1).
     return {"nome": no.get("productName") or "", "preco": _numero(no.get("priceMin")),
             "comissao": api_shopee.porcento_no_video(no), "imagem": no.get("imageUrl") or "",
-            "vendas": int(_numero(no.get("sales"))), "nota": _numero(no.get("ratingStar"))}
+            "vendas": int(_numero(no.get("sales"))), "nota": _numero(no.get("ratingStar")), "loja": no.get("shopName") or ""}
 
 
 def _numero(valor):
@@ -1974,13 +1974,23 @@ garantia nem resultado.
 inventada nem informação falsa).
 6. Português do Brasil, com a ortografia certa, sem hashtag e sem o nome inteiro em CAIXA ALTA.
 7. Cada produto com um nome diferente dos outros da lista, mesmo quando são o mesmo item de lojas diferentes.
-
+{pelo_titulo}
 Responda SOMENTE com um JSON, sem nada antes ou depois: uma lista com um objeto por produto, na ordem da lista, \
 cada um com "n" (o número do produto), "nome" (o nome novo) e "tirados" (as marcas, os personagens e os nomes de \
 loja que estavam no nome do anúncio e ficaram de fora; [] sem nenhum).
 
 Produtos:
 {produtos}"""
+
+
+# O anúncio às vezes chama o produto por outro nome: em 31/12/2026, um vídeo com o título "Spray Fixador de Maquiagem" foi com "Primer Facial"
+# no cartão, e quem viu o vídeo procura no cartão o que o título diz.
+NOMES_PELO_TITULO = """8. O vídeo vai com este título, já conferido com a imagem: "{titulo}". O produto 1 é o do vídeo: o nome dele, e o \
+de todo item da lista que é o mesmo produto, chama o produto como o título chama, para quem viu o vídeo reconhecer o que está no \
+cartão (ex.: com o título "Spray fixador de maquiagem", o anúncio "Primer Facial Longa Duração" vira "Spray Fixador de Maquiagem ✨", \
+e não "Primer Facial"). O nome do anúncio completa o que ele diz, sem contrariar o título, e os outros produtos da lista seguem só o \
+anúncio deles.
+"""
 
 
 def letras_do_nome(texto):
@@ -2034,18 +2044,21 @@ def ler_os_nomes(resposta, nomes):
     return novos
 
 
-async def nomes_no_video(nomes):
+async def nomes_no_video(nomes, titulo=""):
     """
     O nome que cada produto leva no cartão do vídeo (P265 1): {nome do anúncio: nome da IA}, num pedido só para a lista
     toda, só com os que passam na régua (ler_os_nomes); {} sem a resposta da IA. O que fica de fora vai com o nome do
-    anúncio, como antes.
+    anúncio, como antes. Com o título do vídeo, o cartão chama o produto como ele (NOMES_PELO_TITULO).
     """
     nomes = [nome for nome in dict.fromkeys(str(n or "").strip() for n in nomes or ()) if nome]
     if not nomes:
         return {}
     lista = "\n".join(f"{n}. {nome}" for n, nome in enumerate(nomes, 1))
+    # Só a frase do título: as hashtags não dizem o que o produto é.
+    dito = " ".join(str(titulo or "").split("#")[0].replace('"', "").split())
     resposta = await api_gemini.gerar_texto_gemini(PROMPT_DOS_NOMES.format(
-        minimo=LETRAS_DO_NOME_NO_VIDEO[0], maximo=LETRAS_DO_NOME_NO_VIDEO[1], produtos=lista))
+        minimo=LETRAS_DO_NOME_NO_VIDEO[0], maximo=LETRAS_DO_NOME_NO_VIDEO[1], produtos=lista,
+        pelo_titulo=NOMES_PELO_TITULO.format(titulo=dito) if dito else ""))
     return ler_os_nomes(resposta, nomes)
 
 
@@ -2237,10 +2250,25 @@ def _pressa(na_hora, medida):
         yield
 
 
-async def _links_e_nomes(video, produtos, do_rafael):
-    """(anúncios, nomes): o mesmo produto em outras lojas (links_a_mais) e o nome de cada um no vídeo (P265 1)."""
+async def _titulo_escrito(tarefa):
+    """O título que a IA escreve noutra tarefa, para o nome do cartão; "" sem ele (quem espera os textos é que trata a falha)."""
+    try:
+        return ((await asyncio.shield(tarefa)) or {}).get("titulo") or ""
+    except Exception:
+        return ""
+
+
+async def _links_e_nomes(video, produtos, do_rafael, titulo="", escrevendo=None):
+    """
+    (anúncios, nomes): o mesmo produto em outras lojas (links_a_mais) e o nome de cada um no vídeo (P265 1), pelo título dele, que no pedido
+    na hora ainda está sendo escrito (escrevendo).
+    """
     mais = await links_a_mais(video, produtos, do_rafael=do_rafael)
-    return mais, (await nomes_no_video([p["nome"] for p in produtos + mais]) if produtos else {})
+    if not produtos:
+        return mais, {}
+    if escrevendo is not None:
+        titulo = await _titulo_escrito(escrevendo)
+    return mais, await nomes_no_video([p["nome"] for p in produtos + mais], titulo=titulo)
 
 
 async def _o_que_a_ia_escreveu(tarefa):
@@ -2798,7 +2826,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             # enquanto ele edita: de 1 a 2 min a menos em cada pedido na hora (P447 1). No envio do horário, a IA só é
             # gasta com o vídeo editado.
             escrevendo = asyncio.create_task(_titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom))
-            procurando = asyncio.create_task(_links_e_nomes(video, produtos, do_rafael=not amigo))
+            procurando = asyncio.create_task(_links_e_nomes(video, produtos, do_rafael=not amigo, escrevendo=escrevendo))
             conferindo = asyncio.create_task(_o_produto_confere(video))
             correndo += [escrevendo, procurando, conferindo]
         comeco = time.monotonic()
@@ -2878,7 +2906,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     mudo = await asyncio.to_thread(videos.mudo, arquivo)
     # O mesmo produto em outras lojas, até LINKS_DO_VIDEO links com o do vídeo (P283 1), e o nome de cada um no vídeo,
     # para o Rafael colar no Adicionar (P265 1).
-    mais, nomes = await (procurando or _links_e_nomes(video, produtos, do_rafael=not amigo))
+    mais, nomes = await (procurando or _links_e_nomes(video, produtos, do_rafael=not amigo, titulo=textos.get("titulo", "")))
     # O comentário para colar no padrão do comentário do robô depois do post; sem a resposta da IA, o do Gem (pedido do
     # Rafael, 26/11).
     nome_do_produto = _nome_do_produto(video, produtos)

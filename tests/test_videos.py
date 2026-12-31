@@ -525,6 +525,37 @@ def _video_com_som(caminho, som, segundos=4):
                    check=True)
 
 
+def test_o_trecho_sem_som_nenhum_no_meio_do_video(monkeypatch, tmp_path):
+    # O vídeo parado para carregar grava o silêncio do aparelho; a fala baixinha e o barulho do lugar não contam.
+    import shutil
+    import subprocess
+    dito = (b"[silencedetect @ 0x55] silence_start: -0.002\n[silencedetect @ 0x55] silence_end: 4.1 | silence_duration: 4.1\n"
+            b"[silencedetect @ 0x55] silence_start: 59.6\n[silencedetect @ 0x55] silence_end: 193.84 | silence_duration: 134.24\n"
+            b"[silencedetect @ 0x55] silence_start: 1506\n")
+    respostas = [subprocess.CompletedProcess([], 0, b"", dito), subprocess.CompletedProcess([], 0, b"", b"size=N/A"),
+                 subprocess.CompletedProcess([], 1, b"", b"silence_start: 1"), OSError()]
+
+    def ffmpeg(comando, **_opcoes):
+        assert f"silencedetect=noise={videos.NIVEL_SEM_SOM_DB}dB:d=10" in comando
+        resposta = respostas.pop(0)
+        if isinstance(resposta, OSError):
+            raise resposta
+        return resposta
+
+    with monkeypatch.context() as mudo:
+        mudo.setattr(videos.subprocess, "run", ffmpeg)
+        assert videos.trechos_sem_som("aula.mkv") == [(0.0, 4.1), (59.6, 193.84), (1506.0, None)]
+        assert videos.trechos_sem_som("aula.mkv") == []
+        assert videos.trechos_sem_som("aula.mkv") is None and videos.trechos_sem_som("aula.mkv") is None
+    if not shutil.which("ffmpeg"):
+        return
+    # Um som baixo (-46 dB), 3 s de silêncio e o som de novo.
+    com_buraco = str(tmp_path / "com_buraco.mp4")
+    _video_com_som(com_buraco, "sine=frequency=440:duration=9:sample_rate=44100,volume=0.04,volume=0:enable='between(t,3,6)'", 9)
+    (inicio, fim), = videos.trechos_sem_som(com_buraco, minimo=2)
+    assert abs(inicio - 3) < 0.2 and abs(fim - 6) < 0.2
+
+
 def test_volume_do_som_em_lufs_e_o_ganho_sem_estourar(tmp_path):
     # Escolha do Rafael (13/11, P222 1): o som de cada vídeo editado vai ao volume das nossas músicas. A medida é a
     # das redes (LUFS), e o som que sobe passa pelo limitador, sem estourar.
