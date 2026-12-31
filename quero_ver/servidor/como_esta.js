@@ -108,8 +108,9 @@ export const soImagina = ({ partes, parte, duvida, marcada, disse, mistura }) =>
 
 /* O cartão de cada TV. */
 
-/** Como está, na tela do ajudante: ali, dizer que um botão fica "no ajudante" sobra. */
-const comoEstaAqui = (vendo) => comoEsta(vendo).replace(" no ajudante", "");
+/** Na tela do próprio ajudante, dizer que um botão fica "no ajudante" sobra. */
+const nele = (dizeres) => dizeres.replace(" no ajudante", "");
+const comoEstaAqui = (vendo) => nele(comoEsta(vendo));
 
 /** Onde a TV ligada está, para depois do "TV ativa agora". */
 function ondeEsta(olhada) {
@@ -207,7 +208,7 @@ function botoesDa(olhada, acompanhado) {
 /** Se a TV está ativa e em que streaming ou, sem isso, o porquê, numa frase. */
 export function estadoDa(olhada) {
   const naFire = olhada.tipo === "fire";
-  if (olhada.erro) return porqueSemTv(olhada.erro);
+  if (olhada.erro) return nele(porqueSemTv(olhada.erro));
   if (emEspera(olhada)) return naFire ? "Fire TV conectado, em espera." : "TV ligada, em espera.";
   if (olhada.ligada === false) return daDesligada(olhada.tipo).estado;
   if (naoDizOnde(olhada)) return "TV ligada agora.";

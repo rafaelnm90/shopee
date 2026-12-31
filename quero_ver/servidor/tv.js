@@ -157,7 +157,7 @@ export const naoDizOnde = ({ app, nome }) => app === DO_CONTROLE && !nome;
 /** Os porquês que só a pessoa resolve, com qualquer TV. */
 const SO_A_PESSOA = {
   "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",
-  "nao-conhece": "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo.",
+  "nao-conhece": "A TV esqueceu este celular. Toque em Pôr outra TV no ajudante e escolha esta de novo.",
 };
 /**
  * Por que esta TV não respondeu, sem fazer disso um problema: as da pessoa podem ser de casas diferentes (README.md, Decisões do Rafael).

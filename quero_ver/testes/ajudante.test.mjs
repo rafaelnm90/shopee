@@ -731,7 +731,7 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
     [{ ligada: false }, "TV desligada."],
     [{ erro: "java.net.ConnectException" }, "Desligada ou longe daqui.", naoAchei],
     [{ erro: "sem-wifi" }, "O celular está sem Wi-Fi, e é por ele que falo com a TV."],
-    [{ erro: "nao-conhece" }, "A TV esqueceu este celular. Abra o ajudante, procure as TVs e escolha esta de novo."],
+    [{ erro: "nao-conhece" }, "A TV esqueceu este celular. Toque em Pôr outra TV e escolha esta de novo."],
     [{ erro: "outro-wifi" }, "Está em outro Wi-Fi.", naoAchei],
   ];
   for (const [tv, estado, texto = ""] of apagadas) {

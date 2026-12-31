@@ -242,6 +242,7 @@ test("fala só da TV que achou, e, quando não acha nenhuma, diz isso uma vez s�
   await foiVer(DUNA, { em: 3 });
   assert.equal((await naTv(3, [LONGE, sala], { sessao: 3 }))[0], `${nenhuma}, e eu começo a contar.`);
   assert.equal((await naTv(4, [{ ...SALA, erro: "sem-wifi" }], { sessao: 3 }))[0], "O celular está sem Wi-Fi. Ligue o Wi-Fi dele, e eu começo a contar.");
+  assert.equal((await naTv(5, [{ ...SALA, erro: "nao-conhece" }], { sessao: 3 }))[0], "A TV esqueceu este celular. Toque em Pôr outra TV no ajudante e escolha esta de novo.");
 });
 
 test("a partir da versão 12, as TVs que não achou vêm marcadas, para ficarem à parte, e o que fazer sem nenhuma vem fora dos cartões", async () => {
