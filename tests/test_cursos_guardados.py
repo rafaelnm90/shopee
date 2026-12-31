@@ -45,7 +45,7 @@ def _tempo(segundos):
 
 # --- As telas do 1º site (as abas, os ids lesson__...) ---
 def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=True, cheia=False, na_aba_das_aulas=False,
-                   modulos=()):
+                   modulos=(), na_aba_dos_comentarios=False):
     """
     A página da aula do 1º site com `descida` px já rolados. aula: {"modulo", "nome", "segundos", "endereco", "textos", "anexos",
     "links"}; a sem "segundos" não tem o player. modulos: a lista da aba Aulas, [(nome, quantas aulas, os nomes delas quando ele está
@@ -87,7 +87,12 @@ def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=Tru
     por("TextView", (42, meio + 28, 1039, meio + 84), aula["modulo"], minimo=2)
     por("TextView", (42, meio + 86, 1039, meio + 236), aula["nome"], minimo=2)
     por("View", (21, meio + 233, 168, meio + 362), descricao="Current page: Aulas" if na_aba_das_aulas else "Aulas", clicavel=True)
-    por("View", (165, meio + 233, 378, meio + 362), descricao="Conteúdo" if na_aba_das_aulas else "Current page: Conteúdo", clicavel=True)
+    fora_do_texto = na_aba_das_aulas or na_aba_dos_comentarios
+    por("View", (165, meio + 233, 378, meio + 362), descricao="Conteúdo" if fora_do_texto else "Current page: Conteúdo", clicavel=True)
+    if "comentarios" in aula:
+        # A 3ª aba, que só alguns produtos têm: a conta só aparece com ela aberta (a do Motorola de 31/12/2026, às 17h01).
+        aberta = f"Current page: Comentários {len(aula['comentarios'])}"
+        por("View", (375, meio + 233, 708, meio + 362), descricao=aberta if na_aba_dos_comentarios else "Comentários", clicavel=True)
     por("TextView", (189, meio + 270, 417, meio + 317), "Current page: ")
     por("View", (952, meio + 233, 1039, meio + 362), rid="lesson__actions")
     por("Button", (952, meio + 254, 1039, meio + 341), clicavel=True, rid="headlessui-popover-button-v-1-2")
@@ -103,6 +108,17 @@ def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=Tru
                 por("TextView", (112, y + 32, 945, y + 76), da_lista)
                 por("CheckBox", (42, y + 27, 97, y + 82), clicavel=True)
                 y += 105
+    elif na_aba_dos_comentarios:
+        por("TextView", (42, y, 147, y + 197), "R")
+        por("EditText", (168, y, 1039, y + 99), clicavel=True)
+        por("Button", (829, y + 115, 1039, y + 197), "Comentar", clicavel=True)
+        y += 260
+        for quem, quando, texto in aula["comentarios"]:
+            por("TextView", (168, y, 700, y + 46), quem)
+            por("TextView", (720, y, 1000, y + 46), quando)
+            por("TextView", (168, y + 60, 1039, y + 200), texto)
+            por("Button", (168, y + 210, 400, y + 260), "Responder", clicavel=True)
+            y += 700
     else:
         por("View", (42, y - 32, 1039, y + 2400), rid="lesson__tab__content__description")
         for texto in aula.get("textos", ()):
@@ -271,6 +287,7 @@ class Site:
     def __init__(self, aulas, tela, aberta=0, atraso=0, barra=True, abre_em=0, vazios=()):
         # vazios: {a posição da 1ª aula depois dele: o nome do módulo sem aulas}, que o botão da seguinte não atravessa.
         self.vazios, self.na_aba, self.abertos_na_aba, self.a_mais = dict(vazios), False, set(), 0
+        self.nos_comentarios = False
         self.sem_anterior = set()     # as aulas em que o botão da de antes não leva a nenhuma (a página que não chega a tempo)
         self.aulas, self.tela, self.atraso, self.barra, self.abre_em = aulas, tela, atraso, barra, abre_em
         self.toques, self.teclas, self.arrastos, self.abertas, self.proibidos = [], [], [], [], []
@@ -308,7 +325,7 @@ class Site:
             return _tela_do_produto(MODULOS_DO_PRODUTO, self.modulos_abertos, self.em_lista, self.descida)
         if self.tela is _tela_das_abas:
             return _tela_das_abas(self.aula, self.tem_vizinha(-1), self.tem_vizinha(1), self.posicao, self.descida, chegou,
-                                  self.cheia, self.na_aba, self.modulos_da_aba())
+                                  self.cheia, self.na_aba, self.modulos_da_aba(), self.nos_comentarios)
         if self.cheia:
             caixa = (0, 0, 2400, 1080) if self.deitada else (0, 120, 1080, 2520)
             return _xml([_no("WebView", caixa), _no("View", caixa, rid="site-player-embed")])
@@ -348,8 +365,8 @@ class Site:
                 numero = int(rotulo.split()[0])
                 self.toques_nos_modulos.append(numero)
                 self.modulos_abertos ^= {numero}      # tocado de novo, o módulo fecha
-        elif self.tela is _tela_das_abas and rotulo in ("Aulas", "Conteúdo"):
-            self.na_aba = rotulo == "Aulas"
+        elif self.tela is _tela_das_abas and rotulo in ("Aulas", "Conteúdo", "Comentários"):
+            self.na_aba, self.nos_comentarios = rotulo == "Aulas", rotulo == "Comentários"
         elif no["id"].startswith("headlessui-disclosure-button"):
             nome = rotulo.rsplit(" ", 1)[0]
             self.abertos_na_aba ^= {nome}
@@ -923,6 +940,35 @@ def test_a_aula_sem_video_fica_guardada_com_o_texto_e_so_o_anexo_que_pode_vir(si
     with open(os.path.join(pasta, "aula.json"), encoding="utf-8") as arquivo:
         assert json.load(arquivo)["aula"] == 3
     assert cursos_guardados.em_numeros(info).endswith("1 anexo(s), 0 de 0 comentário(s)")
+
+
+def test_a_aba_dos_comentarios_do_site_das_abas_tambem_e_lida(site, paginas):
+    # Em 31/12/2026, os produtos de dois cursos já vistos tinham uma 3ª aba, Comentários, que o robô nunca tinha aberto.
+    comentarios = [("Pessoa Um", "há 2 dias", "Consegui a primeira venda com a dica da aula"),
+                   ("Pessoa Dois da Silva", "há 5 meses", "Onde fica o link? https://exemplo.com/de-aluno"),
+                   ("Pessoa Três", "há 1 ano", "Boa aula"), ("Pessoa Quatro", "há 1 ano", "Obrigado")]
+    aulas = [{**aula, "comentarios": comentarios if i == 2 else []} for i, aula in enumerate(AULAS_DAS_ABAS)]
+    d = _com_a_lista(site, aulas, _tela_das_abas, 33)
+    pasta, info = cursos_guardados.guardar_a_aula_sem_video(d, 33, 3, _nada)
+    texto = _texto_guardado(pasta)
+    assert info["comentarios"] == info["comentarios_no_site"] == 4 and info["anexos"] == 1
+    assert "Comentário, há 2 dias\nConsegui a primeira venda com a dica da aula\nComentário, há 5 meses" in texto
+    for fora in ("Pessoa", "Responder", "Comentar"):
+        assert fora not in texto, fora
+    assert texto.index("Baixe o guia") < texto.index("Consegui a primeira venda")
+    # O endereço que um aluno escreveu não é um link da aula, nada proibido foi tocado e o Chrome não recarregou a página.
+    assert not any("de-aluno" in endereco for _texto, endereco in paginas["links"])
+    assert d.proibidos == [] and d.recarregada == 0 and not d.nos_comentarios
+
+
+def test_a_aba_dos_comentarios_vazia_so_diz_a_conta(site, paginas):
+    aulas = [{**aula, "comentarios": []} for aula in AULAS_DAS_ABAS]
+    d = _com_a_lista(site, aulas, _tela_das_abas, 33)
+    pasta, info = cursos_guardados.guardar_a_aula_sem_video(d, 33, 3, _nada)
+    assert info["comentarios"] == info["comentarios_no_site"] == 0 and "Comentários" not in _texto_guardado(pasta)
+    assert "Baixe o guia" in _texto_guardado(pasta) and d.proibidos == [] and not d.nos_comentarios
+    # Sem a aba, como nos outros produtos do mesmo site, nada muda.
+    assert cursos_guardados.aba_dos_comentarios(_tela_das_abas(AULAS_DAS_ABAS[2], True, False)) == (None, None)
 
 
 def test_a_pagina_do_quadro_traz_o_texto_os_links_e_os_comentarios_sem_os_nomes(site, paginas):

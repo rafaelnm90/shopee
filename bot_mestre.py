@@ -3250,6 +3250,31 @@ def salvar_config_rotina(dados):
     db.salvar_config("config_rotina", dados)
 
 
+# Quantos convites de cada assunto saem por dia no Viral: um do Canal Afiliados, um do Grupo Público, um da Central, um dos
+# cupons e dois de convidar amigos. Com uns 20 por dia, quem abria o canal via mais convite do que vídeo.
+# Decisão do Rafael (P482): DECISOES.md, Canal Viral.
+CONVITES_DO_VIRAL = {"promo_principal": 1, "link_grupo_viral": 2, "promo_publico_viral": 1, "promo_achadinhos_viral": 1,
+                     "isca_cupons_viral": 1}
+CHAVE_DOS_CONVITES_DO_VIRAL = "viral_convites_por_dia"
+
+
+def por_os_convites_do_viral():
+    """
+    Uma vez só, ao ligar: a quantidade da P482 no painel das rotinas do Viral, com a janela de cada uma como está. A que ele já
+    tinha posto mais baixa fica, e, dali em diante, vale o que ele mudar no painel. True quando mudou.
+    """
+    if (db.ler_config(CHAVE_DOS_CONVITES_DO_VIRAL, {}) or {}).get("feito_em"):
+        return False
+    dados = ler_config_rotina()
+    antes = {tipo: dados[tipo].get("frequencia", quantos) for tipo, quantos in CONVITES_DO_VIRAL.items() if isinstance(dados.get(tipo), dict)}
+    for tipo, tinha in antes.items():
+        dados[tipo]["frequencia"] = min(tinha, CONVITES_DO_VIRAL[tipo])
+    salvar_config_rotina(dados)
+    db.salvar_config(CHAVE_DOS_CONVITES_DO_VIRAL, {"feito_em": datetime.now(fuso_horario).strftime("%Y-%m-%d %H:%M:%S"), "antes": antes})
+    logger.info(f"📉 [Rotinas] Convites do Viral por dia: {sum(antes.values())} → {sum(dados[tipo]['frequencia'] for tipo in antes)}.")
+    return True
+
+
 def anotar_o_disparo(tipo, agora):
     """
     A rotina que sai agora no histórico do dia, gravada por cima da configuração de agora, e não da cópia que o disparo leu:
@@ -16694,7 +16719,7 @@ def falha_de_rede(erro):
 # Quantas vezes o Viral toca no celular de quem está no canal: um vídeo a cada HORAS_ENTRE_TOQUES, dentro da
 # JANELA_DO_TOQUE, uns 4 por dia. Os outros vídeos e os convites (disparar_mensagem) chegam sem barulho: com uns 30
 # vídeos e 20 convites por dia, tocar em todos cansa, e quem cansa cala o canal.
-# Decisão do Claude pela P449 1: DECISOES.md, Canal Viral (Espião).
+# Decisão do Claude pela P449 1: DECISOES.md, Canal Viral.
 CHAVE_DO_TOQUE_DO_VIRAL = "viral_ultimo_toque"
 JANELA_DO_TOQUE = (8, 22)
 HORAS_ENTRE_TOQUES = 3.5
@@ -20011,6 +20036,7 @@ async def main():
     # Fiscal da fila do principal (de minuto em minuto)
     scheduler.add_job(motor_fila_minuto, 'interval', minutes=1, timezone=FUSO_STR)
     
+    por_os_convites_do_viral()
     # Grade de hoje já na subida, com os horários que já estavam marcados (um deploy não
     # empurra as rotinas para mais tarde).
     agendar_tarefas_diarias(manter_horarios=True)

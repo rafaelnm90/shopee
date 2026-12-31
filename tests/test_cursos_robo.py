@@ -7668,6 +7668,82 @@ def test_a_aula_tem_de_ter_som_do_primeiro_ao_ultimo_segundo():
     assert cursos_robo.falta_de_som({"segundos": 625}, 600) == cursos_robo.falta_de_som(gravada(None), 600) == (0, None)
 
 
+@pytest.fixture
+def le(bm, monkeypatch, tmp_path):
+    """Lê uma gravação de mentira de uma aula, com os trechos sem som dados: (a pasta que ficou ou None, a aula na lista)."""
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "PASTA_DOS_SEGUNDOS", str(tmp_path / "segundos"))
+    vezes = []
+
+    def ler(sem_som, posicao=5, numero=2, segundos=625):
+        vezes.append(1)
+        pasta = tmp_path / "aulas" / f"20261231-1700{len(vezes):02d}-c{posicao:02d}-a{numero:03d}"
+
+        def guardar(arquivo, curso, aula, fim):
+            pasta.mkdir(parents=True)
+            info = {"curso": curso, "aula": aula, "gravada_em": "2026-12-31 17:00:00", "segundos": segundos, "palavras": 1500, "folhas": 9,
+                    "problema": "", "sem_som": sem_som}
+            (pasta / "aula.json").write_text(json.dumps(info))
+            return str(pasta), info
+        cursos_robo.anotar_a_aula_gravada(posicao, numero)
+        assert cursos_robo.ler_a_gravacao(str(tmp_path / "x.mkv"), posicao, numero, "o fim", guardar) == ""
+        lista = cursos_robo.videos_recomendados() if posicao == cursos_robo.CURSO_DO_YOUTUBE else cursos_robo.lista_do_curso(posicao)
+        return pasta if pasta.exists() else None, lista[numero - 1]
+    return ler
+
+
+def _uma_lista(posicao, **da_aula):
+    import db
+    db.atualizar_config(cursos_robo.CHAVE_DO_MAPA, lambda mapa: mapa.setdefault("cursos", {}).update({str(posicao): {
+        "lista": [{"modulo": "M", "nome": "Aula 1", "segundos": 300}, {"modulo": "M", "nome": "Aula 2", "segundos": 600, **da_aula}]}}))
+
+
+def test_a_aula_sem_som_num_pedaco_e_gravada_de_novo_sozinha(le):
+    import db
+    # Pedido do Rafael (31/12): o som do primeiro ao último segundo, e a que falhou gravada de novo, sem ele nem o Claude pedirem.
+    _uma_lista(5)
+    pasta, aula = le([[0, 305], [605, 625]])
+    assert pasta is None and "gravada_em" not in aula
+    assert consultar("SELECT detalhe FROM registro_processos WHERE resultado = ?", cursos_robo.DE_NOVO_PELO_SOM)[0].endswith(
+        "290 s, de 0 a 305 s")
+    # A seguinte, com o som inteiro, fica, e a conta zera.
+    pasta, aula = le([[0, 5], [605, 625]])
+    assert pasta and aula["gravada_em"] and db.ler_config(cursos_robo.CHAVE_SEM_SOM, {}) == {}
+    # Pouco tempo sem som não volta à fila: o Claude olha.
+    pasta, aula = le([[0, 5], [100, 150], [605, 625]])
+    assert pasta and aula["gravada_em"]
+
+
+def test_o_mesmo_silencio_nas_duas_gravacoes_e_da_propria_aula(le):
+    _uma_lista(5)
+    assert le([[0, 4], [200, 290], [605, 625]])[0] is None
+    pasta, aula = le([[0, 5], [202, 293], [605, 625]])
+    info = json.loads((pasta / "aula.json").read_text())
+    assert aula["gravada_em"] and info["som_da_aula"] is True
+    assert cursos_robo.suspeitas_da_gravacao(info, 600) == [("olhar", "91 s da aula sem som, o maior trecho de 202 a 293 s")]
+
+
+def test_a_aula_que_nunca_vem_com_o_som_inteiro_para_na_terceira_gravacao(le):
+    _uma_lista(5)
+    assert le([[0, 100], [605, 625]])[0] is None and le([[300, 400], [605, 625]])[0] is None
+    pasta, aula = le([[0, 5], [500, 625]])
+    assert pasta and aula["gravada_em"]                      # fica para o Claude, com o porquê na conferência
+    suspeitas = cursos_robo.checar_as_gravacoes()["suspeitas"]
+    assert [(s["curso"], s["aula"], s["suspeitas"][0][0]) for s in suspeitas] == [(5, 2, "refazer")]
+
+
+def test_na_plataforma_nova_a_duracao_em_minutos_cheios_nao_perdoa_o_silencio(le):
+    # A lista dela vem em minutos: 10 min podem ser 9:31, e o pedaço que falta sumiria na conta.
+    calado = [[0, 5], [300, 380], [605, 625]]
+    _uma_lista(26)
+    assert le(calado, posicao=26, segundos=700)[0] is None
+    # Com a duração do próprio player, o que tem som fecha com a aula: foi o vídeo que parou para carregar.
+    _uma_lista(26, exata=True)
+    pasta, _aula = le(calado, posicao=26, segundos=705)
+    (suspeita,) = cursos_robo.checar_as_gravacoes()["suspeitas"]
+    assert pasta and suspeita["suspeitas"] == [("olhar", "mais longa que a lista (118%)")]
+
+
 def test_o_claude_guarda_o_endereco_de_cada_curso_pelo_explorar(bm):
     # O passo curso:primeira:N lê o endereço na barra do Chrome e o guarda no banco; o log diz só números.
     site = SiteDoCurso(AULAS_DO_SITE, aberta=1)

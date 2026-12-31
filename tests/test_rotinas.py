@@ -984,3 +984,23 @@ def test_o_aviso_da_data_dupla_nao_promete_comissao(bm, monkeypatch, texto):
     bm.db.salvar_config("submissao_config", {"ativo": True, "grupo_id": "-1001"})
     rodar(bm._disparar_mensagem("campanha_pub_1_01.01", forcar=True))
     assert "comiss" not in enviadas[0] and "AMANHÃ" in enviadas[0] and "Não prometa vendas" in pedidos[0]
+
+
+def test_os_convites_do_viral_baixam_uma_vez_e_depois_vale_o_painel(bm):
+    # P482 1 (31/12/2026): 30 vídeos e uns 20 convites por dia, e só 4 de cada 100 membros viam cada vídeo.
+    dados = bm.ler_config_rotina()
+    dados["promo_principal"] = {"inicio": 9, "fim": 21, "frequencia": 5}
+    dados["promo_publico_viral"]["frequencia"], dados["link_grupo_viral"]["frequencia"] = 5, 4
+    dados["promo_achadinhos_viral"]["frequencia"], dados["isca_cupons_viral"]["frequencia"] = 0, 3
+    dados["promo_viral"]["frequencia"] = 4                       # o do Canal Afiliados não entra na conta
+    bm.salvar_config_rotina(dados)
+    assert bm.por_os_convites_do_viral() is True
+    dados = bm.ler_config_rotina()
+    assert {tipo: dados[tipo]["frequencia"] for tipo in bm.CONVITES_DO_VIRAL} == {
+        "promo_principal": 1, "link_grupo_viral": 2, "promo_publico_viral": 1, "promo_achadinhos_viral": 0, "isca_cupons_viral": 1}
+    assert dados["promo_principal"] == {"inicio": 9, "fim": 21, "frequencia": 1} and dados["promo_viral"]["frequencia"] == 4
+    assert sum(bm.CONVITES_DO_VIRAL.values()) == 6 and set(bm.CONVITES_DO_VIRAL) == set(rotinas.ROTINAS_VIRAIS)
+    # No próximo início do bot, vale o que ele tiver posto no painel.
+    dados["promo_principal"]["frequencia"] = 3
+    bm.salvar_config_rotina(dados)
+    assert bm.por_os_convites_do_viral() is False and bm.ler_config_rotina()["promo_principal"]["frequencia"] == 3

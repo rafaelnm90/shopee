@@ -165,7 +165,7 @@ def linhas_para_escolher(produto):
     """
     As linhas com que o afiliado escolhe um vídeo do Viral: quanto o produto paga por venda num vídeo da Shopee Vídeo, em reais e em %,
     e a prova_do_produto. O produto é o da API (preco, comissao em %, nota e vendas); a linha sem o número dela não aparece.
-    Decisão do Claude pela P449 1: DECISOES.md, Canal Viral (Espião).
+    Decisão do Claude pela P449 1: DECISOES.md, Canal Viral.
     """
     produto, linhas = produto or {}, []
     porcento = float(produto.get("comissao") or 0)

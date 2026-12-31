@@ -8997,10 +8997,56 @@ def apagar_as_sobras_da_gravacao(agora=None):
     return apagados, tamanho
 
 
+# A aula com SEM_SOM_DEMAIS segundos ou mais sem som volta à fila e é gravada de novo, no máximo VEZES_PELO_SOM gravações ao todo. O mesmo
+# trecho calado em duas gravações seguidas (as pontas a até MESMO_TRECHO segundos) é da própria aula, e ela serve.
+# Decisão do Rafael: DECISOES.md, Monitor, deploy e servidor.
+CHAVE_SEM_SOM, VEZES_PELO_SOM, MESMO_TRECHO = "curso_sem_som", 3, 10
+DE_NOVO_PELO_SOM = "gravada de novo, sem som num pedaço"
+
+
+def duracao_certa(posicao, aula):
+    """A duração da aula da lista, em segundos, quando ela é a do player; None na da plataforma nova que ainda está em minutos cheios."""
+    if int(posicao) in CURSOS_DA_PLATAFORMA_NOVA and not aula.get("exata"):
+        return None
+    return aula.get("segundos")
+
+
+def _volta_pelo_som(posicao, numero, info, pasta):
+    """
+    O porquê de a gravação lida voltar à fila pela falta de som ("" quando ela serve). O trecho calado de cada uma fica guardado até a
+    seguinte: igual nas duas, o aula.json da pasta ganha a marca "som_da_aula".
+    """
+    lista = videos_recomendados() if int(posicao) == CURSO_DO_YOUTUBE else lista_do_curso(posicao)
+    aula = lista[int(numero) - 1] if 1 <= int(numero) <= len(lista) else {}
+    falta, trecho = falta_de_som(info, duracao_certa(posicao, aula))
+    nome = f"{int(posicao)}:{int(numero)}"
+    antes = (db.ler_config(CHAVE_SEM_SOM, {}) or {}).get(nome) or {}
+    demais, vezes = falta >= SEM_SOM_DEMAIS, (antes.get("vezes") or 0) + 1
+    da_aula = demais and bool(antes.get("trecho")) and all(abs(a - b) <= MESMO_TRECHO for a, b in zip(trecho, antes["trecho"]))
+    volta = demais and not da_aula and vezes < VEZES_PELO_SOM
+
+    def anotar(dados):
+        if volta:
+            dados[nome] = {"vezes": vezes, "trecho": trecho}
+        else:
+            dados.pop(nome, None)
+    if volta or antes:
+        db.atualizar_config(CHAVE_SEM_SOM, anotar)
+    if da_aula and pasta:
+        info["som_da_aula"] = True
+        with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
+            json.dump(info, saida, ensure_ascii=False, indent=1)
+    return f"{falta} s, de {trecho[0]} a {trecho[1]} s" if volta else ""
+
+
 def ler_a_gravacao(arquivo, posicao, numero, fim, guardar=None):
-    """A fala e as folhas de quadros de uma aula gravada (guardar_a_aula), e a gravação apagada. Devolve o problema."""
+    """
+    A fala e as folhas de quadros de uma aula gravada (guardar_a_aula), e a gravação apagada; a que ficou sem som num pedaço volta à fila
+    (_volta_pelo_som). Devolve o problema.
+    """
+    pasta = None
     try:
-        _pasta, info = (guardar or guardar_a_aula)(arquivo, posicao, numero, fim)
+        pasta, info = (guardar or guardar_a_aula)(arquivo, posicao, numero, fim)
     except Exception as e:
         info = {"problema": f"a aula não foi lida ({type(e).__name__})"}
     apagar_a_gravacao(arquivo)
@@ -9012,6 +9058,14 @@ def ler_a_gravacao(arquivo, posicao, numero, fim, guardar=None):
         registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "não serviu",
                                      f"{qual_aula(posicao, numero)}: {info['problema']}", ok=False)
         return info["problema"]
+    porque = _volta_pelo_som(posicao, numero, info, pasta)
+    if porque:
+        if pasta:
+            shutil.rmtree(pasta, ignore_errors=True)
+        tirar_os_segundos(posicao, numero)
+        desmarcar_a_aula(posicao, numero)
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, DE_NOVO_PELO_SOM, f"{qual_aula(posicao, numero)}: {porque}")
+        return ""
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "guardada", qual_aula(posicao, numero),
                                  ok=True)
     return ""
@@ -9791,7 +9845,8 @@ def suspeitas_da_gravacao(info, segundos_da_lista=None, exata=True):
             suspeitas.append((OLHAR, f"mais longa que a lista ({cobertura:.0%})"))
     falta, trecho = falta_de_som(info, segundos_da_lista if exata else None)
     if falta > SEM_SOM_A_MAIS:
-        suspeitas.append((REFAZER if falta >= SEM_SOM_DEMAIS else OLHAR,
+        # O trecho igual em duas gravações é da própria aula (_volta_pelo_som).
+        suspeitas.append((REFAZER if falta >= SEM_SOM_DEMAIS and not info.get("som_da_aula") else OLHAR,
                           f"{falta} s da aula sem som, o maior trecho de {trecho[0]} a {trecho[1]} s"))
     minutos = gravados / 60
     if minutos >= 1 and (info.get("palavras") or 0) < PALAVRAS_POR_MINUTO_MINIMAS * minutos:
@@ -9900,7 +9955,8 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
             continue
         # O vídeo do YouTube de uma aula tem a duração só quando o Claude a manda com a lista dos vídeos.
         lista = videos_recomendados() if posicao == CURSO_DO_YOUTUBE else lista_do_curso(posicao, mapa)
-        da_lista = lista[numero - 1].get("segundos") if 1 <= numero <= len(lista) else None
+        da_vez = lista[numero - 1] if 1 <= numero <= len(lista) else {}
+        da_lista, exata = da_vez.get("segundos"), bool(duracao_certa(posicao, da_vez))
         por_tipo = {}
         for nome in nomes:
             try:
@@ -9919,7 +9975,7 @@ def checar_as_gravacoes(desde="", mapa=None, agora=None):
         fazeres = set()
         for tipo, gravacoes in sorted(por_tipo.items()):
             contas["pastas"] += len(gravacoes)
-            avaliadas = sorted(((gravada_em, info, suspeitas_da_gravacao(info, da_lista))
+            avaliadas = sorted(((gravada_em, info, suspeitas_da_gravacao(info, da_lista, exata))
                                 for gravada_em, info in gravacoes), key=lambda gravacao: gravacao[0])
             servem = [gravacao for gravacao in avaliadas if _o_que_fazer(gravacao[2]) != REFAZER]
             gravada_em, info, suspeitas = (servem or avaliadas)[-1]

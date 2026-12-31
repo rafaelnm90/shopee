@@ -30,7 +30,7 @@ e não vira código.
 | Links de afiliado e etiquetas de cada venda | No ponto | links sem conversão | nada |
 | Achadinhos, Buscador e avisos de preço | No ponto | o que sai na Central | nada |
 | Textos e horários dos canais | Quase | o que sai em cada canal | consertar os dois erros de texto vistos no fim de dezembro |
-| Viral e Central, o jeito de avisar os membros | Em teste até 14/01/2027 | visualizações por post e cliques | comparar as três mudanças de 31/12; até lá, parado |
+| Viral e Central: o que o post diz, quantos convites saem e quando toca | Em teste até 14/01/2027 | visualizações por post, cliques por visualização, quem entra e sai | comparar as mudanças de 31/12 com os 7 dias de antes; até lá, parado |
 | Grupo Público | Espera o Rafael | conferência de segunda | a chave do Baixador e uma conta para os Autorais |
 | Edição dos vídeos (Normal, Zoeira e Dinâmico) | Quase | cada vídeo visto inteiro | 10 vídeos seguidos sem erro |
 | Aberturas da frase (32) | No ponto | as mesmas folhas dos vídeos | nada; outra só nasce quando o produto de um vídeo do Rafael pedir |
