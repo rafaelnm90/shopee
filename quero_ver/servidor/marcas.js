@@ -23,7 +23,7 @@ export const naoEraEu = (vez) => ["Não era eu", `nao-${vez}`];
  * Marca como vistas as `partes` de um título. Devolve o aviso para o celular, numa lista: um Desfazer para todas, ou nenhum aviso se já
  * estavam marcadas. O último é o `vendo` de onde elas vêm, se for dele que se marca sozinho.
  */
-export async function marcar(banco, gaveta, t, partes, agora, { presumo, em: vez } = {}) {
+export async function marcar(banco, gaveta, t, partes, agora, { presumo, em: vez, peloRelogio } = {}) {
   if (!partes.length) return [];
   const id = `titulos/${t.id}`;
   const naLista = await lerItem(banco, id);
@@ -41,7 +41,7 @@ export async function marcar(banco, gaveta, t, partes, agora, { presumo, em: vez
   return [{
     id: `marca-${n}`,
     titulo: marcado.estado === "visto" ? `${episodios.length ? `${ficha.titulo} acabou e` : ficha.titulo} foi para Já vi` : `${ficha.titulo} ${emFrase(ficha, novas)} ${novas.length > 1 ? "vistos" : "visto"}`,
-    texto: "Marquei sozinho, pelo que passou na TV.",
+    texto: peloRelogio ? "Marquei pelo relógio: esta TV não me conta se está em pausa. Se ainda não acabou, desfaça aqui." : "Marquei sozinho, pelo que passou na TV.",
     botoes: [presumo ? naoEraEu(vez) : ["Desfazer", `desfazer-${n}`]],
     abrir: `#t-${t.id}`,
   }];

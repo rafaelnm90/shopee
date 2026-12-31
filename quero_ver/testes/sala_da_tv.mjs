@@ -28,6 +28,8 @@ export const NA_HBO = { ligada: true, app: "com.wbd.stream" };
 export const NA_NETFLIX = { ligada: true, app: "com.netflix.ninja" };
 export const NO_INICIO = { ligada: true, app: "com.google.android.apps.tv.launcherx" };
 export const DESLIGADA = { ligada: false };
+/** O que o cartão e o aviso dizem do que passa na TV que não conta em que ponto está, nem se está em pausa. */
+export const PELO_RELOGIO = "Marco sozinho pelo relógio: esta TV não me conta se está em pausa.";
 export const SALA = { tv: "TV da sala", tipo: "google" };
 export const QUARTO = { tv: "TV do quarto", tipo: "fire" };
 

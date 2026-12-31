@@ -143,6 +143,11 @@ export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== 
 /** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. O que estava escrito na tela some com os controles do vídeo, e não conta. */
 export const contaOQueToca = (olhada) => olhada.tocando !== null || (!olhada.lido && (olhada.posicao !== null || Boolean(oQueToca(olhada))));
 
+/** O serviço do controle remoto da Google TV: da versão 7.1 em diante, é sempre o nome dele que ela dá, no lugar do aplicativo da tela. */
+const DO_CONTROLE = "com.google.android.tv.remote.service";
+/** Se a TV ligada não conta nem em que aplicativo está. O Cast, que é outra conversa com ela, ainda pode dizer algo. */
+export const naoDizOnde = ({ app, nome }) => app === DO_CONTROLE && !nome;
+
 /** Os porquês que só a pessoa resolve, com qualquer TV. */
 const SO_A_PESSOA = {
   "sem-wifi": "O celular está sem Wi-Fi, e é por ele que falo com a TV.",

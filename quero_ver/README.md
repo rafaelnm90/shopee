@@ -341,6 +341,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   serviu não se repete, e cancelar não perde nada: o toque seguinte continua dali. O perfil se escolhe uma vez só: o aplicativo já aberto
   só é fechado antes se estiver num vídeo, e, na dúvida, uma foto da tela diz. Se só a página da série abrir, ele leva até ela e pede o
   play. Enquanto isso, o celular diz o que está tentando e que é só esperar; e, se nada servir, diz isso, e a pessoa põe com o controle.
+- 28/12/2026, num vídeo do Sorteio automático na Google TV, parada logo no começo do episódio: "eu pausei, eu estou em 42 segundos e não
+  em 7 minutos" e "eu gostaria que ele visse mesmo se o episódio acabou ou não [...] independente se eu pausei ou não". Por isso o
+  seguinte só abre quando o episódio acaba de verdade. Na TV que não conta em que ponto está, nem se toca, o relógio não passa a ele nem
+  marca nada no sorteio: na hora em que o episódio devia acabar, o celular pergunta, uma vez, e o Próximo marca e segue. A que volta
+  sozinha à tela inicial no fim, e conta isso, passa sem toque nenhum. No título solto, o relógio continua marcando, com o Desfazer, e o
+  app diz que é por ele.
+- 30/12/2026, com a Claro tv+ aberta na Google TV: "ele fala [que] não conhece". Desde uma atualização do Google, muitas dessas TVs dão
+  sempre o nome do serviço do controle no lugar do aplicativo que está na tela. O cartão diz isso, e não que falta conhecer um aplicativo.
 
 ## Onde fica cada coisa
 

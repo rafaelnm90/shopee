@@ -5,20 +5,21 @@
  * episódios, o lugar do da vez e, quando ele só abre depois que a pessoa mandar, o porquê: "saiu", a TV já não estava no de antes, ou
  * "sinal", faz horas que ela não mexe em nada.
  *
- * A TV nunca é tomada de ninguém: o seguinte só abre sozinho quando o de antes chegou ao fim nela.
+ * A TV nunca é tomada de ninguém: o seguinte só abre sozinho quando o de antes chegou ao fim nela. Da que não conta quando ele acaba, nem
+ * se está em pausa, o relógio não basta: na hora em que ele devia acabar, o celular pergunta, e o toque da pessoa passa ao seguinte.
  */
 
 import { oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
-import { CREDITOS, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, calouAgora, comoAcabou, desligou, nosCreditos } from "./contagem.js";
+import { CREDITOS, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, acabouNoRelogio, calouAgora, comoAcabou, desligou, nosCreditos, podeTerAcabado } from "./contagem.js";
 import { ESPERA_ABRIR, aindaNaoEEle, endereco, entregar, estaAbrindo, podeAcordar } from "./entrega.js";
 import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
 import { comecar, descalar, lerQuemVia, parouEm } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 import { daDesligada, inteiro, pedirParaLigar, semNenhumaTv, texto } from "./tv.js";
-import { acabar, emAndamento, estaNela, guardarOsDois, minutos, naoSeguir } from "./vendo.js";
+import { acabar, emAndamento, estaNela, guardarOsDois, minutos, naoSeguir, quanto } from "./vendo.js";
 
 const MAIS_NA_FILA = 60;
 
@@ -29,7 +30,7 @@ const NO_FIM = 5;
 
 /**
  * As ações dos botões dos avisos. O ajudante até a versão 4 só olha a TV na hora do toque quando a ação se chama "parar": no aviso
- * da mistura, ela é a do botão que mexe na TV, o Pular e o Continuar, e quem para é o "chega".
+ * da mistura, ela é a do botão que mexe na TV (rotuloDoSeguir), e quem para é o "chega".
  */
 const SEGUIR = "parar";
 const PARAR = "chega";
@@ -91,19 +92,20 @@ const saiuDele = ({ certoEm, saiuEm }) => Boolean(certoEm && saiuEm);
 const esperaEla = (vendo) => Boolean(vendo.mistura.pergunta) || saiuDele(vendo);
 
 /**
- * O toque no botão que mexe na TV: o Pular, com ela no episódio, passa ao seguinte, e o Continuar, com a mistura parada, abre o da
- * vez. O `em` é a hora do toque no app, que chama o ajudante com ela; no aviso, ele já está olhando. A `vez` é a da pergunta que a
- * pessoa respondeu, e a que ficou velha não vale. Devolve false quando não há mistura.
+ * O toque no botão que mexe na TV: o Pular, ou o Próximo, com ela no episódio, passa ao seguinte, e o Continuar, com a mistura parada,
+ * abre o da vez. O `em` é a hora do toque no app, que chama o ajudante com ela; no aviso, ele já está olhando. A `vez` é a da pergunta
+ * que a pessoa respondeu, e a que ficou velha não vale. Devolve false quando não há mistura.
  */
 export async function seguirMistura(banco, gaveta, { em, vez } = {}, agora = Date.now()) {
   const vendo = await lerJson(gaveta, "vendo");
   if (!emAndamento(vendo) || !vendo.mistura) return false;
-  if (vez !== undefined && !(vendo.mistura.pergunta && vendo.mistura.vez === vez)) return true;
+  if (vez !== undefined && !((vendo.mistura.pergunta || vendo.perguntou) && vendo.mistura.vez === vez)) return true;
   const quemVia = await lerQuemVia(gaveta, agora);
   // Do aviso não vem a hora do celular: vale a da última olhada dele, que o relógio daqui pode estar adiantado e as próximas não contariam.
   const hora = Number.isInteger(em) ? em : (vendo.olhou ?? vendo.em) + 1;
   const pulou = !esperaEla(vendo);
   const mistura = { ...vendo.mistura, em: Number.isInteger(em) ? em : vendo.mistura.em, vez: vendo.mistura.vez - (pulou ? 0 : 1) };
+  if (pulou) podeTerAcabado(vendo);
   const avisos = [...(vendo.avisos || []), ...(await acabar(banco, gaveta, quemVia, vendo, agora))];
   // Quem pulou não parou no meio: ninguém pergunta depois se voltou a ver.
   if (pulou) parouEm(quemVia, vendo.t, null);
@@ -125,7 +127,11 @@ export async function seguirMistura(banco, gaveta, { em, vez } = {}, agora = Dat
 export const naoLargaATv = (vendo, olhada) => vendo.mistura.pergunta !== "saiu" && (aindaNaoEEle(vendo, olhada) || nosCreditos(vendo));
 
 /** Se ela já esperou demais: a TV que não ligou, não abriu ou não voltou, ou a resposta da pessoa. */
-const demorou = ({ em: comecou, certoEm, antes, mistura }, em) => em - (certoEm ?? antes?.em ?? comecou) > (certoEm || mistura.pergunta ? MESMA_VEZ : ESPERA_ABRIR);
+function demorou(vendo, em) {
+  const { em: comecou, certoEm, antes, mistura, sinal } = vendo;
+  if (acabouNoRelogio(vendo)) return em - sinal > SEM_SINAL;
+  return em - (certoEm ?? antes?.em ?? comecou) > (certoEm || mistura.pergunta ? MESMA_VEZ : ESPERA_ABRIR);
+}
 
 /** Se o episódio da vez acabou nesta olhada, a vez é do seguinte. Devolve {vendo, avisos}, com o que acompanhar daqui em diante. */
 async function passarAVez(banco, gaveta, quemVia, vendo, { vistas, olhada }, agora) {
@@ -142,6 +148,13 @@ async function passarAVez(banco, gaveta, quemVia, vendo, { vistas, olhada }, ago
   return { vendo: mistura.pergunta ? seguinte : paraAbrir(seguinte), avisos };
 }
 
+/** Na hora em que o episódio devia acabar, na TV que não conta isso, o celular toca uma vez, para a pessoa dizer se acabou. */
+function perguntarSeAcabou(vendo) {
+  if (vendo.perguntou || !acabouNoRelogio(vendo)) return [];
+  vendo.perguntou = vendo.olhou;
+  return [{ id: "mistura", ...oFixo(vendo), botoes: [[rotuloDoSeguir(vendo), `segue-${vendo.mistura.vez}`]] }];
+}
+
 /** Em quantos segundos olhar de novo. */
 function proximaOlhada(vendo) {
   const { certo, certoEm, abrir, antes, olhou, partes: [{ ms }], visto, posicao, mistura: { pergunta } } = vendo;
@@ -150,6 +163,7 @@ function proximaOlhada(vendo) {
   if (!certo) return NO_MEIO;
   const ate = (parte) => Math.ceil((ms * parte - visto) / 1000);
   if (ate(CREDITOS) > 0) return Math.min(NO_MEIO, Math.max(DE_PERTO, ate(CREDITOS)));
+  if (acabouNoRelogio(vendo)) return NO_MEIO;
   return posicao ? Math.min(DE_PERTO, Math.max(NO_FIM, ate(1))) : DE_PERTO;
 }
 
@@ -165,6 +179,7 @@ export async function depoisDaOlhada(banco, gaveta, quemVia, daAntes, { vistas, 
   }
   if (!emAndamento(vendo)) return { vendo, avisos, abrir: null, fixo: null, espera: null };
   const abrir = entregar(vendo, olhada, podeAcordar(vendo, olhada));
+  avisos.push(...perguntarSeAcabou(vendo));
   return { vendo, avisos, abrir, fixo: oFixo(vendo), espera: proximaOlhada(vendo) };
 }
 
@@ -193,16 +208,31 @@ export function comoEstaAMistura(vendo) {
   if (abrir) return pedirParaLigar(achada || { nome: "A TV" }, eEle);
   if (!certoEm && estaAbrindo(vendo)) return entregue.dormia && !achada?.ligada ? `${achada?.nome || "A TV"} está ligando, para abrir ${onde(item)}.` : `Abrindo ${onde(item)}.`;
   if (!certoEm) return `A TV não abriu sozinha. Abra o episódio ${onde(item)} pelo controle ou toque em Pular.`;
-  if (certo) return `${visto < UM_MINUTO ? "Começou agora" : `${minutos(visto)} de ${minutos(ms)}`}.${depois}`;
+  if (certo && vendo.peloRelogio) return noRelogio(vendo);
+  if (certo) return `${quanto(visto, ms)}.${depois}`;
   if (saiuDele(vendo)) return `Parei em ${minutos(visto)}, porque a TV saiu do episódio. Toque em Continuar para voltar a ele.`;
   return `Em pausa, em ${minutos(visto)}.${depois}`;
 }
 
-const rotuloDoSeguir = (vendo) => (esperaEla(vendo) ? "Continuar" : "Pular");
+/** Como vai na TV que não conta nada: só se tem o relógio, e quem diz que o episódio acabou é a pessoa (README.md, Decisões do Rafael). */
+function noRelogio(vendo) {
+  const { visto, mistura: { fila, vez }, partes: [{ ms }] } = vendo;
+  const quando = acabouNoRelogio(vendo) ? "Se acabou" : `${quanto(visto, ms)}${visto < UM_MINUTO ? "" : ", pelo relógio"}. Quando acabar`;
+  const seguinte = fila[vez + 1] ? `e eu abro ${fila[vez + 1].nome}` : "que é o último da fila";
+  return `${quando}, toque em ${rotuloDoSeguir(vendo)}, ${seguinte}. Esta TV não me conta quando acaba, nem se está em pausa.`;
+}
+
+/** O nome do botão que mexe na TV. Na que não conta quando o episódio acaba, é por ele que a pessoa o diz. */
+function rotuloDoSeguir(vendo) {
+  if (esperaEla(vendo)) return "Continuar";
+  if (!vendo.peloRelogio) return "Pular";
+  return vendo.mistura.fila[vendo.mistura.vez + 1] ? "Próximo" : "Acabou";
+}
 
 /** O aviso que fica no celular. O toque nele abre o app na lista, que diz o mesmo no alto. */
 const oFixo = (vendo) => ({
-  titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || (jaPassa(vendo) ? `${nomeDele(vendo)} na TV` : "Sorteio automático"),
+  titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || (acabouNoRelogio(vendo) ? `${nomeDele(vendo)} acabou?`
+    : jaPassa(vendo) ? `${nomeDele(vendo)} na TV` : "Sorteio automático"),
   texto: comoEstaAMistura(vendo),
   botoes: [[rotuloDoSeguir(vendo), SEGUIR], ["Parar", PARAR]],
   abrir: "#lista",
@@ -214,7 +244,7 @@ const avisoDoFim = (mistura) => aviso(mistura, "acabou", "Passou tudo o que foi 
 /** Ela parou sozinha: a TV não abriu o episódio ou saiu dele e não voltou. De quem não respondeu à pergunta, não há o que dizer. */
 function avisosDeQueParou(vendo) {
   const { mistura, certoEm, visto } = vendo;
-  if (mistura.pergunta) return [];
+  if (mistura.pergunta || vendo.perguntou) return [];
   const porque = certoEm ? `${nomeDele(vendo)} ficou em ${minutos(visto)}.` : `A TV não ligou, ou não abriu ${nomeDele(vendo)}.`;
   return [aviso(mistura, certoEm || mistura.vez ? "parou" : "não começou", `${porque} Para seguir, comece outro no app.`)];
 }

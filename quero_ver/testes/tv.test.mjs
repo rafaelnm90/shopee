@@ -12,6 +12,9 @@ const NO_INICIO = { ligada: true, app: "com.google.android.apps.tv.launcherx" };
 const NA_HBO = { ligada: true, app: "com.wbd.stream" };
 const NA_NETFLIX = { ligada: true, app: "com.netflix.ninja" };
 const DESLIGADA = { ligada: false };
+/** A Google TV que só dá o nome do próprio controle, seja o que for que esteja na tela. */
+const CALADA = { ligada: true, app: "com.google.android.tv.remote.service" };
+const PELO_RELOGIO = "Marco sozinho pelo relógio: esta TV não me conta se está em pausa.";
 const A_LG = { ...NO_INICIO, tv: "LG do quarto", tipo: "lg" };
 /** A TV que diz o nome e o ponto do que passa na HBO Max, um atrás do outro, cada um com `duracao` minutos. */
 const passando = (titulo, duracao, desde = 0) => (m) => ({ ...NA_HBO, tocando: true, titulo, posicao: (desde + (m % duracao) + 1) * UM_MINUTO, duracao: duracao * UM_MINUTO });
@@ -208,10 +211,10 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // Com a ficha aberta, a frase muda sozinha, e o resto dela fica como estava.
     await pagina.evaluate(() => (document.querySelector("#ficha h1").marcado = true));
     await voltarDepoisDe(pagina, 1);
-    await c.contando("40 min de 2h35. Marco sozinho quando acabar.");
+    await c.contando(`40 min de 2h35. ${PELO_RELOGIO}`);
     assert.equal(await pagina.evaluate(() => document.querySelector("#ficha h1").marcado), true);
     await botao("Voltar").click();
-    await pagina.getByText("Na TV: Duna. 40 min de 2h35. Marco sozinho quando acabar.").waitFor();
+    await pagina.getByText(`Na TV: Duna. 40 min de 2h35. ${PELO_RELOGIO}`).waitFor();
     await c.fiscalizar("a tela inicial com o que está na TV");
 
     // Passou a hora do fim, mas ela ficou um tempo parada: quem sabe é o ajudante, e o app não pergunta nada.
@@ -354,7 +357,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const resposta = await ajudante.olhar(em, 0, 60, NA_NETFLIX);
     assert.deepEqual(resposta.avisos.map((a) => a.titulo), ["Dark T1 E1 visto"]);
     await voltarDepoisDe(pagina, 0);
-    await c.contando("T1 E2: 8 min de 52 min. Marco sozinho quando acabar.");
+    await c.contando(`T1 E2: 8 min de 52 min. ${PELO_RELOGIO}`);
     await botao("Cancelar").click();
     await botao("Vamos assistir").waitFor();
     assert.equal((await ajudante.olhar(em, 61, 61, NA_NETFLIX)).fixo, null);
@@ -1124,7 +1127,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
 
     await ajudante.olhar(em, 1, 3, NA_HBO);
     await voltarDepoisDe(pagina, 2);
-    await naLista.getByText(/^Na TV: Duna\. \d min de 2h35\. Marco sozinho quando acabar\.$/).waitFor();
+    await naLista.getByText(/^Na TV: Duna\. \d min de 2h35\. Marco sozinho pelo relógio: /).waitFor();
     // Ela deixou o app de lado, e a TV foi desligada nesse meio-tempo.
     await ajudante.olhar(em, 4, 5, DESLIGADA);
     const chegar = await segurar(pagina, "**/api/ajudante*");
@@ -1263,6 +1266,31 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await naInicial.getByText("Sorteio automático de Sitcom").waitFor({ state: "hidden" });
     await botao("Sitcom 2").click();
     await botao(AUTOMATICO).waitFor();
+  }));
+
+  test("com a TV que não conta se está em pausa, a tela não promete passar sozinha: diz o que fazer, e o Próximo passa", () => noCelular(async (c, casa) => {
+    const { pagina, botao } = c;
+    const naEstante = pagina.locator(".estante .novidades");
+    await comTopico(c, "Sitcom", "Dark", "Succession");
+    await comLinks(pagina);
+    const ajudante = await ligar(c, casa);
+    await ajudante.olhar(Date.now(), 0, 0, CALADA, null);
+    await voltarDepoisDe(pagina, -120);
+    await pagina.evaluate(() => (Math.random = () => 0));
+    await botao("Sitcom 2").click();
+    await botao(AUTOMATICO).click();
+    await botao("Começar na TV").click();
+    const em = Number((await c.chamada()).dados.em);
+    await naEstante.getByText("Procurando a sua TV…").waitFor();
+    assert.ok((await ajudante.olhar(em, 0, 0, CALADA)).abrirNaTv.link);
+    await ajudante.olhar(em, 1, 30, CALADA);
+    await voltarDepoisDe(pagina, 30);
+    await naEstante.getByText(/^Na TV: \S+ T1\sE1\. \d+ min de .*, pelo relógio\. Quando acabar, toque em Próximo, e eu abro \S+ T1\sE1\. Esta TV não me conta quando acaba, nem se está em pausa\.$/).waitFor();
+    await c.fiscalizar("a página do tópico, com a TV que não conta se está em pausa");
+    await botao("Próximo", naEstante).click();
+    const passou = Number((await c.chamada()).dados.em);
+    assert.ok((await ajudante.olhar(passou, 0, 0, CALADA)).abrirNaTv.link);
+    await botao("Parar", naEstante).click();
   }));
 
   test("o sorteio automático que não chegou ao servidor avisa e não fica na tela; o Parar encerra o que começou, também com a TV já no seguinte", () => noCelular(async (c, casa) => {

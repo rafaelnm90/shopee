@@ -4,7 +4,7 @@
  */
 
 import { PARTE_VISTA, episodiosDe, mesmoEpisodio, oEpisodio } from "../publico/js/episodios.js";
-import { abreNela, ehEste, episodioDa, mostrando, naTelaInicial, servicoDa } from "./tv.js";
+import { abreNela, ehEste, episodioDa, mostrando, naTelaInicial, servicoDa, soOAplicativo } from "./tv.js";
 
 export const UM_MINUTO = 60_000;
 /** Até quanto o tempo entre duas olhadas na TV conta. Quando ela não respondeu no meio, pode ter sido desligada e ligada de novo. */
@@ -37,6 +37,10 @@ export const TROCANDO = 2 * UM_MINUTO;
 /** O episódio acabou quando falta isto para o fim: em milésimos de segundo ou, com a TV parada, de 0 a 1. */
 const NO_FIM = 5000;
 const PAROU_NO_FIM = 0.03;
+/** De quanto do tempo da ficha em diante, só com o relógio, o episódio já pode ter acabado: muitas contam também os comerciais da TV. */
+const PODE_TER_ACABADO = 2 / 3;
+/** Por este tempo depois da hora do fim, a volta à tela inicial ainda pode ser o episódio que acabou: a conta do relógio é aproximada. */
+const ATRASO_DO_FIM = 10 * UM_MINUTO;
 
 /**
  * O que não se pode dar como visto sem perguntar. O `porque` diz de onde veio a dúvida: a TV conta o "nome", mas pode ser outro título
@@ -133,9 +137,17 @@ function fechar(vendo) {
   return [vendo.partes[vendo.parte]];
 }
 
-/** O tempo que passou do fim de uma parte já é da seguinte. */
+/**
+ * O tempo que passou do fim de uma parte já é da seguinte. Na mistura, o relógio sozinho não acaba com nenhuma: o episódio pode estar em
+ * pausa, e o seguinte entraria por cima dele (README.md, Decisões do Rafael).
+ */
 function fecharAsQueAcabaram(vendo) {
   const vistas = [];
+  const daVez = vendo.partes[vendo.parte];
+  if (vendo.mistura && vendo.peloRelogio && daVez) {
+    vendo.visto = Math.min(vendo.visto, daVez.ms);
+    return vistas;
+  }
   while (vendo.partes[vendo.parte] && vendo.visto >= tempoDa(vendo)) {
     vistas.push(...fechar(vendo));
     irPara(vendo, vendo.parte + 1, vendo.visto - tempoDa(vendo));
@@ -190,6 +202,17 @@ function mudarDeParte(vendo, olhada, voltou) {
 
 const maiorPulo = ({ falhou }) => (falhou ? MAIOR_FALHA : MAIOR_SONO);
 
+/**
+ * Se quanto já passou é só o que diz o relógio: há minutos, desde o `contouEm`, a TV não diz se toca nem em que ponto está, e uma pausa
+ * não apareceria. Na mistura, em que o fim abre o seguinte, basta um tempo assim no meio do episódio para a conta não servir mais, até
+ * ela dizer o ponto.
+ */
+function soORelogio({ certoEm, contouEm, mistura, peloRelogio, posicao }, olhada) {
+  if (!certoEm) return false;
+  const calada = !(olhada.em - contouEm <= MAIOR_FALHA) && !soOAplicativo(olhada);
+  return calada || Boolean(mistura && peloRelogio && !posicao);
+}
+
 /** Soma ao que está sendo visto o que uma TV respondeu. Devolve as partes que acabaram. */
 function somar(vendo, olhada) {
   const vistas = [];
@@ -206,6 +229,8 @@ function somar(vendo, olhada) {
     vistas.push(...mudarDeParte(vendo, olhada, !estava));
   }
   const contada = vendo.certo && pelaPosicao(vendo, olhada);
+  if (contada || olhada.tocando !== null) vendo.contouEm = olhada.em;
+  vendo.peloRelogio = soORelogio(vendo, olhada);
   // O tempo em que ela não respondeu só conta se ela volta ao mesmo lugar, nem que em pausa: a que volta noutra coisa já tinha saído dali.
   const seguiu = vendo.certo || vendo.pausado || !vendo.falhou;
   if (!contada && estava && seguiu && passou > 0 && passou <= maiorPulo(vendo)) vendo.visto += passou;
@@ -285,14 +310,24 @@ export const desligou = ({ caladas = 0 }) => caladas >= CALADAS;
 /** Se a TV acabou de não responder: vale olhar de novo logo, para saber se foi desligada. */
 export const calouAgora = ({ caladas }) => caladas === 1;
 
+/** Se o tempo do episódio da mistura acabou só no relógio: quem sabe se ele acabou de verdade é a pessoa. */
+export const acabouNoRelogio = ({ mistura, peloRelogio, certo, partes, parte, visto }) => Boolean(mistura && peloRelogio && certo && partes[parte]) && visto >= partes[parte].ms;
+
+/** Na TV que só tem o relógio, a pessoa mandou passar ao seguinte: do fim em diante, isso diz que o episódio acabou. */
+export function podeTerAcabado(vendo) {
+  const daVez = vendo.partes[vendo.parte];
+  if (!vendo.peloRelogio || !daVez || vendo.visto < daVez.ms * PODE_TER_ACABADO) return;
+  Object.assign(vendo, { visto: tempoDa(vendo), peloRelogio: false });
+}
+
 /** Se do episódio da vez só faltam os créditos. */
 export const nosCreditos = ({ partes, parte, visto }) => Boolean(partes[parte]) && visto >= partes[parte].ms * CREDITOS;
 
 /**
  * Como o episódio da mistura acabou nesta olhada, depois de ela passar: "ali", quando a TV chegou ao fim dele e já pode abrir o
  * seguinte; "fora", quando ele valeu, mas a pessoa saiu antes; null é que não acabou. Sem dizer o fim, a TV mostra que chegou a ele
- * quando, nos créditos, volta sozinha à tela inicial ou começa outro título no mesmo streaming. `vistas` são as partes que
- * acabaram.
+ * quando, nos créditos, volta sozinha à tela inicial ou começa outro título no mesmo streaming. Se já fazia tempo que o celular
+ * perguntava se ele tinha acabado, foi a pessoa que saiu. `vistas` são as partes que acabaram.
  */
 export function comoAcabou(vendo, vistas, olhada) {
   if (!vendo.certoEm) return null;
@@ -305,5 +340,6 @@ export function comoAcabou(vendo, vistas, olhada) {
   const chegou = ponto !== null && ((1 - ponto) * (olhada.duracao || parte.ms) <= NO_FIM || (parada && 1 - ponto <= PAROU_NO_FIM));
   const passouAdiante = ali && !vendo.certo && !parada && nosCreditos(vendo);
   if (!vistas.length && !chegou && !passouAdiante) return null;
-  return ali ? "ali" : "fora";
+  const saiuEla = !vendo.certo && olhada.em - vendo.perguntou > ATRASO_DO_FIM;
+  return ali && !saiuEla ? "ali" : "fora";
 }

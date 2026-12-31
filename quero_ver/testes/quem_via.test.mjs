@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { andamento } from "../publico/js/episodios.js";
 import { deQuandoAQuando } from "../servidor/brasilia.js";
 import {
-  DARK, DESLIGADA, DUNA, HBO, NA_HBO, NO_INICIO, QUARTO, UM_MINUTO, acaoDe, acompanhar, ambiente, as, daLista, dono, foiVer, olhar, porNaLista, relogio, tocando, tocar,
+  DARK, DESLIGADA, DUNA, HBO, NA_HBO, NO_INICIO, PELO_RELOGIO, QUARTO, UM_MINUTO, acaoDe, acompanhar, ambiente, as, daLista, dono, foiVer, olhar, porNaLista, relogio, tocando, tocar,
 } from "./sala_da_tv.mjs";
 
 const UMA_HORA = 60;
@@ -463,7 +463,7 @@ test("sem Wi-Fi, o celular não sabe se ela saiu; quando ele dorme uns minutos e
   await acompanhar(0, 130, NA_LG, { sessao: 0 });
   const longe = await acompanhar(131, 135, { erro: "sem-wifi" });
   assert.deepEqual([longe.avisos, longe.fixo.texto], [[], "O celular está sem Wi-Fi, e é por ele que falo com a TV."], "faltava só o fim, e nem por isso ela saiu");
-  assert.equal((await olhar(136, NA_LG)).fixo.texto, "2h16 de 2h35. Marco sozinho quando acabar.");
+  assert.equal((await olhar(136, NA_LG)).fixo.texto, `2h16 de 2h35. ${PELO_RELOGIO}`);
 
   await foiVer({ ...DUNA, id: "filme-2" }, { em: 200 });
   const minutos = async (minuto, tv = NA_LG) => (await olhar(minuto, tv, { sessao: 200 })).fixo.texto.split(" de ")[0];
@@ -609,7 +609,7 @@ test("no palpite, ela diz o episódio e quanto já viu: a conta segue daí, e o 
   relogio(2 * UM_DIA + 40);
   assert.deepEqual(await dono("PUT", "vendo", { trocar: true, t: PARQUE, partes: daSerie(1, 6, 7), ja: 15 * UM_MINUTO }), { ok: true });
   const { fixo, avisos } = await olhar(2 * UM_DIA + 41, NA_LG);
-  assert.deepEqual([fixo.titulo, fixo.texto, avisos.length], ["Parque T1 E6 na TV", "16 min de 20 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui.", 0]);
+  assert.deepEqual([fixo.titulo, fixo.texto, avisos.length], ["Parque T1 E6 na TV", `16 min de 20 min. ${PELO_RELOGIO} Se for outro episódio, toque aqui.`, 0]);
   assert.deepEqual((await esperando()).map(([, quais]) => quais), [[2]], "o palpite de hoje, que não era aquele, não vira pergunta");
   assert.deepEqual((await acompanhar(2 * UM_DIA + 42, 2 * UM_DIA + 46, NA_LG)).avisos, [[2 * UM_DIA + 45, "Parque T1 E6 visto"]]);
   assert.deepEqual(await vistosDe(PARQUE), { 1: "1,6" });
@@ -675,7 +675,7 @@ test("o streaming só aberto, com ela olhando o que há, não vira pergunta; e a
   await tocar(UM_DIA + 137, acaoDe((await olhar(UM_DIA + 137, naFire("com.hbo.hbonow"))).fixo, "Sou eu"));
   // Os 31 minutos do outro dia, os três, dos quinze entre as duas olhadas, que passam do tempo de escolher, e o que passou depois.
   const { fixo: segue } = await olhar(UM_DIA + 138, naFire("com.hbo.hbonow"));
-  assert.deepEqual([segue.titulo, segue.texto], ["Duna na TV", "36 min de 2h35. Marco sozinho quando acabar."]);
+  assert.deepEqual([segue.titulo, segue.texto], ["Duna na TV", `36 min de 2h35. ${PELO_RELOGIO}`]);
 });
 
 test("a TV que segue no streaming depois do que ela disse que ia ver não vira palpite de outro título", async () => {
@@ -707,7 +707,7 @@ test("a Fire TV que já disse que o aplicativo tocava e agora não diz nada est�
   const naFire = (resto) => [{ ...QUARTO, ...NA_HBO, ...resto }];
   const noPonto = (m) => naFire({ tocando: true, posicao: m * UM_MINUTO });
   await foiVer(DUNA);
-  assert.equal((await acompanhar(0, 0, naFire(), { sessao: 0 })).fixo.texto, "Começou agora. Marco sozinho quando acabar.", "antes disso, não se sabe");
+  assert.equal((await acompanhar(0, 0, naFire(), { sessao: 0 })).fixo.texto, `Começou agora. ${PELO_RELOGIO}`, "antes disso, não se sabe");
   assert.equal((await olhar(0.5, naFire({ tocando: false }))).fixo.texto, "Esperando começar na HBO Max.");
   await acompanhar(1, 40, noPonto);
   // Uma olhada sem dizer nada pode ser só a troca de um vídeo por outro.
@@ -774,7 +774,7 @@ test("a TV que abre o YouTube não diz nada dos filmes e das séries da lista", 
   const filme = { ...DUNA, onde: { gratis: [{ s: "youtube", nome: "YouTube" }] } };
   await porNaLista(filme);
   await foiVer(filme, { servicos: filme.onde.gratis });
-  assert.equal((await acompanhar(0, 30, noYoutube, { sessao: 0 })).fixo.texto, "30 min de 2h35. Marco sozinho quando acabar.");
+  assert.equal((await acompanhar(0, 30, noYoutube, { sessao: 0 })).fixo.texto, `30 min de 2h35. ${PELO_RELOGIO}`);
   await acompanhar(31, 71, DESLIGADA);
   for (let minuto = UM_DIA; minuto < UM_DIA + 120; minuto += 15) assert.equal((await olhar(minuto, noYoutube)).fixo, null);
   assert.deepEqual((await oApp()).ficou, []);

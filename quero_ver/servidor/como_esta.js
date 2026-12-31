@@ -11,10 +11,8 @@ import { comNome } from "./marcas.js";
 import { comoEstaAMistura } from "./mistura.js";
 import { perguntaDeAgora } from "./perguntas.js";
 import { ondeEle, soOLugar } from "./quem_via.js";
-import { daDesligada, emEspera, foraDosStreamings, naoAchada, nomeDoServico, pedirParaLigar, porqueSemTv, semNenhumaTv, servicoDa, soOAplicativo } from "./tv.js";
-import { minutos } from "./vendo.js";
-
-const quanto = (passou, total) => (passou < UM_MINUTO ? "Começou agora" : `${minutos(passou)} de ${minutos(total)}`);
+import { daDesligada, emEspera, foraDosStreamings, naoAchada, naoDizOnde, nomeDoServico, pedirParaLigar, porqueSemTv, semNenhumaTv, servicoDa, soOAplicativo } from "./tv.js";
+import { minutos, quanto } from "./vendo.js";
 
 /** A TV em que ela via foi desligada: onde ela parou. */
 function comoFicou({ duvida, marcada, visto, tipoDaTv, semResposta }) {
@@ -91,7 +89,7 @@ export function comoEsta(vendo) {
   if (desligou(vendo)) return comoFicou(vendo);
   if (vendo.duvida && vendo.certo) return perguntaDeAgora(vendo).texto;
   if (vendo.marcada) return `${vendo.duvida ? "Já guardei" : "Já marquei"}. Se vier outro episódio, sigo contando.`;
-  if (vendo.certo) return `${quanto(vendo.visto, parte.ms)}. Marco sozinho quando acabar.`;
+  if (vendo.certo) return `${quanto(vendo.visto, parte.ms)}. Marco sozinho ${vendo.peloRelogio ? "pelo relógio: esta TV não me conta se está em pausa" : "quando acabar"}.`;
   if (vendo.semTv === "outro-wifi") return `Parado em ${minutos(vendo.visto)}: o celular foi para outro Wi-Fi. Volto a contar quando ele voltar ao ${vendo.longe ? `Wi-Fi ${vendo.longe.wifi}` : "da TV"}.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
   if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
@@ -153,6 +151,7 @@ const nuncaConta = (olhada) => soOAplicativo(olhada) && Boolean(soOLugar({ ...ol
 
 /** O que a pessoa pode fazer para ele saber o que passa na TV que não conta. */
 function dica(olhada) {
+  if (naoDizOnde(olhada)) return "Uma atualização do Google fez esta TV parar de me dizer em que aplicativo está. Toque em Vamos assistir no Quero Ver: eu abro nela, conto o tempo e marco.";
   if (olhada.aFundo && olhada.tocando !== null) {
     return olhada.tocando ? "Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio." : "Em pausa. Não li na tela o nome de nada da sua lista.";
   }
@@ -190,6 +189,7 @@ export function estadoDa(olhada) {
   if (olhada.erro) return porqueSemTv(olhada.erro);
   if (emEspera(olhada)) return naFire ? "Fire TV conectado, em espera." : "TV ligada, em espera.";
   if (olhada.ligada === false) return daDesligada(olhada.tipo).estado;
+  if (naoDizOnde(olhada)) return "TV ligada agora.";
   return `${naFire ? "Fire TV ativo" : "TV ativa"} agora, ${ondeEsta(olhada)}.`;
 }
 

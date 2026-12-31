@@ -9,6 +9,11 @@ const RICK = { id: "serie-60625", tmdb: 60625, tipo: "serie", titulo: "Rick and 
 const BOJACK = { id: "serie-61222", tmdb: 61222, tipo: "serie", titulo: "BoJack Horseman", ano: 2014, duracao: 26, terminou: true, porTemporada: [[1, 12]], estado: "quero", adicionado: 1, onde: { assinatura: [NETFLIX] } };
 const PINGU = { id: "serie-2085", tmdb: 2085, tipo: "serie", titulo: "Pingu", ano: 1990, duracao: 5, terminou: true, porTemporada: [[1, 26]], estado: "quero", adicionado: 1, onde: { assinatura: [HBO] } };
 const NO_YOUTUBE = { ligada: true, app: "com.google.android.youtube.tv" };
+/** A que diz que o aplicativo da tela está tocando, mas não em que ponto. */
+const [TOCA_NA_HBO, TOCA_NA_NETFLIX] = [NA_HBO, NA_NETFLIX].map((tv) => ({ ...tv, tocando: true }));
+/** A Google TV que, desde uma versão nova do serviço do controle dela, só dá o nome dele, seja o que for que esteja na tela. */
+const SO_O_CONTROLE = { ligada: true, app: "com.google.android.tv.remote.service" };
+const NAO_CONTA = "Esta TV não me conta quando acaba, nem se está em pausa.";
 
 const endereco = (t, episodio) => `https://exemplo.invalid/${t.id}/${episodio}`;
 /** O que o ajudante recebe para abrir na TV do lugar `tv` da rodada. */
@@ -26,9 +31,9 @@ async function comecar(fila = FILA, { em = 0, topico = "Desenho" } = {}) {
 const vistosDe = async (t) => andamento(await daLista(t)).vistos;
 
 /**
- * Uma Google TV que toca o que o ajudante manda abrir. `conta` é o que ela diz: "tudo", com o título e o ponto, ou só o
- * "aplicativo". `noFim` é o que ela faz sozinha quando o episódio acaba: "inicio", volta à tela inicial; "emenda", o streaming
- * segue para outro episódio da mesma série; "parada", fica nos últimos segundos dele. Ela leva `demora` minutos para trocar.
+ * Uma Google TV que toca o que o ajudante manda abrir. `conta` é o que ela diz: "tudo", com o título e o ponto, se o aplicativo "toca",
+ * só qual é o "aplicativo" ou "nada". `noFim` é o que ela faz sozinha quando o episódio acaba: "inicio", volta à tela inicial; "emenda",
+ * o streaming segue para outro episódio da mesma série; "parada", fica nos últimos segundos dele. Ela leva `demora` minutos para trocar.
  */
 function tvQueToca({ conta = "tudo", noFim = "inicio", demora = 0.1, ligaEm = 0 } = {}) {
   const abertos = [];
@@ -42,6 +47,7 @@ function tvQueToca({ conta = "tudo", noFim = "inicio", demora = 0.1, ligaEm = 0 
     },
     mostra(minuto) {
       if (minuto < ligaEm) return DESLIGADA;
+      if (conta === "nada") return SO_O_CONTROLE;
       if (proximo && minuto >= proximo.desde) [noAr, proximo] = [proximo, null];
       if (!noAr) return NO_INICIO;
       const { t, desde } = noAr;
@@ -50,6 +56,7 @@ function tvQueToca({ conta = "tudo", noFim = "inicio", demora = 0.1, ligaEm = 0 
       const acabou = passou >= t.duracao;
       if (acabou && noFim === "inicio") return NO_INICIO;
       if (conta === "aplicativo") return tv;
+      if (conta === "toca") return { ...tv, tocando: true };
       if (acabou && noFim === "parada") return { ...tocando(tv, t.titulo, t.duracao * 0.98, t.duracao), tocando: false };
       return tocando(tv, t.titulo, passou % t.duracao, t.duracao);
     },
@@ -77,13 +84,14 @@ const titulosDe = (avisos) => avisos.map((a) => a.titulo);
 
 beforeEach(() => porNaLista(RICK, BOJACK, PINGU, DUNA));
 
-for (const conta of ["tudo", "aplicativo"]) for (const noFim of ["inicio", "emenda", "parada"]) {
-  test(`a TV que diz ${conta === "tudo" ? "tudo" : "só o aplicativo"} (no fim, ${noFim}) passa um episódio atrás do outro, sem ninguém tocar em nada`, async () => {
+const QUE_DIZ = { tudo: "tudo", toca: "se toca", aplicativo: "só o aplicativo" };
+for (const [conta, noFim] of [["tudo", "inicio"], ["tudo", "emenda"], ["tudo", "parada"], ["toca", "inicio"], ["toca", "emenda"], ["aplicativo", "inicio"]]) {
+  test(`a TV que diz ${QUE_DIZ[conta]} (no fim, ${noFim}) passa um episódio atrás do outro, sem ninguém tocar em nada`, async () => {
     await comecar();
     const tv = tvQueToca({ conta, noFim });
     const { avisos, minuto } = await deixarPassar(tv, 0, 300);
     assert.deepEqual(tv.abertos.map(([link]) => link), FILA.map(({ video }) => video), "na ordem do sorteio, cada um uma vez");
-    // A que não diz o ponto nem sai dele deixa passar um minuto do fim, para não cortar o final de ninguém.
+    // A que não diz o ponto nem sai do episódio deixa passar um minuto do fim, para não cortar o final de ninguém.
     const [cedo, tarde] = conta === "tudo" ? [-0.1, 0.2] : noFim === "inicio" ? [0, 0.2] : [1, 1.3];
     for (const folga of folgasDe(tv, FILA)) assert.ok(folga >= cedo && folga <= tarde, `abriu ${folga.toFixed(2)} min depois do fim`);
     assert.deepEqual([await vistosDe(RICK), await vistosDe(BOJACK)], [2, 2]);
@@ -93,14 +101,113 @@ for (const conta of ["tudo", "aplicativo"]) for (const noFim of ["inicio", "emen
   });
 }
 
+/* Decisão do Rafael: README.md, o Sorteio automático só passa ao seguinte quando o episódio acaba de verdade. */
+for (const conta of ["aplicativo", "nada"]) test(`a TV que não diz se está em pausa (conta: ${conta}) não passa ao seguinte pelo relógio: o celular pergunta uma vez, e o toque dela passa`, async () => {
+  await comecar([item(RICK, 1), item(BOJACK, 1)]);
+  const tv = tvQueToca({ conta, noFim: "emenda" });
+  const pergunta = "Rick and Morty T1 E1 acabou?";
+  // Ela parou o episódio logo no começo e só voltou a ele quase uma hora depois.
+  const parada = await deixarPassar(tv, 0, 75);
+  assert.deepEqual([tv.abertos.length, parada.avisos.map(([titulo]) => titulo), await vistosDe(RICK)], [1, [pergunta], 0]);
+  assert.ok(parada.avisos[0][1] >= 22 && parada.avisos[0][1] < 22.5, "pergunta na hora em que ele devia acabar");
+  const seAcabou = `Se acabou, toque em Próximo, e eu abro BoJack Horseman T1 E1. ${NAO_CONTA}`;
+  assert.deepEqual([parada.fixo, parada.espera], [{ titulo: pergunta, texto: seAcabou, botoes: [["Próximo", "parar"], ["Parar", "chega"]], abrir: "#lista" }, 60]);
+  const { naTv } = await dono("GET", "ajudante");
+  assert.deepEqual([naTv.texto, naTv.mistura.seguir], [seAcabou, "Próximo"]);
+
+  await tocar(76, "parar");
+  const passou = await olhar(76.1, tv.mostra(76.1), { sessao: 0 });
+  assert.deepEqual([titulosDe(passou.avisos), passou.abrirNaTv.link], [["Rick and Morty T1 E1 visto"], endereco(BOJACK, 1)]);
+  tv.abrir(passou.abrirNaTv.link, 76.1);
+  await olhar(76.3, tv.mostra(76.3), { sessao: 0 });
+  // A ficha conta os comerciais da TV, e o episódio acaba antes do tempo dela.
+  const { fixo } = await olhar(95, tv.mostra(95), { sessao: 0 });
+  assert.equal(fixo.texto, `19 min de 26 min, pelo relógio. Quando acabar, toque em Acabou, que é o último da fila. ${NAO_CONTA}`);
+  await tocar(95.1, acaoDe(fixo, "Acabou"));
+  assert.deepEqual(titulosDe((await olhar(95.2, tv.mostra(95.2), { sessao: 0 })).avisos), ["BoJack Horseman T1 E1 visto", "O sorteio automático de Desenho acabou"]);
+});
+
+test("na pergunta de se acabou, o toque no aviso de um episódio de antes não vale, e sem resposta nenhuma por 4 horas ela acaba", async () => {
+  await comecar([item(RICK, 1), item(RICK, 2), item(RICK, 3)]);
+  const tv = tvQueToca({ conta: "nada" });
+  const perguntou = [];
+  const ver = async (de, ate) => {
+    for (let minuto = de; minuto <= ate; minuto++) {
+      const { avisos, abrirNaTv, fixo } = await olhar(minuto, tv.mostra(minuto), { sessao: 0 });
+      perguntou.push(...avisos);
+      if (abrirNaTv) tv.abrir(abrirNaTv.link, minuto);
+      if (!fixo) return minuto;
+    }
+  };
+  await ver(0, 25);
+  const [{ botoes: [[rotulo, doPrimeiro]] }] = perguntou;
+  assert.equal(rotulo, "Próximo");
+  await tocar(25.5, doPrimeiro);
+  await ver(26, 50);
+  assert.deepEqual(titulosDe(perguntou), ["Rick and Morty T1 E1 acabou?", "Rick and Morty T1 E1 visto", "Rick and Morty T1 E2 acabou?"]);
+  await tocar(50.5, doPrimeiro);
+  await ver(51, 60);
+  assert.deepEqual([tv.abertos.length, perguntou.length], [2, 3], "o toque atrasado não passa outro");
+
+  // A conta das 4 horas é do último toque dela.
+  assert.equal(await ver(61, 400), 266);
+  assert.deepEqual([titulosDe(perguntou).slice(3), await vistosDe(RICK)], [["Rick and Morty T1 E2 visto"], 2]);
+});
+
+test("a TV que se calou no meio do episódio e volta a dizer que toca, sem o ponto, não o acaba pela conta do relógio; desligada, ele não passou do fim", async () => {
+  await comecar();
+  await olhar(0, NO_INICIO, { sessao: 0 });
+  for (let minuto = 1; minuto <= 5; minuto++) await olhar(minuto, TOCA_NA_HBO, { sessao: 0 });
+  for (let minuto = 6; minuto <= 50; minuto++) await olhar(minuto, NA_HBO, { sessao: 0 });
+  for (let minuto = 51; minuto <= 60; minuto++) assert.equal((await olhar(minuto, TOCA_NA_HBO, { sessao: 0 })).abrirNaTv, null);
+  const { fixo } = await olhar(61, DESLIGADA, { sessao: 0 });
+  assert.match(fixo.texto, /^TV desligada\. Você parou em 22 min\. /);
+  assert.deepEqual(titulosDe((await olhar(64, DESLIGADA, { sessao: 0 })).avisos), ["Rick and Morty T1 E1 visto"]);
+});
+
+test("a TV que voltou a dizer o ponto, bem depois da pergunta, é quem diz que o episódio acabou", async () => {
+  await comecar();
+  await olhar(0, NO_INICIO, { sessao: 0 });
+  for (let minuto = 1; minuto <= 50; minuto++) await olhar(minuto, NA_HBO, { sessao: 0 });
+  assert.equal((await olhar(51, tocando(NA_HBO, "Rick and Morty", 12, 22), { sessao: 0 })).fixo.texto, "12 min de 22 min. Depois: BoJack Horseman T1 E1.");
+  assert.equal((await olhar(61, tocando(NA_HBO, "Rick and Morty", 22, 22), { sessao: 0 })).abrirNaTv.link, endereco(BOJACK, 1));
+
+  // Só o ponto, sem dizer se toca, também basta.
+  const soOPonto = (minuto) => ({ ...tocando(NA_NETFLIX, "BoJack Horseman", minuto, 26), tocando: undefined });
+  for (let minuto = 1; minuto <= 12; minuto++) await olhar(61 + minuto, soOPonto(minuto), { sessao: 0 });
+  assert.equal((await olhar(74, soOPonto(13), { sessao: 0 })).fixo.texto, "13 min de 26 min. Depois: BoJack Horseman T1 E2.");
+});
+
+test("na TV que só diz o aplicativo, quem volta à tela inicial bem depois da pergunta saiu por conta própria: nada abre sozinho", async () => {
+  await comecar();
+  await olhar(0, NO_INICIO, { sessao: 0 });
+  for (let minuto = 1; minuto <= 50; minuto++) await olhar(minuto, NA_HBO, { sessao: 0 });
+  const { avisos, abrirNaTv, fixo } = await olhar(51, NO_INICIO, { sessao: 0 });
+  assert.deepEqual([titulosDe(avisos), abrirNaTv, fixo.botoes[0]], [["Rick and Morty T1 E1 visto"], null, ["Continuar", "parar"]]);
+});
+
+test("o Próximo no começo do episódio só o pula, e a TV que costuma dizer se toca e falhou uma vez não faz o celular perguntar", async () => {
+  await comecar([item(RICK, 1), item(BOJACK, 1)]);
+  await olhar(0, SO_O_CONTROLE, { sessao: 0 });
+  await olhar(1, SO_O_CONTROLE, { sessao: 0 });
+  assert.equal((await olhar(5, SO_O_CONTROLE, { sessao: 0 })).fixo.texto, `4 min de 22 min, pelo relógio. Quando acabar, toque em Próximo, e eu abro BoJack Horseman T1 E1. ${NAO_CONTA}`);
+  await tocar(12, "parar");
+  const { avisos, abrirNaTv } = await olhar(12.1, SO_O_CONTROLE, { sessao: 0 });
+  assert.deepEqual([avisos, abrirNaTv.link, await vistosDe(RICK)], [[], endereco(BOJACK, 1), 0]);
+
+  for (let minuto = 13; minuto <= 36; minuto++) await olhar(minuto, TOCA_NA_NETFLIX, { sessao: 0 });
+  const falhou = await olhar(40, NA_NETFLIX, { sessao: 0 });
+  assert.deepEqual([titulosDe(falhou.avisos), falhou.fixo], [["BoJack Horseman T1 E1 visto", "O sorteio automático de Desenho acabou"], null]);
+});
+
 test("conta como vai no aviso do celular e no app, com o que vem depois", async () => {
   await comecar();
   assert.deepEqual((({ texto, comecou, chamando }) => [texto, comecou, chamando])((await dono("GET", "ajudante")).naTv), ["Procurando a sua TV…", false, true]);
   const abriu = await olhar(0, NO_INICIO, { sessao: 0 });
   assert.deepEqual(abriu.abrirNaTv, paraAbrir(0, RICK, 1));
   assert.deepEqual([abriu.fixo, abriu.espera], [{ titulo: "Rick and Morty T1 E1 na TV", texto: "Abrindo na HBO Max.", botoes: [["Pular", "parar"], ["Parar", "chega"]], abrir: "#lista" }, 10]);
-  assert.equal((await olhar(0.5, NA_HBO, { sessao: 0 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E1.");
-  const { fixo, espera, abrirNaTv, cartoes } = await olhar(5.5, NA_HBO, { sessao: 0 });
+  assert.equal((await olhar(0.5, TOCA_NA_HBO, { sessao: 0 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E1.");
+  const { fixo, espera, abrirNaTv, cartoes } = await olhar(5.5, TOCA_NA_HBO, { sessao: 0 });
   assert.deepEqual([fixo.texto, espera, abrirNaTv], ["5 min de 22 min. Depois: BoJack Horseman T1 E1.", 60, null]);
   assert.deepEqual(cartoes, [{ ativa: true, cor: "#5ff2a6", estado: "TV ativa agora, na HBO Max.", vendo: "Rick and Morty T1 E1", foi: 23, texto: fixo.texto, botoes: [] }], "quem escolheu o episódio foi ele");
   assert.deepEqual((await dono("GET", "ajudante")).naTv, {
@@ -171,24 +278,24 @@ test("o toque dela liga a TV desligada, no começo e no Continuar; entre um epis
 test("Pular abre o seguinte na hora, pelo aviso ou pelo app, e o pulado não é marcado nem volta; Parar acaba com tudo", async () => {
   await comecar();
   const { fixo } = await olhar(0, NO_INICIO, { sessao: 0 });
-  await olhar(1, NA_HBO, { sessao: 0 });
+  await olhar(1, TOCA_NA_HBO, { sessao: 0 });
   await tocar(5, acaoDe(fixo, "Pular"));
-  assert.equal((await olhar(5.01, NA_HBO, { sessao: 0 })).abrirNaTv.link, endereco(BOJACK, 1));
-  await olhar(6, NA_NETFLIX, { sessao: 0 });
+  assert.equal((await olhar(5.01, TOCA_NA_HBO, { sessao: 0 })).abrirNaTv.link, endereco(BOJACK, 1));
+  await olhar(6, TOCA_NA_NETFLIX, { sessao: 0 });
   relogio(9);
   assert.deepEqual(await dono("PUT", "mistura", { em: as(9) }), { ok: true });
   assert.equal((await dono("GET", "ajudante")).naTv.texto, "Abrindo na Netflix.");
-  assert.equal((await olhar(9.05, NA_NETFLIX, { sessao: 9 })).abrirNaTv.link, endereco(BOJACK, 2));
+  assert.equal((await olhar(9.05, TOCA_NA_NETFLIX, { sessao: 9 })).abrirNaTv.link, endereco(BOJACK, 2));
   assert.deepEqual([await vistosDe(RICK), await vistosDe(BOJACK)], [0, 0]);
 
   // No fim do episódio, quem pula os créditos já o tinha visto.
-  for (let minuto = 10; minuto <= 34; minuto++) await olhar(minuto, NA_NETFLIX, { sessao: 9 });
+  for (let minuto = 10; minuto <= 34; minuto++) await olhar(minuto, TOCA_NA_NETFLIX, { sessao: 9 });
   await tocar(34.5, "parar");
-  const { avisos, abrirNaTv } = await olhar(34.51, NA_NETFLIX, { sessao: 9 });
+  const { avisos, abrirNaTv } = await olhar(34.51, TOCA_NA_NETFLIX, { sessao: 9 });
   assert.deepEqual([avisos.map((a) => a.titulo), abrirNaTv.link], [["BoJack Horseman T1 E2 visto"], endereco(RICK, 2)]);
 
   await tocar(36, acaoDe(fixo, "Parar"));
-  assert.deepEqual([(await olhar(36.1, NA_HBO, { sessao: 9 })).fixo, (await dono("GET", "ajudante")).naTv], [null, null]);
+  assert.deepEqual([(await olhar(36.1, TOCA_NA_HBO, { sessao: 9 })).fixo, (await dono("GET", "ajudante")).naTv], [null, null]);
 });
 
 test("Pular o último acaba com a mistura", async () => {
@@ -225,7 +332,7 @@ test("o relógio do servidor adiantado não deixa o Pular do aviso sem as olhada
   await tocar(15, "parar");
   const noCelular = async (minuto, tv) => (await ajudante("olhou", { versao: 4, sessao: as(0), olhadas: [{ em: as(minuto), ...SALA, ...tv }] })).dados;
   assert.equal((await noCelular(5, NA_HBO)).abrirNaTv.link, endereco(BOJACK, 1));
-  assert.equal((await noCelular(6, NA_NETFLIX)).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E2.");
+  assert.equal((await noCelular(6, TOCA_NA_NETFLIX)).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E2.");
 });
 
 for (const [onde, foraDela] of [["noutro aplicativo", NO_YOUTUBE], ["na tela inicial", NO_INICIO]]) test(`quem sai do episódio no meio não perde a TV, ${onde}: o Continuar volta a ele de onde parou, e sem ele a mistura acaba`, async () => {
@@ -237,7 +344,7 @@ for (const [onde, foraDela] of [["noutro aplicativo", NO_YOUTUBE], ["na tela ini
   for (let minuto = 11; minuto <= 30; minuto++) assert.equal((await olhar(minuto, foraDela, { sessao: 0 })).abrirNaTv, null);
   await tocar(31, "parar");
   assert.equal((await olhar(31.01, foraDela, { sessao: 0 })).abrirNaTv.link, endereco(RICK, 1));
-  assert.equal((await olhar(32, NA_HBO, { sessao: 0 })).fixo.texto, "9 min de 22 min. Depois: BoJack Horseman T1 E1.");
+  assert.equal((await olhar(32, TOCA_NA_HBO, { sessao: 0 })).fixo.texto, "9 min de 22 min. Depois: BoJack Horseman T1 E1.");
 
   const { avisos, minuto } = await deixarPassar({ mostra: () => foraDela }, 33, 200);
   assert.deepEqual(avisos.map(([titulo]) => titulo), ["O sorteio automático de Desenho parou"]);
@@ -324,7 +431,7 @@ test("depois de 4 horas sem ela tocar em nada, pergunta antes de abrir o seguint
   assert.equal((await olhar(247.1, NO_INICIO, { sessao: 0 })).abrirNaTv, null, "a resposta a outra pergunta não vale");
   await tocar(248, `segue-${abertos}`);
   assert.equal((await olhar(248.1, NO_INICIO, { sessao: 0 })).abrirNaTv.link, endereco(BOJACK, 1));
-  assert.equal((await olhar(249, NA_NETFLIX, { sessao: 0 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E2.");
+  assert.equal((await olhar(249, TOCA_NA_NETFLIX, { sessao: 0 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E2.");
 });
 
 test("sem resposta à pergunta, a mistura acaba calada, e o que o streaming emendou enquanto isso não conta", async () => {
@@ -393,12 +500,12 @@ test("quando o celular dorme, só conta o episódio que ele mandou abrir, e não
     await olhar(em, NO_INICIO, { sessao: em });
     await olhar(em + 1, tv, { sessao: em });
     await antes();
-    return titulosDe((await olhar(em + 16, NA_HBO, { sessao: em })).avisos);
+    return titulosDe((await olhar(em + 16, TOCA_NA_HBO, { sessao: em })).avisos);
   };
-  assert.deepEqual(await dormindo(0, 1, NA_HBO), ["Pingu T1 E1 visto"]);
+  assert.deepEqual(await dormindo(0, 1, TOCA_NA_HBO), ["Pingu T1 E1 visto"]);
   const partes = [11, 12, 13].map((episodio) => ({ temporada: 1, episodio, ms: 5 * UM_MINUTO }));
-  assert.deepEqual(await dormindo(100, 2, NA_HBO, () => dono("PUT", "vendo", { trocar: true, t: PINGU, servicos: [HBO], partes })), ["Pingu T1 E11 visto"]);
-  assert.deepEqual(await dormindo(200, 3, { ...NA_HBO, titulo: "Pingu", temporada: 1, episodio: 7 }), ["Pingu T1 E7 visto"]);
+  assert.deepEqual(await dormindo(100, 2, TOCA_NA_HBO, () => dono("PUT", "vendo", { trocar: true, t: PINGU, servicos: [HBO], partes })), ["Pingu T1 E11 visto"]);
+  assert.deepEqual(await dormindo(200, 3, { ...TOCA_NA_HBO, titulo: "Pingu", temporada: 1, episodio: 7 }), ["Pingu T1 E7 visto"]);
 });
 
 test("o episódio que ela desmarcou no finzinho não é dado por acabado antes de abrir", async () => {
@@ -456,13 +563,13 @@ test("o que passa é outro episódio: vale o que ela disse, ou o que a TV diz, e
   const curta = [item(RICK, 1), item(BOJACK, 1)];
   await comecar(curta);
   await olhar(0, NO_INICIO, { sessao: 0 });
-  await olhar(1, NA_HBO, { sessao: 0 });
+  await olhar(1, TOCA_NA_HBO, { sessao: 0 });
   relogio(5);
   await dono("PUT", "vendo", { trocar: true, t: RICK, servicos: [HBO], partes: [4, 5, 6].map((episodio) => ({ temporada: 1, episodio, ms: 22 * UM_MINUTO })) });
   assert.deepEqual([(await dono("GET", "ajudante")).naTv].map(({ episodio, mistura }) => [episodio, mistura.total]), [["T1 E4", 2]]);
   const disse = [];
   for (let minuto = 6; minuto <= 25; minuto++) {
-    const { avisos, abrirNaTv } = await olhar(minuto, NA_HBO, { sessao: 0 });
+    const { avisos, abrirNaTv } = await olhar(minuto, TOCA_NA_HBO, { sessao: 0 });
     disse.push(...avisos.map((a) => a.titulo), ...(abrirNaTv ? [abrirNaTv.link] : []));
   }
   assert.deepEqual(disse, ["Rick and Morty T1 E4 visto", endereco(BOJACK, 1)]);
@@ -551,10 +658,10 @@ test("na Fire TV, só o ajudante que sabe abrir começa, e a escolha do perfil n
   await ajudante("olhou", { versao: 10, tvs: [{ tv: "TV LG", tipo: "lg" }, { tv: "TV do quarto", tipo: "fire" }], olhadas: [] });
   assert.equal((await dono("GET", "ajudante")).ligados[0].abre, true);
 
-  // A Fire TV antiga não sabe contar do som: vale o aplicativo aberto.
+  // A Fire TV antiga não sabe contar do som: só se sabe o aplicativo aberto.
   await comecar(FILA, { em: 40 });
   await olhar(40, INICIO_DA_FIRE, { sessao: 40, versao: 10 });
-  assert.equal((await olhar(41, [{ ...naFire("com.netflix.ninja")[0], aFundo: { som: "sh: pidof: not found" } }], { sessao: 40, versao: 10 })).fixo.texto, "Começou agora. Depois: BoJack Horseman T1 E2.");
+  assert.equal((await olhar(41, [{ ...naFire("com.netflix.ninja")[0], aFundo: { som: "sh: pidof: not found" } }], { sessao: 40, versao: 10 })).fixo.texto, `Começou agora. Quando acabar, toque em Próximo, e eu abro BoJack Horseman T1 E2. ${NAO_CONTA}`);
 });
 
 test("a TV que diz que não abriu não deixa ninguém esperando, e o que ela disse fica guardado", async () => {

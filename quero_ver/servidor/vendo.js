@@ -10,6 +10,8 @@ import { calar, encerrar, ficouNele, guardarQuemVia, lerQuemVia } from "./quem_v
 
 /** Um tempo em palavras: "12 min", "1h05". */
 export const minutos = (ms) => emHoras(Math.round(ms / UM_MINUTO)) || "1 min";
+/** Quanto de um tempo já passou, em palavras. */
+export const quanto = (passou, total) => (passou < UM_MINUTO ? "Começou agora" : `${minutos(passou)} de ${minutos(total)}`);
 
 export const emAndamento = (vendo) => Boolean(vendo) && !vendo.fim;
 
