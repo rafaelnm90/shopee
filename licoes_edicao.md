@@ -997,3 +997,15 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       com 0,3 s para subir e 0,3 s para baixar, os dois dentro dela;
     - a pausa se mede no arquivo só da voz, e não nas palavras que o reconhecimento de voz ouviu: a que ele perde não pode ganhar a música alta;
     - a música quase muda passa por silêncio nas contas seguintes, e outra entra por cima. Quem pôs a música diz que ela está lá.
+112. **O meme é o comentário do editor (31/12, o curso de memes).** Ele responde ao que o vídeo acabou de dizer ou de mostrar, e nunca entra
+    solto para "ficar engraçado". Antes de pôr um, escrever numa palavra o que ele faz ali:
+    - reação (o susto, o alívio), associação (parece com), contraponto (o contrário do que foi dito), passagem de um assunto ao outro ou
+      cobertura de um corte. Sem nenhuma delas, ele fica de fora;
+    - entra logo depois do gatilho, dura de 0,8 a 1,5 s, e a imagem volta ao produto. Quando taparia o produto, vai só o som dele;
+    - um por ideia, com espaço entre um e outro: dois seguidos viram bagunça, e a pessoa esquece o que está à venda;
+    - a música baixa quando o som do meme entra e volta depois dele;
+    - o mesmo personagem voltando mais adiante no vídeo vira uma piada só dele, e quem assiste espera por ela;
+    - guardar cada figurinha com o "quando" dela (o susto, a dúvida, o "quero já"), e procurar as que faltam pela situação.
+113. **O cartão, o título e a voz falam a mesma língua (31/12).** Quem viu o vídeo procura no cartão o nome que ouviu e leu:
+    - o anúncio às vezes chama o produto de dois jeitos ("Primer" e "Spray fixador"): vale o do título, que já foi conferido com a imagem;
+    - a cena que abre a voz é do dia de quem compra (a criança em casa sem ter o que fazer), e não a brincadeira de dentro do brinquedo.
