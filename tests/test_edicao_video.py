@@ -5679,6 +5679,31 @@ def test_as_frases_do_comeco_sao_lidas_de_novo_por_quem_assiste(monkeypatch):
     assert sorted(linhas) == [("lidas de novo", "2 de 3 ficam", 1), ("sem resposta", "", 3)]
 
 
+def test_quem_le_tira_a_frase_que_so_entende_quem_ja_viu_o_video(monkeypatch, capsys):
+    # 31/12/2026, um vídeo do grupo dos amigos abriu com "Espera aí... raquete que tira a base?", a 1ª da ordem de quem lê.
+    import json
+
+    import api_gemini
+    pedidos = []
+
+    async def ia(pedido, imagens=None):
+        pedidos.append(pedido)
+        quantas = pedido.count('\n', pedido.index("As frases:\n"), pedido.index("Leia cada uma")) - 1
+        return json.dumps({"ordem": [numero for numero in range(1, quantas + 1) if "tira a base" not in
+                                     pedido.split(f"\n{numero}. ")[1].split("\n")[0]]})
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", ia)
+    assert edicao_video.main(["textos-amostras", "leitura"]) == 0
+    assert "nunca viu este vídeo nem este produto" in pedidos[0] and "um detalhe que só entende quem já viu o vídeo" in pedidos[0]
+    assert pedidos[0].index("que a própria pessoa já viveu") < pedidos[0].index("a que fala do produto: ")
+    linhas = capsys.readouterr().out.splitlines()
+    assert linhas[0] == ("Quem lê (Raquete elétrica): 5 de 6 ficam; na frente: Mosquito à noite de novo, e agora?; confusas que passaram: "
+                         "nenhuma")
+    assert linhas[-1] == "Amostra de quem lê: 1 de 3 confusas fora"
+    # Cada frase da prova é uma das que o servidor deixaria passar: a prova é só de quem lê.
+    for nome, _mostra, frases, confusas in edicao_video.FRASES_DE_QUEM_LE:
+        assert confusas < set(frases) and not [f for f in frases if edicao_video.por_que_a_frase_do_comeco_nao_serve(f, nome)], nome
+
+
 def test_por_que_uma_opcao_da_frase_do_comeco_nao_serve():
     porque = edicao_video.por_que_a_frase_do_comeco_nao_serve
     nome = "Serra Mármore Corta Piso"
