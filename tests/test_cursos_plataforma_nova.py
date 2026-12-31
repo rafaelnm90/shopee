@@ -616,8 +616,13 @@ def test_a_lista_relida_mantem_as_marcas_e_a_duracao_exata(bm):
     assert nova.aula_por_gravar() == (21, 2)
 
 
+def _da_edicao_nova(nomes, segundos=60):
+    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(
+        lista=[{"modulo": "X", "nome": nome, "segundos": segundos, "vista_em": "2026-12-10 10:00:00"} for nome in nomes]))
+
+
 def test_a_formacao_antiga_fica_sem_as_aulas_que_a_edicao_nova_ja_tem(bm):
-    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(lista=[{"modulo": "X", "nome": "Aula Igual"}]))
+    _da_edicao_nova(["Aula Igual"])
     _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
     fora = nova.guardar_a_lista(nova.CURSO_DA_FORMACAO_ANTIGA, [
         {"modulo": "M", "nome": "aula igual", "segundos": 60, "tipo": nova.VIDEO},
@@ -640,8 +645,7 @@ FORMACAO_ANTIGA = ["AULA 05 - Quem é a sua mentora", "AULA 06 - O que é ser um
 
 
 def test_os_nomes_das_duas_edicoes_sao_comparados_sem_a_numeracao_e_a_pontuacao(bm):
-    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(
-        lista=[{"modulo": "X", "nome": nome} for nome in EDICAO_NOVA]))
+    _da_edicao_nova(EDICAO_NOVA)
     _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
     fora = nova.guardar_a_lista(nova.CURSO_DA_FORMACAO_ANTIGA, [
         {"modulo": "M", "nome": nome, "segundos": 60, "tipo": nova.VIDEO} for nome in FORMACAO_ANTIGA])
@@ -653,8 +657,7 @@ def test_os_nomes_das_duas_edicoes_sao_comparados_sem_a_numeracao_e_a_pontuacao(
 
 
 def test_a_lista_guardada_antes_e_remarcada_sem_ser_lida_de_novo(bm):
-    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(
-        lista=[{"modulo": "X", "nome": nome} for nome in EDICAO_NOVA]))
+    _da_edicao_nova(EDICAO_NOVA)
     _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
     # A lista como a comparação de antes a guardou: nenhuma de fora, e a 1ª já gravada.
     cursos_robo._mudar_o_curso(nova.CURSO_DA_FORMACAO_ANTIGA, lambda curso: curso.update(
@@ -688,8 +691,7 @@ TUTORIAS_ANTIGAS = [("Tutoria de Tráfego Ana Lima 13082025", 5520), ("Tutoria d
 
 
 def test_as_aulas_que_repetem_o_curso_3_pelo_nome_e_pela_duracao_ficam_de_fora(bm):
-    cursos_robo._mudar_o_curso(3, lambda curso: curso.update(
-        lista=[{"modulo": "T", "nome": nome, "segundos": segundos} for nome, segundos in CURSO_3]))
+    _de_antes(3, [(nome, segundos, True) for nome, segundos in CURSO_3])
     _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
     fora = nova.guardar_a_lista(nova.CURSO_DA_FORMACAO_ANTIGA, [
         {"modulo": "Tutorias", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO}
@@ -706,10 +708,8 @@ def test_as_aulas_que_repetem_o_curso_3_pelo_nome_e_pela_duracao_ficam_de_fora(b
 
 
 def test_a_lista_guardada_antes_e_remarcada_tambem_pelo_curso_3(bm):
-    cursos_robo._mudar_o_curso(3, lambda curso: curso.update(
-        lista=[{"modulo": "T", "nome": nome, "segundos": segundos} for nome, segundos in CURSO_3]))
-    cursos_robo._mudar_o_curso(2, lambda curso: curso.update(
-        lista=[{"modulo": "X", "nome": nome} for nome in EDICAO_NOVA]))
+    _de_antes(3, [(nome, segundos, True) for nome, segundos in CURSO_3])
+    _da_edicao_nova(EDICAO_NOVA)
     _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
     # A lista guardada antes da P427 1: só as da edição nova de fora.
     antigas = [{"modulo": "M", "nome": nome, "segundos": 60, "tipo": nova.VIDEO} for nome in FORMACAO_ANTIGA]
@@ -778,9 +778,9 @@ def test_as_aulas_ja_vistas_no_curso_de_antes_ficam_de_fora_pelo_nome_e_pela_dur
     fora = nova.guardar_a_lista(27, [{"modulo": "M", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO}
                                      for nome, segundos in PRODUTO_REPETIDO])
     lista = cursos_robo.lista_do_curso(27)
-    # De fora: a de boas-vindas (a numeração, o hífen e a duração arredondada), a dos produtos (o plural) e a dos
-    # roteiros (sem a duração no curso de antes, só pelo nome). Gravadas: a ao vivo com outra duração, a que o curso de
-    # antes tinha sem o check e a nova.
+    # De fora até a conferência no segundo: a de boas-vindas (a numeração, o hífen e a duração arredondada), a dos produtos (o plural)
+    # e a dos roteiros (sem a duração no curso de antes, só pelo nome). Gravadas: a ao vivo com outra duração, a que o curso de antes
+    # tinha sem o check e a nova.
     assert fora == 3
     assert [aula.get(nova.FORA) for aula in lista] == ["no curso 4"] * 2 + [None, "no curso 4", None, None]
     # O produto achado pela marca fica guardado no curso com a lista.
@@ -806,6 +806,108 @@ def test_a_lista_do_que_repete_e_remarcada_quando_o_curso_de_antes_ganha_o_check
     assert cursos_robo.lista_do_curso(27)[4].get(nova.FORA) == "no curso 4"
     # O curso sem a lista não muda nada.
     assert nova.remarcar_as_de_fora(28) == (None, None)
+
+
+# 31/12/2026, às 16h00: das 845 aulas que o Claude deu como iguais, só pelo nome e pelos minutos da lista, o Rafael perguntou "Você tem
+# certeza sobre isso? Elas são realmente iguais? Confere pra mim". Cada vídeo é aberto, parado, e comparado no segundo.
+IGUAIS_NO_SEGUNDO = [("Aula um", 4940, True), ("Aula dois", 1578, True), ("Aula três", 3300, True), ("Leia antes", None, True)]
+
+
+def _produto_repetido_na_tela(monkeypatch, de_antes=IGUAIS_NO_SEGUNDO):
+    """O produto 27 (MODULOS), que repete o curso 4, com a lista em minutos cheios, e o player dele na tela, na 1ª aula."""
+    _repetidos(monkeypatch)
+    _de_antes(4, de_antes)
+    nova.guardar_os_produtos(["Curso Quatro"])
+    fora = _guardar_o_repetido()
+    return Plataforma(MODULOS), fora
+
+
+def _guardar_o_repetido():
+    return nova.guardar_a_lista(27, [{"modulo": modulo, "nome": nome, "segundos": segundos and segundos // 60 * 60, "tipo": tipo}
+                                     for modulo, aulas in MODULOS for nome, segundos, tipo in aulas])
+
+
+def _marcas(numero=27):
+    return [aula.get(nova.FORA) for aula in cursos_robo.lista_do_curso(numero)]
+
+
+def test_o_video_repetido_so_fica_de_fora_com_a_mesma_duracao_no_segundo(bm, monkeypatch):
+    site, fora = _produto_repetido_na_tela(monkeypatch)
+    # Pelos minutos da lista, as três parecem iguais. O texto, que não tem duração para comparar, é lido de novo.
+    assert fora == 3 and _marcas() == ["no curso 4"] * 3 + [None, None]
+    assert nova.repetida_por_conferir() == (27, 1)
+    contas, parou = nova.conferir_as_repetidas(site, lambda s: None)
+    # No player: 4941 contra 4940 s, 1560 contra 1578 e 3300 contra 3300. A 2ª não é a mesma aula, e vai ser gravada.
+    assert parou == "" and contas == {27: {nova.IGUAL: 2, nova.DIFERENTE: 1}}
+    assert _marcas() == ["no curso 4", None, "no curso 4", None, None]
+    lista = cursos_robo.lista_do_curso(27)
+    assert [aula["segundos"] for aula in lista[:3]] == [4941, 1560, 3300] and all(aula["exata"] for aula in lista[:3])
+    assert nova.repetida_por_conferir() is None and nova.repetidas_em_numeros(27) == (2, 0)
+    assert not site.proibidos
+    # Nem a lista lida de novo, em minutos, nem a remarcação do começo da vez a põem de fora outra vez.
+    assert _guardar_o_repetido() == 2 and nova.remarcar_as_de_fora(27) == (2, 2)
+    assert _marcas() == ["no curso 4", None, "no curso 4", None, None]
+
+
+def test_a_que_nao_abre_para_ser_conferida_e_gravada_na_terceira_vez(bm, monkeypatch):
+    site, _fora = _produto_repetido_na_tela(monkeypatch)
+    abrir = nova.ir_para_a_aula
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (
+        (False, "a página do player não abriu") if indice == 1 else abrir(d, numero, indice, pausa)))
+    contas, parou = nova.conferir_as_repetidas(site, lambda s: None)
+    # A que falhou não segura as outras, e volta na conferência seguinte.
+    assert parou == "" and contas == {27: {"a página do player não abriu": 1, nova.IGUAL: 1, nova.DIFERENTE: 1}}
+    assert _marcas()[0] == "no curso 4" and nova.repetida_por_conferir() == (27, 1)
+    nova.conferir_as_repetidas(site, lambda s: None)
+    assert _marcas()[0] == "no curso 4"
+    nova.conferir_as_repetidas(site, lambda s: None)
+    assert _marcas()[0] is None and nova.repetida_por_conferir() is None
+    assert nova.remarcar_as_de_fora(27) == (1, 1)
+
+
+def test_a_conferencia_para_com_o_site_fora_do_ar_e_quando_pedem_o_celular(bm, monkeypatch):
+    site, _fora = _produto_repetido_na_tela(monkeypatch)
+    respostas = iter(["", "o robô pediu o celular"])
+    contas, parou = nova.conferir_as_repetidas(site, lambda s: None, vigiar=lambda: next(respostas))
+    assert parou == "o robô pediu o celular" and contas == {27: {nova.IGUAL: 1}} and nova.repetida_por_conferir() == (27, 2)
+    # O player sem o tempo do vídeo também não confere nada.
+    monkeypatch.setattr(nova, "duracao_no_player", lambda xml: None)
+    monkeypatch.setattr(nova, "FALHAS_NA_CONFERENCIA", 2)
+    contas, parou = nova.conferir_as_repetidas(site, lambda s: None)
+    assert contas == {27: {nova.SEM_A_DURACAO: 2}} and parou == "a conferência das repetidas não abriu 2 aulas seguidas"
+    assert _marcas()[:3] == ["no curso 4"] * 3
+
+
+def test_a_mandada_refazer_nunca_fica_de_fora(bm, monkeypatch):
+    _site, _fora = _produto_repetido_na_tela(monkeypatch)
+    assert cursos_robo.conferir_as_aulas(27, [1], vistas=False) == 1
+    assert _marcas()[:2] == [None, "no curso 4"] and nova.repetida_por_conferir() == (27, 2)
+    assert nova.remarcar_as_de_fora(27) == (2, 2) and _marcas()[0] is None
+    assert _guardar_o_repetido() == 2 and _marcas()[0] is None
+
+
+def test_quantos_comentarios_a_pagina_diz_ter(bm, monkeypatch):
+    def pagina(*textos):
+        return _xml([PAGINA, BARRA] + [("TextView", (42, 1900 + 60 * i, 700, 1950 + 60 * i), texto, "", False, "")
+                                       for i, texto in enumerate(textos)])
+    assert nova.comentarios_a_vista(pagina("Anterior", "3 comentários")) == 3
+    assert nova.comentarios_a_vista(pagina("1 comentário")) == 1
+    assert nova.comentarios_a_vista(pagina("Nenhum comentário", "Mais recentes")) == 0
+    assert nova.comentarios_a_vista(pagina("Anterior")) is None
+    # Na conferência, o número fica na aula: diz quais páginas repetidas têm conversa para ler.
+    site, _fora = _produto_repetido_na_tela(monkeypatch)
+    monkeypatch.setattr(nova, "comentarios_a_vista", lambda xml: 7)
+    nova.conferir_a_repetida(site, 27, 1, lambda s: None)
+    assert cursos_robo.lista_do_curso(27)[0]["comentarios"] == 7
+
+
+def test_o_passo_do_explorar_confere_uma_aula_so_com_numeros(bm, monkeypatch):
+    site, _fora = _produto_repetido_na_tela(monkeypatch)
+    ok, texto = nova.passo_no_explorar(site, ["conferir", "27", "2"], lambda s: None)
+    assert ok and texto == ("aula 2 do curso 27: 1560 s no player, outra duração da aula já vista, ? comentário(s); "
+                            "0 conferida(s) no curso, faltam 2")
+    ok, texto = nova.passo_no_explorar(site, ["conferir", "27", "9"], lambda s: None)
+    assert not ok and texto == "o curso 27 não tem a aula 9 na lista"
 
 
 def test_os_cursos_novos_vao_ao_check_e_ao_mapa_do_claude_sem_o_endereco(bm):
@@ -1223,9 +1325,9 @@ def vez_da_plataforma_nova(bm, monkeypatch, tmp_path):
     def trava():
         yield True
 
-    def rodar():
+    def rodar(celular=None):
         ajudante = Ajudante()
-        resumo = cursos_robo.noite(conectar=Celular, pausa=lambda s: None, ajudante=ajudante, trava=trava,
+        resumo = cursos_robo.noite(conectar=lambda: celular or Celular(), pausa=lambda s: None, ajudante=ajudante, trava=trava,
                                    conectado=lambda: True, reconectar=lambda: (False, "fora"))
         return resumo, ajudante
     rodar.gravadas = gravadas
@@ -1285,6 +1387,50 @@ def test_a_vez_para_no_conteudo_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_
     linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_AULA, "2000-01-01")
     assert any("curso 21, aula 1" in (detalhe or "") for _m, _p, _r, detalhe, _o in linhas)
     assert nova.aula_por_gravar() == (21, 1)
+
+
+def _registros_das_repetidas():
+    return [(resultado, detalhe) for _m, _p, resultado, detalhe, _o in registro_processos.sequencia(
+        cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DAS_REPETIDAS, "2000-01-01")]
+
+
+def test_a_vez_confere_as_repetidas_e_grava_a_que_nao_e_igual(vez_da_plataforma_nova, monkeypatch, tmp_path):
+    site, _fora = _produto_repetido_na_tela(monkeypatch)
+    monkeypatch.setattr(nova, "ORDEM", (27,))
+    monkeypatch.setattr(nova, "guardar_a_publicacao", lambda d, numero, indice, pausa=None, agora=None, vigiar=None: (
+        str(tmp_path), {"telas": 2, "linhas": 5, "links": 0, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO}))
+    # O painel liga a vez também só para a conferência.
+    assert cursos_robo._aula_da_plataforma_nova()
+    resumo, _ajudante = vez_da_plataforma_nova(site)
+    assert vez_da_plataforma_nova.gravadas == [(27, 2), (27, 5)]
+    assert "2 aula(s) gravada(s)" in resumo and "1 sem vídeo guardada(s)" in resumo and "nenhuma aula por gravar" in resumo
+    assert _registros_das_repetidas() == [
+        ("conferidas", "curso 27: 2 com a mesma duração, 1 com outra (vão ser gravadas); faltam 0")]
+    assert not cursos_robo._aula_da_plataforma_nova()
+
+
+def test_a_conferencia_que_para_diz_o_porque_e_a_ligacao_que_cai_e_religada_uma_vez(vez_da_plataforma_nova, monkeypatch):
+    site, _fora = _produto_repetido_na_tela(monkeypatch)
+    monkeypatch.setattr(nova, "ORDEM", (27,))
+    conferir, quedas = nova.conferir_as_repetidas, []
+
+    def cair(d, pausa, vigiar=None, maximo=1):
+        quedas.append(1)
+        if len(quedas) % 2:
+            raise ConnectionError("a ligação caiu")
+        return conferir(d, pausa, vigiar, maximo)
+    monkeypatch.setattr(nova, "conferir_as_repetidas", cair)
+    monkeypatch.setattr(cursos_robo, "pedido_entre_as_aulas", lambda: len(quedas) >= 4)
+    resumo, _ajudante = vez_da_plataforma_nova(site)
+    # Duas voltas, cada uma com a queda e a ligação nova; na 2ª, o robô pede o celular entre as aulas.
+    assert len(quedas) == 4 and cursos_robo.ENTRE_AS_AULAS in resumo and vez_da_plataforma_nova.gravadas == []
+    assert [resultado for resultado, _d in _registros_das_repetidas()] == [cursos_robo.LIGACAO_CAIU, "conferidas",
+                                                                           cursos_robo.LIGACAO_CAIU]
+    # A que cai de novo logo depois de religada para a vez.
+    monkeypatch.setattr(cursos_robo, "pedido_entre_as_aulas", lambda: False)
+    monkeypatch.setattr(nova, "conferir_as_repetidas", lambda *args: (_ for _ in ()).throw(ConnectionError("caiu")))
+    resumo, _ajudante = vez_da_plataforma_nova(site)
+    assert f"parou: {cursos_robo.LIGACAO_CAIU}" in resumo
 
 
 def _curso_22_sem_a_lista():

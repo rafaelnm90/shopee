@@ -36,8 +36,8 @@ PROCESSO_DA_AULA = "aula do curso"
 GUARDADO_DA_PLATAFORMA = 1
 # A lista de compras lida pelo curso:nova:produtos (os nomes, na ordem da tela), só no banco.
 CHAVE_DOS_PRODUTOS = "curso_plataforma_nova"
-# A formação antiga (P403 1): só as aulas cujo nome a edição nova, o curso 2 da plataforma de antes, já visto inteiro,
-# não tem. As outras ficam na lista, com a marca, e a vez não as grava.
+# A formação antiga (P403 1): a aula que a edição nova, o curso 2 da plataforma de antes, já visto inteiro, também tem fica na lista com a
+# marca, e a vez não a grava, desde que seja o mesmo vídeo (repetida_por_conferir).
 CURSO_DA_FORMACAO_ANTIGA = 25
 CURSO_DA_EDICAO_NOVA = 2
 FORA = "fora"
@@ -46,8 +46,8 @@ NA_EDICAO_NOVA = "na edição nova"
 # do curso guardado 1, todos menos os 2 de criptomoedas, que ficam de fora, na ordem dos cursos de antes (P293 1: os de
 # Shopee Vídeo primeiro e o dos encontros ao vivo por último). De cada um, a marca do nome do produto, pela qual ele é
 # achado na lista de compras guardada, sem o celular (produto_do_curso), e o curso de antes com as mesmas aulas (o
-# mesmo nome e os mesmos primeiros módulos, conferidos em 14/12/2026). Só as aulas que o curso de antes não tem são
-# gravadas (_ja_vista_no_de_antes). Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
+# mesmo nome e os mesmos primeiros módulos, conferidos em 14/12/2026). O vídeo que o curso de antes tem igual, no segundo, não é
+# gravado de novo (repetida_por_conferir). Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
 REPETEM_OS_DE_ANTES = {27: ("e3027d", 4), 28: ("bb9ac2", 5), 29: ("996f60", 2), 30: ("9eaefb", 7),
                        31: ("52f2e2", 3)}
 # Os cursos novos com aulas de fora, remarcadas no começo de cada vez (remarcar_as_de_fora).
@@ -808,23 +808,17 @@ def _nome_para_comparar(texto):
     return " ".join(_FORA_DO_NOME_COMPARADO.sub(" ", texto).split())
 
 
-def _na_edicao_nova(nome, nomes_da_nova):
-    """O nome (já para comparar) está entre os da edição nova, igual ou quase igual (PARECIDO_NA_EDICAO_NOVA)?"""
-    if not nome:
-        return False
-    if nome in nomes_da_nova:
-        return True
-    return bool(difflib.get_close_matches(nome, nomes_da_nova, n=1, cutoff=PARECIDO_NA_EDICAO_NOVA))
-
-
-# A aula da formação antiga que repete uma do curso 3 (os encontros ao vivo, já vistos inteiros), com o mesmo nome e
-# a mesma duração, também fica de fora: as Tutorias Semanais dela são as do curso 3. Os nomes das duas listas mudam na
-# data ("08/07/2025" e "08072025") e no "com" antes do nome de quem dá a aula, e a lista da formação antiga vem em
-# minutos redondos: até MESMA_DURACAO s de diferença é a mesma aula. A de mesmo nome e outra duração é gravada, porque
-# pode ter algo a mais. Escolha do Rafael (P427 1): DECISOES.md, Monitor, deploy e servidor.
+# A aula que já foi vista noutro curso fica de fora da gravação: na formação antiga, as da edição nova dela (P403 1) e as dos encontros ao vivo
+# do curso 3 (P427 1); nos produtos que repetem um curso de antes, as dele (P432). O nome tem de ser o mesmo, ou quase, e a duração decide. A
+# da lista da plataforma vem em minutos cheios (até MESMA_DURACAO s de diferença), e a do curso 30, lida pela escolha do módulo, nem vem: isso
+# não prova que a aula é a mesma. Em 31/12/2026, às 16h00, o Rafael perguntou das 845 que o Claude deu como iguais: "Você tem certeza sobre isso?
+# Elas são realmente iguais? Confere pra mim", e 8 delas já tinham mais de 1 minuto de diferença. Por isso cada vídeo de fora é aberto uma vez,
+# parado, só para a duração exata do player (conferir_as_repetidas): ou ela bate com a da aula vista, até IGUAL_NO_PLAYER s, ou a aula é
+# gravada inteira. O texto e o documento, sem duração para comparar, nunca ficam de fora. Pedido do Rafael: DECISOES.md, Monitor, deploy e servidor.
 CURSO_DOS_ENCONTROS = 3
 NO_CURSO_DOS_ENCONTROS = "no curso 3"
 MESMA_DURACAO = 60
+IGUAL_NO_PLAYER = 2
 _DIGITOS_SEPARADOS = re.compile(r"(?<=\d) (?=\d)")
 _ZERO_NA_FRENTE = re.compile(r"\b0+(?=\d)")
 
@@ -838,30 +832,6 @@ def _nome_para_o_curso_3(texto):
     return _ZERO_NA_FRENTE.sub("", _DIGITOS_SEPARADOS.sub("", " ".join(palavras)))
 
 
-def _duracoes_do_curso_3(mapa):
-    """{nome para comparar: [segundos de cada aula do curso 3 com esse nome]}, só as aulas com a duração."""
-    duracoes = {}
-    for aula in cursos_robo.lista_do_curso(CURSO_DOS_ENCONTROS, mapa):
-        nome = _nome_para_o_curso_3(aula.get("nome"))
-        if nome and aula.get("segundos"):
-            duracoes.setdefault(nome, []).append(aula["segundos"])
-    return duracoes
-
-
-def _repete_o_curso_3(aula, duracoes):
-    """A aula da formação antiga tem o mesmo nome e a mesma duração (até MESMA_DURACAO s) de uma do curso 3?"""
-    segundos = aula.get("segundos")
-    if not segundos:
-        return False
-    return any(abs(segundos - outra) <= MESMA_DURACAO
-               for outra in duracoes.get(_nome_para_o_curso_3(aula.get("nome")), ()))
-
-
-# Os produtos que repetem um curso de antes (P432): a aula com o nome de uma aula já vista do curso de antes (comparado
-# como o do curso 3, e o quase igual também, como na P403 1) fica de fora quando as duas têm a mesma duração, até
-# MESMA_DURACAO s (P427 1), ou quando uma das duas não tem a duração na lista (só pelo nome, como na P403 1: o curso 5
-# de antes tem 34 das 35 aulas sem a duração na lista). A de mesmo nome e outra duração é gravada, porque pode ter algo
-# a mais. Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
 NO_CURSO = "no curso {}"
 
 
@@ -875,48 +845,47 @@ def _aulas_vistas_do_curso(numero, mapa):
     return vistas
 
 
+def _vistas_noutro_curso(numero, mapa):
+    """
+    [(o que a marca FORA diz, {nome: [segundos]} das aulas vistas)] dos cursos de antes que o curso novo pode repetir; [] sem eles.
+    """
+    if numero == CURSO_DA_FORMACAO_ANTIGA:
+        de_antes = ((NA_EDICAO_NOVA, CURSO_DA_EDICAO_NOVA), (NO_CURSO_DOS_ENCONTROS, CURSO_DOS_ENCONTROS))
+    elif numero in REPETEM_OS_DE_ANTES:
+        outro = REPETEM_OS_DE_ANTES[numero][1]
+        de_antes = ((NO_CURSO.format(outro), outro),)
+    else:
+        return []
+    return [(de_onde, _aulas_vistas_do_curso(outro, mapa)) for de_onde, outro in de_antes]
+
+
 def _ja_vista_no_de_antes(aula, vistas):
-    """A aula do produto repetido já foi vista no curso de antes, pelo nome e pela duração (P432)?"""
+    """
+    O vídeo já foi visto no curso de antes, pelo nome e pela duração? Com a duração exata do player, só a igual no segundo; com a da
+    lista, em minutos cheios ou sem ela, a que parece igual fica de fora só até ser conferida (repetida_por_conferir).
+    """
     nome = _nome_para_o_curso_3(aula.get("nome"))
-    if not nome:
+    if not nome or tipo_da(aula) != VIDEO:
         return False
     iguais = [nome] if nome in vistas else difflib.get_close_matches(nome, list(vistas), n=3,
                                                                        cutoff=PARECIDO_NA_EDICAO_NOVA)
-    segundos = aula.get("segundos")
-    return any(not segundos or not outra or abs(segundos - outra) <= MESMA_DURACAO
-               for igual in iguais for outra in vistas[igual])
+    duracoes, segundos = [outra for igual in iguais for outra in vistas[igual]], aula.get("segundos")
+    if aula.get("exata"):
+        return any(outra and abs(segundos - outra) <= IGUAL_NO_PLAYER for outra in duracoes)
+    return any(not segundos or not outra or abs(segundos - outra) <= MESMA_DURACAO for outra in duracoes)
 
 
 def _marcar_as_de_fora(numero, lista, mapa):
     """
-    Na formação antiga, a marca FORA nas aulas cujo nome a edição nova tem (P403 1) e nas que repetem uma aula do curso
-    3, pelo nome e pela duração (P427 1); nos produtos que repetem um curso de antes, nas aulas já vistas nele (P432).
-    Devolve quantas.
+    A marca FORA nas aulas da lista do curso novo já vistas noutro curso (_vistas_noutro_curso). Nunca na que foi mandada gravar
+    (o refazer do Claude) nem na que não abriu para ser conferida em VEZES_DA_CONFERENCIA vezes: as duas são gravadas. Devolve quantas.
     """
-    if numero in REPETEM_OS_DE_ANTES:
-        de_antes = REPETEM_OS_DE_ANTES[numero][1]
-        vistas = _aulas_vistas_do_curso(de_antes, mapa)
-        fora = 0
-        for aula in lista:
-            if _ja_vista_no_de_antes(aula, vistas):
-                aula[FORA] = NO_CURSO.format(de_antes)
-                fora += 1
-            else:
-                aula.pop(FORA, None)
-        return fora
-    if numero != CURSO_DA_FORMACAO_ANTIGA:
-        return 0
-    da_nova = {_nome_para_comparar(aula.get("nome")) for aula in cursos_robo.lista_do_curso(CURSO_DA_EDICAO_NOVA,
-                                                                                         mapa)}
-    da_nova.discard("")
-    do_curso_3 = _duracoes_do_curso_3(mapa)
-    fora = 0
+    de_antes, fora = _vistas_noutro_curso(numero, mapa), 0
     for aula in lista:
-        if _na_edicao_nova(_nome_para_comparar(aula.get("nome")), da_nova):
-            aula[FORA] = NA_EDICAO_NOVA
-            fora += 1
-        elif _repete_o_curso_3(aula, do_curso_3):
-            aula[FORA] = NO_CURSO_DOS_ENCONTROS
+        gravar = aula.get(cursos_robo.MANDADA_REFAZER) or (aula.get(SEM_CONFERIR) or 0) >= VEZES_DA_CONFERENCIA
+        de_onde = "" if gravar else next((onde for onde, vistas in de_antes if _ja_vista_no_de_antes(aula, vistas)), "")
+        if de_onde:
+            aula[FORA] = de_onde
             fora += 1
         else:
             aula.pop(FORA, None)
@@ -954,36 +923,138 @@ def remarcar_as_de_fora(numero=CURSO_DA_FORMACAO_ANTIGA):
     return antes, depois
 
 
+# --- A conferência das repetidas ---
+# O que fica na aula que não abriu para ser conferida: quantas vezes. Na VEZES_DA_CONFERENCIA, ela sai das de fora e é gravada.
+SEM_CONFERIR = "sem_conferir"
+VEZES_DA_CONFERENCIA = 3
+# Quantas em cada volta da vez, uns 5 min: entre uma volta e outra, a vez vê se o código mudou e se há aula para gravar.
+REPETIDAS_POR_VOLTA = 30
+FALHAS_NA_CONFERENCIA = 3
+IGUAL, DIFERENTE = "a mesma duração", "outra duração"
+SEM_A_DURACAO = "o player não mostrou a duração"
+CONFERENCIA_PAROU = "a conferência das repetidas não abriu {} aulas seguidas"
+
+
+def _por_conferir(aula):
+    """O vídeo de fora que ainda não teve a duração exata lida no player, e que a plataforma já liberou?"""
+    return bool(aula.get(FORA) and tipo_da(aula) == VIDEO and not presa(aula)
+                and not (aula.get("exata") or aula.get("vista_em") or aula.get("gravada_em")))
+
+
+def repetida_por_conferir(pular=(), mapa=None):
+    """(curso, aula) do 1º vídeo de fora por conferir, na ordem dos cursos e da lista de cada um; None sem nenhum."""
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    for numero in CURSOS_COM_AULAS_DE_FORA:
+        for indice, aula in enumerate(cursos_robo.lista_do_curso(numero, mapa), 1):
+            if _por_conferir(aula) and (numero, indice) not in pular:
+                return numero, indice
+    return None
+
+
+def _remarcar_a_aula(numero, indice):
+    """A marca FORA de uma aula só, refeita com o que se sabe dela agora. True quando ela continua de fora."""
+    mapa = cursos_robo.mapa_das_aulas()
+    aula = dict(cursos_robo.lista_do_curso(numero, mapa)[indice - 1])
+    _marcar_as_de_fora(numero, [aula], mapa)
+
+    def marcar(guardada):
+        guardada.pop(FORA, None)
+        if aula.get(FORA):
+            guardada[FORA] = aula[FORA]
+    cursos_robo._mudar_o_curso(numero, lambda dados: cursos_robo._a_aula(dados, indice, marcar))
+    return bool(aula.get(FORA))
+
+
+def conferir_a_repetida(d, numero, indice, pausa):
+    """
+    O vídeo de fora aberto uma vez, sem tocar, para a duração exata do player, que fica na lista com o endereço, e a marca dele refeita com
+    ela. (IGUAL, ""), continua de fora; (DIFERENTE, ""), vai para a fila da gravação; ("", o porquê fixo), não foi conferido.
+    """
+    aberta, porque = ir_para_a_aula(d, numero, indice, pausa)
+    exata = None
+    if aberta:
+        xml = d.dump_hierarchy()
+        exata = duracao_no_player(xml)
+        anotar_a_aula_aberta(numero, indice, endereco_na_barra(xml), exata, comentarios_a_vista(xml))
+        exata = exata or _duracao_lida_de_novo(d, numero, indice, pausa)
+        porque = "" if exata else SEM_A_DURACAO
+    if not exata:
+        def contar(aula):
+            aula[SEM_CONFERIR] = (aula.get(SEM_CONFERIR) or 0) + 1
+        cursos_robo._mudar_o_curso(numero, lambda dados: cursos_robo._a_aula(dados, indice, contar))
+    de_fora = _remarcar_a_aula(numero, indice)
+    return ("", porque) if not exata else (IGUAL if de_fora else DIFERENTE, "")
+
+
+def conferir_as_repetidas(d, pausa, vigiar=None, maximo=REPETIDAS_POR_VOLTA):
+    """
+    Até `maximo` vídeos de fora conferidos, um depois do outro (conferir_a_repetida). O que não abriu fica para a volta seguinte, e
+    FALHAS_NA_CONFERENCIA seguidos param a conferência (o site fora do ar). vigiar() diz o porquê de parar no meio. Devolve
+    ({curso: {resultado: quantos}}, o porquê fixo de parar ou "").
+    """
+    contas, pular, seguidas = {}, set(), 0
+    for _ in range(maximo):
+        parar = vigiar() if vigiar else ""
+        if parar:
+            return contas, parar
+        da_vez = repetida_por_conferir(pular=pular)
+        if not da_vez:
+            break
+        numero, indice = da_vez
+        resultado, porque = conferir_a_repetida(d, numero, indice, pausa)
+        do_curso = contas.setdefault(numero, {})
+        do_curso[resultado or porque] = do_curso.get(resultado or porque, 0) + 1
+        seguidas = 0 if resultado else seguidas + 1
+        if not resultado:
+            pular.add((numero, indice))
+        if seguidas >= FALHAS_NA_CONFERENCIA:
+            return contas, CONFERENCIA_PAROU.format(seguidas)
+    return contas, ""
+
+
+def repetidas_em_numeros(numero, mapa=None):
+    """(vídeos de fora já conferidos no segundo, vídeos de fora por conferir) do curso novo."""
+    lista = cursos_robo.lista_do_curso(numero, mapa or cursos_robo.mapa_das_aulas())
+    return (sum(1 for aula in lista if aula.get(FORA) and aula.get("exata")), sum(1 for aula in lista if _por_conferir(aula)))
+
+
+# O que cada aula já tinha e passa para a lista lida de novo.
+MARCAS_DA_AULA = ("gravada_em", "sem_video", "vista_em", "endereco", "exata", "comentarios", SEM_CONFERIR, cursos_robo.MANDADA_REFAZER)
+
+
+def _com_as_marcas_de_antes(lista, de_antes):
+    """Passa às aulas da lista, no lugar, as marcas que elas tinham na de antes (MARCAS_DA_AULA), pelo módulo e pelo nome."""
+    antes = {(_normal(aula.get("modulo")), _normal(aula.get("nome"))): aula for aula in de_antes}
+    for aula in lista:
+        a_de_antes = antes.get((_normal(aula.get("modulo")), _normal(aula.get("nome")))) or {}
+        aula.update({chave: a_de_antes[chave] for chave in MARCAS_DA_AULA if chave in a_de_antes})
+        if a_de_antes.get("exata") and a_de_antes.get("segundos"):
+            # A duração exata do player (a da lista vem em minutos) vale mais que a lida de novo.
+            aula["segundos"] = a_de_antes["segundos"]
+
+
 def guardar_a_lista(numero, lista, agora=None, pela_escolha=False):
     """
     A lista das aulas do curso novo, lida do player ([{"modulo", "nome", "segundos", "tipo"}], na ordem), no mapa: as
     marcas de cada aula (gravada, vista, o endereço e a duração exata do player) passam para a lista nova pelo módulo e
-    pelo nome. Na formação antiga, as aulas da edição nova e as que repetem o curso 3 ficam com a marca FORA (P403 1 e
-    P427 1), e, nos produtos que repetem um curso de antes, as já vistas nele (P432), que ficam também com o produto
-    achado pela marca guardado no curso. pela_escolha: a lista veio da escolha do módulo (ler_a_lista_pela_escolha), e as aulas abrem
-    por ela. Devolve quantas ficaram de fora.
+    pelo nome. Os vídeos já vistos noutro curso ficam com a marca FORA (_marcar_as_de_fora), e o produto que repete um curso de antes
+    fica guardado no curso, achado pela marca. pela_escolha: a lista veio da escolha do módulo (ler_a_lista_pela_escolha), e as aulas
+    abrem por ela. Devolve quantas ficaram de fora.
     """
     momento = cursos_robo._texto(cursos_robo._agora(agora))
     lista = [dict(aula) for aula in lista]
     mapa = cursos_robo.mapa_das_aulas()
+    # As marcas antes da comparação: o vídeo já conferido no segundo é comparado pela duração exata, e não pelos minutos da lista.
+    _com_as_marcas_de_antes(lista, cursos_robo.lista_do_curso(numero, mapa))
     fora = _marcar_as_de_fora(numero, lista, mapa)
     produto = produto_do_curso(numero, mapa)
 
     def mudar(dados):
         if produto and not dados.get("produto"):
             dados["produto"] = produto
-        antes = {(_normal(aula.get("modulo")), _normal(aula.get("nome"))): aula for aula in dados.get("lista") or []}
-        nova = []
-        for aula in lista:
-            de_antes = antes.get((_normal(aula.get("modulo")), _normal(aula.get("nome")))) or {}
-            for chave in ("gravada_em", "sem_video", "vista_em", "endereco", "exata"):
-                if chave in de_antes:
-                    aula[chave] = de_antes[chave]
-            if de_antes.get("exata") and de_antes.get("segundos"):
-                # A duração exata do player (a da lista vem em minutos) vale mais que a lida de novo.
-                aula["segundos"] = de_antes["segundos"]
-            nova.append(aula)
-        dados.update(lista=nova, lista_em=momento, pela_escolha=bool(pela_escolha))
+        # De novo, com o que está no banco agora: a vez pode ter gravado uma aula no meio da leitura.
+        _com_as_marcas_de_antes(lista, dados.get("lista") or [])
+        dados.update(lista=lista, lista_em=momento, pela_escolha=bool(pela_escolha))
         dados.pop("lista_sem_bater", None)
         dados.pop(PELA_METADE, None)
     cursos_robo._mudar_o_curso(numero, mudar)
@@ -997,13 +1068,18 @@ def guardar_a_lista_sem_bater(numero, lista, agora=None):
                                                                                    "lida_em": momento}))
 
 
-def anotar_a_aula_aberta(numero, indice, endereco="", segundos=None):
-    """O endereço da aula e a duração exata do player, guardados na aula da lista quando ela abre."""
+def anotar_a_aula_aberta(numero, indice, endereco="", segundos=None, comentarios=None):
+    """
+    O endereço da aula e a duração exata do player, guardados na aula da lista quando ela abre; e, na conferência das repetidas, quantos
+    comentários a página diz ter (comentarios_a_vista).
+    """
     def marcar(aula):
         if endereco:
             aula["endereco"] = endereco
         if segundos:
             aula.update(segundos=int(segundos), exata=True)
+        if comentarios is not None:
+            aula["comentarios"] = comentarios
     cursos_robo._mudar_o_curso(numero, lambda dados: cursos_robo._a_aula(dados, indice, marcar))
 
 
@@ -2161,7 +2237,8 @@ def resumo(mapa=None):
         vistas = sum(1 for aula in lista if aula.get("vista_em"))
         fora = sum(1 for aula in lista if aula.get(FORA))
         partes.append(f"curso {numero} (marca {marca(nome)}): {vistas} de {len(lista)} vista(s), {gravadas} "
-                      f"esperando a conferência" + (f", {fora} de fora" if fora else ""))
+                      f"esperando a conferência"
+                      + (f", {fora} de fora ({repetidas_em_numeros(numero, mapa)[0]} igual(is) no segundo)" if fora else ""))
     return "; ".join(partes)
 
 
@@ -2343,11 +2420,28 @@ def _pagina_no_explorar(d, numero, indice, pausa):
                   f"até {info['parou']}; para ler: cursos_robo.yml exportar")
 
 
+def _conferir_no_explorar(d, numero, indice, pausa):
+    """
+    O passo curso:nova:conferir:N:K: a aula K do curso N conferida como a vez confere as repetidas (conferir_a_repetida), para o Claude ver
+    o caminho num vídeo só. O log diz só números.
+    """
+    lista = cursos_robo.lista_do_curso(numero)
+    if not 0 < indice <= len(lista):
+        return False, f"o curso {numero} não tem a aula {indice} na lista"
+    resultado, porque = conferir_a_repetida(d, numero, indice, pausa)
+    if not resultado:
+        return False, f"a aula {indice} do curso {numero} não foi conferida ({porque})"
+    aula = cursos_robo.lista_do_curso(numero)[indice - 1]
+    iguais, faltam = repetidas_em_numeros(numero)
+    return True, (f"aula {indice} do curso {numero}: {aula['segundos']} s no player, {resultado} da aula já vista, "
+                  f"{aula.get('comentarios', '?')} comentário(s); {iguais} conferida(s) no curso, faltam {faltam}")
+
+
 AJUDA_DOS_PASSOS = ("curso:nova diz os cursos novos em números; curso:nova:produtos lê a lista de compras; "
                     "curso:nova:escolher:N:P põe no curso N o produto P da lista; curso:nova:lista:N lê a lista das "
                     "aulas do curso N; curso:nova:abrir:N:K abre a aula K; curso:nova:gravar:N:K grava de dia a aula K; "
                     "curso:nova:ver:N:K toca a aula K sem caminho e guarda a tela; curso:nova:pagina:N:K lê só a página "
-                    "da aula K, sem o vídeo")
+                    "da aula K, sem o vídeo; curso:nova:conferir:N:K compara no segundo a aula K, repetida de outro curso")
 
 
 def passo_no_explorar(d, partes, pausa):
@@ -2374,6 +2468,8 @@ def passo_no_explorar(d, partes, pausa):
         return _ver_no_explorar(d, numeros[0], numeros[1], pausa)
     if acao == "pagina" and len(numeros) == 2:
         return _pagina_no_explorar(d, numeros[0], numeros[1], pausa)
+    if acao == "conferir" and len(numeros) == 2:
+        return _conferir_no_explorar(d, numeros[0], numeros[1], pausa)
     return False, AJUDA_DOS_PASSOS
 
 
@@ -2418,6 +2514,7 @@ def _nos_da_pagina(xml):
 # 17h12, na aula 2 do curso 26: a conta dizia 4, e a leitura só via o 1º. Regra do Rafael, no mesmo dia: "vendo os comentários os
 # links, vendo tudo q tem direito" (DECISOES.md, Trabalho com o Claude). Só para ler, e sem os nomes.
 CONTA_DOS_COMENTARIOS = re.compile(r"(?P<total>\d+) comentários?")
+SEM_COMENTARIOS = "Nenhum comentário"
 ROTULO_DAS_RESPOSTAS = re.compile(r"\d+ respostas?")
 VER_MAIS_COMENTARIOS = "Ver mais"
 QUANDO_COMENTOU = re.compile(r"há (?:um|uma|\d+|poucos|alguns) .+|agora(?: mesmo)?", re.I)
@@ -2474,6 +2571,16 @@ def botao_dos_comentarios(xml):
         if not abertas:
             return _centro(botao["caixa"])
     return next((_centro(no["caixa"]) for no in botoes if no["texto"].strip() == VER_MAIS_COMENTARIOS), None)
+
+
+def comentarios_a_vista(xml):
+    """Quantos comentários a página diz ter, quando a conta deles está na tela (0 no "Nenhum comentário"); None sem ela à vista."""
+    for no in _nos_da_pagina(xml):
+        texto = " ".join(no["texto"].split())
+        conta = CONTA_DOS_COMENTARIOS.fullmatch(texto)
+        if conta or texto == SEM_COMENTARIOS:
+            return int(conta["total"]) if conta else 0
+    return None
 
 
 def comentarios_lidos(textos):

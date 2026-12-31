@@ -510,6 +510,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     registro. Só a lista do próprio guia, com os 41 nomes no alto, mostrou a falta. **Regra:** a página só acaba depois de o dedo tentar de
     novo noutro lugar (pela beirada, fora das caixas que rolam por dentro, e por meia tela, que não pula nada), o registro diz quando ela
     tinha parado, e quem lê confere o fim do texto com o que o começo dela promete (quantos itens, quantas etapas).
+88. **O "igual" que só tinha olhado o nome e os minutos (31/12, 16h00, a pergunta do Rafael: "Elas são realmente iguais?").** A lista de
+    uma plataforma mostra a duração da aula em minutos cheios, e uma das páginas dela nem mostra: 841 aulas foram dadas como repetidas
+    assim, e 8 já tinham mais de um minuto de diferença. A página do vídeo mostra os segundos com ele parado, sem tocar em nada.
+    **Regra:** dizer que duas coisas são a mesma pede uma prova que só a mesma passa (os segundos do player, o arquivo, a imagem). O que a
+    lista arredonda serve para escolher o que abrir, e a resposta diz como foi conferido.
 
 ## O que deu certo e vale repetir
 
