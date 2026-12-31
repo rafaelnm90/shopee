@@ -10,19 +10,29 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.webkit.WebView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
  * Toca o que vier no pedido, com o `titulo` e o `mais` escritos na tela, e diz ao Android o que é, com a `posicao` e a `duracao` em
- * segundos e a `pausa`. O `calado`, como o aplicativo de alguns streamings, não diz nada, e o que é uma `pagina` da internet por
- * dentro, como o de outros, escreve nela. Aberto por um endereço, https://tocador.example/ver?titulo=…&duracao=…, toca desde o começo.
+ * segundos e a `pausa`. Como o tocador de um streaming, atende às teclas de pausar e de tocar e, no fim do vídeo, para nele. O `calado`,
+ * como o aplicativo de alguns, não diz nada, nem atende a elas, e o que é uma `pagina` da internet por dentro, como o de outros, escreve
+ * nela. Aberto por um endereço, https://tocador.example/ver?titulo=…&duracao=…, toca desde o começo.
  */
 public final class Tocador extends Activity {
     /** Null é o calado. */
     private MediaSession sessao;
     private AudioTrack som;
+    private final Handler relogio = new Handler(Looper.getMainLooper());
+    /** Em que ponto do vídeo ele estava na hora `desde`, a do aparelho, e de quanto o vídeo é, em milissegundos. */
+    private long ponto;
+    private long desde;
+    private long duracao;
+    private boolean tocando;
 
     @Override protected void onCreate(Bundle antes) {
         super.onCreate(antes);
@@ -34,7 +44,18 @@ public final class Tocador extends Activity {
             tela.addView(escrito);
         }
         setContentView(tela);
-        if (!getIntent().getBooleanExtra("calado", false)) sessao = new MediaSession(this, "tocador");
+        if (!getIntent().getBooleanExtra("calado", false)) {
+            sessao = new MediaSession(this, "tocador");
+            sessao.setCallback(new MediaSession.Callback() {
+                @Override public void onPlay() {
+                    ficar(PlaybackState.STATE_PLAYING);
+                }
+
+                @Override public void onPause() {
+                    ficar(PlaybackState.STATE_PAUSED);
+                }
+            });
+        }
         som = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
                 .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(8000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -56,24 +77,38 @@ public final class Tocador extends Activity {
             this.<TextView>findViewById(android.R.id.title).setText(pedido.getStringExtra("titulo"));
             this.<TextView>findViewById(android.R.id.summary).setText(pedido.getStringExtra("mais"));
         }
-        boolean pausa = pedido.getBooleanExtra("pausa", false);
-        if (pausa) som.pause();
-        else som.play();
-        if (sessao == null) return;
-        sessao.setMetadata(new MediaMetadata.Builder()
+        duracao = pedido.getIntExtra("duracao", 3000) * 1000L;
+        if (sessao != null) sessao.setMetadata(new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, pedido.getStringExtra("titulo"))
                 .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, pedido.getStringExtra("titulo"))
                 .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, pedido.getStringExtra("mais"))
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, pedido.getIntExtra("duracao", 3000) * 1000L)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, duracao)
                 .build());
+        tocando = false;
+        ponto = pedido.getIntExtra("posicao", 60) * 1000L;
+        ficar(pedido.getBooleanExtra("pausa", false) ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING);
+    }
+
+    /** Toca, pausa ou para no ponto em que está, e o diz ao Android. O que toca chega ao fim sozinho. */
+    private void ficar(int estado) {
+        long agora = SystemClock.elapsedRealtime();
+        if (tocando) ponto = Math.min(duracao, ponto + agora - desde);
+        desde = agora;
+        tocando = estado == PlaybackState.STATE_PLAYING;
+        if (tocando) som.play();
+        else som.pause();
+        relogio.removeCallbacksAndMessages(null);
+        if (tocando) relogio.postDelayed(() -> ficar(PlaybackState.STATE_STOPPED), duracao - ponto);
+        if (sessao == null) return;
         sessao.setPlaybackState(new PlaybackState.Builder()
-                .setState(pausa ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING, pedido.getIntExtra("posicao", 60) * 1000L, pausa ? 0 : 1)
+                .setState(estado, ponto, tocando ? 1 : 0)
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO)
                 .build());
         sessao.setActive(true);
     }
 
     @Override protected void onDestroy() {
+        relogio.removeCallbacksAndMessages(null);
         som.release();
         if (sessao != null) sessao.release();
         super.onDestroy();

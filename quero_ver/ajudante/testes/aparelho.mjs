@@ -10,7 +10,7 @@ export const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou)
 export function aparelho(nome) {
   const adb = (...args) => execFileSync("adb", ["-s", nome, ...args], { maxBuffer: 64e6, timeout: 60_000 });
   const shell = (comando) => adb("shell", comando).toString().trim();
-  /** O que está escrito na tela, com o meio (x, y) e os lados de cada coisa: [{texto, classe, id, marcado, x, y, esquerda, alto…}]. */
+  /** O que está escrito na tela, com o meio (x, y) e os lados de cada coisa: [{texto, classe, id, marcado, focado, x, y, esquerda…}]. */
   function tela() {
     try {
       const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
@@ -18,7 +18,7 @@ export function aparelho(nome) {
         const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replace(/&#10;|&#160;|\u00a0/g, " ").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
         const [esquerda, alto, direita, embaixo] = de("bounds").match(/\d+/g).map(Number);
         return {
-          texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), marcado: de("checked") === "true",
+          texto: de("text") || de("content-desc"), classe: de("class").split(".").at(-1), id: de("resource-id"), marcado: de("checked") === "true", focado: de("focused") === "true",
           x: Math.round((esquerda + direita) / 2), y: Math.round((alto + embaixo) / 2), esquerda, alto, direita, embaixo,
         };
       });

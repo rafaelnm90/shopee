@@ -1,8 +1,8 @@
 /**
  * O leitor da Fire TV contra a depuração de um Android de verdade: uma TV emulada das versões em que os Fire TV Stick se
  * baseiam. Responde à pergunta na tela dela, sem a caixinha de lembrar e depois com ela, e, já conhecido, confere o que ela
- * conta tocando, em pausa, na tela inicial, num aplicativo que não diz nada ao Android e apagada, em qual Wi-Fi está e se ela abre
- * um título pelo endereço dele, também dormindo.
+ * conta tocando, em pausa, no fim do vídeo, na tela inicial, num aplicativo que não diz nada ao Android e apagada, em qual Wi-Fi
+ * está, se atende ao pausar e ao tocar do ajudante e se abre um título pelo endereço dele, também dormindo.
  *
  * Uso: node fire_de_verdade.mjs TV, pelo nome que o adb lhe dá, com a depuração dela na porta 5555 desta máquina, o tocador.apk
  * nesta pasta e a org.json no JSON_JAR, como no marcas.test.mjs.
@@ -14,6 +14,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { peloSom } from "../../servidor/a_fundo.js";
+import { olhadaCerta } from "../../servidor/tv.js";
 import { aparelho, dizer, esperar } from "./aparelho.mjs";
 import { compilar } from "./compilar.mjs";
 
@@ -75,6 +76,7 @@ const olhar = async (leituras = {}) => {
   dizer(JSON.stringify(vista).slice(0, 1500));
   return vista;
 };
+const apertar = (tecla) => rodar(conhecido, "apertar", { dados: [tecla] });
 const tocar = async (pedido) => {
   tv.shell(`am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei duracao 3000 ${pedido}`);
   await esperar(5000);
@@ -119,6 +121,22 @@ await tocar("--ei posicao 660 --ez pausa true");
 vista = await olhar();
 assert.deepEqual([vista.app, vista.tocando, vista.posicao], ["quero.ver.tocador", false, 660_000]);
 
+await apertar("tocar");
+await esperar(3000);
+vista = await olhar();
+assert.equal(vista.tocando, true, "o tocar do ajudante chegou a ela");
+assert.ok(vista.posicao > 662_000 && vista.posicao < 720_000, `de volta desde os 660 s, está em ${vista.posicao}`);
+await apertar("pausar");
+const { tocando, posicao } = await olhar();
+assert.equal(tocando, false, "e o pausar também");
+await esperar(3000);
+assert.equal((await olhar()).posicao, posicao, "em pausa, o vídeo não anda");
+
+await tocar("--ei posicao 2998");
+vista = await olhar();
+const { parou } = olhadaCerta(vista);
+assert.deepEqual([vista.titulo, vista.tocando, vista.posicao, parou], ["Dark", undefined, 3_000_000, true], "o vídeo que acabou parou no fim dele");
+
 tv.shell("input keyevent HOME");
 await esperar(4000);
 vista = await olhar();
@@ -135,6 +153,8 @@ assert.deepEqual([vista.app, vista.tocando, vista.titulo, peloSom(vista.aFundo.s
 assert.match(vista.aFundo.tela, /^[\d,]+\ttitle\tDark\n[\d,]+\tsummary\tSegredos$/m);
 assert.match(vista.aFundo.partes, /\btitle summary\b/);
 tv.foto("o aplicativo calado");
+// Ele também não atende às teclas, e o pedido não pode dar em erro por isso.
+await apertar("pausar");
 await tocar("--ez calado true --ez pausa true");
 assert.equal(peloSom((await olhar(LEITURAS)).aFundo.som), false);
 
