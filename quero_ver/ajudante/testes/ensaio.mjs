@@ -519,6 +519,8 @@ async function dormirATv() {
   await ate("a TV dormiu", () => tv.shell("dumpsys power | grep -m1 mWakefulness=").match(/Asleep|Dozing/)?.[0], 30);
   await esperar(3000);
 }
+/** Quantas vezes a TV já respondeu ao celular que lhe pediu para abrir algo. */
+const respostasDaTv = () => Number(celular.shell("logcat -d -s QueroVer | grep -c 'ao abrir, a TV disse'; true"));
 const tocaNaTv = (titulo) => () => tv.shell("dumpsys media_session | grep -o 'description=[^,]*'; true").split("\n").find((d) => d.includes(titulo));
 /** Como o tocador da TV está, pelo que ele diz ao Android dela: {estado, ponto}, o número do estado e os segundos de vídeo. */
 function noTocador() {
@@ -536,9 +538,12 @@ if (ligou && TRECHO === "tvs") {
     // Quem sai do Quero Ver e volta o encontra com o que mudou enquanto isso.
     celular.shell("input keyevent HOME");
     await chromeNaFrente();
+    const antes = respostasDaTv();
     await tocarNaPagina(/^Vamos assistir$/);
-    // Depois disto, a TV que se apaga não é acordada.
     await ate("começou de novo", temAviso(CHAMADO), 60);
+    // O pedido vai à TV logo depois do aviso, e a que se apagasse nesse meio seria acordada por ele. Sem a página do Duna, não há pedido.
+    const semPedido = temAviso(/^Duna: .*Entre na HBO Max com o controle/);
+    await ate("o pedido chegou à TV", () => respostasDaTv() > antes || semPedido(), 60);
     await dormirATv();
     celular.shell(`am start -n ${AJUDANTE}/.Tela`);
     await celular.achar("TV desligada.", 100);
