@@ -16,10 +16,14 @@ function conferir(oQue, certo) {
   dizer(certo ? "certo:" : "ERRADO:", oQue);
 }
 
-/** As configurações da TV, na primeira tela delas. */
+/** As configurações da TV, na primeira tela delas. A Google TV sem conta nenhuma às vezes põe a escolha da conta por cima. */
 async function abrir() {
-  tv.shell("input keyevent HOME; am start --activity-clear-task -a android.settings.SETTINGS");
-  await esperar(6000);
+  for (let vez = 0; vez < 4; vez++) {
+    tv.shell("am start --activity-clear-task -a android.settings.SETTINGS");
+    await esperar(6000);
+    if (/Configurações|Settings/.test(tv.escrito())) return;
+    dizer("no lugar das configurações:", tv.escrito());
+  }
 }
 
 /**
@@ -73,7 +77,7 @@ async function falarPortugues() {
   const dosMenus = tv.shell("cmd package resolve-activity --brief -a android.settings.SETTINGS | tail -1").split("/")[0];
   dizer("o idioma dos menus:", tv.shell(`cmd locale set-app-locales ${dosMenus} --user 0 --locales pt-BR 2>&1; cmd locale get-app-locales ${dosMenus} --user 0 2>&1; true`));
   await abrir();
-  if (/Sistema|Preferências do dispositivo/.test(tv.escrito())) return;
+  if (/Configurações/.test(tv.escrito())) return;
   dizer("a TV segue noutro idioma:", tv.escrito());
   await entrar((nome) => /^(System|Device Preferences)$/.test(nome));
   await entrar((nome) => /^Languages?$/.test(nome));

@@ -5,7 +5,7 @@ name: Quero Ver, menus da TV
 on:
   push:
     branches: [claude/fervent-hopper-bzw8na]
-    paths: [.github/workflows/quero_ver_menus_da_tv.yml, quero_ver/ajudante/testes/menus.mjs, quero_ver/servidor/controle.js]
+    paths: [.github/workflows/quero_ver_menus_da_tv.yml, quero_ver/ajudante/testes/menus.mjs, quero_ver/ajudante/testes/aparelho.mjs, quero_ver/servidor/controle.js]
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tv: [android-28;android-tv, android-30;android-tv, android-33;android-tv, android-33;google-tv, android-34;google-tv]
+        tv: [android-30;android-tv, android-33;android-tv, android-30;google-tv, android-31;google-tv, android-33;google-tv, android-34;google-tv]
     env:
       IMAGEM: system-images;${{ matrix.tv }};x86
     steps:
