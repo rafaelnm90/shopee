@@ -1022,6 +1022,8 @@ def test_rotina_adiada_ha_pouco_ainda_vai_sair_e_a_de_ontem_que_nao_saiu_e_cobra
     # às 21:51; saiu depois do checkup. A adiada há pouco não é cobrada; a de ontem que
     # ficou adiada e não saiu mais, sim (no checkup do dia seguinte).
     import registro_processos as rp
+    import rotinas
+    db.salvar_config(rotinas.CHAVE_DA_ISCA, {"link": "https://s.shopee.com.br/abc"})      # sem o link, a isca não é cobrada
     db.salvar_config("config_rotina", {
         "isca_cupons_viral": {"inicio": 8, "fim": 22, "frequencia": 3},
         "promo_principal": {"inicio": 8, "fim": 22, "frequencia": 2},
