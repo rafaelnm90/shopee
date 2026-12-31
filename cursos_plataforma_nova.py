@@ -1546,13 +1546,30 @@ def _juntar_as_aulas(lidas, novas):
     return lidas + novas
 
 
+def _com_o_modulo(itens, passados, ultimo):
+    """
+    Cada aula à vista (_itens_da_tela) com a ordem do módulo dela, o do botão logo acima: a de antes do 1º botão à vista é do módulo de
+    antes dele, e, sem botão à vista, do módulo da última linha da tela de antes, `ultimo` (o maior botão já visto não serve: os botões dos
+    módulos fechados de baixo descem quando um módulo abre). passados, os módulos com o botão já visto na descida, ganha os da tela.
+    ([(ordem ou None, aula)], a ordem do módulo da última linha).
+    """
+    primeiro = next((item["ordem"] for tipo, item in itens if tipo == "m"), None)
+    atual = ultimo if primeiro is None else max((ordem for ordem in passados if ordem < primeiro), default=None)
+    aulas = []
+    for tipo, item in itens:
+        if tipo == "m":
+            atual = item["ordem"]
+            passados.add(atual)
+        else:
+            aulas.append((atual, item))
+    return aulas, atual
+
+
 def _descer_lendo(d, pausa, vistos, por_modulo, completos=frozenset()):
     """
     Uma descida da lista, do alto ao fim da página: cada botão de módulo à vista anotado em vistos ({ordem: nome e
-    conteúdos}) e cada aula no módulo dela, na ordem, juntando as telas pelo _juntar_as_aulas (por_modulo, as aulas
-    lidas de cada módulo). A aula é do módulo do botão logo acima dela: as de antes do 1º botão à vista são do
-    módulo de antes dele, e, sem botão à vista, do módulo da última linha da tela de antes (o maior botão já visto não
-    serve: os botões dos módulos fechados de baixo descem quando um módulo abre). O módulo fechado (o botão do seguinte
+    conteúdos}) e cada aula no módulo dela (_com_o_modulo), na ordem, juntando as telas pelo _juntar_as_aulas (por_modulo, as aulas
+    lidas de cada módulo). O módulo fechado (o botão do seguinte
     logo embaixo do dele, ou o fim da página) e ainda com aulas faltando é aberto pelo botão dele, inteiro à vista e no
     lugar livre, uma vez por descida, e a descida segue dali: o acordeão da plataforma deixa vários abertos, e nada de
     voltar ao alto entre um módulo e outro. Os módulos de completos (já certos numa descida de antes) não são lidos de
@@ -1564,23 +1581,15 @@ def _descer_lendo(d, pausa, vistos, por_modulo, completos=frozenset()):
         retrato = _retrato(xml)
         no_fim = retrato == antes
         itens = _itens_da_tela(xml)
-        primeiro = next((item["ordem"] for tipo, item in itens if tipo == "m"), None)
-        if primeiro is None:
-            atual = ultimo
-        else:
-            atual = max((ordem for ordem in passados if ordem < primeiro), default=None)
+        vistos.update({item["ordem"]: {"nome": item["nome"], "conteudos": item["conteudos"]} for tipo, item in itens if tipo == "m"})
+        das_aulas, ultimo = _com_o_modulo(itens, passados, ultimo)
         na_tela = {}
-        for tipo, item in itens:
-            if tipo == "m":
-                atual = item["ordem"]
-                passados.add(atual)
-                vistos[atual] = {"nome": item["nome"], "conteudos": item["conteudos"]}
-            elif atual is not None:
-                na_tela.setdefault(atual, []).append(item)
+        for ordem, aula in das_aulas:
+            if ordem is not None:
+                na_tela.setdefault(ordem, []).append(aula)
         for ordem, aulas in na_tela.items():
             if ordem not in completos:
                 por_modulo[ordem] = _juntar_as_aulas(por_modulo.get(ordem, []), aulas)
-        ultimo = atual
         alto, pe = _altura_util(xml)
         fechado = None
         for i, (tipo, item) in enumerate(itens):
@@ -1970,16 +1979,19 @@ def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
     """
     A aula aberta pelo toque no título dela na lista do player: a página rolada do alto até a linha inteira à vista; sem
     ela até o fim, o módulo dela aberto (o acordeão fechado) e a lista de novo. (True, "") com a página da aula.
+    A linha de mesmo nome num outro módulo não é a dela: no curso 25, quatro módulos começam por uma "Bem Vinda", e o toque na 1ª à vista
+    abria a errada (31/12/2026, na conferência das repetidas).
     """
     for vez in range(2):
         if not subir_ao_alto(d, pausa):
             return False, "a página do player não voltou ao alto"
-        antes = None
+        antes, passados, ultimo = None, set(), None
         for _ in range(VOLTAS_DA_LISTA):
             xml = d.dump_hierarchy()
-            linha = next((item for item in aulas_na_tela(xml)
-                          if _normal(item["nome"]) == _normal(aula["nome"]) and _linha_inteira(xml, item["caixa"])),
-                         None)
+            das_aulas, ultimo = _com_o_modulo(_itens_da_tela(xml), passados, ultimo)
+            linha = next((item for ordem, item in das_aulas
+                          if _normal(item["nome"]) == _normal(aula["nome"]) and _linha_inteira(xml, item["caixa"])
+                          and (ordem is None or ordem_do_modulo is None or ordem == ordem_do_modulo)), None)
             if linha:
                 if not _tocar(d, xml, linha["centro"]):
                     return False, "a linha da aula fora do lugar livre"
