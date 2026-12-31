@@ -8276,6 +8276,23 @@ async def achadinho_da_epoca(agora=None):
     return oferta
 
 
+# E dois por dia, um de cada metade dele, são produtos que o clima da estação faz vender mais (epocas.PALAVRAS_DO_CLIMA): o ventilador no
+# verão, o cobertor já no outono. Pedido do Rafael (30/12/2026): DECISOES.md, Grupo Público e Achadinhos.
+PROCESSO_DO_CLIMA = "achadinho: o clima"
+
+
+async def achadinho_do_clima(agora=None):
+    """A oferta de um produto do clima de agora, com as regras dos outros (escolher_achadinho), uma vez até as 15h e outra depois."""
+    agora = agora or datetime.now(fuso_horario)
+    if not _uma_vez_por_dia("clima_em" if agora.hour < 15 else "clima_da_tarde_em", agora):
+        return None
+    estacao = epocas.estacao(agora)[1]
+    oferta, _palavra = await escolher_achadinho(epocas.na_shopee(estacao))
+    registro_processos.registrar("bot_mestre", PROCESSO_DO_CLIMA, "oferta achada" if oferta else "nenhuma oferta boa", estacao,
+                                 ok=True if oferta else None)
+    return oferta
+
+
 # O preço de cada peça de um kit no post, com a quantidade que o nome do produto diz. Decisão do Claude pela P449 1:
 # DECISOES.md, Grupo Público e Achadinhos.
 MAXIMO_DE_PECAS = 30
@@ -8678,8 +8695,9 @@ async def _achadinho_do_nicho(nicho, vizinhos):
     """
     nome_nicho = nicho.get("nome")
     for _vez in range(OFERTAS_POR_GARIMPO):
-        # O que já vendeu, o das Ofertas Exclusivas e o da época não vêm da busca do nicho: a IA diz o tópico de cada um.
-        de_fora = await achadinho_do_que_vendeu() or await achadinho_da_exclusiva() or await achadinho_da_epoca()
+        # O que já vendeu, o das Ofertas Exclusivas, o da época e o do clima não vêm da busca do nicho: a IA diz o tópico de cada um.
+        de_fora = (await achadinho_do_que_vendeu() or await achadinho_da_exclusiva() or await achadinho_da_epoca()
+                   or await achadinho_do_clima())
         oferta, palavra = (de_fora, "") if de_fora else await escolher_achadinho(nicho.get("keywords", []))
         if not oferta:
             logger.info(f"⏭️ [Achadinhos] '{nome_nicho}': nenhum produto inédito, bom e com {DESCONTO_DO_ACHADINHO}% de "
@@ -8687,7 +8705,7 @@ async def _achadinho_do_nicho(nicho, vizinhos):
             registro_processos.registrar("bot_mestre", "achadinho: escolha", "nenhuma oferta boa")
             return None
         logger.info(f"🔎 [Achadinhos] '{nome_nicho}': oferta achada "
-                    + ("entre os que já venderam, os exclusivos ou os da época." if de_fora else f"em '{palavra}'."))
+                    + ("entre os que já venderam, os exclusivos, os da época ou os do clima." if de_fora else f"em '{palavra}'."))
         foto, visto = await _foto_do_anuncio(oferta.get("imageUrl")), {}
         textos = await textos_do_achadinho(
             limpar_nome_produto(oferta.get("productName")), [n["nome"] for n in vizinhos],

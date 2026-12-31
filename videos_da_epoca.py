@@ -1,10 +1,11 @@
 """
-Vídeos dos produtos da próxima data do comércio (a mochila na Volta às Aulas, o ovo na Páscoa), para o Rafael postar.
+Vídeos dos produtos da próxima data do comércio (a mochila na Volta às Aulas, o ovo na Páscoa) e do clima da estação (o ventilador no
+verão, o cobertor no outono), para o Rafael postar.
 
 A escolha do vídeo já prefere o produto da época (robo_shopee_video, P310 1), mas só entre os próximos da fila: sem nenhum vídeo da
 data nela, a preferência não muda nada. Uma vez por dia, a conta do motor_userbot procura as palavras de cada data que está perto
-(epocas), pela busca do Telegram, nos mesmos grupos em que procura os campeões, sem escrever nada neles. Os posts desta semana ficam de
-fora, porque o Espião já os trouxe: o que falta são os mais velhos, também os da mesma época do ano passado.
+(epocas) e as da estação de agora, pela busca do Telegram, nos mesmos grupos em que procura os campeões, sem escrever nada neles. Os
+posts desta semana ficam de fora, porque o Espião já os trouxe: o que falta são os mais velhos, também os da mesma época do ano passado.
 
 O vídeo entra quando o link do post leva a um anúncio bom, que paga o mínimo por venda da escolha, e a IA diz, pelo nome, que o produto
 é da data. Que o vídeo mostra o produto do link, a conferência de sempre vê antes de ele ir, como nos outros vídeos da fonte.
@@ -13,10 +14,10 @@ Os guardados ficam com os dos campeões (videos_dos_campeoes: a mesma pasta e a 
 preferência dela acaba. No registro, só contagens.
 
 Nos grupos, quase não aparece vídeo desses produtos: por isso, uma madrugada sim e outra não, o comercial feito com a foto do anúncio
-(comercial_da_foto) também é de um produto da data (para_o_comercial).
+(comercial_da_foto) também é de um produto da data ou da estação, uma de cada vez (para_o_comercial).
 
-Usado por: videos_dos_campeoes, na olhada do motor_userbot, e comercial_da_foto. Decisões do Claude pela P449 1 (25 e 27/12/2026):
-DECISOES.md, Shopee Vídeo.
+Usado por: videos_dos_campeoes, na olhada do motor_userbot, e comercial_da_foto. Decisões do Claude pela P449 1 (25 e 27/12/2026) e
+pedido do Rafael (o clima, 30/12/2026): DECISOES.md, Shopee Vídeo.
 """
 import asyncio
 import collections
@@ -102,12 +103,19 @@ async def _bons(posts, fora):
 
 
 async def _da_data(bons, data, nome, agora):
-    """Os bons cujo produto combina com a data, pela IA, a mesma pergunta da escolha do vídeo; None sem a resposta dela."""
+    """
+    Os bons cujo produto combina com a data, ou que o clima da estação faz vender mais, pela IA, a mesma pergunta da escolha do vídeo;
+    None sem a resposta dela.
+    """
     import robo_shopee_video as robo
     if not bons:
         return []
     produtos = [{"item": str(oferta["itemId"]), "nome": oferta.get("productName") or ""} for _valor_dele, _post, oferta in bons]
-    combinam = await asyncio.to_thread(robo.combinam_com_a_data, produtos, data, nome, CHAVE_DAS_RESPOSTAS, agora)
+    if nome in epocas.NO_CLIMA:
+        clima = await asyncio.to_thread(robo.clima_dos_produtos, produtos, agora)
+        combinam = {item: lido == robo.A_FAVOR for item, lido in clima.items()}
+    else:
+        combinam = await asyncio.to_thread(robo.combinam_com_a_data, produtos, data, nome, CHAVE_DAS_RESPOSTAS, agora)
     return [bom for bom in bons if combinam.get(str(bom[2]["itemId"]))] if combinam else None
 
 
@@ -116,6 +124,12 @@ def da_vez(videos, agora=None):
     epoca = epocas.proxima_epoca(agora)
     return sorted((video for video in videos if epoca and video.get("epoca") == epoca[1]),
                   key=lambda video: -(video.get("comissao") or 0))
+
+
+def do_clima(videos, agora=None):
+    """Os vídeos da estação de agora (epocas.estacao), o que mais vale antes."""
+    nome = epocas.estacao(agora)[1]
+    return sorted((video for video in videos if video.get("epoca") == nome), key=lambda video: -(video.get("comissao") or 0))
 
 
 async def _de_uma_data(client, data, nome, liberados, agora):
@@ -135,7 +149,7 @@ async def _de_uma_data(client, data, nome, liberados, agora):
     # Sem a resposta da IA, os bons voltam amanhã.
     voltam = bons if servem is None else servem
     olhados = [post for post in abertos if not any(post is bom[1] for bom in voltam)]
-    ate = (data - timedelta(days=epocas.PARA_ANTES_DA_EPOCA)).isoformat()
+    ate = epocas.ate_quando(data, nome).isoformat()
     for valor, post, oferta in servem or []:
         if contas["guardados"] >= lugares:
             break
@@ -152,10 +166,10 @@ async def _de_uma_data(client, data, nome, liberados, agora):
 
 
 async def do_dia(client, agora):
-    """A busca de cada data que está perto, uma vez por dia. True quando rodou."""
+    """A busca de cada data que está perto e, por fim, a da estação de agora, uma vez por dia. True quando rodou."""
     dia = agora.strftime("%Y-%m-%d")
-    datas = epocas.epocas_da_busca(agora)
-    comeco = campeoes.vez_do_dia(campeoes.ler(), dia, "_da_epoca") if datas else None
+    datas = epocas.epocas_da_busca(agora) + [epocas.estacao(agora)]
+    comeco = campeoes.vez_do_dia(campeoes.ler(), dia, "_da_epoca")
     if not comeco:
         return False
     campeoes._guardar(**comeco)
@@ -173,10 +187,15 @@ async def do_dia(client, agora):
 
 # --- O comercial com a foto do anúncio (comercial_da_foto) ---
 
-def data_do_comercial(agora=None):
-    """(data, nome) da data mais perto, das que já têm a busca dos vídeos, que ainda dá tempo de vender (DIAS_PARA_VENDER), ou None."""
+def datas_do_comercial(agora=None):
+    """
+    [(data, nome)] do que ainda dá tempo de vender (DIAS_PARA_VENDER): a data mais perto, das que já têm a busca dos vídeos, e a estação
+    de agora.
+    """
     hoje = (agora or campeoes._agora()).date()
-    return next((epoca for epoca in epocas.epocas_da_busca(agora) if (epoca[0] - hoje).days >= DIAS_PARA_VENDER), None)
+    com_tempo = [epoca for epoca in epocas.epocas_da_busca(agora) if (epoca[0] - hoje).days >= DIAS_PARA_VENDER][:1]
+    fim, nome = epocas.estacao(agora)
+    return com_tempo + ([(fim, nome)] if (fim - hoje).days >= DIAS_PARA_VENDER else [])
 
 
 def _serve_para_o_comercial(oferta):
@@ -190,7 +209,7 @@ def _serve_para_o_comercial(oferta):
 
 async def para_o_comercial(epoca, fora, ja_foram=(), agora=None):
     """
-    Os produtos da data (epoca, de data_do_comercial) que podem ganhar um comercial, sem os itens de fora, na forma dos candidatos do
+    Os produtos da data ou da estação (epoca, de datas_do_comercial) que podem ganhar um comercial, sem os itens de fora, na forma dos candidatos do
     comercial_da_foto e com a palavra que os achou em "busca": os anúncios bons das palavras da data, os que mais valem na escolha do
     vídeo antes, e só os que a IA diz, pelo nome, que são dela (a busca por caderno traz também o livro de receitas; sem a resposta, vão
     todos). Vem antes a palavra que mais vale, e cada comercial que ela já ganhou (ja_foram) divide o valor dela: sem isso, a mochila
@@ -198,7 +217,7 @@ async def para_o_comercial(epoca, fora, ja_foram=(), agora=None):
     """
     import robo_shopee_video as robo
     data, nome = epoca
-    ate = (data - timedelta(days=epocas.PARA_ANTES_DA_EPOCA)).isoformat()
+    ate = epocas.ate_quando(data, nome).isoformat()
     fora, sobram, de_cada, vezes = set(fora), FOTOS_DA_NOITE, {}, collections.Counter(ja_foram)
     for palavra in epocas.na_shopee(nome):
         bons = [(_valor(oferta), None, oferta) for oferta in await api_shopee.buscar_ofertas_shopee(palavra, limite=OFERTAS_DA_PALAVRA)
@@ -221,18 +240,19 @@ async def para_o_comercial(epoca, fora, ja_foram=(), agora=None):
 
 
 def linha_do_painel(livres, agora=None):
-    """O que a Fonte dos Vídeos diz dos vídeos da época entre os por usar (livres); vazio sem data perto."""
-    datas = epocas.epocas_da_busca(agora)
-    if not datas or not campeoes.ler().get("dia_da_epoca"):
+    """O que a Fonte dos Vídeos diz dos vídeos da época e do clima entre os por usar (livres); vazio antes da 1ª busca."""
+    if not campeoes.ler().get("dia_da_epoca"):
         return ""
-    linhas = []
+    datas, linhas = epocas.epocas_da_busca(agora), []
     for data, nome in datas:
         comeca, acaba = data - timedelta(days=epocas.DIAS_DA_EPOCA), data - timedelta(days=epocas.PARA_ANTES_DA_EPOCA)
         linhas.append(f"{nome} ({data:%d/%m}), {sum(video.get('epoca') == nome for video in livres)} na fila, para postar de "
                       f"{comeca:%d/%m} a {acaba:%d/%m}")
-    do_comercial = data_do_comercial(agora)
-    return (f"📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: {'; '.join(linhas)}."
-            + (f" Uma madrugada sim e outra não, faço também um vídeo com a foto do anúncio ({do_comercial[1]})." if do_comercial else ""))
+    do_comercial, clima = " ou ".join(nome for _data, nome in datas_do_comercial(agora)), epocas.estacao(agora)[1]
+    return ((f"📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: {'; '.join(linhas)}.\n" if linhas else "")
+            + f"🌤️ <b>O clima de agora ({clima.lower()}):</b> procuro também o que ele faz vender mais, "
+              f"{sum(video.get('epoca') == clima for video in livres)} na fila."
+            + (f" Uma madrugada sim e outra não, faço também um vídeo com a foto do anúncio ({do_comercial})." if do_comercial else ""))
 
 
 def para_o_claude(livres):

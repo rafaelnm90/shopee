@@ -38,6 +38,30 @@ def test_a_busca_comeca_antes_da_preferencia():
     assert nomes("2027-01-30 12:00") == ["Carnaval", "Dia da Mulher"]
 
 
+@pytest.mark.parametrize("dia, fim, nome", [
+    ("2026-12-20 23:59", date(2026, 12, 20), "Primavera"), ("2026-12-21 00:00", date(2027, 3, 19), "Verão"),
+    ("2026-12-31 12:00", date(2027, 3, 19), "Verão"), ("2027-01-01 00:00", date(2027, 3, 19), "Verão"),
+    ("2027-03-20 12:00", date(2027, 6, 20), "Outono"), ("2027-06-21 12:00", date(2027, 9, 21), "Inverno"),
+    ("2027-09-22 12:00", date(2027, 12, 20), "Primavera")])
+def test_a_estacao_de_agora_no_brasil(dia, fim, nome):
+    assert epocas.estacao(_dia(dia)) == epocas.estacao(_dia(dia).date()) == (fim, nome)
+    assert epocas.ate_quando(fim, nome) == fim and epocas.ate_quando(date(2027, 2, 1), "Volta às Aulas") == date(2027, 1, 29)
+
+
+def test_cada_estacao_tem_o_que_procurar_e_ja_vende_a_que_vem():
+    # Pedido do Rafael (30/12/2026): no outono, o agasalho, "antes do frio", e na primavera, a sunga, "antes do calor".
+    nomes = {nome for _dia, nome in epocas.COMECO_DAS_ESTACOES}
+    assert set(epocas.PALAVRAS_DO_CLIMA) == set(epocas.NO_CLIMA) == nomes and not nomes & set(epocas.PALAVRAS)
+    for nome in nomes:
+        na_shopee, nas_legendas = epocas.na_shopee(nome), epocas.nas_legendas(nome)
+        assert len(na_shopee) >= 12 and len(set(na_shopee)) == len(na_shopee) and len(nas_legendas) >= 12
+        assert all(busca == busca.strip().lower() and 1 <= len(busca.split()) <= 5 for busca in na_shopee + nas_legendas)
+    do_calor, do_frio = {"sunga", "ventilador", "biquíni"}, {"cobertor", "aquecedor", "moletom"}
+    for nome, tem, nao_tem in (("Verão", do_calor, do_frio), ("Primavera", do_calor, do_frio), ("Outono", do_frio, do_calor),
+                               ("Inverno", do_frio, do_calor)):
+        assert tem <= set(epocas.na_shopee(nome)) and not nao_tem & set(epocas.na_shopee(nome)), nome
+
+
 def test_as_festas_que_passaram():
     festas = epocas.festas_que_passaram
     assert festas(_dia("2026-12-24 12:00")) == [] and festas(_dia("2027-01-17 12:00")) == []

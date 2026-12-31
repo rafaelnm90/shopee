@@ -331,7 +331,7 @@ def test_cada_aviso_na_central_vai_no_lugar_de_um_achadinho(bm, envio, conversao
     async def escolher(palavras):
         buscados.append(palavras)
         return None, ""
-    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca"):
+    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca", "achadinho_do_clima"):
         monkeypatch.setattr(bm, nome, nada)
     monkeypatch.setattr(bm, "escolher_achadinho", escolher)
     monkeypatch.setattr(bm, "sortear_nichos_organico", lambda nichos, config: nichos * 2)

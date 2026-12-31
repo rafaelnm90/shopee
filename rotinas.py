@@ -14,6 +14,7 @@ import os
 import sys
 from datetime import date, datetime
 
+import epocas
 import etiquetas_dos_links
 
 # Cada uma tem o seu texto no bot_mestre.disparar_mensagem (o tests/test_rotinas.py confere).
@@ -136,9 +137,8 @@ def epoca_do_ano(hoje):
     "24/12, no verão, com as escolas de férias": o dia e a época do ano no Brasil, para um texto da IA não falar de uma coisa
     de outra época (em 23/12/2026, a chamada de um tênis infantil dizia "prontos pra aula").
     """
-    dia = (hoje.month, hoje.day)
-    estacao = ("no verão" if dia >= (12, 21) or dia < (3, 20) else "no outono" if dia < (6, 21)
-               else "no inverno" if dia < (9, 22) else "na primavera")
+    dia, nome = (hoje.month, hoje.day), epocas.estacao(hoje)[1].lower()
+    estacao = f"{'na' if nome == 'primavera' else 'no'} {nome}"
     escolas = (", com as escolas de férias" if dia >= (12, 15) or hoje.month == 7 else
                ", com as escolas de férias até a volta às aulas, em fevereiro" if hoje.month == 1 else "")
     return f"{hoje:%d/%m}, {estacao}{escolas}"

@@ -253,7 +253,7 @@ def test_o_achadinho_que_parece_replica_da_lugar_ao_proximo_e_nao_volta(bm, monk
 
     async def nenhum():
         return None
-    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca"):
+    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca", "achadinho_do_clima"):
         monkeypatch.setattr(bm, nome, nenhum)
     monkeypatch.setattr(bm, "buscar_ofertas_shopee", ofertas)
     monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: False)
@@ -462,6 +462,26 @@ def test_uma_vez_por_dia_o_achadinho_e_de_um_produto_da_proxima_data(bm, monkeyp
     assert dia("2027-01-05 15") is None and len(buscas) == 2             # os outros do dia seguem pela busca do nicho
     assert dia("2027-01-06 10")["itemId"] == 5
     assert dia("2027-02-05 10") is None and "fantasia carnaval" in buscas
+
+
+def test_dois_achadinhos_por_dia_sao_do_clima_de_agora_ou_do_que_vem_ai(bm, monkeypatch):
+    # Pedido do Rafael (30/12/2026): o ventilador no verão, e o cobertor já no outono.
+    from datetime import datetime
+    buscas = []
+
+    async def buscar(palavra, limite):
+        buscas.append(palavra)
+        return [_oferta(5, 30)]
+    monkeypatch.setattr(bm, "buscar_ofertas_shopee", buscar)
+    monkeypatch.setattr(bm.random, "sample", lambda lista, quantos: list(lista)[-quantos:])
+
+    def dia(texto):
+        return rodar(bm.achadinho_do_clima(datetime.strptime(texto, "%Y-%m-%d %H").replace(tzinfo=bm.fuso_horario)))
+    assert dia("2027-01-05 09")["itemId"] == 5 and set(buscas) <= set(bm.epocas.na_shopee("Verão"))
+    assert dia("2027-01-05 14") is None and dia("2027-01-05 15")["itemId"] == 5 and dia("2027-01-05 21") is None and len(buscas) == 2
+    assert dia("2027-04-20 09")["itemId"] == 5 and buscas[-1] in bm.epocas.na_shopee("Outono")
+    assert consultar("SELECT GROUP_CONCAT(resultado || ' ' || detalhe) FROM registro_processos WHERE processo = ?",
+                     bm.PROCESSO_DO_CLIMA) == ("oferta achada Verão,oferta achada Verão,oferta achada Outono",)
 
 
 @pytest.mark.parametrize("resposta, topicos", [("2", [4, 247]), ("", [247])])

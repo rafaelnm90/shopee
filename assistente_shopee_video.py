@@ -672,7 +672,7 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         + vendas_dele.contagem_dos_caros(opcoes, primeiro), ok=True)
     return [dict(opcao["video"], escolha=dict(
         {campo: opcao.get(campo) for campo in ("valor", "preco", "vendas", "nota", "epoca", "mais_vendido", "tendencia", "cupom", "campeao",
-                                               "do_dia", "destaques")},
+                                               "clima", "do_dia", "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA, passou=bool(opcao.get("passou")),
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
         irmao=videos_dos_campeoes.irmao_de(opcao["video"]["id"]),
@@ -736,6 +736,7 @@ def linha_da_escolha(escolha):
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else
               "é um dos que mais cresceram na semana na Shopee Vídeo" if escolha.get("tendencia") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
+              f"combina com o clima de agora ({escolha['clima'].lower()})" if escolha.get("clima") else "",
               f"é do mesmo tipo de um produto que já vendeu {escolha['irmao']} unidades pelos seus vídeos" if escolha.get("irmao") else
               "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else
               "é de uma das lojas que mais pagam comissão na Shopee" if escolha.get("que_mais_paga") else "",
