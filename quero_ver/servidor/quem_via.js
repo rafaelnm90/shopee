@@ -15,8 +15,8 @@
  *   `adivinhar` é que ainda se pode perguntar se é o que ela tinha parado nele, o `sabido`, quanto desse tempo as fotos da tela já
  *   disseram o que era, até a hora `sabeAte`, e o `fechado`, que dali em diante ela disse o que via;
  * - `calados`: o que ela já disse que não era com ela, por TV, e até que horas ninguém pergunta;
- * - `contam`: os aplicativos em que uma Fire TV já disse se algo tocava: {em, caladaEm}, a última vez e a primeira olhada depois
- *   dela sem dizer nada;
+ * - `contam`: os aplicativos em que a TV vista pela depuração já disse se algo tocava: {em, caladaEm}, a última vez e a primeira
+ *   olhada depois dela sem dizer nada;
  * - `nada`: quantas vezes seguidas ela disse, de um streaming com canais ao vivo, que não viu nele nada da lista;
  * - `deManha`: os avisos do que foi marcado de madrugada sem ninguém dizer que era ela, que esperam a manhã;
  * - `leu`: o que estava escrito por último na tela de cada TV (a_fundo.js): {em, titulo, temporada, episodio, posicao, duracao}.

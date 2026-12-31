@@ -1,7 +1,7 @@
 /**
- * O aplicativo da Fire TV que não conta ao Android o que está tocando. O ajudante, da versão 6 em diante, lê nele o que se pede
- * daqui, pelo nome (AFundo.java): o `som`, se ele toca alguma coisa; as `partes`, as telas de que é feito, com o que cada uma recebeu
- * para mostrar; e a `tela`, o que está escrito nela, com o que ela tem dentro em `feita`.
+ * O aplicativo que não conta ao Android o que está tocando, na Fire TV e na Google TV vista pela depuração. O ajudante, da versão 6 em
+ * diante, lê nele o que se pede daqui, pelo nome (AFundo.java): o `som`, se ele toca alguma coisa; as `partes`, as telas de que é feito,
+ * com o que cada uma recebeu para mostrar; e a `tela`, o que está escrito nela, com o que ela tem dentro em `feita`.
  *
  * O som diz se ele está tocando ou em pausa. A tela, enquanto os controles do vídeo estão à vista, diz o título, o episódio e o
  * ponto; um título escrito sem eles pode ser só um cartaz do catálogo ou um programa dos canais ao vivo.
