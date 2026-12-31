@@ -44,6 +44,11 @@ public final class Olheiro extends Service {
     }
 
     @Override public synchronized int onStartCommand(Intent pedido, int marcas, int numero) {
+        ultimoPedido = numero;
+        olharJa = true;
+        notifyAll();
+        // No meio de um turno, o aviso já está à vista: até a próxima olhada, ele continua com o que a última disse.
+        if (turno != null) return START_STICKY;
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(Avisos.FIXO, Avisos.fixo(this, comecando()), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
             else startForeground(Avisos.FIXO, Avisos.fixo(this, comecando()));
@@ -53,14 +58,9 @@ public final class Olheiro extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        ultimoPedido = numero;
-        olharJa = true;
-        notifyAll();
-        if (turno == null) {
-            olhando = true;
-            turno = new Thread(this::olharSempre, "olheiro");
-            turno.start();
-        }
+        olhando = true;
+        turno = new Thread(this::olharSempre, "olheiro");
+        turno.start();
         return START_STICKY;
     }
 
