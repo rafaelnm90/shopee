@@ -8478,6 +8478,36 @@ def aulas_guardadas():
                   and not _sendo_escrita(os.path.join(PASTA_DAS_AULAS, nome)))
 
 
+def trechos_sem_som(arquivo, segundos):
+    """
+    [[início, fim]], em segundos inteiros, de cada trecho sem som nenhum da gravação, do primeiro ao último segundo dela; [] sem nenhum e
+    None quando não dá para medir. O que falta de som da aula sai deles (falta_de_som).
+    """
+    trechos = videos.trechos_sem_som(arquivo, minimo=5)
+    if trechos is None:
+        return None
+    return [[round(inicio), round(fim if fim is not None else max(segundos or 0, inicio))] for inicio, fim in trechos]
+
+
+def falta_de_som(info, segundos_da_aula=None):
+    """
+    (quantos segundos da aula ficaram sem som, [início, fim] do maior trecho) pelos números do aula.json dela (info). O gravador liga antes
+    do play e para depois do fim: esses pedaços não contam (ANTES_DO_PLAY e DEPOIS_DO_FIM). O vídeo que para para carregar segue do mesmo
+    ponto: com a duração certa da aula (segundos_da_aula), o que tem som ainda fecha com ela, e nada falta. (0, None) com o som inteiro.
+    """
+    gravados, calados = info.get("segundos") or 0, info.get("sem_som") or []
+    faltas = []
+    for inicio, fim in calados:
+        perdoado = ANTES_DO_PLAY if inicio <= 1 else DEPOIS_DO_FIM if fim >= gravados - 1 else 0
+        faltas.append((fim - inicio - perdoado, [inicio, fim]))
+    faltas = [falta for falta in faltas if falta[0] > 0]
+    falta = sum(segundos for segundos, _trecho in faltas)
+    if segundos_da_aula:
+        com_som = gravados - sum(fim - inicio for inicio, fim in calados)
+        falta = min(falta, max(0, segundos_da_aula - com_som))
+    return (falta, max(faltas)[1]) if falta else (0, None)
+
+
 def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     """
     A aula gravada vira, na pasta das aulas, a fala (fala.txt) e as fotos da tela com o texto de cada uma (as folhas
@@ -8502,7 +8532,7 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
             "fotos_repetidas": contagem.get("repetidas"), "fotos_parecidas": contagem.get("parecidas"),
             "recortada": bool(recorte),
             "deitada": video_deitado(arquivo), "palavras": palavras, "problema": problema(medidos, palavras),
-            "todos_os_segundos": todos}
+            "sem_som": trechos_sem_som(arquivo, medidos.get("segundos")), "todos_os_segundos": todos}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     apagar_a_gravacao(arquivo)
@@ -9727,16 +9757,21 @@ COBERTURA_MINIMA, COBERTURA_MAXIMA = 0.9, 1.15
 # que passa da lista em mais de 15% e de SOBRA_DO_GRAVADOR segundos é olhada (o vídeo parado no meio ou recomeçado).
 SOBRA_DO_GRAVADOR = 60
 PALAVRAS_POR_MINUTO_MINIMAS = 5
+# O som da aula inteira, do primeiro ao último segundo (pedido do Rafael, 31/12/2026: "tenha garantia de que teve áudio a aula inteira"; a
+# aula que começa muda e só ganha o som na metade não serve): o que o gravador pega antes do play e depois do fim, e quantos segundos da
+# aula sem som pedem o olhar e a gravação de novo.
+ANTES_DO_PLAY, DEPOIS_DO_FIM, SEM_SOM_A_MAIS, SEM_SOM_DEMAIS = 15, 45, 10, 60
 REFAZER, OLHAR = "refazer", "olhar"
 PASTA_DE_AULA = re.compile(r"(\d{8}-\d{6})-c(\d{2})-a(\d{3})")
 
 
-def suspeitas_da_gravacao(info, segundos_da_lista=None):
+def suspeitas_da_gravacao(info, segundos_da_lista=None, exata=True):
     """
     [(o que fazer, porquê fixo)] da aula guardada, pelos números do aula.json dela (info); [] quando ela serve.
     REFAZER: o problema da gravação, a mais curta que a lista (segundos_da_lista) ou a página sem as telas. OLHAR: a
     mais longa que a lista além da sobra do gravador, a fala quase nenhuma (a aula pode ser só música ou tela) e o
-    vídeo sem as fotos da tela.
+    vídeo sem as fotos da tela. O pedaço da aula sem som (falta_de_som) é REFAZER a partir de SEM_SOM_DEMAIS segundos, e
+    OLHAR abaixo disso; exata=False quando a duração da lista é arredondada.
     """
     suspeitas = [(REFAZER, info["problema"])] if info.get("problema") else []
     tipo = info.get("tipo")
@@ -9754,6 +9789,10 @@ def suspeitas_da_gravacao(info, segundos_da_lista=None):
             suspeitas.append((REFAZER, f"mais curta que a lista ({cobertura:.0%})"))
         elif cobertura > COBERTURA_MAXIMA and gravados - segundos_da_lista > SOBRA_DO_GRAVADOR:
             suspeitas.append((OLHAR, f"mais longa que a lista ({cobertura:.0%})"))
+    falta, trecho = falta_de_som(info, segundos_da_lista if exata else None)
+    if falta > SEM_SOM_A_MAIS:
+        suspeitas.append((REFAZER if falta >= SEM_SOM_DEMAIS else OLHAR,
+                          f"{falta} s da aula sem som, o maior trecho de {trecho[0]} a {trecho[1]} s"))
     minutos = gravados / 60
     if minutos >= 1 and (info.get("palavras") or 0) < PALAVRAS_POR_MINUTO_MINIMAS * minutos:
         suspeitas.append((OLHAR, f"quase sem fala ({info.get('palavras') or 0} palavra(s) em {minutos:.0f} min)"))

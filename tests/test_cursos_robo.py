@@ -4690,6 +4690,9 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
         return 12.5
 
     monkeypatch.setattr(cursos_robo, "guardar_os_segundos", guardar_os_segundos)
+    # O som, do primeiro ao último segundo, medido antes de a gravação sair.
+    monkeypatch.setattr(cursos_robo.videos, "trechos_sem_som", lambda arquivo, minimo: os.path.exists(arquivo) and [
+        (0.0, 12.4), (59.6, 193.8), (1779.2, None)])
     video = tmp_path / "aula.mkv"
     video.write_bytes(b"video")
     player = tmp_path / "aula.mkv.player.json"
@@ -4701,7 +4704,7 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     assert info == {"curso": 1, "aula": 7, "gravada_em": "2026-11-23 23:30:00", "fim": "o vídeo parou",
                     "segundos": 1800, "som": -20.0, "brilho": 90, "folhas": 18, "fotos": 52, "fotos_candidatas": 52,
                     "fotos_repetidas": 7, "fotos_parecidas": None, "recortada": True, "deitada": False, "palavras": 4100, "problema": "",
-                    "todos_os_segundos": 12.5}
+                    "sem_som": [[0, 12], [60, 194], [1779, 1800]], "todos_os_segundos": 12.5}
     assert json.loads((tmp_path / "aulas" / os.path.basename(pasta) / "aula.json").read_text()) == info
     assert cursos_robo.aulas_guardadas() == ["20261123-233000-c01-a007"]
     # Sem o lugar anotado, a tela inteira.
@@ -7637,6 +7640,32 @@ def test_as_suspeitas_de_cada_gravacao_pelos_numeros():
     assert cursos_robo.suspeitas_da_gravacao({"tipo": cursos_robo.SEM_VIDEO, "telas": 0}) == [
         ("refazer", "sem as telas da página")]
     assert cursos_robo.suspeitas_da_gravacao({"tipo": cursos_robo.PAGINA_DA_VIDEOAULA, "telas": 4}) == []
+
+
+def test_a_aula_tem_de_ter_som_do_primeiro_ao_ultimo_segundo():
+    # Pedido do Rafael (31/12): "tenha garantia de que teve áudio a aula inteira, que às vezes pode pegar que no começo não saiu áudio".
+    def gravada(sem_som, segundos=625):
+        return {"segundos": segundos, "palavras": 900, "folhas": 9, "sem_som": sem_som}
+
+    # O gravador liga antes do play e para depois do fim: a aula de 600 s inteira com som.
+    inteira = gravada([[0, 5], [605, 625]])
+    assert cursos_robo.falta_de_som(inteira, 600) == cursos_robo.falta_de_som(inteira) == (0, None)
+    assert cursos_robo.suspeitas_da_gravacao(inteira, 600) == cursos_robo.suspeitas_da_gravacao(inteira) == []
+    # O começo mudo, com o som ligado só na metade: a gravação não serve, com ou sem a duração da lista.
+    metade = gravada([[0, 305], [605, 625]])
+    assert cursos_robo.falta_de_som(metade, 600) == (290, [0, 305]) and cursos_robo.falta_de_som(metade) == (290, [0, 305])
+    assert cursos_robo.suspeitas_da_gravacao(metade, 600) == [("refazer", "290 s da aula sem som, o maior trecho de 0 a 305 s")]
+    # O som que some no fim, e o que some por pouco tempo no meio, que o Claude olha.
+    assert cursos_robo.suspeitas_da_gravacao(gravada([[0, 5], [400, 625]]), 600) == [
+        ("refazer", "180 s da aula sem som, o maior trecho de 400 a 625 s")]
+    assert cursos_robo.suspeitas_da_gravacao(gravada([[0, 5], [100, 130], [300, 312], [605, 625]]), 600) == [
+        ("olhar", "42 s da aula sem som, o maior trecho de 100 a 130 s")]
+    # O vídeo que parou para carregar seguiu do mesmo ponto: o que tem som ainda fecha com a duração da aula. Sem a duração certa, é olhado.
+    carregou = gravada([[0, 5], [66, 194], [733, 753]], 753)
+    assert cursos_robo.falta_de_som(carregou, 600) == (0, None) and cursos_robo.suspeitas_da_gravacao(carregou, 600)[1:] == []
+    assert ("refazer", "128 s da aula sem som, o maior trecho de 66 a 194 s") in cursos_robo.suspeitas_da_gravacao(carregou, 600, exata=False)
+    # A gravação de antes dessa medida, e a que não deu para medir.
+    assert cursos_robo.falta_de_som({"segundos": 625}, 600) == cursos_robo.falta_de_som(gravada(None), 600) == (0, None)
 
 
 def test_o_claude_guarda_o_endereco_de_cada_curso_pelo_explorar(bm):

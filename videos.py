@@ -1480,6 +1480,34 @@ def _medir_o_volume(caminho, timeout):
     return medido if medido is not None and math.isfinite(medido) else None
 
 
+# O vídeo parado para carregar grava o silêncio do aparelho (-91 dB); a pausa de quem fala ainda tem o barulho do lugar.
+NIVEL_SEM_SOM_DB = -85
+
+
+def trechos_sem_som(caminho, minimo=10, timeout=900):
+    """
+    [(início, fim)], em segundos, dos trechos do vídeo sem som nenhum (abaixo de NIVEL_SEM_SOM_DB) por minimo segundos ou mais, na
+    ordem; [] sem nenhum. None quando não dá para medir. O trecho que vai até o fim do arquivo vem com o fim None.
+    """
+    try:
+        feito = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, "-vn", "-af",
+                                f"silencedetect=noise={NIVEL_SEM_SOM_DB}dB:d={minimo}", "-f", "null", "-"],
+                               capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if feito.returncode != 0:
+        return None
+    erro = getattr(feito, "stderr", b"") or b""
+    erro = erro.decode("utf-8", "replace") if isinstance(erro, bytes) else str(erro)
+    trechos = []
+    for qual, segundos in re.findall(r"silence_(start|end): (-?[\d.]+)", erro):
+        if qual == "start":
+            trechos.append((max(0.0, float(segundos)), None))
+        elif trechos and trechos[-1][1] is None:
+            trechos[-1] = (trechos[-1][0], float(segundos))
+    return trechos
+
+
 # A nota do ffmpeg para quanto a imagem mudou de um quadro ao outro (0 a 1): o corte seco passa de 0,3; a passagem rápida de uma
 # cena a outra fica perto de 0,2, e a câmera que anda, abaixo disso.
 MENOR_TROCA, TROCA_JUNTA_S = 0.18, 0.25
