@@ -82,7 +82,8 @@ async function falarPortugues() {
   dizer("a TV segue noutro idioma:", tv.escrito());
   await entrar((nome) => /^(System|Device Preferences)$/.test(nome));
   await entrar((nome) => /^Languages?$/.test(nome));
-  await entrar((nome) => /^Português \(Brasil\)$/i.test(nome));
+  // Há TV que põe o país noutra lista, depois do idioma.
+  if (/^Português$/i.test(await entrar((nome) => /^Português( \(Brasil\))?$/i.test(nome)))) await entrar((nome) => nome === "Brasil");
   await esperar(10_000);
   await abrir();
 }
