@@ -2038,17 +2038,18 @@ def passar_para_a_seguinte(d, pausa=None):
 # que a noite já guardou de cada uma e o check do Claude (pedidos do Rafael de 24/11/2026).
 ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3)
 # Os cursos da plataforma nova (P403 1 e P418 2), depois destes, no mesmo mapa e com os números daqui, na ordem da P403 1:
-# os 4 bônus (a mentoria em grupo, o canal de vídeos e os 2 e-books), a formação antiga (só as aulas que a edição nova,
-# o curso 2, não tem) e o curso guardado 1. Depois deles, os 5 produtos da plataforma nova que repetem cursos daqui
-# (P432: todos menos os 2 de criptomoedas), de 27 a 31, só com as aulas que o curso daqui não tem
-# (cursos_plataforma_nova.REPETEM_OS_DE_ANTES). A abertura e a gravação de cada aula ficam no cursos_plataforma_nova.
+# os 4 bônus (a mentoria em grupo, o canal de vídeos e os 2 e-books), a formação antiga e o curso guardado 1. Depois deles, os 5
+# produtos da plataforma nova que repetem cursos daqui (P432: todos menos os 2 de criptomoedas), de 27 a 31
+# (cursos_plataforma_nova.REPETEM_OS_DE_ANTES). Do que um curso daqui já tem, só fica de fora o vídeo igual no segundo
+# (cursos_plataforma_nova.repetida_por_conferir). A abertura e a gravação de cada aula ficam no cursos_plataforma_nova.
 # Decisão do Rafael (P403 1 e P418 2): DECISOES.md, Trabalho com o Claude.
 # Decisão do Rafael (P432): DECISOES.md, Monitor, deploy e servidor.
 CURSOS_DA_PLATAFORMA_NOVA = (21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31)
 # E, depois deles, os produtos dos outros dois cursos guardados no bot, cada um num site (cursos_guardados): de 32 a 37, os 6 do
-# guardado 2 que têm a ver com as vendas e a edição, e 38 e 39, os 2 do guardado 3. O que cada número é fica só no banco.
-# Pedidos do Rafael (13/12, 16/12 e 25/12/2026): DECISOES.md, Trabalho com o Claude.
-CURSOS_GUARDADOS = (32, 33, 34, 35, 36, 37, 38, 39)
+# guardado 2 que têm a ver com as vendas e a edição, 38 e 39, os 2 do guardado 3, e 40, o de inteligência artificial que o
+# Rafael tinha no site do guardado 2 e não lembrava (31/12/2026). O que cada número é fica só no banco.
+# Pedidos do Rafael (13/12, 16/12, 25/12 e 31/12/2026): DECISOES.md, Trabalho com o Claude.
+CURSOS_GUARDADOS = (32, 33, 34, 35, 36, 37, 38, 39, 40)
 TODOS_OS_CURSOS = ORDEM_DOS_CURSOS + CURSOS_DA_PLATAFORMA_NOVA + CURSOS_GUARDADOS
 CHAVE_DO_MAPA = "curso_mapa"
 
@@ -2284,7 +2285,8 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
                 aula["vista_em"] = momento
                 aula.pop(MANDADA_REFAZER, None)
             else:
-                for chave in ("gravada_em", "sem_video", "vista_em"):
+                # A repetida de outro curso (cursos_plataforma_nova.FORA) também volta à fila quando é mandada gravar.
+                for chave in ("gravada_em", "sem_video", "vista_em", "fora"):
                     aula.pop(chave, None)
                 aula[MANDADA_REFAZER] = True
             mudadas += 1
@@ -8807,6 +8809,9 @@ SEM_O_MUDO = "o celular não ficou mudo antes de abrir a aula"
 # vez segue; a videoaula gravada inteira fica só com a página sem guardar.
 LIGACAO_CAIU = "a ligação com a leitura da tela do celular caiu"
 PAGINA_SEM_GUARDAR = "página sem guardar"
+SEM_AULA_POR_GRAVAR = "nenhuma aula por gravar"
+# Os vídeos que repetem os de outro curso, conferidos no segundo antes de ficarem de fora (cursos_plataforma_nova).
+PROCESSO_DAS_REPETIDAS = "aulas repetidas conferidas"
 # A tela sempre em pé (P301 2, 26/11/2026; DECISOES.md, Trabalho com o Claude): deitada, a página da aula não mostra a
 # lista de aulas. Posta em pé, o Chrome leva um instante para desenhar a página de novo.
 PROCESSO_DA_TELA = "tela do celular"
@@ -8876,13 +8881,15 @@ def pode_comecar_a_noite(agora=None):
 def _aula_da_plataforma_nova():
     """
     Alguma aula dos cursos da plataforma nova por gravar, com o caminho da gravação, depois dos de antes, ou o curso
-    novo da vez sem a lista, que a própria vez lê (cursos_plataforma_nova)? E, depois deles, o mesmo nos outros dois
-    cursos guardados (cursos_guardados).
+    novo da vez sem a lista, que a própria vez lê (cursos_plataforma_nova)? Ou um vídeo repetido de outro curso ainda por conferir
+    (repetida_por_conferir)? E, depois deles, o mesmo nos outros dois cursos guardados (cursos_guardados).
     """
     if curso_sem_a_lista():
         return False
     import cursos_guardados   # aqui dentro: os módulos novos importam este
     import cursos_plataforma_nova
+    if cursos_plataforma_nova.repetida_por_conferir():
+        return True
     for modulo in (cursos_plataforma_nova, cursos_guardados):
         da_vez = modulo.aula_por_gravar()
         if da_vez:
@@ -9232,18 +9239,10 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                                              f"curso)", ok=None)
     except Exception as e:
         print(f"aulas de fora dos cursos novos: não foram remarcadas ({type(e).__name__})")
-    try:
-        import cursos_guardados
-        for numero, antes, depois in cursos_guardados.remarcar_as_de_fora():
-            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, FORA_REMARCADAS,
-                                         f"curso {numero}: {antes} → {depois} aula(s) de fora (já vistas noutro "
-                                         f"curso)", ok=None)
-    except Exception as e:
-        print(f"aulas de fora dos cursos guardados: não foram remarcadas ({type(e).__name__})")
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
     gravadas = metade = falhas = sem_video = sem_player = videos_gravados = 0
-    motivo = "nenhuma aula por gravar"
+    motivo = SEM_AULA_POR_GRAVAR
     aberta, pular, com_caso, voltas, videos_pulados, listas_lidas = None, set(), False, 0, set(), set()
     try:
         while True:
@@ -9279,8 +9278,17 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
             da_vez = (CURSO_DO_YOUTUBE, video[0]) if video else aula_por_gravar(pular=pular)
             nova = None
             if not da_vez and not curso_sem_a_lista():
-                # Depois dos cursos de antes, os da plataforma nova, na ordem da P403 1 (cursos_plataforma_nova).
+                # Depois dos cursos de antes, os da plataforma nova, na ordem da P403 1 (cursos_plataforma_nova). Antes deles, os vídeos
+                # que repetem os de outro curso são conferidos no segundo: o que não bate entra na fila da gravação.
                 import cursos_plataforma_nova as nova
+                if nova.repetida_por_conferir():
+                    if not conectado() and not _reconectado(reconectar):
+                        motivo = "o celular desconectado"
+                        break
+                    motivo = _conferir_as_repetidas(nova, conectar, trava, pausa) or motivo
+                    if motivo != SEM_AULA_POR_GRAVAR:
+                        break
+                    continue
                 da_vez = nova.aula_por_gravar(pular=pular)
                 sem_lista = None if da_vez else nova.curso_sem_a_lista()
                 if not da_vez and not sem_lista and not nova.curso_sem_preparo():
@@ -9302,11 +9310,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         nova.anotar_a_lista_nao_lida(sem_lista)
                     continue
                 if not da_vez:
-                    motivo = nova.curso_sem_preparo() or "nenhuma aula por gravar"
+                    motivo = nova.curso_sem_preparo() or SEM_AULA_POR_GRAVAR
                     break
             if not da_vez:
                 sem_lista = curso_sem_a_lista()
-                motivo = f"o curso {sem_lista} sem a lista das aulas" if sem_lista else "nenhuma aula por gravar"
+                motivo = f"o curso {sem_lista} sem a lista das aulas" if sem_lista else SEM_AULA_POR_GRAVAR
                 break
             if not conectado() and not _reconectado(reconectar):
                 motivo = "o celular desconectado"
@@ -9592,6 +9600,61 @@ def _ler_a_lista_da_plataforma_nova(nova, numero, conectar, trava, pausa):
             except Exception as e:
                 print(f"caso da lista: não foi guardado ({type(e).__name__})")
         return lida, detalhe
+
+
+def _conferir_as_repetidas(nova, conectar, trava, pausa):
+    """
+    Uma volta da conferência dos vídeos que repetem os de outro curso (cursos_plataforma_nova.conferir_as_repetidas), com o celular
+    preparado como para uma aula: mudo, o Menu de acessibilidade e o Chrome em pé. Nada toca. A ligação com a leitura da tela que cai no
+    meio é religada uma vez, e o que já foi conferido fica guardado. Devolve o porquê fixo de a vez parar, ou "" para seguir.
+    """
+    with trava() as livre:
+        if not livre:
+            return "o celular com o robô"
+        anotar_o_sinal()
+        inicio = _texto(_agora())
+
+        def vigiar():
+            anotar_o_sinal()
+            if parada_pedida():
+                return PARADA_POR_SINAL
+            if pediram_o_celular(inicio):
+                return PEDIRAM_O_CELULAR
+            if pedido_entre_as_aulas():
+                return ENTRE_AS_AULAS
+            return "" if _madrugada_agora() else "a madrugada acabou"
+        for tentativa in range(1, TENTATIVAS_DA_LISTA + 1):
+            try:
+                d = conectar()
+                if not calar_o_celular(d):
+                    return SEM_O_MUDO
+                menu_do_curso(d, pausa)
+                if chrome_em_pe(d, pausa) == CHROME_DEITADO:
+                    return CHROME_DEITADO
+                contas, parou = nova.conferir_as_repetidas(d, pausa, vigiar)
+                _anotar_as_repetidas(nova, contas)
+                return parou
+            except Exception as e:
+                if not ligacao_caiu(e):
+                    raise
+                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DAS_REPETIDAS, LIGACAO_CAIU,
+                                             f"{type(e).__name__} em {lugar_do_erro(e)}", ok=False)
+                if tentativa < TENTATIVAS_DA_LISTA:
+                    pausa(ESPERA_DA_RELIGACAO)
+        return LIGACAO_CAIU
+
+
+def _anotar_as_repetidas(nova, contas):
+    """O registro da volta da conferência, por curso: quantas bateram no segundo, quantas vão ser gravadas e quantas faltam."""
+    for numero, resultados in contas.items():
+        iguais, diferentes = resultados.get(nova.IGUAL, 0), resultados.get(nova.DIFERENTE, 0)
+        sem_abrir = "; ".join(f"{quantas} sem conferir ({porque})" for porque, quantas in resultados.items()
+                              if porque not in (nova.IGUAL, nova.DIFERENTE))
+        registro_processos.registrar(
+            REGISTRO_DO_CURSO, PROCESSO_DAS_REPETIDAS, "conferidas" if iguais or diferentes else "não abriram",
+            f"curso {numero}: {iguais} com a mesma duração, {diferentes} com outra (vão ser gravadas)"
+            f"{'; ' + sem_abrir if sem_abrir else ''}; faltam {nova.repetidas_em_numeros(numero)[1]}",
+            ok=bool(iguais or diferentes))
 
 
 def abrir_aulas(texto_cifrado, valor_chave, destino):

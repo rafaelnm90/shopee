@@ -603,7 +603,7 @@ def test_as_entradas_cifradas_sao_conferidas_e_o_curso_que_nao_veio_fica(bm):
     chave = Fernet.generate_key()
     boa = ENTRADAS["32"]
     for errada, porque in (
-            ({}, "nenhum curso"), ({"26": boa}, "vão de 32 a 39"), ({"32": dict(boa, entradas=[])}, "de 1 a"),
+            ({}, "nenhum curso"), ({"26": boa}, "vão de 32 a 40"), ({"32": dict(boa, entradas=[])}, "de 1 a"),
             ({"32": dict(boa, entradas=["http://site.exemplo/curso"])}, "de 1 a"), ({"32": dict(boa, guardado=0)}, "número dele"),
             ({"32": dict(boa, duracoes={"Aula": 0})}, "duração"), ({"32": dict(boa, aulas=-1)}, "conta de aulas"),
             ({"32": dict(boa, paginas=["site.exemplo"])}, "página para olhar")):
@@ -650,7 +650,7 @@ def test_a_lista_do_site_do_quadro_traz_a_barra_do_endereco_e_as_duracoes_da_lis
     assert d.proibidos == [] and d.recarregada == 0
 
 
-def test_a_lista_so_fica_guardada_com_a_conta_do_site_e_o_bonus_repetido_fica_de_fora(site):
+def test_a_lista_so_fica_guardada_com_a_conta_do_site_e_nenhuma_fica_de_fora(site):
     # No site sem a aba das aulas nem a página do produto, a conta é a que veio com as entradas.
     _com_as_entradas({"38": dict(ENTRADAS["38"], aulas=4)})
     lida, texto = cursos_guardados.preparar_a_lista(site(AULAS_DO_QUADRO, _tela_do_quadro), 38, _nada)
@@ -659,14 +659,10 @@ def test_a_lista_so_fica_guardada_com_a_conta_do_site_e_o_bonus_repetido_fica_de
     _com_as_entradas()
     lida, texto = cursos_guardados.preparar_a_lista(d, 32, _nada)
     assert lida and texto == "curso 32: 3 aula(s) (2 vídeo, 1 documento), 59 min de vídeo por gravar"
-    # Relida, a lista mantém o check; e o mesmo bônus noutro produto (o nome e a duração iguais) não é gravado duas vezes.
+    # Relida, a lista mantém o check, e só conta os minutos do que falta gravar.
     cursos_robo.conferir_as_aulas(32, [1])
-    cursos_guardados.preparar_a_lista(d, 32, _nada)
-    assert cursos_robo.lista_do_curso(32)[0]["vista_em"]
-    fora = cursos_guardados.guardar_a_lista(33, [
-        {"modulo": "BÔNUS", "nome": "Aula dois", "tipo": nova.VIDEO, "segundos": 3199, "endereco": "https://site.exemplo/b/1/1?club=1"},
-        {"modulo": "BÔNUS", "nome": "Aula dois", "tipo": nova.VIDEO, "segundos": 900, "endereco": "https://site.exemplo/b/1/2?club=1"}])
-    assert fora == 1 and [bool(aula.get(cursos_guardados.FORA)) for aula in cursos_robo.lista_do_curso(33)] == [True, False]
+    lida, texto = cursos_guardados.preparar_a_lista(d, 32, _nada)
+    assert cursos_robo.lista_do_curso(32)[0]["vista_em"] and "3 aula(s)" in texto and texto.endswith(", 53 min de vídeo por gravar")
     # Sem as entradas, a lista não sai, e o porquê diz o que falta.
     lida, texto = cursos_guardados.preparar_a_lista(d, 34, _nada)
     assert not lida and cursos_guardados.SEM_AS_ENTRADAS in texto
@@ -677,41 +673,16 @@ def _video(nome, segundos, **mais):
     return dict(aula, **mais)
 
 
-def _de_fora(numero):
-    return [bool(aula.get(cursos_guardados.FORA)) for aula in cursos_robo.lista_do_curso(numero)]
-
-
-def test_o_video_longo_com_a_mesma_duracao_e_o_mesmo_com_outro_nome(bm):
-    cursos_guardados.guardar_a_lista(32, [_video("Aula Bônus de vendas", 6592), _video("Novas formas de vender", 3484), _video("Dica", 300),
-                                          _video("Aula 1", 400)])
-    assert cursos_guardados.guardar_a_lista(33, [
-        _video("PASSO A PASSO PARA VENDER", 6591),            # o longo, com outro nome
-        _video("Novas formas de vender!", 3487),              # o nome (sem a pontuação) e a duração quase igual
-        _video("Outra aula", 3486),                           # a duração perto, mas não igual, e outro nome
-        _video("Outra dica", 300),                            # o curto precisa do nome
-        _video("Dica", 310),                                  # e da duração
-        _video("Aula 2", 401)]) == 2                          # o nome que é só a numeração não diz que é o mesmo
-    assert _de_fora(33) == [True, True, False, False, False, False]
-
-
-def test_o_documento_e_o_texto_repetidos_sao_lidos_de_novo(bm):
-    """Custam um minuto e podem ser outros."""
-    papeis = [{"modulo": "M", "nome": nome, "tipo": tipo, "endereco": "https://site.exemplo/d?club=1"}
-              for nome, tipo in (("Pack", nova.DOCUMENTO), ("Comece aqui", nova.PUBLICACAO))]
-    cursos_guardados.guardar_a_lista(32, papeis)
-    assert cursos_guardados.guardar_a_lista(33, papeis) == 0 and _de_fora(33) == [False, False]
-
-
-def test_a_lista_lida_fora_da_ordem_e_remarcada(bm):
-    """Em 26/12/2026, a do curso 34 foi lida antes da do 33, e o vídeo que os dois têm ficou por gravar duas vezes."""
-    cursos_guardados.guardar_a_lista(34, [_video("O passo a passo", 6591), _video("Só daqui", 1500)])
-    cursos_guardados.guardar_a_lista(33, [_video("Passo a passo", 6592)])
-    assert _de_fora(34) == [False, False]
-    assert cursos_guardados.remarcar_as_de_fora() == [(34, 0, 1)] and _de_fora(34) == [True, False] and _de_fora(33) == [False]
-    assert cursos_guardados.remarcar_as_de_fora() == []
-    # A de antes também saiu da lista: a deste volta a ser gravada.
-    cursos_guardados.guardar_a_lista(33, [_video("Outra coisa", 700)])
-    assert cursos_guardados.remarcar_as_de_fora() == [(34, 1, 0)] and _de_fora(34) == [False, False]
+def test_o_video_que_outro_produto_ja_tem_e_gravado_de_novo(bm):
+    """31/12/2026, às 16h00: "As outras 7 parecem repetidas não, você vai assistir tudo, é para assistir tudo"."""
+    _com_as_entradas({numero: ENTRADAS["32"] for numero in ("32", "33")})
+    cursos_guardados.guardar_a_lista(32, [_video("Passo a passo", 6592), _video("Dica", 300)])
+    cursos_robo.conferir_as_aulas(32, [1, 2])
+    cursos_guardados.guardar_a_lista(33, [_video("Passo a passo", 6592), _video("Só daqui", 700)])
+    assert cursos_guardados.aula_por_gravar() == (33, 1)
+    # A marca de repetida que a regra de antes deixou na lista guardada não segura mais a aula.
+    cursos_robo._mudar_o_curso(33, lambda curso: curso["lista"][0].update({nova.FORA: True}))
+    assert cursos_guardados.aula_por_gravar() == (33, 1)
 
 
 def test_a_pagina_do_produto_da_as_duracoes_e_a_conta_e_abre_a_aula_pelo_botao(site):
@@ -1302,13 +1273,6 @@ def test_a_vez_segue_nos_cursos_guardados_depois_dos_outros_e_le_a_lista_que_fal
     assert vez.feitas == [(32, 1, "página"), (32, 2), (38, 1), (38, 2, "página")] and lidas == [38]
     assert "2 aula(s) gravada(s)" in resumo and "nenhuma aula por gravar" in resumo
     assert not cursos_robo._aula_da_plataforma_nova()
-
-
-def test_a_vez_comeca_remarcando_os_videos_repetidos(vez):
-    _com_as_entradas({numero: ENTRADAS["32"] for numero in ("32", "33")})
-    cursos_guardados.guardar_a_lista(33, [_video("O passo a passo", 6591)])
-    cursos_guardados.guardar_a_lista(32, [_video("Passo a passo", 6592)])
-    assert "1 aula(s) gravada(s)" in vez() and vez.feitas == [(32, 1)] and _de_fora(33) == [True]
 
 
 def test_a_vez_nao_passa_na_frente_da_plataforma_nova(vez, monkeypatch):
