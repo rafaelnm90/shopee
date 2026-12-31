@@ -8812,6 +8812,8 @@ PAGINA_SEM_GUARDAR = "página sem guardar"
 SEM_AULA_POR_GRAVAR = "nenhuma aula por gravar"
 # Os vídeos que repetem os de outro curso, conferidos no segundo antes de ficarem de fora (cursos_plataforma_nova).
 PROCESSO_DAS_REPETIDAS = "aulas repetidas conferidas"
+# As páginas das aulas já vistas que o robô ainda não tinha lido inteiras (cursos_plataforma_nova.ler_as_paginas).
+PROCESSO_DAS_PAGINAS = "páginas das aulas já vistas"
 # A tela sempre em pé (P301 2, 26/11/2026; DECISOES.md, Trabalho com o Claude): deitada, a página da aula não mostra a
 # lista de aulas. Posta em pé, o Chrome leva um instante para desenhar a página de novo.
 PROCESSO_DA_TELA = "tela do celular"
@@ -8882,7 +8884,8 @@ def _aula_da_plataforma_nova():
     """
     Alguma aula dos cursos da plataforma nova por gravar, com o caminho da gravação, depois dos de antes, ou o curso
     novo da vez sem a lista, que a própria vez lê (cursos_plataforma_nova)? Ou um vídeo repetido de outro curso ainda por conferir
-    (repetida_por_conferir)? E, depois deles, o mesmo nos outros dois cursos guardados (cursos_guardados).
+    (repetida_por_conferir)? E, depois deles, o mesmo nos outros dois cursos guardados (cursos_guardados) e, por último, as páginas
+    que faltam ler (pagina_por_ler).
     """
     if curso_sem_a_lista():
         return False
@@ -8899,7 +8902,7 @@ def _aula_da_plataforma_nova():
             return True
         if modulo.curso_sem_preparo():
             return False
-    return False
+    return cursos_plataforma_nova.pagina_por_ler() is not None
 
 
 # O ajudante lê as gravações na unidade própria dele, uma por vez, da mais velha à mais nova: a vez da gravação não
@@ -9282,11 +9285,10 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 # que repetem os de outro curso são conferidos no segundo: o que não bate entra na fila da gravação.
                 import cursos_plataforma_nova as nova
                 if nova.repetida_por_conferir():
-                    if not conectado() and not _reconectado(reconectar):
-                        motivo = "o celular desconectado"
-                        break
-                    motivo = _conferir_as_repetidas(nova, conectar, trava, pausa) or motivo
-                    if motivo != SEM_AULA_POR_GRAVAR:
+                    parou = _volta_sem_gravar(nova, nova.conferir_as_repetidas, _anotar_as_repetidas, conectar, trava, pausa,
+                                              conectado, reconectar)
+                    if parou:
+                        motivo = parou
                         break
                     continue
                 da_vez = nova.aula_por_gravar(pular=pular)
@@ -9311,6 +9313,14 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                     continue
                 if not da_vez:
                     motivo = nova.curso_sem_preparo() or SEM_AULA_POR_GRAVAR
+                    import cursos_plataforma_nova as nova
+                    if motivo == SEM_AULA_POR_GRAVAR and nova.pagina_por_ler():
+                        # Com tudo gravado, as páginas das aulas já vistas que o robô ainda não tinha lido inteiras.
+                        parou = _volta_sem_gravar(nova, nova.ler_as_paginas, _anotar_as_paginas, conectar, trava, pausa, conectado,
+                                                  reconectar)
+                        if not parou:
+                            continue
+                        motivo = parou
                     break
             if not da_vez:
                 sem_lista = curso_sem_a_lista()
@@ -9602,12 +9612,15 @@ def _ler_a_lista_da_plataforma_nova(nova, numero, conectar, trava, pausa):
         return lida, detalhe
 
 
-def _conferir_as_repetidas(nova, conectar, trava, pausa):
+def _volta_sem_gravar(nova, fazer, anotar, conectar, trava, pausa, conectado, reconectar):
     """
-    Uma volta da conferência dos vídeos que repetem os de outro curso (cursos_plataforma_nova.conferir_as_repetidas), com o celular
-    preparado como para uma aula: mudo, o Menu de acessibilidade e o Chrome em pé. Nada toca. A ligação com a leitura da tela que cai no
-    meio é religada uma vez, e o que já foi conferido fica guardado. Devolve o porquê fixo de a vez parar, ou "" para seguir.
+    Uma volta da vez pelas aulas da plataforma nova sem gravar nada: a conferência das repetidas (nova.conferir_as_repetidas) ou a
+    leitura das páginas que faltam (nova.ler_as_paginas), com o celular preparado como para uma aula: mudo, o Menu de acessibilidade e o
+    Chrome em pé. A ligação com a leitura da tela que cai no meio é religada uma vez, e o que já foi feito fica guardado. anotar(nova, contas)
+    vai ao registro. Devolve o porquê fixo de a vez parar, ou "" para seguir.
     """
+    if not conectado() and not _reconectado(reconectar):
+        return "o celular desconectado"
     with trava() as livre:
         if not livre:
             return "o celular com o robô"
@@ -9631,17 +9644,27 @@ def _conferir_as_repetidas(nova, conectar, trava, pausa):
                 menu_do_curso(d, pausa)
                 if chrome_em_pe(d, pausa) == CHROME_DEITADO:
                     return CHROME_DEITADO
-                contas, parou = nova.conferir_as_repetidas(d, pausa, vigiar)
-                _anotar_as_repetidas(nova, contas)
+                contas, parou = fazer(d, pausa, vigiar)
+                anotar(nova, contas)
                 return parou
             except Exception as e:
                 if not ligacao_caiu(e):
                     raise
-                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DAS_REPETIDAS, LIGACAO_CAIU,
+                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, LIGACAO_CAIU,
                                              f"{type(e).__name__} em {lugar_do_erro(e)}", ok=False)
                 if tentativa < TENTATIVAS_DA_LISTA:
                     pausa(ESPERA_DA_RELIGACAO)
         return LIGACAO_CAIU
+
+
+def _anotar_as_paginas(nova, contas):
+    """O registro da volta das páginas, por curso: quantas tinham algo para ler, quantas não, as que não abriram e quantas faltam."""
+    for numero, resultados in contas.items():
+        lidas = resultados.get(nova.COM_ALGO_PARA_LER, 0) + resultados.get(nova.SEM_NADA_EMBAIXO, 0)
+        registro_processos.registrar(
+            REGISTRO_DO_CURSO, PROCESSO_DAS_PAGINAS, "lidas" if lidas else "não abriram",
+            f"curso {numero}: " + ", ".join(f"{quantas} {o_que}" for o_que, quantas in resultados.items())
+            + f"; faltam {nova.paginas_por_ler(numero)}", ok=bool(lidas) or (None if nova.PAGINA_CORTADA in resultados else False))
 
 
 def _anotar_as_repetidas(nova, contas):

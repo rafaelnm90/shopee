@@ -941,11 +941,11 @@ def _rolar(d, pausa, para_cima=False):
     pausa(1)
 
 
-def _ler_a_pagina(d, pasta, pausa):
+def _ler_a_pagina(d, pasta, pausa, lidas=None):
     """
     A página da aula lida do alto ao fim: uma foto de cada tela, o texto na ordem (com os comentários, sem os nomes), os links com o
     endereço (também o que só está escrito no texto, enderecos_no_texto), os anexos e quantos comentários o site diz. (textos,
-    [(texto, endereço)], telas, anexos, a conta ou None).
+    [(texto, endereço)], telas, anexos, a conta ou None). `lidas`, a lista de quem chama, recebe cada tela lida (nova.ver_o_que_mudou).
     """
     textos, links, telas, anexos, antes, ditos = [], [], 0, {}, None, None
     for _ in range(TELAS_DA_PAGINA):
@@ -955,6 +955,8 @@ def _ler_a_pagina(d, pasta, pausa):
             break
         antes = retrato
         telas += 1
+        if lidas is not None:
+            lidas.append(xml)
         ditos = conta_dos_comentarios(xml) if ditos is None else ditos
         cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"tela_{telas:02d}.jpg"))
         textos = cursos_robo.juntar_os_textos(textos, textos_da_pagina(xml))
@@ -1009,7 +1011,9 @@ def guardar_a_aula_sem_video(d, numero, indice, pausa=None, agora=None, vigiar=N
     pasta = nova._pasta_da_aula(numero, indice, momento)
     try:
         _ir_ao_texto(d, pausa)
-        textos, links, telas, anexos, ditos = _ler_a_pagina(d, pasta, pausa)
+        lidas = []
+        textos, links, telas, anexos, ditos = _ler_a_pagina(d, pasta, pausa, lidas)
+        nova.ver_o_que_mudou(d, numero, indice, lidas, _nos)
         links += nova.links_dos_documentos(pasta, nova.nomes_dos_trazidos(anexos), links)
         abertos, porque = nova._abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento, pagina_de_aula)
     except Exception:

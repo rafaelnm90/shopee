@@ -872,9 +872,9 @@ def test_a_conferencia_para_com_o_site_fora_do_ar_e_quando_pedem_o_celular(bm, m
     assert parou == "o robô pediu o celular" and contas == {27: {nova.IGUAL: 1}} and nova.repetida_por_conferir() == (27, 2)
     # O player sem o tempo do vídeo também não confere nada.
     monkeypatch.setattr(nova, "duracao_no_player", lambda xml: None)
-    monkeypatch.setattr(nova, "FALHAS_NA_CONFERENCIA", 2)
+    monkeypatch.setattr(nova, "FALHAS_SEGUIDAS_AQUI", 2)
     contas, parou = nova.conferir_as_repetidas(site, lambda s: None)
-    assert contas == {27: {nova.SEM_A_DURACAO: 2}} and parou == "a conferência das repetidas não abriu 2 aulas seguidas"
+    assert contas == {27: {nova.SEM_A_DURACAO: 2}} and parou == "a plataforma não abriu 2 aulas seguidas"
     assert _marcas()[:3] == ["no curso 4"] * 3
 
 
@@ -908,6 +908,70 @@ def test_o_passo_do_explorar_confere_uma_aula_so_com_numeros(bm, monkeypatch):
                             "0 conferida(s) no curso, faltam 2")
     ok, texto = nova.passo_no_explorar(site, ["conferir", "27", "9"], lambda s: None)
     assert not ok and texto == "o curso 27 não tem a aula 9 na lista"
+
+
+# 31/12/2026, às 16h24, a regra do Rafael: o que aparece num curso é procurado em todos. O robô aprendeu a ler os comentários em 25/12 e os
+# anexos em 26/12: a página das aulas gravadas antes, e a das repetidas, é lida sem o vídeo.
+def _curso_com_paginas_por_ler():
+    _escolher(21, 1)
+    nova.guardar_a_lista(21, [{"modulo": "M", "nome": nome, "segundos": 60, "tipo": tipo} for nome, tipo in (
+        ("Antes", nova.VIDEO), ("Depois", nova.VIDEO), ("Texto", nova.PUBLICACAO), ("Por gravar", nova.VIDEO))])
+    quando = ("2026-12-24 10:00:00", "2026-12-27 10:00:00", "2026-12-24 11:00:00", None)
+    cursos_robo._mudar_o_curso(21, lambda curso: [aula.update(gravada_em=hora) for aula, hora in zip(curso["lista"], quando) if hora])
+
+
+def test_a_pagina_por_ler_e_a_da_gravada_antes_e_a_da_repetida(bm, monkeypatch):
+    _curso_com_paginas_por_ler()
+    assert nova.pagina_por_ler() == (21, 1) and nova.pagina_por_ler(pular={(21, 1)}) is None and nova.paginas_por_ler(21) == 1
+    # A repetida, só depois de conferida no segundo: antes, ela ainda pode ir para a gravação.
+    site, _fora = _produto_repetido_na_tela(monkeypatch)
+    assert nova.paginas_por_ler(27) == 0
+    nova.conferir_as_repetidas(site, lambda s: None)
+    assert nova.paginas_por_ler(27) == 2
+
+
+def test_a_pagina_lida_nao_volta_a_cortada_volta_e_a_que_nao_abre_so_duas_vezes(bm, monkeypatch, tmp_path):
+    _curso_com_paginas_por_ler()
+    abre = [True]
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda *a: (abre[0], "" if abre[0] else "a página do player não abriu"))
+    monkeypatch.setattr(nova, "guardar_o_texto_do_video", lambda *a, **k: (str(tmp_path), {}))
+    # O robô pediu o celular no meio da página: ela não conta como lida nem como falha.
+    paradas = iter(["", "o robô pediu o celular", "o robô pediu o celular"])
+    contas, parou = nova.ler_as_paginas(None, lambda s: None, vigiar=lambda: next(paradas))
+    assert parou == "o robô pediu o celular" and contas == {21: {nova.PAGINA_CORTADA: 1}} and nova.pagina_por_ler() == (21, 1)
+    assert nova.ler_as_paginas(None, lambda s: None) == ({21: {nova.COM_ALGO_PARA_LER: 1}}, "") and nova.pagina_por_ler() is None
+    # A lista relida não a manda ler de novo.
+    nova.guardar_a_lista(21, [{"modulo": "M", "nome": "Antes", "segundos": 60, "tipo": nova.VIDEO}])
+    assert nova.pagina_por_ler() is None
+    cursos_robo._mudar_o_curso(21, lambda curso: curso["lista"][0].pop(nova.PAGINA_EM))
+    abre[0] = False
+    for falta in (1, 0):
+        assert nova.ler_as_paginas(None, lambda s: None) == ({21: {"a página do player não abriu": 1}}, "")
+        assert nova.paginas_por_ler(21) == falta
+
+
+def test_o_botao_novo_da_plataforma_vai_aos_casos_sem_o_nome_no_registro(bm, monkeypatch):
+    _escolher(21, 1)
+    nova.guardar_a_lista(21, [{"modulo": "Módulo do Curso", "nome": f"Aula número {n}", "segundos": 60, "tipo": nova.VIDEO}
+                              for n in range(1, 6)])
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, *outros: casos.append((motivo, *outros)))
+
+    def pagina(*botoes):
+        return _xml([PAGINA, BARRA] + [("Button", (42, 700 + 90 * i, 700, 780 + 90 * i), texto, "", True, "")
+                                       for i, texto in enumerate(botoes)])
+    comum = ("Concluir", "Legendas", "1 Módulo do Curso 5 conteúdo(s) 0%", "https://site.exemplo/abc")
+    # O nome de quem comentou numa aula só não é do site; o botão que aparece em três aulas, sim.
+    assert nova.ver_o_que_mudou(None, 21, 1, [pagina(*comum, "Fulana de Tal"), pagina("Transcrição")]) == 0
+    assert nova.ver_o_que_mudou(None, 21, 2, [pagina(*comum, "Transcrição")]) == 0
+    assert nova.ver_o_que_mudou(None, 21, 2, [pagina(*comum, "Transcrição")]) == 0      # a mesma aula, de novo
+    assert casos == [] and nova.ver_o_que_mudou(None, 21, 3, [pagina(*comum, "Transcrição")]) == 1
+    assert casos == [("algo novo na plataforma B: transcricao", "algo novo", "ler a página da aula")]
+    # Cada um avisa uma vez só, e a falha daqui nunca custa a aula.
+    assert nova.ver_o_que_mudou(None, 21, 4, [pagina("Transcrição")]) == 0 and len(casos) == 1
+    assert nova.ver_o_que_mudou(None, 21, 5, [None]) == 0
+    assert [detalhe for _m, _p, _r, detalhe, _o in registro_processos.sequencia(
+        cursos_robo.REGISTRO_DO_CURSO, nova.PROCESSO_DO_QUE_MUDOU, "2000-01-01")] == ["plataforma B: 1, curso 21, aula 3"]
 
 
 def test_os_cursos_novos_vao_ao_check_e_ao_mapa_do_claude_sem_o_endereco(bm):
@@ -1394,9 +1458,20 @@ def _registros_das_repetidas():
         cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DAS_REPETIDAS, "2000-01-01")]
 
 
+def _aberta_pelo_endereco(site, aula, _pausa):
+    site.aberta = next((m, a) for m, (_modulo, aulas) in enumerate(site.modulos) for a, dela in enumerate(aulas)
+                       if dela[0] == aula["nome"])
+    site.rolagem = 0
+    return True, ""
+
+
 def test_a_vez_confere_as_repetidas_e_grava_a_que_nao_e_igual(vez_da_plataforma_nova, monkeypatch, tmp_path):
     site, _fora = _produto_repetido_na_tela(monkeypatch)
     monkeypatch.setattr(nova, "ORDEM", (27,))
+    paginas = []
+    monkeypatch.setattr(nova, "_pelo_endereco", _aberta_pelo_endereco)
+    monkeypatch.setattr(nova, "guardar_o_texto_do_video", lambda d, numero, indice, nome, pausa, vigiar=None: (
+        paginas.append((indice, nome)) or (str(tmp_path) if indice == 1 else None, {})))
     monkeypatch.setattr(nova, "guardar_a_publicacao", lambda d, numero, indice, pausa=None, agora=None, vigiar=None: (
         str(tmp_path), {"telas": 2, "linhas": 5, "links": 0, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO}))
     # O painel liga a vez também só para a conferência.
@@ -1406,6 +1481,11 @@ def test_a_vez_confere_as_repetidas_e_grava_a_que_nao_e_igual(vez_da_plataforma_
     assert "2 aula(s) gravada(s)" in resumo and "1 sem vídeo guardada(s)" in resumo and "nenhuma aula por gravar" in resumo
     assert _registros_das_repetidas() == [
         ("conferidas", "curso 27: 2 com a mesma duração, 1 com outra (vão ser gravadas); faltam 0")]
+    # Por último, com tudo gravado, a página de cada repetida: os comentários daqui são outros.
+    assert paginas == [(1, "Aula um"), (3, "Aula três")]
+    assert [(resultado, detalhe) for _m, _p, resultado, detalhe, _o in registro_processos.sequencia(
+        cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DAS_PAGINAS, "2000-01-01")] == [
+        ("lidas", "curso 27: 1 com algo para ler, 1 sem nada embaixo do vídeo; faltam 0")]
     assert not cursos_robo._aula_da_plataforma_nova()
 
 
@@ -1424,8 +1504,7 @@ def test_a_conferencia_que_para_diz_o_porque_e_a_ligacao_que_cai_e_religada_uma_
     resumo, _ajudante = vez_da_plataforma_nova(site)
     # Duas voltas, cada uma com a queda e a ligação nova; na 2ª, o robô pede o celular entre as aulas.
     assert len(quedas) == 4 and cursos_robo.ENTRE_AS_AULAS in resumo and vez_da_plataforma_nova.gravadas == []
-    assert [resultado for resultado, _d in _registros_das_repetidas()] == [cursos_robo.LIGACAO_CAIU, "conferidas",
-                                                                           cursos_robo.LIGACAO_CAIU]
+    assert [resultado for resultado, _d in _registros_das_repetidas()] == ["conferidas"]
     # A que cai de novo logo depois de religada para a vez.
     monkeypatch.setattr(cursos_robo, "pedido_entre_as_aulas", lambda: False)
     monkeypatch.setattr(nova, "conferir_as_repetidas", lambda *args: (_ for _ in ()).throw(ConnectionError("caiu")))
@@ -2713,7 +2792,7 @@ def test_o_texto_que_nao_veio_nunca_custa_a_aula(bm, monkeypatch, tmp_path):
     aula = cursos_robo.lista_do_curso(21)[0]
     abertas = []
 
-    def leitura(d, pasta, pausa, anexos):
+    def leitura(d, pasta, pausa, anexos, **_outros):
         site.aberta = (0, 1)
         raise RuntimeError("quebrou")
 

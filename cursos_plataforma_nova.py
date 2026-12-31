@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 
 import cursos_robo
 import db
+import o_que_ver_nos_cursos
 import registro_processos
 
 # --- O mapa (os cursos novos no mapa das aulas de sempre) ---
@@ -929,10 +930,10 @@ SEM_CONFERIR = "sem_conferir"
 VEZES_DA_CONFERENCIA = 3
 # Quantas em cada volta da vez, uns 5 min: entre uma volta e outra, a vez vê se o código mudou e se há aula para gravar.
 REPETIDAS_POR_VOLTA = 30
-FALHAS_NA_CONFERENCIA = 3
+FALHAS_SEGUIDAS_AQUI = 3
 IGUAL, DIFERENTE = "a mesma duração", "outra duração"
 SEM_A_DURACAO = "o player não mostrou a duração"
-CONFERENCIA_PAROU = "a conferência das repetidas não abriu {} aulas seguidas"
+NAO_ABRIU_AS_SEGUIDAS = "a plataforma não abriu {} aulas seguidas"
 
 
 def _por_conferir(aula):
@@ -986,30 +987,35 @@ def conferir_a_repetida(d, numero, indice, pausa):
     return ("", porque) if not exata else (IGUAL if de_fora else DIFERENTE, "")
 
 
-def conferir_as_repetidas(d, pausa, vigiar=None, maximo=REPETIDAS_POR_VOLTA):
+def _uma_depois_da_outra(d, pausa, vigiar, maximo, da_vez, fazer):
     """
-    Até `maximo` vídeos de fora conferidos, um depois do outro (conferir_a_repetida). O que não abriu fica para a volta seguinte, e
-    FALHAS_NA_CONFERENCIA seguidos param a conferência (o site fora do ar). vigiar() diz o porquê de parar no meio. Devolve
-    ({curso: {resultado: quantos}}, o porquê fixo de parar ou "").
+    Até `maximo` aulas abertas em seguida, sem tocar o vídeo: da_vez(pular) diz qual e fazer(d, numero, indice, pausa) devolve (o resultado,
+    "") ou ("", o porquê fixo de não ter dado). A que falhou fica para a volta seguinte, e FALHAS_SEGUIDAS_AQUI param (o site fora do ar).
+    vigiar() diz o porquê de parar no meio. Devolve ({curso: {resultado ou porquê: quantas}}, o porquê fixo de parar ou "").
     """
     contas, pular, seguidas = {}, set(), 0
     for _ in range(maximo):
         parar = vigiar() if vigiar else ""
         if parar:
             return contas, parar
-        da_vez = repetida_por_conferir(pular=pular)
-        if not da_vez:
+        aula = da_vez(pular)
+        if not aula:
             break
-        numero, indice = da_vez
-        resultado, porque = conferir_a_repetida(d, numero, indice, pausa)
+        numero, indice = aula
+        resultado, porque = fazer(d, numero, indice, pausa)
         do_curso = contas.setdefault(numero, {})
         do_curso[resultado or porque] = do_curso.get(resultado or porque, 0) + 1
         seguidas = 0 if resultado else seguidas + 1
         if not resultado:
             pular.add((numero, indice))
-        if seguidas >= FALHAS_NA_CONFERENCIA:
-            return contas, CONFERENCIA_PAROU.format(seguidas)
+        if seguidas >= FALHAS_SEGUIDAS_AQUI:
+            return contas, NAO_ABRIU_AS_SEGUIDAS.format(seguidas)
     return contas, ""
+
+
+def conferir_as_repetidas(d, pausa, vigiar=None, maximo=REPETIDAS_POR_VOLTA):
+    """Até `maximo` vídeos de fora conferidos no segundo (conferir_a_repetida), como o _uma_depois_da_outra diz."""
+    return _uma_depois_da_outra(d, pausa, vigiar, maximo, repetida_por_conferir, conferir_a_repetida)
 
 
 def repetidas_em_numeros(numero, mapa=None):
@@ -1018,8 +1024,67 @@ def repetidas_em_numeros(numero, mapa=None):
     return (sum(1 for aula in lista if aula.get(FORA) and aula.get("exata")), sum(1 for aula in lista if _por_conferir(aula)))
 
 
+# --- As páginas que faltam ler ---
+# O robô aprendeu a ler a página aos poucos: os comentários com as respostas em 25/12 e os anexos em 26/12/2026. As aulas gravadas antes
+# ficaram sem isso, e a repetida de outro curso nunca teve a página daqui lida, com os comentários de outros alunos. Regra do Rafael
+# (31/12/2026, 16h24; DECISOES.md, Trabalho com o Claude): o que aparece num curso é procurado em todos. Com tudo gravado, a página de cada
+# uma é lida sem o vídeo, e a que tem algo embaixo dele vai ao Claude no pacote das aulas.
+PAGINA_INTEIRA_DESDE = "2026-12-26 03:15:00"
+PAGINA_EM, SEM_PAGINA = "pagina_em", "sem_pagina"
+VEZES_DA_PAGINA = 2
+PAGINAS_POR_VOLTA = 10
+COM_ALGO_PARA_LER, SEM_NADA_EMBAIXO = "com algo para ler", "sem nada embaixo do vídeo"
+PAGINA_CORTADA = "a leitura parou no meio"
+
 # O que cada aula já tinha e passa para a lista lida de novo.
-MARCAS_DA_AULA = ("gravada_em", "sem_video", "vista_em", "endereco", "exata", "comentarios", SEM_CONFERIR, cursos_robo.MANDADA_REFAZER)
+MARCAS_DA_AULA = ("gravada_em", "sem_video", "vista_em", "endereco", "exata", "comentarios", SEM_CONFERIR, cursos_robo.MANDADA_REFAZER,
+                  PAGINA_EM, SEM_PAGINA)
+
+
+def _pagina_por_ler(aula):
+    """A página da videoaula ainda precisa ser lida? A repetida, conferida no segundo, e a gravada antes de PAGINA_INTEIRA_DESDE."""
+    if tipo_da(aula) != VIDEO or aula.get(PAGINA_EM) or presa(aula) or (aula.get(SEM_PAGINA) or 0) >= VEZES_DA_PAGINA:
+        return False
+    gravada = aula.get("gravada_em") or ""
+    return gravada < PAGINA_INTEIRA_DESDE if gravada else bool(aula.get(FORA) and aula.get("exata"))
+
+
+def pagina_por_ler(pular=(), mapa=None):
+    """(curso, aula) da 1ª videoaula com a página por ler, na ordem dos cursos e da lista de cada um; None sem nenhuma."""
+    mapa = mapa or cursos_robo.mapa_das_aulas()
+    for numero in ORDEM:
+        for indice, aula in enumerate(cursos_robo.lista_do_curso(numero, mapa), 1):
+            if _pagina_por_ler(aula) and (numero, indice) not in pular:
+                return numero, indice
+    return None
+
+
+def ler_as_paginas(d, pausa, vigiar=None, maximo=PAGINAS_POR_VOLTA):
+    """
+    Até `maximo` páginas lidas sem o vídeo, uma depois da outra: o texto, os links abertos só para ver, os anexos e os comentários com as
+    respostas (guardar_o_texto_do_video). A cortada no meio (o robô pediu o celular) é lida de novo na volta seguinte.
+    """
+    def ler(celular, numero, indice, esperar):
+        aula = cursos_robo.lista_do_curso(numero)[indice - 1]
+        aberta, porque = ir_para_a_aula(celular, numero, indice, esperar)
+        pasta = None
+        if aberta:
+            pasta, _info = guardar_o_texto_do_video(celular, numero, indice, aula.get("nome"), esperar, vigiar=vigiar)
+            porque = PAGINA_CORTADA if vigiar and vigiar() else ""
+
+        def marcar(guardada):
+            if not porque:
+                guardada[PAGINA_EM] = cursos_robo._texto(cursos_robo._agora())
+            elif porque != PAGINA_CORTADA:
+                guardada[SEM_PAGINA] = (guardada.get(SEM_PAGINA) or 0) + 1
+        cursos_robo._mudar_o_curso(numero, lambda dados: cursos_robo._a_aula(dados, indice, marcar))
+        return ("", porque) if porque else (COM_ALGO_PARA_LER if pasta else SEM_NADA_EMBAIXO, "")
+    return _uma_depois_da_outra(d, pausa, vigiar, maximo, pagina_por_ler, ler)
+
+
+def paginas_por_ler(numero, mapa=None):
+    """Quantas páginas do curso novo faltam ler."""
+    return sum(1 for aula in cursos_robo.lista_do_curso(numero, mapa or cursos_robo.mapa_das_aulas()) if _pagina_por_ler(aula))
 
 
 def _com_as_marcas_de_antes(lista, de_antes):
@@ -2805,9 +2870,10 @@ def guardar_a_publicacao(d, numero, indice, pausa=None, agora=None, vigiar=None)
         return None, {"problema": f"a aula não abriu ({porque})"}
     momento = cursos_robo._agora(agora)
     pasta = _pasta_da_aula(numero, indice, momento)
-    anexos = []
+    anexos, lidas = [], []
     try:
-        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa, anexos)
+        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa, anexos, lidas=lidas)
+        ver_o_que_mudou(d, numero, indice, lidas)
         links += links_dos_documentos(pasta, nomes_dos_trazidos(anexos), links)
         abertos, porque = _abrir_os_links_da_aula(d, pasta, links if textos else [], pausa, vigiar, numero, indice, momento)
     except Exception:
@@ -2858,9 +2924,10 @@ def guardar_o_texto_do_video(d, numero, indice, nome, pausa=None, agora=None, gu
     import time
     pausa = pausa or time.sleep
     momento = cursos_robo._agora(agora)
-    pasta, anexos = _pasta_da_aula(numero, indice, momento), []
+    pasta, anexos, lidas = _pasta_da_aula(numero, indice, momento), [], []
     try:
-        textos, links, telas, parou = _ler_a_pagina(d, pasta, pausa, anexos)
+        textos, links, telas, parou = _ler_a_pagina(d, pasta, pausa, anexos, lidas=lidas)
+        ver_o_que_mudou(d, numero, indice, lidas)
     except Exception:
         shutil.rmtree(pasta, ignore_errors=True)
         raise
@@ -2920,13 +2987,42 @@ def _pasta_da_aula(numero, indice, momento):
     return pasta
 
 
-def _ler_a_pagina(d, pasta, pausa, anexos=None, primeiro=1):
+# O registro de quando a plataforma mostra um botão ou uma aba que ela nunca tinha mostrado (o_que_ver_nos_cursos).
+PROCESSO_DO_QUE_MUDOU = "algo novo na plataforma"
+
+
+def ver_o_que_mudou(d, numero, indice, telas, nos_da_pagina=None):
+    """
+    Os botões e as abas que a plataforma passou a mostrar, nas telas lidas da página desta aula (o_que_ver_nos_cursos.algo_novo). A tela vai aos
+    casos com os rótulos, para o Claude abrir e ver o que é, e o registro diz só a letra da plataforma e quantos. A falha aqui nunca
+    custa a aula. Devolve quantos são novos.
+    """
+    try:
+        lista = cursos_robo.lista_do_curso(numero)
+        nomes = {aula.get(chave) or "" for aula in lista for chave in ("modulo", "nome")}
+        vistos = set()
+        for xml in telas:
+            vistos |= o_que_ver_nos_cursos.rotulos((nos_da_pagina or _nos_da_pagina)(xml), nomes)
+        letra = o_que_ver_nos_cursos.plataforma_do_curso(numero)
+        novos = o_que_ver_nos_cursos.algo_novo(letra, f"{numero}:{indice}", vistos)
+        if novos:
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_QUE_MUDOU, "botão ou aba",
+                                         f"plataforma {letra}: {len(novos)}, {cursos_robo.qual_aula(numero, indice)}", ok=None)
+            cursos_robo.guardar_o_caso(d, f"algo novo na plataforma {letra}: {'; '.join(novos)}", "algo novo", "ler a página da aula")
+        return len(novos)
+    except Exception as e:
+        print(f"o que mudou na plataforma: não foi visto ({type(e).__name__})")
+        return 0
+
+
+def _ler_a_pagina(d, pasta, pausa, anexos=None, primeiro=1, lidas=None):
     """
     A página da aula lida do lugar em que está até a lista dos módulos ou o fim (a rolagem que não muda a tela): uma
     foto de cada tela (tela_NN.jpg) e o texto na ordem, com os links, [(texto, endereço)]: o escrito por extenso e o que só
     tem nome, com o endereço pelo menu do Chrome, com o dedo segurado nele, como na plataforma de antes ("" quando o menu não
     abre). As respostas e o Ver mais dos comentários são abertos no caminho (botao_dos_comentarios), e os anexos vêm à pasta, na lista
-    `anexos` de quem chama, a partir do documento_`primeiro` (trazer_os_anexos). (textos, links, telas, onde a leitura parou).
+    `anexos` de quem chama, a partir do documento_`primeiro` (trazer_os_anexos). `lidas`, a lista de quem chama, recebe cada tela lida
+    (ver_o_que_mudou). (textos, links, telas, onde a leitura parou).
     """
     import os
     vistos = {}
@@ -2934,6 +3030,8 @@ def _ler_a_pagina(d, pasta, pausa, anexos=None, primeiro=1):
     ate_aqui, abriu, tocada, abertos, sem_efeito = [], False, None, 0, 0
     for _ in range(TELAS_DA_PUBLICACAO + TOQUES_NOS_COMENTARIOS):
         xml = d.dump_hierarchy()
+        if lidas is not None:
+            lidas.append(xml)
         # A tela em que um comentário abriu é lida de novo no mesmo lugar: o texto dela entra no lugar do de antes.
         ate_aqui = ate_aqui if abriu else textos
         textos = cursos_robo.juntar_os_textos(ate_aqui, textos_da_publicacao(xml))
@@ -3181,7 +3279,9 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
             cursos_robo.guardar_o_caso(d, DOCUMENTO_NAO_VOLTOU, "plataforma nova", passo="guardar o documento")
             return None, {"problema": DOCUMENTO_NAO_VOLTOU}
         subir_ao_alto(d, pausa)
-        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa, anexos, primeiro=2)
+        lidas = []
+        textos, links, telas, _parou = _ler_a_pagina(d, pasta, pausa, anexos, primeiro=2, lidas=lidas)
+        ver_o_que_mudou(d, numero, indice, lidas)
         links += links_dos_documentos(pasta, ([nome] if nome else []) + nomes_dos_trazidos(anexos), links)
         abertos, parada = _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento)
     except Exception:
