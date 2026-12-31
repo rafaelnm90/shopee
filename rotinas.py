@@ -14,6 +14,9 @@ import os
 import sys
 from datetime import date, datetime
 
+import epocas
+import etiquetas_dos_links
+
 # Cada uma tem o seu texto no bot_mestre.disparar_mensagem (o tests/test_rotinas.py confere).
 ROTINAS_PRINCIPAIS = ("bom_dia", "boa_noite", "incentivo", "link_grupo", "promo_viral", "promo_achadinhos",
                       "promo_publico", "isca_cupons")
@@ -22,8 +25,8 @@ ROTINAS_VIRAIS = ("promo_principal", "link_grupo_viral", "promo_publico_viral", 
 ROTINAS_PUBLICO = ("link_grupo_publico", "promo_principal_publico", "promo_viral_publico",
                    "promo_achadinhos_publico", "isca_cupons_publico")
 # A isca de cupons de cada canal (P327 2 e P334 1): o link da página dos cupons do dia, que o
-# Rafael guarda no painel (a chave CHAVE_DA_ISCA), convertido em link de afiliado com a marca
-# da isca e a etiqueta do lugar, para as vendas de cada isca virem separadas no relatório.
+# Rafael guarda no painel (a chave CHAVE_DA_ISCA), convertido em link de afiliado com a etiqueta
+# do lugar e a dos cupons, para as vendas de cada isca virem separadas no relatório.
 # Sem o link guardado, a isca não é agendada nem disparada. Decisão do Rafael: DECISOES.md,
 # Canal principal.
 LUGAR_DA_ISCA = {"isca_cupons": "canalafiliados", "isca_cupons_viral": "viral",
@@ -134,9 +137,8 @@ def epoca_do_ano(hoje):
     "24/12, no verão, com as escolas de férias": o dia e a época do ano no Brasil, para um texto da IA não falar de uma coisa
     de outra época (em 23/12/2026, a chamada de um tênis infantil dizia "prontos pra aula").
     """
-    dia = (hoje.month, hoje.day)
-    estacao = ("no verão" if dia >= (12, 21) or dia < (3, 20) else "no outono" if dia < (6, 21)
-               else "no inverno" if dia < (9, 22) else "na primavera")
+    dia, nome = (hoje.month, hoje.day), epocas.estacao(hoje)[1].lower()
+    estacao = f"{'na' if nome == 'primavera' else 'no'} {nome}"
     escolas = (", com as escolas de férias" if dia >= (12, 15) or hoje.month == 7 else
                ", com as escolas de férias até a volta às aulas, em fevereiro" if hoje.month == 1 else "")
     return f"{hoje:%d/%m}, {estacao}{escolas}"
@@ -211,8 +213,8 @@ def eh_isca(tipo):
 
 
 def lugar_da_isca(tipo):
-    """A etiqueta do lugar da isca do tipo no link; a da CENTRAL é o próprio nome."""
-    return LUGAR_DA_ISCA.get(tipo, tipo)
+    """A etiqueta do lugar da isca do tipo no link; a da CENTRAL é a das ofertas dela."""
+    return etiquetas_dos_links.ACHADINHOS if tipo == CENTRAL else LUGAR_DA_ISCA[tipo]
 
 
 def link_da_isca(dados, tipo):

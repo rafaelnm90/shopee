@@ -66,6 +66,7 @@ import defeitos_da_origem
 import destaques_shopee_video as destaques
 import edicao_claude
 import epocas
+import etiquetas_dos_links
 import espera_do_claude as espera
 import estrela_da_ia
 import gaveta_dos_amigos as gaveta
@@ -671,7 +672,7 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         + vendas_dele.contagem_dos_caros(opcoes, primeiro), ok=True)
     return [dict(opcao["video"], escolha=dict(
         {campo: opcao.get(campo) for campo in ("valor", "preco", "vendas", "nota", "epoca", "mais_vendido", "tendencia", "cupom", "campeao",
-                                               "do_dia", "destaques")},
+                                               "clima", "do_dia", "destaques")},
         entre=len(opcoes), pouco=opcao["valor"] < robo.MINIMO_POR_VENDA, passou=bool(opcao.get("passou")),
         ja_vendeu=videos_dos_campeoes.ja_vendeu(opcao["video"]["id"]),
         irmao=videos_dos_campeoes.irmao_de(opcao["video"]["id"]),
@@ -735,6 +736,7 @@ def linha_da_escolha(escolha):
               "está entre os mais vendidos da semana" if escolha.get("mais_vendido") else
               "é um dos que mais cresceram na semana na Shopee Vídeo" if escolha.get("tendencia") else "",
               "dá para usar o cupom do vídeo" if escolha.get("cupom") else "",
+              f"combina com o clima de agora ({escolha['clima'].lower()})" if escolha.get("clima") else "",
               f"é do mesmo tipo de um produto que já vendeu {escolha['irmao']} unidades pelos seus vídeos" if escolha.get("irmao") else
               "é de uma loja das suas Ofertas Exclusivas, com a comissão maior" if escolha.get("exclusiva") else
               "é de uma das lojas que mais pagam comissão na Shopee" if escolha.get("que_mais_paga") else "",
@@ -1363,6 +1365,10 @@ async def links_a_mais(video, produtos, do_rafael=True):
         anotar("erro", type(e).__name__)
         logger.warning(f"⚠️ [Shopee Vídeo] Os links a mais não saíram: {type(e).__name__}")
         return []
+
+
+# A etiqueta dos links que vão ao grupo dos amigos (etiquetas_dos_links).
+DO_GRUPO_DOS_AMIGOS = [api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS, etiquetas_dos_links.VIDEO]
 
 
 async def com_os_links(mais, etiqueta):
@@ -2890,7 +2896,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         anotar_o_preco_no_comentario(curto, com_minimo, amigo=bool(amigo))
     if amigo:
         do_grupo = await link_para_o_grupo(link)
-        mais_do_grupo = await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS)
+        mais_do_grupo = await com_os_links(mais, DO_GRUPO_DOS_AMIGOS)
         if _ja_mandado(video["id"]):
             # O robô roda em outro processo e pode pegar o vídeo no meio do preparo: ele não vai a duas pessoas.
             return JA_COM_OUTRO
@@ -2929,7 +2935,7 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
         try:
             do_grupo = await link_para_o_grupo(link)
             passos_do_grupo = montar_mensagem(textos, produtos, do_grupo, mudo, nomes=nomes, amigo=no_grupo["mencao"],
-                                              mais=await com_os_links(mais, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS),
+                                              mais=await com_os_links(mais, DO_GRUPO_DOS_AMIGOS),
                                               narrado=narrado, conferencia=conferencia)
             botoes_do_grupo = o_que_os_botoes_levam(textos, produtos, do_grupo, nomes)
         except Exception as e:
@@ -3101,7 +3107,7 @@ async def link_para_o_grupo(link):
     conta). No privado do Rafael, o link continua o da fonte.
     Pedido do Rafael (22/11): DECISOES.md, Shopee Vídeo.
     """
-    return await api_shopee.converter_link_shopee(link, api_shopee.ETIQUETA_GRUPO_DOS_AMIGOS)
+    return await api_shopee.converter_link_shopee(link, DO_GRUPO_DOS_AMIGOS)
 
 
 def _assinatura_do(video):

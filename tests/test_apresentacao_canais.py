@@ -398,7 +398,7 @@ def test_os_botoes_do_comeco(bm, monkeypatch, link, convertido, quantos):
     botoes = [linha[0] for linha in rodar(bm.teclado_do_comeco("viral")).inline_keyboard]
     assert len(botoes) == quantos and "WhatsApp" in botoes[0].text and "acervo_viral_shopee" in botoes[0].url
     if quantos == 3:
-        assert botoes[-1].url == convertido and pedidos == [(link, [bm.api_shopee.ETIQUETA_ISCA, "viral"])]
+        assert botoes[-1].url == convertido and pedidos == [(link, ["viral", "cupons"])]
 
 
 def test_o_bot_fixa_o_comeco_nos_dois_canais(bm, monkeypatch):

@@ -82,10 +82,10 @@ def test_na_vespera_as_19h_os_tres_lugares_recebem_o_aviso_com_som(bm, envio, co
     esperado = rotinas.texto_da_data(rotinas.TEXTO_DA_VESPERA, date(2026, 12, 12)) + "\n" + CONVERTIDO
     assert all(texto == esperado and sem_som is False for _c, texto, _t, sem_som in envio)
     assert "Amanhã é 12.12" in esperado
-    # O link de cada lugar leva as etiquetas da isca dele e a da data dupla; o do Mandar no WhatsApp, a de quem veio
+    # O link de cada lugar leva a etiqueta dele, a dos cupons e a da data dupla; o do Mandar no WhatsApp, a de quem veio
     # por um amigo.
     assert sorted(etiquetas for _l, etiquetas in conversao.pedidos) == sorted(
-        [api_shopee.ETIQUETA_ISCA, lugar, etiqueta] for lugar in rotinas.LUGAR_DA_ISCA.values()
+        [lugar, "cupons", etiqueta] for lugar in rotinas.LUGAR_DA_ISCA.values()
         for etiqueta in (rotinas.ETIQUETA_DA_DATA_DUPLA, rotinas.ETIQUETA_DO_AMIGO))
     assert all(link == PAGINA for link, _e in conversao.pedidos)
     assert sorted((l[2], l[3], l[4]) for l in _linhas(bm)) == sorted(
@@ -232,10 +232,10 @@ def test_na_vespera_o_rafael_recebe_o_texto_pronto_para_o_whatsapp_uma_vez(bm, c
     pronto = rotinas.texto_da_data(rotinas.TEXTO_DO_WHATSAPP, date(2026, 12, 12), link=CONVERTIDO)
     assert chat == bm.ADMIN_ID and f"<code>{pronto}</code>" in texto and botao.copy_text.text == pronto
     assert "12.12" in pronto and pronto.endswith(CONVERTIDO) and len(pronto) <= 256
-    assert conversao.pedidos == [(PAGINA, [api_shopee.ETIQUETA_ISCA, rotinas.ETIQUETA_DO_WHATSAPP,
-                                           rotinas.ETIQUETA_DA_DATA_DUPLA])]
+    assert conversao.pedidos == [(PAGINA, [rotinas.ETIQUETA_DO_WHATSAPP, "cupons", rotinas.ETIQUETA_DA_DATA_DUPLA])]
     import vendas
-    assert vendas.canal("isca-whatsapp-datadupla") in vendas.NOMES_DOS_CANAIS
+    assert vendas.canal("whatsapp-cupons-datadupla") == vendas.canal("isca-whatsapp-datadupla") == "whatsapp-cupons"
+    assert "whatsapp-cupons" in vendas.NOMES_DOS_CANAIS
 
 
 def test_o_que_a_shopee_anunciou_para_a_data_vai_nos_quatro_textos_so_nela(bm, envio, conversao, lugares, monkeypatch):
@@ -303,9 +303,10 @@ def test_a_central_recebe_os_tres_avisos_nas_ofertas_do_dia_com_a_etiqueta_dela(
         rodar(bm.avisos_da_data_dupla(momento))
     na_central = [(topico, sem_som) for chat, _texto, topico, sem_som in envio if chat == central[0]]
     assert na_central == [(central[1], False), (central[1], False), (central[1], True)] and len(envio) == 3 * 5
-    assert [api_shopee.ETIQUETA_ISCA, "central", rotinas.ETIQUETA_DA_DATA_DUPLA] in [etiquetas for _link, etiquetas in conversao.pedidos]
+    assert ["achadinhos", "cupons", rotinas.ETIQUETA_DA_DATA_DUPLA] in [etiquetas for _link, etiquetas in conversao.pedidos]
     import vendas
-    assert vendas.NOMES_DOS_CANAIS[vendas.canal("isca-central-datadupla")] == "Avisos das datas duplas na Central de Achadinhos"
+    for etiqueta in ("achadinhos-cupons-datadupla", "isca-central-datadupla"):
+        assert vendas.NOMES_DOS_CANAIS[vendas.canal(etiqueta)] == "Avisos das datas duplas na Central de Achadinhos"
 
 
 def test_na_central_o_link_e_o_de_outro_lugar_e_sem_o_garimpo_nada_sai(bm, envio, conversao, central):
@@ -330,7 +331,7 @@ def test_cada_aviso_na_central_vai_no_lugar_de_um_achadinho(bm, envio, conversao
     async def escolher(palavras):
         buscados.append(palavras)
         return None, ""
-    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca"):
+    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca", "achadinho_do_clima"):
         monkeypatch.setattr(bm, nome, nada)
     monkeypatch.setattr(bm, "escolher_achadinho", escolher)
     monkeypatch.setattr(bm, "sortear_nichos_organico", lambda nichos, config: nichos * 2)

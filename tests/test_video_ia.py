@@ -124,7 +124,7 @@ def test_a_sonda_das_ofertas_da_shopee_so_mostra_contagens_e_se_a_isca_converte(
             "página: 2") in saida
     assert "== ofertas da Shopee, com a palavra cupom: a API recusou (código 10.020: Invalid argument)" in saida
     assert "== Isca de cupons (P327 2): a 1ª oferta de cupom ativa converte em link de afiliado" in saida
-    assert conversoes == [("https://loja.exemplo/m/cupons-secretos", ["canalafiliados", "isca"])]
+    assert conversoes == [("https://loja.exemplo/m/cupons-secretos", ["canalafiliados", "cupons"])]
     for privado in ("Secretos", "Moda", "loja.exemplo", "isca-exemplo"):
         assert privado not in saida
     # O nome e o endereço de cada oferta só vão cifrados, para o Claude abrir com a chave do registro_privado.
@@ -158,7 +158,7 @@ def test_o_caminho_do_link_de_cada_isca_so_mostra_sim_e_nao_no_log(monkeypatch, 
     caminhos = {guardado: [guardado, pagina + "?smtt=0.0&utm_source=an_111"],
                 "https://s.shopee.com.br/convertido-viral": [
                     "https://s.shopee.com.br/convertido-viral",
-                    pagina + "?utm_source=an_222&utm_medium=affiliates&utm_content=isca-viral----"],
+                    pagina + "?utm_source=an_222&utm_medium=affiliates&utm_content=viral-cupons----"],
                 "https://s.shopee.com.br/convertido-canal": [
                     "https://s.shopee.com.br/convertido-canal", "https://shopee.com.br/verify/traffic"]}
     conversoes = []
@@ -178,7 +178,7 @@ def test_o_caminho_do_link_de_cada_isca_so_mostra_sim_e_nao_no_log(monkeypatch, 
     monkeypatch.setattr(registro_privado, "CHAVE_ARQUIVO", str(tmp_path / "chave"))
     video_ia.caminhos_das_iscas()
     saida = capsys.readouterr().out
-    assert sorted(conversoes) == [(guardado, ["isca", "canalafiliados"], False), (guardado, ["isca", "viral"], False)]
+    assert sorted(conversoes) == [(guardado, ["canalafiliados", "cupons"], False), (guardado, ["viral", "cupons"], False)]
     assert ("== Caminho da isca do Canal Viral (P327 2): o guardado é link curto e passa por 1 salto(s) até outra "
             "página; à API vai outra página (sem os parâmetros); convertido: sim") in saida
     assert ("   o convertido passa por 1 salto(s) até outra página; termina na mesma página que o guardado: sim; marca "
@@ -194,7 +194,7 @@ def test_o_caminho_do_link_de_cada_isca_so_mostra_sim_e_nao_no_log(monkeypatch, 
     assert [(i["lugar"], i["guardado"], i["convertido"]) for i in aberto["iscas"]] == [
         ("canalafiliados", guardado, "https://s.shopee.com.br/convertido-canal"),
         ("viral", guardado, "https://s.shopee.com.br/convertido-viral")]
-    assert aberto["iscas"][1]["caminho_do_convertido"][-1].endswith("utm_content=isca-viral----")
+    assert aberto["iscas"][1]["caminho_do_convertido"][-1].endswith("utm_content=viral-cupons----")
 
 
 def test_quais_paginas_da_shopee_servem_de_isca(monkeypatch, capsys):
@@ -206,12 +206,12 @@ def test_quais_paginas_da_shopee_servem_de_isca(monkeypatch, capsys):
         return "https://s.shopee.com.br/curto" if link.endswith("flash_sale") else link
 
     async def seguir(link, saltos=10):
-        return [link, "https://shopee.com.br/flash_sale?utm_source=an_222&utm_medium=affiliates&utm_content=isca-teste---"]
+        return [link, "https://shopee.com.br/flash_sale?utm_source=an_222&utm_medium=affiliates&utm_content=teste-cupons---"]
     monkeypatch.setattr(video_ia.api_shopee, "converter_link_shopee", converter)
     monkeypatch.setattr(video_ia.api_shopee, "seguir_link", seguir)
     video_ia.paginas_para_isca()
     saida = capsys.readouterr().out
-    assert pedidos == [(["isca", "teste"], False)] * len(video_ia.PAGINAS_PARA_ISCA)
+    assert pedidos == [(["teste", "cupons"], False)] * len(video_ia.PAGINAS_PARA_ISCA)
     assert ("== Página para a isca, Ofertas Relâmpago: convertida: sim\n   o convertido passa por 1 salto(s) até outra página; termina na "
             "mesma página que o guardado: sim; marca de afiliado: sim; meio dos afiliados: sim; etiquetas da isca: sim\n") in saida
     assert saida.count("convertida: não") == len(video_ia.PAGINAS_PARA_ISCA) - 1 and "s.shopee" not in saida and "an_222" not in saida

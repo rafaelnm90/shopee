@@ -253,7 +253,7 @@ def test_o_achadinho_que_parece_replica_da_lugar_ao_proximo_e_nao_volta(bm, monk
 
     async def nenhum():
         return None
-    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca"):
+    for nome in ("achadinho_do_que_vendeu", "achadinho_da_exclusiva", "achadinho_da_epoca", "achadinho_do_clima"):
         monkeypatch.setattr(bm, nome, nenhum)
     monkeypatch.setattr(bm, "buscar_ofertas_shopee", ofertas)
     monkeypatch.setattr(bm, "achadinho_ja_enviado", lambda item: False)
@@ -375,15 +375,15 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     rodar(bm.processar_garimpo_automatico(forcado=True))
     assert envios == [(grupo, topico) for topico in topicos]
     # O link do post e o do Mandar no WhatsApp, que diz quem veio por um amigo; a cópia nas ofertas do dia leva o mesmo botão.
-    do_post = [bm.api_shopee.ETIQUETA_ACHADINHOS, etiqueta]
+    do_post = [bm.api_shopee.ETIQUETA_ACHADINHOS, "foto", etiqueta]
     assert etiquetas_do_link == [do_post, do_post + [bm.rotinas.ETIQUETA_DO_AMIGO]]
     from urllib.parse import unquote
     # O de abrir em cima, com o link do post, como nos cupons (25/12/2026).
     (abrir,), (para_o_amigo,) = botoes[0].inline_keyboard
-    assert (abrir.text, abrir.url) == (bm.rotinas.BOTAO_DA_OFERTA, "https://s.shopee.com.br/2")
+    assert (abrir.text, abrir.url) == (bm.rotinas.BOTAO_DA_OFERTA, "https://s.shopee.com.br/3")
     pronto = unquote(para_o_amigo.url)
     # O amigo que recebe a oferta recebe também o convite do grupo das ofertas (23/12/2026).
-    assert pronto == ("https://wa.me/?text=Lembrei de você 😄 Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/3\n\n"
+    assert pronto == ("https://wa.me/?text=Lembrei de você 😄 Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/4\n\n"
                       f"Todo dia tem mais ofertas garimpadas aqui:\n{bm.LINK_CANAL_ACHADINHOS}")
     assert botoes[1:] == ["o botão do post"] * (len(topicos) - 1)
 
@@ -462,6 +462,26 @@ def test_uma_vez_por_dia_o_achadinho_e_de_um_produto_da_proxima_data(bm, monkeyp
     assert dia("2027-01-05 15") is None and len(buscas) == 2             # os outros do dia seguem pela busca do nicho
     assert dia("2027-01-06 10")["itemId"] == 5
     assert dia("2027-02-05 10") is None and "fantasia carnaval" in buscas
+
+
+def test_dois_achadinhos_por_dia_sao_do_clima_de_agora_ou_do_que_vem_ai(bm, monkeypatch):
+    # Pedido do Rafael (30/12/2026): o ventilador no verão, e o cobertor já no outono.
+    from datetime import datetime
+    buscas = []
+
+    async def buscar(palavra, limite):
+        buscas.append(palavra)
+        return [_oferta(5, 30)]
+    monkeypatch.setattr(bm, "buscar_ofertas_shopee", buscar)
+    monkeypatch.setattr(bm.random, "sample", lambda lista, quantos: list(lista)[-quantos:])
+
+    def dia(texto):
+        return rodar(bm.achadinho_do_clima(datetime.strptime(texto, "%Y-%m-%d %H").replace(tzinfo=bm.fuso_horario)))
+    assert dia("2027-01-05 09")["itemId"] == 5 and set(buscas) <= set(bm.epocas.na_shopee("Verão"))
+    assert dia("2027-01-05 14") is None and dia("2027-01-05 15")["itemId"] == 5 and dia("2027-01-05 21") is None and len(buscas) == 2
+    assert dia("2027-04-20 09")["itemId"] == 5 and buscas[-1] in bm.epocas.na_shopee("Outono")
+    assert consultar("SELECT GROUP_CONCAT(resultado || ' ' || detalhe) FROM registro_processos WHERE processo = ?",
+                     bm.PROCESSO_DO_CLIMA) == ("oferta achada Verão,oferta achada Verão,oferta achada Outono",)
 
 
 @pytest.mark.parametrize("resposta, topicos", [("2", [4, 247]), ("", [247])])
@@ -641,7 +661,7 @@ def test_o_video_so_vai_no_achadinho_com_o_link_de_afiliado(bm, monkeypatch):
     assert rodar(bm.video_do_achadinho("11", "casa")) == "" and not pedidos
     _post_do_robo(bm.robo_shopee_video, "11", "https://br.shp.ee/post")
     assert rodar(bm.video_do_achadinho("11", "casa")) == "https://s.shopee.com.br/video"
-    assert pedidos == [("https://br.shp.ee/post", ["achadinhos", "casa", "video"], False)]
+    assert pedidos == [("https://br.shp.ee/post", ["achadinhos", "video", "casa"], False)]
     resposta["link"] = ""                                                # a conversão que não sai devolve o de antes
     assert rodar(bm.video_do_achadinho("11", "casa")) == ""
 

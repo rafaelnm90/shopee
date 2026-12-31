@@ -36,7 +36,7 @@ from aiogram import Router, Bot, types, F
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
 from aiogram.types import KeyboardButton
-from teclados import montar_teclado
+from teclados import montar_teclado, teclado_relatorios
 from aiogram.filters import StateFilter
 
 load_dotenv()
@@ -191,14 +191,8 @@ async def _liberar_painel(chat_id):
     """Devolve o teclado de Relatórios, que a aprovação tira da tela durante o envio."""
     if not bot_instance:
         return
-    teclado_outros = montar_teclado([
-        [KeyboardButton(text="Relatório Financeiro 💰"), KeyboardButton(text="Diagnóstico de IA 🧠")],
-        [KeyboardButton(text="Relatórios de Filas 📋"), KeyboardButton(text="Logs de Erros ⚠️")],
-        [KeyboardButton(text="Disparador de Notas 🧾")],
-        [KeyboardButton(text="Voltar ao Início 🔙")]
-    ])
     try:
-        await bot_instance.send_message(chat_id, "O painel principal está liberado.", reply_markup=teclado_outros)
+        await bot_instance.send_message(chat_id, "O painel principal está liberado.", reply_markup=teclado_relatorios)
     except Exception: pass
 
 
@@ -551,10 +545,6 @@ async def processar_menu_notas(message: types.Message, state: FSMContext):
         logger.info("🔙 Retornando à gaveta de Relatórios de forma isolada.")
         
         # Volta para o submenu de Relatórios do bot_mestre.
-        teclado_relatorios = montar_teclado([
-            [KeyboardButton(text="Disparador de Notas 🧾")],
-            [KeyboardButton(text="Voltar ao Início 🔙")]
-        ])
         await message.answer("Retornando aos Relatórios...", reply_markup=teclado_relatorios)
         await state.clear()
         

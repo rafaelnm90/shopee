@@ -17,13 +17,13 @@ from conftest import consultar, inserir, rodar
 
 AGORA = datetime(2027, 1, 5, 4, 0, tzinfo=campeoes.fuso_horario)       # a Volta às Aulas a 27 dias, o Carnaval a 35
 PACK, VIGIADO, MEU = -1001, -1002, -1005
-DE_JANEIRO = ("Volta às Aulas", "Carnaval")
+DE_JANEIRO = ("Volta às Aulas", "Carnaval", "Verão")
 
 
 @pytest.fixture(autouse=True)
 def base(bm, monkeypatch):
     """Os grupos do Rafael, a API, a IA e o Telegram de mentira: cada post leva ao produto de número igual ao dele."""
-    feito = N(ofertas={}, fora=set(), combinam=None, perguntas=[], usadas=set(), presos=set())
+    feito = N(ofertas={}, fora=set(), combinam=None, do_clima=set(), perguntas=[], usadas=set(), presos=set())
 
     async def sem_esperar(_s):
         return None
@@ -44,6 +44,10 @@ def base(bm, monkeypatch):
         feito.perguntas.append((nome, [p["item"] for p in produtos]))
         return {} if feito.combinam is None else {p["item"]: p["item"] in feito.combinam for p in produtos}
 
+    def clima(produtos, agora=None):
+        feito.perguntas.append(("clima", [p["item"] for p in produtos]))
+        return {p["item"]: robo.A_FAVOR if p["item"] in feito.do_clima else robo.CONTRA for p in produtos}
+
     def miolo(video):
         with open(video["arquivo"], encoding="utf-8") as arquivo:
             return arquivo.read()
@@ -57,6 +61,7 @@ def base(bm, monkeypatch):
     monkeypatch.setattr(campeoes.api_shopee, "oferta_do_item", oferta)
     monkeypatch.setattr(campeoes.api_shopee, "porcento_no_video", lambda _oferta: 10)
     monkeypatch.setattr(robo, "combinam_com_a_data", pergunta)
+    monkeypatch.setattr(robo, "clima_dos_produtos", clima)
     monkeypatch.setattr(asv, "produtos_ja_postados", lambda agora=None: feito.presos)
     monkeypatch.setattr(asv, "_cabe_no_tempo", lambda arquivo: True)
     monkeypatch.setattr(asv, "_assinatura_do", miolo)
@@ -113,7 +118,7 @@ def test_a_busca_guarda_o_video_do_produto_da_data_com_o_link_do_anuncio(base):
     conta = _Conta(_Post(1), _Post(2), _Post(3, "estojo", PACK), _Post(4, dias=3), _Post(5, "fantasia"), _Post(6, grupo=MEU),
                    _Post(7, link=False), _Post(8, "panela"))
     assert rodar(da_epoca.do_dia(conta, AGORA))
-    assert conta.buscas == epocas.nas_legendas("Volta às Aulas") + epocas.nas_legendas("Carnaval")
+    assert conta.buscas == [palavra for nome in DE_JANEIRO for palavra in epocas.nas_legendas(nome)]
     # O desta semana (4) o Espião já trouxe. O que mais vale na escolha entra antes.
     assert [(v["item"], v["epoca"], v["ate"], v["comissao"]) for v in campeoes.guardados()] == [
         ("3", "Volta às Aulas", "2027-01-29", 20.25), ("1", "Volta às Aulas", "2027-01-29", 7.5), ("5", "Carnaval", "2027-02-06", 7.5)]
@@ -125,7 +130,8 @@ def test_a_busca_guarda_o_video_do_produto_da_data_com_o_link_do_anuncio(base):
     assert not campeoes.eh_de_campeao(ident) and campeoes.ja_vendeu(ident) == 0
     assert _registros() == [
         ("feita", "Volta às Aulas: 3 posts, 3 links, 3 anúncio bom, 2 da data, 2 guardados, 2 por usar"),
-        ("feita", "Carnaval: 1 posts, 1 links, 1 anúncio bom, 1 da data, 1 guardados, 1 por usar")]
+        ("feita", "Carnaval: 1 posts, 1 links, 1 anúncio bom, 1 da data, 1 guardados, 1 por usar"),
+        ("feita", "Verão: 0 posts, 0 links, 0 anúncio bom, 0 da data, 0 guardados, 0 por usar")]
     assert "Mochila" not in str(consultar("SELECT GROUP_CONCAT(resultado || COALESCE(detalhe, '')) FROM registro_processos"))
 
 
@@ -167,7 +173,7 @@ def test_a_busca_da_epoca_cortada_por_um_reinicio_volta_no_mesmo_dia(monkeypatch
     assert not rodar(da_epoca.do_dia(None, AGORA + timedelta(hours=1)))
     # O dia guardado antes de o fim ser anotado conta como feito.
     db.atualizar_config(campeoes.CHAVE, lambda dados: dados.pop("acabada_da_epoca"))
-    assert not rodar(da_epoca.do_dia(None, AGORA + timedelta(hours=2))) and len(vezes) == 3
+    assert not rodar(da_epoca.do_dia(None, AGORA + timedelta(hours=2))) and len(vezes) == 4
 
 
 def test_o_limite_do_dia_e_o_dos_guardados(base, monkeypatch):
@@ -196,10 +202,26 @@ def test_a_busca_roda_uma_vez_por_dia_e_uma_data_que_cai_nao_segura_a_outra(base
     conta = Cai(_Post(5, "fantasia"))
     assert not rodar(campeoes.olhada(conta, AGORA.replace(hour=campeoes.HORA_DA_BUSCA - 1)))
     assert rodar(campeoes.olhada(conta, AGORA)) and not rodar(campeoes.olhada(conta, AGORA + timedelta(hours=1)))
-    assert [resultado for resultado, _detalhe in _registros()] == ["não terminou", "feita"]
+    assert [resultado for resultado, _detalhe in _registros()] == ["não terminou", "feita", "feita"]
     assert [v["epoca"] for v in campeoes.guardados()] == ["Carnaval"]
-    # Longe de qualquer data, nada é procurado.
-    assert not rodar(da_epoca.do_dia(conta, datetime(2027, 7, 1, 4, 0, tzinfo=campeoes.fuso_horario).replace(month=11, day=5)))
+
+
+def test_longe_de_qualquer_data_a_busca_e_so_a_do_clima(base):
+    # Pedido do Rafael (30/12/2026): na primavera, a sunga já vai na fila, "antes do calor".
+    base.do_clima = {"1", "3"}
+    novembro = datetime(2026, 11, 5, 4, 0, tzinfo=campeoes.fuso_horario)
+    posts = [_Post(1, "sunga"), _Post(2, "sunga"), _Post(3, "ventilador")]
+    for post in posts:
+        post.date = novembro - timedelta(days=20)
+    base.ofertas = {"3": _oferta("3", preco="90", vendas=5000)}
+    conta = _Conta(*posts)
+    assert epocas.epocas_da_busca(novembro) == [] and rodar(da_epoca.do_dia(conta, novembro))
+    assert conta.buscas == epocas.nas_legendas("Primavera") and base.perguntas == [("clima", ["3", "1", "2"])]
+    # O vídeo da estação vale até o fim dela, e o do clima contrário fica de fora.
+    assert [(v["item"], v["epoca"], v["ate"]) for v in campeoes.guardados()] == [
+        ("3", "Primavera", "2026-12-20"), ("1", "Primavera", "2026-12-20")]
+    assert [v["item"] for v in campeoes.na_frente(novembro)] == ["3"]                      # um deles vai na frente da fila
+    assert da_epoca.linha_do_painel(campeoes.por_usar(), novembro).startswith("🌤️ <b>O clima de agora (primavera):</b>")
 
 
 def _guardado(ident, item, epoca=None, comissao=10.0, dia="2027-01-05", **campos):
@@ -250,8 +272,9 @@ def test_o_painel_e_o_pacote_do_claude_dizem_as_datas(base):
     rodar(da_epoca.do_dia(_Conta(_Post(1)), AGORA))
     assert da_epoca.linha_do_painel(campeoes.por_usar(), AGORA) == (
         "📅 <b>Datas que vêm aí:</b> procuro vídeos dos produtos delas todo dia: Volta às Aulas (01/02), 1 na fila, para postar de "
-        "02/01 a 29/01; Carnaval (09/02), 0 na fila, para postar de 10/01 a 06/02. Uma madrugada sim e outra não, faço também um "
-        "vídeo com a foto do anúncio (Volta às Aulas).")
+        "02/01 a 29/01; Carnaval (09/02), 0 na fila, para postar de 10/01 a 06/02.\n🌤️ <b>O clima de agora (verão):</b> procuro também "
+        "o que ele faz vender mais, 0 na fila. Uma madrugada sim e outra não, faço também um vídeo com a foto do anúncio (Volta às "
+        "Aulas ou Verão).")
     texto = "\n".join(da_epoca.para_o_claude(campeoes.por_usar()))
     assert "## A época: Volta às Aulas: 1 posts, 1 links" in texto and "- Mochila 1 | Volta às Aulas | vale 7.50 na escolha" in texto
     # Os da época não contam como campeões na Fonte dos Vídeos.
@@ -261,14 +284,14 @@ def test_o_painel_e_o_pacote_do_claude_dizem_as_datas(base):
 
 # --- O comercial com a foto do anúncio (comercial_da_foto) ---
 
-def test_a_data_do_comercial_e_a_mais_perto_que_ainda_da_tempo_de_vender():
-    def nome(*dia):
-        epoca = da_epoca.data_do_comercial(datetime(*dia, 4, tzinfo=campeoes.fuso_horario))
-        return epoca and epoca[1]
+def test_o_comercial_e_da_data_mais_perto_que_ainda_da_tempo_de_vender_ou_da_estacao():
+    def nomes(*dia):
+        return [nome for _data, nome in da_epoca.datas_do_comercial(datetime(*dia, 4, tzinfo=campeoes.fuso_horario))]
     # Em 28/12, o Ano Novo está a 4 dias, e o vídeo dele não venderia mais; a Volta às Aulas (01/02), a 35.
-    assert nome(2026, 12, 28) == "Volta às Aulas" and nome(2027, 1, 22) == "Volta às Aulas"
-    assert nome(2027, 1, 23) == "Carnaval"                  # a Volta às Aulas a 9 dias
-    assert nome(2026, 9, 1) is None                         # o Dia das Crianças a 41
+    assert nomes(2026, 12, 28) == nomes(2027, 1, 22) == ["Volta às Aulas", "Verão"]
+    assert nomes(2027, 1, 23) == ["Carnaval", "Verão"]                  # a Volta às Aulas a 9 dias
+    assert nomes(2026, 9, 1) == ["Inverno"]                             # o Dia das Crianças a 41
+    assert nomes(2026, 9, 15) == ["Dia das Crianças"]                   # o inverno acaba em 6 dias
 
 
 def _buscas(monkeypatch, por_palavra):
@@ -284,7 +307,7 @@ def _buscas(monkeypatch, por_palavra):
 
 def _para_o_comercial(*fora, ja_foram=()):
     async def todos():
-        return [produto async for produto in da_epoca.para_o_comercial(da_epoca.data_do_comercial(AGORA), set(fora), ja_foram)]
+        return [produto async for produto in da_epoca.para_o_comercial(da_epoca.datas_do_comercial(AGORA)[0], set(fora), ja_foram)]
     return rodar(todos())
 
 

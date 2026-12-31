@@ -271,11 +271,35 @@ def test_o_recorte_que_nao_serve_nao_toma_o_lugar_do_de_antes(base, muda):
     assert comercial.recorte_do_claude("11")[1] == antes and comercial.recorte_do_claude("12") is None
 
 
-def _da_epoca(item, busca="mochila escolar"):
-    return _produto(item, epoca="Volta às Aulas", ate="2027-01-29", busca=busca, comissao=16.0)
+def _da_epoca(item, busca="mochila escolar", epoca="Volta às Aulas"):
+    return _produto(item, epoca=epoca, ate="2027-01-29", busca=busca, comissao=16.0)
 
 
-def test_uma_noite_e_da_proxima_data_do_comercio_e_a_outra_dos_campeoes(base, monkeypatch):
+@pytest.fixture
+def so_a_data(monkeypatch):
+    """As noites da data do comércio, sem as da estação."""
+    monkeypatch.setattr(videos_da_epoca, "datas_do_comercial", lambda agora: [(datetime(2027, 2, 1).date(), "Volta às Aulas")])
+
+
+def test_a_data_e_o_clima_se_revezam_nas_noites_deles(base, monkeypatch):
+    # Pedido do Rafael (30/12/2026): o clima entra, e a estratégia das datas continua.
+    _campeoes(monkeypatch, ("11", 304, 1000.0), ("12", 20, 800.0))
+
+    async def da_vez(epoca, fora, ja_foram=(), agora=None):
+        base["das_datas"].append(epoca[1])
+        yield _da_epoca(f"5{len(base['das_datas'])}", epoca=epoca[1])
+    monkeypatch.setattr(videos_da_epoca, "para_o_comercial", da_vez)
+    for dia in range(4):
+        assert rodar(comercial.do_dia(AGORA + timedelta(days=dia))) is True
+    assert base["das_datas"] == ["Volta às Aulas", "Verão"]
+    assert [video["item"] for video in reversed(campeoes.por_usar())] == ["51", "11", "52", "12"]
+    with db.conexao() as con:
+        detalhes = [linha[0].split(";")[0] for linha in con.execute(
+            "SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid", (comercial.PROCESSO,))]
+    assert detalhes == ["da próxima data", "de um campeão", "do clima", "de um campeão"]
+
+
+def test_uma_noite_e_da_proxima_data_do_comercio_e_a_outra_dos_campeoes(base, monkeypatch, so_a_data):
     # Em 27/12/2026 havia 110 anúncios bons de Volta às Aulas na Shopee, e só dois vídeos deles nos grupos.
     _campeoes(monkeypatch, ("11", 304, 1000.0), ("12", 20, 800.0))
     base["da_epoca"] = [_da_epoca("50"), _da_epoca("51", "estojo escolar")]
@@ -309,7 +333,7 @@ def test_sem_foto_que_sirva_a_noite_da_data_vai_para_os_outros(base, monkeypatch
     assert rodar(comercial.do_dia(AGORA + timedelta(days=1))) is True and campeoes.por_usar()[0]["item"] == "52"
 
 
-def test_os_da_data_tem_o_limite_deles_e_nao_seguram_os_dos_outros(base, monkeypatch):
+def test_os_da_data_tem_o_limite_deles_e_nao_seguram_os_dos_outros(base, monkeypatch, so_a_data):
     for vez in range(comercial.DA_EPOCA_GUARDADOS):
         campeoes.guardar({"id": f"epoca_comercial_{vez}", "item": f"6{vez}", "comercial": True, "epoca": "Volta às Aulas",
                           "caminho_video": __file__}, AGORA - timedelta(days=1))

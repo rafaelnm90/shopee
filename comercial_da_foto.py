@@ -39,6 +39,7 @@ from datetime import datetime, timedelta
 
 import casos_robo
 import db
+import epocas
 import irmaos_dos_campeoes
 import lojas_pela_comissao
 import ofertas_exclusivas
@@ -198,16 +199,18 @@ def _fora(agora, dias=DIAS_DO_MESMO):
 
 def _data_da_vez(agora, ultimos):
     """
-    (data, nome) da data do comércio que ganha o comercial desta noite (videos_da_epoca.data_do_comercial), ou None. Uma noite é dela, e
-    a outra, dos outros produtos, para os campeões não perderem a vez, sem passar de DA_EPOCA_GUARDADOS por usar.
+    (data, nome) da data do comércio ou da estação que ganha o comercial desta noite (videos_da_epoca.datas_do_comercial), ou None. Uma
+    noite é delas, e a outra, dos outros produtos, para os campeões não perderem a vez, sem passar de DA_EPOCA_GUARDADOS por usar de cada
+    uma. A data e a estação se revezam nas noites delas (o clima, pedido do Rafael de 30/12/2026).
     """
     import videos_da_epoca
     import videos_dos_campeoes
-    epoca = videos_da_epoca.data_do_comercial(agora)
-    if not epoca or ultimos and ultimos[-1].get("epoca"):
+    if ultimos and ultimos[-1].get("epoca"):
         return None
-    dela = [video for video in videos_dos_campeoes.por_usar() if video.get("comercial") and video.get("epoca") == epoca[1]]
-    return epoca if len(dela) < DA_EPOCA_GUARDADOS else None
+    na_fila = [video.get("epoca") for video in videos_dos_campeoes.por_usar() if video.get("comercial")]
+    cabem = [epoca for epoca in videos_da_epoca.datas_do_comercial(agora) if na_fila.count(epoca[1]) < DA_EPOCA_GUARDADOS]
+    ultima = next((feito["epoca"] for feito in reversed(ultimos or []) if feito.get("epoca")), "")
+    return next((epoca for epoca in cabem if epoca[1] != ultima), cabem[0] if cabem else None)
 
 
 def _em_alta(agora, fora):
@@ -812,7 +815,8 @@ async def _a_vez_do_dia(agora):
         registro_processos.registrar("espiao", PROCESSO, "já há comerciais na fila", ok=None)
         return False
     if produto:
-        de_onde = ("de um campeão" if produto.get("campeao") else "da próxima data" if produto.get("epoca")
+        de_onde = ("de um campeão" if produto.get("campeao") else "do clima" if produto.get("epoca") in epocas.NO_CLIMA
+                   else "da próxima data" if produto.get("epoca")
                    else "de um irmão dos campeões" if produto.get("irmao")
                    else "das Ofertas Exclusivas" if produto.get("loja")
                    else "das lojas que mais pagam" if produto.get("pela_comissao") else "dos produtos em alta")

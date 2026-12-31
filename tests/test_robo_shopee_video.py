@@ -3702,7 +3702,13 @@ def test_a_resposta_da_epoca_so_vale_com_a_lista_inteira():
     assert robo.ler_a_epoca("sem json", 1) is None
 
 
-def test_o_produto_que_so_serve_para_a_festa_que_passou_vai_para_o_fim_da_fila(monkeypatch, avisos):
+@pytest.fixture
+def sem_o_clima(monkeypatch):
+    """As escolhas que olham só as datas: nenhum produto é do clima de agora nem do contrário."""
+    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None: {})
+
+
+def test_o_produto_que_so_serve_para_a_festa_que_passou_vai_para_o_fim_da_fila(monkeypatch, avisos, sem_o_clima):
     # Junto da P460 2 (23/12/2026): os vídeos de Natal seguem na fonte por uns 8 dias, e em 27/12 ninguém compra um
     # pisca-pisca. Do dia da festa até 15 dias depois, ele só vai sem outro melhor; a Volta às Aulas não entra.
     _fonte(monkeypatch)
@@ -3749,7 +3755,7 @@ def test_sem_a_ia_a_festa_que_passou_nao_muda_a_escolha(monkeypatch):
     assert robo.so_da_festa_que_passou(produtos, momento("2027-02-20 12:00")) == set()
 
 
-def test_epoca_conta_como_se_pagasse_50_por_cento_a_mais(monkeypatch, avisos):
+def test_epoca_conta_como_se_pagasse_50_por_cento_a_mais(monkeypatch, avisos, sem_o_clima):
     # P310 1, o exemplo da pergunta: em 01/12, a luz de Natal paga R$ 3 por venda e o fone, R$ 4; a luz conta como
     # R$ 4,50 e vai. A IA responde num pedido só, e a resposta fica guardada até a data passar.
     _fonte(monkeypatch)
@@ -8821,7 +8827,7 @@ def test_pedido_ao_canal_leva_a_copia_do_video_e_o_link_do_produto_com_a_etiquet
     [pedido] = robo.pedidos_do_canal.pendentes()
     assert (pedido["id"], pedido["link_post"], pedido["links"], pedido["produto"]) == (
         rascunho["id"], LINK_DO_POST, ["https://s.shopee.com.br/canal1"], VESTIDO)
-    assert convertidos == [("https://shopee.com.br/product/1/2", robo.api_shopee.ETIQUETA_CANAL_AFILIADOS)]
+    assert convertidos == [("https://shopee.com.br/product/1/2", ["canalafiliados", "video"])]
     # A cópia é só do canal: a do rascunho o robô apaga no fim da rodada.
     assert pedido["arquivo"] != rascunho["arquivo"] and open(pedido["arquivo"], "rb").read() == b"video aprovado"
     assert avisos == [] and _resultado_no_registro() == ("pedido", 1)
@@ -12469,7 +12475,94 @@ def test_produto_do_video_de_ia_volta_7_dias_depois_do_ultimo(monkeypatch):
     assert robo.escolher_para_o_video_de_ia(momento("2027-02-01 10:00"))[0]["item"] == "51"
 
 
-def test_epoca_tambem_na_escolha_do_video_de_ia(monkeypatch, tmp_path):
+def _ia_do_clima(monkeypatch, a_favor=(), contra=(), responde=True):
+    """A IA que diz o clima de cada produto pelo nome dele. Devolve os pedidos que chegaram a ela."""
+    pedidos = []
+
+    async def gerar(prompt, imagens=None):
+        pedidos.append(prompt)
+        linhas = prompt.split("Produtos:\n", 1)[1].splitlines()
+        if "clima" not in prompt:                                       # a pergunta da data do comércio
+            return json.dumps([{"n": n, "combina": "Natal" in linha} for n, linha in enumerate(linhas, 1)])
+        return json.dumps([{"n": n, "clima": "a favor" if any(nome in linha for nome in a_favor) else
+                            "Contra" if any(nome in linha for nome in contra) else "igual"}
+                           for n, linha in enumerate(linhas, 1)]) if responde else None
+    monkeypatch.setattr(robo.ps.api_gemini, "gerar_texto_gemini", gerar)
+    return pedidos
+
+
+def _opcoes(*produtos):
+    """As opções da escolha de cada (item, nome, valor por venda), com os mesmos vendidos e a mesma nota."""
+    return [{"pontos": valor, "valor": valor, "vendas": 500, "nota": 4.9, "posicao": n, "video": {"id": item}, "item": item, "nome": nome,
+             "epoca": "", "clima": "", "preco": 50.0} for n, (item, nome, valor) in enumerate(produtos, 1)]
+
+
+@pytest.mark.parametrize("dia, a_favor, contra, ordem, estacao", [
+    # O pedido do Rafael (30/12/2026): "vender agasalho antes do frio" e "sunga antes do calor".
+    ("2027-01-15", "Sunga", "Agasalho", ["sunga", "fone", "agasalho"], "Verão"),
+    ("2026-10-05", "Sunga", "Agasalho", ["sunga", "fone", "agasalho"], "Primavera"),
+    ("2027-04-20", "Agasalho", "Sunga", ["agasalho", "fone", "sunga"], "Outono"),
+    ("2027-07-10", "Agasalho", "Sunga", ["agasalho", "fone", "sunga"], "Inverno")])
+def test_o_clima_da_estacao_e_o_que_vem_ai_pesam_na_escolha(monkeypatch, dia, a_favor, contra, ordem, estacao):
+    pedidos = _ia_do_clima(monkeypatch, [a_favor], [contra])
+    agora = momento(f"{dia} 12:00")
+    produtos = [("fone", "Fone de Ouvido", 6.0), ("sunga", "Sunga Masculina", 5.0), ("agasalho", "Agasalho de Moletom", 5.0)]
+    opcoes, _epoca = robo.com_os_bonus(_opcoes(*produtos), agora)
+    assert [opcao["item"] for opcao in robo.na_ordem_da_escolha(opcoes)] == ordem
+    do_clima, _fone, do_contrario = robo.na_ordem_da_escolha(opcoes)
+    assert (do_clima["clima"], round(do_clima["pontos"], 2)) == (estacao, 6.5)                     # como se pagasse 30% a mais
+    assert (do_contrario["clima"], do_contrario["fora_do_clima"], do_contrario["pontos"]) == ("", True, 2.5)
+    da_estacao = [pedido for pedido in pedidos if "clima" in pedido]
+    assert len(da_estacao) == 1 and f"no Brasil é {estacao.lower()}" in da_estacao[0] and "3. Agasalho de Moletom" in da_estacao[0]
+    # A resposta de cada produto vale até a estação acabar: a escolha seguinte só pergunta do que é novo.
+    robo.com_os_bonus(_opcoes(*produtos, ("boné", "Boné", 3.0)), agora)
+    assert [pedido.split("Produtos:\n")[1] for pedido in pedidos if "clima" in pedido][1:] == ["1. Boné"]
+
+
+def test_a_data_pesa_mais_que_o_clima_e_o_produto_dela_nao_perde_por_ele(monkeypatch):
+    _ia_do_clima(monkeypatch, ["Ventilador"], ["Gorro"])
+    opcoes, epoca = robo.com_os_bonus(_opcoes(("fone", "Fone", 5.9), ("gorro", "Gorro de Natal", 4.0), ("vento", "Ventilador", 4.5)),
+                                      momento("2026-12-21 12:00"))
+    assert epoca[1] == "Natal"
+    assert [(o["item"], round(o["pontos"], 2)) for o in robo.na_ordem_da_escolha(opcoes)] == [("gorro", 6.0), ("fone", 5.9), ("vento", 5.85)]
+    # Os bônus não somam: o ventilador que está também entre os mais vendidos conta uma vez só, o maior.
+    assert robo.bonus_da_escolha("", True, clima="Verão") == robo.BONUS_DOS_MAIS_VENDIDOS > robo.BONUS_DO_CLIMA > 1
+    assert robo.BONUS_DA_EPOCA > robo.BONUS_DO_CLIMA
+
+
+def test_sem_a_resposta_da_ia_o_clima_nao_muda_a_escolha(monkeypatch):
+    _ia_do_clima(monkeypatch, ["Sunga"], responde=False)
+    opcoes, _epoca = robo.com_os_bonus(_opcoes(("fone", "Fone", 6.0), ("sunga", "Sunga", 5.0)), momento("2027-01-15 12:00"))
+    assert [(o["pontos"], o["clima"], o["fora_do_clima"]) for o in opcoes] == [(6.0, "", False), (5.0, "", False)]
+    assert robo.ler_o_clima('[{"n": 1, "clima": "a favor"}, {"n": 2, "clima": null}, {"n": 3, "clima": "CONTRA "}]', 3) == [1, 0, -1]
+    assert robo.ler_o_clima('[{"n": 1, "clima": "a favor"}]', 2) is None and robo.ler_o_clima(None, 1) is None
+
+
+def test_o_aviso_o_registro_e_o_video_de_ia_dizem_o_clima(monkeypatch, tmp_path, avisos):
+    _fonte(monkeypatch)
+    _videos_com_valor(monkeypatch, [5.0, 6.0], anuncios={0: (50, 4.8), 1: (50, 4.8)})
+    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None: {produtos[0]["item"]: 1, produtos[1]["item"]: -1})
+    config, dia = {**robo.PADRAO, "fonte": "autorais"}, momento("2027-04-20 12:00")
+    video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, dia), dia)
+    assert (video["id"], video["clima"]) == ("v0", "Outono") and "clima" in robo.CAMPOS_DO_SEPARADO
+    resultado, detalhe = consultar("SELECT resultado, detalhe FROM registro_processos WHERE processo = ? ORDER BY id DESC",
+                                   robo.PROCESSO_DA_ESCOLHA)
+    assert resultado == "o de maior valor pelos vendidos, do clima" and "; clima: 1 de 3, 1 do contrário" in detalhe
+    frase = " Combina com o clima de agora (outono): conta como se pagasse 30% a mais."
+    assert frase in robo.de_onde_veio_o_video(video, "autorais")
+    assert robo.frase_do_bonus("Natal", False, "P310 1", clima="Verão").endswith(" Também combina com o clima de agora (verão), sem somar.")
+    # O vídeo de IA do dia: a mesma conta entre os produtos em alta, e o aviso dele.
+    foram = _lista_da_api(monkeypatch, [_oferta_da_lista("60", comissao=0.055, vendas=50), _oferta_da_lista("61", comissao=0.05, vendas=50)])
+    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None: {"61": 1})
+    escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(dia)
+    assert foram == ["61"] and escolhido["clima"] == "Outono" and "do clima; " in _registro_do_video_de_ia()[-1][1]
+    monkeypatch.setattr(robo.flow, "PASTA", str(tmp_path))
+    atual = robo.flow.comecar_producao("2027-04-20", escolhido, 1)
+    assert atual["clima"] == "Outono" and frase in robo.de_onde_veio_o_produto_do_video_de_ia(atual)
+    assert frase in robo.de_onde_veio_o_video({"video_ia": atual, "valor": 3.0}, "autorais")
+
+
+def test_epoca_tambem_na_escolha_do_video_de_ia(monkeypatch, tmp_path, sem_o_clima):
     # P311 1 (26/11), o exemplo da pergunta: em 01/12, na lista em alta, um pisca-pisca de Natal paga R$ 3 por venda e
     # uma garrafa térmica, R$ 4; o pisca-pisca conta como R$ 4,50 e vai. Os 2 níveis da P252 1 continuam: o da época
     # que só passa no 1º nível não vai à frente do 2º.

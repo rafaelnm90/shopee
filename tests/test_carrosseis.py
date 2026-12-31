@@ -6,7 +6,6 @@ from datetime import datetime
 import pytest
 
 import api_gemini
-import api_shopee
 import carrosseis
 import registro_processos
 from conftest import rodar, consultar
@@ -273,8 +272,8 @@ def test_planejar_guarda_o_plano_com_os_links_das_duas_redes_e_o_registro_so_tem
     por_busca["luz noturna"].append(_oferta(10))
     plano = rodar(carrosseis.planejar(agora=AGORA, buscar=_buscar(por_busca), converter=_converter()))
     assert plano["id"] and len(plano["produtos"]) == 6 and set(plano["links"]) == {"instagram", "tiktok"}
-    assert all(link.startswith("https://s.shopee.com.br/carrossel-instagram-") for link in plano["links"]["instagram"])
-    assert all("-tiktok-" in link for link in plano["links"]["tiktok"])
+    assert all(link.startswith("https://s.shopee.com.br/instagram-carrossel-") for link in plano["links"]["instagram"])
+    assert all("/tiktok-carrossel-" in link for link in plano["links"]["tiktok"])
     salvo = consultar("SELECT tema, estado, plano FROM carrosseis")
     assert salvo[0] == plano["tema"] and salvo[1] == "planejado"
     assert json.loads(salvo[2])["links"] == plano["links"]
@@ -312,9 +311,8 @@ def test_produto_de_carrossel_antigo_volta_depois_dos_dias_sem_repetir():
 def test_fica_desligado_ate_o_ok_e_a_etiqueta_aparece_no_relatorio_de_vendas():
     import vendas
     assert carrosseis.ligado() is False
-    assert api_shopee.ETIQUETA_CARROSSEL == "carrossel"
-    assert vendas.canal("carrossel-instagram") == "carrossel"
-    assert "Carrosséis" in vendas.NOMES_DOS_CANAIS["carrossel"]
+    for rede in carrosseis.REDES:
+        assert "Carrosséis" in vendas.NOMES_DOS_CANAIS[vendas.canal(f"{rede}-carrossel")]
 
 
 def test_linha_de_comando(monkeypatch, capsys):
@@ -421,7 +419,7 @@ def test_amostra_manda_o_album_e_os_links_ao_privado_sem_guardar_o_plano(monkeyp
     (existiam, legenda), = albuns
     assert existiam == [True] * 8 and legenda.startswith("🧪 Amostra do carrossel (nada foi postado)")
     assert "QUERO" in legenda and amostra["tema"] in legenda
-    assert textos[0].count("https://s.shopee.com.br/carrossel-instagram-") == 6 and "P395 1" in textos[0]
+    assert textos[0].count("https://s.shopee.com.br/instagram-carrossel-") == 6 and "P395 1" in textos[0]
     # Os slides vão também aos casos (cifrados no casos_robo.yml), para o Claude ver o que o Rafael recebeu.
     import os
     import casos_robo

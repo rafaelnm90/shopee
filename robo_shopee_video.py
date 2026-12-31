@@ -110,6 +110,7 @@ import edicao_claude
 import edicao_video
 import encurta_video
 import epocas
+import etiquetas_dos_links
 import espera_do_claude
 import fala_cortada
 import flow_shopee_video as flow
@@ -4385,7 +4386,7 @@ def de_onde_veio_o_video(video, fonte):
         origem = video["video_ia"].get("origem")
         epoca = frase_do_bonus(video["video_ia"].get("epoca"), video["video_ia"].get("mais_vendido"), "P311 1",
                                video["video_ia"].get("cupom"), video["video_ia"].get("campeao"),
-                               video["video_ia"].get("tendencia"))
+                               video["video_ia"].get("tendencia"), video["video_ia"].get("clima"))
         do_tipo = frase_do_irmao(video["video_ia"].get("irmao"))
         return (f"Vídeo: o vídeo de IA do dia, feito no Google Flow com o produto que paga mais por venda "
                 f"({assistente._reais(video.get('valor') or 0)}){f' entre {origem}' if origem else ''}, "
@@ -4405,7 +4406,7 @@ def de_onde_veio_o_video(video, fonte):
             qual = "novo dele" if videos_dos_campeoes.eh_de_campeao(video.get("id")) else "deste produto"
             exclusiva += f" Não há vídeo {qual} nos grupos: montei este com a foto do anúncio, sem o Flow."
         epoca = frase_do_bonus(video.get("epoca"), video.get("mais_vendido"), "P310 1", video.get("cupom"),
-                               video.get("campeao"), video.get("tendencia"))
+                               video.get("campeao"), video.get("tendencia"), video.get("clima"))
         do_dia = ("Vídeo: um novo de um produto que já vendeu pelos seus vídeos, o campeão do dia" if video.get("do_dia") else
                   f"Vídeo: o de maior valor pelas vendas entre os próximos {VIDEOS_NA_ESCOLHA} de {nome_da_fonte} ainda "
                   "não usados")
@@ -4494,17 +4495,39 @@ Produtos:
 {produtos}"""
 
 
+# O clima da estação também muda o que se procura (epocas.estacao): a IA diz de cada produto da escolha se o clima de agora, ou o que
+# está chegando, faz as pessoas o procurarem mais, e ele conta como se pagasse BONUS_DO_CLIMA vezes mais, sem somar com os outros bônus e
+# com menos peso do que a data; o do clima contrário conta PESO_FORA_DO_CLIMA do que vale. A resposta de cada produto vale até o fim da
+# estação (CHAVE_DO_CLIMA). Pedido do Rafael (30/12/2026): DECISOES.md, Shopee Vídeo.
+BONUS_DO_CLIMA = 1.3
+PESO_FORA_DO_CLIMA = 0.5
+CHAVE_DO_CLIMA = "shopee_video_clima"
+A_FAVOR, CONTRA = 1, -1
+_CLIMAS = {"a favor": A_FAVOR, "contra": CONTRA, "igual": 0}
+PROMPT_DO_CLIMA = """Hoje é {hoje}, e no Brasil é {estacao}. Nesta época, muita gente procura o que serve para {pede}. Para cada \
+produto da lista, diga o que o clima faz com a procura por ele agora:
+- "a favor": as pessoas compram mais esse produto por causa do clima de agora ou do que está chegando;
+- "contra": ele é do clima contrário ({contrario}), e quase ninguém o compra agora;
+- "igual": ele se vende do mesmo jeito o ano inteiro. É o caso da maioria dos produtos, e, na dúvida, é este.
+
+Responda SOMENTE com um JSON, sem nada antes ou depois: uma lista com um objeto por produto, na ordem da lista, cada \
+um com "n" (o número do produto) e "clima" ("a favor", "contra" ou "igual").
+
+Produtos:
+{produtos}"""
+
+
 def frase_da_epoca(nome, pergunta):
     """A frase do aviso que diz que o produto combina com a época (P310 1 e P311 1), com o espaço na frente."""
     return (f" Combina com a época de {nome}: conta como se pagasse {round((BONUS_DA_EPOCA - 1) * 100)}% a mais "
             f"({pergunta}).")
 
 
-def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False, campeao=False, tendencia=False):
+def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False, campeao=False, tendencia=False, clima=""):
     """
     As frases do aviso que dizem por que o produto contou a mais na escolha: a época (frase_da_epoca, com a pergunta
     dela), a lista dos mais vendidos da semana (P324 1) ou a da Tendência, o mínimo do cupom do vídeo com valor e mínimo
-    (P338 1) e a venda pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles. "" sem nenhum.
+    (P338 1), a venda pelos vídeos do Rafael nos últimos 7 dias e o clima (o nome da estação), sem somar nenhum deles. "" sem nenhum.
     """
     frase = frase_da_epoca(epoca, pergunta) if epoca else ""
     if mais_vendido:
@@ -4526,6 +4549,10 @@ def frase_do_bonus(epoca, mais_vendido, pergunta, cupom=False, campeao=False, te
         frase += (" Também já vendeu pelos seus vídeos nesta semana, sem somar." if frase else
                   " Já vendeu pelos seus vídeos nesta semana: conta como se pagasse "
                   f"{round((BONUS_DO_CAMPEAO - 1) * 100)}% a mais.")
+    if clima:
+        frase += (f" Também combina com o clima de agora ({clima.lower()}), sem somar." if frase else
+                  f" Combina com o clima de agora ({clima.lower()}): conta como se pagasse "
+                  f"{round((BONUS_DO_CLIMA - 1) * 100)}% a mais.")
     return frase
 
 
@@ -4535,35 +4562,45 @@ def frase_do_irmao(vendidos):
             f"{round((BONUS_DO_CAMPEAO - 1) * 100)}% a mais.") if vendidos else ""
 
 
-def ler_a_epoca(resposta, quantos):
-    """[combina, ...] na ordem da lista, da resposta da IA (PROMPT_DA_EPOCA); None quando ela não dá a lista toda."""
+def _um_de_cada(resposta, quantos, ler):
+    """[ler(objeto), ...] na ordem da lista, do JSON que a IA respondeu; None quando ela não dá a lista toda."""
     texto = str(resposta or "")
     try:
         lista = json.loads(texto[texto.index("["):texto.rindex("]") + 1])
-        combinam = {int(objeto["n"]): objeto.get("combina") is True for objeto in lista}
+        lidos = {int(objeto["n"]): ler(objeto) for objeto in lista}
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
-    if set(combinam) != set(range(1, quantos + 1)):
+    if set(lidos) != set(range(1, quantos + 1)):
         return None
-    return [combinam[n] for n in range(1, quantos + 1)]
+    return [lidos[n] for n in range(1, quantos + 1)]
 
 
-def _sim_ou_nao(parte, montar):
-    """[sim ou não, ...] dos produtos da parte ([{item, nome}]) pela IA (montar(lista) → o pedido), ou None sem resposta."""
+def ler_a_epoca(resposta, quantos):
+    """[combina, ...] na ordem da lista, da resposta da IA (PROMPT_DA_EPOCA); None quando ela não dá a lista toda."""
+    return _um_de_cada(resposta, quantos, lambda objeto: objeto.get("combina") is True)
+
+
+def ler_o_clima(resposta, quantos):
+    """[A_FAVOR, CONTRA ou 0, ...] na ordem da lista, da resposta da IA (PROMPT_DO_CLIMA); None quando ela não dá a lista toda."""
+    return _um_de_cada(resposta, quantos, lambda objeto: _CLIMAS.get(str(objeto.get("clima")).strip().lower(), 0))
+
+
+def _pela_ia(parte, montar, ler):
+    """O que a IA respondeu (ler) de cada produto da parte ([{item, nome}]) ao pedido (montar(lista)), ou None sem resposta."""
     lista = "\n".join(f"{n}. {p['nome']}" for n, p in enumerate(parte, 1))
     try:
         resposta = asyncio.run(ps.api_gemini.gerar_texto_gemini(montar(lista)))
     except Exception as e:
         logger.warning(f"⚠️ [Robô Shopee Vídeo] A IA da época não respondeu: {type(e).__name__}")
         resposta = None
-    return ler_a_epoca(resposta, len(parte))
+    return ler(resposta, len(parte))
 
 
-def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None):
+def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None, ler=ler_a_epoca):
     """
-    {item: sim ou não} dos produtos ([{item, nome}]) numa pergunta à IA (montar(lista) → o pedido), EPOCA_POR_PEDIDO por
-    pedido, só pelos que ainda não têm a resposta guardada (em chave, enquanto a marca, a data, é a mesma). O que ficou
-    sem resposta não entra.
+    {item: a resposta} dos produtos ([{item, nome}]) numa pergunta à IA (montar(lista) → o pedido; ler: sim ou não, ou a
+    do clima), EPOCA_POR_PEDIDO por pedido, só pelos que ainda não têm a resposta guardada (em chave, enquanto a marca, a
+    data, é a mesma). O que ficou sem resposta não entra.
     """
     guardado = db.ler_config(chave, {}) or {}
     itens = dict(guardado.get("itens") or {}) if guardado.get("epoca") == marca else {}
@@ -4571,12 +4608,12 @@ def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None):
     novos = {}
     for comeco in range(0, len(faltam), EPOCA_POR_PEDIDO):
         parte = faltam[comeco:comeco + EPOCA_POR_PEDIDO]
-        lidos = _sim_ou_nao(parte, montar)
+        lidos = _pela_ia(parte, montar, ler)
         if lidos is None:
             registro_processos.registrar(REGISTRO, PROCESSO_DA_EPOCA, "sem a resposta da IA",
                                          f"{len(parte)} produto(s)", ok=None, agora=agora)
         else:
-            novos.update({str(p["item"]): sim for p, sim in zip(parte, lidos)})
+            novos.update({str(p["item"]): lido for p, lido in zip(parte, lidos)})
     if novos:
         itens.update(novos)
 
@@ -4587,7 +4624,28 @@ def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None):
                 dados["epoca"] = marca
             dados["itens"] = {**(dados.get("itens") or {}), **novos}
         db.atualizar_config(chave, guardar)
-    return {str(p["item"]): bool(itens[str(p["item"])]) for p in produtos if str(p["item"]) in itens}
+    return {str(p["item"]): itens[str(p["item"])] for p in produtos if str(p["item"]) in itens}
+
+
+def clima_dos_produtos(produtos, agora=None):
+    """{item: A_FAVOR, CONTRA ou 0} dos produtos ([{item, nome}]) com o clima da estação de agora, pela IA; {} sem resposta nenhuma."""
+    fim, nome = epocas.estacao(agora)
+    pede, contrario = epocas.NO_CLIMA[nome]
+    return _perguntar_de_cada_um(
+        produtos, f"{fim.isoformat()} {nome}", CHAVE_DO_CLIMA,
+        lambda lista: PROMPT_DO_CLIMA.format(hoje=agora_br(agora).strftime("%d/%m/%Y"), estacao=nome.lower(), pede=pede,
+                                             contrario=contrario, produtos=lista), agora, ler_o_clima)
+
+
+def marcar_o_clima(produtos, agora=None):
+    """
+    Os produtos ([{item, nome, epoca, ...}]) com "clima" (o nome da estação, no que ela faz vender mais, ou "") e "fora_do_clima" (o
+    do clima contrário, menos quando ele é da próxima data do comércio).
+    """
+    clima = clima_dos_produtos([p for p in produtos if p.get("item") and p.get("nome")], agora)
+    nome = epocas.estacao(agora)[1]
+    return [dict(p, clima=nome if clima.get(str(p.get("item"))) == A_FAVOR else "",
+                 fora_do_clima=clima.get(str(p.get("item"))) == CONTRA and not p.get("epoca")) for p in produtos]
 
 
 def combinam_com_a_data(produtos, data, nome, chave, agora=None):
@@ -4675,14 +4733,14 @@ def na_lista_dos_mais_vendidos(nome, preco, lista):
     return False
 
 
-def bonus_da_escolha(epoca, mais_vendido, cupom=False, campeao=False, tendencia=False):
+def bonus_da_escolha(epoca, mais_vendido, cupom=False, campeao=False, tendencia=False, clima=""):
     """
     Quantas vezes o produto conta na escolha: o bônus da época (P310 1), o da lista dos mais vendidos (P324 1) ou da
-    Tendência, o do cupom do vídeo com valor e mínimo que vale para o preço dele (P338 1) ou o do que já vendeu pelos
-    vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles.
+    Tendência, o do cupom do vídeo com valor e mínimo que vale para o preço dele (P338 1), o do que já vendeu pelos
+    vídeos do Rafael nos últimos 7 dias ou o do clima da estação, sem somar nenhum deles.
     """
     return max(BONUS_DA_EPOCA if epoca else 1, BONUS_DOS_MAIS_VENDIDOS if mais_vendido or tendencia else 1,
-               BONUS_DO_CUPOM if cupom else 1, BONUS_DO_CAMPEAO if campeao else 1)
+               BONUS_DO_CUPOM if cupom else 1, BONUS_DO_CAMPEAO if campeao else 1, BONUS_DO_CLIMA if clima else 1)
 
 
 def marcar_os_campeoes(produtos, agora=None):
@@ -4807,17 +4865,18 @@ def para_a_escolha(video, produto, posicao):
     valor = valor_por_venda(preco, assistente._numero(produto.get("comissao")))
     return {"pontos": valor_na_escolha(valor, preco, vendas), "valor": valor, "vendas": vendas,
             "nota": assistente._numero(produto.get("nota")), "posicao": posicao, "video": video,
-            "item": str(produto.get("item") or ""), "nome": produto.get("nome") or "", "epoca": "", "preco": preco}
+            "item": str(produto.get("item") or ""), "nome": produto.get("nome") or "", "epoca": "", "clima": "", "preco": preco}
 
 
 def com_os_bonus(opcoes, agora=None):
     """
     (as opções, a época): cada opção (para_a_escolha) com os pontos do que combina com a próxima data do comércio (P310
     1), do que está na lista dos mais vendidos da semana (P324 1), do que custa o mínimo do cupom do vídeo com valor e
-    mínimo (P338 1) e do que já vendeu pelos vídeos do Rafael nos últimos 7 dias, sem somar nenhum deles
-    (bonus_da_escolha); o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale, com
-    "passou". Com uma só, os pontos não mudam, mas o "passou" vem: o grupo dos amigos não recebe esse vídeo. E "destaques", quantos
-    vídeos em destaque a página do produto tem (None sem a contagem), que a na_ordem_da_escolha olha.
+    mínimo (P338 1), do que já vendeu pelos vídeos do Rafael nos últimos 7 dias e do que o clima da estação faz vender
+    mais (marcar_o_clima), sem somar nenhum deles (bonus_da_escolha); o que só serve para uma festa que passou há pouco
+    conta PESO_DEPOIS_DA_FESTA do que vale, com "passou", e o do clima contrário, PESO_FORA_DO_CLIMA. Com uma só, os pontos
+    não mudam, mas o "passou" vem: o grupo dos amigos não recebe esse vídeo. E "destaques", quantos vídeos em destaque a
+    página do produto tem (None sem a contagem), que a na_ordem_da_escolha olha.
     """
     epoca, contados = None, destaques.contagens(agora)
     opcoes = [dict(opcao, destaques=contados.get(opcao["item"])) for opcao in
@@ -4831,9 +4890,12 @@ def com_os_bonus(opcoes, agora=None):
         for opcao in opcoes:
             if combinam.get(opcao["item"]):
                 opcao["epoca"] = epoca[1]
+        opcoes = marcar_o_clima(opcoes, agora)
+        for opcao in opcoes:
             opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"], opcao["campeao"],
-                                                opcao["tendencia"])
+                                                opcao["tendencia"], opcao["clima"])
             opcao["pontos"] *= PESO_DEPOIS_DA_FESTA if opcao["passou"] else 1
+            opcao["pontos"] *= PESO_FORA_DO_CLIMA if opcao["fora_do_clima"] else 1
     return opcoes, epoca
 
 
@@ -4901,6 +4963,8 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
     da_lista = sum(1 for melhor in melhores if melhor["mais_vendido"])
     em_alta = sum(1 for melhor in melhores if melhor["tendencia"])
     do_cupom = sum(1 for melhor in melhores if melhor["cupom"])
+    do_clima = sum(1 for melhor in melhores if melhor["clima"])
+    fora_do_clima = sum(1 for melhor in melhores if melhor.get("fora_do_clima"))
     passados = sum(1 for melhor in melhores if melhor.get("passou"))
     contados = sum(1 for melhor in melhores if melhor["destaques"] is not None)
     com_lugar = sum(1 for melhor in melhores if lugar_na_escolha(melhor) == destaques.COM_LUGAR)
@@ -4911,7 +4975,8 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  + (", dos mais vendidos" if escolhido["mais_vendido"] else "")
                                  + (", da tendência" if escolhido["tendencia"] else "")
                                  + (", com o mínimo do cupom" if escolhido["cupom"] else "")
-                                 + (", já vendeu pelos vídeos" if escolhido["campeao"] else ""),
+                                 + (", já vendeu pelos vídeos" if escolhido["campeao"] else "")
+                                 + (", do clima" if escolhido["clima"] else ""),
                                  f"o {escolhido['posicao']}º de {len(candidatos)}; {len(abaixo)} abaixo do mínimo; "
                                  f"vale {peso_dos_vendidos(escolhido['vendas'])}x"
                                  + (f"; época: {da_epoca} de {len(melhores)}" if epoca else "")
@@ -4919,13 +4984,15 @@ def escolher_o_video(config, evitar=(), agora=None, ja_postados=None, de_volta=(
                                  + (f"; mais vendidos: {da_lista} de {len(melhores)}" if da_lista else "")
                                  + (f"; tendência: {em_alta} de {len(melhores)}" if em_alta else "")
                                  + (f"; mínimo do cupom: {do_cupom} de {len(melhores)}" if do_cupom else "")
+                                 + (f"; clima: {do_clima} de {len(melhores)}, {fora_do_clima} do contrário"
+                                    if do_clima or fora_do_clima else "")
                                  + (f"; com lugar nos destaques: {com_lugar} de {contados} contado(s)" if contados else "")
                                  + vendas.contagem_dos_caros(melhores, escolhido)
                                  + ("; campeão de volta" if escolhido["item"] in de_volta else ""),
                                  ok=True)
     return dict(escolhido["video"], **{campo: escolhido.get(campo)
                                        for campo in ("valor", "preco", "vendas", "nota", "posicao", "epoca",
-                                                     "mais_vendido", "tendencia", "cupom", "campeao", "do_dia",
+                                                     "mais_vendido", "tendencia", "cupom", "campeao", "clima", "do_dia",
                                                      "destaques")}), ""
 
 
@@ -5337,8 +5404,9 @@ def pela_epoca(bons, agora=None):
     comércio (combinam_com_a_epoca) conta como se pagasse BONUS_DA_EPOCA vezes mais por venda, como nos vídeos da
     fonte (P310 1), e o da lista dos mais vendidos da semana também (P324 1), sem somar os dois (bonus_da_escolha), do
     que vale mais para o que vale menos (no empate, o que vende mais), cada um com "epoca" (o nome da data, ou "") e
-    "mais_vendido"; o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale. Sem a data
-    no prazo, sem a resposta da IA e sem a lista, a ordem fica a mesma.
+    "mais_vendido"; o que só serve para uma festa que passou há pouco conta PESO_DEPOIS_DA_FESTA do que vale. O que o clima
+    da estação faz vender mais e o do clima contrário contam como na escolha da fonte (marcar_o_clima). Sem a data no
+    prazo, sem a resposta da IA e sem a lista, a ordem fica a mesma.
     """
     combinam, epoca = combinam_com_a_epoca(bons, agora) if len(bons) > 1 else ({}, None)
     passados = so_da_festa_que_passou(bons, agora) if len(bons) > 1 else set()
@@ -5346,11 +5414,13 @@ def pela_epoca(bons, agora=None):
     # o do mesmo tipo de um campeão (irmaos_para_o_video_de_ia) também valem mais, sem somar.
     marcados = [dict(bom, epoca=epoca[1] if epoca and combinam.get(bom["item"]) else "")
                 for bom in marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(bons, agora), agora), agora)]
+    marcados = marcar_o_clima(marcados, agora) if len(marcados) > 1 else [dict(bom, clima="") for bom in marcados]
     return sorted(marcados, key=lambda bom: (-_o_que_fica(bom) * bonus_da_escolha(bom["epoca"], bom["mais_vendido"],
                                                                               bom["cupom"],
                                                                               bom["campeao"] or bom.get("irmao"),
-                                                                              bom["tendencia"])
-                                             * (PESO_DEPOIS_DA_FESTA if bom["item"] in passados else 1),
+                                                                              bom["tendencia"], bom["clima"])
+                                             * (PESO_DEPOIS_DA_FESTA if bom["item"] in passados else 1)
+                                             * (PESO_FORA_DO_CLIMA if bom.get("fora_do_clima") else 1),
                                              -bom["vendas"])), epoca
 
 
@@ -5452,6 +5522,9 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                   if any(bom["tendencia"] for bom in bons) else "")
                + (f"; mínimo do cupom: {sum(1 for bom in bons if bom['cupom'])} de {len(bons)}"
                   if any(bom["cupom"] for bom in bons) else "")
+               + (f"; clima: {sum(1 for bom in bons if bom['clima'])} de {len(bons)}, "
+                  f"{sum(1 for bom in bons if bom.get('fora_do_clima'))} do contrário"
+                  if any(bom["clima"] or bom.get("fora_do_clima") for bom in bons) else "")
                + (f"; irmãos dos campeões: {sum(1 for bom in bons if bom.get('irmao'))} de {len(bons)}"
                   if any(bom.get("irmao") for bom in bons) else "")
                + (f"; {sum(1 for bom in bons if bom['item'] in de_volta)} de volta depois de 7 dias"
@@ -5494,6 +5567,7 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
                               + ("dos mais vendidos; " if bom["mais_vendido"] else "")
                               + ("da tendência; " if bom["tendencia"] else "")
                               + ("com o mínimo do cupom; " if bom["cupom"] else "")
+                              + ("do clima; " if bom["clima"] else "")
                               + ("já vendeu pelos vídeos; " if bom["campeao"] else "")
                               + ("irmão de um campeão; " if bom.get("irmao") else "")
                               + ("de volta; " if bom["item"] in de_volta else "") + f"estilo {pedido['estilo']}"
@@ -5504,7 +5578,7 @@ def escolher_para_o_video_de_ia(agora=None, fora=(), amostra=False, longo=True, 
             return (dict(pedido, id=f"ia:{agora_br(agora).strftime('%Y-%m-%d')}", item=bom["item"],
                          valor=bom["valor"], posicao=posicao, origem=bom.get("origem") or origem, nivel=bom["nivel"],
                          filtros=filtros, epoca=bom["epoca"], mais_vendido=bom["mais_vendido"],
-                         tendencia=bom["tendencia"], cupom=bom["cupom"], campeao=bom["campeao"],
+                         tendencia=bom["tendencia"], cupom=bom["cupom"], campeao=bom["campeao"], clima=bom["clima"],
                          irmao=bom.get("irmao") or 0), origem, True)
         if serve is False:
             recusadas += 1
@@ -5719,7 +5793,7 @@ def de_onde_veio_o_produto_do_video_de_ia(atual):
         return ""
     valor = assistente._reais(atual.get("valor") or 0)
     epoca = frase_do_bonus(atual.get("epoca"), atual.get("mais_vendido"), "P311 1", atual.get("cupom"),
-                           atual.get("campeao"), atual.get("tendencia")) + frase_do_irmao(atual.get("irmao"))
+                           atual.get("campeao"), atual.get("tendencia"), atual.get("clima")) + frase_do_irmao(atual.get("irmao"))
     if atual.get("nivel") == 2 and atual.get("filtros"):
         return (f"Escolha: o que paga mais por venda ({valor}) entre {atual['origem']} que "
                 f"{texto_dos_filtros(atual['filtros'])}, {SEM_POST_NEM_VIDEO_DE_IA}.{epoca}\n")
@@ -5926,7 +6000,7 @@ SEM_NARRACAO_PARA_O_CLAUDE = "nenhuma"
 ESPERA_SEM_VIDEO_PARA_O_CLAUDE = timedelta(minutes=30)
 # Os campos do vídeo da fonte que o separado guarda no banco: só o que o preparar_rascunho usa.
 CAMPOS_DO_SEPARADO = ("id", "arquivo", "link", "nome", "de_video", "valor", "vendas", "nota", "posicao", "epoca",
-                      "mais_vendido", "tendencia", "cupom", "campeao", "do_dia", "destaques", "assinatura", "item_do_link")
+                      "mais_vendido", "tendencia", "cupom", "campeao", "clima", "do_dia", "destaques", "assinatura", "item_do_link")
 
 
 def ident_da_fonte(id_video):
@@ -12681,7 +12755,8 @@ def produtos_para_o_canal(rascunho):
                                  for produto in rascunho.get("mais_produtos") or []]
     produtos = []
     for endereco in filter(None, enderecos):
-        link = asyncio.run(api_shopee.converter_link_shopee(endereco, api_shopee.ETIQUETA_CANAL_AFILIADOS)) or endereco
+        link = asyncio.run(api_shopee.converter_link_shopee(
+            endereco, [api_shopee.ETIQUETA_CANAL_AFILIADOS, etiquetas_dos_links.VIDEO])) or endereco
         if link not in [ja for ja, _ in produtos]:
             produtos.append((link, endereco))
     return produtos

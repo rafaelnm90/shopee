@@ -3107,6 +3107,8 @@ def comecar_producao(dia, escolhido, tentativas_de_gerar, do_botao=False):
                      **({"tendencia": True} if escolhido.get("tendencia") else {}),
                      **({"cupom": True} if escolhido.get("cupom") else {}),
                      **({"campeao": True} if escolhido.get("campeao") else {}),
+                     # A estação com o clima que faz o produto vender mais (epocas.estacao), para os mesmos avisos.
+                     **({"clima": escolhido["clima"]} if escolhido.get("clima") else {}),
                      # E se é do mesmo tipo de um campeão dos vídeos dele (irmaos_dos_campeoes): quanto esse já vendeu.
                      **({"irmao": escolhido["irmao"]} if escolhido.get("irmao") else {}),
                      # A marca do produto, que fica muda se o locutor a falar no vídeo pronto (P444 1).

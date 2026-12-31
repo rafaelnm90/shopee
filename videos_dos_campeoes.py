@@ -100,6 +100,7 @@ OLHADOS_DAS_LOJAS, GUARDADOS_DAS_LOJAS, LOJAS_NA_FRENTE = 18, 2, 2
 ID_DE_EXCLUSIVA, ID_DA_COMISSAO = re.compile(r"(?:^|[^a-z])exclusiva_"), re.compile(r"(?:^|[^a-z])comissao_")
 # Os dos produtos da próxima data do comércio (videos_da_epoca). NO_COMECO: quantos daqui vão na frente da fila, ao todo.
 DA_EPOCA_NA_FRENTE, NO_COMECO = 2, 8
+DO_CLIMA_NA_FRENTE = 1      # o do clima da estação (pedido do Rafael de 30/12/2026), depois dos campeões
 ID_DA_EPOCA = re.compile(r"(?:^|[^a-z])epoca_")
 # O comercial que o servidor faz com a foto do anúncio (comercial_da_foto): o das Ofertas Exclusivas entra na vez delas, e o dos
 # produtos em alta, um por vez, depois dos outros.
@@ -331,8 +332,8 @@ def por_usar():
 def na_frente(agora=None):
     """
     Os vídeos que vão na frente da fila da escolha, até NO_COMECO: os DA_EPOCA_NA_FRENTE da próxima data do comércio que mais
-    valem, um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, um de cada um dos IRMAOS_NA_FRENTE irmãos deles que mais
-    pagam, e depois um de cada produto das ofertas exclusivas e das lojas que mais pagam, dos LOJAS_NA_FRENTE de maior valor por venda, e
+    valem, um de cada campeão, o mais novo, dos NA_FRENTE que mais renderam, os DO_CLIMA_NA_FRENTE do clima da estação, um de cada um
+    dos IRMAOS_NA_FRENTE irmãos deles que mais pagam, e depois um de cada produto das ofertas exclusivas e das lojas que mais pagam, dos LOJAS_NA_FRENTE de maior valor por venda, e
     um comercial de um produto em alta; o achado nos grupos, com o
     produto em uso,
     antes do comercial feito com a foto do mesmo produto; sem o produto que ainda não volta (P307 e
@@ -361,6 +362,7 @@ def _na_frente(agora):
     em_ordem = sorted(de_cada.values(), key=lambda video: -(video.get("comissao") or 0))
     quantos = 0 if apelacoes.falta_pouco_para_zerar(agora or _agora()) else NA_FRENTE
     return (videos_da_epoca.da_vez(em_ordem, agora)[:DA_EPOCA_NA_FRENTE] + [video for video in em_ordem if _do_campeao(video)][:quantos]
+            + videos_da_epoca.do_clima(em_ordem, agora)[:DO_CLIMA_NA_FRENTE]
             + [video for video in em_ordem if video.get("irmao")][:IRMAOS_NA_FRENTE]
             + [video for video in em_ordem if _de_loja(video)][:LOJAS_NA_FRENTE]
             + [video for video in em_ordem if video.get("comercial") and not (

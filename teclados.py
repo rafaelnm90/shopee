@@ -6,7 +6,7 @@ barra teclado montado à mão.
 
 - montar_teclado(linhas): o teclado fixo e ajustado ao tamanho dos botões.
 - teclado_com_cancelar(texto): um botão de confirmar ao lado do Cancelar ❌.
-- teclado_cancelar, teclado_aprovar_cancelar e teclado_janela_dia_todo: os que
+- teclado_cancelar, teclado_aprovar_cancelar, teclado_janela_dia_todo e teclado_relatorios: os que
   vários painéis usam iguais, para o texto de um botão mudar em todos.
 - botoes_para_um_amigo(texto, link): os botões embaixo de um post dos canais, para quem lê
   mandar o link a um amigo com o texto pronto.
@@ -31,6 +31,12 @@ def teclado_com_cancelar(texto_botao):
 teclado_cancelar = montar_teclado([[KeyboardButton(text="Cancelar ❌")]])
 teclado_aprovar_cancelar = teclado_com_cancelar("Aprovar ✅")
 teclado_janela_dia_todo = montar_teclado([[KeyboardButton(text="Dia Todo (24h) 🕛")], [KeyboardButton(text="Cancelar ❌")]])
+# O menu do Relatório Geral 📊 (bot_mestre), que o Disparador de Notas devolve no fim (painel_notas).
+teclado_relatorios = montar_teclado([
+    [KeyboardButton(text="Relatório Financeiro 💰"), KeyboardButton(text="Vendas por Grupo 🧭")],
+    [KeyboardButton(text="Relatórios de Filas 📋"), KeyboardButton(text="Logs de Erros ⚠️")],
+    [KeyboardButton(text="Disparador de Notas 🧾"), KeyboardButton(text="Saúde da Shopee Vídeo 🩺")],
+    [KeyboardButton(text="Diagnóstico de IA 🧠"), KeyboardButton(text="Voltar ao Início 🔙")]])
 
 
 # O começo do texto pronto: a mensagem abre como a de um amigo, e não como um anúncio (aula 62 do curso 26). Quem manda ainda pode

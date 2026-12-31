@@ -36,6 +36,11 @@ def sem_ia_de_texto(monkeypatch):
     monkeypatch.setattr(asv.api_gemini, "gerar_texto_gemini", sem_resposta)
 
 
+def _junta(etiqueta):
+    """As etiquetas do link numa só, como a Shopee as devolve ("grupoamigos-video")."""
+    return etiqueta if isinstance(etiqueta, str) else "-".join(etiqueta)
+
+
 def _as(hora, dia=5):
     h, m = map(int, hora.split(":"))
     return datetime(2026, 10, dia, h, m, tzinfo=fuso_horario)
@@ -1736,7 +1741,7 @@ def test_no_grupo_os_botoes_levam_o_link_do_grupo_e_nao_tem_o_postei(monkeypatch
     _preparar_do_amigo(monkeypatch)
 
     async def converter(link, etiqueta, avisar_falha=True):
-        return f"https://s.shopee.com.br/{etiqueta}-{link.rsplit('/', 1)[-1]}"
+        return f"https://s.shopee.com.br/{_junta(etiqueta)}-{link.rsplit('/', 1)[-1]}"
 
     monkeypatch.setattr(asv.api_shopee, "converter_link_shopee", converter)
     bot = BotDoGrupo()
@@ -1745,7 +1750,7 @@ def test_no_grupo_os_botoes_levam_o_link_do_grupo_e_nao_tem_o_postei(monkeypatch
     botoes = _rotulos(passos["botoes"])
     assert video["botoes"] is None and "Postei ✅" not in botoes and "Mandar outro ⏭️" not in botoes
     assert "Vídeos em Destaque" not in passos["conteudo"]
-    assert botoes["❤️ Abrir o produto"] == "https://s.shopee.com.br/grupoamigos-abc"
+    assert botoes["❤️ Abrir o produto"] == "https://s.shopee.com.br/grupoamigos-video-abc"
     assert botoes["📋 Copiar o título"] == TEXTOS["titulo"]
 
 
@@ -1911,7 +1916,7 @@ def _preparar_do_amigo(monkeypatch, textos=TEXTOS):
         return [{"nome": "Garrafa", "preco": 19.9, "comissao": 8.0, "item": item}], link
 
     async def converter(link, etiqueta):
-        return f"https://s.shopee.com.br/rafa-{etiqueta}/{link.rsplit('/', 1)[-1]}"
+        return f"https://s.shopee.com.br/rafa-{_junta(etiqueta)}/{link.rsplit('/', 1)[-1]}"
 
     monkeypatch.setattr(asv, "gerar_textos", gerar)
     monkeypatch.setattr(asv, "produtos_do_link", produtos)
@@ -1999,7 +2004,7 @@ def test_o_video_sem_fala_do_rafael_vai_narrado_e_os_passos_lembram_do_rotulo_de
                  "item": item}], link
 
     async def converter(link, etiqueta):
-        return f"https://s.shopee.com.br/rafa-{etiqueta}/{link.rsplit('/', 1)[-1]}"
+        return f"https://s.shopee.com.br/rafa-{_junta(etiqueta)}/{link.rsplit('/', 1)[-1]}"
 
     async def gerar(arquivo, nome="", leves=False, **_k):
         return TEXTOS
@@ -2063,7 +2068,7 @@ def test_o_video_do_rafael_com_alguem_falando_e_a_musica_abafando_vai_separado(m
                  "item": item}], link
 
     async def converter(link, etiqueta):
-        return f"https://s.shopee.com.br/rafa-{etiqueta}/{link.rsplit('/', 1)[-1]}"
+        return f"https://s.shopee.com.br/rafa-{_junta(etiqueta)}/{link.rsplit('/', 1)[-1]}"
 
     async def gerar(arquivo, nome="", leves=False, **_k):
         return TEXTOS
@@ -2126,7 +2131,7 @@ def test_assistente_e_grupo_dos_amigos_com_o_cupom_do_video_na_chamada_e_no_come
         return "", edicao_video.COM_LEGENDAS, ""
 
     async def converter(link, etiqueta):
-        return f"https://s.shopee.com.br/rafa-{etiqueta}/{link.rsplit('/', 1)[-1]}"
+        return f"https://s.shopee.com.br/rafa-{_junta(etiqueta)}/{link.rsplit('/', 1)[-1]}"
 
     monkeypatch.setattr(asv, "gerar_textos", gerar)
     monkeypatch.setattr(asv, "produtos_do_link", produtos)
@@ -2281,14 +2286,14 @@ def test_link_que_vai_ao_grupo_dos_amigos_e_o_do_rafael_com_a_etiqueta_do_grupo(
     bot = BotDoGrupo()
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
     passos = bot.envios[-1]["conteudo"]
-    assert "🔗 https://s.shopee.com.br/rafa-grupoamigos/abc\n" in passos
+    assert "🔗 https://s.shopee.com.br/rafa-grupoamigos-video/abc\n" in passos
     assert "s.shopee.com.br/abc" not in passos
     bot = BotDoGrupo()
     rafael = {"id": 42, "mencao": "@rafa_teste", "grupo": -1001, "responder_a": 77}
     assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:05"), no_grupo=rafael)) == asv.MANDADO_NO_PRIVADO
     no_privado, no_grupo = bot.envios[1], bot.envios[3]
     assert no_privado["chat"] == 42 and "🔗 https://s.shopee.com.br/def\n" in no_privado["conteudo"]
-    assert no_grupo["chat"] == -1001 and "🔗 https://s.shopee.com.br/rafa-grupoamigos/def\n" in no_grupo["conteudo"]
+    assert no_grupo["chat"] == -1001 and "🔗 https://s.shopee.com.br/rafa-grupoamigos-video/def\n" in no_grupo["conteudo"]
 
 
 # --- Os links a mais (P283 1) ---
@@ -2310,16 +2315,16 @@ def test_links_a_mais_vao_depois_do_produto_do_video_no_privado_e_no_grupo(monke
         return [dict(p) for p in MAIS_DOIS]
 
     async def converter(link, etiqueta, avisar_falha=True):
-        return f"https://s.shopee.com.br/{etiqueta}-{link.rsplit('/', 1)[-1]}"
+        return f"https://s.shopee.com.br/{_junta(etiqueta)}-{link.rsplit('/', 1)[-1]}"
 
     monkeypatch.setattr(asv, "links_a_mais", links)
     monkeypatch.setattr(asv.api_shopee, "converter_link_shopee", converter)
     bot = BotDoGrupo()
     assert rodar(asv.preparar_para_o_amigo(bot, 42, AMIGO, _as("14:00"))) == asv.MANDADO_AO_AMIGO
     passos = bot.envios[-1]["conteudo"]
-    assert ("1. Garrafa: R$ 19,90, comissão 8%\n🔗 https://s.shopee.com.br/grupoamigos-abc\n"
-            "2. Garrafa Loja B: R$ 21,00, comissão 12%\n🔗 https://s.shopee.com.br/grupoamigos-22\n"
-            "3. Garrafa Loja C: R$ 20,00, comissão 10%\n🔗 https://s.shopee.com.br/grupoamigos-33\n") in passos
+    assert ("1. Garrafa: R$ 19,90, comissão 8%\n🔗 https://s.shopee.com.br/grupoamigos-video-abc\n"
+            "2. Garrafa Loja B: R$ 21,00, comissão 12%\n🔗 https://s.shopee.com.br/grupoamigos-video-22\n"
+            "3. Garrafa Loja C: R$ 20,00, comissão 10%\n🔗 https://s.shopee.com.br/grupoamigos-video-33\n") in passos
     assert "Abra cada link" in passos and "os produtos, na ordem da lista" in passos
     bot = Bot()
     assert rodar(asv.preparar_e_enviar(bot, 42, _as("14:05"))) == asv.MANDADO_NO_PRIVADO

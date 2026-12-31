@@ -53,7 +53,7 @@ def test_link_de_produto_volta_com_o_link_de_afiliado_e_o_nome(bm, monkeypatch, 
 
     rodar(bm.buscador_produtos(msg))
 
-    assert pedidos["converter"] == [(PRODUTO, bm.api_shopee.ETIQUETA_BUSCA)]
+    assert pedidos["converter"] == [(PRODUTO, ["achadinhos", "busca"])]
     assert pedidos["busca"] == []
     final = msg.saidas[-1]
     assert CONVERTIDO in final and LINK_COLADO not in final
@@ -81,7 +81,7 @@ def test_pagina_que_nao_e_produto_volta_com_o_link_da_pagina(bm, monkeypatch, Ms
 
     rodar(bm.buscador_produtos(msg))
 
-    assert pedidos["converter"] == [(loja, bm.api_shopee.ETIQUETA_BUSCA)]
+    assert pedidos["converter"] == [(loja, ["achadinhos", "busca"])]
     assert CONVERTIDO in msg.saidas[-1] and "Link que você mandou" in msg.saidas[-1]
 
 
