@@ -53,6 +53,7 @@ import shutil
 import tempfile
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import aiohttp
@@ -78,6 +79,7 @@ import precos_vistos
 import promessas
 import registro_processos
 import separacao_shopee_video as separacao
+import texto_do_criador
 import vendas as vendas_dele
 import videos
 import videos_dos_campeoes
@@ -1647,11 +1649,26 @@ def logo_que_tira(textos, fonte):
 # O vídeo feito por IA pede o Rótulo de conteúdo gerado por IA (P8). Quem diz é a IA que escreve o título ("feito_por_ia" do
 # PROMPT) e, desde 23/12/2026, também a marca que a ferramenta grava no arquivo (videos.marca_de_ia): os vídeos de IA de
 # agora parecem filmados, e ela deixou passar um com o disco da serra trocado. Desde 28/12/2026, também a estrela que a ferramenta do
-# Google desenha no canto da imagem (estrela_da_ia), que fica quando o vídeo passa por um editor. Decisões do Claude pela P449 1:
-# DECISOES.md, Shopee Vídeo.
+# Google desenha no canto da imagem (estrela_da_ia), que fica quando o vídeo passa por um editor. Desde 31/12/2026, também o aviso que o
+# próprio criador escreve ("Feito por IA", texto_do_criador). Decisões do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_FEITO_POR_IA = "vídeo da fonte: feito por IA"
 SINAL_DO_ARQUIVO = "o arquivo do vídeo traz a marca da ferramenta de IA que o fez"
 SINAL_DA_ESTRELA = "o canto da imagem traz a estrela da ferramenta de IA que o fez"
+SINAL_DO_AVISO = "o criador escreveu no próprio vídeo que ele foi feito por IA"
+SINAIS_NO_REGISTRO = {SINAL_DO_ARQUIVO: "pela marca no arquivo", SINAL_DA_ESTRELA: "pela estrela na imagem",
+                      SINAL_DO_AVISO: "pelo aviso escrito no vídeo"}
+
+
+def sinal_de_ia(arquivo):
+    """
+    O que mostra, no próprio vídeo, que uma IA o fez (SINAL_DO_ARQUIVO, SINAL_DA_ESTRELA ou SINAL_DO_AVISO), sem perguntar à IA que olha
+    a imagem; "" sem nada. Cada medida é feita uma vez por arquivo.
+    """
+    if videos.marca_de_ia(arquivo):
+        return SINAL_DO_ARQUIVO
+    with ThreadPoolExecutor(1) as ao_lado:
+        aviso = ao_lado.submit(texto_do_criador.avisa_que_e_de_ia, arquivo)
+        return SINAL_DA_ESTRELA if estrela_da_ia.no_video(arquivo) else SINAL_DO_AVISO if aviso.result() else ""
 
 
 def marca_do_rosto(textos):
@@ -1862,24 +1879,21 @@ async def gerar_textos(arquivo, nome_produto="", leves=False, cupom="", anuncio=
 
 def com_a_marca_de_ia(textos, arquivo):
     """
-    Os textos da IA com o feito_por_ia ligado quando o arquivo traz a marca da ferramenta de IA que fez o vídeo (videos.marca_de_ia)
-    ou a imagem, a estrela dela (estrela_da_ia), mesmo que a IA o tenha visto como filmado. O registro diz só como ele foi reconhecido.
+    Os textos da IA com o feito_por_ia ligado quando o próprio vídeo mostra que uma IA o fez (sinal_de_ia), mesmo que a IA o tenha visto
+    como filmado. O registro diz só como ele foi reconhecido.
     """
     if not textos:
         return textos
-    como = "pelo que a IA viu" if textos.get("feito_por_ia") else "sem sinal"
-    if videos.marca_de_ia(arquivo):
-        como = "pela marca no arquivo"
-        textos.update(feito_por_ia=True, sinal_ia=textos.get("sinal_ia") or SINAL_DO_ARQUIVO)
-    elif estrela_da_ia.no_video(arquivo):
-        como = "pela estrela na imagem"
-        textos.update(feito_por_ia=True, sinal_ia=textos.get("sinal_ia") or SINAL_DA_ESTRELA)
+    sinal = sinal_de_ia(arquivo)
+    como = SINAIS_NO_REGISTRO.get(sinal) or ("pelo que a IA viu" if textos.get("feito_por_ia") else "sem sinal")
+    if sinal:
+        textos.update(feito_por_ia=True, sinal_ia=textos.get("sinal_ia") or sinal)
     registro_processos.registrar("shopee_video", PROCESSO_DO_FEITO_POR_IA, como, ok=None)
     return textos
 
 
 async def textos_do_video(arquivo, nome_produto="", cupom="", anuncio=""):
-    """Os textos da IA para o vídeo (_pedir_os_textos), com a marca de feito por IA do arquivo ou da imagem (com_a_marca_de_ia)."""
+    """Os textos da IA para o vídeo (_pedir_os_textos), com o feito por IA que o próprio vídeo mostra (com_a_marca_de_ia)."""
     return await asyncio.to_thread(com_a_marca_de_ia, await _pedir_os_textos(arquivo, nome_produto, cupom, anuncio), arquivo)
 
 
@@ -2598,8 +2612,7 @@ def _editar(video, produtos, destino, avisos=False, cupom="", narrar=False, anot
 
     # Os passos pedem o Rótulo de IA no vídeo narrado e no feito por IA: com ele, o cartão do app sobe e tapava a legenda da fala. Ela e
     # a seta sobem junto, como nos rascunhos do robô (pedido do Rafael de 03/11/2026: DECISOES.md, Shopee Vídeo).
-    com_o_rotulo = bool(narrado or video.get("feito_por_ia") or videos.marca_de_ia(video["arquivo"])
-                        or estrela_da_ia.no_video(video["arquivo"]))
+    com_o_rotulo = bool(narrado or video.get("feito_por_ia") or sinal_de_ia(video["arquivo"]))
 
     def editar(estilo):
         # Metade dos vídeos do Rafael abre com a frase na fórmula ("Achei na Shopee" ou "POV: você"), e a outra metade

@@ -891,15 +891,30 @@ def folha_do_chrome_na_tela(xml):
     return any(no.get("resource-id", "").startswith(FOLHAS_DO_CHROME) for no in raiz.iter("node"))
 
 
+# A janela que o próprio teclado abre por cima da página: em 31/12/2026, às 18h59, o toque no campo da senha, coberto pela faixa de cima do
+# teclado, caiu no Traduzir dela, e o aviso do tradutor ("Cancelar" e "OK") tampou o login e as aulas de depois. Sai pela tecla voltar,
+# sem escolher nada (nunca o OK, que manda o texto digitado ao tradutor).
+BOTAO_DA_JANELA = "android:id/button1"
+
+
+def janela_do_teclado(xml):
+    """Um aviso do teclado do Android, com os botões dele, está aberto por cima da página?"""
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return False
+    return any(no.get("resource-id") == BOTAO_DA_JANELA and PACOTE_DO_TECLADO in no.get("package", "") for no in raiz.iter("node"))
+
+
 def _fechar_a_folha_do_chrome(d, pausa):
     """
-    Fecha a janela do Chrome, só com ela na tela (sem ela, voltar mudaria a página): a "Abrir PDF?" respondida como o
+    Fecha a janela do Chrome ou a do teclado, só com ela na tela (sem ela, voltar mudaria a página): a "Abrir PDF?" respondida como o
     Rafael escolheu, com a guia do documento que ela abre fechada (P346 2); as outras, pela tecla voltar. A tela.
     """
     tela = d.dump_hierarchy()
     if janela_do_abrir_pdf(tela):
         return _fechar_o_documento_aberto(d, pausa)[0]
-    if folha_do_chrome_na_tela(tela):
+    if folha_do_chrome_na_tela(tela) or janela_do_teclado(tela):
         if MENU_DO_LINK in tela:
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, MENU_DO_LINK_FECHADO, "", ok=None)
         d.press("back")
@@ -1052,7 +1067,12 @@ def _escrever_no_campo(d, escrever, pausa, onde, de_senha, valor):
     # O toque no campo pode abrir a janela do gerenciador de senhas do Chrome, que cobre a página: ela é fechada, e o
     # campo é tocado de novo quando o cursor não ficou nele.
     for _ in range(2):
-        centro = onde(_fechar_a_folha_do_chrome(d, pausa))
+        tela = _fechar_a_folha_do_chrome(d, pausa)
+        if _embaixo_do_teclado(tela, onde(tela)):
+            d.press("back")
+            pausa(1)
+            tela = d.dump_hierarchy()
+        centro = onde(tela)
         if not centro:
             return False, "a página de login mudou no meio"
         d.click(*centro)
@@ -1075,6 +1095,17 @@ def _campo_da_etapa(tipo):
 def _teclado_aberto(xml):
     """O teclado do Android está na tela? A tecla voltar, com ele, só o fecha; sem ele, voltaria a página."""
     return any(PACOTE_DO_TECLADO in pacote for pacote in re.findall(r'package="([^"]*)"', xml or ""))
+
+
+def _embaixo_do_teclado(xml, ponto):
+    """O ponto fica embaixo do teclado aberto? O toque ali vai ao teclado (o Traduzir da faixa dele, no meio da tela), e não à página."""
+    try:
+        raiz = ET.fromstring(xml or "")
+    except ET.ParseError:
+        return False
+    altos = [int(caixa.group(1)) for no in raiz.iter("node") if PACOTE_DO_TECLADO in no.get("package", "")
+             for caixa in [re.match(r"\[-?\d+,(-?\d+)\]", no.get("bounds", ""))] if caixa]
+    return bool(ponto and altos) and ponto[1] >= min(altos)
 
 
 def botao_da_senha(xml):
@@ -1330,9 +1361,9 @@ def _entrar_com_os_dois_campos(d, escrever, achar, pausa, acesso):
         for vez in range(2):
             tela = _fechar_a_folha_do_chrome(d, pausa)
             campos, etapa = campos_do_login(tela), etapa_do_login(tela)
-            if indice and vez and campo_em_foco(tela) is False:
-                # O toque na senha não pegou: a faixa de senhas do teclado cobre quase todo o campo (só uma beirada dele à
-                # vista, no curso guardado 3, em 25/12/2026, às 17h08).
+            if indice and campo_em_foco(tela) is False and (vez or campos and _embaixo_do_teclado(tela, campos[indice])):
+                # O toque na senha não pegou, porque a faixa de senhas do teclado cobre quase todo o campo (só uma beirada dele à
+                # vista, no curso guardado 3, em 25/12/2026, às 17h08), ou cairia no teclado (31/12/2026, janela_do_teclado).
                 d.press(TECLA_TAB)
             elif campos:
                 d.click(*campos[indice])

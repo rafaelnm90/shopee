@@ -1190,6 +1190,27 @@ def test_a_subida_ao_alto_para_quando_a_pagina_nao_anda():
     assert len(site.dedos) == nova.SUBIDAS_SEM_ANDAR
 
 
+# Quatro módulos do curso 25 começam por uma aula de mesmo nome.
+COM_O_MESMO_NOME = [(f"Módulo {m}", [("Bem Vinda", 60 * m, nova.VIDEO), (f"Aula {m}.2", 300, nova.VIDEO)]) for m in range(1, 5)]
+
+
+@pytest.mark.parametrize("varios", [False, True])
+def test_a_aula_de_mesmo_nome_e_tocada_no_modulo_dela(varios):
+    """31/12/2026, 18h55 e 19h07: a "Bem Vinda" do módulo aberto era tocada no lugar da pedida, e a conferência das repetidas parava."""
+    for modulo in range(4):
+        site = Plataforma(COM_O_MESMO_NOME, aberta=(0, 1), varios=varios)
+        aula = {"modulo": f"Módulo {modulo + 1}", "nome": "Bem Vinda", "tipo": nova.VIDEO, "segundos": 60 * (modulo + 1)}
+        assert nova._tocar_na_lista(site, aula, lambda s: None, modulo + 1) == (True, ""), modulo
+        assert site.aberta == (modulo, 0) and not site.proibidos
+    # Com todos os módulos abertos, também a que só aparece depois de o botão do módulo dela sair do alto da tela.
+    if varios:
+        site = Plataforma(COM_O_MESMO_NOME, varios=True)
+        _abrir_todos(site)
+        aula = {"modulo": "Módulo 3", "nome": "Bem Vinda", "tipo": nova.VIDEO}
+        assert nova._tocar_na_lista(site, aula, lambda s: None, 3) == (True, "") and site.aberta == (2, 0)
+        assert site.modulos_tocados == []
+
+
 def test_os_modulos_fechados_abrem_numa_descida_so():
     site = Plataforma(FORMACAO, varios=True)
     lista, porque = nova.ler_a_lista(site, lambda s: None)

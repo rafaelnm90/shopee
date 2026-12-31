@@ -1009,3 +1009,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
 113. **O cartão, o título e a voz falam a mesma língua (31/12).** Quem viu o vídeo procura no cartão o nome que ouviu e leu:
     - o anúncio às vezes chama o produto de dois jeitos ("Primer" e "Spray fixador"): vale o do título, que já foi conferido com a imagem;
     - a cena que abre a voz é do dia de quem compra (a criança em casa sem ter o que fazer), e não a brincadeira de dentro do brinquedo.
+114. **O que o criador escreveu no pé da tela também conta (31/12).** Um vídeo de malas trazia "Feito por IA" embaixo, o tempo todo, e o
+    robô e a IA que olha o vídeo não viram. Ao abrir um bruto:
+    - ler todo texto dele, também o pequeno e o do pé da tela, antes de editar: ele diz se o vídeo é de IA, de quem é e o que não pode ser
+      tapado;
+    - o vídeo que se diz feito por IA vai com o Rótulo de IA e tem cada detalhe do produto comparado com a foto do anúncio;
+    - a frase da abertura diz uma coisa, e a primeira fala, outra: quando as duas são iguais, a tela repete a mesma frase em 2 segundos.

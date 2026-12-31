@@ -494,6 +494,92 @@ def test_a_senha_embaixo_do_teclado_e_achada_pelo_tab(bm, monkeypatch):
         False, "o login não passou (a página de login continua)")
 
 
+def _tecla(caixa, rotulo, id_=""):
+    x1, y1, x2, y2 = caixa
+    return (f'<node package="com.google.android.inputmethod.latin" class="android.widget.Button" resource-id="{id_}" '
+            f'content-desc="{rotulo}" bounds="[{x1},{y1}][{x2},{y2}]" />')
+
+
+class PaginaComOTecladoPorCima(PaginaDeLogin):
+    """
+    A página de login do curso guardado 2 em 31/12/2026, às 18h59, com os lugares do Motorola: ela não sobe com o teclado, o meio do campo
+    da senha fica em cima do Traduzir da faixa dele, e o toque ali abre o aviso do tradutor, que cobre a página e só sai pela tecla voltar
+    (o OK nunca é tocado).
+    """
+    TRADUZIR, AVISO_OK = (456, 1637, 624, 1753), (695, 1335, 926, 1461)
+
+    def __init__(self, aviso_aberto=False):
+        super().__init__()
+        self.aviso = aviso_aberto
+
+    def _caixas(self):
+        return {"email": (42, 1364, 1039, 1477), "senha": (42, 1597, 1039, 1710)}
+
+    def dump_hierarchy(self):
+        if self.aviso:
+            return ('<hierarchy>' + _tecla((154, 1062, 926, 1130), "Usando o Google Tradutor", "android:id/alertTitle")
+                    + _tecla((154, 1335, 435, 1461), "Cancelar", "android:id/button3") + _tecla(self.AVISO_OK, "OK", "android:id/button1")
+                    + '</hierarchy>')
+        tela = super().dump_hierarchy()
+        if self.entrou or not self.teclado:
+            return tela
+        return tela.replace("</hierarchy>", _tecla(self.TRADUZIR, "Traduzir") + _tecla((5, 1774, 112, 1928), "q") + "</hierarchy>")
+
+    def click(self, x, y):
+        x1, y1, x2, y2 = self.TRADUZIR
+        assert not self.aviso, "nenhum toque com o aviso do tradutor aberto"
+        if self.teclado and y >= y1:
+            self.toques.append((x, y))
+            self.aviso = x1 <= x <= x2 and y <= y2
+            return
+        super().click(x, y)
+
+    def press(self, tecla):
+        if self.aviso:
+            self.teclas.append(tecla)
+            self.aviso = tecla != "back"
+        else:
+            super().press(tecla)
+
+
+def test_a_senha_embaixo_da_faixa_do_teclado_vai_pelo_tab_e_o_aviso_do_tradutor_sai_pelo_voltar(bm):
+    # 31/12/2026, às 18h59: o toque na senha caiu no Traduzir do teclado, e o aviso dele parou o login ("a página de login mudou no meio")
+    # e as aulas de depois, que o acharam por cima da página.
+    _guardar_a_lista({"nome": "Curso", "link": "https://plataforma.exemplo", "login": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE})
+    escrever = lambda d, texto: d.escrever(texto)
+    nada = lambda tela, alvo: None
+    celular = PaginaComOTecladoPorCima()
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (True, "login feito")
+    assert celular.campos == {"email": EMAIL_DO_TESTE, "senha": SENHA_DO_TESTE}
+    assert celular.toques == [(540, 1420)] and celular.teclas == [cursos_robo.TECLA_TAB, "enter"]
+    # O aviso que já estava aberto sai pela tecla voltar antes de tudo, sem o OK, e o login segue.
+    celular = PaginaComOTecladoPorCima(aviso_aberto=True)
+    assert cursos_robo.janela_do_teclado(celular.dump_hierarchy()) is True
+    assert cursos_robo.entrar_no_curso(celular, escrever, nada, pausa=lambda s: None, numero=1) == (True, "login feito")
+    assert celular.teclas == ["back", cursos_robo.TECLA_TAB, "enter"] and celular.toques == [(540, 1420)]
+    # Só o teclado aberto, sem o aviso, não é uma janela para fechar.
+    celular.entrou, celular.teclado = False, True
+    assert cursos_robo.janela_do_teclado(celular.dump_hierarchy()) is False
+
+
+def test_o_campo_de_uma_etapa_embaixo_do_teclado_e_tocado_so_com_ele_fechado(bm):
+    celular = PaginaComOTecladoPorCima()
+    celular.foco, celular.teclado = "email", True
+    apertar = celular.press
+
+    def press(tecla):
+        if tecla == "back" and celular.teclado and not celular.aviso:
+            celular.teclas.append(tecla)
+            celular.teclado = False
+        else:
+            apertar(tecla)
+    celular.press = press
+    ok, porque = cursos_robo._escrever_no_campo(celular, lambda d, texto: d.escrever(texto), lambda s: None,
+                                                lambda tela: (cursos_robo.campos_do_login(tela) or (None, None))[1], True, SENHA_DO_TESTE)
+    assert (ok, porque) == (True, "") and celular.campos["senha"] == SENHA_DO_TESTE
+    assert celular.teclas == ["back"] and celular.toques == [(540, 1653)]
+
+
 # O login em etapas, na forma das telas do curso guardado 1 no Motorola (13/12/2026, às 20:09), com o endereço inventado.
 BARRA_DO_CHROME = ('<node class="android.widget.EditText" resource-id="com.android.chrome:id/url_bar" '
                    'text="plataforma.exemplo/signin" password="false" focused="false" clickable="true" '

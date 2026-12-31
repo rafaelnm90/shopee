@@ -526,6 +526,15 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     primeira fala só no minuto 12: a anotação dizia "espera da live", e a gravação já não existia para conferir. **Regra:** todo pedaço de 1
     minuto ou mais sem fala é explicado com o que se vê e se ouve nele (a espera, uma música, o professor esperando um site abrir) antes de
     a gravação ser apagada, e a gravação mede o som do primeiro ao último segundo.
+91. **O campo embaixo da faixa do teclado (31/12, 18h59).** Na página de login do 2º site, que não sobe com o teclado, o meio do campo da senha
+    fica em cima do Traduzir da faixa do teclado, bem no meio da tela. O toque foi ao teclado, abriu o aviso do tradutor (Cancelar e OK), e o
+    login parou com a página tampada. **Lição:** com o teclado aberto, a leitura da tela traz também as teclas (o pacote do teclado): o que fica
+    abaixo da 1ª delas não é tocado. O robô vai ao campo pelo Tab ou fecha o teclado antes, e o aviso que o teclado abrir sai pela tecla voltar,
+    nunca pelo OK, que manda ao tradutor o que foi digitado.
+92. **O nome que se repete na lista (31/12, 18h55 e 19h07).** Quatro módulos de um curso começam por uma aula "Bem Vinda", e o robô tocava na
+    1ª linha com esse nome à vista, a do módulo aberto: a página que abria não era a da aula pedida, e três dessas seguidas paravam a
+    conferência inteira. **Regra:** o que é achado pelo nome numa lista com grupos leva também o grupo (o botão logo acima da linha), e o nome
+    só basta quando ele aparece uma vez na lista toda.
 
 ## O que deu certo e vale repetir
 

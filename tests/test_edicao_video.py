@@ -5426,6 +5426,30 @@ def test_sem_nenhuma_opcao_que_sirva_a_ia_escreve_outras_e_a_frase_generica_nunc
     assert anotados[-1][1] == edicao_video.A_DA_PRIMEIRA_RESPOSTA
 
 
+def test_a_frase_do_comeco_nunca_repete_a_primeira_fala(monkeypatch):
+    # As malas de 31/12/2026: a IA não deu as opções, e a frase da 1ª resposta era a própria primeira fala, que a legenda disse de novo.
+    anotados = []
+    monkeypatch.setattr(edicao_video.registro_processos, "registrar",
+                        lambda robo, processo, resultado, detalhe="", ok=True, **_: anotados.append((processo, resultado, detalhe)))
+    falas = [(0.0, 2.0, "Vai viajar e quer praticidade?"), (2.0, 6.7, "Esse kit de malas de bordo é ideal para organizar seus pertences.")]
+    repetida, vantagem = "Vai viajar e quer praticidade no voo?", "No tamanho padrão para viajar"
+
+    def com(opcoes, vantagem=vantagem, legendas=falas, gancho=repetida):
+        textos = {"nome": "Kit Malas de Bordo", "gancho": gancho, "vantagem": vantagem, "legendas": legendas}
+        saiu = edicao_video._com_a_melhor_frase(textos, opcoes, "KIT MALA DE VIAGEM PARA BORDO 10 KG")
+        return saiu["gancho"], saiu["vantagem"], anotados[-1][1]
+    assert com([]) == (vantagem, "", edicao_video.A_VANTAGEM_NO_LUGAR)
+    # Também a opção da IA que diz o mesmo; a que diz outra coisa vai, e a vantagem fica no lugar dela.
+    assert com([repetida, "Cabe embaixo do banco do avião"]) == ("Cabe embaixo do banco do avião", vantagem, edicao_video.UMA_DAS_OPCOES)
+    assert com([repetida]) == (vantagem, "", edicao_video.A_VANTAGEM_NO_LUGAR) and anotados[-1][2] == edicao_video.REPETE_A_FALA
+    # Sem uma vantagem que sirva, a frase fica. Sem fala no começo, ou com outra fala, nada muda.
+    assert com([], vantagem="")[0] == repetida and com([], vantagem="Mala perfeita para você")[0] == repetida
+    for legendas in (None, [], [(3.0, 5.0, falas[0][2])], [(0.0, 2.0, "Olha o que chegou aqui em casa")]):
+        assert com([], legendas=legendas) == (repetida, vantagem, edicao_video.A_DA_PRIMEIRA_RESPOSTA)
+    # Falar do mesmo produto não é repetir a fala.
+    assert not edicao_video.repete_a_fala("Achei as malas que cabem no avião", [(0.0, 4.0, "Essas malas de bordo cabem em tudo")])
+
+
 @pytest.mark.parametrize("escrita, certa", [
     ("Garanta o seu toque aqui embaixo", "Garanta o seu! Toque aqui"), ("Leve a sua clique no produto", "Leve a sua! Clique no produto"),
     ("Toque aqui embaixo garanta o seu", "Toque aqui embaixo!"), ("Garanta o seu aqui embaixo", "Garanta o seu aqui embaixo"),

@@ -387,13 +387,28 @@ def test_a_segunda_chance_vem_a_parte_no_relatorio_e_o_lugar_junta_canal_isca_e_
     assert vendas.lugar_do_pedido("") == ""
 
 
-def test_o_nome_na_segunda_chance_e_encurtado_numa_palavra_inteira():
-    curto = "Organizador de gavetas"
-    assert rotinas.nome_na_segunda_chance(curto) == curto
-    longo = "Organizador de Gavetas Multiuso Kit com 6 Peças Plástico Resistente Para Cozinha e Banheiro"
-    cortado = rotinas.nome_na_segunda_chance(longo)
-    assert len(cortado) <= rotinas.MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE and longo.startswith(cortado)
-    assert longo[len(cortado)] == " "
+def test_o_nome_na_segunda_chance_nunca_acaba_numa_palavra_solta(bm, monkeypatch):
+    """31/12/2026, 19h24: o nome do anúncio foi ao Viral cortado em "... Dos Rosas Para 🛒"."""
+    ontem = (datetime.now(bm.fuso_horario) - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    async def do_item(_ident):
+        return "https://shopee.com.br/product/9/222"
+
+    async def convertido(_link, _etiquetas):
+        return CONVERTIDO
+    monkeypatch.setattr(bm.api_shopee, "link_do_item", do_item)
+    monkeypatch.setattr(bm.api_shopee, "converter_link_shopee", convertido)
+
+    def linha(nome):
+        monkeypatch.setattr(bm, "ler_banco_pedidos", lambda: {"a": _pedido(ontem, "UNPAID", "viral", "222", nome, 2.0)})
+        texto, link = rodar(bm.linha_da_segunda_chance("isca_cupons_viral")).split("\n")
+        assert link == CONVERTIDO
+        return texto
+    assert linha("Organizador de gavetas") == "Ontem quase levaram: Organizador de gavetas 🛒"
+    assert (linha("100 Forminhas Brigadeiro Docinho 4 Pétalas Dos Rosas Para Festa Casamento Aniversário")
+            == "Ontem quase levaram: 100 Forminhas Brigadeiro Docinho 4 Pétalas Dos Rosas 🛒")
+    assert (linha("Organizador de Gavetas Multiuso Kit com 6 Peças Plástico Resistente Para Cozinha e Banheiro")
+            == "Ontem quase levaram: Organizador de Gavetas Multiuso Kit com 6 Peças Plástico 🛒")
 
 
 def test_o_link_do_item_confere_o_id_que_a_api_devolve(monkeypatch):

@@ -8,6 +8,9 @@ segundo, e a palavra que fica parada na tela enquanto a imagem anda é texto pos
 na caixa anda com ela e não conta. O que a IA não viu entra na mesma lista (juntar), e os nossos textos já fogem dela.
 Quem usa é o edicao_video.textos_da_tela, ao lado da pergunta à IA, sem somar tempo. Decisão do Claude pela P449 1
 (24/12/2026): DECISOES.md, Shopee Vídeo.
+
+O mesmo leitor acha o aviso de que o vídeo foi feito por IA, quando o próprio criador o escreve (avisa_que_e_de_ia), para o Rótulo de
+IA (assistente_shopee_video.sinal_de_ia).
 """
 import difflib
 import logging
@@ -15,8 +18,10 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import unicodedata
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 import registro_processos
@@ -65,28 +70,51 @@ def palavras_do_tsv(tsv):
     return achadas
 
 
+def linhas_do_tsv(tsv):
+    """Cada linha escrita que o leitor viu, em letras simples ("feito por ia"), com todas as palavras, também as curtas."""
+    linhas = {}
+    for linha in (tsv or "").splitlines()[1:]:
+        campos = linha.split("\t")
+        if len(campos) >= 12 and _limpa(campos[11]):
+            linhas.setdefault(tuple(campos[1:5]), []).append(_limpa(campos[11]))
+    return [" ".join(palavras) for palavras in linhas.values()]
+
+
+def _dois_modos(quadro):
+    """O quadro (numpy, tons de cinza) como é e só com o que é quase branco."""
+    import numpy
+    return quadro, numpy.where(quadro >= CLARO, 0, 255).astype(numpy.uint8)
+
+
+def _leitura(imagem, limite, conta):
+    """O que o leitor disse de uma imagem, em TSV; None com erro dele ou sem tempo. conta soma as leituras e os erros."""
+    if time.monotonic() > limite:
+        conta["sem_tempo"] += 1
+        return None
+    altura, largura = imagem.shape
+    try:
+        feito = subprocess.run(["nice", "-n", "8", "tesseract", "stdin", "stdout", "-l", LINGUA, "--psm", "11", "tsv"],
+                               input=b"P5 %d %d 255\n" % (largura, altura) + imagem.tobytes(), capture_output=True,
+                               timeout=max(1.0, limite - time.monotonic()), env=dict(os.environ, OMP_THREAD_LIMIT="1"))
+    except (OSError, subprocess.SubprocessError):
+        conta["erros"] += 1
+        return None
+    conta["leituras"] += 1
+    conta["erros"] += feito.returncode != 0
+    return feito.stdout.decode("utf-8", "replace")
+
+
 def _ler(quadro, limite, conta):
     """
-    As palavras de um quadro (numpy, tons de cinza): lido como é e só com o que é quase branco. conta soma as leituras, os
-    erros do leitor e as palavras, para o registro dizer se ele leu mesmo.
+    As palavras de um quadro, lido nos dois modos (_dois_modos). conta soma as leituras, os erros do leitor e as palavras, para o
+    registro dizer se ele leu mesmo.
     """
-    import numpy
     achadas = []
-    for imagem in (quadro, numpy.where(quadro >= CLARO, 0, 255).astype(numpy.uint8)):
-        if time.monotonic() > limite:
-            conta["sem_tempo"] += 1
+    for imagem in _dois_modos(quadro):
+        tsv = _leitura(imagem, limite, conta)
+        if tsv is None:
             break
-        altura, largura = imagem.shape
-        try:
-            feito = subprocess.run(["nice", "-n", "8", "tesseract", "stdin", "stdout", "-l", LINGUA, "--psm", "11", "tsv"],
-                                   input=b"P5 %d %d 255\n" % (largura, altura) + imagem.tobytes(), capture_output=True,
-                                   timeout=max(1.0, limite - time.monotonic()), env=dict(os.environ, OMP_THREAD_LIMIT="1"))
-        except (OSError, subprocess.SubprocessError):
-            conta["erros"] += 1
-            break
-        conta["leituras"] += 1
-        conta["erros"] += feito.returncode != 0
-        novas = palavras_do_tsv(feito.stdout.decode("utf-8", "replace"))
+        novas = palavras_do_tsv(tsv)
         conta["palavras"] += len(novas)
         achadas += novas
     return achadas
@@ -229,6 +257,43 @@ def no_lugar(video, caixa, desde=0.0):
         return min(x2, caixa[1]) - max(x1, caixa[0]) >= ENTRA_NO_LUGAR and min(y2, caixa[3]) - max(y1, caixa[2]) >= ENTRA_NO_LUGAR
 
     return sum(any(entra(palavra) for palavra in palavras) for palavras in lidas) / POR_SEGUNDO
+
+
+# O aviso que o próprio criador escreve no vídeo ("Feito por IA", "Imagem gerada por IA", "AI generated"): com ele, o vídeo pede o Rótulo
+# de IA (P8), mesmo quando a IA que o olha o acha filmado. Nas malas de 31/12/2026, ele ficou no pé da tela o vídeo todo, e o robô não o
+# viu. Lido em quadros espalhados pelo vídeo; vale o que se lê em mais de um deles. DECISOES.md, Shopee Vídeo.
+AVISO_DE_IA = re.compile(r"\b(?:feit|gerad|criad|produzid)[oa]s? (?:por|com|pela|usando) (?:a )?(?:ia|inteligencia artificial)\b"
+                         r"|\b(?:videos?|imagem|imagens|conteudo) (?:de|por|com) (?:ia|inteligencia artificial)\b"
+                         r"|\bai generated\b|\b(?:made|created|generated) (?:with|by) ai\b")
+QUADROS_DO_AVISO, VEZES_DO_AVISO, ESPERA_DO_AVISO = 12, 2, 12.0
+VIDEOS_LEMBRADOS = 8
+_avisos, _trava = OrderedDict(), threading.Lock()
+
+
+def _ler_o_aviso(video):
+    limite = time.monotonic() + ESPERA_DO_AVISO
+    quadros = _quadros(video, ESPERA_DO_AVISO)
+    quantos = min(len(quadros), QUADROS_DO_AVISO)
+    conta = {"leituras": 0, "erros": 0, "sem_tempo": 0}
+
+    def avisa(quadro):
+        return any(AVISO_DE_IA.search(linha) for imagem in _dois_modos(quadro) for linha in linhas_do_tsv(_leitura(imagem, limite, conta)))
+    with ThreadPoolExecutor(LEITORES) as leitores:
+        return sum(leitores.map(avisa, (quadros[k * len(quadros) // quantos] for k in range(quantos)))) >= VEZES_DO_AVISO
+
+
+def avisa_que_e_de_ia(video):
+    """O criador escreveu no próprio vídeo que uma IA o fez (AVISO_DE_IA)? Sem o leitor ou sem o arquivo, não. O mesmo é lido uma vez só."""
+    import videos
+    marca = videos.marca_do_arquivo(video) if LIGADO and shutil.which("tesseract") else None
+    if marca is None:
+        return False
+    with _trava:
+        if marca not in _avisos:
+            _avisos[marca] = _ler_o_aviso(video)
+            while len(_avisos) > VIDEOS_LEMBRADOS:
+                _avisos.popitem(last=False)
+        return _avisos[marca]
 
 
 def _ja_vista(caixa, da_ia):

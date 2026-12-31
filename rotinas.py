@@ -175,15 +175,6 @@ EM_SEGUIDA_FIM_DA_JANELA = "em seguida (o outro assunto só depois do fim da jan
 EM_SEGUIDA_QUE_A_REGRA_DEIXA = (EM_SEGUIDA_SEM_OUTRO, EM_SEGUIDA_FIM_DA_JANELA)
 
 
-def nome_na_segunda_chance(nome):
-    """O nome do produto na linha da segunda chance: até MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE letras, numa palavra inteira."""
-    nome = " ".join(str(nome or "").split())
-    if len(nome) <= MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE:
-        return nome
-    corte = nome[:MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE + 1].rsplit(" ", 1)[0].rstrip(" ,.-|/")
-    return corte or nome[:MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE]
-
-
 def convite_sem_a_ia(tipo):
     """O texto do convite desta rotina quando o da IA não vem (SEM_A_IA); "" na que não é convite."""
     return next((texto for comeco, texto in SEM_A_IA.items() if str(tipo).startswith(comeco)), "")
