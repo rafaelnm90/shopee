@@ -16,8 +16,8 @@ REGRA_DO_CONVITE = (
     " O link vai numa mensagem logo abaixo desta: nunca diga para pedir o link, comentar, chamar no privado ou olhar a bio "
     "ou a descrição. Quem fala é o próprio canal: nunca escreva como uma pessoa que achou, descobriu, comprou ou economizou."
     + REGRA_SEM_PROMESSA)
-# O comentário só é outro lugar quando a pessoa é mandada a ele ("comenta aí", "nos comentários"): o que o assistente do Gemini escreve
-# ("o título e o comentário") é o que o convite oferece, e a regra de antes, com a palavra solta, recusava todo texto dele (28/12/2026).
+# O comentário só é outro lugar quando a pessoa é mandada a ele ("comenta aí", "nos comentários"): com a palavra solta, a regra de antes
+# recusava também o convite que só falava dele ("o título e o comentário", 28/12/2026).
 LINK_NOUTRO_LUGAR = re.compile(
     r"\bpe[çcd]\w*\s+(?:o|seu|teu|esse)\s+link|\bcoment(?:a|e|em|ar|ando)\b|\bnos\s+(?:\S+\s+)?coment|"
     r"\bn[oa]\s+(?:primeiro|1[ºo°]|meu|nosso|seu)\s+coment|\blink\b[^.!?]{0,30}\bno\s+coment|"
