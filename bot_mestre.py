@@ -699,13 +699,6 @@ teclado_tipo_edicao = montar_teclado([
     [KeyboardButton(text="Cancelar ❌")]
 ])
 
-teclado_opcoes_rotina = montar_teclado([
-    [KeyboardButton(text="Editar Bom Dia ☀️"), KeyboardButton(text="Editar Incentivo 🔥")],
-    [KeyboardButton(text="Editar Convite 🔗"), KeyboardButton(text="Editar Prompt GEM 🤖")],
-    [KeyboardButton(text="Editar Boa Noite 🌙"), KeyboardButton(text="Pausar Rotinas ⏸️")],
-    [KeyboardButton(text="Voltar às Configs 🔙")]
-])
-
 def obter_teclado_outros_canais():
     return montar_teclado([
         [KeyboardButton(text="Espião Afiliados 🕵️"), KeyboardButton(text="Espelhador de Canais 🔄")],
@@ -1895,14 +1888,12 @@ async def _texto_da_pausa(prompt, reserva):
     return reserva if texto == FRASE_SEM_A_IA else texto
 
 
-# O convite de uma rotina (outro canal, o grupo, o prompt): o link vai na mensagem de baixo, e quem fala é o bot. Sem esta
+# O convite de uma rotina (outro canal, o grupo): o link vai na mensagem de baixo, e quem fala é o bot. Sem esta
 # regra, a IA escrevia "pede o link nos comentários" e "economizei demais" (visto no Grupo Público em 22/12/2026).
 # Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
-ROTINAS_COM_O_LINK_EMBAIXO = ("link_grupo", "divulgar_gem", "promo_")
+ROTINAS_COM_O_LINK_EMBAIXO = ("link_grupo", "promo_")
 # As regras dos textos (sem promessa, sem mandar procurar o link noutro lugar): textos_dos_canais.
 CONVITE_SEM_A_IA = "Dá uma olhada aqui 👇"
-# O assistente do Rafael no Gemini (o Gem): recebe o vídeo do produto e escreve o título com as hashtags e o comentário.
-LINK_DO_GEM = "https://gemini.google.com/gem/1HtJMuknyMZ76utOu-i6c_xvc3vmQx7bT?usp=sharing"
 # O que vai no lugar do texto das rotinas sem link embaixo, quando a IA insiste na promessa.
 TEXTOS_SEM_PROMESSA = {
     "bom_dia": "☀️ Bom dia! Bora organizar os posts de hoje?",
@@ -1912,8 +1903,11 @@ TEXTOS_SEM_PROMESSA = {
 
 
 async def _texto_conferido(prompt, errado, reserva):
-    """O texto da IA sem o que errado(texto) acha, ou a reserva (textos_dos_canais.conferido)."""
-    return await textos_dos_canais.conferido(gerar_mensagem_gemini, prompt, errado, reserva)
+    """O texto da IA sem o que errado(texto) acha, ou a reserva (textos_dos_canais.conferido), também quando a IA não responde."""
+    async def so_da_ia(pedido):
+        texto = await gerar_mensagem_gemini(pedido)
+        return "" if texto == FRASE_SEM_A_IA else texto
+    return await textos_dos_canais.conferido(so_da_ia, prompt, errado, reserva)
 
 
 async def texto_do_convite(prompt, reserva=CONVITE_SEM_A_IA):
@@ -3025,11 +3019,7 @@ async def _disparar_mensagem(tipo, forcar=False):
         elif dias_restantes == 1: aviso = f"É AMANHÃ o evento de data dupla {data_dupla}!"
         else: aviso = f"Faltam {dias_restantes} dias para o evento de data dupla {data_dupla}."
         prompt = f"{contexto_afiliado} Crie um alerta baseado nisto: '{aviso}'. Transmita urgência. Máximo 100 caracteres."
-    elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
-        # Quem lê o canal não é "a equipe" nem sabe o que é um "prompt automatizado" (o texto que saiu em 28/12/2026).
-        prompt = ("Conte a quem divulga produtos da Shopee que temos um assistente no Gemini: a pessoa manda o vídeo do produto, e ele "
-                  "escreve o título com as hashtags e o comentário, prontos para colar. Fale com quem lê, chamando de você, como quem dá "
-                  "uma dica. Vá direto ao assunto, sem saudação e sem elogio vazio. Use emojis. Máximo 150 caracteres. Sem links.")
+        da_campanha = f"🚨 {aviso}"
     elif tipo == "promo_viral":
         prompt = ("Convide para o nosso canal Vídeos Virais para Afiliados, o Acervo Viral: todo dia saem nele vídeos de produtos da Shopee, "
                   "cada um com o link do produto. Fale como quem indica, sem elogio vazio. Máximo 150 caracteres. Sem links.")
@@ -3059,7 +3049,7 @@ async def _disparar_mensagem(tipo, forcar=False):
 
     # Modo prova: em CHANCE_MODO_PROVA dos disparos, troca o convite por um dado real.
     # Sem número digno, mantém o convite.
-    canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), CONVITE_SEM_A_IA
+    canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), rotinas.convite_sem_a_ia(tipo) or CONVITE_SEM_A_IA
     # A volta do Baixador à Shopee Vídeo é a notícia do convite do Grupo Público na primeira semana (P452 3).
     noticia = canal_prova == "publico" and servico_apify.voltou_ha_pouco()
     if canal_prova and (noticia or random.random() < CHANCE_MODO_PROVA):
@@ -3084,6 +3074,8 @@ async def _disparar_mensagem(tipo, forcar=False):
     elif tipo in TEXTOS_SEM_PROMESSA:
         texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search,
                                        festa[1] if festa else TEXTOS_SEM_PROMESSA[tipo])
+    elif tipo.startswith("campanha_"):
+        texto = await _texto_conferido(prompt, PROMESSA.search, da_campanha)
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     botao = await botoes_da_isca(tipo, links_shopee.primeiro_link(texto_da_isca)) if texto_da_isca else None
@@ -3140,9 +3132,6 @@ async def _disparar_mensagem(tipo, forcar=False):
                 link_do_canal = {"link_grupo": LINK_GRUPO, "link_grupo_viral": LINK_GRUPO_VIRAL}.get(tipo, LINK_GRUPO_PUBLICO)
                 await mandar_o_link(f"👇 <b>Mande para um amigo que também divulga:</b>\n{link_do_canal}",
                                     reply_markup=botoes_para_um_amigo(rotinas.PARA_UM_AMIGO[tipo], link_do_canal, telegram=True))
-            elif tipo in ["divulgar_gem", "divulgar_gem_viral"]:
-                await mandar_o_link(f"👇 <b>Mande o vídeo do produto e receba o título e o comentário:</b>\n{LINK_DO_GEM}",
-                                    reply_markup=com_o_botao_de_abrir(rotinas.BOTAO_DO_GEM, LINK_DO_GEM))
             elif tipo == "promo_viral" or tipo == "promo_viral_publico":
                 await mandar_o_link(f"👇 <b>Acesse o canal Vídeos Virais para Afiliados:</b>\n{LINK_GRUPO_VIRAL}")
             elif tipo == "promo_principal" or tipo == "promo_principal_publico":
@@ -3174,7 +3163,6 @@ def ler_config_rotina():
         "incentivo": {"inicio": 10, "fim": 20, "frequencia": 2},
         "boa_noite": {"inicio": 21, "fim": 23, "frequencia": 1},
         "link_grupo": {"inicio": 9, "fim": 21, "frequencia": 3},
-        "divulgar_gem": {"inicio": 8, "fim": 22, "frequencia": 1},
         "promo_viral": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_publico": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_achadinhos": {"inicio": 10, "fim": 20, "frequencia": 1},
@@ -3182,7 +3170,6 @@ def ler_config_rotina():
 
         # Canal Viral
         "promo_principal": {"inicio": 10, "fim": 20, "frequencia": 1},
-        "divulgar_gem_viral": {"inicio": 8, "fim": 22, "frequencia": 1},
         "link_grupo_viral": {"inicio": 9, "fim": 21, "frequencia": 2},
         "promo_publico_viral": {"inicio": 10, "fim": 20, "frequencia": 1},
         "promo_achadinhos_viral": {"inicio": 10, "fim": 20, "frequencia": 1},
@@ -3564,7 +3551,7 @@ def descobrir_escopo_job(job_id):
 
 NOMES_AMIGAVEIS_ROTINA = {
     "bom_dia": "Bom Dia", "boa_noite": "Boa Noite", "incentivo": "Incentivo",
-    "link_grupo": "Convite do Grupo", "divulgar_gem": "Divulgar Gem",
+    "link_grupo": "Convite do Grupo",
     "promo_viral": "Promo Canal Viral", "promo_publico": "Promo Grupo Público",
     "promo_achadinhos": "Achadinhos VIP",
 }
@@ -10904,18 +10891,6 @@ async def manual_convite_viral(message: types.Message):
     await disparar_mensagem("link_grupo_viral", forcar=True)
     await message.answer("Convite de recrutamento enviado ao canal viral com sucesso! ✅")
 
-@dp.message(F.text == "Disparar Prompt GEM 🤖\u200b", StateFilter("*"))
-async def manual_prompt_gem_viral(message: types.Message):
-    if message.from_user.id != ADMIN_ID: return
-    logger.info("🚀 Comando recebido: Forçando disparo de Prompt GEM (Viral).")
-    dados_rotina = ler_config_rotina()
-    if dados_rotina.get("pausado_viral", False):
-        logger.warning("🛑 Disparo bloqueado: Sistema Viral em pausa.")
-        return await message.answer("⚠️ <b>Ação Bloqueada:</b> As rotinas do Canal Viral estão <b>PAUSADAS</b>.", parse_mode="HTML")
-    await message.answer("Gerando e enviando Prompt GEM para o canal viral... ⏳")
-    await disparar_mensagem("divulgar_gem_viral", forcar=True)
-    await message.answer("Prompt GEM enviado ao canal viral com sucesso! ✅")
-
 @dp.message(F.text == "Disparar Promo Público 👥", StateFilter("*"))
 async def manual_promo_publico_viral(message: types.Message):
     if message.from_user.id != ADMIN_ID: return
@@ -13921,7 +13896,6 @@ async def gerenciar_rotina_espiao(message: types.Message, state: FSMContext):
     dados = ler_config_rotina()
     
     config_convite = dados.get("link_grupo_viral", {"inicio": 9, "fim": 21, "frequencia": 2})
-    config_gem = dados.get("divulgar_gem_viral", {"inicio": 8, "fim": 22, "frequencia": 1})
     config_promo = dados.get("promo_principal", {"inicio": 10, "fim": 20, "frequencia": 1})
     
     logger.info("⚙️ Acessando painel de Rotinas do Espião...")
@@ -13934,7 +13908,6 @@ async def gerenciar_rotina_espiao(message: types.Message, state: FSMContext):
 
     linhas_rotinas = [
         ("Convite do Grupo 🔗", "o próprio Canal Viral", config_convite),
-        ("Prompt GEM 🤖", "o prompt do Gemini", config_gem),
         ("Convite do Grupo Afiliados 🛍️", "o Canal Afiliados", config_promo),
         ("Promoção do Grupo Público 👥", "o Grupo Público", config_pub_viral),
         ("Achadinhos VIP 🛒", "a Central de Achadinhos", config_ach_viral),
@@ -13970,10 +13943,10 @@ async def submenu_editar_rotinas(message: types.Message, state: FSMContext):
     
     if origem == "espiao":
         teclado = montar_teclado([
-            [KeyboardButton(text="Editar Convite do Grupo 🔗"), KeyboardButton(text="Editar Prompt GEM 🤖\u200b")],
-            [KeyboardButton(text="Editar Convite Afiliados 🚀"), KeyboardButton(text="Editar Promo Público 👥")],
-            [KeyboardButton(text="Editar Achadinhos 🛒"), KeyboardButton(text="Editar Isca de Cupons 🎫")],
-            [KeyboardButton(text=BOTAO_LINK_DA_ISCA), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
+            [KeyboardButton(text="Editar Convite do Grupo 🔗"), KeyboardButton(text="Editar Convite Afiliados 🚀")],
+            [KeyboardButton(text="Editar Promo Público 👥"), KeyboardButton(text="Editar Achadinhos 🛒")],
+            [KeyboardButton(text="Editar Isca de Cupons 🎫"), KeyboardButton(text=BOTAO_LINK_DA_ISCA)],
+            [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "✏️ <b>Editar Rotinas (Canal Viral)</b>\nSelecione qual rotina deseja configurar:"
     elif origem == "publico":
@@ -13987,11 +13960,10 @@ async def submenu_editar_rotinas(message: types.Message, state: FSMContext):
     else:
         teclado = montar_teclado([
             [KeyboardButton(text="Editar Bom Dia ☀️"), KeyboardButton(text="Editar Incentivo 🔥")],
-            [KeyboardButton(text="Editar Convite 🔗"), KeyboardButton(text="Editar Prompt GEM 🤖")],
-            [KeyboardButton(text="Editar Convite Viral 🚀"), KeyboardButton(text="Editar Promo Público 🗣️")],
-            [KeyboardButton(text="Editar Achadinhos 🛍️"), KeyboardButton(text="Editar Boa Noite 🌙")],
+            [KeyboardButton(text="Editar Convite 🔗"), KeyboardButton(text="Editar Convite Viral 🚀")],
+            [KeyboardButton(text="Editar Promo Público 🗣️"), KeyboardButton(text="Editar Achadinhos 🛍️")],
             [KeyboardButton(text="Editar Isca de Cupons 🎟️"), KeyboardButton(text=BOTAO_LINK_DA_ISCA)],
-            [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
+            [KeyboardButton(text="Editar Boa Noite 🌙"), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "✏️ <b>Editar Rotinas (Canal Principal)</b>\nSelecione qual rotina deseja configurar:"
         
@@ -14009,9 +13981,8 @@ async def submenu_disparos_manuais(message: types.Message, state: FSMContext):
         logger.info("✅ Montando teclado manual para o Canal Viral.")
         teclado = montar_teclado([
             [KeyboardButton(text="Disparar Convite Afiliados 🚀"), KeyboardButton(text="Disparar Convite do Grupo 🔗\u200b")],
-            [KeyboardButton(text="Disparar Prompt GEM 🤖\u200b"), KeyboardButton(text="Disparar Promo Público 👥")],
-            [KeyboardButton(text="Disparar Achadinhos 🛒"), KeyboardButton(text="Disparar Isca de Cupons 🎫")],
-            [KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
+            [KeyboardButton(text="Disparar Promo Público 👥"), KeyboardButton(text="Disparar Achadinhos 🛒")],
+            [KeyboardButton(text="Disparar Isca de Cupons 🎫"), KeyboardButton(text="🔙 Voltar ao Menu Rotinas")]
         ])
         texto = "🚀 <b>Disparos Manuais (Canal Viral)</b>\nSelecione qual mensagem deseja forçar o envio agora:"
     elif origem == "publico":
@@ -15422,14 +15393,13 @@ async def gerenciar_rotina(message: types.Message, state: FSMContext):
         "boa_noite": "Boa Noite 🌙",
         "incentivo": "Incentivo 🔥",
         "link_grupo": "Convite do Grupo 🔗",
-        "divulgar_gem": "Prompt GEM 🤖",
         "promo_viral": "Convite do Grupo Viral 🚀",
         "promo_publico": "Promo Público 🗣️",
         "promo_achadinhos": "Achadinhos VIP 🛍️",
         "isca_cupons": "Isca de Cupons 🎟️"
     }
     
-    ordem_exibicao = ["bom_dia", "incentivo", "link_grupo", "divulgar_gem", "promo_viral", "promo_publico",
+    ordem_exibicao = ["bom_dia", "incentivo", "link_grupo", "promo_viral", "promo_publico",
                       "promo_achadinhos", "isca_cupons", "boa_noite"]
     
     for tipo in ordem_exibicao:
@@ -15458,12 +15428,10 @@ TIPOS_DOS_BOTOES_DE_EDITAR = {
     "Editar Boa Noite 🌙": "boa_noite",
     "Editar Incentivo 🔥": "incentivo",
     "Editar Convite 🔗": "link_grupo",
-    "Editar Prompt GEM 🤖": "divulgar_gem",
     "Editar Convite Viral 🚀": "promo_viral",
     "Editar Promo Público 🗣️": "promo_publico",
     "Editar Convite Afiliados 🚀": "promo_principal",
     "Editar Convite do Grupo 🔗": "link_grupo_viral",
-    "Editar Prompt GEM 🤖\u200b": "divulgar_gem_viral",
     "Editar Promo Público 👥": "promo_publico_viral",
     "Editar Convite (Próprio) 🔗": "link_grupo_publico",
     "Editar Promo Principal 🌟": "promo_principal_publico",

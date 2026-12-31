@@ -135,9 +135,13 @@ def _modelo():
     return lambda entrada: sessao.run(None, {nome: entrada})[0]
 
 
-def comando_da_remistura(video, voz, musica, destino, ganho_da_voz, ganho_da_musica):
-    """O ffmpeg que junta a voz e a música separadas, cada uma com o ganho dela, na imagem do vídeo (copiada)."""
-    filtros = (f"[1:a]volume={ganho_da_voz:.1f}dB[voz];[2:a]volume={ganho_da_musica:.1f}dB[musica];"
+def comando_da_remistura(video, voz, musica, destino, ganho_da_voz, ganho_da_musica, sobe=()):
+    """
+    O ffmpeg que junta a voz e a música separadas, cada uma com o ganho dela, na imagem do vídeo (copiada). sobe: os trechos em que
+    a música sobe, onde a voz para (narracao_shopee_video.onde_o_fundo_sobe).
+    """
+    nas_pausas = videos.volume_nos_trechos(sobe, narracao.SOBE_NAS_PAUSAS, narracao.RAMPA_DA_PAUSA)
+    filtros = (f"[1:a]volume={ganho_da_voz:.1f}dB[voz];[2:a]volume={ganho_da_musica:.1f}dB{',' if nas_pausas else ''}{nas_pausas}[musica];"
                "[voz][musica]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[som]")
     return ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", voz, "-i", musica,
             "-filter_complex", filtros, "-map", "0:v:0", "-map", "[som]", "-c:v", "copy", "-c:a", "aac", "-b:a",
@@ -181,8 +185,12 @@ SO_A_MUSICA = "só a música"
 def sem_musica(video):
     """
     O som diz que não há música nenhuma no vídeo, só a voz e o barulho da cena? Com alguém falando, pelo que sobra dele sem a voz; sem
-    ninguém, pelo som inteiro (videos.so_barulho). False também quando não deu para medir.
+    ninguém, pelo som inteiro (videos.so_barulho); no narrado pelo robô, pelo som que ele tinha antes (videos.fundo_da_voz). False
+    também quando não deu para medir.
     """
+    fundo = videos.fundo_da_voz(video)
+    if fundo:
+        return not fundo[-1] and videos.so_barulho(fundo[0])
     palavras = videos.palavras_faladas(video)
     if not palavras:
         return palavras is not None and videos.so_barulho(video)
@@ -216,11 +224,14 @@ def _a_musica(som):
             return arquivo.read(), volume, videos.tem_batida(caminho)
 
 
-def _guardar_a_musica(video, caminho):
-    """A música que o separar_o_video já achou vale para o so_a_musica: o vídeo não é separado duas vezes."""
+def _guardar_a_musica(video, caminho, mudou=0.0):
+    """
+    A música que o separar_o_video já achou (caminho) vale para o so_a_musica: o vídeo não é separado duas vezes. mudou: quantos dB
+    ela foi mudada no vídeo (o remisturado).
+    """
     def medir():
         som = ler_o_som(caminho)
-        return None if som is None else _a_musica(som[:, :int(SEGUNDOS_DA_MUSICA * TAXA)])
+        return None if som is None else _a_musica(som[:, :int(SEGUNDOS_DA_MUSICA * TAXA)] * 10 ** (mudou / 20))
     videos.medida_uma_vez(SO_A_MUSICA, video, medir)
 
 
@@ -233,13 +244,14 @@ def musica_abafa(volume_da_voz, volume_da_musica):
 
 def remisturar(video, separado, destino):
     """
-    O vídeo com a voz no VOLUME_DA_VOZ e a música no VOLUME_DO_FUNDO da narração (separado: o de separar_o_video).
-    False quando a mistura falha.
+    O vídeo com a voz no VOLUME_DA_VOZ e a música no VOLUME_DO_FUNDO da narração, mais alta onde a voz para, como nela
+    (separado: o de separar_o_video). False quando a mistura falha.
     """
     voz, musica, volume_da_voz, volume_da_musica = separado
     comando = comando_da_remistura(video, voz, musica, destino,
                                    narracao.ganho(volume_da_voz, narracao.VOLUME_DA_VOZ),
-                                   narracao.ganho(volume_da_musica, narracao.VOLUME_DO_FUNDO))
+                                   narracao.ganho(volume_da_musica, narracao.VOLUME_DO_FUNDO),
+                                   narracao.onde_o_fundo_sobe(voz, videos.duracao(video)))
     try:
         feito = subprocess.run(comando, capture_output=True, timeout=300)
     except (OSError, subprocess.SubprocessError):
@@ -339,6 +351,8 @@ def _separar(video, destino, pasta):
         return FICA_COMO_VEIO, f"{porque}; {_numeros(separado)}", None
     if not remisturar(video, separado, destino):
         return SEM_A_SEPARACAO, MISTURA_QUE_FALHOU, False
+    # A abertura do vídeo separado toca essa mesma música, sem separar de novo o que acabou de ser juntado.
+    _guardar_a_musica(destino, separado[1], narracao.ganho(separado[3], narracao.VOLUME_DO_FUNDO))
     return FALA_SEPARADA, _numeros(separado), True
 
 

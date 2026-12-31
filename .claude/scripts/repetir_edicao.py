@@ -77,6 +77,9 @@ def preparar(dados, video, respostas):
     api_gemini.gerar_texto_gemini = api_gemini.analisar_video_gemini = guardada
     if dados.get("fala") is not None:
         videos.lembrar_a_fala(video, [tuple(palavra) for palavra in dados["fala"]])
+    if dados.get("por_baixo_da_voz"):
+        musica, segundo, mudou = dados["por_baixo_da_voz"]
+        videos.lembrar_o_fundo(video, os.path.join(edicao_video.PASTA_DA_MIDIA, musica), segundo, mudou, True)
     cena = (anotado.get("refazer") or {}).get("cena")
     if cena in cena_da_frase.CENAS:
         cena_da_frase.escolher = lambda *a, **k: cena

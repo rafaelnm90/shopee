@@ -3,8 +3,8 @@
 A narração por voz de IA nos vídeos sem fala da Shopee Vídeo: uma fala curta, de quem mostra um achado para uma amiga, que a
 IA escreve vendo o vídeo (gancho, problema, solução e chamada, só com o que o vídeo e o nome do produto mostram) e o servidor
 monta só com as frases que servem, sem marca, preço nem promessa (montar_a_fala), narrada por uma voz grátis feita no
-próprio servidor (o Kokoro, de código aberto), com a música ou o som do vídeo baixinho por baixo, e editada como os vídeos
-de sempre (o Editor 2, com a legenda da fala).
+próprio servidor (o Kokoro, de código aberto), com a música ou o som do vídeo baixinho por baixo, que sobe um pouco onde a
+voz para (onde_o_fundo_sobe), e editada como os vídeos de sempre (o Editor 2, com a legenda da fala).
 
 As amostras da P353 1 (resposta do Rafael em 01/12/2026): 3 vídeos sem fala da Fonte dos Vídeos do robô, cada um na
 voz de mulher e na de homem, só no privado do Rafael (fazer_as_amostras).
@@ -101,6 +101,9 @@ VELOCIDADE_MAXIMA = 1.2
 VOLUME_DA_VOZ = -16.0
 VOLUME_DO_FUNDO = -30.0
 SUBIDA_MAXIMA = 20.0
+# Onde a voz para, o fundo sobe, e baixa de novo antes da frase seguinte, como já era nos estilos da edição: num volume só, os segundos
+# entre uma frase e outra ficavam quase em silêncio (a aula de som do curso de edição, 28/12/2026: DECISOES.md, Shopee Vídeo).
+SOBE_NAS_PAUSAS, PAUSA_QUE_SOBE, RAMPA_DA_PAUSA = 6.0, 0.8, 0.3         # dB, s e s
 LIMITE_DA_LEGENDA = 1000
 
 # --- A narração nos vídeos que vão ao ar (P355 1) ---
@@ -482,20 +485,35 @@ def ganho(medido, alvo):
     return round(min(alvo - medido, SUBIDA_MAXIMA), 1)
 
 
-def comando_da_mistura(video, fala, destino, duracao, ganho_da_voz, ganho_do_fundo=0.0, musica=None, com_som=False):
+def onde_o_fundo_sobe(voz, duracao, comeca=0.0):
+    """
+    Os trechos [(início, fim)] do vídeo de `duracao` s em que o fundo fica SOBE_NAS_PAUSAS dB mais alto (videos.volume_nos_trechos): as
+    pausas de PAUSA_QUE_SOBE s ou mais da voz, o arquivo só dela, que entra no segundo `comeca`. A subida e a descida ficam dentro da
+    pausa, sem encostar na fala; a que vai até a ponta do vídeo não desce antes dela.
+    """
+    trechos = []
+    for inicio, fim in videos.pausas_da_voz(voz, PAUSA_QUE_SOBE, comeca, duracao):
+        trechos.append((-RAMPA_DA_PAUSA if inicio <= 0 else round(inicio + RAMPA_DA_PAUSA, 2),
+                        round(fim + RAMPA_DA_PAUSA if fim >= duracao - videos.JANELA_DA_PAUSA else fim - RAMPA_DA_PAUSA, 2)))
+    return trechos
+
+
+def comando_da_mistura(video, fala, destino, duracao, ganho_da_voz, ganho_do_fundo=0.0, musica=None, com_som=False, sobe=()):
     """
     O ffmpeg que põe a voz (começando em COMECO_DA_VOZ) por cima do fundo baixinho: o próprio som do vídeo (com_som)
-    ou, no vídeo mudo, a música (em volta, do começo ao fim); a imagem vai copiada, e tudo é cortado na duração do
-    vídeo.
+    ou, no vídeo mudo, a música, da parte cheia dela, em volta, do começo ao fim; a imagem vai copiada, e tudo é cortado
+    na duração do vídeo. sobe: os trechos em que o fundo sobe (onde_o_fundo_sobe).
     """
     atraso = int(COMECO_DA_VOZ * 1000)
     entradas = ["-i", video, "-i", fala]
     filtros = [f"[1:a]adelay={atraso}|{atraso},volume={ganho_da_voz:.1f}dB[voz]"]
+    fundo = ",".join(filter(None, (f"volume={ganho_do_fundo:.1f}dB", videos.volume_nos_trechos(sobe, SOBE_NAS_PAUSAS, RAMPA_DA_PAUSA))))
     if com_som:
-        filtros.append(f"[0:a]volume={ganho_do_fundo:.1f}dB[fundo]")
+        filtros.append(f"[0:a]{fundo}[fundo]")
     elif musica:
-        entradas += ["-stream_loop", "-1", "-i", musica]
-        filtros.append(f"[2:a]volume={ganho_do_fundo:.1f}dB[fundo]")
+        entradas += ["-i", musica]
+        filtros.append(f"[2:a]atrim=start={videos.comeco_depois_da_abertura(musica):g},asetpts=PTS-STARTPTS,"
+                       f"aloop=loop=-1:size=2000000000,{fundo}[fundo]")
     if com_som or musica:
         filtros.append("[voz][fundo]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
                        "alimiter=limit=0.95[som]")
@@ -993,7 +1011,8 @@ def misturar(video, wav, destino, duracao, numero):
     musica = None if com_som else musica_da_amostra(numero)
     fundo = videos.volume_do_som(video if com_som else musica)
     comando = comando_da_mistura(video, wav, destino, duracao, ganho(videos.volume_do_som(wav), VOLUME_DA_VOZ),
-                                 ganho(fundo, VOLUME_DO_FUNDO), musica=musica, com_som=com_som)
+                                 ganho(fundo, VOLUME_DO_FUNDO), musica=musica, com_som=com_som,
+                                 sobe=onde_o_fundo_sobe(wav, duracao, COMECO_DA_VOZ))
     feito = subprocess.run(comando, capture_output=True, timeout=300)
     return feito.returncode == 0 and os.path.exists(destino)
 
@@ -1029,7 +1048,8 @@ def misturar_para_postar(video, wav, destino, duracao, mudo):
     """
     O vídeo com a voz por cima do fundo baixinho, o fundo de como ele iria sem a voz: no mudo e no de som baixo demais
     (edicao_video.baixinho_demais, P237 1), a música de fundo da vez (P55); senão, o som dele. False quando a mistura
-    falha ou o som dele não dá para medir (sem a medida, o fundo iria no volume cheio, por cima da voz).
+    falha ou o som dele não dá para medir (sem a medida, o fundo iria no volume cheio, por cima da voz). A edição fica
+    sabendo o que toca por baixo da voz (videos.lembrar_o_fundo), para abrir o vídeo com a mesma música.
     """
     import edicao_video
     medido = None if mudo else videos.volume_do_som(video)
@@ -1040,14 +1060,19 @@ def misturar_para_postar(video, wav, destino, duracao, mudo):
     if not com_som:
         escolhida = edicao_video.musicas_de_fundo(video, forcar=True)[0]
         musica = escolhida[1] if escolhida else None
-    fundo = medido if com_som else videos.volume_do_som(musica) if musica else None
-    comando = comando_da_mistura(video, wav, destino, duracao, ganho(videos.volume_do_som(wav), VOLUME_DA_VOZ),
-                                 ganho(fundo, VOLUME_DO_FUNDO), musica=musica, com_som=com_som)
+    fundo = ganho(medido if com_som else videos.volume_do_som(musica) if musica else None, VOLUME_DO_FUNDO)
+    comando = comando_da_mistura(video, wav, destino, duracao, ganho(videos.volume_do_som(wav), VOLUME_DA_VOZ), fundo,
+                                 musica=musica, com_som=com_som, sobe=onde_o_fundo_sobe(wav, duracao, COMECO_DA_VOZ))
     try:
         feito = subprocess.run(comando, capture_output=True, timeout=300)
     except (OSError, subprocess.SubprocessError):
         return False
-    return feito.returncode == 0 and os.path.exists(destino)
+    if feito.returncode != 0 or not os.path.exists(destino):
+        return False
+    if com_som or musica:
+        videos.lembrar_o_fundo(destino, video if com_som else musica, 0.0 if com_som else videos.comeco_depois_da_abertura(musica),
+                               fundo, not com_som)
+    return True
 
 
 # O que a nossa voz leu em cada vídeo narrado, enquanto o arquivo não muda: a legenda dele é o próprio texto. Ouvindo a

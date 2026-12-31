@@ -2332,6 +2332,9 @@ def numeros_das_aulas(texto):
 CHAVE_DOS_VIDEOS = "curso_videos_recomendados"
 ENDERECO_DO_YOUTUBE = re.compile(r"https://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)"
                                  r"[A-Za-z0-9_-]{11}(?:[?&][A-Za-z0-9_=&.%-]*)?")
+# O tutorial do TikTok que uma aula indica entra na mesma lista, mas a vez não o grava: a página dele não tem o player do
+# YouTube. O Claude o vê pelo explorar (curso:youtube:K, o aviso de som e gravar:SEGUNDOS), em 28/12/2026.
+ENDERECO_DO_TIKTOK = re.compile(r"https://(?:www\.|m\.)?tiktok\.com/@[\w.-]+/video/\d{15,21}")
 AULA_DO_VIDEO = re.compile(r"(\d+):(\d+)")
 MAXIMO_DE_VIDEOS = 30
 # A página do vídeo aberta pelo explorar espera este tanto antes do print: o anúncio ou o vídeo já começou.
@@ -2352,15 +2355,16 @@ def _video_para_guardar(video, mapa):
     if not isinstance(video, dict) or set(video) - {"endereco", "aulas"}:
         raise VideosRecusados("um vídeo com um campo desconhecido")
     endereco = video.get("endereco")
-    if not isinstance(endereco, str) or not ENDERECO_DO_YOUTUBE.fullmatch(endereco.strip()):
-        raise VideosRecusados("um endereço que não é o de um vídeo do YouTube")
+    if not isinstance(endereco, str) or not (ENDERECO_DO_YOUTUBE.fullmatch(endereco.strip())
+                                             or ENDERECO_DO_TIKTOK.fullmatch(endereco.strip())):
+        raise VideosRecusados("um endereço que não é o de um vídeo do YouTube nem do TikTok")
     aulas = video.get("aulas")
     if not isinstance(aulas, list) or not aulas:
         raise VideosRecusados("um vídeo sem a aula que o recomenda")
     limpas = []
     for aula in aulas:
         achado = AULA_DO_VIDEO.fullmatch(str(aula).strip())
-        if not achado or int(achado.group(1)) not in ORDEM_DOS_CURSOS:
+        if not achado or int(achado.group(1)) not in TODOS_OS_CURSOS:
             raise VideosRecusados("uma aula fora do formato CURSO:AULA")
         posicao, numero = int(achado.group(1)), int(achado.group(2))
         if not 1 <= numero <= len(lista_do_curso(posicao, mapa)):
@@ -2372,7 +2376,7 @@ def _video_para_guardar(video, mapa):
 def guardar_os_videos(texto_cifrado, valor_chave=None, agora=None):
     """
     A lista dos vídeos do YouTube que o Claude mandou cifrada ({"videos": [{"endereco", "aulas": ["3:23", ...]}]}),
-    aberta com a chave do servidor e conferida antes de gravar: só endereços de vídeo do YouTube, cada um uma vez, e
+    aberta com a chave do servidor e conferida antes de gravar: só endereços de vídeo do YouTube ou do TikTok, cada um uma vez, e
     aulas da lista de cada curso. A lista nova substitui a de antes; o mesmo endereço fica com o que a vez já anotou
     dele. Devolve quantos vídeos ficaram; VideosRecusados quando algo não vale.
     """
@@ -2415,11 +2419,12 @@ PROCESSO_DO_VIDEO = "vídeo do YouTube"
 
 def video_por_gravar(pular=()):
     """
-    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez e dos que
-    ficaram de lado (TENTATIVAS_DO_VIDEO); None sem nenhum.
+    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez, dos que
+    ficaram de lado (TENTATIVAS_DO_VIDEO) e dos do TikTok, que o Claude vê pelo explorar; None sem nenhum.
     """
     for numero, video in enumerate(videos_recomendados(), 1):
-        if video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO:
+        if (video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO
+                or ENDERECO_DO_TIKTOK.fullmatch(video.get("endereco") or "")):
             continue
         return numero, video
     return None
@@ -4818,6 +4823,10 @@ TELAS_DO_LINK = 6
 GUIA_DA_AULA = re.compile(r"^https?://(?:(?:www\.)?claude\.ai/(?:public/)?artifacts?/|(?:www\.)?notion\.so/"
                           r"|[^/]+\.notion\.(?:site|so)/)", re.I)
 TELAS_DO_GUIA = 150
+# O dedo de novo na página do link que parou de mudar: o guia dos 41 efeitos da aula 37:19 (28/12/2026) parou no 2º cartão,
+# com a rolagem sem efeito em duas leituras seguidas, e a leitura tomou a tela parada pelo fim da página, sem nada no registro.
+# Pela beirada da esquerda, fora das caixas que rolam por dentro, e por meia tela, que não pula nada se a página já tinha andado.
+DEDO_DE_NOVO = (60, 1500, 1050)
 # O documento do Google desenha o texto na página, e a leitura da tela não traz nenhum nó com ele (no pacote do curso
 # de 29/11/2026, o link de dentro do documento da aula 6 do curso 5 ficou só com a propaganda do app por cima): cada
 # tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até o fim (a tela que não muda mais) ou até
@@ -5503,7 +5512,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     na_frente = e_a_aula or aula_na_frente
     info = {"telas": 0, "linhas": 0, "pela_foto": 0, "app": "", "avisos": 0, "fechados": [], "mapa": None,
             "documento": None, "voltou": False, "problema": "", "folhas": 0, "baixou": False, "de_novo": False,
-            "respostas_de_novo": [], "nao_veio": False}
+            "respostas_de_novo": [], "nao_veio": False, "parou_no_meio": 0}
     foto_da_janela = os.path.join(pasta, f"link_{numero:02d}_de_novo.jpg")
     foto_da_frente = os.path.join(pasta, f"link_{numero:02d}_frente.jpg")
     marcar_antes_de_baixar(d)
@@ -5585,6 +5594,13 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
                 continue
             atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
             if atuais == anterior:
+                # A tela parada só é o fim da página depois de o dedo tentar de novo, noutro lugar (DEDO_DE_NOVO).
+                rolar_a_pagina(d, sem_embalo=desenhado, dedo=DEDO_DE_NOVO)
+                pausa(PASSO_DA_ESPERA)
+                tela = d.dump_hierarchy()
+                atuais, pela_foto = _ler_a_tela_do_link(d, tela, app, foto, info["mapa"], desenhado)
+                info["parou_no_meio"] += atuais != anterior
+            if atuais == anterior:
                 if pela_foto:
                     os.remove(foto)
                 chegou_ao_fim = True
@@ -5652,6 +5668,8 @@ def resumo_do_link(item):
         partes.append(f"parou no limite de {item.get('telas', 0)} telas, sem chegar ao fim")
     if item.get("continua"):
         partes.append("a página pode continuar depois da última tela")
+    if item.get("parou_no_meio"):
+        partes.append(f"parou no meio {item['parou_no_meio']} vez(es), e o dedo noutro lugar a fez seguir")
     if item.get("app") == "outro app":
         partes.append("abriu outro app")
     if item.get("de_novo"):
@@ -6043,16 +6061,17 @@ def guardar_a_tela(d, caminho):
     return imagem
 
 
-def rolar_a_pagina(d, sem_embalo=False):
+def rolar_a_pagina(d, sem_embalo=False, dedo=(540, 1800, 900)):
     """
     A página da aula uma tela para baixo, pelo meio, longe do Próximo e da bolha do chat. sem_embalo: o dedo para
     antes de sair da tela (arrastar_sem_embalo), e a página anda só o arrasto: na leitura da aula e dos comentários,
-    nada passa direto pela tela (um link, um "Ver mais").
+    nada passa direto pela tela (um link, um "Ver mais"). dedo: a coluna do arrasto, de onde e até onde.
     """
+    x, de, ate = dedo
     if sem_embalo:
-        arrastar_sem_embalo(d, 540, 1800, 900, 0.4)
+        arrastar_sem_embalo(d, x, de, ate, 0.4)
     else:
-        d.swipe(540, 1800, 540, 900, 0.4)
+        d.swipe(x, de, x, ate, 0.4)
 
 
 def _baixar_o_documento(d, ponto, pasta, pausa):

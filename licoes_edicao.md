@@ -974,3 +974,26 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - o produto de festa que passou não se edita: potes de Natal em 28/12 não vendem a ninguém.
     - o texto diz o que a pessoa ganha ou sente, e não o que a mão faz: "O marrom serve para tudo", e não "Mostro o gloss marrom claro". Quem vê
       já está vendo a mão.
+109. **A abertura também nasce do jeito da frase, e não só do produto (28/12).** "Achei na Shopee" é uma busca; "Eu: ..." e "A Shopee:" já são
+    uma conversa. Desenhar isso, e não um efeito qualquer, faz a pessoa entender em meio segundo e esperar o que vem:
+    - os três pontinhos valem mais que a resposta escrita: todo mundo conhece e espera por eles, e a resposta é o próprio produto;
+    - o nome de quem fala sai da frase e vira o nome do balão: menos letra para ler, e a frase fica maior;
+    - o balão é mais estreito que a tela: a frase é dividida de novo nele, senão a letra encolhe;
+    - o vídeo pronto, com a seta por cima, mostrou o que a cena sozinha não mostrava: o balão da resposta encostava nela. Subir a conversa
+      resolveu;
+    - nada com a cara de um aplicativo de verdade: balão, risquinho e pontinhos nossos, na cor do produto.
+110. **O espelho de camarim, a abertura do que é de beleza (28/12).** As lâmpadas acendem de baixo para cima, a imagem aparece no vidro, e a
+    câmera entra nele. O que ela ensinou:
+    - a luz que só multiplica a cor da moldura a deixa neon: a cor clareia pouco, e a luz quente soma por cima dela;
+    - o espelho cresce um pouco mais que o tamanho da tela, porque os cantos redondos do vidro também precisam sair dela;
+    - as lâmpadas são contadas da revelação para trás, e não do começo: a frase comprida só atrasa a primeira, e cada estalinho continua na
+      hora da luz dele;
+    - o vidro é mais estreito que a tela: a frase é escrita na largura dele, com folga para a moldura;
+    - a frase da prova passa pelas mesmas regras das de verdade: "A boca hidratada o dia inteiro" promete duração, e o robô a tirou.
+111. **A nossa música começa cheia e respira nas pausas (28/12).** A aula de som do curso de edição: a música baixa sob a fala e sobe onde a
+    voz para. O que a medida mostrou no robô:
+    - as nossas músicas têm uma introdução de 2 a 19 dB mais baixa: o vídeo começa depois dela, e a abertura toca o trecho logo antes, já cheio;
+    - num volume só por baixo da voz, os 2 segundos entre uma frase e outra soam como silêncio: o fundo sobe 6 dB na pausa de 0,8 s ou mais,
+      com 0,3 s para subir e 0,3 s para baixar, os dois dentro dela;
+    - a pausa se mede no arquivo só da voz, e não nas palavras que o reconhecimento de voz ouviu: a que ele perde não pode ganhar a música alta;
+    - a música quase muda passa por silêncio nas contas seguintes, e outra entra por cima. Quem pôs a música diz que ela está lá.

@@ -1986,7 +1986,7 @@ def som_do_plano(video, marcas, palavras, com_musica, musica, efeitos, duracao):
         som["original"] = {"ganho_db": ganho if com_voz or ja_tem or not entra else SOM_DE_FUNDO_COM_MUSICA,
                            "comprimir": com_voz and _voz_irregular(video, palavras)}
     if entra:
-        som["musica"] = {"arquivo": musica, "de": videos.comeco_da_parte_cheia(musica),
+        som["musica"] = {"arquivo": musica, "de": videos.comeco_depois_da_abertura(musica),
                          "ganho_db": MUSICA_COM_VOZ if com_voz else 0.0,
                          "abaixar": _trechos_da_fala(palavras) if com_voz else []}
     return som
@@ -2022,15 +2022,13 @@ def comando_do_som(mudo, video, som, duracao, destino):
     musica = som.get("musica")
     if musica:
         n = entrada("-i", musica["arquivo"])
-        # A parte cheia dela, repetida no vídeo mais longo que ela.
+        # Da parte cheia dela, logo depois do que a abertura toca, repetida no vídeo mais longo que ela.
         filtro = (f"[{n}:a:0]{preparo},atrim=start={musica['de']:g},asetpts=PTS-STARTPTS,aloop=loop=-1:size=2000000000,"
                   f"atrim=0:{duracao:.3f},volume={musica['ganho_db']:g}dB,"
                   f"afade=t=in:st=0:d=0.05,afade=t=out:st={max(0.0, duracao - 0.5):.2f}:d=0.5")
         if musica["abaixar"]:
             # Baixa sob cada frase, com uma rampa curta de cada lado (lição 19: a curva exata, e não o automático).
-            soma = "+".join(f"min(1\\,max(0\\,min((t-{a - RAMPA:.2f})/{RAMPA}\\,({b + RAMPA:.2f}-t)/{RAMPA})))"
-                            for a, b in musica["abaixar"])
-            filtro += f",volume=eval=frame:volume='pow(10\\,{MUSICA_SOB_A_VOZ}*min(1\\,{soma})/20)'"
+            filtro += "," + videos.volume_nos_trechos(musica["abaixar"], MUSICA_SOB_A_VOZ, RAMPA)
         filtros.append(filtro + "[musica]")
         vozes.append("[musica]")
     for k, efeito in enumerate(som["efeitos"]):

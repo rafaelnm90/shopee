@@ -23,6 +23,7 @@ from fuso import fuso_horario
 
 SEM_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem o ffmpeg")
 FRASE = "Achei na Shopee o vestido que rouba a cena"
+SEM_BUSCA = "O vestido que rouba a cena"        # a mesma, sem a abertura da busca na vez dela
 
 
 def _no_tempo(cena, t):
@@ -80,12 +81,12 @@ def test_a_frase_vai_em_partes_com_a_mais_forte_no_fim():
 
 
 def test_a_cena_e_a_da_ia_ou_a_das_palavras_e_nunca_a_do_video_anterior(banco):
-    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Air fryer") == "luz"
+    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": SEM_BUSCA}, "Air fryer") == "luz"
     # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o tênis, ao laço do cadarço.
-    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": FRASE}, "Tênis feminino") == "cadarco"
-    assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": FRASE}, "Tênis feminino") != "cadarco"
+    assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": SEM_BUSCA}, "Tênis feminino") == "cadarco"
+    assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": SEM_BUSCA}, "Tênis feminino") != "cadarco"
     for nome, cena in (("Cortador de legumes", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
-                       ("Batom matte", "cortina"), ("Chaveiro", "")):
+                       ("Calça legging", "cortina"), ("Batom matte", "camarim"), ("Chaveiro", "")):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena, nome
     ultimas = [cena_da_frase.escolher({"cenas": ["holofote"]}, "Chaveiro") for _ in range(12)]
     assert all(a != b for a, b in zip(ultimas, ultimas[1:])) and set(ultimas) <= set(cena_da_frase.CENAS)
@@ -93,13 +94,55 @@ def test_a_cena_e_a_da_ia_ou_a_das_palavras_e_nunca_a_do_video_anterior(banco):
 
 def test_das_que_combinam_vai_a_que_esta_ha_mais_tempo_sem_aparecer(banco):
     # 25/12/2026: com uma escolha só da IA por vídeo, 18 de 25 aberturas eram a cortina ou a lâmina, e a caixa, nenhuma.
-    textos = {"gancho": FRASE, "cenas": ["cortina", "corte", "caixa"]}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["cortina", "corte", "caixa"]}
     assert [cena_da_frase.escolher(textos, "Vestido") for _ in range(6)] == ["cortina", "corte", "caixa"] * 2
     # A que só ela faz sentido vai sempre que não é a do vídeo anterior, e o zíper, no que fecha com zíper, passa na frente.
-    assert cena_da_frase.escolher({"gancho": FRASE, "cenas": ["corte"]}, "Faca") == "corte"
-    da_mochila = {"gancho": FRASE, "cenas": ["luz", "ziper", "cortina"]}
+    assert cena_da_frase.escolher({"gancho": SEM_BUSCA, "cenas": ["corte"]}, "Faca") == "corte"
+    da_mochila = {"gancho": SEM_BUSCA, "cenas": ["luz", "ziper", "cortina"]}
     assert [cena_da_frase.escolher(da_mochila, "Mochila Escolar") for _ in range(3)] == ["ziper", "luz", "ziper"]
     assert len(db.ler_config(cena_da_frase.CHAVE, {})["usadas"]) == 10
+
+
+def test_a_busca_so_vai_na_frase_de_quem_procurou_e_entra_na_vez_dela(banco):
+    """A barra de busca (28/12/2026): quem diz se ela serve é a frase, e não a IA, e ela se reveza com as que combinam com o produto."""
+    for frase, eh in ((FRASE, True), ("Como tirar mancha do sofá sem lavar", True), ("Existe um rodo que torce sozinho", True),
+                      ("Como assim esse rodo torce sozinho?", False), ("POV: você achou o rodo", False), (SEM_BUSCA, False),
+                      ("Eu: não tenho um tênis que combina com tudo", False), ("", False), (None, False)):
+        assert cena_da_frase.de_busca("Rodo", frase) is eh, frase
+    textos = {"gancho": FRASE, "cenas": ["luz", "corte"]}
+    assert [cena_da_frase.escolher(textos, "Chaveiro") for _ in range(6)] == ["luz", "corte", "busca"] * 2
+    # A do próprio produto e a feita para ele passam na frente, e, sem a escolha da IA, ela se reveza com a das palavras.
+    assert cena_da_frase.escolher({"gancho": FRASE, "cenas": ["ziper"]}, "Mochila Escolar") == "ziper"
+    assert cena_da_frase.escolher(textos, "Relógio Masculino") == "mostrador"
+    assert [cena_da_frase.escolher({"gancho": FRASE}, "Calça legging") for _ in range(4)] == ["cortina", "busca"] * 2
+    # Na frase que não é de busca, nunca, nem por sorteio.
+    assert "busca" not in [cena_da_frase.escolher({"gancho": SEM_BUSCA}, "Chaveiro") for _ in range(30)]
+    # Com o texto do criador no 1º quadro, ela serve: tapa o quadro inteiro.
+    assert "busca" in cena_da_frase.TAPAM_TUDO and "busca" in cena_da_frase.NOMES and "busca" in cena_da_frase.SONS
+
+
+def test_a_conversa_so_vai_na_frase_em_duas_falas_e_entra_na_vez_dela(banco):
+    """Os balões (28/12/2026): só na frase que já é uma conversa, em qualquer produto, e na vez dela, como a busca."""
+    assert cena_da_frase.PELA_FRASE == ("busca", "conversa") and "conversa" in cena_da_frase.TAPAM_TUDO
+    for frase, eh in ((DUAS_FALAS, True), ("eu:queria uma cadeira boa", True), ("Eu não sabia que existia", False), (FRASE, False),
+                      (None, False)):
+        assert cena_da_frase.de_conversa("Tênis", frase) is eh, frase
+    textos = {"gancho": DUAS_FALAS, "cenas": ["luz", "corte"]}
+    assert [cena_da_frase.escolher(textos, "Chaveiro") for _ in range(6)] == ["luz", "corte", "conversa"] * 2
+    assert cena_da_frase.escolher({"gancho": DUAS_FALAS, "cenas": ["ziper"]}, "Mochila Escolar") == "ziper"
+    assert [cena_da_frase.escolher({"gancho": DUAS_FALAS}, "Calça legging") for _ in range(4)] == ["cortina", "conversa"] * 2
+    assert "conversa" not in [cena_da_frase.escolher({"gancho": SEM_BUSCA}, "Chaveiro") for _ in range(30)]
+    # A cena guardada no rascunho só fica se a frase trocada no Editar ainda for dela; as outras servem em qualquer frase.
+    assert cena_da_frase.serve_na_frase("conversa", DUAS_FALAS) and not cena_da_frase.serve_na_frase("conversa", FRASE)
+    assert cena_da_frase.serve_na_frase("busca", FRASE) and not cena_da_frase.serve_na_frase("busca", DUAS_FALAS)
+    assert cena_da_frase.serve_na_frase("luz", FRASE) and not cena_da_frase.serve_na_frase("", FRASE)
+
+
+def test_no_balao_a_frase_vai_sem_o_nome_de_quem_fala_e_em_linhas_dele():
+    no_balao = lambda frase: cena_da_frase.no_balao(cena_da_frase.partes_da_frase(frase))
+    assert no_balao(DUAS_FALAS) == {"cima": "", "linhas": ["não tenho", "um tênis que"], "forte": "combina com tudo"}
+    assert no_balao("Eu: cansada de escorregar no banheiro molhado")["linhas"] == ["cansada de escorregar", "no banheiro"]
+    assert no_balao("Eu: cansada") == {"cima": "", "linhas": [], "forte": "cansada"}
 
 
 def test_a_resposta_da_ia_so_deixa_as_cenas_que_existem():
@@ -208,10 +251,11 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
         # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; nos faróis, com a moto; e, no
-        # teclado, com ele.
+        # teclado, com ele. A barra da busca fica um pouco acima do meio, e o balão da conversa, mais, com o da resposta embaixo.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "seda": slice(190, 430), "livro": slice(380, 600),
                 "ziper": slice(230, 470), "folhinha": slice(190, 440), "cadarco": slice(190, 430), "paleto": slice(190, 430),
-                "farois": slice(190, 430), "teclado": slice(190, 430)}.get(nome, slice(430, 640))
+                "farois": slice(190, 430), "teclado": slice(190, 430), "busca": slice(400, 610),
+                "conversa": slice(300, 500)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -319,8 +363,8 @@ def test_o_ziper_so_corre_no_que_fecha_com_ziper(banco):
         assert cena_da_frase.de_ziper(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "ziper", nome
     for nome in ("Vestido Longo", "Bolsa de Água Quente", "Organizador de Porta-Malas", "Chaveiro"):
         assert not cena_da_frase.de_ziper(nome, "Olha isso"), nome
-    # A frase que fala da bolsa de quem usa não faz do batom um produto com zíper: ele continua com a cortina.
-    assert cena_da_frase.pelas_palavras("Batom Matte", "Achei na Shopee o batom que cabe na bolsa") == "cortina"
+    # A frase que fala da bolsa de quem usa não faz do batom um produto com zíper: ele continua com o espelho de camarim.
+    assert cena_da_frase.pelas_palavras("Batom Matte", "Achei na Shopee o batom que cabe na bolsa") == "camarim"
     # Nem a escolha da IA nem o sorteio põem o zíper num produto sem ele.
     assert "ziper" not in {cena_da_frase.escolher({"cenas": ["ziper"], "gancho": FRASE}, "Chaveiro") for _ in range(20)}
     db.salvar_config(cena_da_frase.CHAVE, {})
@@ -362,10 +406,10 @@ def test_o_tecido_so_voa_na_roupa_leve(banco):
     assert cena_da_frase.de_tecido_leve("Jogo de Lençol Casal", "") and cena_da_frase.pelas_palavras("Jogo de Lençol Casal", "") == "lencol"
     # A frase não põe pano no que não é roupa, e a escolha da IA também não.
     assert not cena_da_frase.de_tecido_leve("Ferro de passar", "Meu vestido ficou novo")
-    assert "tecido" not in {cena_da_frase.escolher({"cenas": ["tecido"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    assert "tecido" not in {cena_da_frase.escolher({"cenas": ["tecido"], "gancho": SEM_BUSCA}, "Panela") for _ in range(20)}
     # No vestido, ela passa na frente das outras que a IA deu, e nunca em dois vídeos seguidos.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    textos = {"gancho": FRASE, "cenas": ["cortina", "tecido"]}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["cortina", "tecido"]}
     assert [cena_da_frase.escolher(textos, "Vestido Longo") for _ in range(4)] == ["tecido", "cortina", "tecido", "cortina"]
     assert '\"tecido\"' in edicao_video.prompt_dos_textos("Vestido")
 
@@ -404,13 +448,13 @@ def test_os_fogos_so_abrem_no_que_e_de_festa(banco, monkeypatch):
     assert [cena_da_frase.de_festa("Kit 6 Taças", "", dia(*quando)) for quando in ((12, 9), (12, 10), (12, 31), (1, 2), (6, 20))] == \
         [False, True, True, False, False]
     # Nem a escolha da IA nem o sorteio põem os fogos num sapato; no balão, eles passam na frente e nunca vão em dois vídeos seguidos.
-    assert "fogos" not in {cena_da_frase.escolher({"cenas": ["fogos"], "gancho": FRASE}, "Sapato") for _ in range(20)}
+    assert "fogos" not in {cena_da_frase.escolher({"cenas": ["fogos"], "gancho": SEM_BUSCA}, "Sapato") for _ in range(20)}
     db.salvar_config(cena_da_frase.CHAVE, {})
-    textos = {"gancho": FRASE, "cenas": ["luz", "fogos"], "por_cima": []}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["luz", "fogos"], "por_cima": []}
     assert [cena_da_frase.escolher(textos, "Balão de Festa") for _ in range(4)] == ["fogos", "luz", "fogos", "luz"]
     # O céu tapa a tela: ele também serve com o texto de quem gravou atrás da frase.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    do_criador = {"gancho": FRASE, "cenas": ["fogos"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    do_criador = {"gancho": SEM_BUSCA, "cenas": ["fogos"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert cena_da_frase.escolher(do_criador, "Kit 100 Bexigas") == "fogos"
     assert '\"fogos\"' in edicao_video.prompt_dos_textos("Balão")
 
@@ -469,14 +513,14 @@ def test_a_onda_so_passa_no_que_vai_a_praia(banco):
         assert not cena_da_frase.de_praia(nome, "Olha isso"), nome
     # A frase não leva à praia o que não é de lá, e a escolha da IA também não.
     assert not cena_da_frase.de_praia("Luminária", "A luz que imita a praia")
-    assert "onda" not in {cena_da_frase.escolher({"cenas": ["onda"], "gancho": FRASE}, "Panela") for _ in range(20)}
+    assert "onda" not in {cena_da_frase.escolher({"cenas": ["onda"], "gancho": SEM_BUSCA}, "Panela") for _ in range(20)}
     # No chinelo, ela passa na frente das outras que a IA deu, e nunca em dois vídeos seguidos.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    textos = {"gancho": FRASE, "cenas": ["cortina", "onda"], "por_cima": []}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["cortina", "onda"], "por_cima": []}
     assert [cena_da_frase.escolher(textos, "Chinelo Slide") for _ in range(4)] == ["onda", "cortina", "onda", "cortina"]
     # A areia tapa a tela: ela também serve com o texto de quem gravou atrás da frase.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    do_criador = {"gancho": FRASE, "cenas": ["onda"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    do_criador = {"gancho": SEM_BUSCA, "cenas": ["onda"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert cena_da_frase.escolher(do_criador, "Biquíni") == "onda"
     assert '\"onda\"' in edicao_video.prompt_dos_textos("Chinelo")
 
@@ -535,11 +579,11 @@ def test_a_viseira_so_sobe_no_que_e_de_moto(banco):
     assert "viseira" not in {cena_da_frase.escolher({"cenas": ["viseira"], "gancho": "Pra quem anda de moto"}, "Panela") for _ in range(20)}
     # No capacete, ela passa na frente das outras que a IA deu, e nunca em dois vídeos seguidos.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    textos = {"gancho": FRASE, "cenas": ["luz", "viseira"], "por_cima": []}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["luz", "viseira"], "por_cima": []}
     assert [cena_da_frase.escolher(textos, "Capacete Fechado") for _ in range(4)] == ["viseira", "luz", "viseira", "luz"]
     # O vidro escuro tapa a tela: ela também serve com o texto de quem gravou atrás da frase.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    do_criador = {"gancho": FRASE, "cenas": ["viseira"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    do_criador = {"gancho": SEM_BUSCA, "cenas": ["viseira"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert cena_da_frase.escolher(do_criador, "Capacete Fechado") == "viseira"
     assert '\"viseira\"' in edicao_video.prompt_dos_textos("Capacete")
 
@@ -595,11 +639,11 @@ def test_a_lousa_so_vai_no_que_e_de_escola(banco):
                                ("Estojo Escolar Box", "ziper"), ("Lancheira Térmica", "ziper")):
         assert cena_da_frase.de_escola(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == das_palavras, nome
     db.salvar_config(cena_da_frase.CHAVE, {})
-    textos = {"gancho": FRASE, "cenas": ["livro", "lousa", "luz"], "por_cima": []}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["livro", "lousa", "luz"], "por_cima": []}
     assert [cena_da_frase.escolher(textos, "Caderno Inteligente A5") for _ in range(4)] == ["caderno", "livro", "caderno", "lousa"]
     # Sem a escolha da IA, a lousa se reveza com a capa do caderno, em vez de abrir todos os vídeos de escola (28/12/2026).
     db.salvar_config(cena_da_frase.CHAVE, {})
-    da_escola = [cena_da_frase.escolher({"gancho": FRASE}, "Kit 100 Canetas Coloridas") for _ in range(4)]
+    da_escola = [cena_da_frase.escolher({"gancho": SEM_BUSCA}, "Kit 100 Canetas Coloridas") for _ in range(4)]
     assert da_escola in (["lousa", "caderno"] * 2, ["caderno", "lousa"] * 2)
     for nome in ("Caneta Delineador", "Lápis de Olho Preto", "Caneta Touch para Celular", "Caneta Tira Manchas", "Estojo de Maquiagem",
                  "Mochila de Viagem", "Borracha da Geladeira", "Quadro Decorativo", "Livro de Receitas", "Tapete de Sala"):
@@ -1147,6 +1191,14 @@ def test_o_bipe_toca_na_hora_em_que_os_cantos_ficam_verdes():
      ("Luminária de Mesa LED", "Capa para Sofá 3 Lugares", "Almofada para Cadeira", "Cadeira Gamer Reclinável", "Cadeira de Praia Alumínio",
       "Cama para Cachorro", "Cama Elástica Infantil", "Mesa Digitalizadora", "Jogo de Mesa Posta", "Toalha de Mesa", "Raquete de Tênis de Mesa",
       "Kit 4 Pés para Mesa", "Lenço Umedecido", "Panela", "Tapete de Sala")),
+    ("camarim", ("Batom Líquido Matte", "Kit Gloss Labial 3 Unidades", "Base Matte Cover Up", "Pó Compacto Facial", "Máscara de Cílios Volume",
+                 "Máscara Capilar Hidratação 1kg", "Paleta de Sombras 40 Cores", "Esmalte Kit 6 Cores", "Escova Secadora 3 em 1", "Sérum Facial",
+                 "Creme para as Mãos", "Perfume Feminino 100ml", "Unhas Postiças 24 un", "Fixador de Maquiagem Spray", "Penteadeira com Gaveta",
+                 "Espelho Redondo Decorativo Sala", "Fibra Cabelo Cacheado Orgânico"),
+     ("Pó de Café Torrado", "Base Giratória para TV", "Máscara de Solda", "Paleta de Pintura Acrílica", "Esmalte Sintético 900ml", "Escova de Dente",
+      "Escova para Louça", "Secador de Roupas", "Creme Dental", "Perfume para Carro", "Perfume de Ambiente", "Espelho Led Banheiro",
+      "Espelho Retrovisor Moto", "Espelho 4x2 para Tomada", "Guarda-roupa com Espelho", "Porta Joias com Espelho", "Cortador de Unha Pet",
+      "Panela", "Tapete de Sala")),
 ])
 def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, serve, nao_serve):
     eh = cena_da_frase.SO_NO_PRODUTO[cena]
@@ -1160,6 +1212,64 @@ def test_as_aberturas_dos_videos_do_claude_so_vao_no_produto_delas(banco, cena, 
     assert cena_da_frase.escolher(textos, serve[0]) == cena
     assert cena not in {cena_da_frase.escolher(textos, nao_serve[-2]) for _ in range(12)}
     assert f'\"{cena}\"' in edicao_video.prompt_dos_textos(serve[0]) and cena in cena_da_frase.NOMES and cena in cena_da_frase.SONS
+
+
+def test_no_que_e_de_beleza_o_camarim_se_reveza_com_a_cortina_e_no_espelho_vem_antes_de_todas(banco):
+    textos = {"gancho": SEM_BUSCA, "por_cima": []}
+    assert [cena_da_frase.escolher(textos, "Batom Líquido Matte") for _ in range(4)] == ["camarim", "cortina"] * 2
+    assert cena_da_frase.a_do_produto("Espelho de Mesa com Luz", "Olha isso") == "camarim" and "camarim" in cena_da_frase.TAPAM_TUDO
+    # O protetor solar vai à praia, o shampoo é do banho, e o guarda-roupa com espelho é um móvel.
+    for nome, cena in (("Protetor Solar FPS 60", "onda"), ("Shampoo e Condicionador", "vapor"), ("Guarda-roupa com Espelho", "lencol"),
+                       ("Espelho Led para Banheiro", "vapor")):
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena, nome
+
+
+def test_as_lampadas_do_camarim_acendem_de_baixo_para_cima_e_a_camera_entra_no_espelho(tmp_path):
+    """O espelho de camarim (28/12/2026): as fileiras acendem uma a uma, a imagem aparece no vidro, e ele cresce até passar da tela."""
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_camarim as desenho
+    cena, revela = _desenho(tmp_path, "camarim")
+    # A 1ª fileira acende depois do começo da cena mais curta, e a última acaba antes de a frase sair.
+    assert desenho.ANTES <= cena_da_frase.FICA and desenho.PASSO * (desenho.FILEIRAS - 1) + desenho.ACENDE < desenho.ANTES - 0.2
+    acesa = lambda quadro, lampada: quadro[round(lampada[1]), round(lampada[0])].min() > 200
+    no_meio = _no_tempo(cena, revela - desenho.ANTES + 5 * desenho.PASSO)
+    for lampada in desenho.as_lampadas():
+        assert not acesa(_no_tempo(cena, max(0.0, revela - desenho.ANTES)), lampada) and acesa(_no_tempo(cena, revela - 0.05), lampada), lampada
+        assert acesa(no_meio, lampada) == (lampada[2] < 4) or lampada[2] == 4, lampada
+        # As lâmpadas ficam no que o app mostra, embaixo da busca dele.
+        assert edicao_video.VISIVEL_NO_APP[0] < lampada[0] - desenho.LAMPADA and lampada[1] - desenho.LAMPADA >= 146, lampada
+    # A imagem aparece dentro do vidro, reduzida, e chega ao tamanho dela com a moldura já fora da tela.
+    inteira, dura = _no_tempo(cena, 99).astype(float), desenho.REVELACAO
+    vezes = [numpy.abs(_no_tempo(cena, revela + parte * dura).astype(float) - inteira).mean() for parte in (0.0, 0.3, 0.6, 0.8, 0.97)]
+    assert vezes == sorted(vezes, reverse=True) and vezes[-1] < 3 < 25 < vezes[1], vezes
+
+
+def test_a_moldura_do_camarim_vai_na_cor_do_produto_escura_para_a_luz_aparecer():
+    pytest.importorskip("cv2")
+    import desenho_do_camarim as desenho
+    for sem_cor in (None, (240, 240, 238), (30, 30, 30), (150, 146, 140)):
+        assert desenho.tom_da_moldura(sem_cor) == desenho.SEM_COR
+    vermelho, azul = desenho.tom_da_moldura((220, 40, 60)), desenho.tom_da_moldura((60, 170, 220))
+    assert max(vermelho + azul) <= 96 and vermelho[0] > 2 * vermelho[1] and azul[2] > 2 * azul[0]
+
+
+@SEM_FFMPEG
+def test_cada_fileira_de_lampadas_soa_na_hora_em_que_acende():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_camarim as desenho
+    nome, antes, _volume = cena_da_frase.SONS["camarim"]
+    assert antes == desenho.ANTES
+    arquivo = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac")
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-af", "highpass=f=900", "-ac", "1", "-ar", "44100", "-f", "s16le", "-"],
+                         capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int(de * 44100):int((de + dura) * 44100)] ** 2).mean()))
+    for k in range(desenho.FILEIRAS):
+        assert forca(k * desenho.PASSO + 0.028, 0.02) > 3 * forca(k * desenho.PASSO + 0.005, 0.02), k
+    # E o ar da câmera que entra, na revelação.
+    assert forca(antes + 0.10, 0.20) > 3 * forca(antes - 0.12, 0.10)
 
 
 def test_o_calcado_sem_cadarco_so_desamarra_quando_a_frase_fala_disso(banco):
@@ -1350,7 +1460,7 @@ def test_a_frase_aparece_letra_por_letra_e_a_tecla_dela_acende(tmp_path):
     cena, revela = _desenho(tmp_path, "teclado")
     teclado = cena.teclado
     assert [tecla for _hora, tecla, _linha, _k in teclado.teclas][:4] == [letra.upper() for letra in cena.frase.digitadas[0]["texto"][:4]]
-    faixas = [slice(round(linha["de"] / videos.ESCALA), round(linha["ate"] / videos.ESCALA)) for linha in teclado.linhas]
+    faixas = [slice(round(linha["de"] / videos.ESCALA), round(linha["ate"] / videos.ESCALA)) for linha in teclado.digitada.linhas]
     letras = lambda quadro, n: int((quadro[faixas[n], 60:660].max(2) > 200).sum())
     comeco, meio, fim = (_no_tempo(cena, t) for t in (0.0, teclado.teclas[len(cena.frase.digitadas[0]["texto"]) // 2][0], revela - 0.05))
     # Nada escrito no começo (só o cursor, que pisca), metade da 1ª linha no meio dela, sem a seguinte, e tudo antes do Enter.
@@ -1386,14 +1496,143 @@ def test_a_luz_corre_do_enter_e_deixa_o_video(tmp_path):
     assert numpy.abs(_no_tempo(cena, revela + 0.999 * desenho.REVELACAO).astype(int) - no_fim).mean() < 3
 
 
+def test_na_barra_de_busca_a_frase_e_digitada_ao_lado_da_lupa(tmp_path):
+    pytest.importorskip("cv2")
+    import desenho_da_busca as desenho
+    cena, revela = _desenho(tmp_path, "busca")
+    alto, pe = (round(medida / videos.ESCALA) for medida in (cena.busca.alto, cena.busca.pe))
+    do_texto = (slice(alto + 6, pe - 6), slice(desenho.DO_TEXTO - 6, desenho.DIREITA - 16))
+    letras = lambda quadro: int((quadro[do_texto].max(2) > 205).sum())
+    teclas = cena.busca.digitada.teclas
+    comeco, meio, fim = (_no_tempo(cena, t) for t in (0.0, teclas[len(teclas) // 2][0], revela - 0.35))
+    # Vazia no começo (só o cursor), meia frase no meio, e ela inteira antes de a barra se acender.
+    assert letras(comeco) < 200 < letras(meio) < 0.8 * letras(fim)
+    # A miúda (Achei na Shopee) fica acima da barra, e a lupa, dourada, à esquerda do texto.
+    miuda = slice(round(cena.frase.de), alto - 4)
+    assert (fim[miuda, 200:520].max(2) > 200).sum() > 100 and cena.frase.do_texto > alto
+    lupa = fim[alto + 6:pe - 6, desenho.ESQUERDA + 24:desenho.DO_TEXTO - 8]
+    assert ((lupa[..., 0] > 190) & (lupa[..., 0] - lupa[..., 2] > 50)).sum() > 120
+    # A barra fica no que o app mostra e acima da seta, e o Enter a acende.
+    assert desenho.ESQUERDA >= 47 and desenho.DIREITA <= 673 and pe < 690
+    beira = (slice(alto - 30, alto - 8), slice(200, 520))
+    assert _no_tempo(cena, revela - 0.02)[beira].mean() > fim[beira].mean() + 12
+
+
+@pytest.mark.parametrize("frase", ["Achei na Shopee o cortador de filme que não embola", "Como tirar mancha do sofá sem precisar lavar",
+                                   "Existe um organizador de gaveta que cabe tudo", "Achei na Shopee"])
+def test_a_frase_mais_comprida_cabe_na_barra_de_busca(tmp_path, frase):
+    pytest.importorskip("cv2")
+    import desenho_da_busca as desenho
+    cena, _revela = _desenho(tmp_path, "busca", frase=cena_da_frase.partes_da_frase(frase))
+    for linha in cena.frase.digitadas:
+        ate = (linha["x"] + linha["letra"].getlength(linha["texto"])) / videos.ESCALA
+        assert linha["x"] / videos.ESCALA == pytest.approx(desenho.DO_TEXTO, abs=1) and ate <= desenho.DIREITA - 28, linha["texto"]
+
+
+def test_a_barra_de_busca_se_abre_no_video_e_o_fundo_vai_no_tom_do_produto(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_busca as desenho
+    vermelha, revela = _desenho(tmp_path, "busca", cor=[200, 40, 44])
+    sem_cor, _ = _desenho(tmp_path, "busca")
+    fora = (slice(700, 1250), slice(60, 660))
+    r, _g, b = _no_tempo(vermelha, 0.5)[fora].mean((0, 1))
+    r_sem, _g, b_sem = _no_tempo(sem_cor, 0.5)[fora].mean((0, 1))
+    assert r > 1.6 * b and b_sem > 1.2 * r_sem and max(r, b_sem) < 90       # escuro, para o ouro da frase aparecer
+    no_fim = _no_tempo(vermelha, revela + desenho.REVELACAO).astype(int)
+    falta = lambda quadro, onde: float(numpy.abs(quadro[onde].astype(int) - no_fim[onde]).mean())
+    meio, canto = (slice(470, 540), slice(260, 460)), (slice(1180, 1270), slice(20, 110))
+    # A janela cresce da barra para as beiras: no meio dela já é o vídeo, e o canto ainda é o fundo.
+    da_barra = _no_tempo(vermelha, revela + 0.35 * desenho.REVELACAO)
+    assert falta(da_barra, canto) > 40 and falta(da_barra, canto) > 3 * falta(da_barra, meio)
+    assert numpy.abs(_no_tempo(vermelha, revela + 0.999 * desenho.REVELACAO).astype(int) - no_fim).mean() < 3
+
+
+def _a_conversa(tmp_path, frase=DUAS_FALAS, **mais):
+    """A cena da conversa com o tempo da frase dela."""
+    revela, duracao = cena_da_frase.tempos(frase, "conversa")
+    return _desenho(tmp_path, "conversa", frase=cena_da_frase.partes_da_frase(frase), revela=revela, duracao=duracao, **mais)[0], revela
+
+
+def test_na_conversa_o_balao_entra_a_direita_e_os_pontinhos_da_resposta_a_esquerda(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    cena, revela = _a_conversa(tmp_path)
+    conversa = cena.conversa
+    x0, alto, x1, pe = (round(k / videos.ESCALA) for k in conversa.resposta)
+    meu = (slice(round(cena.frase.do_texto), round(cena.frase.ate)), slice(round(cena.frase.esquerda), desenho.DIREITA - 20))
+    letras = lambda quadro: int((quadro[meu].max(2) > 215).sum())
+    vazia, parada, digita = (_no_tempo(cena, t) for t in (conversa.entra, revela - desenho.DIGITA - 0.02, revela - 0.30))
+    # O balão de quem fala entra com a frase e fica; o da resposta, claro, só nos últimos instantes, embaixo dele e do outro lado.
+    assert letras(vazia) < 50 < 2000 < letras(parada) and letras(digita) == pytest.approx(letras(parada), rel=0.05)
+    da_resposta = lambda quadro: float(quadro[alto + 12:pe - 12, x0 + 14:x1 - 14].mean())
+    assert da_resposta(parada) < 110 < 170 < da_resposta(digita)
+    # Os três pontinhos sobem um depois do outro.
+    onde = (slice(alto + 6, pe - 6), slice(x0 + 24, x1 - 24))
+    outro = _no_tempo(cena, revela - 0.08)
+    escuros = [(quadro[onde].max(2) < 150) for quadro in (digita, outro)]
+    assert all(e.sum() > 300 for e in escuros) and (escuros[0] != escuros[1]).sum() > 60
+    # Tudo no que o app mostra e acima da seta, e o texto dentro do balão.
+    assert x0 >= 47 + 12 and desenho.DIREITA + 12 <= 673 and pe <= 660 and cena.frase.de - desenho.FOLGA_ALTO - 40 > 140
+    for linha in cena.frase.digitadas:
+        assert linha["x"] / videos.ESCALA + linha["larga"] <= desenho.DIREITA - desenho.FOLGA_DOS_LADOS + 1, linha["texto"]
+    assert numpy.abs(parada.astype(int) - _no_tempo(cena, revela - desenho.DIGITA - 0.10).astype(int)).mean() < 2
+
+
+@pytest.mark.parametrize("frase", ["Eu: nunca acho nada nesta gaveta tão bagunçada", "Eu: cansada",
+                                   "Eu: queria um vestido longo e bem fresquinho",
+                                   "Eu: preciso de um organizador que caiba embaixo da pia da cozinha"])
+def test_a_frase_curta_ou_comprida_cabe_no_balao(tmp_path, frase):
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    cena, revela = _a_conversa(tmp_path, frase)
+    assert max(linha["larga"] for linha in cena.frase.digitadas) <= desenho.LARGA_DO_TEXTO + 1
+    # A seta vermelha começa a 691 px: entre os dois, um vão.
+    assert cena.conversa.resposta[3] / videos.ESCALA <= 672 and cena.conversa.entra >= desenho.ENTRA_DEPOIS_DE
+    assert revela - cena.conversa.entra >= desenho.ENTRA - 0.01
+
+
+def test_o_balao_da_resposta_cresce_e_e_o_video(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    cena, revela = _a_conversa(tmp_path, cor=[200, 40, 44])
+    r, _g, b = _no_tempo(cena, 0.5)[700:1250, 60:660].mean((0, 1))
+    assert r > 1.6 * b                          # o fundo, na cor do produto
+    no_fim = _no_tempo(cena, revela + desenho.REVELACAO).astype(int)
+    falta = lambda quadro, onde: float(numpy.abs(quadro[onde].astype(int) - no_fim[onde]).mean())
+    da_resposta, canto = (slice(580, 650), slice(90, 200)), (slice(1180, 1270), slice(600, 700))
+    cresce = _no_tempo(cena, revela + 0.35 * desenho.REVELACAO)
+    assert falta(cresce, canto) > 40 and falta(cresce, canto) > 3 * falta(cresce, da_resposta)
+    assert numpy.abs(_no_tempo(cena, revela + 0.999 * desenho.REVELACAO).astype(int) - no_fim).mean() < 3
+
+
 @SEM_FFMPEG
-@pytest.mark.parametrize("frase", [FRASE, "O teclado silencioso", DUAS_FALAS])
-def test_cada_tecla_soa_na_hora_da_letra_dela_e_nada_antes_da_primeira(tmp_path, frase):
+def test_cada_bolha_da_conversa_soa_na_hora_do_balao_dela():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_conversa as desenho
+    nome, antes, _volume = cena_da_frase.SONS["conversa"]
+    arquivo = os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac")
+    cru = subprocess.run(["ffmpeg", "-v", "error", "-i", arquivo, "-ac", "1", "-ar", "44100", "-f", "s16le", "-"], capture_output=True)
+    som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+    forca = lambda de, dura: float(numpy.sqrt((som[int((antes + de) * 44100):int((antes + de + dura) * 44100)] ** 2).mean()))
+    for quando in (-desenho.ENTRA, -desenho.DIGITA, 0.0):
+        sossego = max(-antes, quando - 0.10)
+        assert forca(quando + (0.05 if quando else 0.0), 0.06) > 5 * forca(sossego, quando - 0.02 - sossego), quando
+    assert forca(-antes, antes - desenho.ENTRA) < 0.001
+
+
+@SEM_FFMPEG
+@pytest.mark.parametrize("cena, frase", [("teclado", FRASE), ("teclado", "O teclado silencioso"), ("teclado", DUAS_FALAS), ("busca", FRASE),
+                                         ("busca", "Como tirar mancha do sofá sem lavar")])
+def test_cada_tecla_soa_na_hora_da_letra_dela_e_nada_antes_da_primeira(tmp_path, cena, frase):
     """O som é um só para todas as frases, contado do Enter para trás: o que sobra no começo dele sai (28/12/2026)."""
     numpy = pytest.importorskip("numpy")
-    antes, (revela, duracao) = cena_da_frase.teclas_da_frase(cena_da_frase.partes_da_frase(frase)), cena_da_frase.tempos(frase, "teclado")
+    antes, (revela, duracao) = cena_da_frase.teclas_da_frase(cena_da_frase.partes_da_frase(frase)), cena_da_frase.tempos(frase, cena)
     da_foto, destino, taxa = 1.5, str(tmp_path / "cena.wav"), 44100
-    assert cena_da_frase.fazer_o_som("teclado", da_foto + revela, da_foto + duracao, destino, None, da_foto + revela - antes[0])
+    assert cena_da_frase.fazer_o_som(cena, da_foto + revela, da_foto + duracao, destino, None, da_foto + revela - antes[0])
     cru = subprocess.run(["ffmpeg", "-v", "error", "-i", destino, "-ac", "1", "-ar", str(taxa), "-f", "s16le", "-"], capture_output=True)
     som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
     assert len(som) / taxa == pytest.approx(da_foto + duracao, abs=0.01)
@@ -1522,15 +1761,15 @@ def test_a_persiana_e_os_azulejos_so_vao_no_que_e_da_casa(banco):
     db.salvar_config(cena_da_frase.CHAVE, {})
     for nome in ("Porta Temperos Giratório", "Kit Potes Herméticos", "Lixeira de Pia", "Organizador de Geladeira"):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "azulejo", nome
-    sorteadas = {cena_da_frase.escolher({"gancho": FRASE}, "Chaveiro") for _ in range(60)}
+    sorteadas = {cena_da_frase.escolher({"gancho": SEM_BUSCA}, "Chaveiro") for _ in range(60)}
     assert not sorteadas & {"persiana", "azulejo"} and len(sorteadas) >= 5
     # Quem vê o vídeo é a IA: a que ela escolhe vai, também com o texto de quem gravou atrás da frase, que as duas tapam.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    textos = {"gancho": FRASE, "cenas": ["azulejo", "persiana"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["azulejo", "persiana"], "por_cima": [(28.7, 72.2, 44.8, 60.9, 0.0, 1.45)]}
     assert [cena_da_frase.escolher(textos, "Mop") for _ in range(4)] == ["azulejo", "persiana"] * 2
     # Menos no que se usa no corpo: em 26/12/2026, um tênis filmado num quarto abriu com a persiana.
     db.salvar_config(cena_da_frase.CHAVE, {})
-    textos = {"gancho": FRASE, "cenas": ["persiana", "luz"], "por_cima": []}
+    textos = {"gancho": SEM_BUSCA, "cenas": ["persiana", "luz"], "por_cima": []}
     assert "persiana" not in {cena_da_frase.escolher(textos, "Tênis Casual Feminino") for _ in range(8)}
     for nome in ("Kit 3 Blusas", "Perfume 100ml", "Bolsa Transversal", "Sapatilha"):
         assert cena_da_frase.de_usar(nome, ""), nome
@@ -1921,10 +2160,10 @@ assert base.em_pedacos(cinzas, {}, 47, sys.argv[1], 4, 8) == 47
 
 def test_a_nossa_que_vai_no_video_e_a_que_abre_a_cena(monkeypatch, banco, tmp_path):
     do_plano = {"som": {"musica": {"arquivo": "musica_calma.m4a", "de": 6.154, "ganho_db": -2.0}}}
-    for musica, plano in (("", do_plano), ("musica_calma.m4a", None)):
+    # Do ponto logo antes do dela no vídeo: uma emenda na outra. Na música baixinha, o vídeo começa 2 compassos dentro da parte cheia.
+    for musica, plano, antes in (("", do_plano, 4.154), ("musica_calma.m4a", None, 10.308)):
         base = edicao_video._musica_da_cena("v.mp4", {}, musica, plano, 2.0, str(tmp_path))
-        # Do ponto logo antes do dela no vídeo: uma emenda na outra.
-        assert base["arquivo"] == "musica_calma.m4a" and base["de"] == pytest.approx(4.154) and base["ate_db"] == -2.0
+        assert base["arquivo"] == "musica_calma.m4a" and base["de"] == pytest.approx(antes, abs=0.001) and base["ate_db"] == -2.0
     monkeypatch.setattr(videos, "mudo", lambda video: True)
     assert edicao_video._musica_da_cena("v.mp4", {}, "", None, 2.0, str(tmp_path)) is None
     assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_QUE_SEGUE] * 2
@@ -1960,6 +2199,45 @@ def test_no_encurtado_a_abertura_toca_o_que_vem_logo_antes_na_musica_inteira(mon
     os.remove(inteiro)
     assert edicao_video._musica_da_cena(curto, {}, "", None, 3.8, "pasta")["arquivo"] == curto
     assert _anotados(edicao_video.PROCESSO_DA_EMENDA) == [edicao_video.SEGUIDA] + [edicao_video.SEM_EMENDA] * 2
+
+
+# Em 28/12/2026, a abertura do vídeo narrado ia muda (a introdução da música some por baixo da voz, e a separação não acha nada).
+def test_no_narrado_pelo_robo_a_abertura_toca_a_que_vai_por_baixo_da_voz(monkeypatch, banco, tmp_path):
+    monkeypatch.setattr(videos, "mudo", lambda video: False)
+    monkeypatch.setattr(videos, "volume_do_som", lambda video: {"narrado.mp4": -18.0, "original.mp4": -24.0}[os.path.basename(video)])
+    monkeypatch.setattr(separacao_shopee_video, "so_a_musica", lambda video: pytest.fail("separou à toa"))
+    narrado, original, musica = (str(tmp_path / nome) for nome in ("narrado.mp4", "original.mp4", "musica_fofa.m4a"))
+    for caminho in (narrado, original, musica):
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(b"um som")
+    com_voz = {"legendas": [(0.3, 2.0, "oi")]}
+    # A nossa: o trecho logo antes do que segue no vídeo, que desce para o volume dela quando a voz entra.
+    videos.lembrar_o_fundo(narrado, musica, 16.154, -14.0, True)
+    base = edicao_video._musica_da_cena(narrado, com_voz, "", None, 3.8, str(tmp_path))
+    assert base["arquivo"] == musica and base["de"] == pytest.approx(12.354) and (base["ganho_db"], base["ate_db"]) == (0.0, -12.0)
+    # A do próprio vídeo: a do arquivo de antes da voz, no trecho que emenda no começo dela.
+    videos.lembrar_o_fundo(narrado, original, 0.0, -6.0, False)
+    monkeypatch.setattr(videos, "soa_como_musica", lambda som: True)
+    monkeypatch.setattr(videos, "emenda_da_musica", lambda som, antes: (0.0, 7.5, 0.8) if (som, antes) == (original, 3.8) else 1 / 0)
+    base = edicao_video._musica_da_cena(narrado, com_voz, "", None, 3.8, str(tmp_path))
+    assert (base["arquivo"], base["de"], base["ganho_db"], base["ate_db"]) == (original, 7.5, 6.0, -4.0)
+    # O que tocava antes da voz é só o barulho da cena: a abertura vai com o som dela.
+    monkeypatch.setattr(videos, "soa_como_musica", lambda som: False)
+    assert edicao_video._musica_da_cena(narrado, com_voz, "", None, 3.8, str(tmp_path)) is None
+    assert _anotados(edicao_video.PROCESSO_DA_MUSICA_DO_COMECO) == [edicao_video.A_QUE_SEGUE, edicao_video.A_DO_VIDEO, edicao_video.SO_O_DA_CENA]
+
+
+def test_a_abertura_mais_comprida_cabe_na_parte_cheia_de_cada_musica_nossa():
+    mais_longa = max(cena_da_frase.tempos(frase, cena)[1] for cena in cena_da_frase.CENAS for frase in (
+        "Achei na Shopee uma mochila que cabe a escola toda", "Eu: um chinelo macio. A Shopee: olha esse aqui"))
+    assert edicao_video.SEGUNDOS_DA_FOTO + mais_longa <= videos.ABERTURA_MAIS_LONGA
+    assert set(videos.COMPASSO_DA_MUSICA) == set(videos.MUSICA_CHEIA)
+    for musica, cheia in videos.MUSICA_CHEIA.items():
+        comeca, compasso = videos.comeco_depois_da_abertura(f"midia/{musica}"), videos.COMPASSO_DA_MUSICA[musica]
+        # A abertura começa já na parte cheia, e o vídeo, no começo de um compasso, para a volta da música não tropeçar.
+        assert comeca - videos.ABERTURA_MAIS_LONGA >= cheia - 0.001
+        assert comeca / compasso == pytest.approx(round(comeca / compasso), abs=0.01), musica
+    assert videos.comeco_depois_da_abertura("outra.m4a") == 0.0
 
 
 def test_com_alguem_falando_a_abertura_leva_a_musica_do_video_sem_a_voz(monkeypatch, banco, tmp_path):
@@ -2014,8 +2292,9 @@ def test_a_abertura_e_o_video_tocam_a_mesma_musica(monkeypatch, banco, tmp_path)
 def test_a_ia_escolhe_a_cena_com_os_textos():
     pedido = edicao_video.prompt_dos_textos("Vestido")
     assert "\"cenas\": como a imagem se revela" in pedido and "\"cenas\": [\"...\"]" in pedido
+    # A barra de busca e a conversa ficam fora do pedido: quem diz se elas servem é a frase.
     for cena in cena_da_frase.CENAS:
-        assert f"\"{cena}\"" in pedido, cena
+        assert (f"\"{cena}\"" in pedido) is (cena not in cena_da_frase.PELA_FRASE), cena
 
 
 def test_com_o_texto_do_criador_atras_da_frase_a_cortina_ou_a_caixa_tapa_tudo(banco):

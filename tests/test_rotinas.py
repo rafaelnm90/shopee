@@ -1,5 +1,6 @@
 """rotinas.py e as rotinas de texto do bot_mestre: só as que o código conhece são agendadas e disparadas."""
 import inspect
+import re
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -123,29 +124,29 @@ def test_a_mensagem_da_festa_sai_no_lugar_da_de_sempre(bm, monkeypatch, tipo, qu
     assert "vídeos" not in pedidos[0] and "links para amanhã" not in pedidos[0] and "Feliz " in pedidos[0]
 
 
-@pytest.mark.parametrize("tipo, canal", [("divulgar_gem", "GRUPO_ID"), ("divulgar_gem_viral", "GRUPO_VIRAL_ID")])
-def test_o_assistente_do_gemini_diz_o_que_faz_e_abre_pelo_botao(bm, monkeypatch, tipo, canal):
-    # Em 28/12/2026, 8h51, o Viral recebeu "Convidamos a equipe a usar nosso prompt automatizado de legendas": quem lê não é da equipe, e o
-    # texto não dizia para que serve.
-    pedidos, enviadas = [], []
+def test_o_prompt_do_gemini_saiu_dos_canais_e_dos_paineis(bm, relogio, Est):
+    # O Gemini acabou com os Gems, e o Rafael pediu para tirar o convite e os botões do prompt (28/12/2026). A chave que ficou no banco
+    # não ganha horário nem sai.
+    relogio("08:00")
+    _config(bm, datetime.now(bm.fuso_horario).strftime("%Y-%m-%d"))
+    guardado = bm.ler_config_rotina()
+    guardado.update({tipo: {"inicio": 8, "fim": 22, "frequencia": 1} for tipo in ("divulgar_gem", "divulgar_gem_viral")})
+    bm.salvar_config_rotina(guardado)
+    assert not rotinas.conhecida("divulgar_gem") and not rotinas.conhecida("divulgar_gem_viral")
+    telas = []
 
-    async def gerar(prompt):
-        pedidos.append(prompt)
-        return "🎬 Mande o vídeo do produto e receba o título e o comentário prontos."
-
-    async def enviar(chat, texto, **mais):
-        enviadas.append((chat, texto, mais.get("reply_markup")))
-        return SimpleNamespace(message_id=len(enviadas))
-    monkeypatch.setattr(bm, "gerar_mensagem_gemini", gerar)
-    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
-    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
-    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
-    rodar(bm.disparar_mensagem(tipo, forcar=True))
-    assert "equipe" not in pedidos[0] and "manda o vídeo do produto" in pedidos[0] and "o título com as hashtags" in pedidos[0]
-    (chat, _texto, sem_botao), (o_mesmo, do_link, teclado) = enviadas
-    assert chat == o_mesmo == getattr(bm, canal) and sem_botao is None and do_link.endswith(bm.LINK_DO_GEM)
-    [[abrir]] = teclado.inline_keyboard
-    assert (abrir.text, abrir.url) == (rotinas.BOTAO_DO_GEM, bm.LINK_DO_GEM)
+    async def responder(texto, reply_markup=None, **_mais):
+        telas.append(texto + " | " + " | ".join(botao.text for linha in reply_markup.keyboard for botao in linha))
+    mensagem = SimpleNamespace(from_user=SimpleNamespace(id=bm.ADMIN_ID), text="", answer=responder)
+    for painel in (bm.gerenciar_rotina, bm.gerenciar_rotina_espiao):
+        est = Est()
+        for tela in (painel, bm.submenu_editar_rotinas, bm.submenu_disparos_manuais):
+            rodar(tela(mensagem, est))
+    assert len(telas) == 6 and "Editar Isca de Cupons" in telas[1] and "Disparar Isca de Cupons 🎫" in telas[5]
+    assert not any(re.search(r"\bgem\b|prompt|gemini", tela, re.IGNORECASE) for tela in telas), telas
+    assert not any(tipo.startswith("divulgar_gem") for tipo in bm.TIPOS_DOS_BOTOES_DE_EDITAR.values())
+    with open(bm.__file__, encoding="utf-8") as codigo:
+        assert "gemini.google.com" not in codigo.read()
 
 
 @pytest.mark.parametrize("dia, epoca", [
@@ -297,9 +298,9 @@ def test_rotinas_atrasadas_pelo_reinicio_saem_espacadas_no_mesmo_canal(bm, relog
     passou = f"{hoje} 09:00:00"
     bm.db.salvar_config(bm.CHAVE_HORARIOS_ROTINAS, {"data": hoje, "horarios": {
         "job_rotina_link_grupo_viral_0": passou, "job_rotina_promo_principal_0": passou,
-        "job_rotina_divulgar_gem_viral_0": passou, "job_rotina_incentivo_0": passou}})
+        "job_rotina_promo_publico_viral_0": passou, "job_rotina_incentivo_0": passou}})
     viral = sorted(bm.horario_da_rotina(j, agora, True) for j in (
-        "job_rotina_link_grupo_viral_0", "job_rotina_promo_principal_0", "job_rotina_divulgar_gem_viral_0"))
+        "job_rotina_link_grupo_viral_0", "job_rotina_promo_principal_0", "job_rotina_promo_publico_viral_0"))
     assert all((b - a) >= timedelta(minutes=bm.ESPACO_DAS_ATRASADAS) for a, b in zip(viral, viral[1:]))
     assert agora + timedelta(minutes=2, seconds=-2) <= viral[0] <= agora + timedelta(minutes=5, seconds=1)
     # Outro canal não espera pelo Viral.
@@ -405,7 +406,7 @@ def test_rotina_espera_o_video_no_maximo_1_hora_e_depois_sai(bm, relogio, monkey
 
 @pytest.mark.parametrize("tipo, horas, boa_noite, adiado, motivo", [
     ("incentivo", ["19:50", "20:00:30"], None, "20:00:00", "fim da janela"),            # janela 8h às 20h
-    ("divulgar_gem", ["20:30", "20:41"], (21, 10), "20:40:00", "antes do Boa Noite"),   # janela 8h às 22h
+    ("link_grupo", ["20:30", "20:41"], (21, 10), "20:40:00", "antes do Boa Noite"),     # janela 9h às 21h
     ("link_grupo_viral", ["20:45", "21:00:30"], (21, 10), "21:00:00", "fim da janela"),  # o Viral não tem Boa Noite
 ])
 def test_a_espera_pelo_video_nao_passa_do_fim_da_janela_nem_do_boa_noite(bm, relogio, monkeypatch, tipo, horas,
@@ -420,7 +421,7 @@ def test_a_espera_pelo_video_nao_passa_do_fim_da_janela_nem_do_boa_noite(bm, rel
 
 
 # As janelas que o Rafael usa no Canal Afiliados (vídeo de 29/10, 16:44).
-JANELAS_DO_CANAL = {"bom_dia": (7, 8, 1), "incentivo": (10, 20, 2), "link_grupo": (9, 21, 1), "divulgar_gem": (8, 22, 1),
+JANELAS_DO_CANAL = {"bom_dia": (7, 8, 1), "incentivo": (10, 20, 2), "link_grupo": (9, 21, 1),
                     "promo_viral": (10, 20, 1), "promo_publico": (10, 20, 1), "promo_achadinhos": (10, 20, 1),
                     "boa_noite": (21, 23, 1)}
 
@@ -456,7 +457,7 @@ def test_rotinas_do_canal_afiliados_saem_na_janela_do_painel(bm, relogio):
         horarios = _horarios_do_principal(bm)
         rotinas_do_dia = {ident: quando for ident, quando in horarios.items()
                           if not ident.startswith(("job_rotina_bom_dia", "job_rotina_boa_noite"))}
-        assert len(rotinas_do_dia) == 7, semente
+        assert len(rotinas_do_dia) == 6, semente
         for ident, quando in rotinas_do_dia.items():
             inicio, fim, _q = JANELAS_DO_CANAL[ident[len("job_rotina_"):].rsplit("_", 1)[0]]
             assert inicio * 60 <= quando.hour * 60 + quando.minute <= fim * 60, (semente, ident, quando)
@@ -490,12 +491,12 @@ def _jobs_depois_de(bm, tipo, **kwargs):
 
 
 def test_rotina_a_menos_de_10_min_da_ultima_do_canal_espera_completar(bm, relogio, monkeypatch):
-    # 26/10, Viral: 21:39 divulgar_gem_viral e 21:48 promo_publico_viral. Sem vídeo do dia na
+    # 26/10, Viral: uma rotina às 21:39 e a promo_publico_viral às 21:48. Sem vídeo do dia na
     # fila, a intercalação não segurava. As rotinas saem espaçadas (DECISOES.md).
     relogio("21:48")
     agora = datetime.now(bm.fuso_horario)
     _viral_ate_a_ia(bm, monkeypatch)
-    _historico(bm, agora.strftime("%Y-%m-%d"), {"divulgar_gem_viral": ["21:39"], "incentivo": ["21:47"]})
+    _historico(bm, agora.strftime("%Y-%m-%d"), {"link_grupo_viral": ["21:39"], "incentivo": ["21:47"]})
     jobs = _jobs_depois_de(bm, "promo_publico_viral")
     adiado = next(quando for ident, quando in jobs.items()
                   if ident.startswith("job_rotina_promo_publico_viral_reagendado_"))
@@ -507,9 +508,9 @@ def test_rotina_a_menos_de_10_min_da_ultima_do_canal_espera_completar(bm, relogi
 
 
 @pytest.mark.parametrize("hora, contagem, forcar", [
-    ("21:50", {"divulgar_gem_viral": ["21:39"]}, False),     # 11 min depois: sai
+    ("21:50", {"link_grupo_viral": ["21:39"]}, False),       # 11 min depois: sai
     ("21:48", {"incentivo": ["21:45"]}, False),               # a de 3 min atrás é de outro canal
-    ("21:48", {"divulgar_gem_viral": ["21:39"]}, True),      # disparo manual
+    ("21:48", {"link_grupo_viral": ["21:39"]}, True),        # disparo manual
 ])
 def test_rotina_espacada_ou_de_outro_canal_sai_na_hora(bm, relogio, monkeypatch, hora, contagem, forcar):
     relogio(hora)
@@ -548,7 +549,7 @@ def test_rotina_espera_o_tempo_que_o_telegram_pede_e_tenta_de_novo(bm, monkeypat
 
 # As janelas do Viral e do Grupo Público, com uma rotina de 3 por dia: a última de cada rodada do
 # sorteio pode ser do mesmo assunto da anterior, e o espaçamento entre elas (1 a 2 h) a empurrava.
-JANELAS_DO_VIRAL = {"promo_principal": (10, 20, 2), "link_grupo_viral": (9, 21, 2), "divulgar_gem_viral": (8, 22, 1),
+JANELAS_DO_VIRAL = {"promo_principal": (10, 20, 2), "link_grupo_viral": (9, 21, 2),
                     "promo_publico_viral": (10, 20, 1), "promo_achadinhos_viral": (10, 20, 3)}
 JANELAS_DO_PUBLICO = {"link_grupo_publico": (9, 21, 2), "promo_principal_publico": (10, 20, 1),
                       "promo_viral_publico": (10, 20, 1), "promo_achadinhos_publico": (10, 20, 3)}
@@ -600,7 +601,7 @@ def test_mesmo_assunto_nao_espera_outro_assunto_marcado_depois_do_fim_da_janela(
     async def cenario(outra):
         bm.scheduler.start()
         try:
-            bm.scheduler.add_job(bm.disparar_mensagem, 'date', args=["divulgar_gem_viral"], id="job_rotina_divulgar_gem_viral_0",
+            bm.scheduler.add_job(bm.disparar_mensagem, 'date', args=["link_grupo_viral"], id="job_rotina_link_grupo_viral_0",
                                  run_date=agora.replace(hour=outra[0], minute=outra[1], second=0, microsecond=0))
             await bm.disparar_mensagem("promo_achadinhos_viral")
             return {j.id: j.next_run_time.astimezone(bm.fuso_horario) for j in bm.scheduler.get_jobs()}
@@ -728,7 +729,7 @@ def test_nenhum_texto_promete_venda_nem_conta_engajamento_que_ninguem_mediu(bm, 
 
 @pytest.mark.parametrize("tipo, no_pedido, no_texto", [
     ("incentivo", "não do resultado", "Constância"), ("bom_dia", "Não prometa vendas", "Bom dia"),
-    ("boa_noite", "Não prometa vendas", "Boa noite"), ("link_grupo", "Não é um grupo de ofertas", "Dá uma olhada")])
+    ("boa_noite", "Não prometa vendas", "Boa noite"), ("link_grupo", "Não é um grupo de ofertas", "Chame para este canal")])
 def test_cada_rotina_diz_a_ia_o_que_nao_prometer(bm, monkeypatch, tipo, no_pedido, no_texto):
     from conftest import rodar
     pedidos, enviados = [], []
@@ -812,6 +813,53 @@ def test_o_elogio_que_nao_e_verdade_nao_sai_no_convite(bm, monkeypatch, texto):
         return texto
     monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
     assert rodar(bm.texto_do_convite("x")) == bm.CONVITE_SEM_A_IA
+
+
+@pytest.mark.parametrize("texto, erra", [
+    ("Cansado de pensar no título e no comentário?", False),
+    ("O título, as hashtags e o comentário prontos", False),
+    ("Comenta EU QUERO que eu mando", True), ("Comente aqui embaixo", True), ("O link está nos comentários", True),
+    ("Olha nos meus comentários", True), ("O link fica no primeiro comentário", True), ("Deixe seu comentário e receba", True),
+    ("O link vai no comentário", True), ("Faça um comentário e ganhe", True)])
+def test_o_comentario_so_e_outro_lugar_quando_mandam_a_pessoa_a_ele(texto, erra):
+    import textos_dos_canais
+    assert bool(textos_dos_canais.erra(texto)) is erra, texto
+
+
+def test_cada_convite_tem_a_reserva_dele_e_nenhuma_fala_de_material_novo(bm, monkeypatch):
+    # Sem a IA (a cota do dia acabou), o convite dizia "Novos materiais disponíveis! Bora postar e converter!" ou "Dá uma olhada aqui".
+    import time_machine
+    import textos_dos_canais
+    from conftest import rodar
+    enviadas = []
+
+    async def sem_ia(_pedido):
+        return None
+
+    async def enviar(chat, texto, **_mais):
+        enviadas.append(texto)
+        return SimpleNamespace(message_id=len(enviadas))
+    monkeypatch.setattr(bm, "gerar_texto_gemini", sem_ia)
+    monkeypatch.setattr(bm, "bot", SimpleNamespace(send_message=enviar))
+    monkeypatch.setattr(bm, "registrar_lixeira", lambda *_a: None)
+    monkeypatch.setattr(bm.asyncio, "sleep", _sem_espera)
+    monkeypatch.setattr(bm.random, "random", lambda: 0.99)          # fora do sorteio do modo prova
+    bm.db.salvar_config("submissao_config", {"ativo": True, "grupo_id": "-1001"})
+    convites = [tipo for tipo in rotinas.ROTINAS_PRINCIPAIS + rotinas.ROTINAS_VIRAIS + rotinas.ROTINAS_PUBLICO
+                if tipo.startswith(bm.ROTINAS_COM_O_LINK_EMBAIXO)]
+    for tipo in convites:
+        enviadas.clear()
+        rodar(bm._disparar_mensagem(tipo, forcar=True))
+        assert enviadas[0] == rotinas.convite_sem_a_ia(tipo) and enviadas[0] not in ("", bm.CONVITE_SEM_A_IA), tipo
+        assert not textos_dos_canais.erra(enviadas[0]), enviadas[0]
+    assert "neste" not in rotinas.convite_sem_a_ia("link_grupo_publico") and "vídeos" in rotinas.convite_sem_a_ia("promo_principal")
+    assert rotinas.convite_sem_a_ia("bom_dia") == ""
+    # O Boa Noite e a data dupla também dizem o que é deles (num dia comum: no de festa, o Boa Noite deseja a festa).
+    with time_machine.travel(datetime(2027, 1, 12, 21, 30, tzinfo=bm.fuso_horario), tick=True):
+        for tipo, comeco in (("boa_noite", "🌙 Boa noite!"), ("campanha_1_01.01", "🚨 É AMANHÃ o evento de data dupla 01.01!")):
+            enviadas.clear()
+            rodar(bm._disparar_mensagem(tipo, forcar=True))
+            assert enviadas[0].startswith(comeco), enviadas[0]
 
 
 @pytest.mark.parametrize("tipo, nome", [

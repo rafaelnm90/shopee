@@ -104,7 +104,7 @@ def test_o_caderno_guarda_o_que_a_edicao_recebeu_o_que_a_ia_disse_e_o_que_saiu(e
     assert dados["produto"] == "Garrafa térmica" and dados["argumentos"] == {"estilo": "zoeira", "sortear_a_abertura": True}
     assert [resposta["resposta"] for resposta in dados["respostas"]] == [ESCRITO, OUVIDO]
     assert dados["anotado"] == {"formula": True, "refazer": {"cena": "caixa", "musica": ""}} and dados["feito"] == list(feito)
-    assert dados["fala"] == [[0.5, 0.9, "olha"]]
+    assert dados["fala"] == [[0.5, 0.9, "olha"]] and dados["por_baixo_da_voz"] == []
     assert dados["painel"]["capa"] is True and dados["painel"]["musica"] == 4 and dados["painel"]["escolhas"]["miniatura"]
 
 
@@ -226,6 +226,15 @@ def test_o_claude_repete_a_edicao_com_as_mesmas_respostas_sem_chamar_a_ia(edicao
     assert not respostas.a_mais and not respostas.sobraram() and anotado["refazer"]["cena"] == "caixa"
     import cena_da_frase
     assert cena_da_frase.escolher({}) == "caixa"
+
+
+def test_a_repeticao_sabe_da_nossa_musica_que_vai_por_baixo_da_narracao(edicao, repetir, tmp_path):
+    # Sem isso, a abertura da repetição não seria a do servidor: o vídeo chega à edição com a voz e a música já juntas.
+    musica = os.path.join(edicao_video.PASTA_DA_MIDIA, "musica_fofa.m4a")
+    videos.lembrar_o_fundo(edicao[0], musica, 16.154, -14.0, True)
+    prefixo = _levado(edicao, tmp_path)
+    repetir.repetir(prefixo, str(tmp_path / "de_novo.mp4"))
+    assert videos.fundo_da_voz(f"{prefixo}.mp4") == (musica, 16.154, -14.0, True)
 
 
 def test_o_pedido_que_o_conserto_faz_a_mais_fica_sem_resposta_e_aparece(repetir):

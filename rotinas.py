@@ -15,10 +15,10 @@ import sys
 from datetime import date, datetime
 
 # Cada uma tem o seu texto no bot_mestre.disparar_mensagem (o tests/test_rotinas.py confere).
-ROTINAS_PRINCIPAIS = ("bom_dia", "boa_noite", "incentivo", "link_grupo", "divulgar_gem", "promo_viral",
-                      "promo_achadinhos", "promo_publico", "isca_cupons")
-ROTINAS_VIRAIS = ("promo_principal", "link_grupo_viral", "divulgar_gem_viral", "promo_publico_viral",
-                  "promo_achadinhos_viral", "isca_cupons_viral")
+ROTINAS_PRINCIPAIS = ("bom_dia", "boa_noite", "incentivo", "link_grupo", "promo_viral", "promo_achadinhos",
+                      "promo_publico", "isca_cupons")
+ROTINAS_VIRAIS = ("promo_principal", "link_grupo_viral", "promo_publico_viral", "promo_achadinhos_viral",
+                  "isca_cupons_viral")
 ROTINAS_PUBLICO = ("link_grupo_publico", "promo_principal_publico", "promo_viral_publico",
                    "promo_achadinhos_publico", "isca_cupons_publico")
 # A isca de cupons de cada canal (P327 2 e P334 1): o link da página dos cupons do dia, que o
@@ -48,7 +48,16 @@ CUPONS_PARA_UM_AMIGO = "Os cupons do dia na Shopee 🎟️ É só tocar e pegar 
 # avisos das datas duplas, e em cada Achadinho. Pedido do Rafael (25/12/2026): DECISOES.md, Canal principal.
 BOTAO_DOS_CUPONS = "Resgatar os cupons 🏷️"
 BOTAO_DA_OFERTA = "Ver na Shopee 🛒"
-BOTAO_DO_GEM = "Abrir o assistente ✨"     # no post do assistente do Gemini (as rotinas divulgar_gem)
+# O convite sem o texto da IA (a cota do dia acabou ou os dois textos dela foram recusados) diz o que há no link de baixo: até
+# 28/12/2026, ele era o mesmo em todos ("Dá uma olhada aqui"). Pelo começo do nome da rotina.
+SEM_A_IA = {
+    "link_grupo_publico": "🤝 Conhece alguém que também divulga na Shopee? Chame para cá: cada um posta os seus vídeos e usa os dos outros.",
+    "link_grupo": "🤝 Conhece alguém que também divulga na Shopee? Chame para este canal.",
+    "promo_viral": "🎬 Todo dia saem vídeos de produtos da Shopee no nosso canal Vídeos Virais, cada um com o link do produto.",
+    "promo_principal": "🎬 No nosso canal Vídeos Prontos há vídeos de produtos da Shopee para baixar e postar, cada um com o link.",
+    "promo_achadinhos": "🛍️ Na nossa Central de Achadinhos saem produtos garimpados todo dia, com o preço e o link.",
+    "promo_publico": "🤝 O nosso Grupo Público é aberto: poste os seus vídeos e use os dos outros afiliados.",
+}
 # Quem recebe de um amigo uma oferta dos Achadinhos ou os cupons é alguém que compra: embaixo do link vai também o convite
 # da Central de Achadinhos VIP, o grupo das ofertas, para ela não depender do amigo da próxima vez (aula 314 do curso 25).
 # Decisão do Claude pela P449 1 (23/12/2026): DECISOES.md, Grupo Público e Achadinhos.
@@ -171,6 +180,11 @@ def nome_na_segunda_chance(nome):
         return nome
     corte = nome[:MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE + 1].rsplit(" ", 1)[0].rstrip(" ,.-|/")
     return corte or nome[:MAXIMO_DO_NOME_NA_SEGUNDA_CHANCE]
+
+
+def convite_sem_a_ia(tipo):
+    """O texto do convite desta rotina quando o da IA não vem (SEM_A_IA); "" na que não é convite."""
+    return next((texto for comeco, texto in SEM_A_IA.items() if str(tipo).startswith(comeco)), "")
 
 
 def canal_da_rotina(tipo):

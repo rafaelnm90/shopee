@@ -4321,8 +4321,10 @@ def test_o_documento_do_google_do_link_e_lido_na_foto_ate_o_fim(bm, monkeypatch,
     assert (documento["telas"], documento["pela_foto"], documento["avisos"]) == (3, 3, 1)
     assert documento["fechados"] == ["AGORA NÃO"]
     # O dedo para antes de sair da tela (arrastar_sem_embalo): o embalo passaria direto por um pedaço do documento.
-    assert len(site.rolagens_do_documento) == 3
-    assert all(rolagem[3] == 900 - cursos_robo.PASSO_DEVAGAR for rolagem in site.rolagens_do_documento)
+    # Uma rolagem para cada tela e, no fim, a que não muda nada e a do dedo noutro lugar (DEDO_DE_NOVO).
+    assert len(site.rolagens_do_documento) == 4
+    assert [rolagem[3] + cursos_robo.PASSO_DEVAGAR for rolagem in site.rolagens_do_documento] == [
+        900, 900, 900, cursos_robo.DEDO_DE_NOVO[2]]
     assert {f"link_02_tela_0{n}.jpg" for n in (1, 2, 3)} <= set(os.listdir(pasta))
     assert "link_02_tela_04.jpg" not in os.listdir(pasta)
     # Lido até o fim (a tela que não muda mais), o resumo não fala de limite.
@@ -4367,6 +4369,33 @@ def test_o_guia_da_aula_e_lido_ate_o_fim_e_a_pagina_de_outro_site_diz_que_contin
         assert cursos_robo.GUIA_DA_AULA.match(endereco), endereco
     for endereco in ("https://claude.com/download", "https://claude.ai/new", "https://exemplo.pro/?u=https://claude.ai/artifact/x"):
         assert not cursos_robo.GUIA_DA_AULA.match(endereco), endereco
+
+
+def test_o_guia_que_para_no_meio_segue_com_o_dedo_noutro_lugar(bm, monkeypatch, tmp_path):
+    # O guia da aula 37:19 (28/12/2026) parou no 2º dos 41 cartões: a rolagem pelo meio da tela não mudou nada em duas leituras, e a
+    # leitura tomou a tela parada pelo fim da página, sem dizer nada. O dedo tenta de novo, noutro lugar, antes de a página acabar.
+    class GuiaQuePara(SiteDoCurso):
+        def swipe(self, x1, y1, x2, y2, duracao=None):
+            if self.pagina_do_link and x1 == 540:
+                self.rolagens.append((x1, y1, x2, y2))
+                return
+            super().swipe(x1, y1, x2, y2, duracao)
+    lidos = {}
+    for aula, classe in enumerate((GuiaQuePara, SiteDoCurso), 19):
+        monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / f"aulas{aula}"))
+        site = classe([AULA_DE_DOCUMENTO], no_alto=True)
+        site.conteudo_do_pdf = _pdf_com_links(b"https://claude.ai/artifact/teste%d" % aula)
+        pasta, _info = cursos_robo.guardar_a_aula_sem_video(site, 5, aula, **SEM_ESPERA)
+        with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
+            lidos[classe] = json.load(arquivo)[1]
+        with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
+            assert "Rodapé da página" in arquivo.read()
+        assert site.toques_fora == []
+    assert (lidos[GuiaQuePara]["telas"], lidos[GuiaQuePara]["parou_no_meio"]) == (2, 1)
+    assert "parou no meio 1 vez(es)" in cursos_robo.resumo_do_link(lidos[GuiaQuePara])
+    # A página que acaba de verdade não diz nada disso.
+    assert (lidos[SiteDoCurso]["telas"], lidos[SiteDoCurso]["parou_no_meio"]) == (2, 0)
+    assert "parou no meio" not in cursos_robo.resumo_do_link(lidos[SiteDoCurso])
 
 
 def test_o_guia_da_aula_so_conta_como_lido_com_a_leitura_que_chegou_ao_fim(bm, monkeypatch, tmp_path):
@@ -10068,6 +10097,22 @@ def test_os_videos_do_youtube_guardados_cifrados_e_conferidos(bm):
     with pytest.raises(cursos_robo.VideosRecusados, match="não abre"):
         cursos_robo.guardar_os_videos(_lista_cifrada(Fernet.generate_key(), videos), chave)
     assert len(cursos_robo.videos_recomendados()) == 1
+
+
+def test_o_tutorial_do_tiktok_entra_na_lista_e_a_vez_so_grava_os_do_youtube(bm):
+    # A aula 5 do curso 38 indica 20 tutoriais, 13 deles no TikTok (28/12/2026): a lista só aceitava os 7 primeiros cursos e o YouTube.
+    from cryptography.fernet import Fernet
+    cursos_robo.guardar_a_lista(38, [{"modulo": "AULAS", "nome": f"Aula {numero}", "segundos": 60} for numero in range(1, 11)])
+    chave = Fernet.generate_key()
+    tiktok = {"endereco": "https://www.tiktok.com/@um.editor_br/video/7340706678914092294", "aulas": ["38:5"]}
+    youtube = {"endereco": "https://www.youtube.com/watch?v=abcdefghijk", "aulas": ["38:5"]}
+    assert cursos_robo.guardar_os_videos(_lista_cifrada(chave, [tiktok, youtube, dict(tiktok, endereco=tiktok["endereco"][:-1] + "9")]), chave) == 3
+    # A vez pula os do TikTok, que o Claude vê pelo explorar, e a lista só com eles não a liga.
+    assert cursos_robo.video_por_gravar() == (2, youtube) and cursos_robo.video_por_gravar(pular=(2,)) is None
+    for endereco in ("https://www.tiktok.com/@um.editor_br", "https://exemplo.com/@um/video/7340706678914092294",
+                     "https://www.tiktok.com/@um/video/7340706678914092294/../../x"):
+        with pytest.raises(cursos_robo.VideosRecusados, match="nem do TikTok"):
+            cursos_robo.guardar_os_videos(_lista_cifrada(chave, [dict(tiktok, endereco=endereco)]), chave)
 
 
 def test_comando_youtube_do_workflow_so_com_a_contagem(bm, monkeypatch, capsys):
