@@ -1234,7 +1234,7 @@ async def _consultar_produto(loja, item):
     # Números direto na consulta: declarar a variável como Int64 dá "wrong type".
     consulta = (f"query {{ productOfferV2(shopId: {int(loja)}, itemId: {int(item)}, limit: 1) "
                 f"{{ nodes {{ productName priceMin priceMax {api_shopee.CAMPOS_DA_COMISSAO} imageUrl sales "
-                f"ratingStar }} }} }}")
+                f"ratingStar shopName }} }} }}")
     headers, corpo = api_shopee.gerar_headers_e_payload({"query": consulta})
     try:
         async with aiohttp.ClientSession() as sessao:
@@ -1254,7 +1254,7 @@ async def _consultar_produto(loja, item):
     # Os vendidos e a nota do anúncio pesam na escolha do vídeo do robô (P308 1).
     return {"nome": no.get("productName") or "", "preco": _numero(no.get("priceMin")),
             "comissao": api_shopee.porcento_no_video(no), "imagem": no.get("imageUrl") or "",
-            "vendas": int(_numero(no.get("sales"))), "nota": _numero(no.get("ratingStar"))}
+            "vendas": int(_numero(no.get("sales"))), "nota": _numero(no.get("ratingStar")), "loja": no.get("shopName") or ""}
 
 
 def _numero(valor):

@@ -315,7 +315,7 @@ def test_o_garimpo_posta_com_o_nome_curto_a_prova_e_o_preco_de_entrada(bm, monke
     ("0", [247], "ofertas")])           # nenhum combina: só o feed central, uma vez
 def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, topicos, etiqueta):
     from conftest import rodar
-    envios, etiquetas_do_link, botoes = [], [], []
+    envios, etiquetas_do_link, botoes, tocaram = [], [], [], []
 
     class Foto:
         file_id = "foto"
@@ -335,9 +335,10 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
         etiquetas_do_link.append(etiquetas)
         return f"https://s.shopee.com.br/{len(etiquetas)}"
 
-    async def enviar(chat_id, photo, caption, parse_mode, message_thread_id, reply_markup):
+    async def enviar(chat_id, photo, caption, parse_mode, message_thread_id, reply_markup, disable_notification=None):
         envios.append((str(chat_id), message_thread_id))
         botoes.append(reply_markup)
+        tocaram.append(not disable_notification)
         return Enviada()
 
     async def sem_esperar(_s):
@@ -386,6 +387,8 @@ def test_o_garimpo_posta_no_topico_que_a_ia_disse(bm, monkeypatch, resposta, top
     assert pronto == ("https://wa.me/?text=Lembrei de você 😄 Kit Farol Milha por R$ 30,00 na Shopee:\nhttps://s.shopee.com.br/4\n\n"
                       f"Todo dia tem mais ofertas garimpadas aqui:\n{bm.LINK_CANAL_ACHADINHOS}")
     assert botoes[1:] == ["o botão do post"] * (len(topicos) - 1)
+    # A oferta toca no celular uma vez só, no tópico dela: a cópia chega sem barulho.
+    assert tocaram == [True] + [False] * (len(topicos) - 1)
 
 
 def _venda(item, qtd, dias=2, tipo="Shopee Video", status="PENDING"):
@@ -670,3 +673,21 @@ def test_o_video_so_vai_no_achadinho_com_o_link_de_afiliado(bm, monkeypatch):
     assert ('⭐ 4,8 · 350 vendidos\n🎬 <a href="https://s.shopee.com.br/video">Veja o produto em vídeo</a>\n\n🔗' in com)
     sem = bm.montar_legenda_achadinho("Tapete", 20, 20, "⭐ 4,8 · 350 vendidos", "https://s.shopee.com.br/a", "🧺 Oi")
     assert "🎬" not in sem
+
+
+def test_a_copia_da_oferta_chega_sem_barulho(bm, monkeypatch):
+    # A mesma oferta sai no tópico dela, nas Ofertas do Dia e nas Bombas do Dia: só a primeira toca no celular.
+    from types import SimpleNamespace
+    copias = []
+
+    async def enviar(**dados):
+        copias.append((dados["message_thread_id"], dados.get("disable_notification")))
+
+    async def sem_esperar(_s):
+        return None
+    monkeypatch.setattr(type(bm.bot), "send_photo", lambda _bot, **dados: enviar(**dados))
+    monkeypatch.setattr(bm.asyncio, "sleep", sem_esperar)
+    original = SimpleNamespace(photo=[SimpleNamespace(file_id="f")], reply_markup=None)
+    rodar(bm.espelhar_no_feed_central(original, "oferta", bm.ESPELHO_ACHADINHOS_DESTINO, 4))
+    rodar(bm.espelhar_achado_do_dia(original, "oferta", 71, bm.ACHADOS_DESTINO, 4))
+    assert copias == [(int(bm.ESPELHO_ACHADINHOS_TOPICO), True), (int(bm.ACHADOS_TOPICO), True)]

@@ -537,6 +537,7 @@ SEM_META = {
     ("divulgacao", "vídeos não postados"), ("shopee_video", "vídeos não postados: envio"),
     ("espiao", "vídeos não postados: nos grupos"),
     ("espiao", "captura de vídeo"), ("espiao", "vídeo com link no grupo vigiado"), ("espiao", "IA: nome do produto"),
+    ("espiao", "números do post"),
     ("espiao", "vídeo sem link no grupo vigiado"), ("espelhador", "vídeo sem link na origem da rota"),
     ("notas", "envio de nota fiscal"),
     ("shopee_video", "anexar o produto"), ("shopee_video", "sinais do app no anexar"),

@@ -1943,9 +1943,17 @@ async def _texto_conferido(prompt, errado, reserva):
     return await textos_dos_canais.conferido(so_da_ia, prompt, errado, reserva)
 
 
-async def texto_do_convite(prompt, reserva=CONVITE_SEM_A_IA):
-    """O texto da IA para uma rotina cujo link vai na mensagem de baixo: sem mandar procurar o link noutro lugar e sem promessa."""
-    return await _texto_conferido(prompt + REGRA_DO_CONVITE, textos_dos_canais.erra, reserva)
+async def texto_do_convite(prompt, reserva=CONVITE_SEM_A_IA, de_outro_canal=False):
+    """
+    O texto da IA para uma rotina cujo link vai na mensagem de baixo: sem mandar procurar o link noutro lugar e sem
+    promessa. de_outro_canal: a notícia de um canal dele posta noutro, que também não diz "aqui".
+    """
+    if not de_outro_canal:
+        return await _texto_conferido(prompt + REGRA_DO_CONVITE, textos_dos_canais.erra, reserva)
+
+    def erra(texto):
+        return textos_dos_canais.erra(texto) or textos_dos_canais.COMO_SE_FOSSE_AQUI.search(texto)
+    return await _texto_conferido(prompt + REGRA_DO_CONVITE + textos_dos_canais.REGRA_DE_OUTRO_LUGAR, erra, reserva)
 
 
 # --- Lixeira: mensagens apagadas na faxina da madrugada ---
@@ -3084,11 +3092,11 @@ async def _disparar_mensagem(tipo, forcar=False):
     # Sem número digno, mantém o convite.
     canal_prova, reserva = MAPA_PROVA_ROTINAS.get(tipo), rotinas.convite_sem_a_ia(tipo) or CONVITE_SEM_A_IA
     # A volta do Baixador à Shopee Vídeo é a notícia do convite do Grupo Público na primeira semana (P452 3).
-    noticia = canal_prova == "publico" and servico_apify.voltou_ha_pouco()
+    noticia, de_outro_canal = canal_prova == "publico" and servico_apify.voltou_ha_pouco(), False
     if canal_prova and (noticia or random.random() < CHANCE_MODO_PROVA):
         fato = NOTICIA_DO_BAIXADOR if noticia else gerar_fato_prova(canal_prova)
         if fato:
-            nome_canal = NOMES_CANAIS_PROVA.get(canal_prova, "nosso canal")
+            de_outro_canal, nome_canal = True, NOMES_CANAIS_PROVA.get(canal_prova, "nosso canal")
             reserva = f"📊 {nome_canal}: {fato}."
             prompt = (
                 f"Você é moderador de uma comunidade de afiliados. Escreva um aviso curto e "
@@ -3103,12 +3111,12 @@ async def _disparar_mensagem(tipo, forcar=False):
             logger.info(f"📊 [Modo Prova] Sorteado para '{tipo}', mas sem número digno. Mantendo o convite.")
 
     if tipo.startswith(ROTINAS_COM_O_LINK_EMBAIXO):
-        texto = await texto_do_convite(prompt, reserva)
+        texto = await texto_do_convite(prompt, reserva, de_outro_canal)
     elif tipo in TEXTOS_SEM_PROMESSA:
         texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search,
                                        festa[1] if festa else TEXTOS_SEM_PROMESSA[tipo])
     elif tipo.startswith("campanha_"):
-        texto = await _texto_conferido(prompt, PROMESSA.search, da_campanha)
+        texto = await _texto_conferido(prompt + REGRA_SEM_PROMESSA, PROMESSA.search, da_campanha)
     else:
         texto = texto_da_isca or await gerar_mensagem_gemini(prompt)
     botao = await botoes_da_isca(tipo, links_shopee.primeiro_link(texto_da_isca)) if texto_da_isca else None
@@ -3133,6 +3141,8 @@ async def _disparar_mensagem(tipo, forcar=False):
     if not destinos:
         destinos.append(None)
 
+    # No Viral, só um vídeo ou outro toca no celular (video_do_viral_toca): o convite chega sem barulho.
+    do_som = {"disable_notification": True} if is_viral else {}
     for thread_id in destinos:
         try:
             # A Bot API recusa message_thread_id=1 (o Geral do fórum, "message thread not
@@ -3143,7 +3153,7 @@ async def _disparar_mensagem(tipo, forcar=False):
             
             logger.info(f"📤 Disparando {tipo} para Thread: {thread_param if thread_param else 'Geral'}")
             msg_enviada = await mandar_ao_canal(
-                lambda: bot.send_message(chat_destino, texto, message_thread_id=thread_param, reply_markup=botao),
+                lambda: bot.send_message(chat_destino, texto, message_thread_id=thread_param, reply_markup=botao, **do_som),
                 chat_destino, texto, thread_param, na_faxina=True)
             registrar_lixeira(msg_enviada.message_id, chat_destino)
             # A origem é o tópico: no Público a mesma rotina vai a vários tópicos em seguida.
@@ -3155,7 +3165,8 @@ async def _disparar_mensagem(tipo, forcar=False):
             async def mandar_o_link(texto_do_link, **mais):
                 """A mensagem de baixo, com o link: também sai na faxina das 3h."""
                 do_link = await mandar_ao_canal(
-                    lambda: bot.send_message(chat_destino, texto_do_link, parse_mode="HTML", message_thread_id=thread_param, **mais),
+                    lambda: bot.send_message(chat_destino, texto_do_link, parse_mode="HTML", message_thread_id=thread_param,
+                                             **do_som, **mais),
                     chat_destino, texto_do_link, thread_param, na_faxina=True)
                 registrar_lixeira(do_link.message_id, chat_destino)
 
@@ -7992,6 +8003,7 @@ async def espelhar_no_feed_central(msg_original, legenda, destino_original, thre
             caption=legenda,
             parse_mode="HTML",
             message_thread_id=thread_espelho,
+            disable_notification=True,  # a oferta já tocou no tópico dela
             reply_markup=getattr(msg_original, "reply_markup", None)
         )
         logger.info(f"🪞 [Achadinhos] Espelhado no feed central (tópico {ESPELHO_ACHADINHOS_TOPICO}).")
@@ -8036,6 +8048,7 @@ async def espelhar_achado_do_dia(msg_original, legenda, taxa_desconto, destino_o
             caption=f"🔥 <b>ACHADO DO DIA · -{taxa}% OFF</b>\n\n{legenda}",
             parse_mode="HTML",
             message_thread_id=thread_alvo,
+            disable_notification=True,  # a oferta já tocou no tópico dela
             reply_markup=getattr(msg_original, "reply_markup", None)
         )
         logger.info(f"🔥 [Achados] Oferta de -{taxa}% espelhada no tópico de achados.")
@@ -16678,6 +16691,28 @@ def falha_de_rede(erro):
     return isinstance(erro, TelegramNetworkError) and not isinstance(erro, TelegramEntityTooLarge)
 
 
+# Quantas vezes o Viral toca no celular de quem está no canal: um vídeo a cada HORAS_ENTRE_TOQUES, dentro da
+# JANELA_DO_TOQUE, uns 4 por dia. Os outros vídeos e os convites (disparar_mensagem) chegam sem barulho: com uns 30
+# vídeos e 20 convites por dia, tocar em todos cansa, e quem cansa cala o canal.
+# Decisão do Claude pela P449 1: DECISOES.md, Canal Viral (Espião).
+CHAVE_DO_TOQUE_DO_VIRAL = "viral_ultimo_toque"
+JANELA_DO_TOQUE = (8, 22)
+HORAS_ENTRE_TOQUES = 3.5
+
+
+def video_do_viral_toca(agora):
+    """O vídeo que sai agora no Viral toca no celular dos membros?"""
+    if not JANELA_DO_TOQUE[0] <= agora.hour < JANELA_DO_TOQUE[1]:
+        return False
+    ultimo = (db.ler_config(CHAVE_DO_TOQUE_DO_VIRAL, {}) or {}).get("quando")
+    try:
+        antes = datetime.strptime(ultimo or "", "%Y-%m-%d %H:%M:%S").replace(tzinfo=fuso_horario)
+    except ValueError:
+        return True
+    # O relógio que voltou não cala o canal para sempre.
+    return not timedelta(0) <= agora - antes < timedelta(hours=HORAS_ENTRE_TOQUES)
+
+
 async def processar_fila_espiao(forcar=False):
     """
     Motor do Espião, de minuto em minuto: trata os atrasados, distribui os horários
@@ -16929,8 +16964,11 @@ async def processar_fila_espiao(forcar=False):
                 continue
             logger.warning(f"🧠 [Espião] IA falhou {MAX_TENTATIVAS_IA}x. Publicando somente com o link de afiliado.")
 
+        produtos_do_clone = None
         if texto_ia:
-            legenda_postagem = legendas.legenda_da_ia(texto_ia, link_final)
+            # Quanto o produto paga por venda, a nota e os vendidos, com que o afiliado escolhe o vídeo.
+            numeros, produtos_do_clone = await conferencia_espiao.numeros_do_post(link_original)
+            legenda_postagem = legendas.legenda_da_ia(texto_ia, link_final, numeros)
         else:
             # Sem texto da IA: só o link de afiliado
             legenda_postagem = link_final
@@ -16940,10 +16978,14 @@ async def processar_fila_espiao(forcar=False):
                 raise Exception("O ficheiro retido é uma imagem.")
             medidas = await videos.para_o_telegram(caminho_video)
             de_antes, mandado_em = item_pendente.pop("mandado", None), time.time()
+            toca = video_do_viral_toca(agora)
             msg_enviada = await mandar_ao_canal(
                 lambda: bot.send_video(chat_id=canal_destino, video=FSInputFile(caminho_video), caption=legenda_postagem,
-                                       parse_mode="HTML", **medidas), canal_destino, legenda_postagem, de_antes=de_antes)
-            
+                                       parse_mode="HTML", disable_notification=not toca, **medidas),
+                canal_destino, legenda_postagem, de_antes=de_antes)
+            if toca:
+                db.salvar_config(CHAVE_DO_TOQUE_DO_VIRAL, {"quando": agora.strftime("%Y-%m-%d %H:%M:%S")})
+
             # Guarda o ID da mensagem no destino e a legenda publicada (com o nome da IA)
             item_pendente["msg_postada_id"] = msg_enviada.message_id
             item_pendente["legenda"] = legenda_postagem
@@ -16954,7 +16996,7 @@ async def processar_fila_espiao(forcar=False):
             if texto_ia:
                 # Em segundo plano: a consulta à API não segura o próximo clone.
                 asyncio.create_task(conferencia_espiao.anotar(legendas.separar_nome_e_hashtags(texto_ia)[0],
-                                                              link_original))
+                                                              link_original, produtos_do_clone))
             try: os.remove(caminho_video)
             except: pass
         except Exception as e:

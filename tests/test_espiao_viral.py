@@ -16,11 +16,15 @@ def espiao(bm, monkeypatch):
     d = bm.ler_alvos_espiao()
     d.update({"canal_destino": "-100999", "inicio": 0, "fim": 24})
     bm.salvar_alvos_espiao(d)
-    estado = SimpleNamespace(enviados=[], chamadas_ia=0)
+    estado = SimpleNamespace(enviados=[], chamadas_ia=0, tocaram=[])
 
-    async def send_video(chat_id=None, video=None, caption=None, parse_mode=None):
+    async def send_video(chat_id=None, video=None, caption=None, parse_mode=None, disable_notification=None):
         estado.enviados.append(caption)
+        estado.tocaram.append(not disable_notification)
         return SimpleNamespace(message_id=9)
+
+    async def sem_produto(link):
+        return [], link
 
     async def ia(*a, **k):
         estado.chamadas_ia += 1
@@ -35,6 +39,7 @@ def espiao(bm, monkeypatch):
     monkeypatch.setattr(bm, "analisar_video_gemini", ia)
     monkeypatch.setattr(bm, "converter_link_shopee", converter)
     monkeypatch.setattr(bm.asyncio, "sleep", sem_espera)
+    monkeypatch.setattr(bm.conferencia_espiao.assistente_shopee_video, "produtos_do_link", sem_produto)
     return estado
 
 
@@ -248,3 +253,55 @@ def test_alerta_sem_publicacao_ignora_clones_de_amanha(bm, monkeypatch):
     rodar(bm.monitor_saude())
     assert not any("Nenhuma publicação" in a for a in alertas)
 
+
+
+def _um_clone(bm, id_, agora):
+    vencido = (agora - timedelta(minutes=5)).strftime(FMT)
+    open(f"temp/{id_}.mp4", "wb").write(b"v")
+    bm.salvar_fila_clonagem({"fila": [
+        {"id": id_, "processado": False, "horario_disparo": vencido, "caminho_video": f"temp/{id_}.mp4",
+         "link_original": "https://s.shopee.com.br/d", "legenda_ia": "Copo Térmico 🥤\n#CasaEDecoracao", "data_captura": vencido}]})
+    rodar(bm.processar_fila_espiao())
+
+
+def test_no_viral_so_um_video_a_cada_tres_horas_e_meia_toca_e_nunca_de_madrugada(bm, espiao):
+    import time_machine
+    tocou = []
+    for dia, hora in ((12, "05:00"), (12, "07:59"), (12, "08:10"), (12, "08:50"), (12, "11:30"), (12, "11:41"), (12, "15:12"), (12, "18:43"),
+                      (12, "21:59"), (12, "22:15"), (12, "23:40"), (13, "03:00"), (13, "08:01")):
+        quando = datetime.strptime(f"2027-01-{dia} {hora}", "%Y-%m-%d %H:%M").replace(tzinfo=bm.fuso_horario)
+        with time_machine.travel(quando, tick=True):
+            _um_clone(bm, f"v{dia}{hora[:2]}{hora[3:]}", quando)
+        if espiao.tocaram[-1]:
+            tocou.append((dia, hora))
+    assert len(espiao.enviados) == 13
+    # Quatro toques no dia, e o 1º da manhã seguinte.
+    assert tocou == [(12, "08:10"), (12, "11:41"), (12, "15:12"), (12, "18:43"), (13, "08:01")]
+
+
+def test_o_video_que_nao_saiu_nao_gasta_o_toque(bm, espiao, monkeypatch):
+    import time_machine
+    from aiogram.exceptions import TelegramNetworkError
+
+    async def sem_rede(**_k):
+        raise TelegramNetworkError(method=None, message="ClientConnectionError: Connector is closed.")
+    certo = bm.bot.send_video
+    quando = datetime(2027, 1, 12, 9, 0, tzinfo=bm.fuso_horario)
+    with time_machine.travel(quando, tick=True):
+        monkeypatch.setattr(bm.bot, "send_video", sem_rede)
+        _um_clone(bm, "caiu", quando)
+        monkeypatch.setattr(bm.bot, "send_video", certo)
+        _um_clone(bm, "saiu", quando)
+    assert espiao.tocaram == [True]
+    # O relógio que voltou não cala o canal.
+    assert bm.video_do_viral_toca(quando - timedelta(minutes=30)) is True
+
+
+def test_o_post_do_viral_diz_quanto_o_produto_paga(bm, espiao, monkeypatch):
+    async def da_api(link):
+        return [{"nome": "Copo Termico Inox", "preco": 40.0, "comissao": 10.0, "nota": 4.8, "vendas": 350, "loja": "x"}], link
+    monkeypatch.setattr(bm.conferencia_espiao.assistente_shopee_video, "produtos_do_link", da_api)
+    _um_clone(bm, "n", datetime.now(bm.fuso_horario))
+    assert espiao.enviados[-1].startswith(
+        "<b>Copo Térmico 🥤</b>\n💰 Paga uns R$ 4,00 por venda na Shopee Vídeo (10%)\n⭐ 4,8 · 350 vendidos\n\n🔗 <b>Link do Produto:</b>")
+    assert bm.legendas.nome_da_legenda(item_da_fila(bm, "n")["legenda"]) == "Copo Térmico 🥤"

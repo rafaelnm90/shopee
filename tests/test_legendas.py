@@ -241,3 +241,18 @@ def test_nenhum_arquivo_tem_a_propria_copia_do_prompt_ou_da_legenda():
             if receita in texto:
                 copias.append((os.path.basename(arquivo), receita))
     assert copias == []
+
+
+def test_os_numeros_com_que_o_afiliado_escolhe_o_video_do_viral():
+    produto = {"preco": 91.0, "comissao": 10.0, "nota": 4.87, "vendas": 1234}
+    numeros = legendas.linhas_para_escolher(produto)
+    assert numeros == "💰 Paga uns R$ 9,10 por venda na Shopee Vídeo (10%)\n⭐ 4,8 · 1,2 mil vendidos"
+    legenda = legendas.legenda_da_ia("Copo & Tampa 🥤\n#CasaEDecoracao", LINK, numeros)
+    assert legenda == (f"<b>Copo &amp; Tampa 🥤</b>\n{numeros}\n\n🔗 <b>Link do Produto:</b>\n{LINK}\n\n<i>#CasaEDecoracao</i>")
+    # Quem lê a legenda de volta (o assistente, o repost) acha o mesmo nome e as mesmas hashtags.
+    assert legendas.nome_da_legenda(legenda) == "Copo & Tampa 🥤" and legendas.hashtags_da_legenda(legenda) == "#CasaEDecoracao"
+    # Cada linha só aparece com o número dela; a nota baixa ou de poucas vendas não é prova.
+    assert legendas.linhas_para_escolher({**produto, "nota": 4.2}) == "💰 Paga uns R$ 9,10 por venda na Shopee Vídeo (10%)"
+    assert legendas.linhas_para_escolher({**produto, "comissao": 0}) == "⭐ 4,8 · 1,2 mil vendidos"
+    assert "(11,5%)" in legendas.linhas_para_escolher({**produto, "comissao": 11.5})
+    assert legendas.linhas_para_escolher({}) == legendas.linhas_para_escolher(None) == ""
