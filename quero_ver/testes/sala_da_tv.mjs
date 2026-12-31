@@ -28,6 +28,8 @@ export const NA_HBO = { ligada: true, app: "com.wbd.stream" };
 export const NA_NETFLIX = { ligada: true, app: "com.netflix.ninja" };
 export const NO_INICIO = { ligada: true, app: "com.google.android.apps.tv.launcherx" };
 export const DESLIGADA = { ligada: false };
+/** A Google TV que, desde uma versão nova do serviço do controle dela, só dá o nome dele, seja o que for que esteja na tela. */
+export const SO_O_CONTROLE = { ligada: true, app: "com.google.android.tv.remote.service" };
 /** O que o cartão e o aviso dizem do que passa na TV que não conta em que ponto está, nem se está em pausa. */
 export const PELO_RELOGIO = "Marco sozinho pelo relógio: esta TV não me conta se está em pausa.";
 export const SALA = { tv: "TV da sala", tipo: "google" };
@@ -84,12 +86,16 @@ export const foiVer = (t, { em = 0, servicos = t.onde.assinatura, partes = [{ ms
 };
 export const episodios = (...lista) => lista.map(([temporada, episodio]) => ({ temporada, episodio, ms: 50 * UM_MINUTO }));
 
-/** O ajudante olha a TV agora. Sem a `sessao`, ele acordou sozinho. Com uma lista, são as TVs da casa, cada uma com o nome dela em `tv`. */
-export async function olhar(minuto, tv, { sessao = null, versao = 3 } = {}) {
+/**
+ * O ajudante olha a TV agora. Sem a `sessao`, ele acordou sozinho. Com uma lista, são as TVs da casa, cada uma com o nome dela em `tv`. As
+ * `teclas` são as que ela apertou por ele, [[tv, acao, minuto]].
+ */
+export async function olhar(minuto, tv, { sessao = null, versao = 3, teclas = [] } = {}) {
   relogio(minuto);
   const olhadas = [tv].flat().map((uma) => ({ em: as(minuto), ...uma }));
   // Até a versão 3, ele só conhecia uma TV, e o nome dela vinha fora da olhada.
-  const { status, dados } = await ajudante("olhou", { versao, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), olhadas });
+  const apertadas = teclas.map(([nome, acao, em]) => ({ tv: nome, acao, em: as(em) }));
+  const { status, dados } = await ajudante("olhou", { versao, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), teclas: apertadas, olhadas });
   assert.equal(status, 200);
   return dados;
 }
@@ -103,6 +109,24 @@ export async function acompanhar(de, ate, tv, opcoes) {
     avisos.push(...resposta.avisos.map((a) => [minuto, a.titulo]));
   }
   return { ...resposta, avisos };
+}
+
+/**
+ * O ajudante olha a `tv` de tanto em tanto tempo, como o servidor manda, até não haver o que acompanhar ou dar a hora. Ela diz o que
+ * `mostra` em cada minuto e recebe o que `abrir`.
+ */
+export async function deixarPassar(tv, de, ate, opcoes) {
+  const avisos = [];
+  let minuto = de;
+  let resposta;
+  while (minuto <= ate) {
+    resposta = await olhar(minuto, tv.mostra(minuto), { sessao: de, ...opcoes });
+    avisos.push(...resposta.avisos.map((a) => [a.titulo, minuto]));
+    if (resposta.abrirNaTv) tv.abrir(resposta.abrirNaTv.link, minuto);
+    if (!resposta.fixo) break;
+    minuto += resposta.espera / 60;
+  }
+  return { ...resposta, avisos, minuto };
 }
 
 /** O toque num botão de um aviso do ajudante, pela ação dele. Devolve os avisos que vêm na resposta. */

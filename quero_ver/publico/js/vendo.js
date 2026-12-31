@@ -7,7 +7,7 @@
 
 import { acompanharNaTv, comoVaiOToque, conferirAjudante, misturarNaTv, naTvAgora, ondeNaTv, pararNaTv, responder, temAjudante, trocarNaTv } from "./ajudante.js";
 import { avisarNoFim, avisosAgora, cancelarAvisos, ligarAvisos } from "./avisos.js";
-import { MAIS_SEGUIDOS, PARTE_VISTA, TEMPO_COMUM, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
+import { COM_INTERVALOS, MAIS_SEGUIDOS, PARTE_VISTA, TEMPO_COMUM, andamento, episodiosDe, mesmoEpisodio, quemViu } from "./episodios.js";
 import { ondeDeGraca } from "./filtros.js";
 import { mudou, naLista, temporadaDe } from "./nucleo.js";
 
@@ -15,8 +15,6 @@ const NO_CELULAR = "quero-ver:vendo";
 const UM_MINUTO = 60_000;
 /** Depois de uma semana, a pergunta já não ajuda. */
 const VALIDADE = 7 * 24 * 60 * UM_MINUTO;
-/** Nos de graça, os intervalos esticam o filme, uns 9 minutos a cada hora. Sem isso, a pergunta chegaria no meio do final dele. */
-const COM_INTERVALOS = 1.15;
 /** Por quanto tempo o app imagina que a pessoa emendou um episódio no outro: cinco de 50 minutos ou vinte e dois de 11. */
 const EMENDADOS = 4 * 60 * UM_MINUTO;
 
@@ -30,9 +28,9 @@ function lerDoCelular() {
 }
 
 /**
- * {t, em, partes, deGraca, feitas, soNoAviso, comAjudante}: o título, a hora do toque, as partes na ordem ({de, ate}, e na série
- * também o episódio de cada uma), se há intervalos no meio, quantas já têm resposta, se quem pergunta pelas outras é só o aviso
- * do celular e se o ajudante está olhando a TV.
+ * {t, em, partes, deGraca, feitas, soNoAviso, comAjudante}: o título, a hora do toque, as partes na ordem ({de, ate}, na série também
+ * o episódio de cada uma e, onde há intervalos, o tempo dela sem eles, `semIntervalos`), se há intervalos no meio, quantas já têm
+ * resposta, se quem pergunta pelas outras é só o aviso do celular e se o ajudante está olhando a TV.
  */
 let vendo = lerDoCelular();
 
@@ -50,11 +48,17 @@ function guardar(novo) {
 const oTitulo = () => naLista(vendo.t) || vendo.t;
 const deuOTempo = ({ de, ate }, agora) => agora >= de + (ate - de) * PARTE_VISTA;
 
-/** Quanto dura, em ms, o filme ou o `episodio` da série, com os intervalos de onde ele é de graça. */
+/**
+ * Quanto dura, em ms, o filme ou o `episodio` da série, com os intervalos de onde ele é de graça: sem eles, a pergunta chegaria no meio
+ * do final.
+ */
 export function tempoDe(t, episodio, deGraca) {
   const minutos = (episodio && temporadaDe(t, episodio.temporada)?.[episodio.episodio - 1]?.minutos) || t.duracao || TEMPO_COMUM[t.tipo];
   return Math.round(minutos * UM_MINUTO * (deGraca ? COM_INTERVALOS : 1));
 }
+
+/** Onde há intervalos, também o tempo só do vídeo, {semIntervalos}: a TV que diz em que ponto está não conta os comerciais. */
+export const soDoVideo = (t, episodio, deGraca) => (deGraca ? { semIntervalos: tempoDe(t, episodio) } : null);
 
 /** As horas em que o filme, ou cada episódio a partir de `episodio`, começa e acaba. O que o streaming emenda num solto também é solto. */
 function partesDe(t, episodio, em, deGraca) {
@@ -64,7 +68,8 @@ function partesDe(t, episodio, em, deGraca) {
   for (const e of todos.slice(daqui, daqui + MAIS_SEGUIDOS)) {
     const de = partes.at(-1)?.ate ?? em;
     if (de - em >= EMENDADOS) break;
-    partes.push({ ...e, ...(episodio?.solto && { solto: true }), de, ate: de + tempoDe(t, episodio && e, deGraca) });
+    const este = episodio && e;
+    partes.push({ ...e, ...(episodio?.solto && { solto: true }), de, ate: de + tempoDe(t, este, deGraca), ...soDoVideo(t, este, deGraca) });
   }
   return partes;
 }

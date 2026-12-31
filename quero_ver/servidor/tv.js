@@ -40,7 +40,7 @@ const APLICATIVOS = {
 /** Quase todo streaming põe a marca no código do aplicativo, e por ela se reconhece o que ainda não se viu numa TV: [a marca, o streaming, o nome do que não está na lista do app]. */
 const MARCAS = [
   [/netflix/, "netflix"], [/amazonvideo|primevideo/, "prime"], [/\b(hbo|wbd)/, "hbomax"], [/disneyplus/, "disney"], [/globoplay|globotv/, "globoplay"], [/paramount/, "paramount"],
-  [/crunchyroll/, "crunchyroll"], [/telecine/, "telecine"], [/\.(claro|netcombo)\b/, "claro"], [/\bmubi\b/, "mubi"], [/\blooke\b/, "looke"], [/mercado(play|libre|livre)/, "mercadoplay"],
+  [/crunchyroll/, "crunchyroll"], [/telecine/, "telecine"], [/\.(claro|netcombo)/, "claro"], [/\bmubi\b/, "mubi"], [/\blooke\b/, "looke"], [/mercado(play|libre|livre)/, "mercadoplay"],
   [/\bpluto/, "pluto"], [/youtube/, "youtube"], [/netmovies/, "x-netmovies", "NetMovies"], [/\bplex/, "x-plex", "Plex"],
 ];
 const daMarca = (app) => MARCAS.find(([marca]) => marca.test(app.toLowerCase())) || [];
@@ -50,8 +50,10 @@ export const paraLer = (olhadas) => [...Object.keys(APLICATIVOS), ...olhadas.map
 
 /** A tela a que a TV volta quando o aplicativo se fecha: a inicial, a de descanso ou, na Fire TV, uma da Amazon que aparece sozinha. */
 const TELA_INICIAL = /launcher|dream|backdrop|screensaver|^com\.webos\.app\.home$|^com\.amazon\.cpl$/i;
-/** Como a Fire TV conta, na resposta inteira dela, que a tela de descanso está por cima do aplicativo da frente. */
+/** Como a TV vista pela depuração conta, na resposta inteira dela, que a tela de descanso está por cima do aplicativo da frente. */
 const EM_DESCANSO = /"forca":"Dreaming"/;
+/** E que o vídeo do aplicativo da frente parou, porque acabou ou porque a pessoa saiu dele: nem toca, nem está em pausa. */
+const PAROU = /state=PlaybackState \{state=(?:\w+\()?[01]\b/;
 /** O que ela mostra sem ser streaming: essas duas, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
 const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|venezia|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify|^com\.webos\.app\./i;
 
@@ -61,15 +63,17 @@ const simOuNao = (v) => (typeof v === "boolean" ? v : null);
 
 /**
  * Uma olhada numa TV, conferida. Toda TV diz se está ligada e o aplicativo aberto, pelo código (`app`) ou pelo nome (`nome`);
- * algumas contam também o que está tocando: `titulo`, `mais` (a linha de baixo), o episódio, a `posicao` e a `duracao`, em ms. A que está
- * na tela de descanso, com um aplicativo atrás, `descansa`.
+ * algumas contam também o que está tocando: `titulo`, `mais` (a linha de baixo), o episódio, a `posicao` e a `duracao`, em ms, e se ele
+ * `parou`. A que está na tela de descanso, com um aplicativo atrás, `descansa`, e a Google TV em que a pessoa já ligou a depuração diz se
+ * ela atendeu desta vez, em `depurou`.
  */
 export function olhadaCerta(o) {
   const olhada = {
     em: o.em, tv: texto(o.tv, 80), tipo: texto(o.tipo, 20), app: texto(o.app, 100), nome: texto(o.nome, 100), ligada: simOuNao(o.ligada), tocando: simOuNao(o.tocando),
     titulo: texto(o.titulo, 200), mais: texto(o.mais, 200), temporada: inteiro(o.temporada), episodio: inteiro(o.episodio),
     posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200), ...(o.rede && { rede: texto(o.rede, 1500) }),
-    ...(EM_DESCANSO.test(o.cru) && { descansa: true }),
+    ...(EM_DESCANSO.test(o.cru) && { descansa: true }), ...(PAROU.test(o.cru) && { parou: true }),
+    ...(typeof o.depurou === "boolean" && { depurou: o.depurou }),
   };
   // A Google TV conta o que tocou por último, que pode estar em pausa atrás do aplicativo da frente.
   const [naFrente, deQuem] = [peloCodigo(olhada.app), servicoPeloNome(olhada.nome)?.s];
@@ -139,6 +143,8 @@ export const aplicativoDe = (aplicativos, s) => Object.keys(aplicativos || {}).f
 export const abreNela = ({ abre, aplicativos }, s) => Boolean(abre || aplicativoDe(aplicativos, s));
 /** As que só dizem o aplicativo da frente, e nunca o que passa nele. */
 export const soOAplicativo = ({ tipo }) => ["lg", "samsung"].includes(tipo);
+/** As que contam tudo o que o Android sabe do aplicativo da frente: a Fire TV e a Google TV em que a pessoa ligou a depuração. */
+export const pelaDepuracao = ({ tipo, depurou }) => tipo === "fire" || depurou === true;
 export const mostrando = ({ ligada, tocando, noMenu, app, nome }) => ligada !== false && tocando !== false && !noMenu && Boolean(app || nome) && !foraDosStreamings({ app });
 /** Se ela conta alguma coisa do que toca no aplicativo da frente, e não só qual é ele. O que estava escrito na tela some com os controles do vídeo, e não conta. */
 export const contaOQueToca = (olhada) => olhada.tocando !== null || (!olhada.lido && (olhada.posicao !== null || Boolean(oQueToca(olhada))));

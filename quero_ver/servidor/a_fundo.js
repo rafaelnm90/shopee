@@ -11,14 +11,19 @@
  */
 
 import { normalizar } from "../publico/js/base.js";
+import { TEMPO_COMUM } from "../publico/js/episodios.js";
 import { emBrasilia } from "./brasilia.js";
 import { UM_MINUTO } from "./contagem.js";
 import { nomesDaLista } from "./lista.js";
 import { marcaDo } from "./segredos.js";
-import { episodioEm, paraLer, pedacosDe, texto } from "./tv.js";
+import { ehEste, episodioEm, paraLer, pedacosDe, texto } from "./tv.js";
 
 /** De quanto em quanto tempo ele lê tudo. Para ler a tela, a TV trabalha mais por uns segundos: no meio disso, basta o som. */
 const TUDO = 5 * UM_MINUTO;
+/** Depois de tanto tempo em pausa sem a tela dizer de quanto é o vídeo, ela não vai dizer. */
+const PROCURAR_A_DURACAO = 2 * UM_MINUTO;
+/** O ponto escrito na tela é o mesmo que a TV conta se não passar disto dele: cada um arredonda para um lado. */
+const MESMO_PONTO = 5000;
 const LEITURAS_GUARDADAS = 150;
 /** E de cada aplicativo, para o que mais se lê não tirar o lugar dos outros. */
 const DE_CADA_UM = 50;
@@ -33,17 +38,30 @@ const UM_DIA = 24 * 60;
 
 export const TABELAS_DAS_LEITURAS = ["CREATE TABLE IF NOT EXISTS leituras (tela TEXT PRIMARY KEY, app TEXT NOT NULL, em INTEGER NOT NULL, dados TEXT NOT NULL)"];
 
-/** O que o ajudante deve ler na próxima olhada, daqui a tantos segundos, no aplicativo que não contar o título: {código: [leituras]}. Na pausa, que costuma deixar os controles à vista, tudo. */
-export function oQueLer(olhadas, agora, segundos) {
+/**
+ * O que o ajudante deve ler na próxima olhada, daqui a tantos segundos, no aplicativo que não contar o título: {código: [leituras]}. Na
+ * pausa, que costuma deixar os controles à vista, tudo. Com o `procura`, também no que conta o título: falta saber de quanto é o vídeo, o
+ * que só a tela dele diz.
+ */
+export function oQueLer(olhadas, agora, segundos, procura) {
   const quando = agora + segundos * 1000;
   const emPausa = olhadas.some(({ aFundo, tocando }) => aFundo && tocando === false);
-  const leituras = emPausa || Math.floor(quando / TUDO) > Math.floor(agora / TUDO) ? ["som", "partes", "tela"] : ["som"];
+  const tudo = procura || emPausa || Math.floor(quando / TUDO) > Math.floor(agora / TUDO);
+  const leituras = [...(procura ? ["sempre"] : []), ...(tudo ? ["som", "partes", "tela"] : ["som"])];
   return Object.fromEntries(paraLer(olhadas).map((app) => [app, leituras]));
 }
 
 /**
+ * Se vale procurar na tela de quanto é o vídeo do que se acompanha: a TV já disse o ponto dele, mas não isso, e a pessoa acabou de o
+ * pausar.
+ */
+export const faltaADuracao = ({ controla, emPausa, certoEm, olhou, posicao, partes, parte }) =>
+  Boolean(controla && emPausa && posicao && partes[parte] && !partes[parte].exata) && olhou - certoEm < PROCURAR_A_DURACAO;
+
+/**
  * Completa cada uma das `olhadas` com o que o ajudante leu a fundo, que veio na `bruta` dela. Ficam com `aFundo` as do aplicativo que
- * ele leu, com `mudo` as em que ele está aberto sem som nenhum e com `lido` as em que o título estava escrito na tela.
+ * ele leu, com `mudo` as em que ele está aberto sem som nenhum e com `lido` as em que o título estava escrito na tela. Da TV que já
+ * contou o ponto, a tela só diz a duração.
  */
 export async function lerAFundo(banco, brutas, olhadas) {
   for (const [i, olhada] of olhadas.entries()) {
@@ -56,7 +74,7 @@ export async function lerAFundo(banco, brutas, olhadas) {
     olhada.mudo = olhada.tocando === null && /^\d/.test(som);
     const escrito = tela.split("\n").map((linha) => linha.split("\t")[2]).filter(Boolean);
     const tempos = temposEscritos(escrito.flatMap((dito) => dito.split(/\s*\/\s*/)), olhada.em);
-    if (saoDoVideo(tempos)) Object.assign(olhada, noTocador(escrito, tempos, await nomesDaLista(banco)));
+    if (saoDoVideo(tempos)) Object.assign(olhada, olhada.posicao === null ? noTocador(escrito, tempos, await nomesDaLista(banco)) : comADuracao(olhada, tempos, await nomesDaLista(banco)));
     if (partes || tela || feita) await guardarLeitura(banco, { em: olhada.em, app: olhada.app, som, partes, tela, feita, ...(erro && { erro }) });
   }
 }
@@ -135,6 +153,12 @@ export function titulosEscritos(escrito, nomes) {
   }))];
 }
 
+/** De quanto é o vídeo que a TV diz estar tocando, {duracao}, pelos tempos escritos nela, se o ponto deles for mesmo o que ela conta. */
+function comADuracao(olhada, tempos, lista) {
+  const { posicao, duracao } = pontoPelos(tempos, lista.find((t) => ehEste(t, olhada))?.duracao || TEMPO_COMUM.serie);
+  return Math.abs(posicao - olhada.posicao) <= MESMO_PONTO ? { duracao } : null;
+}
+
 /** O título da lista escrito junto dos controles do vídeo, com o episódio e o ponto. Com mais de um, não dá para saber qual deles toca. */
 function noTocador(escrito, tempos, lista) {
   const [t, ...outros] = titulosEscritos(escrito, porNome(lista));
@@ -150,6 +174,9 @@ export function anotarOQueAbriu(banco, { link, disse, volta }, agora = Date.now(
   const onde = volta?.app ? `${texto(volta.app, 100)}, ${texto(volta.jeito, 20) || "só o aplicativo"}` : link.split("/")[2];
   return guardarLeitura(banco, { em: agora, app: `abrir em ${onde}`, link, disse });
 }
+
+/** O que a Google TV disse de si quando a pessoa ligou a depuração dela, a marca, o modelo e os aplicativos que tem, ou por que não deu. */
+export const anotarADepuracao = (banco, { tv, disse }, agora = Date.now()) => guardarLeitura(banco, { em: agora, app: `depuração de ${texto(tv, 80)}`, disse: texto(disse, MAIOR_LEITURA) });
 
 /** Guarda a leitura no lugar da de antes da mesma tela, que é a que só muda nos números. */
 export async function guardarLeitura(banco, { app, em, ...leitura }) {

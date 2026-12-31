@@ -7,7 +7,7 @@ import { andamento, daTemporada, episodiosDe, mesmoEpisodio, paraSortear, quemVi
 import { daParaVer, oQueFalta, ondeVer, sortear } from "./filtros.js";
 import { assina, estado, naLista, pulou, temporadaDe } from "./nucleo.js";
 import { dadosDoServico, noServico, quemAbre } from "./servicos.js";
-import { tempoDe } from "./vendo.js";
+import { soDoVideo, tempoDe } from "./vendo.js";
 
 /** Os streamings que o ajudante reconhece na Google TV e na Fire TV (servidor/tv.js): em outro, ele não saberia que o episódio passa. */
 export const ABREM_NA_TV = ["netflix", "prime", "hbomax", "disney", "globoplay", "apple", "paramount", "crunchyroll", "mubi", "pluto"];
@@ -141,7 +141,8 @@ export function sortearFila(series, { primeira, sorte } = {}) {
     const t = sortear(comeca.length ? comeca : comEpisodio, sairam, { sorte });
     if (!t) break;
     const { lugar: { s, link, video, deGraca }, ...este } = restam.get(t).shift();
-    fila.push({ id: t.id, ...este, ms: tempoDe(t, este, deGraca), nome: `${t.titulo} ${sigla(t, este)}`, servico: { s, nome: dadosDoServico(s).nome }, link, video });
+    const tempo = { ms: tempoDe(t, este, deGraca), ...soDoVideo(t, este, deGraca) };
+    fila.push({ id: t.id, ...este, ...tempo, nome: `${t.titulo} ${sigla(t, este)}`, servico: { s, nome: dadosDoServico(s).nome }, link, video });
   }
   return fila;
 }

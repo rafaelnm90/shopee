@@ -27,7 +27,7 @@ import { noServico } from "../publico/js/servicos.js";
 import { aQueHoras, deQuandoAQuando, desdeQuando } from "./brasilia.js";
 import { MESMA_VEZ, UM_MINUTO, desligou, novaDuvida, saiu } from "./contagem.js";
 import { lerJson } from "./segredos.js";
-import { contaOQueToca, mostrando, oQueToca, servicoDa, soOAplicativo } from "./tv.js";
+import { contaOQueToca, mostrando, oQueToca, pelaDepuracao, servicoDa, soOAplicativo } from "./tv.js";
 
 const UM_DIA = 24 * 60 * UM_MINUTO;
 /** Por quanto tempo valem o ponto em que ela parou e a pergunta sem resposta. Do que viu num streaming, sem o nome, ninguém lembra tanto. */
@@ -220,15 +220,15 @@ export function descalar({ calados, nada }, { t, servicos }) {
 }
 
 /**
- * Da Fire TV que já contou se este aplicativo tocava, o silêncio também diz algo: ela está no menu dele, e a olhada fica com o
- * `noMenu`. Uma sozinha sem dizer nada pode ser só a troca de um vídeo por outro. As outras TVs respondem ao celular por duas
- * conversas, e nelas o silêncio pode ser só a que falhou.
+ * Da TV vista pela depuração que já contou se este aplicativo tocava, o silêncio também diz algo: ela está no menu dele, e a olhada fica
+ * com o `noMenu`. O vídeo que parou é o mesmo que nada. Uma sozinha assim pode ser só a troca de um vídeo por outro. As outras TVs
+ * respondem ao celular por duas conversas, e nelas o silêncio pode ser só a que falhou.
  */
 export function ouvirOSilencio({ contam }, olhadas) {
-  for (const olhada of olhadas.filter(({ tipo }) => tipo === "fire")) {
+  for (const olhada of olhadas.filter(pelaDepuracao)) {
     const chave = chaveDe(olhada.tv, olhada.app || olhada.nome);
     const antes = contam[chave];
-    if (contaOQueToca(olhada)) contam[chave] = { em: olhada.em };
+    if (contaOQueToca(olhada) && !olhada.parou) contam[chave] = { em: olhada.em };
     else if (antes?.caladaEm < olhada.em) olhada.noMenu = true;
     else if (antes) antes.caladaEm = olhada.em;
   }

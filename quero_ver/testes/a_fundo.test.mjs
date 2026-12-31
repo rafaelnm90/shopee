@@ -26,9 +26,13 @@ test("o ajudante que sabe ler recebe o que ler nos aplicativos de streaming; a t
   assert.deepEqual(["br.com.claro.now.smarttvclient", "com.hbo.hbonow", "br.com.netmovies.tv"].map((app) => parado.aFundo[app]), Array(3).fill(["som", "partes", "tela"]));
   assert.deepEqual(["com.google.android.youtube.tv", "com.amazon.firetv.youtube", "com.amazon.tv.launcher", ""].map((app) => parado.aFundo[app]), Array(4).fill(undefined));
   await foiVer(ESFERAS, { em: 10, partes: daSerie(1, 2) });
-  const quais = [];
-  for (let minuto = 10; minuto < 20; minuto++) quais.push((await olhar(minuto, lendo("started"), { sessao: 10 })).aFundo[NO_CLARO.app].length);
-  assert.deepEqual(quais, [1, 1, 1, 1, 3, 1, 1, 1, 1, 3], "a olhada seguinte à destas é a dos minutos 15 e 20");
+  const daTela = [];
+  for (let segundo = 600; segundo < 1200;) {
+    const { aFundo, espera } = await olhar(segundo / 60, lendo("started"), { sessao: 10 });
+    segundo += espera;
+    if (aFundo[NO_CLARO.app].length > 1) daTela.push(segundo / 60);
+  }
+  assert.deepEqual(daTela, [15, 20]);
   assert.equal((await olhar(21, lendo("paused"), { sessao: 10 })).aFundo[NO_CLARO.app].length, 3, "em pausa, os controles costumam ficar na tela");
   assert.equal((await olhar(22, NO_CLARO, { sessao: 10, versao: 5 })).aFundo, undefined, "a versão que não sabe ler não recebe nada");
 });
@@ -53,7 +57,7 @@ test("com os controles do vídeo à vista, o nome, o episódio e o ponto escrito
   const noMenu = await olhar(0, lendo("", "Início", "Esferas", "20:00"));
   assert.deepEqual([noMenu.fixo, noMenu.dormir, noMenu.tvs], [null, 5 * 60, ["🟢 Fire TV ativo agora, no Claro tv+."]], "um cartaz e o relógio da TV não são o que toca");
   const achou = await olhar(5, lendo("started", "Esferas", "T1:E3 • O Começo", "12:00", "24:00"));
-  assert.deepEqual([achou.fixo.titulo, achou.cartoes[0].vendo, achou.cartoes[0].foi, achou.espera], ["Esferas T1 E3 na TV", "Esferas T1 E3", 50, 60]);
+  assert.deepEqual([achou.fixo.titulo, achou.cartoes[0].vendo, achou.cartoes[0].foi, achou.espera], ["Esferas T1 E3 na TV", "Esferas T1 E3", 50, 20]);
   // Os controles somem, e o episódio acaba doze minutos depois do que estava escrito. O tempo em pausa não conta.
   const { avisos, fixo, cartoes } = await seguir(6, 26, (m) => lendo(m > 10 && m <= 15 ? "paused" : "started"));
   assert.deepEqual([avisos, fixo.titulo, fixo.texto], [[[22, "Esferas T1 E3 visto"]], "Esferas T1 E4 na TV", "4 min de 24 min. Marco sozinho quando acabar. Se for outro episódio, toque aqui."]);
@@ -76,7 +80,7 @@ test("o nome lido com o vídeo em pausa vale para quando ele voltar a tocar, a n
   assert.deepEqual([emPausa.fixo, emPausa.dormir, emPausa.tvs], [null, 60, ["🟢 Fire TV ativo agora, no Claro tv+.\nVendo: Esferas T1 E5\nEm pausa. 6 min de 24 min."]]);
   assert.equal((await olhar(4, lendo(""))).fixo, null, "sem som nenhum, o vídeo ainda não voltou");
   const voltou = await olhar(5, lendo("started"));
-  assert.deepEqual([voltou.fixo.titulo, voltou.espera], ["Esferas T1 E5 na TV", 60]);
+  assert.deepEqual([voltou.fixo.titulo, voltou.espera], ["Esferas T1 E5 na TV", 20]);
   const { avisos, fixo } = await seguir(6, 23, lendo("started"));
   assert.deepEqual(avisos, [[23, "Esferas T1 E5 visto"]], "faltavam dezoito minutos");
   await tocar(24, acaoDe(fixo, "Não sou eu"));

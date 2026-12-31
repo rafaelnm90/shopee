@@ -7,8 +7,8 @@
  * quem_via.js), ou null.
  */
 
-import { TEMPO_COMUM, andamento, oEpisodio, quemViu } from "../publico/js/episodios.js";
-import { ondeVer } from "../publico/js/filtros.js";
+import { COM_INTERVALOS, TEMPO_COMUM, andamento, oEpisodio, quemViu } from "../publico/js/episodios.js";
+import { ondeDeGraca, ondeVer } from "../publico/js/filtros.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { SEM_SINAL, UM_MINUTO, doTempoDele, partesDaqui } from "./contagem.js";
 import { lerItem, nomesDaLista } from "./lista.js";
@@ -28,7 +28,11 @@ export function oQueFalta(quemVia, t, episodio) {
   return daqui?.episodio ? oEpisodio(daqui) : null;
 }
 
-export const filaDe = (t, primeiro, ms) => partesDaqui(t, primeiro.episodio ? primeiro : null, ms);
+/** O filme, ou o `primeiro` episódio e os que vêm depois dele, cada um com este `tempo` (oTempo, na contagem.js). */
+export const filaDe = (t, primeiro, tempo) => partesDaqui(t, primeiro.episodio ? primeiro : null, tempo);
+
+/** Quanto leva, no streaming `s`, o vídeo de tantos `ms`: onde ele é de graça, há comerciais no meio. */
+const tempoLa = (t, s, ms) => (ondeDeGraca(t).some((onde) => onde.s === s) ? { ms: Math.round(ms * COM_INTERVALOS), semIntervalos: ms } : { ms });
 
 /**
  * Quanto dura este título na TV, em ms: o tempo que ela diz ou, sem ele, o da ficha. Null é o de outro tamanho: o trailer e o vídeo de
@@ -82,7 +86,7 @@ export async function descobrir(banco, quemVia, olhada) {
     const certo = elaDeNovo || semDuvida(t, olhada, nele);
     if (!certo && esperaResposta(quemVia, id)) continue;
     return {
-      t, servicos, partes: filaDe(t, primeiro, ms), porque: certo ? null : "nome", presumo: certo && (!elaDeNovo || Boolean(parou.presumo)),
+      t, servicos, partes: filaDe(t, primeiro, tempoLa(t, aberto, ms)), porque: certo ? null : "nome", presumo: certo && (!elaDeNovo || Boolean(parou.presumo)),
       sinal: elaDeNovo ? parou.sinal : olhada.em, ponto: olhada.ponto,
     };
   }
@@ -101,11 +105,11 @@ export async function retomar(banco, quemVia, olhada) {
   const ali = ({ aberto, servicos }) => (aberto === undefined ? servicos.some((servico) => servico.s === s) : aberto === s);
   const pontos = [quemVia.parou, Object.fromEntries(Object.entries(quemVia.passou).map(([id, { seguinte }]) => [id, seguinte]))]
     .flatMap(Object.entries).filter(([, ponto]) => ponto && ali(ponto)).sort(([, a], [, b]) => b.em - a.em);
-  for (const [id, { servicos, ms, tv, dizONome }] of pontos) {
+  for (const [id, { servicos, tv, dizONome, ...parte }] of pontos) {
     if ((dizONome && tv === olhada.tv) || esperaResposta(quemVia, id)) continue;
     const t = await daLista(banco, id);
     const primeiro = t && oQueFalta(quemVia, t);
-    if (primeiro) return { t, servicos, partes: filaDe(t, primeiro, ms), porque: "lugar", sinal: olhada.em, nele };
+    if (primeiro) return { t, servicos, partes: filaDe(t, primeiro, parte), porque: "lugar", sinal: olhada.em, nele };
   }
   return null;
 }

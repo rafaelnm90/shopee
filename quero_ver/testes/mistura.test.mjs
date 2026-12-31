@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { andamento } from "../publico/js/episodios.js";
-import { DESLIGADA, DUNA, HBO, NA_HBO, NA_NETFLIX, NETFLIX, NO_INICIO, SALA, UM_MINUTO, acaoDe, ajudante, ambiente, as, daLista, dono, foiVer, olhar, porNaLista, relogio, tocando, tocar } from "./sala_da_tv.mjs";
+import {
+  DESLIGADA, DUNA, HBO, NA_HBO, NA_NETFLIX, NETFLIX, NO_INICIO, SALA, SO_O_CONTROLE, UM_MINUTO, acaoDe, ajudante, ambiente, as, daLista, deixarPassar, dono, foiVer, olhar, porNaLista, relogio, tocando, tocar,
+} from "./sala_da_tv.mjs";
 
 const RICK = { id: "serie-60625", tmdb: 60625, tipo: "serie", titulo: "Rick and Morty", ano: 2013, duracao: 22, terminou: true, porTemporada: [[1, 11], [2, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [HBO] } };
 const BOJACK = { id: "serie-61222", tmdb: 61222, tipo: "serie", titulo: "BoJack Horseman", ano: 2014, duracao: 26, terminou: true, porTemporada: [[1, 12]], estado: "quero", adicionado: 1, onde: { assinatura: [NETFLIX] } };
@@ -11,8 +13,6 @@ const PINGU = { id: "serie-2085", tmdb: 2085, tipo: "serie", titulo: "Pingu", an
 const NO_YOUTUBE = { ligada: true, app: "com.google.android.youtube.tv" };
 /** A que diz que o aplicativo da tela está tocando, mas não em que ponto. */
 const [TOCA_NA_HBO, TOCA_NA_NETFLIX] = [NA_HBO, NA_NETFLIX].map((tv) => ({ ...tv, tocando: true }));
-/** A Google TV que, desde uma versão nova do serviço do controle dela, só dá o nome dele, seja o que for que esteja na tela. */
-const SO_O_CONTROLE = { ligada: true, app: "com.google.android.tv.remote.service" };
 const NAO_CONTA = "Esta TV não me conta quando acaba, nem se está em pausa.";
 
 const endereco = (t, episodio) => `https://exemplo.invalid/${t.id}/${episodio}`;
@@ -33,7 +33,8 @@ const vistosDe = async (t) => andamento(await daLista(t)).vistos;
 /**
  * Uma Google TV que toca o que o ajudante manda abrir. `conta` é o que ela diz: "tudo", com o título e o ponto, se o aplicativo "toca",
  * só qual é o "aplicativo" ou "nada". `noFim` é o que ela faz sozinha quando o episódio acaba: "inicio", volta à tela inicial; "emenda",
- * o streaming segue para outro episódio da mesma série; "parada", fica nos últimos segundos dele. Ela leva `demora` minutos para trocar.
+ * o streaming segue para outro episódio da mesma série; "parada", fica em pausa no último segundo dele. Ela leva `demora` minutos para
+ * trocar.
  */
 function tvQueToca({ conta = "tudo", noFim = "inicio", demora = 0.1, ligaEm = 0 } = {}) {
   const abertos = [];
@@ -57,25 +58,10 @@ function tvQueToca({ conta = "tudo", noFim = "inicio", demora = 0.1, ligaEm = 0 
       if (acabou && noFim === "inicio") return NO_INICIO;
       if (conta === "aplicativo") return tv;
       if (conta === "toca") return { ...tv, tocando: true };
-      if (acabou && noFim === "parada") return { ...tocando(tv, t.titulo, t.duracao * 0.98, t.duracao), tocando: false };
+      if (acabou && noFim === "parada") return { ...tocando(tv, t.titulo, t.duracao - 0.02, t.duracao), tocando: false };
       return tocando(tv, t.titulo, passou % t.duracao, t.duracao);
     },
   };
-}
-
-/** O ajudante olha a TV de tanto em tanto tempo, como o servidor manda, até a mistura acabar ou dar a hora. */
-async function deixarPassar(tv, de, ate) {
-  const avisos = [];
-  let minuto = de;
-  let resposta;
-  while (minuto <= ate) {
-    resposta = await olhar(minuto, tv.mostra(minuto), { sessao: de });
-    avisos.push(...resposta.avisos.map((a) => [a.titulo, minuto]));
-    if (resposta.abrirNaTv) tv.abrir(resposta.abrirNaTv.link, minuto);
-    if (!resposta.fixo) break;
-    minuto += resposta.espera / 60;
-  }
-  return { ...resposta, avisos, minuto };
 }
 
 /** Quanto tempo, em minutos, a TV esperou entre o fim de cada episódio e a hora de abrir o seguinte. */
@@ -384,7 +370,7 @@ test("na espera do Continuar, o que ela põe na TV encerra a mistura, e o stream
 
 test("a TV que para nos últimos segundos ou volta à tela inicial nos créditos chegou ao fim, também quando ainda fala do episódio em pausa", async () => {
   const emPausa = (minuto) => ({ ...tocando(NA_HBO, "Rick and Morty", minuto, 22), tocando: false });
-  for (const [em, episodio, noFim] of [[0, 1, emPausa(21.5)], [100, 2, { ...emPausa(20.5), ...NO_INICIO }]]) {
+  for (const [em, episodio, noFim] of [[0, 1, emPausa(21.95)], [100, 2, { ...emPausa(20.5), ...NO_INICIO }]]) {
     await comecar([item(RICK, episodio), item(BOJACK, episodio)], { em });
     await olhar(em, NO_INICIO, { sessao: em });
     await olhar(em + 1, tocando(NA_HBO, "Rick and Morty", 20, 22), { sessao: em });

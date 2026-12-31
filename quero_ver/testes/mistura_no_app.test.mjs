@@ -209,6 +209,7 @@ test("o tempo de cada um é o do episódio, com os intervalos de onde ele é de 
   const uma = await entram(longa(101));
   const sem = sortearFila(uma).map((e) => e.ms / UM_MINUTO);
   assert.equal(sem[0], 22, "sem saber o tempo dele, vale o da série");
+  assert.ok(sortearFila(uma).every((e) => !("semIntervalos" in e)), "na assinatura, não há comerciais");
   pedirOsTempos(uma);
   await esperar(0);
   assert.deepEqual(new Set(pedidas), new Set(["Série 101 T1", "Série 101 T2", "Série 101 T3"]));
@@ -220,5 +221,5 @@ test("o tempo de cada um é o do episódio, com os intervalos de onde ele é de 
   estado.ajustes.meus = ["pluto"];
   estado.fonte = { enderecosDosEpisodios: async () => () => [{ s: "pluto", link: "https://pluto.exemplo/1", video: null, deGraca: true }] };
   const [deGraca] = sortearFila(await entram({ ...rick, duracao: 20, onde: { gratis: [{ s: "pluto", nome: "Pluto TV" }] } }));
-  assert.equal(deGraca.ms, 23 * UM_MINUTO);
+  assert.deepEqual([deGraca.ms, deGraca.semIntervalos], [23 * UM_MINUTO, 20 * UM_MINUTO], "a TV que diz o ponto não conta os comerciais");
 });

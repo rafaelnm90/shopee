@@ -18,6 +18,8 @@ import { emAndamento } from "./vendo.js";
 export const ESPERA_ABRIR = 20 * UM_MINUTO;
 /** Quanto o app tem para achar o endereço, contado do toque. */
 const ESPERA_O_ENDERECO = 45_000;
+/** O que o streaming emendou há menos que isto, quando a TV recebe o que abrir, vale como o que ela recebeu: é o mesmo começo. */
+const ACABOU_DE_COMECAR = 5000;
 
 export const endereco = (v) => (/^https:\/\/\S{1,500}$/.test(v) && URL.canParse(v) ? v : null);
 
@@ -79,6 +81,15 @@ function jaEstaNele({ t, partes: [primeira] }, olhada) {
 }
 
 /**
+ * Se a TV segue no vídeo que mostrava, no ponto `antes`, quando recebeu o que abrir: parada nele ou andando com o relógio. O que começou
+ * dali em diante é outro, também quando os dois são da mesma série.
+ */
+function segueNoDeAntes(antes, { em, posicao }) {
+  const [andou, passou] = [posicao - antes.posicao, em - antes.em];
+  return andou === 0 || (andou > 0 && andou <= passou + UM_MINUTO && posicao > passou + ACABOU_DE_COMECAR);
+}
+
+/**
  * Se o que a TV mostra ainda não é o que ela vai abrir: ela espera receber, ou continua no que mostrava quando recebeu. Sem isto, o fim
  * do episódio de antes valeria para o da mistura, e a fila inteira seria marcada sem passar. A TV que só diz o aplicativo não deixa saber,
  * e conta desde que o recebeu; na Fire TV se ouve se ele toca, e o silêncio de antes de começar é o menu ou a escolha do perfil.
@@ -96,7 +107,7 @@ export function aindaNaoEEle(vendo, olhada, ate = olhada.em) {
   if (!(titulo || posicao)) return Boolean(mudo) && !certoEm;
   if (titulo !== antes.titulo || mais !== antes.mais) return false;
   if (posicao === null && antes.posicao === null) return em - antes.em < TROCANDO;
-  return posicao !== null && antes.posicao !== null && posicao >= antes.posicao;
+  return posicao !== null && antes.posicao !== null && segueNoDeAntes(antes, olhada);
 }
 
 /**

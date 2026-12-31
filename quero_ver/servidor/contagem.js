@@ -4,7 +4,7 @@
  */
 
 import { PARTE_VISTA, episodiosDe, mesmoEpisodio, oEpisodio } from "../publico/js/episodios.js";
-import { abreNela, ehEste, episodioDa, mostrando, naTelaInicial, servicoDa, soOAplicativo } from "./tv.js";
+import { abreNela, ehEste, episodioDa, mostrando, naTelaInicial, oQueToca, servicoDa, soOAplicativo } from "./tv.js";
 
 export const UM_MINUTO = 60_000;
 /** Até quanto o tempo entre duas olhadas na TV conta. Quando ela não respondeu no meio, pode ter sido desligada e ligada de novo. */
@@ -34,10 +34,15 @@ export const CREDITOS = 0.9;
  * abriu.
  */
 export const TROCANDO = 2 * UM_MINUTO;
-/** O episódio acabou quando falta isto para o fim: em milésimos de segundo ou, com a TV parada, de 0 a 1. */
+/** O episódio acabou quando falta isto para o fim, pelo que a TV conta. */
 const NO_FIM = 5000;
-const PAROU_NO_FIM = 0.03;
-/** De quanto do tempo da ficha em diante, só com o relógio, o episódio já pode ter acabado: muitas contam também os comerciais da TV. */
+/** Quanto dura, no máximo, um intervalo comercial. */
+const INTERVALO = 3 * UM_MINUTO;
+/** De quantos em quantos segundos olhar a TV que conta em que ponto está: é o tempo real da pessoa (README.md, Decisões do Rafael). */
+export const EM_TEMPO_REAL = 20;
+/** Em pausa por mais do que isto, a pessoa foi fazer outra coisa, e o celular olha menos. */
+const PAUSA_LONGA = 10 * UM_MINUTO;
+/** De quanto do tempo da ficha em diante o episódio já pode ter acabado: muitas contam também os comerciais da TV. */
 const PODE_TER_ACABADO = 2 / 3;
 /** Por este tempo depois da hora do fim, a volta à tela inicial ainda pode ser o episódio que acabou: a conta do relógio é aproximada. */
 const ATRASO_DO_FIM = 10 * UM_MINUTO;
@@ -114,15 +119,24 @@ export function tvDaVez(vendo, rodada) {
   return rodada.reduce((melhor, olhada) => (pontos(olhada) > pontos(melhor) ? olhada : melhor));
 }
 
-/** O filme, ou este episódio e os seguintes, cada um com o mesmo tempo. O que o streaming emenda num solto também é solto. */
-export function partesDaqui(t, primeiro, ms, quantas = SEGUIDOS) {
-  if (!primeiro) return [{ ms }];
+/**
+ * Quanto uma parte leva na TV, {ms, semIntervalos}, tirado de onde estiver no meio de outras coisas. O `semIntervalos`, que só existe onde
+ * há comerciais, é o tempo do vídeo sem eles.
+ */
+export const oTempo = ({ ms, semIntervalos }) => ({ ms, ...(semIntervalos && { semIntervalos }) });
+
+/** O filme, ou este episódio e os seguintes, cada um com o mesmo `tempo` (oTempo). O que o streaming emenda num solto também é solto. */
+export function partesDaqui(t, primeiro, tempo, quantas = SEGUIDOS) {
+  if (!primeiro) return [oTempo(tempo)];
   const todos = episodiosDe(t);
   const daqui = todos.findIndex((e) => mesmoEpisodio(e, primeiro));
-  return todos.slice(daqui, daqui + quantas).map((e) => ({ ...oEpisodio({ ...e, solto: primeiro.solto }), ms }));
+  return todos.slice(daqui, daqui + quantas).map((e) => ({ ...oEpisodio({ ...e, solto: primeiro.solto }), ...oTempo(tempo) }));
 }
 
 const irPara = (vendo, parte, visto = 0) => Object.assign(vendo, { parte, visto, marcada: false });
+
+/** O tempo do vídeo da parte, sem os comerciais, enquanto a TV não diz quanto ele tem de verdade. */
+const doVideo = ({ ms, semIntervalos, exata }) => (exata ? ms : (semIntervalos ?? ms));
 
 /** Quanto tempo leva a parte da vez. O ponto que a TV diz já conta o que o streaming pulou. */
 const tempoDa = ({ partes, parte, posicao, mistura }) => partes[parte].ms * (parte && !posicao ? EMENDADO : 1) + (mistura && !posicao ? FOLGA_DA_MISTURA : 0);
@@ -158,28 +172,69 @@ function fecharAsQueAcabaram(vendo) {
 /** A série segue enquanto a pessoa emendar os episódios: a fila tem sempre um a mais que o da vez, até acabarem todos. Na mistura, o seguinte é de outra. */
 function porAsSeguintes(vendo) {
   const ultima = vendo.partes.at(-1);
-  if (!vendo.mistura && ultima.episodio && vendo.parte >= vendo.partes.length - 1) vendo.partes.push(...partesDaqui(vendo.t, ultima, ultima.ms).slice(1));
+  if (!vendo.mistura && ultima.episodio && vendo.parte >= vendo.partes.length - 1) vendo.partes.push(...partesDaqui(vendo.t, ultima, ultima).slice(1));
 }
 
-/** Quanto da parte da vez já passou, de 0 a 1, pelo ponto que a TV diz. Null é que ela não disse, ou que o ponto é de outra coisa, como um anúncio. A Fire TV não diz de quanto, e vale o tempo do título. */
-function pontoDa(vendo, { posicao, duracao: dita }) {
-  const parte = vendo.partes[vendo.parte];
-  if (!parte || !posicao) return null;
-  const duracao = dita || parte.ms;
-  return posicao > duracao || duracao < parte.ms * 0.5 || duracao > parte.ms * 2 ? null : posicao / duracao;
+/** Se o vídeo `parou` no fim dele: um tocador que só parou, sem estar em pausa, já tendo passado tempo bastante. */
+const parouNoFim = (este, { parou, posicao }) => Boolean(parou) && posicao >= doVideo(este) * PODE_TER_ACABADO;
+
+/**
+ * Em que ponto do vídeo da vez a TV diz que está, {posicao, ms, exata, noFim}: quanto já passou, de quanto ele é, se foi ela que o disse e
+ * se ele acabou. Null é que ela não disse o ponto, ou que ele é de outra coisa, como um anúncio.
+ *
+ * Quase nenhuma diz de quanto é o vídeo, e aí vale o tempo da ficha. Ele é só aproximado: o vídeo que segue tocando depois dele é mais
+ * comprido, e cortar o final de um episódio é pior do que esperar. Já o que parou no fim fica nele, e ali o ponto é a duração. A duração
+ * lida antes, onde há comerciais, também não diz o fim, porque eles podem ir na conta do ponto.
+ */
+function pontoDa({ partes, parte, posicao: antes, pontoEm }, olhada) {
+  const { em, posicao, duracao } = olhada;
+  const este = partes[parte];
+  if (!este || !posicao) return null;
+  const dita = duracao || (parouNoFim(este, olhada) ? posicao : 0);
+  const ms = dita || doVideo(este);
+  if (ms < este.ms * 0.5 || ms > este.ms * 2) return null;
+  const exata = Boolean(dita || este.exata);
+  if (posicao <= ms) return { posicao, ms, exata, noFim: exata && ms - posicao <= NO_FIM && Boolean(dita || !este.semIntervalos) };
+  const seguiu = !dita && posicao - antes <= em - pontoEm + UM_MINUTO;
+  return seguiu ? { posicao, ms: posicao + UM_MINUTO, exata: false, noFim: false } : null;
 }
 
 /** O ponto que a TV diz vale mais que a soma do tempo, que não sabe onde a pessoa retomou nem o que ela pulou. */
 function pelaPosicao(vendo, olhada) {
   const ponto = pontoDa(vendo, olhada);
-  // O aplicativo que repete o mesmo ponto não está contando nada.
-  if (ponto === null || olhada.posicao === vendo.posicao) return false;
-  // O ponto escrito na tela some com os controles: dali em diante, é a soma do tempo que vale.
-  if (!olhada.lido) vendo.posicao = olhada.posicao;
-  // Nunca o tempo todo: quem passa para o episódio seguinte é a TV, e não o fim deste, que fica na tela com os créditos.
-  const { ms } = vendo.partes[vendo.parte];
-  vendo.visto = Math.min(ms - 1, Math.round(ponto * ms));
+  // O aplicativo que repete o mesmo ponto, sem ter parado nele, não está contando nada.
+  if (ponto === null || (olhada.posicao === vendo.posicao && !vendo.emPausa && !olhada.parou)) return false;
+  const este = vendo.partes[vendo.parte];
+  // O ponto escrito na tela some com os controles: dali em diante, é a soma do tempo que vale, e nela entram os comerciais.
+  if (!olhada.lido) Object.assign(vendo, { posicao: olhada.posicao, pontoEm: olhada.em, dito: oQueToca(olhada) });
+  if (!olhada.lido || !este.semIntervalos) Object.assign(este, { ms: ponto.ms, exata: ponto.exata });
+  // O tempo todo, só do que parou no fim: de resto, quem passa para o episódio seguinte é a TV, e os créditos deste ainda estão na tela.
+  const cabe = olhada.parou && ponto.noFim ? este.ms : este.ms - 1;
+  vendo.visto = Math.min(cabe, Math.round((ponto.posicao / ponto.ms) * este.ms));
   return true;
+}
+
+/**
+ * Se a TV parece estar nos comerciais do que se acompanha, nos lugares que os têm: o ponto do episódio andava há pouco, longe do fim, e
+ * agora, no mesmo aplicativo, ela se cala ou diz um ponto que parou ou voltou ao começo. O nome da série com outra linha embaixo já é
+ * outro episódio.
+ */
+function noIntervalo({ t, partes, parte, posicao, pontoEm, dito, aberto }, olhada) {
+  const este = partes[parte];
+  const podeSer = este?.semIntervalos && olhada.em - pontoEm <= INTERVALO && este.ms - posicao > UM_MINUTO && !parouNoFim(este, olhada);
+  if (!podeSer || olhada.ligada === false || olhada.tocando === false || olhada.deOutro || servicoDa(olhada) !== aberto) return false;
+  if (oQueToca(olhada) !== dito && ehEste(t, olhada)) return false;
+  return olhada.posicao === null || olhada.posicao === posicao || olhada.posicao < Math.min(posicao, INTERVALO);
+}
+
+/**
+ * Se o streaming emendou o episódio seguinte antes de dar o tempo da ficha: o ponto vinha andando e voltou ao começo. Na TV que diz o
+ * episódio, `na`, ele tem de ser esse.
+ */
+function emendou({ t, partes, parte, visto, posicao }, na, ponto) {
+  const este = partes[parte];
+  if (!este?.episodio || !posicao || !ponto || ponto.posicao >= visto * 0.5 || visto < doVideo(este) * PODE_TER_ACABADO) return false;
+  return !na || mesmoEpisodio(na, partesDaqui(t, este, este, 2)[1]);
 }
 
 /**
@@ -190,12 +245,13 @@ function pelaPosicao(vendo, olhada) {
 function mudarDeParte(vendo, olhada, voltou) {
   const na = episodioDa(olhada, vendo.t);
   const ponto = pontoDa(vendo, olhada);
-  const acabou = ponto === null ? voltou && vendo.marcada && !vendo.posicao : quaseToda(vendo) && ponto < 0.5;
+  if (emendou(vendo, na, ponto)) vendo.visto = tempoDa(vendo);
+  const acabou = ponto === null ? voltou && vendo.marcada && !vendo.posicao : quaseToda(vendo) && ponto.posicao < ponto.ms * 0.5;
   vendo.disse = Boolean(na);
   if (na ? mesmoEpisodio(na, vendo.partes[vendo.parte]) : !acabou) return [];
   const vistas = fechar(vendo);
   const lugar = na ? vendo.partes.findIndex((p) => mesmoEpisodio(p, na)) : vendo.parte + 1;
-  if (lugar < 0) vendo.partes = partesDaqui(vendo.t, { ...na, solto: vendo.partes[0].solto }, vendo.partes[0].ms, vendo.mistura ? 1 : SEGUIDOS);
+  if (lugar < 0) vendo.partes = partesDaqui(vendo.t, { ...na, solto: vendo.partes[0].solto }, vendo.partes[0], vendo.mistura ? 1 : SEGUIDOS);
   irPara(vendo, Math.max(0, lugar));
   return vistas;
 }
@@ -213,6 +269,12 @@ function soORelogio({ certoEm, contouEm, mistura, peloRelogio, posicao }, olhada
   return calada || Boolean(mistura && peloRelogio && !posicao);
 }
 
+/** Quanto já passou da parte da vez com mais este tempo. Quem pausou no meio dele não chegou ao fim: a pausa nunca é o fim. */
+function andando(vendo, passou) {
+  const ate = vendo.emPausa && vendo.partes[vendo.parte] ? tempoDa(vendo) - 1 : Infinity;
+  return Math.min(vendo.visto + passou, ate);
+}
+
 /** Soma ao que está sendo visto o que uma TV respondeu. Devolve as partes que acabaram. */
 function somar(vendo, olhada) {
   const vistas = [];
@@ -226,14 +288,16 @@ function somar(vendo, olhada) {
     vendo.tv = olhada.tv;
     vendo.aberto = servicoDa(olhada);
     vendo.peloNome = ehEste(vendo.t, olhada);
-    vistas.push(...mudarDeParte(vendo, olhada, !estava));
   }
-  const contada = vendo.certo && pelaPosicao(vendo, olhada);
-  if (contada || olhada.tocando !== null) vendo.contouEm = olhada.em;
+  // Em pausa, a TV que diz o ponto diz também onde a pessoa parou, e em qual episódio.
+  const nele = vendo.certo || (vendo.emPausa && Boolean(vendo.certoEm) && vendo.tv === olhada.tv);
+  if (nele) vistas.push(...mudarDeParte(vendo, olhada, vendo.certo && !estava));
+  const contada = nele && pelaPosicao(vendo, olhada);
+  if (contada || (olhada.tocando !== null && !olhada.mandada)) vendo.contouEm = olhada.em;
   vendo.peloRelogio = soORelogio(vendo, olhada);
   // O tempo em que ela não respondeu só conta se ela volta ao mesmo lugar, nem que em pausa: a que volta noutra coisa já tinha saído dali.
-  const seguiu = vendo.certo || vendo.pausado || !vendo.falhou;
-  if (!contada && estava && seguiu && passou > 0 && passou <= maiorPulo(vendo)) vendo.visto += passou;
+  const seguiu = !olhada.parou && (vendo.certo || vendo.pausado || !vendo.falhou);
+  if (!contada && estava && seguiu && passou > 0 && passou <= maiorPulo(vendo)) vendo.visto = andando(vendo, passou);
   vistas.push(...fecharAsQueAcabaram(vendo));
   porAsSeguintes(vendo);
   return vistas;
@@ -276,8 +340,15 @@ export function passar(vendo, olhada) {
   const daVez = vendo.parte;
   const vistas = [];
   vendo.semTv = olhada.erro;
+  // Nos comerciais o episódio não anda, e a pessoa continua nele.
+  if (!olhada.erro && noIntervalo(vendo, olhada)) {
+    Object.assign(vendo, { ultima: olhada.em, certoEm: olhada.em, certo: true, emPausa: false, mandada: false, pausado: false, falhou: false, saiuEm: null });
+    return vistas;
+  }
   const noStreaming = !olhada.erro && noLugar(vendo, { ...olhada, tocando: null, noMenu: false });
-  vendo.pausado = noStreaming && (olhada.tocando === false || Boolean(olhada.noMenu));
+  vendo.emPausa = noStreaming && olhada.tocando === false;
+  vendo.mandada = vendo.emPausa && Boolean(olhada.mandada);
+  vendo.pausado = vendo.emPausa || (noStreaming && Boolean(olhada.noMenu));
   // O celular sem Wi-Fi não sabe nada da TV, nem que a pessoa saiu dela.
   if (olhada.erro !== "sem-wifi") {
     // A TV que não respondeu agora não diz que saiu do streaming: a olhada seguinte conta as duas.
@@ -320,14 +391,21 @@ export function podeTerAcabado(vendo) {
   Object.assign(vendo, { visto: tempoDa(vendo), peloRelogio: false });
 }
 
+/**
+ * Se a TV do que se acompanha conta o que toca nela: vale olhar mais vezes, menos quando a pausa já é longa. A `achada` é a do ajudante.js.
+ */
+export const contaEmTempoReal = ({ certo, emPausa, certoEm, olhou, posicao, achada }) =>
+  Boolean((certo || (emPausa && olhou - certoEm < PAUSA_LONGA)) && (posicao || achada?.conta));
+
 /** Se do episódio da vez só faltam os créditos. */
 export const nosCreditos = ({ partes, parte, visto }) => Boolean(partes[parte]) && visto >= partes[parte].ms * CREDITOS;
 
 /**
  * Como o episódio da mistura acabou nesta olhada, depois de ela passar: "ali", quando a TV chegou ao fim dele e já pode abrir o
  * seguinte; "fora", quando ele valeu, mas a pessoa saiu antes; null é que não acabou. Sem dizer o fim, a TV mostra que chegou a ele
- * quando, nos créditos, volta sozinha à tela inicial ou começa outro título no mesmo streaming. Se já fazia tempo que o celular
- * perguntava se ele tinha acabado, foi a pessoa que saiu. `vistas` são as partes que acabaram.
+ * quando, nos créditos, volta sozinha à tela inicial ou começa outro título no mesmo streaming. A pausa, por mais perto do fim que seja,
+ * não é ele (README.md, Decisões do Rafael). Se já fazia tempo que o celular perguntava se ele tinha acabado, foi a pessoa que saiu.
+ * `vistas` são as partes que acabaram.
  */
 export function comoAcabou(vendo, vistas, olhada) {
   if (!vendo.certoEm) return null;
@@ -335,9 +413,7 @@ export function comoAcabou(vendo, vistas, olhada) {
   const noStreaming = olhada.ligada !== false && servicoDa(olhada) === vendo.aberto;
   const ali = (vendo.certo || naInicial || noStreaming) && !saiu(vendo, olhada.em);
   const parada = olhada.tocando === false && !naInicial;
-  const parte = vendo.partes[vendo.parte];
-  const ponto = ali ? pontoDa(vendo, olhada) : null;
-  const chegou = ponto !== null && ((1 - ponto) * (olhada.duracao || parte.ms) <= NO_FIM || (parada && 1 - ponto <= PAROU_NO_FIM));
+  const chegou = ali && Boolean(pontoDa(vendo, olhada)?.noFim);
   const passouAdiante = ali && !vendo.certo && !parada && nosCreditos(vendo);
   if (!vistas.length && !chegou && !passouAdiante) return null;
   const saiuEla = !vendo.certo && olhada.em - vendo.perguntou > ATRASO_DO_FIM;

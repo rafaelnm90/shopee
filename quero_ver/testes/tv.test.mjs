@@ -1289,6 +1289,8 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await c.fiscalizar("a página do tópico, com a TV que não conta se está em pausa");
     await botao("Próximo", naEstante).click();
     const passou = Number((await c.chamada()).dados.em);
+    // O servidor já sabe do toque.
+    await naEstante.getByText(/^\S+ T1\sE1\. Abrindo n[ao] /).waitFor();
     assert.ok((await ajudante.olhar(passou, 0, 0, CALADA)).abrirNaTv.link);
     await botao("Parar", naEstante).click();
   }));

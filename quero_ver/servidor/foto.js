@@ -204,7 +204,7 @@ async function comecarAContar(banco, gaveta, quemVia, seguia, olhada, { t, episo
   // Sem o episódio na tela, vale o que já se acompanhava ou, sem isso, o seguinte dela.
   const primeiro = t.tipo === "filme" ? {} : episodio || daVez || oQueFalta(quemVia, t);
   if (!primeiro) return null;
-  const partes = filaDe(t, primeiro, ms);
+  const partes = filaDe(t, primeiro, { ms });
   const palpite = seguia?.duvida?.porque === "lugar";
   if (daVez && !mesmoEpisodio(daVez, primeiro)) await foiVerNaTv(banco, gaveta, { t, partes, trocar: true, ja: palpite ? 0 : null }, agora);
   else if (palpite && !daVez) await respondeu(banco, gaveta, { n: seguia.duvida.n, resposta: "outra" }, agora);

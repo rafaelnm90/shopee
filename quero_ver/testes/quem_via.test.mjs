@@ -41,7 +41,7 @@ test("três filmes seguidos sem ninguém dizer nada: cada um vai para Já vi qua
   await porNaLista(DUNA, MATRIX, ANEIS);
   // Sozinho, o celular só olha de 15 em 15 minutos.
   const achou = await olhar(12, TRES_FILMES(12));
-  assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna na TV", "12 min de 2h36. Marco sozinho quando acabar.", 60]);
+  assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna na TV", "12 min de 2h36. Marco sozinho quando acabar.", 20]);
   assert.deepEqual(achou.fixo.botoes.map(([nome]) => nome), ["Não sou eu"]);
   assert.deepEqual((await acompanhar(13, 460, TRES_FILMES)).avisos, [[156, "Duna foi para Já vi"]]);
   assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["visto", "visto", "visto"]);
@@ -203,7 +203,7 @@ test("a pergunta que ficou sem resposta não é feita de novo, e não segura o q
 test("o que pode ser outro título de mesmo nome não vai para a lista: o celular pergunta por cada um, e o Era eu marca depois", async () => {
   await porNaLista(...DUVIDOSOS);
   const achou = await olhar(12, TRES_FILMES(12));
-  assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna na TV?", "É você que está vendo? Sem resposta, guardo o que passar e pergunto no fim.", 60]);
+  assert.deepEqual([achou.fixo.titulo, achou.fixo.texto, achou.espera], ["Duna na TV?", "É você que está vendo? Sem resposta, guardo o que passar e pergunto no fim.", 20]);
   const noite = await acompanhar(13, 460, TRES_FILMES);
   assert.deepEqual(noite.avisos, [[156, "Era você vendo Duna?"]], "de madrugada, o celular não toca");
   assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["quero", "quero", "quero"]);

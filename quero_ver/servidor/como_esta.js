@@ -6,6 +6,7 @@
 import { sigla } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { UM_MINUTO, desligou } from "./contagem.js";
+import { SE_VOLTAR, VER_EM_TEMPO_REAL, podeVerEmTempoReal, teclaDoCartao } from "./controle.js";
 import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
 import { comoEstaAMistura } from "./mistura.js";
@@ -89,13 +90,18 @@ export function comoEsta(vendo) {
   if (desligou(vendo)) return comoFicou(vendo);
   if (vendo.duvida && vendo.certo) return perguntaDeAgora(vendo).texto;
   if (vendo.marcada) return `${vendo.duvida ? "Já guardei" : "Já marquei"}. Se vier outro episódio, sigo contando.`;
-  if (vendo.certo) return `${quanto(vendo.visto, parte.ms)}. Marco sozinho ${vendo.peloRelogio ? "pelo relógio: esta TV não me conta se está em pausa" : "quando acabar"}.`;
+  if (vendo.certo) return `${quanto(vendo.visto, parte.ms)}. Marco sozinho ${vendo.peloRelogio ? `pelo relógio: esta TV não me conta se está em pausa.${paraContar(vendo)}` : "quando acabar."}`;
   if (vendo.semTv === "outro-wifi") return `Parado em ${minutos(vendo.visto)}: o celular foi para outro Wi-Fi. Volto a contar quando ele voltar ao ${vendo.longe ? `Wi-Fi ${vendo.longe.wifi}` : "da TV"}.`;
   if (vendo.semTv) return porqueSemTv(vendo.semTv);
   if (vendo.outro) return "A TV está em outro título. Volto a contar quando este voltar.";
+  if (vendo.mandada) return `Em pausa, em ${minutos(vendo.visto)}. ${SE_VOLTAR}`;
+  if (vendo.emPausa && (vendo.posicao || vendo.visto >= UM_MINUTO)) return `Em pausa, em ${minutos(vendo.visto)}. Volto a contar quando você der o play.`;
   if (vendo.visto < UM_MINUTO) return vendo.pausado ? `Esperando começar ${ondeEle(vendo)}.` : `Esperando a TV entrar ${ondeEle(vendo)}.`;
   return `Parado em ${minutos(vendo.visto)}. Volto a contar quando ${vendo.pausado ? "você der o play" : `a TV estiver ${ondeEle(vendo)}`}.`;
 }
+
+/** Da TV que só tem o relógio, o que a pessoa faz para ela contar, se der. */
+const paraContar = ({ achada }) => (achada?.podeContar ? " Para ela contar, toque em Ver em tempo real no ajudante." : "");
 
 /** Se o episódio da vez é só o que se imagina: a TV não disse qual é, e a pessoa pode ter pulado algum. */
 export const soImagina = ({ partes, parte, duvida, marcada, disse, mistura }) => Boolean(partes[parte]?.episodio) && !duvida && !marcada && !disse && !mistura;
@@ -149,9 +155,12 @@ function oQueEspera(vendo) {
 /** Se esta TV está num streaming e nunca vai dizer o que passa nele, nem em pausa. */
 const nuncaConta = (olhada) => soOAplicativo(olhada) && Boolean(soOLugar({ ...olhada, tocando: null }));
 
+const PAROU_DE_DIZER = "Uma atualização do Google fez esta TV parar de me dizer em que aplicativo está.";
 /** O que a pessoa pode fazer para ele saber o que passa na TV que não conta. */
 function dica(olhada) {
-  if (naoDizOnde(olhada)) return "Uma atualização do Google fez esta TV parar de me dizer em que aplicativo está. Toque em Vamos assistir no Quero Ver: eu abro nela, conto o tempo e marco.";
+  const liga = "você liga uma opção nela uma vez só, e eu passo a saber o que está aberto, em que minuto está e se está em pausa.";
+  if (podeVerEmTempoReal(olhada) && olhada.depurou === false) return "Ela deixou de me contar em tempo real o que mostra. Toque em Ver em tempo real para ligar de novo.";
+  if (naoDizOnde(olhada)) return `${PAROU_DE_DIZER} Toque em ${podeVerEmTempoReal(olhada) ? `Ver em tempo real: ${liga}` : "Vamos assistir no Quero Ver: eu abro nela, conto o tempo e marco."}`;
   if (olhada.aFundo && olhada.tocando !== null) {
     return olhada.tocando ? "Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio." : "Em pausa. Não li na tela o nome de nada da sua lista.";
   }
@@ -160,8 +169,8 @@ function dica(olhada) {
 }
 
 /*
- * Os botões da tela do ajudante: {rotulo, abrir}, que abre este lugar do Quero Ver, ou {rotulo, ler}, que lê o nome na foto da tela da
- * TV (foto.js), com o {titulo, texto} de enquanto ele lê.
+ * Os botões da tela do ajudante: {rotulo, abrir}, que abre este lugar do Quero Ver, {rotulo, ler}, que lê o nome na foto da tela da TV
+ * (foto.js), com o {titulo, texto} de enquanto ele lê, e os do controle.js.
  */
 
 export const DIZER = { rotulo: "Dizer o que estou vendo", abrir: "#na-tv" };
@@ -171,12 +180,18 @@ export const lerNaTela = (rotulo) => ({
   ler: { titulo: "Lendo a tela da TV", texto: "Com o controle da TV, pause o que está vendo e deixe o nome aparecer. A foto da tela só serve para eu ler o nome: não fica guardada." },
 });
 
-/** O que ela pode fazer: responder se é ela, acertar o episódio que a TV não disse e, na que nunca conta, dizer o que vê ou deixar ler. */
+/**
+ * O que ela pode fazer: pausar ou dar o play, responder se é ela, acertar o episódio que a TV não disse e, na que não conta, ligar o que
+ * a faz contar, dizer o que vê ou deixar ler.
+ */
 function botoesDa(olhada, acompanhado) {
   const naoConta = nuncaConta(olhada);
-  const sabe = Boolean(oQueAcompanha(acompanhado)?.vendo);
+  const nela = oQueAcompanha(acompanhado);
+  const sabe = Boolean(nela?.vendo);
   return [
+    teclaDoCartao(olhada, Boolean(nela)),
     sabe && acompanhado.duvida && naFicha("Responder no Quero Ver", acompanhado.t),
+    podeVerEmTempoReal(olhada) && VER_EM_TEMPO_REAL,
     naoConta && olhada.tipo === "lg" && lerNaTela(sabe ? "Conferir na tela da TV" : "Ler o nome na tela da TV"),
     naoConta && !sabe && DIZER,
     sabe && soImagina(acompanhado) && naFicha("É outro episódio", acompanhado.t),

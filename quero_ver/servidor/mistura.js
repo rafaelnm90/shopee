@@ -12,7 +12,10 @@
 import { oEpisodio, quemViu } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
-import { CREDITOS, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, acabouNoRelogio, calouAgora, comoAcabou, desligou, nosCreditos, podeTerAcabado } from "./contagem.js";
+import {
+  CREDITOS, EM_TEMPO_REAL, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, acabouNoRelogio, calouAgora, comoAcabou, contaEmTempoReal, desligou, nosCreditos, oTempo, podeTerAcabado,
+} from "./contagem.js";
+import { SE_VOLTAR, rotuloDoParar, teclaDoAviso } from "./controle.js";
 import { ESPERA_ABRIR, aindaNaoEEle, endereco, entregar, estaAbrindo, podeAcordar } from "./entrega.js";
 import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
@@ -38,14 +41,17 @@ const PARAR = "chega";
 /* Começar e seguir. */
 
 /**
- * Um episódio da fila, conferido: {id, temporada, episodio, solto, ms, nome, servico: {s, nome}, link, video}. O `video` é o endereço que
- * já abre tocando, se houver.
+ * Um episódio da fila, conferido: {id, temporada, episodio, solto, ms, semIntervalos, nome, servico: {s, nome}, link, video}. O tempo é o
+ * do oTempo (contagem.js), e o `video`, o endereço que já abre tocando, se houver.
  */
 function itemDaFila(bruto) {
-  const { id, temporada, episodio, ms, nome, servico, link, video } = bruto || {};
-  const item = { id, ...oEpisodio(bruto || {}), ms, nome: texto(nome, 220), servico: { s: texto(servico?.s, 60), nome: texto(servico?.nome, 60) }, link: endereco(link), video: endereco(video) };
-  const certo = /^[a-z0-9-]{3,120}$/.test(id) && [temporada, episodio, ms].every(inteiro) && ms >= UM_MINUTO && item.nome && item.servico.s && item.servico.nome && item.link;
-  return certo ? item : null;
+  const { id, temporada, episodio, ms, semIntervalos = ms, nome, servico, link, video } = bruto || {};
+  const item = {
+    id, ...oEpisodio(bruto || {}), ...oTempo(bruto || {}), nome: texto(nome, 220), servico: { s: texto(servico?.s, 60), nome: texto(servico?.nome, 60) },
+    link: endereco(link), video: endereco(video),
+  };
+  const oNumero = [temporada, episodio, ms, semIntervalos].every(inteiro) && ms >= UM_MINUTO && semIntervalos <= ms;
+  return /^[a-z0-9-]{3,120}$/.test(id) && oNumero && item.nome && item.servico.s && item.servico.nome && item.link ? item : null;
 }
 
 /**
@@ -55,13 +61,13 @@ function itemDaFila(bruto) {
 async function daVez(banco, quemVia, mistura, { em, sinal, tv }, agora) {
   const titulos = new Map();
   for (let vez = mistura.vez + 1; vez < mistura.fila.length; vez++) {
-    const { id, ms, servico, ...item } = mistura.fila[vez];
+    const { id, servico, ...item } = mistura.fila[vez];
     const este = oEpisodio(item);
     if (!titulos.has(id)) titulos.set(id, tituloConferido(await lerItem(banco, `titulos/${id}`)));
     const t = titulos.get(id);
     if (!t || quemViu(t)(este)) continue;
     descalar(quemVia, { t, servicos: [servico] });
-    return { ...comecar(quemVia, { em, t, servicos: [servico], partes: [{ ...este, ms }], sinal }, agora), tv, mistura: { ...mistura, vez, pergunta: null } };
+    return { ...comecar(quemVia, { em, t, servicos: [servico], partes: [{ ...este, ...oTempo(item) }], sinal }, agora), tv, mistura: { ...mistura, vez, pergunta: null } };
   }
   return null;
 }
@@ -126,9 +132,13 @@ export async function seguirMistura(banco, gaveta, { em, vez } = {}, agora = Dat
  */
 export const naoLargaATv = (vendo, olhada) => vendo.mistura.pergunta !== "saiu" && (aindaNaoEEle(vendo, olhada) || nosCreditos(vendo));
 
-/** Se ela já esperou demais: a TV que não ligou, não abriu ou não voltou, ou a resposta da pessoa. */
+/**
+ * Se ela já esperou demais: a TV que não ligou, não abriu ou não voltou, ou a resposta da pessoa. O episódio em pausa continua na TV, e
+ * ela pode voltar a ele horas depois.
+ */
 function demorou(vendo, em) {
-  const { em: comecou, certoEm, antes, mistura, sinal } = vendo;
+  const { em: comecou, certoEm, antes, mistura, sinal, emPausa } = vendo;
+  if (emPausa && certoEm) return em - certoEm > SEM_SINAL;
   if (acabouNoRelogio(vendo)) return em - sinal > SEM_SINAL;
   return em - (certoEm ?? antes?.em ?? comecou) > (certoEm || mistura.pergunta ? MESMA_VEZ : ESPERA_ABRIR);
 }
@@ -141,7 +151,7 @@ async function passarAVez(banco, gaveta, quemVia, vendo, { vistas, olhada }, ago
   const avisos = await acabar(banco, gaveta, quemVia, vendo, agora);
   const seguinte = await daVez(banco, quemVia, vendo.mistura, { em, sinal: vendo.sinal, tv: vendo.tv }, agora);
   if (!seguinte) return { vendo, avisos: [...avisos, avisoDoFim(vendo.mistura)] };
-  Object.assign(seguinte, { noticia: agora, olhou: em });
+  Object.assign(seguinte, { noticia: agora, olhou: em, controla: vendo.controla });
   const { mistura } = seguinte;
   mistura.pergunta = acabou === "fora" ? "saiu" : em - vendo.sinal > SEM_SINAL ? "sinal" : null;
   if (mistura.pergunta === "sinal") avisos.push({ id: "mistura", ...oFixo(seguinte), botoes: [["Continuar", `segue-${mistura.vez}`]] });
@@ -160,9 +170,10 @@ function proximaOlhada(vendo) {
   const { certo, certoEm, abrir, antes, olhou, partes: [{ ms }], visto, posicao, mistura: { pergunta } } = vendo;
   if (pergunta || abrir || calouAgora(vendo)) return DE_PERTO;
   if (!certoEm) return olhou - antes.em < TROCANDO ? DE_PERTO : NO_MEIO;
-  if (!certo) return NO_MEIO;
+  const noMeio = contaEmTempoReal(vendo) ? EM_TEMPO_REAL : NO_MEIO;
+  if (!certo) return noMeio;
   const ate = (parte) => Math.ceil((ms * parte - visto) / 1000);
-  if (ate(CREDITOS) > 0) return Math.min(NO_MEIO, Math.max(DE_PERTO, ate(CREDITOS)));
+  if (ate(CREDITOS) > 0) return Math.min(noMeio, Math.max(DE_PERTO, ate(CREDITOS)));
   if (acabouNoRelogio(vendo)) return NO_MEIO;
   return posicao ? Math.min(DE_PERTO, Math.max(NO_FIM, ate(1))) : DE_PERTO;
 }
@@ -211,7 +222,7 @@ export function comoEstaAMistura(vendo) {
   if (certo && vendo.peloRelogio) return noRelogio(vendo);
   if (certo) return `${quanto(visto, ms)}.${depois}`;
   if (saiuDele(vendo)) return `Parei em ${minutos(visto)}, porque a TV saiu do episódio. Toque em Continuar para voltar a ele.`;
-  return `Em pausa, em ${minutos(visto)}.${depois}`;
+  return `Em pausa, em ${minutos(visto)}.${vendo.mandada ? ` ${SE_VOLTAR}` : depois}`;
 }
 
 /** Como vai na TV que não conta nada: só se tem o relógio, e quem diz que o episódio acabou é a pessoa (README.md, Decisões do Rafael). */
@@ -219,7 +230,8 @@ function noRelogio(vendo) {
   const { visto, mistura: { fila, vez }, partes: [{ ms }] } = vendo;
   const quando = acabouNoRelogio(vendo) ? "Se acabou" : `${quanto(visto, ms)}${visto < UM_MINUTO ? "" : ", pelo relógio"}. Quando acabar`;
   const seguinte = fila[vez + 1] ? `e eu abro ${fila[vez + 1].nome}` : "que é o último da fila";
-  return `${quando}, toque em ${rotuloDoSeguir(vendo)}, ${seguinte}. Esta TV não me conta quando acaba, nem se está em pausa.`;
+  const paraContar = vendo.achada?.podeContar ? " Para ela contar, toque em Ver em tempo real no ajudante." : "";
+  return `${quando}, toque em ${rotuloDoSeguir(vendo)}, ${seguinte}. Esta TV não me conta quando acaba, nem se está em pausa.${paraContar}`;
 }
 
 /** O nome do botão que mexe na TV. Na que não conta quando o episódio acaba, é por ele que a pessoa o diz. */
@@ -234,7 +246,7 @@ const oFixo = (vendo) => ({
   titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || (acabouNoRelogio(vendo) ? `${nomeDele(vendo)} acabou?`
     : jaPassa(vendo) ? `${nomeDele(vendo)} na TV` : "Sorteio automático"),
   texto: comoEstaAMistura(vendo),
-  botoes: [[rotuloDoSeguir(vendo), SEGUIR], ["Parar", PARAR]],
+  botoes: [...teclaDoAviso(vendo), [rotuloDoSeguir(vendo), SEGUIR], [rotuloDoParar(vendo.controla), PARAR]],
   abrir: "#lista",
 });
 

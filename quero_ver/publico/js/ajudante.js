@@ -184,7 +184,9 @@ export function ondeNaTv(t) {
 export const passaNo = (t, s) => nosAplicativos([ondeVer(t), ondeAlugar(t)].find((l) => l.length) || []).some((outro) => outro.s === s);
 
 /** O título e o tempo de cada parte, como o servidor os recebe. As `partes` são as do vendo.js. */
-const oQueVai = (t, partes) => ({ t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, solto, de, ate }) => ({ temporada, episodio, solto, ms: ate - de })) });
+const oQueVai = (t, partes) => ({
+  t, servicos: ondeNaTv(t), partes: partes.map(({ temporada, episodio, solto, de, ate, semIntervalos }) => ({ temporada, episodio, solto, ms: ate - de, semIntervalos })),
+});
 
 /** O toque dela: o ajudante deste celular olha a TV na hora. O de outro fica sabendo na próxima olhada dele. */
 function chamarOAjudante(em) {

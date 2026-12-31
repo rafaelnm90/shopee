@@ -81,7 +81,7 @@ test("a TV que já está no que ela escolheu não abre de novo, e a que a pessoa
   const doisEpisodios = { partes: episodios([1, 1]), servicos: DARK.onde.assinatura, abrir: { s: "netflix", link: LINK } };
   const noEpisodio = (episodio) => [{ ...SALA, ...tocando(NA_NETFLIX, "Dark", 20, 50, { temporada: 1, episodio }) }];
   await foiVer(DARK, doisEpisodios);
-  assert.deepEqual(await naTv(0, noEpisodio(1)), ["20 min de 50 min. Marco sozinho quando acabar.", 60, null]);
+  assert.deepEqual(await naTv(0, noEpisodio(1)), ["20 min de 50 min. Marco sozinho quando acabar.", 20, null]);
   await foiVer(DARK, { em: 100, ...doisEpisodios });
   assert.equal((await naTv(100, noEpisodio(2), { sessao: 100 }))[2].link, LINK, "noutro episódio, abre o que ela escolheu");
   // Com a TV que abre desligada, ela foi à outra e pôs o filme.

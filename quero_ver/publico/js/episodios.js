@@ -15,6 +15,8 @@ export const PARTE_VISTA = 0.8;
 export const MAIS_SEGUIDOS = 30;
 /** O tempo de um filme e de um episódio, em minutos, quando ninguém sabe dizer. */
 export const TEMPO_COMUM = { filme: 100, serie: 40 };
+/** Nos lugares de graça, os comerciais esticam o vídeo, uns 9 minutos a cada hora. */
+export const COM_INTERVALOS = 1.15;
 
 /** "1-3,5" vira o conjunto {1, 2, 3, 5}. */
 function abrirFaixas(texto) {

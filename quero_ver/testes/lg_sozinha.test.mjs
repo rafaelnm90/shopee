@@ -26,9 +26,9 @@ const PROCURANDO = "Quando aparecer na tela algo da sua lista que falta ver, eu 
 /** A tela de que a TV não dá a foto. */
 const NEGA = "java.io.IOException: 404 no such service or method";
 
-async function olhar(minuto, tv, versao = 11) {
+async function olhar(minuto, tv, versao = 11, teclas = []) {
   relogio(minuto);
-  const { status, dados } = await ajudante("olhou", { versao, sessao: null, tvs: [{ tv: LG.tv, tipo: "lg", apelido: "", aplicativos: { "com.wbd.stream": "HBO Max" } }], olhadas: [{ em: as(minuto), ...tv }] });
+  const { status, dados } = await ajudante("olhou", { versao, sessao: null, teclas: teclas.map(([acao, em]) => ({ tv: LG.tv, acao, em: as(em) })), tvs: [{ tv: LG.tv, tipo: "lg", apelido: "", aplicativos: { "com.wbd.stream": "HBO Max" } }], olhadas: [{ em: as(minuto), ...tv }] });
   assert.equal(status, 200);
   return dados;
 }
@@ -146,12 +146,42 @@ test("a pausa para a conta, e o play a retoma", async () => {
   assert.deepEqual(fixos.map(([minuto, , texto]) => [minuto, texto]).slice(1, 7), [
     [0, "Começou agora. Marco sozinho quando acabar."],
     [1, "N min de N min. Marco sozinho quando acabar."],
-    [20, "Parado em N min. Volto a contar quando você der o play."],
+    [20, "Em pausa, em N min. Volto a contar quando você der o play."],
     [30, "N min de N min. Marco sozinho quando acabar."],
     [60, "Começou agora. Marco sozinho quando acabar."],
     [61, "N min de N min. Marco sozinho quando acabar."],
   ]);
   assert.deepEqual(avisos, [[60, "Dark T1 E1 visto"]], "os 10 minutos de pausa não contam");
+});
+
+test("o Pausar e o Dar play do ajudante valem na hora, e a foto de depois diz como ela ficou", async () => {
+  await porNaLista(DARK);
+  const PARADA = doDark("T1 Ep.1", 10);
+  const textoDe = async (minuto, teclas) => (await olhar(minuto, NA_HBO, 15, teclas)).fixo.texto.replace(/ Se for outro .*/, "");
+  const [CONTANDO, PELO_AJUDANTE, PELA_FOTO] = [/^1\d min de 50 min\. Marco sozinho quando acabar\.$/, /^Em pausa, em 1\d min\. Para voltar, toque em Dar play no ajudante:/, /^Em pausa, em 1\d min\. Volto a contar quando você der o play\.$/];
+  await passar(0, 10, (m) => (m < 0.3 ? doDark("T1 Ep.1", m) : []), 15);
+
+  assert.match(await textoDe(10.3, [["pausar", 10.2]]), PELO_AJUDANTE);
+  await foto(10.4, []);
+  await foto(10.6, []);
+  assert.match(await textoDe(10.7), PELO_AJUDANTE, "sem os controles na tela, a foto não diz que ela voltou a tocar");
+  await foto(11, PARADA);
+  await foto(11.2, PARADA);
+  assert.match(await textoDe(11.3), PELA_FOTO);
+  // Daí em diante, quem dá o play com o controle da TV também é visto.
+  await foto(12, []);
+  await foto(12.2, []);
+  assert.match(await textoDe(12.3), CONTANDO);
+
+  // O play pelo ajudante não espera a foto seguinte, e a que mostra a pausa de novo vale mais que ele.
+  await foto(13, PARADA);
+  await foto(13.2, PARADA);
+  assert.match(await textoDe(13.3), PELA_FOTO);
+  assert.match(await textoDe(13.5, [["desligar", 13.4]]), PELA_FOTO, "o que ele não conhece não muda nada");
+  assert.match(await textoDe(13.7, [["tocar", 13.6]]), CONTANDO);
+  assert.match(await textoDe(14), CONTANDO);
+  await foto(14.5, PARADA);
+  assert.match(await textoDe(14.6), PELA_FOTO);
 });
 
 test("voltou ao catálogo: a conta para. Noutro título da lista, passa a ele; num que não é dela, espera e volta a procurar", async () => {
@@ -458,8 +488,8 @@ test("a foto velha não segura a conta, e o tempo solto na tela não é pausa", 
     await olhar(minuto, NA_HBO);
     await foto(minuto + 0.1, controles("DUNA", 20.1, 155));
   }
-  assert.equal((await olhar(0.35, NA_HBO)).fixo.texto, "Parado em 20 min. Volto a contar quando você der o play.");
-  assert.match((await olhar(2.35, NA_HBO)).fixo.texto, /^Parado em 20 min/);
+  assert.equal((await olhar(0.35, NA_HBO)).fixo.texto, "Em pausa, em 20 min. Volto a contar quando você der o play.");
+  assert.match((await olhar(2.35, NA_HBO)).fixo.texto, /^Em pausa, em 20 min/);
   // As fotos deixam de chegar: vale o que a TV conta, que é estar na HBO Max.
   for (const [minuto, texto] of [[3.35, "20 min de 2h35"], [4.35, "21 min de 2h35"]]) assert.equal((await olhar(minuto, NA_HBO)).fixo.texto.split(".")[0], texto);
   for (const minuto of [5, 5.2]) {

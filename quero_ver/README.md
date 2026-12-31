@@ -347,8 +347,19 @@ O mesmo código (`publico/`) abre de dois jeitos:
   marca nada no sorteio: na hora em que o episódio devia acabar, o celular pergunta, uma vez, e o Próximo marca e segue. A que volta
   sozinha à tela inicial no fim, e conta isso, passa sem toque nenhum. No título solto, o relógio continua marcando, com o Desfazer, e o
   app diz que é por ele.
+- No mesmo vídeo: "tem que ser em tempo real" e "eu queria [...] que você conseguisse ver da TV, para você visualizar melhor em qual
+  minutagem que eu estou mesmo, se eu pausei ou não". Por isso, da versão 15 do ajudante em diante, a Google TV conta o aplicativo, o
+  minuto e a pausa pela depuração dela, que a pessoa liga uma vez, com os passos do botão Ver em tempo real, e o celular a olha de 20 em
+  20 segundos. O tempo do episódio passa a ser o do vídeo: o da ficha, em lugar de graça, tem uma folga para os comerciais, e o app dizia
+  29 minutos do que tem 24. Nos comerciais a conta espera. A pausa nunca é o fim, por mais perto dele que seja, e o sorteio espera por ela
+  até 4 horas; o episódio que acaba antes do tempo da ficha, ou passa dele, vale pelo que a TV mostra.
+- Também nele: "às vezes até ter um controle [da] TV por aqui também [...] via uma notificação no topo e eu pausar, dar play, ou entrar
+  aqui dentro também". Por isso o Pausar e o Dar play ficam no aviso do alto do celular e no cartão de cada TV, no ajudante, nas quatro
+  marcas. Na que não conta se está em pausa, vale o que a pessoa mandou por ali, e ele avisa que não fica sabendo do play dado pelo
+  controle da TV. Ao lado do Pausar, o Parar do aviso confundiria: ele se chama Encerrar.
 - 30/12/2026, com a Claro tv+ aberta na Google TV: "ele fala [que] não conhece". Desde uma atualização do Google, muitas dessas TVs dão
   sempre o nome do serviço do controle no lugar do aplicativo que está na tela. O cartão diz isso, e não que falta conhecer um aplicativo.
+  Com a leitura em tempo real ligada, ele diz o aplicativo de verdade, também nos canais ao vivo, com o nome do canal, se a TV o der.
 
 ## Onde fica cada coisa
 
@@ -374,9 +385,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
   pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
 - `servidor/como_esta.js`: como está, em palavras, o que ele acompanha e cada TV: o aviso que fica no celular, a ficha do título e o
   cartão de cada TV na tela dele.
-- `servidor/a_fundo.js`: o aplicativo da Fire TV que não conta o que toca. O que o ajudante deve ler nele e o que se tira disso. As
-  leituras ficam na tabela `leituras`, para aprender como cada aplicativo se mostra, com o que ela respondeu quando se quis abrir um
-  episódio nela: na linha `abrir em <site>`, o aplicativo que o abriu ou os endereços que o do streaming abre.
+- `servidor/controle.js`: o Pausar e o Dar play, no aviso e no cartão, o que vale na TV que não conta se está em pausa, e o botão Ver em
+  tempo real, com os passos para a pessoa ligar a depuração da Google TV e o que dizer conforme o que acontecer.
+- `servidor/a_fundo.js`: o aplicativo da Fire TV, ou da Google TV com a depuração ligada, que não conta o que toca. O que o ajudante deve
+  ler nele e o que se tira disso; no que conta o ponto, mas não de quanto é o vídeo, a tela em pausa o diz. As leituras ficam na tabela
+  `leituras`, para aprender como cada aplicativo se mostra, com o que ela respondeu quando se quis abrir um episódio nela: na linha
+  `abrir em <site>`, o aplicativo que o abriu ou os endereços que o do streaming abre. E, na linha `depuração de <TV>`, o que a Google TV
+  disse quando a pessoa ligou a leitura: a marca, o modelo e os aplicativos que tem, ou por que não deu.
 - `servidor/foto.js`: a TV que nunca conta o que toca, como a LG. O nome sai de uma foto da tela dela: a IA copia o que está escrito, e
   este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. Na foto que o servidor pede
   sozinho, ele diz também em que parte do streaming a TV está: o perfil, o menu, a página de um título ou o vídeo. A foto não fica
@@ -439,9 +454,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
   `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em `tv/`,
   que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca, e a foto da tela; a Google TV e a Fire TV, também o
-  título e o ponto, nos streamings que os dizem. E, de hora em hora, em qual Wi-Fi está, menos a Samsung e a Google TV que não o souber
-  dizer. Nos streamings que não dizem o título, a `AFundo.java` lê na Fire TV o som, as partes do aplicativo e o que está
-  escrito na tela dele, só com os comandos que já vêm nela. Essas duas também acordam e abrem um episódio pelo endereço dele: a Google TV
+  título, a pausa e o ponto, nos streamings que os dizem. E, de hora em hora, em qual Wi-Fi está, menos a Samsung e a Google TV que não o
+  souber dizer. A `Android.java` é o que essas duas têm em comum: a TV vista pela depuração da rede, na porta 5555, só com os comandos que
+  já vêm nela. A Google TV só fala por ela depois que a pessoa a liga; antes disso, e quando ela não atende, valem o controle e o Cast.
+  Nos streamings que não dizem o título, a `AFundo.java` lê nas duas o som, as partes do aplicativo e o que está escrito na tela dele.
+  Todas recebem o pausar e o play, cada uma do seu jeito. Essas duas também acordam e abrem um episódio pelo endereço dele: a Google TV
   o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e manda abrir nele. Na LG, ele faz
   os pedidos que o servidor escreve, de uma lista curta que ele mesmo confere. Na tela do ajudante (`Tela.java`), cada TV é um
   `Cartao.java`, que mostra o que o servidor manda, e o `Cartoes.java` os separa, as de perto e as outras. O `quero_ver_ajudante.yml`, no
@@ -532,6 +549,15 @@ no `listApps`), mas não como ele deve vir escrito. Por isso o `lg.js` o manda d
 tocando e, no meio, o da página, e a foto da tela diz qual serviu: fica na gaveta `lg`, nos `segredos`. O que a TV respondeu a cada um
 está nas `leituras`, nas linhas `abrir em <aplicativo>, <endereço> <jeito>`. Na HBO Max de verdade, o endereço do vídeo inteiro abriu o
 aplicativo, passou pela escolha do perfil e parou na página inicial (28/12/2026). O campo dela é o `contentTarget`.
+
+A Google TV dizia o aplicativo da tela pelo mesmo caminho do controle remoto. Desde a versão 7.1 do serviço dele, ela dá sempre o nome do
+próprio serviço ([relato no Home Assistant](https://github.com/home-assistant/core/issues/199498), visto aqui em 28/12/2026), e o Cast só
+fala dos aplicativos que deixam: numa TV de verdade, só o YouTube apareceu. Resta a depuração, que conta tudo o que o Android sabe do
+aplicativo da frente: o nome dele e a sessão de mídia, com o título, se toca ou está em pausa e o ponto, mas não de quanto é o vídeo. O
+tocador que chegou ao fim fica "parado", com o ponto no último segundo, e é assim que se sabe que acabou. Quase todas abrem a porta com a
+Depuração USB ligada; umas poucas só têm a depuração por Wi-Fi, com um código, que o ajudante ainda não sabe usar. O nome de cada item
+dos menus muda de marca para marca, e por isso os passos do botão trazem os outros nomes. O que cada aplicativo conta nela está na gaveta
+`tv-cru`, nos `segredos`.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB

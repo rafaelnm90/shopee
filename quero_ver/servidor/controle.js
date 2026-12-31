@@ -1,0 +1,126 @@
+/**
+ * O controle da TV no ajudante, da versão 15 em diante (README.md, Decisões do Rafael): o Pausar e o Dar play, na tela dele e no aviso
+ * que fica no celular, e o convite para a Google TV contar em tempo real o que mostra (GoogleTv.java).
+ *
+ * A tecla vai direto do celular à TV, e daqui só se sabe dela na olhada seguinte. A TV que conta se está em pausa já diz no que deu. Da
+ * que não conta, vale o que a pessoa mandou, até a TV mostrar outra coisa: a gaveta `teclas` guarda a última de cada uma, {tv: {acao,
+ * em, app}}, com a hora dela e o aplicativo que estava na frente.
+ */
+
+import { lerJson } from "./segredos.js";
+import { emEspera, inteiro, mostrando, naoDizOnde, texto } from "./tv.js";
+
+const CONTROLA = 15;
+/** Se o ajudante desta versão aperta as teclas e lê a Google TV pela depuração. */
+export const sabeControlar = (versao) => versao >= CONTROLA;
+
+const MAIS_TECLAS = 20;
+/** As duas teclas, como o ajudante as chama, com o rótulo do botão e o que ele diz enquanto a TV não atende. */
+const TECLAS = { pausar: { rotulo: "Pausar", fazendo: "Pausando…" }, tocar: { rotulo: "Dar play", fazendo: "Dando play…" } };
+const aDaVez = (emPausa) => (emPausa ? "tocar" : "pausar");
+
+/* As teclas que a pessoa apertou. */
+
+/**
+ * Passa a última `tecla` de uma TV por uma olhada nela: a que a pessoa pausou por aqui, e não conta isso, fica em pausa, com o `mandada`.
+ * Devolve se a tecla ainda diz algo. A foto da LG de depois dela (lg.js) já mostra como a TV ficou.
+ */
+function aindaVale(tecla, olhada) {
+  const { erro, ligada, app, tocando, tela } = olhada;
+  if (erro) return true;
+  tecla.app ??= app;
+  if (ligada === false || app !== tecla.app || tocando !== null) return false;
+  const jaNaFoto = tela?.em > tecla.em;
+  if (tecla.acao === "pausar") {
+    if (jaNaFoto && tela.parado) return false;
+    Object.assign(olhada, { tocando: false, mandada: true });
+    return true;
+  }
+  if (jaNaFoto || !tela?.parado) return false;
+  olhada.tela = { ...tela, parado: false };
+  return true;
+}
+
+/** Passa pelas `olhadas` as teclas `apertadas` no ajudante desde a última vez, [{tv, acao, em}], cada coisa na sua hora. */
+export async function comAsTeclas(gaveta, apertadas, olhadas) {
+  const antes = (await lerJson(gaveta, "teclas")) || {};
+  const teclas = structuredClone(antes);
+  const novas = (Array.isArray(apertadas) ? apertadas : []).slice(-MAIS_TECLAS)
+    .map((tecla) => ({ tv: texto(tecla?.tv, 80), acao: tecla?.acao, em: inteiro(tecla?.em) })).filter(({ tv, acao, em }) => tv && Object.hasOwn(TECLAS, acao) && em);
+  for (const cada of [...novas, ...olhadas].sort((a, b) => a.em - b.em)) {
+    if (cada.acao) teclas[cada.tv] = { acao: cada.acao, em: cada.em };
+    else if (teclas[cada.tv] && !aindaVale(teclas[cada.tv], cada)) delete teclas[cada.tv];
+  }
+  if (JSON.stringify(teclas) !== JSON.stringify(antes)) await gaveta.guardar("teclas", JSON.stringify(teclas));
+}
+
+/** Esta TV recebeu algo novo para abrir: a pausa de antes já não é dela. */
+export async function esquecerATecla(gaveta, tv) {
+  const { [tv]: tecla, ...outras } = (await lerJson(gaveta, "teclas")) || {};
+  if (tecla) await gaveta.guardar("teclas", JSON.stringify(outras));
+}
+
+/* Os botões. */
+
+/**
+ * No aviso que fica no celular, o botão que pausa ou dá o play na TV em que está o que se acompanha, [rótulo, ação, tv], numa lista, ou
+ * nada.
+ */
+export function teclaDoAviso({ controla, achada, tv, certo, emPausa }) {
+  if (!controla || achada?.tv !== tv || !(certo || emPausa)) return [];
+  const acao = aDaVez(emPausa);
+  return [[TECLAS[acao].rotulo, acao, tv]];
+}
+
+/** Ao lado do Pausar, um "Parar" confundiria: ali, o botão que encerra tem outro nome. */
+export const rotuloDoParar = (controla) => (controla ? "Encerrar" : "Parar");
+
+/**
+ * O mesmo botão no cartão de uma TV ligada, {rotulo, tecla, fazendo}, ou null. A que não diz nem em que aplicativo está pode estar em
+ * qualquer coisa: nela, só com o que se acompanha na tela, `nela`.
+ */
+export function teclaDoCartao(olhada, nela) {
+  const passando = naoDizOnde(olhada) ? nela : mostrando({ ...olhada, tocando: null });
+  if (!olhada.controla || emEspera(olhada) || !passando) return null;
+  const tecla = aDaVez(olhada.tocando === false);
+  return { ...TECLAS[tecla], tecla };
+}
+
+/** O que se diz da TV que a pessoa pausou por aqui e que, com o play dado pelo controle dela, não conta que voltou. */
+export const SE_VOLTAR = "Para voltar, toque em Dar play no ajudante: se for pelo controle da TV, eu não fico sabendo.";
+
+/* A Google TV em tempo real. */
+
+/** Se esta é uma Google TV que ainda não conta tudo, mas pode contar: a pessoa liga a depuração dela uma vez. */
+export const podeVerEmTempoReal = ({ tipo, controla, depurou }) => Boolean(tipo === "google" && controla && depurou !== true);
+
+/**
+ * O botão que ensina a ligá-la, {rotulo, depurar}, com o que a tela do ajudante diz antes e depois de tentar (Tela.java): `aceitou`,
+ * `recusou`, `fechada`, a TV que não abriu a porta, e `sumiu`, a que não respondeu. Cada marca chama os itens de um jeito.
+ */
+export const VER_EM_TEMPO_REAL = {
+  rotulo: "Ver em tempo real",
+  depurar: {
+    titulo: "Ligue uma opção na TV, uma vez só",
+    texto: [
+      "Com ela, esta TV me conta o que está aberto, em que minuto está e se está em pausa. Com o controle da TV:",
+      "1. Entre em Configurações, a engrenagem, e depois em Sistema. Em algumas TVs, Sistema se chama Preferências do dispositivo.",
+      "2. Entre em Sobre e aperte OK 7 vezes em Versão do SO Android TV. Em algumas, esse item se chama Versão do Android TV OS, Build ou Compilação.",
+      "3. Volte uma tela, entre em Opções do desenvolvedor, ligue a Depuração USB e confirme.",
+      "Depois, toque em Já liguei e olhe para a TV, que vai perguntar se permite.",
+    ].join("\n\n"),
+    rotulo: "Já liguei",
+    aceitou: { titulo: "Pronto!", texto: "Agora esta TV me conta em tempo real o que está aberto, em que minuto está e se está em pausa. Você não precisa fazer isso de novo.", rotulo: "Ver as TVs" },
+    recusou: { titulo: "Ela não aceitou", texto: "Quando a TV perguntar se permite a depuração, marque primeiro a caixinha Sempre permitir e só depois escolha Permitir ou OK.", rotulo: "Tentar de novo" },
+    fechada: {
+      titulo: "A TV ainda não deixou",
+      texto: [
+        "Confira se a Depuração USB ficou ligada, em Configurações, Sistema, Opções do desenvolvedor. Se houver ali também uma Depuração por Wi-Fi, de rede ou ADB, ligue.",
+        "Com tudo ligado, tire a TV da tomada por 10 segundos, ligue de novo e tente outra vez.",
+        "Se ainda não der, esta TV não abre isso para o celular, e eu continuo contando como antes.",
+      ].join("\n\n"),
+      rotulo: "Tentar de novo",
+    },
+    sumiu: { titulo: "Não achei a TV", texto: "Ligue a TV, com o celular no mesmo Wi-Fi dela, e tente de novo.", rotulo: "Tentar de novo" },
+  },
+};
