@@ -20,8 +20,10 @@ const MAIS_TECLAS = 20;
 /** As que dizem como a TV deve ficar, como o ajudante as chama, com o rótulo e o que o botão em letras diz enquanto ela não atende. */
 const DA_PAUSA = { pausar: { rotulo: "Pausar", fazendo: "Pausando…" }, tocar: { rotulo: "Dar play", fazendo: "Dando play…" } };
 const aDaVez = (emPausa) => (emPausa ? "tocar" : "pausar");
+/** Na que não diz se toca, é uma tecla só que troca uma coisa pela outra, como em muitos controles. */
+const TROCAR = { rotulo: "Pausar ou dar play" };
 /** As três teclas, na ordem do controle, {tecla, rotulo}: o rótulo é para quem não vê o desenho. */
-const asTres = (daVez) => [{ tecla: "voltar", rotulo: "Voltar" }, { tecla: daVez, rotulo: DA_PAUSA[daVez].rotulo }, { tecla: "adiantar", rotulo: "Avançar" }];
+const asTres = (daVez) => [{ tecla: "voltar", rotulo: "Voltar" }, { tecla: daVez, rotulo: (DA_PAUSA[daVez] || TROCAR).rotulo }, { tecla: "adiantar", rotulo: "Avançar" }];
 
 /* As teclas que a pessoa apertou. */
 
@@ -85,14 +87,15 @@ export const rotuloDoParar = (controla) => (controla ? "Encerrar" : "Parar");
 
 /**
  * O cartão de uma TV ligada, {controle, botoes}, com as mesmas teclas: os `botoes` são os outros, e a tecla em letras é {rotulo, tecla,
- * fazendo}. Com o que se acompanha na tela dela, é igual ao aviso. Sem isso, vale o que ela mostra: a que não diz nem em que aplicativo
- * está pode estar em qualquer coisa, e o vídeo que parou já não toca.
+ * fazendo}. Com o que se acompanha na tela dela, é igual ao aviso. Sem isso, vale o que ela mostra: o vídeo que parou já não toca, e a que
+ * não diz nem em que aplicativo está pode estar em qualquer coisa.
  */
 export function controleNoCartao(olhada, acompanhado, botoes) {
   const nela = Boolean(acompanhado) && naTela(acompanhado);
-  const emAlgo = !emEspera(olhada) && !naoDizOnde(olhada) && !olhada.parou && mostrando({ ...olhada, tocando: null });
-  if (!olhada.controla || !(nela || emAlgo)) return { botoes };
-  const tecla = aDaVez(olhada.tocando === false);
+  const calada = naoDizOnde(olhada);
+  const emAlgo = !emEspera(olhada) && !calada && !olhada.parou && mostrando({ ...olhada, tocando: null });
+  if (!olhada.controla || !(nela || emAlgo || (calada && olhada.desenha))) return { botoes };
+  const tecla = nela || emAlgo ? aDaVez(olhada.tocando === false) : "trocar";
   return olhada.desenha ? { controle: asTres(tecla), botoes } : { botoes: [{ ...DA_PAUSA[tecla], tecla }, ...botoes] };
 }
 

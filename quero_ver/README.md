@@ -398,7 +398,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - Na mesma mensagem: "botões igual do controle mesmo, uma setinha [...] do play, 2 traços do pause, um para passar para frente, um para
   voltar para trás". Por isso, da versão 17 do ajudante em diante, o cartão da TV e o aviso do alto do celular têm as três teclas em
   desenho, com a do meio em destaque, também no aviso fechado, onde os botões em letras não aparecem. O voltar e o avançar andam o que o
-  aplicativo da TV andaria com o controle dela, e os toques seguidos vão juntos.
+  aplicativo da TV andaria com o controle dela, e os toques seguidos vão juntos. Na Google TV que não diz nem em que aplicativo está, a do
+  meio é uma só para pausar e tocar.
 - 01/01/2027, num vídeo da ordem de uma série: "lançaram no cinema (…) alguns episódios da série (…). Não faz sentido". O TMDB guarda como
   filme cada temporada, e cada punhado de episódios, que os cinemas passam antes da TV. Em qualquer franquia, esse filme sai da ordem: o
   nome dele diz a temporada, ou é o dela, pouco antes de ela chegar à TV. O que não passa na série, como um especial ou um final feito para

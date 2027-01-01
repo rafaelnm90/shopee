@@ -176,12 +176,12 @@ final class Cartao extends LinearLayout {
 
     /**
      * Uma tecla do controle da TV, {tecla, rotulo}, só com o desenho: o rótulo é para quem não vê a tela. As setas ficam prontas para o
-     * toque seguinte; a do meio, que pausa ou toca, espera a olhada dizer como a TV ficou.
+     * toque seguinte; a do meio, que pausa ou toca, espera a olhada que vem depois dela, e que diz como a TV ficou, se ela contar.
      */
     private void porATecla(JSONObject qual) {
         Tecla tecla = Tecla.de(qual.optString("tecla"));
         if (tecla == null) return;
-        boolean doMeio = tecla.daPausa();
+        boolean doMeio = !tecla.anda();
         ImageButton botao = new ImageButton(getContext());
         botao.setImageResource(Pecas.desenhoDa(tecla));
         botao.setImageTintList(getContext().getColorStateList(doMeio ? R.color.tinta : R.color.texto));

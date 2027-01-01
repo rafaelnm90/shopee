@@ -43,10 +43,9 @@ abstract class Android extends Tv {
     private static final Set<Integer> TOCANDO = Set.of(3, 4, 5);
 
     private static final String APERTAR = "input keyevent ";
-    /** As teclas do controle, pelo nome que o Android dá a cada uma, e a que troca o tocar pelo pausar. */
-    private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEYCODE_MEDIA_PLAY", Tecla.PAUSAR, "KEYCODE_MEDIA_PAUSE",
+    /** As teclas do controle, pelo nome que o Android dá a cada uma. */
+    private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEYCODE_MEDIA_PLAY", Tecla.PAUSAR, "KEYCODE_MEDIA_PAUSE", Tecla.TROCAR, "KEYCODE_MEDIA_PLAY_PAUSE",
             Tecla.VOLTAR, "KEYCODE_MEDIA_REWIND", Tecla.ADIANTAR, "KEYCODE_MEDIA_FAST_FORWARD");
-    private static final String TROCAR = "KEYCODE_MEDIA_PLAY_PAUSE";
     /** Quantas vezes se confere se o aplicativo atendeu, antes de tentar a que troca. */
     private static final int CONFERIDAS = 3;
 
@@ -118,7 +117,7 @@ abstract class Android extends Tv {
             Object tocando = contar(adb.rodar(O_QUE_MOSTRA)).get("tocando");
             if (tocando == null || tocando.equals(tecla == Tecla.TOCAR)) return;
         }
-        adb.rodar(APERTAR + TROCAR);
+        adb.rodar(APERTAR + TECLAS.get(Tecla.TROCAR));
     }
 
     /** "Awake", acordada; "Dreaming", na tela de descanso; "Asleep" e "Dozing", dormindo. Vazio é não ter dito. */

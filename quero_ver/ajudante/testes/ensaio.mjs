@@ -4,8 +4,9 @@
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, acordar a TV com o toque, pôr também uma LG de mentira, ler o nome
  *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na
  *   tela de uma Fire TV de mentira e passar uma mistura nela, tirar as duas e desligar o ajudante;
- * - "tempo": apertar as teclas do controle da TV no aviso e no cartão, ligar a leitura em tempo real dela, respondendo à pergunta que ela
- *   faz, deixar a TV passar uma mistura sozinha, com uma pausa mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
+ * - "tempo": apertar as teclas do controle da TV no aviso e no cartão, também na que não diz em que aplicativo está, ligar a leitura em
+ *   tempo real dela, respondendo à pergunta que ela faz, deixar a TV passar uma mistura sozinha, com uma pausa mais comprida que o
+ *   episódio, e ligar de novo a que esqueceu o celular;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
@@ -512,7 +513,6 @@ async function porAsSeries(...quais) {
   await dono("POST", "trocar", { desde: 0, mudancas: series.map((t) => ({ id: `titulos/${t.id}`, dados: t, mudou: Date.now() })) });
   return series;
 }
-/** O tocador fechado de vez não conta mais o que tocava. */
 /** Toca tantas vezes seguidas na tecla que está neste lugar da tela, sem esperar entre uma e outra. */
 const tocarSeguido = ({ x, y }, vezes) => celular.shell(Array(vezes).fill(`input tap ${x} ${y}`).join("; "));
 /** Se as `teclas` do controle da TV estão todas à vista e inteiras: elas são redondas, e a que sai cortada fica mais baixa do que larga. */
@@ -537,6 +537,7 @@ async function conferirAsTeclas(aviso, teclas) {
     }
   }
 }
+/** O tocador fechado de vez não conta mais o que tocava. */
 const fecharOTocador = () => tv.shell("am force-stop quero.ver.tocador; input keyevent HOME");
 /** A TV emulada dorme, e o controle dela já sabe. */
 async function dormirATv() {
@@ -822,6 +823,30 @@ if (ligou && TRECHO === "tempo") {
     conferir("sem tirar da pausa", noTocador().estado === EM_PAUSA);
   });
 
+  await parte("a TV que não diz em que aplicativo está tem uma tecla só para pausar e tocar", async () => {
+    // O serviço do controle das Google TVs de hoje só diz o nome dele (servidor/tv.js). O da TV emulada é mais antigo, e ainda diz o resto.
+    const comoVeio = casa.mundo.ouvir;
+    casa.mundo.ouvir = (caminho, corpo) => {
+      if (caminho !== "/api/ajudante/olhou") return corpo;
+      const dito = JSON.parse(corpo);
+      for (const olhada of dito.olhadas) if (olhada.app) olhada.app = "com.google.android.tv.remote.service";
+      return JSON.stringify(dito);
+    };
+    try {
+      await abrirOAjudante();
+      await tocarRolando(/^Pausar ou dar play$/, 60);
+      await ate("a TV voltou a tocar", () => noTocador().estado === TOCANDO, 30);
+      await esperar(6000);
+      await rolarAte(/^Ver em tempo real$/, 60);
+      celular.foto("a tecla que pausa e toca");
+      conferir("o cartão tem as teclas, inteiras", temAsTeclas(["Voltar", "Pausar ou dar play", "Avançar"]), celular.escrito());
+      await tocarRolando(/^Pausar ou dar play$/, 60);
+      await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
+    } finally {
+      casa.mundo.ouvir = comoVeio;
+    }
+  });
+
   const lendo = await parte("ligar a leitura da Google TV: ela pergunta se permite, e o cartão passa a dizer o que está nela", async () => {
     // A pergunta vem no idioma da TV, e é em português que o celular fala dela.
     tv.shell("cmd locale set-app-locales com.android.systemui --user 0 --locales pt-BR");
@@ -835,13 +860,17 @@ if (ligou && TRECHO === "tempo") {
     await ate("o celular diz que deu certo", async () => {
       const naTela = tv.tela();
       const sim = naTela.find(({ texto }) => /^(Permitir|Allow|OK)$/i.test(texto));
-      if (!sim) return celular.tela().find(({ texto }) => texto === VER_EM_TEMPO_REAL.depurar.aceitou.titulo)?.texto;
+      const caixinha = naTela.find((no) => no.classe === "CheckBox");
+      if (!caixinha) {
+        // O sistema da TV também tem recados, com um OK, que tampam a tela.
+        if (sim?.texto === "OK") await tv.tocarEm(sim);
+        return celular.tela().find(({ texto }) => texto === VER_EM_TEMPO_REAL.depurar.aceitou.titulo)?.texto;
+      }
       perguntas++;
       dizer("a pergunta na TV:", tv.escrito(), "| no celular:", celular.escrito());
       tv.foto(`a pergunta na TV ${perguntas}`);
       celular.foto(`olhe para a TV que pergunta ${perguntas}`);
-      const caixinha = naTela.find((no) => no.classe === "CheckBox");
-      conferir("a caixinha tem o nome que o celular diz", /^Sempre permitir/.test(caixinha?.texto), caixinha?.texto);
+      conferir("a caixinha tem o nome que o celular diz", /^Sempre permitir/.test(caixinha.texto), caixinha.texto);
       // Na primeira vez, a pessoa se esquece dela.
       if (perguntas > 1) await tv.tocarEm(caixinha);
       await tv.tocarEm(sim);

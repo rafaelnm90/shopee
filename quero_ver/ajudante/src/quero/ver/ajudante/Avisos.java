@@ -34,8 +34,9 @@ final class Avisos {
     private static final String TROCOU = "trocou";
     private static final String VERSAO = "versao";
     private static final String PARADO = "parado";
-    /** O lugar de cada tecla no aviso: a que toca e a que pausa são a mesma, a do meio. */
-    private static final Map<Tecla, Integer> LUGARES = Map.of(Tecla.VOLTAR, R.id.voltar, Tecla.TOCAR, R.id.meio, Tecla.PAUSAR, R.id.meio, Tecla.ADIANTAR, R.id.adiantar);
+    /** O lugar de cada tecla no aviso: a que toca, a que pausa e a que troca são a mesma, a do meio. */
+    private static final Map<Tecla, Integer> LUGARES = Map.of(Tecla.VOLTAR, R.id.voltar, Tecla.TOCAR, R.id.meio, Tecla.PAUSAR, R.id.meio, Tecla.TROCAR, R.id.meio,
+            Tecla.ADIANTAR, R.id.adiantar);
 
     /** A última frase de relance, que dá lugar à seguinte. */
     private static Toast relance;

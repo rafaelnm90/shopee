@@ -54,7 +54,7 @@ final class GoogleTv extends Android {
     /** O que este controle diz saber fazer: ping, botões, texto, ligar, volume e links. É o "texto" que faz a TV dizer o aplicativo da frente. */
     private static final int RECURSOS = 1 | 2 | 4 | 32 | 64 | 512;
     /** As teclas do controle remoto, pelo número que o Android dá a cada uma, e o toque curto. */
-    private static final Map<Tecla, Integer> TECLAS = Map.of(Tecla.TOCAR, 126, Tecla.PAUSAR, 127, Tecla.VOLTAR, 89, Tecla.ADIANTAR, 90);
+    private static final Map<Tecla, Integer> TECLAS = Map.of(Tecla.TOCAR, 126, Tecla.PAUSAR, 127, Tecla.TROCAR, 85, Tecla.VOLTAR, 89, Tecla.ADIANTAR, 90);
     /**
      * A de ligar e desligar: a que só acorda, a TV ignora. Vai apenas à que acabou de dizer que está desligada, como faz o Home Assistant
      * (https://pypi.org/project/homeassistant/, androidtv_remote).

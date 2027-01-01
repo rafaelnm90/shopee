@@ -11,7 +11,7 @@ import quero.ver.ajudante.tv.Tecla;
 /** As peças de que a tela do ajudante é feita, com as cores e a letra do Quero Ver. */
 final class Pecas {
     private static final Map<Tecla, Integer> DESENHOS = Map.of(Tecla.VOLTAR, R.drawable.voltar, Tecla.TOCAR, R.drawable.tocar, Tecla.PAUSAR, R.drawable.pausar,
-            Tecla.ADIANTAR, R.drawable.adiantar);
+            Tecla.TROCAR, R.drawable.trocar, Tecla.ADIANTAR, R.drawable.adiantar);
 
     private final Context contexto;
 

@@ -279,7 +279,7 @@ final class Vigia {
         synchronized (porApertar) {
             Integer vezes = porApertar.remove(qual);
             if (vezes == null) return false;
-            if (!mandar(contexto, nome, tecla, tecla.daPausa() ? 1 : vezes)) Avisos.deRelance(contexto, "A TV não atendeu. Use o controle dela.");
+            if (!mandar(contexto, nome, tecla, tecla.anda() ? vezes : 1)) Avisos.deRelance(contexto, "A TV não atendeu. Use o controle dela.");
             return true;
         }
     }

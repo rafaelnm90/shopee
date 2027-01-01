@@ -17,13 +17,14 @@ export const DA_IA = "Em Londres, uma mulher toca um café que ninguém visita. 
 /**
  * Sobe a casa, com o `aplicativo` do ajudante que o celular baixa, {corpo, versao}, se houver. A de quem foi convidado usa as chaves do
  * banco `comum`, o de outra casa. No meio do teste, `mundo.mudar` troca um título do TMDB, `mundo.claro` é o que o Claro tv+ tem, ou a
- * promessa disso, `mundo.fora` tira a internet do celular, `mundo.pedidos` e `mundo.respondidos` são os que chegaram e os que já tiveram
- * resposta, `mundo.arquivos` são os arquivos do app que estão no ar, `mundo.relogio(hora)` é a batida do relógio do Worker,
- * `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço de avisos do celular e `mundo.ia(pedido)` é o que a IA responde ao que
- * o servidor lhe dá: o trecho de um artigo ou, em partes, a pergunta e a foto da tela da TV.
+ * promessa disso, `mundo.fora` tira a internet do celular, `mundo.ouvir(caminho, corpo)` é o que o servidor recebe no lugar do que lhe
+ * mandaram, `mundo.pedidos` e `mundo.respondidos` são os que chegaram e os que já tiveram resposta, `mundo.arquivos` são os arquivos do app
+ * que estão no ar, `mundo.relogio(hora)` é a batida do relógio do Worker, `mundo.aoAvisar(corpo)` recebe o que o servidor manda ao serviço
+ * de avisos do celular e `mundo.ia(pedido)` é o que a IA responde ao que o servidor lhe dá: o trecho de um artigo ou, em partes, a
+ * pergunta e a foto da tela da TV.
  */
 export async function abrirCasa({ porta = 0, convite, comum, aplicativo } = {}) {
-  const mundo = { mudar: {}, claro: [], fora: false, pedidos: [], respondidos: [], arquivos: arquivosDoApp(), ia: () => DA_IA };
+  const mundo = { mudar: {}, claro: [], fora: false, ouvir: (_caminho, corpo) => corpo, pedidos: [], respondidos: [], arquivos: arquivosDoApp(), ia: () => DA_IA };
   const ambiente = { BANCO: bancoDeMentira(), COMUM: comum, CONVITE: convite, IA: { run: async (_modelo, { messages }) => ({ choices: [{ message: { content: await mundo.ia(messages.at(-1).content) } }] }) } };
   const servidor = montar(mundo.arquivos, aplicativo);
   mundo.relogio = (hora) => servidor.scheduled({ scheduledTime: hora }, ambiente);
@@ -48,7 +49,7 @@ export async function abrirCasa({ porta = 0, convite, comum, aplicativo } = {}) 
       return res.writeHead(201).end();
     }
     if (mundo.fora) return req.socket.destroy();
-    const resposta = await servidor.fetch(new Request(url, { method: req.method, headers: req.headers, body: corpo.length ? corpo : undefined }), ambiente);
+    const resposta = await servidor.fetch(new Request(url, { method: req.method, headers: req.headers, body: corpo.length ? mundo.ouvir(url.pathname, corpo) : undefined }), ambiente);
     res.writeHead(resposta.status, Object.fromEntries(resposta.headers));
     res.end(Buffer.from(await resposta.arrayBuffer()));
     mundo.respondidos.push(pedido);

@@ -467,13 +467,14 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await apertar("adiantar", tocando, ["FAST_FORWARD", "PLAY_PAUSE"], 3), [[["FAST_FORWARD", "FAST_FORWARD", "FAST_FORWARD"].join(" ")], true]);
     assert.equal(tv.sessao.posicao, 90_000);
     assert.deepEqual(await apertar("voltar", { ...tocando, tocando: false }, ["REWIND", "PLAY_PAUSE"]), [["REWIND"], false], "e nenhum deles troca a pausa pelo play");
+    assert.deepEqual(await apertar("trocar", tocando, ["PLAY_PAUSE"]), [["PLAY_PAUSE"], false], "a que troca vai uma vez só");
     tv.chaves.length = 0;
     assert.match(await celular.apertar("pausar"), /NaoConhece/);
   }));
 
   test("a Google TV pelo controle dela", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
-    for (const [tecla, vezes] of [["pausar"], ["tocar"], ["adiantar", 3], ["voltar"]]) assert.equal(await celular.apertar(tecla, vezes), "");
-    assert.deepEqual(tv.mandou.splice(0), ["tecla 127", "tecla 126", "tecla 90", "tecla 90", "tecla 90", "tecla 89"]);
+    for (const [tecla, vezes] of [["pausar"], ["tocar"], ["trocar"], ["adiantar", 3], ["voltar"]]) assert.equal(await celular.apertar(tecla, vezes), "");
+    assert.deepEqual(tv.mandou.splice(0), ["tecla 127", "tecla 126", "tecla 85", "tecla 90", "tecla 90", "tecla 90", "tecla 89"]);
     tv.ligada = false;
     assert.match(await celular.apertar("tocar"), /continua desligada/);
     assert.deepEqual(tv.mandou, [], "a desligada não acorda");

@@ -422,6 +422,21 @@ test("da versão 17 em diante, o aviso e o cartão têm as três teclas em desen
   assert.deepEqual([oAviso(duvida), oCartao(duvida)[0]], [[undefined, ["Sou eu", "Não sou eu"]], PAUSAR]);
 });
 
+test("a TV que não diz em que aplicativo está tem uma tecla só para pausar e tocar, menos quando ele sabe como ela está", async () => {
+  const oMeio = async (minuto, tv, opcoes) => (await olhar(minuto, [{ ...SALA, ...tv }], { versao: 17, ...opcoes })).cartoes[0].controle?.[1];
+  const TROCAR = { tecla: "trocar", rotulo: "Pausar ou dar play" };
+  assert.deepEqual(await oMeio(0, SO_O_CONTROLE), TROCAR);
+  assert.equal(await oMeio(1, { ...SO_O_CONTROLE, ligada: false }), undefined);
+  assert.equal((await olhar(2, [{ ...SALA, ...SO_O_CONTROLE }], { versao: 16 })).cartoes[0].controle, undefined, "a 16 não tem o desenho dela");
+  // O Cast dela às vezes diz em que aplicativo está, mas não se toca.
+  assert.deepEqual(await oMeio(3, { ...SO_O_CONTROLE, nome: "YouTube" }), { tecla: "pausar", rotulo: "Pausar" });
+  // Com o que a pessoa pôs para ver nela, vale o que ela mandou por aqui.
+  await foiVer(DUNA, { em: 50 });
+  await olhar(50, SO_O_CONTROLE, { sessao: 50, versao: 17 });
+  assert.equal((await oMeio(51, SO_O_CONTROLE, { sessao: 50 })).tecla, "pausar");
+  assert.equal((await oMeio(52, SO_O_CONTROLE, { sessao: 50, teclas: [[SALA.tv, "pausar", 51.5]] })).tecla, "tocar");
+});
+
 test("o voltar e o avançar não dizem como a TV ficou: da que foi pausada, a pausa continua", async () => {
   await foiVer(DUNA);
   const naTv = (minuto, teclas) => olhar(minuto, NA_HBO, { sessao: 0, versao: 17, teclas });
