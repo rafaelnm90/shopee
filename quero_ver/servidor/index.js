@@ -33,6 +33,7 @@ import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 import { TABELAS_DAS_SINOPSES, escreverSinopse, sinopseGuardada } from "./sinopses.js";
 import { anotarProcura } from "./tv.js";
+import { NOS_LINKS, paginaNoServico } from "../publico/js/servicos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
 /** A Streaming Availability API, do Movie of the Night. O plano grátis dá mil perguntas por mês e deixa guardar as respostas. */
@@ -56,6 +57,8 @@ const UM_DIA = 24 * UMA_HORA;
 const VALIDADE_DOS_LINKS = 30 * UM_DIA;
 const VALIDADE_DO_QUE_MUDA = 7 * UM_DIA;
 const VALIDADE_NA_ESTREIA = 4 * UM_DIA;
+/** Antes desta hora só se perguntava pelo Brasil: a página que falta numa resposta guardada até ali pode estar na de outro país. */
+const DE_TODOS_OS_PAISES_DESDE = Date.UTC(2027, 0, 1, 5, 7);
 /** Até quantos títulos guardados sobram perguntas do mês para os novos e para os episódios. Com mais, as validades crescem com eles. */
 const CABEM_NO_MES = 500;
 /** As dos episódios de uma série, que ficam só no celular, em segundos: a que ainda ganha episódio e a que já acabou. */
@@ -66,7 +69,7 @@ const JEITOS_DE_VER = ["free", "subscription", "addon", "rent", "buy"];
 /** Com as perguntas do mês acabadas ou a chave recusada, o servidor espera isto para perguntar de novo. */
 const PAUSA_DOS_LINKS = UMA_HORA;
 /** Quanto uma pergunta dos links pode demorar, a dos episódios, que vem com a resposta inteira para o celular, e a espera antes de repetir a que foi recusada pela pressa. */
-const ESPERA_DOS_LINKS = 10_000;
+const ESPERA_DOS_LINKS = 20_000;
 const ESPERA_DOS_EPISODIOS = 60_000;
 const FOLGA_DOS_LINKS = 1500;
 
@@ -282,12 +285,15 @@ async function estadoDosLinks(gaveta) {
   return { desde: guardada.desde, parados: pausa?.ate > Date.now() ? pausa.porque : null };
 }
 
-/** O que a API dos links responde sobre um título ("movie/2565") no Brasil, com os episódios ou só ele inteiro ("show"). Null é o que ela não conhece. */
-async function perguntarAosLinks(ambiente, chave, titulo, ate = "show") {
-  const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?country=br&series_granularity=${ate}`;
+/**
+ * O que a API dos links responde sobre um título ("movie/2565"): ele inteiro, em todos os países, que gastam a mesma pergunta que um só;
+ * ou, com os `episodios`, cada um deles no Brasil, porque a de todos seria grande demais. Null é o que ela não conhece.
+ */
+async function perguntarAosLinks(ambiente, chave, titulo, { episodios = false } = {}) {
+  const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?series_granularity=${episodios ? "episode&country=br" : "show"}`;
   // O Worker não se apresenta sozinho, e há serviço que recusa quem chega sem User-Agent.
   const headers = { accept: "application/json", "user-agent": "lista-de-filmes/1.0", "x-api-key": chave };
-  const pedir = () => fetch(endereco, { headers, signal: AbortSignal.timeout(ate === "episode" ? ESPERA_DOS_EPISODIOS : ESPERA_DOS_LINKS) }).catch(() => {
+  const pedir = () => fetch(endereco, { headers, signal: AbortSignal.timeout(episodios ? ESPERA_DOS_EPISODIOS : ESPERA_DOS_LINKS) }).catch(() => {
     throw new Recusa(502, "fora");
   });
   let resposta = await pedir();
@@ -322,6 +328,22 @@ async function comAChaveDosLinks(ambiente, perguntar) {
 const ehEndereco = (link) => /^https:\/\/\S+$/.test(link);
 
 /**
+ * A página do título nos streamings de que a API não soube a do Brasil, do `daqui`: o código dele é o mesmo em todos os países, e vale a
+ * que mais deles dão. O `tipo` "fora" é porque ela só diz o endereço: se ele está lá no Brasil, quem sabe é o TMDB.
+ */
+function paginasDeFora(outros, daqui) {
+  const aPagina = (servico, link) => NOS_LINKS[servico] && paginaNoServico({ s: NOS_LINKS[servico] }, link);
+  const jaTemos = new Set(daqui.filter(({ servico, link }) => aPagina(servico, link)).map(({ servico }) => servico));
+  const votos = new Map();
+  for (const { service, link } of Object.values(outros).flat()) {
+    const pagina = !jaTemos.has(service?.id) && aPagina(service?.id, link);
+    if (pagina) votos.set(`${service.id} ${pagina}`, (votos.get(`${service.id} ${pagina}`) || 0) + 1);
+  }
+  const eleitas = new Map([...votos].sort(([, a], [, b]) => a - b).map(([voto]) => voto.split(" ")));
+  return [...eleitas].map(([servico, link]) => ({ servico, link, video: null, tipo: "fora" }));
+}
+
+/**
  * As páginas de um título nos streamings, que a API devolve todas de uma vez: [{servico, link, video, tipo, ate}], o `video` é o
  * endereço que já abre tocando, ou null, o `tipo` é o jeito de ver, e o `ate`, quando ele sai de lá, se ela souber. Null é o título que
  * ela não conhece.
@@ -332,13 +354,15 @@ async function paginasDoTitulo(ambiente, chave, titulo) {
   const dados = await resposta.json().catch(() => {
     throw new Recusa(502, "fora", resposta.status);
   });
+  const { br, ...outros } = dados?.streamingOptions || {};
   const unicas = new Map();
-  for (const { service, link, videoLink, type: tipo, expiresOn } of (dados?.streamingOptions?.br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
+  for (const { service, link, videoLink, type: tipo, expiresOn } of (br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
     const chave = `${service?.id} ${link}`;
     if (typeof service?.id !== "string" || !ehEndereco(link) || unicas.has(chave)) continue;
     unicas.set(chave, { servico: service.id, link, video: ehEndereco(videoLink) ? videoLink : null, tipo: tipo ?? null, ...(expiresOn && { ate: expiresOn * 1000 }) });
   }
-  return [...unicas.values()];
+  const daqui = [...unicas.values()];
+  return [...daqui, ...paginasDeFora(outros, daqui)];
 }
 
 /**
@@ -347,7 +371,7 @@ async function paginasDoTitulo(ambiente, chave, titulo) {
  * tempo os da série que `acabou`.
  */
 async function linksDosEpisodios(titulo, acabou, ambiente) {
-  const resposta = await comAChaveDosLinks(ambiente, (chave) => perguntarAosLinks(ambiente, chave, titulo, "episode"));
+  const resposta = await comAChaveDosLinks(ambiente, (chave) => perguntarAosLinks(ambiente, chave, titulo, { episodios: true }));
   const validade = acabou ? VALIDADE_DOS_DA_QUE_ACABOU : VALIDADE_DOS_EPISODIOS;
   const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": `private, max-age=${validade}` });
   // Sem dizer que vai comprimida, o Worker a abriria.
@@ -362,6 +386,7 @@ function valeAte(opcoes, em, { falta, video, estreia }, folga = 1) {
   if (opcoes.some((o) => o.tipo === undefined || (video && o.video === undefined))) return 0;
   const soElaSabe = falta.includes("onde");
   const semPagina = !soElaSabe && falta.some((servico) => !opcoes.some((o) => o.servico === servico));
+  if (semPagina && em < DE_TODOS_OS_PAISES_DESDE) return 0;
   const podeSair = soElaSabe && opcoes.some(({ tipo }) => ["free", "subscription"].includes(tipo));
   const validade = semPagina && estreia ? VALIDADE_NA_ESTREIA : semPagina || podeSair ? VALIDADE_DO_QUE_MUDA : VALIDADE_DOS_LINKS;
   return Math.min(em + validade * folga, ...opcoes.filter((o) => o.tipo === "free" && o.ate > em).map((o) => o.ate));

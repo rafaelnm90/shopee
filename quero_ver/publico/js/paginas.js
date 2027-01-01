@@ -268,6 +268,18 @@ const CONFERIDAS = {
       "movie/umc.cmc.p2exlu4b39urhhyqwam13q4r": [2025, "Hamnet", "Hamnet: A Vida Antes de Hamlet"],
     },
   },
+  // Estes, a API dos links não achou no Brasil. O código, que é o título, é o das páginas de lá em outros países.
+  mercadoplay: {
+    casa: "https://play.mercadolivre.com.br/assistir/",
+    filme: {
+      "um-principe-em-nova-york/e1e7c8907eda47bfbecba388a4544c50": [1988, "Coming to America", "Um Príncipe em Nova York"],
+      "animais-fantasticos-os-segredos-de-dumbledore/66ac61f2142744acbf38cf94531fe5ed":
+        [2022, "Fantastic Beasts: The Secrets of Dumbledore", "Animais Fantásticos: Os Segredos de Dumbledore"],
+    },
+    serie: {
+      "oz/79bae9458817400ebfd6acfe6e8c0ea0": [1997, "Oz"],
+    },
+  },
 };
 
 /** As obras da tabela, uma por página: {s, tipo, ano, nomes, endereco}. */

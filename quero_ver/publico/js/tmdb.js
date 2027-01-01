@@ -13,7 +13,7 @@ import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos
 import { depoisDe, ehCurta } from "./item_tmdb.js";
 import { SAGAS_DESDE, criarSagas } from "./saga.js";
 import { pedirAoServidor } from "./servidor.js";
-import { SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
+import { NOS_LINKS, SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
 import { artigosDe } from "./wikipedia.js";
 
 const LINGUA = "pt-BR";
@@ -59,11 +59,6 @@ const NO_WIKIDATA = {
   P9751: ["apple", (n) => `https://tv.apple.com/br/show/${n}`],
 };
 
-/** Os streamings do Brasil que a API dos links cobre: o nome dela e o daqui. */
-const NOS_LINKS = {
-  netflix: "netflix", prime: "prime", hbo: "hbomax", disney: "disney", apple: "apple", paramount: "paramount", globoplay: "globoplay",
-  crunchyroll: "crunchyroll", mubi: "mubi", mercadoplay: "mercadoplay", plutotv: "pluto", plex: "x-plex",
-};
 /** Quantos títulos são perguntados ao mesmo tempo à API dos links. */
 const LINKS_POR_VEZ = 4;
 /** Por quantos dias um título ainda está na estreia. */

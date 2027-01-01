@@ -272,7 +272,7 @@ test("os links diretos: só com a chave certa, e cada título é perguntado uma 
   perguntas = [];
   assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL, "o alugar e o comprar na mesma página viram um só");
   const [{ url, opcoes }] = perguntas;
-  assert.equal(url.href, "https://api.movieofthenight.com/v4/shows/movie%2F900002?country=br&series_granularity=show");
+  assert.equal(url.href, "https://api.movieofthenight.com/v4/shows/movie%2F900002?series_granularity=show");
   assert.equal(opcoes.headers["x-api-key"], CHAVE_DOS_LINKS);
   assert.ok(opcoes.headers["user-agent"], "sem se apresentar, o Worker pode ser recusado");
   assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL);
@@ -301,6 +301,38 @@ test("as páginas guardadas valem por um mês, e, sem a do streaming procurado, 
   assert.deepEqual(await pedir(), ["tv/76331"], "o que falta pode ter chegado ao streaming depois da resposta guardada");
   agora = comeco + 31 * dia;
   assert.deepEqual(await pedir(), ["movie/900002", "tv/76331", "tv/1"]);
+});
+
+test("sem a página do Brasil, vale a de outro país, que leva o mesmo código: a que mais deles dão, e só a que abre aqui", async () => {
+  const dono = await comLinks();
+  const em = (id, link, type = "subscription") => ({ service: { id }, type, link });
+  const hbo = (n) => `https://play.hbomax.com/movie/0000000${n}-2222-3333-4444-555555555555`;
+  const [daqui, daPluto] = ["https://tv.apple.com/br/movie/umc.cmc.mentira0filme0vizinho", "https://pluto.tv/gsa/on-demand/movies/0123456789abcdef01234567/details"];
+  const CODIGO = "0123456789abcdef0123456789abcdef";
+  recusas = [[200, { streamingOptions: {
+    us: [em("hbo", hbo(1)), em("plutotv", "https://pluto.tv/us/movies/0123456789abcdef01234567/", "free"), em("hulu", "https://www.hulu.com/movie/1")],
+    mx: [em("hbo", hbo(2)), em("hbo", "isto não é um endereço"), em("apple", "https://tv.apple.com/mx/movie/umc.cmc.mentira0de0outro0pais", "rent")],
+    br: [em("apple", daqui, "rent"), em("plutotv", daPluto, "free")],
+    ar: [em("hbo", hbo(2)), em("mercadoplay", `https://play.mercadolibre.com.ar/ver/un-faro/${CODIGO}`, "free")],
+  } }]];
+  const { opcoes, ate } = (await dono("GET", "/api/links/movie/7?falta=hbo,mercadoplay")).dados;
+  assert.deepEqual(opcoes.map(({ servico, link, tipo }) => [servico, tipo, link]), [
+    ["plutotv", "free", daPluto], ["apple", "rent", daqui],
+    ["hbo", "fora", hbo(2)], ["mercadoplay", "fora", `https://play.mercadolivre.com.br/assistir/un-faro/${CODIGO}`],
+  ]);
+  assert.equal(Math.round((ate - Date.now()) / (24 * 60 * 60 * 1000)), 30, "a página já se sabe: não há o que perguntar de novo");
+});
+
+test("a resposta de quando só se perguntava pelo Brasil é pedida de novo, e só se falta nela uma página", async (t) => {
+  const dono = await comLinks();
+  const deAntes = Date.UTC(2026, 11, 30);
+  t.mock.method(Date, "now", () => Date.UTC(2027, 0, 2));
+  const guardar = (titulo, opcoes) => ambiente.BANCO.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3)").bind(titulo, JSON.stringify(opcoes), deAntes).run();
+  await guardar("movie/900010", []);
+  await guardar("movie/900002", FAROL);
+  const pedir = async (titulo, falta) => (await dono("GET", `/api/links/${titulo}?falta=${falta}`)).dados.opcoes.map((o) => `${o.servico} ${o.tipo}`);
+  assert.deepEqual([await pedir("movie/900002", "hbo"), await pedir("movie/900010", "onde"), perguntas.length], [["hbo subscription", "apple rent"], [], 0]);
+  for (const vez of [1, 2]) assert.deepEqual([await pedir("movie/900010", "hbo"), perguntas.length], [["netflix fora", "hbo fora"], 1], `na ${vez}ª vez`);
 });
 
 test("os lugares grátis: o servidor guarda o jeito de ver, e a resposta vale só até um deles sair", async (t) => {
@@ -398,7 +430,7 @@ test("os endereços dos episódios de uma série passam direto da API para o cel
   const comprimida = gzipSync(JSON.stringify(responderLinks(new URL("https://exemplo.invalid/shows/tv%2F76331?series_granularity=episode"), CHAVE_DOS_LINKS)[1]));
   recusas = [new Response(comprimida, { headers: { "content-encoding": "gzip", "set-cookie": "de=fora" } })];
   const resposta = await pedir("tv/76331");
-  assert.equal(perguntas[0].url.href, "https://api.movieofthenight.com/v4/shows/tv%2F76331?country=br&series_granularity=episode");
+  assert.equal(perguntas[0].url.href, "https://api.movieofthenight.com/v4/shows/tv%2F76331?series_granularity=episode&country=br");
   assert.equal(perguntas[0].opcoes.headers["x-api-key"], CHAVE_DOS_LINKS);
   assert.deepEqual(["content-type", "content-encoding", "cache-control", "set-cookie"].map((nome) => resposta.headers.get(nome)), ["application/json; charset=utf-8", "gzip", "private, max-age=604800", null]);
   const corpo = Buffer.from(await resposta.arrayBuffer());

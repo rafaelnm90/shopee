@@ -361,6 +361,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 30/12/2026, com a Claro tv+ aberta na Google TV: "ele fala [que] não conhece". Desde uma atualização do Google, muitas dessas TVs dão
   sempre o nome do serviço do controle no lugar do aplicativo que está na tela. O cartão diz isso, e não que falta conhecer um aplicativo.
   Com a leitura em tempo real ligada, ele diz o aplicativo de verdade, também nos canais ao vivo, com o nome do canal, se a TV o der.
+- 01/01/2027: "Não abriu no filme pq?", num filme grátis do Mercado Play que caiu na tela inicial de lá. A API dos links não sabia a
+  página dele no Brasil, e em outros países sabia: o código do título é o mesmo em todos. Por isso a página que falta aqui sai da de
+  outro país, a que mais deles dão, com o endereço daqui. Ela só completa o Abrir: dizer que o título está no streaming continua com o
+  TMDB e com o que a API diz do Brasil.
 
 ## Onde fica cada coisa
 
@@ -501,18 +505,21 @@ O site do TMDB (`www.themoviedb.org`) fecha as páginas dele aos robôs de IA, e
 do site; e o fim do endereço de um título, no `paginas.js`, da pesquisa na web ou do próprio endereço, copiado por alguém.
 Nesse dia, o `paginas.js` tinha 226 páginas, 213 delas da HBO Max.
 
-Os links diretos vêm da [Streaming Availability API](https://docs.movieofthenight.com/), do Movie of the Night, que sabe a
-página de cada título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros do
-Brasil, e onde ele está de graça. Do título que o TMDB não acha no Brasil, vale também a assinatura que ela diz: nos 37 títulos
-já perguntados em 25/12/2026, as 39 que ela disse eram as mesmas do TMDB. O plano grátis dá mil consultas por mês, sem cobrar o
-que passar, e deixa guardar as respostas: por isso o servidor pergunta uma vez por título, só dos que a pessoa quer ver ou abre,
-e guarda por um mês (na tabela `links`), ou até o dia em que um lugar grátis dela sai. Quem diz quando um título chega a um
-streaming é o TMDB, que não gasta consulta. Dela só se pergunta de novo antes o que ninguém mais sabe: em 7 dias, a página que
-falta (4, no que acabou de estrear) e se continua lá o que o TMDB não acha no Brasil. Os endereços dos episódios ficam no
-navegador por 7 dias ou, da série que acabou, por um mês. Com os 407 títulos da lista em 27/12/2026, isso dá umas 500 consultas
-por mês, contra umas 2.000 de quando o título que não está em lugar nenhum era perguntado a cada 4 dias; com mais de 500 títulos
-guardados, os prazos crescem com eles. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e o
-Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
+Os links diretos vêm da [Streaming Availability API](https://docs.movieofthenight.com/), do Movie of the Night, que sabe a página de cada
+título na HBO Max, Netflix, Prime Video, Disney+, Globoplay, Crunchyroll, Mercado Play, Pluto TV e outros do Brasil, e onde ele está de
+graça. Sem dizer o país na pergunta, a mesma consulta traz todos, e a página que falta no Brasil sai deles: o código do título é igual em
+todo lugar na HBO Max, Netflix, Prime Video, Disney+, Apple TV, Paramount+, Plex e Mercado Play, e cada país tem o seu só na Pluto TV
+(conferido em 01/01/2027, nas respostas inteiras da documentação). A resposta mais pesada, a de um filme que está em 68 países, tem 600 KB e
+gasta 3 ms do processador do Worker, 7 na primeira vez, dos 10 do plano grátis. A dos episódios seria grande demais assim, e continua só com
+o Brasil. Do título que o TMDB não acha no Brasil, vale também a assinatura que ela diz: nos 37 títulos já perguntados em 25/12/2026, as 39
+que ela disse eram as mesmas do TMDB. O plano grátis dá mil consultas por mês, sem cobrar o que passar, e deixa guardar as respostas: por
+isso o servidor pergunta uma vez por título, só dos que a pessoa quer ver ou abre, e guarda por um mês (na tabela `links`), ou até o dia em
+que um lugar grátis dela sai. Quem diz quando um título chega a um streaming é o TMDB, que não gasta consulta. Dela só se pergunta de novo
+antes o que ninguém mais sabe: em 7 dias, a página que falta (4, no que acabou de estrear) e se continua lá o que o TMDB não acha no Brasil.
+Os endereços dos episódios ficam no navegador por 7 dias ou, da série que acabou, por um mês. Com os 407 títulos da lista em 27/12/2026,
+isso dá umas 500 consultas por mês, contra umas 2.000 de quando o título que não está em lugar nenhum era perguntado a cada 4 dias; com mais
+de 500 títulos guardados, os prazos crescem com eles. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e
+o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o

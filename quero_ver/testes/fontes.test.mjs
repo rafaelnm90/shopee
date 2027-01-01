@@ -81,6 +81,10 @@ test("a página de um título em cada streaming: a de outro país vira a daqui, 
     ["claro", "https://www.clarotvmais.com.br/filme/duna/2386254", "https://www.clarotvmais.com.br/filme/duna/2386254"],
     ["claro", "https://www.clarotvmais.com.br/filmes/duna", null],
     ["mercadoplay", "https://play.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef/player?origin=x", "https://play.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef"],
+    // Cada país tem o próprio site, e o código, que é o título, é o mesmo em todos.
+    ["mercadoplay", "https://play.mercadolibre.com.mx/ver/agente-salt/ef36c8856e794d1d907223580502cdef", "https://play.mercadolivre.com.br/assistir/agente-salt/ef36c8856e794d1d907223580502cdef"],
+    ["mercadoplay", "https://play.mercadolibre.cl/ver/ef36c8856e794d1d907223580502cdef/player", "https://play.mercadolivre.com.br/assistir/ef36c8856e794d1d907223580502cdef"],
+    ["mercadoplay", "https://play.mercadolibre.com.ar/filtrar/peliculas", null],
     ["mercadoplay", "https://www.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef", null],
     ["pluto", "https://pluto.tv/br/movies/6074af9da224c9001bb9e8c9/", "https://pluto.tv/br/movies/6074af9da224c9001bb9e8c9/"],
     ["pluto", "https://pluto.tv/br/shows/casual/season/2/", "https://pluto.tv/br/shows/casual/"],
@@ -119,6 +123,8 @@ test("as páginas conferidas valem para o nome em português e para o original, 
   assert.equal(paginaConferida(hbo, { tipo: "serie", titulo: "Harry Potter", original: "Harry Potter", ano: 2026 }), `${casa}show/9d3f89d6-da94-4780-88d1-d12a36887992`);
   assert.equal(paginaConferida(servicoPeloNome("Globoplay"), { tipo: "filme", titulo: "Duna" }), null);
   assert.equal(paginaConferida(servicoPeloNome("HBO Max Amazon Channel"), { tipo: "filme", titulo: "Conclave" }), null, "o canal do Prime Video não abre na HBO Max");
+  const noMercado = paginaConferida(servicoPeloNome("Mercado Play"), { tipo: "filme", titulo: "Um Príncipe em Nova York", original: "Coming to America", ano: 1988 });
+  assert.equal(noMercado, "https://play.mercadolivre.com.br/assistir/um-principe-em-nova-york/e1e7c8907eda47bfbecba388a4544c50");
 });
 
 test("o ano separa a refilmagem da obra com o mesmo nome", () => {

@@ -1827,7 +1827,7 @@ describe("no celular", { concurrency: 4 }, () => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["Pluto TV"] });
-    await porNaLista(c, "La La Land: Cantando Estações", "Cidade de Deus", "Estreia de Outro País");
+    await porNaLista(c, "La La Land: Cantando Estações", "Cidade de Deus", "Estreia de Outro País", "O Farol Vizinho");
     for (const nome of [/^La La Land/, /^Estreia de Outro País/]) {
       await elo(nome).click();
       await pagina.getByText("Não está em nenhum streaming do Brasil agora.").waitFor();
@@ -1859,6 +1859,11 @@ describe("no celular", { concurrency: 4 }, () => {
     await linha.locator('a[href="https://www.disneyplus.com/pt-br/browse/entity-99999999-2222-3333-4444-555555555555"]').waitFor();
     assert.match(await linha.innerText(), /Disney\+\s+Por assinatura\s+Abrir/);
     await pagina.getByText(/^Conferido hoje, às? .+, com dados do JustWatch e do Movie of the Night\.$/).waitFor();
+    await botao("Voltar").click();
+    // Este o TMDB acha na HBO Max, e a página dele só vem de outros países: o código é o mesmo. Na Netflix, só está lá fora.
+    await elo(/^O Farol Vizinho/).click();
+    await linha.locator('a[href="https://play.hbomax.com/movie/10101010-2222-3333-4444-555555555555"]').waitFor();
+    assert.match(await linha.innerText(), /HBO Max\s+Por assinatura\s+Abrir/);
     await botao("Voltar").click();
     await elo(/^Cidade de Deus/).click();
     await linha.nth(2).waitFor();

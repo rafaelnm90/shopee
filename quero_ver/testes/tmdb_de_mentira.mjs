@@ -113,6 +113,8 @@ const SO_NA_BUSCA = [
   // Sem nome nem sinopse em português: os dois são os escritos para o app (em_portugues.js).
   Object.assign([419786, "movie", "Doctor Who: Time Crash", "Doctor Who: Time Crash", "2007-11-16", [878, 35], 8, 7.0, [8], [], "L"], { sinopse: "" }),
   [900009, "movie", "Extraordinários: A Reunião", "Extraordinários: A Reunião", "2024-03-01", [16], 74, 7.0, [1899], [], "L"],
+  // A página dele, a API dos links só sabe em outros países.
+  [900010, "movie", "O Farol Vizinho", "O Farol Vizinho", "2020-03-10", [18], 100, 7.0, [1899], [], "12"],
 ];
 
 /** Os títulos que o TMDB ainda não acha no Brasil: a emissora de cada um, se é série, e de quantos outros países ele já sabe. */
@@ -174,6 +176,12 @@ const NOS_LINKS = {
   "movie/496243": [["prime", "subscription", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.66666666-2222-3333-4444-555555555555"]],
 };
 
+/** As que ela só conhece em outros países, e que não vêm para quem pede um país só: [país, serviço, jeito de ver, endereço]. */
+const DE_FORA = {
+  "movie/900010": [["us", "netflix", "subscription", "https://www.netflix.com/title/90000010"],
+    ...["mx", "pt"].map((pais) => [pais, "hbo", "subscription", "https://play.hbomax.com/movie/10101010-2222-3333-4444-555555555555"])],
+};
+
 /** Os episódios que ela conhece, por série: [serviço, jeito de ver, a página de cada um, o endereço que já abre tocando], com o número do episódio no lugar do #. */
 const NOS_EPISODIOS = {
   "tv/76331": [["hbo", "subscription", "https://play.hbomax.com/show/77777777-2222-3333-4444-555555555555", "https://play.hbomax.com/video/watch/#"]],
@@ -184,15 +192,17 @@ const NOS_EPISODIOS = {
   "tv/240411": [["prime", "buy", "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0003"], ["crunchyroll", "subscription", "https://www.crunchyroll.com/watch/#"]],
 };
 
-const nosStreamings = (lugares) => ({ br: lugares.map(([id, type, link, videoLink, sai]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, ...(videoLink && { videoLink }), expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) });
+const nosStreamings = (lugares, pais = "br") => ({ [pais]: lugares.map(([id, type, link, videoLink, sai]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, ...(videoLink && { videoLink }), expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) });
 
 /** O que a API responde a GET /shows/movie%2F900002, e, com series_granularity=episode, o de cada episódio. A resposta de verdade traz bem mais do que o app usa. */
 export function responderLinks(url, chave) {
   if (chave !== CHAVE_DOS_LINKS) return [401, { message: "Invalid API key" }];
   const titulo = decodeURIComponent(url.pathname.split("/shows/")[1] || "");
   if (url.searchParams.get("series_granularity") !== "episode") {
-    if (!NOS_LINKS[titulo]) return [404, { message: "Show not found" }];
-    return [200, { itemType: "show", tmdbId: titulo, streamingOptions: nosStreamings(NOS_LINKS[titulo].map(([id, type, link, sai]) => [id, type, link, null, sai])) }];
+    const deFora = url.searchParams.has("country") ? [] : DE_FORA[titulo] || [];
+    if (!NOS_LINKS[titulo] && !deFora.length) return [404, { message: "Show not found" }];
+    const daqui = nosStreamings((NOS_LINKS[titulo] || []).map(([id, type, link, sai]) => [id, type, link, null, sai]));
+    return [200, { itemType: "show", tmdbId: titulo, streamingOptions: Object.assign(daqui, ...deFora.map(([pais, ...lugar]) => nosStreamings([lugar], pais))) }];
   }
   const lugares = NOS_EPISODIOS[titulo];
   if (!lugares) return [404, { message: "Show not found" }];

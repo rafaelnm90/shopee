@@ -172,7 +172,8 @@ const PAGINAS = {
     endereco: ([, qual]) => `https://www.clarotvmais.com.br/${qual}`, exemplo: "https://www.clarotvmais.com.br/filme/NOME/NÚMERO",
   },
   mercadoplay: {
-    site: /^play\.mercadolivre\.com\.br$/, titulo: /^\/assistir\/([\w-]+\/[0-9a-f]{32})(?=\/|$)/,
+    // Cada país tem o próprio site, e em espanhol o assistir é ver. O título é o código do fim: o nome pode vir em outra língua.
+    site: /^play\.(mercadolivre\.com\.br|mercadolibre\.(cl|com\.(ar|co|ec|mx|pe|uy)))$/, titulo: /^\/(?:assistir|ver)\/((?:[\w-]+\/)?[0-9a-f]{32})(?=\/|$)/,
     endereco: ([, qual]) => `https://play.mercadolivre.com.br/assistir/${qual}`, exemplo: "https://play.mercadolivre.com.br/assistir/NOME/CÓDIGO",
   },
   pluto: {
@@ -188,6 +189,12 @@ const PAGINAS = {
     site: /^watch\.plex\.tv$/, titulo: /\/((?:movie|show)\/[\w-]+)(?=\/|$)/,
     endereco: ([, qual]) => `https://watch.plex.tv/${qual}`, exemplo: "https://watch.plex.tv/movie/NOME (ou /show/)",
   },
+};
+
+/** Os streamings do Brasil que a API dos links cobre: o nome dela e o daqui. */
+export const NOS_LINKS = {
+  netflix: "netflix", prime: "prime", hbo: "hbomax", disney: "disney", apple: "apple", paramount: "paramount", globoplay: "globoplay",
+  crunchyroll: "crunchyroll", mubi: "mubi", mercadoplay: "mercadoplay", plutotv: "pluto", plex: "x-plex",
 };
 
 /** Quem abre o título: o canal assinado por dentro de outro streaming só abre no aplicativo desse outro. */

@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "db715bdab7";
+const VERSAO = "4851b3b528";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -38,13 +38,13 @@ const ARQUIVOS = {
   "/js/o_que_viu.js": "sha256-bUdi5PHecmAUE2ANm2Mt+guD+kcwbwzOadVXTR2pB4s=",
   "/js/ordem_na_tela.js": "sha256-MsntgBkSNknTyI8ZIKyl3rXTsy3ltSXPibtxWsCp0WM=",
   "/js/originais.js": "sha256-X+Duh67TaaeOr/eHVcVTWWuL3hCXsiTjdvL0ljHGcI8=",
-  "/js/paginas.js": "sha256-4mIbLJQmOHvGxoRtQm/jowECi23SxSZFkHZEAAklY4M=",
+  "/js/paginas.js": "sha256-Df5i9iVbvekx2ldiLvoUg3Dc22uRd5Yog/CnEaUSXmI=",
   "/js/pecas.js": "sha256-xEBdIRs8Pl24P94ORU7h2s4uaCNQbvipQ10aH26wrYM=",
   "/js/pergunta.js": "sha256-Na0PUu0PK1KG4OWX2xo59jVnhZ8KbA2bQSkXxNH3CWU=",
   "/js/por_cima.js": "sha256-vwLjucnRlwJjHGanJ5YsHOU1NmKifN2/x+SE6igfzZQ=",
   "/js/porta.js": "sha256-UNRatJhDmKKSnpRvBewba1GmcQmtZ8gLyhhVZ6BCO7M=",
   "/js/saga.js": "sha256-NcEBxyT+8HC4izqejY0qyxITQePIojwpQMzStvrv4Tk=",
-  "/js/servicos.js": "sha256-lvLNlsK9KRbQYFjyM5YDGSYbjTUKLltxU1SsMMv1CMk=",
+  "/js/servicos.js": "sha256-3/Blgbuq3wIE1A9cp2KUSSTSmQg6tHk/wykCs/vRUYA=",
   "/js/servidor.js": "sha256-TC2a/0wIyusmZ3B3bnkPt8RdW/MpC80h17pIFGfXk7Q=",
   "/js/streamings.js": "sha256-NldVXXOUn1078zu3f7QemglipbfB0gKK5ETNFK4Wmc4=",
   "/js/sugestoes.js": "sha256-j/WNnyPMou0601sctQn+Z4SjUlCSYwDQazpZaLDD2Lc=",
@@ -54,7 +54,7 @@ const ARQUIVOS = {
   "/js/tela_lista.js": "sha256-Z8rLOVJL+fVu+xuRNZty+LRqA1t7TwQXIldZFxLSyOo=",
   "/js/tela_sorteio.js": "sha256-hIQZQ0e+hPbkQSFFI1+jP984ZnboEe9Inst2RzzswZg=",
   "/js/titulo.js": "sha256-bGTyBDKum+Vd/46rIRml8dVfUldqSHOcaTVbCFFy2DE=",
-  "/js/tmdb.js": "sha256-kJqnq+Udt2rbCzBsAuJ6oUuhWOF0f3FBx/1XJ3ZdcPI=",
+  "/js/tmdb.js": "sha256-AsEsfmglfprO+TbsWJ9ZCbS63qfvfkPU3gNKv/yi28M=",
   "/js/topicos.js": "sha256-cxR8pyoeup5/UoEGC8ClK4rQeXRQCwHeIWnSSPaX1k0=",
   "/js/topicos_na_tela.js": "sha256-CUmc/swPJVSsWNtnECaOA2nLcxYHsxHnpYtZCVJpLOs=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",
