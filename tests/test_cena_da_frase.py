@@ -1398,7 +1398,7 @@ def test_a_palmilha_bate_no_chao_e_sai_andando_na_cor_do_produto(tmp_path):
 
 
 @SEM_FFMPEG
-def test_a_gota_e_as_batidas_da_palmilha_soam_na_hora_delas():
+def test_a_gota_as_batidas_da_palmilha_e_o_vento_soam_na_hora_deles():
     numpy = pytest.importorskip("numpy")
     pytest.importorskip("cv2")
     import desenho_da_palmilha as desenho
@@ -1414,6 +1414,55 @@ def test_a_gota_e_as_batidas_da_palmilha_soam_na_hora_delas():
         assert pe(bate, 0.05) > 6 * pe(max(bate - 0.08, -cena_da_frase.SONS["palmilha"][1]), 0.02), bate
     gota = forca_de("agua", "anull")
     assert gota(0.0, 0.12) > 2 * gota(-0.30, 0.20) and gota(0.0, 0.12) > 2 * gota(0.90, 0.2)
+    # No ventilador, o clique, o motor que cresce até a revelação e a rajada, a parte mais forte, com as letras voando.
+    import desenho_do_ventilador
+    vento, liga = forca_de("ventilador", "anull"), desenho_do_ventilador.LIGA
+    assert vento(liga - 0.02, 0.05) > 1.5 * vento(liga + 0.08, 0.08)
+    sobe = [vento(t, 0.1) for t in (-0.50, -0.30, -0.10, 0.10)]
+    assert sobe == sorted(sobe) and vento(0.15, 0.3) > 3 * vento(0.95, 0.2)
+
+
+def test_o_ventilador_so_liga_no_que_faz_vento_com_pas_e_grade(banco):
+    """O ventilador (01/01/2027): no de mesa, no de coluna e no de mão; nunca no que só vem com ele nem na peça dele."""
+    for nome in ("Ventilador de Mesa Turbo 40cm 6 Pás", "Mini Ventilador Portátil USB com Suporte Celular", "Kit 2 Ventiladores de Parede",
+                 "Circulador de Ar 30cm Preto", "Ventilador de Coluna Motor Potente", "Novo Mini Ventilador Turbo"):
+        assert cena_da_frase.de_vento(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "ventilador", nome
+    for nome in ("Ventilador de Teto com Luminária", "Cooler Ventilador para Notebook", "Hélice para Ventilador 40cm", "Capa de Ventilador",
+                 "Suporte de Parede para Ventilador", "Lampião Lanterna com Ventilador", "Boné com Mini Ventilador", "Secador de Cabelo",
+                 "Climatizador de Ar 45 Litros", "Mini Climatizador de Ar Ventilador Umidificador", "Panela"):
+        assert not cena_da_frase.de_vento(nome, "Olha isso"), nome
+    # No próprio ventilador, ele vem antes das outras que a IA deu, e nunca em dois vídeos seguidos.
+    textos = {"cenas": ["luz", "foco"], "gancho": SEM_BUSCA, "por_cima": []}
+    for nome, vem in (("Mini Ventilador de Mão", ["ventilador", "luz", "ventilador", "foco"]), ("Panela", ["luz", "foco", "luz", "foco"])):
+        db.salvar_config(cena_da_frase.CHAVE, {})
+        assert [cena_da_frase.escolher(textos, nome) for _ in range(4)] == vem, nome
+    assert "ventilador" in cena_da_frase.TAPAM_TUDO and '\"ventilador\"' in edicao_video.prompt_dos_textos("Ventilador")
+
+
+def test_o_ventilador_liga_leva_as_letras_e_a_camera_passa_pela_grade(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_ventilador as desenho
+    cena, revela = _desenho(tmp_path, "ventilador", cor=[40, 90, 210])
+    dele, inteira = cena.ventilador, _no_tempo(cena, 99).astype(float)
+    # Parado até o clique; depois, as pás andam cada vez mais, e a ponta delas borra.
+    parado, antes = dele._giro(revela + desenho.LIGA - 0.05), dele._giro(revela + desenho.LIGA)
+    assert parado == antes and parado[1] == 0
+    andou = [dele._giro(revela + t) for t in (-0.5, -0.3, -0.1, 0.1)]
+    passos = [b[0] - a[0] for a, b in zip([parado] + andou, andou)]
+    assert passos == sorted(passos) and passos[0] > 0 and [arco for _giro, arco in andou] == sorted(arco for _giro, arco in andou)
+    # O clique cabe na cena da frase mais curta, com a frase já inteira na tela.
+    assert -desenho.LIGA < cena_da_frase.FICA - 0.6
+    # As pás vão na cor do produto.
+    pas = _no_tempo(cena, 0.3)[500:1000, 60:660].reshape(-1, 3).astype(int)
+    azuis = (pas[:, 2] > pas[:, 0] + 50) & (pas[:, 2] > 90)
+    assert azuis.mean() > 0.12
+    # O vento leva uma letra de cada vez, e cada uma está na tela de quem olha, maior e em outro lugar, antes de sumir.
+    _cor, _tapa, _sossego, letras = dele._a_folha(lambda onde: cena.frase.no_quadro(onde, revela, fica=True), True)
+    assert len(letras) >= len(FRASE.replace(" ", "")) * 0.6
+    # O vídeo aparece por trás da grade, e no fim ele é o quadro inteiro.
+    longe = [numpy.abs(_no_tempo(cena, revela + parte * desenho.REVELACAO).astype(float) - inteira).mean() for parte in (0.0, 0.3, 0.6, 0.97)]
+    assert longe == sorted(longe, reverse=True) and longe[-1] < 4, longe
 
 
 def test_a_mao_limpa_o_vidro_de_cima_para_baixo(tmp_path):

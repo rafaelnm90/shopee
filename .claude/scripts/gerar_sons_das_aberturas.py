@@ -2,17 +2,19 @@
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
-cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do
-caderno, do lençol do móvel, das lâmpadas do camarim, da gota na água e da palmilha que bate no chão (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas
-de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o
-da busca, o da conversa, o do caderno e o da água, com teclas, toques, bolhas, folha, livro, pingo e respingo gravados, livres também (CC0): o
-`sfx-brain-kit@1.0.1`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o
-apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla, o balão ou a capa se mexe no desenho
-(desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente;
-desenho_da_viseira.Viseira.quanto_abriu; desenho_da_conversa.ENTRA, LIDO e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
-desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
-desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado, que o som lê de lá;
-desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO e desenho_da_palmilha.BATE e PASSO, que o som lê de lá): mudou o tempo lá, muda aqui.
+cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do caderno,
+do lençol do móvel, das lâmpadas do camarim, da gota na água, da palmilha que bate no chão e do ventilador que liga (cena_da_frase.py). Os três
+primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os
+pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o da busca, o da conversa, o do caderno, o da água e o do
+ventilador, com teclas, toques, bolhas, folha, livro, pingo, respingo e um botão gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm;
+os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a
+maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla, o balão ou a capa se mexe no desenho (desenho_da_cena._com_a_persiana e
+_com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
+desenho_da_conversa.ENTRA, LIDO e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO;
+desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE; desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA;
+desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL; desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado,
+que o som lê de lá; desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO; desenho_da_palmilha.BATE e PASSO; desenho_do_ventilador.LIGA
+e DEPRESSA, que o som lê de lá): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
@@ -721,16 +723,44 @@ def palmilha(_pacote):
     return np.tanh(som * 1.1)
 
 
+ANTES_DO_VENTO = 0.75                           # s do som antes da revelação: o clique e o motor que pega velocidade (cena_da_frase.SONS)
+
+
+def ventilador(pacote):
+    """O clique do botão, o motor que sobe de tom, o vento picado pelas pás cada vez mais depressa e a rajada que leva as letras."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import desenho_do_ventilador as desenho
+
+    dura = ANTES_DO_VENTO + 1.30
+    t = np.arange(int(dura * R)) / R - ANTES_DO_VENTO
+    desde = np.clip(t - desenho.LIGA, 0, None)
+    q = np.clip(desde / desenho.ATE_LA, 0, 1)
+    # As pás passam no giro do desenho: a velocidade cresce com o quadrado do tempo.
+    giro = desenho.DEPRESSA * (desenho.ATE_LA * q ** 3 / 3 + np.clip(desde - desenho.ATE_LA, 0, None))
+    pica = 1 - 0.55 * (1 - 0.55 * q) * (0.5 + 0.5 * np.cos(desenho.PAS * giro))
+
+    def ar(de, ate):
+        return _no_pico(filtrado(SORTE.standard_normal(len(t)), de, ate))
+    vento = (ar(90, 700) * 0.55 * q ** 1.4 + ar(500, 2600) * 0.34 * q ** 2 + ar(2400, 7000) * 0.10 * q ** 2.6) * pica
+    motor = np.cumsum(2 * np.pi * (58 + 62 * q ** 1.2) / R)
+    zumbe = (np.sin(motor) + 0.45 * np.sin(2 * motor + 0.6) + 0.18 * np.sin(3 * motor)) * 0.15 * q ** 0.8
+    # A rajada que leva as letras, e a câmera que passa pela grade: sobe, abre e some.
+    rajada = (ar(220, 1500) * 0.75 + ar(1400, 6000) * 0.42) * np.sin(np.pi * np.clip((t + 0.02) / 0.95, 0, 1) ** 0.62) ** 1.6 * 0.95
+    som = (vento + zumbe) * np.clip((1.22 - t) / 0.55, 0, 1) ** 1.4 + rajada
+    por(som, curta(gravado(pacote, "mechanical", "mechanical-switch-heavy"), 0.16), ANTES_DO_VENTO + desenho.LIGA - 0.015, 0.62)
+    return np.tanh(som * 1.1) * np.clip((t - t[0]) / 0.03, 0, 1) * np.clip((t[-1] - t) / 0.2, 0, 1)
+
+
 def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
                       ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno),
                       ("lencol", lencol), ("busca", busca), ("conversa", conversa), ("camarim", camarim), ("agua", agua),
-                      ("palmilha", palmilha)):
+                      ("palmilha", palmilha), ("ventilador", ventilador)):
         if so_este not in ("", nome):
             continue
-        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua) else pacote)
+        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua, ventilador) else pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
             arquivo.setnchannels(1)
