@@ -37,16 +37,14 @@ jobs:
       - name: O que ela escreve sobre o Wi-Fi
         run: |
           tv() { adb -s emulator-5554 shell "$@" 2>&1; }
-          node -e '
-            const fonte = require("fs").readFileSync("quero_ver/ajudante/src/quero/ver/ajudante/tv/Android.java", "utf8");
-            process.stdout.write(new Function("return " + fonte.match(/ EM_QUE_REDE = ([^]*?);\n/)[1])());
-          ' > pergunta.sh
-          echo "== a pergunta do ajudante"; tv "$(cat pergunta.sh)"
-          echo "== quem pergunta"; tv id
-          echo "== as redes"; tv "ip -br addr; ip -br link"
-          echo "== o que liga"; tv "dumpsys connectivity | grep -E 'NetworkAgentInfo' | cut -c1-700"
-          echo "== mWifiInfo"; tv "dumpsys wifi | grep -n -E 'mWifiInfo|mNetworkInfo|Wi-Fi is|WifiInfo' | cut -c1-400 | head -20"
-          echo "== SSID"; tv "dumpsys wifi | grep -n -iE 'ssid' | cut -c1-260 | head -40"
-          echo "== netstats"; tv "dumpsys netstats | grep -E 'iface=' | cut -c1-300 | head -8"
-          echo "== cmd wifi"; tv "cmd wifi status | cut -c1-500 | head -20"
+          perguntar() {
+            node -e '
+              const fonte = require("fs").readFileSync("quero_ver/ajudante/src/quero/ver/ajudante/tv/Android.java", "utf8");
+              process.stdout.write(new Function("return " + fonte.match(new RegExp(" " + process.argv[1] + " = ([^]*?);\n"))[1])());
+            ' "$1" > pergunta.sh
+            echo "== $1"; time tv "$(cat pergunta.sh)"
+          }
+          perguntar COMO_ESTA_O_WIFI
+          perguntar EM_QUE_REDE
+          echo "== quebras"; tv "logcat -d -b crash | grep -E 'Cmdline|signal' | cut -c1-200 | head -5"
           echo "== tamanho"; tv "dumpsys wifi | wc -c"
