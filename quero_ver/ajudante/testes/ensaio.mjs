@@ -819,10 +819,21 @@ if (ligou && TRECHO === "tempo") {
   /** O que está guardado neste `campo` da ficha da TV. */
   const naFicha = (campo) => celular.shell(`run-as ${AJUDANTE} cat shared_prefs/ajudante.xml`).replaceAll("&quot;", '"').match(new RegExp(`"${campo}":"([^"]+)"`))?.[1];
   const naFrente = () => celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity");
+  /** O que se toca na pergunta do Android, pelo nome que ele dá a cada coisa: os dizeres mudam de um Android para outro. */
+  const naPergunta = async (qual) => {
+    for (const fim = Date.now() + 20_000; Date.now() < fim; await esperar(700)) {
+      const no = celular.tela().find(({ id }) => qual.test(id));
+      if (no) return no;
+    }
+    throw new Error(`a pergunta do Android não mostrou ${qual}`);
+  };
+  const responder = async (qual) => celular.tocarEm(await naPergunta(qual));
+  const NAO = /permission_(deny|no_upgrade)/;
+  const SIM = /permission_allow_foreground/;
   /** Toca no Nome do Wi-Fi, nos Ajustes do celular, e espera a pergunta do Android, que a `resposta` responde. */
   const pedirONome = async (resposta) => {
     await tocarRolando(/^Nome do Wi-Fi$/);
-    await celular.achar(/^(Não permitir|Manter)/, 20);
+    await naPergunta(NAO);
     dizer("a pergunta:", celular.escrito());
     celular.foto("a pergunta da localização");
     await resposta();
@@ -836,7 +847,7 @@ if (ligou && TRECHO === "tempo") {
     await pedirONome(() => celular.shell("input keyevent BACK"));
     seguiuNoAjudante("quem fecha a pergunta");
     for (const vez of [1, 2]) {
-      await pedirONome(() => celular.tocar(/^Não permitir/));
+      await pedirONome(() => responder(NAO));
       seguiuNoAjudante(`quem diz não ${vez}`);
     }
     // Depois do segundo não, o Android não pergunta mais.
@@ -848,12 +859,14 @@ if (ligou && TRECHO === "tempo") {
     for (const qual of ["FINE", "COARSE"]) celular.shell(`pm clear-permission-flags ${AJUDANTE} android.permission.ACCESS_${qual}_LOCATION user-set user-fixed`);
     await abrirOAjudante();
     await pedirONome(async () => {
-      await celular.tocar(/^Aproximad[ao]$/);
-      await celular.tocar(/^Durante o uso do app$/);
+      const { texto } = await naPergunta(SIM);
+      conferir("a resposta que o ajudante sugere está lá", /^Durante o uso do app$/i.test(texto), texto);
+      await responder(/accuracy_radio_coarse/);
+      await responder(SIM);
     });
     await rolarAte(/^Você deixou só a localização aproximada/);
     celular.foto("só a aproximada");
-    await pedirONome(() => celular.tocarEm(celular.tela().find((no) => no.classe === "Button" && /exat|precis/i.test(no.texto))));
+    await pedirONome(() => responder(SIM));
     await rolarAte(/^Ligue a localização do celular: /);
     celular.foto("falta ligar a localização");
     conferir("com ela desligada, o nome não vem", !naFicha("wifiDoCelular"));
