@@ -1972,10 +1972,19 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^O Farol Vizinho/).click();
     await linha.locator('a[href="https://play.hbomax.com/movie/10101010-2222-3333-4444-555555555555"]').waitFor();
     assert.match(await linha.innerText(), /HBO Max\s+Por assinatura\s+Abrir/);
+    const acesos = linha.filter({ has: pagina.locator("a.aceso") }).locator("strong");
+    assert.deepEqual(await acesos.allInnerTexts(), ["HBO Max"], "sem nada que ela já possa ver, acende a assinatura");
+    await botao("Voltar").click();
+    casa.mundo.mudar = { 313369: { 8: [8] } };
+    await pagina.reload();
+    await elo(/^La La Land/).click();
+    await linha.nth(1).waitFor();
+    assert.deepEqual(await linha.locator("strong").allInnerTexts(), ["Mercado Play", "Netflix"], "o de graça vem antes da assinatura que ela não tem");
     await botao("Voltar").click();
     await elo(/^Cidade de Deus/).click();
     await linha.nth(2).waitFor();
-    assert.deepEqual(await pagina.locator(".onde li strong").allInnerTexts(), ["Pluto TV", "Globoplay", "Netflix"]);
+    assert.deepEqual(await linha.locator("strong").allInnerTexts(), ["Pluto TV", "Globoplay", "Netflix"]);
+    assert.deepEqual([await elo("Abrir Cidade de Deus em Globoplay").getAttribute("href"), await acesos.allInnerTexts()], ["https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/", ["Pluto TV"]]);
     assert.match(await linha.first().innerText(), /Pluto TV\s+De graça\s+Abrir/, "acesa nos streamings dela, continua de graça");
     assert.equal(await linha.first().getByRole("link").getAttribute("href"), "https://pluto.tv/br/movies/0123456789abcdef01234567/");
     // Lá o filme de 129 minutos tem intervalos, e a pergunta espera por eles.

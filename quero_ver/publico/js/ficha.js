@@ -111,40 +111,45 @@ export function criarFicha(raiz, { aoFechar }) {
     if (meu === id) desenhar();
   }
 
-  /** A linha de um lugar. O Abrir acende quando cai na página do título, e fica `apagado` na loja, se há onde ver sem pagar à parte. */
-  function linhaDoServico(t, s, texto, apagado = false) {
+  /**
+   * Onde o título está, na ordem de quem quer ver: primeiro o que a pessoa assina ou é de graça, depois a assinatura que ela não tem e, por
+   * último, a loja. A que também passa o título por assinatura diz as duas coisas numa linha só.
+   */
+  function lugaresEmOrdem(t) {
+    const { meus } = estado.ajustes;
+    const [streamings, lojas] = [ondeVer(t, meus), ondeAlugar(t)];
+    const gratis = new Set(ondeDeGraca(t).map((s) => s.s));
+    const oMesmo = (s) => (outro) => outro.s === s.s && outro.canal === s.canal;
+    const noStreaming = (s) => {
+      // Quem acendeu a Pluto TV não a assina: ela é de graça para todo mundo.
+      const [vez, como] = gratis.has(s.s) ? [0, "De graça"] : meus.includes(s.s) ? [0, "Você assina"] : [1, lojas.some(oMesmo(s)) ? "Por assinatura, aluguel ou compra" : "Por assinatura"];
+      return { s, vez, texto: [como, s.canal && `canal dentro do ${s.canal}`].filter(Boolean).join(", ") };
+    };
+    const soNaLoja = lojas.filter((s) => !streamings.some(oMesmo(s)));
+    return [...streamings.map(noStreaming), ...soNaLoja.map((s) => ({ s, vez: 2, texto: "Para alugar ou comprar" }))].sort((a, b) => a.vez - b.vez);
+  }
+
+  /** A linha de um lugar. O Abrir do melhor jeito de ver `acende`, se cai na página do título. */
+  function linhaDoServico(t, { s, texto }, acende) {
     const dados = dadosDoServico(s.s, s.nome);
     const caminho = caminhoNoServico(s, nomeLaFora(t));
     const direto = caminho?.como === "pagina";
     const aonde = !direto && procurandoPagina(t) && exemploDaPagina(s) ? "achando a página…" : AONDE_ABRE[caminho?.como];
     return h("li", null, marcaDoServico(s),
       h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, texto, aonde && " · ", aonde && h("span", null, aonde))),
-      caminho && eloParaVer(t, s, caminho, direto && !apagado ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
+      caminho && eloParaVer(t, s, caminho, direto && acende ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }
 
   function ondeAssistir(t) {
-    const { meus } = estado.ajustes;
     const partes = [h("h2", null, "Onde assistir")];
-    const lista = ondeVer(t, meus);
-    const lojas = ondeAlugar(t);
-    const oMesmo = (s) => (outro) => outro.s === s.s && outro.canal === s.canal;
-    const soNaLoja = lojas.filter((s) => !lista.some(oMesmo(s)));
-    if (lista.length || lojas.length) {
-      const gratis = new Set(ondeDeGraca(t).map((s) => s.s));
-      partes.push(h("ul", { class: "onde" },
-        lista.map((s) => linhaDoServico(t, s, [
-          // Quem acendeu a Pluto TV não a assina: ela é de graça para todo mundo.
-          gratis.has(s.s) ? "De graça" : meus.includes(s.s) ? "Você assina" : lojas.some(oMesmo(s)) ? "Por assinatura, aluguel ou compra" : "Por assinatura",
-          s.canal && `canal dentro do ${s.canal}`,
-        ].filter(Boolean).join(", "))),
-        soNaLoja.map((s) => linhaDoServico(t, s, "Para alugar ou comprar", lista.length > 0))));
-    }
+    const lugares = lugaresEmOrdem(t);
+    if (lugares.length) partes.push(h("ul", { class: "onde" }, lugares.map((lugar) => linhaDoServico(t, lugar, lugar.vez === lugares[0].vez))));
     // Sem nada no TMDB, a API dos links ainda pode saber onde está.
     else if (t.onde && procurandoPagina(t)) partes.push(h("p", { class: "apoio" }, "Vendo se está em algum lugar…"));
     else if (t.onde) partes.push(h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
-    const caminhos = procurandoPagina(t) ? [] : [...lista, ...soNaLoja].map((s) => caminhoNoServico(s, nomeLaFora(t)));
+    const caminhos = procurandoPagina(t) ? [] : lugares.map(({ s }) => caminhoNoServico(s, nomeLaFora(t)));
     if (caminhos.some((c) => c?.como === "inicio")) partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
     else if (caminhos.some((c) => c?.colar)) partes.push(h("p", { class: "apoio" }, "O nome também vai copiado: se a busca do Claro tv+ abrir vazia, é só colar."));
     const tv = naTv(t);
