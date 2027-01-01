@@ -54,9 +54,14 @@ jobs:
           # A dos comandos atende pelo endereço de rede da TV, e não pelo de dentro dela.
           adb -s emulator-5554 emu redir add tcp:6466:6466
           bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -3
-          # Quatro versões com a mesma assinatura: ele se troca sozinho pela seguinte.
+          # Quatro versões com a mesma assinatura: ele se troca sozinho pela seguinte. Na prova da troca, a segunda pede uma permissão que a
+          # primeira não pedia, a do nome do Wi-Fi.
+          cp -r quero_ver/ajudante sem-permissao
+          sed -i -E '/ACCESS_(WIFI_STATE|COARSE_LOCATION|FINE_LOCATION)/d' sem-permissao/AndroidManifest.xml
           for versao in 101 102 103 104; do
-            CHAVE_DE_TESTE="$PWD/chave-de-teste.p12" bash quero_ver/ajudante/montar.sh quero_ver/ajudante "ajudante-$versao.apk" $versao 2>&1 | tail -3
+            pasta=quero_ver/ajudante
+            [ "$TRECHO-$versao" != versoes-101 ] || pasta=sem-permissao
+            CHAVE_DE_TESTE="$PWD/chave-de-teste.p12" bash quero_ver/ajudante/montar.sh "$pasta" "ajudante-$versao.apk" $versao 2>&1 | tail -3
           done
           mkdir -p "$HOME/pw" && cd "$HOME/pw" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent playwright@1.63.0
           echo "NODE_PATH=$HOME/pw/node_modules" >> "$GITHUB_ENV"

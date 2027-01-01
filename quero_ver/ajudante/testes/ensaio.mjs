@@ -1062,6 +1062,7 @@ if (ligou && TRECHO === "versoes") {
   /** A última versão que saiu já está no lugar da outra. */
   const entrou = () => instalada() === aplicativo.versao && `versão ${aplicativo.versao}`;
   const oServidorSabe = async () => (await ajudante()).versao === aplicativo.versao && String(aplicativo.versao);
+  const pedeALocalizacao = () => celular.shell(`dumpsys package ${AJUDANTE}`).includes("android.permission.ACCESS_FINE_LOCATION");
   /** Abre o ajudante, que acha a versão nova e diz que vai se trocar por ela. É tela de poucos segundos, e ler uma leva quase isso: ficam as fotos. */
   const abrirNaVersaoNova = async () => {
     celular.shell(`input keyevent HOME; am start -n ${AJUDANTE}/.Tela`);
@@ -1092,9 +1093,11 @@ if (ligou && TRECHO === "versoes") {
     await rolarAte(/^Atualização automática permitida$/);
     celular.foto("os ajustes feitos");
 
+    conferir("a versão de antes não pede a localização", !pedeALocalizacao());
     sairVersao();
     await abrirNaVersaoNova();
     await ate("trocou-se", entrou, 60);
+    conferir("a nova pede, e entrou sem pergunta nenhuma", pedeALocalizacao());
     await ate("avisou que já pode ser aberto", temAviso(/^Ajudante atualizado: Toque para abrir de novo\.$/), 30);
     await ate("o Quero Ver sabe qual é a versão", oServidorSabe, 60);
     await celular.tocarEm(await abrirAGaveta(/^Ajudante atualizado$/));
