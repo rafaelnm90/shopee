@@ -58,6 +58,14 @@ async function ate(oQue, funcao, segundos, deQuantoEmQuanto = 3000) {
 const avisos = () => celular.shell("dumpsys notification --noredact").split(/NotificationRecord\(/).slice(1).filter((r) => r.includes(`pkg=${AJUDANTE}`))
   .map((r) => [r.match(/android\.title=\w+ \((.*)\)/)?.[1], r.match(/android\.text=\w+ \((.*)\)/)?.[1]].join(": "));
 const temAviso = (qual) => () => avisos().find((a) => qual.test(a));
+/** A tela que está na frente no celular. No meio de uma troca de tela, o Android não diz nenhuma: aí se pergunta de novo. */
+async function naFrente() {
+  for (let vez = 1; ; vez++) {
+    const qual = celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity; true");
+    if (qual || vez === 5) return qual;
+    await esperar(1000);
+  }
+}
 
 const PRIMEIRA = 101;
 const aplicativo = { corpo: readFileSync(APK), versao: PRIMEIRA };
@@ -422,7 +430,8 @@ const vendo = ligou && TRECHO === "tvs" && await parte("o Vamos assistir", async
   await tocarNaPagina(/^Vamos assistir$/);
   celular.foto("ficha chamando");
   await esperar(1500);
-  conferir("o Chrome segue na frente", /chrome/.test(celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity")), celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity"));
+  const segue = await naFrente();
+  conferir("o Chrome segue na frente", /chrome/.test(segue), segue);
   await ate("o ajudante começou", temAviso(CHAMADO), 60);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
   await ate("contando", temAviso(CONTANDO), 90);
@@ -827,7 +836,6 @@ if (ligou && TRECHO === "tvs") {
 if (ligou && TRECHO === "tempo") {
   /** O que está guardado neste `campo` da ficha da TV. */
   const naFicha = (campo) => celular.shell(`run-as ${AJUDANTE} cat shared_prefs/ajudante.xml`).replaceAll("&quot;", '"').match(new RegExp(`"${campo}":"([^"]+)"`))?.[1];
-  const naFrente = () => celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity");
   /** O que se toca na pergunta do Android, pelo nome que ele dá a cada coisa: os dizeres mudam de um Android para outro. */
   const naPergunta = (qual) => celular.achar(({ id }) => qual.test(id), 20);
   const responder = async (qual) => celular.tocarEm(await naPergunta(qual));
@@ -842,20 +850,23 @@ if (ligou && TRECHO === "tempo") {
     await resposta();
     await esperar(2500);
   };
-  const seguiuNoAjudante = (quem) => conferir(`${quem} fica no ajudante`, naFrente().includes(AJUDANTE), naFrente());
+  const seguiuNoAjudante = async (quem) => {
+    const qual = await naFrente();
+    conferir(`${quem} fica no ajudante`, qual.includes(AJUDANTE), qual);
+  };
   await parte("o nome do Wi-Fi, para quem não dá a permissão de localização", async () => {
     celular.shell("cmd location set-location-enabled false");
     await abrirOAjudante();
     await celular.achar(/^Toque para pôr o nome do Wi-Fi$/);
     await pedirONome(() => celular.shell("input keyevent BACK"));
-    seguiuNoAjudante("quem fecha a pergunta");
+    await seguiuNoAjudante("quem fecha a pergunta");
     for (const vez of [1, 2]) {
       await pedirONome(() => responder(NAO));
-      seguiuNoAjudante(`quem diz não ${vez}`);
+      await seguiuNoAjudante(`quem diz não ${vez}`);
     }
     // Depois do segundo não, o Android não pergunta mais.
     await tocarRolando(/^Nome do Wi-Fi$/);
-    await ate("as informações do ajudante abriram", () => naFrente().includes("com.android.settings") && naFrente(), 20);
+    await ate("as informações do ajudante abriram", async () => (await naFrente()).match(/.*com\.android\.settings.*/)?.[0], 20);
     celular.foto("as informações do ajudante");
   });
   await parte("o nome do Wi-Fi que a TV não conta: o celular conta, com a permissão de localização", async () => {
