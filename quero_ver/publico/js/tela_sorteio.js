@@ -600,20 +600,23 @@ export function criarTelaSorteio() {
 
   /**
    * O sorteado com o que ainda falta saber para valer: o que vem antes dele e, no do streaming, a ficha. O `sorteio` que está correndo
-   * espera ainda umas `perguntas` ao Claro, e guarda de `reserva` um que só está lá e não dá para ver.
+   * espera ainda umas `perguntas` ao Claro, e guarda de `reserva` um que só está lá e não dá para ver. Este dá a vez a outro sem esperar
+   * o que vem antes dele, que é perguntado ao mesmo tempo que o Claro.
    */
   async function conhecer(t, sorteio) {
     if (!daLista()) {
       perguntados.add(t.id);
       let ficha = comPaginas({ ...t, ...(await estado.fonte.detalhar(t, { sinal: catalogo.parar.signal }).catch(() => null)) });
       const soLa = soNoClaro(ficha, trilho.ids());
+      const comOrdem = aleatorio ? ficha : comSequencia(ficha);
       if (soLa && faltaPerguntarAoClaro(ficha) && sorteio.perguntas-- > 0) {
         topo.escrever({ nome: "Um instante", baixo: "Vendo se vem no plano do Claro" });
         ficha = await saberDoClaro(ficha);
       }
-      const inteira = juntarAoConhecido(aleatorio ? ficha : await comSequencia(ficha));
-      if (soLa && !daParaVerLa(inteira)) sorteio.reserva ||= inteira;
-      return inteira;
+      const inteira = async () => juntarAoConhecido(await comOrdem);
+      if (!soLa || daParaVerLa(ficha)) return inteira();
+      sorteio.reserva ||= inteira();
+      return ficha;
     }
     if (!aleatorio && faltaASequencia(t)) {
       topo.escrever({ nome: "Um instante", baixo: "Vendo o que vem antes dele" });
@@ -645,7 +648,8 @@ export function criarTelaSorteio() {
       for (let i = 0; !sorteado; i++) {
         if (i === TENTATIVAS) {
           if (!sorteio.reserva) throw new ErroDaFonte("nada");
-          sorteado = sorteio.reserva;
+          sorteado = await sorteio.reserva;
+          if (!aindaVale()) return;
           break;
         }
         titulos = daLista() ? candidatos() : await doCatalogo();

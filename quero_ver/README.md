@@ -589,7 +589,8 @@ Telecine, Premiere e Combate são [vendidos à parte](https://www.claro.com.br/n
 para plano. Os que só existem no site, como Looke, Darkflix, Universal+ e Belas Artes A La Carte, também se pagam à parte, e, sem canal
 nenhum, só há a loja. De 14 títulos ao acaso dos que o TMDB põe na assinatura do Claro, 2 vinham no plano, 7 eram de um canal à parte, 3 só
 se alugavam, e 2 a busca não achou (01/01/2027). Por isso o sorteio dos streamings espera a resposta de até 3 títulos, uns 2 segundos cada
-um, e o que o site não respondeu sai como o TMDB diz. A tabela `no_claro`, a de antes de se guardar o que cada um pede, ficou no banco sem uso.
+um, e o que o site não respondeu sai como o TMDB diz. A ordem da franquia é perguntada ao mesmo tempo, e quem não dá para ver lá dá a vez a
+outro sem esperar por ela. A tabela `no_claro`, a de antes de se guardar o que cada um pede, ficou no banco sem uso.
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o

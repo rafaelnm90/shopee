@@ -2073,9 +2073,14 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.equal(await c.letreiro(), daListaVazia);
     await botao("Dos streamings").click();
 
-    // O sorteio espera três respostas. O seguinte sai como o TMDB diz, e o porquê chega depois.
+    // O sorteio espera três respostas. O seguinte sai como o TMDB diz, e o porquê chega depois. E ninguém espera saber o que vem antes do
+    // Robô Selvagem, que não dá para ver lá.
     await escolher("Filmes", /^7 títulos /);
+    let soltarAOrdem;
+    await c.contexto.route("**/api/tmdb/search/*?*query=The+Wild+Robot*", async (rota) => (await new Promise((pronto) => (soltarAOrdem = pronto)), rota.continue()), { times: 1 });
     await sortear();
+    assert.ok(soltarAOrdem, "a ordem dele ainda não chegou");
+    soltarAOrdem();
     assert.match(await c.letreiro(), /^Hoje tem INTERESTELAR 2014 /);
     await sorteio.getByText("No Claro tv+, só com o canal Looke no plano.", { exact: true }).waitFor();
     assert.equal(await oAbrir(), "Abrir Claro tv+, apagado");
@@ -2097,6 +2102,14 @@ describe("no celular", { concurrency: 4 }, () => {
     await sortear();
     assert.match(await c.letreiro(), /^Hoje tem BARBIE .* Netflix$/);
     assert.deepEqual([await avisos(), await oAbrir()], ["No Claro tv+, só para alugar ou comprar.", "Abrir Netflix, apagado"]);
+    // E com o que vem antes dele.
+    const DUNA_2 = 693134;
+    mundo.claro.push({ id: DUNA_2, title: "Duna: Parte Dois", type: "movie", ano: 2024, canais: [LOOKE] });
+    Object.assign(mundo.mudar, { [DUNA_2]: { 8: [484], 9: [] }, [ROBO]: { 8: [8], 9: [] } });
+    await doAno("2024", /^1 título /);
+    await sortear();
+    assert.match(await c.letreiro(), /^Hoje tem DUNA: PARTE DOIS 2024 /);
+    assert.match(await avisos(), /Antes dele vem Duna, de 2021, que não está no Claro tv\+\./);
 
     // O que está também na HBO Max sai por ela, sem aviso, mesmo que o Claro só o alugue ou nem o ache, e também quando isso já se sabe.
     for (const n of [BARBIE, HEREDITARIO]) mundo.mudar[n] = { 8: [484, 1899], 9: [] };
