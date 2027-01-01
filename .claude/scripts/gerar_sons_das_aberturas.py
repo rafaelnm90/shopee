@@ -3,18 +3,18 @@
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
 cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do caderno,
-do lençol do móvel, das lâmpadas do camarim, da gota na água, da palmilha que bate no chão e do ventilador que liga (cena_da_frase.py). Os três
-primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas de madeira, louça, vidro, pano e trinco, livres (CC0): os
-pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o da busca, o da conversa, o do caderno, o da água e o do
-ventilador, com teclas, toques, bolhas, folha, livro, pingo, respingo e um botão gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm;
-os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a
+do lençol do móvel, das lâmpadas do camarim, da gota na água, da palmilha que bate no chão, do ventilador que liga e da gaveta que se abre
+(cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas de madeira, louça, vidro,
+pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o da busca, o da conversa,
+o do caderno, o da água, o do ventilador e o da gaveta, com teclas, toques, bolhas, folha, livro, pingo, respingo, um botão, um trinco e
+madeira gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a
 maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla, o balão ou a capa se mexe no desenho (desenho_da_cena._com_a_persiana e
 _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
 desenho_da_conversa.ENTRA, LIDO e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO;
 desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE; desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA;
 desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL; desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado,
 que o som lê de lá; desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO; desenho_da_palmilha.BATE e PASSO; desenho_do_ventilador.LIGA
-e DEPRESSA, que o som lê de lá): mudou o tempo lá, muda aqui.
+e DEPRESSA e desenho_da_gaveta.ANTES e PARA, que o som lê de lá): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
@@ -751,16 +751,42 @@ def ventilador(pacote):
     return np.tanh(som * 1.1) * np.clip((t - t[0]) / 0.03, 0, 1) * np.clip((t[-1] - t) / 0.2, 0, 1)
 
 
+ANTES_DA_GAVETA = 0.30                          # s do som antes da revelação: a mão no puxador (cena_da_frase.SONS)
+
+
+def gaveta(pacote):
+    """A mão no puxador, a madeira que corre no trilho, mais grave quanto mais devagar, e a batida macia dela toda aberta."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import desenho_da_gaveta as desenho
+
+    dura = ANTES_DA_GAVETA + desenho.PARA * desenho.REVELACAO + 0.45
+    t = np.arange(int(dura * R)) / R - ANTES_DA_GAVETA
+    q = np.clip((t + desenho.ANTES) / (desenho.PARA * desenho.REVELACAO + desenho.ANTES), 0, 1)
+    saiu = 1 - (1 - q ** 1.7) ** 2.3                                # o mesmo andar do desenho
+    corre = _no_pico(np.gradient(saiu))
+    som = np.zeros(len(t))
+    for de, ate, volume, vem in ((70, 320, 0.95, 0.8), (260, 1100, 0.55, 1.0), (900, 3800, 0.20, 1.6)):
+        som += _no_pico(filtrado(SORTE.standard_normal(len(t)), de, ate)) * volume * corre ** vem
+    # O trilho não é liso: o rangido baixinho treme com a distância que ela andou.
+    som *= 0.80 + 0.20 * np.sin(2 * np.pi * 34 * saiu + 1.1 * np.sin(2 * np.pi * 7 * saiu))
+    por(som, curta(gravado(pacote, "foley", "foley-wood-slide"), 0.50), ANTES_DA_GAVETA - desenho.ANTES + 0.02, 0.50)
+    por(som, curta(no_tom(gravado(pacote, "mechanical", "mechanical-latch-light"), 0.80), 0.11), 0.04, 0.30)
+    para = ANTES_DA_GAVETA + desenho.PARA * desenho.REVELACAO - 0.05
+    por(som, curta(no_tom(gravado(pacote, "foley", "foley-wood-touch"), 0.62), 0.20), para, 0.62)
+    por(som, np.sin(2 * np.pi * 88 * t[:int(0.22 * R)]) * np.exp(-np.arange(int(0.22 * R)) / R / 0.045), para, 0.34)
+    return som * np.clip((t - t[0]) / 0.01, 0, 1) * np.clip((t[-1] - t) / 0.08, 0, 1)
+
+
 def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
                       ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno),
                       ("lencol", lencol), ("busca", busca), ("conversa", conversa), ("camarim", camarim), ("agua", agua),
-                      ("palmilha", palmilha), ("ventilador", ventilador)):
+                      ("palmilha", palmilha), ("ventilador", ventilador), ("gaveta", gaveta)):
         if so_este not in ("", nome):
             continue
-        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua, ventilador) else pacote)
+        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua, ventilador, gaveta) else pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
             arquivo.setnchannels(1)

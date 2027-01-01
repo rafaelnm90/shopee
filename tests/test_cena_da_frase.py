@@ -1420,6 +1420,11 @@ def test_a_gota_as_batidas_da_palmilha_e_o_vento_soam_na_hora_deles():
     assert vento(liga - 0.02, 0.05) > 1.5 * vento(liga + 0.08, 0.08)
     sobe = [vento(t, 0.1) for t in (-0.50, -0.30, -0.10, 0.10)]
     assert sobe == sorted(sobe) and vento(0.15, 0.3) > 3 * vento(0.95, 0.2)
+    # Na gaveta, a madeira corre enquanto ela anda, e a batida macia é a hora em que ela para.
+    import desenho_da_gaveta
+    corre, para = forca_de("gaveta", "anull"), desenho_da_gaveta.PARA * desenho_da_gaveta.REVELACAO
+    grave = forca_de("gaveta", "lowpass=f=160")
+    assert corre(0.20, 0.3) > 4 * corre(para - 0.14, 0.06) and grave(para - 0.05, 0.08) > 3 * grave(para - 0.16, 0.08)
 
 
 def test_o_ventilador_so_liga_no_que_faz_vento_com_pas_e_grade(banco):
@@ -1463,6 +1468,43 @@ def test_o_ventilador_liga_leva_as_letras_e_a_camera_passa_pela_grade(tmp_path):
     # O vídeo aparece por trás da grade, e no fim ele é o quadro inteiro.
     longe = [numpy.abs(_no_tempo(cena, revela + parte * desenho.REVELACAO).astype(float) - inteira).mean() for parte in (0.0, 0.3, 0.6, 0.97)]
     assert longe == sorted(longe, reverse=True) and longe[-1] < 4, longe
+
+
+def test_a_gaveta_so_se_abre_no_que_guarda_em_gaveta(banco):
+    """A gaveta (01/01/2027): no organizador, na colmeia, no porta-talher, no gaveteiro e na cômoda; nunca na peça dela nem na da geladeira."""
+    for nome in ("Organizador De Gaveta 32x32x10cm 24 Divisórias Peças Íntimas", "Kit 3 Colmeias Organizadoras Guarda Roupa",
+                 "Porta Talheres Extensível 5 Divisórias", "Gaveteiro Plástico 4 Gavetas com Rodízios", "Criado-Mudo Retrô 2 Portas",
+                 "Cômoda 8 Gavetas com Corrediça Telescópica", "Organizador de Mesa 3 Gavetas"):
+        assert cena_da_frase.de_gaveta(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "gaveta", nome
+    for nome in ("Kit 10 Puxadores para Gaveta Preto", "Corrediça Telescópica para Gaveta 45cm", "Trava de Segurança para Gavetas e Armários",
+                 "Papel Adesivo para Gaveta", "Organizador de Geladeira com Gaveta", "Necessaire Organizador Mala Viagem Gaveta",
+                 "Organizador de Banheiro 2 Cestos", "Colmeia para Climatizador", "Guarda-chuva", "Panela"):
+        assert not cena_da_frase.de_gaveta(nome, "Olha isso"), nome
+    # Na própria cômoda, ela vem antes das outras que a IA deu, e nunca em dois vídeos seguidos.
+    textos = {"cenas": ["luz", "foco"], "gancho": SEM_BUSCA, "por_cima": []}
+    for nome, vem in (("Cômoda 5 Gavetas", ["gaveta", "luz", "gaveta", "foco"]), ("Panela", ["luz", "foco", "luz", "foco"])):
+        db.salvar_config(cena_da_frase.CHAVE, {})
+        assert [cena_da_frase.escolher(textos, nome) for _ in range(4)] == vem, nome
+    assert "gaveta" in cena_da_frase.TAPAM_TUDO and '\"gaveta\"' in edicao_video.prompt_dos_textos("Organizador de gaveta")
+
+
+def test_a_gaveta_se_abre_e_o_video_esta_dentro_dela(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_gaveta as desenho
+    cena, revela = _desenho(tmp_path, "gaveta", cor=[40, 150, 130])
+    dela, inteira = cena.gaveta, _no_tempo(cena, 99).astype(float)
+    # Fechada até quase a revelação; depois, ela só sai, e a câmera só sobe.
+    assert numpy.abs(_no_tempo(cena, revela - 0.5) - _no_tempo(cena, revela - desenho.ANTES - 0.02)).mean() < 1.5
+    andou = [dela._andou(revela + parte * desenho.REVELACAO) for parte in (0.0, 0.2, 0.4, 0.6, desenho.PARA, 1.0)]
+    assert andou == sorted(andou) and andou[-1][0] == andou[-2][0] == 1 and andou[-1][1] == 1
+    # De cima, o fundo dela é a tela inteira: o vídeo chega ao lugar dele sem um pulo.
+    canto = dela._na_camera((-dela.meio_de_dentro, dela.fundo, dela.sai - desenho.GROSSA - dela.comprida), dela._a_camera(1.0))
+    assert abs(desenho.MEIO_X + desenho.FOCO * canto[0] / canto[2]) < 1 and abs(desenho.MEIO_Y + desenho.FOCO * canto[1] / canto[2]) < 1
+    longe = [numpy.abs(_no_tempo(cena, revela + parte * desenho.REVELACAO).astype(float) - inteira).mean() for parte in (0.0, 0.7, 0.9, 0.995)]
+    assert longe == sorted(longe, reverse=True) and longe[-1] < 4, longe
+    # O forro dos lados vai na cor do produto, e no produto branco ele é de linho.
+    assert desenho.forro([40, 150, 130])[1] > desenho.forro([40, 150, 130])[0] + 60 and desenho.forro([250, 250, 250]) == desenho.FORRO
 
 
 def test_a_mao_limpa_o_vidro_de_cima_para_baixo(tmp_path):

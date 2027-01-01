@@ -24,6 +24,7 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `sons/agua.flac` | o som da abertura da água | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com o pingo e o respingo gravados do `sfx-brain-kit` 1.0.1, do npm; o ar e a marola, feitos do zero | CC0 1.0 |
 | `sons/palmilha.flac` | o som da abertura da palmilha | feito por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nosso |
 | `sons/ventilador.flac` | o som da abertura do ventilador | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com o clique gravado do `sfx-brain-kit` 1.0.1, do npm; o motor, o vento e a rajada, feitos do zero | CC0 1.0 |
+| `sons/gaveta.flac` | o som da abertura da gaveta | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com a madeira e o trinco gravados do `sfx-brain-kit` 1.0.1, do npm; a gaveta que corre no trilho e a batida, feitas do zero | CC0 1.0 |
 | `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 
 Os textos das licenças: `letras/OFL.txt` (SIL Open Font License 1.1) e `APACHE-2.0.txt` (Apache License 2.0). Os emojis
