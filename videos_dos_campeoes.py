@@ -69,6 +69,10 @@ COMECO, OLHADA_A_CADA = 8 * 60, 30 * 60       # s
 HORA_DA_BUSCA, DEPOIS_DA_VIRADA = 3, 10
 DIAS_DAS_VENDAS, MINIMO_DE_UNIDADES, CAMPEOES = 90, 2, 10
 BUSCAS_POR_CAMPEAO, RESULTADOS = 3, 60
+# Até quantas mensagens de uma busca são lidas para juntar os RESULTADOS que servem (posts_da_busca), e os segundos entre uma página e
+# outra. Com os RESULTADOS mais novos de limite, os já olhados e os dos canais do Rafael ocupavam a lista toda, e a busca parava de achar: em
+# 31/12/2026 e 01/01/2027, 0 posts dos campeões, e, na noite de 01/01, 0 da Volta às Aulas.
+LIDOS_POR_BUSCA, RESPIRO_DAS_PAGINAS = 300, 1.0
 # Dos primeiros posts de cada campeão, para ver a que anúncio cada um leva: a IA olha antes o do mesmo anúncio e o de nome
 # parecido, e não olha o que é claramente de outro produto. Só pela ordem da busca, em 23 e 24/12/2026, ela olhou 32 vídeos,
 # e um só era do campeão.
@@ -84,7 +88,7 @@ SEM_RESPOSTA_SEGUIDAS = 2         # a IA sem cota: a busca segue amanhã
 VEZES_DA_IA = 2                   # só fica o vídeo confirmado em todas
 # O jeito de procurar e de conferir o produto: com outro, os vídeos guardados pelo de antes saem, e a busca do dia roda de novo.
 CONFERENCIA = 2
-VISTOS_GUARDADOS = 2000
+VISTOS_GUARDADOS = 6000           # uns 10 dias de buscas: o que sai daqui voltaria a ser olhado
 DIAS_GUARDADOS, DIAS_DO_USADO = 30, 2
 # A escolha olha os 10 primeiros da fila com oferta: sobram lugares para os vídeos novos dos grupos.
 NA_FRENTE = 4
@@ -562,22 +566,37 @@ async def _pelo_anuncio(posts, campeao):
     return mesmos + parecidos + sem_anuncio + posts[LINKS_ABERTOS:], outros
 
 
+async def posts_da_busca(client, onde, busca, serve, **opcoes):
+    """
+    Os posts com vídeo que a busca do Telegram acha e que servem (serve(post)), do mais novo ao mais velho: até RESULTADOS, lendo até
+    LIDOS_POR_BUSCA. Sem o grupo (onde None), a busca é em todas as conversas da conta. Também para a época (videos_da_epoca).
+    """
+    from telethon.tl.types import InputMessagesFilterVideo
+    achados = []
+    async for post in client.iter_messages(onde, search=busca, filter=InputMessagesFilterVideo(), limit=LIDOS_POR_BUSCA,
+                                           wait_time=RESPIRO_DAS_PAGINAS, **opcoes):
+        if serve(post):
+            achados.append(post)
+            if len(achados) >= RESULTADOS:
+                break
+    return achados
+
+
 async def _posts(client, campeao, foto, liberados):
     """
     (os que vale olhar, os de outro produto) entre os posts com vídeo que a busca do Telegram acha para o produto e que ainda
     não foram olhados: os da busca mais certa antes, com os do pack na frente, porque vêm sem a marca de ninguém por cima, e, em
     cada parte, o mais novo primeiro; e, por cima dessa ordem, a do anúncio de cada um (_pelo_anuncio).
     """
-    from telethon.tl.types import InputMessagesFilterVideo
     vistos, do_pack, achados = set(ler().get("vistos") or []), pack_de_videos.grupo_liberado(), {}
-    # Sem o grupo (None), a busca é em todas as conversas da conta.
+
+    def serve(post):
+        return _marca_do_post(post, campeao["id"]) not in vistos and _vale(post, liberados)
     lugares = [int(do_pack), None] if do_pack else [None]
     for ordem, busca in enumerate(await _buscas(campeao, foto)):
         for onde in lugares:
-            async for mensagem in client.iter_messages(onde, search=busca, filter=InputMessagesFilterVideo(), limit=RESULTADOS):
-                marca = _marca_do_post(mensagem, campeao["id"])
-                if marca not in vistos and _vale(mensagem, liberados):
-                    achados.setdefault(marca, (-ordem, mensagem))
+            for post in await posts_da_busca(client, onde, busca, serve):
+                achados.setdefault(_marca_do_post(post, campeao["id"]), (-ordem, post))
             await asyncio.sleep(RESPIRO)
     em_ordem = [post for _ordem, post in sorted(achados.values(), key=lambda a: (a[0], str(a[1].chat_id) == do_pack, a[1].date),
                                                 reverse=True)]

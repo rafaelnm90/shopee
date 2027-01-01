@@ -60,14 +60,12 @@ async def _posts(client, nome, liberados, agora):
     Os posts com vídeo que a busca do Telegram acha para a data (nome), de antes desta semana e ainda não olhados: um de cada
     palavra por vez, o mais novo primeiro.
     """
-    from telethon.tl.types import InputMessagesFilterVideo
     vistos, corte, de_cada = set(campeoes.ler().get("vistos") or []), agora - timedelta(days=DIAS_DA_FILA), []
+
+    def serve(post):
+        return post.date < corte and campeoes._marca_do_post(post, MARCA["id"]) not in vistos and campeoes._vale(post, liberados)
     for busca in epocas.nas_legendas(nome):
-        posts = []
-        async for post in client.iter_messages(None, search=busca, filter=InputMessagesFilterVideo(), limit=campeoes.RESULTADOS,
-                                               offset_date=corte):
-            if (post.date < corte and campeoes._marca_do_post(post, MARCA["id"]) not in vistos and campeoes._vale(post, liberados)):
-                posts.append(post)
+        posts = await campeoes.posts_da_busca(client, None, busca, serve, offset_date=corte)
         de_cada.append(sorted(posts, key=lambda post: post.date, reverse=True))
         await asyncio.sleep(campeoes.RESPIRO)
     intercalados = (post for vez in itertools.zip_longest(*de_cada) for post in vez if post is not None)

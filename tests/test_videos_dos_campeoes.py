@@ -123,12 +123,12 @@ class _Conta:
     def __init__(self, *posts):
         self.posts, self.buscas = posts, []
 
-    async def iter_messages(self, onde, search, filter, limit):
-        assert type(filter).__name__ == "InputMessagesFilterVideo" and limit == campeoes.RESULTADOS
+    async def iter_messages(self, onde, search, filter, limit, wait_time):
+        # Como o Telegram: o limite conta todos os posts que a busca acha, também os que não servem.
+        assert type(filter).__name__ == "InputMessagesFilterVideo" and limit == campeoes.LIDOS_POR_BUSCA and wait_time
         self.buscas.append((onde, search))
-        for post in self.posts:
-            if onde in (None, post.chat_id) and search in post.text:
-                yield post
+        for post in [post for post in self.posts if onde in (None, post.chat_id) and search in post.text][:limit]:
+            yield post
 
 
 def _registros(processo=campeoes.PROCESSO_DO_VIDEO):
@@ -177,6 +177,23 @@ def test_a_busca_guarda_o_video_do_campeao_com_o_link_do_anuncio_que_ja_vendeu(b
     # O registro é lido num log público: só contagens e textos do código.
     assert not any(nome in str(consultar("SELECT GROUP_CONCAT(resultado || COALESCE(detalhe, '')) FROM registro_processos"))
                    for nome in ("Chinelo", "Capacete", "Achados", "sandália"))
+
+
+def test_a_busca_passa_dos_posts_ja_olhados_e_dos_canais_dele(base, monkeypatch):
+    # 01/01/2027: os 60 mais novos de cada busca já tinham sido olhados ou eram dos canais do Rafael, e nenhum campeão tinha post novo.
+    monkeypatch.setattr(campeoes, "RESULTADOS", 2)
+    monkeypatch.setattr(campeoes, "LIDOS_POR_BUSCA", 8)
+    ja_olhados, dos_canais_dele = [_Post(n, horas=n) for n in (1, 2)], [_Post(n, MEU, horas=n) for n in (3, 4)]
+    mais_velhos = [_Post(n, horas=n) for n in range(5, 10)]
+    db.atualizar_config(campeoes.CHAVE, lambda dados: dados.update(vistos=[campeoes._marca_do_post(post, "11") for post in ja_olhados]))
+    conta, liberados = _Conta(*ja_olhados, *dos_canais_dele, *mais_velhos), campeoes._liberados()
+
+    def achados():
+        vale_a_pena, de_outro = rodar(campeoes._posts(conta, {"id": "11", "nome": "Chinelo"}, b"foto", liberados))
+        campeoes._ja_vistos(vale_a_pena, {"id": "11"})
+        return [post.id for post in vale_a_pena + de_outro]
+    assert achados() == [5, 6]                          # os RESULTADOS que servem, do mais novo ao mais velho
+    assert achados() == [7, 8] and achados() == []      # na noite seguinte, os de antes; e a leitura para no LIDOS_POR_BUSCA
 
 
 def test_o_repetido_nunca_ganha_o_nome_do_video_guardado(base, monkeypatch):
