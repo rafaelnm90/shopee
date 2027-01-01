@@ -1,8 +1,8 @@
 /**
  * Os avisos no celular: quando acaba o filme ou o episódio que a pessoa foi ver, "Viu Duna até o fim?", com o Vi e o Ainda
  * não no próprio aviso (README.md, Decisões do Rafael). O app diz o que ela foi ver e a que horas cada parte acaba, e o
- * relógio do Worker, que bate a cada minuto, manda a pergunta na hora. Os dos episódios novos saem daqui também, para todos os
- * celulares que ligaram os avisos (episodios_novos.js).
+ * relógio do Worker, que bate a cada minuto, manda a pergunta na hora. Os dos episódios novos (episodios_novos.js) e os do que
+ * chegou aos streamings dela (conferencia.js) saem daqui também, para todos os celulares que ligaram os avisos.
  *
  * Quem leva o aviso até o celular é o serviço de avisos do navegador dele (Web Push). O servidor entrega lá uma mensagem que
  * só aquele aparelho abre (RFC 8291), assinada com a chave do app (VAPID, RFC 8292), que nasce aqui na primeira vez.

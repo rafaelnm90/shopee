@@ -26,6 +26,7 @@ import { TABELAS_DO_AJUDANTE, abriu, ajudanteDo, ajudantes, comoVai, convidar, d
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { TABELAS_DO_CLARO, cuidarDoClaro, paginaNoClaro } from "./claro.js";
+import { conferirALista } from "./conferencia.js";
 import { chegouOEndereco } from "./entrega.js";
 import { conferirEpisodios } from "./episodios_novos.js";
 import { lerAFoto, verATela } from "./foto.js";
@@ -44,8 +45,10 @@ const LINKS = "https://api.movieofthenight.com/v4";
 const PERGUNTAS = /^(search\/(multi|movie|tv)|(movie|tv)\/\d+(\/watch\/providers|\/recommendations)?|tv\/\d+\/season\/\d+|collection\/\d+|discover\/(movie|tv)|watch\/providers\/(movie|tv))$/;
 
 const ID_DE_ITEM = /^(titulos|ajustes)\/[A-Za-z0-9_.~:@+-]{1,150}$/;
-/** Em cada direção. Cem fichas gastam uns 2 ms de processador, e o plano grátis da Cloudflare dá 10 por pedido. */
-const ITENS_POR_VEZ = 100;
+/** Quantas mudanças cabem num pedido do aparelho: cada uma é conferida, e o plano grátis da Cloudflare dá 10 ms de processador. */
+const RECEBE_POR_VEZ = 100;
+/** E quantas ele leva de volta: 250 fichas, que saem como estão no banco, gastam uns 4 ms. */
+const MANDA_POR_VEZ = 250;
 const UM_ANO = 60 * 60 * 24 * 365;
 
 const UMA_HORA = 60 * 60 * 1000;
@@ -119,11 +122,12 @@ function entregarAplicativo(aplicativo) {
   });
 }
 
-const responder = (dados, status = 200, cabecalhos = {}) =>
-  new Response(JSON.stringify(dados), {
+const responderTexto = (json, status = 200, cabecalhos = {}) =>
+  new Response(json, {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...cabecalhos },
   });
+const responder = (dados, ...resto) => responderTexto(JSON.stringify(dados), ...resto);
 
 const deHexa = (texto) => Uint8Array.from(texto.match(/../g), (par) => parseInt(par, 16));
 
@@ -200,7 +204,7 @@ async function exigirAjudante(pedido, banco) {
 /** Recebe o que mudou no aparelho e devolve o que mudou nos outros desde a última vez. Vale a mudança mais nova. */
 async function trocar(pedido, banco) {
   const { desde, mudancas } = await corpoDo(pedido);
-  if (!Number.isInteger(desde) || desde < 0 || !Array.isArray(mudancas) || mudancas.length > ITENS_POR_VEZ) throw new Recusa(400, "pedido");
+  if (!Number.isInteger(desde) || desde < 0 || !Array.isArray(mudancas) || mudancas.length > RECEBE_POR_VEZ) throw new Recusa(400, "pedido");
   for (const m of mudancas) {
     const inteiro = m && ID_DE_ITEM.test(m.id) && Number.isInteger(m.mudou) && (m.dados === null || (typeof m.dados === "object" && !Array.isArray(m.dados)));
     if (!inteiro) throw new Recusa(400, "pedido");
@@ -214,12 +218,9 @@ async function trocar(pedido, banco) {
       ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, mudou = excluded.mudou, ordem = excluded.ordem
       WHERE excluded.mudou >= itens.mudou`).bind(JSON.stringify(mudancas)).run();
   }
-  const { results } = await banco.prepare("SELECT id, dados, mudou, ordem FROM itens WHERE ordem > ?1 ORDER BY ordem LIMIT ?2").bind(desde, ITENS_POR_VEZ).all();
-  return responder({
-    itens: results.map((i) => ({ id: i.id, dados: JSON.parse(i.dados), mudou: i.mudou })),
-    ate: results.length ? results[results.length - 1].ordem : desde,
-    temMais: results.length === ITENS_POR_VEZ,
-  });
+  const { results } = await banco.prepare("SELECT id, dados, mudou, ordem FROM itens WHERE ordem > ?1 ORDER BY ordem LIMIT ?2").bind(desde, MANDA_POR_VEZ).all();
+  const itens = results.map(({ id, dados, mudou }) => `{"id":${JSON.stringify(id)},"mudou":${mudou},"dados":${dados}}`);
+  return responderTexto(`{"itens":[${itens}],"ate":${results.at(-1)?.ordem ?? desde},"temMais":${results.length === MANDA_POR_VEZ}}`);
 }
 
 /** A pergunta ao TMDB com a chave da pessoa. Serve tanto a "Chave da API" quanto o "Token de leitura", que começa com eyJ. */
@@ -616,8 +617,10 @@ export const montar = (arquivos, aplicativo = null) => ({
     const { BANCO: banco } = ambiente;
     const gaveta = segredos(banco);
     await prepararBanco(banco);
+    const perguntar = async (caminho, params) => (await comAChaveDele(ambiente, caminho, new URLSearchParams(params))).json();
     await mandarAvisos(banco, gaveta, scheduledTime);
-    await conferirEpisodios(banco, gaveta, async (caminho, params) => (await comAChaveDele(ambiente, caminho, new URLSearchParams(params))).json(), scheduledTime);
+    await conferirEpisodios(banco, gaveta, perguntar, scheduledTime);
+    await conferirALista(banco, gaveta, perguntar, scheduledTime);
     await cuidarDoClaro(ambiente, comum(ambiente), gaveta, scheduledTime);
   },
 });

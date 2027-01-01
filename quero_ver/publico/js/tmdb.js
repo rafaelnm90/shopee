@@ -10,7 +10,7 @@ import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { achadosPeloNome, emPortugues, naoSeLe } from "./em_portugues.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
-import { depoisDe, ehCurta } from "./item_tmdb.js";
+import { ehCurta, naEstreia } from "./item_tmdb.js";
 import { SAGAS_DESDE, criarSagas } from "./saga.js";
 import { pedirAoServidor } from "./servidor.js";
 import { NOS_LINKS, SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
@@ -61,8 +61,6 @@ const NO_WIKIDATA = {
 
 /** Quantos títulos são perguntados ao mesmo tempo à API dos links. */
 const LINKS_POR_VEZ = 4;
-/** Por quantos dias um título ainda está na estreia. */
-const NA_ESTREIA = 30;
 
 /** As emissoras do TMDB que são um streaming do Brasil: o número delas e o nome daqui. A série da HBO passa na HBO Max. */
 const EMISSORAS = {
@@ -598,7 +596,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
         try {
           const falta = semPagina(t);
           // Do título que o TMDB não acha no Brasil, só a API diz onde ele está.
-          const { opcoes, ate } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, falta.length || noTmdb(t.onde) ? falta : ["onde"], sinal, { estreia: t.estreia > depoisDe(hoje(), -NA_ESTREIA) });
+          const { opcoes, ate } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, falta.length || noTmdb(t.onde) ? falta : ["onde"], sinal, { estreia: naEstreia(t) });
           for (const { servico, link } of opcoes) guardar(t, NOS_LINKS[servico], link);
           const [deGraca, naAssinatura] = await Promise.all(["free", "subscription"].map((tipo) => lugaresDosLinks(opcoes, tipo, achado.links)));
           Object.assign(achado, { deGraca, naAssinatura, deGracaAte: ate });

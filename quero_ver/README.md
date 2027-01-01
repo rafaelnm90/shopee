@@ -68,11 +68,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   TMDB sabe. Por isso o onde assistir mostra também os lugares grátis que só a API dos links conhece. O TMDB continua mandando
   nos que ele conhece, porque é conferido todo dia, e achar um lugar desses não conta como "Chegou": ele já estava lá.
 - 25/12/2026: "O Harry Potter já saiu 2 episódios é vc qm não atualizou? Ou a base?" e "como vc vai fazer para sempre atualizar
-  independente de qual série e filme". Por isso nada é acertado título por título: a regra é uma para a lista inteira
-  (`conferirOnde`, no `nucleo.js`). Ao abrir, a cada volta ao app e quando a internet volta, ele confere tudo o que ainda não
-  conferiu no dia; a série com episódio marcado para hoje, sempre e na frente; e o que não está em lugar nenhum, de 3 em 3
-  horas. A ficha aberta é conferida na hora e diz quando foi. E no dia da estreia o app não espera a base: conta os episódios
-  pela data deles e usa o streaming da emissora da série, ou o anotado no lançamento do filme.
+  independente de qual série e filme". Por isso nada é acertado título por título: a regra é uma para a lista inteira.
+  ~~Ao abrir, a cada volta ao app e quando a internet volta, ele confere tudo o que ainda não conferiu no dia, e o que não está em
+  lugar nenhum, de 3 em 3 horas~~ (mudou em 01/01/2027, abaixo). A ficha aberta é conferida na hora e diz quando foi, e a série com
+  episódio marcado para hoje, a cada abertura do app. E no dia da estreia ele não espera a base: conta os episódios pela data deles
+  e usa o streaming da emissora da série, ou o anotado no lançamento do filme.
 - 25/12/2026: "não teria como fazer um aplicativo no estilo do trakt vip para ele monitorar e marcar sozinho os filmes e episódios de
   séries q eu assisti não?" E, sabendo do que dava: "Pode fazer o ajudante sozinho, mas eu vou ver na grande maioria pela tv e não
   celular" e "Eu gostaria q fosse de todos os modelos", Fire TV Stick, LG, Samsung e Google TV, que é a dele. Por isso o ajudante, um
@@ -380,16 +380,26 @@ O mesmo código (`publico/`) abre de dois jeitos:
   streamings, o que só está no Claro é perguntado a ele antes de sair: o que não dá para ver lá dá a vez a outro e, sem outro, sai com o
   porquê escrito. Entre os streamings dele, o resultado aponta para o que tem a página do título. O catálogo do Claro avisa que boa parte
   dele é de canais à parte ou só se aluga.
+- 01/01/2027, ainda da pergunta de 25/12, "como vc vai fazer para sempre atualizar": o app só conferia enquanto estava na tela. Com uns
+  400 títulos e aberturas de um minuto, mais da metade da lista ficou quatro dias sem conferência. Por isso quem confere tudo, todo dia, é
+  o servidor, com o app fechado: das 3h em diante, a ficha inteira de um título por minuto, também a dos já vistos. O app fica com o que
+  passar um dia e meio sem a dele e, de 3 em 3 horas, com o que acabou de estrear e ainda não se sabe onde está. Os episódios continuam
+  com a conferência das dez, que é quem avisa deles.
+- Da mesma conferência: a partir das 10h, um aviso só diz o que da lista chegou aos streamings dele, e o toque abre a ficha. Não é notícia
+  o que ele já podia ver noutro streaming dele, o que já viu, nem o título do Claro que pede um canal à parte ou que ainda não se sabe se
+  vem no plano. Da série que ainda não tinha episódio nenhum, quem avisa é o primeiro que sai.
 
 ## Onde fica cada coisa
 
 - `servidor/index.js`: o Worker. Guarda a lista, confere a senha e pergunta ao TMDB e à API dos links diretos com as chaves,
   que nunca vão ao celular.
 - `servidor/avisos.js`: os avisos no celular. Guarda o que cada aparelho foi ver e a que horas acaba, e o relógio do Worker, que
-  bate a cada minuto, manda a pergunta. Sabe também que celulares querem ouvir dos episódios novos.
+  bate a cada minuto, manda a pergunta. Sabe também que celulares querem ouvir dos episódios novos e do que chegou.
 - `servidor/episodios_novos.js`: a conferência diária das séries que ainda podem ter episódio, uma a cada batida do relógio, a
   partir das 10h de Brasília, e de novo às 22h a que solta à noite o do dia: o que saiu entra na lista, e, se não havia mais nada
   dela para ver, o celular avisa.
+- `servidor/conferencia.js`: a conferência diária da lista inteira, um título a cada batida, a partir das 3h: a ficha nova, em que
+  streamings ele está hoje e, às 10h, o aviso do que chegou aos da pessoa.
 - `servidor/claro.js`: a página de um título no Claro tv+ e o que ele pede à parte lá, pela busca do site. O que foi achado fica na tabela
   `do_claro` até vencer, e o relógio o põe nos títulos da lista, um por minuto.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
@@ -433,6 +443,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
     só como um número, e volta inteiro.
   - `tmdb.js` e `claude.js`: de onde vêm os dados. Os dois entregam o título no mesmo formato. O que o TMDB não tem em português e só tem
     em outro alfabeto, como os filmes do Doraemon, vai com o nome em inglês.
+  - `ficha_nova.js`: a ficha que chega por cima da que estava na lista, sem perder o que é da pessoa, e se o título chegou a um streaming
+    dela. É a mesma conta no app e no servidor.
   - `em_portugues.js`: os nomes e as sinopses escritos para o app, dos títulos que o TMDB só tem em outra língua. O
     `ferramentas/em_portugues.mjs` diz quais da lista ainda faltam e põe os novos na tabela do fim do arquivo, cada um no lugar.
   - `wikipedia.js`: a sinopse em português dos outros, por este lado: acha o artigo do título e separa o trecho que vai à IA. O `nucleo.js`

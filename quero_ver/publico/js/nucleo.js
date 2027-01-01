@@ -6,15 +6,19 @@
 
 import { ErroDaFonte, hoje, idDoNome, normalizar, umaLinha } from "./base.js";
 import { emPortugues } from "./em_portugues.js";
-import { anotar, comEpisodios, comoVisto, daTemporada, emDia, episodiosDe, noLugar } from "./episodios.js";
-import { eDela, noTmdb, ondeAlugar, ondeVer, semLugar } from "./filtros.js";
+import { comEpisodios, comoVisto, daTemporada, emDia } from "./episodios.js";
+import { comAFichaNova, comLinks, comOClaro, comOsDosLinks, linksDe, pedeNoClaro } from "./ficha_nova.js";
+import { ondeAlugar, ondeVer, semLugar } from "./filtros.js";
+import { naEstreia } from "./item_tmdb.js";
 import { paginaConferida } from "./paginas.js";
 import { exemploDaPagina, quemAbre } from "./servicos.js";
 import { mesmaObra, tituloConferido, topicosConferidos } from "./titulo.js";
 
 const UM_DIA = 24 * 60 * 60 * 1000;
-/** Tudo é conferido uma vez por dia, e o que não está em lugar nenhum, ou só pela estreia, de 3 em 3 horas: ele pode chegar a qualquer momento. */
-const VALIDADE_DE_NENHUM = UM_DIA / 8;
+/** Quem confere a lista todo dia é o servidor, com o app fechado (servidor/conferencia.js). O app confere o que passou disto sem ele. */
+const VALIDADE_DO_ONDE = 1.5 * UM_DIA;
+/** O que está estreando e não está em lugar nenhum, ou só pela estreia, pode chegar a qualquer hora: o app o confere de 3 em 3. */
+const VALIDADE_NA_ESTREIA = UM_DIA / 8;
 /** Quantos títulos são conferidos de cada vez: uma lista maior que isto termina na volta seguinte ao app. */
 const FICHAS_POR_VEZ = 100;
 /** Por quanto tempo o Claude não é perguntado de novo de um título que ele não achou. */
@@ -262,34 +266,11 @@ export function adicionarAMao({ titulo, tipo, ano, duracao, servico }) {
   return adicionar(ficha);
 }
 
-/** Junta a ficha nova com o que é da pessoa (estado, datas) e nota o streaming dela em que o título acabou de chegar. */
+/** O título com a ficha nova (ficha_nova.js). */
 export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
-  // O que o título pede no Claro não vem na ficha: vale o que já se sabia.
-  const onde = comOClaro(ficha.onde, pedeNoClaro(antes));
-  const doAntes = new Set(ondeVer(antes).map((s) => s.s));
+  const t = comAFichaNova(antes, ficha, meus, agora);
   // Entre duas respostas do Claude, o streaming a mais quase nunca é novidade: a segunda pesquisa só achou mais.
-  const chegou = antes.ondeEm && !estado.noClaude ? ondeVer({ ...ficha, onde }, meus).find((s) => eDela(s, meus) && !doAntes.has(s.s)) : null;
-  const { parecidos, ...campos } = ficha;
-  const juntos = {
-    ...antes,
-    ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))),
-    // O onde assistir troca inteiro, porque o streaming de que o título saiu não pode ficar; as páginas já achadas ficam.
-    ...comOsDosLinks(comLinks(onde, (s) => s.link || linksDe(antes)[quemAbre(s)]), antes),
-    sinopseEmIngles: ficha.sinopse ? ficha.sinopseEmIngles : antes.sinopseEmIngles,
-    // Quando a do TMDB chega, ela vale mais que a que o app tinha achado.
-    sinopseEmPortugues: ficha.sinopse && !ficha.sinopseEmIngles ? null : antes.sinopseEmPortugues,
-    id: antes.id,
-    estado: antes.estado,
-    adicionado: antes.adicionado,
-    vistoEm: antes.vistoEm,
-    // Sem data marcada, a de antes já passou ou foi desmarcada.
-    proximoEm: "proximoEm" in ficha ? ficha.proximoEm : antes.proximoEm,
-    chegou: chegou ? { s: chegou.s, em: agora } : antes.chegou,
-  };
-  // A série que foi para Já vi antes de se saber os episódios: os que saíram até agora foram vistos, e os seguintes serão novos.
-  if (juntos.estado === "visto" && !juntos.vistos) juntos.vistos = anotar(juntos, episodiosDe(juntos));
-  // Saiu episódio novo, ou a série acabou: a começada muda de lugar sozinha.
-  return juntos.vistos && episodiosDe(juntos).length ? noLugar(juntos, agora) : juntos;
+  return estado.noClaude ? { ...t, chegou: antes.chegou } : t;
 }
 
 /** Busca a ficha inteira de um título da lista e guarda. Devolve a ficha da fonte, que traz também os parecidos. */
@@ -306,7 +287,7 @@ export async function completar(id, opcoes) {
 let conferindo = null;
 
 /**
- * Confere de novo onde estão os títulos da lista e que episódios as séries já têm. Todos, uma vez por dia; a série com
+ * Confere de novo onde estão os títulos da lista e que episódios as séries já têm. Os que o servidor deixou passar; a série com
  * episódio marcado para hoje, ou para antes, sempre, e na frente dos outros. Chamada no meio de uma conferência, espera essa.
  */
 export function conferirOnde(agora = Date.now()) {
@@ -317,7 +298,8 @@ async function conferirVencidos(agora) {
   if (!estado.fonte?.automatica) return 0;
   const dia = hoje(new Date(agora));
   const temEpisodioNovo = (t) => t.tipo === "serie" && (!t.porTemporada || (t.proximoEm && t.proximoEm <= dia));
-  const venceu = (t) => t.ondeEm < estado.fonte.fichasDesde || hoje(new Date(t.ondeEm)) !== dia || ((semLugar(t) || t.onde?.pelaEstreia) && agora - t.ondeEm > VALIDADE_DE_NENHUM);
+  const chegando = (t) => t.onde?.pelaEstreia || (semLugar(t) && naEstreia(t, dia));
+  const venceu = (t) => t.ondeEm < estado.fonte.fichasDesde || agora - t.ondeEm > (chegando(t) ? VALIDADE_NA_ESTREIA : VALIDADE_DO_ONDE);
   /** Quem vai primeiro: o que tem episódio novo, o que ainda não tem ficha e, dos outros, o de conferência mais antiga. */
   const ordem = (t) => (temEpisodioNovo(t) ? -2 : t.completo && t.ondeEm ? t.ondeEm : -1);
   const vencidos = lista()
@@ -507,40 +489,6 @@ function agendarProcura() {
 }
 
 /* A página de cada título dentro dos streamings, para o Abrir cair nela, e não na entrada do site. */
-
-const GRUPOS_DO_ONDE = ["assinatura", "gratis", "aluguel", "compra"];
-
-/** Os endereços que o título já tem, por quem o abre: {streaming: endereço}. */
-const linksDe = ({ onde, deGraca = [], naAssinatura = [] }) => Object.fromEntries([...deGraca, ...naAssinatura, ...GRUPOS_DO_ONDE.flatMap((g) => onde?.[g] || [])].filter((s) => s.link).map((s) => [quemAbre(s), s.link]));
-
-/**
- * O onde assistir com o que a API dos links sabe e o TMDB não: os lugares grátis que ele não diz e, do título que ele não acha
- * no Brasil, os de assinatura, no lugar do que se supunha pela estreia. Do que ele conhece vale a palavra dele, que é
- * conferida todo dia.
- */
-function comOsDosLinks(onde, { deGraca = [], naAssinatura = [] }) {
-  const daAssinatura = noTmdb(onde) ? [] : naAssinatura;
-  return {
-    onde: daAssinatura.length && onde?.pelaEstreia ? { ...onde, assinatura: [], pelaEstreia: undefined } : onde,
-    deGraca: deGraca.filter(({ s }) => !ondeVer({ onde }).some((outro) => outro.s === s)),
-    naAssinatura: daAssinatura,
-  };
-}
-
-/** O que o título pede à parte no Claro tv+, o nome do canal ou "loja". */
-export const pedeNoClaro = (t) => t.onde?.assinatura?.find(({ pede }) => pede)?.pede;
-/** O onde assistir com isso no lugar do Claro. */
-const comOClaro = (onde, pede) => (onde?.assinatura ? { ...onde, assinatura: onde.assinatura.map(({ pede: _, ...s }) => (s.s === "claro" && pede ? { ...s, pede } : s)) } : onde);
-
-/** O onde assistir com o endereço que `achar` der a cada streaming. */
-function comLinks(onde, achar) {
-  if (!onde) return onde;
-  const comLink = (s) => {
-    const link = achar(s);
-    return link ? { ...s, link } : s;
-  };
-  return { ...onde, ...Object.fromEntries(GRUPOS_DO_ONDE.filter((g) => onde[g]).map((g) => [g, onde[g].map(comLink)])) };
-}
 
 /** O que foi achado nesta abertura do app, também dos de fora da lista: id para {links, pede, em, deGraca, naAssinatura, deGracaAte}. */
 const paginas = new Map();

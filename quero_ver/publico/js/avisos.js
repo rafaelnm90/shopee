@@ -1,7 +1,7 @@
 /**
  * Os avisos no celular, por este lado: ligar, desligar e contar ao servidor o que a pessoa foi ver, para ele perguntar na hora
- * em que acaba (servidor/avisos.js). Os dos episódios novos ele manda sozinho a cada celular que ligou os avisos. Quem mostra
- * o aviso e recebe o toque nele é o sw.js, mesmo com o app fechado.
+ * em que acaba (servidor/avisos.js). Os dos episódios novos e os do que chegou aos streamings dela ele manda sozinho a cada
+ * celular que ligou os avisos. Quem mostra o aviso e recebe o toque nele é o sw.js, mesmo com o app fechado.
  */
 
 import { avisar, esperar } from "./base.js";

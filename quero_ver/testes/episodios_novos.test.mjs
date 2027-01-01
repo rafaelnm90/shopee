@@ -65,8 +65,10 @@ const horas = (hora, dias = 0) => Date.parse(`${haDias(-dias)}T${hora}:00-03:00`
 const relogio = (hora, dias) => servidor.scheduled({ scheduledTime: horas(hora, dias) }, ambiente);
 const osDe = (celular) => chegaram.filter((a) => a.em === celular).map(({ titulo, body }) => [titulo, body]);
 
+/** A conferência da lista, que bate no mesmo relógio (conferencia.test.mjs), não tem o que fazer com o título conferido depois de hoje. */
+const JA_CONFERIDO = { ondeEm: Date.parse("2100-01-01") };
 /** Guarda títulos na lista como o app guarda. */
-const guardar = (mudou, ...titulos) => dono("POST", "trocar", { desde: 0, mudancas: titulos.map((t) => ({ id: `titulos/${t.id}`, dados: tituloConferido(t), mudou })) });
+const guardar = (mudou, ...titulos) => dono("POST", "trocar", { desde: 0, mudancas: titulos.map((t) => ({ id: `titulos/${t.id}`, dados: tituloConferido({ ...t, ...JA_CONFERIDO }), mudou })) });
 async function daLista(id) {
   const { itens } = (await dono("POST", "trocar", { desde: 0, mudancas: [] })).dados;
   return itens.find((i) => i.id === `titulos/${id}`);

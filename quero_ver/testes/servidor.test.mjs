@@ -146,23 +146,21 @@ test("a mudança mais nova vale, e o que foi tirado chega como tirado", async ()
   assert.deepEqual(tirada.dados.itens, [{ id: "titulos/filme-1", dados: null, mudou: 101 }]);
 });
 
-test("uma lista grande chega em partes, sem faltar nada", async () => {
+test("uma lista grande chega em poucas partes, sem faltar nada e como foi", async () => {
   const um = aparelho();
   await um("POST", "/api/comecar", { senha: "pipoca doce" });
+  const mandados = [];
   for (const comeco of [0, 100, 200]) {
-    const leva = Array.from({ length: 100 }, (_, i) => titulo(`filme-${comeco + i}`, "Título", 1));
+    const leva = Array.from({ length: 100 }, (_, i) => titulo(`filme-${comeco + i}`, `"Título" ${comeco + i}\\ 🎬\nção`, i + 1));
     assert.equal((await um("POST", "/api/trocar", { desde: 0, mudancas: leva })).status, 200);
+    mandados.push(...leva);
   }
-  const vistos = new Set();
-  let desde = 0;
-  let voltas = 0;
-  for (let temMais = true; temMais; voltas++) {
-    const { dados } = await um("POST", "/api/trocar", { desde, mudancas: [] });
-    dados.itens.forEach((i) => vistos.add(i.id));
-    ({ ate: desde, temMais } = dados);
+  const partes = [];
+  for (let volta = { ate: 0, temMais: true }; volta.temMais; partes.push(volta.itens)) {
+    ({ dados: volta } = await um("POST", "/api/trocar", { desde: volta.ate, mudancas: [] }));
   }
-  assert.equal(vistos.size, 300);
-  assert.ok(voltas <= 4);
+  assert.deepEqual(partes.map((itens) => itens.length), [250, 50]);
+  assert.deepEqual(partes.flat(), mandados);
   assert.equal((await um("POST", "/api/trocar", { desde: 0, mudancas: Array(101).fill(titulo("filme-1", "x", 1)) })).status, 400);
 });
 

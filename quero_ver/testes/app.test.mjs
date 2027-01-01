@@ -2362,7 +2362,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
-  naCasa("de volta ao app no dia seguinte, a lista é conferida sozinha, sem desfazer o que mudou em outro aparelho", async (casa, abrir) => {
+  naCasa("de volta ao app, ele confere o que estreia e o que o servidor deixou passar, sem desfazer o que mudou em outro aparelho", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["HBO Max"] });
@@ -2398,10 +2398,16 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fiscalizar("a série que esperava, com episódio novo");
     await tudoSalvo(pagina);
     const conferidos = () => casa.mundo.pedidos.slice(jaPedidos).filter((p) => /^GET \/tmdb\/(movie|tv)\/\d+\?.*language=pt-BR/.test(p)).map((p) => p.match(/\/(\d+)\?/)[1]).sort();
-    assert.deepEqual(conferidos(), ["438631", "70523", "900003", "900005"], "cada um, uma vez só");
+    assert.deepEqual(conferidos(), ["900003", "900005"], "a lista inteira, todo dia, é com o servidor");
+    await voltarDepoisDe(pagina, 13 * 60);
+    const deHaPouco = (ids) => ids.every((id) => Date.now() - JSON.parse(localStorage.getItem("quero-ver:itens"))[`titulos/${id}`].dados.ondeEm < 60_000);
+    await pagina.waitForFunction(deHaPouco, ["filme-438631", "serie-70523"]);
+    await tudoSalvo(pagina);
+    const osDaVolta = ["438631", "70523", "900003", "900003", "900005"];
+    assert.deepEqual(conferidos(), osDaVolta, "um dia e meio sem ele, o app confere o resto, e de novo a que só se supõe onde está");
     await voltarDepoisDe(pagina, 10);
     await pagina.waitForTimeout(1200);
-    assert.equal(conferidos().length, 4, "no mesmo dia, ninguém é conferido de novo");
+    assert.deepEqual(conferidos(), osDaVolta, "logo depois, ninguém é conferido de novo");
 
     const depois = await abrir();
     await depois.pagina.getByLabel("Senha", { exact: true }).fill(SENHA);

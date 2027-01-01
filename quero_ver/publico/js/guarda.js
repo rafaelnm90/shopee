@@ -16,7 +16,7 @@ import { nomeNoBrasil } from "./originais.js";
 import { pedirAoServidor } from "./servidor.js";
 
 const NO_CELULAR = "quero-ver:";
-/** O servidor não aceita mais que isto de uma vez (ITENS_POR_VEZ, no servidor/index.js); o resto vai na volta seguinte. */
+/** O servidor não aceita mais que isto de uma vez (RECEBE_POR_VEZ, no servidor/index.js); o resto vai na volta seguinte. */
 const POR_VEZ = 100;
 /** Nem mais letras que isto: no plano grátis, ele tem poucos milésimos de segundo para cada pedido. */
 const LETRAS_POR_VEZ = 200_000;
@@ -70,6 +70,8 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
   let saida = new Set(ler("saida", []));
   /** Até onde este aparelho já leu as mudanças do servidor. */
   let ate = ler("ate", 0);
+  /** A lista já veio inteira para cá: se está vazia, é vazia mesmo. */
+  let inteira = ate > 0;
   let ouvir = {};
   let trocando = null;
   let deNovo = false;
@@ -78,9 +80,9 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
 
   const daLista = (id) => itens[`titulos/${id}`]?.dados;
 
-  function contar(confirmado = ate > 0) {
+  function contar() {
     const { titulos, ajustes } = emListas(Object.entries(itens).map(([id, i]) => [id, i.dados]));
-    ouvir.aoChegar?.({ titulos: titulos.map((t) => comALista(t, daLista)), ajustes, confirmado });
+    ouvir.aoChegar?.({ titulos: titulos.map((t) => comALista(t, daLista)), ajustes, confirmado: inteira });
   }
 
   function dizer(nova) {
@@ -151,7 +153,10 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
           const novidade = receber(resposta.itens);
           ate = resposta.ate;
           gravar();
-          if (novidade || primeira) contar(!resposta.temMais);
+          // A última remessa pode vir vazia, e é ela que diz que a lista acabou.
+          const acabou = !inteira && !resposta.temMais;
+          inteira ||= acabou;
+          if (novidade || primeira || acabou) contar();
           if (saida.size || resposta.temMais) deNovo = true;
         } while (deNovo);
         dizer("salvo");
@@ -183,6 +188,7 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
         itens = ler("itens", {});
         saida = new Set(ler("saida", []));
         ate = ler("ate", 0);
+        inteira ||= ate > 0;
         contar();
       });
     },
@@ -217,6 +223,7 @@ export function guardaDaNuvem({ loja = window.localStorage, trocar = (corpo) => 
       itens = {};
       saida = new Set();
       ate = 0;
+      inteira = false;
       for (const nome of ["itens", "saida", "ate", "catalogos"]) loja.removeItem(NO_CELULAR + nome);
     },
   };

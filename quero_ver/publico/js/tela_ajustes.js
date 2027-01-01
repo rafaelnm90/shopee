@@ -81,7 +81,11 @@ function secaoDaPlaca() {
     }, h("label", { for: "placa" }, "Locadora…"), campo, h("p", { class: "apoio" }, "Aparece no letreiro da tela inicial, embaixo de Locadora."), h("button", { type: "submit", class: "botao" }, "Pôr na placa")));
 }
 
-const DO_EPISODIO_NOVO = "E, quando sai episódio novo de uma série que você viu até onde vai, ele avisa no mesmo dia: a partir das 10h ou, na série da HBO, às 22h, a hora em que ela solta o episódio.";
+/** Os que chegam sem a pessoa ter ido ver nada. */
+const DOS_QUE_VEM_SOZINHOS = [
+  "Quando sai episódio novo de uma série que você viu até onde vai, ele avisa no mesmo dia: a partir das 10h ou, na série da HBO, às 22h, a hora em que ela solta o episódio.",
+  "E, quando um título da sua lista chega a um streaming que você assina, ele avisa de manhã, a partir das 10h.",
+];
 
 /** Os avisos no celular, que ele mesmo pode ter bloqueado. */
 function secaoDosAvisos() {
@@ -105,12 +109,12 @@ function secaoDosAvisos() {
     corpo.replaceChildren(...({
       desligados: [
         h("p", { class: "apoio" }, "Na hora em que acaba o filme ou o episódio que você foi ver, o celular pergunta se você viu até o fim. O Vi e o Ainda não vêm no próprio aviso."),
-        h("p", { class: "apoio" }, DO_EPISODIO_NOVO),
+        ...DOS_QUE_VEM_SOZINHOS.map((frase) => h("p", { class: "apoio" }, frase)),
         botao("Ligar os avisos", perguntarPeloCelular),
       ],
       ligados: [
         h("p", { class: "apoio" }, "Ligados neste celular: na hora em que acaba o filme ou o episódio que você foi ver, ele pergunta se você viu até o fim."),
-        h("p", { class: "apoio" }, DO_EPISODIO_NOVO),
+        ...DOS_QUE_VEM_SOZINHOS.map((frase) => h("p", { class: "apoio" }, frase)),
         h("div", { class: "botoes" }, botao("Mandar um de teste", testar), botao("Desligar", desligarAvisos)),
         teste,
       ],

@@ -8,7 +8,9 @@ import { montar } from "../servidor/index.js";
 import { atualizarItem, guardarItem, lerItem } from "../servidor/lista.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 
-globalThis.window ??= { addEventListener() {} };
+/** O que a página ouve do navegador: {acontecimento: quem ouve}. */
+const ouvintes = {};
+globalThis.window ??= { addEventListener: (nome, ouvir) => (ouvintes[nome] = ouvir) };
 globalThis.document ??= { addEventListener() {} };
 
 const loja = () => {
@@ -22,14 +24,17 @@ async function nuvem() {
   const servidor = montar({});
   const pedir = (caminho, corpo, cookie = "") => servidor.fetch(new Request(`https://app.exemplo/api/${caminho}`, { method: "POST", headers: { cookie }, body: JSON.stringify(corpo) }), ambiente);
   await pedir("comecar", { senha: "pipoca doce" });
-  const rede = { fora: false };
+  /** Com `fora`, não há internet; com `cai`, ela acaba depois de tantos pedidos, uma vez. */
+  const rede = { fora: false, cai: null };
   return {
     rede,
     banco: ambiente.BANCO,
     async celular(minhaLoja = loja()) {
       const cookie = (await pedir("entrar", { senha: "pipoca doce" })).headers.get("set-cookie").split(";")[0];
       const guarda = guardaDaNuvem({ loja: minhaLoja, espera: 1e6, trocar: async (corpo) => {
-        if (rede.fora) throw Object.assign(new Error("rede"), { motivo: "rede" });
+        const caiu = rede.cai === 0;
+        rede.cai = caiu ? null : rede.cai && rede.cai - 1;
+        if (rede.fora || caiu) throw Object.assign(new Error("rede"), { motivo: "rede" });
         const resposta = await pedir("trocar", corpo, cookie);
         const dados = await resposta.json();
         if (!resposta.ok) throw Object.assign(new Error(dados.erro), { motivo: dados.erro });
@@ -84,6 +89,24 @@ test("sem internet, a mudança fica no celular, sobrevive a fechar o app e vai q
   const outro = await casa.celular();
   await outro.guarda.recomecar();
   assert.deepEqual(outro.nomes(), ["Duna"]);
+
+  // Com a lista já no celular, ele a abre sem esperar a rede, sabendo que é ela inteira.
+  casa.rede.fora = true;
+  const semRede = await casa.celular(outro.loja);
+  assert.deepEqual([semRede.nomes(), semRede.visto.confirmado], [["Duna"], true]);
+});
+
+test("a página que esperava a senha recebe a lista quando outra, no mesmo celular, entra com ela", async () => {
+  const casa = await nuvem();
+  const outro = await casa.celular();
+  outro.guarda.salvar({ id: "filme-1", titulo: "Duna" });
+  await outro.guarda.sincronizar();
+
+  const umaPagina = await casa.celular();
+  const aQueEspera = await casa.celular(umaPagina.loja);
+  await umaPagina.guarda.recomecar();
+  ouvintes.storage({ key: "quero-ver:itens", newValue: umaPagina.loja.getItem("quero-ver:itens") });
+  assert.deepEqual([aQueEspera.nomes(), aQueEspera.visto.confirmado], [["Duna"], true]);
 });
 
 test("entre dois celulares vale a mudança mais nova, e o tirado some nos dois", async () => {
@@ -157,7 +180,15 @@ test("uma lista maior que uma remessa vai e volta inteira", async () => {
   const b = await casa.celular();
   await b.guarda.recomecar();
   assert.equal(b.visto.titulos.length, 750);
-  assert.equal(b.visto.confirmado, true);
+  assert.equal(b.visto.confirmado, true, "também quando ela enche a última remessa, e ainda vem uma vazia");
+
+  // A internet que cai no meio não deixa a lista sem saber que está inteira.
+  const c = await casa.celular();
+  casa.rede.cai = 2;
+  await c.guarda.recomecar();
+  assert.deepEqual([c.visto.titulos.length, c.visto.confirmado, c.guarda.nuvem().situacao], [500, false, "rede"]);
+  await c.guarda.sincronizar();
+  assert.deepEqual([c.visto.titulos.length, c.visto.confirmado], [750, true]);
 });
 
 test("na ordem de cada título, quem também está na lista é guardado só como um número, e volta inteiro nos dois celulares", async () => {

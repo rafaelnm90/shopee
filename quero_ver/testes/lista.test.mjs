@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
+import { comAFichaNova } from "../publico/js/ficha_nova.js";
 import { achadosDeAntes, cartazesDaFita, contar, daParaVer, eDela, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, lugaresDe, melhorLugar, ondeAlugar, ondeVer, oQueFalta, oQueTemNaLista, ordenar, parteDaLista, pelaData, porGosto, porNomeParecido, soNoClaro, sortear, sortearConhecido } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
@@ -241,27 +242,29 @@ test("as sinopses que faltam na lista são procuradas antes de alguém abrir a f
   assert.deepEqual(await buscar(), [], "o Claude escreve as dele em português");
 });
 
-test("tudo é conferido uma vez por dia, a série com episódio hoje na frente, e a conferência para quando a internet cai", async () => {
+test("o app confere o que o servidor deixou passar e o que está estreando, a série com episódio hoje na frente, e para quando a internet cai", async () => {
   const pedidos = [];
   estado.fonte = { automatica: true, detalhar: async (t) => {
     pedidos.push(t.id);
     if (t.id === "filme-3") throw new ErroDaFonte("rede");
     return { ...t, onde: em("netflix"), ondeEm: Date.now(), completo: true };
   } };
-  // Dez da noite: o conferido às dez da manhã ainda é de hoje, e o das onze da noite de ontem, não.
   const agora = new Date(2026, 11, 25, 22).getTime();
   const HORA = UM_DIA / 24;
   const filme = (n, horas, mais) => ({ ...duna, id: `filme-${n}`, tmdb: n, completo: true, ondeEm: agora - horas * HORA, ...mais });
   const itens = [
-    filme(1, 12),
-    filme(2, 23),
-    filme(3, 22.5),
+    // O conferido ontem de madrugada passou uma noite sem o servidor; o do meio-dia, ainda não.
+    filme(1, 34),
+    filme(2, 43),
+    filme(3, 42),
     { ...duna, id: "filme-4", tmdb: 4 },
     { ...duna, id: "manual-x", tmdb: undefined },
-    // Sem lugar nenhum, ou só pela estreia, pode chegar a qualquer hora.
-    filme(5, 4, { onde: em() }),
+    // Na estreia, o que não está em lugar nenhum, ou só se supõe que está, pode chegar a qualquer hora.
+    filme(5, 4, { onde: em(), estreia: "2026-12-01" }),
     filme(6, 5, { onde: { ...em("netflix"), pelaEstreia: true } }),
-    filme(7, 2, { onde: em() }),
+    filme(7, 2, { onde: em(), estreia: "2026-12-01" }),
+    filme(8, 6, { onde: em(), estreia: "2026-11-01" }),
+    filme(9, 4, { onde: em("netflix"), estreia: "2026-12-01" }),
     { ...dark, completo: true, ondeEm: agora - HORA, porTemporada: [[1, 3]], proximoEm: "2026-12-25" },
   ];
   for (const t of itens) estado.titulos.set(t.id, tituloConferido({ ...t, estado: "quero" }));
@@ -272,12 +275,18 @@ test("tudo é conferido uma vez por dia, a série com episódio hoje na frente, 
   pedidos.length = 0;
   estado.titulos.get(dark.id).proximoEm = null;
   await nucleo.conferirOnde(agora);
-  assert.deepEqual(pedidos.filter((id) => ["filme-5", "filme-6", "filme-7", "filme-1"].includes(id)), ["filme-6", "filme-5"]);
-  // A conta de um dado da ficha mudou às onze da manhã: a que veio antes disso é pedida de novo.
+  assert.deepEqual(pedidos, ["filme-6", "filme-5"]);
+  // A conta de um dado da ficha mudou às cinco da tarde: a que veio antes disso é pedida de novo.
   pedidos.length = 0;
-  estado.fonte.fichasDesde = agora - 11 * HORA;
+  estado.fonte.fichasDesde = agora - 5 * HORA;
   await nucleo.conferirOnde(agora);
-  assert.deepEqual(pedidos.filter((id) => ["filme-7", "filme-1"].includes(id)), ["filme-1"]);
+  assert.deepEqual(pedidos, ["filme-1", "filme-8"]);
+});
+
+test("a ficha nova nunca mexe no que é da pessoa, nem quando vem com isso", () => {
+  const antes = tituloConferido({ ...duna, estado: "visto", vistoEm: 50, adicionado: 40 });
+  const t = comAFichaNova(antes, { ...duna, estado: "quero", vistoEm: 1, adicionado: 2, duracao: 156 }, [], 99);
+  assert.deepEqual([t.estado, t.vistoEm, t.adicionado, t.duracao], ["visto", 50, 40, 156]);
 });
 
 test("a cópia de segurança volta inteira, sem repetir o que já está na lista", () => {

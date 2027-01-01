@@ -11,6 +11,8 @@ const FALAM_DELA = [99, 10764, 10763, 10767];
 /** As palavras-chave "edited from tv series" e "compilation" do TMDB. */
 const RESUMOS = [194008, 12197];
 const UM_DIA = 24 * 60 * 60 * 1000;
+/** Por quantos dias um título ainda está na estreia. */
+const NA_ESTREIA = 30;
 
 /* Os títulos. */
 
@@ -33,6 +35,8 @@ export const estreiaDe = (item) => item.first_air_date || item.release_date || "
 export const pelaEstreia = (a, b) => estreiaDe(a.item).localeCompare(estreiaDe(b.item));
 export const emDias = (dia) => Date.parse(`${dia}T12:00`) / UM_DIA;
 export const depoisDe = (dia, dias) => hoje(new Date((emDias(dia) + dias) * UM_DIA));
+/** Se o título ainda está na estreia, que é quando ele muda de lugar depressa, ou se ela ainda vem. */
+export const naEstreia = ({ estreia }, dia = hoje()) => estreia > depoisDe(dia, -NA_ESTREIA);
 
 /**
  * As temporadas de uma série que já começaram, na ordem: [{temporada, episodios, dia}]. A que o TMDB não data fica entre as vizinhas, pela
