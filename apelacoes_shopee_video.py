@@ -856,6 +856,7 @@ LARGURA_DOS_QUADROS = 480
 # O vídeo editado começa pela foto do anúncio e pela abertura: comparada com ela mesma, a foto seria sempre igual.
 SEGUNDOS_DO_COMECO = 3.5
 MAXIMO_DE_DETALHES = 4
+VAO_ENTRE_AS_DUAS = 24                  # px de branco entre a foto do anúncio e o quadro, lado a lado
 LETRAS_DO_DETALHE = 90
 PROMPT_DA_COMPARACAO = """A Shopee Vídeo tirou do ar o vídeo de um afiliado dizendo que o produto anexado não é o do vídeo. \
 Compare os dois, para o recurso dizer só o que é verdade.
@@ -946,6 +947,19 @@ def _em_jpeg(foto):
     from PIL import Image
     saida = io.BytesIO()
     Image.open(io.BytesIO(foto)).convert("RGB").save(saida, "JPEG", quality=90)
+    return saida.getvalue()
+
+
+def lado_a_lado(foto, quadro, altura=900):
+    """A foto do anúncio à esquerda e o quadro do vídeo à direita (bytes), numa imagem só (JPG), da mesma altura: a IA compara os dois."""
+    from PIL import Image
+    imagens = [Image.open(io.BytesIO(imagem)).convert("RGB") for imagem in (foto, quadro)]
+    imagens = [imagem.resize((round(imagem.width * altura / imagem.height), altura)) for imagem in imagens]
+    junta = Image.new("RGB", (sum(imagem.width for imagem in imagens) + VAO_ENTRE_AS_DUAS, altura), "white")
+    junta.paste(imagens[0], (0, 0))
+    junta.paste(imagens[1], (imagens[0].width + VAO_ENTRE_AS_DUAS, 0))
+    saida = io.BytesIO()
+    junta.save(saida, "JPEG", quality=90)
     return saida.getvalue()
 
 

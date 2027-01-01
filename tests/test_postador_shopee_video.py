@@ -3980,8 +3980,9 @@ def test_ajudante_que_nao_instala_guarda_a_tela_e_tira_so_a_janela_da_instalacao
 # --- As amostras da conferência do produto (video_ia.yml, "conferencia-amostras") ---
 
 def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeypatch, tmp_path, capsys):
-    # A mudança no pedido da conferência é vista antes de ir ao ar: a comparação dos quadros com a foto do anúncio, a segunda olhada do
-    # que não bate e o pedido em teste, nos cadernos guardados e nos próximos vídeos da fonte, no caso do Claude; no log, só números.
+    # A mudança no pedido da conferência é vista antes de ir ao ar: o que os modelos bons respondem ao pedido de hoje, à comparação dos
+    # quadros com a foto do anúncio e ao pedido em teste, nos cadernos guardados e nos próximos vídeos da fonte, no caso do Claude; no
+    # log, só números.
     import caderno_da_edicao as caderno
     pasta, fonte, guardado = tmp_path / "caso", [], tmp_path / "cadernos" / "20270101-113743-assistente"
     pasta.mkdir()
@@ -4001,42 +4002,58 @@ def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeyp
     folhas = []
     monkeypatch.setattr(ps.videos, "folha_de_quadros",
                         lambda arquivo, destino, **mais: folhas.append(os.path.basename(destino)))
-    # O 3º da fonte não abre; os dois pedidos olham o vídeo desde o começo, e o em teste, com mais quadros, maiores.
+    # O 3º da fonte não abre; os dois pedidos dos quadros olham o vídeo desde o começo, e o em teste, com mais quadros, maiores.
     pedidos = []
 
     def quadros_do_video(arquivo, quantos=6, largura=480, editado=True):
         assert not editado
-        return [] if arquivo.endswith("4.mp4") else [f"{os.path.basename(arquivo)} {quantos}x{largura}".encode()]
+        return [] if arquivo.endswith("4.mp4") else [f"{os.path.basename(arquivo)} {numero} {largura}".encode() for numero in range(quantos)]
     monkeypatch.setattr(ps.apelacoes, "quadros_do_video", quadros_do_video)
-    monkeypatch.setattr(ps.apelacoes, "_em_jpeg", lambda foto: foto)
+    monkeypatch.setattr(ps.apelacoes, "lado_a_lado", lambda foto, quadro: foto + b" e " + quadro)
+
+    def respondeu(modelo):
+        assert ps.api_gemini._melhores.get().so_eles          # os leves ficam de fora da medição
+        ps.api_gemini._anotar_quem_respondeu(modelo)
 
     async def comparar(quadros, foto, nome):
         # O vídeo de antes já está guardado: a amostra cortada pelo tempo da ação não perde o que fez (28/12/2026, às 5h48).
         assert not folhas or len(json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))) == len(folhas)
-        return {"iguais": ["azul"], "diferentes": [] if quadros == [b"0.mp4 6x480"] else ["a franja"]}
+        respondeu("bom-1")
+        return {"iguais": ["azul"], "diferentes": [] if quadros[0].startswith(b"0.mp4") else ["a franja"]}
 
     async def segunda_olhada(quadros, foto, nome, diferentes):
         assert diferentes == ["a franja"]
+        respondeu("bom-2")
         return [("a franja", "a da foto é curta")] if "Ralador" in nome else []
+
+    async def analisar(arquivo, prompt, imagens=None):
+        assert imagens == [(b"foto do ralador" if "Ralador" in prompt else b"foto", "image/jpeg")]
+        respondeu("bom-1")
+        return None if arquivo.endswith("3.mp4") else json.dumps({"confere": True})
 
     async def gerar(prompt, imagens=None):
         pedidos.append((prompt, imagens))
-        return json.dumps({"confere": "Ralador" not in prompt})
+        respondeu("bom-3")
+        return json.dumps({"outro_produto": "Ralador" in prompt})
     monkeypatch.setattr(ps.apelacoes, "comparar", comparar)
     monkeypatch.setattr(ps.apelacoes, "segunda_olhada", segunda_olhada)
+    monkeypatch.setattr(ps.api_gemini, "analisar_video_gemini", analisar)
     monkeypatch.setattr(ps.api_gemini, "gerar_texto_gemini", gerar)
-    monkeypatch.setattr(ps, "CONFERENCIA_EM_TESTE", "{quadros} quadros de {nome}")
+    monkeypatch.setattr(ps, "CONFERENCIA_EM_TESTE", "a foto e o quadro de {nome}")
     # O sem link e o sem a foto do anúncio ficam de fora, e a conta da fonte para no máximo.
     assert ps.amostras_da_conferencia(maximo=3) == 0
     guardadas = json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))
-    assert [(amostra["de_onde"], amostra["segunda"], amostra["em_teste"]) for amostra in guardadas] == [
-        ("20270101-113743-assistente", [["a franja", "a da foto é curta"]], {"confere": False}), ("fonte", [], {"confere": True}),
-        ("fonte", [], {"confere": True}), ("fonte", [], None)]
-    assert pedidos[0] == ("1 quadros de Ralador Segredo", [(b"video.mp4 8x720", "image/jpeg"), (b"foto do ralador", "image/jpeg")])
+    assert [(amostra["de_onde"], amostra["hoje"]["resposta"], (amostra["comparacao"]["resposta"] or {}).get("segunda"),
+             amostra["em_teste"]["resposta"]) for amostra in guardadas] == [
+        ("20270101-113743-assistente", {"confere": True}, [["a franja", "a da foto é curta"]], {"outro_produto": True}),
+        ("fonte", {"confere": True}, [], {"outro_produto": False}), ("fonte", None, [], {"outro_produto": False}),
+        ("fonte", {"confere": True}, None, None)]
+    assert guardadas[0]["comparacao"]["modelos"] == ["bom-1", "bom-2"] and guardadas[1]["em_teste"]["modelos"] == ["bom-3"]
+    assert pedidos[0] == ("a foto e o quadro de Ralador Segredo", [
+        (f"foto do ralador e video.mp4 {numero} 720".encode(), "image/jpeg") for numero in (1, 3, 5, 7)])
     assert folhas == ["video_1.jpg", "video_2.jpg", "video_3.jpg", "video_4.jpg"]
     assert (pasta / "anuncio_1.jpg").read_bytes() == b"foto do ralador" and (pasta / "anuncio_4.jpg").read_bytes() == b"foto"
     log = capsys.readouterr().out
-    assert ("Conferência de 4 vídeo(s): pelos quadros, 2 com algo que não bate, e, na segunda olhada, 1 de outro produto; em teste, 1 de "
-            "outro produto; sem resposta: 1, 0 e 1") in log
+    assert ("Conferência de 4 vídeo(s): hoje, 0 de outro produto e 1 sem resposta; pelos quadros, 1 de outro produto e 1 sem resposta; em "
+            "teste, 1 de outro produto e 1 sem resposta; os modelos: bom-1 7, bom-3 3, bom-2 2") in log
     assert "Segredo" not in log
-

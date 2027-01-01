@@ -470,6 +470,20 @@ def test_a_segunda_olhada_separa_o_outro_produto_da_luz_e_do_angulo(monkeypatch)
         assert rodar(ap.segunda_olhada(quadros, _imagem(), "Ralador", ["a mão"])) is None
 
 
+def test_a_foto_do_anuncio_e_o_quadro_vao_lado_a_lado_da_mesma_altura():
+    # Com as duas numa imagem só, a IA olha uma e outra como no jogo dos erros, no lugar de descrever o que o nome do anúncio diz.
+    from PIL import Image
+
+    def imagem(largura, altura, cor):
+        saida = io.BytesIO()
+        Image.new("RGB", (largura, altura), cor).save(saida, "PNG")
+        return saida.getvalue()
+    junta = Image.open(io.BytesIO(ap.lado_a_lado(imagem(500, 500, "red"), imagem(720, 1280, "blue"))))
+    assert junta.size == (900 + ap.VAO_ENTRE_AS_DUAS + 506, 900)
+    cores = [junta.getpixel((x, 450)) for x in (450, 900 + ap.VAO_ENTRE_AS_DUAS // 2, 1200)]
+    assert [max(range(3), key=cor.__getitem__) for cor in (cores[0], cores[2])] == [0, 2] and min(cores[1]) > 240
+
+
 def test_o_video_da_fonte_e_olhado_desde_o_comeco():
     # O editado começa pela foto do anúncio, que não conta; o da fonte já abre no produto, e o começo dele também é conferido.
     assert ap._tempos_dos_quadros(20)[0] > 3.5 and len(ap._tempos_dos_quadros(20)) == ap.QUADROS_DO_VIDEO

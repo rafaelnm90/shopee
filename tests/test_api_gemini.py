@@ -592,6 +592,41 @@ def test_na_cota_do_minuto_o_trabalho_de_fundo_espera_ela_voltar(duas_chaves, mo
     assert rodar(ia.gerar_texto_gemini("p")) is None and len(esperas) == 3 + ia.VOLTAS_DO_FUNDO - 1
 
 
+def test_a_conferencia_do_produto_vai_aos_modelos_bons_das_duas_chaves_antes_dos_leves(duas_chaves, monkeypatch):
+    # Em 01/01/2027, à tarde, com a cota dos bons acabada na principal, os leves dela responderam à conferência do produto, e 7 vídeos de
+    # outro produto em 29 passaram, com a cota dos bons da reserva inteira sem uso.
+    monkeypatch.setattr(ia, "LEVES", frozenset({"c"}))
+    duas_chaves.gratis.update({m: COTA_DO_DIA for m in "ab"})
+    assert rodar(ia.gerar_texto_gemini("p")) == "texto da gratis" and duas_chaves.chamadas[-1] == ("gratis", "c")
+    duas_chaves.chamadas.clear()
+    with ia.com_os_melhores() as conta:
+        assert rodar(ia.gerar_texto_gemini("p")) == "texto da paga" and rodar(ia.analisar_video_gemini("v.mp4", "p")) == "texto da paga"
+        assert duas_chaves.chamadas == [("paga", "a"), ("paga", "a")]
+        # Com os bons das duas no limite do dia, o leve da principal responde, como antes.
+        duas_chaves.paga.update({m: COTA_DO_DIA for m in "ab"})
+        assert rodar(ia.analisar_video_gemini("v.mp4", "p")) == "texto da gratis"
+        assert duas_chaves.chamadas[2:] == [("paga", "a"), ("paga", "b"), ("gratis", "c")]
+    assert conta.modelos == ["a", "a", "c"]
+    # As amostras só querem os bons: sem nenhum, ficam sem resposta.
+    duas_chaves.chamadas.clear()
+    with ia.com_os_melhores(so_eles=True) as conta:
+        assert rodar(ia.gerar_texto_gemini("p")) is None and rodar(ia.analisar_video_gemini("v.mp4", "p")) is None
+    assert (conta.modelos, duas_chaves.chamadas) == ([], [])
+    # Com tudo de fora nas duas, a vez de sempre: a última chave tenta todos.
+    duas_chaves.gratis.update(c=COTA_DO_DIA)
+    duas_chaves.paga.update(c=COTA_DO_DIA)
+    with ia.com_os_melhores():
+        assert rodar(ia.gerar_texto_gemini("p")) is None and len(duas_chaves.chamadas) == 2
+        assert rodar(ia.gerar_texto_gemini("p")) is None
+    assert duas_chaves.chamadas[2:] == [("paga", "a"), ("paga", "b"), ("paga", "c")]
+
+
+def test_os_leves_sao_os_do_fim_da_cascata():
+    # Os que sobram no fim do dia ficam juntos no fim da cascata, e sempre há um bom na frente deles.
+    leves = [modelo in ia.LEVES for modelo in ia.MODELOS_CASCATA_GEMINI]
+    assert leves == sorted(leves) and 0 < sum(leves) < len(leves)
+
+
 def test_com_uma_chave_so_o_trabalho_de_fundo_segue_nela(duas_chaves):
     ia.tirar_chave_gratis()
     for so_na in (None, ia.GRATIS, ia.PAGA):
