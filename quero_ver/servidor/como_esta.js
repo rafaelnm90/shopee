@@ -122,14 +122,27 @@ function ondeEsta(olhada) {
 
 const porCento = (passou, total) => Math.min(100, Math.round((100 * passou) / total));
 
+/** Nenhum filme ou episódio chega a tanto: o ponto maior que isto é o de um canal ao vivo, que conta as horas do jeito dele. */
+const MAIOR_VIDEO = 6 * 60 * UM_MINUTO;
+const sabeQuanto = ({ posicao, duracao }) => posicao !== null && duracao > 0 && posicao <= duracao;
+
+/** Em que ponto está o que a TV conta. A que não diz de quanto é o vídeo, como a vista pela depuração, só diz em que minuto está. */
+function oPonto(olhada) {
+  const { posicao, duracao, tocando } = olhada;
+  const emPausa = tocando === false;
+  if (sabeQuanto(olhada)) return `${emPausa ? "Em pausa. " : ""}${quanto(posicao, duracao)}.`;
+  if (posicao >= UM_MINUTO && posicao <= MAIOR_VIDEO) return `${emPausa ? "Em pausa, em" : "Está em"} ${minutos(posicao)}.`;
+  return emPausa ? "Em pausa." : "";
+}
+
 /** O que a própria TV conta que toca, ou null. */
-function oQueElaConta({ titulo, temporada, episodio, posicao, duracao, tocando }) {
+function oQueElaConta(olhada) {
+  const { titulo, temporada, episodio, posicao, duracao } = olhada;
   if (!titulo) return null;
-  const sabe = posicao !== null && duracao > 0 && posicao <= duracao;
   return {
     vendo: `${titulo}${temporada && episodio ? ` T${temporada} E${episodio}` : ""}`,
-    foi: sabe ? porCento(posicao, duracao) : null,
-    texto: [tocando === false && "Em pausa.", sabe && `${quanto(posicao, duracao)}.`].filter(Boolean).join(" "),
+    foi: sabeQuanto(olhada) ? porCento(posicao, duracao) : null,
+    texto: oPonto(olhada),
   };
 }
 

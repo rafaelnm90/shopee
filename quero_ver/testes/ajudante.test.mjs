@@ -748,6 +748,12 @@ test("diz o que está sendo visto na TV: o que ela conta ou, sem isso, o que o a
   assert.deepEqual(await cartao(0, tocando({ ...NA_HBO, nome: "Max" }, "Farol", 40, 100)), ["Farol", 40, "40 min de 1h40."]);
   assert.deepEqual(await cartao(0, { ...tocando(NA_NETFLIX, "Farol", 1, 50, { temporada: 2, episodio: 3 }), tocando: false }), ["Farol T2 E3", 2, "Em pausa. 1 min de 50 min."]);
   assert.deepEqual(await cartao(0, { ...NA_HBO, tocando: true, titulo: "Jornal", posicao: null, duracao: null }), ["Jornal", null, ""]);
+  // Sem a duração, o ponto. O canal ao vivo pode contar as horas de outro jeito, e o dele não quer dizer nada.
+  const semDuracao = (posicao, tocando = true) => cartao(0, { ...NA_HBO, tocando, titulo: "Farol", posicao, duracao: null });
+  assert.deepEqual(await semDuracao(11 * UM_MINUTO), ["Farol", null, "Está em 11 min."]);
+  assert.deepEqual(await semDuracao(11 * UM_MINUTO, false), ["Farol", null, "Em pausa, em 11 min."]);
+  assert.deepEqual(await semDuracao(20_000, false), ["Farol", null, "Em pausa."]);
+  assert.deepEqual(await semDuracao(Date.UTC(2027, 0, 1)), ["Farol", null, ""]);
   assert.equal((await olhar(0, tocando(NA_HBO, "Farol", 40, 100))).naTv, "🟢 TV ativa agora, na HBO Max.\nVendo: Farol\n40 min de 1h40.", "as versões até a 8 têm um lugar só para tudo");
 
   // A LG só conta o aplicativo: o nome vem do que a pessoa disse que ia ver.
