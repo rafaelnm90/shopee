@@ -88,8 +88,10 @@ class Conta:
     async def get_input_entity(self, conversa):
         return types.InputPeerChannel(conversa.id, 1)
 
-    async def get_messages(self, conversa, limit=None):
-        return self.mensagens.get(conversa.id, [])[:limit]
+    async def get_messages(self, conversa, limit=None, ids=None):
+        dela = self.mensagens.get(conversa.id, [])
+        # Como no Telethon: pelos números, uma por número, None na que não existe mais.
+        return dela[:limit] if ids is None else [next((m for m in dela if m.id == ident), None) for ident in ids]
 
     async def iter_messages(self, conversa, limit=None, filter=None):
         for m in ([] if filter else self.mensagens.get(conversa.id, [])[:limit]):
@@ -210,6 +212,16 @@ def test_as_fotos_o_pdf_e_o_audio_vem_no_pacote_e_o_video_so_quando_o_pedido_o_n
     conta.baixados.clear()
     _atender(conta, trazer={"1": [3]}, desde=(datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d"))
     assert conta.baixados[0] == 3 and "grupo_1_3.mp4" in os.listdir(oc.PASTA)
+
+
+def test_o_arquivo_de_uma_mensagem_de_antes_da_leitura_vem_pelo_numero(privado):
+    # 01/01/2027, 12h09: os grupos lidos, o pedido dos vídeos de 07/12 pelo número voltou com zero arquivo.
+    conta = Conta(_dois_grupos(), {11: _com_arquivos()})
+    _atender(conta, convites=[COMUNIDADE], desde=(datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d"))
+    conta.baixados.clear()
+    _atender(conta, trazer={"1": [3, 99]})
+    assert conta.baixados == [3] and "grupo_1_3.mp4" in os.listdir(oc.PASTA)
+    assert "0 mensagem(ns)" in _grupos_md() and "#3 " in _grupos_md() and "veio em grupo_1_3.mp4" in _grupos_md()
 
 
 def test_o_pacote_nao_passa_do_tamanho(privado, monkeypatch):
