@@ -10,29 +10,41 @@
 
 import { normalizar } from "./base.js";
 
-const ENTRADA = /^([fs])(\d+)(?: ([^|=]+?))?(?: = ([^|]+?))?(?: \| (.+))?$/;
+const ENTRADA = /^\S+(?: (?<nome>[^|=]+?))?(?: = (?<engano>[^|]+?))?(?: \| (?<sinopse>.+))?$/;
 
 /** Quem digita um nome quer o que o TMDB acha por ele; os daqui só entram com quase o nome todo digitado, e poucos. */
 const QUASE_TODO = 0.7;
 const MAIS_PELO_NOME = 5;
 
-let lida = null;
-/** {nome, engano, sinopse} de cada um, pelo id que ele tem no app. Lida uma vez, no primeiro uso. */
-const tabela = () => (lida ??= new Map(TABELA.trim().split(/\n(?! )/).map((entrada) => {
-  const [, tipo, numero, nome, engano, sinopse] = entrada.replace(/\s+/g, " ").match(ENTRADA);
-  return [`${tipo === "f" ? "filme" : "serie"}-${numero}`, { nome, engano, sinopse }];
+let tabela = null;
+/** As entradas da tabela pelo id que cada título tem no app: o texto ou, depois da primeira pergunta por ele, o que o texto diz. */
+const entradas = () => (tabela ??= new Map(TABELA.trim().split(/\n(?! )/).map((entrada) => {
+  const [numero] = entrada.split(" ", 1);
+  return [`${numero[0] === "f" ? "filme" : "serie"}-${numero.slice(1)}`, entrada];
 })));
+
+/**
+ * {nome, engano, sinopse} de um título que está na tabela. Só é lida a entrada de quem alguém pergunta: o servidor confere um título por
+ * vez, num processo que costuma começar do zero, e ler as centenas que há gastaria metade do processador que o plano grátis lhe dá.
+ */
+function daTabela(id) {
+  const entrada = entradas().get(id);
+  if (typeof entrada !== "string") return entrada;
+  const { groups } = entrada.replace(/\s+/g, " ").match(ENTRADA);
+  tabela.set(id, groups);
+  return groups;
+}
 
 /** O nome daqui, se o TMDB só o chama pelo original. Quem vem antes na ordem fica guardado sem o original: nele, vale sempre. */
 function nomeDaqui({ id, titulo, original }) {
-  const { nome, engano } = tabela().get(id) || {};
+  const { nome, engano } = daTabela(id) || {};
   return nome && nome !== titulo && [original || titulo, engano].includes(titulo) ? nome : null;
 }
 
 /** Este título, vindo do TMDB ou da lista guardada, com o que falta dele em português: o nome, a sinopse e o nome dos que vêm antes. */
 export function emPortugues(t) {
   const nome = nomeDaqui(t);
-  const sinopse = (!t.sinopse || t.sinopseEmIngles) && tabela().get(t.id)?.sinopse;
+  const sinopse = (!t.sinopse || t.sinopseEmIngles) && daTabela(t.id)?.sinopse;
   const antes = t.sequencia?.antes.some(nomeDaqui) && t.sequencia.antes.map((f) => ({ ...f, titulo: nomeDaqui(f) || f.titulo }));
   if (!nome && !sinopse && !antes) return t;
   const { sinopseEmIngles, sinopseEmPortugues, semSinopseEm, ...resto } = t;
@@ -41,6 +53,8 @@ export function emPortugues(t) {
 
 /** Se um nome tem uma palavra de outro alfabeto, que quem lê português não lê. Uma letra só no meio das outras é erro de quem digitou. */
 export function naoSeLe(nome) {
+  // Quase todo nome só tem as letras e os sinais de sempre: aí não é preciso olhar o alfabeto de cada uma.
+  if (/^[\0-\u024f\u2000-\u206f]*$/.test(nome)) return false;
   const letras = nome.match(/\p{L}/gu) || [];
   const deFora = letras.filter((letra) => !/\p{Script=Latin}/u.test(letra));
   return deFora.length > letras.length / 2 || /((?!\p{Script=Latin})\p{L}){2}/u.test(nome);
@@ -48,14 +62,15 @@ export function naoSeLe(nome) {
 
 /** O nome para procurar o título fora do app: o daqui pode ser só deste app, e aí quem o conhece é pelo original. */
 export function nomeLaFora({ id, titulo, original }) {
-  return original && titulo === tabela().get(id)?.nome && !naoSeLe(original) ? original : titulo;
+  return original && titulo === daTabela(id)?.nome && !naoSeLe(original) ? original : titulo;
 }
 
 /** Os ids dos que têm um nome daqui parecido com o digitado, que o TMDB não acha por ele: todas as palavras, e quase o nome todo. */
 export function achadosPeloNome(digitado) {
   const palavras = normalizar(digitado).split(" ").filter(Boolean);
   const achados = [];
-  for (const [id, { nome }] of tabela()) {
+  for (const id of entradas().keys()) {
+    const { nome } = daTabela(id);
     const dele = normalizar(nome || "").split(" ");
     const quanto = palavras.join("").length / dele.join("").length;
     if (nome && quanto >= QUASE_TODO && palavras.every((p) => dele.some((d) => d.startsWith(p)))) achados.push([quanto, id]);

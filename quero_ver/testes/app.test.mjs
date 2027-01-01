@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { DA_IA, abrirCasa } from "./casa.mjs";
 import { CHAVE, SENHA, abrirCelular, chromium, daVez, escolherStreamings, irAoStreaming, oferecerInstalar, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
@@ -22,6 +23,24 @@ const naCasa = (nome, funcao, opcoesDaCasa) => test(nome, { timeout: 60_000 }, a
     await casa.fechar();
   }
 });
+
+/**
+ * Confere o Onde assistir da ficha aberta: em cada linha, o lugar, o que está escrito e se o botão está aceso. Vale quando as linhas param
+ * de mudar: a ficha nova chega depois da guardada, e a cada uma o app procura as páginas que faltam.
+ */
+async function conferirOnde(pagina, esperadas, porque) {
+  const ler = () => pagina.locator(".onde li").evaluateAll((linhas) => linhas.map((li) => [
+    li.querySelector("strong").innerText, li.querySelector(".apoio").innerText, Boolean(li.querySelector("a")?.matches(".aceso")),
+  ]));
+  let vistas = null;
+  for (let vez = 0; vez < 50; vez++) {
+    const agora = await ler();
+    if (isDeepStrictEqual(agora, esperadas) && isDeepStrictEqual(agora, vistas)) return;
+    vistas = agora;
+    await pagina.waitForTimeout(200);
+  }
+  assert.deepEqual(vistas, esperadas, porque);
+}
 
 /** O dia de `n` dias atrás como o app o escreve: "25/12". */
 const diaEMes = (n) => haDias(n).split("-").slice(1).reverse().join("/");
@@ -1763,27 +1782,25 @@ describe("no celular", { concurrency: 4 }, () => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["HBO Max"] });
-    const asLinhas = async (nome) => {
+    const conferir = async (nome, esperadas, porque) => {
       await pagina.getByRole("searchbox").fill(nome);
       await elo(new RegExp(`^${nome}`)).first().click();
       await pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
-      await pagina.locator(".onde li", { hasText: "Apple TV" }).waitFor();
-      await pagina.waitForFunction(() => !document.querySelector(".onde").innerText.includes("achando a página"));
-      return pagina.locator(".onde li").evaluateAll((linhas) => linhas.map((li) => [li.querySelector("strong").innerText, li.querySelector(".apoio").innerText, li.querySelector("a").matches(".aceso")]));
+      await conferirOnde(pagina, esperadas, porque);
     };
     // Na loja, mesmo com a página do título, o botão não acende: há onde ver sem pagar à parte.
-    assert.deepEqual(await asLinhas("Duna: Parte Dois"), [
+    await conferir("Duna: Parte Dois", [
       ["HBO Max", "Você assina", true], ["Apple TV", "Para alugar ou comprar · abre na busca", false], ["Prime Video", "Para alugar ou comprar", false],
     ]);
     assert.match(await elo("Abrir Duna: Parte Dois em Prime Video").getAttribute("href"), /^https:\/\/www\.primevideo\.com\/detail\/\w+$/);
     assert.equal(await elo("Abrir Duna: Parte Dois em Apple TV").getAttribute("href"), "https://tv.apple.com/br/search?term=Duna%3A%20Parte%20Dois");
     await c.fiscalizar("ficha com streaming e lojas");
     await botao("Voltar").click();
-    assert.deepEqual(await asLinhas("Interestelar"), [
+    await conferir("Interestelar", [
       ["HBO Max", "Você assina", true], ["Prime Video", "Por assinatura, aluguel ou compra · abre na busca", false], ["Apple TV", "Para alugar ou comprar · abre na busca", false],
     ], "a loja que também é streaming não se repete");
     await botao("Voltar").click();
-    assert.deepEqual(await asLinhas("Barbie"), [
+    await conferir("Barbie", [
       ["HBO Max", "Você assina, canal dentro do Prime Video · abre na busca", false], ["Apple TV", "Para alugar ou comprar · abre na busca", false], ["HBO Max", "Para alugar ou comprar", false],
     ], "a loja e o canal do mesmo nome dentro de outro são dois lugares");
     await c.fechar();
@@ -1881,31 +1898,26 @@ describe("no celular", { concurrency: 4 }, () => {
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["HBO Max", "Claro tv+"] });
     const naFicha = (nome) => pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
-    const linhas = async (texto) => {
-      await pagina.locator(".onde li").getByText(texto, { exact: true }).waitFor();
-      await pagina.waitForFunction(() => !document.querySelector(".onde").innerText.includes("achando a página"));
-      return pagina.locator(".onde li").evaluateAll((li) => li.map((l) => [l.querySelector("strong").innerText, l.querySelector(".apoio").innerText, l.querySelector("a").matches(".aceso")]));
-    };
     // Na tela, a ficha só sabe do canal depois que o servidor pergunta ao site.
     await pagina.getByRole("searchbox").fill("Barbie");
     await elo(/^Barbie/).first().click();
     await naFicha("Barbie");
-    assert.deepEqual(await linhas("Com o canal HBO no plano, aluguel ou compra"), [["Claro tv+", "Com o canal HBO no plano, aluguel ou compra", true]]);
+    await conferirOnde(pagina, [["Claro tv+", "Com o canal HBO no plano, aluguel ou compra", true]]);
     await botao("Voltar").click();
 
     await porNaLista(c, "Interestelar", "Robô Selvagem", "A Viagem de Chihiro", "Parasita");
     await tudoSalvo(pagina);
     for (let minuto = 0; minuto < 4; minuto++) await mundo.relogio(Date.now() + minuto * 60_000);
     await pagina.reload();
-    for (const [nome, texto, esperadas] of [
-      ["Interestelar", "Você assina", [["Claro tv+", "Você assina", true]]],
-      ["Robô Selvagem", "Só com o canal HBO no plano", [["HBO Max", "Você assina · abre na tela inicial", false], ["Claro tv+", "Só com o canal HBO no plano", false]]],
-      ["A Viagem de Chihiro", "Para alugar ou comprar", [["Claro tv+", "Para alugar ou comprar", true]]],
-      ["Parasita", "Só com o canal Looke no plano", [["Claro tv+", "Só com o canal Looke no plano", true]]],
+    for (const [nome, esperadas] of [
+      ["Interestelar", [["Claro tv+", "Você assina", true]]],
+      ["Robô Selvagem", [["HBO Max", "Você assina · abre na tela inicial", false], ["Claro tv+", "Só com o canal HBO no plano", false]]],
+      ["A Viagem de Chihiro", [["Claro tv+", "Para alugar ou comprar", true]]],
+      ["Parasita", [["Claro tv+", "Só com o canal Looke no plano", true]]],
     ]) {
       await elo(new RegExp(`^${nome},`), pagina.getByRole("list", { name: "Para ver" })).click();
       await naFicha(nome);
-      assert.deepEqual(await linhas(texto), esperadas);
+      await conferirOnde(pagina, esperadas);
       if (nome === "Robô Selvagem") await c.fiscalizar("ficha com um canal do Claro vendido à parte");
       await botao("Voltar").click();
     }

@@ -24,8 +24,6 @@ const DEZ_DA_MANHA = 10;
 /** Quantos nomes o aviso diz de cada streaming. */
 const NOMES_NO_AVISO = 3;
 
-const juntos = new Intl.ListFormat("pt-BR", { type: "conjunction" });
-
 /** Os ids dos títulos que não foram conferidos desde esta hora: os que nunca foram na frente, e depois os de conferência mais antiga. */
 async function osDeHoje(banco, desde) {
   const { results } = await banco.prepare(`
@@ -87,6 +85,7 @@ async function avisoDoQueChegou(banco, ids) {
       data: { id: t.id },
     };
   }
+  const juntos = new Intl.ListFormat("pt-BR", { type: "conjunction" });
   const porLugar = Map.groupBy(chegaram, ([onde]) => onde);
   const frases = [...porLugar].map(([onde, aqui]) => {
     const nomes = aqui.map(([, t]) => t.titulo);

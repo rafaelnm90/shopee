@@ -80,7 +80,7 @@ test("fora do app, o nome que vale é o original, menos o que ninguém aqui lê"
   assert.equal(nomeLaFora({ ...CURTA, titulo: DAQUI, original: "ドクター・フー" }), DAQUI);
   assert.equal(nomeLaFora({ id: "manual-duna", titulo: "Duna" }), "Duna");
   for (const nome of ["ドラえもん", "Мстители", "π", "Dan Da Dan ダンダダン", "NARUTO -ナルト- THE CROSS ROADS"]) assert.equal(naoSeLe(nome), true, nome);
-  for (const nome of ["Duna", "007", "Мatrix", "Ação Æon Flüx", "Ｆ１"]) assert.equal(naoSeLe(nome), false, nome);
+  for (const nome of ["Duna", "007", "Мatrix", "Ação Æon Flüx", "Ｆ１", "WALL·E — “O Robô”", "Đorđe Ćirić"]) assert.equal(naoSeLe(nome), false, nome);
 });
 
 test("a busca acha pelo nome daqui quando quase todo ele foi digitado", () => {
