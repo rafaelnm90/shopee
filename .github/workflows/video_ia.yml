@@ -61,8 +61,9 @@ name: Vídeo de IA (Shopee Vídeo)
 # código (edicao_video.prova_da_revisao): dois pedidos de texto, e o log diz o que a IA achou de cada uma.
 # Com "leitura", a prova de quem lê as frases do começo (edicao_video.prova_de_quem_le), também com frases fixas: rodar antes e
 # depois de mudar esse pedido, e, no empate, fica o de hoje (ponto_ideal.md).
-# "conferencia-amostras" faz a conferência do produto (a IA compara o vídeo com a foto do anúncio) nos próximos vídeos da
-# fonte (postador_shopee_video.amostras_da_conferencia), do mesmo jeito: nos casos, com o código do ramo.
+# "conferencia-amostras" faz a conferência do produto (a IA compara o vídeo com a foto do anúncio) nos vídeos dos cadernos da
+# edição e nos próximos da fonte (postador_shopee_video.amostras_da_conferencia), do mesmo jeito: nos casos, com o código do
+# ramo. Rodar logo depois das 5h, quando a cota grátis da IA volta: de tarde, ela gasta a dos vídeos do dia.
 # "comercial-instalar" baixa no servidor o modelo do recorte do comercial feito com a foto do anúncio (170 MB, só se
 # falta), e "comercial-amostra" faz o comercial de 1 produto sem vídeo nos grupos (com "quais" = um número, de mais) e o
 # põe nos casos, sem entrar na fila (comercial_da_foto.py, pedido do Rafael de 25/12/2026); "fotos-dos-anuncios" põe nos

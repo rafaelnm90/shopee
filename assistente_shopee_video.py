@@ -2707,11 +2707,18 @@ SEM_O_DESEMPATE = "os quadros não foram comparados com a foto do anúncio"
 
 
 async def _quadros_e_foto_comparados(video, foto_do_produto):
-    """O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio (apelacoes.comparar); {} quando não dá para comparar."""
+    """
+    O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio (apelacoes.comparar); {} quando não dá para comparar. A que
+    a conferência do mesmo link já fez (postador_shopee_video._de_outro_pelos_quadros) vale aqui.
+    """
+    pronta = video.get("comparacao") or {}
+    if pronta and pronta.get("link") == video.get("link"):
+        return pronta
     try:
-        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"])
+        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"], editado=False)
         foto = await asyncio.to_thread(foto_do_produto, video) if quadros else None
-        return await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link") if foto else {}
+        with api_gemini.com_os_melhores():
+            return await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link") if foto else {}
     except Exception as e:
         logger.warning(f"⚠️ [Shopee Vídeo] Os quadros não foram comparados com a foto do anúncio: {type(e).__name__}")
         return {}

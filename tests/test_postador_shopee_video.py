@@ -6,7 +6,7 @@ import os
 import pytest
 
 import postador_shopee_video as ps
-from conftest import inserir
+from conftest import consultar, inserir
 
 # O robô no meio do curso: com ele terminado (CURSO_EM_ANDAMENTO = False), estes testes continuam valendo (conftest).
 pytestmark = pytest.mark.usefixtures("curso_em_andamento")
@@ -2812,9 +2812,68 @@ def test_o_que_mudou_em_cada_recusa_vai_ao_registro_so_com_a_palavra_fixa(monkey
     monkeypatch.setattr(ps.registro_processos, "registrar", lambda *dados, **_mais: anotados.append(dados[1:]))
     assert not ps.ia_confere_produto({"arquivo": "v.mp4", "link": "x"}, [], avisar=False)[0]
     assert not ps.ia_confere_produto({"arquivo": "v.mp4", "link": "x"}, [], avisar=False)[0]
-    assert anotados == [(ps.PROCESSO_DO_QUE_MUDOU, "cor", "1ª vez"), (ps.PROCESSO_DO_QUE_MUDOU, "não disse", "2ª vez")]
+    assert anotados == [(ps.PROCESSO_DO_QUE_MUDOU, "cor", "1ª vez"), (ps.PROCESSO_DOS_QUADROS, "sem resposta da IA", "só modelos bons"),
+                        (ps.PROCESSO_DO_QUE_MUDOU, "não disse", "2ª vez")]
     import checkup
     assert checkup.classificado("shopee_video", ps.PROCESSO_DO_QUE_MUDOU)
+
+
+@pytest.mark.parametrize("comparacao, segunda, video_ia, confere, olhadas, registro", [
+    # Os quadros mostram uma peça que não é a do anúncio: fica de lado, sem a IA assistir ao vídeo de novo.
+    ({"iguais": ["azul"], "diferentes": ["40 ventosas no vídeo e 24 na foto", "a luz"]}, [("40 ventosas no vídeo e 24 na foto", "o número muda")],
+     False, False, 1, "outro produto"),
+    ({"iguais": ["azul"], "diferentes": ["a mão mexe nos lápis"]}, [], False, True, 1, "nada de outro"),
+    ({"iguais": ["azul"], "diferentes": []}, "não é pedida", False, True, 1, "nada de outro"),
+    # Sem a resposta dela, na comparação ou na segunda olhada, a 2ª vez é a IA assistindo ao vídeo, como antes de 01/01/2027.
+    ({}, "não é pedida", False, True, 2, "sem resposta da IA"),
+    ({"iguais": ["azul"], "diferentes": ["a alça"]}, None, False, True, 2, "sem resposta da IA"),
+    # O vídeo de IA do dia já foi comparado com a foto no Flow.
+    ("não é pedida", "não é pedida", True, True, 2, None)])
+def test_a_2a_conferencia_sao_os_quadros_ao_lado_da_foto_do_anuncio(monkeypatch, comparacao, segunda, video_ia, confere, olhadas, registro):
+    # 01/01/2027: 7 de 29 vídeos já mandados ao Rafael eram de outro produto, e a IA tinha assistido a cada um duas vezes.
+    vistas, avisos = [], []
+
+    def dos_quadros(arquivo, editado):
+        assert (arquivo, editado) == ("v.mp4", False)                            # o vídeo da fonte, olhado desde o começo
+        return [b"q1", b"q2"]
+
+    async def comparar(quadros, foto, nome):
+        assert (quadros, foto, nome) == ([b"q1", b"q2"], b"foto", "Ventosas de silicone") and comparacao != "não é pedida"
+        return comparacao
+
+    async def segunda_olhada(quadros, foto, nome, diferentes):
+        assert (quadros, foto, diferentes) == ([b"q1", b"q2"], b"foto", comparacao["diferentes"]) and segunda != "não é pedida"
+        return segunda
+
+    async def assistir(arquivo, prompt, imagens=None):
+        assert ps.api_gemini._melhores.get() is not None                         # os modelos bons das duas chaves antes dos leves
+        ps.api_gemini._anotar_quem_respondeu("gemini-3-flash-preview")
+        vistas.append(imagens)
+        return '{"confere": true, "motivo": "é igual"}'
+    monkeypatch.setattr(ps.apelacoes, "quadros_do_video", dos_quadros)
+    monkeypatch.setattr(ps.apelacoes, "comparar", comparar)
+    monkeypatch.setattr(ps.apelacoes, "segunda_olhada", segunda_olhada)
+    monkeypatch.setattr(ps.api_gemini, "analisar_video_gemini", assistir)
+    monkeypatch.setattr(ps, "nome_do_produto", lambda video: "Ventosas de silicone")
+    monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"foto")
+    monkeypatch.setattr(ps.replicas, "suspeita", nao_suspeita)
+    monkeypatch.setattr(ps.avisar_rafael, "mandar_texto", avisos.append)
+    video, vistos = {"arquivo": "v.mp4", "link": "x", **({"video_ia": True} if video_ia else {})}, []
+    ok, motivo = ps.ia_confere_produto(video, vistos)
+    assert ok is confere and len(vistas) == olhadas
+    if not confere:
+        assert motivo == ps.MOTIVO_OUTRO_PRODUTO + " (pelos quadros; aviso no privado)"
+        assert vistos[-1] == "pelos quadros: 40 ventosas no vídeo e 24 na foto (o número muda)"
+        assert len(avisos) == 1 and "O que a IA viu, pelos quadros: 40 ventosas no vídeo e 24 na foto" in avisos[0]
+        assert video["comparacao"] == {"link": "x", **comparacao}
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?", ps.PROCESSO_DOS_QUADROS) == (
+        registro and (registro, "com modelo leve", None))
+    import checkup
+    assert checkup.classificado("shopee_video", ps.PROCESSO_DOS_QUADROS)
+
+
+async def nao_suspeita(*_dados):
+    return False
 
 
 def test_outra_capacidade_ou_medida_e_outro_modelo_na_troca_e_nos_produtos_a_mais(monkeypatch):

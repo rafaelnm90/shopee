@@ -1261,7 +1261,7 @@ def test_o_video_feito_por_ia_com_um_detalhe_diferente_do_anuncio_fica_de_lado(m
         comparados.append(quadros[0])
         return {"iguais": ["a sola"], "diferentes": por_video[quadros[0]][1]}
     monkeypatch.setattr(asv, "gerar_textos", gerar)
-    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo: [os.path.basename(arquivo)[:-4]])
+    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo, editado: [] if editado else [os.path.basename(arquivo)[:-4]])
     monkeypatch.setattr(asv.apelacoes, "comparar", comparar)
     monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"foto")
     _fila(("filmado", LEGENDA, "archive/filmado.mp4", "2026-10-02 08:00"), ("igual", LEGENDA, "archive/igual.mp4", "2026-10-02 09:00"),
@@ -1346,7 +1346,7 @@ def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_passa_pe
     async def comparar(imagens, foto, nome):
         assert (imagens, foto) == ([b"q"], b"foto")
         return comparacoes.pop(0)
-    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo: list(quadros))
+    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo, editado: [] if editado else list(quadros))
     monkeypatch.setattr(asv.apelacoes, "comparar", comparar)
     monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"foto")
     assert refazer() == (asv.DE_VOLTA, {"titulo": "Bolsa"}) and pedidos == ["volta_c1"]
@@ -1358,6 +1358,25 @@ def test_o_video_que_volta_diz_o_que_a_ia_viu_e_o_que_o_claude_conferiu_passa_pe
     assert refazer() == (asv.OUTRO_PRODUTO, {"a_ia_viu": asv.SEM_O_DESEMPATE}) and pedidos == ["volta_c1"]
     import checkup
     assert checkup.classificado("shopee_video", asv.PROCESSO_DO_DESEMPATE)
+
+
+def test_a_comparacao_que_a_conferencia_ja_fez_vale_para_o_feito_por_ia(monkeypatch):
+    # 01/01/2027: a conferência do produto passou a comparar os quadros com a foto; o feito por IA não gasta outro pedido igual, e o que
+    # mudou de link (o produto certo achado depois) é comparado com a foto do anúncio novo.
+    import postador_shopee_video as ps
+    pedidos = []
+
+    async def comparar(quadros, foto, nome):
+        assert asv.api_gemini._melhores.get() is not None                        # os modelos bons antes dos leves
+        pedidos.append(foto)
+        return {"iguais": ["a sola"], "diferentes": []}
+    monkeypatch.setattr(asv.apelacoes, "quadros_do_video", lambda arquivo, editado: [b"q"])
+    monkeypatch.setattr(asv.apelacoes, "comparar", comparar)
+    monkeypatch.setattr(ps, "foto_do_produto", lambda video: video["link"].encode())
+    video = {"arquivo": "v.mp4", "link": "antes", "comparacao": {"link": "antes", "iguais": ["a cor"], "diferentes": ["a alça"]}}
+    assert rodar(asv.detalhe_trocado_pela_ia(video, {"feito_por_ia": True})) == "a alça" and pedidos == []
+    video["link"] = "achado"
+    assert rodar(asv.detalhe_trocado_pela_ia(video, {"feito_por_ia": True})) == "" and pedidos == [b"achado"]
 
 
 def test_o_logo_por_cima_do_video_so_e_contado_uma_vez_por_video(monkeypatch):

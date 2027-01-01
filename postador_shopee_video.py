@@ -274,6 +274,10 @@ QUADROS_EM_TESTE, LARGURA_EM_TESTE = 8, 720
 # vídeos do dia, e não havia como saber se pela cor, pelo modelo ou por engano da IA.
 PROCESSO_DO_QUE_MUDOU = "conferência da IA: o que mudou"
 O_QUE_MUDOU = ("cor", "estampa", "modelo", "peça", "detalhe", "acessório", "não aparece", "outro produto")
+# A 2ª conferência são os quadros do vídeo ao lado da foto do anúncio: em 01/01/2027, em 36 vídeos da fonte, uns 12 de outro produto, a IA
+# assistindo ao vídeo viu 4 deles, e comparando os quadros com a foto, os 12. O que ela acha diferente passa pela segunda olhada, que separa
+# o que é do produto do que é da luz, do ângulo e da arrumação (apelacoes.comparar e segunda_olhada). DECISOES.md, Shopee Vídeo.
+PROCESSO_DOS_QUADROS = "conferência da IA: quadros × foto"
 # O anúncio de outra loja, na troca de loja e nos produtos a mais, vale quando é o mesmo
 # produto do vídeo, mesmo com outra foto de capa (cada loja usa a sua): a capa do anúncio do
 # post vai junto só para mostrar à IA qual é o produto do post. O Rafael confere no álbum das
@@ -1994,8 +1998,10 @@ def ia_confere_produto(video, vistos=None, avisar=True, capa=None):
     """
     A IA assiste ao vídeo com o nome do produto do link e diz se é o mesmo produto:
     pega o link errado que vem da fonte antes de qualquer toque. Confere VEZES_DA_IA
-    vezes, porque já recusou um vídeo que tinha aceitado antes. Sem confirmação em todas
-    (não confere, não respondeu ou o link não diz o produto), a exploração para.
+    vezes: a 1ª assistindo ao vídeo, e a 2ª, com a foto do anúncio, pelos quadros dele ao
+    lado dela (_de_outro_pelos_quadros), sempre com os modelos bons antes dos leves
+    (api_gemini.com_os_melhores). Sem confirmação nas duas (não confere, não respondeu ou o
+    link não diz o produto), a exploração para.
     vistos (lista): recebe o que a IA disse em cada vez, para o Rafael ver no rascunho.
     avisar=False: o produto recusado não vira aviso no privado (nos produtos do Ver
     Produtos, o recusado só fica de fora). Com capa (os bytes da foto de capa do anúncio
@@ -2003,6 +2009,31 @@ def ia_confere_produto(video, vistos=None, avisar=True, capa=None):
     sendo o mesmo produto, mesmo com outra foto (P102); sem a foto dele, não confere.
     Decisões do Rafael: DECISOES.md, Shopee Vídeo.
     """
+    with api_gemini.com_os_melhores() as quem:
+        return _confere_o_produto(video, vistos, avisar, capa, quem)
+
+
+def _de_outro_pelos_quadros(video, nome, foto):
+    """
+    O que os quadros do vídeo mostram de outro produto, ao lado da foto do anúncio: [(detalhe, porquê)]; [] sem nada de outro; None sem a
+    resposta da IA. A comparação fica em video["comparacao"], com o link dela, para ninguém a pedir de novo
+    (assistente._quadros_e_foto_comparados).
+    """
+    try:
+        quadros = apelacoes.quadros_do_video(video["arquivo"], editado=False)
+        comparacao = asyncio.run(apelacoes.comparar(quadros, foto, nome)) if quadros else {}
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"⚠️ [Shopee Vídeo] Os quadros não foram comparados com a foto do anúncio: {type(e).__name__}")
+        comparacao = {}
+    if not comparacao:
+        return None
+    video["comparacao"] = {"link": video.get("link"), **comparacao}
+    diferentes = comparacao.get("diferentes")
+    return asyncio.run(apelacoes.segunda_olhada(quadros, foto, nome, diferentes)) if diferentes else []
+
+
+def _confere_o_produto(video, vistos, avisar, capa, quem):
+    """A conferência de ia_confere_produto; quem: os modelos da IA que vão respondendo (api_gemini.com_os_melhores)."""
     nome = nome_do_produto(video)
     if not nome:
         avisar_rafael.mandar_texto(f"{AVISO_IA}\n\nO link do vídeo não diz qual é o produto.")
@@ -2014,6 +2045,21 @@ def ia_confere_produto(video, vistos=None, avisar=True, capa=None):
         return _confere_com_a_capa(video, nome, foto, capa, vistos)
     prompt = (PROMPT_PRODUTO_COM_FOTO if foto else PROMPT_PRODUTO_DO_VIDEO).format(nome=nome)
     for vez in range(1, VEZES_DA_IA + 1):
+        # O vídeo de IA do dia sai da própria foto do anúncio e tem a conferência dele, no Flow (flow_shopee_video.conferir_a_producao).
+        if vez > 1 and foto and not video.get("video_ia"):
+            de_outro = _de_outro_pelos_quadros(video, nome, foto)
+            registro_processos.registrar("shopee_video", PROCESSO_DOS_QUADROS,
+                                         "outro produto" if de_outro else "sem resposta da IA" if de_outro is None else "nada de outro",
+                                         "com modelo leve" if api_gemini.LEVES.intersection(quem.modelos) else "só modelos bons", ok=None)
+            if de_outro:
+                viu = "pelos quadros: " + "; ".join(f"{detalhe} ({porque})" if porque else detalhe for detalhe, porque in de_outro)
+                if avisar:
+                    avisar_rafael.mandar_texto(f"{AVISO_IA}\n\nProduto do link: {nome}\nO que a IA viu, {viu}")
+                if vistos is not None:
+                    vistos.append(viu)
+                return False, f"{MOTIVO_OUTRO_PRODUTO} (pelos quadros" + ("; aviso no privado)" if avisar else ")")
+            if de_outro is not None:
+                break
         com_foto = {"imagens": [(foto, "image/jpeg")]} if foto else {}
         resposta = asyncio.run(api_gemini.analisar_video_gemini(video["arquivo"], prompt, **com_foto))
         achado = re.search(r"\{.*\}", resposta or "", re.S)
