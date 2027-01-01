@@ -225,9 +225,10 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
   ou comendo (item 15: o cartão do sofá do exemplo não vai a um post), marca, e texto no cartão do produto do app (68%
   a 86% da altura). O produto fica na tela na maior parte do vídeo (no exemplo, uns 11 s de 16 s), e a piada é de quem
   se reconhece nela ("EU NO 1º DIA DE ACADEMIA"), nunca de quem compra.
-- Os memes do pacote, depois da compra: a licença lida antes; sem limite de duração; sem marca, famosos, TV ou filme
-  (a opção 1 da P435); e, com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os
-  pontos zerarem. O humor sem o pacote segue.
+- Os memes do pacote: nenhum descartado (Rafael, 01/01/2027), também filme, TV, famoso, desenho e jogo; sem limite de
+  duração. O número de cada um usado vai na ficha do vídeo, e o que der problema sai, só ele. Presos, até o Rafael soltar
+  pelo número: criança, arma, tragédia, política, sexo, ofensa a um grupo e palavrão pesado. Com os pontos da Saúde em 6
+  ou mais (a faixa da suspensão), nenhum meme do pacote até os pontos zerarem. O humor sem o pacote segue.
 
 43. **O som do vídeo do amigo era conversa de fundo, e a comparação da piada era uma marca.** No massageador (21/12), a
     fala do vídeo não tinha nada com o produto e trazia uma frase que podia soar como piada com o corpo de alguém. O som
