@@ -1189,8 +1189,12 @@ TEMPO_DO_ARRASTO = 0.6
 # borda dele (20/12/2026, às 01:45, no curso 25: a subida ao alto parou com o vídeo no ponto do dedo, longe do perfil,
 # e o módulo 2 não abriu).
 FOLGA_DO_VIDEO = 40
-# O arrasto mais curto que ainda vale a troca do ponto do dedo; sem lugar para ele, fica o de sempre.
-ARRASTO_MINIMO = 200
+# O vídeo em pé enche quase a tela toda: com a página uns 100 px abaixo do alto, sobram 80 px em cima dele e 120 embaixo (1/01/2027, 4h39,
+# aula 177 do curso 25: a subida não achou lugar para o dedo, foi por cima do vídeo e não andou). Sem lugar com a folga de sempre, o dedo
+# começa mais perto do vídeo e da borda da página (FOLGA_CURTA), e o arrasto curto já serve: ele abre lugar para o seguinte.
+FOLGA_CURTA = 15
+# O arrasto mais curto que ainda anda a página; sem lugar para ele, fica o de sempre.
+ARRASTO_MINIMO, ARRASTO_COM_FOLGA = 60, 200
 # A procura de uma aula ou de um módulo na lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas,
 # coube em 3 telas).
 VOLTAS_DA_LISTA = 150
@@ -1306,22 +1310,26 @@ def _dedo_fora_do_video(xml, de_y, ate_y):
     """
     (de_y, ate_y) do arrasto da página com o dedo começando fora do vídeo do player: o de sempre, sem o vídeo no ponto
     do dedo; com ele, o dedo logo abaixo do vídeo ou logo acima, onde o arrasto anda mais, no mesmo rumo e no máximo o
-    mesmo tanto, dentro da página (o dedo pode passar por cima do vídeo: a rolagem é de quem recebeu o toque).
+    mesmo tanto, dentro da página (o dedo pode passar por cima do vídeo: a rolagem é de quem recebeu o toque). Com o vídeo em pé, que
+    quase não deixa lugar, mais perto dele e da borda (FOLGA_CURTA).
     """
     caixa = caixa_do_video(xml)
     if not caixa or not caixa[1] <= de_y <= caixa[3]:
         return de_y, ate_y
     alto, pe = _altura_util(xml)
-    melhor = None
-    for comeco in (caixa[3] + FOLGA_DO_VIDEO, caixa[1] - FOLGA_DO_VIDEO):
-        if not alto <= comeco <= pe:
-            continue
-        fim = min(max(comeco + ate_y - de_y, alto), pe)
-        if melhor is None or abs(fim - comeco) > abs(melhor[1] - melhor[0]):
-            melhor = (comeco, fim)
-    if melhor is None or abs(melhor[1] - melhor[0]) < ARRASTO_MINIMO:
-        return de_y, ate_y
-    return melhor
+    de_perto = FOLGA_DA_BORDA - FOLGA_CURTA
+    melhor = (de_y, de_y)
+    for do_video, de_cima, de_baixo in ((FOLGA_DO_VIDEO, alto, pe), (FOLGA_DO_VIDEO, alto - de_perto, pe + de_perto),
+                                        (FOLGA_CURTA, alto - de_perto, pe + de_perto)):
+        for comeco in (caixa[3] + do_video, caixa[1] - do_video):
+            if not de_cima <= comeco <= de_baixo:
+                continue
+            fim = min(max(comeco + ate_y - de_y, de_cima), de_baixo)
+            if abs(fim - comeco) > abs(melhor[1] - melhor[0]):
+                melhor = (comeco, fim)
+        if abs(melhor[1] - melhor[0]) >= ARRASTO_COM_FOLGA:
+            break
+    return melhor if abs(melhor[1] - melhor[0]) >= ARRASTO_MINIMO else (de_y, ate_y)
 
 
 def _rolar(d, pausa, para_cima=False, xml=None):

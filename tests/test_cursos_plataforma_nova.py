@@ -1153,7 +1153,7 @@ def test_o_dedo_fora_do_video_fica_onde_o_arrasto_anda_mais():
     em_pe = _xml([PAGINA, BARRA, _no("Image", (0, 700, 1080, pe - 10), descricao="Aula")])
     assert nova._dedo_fora_do_video(em_pe, 1900, 1100) == (660, alto)
     # Sem lugar fora do vídeo que ande o mínimo, o de sempre.
-    tela_toda = _xml([PAGINA, BARRA, _no("Image", (0, alto - 20, 1080, pe - 10), descricao="Aula")])
+    tela_toda = _xml([PAGINA, BARRA, _no("Image", (0, ALTO + 10, 1080, PE - 50), descricao="Aula")])
     assert nova._dedo_fora_do_video(tela_toda, 900, 1700) == (900, 1700)
 
 
@@ -1354,6 +1354,21 @@ def _mapa_com_a_lista(modulos=MODULOS):
     nova.escolher_o_produto(21, 1)
     nova.guardar_a_lista(21, [{"modulo": modulo, "nome": nome, "segundos": segundos, "tipo": tipo}
                               for modulo, aulas in modulos for nome, segundos, tipo in aulas])
+
+
+@pytest.mark.parametrize("alto_do_video, de_y, ate_y, esperado", [
+    (351, 900, 1700, (311, 1111)),      # a página 103 px abaixo do alto: o dedo logo acima do vídeo
+    (304, 900, 1700, (289, 1089)),      # menos lugar em cima: mais perto dele
+    (275, 900, 1700, (2214, 2379)),     # sem lugar em cima: o arrasto curto embaixo dele, que abre lugar para o seguinte
+    (351, 1900, 1100, (2315, 1515)),    # para baixo, sobra a tela toda por cima do vídeo
+    (-900, 900, 1700, (1064, 1864)),    # o vídeo já quase todo fora da tela: como antes
+])
+def test_o_dedo_acha_lugar_com_o_video_em_pe(alto_do_video, de_y, ate_y, esperado):
+    # 1/01/2027, 4h39: com o vídeo em pé, que ocupa 1924 dos 2127 px da página, a subida ao alto não achou lugar e parou.
+    de, ate = max(alto_do_video, ALTO), min(alto_do_video + 1924, PE)
+    tela = _xml([PAGINA, BARRA, _no("Image", (0, de, 1080, ate), descricao="Aula um"), _no("TextView", (186, ate - 153, 262, ate - 105), "6:04")])
+    assert tuple(nova.caixa_do_video(tela))[1::2] == (de, ate)
+    assert nova._dedo_fora_do_video(tela, de_y, ate_y) == esperado
 
 
 def test_a_aula_de_outro_modulo_abre_pela_lista_e_a_seguinte_pelo_proximo(bm):

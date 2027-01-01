@@ -577,6 +577,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     toque caiu no balão, e a janela da IA cobriu a página: aquela aula não abriu, nem a seguinte, com a janela na tela. **O jeito:** antes do toque,
     olhar se algum botão que vem depois na árvore cobre o ponto e, se cobre, tocar no mesmo botão ao lado dele. A janela que ainda assim abrir sai
     pelo Fechar, sem tocar nem escrever nada nela, no começo de cada aula e em toda espera.
+101. **O vídeo em pé não deixa lugar para o dedo (01/01/2027, 4h39).** O arrasto que começa em cima do player é do player, e a página não anda; por
+    isso o dedo começa fora dele. Com o vídeo em pé, que ocupa 1924 dos 2127 px da página, e a página uns 100 px abaixo do alto, sobravam 80 px em
+    cima e 120 embaixo: as folgas de sempre (40 px do vídeo, 60 px da borda) recusavam os dois, o arrasto ia por cima do vídeo, e a subida parava.
+    **Regra:** uma folga é preferência, não condição: sem lugar com ela, usar a menor que ainda serve, e o arrasto curto que abre lugar para o
+    seguinte vale mais que o comprido que não anda.
 
 ## O que deu certo e vale repetir
 
