@@ -3089,10 +3089,11 @@ def _escrever_o_texto(pasta, textos, links, abertos=(), anexos=()):
         if links:
             saida.write("\nLinks da página (as telas de cada um em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
         for texto, endereco in links:
-            item = next((item for item in abertos if item["endereco"] == endereco), None)
+            guardado = cursos_robo.sem_a_chave_de_acesso(endereco)
+            item = next((item for item in abertos if item["endereco"] == guardado), None)
             deu = f"; {cursos_robo.resumo_do_link(item)}" if item else porque_nao_abrir(endereco)
             nome = "" if texto == endereco else f"{texto}: "
-            saida.write(f"- {nome}{endereco or '(sem o endereço)'}{deu}\n")
+            saida.write(f"- {nome}{guardado or '(sem o endereço)'}{deu}\n")
 
 
 # --- O documento (o e-book, "Páginas" na lista), guardado com o PDF inteiro ---

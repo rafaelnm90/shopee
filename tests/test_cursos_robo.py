@@ -2641,7 +2641,7 @@ class SiteDoCurso(CelularDoVolume):
                 self.menu_do_link = texto
 
     def _tela_do_menu(self):
-        endereco = self.enderecos.get(self.menu_do_link, "")
+        endereco = self.enderecos.get(self.menu_do_link, "").replace("&", "&amp;")
         nos = ['<node class="android.widget.TextView" resource-id="com.android.chrome:id/context_menu_url" '
                f'clickable="false" text="{endereco}" content-desc="" bounds="[60,700][1020,760]" />',
                '<node class="android.widget.TextView" resource-id="com.android.chrome:id/menu_row_text" '
@@ -3964,6 +3964,30 @@ def test_a_marca_do_link_ignora_so_o_que_nao_muda_a_pagina():
     assert marca(base) != marca("https://docs.google.com/document/d/XYZ789?tab=t.0")
     assert marca("https://videos.exemplo.com/assistir?v=1") != marca("https://videos.exemplo.com/assistir?v=2")
     assert len(marca(base)) == 40
+
+
+def test_a_chave_de_acesso_do_endereco_nao_fica_em_arquivo_nenhum(bm, monkeypatch, tmp_path):
+    # O anexo da aula 6 do curso 9 (01/01/2027) veio com duas chaves da conta do Rafael no endereço: o Chrome abre o endereço inteiro,
+    # e nenhum arquivo da aula nem a marca do link as leva.
+    inteiro = "https://arquivos.exemplo.com/pdf?id=861&api_key=chave-um&access_token=chave-dois&aula=6"
+    limpo = "https://arquivos.exemplo.com/pdf?id=861&api_key=…&access_token=…&aula=6"
+    assert cursos_robo.sem_a_chave_de_acesso(inteiro) == limpo
+    assert cursos_robo.sem_a_chave_de_acesso("https://a.exemplo/x?X-Amz-Signature=abc#token=def") == "https://a.exemplo/x?X-Amz-Signature=…#token=…"
+    for igual in ("https://videos.exemplo.com/assistir?v=1&t=10s", "https://docs.google.com/document/d/ABC123?tab=t.0#heading=h.dia2",
+                  "https://a.exemplo/x?resourcekey=0-abc&autor=b", "mailto:time@exemplo.pro", ""):
+        assert cursos_robo.sem_a_chave_de_acesso(igual) == igual
+    marca = cursos_robo.marca_do_link
+    assert marca(inteiro) == marca(limpo) == marca(inteiro.replace("chave-dois", "chave-tres")) != marca(inteiro.replace("861", "862"))
+
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, enderecos={"Clique aqui e entre no grupo": inteiro})
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    assert ok and site.links_abertos == [inteiro]
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    textos = {nome: open(tmp_path / "aulas" / pasta / nome, encoding="utf-8").read()
+              for nome in os.listdir(tmp_path / "aulas" / pasta) if nome.endswith((".txt", ".json"))}
+    assert not [nome for nome, texto in textos.items() if "chave-" in texto]
+    assert limpo in textos["texto.txt"] and limpo in textos["link_01.txt"] and limpo in textos["links.json"]
 
 
 def test_so_o_endereco_de_um_site_e_aberto():

@@ -2771,6 +2771,14 @@ def test_cada_link_com_nome_e_aberto_so_para_ver_e_o_que_ele_deu_vai_no_texto(bm
     assert len(abertos) == 1 and lidos[0]["ja_lido"]["aula"] == 3
 
 
+def test_o_texto_da_aula_diz_o_que_o_link_abriu_sem_a_chave_de_acesso_dele(tmp_path):
+    inteiro = "https://arquivos.exemplo.com/pdf?id=861&access_token=chave-dois"
+    aberto = {"texto": "O anexo", "endereco": cursos_robo.sem_a_chave_de_acesso(inteiro), "telas": 1, "linhas": 2}
+    nova._escrever_o_texto(str(tmp_path), ["A aula"], [("O anexo", inteiro)], [aberto])
+    texto = open(tmp_path / "texto.txt", encoding="utf-8").read()
+    assert "- O anexo: https://arquivos.exemplo.com/pdf?id=861&access_token=…; " in texto and "chave-dois" not in texto
+
+
 def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, tmp_path):
     # O "clique aqui" da tela seguinte leva a outro endereço, e o que falhou numa tela tem outra vez na de baixo. Já o link com nome
     # próprio, que as duas telas mostram, é segurado uma vez só.

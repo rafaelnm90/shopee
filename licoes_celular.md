@@ -554,6 +554,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     Chrome, guardado no caso, mostrou a hora em que o som parou: antes de o gravador ligar. **Regra:** o que começa sozinho é aberto só com o
     gravador já ligado (o endereço escrito antes, o Enter depois), e, na gravação que sai muda, a hora do som no registro do aplicativo vem
     antes de qualquer outro palpite.
+96. **O endereço do anexo leva uma chave de acesso (01/01/2027, 0h32, curso 9).** No 1º site, o PDF da aula abre por um endereço com
+    `access_token` e `api_key`, que dizem de quem é a conta, e ele ia inteiro para o texto da aula no pacote. **Regra:** o Chrome abre o
+    endereço inteiro, mas os arquivos e a marca do link ficam sem a chave (`sem_a_chave_de_acesso`). Como ela muda a cada entrada, sem
+    isso o mesmo anexo também seria lido de novo.
 
 ## O que deu certo e vale repetir
 

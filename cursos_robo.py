@@ -5733,7 +5733,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
                 os.remove(foto)
     with open(os.path.join(pasta, f"link_{numero:02d}.txt"), "w", encoding="utf-8") as saida:
         marca = SO_BAIXOU if info["baixou"] else NAO_VEIO if info["nao_veio"] else None
-        saida.write(endereco + "\n\n" + "\n".join([f"[{marca}]"] if marca else textos) + "\n")
+        saida.write(sem_a_chave_de_acesso(endereco) + "\n\n" + "\n".join([f"[{marca}]"] if marca else textos) + "\n")
     info["linhas"] = len(textos)
     if ((info["baixou"] or info["nao_veio"]) and app_da_frente(d) == PACOTE_DO_CHROME
             and na_frente(d.dump_hierarchy())):
@@ -5818,13 +5818,27 @@ LINKS_LIDOS_GUARDADOS = 500
 JA_LIDO = "já lido na aula {curso}:{aula}, em {quando} ({telas} tela(s)), não lido de novo"
 
 
+# A chave de acesso que alguns sites põem no próprio endereço do arquivo (o anexo da aula 6 do curso 9, em 01/01/2027, veio com
+# duas): ela é da conta do Rafael, muda a cada entrada e não diz nada da página. O Chrome abre o endereço inteiro, mas a chave não
+# vai a nenhum arquivo da aula nem conta na marca do link.
+PARAMETRO_COM_CHAVE = re.compile(r"(?:^|[_.-])(?:access|auth|credential|jwt|key|password|policy|secret|senha|sig|signature|token)s?$"
+                                 r"|token|apikey", re.I)
+
+
+def sem_a_chave_de_acesso(endereco):
+    """O endereço como vai para os arquivos da aula: o valor de cada parâmetro que é uma chave de acesso vira "…"."""
+    return re.sub(r"(?<=[?&#])([^=&#?\s]+)=([^&#\s]*)",
+                  lambda achado: f"{achado.group(1)}=…" if PARAMETRO_COM_CHAVE.search(achado.group(1)) else achado.group(),
+                  endereco or "")
+
+
 def marca_do_link(endereco):
     """
     A marca (SHA-1) do endereço do link, sem o que não muda a página: os espaços em volta, a caixa do esquema e do
     site, o "usp" do compartilhar do Google, o /edit, /view ou /preview do documento do Google e, no documento de
     texto do Google, a aba ("tab"): no Chrome do celular, o documento abre inteiro com qualquer aba (as aulas "Dia N"
     do curso 5 levam ao mesmo documento, cada uma com a sua aba, e as leituras de 30/11/2026 deram o mesmo texto, com
-    as mesmas 121 telas).
+    as mesmas 121 telas); e a chave de acesso (PARAMETRO_COM_CHAVE).
     """
     partes = urllib.parse.urlsplit((endereco or "").strip())
     site, caminho = partes.netloc.lower(), partes.path
@@ -5835,7 +5849,7 @@ def marca_do_link(endereco):
             fora.add("tab")
     consulta = urllib.parse.urlencode([(chave, valor) for chave, valor in
                                        urllib.parse.parse_qsl(partes.query, keep_blank_values=True)
-                                       if chave not in fora])
+                                       if chave not in fora and not PARAMETRO_COM_CHAVE.search(chave)])
     normal = urllib.parse.urlunsplit((partes.scheme.lower(), site, caminho, consulta, partes.fragment))
     return hashlib.sha1(normal.encode("utf-8")).hexdigest()
 
@@ -5916,7 +5930,7 @@ def esquecer_os_links_lidos(posicao, numeros):
 def _anotar_o_link_ja_lido(pasta, numero, endereco, lido):
     """O link_NN.txt do link já lido inteiro noutra aula: o endereço e em que aula o texto dele está."""
     with open(os.path.join(pasta, f"link_{numero:02d}.txt"), "w", encoding="utf-8") as saida:
-        saida.write(f"{endereco}\n\nO mesmo link: {ja_lido_em_palavras(lido)}; o texto dele está no pacote daquela "
+        saida.write(f"{sem_a_chave_de_acesso(endereco)}\n\nO mesmo link: {ja_lido_em_palavras(lido)}; o texto dele está no pacote daquela "
                     "aula.\n")
 
 
@@ -5942,7 +5956,7 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
         porque = vigiar()
         if porque:
             return resultado, porque
-        item = {"texto": texto, "endereco": endereco}
+        item = {"texto": texto, "endereco": sem_a_chave_de_acesso(endereco)}
         if not endereco:
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
@@ -6407,7 +6421,7 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
                 f"- {link}{LINK_FORA_DA_TELA if link in fora_da_tela else ''}\n" for link in links))
         if do_documento:
             saida.write("\nLinks do documento da aula:\n" + "".join(
-                f"- {texto}: {endereco}{ENDERECO_QUEBRADO if (texto, endereco) in quebrados else ''}\n"
+                f"- {texto}: {sem_a_chave_de_acesso(endereco)}{ENDERECO_QUEBRADO if (texto, endereco) in quebrados else ''}\n"
                 for texto, endereco in do_documento))
         if abertos:
             saida.write("\nO que cada link abriu (as telas em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
