@@ -110,10 +110,14 @@ assert.ok(vista.posicao > 603_000 && vista.posicao < 660_000, `tocando desde os 
 const { wifi } = JSON.parse(readFileSync(join(conhecido, "fire-127.0.0.1.json"), "utf8"));
 dizer("está no Wi-Fi", wifi);
 assert.equal(wifi, "AndroidWifi");
-// A Fire TV esconde o nome em alguns dos lugares em que o Android o escreve: o ajudante o procura em todos, e cada um conta.
+// O Android 11 responde numa linha só. A Fire TV esconde o nome em alguns dos lugares em que ele é escrito: o ajudante o procura em todos,
+// e cada um conta.
 const fonte = readFileSync(new URL("../src/quero/ver/ajudante/tv/Android.java", import.meta.url), "utf8");
-const emQueRede = new Function(`return ${fonte.match(/ EM_QUE_REDE = ([^]*?);\n/)[1]}`)();
-const lugares = tv.shell(emQueRede).split("\n").map((linha) => linha.trim());
+const perguntar = (qual) => tv.shell(new Function(`return ${fonte.match(new RegExp(` ${qual} = ([^]*?);\\n`))[1]}`)());
+const estado = perguntar("COMO_ESTA_O_WIFI");
+dizer("como ela diz que está:", estado || "não sabe dizer");
+assert.equal(estado, tv.shell("getprop ro.build.version.sdk") >= 30 ? 'Wifi is connected to "AndroidWifi"' : "");
+const lugares = perguntar("EM_QUE_REDE").split("\n").map((linha) => linha.trim());
 dizer("onde ela escreve o nome dele:", JSON.stringify(lugares));
 assert.ok(lugares.filter((linha) => linha.includes('"AndroidWifi"')).length >= 3, `em três lugares ou mais, entre aspas. As redes: ${tv.shell("dumpsys wifi | grep -E 'Net ID: |ID: [0-9]+ SSID: ' | cut -c1-300")}`);
 

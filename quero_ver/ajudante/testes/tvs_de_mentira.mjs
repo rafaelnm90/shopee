@@ -352,7 +352,10 @@ function lerChave(texto) {
   return { dono, chave: createPublicKey({ key: { kty: "RSA", n: base64url(n), e: base64url(BigInt(bytes.readUInt32LE(520))) }, format: "jwk" }) };
 }
 
-/** O nome do Wi-Fi em cada lugar em que ela o escreve, na forma de um Android 9: sem aspas no primeiro. O `mostra` troca o de alguns. */
+/**
+ * O nome do Wi-Fi em cada lugar em que ela o escreve, na forma de um Android 9: sem aspas no primeiro. O `mostra` troca o de alguns e, com
+ * o `estado`, faz dela um Android mais novo, que também responde numa linha só.
+ */
 const ondeDizOWifi = ({ wifi, mostra }) => (wifi ? { info: wifi, ...Object.fromEntries(["rede", "salvo", "trafego", "agente", "sinal"].map((onde) => [onde, `"${wifi}"`])), ...mostra } : mostra);
 
 /** Quanto o vídeo anda com cada uma destas teclas, em milissegundos. */

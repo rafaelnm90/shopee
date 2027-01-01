@@ -314,6 +314,13 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     // Escondido em todos, ou no cabo, vale o que ela já contou, e o servidor fica sabendo o que ela escreveu.
     assert.deepEqual(await com({ info: "XXX", rede: '"XXX"', trafego: '"x"', agente: '"XXX"', sinal: '"XXX"' }), ["Casa sinal", [" SSID: XXX", ' extra: "XXX"', 'networkId="x"', ' extra: "XXX"', ' SSID: "XXX"'].join("\n").trim()]);
     assert.deepEqual(await com({}), ["Casa sinal", "SSID: <unknown ssid>\n extra: (none)"]);
+    // Do Android 11 em diante, ela responde numa linha só. Só é vasculhada a que ainda esconde o nome.
+    const nosOutros = { info: '"Outro"' };
+    assert.deepEqual(await com({ ...nosOutros, estado: 'connected to "Casa "da" vó"' }), ['Casa "da" vó', undefined]);
+    assert.deepEqual(await com({ ...nosOutros, estado: 'connected to "XXX"' }), ["Outro", undefined]);
+    assert.deepEqual(await com({ info: '"Casa 5G"', estado: "connected to <unknown ssid>" }), ["Casa 5G", undefined]);
+    for (const estado of ["not connected", "disabled"]) assert.deepEqual(await com({ ...nosOutros, estado }), ["Casa 5G", `Wifi is ${estado}`]);
+    assert.deepEqual(await com({ info: "XXX", estado: 'connected to "XXX"' }), ["Casa 5G", 'Wifi is connected to "XXX"\n SSID: XXX\n extra: (none)']);
     // O nome escondido que a versão de antes guardou sai, e a pergunta não espera a hora.
     celular.mudarFicha({ wifi: "XXX", wifiEm: Date.now() });
     Object.assign(tv, { wifi: "Casa 2G", mostra: { info: "XXX" } });
@@ -514,12 +521,13 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   test("a Google TV que não conta pelo Cast em qual Wi-Fi está conta pela depuração, já na olhada seguinte a ela ser ligada", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
     await celular.olhar();
     assert.equal(celular.ficha().wifi, undefined);
+    tv.depuracao.mostra = { estado: 'connected to "Casa 5G"' };
     await celular.depurar();
     await celular.olhar();
-    assert.equal(celular.ficha().wifi, "Casa 2G");
-    // Sem nome também por ali, fica o que ela já tinha dito, e o servidor recebe onde ele foi procurado.
-    Object.assign(tv.depuracao, { wifi: "", mostra: { info: "XXX" } });
-    assert.deepEqual(await celular.wifi(), ["Casa 2G", "SSID: XXX\n extra: (none)"]);
+    assert.equal(celular.ficha().wifi, "Casa 5G");
+    // Passada para o cabo, fica o que ela já tinha dito, e o servidor recebe o que ela diz agora.
+    tv.depuracao.mostra = { estado: "not connected" };
+    assert.deepEqual(await celular.wifi(), ["Casa 5G", "Wifi is not connected"]);
   }));
 
   test("na Google TV com a depuração, o Cast só completa o que é do mesmo título", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {

@@ -42,15 +42,21 @@ abstract class Android extends Tv {
     /** Tocando ou correndo, para a frente ou para trás: nos três, o ponto anda sozinho, na velocidade que ela diz. */
     private static final Set<Integer> TOCANDO = Set.of(3, 4, 5);
 
+    /** Como está o Wi-Fi dela, numa linha só: ligado a um, pelo nome, ou a nenhum. Só o Android 11 em diante sabe responder. */
+    private static final String COMO_ESTA_O_WIFI = "cmd wifi status 2>/dev/null | grep -m1 -E '^Wifi is (.*connected|disabled)'";
+    private static final String LIGADO_A = "connected to ";
     /**
      * O nome do Wi-Fi em todos os lugares em que o Android o escreve, um por linha: a Fire TV o esconde em alguns. Das redes guardadas na
-     * TV, só vale a de agora, que se acha pelo número dela.
+     * TV, só vale a de agora, que se acha pelo número dela. O dumpsys tem linhas enormes, em que o grep do Android 14 quebra ao procurar
+     * uma expressão: dele, só se procura o que é fixo.
      */
-    private static final String EM_QUE_REDE = "w=$(dumpsys wifi | grep -E 'mWifiInfo SSID: |mNetworkInfo |ID: [0-9]+ SSID: '); n=$(echo \"$w\" | grep -m1 -oE 'Net ID: [0-9]+'); "
+    private static final String EM_QUE_REDE = "w=$(dumpsys wifi | grep -F -e 'mWifiInfo SSID: ' -e 'mNetworkInfo ' -e ' SSID: '); "
+            + "n=$(echo \"$w\" | grep -m1 'mWifiInfo SSID: ' | grep -oE 'Net ID: [0-9]+'); "
             + "(echo \"$w\" | grep -E 'mWifiInfo|mNetworkInfo'; [ \"$n\" ] && echo \"$w\" | grep -m1 \"${n#Net } SSID: \"; dumpsys netstats | grep -m1 'iface=wlan'; "
             + "dumpsys connectivity | grep -m1 'NetworkAgentInfo.*WIFI') 2>/dev/null | grep -oE '( SSID: | extra: |networkId=)(\"[^\"]*\"|[^\",][^,]*)'";
     /** O nome vem entre aspas. Sem elas, só vale o do primeiro lugar, que, na TV fora de um Wi-Fi, é um aviso entre < e >. */
-    private static final List<Pattern> NOME_DO_WIFI = List.of(Pattern.compile("[:=] ?\"(.+)\"$", Pattern.MULTILINE), Pattern.compile("^ SSID: ([^<\"].*)$", Pattern.MULTILINE));
+    private static final List<Pattern> NOME_DO_WIFI = List.of(Pattern.compile("(?:[:=] ?|" + LIGADO_A + ")\"(.+)\"$", Pattern.MULTILINE),
+            Pattern.compile("^ SSID: ([^<\"].*)$", Pattern.MULTILINE));
 
     private static final String APERTAR = "input keyevent ";
     /** As teclas do controle, pelo nome que o Android dá a cada uma. */
@@ -115,11 +121,15 @@ abstract class Android extends Tv {
         return vista;
     }
 
-    /** Pergunta em qual Wi-Fi ela está. Sem achar o nome, o que ela escreveu em cada lugar conta ao servidor onde ele está escondido. */
+    /**
+     * Pergunta em qual Wi-Fi ela está. A que não soube responder, ou escondeu o nome, é vasculhada; a que não está em nenhum, como a que
+     * fica no cabo, não. Sem achar o nome, o que ela escreveu em cada lugar conta ao servidor onde ele está escondido.
+     */
     protected final void aprenderWifi(Adb adb, Map<String, Object> vista) {
         aprenderWifi(() -> {
-            String disse = adb.rodar(EM_QUE_REDE);
+            String disse = adb.rodar(COMO_ESTA_O_WIFI);
             String nome = nomeDoWifi(disse);
+            if (nome.isEmpty() && (disse.trim().isEmpty() || disse.contains(LIGADO_A))) nome = nomeDoWifi(disse += adb.rodar(EM_QUE_REDE));
             if (nome.isEmpty()) vista.put("rede", disse.trim());
             return nome;
         });
