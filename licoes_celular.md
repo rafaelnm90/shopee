@@ -558,6 +558,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     `access_token` e `api_key`, que dizem de quem é a conta, e ele ia inteiro para o texto da aula no pacote. **Regra:** o Chrome abre o
     endereço inteiro, mas os arquivos e a marca do link ficam sem a chave (`sem_a_chave_de_acesso`). Como ela muda a cada entrada, sem
     isso o mesmo anexo também seria lido de novo.
+97. **O som inteiro com um minuto sem texto (01/01/2027, 1h18, curso 9).** Uma aula de 3 min 46 s saiu com o som inteiro e com a fala
+    escrita só até 1:22 e de 2:22 em diante: o reconhecimento de voz pulou duas janelas de 30 s seguidas, com a professora falando. A
+    legenda que ela pôs no próprio vídeo mostrou a falta. **Regra:** o vão de 20 s ou mais é ouvido de novo, sozinho
+    (`videos.fala_em_trechos`); ao ler uma aula, o vão que sobra é conferido nas telas antes do check.
 
 ## O que deu certo e vale repetir
 
