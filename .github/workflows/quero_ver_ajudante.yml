@@ -83,7 +83,7 @@ jobs:
       - name: A LG, a Samsung e a Fire TV de mentira
         run: |
           set -eu
-          curl -sSo "$JSON_JAR" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          curl -sSf --retry 5 --retry-all-errors -o "$JSON_JAR" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
           JSON_JAR="$PWD/$JSON_JAR" node --test quero_ver/ajudante/testes/marcas.test.mjs
       - name: Ligar uma TV emulada com a depuração na porta das Fire TV
         run: |
