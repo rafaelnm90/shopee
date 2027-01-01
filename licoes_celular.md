@@ -572,11 +572,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     aula, empurrava o número do último. Ele abria o módulo vazio, não achava a aula e desistia, depois de uns 5 minutos de rolagem. Nem a
     gravação as abriria. **Regra:** achar a coisa na tela pelo nome dela, e usar a ordem só para separar duas de mesmo nome
     (`_a_ordem_no_site`); o teste com uma lista de mentira leva também o item vazio no meio.
-100. **Um balão que aparece às vezes pode cobrir o botão certo (01/01/2027, 4h16).** Na outra plataforma dos cursos, a IA do site põe, em 1 de cada 30
-    aulas mais ou menos, um balão por cima do Próximo conteúdo, logo acima da bolha da conversa. O robô tocou no meio do botão, o toque caiu no balão,
-    e a janela da IA cobriu a página: aquela aula não abriu, nem a seguinte, com a janela na tela. **O jeito:** antes do toque, olhar se algum botão
-    que vem depois na árvore cobre o ponto e, se cobre, tocar no mesmo botão ao lado dele. A janela que ainda assim abrir sai pelo Fechar, sem tocar
-    nem escrever nada nela, no começo de cada aula e em toda espera.
+100. **Um balão que aparece às vezes pode cobrir o botão certo (01/01/2027, 4h16).** Na outra plataforma dos cursos, a IA do site põe, em umas 4 das
+    280 aulas abertas naquela madrugada, um balão por cima do Próximo conteúdo, logo acima da bolha da conversa. O robô tocou no meio do botão, o
+    toque caiu no balão, e a janela da IA cobriu a página: aquela aula não abriu, nem a seguinte, com a janela na tela. **O jeito:** antes do toque,
+    olhar se algum botão que vem depois na árvore cobre o ponto e, se cobre, tocar no mesmo botão ao lado dele. A janela que ainda assim abrir sai
+    pelo Fechar, sem tocar nem escrever nada nela, no começo de cada aula e em toda espera.
 
 ## O que deu certo e vale repetir
 
