@@ -1,0 +1,52 @@
+# Sonda de passagem: o que cada Android de TV escreve sobre o Wi-Fi em que está. Sai do ramo depois de lida.
+name: Quero Ver, sonda do Wi-Fi da TV
+
+on:
+  push:
+    branches: [claude/fervent-hopper-bzw8na]
+    paths: [.github/workflows/quero_ver_sonda.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quero-ver-sonda
+  cancel-in-progress: true
+
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tv: [android-30;google-tv, android-31;google-tv, android-33;android-tv, android-33;google-tv, android-34;google-tv]
+    env:
+      IMAGEM: system-images;${{ matrix.tv }};x86
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ligar uma TV emulada
+        run: |
+          set -eu
+          bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM"
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM" tv_1080p 5554 -memory 2560 -cores 2
+          sleep 30
+      - name: O que ela escreve sobre o Wi-Fi
+        run: |
+          tv() { adb -s emulator-5554 shell "$@" 2>&1; }
+          node -e '
+            const fonte = require("fs").readFileSync("quero_ver/ajudante/src/quero/ver/ajudante/tv/Android.java", "utf8");
+            process.stdout.write(new Function("return " + fonte.match(/ EM_QUE_REDE = ([^]*?);\n/)[1])());
+          ' > pergunta.sh
+          echo "== a pergunta do ajudante"; tv "$(cat pergunta.sh)"
+          echo "== quem pergunta"; tv id
+          echo "== as redes"; tv "ip -br addr; ip -br link"
+          echo "== o que liga"; tv "dumpsys connectivity | grep -E 'NetworkAgentInfo' | cut -c1-700"
+          echo "== mWifiInfo"; tv "dumpsys wifi | grep -n -E 'mWifiInfo|mNetworkInfo|Wi-Fi is|WifiInfo' | cut -c1-400 | head -20"
+          echo "== SSID"; tv "dumpsys wifi | grep -n -iE 'ssid' | cut -c1-260 | head -40"
+          echo "== netstats"; tv "dumpsys netstats | grep -E 'iface=' | cut -c1-300 | head -8"
+          echo "== cmd wifi"; tv "cmd wifi status | cut -c1-500 | head -20"
+          echo "== tamanho"; tv "dumpsys wifi | wc -c"
