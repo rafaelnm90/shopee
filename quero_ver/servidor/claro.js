@@ -22,14 +22,13 @@ const DA_BUSCA = 20;
 const ESPERA = 15_000;
 
 const UM_MINUTO = 60_000;
-const UMA_HORA = 60 * UM_MINUTO;
-const UM_DIA = 24 * UMA_HORA;
+const UM_DIA = 24 * 60 * UM_MINUTO;
 /** Por quanto tempo vale a página que não vence logo, porque pode chegar uma de canal melhor, e a que não foi achada. */
 const VALIDADE = 30 * UM_DIA;
 const VALIDADE_DA_QUE_FALTA = 7 * UM_DIA;
-/** De quanto em quanto tempo o relógio vê se há o que cuidar, e quanto ele espera quando o site não responde. */
+/** De quanto em quanto tempo o relógio vê se há o que cuidar, e quanto ele espera quando o site recusa, o que não dura. */
 const DE_NOVO = 15 * UM_MINUTO;
-const PAUSA = UMA_HORA;
+const PAUSA = 5 * UM_MINUTO;
 
 /** Como o site chama cada tipo, na ficha e no endereço da página. A busca às vezes chama um filme de série: vale o que a ficha diz. */
 const TIPOS = { movie: { la: "movie", pasta: "filme" }, tv: { la: "tvshow", pasta: "series-programa-de-tv" } };

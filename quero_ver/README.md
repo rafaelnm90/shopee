@@ -527,14 +527,16 @@ isso dá umas 500 consultas por mês, contra umas 2.000 de quando o título que 
 de 500 títulos guardados, os prazos crescem com eles. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e
 o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
 
-As páginas do Claro tv+ saem da busca do site dele, que responde a qualquer visitante. O `robots.txt` de lá não fecha nada aos robôs e pede 5
-segundos entre um pedido e outro, e os termos de uso não falam deles (vistos em 01/01/2027). São dois pedidos por título, o da busca e o das
-fichas do que ela achou, e, no filme, mais um, para o prazo das versões dele. Só o endereço fica guardado, por um mês ou até a página vencer;
-a que não existe, por uma semana. O relógio cuida de um título por minuto e, sem nada a fazer, olha a lista de novo em 15. A busca pede os
-parâmetros também num cabeçalho, o `x-querystring`, mostra o nome às vezes em inglês e às vezes chama um filme de série; o nome certo, o tipo,
-o ano e os canais estão nas fichas, e o prazo, nos detalhes delas. Dos 18 títulos de uma lista de verdade, ela achou 16, e os outros dois, que lá têm outro nome ou não aparecem na busca, foram para o `paginas.js`. Alguns que
-o TMDB diz estar na assinatura, lá só se alugam. O site aponta o aplicativo do Claro no Android como o dono desses endereços
-(`/.well-known/assetlinks.json`), mas só um celular com ele mostra aonde cada um leva.
+As páginas do Claro tv+ saem da busca do site dele, que responde a qualquer visitante. O `robots.txt` de lá não fecha nada aos robôs e pede
+5 segundos entre um pedido e outro, e os termos de uso não falam deles (vistos em 01/01/2027). São dois pedidos por título, o da busca e o
+das fichas do que ela achou, e, no filme, mais um, para o prazo das versões dele. Só o endereço fica guardado, por um mês ou até a página
+vencer; a que não existe, por uma semana. O relógio cuida de um título por minuto e, sem nada a fazer, olha a lista de novo em 15. De vez
+em quando o site recusa um pedido do Worker (403), que sai de um endereço dividido com os Workers dos outros, e aceita o seguinte: o
+relógio volta em 5 minutos, e o porquê fica na gaveta `claro`, nos `segredos`. A busca pede os parâmetros também num cabeçalho, o
+`x-querystring`, mostra o nome às vezes em inglês e às vezes chama um filme de série; o nome certo, o tipo, o ano e os canais estão nas
+fichas, e o prazo, nos detalhes delas. Dos 18 títulos de uma lista de verdade, ela achou 16, e os outros dois, que lá têm outro nome ou não
+aparecem na busca, foram para o `paginas.js`. Alguns que o TMDB diz estar na assinatura, lá só se alugam. O site aponta o aplicativo do
+Claro no Android como o dono desses endereços (`/.well-known/assetlinks.json`), mas só um celular com ele mostra aonde cada um leva.
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o

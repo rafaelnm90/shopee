@@ -10,8 +10,7 @@ import { DO_CLARO, responderClaro } from "./claro_de_mentira.mjs";
 const APP = "https://app.exemplo.invalid";
 const AS_OITO = Date.parse("2027-01-04T08:00:00-03:00");
 const UM_MINUTO = 60_000;
-const UMA_HORA = 60 * UM_MINUTO;
-const UM_DIA = 24 * UMA_HORA;
+const UM_DIA = 24 * 60 * UM_MINUTO;
 const HBO = { name: "HBO", hasLive: true };
 const ABERTO = { name: "Claro Video", isFree: true };
 const A_PARTE = { name: "Looke" };
@@ -204,19 +203,19 @@ test("a mudança que a pessoa faz enquanto o site responde não se perde", async
   assert.equal((await daLista())["serie-70523"], naPagina(1002004, "series-programa-de-tv/dark"));
 });
 
-test("com o site fora do ar, o relógio espera uma hora, e o título que nunca responde não segura os outros", async (t) => {
+test("quando o site recusa, o relógio espera cinco minutos, e o título que nunca responde não segura os outros", async (t) => {
   await guardar(filme(1, "Duna"), serie(2, "Dark", 2017));
-  antesDeResponder = () => [503, {}];
-  for (const minuto of [0, 1, 30, 59]) await relogio(minuto);
+  antesDeResponder = () => [403, {}];
+  for (const minuto of [0, 1, 4]) await relogio(minuto);
   assert.equal(procurados.length, 1);
   const { valor } = await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'claro'").first();
-  assert.deepEqual(JSON.parse(valor), { olharEm: AS_OITO + UMA_HORA, porque: "o Claro respondeu 503" });
+  assert.deepEqual(JSON.parse(valor), { olharEm: AS_OITO + 5 * UM_MINUTO, porque: "o Claro respondeu 403" });
   antesDeResponder = () => (procurados.at(-1) === "Duna" ? [500, {}] : null);
   const sorte = t.mock.method(Math, "random", () => 0);
-  await relogio(60);
+  await relogio(5);
   assert.equal(procurados.length, 2);
   sorte.mock.mockImplementation(() => 0.99);
-  await relogio(120);
+  await relogio(10);
   assert.deepEqual(await daLista(), { "filme-1": undefined, "serie-2": naPagina(1002004, "series-programa-de-tv/dark") });
 });
 
