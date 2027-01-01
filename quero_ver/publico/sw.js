@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "9b8a6a2ace";
+const VERSAO = "9269e2b5fd";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -23,7 +23,7 @@ const ARQUIVOS = {
   "/js/em_portugues.js": "sha256-qOJ28WwV/XNKPuWFiWV8cLDhHzWuHs46LJL2qVv3uuU=",
   "/js/episodio_aleatorio.js": "sha256-wy77/sLhis/ovdMF402Z0A7FkY+vIKMHrVaIyeaLDUM=",
   "/js/episodios.js": "sha256-r4sXCirdiVzJax8fIn7+R66Ped/jQ/IUC6dp/eff0T4=",
-  "/js/ficha.js": "sha256-nCogHe6HkWSIHfZRYTcgLj8V7ach15nuplGlvu5/mw0=",
+  "/js/ficha.js": "sha256-dwalPHL8n41QUrQQrviXfMjj5XJv+tnbYMlEL5t/Zxc=",
   "/js/ficha_episodios.js": "sha256-aIgeM1akKRMtX4wUgviIXscJD37TWwb7ubuFvX5xnQQ=",
   "/js/filtros.js": "sha256-ZHUD8ojVjqSiBHx5L0DsRRUQq2VyvqH64/Nuer5abFc=",
   "/js/franquias.js": "sha256-R3OOr2EuD2VdaJ0Yp7HWAkXapZkibGTEvUrgorCejUg=",
@@ -38,7 +38,7 @@ const ARQUIVOS = {
   "/js/o_que_viu.js": "sha256-bUdi5PHecmAUE2ANm2Mt+guD+kcwbwzOadVXTR2pB4s=",
   "/js/ordem_na_tela.js": "sha256-MsntgBkSNknTyI8ZIKyl3rXTsy3ltSXPibtxWsCp0WM=",
   "/js/originais.js": "sha256-X+Duh67TaaeOr/eHVcVTWWuL3hCXsiTjdvL0ljHGcI8=",
-  "/js/paginas.js": "sha256-qCna0iKOlPAgHsAqvhYyzEfCahRo5mAOwcJl+6oo6rc=",
+  "/js/paginas.js": "sha256-Ot4gGNWFkwkmTpzEPLpz2DcZ1J6RAdS2T9AZi6GiUlM=",
   "/js/pecas.js": "sha256-GZJra4HSTWkU/er0On3sq0ieFFpfw4vm7LhkzqGza7Q=",
   "/js/pergunta.js": "sha256-Na0PUu0PK1KG4OWX2xo59jVnhZ8KbA2bQSkXxNH3CWU=",
   "/js/por_cima.js": "sha256-vwLjucnRlwJjHGanJ5YsHOU1NmKifN2/x+SE6igfzZQ=",
@@ -54,14 +54,14 @@ const ARQUIVOS = {
   "/js/tela_lista.js": "sha256-Z8rLOVJL+fVu+xuRNZty+LRqA1t7TwQXIldZFxLSyOo=",
   "/js/tela_sorteio.js": "sha256-4yETrvekl3zQdfSlpbAOQMTC9ff22mbHFfkOVGa4eD4=",
   "/js/titulo.js": "sha256-bGTyBDKum+Vd/46rIRml8dVfUldqSHOcaTVbCFFy2DE=",
-  "/js/tmdb.js": "sha256-j52QiymUlnygoI3q99tel3NdKEharQVpKuHxfMjSOqo=",
+  "/js/tmdb.js": "sha256-VMw/vHa1kti6ZLu5mjKP8UiHzTMLhpy0ZGWEMDPquCE=",
   "/js/topicos.js": "sha256-cxR8pyoeup5/UoEGC8ClK4rQeXRQCwHeIWnSSPaX1k0=",
   "/js/topicos_na_tela.js": "sha256-CUmc/swPJVSsWNtnECaOA2nLcxYHsxHnpYtZCVJpLOs=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",
   "/js/vendo.js": "sha256-ge+cWiXro2h3jl8uPn5fMiKxHPaGO4x3GU3JQh9OSPk=",
   "/js/versao_nova.js": "sha256-0WTLqmJcT8+KNaQDl2SDxm3kTmo2rWZFQMlb+znhKPE=",
   "/js/wikipedia.js": "sha256-WTu+QvSCwWfXXlIXP9liE0Bko46xGvEZGb5vs8C5I/A=",
-  "/estilo.css": "sha256-8Axhc1cxfQMlNL06WuU9t8amp04+qvwifiaEL/XOYXk=",
+  "/estilo.css": "sha256-1hYwuFbg8ekJ8PUInOjhLYabdyRznb31Z4R0wEPqxLI=",
   "/fontes/archivo.woff2": "sha256-46KOreIakAxxVaJHdX9LKDTAe7fvB61++lXOuqwej14=",
   "/fontes/neon.woff2": "sha256-U4qP1tdWjr7vUrvdBLQ1KETybVGXSoCubtj4ol+91AI=",
   "/icones/icone.svg": "sha256-uyTUc3rrp5+u+pAW+7WHaDPOhCUI0NtkCc2A4h1A4L8=",

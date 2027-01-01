@@ -390,6 +390,11 @@ test("os lugares grátis vêm na mesma resposta dos links, com o nome e o logo d
   await fonte.paginas([filme(598, { semGratis: true })]);
   assert.equal(pedidos.length, 1, "sem a chave dos links, ninguém pergunta");
 
+  const naAlemanha = { servico: "plutotv", tipo: "free", link: "https://pluto.tv/gsa/on-demand/movies/0123456789abcdef01234567/details" };
+  const deFora = doTmdb({ porLinks: async () => ({ ate: 99, opcoes: [naAlemanha] }) }).fonte;
+  const { links, deGraca } = (await deFora.paginas([filme(11, { semGratis: true })], { links: true })).get("filme-11");
+  assert.deepEqual([links, deGraca], [{}, []], "a Pluto TV da Alemanha não diz o que passa na daqui");
+
   // Do que o TMDB não acha no Brasil, ou só supõe pela estreia, quem diz onde está é ela: a resposta vale por menos tempo.
   const daEstreia = { assinatura: [{ s: "hbomax", nome: "HBO Max" }], pelaEstreia: true };
   await fonte.paginas([filme(8, { semGratis: true, onde: {} }), filme(9, { semGratis: true, onde: daEstreia }), filme(10, { em: daEstreia.assinatura, onde: daEstreia })], { links: true });

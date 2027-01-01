@@ -370,9 +370,13 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return provedores;
   }
 
-  /** Os lugares de um `tipo` ("free" ou "subscription") numa resposta da API dos links, com o nome e o logo do TMDB e a página do título em cada um. */
+  /**
+   * Os lugares de um `tipo` ("free" ou "subscription") numa resposta da API dos links, com o nome e o logo do TMDB e a página do título
+   * em cada um. Na Pluto TV, às vezes ela manda para o Brasil a página da Alemanha: o catálogo de lá é outro, e o lugar não conta.
+   */
   async function lugaresDosLinks(opcoes, tipo, paginas) {
-    const quais = new Set(opcoes.filter((o) => o.tipo === tipo && NOS_LINKS[o.servico]).map((o) => NOS_LINKS[o.servico]));
+    const daqui = opcoes.filter((o) => o.tipo === tipo).map((o) => NOS_LINKS[o.servico]).filter((s) => s && (s !== "pluto" || paginas[s]));
+    const quais = new Set(daqui);
     const conhecidos = quais.size ? await servicos() : [];
     return [...quais].map((s) => {
       const { nome, logo } = conhecidos.find((c) => c.s === s) || dadosDoServico(s);

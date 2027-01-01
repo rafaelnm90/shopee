@@ -268,7 +268,28 @@ const CONFERIDAS = {
       "movie/umc.cmc.p2exlu4b39urhhyqwam13q4r": [2025, "Hamnet", "Hamnet: A Vida Antes de Hamlet"],
     },
   },
-  // Estes, a API dos links não achou no Brasil. O código, que é o título, é o das páginas de lá em outros países.
+  // Destes, a API dos links não tem a página no Brasil: uns ela não achou, e o NetMovies ela não cobre.
+  crunchyroll: {
+    casa: "https://www.crunchyroll.com/pt-br/",
+    serie: {
+      "series/G8DHV7W21": [1986, "Dragon Ball"],
+      "series/GR19V7816": [2015, "Dragon Ball Super"],
+    },
+  },
+  pluto: {
+    casa: "https://pluto.tv/br/",
+    serie: {
+      "shows/rugrats-br/": [1991, "Rugrats", "Rugrats: Os Anjinhos"],
+    },
+  },
+  "x-netmovies": {
+    casa: "https://www.netmovies.com.br/media/",
+    filme: {
+      "movies/263750/duna": [1984, "Dune", "Duna"],
+      "movies/46899/hacker-todo-crime-tem-um-inicio": [2016, "Hacker", "Hacker: Todo Crime Tem Um Início"],
+    },
+  },
+  // O código, que é o título, é o das páginas do Mercado Play em outros países.
   mercadoplay: {
     casa: "https://play.mercadolivre.com.br/assistir/",
     filme: {
