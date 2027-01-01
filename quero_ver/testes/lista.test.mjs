@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { achadosDeAntes, cartazesDaFita, contar, daParaVer, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, lugaresDe, oQueFalta, oQueTemNaLista, ondeVer, ordenar, parteDaLista, pelaData, porGosto, porNomeParecido, sortear, sortearConhecido } from "../publico/js/filtros.js";
+import { achadosDeAntes, cartazesDaFita, contar, daParaVer, eDela, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, lugaresDe, ondeAlugar, ondeVer, oQueFalta, oQueTemNaLista, ordenar, parteDaLista, pelaData, porGosto, porNomeParecido, sortear, sortearConhecido } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
 import { mesmaObra, semOsDe, semRepetirObra, tituloConferido } from "../publico/js/titulo.js";
@@ -81,6 +81,37 @@ test("o título que chega num streaming da pessoa é notado; o que já estava l�
   assert.equal(junta(["hbomax", "netflix"], ["hbomax"]), undefined);
   assert.equal(junta(["hbomax", "netflix"], []), undefined);
   assert.equal(nucleo.juntarFicha({ ...antes, ondeEm: undefined }, { ...duna, onde: em("netflix") }, ["netflix"]).chegou, undefined, "na primeira conferência nada é novidade");
+});
+
+test("o que o título pede no Claro tv+ atravessa a conferência do dia, e o que pede mais alguma coisa não é notícia", () => {
+  const LINK = "https://www.clarotvmais.com.br/filme/duna/2386254";
+  const noClaro = (mais) => ({ assinatura: [{ s: "claro", nome: "Claro tv+", ...mais }] });
+  const conferida = (antes, onde = noClaro()) => nucleo.juntarFicha({ ...duna, estado: "quero", ondeEm: 1, onde: antes }, { ...duna, onde }, ["claro"], 500);
+  const chegou = { s: "claro", em: 500 };
+  for (const pede of ["HBO", "loja"]) {
+    const depois = conferida(noClaro({ link: LINK, pede }));
+    assert.deepEqual([depois.onde, depois.chegou], [noClaro({ link: LINK, pede }), undefined], pede);
+  }
+  assert.deepEqual(conferida(noClaro({ link: LINK })).onde, noClaro({ link: LINK }));
+  // Acabou de chegar, e ainda não se sabe o que pede: a notícia sai da ficha quando se souber.
+  const novo = conferida(em("netflix"));
+  assert.deepEqual([novo.chegou, nucleo.novidadeDe(novo, 600)], [chegou, chegou]);
+  assert.equal(nucleo.novidadeDe({ ...novo, onde: noClaro({ link: LINK, pede: "HBO" }) }, 600), null);
+  // Saiu do Claro: o que ele pedia lá não passa a outro streaming.
+  assert.deepEqual(conferida(noClaro({ link: LINK, pede: "HBO" }), em("netflix")).onde, em("netflix"));
+});
+
+test("a página do Claro tv+ do título que está na tela vem com o que ela pede, e a da lista guarda os dois", async () => {
+  const LINK = "https://www.clarotvmais.com.br/filme/duna/2386254";
+  const respostas = [{ link: LINK, pede: "HBO" }, { link: LINK, pede: null }, { link: null, pede: null }];
+  const ficha = (n, pede) => ({ ...duna, id: `filme-${n}`, tmdb: n, titulo: `Filme ${n}`, onde: { assinatura: [{ s: "claro", nome: "Claro tv+", ...(pede && { pede }) }] } });
+  estado.fonte = { paginas: async () => new Map(), noClaro: async () => respostas.shift() };
+  const aSaber = async (t) => (await nucleo.acharPaginasDeste(t), nucleo.comPaginas(t).onde.assinatura);
+  nucleo.adicionar(ficha(11));
+  assert.deepEqual(await aSaber(ficha(11)), [{ s: "claro", nome: "Claro tv+", link: LINK, pede: "HBO" }]);
+  assert.deepEqual(guardados.get("filme-11").onde.assinatura, [{ s: "claro", nome: "Claro tv+", link: LINK, pede: "HBO" }]);
+  assert.deepEqual(await aSaber(ficha(12, "HBO")), [{ s: "claro", nome: "Claro tv+", link: LINK }], "o canal passou a vir no plano");
+  assert.deepEqual(await aSaber(ficha(13)), [{ s: "claro", nome: "Claro tv+" }], "não achou: fica como estava");
 });
 
 test("dentro do Claude nada é anunciado como chegado: a pesquisa que achou mais um streaming não é notícia", () => {
@@ -383,6 +414,26 @@ test("o filtro de ano: por época ou um ano só, e, na lista, só o que acha alg
 test("os streamings da pessoa vêm primeiro no onde assistir", () => {
   const t = { onde: { ...em("globoplay", "netflix"), gratis: [{ s: "pluto", nome: "Pluto TV" }] } };
   assert.deepEqual(ondeVer(t, ["netflix"]).map((s) => s.s), ["netflix", "globoplay", "pluto"]);
+});
+
+/* Decisão do Rafael: README.md, 01/01/2027, a página do Claro sem o botão de assistir. */
+test("o que no Claro tv+ é de um canal vendido à parte não é da pessoa, e o que lá só se aluga vai com as lojas", () => {
+  const noClaro = (pede, mais = {}) => ({ id: "filme-11", tmdb: 11, tipo: "filme", titulo: `O Farol ${pede}`, estado: "quero", onde: { assinatura: [{ s: "claro", nome: "Claro tv+", ...(pede && { pede }) }, ...(mais.assinatura || [])], aluguel: mais.aluguel } });
+  const [doPlano, daHbo, daLoja] = [noClaro(), noClaro("HBO"), noClaro("loja")];
+  const meus = ["claro", "hbomax"];
+  const ids = (lugares) => lugares.map(({ s }) => s);
+  assert.deepEqual([doPlano, daHbo, daLoja].map((t) => [ids(ondeVer(t, meus)), ids(ondeAlugar(t)), lugaresDe(t), daParaVer(t, meus), lugarDo(t, meus)]), [
+    [["claro"], [], ["claro"], true, "aqui"], [["claro"], [], [], false, "outros"], [[], ["claro"], [], false, "fora"],
+  ]);
+  // Com a HBO Max, o filme é da pessoa por ela, que vem na frente.
+  const nosDois = noClaro("HBO", { assinatura: [{ s: "hbomax", nome: "HBO Max" }] });
+  assert.deepEqual([ids(ondeVer(nosDois, meus)), daParaVer(nosDois, meus), lugaresDe(nosDois)], [["hbomax", "claro"], true, ["hbomax"]]);
+  assert.deepEqual(ids(ondeAlugar(noClaro("loja", { aluguel: [{ s: "claro", nome: "Claro tv+" }, { s: "apple", nome: "Apple TV" }] }))), ["claro", "apple"], "a loja do Claro é uma só");
+  const daLista = [doPlano, daHbo, daLoja, nosDois];
+  assert.deepEqual(["claro", "meus"].map((servico) => filtrar(daLista, { servico }, meus)), [[doPlano], [doPlano, nosDois]]);
+  assert.deepEqual(oQueTemNaLista(daLista).servicos.map(({ id, quantos }) => [id, quantos]), [["claro", 1], ["hbomax", 1]]);
+  assert.deepEqual([eDela(doPlano.onde.assinatura[0], meus), eDela(doPlano.onde.assinatura[0], []), eDela(daHbo.onde.assinatura[0], meus)], [true, false, false]);
+  assert.deepEqual(tituloConferido(JSON.parse(JSON.stringify(daHbo))).onde.assinatura, [{ s: "claro", nome: "Claro tv+", pede: "HBO" }], "e volta da guarda");
 });
 
 test("o sorteio passa por todos antes de repetir, e os últimos a sair esperam mais um pouco", () => {

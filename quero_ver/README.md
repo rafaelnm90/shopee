@@ -366,13 +366,17 @@ O mesmo código (`publico/`) abre de dois jeitos:
   outro país, a que mais deles dão, com o endereço daqui. Ela só completa o Abrir: dizer que o título está no streaming continua com o
   TMDB e com o que a API diz do Brasil.
 - Da mesma pergunta: no Claro tv+, que essa API não cobre, o Abrir caía sempre na tela inicial. Por isso o servidor acha a página pela busca
-  do próprio site. O Claro tem uma página para cada canal que passa o filme, e ela vence: vale a do canal que vem para todos, depois a dos
-  canais da TV, a dos vendidos à parte e, por último, a da loja, que é de alugar. Dos que ele quer ver, o servidor cuida com o app fechado e
+  do próprio site. O Claro tem uma página para cada canal que passa o filme, e ela vence: vale a do canal que vem para todos ou no pacote
+  da TV, depois a dos vendidos à parte e, por último, a da loja, que é de alugar. Dos que ele quer ver, o servidor cuida com o app fechado e
   troca a página quando ela vence. Sem nenhuma, o Abrir vai à busca do Claro com o nome escrito, que também vai copiado.
 - 01/01/2027: "Está escrito Apple e não tem apple", no Onde assistir de um filme. As lojas vinham só citadas numa frase, embaixo dos
   streamings. Por isso cada uma tem a própria linha, com o logo e o Abrir; a que também passa o filme por assinatura diz as duas coisas
   na mesma linha. Primeiro vem o que ele assina ou é de graça, depois a assinatura que ele não tem e, por último, a loja. O Abrir só
   acende no melhor desses jeitos, e se cair na página do filme.
+- 01/01/2027, num vídeo em que a página do Claro tv+ abre no aplicativo sem o botão de assistir: lá, o filme é do canal HBO, que a Claro
+  vende à parte, e o TMDB põe na assinatura do Claro também o que é de um canal desses e o que só se aluga. Por isso o servidor guarda, com
+  a página, o que ela pede. A linha do Claro diz "Só com o canal HBO no plano", depois do que ele assina e sem acender o Abrir, e o que lá
+  só se aluga vai com as lojas. Nenhum dos dois conta como dele: nem no sorteio da lista, nem nos filtros dela, nem na TV.
 
 ## Onde fica cada coisa
 
@@ -383,8 +387,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/episodios_novos.js`: a conferência diária das séries que ainda podem ter episódio, uma a cada batida do relógio, a
   partir das 10h de Brasília, e de novo às 22h a que solta à noite o do dia: o que saiu entra na lista, e, se não havia mais nada
   dela para ver, o celular avisa.
-- `servidor/claro.js`: a página de um título no Claro tv+, pela busca do site de lá. A que foi achada fica na tabela `no_claro` até vencer,
-  e o relógio a põe nos títulos da lista, um por minuto.
+- `servidor/claro.js`: a página de um título no Claro tv+ e o que ele pede à parte lá, pela busca do site. O que foi achado fica na tabela
+  `do_claro` até vencer, e o relógio o põe nos títulos da lista, um por minuto.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
 - `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: o que a pessoa foi ver, o que responder
   a cada olhada e os avisos que ele mostra.
@@ -533,15 +537,20 @@ o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 s
 
 As páginas do Claro tv+ saem da busca do site dele, que responde a qualquer visitante. O `robots.txt` de lá não fecha nada aos robôs e pede
 5 segundos entre um pedido e outro, e os termos de uso não falam deles (vistos em 01/01/2027). São dois pedidos por título, o da busca e o
-das fichas do que ela achou, e, no filme, mais um, para o prazo das versões dele. Só o endereço fica guardado, por um mês ou até a página
-vencer; a que não existe, por uma semana. O relógio cuida de um título por minuto e, sem nada a fazer, olha a lista de novo em 15. De vez
+das fichas do que ela achou, e, no filme, mais um, para o prazo das versões dele. Só o endereço e o que ele pede ficam guardados, por um mês
+ou até a página vencer; a que não existe, por uma semana. O relógio cuida de um título por minuto e, sem nada a fazer, olha a lista de novo em 15. De vez
 em quando o site recusa um pedido do Worker (403), que sai de um endereço dividido com os Workers dos outros, e aceita o seguinte: o
 relógio volta em 5 minutos, e em 5 a mais a cada recusa seguida. O porquê fica na gaveta `claro`, nos `segredos`. A busca pede os
 parâmetros também num cabeçalho, o `x-querystring`, mostra o nome às vezes em inglês e às vezes chama um filme de série; o nome certo, o
 tipo, o ano e os canais estão nas fichas, e o prazo, nos detalhes delas. Dos 18 títulos de uma lista de verdade, ela achou 16, e os outros
-dois, que lá têm outro nome ou não aparecem na busca, foram para o `paginas.js`. Alguns que o TMDB diz estar na assinatura, lá só se
-alugam. O site aponta o aplicativo do Claro no Android como o dono desses endereços (`/.well-known/assetlinks.json`), mas só um celular com
-ele mostra aonde cada um leva.
+dois, que lá têm outro nome ou não aparecem na busca, são pedidos pelo número (`PELO_NUMERO`). O site aponta o aplicativo do Claro no
+Android como o dono desses endereços (`/.well-known/assetlinks.json`), e, no celular com ele, o endereço abre a página do título.
+
+O que cada título pede está nos canais da ficha. Vem para todos o que é `isFree`, o canal Claro Video. Dos que passam na TV (`hasLive`), HBO,
+Telecine, Premiere e Combate são [vendidos à parte](https://www.claro.com.br/now/), e os outros contam como do pacote, que muda de plano
+para plano. Os que só existem no site, como Looke, Darkflix, Universal+ e Belas Artes A La Carte, também se pagam à parte, e, sem canal
+nenhum, só há a loja. De 14 títulos ao acaso dos que o TMDB põe na assinatura do Claro, 2 vinham no plano, 7 eram de um canal à parte, 3 só
+se alugavam, e 2 a busca não achou (01/01/2027). A tabela `no_claro`, a de antes de se guardar o que cada um pede, ficou no banco sem uso.
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o

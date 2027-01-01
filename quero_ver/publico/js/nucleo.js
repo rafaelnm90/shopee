@@ -7,7 +7,7 @@
 import { ErroDaFonte, hoje, idDoNome, normalizar, umaLinha } from "./base.js";
 import { emPortugues } from "./em_portugues.js";
 import { anotar, comEpisodios, comoVisto, daTemporada, emDia, episodiosDe, noLugar } from "./episodios.js";
-import { noTmdb, ondeAlugar, ondeVer, semLugar } from "./filtros.js";
+import { eDela, noTmdb, ondeAlugar, ondeVer, semLugar } from "./filtros.js";
 import { paginaConferida } from "./paginas.js";
 import { exemploDaPagina, quemAbre } from "./servicos.js";
 import { mesmaObra, tituloConferido, topicosConferidos } from "./titulo.js";
@@ -264,15 +264,17 @@ export function adicionarAMao({ titulo, tipo, ano, duracao, servico }) {
 
 /** Junta a ficha nova com o que é da pessoa (estado, datas) e nota o streaming dela em que o título acabou de chegar. */
 export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
+  // O que o título pede no Claro não vem na ficha: vale o que já se sabia.
+  const onde = comOClaro(ficha.onde, pedeNoClaro(antes));
   const doAntes = new Set(ondeVer(antes).map((s) => s.s));
   // Entre duas respostas do Claude, o streaming a mais quase nunca é novidade: a segunda pesquisa só achou mais.
-  const chegou = antes.ondeEm && !estado.noClaude ? ondeVer(ficha, meus).find((s) => meus.includes(s.s) && !doAntes.has(s.s)) : null;
+  const chegou = antes.ondeEm && !estado.noClaude ? ondeVer({ ...ficha, onde }, meus).find((s) => eDela(s, meus) && !doAntes.has(s.s)) : null;
   const { parecidos, ...campos } = ficha;
   const juntos = {
     ...antes,
     ...Object.fromEntries(Object.entries(campos).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length))),
     // O onde assistir troca inteiro, porque o streaming de que o título saiu não pode ficar; as páginas já achadas ficam.
-    ...comOsDosLinks(comLinks(ficha.onde, (s) => s.link || linksDe(antes)[quemAbre(s)]), antes),
+    ...comOsDosLinks(comLinks(onde, (s) => s.link || linksDe(antes)[quemAbre(s)]), antes),
     sinopseEmIngles: ficha.sinopse ? ficha.sinopseEmIngles : antes.sinopseEmIngles,
     // Quando a do TMDB chega, ela vale mais que a que o app tinha achado.
     sinopseEmPortugues: ficha.sinopse && !ficha.sinopseEmIngles ? null : antes.sinopseEmPortugues,
@@ -525,6 +527,10 @@ function comOsDosLinks(onde, { deGraca = [], naAssinatura = [] }) {
   };
 }
 
+/** O que o título pede à parte no Claro tv+, o nome do canal ou "loja"; e o onde assistir com isso no lugar dele. */
+const pedeNoClaro = (t) => t.onde?.assinatura?.find(({ pede }) => pede)?.pede;
+const comOClaro = (onde, pede) => (onde?.assinatura ? { ...onde, assinatura: onde.assinatura.map(({ pede: _, ...s }) => (s.s === "claro" && pede ? { ...s, pede } : s)) } : onde);
+
 /** O onde assistir com o endereço que `achar` der a cada streaming. */
 function comLinks(onde, achar) {
   if (!onde) return onde;
@@ -535,7 +541,7 @@ function comLinks(onde, achar) {
   return { ...onde, ...Object.fromEntries(GRUPOS_DO_ONDE.filter((g) => onde[g]).map((g) => [g, onde[g].map(comLink)])) };
 }
 
-/** O que foi achado nesta abertura do app, também dos títulos de fora da lista: id para {links, em, deGraca, naAssinatura, deGracaAte}. */
+/** O que foi achado nesta abertura do app, também dos de fora da lista: id para {links, pede, em, deGraca, naAssinatura, deGracaAte}. */
 const paginas = new Map();
 const procurando = new Set();
 /** Cada onde assistir é procurado uma vez só por abertura do app, com ou sem sucesso. */
@@ -543,8 +549,8 @@ const jaProcurados = new Set();
 
 /** O título com as páginas e os lugares que o app sabe dele: a página conferida vale mais que a que ele achou. */
 export function comPaginas(t) {
-  const { links = {}, em = t.paginasEm, deGraca = t.deGraca, naAssinatura = t.naAssinatura, deGracaAte = t.deGracaAte } = paginas.get(t.id) || {};
-  const onde = comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[quemAbre(s)]);
+  const { links = {}, pede = pedeNoClaro(t), em = t.paginasEm, deGraca = t.deGraca, naAssinatura = t.naAssinatura, deGracaAte = t.deGracaAte } = paginas.get(t.id) || {};
+  const onde = comOClaro(comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[quemAbre(s)]), pede);
   return { ...t, ...comOsDosLinks(onde, { deGraca, naAssinatura }), deGracaAte, paginasEm: em };
 }
 
@@ -590,7 +596,8 @@ export async function acharPaginas(titulos) {
       procurando.delete(t.id);
       if (!achadas) continue;
       const { links = {}, faltou, deGraca, naAssinatura, deGracaAte } = achadas.get(t.id) || {};
-      paginas.set(t.id, { links: { ...paginas.get(t.id)?.links, ...linksDe(t), ...links }, em: faltou ? undefined : Date.now(), deGraca, naAssinatura, deGracaAte });
+      const deAntes = paginas.get(t.id);
+      paginas.set(t.id, { links: { ...deAntes?.links, ...linksDe(t), ...links }, pede: deAntes?.pede, em: faltou ? undefined : Date.now(), deGraca, naAssinatura, deGracaAte });
       if (estado.titulos.has(t.id) && !(faltou && !Object.keys(links).length)) guardar(comPaginas(estado.titulos.get(t.id)), { sozinho: true });
     }
     mudou();
@@ -606,11 +613,11 @@ async function pedirNoClaro(titulo) {
   if (!estado.fonte?.noClaro || !t.tmdb || !falta || pedindoNoClaro.has(t.id) || jaPedidosNoClaro.has(t.id)) return;
   pedindoNoClaro.add(t.id);
   mudou();
-  const claro = await estado.fonte.noClaro(t).then((link) => (jaPedidosNoClaro.add(t.id), link), () => null);
+  const { link: claro, pede } = await estado.fonte.noClaro(t).then((achada) => (jaPedidosNoClaro.add(t.id), achada), () => ({}));
   pedindoNoClaro.delete(t.id);
   if (claro) {
     const deAntes = paginas.get(t.id);
-    paginas.set(t.id, { ...deAntes, links: { ...deAntes?.links, claro } });
+    paginas.set(t.id, { ...deAntes, links: { ...deAntes?.links, claro }, pede });
     if (estado.titulos.has(t.id)) guardar(comPaginas(estado.titulos.get(t.id)), { sozinho: true });
   }
   mudou();
@@ -622,7 +629,9 @@ export const acharPaginasDeste = (t) => Promise.all([acharPaginas([t]), pedirNoC
 /** As páginas do que a pessoa quer ver, para já estarem prontas quando ela escolher. */
 export const acharPaginasDaLista = () => acharPaginas(lista().filter((t) => t.estado === "quero"));
 
-export const novidadeDe = (t, agora = Date.now()) => (!estado.noClaude && t.chegou && agora - t.chegou.em < DIAS_DA_NOVIDADE * UM_DIA ? t.chegou : null);
+/** O streaming da pessoa a que o título chegou há pouco, {s, em}. No Claro, o que pede mais alguma coisa não chegou a ela. */
+export const novidadeDe = (t, agora = Date.now()) =>
+  (!estado.noClaude && t.chegou && agora - t.chegou.em < DIAS_DA_NOVIDADE * UM_DIA && !(t.chegou.s === "claro" && pedeNoClaro(t)) ? t.chegou : null);
 
 export function salvarAjustes(campos) {
   estado.ajustes = { ...estado.ajustes, ...campos };

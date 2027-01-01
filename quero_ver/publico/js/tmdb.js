@@ -215,9 +215,8 @@ const pedirLinks = (titulo, falta, sinal, { video, estreia } = {}) => pedirAoSer
  * guarda a resposta por uns dias ou, da série que `acabou`, por um mês, enquanto ela estiver nos mesmos streamings, `em`.
  */
 const pedirEpisodios = (n, sinal, { em, acabou }) => pedirAoServidor("GET", `links/tv/${n}/episodios`, { params: { em: em.join(","), acabou: acabou ? 1 : null }, sinal });
-/** A página do título no Claro tv+, que o servidor acha pela busca do site de lá. */
-const pedirNoClaro = async ({ tipo, tmdb, titulo, original, ano }, sinal) =>
-  (await pedirAoServidor("GET", `claro/${CAMINHO[tipo]}/${tmdb}`, { params: { nome: titulo, original, ano }, sinal })).link;
+/** A página do título no Claro tv+ e o que ele pede lá, {link, pede}, que o servidor acha pela busca do site (servidor/claro.js). */
+const pedirNoClaro = ({ tipo, tmdb, titulo, original, ano }, sinal) => pedirAoServidor("GET", `claro/${CAMINHO[tipo]}/${tmdb}`, { params: { nome: titulo, original, ano }, sinal });
 /** A sinopse em português que o servidor já tem ou, com os `artigos`, a que ele escreve. */
 const pedirSinopse = async (titulo, artigos, sinal) => (await pedirAoServidor(artigos ? "POST" : "GET", `sinopses/${titulo}`, { corpo: artigos && { artigos }, sinal })).sinopse;
 
@@ -610,8 +609,14 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       return achadas;
     },
 
-    /** A página do título no Claro tv+, que a API dos links não cobre; null quando ele não está lá, ou está com outro nome. */
-    noClaro: async (t, { sinal } = {}) => paginaNoServico({ s: "claro" }, await porClaro(t, sinal)),
+    /**
+     * A página do título no Claro tv+, que a API dos links não cobre, e o que é pago à parte para o ver lá, {link, pede}. O link é null
+     * quando ele não está lá, ou está com outro nome.
+     */
+    async noClaro(t, { sinal } = {}) {
+      const { link, pede } = await porClaro(t, sinal);
+      return { link: paginaNoServico({ s: "claro" }, link), pede };
+    },
 
     /**
      * Onde cada episódio de uma série passa por assinatura ou de graça: uma função que recebe {temporada, episodio} e devolve [{s,

@@ -10,7 +10,7 @@ import { coletanea, soOsFatos } from "./coletanea.js";
 import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
-import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
+import { eDela, ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginasDeste, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
 import { contando, depoisDaTv, duvidaDe, naTv } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
@@ -112,8 +112,9 @@ export function criarFicha(raiz, { aoFechar }) {
   }
 
   /**
-   * Onde o título está, na ordem de quem quer ver: primeiro o que a pessoa assina ou é de graça, depois a assinatura que ela não tem e, por
-   * último, a loja. A que também passa o título por assinatura diz as duas coisas numa linha só.
+   * Onde o título está, na ordem de quem quer ver: primeiro o que a pessoa assina ou é de graça, depois a assinatura que ela não tem, nem
+   * que seja a de um canal dentro do streaming dela, e, por último, a loja. A que também passa o título por assinatura diz as duas coisas
+   * numa linha só.
    */
   function lugaresEmOrdem(t) {
     const { meus } = estado.ajustes;
@@ -121,8 +122,11 @@ export function criarFicha(raiz, { aoFechar }) {
     const gratis = new Set(ondeDeGraca(t).map((s) => s.s));
     const oMesmo = (s) => (outro) => outro.s === s.s && outro.canal === s.canal;
     const noStreaming = (s) => {
+      const naLoja = lojas.some(oMesmo(s));
       // Quem acendeu a Pluto TV não a assina: ela é de graça para todo mundo.
-      const [vez, como] = gratis.has(s.s) ? [0, "De graça"] : meus.includes(s.s) ? [0, "Você assina"] : [1, lojas.some(oMesmo(s)) ? "Por assinatura, aluguel ou compra" : "Por assinatura"];
+      const [vez, como] = gratis.has(s.s) ? [0, "De graça"] : eDela(s, meus) ? [0, "Você assina"]
+        : s.pede ? [1, naLoja ? `Com o canal ${s.pede} no plano, aluguel ou compra` : `Só com o canal ${s.pede} no plano`]
+        : [1, naLoja ? "Por assinatura, aluguel ou compra" : "Por assinatura"];
       return { s, vez, texto: [como, s.canal && `canal dentro do ${s.canal}`].filter(Boolean).join(", ") };
     };
     const soNaLoja = lojas.filter((s) => !streamings.some(oMesmo(s)));

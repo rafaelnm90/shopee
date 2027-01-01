@@ -1791,7 +1791,7 @@ describe("no celular", { concurrency: 4 }, () => {
   naCasa("no Claro tv+, o Abrir cai na página do título que está na tela, e a dos da lista o servidor já deixa pronta", async (casa, abrir) => {
     const { mundo } = casa;
     mundo.mudar = { 157336: { 8: [484] }, 27205: { 8: [], 9: [484] }, 346698: { 8: [484] }, 1184918: { 8: [484] }, 129: { 8: [484] }, 496243: { 8: [484] } };
-    const doClaro = (id, title, ano) => ({ id, title, type: "movie", ano, canais: [{ name: "HBO", hasLive: true }] });
+    const doClaro = (id, title, ano, canais = [{ name: "Claro Video", isFree: true }]) => ({ id, title, type: "movie", ano, canais });
     let chegar;
     mundo.claro = new Promise((pronto) => (chegar = () => pronto([
       doClaro(3001, "Interestelar", 2014), doClaro(3002, "A Origem", 2010), doClaro(3003, "Robô Selvagem", 2024), doClaro(3004, "A Viagem de Chihiro", 2001),
@@ -1863,6 +1863,56 @@ describe("no celular", { concurrency: 4 }, () => {
     await pagina.locator('a[href="https://www.clarotvmais.com.br/filme/parasita/3005"]').waitFor();
     assert.equal(await elo("Abrir Claro tv+").getAttribute("href"), "https://www.clarotvmais.com.br/filme/parasita/3005");
     assert.equal(pedidos().length, 4);
+    await c.fechar();
+  });
+
+  /* Decisão do Rafael: README.md, 01/01/2027, a página do Claro sem o botão de assistir. */
+  naCasa("no Claro tv+, o filme de um canal vendido à parte não conta como dela, e o que lá só se aluga vai com as lojas", async (casa, abrir) => {
+    const { mundo } = casa;
+    mundo.mudar = { 157336: { 8: [484], 9: [] }, 1184918: { 8: [1899, 484], 9: [] }, 129: { 8: [484], 9: [] }, 496243: { 8: [484], 9: [] }, 346698: { 8: [484], 9: [484] } };
+    const HBO = { name: "HBO", hasLive: true };
+    const doClaro = (id, title, ano, ...canais) => ({ id, title, type: "movie", ano, canais });
+    mundo.claro = [
+      doClaro(3001, "Interestelar", 2014, { name: "Claro Video", isFree: true }), doClaro(3002, "Robô Selvagem", 2024, HBO), doClaro(3003, "A Viagem de Chihiro", 2001),
+      doClaro(3004, "Parasita", 2019, { name: "Looke" }), doClaro(3005, "Barbie", 2023, HBO),
+    ];
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c, { assina: ["HBO Max", "Claro tv+"] });
+    const naFicha = (nome) => pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
+    const linhas = async (texto) => {
+      await pagina.locator(".onde li").getByText(texto, { exact: true }).waitFor();
+      await pagina.waitForFunction(() => !document.querySelector(".onde").innerText.includes("achando a página"));
+      return pagina.locator(".onde li").evaluateAll((li) => li.map((l) => [l.querySelector("strong").innerText, l.querySelector(".apoio").innerText, l.querySelector("a").matches(".aceso")]));
+    };
+    // Na tela, a ficha só sabe do canal depois que o servidor pergunta ao site.
+    await pagina.getByRole("searchbox").fill("Barbie");
+    await elo(/^Barbie/).first().click();
+    await naFicha("Barbie");
+    assert.deepEqual(await linhas("Com o canal HBO no plano, aluguel ou compra"), [["Claro tv+", "Com o canal HBO no plano, aluguel ou compra", true]]);
+    await botao("Voltar").click();
+
+    await porNaLista(c, "Interestelar", "Robô Selvagem", "A Viagem de Chihiro", "Parasita");
+    await tudoSalvo(pagina);
+    for (let minuto = 0; minuto < 4; minuto++) await mundo.relogio(Date.now() + minuto * 60_000);
+    await pagina.reload();
+    for (const [nome, texto, esperadas] of [
+      ["Interestelar", "Você assina", [["Claro tv+", "Você assina", true]]],
+      ["Robô Selvagem", "Só com o canal HBO no plano", [["HBO Max", "Você assina · abre na tela inicial", false], ["Claro tv+", "Só com o canal HBO no plano", false]]],
+      ["A Viagem de Chihiro", "Para alugar ou comprar", [["Claro tv+", "Para alugar ou comprar", true]]],
+      ["Parasita", "Só com o canal Looke no plano", [["Claro tv+", "Só com o canal Looke no plano", true]]],
+    ]) {
+      await elo(new RegExp(`^${nome},`), pagina.getByRole("list", { name: "Para ver" })).click();
+      await naFicha(nome);
+      assert.deepEqual(await linhas(texto), esperadas);
+      if (nome === "Robô Selvagem") await c.fiscalizar("ficha com um canal do Claro vendido à parte");
+      await botao("Voltar").click();
+    }
+
+    // O sorteio não conta com o que ela não pode ver lá.
+    await elo("Sortear").click();
+    await pagina.getByText("2 títulos no sorteio", { exact: true }).waitFor();
+    await pagina.getByText("2 títulos ficam de fora: não estão nos seus streamings.", { exact: true }).waitFor();
     await c.fechar();
   });
 

@@ -5,7 +5,7 @@ import { ErroDaFonte, avisar, diaMarcado, duracao, h, hoje, icone, linhaCurta, n
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia, pulados, sigla } from "./episodios.js";
-import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
+import { eDela, ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { dadosDoServico } from "./servicos.js";
 import { foiVer } from "./vendo.js";
@@ -114,7 +114,7 @@ function rodapeDoCartaz(t) {
     return h("span", { class: "placa apagada" }, h("span", null, ondeAlugar(t).length ? "Só aluguel" : t.onde ? "Sem streaming" : vendoOnde(t) ? "Procurando…" : "Onde está?"));
   }
   const p = placa(onde[0], { resto: onde.length > 1 ? `+${onde.length - 1}` : "" });
-  if (meus.length && !meus.includes(onde[0].s)) p.classList.add("de-fora");
+  if (meus.length && !eDela(onde[0], meus)) p.classList.add("de-fora");
   return p;
 }
 

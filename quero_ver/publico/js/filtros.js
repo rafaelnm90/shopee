@@ -11,14 +11,23 @@ const VALIDADE_DO_ACHADO = 31 * 24 * 60 * 60 * 1000;
 /** Onde é de graça: o que o TMDB sabe e o que só a API dos links conhece. */
 export const ondeDeGraca = (t) => semRepetir([...(t.onde?.gratis || []), ...(t.deGraca || [])]);
 
-/** Onde dá para ver sem pagar à parte (assinatura ou grátis), os streamings da pessoa primeiro. */
+/**
+ * O TMDB põe na assinatura do Claro tv+ também o que lá é de um canal vendido à parte ou só se aluga. Quem sabe qual é o caso é o site do
+ * Claro, e o lugar fica com o que ele `pede`: o nome do canal ou "loja" (servidor/claro.js).
+ */
+const soNaLoja = ({ pede }) => pede === "loja";
+
+/** Se a pessoa já pode ver neste lugar: é um dos streamings `meus` e não pede mais nada. */
+export const eDela = ({ s, pede }, meus) => meus.includes(s) && !pede;
+
+/** Onde dá para ver por assinatura ou de graça, primeiro onde a pessoa já pode. */
 export function ondeVer(t, meus = []) {
-  const todos = semRepetir([...(t.onde?.assinatura || []), ...(t.naAssinatura || []), ...ondeDeGraca(t)]);
-  return [...todos.filter((s) => meus.includes(s.s)), ...todos.filter((s) => !meus.includes(s.s))];
+  const todos = semRepetir([...(t.onde?.assinatura || []).filter((s) => !soNaLoja(s)), ...(t.naAssinatura || []), ...ondeDeGraca(t)]);
+  return [...todos.filter((s) => eDela(s, meus)), ...todos.filter((s) => !eDela(s, meus))];
 }
 
 /** Onde alugar ou comprar. */
-export const ondeAlugar = (t) => semRepetir([...(t.onde?.aluguel || []), ...(t.onde?.compra || [])]);
+export const ondeAlugar = (t) => semRepetir([...(t.onde?.aluguel || []), ...(t.onde?.compra || []), ...(t.onde?.assinatura || []).filter(soNaLoja)]);
 
 /** Já se sabe que o título não está em lugar nenhum, nem para alugar. */
 export const semLugar = (t) => Boolean(t.onde) && !ondeVer(t).length && !ondeAlugar(t).length;
@@ -26,13 +35,16 @@ export const semLugar = (t) => Boolean(t.onde) && !ondeVer(t).length && !ondeAlu
 /** O TMDB acha o título em algum lugar do Brasil, e não só pelo que se supõe na estreia dele. */
 export const noTmdb = (onde) => Boolean(onde) && !onde.pelaEstreia && !semLugar({ onde });
 
-const estaNosMeus = (t, meus) => ondeVer(t).some((s) => meus.includes(s.s));
+const estaNosMeus = (t, meus) => ondeVer(t).some((s) => eDela(s, meus));
 
 /** Se dá para ver em casa: num dos streamings da pessoa ou, se ela não disse quais tem, em qualquer um. De quem ainda não se sabe o lugar, vale que sim. */
 export const daParaVer = (t, meus) => !t.onde || (meus.length ? estaNosMeus(t, meus) : ondeVer(t).length > 0);
 
-/** Os ids dos streamings em que o título está. Quem o app só conhece da ordem de outro os traz em `em`. */
-export const lugaresDe = (t) => (t.onde ? ondeVer(t).map((s) => s.s) : t.em || []);
+/** Os streamings em que basta assinar, ou nem isso, para ver o título. */
+const semMaisNada = (t) => ondeVer(t).filter((s) => !s.pede);
+
+/** Os ids deles. Quem o app só conhece da ordem de outro título os traz em `em`. */
+export const lugaresDe = (t) => (t.onde ? semMaisNada(t).map((s) => s.s) : t.em || []);
 
 /** Onde está um achado da busca: "aqui" (num dos streamings `ids`), "outros", "fora" (só aluguel, ou em nenhum) ou "sem-saber". */
 export const lugarDo = (t, ids) => (estaNosMeus(t, ids) ? "aqui" : ondeVer(t).length ? "outros" : t.onde ? "fora" : "sem-saber");
@@ -59,7 +71,7 @@ export function filtrar(titulos, filtro, meus = []) {
     if (filtro.tipo && filtro.tipo !== "tudo" && t.tipo !== filtro.tipo) return false;
     if (filtro.genero && !(t.generos || []).includes(filtro.genero)) return false;
     if (filtro.servico === "meus" && !estaNosMeus(t, meus)) return false;
-    if (filtro.servico && filtro.servico !== "meus" && !ondeVer(t).some((s) => s.s === filtro.servico)) return false;
+    if (filtro.servico && filtro.servico !== "meus" && !semMaisNada(t).some((s) => s.s === filtro.servico)) return false;
     if (filtro.anos && !(t.ano >= doAno && t.ano <= aoAno)) return false;
     if (filtro.ate && !(t.duracao && t.duracao <= filtro.ate)) return false;
     if (texto && !normalizar(`${t.titulo} ${t.original || ""}`).includes(texto)) return false;
@@ -105,7 +117,7 @@ export function oQueTemNaLista(titulos) {
   const servicos = new Map();
   const generos = new Map();
   for (const t of titulos) {
-    for (const s of ondeVer(t)) servicos.set(s.s, { id: s.s, nome: s.nome, quantos: (servicos.get(s.s)?.quantos || 0) + 1 });
+    for (const s of semMaisNada(t)) servicos.set(s.s, { id: s.s, nome: s.nome, quantos: (servicos.get(s.s)?.quantos || 0) + 1 });
     for (const g of t.generos || []) generos.set(g, (generos.get(g) || 0) + 1);
   }
   return {

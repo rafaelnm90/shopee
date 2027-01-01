@@ -15,7 +15,7 @@ import { caixinha } from "./capa.js";
 import { nomeLaFora } from "./em_portugues.js";
 import { criarEpisodioAleatorio } from "./episodio_aleatorio.js";
 import { andamento, ateEste, comecou, emDia, mesmoEpisodio, paraSortear, quemViu, sigla } from "./episodios.js";
-import { cartazesDaFita, daParaVer, escolhasDeAno, filtrar, jaEstreou, lugaresDe, oQueFalta, oQueTemNaLista, ondeVer, semLugar, sortearConhecido } from "./filtros.js";
+import { cartazesDaFita, daParaVer, eDela, escolhasDeAno, filtrar, jaEstreou, lugaresDe, oQueFalta, oQueTemNaLista, ondeVer, semLugar, sortearConhecido } from "./filtros.js";
 import { generosDe } from "./generos.js";
 import { abrirMistura, botaoDoAutomatico } from "./mistura_na_tela.js";
 import { desistirDaTv, naTv, recadoDaTv } from "./na_tv.js";
@@ -348,7 +348,7 @@ export function criarTelaSorteio() {
   function ondeVerO(t) {
     const doTrilho = daLista() ? [] : trilho.ids();
     const primeiro = ondeVer(t, doTrilho)[0];
-    return doTrilho.includes(primeiro?.s) ? primeiro : ondeVer(t, estado.ajustes.meus)[0];
+    return primeiro && eDela(primeiro, doTrilho) ? primeiro : ondeVer(t, estado.ajustes.meus)[0];
   }
 
   const eloDaFicha = (t) => h("a", { class: "elo", href: `#t-${t.id}` }, t.titulo);

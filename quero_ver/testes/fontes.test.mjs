@@ -129,19 +129,16 @@ test("as páginas conferidas valem para o nome em português e para o original, 
   assert.equal(paginaConferida(servicoPeloNome("HBO Max Amazon Channel"), { tipo: "filme", titulo: "Conclave" }), null, "o canal do Prime Video não abre na HBO Max");
   const noMercado = paginaConferida(servicoPeloNome("Mercado Play"), { tipo: "filme", titulo: "Um Príncipe em Nova York", original: "Coming to America", ano: 1988 });
   assert.equal(noMercado, "https://play.mercadolivre.com.br/assistir/um-principe-em-nova-york/e1e7c8907eda47bfbecba388a4544c50");
-  // No Claro, esta série se chama como o primeiro livro, e a busca de lá não a acha pelo nome daqui.
-  const noClaro = paginaConferida(servicoPeloNome("Claro tv+"), { tipo: "serie", titulo: "Harry Potter", original: "Harry Potter", ano: 2026 });
-  assert.equal(noClaro, "https://www.clarotvmais.com.br/series-programa-de-tv/harry-potter-e-a-pedra-filosofal/1017748440");
 });
 
 test("a página do Claro tv+ é pedida com o nome, o original e o ano, e só vale a que é de um título de lá", async () => {
   const pedidos = [];
   let link = "https://www.clarotvmais.com.br/filme/duna/2002";
-  const { fonte } = doTmdb({ porClaro: async ({ tipo, tmdb, titulo, original, ano }) => (pedidos.push([tipo, tmdb, titulo, original, ano]), link) });
+  const { fonte } = doTmdb({ porClaro: async ({ tipo, tmdb, titulo, original, ano }) => (pedidos.push([tipo, tmdb, titulo, original, ano]), { link, pede: "HBO" }) });
   const duna = { id: "filme-438631", tipo: "filme", tmdb: 438631, titulo: "Duna", original: "Dune", ano: 2021 };
-  assert.equal(await fonte.noClaro(duna), link);
+  assert.deepEqual(await fonte.noClaro(duna), { link, pede: "HBO" });
   assert.deepEqual(pedidos, [["filme", 438631, "Duna", "Dune", 2021]]);
-  for (link of [null, "https://www.clarotvmais.com.br/", "https://claro.exemplo.invalid/filme/duna/2002"]) assert.equal(await fonte.noClaro(duna), null);
+  for (link of [null, "https://www.clarotvmais.com.br/", "https://claro.exemplo.invalid/filme/duna/2002"]) assert.equal((await fonte.noClaro(duna)).link, null);
 });
 
 test("o ano separa a refilmagem da obra com o mesmo nome", () => {

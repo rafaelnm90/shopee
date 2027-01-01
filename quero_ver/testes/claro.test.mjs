@@ -1,4 +1,7 @@
-/** A página dos títulos no Claro tv+: qual das versões de lá o servidor escolhe, por quanto tempo ela vale e quem cuida das da lista. */
+/**
+ * A página dos títulos no Claro tv+: qual das versões de lá o servidor escolhe, o que ela pede à parte, por quanto tempo vale e quem cuida
+ * das da lista.
+ */
 
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
@@ -12,6 +15,7 @@ const AS_OITO = Date.parse("2027-01-04T08:00:00-03:00");
 const UM_MINUTO = 60_000;
 const UM_DIA = 24 * 60 * UM_MINUTO;
 const HBO = { name: "HBO", hasLive: true };
+const DO_PACOTE = { name: "Warner Channel", hasLive: true };
 const ABERTO = { name: "Claro Video", isFree: true };
 const A_PARTE = { name: "Looke" };
 const CLARO = { s: "claro", nome: "Claro tv+" };
@@ -57,42 +61,55 @@ const noClaro = (titulo, quem) => dono("GET", `claro/${titulo}?${new URLSearchPa
 const naPagina = (id, pasta = "filme/duna") => `https://www.clarotvmais.com.br/${pasta}/${id}`;
 const daqui = (dias) => new Date(agora + dias * UM_DIA).toISOString();
 
-test("das versões do título, vale a do melhor canal que está lá hoje, com o nome, o ano e o tipo dele", async () => {
+/* Decisão do Rafael: README.md, 01/01/2027, a página do Claro sem o botão de assistir. */
+test("das versões do título, vale a do melhor canal que está lá hoje, e se sabe o que ela pede à parte", async () => {
   const duna = (id, mais) => ({ id, title: "Duna", type: "movie", ano: 2021, canais: [HBO], ...mais });
   let n = 0;
-  for (const [porque, versoes, certa] of [
+  for (const [porque, versoes, certa, pede = "HBO"] of [
     ["a de um canal, e não a da loja", [duna(1, { canais: [] }), duna(2)], 2],
-    ["a da loja, quando só há ela", [duna(1, { canais: [] })], 1],
-    ["o canal vendido à parte antes da loja, mesmo que dure menos", [duna(1, { canais: [] }), duna(2, { canais: [A_PARTE], ate: daqui(9) })], 2],
-    ["primeiro o canal que vem para todos, e por último o vendido à parte", [duna(1, { canais: [A_PARTE] }), duna(2), duna(3, { canais: [ABERTO] })], 3],
-    ["o canal da TV antes do vendido à parte", [duna(1, { canais: [A_PARTE], ate: daqui(900) }), duna(2, { ate: daqui(9) })], 2],
-    ["em mais de um canal, conta o melhor deles", [duna(1), duna(2, { canais: [A_PARTE, ABERTO] })], 2],
+    ["a da loja, quando só há ela", [duna(1, { canais: [] })], 1, "loja"],
+    ["o canal vendido à parte antes da loja, mesmo que dure menos", [duna(1, { canais: [] }), duna(2, { canais: [A_PARTE], ate: daqui(9) })], 2, "Looke"],
+    ["o que vem para todos antes de todos os outros", [duna(1, { canais: [A_PARTE] }), duna(2), duna(3, { canais: [ABERTO] })], 3, null],
+    ["o do pacote da TV antes do HBO, que passa nela e é vendido à parte", [duna(1, { ate: daqui(900) }), duna(2, { canais: [DO_PACOTE], ate: daqui(9) })], 2, null],
+    ["o Telecine e o Premiere também são vendidos à parte", [duna(1, { canais: [{ name: "Premiere FC", hasLive: true }, { name: "Telecine", hasLive: true }] })], 1, "Premiere FC"],
+    ["dos vendidos à parte, primeiro o que passa na TV", [duna(1, { canais: [A_PARTE], ate: daqui(900) }), duna(2, { ate: daqui(9) })], 2],
+    ["em mais de um canal, conta o melhor deles", [duna(1), duna(2, { canais: [A_PARTE, HBO, ABERTO] })], 2, null],
     ["entre iguais, a que dura mais", [duna(1, { ate: daqui(10) }), duna(2, { ate: daqui(90) }), duna(3, { ate: daqui(40) })], 2],
     ["a sem prazo dura mais que todas", [duna(1, { ate: daqui(900) }), duna(2)], 2],
-    ["a que venceu, não, nem a que ainda vai chegar", [duna(1, { ate: daqui(-1) }), duna(2, { desde: daqui(1) }), duna(3, { canais: [] })], 3],
-    ["a de outro ano, não; com um de diferença, sim", [duna(1, { ano: 1984 }), duna(2, { ano: 2022, canais: [] })], 2],
-    ["a com o nome parecido, não", [duna(1, { title: "Planeta Duna" }), duna(2, { title: "Duna: Parte Dois" })], null],
+    ["a que venceu, não, nem a que ainda vai chegar", [duna(1, { ate: daqui(-1) }), duna(2, { desde: daqui(1) }), duna(3, { canais: [] })], 3, "loja"],
+    ["a de outro ano, não; com um de diferença, sim", [duna(1, { ano: 1984 }), duna(2, { ano: 2022, canais: [] })], 2, "loja"],
+    ["a com o nome parecido, não", [duna(1, { title: "Planeta Duna" }), duna(2, { title: "Duna: Parte Dois" })], null, null],
     ["com o nome original, sim", [duna(1, { title: "DUNE" })], 1],
     ["o nome que vale é o da ficha, e a pontuação não conta", [duna(1, { naBusca: "Dune", title: "Duná!" })], 1],
-    ["a série, não, nem a que a busca chama de filme", [duna(1, { type: "tvshow" }), duna(2, { type: "tvshow", tipoNaBusca: "movie" })], null],
+    ["a série, não, nem a que a busca chama de filme", [duna(1, { type: "tvshow" }), duna(2, { type: "tvshow", tipoNaBusca: "movie" })], null, null],
     ["o filme que a busca chama de série, sim", [duna(1, { tipoNaBusca: "tvshow" })], 1],
     ["a que é para quem não vê ou não ouve só diz isso na busca", [duna(1, { naBusca: "Duna (Acessibilidade)", canais: [ABERTO] }), duna(2)], 2],
-    ["nenhuma", [], null],
+    ["nenhuma", [], null, null],
   ]) {
     catalogo = versoes;
     const { status, dados } = await noClaro(`movie/${++n}`, DUNA);
-    assert.deepEqual([status, dados.link && Number(dados.link.split("/").pop())], [200, certa], porque);
+    assert.deepEqual([status, dados.link && Number(dados.link.split("/").pop()), dados.pede], [200, certa, pede], porque);
   }
 });
 
 test("o endereço é o da página de lá, do filme ou da série, e o nome vai inteiro à busca", async () => {
-  assert.deepEqual((await noClaro("movie/438631", DUNA)).dados, { link: naPagina(2002) });
-  assert.deepEqual((await noClaro("tv/70523", { nome: "Dark", original: "Dark", ano: 2017 })).dados, { link: naPagina(1002004, "series-programa-de-tv/dark") });
+  assert.deepEqual((await noClaro("movie/438631", DUNA)).dados, { link: naPagina(2002), pede: "HBO" });
+  assert.deepEqual((await noClaro("tv/70523", { nome: "Dark", original: "Dark", ano: 2017 })).dados, { link: naPagina(1002004, "series-programa-de-tv/dark"), pede: null });
   catalogo = [{ id: 7, title: "Harry Potter e a Câmara: 50% + 1 & só", type: "movie", ano: 2002 }];
-  assert.deepEqual((await noClaro("movie/7", { nome: "Harry Potter e a Câmara: 50% + 1 & só", ano: 2002 })).dados, { link: naPagina(7, "filme/harry-potter-e-a-camara-50-1-so") });
+  assert.deepEqual((await noClaro("movie/7", { nome: "Harry Potter e a Câmara: 50% + 1 & só", ano: 2002 })).dados, { link: naPagina(7, "filme/harry-potter-e-a-camara-50-1-so"), pede: "loja" });
   assert.deepEqual(procurados, ["Duna", "Dark", "Harry Potter e a Câmara: 50% + 1 & só"]);
   // Os detalhes, que pesam, só os das versões do filme, para saber até quando cada uma vale.
   assert.deepEqual(fichas, [[null, 2001, 2002, 2003, 1002004], ["details", 2001, 2002], [null, 2001, 2002, 2003, 1002004], [null, 7], ["details", 7]]);
+});
+
+test("o que a busca não acha, ou que lá tem o nome da temporada, é pedido pelo número", async () => {
+  catalogo = [{ id: 1017748440, title: "O Nome da Temporada", type: "tvshow", ano: 2020, canais: [HBO] }, { id: 1710624, title: "Duna", type: "movie", ano: 2021, ate: daqui(3) }];
+  assert.deepEqual((await noClaro("tv/224377", DUNA)).dados, { link: naPagina(1017748440, "series-programa-de-tv/o-nome-da-temporada"), pede: "HBO" });
+  assert.deepEqual((await noClaro("movie/17578", DUNA)).dados, { link: naPagina(1710624), pede: "loja" });
+  assert.deepEqual([procurados, fichas], [[], [[null, 1017748440], [null, 1710624], ["details", 1710624]]]);
+  // Saiu de lá: o servidor fica sem página, em vez de guardar uma que não existe.
+  [agora, catalogo] = [agora + 4 * UM_DIA, []];
+  assert.deepEqual((await noClaro("movie/17578", DUNA)).dados, { link: null, pede: null });
 });
 
 test("a página achada vale até vencer, no máximo por um mês, e a que falta, por uma semana", async () => {
@@ -122,7 +139,7 @@ test("só quem entrou pede, com o nome e o ano, e o site que não responde não 
   antesDeResponder = () => [403, {}];
   assert.deepEqual([(await noClaro("movie/438631", DUNA)).status, (await noClaro("movie/438631", DUNA)).dados], [502, { erro: "fora" }]);
   antesDeResponder = () => null;
-  assert.deepEqual((await noClaro("movie/438631", DUNA)).dados, { link: naPagina(2002) });
+  assert.deepEqual((await noClaro("movie/438631", DUNA)).dados, { link: naPagina(2002), pede: "HBO" });
   assert.equal(procurados.length, 3);
 });
 
@@ -136,10 +153,10 @@ async function relogio(minuto, app = ambiente) {
   agora = AS_OITO + minuto * UM_MINUTO;
   await servidor.scheduled({ scheduledTime: agora }, app);
 }
-/** As páginas do Claro que a lista tem, {id: endereço}, como o app as recebe na troca. */
-async function daLista(quem = dono) {
+/** O que a lista sabe de cada título no Claro, {id: o campo}, como o app o recebe na troca: o endereço da página ou o que ela pede. */
+async function daLista(quem = dono, campo = "link") {
   const { itens } = (await quem("POST", "trocar", { desde: 0, mudancas: [] })).dados;
-  return Object.fromEntries(itens.filter(({ dados }) => dados).map(({ id, dados }) => [id.split("/")[1], dados.onde?.assinatura?.find(({ s }) => s === "claro")?.link]));
+  return Object.fromEntries(itens.filter(({ dados }) => dados).map(({ id, dados }) => [id.split("/")[1], dados.onde?.assinatura?.find(({ s }) => s === "claro")?.[campo]]));
 }
 
 test("com o app fechado, o relógio põe a página nos títulos da lista, um por batida, e descansa quando não falta nenhum", async () => {
@@ -156,6 +173,7 @@ test("com o app fechado, o relógio põe a página nos títulos da lista, um por
   await relogio(1);
   const certas = { "filme-438631": naPagina(2002), "serie-70523": naPagina(1002004, "series-programa-de-tv/dark"), "filme-3": undefined, "filme-4": undefined, "manual-duna": undefined, "filme-6": undefined };
   assert.deepEqual(await daLista(), certas);
+  assert.deepEqual(Object.entries(await daLista(dono, "pede")).filter(([, pede]) => pede), [["filme-438631", "HBO"]]);
   assert.deepEqual([...procurados].sort(), ["Dark", "Duna"]);
 
   // Quem entra na lista é visto na volta do descanso, de 15 minutos.
@@ -172,16 +190,32 @@ test("a página que venceu é trocada pela que vale, e sai quando não há outra
   catalogo = [{ id: 1, title: "Duna", type: "movie", ano: 2021, canais: [HBO], ate: daqui(2) }];
   const t = filme(438631, "Duna", { topicos: ["Espaço"], onde: { assinatura: [{ s: "netflix", nome: "Netflix", link: "https://www.netflix.com/title/70136120" }, CLARO], aluguel: [{ s: "apple", nome: "Apple TV" }] } });
   await guardar(t);
-  const comALink = (link) => tituloConferido({ ...t, onde: { ...t.onde, assinatura: [t.onde.assinatura[0], { ...CLARO, link }] } });
+  const comALink = (link, pede = "HBO") => tituloConferido({ ...t, onde: { ...t.onde, assinatura: [t.onde.assinatura[0], { ...CLARO, link, pede }] } });
   const agoraNaLista = async () => (await dono("POST", "trocar", { desde: 0, mudancas: [] })).dados.itens[0].dados;
   const doDia = async (dia) => (await relogio(dia * 24 * 60), agoraNaLista());
   assert.deepEqual([await doDia(0), await doDia(1)], [comALink(naPagina(1)), comALink(naPagina(1))]);
   catalogo = [{ ...catalogo[0], id: 2, ate: daqui(20) }];
   assert.deepEqual([await doDia(2.1), procurados.length], [comALink(naPagina(2)), 2]);
   catalogo = [];
-  assert.deepEqual([await doDia(30), procurados.length], [comALink(null), 3]);
+  assert.deepEqual([await doDia(30), procurados.length], [comALink(null, null), 3]);
   await relogio(30 * 24 * 60 + 1);
   assert.equal(procurados.length, 3, "não achar também é resposta");
+});
+
+test("o título que já tem a página ganha o que ela pede, e o perde quando o canal passa a vir no plano", async () => {
+  const comAPagina = { onde: { assinatura: [{ ...CLARO, link: naPagina(1) }] } };
+  catalogo = [{ id: 1, title: "Duna", type: "movie", ano: 2021, canais: [HBO] }];
+  await guardar(filme(438631, "Duna", comAPagina));
+  const sabe = async () => [(await daLista())["filme-438631"], (await daLista(dono, "pede"))["filme-438631"]];
+  await relogio(0);
+  assert.deepEqual(await sabe(), [naPagina(1), "HBO"]);
+  catalogo = [{ ...catalogo[0], canais: [DO_PACOTE] }];
+  await relogio(29 * 24 * 60);
+  assert.deepEqual(await sabe(), [naPagina(1), "HBO"]);
+  await relogio(31 * 24 * 60);
+  assert.deepEqual(await sabe(), [naPagina(1), undefined]);
+  await relogio(31 * 24 * 60 + 1);
+  assert.equal(procurados.length, 2);
 });
 
 test("a mudança que a pessoa faz enquanto o site responde não se perde", async () => {
@@ -243,7 +277,8 @@ test("no app de outra pessoa, a página já achada serve, e só a lista dela mud
   await relogio(2, dela);
   assert.deepEqual(await daLista(ela), { "filme-438631": naPagina(2002), "serie-70523": naPagina(1002004, "series-programa-de-tv/dark") });
   assert.deepEqual([procurados, Object.keys(await daLista())], [["Duna", "Dark"], ["filme-438631"]]);
-  assert.deepEqual((await ela("GET", "claro/tv/70523?nome=Dark&ano=2017")).dados, { link: naPagina(1002004, "series-programa-de-tv/dark") });
-  assert.deepEqual((await noClaro("tv/70523", { nome: "Dark", ano: 2017 })).dados, { link: naPagina(1002004, "series-programa-de-tv/dark") });
+  const doDark = { link: naPagina(1002004, "series-programa-de-tv/dark"), pede: null };
+  assert.deepEqual((await ela("GET", "claro/tv/70523?nome=Dark&ano=2017")).dados, doDark);
+  assert.deepEqual((await noClaro("tv/70523", { nome: "Dark", ano: 2017 })).dados, doDark);
   assert.equal(procurados.length, 2);
 });

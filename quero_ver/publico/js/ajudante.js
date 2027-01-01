@@ -6,7 +6,7 @@
 
 import { avisar, h } from "./base.js";
 import { andamento, comecou, mesmoEpisodio, quemViu, sigla } from "./episodios.js";
-import { ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
+import { eDela, ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { estado, mudou, naLista } from "./nucleo.js";
 import { dadosDoServico, quemAbre, semRepetir } from "./servicos.js";
 import { pedirAoServidor } from "./servidor.js";
@@ -176,7 +176,7 @@ export function ondeNaTv(t) {
   const { meus } = estado.ajustes;
   const todos = ondeVer(t, meus);
   const deGraca = ondeDeGraca(t).map((s) => s.s);
-  const dela = todos.filter((s) => meus.includes(s.s) || deGraca.includes(s.s));
+  const dela = todos.filter((s) => eDela(s, meus) || deGraca.includes(s.s));
   return nosAplicativos([dela, todos, ondeAlugar(t)].find((l) => l.length) || []);
 }
 

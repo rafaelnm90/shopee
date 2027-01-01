@@ -67,20 +67,34 @@ test("onde nenhuma TV abre, nada vai, e a cota dos links não se gasta", async (
 
 test("a LG abre o que ela escolheu, mas o sorteio automático não conta com ela", () => assert.equal(passaNaTv(), false));
 
-test("no que é de graça, o servidor recebe o tempo com os comerciais e o do vídeo sem eles, que é o que a TV conta", async (teste) => {
+/** O que o servidor recebe quando a pessoa vai ver algo na TV: `aoVer(fazer)` é {partes, servicos…}. */
+function noServidor(teste) {
   const foram = [];
   globalThis.location = { origin: "https://app.exemplo.invalid" };
   globalThis.document = { hidden: true };
   // Só o que vai interessa: sem resposta, o app não segue perguntando.
   teste.mock.method(globalThis, "fetch", async (_, { body } = {}) => (body && foram.push(JSON.parse(body)), Response.json({ erro: "fora" }, { status: 503 })));
-  const tempos = async (fazer) => {
+  return async (fazer) => {
     foram.length = 0;
     fazer();
     while (!foram.some(({ partes }) => partes)) await new Promise((pronto) => setTimeout(pronto, 1));
-    return foram.find(({ partes }) => partes).partes.map(({ episodio, ms, semIntervalos }) => [episodio, ms / 60_000, semIntervalos === undefined ? null : semIntervalos / 60_000]);
+    return foram.find(({ partes }) => partes);
   };
+}
+
+test("no que é de graça, o servidor recebe o tempo com os comerciais e o do vídeo sem eles, que é o que a TV conta", async (teste) => {
+  const aoVer = noServidor(teste);
+  const tempos = async (fazer) => (await aoVer(fazer)).partes.map(({ episodio, ms, semIntervalos }) => [episodio, ms / 60_000, semIntervalos === undefined ? null : semIntervalos / 60_000]);
   const deGraca = { ...SERIE, duracao: 20, onde: { gratis: [{ s: "hbomax", nome: "HBO Max" }] } };
   assert.deepEqual(await tempos(() => foiVerNaTv(deGraca)), [[2, 23, 20], [3, 23, 20]]);
   assert.deepEqual(await tempos(() => trocarEpisodio(deGraca, { temporada: 1, episodio: 3 })), [[3, 23, 20]]);
   assert.deepEqual(await tempos(() => foiVerNaTv(SERIE)), [[2, 22, null], [3, 22, null]]);
+});
+
+test("na TV, a série é esperada nos streamings da pessoa, e não no Claro tv+ em que ela pede um canal à parte", async (teste) => {
+  const aoVer = noServidor(teste);
+  estado.ajustes.meus = ["hbomax", "claro"];
+  const ondeVai = async (...assinatura) => (await aoVer(() => foiVerNaTv({ ...SERIE, onde: { assinatura } }))).servicos.map(({ s }) => s);
+  const claro = (pede) => ({ s: "claro", nome: "Claro tv+", ...(pede && { pede }) });
+  assert.deepEqual([await ondeVai(claro("HBO"), HBO), await ondeVai(claro(), HBO), await ondeVai(claro("HBO"))], [["hbomax"], ["claro", "hbomax"], ["claro"]]);
 });

@@ -435,15 +435,14 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   return responder({ desde, parados });
 }
 
-/** A página de um título ("movie/438631") no Claro tv+, que o app pede pelo nome, com o original, e pelo ano: {link}. */
+/** A página de um título ("movie/438631") no Claro tv+ e o que ele pede lá, {link, pede}: o app diz o nome, com o original, e o ano. */
 async function noClaro(titulo, busca, ambiente) {
   const quem = { nome: busca.get("nome"), original: busca.get("original"), ano: Number(busca.get("ano")) };
   if (!quem.nome || !quem.ano) throw new Recusa(400, "pedido");
-  const link = await paginaNoClaro(ambiente, comum(ambiente), titulo, quem).catch((erro) => {
+  return responder(await paginaNoClaro(ambiente, comum(ambiente), titulo, quem).catch((erro) => {
     console.error("página do Claro não achada:", erro.message);
     throw new Recusa(502, "fora");
-  });
-  return responder({ link });
+  }));
 }
 
 /** A sinopse em português de um título ("tv/711"): no GET, a que já está guardada; no POST, a que a IA escreve com os artigos que o celular leu. */

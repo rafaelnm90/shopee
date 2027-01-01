@@ -18,7 +18,7 @@ const imagem = (v) => (typeof v === "string" && /^\/[\w.-]+$/.test(v) ? v : null
 const servicos = (v) =>
   (Array.isArray(v) ? v : [])
     .filter((s) => typeof s?.s === "string" && typeof s.nome === "string")
-    .map((s) => semVazios({ s: s.s.slice(0, 60), nome: s.nome.slice(0, 60), logo: imagem(s.logo), canal: texto(40)(s.canal), link: paginaNoServico(s, s.link) }));
+    .map((s) => semVazios({ s: s.s.slice(0, 60), nome: s.nome.slice(0, 60), logo: imagem(s.logo), canal: texto(40)(s.canal), link: paginaNoServico(s, s.link), pede: texto(40)(s.pede) }));
 
 const onde = (v) => {
   if (!v || typeof v !== "object") return null;
