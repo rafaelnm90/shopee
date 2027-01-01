@@ -51,6 +51,17 @@ def test_a_estrela_parada_no_canto_e_achada_em_qualquer_tamanho(lado, x, y):
     assert achada["tem"] is True and achada["lugar"][:2] == pytest.approx([x, y], abs=0.015)
 
 
+def test_no_lugar_em_que_a_ferramenta_a_desenha_a_nota_menor_ja_basta(monkeypatch):
+    # O ralador de 01/01/2027: a estrela à vista, no ponto exato da ferramenta, com a nota logo abaixo do corte.
+    fraca = _com(_cena(), estrela_da_ia.desenho(13), 0.932, 0.962)
+    fora = _com(_cena(), estrela_da_ia.desenho(13), 0.8, 0.962)
+    monkeypatch.setattr(estrela_da_ia, "NOTA_MINIMA", 1.01)
+    assert estrela_da_ia.achar(fraca)["tem"] is True
+    assert estrela_da_ia.achar(fora)["tem"] is False
+    monkeypatch.setattr(estrela_da_ia, "LUGAR_DELA", (0.5, 0.5))
+    assert estrela_da_ia.achar(fraca)["tem"] is False
+
+
 def test_o_que_nao_e_a_estrela_nao_conta():
     cena = _cena()
     assert estrela_da_ia.achar(cena)["tem"] is False

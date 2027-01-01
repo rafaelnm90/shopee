@@ -9,7 +9,8 @@ vídeo não a viu num colar de 28/12/2026. Usado pelo assistente_shopee_video, t
 Como acha: em vários quadros, o canto sem o que muda devagar (o fundo borrado sai), comparado com o desenho da estrela em cada tamanho.
 Ela está sempre no mesmo lugar e clareia o que há embaixo; o brilho e a estampa do produto andam com a câmera. Nos 59 vídeos de origem
 medidos em 28/12/2026, a única nota alta (0,95) foi a de uma estrela de verdade, e a maior das outras, 0,71; desenhada por cima deles,
-ela foi achada em 53, e nos outros o fundo claro ou parado a escondia.
+ela foi achada em 53, e nos outros o fundo claro ou parado a escondia. No ponto e no tamanho em que a ferramenta a desenha, uma
+nota menor já basta (LUGAR_DELA, NOTA_NO_LUGAR).
 
 Programa à parte, com prioridade baixa, para o OpenCV ficar fora da memória dos robôs:
 
@@ -37,6 +38,10 @@ FUNDO = 9                               # o borrado que leva o fundo embora
 # losango parado no canto fica em 0,81 na média, e uma estrela de cinco pontas, em 0,73.
 NOTA_MINIMA, NOTA_DE_CADA_UM = 0.84, 0.45
 CLAREIA = 3                             # quanto ela fica mais clara do que a volta, de 0 a 255
+# Onde a ferramenta costuma desenhá-la: o meio dela, de 0 a 1 da tela, e o tamanho, em px do quadro olhado. Ali, parada em todos os quadros,
+# a nota menor já basta: em 01/01/2027, um ralador com a estrela à vista ficou em 0,80 no ponto exato, e em nenhum dos outros 28 vídeos
+# medidos a melhor nota caiu ali. Nos outros lugares, um losango passaria com ela.
+LUGAR_DELA, PERTO_DO_LUGAR, TAMANHOS_ALI, NOTA_NO_LUGAR = (0.932, 0.962), 0.012, (13, 15), 0.75
 ESPERA = 60
 LIGADO = True                           # desligado nos testes, menos nos daqui
 VIDEOS_LEMBRADOS = 8
@@ -105,10 +110,12 @@ def achar(quadros):
     no_meio = float(np.median([cv2.matchTemplate(canto[y:y + lado, x:x + lado], molde, cv2.TM_CCOEFF_NORMED)[0, 0] for canto in cantos]))
     ali = media[y:y + lado, x:x + lado]
     clareia = float(ali[molde > 0.9].mean() - ali[molde < 0.02].mean())
-    return {"tem": bool(nota >= NOTA_MINIMA and no_meio >= NOTA_DE_CADA_UM and clareia >= CLAREIA), "nota": round(float(nota), 3),
+    meio = (x + esquerda + lado / 2) / largura, (y + topo + lado / 2) / altura
+    no_lugar = lado - 2 * BORDA in TAMANHOS_ALI and all(abs(ali - dela) <= PERTO_DO_LUGAR for ali, dela in zip(meio, LUGAR_DELA))
+    minima = NOTA_NO_LUGAR if no_lugar else NOTA_MINIMA
+    return {"tem": bool(nota >= minima and no_meio >= NOTA_DE_CADA_UM and clareia >= CLAREIA), "nota": round(float(nota), 3),
             "no_meio": round(no_meio, 3), "clareia": round(clareia, 1),
-            "lugar": [round((x + esquerda + lado / 2) / largura, 3), round((y + topo + lado / 2) / altura, 3),
-                      round((lado - 2 * BORDA) / min(largura, altura), 3)]}
+            "lugar": [round(meio[0], 3), round(meio[1], 3), round((lado - 2 * BORDA) / min(largura, altura), 3)]}
 
 
 def _quadros(video):

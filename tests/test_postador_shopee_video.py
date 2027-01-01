@@ -6,7 +6,7 @@ import os
 import pytest
 
 import postador_shopee_video as ps
-from conftest import inserir
+from conftest import consultar, inserir
 
 # O robô no meio do curso: com ele terminado (CURSO_EM_ANDAMENTO = False), estes testes continuam valendo (conftest).
 pytestmark = pytest.mark.usefixtures("curso_em_andamento")
@@ -2812,9 +2812,68 @@ def test_o_que_mudou_em_cada_recusa_vai_ao_registro_so_com_a_palavra_fixa(monkey
     monkeypatch.setattr(ps.registro_processos, "registrar", lambda *dados, **_mais: anotados.append(dados[1:]))
     assert not ps.ia_confere_produto({"arquivo": "v.mp4", "link": "x"}, [], avisar=False)[0]
     assert not ps.ia_confere_produto({"arquivo": "v.mp4", "link": "x"}, [], avisar=False)[0]
-    assert anotados == [(ps.PROCESSO_DO_QUE_MUDOU, "cor", "1ª vez"), (ps.PROCESSO_DO_QUE_MUDOU, "não disse", "2ª vez")]
+    assert anotados == [(ps.PROCESSO_DO_QUE_MUDOU, "cor", "1ª vez"), (ps.PROCESSO_DOS_QUADROS, "sem resposta da IA", "só modelos bons"),
+                        (ps.PROCESSO_DO_QUE_MUDOU, "não disse", "2ª vez")]
     import checkup
     assert checkup.classificado("shopee_video", ps.PROCESSO_DO_QUE_MUDOU)
+
+
+@pytest.mark.parametrize("comparacao, segunda, video_ia, confere, olhadas, registro", [
+    # Os quadros mostram uma peça que não é a do anúncio: fica de lado, sem a IA assistir ao vídeo de novo.
+    ({"iguais": ["azul"], "diferentes": ["40 ventosas no vídeo e 24 na foto", "a luz"]}, [("40 ventosas no vídeo e 24 na foto", "o número muda")],
+     False, False, 1, "outro produto"),
+    ({"iguais": ["azul"], "diferentes": ["a mão mexe nos lápis"]}, [], False, True, 1, "nada de outro"),
+    ({"iguais": ["azul"], "diferentes": []}, "não é pedida", False, True, 1, "nada de outro"),
+    # Sem a resposta dela, na comparação ou na segunda olhada, a 2ª vez é a IA assistindo ao vídeo, como antes de 01/01/2027.
+    ({}, "não é pedida", False, True, 2, "sem resposta da IA"),
+    ({"iguais": ["azul"], "diferentes": ["a alça"]}, None, False, True, 2, "sem resposta da IA"),
+    # O vídeo de IA do dia já foi comparado com a foto no Flow.
+    ("não é pedida", "não é pedida", True, True, 2, None)])
+def test_a_2a_conferencia_sao_os_quadros_ao_lado_da_foto_do_anuncio(monkeypatch, comparacao, segunda, video_ia, confere, olhadas, registro):
+    # 01/01/2027: 7 de 29 vídeos já mandados ao Rafael eram de outro produto, e a IA tinha assistido a cada um duas vezes.
+    vistas, avisos = [], []
+
+    def dos_quadros(arquivo, editado):
+        assert (arquivo, editado) == ("v.mp4", False)                            # o vídeo da fonte, olhado desde o começo
+        return [b"q1", b"q2"]
+
+    async def comparar(quadros, foto, nome):
+        assert (quadros, foto, nome) == ([b"q1", b"q2"], b"foto", "Ventosas de silicone") and comparacao != "não é pedida"
+        return comparacao
+
+    async def segunda_olhada(quadros, foto, nome, diferentes):
+        assert (quadros, foto, diferentes) == ([b"q1", b"q2"], b"foto", comparacao["diferentes"]) and segunda != "não é pedida"
+        return segunda
+
+    async def assistir(arquivo, prompt, imagens=None):
+        assert ps.api_gemini._melhores.get() is not None                         # os modelos bons das duas chaves antes dos leves
+        ps.api_gemini._anotar_quem_respondeu("gemini-3-flash-preview")
+        vistas.append(imagens)
+        return '{"confere": true, "motivo": "é igual"}'
+    monkeypatch.setattr(ps.apelacoes, "quadros_do_video", dos_quadros)
+    monkeypatch.setattr(ps.apelacoes, "comparar", comparar)
+    monkeypatch.setattr(ps.apelacoes, "segunda_olhada", segunda_olhada)
+    monkeypatch.setattr(ps.api_gemini, "analisar_video_gemini", assistir)
+    monkeypatch.setattr(ps, "nome_do_produto", lambda video: "Ventosas de silicone")
+    monkeypatch.setattr(ps, "foto_do_produto", lambda video: b"foto")
+    monkeypatch.setattr(ps.replicas, "suspeita", nao_suspeita)
+    monkeypatch.setattr(ps.avisar_rafael, "mandar_texto", avisos.append)
+    video, vistos = {"arquivo": "v.mp4", "link": "x", **({"video_ia": True} if video_ia else {})}, []
+    ok, motivo = ps.ia_confere_produto(video, vistos)
+    assert ok is confere and len(vistas) == olhadas
+    if not confere:
+        assert motivo == ps.MOTIVO_OUTRO_PRODUTO + " (pelos quadros; aviso no privado)"
+        assert vistos[-1] == "pelos quadros: 40 ventosas no vídeo e 24 na foto (o número muda)"
+        assert len(avisos) == 1 and "O que a IA viu, pelos quadros: 40 ventosas no vídeo e 24 na foto" in avisos[0]
+        assert video["comparacao"] == {"link": "x", **comparacao}
+    assert consultar("SELECT resultado, detalhe, ok FROM registro_processos WHERE processo = ?", ps.PROCESSO_DOS_QUADROS) == (
+        registro and (registro, "com modelo leve", None))
+    import checkup
+    assert checkup.classificado("shopee_video", ps.PROCESSO_DOS_QUADROS)
+
+
+async def nao_suspeita(*_dados):
+    return False
 
 
 def test_outra_capacidade_ou_medida_e_outro_modelo_na_troca_e_nos_produtos_a_mais(monkeypatch):
@@ -3980,10 +4039,17 @@ def test_ajudante_que_nao_instala_guarda_a_tela_e_tira_so_a_janela_da_instalacao
 # --- As amostras da conferência do produto (video_ia.yml, "conferencia-amostras") ---
 
 def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeypatch, tmp_path, capsys):
-    # A mudança no pedido da conferência é vista antes de ir ao ar: os próximos vídeos da fonte, com a foto do anúncio e
-    # o que a IA viu em cada um, no caso do Claude; no log, só números.
-    pasta, fonte = tmp_path / "caso", []
+    # A mudança no pedido da conferência é vista antes de ir ao ar: o que os modelos bons respondem ao pedido de hoje, à comparação dos
+    # quadros com a foto do anúncio e ao pedido em teste, nos cadernos guardados e nos próximos vídeos da fonte, no caso do Claude; no
+    # log, só números.
+    import caderno_da_edicao as caderno
+    pasta, fonte, guardado = tmp_path / "caso", [], tmp_path / "cadernos" / "20270101-113743-assistente"
     pasta.mkdir()
+    guardado.mkdir(parents=True)
+    (guardado / caderno.DADOS).write_text(json.dumps({"produto": "Ralador Segredo"}), encoding="utf-8")
+    (guardado / caderno.VIDEO).write_bytes(b"video")
+    (guardado / caderno.FOTO).write_bytes(b"foto do ralador")
+    monkeypatch.setattr(caderno, "PASTA", str(tmp_path / "cadernos"))
     for numero in range(6):
         (tmp_path / f"{numero}.mp4").write_bytes(b"video")
         fonte.append((str(numero), str(tmp_path / f"{numero}.mp4"),
@@ -3995,43 +4061,58 @@ def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeyp
     folhas = []
     monkeypatch.setattr(ps.videos, "folha_de_quadros",
                         lambda arquivo, destino, **mais: folhas.append(os.path.basename(destino)))
-    # A comparação dos quadros com a foto do anúncio: o 3º não abre.
-    monkeypatch.setattr(ps.apelacoes, "quadros_do_video",
-                        lambda arquivo: [] if arquivo.endswith("4.mp4") else [os.path.basename(arquivo).encode()])
+    # O 3º da fonte não abre; os dois pedidos dos quadros olham o vídeo desde o começo, e o em teste, com mais quadros, maiores.
+    pedidos = []
+
+    def quadros_do_video(arquivo, quantos=6, largura=480, editado=True):
+        assert not editado
+        return [] if arquivo.endswith("4.mp4") else [f"{os.path.basename(arquivo)} {numero} {largura}".encode() for numero in range(quantos)]
+    monkeypatch.setattr(ps.apelacoes, "quadros_do_video", quadros_do_video)
+    monkeypatch.setattr(ps.apelacoes, "lado_a_lado", lambda foto, quadro: foto + b" e " + quadro)
+
+    def respondeu(modelo):
+        assert ps.api_gemini._melhores.get().so_eles          # os leves ficam de fora da medição
+        ps.api_gemini._anotar_quem_respondeu(modelo)
 
     async def comparar(quadros, foto, nome):
-        assert (foto, nome) == (b"foto", "Manta Segredo")
-        return {"iguais": ["azul"], "diferentes": ["a franja"] if quadros == [b"3.mp4"] else []}
-    monkeypatch.setattr(ps.apelacoes, "comparar", comparar)
-    respostas = {"0": (True, "a IA confere 2 vezes"), "3": (False, f"{ps.MOTIVO_OUTRO_PRODUTO} (1ª vez)"),
-                 "4": (False, "a IA não respondeu à conferência (1ª vez): parado")}
-
-    def conferir(video, vistos, avisar=True):
-        assert avisar is False
         # O vídeo de antes já está guardado: a amostra cortada pelo tempo da ação não perde o que fez (28/12/2026, às 5h48).
         assert not folhas or len(json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))) == len(folhas)
-        vistos.append("a manta azul")
-        return respostas[video["link"][-1]]
+        respondeu("bom-1")
+        return {"iguais": ["azul"], "diferentes": [] if quadros[0].startswith(b"0.mp4") else ["a franja"]}
 
-    async def textos(arquivo, nome=""):
-        # O 2º fica contra as diretrizes, e o 3º, sem a resposta da IA.
-        numero = os.path.basename(arquivo)[0]
-        return {"0": {"titulo": "Manta", "violacao": False, "motivo": "", "feito_por_ia": True, "sinal_ia": "seis dedos"},
-                "3": {"titulo": "", "violacao": True, "motivo": "produto proibido"}}.get(numero)
+    async def segunda_olhada(quadros, foto, nome, diferentes):
+        assert diferentes == ["a franja"]
+        respondeu("bom-2")
+        return [("a franja", "a da foto é curta")] if "Ralador" in nome else []
 
-    monkeypatch.setattr(ps, "ia_confere_produto", conferir)
-    monkeypatch.setattr(ps.assistente, "textos_do_video", textos)
-    # O sem link e o sem a foto do anúncio ficam de fora, e a conta para no máximo.
+    async def analisar(arquivo, prompt, imagens=None):
+        assert imagens == [(b"foto do ralador" if "Ralador" in prompt else b"foto", "image/jpeg")]
+        respondeu("bom-1")
+        return None if arquivo.endswith("3.mp4") else json.dumps({"confere": True})
+
+    async def gerar(prompt, imagens=None):
+        pedidos.append((prompt, imagens))
+        respondeu("bom-3")
+        return json.dumps({"outro_produto": "Ralador" in prompt})
+    monkeypatch.setattr(ps.apelacoes, "comparar", comparar)
+    monkeypatch.setattr(ps.apelacoes, "segunda_olhada", segunda_olhada)
+    monkeypatch.setattr(ps.api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(ps.api_gemini, "gerar_texto_gemini", gerar)
+    monkeypatch.setattr(ps, "CONFERENCIA_EM_TESTE", "a foto e o quadro de {nome}")
+    # O sem link e o sem a foto do anúncio ficam de fora, e a conta da fonte para no máximo.
     assert ps.amostras_da_conferencia(maximo=3) == 0
     guardadas = json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))
-    assert [(amostra["confere"], amostra["vistos"]) for amostra in guardadas] == [
-        (True, ["a manta azul"]), (False, ["a manta azul"]), (False, ["a manta azul"])]
-    assert folhas == ["video_1.jpg", "video_2.jpg", "video_3.jpg"]
-    assert (pasta / "anuncio_3.jpg").read_bytes() == b"foto"
+    assert [(amostra["de_onde"], amostra["hoje"]["resposta"], (amostra["comparacao"]["resposta"] or {}).get("segunda"),
+             amostra["em_teste"]["resposta"]) for amostra in guardadas] == [
+        ("20270101-113743-assistente", {"confere": True}, [["a franja", "a da foto é curta"]], {"outro_produto": True}),
+        ("fonte", {"confere": True}, [], {"outro_produto": False}), ("fonte", None, [], {"outro_produto": False}),
+        ("fonte", {"confere": True}, None, None)]
+    assert guardadas[0]["comparacao"]["modelos"] == ["bom-1", "bom-2"] and guardadas[1]["em_teste"]["modelos"] == ["bom-3"]
+    assert pedidos[0] == ("a foto e o quadro de Ralador Segredo", [
+        (f"foto do ralador e video.mp4 {numero} 720".encode(), "image/jpeg") for numero in (1, 3, 5, 7)])
+    assert folhas == ["video_1.jpg", "video_2.jpg", "video_3.jpg", "video_4.jpg"]
+    assert (pasta / "anuncio_1.jpg").read_bytes() == b"foto do ralador" and (pasta / "anuncio_4.jpg").read_bytes() == b"foto"
     log = capsys.readouterr().out
-    assert [amostra["violacao"] for amostra in guardadas] == ["", "produto proibido", ""]
-    assert "1 de 3 vídeo(s) com o produto do anúncio, 1 com outro produto, 1 sem resposta; 1 contra as diretrizes" in log
-    assert [(amostra["feito_por_ia"], amostra["sinal_ia"]) for amostra in guardadas] == [(True, "seis dedos"), (False, ""), (False, "")]
-    assert [amostra["comparacao"].get("diferentes") for amostra in guardadas] == [[], ["a franja"], None]
-    assert "1 feito(s) por IA; pelos quadros, 1 com algo que não bate com a foto, 1 sem a comparação" in log
+    assert ("Conferência de 4 vídeo(s): hoje, 0 de outro produto e 1 sem resposta; pelos quadros, 1 de outro produto e 1 sem resposta; em "
+            "teste, 1 de outro produto e 1 sem resposta; os modelos: bom-1 7, bom-3 3, bom-2 2") in log
     assert "Segredo" not in log

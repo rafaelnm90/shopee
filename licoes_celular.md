@@ -603,6 +603,22 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     mexendo, ela nunca saía, e a leitura foi às 200 telas do limite, 17 minutos parada na 2ª página. **Regra:** esperar a tela parar só serve
     com um limite curto, e o que dá para ler por fora do celular se lê por fora: do documento do Google, o robô guarda as 3 primeiras telas,
     e o Claude lê o documento inteiro, com todas as guias, pelo endereço.
+106. **O link quebrado não dá erro: o Chrome abre a Nova guia (01/01/2027, 13h50).** Na página de duas aulas havia um link escrito errado, sem site
+    nenhum no endereço. O Chrome não mostrou página de erro: ficou na Nova guia, e o robô leu seis telas de atalhos e notícias como se fossem
+    a página do link. **Regra:** o endereço é conferido antes de abrir, e o que não leva a um site fica só anotado. A Nova guia na frente
+    depois de abrir um link quer dizer que ele não levou a lugar nenhum, e nada dela é lido nem guardado (`nova_guia_na_frente`).
+
+107. **A mesma aula não prende o celular (01/01/2027, 16h08).** Na lista, a folha do dia do curso 30 tem o rótulo de documento, e a página dela
+    mostra uma imagem do professor no lugar do leitor de PDF. O robô esperou o leitor, desistiu duas vezes, parou e começou de novo pela
+    mesma aula, por uma hora, com 27 esperando depois dela. **Regra:** o rótulo da lista diz o tipo do arquivo, e não como a página o mostra:
+    sem o leitor, a imagem larga da página é o documento, guardada com a foto de cada tela (`imagem_no_lugar_do_pdf`). E a aula que não abre
+    duas vezes seguidas fica para a vez seguinte, com as outras andando (`AULAS_DEIXADAS`): só duas aulas diferentes sem abrir, uma depois
+    da outra, param a vez, porque aí é o site.
+
+108. **O link da aula abre com as contas do Rafael já entradas (01/01/2027, 15h20).** O texto de uma aula levava ao site do afiliado da Shopee, e o
+    robô o abriu como qualquer página: no Chrome do Motorola ele já abre na conta do Rafael, com o que é só dele à vista. As cópias foram
+    apagadas no mesmo dia. **Regra:** "só para ver" não vale para uma página da conta dele. O link que leva a uma delas fica só anotado
+    (`NUNCA_ABERTOS`), e a barra de endereço é conferida depois de abrir, porque o link curto só diz aonde vai depois de chegar.
 
 ## O que deu certo e vale repetir
 

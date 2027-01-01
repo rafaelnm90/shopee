@@ -2549,6 +2549,22 @@ def _pede_o_resto(palavras):
     return fim[-1] in NAO_FECHAM_O_CORTE
 
 
+# O acento que a palavra não tem: num vídeo de protetor solar (01/01/2027), a pessoa diz que ele é "super fluido", e a legenda
+# saiu "super fluído". A revisão da ortografia pela IA não passa pelas legendas da fala.
+ACENTO_A_MAIS = {"fluído": "fluido", "fluída": "fluida", "gratuíto": "gratuito", "gratuíta": "gratuita", "ítem": "item",
+                 "íten": "iten", "côco": "coco", "idéia": "ideia", "jóia": "joia", "bóia": "boia"}
+
+
+def _sem_o_acento_a_mais(texto):
+    """O texto sem o acento que a palavra não tem (ACENTO_A_MAIS), no singular e no plural, nas mesmas letras grandes ou pequenas."""
+    import re
+
+    def certa(achado):
+        palavra, sem_ele = achado[0], ACENTO_A_MAIS[achado[0].lower()]
+        return sem_ele.upper() if palavra.isupper() else sem_ele.capitalize() if palavra[0].isupper() else sem_ele
+    return re.sub(r"\b(?:" + "|".join(ACENTO_A_MAIS) + r")(?=s?\b)", certa, texto, flags=re.I)
+
+
 def _so_letras(texto, maximo):
     """
     O texto da IA só com letras, números e pontuação simples (a fonte não tem emoji), até
@@ -2556,7 +2572,7 @@ def _so_letras(texto, maximo):
     numa que pede outra depois dela (_pede_o_resto).
     """
     import re
-    limpo = " ".join(re.sub(r"[^\w\s.,!?%/+\-:()]", " ", texto or "").split())
+    limpo = _sem_o_acento_a_mais(" ".join(re.sub(r"[^\w\s.,!?%/+\-:()]", " ", texto or "").split()))
     if len(limpo) <= maximo:
         return limpo
     palavras = limpo[:maximo].rsplit(" ", 1)[0].rstrip(" ,.-:").split()

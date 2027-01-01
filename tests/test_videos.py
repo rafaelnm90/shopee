@@ -1286,3 +1286,51 @@ def test_a_copia_leve_e_menor_e_leva_o_som(tmp_path):
     assert videos.tamanho_do_quadro(str(leve)) == (540, 960) and videos.tem_audio(str(leve))
     assert abs(videos.duracao(str(leve)) - 2) < 0.2 and leve.stat().st_size < grande.stat().st_size
     assert not videos.copia_leve(str(tmp_path / "sumiu.mp4"), str(tmp_path / "nada.mp4"))
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="sem o ffmpeg")
+@pytest.mark.parametrize("ritmo, filtro, nasceu", [
+    (24, "", True),                                         # como a ferramenta de IA o fez
+    (24, "fps=30", True),                                   # posto em 30 pelo editor, com um quadro repetido a cada cinco
+    (30, "", False),                                        # a câmera do celular
+    (25, "fps=30", False),                                  # outra câmera, a 25: o repetido vem a cada seis
+    (30, "tpad=stop_mode=clone:stop_duration=3", False)])   # o filmado que acaba parado
+def test_o_video_que_nasceu_a_24_quadros_por_segundo_e_o_de_ia(tmp_path, ritmo, filtro, nasceu):
+    # Os feitos por IA da fonte iam como filmados, sem o Rótulo de IA e sem cada detalhe comparado com o anúncio.
+    arquivo = str(tmp_path / "video.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=216x384:rate={ritmo}:duration=5",
+                    "-vf", filtro or "null", "-fps_mode", "passthrough", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", arquivo],
+                   check=True)
+    assert videos.nasceu_a_24(arquivo) is nasceu
+
+
+def test_o_anuncio_filmado_e_montado_com_cortes_rapidos_nao_conta_como_de_ia(monkeypatch):
+    # A máscara de cabelo de 01/01/2027: salão de verdade, montada a 24, com três cenas de menos de meio segundo em fila. Os de IA seguram
+    # cada cena; a emenda de 0,07 s no fim de um deles, sozinha, não conta.
+    monkeypatch.setattr(videos, "nasceu_a_24", lambda caminho: caminho != "filmado a 30.mp4")
+    monkeypatch.setattr(videos, "duracao", lambda caminho: 8.08)
+    trocas = {"mascara.mp4": [(1.53, 1.54), (3.07, 3.08), (5.07, 5.08), (5.46, 5.47), (5.93, 5.96), (6.33, 6.33)],
+              "ia.mp4": [(0.8, 0.8), (1.9, 1.9)], "uma cena.mp4": [], "emenda no fim.mp4": [(8.01, 8.01)], "filmado a 30.mp4": []}
+    monkeypatch.setattr(videos, "trocas_de_cena", lambda caminho: trocas[caminho])
+    assert {caminho: videos.no_ritmo_da_ia(caminho) for caminho in trocas} == {
+        "mascara.mp4": False, "ia.mp4": True, "uma cena.mp4": True, "emenda no fim.mp4": True, "filmado a 30.mp4": False}
+
+
+def test_o_arquivo_que_nao_abre_nao_diz_que_nasceu_a_24(tmp_path):
+    (tmp_path / "ruim.mp4").write_bytes(b"nada")
+    assert videos.nasceu_a_24(str(tmp_path / "ruim.mp4")) is False
+
+
+@pytest.mark.parametrize("saltos, nasceu", [
+    ([5] * 20, True), ([6, 4] * 10, True),              # o gabinete de 01/01/2027, que perdeu quadros em outro editor
+    ([5] * 12 + [18] + [5] * 12, True),                 # com uma cena parada no meio
+    ([10, 5, 25, 5, 15, 5, 20, 5], True),               # o que quase não se mexe, e só alguns repetidos aparecem
+    ([6] * 20, False), ([6, 12] * 10, False),           # os filmados a 25
+    ([6, 3, 5, 4, 7] * 8, False),                       # o filmado que repete sem passo certo (as placas do pack)
+    ([5] * 3 + [60], False), ([], False)])
+def test_o_repetido_a_cada_cinco_quadros_diz_que_o_video_nasceu_a_24(saltos, nasceu):
+    np = pytest.importorskip("numpy")
+    muda = np.full(sum(saltos) + 12, 3.0)
+    for lugar in np.cumsum([4, *saltos]) if saltos else []:
+        muda[lugar] = 0.05
+    assert videos._repete_como_24(muda) is nasceu

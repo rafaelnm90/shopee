@@ -198,3 +198,24 @@ def test_a_conta_da_fila_diz_so_os_numeros(monkeypatch, capsys):
     assert capsys.readouterr().out == (
         f"Vídeos medidos: 4; sem defeito: 1; {origem.IMAGEM}: 2; {origem.FOTO}: 2; {origem.FALA}: 0; pulados: 1, e no pedido na hora: 2; "
         "a imagem começa mais de 0,05 s depois do som em 1, o maior com 0.13 s\n")
+
+
+def test_o_ritmo_de_cada_video_vai_num_caso_com_a_folha_dele(monkeypatch, tmp_path, capsys):
+    # Antes de o ritmo de 24 dizer que um vídeo é de IA, o Claude olha os da fila um por um; no log, só números.
+    import casos_robo
+    import encurta_video
+    import pack_de_videos
+    import videos_dos_campeoes
+    caso, do_pack = tmp_path / "caso", tmp_path / "pack"
+    caso.mkdir()
+    do_pack.mkdir()
+    (do_pack / "segredo.mp4").write_bytes(b"video")
+    monkeypatch.setattr(casos_robo, "guardar", lambda *args, **mais: str(caso))
+    monkeypatch.setattr(encurta_video, "_candidatos", lambda: [(None, "")] + [(_video(f"{nome}.mp4"), "") for nome in ("ia", "filmado", "resto")])
+    monkeypatch.setattr(pack_de_videos, "PASTA", str(do_pack))
+    monkeypatch.setattr(videos_dos_campeoes, "PASTA", str(tmp_path / "sem_pasta"))
+    monkeypatch.setattr(videos, "no_ritmo_da_ia", lambda arquivo: arquivo.endswith("ia.mp4"))
+    monkeypatch.setattr(videos, "folha_de_quadros", lambda arquivo, destino, **mais: open(destino, "wb").close())
+    assert origem.ver_o_ritmo(2) == 0
+    assert sorted(os.listdir(caso)) == ["fonte_01_24.jpg", "fonte_02_30.jpg", "pack_01_30.jpg"]
+    assert capsys.readouterr().out == "Nasceram a 24 quadros por segundo: fonte: 1 de 2; pack: 0 de 1; campeoes: 0 de 0\n"

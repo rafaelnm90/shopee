@@ -1669,25 +1669,28 @@ def logo_que_tira(textos, fonte):
 # PROMPT) e, desde 23/12/2026, também a marca que a ferramenta grava no arquivo (videos.marca_de_ia): os vídeos de IA de
 # agora parecem filmados, e ela deixou passar um com o disco da serra trocado. Desde 28/12/2026, também a estrela que a ferramenta do
 # Google desenha no canto da imagem (estrela_da_ia), que fica quando o vídeo passa por um editor. Desde 31/12/2026, também o aviso que o
-# próprio criador escreve ("Feito por IA", texto_do_criador). Decisões do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+# próprio criador escreve ("Feito por IA", texto_do_criador). Desde 01/01/2027, também o ritmo de 24 quadros por segundo em que ele
+# nasceu (videos.no_ritmo_da_ia). Decisões do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_FEITO_POR_IA = "vídeo da fonte: feito por IA"
 SINAL_DO_ARQUIVO = "o arquivo do vídeo traz a marca da ferramenta de IA que o fez"
 SINAL_DA_ESTRELA = "o canto da imagem traz a estrela da ferramenta de IA que o fez"
 SINAL_DO_AVISO = "o criador escreveu no próprio vídeo que ele foi feito por IA"
+SINAL_DO_RITMO = "o vídeo nasceu a 24 quadros por segundo, como os que uma IA faz (o celular grava a 30)"
 SINAIS_NO_REGISTRO = {SINAL_DO_ARQUIVO: "pela marca no arquivo", SINAL_DA_ESTRELA: "pela estrela na imagem",
-                      SINAL_DO_AVISO: "pelo aviso escrito no vídeo"}
+                      SINAL_DO_AVISO: "pelo aviso escrito no vídeo", SINAL_DO_RITMO: "pelos 24 quadros por segundo"}
 
 
 def sinal_de_ia(arquivo):
     """
-    O que mostra, no próprio vídeo, que uma IA o fez (SINAL_DO_ARQUIVO, SINAL_DA_ESTRELA ou SINAL_DO_AVISO), sem perguntar à IA que olha
-    a imagem; "" sem nada. Cada medida é feita uma vez por arquivo.
+    O que mostra, no próprio vídeo, que uma IA o fez (SINAIS_NO_REGISTRO), sem perguntar à IA que olha a imagem; "" sem nada. Cada medida
+    é feita uma vez por arquivo.
     """
     if videos.marca_de_ia(arquivo):
         return SINAL_DO_ARQUIVO
-    with ThreadPoolExecutor(1) as ao_lado:
-        aviso = ao_lado.submit(texto_do_criador.avisa_que_e_de_ia, arquivo)
-        return SINAL_DA_ESTRELA if estrela_da_ia.no_video(arquivo) else SINAL_DO_AVISO if aviso.result() else ""
+    with ThreadPoolExecutor(2) as ao_lado:
+        aviso, ritmo = ao_lado.submit(texto_do_criador.avisa_que_e_de_ia, arquivo), ao_lado.submit(videos.no_ritmo_da_ia, arquivo)
+        return (SINAL_DA_ESTRELA if estrela_da_ia.no_video(arquivo) else SINAL_DO_AVISO if aviso.result()
+                else SINAL_DO_RITMO if ritmo.result() else "")
 
 
 def marca_do_rosto(textos):
@@ -2704,11 +2707,18 @@ SEM_O_DESEMPATE = "os quadros não foram comparados com a foto do anúncio"
 
 
 async def _quadros_e_foto_comparados(video, foto_do_produto):
-    """O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio (apelacoes.comparar); {} quando não dá para comparar."""
+    """
+    O que é igual e o que não bate entre os quadros do vídeo e a foto do anúncio (apelacoes.comparar); {} quando não dá para comparar. A que
+    a conferência do mesmo link já fez (postador_shopee_video._de_outro_pelos_quadros) vale aqui.
+    """
+    pronta = video.get("comparacao") or {}
+    if pronta and pronta.get("link") == video.get("link"):
+        return pronta
     try:
-        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"])
+        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, video["arquivo"], editado=False)
         foto = await asyncio.to_thread(foto_do_produto, video) if quadros else None
-        return await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link") if foto else {}
+        with api_gemini.com_os_melhores():
+            return await apelacoes.comparar(quadros, foto, video.get("nome") or "produto do link") if foto else {}
     except Exception as e:
         logger.warning(f"⚠️ [Shopee Vídeo] Os quadros não foram comparados com a foto do anúncio: {type(e).__name__}")
         return {}

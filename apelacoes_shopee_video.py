@@ -856,6 +856,7 @@ LARGURA_DOS_QUADROS = 480
 # O vídeo editado começa pela foto do anúncio e pela abertura: comparada com ela mesma, a foto seria sempre igual.
 SEGUNDOS_DO_COMECO = 3.5
 MAXIMO_DE_DETALHES = 4
+VAO_ENTRE_AS_DUAS = 24                  # px de branco entre a foto do anúncio e o quadro, lado a lado
 LETRAS_DO_DETALHE = 90
 PROMPT_DA_COMPARACAO = """A Shopee Vídeo tirou do ar o vídeo de um afiliado dizendo que o produto anexado não é o do vídeo. \
 Compare os dois, para o recurso dizer só o que é verdade.
@@ -887,17 +888,17 @@ class Quadro(bytes):
         return quadro
 
 
-def _tempos_dos_quadros(segundos):
-    """Os instantes dos quadros, espalhados depois do começo do vídeo (no curto, depois do primeiro terço)."""
-    comeco = min(SEGUNDOS_DO_COMECO, segundos / 3)
-    return [comeco + (segundos - comeco) * (n + 0.5) / QUADROS_DO_VIDEO for n in range(QUADROS_DO_VIDEO)]
+def _tempos_dos_quadros(segundos, quantos=QUADROS_DO_VIDEO, editado=True):
+    """Os instantes dos quadros, espalhados; no vídeo editado, depois do começo dele (no curto, depois do primeiro terço)."""
+    comeco = min(SEGUNDOS_DO_COMECO, segundos / 3) if editado else 0
+    return [comeco + (segundos - comeco) * (n + 0.5) / quantos for n in range(quantos)]
 
 
-def quadros_do_video(arquivo):
-    """Os quadros (Quadro) do vídeo, na ordem dele; [] quando ele não abre."""
+def quadros_do_video(arquivo, quantos=QUADROS_DO_VIDEO, largura=LARGURA_DOS_QUADROS, editado=True):
+    """Os quadros (Quadro) do vídeo, na ordem dele; [] quando ele não abre. editado=False: o vídeo da fonte, olhado desde o começo."""
     segundos = videos.duracao(arquivo)
-    tempos, quadros = _tempos_dos_quadros(segundos), []
-    for tempo, imagem in zip(tempos, videos.quadros_dos_tempos(arquivo, tempos, LARGURA_DOS_QUADROS) if segundos > 0 else []):
+    tempos, quadros = _tempos_dos_quadros(segundos, quantos, editado), []
+    for tempo, imagem in zip(tempos, videos.quadros_dos_tempos(arquivo, tempos, largura) if segundos > 0 else []):
         saida = io.BytesIO()
         imagem.save(saida, "JPEG", quality=85)
         quadros.append(Quadro.no_segundo(saida.getvalue(), round(tempo)))
@@ -949,6 +950,19 @@ def _em_jpeg(foto):
     return saida.getvalue()
 
 
+def lado_a_lado(foto, quadro, altura=900):
+    """A foto do anúncio à esquerda e o quadro do vídeo à direita (bytes), numa imagem só (JPG), da mesma altura: a IA compara os dois."""
+    from PIL import Image
+    imagens = [Image.open(io.BytesIO(imagem)).convert("RGB") for imagem in (foto, quadro)]
+    imagens = [imagem.resize((round(imagem.width * altura / imagem.height), altura)) for imagem in imagens]
+    junta = Image.new("RGB", (sum(imagem.width for imagem in imagens) + VAO_ENTRE_AS_DUAS, altura), "white")
+    junta.paste(imagens[0], (0, 0))
+    junta.paste(imagens[1], (imagens[0].width + VAO_ENTRE_AS_DUAS, 0))
+    saida = io.BytesIO()
+    junta.save(saida, "JPEG", quality=90)
+    return saida.getvalue()
+
+
 def _detalhes(valor):
     """Os detalhes de uma das listas da IA, em texto corrido e sem repetir."""
     textos = [" ".join(str(texto).split()).rstrip(".;,")[:LETRAS_DO_DETALHE] for texto in valor if texto] if isinstance(valor, list) else []
@@ -975,6 +989,46 @@ async def comparar(quadros, foto, nome):
     if not any(detalhes.values()):
         return {}
     return {**detalhes, **({} if segundo is None else {"segundo": segundo}), **({"so_ele": True} if dados.get("so_ele") is True else {})}
+
+
+# A segunda olhada no que a comparação achou diferente, antes de um vídeo bom ficar de lado por um engano dela: em 01/01/2027, nos 36 vídeos
+# da amostra, ela achou 9 dos 10 de outro produto, e também "a mão está mexendo nos lápis". DECISOES.md, Shopee Vídeo.
+OUTRO_PRODUTO = "outro produto"
+PROMPT_DA_SEGUNDA_OLHADA = """Você confere um vídeo de afiliado antes de ele ir para a Shopee Vídeo. A Shopee pune quando o produto \
+anexado não é o mesmo item do vídeo, e o de outro modelo, de outra cor ou com uma peça trocada não é o mesmo item.
+As {quadros} primeiras imagens são quadros do vídeo, na ordem dele. A última é a foto do anúncio anexado: "{nome}".
+Alguém olhou as imagens e anotou o que lhe pareceu diferente:
+{pontos}
+Olhe cada ponto de novo, com calma, no produto dos quadros e no da foto, e diga o que ele é:
+- "outro produto": a parte se vê bem nos dois e não é a mesma: o formato, o número de peças, botões ou camadas, o lugar de uma peça, a \
+cor, a estampa, o logotipo, o nome ou o número do modelo. Quem compra pela foto recebe uma coisa diferente da que viu no vídeo.
+- "imagem": a diferença é da luz, do ângulo, do foco, do tamanho na tela, do produto aberto, montado ou em uso, da arrumação, da mão, do \
+cenário ou da embalagem, ou uma das imagens não mostra bem essa parte.
+- "igual": olhando de novo, os dois são iguais nesse ponto.
+Quando a foto ou o nome do anúncio tem mais de uma cor ou estampa, o vídeo de uma delas é do mesmo produto. No kit de peças do mesmo tipo, \
+o vídeo de uma delas também.
+Responda só com um JSON: {{"pontos": [{{"ponto": 1, "o_que_e": "outro produto", "porque": "em até 12 palavras"}}]}}"""
+
+
+async def segunda_olhada(quadros, foto, nome, diferentes):
+    """
+    Dos detalhes que a comparação achou diferentes (comparar), os que dizem que o produto é outro: [(detalhe, porquê)], na ordem dela; []
+    quando nenhum diz. None sem a resposta da IA.
+    """
+    import api_gemini
+    prompt = PROMPT_DA_SEGUNDA_OLHADA.format(quadros=len(quadros), nome=nome, pontos="\n".join(
+        f"{numero}. {detalhe}" for numero, detalhe in enumerate(diferentes, 1)))
+    resposta = await api_gemini.gerar_texto_gemini(prompt, imagens=[(imagem, "image/jpeg") for imagem in [*quadros, _em_jpeg(foto)]])
+    achado = re.search(r"\{.*\}", resposta or "", re.S)
+    try:
+        pontos = json.loads(achado.group(0)).get("pontos") if achado else None
+    except ValueError:
+        pontos = None
+    if not isinstance(pontos, list):
+        return None
+    de_outro = {ponto.get("ponto"): " ".join(str(ponto.get("porque") or "").split()) for ponto in pontos
+                if isinstance(ponto, dict) and ponto.get("o_que_e") == OUTRO_PRODUTO}
+    return [(detalhe, de_outro[numero]) for numero, detalhe in enumerate(diferentes, 1) if numero in de_outro]
 
 
 NAO_BATE = "Não bate"

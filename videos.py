@@ -1638,6 +1638,66 @@ def marca_de_ia(caminho):
     return any(all(parte in dados for parte in marca) for marca in (CREDENCIAL_DE_IA, ROTULO_AIGC, (DO_COMERCIAL.encode(),)))
 
 
+# A ferramenta de IA faz o vídeo a 24 quadros por segundo, e o celular grava a 30. O editor por onde ele passa o põe numa linha de 30: ou
+# sem repetir nada, e a média continua 24, ou com um quadro repetido a cada cinco (com um quadro a menos depois disso, a seis e a quatro).
+# O de outra câmera repete noutro passo, como o de 25, a cada seis. Medido em 01/01/2027 nos vídeos do servidor, olhados um a um: dos 36
+# que nasceram a 24, 34 eram de IA, um, de um vestido no espelho, deixa dúvida, e um, de uma máscara de cabelo, foi filmado e montado por
+# gente, com três cenas de menos de meio segundo; dos mais de 70 a 30, nenhum entrou.
+RITMO_DE_24, REPETE_A_CADA = (23.4, 24.6), 5
+# O quadro repetido muda até esta parte do que mudam os dois vizinhos, que precisam se mexer. Com pelo menos tantos repetidos, esta parte
+# deles tem de cair a um múltiplo de cinco quadros do seguinte ou do outro depois dele: nos de IA foram 97% ou mais, e, nos filmados, até 23%.
+QUADRO_REPETIDO, VIZINHO_SE_MEXE, REPETIDOS_NO_MINIMO, PARTE_NO_PASSO = 0.25, 0.3, 8, 0.9
+SEGUNDOS_DO_RITMO = 30
+# A IA segura cada cena; quem monta um anúncio filmado corta mais depressa. Nos outros 35 vídeos desse ritmo, nenhum tinha duas cenas assim.
+CENA_RAPIDA, CENAS_RAPIDAS = 0.6, 2
+
+
+def no_ritmo_da_ia(caminho):
+    """O vídeo nasceu a 24 quadros por segundo e sem cortes rápidos, como os que uma IA faz? Sem a medida, não."""
+    return nasceu_a_24(caminho) and _cenas_rapidas(caminho) < CENAS_RAPIDAS
+
+
+def _cenas_rapidas(caminho):
+    """Quantas cenas do vídeo duram menos que CENA_RAPIDA."""
+    trocas = trocas_de_cena(caminho)
+    comecos, fins = [0.0] + [fim for _inicio, fim in trocas], [inicio for inicio, _fim in trocas] + [duracao(caminho)]
+    return sum(fim - comeco < CENA_RAPIDA for comeco, fim in zip(comecos, fins))
+
+
+def nasceu_a_24(caminho, timeout=90):
+    """O vídeo nasceu a 24 quadros por segundo? Sem a medida, não. O mesmo arquivo é medido uma vez só."""
+    return medida_uma_vez("ritmo de 24", caminho, lambda: _ritmo_de_24(caminho, timeout)) is True
+
+
+def _ritmo_de_24(caminho, timeout):
+    import numpy
+    try:
+        ritmo = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of",
+                                "csv=p=0", caminho], capture_output=True, text=True, timeout=timeout).stdout
+        cima, baixo = ritmo.strip().strip(",").split("/")
+        if RITMO_DE_24[0] <= int(cima) / int(baixo) <= RITMO_DE_24[1]:
+            return True
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-t", str(SEGUNDOS_DO_RITMO), "-i", caminho, "-an", "-fps_mode", "passthrough",
+                                "-vf", "scale=72:128:flags=area,format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=timeout)
+    except (OSError, ValueError, ZeroDivisionError, subprocess.SubprocessError):
+        return None
+    quadros = numpy.frombuffer(feito.stdout[:len(feito.stdout) // (72 * 128) * 72 * 128], numpy.uint8).reshape(-1, 72 * 128)
+    if len(quadros) < 4:
+        return False
+    return _repete_como_24(numpy.abs(numpy.diff(quadros.astype(numpy.int16), axis=0)).mean(axis=1))
+
+
+def _repete_como_24(muda):
+    """Os quadros repetidos no meio do movimento vêm a cada cinco? muda: o quanto cada quadro é diferente do anterior."""
+    import numpy
+    vizinhos = numpy.minimum(muda[:-2], muda[2:])
+    onde = numpy.flatnonzero((muda[1:-1] <= QUADRO_REPETIDO * vizinhos) & (vizinhos >= VIZINHO_SE_MEXE))
+    if len(onde) < REPETIDOS_NO_MINIMO:
+        return False
+    no_passo = [any((seguinte - este) % REPETE_A_CADA == 0 for seguinte in onde[lugar + 1:lugar + 3]) for lugar, este in enumerate(onde[:-1])]
+    return sum(no_passo) / len(no_passo) >= PARTE_NO_PASSO
+
+
 def com_a_marca_do_comercial(origem, destino):
     """O vídeo de origem em destino, sem refazer, com a marca do nosso comercial gravada nele (marca_de_ia). True quando saiu."""
     try:

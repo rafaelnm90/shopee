@@ -373,8 +373,9 @@ def _espera_do_fundo(volta):
     fundo = _fundo.get()
     if fundo is None or volta >= VOLTAS_DO_FUNDO or _vez_das_chaves():
         return None
-    fora = _pausas_de_agora()
-    voltam = [fora.get(_nome_da_pausa(modelo, chave), 0) for chave, _cliente in _chaves_de_agora() for modelo in MODELOS_CASCATA_GEMINI]
+    fora, melhores = _pausas_de_agora(), _melhores.get()
+    servem = [modelo for modelo in MODELOS_CASCATA_GEMINI if melhores is None or not melhores.so_eles or modelo not in LEVES]
+    voltam = [fora.get(_nome_da_pausa(modelo, chave), 0) for chave, _cliente in _chaves_de_agora() for modelo in servem]
     espera = min(voltam, default=float("inf")) - time.time()
     return max(1.0, espera) if espera <= ESPERA_DO_FUNDO_S else None
 
@@ -387,6 +388,34 @@ def _sem_resposta_no_fundo():
     fundo.sem_resposta += 1
     logger.info(f"⏸️ [IA] Sem resposta: {SEM_COTA_NO_FUNDO}.")
     return True
+
+
+# Os modelos leves, os do fim da cascata, respondem quando a cota do dia dos bons acaba, e erram muito mais no que pede olho: em
+# 01/01/2027, à tarde, a conferência do produto com a foto do anúncio deixou passar 7 vídeos de outro produto em 29, com a cota dos bons
+# acabada na chave principal e a da reserva inteira, sem nenhum pedido no dia. Quem pede com_os_melhores vai aos bons das duas chaves
+# antes de qualquer leve. As duas são do Nível gratuito, e nada é cobrado (DECISOES.md, Código e manutenção).
+LEVES = frozenset(modelo for modelo in MODELOS_CASCATA_GEMINI if "lite" in modelo) | {"gemini-3-flash-preview"}
+_melhores = contextvars.ContextVar("os_melhores_modelos_da_ia", default=None)
+
+
+@contextlib.contextmanager
+def com_os_melhores(so_eles=False):
+    """
+    Os pedidos à IA feitos dentro do bloco, também os das tarefas e threads que ele abre, vão aos modelos bons das duas chaves antes dos
+    LEVES; so_eles: aos leves, nunca. Dá os que responderam (modelos, na ordem das respostas).
+    """
+    conta = SimpleNamespace(so_eles=so_eles, modelos=[])
+    ficha = _melhores.set(conta)
+    try:
+        yield conta
+    finally:
+        _melhores.reset(ficha)
+
+
+def _anotar_quem_respondeu(modelo):
+    conta = _melhores.get()
+    if conta is not None:
+        conta.modelos.append(modelo)
 
 
 # O que a IA respondeu durante uma edição, para o Claude repetir a mesma edição depois (caderno_da_edicao). Só quem abre o bloco recebe, e
@@ -555,9 +584,18 @@ def _chaves_de_agora():
 def _vez_das_chaves():
     """
     [(chave, cliente, modelos)]: as chaves de agora (_chaves_de_agora), cada uma com os modelos dela fora das pausas. O trabalho de fundo
-    não insiste nos modelos em pausa: sem nenhum, ele espera ou fica para depois.
+    não insiste nos modelos em pausa: sem nenhum, ele espera ou fica para depois. Quem pediu com_os_melhores tem os bons de todas as
+    chaves antes dos leves; sem nenhum fora das pausas, a vez de sempre.
     """
-    chaves, no_fundo = _chaves_de_agora(), _fundo.get() is not None
+    chaves, no_fundo, melhores = _chaves_de_agora(), _fundo.get() is not None, _melhores.get()
+    if melhores is not None:
+        livres = [(chave, cliente, _modelos_da_vez(chave, ultima=False)) for chave, cliente in chaves]
+        vez = [(chave, cliente, [modelo for modelo in modelos if (modelo in LEVES) is leve])
+               for leve in ((False,) if melhores.so_eles else (False, True)) for chave, cliente, modelos in livres]
+        vez = [(chave, cliente, _lentos_no_fim(modelos, chave) if _pressa.get() is not None else modelos)
+               for chave, cliente, modelos in vez if modelos]
+        if vez or melhores.so_eles:
+            return vez
     vez = []
     for posicao, (chave, cliente) in enumerate(chaves):
         modelos = _modelos_da_vez(chave, ultima=posicao == len(chaves) - 1 and not no_fundo)
@@ -764,6 +802,7 @@ async def _uma_passada(conteudo, quem):
                 if response and response.text:
                     logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome} (chave {chave})!")
                     _contar_o_uso(chave, quem)
+                    _anotar_quem_respondeu(modelo_nome)
                     return True, response.text.strip()
 
             except Exception as e:
@@ -879,6 +918,7 @@ def _analisar_na_chave(chave, cliente, modelos, caminho_video, partes_das_imagen
                 _anotar_o_mais_lento(modelo_nome, medida.segundos, "respondeu" if texto else "vazio")
                 if texto:
                     logger.info(f"✅ [IA] Sucesso com o modelo {modelo_nome} (chave {chave})!")
+                    _anotar_quem_respondeu(modelo_nome)
                     return texto.strip()
 
                 # Respondeu, mas vazio: quase sempre é bloqueio de segurança do Google.

@@ -3225,6 +3225,12 @@ COPIA_NO_NOME = re.compile(r"\s*\(\d+\)(?=\.[^.]+$)")
 # que sobra sai pela tecla voltar.
 LEITURAS_DEPOIS_DO_TOQUE = 6
 GUIA_EM_BRANCO = "about:blank"
+# A folha do dia do curso 30 (01/01/2027, às 16h08: a vez parou nela por uma hora) está na lista como documento, e a página
+# dela mostra uma imagem do professor ("….png") no lugar do leitor de PDF, inteira e com o texto embaixo. Ela é guardada como
+# a publicação, com a foto de cada tela. O leitor de um PDF pode demorar mais que a imagem de capa: ela só vale em
+# LEITURAS_DA_IMAGEM leituras seguidas sem ele.
+EXTENSOES_DE_IMAGEM = ("png", "jpg", "jpeg", "webp", "gif")
+LEITURAS_DA_IMAGEM = 3
 
 
 def leitor_na_tela(xml):
@@ -3246,6 +3252,20 @@ def leitor_na_tela(xml):
     abrir = max(botoes, key=lambda no: no["caixa"][0], default=None)
     return {"pagina": int(achado["pagina"]), "total": int(achado["total"]),
             "abrir": _centro(abrir["caixa"]) if abrir else None}
+
+
+def imagem_no_lugar_do_pdf(xml):
+    """O nó da imagem que o professor pôs no lugar do PDF, larga e sem o leitor do site na página, ou None."""
+    nos = cursos_robo._nos(xml)
+    largura = max((no["caixa"][2] for no in nos), default=0)
+    if any(no["id"] == ID_DO_LEITOR for no in nos):
+        return None
+    for no in nos:
+        arquivo = ARQUIVO_DA_AULA.fullmatch(no["descricao"].strip())
+        if (no["classe"] == "Image" and arquivo and arquivo["extensao"].lower() in EXTENSOES_DE_IMAGEM
+                and no["caixa"][2] - no["caixa"][0] >= LARGURA_DO_PLAYER * largura):
+            return no
+    return None
 
 
 def abrir_com_na_tela(xml):
@@ -3322,7 +3342,8 @@ def _baixar_de_novo_se_pedir(d, pausa):
 
 def abrir_o_documento(d, numero, indice, pausa):
     """
-    O documento `indice` do curso novo aberto na página dele, com o leitor à vista: o que já está na tela; no produto
+    O documento `indice` do curso novo aberto na página dele, com o leitor à vista (ou a imagem no lugar dele,
+    imagem_no_lugar_do_pdf): o que já está na tela; no produto
     sem o Assista (os e-books), pelo cartão do módulo e a linha na página Conteúdos, como o curso:nova:ver; no produto
     com ele, pela lista do player, como as outras aulas. (True, "") ou (False, o porquê fixo).
     """
@@ -3342,7 +3363,13 @@ def abrir_o_documento(d, numero, indice, pausa):
         return False, porque
     elif not _tocar_pelos_cartoes(d, numero, aula, pausa):
         return False, "a linha do documento não foi tocada na página Conteúdos"
-    achado, xml = _esperar(d, pausa, leitor_na_tela)
+    so_a_imagem = 0
+
+    def o_documento(tela):
+        nonlocal so_a_imagem
+        so_a_imagem = so_a_imagem + 1 if imagem_no_lugar_do_pdf(tela) else 0
+        return leitor_na_tela(tela) or so_a_imagem >= LEITURAS_DA_IMAGEM
+    achado, xml = _esperar(d, pausa, o_documento)
     if not achado:
         return False, SEM_O_LEITOR
     if not aula_na_tela(xml, aula):
@@ -3355,7 +3382,7 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
     O documento `indice` do curso novo (o e-book) guardado na pasta das aulas, como as aulas sem vídeo: o PDF inteiro
     (documento_1.pdf), pelo botão do leitor do site; as telas, o texto e os links da página, como a publicação, e os links
     de dentro do PDF; e o aula.json só de números, com as páginas do leitor. (pasta, aula.json) ou (None, {"problema": o
-    porquê}): a pasta pela metade sai.
+    porquê}): a pasta pela metade sai. O documento que é uma imagem na página, sem o leitor, é guardado como a publicação.
     """
     import json
     import os
@@ -3367,6 +3394,8 @@ def guardar_o_documento(d, numero, indice, pausa=None, agora=None, vigiar=None):
         return None, {"problema": f"a aula não abriu ({porque})"}
     xml = d.dump_hierarchy()
     leitor = leitor_na_tela(xml)
+    if not leitor and imagem_no_lugar_do_pdf(xml):
+        return guardar_a_publicacao(d, numero, indice, pausa, agora, vigiar)
     momento = cursos_robo._agora(agora)
     pasta = _pasta_da_aula(numero, indice, momento)
     copias, anexos = [], []

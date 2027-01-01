@@ -1511,6 +1511,17 @@ def test_chamada_fala_do_cupom_do_video_enquanto_ele_vale(monkeypatch, tmp_path)
     assert recebidos == [cupom, ""]
 
 
+def test_o_texto_perde_o_acento_que_a_palavra_nao_tem():
+    # Num vídeo de protetor solar (01/01/2027), a pessoa diz "super fluido", e a legenda saiu "super fluído". A revisão da ortografia
+    # pela IA não passa pelas legendas da fala: as palavras que ela mais erra assim são trocadas pelo próprio código.
+    trecho = {"inicio": 5.95, "fim": 10.35, "texto": "Olha só como ele é super fluído e absorve na pele."}
+    assert edicao_video._trecho_da_fala(trecho)[2] == "Olha só como ele é super fluido e absorve na pele."
+    assert edicao_video._so_letras("FLUÍDO, Gratuíto e dois ítens", 200) == "FLUIDO, Gratuito e dois itens"
+    assert edicao_video._so_letras("As jóias de côco", 200) == "As joias de coco"
+    certo = "Construído com saída de água, distribuída em três níveis"                 # o acento certo fica
+    assert edicao_video._so_letras(certo, 200) == certo
+
+
 def test_texto_da_ia_com_letra_fora_do_portugues_e_corrigido_ou_sai(monkeypatch):
     # 30/10: a capa com chamada saiu com "Por dentro tem pelüia bem macia" (o certo é pelúcia), e o
     # Rafael recusou o rascunho. Letra que não existe no português faz a IA reescrever só o texto;

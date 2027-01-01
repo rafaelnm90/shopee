@@ -1650,6 +1650,30 @@ def test_a_vez_guarda_o_documento_com_o_pdf_e_segue_para_a_aula_seguinte(vez_da_
     assert aula["gravada_em"] and aula["sem_video"]
 
 
+@pytest.mark.parametrize("sem_abrir, gravadas, parou", [({1}, [2, 3], "nenhuma aula por gravar"), ({1, 2}, [], "fora")])
+def test_a_aula_que_nao_abre_fica_para_a_vez_seguinte_e_nao_prende_as_outras(vez_da_plataforma_nova, monkeypatch, tmp_path, sem_abrir,
+                                                                           gravadas, parou):
+    # 01/01/2027, das 16h08 às 17h08: a mesma aula do curso 30 não abriu em 8 tentativas, com 27 esperando depois dela. Duas
+    # seguidas que não abrem ainda param a vez (o site fora).
+    _mapa_com_a_lista([("Livros", [(f"Aula {n}", None, nova.DOCUMENTO) for n in (1, 2, 3)])])
+    tentadas = []
+
+    def guardar(d, numero, indice, pausa=None, agora=None, vigiar=None):
+        tentadas.append(indice)
+        if indice in sem_abrir:
+            return None, {"problema": "a aula não abriu (fora)"}
+        return str(tmp_path), {"telas": 2, "linhas": 4, "links": 0, "links_abertos": 0, "tipo": cursos_robo.SEM_VIDEO}
+    monkeypatch.setattr(nova, "guardar_o_documento", guardar)
+    resumo, _ajudante = vez_da_plataforma_nova()
+    assert tentadas == [n for n in sorted(sem_abrir) for _vez in (1, 2)] + gravadas and parou in resumo
+    lista = cursos_robo.lista_do_curso(21)
+    assert [n for n, aula in enumerate(lista, 1) if aula.get("gravada_em")] == gravadas
+    # A que não abriu continua por gravar, sem check nenhum: a vez seguinte começa por ela.
+    assert nova.aula_por_gravar() == (21, 1) and not lista[0].get("vista_em")
+    # E o dia ainda não volta ao robô: falta uma aula.
+    assert not cursos_robo.estado_da_noite().get("aulas_acabaram_em")
+
+
 def test_a_vez_para_no_conteudo_sem_caminho_e_nao_pula_a_aula(vez_da_plataforma_nova):
     _mapa_com_a_lista([("Livros", [("Livro um", None, nova.OUTRO), ("Aula dois", 60, nova.VIDEO)])])
     resumo, _ajudante = vez_da_plataforma_nova()
@@ -2598,6 +2622,56 @@ def test_o_leitor_de_pdf_da_pagina_e_o_botao_que_baixa_o_pdf_inteiro():
     assert not nova.abrir_com_na_tela(PublicacaoNaTela().dump_hierarchy())
 
 
+class FolhaDoDia(PublicacaoNaTela):
+    """A página do documento que é uma imagem (a folha do dia do curso 30, 01/01/2027, às 16h08), com nomes inventados."""
+
+    def __init__(self, leitor_depois_de=None):
+        super().__init__()
+        self.leituras, self.leitor_depois_de = 0, leitor_depois_de
+
+    def dump_hierarchy(self):
+        self.leituras += 1
+        y = ALTO - self.rolagem
+        alto = [_no("Image", (0, y + 189, 1080, y + 798), descricao="FOLHA_12.PNG.PNG")]
+        if self.leitor_depois_de is not None and self.leituras > self.leitor_depois_de:
+            alto = [_no("View", (0, y + 189, 1080, y + 798), rid="pdf-viewer"),
+                    _no("TextView", (273, y + 690, 934, y + 756), "1 / 4 página(s)")]
+        nos = [PAGINA, BARRA, *alto,
+               _no("TextView", (42, y + 963, 1039, y + 1071), "Livros • Conteúdo 1"),
+               _no("TextView", (42, y + 1068, 1039, y + 1239), "Folha do dia"),
+               _no("Button", (42, y + 1372, 333, y + 1480), "Concluir", clicavel=True),
+               _no("TextView", (84, y + 1911, 963, y + 2100), "Assistir às aulas do dia"),
+               _no("TextView", (84, y + 2500, 963, y + 2600), "O fim da página.")]
+        return _xml([no for no in nos if no[1][3] > ALTO and no[1][1] < PE])
+
+
+def test_o_documento_que_e_uma_imagem_e_guardado_como_a_publicacao(bm, monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path))
+    _mapa_com_a_lista([("Livros", [("Folha do dia", None, nova.DOCUMENTO)])])
+    monkeypatch.setattr(nova, "abrir_o_player", lambda d, numero, pausa: "")
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    site = FolhaDoDia()
+    pasta, info = nova.guardar_o_documento(site, 21, 1, lambda s: None)
+    assert pasta and "documento" not in info and info["telas"] == len(site.fotos) >= 2
+    texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
+    assert "Assistir às aulas do dia" in texto and "O fim da página." in texto
+    guardado = json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))
+    assert guardado["tipo"] == cursos_robo.SEM_VIDEO and guardado["problema"] == ""
+
+
+def test_o_pdf_que_demora_mais_que_a_imagem_de_capa_segue_como_pdf(bm, monkeypatch):
+    _mapa_com_a_lista([("Livros", [("Folha do dia", None, nova.DOCUMENTO)])])
+    monkeypatch.setattr(nova, "abrir_o_player", lambda d, numero, pausa: "")
+    monkeypatch.setattr(nova, "ir_para_a_aula", lambda d, numero, indice, pausa: (True, ""))
+    site = FolhaDoDia(leitor_depois_de=nova.LEITURAS_DA_IMAGEM)
+    assert nova.abrir_o_documento(site, 21, 1, lambda s: None) == (True, "")
+    assert nova.leitor_na_tela(site.dump_hierarchy()) and not nova.imagem_no_lugar_do_pdf(site.dump_hierarchy())
+    # A página sem a imagem nem o leitor continua sem abrir, e a imagem pequena da lista não conta.
+    assert nova.abrir_o_documento(PublicacaoNaTela(), 21, 1, lambda s: None) == (False, nova.SEM_O_LEITOR)
+    assert not nova.imagem_no_lugar_do_pdf(_xml([_no("Image", (42, 900, 300, 1040), descricao="folha.png"), PAGINA]))
+
+
 def test_o_documento_e_guardado_com_o_pdf_inteiro_e_a_janela_abrir_com_sai_sem_escolher(bm, monkeypatch, tmp_path):
     # Mapa de 19/12/2026: o botão sem nome no fim da linha da conta das páginas baixa o PDF inteiro e abre a janela
     # "Abrir com" do Android. O PDF vai à pasta da aula, sai do celular com a cópia de antes, e a janela sai pela tecla
@@ -2999,6 +3073,9 @@ def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, t
     ("https://api.whatsapp.com/send?phone=1", " (conversa do WhatsApp: nunca aberta)"),
     ("https://forms.gle/abc", " (formulário: nunca aberto)"), ("https://docs.google.com/document/d/abc/edit", ""),
     ("https://painel.exemplo.com/join/affiliate/abc", " (cadastro de afiliado: nunca aberto)"), ("https://exemplo.com/affiliate", ""),
+    ("https://affiliate.shopee.com.br/open_api", " (a página da conta de afiliado dele: nunca aberta)"),
+    ("https://help.shopee.com.br/portal/webform/abc", " (formulário: nunca aberto)"),
+    ("https://help.shopee.com.br/portal/10/article/1", ""), ("https://s.shopee.com.br/abc", ""),
     ("https://drive.google.com/file/d/abc/view", ""), ("", "")])
 def test_so_fica_sem_abrir_o_que_pede_algo_a_conta_dele(endereco, porque):
     assert nova.porque_nao_abrir(endereco) == porque

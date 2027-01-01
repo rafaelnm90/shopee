@@ -1603,6 +1603,9 @@ def _abrir_no_explorar(d, numero, indice, pausa):
 def _pagina_no_explorar(d, numero, indice, pausa):
     """curso:guardado:pagina:N:K: só a página da aula guardada no pacote das aulas, sem o vídeo e sem o check."""
     pasta, info = guardar_a_aula_sem_video(d, numero, indice, pausa)
+    if not pasta and info["problema"] == SEM_O_TEXTO:
+        # A aula sem nada escrito não é erro, e as páginas seguintes do mesmo pedido são lidas (01/01/2027).
+        return True, f"página da aula {indice} do curso {numero}: nada escrito nela além do nome"
     if not pasta:
         cursos_robo.guardar_o_caso(d, info["problema"], "curso guardado", passo="guardar a página")
         return False, f"a página da aula {indice} do curso {numero} não ficou guardada ({info['problema']})"
