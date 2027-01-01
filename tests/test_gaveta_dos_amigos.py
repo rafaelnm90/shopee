@@ -206,6 +206,30 @@ def test_o_video_comprido_demais_nem_e_editado_para_a_gaveta(fonte, monkeypatch)
     assert "opcoes" not in fonte and gaveta.de_fora() == set()
 
 
+def test_o_de_outro_produto_nao_gasta_a_edicao_da_gaveta(fonte, monkeypatch):
+    # Em 1/01/2027, às 6h07, uma pipoqueira cinza, de marca, foi editada inteira para o anúncio da vermelha antes de a conferência a
+    # barrar: uma das 4 edições do dia e umas dez perguntas à IA.
+    conferidos, outros = [], {"d", "a"}
+
+    async def conferir(video):
+        conferidos.append((video["id"], len(fonte["pressa"])))
+        return video["id"] not in outros
+    monkeypatch.setattr(asv, "_o_produto_confere", conferir)
+    assert rodar(asv.preparar_para_a_gaveta(BotDoGrupo(), 42, _as("06:00"))) == asv.NA_GAVETA
+    # Cada um é conferido uma vez, antes de qualquer edição, e só o que confere é editado.
+    assert conferidos == [("d", 0), ("a", 0), ("b", 0)] and len(fonte["pressa"]) == 1
+    assert [envio["video_id"] for envio in gaveta.ler()["prontos"]] == ["b"]
+    assert consultar("SELECT status FROM shopee_video_enviados WHERE id_unico = 'd'") == (asv.STATUS_OUTRO_PRODUTO,)
+
+
+def test_a_volta_da_gaveta_para_no_terceiro_de_outro_produto(fonte, monkeypatch):
+    async def outro(video):
+        return False
+    monkeypatch.setattr(asv, "_o_produto_confere", outro)
+    assert rodar(asv.preparar_para_a_gaveta(BotDoGrupo(), 42, _as("06:00"))) == asv.OUTRO_PRODUTO
+    assert consultar("SELECT COUNT(*) FROM shopee_video_enviados")[0] == asv.OUTROS_PRODUTOS_POR_VOLTA and fonte["pressa"] == []
+
+
 def test_o_produto_da_festa_que_passou_nao_vai_para_a_gaveta(fonte, monkeypatch):
     # Em 28/12/2026, a gaveta guardou uns potes de Natal: contando só um quinto do valor, eles vinham logo depois dos 3 melhores, que
     # ficam para o Rafael, e antes deles na ordem do amigo.

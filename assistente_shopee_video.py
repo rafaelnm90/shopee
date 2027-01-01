@@ -2443,6 +2443,8 @@ SEM_CUSTO = (JA_RECEBIDO, SEM_PRODUTO_NO_LINK, MESMO_VIDEO, JA_POSTADO, FORA_DO_
              SEM_TEMPO_PARA_A_IMAGEM)
 # Os vídeos que um pedido passa assim, antes de desistir.
 PASSADOS_POR_PEDIDO = 30
+# Os vídeos de outro produto que cada volta da gaveta passa antes de desistir: cada um gasta até 2 perguntas à IA.
+OUTROS_PRODUTOS_POR_VOLTA = 3
 # O que fica de lado pelo próprio vídeo: o próximo vai no lugar, no mesmo pedido. A IA sem resposta para o pedido
 # (o próximo vídeo também ficaria sem o texto, e cada um que passa sai da fonte).
 DE_LADO = (SEM_EDICAO, SEM_AVISOS, SEM_PRODUTO_NO_LINK, SEM_BEBIDA, VIOLACAO, JA_COM_OUTRO, MESMO_VIDEO, FORA_DO_TEMPO,
@@ -2517,13 +2519,15 @@ async def preparar_para_a_gaveta(bot, admin_id, agora=None, fonte=FONTE_PADRAO):
     bom; o que não serve para ela continua na fonte. Uma edição por vez. Devolve a frase do que aconteceu.
     """
     amigo = {"id": gaveta.DONO, "mencao": gaveta.QUEM, "grupo": None, "gaveta": True}
-    de_fora = gaveta.de_fora()
+    de_fora, de_outro_produto = gaveta.de_fora(), 0
     for video in await na_ordem_do_amigo(fonte, agora, sem_pressa=True):
         if video["escolha"]["pouco"] or video["escolha"].get("passou") or video["id"] in de_fora:
             continue
         with tempfile.TemporaryDirectory() as pasta:
             resultado = await _preparar_e_enviar(bot, admin_id, video, agora, fonte, pasta, amigo=amigo)
-        if resultado not in SEM_CUSTO:
+        # Na gaveta, o de outro produto só gasta a conferência, que vem antes da edição: vai o próximo, na mesma volta.
+        de_outro_produto += resultado == OUTRO_PRODUTO
+        if resultado not in SEM_CUSTO and not (resultado == OUTRO_PRODUTO and de_outro_produto < OUTROS_PRODUTOS_POR_VOLTA):
             return resultado
     return NENHUM_PARA_O_AMIGO
 
@@ -2842,8 +2846,10 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     vez_da_narracao, com_o_cupom = {}, {**({"cupom": cupom} if cupom else {}), **do_anuncio}
     escrevendo = procurando = conferindo = None
     com_a_edicao = bool(pasta and _edicao_ligada(fonte))
-    # Antes da edição, menos no pedido na hora, que confere enquanto o servidor edita.
-    confere = await _o_produto_confere(video) if produtos and not (com_a_edicao and (amigo or na_hora)) else None
+    # Antes da edição, menos no pedido na hora, que confere enquanto o servidor edita. Na gaveta, sem pressa, antes: o de outro produto
+    # gastava uma das edições do dia.
+    junto = com_a_edicao and bool(na_hora or amigo and not amigo.get("gaveta"))
+    confere = await _o_produto_confere(video) if produtos and not junto else None
     if confere is False:
         registrar(video["id"], STATUS_OUTRO_PRODUTO, OUTRO_PRODUTO, agora, amigo=dono, item=item)
         return OUTRO_PRODUTO
@@ -2859,8 +2865,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
             # gasta com o vídeo editado.
             escrevendo = asyncio.create_task(_titulo_e_comentario(video, produtos, cupom, agora, com_o_cupom))
             procurando = asyncio.create_task(_links_e_nomes(video, produtos, do_rafael=not amigo, escrevendo=escrevendo))
-            conferindo = asyncio.create_task(_o_produto_confere(video))
-            correndo += [escrevendo, procurando, conferindo]
+            conferindo = asyncio.create_task(_o_produto_confere(video)) if junto else None
+            correndo += [escrevendo, procurando, *([conferindo] if conferindo else [])]
         comeco = time.monotonic()
         motivo = await asyncio.to_thread(_editar, video, produtos, arquivo, False, cupom, not amigo, vez_da_narracao,
                                          **({"estilo": estilo} if estilo else {}),
