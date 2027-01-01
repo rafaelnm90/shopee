@@ -1015,3 +1015,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
       tapado;
     - o vídeo que se diz feito por IA vai com o Rótulo de IA e tem cada detalhe do produto comparado com a foto do anúncio;
     - a frase da abertura diz uma coisa, e a primeira fala, outra: quando as duas são iguais, a tela repete a mesma frase em 2 segundos.
+115. **O fim do vídeo e a piada que se lê (01/01/2027).** Três defeitos vistos ao refazer os nove vídeos do estoque:
+    - o último texto sumia 0,4 s antes do fim, e o vídeo acabava vazio: ele dura até o último quadro, com a conta feita pelo tamanho do vídeo,
+      nunca com um número fixo;
+    - a piada que só existia no som (o despertador que toca) não dizia nada a quem vê sem som: o que o som conta aparece escrito junto;
+    - a primeira letra deitada que tem rabo, como o "j", sai da margem e some na beirada do app: a linha que começa com ela entra um pouco
+      mais para dentro.
