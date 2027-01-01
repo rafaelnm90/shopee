@@ -6,7 +6,7 @@
 import { sigla } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { UM_MINUTO, desligou } from "./contagem.js";
-import { SE_VOLTAR, VER_EM_TEMPO_REAL, podeVerEmTempoReal, teclaDoCartao } from "./controle.js";
+import { SE_VOLTAR, VER_EM_TEMPO_REAL, controleNoCartao, podeVerEmTempoReal } from "./controle.js";
 import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
 import { botoesDoCartao, comoEstaAMistura } from "./mistura.js";
@@ -200,7 +200,7 @@ export const lerNaTela = (rotulo) => ({
 const daMistura = (olhada, acompanhado) => (olhada.controla && acompanhado?.mistura ? botoesDoCartao(acompanhado) : []);
 
 /**
- * O que ela pode fazer: pausar ou dar o play, passar ao seguinte do sorteio, responder se é ela, acertar o episódio que a TV não disse e,
+ * O que ela pode fazer além do controle da TV: passar ao seguinte do sorteio, responder se é ela, acertar o episódio que a TV não disse e,
  * na que não conta, ligar o que a faz contar, dizer o que vê ou deixar ler.
  */
 function botoesDa(olhada, acompanhado) {
@@ -208,7 +208,6 @@ function botoesDa(olhada, acompanhado) {
   const nela = oQueAcompanha(acompanhado);
   const sabe = Boolean(nela?.vendo);
   return [
-    teclaDoCartao(olhada, acompanhado),
     ...daMistura(olhada, acompanhado),
     sabe && acompanhado.duvida && naFicha("Responder no Quero Ver", acompanhado.t),
     podeVerEmTempoReal(olhada) && VER_EM_TEMPO_REAL,
@@ -247,9 +246,9 @@ function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
 }
 
 /**
- * O cartão desta TV na tela do ajudante: {ativa, cor, estado, vendo, foi, texto, botoes}. A `cor` é a do sinal; nas versões até a 13, o
- * da `ativa` é verde, e o das outras, cinza. O `vendo` é o nome do que passa nela, vazio quando não se sabe, o `foi`, quanto dele já
- * passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O da que não foi achada, e não é a que a pessoa acabou de
+ * O cartão desta TV na tela do ajudante: {ativa, cor, estado, vendo, foi, texto, controle, botoes}. A `cor` é a do sinal; nas versões até
+ * a 13, o da `ativa` é verde, e o das outras, cinza. O `vendo` é o nome do que passa nela, vazio quando não se sabe, o `foi`, quanto dele
+ * já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O da que não foi achada, e não é a que a pessoa acabou de
  * desligar, traz o `longe`. O `acompanhado` é o que ele acompanha nesta TV, se for nela.
  */
 function cartaoDa(olhada, acompanhado) {
@@ -263,7 +262,7 @@ function cartaoDa(olhada, acompanhado) {
   }
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
-  return { ...comEstado, ...passa, botoes: botoesDa(olhada, acompanhado) };
+  return { ...comEstado, ...passa, ...controleNoCartao(olhada, acompanhado, botoesDa(olhada, acompanhado)) };
 }
 
 /**

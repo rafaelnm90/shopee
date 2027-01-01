@@ -19,6 +19,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import quero.ver.ajudante.tv.Identidade;
 import quero.ver.ajudante.tv.Procura;
+import quero.ver.ajudante.tv.Tecla;
 import quero.ver.ajudante.tv.Tv;
 
 /**
@@ -38,15 +39,15 @@ final class Vigia {
     private static final String SEM_WIFI = "sem-wifi";
     private static final String OUTRO_WIFI = "outro-wifi";
     private static final String NAO_CONHECE = "nao-conhece";
-    /** As duas teclas, como o servidor as chama, são "tocar" e "pausar". */
-    static final String TOCAR = "tocar";
     /** Quem lê a foto é uma IA, e a espera do servidor por ela é de 25 segundos. */
     private static final int ESPERA_DA_LEITURA = 35_000;
 
     /** As olhadas que ficaram sem internet para chegar ao servidor. */
     private static final List<JSONObject> porMandar = new ArrayList<>();
-    /** As teclas que a pessoa apertou numa TV pelo ajudante, {tv, acao, em}, e o servidor ainda não sabe. */
+    /** O tocar e o pausar que a pessoa apertou numa TV pelo ajudante, {tv, acao, em}, e o servidor ainda não sabe. */
     private static final List<JSONObject> teclas = new CopyOnWriteArrayList<>();
+    /** Quantos toques de cada tecla de cada TV ainda não foram a ela. */
+    private static final Map<String, Integer> porApertar = new ConcurrentHashMap<>();
     /** As TVs de que ele está tirando uma foto porque o servidor pediu, pela chave delas: uma de cada vez. */
     private static final Set<String> fotografando = ConcurrentHashMap.newKeySet();
     /** Quando ele tentou as TVs que parecem estar em outro Wi-Fi e o endereço que o celular tinha. */
@@ -269,17 +270,32 @@ final class Vigia {
     }
 
     /**
-     * Toca ou pausa o que está nesta TV, pelo nome dela na rede. Vai do celular a ela, sem passar pelo servidor, que fica sabendo com a
-     * olhada seguinte: há TV que não conta como ficou. Devolve false se ela não atendeu.
+     * O toque da pessoa numa tecla desta TV, pelo nome dela na rede. Os que chegam enquanto um vai à TV, como os de quem avança um bom
+     * pedaço, vão juntos em seguida. Devolve se foi este que falou com ela: o que já foi com os outros não tem mais o que fazer.
      */
-    static boolean apertar(Context contexto, String nome, String acao) {
+    static boolean apertar(Context contexto, String nome, Tecla tecla) {
+        String qual = nome + " " + tecla;
+        porApertar.merge(qual, 1, Integer::sum);
+        synchronized (porApertar) {
+            Integer vezes = porApertar.remove(qual);
+            if (vezes == null) return false;
+            if (!mandar(contexto, nome, tecla, tecla.daPausa() ? 1 : vezes)) Avisos.deRelance(contexto, "A TV não atendeu. Use o controle dela.");
+            return true;
+        }
+    }
+
+    /**
+     * A tecla vai do celular à TV, sem passar pelo servidor. Do tocar e do pausar ele fica sabendo com a olhada seguinte, porque há TV que
+     * não conta como ficou. Devolve false se ela não atendeu.
+     */
+    private static boolean mandar(Context contexto, String nome, Tecla tecla, int vezes) {
         Guardado guardado = new Guardado(contexto);
         Wifi wifi = Wifi.agora(contexto);
         try {
             for (JSONObject tv : guardado.asQueOlha()) {
                 if (wifi == null || !tv.optString("nome").equals(nome)) continue;
-                Tv.de(tv, wifi, guardado.identidade()).apertar(acao.equals(TOCAR));
-                teclas.add(new JSONObject().put("tv", nome).put("acao", acao).put("em", System.currentTimeMillis()));
+                Tv.de(tv, wifi, guardado.identidade()).apertar(tecla, vezes);
+                if (tecla.daPausa()) teclas.add(new JSONObject().put("tv", nome).put("acao", tecla.nome()).put("em", System.currentTimeMillis()));
                 return true;
             }
         } catch (IOException | GeneralSecurityException | JSONException e) {

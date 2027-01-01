@@ -9,7 +9,8 @@ const wifi = JSON.parse(process.env.WIFI);
 /** A rede como ela mesma se escreve. Fora de um Wi-Fi, vem sem o nome. */
 const redeDoWifi = (extra) => `[type: WIFI[], state: ${extra ? "CONNECTED/CONNECTED" : "DISCONNECTED/DISCONNECTED"}, reason: (unspecified), extra: ${extra || "(none)"}, failover: false, available: true, roaming: false]`;
 const ligadaHa = Math.round(readFileSync("/proc/uptime", "utf8").split(" ")[0] * 1000);
-const sessao = ({ app, tocando, posicao, ha, titulo }) => `    Sessão ${app}/Sessão (userId=0)
+/** O `estado` e a `velocidade` são os da que corre para a frente ou para trás. */
+const sessao = ({ app, tocando, posicao, ha, titulo, estado = tocando ? 3 : 2, velocidade = tocando ? "1.0" : "0.0" }) => `    Sessão ${app}/Sessão (userId=0)
       ownerPid=4242, ownerUid=10057, userId=0
       package=${app}
       launchIntent=null
@@ -18,7 +19,7 @@ const sessao = ({ app, tocando, posicao, ha, titulo }) => `    Sessão ${app}/Se
       flags=3
       rating type=0
       controllers: 2
-      state=PlaybackState {state=${tocando ? 3 : 2}, position=${posicao}, buffered position=0, speed=${tocando ? "1.0" : "0.0"}, updated=${ligadaHa - ha}, actions=823, custom actions=[], active item id=-1, error=null}
+      state=PlaybackState {state=${estado}, position=${posicao}, buffered position=0, speed=${velocidade}, updated=${ligadaHa - ha}, actions=823, custom actions=[], active item id=-1, error=null}
       audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null
       volumeType=1, controlType=2, max=0, current=0
       metadata:size=5, description=${titulo}

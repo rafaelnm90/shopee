@@ -41,6 +41,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import quero.ver.ajudante.tv.Procura;
+import quero.ver.ajudante.tv.Tecla;
 import quero.ver.ajudante.tv.Tv;
 
 /**
@@ -477,9 +478,8 @@ public final class Tela extends Activity {
         Cartoes cartoes = new Cartoes(this, pecas);
         Wifi wifi = Wifi.agora(this);
         for (JSONObject tv : guardado.tvs()) {
-            Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), botao -> {
-                if (botao.has("tecla")) mandar(() -> apertar(tv, botao.optString("tecla")), cartoes);
-                else if (botao.has("toque")) mandar(() -> Despertar.tocou(this, botao.optString("aviso"), botao.optString("toque")), cartoes);
+            Cartao cartao = new Cartao(this, pecas, tv, () -> mudar(tv), olha -> olhar(tv, olha), tecla -> apertar(tv, tecla, cartoes), botao -> {
+                if (botao.has("toque")) tocar(botao, cartoes);
                 else fazer(tv, botao);
             });
             cartoes.por(cartao);
@@ -754,17 +754,22 @@ public final class Tela extends Activity {
         });
     }
 
-    /** O que a pessoa manda por um botão do cartão, que muda com a olhada de logo depois: ela já diz como a TV ficou. */
-    private void mandar(Trabalho oQue, Cartoes cartoes) {
+    /* O que a pessoa manda pelo cartão, que muda com a olhada de logo depois: ela já diz como a TV ficou. */
+
+    private void apertar(JSONObject tv, Tecla tecla, Cartoes cartoes) {
         int desta = vez;
         trabalhar(() -> {
-            oQue.fazer();
-            olharAgora(desta, cartoes);
+            if (Vigia.apertar(this, tv.optString("nome"), tecla)) olharAgora(desta, cartoes);
         }, falhou -> {});
     }
 
-    private void apertar(JSONObject tv, String tecla) {
-        if (!Vigia.apertar(this, tv.optString("nome"), tecla)) Avisos.deRelance(this, Despertar.NAO_ATENDEU);
+    /** O botão que faz o mesmo que o de um aviso. */
+    private void tocar(JSONObject botao, Cartoes cartoes) {
+        int desta = vez;
+        trabalhar(() -> {
+            Despertar.tocou(this, botao.optString("aviso"), botao.optString("toque"));
+            olharAgora(desta, cartoes);
+        }, falhou -> {});
     }
 
     private void esquecer() {

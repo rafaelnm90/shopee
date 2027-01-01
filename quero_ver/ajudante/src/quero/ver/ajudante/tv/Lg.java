@@ -33,7 +33,8 @@ final class Lg extends Tv {
     private static final String APLICATIVOS = "com.webos.applicationManager/listLaunchPoints";
     private static final String FOTO = "tv/executeOneShot";
     private static final String TOCAR = "media.controls/play";
-    private static final String PAUSAR = "media.controls/pause";
+    private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, TOCAR, Tecla.PAUSAR, "media.controls/pause",
+            Tecla.VOLTAR, "media.controls/rewind", Tecla.ADIANTAR, "media.controls/fastForward");
     /** A segunda é a das mais antigas. */
     private static final List<String> EM_QUE_REDE = List.of("com.webos.service.connectionmanager/getStatus", "com.webos.service.connectionmanager/getstatus");
     /**
@@ -254,11 +255,13 @@ final class Lg extends Tv {
         return dele.toString();
     }
 
-    @Override public void apertar(boolean tocar) throws IOException {
+    @Override public void apertar(Tecla tecla, int vezes) throws IOException {
         try (Conversa conversa = conversar()) {
             entrar(conversa, null);
-            JSONObject veio = pedir(conversa, tocar ? TOCAR : PAUSAR);
-            if (veio.optString("type").equals("error")) throw new IOException(veio.toString());
+            for (int vez = 0; vez < vezes; vez++) {
+                JSONObject veio = pedir(conversa, TECLAS.get(tecla));
+                if (veio.optString("type").equals("error")) throw new IOException(veio.toString());
+            }
         } catch (JSONException e) {
             throw new IOException(e);
         }

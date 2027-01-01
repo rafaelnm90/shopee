@@ -158,7 +158,7 @@ test("o Pausar e o Dar play do ajudante valem na hora, e a foto de depois diz co
   await porNaLista(DARK);
   const PARADA = doDark("T1 Ep.1", 10);
   const textoDe = async (minuto, teclas) => (await olhar(minuto, NA_HBO, 15, teclas)).fixo.texto.replace(/ Se for outro .*/, "");
-  const [CONTANDO, PELO_AJUDANTE, PELA_FOTO] = [/^1\d min de 50 min\. Marco sozinho quando acabar\.$/, /^Em pausa, em 1\d min\. Para voltar, toque em Dar play no ajudante:/, /^Em pausa, em 1\d min\. Volto a contar quando você der o play\.$/];
+  const [CONTANDO, PELO_AJUDANTE, PELA_FOTO] = [/^1\d min de 50 min\. Marco sozinho quando acabar\.$/, /^Em pausa, em 1\d min\. Para voltar, dê o play no ajudante:/, /^Em pausa, em 1\d min\. Volto a contar quando você der o play\.$/];
   await passar(0, 10, (m) => (m < 0.3 ? doDark("T1 Ep.1", m) : []), 15);
 
   assert.match(await textoDe(10.3, [["pausar", 10.2]]), PELO_AJUDANTE);

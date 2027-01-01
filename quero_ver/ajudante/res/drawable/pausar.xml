@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Os dois traços da pausa do controle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M7,5.6 h2.2 v12.8 h-2.2 z M14.8,5.6 h2.2 v12.8 h-2.2 z" android:fillColor="#ffffffff" android:strokeColor="#ffffffff" android:strokeWidth="1.6" android:strokeLineJoin="round" />
+</vector>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O mesmo aviso, aberto: cabem todos os dizeres, e o controle da TV fica embaixo deles. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView android:id="@+id/titulo" style="@style/TituloDoAviso" android:maxLines="2" />
+
+    <TextView android:id="@+id/texto" style="@style/TextoDoAviso" android:maxLines="6" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton android:id="@+id/voltar" style="@style/TeclaDoAviso" android:layout_width="52dp" android:layout_height="52dp" android:padding="12dp" />
+
+        <ImageButton android:id="@+id/meio" style="@style/TeclaDoAviso.DoMeio" android:layout_width="56dp" android:layout_height="56dp" android:layout_marginStart="16dp" android:layout_marginEnd="16dp" android:padding="12dp" />
+
+        <ImageButton android:id="@+id/adiantar" style="@style/TeclaDoAviso" android:layout_width="52dp" android:layout_height="52dp" android:padding="12dp" />
+    </LinearLayout>
+</LinearLayout>

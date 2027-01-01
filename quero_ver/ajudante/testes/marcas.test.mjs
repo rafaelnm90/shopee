@@ -61,8 +61,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         const { escrito, erro } = await rodar("abrir", tipo, endereco, JSON.stringify(pedido));
         return escrito.trim() || erro;
       },
-      /** Aperta "tocar" ou "pausar" na TV, e devolve o erro da que não atendeu. */
-      apertar: async (tecla) => (await rodar("apertar", tipo, endereco, tecla)).erro,
+      /** Aperta uma tecla do controle na TV (Tecla.java), tantas `vezes`, e devolve o erro da que não atendeu. */
+      apertar: async (tecla, vezes = 1) => (await rodar("apertar", tipo, endereco, tecla, String(vezes))).erro,
       depurar: async () => {
         const { escrito, erro } = await rodar("depurar", tipo, endereco);
         return escrito.trim() + erro;
@@ -283,6 +283,15 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.equal(tv.perguntou, 1);
     tv.sessao = { ...tv.sessao, tocando: false, titulo: "null, null, null" };
     assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.amazon.firebat", tocando: false, posicao: 60_000 });
+    // Correndo para a frente ou para trás, o vídeo também toca, e o ponto anda na velocidade dele.
+    const correndo = async (estado, velocidade) => {
+      tv.sessao = { ...tv.sessao, estado, velocidade };
+      return celular.olhar();
+    };
+    const paraAFrente = await correndo(4, "8.0");
+    assert.equal(paraAFrente.tocando, true);
+    assert.ok(paraAFrente.posicao >= 100_000 && paraAFrente.posicao < 180_000, `${paraAFrente.posicao}`);
+    assert.deepEqual(await correndo(5, "-16.0"), { ligada: true, app: "com.amazon.firebat", tocando: true, posicao: 0 }, "no começo do vídeo, ele para");
     // A sessão é a do aplicativo da frente, e não a de outro que ficou para trás.
     tv.app = "com.netflix.ninja";
     assert.deepEqual(await celular.olhar(), { ligada: true, app: "com.netflix.ninja" });
@@ -408,12 +417,15 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     }
   }));
 
-  test("pausar e tocar na LG, só com um vídeo aberto", com("lg", abrirLg, {}, async (tv, celular) => {
+  test("o controle da LG, só com um vídeo aberto", com("lg", abrirLg, {}, async (tv, celular) => {
     await celular.ligar();
     assert.equal(await celular.apertar("pausar"), "");
     assert.equal(tv.tocando, "paused");
     assert.equal(await celular.apertar("tocar"), "");
     assert.equal(tv.tocando, "playing");
+    assert.equal(await celular.apertar("adiantar", 3), "");
+    assert.equal(await celular.apertar("voltar"), "");
+    assert.deepEqual([tv.pulos, tv.tocando], [["avançou", "avançou", "avançou", "voltou"], "playing"]);
     tv.tocando = "";
     assert.match(await celular.apertar("pausar"), /"type":"error"/);
     tv.chaves.clear();
@@ -421,11 +433,10 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   }));
 
   for (const nova of [true, false]) {
-    test(`pausar e tocar na Samsung${nova ? "" : " antiga"}`, com("samsung", abrirSamsung, { nova }, async (tv, celular) => {
+    test(`o controle da Samsung${nova ? "" : " antiga"}`, com("samsung", abrirSamsung, { nova }, async (tv, celular) => {
       await celular.ligar();
-      assert.equal(await celular.apertar("pausar"), "");
-      assert.equal(await celular.apertar("tocar"), "");
-      assert.deepEqual(tv.teclas, ["KEY_PAUSE", "KEY_PLAY"]);
+      for (const [tecla, vezes] of [["pausar"], ["tocar"], ["adiantar", 2], ["voltar"]]) assert.equal(await celular.apertar(tecla, vezes), "");
+      assert.deepEqual(tv.teclas.splice(0), ["KEY_PAUSE", "KEY_PLAY", "KEY_FF", "KEY_FF", "KEY_REWIND"]);
       if (nova) {
         Object.assign(tv, { aceita: false, chave: "outra" });
         assert.match(await celular.apertar("pausar"), /NaoConhece/);
@@ -433,7 +444,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       // No endereço dela está a de outra casa: a tecla não é para ela.
       celular.mudarFicha({ id: "a de casa" });
       assert.match(await celular.apertar("pausar"), /quem atende neste endereço é outra TV/);
-      assert.equal(tv.teclas.length, 2);
+      assert.deepEqual(tv.teclas, []);
     }));
   }
 
@@ -441,10 +452,10 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     await celular.ligar();
     const tocando = { app: tv.app, tocando: true, posicao: 60_000, ha: 0, titulo: "Duna, null, null" };
     /** As teclas que saem com o aplicativo assim, atendendo a estas, e como ele fica. */
-    const apertar = async (qual, sessao, atende) => {
-      Object.assign(tv, { sessao, teclas: [], atende: atende.map((tecla) => `KEYCODE_MEDIA_${tecla}`) });
-      assert.equal(await celular.apertar(qual), "");
-      return [tv.teclas.map((tecla) => tecla.replace("KEYCODE_MEDIA_", "")), tv.sessao?.tocando];
+    const apertar = async (qual, sessao, atende, vezes) => {
+      Object.assign(tv, { sessao: sessao && { ...sessao }, teclas: [], atende: atende.map((tecla) => `KEYCODE_MEDIA_${tecla}`) });
+      assert.equal(await celular.apertar(qual, vezes), "");
+      return [tv.teclas.map((teclas) => teclas.replaceAll("KEYCODE_MEDIA_", "")), tv.sessao?.tocando];
     };
     assert.deepEqual(await apertar("pausar", tocando, ["PLAY", "PAUSE", "PLAY_PAUSE"]), [["PAUSE"], false]);
     assert.deepEqual(await apertar("tocar", { ...tocando, tocando: false }, ["PLAY", "PAUSE", "PLAY_PAUSE"]), [["PLAY"], true]);
@@ -452,17 +463,20 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await apertar("pausar", tocando, ["PLAY_PAUSE"]), [["PAUSE", "PLAY_PAUSE"], false]);
     assert.deepEqual(await apertar("tocar", { ...tocando, tocando: false }, ["PLAY_PAUSE"]), [["PLAY", "PLAY_PAUSE"], true]);
     assert.deepEqual(await apertar("pausar", null, ["PLAY_PAUSE"]), [["PAUSE"], undefined], "sem saber se toca, a que troca poderia desfazer");
+    // Os toques seguidos vão num comando só: cada um deles leva quase um segundo para começar na TV.
+    assert.deepEqual(await apertar("adiantar", tocando, ["FAST_FORWARD", "PLAY_PAUSE"], 3), [[["FAST_FORWARD", "FAST_FORWARD", "FAST_FORWARD"].join(" ")], true]);
+    assert.equal(tv.sessao.posicao, 90_000);
+    assert.deepEqual(await apertar("voltar", { ...tocando, tocando: false }, ["REWIND", "PLAY_PAUSE"]), [["REWIND"], false], "e nenhum deles troca a pausa pelo play");
     tv.chaves.length = 0;
     assert.match(await celular.apertar("pausar"), /NaoConhece/);
   }));
 
-  test("pausar e tocar na Google TV pelo controle dela", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
-    assert.equal(await celular.apertar("pausar"), "");
-    assert.equal(await celular.apertar("tocar"), "");
-    assert.deepEqual(tv.mandou, ["tecla 127", "tecla 126"]);
+  test("a Google TV pelo controle dela", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
+    for (const [tecla, vezes] of [["pausar"], ["tocar"], ["adiantar", 3], ["voltar"]]) assert.equal(await celular.apertar(tecla, vezes), "");
+    assert.deepEqual(tv.mandou.splice(0), ["tecla 127", "tecla 126", "tecla 90", "tecla 90", "tecla 90", "tecla 89"]);
     tv.ligada = false;
     assert.match(await celular.apertar("tocar"), /continua desligada/);
-    assert.equal(tv.mandou.length, 2, "a desligada não acorda");
+    assert.deepEqual(tv.mandou, [], "a desligada não acorda");
   }));
 
   // O serviço de controle das mais novas diz o nome dele mesmo no lugar do aplicativo da frente.
@@ -521,6 +535,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     Object.assign(depuracao, { app: PLUTO, sessao: { app: PLUTO, tocando: true, posicao: 42_000, ha: 0, titulo: "null, null, null" }, atende: ["KEYCODE_MEDIA_PLAY_PAUSE"] });
     assert.equal(await celular.apertar("pausar"), "");
     assert.deepEqual([depuracao.sessao.tocando, tv.mandou], [false, []]);
+    assert.equal(await celular.apertar("adiantar", 2), "");
+    assert.deepEqual([depuracao.teclas.at(-1), tv.mandou], ["KEYCODE_MEDIA_FAST_FORWARD KEYCODE_MEDIA_FAST_FORWARD", []]);
     // A depuração desligada nos ajustes da TV: o que o controle conta continua valendo, e ele a tenta de novo na olhada seguinte.
     depuracao.fechar();
     tv.app = O_PROPRIO;

@@ -15,7 +15,7 @@ import { tituloConferido } from "../publico/js/titulo.js";
 import {
   CREDITOS, EM_TEMPO_REAL, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, acabouNoRelogio, calouAgora, comoAcabou, contaEmTempoReal, desligou, nosCreditos, oTempo, podeTerAcabado,
 } from "./contagem.js";
-import { SE_VOLTAR, rotuloDoParar, teclaDoAviso } from "./controle.js";
+import { SE_VOLTAR, comOControle, rotuloDoParar } from "./controle.js";
 import { ESPERA_ABRIR, aindaNaoEEle, endereco, entregar, estaAbrindo, podeAcordar } from "./entrega.js";
 import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
@@ -251,13 +251,13 @@ const osBotoes = (vendo) => [[rotuloDoSeguir(vendo), SEGUIR], [rotuloDoParar(ven
 export const botoesDoCartao = (vendo) => osBotoes(vendo).map(([rotulo, toque]) => ({ rotulo, toque, aviso: "mistura", fazendo: "Um instante…" }));
 
 /** O aviso que fica no celular. O toque nele abre o app na lista, que diz o mesmo no alto. */
-const oFixo = (vendo) => ({
+const oFixo = (vendo) => comOControle({
   titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || (acabouNoRelogio(vendo) ? `${nomeDele(vendo)} acabou?`
     : jaPassa(vendo) ? `${nomeDele(vendo)} na TV` : "Sorteio automático"),
   texto: comoEstaAMistura(vendo),
-  botoes: [...teclaDoAviso(vendo), ...osBotoes(vendo)],
+  botoes: osBotoes(vendo),
   abrir: "#lista",
-});
+}, vendo);
 
 const aviso = ({ topico }, oQue, dizeres) => ({ id: "mistura", titulo: `O sorteio automático${topico ? ` de ${topico}` : ""} ${oQue}`, texto: dizeres, botoes: [], abrir: "#lista" });
 const avisoDoFim = (mistura) => aviso(mistura, "acabou", "Passou tudo o que foi sorteado. Para mais, comece outro no app.");

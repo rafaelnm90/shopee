@@ -19,11 +19,14 @@ import android.widget.TextView;
 
 /**
  * Toca o que vier no pedido, com o `titulo` e o `mais` escritos na tela, e diz ao Android o que é, com a `posicao` e a `duracao` em
- * segundos e a `pausa`. Como o tocador de um streaming, atende às teclas de pausar e de tocar e, no fim do vídeo, para nele. O `calado`,
- * como o aplicativo de alguns, não diz nada, nem atende a elas, e o que é uma `pagina` da internet por dentro, como o de outros, escreve
- * nela. Aberto por um endereço, https://tocador.example/ver?titulo=…&duracao=…, toca desde o começo.
+ * segundos e a `pausa`. Como o tocador de um streaming, atende às teclas de pausar, de tocar, de voltar e de avançar e, no fim do vídeo,
+ * para nele. O `calado`, como o aplicativo de alguns, não diz nada, nem atende a elas, e o que é uma `pagina` da internet por dentro, como
+ * o de outros, escreve nela. Aberto por um endereço, https://tocador.example/ver?titulo=…&duracao=…, toca desde o começo.
  */
 public final class Tocador extends Activity {
+    /** Quanto ele anda a cada toque no voltar ou no avançar. */
+    private static final long PULO = 30_000;
+
     /** Null é o calado. */
     private MediaSession sessao;
     private AudioTrack som;
@@ -53,6 +56,14 @@ public final class Tocador extends Activity {
 
                 @Override public void onPause() {
                     ficar(PlaybackState.STATE_PAUSED);
+                }
+
+                @Override public void onFastForward() {
+                    pular(PULO);
+                }
+
+                @Override public void onRewind() {
+                    pular(-PULO);
                 }
             });
         }
@@ -89,6 +100,14 @@ public final class Tocador extends Activity {
         ficar(pedido.getBooleanExtra("pausa", false) ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING);
     }
 
+    /** Anda este tanto no vídeo, e continua tocando ou em pausa, como estava. */
+    private void pular(long quanto) {
+        int estado = tocando ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+        ficar(estado);
+        ponto = Math.max(0, Math.min(duracao, ponto + quanto));
+        ficar(estado);
+    }
+
     /** Toca, pausa ou para no ponto em que está, e o diz ao Android. O que toca chega ao fim sozinho. */
     private void ficar(int estado) {
         long agora = SystemClock.elapsedRealtime();
@@ -102,7 +121,8 @@ public final class Tocador extends Activity {
         if (sessao == null) return;
         sessao.setPlaybackState(new PlaybackState.Builder()
                 .setState(estado, ponto, tocando ? 1 : 0)
-                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO)
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO
+                        | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_FAST_FORWARD)
                 .build());
         sessao.setActive(true);
     }

@@ -4,8 +4,8 @@
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, acordar a TV com o toque, pôr também uma LG de mentira, ler o nome
  *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na
  *   tela de uma Fire TV de mentira e passar uma mistura nela, tirar as duas e desligar o ajudante;
- * - "tempo": ligar a leitura em tempo real da TV, respondendo à pergunta dela, pausar e dar o play pelo aviso e pelo cartão, deixar a TV
- *   passar uma mistura sozinha, com uma pausa mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
+ * - "tempo": apertar as teclas do controle da TV no aviso e no cartão, ligar a leitura em tempo real dela, respondendo à pergunta que ela
+ *   faz, deixar a TV passar uma mistura sozinha, com uma pausa mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
@@ -24,6 +24,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { PRONTOS, versaoPronta } from "../../ferramentas/empacotar.mjs";
 import { VER_EM_TEMPO_REAL } from "../../servidor/controle.js";
+import { minutos } from "../../servidor/vendo.js";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
 import { aparelho, dizer, esperar } from "./aparelho.mjs";
@@ -512,6 +513,30 @@ async function porAsSeries(...quais) {
   return series;
 }
 /** O tocador fechado de vez não conta mais o que tocava. */
+/** Toca tantas vezes seguidas na tecla que está neste lugar da tela, sem esperar entre uma e outra. */
+const tocarSeguido = ({ x, y }, vezes) => celular.shell(Array(vezes).fill(`input tap ${x} ${y}`).join("; "));
+/** Se as `teclas` do controle da TV estão todas à vista e inteiras: elas são redondas, e a que sai cortada fica mais baixa do que larga. */
+function temAsTeclas(teclas) {
+  const tela = celular.tela();
+  const lugares = teclas.map((tecla) => tela.find(({ texto }) => texto === tecla));
+  return lugares.every((no) => no && Math.abs(no.direita - no.esquerda - (no.embaixo - no.alto)) <= 2);
+}
+/** O aviso do que passa na TV, nos dois temas do celular, aberto e fechado. */
+async function conferirAsTeclas(aviso, teclas) {
+  for (const [tema, noite] of [["escuro", "yes"], ["claro", "no"]]) {
+    celular.shell(`cmd uimode night ${noite}`);
+    await abrirAGaveta(aviso);
+    for (const vez of [1, 2]) {
+      const tela = celular.tela();
+      const aberto = tela.some(({ texto }) => texto === "Encerrar");
+      const jeito = `no tema ${tema}, ${aberto ? "aberto" : "fechado"}`;
+      celular.foto(`o aviso ${jeito}`);
+      conferir(`o aviso ${jeito} tem as teclas`, temAsTeclas(teclas), celular.escrito());
+      const dobra = tela.find(({ id }) => id === "android:id/expand_button");
+      if (vez === 1 && dobra) await celular.tocarEm(dobra);
+    }
+  }
+}
 const fecharOTocador = () => tv.shell("am force-stop quero.ver.tocador; input keyevent HOME");
 /** A TV emulada dorme, e o controle dela já sabe. */
 async function dormirATv() {
@@ -773,16 +798,28 @@ if (ligou && TRECHO === "tvs") {
 }
 
 if (ligou && TRECHO === "tempo") {
-  await parte("sem a leitura, o Pausar e o Dar play do cartão chegam à TV pelo controle dela", async () => {
+  await parte("sem a leitura, as teclas do cartão chegam à TV pelo controle dela", async () => {
     tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei posicao 600 --ei duracao 3000");
     await abrirOAjudante();
     // Mais de uma vez: a tecla que se perde na TV às vezes se perde, e às vezes não.
     for (const vez of [1, 2, 3]) {
       await tocarRolando(/^Pausar$/, 60);
       await ate(`a TV pausou (${vez})`, () => noTocador().estado === EM_PAUSA, 30);
+      if (vez === 3) break;
       await tocarRolando(/^Dar play$/, 60);
       await ate(`a TV voltou a tocar (${vez})`, () => noTocador().estado === TOCANDO, 30);
     }
+    await esperar(6000);
+    // O que fica embaixo delas: com ele à vista, a linha inteira está na tela.
+    await rolarAte(/^Ver em tempo real$/, 60);
+    celular.foto("as teclas no cartão");
+    conferir("o cartão tem as teclas, inteiras", temAsTeclas(["Voltar", "Dar play", "Avançar"]), celular.escrito());
+    const { ponto } = noTocador();
+    tocarSeguido(await rolarAte(/^Avançar$/, 60), 3);
+    await ate("os três toques seguidos no avançar chegaram", () => noTocador().ponto === ponto + 90, 30);
+    await tocarRolando(/^Voltar$/, 60);
+    await ate("e o do voltar", () => noTocador().ponto === ponto + 60, 30);
+    conferir("sem tirar da pausa", noTocador().estado === EM_PAUSA);
   });
 
   const lendo = await parte("ligar a leitura da Google TV: ela pergunta se permite, e o cartão passa a dizer o que está nela", async () => {
@@ -820,10 +857,11 @@ if (ligou && TRECHO === "tempo") {
     conferir("sem o convite no cartão", /\| Pausar \|/.test(celular.escrito()) && !/Ver em tempo real/.test(celular.escrito()), celular.escrito());
   });
 
-  if (lendo) await parte("o Pausar no aviso e o Dar play no cartão chegam à TV, e a conta vai junto", async () => {
+  if (lendo) await parte("as teclas do aviso e do cartão chegam à TV, e a conta vai junto", async () => {
     deixarAbrir();
     await vamosAssistir("netflix", "Netflix", oEnderecoDe("Duna", 360));
     await ate("a TV conta em que minuto está", temAviso(/^Duna na TV: 1 min de 6 min\. Marco sozinho quando acabar\.$/), 150);
+    await conferirAsTeclas("Duna na TV", ["Voltar", "Pausar", "Avançar"]);
     await tocarNoAviso("Duna na TV", /^Pausar$/);
     const ditos = new Set();
     await ate("o aviso diz que ela pausou", () => {
@@ -834,11 +872,14 @@ if (ligou && TRECHO === "tempo") {
     conferir("a TV pausou", noTocador().estado === EM_PAUSA);
     const { ponto } = noTocador();
     celular.foto("em pausa, no aviso");
+    tocarSeguido(await celular.achar(/^Voltar$/, 20), 2);
+    const voltou = Math.max(0, ponto - 60);
+    await ate("os dois toques no voltar chegaram", () => noTocador().ponto === voltou, 30);
     celular.shell("cmd statusbar collapse");
     await abrirOAjudante();
-    await rolarAte(/^Em pausa, em \d min\./, 60);
+    await rolarAte(`Em pausa, em ${minutos(voltou * 1000)}.`, 60);
     celular.foto("em pausa, no cartão");
-    conferir("em pausa, o vídeo não anda", noTocador().ponto === ponto, ponto);
+    conferir("em pausa, o vídeo não anda", noTocador().ponto === voltou, ponto);
     await tocarRolando(/^Dar play$/);
     await ate("a TV voltou a tocar", () => noTocador().estado === TOCANDO, 30);
     await ate("o cartão também", () => /\| Pausar \|/.test(celular.escrito()) && !/Dar play/.test(celular.escrito()), 40);

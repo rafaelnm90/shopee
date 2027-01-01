@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No aviso, a que toca e pausa. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#406b62d9">
+    <item>
+        <shape android:shape="oval"><solid android:color="@color/fundo_do_meio" /></shape>
+    </item>
+</ripple>

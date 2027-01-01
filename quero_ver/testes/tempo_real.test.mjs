@@ -1,6 +1,6 @@
 /**
- * A TV em tempo real, pelo lado do servidor (contagem.js e controle.js): o ponto, a pausa e os comerciais que ela conta, o Pausar e o Dar
- * play do ajudante e o convite para a Google TV contar tudo.
+ * A TV em tempo real, pelo lado do servidor (contagem.js e controle.js): o ponto, a pausa e os comerciais que ela conta, o controle dela no
+ * ajudante e o convite para a Google TV contar tudo.
  */
 
 import assert from "node:assert/strict";
@@ -275,9 +275,9 @@ test("a TV que conta em tempo real é olhada de 20 em 20 segundos, e de minuto e
   assert.equal((await olhar(200, { ...NA_HBO, depurou: true, tocando: true }, { versao: 15 })).espera, 20);
 });
 
-/* O Pausar e o Dar play do ajudante. */
+/* O controle da TV no ajudante. */
 
-const SE_VOLTAR = "Para voltar, toque em Dar play no ajudante: se for pelo controle da TV, eu não fico sabendo.";
+const SE_VOLTAR = "Para voltar, dê o play no ajudante: se for pelo controle da TV, eu não fico sabendo.";
 const DA_VARANDA = { tv: "TV da varanda" };
 const NAO_CONTAM = {
   "a Google TV só com o relógio": { ...SALA, ...SO_O_CONTROLE },
@@ -390,6 +390,45 @@ test("só o ajudante que sabe apertar as teclas recebe os botões, e só na TV e
   const parada = tocando({ ...QUARTO, ...NA_HBO }, "Duna", 11, 120, { tocando: false });
   await olhar(201, parada, { versao: 15 });
   assert.equal((await olhar(212, parada, { versao: 15 })).fixo, null);
+});
+
+test("da versão 17 em diante, o aviso e o cartão têm as três teclas em desenho, e os botões são só os outros", async () => {
+  const teclas = (daVez, rotulo) => [{ tecla: "voltar", rotulo: "Voltar" }, { tecla: daVez, rotulo }, { tecla: "adiantar", rotulo: "Avançar" }];
+  const [PAUSAR, TOCAR] = [teclas("pausar", "Pausar"), teclas("tocar", "Dar play")];
+  const [oAviso, oCartao] = [({ fixo }) => [fixo.controle, fixo.botoes.map(([rotulo]) => rotulo)], ({ cartoes: [cartao] }) => [cartao.controle, cartao.botoes.map(({ rotulo }) => rotulo)]];
+  const naSala = (minuto, tv, opcoes) => naMistura(minuto, [{ ...SALA, ...tv, depurou: true }], { versao: 17, ...opcoes });
+  await comecar();
+  await naSala(0, NO_INICIO);
+  for (const [minuto, tv, quais] of [[1, noPonto(1), PAUSAR], [2, emPausa(2), TOCAR]]) {
+    const veio = await naSala(minuto, tv);
+    assert.deepEqual(oAviso(veio), [{ tv: SALA.tv, teclas: quais }, ["Pular", "Encerrar"]]);
+    assert.deepEqual(oCartao(veio), [quais, ["Pular", "Encerrar"]]);
+  }
+  // O seguinte da fila, que ainda vai abrir, e a TV fora do episódio não têm o que pausar.
+  await tocar(3, "parar");
+  const abrindo = await naSala(3.1, noPonto(3));
+  assert.deepEqual([oAviso(abrindo), abrindo.abrirNaTv?.link], [[undefined, ["Pular", "Encerrar"]], `https://exemplo.invalid/${BOJACK.id}/1`]);
+  const noSeguinte = await naSala(4, noPonto(1, { ...NA_NETFLIX, titulo: "BoJack Horseman" }));
+  assert.deepEqual(oAviso(noSeguinte), [{ tv: SALA.tv, teclas: PAUSAR }, ["Pular", "Encerrar"]]);
+  assert.deepEqual(oAviso(await naSala(5, NO_INICIO)), [undefined, ["Continuar", "Encerrar"]]);
+  await tocar(6, "chega");
+
+  // Com um título só, e na pergunta de quem é, que só tem as respostas.
+  await porNaLista(DUNA);
+  const achado = await olhar(100, tocando(NA_HBO, "Duna", 10, 155), { versao: 17 });
+  assert.deepEqual(oAviso(achado), [{ tv: SALA.tv, teclas: PAUSAR }, ["Não sou eu"]]);
+  await dono("PUT", "vendo", { em: as(101), t: null });
+  const duvida = await olhar(200, tocando({ ...QUARTO, ...NA_HBO }, "Duna", 10, 120), { versao: 17 });
+  assert.deepEqual([oAviso(duvida), oCartao(duvida)[0]], [[undefined, ["Sou eu", "Não sou eu"]], PAUSAR]);
+});
+
+test("o voltar e o avançar não dizem como a TV ficou: da que foi pausada, a pausa continua", async () => {
+  await foiVer(DUNA);
+  const naTv = (minuto, teclas) => olhar(minuto, NA_HBO, { sessao: 0, versao: 17, teclas });
+  for (let m = 0; m <= 5; m++) await naTv(m);
+  await naTv(5.1, [[SALA.tv, "pausar", 5.05]]);
+  const { fixo } = await naTv(7, [[SALA.tv, "adiantar", 6.2], [SALA.tv, "voltar", 6.4]]);
+  assert.deepEqual([fixo.texto, fixo.controle.teclas[1].tecla], [`Em pausa, em 5 min. ${SE_VOLTAR}`, "tocar"]);
 });
 
 test("no cartão, o botão de pausar aparece no que passa em cada TV, e não na que está em espera, desligada, com o vídeo parado ou sem dizer onde está", async () => {

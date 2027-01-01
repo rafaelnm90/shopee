@@ -35,6 +35,7 @@ final class Samsung extends Tv {
     /** A pergunta fica meio minuto na tela da TV. */
     private static final int ESPERA_DO_SIM = 45_000;
     private static final int ESPERA_DA_LISTA = 8000;
+    private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEY_PLAY", Tecla.PAUSAR, "KEY_PAUSE", Tecla.VOLTAR, "KEY_REWIND", Tecla.ADIANTAR, "KEY_FF");
     /** Quanto a conversa continua depois de uma tecla: fechada na mesma hora, ela leva a tecla junto. */
     private static final int ESPERA_DA_TECLA = 1000;
     private static final int MAIS_RECADOS = 20;
@@ -95,14 +96,17 @@ final class Samsung extends Tv {
         return true;
     }
 
-    @Override public void apertar(boolean tocar) throws IOException {
+    @Override public void apertar(Tecla tecla, int vezes) throws IOException {
         try {
             conferirQuemE(numero(aparelho()));
-            JSONObject tecla = new JSONObject().put("Cmd", "Click").put("DataOfCmd", tocar ? "KEY_PLAY" : "KEY_PAUSE").put("Option", "false").put("TypeOfRemote", "SendRemoteKey");
+            JSONObject toque = new JSONObject().put("Cmd", "Click").put("DataOfCmd", TECLAS.get(tecla)).put("Option", "false").put("TypeOfRemote", "SendRemoteKey");
             try (Conversa conversa = conversar()) {
                 conversa.esperar(ESPERA_DA_LISTA);
                 if (esperar(conversa, "ms.channel.connect") == null) throw new NaoConhece(null);
-                conversa.mandar(new JSONObject().put("method", "ms.remote.control").put("params", tecla));
+                for (int vez = 0; vez < vezes; vez++) {
+                    conversa.mandar(new JSONObject().put("method", "ms.remote.control").put("params", toque));
+                    esperar(ENTRE_TOQUES);
+                }
                 esperar(ESPERA_DA_TECLA);
             }
         } catch (JSONException e) {

@@ -11,6 +11,7 @@ import android.util.Log;
 import java.io.IOException;
 import org.json.JSONException;
 import org.json.JSONObject;
+import quero.ver.ajudante.tv.Tecla;
 
 /**
  * O que acorda o ajudante fora da tela: a hora marcada, o celular que acabou de ligar, o toque num botão dos avisos e a versão nova
@@ -23,7 +24,6 @@ public final class Despertar extends BroadcastReceiver {
     /** Como foi a troca pela versão nova, que vem junto, em VERSAO. */
     static final String TROCOU = "quero.ver.ajudante.TROCOU";
     static final String VERSAO = "quero.ver.ajudante.VERSAO";
-    static final String NAO_ATENDEU = "A TV não atendeu. Use o controle dela.";
     /** De quanto em quanto tempo ele dá uma olhada sozinho, em segundos, se o servidor não disser outra coisa. */
     static final int SOZINHO = 15 * 60;
     /** O celular que acabou de ligar ainda vai entrar no Wi-Fi. */
@@ -50,19 +50,22 @@ public final class Despertar extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context contexto, Intent pedido) {
-        PendingResult ainda = goAsync();
+        String oQue = String.valueOf(pedido.getAction());
+        // O Android só entrega um pedido quando o de antes acaba, e quem avança um bom pedaço toca várias vezes: a tecla não o segura. Quem
+        // mantém o ajudante de pé enquanto ela vai à TV é o Olheiro, o dono do aviso em que ela está.
+        PendingResult ainda = oQue.equals(TECLA) ? null : goAsync();
         new Thread(() -> {
             try {
-                switch (String.valueOf(pedido.getAction())) {
+                switch (oQue) {
                     case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); olharJa(contexto); break;
-                    case TECLA: apertou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); olharJa(contexto); break;
+                    case TECLA: apertou(contexto, pedido.getData().getSchemeSpecificPart(), Tecla.de(pedido.getData().getFragment())); break;
                     case TROCOU: comoFoiATroca(contexto, pedido); break;
                     case Intent.ACTION_BOOT_COMPLETED: ligou(contexto); break;
                     case Intent.ACTION_MY_PACKAGE_REPLACED: estreou(contexto); break;
                     default: if (new Guardado(contexto).pronto() && !vendo(olhar(contexto, true))) Atualizacao.porTras(contexto);
                 }
             } finally {
-                ainda.finish();
+                if (ainda != null) ainda.finish();
             }
         }, "despertar").start();
     }
@@ -130,10 +133,10 @@ public final class Despertar extends BroadcastReceiver {
         }
     }
 
-    /** O toque num botão que é uma tecla da TV. O aviso fica, e muda com a olhada: ela já diz como a TV ficou. */
-    private static void apertou(Context contexto, String tv, String acao) {
-        Avisos.deRelance(contexto, acao.equals(Vigia.TOCAR) ? "Dando play…" : "Pausando…");
-        if (!Vigia.apertar(contexto, tv, acao)) Avisos.deRelance(contexto, NAO_ATENDEU);
+    /** O toque numa tecla da TV. O aviso fica, e muda com a olhada: ela já diz como a TV ficou. */
+    private static void apertou(Context contexto, String tv, Tecla tecla) {
+        Avisos.deRelance(contexto, tecla.fazendo);
+        if (Vigia.apertar(contexto, tv, tecla)) olharJa(contexto);
     }
 
     /** O aviso que fica enquanto ele olha muda com a olhada, que já sabe do toque: a próxima podia demorar um minuto. */

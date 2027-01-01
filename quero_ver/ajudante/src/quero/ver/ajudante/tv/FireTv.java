@@ -96,9 +96,9 @@ final class FireTv extends Android {
         }
     }
 
-    @Override public void apertar(boolean tocar) throws IOException {
+    @Override public void apertar(Tecla tecla, int vezes) throws IOException {
         try (Adb adb = entrar(null)) {
-            teclar(adb, tocar);
+            teclar(adb, tecla, vezes);
         } catch (JSONException e) {
             throw new IOException(e);
         }

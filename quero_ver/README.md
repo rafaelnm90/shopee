@@ -395,6 +395,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   no sorteio, uma divisa separa as placas dos dois. Nas caixinhas e na busca, só a etiqueta do que ele assina é colorida. Nos ajustes, o que
   ele acende ou apaga só muda de lugar na vez seguinte: quem errou o toque desfaz ali mesmo. Quem ainda não disse o que assina vê todos
   iguais.
+- Na mesma mensagem: "botões igual do controle mesmo, uma setinha [...] do play, 2 traços do pause, um para passar para frente, um para
+  voltar para trás". Por isso, da versão 17 do ajudante em diante, o cartão da TV e o aviso do alto do celular têm as três teclas em
+  desenho, com a do meio em destaque, também no aviso fechado, onde os botões em letras não aparecem. O voltar e o avançar andam o que o
+  aplicativo da TV andaria com o controle dela, e os toques seguidos vão juntos.
 - 01/01/2027, num vídeo da ordem de uma série: "lançaram no cinema (…) alguns episódios da série (…). Não faz sentido". O TMDB guarda como
   filme cada temporada, e cada punhado de episódios, que os cinemas passam antes da TV. Em qualquer franquia, esse filme sai da ordem: o
   nome dele diz a temporada, ou é o dela, pouco antes de ela chegar à TV. O que não passa na série, como um especial ou um final feito para
@@ -428,8 +432,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   pessoa foi ver já passou; e o que ele marca na lista, com o Desfazer.
 - `servidor/como_esta.js`: como está, em palavras, o que ele acompanha e cada TV: o aviso que fica no celular, a ficha do título e o
   cartão de cada TV na tela dele.
-- `servidor/controle.js`: o Pausar e o Dar play, no aviso e no cartão, o que vale na TV que não conta se está em pausa, e o botão Ver em
-  tempo real, com os passos para a pessoa ligar a depuração da Google TV e o que dizer conforme o que acontecer.
+- `servidor/controle.js`: as teclas do controle da TV, no aviso e no cartão, o que vale na que não conta se está em pausa, e o botão Ver
+  em tempo real, com os passos para a pessoa ligar a depuração da Google TV e o que dizer conforme o que acontecer.
 - `servidor/a_fundo.js`: o aplicativo da Fire TV, ou da Google TV com a depuração ligada, que não conta o que toca. O que o ajudante deve
   ler nele e o que se tira disso; no que conta o ponto, mas não de quanto é o vídeo, a tela em pausa o diz. As leituras ficam na tabela
   `leituras`, para aprender como cada aplicativo se mostra, com o que ela respondeu quando se quis abrir um episódio nela: na linha

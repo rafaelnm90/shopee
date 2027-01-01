@@ -17,7 +17,7 @@ import { MAIOR_LEITURA, anotarOQueAbriu, faltaADuracao, lerAFundo, oQueLer } fro
 import { descobrir, retomar } from "./achar.js";
 import { DIZER, cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { EM_TEMPO_REAL, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, calouAgora, contaEmTempoReal, desligou, oTempo, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
-import { comAsTeclas, esquecerATecla, podeVerEmTempoReal, rotuloDoParar, sabeControlar, teclaDoAviso } from "./controle.js";
+import { comAsTeclas, comOControle, esquecerATecla, oQueSabe, podeVerEmTempoReal, rotuloDoParar } from "./controle.js";
 import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, podeAcordar, respostaPerdida } from "./entrega.js";
 import { aprenderAAbrir, comATela, faltaEspiar, oDeAntes, pedidosPara, procurarNaTela, quandoFotografar, seguirATela } from "./lg.js";
 import { comNome, desmarcar, marcar, naoEraEu } from "./marcas.js";
@@ -238,10 +238,10 @@ function oFixo(vendo) {
   // O botão do aviso não tem como perguntar o episódio: quem pergunta é o app, que o toque no aviso abre.
   const soNoApp = faltaOEpisodio(vendo);
   if (soNoApp) pergunta.respostas = pergunta.respostas.filter(([, resposta]) => resposta !== "sou");
-  const respostas = pergunta ? botoesDe(pergunta) : [encerra(vendo)];
-  return fixo(titulo, comoEsta(vendo) + seForOutro + (soNoApp ? " Se for você, toque aqui e diga em qual episódio está." : ""), {
-    botoes: duvida ? respostas : [...teclaDoAviso(vendo), ...respostas], abrir: `#t-${t.id}`,
+  const aviso = fixo(titulo, comoEsta(vendo) + seForOutro + (soNoApp ? " Se for você, toque aqui e diga em qual episódio está." : ""), {
+    botoes: pergunta ? botoesDe(pergunta) : [encerra(vendo)], abrir: `#t-${t.id}`,
   });
+  return duvida ? aviso : comOControle(aviso, vendo);
 }
 
 /** O aviso de enquanto as fotos da LG ainda não dizem o que passa nela (lg.js). O `nele` é o do `ficou` (quem_via.js). */
@@ -286,7 +286,7 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
     const { tv: nome, tipo: marca } = olhada;
     const { apelido, wifi, aplicativos } = fichas.get(nome) || {};
     const naLg = mexeNaLg(marca, versao);
-    Object.assign(olhada, { abre: abreSozinha(marca, versao), controla: sabeControlar(versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome, wifi });
+    Object.assign(olhada, { abre: abreSozinha(marca, versao), ...oQueSabe(versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome, wifi });
   }
   const longe = deOndeSaiu(diario, rodada);
   const vizinhas = rodada.length > 1 ? await aprenderVizinhas(gaveta, diario, rodadas) : {};
@@ -351,7 +351,7 @@ function demorou({ em: comecou, certoEm, duvida, presumo, emPausa, achada }, em)
 async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
   let vendo = await lerJson(gaveta, "vendo");
   const rodada = rodadas.at(-1);
-  const [{ em, controla }] = rodada;
+  const [{ em, controla, desenha }] = rodada;
   // As horas de quem olha e a do toque são do mesmo relógio, o do celular.
   if (sessao !== null && sessao > (vendo?.em ?? 0) && em - sessao < ESPERA_O_APP) return { resposta: { ...NADA, fixo: fixo("Quero Ver na TV", "Começando…", { botoes: [encerra({ controla })] }), espera: LOGO } };
   const quemVia = await lerQuemVia(gaveta, agora);
@@ -400,7 +400,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, agora) {
     olhada.deOutro ||= aindaNaoEEle(vendo, olhada, em);
     return passar(vendo, olhada);
   });
-  Object.assign(vendo, { noticia: agora, olhou: em, controla, achada: aAchada(vendo, ultima), longe: ultima.longe });
+  Object.assign(vendo, { noticia: agora, olhou: em, controla, desenha, achada: aAchada(vendo, ultima), longe: ultima.longe });
   largarOEndereco(vendo, ultima);
   await aprenderAAbrir(gaveta, vendo);
   avisar(await marcar(banco, gaveta, vendo.t, vistas, agora, vendo));

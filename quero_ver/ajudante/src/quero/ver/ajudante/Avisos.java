@@ -11,14 +11,18 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
+import android.widget.RemoteViews;
 import android.widget.Toast;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import quero.ver.ajudante.tv.Tecla;
 
 /**
- * Os avisos no celular. Os dizeres e os botões vêm prontos do servidor: {id, titulo, texto, botoes: [[rótulo, ação, tv]], abrir}. O botão
- * com o nome de uma TV é uma tecla para ela.
+ * Os avisos no celular. Os dizeres e os botões vêm prontos do servidor: {id, titulo, texto, botoes: [[rótulo, ação]], abrir}. O que fica à
+ * vista pode trazer também o controle da TV, {tv, teclas: [{tecla, rotulo}]}, com um desenho para cada tecla.
  */
 final class Avisos {
     /** O que fica à vista enquanto ele olha a TV. */
@@ -30,6 +34,11 @@ final class Avisos {
     private static final String TROCOU = "trocou";
     private static final String VERSAO = "versao";
     private static final String PARADO = "parado";
+    /** O lugar de cada tecla no aviso: a que toca e a que pausa são a mesma, a do meio. */
+    private static final Map<Tecla, Integer> LUGARES = Map.of(Tecla.VOLTAR, R.id.voltar, Tecla.TOCAR, R.id.meio, Tecla.PAUSAR, R.id.meio, Tecla.ADIANTAR, R.id.adiantar);
+
+    /** A última frase de relance, que dá lugar à seguinte. */
+    private static Toast relance;
 
     private Avisos() {}
 
@@ -41,7 +50,34 @@ final class Avisos {
         Notification.Builder fixo = montar(contexto, OLHANDO, "fixo", aviso).setOngoing(true).setOnlyAlertOnce(true);
         // Sem isto, o Android 12 em diante espera uns segundos para o mostrar.
         if (Build.VERSION.SDK_INT >= 31) fixo.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        JSONObject controle = aviso.optJSONObject("controle");
+        if (controle != null) {
+            fixo.setStyle(new Notification.DecoratedCustomViewStyle())
+                    .setCustomContentView(comControle(contexto, R.layout.aviso_fechado, aviso, controle))
+                    .setCustomBigContentView(comControle(contexto, R.layout.aviso_aberto, aviso, controle));
+        }
         return fixo.build();
+    }
+
+    /**
+     * Os dizeres e as teclas num destes dois desenhos do aviso. Os botões comuns de um aviso só têm letras, e só com ele aberto: as teclas
+     * ficam à vista também com ele fechado.
+     */
+    private static RemoteViews comControle(Context contexto, int desenho, JSONObject aviso, JSONObject controle) {
+        RemoteViews vista = new RemoteViews(contexto.getPackageName(), desenho);
+        vista.setTextViewText(R.id.titulo, Pecas.semPartir(aviso.optString("titulo")));
+        vista.setTextViewText(R.id.texto, Pecas.semPartir(aviso.optString("texto")));
+        JSONArray teclas = controle.optJSONArray("teclas");
+        for (int i = 0; teclas != null && i < teclas.length(); i++) {
+            Tecla tecla = Tecla.de(teclas.optJSONObject(i).optString("tecla"));
+            if (tecla == null) continue;
+            int lugar = LUGARES.get(tecla);
+            vista.setViewVisibility(lugar, View.VISIBLE);
+            vista.setImageViewResource(lugar, Pecas.desenhoDa(tecla));
+            vista.setContentDescription(lugar, teclas.optJSONObject(i).optString("rotulo"));
+            vista.setOnClickPendingIntent(lugar, toque(contexto, Despertar.TECLA, controle.optString("tv"), tecla.nome()));
+        }
+        return vista;
     }
 
     static void mudarFixo(Context contexto, JSONObject aviso) {
@@ -119,9 +155,7 @@ final class Avisos {
         JSONArray botoes = aviso.optJSONArray("botoes");
         for (int i = 0; botoes != null && i < botoes.length(); i++) {
             JSONArray botao = botoes.optJSONArray(i);
-            String tv = botao.optString(2);
-            PendingIntent aoTocar = tv.isEmpty() ? toque(contexto, Despertar.BOTAO, id, botao.optString(1)) : toque(contexto, Despertar.TECLA, tv, botao.optString(1));
-            montado.addAction(new Notification.Action.Builder((Icon) null, botao.optString(0), aoTocar).build());
+            montado.addAction(new Notification.Action.Builder((Icon) null, botao.optString(0), toque(contexto, Despertar.BOTAO, id, botao.optString(1))).build());
         }
         return montado;
     }
@@ -141,8 +175,12 @@ final class Avisos {
         return PendingIntent.getBroadcast(contexto, 0, quero, PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** Uma frase por cima do que estiver na tela, que some sozinha. */
+    /** Uma frase por cima do que estiver na tela, que some sozinha ou com a seguinte: quem toca várias vezes não espera uma fila delas. */
     static void deRelance(Context contexto, String frase) {
-        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(contexto, frase, Toast.LENGTH_LONG).show());
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (relance != null) relance.cancel();
+            relance = Toast.makeText(contexto.getApplicationContext(), frase, Toast.LENGTH_LONG);
+            relance.show();
+        });
     }
 }

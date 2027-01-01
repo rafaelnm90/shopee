@@ -1,6 +1,7 @@
 /**
- * O controle da TV no ajudante, da versão 15 em diante (README.md, Decisões do Rafael): o Pausar e o Dar play, na tela dele e no aviso
- * que fica no celular, e o convite para a Google TV contar em tempo real o que mostra (GoogleTv.java).
+ * O controle da TV no ajudante (README.md, Decisões do Rafael), no cartão de cada TV e no aviso que fica no celular: da versão 17 em
+ * diante, as teclas de voltar, pausar ou tocar e avançar, com os desenhos do controle remoto, e, nas 15 e 16, só o Pausar e o Dar play, em
+ * letras. E o convite para a Google TV contar em tempo real o que mostra (GoogleTv.java).
  *
  * A tecla vai direto do celular à TV, e daqui só se sabe dela na olhada seguinte. A TV que conta se está em pausa já diz no que deu. Da
  * que não conta, vale o que a pessoa mandou, até a TV mostrar outra coisa: a gaveta `teclas` guarda a última de cada uma, {tv: {acao,
@@ -11,13 +12,16 @@ import { lerJson } from "./segredos.js";
 import { emEspera, inteiro, mostrando, naoDizOnde, texto } from "./tv.js";
 
 const CONTROLA = 15;
-/** Se o ajudante desta versão aperta as teclas e lê a Google TV pela depuração. */
-export const sabeControlar = (versao) => versao >= CONTROLA;
+const DESENHA = 17;
+/** Se o ajudante desta versão `controla`, apertando as teclas e lendo a Google TV pela depuração, e se `desenha` cada uma delas. */
+export const oQueSabe = (versao) => ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA });
 
 const MAIS_TECLAS = 20;
-/** As duas teclas, como o ajudante as chama, com o rótulo do botão e o que ele diz enquanto a TV não atende. */
-const TECLAS = { pausar: { rotulo: "Pausar", fazendo: "Pausando…" }, tocar: { rotulo: "Dar play", fazendo: "Dando play…" } };
+/** As que dizem como a TV deve ficar, como o ajudante as chama, com o rótulo e o que o botão em letras diz enquanto ela não atende. */
+const DA_PAUSA = { pausar: { rotulo: "Pausar", fazendo: "Pausando…" }, tocar: { rotulo: "Dar play", fazendo: "Dando play…" } };
 const aDaVez = (emPausa) => (emPausa ? "tocar" : "pausar");
+/** As três teclas, na ordem do controle, {tecla, rotulo}: o rótulo é para quem não vê o desenho. */
+const asTres = (daVez) => [{ tecla: "voltar", rotulo: "Voltar" }, { tecla: daVez, rotulo: DA_PAUSA[daVez].rotulo }, { tecla: "adiantar", rotulo: "Avançar" }];
 
 /* As teclas que a pessoa apertou. */
 
@@ -41,12 +45,12 @@ function aindaVale(tecla, olhada) {
   return true;
 }
 
-/** Passa pelas `olhadas` as teclas `apertadas` no ajudante desde a última vez, [{tv, acao, em}], cada coisa na sua hora. */
+/** Passa pelas `olhadas` o tocar e o pausar `apertados` no ajudante desde a última vez, [{tv, acao, em}], cada coisa na sua hora. */
 export async function comAsTeclas(gaveta, apertadas, olhadas) {
   const antes = (await lerJson(gaveta, "teclas")) || {};
   const teclas = structuredClone(antes);
   const novas = (Array.isArray(apertadas) ? apertadas : []).slice(-MAIS_TECLAS)
-    .map((tecla) => ({ tv: texto(tecla?.tv, 80), acao: tecla?.acao, em: inteiro(tecla?.em) })).filter(({ tv, acao, em }) => tv && Object.hasOwn(TECLAS, acao) && em);
+    .map((tecla) => ({ tv: texto(tecla?.tv, 80), acao: tecla?.acao, em: inteiro(tecla?.em) })).filter(({ tv, acao, em }) => tv && Object.hasOwn(DA_PAUSA, acao) && em);
   for (const cada of [...novas, ...olhadas].sort((a, b) => a.em - b.em)) {
     if (cada.acao) teclas[cada.tv] = { acao: cada.acao, em: cada.em };
     else if (teclas[cada.tv] && !aindaVale(teclas[cada.tv], cada)) delete teclas[cada.tv];
@@ -60,39 +64,40 @@ export async function esquecerATecla(gaveta, tv) {
   if (tecla) await gaveta.guardar("teclas", JSON.stringify(outras));
 }
 
-/* Os botões. */
+/* As teclas na tela. */
 
 /** Se o que se acompanha está na tela da TV, tocando ou em pausa. */
 const naTela = ({ certo, emPausa }) => Boolean(certo || emPausa);
 
 /**
- * No aviso que fica no celular, o botão que pausa ou dá o play na TV em que está o que se acompanha, [rótulo, ação, tv], numa lista, ou
- * nada.
+ * O `aviso` que fica no celular com as teclas da TV em que está o que se acompanha: no `controle`, {tv, teclas}, ou, em letras, com a da
+ * vez antes dos outros botões, [rótulo, ação, tv].
  */
-export function teclaDoAviso(vendo) {
-  const { controla, achada, tv, emPausa } = vendo;
-  if (!controla || achada?.tv !== tv || !naTela(vendo)) return [];
-  const acao = aDaVez(emPausa);
-  return [[TECLAS[acao].rotulo, acao, tv]];
+export function comOControle(aviso, vendo) {
+  const { controla, desenha, achada, tv, emPausa } = vendo;
+  if (!controla || achada?.tv !== tv || !naTela(vendo)) return aviso;
+  const tecla = aDaVez(emPausa);
+  return desenha ? { ...aviso, controle: { tv, teclas: asTres(tecla) } } : { ...aviso, botoes: [[DA_PAUSA[tecla].rotulo, tecla, tv], ...aviso.botoes] };
 }
 
 /** Ao lado do Pausar, um "Parar" confundiria: ali, o botão que encerra tem outro nome. */
 export const rotuloDoParar = (controla) => (controla ? "Encerrar" : "Parar");
 
 /**
- * O mesmo botão no cartão de uma TV ligada, {rotulo, tecla, fazendo}, ou null. Com o que se acompanha na tela dela, é igual ao do aviso.
- * Sem isso, vale o que ela mostra: a que não diz nem em que aplicativo está pode estar em qualquer coisa, e o vídeo que parou já não toca.
+ * O cartão de uma TV ligada, {controle, botoes}, com as mesmas teclas: os `botoes` são os outros, e a tecla em letras é {rotulo, tecla,
+ * fazendo}. Com o que se acompanha na tela dela, é igual ao aviso. Sem isso, vale o que ela mostra: a que não diz nem em que aplicativo
+ * está pode estar em qualquer coisa, e o vídeo que parou já não toca.
  */
-export function teclaDoCartao(olhada, acompanhado) {
+export function controleNoCartao(olhada, acompanhado, botoes) {
   const nela = Boolean(acompanhado) && naTela(acompanhado);
   const emAlgo = !emEspera(olhada) && !naoDizOnde(olhada) && !olhada.parou && mostrando({ ...olhada, tocando: null });
-  if (!olhada.controla || !(nela || emAlgo)) return null;
+  if (!olhada.controla || !(nela || emAlgo)) return { botoes };
   const tecla = aDaVez(olhada.tocando === false);
-  return { ...TECLAS[tecla], tecla };
+  return olhada.desenha ? { controle: asTres(tecla), botoes } : { botoes: [{ ...DA_PAUSA[tecla], tecla }, ...botoes] };
 }
 
 /** O que se diz da TV que a pessoa pausou por aqui e que, com o play dado pelo controle dela, não conta que voltou. */
-export const SE_VOLTAR = "Para voltar, toque em Dar play no ajudante: se for pelo controle da TV, eu não fico sabendo.";
+export const SE_VOLTAR = "Para voltar, dê o play no ajudante: se for pelo controle da TV, eu não fico sabendo.";
 
 /* A Google TV em tempo real. */
 

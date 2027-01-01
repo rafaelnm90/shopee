@@ -54,6 +54,8 @@ public abstract class Tv {
     private static final long VALE_O_WIFI = 60 * 60_000;
     /** Quanto a TV que acaba de acordar leva para mostrar a tela inicial dela: o que se abre antes disso fica atrás dela. */
     protected static final int ACORDANDO = 3000;
+    /** O vão entre um toque e o seguinte da mesma tecla, como o do dedo no controle. */
+    protected static final int ENTRE_TOQUES = 200;
     /** O que se responde ao servidor da que não acordou para abrir o que ele pediu. */
     protected static final String CONTINUA_DESLIGADA = "continua desligada";
     /** Em bytes. A foto da tela, a maior página que se pede a uma TV, não chega perto disto. */
@@ -155,8 +157,8 @@ public abstract class Tv {
      */
     public abstract Map<String, Object> olhar(JSONObject leituras) throws IOException;
 
-    /** Toca ou pausa o que está na tela dela, como no controle remoto. */
-    public abstract void apertar(boolean tocar) throws IOException;
+    /** Aperta esta tecla do controle remoto dela, tantas vezes seguidas. */
+    public abstract void apertar(Tecla tecla, int vezes) throws IOException;
 
     /**
      * Liga o celular à depuração dela, com a ajuda da pessoa: é só por ali que a Google TV conta o ponto e a pausa. Devolve o que ela disse

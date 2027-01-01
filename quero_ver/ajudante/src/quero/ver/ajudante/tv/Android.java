@@ -1,9 +1,11 @@
 package quero.ver.ajudante.tv;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -37,12 +39,14 @@ abstract class Android extends Tv {
     private static final Pattern COMO_ESTA = Pattern.compile("state=PlaybackState \\{state=(?:\\w+\\()?(\\d+)\\)?, position=(-?\\d+), .*?speed=(-?[\\d.]+), updated=(\\d+)");
     private static final Pattern O_QUE_TOCA = Pattern.compile("metadata: ?size=\\d+, description=(.*)");
     private static final int PAUSADA = 2;
-    private static final int TOCANDO = 3;
+    /** Tocando ou correndo, para a frente ou para trás: nos três, o ponto anda sozinho, na velocidade que ela diz. */
+    private static final Set<Integer> TOCANDO = Set.of(3, 4, 5);
 
-    /** As teclas do controle: as duas primeiras dizem o que se quer, e a outra troca o tocar pelo pausar. */
-    private static final String TOCAR = "input keyevent KEYCODE_MEDIA_PLAY";
-    private static final String PAUSAR = "input keyevent KEYCODE_MEDIA_PAUSE";
-    private static final String TROCAR = "input keyevent KEYCODE_MEDIA_PLAY_PAUSE";
+    private static final String APERTAR = "input keyevent ";
+    /** As teclas do controle, pelo nome que o Android dá a cada uma, e a que troca o tocar pelo pausar. */
+    private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEYCODE_MEDIA_PLAY", Tecla.PAUSAR, "KEYCODE_MEDIA_PAUSE",
+            Tecla.VOLTAR, "KEYCODE_MEDIA_REWIND", Tecla.ADIANTAR, "KEYCODE_MEDIA_FAST_FORWARD");
+    private static final String TROCAR = "KEYCODE_MEDIA_PLAY_PAUSE";
     /** Quantas vezes se confere se o aplicativo atendeu, antes de tentar a que troca. */
     private static final int CONFERIDAS = 3;
 
@@ -103,17 +107,18 @@ abstract class Android extends Tv {
     }
 
     /**
-     * Aperta o tocar ou o pausar do controle. O aplicativo que só atende à tecla que troca um pelo outro continua como estava, e ela vai
-     * em seguida. No que não diz se toca, a que troca poderia desfazer o pedido, e não vai.
+     * Aperta a tecla do controle tantas vezes. Com o tocar e o pausar, o aplicativo que só atende à tecla que troca um pelo outro continua
+     * como estava, e ela vai em seguida. No que não diz se toca, a que troca poderia desfazer o pedido, e não vai.
      */
-    protected static void teclar(Adb adb, boolean tocar) throws IOException, JSONException {
-        adb.rodar(tocar ? TOCAR : PAUSAR);
+    protected static void teclar(Adb adb, Tecla tecla, int vezes) throws IOException, JSONException {
+        adb.rodar(APERTAR + String.join(" ", Collections.nCopies(vezes, TECLAS.get(tecla))));
         for (int vez = 0; vez < CONFERIDAS; vez++) {
             esperar(ATENDER);
+            if (!tecla.daPausa()) return;
             Object tocando = contar(adb.rodar(O_QUE_MOSTRA)).get("tocando");
-            if (tocando == null || tocando.equals(tocar)) return;
+            if (tocando == null || tocando.equals(tecla == Tecla.TOCAR)) return;
         }
-        adb.rodar(TROCAR);
+        adb.rodar(APERTAR + TROCAR);
     }
 
     /** "Awake", acordada; "Dreaming", na tela de descanso; "Asleep" e "Dozing", dormindo. Vazio é não ter dito. */
@@ -141,11 +146,12 @@ abstract class Android extends Tv {
         Matcher estado = COMO_ESTA.matcher(sessao);
         if (estado.find()) {
             int qual = Integer.parseInt(estado.group(1));
-            if (qual == TOCANDO || qual == PAUSADA) vista.put("tocando", qual == TOCANDO);
+            boolean anda = TOCANDO.contains(qual);
+            if (anda || qual == PAUSADA) vista.put("tocando", anda);
             long posicao = Long.parseLong(estado.group(2));
             // O ponto é o de quando o aplicativo falou dele pela última vez, e dali em diante anda sozinho.
-            if (qual == TOCANDO) posicao += (long) ((ligadaHa(partes[3]) - Long.parseLong(estado.group(4))) * Double.parseDouble(estado.group(3)));
-            if (Long.parseLong(estado.group(2)) >= 0 && posicao >= 0) vista.put("posicao", posicao);
+            if (anda) posicao += (long) ((ligadaHa(partes[3]) - Long.parseLong(estado.group(4))) * Double.parseDouble(estado.group(3)));
+            if (Long.parseLong(estado.group(2)) >= 0) vista.put("posicao", Math.max(0, posicao));
         }
         Matcher toca = O_QUE_TOCA.matcher(sessao);
         if (toca.find()) contarOTitulo(toca.group(1), vista);

@@ -76,7 +76,7 @@ const olhar = async (leituras = {}) => {
   dizer(JSON.stringify(vista).slice(0, 1500));
   return vista;
 };
-const apertar = (tecla) => rodar(conhecido, "apertar", { dados: [tecla] });
+const apertar = (tecla, vezes = 1) => rodar(conhecido, "apertar", { dados: [tecla, String(vezes)] });
 const tocar = async (pedido) => {
   tv.shell(`am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei duracao 3000 ${pedido}`);
   await esperar(5000);
@@ -131,6 +131,11 @@ const { tocando, posicao } = await olhar();
 assert.equal(tocando, false, "e o pausar também");
 await esperar(3000);
 assert.equal((await olhar()).posicao, posicao, "em pausa, o vídeo não anda");
+await apertar("adiantar", 2);
+assert.equal((await olhar()).posicao, posicao + 60_000, "os dois toques no avançar chegaram a ela");
+await apertar("voltar");
+vista = await olhar();
+assert.deepEqual([vista.posicao, vista.tocando], [posicao + 30_000, false], "e o voltar, sem tirar da pausa");
 
 await tocar("--ei posicao 2998");
 vista = await olhar();

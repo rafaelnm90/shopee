@@ -9,7 +9,11 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.LeadingMarginSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.widget.Button;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Switch;
@@ -17,10 +21,12 @@ import android.widget.TextView;
 import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import quero.ver.ajudante.tv.Tecla;
 
 /**
  * Uma TV na tela do ajudante: o nome dela e o do Wi-Fi em que está, que se tocam para mudar, a chave de olhar ou não para ela e, como o
- * servidor conta (servidor/como_esta.js), se está em uso, o que está passando, quanto já foi e o que a pessoa pode fazer.
+ * servidor conta (servidor/como_esta.js), se está em uso, o que está passando, quanto já foi, o controle remoto dela e o que mais a pessoa
+ * pode fazer.
  */
 final class Cartao extends LinearLayout {
     private static final String SINAL = "\u25CF";
@@ -28,13 +34,17 @@ final class Cartao extends LinearLayout {
     private static final String VENDO = "Vendo: ";
     /** A cor do sinal da TV que ele não acha, até o servidor mandar outra. */
     private static final String APAGADO = "#bdb8f0";
+    /** Quanto se vê da tecla que espera a TV. */
+    private static final float ESPERANDO = 0.45f;
 
     /** A da TV dele (Guardado.java). */
     final String chave;
     private final Pecas pecas;
+    private final Consumer<Tecla> aoApertar;
     private final Consumer<JSONObject> aoTocar;
     private final TextView wifi;
     private final LinearLayout dizeres;
+    private final LinearLayout controle;
     private final LinearLayout botoes;
     private JSONObject tv;
     /** Se ele não a achou, ou nem a procura: ela fica à parte, só com o nome e o Wi-Fi. */
@@ -42,12 +52,13 @@ final class Cartao extends LinearLayout {
     /** A do sinal dela, que vem do servidor: assim, trocar uma não pede outra versão daqui. */
     private String cor = APAGADO;
 
-    /** O `aoTocar` recebe o botão do servidor em que a pessoa tocou. */
-    Cartao(Context contexto, Pecas pecas, JSONObject tv, Runnable aoMudarONome, Consumer<Boolean> aoMexerNaChave, Consumer<JSONObject> aoTocar) {
+    /** O `aoApertar` recebe a tecla do controle em que a pessoa tocou, e o `aoTocar`, o botão do servidor. */
+    Cartao(Context contexto, Pecas pecas, JSONObject tv, Runnable aoMudarONome, Consumer<Boolean> aoMexerNaChave, Consumer<Tecla> aoApertar, Consumer<JSONObject> aoTocar) {
         super(contexto);
         chave = Guardado.chave(tv);
         this.tv = tv;
         this.pecas = pecas;
+        this.aoApertar = aoApertar;
         this.aoTocar = aoTocar;
         setOrientation(VERTICAL);
         setBackgroundResource(R.drawable.cartao);
@@ -80,10 +91,10 @@ final class Cartao extends LinearLayout {
         alto.addView(lugarDosNomes, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         alto.addView(olha);
         dizeres = pecas.coluna();
+        controle = new LinearLayout(contexto);
+        controle.setGravity(Gravity.CENTER);
         botoes = pecas.coluna();
-        pecas.por(this, alto, 0);
-        pecas.por(this, dizeres, 0);
-        pecas.por(this, botoes, 0);
+        for (View parte : new View[] {alto, dizeres, controle, botoes}) pecas.por(this, parte, 0);
         aprendeu(tv);
         dizer("Vendo como ela está…");
     }
@@ -124,7 +135,7 @@ final class Cartao extends LinearLayout {
             if (procurada()) comOSinal(letras, frase);
             pecas.por(dizeres, letras, 4);
         });
-        trocar(botoes, "", () -> {});
+        for (LinearLayout lugar : new LinearLayout[] {controle, botoes}) trocar(lugar, "", () -> {});
     }
 
     /** Ele não a achou, ou nem a procura. Do que ela mostra, não há o que dizer. */
@@ -134,7 +145,7 @@ final class Cartao extends LinearLayout {
         dizer(!olhada() ? "Não olho para ela." : wifi.getVisibility() == GONE ? "Ainda não sei o nome do Wi-Fi dela. Anoto sozinho quando a encontrar." : "");
     }
 
-    /** Como ela está agora: {ativa, cor, estado, vendo, foi, texto, botoes, longe}. */
+    /** Como ela está agora: {ativa, cor, estado, vendo, foi, texto, controle, botoes, longe}. */
     void mostrar(JSONObject agora) {
         cor = agora.optString("cor", APAGADO);
         if (agora.optBoolean("longe")) {
@@ -151,12 +162,50 @@ final class Cartao extends LinearLayout {
             if (!agora.isNull("foi")) porABarra(agora.optInt("foi"));
             if (!agora.optString("texto").isEmpty()) pecas.por(dizeres, pecas.letras(agora.optString("texto"), 16, 450, R.color.apoio), 8);
         });
+        JSONArray teclas = agora.optJSONArray("controle");
+        trocar(controle, String.valueOf(teclas), () -> {
+            for (int i = 0; teclas != null && i < teclas.length(); i++) porATecla(teclas.optJSONObject(i));
+        });
         JSONArray quais = agora.optJSONArray("botoes");
         trocar(botoes, String.valueOf(quais), () -> {
             for (int i = 0; quais != null && i < quais.length(); i++) {
                 pecas.por(botoes, botao(quais.optJSONObject(i)), i == 0 ? 14 : 8);
             }
         });
+    }
+
+    /**
+     * Uma tecla do controle da TV, {tecla, rotulo}, só com o desenho: o rótulo é para quem não vê a tela. As setas ficam prontas para o
+     * toque seguinte; a do meio, que pausa ou toca, espera a olhada dizer como a TV ficou.
+     */
+    private void porATecla(JSONObject qual) {
+        Tecla tecla = Tecla.de(qual.optString("tecla"));
+        if (tecla == null) return;
+        boolean doMeio = tecla.daPausa();
+        ImageButton botao = new ImageButton(getContext());
+        botao.setImageResource(Pecas.desenhoDa(tecla));
+        botao.setImageTintList(getContext().getColorStateList(doMeio ? R.color.tinta : R.color.texto));
+        botao.setBackgroundResource(doMeio ? R.drawable.controle_aceso : R.drawable.controle);
+        botao.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int folga = pecas.dp(doMeio ? 18 : 15);
+        botao.setPadding(folga, folga, folga, folga);
+        botao.setContentDescription(qual.optString("rotulo"));
+        botao.setOnClickListener(ele -> {
+            ele.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            if (doMeio) {
+                ele.setEnabled(false);
+                ele.setAlpha(ESPERANDO);
+                controle.setTag(null);
+            }
+            aoApertar.accept(tecla);
+        });
+        int lado = pecas.dp(doMeio ? 72 : 56);
+        LayoutParams lugar = new LayoutParams(lado, lado);
+        int doLado = pecas.dp(doMeio ? 20 : 0);
+        // O mesmo tanto em cima e embaixo: a diferença entre os dois empurraria para fora da linha a que está no meio dela.
+        int folgaDaLinha = pecas.dp(12);
+        lugar.setMargins(doLado, folgaDaLinha, doLado, folgaDaLinha);
+        controle.addView(botao, lugar);
     }
 
     /**
