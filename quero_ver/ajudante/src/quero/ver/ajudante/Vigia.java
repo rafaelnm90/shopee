@@ -121,6 +121,10 @@ final class Vigia {
         new Thread(() -> {
             try {
                 Thread.sleep(daqui * 1000L);
+                // Enquanto isso, a pessoa pode ter desligado a chave dela, tirado a TV ou desligado o ajudante.
+                Guardado guardado = new Guardado(contexto);
+                JSONObject agora = guardado.ligado() ? guardado.guardada(tv) : null;
+                if (agora == null || !Guardado.olha(agora)) return;
                 JSONObject resposta = lerNaTela(contexto, tv, 1, true);
                 Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
                 if (resposta.optBoolean("olhar")) Olheiro.acordar(contexto);

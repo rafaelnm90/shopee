@@ -619,6 +619,19 @@ if (ligou && TRECHO === "tvs") {
     dizer("no servidor:", JSON.stringify(await ajudante()));
   });
 
+  await parte("com a chave da LG desligada, nem a foto que já estava marcada", async () => {
+    await celular.achar(/^Olho a tela dela de tempo em tempo/);
+    await celular.tocar(/^Olhar para TV LG$/);
+    await celular.achar("Não olho para ela.");
+    // A que já estava no meio acaba. A próxima viria em até 10 s.
+    await esperar(3000);
+    lg.conversa = null;
+    await esperar(12_000);
+    conferir("ninguém fala com a LG", lg.conversa === null);
+    await celular.tocarEm((await chavesParadas()).find((no) => !no.marcado));
+    await celular.achar(/^Olho a tela dela de tempo em tempo/);
+  });
+
   await parte("a LG não diz o nome do que passa: o ajudante o lê numa foto da tela dela", async () => {
     const serie = { id: "serie-61222", tmdb: 61222, tipo: "serie", titulo: "BoJack Horseman", duracao: 25, porTemporada: [[1, 12]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "netflix", nome: "Netflix" }] } };
     await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${serie.id}`, dados: serie, mudou: Date.now() }] });
@@ -649,7 +662,11 @@ if (ligou && TRECHO === "tvs") {
   await parte("o Vamos assistir na LG: ela abre o streaming, e a conta só começa quando a foto mostra o vídeo", async () => {
     // Com a Google TV dormindo, a que recebe é a LG.
     await dormirATv();
-    Object.assign(lg, { app: "", mandou: [], foto: imagem("rectangle 60,60 600,120") });
+    Object.assign(lg, { app: "", mandou: [] });
+    // A foto que ainda vem do que passava nela não pode já mostrar a escolha do perfil: o aplicativo parado ali não precisa ser fechado.
+    const saiu = Date.now();
+    await ate("a LG saiu da Netflix", async () => (await ajudante()).noticia > saiu + 5000, 60);
+    lg.foto = imagem("rectangle 60,60 600,120");
     casa.mundo.ia = () => "Quem está assistindo?\nAna\nBeto";
     const link = "https://www.netflix.com/watch/438631";
     await vamosAssistir("netflix", "Netflix", link);
