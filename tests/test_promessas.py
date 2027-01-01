@@ -199,6 +199,11 @@ def test_a_frase_so_afirma_o_que_alguem_disse_ou_mostrou():
     assert promessas.sem_prova(vaza, "Garrafa Térmica 1L", virada) == promessas.AFIRMA_SEM_PROVA
     assert promessas.sem_prova(vaza, "Garrafa Térmica 1L", virada, a_imagem_confere=True) == promessas.AFIRMA_SEM_PROVA
     assert promessas.sem_prova(vaza, "Garrafa Térmica 1L Tampa Vedada") == ""
+    # O pote vazio na mão também não (01/01/2027, no kit de marmitas com travas laterais).
+    marmitas = "Kit 10 Marmita Potes 800ml com Travas Laterais BPA FREE"
+    for frase in ("Trava firme e nada vaza", "Nunca vaza na mochila"):
+        assert promessas.sem_prova(frase, marmitas, "a mão fecha o pote vazio", a_imagem_confere=True) == promessas.AFIRMA_SEM_PROVA
+        assert promessas.sem_prova(frase, marmitas + " e Vedação", a_imagem_confere=True) == ""
     for texto in ("Tira as bolinhas da roupa", "Conforto o dia todo", "Estojo com elásticos", "Corta piso e cerâmica", "Guarda sem amarrotar", "Vazio cabe na gaveta"):
         assert promessas.sem_prova(texto, "Produto Novo") == "", texto
     # A da 1ª resposta e a vantagem também saem; com a fala dizendo, ficam.

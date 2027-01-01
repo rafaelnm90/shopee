@@ -241,17 +241,19 @@ async def ler_um(client, conversa, numero, desde, pasta, pedidos=(), sobra=TAMAN
     nomes, alunas = await _topicos(client, conversa), {}
     de_quem_ensina = await convites_nos_grupos._administradores(client, conversa)
     protegido, folhas, capas, trazidos, gastos = bool(getattr(conversa, "noforwards", False)), [], [], {}, 0
+    pedidas = sorted(set(pedidos) - {m.id for m in mensagens})          # as de antes da leitura, que o pedido nomeia
+    pedidas = [m for m in await client.get_messages(conversa, ids=pedidas) if m] if pedidas else []
     if not protegido:
         folhas = await _fotos(client, mensagens, pasta, apelido)
         capas = await olhar_canais._capas(client, [m for m in mensagens if getattr(m, "video", None)], pasta, apelido)
-        trazidos, gastos = await _arquivos(client, mensagens, pasta, apelido, set(pedidos), sobra)
+        trazidos, gastos = await _arquivos(client, [*pedidas, *mensagens], pasta, apelido, set(pedidos), sobra)
     linhas = [f"## {numero}. {conversa.title} ({await olhar_canais._membros(client, conversa) or '?'} membros): "
               f"{len(mensagens)} mensagem(ns) desde {olhar_canais._hora(desde)}"]
     linhas += [PROTEGIDO] if protegido else []
     linhas += ["Imagens: " + ", ".join(folhas + capas)] if folhas or capas else []
     fixadas = await olhar_canais._fixadas(client, conversa, {m.id for m in mensagens})
     das_fixadas = {m.id for m in fixadas}
-    for m in [*reversed(fixadas), *reversed(mensagens)]:
+    for m in [*reversed(fixadas), *pedidas, *reversed(mensagens)]:
         topico = olhar_canais._topico(m)
         responde = getattr(getattr(m, "reply_to", None), "reply_to_msg_id", None) if not topico else None
         arquivo = getattr(getattr(m, "file", None), "name", None)

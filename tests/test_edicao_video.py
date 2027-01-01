@@ -3049,6 +3049,27 @@ def test_frase_da_capa_comeca_pelo_que_e_o_produto():
     assert edicao_video.por_que_a_frase_nao_serve("Calça que modela", "Calça Jeans") == ""
 
 
+def test_frase_da_capa_sem_o_elogio_vazio_com_a_medida_curta_e_o_comeco_do_anuncio(monkeypatch):
+    # Dois vídeos de 01/01/2027: "Garrafão térmico 5 litros" tem 25 letras, e a 2ª resposta da IA foi "Garrafão térmico bom"; e
+    # "Cortador de filme" dava lugar a "Dispenser de papel", porque a IA chamou o cortador de "Dispenser Papel Filme".
+    pedidas = []
+    monkeypatch.setattr(edicao_video, "_pedir_a_frase_de_novo", lambda *a, **k: pedidas.append(a) or "Garrafão térmico muito bom")
+    capa = lambda opcoes, nome, anuncio="": edicao_video._com_a_frase_da_capa(opcoes, {"nome": nome}, (), anuncio)
+    garrafao = ["Garrafão térmico 5 litros", "Galão de água térmica", "Botijão térmico"]
+    assert capa(garrafao, "Garrafão Térmico com Torneira")["capa"] == "Garrafão térmico 5L" and not pedidas
+    assert capa(garrafao[1:], "Garrafão Térmico com Torneira")["capa"] == "Garrafão térmico" and pedidas
+    anuncio = "Cortador de Plástico Filme PVC Dispenser de Papel Filme com Lâmina Interna para Cortes Rápidos"
+    assert capa(["Cortador de filme", "Dispenser de papel"], "Dispenser Papel Filme", anuncio)["capa"] == "Cortador de filme"
+    assert capa(["Cortador de filme", "Dispenser de papel"], "Dispenser Papel Filme")["capa"] == "Dispenser de papel"
+    # Só a 1ª palavra do anúncio diz o que ele é; o kit e o número não contam, e a vantagem que vem depois também não.
+    assert edicao_video.comeca_pelo_produto("Marmita com trava", "Kit Potes", "Kit 10 Marmita Potes 800ml com Travas Laterais")
+    assert not edicao_video.comeca_pelo_produto("Travas laterais", "Kit Potes", "Kit 10 Marmita Potes 800ml com Travas Laterais")
+    # O que diz algo do produto fica, e o elogio que é só metade do nome também; a medida que já cabe fica por extenso.
+    for frase, certa in (("Fone de ouvido top", "Fone de ouvido"), ("Caneca bom dia", "Caneca bom dia"), ("Fone ótimo", "Fone"),
+                         ("Tapete de 2 metros", "Tapete de 2 metros"), ("Organizador de 30 centímetros", "Organizador de 30cm")):
+        assert edicao_video._enxuta(frase) == certa, frase
+
+
 def test_frase_da_capa_e_o_nome_como_o_comprador_procura_e_a_vantagem_so_se_couber():
     # Escolha do Rafael (30/11, P345 1, do vídeo dele das 07:58 com a grade do Perfil): com o produto e a
     # vantagem em até 20 letras (P122), a IA cortava o que diz o tipo ("Aquecedor rápido" num aquecedor de

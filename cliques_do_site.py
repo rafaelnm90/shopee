@@ -4,9 +4,10 @@ e de onde a pessoa veio. A API de afiliado e o app só dizem quem comprou.
 
 Uma vez por semana, o robô abre o relatório no Chrome do Motorola, toca no Exportar e traz o arquivo dos últimos 7 dias (ler),
 sem mexer em mais nada do site. Do arquivo ficam só contagens por dia, hora, etiqueta e origem (tabela cliques_do_site,
-DIAS_GUARDADOS dias), e ele sai do celular e do servidor logo depois. O relatório cifrado das vendas as mostra ao lado dos
-pedidos (texto), para a análise de segunda. Os dias de antes da 1ª leitura vêm pelo período escolhido no calendário do relatório
-(escolher_o_periodo), a pedido do Claude no explorar, uma semana por arquivo: é o que o site exporta de uma vez.
+DIAS_GUARDADOS dias) e por país (tabela cliques_por_pais: o programa que abre o link para montar a prévia também conta como
+clique, e é de fora do Brasil), e ele sai do celular e do servidor logo depois. O relatório cifrado das vendas as mostra ao lado
+dos pedidos (texto), para a análise de segunda. Os dias de antes da 1ª leitura vêm pelo período escolhido no calendário do
+relatório (escolher_o_periodo), a pedido do Claude no explorar, uma semana por arquivo: é o que o site exporta de uma vez.
 
 No celular, as páginas dos relatórios abrem o app da Shopee no lugar do site, a não ser com o Para computador do menu do Chrome
 ligado (ligar_o_modo_computador), que vale para a guia do robô.
@@ -302,49 +303,69 @@ def baixar(d, pasta, agora=None, pausa=None, periodo=()):
 
 # --- O arquivo e as contagens ---
 
-def contar(caminho):
+def _as_linhas(caminho):
     """
-    {(dia "AAAA-MM-DD", hora, etiqueta, origem): cliques} do arquivo do site. A coluna da hora é a que tem data e hora nas linhas;
-    a da etiqueta e a da origem, pelo nome delas.
+    (as linhas de clique do arquivo do site, {coluna: o lugar dela}). A coluna da hora é a que tem data e hora nas linhas; as da
+    etiqueta, a da origem e a do país (a única que pode faltar: None), pelo nome delas.
     """
-    from vendas import etiqueta_do_utm
     with open(caminho, encoding="utf-8-sig", errors="replace", newline="") as f:
         linhas = [linha for linha in csv.reader(f) if any(celula.strip() for celula in linha)]
     if not linhas:
         raise SemOsCliques(SEM_AS_COLUNAS)
     nomes = [_normal(nome) for nome in linhas[0]]
-    da_etiqueta = [n for n, nome in enumerate(nomes) if nome.startswith("sub")]
-    da_origem = next((n for n, nome in enumerate(nomes) if nome.startswith("refer")), None)
-    da_hora = next((n for n in range(len(nomes)) if len(linhas) > 1 and n < len(linhas[1])
-                    and DATA_E_HORA.search(linhas[1][n])), None)
-    if not da_etiqueta or da_origem is None or (len(linhas) > 1 and da_hora is None):
+    colunas = {"etiqueta": [n for n, nome in enumerate(nomes) if nome.startswith("sub")],
+               "origem": next((n for n, nome in enumerate(nomes) if nome.startswith("refer")), None),
+               "pais": next((n for n, nome in enumerate(nomes) if nome.startswith("regi")), None),
+               "hora": next((n for n in range(len(nomes)) if len(linhas) > 1 and n < len(linhas[1])
+                             and DATA_E_HORA.search(linhas[1][n])), None)}
+    if not colunas["etiqueta"] or colunas["origem"] is None or (len(linhas) > 1 and colunas["hora"] is None):
         raise SemOsCliques(SEM_AS_COLUNAS)
-    contagens = Counter()
-    for linha in linhas[1:]:
-        achada = DATA_E_HORA.search(linha[da_hora]) if len(linha) > max(da_hora, da_origem, *da_etiqueta) else None
+    return linhas[1:], colunas
+
+
+def _os_cliques(caminho):
+    """(dia "AAAA-MM-DD", hora, etiqueta, origem, país) de cada clique do arquivo; o país vazio quando o arquivo não diz."""
+    from vendas import etiqueta_do_utm
+    linhas, colunas = _as_linhas(caminho)
+    for linha in linhas:
+        cheia = len(linha) > max(colunas["hora"], colunas["origem"], *colunas["etiqueta"])
+        achada = DATA_E_HORA.search(linha[colunas["hora"]]) if cheia else None
         if achada:
             ano, mes, dia, dia_2, mes_2, ano_2, hora = achada.groups()
-            contagens[(f"{ano or ano_2}-{mes or mes_2}-{dia or dia_2}", int(hora),
-                       etiqueta_do_utm("-".join(linha[n] for n in da_etiqueta))[:80], linha[da_origem].strip()[:40])] += 1
-    return contagens
+            pais = linha[colunas["pais"]] if colunas["pais"] is not None and len(linha) > colunas["pais"] else ""
+            yield (f"{ano or ano_2}-{mes or mes_2}-{dia or dia_2}", int(hora),
+                   etiqueta_do_utm("-".join(linha[n] for n in colunas["etiqueta"]))[:80], linha[colunas["origem"]].strip()[:40],
+                   pais.strip()[:40])
+
+
+def contar(caminho):
+    """{(dia "AAAA-MM-DD", hora, etiqueta, origem): cliques} do arquivo do site."""
+    return Counter(clique[:4] for clique in _os_cliques(caminho))
+
+
+def contar_os_paises(caminho):
+    """{(dia, etiqueta, origem, país): cliques} do arquivo do site, sem o clique cujo país ele não diz."""
+    return Counter((dia, etiqueta, origem, pais) for dia, _hora, etiqueta, origem, pais in _os_cliques(caminho) if pais)
 
 
 def _tabela(conexao):
     conexao.execute("CREATE TABLE IF NOT EXISTS cliques_do_site (dia TEXT, hora INTEGER, etiqueta TEXT, origem TEXT, "
                     "cliques INTEGER, PRIMARY KEY (dia, hora, etiqueta, origem))")
+    conexao.execute("CREATE TABLE IF NOT EXISTS cliques_por_pais (dia TEXT, etiqueta TEXT, origem TEXT, pais TEXT, "
+                    "cliques INTEGER, PRIMARY KEY (dia, etiqueta, origem, pais))")
 
 
-def guardar(contagens, agora=None):
+def guardar(contagens, agora=None, paises=None):
     """As contagens de cada dia do arquivo no lugar das que o dia já tinha; o que passa de DIAS_GUARDADOS dias sai."""
     dias = sorted({dia for dia, _, _, _ in contagens})
     with db.conexao() as conexao:
         _tabela(conexao)
-        if dias:
-            conexao.execute("DELETE FROM cliques_do_site WHERE dia BETWEEN ? AND ?", (dias[0], dias[-1]))
-        conexao.execute("DELETE FROM cliques_do_site WHERE dia < ?",
-                        ((_agora(agora) - timedelta(days=DIAS_GUARDADOS)).strftime("%Y-%m-%d"),))
-        conexao.executemany("INSERT INTO cliques_do_site VALUES (?, ?, ?, ?, ?)",
-                            [(*chave, cliques) for chave, cliques in contagens.items()])
+        for tabela, dela in (("cliques_do_site", contagens), ("cliques_por_pais", paises or {})):
+            if dias:
+                conexao.execute(f"DELETE FROM {tabela} WHERE dia BETWEEN ? AND ?", (dias[0], dias[-1]))
+            conexao.execute(f"DELETE FROM {tabela} WHERE dia < ?",
+                            ((_agora(agora) - timedelta(days=DIAS_GUARDADOS)).strftime("%Y-%m-%d"),))
+            conexao.executemany(f"INSERT INTO {tabela} VALUES (?, ?, ?, ?, ?)", [(*chave, cliques) for chave, cliques in dela.items()])
     db.atualizar_config(CHAVE, lambda dados: dados.update(lido_em=_agora(agora).strftime(FORMATO)))
 
 
@@ -368,7 +389,7 @@ def ler(d, agora=None, tentativa_do_dia=True, pausa=None, copiar_para="", period
             contagens = contar(caminho)
             if parte and not {chave[0] for chave in contagens} <= _dias_do_periodo(parte):
                 raise SemOsCliques(SEM_O_PERIODO)
-            guardar(contagens, agora)
+            guardar(contagens, agora, contar_os_paises(caminho))
             total += sum(contagens.values())
             dias |= {chave[0] for chave in contagens}
     except SemOsCliques as e:
@@ -404,6 +425,46 @@ def _guardados():
     except Exception as e:
         logger.warning(f"⚠️ [Cliques do site] Não li as contagens: {type(e).__name__}")
         return []
+
+
+def _guardados_por_pais():
+    try:
+        with db.conexao() as conexao:
+            _tabela(conexao)
+            return conexao.execute("SELECT dia, etiqueta, origem, pais, cliques FROM cliques_por_pais").fetchall()
+    except Exception as e:
+        logger.warning(f"⚠️ [Cliques do site] Não li os países: {type(e).__name__}")
+        return []
+
+
+def _do_brasil(pais):
+    return _normal(pais).startswith("bra") or _normal(pais) == "br"
+
+
+def _por_pais():
+    """
+    De que país vem o clique de cada lugar: o programa que abre o link para montar a prévia dele (o do WhatsApp, o do Telegram, o de
+    outro afiliado) também conta como clique, e quase sempre é de fora do Brasil. Quem compra é o do Brasil.
+    """
+    from vendas import NOMES_DOS_CANAIS, _tabela as em_tabela
+    linhas, lugares = _guardados_por_pais(), {}
+    if not linhas:
+        return []
+    for _dia, etiqueta, origem, pais, cliques in linhas:
+        lugares.setdefault(lugar(etiqueta, origem), Counter())["Brasil" if _do_brasil(pais) else pais] += cliques
+    dias = sorted({linha[0] for linha in linhas})
+    tabela = []
+    for nome, conta in sorted(lugares.items(), key=lambda par: -sum(par[1].values())):
+        todos, de_fora = sum(conta.values()), [(pais, cliques) for pais, cliques in conta.most_common() if pais != "Brasil"]
+        tabela.append((NOMES_DOS_CANAIS.get(nome, nome), todos, conta["Brasil"], f"{(todos - conta['Brasil']) * 100 / todos:.0f}%",
+                       ", ".join(f"{pais} {cliques}" for pais, cliques in de_fora)[:120] or "-"))
+    semanas, dos_lugares = _lugares_por_semana([(dia, 0, etiqueta, origem, cliques if _do_brasil(pais) else 0)
+                                                for dia, etiqueta, origem, pais, cliques in linhas])
+    return ["", "### De que país vem o clique", "",
+            f"De {dias[0][8:]}/{dias[0][5:7]} a {dias[-1][8:]}/{dias[-1][5:7]}, nos {len(dias)} dias lidos com o país. O programa que abre o "
+            "link para montar a prévia também conta como clique, quase sempre de fora.", "",
+            *em_tabela(("lugar", "cliques", "do Brasil", "de fora", "de onde são os de fora"), tabela),
+            "", "Só os do Brasil, por dia em cada semana (de segunda):", "", *em_tabela(("lugar", *semanas), dos_lugares)]
 
 
 def _a_cada_100(pedidos, cliques):
@@ -506,6 +567,7 @@ def texto(pedidos, agora=None):
     semanas, dos_lugares = _lugares_por_semana(linhas)
     partes += ["", "### Por lugar, os cliques por dia em cada semana (de segunda)", ""]
     partes += em_tabela(("lugar", *semanas), dos_lugares)
+    partes += _por_pais()
     partes += ["", f"### Por hora do clique, em todos os dias lidos ({len(por_dia)})", ""]
     partes += em_tabela(("hora", "Shopee Vídeo", "%", "canais", "%"),
                         [(f"{hora:02d}h", sv, f"{sv * 100 / da_shopee:.0f}%" if da_shopee else "-", canais,
