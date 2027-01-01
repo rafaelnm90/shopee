@@ -29,6 +29,12 @@ def _video(caminho, tamanho="360x640"):
     return str(caminho)
 
 
+def _fichas(pasta, *nomes, **respostas):
+    """A revisão dos vídeos da pasta (fichas.json), respondida agora: todas as perguntas ou só as de respostas."""
+    ficha = respostas or {qual: f"Vi no vídeo pronto: {pergunta}" for qual, pergunta in edicao_claude.PERGUNTAS_DA_FICHA.items()}
+    (pasta / edicao_claude.ARQUIVO_DAS_FICHAS).write_text(json.dumps({nome: ficha for nome in nomes}), encoding="utf-8")
+
+
 @pytest.fixture(autouse=True)
 def ffprobe_de_mentira(monkeypatch):
     """O CI roda sem o ffmpeg: o tamanho vem do arquivo de mentira, e a duração é de 8 s."""
@@ -299,6 +305,7 @@ def test_linha_de_comando(tmp_path, chave, capsys, monkeypatch):
     editados = tmp_path / "editados_do_claude"
     editados.mkdir()
     _video(editados / "ia_2026-12-20.mp4")
+    _fichas(editados, "ia_2026-12-20")
     volta = tmp_path / "editados.zip.cifrado"
     assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 0
     assert "1 editado(s)" in capsys.readouterr().out
@@ -545,6 +552,7 @@ def test_a_opcao_que_o_codigo_nao_conhece_nao_fecha_o_pacote(tmp_path, chave, mo
     editados, volta = tmp_path / "volta", tmp_path / "volta.cifrado"
     editados.mkdir()
     _video(editados / "fonte_a.mp4")
+    _fichas(editados, "fonte_a")
 
     def cifrar(opcoes):
         (editados / "opcoes.json").write_text(json.dumps(opcoes), encoding="utf-8")
@@ -569,8 +577,10 @@ def test_o_texto_embaixo_da_miniatura_nao_fecha_o_pacote(tmp_path, chave, monkey
     import registro_privado
     editados, volta, lidos = tmp_path / "volta", tmp_path / "volta.cifrado", []
     editados.mkdir()
-    for nome in ("fonte_a", "ia_2026-12-25", "rafael_20261225-100000", "mudanca_x"):
+    nomes = ("fonte_a", "ia_2026-12-25", "rafael_20261225-100000", "mudanca_x")
+    for nome in nomes:
         _video(editados / f"{nome}.mp4")
+    _fichas(editados, *nomes)
     (editados / "opcoes.json").write_text(json.dumps({"fonte_a": {"miniatura_em": 2.5}}), encoding="utf-8")
     nos_dois = [True]
 
@@ -592,6 +602,48 @@ def test_o_texto_embaixo_da_miniatura_nao_fecha_o_pacote(tmp_path, chave, monkey
     volta.unlink()
     (editados / "opcoes.json").write_text(json.dumps({"fonte_a": {"miniatura_em": 2.5, "letras_do_produto": True}}), encoding="utf-8")
     assert edicao_claude.main(["cifrar", str(editados), str(volta)]) == 0 and volta.exists()
+
+
+def test_sem_a_revisao_do_proprio_video_o_pacote_nao_fecha(tmp_path, chave, monkeypatch, capsys):
+    # Pedido do Rafael (01/01/2027, 16h1x): "a regra é de que você tem que analisar o próprio vídeo", lembrado por ele mais de uma vez.
+    import registro_privado
+    editados, volta = tmp_path / "volta", tmp_path / "volta.cifrado"
+    editados.mkdir()
+    monkeypatch.setenv(registro_privado.VARIAVEL_CHAVE, chave.decode("ascii"))
+    for nome in ("mudanca_a", "mudanca_b"):
+        _video(editados / f"{nome}.mp4")
+
+    def cifrar():
+        volta.unlink(missing_ok=True)
+        codigo = edicao_claude.main(["cifrar", str(editados), str(volta)])
+        assert volta.exists() is (codigo == 0)
+        return codigo, capsys.readouterr().out
+
+    codigo, saida = cifrar()
+    assert codigo == 1 and "não há um fichas.json" in saida
+    # As perguntas aparecem, para a revisão ser feita ali.
+    assert all(f"   {qual}: {pergunta}" in saida for qual, pergunta in edicao_claude.PERGUNTAS_DA_FICHA.items())
+    # A de um vídeo só, a pergunta pulada e o "ok" não valem.
+    _fichas(editados, "mudanca_a")
+    codigo, saida = cifrar()
+    assert codigo == 1 and "mudanca_b: sem resposta em abertura, produto" in saida and "mudanca_a:" not in saida
+    fichas = {nome: {qual: f"Vi: {pergunta}" for qual, pergunta in edicao_claude.PERGUNTAS_DA_FICHA.items()} for nome in ("mudanca_a", "mudanca_b")}
+    fichas["mudanca_b"]["som"] = "ok"
+    (editados / "fichas.json").write_text(json.dumps(fichas), encoding="utf-8")
+    codigo, saida = cifrar()
+    assert codigo == 1 and "mudanca_b: sem resposta em som" in saida
+    # Com todas, o pacote sai; a ficha fica com o Claude.
+    _fichas(editados, "mudanca_a", "mudanca_b")
+    assert cifrar()[0] == 0
+    # O vídeo desenhado de novo pede outra olhada.
+    depois = (editados / "fichas.json").stat().st_mtime + 5
+    os.utime(editados / "mudanca_a.mp4", (depois, depois))
+    codigo, saida = cifrar()
+    assert codigo == 1 and "mudanca_a: o vídeo mudou depois da revisão" in saida and "mudanca_b:" not in saida
+    # O "antes" de uma mudança, que só vai para comparar, leva uma linha.
+    _video(editados / "mudanca_a.mp4")
+    _fichas(editados, "mudanca_a", "mudanca_b", copia="O vídeo de antes, como o servidor o fez.")
+    assert cifrar()[0] == 0
 
 
 def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path, chave, monkeypatch):

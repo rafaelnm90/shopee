@@ -49,6 +49,9 @@ para depois da frase do começo, que assim vai de ponta a ponta no alto (miniatu
 som_da_capa, o som do corpo começa SEGUNDOS_DA_FOTO antes da imagem dele: é o som da capa, que senão vai em silêncio (24/12/2026).
 A miniatura vai em todo vídeo, e os textos dão lugar a ela (pedido do Rafael, 25/12/2026): o cifrar não fecha o pacote com letras
 nos dois cantos de cima (onde_a_miniatura_nao_cabe), nem com uma opção que ele não conhece (opcoes_que_nao_servem).
+E cada vídeo leva a ficha da revisão dele, respondida depois de pronto (fichas.json, PERGUNTAS_DA_FICHA; pedido do Rafael, 01/01/2027: a
+abertura tem a ver com o produto ou com a frase, nova quando nenhuma das prontas tem, e todo vídeo do Claude é analisado): sem ela, o pacote
+não fecha.
 
 A espera (LIGADA) está ligada desde o teste de ponta a ponta de 20/12/2026 (P424 1): desligada, os vídeos vão com a
 edição de hoje, sem esperar.
@@ -196,6 +199,18 @@ ARQUIVO_DOS_AVISOS = "avisos.json"
 # O que o Claude escolhe do que o robô põe por cima do corpo dele: SEM_A_CHAMADA, a caixa vermelha do fim, e MINIATURA_EM,
 # o segundo do corpo em que a miniatura entra (até MINIATURA_NO_MAXIMO_EM; edicao_video.MINIATURA_EM).
 ARQUIVO_DAS_OPCOES = "opcoes.json"
+# A revisão de cada vídeo, que o Claude escreve depois de ver o pronto inteiro; fica com ele, não vai no pacote.
+ARQUIVO_DAS_FICHAS = "fichas.json"
+PERGUNTAS_DA_FICHA = {
+    "abertura": "o que ela tem a ver com este produto ou com a frase, vista sem ler nada? Se nenhuma das prontas tem, criar uma nova",
+    "produto": "o que foi comparado, peça por peça, com a foto do anúncio?",
+    "textos": "o que foi lido no tamanho real, e nada tapa nada (busca, cartão, ícones, seta, miniatura)?",
+    "som": "começo, emendas, última palavra e o volume da abertura contra o do resto: o que foi medido ou ouvido?",
+    "ficou_ruim": "o que não estava bom na primeira versão, e o que mudou?",
+    "ensinou": "o que este vídeo ensina para o próximo e para o robô?",
+}
+COPIA = "copia"                         # no vídeo que só vai para comparar (o "antes" de uma mudança): o que ele é, no lugar das respostas
+MENOR_RESPOSTA = 15                     # letras: menos que isso não é uma resposta
 SEM_A_CHAMADA, MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "sem_a_chamada", "miniatura_em", 6.0
 SOM_DA_CAPA = "som_da_capa"         # o som do corpo já traz, no começo, o da capa (edicao_video, som_da_abertura)
 # As letras embaixo da miniatura são as impressas no produto (a capa de um livro), e não as da edição: o Claude viu, e ela vai por cima.
@@ -1017,6 +1032,33 @@ def cifrar_editados(pasta, valor_chave):
             sorted(avisos))
 
 
+def fichas_que_faltam(pasta, nomes):
+    """
+    O que falta na revisão dos vídeos da pasta dos editados, em palavras; [] com a de todos respondida depois de o vídeo ficar pronto.
+    A ficha do que só vai para comparar tem uma resposta só (COPIA).
+    """
+    if not nomes:
+        return []
+    caminho = os.path.join(pasta, ARQUIVO_DAS_FICHAS)
+    try:
+        with open(caminho, encoding="utf-8") as arquivo:
+            fichas = json.load(arquivo)
+    except (OSError, ValueError):
+        fichas = None
+    if not isinstance(fichas, dict):
+        return [f"não há um {ARQUIVO_DAS_FICHAS} que se leia na pasta"]
+    faltam = []
+    for nome in nomes:
+        ficha = fichas.get(nome) if isinstance(fichas.get(nome), dict) else {}
+        perguntas = (COPIA,) if COPIA in ficha else tuple(PERGUNTAS_DA_FICHA)
+        vazias = [qual for qual in perguntas if len(str(ficha.get(qual) or "").strip()) < MENOR_RESPOSTA]
+        if vazias:
+            faltam.append(f"{nome}: sem resposta em {', '.join(vazias)}")
+        elif os.path.getmtime(caminho) < os.path.getmtime(os.path.join(pasta, f"{nome}.mp4")):
+            faltam.append(f"{nome}: o vídeo mudou depois da revisão; ver de novo e salvar a ficha")
+    return faltam
+
+
 # O vídeo mandado solto ao bot e o de uma mudança vão sem as peças do robô por cima (editor_pelo_bot, mudancas_rafael).
 SEM_AS_PECAS_DO_ROBO = ("rafael_", "amigo_", "mudanca_")
 
@@ -1085,6 +1127,12 @@ def _cifrar(pasta, destino):
         print("❌ Nada foi cifrado. A miniatura vai em todo vídeo, e taparia o texto em " + "; ".join(tapados)
               + ". Os textos dão lugar a ela: refazer com o canto dela livre. As letras são as impressas no produto, e não as da "
               f"edição? {LETRAS_DO_PRODUTO} no {ARQUIVO_DAS_OPCOES}.")
+        return 1
+    sem_revisao = fichas_que_faltam(pasta, nomes)
+    if sem_revisao:
+        print("❌ Nada foi cifrado. Falta a revisão do próprio vídeo (regra do Rafael): " + "; ".join(sem_revisao) + ". As perguntas:")
+        for qual, pergunta in PERGUNTAS_DA_FICHA.items():
+            print(f"   {qual}: {pergunta}")
         return 1
     with open(destino, "w", encoding="ascii") as arquivo:
         arquivo.write(texto)
