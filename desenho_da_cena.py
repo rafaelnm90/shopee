@@ -26,13 +26,16 @@ escuro, e o Enter, de onde a luz corre e deixa a imagem (desenho_do_teclado.py);
 vira na espiral, com a imagem no lugar da folha (desenho_do_caderno.py); e, na frase de quem procurou e achou, a barra de busca em que ela
 é digitada, e que se abre na imagem (desenho_da_busca.py); e, na frase em duas falas, uma conversa: o balão de quem ainda não tem o
 produto e os três pontinhos da resposta, que é a imagem (desenho_da_conversa.py); e, no que é de beleza, o espelho de camarim, em que as
-lâmpadas acendem, e a câmera entra nele (desenho_do_camarim.py). O último quadro é o 1º do vídeo, para um emendar no outro.
+lâmpadas acendem, e a câmera entra nele (desenho_do_camarim.py); e, no que é de piscina ou de água, a água vista de cima, em que cai uma
+gota, e a imagem aparece nos anéis dela (desenho_da_agua.py); e, no calçado aberto, a palmilha dele, que bate no chão e sai andando
+(desenho_da_palmilha.py). O último quadro é o 1º do vídeo, para um emendar no outro.
 
-O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro":
-[x, y] do produto, "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s, "carro": true, no farol do que é de carro}. Os
-tempos e os tamanhos são os do molde que o Rafael aprovou (24/12/2026, P463 1): DECISOES.md, Trabalho com o Claude. As medidas são as da
-tela de 720x1280 e viram px do vídeo na hora de desenhar (E): a frase sai nítida no tamanho do vídeo, e o que é macio (as dobras da
-cortina, a luz do holofote, o escuro) é feito na tela menor e aumentado, sem diferença e em menos da metade do tempo.
+O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro": [x, y] do produto,
+"frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s e, do que é cada produto, "carro": true (o farol do que é de carro),
+"piscina": true (a água com os azulejos dela) e "dedo": true (a palmilha com a tira em V)}. Os tempos e os tamanhos são os do molde que o
+Rafael aprovou (24/12/2026, P463 1): DECISOES.md, Trabalho com o Claude. As medidas são as da tela de 720x1280 e viram px do vídeo na hora
+de desenhar (E): a frase sai nítida no tamanho do vídeo, e o que é macio (as dobras da cortina, a luz do holofote, o escuro) é feito na tela
+menor e aumentado, sem diferença e em menos da metade do tempo.
 
     python3 desenho_da_cena.py PLANO.json SAIDA.mp4             a cena, sem som
     python3 desenho_da_cena.py PLANO.json PASTA t1 t2 ...       só os quadros desses segundos, em PNG
@@ -51,11 +54,13 @@ import cena_da_frase
 import desenho_do_tecido
 import desenho_dos_estilos as base
 import desenho_dos_fogos
+import desenho_da_agua
 import desenho_da_busca
 import desenho_da_conversa
 import desenho_da_folhinha
 import desenho_da_lousa
 import desenho_da_onda
+import desenho_da_palmilha
 import desenho_da_porta
 import desenho_da_seda
 import desenho_da_viseira
@@ -80,8 +85,10 @@ ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "a
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
 TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM = "teclado", "caderno", "lencol", "busca", "conversa", "camarim"
+AGUA, PALMILHA = "agua", "palmilha"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
-         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM)
+         FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM,
+         AGUA, PALMILHA)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
              PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: desenho_do_tecido.VOO[desenho_do_tecido.VENTO], FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
@@ -91,13 +98,14 @@ REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.
              CADARCO: desenho_do_cadarco.REVELACAO, PALETO: desenho_do_paleto.REVELACAO, SEDA: desenho_da_seda.REVELACAO,
              PLASTICO: desenho_do_plastico.REVELACAO, FAROL: desenho_do_farol.REVELACAO, TECLADO: desenho_do_teclado.REVELACAO,
              CADERNO: desenho_do_caderno.REVELACAO, LENCOL: desenho_do_tecido.VOO[desenho_do_tecido.PUXADO],
-             BUSCA: desenho_da_busca.REVELACAO, CONVERSA: desenho_da_conversa.REVELACAO, CAMARIM: desenho_do_camarim.REVELACAO}
+             BUSCA: desenho_da_busca.REVELACAO, CONVERSA: desenho_da_conversa.REVELACAO, CAMARIM: desenho_do_camarim.REVELACAO,
+             AGUA: desenho_da_agua.REVELACAO, PALMILHA: desenho_da_palmilha.REVELACAO}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
                 PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05,
                 GIZ: 1.05, PORTA: 1.05, NUVENS: 1.05, FOLHINHA: 1.05, MOSTRADOR: 1.03, FOCO: 1.04, VAPOR: 1.05, CADARCO: 1.05,
                 PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05, CADERNO: 1.05, LENCOL: 1.05,
-                BUSCA: 1.03, CONVERSA: 1.03, CAMARIM: 1.03}
+                BUSCA: 1.03, CONVERSA: 1.03, CAMARIM: 1.03, AGUA: 1.04, PALMILHA: 1.04}
 
 # --- A frase ---
 
@@ -1118,20 +1126,22 @@ class Cena:
             tinta = desenho_da_lousa.NA_LOUSA
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
         # selo dourado; no tecido, o do zíper; na viseira, o da estrada; na porta, o da maçaneta; na folhinha, o do calendário; no
-        # cadarço, o do laço; no paletó, o do botão; na garagem, o do farol; no mostrador, ela vai no meio do anel; e, na câmera sem
-        # foco, os cantos do leitor ficam em volta dela, acima da seta.
+        # cadarço, o do laço; no paletó, o do botão; na garagem, o do farol; no mostrador, ela vai no meio do anel; na câmera sem foco,
+        # os cantos do leitor ficam em volta dela, acima da seta; e, na palmilha, ela vai na placa lisa.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, SEDA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER,
                 VISEIRA: MEIO_NA_VISEIRA, PORTA: MEIO_NA_PORTA, FOLHINHA: MEIO_NA_FOLHINHA, MOSTRADOR: MEIO_NO_MOSTRADOR,
                 FOCO: MEIO_NO_FOCO, CADARCO: MEIO_NO_CADARCO, PALETO: MEIO_NO_PALETO,
                 FAROL: MEIO_NO_FAROL, TECLADO: MEIO_NO_TECLADO, BUSCA: MEIO_NA_BUSCA,
-                CONVERSA: MEIO_NA_CONVERSA}.get(self.cena, MEIO_DA_FRASE)
+                CONVERSA: MEIO_NA_CONVERSA, PALMILHA: desenho_da_palmilha.MEIO_DA_FRASE}.get(self.cena, MEIO_DA_FRASE)
         larga = {LIVRO: LARGURA_NO_LIVRO, CADERNO: LARGURA_NO_LIVRO, PORTA: LARGURA_NA_PORTA, MOSTRADOR: LARGURA_NO_MOSTRADOR,
                  PALETO: LARGURA_NO_PALETO, CAMARIM: LARGURA_NO_CAMARIM, BUSCA: desenho_da_busca.LARGA_DO_TEXTO,
-                 CONVERSA: desenho_da_conversa.LARGA_DO_TEXTO}.get(self.cena, LARGURA_DA_FRASE)
+                 CONVERSA: desenho_da_conversa.LARGA_DO_TEXTO, PALMILHA: desenho_da_palmilha.LARGA_DO_TEXTO}.get(self.cena, LARGURA_DA_FRASE)
         # Na barra de busca, as linhas começam depois da lupa, com a miúda em cima da barra.
         na_barra = {"esquerda": desenho_da_busca.DO_TEXTO, "respiro": RESPIRO_NA_BUSCA,
                     "menores": desenho_da_busca.MENORES} if self.cena == BUSCA else {}
         partes = plano["frase"]
+        if self.cena == PALMILHA:
+            tinta, na_barra = NO_CLARO if desenho_da_palmilha.claro(plano.get("cor")) else None, {"menores": desenho_da_palmilha.MENORES}
         if self.cena == CONVERSA:
             # O balão abraça o texto e encosta na direita: a frase é medida antes de ir para o lugar dela.
             partes, na_barra = cena_da_frase.no_balao(partes), {"esquerda": 0, "menores": desenho_da_conversa.MENORES}
@@ -1156,6 +1166,9 @@ class Cena:
         self.plastico = desenho_do_plastico.Plastico(self.revela) if self.cena == PLASTICO else None
         self.farol = desenho_do_farol.Farol(self.revela, bool(plano.get("carro"))) if self.cena == FAROL else None
         self.camarim = desenho_do_camarim.Camarim(self.revela, plano.get("cor")) if self.cena == CAMARIM else None
+        self.agua = desenho_da_agua.Agua(self.revela, bool(plano.get("piscina"))) if self.cena == AGUA else None
+        self.palmilha = desenho_da_palmilha.Palmilha(self.revela, plano.get("cor"), bool(plano.get("dedo"))) \
+            if self.cena == PALMILHA else None
         self.caderno = desenho_do_caderno.Caderno(self.revela, desenho_do_caderno.tom_da_capa(plano.get("cor"))) \
             if self.cena == CADERNO else None
         # O giz, o teclado e a barra de busca escrevem a frase já pronta, antes do brilho que passa por ela nas outras.
@@ -1262,10 +1275,10 @@ class Cena:
                 tampa = self.tampa.copy()
                 self.frase.no_quadro(tampa, t, fica=True)
                 pronta = _com_a_caixa(pronta, tampa, da_caixa)
-        elif self.cena in (VAPOR, PLASTICO, FAROL, CAMARIM):
+        elif self.cena in (VAPOR, PLASTICO, FAROL, CAMARIM, AGUA, PALMILHA):
             # A frase vai no vidro, e a mão a limpa junto com o vapor; no plástico, a lâmina a corta com ele; na garagem, a luz do farol
-            # a cobre; no espelho, a imagem toma o lugar dela.
-            por_cima = self.vapor or self.plastico or self.farol or self.camarim
+            # a cobre; no espelho, a imagem toma o lugar dela; na água, ela boia, e o anel da gota a leva; na palmilha, sai andando com ela.
+            por_cima = self.vapor or self.plastico or self.farol or self.camarim or self.agua or self.palmilha
             pronta = por_cima.no_tempo(imagem, lambda onde: self.frase.no_quadro(onde, min(t, self.revela), fica=True), t)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)

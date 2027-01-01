@@ -1027,3 +1027,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - três fitas presas numa diagonal subiam juntas com o vento e viravam uma linha só por três quadros: cada uma começa um pouco depois da outra;
     - o que a foto não mostra, a cena mostra: a fita que voa é o vento, a água que sobe é o tanque, e o produto de rodinha sai de um cômodo e
       para no outro.
+117. **A abertura tem de ter a ver com o vídeo, e cada vídeo é analisado antes de ir (01/01/2027).** A papete abriu com um paletó e depois com
+    um cadarço, só porque a frase falava de amarrar, e ele não viu o que aquilo tinha a ver com um chinelo:
+    - antes de escolher, perguntar o que a abertura tem a ver com este produto, com o lugar onde ele é usado ou com o que a frase diz, vista
+      sem ler nada. Quando nenhuma das prontas tem, criar outra, sem limite de quantas: ela nasce no código do robô, e o vídeo do Claude usa a
+      mesma (o `do_robo` do molde);
+    - o desenho do produto é refeito na cor e no feitio de cada um (a tira em V ou a faixa larga), nunca com a marca. O modelo que o desenho não
+      mostra fica com outra abertura;
+    - a prova sai com os desenhos do app por cima (a busca, os ícones, o cartão) antes do vídeo inteiro: a busca tapava a tira do chinelo;
+    - atrás da frase, o fundo fica calmo e um pouco mais escuro: os fios de luz da água passavam por cima das letras;
+    - o som da abertura é medido à parte do resto: a música dela saía 7 LU mais alta, e a média do vídeo inteiro escondia;
+    - a ficha de seis perguntas é respondida com o vídeo pronto na frente, e o pacote não fecha sem ela.

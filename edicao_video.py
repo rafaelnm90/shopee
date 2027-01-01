@@ -4498,6 +4498,8 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         onde = cena_da_frase.produto_no_comeco(dados.get("produto_em"))
         if onde:
             textos["produto_em"] = onde
+        if dados.get("tira") in (cena_da_frase.TIRA_DE_DEDO, cena_da_frase.TIRA_LARGA, cena_da_frase.OUTRA_TIRA):
+            textos["tira"] = dados["tira"]
         if olhado != MINIATURA_A_DIREITA:
             textos["lado_olhado"] = olhado
         marcas = marcas_do_produto(dados.get("marcas"))
@@ -6041,7 +6043,7 @@ def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, 
         da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto
         base = None if mudo else _musica_da_cena(video, textos, musica, plano, da_foto + duracao, pasta)
         feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0,
-                                    nome=produto)
+                                    nome=produto, tira=textos.get("tira"))
     except Exception as e:
         logger.warning(f"⚠️ [Edição] A cena da frase deu erro: {type(e).__name__}")
         feita = cena_da_frase.SEM_O_DESENHO
@@ -6635,7 +6637,7 @@ def _anotar_a_abertura(anotar, formula, abertura, gancho=""):
 # capa, que vai à parte.
 TEXTOS_GUARDADOS = ("nome", "vantagem", "chamada", "lugar", "texto_no_video", "canto_ocupado", "por_cima",
                     "lado_olhado", "legendas", "legenda_no_video", "cor", "cor_2", "lugares", "outro_canto_ocupado",
-                    "lugares_nos_momentos", "gancho", "produto_em", "momentos", "tem_musica", "titulo", CHAVE_DAS_MANCHETES)
+                    "lugares_nos_momentos", "gancho", "produto_em", "tira", "momentos", "tem_musica", "titulo", CHAVE_DAS_MANCHETES)
 
 
 def textos_para_guardar(textos):

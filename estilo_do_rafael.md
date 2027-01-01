@@ -16,6 +16,9 @@ repetir, sempre que fizer sentido no produto; o pedido novo entra aqui na mesma 
 - **A abertura que é o próprio produto funcionando, diferente das de antes:** no relógio, a frase dentro do mostrador dourado e o ponteiro
   que dá a volta e mostra o vídeo ("gostei dessa animação no começo achei legal e bem diferente", 27/12, 12h53). Procurar em cada produto
   o movimento que só ele tem.
+- **A abertura com motivo, e quantas forem precisas:** não precisa ser sempre o produto, mas quem vê tem de entender o que ela tem a ver com
+  ele ou com a frase. O paletó e o cadarço na papete não tinham ("oq tem haver essa abertura do terno abrindo com o chinelo?", 01/01/2027,
+  15h25). E o chinelo azul de um vídeo nunca abre o de outra marca, de outro modelo e de outra cor (16h34): o desenho é refeito em cada um.
 - **O som do que se vê:** o que se move ou se desenha na tela ganha o som dele, parecido com o de verdade e baixinho, embaixo da fala.
   O som imita o gesto que se vê: a linha que contorna uma frase tem o de um lápis traçando, longo e contínuo, e não o de alguém
   escrevendo, com risquinhos curtos; a capa, o do papel (24/12).
