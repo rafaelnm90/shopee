@@ -372,7 +372,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 01/01/2027: "Está escrito Apple e não tem apple", no Onde assistir de um filme. As lojas vinham só citadas numa frase, embaixo dos
   streamings. Por isso cada uma tem a própria linha, com o logo e o Abrir; a que também passa o filme por assinatura diz as duas coisas
   na mesma linha. Primeiro vem o que ele assina ou é de graça, depois a assinatura que ele não tem e, por último, a loja. O Abrir só
-  acende no melhor desses jeitos, e se cair na página do filme.
+  acende ~~no melhor desses jeitos~~ (mudou no mesmo dia, abaixo), e se cair na página do filme.
 - 01/01/2027, num vídeo em que a página do Claro tv+ abre no aplicativo sem o botão de assistir: lá, o filme é do canal HBO, que a Claro
   vende à parte, e o TMDB põe na assinatura do Claro também o que é de um canal desses e o que só se aluga. Por isso o servidor guarda, com
   a página, o que ela pede. A linha do Claro diz "Só com o canal HBO no plano", depois do que ele assina e sem acender o Abrir, e o que lá
@@ -388,6 +388,13 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - Da mesma conferência: a partir das 10h, um aviso só diz o que da lista chegou aos streamings dele, e o toque abre a ficha. Não é notícia
   o que ele já podia ver noutro streaming dele, o que já viu, nem o título do Claro que pede um canal à parte ou que ainda não se sabe se
   vem no plano. Da série que ainda não tinha episódio nenhum, quem avisa é o primeiro que sai.
+- 01/01/2027: "separar os aplicativos que eu tenho dos que eu não tenho assinado (…) maior destaque para os que eu tenho de assinatura".
+  Eles apareciam misturados. Por isso, em toda tela, os dele vêm na frente e acesos, e os outros, separados e apagados. No Onde assistir, o
+  que ele tem, ou é de graça, fica num quadro maior, com o botão da TV logo embaixo, e o resto, menor, em "Fora da sua assinatura": ali vão
+  também as lojas e o que no Claro pede um canal à parte, e nenhum Abrir acende. Sem nada que ele tenha, a ficha diz isso. Nos catálogos e
+  no sorteio, uma divisa separa as placas dos dois. Nas caixinhas e na busca, só a etiqueta do que ele assina é colorida. Nos ajustes, o que
+  ele acende ou apaga só muda de lugar na vez seguinte: quem errou o toque desfaz ali mesmo. Quem ainda não disse o que assina vê todos
+  iguais.
 
 ## Onde fica cada coisa
 

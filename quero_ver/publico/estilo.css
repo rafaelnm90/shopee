@@ -326,7 +326,8 @@ option { background: var(--mesa); color: var(--texto); }
 }
 .placa span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 2px 0; }
 .placa b { font-weight: 700; opacity: .85; }
-.placa.apagada, .placa.de-fora { background: var(--vidro); color: var(--texto); }
+.placa.apagada { background: var(--vidro); color: var(--texto); }
+.placa.de-fora { background: none; color: var(--texto); font-weight: 560; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); }
 .placa.visto { background: var(--verde); }
 .selo { position: absolute; left: 11%; bottom: 8px; max-width: 86%; padding: 4px 8px; background: var(--aceso); color: var(--tinta); font-size: 13px; font-weight: 760; font-stretch: 84%; line-height: 1.1; box-shadow: var(--brilho); }
 .selo.apagado { background: var(--tinta); color: var(--apoio); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
@@ -406,7 +407,11 @@ option { background: var(--mesa); color: var(--texto); }
   font-stretch: 80%;
   font-size: 17px;
 }
+/* No trilho, os que a pessoa assina têm a cor deles no pé; os outros vêm depois da divisa, só no contorno. */
+.placa-botao.minha { border-color: var(--risca); border-bottom-color: var(--cor); color: var(--texto); font-weight: 740; }
+.placa-botao.de-fora { border: 1px solid var(--risca); background: none; font-weight: 560; }
 .placa-botao[aria-pressed="true"] { background: var(--cor); color: var(--tinta); border-color: var(--aceso); box-shadow: 0 0 12px rgb(0 183 255 / .8); }
+.divisa-do-trilho { align-self: center; flex: none; width: min-content; margin-left: 8px; padding: 4px 4px 4px 14px; border-left: 2px solid var(--fio); color: var(--apoio); font-size: 14px; font-weight: 620; line-height: 1.25; }
 /* Os tópicos: o aceso é o que vale, e os outros só mostram o que existe. */
 .topicos { --cor: var(--aceso); }
 .placa-botao b { margin-left: 4px; color: var(--amarelo); font-weight: 760; }
@@ -502,6 +507,7 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-acoes .botao { padding-inline: 12px; }
 .ficha-corpo section { display: grid; gap: 10px; }
 .ficha-corpo h2 { color: var(--ciano); font-size: 15px; font-weight: 760; font-stretch: 100%; letter-spacing: .13em; text-transform: uppercase; }
+.ficha-corpo h3 { margin: 10px 0 0; color: var(--apoio); font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .sinopse { font-size: 17px; line-height: 1.5; }
 /* O tempo contando do que a pessoa foi ver, no lugar do Vou ver na TV. */
 .contando { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
@@ -512,6 +518,17 @@ option { background: var(--mesa); color: var(--texto); }
 .onde li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .onde-texto { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
 .onde-texto strong { font-size: 17px; font-weight: 700; }
+/* O que a pessoa tem, num quadro aceso e maior; o que está fora da assinatura dela, apagado e menor. */
+.onde.tem { gap: 0; padding: 4px 14px; border: 2px solid var(--fio); border-radius: var(--raio); background: var(--mesa); }
+.onde.tem li { padding: 10px 0; }
+.onde.tem li + li { border-top: 1px solid var(--risca); }
+.onde.tem .marca { width: 54px; height: 54px; }
+.onde.tem strong { font-size: 19px; }
+.onde.de-fora { gap: 0; }
+.onde.de-fora .marca { width: 34px; height: 34px; border-radius: 7px; font-size: 18px; filter: saturate(.35); opacity: .8; }
+.onde.de-fora strong { color: var(--apoio); font-size: 16px; font-weight: 620; }
+.onde.de-fora .apoio { font-size: 14px; }
+.onde.de-fora .botao { padding: 0 14px; border-color: var(--risca); background: none; color: var(--apoio); font-size: 15px; }
 /* Aonde o Abrir leva não se parte no meio: o que não cabe na linha desce inteiro. */
 .onde-texto .apoio span { display: inline-block; }
 .marca { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 9px; background: var(--cor); color: var(--tinta); font-size: 24px; font-weight: 800; font-stretch: 75%; }
@@ -570,6 +587,7 @@ option { background: var(--mesa); color: var(--texto); }
 .por-tv { display: grid; gap: 14px; margin-top: 6px; }
 .passos .botao { display: flex; width: fit-content; margin-top: 10px; }
 .placas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.placas .divisa { flex: 1 1 100%; padding: 14px 0 2px; }
 /* Uma lista por cima da tela: o que ela pergunta, no alto, e a saída, embaixo, ficam sempre à vista; só as linhas rolam. */
 .por-cima { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: env(safe-area-inset-top) var(--margem) 0; border: 0; background: linear-gradient(var(--parede), var(--chao) 900px); color: var(--texto); }
 .por-cima[open] { display: flex; flex-direction: column; animation: subir .2s ease-out; }
@@ -594,6 +612,10 @@ option { background: var(--mesa); color: var(--texto); }
 .ficam-de-fora ul { width: 100%; }
 .ficam-de-fora .divisa { margin: 0; padding: 14px 0 0; }
 .divisa { padding: 22px 0 8px; color: var(--ciano); font-size: 15px; font-weight: 760; letter-spacing: .13em; text-transform: uppercase; }
+.divisa.apagada { color: var(--apoio); }
+/* O streaming aceso é o que a pessoa assina. */
+.streaming[data-servico][aria-pressed="false"] strong { color: var(--apoio); }
+.streaming[data-servico][aria-pressed="false"] .marca { opacity: .75; }
 /* Em que ponto do episódio a pessoa está: um campo embaixo do outro, cada um na linha inteira. */
 .em-que-ponto .rolo { display: grid; align-content: start; gap: 22px; }
 .em-que-ponto .quadro { width: 64px; flex: none; border-radius: 4px; }

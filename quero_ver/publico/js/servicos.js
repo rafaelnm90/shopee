@@ -8,6 +8,10 @@
 
 import { normalizar } from "./base.js";
 
+/** Os dois grupos de streaming, onde eles aparecem juntos: os da pessoa na frente e em destaque (README.md, Decisões do Rafael). */
+export const ASSINA = "Você assina";
+export const NAO_ASSINA = "Você não assina";
+
 /**
  * A ordem é a dos botões quando ainda não se sabe o que a pessoa assina. `artigo` é o que vai antes do nome numa frase.
  * `busca` recebe o título já codificado; o serviço que não aceita o nome no endereço da busca abre no `inicio`. `colar` é o que aceita no

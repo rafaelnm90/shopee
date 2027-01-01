@@ -49,8 +49,8 @@ const semEspacos = (nome) => normalizar(nome).replaceAll(" ", "");
 /** Uma linha da lista: o botão que acende no toque e o que houver embaixo dele. Os `nomes` são por onde a busca a acha. */
 export const linhaDaLista = (nomes, ...partes) => h("li", { dados: { nome: semEspacos(nomes) } }, partes);
 
-/** O nome de um grupo de linhas, que some enquanto a pessoa procura. */
-export const divisaDaLista = (texto) => h("li", { class: "divisa" }, texto);
+/** O nome de um grupo de linhas, que some enquanto a pessoa procura; `apagada`, o do grupo que não pede destaque. */
+export const divisaDaLista = (texto, { apagada = false } = {}) => h("li", { class: apagada ? "divisa apagada" : "divisa" }, texto);
 
 /**
  * `procurar` é o nome do campo da busca, que só aparece com ele; `nenhum`, o que dizer quando ela não acha nada; e `sair`, o que

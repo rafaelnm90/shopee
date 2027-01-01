@@ -11,6 +11,7 @@ import { abrirMistura, botaoDoAutomatico } from "./mistura_na_tela.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, contagem, grade, recado, segmentos, seletor } from "./pecas.js";
+import { ASSINA, NAO_ASSINA } from "./servicos.js";
 import { mesmoTopico } from "./titulo.js";
 import { doTopico, paraOTopico } from "./topicos.js";
 import { criarTrilhoDeTopicos, escolherTitulos, mudarTopico } from "./topicos_na_tela.js";
@@ -111,7 +112,9 @@ export function criarTelaEstante({ aoVoltar, aoSortear }) {
     const daqui = todos.filter(daParte(filtro.parte));
     const tem = oQueTemNaLista(daqui);
     const { meus } = estado.ajustes;
-    filtro.servico = servico.oferecer([["", "Qualquer streaming"], ...(meus.length ? [["meus", "Só os meus"]] : []), ...tem.servicos.map((s) => [s.id, `${s.nome} (${s.quantos})`])], filtro.servico);
+    const dosServicos = (dela) => tem.servicos.filter((s) => meus.includes(s.id) === dela).map((s) => [s.id, `${s.nome} (${s.quantos})`]);
+    filtro.servico = servico.oferecer([["", "Qualquer streaming"], ...(meus.length
+      ? [["meus", "Só os meus"], { grupo: ASSINA, opcoes: dosServicos(true) }, { grupo: NAO_ASSINA, opcoes: dosServicos(false) }] : dosServicos(false))], filtro.servico);
     filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...tem.generos.map((g) => [g, g])], filtro.genero);
 
     // A série que espera episódio fica sempre na ordem dele: a do mais próximo primeiro.

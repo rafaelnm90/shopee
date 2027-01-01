@@ -9,8 +9,8 @@
 import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
 import { achadosDeAntes, filtrar, lugarDo, porNomeParecido } from "./filtros.js";
 import { adicionarAMao, estado, lista, naLista, procurarNaLupa, saberOnde, vendoOnde } from "./nucleo.js";
-import { conhecidos, explicar, grade, lembrar, linhaDeResultado, segmentos, semFonte } from "./pecas.js";
-import { SERVICOS, dadosDoServico } from "./servicos.js";
+import { conhecidos, explicar, grade, lembrar, linhaDeResultado, opcoesDeStreaming, segmentos, semFonte } from "./pecas.js";
+import { dadosDoServico } from "./servicos.js";
 import { semRepetirObra } from "./titulo.js";
 
 const MENOR_BUSCA = 2;
@@ -53,7 +53,7 @@ function formularioAMao({ nome, noServico, daTela, aoGuardar }) {
   const campoNome = h("input", { type: "text", required: true, maxlength: 120, value: nome, id: id("nome"), autocomplete: "off" });
   const campoAno = h("input", { type: "number", min: 1890, max: 2100, inputmode: "numeric", id: id("ano") });
   const campoTempo = h("input", { type: "number", min: 1, max: 900, inputmode: "numeric", id: id("tempo") });
-  const onde = h("select", { id: id("onde") }, h("option", { value: "" }, "Não sei"), SERVICOS.map((s) => h("option", { value: s.id, selected: s.id === noServico }, s.nome)));
+  const onde = h("select", { id: id("onde") }, opcoesDeStreaming(noServico));
   return h("form", {
     class: "formulario",
     onsubmit: (evento) => {

@@ -1,12 +1,12 @@
 /**
- * O trilho de streamings, igual nos catálogos e no sorteio: os da pessoa (e "Os meus", que junta todos), os mais comuns e,
- * no seletor do fim, os outros, que são dezenas. Enquanto ela não toca em nenhum, valem os que ela assina.
+ * O trilho de streamings, igual nos catálogos e no sorteio: os da pessoa (e "Os meus", que junta todos) e, separados deles e apagados, os
+ * mais comuns que ela não assina, com os outros, que são dezenas, no seletor do fim. Enquanto ela não toca em nenhum, valem os dela.
  */
 
 import { h } from "./base.js";
 import { estado } from "./nucleo.js";
 import { seletor } from "./pecas.js";
-import { SERVICOS, dadosDoServico, doServico, noServico } from "./servicos.js";
+import { NAO_ASSINA, SERVICOS, dadosDoServico, doServico, noServico } from "./servicos.js";
 
 const NO_TRILHO = 10;
 
@@ -38,14 +38,17 @@ export function criarTrilho({ aoEscolher, aoSaber }) {
     if (!tocou || (todosOsMeus() && doDono.length < 2)) escolhido = doDono.length > 1 ? "meus" : doDono[0] || servicos[0].s;
     const resto = servicos.map((s) => s.s).filter((s) => !doDono.includes(s));
     const cabem = Math.max(3, NO_TRILHO - doDono.length);
-    const placas = [...(doDono.length > 1 ? [["meus", "Os meus"]] : []), ...[...doDono, ...resto.slice(0, cabem)].map((id) => [id, nomeDo(id)])];
+    const placa = (classe) => ([id, nome]) => {
+      const { cor, tinta } = id === "meus" ? { cor: "var(--anil)", tinta: "#fff" } : dadosDoServico(id);
+      return h("button", { type: "button", class: `placa-botao${classe}`, dados: { servico: id }, onclick: () => escolher(id), estilo: { "--cor": cor, "--tinta": tinta } }, nome);
+    };
+    const comNome = (ids) => ids.map((id) => [id, nomeDo(id)]);
+    const [dela, deFora] = [[...(doDono.length > 1 ? [["meus", "Os meus"]] : []), ...comNome(doDono)], comNome(resto.slice(0, cabem))];
     // Só refaz as placas quando elas mudam: quem toca numa continua com o foco nela.
-    if (JSON.stringify(placas) !== desenhado) {
-      desenhado = JSON.stringify(placas);
-      el.replaceChildren(...placas.map(([id, nome]) => {
-        const { cor, tinta } = id === "meus" ? { cor: "var(--anil)", tinta: "#fff" } : dadosDoServico(id);
-        return h("button", { type: "button", class: "placa-botao", dados: { servico: id }, onclick: () => escolher(id), estilo: { "--cor": cor, "--tinta": tinta } }, nome);
-      }), outros.el);
+    if (JSON.stringify([dela, deFora]) !== desenhado) {
+      desenhado = JSON.stringify([dela, deFora]);
+      const divisa = dela.length > 0 && h("span", { class: "divisa-do-trilho" }, NAO_ASSINA.replace(" ", "\u00a0"));
+      el.replaceChildren(...dela.map(placa(" minha")), ...[divisa].filter(Boolean), ...deFora.map(placa(dela.length ? " de-fora" : "")), outros.el);
     }
     for (const placa of el.querySelectorAll("button")) placa.setAttribute("aria-pressed", String(placa.dataset.servico === escolhido));
     const nosOutros = resto.slice(cabem).sort((a, b) => nomeDo(a).localeCompare(nomeDo(b), "pt-BR"));

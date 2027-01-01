@@ -99,7 +99,7 @@ describe("no celular", { concurrency: 4 }, () => {
       await elo(/^Duna,/).click();
       await pagina.getByText("Conferido hoje").waitFor();
       await pagina.getByRole("heading", { name: "Parecidos" }).waitFor();
-      assert.match(await pagina.locator(".onde").innerText(), /HBO Max\s+Você assina/);
+      assert.match(await pagina.locator(".onde.tem").innerText(), /HBO Max\s+Você assina/);
       assert.equal(await elo("Abrir Duna em HBO Max").getAttribute("href"), "https://play.hbomax.com/movie/e7dc7b3a-a494-4ef1-8107-f4308aa6bbf7");
       await c.fiscalizar("ficha");
       await botao("Já vi").click();
@@ -142,13 +142,15 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Oldflix", lista).waitFor();
     assert.deepEqual(await acesos(lista), ["Netflix"], "o que já estava aceso vem aceso");
     const todos = await nomes();
-    assert.deepEqual(todos, [...todos].sort((a, b) => a.localeCompare(b, "pt-BR")));
+    const [oDela, ...outros] = todos;
+    assert.equal(oDela, "Netflix", "o que ela assina vem primeiro");
+    assert.deepEqual(outros, [...outros].sort((a, b) => a.localeCompare(b, "pt-BR")));
     // O Mercado Play não é do TMDB, e o Plex não é de fábrica: a lista tem os dois.
     for (const nome of ["Mercado Play", "Plex", "Pluto TV"]) assert.ok(todos.includes(nome), nome);
     await c.fiscalizar("todos os streamings");
     for (const nome of ["Plex", "Oldflix", "Crunchyroll"]) await botao(nome, lista).click();
     assert.ok(await lista.isVisible(), "a lista não sai a cada toque");
-    assert.deepEqual(await acesos(lista), ["Crunchyroll", "Netflix", "Oldflix", "Plex"]);
+    assert.deepEqual(await acesos(lista), ["Netflix", "Crunchyroll", "Oldflix", "Plex"], "o que ela acende não muda de lugar debaixo do dedo");
 
     const busca = lista.getByRole("searchbox", { name: "Procurar streaming pelo nome" });
     for (const jeito of ["pluto", "PLUTOTV"]) {
@@ -1807,6 +1809,93 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  /* Decisão do Rafael: README.md, 01/01/2027, o que ele assina separado e com mais destaque do que o resto. */
+  naCasa("o que a pessoa assina vem na frente e em destaque, e o resto, separado e apagado, em todas as telas", async (casa, abrir) => {
+    casa.mundo.mudar = { 157336: { 8: [8, 1899], 9: [2] } };
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c, { assina: [] });
+    const assinar = (...meus) => pagina.evaluate(async (ids) => (await import("/js/nucleo.js")).salvarAjustes({ meus: ids }), meus);
+    const naFicha = async (esperadas, grupos) => {
+      await elo(/^Interestelar,/).first().click();
+      await pagina.locator("#ficha").getByRole("heading", { name: "Interestelar", exact: true }).waitFor();
+      await conferirOnde(pagina, esperadas);
+      assert.deepEqual(await pagina.locator(".onde").evaluateAll((listas) => listas.map((l) => [l.className, l.children.length])), grupos);
+    };
+    const separa = pagina.getByRole("heading", { name: "Fora da sua assinatura", exact: true });
+    const naoDa = pagina.getByText("Não dá para ver com o que você assina hoje.", { exact: true });
+    await porNaLista(c, "Interestelar");
+
+    // Sem dizer o que assina, não há o que separar: acende o melhor de todos.
+    const [netflix, apple] = [["Netflix", "Por assinatura · abre na busca", false], ["Apple TV", "Para alugar ou comprar · abre na busca", false]];
+    await naFicha([netflix, ["HBO Max", "Por assinatura", true], apple], [["onde", 3]]);
+    assert.equal(await separa.count(), 0);
+    await botao("Voltar").click();
+    const trilho = pagina.locator("[aria-label=Catálogos]").getByRole("group", { name: "Streaming" });
+    const placas = () => trilho.locator("> :not(.seletor)").evaluateAll((partes) => partes.map((p) => `${p.className}: ${p.innerText.replace("\u00a0", " ")}`));
+    await elo("Catálogos").click();
+    await botao("Netflix", trilho).waitFor();
+    assert.ok((await placas()).every((p) => p.startsWith("placa-botao: ")), "sem dizer o que assina, todas as placas são iguais");
+
+    await assinar("hbomax", "crunchyroll");
+    await trilho.locator(".divisa-do-trilho").waitFor();
+    const comDivisa = await placas();
+    assert.deepEqual(comDivisa.slice(0, 5), ["placa-botao minha: Os meus", "placa-botao minha: HBO Max", "placa-botao minha: Crunchyroll", "divisa-do-trilho: Você não assina", "placa-botao de-fora: Netflix"]);
+    assert.ok(comDivisa.slice(4).every((p) => p.startsWith("placa-botao de-fora: ")));
+    await elo("Minha lista").click();
+    await naFicha([["HBO Max", "Você assina", true], netflix, apple], [["onde tem", 1], ["onde de-fora", 2]]);
+    await separa.waitFor();
+    assert.equal(await naoDa.count(), 0);
+    // O que ela faz com o que assina fica junto dele: o Vou ver na TV vem antes do que está fora.
+    const alturaDe = (qual) => qual.evaluate((e) => e.getBoundingClientRect().top);
+    assert.ok(await alturaDe(botao("Vou ver na TV")) < await alturaDe(separa));
+    await c.fiscalizar("ficha com os streamings separados");
+    await botao("Voltar").click();
+    // Sem nada que ela tenha, a ficha diz isso, e nem o que abre na página do filme acende.
+    await assinar("crunchyroll");
+    await naFicha([netflix, ["HBO Max", "Por assinatura", false], apple], [["onde de-fora", 3]]);
+    await naoDa.waitFor();
+    assert.ok(await alturaDe(separa) < await alturaDe(botao("Vou ver na TV")));
+    await botao("Voltar").click();
+    await assinar("hbomax", "crunchyroll");
+
+    // Na busca, só a etiqueta do que ela assina é colorida; o filtro da estante e o cadastro à mão vêm em dois grupos.
+    await pagina.getByRole("searchbox").fill("Interestelar");
+    const etiquetas = pagina.locator(".linha", { hasText: "Interestelar" }).first().locator(".placa");
+    await etiquetas.nth(1).waitFor();
+    assert.deepEqual(await etiquetas.evaluateAll((todas) => todas.map((p) => [p.innerText, p.className])), [["HBO Max", "placa"], ["Netflix", "placa de-fora"]]);
+    await botao("Limpar a busca").click();
+    const osGrupos = async (campo) => {
+      await campo.locator("optgroup").nth(1).waitFor({ state: "attached" });
+      return campo.locator("optgroup").evaluateAll((grupos) => grupos.map((g) => [g.label, [...g.children].map((o) => o.label)]));
+    };
+    await elo("Ver tudo o que quero ver").click();
+    assert.deepEqual(await osGrupos(pagina.getByLabel("Streaming", { exact: true })), [["Você assina", ["HBO Max (1)"]], ["Você não assina", ["Netflix (1)"]]]);
+    await botao("Voltar").click();
+    await pagina.getByRole("searchbox").fill("A fita do casamento");
+    await botao("Cadastrar à mão").click();
+    const ondeEsta = await osGrupos(pagina.getByLabel("Onde está"));
+    assert.deepEqual([ondeEsta[0], ondeEsta[1][0], ondeEsta[1][1][0]], [["Você assina", ["HBO Max", "Crunchyroll"]], "Você não assina", "Netflix"]);
+
+    // Nos ajustes, o que ela acende ou apaga só muda de lugar quando a tela se refaz: quem errou o toque desfaz ali mesmo.
+    await elo("Ajustes").click();
+    const nosAjustes = pagina.getByRole("group", { name: "Streamings que você assina" });
+    const nomes = async () => {
+      await botao("Netflix", nosAjustes).waitFor();
+      return (await nosAjustes.locator("> *").allInnerTexts()).slice(0, 5).map((nome) => nome.toLowerCase());
+    };
+    const antes = ["hbo max", "crunchyroll", "você não assina", "netflix", "prime video"];
+    assert.deepEqual(await nomes(), antes);
+    await botao("Prime Video", nosAjustes).click();
+    await botao("HBO Max", nosAjustes).click();
+    assert.deepEqual(await nomes(), antes);
+    await botao("Voltar").click();
+    await elo("Ajustes").click();
+    assert.deepEqual(await nomes(), ["prime video", "crunchyroll", "você não assina", "netflix", "hbo max"]);
+    await c.fiscalizar("ajustes com os streamings separados");
+    await c.fechar();
+  });
+
   naCasa("no Claro tv+, o Abrir cai na página do título que está na tela, e a dos da lista o servidor já deixa pronta", async (casa, abrir) => {
     const { mundo } = casa;
     mundo.mudar = { 157336: { 8: [484] }, 27205: { 8: [], 9: [484] }, 346698: { 8: [484] }, 1184918: { 8: [484] }, 129: { 8: [484] }, 496243: { 8: [484] } };
@@ -1841,7 +1930,8 @@ describe("no celular", { concurrency: 4 }, () => {
     await daBusca("A Origem");
     await linha.getByText("Para alugar ou comprar", { exact: true }).waitFor();
     await naPagina("a-origem/3002", "A Origem");
-    assert.equal(await linha.locator("a.aceso").count(), 1, "só há a loja: o botão dela acende");
+    await pagina.getByText("Não dá para ver com o que você assina hoje.", { exact: true }).waitFor();
+    assert.equal(await linha.locator("a.aceso").count(), 0, "só há a loja: nada acende");
     await botao("Voltar").click();
     // Este não está lá com o nome dele: o Abrir vai à busca, com o nome escrito e também copiado.
     await daBusca("Barbie");
@@ -1903,7 +1993,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await pagina.getByRole("searchbox").fill("Barbie");
     await elo(/^Barbie/).first().click();
     await naFicha("Barbie");
-    await conferirOnde(pagina, [["Claro tv+", "Com o canal HBO no plano, aluguel ou compra", true]]);
+    await conferirOnde(pagina, [["Claro tv+", "Com o canal HBO no plano, aluguel ou compra", false]]);
     await botao("Voltar").click();
 
     await porNaLista(c, "Interestelar", "Robô Selvagem", "A Viagem de Chihiro", "Parasita");
@@ -1913,8 +2003,8 @@ describe("no celular", { concurrency: 4 }, () => {
     for (const [nome, esperadas] of [
       ["Interestelar", [["Claro tv+", "Você assina", true]]],
       ["Robô Selvagem", [["HBO Max", "Você assina · abre na tela inicial", false], ["Claro tv+", "Só com o canal HBO no plano", false]]],
-      ["A Viagem de Chihiro", [["Claro tv+", "Para alugar ou comprar", true]]],
-      ["Parasita", [["Claro tv+", "Só com o canal Looke no plano", true]]],
+      ["A Viagem de Chihiro", [["Claro tv+", "Para alugar ou comprar", false]]],
+      ["Parasita", [["Claro tv+", "Só com o canal Looke no plano", false]]],
     ]) {
       await elo(new RegExp(`^${nome},`), pagina.getByRole("list", { name: "Para ver" })).click();
       await naFicha(nome);
@@ -2153,8 +2243,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^O Farol Vizinho/).click();
     await linha.locator('a[href="https://play.hbomax.com/movie/10101010-2222-3333-4444-555555555555"]').waitFor();
     assert.match(await linha.innerText(), /HBO Max\s+Por assinatura\s+Abrir/);
-    const acesos = linha.filter({ has: pagina.locator("a.aceso") }).locator("strong");
-    assert.deepEqual(await acesos.allInnerTexts(), ["HBO Max"], "sem nada que ela já possa ver, acende a assinatura");
+    assert.equal(await linha.locator("a.aceso").count(), 0, "fora da assinatura dela, nenhum Abrir acende");
     await botao("Voltar").click();
     casa.mundo.mudar = { 313369: { 8: [8] } };
     await pagina.reload();
@@ -2165,7 +2254,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo(/^Cidade de Deus/).click();
     await linha.nth(2).waitFor();
     assert.deepEqual(await linha.locator("strong").allInnerTexts(), ["Pluto TV", "Globoplay", "Netflix"]);
-    assert.deepEqual([await elo("Abrir Cidade de Deus em Globoplay").getAttribute("href"), await acesos.allInnerTexts()], ["https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/", ["Pluto TV"]]);
+    assert.deepEqual([await elo("Abrir Cidade de Deus em Globoplay").getAttribute("href"), await linha.filter({ has: pagina.locator("a.aceso") }).locator("strong").allInnerTexts()], ["https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/", ["Pluto TV"]]);
     assert.match(await linha.first().innerText(), /Pluto TV\s+De graça\s+Abrir/, "acesa nos streamings dela, continua de graça");
     assert.equal(await linha.first().getByRole("link").getAttribute("href"), "https://pluto.tv/br/movies/0123456789abcdef01234567/");
     // Lá o filme de 129 minutos tem intervalos, e a pergunta espera por eles.

@@ -1,14 +1,14 @@
 /**
  * A escolha dos streamings que a pessoa assina, igual na primeira vez e nos ajustes: uma placa por serviço, que acende, e a
- * lista de todos eles, que são dezenas. A lista fica aberta enquanto a pessoa acende quantos quiser (README.md, Decisões do
- * Rafael).
+ * lista de todos eles, que são dezenas. Nas duas, os que ela assina vêm primeiro, separados dos outros; o que ela acende ou apaga só muda
+ * de lugar na vez seguinte. A lista fica aberta enquanto ela acende quantos quiser (README.md, Decisões do Rafael).
  */
 
 import { h, icone } from "./base.js";
 import { estado } from "./nucleo.js";
 import { marcaDoServico } from "./pecas.js";
-import { criarListaPorCima, linhaDaLista } from "./por_cima.js";
-import { SERVICOS, dadosDoServico } from "./servicos.js";
+import { criarListaPorCima, divisaDaLista, linhaDaLista } from "./por_cima.js";
+import { ASSINA, NAO_ASSINA, SERVICOS, dadosDoServico } from "./servicos.js";
 
 const DE_FABRICA = SERVICOS.map((s) => s.id);
 
@@ -36,26 +36,33 @@ export function escolhaDeStreamings(aoMudar) {
     for (const botao of el.querySelectorAll("[data-servico]")) botao.setAttribute("aria-pressed", String(escolhidos.includes(botao.dataset.servico)));
   }
 
+  /** Os que a pessoa assina, na frente, e os outros. */
+  const separar = (servicos, dela = escolhidos) => [true, false].map((assina) => servicos.filter(({ s }) => dela.includes(s) === assina));
+
   /** A placa que a pessoa apaga continua no lugar até a lista fechar: quem errou o toque desfaz ali mesmo. */
   function desenhar() {
-    placas.replaceChildren(...daqui().map(({ s, nome }) => {
+    const placa = ({ s, nome }) => {
       const { cor, tinta } = dadosDoServico(s);
       return h("button", { type: "button", class: "placa-botao", dados: { servico: s }, estilo: { "--cor": cor, "--tinta": tinta }, onclick: () => alternar(s, nome) }, nome);
-    }));
-    acender();
-  }
-
-  function mostrar(doTmdb, recado) {
-    const todos = new Map([...daqui(), ...doTmdb].map((servico) => [servico.s, servico]));
-    lista.mostrar([...todos.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")), recado);
+    };
+    const [dela, outros] = separar(daqui());
+    const divisa = dela.length > 0 && outros.length > 0 && h("span", { class: "divisa apagada" }, NAO_ASSINA);
+    placas.replaceChildren(...[...dela.map(placa), divisa, ...outros.map(placa)].filter(Boolean));
     acender();
   }
 
   /** A lista abre na hora com os que o app já conhece; os outros, e os logos, são os do TMDB no Brasil. */
   function abrirLista() {
+    // O que ela tocar antes de os outros chegarem não muda de lugar debaixo do dedo.
+    const aoAbrir = escolhidos;
+    const mostrar = (doTmdb, recado) => {
+      const todos = [...new Map([...daqui(), ...doTmdb].map((servico) => [servico.s, servico])).values()];
+      lista.mostrar(separar(todos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")), aoAbrir), recado);
+      acender();
+    };
     mostrar([]);
     lista.abrir();
-    estado.fonte.servicos().then(mostrar).catch(() => mostrar([], "Os outros não vieram agora. Confira a internet e abra a lista de novo."));
+    estado.fonte.servicos().then((doTmdb) => mostrar(doTmdb)).catch(() => mostrar([], "Os outros não vieram agora. Confira a internet e abra a lista de novo."));
   }
 
   desenhar();
@@ -72,5 +79,6 @@ function listaDeTodos({ aoTocar, aoFechar }) {
   });
   const linha = (servico) => linhaDaLista(servico.nome, h("button", { type: "button", class: "streaming", dados: { servico: servico.s }, onclick: () => aoTocar(servico.s, servico.nome) },
     marcaDoServico(servico), h("strong", null, servico.nome), h("span", { class: "bolinha" }, icone("feito"))));
-  return { ...lista, mostrar: (servicos, recado) => lista.mostrar(servicos.map(linha), recado) };
+  return { ...lista, mostrar: ([dela, outros], recado) => lista.mostrar(dela.length
+    ? [divisaDaLista(ASSINA), ...dela.map(linha), divisaDaLista(NAO_ASSINA, { apagada: true }), ...outros.map(linha)] : outros.map(linha), recado) };
 }

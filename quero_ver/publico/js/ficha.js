@@ -14,8 +14,8 @@ import { eDela, ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginasDeste, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
 import { contando, depoisDaTv, duvidaDe, naTv } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
-import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
-import { SERVICOS, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
+import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, opcoesDeStreaming, prateleira } from "./pecas.js";
+import { ASSINA, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
 import { criarTopicosDaFicha } from "./topicos_na_tela.js";
 
 const VALIDADE = 30 * 60 * 1000;
@@ -125,7 +125,7 @@ export function criarFicha(raiz, { aoFechar }) {
     const noStreaming = (s) => {
       const naLoja = lojas.some(oMesmo(s));
       // Quem acendeu a Pluto TV não a assina: ela é de graça para todo mundo.
-      const [vez, como] = gratis.has(s.s) ? [0, "De graça"] : eDela(s, meus) ? [0, "Você assina"]
+      const [vez, como] = gratis.has(s.s) ? [0, "De graça"] : eDela(s, meus) ? [0, ASSINA]
         : s.pede ? [1, naLoja ? `Com o canal ${s.pede} no plano, aluguel ou compra` : `Só com o canal ${s.pede} no plano`]
         : [1, naLoja ? "Por assinatura, aluguel ou compra" : "Por assinatura"];
       return { s, vez, texto: [como, s.canal && `canal dentro do ${s.canal}`].filter(Boolean).join(", ") };
@@ -145,21 +145,45 @@ export function criarFicha(raiz, { aoFechar }) {
       caminho && eloParaVer(t, s, caminho, direto && acende ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }
 
-  function ondeAssistir(t) {
-    const partes = [h("h2", null, "Onde assistir")];
-    const lugares = lugaresEmOrdem(t);
-    if (lugares.length) partes.push(h("ul", { class: "onde" }, lugares.map((lugar) => linhaDoServico(t, lugar, lugar.vez === lugares[0].vez))));
-    // Sem nada no TMDB, a API dos links ainda pode saber onde está.
-    else if (t.onde && procurandoPagina(t)) partes.push(h("p", { class: "apoio" }, "Vendo se está em algum lugar…"));
-    else if (t.onde) partes.push(h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora."));
-    else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
-    else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
+  /** O que dizer embaixo destes lugares quando o Abrir de um deles deixa para a pessoa colar o nome. */
+  function seTemDeColar(t, lugares) {
     const caminhos = procurandoPagina(t) ? [] : lugares.map(({ s }) => caminhoNoServico(s, nomeLaFora(t)));
-    if (caminhos.some((c) => c?.como === "inicio")) partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
-    else if (caminhos.some((c) => c?.colar)) partes.push(h("p", { class: "apoio" }, "O nome também vai copiado: se a busca do Claro tv+ abrir vazia, é só colar."));
+    if (caminhos.some((c) => c?.como === "inicio")) return "Onde abre na tela inicial, o nome vai copiado: é só colar na busca.";
+    return caminhos.some((c) => c?.colar) ? "O nome também vai copiado: se a busca do Claro tv+ abrir vazia, é só colar." : "";
+  }
+
+  /** O que dizer de um título que não está em lugar nenhum, ou que ainda não se sabe onde está. */
+  function semLugarNenhum(t) {
+    // Sem nada no TMDB, a API dos links ainda pode saber onde está.
+    if (t.onde && procurandoPagina(t)) return h("p", { class: "apoio" }, "Vendo se está em algum lugar…");
+    if (t.onde) return h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora.");
+    if (situacao === "carregando") return h("p", { class: "apoio" }, "Conferindo os streamings…");
+    return h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está.");
+  }
+
+  /**
+   * O que a pessoa tem vem primeiro e em destaque, com o botão de ver na TV logo embaixo; o que está fora da assinatura dela, depois, menor
+   * e apagado (README.md, Decisões do Rafael). Quem ainda não disse o que assina vê todos do mesmo jeito.
+   */
+  function ondeAssistir(t) {
+    const lugares = lugaresEmOrdem(t);
+    const separa = estado.ajustes.meus.length > 0;
+    const tem = separa ? lugares.filter(({ vez }) => !vez) : lugares;
+    const deFora = lugares.filter((lugar) => !tem.includes(lugar));
+    const [aqui, la] = [tem, deFora].map((quais) => seTemDeColar(t, quais));
+    const dizer = (frase) => frase && h("p", { class: "apoio" }, frase);
+    const oQueTem = tem.length > 0 && [h("ul", { class: separa ? "onde tem" : "onde" }, tem.map((lugar) => linhaDoServico(t, lugar, lugar.vez === tem[0].vez))), dizer(aqui)];
+    const osOutros = deFora.length > 0 && [
+      // As páginas que ainda vêm podem trazer um lugar de graça.
+      !oQueTem && !procurandoPagina(t) && h("p", null, "Não dá para ver com o que você assina hoje."),
+      h("h3", null, "Fora da sua assinatura"),
+      h("ul", { class: "onde de-fora" }, deFora.map((lugar) => linhaDoServico(t, lugar))),
+      la !== aqui && dizer(la),
+    ];
     const tv = naTv(t);
     const parou = t.tipo === "filme" && ondeParou(t);
-    partes.push(parou && h("p", null, `${ateOnde(parou)}.`), tv, tv?.matches(".botao") && h("p", { class: "apoio" }, depoisDaTv()));
+    const paraATv = [parou && h("p", null, `${ateOnde(parou)}.`), tv, tv?.matches(".botao") && h("p", { class: "apoio" }, depoisDaTv())];
+    const partes = [h("h2", null, "Onde assistir"), ...(oQueTem ? [oQueTem, paraATv, osOutros] : [osOutros || semLugarNenhum(t), paraATv]).flat()];
 
     if (t.id.startsWith("manual-") && estado.titulos.has(t.id)) partes.push(escolherOnde(t));
     const elos = [];
@@ -179,7 +203,7 @@ export function criarFicha(raiz, { aoFechar }) {
     const campo = h("select", { id: "ficha-onde", onchange: () => {
       const servico = campo.value && dadosDoServico(campo.value);
       editar(t.id, { onde: servico ? { assinatura: [{ s: servico.id, nome: servico.nome }] } : null });
-    } }, h("option", { value: "" }, "Não sei"), SERVICOS.map((s) => h("option", { value: s.id, selected: s.id === agora }, s.nome)));
+    } }, opcoesDeStreaming(agora));
     return h("div", { class: "formulario" }, h("label", { for: "ficha-onde" }, "Onde está"), campo);
   }
 

@@ -7,7 +7,7 @@ import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia, pulados, sigla } from "./episodios.js";
 import { eDela, ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
-import { dadosDoServico } from "./servicos.js";
+import { ASSINA, NAO_ASSINA, SERVICOS, dadosDoServico } from "./servicos.js";
 import { foiVer } from "./vendo.js";
 
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
@@ -90,10 +90,20 @@ export function letreiro(opcoes) {
   };
 }
 
-/** A placa de um streaming, na cor dele. */
-export function placa({ s, nome }, { resto = "" } = {}) {
-  const dados = dadosDoServico(s, nome);
-  return h("span", { class: "placa", estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, h("span", null, dados.nome), resto && h("b", null, resto));
+/** A etiqueta de um lugar em que o título está, na cor do streaming; a do que a pessoa não assina é só o contorno. */
+function placa(lugar, { resto = "" } = {}) {
+  const { meus } = estado.ajustes;
+  const dados = dadosDoServico(lugar.s, lugar.nome);
+  const classe = meus.length && !eDela(lugar, meus) ? "placa de-fora" : "placa";
+  return h("span", { class: classe, estilo: { "--cor": dados.cor, "--tinta": dados.tinta } }, h("span", null, dados.nome), resto && h("b", null, resto));
+}
+
+/** As opções de um campo que diz em que streaming um título está: os que a pessoa assina na frente. */
+export function opcoesDeStreaming(escolhido) {
+  const { meus } = estado.ajustes;
+  const opcoes = (dela) => SERVICOS.filter((s) => meus.includes(s.id) === dela).map((s) => h("option", { value: s.id, selected: s.id === escolhido }, s.nome));
+  const grupos = [[ASSINA, opcoes(true)], [NAO_ASSINA, opcoes(false)]].filter(([, quais]) => quais.length);
+  return [h("option", { value: "" }, "Não sei"), ...(grupos.length > 1 ? grupos.map(([label, quais]) => h("optgroup", { label }, quais)) : grupos.flatMap(([, quais]) => quais))];
 }
 
 /** O logo de um streaming, que vem do TMDB; sem ele, a primeira letra do nome, na cor do serviço. */
@@ -105,17 +115,14 @@ export function marcaDoServico({ s, nome, logo }) {
   return imagem;
 }
 
-/** O que vai na beirada da prateleira, embaixo da caixinha da lista: o streaming, na cor dele só quando a pessoa assina. */
+/** O que vai na beirada da prateleira, embaixo da caixinha da lista. */
 function rodapeDoCartaz(t) {
   if (t.estado === "visto") return h("span", { class: "placa visto" }, h("span", null, t.vistoEm ? `Visto em ${quando(t.vistoEm)}` : "Visto"));
-  const { meus } = estado.ajustes;
-  const onde = ondeVer(t, meus);
+  const onde = ondeVer(t, estado.ajustes.meus);
   if (!onde.length) {
     return h("span", { class: "placa apagada" }, h("span", null, ondeAlugar(t).length ? "Só aluguel" : t.onde ? "Sem streaming" : vendoOnde(t) ? "Procurando…" : "Onde está?"));
   }
-  const p = placa(onde[0], { resto: onde.length > 1 ? `+${onde.length - 1}` : "" });
-  if (meus.length && !eDela(onde[0], meus)) p.classList.add("de-fora");
-  return p;
+  return placa(onde[0], { resto: onde.length > 1 ? `+${onde.length - 1}` : "" });
 }
 
 const SEM_DATA = "Sem data";
