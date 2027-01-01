@@ -17,6 +17,7 @@ escolhe (o de um produto que ele pediu e o que volta de outro dia) não passa po
 """
 import logging
 import os
+import subprocess
 import sys
 from collections import Counter
 
@@ -93,8 +94,8 @@ def contar(quantos=40):
 def ver_o_ritmo(quantos=40):
     """
     No servidor, para o Claude: dos próximos vídeos da fonte, do pack e da busca dos campeões, quais nasceram a 24 quadros por segundo
-    (videos.nasceu_a_24), cada um com uma folha de quadros num caso (casos_robo), para ele olhar se são mesmo feitos por IA. No log, só
-    números.
+    (videos.nasceu_a_24), cada um com uma folha de quadros num caso (casos_robo), para ele olhar se são mesmo feitos por IA, e uma cópia
+    leve dos que nasceram, com a ficha do arquivo (ffprobe). No log, só números.
     """
     import casos_robo
     import encurta_video
@@ -116,8 +117,14 @@ def ver_o_ritmo(quantos=40):
         for numero, arquivo in enumerate(vistos, 1):
             nasceu = videos.nasceu_a_24(arquivo)
             a_24 += nasceu
-            videos.folha_de_quadros(arquivo, os.path.join(destino, f"{nome}_{numero:02d}_{'24' if nasceu else '30'}.jpg"), quantos=5,
-                                    largura=180)
+            dele = os.path.join(destino, f"{nome}_{numero:02d}_{'24' if nasceu else '30'}")
+            videos.folha_de_quadros(arquivo, f"{dele}.jpg", quantos=5, largura=180)
+            if nasceu:
+                videos.copia_leve(arquivo, f"{dele}.mp4", largura=270)
+                ficha = subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", arquivo],
+                                       capture_output=True, text=True, timeout=60).stdout
+                with open(f"{dele}.json", "w", encoding="utf-8") as saida:
+                    saida.write(ficha)
         contas.append(f"{nome}: {a_24} de {len(vistos)}")
     print(f"Nasceram a 24 quadros por segundo: {'; '.join(contas)}")
     return 0

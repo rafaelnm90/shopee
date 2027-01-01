@@ -4,6 +4,7 @@ O vídeo que já vem da origem cheio de defeitos é pulado (defeitos_da_origem).
 """
 import os
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -215,7 +216,9 @@ def test_o_ritmo_de_cada_video_vai_num_caso_com_a_folha_dele(monkeypatch, tmp_pa
     monkeypatch.setattr(pack_de_videos, "PASTA", str(do_pack))
     monkeypatch.setattr(videos_dos_campeoes, "PASTA", str(tmp_path / "sem_pasta"))
     monkeypatch.setattr(videos, "nasceu_a_24", lambda arquivo: arquivo.endswith("ia.mp4"))
-    monkeypatch.setattr(videos, "folha_de_quadros", lambda arquivo, destino, **mais: open(destino, "wb").close())
+    for nome in ("folha_de_quadros", "copia_leve"):
+        monkeypatch.setattr(videos, nome, lambda arquivo, destino, **mais: open(destino, "wb").close())
+    monkeypatch.setattr(origem.subprocess, "run", lambda comando, **mais: SimpleNamespace(stdout="{}"))
     assert origem.ver_o_ritmo(2) == 0
-    assert sorted(os.listdir(caso)) == ["fonte_01_24.jpg", "fonte_02_30.jpg", "pack_01_30.jpg"]
+    assert sorted(os.listdir(caso)) == ["fonte_01_24.jpg", "fonte_01_24.json", "fonte_01_24.mp4", "fonte_02_30.jpg", "pack_01_30.jpg"]
     assert capsys.readouterr().out == "Nasceram a 24 quadros por segundo: fonte: 1 de 2; pack: 0 de 1; campeoes: 0 de 0\n"
