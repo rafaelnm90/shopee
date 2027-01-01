@@ -209,7 +209,7 @@ test("quando o site recusa, o relógio espera cinco minutos, e o título que nun
   for (const minuto of [0, 1, 4]) await relogio(minuto);
   assert.equal(procurados.length, 1);
   const { valor } = await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'claro'").first();
-  assert.deepEqual(JSON.parse(valor), { olharEm: AS_OITO + 5 * UM_MINUTO, porque: "o Claro respondeu 403" });
+  assert.deepEqual(JSON.parse(valor), { em: AS_OITO, porque: "o Claro respondeu 403" });
   antesDeResponder = () => (procurados.at(-1) === "Duna" ? [500, {}] : null);
   const sorte = t.mock.method(Math, "random", () => 0);
   await relogio(5);

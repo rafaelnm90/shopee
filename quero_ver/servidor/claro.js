@@ -90,22 +90,23 @@ async function porNoItem(banco, id, link) {
 }
 
 /**
- * A batida do relógio: cuida de um título da lista, dos que estão no Claro sem a página que vale hoje. Na gaveta fica quando olhar de novo
- * (na batida seguinte, enquanto houver o que fazer) e, se o site não respondeu, o porquê.
+ * A batida do relógio: cuida de um título da lista, dos que estão no Claro sem a página que vale hoje. Enquanto houver o que fazer, é um
+ * por batida; senão, na gaveta fica desde quando ele descansa e, se foi o site que não respondeu, o porquê.
  */
 export async function cuidarDoClaro(ambiente, guardadas, gaveta, agora) {
-  if ((await lerJson(gaveta, "claro"))?.olharEm > agora) return;
+  const { em = 0, porque } = (await lerJson(gaveta, "claro")) || {};
+  if (agora < em + (porque ? PAUSA : DE_NOVO)) return;
   const { results: daLista } = await ambiente.BANCO.prepare(DA_LISTA).all();
   const { results: queValem } = await guardadas.prepare("SELECT titulo, link FROM no_claro WHERE ate > ?1").bind(agora).all();
   const aPagina = new Map(queValem.map(({ titulo, link }) => [titulo, link]));
   const faltam = daLista.filter(({ titulo, link }) => aPagina.get(titulo) !== link);
-  const descansar = (ms, porque) => gaveta.guardar("claro", JSON.stringify({ olharEm: agora + ms, porque }));
-  if (!faltam.length) return descansar(DE_NOVO);
+  const descansar = (recusa) => gaveta.guardar("claro", JSON.stringify({ em: agora, porque: recusa }));
+  if (!faltam.length) return descansar();
   // Um ao acaso: o título que o site nunca responder não segura os outros.
   const t = faltam[Math.floor(Math.random() * faltam.length)];
   try {
     await porNoItem(ambiente.BANCO, t.id, await paginaNoClaro(ambiente, guardadas, t.titulo, t, agora));
   } catch (erro) {
-    await descansar(PAUSA, erro.message);
+    await descansar(erro.message);
   }
 }
