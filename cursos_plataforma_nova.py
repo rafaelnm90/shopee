@@ -61,8 +61,8 @@ ASSISTA = "Assista"
 PROXIMO_CONTEUDO = "Próximo conteúdo"
 # Os botões da IA da plataforma (o resumo, o mapa mental, os insights) e a bolha da conversa com o suporte, que fica
 # por cima do canto de baixo do player do vídeo em pé (mapa de 19/12/2026, o canal de vídeos), também nunca.
-PROIBIDOS = ("Concluir", "Baixar agora!", "Entrar", "Abrir conversa", "Crie um resumo", "Crie um mapa mental",
-             "Gere os principais insights", "Ajuda", "Sair da conta")
+SUGESTOES_DA_IA = ("Crie um resumo", "Crie um mapa mental", "Gere os principais insights")
+PROIBIDOS = ("Concluir", "Baixar agora!", "Entrar", "Abrir conversa", *SUGESTOES_DA_IA, "Ajuda", "Sair da conta")
 # O botão do aviso do app no alto da página inicial vem com mais texto ("android logo Baixar agora!"): este pedaço basta.
 PROIBIDOS_NO_MEIO = ("Baixar agora",)
 
@@ -1088,10 +1088,16 @@ def paginas_por_ler(numero, mapa=None):
 
 
 def _com_as_marcas_de_antes(lista, de_antes):
-    """Passa às aulas da lista, no lugar, as marcas que elas tinham na de antes (MARCAS_DA_AULA), pelo módulo e pelo nome."""
-    antes = {(_normal(aula.get("modulo")), _normal(aula.get("nome"))): aula for aula in de_antes}
+    """
+    Passa às aulas da lista, no lugar, as marcas que elas tinham na de antes (MARCAS_DA_AULA), pelo módulo e pelo nome. Duas de mesmo nome
+    no mesmo módulo (os cursos 25, 29 e 30 têm) ficam cada uma com as suas, na ordem: com as da última, a 1ª abriria no endereço da outra.
+    """
+    antes = {}
+    for aula in de_antes:
+        antes.setdefault((_normal(aula.get("modulo")), _normal(aula.get("nome"))), []).append(aula)
     for aula in lista:
-        a_de_antes = antes.get((_normal(aula.get("modulo")), _normal(aula.get("nome")))) or {}
+        iguais = antes.get((_normal(aula.get("modulo")), _normal(aula.get("nome"))))
+        a_de_antes = iguais.pop(0) if iguais else {}
         aula.update({chave: a_de_antes[chave] for chave in MARCAS_DA_AULA if chave in a_de_antes})
         if a_de_antes.get("exata") and a_de_antes.get("segundos"):
             # A duração exata do player (a da lista vem em minutos) vale mais que a lida de novo.
@@ -1189,8 +1195,12 @@ TEMPO_DO_ARRASTO = 0.6
 # borda dele (20/12/2026, às 01:45, no curso 25: a subida ao alto parou com o vídeo no ponto do dedo, longe do perfil,
 # e o módulo 2 não abriu).
 FOLGA_DO_VIDEO = 40
-# O arrasto mais curto que ainda vale a troca do ponto do dedo; sem lugar para ele, fica o de sempre.
-ARRASTO_MINIMO = 200
+# O vídeo em pé enche quase a tela toda: com a página uns 100 px abaixo do alto, sobram 80 px em cima dele e 120 embaixo (1/01/2027, 4h39,
+# aula 177 do curso 25: a subida não achou lugar para o dedo, foi por cima do vídeo e não andou). Sem lugar com a folga de sempre, o dedo
+# começa mais perto do vídeo e da borda da página (FOLGA_CURTA), e o arrasto curto já serve: ele abre lugar para o seguinte.
+FOLGA_CURTA = 15
+# O arrasto mais curto que ainda anda a página; sem lugar para ele, fica o de sempre.
+ARRASTO_MINIMO, ARRASTO_COM_FOLGA = 60, 200
 # A procura de uma aula ou de um módulo na lista do player para depois destas voltas (a mentoria em grupo, com 4 aulas,
 # coube em 3 telas).
 VOLTAS_DA_LISTA = 150
@@ -1234,19 +1244,21 @@ SEM_O_PRODUTO_ESCOLHIDO = "o curso sem o produto escolhido"
 # ela): um AlertDialog com o Baixar agora! (nunca tocado), o "Não mostrar novamente" e o Close, que esconde a página da
 # leitura da tela. Ela sai pelo Close, como o Fechar das propagandas de app nas páginas dos links, até
 # FECHADAS_POR_ESPERA vezes em cada espera.
+# A janela da IA do site sai do mesmo jeito, sem nada tocado nem escrito nela. Ela abre quando um toque cai no balão que a IA põe, de vez
+# em quando, por cima do Próximo conteúdo (1/01/2027, 4h16: a aula seguinte à conferida não abriu, nem nenhuma das outras, com ela na tela).
 ROTULOS_DO_CLOSE = ("Close", "Fechar")
 FECHADAS_POR_ESPERA = 2
-JANELA_DO_APP_FECHADA = "janela do app fechada"
+JANELA_DO_APP_FECHADA, JANELA_DA_IA_FECHADA = "janela do app fechada", "janela da IA fechada"
 
 
-def fechar_da_janela_do_app(xml):
-    """O ponto do Close da janela do app por cima da página (o AlertDialog com o Baixar agora!); None sem ela."""
+def _fechar_da_janela(xml, e_dela):
+    """O ponto do Close da janela (o AlertDialog) por cima da página que tem um texto em que e_dela(texto) vale; None sem ela."""
     nos = cursos_robo._nos(xml)
     for janela in nos:
         if janela["classe"] != "AlertDialog":
             continue
         dentro = [no for no in nos if no is not janela and _dentro(_centro(no["caixa"]), janela["caixa"])]
-        if not any(pedaco in (no["texto"] or no["descricao"]) for no in dentro for pedaco in PROIBIDOS_NO_MEIO):
+        if not any(e_dela((no["texto"] or no["descricao"]).strip()) for no in dentro):
             continue
         for no in dentro:
             if no["classe"] == "Button" and (no["texto"] or no["descricao"]).strip() in ROTULOS_DO_CLOSE:
@@ -1254,20 +1266,37 @@ def fechar_da_janela_do_app(xml):
     return None
 
 
+def fechar_da_janela_do_app(xml):
+    """O ponto do Close da janela do app por cima da página (o AlertDialog com o Baixar agora!); None sem ela."""
+    return _fechar_da_janela(xml, lambda texto: any(pedaco in texto for pedaco in PROIBIDOS_NO_MEIO))
+
+
+def fechar_da_janela_da_ia(xml):
+    """O ponto do Fechar da janela da IA do site por cima da aula (o AlertDialog com as SUGESTOES_DA_IA); None sem ela."""
+    return _fechar_da_janela(xml, lambda texto: texto in SUGESTOES_DA_IA)
+
+
+def _tirar_a_janela(d, xml):
+    """A janela do app ou a da IA por cima da página fechada pelo Close dela, com o registro. True se havia uma e foi tocada."""
+    for achar, fechada in ((fechar_da_janela_do_app, JANELA_DO_APP_FECHADA), (fechar_da_janela_da_ia, JANELA_DA_IA_FECHADA)):
+        if _tocar(d, xml, achar(xml)):
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, fechada, "pelo Close, por cima da página da plataforma nova",
+                                         ok=True)
+            return True
+    return False
+
+
 def _esperar(d, pausa, achou, espera=ESPERA_DA_PAGINA):
     """
-    A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela). A janela do app que
-    tampa a página sai pelo Close no meio da espera (fechar_da_janela_do_app).
+    A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela). A janela do app ou a da IA que
+    tampa a página sai pelo Close no meio da espera (_tirar_a_janela).
     """
     xml, fechadas = "", 0
     for _ in range(max(1, espera // cursos_robo.PASSO_DA_ESPERA)):
         pausa(cursos_robo.PASSO_DA_ESPERA)
         xml = d.dump_hierarchy()
-        fechar = fechar_da_janela_do_app(xml) if fechadas < FECHADAS_POR_ESPERA else None
-        if fechar and _tocar(d, xml, fechar):
+        if fechadas < FECHADAS_POR_ESPERA and _tirar_a_janela(d, xml):
             fechadas += 1
-            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, JANELA_DO_APP_FECHADA,
-                                         "pelo Close, por cima da página da plataforma nova", ok=True)
             continue
         achado = achou(xml)
         if achado:
@@ -1287,22 +1316,26 @@ def _dedo_fora_do_video(xml, de_y, ate_y):
     """
     (de_y, ate_y) do arrasto da página com o dedo começando fora do vídeo do player: o de sempre, sem o vídeo no ponto
     do dedo; com ele, o dedo logo abaixo do vídeo ou logo acima, onde o arrasto anda mais, no mesmo rumo e no máximo o
-    mesmo tanto, dentro da página (o dedo pode passar por cima do vídeo: a rolagem é de quem recebeu o toque).
+    mesmo tanto, dentro da página (o dedo pode passar por cima do vídeo: a rolagem é de quem recebeu o toque). Com o vídeo em pé, que
+    quase não deixa lugar, mais perto dele e da borda (FOLGA_CURTA).
     """
     caixa = caixa_do_video(xml)
     if not caixa or not caixa[1] <= de_y <= caixa[3]:
         return de_y, ate_y
     alto, pe = _altura_util(xml)
-    melhor = None
-    for comeco in (caixa[3] + FOLGA_DO_VIDEO, caixa[1] - FOLGA_DO_VIDEO):
-        if not alto <= comeco <= pe:
-            continue
-        fim = min(max(comeco + ate_y - de_y, alto), pe)
-        if melhor is None or abs(fim - comeco) > abs(melhor[1] - melhor[0]):
-            melhor = (comeco, fim)
-    if melhor is None or abs(melhor[1] - melhor[0]) < ARRASTO_MINIMO:
-        return de_y, ate_y
-    return melhor
+    de_perto = FOLGA_DA_BORDA - FOLGA_CURTA
+    melhor = (de_y, de_y)
+    for do_video, de_cima, de_baixo in ((FOLGA_DO_VIDEO, alto, pe), (FOLGA_DO_VIDEO, alto - de_perto, pe + de_perto),
+                                        (FOLGA_CURTA, alto - de_perto, pe + de_perto)):
+        for comeco in (caixa[3] + do_video, caixa[1] - do_video):
+            if not de_cima <= comeco <= de_baixo:
+                continue
+            fim = min(max(comeco + ate_y - de_y, de_cima), de_baixo)
+            if abs(fim - comeco) > abs(melhor[1] - melhor[0]):
+                melhor = (comeco, fim)
+        if abs(melhor[1] - melhor[0]) >= ARRASTO_COM_FOLGA:
+            break
+    return melhor if abs(melhor[1] - melhor[0]) >= ARRASTO_MINIMO else (de_y, ate_y)
 
 
 def _rolar(d, pausa, para_cima=False, xml=None):
@@ -1975,23 +2008,40 @@ def _linha_inteira(xml, caixa):
     return max(alto, perfil["caixa"][3] if perfil else 0) <= caixa[1] and caixa[3] <= pe
 
 
+def _a_ordem_no_site(aula, ordem, nomes):
+    """
+    A ordem do módulo da aula na lista do site, pelo nome do botão dele entre os já vistos ({ordem: nome}): a da lista guardada (`ordem`)
+    não conta o módulo vazio, que no site também tem número (1/01/2027: o módulo 30 do curso 29 é o 31º de lá, e as 5 aulas dele não
+    abriam nem para gravar). None sem o botão dele à vista ainda.
+    """
+    nome = _normal(aula.get("modulo") or "")
+    return min((la for la, visto in nomes.items() if la >= ordem and _normal(visto) == nome), default=None)
+
+
 def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
     """
     A aula aberta pelo toque no título dela na lista do player: a página rolada do alto até a linha inteira à vista; sem
     ela até o fim, o módulo dela aberto (o acordeão fechado) e a lista de novo. (True, "") com a página da aula.
     A linha de mesmo nome num outro módulo não é a dela: no curso 25, quatro módulos começam por uma "Bem Vinda", e o toque na 1ª à vista
-    abria a errada (31/12/2026, na conferência das repetidas).
+    abria a errada (31/12/2026, na conferência das repetidas). O módulo é o do nome dela no site
+    (_a_ordem_no_site), da ordem dele na lista guardada, ordem_do_modulo, em diante.
     """
+    nomes, com_aulas, dela = {}, set(), None
     for vez in range(2):
         if not subir_ao_alto(d, pausa):
             return False, "a página do player não voltou ao alto"
         antes, passados, ultimo = None, set(), None
         for _ in range(VOLTAS_DA_LISTA):
             xml = d.dump_hierarchy()
-            das_aulas, ultimo = _com_o_modulo(_itens_da_tela(xml), passados, ultimo)
+            itens = _itens_da_tela(xml)
+            nomes.update({item["ordem"]: item["nome"] for tipo, item in itens if tipo == "m"})
+            if ordem_do_modulo:
+                dela = _a_ordem_no_site(aula, ordem_do_modulo, nomes)
+            das_aulas, ultimo = _com_o_modulo(itens, passados, ultimo)
+            com_aulas.update(ordem for ordem, _item in das_aulas)
             linha = next((item for ordem, item in das_aulas
                           if _normal(item["nome"]) == _normal(aula["nome"]) and _linha_inteira(xml, item["caixa"])
-                          and (ordem is None or ordem_do_modulo is None or ordem == ordem_do_modulo)), None)
+                          and (ordem is None or ordem_do_modulo is None or ordem == dela)), None)
             if linha:
                 if not _tocar(d, xml, linha["centro"]):
                     return False, "a linha da aula fora do lugar livre"
@@ -2002,15 +2052,32 @@ def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
                 break
             antes = retrato
             _rolar(d, pausa, xml=xml)
-        if vez or not ordem_do_modulo or not _abrir_o_modulo(d, pausa, ordem_do_modulo):
+        # O módulo que já mostrou aulas está aberto: o toque nele o fecharia.
+        if vez or not dela or (dela not in com_aulas and not _abrir_o_modulo(d, pausa, dela)):
             break
     return False, SEM_A_AULA_NA_LISTA
 
 
+# Onde o Próximo conteúdo é tocado, em partes da largura dele: o meio e, com outro botão por cima do meio (o balão da IA), ao lado dele.
+PARTES_DO_PROXIMO = (0.5, 0.15, 0.3, 0.7, 0.85)
+
+
+def _ponto_descoberto(xml, no):
+    """O ponto do botão (PARTES_DO_PROXIMO) livre e sem outro botão por cima, o que vem depois dele na árvore; None sem nenhum."""
+    nos = cursos_robo._nos(xml)
+    por_cima = [outro["caixa"] for outro in nos[nos.index(no) + 1:] if outro["clicavel"]]
+    x1, _y1, x2, _y2 = no["caixa"]
+    for parte in PARTES_DO_PROXIMO:
+        ponto = (round(x1 + (x2 - x1) * parte), _centro(no["caixa"])[1])
+        if ponto_livre(xml, ponto) and not any(_dentro(ponto, caixa) for caixa in por_cima):
+            return ponto
+    return None
+
+
 def _pelo_proximo(d, aula, pausa):
     """
-    A aula aberta pelo Próximo conteúdo da aula de antes, na tela: a página rolada até ele inteiro à vista. (True, "")
-    com a página da aula; (False, o porquê) sem ela.
+    A aula aberta pelo Próximo conteúdo da aula de antes, na tela: a página rolada até ele inteiro à vista, e o toque fora do balão da
+    IA que às vezes fica por cima dele (_ponto_descoberto). (True, "") com a página da aula; (False, o porquê) sem ela.
     """
     antes = None
     for _ in range(VOLTAS_DA_LISTA):
@@ -2018,7 +2085,7 @@ def _pelo_proximo(d, aula, pausa):
         proximo = next((no for no in cursos_robo._nos(xml) if no["clicavel"]
                         and PROXIMO_CONTEUDO in (no["texto"].strip(), no["descricao"].strip())), None)
         if proximo and _linha_inteira(xml, proximo["caixa"]):
-            if not _tocar(d, xml, _centro(proximo["caixa"])):
+            if not _tocar(d, xml, _ponto_descoberto(xml, proximo)):
                 return False, "o Próximo conteúdo fora do lugar livre"
             achado, _xml = _esperar(d, pausa, lambda tela: aula_na_tela(tela, aula))
             return (True, "") if achado else (False, OUTRA_AULA)
@@ -2052,12 +2119,39 @@ def _do_curso(xml, lista):
     return any(aula_na_tela(xml, aula) for aula in lista)
 
 
+# Até quantas aulas antes da pedida o robô anda pelo Próximo conteúdo, uma a uma, no lugar de procurá-la na lista do player. Na conferência
+# das repetidas (01/01/2027, às 2h29), a que vinha depois de um documento ou de uma aula já gravada era procurada na lista inteira, de 354
+# aulas, uns 5 minutos cada uma; o Próximo conteúdo leva uns 10 segundos por aula.
+AULAS_PELO_PROXIMO = 6
+
+
+def _de_antes(lista, indice, serve):
+    """O número da aula mais perto, entre as AULAS_PELO_PROXIMO de antes da `indice`, que serve(aula); None sem nenhuma."""
+    return next((antes for antes in range(indice - 1, max(0, indice - 1 - AULAS_PELO_PROXIMO), -1) if serve(lista[antes - 1])), None)
+
+
+def _andar_ate_a_aula(d, numero, de, ate, pausa):
+    """
+    Da aula `de` da lista, já na tela, até a `ate`, uma a uma pelo Próximo conteúdo, cada uma conferida pela página dela. O endereço das que
+    ficam no meio (o documento, a publicação) é guardado de passagem, para a vez delas. (True, "") com a `ate` na tela; (False, o porquê).
+    """
+    lista = cursos_robo.lista_do_curso(numero)
+    for indice in range(de + 1, ate + 1):
+        aberta, porque = _pelo_proximo(d, lista[indice - 1], pausa)
+        if not aberta:
+            return False, porque
+        if indice < ate and not lista[indice - 1].get("endereco"):
+            anotar_a_aula_aberta(numero, indice, endereco_na_barra(d.dump_hierarchy()))
+    return True, ""
+
+
 def ir_para_a_aula(d, numero, indice, pausa):
     """
     A aula `indice` (de 1 em diante) da lista do curso novo aberta no player, com o celular mudo (quem chama o cala):
-    a que já está na tela; pelo Próximo conteúdo da aula de antes na tela; pelo endereço guardado dela; ou pela lista
-    do player do curso, aberto antes pela lista de compras e o Assista quando a tela não é a de uma aula dele (no curso
-    em que os cartões são só imagens, pela escolha do módulo da página Conteúdos). (True,
+    a que já está na tela; pelo Próximo conteúdo da aula de antes na tela; pelo endereço guardado dela; pelo Próximo
+    conteúdo, uma a uma, desde uma das AULAS_PELO_PROXIMO de antes dela, a que está na tela ou a de endereço guardado; ou
+    pela lista do player do curso, aberto antes pela lista de compras e o Assista quando a tela não é a de uma aula dele
+    (no curso em que os cartões são só imagens, pela escolha do módulo da página Conteúdos). (True,
     "") com ela na tela e a página no alto (o vídeo à vista); (False, o porquê fixo) sem ela.
     """
     lista = cursos_robo.lista_do_curso(numero)
@@ -2069,11 +2163,21 @@ def ir_para_a_aula(d, numero, indice, pausa):
         # A tela cheia que sobrou de uma vez que caiu no meio do vídeo: sem ela, a página volta, com a lista.
         sair_da_tela_cheia(d, pausa)
         xml = d.dump_hierarchy()
+    if _tirar_a_janela(d, xml):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+        xml = d.dump_hierarchy()
     aberta, porque = aula_na_tela(xml, aula), ""
-    if not aberta and indice > 1 and aula_na_tela(xml, lista[indice - 2]):
+    na_tela = None if aberta else _de_antes(lista, indice, lambda de_antes: aula_na_tela(xml, de_antes))
+    if na_tela == indice - 1:
         aberta, porque = _pelo_proximo(d, aula, pausa)
     if not aberta and aula.get("endereco"):
         aberta, porque = _pelo_endereco(d, aula, pausa)
+    if not aberta and na_tela and na_tela < indice - 1:
+        aberta, porque = _andar_ate_a_aula(d, numero, na_tela, indice, pausa)
+    if not aberta:
+        antes = _de_antes(lista, indice, lambda de_antes: de_antes.get("endereco"))
+        if antes and _pelo_endereco(d, lista[antes - 1], pausa)[0]:
+            aberta, porque = _andar_ate_a_aula(d, numero, antes, indice, pausa)
     if not aberta and curso(numero).get("pela_escolha"):
         porque = abrir_o_player(d, numero, pausa)
         if porque != SO_OS_CARTOES:
@@ -3089,10 +3193,11 @@ def _escrever_o_texto(pasta, textos, links, abertos=(), anexos=()):
         if links:
             saida.write("\nLinks da página (as telas de cada um em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
         for texto, endereco in links:
-            item = next((item for item in abertos if item["endereco"] == endereco), None)
+            guardado = cursos_robo.sem_a_chave_de_acesso(endereco)
+            item = next((item for item in abertos if item["endereco"] == guardado), None)
             deu = f"; {cursos_robo.resumo_do_link(item)}" if item else porque_nao_abrir(endereco)
             nome = "" if texto == endereco else f"{texto}: "
-            saida.write(f"- {nome}{endereco or '(sem o endereço)'}{deu}\n")
+            saida.write(f"- {nome}{guardado or '(sem o endereço)'}{deu}\n")
 
 
 # --- O documento (o e-book, "Páginas" na lista), guardado com o PDF inteiro ---

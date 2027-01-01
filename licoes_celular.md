@@ -549,6 +549,39 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     uma página, fotografar o alto, o meio e o pé dela, e uma página de cada tipo (curta, comprida, com vídeo e sem). O que identifica a página
     tem de estar na tela em qualquer altura dela (aqui, a faixa presa no alto, com o menu e a porcentagem do curso). E a leitura que falha no
     meio nunca vale como inteira: ela diz o que faltou.
+95. **O vídeo que toca uma vez só (31/12, das 20h12 às 23h33).** Três gravações de um tutorial do TikTok saíram mudas, com a tela parada no fim:
+    a página toca o vídeo sozinha, uma vez, mudo até o toque no aviso de som, e para, com um botão de repetir que é só desenho. O registro do
+    Chrome, guardado no caso, mostrou a hora em que o som parou: antes de o gravador ligar. **Regra:** o que começa sozinho é aberto só com o
+    gravador já ligado (o endereço escrito antes, o Enter depois), e, na gravação que sai muda, a hora do som no registro do aplicativo vem
+    antes de qualquer outro palpite.
+96. **O endereço do anexo leva uma chave de acesso (01/01/2027, 0h32, curso 9).** No 1º site, o PDF da aula abre por um endereço com
+    `access_token` e `api_key`, que dizem de quem é a conta, e ele ia inteiro para o texto da aula no pacote. **Regra:** o Chrome abre o
+    endereço inteiro, mas os arquivos e a marca do link ficam sem a chave (`sem_a_chave_de_acesso`). Como ela muda a cada entrada, sem
+    isso o mesmo anexo também seria lido de novo.
+97. **O som inteiro com um minuto sem texto (01/01/2027, 1h18, curso 9).** Uma aula de 3 min 46 s saiu com o som inteiro e com a fala
+    escrita só até 1:22 e de 2:22 em diante: o reconhecimento de voz pulou duas janelas de 30 s seguidas, com a professora falando. A
+    legenda que ela pôs no próprio vídeo mostrou a falta. **Regra:** o vão de 20 s ou mais é ouvido de novo, sozinho
+    (`videos.fala_em_trechos`); ao ler uma aula, o vão que sobra é conferido nas telas antes do check.
+98. **O caminho longo entre duas aulas vizinhas (01/01/2027, 2h29).** Na conferência das repetidas, a aula que vem depois de um documento
+    era procurada na lista inteira do player, de 354 aulas, uns 5 minutos por vez, com ela a um toque de distância. Os horários das
+    gravações mostraram que o Próximo conteúdo passa também de um módulo ao seguinte, no mesmo tempo. **Regra:** antes de rolar uma lista,
+    ver se a aula está a poucos passos de outra já conhecida, a da tela ou a de endereço guardado (`AULAS_PELO_PROXIMO`); e medir o ritmo
+    de uma volta longa nos primeiros minutos, pelos números guardados, e não pela estimativa.
+99. **O módulo vazio conta no site, e a lista guardada não o tem (01/01/2027, 4h).** As 5 aulas do último módulo de um curso da plataforma
+    nova não abriam pela lista do player: o robô contava a ordem dos módulos pelas aulas guardadas, e um módulo "em breve", sem nenhuma
+    aula, empurrava o número do último. Ele abria o módulo vazio, não achava a aula e desistia, depois de uns 5 minutos de rolagem. Nem a
+    gravação as abriria. **Regra:** achar a coisa na tela pelo nome dela, e usar a ordem só para separar duas de mesmo nome
+    (`_a_ordem_no_site`); o teste com uma lista de mentira leva também o item vazio no meio.
+100. **Um balão que aparece às vezes pode cobrir o botão certo (01/01/2027, 4h16).** Na outra plataforma dos cursos, a IA do site põe, em umas 4 das
+    280 aulas abertas naquela madrugada, um balão por cima do Próximo conteúdo, logo acima da bolha da conversa. O robô tocou no meio do botão, o
+    toque caiu no balão, e a janela da IA cobriu a página: aquela aula não abriu, nem a seguinte, com a janela na tela. **O jeito:** antes do toque,
+    olhar se algum botão que vem depois na árvore cobre o ponto e, se cobre, tocar no mesmo botão ao lado dele. A janela que ainda assim abrir sai
+    pelo Fechar, sem tocar nem escrever nada nela, no começo de cada aula e em toda espera.
+101. **O vídeo em pé não deixa lugar para o dedo (01/01/2027, 4h39).** O arrasto que começa em cima do player é do player, e a página não anda; por
+    isso o dedo começa fora dele. Com o vídeo em pé, que ocupa 1924 dos 2127 px da página, e a página uns 100 px abaixo do alto, sobravam 80 px em
+    cima e 120 embaixo: as folgas de sempre (40 px do vídeo, 60 px da borda) recusavam os dois, o arrasto ia por cima do vídeo, e a subida parava.
+    **Regra:** uma folga é preferência, não condição: sem lugar com ela, usar a menor que ainda serve, e o arrasto curto que abre lugar para o
+    seguinte vale mais que o comprido que não anda.
 
 ## O que deu certo e vale repetir
 

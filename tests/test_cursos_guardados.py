@@ -844,6 +844,17 @@ def test_o_video_que_outro_produto_ja_tem_e_gravado_de_novo(bm):
     assert cursos_guardados.aula_por_gravar() == (33, 1)
 
 
+def test_duas_aulas_de_mesmo_nome_no_mesmo_modulo_ficam_cada_uma_com_as_suas_marcas(bm):
+    """Lida a lista de novo, a que falta gravar não passa por gravada só porque a de mesmo nome já foi (01/01/2027)."""
+    _com_as_entradas({"32": ENTRADAS["32"]})
+    lidas = [_video("Recado", 300), _video("Outra", 60), _video("Recado", 90)]
+    cursos_guardados.guardar_a_lista(32, lidas)
+    cursos_robo.anotar_a_aula_gravada(32, 3)
+    cursos_guardados.guardar_a_lista(32, lidas)
+    assert [bool(aula.get("gravada_em")) for aula in cursos_robo.lista_do_curso(32)] == [False, False, True]
+    assert cursos_guardados.aula_por_gravar() == (32, 1)
+
+
 def test_a_pagina_do_produto_da_as_duracoes_e_a_conta_e_abre_a_aula_pelo_botao(site):
     d = site(AULAS_DO_QUADRO, _tela_do_quadro, aberta=1)
     duracoes, total = cursos_guardados.ler_as_duracoes(d, 38, PRODUTO, _nada)

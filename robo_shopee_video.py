@@ -72,6 +72,7 @@ estados e números: nada de nome de produto, título ou link.
 Decisão do Rafael: DECISOES.md, Shopee Vídeo.
 """
 import asyncio
+import contextvars
 import functools
 import hashlib
 import html
@@ -90,6 +91,7 @@ import tempfile
 import time
 import unicodedata
 from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from xml.etree import ElementTree as ET
 
@@ -4596,15 +4598,15 @@ def _pela_ia(parte, montar, ler):
     return ler(resposta, len(parte))
 
 
-def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None, ler=ler_a_epoca):
+def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None, ler=ler_a_epoca, so_guardadas=False):
     """
     {item: a resposta} dos produtos ([{item, nome}]) numa pergunta à IA (montar(lista) → o pedido; ler: sim ou não, ou a
     do clima), EPOCA_POR_PEDIDO por pedido, só pelos que ainda não têm a resposta guardada (em chave, enquanto a marca, a
-    data, é a mesma). O que ficou sem resposta não entra.
+    data, é a mesma). O que ficou sem resposta não entra. so_guardadas: só as respostas já guardadas, sem perguntar nada.
     """
     guardado = db.ler_config(chave, {}) or {}
     itens = dict(guardado.get("itens") or {}) if guardado.get("epoca") == marca else {}
-    faltam = list({str(p["item"]): p for p in produtos if str(p["item"]) not in itens}.values())
+    faltam = [] if so_guardadas else list({str(p["item"]): p for p in produtos if str(p["item"]) not in itens}.values())
     novos = {}
     for comeco in range(0, len(faltam), EPOCA_POR_PEDIDO):
         parte = faltam[comeco:comeco + EPOCA_POR_PEDIDO]
@@ -4627,28 +4629,28 @@ def _perguntar_de_cada_um(produtos, marca, chave, montar, agora=None, ler=ler_a_
     return {str(p["item"]): itens[str(p["item"])] for p in produtos if str(p["item"]) in itens}
 
 
-def clima_dos_produtos(produtos, agora=None):
+def clima_dos_produtos(produtos, agora=None, so_guardadas=False):
     """{item: A_FAVOR, CONTRA ou 0} dos produtos ([{item, nome}]) com o clima da estação de agora, pela IA; {} sem resposta nenhuma."""
     fim, nome = epocas.estacao(agora)
     pede, contrario = epocas.NO_CLIMA[nome]
     return _perguntar_de_cada_um(
         produtos, f"{fim.isoformat()} {nome}", CHAVE_DO_CLIMA,
         lambda lista: PROMPT_DO_CLIMA.format(hoje=agora_br(agora).strftime("%d/%m/%Y"), estacao=nome.lower(), pede=pede,
-                                             contrario=contrario, produtos=lista), agora, ler_o_clima)
+                                             contrario=contrario, produtos=lista), agora, ler_o_clima, so_guardadas)
 
 
-def marcar_o_clima(produtos, agora=None):
+def marcar_o_clima(produtos, agora=None, so_guardadas=False):
     """
     Os produtos ([{item, nome, epoca, ...}]) com "clima" (o nome da estação, no que ela faz vender mais, ou "") e "fora_do_clima" (o
     do clima contrário, menos quando ele é da próxima data do comércio).
     """
-    clima = clima_dos_produtos([p for p in produtos if p.get("item") and p.get("nome")], agora)
+    clima = clima_dos_produtos([p for p in produtos if p.get("item") and p.get("nome")], agora, so_guardadas)
     nome = epocas.estacao(agora)[1]
     return [dict(p, clima=nome if clima.get(str(p.get("item"))) == A_FAVOR else "",
                  fora_do_clima=clima.get(str(p.get("item"))) == CONTRA and not p.get("epoca")) for p in produtos]
 
 
-def combinam_com_a_data(produtos, data, nome, chave, agora=None):
+def combinam_com_a_data(produtos, data, nome, chave, agora=None, so_guardadas=False):
     """
     {item: combina} dos produtos ([{item, nome}]) com uma data do comércio (epocas), pela IA, com as respostas guardadas em
     chave (_perguntar_de_cada_um); {} sem resposta nenhuma. A busca dos vídeos da época a usa também (videos_da_epoca).
@@ -4656,10 +4658,10 @@ def combinam_com_a_data(produtos, data, nome, chave, agora=None):
     return _perguntar_de_cada_um(
         produtos, f"{data.isoformat()} {nome}", chave,
         lambda lista: PROMPT_DA_EPOCA.format(hoje=agora_br(agora).strftime("%d/%m/%Y"), nome=nome,
-                                             data=data.strftime("%d/%m/%Y"), produtos=lista), agora)
+                                             data=data.strftime("%d/%m/%Y"), produtos=lista), agora, so_guardadas=so_guardadas)
 
 
-def combinam_com_a_epoca(produtos, agora=None):
+def combinam_com_a_epoca(produtos, agora=None, so_guardadas=False):
     """
     ({item: combina}, a época) dos produtos ([{item, nome}]) pela próxima data do comércio (epocas.proxima_epoca), pela IA
     (combinam_com_a_data). ({}, None) sem data no prazo ou sem resposta nenhuma; sem a resposta da IA, valem só os já
@@ -4668,14 +4670,14 @@ def combinam_com_a_epoca(produtos, agora=None):
     epoca = epocas.proxima_epoca(agora)
     if not epoca or not produtos:
         return {}, epoca
-    combinam = combinam_com_a_data(produtos, epoca[0], epoca[1], CHAVE_DA_EPOCA, agora)
+    combinam = combinam_com_a_data(produtos, epoca[0], epoca[1], CHAVE_DA_EPOCA, agora, so_guardadas)
     if not combinam:
         # Sem nenhuma resposta, a época não entra na escolha nem no registro dela.
         return {}, None
     return {str(p["item"]): combinam.get(str(p["item"]), False) for p in produtos}, epoca
 
 
-def so_da_festa_que_passou(produtos, agora=None):
+def so_da_festa_que_passou(produtos, agora=None, so_guardadas=False):
     """Os itens dos produtos ([{item, nome}]) que só servem para uma festa que passou há pouco, pela IA; sem ela, nenhum."""
     festas = epocas.festas_que_passaram(agora)
     if not festas or not produtos:
@@ -4684,7 +4686,7 @@ def so_da_festa_que_passou(produtos, agora=None):
         produtos, ", ".join(f"{data.isoformat()} {nome}" for data, nome in festas), CHAVE_DA_FESTA_QUE_PASSOU,
         lambda lista: PROMPT_DA_FESTA_QUE_PASSOU.format(
             hoje=agora_br(agora).strftime("%d/%m/%Y"), produtos=lista,
-            festas=" e ".join(f"{nome} ({data:%d/%m/%Y})" for data, nome in festas)), agora)
+            festas=" e ".join(f"{nome} ({data:%d/%m/%Y})" for data, nome in festas)), agora, so_guardadas=so_guardadas)
     return {item for item, so_dela in respostas.items() if so_dela}
 
 
@@ -4868,7 +4870,7 @@ def para_a_escolha(video, produto, posicao):
             "item": str(produto.get("item") or ""), "nome": produto.get("nome") or "", "epoca": "", "clima": "", "preco": preco}
 
 
-def com_os_bonus(opcoes, agora=None):
+def com_os_bonus(opcoes, agora=None, so_guardadas=False):
     """
     (as opções, a época): cada opção (para_a_escolha) com os pontos do que combina com a próxima data do comércio (P310
     1), do que está na lista dos mais vendidos da semana (P324 1), do que custa o mínimo do cupom do vídeo com valor e
@@ -4876,21 +4878,29 @@ def com_os_bonus(opcoes, agora=None):
     mais (marcar_o_clima), sem somar nenhum deles (bonus_da_escolha); o que só serve para uma festa que passou há pouco
     conta PESO_DEPOIS_DA_FESTA do que vale, com "passou", e o do clima contrário, PESO_FORA_DO_CLIMA. Com uma só, os pontos
     não mudam, mas o "passou" vem: o grupo dos amigos não recebe esse vídeo. E "destaques", quantos vídeos em destaque a
-    página do produto tem (None sem a contagem), que a na_ordem_da_escolha olha.
+    página do produto tem (None sem a contagem), que a na_ordem_da_escolha olha. so_guardadas: sem perguntar nada à IA, só com
+    o que ela já respondeu desses produtos.
     """
     epoca, contados = None, destaques.contagens(agora)
     opcoes = [dict(opcao, destaques=contados.get(opcao["item"])) for opcao in
               marcar_os_campeoes(marcar_o_cupom(marcar_os_mais_vendidos(opcoes, agora), agora), agora)]
     com_nome = [o for o in opcoes if o["item"] and o["nome"]]
-    passados = so_da_festa_que_passou(com_nome, agora)
+    if not so_guardadas:
+        # As três perguntas à IA ao mesmo tempo, que uma depois da outra demoram mais do que a escolha do assistente espera. As respostas
+        # ficam guardadas, e o resto daqui as lê de lá.
+        perguntas = [so_da_festa_que_passou] + ([combinam_com_a_epoca, clima_dos_produtos] if len(opcoes) > 1 else [])
+        with ThreadPoolExecutor(len(perguntas)) as ao_lado:
+            for feita in [ao_lado.submit(contextvars.copy_context().run, perguntar, com_nome, agora) for perguntar in perguntas]:
+                feita.result()
+    passados = so_da_festa_que_passou(com_nome, agora, so_guardadas=True)
     for opcao in opcoes:
         opcao["passou"] = opcao["item"] in passados
     if len(opcoes) > 1:
-        combinam, epoca = combinam_com_a_epoca(com_nome, agora)
+        combinam, epoca = combinam_com_a_epoca(com_nome, agora, so_guardadas=True)
         for opcao in opcoes:
             if combinam.get(opcao["item"]):
                 opcao["epoca"] = epoca[1]
-        opcoes = marcar_o_clima(opcoes, agora)
+        opcoes = marcar_o_clima(opcoes, agora, so_guardadas=True)
         for opcao in opcoes:
             opcao["pontos"] *= bonus_da_escolha(opcao["epoca"], opcao["mais_vendido"], opcao["cupom"], opcao["campeao"],
                                                 opcao["tendencia"], opcao["clima"])
@@ -13064,8 +13074,12 @@ def _caminho_do_treino(d, agora=None):
 def ensaiar(d, agora=None):
     """
     O caminho do treino a pedido do Claude, pelo explorar, também com o robô pausado pelo curso: não conta como o da semana nem
-    avisa o Rafael. (True, o que ficou) ou (False, o porquê), e a tela que mudou vai num caso.
+    avisa o Rafael. (True, o que ficou) ou (False, o porquê), e a tela que mudou vai num caso. Com a conta suspensa, nem começa: o
+    Postar vídeo não abre, e o ensaio diria que a tela mudou (1/01/2027, 4h09).
     """
+    config = ler_config()
+    if suspensa(config, agora):
+        return False, str(Suspensa(suspenso_ate(config)))
     try:
         ressalva = _caminho_do_treino(d, agora)
         certo, porque = True, ("caminho OK, da página do produto à tela final (nada salvo nem postado)" if not ressalva

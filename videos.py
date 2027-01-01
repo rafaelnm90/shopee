@@ -1738,11 +1738,45 @@ def _ouvir_as_palavras(caminho, modelo):
         return None
 
 
+# O reconhecimento de voz às vezes pula janelas inteiras de 30 s com alguém falando: na aula 9:12 (01/01/2027) ficaram 60 s sem
+# nenhuma palavra, e a legenda da própria aula mostrava a fala. O vão grande entre duas falas é ouvido de novo, sozinho, uma vez.
+VAO_DA_FALA_S = 20
+
+
+def _so_as_falas(trechos, desde=0.0):
+    """[(início, fim, texto)] dos trechos do reconhecimento de voz que têm texto, com os segundos contados a partir de desde."""
+    return [(desde + float(trecho.start), desde + float(trecho.end), trecho.text.strip()) for trecho in trechos if trecho.text.strip()]
+
+
+def _vaos_da_fala(ouvidos, segundos):
+    """[(de, até)] dos vãos de VAO_DA_FALA_S ou mais sem fala nenhuma, do começo ao fim do arquivo (segundos é a duração dele)."""
+    vaos, ate_aqui = [], 0.0
+    for inicio, fim, _texto in [*ouvidos, (segundos, segundos, "")]:
+        if inicio - ate_aqui >= VAO_DA_FALA_S:
+            vaos.append((ate_aqui, inicio))
+        ate_aqui = max(ate_aqui, fim)
+    return vaos
+
+
+def _ouvir_o_vao(modelo, caminho, de, ate):
+    """As falas do pedaço de de a ate, ouvido sozinho, como em _so_as_falas; [] sem nenhuma ou quando não dá para ouvir."""
+    with tempfile.TemporaryDirectory() as pasta:
+        pedaco = os.path.join(pasta, "vao.wav")
+        try:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{de:.2f}", "-t", f"{ate - de:.2f}", "-i", caminho, "-vn",
+                            "-ac", "1", "-ar", "16000", pedaco], capture_output=True, timeout=300, check=True)
+            trechos, _info = modelo.transcribe(pedaco, language="pt", vad_filter=True, condition_on_previous_text=False)
+            return _so_as_falas(trechos, de)
+        except Exception as e:
+            logger.warning(f"⚠️ [Vídeos] O vão da fala não foi ouvido de novo: {type(e).__name__}")
+            return []
+
+
 def fala_em_trechos(caminho):
     """
     [(início, texto)] da fala em português do vídeo, trecho por trecho, em segundos desde o começo dele, na
     ordem; [] sem fala. None quando não dá para ouvir, como em palavras_faladas. É a fala inteira para o
-    Claude ler (as aulas gravadas pelo celular do robô, cursos_robo).
+    Claude ler (as aulas gravadas pelo celular do robô, cursos_robo); o vão grande entre duas falas é ouvido de novo.
     """
     if not os.path.exists(caminho):
         return None
@@ -1753,10 +1787,13 @@ def fala_em_trechos(caminho):
     try:
         modelo = WhisperModel(MODELO_DA_FALA, device="cpu", compute_type="int8")
         trechos, _info = modelo.transcribe(caminho, language="pt", vad_filter=True)
-        return [(float(trecho.start), trecho.text.strip()) for trecho in trechos if trecho.text.strip()]
+        ouvidos = _so_as_falas(trechos)
     except Exception as e:
         logger.warning(f"⚠️ [Vídeos] O reconhecimento de voz não ouviu o vídeo: {type(e).__name__}")
         return None
+    for de, ate in (_vaos_da_fala(ouvidos, duracao(caminho)) if ouvidos else []):
+        ouvidos += _ouvir_o_vao(modelo, caminho, de, ate)
+    return [(inicio, texto) for inicio, _fim, texto in sorted(ouvidos)]
 
 
 def folhas_de_quadros(caminho, pasta, maximo=40, largura=360, por_folha=5, timeout=900):

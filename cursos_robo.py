@@ -1839,12 +1839,13 @@ def _sair_e_voltar_ao_chrome(d, pausa):
     trazer_o_chrome(d, pausa)
 
 
-def escrever_o_endereco(d, endereco, pausa):
+def escrever_o_endereco(d, endereco, pausa, enter=True):
     """
     Uma vez: o endereço escrito na barra da guia da frente do Chrome, tecla por tecla, e o Enter, com o que tocava
     antes pausado. (True, "", a tela de antes do Enter) com o Enter dado; (False, o porquê, a tela) sem ele, com a
     página de antes como estava. A espera da página nova fica com quem chama: a aula deste site (_abrir_pela_barra) ou
-    a página de um curso da plataforma nova (cursos_plataforma_nova).
+    a página de um curso da plataforma nova (cursos_plataforma_nova). enter=False: só escrito, com a barra em edição, para
+    a página abrir quando quem chama der o Enter (dar_o_enter).
     """
     if trazer_o_chrome(d, pausa) == CHROME_DEITADO:
         return False, CHROME_DEITADO, ""
@@ -1883,8 +1884,14 @@ def escrever_o_endereco(d, endereco, pausa):
         # Sem o Enter: a barra sai da edição, e a página de antes fica como estava.
         sair_da_edicao(d, pausa)
         return False, f"{SEM_A_ESCRITA} ({como_ficou})", tela
-    _saida(d, ["input", "keyevent", "KEYCODE_ENTER"])
+    if enter:
+        dar_o_enter(d)
     return True, "", tela
+
+
+def dar_o_enter(d):
+    """O Enter na barra em que o endereço já está escrito (escrever_o_endereco): a página abre."""
+    _saida(d, ["input", "keyevent", "KEYCODE_ENTER"])
 
 
 def _abrir_pela_barra(d, endereco, pausa):
@@ -2407,8 +2414,8 @@ def numeros_das_aulas(texto):
 CHAVE_DOS_VIDEOS = "curso_videos_recomendados"
 ENDERECO_DO_YOUTUBE = re.compile(r"https://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)"
                                  r"[A-Za-z0-9_-]{11}(?:[?&][A-Za-z0-9_=&.%-]*)?")
-# O tutorial do TikTok que uma aula indica entra na mesma lista, mas a vez não o grava: a página dele não tem o player do
-# YouTube. O Claude o vê pelo explorar (curso:youtube:K, o aviso de som e gravar:SEGUNDOS), em 28/12/2026.
+# O tutorial do TikTok que uma aula indica entra na mesma lista, e a vez o grava do mesmo jeito, pelo caminho da página dele
+# (gravar_o_video, "O tutorial do TikTok").
 ENDERECO_DO_TIKTOK = re.compile(r"https://(?:www\.|m\.)?tiktok\.com/@[\w.-]+/video/\d{15,21}")
 AULA_DO_VIDEO = re.compile(r"(\d+):(\d+)")
 MAXIMO_DE_VIDEOS = 30
@@ -2494,12 +2501,11 @@ PROCESSO_DO_VIDEO = "vídeo do YouTube"
 
 def video_por_gravar(pular=()):
     """
-    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez, dos que
-    ficaram de lado (TENTATIVAS_DO_VIDEO) e dos do TikTok, que o Claude vê pelo explorar; None sem nenhum.
+    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez e dos que
+    ficaram de lado (TENTATIVAS_DO_VIDEO); None sem nenhum.
     """
     for numero, video in enumerate(videos_recomendados(), 1):
-        if (video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO
-                or ENDERECO_DO_TIKTOK.fullmatch(video.get("endereco") or "")):
+        if video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO:
             continue
         return numero, video
     return None
@@ -5727,7 +5733,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
                 os.remove(foto)
     with open(os.path.join(pasta, f"link_{numero:02d}.txt"), "w", encoding="utf-8") as saida:
         marca = SO_BAIXOU if info["baixou"] else NAO_VEIO if info["nao_veio"] else None
-        saida.write(endereco + "\n\n" + "\n".join([f"[{marca}]"] if marca else textos) + "\n")
+        saida.write(sem_a_chave_de_acesso(endereco) + "\n\n" + "\n".join([f"[{marca}]"] if marca else textos) + "\n")
     info["linhas"] = len(textos)
     if ((info["baixou"] or info["nao_veio"]) and app_da_frente(d) == PACOTE_DO_CHROME
             and na_frente(d.dump_hierarchy())):
@@ -5812,13 +5818,27 @@ LINKS_LIDOS_GUARDADOS = 500
 JA_LIDO = "já lido na aula {curso}:{aula}, em {quando} ({telas} tela(s)), não lido de novo"
 
 
+# A chave de acesso que alguns sites põem no próprio endereço do arquivo (o anexo da aula 6 do curso 9, em 01/01/2027, veio com
+# duas): ela é da conta do Rafael, muda a cada entrada e não diz nada da página. O Chrome abre o endereço inteiro, mas a chave não
+# vai a nenhum arquivo da aula nem conta na marca do link.
+PARAMETRO_COM_CHAVE = re.compile(r"(?:^|[_.-])(?:access|auth|credential|jwt|key|password|policy|secret|senha|sig|signature|token)s?$"
+                                 r"|token|apikey", re.I)
+
+
+def sem_a_chave_de_acesso(endereco):
+    """O endereço como vai para os arquivos da aula: o valor de cada parâmetro que é uma chave de acesso vira "…"."""
+    return re.sub(r"(?<=[?&#])([^=&#?\s]+)=([^&#\s]*)",
+                  lambda achado: f"{achado.group(1)}=…" if PARAMETRO_COM_CHAVE.search(achado.group(1)) else achado.group(),
+                  endereco or "")
+
+
 def marca_do_link(endereco):
     """
     A marca (SHA-1) do endereço do link, sem o que não muda a página: os espaços em volta, a caixa do esquema e do
     site, o "usp" do compartilhar do Google, o /edit, /view ou /preview do documento do Google e, no documento de
     texto do Google, a aba ("tab"): no Chrome do celular, o documento abre inteiro com qualquer aba (as aulas "Dia N"
     do curso 5 levam ao mesmo documento, cada uma com a sua aba, e as leituras de 30/11/2026 deram o mesmo texto, com
-    as mesmas 121 telas).
+    as mesmas 121 telas); e a chave de acesso (PARAMETRO_COM_CHAVE).
     """
     partes = urllib.parse.urlsplit((endereco or "").strip())
     site, caminho = partes.netloc.lower(), partes.path
@@ -5829,7 +5849,7 @@ def marca_do_link(endereco):
             fora.add("tab")
     consulta = urllib.parse.urlencode([(chave, valor) for chave, valor in
                                        urllib.parse.parse_qsl(partes.query, keep_blank_values=True)
-                                       if chave not in fora])
+                                       if chave not in fora and not PARAMETRO_COM_CHAVE.search(chave)])
     normal = urllib.parse.urlunsplit((partes.scheme.lower(), site, caminho, consulta, partes.fragment))
     return hashlib.sha1(normal.encode("utf-8")).hexdigest()
 
@@ -5910,7 +5930,7 @@ def esquecer_os_links_lidos(posicao, numeros):
 def _anotar_o_link_ja_lido(pasta, numero, endereco, lido):
     """O link_NN.txt do link já lido inteiro noutra aula: o endereço e em que aula o texto dele está."""
     with open(os.path.join(pasta, f"link_{numero:02d}.txt"), "w", encoding="utf-8") as saida:
-        saida.write(f"{endereco}\n\nO mesmo link: {ja_lido_em_palavras(lido)}; o texto dele está no pacote daquela "
+        saida.write(f"{sem_a_chave_de_acesso(endereco)}\n\nO mesmo link: {ja_lido_em_palavras(lido)}; o texto dele está no pacote daquela "
                     "aula.\n")
 
 
@@ -5936,7 +5956,7 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
         porque = vigiar()
         if porque:
             return resultado, porque
-        item = {"texto": texto, "endereco": endereco}
+        item = {"texto": texto, "endereco": sem_a_chave_de_acesso(endereco)}
         if not endereco:
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
@@ -6401,7 +6421,7 @@ def _ler_a_aula(d, pasta, pausa, vigiar, rolagem=None, memoria=False):
                 f"- {link}{LINK_FORA_DA_TELA if link in fora_da_tela else ''}\n" for link in links))
         if do_documento:
             saida.write("\nLinks do documento da aula:\n" + "".join(
-                f"- {texto}: {endereco}{ENDERECO_QUEBRADO if (texto, endereco) in quebrados else ''}\n"
+                f"- {texto}: {sem_a_chave_de_acesso(endereco)}{ENDERECO_QUEBRADO if (texto, endereco) in quebrados else ''}\n"
                 for texto, endereco in do_documento))
         if abertos:
             saida.write("\nO que cada link abriu (as telas em link_NN_tela_MM.jpg, os textos em link_NN.txt):\n")
@@ -7384,13 +7404,17 @@ ABREM_DEPOIS_DO_CURSO = ("2027-01-24 00:00:00", "2027-02-01 00:00:00")
 
 
 def aula_que_abriu(agora=None):
-    """Nos dias de ABREM_DEPOIS_DO_CURSO, falta gravar alguma aula que a plataforma soltou depois (PRESA_ATE, dos cursos da plataforma nova)?"""
+    """
+    Nos dias de ABREM_DEPOIS_DO_CURSO, falta gravar alguma aula que a plataforma soltou depois (PRESA_ATE, dos cursos da plataforma nova)?
+    A que repete o vídeo de outro curso falta só até ser conferida: a igual no segundo não é gravada, e a madrugada volta a ser do robô.
+    """
     momento, (desde, ate) = _texto(_agora(agora)), ABREM_DEPOIS_DO_CURSO
     if not desde <= momento < ate:
         return False
     import cursos_plataforma_nova as nova   # aqui dentro: ela importa este módulo
     mapa = mapa_das_aulas()
     return any(aula.get(nova.PRESA_ATE) and not nova.presa(aula, agora) and not aula.get("gravada_em") and not aula.get("vista_em")
+               and not (aula.get(nova.FORA) and aula.get("exata"))
                for numero in nova.ORDEM for aula in lista_do_curso(numero, mapa))
 
 
@@ -8312,10 +8336,10 @@ SEM_O_PLAYER_DO_YOUTUBE = "o player do YouTube não apareceu"
 
 def endereco_do_comeco(endereco):
     """
-    O endereço do vídeo com o começo pedido (COMECO_DO_VIDEO). O Short sempre começa do início, e o endereço que já pede
-    um ponto fica como está.
+    O endereço do vídeo com o começo pedido (COMECO_DO_VIDEO). O Short e o do TikTok sempre começam do início, e o endereço
+    que já pede um ponto fica como está.
     """
-    if "/shorts/" in endereco or re.search(r"[?&]t=", endereco):
+    if "/shorts/" in endereco or re.search(r"[?&]t=", endereco) or ENDERECO_DO_TIKTOK.fullmatch(endereco):
         return endereco
     return f"{endereco}{'&' if '?' in endereco else '?'}{COMECO_DO_VIDEO}"
 
@@ -8338,15 +8362,15 @@ def aviso_de_som(tela):
     return None
 
 
-def escrever_o_video(d, endereco, pausa):
+def escrever_o_video(d, endereco, pausa, enter=True):
     """
-    O endereço do vídeo do YouTube, com o começo pedido (endereco_do_comeco), escrito na barra da guia da frente
-    (escrever_o_endereco), com o celular mudo antes (o vídeo começa sozinho). (True, "") com o Enter dado; (False, o
-    porquê) sem ele.
+    O endereço do vídeo, com o começo pedido (endereco_do_comeco), escrito na barra da guia da frente
+    (escrever_o_endereco), com o celular mudo antes (o vídeo começa sozinho). (True, "") com o Enter dado, ou, com
+    enter=False, só escrito; (False, o porquê) sem ele.
     """
     if not calar_o_celular(d):
         return False, SEM_O_VOLUME
-    escrito, porque, _tela = escrever_o_endereco(d, endereco_do_comeco(endereco), pausa)
+    escrito, porque, _tela = escrever_o_endereco(d, endereco_do_comeco(endereco), pausa, enter=enter)
     return escrito, porque
 
 
@@ -8411,15 +8435,93 @@ class OlhoNoYoutube(OlhoNaAula):
         return super()._outro_video(posicao) or (volta > VOLTA_NO_YOUTUBE and posicao <= COMECO_DE_OUTRO)
 
 
+# --- O tutorial do TikTok que uma aula recomenda ---
+# O mapa de 31/12/2026: no Chrome do celular, o vídeo começa sozinho e mudo, com o "Cancelar silenciamento" no alto dele,
+# às vezes atrás do convite do aplicativo, que sai pelo "Continuar na web"; com o som ligado, aparece a sessão de mídia do
+# Chrome, como no YouTube. Ele toca uma vez só e para, com o botão de repetir desenhado no meio, que a leitura da tela não
+# mostra: gravado depois de aberto, já tinha acabado, e as três gravações do teste saíram mudas. Por isso o endereço fica
+# só escrito na barra antes de o gravador ligar, e o Enter vem com ele gravando: do vídeo, só os segundos até o toque no
+# aviso ficam sem o som. Os dois toques são pelo texto, nunca no aplicativo, no perfil, no coração ou no comentário.
+ID_DO_VIDEO_DO_TIKTOK = "sharing-main-video-el"
+CONTINUAR_NA_WEB = "Continuar na web"
+SOM_DO_TIKTOK = "Cancelar silenciamento"
+SEM_O_VIDEO_DO_TIKTOK = "o vídeo do TikTok não apareceu"
+ESPERA_DO_SOM_DO_TIKTOK = 30
+TOQUES_NO_TIKTOK = 3
+
+
+def caixa_do_tiktok(tela):
+    """A caixa [x1, y1, x2, y2] do vídeo do TikTok na tela (o recorte das fotos), ou None."""
+    return next((list(no["caixa"]) for no in _nos(tela) if no["id"] == ID_DO_VIDEO_DO_TIKTOK), None)
+
+
+def toque_do_tiktok(tela):
+    """
+    (o texto, o centro) do que se toca por cima do vídeo do TikTok: o "Continuar na web" do convite do aplicativo, que
+    tampa a página, ou o "Cancelar silenciamento"; None sem nenhum dos dois. Só o texto inteiro, dentro do vídeo.
+    """
+    video = caixa_do_tiktok(tela)
+    if not video:
+        return None
+    for texto in (CONTINUAR_NA_WEB, SOM_DO_TIKTOK):
+        for no in _nos(tela):
+            x, y = _centro(no["caixa"])
+            if no["texto"].strip() == texto and video[0] <= x <= video[2] and video[1] <= y <= video[3]:
+                return texto, (x, y)
+    return None
+
+
+def abrir_o_tiktok(d, pausa):
+    """
+    O Enter do endereço já escrito na barra e o vídeo do TikTok esperado na tela, de segundo em segundo, sem toque nenhum.
+    (COM_VIDEO, "") com ele; (None, SEM_O_VIDEO_DO_TIKTOK) sem ele.
+    """
+    dar_o_enter(d)
+    for _ in range(ESPERA_DO_PLAYER_DO_YOUTUBE):
+        pausa(1)
+        if caixa_do_tiktok(d.dump_hierarchy()):
+            return COM_VIDEO, ""
+    return None, SEM_O_VIDEO_DO_TIKTOK
+
+
+def ligar_o_som_do_tiktok(d, pausa):
+    """
+    O vídeo do TikTok tocando com o som, conferido pela sessão de mídia do Chrome, que só aparece com ele ligado: de segundo
+    em segundo, porque o começo do vídeo passa mudo até o toque (toque_do_tiktok, até TOQUES_NO_TIKTOK vezes cada um). O que
+    ficou pausado volta pela tecla de mídia, uma vez. True com o vídeo tocando.
+    """
+    toques, tecla = {}, False
+    for _ in range(ESPERA_DO_SOM_DO_TIKTOK):
+        midia = midia_do_chrome(d)
+        if midia and midia["estado"] == "tocando":
+            return True
+        achado = toque_do_tiktok(d.dump_hierarchy())
+        if achado and toques.get(achado[0], 0) < TOQUES_NO_TIKTOK:
+            d.click(*achado[1])
+            toques[achado[0]] = toques.get(achado[0], 0) + 1
+        elif midia and midia["estado"] != "carregando" and not tecla:
+            _saida(d, ["input", "keyevent", TECLAS_DA_MIDIA["tocar"]])
+            tecla = True
+        pausa(1)
+    midia = midia_do_chrome(d)
+    return bool(midia) and midia["estado"] == "tocando"
+
+
 def gravar_o_video(d, alvo, destino, endereco, pausa=None, duracao=None, **outros):
     """
     O vídeo do YouTube de uma aula gravado como uma aula (gravar_a_aula): o endereço com o começo pedido escrito antes
     de o gravador ligar (escrever_o_video), o player esperado já gravando (esperar_o_player), o som ligado pelo aviso de
     som (ligar_o_som), o recorte das fotos no player do YouTube (caixa_do_youtube) e o fim visto pelo OlhoNoYoutube.
-    Sem tela cheia, sem o Reiniciar e sem a conferência da página: o único toque é o aviso de som (P350 1). Devolve
+    Sem tela cheia, sem o Reiniciar e sem a conferência da página: o único toque é o aviso de som (P350 1). O do TikTok
+    segue o mesmo caminho com as peças da página dele, e o Enter vem só com o gravador ligado. Devolve
     (aberto, inteiro, motivo fixo), como gravar_a_aula.
     """
     pausa = pausa or time.sleep
+    if ENDERECO_DO_TIKTOK.fullmatch(endereco):
+        return gravar_a_aula(d, alvo, destino, lambda celular: abrir_o_tiktok(celular, pausa),
+                             lambda celular: ligar_o_som_do_tiktok(celular, pausa), pausa=pausa, duracao=duracao,
+                             antes_do_gravador=lambda celular: escrever_o_video(celular, endereco, pausa, enter=False),
+                             olho_do_video=OlhoNoYoutube, caixa_do_video=caixa_do_tiktok, **outros)
     return gravar_a_aula(d, alvo, destino, lambda celular: esperar_o_player(celular, pausa),
                          lambda celular: ligar_o_som(celular, pausa), pausa=pausa, duracao=duracao,
                          antes_do_gravador=lambda celular: escrever_o_video(celular, endereco, pausa),

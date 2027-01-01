@@ -74,10 +74,12 @@ def test_retentativa_da_ia_marca_o_clone_certo(bm, espiao):
     assert espiao.enviados[-1] == "https://s.shopee.com.br/b?afiliado"
 
 
-def test_clone_que_falha_por_rede_volta_para_a_fila(bm, espiao, monkeypatch):
+@pytest.mark.parametrize("erro", ["TelegramNetworkError", "TelegramServerError"])
+def test_clone_que_falha_por_rede_volta_para_a_fila(bm, espiao, monkeypatch, erro):
     # 28/10, deploy das 20:12: o aiogram fecha a conexão do bot ao desligar, o envio do clone
-    # caiu com TelegramNetworkError, e o clone ficou como processado sem ter saído.
-    from aiogram.exceptions import TelegramNetworkError
+    # caiu com TelegramNetworkError, e o clone ficou como processado sem ter saído. Em 31/12, às
+    # 22:13, foi igual com o erro do próprio servidor do Telegram (5xx).
+    from aiogram import exceptions
     agora = datetime.now(bm.fuso_horario)
     vencido = (agora - timedelta(minutes=5)).strftime(FMT)
     open("temp/d.mp4", "wb").write(b"v")
@@ -86,7 +88,7 @@ def test_clone_que_falha_por_rede_volta_para_a_fila(bm, espiao, monkeypatch):
          "link_original": "https://s.shopee.com.br/d", "legenda_ia": "Produto\n#Casa", "data_captura": vencido}]})
 
     async def sem_rede(**k):
-        raise TelegramNetworkError(method=None, message="ClientConnectionError: Connector is closed.")
+        raise getattr(exceptions, erro)(method=None, message="Connector is closed.")
 
     monkeypatch.setattr(bm.bot, "send_video", sem_rede)
     rodar(bm.processar_fila_espiao())
@@ -113,10 +115,11 @@ def test_clone_que_falha_por_rede_volta_para_a_fila(bm, espiao, monkeypatch):
     assert item_da_fila(bm, "D")["processado"] is True
 
 
-@pytest.mark.parametrize("a_conta_demora", [False, True])
-def test_clone_que_chegou_ao_canal_quando_a_rede_caiu_nao_sai_duas_vezes(bm, espiao, monkeypatch, a_conta_demora):
+@pytest.mark.parametrize("a_conta_demora, erro", [(False, "TelegramNetworkError"), (True, "TelegramNetworkError"),
+                                                  (False, "TelegramServerError"), (True, "TelegramServerError")])
+def test_clone_que_chegou_ao_canal_quando_a_rede_caiu_nao_sai_duas_vezes(bm, espiao, monkeypatch, a_conta_demora, erro):
     # 16, 18 e 25/12/2026: a rede caiu depois de o Telegram receber o vídeo, e a nova tentativa o mandava outra vez.
-    from aiogram.exceptions import TelegramNetworkError
+    from aiogram import exceptions
     vencido = (datetime.now(bm.fuso_horario) - timedelta(minutes=5)).strftime(FMT)
     open("temp/d.mp4", "wb").write(b"v")
     bm.salvar_fila_clonagem({"fila": [
@@ -126,7 +129,7 @@ def test_clone_que_chegou_ao_canal_quando_a_rede_caiu_nao_sai_duas_vezes(bm, esp
 
     async def cai_no_fim(caption=None, **_k):
         envios.append(caption)
-        raise TelegramNetworkError(method=None, message="Request timeout error")
+        raise getattr(exceptions, erro)(method=None, message="Request timeout error")
 
     async def procurar(chat, texto, desde, topico=None, na_faxina=False, limite=None):
         procurados.append((chat, texto, topico, na_faxina))

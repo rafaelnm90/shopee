@@ -656,6 +656,21 @@ def test_os_nomes_das_duas_edicoes_sao_comparados_sem_a_numeracao_e_a_pontuacao(
     assert nova._nome_para_comparar("AULA 03 - *IMPORANTE* Entre nos grupos") == "imporante entre nos grupos"
 
 
+def test_duas_aulas_de_mesmo_nome_no_mesmo_modulo_ficam_cada_uma_com_as_suas_marcas(bm):
+    """
+    No curso 30, duas aulas do mesmo módulo têm o mesmo nome (240 e 47 segundos, em 01/01/2027). Lida a lista de novo, as duas ficavam com
+    as marcas da última: a 1ª abriria no endereço da outra e nunca seria vista.
+    """
+    lidas = [{"modulo": "M", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO} for nome, segundos in (("Recado", 240), ("Outra", 60), ("Recado", 0))]
+    nova.guardar_a_lista(21, lidas)
+    nova.anotar_a_aula_aberta(21, 1, "https://site/1", 243)
+    nova.anotar_a_aula_aberta(21, 3, "https://site/3", 47)
+    nova.guardar_a_lista(21, lidas + [{"modulo": "M", "nome": "Recado", "segundos": 120, "tipo": nova.VIDEO}])
+    lista = cursos_robo.lista_do_curso(21)
+    assert [(aula.get("endereco"), aula["segundos"], aula.get("exata")) for aula in lista] == [
+        ("https://site/1", 243, True), (None, 60, None), ("https://site/3", 47, True), (None, 120, None)]
+
+
 def test_a_lista_guardada_antes_e_remarcada_sem_ser_lida_de_novo(bm):
     _da_edicao_nova(EDICAO_NOVA)
     _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)
@@ -1010,6 +1025,7 @@ class Plataforma:
     def __init__(self, modulos, aberta=(0, 0), varios=False):
         self.modulos, self.aberta, self.aberto = modulos, aberta, aberta[0]
         self.rolagem, self.toques, self.proibidos, self.dedos = 0, [], [], []
+        self.seguidas = 0                       # quantas vezes o Próximo conteúdo foi tocado
         # O acordeão da plataforma de verdade deixa vários módulos abertos (varios); o outro fecha o de antes.
         self.varios, self.abertos, self.modulos_tocados = varios, {aberta[0]}, []
 
@@ -1021,6 +1037,11 @@ class Plataforma:
 
     def _titulo(self):
         return self.modulos[self.aberta[0]][1][self.aberta[1]][0]
+
+    def _seguinte(self):
+        """Para onde o Próximo conteúdo leva: a aula seguinte ou, na última do módulo, a 1ª do módulo seguinte; None na última de todas."""
+        todas = [(m, a) for m, (_nome, aulas) in enumerate(self.modulos) for a in range(len(aulas))]
+        return next(iter(todas[todas.index(self.aberta) + 1:]), None)
 
     def _pagina(self):
         itens = [("Button", (879, 42, 1039, 147), "A", "", True, ("perfil",))]
@@ -1039,7 +1060,7 @@ class Plataforma:
         y += 357
         itens.append(("Button", (42, y, 333, y + 108), "Concluir", "", True, ("proibido",)))
         y += 189
-        if a + 1 < len(self.modulos[m][1]):
+        if self._seguinte():
             itens.append(("View", (42, y, 1039, y + 108), "", "Próximo conteúdo", True, ("proximo",)))
         y += 189
         for i, (nome, aulas) in enumerate(self.modulos):
@@ -1089,7 +1110,10 @@ class Plataforma:
                 self.aberta, self.aberto, self.rolagem = (acao[1], acao[2]), acao[1], 0
                 self.abertos.add(acao[1])
             elif acao[0] == "proximo":
-                self.aberta, self.rolagem = (self.aberta[0], self.aberta[1] + 1), 0
+                self.aberta, self.rolagem = self._seguinte(), 0
+                self.aberto = self.aberta[0]
+                self.abertos.add(self.aberto)
+                self.seguidas += 1
             return
 
     def swipe_points(self, pontos, tempo=None):
@@ -1144,7 +1168,7 @@ def test_o_dedo_fora_do_video_fica_onde_o_arrasto_anda_mais():
     em_pe = _xml([PAGINA, BARRA, _no("Image", (0, 700, 1080, pe - 10), descricao="Aula")])
     assert nova._dedo_fora_do_video(em_pe, 1900, 1100) == (660, alto)
     # Sem lugar fora do vídeo que ande o mínimo, o de sempre.
-    tela_toda = _xml([PAGINA, BARRA, _no("Image", (0, alto - 20, 1080, pe - 10), descricao="Aula")])
+    tela_toda = _xml([PAGINA, BARRA, _no("Image", (0, ALTO + 10, 1080, PE - 50), descricao="Aula")])
     assert nova._dedo_fora_do_video(tela_toda, 900, 1700) == (900, 1700)
 
 
@@ -1209,6 +1233,32 @@ def test_a_aula_de_mesmo_nome_e_tocada_no_modulo_dela(varios):
         aula = {"modulo": "Módulo 3", "nome": "Bem Vinda", "tipo": nova.VIDEO}
         assert nova._tocar_na_lista(site, aula, lambda s: None, 3) == (True, "") and site.aberta == (2, 0)
         assert site.modulos_tocados == []
+
+
+# O módulo vazio ("em breve") no meio do curso: tem número no site, e nenhuma aula dele entra na lista guardada.
+COM_UM_VAZIO = COM_O_MESMO_NOME[:3] + [("Em breve", [])] + [("Módulo 30", [("Bem Vinda", 120, nova.VIDEO), ("Aula 30.2", 60, nova.VIDEO)])]
+
+
+@pytest.mark.parametrize("varios", [False, True])
+def test_a_aula_depois_de_um_modulo_vazio_e_achada_pelo_nome_do_modulo(varios):
+    """1/01/2027, 4h: as 5 aulas do último módulo do curso 29 não abriam, porque a lista guardada não conta o módulo vazio de antes dele."""
+    aula = {"modulo": "Módulo 30", "nome": "Bem Vinda", "tipo": nova.VIDEO, "segundos": 120}
+    site = Plataforma(COM_UM_VAZIO, aberta=(0, 1), varios=varios)
+    assert nova._tocar_na_lista(site, aula, lambda s: None, 4) == (True, "") and site.aberta == (4, 0)
+    assert site.modulos_tocados == [4] and not site.proibidos
+    # Com o módulo dela já aberto, nada é tocado além da aula.
+    if varios:
+        site = Plataforma(COM_UM_VAZIO, varios=True)
+        _abrir_todos(site)
+        assert nova._tocar_na_lista(site, aula, lambda s: None, 4) == (True, "") and site.aberta == (4, 0)
+        assert site.modulos_tocados == []
+
+
+def test_o_modulo_que_o_site_nao_mostra_nao_e_tocado():
+    site = Plataforma(COM_O_MESMO_NOME, aberta=(0, 1))
+    aula = {"modulo": "Módulo 9", "nome": "Bem Vinda", "tipo": nova.VIDEO}
+    assert nova._tocar_na_lista(site, aula, lambda s: None, 3) == (False, nova.SEM_A_AULA_NA_LISTA)
+    assert site.aberta == (0, 1) and site.modulos_tocados == []
 
 
 def test_os_modulos_fechados_abrem_numa_descida_so():
@@ -1321,6 +1371,21 @@ def _mapa_com_a_lista(modulos=MODULOS):
                               for modulo, aulas in modulos for nome, segundos, tipo in aulas])
 
 
+@pytest.mark.parametrize("alto_do_video, de_y, ate_y, esperado", [
+    (351, 900, 1700, (311, 1111)),      # a página 103 px abaixo do alto: o dedo logo acima do vídeo
+    (304, 900, 1700, (289, 1089)),      # menos lugar em cima: mais perto dele
+    (275, 900, 1700, (2214, 2379)),     # sem lugar em cima: o arrasto curto embaixo dele, que abre lugar para o seguinte
+    (351, 1900, 1100, (2315, 1515)),    # para baixo, sobra a tela toda por cima do vídeo
+    (-900, 900, 1700, (1064, 1864)),    # o vídeo já quase todo fora da tela: como antes
+])
+def test_o_dedo_acha_lugar_com_o_video_em_pe(alto_do_video, de_y, ate_y, esperado):
+    # 1/01/2027, 4h39: com o vídeo em pé, que ocupa 1924 dos 2127 px da página, a subida ao alto não achou lugar e parou.
+    de, ate = max(alto_do_video, ALTO), min(alto_do_video + 1924, PE)
+    tela = _xml([PAGINA, BARRA, _no("Image", (0, de, 1080, ate), descricao="Aula um"), _no("TextView", (186, ate - 153, 262, ate - 105), "6:04")])
+    assert tuple(nova.caixa_do_video(tela))[1::2] == (de, ate)
+    assert nova._dedo_fora_do_video(tela, de_y, ate_y) == esperado
+
+
 def test_a_aula_de_outro_modulo_abre_pela_lista_e_a_seguinte_pelo_proximo(bm):
     _mapa_com_a_lista()
     site = Plataforma(MODULOS)
@@ -1330,6 +1395,127 @@ def test_a_aula_de_outro_modulo_abre_pela_lista_e_a_seguinte_pelo_proximo(bm):
     assert nova.ir_para_a_aula(site, 21, 2, lambda s: None) == (True, "")
     assert site.aberta == (0, 1)
     assert not site.proibidos
+
+
+def _curso_21(modulos, com_endereco=()):
+    """O curso 21 com a lista guardada e o endereço só das aulas com_endereco (os números delas); o player na tela, na 1ª aula."""
+    _mapa_com_a_lista(modulos)
+    for numero in com_endereco:
+        nova.anotar_a_aula_aberta(21, numero, f"https://app/m/curso/p/{numero}")
+    return Plataforma(modulos)
+
+
+JANELA_DA_IA = _xml([
+    PAGINA, BARRA,
+    _no("AlertDialog", (0, ALTO, 1080, PE)),
+    _no("Button", (28, 303, 126, 400), "Fechar", clicavel=True),
+    _no("TextView", (105, 886, 976, 1109), "Olá! Como posso ajudar?"),
+    _no("Button", (105, 1345, 976, 1464), "Crie um resumo", clicavel=True),
+    _no("Button", (105, 1464, 976, 1582), "Crie um mapa mental", clicavel=True),
+    _no("EditText", (84, 2209, 871, 2285), clicavel=True)])
+
+
+class PlataformaComBalao(Plataforma):
+    """A página com o balão da IA por cima do Próximo conteúdo, do meio até a direita; o toque nele abre a janela da IA por cima de tudo."""
+    def __init__(self, *opcoes, janela=False, **outras):
+        super().__init__(*opcoes, **outras)
+        self.janela, self.escritos = janela, 0
+
+    def _balao(self):
+        proximo = next((caixa for _c, caixa, _t, _d, _k, acao in self._na_tela() if acao == ("proximo",)), None)
+        return (401, proximo[1] - 8, 1039, proximo[3] + 17) if proximo else None
+
+    def dump_hierarchy(self):
+        if self.janela:
+            return JANELA_DA_IA
+        balao = self._balao()
+        por_cima = [_no("Button", balao, "Posso ajudar com esta aula?", clicavel=True),
+                    _no("Button", (957, balao[1] + 10, 1019, balao[1] + 72), descricao="Dispensar", clicavel=True)] if balao else []
+        return _xml([PAGINA, BARRA] + [(c, caixa, t, d, k, "") for c, caixa, t, d, k, _a in self._na_tela()] + por_cima)
+
+    def click(self, x, y):
+        balao = self._balao()
+        if self.janela:
+            self.escritos += (x, y) != (77, 351)
+            self.janela = False
+        elif balao and balao[0] <= x <= balao[2] and balao[1] <= y <= balao[3]:
+            self.janela = True
+        else:
+            super().click(x, y)
+
+
+def test_o_proximo_com_o_balao_da_ia_por_cima_e_tocado_ao_lado_dele(bm):
+    # 1/01/2027, 4h16, no meio da conferência das repetidas: o toque no meio do Próximo caiu no balão, a janela da IA cobriu a aula, e
+    # nenhuma outra abriu.
+    _mapa_com_a_lista()
+    site = PlataformaComBalao(MODULOS)
+    assert nova.ir_para_a_aula(site, 21, 2, lambda s: None) == (True, "")
+    assert site.aberta == (0, 1) and site.seguidas == 1 and not site.janela
+    # Coberto de ponta a ponta, não há onde tocar; sem balão, é no meio.
+    largura = _no("View", (42, 2025, 1039, 2136), descricao="Próximo conteúdo", clicavel=True)
+    def ponto(*por_cima):
+        tela = _xml([PAGINA, largura, *por_cima])
+        return nova._ponto_descoberto(tela, next(no for no in cursos_robo._nos(tela) if no["clicavel"]))
+    assert ponto() == (540, 2080)
+    assert ponto(_no("Button", (401, 2017, 1039, 2153), "Posso ajudar?", clicavel=True)) == (192, 2080)
+    assert ponto(_no("Button", (0, 2017, 1080, 2153), "Posso ajudar?", clicavel=True)) is None
+
+
+def test_a_janela_da_ia_por_cima_da_aula_sai_pelo_fechar(bm):
+    assert nova.fechar_da_janela_da_ia(JANELA_DA_IA) == (77, 351)
+    assert nova.fechar_da_janela_do_app(JANELA_DA_IA) is None and nova.fechar_da_janela_da_ia(JANELA_DO_APP) is None
+    assert nova.fechar_da_janela_da_ia(Plataforma(MODULOS).dump_hierarchy()) is None
+    _mapa_com_a_lista()
+    site = PlataformaComBalao(MODULOS, janela=True)
+    assert nova.ir_para_a_aula(site, 21, 2, lambda s: None) == (True, "")
+    assert site.aberta == (0, 1) and not site.escritos
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_TELA, "2000-01-01")
+    assert [resultado for _m, _p, resultado, _d, _o in linhas] == [nova.JANELA_DA_IA_FECHADA]
+
+
+def test_a_aula_pouco_depois_da_que_esta_na_tela_abre_andando_pelo_proximo(bm):
+    # 01/01/2027, às 2h29: na conferência das repetidas, a aula depois de um documento era procurada na lista inteira do player, uns
+    # 5 minutos cada uma. O Próximo conteúdo passa por ele, também de um módulo ao seguinte, em segundos.
+    site = _curso_21(FORMACAO)
+    site.aberta = (0, 10)
+    assert nova.ir_para_a_aula(site, 21, 15, lambda s: None) == (True, "")
+    assert site.aberta == (1, 2) and site.seguidas == 4 and site.rolagem == 0
+    # Nada da lista foi tocado: nem o botão de um módulo, nem a linha de uma aula.
+    assert site.modulos_tocados == [] and len(site.toques) == 4 and not site.proibidos
+
+
+def test_sem_nenhuma_perto_na_tela_o_robo_parte_da_de_antes_com_endereco(bm, monkeypatch):
+    site, abertas = _curso_21(FORMACAO, com_endereco=(3, 13, 14)), []
+    monkeypatch.setattr(nova, "_pelo_endereco", lambda d, aula, pausa: abertas.append(aula["nome"]) or _aberta_pelo_endereco(d, aula, pausa))
+    # A 17 não tem endereço: a mais perto de antes dela que tem é a 14, a três passos.
+    assert nova.ir_para_a_aula(site, 21, 17, lambda s: None) == (True, "")
+    assert abertas == ["Aula 2.2"] and site.aberta == (1, 4) and site.seguidas == 3 and site.modulos_tocados == []
+
+
+def test_a_aula_longe_de_todas_as_conhecidas_ainda_abre_pela_lista(bm):
+    site = _curso_21(FORMACAO)
+    assert nova.ir_para_a_aula(site, 21, 2 + nova.AULAS_PELO_PROXIMO, lambda s: None) == (True, "")
+    assert site.aberta == (0, 1 + nova.AULAS_PELO_PROXIMO) and site.seguidas == 0 and len(site.toques) == 1
+
+
+def test_o_proximo_que_nao_leva_a_aula_deixa_para_a_lista(bm):
+    # O Próximo conteúdo que pula uma aula da lista (a que a plataforma ainda não liberou) não serve, e a lista decide.
+    class QuePula(Plataforma):
+        def _seguinte(self):
+            return (0, 3) if self.aberta == (0, 1) else super()._seguinte()
+    site = _curso_21(FORMACAO)
+    site = QuePula(FORMACAO)
+    assert nova.ir_para_a_aula(site, 21, 3, lambda s: None) == (True, "")
+    assert site.aberta == (0, 2) and site.seguidas == 2 and not site.proibidos
+
+
+def test_o_endereco_das_aulas_do_meio_do_caminho_fica_guardado(bm, monkeypatch):
+    # O documento que fica entre duas repetidas não é conferido, mas é guardado depois: com o endereço, ele abre direto na vez dele.
+    site = _curso_21(MODULOS)
+    monkeypatch.setattr(nova, "endereco_na_barra", lambda xml: f"https://app/m/curso/p/{site.aberta[0]}{site.aberta[1]}")
+    assert nova.ir_para_a_aula(site, 21, 5, lambda s: None) == (True, "")
+    assert [aula.get("endereco") for aula in cursos_robo.lista_do_curso(21)] == [
+        None, "https://app/m/curso/p/01", "https://app/m/curso/p/02", "https://app/m/curso/p/10", None]
 
 
 def test_o_play_e_tocado_uma_vez_e_o_video_que_ja_toca_segue_sem_toque(monkeypatch):
@@ -1651,6 +1837,14 @@ def test_a_aula_que_so_abre_depois_do_curso_acorda_a_madrugada_sozinha(bm, monke
     # Gravada, a madrugada seguinte volta a ser do robô.
     cursos_robo._mudar_o_curso(30, lambda dados: dados["lista"][1].update(gravada_em="2027-01-24 02:10:00"))
     with em("2027-01-25 01:00"):
+        assert not cursos_robo.pode_comecar_a_noite() and cursos_robo.horario_do_robo(0, 24) == (0, 24)
+    # A que repete o vídeo de outro curso e também só abriu depois: a madrugada é dela até a conferência, e a igual no segundo não a segura.
+    repete = {"modulo": "M", "nome": "Três", "segundos": 300, "tipo": nova.VIDEO, nova.PRESA_ATE: "2027-01-20 10:55:00", nova.FORA: "no curso 2"}
+    cursos_robo._mudar_o_curso(30, lambda dados: dados["lista"].append(repete))
+    with em("2027-01-25 01:00"):
+        assert cursos_robo.pode_comecar_a_noite() and cursos_robo.horario_do_robo(0, 24) == (4, 24)
+    cursos_robo._mudar_o_curso(30, lambda dados: dados["lista"][2].update(exata=300))
+    with em("2027-01-26 01:00"):
         assert not cursos_robo.pode_comecar_a_noite() and cursos_robo.horario_do_robo(0, 24) == (0, 24)
 
 
@@ -2769,6 +2963,14 @@ def test_cada_link_com_nome_e_aberto_so_para_ver_e_o_que_ele_deu_vai_no_texto(bm
     lidos, _porque = nova._abrir_os_links_da_aula(Celular(), pasta, links, lambda s: None, None, 26, 4,
                                                   cursos_robo._agora())
     assert len(abertos) == 1 and lidos[0]["ja_lido"]["aula"] == 3
+
+
+def test_o_texto_da_aula_diz_o_que_o_link_abriu_sem_a_chave_de_acesso_dele(tmp_path):
+    inteiro = "https://arquivos.exemplo.com/pdf?id=861&access_token=chave-dois"
+    aberto = {"texto": "O anexo", "endereco": cursos_robo.sem_a_chave_de_acesso(inteiro), "telas": 1, "linhas": 2}
+    nova._escrever_o_texto(str(tmp_path), ["A aula"], [("O anexo", inteiro)], [aberto])
+    texto = open(tmp_path / "texto.txt", encoding="utf-8").read()
+    assert "- O anexo: https://arquivos.exemplo.com/pdf?id=861&access_token=…; " in texto and "chave-dois" not in texto
 
 
 def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, tmp_path):

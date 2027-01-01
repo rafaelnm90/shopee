@@ -253,7 +253,7 @@ def test_fala_em_trechos_para_o_claude_ler_a_aula(monkeypatch, tmp_path):
 
         def transcribe(self, caminho, language, vad_filter):
             pedidos.append((language, vad_filter))
-            trecho = lambda inicio, texto: types.SimpleNamespace(start=inicio, text=texto)
+            trecho = lambda inicio, texto: types.SimpleNamespace(start=inicio, end=inicio + 3, text=texto)
             return iter([trecho(0.5, " Bem-vindos à aula."), trecho(4.0, "  "), trecho(6.2, " Primeiro passo.")]), None
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Modelo))
@@ -262,6 +262,44 @@ def test_fala_em_trechos_para_o_claude_ler_a_aula(monkeypatch, tmp_path):
     assert videos.fala_em_trechos(str(tmp_path / "outra.mkv")) is None
     monkeypatch.setitem(sys.modules, "faster_whisper", None)
     assert videos.fala_em_trechos(str(video)) is None
+
+
+def test_o_vao_grande_da_fala_da_aula_e_ouvido_de_novo(monkeypatch, tmp_path):
+    # Aula 9:12, 01/01/2027: o reconhecimento de voz pulou duas janelas de 30 s seguidas, com a professora falando.
+    import sys
+    import types
+    video = tmp_path / "aula.mkv"
+    video.write_bytes(b"video")
+    ouvidos, cortados, falha = [], [], []
+    trecho = lambda inicio, fim, texto: types.SimpleNamespace(start=inicio, end=fim, text=texto)
+
+    class Modelo:
+        def __init__(self, nome, device, compute_type):
+            pass
+
+        def transcribe(self, caminho, language, vad_filter, **mais):
+            ouvidos.append((caminho, mais))
+            if caminho == str(video):
+                return iter([trecho(0.5, 30.0, " Abre a conversa."), trecho(30.0, 82.4, " Olha o resumo."),
+                             trecho(142.6, 160.0, " Manda os links.")]), None
+            if falha:
+                raise RuntimeError("sem memória")
+            return iter([trecho(1.0, 20.0, " Confere a validade."), trecho(20.5, 58.0, " E se já esgotou.")]), None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Modelo))
+    monkeypatch.setattr(videos, "duracao", lambda caminho: 165.0)
+    monkeypatch.setattr(videos.subprocess, "run", lambda comando, **opcoes: cortados.append(comando))
+    assert videos.fala_em_trechos(str(video)) == [(0.5, "Abre a conversa."), (30.0, "Olha o resumo."), (83.4, "Confere a validade."),
+                                                 (102.9, "E se já esgotou."), (142.6, "Manda os links.")]
+    # Só o pedaço do vão é cortado e ouvido, sem o texto de antes por perto.
+    comando = cortados[0]
+    assert len(cortados) == 1 and comando[comando.index("-ss") + 1] == "82.40" and comando[comando.index("-t") + 1] == "60.20"
+    assert ouvidos[1] == (comando[-1], {"condition_on_previous_text": False})
+    # O vão que não dá para ouvir de novo não perde o resto da fala.
+    falha.append(True)
+    assert videos.fala_em_trechos(str(video)) == [(0.5, "Abre a conversa."), (30.0, "Olha o resumo."), (142.6, "Manda os links.")]
+    # O fim do arquivo também é um vão; a aula sem fala nenhuma não é ouvida duas vezes.
+    assert videos._vaos_da_fala([(3.0, 9.0, "a")], 40.0) == [(9.0, 40.0)] and videos._vaos_da_fala([(21.0, 30.0, "a")], 40.0) == [(0.0, 21.0)]
 
 
 def test_folhas_de_quadros_espalhados_para_o_claude(tmp_path):

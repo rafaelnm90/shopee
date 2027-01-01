@@ -3705,7 +3705,7 @@ def test_a_resposta_da_epoca_so_vale_com_a_lista_inteira():
 @pytest.fixture
 def sem_o_clima(monkeypatch):
     """As escolhas que olham só as datas: nenhum produto é do clima de agora nem do contrário."""
-    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None: {})
+    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None, so_guardadas=False: {})
 
 
 def test_o_produto_que_so_serve_para_a_festa_que_passou_vai_para_o_fim_da_fila(monkeypatch, avisos, sem_o_clima):
@@ -3978,6 +3978,16 @@ def test_o_ensaio_do_claude_faz_o_caminho_sem_contar_como_treino_nem_avisar(monk
     assert [caso.endswith("-treino") for caso in robo.casos_robo.casos()] == [True]
     estado = robo.ler_estado()
     assert estado["treino_semana"] == "2026-40" and estado["treino_resultado"] == "ok"
+
+
+def test_o_ensaio_com_a_conta_suspensa_nem_comeca():
+    """1/01/2027, 4h09: o ensaio na véspera da volta disse que a tela tinha mudado, e era só o Postar vídeo fechado pela suspensão."""
+    robo.guardar_suspensao(momento("2027-01-02 13:20"))
+    app = AppDeMentira()
+    assert robo.ensaiar(app, momento("2027-01-01 04:09")) == (False, "conta de Shopee Vídeo suspensa pela Shopee até 02/01 às 13:20")
+    assert app.toques == [] and robo.casos_robo.casos() == []
+    # Acabada a suspensão, o ensaio faz o caminho.
+    assert robo.ensaiar(AppDeMentira(), momento("2027-01-02 14:00"))[0]
 
 
 def _usados_no_treino(monkeypatch, *nomes):
@@ -12530,6 +12540,30 @@ def test_a_data_pesa_mais_que_o_clima_e_o_produto_dela_nao_perde_por_ele(monkeyp
     assert robo.BONUS_DA_EPOCA > robo.BONUS_DO_CLIMA
 
 
+def test_as_perguntas_da_escolha_vao_juntas_e_so_as_guardadas_valem_sem_a_ia(monkeypatch):
+    # 31/12/2026: a festa que passou, a data que vem e o clima iam à IA uma depois da outra, e a escolha do assistente passava do tempo dela.
+    import threading
+    juntas, pedidos = threading.Barrier(3, timeout=10), []
+
+    async def gerar(prompt, imagens=None):
+        pedidos.append(prompt)
+        juntas.wait()                               # só passa com as três perguntas ao mesmo tempo
+        linhas = prompt.split("Produtos:\n", 1)[1].splitlines()
+        return json.dumps([{"n": n, "combina": "Caderno" in linha, "clima": "a favor" if "Ventilador" in linha else "igual"}
+                           for n, linha in enumerate(linhas, 1)])
+    monkeypatch.setattr(robo.ps.api_gemini, "gerar_texto_gemini", gerar)
+    dia = momento("2027-01-04 10:00")
+    opcoes = _opcoes(("1", "Caneca lisa", 5.0), ("2", "Caderno de dez matérias", 4.0), ("3", "Ventilador de mesa", 4.5))
+    marcadas, epoca = robo.com_os_bonus(opcoes, dia)
+    assert len(pedidos) == 3 and epoca[1] == "Volta às Aulas"
+    marcas = {o["item"]: (o["epoca"], o["clima"]) for o in marcadas}
+    assert marcas == {"1": ("", ""), "2": ("Volta às Aulas", ""), "3": ("", "Verão")}
+    # Sem tempo para a IA, o que ela já disse continua valendo, e o produto novo entra sem nada.
+    novo = _opcoes(("2", "Caderno de dez matérias", 4.0), ("9", "Caderno de desenho", 5.0))
+    marcadas, _epoca = robo.com_os_bonus(novo, dia, so_guardadas=True)
+    assert len(pedidos) == 3 and [(o["item"], o["epoca"]) for o in marcadas] == [("2", "Volta às Aulas"), ("9", "")]
+
+
 def test_sem_a_resposta_da_ia_o_clima_nao_muda_a_escolha(monkeypatch):
     _ia_do_clima(monkeypatch, ["Sunga"], responde=False)
     opcoes, _epoca = robo.com_os_bonus(_opcoes(("fone", "Fone", 6.0), ("sunga", "Sunga", 5.0)), momento("2027-01-15 12:00"))
@@ -12541,7 +12575,7 @@ def test_sem_a_resposta_da_ia_o_clima_nao_muda_a_escolha(monkeypatch):
 def test_o_aviso_o_registro_e_o_video_de_ia_dizem_o_clima(monkeypatch, tmp_path, avisos):
     _fonte(monkeypatch)
     _videos_com_valor(monkeypatch, [5.0, 6.0], anuncios={0: (50, 4.8), 1: (50, 4.8)})
-    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None: {produtos[0]["item"]: 1, produtos[1]["item"]: -1})
+    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None, so_guardadas=False: {produtos[0]["item"]: 1, produtos[1]["item"]: -1})
     config, dia = {**robo.PADRAO, "fonte": "autorais"}, momento("2027-04-20 12:00")
     video, _ = robo.escolher_o_video(config, robo.evitar_hoje(config, dia), dia)
     assert (video["id"], video["clima"]) == ("v0", "Outono") and "clima" in robo.CAMPOS_DO_SEPARADO
@@ -12553,7 +12587,7 @@ def test_o_aviso_o_registro_e_o_video_de_ia_dizem_o_clima(monkeypatch, tmp_path,
     assert robo.frase_do_bonus("Natal", False, "P310 1", clima="Verão").endswith(" Também combina com o clima de agora (verão), sem somar.")
     # O vídeo de IA do dia: a mesma conta entre os produtos em alta, e o aviso dele.
     foram = _lista_da_api(monkeypatch, [_oferta_da_lista("60", comissao=0.055, vendas=50), _oferta_da_lista("61", comissao=0.05, vendas=50)])
-    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None: {"61": 1})
+    monkeypatch.setattr(robo, "clima_dos_produtos", lambda produtos, agora=None, so_guardadas=False: {"61": 1})
     escolhido, _origem, _restam = robo.escolher_para_o_video_de_ia(dia)
     assert foram == ["61"] and escolhido["clima"] == "Outono" and "do clima; " in _registro_do_video_de_ia()[-1][1]
     monkeypatch.setattr(robo.flow, "PASTA", str(tmp_path))
