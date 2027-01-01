@@ -3391,7 +3391,8 @@ def gravar_no_explorar(d, argumento):
     """
     O passo gravar:SEGUNDOS do explorar (P288 3): o servidor grava a tela e o som do celular
     (cursos_robo), guarda num caso as folhas de quadros e a fala, que vão cifradas ao Claude
-    (casos_robo.yml exportar), apaga a gravação e diz no log só os números.
+    (casos_robo.yml exportar), apaga a gravação e diz no log só os números. Com o celular mudo, o som da aula ou do
+    tutorial sobe só com o gravador ligado (cursos_robo.gravar_com_o_celular_mudo).
     """
     try:
         segundos = int(argumento or cursos_robo.PADRAO_NO_EXPLORAR)
@@ -3404,7 +3405,9 @@ def gravar_no_explorar(d, argumento):
         return False, "sem o endereço do celular"
     with tempfile.TemporaryDirectory() as pasta:
         arquivo = os.path.join(pasta, "gravacao.mkv")
-        ok, motivo = cursos_robo.gravar(alvo, segundos, arquivo)
+        mudo = (cursos_robo.volume_de_midia(d) or (None,))[0] == 0
+        ok, motivo = (cursos_robo.gravar_com_o_celular_mudo(d, segundos, arquivo) if mudo
+                      else cursos_robo.gravar(alvo, segundos, arquivo))
         if not ok:
             return False, motivo
         medidos = cursos_robo.numeros(arquivo)

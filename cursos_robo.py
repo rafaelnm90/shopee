@@ -8041,6 +8041,25 @@ def _ligar_o_gravador(alvo, destino, maximo, abrir, pausa):
     return gravacao, f"{GRAVADOR_NAO_GRAVOU} ({motivo})"
 
 
+def gravar_com_o_celular_mudo(d, segundos, destino, pausa=None, abrir=subprocess.Popen):
+    """
+    A gravação do explorar com o celular mudo (toca_aula), como a da aula: o gravador liga primeiro, o que cala o alto-falante, e só
+    então o volume da aula sobe; antes de ele parar, o celular fica mudo de novo. Com o volume em 0, o tutorial do TikTok sairia sem som,
+    e, com ele alto antes do gravador, o quarto do Rafael o ouviria (31/12/2026). (ok, motivo fixo), como gravar.
+    """
+    pausa = pausa or time.sleep
+    gravacao, problema = _ligar_o_gravador(getattr(d, "serial", ""), destino, segundos + FOLGA_DO_GRAVADOR, abrir, pausa)
+    if problema:
+        return False, problema
+    try:
+        subir_o_volume(d)
+        pausa(segundos)
+    finally:
+        calar_o_celular(d)
+        ok, motivo = gravacao.parar()
+    return ok, motivo
+
+
 def _gravar_de_novo(d, gravacao, alvo, destino, maximo, abrir, pausa):
     """
     A gravação começada de novo, com o vídeo da aula pausado no começo (voltar_ao_comeco): o celular fica mudo enquanto
