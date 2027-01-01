@@ -1021,3 +1021,9 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - a piada que só existia no som (o despertador que toca) não dizia nada a quem vê sem som: o que o som conta aparece escrito junto;
     - a primeira letra deitada que tem rabo, como o "j", sai da margem e some na beirada do app: a linha que começa com ela entra um pouco
       mais para dentro.
+116. **O que entra por cima do produto (01/01/2027).** No vídeo do climatizador, feito com a foto do anúncio:
+    - um bicho recortado por cima do produto ganhou uma linha clara em volta, só onde ele passava do contorno do produto: a cor da beirada vinha
+      misturada com o branco da foto. Fora do produto, a cor é só a do que entra, sem o branco, e a beirada é olhada em tamanho real antes do fim;
+    - três fitas presas numa diagonal subiam juntas com o vento e viravam uma linha só por três quadros: cada uma começa um pouco depois da outra;
+    - o que a foto não mostra, a cena mostra: a fita que voa é o vento, a água que sobe é o tanque, e o produto de rodinha sai de um cômodo e
+      para no outro.
