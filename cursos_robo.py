@@ -4925,11 +4925,13 @@ TELAS_DO_GUIA = 150
 DEDO_DE_NOVO = (60, 1500, 1050)
 # O documento do Google desenha o texto na página, e a leitura da tela não traz nenhum nó com ele (no pacote do curso
 # de 29/11/2026, o link de dentro do documento da aula 6 do curso 5 ficou só com a propaganda do app por cima): cada
-# tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até o fim (a tela que não muda mais) ou até
-# TELAS_DO_DOCUMENTO telas: o documento de uma aula passou de 40 telas. A leitura que para no limite, com o documento
-# ainda andando, fica marcada no resumo do link (no_limite), para o Claude saber que o fim faltou.
+# tela dele é lida na foto (_texto_pela_foto), rolando sem o embalo, até o fim ou até TELAS_DO_DOCUMENTO telas. O que passa
+# delas fica marcado no resumo do link (pelo_endereco): o Claude lê o documento inteiro, com todas as guias e os links de
+# dentro, em segundos, pelo endereço que vai no pacote. Pelo celular, em 01/01/2027, um de cinco páginas levou 17 minutos:
+# a dica das guias, por cima da página, se mexe sozinha, cada foto saía diferente da anterior, e a leitura foi às 200 telas
+# de antes sem sair da 2ª.
 DOCUMENTO_DESENHADO = re.compile(r"^https?://docs\.google\.com/(?:document|presentation|spreadsheets)/", re.I)
-TELAS_DO_DOCUMENTO = 200
+TELAS_DO_DOCUMENTO = 3
 # O vídeo curto do YouTube troca de vídeo a cada rolagem: rolar a página dele abria os curtos de outros canais, sem
 # nada a ver com a aula. Dele, só a 1ª tela.
 CURTO_DO_YOUTUBE = re.compile(r"^https?://(?:www\.|m\.)?youtube\.com/shorts/", re.I)
@@ -5601,7 +5603,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     A página do link aberta numa guia nova do Chrome, pelo Android (o endereço nunca é escrito na barra da aula), e
     guardada para o Claude: as telas (link_NN_tela_MM.jpg) e os textos (link_NN.txt), rolando até TELAS_DO_LINK telas;
     o guia da aula, até o fim ou TELAS_DO_GUIA (GUIA_DA_AULA); o documento do Google, lido na foto de cada tela, até
-    TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO). Na página, só o
+    TELAS_DO_DOCUMENTO (DOCUMENTO_DESENHADO), e o resto dele o Claude lê pelo endereço. Na página, só o
     Fechar (ou o "Agora não" da propaganda do app) e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa
     mental, conferido a cada tela, o Continuar da propaganda do app que só a foto mostra e os botões do próprio mapa
     (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
@@ -5723,7 +5725,9 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
         pausa(ESPERA_DA_ROLAGEM)
         tela = d.dump_hierarchy()
     if not chegou_ao_fim and not info["problema"] and info["telas"] >= telas:
-        if desenhado or guia:
+        if desenhado:
+            info["pelo_endereco"] = True
+        elif guia:
             info["no_limite"] = True
         elif telas == TELAS_DO_LINK and not info["mapa"]:
             info["continua"] = True
@@ -5776,6 +5780,8 @@ def resumo_do_link(item):
         partes.append(f"texto lido na foto em {item['pela_foto']} tela(s)")
     if item.get("no_limite"):
         partes.append(f"parou no limite de {item.get('telas', 0)} telas, sem chegar ao fim")
+    if item.get("pelo_endereco"):
+        partes.append("o documento inteiro, o Claude lê pelo endereço")
     if item.get("continua"):
         partes.append("a página pode continuar depois da última tela")
     if item.get("parou_no_meio"):

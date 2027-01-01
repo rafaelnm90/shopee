@@ -598,6 +598,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     em que cada coisa foi guardada (`lista_em`), e se o celular ainda está com ele. Desde então, a ligação espera 90 min, e cada passo aparece no
     log na hora em que acaba.
 
+105. **O que se mexe sozinho engana quem espera a tela parar (01/01/2027, 12h35).** Num documento do Google com guias, uma dica com um
+    desenho animado fica por cima da página. O robô lê esse documento pela foto e só para quando a foto sai igual à anterior: com a dica se
+    mexendo, ela nunca saía, e a leitura foi às 200 telas do limite, 17 minutos parada na 2ª página. **Regra:** esperar a tela parar só serve
+    com um limite curto, e o que dá para ler por fora do celular se lê por fora: do documento do Google, o robô guarda as 3 primeiras telas,
+    e o Claude lê o documento inteiro, com todas as guias, pelo endereço.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
