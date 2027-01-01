@@ -245,6 +245,31 @@ def test_o_relatorio_diz_que_lugar_parou_de_ser_clicado_e_desde_quando():
     assert "| lugar | 14/12 | 21/12 |" in cliques.texto({}, AGORA) and "| 14/12 | 40 | 30 |" in cliques.texto({}, AGORA)
 
 
+def test_o_relatorio_separa_o_clique_de_fora_do_brasil(tmp_path):
+    # 01/01/2027: o canal tinha mais de um clique por post com nove pessoas vendo cada um, e a conta não dizia quantos são de programas
+    # que só abrem o link para montar a prévia.
+    _ler(Celular(arquivo=ARQUIVO + "a,2026-12-27 12:05:01,United States,viral----,Websites\n"
+                                   "b,2026-12-27 12:05:02,United Kingdom,viral----,Websites\n"
+                                   "c,2026-12-27 12:05:03,United States,viral----,Websites\n"
+                                   "d,2026-12-27 12:05:04,,viral----,Websites\n"))
+    texto = cliques.texto({}, AGORA)
+    assert "| Viral (Espião) | 5 | 0 | 0 | 0,0 | R$ 0,000 |" in texto                       # a conta de sempre, com todos
+    assert "| Viral (Espião) | 4 | 1 | 75% | United States 2, United Kingdom 1 |" in texto  # o sem país fica fora desta
+    assert "| Shopee Vídeo | 3 | 3 | 0% | - |" in texto and "nos 3 dias lidos com o país" in texto
+    # Lidos de novo, os dias trocam os números em vez de somar.
+    cliques._JA_TRAZIDOS.clear()
+    _ler(Celular())
+    assert "| Viral (Espião) | 1 | 1 | 0% | - |" in cliques.texto({}, AGORA)
+
+
+def test_as_leituras_de_antes_sem_o_pais_ficam_sem_a_tabela_dele(tmp_path):
+    arquivo = tmp_path / "a.csv"
+    arquivo.write_text("ID dos Cliques,Período dos Cliques,Sub_id,Referenciador\n1,2026-12-23 23:52:36,viral----,Websites\n", encoding="utf-8")
+    assert cliques.contar(str(arquivo)) == {("2026-12-23", 23, "viral", "Websites"): 1} and not cliques.contar_os_paises(str(arquivo))
+    cliques.guardar(cliques.contar(str(arquivo)), AGORA, cliques.contar_os_paises(str(arquivo)))
+    assert "De que país vem o clique" not in cliques.texto({}, AGORA)
+
+
 def test_o_explorar_guarda_o_arquivo_num_caso_so_quando_pedido(monkeypatch, tmp_path):
     feitos, caso = [], tmp_path / "caso"
     caso.mkdir()
