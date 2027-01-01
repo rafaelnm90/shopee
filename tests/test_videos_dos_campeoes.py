@@ -689,12 +689,12 @@ def test_o_rafael_recebe_o_do_campeao_antes_e_depois_o_que_paga_mais(tmp_path, m
         return [dict(ofertas[link.rsplit("/", 1)[-1]], nome="Produto")], link
     monkeypatch.setattr(asv, "produtos_do_link", produtos_do_link)
     asv._ofertas_vistas.clear()
-    ordem = rodar(asv._ordenar_pelo_valor("viral", AGORA))
+    ordem = rodar(asv.na_ordem_do_valor("viral", AGORA))
     assert [v["id"] for v in ordem] == ["viral:campeao_1", "viral:1"]
     assert "já vendeu 5 unidades pelos seus vídeos: uns R$ 4,04 por venda" in asv.linha_da_escolha(ordem[0]["escolha"])
     assert "Escolhido entre os próximos 2 vídeos" in asv.linha_da_escolha(ordem[1]["escolha"])
     asv.registrar("viral:campeao_9", "enviado", agora=AGORA, item="77")
-    assert [v["id"] for v in rodar(asv._ordenar_pelo_valor("viral", AGORA))] == ["viral:1", "viral:campeao_1"]
+    assert [v["id"] for v in rodar(asv.na_ordem_do_valor("viral", AGORA))] == ["viral:1", "viral:campeao_1"]
     with db.conexao() as con:
         rotulos = [linha[0] for linha in con.execute("SELECT resultado FROM registro_processos WHERE processo = ? ORDER BY rowid",
                                                      (asv.PROCESSO_DA_ESCOLHA,))]
