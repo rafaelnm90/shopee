@@ -399,7 +399,7 @@ def grupos(base, monkeypatch):
             arquivo.write("video 900")
         return resultado, {"titulo": "Tênis Novo 👟 #tenis", "comentario": "Novo comentário", "nomes": ["Tênis 👟"], "produtos": [],
                            "link": video["passos"]["link"], "narrado": False, "feito_por_ia": False, "mudo": False,
-                           "estilo": "zoeira", "narracao": "musica"}
+                           "estilo": "zoeira", "narracao": "musica", "cena": "luz"}
     monkeypatch.setattr(videos_dos_campeoes, "_liberados", lambda: {"-1001", "-1002"})
     monkeypatch.setattr(videos_dos_campeoes, "_item_do_post", item_do_post)
     monkeypatch.setattr(tela.api_shopee, "anuncio_do_item", anuncio)

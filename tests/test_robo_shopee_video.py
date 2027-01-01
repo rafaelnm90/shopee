@@ -10966,7 +10966,7 @@ def test_no_curso_a_grade_guarda_os_videos_que_o_rafael_postou_a_mao(monkeypatch
     # O assistente manda dois vídeos, e ele posta só o 2º, sem tocar no Postei ✅.
     for ident, semente in (("viral:a", 7), ("viral:b", 8)):
         assistente.registrar(ident, "enviado", agora=momento("2026-12-23 14:00"), item=f"item-{ident[-1]}",
-                             estilo="zoeira", capa=_marca(semente))
+                             estilo="zoeira", capa=_marca(semente), cena="onda")
     app = AppDaGrade([tela((8, "12"), (1, "3,5 mil"), (2, "60"), (3, "41"), (9, "5"))])
     assert robo.anotar_visualizacoes(app, hoje, no_curso=True) == (0, 0)
     assert consultar("SELECT detalhe FROM registro_processos WHERE processo = ? ORDER BY rowid DESC",
@@ -10976,7 +10976,7 @@ def test_no_curso_a_grade_guarda_os_videos_que_o_rafael_postou_a_mao(monkeypatch
     assert assistente.postados_pelo_estilo() == [("2026-12-23", "zoeira", ["item-b"])]
     robo.anotar_visualizacoes(AppDaGrade([tela((8, "90"), (1, "3,5 mil"), (2, "61"))]), amanha, no_curso=True)
     (video,) = assistente.vistos_por_estilo()
-    assert video == {"postado_em": "2026-12-23 20:10:00", "estilo": "zoeira",
+    assert video == {"postado_em": "2026-12-23 20:10:00", "estilo": "zoeira", "cena": "onda",
                      "vistas": [["2026-12-24 08:10:00", 12], ["2026-12-25 08:10:00", 90]]}
     # O vídeo do pé da tela (9) é um antigo que subiu, e não um novo.
     assert [v["enviado"] for v in vsv.videos_da_grade()] == ["viral:b"]

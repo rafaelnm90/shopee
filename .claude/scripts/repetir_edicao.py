@@ -59,6 +59,7 @@ def ler(prefixo):
 def preparar(dados, video, respostas):
     """O banco novo desta pasta e os módulos do robô como estavam na edição do servidor: o painel, as respostas, a fala e a abertura."""
     import api_gemini
+    import caderno_da_edicao
     import cena_da_frase
     import db
     import edicao_video
@@ -79,8 +80,10 @@ def preparar(dados, video, respostas):
     if dados.get("fala") is not None:
         videos.lembrar_a_fala(video, [tuple(palavra) for palavra in dados["fala"]])
     if dados.get("por_baixo_da_voz"):
+        # A nossa música, pelo nome dela, ou a do próprio vídeo, na cópia que veio com o caderno.
         musica, segundo, mudou = dados["por_baixo_da_voz"]
-        videos.lembrar_o_fundo(video, os.path.join(edicao_video.PASTA_DA_MIDIA, musica), segundo, mudou, True)
+        dele = f"{video[:-len('.mp4')]}.{caderno_da_edicao.SOM_DE_BAIXO}"
+        videos.lembrar_o_fundo(video, os.path.join(edicao_video.PASTA_DA_MIDIA, musica) if musica else dele, segundo, mudou, bool(musica))
     # A legenda do vídeo narrado é o texto que a nossa voz leu, que o servidor só tem na memória dele.
     roteiro = [tuple(frase) for frase in dados.get("roteiro") or []]
     if roteiro:

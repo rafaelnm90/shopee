@@ -35,6 +35,13 @@ def _no_tempo(cena, t):
     return numpy.asarray(na_tela_menor(Image.fromarray(desenhado))).astype(int)
 
 
+def _na_tela(desenhado):
+    """O desenho (numpy, no tamanho do vídeo) na tela de 720x1280."""
+    import numpy
+    from PIL import Image
+    return numpy.asarray(na_tela_menor(Image.fromarray(numpy.clip(desenhado, 0, 255).astype("uint8"))))
+
+
 def _quadro(cor=(200, 150, 110)):
     """Um 1º quadro claro, com um produto no meio."""
     from PIL import Image, ImageDraw
@@ -236,6 +243,8 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
 
     import desenho_da_cena
     assert desenho_da_cena.CENAS == cena_da_frase.CENAS and desenho_da_cena.REVELACAO == cena_da_frase.REVELACAO
+    # Toda abertura tem o nome, o som e o assunto dela (o produto, o lugar, a frase ou qualquer um), para a comparação das visualizações.
+    assert set(cena_da_frase.CENAS) == set(cena_da_frase.NOMES) == set(cena_da_frase.SONS) == set(cena_da_frase.DE_QUE_FALA)
     caminho = tmp_path / "quadro.png"
     caminho.write_bytes(_quadro())
     inteiro = numpy.asarray(Image.open(caminho).convert("RGB")).astype(int)
@@ -244,10 +253,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
                                      "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
         com_a_frase = _no_tempo(cena, revela - 0.05)
-        # A imagem fica escondida, no escuro ou, nas nuvens, no vidro embaçado e no lençol, que são claros, sem nada das listras dela à
-        # vista; e a parte forte da frase, dourada, no meio da tela.
+        # A imagem fica escondida, no escuro ou, nas nuvens, no vidro embaçado, no lençol e na água, que são claros, sem nada das listras
+        # dela à vista; e a parte forte da frase, dourada, no meio da tela.
         (dela, do_video) = (quadro[1100:1240, 40:680].mean((1, 2)) for quadro in (com_a_frase, inteiro))
-        claras = nome in ("nuvens", "vapor", "lencol")
+        claras = nome in ("nuvens", "vapor", "lencol", "agua")
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
         # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; nos faróis, com a moto; e, no
@@ -502,9 +511,14 @@ def test_o_som_dos_fogos_estoura_na_hora_de_cada_um():
 
 def test_a_onda_so_passa_no_que_vai_a_praia(banco):
     """A abertura do verão (26/12/2026): só onde ela faz sentido."""
-    for nome in ("Biquíni Cortininha", "Maiô Feminino", "Toalha de Praia", "Chinelo Masculino Slide", "Óculos de Sol Polarizado",
-                 "Guarda-Sol Articulado", "Bóia Inflável", "Piscina Inflável com Bomba de Ar", "Caixa Térmica 32L", "Protetor Solar"):
+    for nome in ("Biquíni Cortininha", "Maiô Feminino", "Toalha de Praia", "Óculos de Sol Polarizado", "Guarda-Sol Articulado",
+                 "Caixa Térmica 32L", "Protetor Solar", "Kit 2 Cadeira de Praia Alumínio Varanda Piscina"):
         assert cena_da_frase.de_praia(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "onda", nome
+    # No chinelo e na piscina, ela se reveza com a que é deles (01/01/2027).
+    for nome, dele in (("Chinelo Masculino Slide", "palmilha"), ("Bóia Inflável", "agua")):
+        db.salvar_config(cena_da_frase.CHAVE, {})
+        assert cena_da_frase.de_praia(nome, "Olha isso")
+        assert [cena_da_frase.escolher({"gancho": SEM_BUSCA}, nome) for _ in range(4)] == [dele, "onda"] * 2, nome
     # Na saída de praia, na canga e na bolsa, ela vai quando a IA a escolhe; pelas palavras, vão o pano ao vento e o zíper.
     assert [cena_da_frase.pelas_palavras(nome, "") for nome in ("Saída de Praia", "Canga de Praia", "Bolsa de Praia")] == \
         ["tecido", "tecido", "ziper"] and all(map(lambda nome: cena_da_frase.de_praia(nome, ""), ("Canga", "Bolsa de Praia")))
@@ -1273,15 +1287,133 @@ def test_cada_fileira_de_lampadas_soa_na_hora_em_que_acende():
 
 
 def test_o_calcado_sem_cadarco_so_desamarra_quando_a_frase_fala_disso(banco):
-    """No vídeo do chinelo de "Cansado de amarrar tênis pra sair?", o laço faz sentido, e no tênis sem cadarço também, com a frase."""
-    assert cena_da_frase.de_amarrar("Chinelo Slide Masculino", "Cansado de amarrar tênis pra sair?")
+    """No tênis sem cadarço, o laço faz sentido com a frase que fala dele; no chinelo, nunca ("não tem muito haver", Rafael, 01/01/2027)."""
     assert cena_da_frase.de_amarrar("Tênis Slip On sem Cadarço", "Nunca mais amarre o tênis")
+    for nome in ("Chinelo Slide Masculino", "Papete Masculina", "Sandália Rasteirinha"):
+        assert not cena_da_frase.de_amarrar(nome, "Cansado de amarrar tênis pra sair?"), nome
+        textos = {"cenas": ["cadarco"], "gancho": "Cansado de amarrar tênis pra sair?", "por_cima": []}
+        assert "cadarco" not in {cena_da_frase.escolher(textos, nome) for _ in range(12)}, nome
     assert not cena_da_frase.de_amarrar("Panela", "Cansado de amarrar o avental?")
     assert cena_da_frase.pelas_palavras("Tênis Casual", "Olha isso") == cena_da_frase.pelas_palavras("Coturno Tratorado", "") == "cadarco"
     assert cena_da_frase.pelas_palavras("Toalha de Banho Felpuda", "Olha isso") == "vapor"
     assert cena_da_frase.pelas_palavras("Blazer Feminino", "Olha isso") == "paleto"
     assert cena_da_frase.pelas_palavras("Papel Filme com Cortador", "Olha isso") == "plastico"
     assert cena_da_frase.pelas_palavras("Perfume Masculino", "Olha isso") == "seda"
+
+
+def test_a_agua_so_vai_no_que_e_de_piscina_ou_leva_agua(banco):
+    """A água com a gota (01/01/2027): na piscina, com os azulejos dela; na torneira e na garrafa, limpa."""
+    for nome in ("Piscina Infantil 1000 Litros", "Kit 3 Boias Infláveis Redonda", "Colete Inflável Infantil", "Bomba de Piscina",
+                 "Boia com Cobertura Guarda-Sol Piscina", "Óculos de Natação"):
+        assert cena_da_frase.de_agua(nome, "Olha isso") and cena_da_frase.de_piscina(nome, "Olha isso"), nome
+    for nome in ("Extensor de Torneira 1080", "Filtro de Água", "Garrafa Térmica 1 Litro", "Squeeze Inox", "Mangueira Mágica 30m",
+                 "Aquário 20 Litros", "Garrafão com Torneira Água Suco Café", "Jarra de Vidro", "Boia para Caixa d'Água com Torneira"):
+        assert cena_da_frase.de_agua(nome, "Olha isso") and not cena_da_frase.de_piscina(nome, "Olha isso"), nome
+    # A piscina do nome é só um lugar; a outra bebida, o que guarda a garrafa e o que tem "aquário" no nome não levam água.
+    for nome in ("Guarda-Sol Gigante Praia Piscina", "Caixa Térmica 34 Litros Praia Piscina", "Kit 4 Cadeiras Bar Piscina Sala",
+                 "Biquíni Praia Piscina", "Piscina de Bolinhas", "Garrafa de Vinho", "Abridor de Garrafas", "Gabinete Gamer Aquário",
+                 "Mochila com Lancheira e Garrafa", "Purificador de Ar", "Mangueira de Gás", "Climatizador com Água", "Panela"):
+        assert not cena_da_frase.de_agua(nome, "Olha isso"), nome
+    # Na própria piscina, ela vem antes das outras que a IA deu, e nunca em dois vídeos seguidos.
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"cenas": ["onda", "luz"], "gancho": SEM_BUSCA, "por_cima": []}
+    assert [cena_da_frase.escolher(textos, "Piscina Inflável 300L") for _ in range(4)] == ["agua", "onda"] * 2
+    assert "agua" in cena_da_frase.TAPAM_TUDO and '\"agua\"' in edicao_video.prompt_dos_textos("Torneira")
+
+
+def test_a_palmilha_so_anda_no_calcado_aberto_e_com_a_tira_dele(banco, monkeypatch, tmp_path):
+    """A palmilha (01/01/2027): a tira é a do produto, pelo vídeo ou pelo nome, e a que não tem desenho fica com outra abertura."""
+    for nome in ("Chinelo Slide Masculino", "Chinelo de Dedo Feminino Palmilha Macia", "Papete Masculina", "Sandália Rasteirinha",
+                 "Kit 2 Pares Chinelo Nuvem", "Tamanco Salto Baixo"):
+        assert cena_da_frase.de_calcado_aberto(nome, "Olha isso"), nome
+    for nome in ("Pantufa de Pelúcia", "Sandália Salto Bloco", "Babuche Infantil", "Tênis Casual", "Palmilha de Gel para Chinelo",
+                 "Chaveiro Chinelo", "Sapateira para Chinelos", "Panela"):
+        assert not cena_da_frase.de_calcado_aberto(nome, "Olha isso"), nome
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    textos = {"cenas": ["palmilha"], "gancho": SEM_BUSCA, "por_cima": []}
+    assert cena_da_frase.escolher(dict(textos, tira="faixa"), "Sandália Papete") == "palmilha"
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert "palmilha" not in {cena_da_frase.escolher(dict(textos, tira="outra"), "Sandália Papete") for _ in range(12)}
+    # O desenho leva a tira que a IA viu; sem ela, a do nome do anúncio. E a água leva os azulejos só na piscina.
+    planos = []
+    monkeypatch.setattr(cena_da_frase, "quadro_serve", lambda png: True)
+    monkeypatch.setattr(cena_da_frase, "desenhar", lambda plano, video: planos.append(plano) or "")
+    monkeypatch.setattr(cena_da_frase, "fazer_o_som", lambda *a, **k: True)
+    for nome, tira in (("Chinelo Masculino", "dedo"), ("Chinelo Masculino", None), ("Chinelo de Dedo", None), ("Chinelo de Dedo", "faixa")):
+        cena_da_frase.fazer(b"png", FRASE, "palmilha", str(tmp_path), nome=nome, tira=tira)
+    assert [plano.get("dedo") for plano in planos] == [True, None, True, None]
+    planos.clear()
+    for nome in ("Piscina Infantil", "Torneira Gourmet"):
+        cena_da_frase.fazer(b"png", FRASE, "agua", str(tmp_path), nome=nome)
+    assert [plano.get("piscina") for plano in planos] == [True, None]
+    assert '\"tira\"' in edicao_video.prompt_dos_textos("Chinelo")
+
+
+def test_a_gota_cai_e_o_video_aparece_nos_aneis_dela(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_agua as desenho
+    cena, revela = _desenho(tmp_path, "agua", piscina=True)
+    inteira, dura = _no_tempo(cena, 99).astype(float), desenho.REVELACAO
+    # O vídeo aparece primeiro onde a gota caiu, e só no fim nas beiradas.
+    perto = lambda quadro, x, y: numpy.abs(quadro[y - 24:y + 24, x - 24:x + 24].astype(float) - inteira[y - 24:y + 24, x - 24:x + 24]).mean()
+    (gx, gy), no_meio = (round(v) for v in desenho.GOTA), _no_tempo(cena, revela + 0.45 * dura)
+    assert perto(no_meio, gx, gy + 60) < 40 < perto(no_meio, 60, 1230)
+    vezes = [numpy.abs(_no_tempo(cena, revela + parte * dura).astype(float) - inteira).mean() for parte in (0.0, 0.3, 0.6, 0.97)]
+    assert vezes == sorted(vezes, reverse=True) and vezes[-1] < 4, vezes
+    # Atrás da frase, a água fica mais calma e mais escura, para ela ser lida.
+    sem_frase = lambda onde: None
+    com, sem = (_na_tela(agua.no_tempo(cena.quadro, escrever, revela - 0.4))[470:590, 90:630].astype(float)
+                for agua, escrever in ((cena.agua, lambda onde: cena.frase.no_quadro(onde, revela - 0.4, fica=True)),
+                                       (desenho.Agua(revela), sem_frase)))
+    escuras = com.max(axis=2) < 200
+    assert escuras.mean() > 0.4 and com[escuras].mean() < 0.9 * sem[escuras].mean()
+    # Os azulejos são só da piscina.
+    limpa = desenho.Agua(revela, azulejos=False)
+    assert numpy.abs(_na_tela(limpa.no_tempo(cena.quadro, sem_frase, 0.5)).astype(float)
+                     - _na_tela(desenho.Agua(revela).no_tempo(cena.quadro, sem_frase, 0.5))).mean() > 2
+
+
+def test_a_palmilha_bate_no_chao_e_sai_andando_na_cor_do_produto(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_palmilha as desenho
+    cena, revela = _desenho(tmp_path, "palmilha", cor=[210, 40, 60])
+    calcado = cena.palmilha
+    # Entre uma batida e outra, a ponta sobe; em cada uma, ele está no chão. Depois, dois passos, e ele já saiu da tela no fim.
+    for bate in desenho.BATE:
+        assert calcado.onde(revela + bate - 0.06)[1] > 0.5 and calcado.onde(revela + bate)[1] == 0 and calcado.onde(revela + bate)[0] == 0
+    desceu = [calcado.onde(revela + t)[0] for t in (0.0, 0.2, desenho.PASSO, desenho.PASSO + desenho.PARADA, 0.9, desenho.REVELACAO)]
+    assert desceu == sorted(desceu) and desceu[2] == desceu[3] == desenho.ANDA[0] and desceu[-1] == desenho.ANDA[1]
+    # As batidas cabem na cena da frase mais curta.
+    assert -desenho.BATE[0] + desenho.LEVANTA <= cena_da_frase.FICA + 0.05
+    # A tira vai na cor do produto: a larga cobre o pé inteiro, e a em V deixa o meio livre.
+    r, g, b = _no_tempo(cena, 0.3)[60:120, 300:420].reshape(-1, 3).mean(0)
+    assert r > 1.8 * max(g, b)
+    larga, em_v = (desenho.Palmilha(revela, (210, 40, 60), dedo) for dedo in (False, True))
+    na_tela = lambda qual: _na_tela(qual.no_tempo(cena.quadro, lambda onde: None, 0.3)).astype(float)
+    assert numpy.abs(na_tela(larga)[150:210, 330:390] - na_tela(em_v)[150:210, 330:390]).mean() > 15
+    # Na palmilha clara e na sem cor, a frase vai no ouro fundo; na escura, no dourado de sempre.
+    assert desenho.claro(None) and desenho.claro((240, 236, 226)) and not desenho.claro((30, 34, 60))
+
+
+@SEM_FFMPEG
+def test_a_gota_e_as_batidas_da_palmilha_soam_na_hora_delas():
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_palmilha as desenho
+
+    def forca_de(cena, filtro):
+        nome, comeca, _volume = cena_da_frase.SONS[cena]
+        cru = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(cena_da_frase.PASTA_DOS_SONS, nome + ".flac"), "-af", filtro, "-ac",
+                              "1", "-ar", "44100", "-f", "s16le", "-"], capture_output=True)
+        som = numpy.frombuffer(cru.stdout, numpy.int16) / 32768
+        return lambda de, dura: float(numpy.sqrt((som[int((comeca + de) * 44100):int((comeca + de + dura) * 44100)] ** 2).mean()))
+    pe = forca_de("palmilha", "lowpass=f=420")
+    for bate in (*desenho.BATE, desenho.PASSO):
+        assert pe(bate, 0.05) > 6 * pe(max(bate - 0.08, -cena_da_frase.SONS["palmilha"][1]), 0.02), bate
+    gota = forca_de("agua", "anull")
+    assert gota(0.0, 0.12) > 2 * gota(-0.30, 0.20) and gota(0.0, 0.12) > 2 * gota(0.90, 0.2)
 
 
 def test_a_mao_limpa_o_vidro_de_cima_para_baixo(tmp_path):

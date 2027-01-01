@@ -3,16 +3,16 @@
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
 cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do
-caderno, do lençol do móvel e das lâmpadas do camarim (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas
+caderno, do lençol do móvel, das lâmpadas do camarim, da gota na água e da palmilha que bate no chão (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas
 de madeira, louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o
-da busca, o da conversa e o do caderno, com teclas, toques, bolhas, folha e livro gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`,
-do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o
+da busca, o da conversa, o do caderno e o da água, com teclas, toques, bolhas, folha, livro, pingo e respingo gravados, livres também (CC0): o
+`sfx-brain-kit@1.0.1`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o
 apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla, o balão ou a capa se mexe no desenho
 (desenho_da_cena._com_a_persiana e _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente;
 desenho_da_viseira.Viseira.quanto_abriu; desenho_da_conversa.ENTRA, LIDO e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
 desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
 desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado, que o som lê de lá;
-desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO, que o som lê de lá): mudou o tempo lá, muda aqui.
+desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO e desenho_da_palmilha.BATE e PASSO, que o som lê de lá): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
@@ -662,15 +662,75 @@ def camarim(_pacote):
     return np.tanh(som * 1.5)
 
 
+ANTES_DA_AGUA = 1.50                            # s do som antes de a gota cair: a marola da piscina (cena_da_frase.SONS)
+
+
+def agua(pacote):
+    """A marola que bate de leve na borda, a gota que cai, a água que ela levanta, os pingos que voltam e a onda que passa e some."""
+    dura = ANTES_DA_AGUA + 1.35
+    t = np.arange(int(dura * R)) / R - ANTES_DA_AGUA
+    som = np.zeros(len(t))
+
+    def marulho(comeca, leva, de, ate, quanto):
+        """Uma água que sobe e desce devagar: o ruído numa faixa, com o tremor dela."""
+        q = np.clip((t - comeca) / leva, 0, 1)
+        ruido = filtrado(SORTE.standard_normal(len(t)), de, ate)
+        treme = np.interp(t, np.linspace(t[0], t[-1], 40), SORTE.uniform(0.35, 1.0, 40))
+        return ruido / np.abs(ruido).max() * np.sin(np.pi * q) ** 1.5 * treme * quanto
+
+    for comeca, leva, quanto in ((-1.75, 0.95, 0.30), (-1.15, 0.80, 0.24), (-0.62, 0.90, 0.28), (0.05, 1.25, 0.42)):
+        som += marulho(comeca, leva, 260, 1500, quanto) + marulho(comeca + 0.08, leva * 0.8, 1400, 5200, quanto * 0.35)
+    # As bolhinhas da marola: o tom de cada uma sobe enquanto ela some.
+    for segundo, tom, volume in [(SORTE.uniform(-1.4, -0.15), SORTE.uniform(520, 980), SORTE.uniform(0.05, 0.12)) for _ in range(9)] + [
+            (0.035, 430, 0.62), (0.10, 640, 0.34), (0.17, 820, 0.20)]:
+        quantos = int(0.11 * R)
+        q = np.arange(quantos) / R
+        por(som, np.sin(2 * np.pi * tom * (q + 3.2 * q ** 2)) * np.exp(-q / 0.026) * np.clip(q / 0.002, 0, 1), ANTES_DA_AGUA + segundo, volume)
+    pingo, respingo = gravado(pacote, "everyday-props", "props-drip"), gravado(pacote, "everyday-props", "props-splash")
+    por(som, curta(pingo, 0.32), ANTES_DA_AGUA, 0.85)
+    por(som, curta(no_tom(respingo, 0.92), 0.62, 0.3), ANTES_DA_AGUA + 0.012, 0.62)
+    for k, segundo in enumerate((0.27, 0.34, 0.39, 0.47, 0.58)):                  # os pingos que ela levantou, de volta
+        por(som, curta(no_tom(pingo, 1.25 + 0.16 * (k % 3)), 0.16), ANTES_DA_AGUA + segundo, 0.20 - 0.025 * k)
+    return np.tanh(som * 1.15) * np.clip((t - t[0]) / 0.08, 0, 1) * np.clip((t[-1] - t) / 0.35, 0, 1)
+
+
+ANTES_DA_PALMILHA = 1.30                        # s do som antes do 1º passo: as batidas do pé (cena_da_frase.SONS)
+
+
+def _toc():
+    """O chinelo de borracha que bate no chão de madeira: o baque curto da borracha e o som da tábua embaixo dele."""
+    t = np.arange(int(0.20 * R)) / R
+    baque = np.sin(2 * np.pi * (118 * t - 90 * t * t)) * np.exp(-t * 38)
+    tabua = np.sin(2 * np.pi * 242 * t + 0.4) * np.exp(-t * 62)
+    borracha = _no_pico(filtrado(SORTE.standard_normal(len(t)), 60, 2600) * np.exp(-t * 190))
+    return _no_pico((0.80 * baque + 0.45 * tabua + 0.55 * borracha) * np.clip(t / 0.0012, 0, 1))
+
+
+def palmilha(_pacote):
+    """As três batidas do chinelo no chão e os dois passos dele: o ar de cada um, o primeiro pouso e o segundo, já fora da tela."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import desenho_da_palmilha as desenho
+
+    som = np.zeros(int((ANTES_DA_PALMILHA + 1.35) * R))
+    for bate, quanto in zip((*desenho.BATE, desenho.PASSO), (0.92, 0.84, 0.90, 1.0)):
+        por(som, _toc(), ANTES_DA_PALMILHA + bate, quanto)
+    por(som, _no_pico(filtrado(_toc(), 40, 700)), ANTES_DA_PALMILHA + desenho.REVELACAO - 0.02, 0.34)
+    for comeca, leva, quanto in ((0.02, desenho.PASSO + 0.02, 0.20), (desenho.PASSO + desenho.PARADA, 0.56, 0.26)):
+        t = np.arange(int(leva * R)) / R
+        por(som, _no_pico(filtrado(SORTE.standard_normal(len(t)), 260, 2200)) * np.sin(np.pi * t / t[-1]) ** 2, ANTES_DA_PALMILHA + comeca, quanto)
+    return np.tanh(som * 1.1)
+
+
 def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
                       ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno),
-                      ("lencol", lencol), ("busca", busca), ("conversa", conversa), ("camarim", camarim)):
+                      ("lencol", lencol), ("busca", busca), ("conversa", conversa), ("camarim", camarim), ("agua", agua),
+                      ("palmilha", palmilha)):
         if so_este not in ("", nome):
             continue
-        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa) else pacote)
+        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua) else pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
             arquivo.setnchannels(1)

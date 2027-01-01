@@ -62,6 +62,7 @@ import api_gemini
 import api_shopee
 import apelacoes_shopee_video as apelacoes
 import caderno_da_edicao
+import cena_da_frase
 import db
 import defeitos_da_origem
 import destaques_shopee_video as destaques
@@ -441,9 +442,10 @@ def decidir_envio(config, agora=None, adianto=timedelta(0)):
 # manhã o acha entre os vídeos do Perfil (P457 1): no_ar_em, quando ele foi ao ar, pela 1ª leitura em que apareceu, e
 # vistas, as visualizações de cada dia ([[momento, número]]). destaques: quantos vídeos em destaque a página do produto já
 # tinha na escolha (destaques_shopee_video); vazia sem a contagem. arquivo_tg e passos: o arquivo do Telegram e os textos do vídeo que
-# foi ao Rafael (guardar_o_mandado), com que ele volta em Não Postados 📼 mesmo depois de a conversa apagar a mensagem.
+# foi ao Rafael (guardar_o_mandado), com que ele volta em Não Postados 📼 mesmo depois de a conversa apagar a mensagem. cena: a abertura da
+# frase do começo (cena_da_frase.CENAS, o nome que o Claude deu à dele ou SEM_A_CENA), para a comparação das visualizações (01/01/2027).
 COLUNAS_NOVAS = ("cobrindo", "postado_em", "item", "amigo", "assinatura", "em_uso", "narracao", "rosto", "estilo", "capa",
-                 "no_ar_em", "vistas", "trocado_em", "destaques", "reenviado_em", "arquivo_tg", "passos")
+                 "no_ar_em", "vistas", "trocado_em", "destaques", "reenviado_em", "arquivo_tg", "passos", "cena")
 # Quando o Rafael postou o vídeo mandado: o Postei ✅ e, sem ele, a leitura da grade (P457 1).
 QUANDO_FOI_AO_AR = "COALESCE(NULLIF(postado_em, ''), NULLIF(no_ar_em, ''), '')"
 # Até quantos dias depois de mandado o vídeo ainda é procurado na grade.
@@ -769,28 +771,28 @@ def linha_da_escolha(escolha):
 
 
 def registrar(id_unico, status, motivo="", agora=None, cobrindo=False, item="", amigo="", assinatura="", em_uso="",
-              narracao="", rosto="", estilo="", capa="", contagem=""):
+              narracao="", rosto="", estilo="", capa="", contagem="", cena=""):
     # narracao: no vídeo sem fala, a vez dele na medição da voz (P355 1): "voz", "musica" ou "", para a comparação das
     # vendas dos dois (vendas.texto_da_narracao, P443 1). contagem: a dos vídeos em destaque do produto (coluna destaques).
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
         _criar_tabela(con)
         con.execute("INSERT OR REPLACE INTO shopee_video_enviados (id_unico, enviado_em, status, motivo, cobrindo, "
-                    "item, amigo, assinatura, em_uso, narracao, rosto, estilo, capa, destaques) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "item, amigo, assinatura, em_uso, narracao, rosto, estilo, capa, destaques, cena) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (id_unico, momento, status, motivo, "1" if cobrindo else "", item, str(amigo or ""),
                      assinatura or "", em_uso or "", narracao or "", rosto or "", estilo or "", capa or "",
-                     "" if contagem is None else str(contagem)))
+                     "" if contagem is None else str(contagem), cena or ""))
 
 
 def anotar_as_duas_versoes(id_unico):
     """
     A 2ª versão do vídeo chegou ao Rafael antes do Postei ✅: não dá para saber qual das duas ele posta. A capa é a mesma
-    nas duas, e o vídeo continua sendo achado na grade.
+    nas duas, e o vídeo continua sendo achado na grade. A abertura de cada uma é outra: nenhuma conta.
     """
     with db.conexao() as con:
         _criar_tabela(con)
-        con.execute("UPDATE shopee_video_enviados SET estilo = ? WHERE id_unico = ? "
+        con.execute("UPDATE shopee_video_enviados SET estilo = ?, cena = '' WHERE id_unico = ? "
                     f"AND {QUANDO_FOI_AO_AR} = ''", (AS_DUAS_VERSOES, id_unico))
 
 
@@ -832,7 +834,7 @@ def sem_postei(desde=""):
 def anotar_o_reenvio(id_unico, capa, agora=None, edicao=None):
     """
     O vídeo voltou ao privado do Rafael (nao_postados), com a marca da capa dele: é por ela que a leitura do Perfil acha o que
-    ele postar sem tocar no Postei ✅. edicao: {"estilo", "narracao"} do que foi editado de novo, para as medições.
+    ele postar sem tocar no Postei ✅. edicao: {"estilo", "narracao", "cena"} do que foi editado de novo, para as medições.
     """
     momento = (agora or datetime.now(fuso_horario)).strftime("%Y-%m-%d %H:%M:%S")
     with db.conexao() as con:
@@ -840,8 +842,9 @@ def anotar_o_reenvio(id_unico, capa, agora=None, edicao=None):
         con.execute("UPDATE shopee_video_enviados SET reenviado_em = ?, capa = COALESCE(NULLIF(?, ''), capa) WHERE id_unico = ?",
                     (momento, capa or "", id_unico))
         if edicao:
-            con.execute("UPDATE shopee_video_enviados SET estilo = ?, narracao = ? WHERE id_unico = ?",
-                        (edicao.get("estilo") or edicao_claude.TOM_NORMAL, edicao.get("narracao") or "", id_unico))
+            con.execute("UPDATE shopee_video_enviados SET estilo = ?, narracao = ?, cena = ? WHERE id_unico = ?",
+                        (edicao.get("estilo") or edicao_claude.TOM_NORMAL, edicao.get("narracao") or "", edicao.get("cena") or "",
+                         id_unico))
 
 
 def para_voltar(textos, produtos, link, nomes=None, narrado=False, mudo=False):
@@ -919,14 +922,14 @@ def anotar_na_grade(achados, momento):
 
 def vistos_por_estilo(desde=""):
     """
-    [{"postado_em", "estilo", "vistas"}] dos vídeos mandados ao Rafael que a leitura da grade achou no Perfil, postados de
-    desde em diante: as visualizações de cada estilo da edição (visualizacoes.medianas_por_estilo, P457 1).
+    [{"postado_em", "estilo", "cena", "vistas"}] dos vídeos mandados ao Rafael que a leitura da grade achou no Perfil, postados de
+    desde em diante: as visualizações de cada estilo da edição (visualizacoes.medianas_por_estilo, P457 1) e de cada abertura.
     """
     with db.conexao() as con:
         _criar_tabela(con)
-        return [{"postado_em": quando, "estilo": estilo or "", "vistas": json.loads(vistas or "[]")}
-                for quando, estilo, vistas in con.execute(
-                    f"SELECT {QUANDO_FOI_AO_AR}, estilo, vistas FROM shopee_video_enviados WHERE status = 'enviado' "
+        return [{"postado_em": quando, "estilo": estilo or "", "cena": cena or "", "vistas": json.loads(vistas or "[]")}
+                for quando, estilo, cena, vistas in con.execute(
+                    f"SELECT {QUANDO_FOI_AO_AR}, estilo, cena, vistas FROM shopee_video_enviados WHERE status = 'enviado' "
                     f"AND COALESCE(amigo, '') = '' AND COALESCE(no_ar_em, '') != '' AND {QUANDO_FOI_AO_AR} >= ? "
                     f"ORDER BY {QUANDO_FOI_AO_AR}", (desde,))]
 
@@ -2998,7 +3001,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
     if video.get("de_volta"):
         # Só o preparo: a mensagem é montada na hora em que ele volta ao privado (refazer_este).
         await asyncio.to_thread(video["de_volta"], arquivo, dict(voltam, estilo=vez_da_narracao.get("estilo") or "",
-                                                                 narracao=vez_da_narracao.get("narracao") or ""))
+                                                                 narracao=vez_da_narracao.get("narracao") or "",
+                                                                 cena=_a_abertura(vez_da_narracao)))
         return DE_VOLTA
     passos = montar_mensagem(textos, produtos, link, mudo, cobrindo, nomes,
                              mais=await com_os_links(mais, api_shopee.ETIQUETA_SHOPEE_VIDEO), narrado=narrado,
@@ -3022,7 +3026,8 @@ async def _preparar_o_video(bot, admin_id, video, agora, fonte, pasta, cobrindo,
              "estilo": vez_da_narracao.get("estilo") or "", "para_voltar": voltam,
              "registro": {"cobrindo": bool(cobrindo), "item": item, "assinatura": assinatura,
                           "em_uso": marca_do_em_uso(textos), "narracao": vez_da_narracao.get("narracao") or "",
-                          "rosto": marca_do_rosto(textos), "contagem": (video.get("escolha") or {}).get("destaques")}}
+                          "rosto": marca_do_rosto(textos), "contagem": (video.get("escolha") or {}).get("destaques"),
+                          "cena": _a_abertura(vez_da_narracao)}}
     if na_hora:
         # O vídeo pedido na hora vai já, com a edição do servidor, e a do Claude fica esperando para vir depois, como a
         # 2ª versão, no privado (P447 1). O pedido dele no grupo vai só com a do servidor: lá o Claude só vê o vídeo, para
@@ -3052,6 +3057,12 @@ def _no_estilo(estilo):
     """O estilo da edição do servidor na legenda do vídeo (P447 1); "" no que não tem um."""
     nome = edicao_claude.nome_do_tom(estilo)
     return f", no estilo {nome}" if nome else ""
+
+
+def _a_abertura(anotado):
+    """A abertura da frase que o servidor pôs no vídeo (edicao_video, "cena" do que ele anota); SEM_A_CENA sem ela e "" sem a edição."""
+    refazer = (anotado or {}).get("refazer")
+    return (refazer.get("cena") or cena_da_frase.SEM_A_CENA) if refazer else ""
 
 
 def _estilo_do_envio(envio):
@@ -3086,6 +3097,7 @@ async def entregar_o_envio(bot, admin_id, envio, arquivo, agora=None, aviso=""):
               item=registro.get("item", ""), assinatura=registro.get("assinatura", ""),
               em_uso=registro.get("em_uso", ""), narracao=registro.get("narracao", ""), rosto=registro.get("rosto", ""),
               contagem=registro.get("contagem"), estilo=_estilo_do_envio(envio),
+              cena=envio.get("abertura") if envio.get("do_claude") else registro.get("cena", ""),
               capa=await asyncio.to_thread(visualizacoes.marca_do_video, arquivo))
     guardar_o_mandado(envio["video_id"], enviado, envio.get("para_voltar"))
     if envio.get("no_grupo") and envio.get("passos_do_grupo"):

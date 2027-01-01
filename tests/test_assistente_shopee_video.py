@@ -2924,11 +2924,14 @@ def test_o_registro_guarda_a_edicao_do_video_mandado_para_comparar_as_vendas(tmp
     monkeypatch.setattr(asv.visualizacoes, "marca_do_video", lambda caminho: "f0" * 8)
     base = {"tipo": asv.espera.DO_RAFAEL, "passos": "passos"}
     for ident, a_mais in (("z", {"estilo": "zoeira"}), ("n", {"estilo": ""}), ("c", {"estilo": "", "do_claude": True}),
-                          ("m", {"estilo": "", "do_claude": True, "com_memes": True}),
+                          ("m", {"estilo": "", "do_claude": True, "com_memes": True, "abertura": "palmilha"}),
                           ("d", {"estilo": "dinamico"}), ("p", {"estilo": "dinamico"})):
-        envio = dict(base, video_id=ident, registro={"item": f"item_{ident}"}, **a_mais)
+        envio = dict(base, video_id=ident, registro={"item": f"item_{ident}", "cena": "onda"}, **a_mais)
         rodar(asv.entregar_o_envio(BotDoGrupo(), 42, envio, str(arquivo), _as("14:00")))
     assert consultar("SELECT estilo, capa FROM shopee_video_enviados WHERE id_unico = 'z'") == ("zoeira", "f0" * 8)
+    # A abertura da frase de cada um: a do servidor ou, na edição do Claude, a dela (01/01/2027).
+    a_cena = lambda ident: consultar("SELECT cena FROM shopee_video_enviados WHERE id_unico = ?", ident)[0]
+    assert [a_cena(ident) for ident in ("z", "m", "c")] == ["onda", "palmilha", ""]
     segunda = {"tipo": asv.espera.DO_RAFAEL, asv.espera.SEGUNDA_VERSAO: True, "no_grupo": None}
     asv.marcar_postado(asv.chave_do_envio("p"), _as("15:00"))
     for ident in ("d", "p"):                    # a 2ª versão do "p" só chega depois do Postei
@@ -2938,8 +2941,11 @@ def test_o_registro_guarda_a_edicao_do_video_mandado_para_comparar_as_vendas(tmp
     assert {itens[0]: estilo for _dia, estilo, itens in asv.postados_pelo_estilo()} == {
         "item_z": "zoeira", "item_n": "normal", "item_c": asv.EDICAO_DO_CLAUDE, "item_d": asv.AS_DUAS_VERSOES,
         "item_p": "dinamico", "item_m": asv.EDICAO_DO_CLAUDE_COM_MEMES}
-    # A capa é a mesma nas duas versões: a leitura da grade continua achando o vídeo (P457 1).
+    # A capa é a mesma nas duas versões: a leitura da grade continua achando o vídeo (P457 1). A abertura de cada uma é outra.
     assert consultar("SELECT capa FROM shopee_video_enviados WHERE id_unico = 'd'") == ("f0" * 8,)
+    assert a_cena("d") == "" and a_cena("p") == "onda"
+    assert [asv._a_abertura(anotado) for anotado in ({"refazer": {"cena": "agua"}}, {"refazer": {"frase": "x"}}, {}, None)] == [
+        "agua", asv.cena_da_frase.SEM_A_CENA, "", ""]
 
 
 def test_a_2a_versao_do_rafael_vai_ao_privado_e_ao_pedido_dele_no_grupo(tmp_path):

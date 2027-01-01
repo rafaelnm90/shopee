@@ -237,6 +237,29 @@ def test_a_repeticao_sabe_da_nossa_musica_que_vai_por_baixo_da_narracao(edicao, 
     assert videos.fundo_da_voz(f"{prefixo}.mp4") == (musica, 16.154, -14.0, True)
 
 
+def test_a_repeticao_toca_na_abertura_a_musica_do_proprio_video_que_ficou_por_baixo_da_narracao(edicao, repetir, monkeypatch, tmp_path):
+    # 01/01/2027: a repetição de um vídeo narrado abria muda, porque só a nossa música ia no caderno, e não a do próprio vídeo.
+    original = tmp_path / "original.mp4"
+    original.write_bytes(b"o video antes da voz")
+    larguras = []
+
+    def copia_leve(caminho, destino, largura):
+        larguras.append(largura)
+        return bool(Path(destino).write_bytes(b"pequeno: " + Path(caminho).read_bytes()))
+    monkeypatch.setattr(videos, "copia_leve", copia_leve)
+    videos.lembrar_o_fundo(edicao[0], str(original), 0.0, -9.5, False)
+    prefixo = _levado(edicao, tmp_path)
+    original.unlink()                               # no servidor, ele já foi embora
+    assert larguras == [caderno.LARGURA_DO_SOM_DE_BAIXO]
+    repetir.repetir(prefixo, str(tmp_path / "de_novo.mp4"))
+    arquivo, segundo, mudou, nossa = videos.fundo_da_voz(f"{prefixo}.mp4")
+    assert Path(arquivo).read_bytes() == b"pequeno: o video antes da voz" and (segundo, mudou, nossa) == (0.0, -9.5, False)
+    # A cópia que não saiu deixa o caderno como o do vídeo sem narração.
+    monkeypatch.setattr(videos, "copia_leve", lambda *a, **k: False)
+    original.write_bytes(b"o video antes da voz")
+    assert caderno._por_baixo_da_voz(edicao[0], str(tmp_path)) == []
+
+
 def test_a_repeticao_do_video_narrado_tem_a_legenda_do_texto_que_a_voz_leu(edicao, repetir, monkeypatch, tmp_path):
     # Sem isso, a repetição do vídeo narrado saía sem legenda (o do relógio, 01/01/2027): o texto só existia na memória do servidor.
     import narracao_shopee_video as narracao

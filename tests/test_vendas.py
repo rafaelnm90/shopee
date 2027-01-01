@@ -681,6 +681,11 @@ def test_as_visualizacoes_do_perfil_saem_por_semana_e_por_estilo_no_relatorio():
                                            [("zoeira", 2, {1: (2, 61), 3: (0, None)})])
     assert "34 vídeo(s) na grade, 2 novo(s), 5 dos mandados a ele" in texto
     assert "| 21/12 | 4 | 40 (3 lidos) | 100 (2 lidos) |" in texto and "| zoeira | 2 | 61 (2 lidos) | - |" in texto
+    assert "abertura" not in texto
+    # Que abertura da frase as pessoas mais veem, a do produto, a do lugar dele ou a da frase (01/01/2027).
+    com_elas = vendas.texto_das_visualizacoes(ultima, [], [], [("onda", 3, {1: (3, 70), 3: (1, 80)})],
+                                              [("o lugar onde ele é usado", 3, {1: (3, 70), 3: (1, 80)})])
+    assert "| onda | 3 | 70 (3 lidos) | 80 (1 lidos) |" in com_elas and "| o lugar onde ele é usado | 3 | 70" in com_elas
     so_a_primeira = vendas.texto_das_visualizacoes(ultima, [], [])
     assert "Nenhum vídeo novo desde a 1ª leitura." in so_a_primeira and "Nenhum achado no Perfil ainda." in so_a_primeira
     assert vendas._parte_das_visualizacoes() == f"{vendas.TITULO_DAS_VISUALIZACOES}\n\nNenhuma leitura ainda.\n"

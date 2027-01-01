@@ -17,7 +17,8 @@ O caminho:
 
 O JSON: {"video": "mudanca_x.mp4", "link": "o do produto" (ou "anuncio", o começo do nome do anúncio de um produto dos campeões ou das
 Ofertas Exclusivas, que o servidor acha sozinho), "titulo", "comentario", "nome" (o do cartão do vídeo), "porque" (a escolha do
-produto) e, opcionais, "feito_por_ia" e "narrado" (os dois pedem o Rótulo de IA), "com_memes" e "nota"}. O log diz só se foi.
+produto) e, opcionais, "feito_por_ia" e "narrado" (os dois pedem o Rótulo de IA), "com_memes", "abertura" (o nome dela,
+cena_da_frase.CENAS) e "nota"}. O log diz só se foi.
 """
 import asyncio
 import json
@@ -69,7 +70,7 @@ async def mandar(bot, admin_id, dados, agora=None):
     passos = assistente.montar_mensagem(textos, [produto], produto["link"], nomes=nomes, narrado=narrado, escolha=escolha,
                                         conferencia=assistente.CONFERIDO, id_unico=ident)
     envio = {"tipo": espera_do_claude.DO_RAFAEL, "video_id": ident, "passos": passos, "do_claude": True,
-             "com_memes": bool(dados.get("com_memes")),
+             "com_memes": bool(dados.get("com_memes")), "abertura": str(dados.get("abertura") or ""),
              "botoes": assistente.o_que_os_botoes_levam(textos, [produto], produto["link"], nomes),
              "registro": {"item": produto["item"], "assinatura": await asyncio.to_thread(videos.assinatura_do_video, arquivo)},
              "para_voltar": assistente.para_voltar(textos, [produto], produto["link"], nomes, narrado)}

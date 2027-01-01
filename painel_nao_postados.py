@@ -406,7 +406,7 @@ async def _mandar(video, atual, agora):
         caption=f"📼 {numero}º: siga os passos da mensagem abaixo.", **({} if do_telegram else await videos.para_o_telegram(arquivo)))
     await _dizer(texto, disable_web_page_preview=True, disable_notification=True, reply_markup=botoes)
     assistente.anotar_o_reenvio(video["id_unico"], marca, agora, edicao={campo: video["passos"].get(campo) for campo in
-                                                                         ("estilo", "narracao")} if "estilo" in video["passos"] else None)
+                                                                         ("estilo", "narracao", "cena")} if "estilo" in video["passos"] else None)
     assistente.guardar_o_mandado(video["id_unico"], enviado, {campo: video["passos"].get(campo) for campo in OS_TEXTOS})
     nao_postados.mudar(video["id_unico"], estado=MANDADO, mandado_em=agora.strftime(nao_postados.FORMATO))
     nao_postados.mudar_o_pedido(mandados=numero, quedas=0)

@@ -225,9 +225,10 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
   ou comendo (item 15: o cartão do sofá do exemplo não vai a um post), marca, e texto no cartão do produto do app (68%
   a 86% da altura). O produto fica na tela na maior parte do vídeo (no exemplo, uns 11 s de 16 s), e a piada é de quem
   se reconhece nela ("EU NO 1º DIA DE ACADEMIA"), nunca de quem compra.
-- Os memes do pacote, depois da compra: a licença lida antes; sem limite de duração; sem marca, famosos, TV ou filme
-  (a opção 1 da P435); e, com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os
-  pontos zerarem. O humor sem o pacote segue.
+- Os memes do pacote: nenhum descartado (Rafael, 01/01/2027), também filme, TV, famoso, desenho e jogo; sem limite de
+  duração. O número de cada um usado vai na ficha do vídeo, e o que der problema sai, só ele. Presos, até o Rafael soltar
+  pelo número: criança, arma, tragédia, política, sexo, ofensa a um grupo e palavrão pesado. Com os pontos da Saúde em 6
+  ou mais (a faixa da suspensão), nenhum meme do pacote até os pontos zerarem. O humor sem o pacote segue.
 
 43. **O som do vídeo do amigo era conversa de fundo, e a comparação da piada era uma marca.** No massageador (21/12), a
     fala do vídeo não tinha nada com o produto e trazia uma frase que podia soar como piada com o corpo de alguém. O som
@@ -1027,3 +1028,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - três fitas presas numa diagonal subiam juntas com o vento e viravam uma linha só por três quadros: cada uma começa um pouco depois da outra;
     - o que a foto não mostra, a cena mostra: a fita que voa é o vento, a água que sobe é o tanque, e o produto de rodinha sai de um cômodo e
       para no outro.
+117. **A abertura tem de ter a ver com o vídeo, e cada vídeo é analisado antes de ir (01/01/2027).** A papete abriu com um paletó e depois com
+    um cadarço, só porque a frase falava de amarrar, e ele não viu o que aquilo tinha a ver com um chinelo:
+    - antes de escolher, perguntar o que a abertura tem a ver com este produto, com o lugar onde ele é usado ou com o que a frase diz, vista
+      sem ler nada. Quando nenhuma das prontas tem, criar outra, sem limite de quantas: ela nasce no código do robô, e o vídeo do Claude usa a
+      mesma (o `do_robo` do molde);
+    - o desenho do produto é refeito na cor e no feitio de cada um (a tira em V ou a faixa larga), nunca com a marca. O modelo que o desenho não
+      mostra fica com outra abertura;
+    - a prova sai com os desenhos do app por cima (a busca, os ícones, o cartão) antes do vídeo inteiro: a busca tapava a tira do chinelo;
+    - atrás da frase, o fundo fica calmo e um pouco mais escuro: os fios de luz da água passavam por cima das letras;
+    - o som da abertura é medido à parte do resto: a música dela saía 7 LU mais alta, e a média do vídeo inteiro escondia;
+    - a ficha de seis perguntas é respondida com o vídeo pronto na frente, e o pacote não fecha sem ela.

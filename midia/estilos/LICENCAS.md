@@ -21,6 +21,8 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `sons/conversa.flac` | o som da abertura da conversa | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com bolhas e toques gravados do `sfx-brain-kit` 1.0.1, do npm; o ar do balão que cresce, feito do zero | CC0 1.0 |
 | `sons/caderno.flac` | o som da abertura da capa do caderno | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com a folha e o livro gravados do `sfx-brain-kit` 1.0.1, do npm; o ar e os anéis, feitos do zero | CC0 1.0 |
 | `sons/fogos.flac`, `sons/onda.flac`, `sons/viseira.flac`, `sons/lousa.flac`, `sons/nuvens.flac`, `sons/folhinha.flac`, `sons/mostrador.flac`, `sons/camarim.flac`, `sons/foco.flac`, `sons/vapor.flac`, `sons/cadarco.flac`, `sons/seda.flac`, `sons/plastico.flac` e `sons/farol.flac` | os sons dos fogos, da onda, da viseira, da lousa, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do cadarço, do papel de seda, do plástico cortado e do farol que acende | feitos por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nossos |
+| `sons/agua.flac` | o som da abertura da água | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com o pingo e o respingo gravados do `sfx-brain-kit` 1.0.1, do npm; o ar e a marola, feitos do zero | CC0 1.0 |
+| `sons/palmilha.flac` | o som da abertura da palmilha | feito por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nosso |
 | `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 
 Os textos das licenças: `letras/OFL.txt` (SIL Open Font License 1.1) e `APACHE-2.0.txt` (Apache License 2.0). Os emojis

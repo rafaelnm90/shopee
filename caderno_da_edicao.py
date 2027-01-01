@@ -27,6 +27,9 @@ PASTA = os.path.expanduser("~/shopee_video/cadernos")
 GUARDADOS, DIAS = 12, 3
 MAIOR_VIDEO = 60 * 1024 * 1024      # bytes; o maior fica sem caderno
 DADOS, FOTO, VIDEO = "dados.json", "foto.jpg", "video.mp4"
+# O som do próprio vídeo que ficou por baixo da nossa narração, numa cópia pequena dele: a abertura toca a música dele, e sem ela a edição
+# repetida pelo Claude abria muda (visto em 01/01/2027).
+SOM_DE_BAIXO, LARGURA_DO_SOM_DE_BAIXO = "som_de_baixo.mp4", 160
 FORMATO_DA_MARCA = "%Y%m%d-%H%M%S"
 # O vídeo vai ao Claude como a edição o recebeu, para a repetição sair igual (numa cópia mais leve, o leitor de texto vê outra coisa, e a
 # miniatura muda de lugar). Só o maior que isto, em bytes, vai numa cópia leve, porque o pacote do olhar tem limite de tamanho.
@@ -69,10 +72,16 @@ def _sem_os_bytes(dados):
     return {chave: valor for chave, valor in (dados or {}).items() if not isinstance(valor, (bytes, bytearray))}
 
 
-def _a_nossa_por_baixo(video):
-    """[o nome, o segundo em que ela começa, quantos dB mudou] da nossa música por baixo da narração (videos.fundo_da_voz); [] sem ela."""
+def _por_baixo_da_voz(video, pasta):
+    """
+    [o nome, o segundo em que ela começa, quantos dB mudou] da música por baixo da narração (videos.fundo_da_voz): a nossa, pelo nome do
+    arquivo dela, ou a do próprio vídeo, sem nome e com a cópia dele na pasta (SOM_DE_BAIXO); [] no que não foi narrado.
+    """
     arquivo, segundo, mudou, nossa = videos.fundo_da_voz(video) or ("", 0.0, 0.0, False)
-    return [os.path.basename(arquivo), segundo, mudou] if nossa else []
+    if nossa:
+        return [os.path.basename(arquivo), segundo, mudou]
+    copiado = arquivo and videos.copia_leve(arquivo, os.path.join(pasta, SOM_DE_BAIXO), largura=LARGURA_DO_SOM_DE_BAIXO)
+    return ["", segundo, mudou] if copiado else []
 
 
 def guardar(de_quem, video, foto, produto, argumentos, respostas, feito, painel=None, agora=None):
@@ -96,7 +105,7 @@ def guardar(de_quem, video, foto, produto, argumentos, respostas, feito, painel=
             # A 2ª foto dos produtos a mais não vem: a miniatura só troca de imagem com ela.
             "argumentos": {chave: valor for chave, valor in argumentos.items() if chave not in ("anotar", "outras_fotos")},
             "anotado": _sem_os_bytes(argumentos.get("anotar")), "respostas": list(respostas), "feito": list(feito),
-            "fala": videos.fala_lembrada(video), "por_baixo_da_voz": _a_nossa_por_baixo(video),
+            "fala": videos.fala_lembrada(video), "por_baixo_da_voz": _por_baixo_da_voz(video, pasta),
             "roteiro": narracao_shopee_video.legendas_do_roteiro(video), "painel": painel or {},
         }
         with open(os.path.join(pasta, DADOS), "w", encoding="utf-8") as arquivo:
@@ -135,14 +144,16 @@ def novos(desde, quantos):
 
 def levar(marca, destino):
     """
-    O caderno copiado em destino, com o nome dele na frente de cada arquivo (caderno_MARCA.json, .jpg e .mp4, este numa cópia leve quando
-    é grande): o tamanho do vídeo que foi, em bytes, ou 0 quando ele não foi.
+    O caderno copiado em destino, com o nome dele na frente de cada arquivo (caderno_MARCA.json, .jpg, .som_de_baixo.mp4 e .mp4, este numa
+    cópia leve quando é grande): o tamanho do vídeo que foi, em bytes, ou 0 quando ele não foi.
     """
     pasta, nome = os.path.join(PASTA, marca), os.path.join(destino, f"caderno_{marca}")
     try:
         shutil.copyfile(os.path.join(pasta, DADOS), f"{nome}.json")
         if os.path.isfile(os.path.join(pasta, FOTO)):
             shutil.copyfile(os.path.join(pasta, FOTO), f"{nome}.jpg")
+        if os.path.isfile(os.path.join(pasta, SOM_DE_BAIXO)):
+            shutil.copyfile(os.path.join(pasta, SOM_DE_BAIXO), f"{nome}.{SOM_DE_BAIXO}")
         video = os.path.join(pasta, VIDEO)
         if os.path.getsize(video) <= CABE_COMO_VEIO:
             shutil.copyfile(video, f"{nome}.mp4")
