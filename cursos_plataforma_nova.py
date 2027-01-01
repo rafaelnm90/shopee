@@ -1088,10 +1088,16 @@ def paginas_por_ler(numero, mapa=None):
 
 
 def _com_as_marcas_de_antes(lista, de_antes):
-    """Passa às aulas da lista, no lugar, as marcas que elas tinham na de antes (MARCAS_DA_AULA), pelo módulo e pelo nome."""
-    antes = {(_normal(aula.get("modulo")), _normal(aula.get("nome"))): aula for aula in de_antes}
+    """
+    Passa às aulas da lista, no lugar, as marcas que elas tinham na de antes (MARCAS_DA_AULA), pelo módulo e pelo nome. Duas de mesmo nome
+    no mesmo módulo (os cursos 25, 29 e 30 têm) ficam cada uma com as suas, na ordem: com as da última, a 1ª abriria no endereço da outra.
+    """
+    antes = {}
+    for aula in de_antes:
+        antes.setdefault((_normal(aula.get("modulo")), _normal(aula.get("nome"))), []).append(aula)
     for aula in lista:
-        a_de_antes = antes.get((_normal(aula.get("modulo")), _normal(aula.get("nome")))) or {}
+        iguais = antes.get((_normal(aula.get("modulo")), _normal(aula.get("nome"))))
+        a_de_antes = iguais.pop(0) if iguais else {}
         aula.update({chave: a_de_antes[chave] for chave in MARCAS_DA_AULA if chave in a_de_antes})
         if a_de_antes.get("exata") and a_de_antes.get("segundos"):
             # A duração exata do player (a da lista vem em minutos) vale mais que a lida de novo.

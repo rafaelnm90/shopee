@@ -656,6 +656,21 @@ def test_os_nomes_das_duas_edicoes_sao_comparados_sem_a_numeracao_e_a_pontuacao(
     assert nova._nome_para_comparar("AULA 03 - *IMPORANTE* Entre nos grupos") == "imporante entre nos grupos"
 
 
+def test_duas_aulas_de_mesmo_nome_no_mesmo_modulo_ficam_cada_uma_com_as_suas_marcas(bm):
+    """
+    No curso 30, duas aulas do mesmo módulo têm o mesmo nome (240 e 47 segundos, em 01/01/2027). Lida a lista de novo, as duas ficavam com
+    as marcas da última: a 1ª abriria no endereço da outra e nunca seria vista.
+    """
+    lidas = [{"modulo": "M", "nome": nome, "segundos": segundos, "tipo": nova.VIDEO} for nome, segundos in (("Recado", 240), ("Outra", 60), ("Recado", 0))]
+    nova.guardar_a_lista(21, lidas)
+    nova.anotar_a_aula_aberta(21, 1, "https://site/1", 243)
+    nova.anotar_a_aula_aberta(21, 3, "https://site/3", 47)
+    nova.guardar_a_lista(21, lidas + [{"modulo": "M", "nome": "Recado", "segundos": 120, "tipo": nova.VIDEO}])
+    lista = cursos_robo.lista_do_curso(21)
+    assert [(aula.get("endereco"), aula["segundos"], aula.get("exata")) for aula in lista] == [
+        ("https://site/1", 243, True), (None, 60, None), ("https://site/3", 47, True), (None, 120, None)]
+
+
 def test_a_lista_guardada_antes_e_remarcada_sem_ser_lida_de_novo(bm):
     _da_edicao_nova(EDICAO_NOVA)
     _escolher(nova.CURSO_DA_FORMACAO_ANTIGA, 3)

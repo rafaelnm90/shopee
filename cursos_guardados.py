@@ -851,15 +851,19 @@ def andar(d, numero, entrada, pausa, duracoes=None):
 
 def guardar_a_lista(numero, lista, agora=None):
     """
-    A lista das aulas do curso no mapa, com as marcas das de antes (gravada, vista) pelo módulo e pelo nome.
+    A lista das aulas do curso no mapa, com as marcas das de antes (gravada, vista) pelo módulo e pelo nome. As de mesmo nome no mesmo
+    módulo ficam cada uma com as suas, na ordem: com as da última, a que falta gravar passaria por gravada.
     """
     momento = cursos_robo._texto(cursos_robo._agora(agora))
     lista = [dict(aula) for aula in lista]
 
     def mudar(dados):
-        marcas = {(nova._normal(aula.get("modulo")), nova._normal(aula.get("nome"))): aula for aula in dados.get("lista") or []}
+        marcas = {}
+        for aula in dados.get("lista") or []:
+            marcas.setdefault((nova._normal(aula.get("modulo")), nova._normal(aula.get("nome"))), []).append(aula)
         for aula in lista:
-            antes = marcas.get((nova._normal(aula["modulo"]), nova._normal(aula["nome"]))) or {}
+            iguais = marcas.get((nova._normal(aula["modulo"]), nova._normal(aula["nome"])))
+            antes = iguais.pop(0) if iguais else {}
             aula.update({chave: antes[chave] for chave in ("gravada_em", "sem_video", "vista_em") if chave in antes})
         dados.update(lista=lista, lista_em=momento)
         dados.pop("lista_sem_bater", None)
