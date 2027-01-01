@@ -62,6 +62,7 @@ def preparar(dados, video, respostas):
     import cena_da_frase
     import db
     import edicao_video
+    import narracao_shopee_video
     import registro_processos
     import videos
     painel, anotado = dados.get("painel") or {}, dados.get("anotado") or {}
@@ -80,6 +81,10 @@ def preparar(dados, video, respostas):
     if dados.get("por_baixo_da_voz"):
         musica, segundo, mudou = dados["por_baixo_da_voz"]
         videos.lembrar_o_fundo(video, os.path.join(edicao_video.PASTA_DA_MIDIA, musica), segundo, mudou, True)
+    # A legenda do vídeo narrado é o texto que a nossa voz leu, que o servidor só tem na memória dele.
+    roteiro = [tuple(frase) for frase in dados.get("roteiro") or []]
+    if roteiro:
+        narracao_shopee_video.legendas_do_roteiro = lambda _video: roteiro
     cena = (anotado.get("refazer") or {}).get("cena")
     if cena in cena_da_frase.CENAS:
         cena_da_frase.escolher = lambda *a, **k: cena

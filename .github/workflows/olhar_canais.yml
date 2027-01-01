@@ -11,6 +11,8 @@ name: Olhar os canais e grupos (cifrado)
 #   fontes  quem manda vídeo com link da Shopee, dos canais e grupos em que a conta já está, e se os robôs capturam;
 #   fontes-fora  o que acontece com cada grupo da lista do Espião, e os canais abertos fora dela que mandam vídeo com link;
 #   vendidos  os vídeos dos canais dele que são dos produtos que mais venderam pela Shopee Vídeo;
+#   cursos  os grupos do Telegram das aulas em que o Rafael deixou a conta entrar (grupos_dos_cursos.py, P486 2): com "dados",
+#           o pedido cifrado (rotinas.py cifrar, o JSON com "convites", "desde" e "trazer"); vazio, só o que chegou de novo;
 #   apagar  depois de lido: apaga o pacote no servidor e o ramo.
 #
 # O repositório e os logs do Actions são públicos: o arquivo só abre com a chave do servidor, e aqui
@@ -21,10 +23,13 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [olhar, radar, vistas, grupos, busca, fontes, fontes-fora, vendidos, apagar]
+        options: [olhar, radar, vistas, grupos, busca, fontes, fontes-fora, vendidos, cursos, apagar]
         default: olhar
       horas:
         description: "Quantas horas para trás (vazio: 3 no olhar, 24 no radar; no máximo 48)"
+        required: false
+      dados:
+        description: "cursos: o pedido cifrado do Claude (vazio: só o que chegou de novo nos grupos)"
         required: false
 
 permissions:
@@ -47,6 +52,7 @@ jobs:
           REPOSITORIO: ${{ github.repository }}
           ACAO: ${{ inputs.acao }}
           HORAS: ${{ inputs.horas }}
+          DADOS: ${{ inputs.dados }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
@@ -73,8 +79,9 @@ jobs:
             exit 0
           fi
 
-          # Só o número das horas vai ao comando do servidor.
+          # Ao comando do servidor só vão o número das horas ou, nos cursos, as letras de um texto cifrado.
           QUANTAS=$(printf '%s' "$HORAS" | tr -dc '0-9' | cut -c1-2)
+          if [ "$ACAO" = "cursos" ]; then QUANTAS=$(printf '%s' "$DADOS" | tr -dc 'A-Za-z0-9_=-'); fi
           servidor "$ACAO $QUANTAS"
           git checkout -q --orphan olhar-canais
           cat > README.md <<'FIM'

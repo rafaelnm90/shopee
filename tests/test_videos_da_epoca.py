@@ -99,12 +99,12 @@ class _Conta:
     def __init__(self, *posts):
         self.posts, self.buscas = posts, []
 
-    async def iter_messages(self, onde, search, filter, limit, offset_date):
-        assert onde is None and type(filter).__name__ == "InputMessagesFilterVideo" and limit == campeoes.RESULTADOS
+    async def iter_messages(self, onde, search, filter, limit, offset_date, wait_time):
+        # Como o Telegram: o limite conta todos os posts que a busca acha, também os que não servem.
+        assert onde is None and type(filter).__name__ == "InputMessagesFilterVideo" and limit == campeoes.LIDOS_POR_BUSCA and wait_time
         self.buscas.append(search)
-        for post in self.posts:
-            if search in post.text and post.date < offset_date:
-                yield post
+        for post in [post for post in self.posts if search in post.text and post.date < offset_date][:limit]:
+            yield post
 
 
 def _registros(processo=da_epoca.PROCESSO):

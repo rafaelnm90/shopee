@@ -15,7 +15,8 @@ alguém procura no Telegram, e quais canais o Telegram mostra como parecidos com
 outros, em que a conta já está, mandam vídeo com link da Shopee, e se os robôs já os capturam. As fontes de fora dizem o que
 acontece com cada grupo da lista do Espião e que canais abertos, dos que a busca do Telegram mostra, mandam vídeo com link,
 lidos sem entrar em nenhum. Os vendidos trazem os vídeos dos canais dele que são dos produtos que mais venderam pela Shopee
-Vídeo, para o Claude ver o que os fez vender.
+Vídeo, para o Claude ver o que os fez vender. Os cursos são os grupos do Telegram das aulas em que o Rafael deixou a conta entrar
+(grupos_dos_cursos.py, P486 2).
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -26,6 +27,7 @@ a chave do registro_privado, e no log vão só as contagens.
 
     python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca | fontes | fontes-fora | vendidos
                                                              pede e espera ficar pronto (no servidor)
+    python3 olhar_canais.py cursos [TEXTO_CIFRADO]           os grupos dos cursos: o pedido cifrado do Claude ou só o que há de novo
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
     python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
@@ -51,6 +53,7 @@ import db
 import estatisticas_dos_canais
 import fuso
 import gaveta_dos_amigos
+import grupos_dos_cursos
 import links_shopee
 import pack_de_videos
 import videos_dos_campeoes
@@ -67,7 +70,7 @@ PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
 OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES = "olhar", "radar", "vistas", "grupos", "busca", "fontes"
-FONTES_DE_FORA, VENDIDOS = "fontes-fora", "vendidos"
+FONTES_DE_FORA, VENDIDOS, CURSOS = "fontes-fora", "vendidos", "cursos"
 TIPOS = (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES, FONTES_DE_FORA, VENDIDOS)
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
@@ -170,11 +173,11 @@ def _hora(quando):
 
 # --- O pedido no banco ---
 
-def pedir(tipo=OLHAR, horas=HORAS_PADRAO):
-    """Deixa o pedido para a conta principal. Devolve o número dele."""
+def pedir(tipo=OLHAR, horas=HORAS_PADRAO, **mais):
+    """Deixa o pedido para a conta principal (mais: o que o dos cursos traz). Devolve o número dele."""
     horas = max(1, min(int(horas), HORAS_MAXIMAS))
     numero = _agora().strftime("%Y%m%d-%H%M%S")
-    db.salvar_config(CHAVE, {"id": numero, "tipo": tipo, "horas": horas, "estado": PEDIDO,
+    db.salvar_config(CHAVE, {**mais, "id": numero, "tipo": tipo, "horas": horas, "estado": PEDIDO,
                              "em": _agora().isoformat(timespec="seconds")})
     return numero
 
@@ -194,6 +197,7 @@ def _pedido_da_vez():
 def _fechar(numero, estado, **mais):
     def mudar(atual):
         if (atual or {}).get("id") == numero:
+            atual.pop("convites", None)         # o convite de um grupo não fica guardado depois de usado
             atual.update({"estado": estado, "pronto_em": _agora().isoformat(timespec="seconds"), **mais})
         return atual
     db.atualizar_config(CHAVE, mudar, {})
@@ -1132,7 +1136,10 @@ async def atender(client):
     try:
         ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca,
                FONTES: fontes, FONTES_DE_FORA: fontes_de_fora, VENDIDOS: vendidos}.get(tipo, olhar)
-        contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
+        if tipo == CURSOS:
+            contas = await grupos_dos_cursos.ler(client, pedido, provisoria)
+        else:
+            contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
     except Exception as erro:
         shutil.rmtree(provisoria, ignore_errors=True)
         _fechar(pedido["id"], FALHOU, motivo=type(erro).__name__)
@@ -1169,7 +1176,8 @@ def contagens(contas):
     nomes = {"conversas": "conversa(s)", "mensagens": "mensagem(ns)", "posts": "post(s) com visualizações",
              "imagens": "folha(s) de imagens",
              "deixam": "em que as pessoas divulgam", "buscas": "busca(s)", "aparece": "em que um canal dele aparece",
-             "videos": "vídeo(s) no pacote",
+             "videos": "vídeo(s) no pacote", "arquivos": "arquivo(s) no pacote", "entrou": "em que a conta entrou",
+             "capas": "capa(s) no privado do Rafael", "sem_entrar": "convite(s) que não abriram o grupo",
              "fontes_novas": "que manda(m) vídeo com link e os robôs não capturam",
              "fontes_da_lista": "grupo(s) na lista do Espião", "mandam": "que manda(m) vídeo com link",
              "de_fora": "em que a conta não está", "abertos": "canal(is) aberto(s) fora da lista com vídeo com link",
@@ -1219,8 +1227,9 @@ def _ler(caminho, destino):
     return 0
 
 
-def _pedir_e_esperar(tipo, horas):
-    pedido = esperar(pedir(tipo, horas), LIMITE_DA_ESPERA_DE_FORA if tipo in (FONTES_DE_FORA, RADAR) else LIMITE_DA_ESPERA)
+def _pedir_e_esperar(tipo, horas, **mais):
+    demorados = (FONTES_DE_FORA, RADAR, CURSOS)
+    pedido = esperar(pedir(tipo, horas, **mais), LIMITE_DA_ESPERA_DE_FORA if tipo in demorados else LIMITE_DA_ESPERA)
     if pedido is None:
         print("A conta principal não atendeu a tempo (o divulgacao_canal está no ar?).")
         return 1
@@ -1231,7 +1240,20 @@ def _pedir_e_esperar(tipo, horas):
     return 0
 
 
+def _pedir_os_cursos(texto_cifrado):
+    """Os grupos dos cursos: com o pedido cifrado do Claude (convites, data, arquivos) ou, sem ele, só o que chegou de novo."""
+    import registro_privado
+    try:
+        mais = grupos_dos_cursos.abrir_o_pedido(texto_cifrado, registro_privado.chave()) if texto_cifrado else {}
+    except grupos_dos_cursos.PedidoRecusado as erro:
+        print(f"❌ Recusado: {erro}")
+        return 1
+    return _pedir_e_esperar(CURSOS, HORAS_PADRAO, **mais)
+
+
 def main(argumentos):
+    if argumentos and argumentos[0] == CURSOS and len(argumentos) <= 2:
+        return _pedir_os_cursos(argumentos[1] if len(argumentos) == 2 else "")
     if argumentos and argumentos[0] in TIPOS and len(argumentos) <= 2:
         padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
         horas = argumentos[1] if len(argumentos) == 2 else ""

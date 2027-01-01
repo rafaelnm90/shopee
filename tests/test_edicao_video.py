@@ -3988,8 +3988,28 @@ def test_com_fala_e_canto_juntos_so_a_fala_ganha_legenda(monkeypatch):
         [], edicao_video.SO_CANTO)
     registro = rp.sequencia("shopee_video", edicao_video.PROCESSO_DA_LETRA_CANTADA, "2000-01-01 00:00:00")
     assert [(r[2], r[3]) for r in registro] == [
-        (edicao_video.LETRA_E_FALA, "2 trecho(s) de legenda; 1 só da fala"),
-        (edicao_video.LETRA_E_FALA, "2 trecho(s) de legenda; 0 só da fala")]
+        (edicao_video.LETRA_E_FALA, "2 trecho(s) de legenda; 1 só da fala, 3 de 6 palavra(s) iguais nas duas escutas"),
+        (edicao_video.LETRA_E_FALA, "2 trecho(s) de legenda; 0 só da fala, 0 de 6 palavra(s) iguais nas duas escutas")]
+
+
+def test_a_fala_com_canto_chega_com_o_nome_que_a_ia_da_ao_campo_e_so_quando_as_duas_escutas_batem(monkeypatch):
+    # 01/01/2027: a IA chamou o começo de cada trecho de "comeco", às vezes com o tempo em minutos e segundos, e todo vídeo de
+    # fala por cima de uma música cantada ficava sem legenda.
+    fala = [{"inicio": 0.0, "fim": 2.0, "texto": "Olha esse gabinete"}, {"inicio": 2.0, "fim": 4.0, "texto": "Ele tem rodinhas"}]
+    _ia_da_letra_cantada(monkeypatch, fala, '{"canto": true, "fala": true, "legendas": [{"comeco": 0, "fim": "00:02", '
+                                            '"texto": "Olha esse gabinete"}, {"comeco": "00:02", "fim": 4, "texto": "Ele tem rodinhas"}]}')
+    assert edicao_video.textos_da_tela("v.mp4", "Gabinete")["legendas"] == [
+        (0.0, 2.0, "Olha esse gabinete"), (2.0, 4.0, "Ele tem rodinhas")]
+    # O pedido diz os nomes dos campos.
+    assert '"inicio" e "fim"' in edicao_video.PROMPT_DA_LETRA_CANTADA and '"texto"' in edicao_video.PROMPT_DA_LETRA_CANTADA
+    # A voz enrolada do vídeo do gabinete: a 1ª escuta deu três frases, e a do canto, um pedaço de uma. Sem legenda.
+    enrolada = [{"inicio": 0.0, "fim": 2.0, "texto": "Olhada nesse gabinete."},
+                {"inicio": 2.0, "fim": 6.0, "texto": "Ele é super caro, bem mais fácil de ver."},
+                {"inicio": 6.0, "fim": 8.0, "texto": "E tem umas rodinhas que você vai amar."}]
+    _ia_da_letra_cantada(monkeypatch, enrolada, '{"canto": true, "fala": true, "legendas": [{"comeco": 5, "fim": 6, '
+                                                '"texto": "Ele tem rodinhas"}, {"comeco": 7, "fim": 7, "texto": "você vai amar."}]}')
+    textos = edicao_video.textos_da_tela("v.mp4", "Gabinete")
+    assert edicao_video.legendas_da_fala(textos) == ([], edicao_video.SO_CANTO)
 
 
 def test_sem_canto_ou_sem_resposta_as_legendas_ficam_e_sem_legenda_nao_pergunta(monkeypatch):
@@ -4091,6 +4111,30 @@ def test_a_legenda_que_nao_bate_com_a_voz_e_ouvida_de_novo_e_corrigida(monkeypat
     assert _legenda_conferida() == [(edicao_video.LEGENDA_CORRIGIDA, "1 ponto(s), 1 palavra(s) fora da legenda, 0 depois")]
     # O exemplo do painel confere do mesmo jeito.
     assert edicao_video.textos_das_versoes("v.mp4", "Vaso de flores")["legendas"] == textos["legendas"]
+
+
+CARREGADOR_NA_VOZ = ("Olha que praticidade para o seu carro! Carregador com cabos retráteis e conexão para diferentes aparelhos. "
+                     "Aproveita e clica na sacolinha.")
+CARREGADOR_NO_SERVIDOR = ("Olha aqui para a cidade para o seu carro. Carregador com cabos retrátas e conexão para diferentes "
+                          "aparelhos. Aproveita e clica na sacolinha.")
+
+
+def test_o_que_o_servidor_ouviu_errado_e_soa_igual_nunca_vira_legenda(monkeypatch):
+    # Vídeo do carregador (01/01/2027): a IA ouviu certo, o reconhecimento de voz errou "que praticidade", e a pergunta da
+    # conferência copiou o erro para a legenda. O ponto que soa igual não vai mais à pergunta.
+    assert _fora(CARREGADOR_NA_VOZ, CARREGADOR_NO_SERVIDOR) == []
+    pedidos = _ia_da_legenda(monkeypatch, CARREGADOR_NA_VOZ, CARREGADOR_NO_SERVIDOR, CARREGADOR_NO_SERVIDOR)
+    textos = edicao_video.textos_da_tela("v.mp4", "Carregador de carro")
+    assert textos["legendas"] == [(0.0, 5.0, CARREGADOR_NA_VOZ)] and len(pedidos) == 2
+    # Com um ponto de verdade no mesmo vídeo (uma frase que a legenda pulou), a resposta traz a frase, e o que ela só
+    # copiou do servidor volta ao que a IA tinha ouvido.
+    pulada = CARREGADOR_NA_VOZ.replace("Aproveita e clica na sacolinha.", "").strip()
+    _ia_da_legenda(monkeypatch, pulada, CARREGADOR_NO_SERVIDOR, CARREGADOR_NO_SERVIDOR)
+    textos = edicao_video.textos_da_tela("v.mp4", "Carregador de carro")
+    assert textos["legendas"] == [(0.0, 5.0, CARREGADOR_NA_VOZ.replace("!", "."))]
+    # O que soa diferente segue a resposta: "flores" no lugar de "lavandas".
+    assert edicao_video._sem_copiar_o_reconhecimento([(0.0, 5.0, FLORES_NA_VOZ)], [(0.0, 5.0, FLORES_TROCADAS)],
+                                                     _ouvido(FLORES_NA_VOZ)) == [(0.0, 5.0, FLORES_NA_VOZ)]
 
 
 def test_a_legenda_que_bate_com_a_voz_nao_gasta_outra_pergunta(monkeypatch):
