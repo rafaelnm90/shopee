@@ -1758,6 +1758,32 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("no Onde assistir, cada loja que aluga ou vende tem a própria linha com o Abrir, depois dos streamings", async (casa, abrir) => {
+    casa.mundo.mudar = { 693134: { 8: [1899], 9: [10, 2] }, 157336: { 8: [119, 1899], 9: [2, 10] } };
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c, { assina: ["HBO Max"] });
+    const asLinhas = async (nome) => {
+      await pagina.getByRole("searchbox").fill(nome);
+      await elo(new RegExp(`^${nome}`)).first().click();
+      await pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
+      await pagina.locator(".onde li", { hasText: "Apple TV" }).waitFor();
+      return pagina.locator(".onde li").evaluateAll((linhas) => linhas.map((li) => [li.querySelector("strong").innerText, li.querySelector(".apoio").innerText, li.querySelector("a").matches(".aceso")]));
+    };
+    // Na loja, mesmo com a página do título, o botão não acende: há onde ver sem pagar à parte.
+    assert.deepEqual(await asLinhas("Duna: Parte Dois"), [
+      ["HBO Max", "Você assina", true], ["Apple TV", "Para alugar ou comprar · abre na busca", false], ["Prime Video", "Para alugar ou comprar", false],
+    ]);
+    assert.match(await elo("Abrir Duna: Parte Dois em Prime Video").getAttribute("href"), /^https:\/\/www\.primevideo\.com\/detail\/\w+$/);
+    assert.equal(await elo("Abrir Duna: Parte Dois em Apple TV").getAttribute("href"), "https://tv.apple.com/br/search?term=Duna%3A%20Parte%20Dois");
+    await c.fiscalizar("ficha com streaming e lojas");
+    await botao("Voltar").click();
+    assert.deepEqual(await asLinhas("Interestelar"), [
+      ["HBO Max", "Você assina", true], ["Prime Video", "Por assinatura, aluguel ou compra · abre na busca", false], ["Apple TV", "Para alugar ou comprar · abre na busca", false],
+    ], "a loja que também é streaming não se repete");
+    await c.fechar();
+  });
+
   naCasa("no Claro tv+, o Abrir cai na página do título que está na tela, e a dos da lista o servidor já deixa pronta", async (casa, abrir) => {
     const { mundo } = casa;
     mundo.mudar = { 157336: { 8: [484] }, 27205: { 8: [], 9: [484] }, 346698: { 8: [484] }, 1184918: { 8: [484] }, 129: { 8: [484] }, 496243: { 8: [484] } };

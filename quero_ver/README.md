@@ -369,6 +369,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   do próprio site. O Claro tem uma página para cada canal que passa o filme, e ela vence: vale a do canal que vem para todos, depois a dos
   canais da TV, a dos vendidos à parte e, por último, a da loja, que é de alugar. Dos que ele quer ver, o servidor cuida com o app fechado e
   troca a página quando ela vence. Sem nenhuma, o Abrir vai à busca do Claro com o nome escrito, que também vai copiado.
+- 01/01/2027: "Está escrito Apple e não tem apple", no Onde assistir de um filme. As lojas vinham só citadas numa frase, embaixo dos
+  streamings. Por isso cada uma tem a própria linha, com o logo e o Abrir, depois deles; a que também passa o filme por assinatura diz as
+  duas coisas na mesma linha. O botão da loja só acende quando não há onde ver sem pagar à parte.
 
 ## Onde fica cada coisa
 
