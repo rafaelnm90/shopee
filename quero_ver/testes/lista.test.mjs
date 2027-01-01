@@ -110,8 +110,15 @@ test("a página do Claro tv+ do título que está na tela vem com o que ela pede
   nucleo.adicionar(ficha(11));
   assert.deepEqual(await aSaber(ficha(11)), [{ s: "claro", nome: "Claro tv+", link: LINK, pede: "HBO" }]);
   assert.deepEqual(guardados.get("filme-11").onde.assinatura, [{ s: "claro", nome: "Claro tv+", link: LINK, pede: "HBO" }]);
+  const comTudo = ficha(14, "HBO");
+  assert.deepEqual(nucleo.comPaginas(comTudo).onde, comTudo.onde, "o que já veio com o título vale sem perguntar");
   assert.deepEqual(await aSaber(ficha(12, "HBO")), [{ s: "claro", nome: "Claro tv+", link: LINK }], "o canal passou a vir no plano");
   assert.deepEqual(await aSaber(ficha(13)), [{ s: "claro", nome: "Claro tv+" }], "não achou: fica como estava");
+
+  // As páginas dos outros streamings podem chegar depois da do Claro.
+  respostas.push({ link: LINK, pede: "Looke" });
+  estado.fonte.paginas = async (titulos) => (await new Promise((pronto) => setTimeout(pronto, 5)), new Map(titulos.map((t) => [t.id, { links: {}, faltou: false }])));
+  assert.deepEqual(await aSaber(ficha(15)), [{ s: "claro", nome: "Claro tv+", link: LINK, pede: "Looke" }]);
 });
 
 test("dentro do Claude nada é anunciado como chegado: a pesquisa que achou mais um streaming não é notícia", () => {

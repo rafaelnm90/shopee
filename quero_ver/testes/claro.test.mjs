@@ -139,7 +139,7 @@ test("só quem entrou pede, com o nome e o ano, e o site que não responde não 
   antesDeResponder = () => [403, {}];
   assert.deepEqual([(await noClaro("movie/438631", DUNA)).status, (await noClaro("movie/438631", DUNA)).dados], [502, { erro: "fora" }]);
   antesDeResponder = () => null;
-  assert.deepEqual((await noClaro("movie/438631", DUNA)).dados, { link: naPagina(2002), pede: "HBO" });
+  for (const qual of ["a do site", "a guardada"]) assert.deepEqual((await noClaro("movie/438631", DUNA)).dados, { link: naPagina(2002), pede: "HBO" }, qual);
   assert.equal(procurados.length, 3);
 });
 
@@ -209,13 +209,19 @@ test("o título que já tem a página ganha o que ela pede, e o perde quando o c
   const sabe = async () => [(await daLista())["filme-438631"], (await daLista(dono, "pede"))["filme-438631"]];
   await relogio(0);
   assert.deepEqual(await sabe(), [naPagina(1), "HBO"]);
+  // Um celular com o app de antes guarda o título sem isso: volta do que já se sabe.
+  agora += 10 * UM_MINUTO;
+  await guardar(filme(438631, "Duna", comAPagina));
+  assert.deepEqual(await sabe(), [naPagina(1), undefined]);
+  await relogio(20);
+  assert.deepEqual([...await sabe(), procurados.length], [naPagina(1), "HBO", 1]);
   catalogo = [{ ...catalogo[0], canais: [DO_PACOTE] }];
   await relogio(29 * 24 * 60);
   assert.deepEqual(await sabe(), [naPagina(1), "HBO"]);
-  await relogio(31 * 24 * 60);
-  assert.deepEqual(await sabe(), [naPagina(1), undefined]);
-  await relogio(31 * 24 * 60 + 1);
-  assert.equal(procurados.length, 2);
+  for (const minuto of [0, 1, 2]) {
+    await relogio(31 * 24 * 60 + minuto);
+    assert.deepEqual([...await sabe(), procurados.length], [naPagina(1), undefined, 2]);
+  }
 });
 
 test("a mudança que a pessoa faz enquanto o site responde não se perde", async () => {
