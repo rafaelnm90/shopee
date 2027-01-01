@@ -3980,6 +3980,16 @@ def test_o_ensaio_do_claude_faz_o_caminho_sem_contar_como_treino_nem_avisar(monk
     assert estado["treino_semana"] == "2026-40" and estado["treino_resultado"] == "ok"
 
 
+def test_o_ensaio_com_a_conta_suspensa_nem_comeca():
+    """1/01/2027, 4h09: o ensaio na véspera da volta disse que a tela tinha mudado, e era só o Postar vídeo fechado pela suspensão."""
+    robo.guardar_suspensao(momento("2027-01-02 13:20"))
+    app = AppDeMentira()
+    assert robo.ensaiar(app, momento("2027-01-01 04:09")) == (False, "conta de Shopee Vídeo suspensa pela Shopee até 02/01 às 13:20")
+    assert app.toques == [] and robo.casos_robo.casos() == []
+    # Acabada a suspensão, o ensaio faz o caminho.
+    assert robo.ensaiar(AppDeMentira(), momento("2027-01-02 14:00"))[0]
+
+
 def _usados_no_treino(monkeypatch, *nomes):
     """Rascunhos já postados, do mais velho para o mais novo, cada um com o link do produto dele."""
     async def link_para_converter(link):

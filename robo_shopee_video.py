@@ -13074,8 +13074,12 @@ def _caminho_do_treino(d, agora=None):
 def ensaiar(d, agora=None):
     """
     O caminho do treino a pedido do Claude, pelo explorar, também com o robô pausado pelo curso: não conta como o da semana nem
-    avisa o Rafael. (True, o que ficou) ou (False, o porquê), e a tela que mudou vai num caso.
+    avisa o Rafael. (True, o que ficou) ou (False, o porquê), e a tela que mudou vai num caso. Com a conta suspensa, nem começa: o
+    Postar vídeo não abre, e o ensaio diria que a tela mudou (1/01/2027, 4h09).
     """
+    config = ler_config()
+    if suspensa(config, agora):
+        return False, str(Suspensa(suspenso_ate(config)))
     try:
         ressalva = _caminho_do_treino(d, agora)
         certo, porque = True, ("caminho OK, da página do produto à tela final (nada salvo nem postado)" if not ressalva
