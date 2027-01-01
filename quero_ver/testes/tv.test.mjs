@@ -1050,7 +1050,8 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal(await botao("É outro episódio", sorteio).count(), 0, "ainda não há outro para ser");
     await c.fiscalizar("o que saiu, a caminho da TV");
     // Ela preferiu outro antes de começar: a TV não recebe mais nada, e ele não conta.
-    await outro.click();
+    const desistiu = () => pagina.waitForResponse((r) => r.url().endsWith("/api/vendo") && r.request().postDataJSON()?.t === null);
+    await Promise.all([desistiu(), outro.click()]);
     await sorteio.getByText("Comece pelo T1 E1, “Episódio 1”.").or(sorteio.getByText("Comece pelo T1 E1, “Piloto”.")).first().waitFor();
     await vamos.waitFor();
     assert.match(await c.letreiro(), /Succession/i);
@@ -1071,7 +1072,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     // Quem abriu no celular não vê na TV.
     em = await tocar();
     await c.contexto.route(/^https:\/\/www\.netflix\.com\//, (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
-    const [janela] = await Promise.all([c.contexto.waitForEvent("page"), elo("Abrir no celular", sorteio).click()]);
+    const [janela] = await Promise.all([c.contexto.waitForEvent("page"), desistiu(), elo("Abrir no celular", sorteio).click()]);
     await janela.close();
     await sorteio.locator(".contando").getByText("Quando você voltar, o app pergunta").waitFor();
     assert.equal((await ajudante.olhar(em, 1, 1, NO_INICIO)).fixo, null);
