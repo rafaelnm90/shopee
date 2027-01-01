@@ -1759,7 +1759,7 @@ describe("no celular", { concurrency: 4 }, () => {
   });
 
   naCasa("no Onde assistir, cada loja que aluga ou vende tem a própria linha com o Abrir, depois dos streamings", async (casa, abrir) => {
-    casa.mundo.mudar = { 693134: { 8: [1899], 9: [10, 2] }, 157336: { 8: [119, 1899], 9: [2, 10] } };
+    casa.mundo.mudar = { 693134: { 8: [1899], 9: [10, 2] }, 157336: { 8: [119, 1899], 9: [2, 10] }, 346698: { 8: [1825], 9: [1899, 2] } };
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao, elo } = c;
     await primeiraVez(c, { assina: ["HBO Max"] });
@@ -1781,6 +1781,10 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await asLinhas("Interestelar"), [
       ["HBO Max", "Você assina", true], ["Prime Video", "Por assinatura, aluguel ou compra · abre na busca", false], ["Apple TV", "Para alugar ou comprar · abre na busca", false],
     ], "a loja que também é streaming não se repete");
+    await botao("Voltar").click();
+    assert.deepEqual(await asLinhas("Barbie"), [
+      ["HBO Max", "Você assina, canal dentro do Prime Video · abre na busca", false], ["Apple TV", "Para alugar ou comprar · abre na busca", false], ["HBO Max", "Para alugar ou comprar", false],
+    ], "a loja e o canal do mesmo nome dentro de outro são dois lugares");
     await c.fechar();
   });
 
@@ -1818,6 +1822,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await daBusca("A Origem");
     await linha.getByText("Para alugar ou comprar", { exact: true }).waitFor();
     await naPagina("a-origem/3002", "A Origem");
+    assert.equal(await linha.locator("a.aceso").count(), 1, "só há a loja: o botão dela acende");
     await botao("Voltar").click();
     // Este não está lá com o nome dele: o Abrir vai à busca, com o nome escrito e também copiado.
     await daBusca("Barbie");
