@@ -294,12 +294,13 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
 
   /**
    * Os nomes de quem fez o título, para a ficha: {direcao, elenco}. Em português, o TMDB deixa em japonês o dublador que ele só sabe em
-   * inglês. O nome que nem assim se lê não diz nada a ninguém, e fica de fora.
+   * inglês. O nome que nem assim se lê não diz nada a ninguém, e fica de fora. Com os de antes `sabidos`, não pergunta: vem sem nenhum.
    */
-  async function osNomes(item, tipo, sinal) {
+  async function osNomes(item, tipo, sinal, sabidos) {
     const listas = Object.entries(quemFez(item, tipo));
     const seLe = (nome) => nome && !naoSeLe(nome);
     const falta = listas.some(([lista, pessoas]) => pessoas.slice(0, NOMES_NA_FICHA[lista]).some((p) => !seLe(p.name)));
+    if (falta && sabidos) return {};
     const la = falta && await pedir(`${CAMINHO[tipo]}/${item.id}`, { language: INGLES, append_to_response: "credits" }, sinal).catch(() => null);
     const emIngles = new Map(Object.values(quemFez(la || {}, tipo)).flat().map((p) => [p.id, p.name]));
     return Object.fromEntries(listas.map(([lista, pessoas]) => [
@@ -320,9 +321,9 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
 
   /**
    * Quantos minutos tem um filme, pela ficha principal dele no TMDB. A tradução para o Brasil tem outra duração, a que alguém digitou, e
-   * uma em cada quarenta está errada. Null, não se sabe.
+   * uma em cada quarenta está errada. Zero é que a principal não diz; null, que não houve resposta.
    */
-  const duracaoCerta = (numero, sinal) => pedir(`movie/${numero}`, { language: INGLES }, sinal).then(({ runtime }) => runtime || null, () => null);
+  const duracaoCerta = (numero, sinal) => pedir(`movie/${numero}`, { language: INGLES }, sinal).then(({ runtime }) => runtime || 0, () => null);
 
   /** Pergunta de um dos outros da saga. São dezenas: só do que não pode durar tão pouco a duração é conferida. */
   async function pedirDaSaga(caminho, params, sinal) {
@@ -490,25 +491,37 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
       return ondeEsta(await pedir(`${CAMINHO[tipo]}/${tmdb}`, { append_to_response: `watch/providers${tipo === "filme" ? ",release_dates" : ""}` }, sinal), tipo);
     },
 
-    async detalhar({ id }, { sinal } = {}) {
+    /**
+     * A ficha inteira de um título; com os parecidos, só para quem vai mostrá-los. Na conferência da lista (`soConfere`), o que ele já diz
+     * e custaria outra pergunta não vem, e continua valendo o de antes (comAFichaNova, em ficha_nova.js). Na estreia, que é quando a ficha
+     * mais muda, tudo é perguntado.
+     */
+    async detalhar({ id, titulo, duracao, sinopse, estreia, completo, ondeEm }, { sinal, comParecidos, soConfere } = {}) {
       const [tipo, numero] = id.split("-");
       if (!CAMINHO[tipo] || !/^\d+$/.test(numero || "")) throw new ErroDaFonte("sumiu");
+      const filme = tipo === "filme";
+      const jaTem = soConfere && completo && ondeEm >= FICHAS_DESDE && !naEstreia({ estreia });
       const [item, minutos] = await Promise.all([pedir(`${CAMINHO[tipo]}/${numero}`, {
         language: LINGUA,
-        append_to_response: `watch/providers,videos,credits,recommendations,external_ids,${tipo === "filme" ? "release_dates" : `content_ratings,keywords,${UM_COMUM}`}`,
+        append_to_response: `watch/providers,videos,credits,${comParecidos ? "recommendations," : ""}external_ids,${filme ? "release_dates" : `content_ratings,keywords,${UM_COMUM}`}`,
         include_video_language: "pt,en",
-      }, sinal), tipo === "filme" && duracaoCerta(numero, sinal)]);
-      if (minutos) item.runtime = minutos;
+      }, sinal), filme && !(jaTem && duracao) && duracaoCerta(numero, sinal)]);
+      // A da tradução só vale quando a principal não diz nenhuma. Sem resposta, fica por saber: na lista, a errada passaria por conferida.
+      if (filme && minutos !== 0) item.runtime = minutos;
       // Sem a resposta da temporada, a ficha vale com o que o TMDB disse.
       if (tipo === "serie") Object.assign(item, await pelasDatas(item, sinal).catch(() => ({})));
-      const [ficha, nomes] = await Promise.all([queSeLe(fichaDoItem(item, tipo), sinal), osNomes(item, tipo, sinal)]);
+      const crua = fichaDoItem(item, tipo);
+      const comNome = jaTem && naoSeLe(crua.titulo) && !naoSeLe(titulo) ? { ...crua, titulo } : queSeLe(crua, sinal);
+      const [ficha, nomes] = await Promise.all([comNome, osNomes(item, tipo, sinal, jaTem)]);
       Object.assign(ficha, nomes);
-      ficha.parecidos = await queSeLeem((item.recommendations?.results || [])
-        .filter((i) => i.poster_path)
-        .slice(0, 12)
-        .map((i) => recomendado(i, tipo)), sinal);
+      if (comParecidos) {
+        ficha.parecidos = await queSeLeem((item.recommendations?.results || [])
+          .filter((i) => i.poster_path)
+          .slice(0, 12)
+          .map((i) => recomendado(i, tipo)), sinal);
+      }
       ficha.onde = await ondeEsta(item, tipo);
-      if (!ficha.sinopse) {
+      if (!ficha.sinopse && !(jaTem && sinopse)) {
         // Sem a do Brasil, serve a de Portugal; sem ela, a inglesa é melhor que nenhuma.
         const original = await pedir(`${CAMINHO[tipo]}/${numero}`, { language: INGLES, append_to_response: "translations" }, sinal).catch(() => null);
         const dePortugal = original?.translations?.translations?.find((t) => t.iso_639_1 === "pt" && t.data?.overview)?.data.overview;

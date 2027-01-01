@@ -109,11 +109,25 @@ test("a ficha de antes de o app mudar a conta de um dado dela é refeita, mesmo 
   assert.deepEqual(perguntados, [DUNA]);
 });
 
+test("o título de ficha conhecida custa uma pergunta só ao TMDB; a duração que falta é mais uma", async () => {
+  await guardar(filme(DUNA, "Duna", { duracao: 150, nota: 1 }), filme(ORIGEM, "A Origem", { ondeEm: as("23:30", -1) }));
+  const quantas = [];
+  // A primeira batida só monta a fila do dia.
+  await bater(1, "03:00");
+  for (const hora of ["03:01", "03:02"]) {
+    fetch.mock.resetCalls();
+    await bater(1, hora);
+    quantas.push(fetch.mock.callCount());
+  }
+  const ficaram = await Promise.all([DUNA, ORIGEM].map((n) => daLista(`filme-${n}`)));
+  assert.deepEqual([quantas, ficaram.map(({ dados }) => dados.duracao), ficaram[0].dados.nota > 1], [[1, 2], [150, 148], true]);
+});
+
 test("a ficha nova troca o que o TMDB conta, e fica o que é da pessoa e o que só se soube por outro caminho", async () => {
   const noClaro = { ...CLARO, pede: "HBO", link: PAGINA_DO_CLARO };
   const naPluto = { s: "pluto", nome: "Pluto TV", link: "https://pluto.tv/br/on-demand/movies/64f0a1b2c3d4e5f6a7b8c9d0/details" };
   const sequencia = { antes: [{ id: `filme-${BARBIE}` }, { id: "filme-7", titulo: "De fora" }], em: 5 };
-  await guardar(filme(DUNA, "O nome de antes", { onde: { assinatura: [{ ...HBO, link: PAGINA_DA_HBO }, NETFLIX, noClaro] }, deGraca: [naPluto], duracao: 1, topicos: ["Ficção"], sequencia, foraDeOrdem: true }));
+  await guardar(filme(DUNA, "O nome de antes", { onde: { assinatura: [{ ...HBO, link: PAGINA_DA_HBO }, NETFLIX, noClaro] }, deGraca: [naPluto], topicos: ["Ficção"], sequencia, foraDeOrdem: true }));
   mudar[DUNA] = { 8: [1899, 484], 9: [2] };
   await bater(2, "03:00");
   const { dados } = await daLista(`filme-${DUNA}`);

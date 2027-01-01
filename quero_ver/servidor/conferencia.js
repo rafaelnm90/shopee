@@ -56,7 +56,7 @@ async function conferir(banco, fonte, id, agora) {
   // A pessoa o tirou da lista depois das três.
   if (!antes) return false;
   const meus = await meusStreamings(banco);
-  const t = { ...comAFichaNova(antes, semOQueSaiu(await fonte.detalhar(antes), antes), meus, agora), ondeEm: agora };
+  const t = { ...comAFichaNova(antes, semOQueSaiu(await fonte.detalhar(antes, { soConfere: true }), antes), meus, agora), ondeEm: agora };
   await atualizarItem(banco, id, dados, t);
   return t.chegou?.em === agora && !nosMeus(antes, meus).length && (t.tipo === "filme" || episodiosDe(t).length > 0);
 }

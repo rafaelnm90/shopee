@@ -4,7 +4,7 @@
  * muda ela, e o celular troca a casca inteira. A página que já está aberta passa para a nova pelo js/versao_nova.js.
  */
 
-const VERSAO = "52f19400ce";
+const VERSAO = "683d61c978";
 const CASCA = `casca-${VERSAO}`;
 const POSTERES = "posteres";
 const LIMITE_DE_POSTERES = 500;
@@ -23,7 +23,7 @@ const ARQUIVOS = {
   "/js/em_portugues.js": "sha256-tvOcC5Gxh3s0gh/qdC5yCnCHnpzw8U8u3wTTsFjd5yU=",
   "/js/episodio_aleatorio.js": "sha256-wy77/sLhis/ovdMF402Z0A7FkY+vIKMHrVaIyeaLDUM=",
   "/js/episodios.js": "sha256-r4sXCirdiVzJax8fIn7+R66Ped/jQ/IUC6dp/eff0T4=",
-  "/js/ficha.js": "sha256-SnOZeU6+Th6qz/EfXV3Syd7ou0vswZSLd7QJLjt9Hr0=",
+  "/js/ficha.js": "sha256-/ZAXHea+HlZ+uluJUypiXNhtpyqgwrEBmbO/Om062Kc=",
   "/js/ficha_episodios.js": "sha256-aIgeM1akKRMtX4wUgviIXscJD37TWwb7ubuFvX5xnQQ=",
   "/js/ficha_nova.js": "sha256-4t6g3kaSOQLXY/Twa57rM91rYWN6Po924KzLlPl97y0=",
   "/js/filtros.js": "sha256-mkr+b906tQVDMgsXCbnOCvuiMVuejGDSYsSe0V86p7w=",
@@ -35,7 +35,7 @@ const ARQUIVOS = {
   "/js/mistura.js": "sha256-u7QG6MrzZl/WVDIn4E64gG+QzHezbIzAlOW7siWU21c=",
   "/js/mistura_na_tela.js": "sha256-HFDK8iaVG+G3QrvwsqwnX2HMrNlU0XARDQ/s3p5EcfQ=",
   "/js/na_tv.js": "sha256-Ve14/2ORnoTDjOy5zZetru89ioHhGzPsFTRUGpqZD6M=",
-  "/js/nucleo.js": "sha256-sqBU296H5v2BqD8lAqjl/tPJSPvYrFIEICGNbYrUZtg=",
+  "/js/nucleo.js": "sha256-ciUOPoyEgnefeJZmmuliNZ1elJteGTGZztewRPuXLD8=",
   "/js/o_que_viu.js": "sha256-bUdi5PHecmAUE2ANm2Mt+guD+kcwbwzOadVXTR2pB4s=",
   "/js/ordem_na_tela.js": "sha256-MsntgBkSNknTyI8ZIKyl3rXTsy3ltSXPibtxWsCp0WM=",
   "/js/originais.js": "sha256-X+Duh67TaaeOr/eHVcVTWWuL3hCXsiTjdvL0ljHGcI8=",
@@ -55,7 +55,7 @@ const ARQUIVOS = {
   "/js/tela_lista.js": "sha256-Z8rLOVJL+fVu+xuRNZty+LRqA1t7TwQXIldZFxLSyOo=",
   "/js/tela_sorteio.js": "sha256-j89aPMU1+/BcmD2anIPNd0SLzUGWHmAIXdd2pd8eeT4=",
   "/js/titulo.js": "sha256-D2oPgdsbTE58EC6tDt8E6DP2ShTWBnL58xqGO0c/QfM=",
-  "/js/tmdb.js": "sha256-mGtJUVq9FMH2txw0MuWxK/to+aKOMz6AqSKImj8nrI0=",
+  "/js/tmdb.js": "sha256-wGgmcKTAVtGqwKm2V0YNKEGvXcPIdVe9qlJEh6yAMHY=",
   "/js/topicos.js": "sha256-cxR8pyoeup5/UoEGC8ClK4rQeXRQCwHeIWnSSPaX1k0=",
   "/js/topicos_na_tela.js": "sha256-CUmc/swPJVSsWNtnECaOA2nLcxYHsxHnpYtZCVJpLOs=",
   "/js/trilho.js": "sha256-8ZmjEaK7gEc2JPBiXLPEGSWedbK3mW3gmrE4ehaxgd0=",

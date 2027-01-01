@@ -273,7 +273,7 @@ export function juntarFicha(antes, ficha, meus, agora = Date.now()) {
   return estado.noClaude ? { ...t, chegou: antes.chegou } : t;
 }
 
-/** Busca a ficha inteira de um título da lista e guarda. Devolve a ficha da fonte, que traz também os parecidos. */
+/** Busca a ficha inteira de um título da lista e guarda. Devolve a ficha da fonte, que pode trazer também os parecidos. */
 export async function completar(id, opcoes) {
   const antes = estado.titulos.get(id);
   const { fonte } = estado;
@@ -309,7 +309,7 @@ async function conferirVencidos(agora) {
   let conferidos = 0;
   for (const t of vencidos) {
     try {
-      await completar(t.id);
+      await completar(t.id, { soConfere: true });
       conferidos++;
     } catch (erro) {
       if (erro.motivo !== "sumiu") break;

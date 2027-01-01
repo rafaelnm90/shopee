@@ -70,7 +70,8 @@ export function criarFicha(raiz, { aoFechar }) {
     situacao = "carregando";
     pedido = new AbortController();
     try {
-      const ficha = estado.titulos.has(meu) ? await completar(meu, { sinal: pedido.signal }) : await fonte.detalhar({ id: meu }, { sinal: pedido.signal });
+      const opcoes = { sinal: pedido.signal, comParecidos: true };
+      const ficha = estado.titulos.has(meu) ? await completar(meu, opcoes) : await fonte.detalhar({ id: meu }, opcoes);
       frescas.set(meu, { ficha, em: Date.now() });
       lembrar(ficha);
       if (meu === id) situacao = "";

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ErroDaFonte, hoje } from "../publico/js/base.js";
 import { fichasProntas, fonteClaude, juntarOnde, tituloDoClaude } from "../publico/js/claude.js";
+import { comAFichaNova } from "../publico/js/ficha_nova.js";
 import { GENEROS, generosDe, generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "../publico/js/generos.js";
 import { conferidas, paginaConferida } from "../publico/js/paginas.js";
 import { SERVICOS, caminhoNoServico, dadosDoServico, doServico, exemploDaPagina, noServico, paginaNoServico, semRepetir, servicoPeloNome } from "../publico/js/servicos.js";
@@ -226,16 +227,19 @@ test("o nome do streaming numa frase leva o artigo dele, e o que o app não conh
 });
 
 test("a ficha do TMDB: tempo, classificação do Brasil, trailer em português, streamings e parecidos", async () => {
-  const { fonte } = doTmdb();
-  const filme = await fonte.detalhar({ id: "filme-438631" });
+  const { fonte, pedidos } = doTmdb();
+  const filme = await fonte.detalhar({ id: "filme-438631" }, { comParecidos: true });
   assert.deepEqual([filme.duracao, filme.classificacao, filme.trailer, filme.completo], [155, "14", "8g18jFHCLXk", true]);
   assert.deepEqual(filme.onde.assinatura.map((s) => s.s), ["hbomax"]);
   assert.equal(filme.onde.assinatura[0].canal, undefined, "o assinado direto vale mais que o canal dentro do Prime Video");
   assert.deepEqual(filme.onde.aluguel.map((s) => s.s), ["apple", "google", "prime"]);
-  assert.ok(filme.parecidos.length > 3);
+  const pediuParecidos = () => pedidos.some(({ p }) => p.append_to_response?.includes("recommendations"));
+  assert.ok(filme.parecidos.length > 3 && pediuParecidos());
+  pedidos.length = 0;
   const serie = await fonte.detalhar({ id: "serie-76331" });
   assert.deepEqual([serie.temporadas, serie.duracao, serie.terminou, serie.direcao], [4, 52, true, ["Denis Villeneuve"]], "a duração é a de um episódio comum, e não a do último");
   assert.ok((await fonte.detalhar({ id: "serie-70523" })).generos.includes("Suspense"), "o gênero que a série só tem pela palavra");
+  assert.deepEqual([serie.parecidos, pediuParecidos()], [undefined, false], "só vêm para quem vai mostrá-los");
   await assert.rejects(fonte.detalhar({ id: "filme-1" }), { motivo: "sumiu" });
   await assert.rejects(fonte.detalhar({ id: "manual-x" }), { motivo: "sumiu" });
 });
@@ -270,8 +274,11 @@ test("a duração do filme é a da ficha principal do TMDB, e não a da traduç�
   const emIngles = pedidos.filter(({ p }) => p.language === "en-US").map(({ caminho }) => caminho);
   assert.deepEqual(emIngles.sort(), ["movie/603", "movie/604"], "dos outros da saga, só o que não pode durar tão pouco é conferido");
 
-  const semResposta = doTmdb({ mudar: { 604: { noBrasil: 120 } }, antes: () => { if (semResposta.pedidos.at(-1).p.language === "en-US") throw new ErroDaFonte("fora"); } });
-  assert.equal(await duracao(semResposta.fonte, "filme-604"), 120, "sem a outra resposta, vale a que veio");
+  const semResposta = doTmdb({ mudar: { 604: { noBrasil: 120 }, 603: { 6: 0, noBrasil: 136 } }, antes: () => { if (muda && semResposta.pedidos.at(-1).p.language === "en-US") throw new ErroDaFonte("fora"); } });
+  let muda = true;
+  assert.equal(await duracao(semResposta.fonte, "filme-604"), null, "sem a outra resposta, a da tradução não passa por conferida");
+  muda = false;
+  assert.equal(await duracao(semResposta.fonte, "filme-603"), 136, "a principal não diz nenhuma: vale a da tradução");
 });
 
 test("a ordem de assistir pelo TMDB: antes, só o que faz falta, com o streaming de cada um; na prateleira da ficha, tudo", async () => {
@@ -459,6 +466,36 @@ test("sem a sinopse do Brasil, vem a de Portugal; sem ela, a inglesa com o aviso
   const [sinopse, emIngles] = await doTmdb().fonte.detalhar({ id: "serie-67070" }).then((f) => [f.sinopse, f.sinopseEmIngles]);
   assert.ok(sinopse && emIngles);
   assert.equal((await doTmdb().fonte.detalhar({ id: "filme-27205" })).sinopseEmIngles, false, "a ficha nova desfaz o que o app sabia da de antes");
+});
+
+test("a conferência de um título que já tem ficha é uma pergunta só: o que custaria outra fica como estava", async () => {
+  const gente = (nome) => ({ credits: { cast: [{ id: 1, name: nome }] } });
+  let pedidos = 0;
+  const daqui = () => fonteTmdb({ perguntar: async (_, { language }) => (pedidos++, structuredClone(language === "pt-BR"
+    ? { id: 5, title: "映画", overview: "", runtime: 1, vote_count: 9, vote_average: 8, ...gente("山田") }
+    : { id: 5, title: "The Film", overview: "A story.", runtime: 90, ...gente("Yamada"), translations: {} })) });
+  /** A ficha deste título, como fica na lista, e quantas perguntas ela custou. */
+  const conferir = async (antes, opcoes = { soConfere: true }) => {
+    pedidos = 0;
+    const ficha = await daqui().detalhar(antes, opcoes);
+    return [comAFichaNova(antes, ficha, [], Date.now()), pedidos];
+  };
+  const oQueDiz = ({ titulo, elenco, sinopse, sinopseEmIngles, duracao }) => [titulo, elenco, sinopse, sinopseEmIngles, duracao];
+  const [nova, quantas] = await conferir({ id: "filme-5", tipo: "filme", estado: "quero" });
+  assert.deepEqual([oQueDiz(nova), quantas], [["The Film", ["Yamada"], "A story.", true, 90], 5]);
+
+  const antes = { ...nova, titulo: "O Nome", elenco: ["Ana"], sinopse: "A de antes.", duracao: 88, nota: 5 };
+  const [conferida, custou] = await conferir(antes);
+  assert.deepEqual([oQueDiz(conferida), conferida.nota, custou], [oQueDiz(antes), 8, 1]);
+  for (const [porque, t, opcoes] of [
+    ["na tela", antes, {}], ["sem ficha inteira", { ...antes, completo: false }], ["na estreia", { ...antes, estreia: haDias(29) }],
+    ["com a ficha de antes de o app mudar a conta", { ...antes, ondeEm: daqui().fichasDesde - 1 }],
+  ]) assert.deepEqual(await conferir(t, opcoes).then(([t, n]) => [oQueDiz(t), n]), [oQueDiz(nova), 5], porque);
+  for (const falta of ["sinopse", "duracao"]) {
+    const [t, n] = await conferir({ ...antes, [falta]: undefined });
+    assert.deepEqual([t[falta], n], [nova[falta], 2], `o que falta é perguntado: ${falta}`);
+  }
+  assert.deepEqual(await conferir({ ...antes, titulo: "映画" }).then(([t, n]) => [t.titulo, n]), ["The Film", 2], "o nome que não se lê também");
 });
 
 test("quem fez o título vem em letras que se leem: o que o TMDB só sabe em inglês vem de lá, e o que nem lá se lê fica de fora", async () => {

@@ -244,8 +244,9 @@ test("as sinopses que faltam na lista são procuradas antes de alguém abrir a f
 
 test("o app confere o que o servidor deixou passar e o que está estreando, a série com episódio hoje na frente, e para quando a internet cai", async () => {
   const pedidos = [];
-  estado.fonte = { automatica: true, detalhar: async (t) => {
-    pedidos.push(t.id);
+  // A conferência não repete pergunta do que já se sabe (soConfere).
+  estado.fonte = { automatica: true, detalhar: async (t, { soConfere }) => {
+    if (soConfere) pedidos.push(t.id);
     if (t.id === "filme-3") throw new ErroDaFonte("rede");
     return { ...t, onde: em("netflix"), ondeEm: Date.now(), completo: true };
   } };

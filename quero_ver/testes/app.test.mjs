@@ -333,7 +333,8 @@ describe("no celular", { concurrency: 4 }, () => {
       arquivos["/sw.js"] = { corpo: Buffer.from(sw), marca: `sw-${nome}` };
     }
     const naTela = () => pagina.evaluate(() => document.documentElement.dataset.versao);
-    const chegar = (nome) => pagina.waitForFunction((v) => document.documentElement.dataset.versao === v, nome);
+    // Baixar o app inteiro e recarregar leva segundos; com os outros testes rodando junto, quase dez.
+    const chegar = (nome) => pagina.waitForFunction((v) => document.documentElement.dataset.versao === v, nome, { timeout: 25_000 });
     /** Sai uma versão, a pessoa volta ao app `minutos` depois, e a página que estava aberta fica sabendo dela. */
     async function sairComOAppAberto(nome, minutos) {
       publicar(nome);
