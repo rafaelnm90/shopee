@@ -253,10 +253,10 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         cena = desenho_da_cena.Cena({"quadro": str(caminho), "cena": nome, "cor": [120, 24, 48], "centro": None,
                                      "frase": cena_da_frase.partes_da_frase(FRASE), "revela": revela, "duracao": duracao})
         com_a_frase = _no_tempo(cena, revela - 0.05)
-        # A imagem fica escondida, no escuro ou, nas nuvens, no vidro embaçado, no lençol e na água, que são claros, sem nada das listras
-        # dela à vista; e a parte forte da frase, dourada, no meio da tela.
+        # A imagem fica escondida, no escuro ou, nas nuvens, no vidro embaçado, no lençol, na água e no tanque do climatizador, que são
+        # claros, sem nada das listras dela à vista; e a parte forte da frase, dourada, no meio da tela.
         (dela, do_video) = (quadro[1100:1240, 40:680].mean((1, 2)) for quadro in (com_a_frase, inteiro))
-        claras = nome in ("nuvens", "vapor", "lencol", "agua")
+        claras = nome in ("nuvens", "vapor", "lencol", "agua", "climatizador")
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
         # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; nos faróis, com a moto; e, no
@@ -1430,6 +1430,11 @@ def test_a_gota_as_batidas_da_palmilha_e_o_vento_soam_na_hora_deles():
     import desenho_da_geladeira
     porta = forca_de("geladeira", "anull")
     assert porta(-desenho_da_geladeira.ANTES, 0.10) > 3 * porta(-0.03, 0.05) and porta(0.20, 0.2) > 2 * porta(1.0, 0.2)
+    # No climatizador, o bipe do botão e o vento, que cresce com a câmera e some quando ela passa.
+    import desenho_do_climatizador
+    sopra, liga = forca_de("climatizador", "anull"), desenho_do_climatizador.LIGA
+    assert sopra(liga, 0.08) > 3 * sopra(liga - 0.07, 0.05)
+    assert sopra(0.35, 0.3) > 3 * sopra(-0.20, 0.1) and sopra(0.35, 0.3) > 3 * sopra(1.08, 0.05)
 
 
 def test_o_ventilador_so_liga_no_que_faz_vento_com_pas_e_grade(banco):
@@ -1532,6 +1537,51 @@ def test_a_geladeira_so_se_abre_no_que_vai_nela(banco):
         db.salvar_config(cena_da_frase.CHAVE, {})
         assert [cena_da_frase.escolher(textos, nome) for _ in range(4)] == vem, nome
     assert "geladeira" in cena_da_frase.TAPAM_TUDO and '\"geladeira\"' in edicao_video.prompt_dos_textos("Marmita")
+
+
+def test_o_climatizador_so_liga_no_que_refresca_por_aletas(banco):
+    """O climatizador (01/01/2027): nele, no ar-condicionado e no miniventilador com água; nunca na peça dele nem no ventilador."""
+    for nome in ("Climatizador de Ar Portátil 16 Litros 127V", "Ar Condicionado Split 9000 BTUs Frio 220V", "MINI Refrigerador De Ar Umidificador",
+                 "Mini Ventilador Climatizador Ar Condicionado Portátil USB", "GRANDE Ar Condicionado Climatizador Umidificador Mesa",
+                 "Ventilador De Ar Portátil Para Escritório Umidificador Com Led e Reservatório De Água",
+                 "Climatizador de Ar com Controle Remoto", "Climatizador Industrial 80 Litros Motor 250W"):
+        assert cena_da_frase.de_clima(nome, "Olha isso") and not cena_da_frase.de_vento(nome, "Olha isso"), nome
+        assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena_da_frase.a_do_produto(nome, "Olha isso") == "climatizador", nome
+    for nome in ("Bomba de Água para Climatizador 18 Watts", "Placa Evaporativa Colmeia De Climatizador 16 Litros", "Capa para Ar Condicionado",
+                 "Controle Universal para Ar Condicionado", "Climatizador de Ar Automotivo Teto Caminhão", "Limpa Ar Condicionado Spray",
+                 "Mini Ventilador Portátil USB", "Ventilador de Coluna 40cm", "Umidificador de Ar Difusor", "Caixa Térmica 20 Litros Resfriamento 24h"):
+        assert not cena_da_frase.de_clima(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") != "climatizador", nome
+    # Sem o tanque de água, só o ar-condicionado que não diz ser climatizador.
+    assert cena_da_frase.so_de_ar("Ar Condicionado Split 9000 BTUs") and not cena_da_frase.so_de_ar("Climatizador de Ar 16 Litros")
+    assert not cena_da_frase.so_de_ar("Mini Ar Condicionado Ventilador Umidificador")
+    textos = {"cenas": ["luz", "foco"], "gancho": SEM_BUSCA, "por_cima": []}
+    assert [cena_da_frase.escolher(textos, "Climatizador de Ar 16 Litros") for _ in range(4)] == ["climatizador", "luz", "climatizador", "foco"]
+    assert "climatizador" in cena_da_frase.TAPAM_TUDO and '\"climatizador\"' in edicao_video.prompt_dos_textos("Climatizador de Ar")
+
+
+def test_as_aletas_viram_de_cima_para_baixo_e_a_camera_passa_entre_elas(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_do_climatizador as desenho
+    cena, revela = _desenho(tmp_path, "climatizador", cor=[40, 90, 200])
+    inteira = _no_tempo(cena, 99).astype(float)
+    # Cada uma começa depois da de cima, e todas acabam abertas antes de a câmera passar.
+    for desde in (0.0, 0.1, 0.2):
+        viradas = [desenho.virou(k, desde) for k in range(desenho.ALETAS)]
+        assert viradas == sorted(viradas, reverse=True) and viradas[0] > viradas[-1], desde
+    assert desenho.virou(desenho.ALETAS - 1, 0.6 * desenho.REVELACAO) == 1 and desenho.virou(0, desenho.VIRA) == 0
+    # O botão e as luzes acendem um a um, antes de elas virarem.
+    painel = lambda t: float(_no_tempo(cena, t)[desenho.PAINEL[1]:desenho.PAINEL[3], 420:650, 2].astype(float).max())
+    aceso = lambda t, x: float(_no_tempo(cena, t)[200:236, x - 8:x + 8].astype(float).mean())
+    liga = revela + desenho.LIGA
+    assert all(aceso(liga + 0.30 + desenho.LUZ * k, 540 + 36 * k) > 1.5 * aceso(liga, 540 + 36 * k) for k in range(3)) and painel(liga + 0.5) > 200
+    # A frase sai com as aletas, antes de elas passarem gigantes pela câmera, e o vídeo aparece cada vez mais.
+    longe = [numpy.abs(_no_tempo(cena, revela + parte * desenho.REVELACAO).astype(float) - inteira).mean() for parte in (0.0, 0.4, 0.7, 0.995)]
+    assert longe == sorted(longe, reverse=True) and longe[-1] < 12, longe
+    # O plástico vai claro, na cor do produto; no produto branco ou preto, branco. Sem água, não há a janela azul dela.
+    assert min(desenho.plastico([40, 90, 200])) > 60 and desenho.plastico([30, 30, 30]) == desenho.plastico(None) == desenho.BRANCO
+    com, sem = (desenho.Climatizador(1.5, None, agua).corpo[round(1200 * desenho.E), round(360 * desenho.E)].astype(float) for agua in (True, False))
+    assert com[2] - com[0] > 60 and abs(sem[2] - sem[0]) < 12
 
 
 def test_a_porta_da_geladeira_se_abre_para_quem_olha_e_o_video_esta_la_dentro(tmp_path):

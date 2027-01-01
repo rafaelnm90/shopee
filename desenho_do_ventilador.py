@@ -1,5 +1,5 @@
 """
-O ventilador da cena da frase do começo (desenho_da_cena.VENTILADOR), para o ventilador, o climatizador e o circulador de ar: ele visto de
+O ventilador da cena da frase do começo (desenho_da_cena.VENTILADOR), para o ventilador e o circulador de ar: ele visto de
 frente, com as pás na cor do produto e a frase na frente da grade. Ele liga, as pás pegam velocidade até ficarem transparentes, o vento leva
 as letras para cima de quem olha, e a câmera passa por dentro da grade até o vídeo.
 
