@@ -1670,7 +1670,7 @@ def logo_que_tira(textos, fonte):
 # agora parecem filmados, e ela deixou passar um com o disco da serra trocado. Desde 28/12/2026, também a estrela que a ferramenta do
 # Google desenha no canto da imagem (estrela_da_ia), que fica quando o vídeo passa por um editor. Desde 31/12/2026, também o aviso que o
 # próprio criador escreve ("Feito por IA", texto_do_criador). Desde 01/01/2027, também o ritmo de 24 quadros por segundo em que ele
-# nasceu (videos.nasceu_a_24). Decisões do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+# nasceu (videos.no_ritmo_da_ia). Decisões do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_FEITO_POR_IA = "vídeo da fonte: feito por IA"
 SINAL_DO_ARQUIVO = "o arquivo do vídeo traz a marca da ferramenta de IA que o fez"
 SINAL_DA_ESTRELA = "o canto da imagem traz a estrela da ferramenta de IA que o fez"
@@ -1688,7 +1688,7 @@ def sinal_de_ia(arquivo):
     if videos.marca_de_ia(arquivo):
         return SINAL_DO_ARQUIVO
     with ThreadPoolExecutor(2) as ao_lado:
-        aviso, ritmo = ao_lado.submit(texto_do_criador.avisa_que_e_de_ia, arquivo), ao_lado.submit(videos.nasceu_a_24, arquivo)
+        aviso, ritmo = ao_lado.submit(texto_do_criador.avisa_que_e_de_ia, arquivo), ao_lado.submit(videos.no_ritmo_da_ia, arquivo)
         return (SINAL_DA_ESTRELA if estrela_da_ia.no_video(arquivo) else SINAL_DO_AVISO if aviso.result()
                 else SINAL_DO_RITMO if ritmo.result() else "")
 

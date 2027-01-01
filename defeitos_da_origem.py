@@ -92,8 +92,8 @@ def contar(quantos=40):
 
 def ver_o_ritmo(quantos=40):
     """
-    No servidor, para o Claude: dos próximos vídeos da fonte, do pack e da busca dos campeões, quais nasceram a 24 quadros por segundo
-    (videos.nasceu_a_24), cada um com uma folha de quadros num caso (casos_robo), para ele olhar se são mesmo feitos por IA. No log, só
+    No servidor, para o Claude: dos próximos vídeos da fonte, do pack e da busca dos campeões, quais têm o ritmo dos feitos por IA
+    (videos.no_ritmo_da_ia), cada um com uma folha de quadros num caso (casos_robo), para ele olhar se são mesmo feitos por IA. No log, só
     números.
     """
     import casos_robo
@@ -114,7 +114,7 @@ def ver_o_ritmo(quantos=40):
         vistos = [arquivo for arquivo in arquivos if arquivo and arquivo.lower().endswith(".mp4") and os.path.exists(arquivo)][:quantos]
         a_24 = 0
         for numero, arquivo in enumerate(vistos, 1):
-            nasceu = videos.nasceu_a_24(arquivo)
+            nasceu = videos.no_ritmo_da_ia(arquivo)
             a_24 += nasceu
             folha = f"{nome}_{numero:02d}_{'24' if nasceu else '30'}.jpg"
             videos.folha_de_quadros(arquivo, os.path.join(destino, folha), quantos=5, largura=180)

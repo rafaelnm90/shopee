@@ -1304,6 +1304,18 @@ def test_o_video_que_nasceu_a_24_quadros_por_segundo_e_o_de_ia(tmp_path, ritmo, 
     assert videos.nasceu_a_24(arquivo) is nasceu
 
 
+def test_o_anuncio_filmado_e_montado_com_cortes_rapidos_nao_conta_como_de_ia(monkeypatch):
+    # A máscara de cabelo de 01/01/2027: salão de verdade, montada a 24, com três cenas de menos de meio segundo em fila. Os de IA seguram
+    # cada cena; a emenda de 0,07 s no fim de um deles, sozinha, não conta.
+    monkeypatch.setattr(videos, "nasceu_a_24", lambda caminho: caminho != "filmado a 30.mp4")
+    monkeypatch.setattr(videos, "duracao", lambda caminho: 8.08)
+    trocas = {"mascara.mp4": [(1.53, 1.54), (3.07, 3.08), (5.07, 5.08), (5.46, 5.47), (5.93, 5.96), (6.33, 6.33)],
+              "ia.mp4": [(0.8, 0.8), (1.9, 1.9)], "uma cena.mp4": [], "emenda no fim.mp4": [(8.01, 8.01)], "filmado a 30.mp4": []}
+    monkeypatch.setattr(videos, "trocas_de_cena", lambda caminho: trocas[caminho])
+    assert {caminho: videos.no_ritmo_da_ia(caminho) for caminho in trocas} == {
+        "mascara.mp4": False, "ia.mp4": True, "uma cena.mp4": True, "emenda no fim.mp4": True, "filmado a 30.mp4": False}
+
+
 def test_o_arquivo_que_nao_abre_nao_diz_que_nasceu_a_24(tmp_path):
     (tmp_path / "ruim.mp4").write_bytes(b"nada")
     assert videos.nasceu_a_24(str(tmp_path / "ruim.mp4")) is False
