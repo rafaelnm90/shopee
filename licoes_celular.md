@@ -582,6 +582,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     cima e 120 embaixo: as folgas de sempre (40 px do vídeo, 60 px da borda) recusavam os dois, o arrasto ia por cima do vídeo, e a subida parava.
     **Regra:** uma folga é preferência, não condição: sem lugar com ela, usar a menor que ainda serve, e o arrasto curto que abre lugar para o
     seguinte vale mais que o comprido que não anda.
+102. **Vídeo sem voz não é gravação que falhou.** Em 1/01/2027, um tutorial do TikTok saiu a -67 LUFS, sem nenhuma palavra, e a vez o
+    recusou como mudo duas vezes, parando nele a cada uma. A página tocava só uma música bem baixa, sem a voz de quem aparecia falando. A
+    prova foi feita fora do celular: uma fala gravada, baixada ao mesmo volume, foi ouvida inteira pelo reconhecimento, e até a -69.
+    Antes de culpar o volume do celular ou o gravador, abaixar uma fala conhecida ao mesmo nível e ver se ela é ouvida. O vídeo
+    recomendado com o som da página ligado e sem voz fica guardado e é lido pelas legendas da tela (`cursos_robo.sem_voz_na_pagina`).
 
 ## O que deu certo e vale repetir
 

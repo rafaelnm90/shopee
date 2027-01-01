@@ -84,6 +84,7 @@ BRILHO_DO_PRETO = 8
 # imagem, e a escura sem fala continuam sendo a imagem preta, que para a vez.
 PALAVRAS_DA_ESCURA = 5
 IMAGEM_PRETA = "a imagem saiu preta"
+SOM_MUDO = "o som saiu mudo"
 QUADROS_DO_BRILHO = 6
 LARGURA_DO_BRILHO = 160
 # A medida do volume (o loudnorm do videos.volume_do_som) lê o som inteiro: numa aula de 3h11 (27/11), ela passou
@@ -306,8 +307,19 @@ def problema(medidos, palavras=None):
     if not medidos.get("tem_som"):
         return "a gravação saiu sem o som"
     if (medidos.get("som") is None or medidos["som"] <= videos.VOLUME_DO_MUDO) and not palavras:
-        return "o som saiu mudo"
+        return SOM_MUDO
     return ""
+
+
+def sem_voz_na_pagina(curso, medidos, sem_som):
+    """
+    O vídeo que uma aula recomenda (CURSO_DO_YOUTUBE) tocou com o som da página do começo ao fim, mas sem voz nenhuma e baixo demais? Ele
+    serve, e o Claude o lê pelas legendas da tela: em 1/01/2027, um tutorial do TikTok só com uma música bem baixa era recusado como mudo, e
+    a vez parava nele de 15 em 15 min. sem_som: os trechos calados da gravação (trechos_sem_som), menos da metade dela.
+    """
+    segundos = medidos.get("segundos") or 0
+    return (int(curso) == CURSO_DO_YOUTUBE and medidos.get("som") is not None and sem_som is not None
+            and sum(fim - inicio for inicio, fim in sem_som) * 2 < segundos)
 
 
 def para_o_claude(arquivo, pasta, quadros=QUADROS_PARA_O_CLAUDE):
@@ -2501,11 +2513,12 @@ PROCESSO_DO_VIDEO = "vídeo do YouTube"
 
 def video_por_gravar(pular=()):
     """
-    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez e dos que
-    ficaram de lado (TENTATIVAS_DO_VIDEO); None sem nenhum.
+    (o número do vídeo na lista, de 1 em diante, o vídeo) do 1º ainda não gravado, fora dos pulados nesta vez, dos que
+    ficaram de lado (TENTATIVAS_DO_VIDEO) e dos que o Claude já viu por outro caminho, com o check; None sem nenhum.
     """
     for numero, video in enumerate(videos_recomendados(), 1):
-        if video.get("gravado_em") or numero in pular or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO:
+        if (video.get("gravado_em") or video.get("vista_em") or numero in pular
+                or (video.get("tentativas") or 0) >= TENTATIVAS_DO_VIDEO):
             continue
         return numero, video
     return None
@@ -8771,14 +8784,16 @@ def guardar_a_aula(arquivo, curso, aula, fim, agora=None):
     folhas, palavras, fotos = aula_para_o_claude(arquivo, pasta, recorte, numeros=contagem)
     # P337 1: todos os segundos ficam no vídeo leve até o check (os MB dele, ou None sem ele).
     todos = guardar_os_segundos(arquivo, curso, aula, recorte, agora)
+    porque, sem_som = problema(medidos, palavras), trechos_sem_som(arquivo, medidos.get("segundos"))
+    sem_voz = porque == SOM_MUDO and sem_voz_na_pagina(curso, medidos, sem_som)
     # As candidatas acima das fotos dizem que a aula chegou na trava do videos.FOTOS_POR_MINUTO.
     info = {"curso": int(curso), "aula": int(aula), "gravada_em": _texto(momento), "fim": fim,
             "segundos": medidos.get("segundos"), "som": medidos.get("som"), "brilho": medidos.get("brilho"),
             "folhas": folhas, "fotos": fotos, "fotos_candidatas": contagem.get("candidatas"),
             "fotos_repetidas": contagem.get("repetidas"), "fotos_parecidas": contagem.get("parecidas"),
             "recortada": bool(recorte),
-            "deitada": video_deitado(arquivo), "palavras": palavras, "problema": problema(medidos, palavras),
-            "sem_som": trechos_sem_som(arquivo, medidos.get("segundos")), "todos_os_segundos": todos}
+            "deitada": video_deitado(arquivo), "palavras": palavras, "problema": "" if sem_voz else porque,
+            "sem_som": sem_som, "todos_os_segundos": todos, **({"sem_voz": True} if sem_voz else {})}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)
     apagar_a_gravacao(arquivo)
