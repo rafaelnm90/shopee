@@ -193,6 +193,8 @@ export async function abrirSamsung(endereco, { nova = true } = {}) {
   return atender(tv, endereco, [[aberta, 8001], ...(nova ? [[cifrada, 8002]] : [])]);
 }
 
+/** Quanto a Google TV leva para montar o teclado de cada controle que se liga a ela. A tecla que chega antes disso se perde. */
+const MONTANDO_O_TECLADO = 200;
 /** Como a Google TV se apresenta no certificado dela: o modelo, o nome e o número. */
 const DA_GOOGLE = "atvremote/modelo/modelo/TV da sala/AA:BB:CC:DD:EE:FF";
 
@@ -261,7 +263,7 @@ export async function abrirGoogleConhecida(endereco) {
       ligacao.write(noControle({ 40: { 1: Number(tv.ligada) } }));
       if (tv.ligada && !tv.quieta) ligacao.write(noControle({ 20: { 1: { 12: tv.app } } }));
     };
-    let passos = 0;
+    let teclado = 0;
     let guardado = Buffer.alloc(0);
     ligacao.write(noControle({ 1: { 1: 639, 2: { 1: "Modelo 55", 2: "Marca", 6: "7.1.10351" } } }));
     ligacao.on("data", (pedaco) => {
@@ -271,9 +273,11 @@ export async function abrirGoogleConhecida(endereco) {
         const veio = guardado.subarray(1, 1 + guardado[0]);
         guardado = guardado.subarray(1 + guardado[0]);
         const campo = (veio[0] & 127) | (veio[0] & 128 && veio[1] << 7);
-        if (campo >> 3 === 1 && ++passos === 1) ligacao.write(noControle({ 2: { 1: 639 } }));
-        else if (campo >> 3 === 2) comoEsta();
-        else if (campo >> 3 === 10) {
+        if (campo >> 3 === 1 && !teclado) {
+          teclado = Date.now() + MONTANDO_O_TECLADO;
+          ligacao.write(noControle({ 2: { 1: 639 } }));
+        } else if (campo >> 3 === 2) comoEsta();
+        else if (campo >> 3 === 10 && Date.now() >= teclado) {
           tv.mandou.push(`tecla ${veio[3]}`);
           if (veio[3] !== 26 || tv.tecla === "muda") continue;
           if (tv.tecla === "liga") tv.ligada = !tv.ligada;

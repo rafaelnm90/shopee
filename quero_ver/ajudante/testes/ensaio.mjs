@@ -320,7 +320,7 @@ async function parte(nome, fazer) {
     dizer("redes:", redes());
     dizer("no registro:\n" + celular.shell("logcat -d -v time -t 6000 | grep -E 'QueroVer|PackageInstaller|quero.ver.ajudante|[EF]/AndroidRuntime' | grep -v 'adbd\\|dumpsys\\|uiautomator' | tail -60 | cut -c1-260"));
     dizer("o que o Android fez com as telas dele:\n" + daTela());
-    dizer("no registro da TV:\n" + tv.shell("logcat -d -v time -t 6000 | grep -iE 'remote|uinput|PowerManager|keycode|quero.ver' | grep -v 'uiautomator\\|dumpsys' | tail -40 | cut -c1-260"));
+    dizer("no registro da TV:\n" + tv.shell("logcat -d -v time -t 6000 | grep -iE 'remote|uinput|PowerManager|keycode|quero.ver' | grep -v 'uiautomator\\|dumpsys' | tail -120 | cut -c1-260"));
     celular.foto("celular parou");
     tv.foto("tv parou");
     celular.shell("cmd statusbar collapse; input keyevent WAKEUP; wm dismiss-keyguard");
@@ -776,10 +776,13 @@ if (ligou && TRECHO === "tempo") {
   await parte("sem a leitura, o Pausar e o Dar play do cartão chegam à TV pelo controle dela", async () => {
     tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei posicao 600 --ei duracao 3000");
     await abrirOAjudante();
-    await tocarRolando(/^Pausar$/, 60);
-    await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
-    await tocarRolando(/^Dar play$/, 60);
-    await ate("a TV voltou a tocar", () => noTocador().estado === TOCANDO, 30);
+    // Mais de uma vez: a tecla que se perde na TV às vezes se perde, e às vezes não.
+    for (const vez of [1, 2, 3]) {
+      await tocarRolando(/^Pausar$/, 60);
+      await ate(`a TV pausou (${vez})`, () => noTocador().estado === EM_PAUSA, 30);
+      await tocarRolando(/^Dar play$/, 60);
+      await ate(`a TV voltou a tocar (${vez})`, () => noTocador().estado === TOCANDO, 30);
+    }
   });
 
   const lendo = await parte("ligar a leitura da Google TV: ela pergunta se permite, e o cartão passa a dizer o que está nela", async () => {

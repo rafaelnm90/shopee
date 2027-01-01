@@ -75,6 +75,8 @@ final class GoogleTv extends Android {
     private static final Mensagem SEIS_HEXA = new Mensagem().com(1, 3).com(2, 6);
 
     private static final int ESPERA_DA_TV = 10_000;
+    /** A TV monta um teclado para cada controle que se liga a ela, e a tecla que chega antes de ele ficar pronto se perde. */
+    private static final int MONTANDO_O_TECLADO = 500;
     /** Quanto o controle continua ligado depois de um pedido, para ela o atender antes de ele sumir. */
     private static final int ESPERA_DO_PEDIDO = 2000;
     private static final Pattern NOME_DA_TV = Pattern.compile("CN=((?:[^,\\\\]|\\\\.)+)");
@@ -287,6 +289,7 @@ final class GoogleTv extends Android {
                 } else if (veio.tem(LIGADA)) {
                     boolean ligada = veio.dentro(LIGADA).inteiro(1) != 0;
                     if (!ligada && acordar && !acordou) {
+                        esperar(MONTANDO_O_TECLADO);
                         resposta = tecla(LIGAR);
                         tv.setSoTimeout(ESPERA_DA_TV);
                         acordou = true;
@@ -299,6 +302,7 @@ final class GoogleTv extends Android {
             }
             if (pedido == null || !ligada(vista)) return;
             if (acordou) esperar(ACORDANDO);
+            else if (pedido.tem(TECLA)) esperar(MONTANDO_O_TECLADO);
             tv.getOutputStream().write(pedido.comTamanho());
             tv.setSoTimeout(ESPERA_DO_PEDIDO);
             while (true) Mensagem.receber(entrada);
