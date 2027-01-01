@@ -92,7 +92,7 @@ def test_a_cena_e_a_da_ia_ou_a_das_palavras_e_nunca_a_do_video_anterior(banco):
     # A mesma escolha no vídeo seguinte dá lugar à que combina com o produto; o tênis, ao laço do cadarço.
     assert cena_da_frase.escolher({"cenas": ["luz"], "gancho": SEM_BUSCA}, "Tênis feminino") == "cadarco"
     assert cena_da_frase.escolher({"cenas": ["inventada"], "gancho": SEM_BUSCA}, "Tênis feminino") != "cadarco"
-    for nome, cena in (("Cortador de legumes", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
+    for nome, cena in (("Tesoura de poda", "corte"), ("Mop giratório", "embacado"), ("Luminária de mesa", "luz"),
                        ("Calça legging", "cortina"), ("Batom matte", "camarim"), ("Chaveiro", "")):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == cena, nome
     ultimas = [cena_da_frase.escolher({"cenas": ["holofote"]}, "Chaveiro") for _ in range(12)]
@@ -104,7 +104,7 @@ def test_das_que_combinam_vai_a_que_esta_ha_mais_tempo_sem_aparecer(banco):
     textos = {"gancho": SEM_BUSCA, "cenas": ["cortina", "corte", "caixa"]}
     assert [cena_da_frase.escolher(textos, "Vestido") for _ in range(6)] == ["cortina", "corte", "caixa"] * 2
     # A que só ela faz sentido vai sempre que não é a do vídeo anterior, e o zíper, no que fecha com zíper, passa na frente.
-    assert cena_da_frase.escolher({"gancho": SEM_BUSCA, "cenas": ["corte"]}, "Faca") == "corte"
+    assert cena_da_frase.escolher({"gancho": SEM_BUSCA, "cenas": ["corte"]}, "Tesoura") == "corte"
     da_mochila = {"gancho": SEM_BUSCA, "cenas": ["luz", "ziper", "cortina"]}
     assert [cena_da_frase.escolher(da_mochila, "Mochila Escolar") for _ in range(3)] == ["ziper", "luz", "ziper"]
     assert len(db.ler_config(cena_da_frase.CHAVE, {})["usadas"]) == 10
@@ -1435,6 +1435,11 @@ def test_a_gota_as_batidas_da_palmilha_e_o_vento_soam_na_hora_deles():
     sopra, liga = forca_de("climatizador", "anull"), desenho_do_climatizador.LIGA
     assert sopra(liga, 0.08) > 3 * sopra(liga - 0.07, 0.05)
     assert sopra(0.35, 0.3) > 3 * sopra(-0.20, 0.1) and sopra(0.35, 0.3) > 3 * sopra(1.08, 0.05)
+    # Na tábua, uma batida por rodela e a raspada da faca, que acaba quando ela sai.
+    import desenho_da_tabua
+    raspa, cai = forca_de("tabua", "anull"), desenho_da_tabua.CAI + 0.86 * desenho_da_tabua.QUEDA
+    assert all(raspa(cai + desenho_da_tabua.CADA * k, 0.02) > 1.5 * raspa(cai + desenho_da_tabua.CADA * k - 0.018, 0.012) for k in (0, 1, 2))
+    assert raspa(0.25, 0.3) > 4 * raspa(-0.16, 0.05) and raspa(0.25, 0.3) > 6 * raspa(0.98, 0.04)
 
 
 def test_o_ventilador_so_liga_no_que_faz_vento_com_pas_e_grade(banco):
@@ -1557,6 +1562,49 @@ def test_o_climatizador_so_liga_no_que_refresca_por_aletas(banco):
     textos = {"cenas": ["luz", "foco"], "gancho": SEM_BUSCA, "por_cima": []}
     assert [cena_da_frase.escolher(textos, "Climatizador de Ar 16 Litros") for _ in range(4)] == ["climatizador", "luz", "climatizador", "foco"]
     assert "climatizador" in cena_da_frase.TAPAM_TUDO and '\"climatizador\"' in edicao_video.prompt_dos_textos("Climatizador de Ar")
+
+
+def test_a_tabua_so_vai_no_que_corta_ou_cozinha(banco):
+    """A tábua (01/01/2027): na faca, na tábua, no fatiador, no processador, na panela; nunca na de passar, na faca de mato nem no computador."""
+    for nome in ("Fatiador de Legumes com Lâmina Inox", "Mini Processador de Alho Elétrico", "Liquidificador 1200W", "Air Fryer 4L Antiaderente",
+                 "Ralador de Queijo Manual", "Cortador de Legumes 14 em 1", "Frigideira Antiaderente 24cm", "Pipoqueira de Micro-ondas",
+                 "Jogo de Facas 6 Peças Inox", "Tábua de Corte Bambu Grande"):
+        assert cena_da_frase.de_cozinhar(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "tabua", nome
+    for nome in ("Tábua de Passar Roupa", "Faca Tática Militar", "Ralador para os Pés", "Processador Intel i5", "Mixer de Som 4 Canais",
+                 "Cortador de Unhas", "Cortador de Plástico Filme", "Kit Comidinha de Cortar Brinquedo", "Escorredor de Louça"):
+        assert not cena_da_frase.de_cozinhar(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") != "tabua", nome
+    # Na faca e na tábua, ela é o próprio produto e vem antes; no resto da cozinha, ela se reveza com os azulejos.
+    textos = {"cenas": ["luz", "foco"], "gancho": SEM_BUSCA, "por_cima": []}
+    assert [cena_da_frase.escolher(textos, "Tábua de Corte Bambu") for _ in range(4)] == ["tabua", "luz", "tabua", "foco"]
+    db.salvar_config(cena_da_frase.CHAVE, {})
+    assert {cena_da_frase.escolher({"gancho": "Olha isso"}, "Ralador de Queijo") for _ in range(4)} == {"tabua", "azulejo"}
+    assert "tabua" in cena_da_frase.TAPAM_TUDO and '\"tabua\"' in edicao_video.prompt_dos_textos("Ralador de Queijo")
+
+
+def test_os_legumes_caem_em_volta_da_frase_e_a_faca_os_empurra_para_fora(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_tabua as desenho
+    cena, revela = _desenho(tmp_path, "tabua", cor=[40, 90, 200])
+    inteira = _no_tempo(cena, 99).astype(float)
+    # Nenhuma rodela cai em cima da frase nem da seta vermelha do app (edicao_video), e todas já caíram antes de a faca chegar.
+    for nome, x, y, raio, _giro in desenho.RODELAS:
+        for x0, y0, x1, y1 in ((110, 420, 610, 700), (62, 690, 232, 826)):
+            perto = (min(max(x, x0), x1), min(max(y, y0), y1))
+            assert numpy.hypot(x - perto[0], y - perto[1]) >= raio - 6, nome
+    assert desenho.CAI + desenho.CADA * (len(desenho.RODELAS) - 1) + desenho.QUEDA < -desenho.ANTES
+    vermelho = lambda t: int(((q := _no_tempo(cena, t).astype(int))[..., 0] - q[..., 2] > 110).sum())
+    caindo = [vermelho(revela + t) for t in (-1.37, -1.0, -0.7, -0.2)]
+    assert caindo == sorted(caindo) and caindo[-1] > 3 * max(1, caindo[0]) + 2000, caindo
+    # A faca só desce, e, atrás dela, o vídeo já é o inteiro; na frente, ainda a tábua.
+    desce = [desenho.faca_em(t) for t in (-desenho.ANTES, 0.1, 0.3, 0.5, 0.7, desenho.REVELACAO)]
+    assert desce == sorted(desce) and desce[0] < -60 and desce[-1] > 1280 + 60
+    dela, onde = cena.tabua, desenho.faca_em(0.42)
+    quadro = _na_tela(dela.no_tempo(cena.quadro, lambda tela: None, revela + 0.42)).astype(float)
+    atras, na_frente = slice(0, int(onde) - 110), slice(int(onde) + 260, 1280)
+    assert numpy.abs(quadro[atras] - inteira[atras]).mean() < 1 and numpy.abs(quadro[na_frente] - inteira[na_frente]).mean() > 40
+    # O pano vai na cor do produto; no branco, no preto e no sem cor, no vermelho de cantina.
+    assert desenho.do_pano([40, 90, 200])[2] == 176 and desenho.do_pano([240, 240, 240]) == desenho.do_pano(None) == desenho.SEM_COR
 
 
 def test_as_aletas_viram_de_cima_para_baixo_e_a_camera_passa_entre_elas(tmp_path):

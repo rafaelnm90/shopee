@@ -27,6 +27,7 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `sons/gaveta.flac` | o som da abertura da gaveta | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com a madeira e o trinco gravados do `sfx-brain-kit` 1.0.1, do npm; a gaveta que corre no trilho e a batida, feitas do zero | CC0 1.0 |
 | `sons/geladeira.flac` | o som da abertura da geladeira | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com o vidro e o botão gravados do `sfx-brain-kit` 1.0.1, do npm; a borracha que desgruda, o ar e o motor, feitos do zero | CC0 1.0 |
 | `sons/climatizador.flac` | o som da abertura do climatizador | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com o botão e o trinco gravados do `sfx-brain-kit` 1.0.1, do npm; o bipe, o motorzinho e o vento, feitos do zero | CC0 1.0 |
+| `sons/tabua.flac` | o som da abertura da tábua de corte | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com a madeira gravada do `sfx-brain-kit` 1.0.1, do npm; o tinido e a raspada da faca, feitos do zero | CC0 1.0 |
 | `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 
 Os textos das licenças: `letras/OFL.txt` (SIL Open Font License 1.1) e `APACHE-2.0.txt` (Apache License 2.0). Os emojis

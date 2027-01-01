@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
 """
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
-capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
-cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do caderno,
-do lençol do móvel, das lâmpadas do camarim, da gota na água, da palmilha que bate no chão, do ventilador que liga, da gaveta, da geladeira e
-do climatizador (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas de madeira,
-louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o da busca, o
-da conversa, o do caderno, o da água, o do ventilador, o da gaveta, o da geladeira e o do climatizador, com teclas, toques, bolhas, folha,
-livro, pingo, respingo, botões, trincos, vidro e madeira gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm; os outros são feitos
-aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta, a folha, o
+capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do cadarço,
+do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do caderno, do lençol
+do móvel, das lâmpadas do camarim, da gota na água, da palmilha que bate no chão, do ventilador que liga, da gaveta, da geladeira, do climatizador
+e da tábua de corte (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas de madeira,
+louça, vidro, pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o da busca, o da
+conversa, o do caderno, o da água, o do ventilador, o da gaveta, o da geladeira, o do climatizador e o da tábua, com teclas, toques, bolhas,
+folha, livro, pingo, respingo, botões, trincos, vidro e madeira gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm; os outros são
+feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta, a folha, o
 ponteiro, a mão, o nó, o botão, a luz, a tecla, o balão ou a capa se mexe no desenho (desenho_da_cena._com_a_persiana e _com_os_azulejos;
-desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
-desenho_da_conversa.ENTRA, LIDO e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO;
-desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE; desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA;
-desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL; desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado,
-que o som lê de lá; desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO; desenho_da_palmilha.BATE e PASSO; desenho_do_ventilador.LIGA
-e DEPRESSA, desenho_da_gaveta.ANTES e PARA, desenho_da_geladeira.abriu e desenho_do_climatizador.virou, que o som lê de lá): mudou o tempo lá,
-muda aqui.
+desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu; desenho_da_conversa.ENTRA, LIDO
+e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO; desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE;
+desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA; desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL;
+desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado, que o som lê de lá; desenho_do_caderno.VIRA;
+desenho_do_camarim.ANTES e PASSO; desenho_da_palmilha.BATE e PASSO; desenho_do_ventilador.LIGA e DEPRESSA, desenho_da_gaveta.ANTES e PARA,
+desenho_da_geladeira.abriu, desenho_do_climatizador.virou e desenho_da_tabua.faca_em, que o som lê de lá): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
@@ -843,6 +842,39 @@ def climatizador(pacote):
     return np.tanh(som * 1.1) * np.clip((t - t[0]) / 0.01, 0, 1) * np.clip((t[-1] - t) / 0.12, 0, 1)
 
 
+ANTES_DA_TABUA = 1.40                           # s do som antes da revelação: as rodelas que caem (cena_da_frase.SONS)
+
+
+def tabua(pacote):
+    """As rodelas que caem na madeira, uma a uma, o aço que encosta e a faca que raspa a tábua, no andar do desenho."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import desenho_da_tabua as desenho
+
+    dura = ANTES_DA_TABUA + desenho.REVELACAO + 0.10
+    t = np.arange(int(dura * R)) / R - ANTES_DA_TABUA
+    som, s = np.zeros(len(t)), np.arange(int(0.09 * R)) / R
+    madeira = gravado(pacote, "foley", "foley-wood-touch")
+    for k, (_nome, _x, _y, raio, _giro) in enumerate(desenho.RODELAS):
+        bate = ANTES_DA_TABUA + desenho.CAI + desenho.CADA * k + 0.86 * desenho.QUEDA
+        # A rodela maior cai mais grave e mais forte; por cima da madeira, o estalinho molhado dela.
+        por(som, curta(no_tom(madeira, 1.55 - raio / 105 + 0.05 * (k % 3)), 0.09), bate, 0.16 + raio / 330)
+        molhado = _no_pico(filtrado(SORTE.standard_normal(len(s)), 700, 3400)) * np.exp(-s / 0.012)
+        por(som, molhado, bate, 0.06 + raio / 900)
+    # O aço que encosta: o tinido fino, que some depressa.
+    u = np.arange(int(0.42 * R)) / R
+    tons = ((3140, 1.0, 0.085), (4730, 0.6, 0.060), (7050, 0.35, 0.040))
+    tinido = sum(v * np.sin(2 * np.pi * f * u + f) * np.exp(-u / some) for f, v, some in tons)
+    por(som, tinido * np.clip(u / 0.004, 0, 1), ANTES_DA_TABUA - 0.03, 0.10)
+    # A raspada: o chiado do fio na madeira, tão forte quanto a faca corre, e tremido pelos veios.
+    anda = np.array([desenho.faca_em(float(v)) for v in t[::240]])
+    corre = np.interp(t, t[::240], _no_pico(np.gradient(anda)).clip(0)) * ((t > -desenho.ANTES) & (t < desenho.RASPA * desenho.REVELACAO))
+    corre = np.convolve(corre, np.hanning(1201) / np.hanning(1201).sum(), "same")
+    veios = 0.82 + 0.18 * np.sin(2 * np.pi * np.interp(t, t[::240], anda) / 21)
+    for de, ate, volume, vem in ((260, 1100, 0.34, 1.0), (1100, 4200, 0.50, 1.2), (4200, 9000, 0.16, 1.6)):
+        som += _no_pico(filtrado(SORTE.standard_normal(len(t)), de, ate)) * volume * corre ** vem * veios
+    return som * np.clip((t - t[0]) / 0.01, 0, 1) * np.clip((t[-1] - t) / 0.10, 0, 1)
+
+
 def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
@@ -850,11 +882,11 @@ def main(pacote, pasta, das_teclas="", so_este=""):
                       ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno),
                       ("lencol", lencol), ("busca", busca), ("conversa", conversa), ("camarim", camarim), ("agua", agua),
                       ("palmilha", palmilha), ("ventilador", ventilador), ("gaveta", gaveta),
-                      ("geladeira", geladeira), ("climatizador", climatizador)):
+                      ("geladeira", geladeira), ("climatizador", climatizador), ("tabua", tabua)):
         if so_este not in ("", nome):
             continue
         som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua, ventilador, gaveta, geladeira,
-                                  climatizador) else pacote)
+                                  climatizador, tabua) else pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
             arquivo.setnchannels(1)
