@@ -86,7 +86,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # "alto-amostras" procura, nos próximos vídeos da fonte (com "quais" = quantos; 60 sem ele), a foto que o criador deixou parada
 # no alto, pergunta à IA se dá para tirá-la e põe nos casos o antes e o depois (tira_do_alto.py), do mesmo jeito.
 # "defeitos-contar" conta quantos dos próximos vídeos da fonte (com "quais" = quantos; 40 sem ele) já vêm cheios de defeitos e
-# seriam pulados (defeitos_da_origem.py), do mesmo jeito e só com números.
+# seriam pulados (defeitos_da_origem.py), do mesmo jeito e só com números. Com "ritmo 50" em "quais", diz quantos dos 50 próximos da fonte,
+# do pack e da busca dos campeões têm o ritmo dos feitos por IA e põe nos casos uma folha de quadros de cada um.
 # "vozes-para-o-claude" grava, com a voz do Google e só pela chave grátis do servidor, as falas que o Claude escreveu
 # para a narração de uma edição com a skill (cifradas em "dados", narracao_shopee_video.py cifrar-falas) e as põe nos
 # casos, que o casos_robo.yml leva cifrados de volta (pedido do Rafael de 20/12/2026). O log diz só o modelo, as vozes e

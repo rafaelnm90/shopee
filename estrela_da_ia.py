@@ -9,7 +9,8 @@ vídeo não a viu num colar de 28/12/2026. Usado pelo assistente_shopee_video, t
 Como acha: em vários quadros, o canto sem o que muda devagar (o fundo borrado sai), comparado com o desenho da estrela em cada tamanho.
 Ela está sempre no mesmo lugar e clareia o que há embaixo; o brilho e a estampa do produto andam com a câmera. Nos 59 vídeos de origem
 medidos em 28/12/2026, a única nota alta (0,95) foi a de uma estrela de verdade, e a maior das outras, 0,71; desenhada por cima deles,
-ela foi achada em 53, e nos outros o fundo claro ou parado a escondia.
+ela foi achada em 53, e nos outros o fundo claro ou parado a escondia. No ponto e no tamanho em que a ferramenta a desenha, uma
+nota menor já basta (LUGAR_DELA, NOTA_NO_LUGAR).
 
 Programa à parte, com prioridade baixa, para o OpenCV ficar fora da memória dos robôs:
 
