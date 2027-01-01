@@ -970,7 +970,8 @@ if (ligou && TRECHO === "tempo") {
     // A TV emulada do Android 13 em diante fica no cabo: não tem nome a contar, e o que o celular pôs continua ali.
     const estado = tv.shell("cmd wifi status | grep connected");
     const dela = estado.includes("not connected") ? undefined : "AndroidWifi";
-    conferir(`no cartão, o nome do Wi-Fi (${estado})`, naFicha("wifi") === dela && /\| Wi-Fi AndroidWifi \|/.test(celular.escrito()), naFicha("wifi"), celular.escrito());
+    const noCartao = await rolarAte(/^Wi-Fi AndroidWifi$/).catch(() => null);
+    conferir(`no cartão, o nome do Wi-Fi (${estado})`, naFicha("wifi") === dela && noCartao, naFicha("wifi"), celular.escrito());
   });
 
   if (lendo) await parte("as teclas do aviso e do cartão chegam à TV, e a conta vai junto", async () => {
