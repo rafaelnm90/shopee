@@ -109,7 +109,8 @@ CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE:
 
 # --- A frase ---
 
-SERIFA = "PlayfairDisplay-Italic.ttf"
+# A Playfair Display inclinada, com os números na altura das maiúsculas: nos dela, baixos, o 40 parecia "4o", e o 10, letras.
+SERIFA = "SerifaDaFrase-Italic.ttf"
 MIUDA = "Montserrat-SemiBold.ttf"
 TOPO_DA_FRASE = 146                     # nada dela embaixo da busca do app
 MEIO_DA_FRASE = 522                     # o centro dela na altura: 41% da tela, longe da seta e do que o app cobre

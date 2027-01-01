@@ -11,7 +11,7 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `letras/Caprasimo-Regular.ttf` | a letra Caprasimo (as fotos dos canais) | The Caprasimo Project Authors (docrepair-fonts/caprasimo-fonts) | SIL Open Font License 1.1 |
 | `letras/Poppins-ExtraBold.ttf` | a letra Poppins | The Poppins Project Authors (itfoundry/Poppins) | SIL Open Font License 1.1 |
 | `letras/LuckiestGuy-Regular.ttf` | a letra Luckiest Guy | Astigmatic (google/fonts) | Apache License 2.0 |
-| `letras/PlayfairDisplay-Italic.ttf` | a letra Playfair Display, inclinada (a frase do começo) | The Playfair Display Project Authors (clauseggers/Playfair-Display) | SIL Open Font License 1.1 |
+| `letras/SerifaDaFrase-Italic.ttf` | a letra Playfair Display, inclinada, com os números na altura das maiúsculas (a frase do começo); com outro nome, como a licença pede da letra mudada | The Playfair Display Project Authors (clauseggers/Playfair-Display) | SIL Open Font License 1.1 |
 | `letras/Montserrat-SemiBold.ttf` | a letra Montserrat, só no peso 600 e com as letras do latim | The Montserrat Project Authors (JulietaUla/Montserrat) | SIL Open Font License 1.1 |
 | `emojis/*.png` | os emojis Noto, do Google | googlefonts/noto-emoji, pelo pacote `@iconify-json/noto` | Apache License 2.0 |
 | `tecido.npz` e `lencol.npz` | o movimento do pano ao vento e o do lençol puxado do móvel | calculado por nós (`.claude/scripts/gerar_tecido.py`) | nosso |

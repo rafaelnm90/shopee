@@ -2421,6 +2421,16 @@ def test_a_abertura_e_o_video_tocam_a_mesma_musica(monkeypatch, banco, tmp_path)
     assert max(parecidos) > 0.8
 
 
+def test_os_numeros_da_frase_tem_a_altura_das_letras_grandes():
+    """Na letra da frase, o "40" parecia um "4o" (01/01/2027): cada número chega à altura das maiúsculas e para na linha delas."""
+    import desenho_da_cena
+    fonte = desenho_da_cena._fonte(desenho_da_cena.SERIFA, 200)
+    _, alto, _, pe = fonte.getbbox("H")
+    for numero in "0123456789":
+        _, topo, _, fim = fonte.getbbox(numero)
+        assert abs(topo - alto) <= 12 and abs(fim - pe) <= 12, numero
+
+
 def test_a_ia_escolhe_a_cena_com_os_textos():
     pedido = edicao_video.prompt_dos_textos("Vestido")
     assert "\"cenas\": como a imagem se revela" in pedido and "\"cenas\": [\"...\"]" in pedido
