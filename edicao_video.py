@@ -1853,6 +1853,12 @@ PROCESSO_DA_FRASE_DA_CAPA = "edição do vídeo: frase da capa"
 PALAVRAS_DA_CAPA = (2, 5)
 COMECO_IGUAL = 3                    # letras do começo, pelo menos, iguais às de uma palavra do nome
 OPCOES_DA_CAPA = 3                  # com um jeito só, 16 de 30 frases passavam das 24 letras e pediam a IA de novo (25/12/2026)
+# "Garrafão térmico 5 litros" tem 25 letras, e a capa saiu "Garrafão térmico bom" (01/01/2027): a medida por extenso encurta, e o
+# elogio do fim, que não diz nada do produto, sai.
+MEDIDAS_CURTAS = (("litros?", "L"), ("mililitros?", "ml"), ("cent[íi]metros?", "cm"), ("metros?", "m"), ("quilos?", "kg"))
+ELOGIO_VAZIO = {"bom", "boa", "bons", "boas", "otimo", "otima", "otimos", "otimas", "perfeito", "perfeita", "perfeitos", "perfeitas",
+                "incrivel", "incriveis", "top"}
+SO_COM_O_ELOGIO = {"muito", "super", "bem", "mais", "tao"}
 SEM_FRASE = "sem frase"
 LONGA_DEMAIS = f"mais de {MAXIMO_DA_CAPA} letras"
 FORA_DAS_PALAVRAS = f"fora de {PALAVRAS_DA_CAPA[0]} a {PALAVRAS_DA_CAPA[1]} palavras"
@@ -3696,16 +3702,20 @@ def _mesmo_comeco(palavra, outra):
     return comum >= COMECO_IGUAL and comum >= min(len(palavra), len(outra)) - 1
 
 
-def comeca_pelo_produto(frase, nome):
+def comeca_pelo_produto(frase, nome, anuncio=""):
     """
     A frase começa pelo que é o produto (P122)? A 1ª palavra dela, sem artigo nem número na
-    frente, tem o mesmo começo de uma palavra do nome (_mesmo_comeco). Sem o nome, sim.
+    frente, tem o mesmo começo de uma palavra do nome (_mesmo_comeco) ou da 1ª do nome do anúncio, que é o que
+    ele é: "Cortador de filme", no anúncio do cortador que a IA chamou de "Dispenser Papel Filme", dava lugar a
+    "Dispenser de papel" (01/01/2027). Sem o nome, sim.
     """
     do_nome = [p for p in _sem_acento(nome) if len(p) >= COMECO_IGUAL and p not in PALAVRAS_DE_LIGACAO]
     if not do_nome:
         return True
+    do_anuncio = next((p for p in _sem_acento(anuncio) if len(p) >= COMECO_IGUAL and p not in PALAVRAS_DE_LIGACAO | {"kit"}
+                       and not p[0].isdigit()), None)
     primeira = next((p for p in _sem_acento(frase) if p not in PALAVRAS_DE_LIGACAO and not p.isdigit()), "")
-    return any(_mesmo_comeco(primeira, palavra) for palavra in do_nome)
+    return any(_mesmo_comeco(primeira, palavra) for palavra in do_nome + [do_anuncio] * bool(do_anuncio))
 
 
 # Nenhum texto nosso fala de preço, desconto ou promoção (P80), nem inventa pressa: o pedido já proíbe, e mesmo assim, nas
@@ -4216,7 +4226,7 @@ def _sem_marca_nos_textos(textos, marcas):
     return textos
 
 
-def por_que_a_frase_nao_serve(frase, nome, marcas=()):
+def por_que_a_frase_nao_serve(frase, nome, marcas=(), anuncio=""):
     """O porquê fixo da frase da capa (já limpa) não seguir a regra (P122 e P345 1); "" quando ela segue."""
     if not frase:
         return SEM_FRASE
@@ -4230,25 +4240,38 @@ def por_que_a_frase_nao_serve(frase, nome, marcas=()):
         return COM_PROMOCAO
     if promessas.promessa(frase, nome) or promessas.sem_prova(frase, nome):
         return promessas.promessa(frase, nome) or promessas.AFIRMA_SEM_PROVA
-    if not comeca_pelo_produto(frase, nome):
+    if not comeca_pelo_produto(frase, nome, anuncio):
         return SEM_O_PRODUTO
     return ""
 
 
-def _frase_que_serve(bruto, nome, marcas=()):
+def _enxuta(frase):
+    """A frase da capa sem o elogio vazio do fim e, maior que o limite, com a medida curta ("5 litros", "5L")."""
+    palavras = frase.split()
+    while palavras and (_sem_acento(palavras[-1]) or [""])[0] in ELOGIO_VAZIO:
+        palavras.pop()
+        while palavras and _sem_acento(palavras[-1]) and _sem_acento(palavras[-1])[0] in PALAVRAS_DE_LIGACAO | SO_COM_O_ELOGIO:
+            palavras.pop()
+    frase = " ".join(palavras)
+    for medida, curta in MEDIDAS_CURTAS if len(frase) > MAXIMO_DA_CAPA else ():
+        frase = re.sub(rf"(\d) ?{medida}\b", rf"\g<1>{curta}", frase, flags=re.I)
+    return frase
+
+
+def _frase_que_serve(bruto, nome, marcas=(), anuncio=""):
     """
-    (frase, porquê) da frase da capa que veio da IA: a frase limpa e "" quando ela segue a regra;
+    (frase, porquê) da frase da capa que veio da IA: a frase limpa (_enxuta) e "" quando ela segue a regra;
     senão, o porquê fixo. Com letra que não existe no português, a IA corrige uma vez
     (_texto_certo); a frase maior que o limite não é cortada (cortada, perderia o sentido).
     """
-    frase = _so_letras(bruto, 10 ** 6)
-    porque = por_que_a_frase_nao_serve(frase, nome, marcas)
+    frase = _enxuta(_so_letras(bruto, 10 ** 6))
+    porque = por_que_a_frase_nao_serve(frase, nome, marcas, anuncio)
     if porque:
         return frase, porque
     certa = _texto_certo(frase, MAXIMO_DA_CAPA)
     if not certa:
         return frase, LETRA_FORA
-    return certa, por_que_a_frase_nao_serve(certa, nome, marcas)
+    return certa, por_que_a_frase_nao_serve(certa, nome, marcas, anuncio)
 
 
 def _explicacao_para_a_ia(frase, porque, marcas=()):
@@ -4284,7 +4307,7 @@ def _pedir_a_frase_de_novo(textos, frase, porque, marcas=()):
     return linhas[0].strip("\"'“”").rstrip(".") if linhas else ""
 
 
-def _com_a_frase_da_capa(bruto, textos, marcas=()):
+def _com_a_frase_da_capa(bruto, textos, marcas=(), anuncio=""):
     """
     Põe em textos["capa"] a frase da capa (P122): dos jeitos que a IA escreveu (bruto, a lista ou um só), o 1º que
     segue a regra (por_que_a_frase_nao_serve), com o número dele em textos["capa_opcao"] quando não é o 1º. Sem nenhum,
@@ -4296,7 +4319,7 @@ def _com_a_frase_da_capa(bruto, textos, marcas=()):
     opcoes = [str(opcao or "") for opcao in (bruto if isinstance(bruto, list) else [bruto])][:OPCOES_DA_CAPA] or [""]
     recusadas = []
     for numero, opcao in enumerate(opcoes, 1):
-        frase, porque = _frase_que_serve(opcao, nome, marcas)
+        frase, porque = _frase_que_serve(opcao, nome, marcas, anuncio)
         if not porque:
             textos.update({"capa": frase}, **({"capa_opcao": numero} if numero > 1 else {}))
             return textos
@@ -4305,7 +4328,7 @@ def _com_a_frase_da_capa(bruto, textos, marcas=()):
     textos["capa_de_novo"] = porque
     # Sem o nome nem a vantagem, a IA não teria de onde tirar a frase: sem pedir de novo.
     pedida = _pedir_a_frase_de_novo(textos, frase, porque, marcas) if nome or textos.get("vantagem") else ""
-    nova, porque_da_nova = _frase_que_serve(pedida, nome, marcas)
+    nova, porque_da_nova = _frase_que_serve(pedida, nome, marcas, anuncio)
     if porque_da_nova:
         textos["sem_a_capa"] = porque_da_nova
     else:
@@ -4467,7 +4490,7 @@ def textos_da_tela(video, nome, lado=MINIATURA_A_DIREITA, cupom="", formula=None
         opcoes = None if frase else ao_lado.submit(contextvars.copy_context().run, opcoes_da_frase_do_comeco,
                                                    textos.get("nome") or nome, dados, bool(formula), video)
         ao_lado.shutdown(wait=False)
-        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(dados.get("capa"), textos, marcas), marcas)
+        textos = _sem_marca_nos_textos(_com_a_frase_da_capa(dados.get("capa"), textos, marcas, nome), marcas)
         visto = str(dados.get("mostra") or "")
         textos = _sem_promessa_nos_textos(_sem_promocao_nos_textos(textos, cupom), nome, visto)
         # Sem a miniatura, o canto dela não precisa da 2ª pergunta.
@@ -7246,7 +7269,7 @@ def fazer_as_amostras_dos_textos():
         feitas.append({
             "produto": nome, "formula": formula, "segundos": round(time.monotonic() - comeco, 1),
             **{chave: str(dados.get(chave) or "") for chave in ("mostra", "dor", *MAXIMOS_DOS_TEXTOS) if chave != "capa"},
-            "capa": _com_a_frase_da_capa(dados.get("capa"), {"nome": generico}, marcas).get("capa", ""), "capas": dados.get("capa"),
+            "capa": _com_a_frase_da_capa(dados.get("capa"), {"nome": generico}, marcas, nome).get("capa", ""), "capas": dados.get("capa"),
             "cenas": cena_da_frase.da_resposta(dados),
             "opcoes": [[opcao, por_que_a_frase_do_comeco_nao_serve(opcao, f"{nome} {generico}", formula, marcas)]
                        for opcao in opcoes]})
