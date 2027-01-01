@@ -1639,12 +1639,13 @@ def marca_de_ia(caminho):
 
 
 # A ferramenta de IA faz o vídeo a 24 quadros por segundo, e o celular grava a 30. O editor por onde ele passa o põe numa linha de 30: ou
-# sem repetir nada, e a média continua 24, ou com um quadro repetido a cada cinco. O de câmera, a 25, repete um a cada seis. Medido em
-# 01/01/2027 em 29 vídeos da fonte, olhados um a um: 12 dos 14 feitos por IA nasceram a 24, e nenhum dos 15 filmados.
-RITMO_DE_24, REPETE_A_CADA = (23.4, 24.6), (4.7, 5.3)
-# O quadro repetido muda até esta parte do que mudam os dois vizinhos, que precisam se mexer; o salto maior entre dois repetidos é um
-# corte ou uma cena parada. Juntos, os trechos nesse ritmo precisam dar pelo menos esta parte do vídeo.
-QUADRO_REPETIDO, VIZINHO_SE_MEXE, MAIOR_SALTO, PARTE_NO_RITMO = 0.25, 0.3, 7, 0.3
+# sem repetir nada, e a média continua 24, ou com um quadro repetido a cada cinco (com um quadro a menos depois disso, a seis e a quatro).
+# O de outra câmera repete noutro passo, como o de 25, a cada seis. Medido em 01/01/2027 nos vídeos do servidor, olhados um a um: dos 35
+# que nasceram a 24, 34 eram de IA, e um, de um vestido no espelho, deixa dúvida; dos mais de 70 filmados, nenhum.
+RITMO_DE_24, REPETE_A_CADA = (23.4, 24.6), 5
+# O quadro repetido muda até esta parte do que mudam os dois vizinhos, que precisam se mexer. Com pelo menos tantos repetidos, esta parte
+# deles tem de cair a um múltiplo de cinco quadros do seguinte ou do outro depois dele: nos de IA foram 97% ou mais, e, nos filmados, até 23%.
+QUADRO_REPETIDO, VIZINHO_SE_MEXE, REPETIDOS_NO_MINIMO, PARTE_NO_PASSO = 0.25, 0.3, 8, 0.9
 SEGUNDOS_DO_RITMO = 30
 
 
@@ -1672,12 +1673,14 @@ def _ritmo_de_24(caminho, timeout):
 
 
 def _repete_como_24(muda):
-    """Os quadros repetidos no meio do movimento vêm, em média, a cada cinco? muda: o quanto cada quadro é diferente do anterior."""
+    """Os quadros repetidos no meio do movimento vêm a cada cinco? muda: o quanto cada quadro é diferente do anterior."""
     import numpy
     vizinhos = numpy.minimum(muda[:-2], muda[2:])
-    saltos = numpy.diff(numpy.flatnonzero((muda[1:-1] <= QUADRO_REPETIDO * vizinhos) & (vizinhos >= VIZINHO_SE_MEXE)))
-    saltos = saltos[saltos <= MAIOR_SALTO]
-    return bool(saltos.sum() >= PARTE_NO_RITMO * len(muda) and REPETE_A_CADA[0] <= saltos.mean() <= REPETE_A_CADA[1])
+    onde = numpy.flatnonzero((muda[1:-1] <= QUADRO_REPETIDO * vizinhos) & (vizinhos >= VIZINHO_SE_MEXE))
+    if len(onde) < REPETIDOS_NO_MINIMO:
+        return False
+    no_passo = [any((seguinte - este) % REPETE_A_CADA == 0 for seguinte in onde[lugar + 1:lugar + 3]) for lugar, este in enumerate(onde[:-1])]
+    return sum(no_passo) / len(no_passo) >= PARTE_NO_PASSO
 
 
 def com_a_marca_do_comercial(origem, destino):

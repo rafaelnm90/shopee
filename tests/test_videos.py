@@ -1312,7 +1312,10 @@ def test_o_arquivo_que_nao_abre_nao_diz_que_nasceu_a_24(tmp_path):
 @pytest.mark.parametrize("saltos, nasceu", [
     ([5] * 20, True), ([6, 4] * 10, True),              # o gabinete de 01/01/2027, que perdeu quadros em outro editor
     ([5] * 12 + [18] + [5] * 12, True),                 # com uma cena parada no meio
-    ([6] * 20, False), ([3, 3, 3, 25] * 5, False), ([5] * 3 + [60], False), ([], False)])
+    ([10, 5, 25, 5, 15, 5, 20, 5], True),               # o que quase não se mexe, e só alguns repetidos aparecem
+    ([6] * 20, False), ([6, 12] * 10, False),           # os filmados a 25
+    ([6, 3, 5, 4, 7] * 8, False),                       # o filmado que repete sem passo certo (as placas do pack)
+    ([5] * 3 + [60], False), ([], False)])
 def test_o_repetido_a_cada_cinco_quadros_diz_que_o_video_nasceu_a_24(saltos, nasceu):
     np = pytest.importorskip("numpy")
     muda = np.full(sum(saltos) + 12, 3.0)

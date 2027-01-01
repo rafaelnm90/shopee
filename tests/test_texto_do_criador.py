@@ -266,3 +266,18 @@ def test_o_leitor_de_verdade_le_so_o_canto_e_so_depois_da_hora(tmp_path, monkeyp
     direita, embaixo = (66.0, 91.0, 11.7, 25.8), (66.0, 91.0, 60.0, 75.0)
     assert tc.no_lugar(video, direita) == pytest.approx(2.0, abs=0.5)
     assert tc.no_lugar(video, embaixo) == 0 and tc.no_lugar(video, direita, desde=2.5) == 0
+
+
+def test_o_video_que_nasceu_a_24_liga_o_rotulo_de_ia(monkeypatch, tmp_path):
+    # A raquete, o gabinete e o vestido (01/01/2027): feitos por IA, sem a estrela e sem o aviso, iam como filmados.
+    import assistente_shopee_video as asv
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"de ia")
+    anotados = []
+    monkeypatch.setattr(asv.registro_processos, "registrar", lambda *a, **k: anotados.append(a[2]))
+    monkeypatch.setattr(asv.videos, "nasceu_a_24", lambda caminho: caminho == str(video))
+    textos = asv.com_a_marca_de_ia({"feito_por_ia": False, "sinal_ia": ""}, str(video))
+    assert textos == {"feito_por_ia": True, "sinal_ia": asv.SINAL_DO_RITMO} and anotados == ["pelos 24 quadros por segundo"]
+    # O aviso que o criador escreveu diz antes.
+    monkeypatch.setattr(tc, "avisa_que_e_de_ia", lambda caminho: True)
+    assert asv.sinal_de_ia(str(video)) == asv.SINAL_DO_AVISO

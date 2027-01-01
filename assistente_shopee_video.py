@@ -1669,25 +1669,28 @@ def logo_que_tira(textos, fonte):
 # PROMPT) e, desde 23/12/2026, também a marca que a ferramenta grava no arquivo (videos.marca_de_ia): os vídeos de IA de
 # agora parecem filmados, e ela deixou passar um com o disco da serra trocado. Desde 28/12/2026, também a estrela que a ferramenta do
 # Google desenha no canto da imagem (estrela_da_ia), que fica quando o vídeo passa por um editor. Desde 31/12/2026, também o aviso que o
-# próprio criador escreve ("Feito por IA", texto_do_criador). Decisões do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
+# próprio criador escreve ("Feito por IA", texto_do_criador). Desde 01/01/2027, também o ritmo de 24 quadros por segundo em que ele
+# nasceu (videos.nasceu_a_24). Decisões do Claude pela P449 1: DECISOES.md, Shopee Vídeo.
 PROCESSO_DO_FEITO_POR_IA = "vídeo da fonte: feito por IA"
 SINAL_DO_ARQUIVO = "o arquivo do vídeo traz a marca da ferramenta de IA que o fez"
 SINAL_DA_ESTRELA = "o canto da imagem traz a estrela da ferramenta de IA que o fez"
 SINAL_DO_AVISO = "o criador escreveu no próprio vídeo que ele foi feito por IA"
+SINAL_DO_RITMO = "o vídeo nasceu a 24 quadros por segundo, como os que uma IA faz (o celular grava a 30)"
 SINAIS_NO_REGISTRO = {SINAL_DO_ARQUIVO: "pela marca no arquivo", SINAL_DA_ESTRELA: "pela estrela na imagem",
-                      SINAL_DO_AVISO: "pelo aviso escrito no vídeo"}
+                      SINAL_DO_AVISO: "pelo aviso escrito no vídeo", SINAL_DO_RITMO: "pelos 24 quadros por segundo"}
 
 
 def sinal_de_ia(arquivo):
     """
-    O que mostra, no próprio vídeo, que uma IA o fez (SINAL_DO_ARQUIVO, SINAL_DA_ESTRELA ou SINAL_DO_AVISO), sem perguntar à IA que olha
-    a imagem; "" sem nada. Cada medida é feita uma vez por arquivo.
+    O que mostra, no próprio vídeo, que uma IA o fez (SINAIS_NO_REGISTRO), sem perguntar à IA que olha a imagem; "" sem nada. Cada medida
+    é feita uma vez por arquivo.
     """
     if videos.marca_de_ia(arquivo):
         return SINAL_DO_ARQUIVO
-    with ThreadPoolExecutor(1) as ao_lado:
-        aviso = ao_lado.submit(texto_do_criador.avisa_que_e_de_ia, arquivo)
-        return SINAL_DA_ESTRELA if estrela_da_ia.no_video(arquivo) else SINAL_DO_AVISO if aviso.result() else ""
+    with ThreadPoolExecutor(2) as ao_lado:
+        aviso, ritmo = ao_lado.submit(texto_do_criador.avisa_que_e_de_ia, arquivo), ao_lado.submit(videos.nasceu_a_24, arquivo)
+        return (SINAL_DA_ESTRELA if estrela_da_ia.no_video(arquivo) else SINAL_DO_AVISO if aviso.result()
+                else SINAL_DO_RITMO if ritmo.result() else "")
 
 
 def marca_do_rosto(textos):
