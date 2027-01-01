@@ -140,6 +140,9 @@ FORA_DO_PACOTE = "[mensagem com dado de acesso, fora do pacote]"
 # A chave de ligar e desligar da tela do app, nos passos do modo assistente ("desligue Permitir a reutilização (a 1ª
 # chave)"), não é dado de acesso: sem isto, os passos de cada vídeo ficavam fora do pacote (22/12/2026).
 CHAVE_DE_TELA = "(a 1ª chave)"
+# A chave colada sozinha, sem a palavra ao lado (a da Shopee, a do Google, a da Apify): letras e números seguidos, fora de um link.
+UMA_CHAVE = re.compile(r"(?<![\w-])(?=[\w-]*[A-Za-z])(?=[\w-]*\d)[\w-]{24,}(?![\w-])")
+UM_LINK = re.compile(r"\S*(?:://|www\.|\w\.[a-z]{2,}/)\S*", re.IGNORECASE)
 # O e-mail mandado sozinho é a resposta a uma pergunta de login.
 SO_UM_EMAIL = re.compile(r"\S+@\S+\.\S+")
 
@@ -274,7 +277,8 @@ SEM_AS_MEDIDAS = re.compile(r"vídeo de 0 s|vídeo de \d+ s, (?:320x320|1x1),")
 def resumir(mensagem, id_do_rafael=None, nomes_dos_topicos=None, no_privado=False):
     """A mensagem do Telegram no que o Claude precisa ver, em texto simples."""
     texto = (getattr(mensagem, "message", None) or "").strip()
-    if no_privado and (DADO_DE_ACESSO.search(texto.replace(CHAVE_DE_TELA, "")) or SO_UM_EMAIL.fullmatch(texto)):
+    if no_privado and (DADO_DE_ACESSO.search(texto.replace(CHAVE_DE_TELA, "")) or SO_UM_EMAIL.fullmatch(texto)
+                       or UMA_CHAVE.search(UM_LINK.sub(" ", texto))):
         texto = FORA_DO_PACOTE
     limite = LETRAS_DO_TEXTO
     if no_privado:
