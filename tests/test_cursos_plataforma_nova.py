@@ -1714,6 +1714,14 @@ def test_a_aula_que_so_abre_depois_do_curso_acorda_a_madrugada_sozinha(bm, monke
     cursos_robo._mudar_o_curso(30, lambda dados: dados["lista"][1].update(gravada_em="2027-01-24 02:10:00"))
     with em("2027-01-25 01:00"):
         assert not cursos_robo.pode_comecar_a_noite() and cursos_robo.horario_do_robo(0, 24) == (0, 24)
+    # A que repete o vídeo de outro curso e também só abriu depois: a madrugada é dela até a conferência, e a igual no segundo não a segura.
+    repete = {"modulo": "M", "nome": "Três", "segundos": 300, "tipo": nova.VIDEO, nova.PRESA_ATE: "2027-01-20 10:55:00", nova.FORA: "no curso 2"}
+    cursos_robo._mudar_o_curso(30, lambda dados: dados["lista"].append(repete))
+    with em("2027-01-25 01:00"):
+        assert cursos_robo.pode_comecar_a_noite() and cursos_robo.horario_do_robo(0, 24) == (4, 24)
+    cursos_robo._mudar_o_curso(30, lambda dados: dados["lista"][2].update(exata=300))
+    with em("2027-01-26 01:00"):
+        assert not cursos_robo.pode_comecar_a_noite() and cursos_robo.horario_do_robo(0, 24) == (0, 24)
 
 
 def test_a_lista_do_curso_seguinte_espera_as_aulas_que_faltam_do_curso_da_vez(bm):

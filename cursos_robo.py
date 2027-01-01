@@ -7404,13 +7404,17 @@ ABREM_DEPOIS_DO_CURSO = ("2027-01-24 00:00:00", "2027-02-01 00:00:00")
 
 
 def aula_que_abriu(agora=None):
-    """Nos dias de ABREM_DEPOIS_DO_CURSO, falta gravar alguma aula que a plataforma soltou depois (PRESA_ATE, dos cursos da plataforma nova)?"""
+    """
+    Nos dias de ABREM_DEPOIS_DO_CURSO, falta gravar alguma aula que a plataforma soltou depois (PRESA_ATE, dos cursos da plataforma nova)?
+    A que repete o vídeo de outro curso falta só até ser conferida: a igual no segundo não é gravada, e a madrugada volta a ser do robô.
+    """
     momento, (desde, ate) = _texto(_agora(agora)), ABREM_DEPOIS_DO_CURSO
     if not desde <= momento < ate:
         return False
     import cursos_plataforma_nova as nova   # aqui dentro: ela importa este módulo
     mapa = mapa_das_aulas()
     return any(aula.get(nova.PRESA_ATE) and not nova.presa(aula, agora) and not aula.get("gravada_em") and not aula.get("vista_em")
+               and not (aula.get(nova.FORA) and aula.get("exata"))
                for numero in nova.ORDEM for aula in lista_do_curso(numero, mapa))
 
 
