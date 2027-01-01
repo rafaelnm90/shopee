@@ -353,8 +353,6 @@ GRUPO_VIRAL_ID = -1003932482573
 LINK_GRUPO_VIRAL = "https://t.me/acervo_viral_shopee"
 LINK_GRUPO_PUBLICO = "https://t.me/GrupoPublicoAfiliados"
 LINK_CANAL_ACHADINHOS = "https://t.me/centraldeachadinhosvip"
-SHOPEE_APP_ID = os.getenv('SHOPEE_APP_ID')
-SHOPEE_APP_SECRET = os.getenv('SHOPEE_APP_SECRET')
 
 # Número da próxima postagem do canal principal (contador.txt).
 def ler_contador():
@@ -9136,11 +9134,11 @@ _relatorio_completo = True
 async def buscar_dados_financeiros_shopee(dias_retroativos=30):
     """
     Relatório de conversões da API de afiliados dos últimos dias_retroativos dias,
-    em fatias de 30 (o limite da API é 31). None sem as chaves no .env.
+    em fatias de 30 (o limite da API é 31). None sem as chaves da conta.
     """
     global _relatorio_completo
-    if not SHOPEE_APP_ID or not SHOPEE_APP_SECRET:
-        logger.warning("⏳ [API Shopee] Chaves financeiras ausentes no .env.")
+    if not all(api_shopee.credenciais()):
+        logger.warning("⏳ [API Shopee] Chaves financeiras ausentes.")
         return None
         
     from datetime import timedelta
@@ -9168,16 +9166,7 @@ async def buscar_dados_financeiros_shopee(dias_retroativos=30):
             }
         }
         
-        payload_json = json.dumps(payload, separators=(',', ':'))
-        timestamp = int(time.time())
-        
-        fator_base = f"{SHOPEE_APP_ID}{timestamp}{payload_json}{SHOPEE_APP_SECRET}"
-        assinatura = hashlib.sha256(fator_base.encode('utf-8')).hexdigest()
-        
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"SHA256 Credential={SHOPEE_APP_ID}, Timestamp={timestamp}, Signature={assinatura}"
-        }
+        headers, payload_json = api_shopee.gerar_headers_e_payload(payload)
         
         try:
             async with aiohttp.ClientSession() as session:
@@ -9186,7 +9175,10 @@ async def buscar_dados_financeiros_shopee(dias_retroativos=30):
                     if response.status == 200:
                         dados = json.loads(dados_crus)
                         erros_shopee = dados.get("errors")
-                        if erros_shopee and _relatorio_completo:
+                        # A chave que não vale (a que o Rafael está trocando) e o erro de sistema da Shopee não dizem nada dos campos.
+                        passageiro = bool(erros_shopee) and api_shopee.codigo_do_erro(erros_shopee) in (
+                            *api_shopee.CODIGOS_DA_CHAVE, api_shopee.CODIGO_DO_ERRO_DE_SISTEMA)
+                        if erros_shopee and _relatorio_completo and not passageiro:
                             # Campo novo (etiqueta e produtos) que a API não aceitou: volta ao
                             # relatório de antes, para o financeiro nunca parar por causa dele.
                             _relatorio_completo = False

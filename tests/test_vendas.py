@@ -201,8 +201,6 @@ def test_relatorio_recusado_volta_ao_de_antes_sem_parar_o_financeiro(bm, monkeyp
     async def sem_espera(s):
         return None
 
-    monkeypatch.setattr(bm, "SHOPEE_APP_ID", "1")
-    monkeypatch.setattr(bm, "SHOPEE_APP_SECRET", "2")
     monkeypatch.setattr(bm.aiohttp, "ClientSession", Sessao)
     monkeypatch.setattr(bm.asyncio, "sleep", sem_espera)
     monkeypatch.setattr(bm, "_relatorio_completo", True)

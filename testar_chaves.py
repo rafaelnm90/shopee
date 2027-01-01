@@ -8,13 +8,13 @@ estranho colado), e mostra se a conversão de link funcionou.
 
 Uso:
     python3 testar_chaves.py <APP_ID> <APP_SECRET>
-    python3 testar_chaves.py            # testa as chaves do .env
+    python3 testar_chaves.py            # testa a chave que os robôs usam (a do bot ou, sem ela, a do .env)
 """
 import asyncio
 import sys
 import unicodedata
 
-from api_shopee import converter_link_shopee, SHOPEE_APP_ID, SHOPEE_APP_SECRET
+from api_shopee import converter_link_shopee, credenciais
 
 LINK_TESTE = "https://shopee.com.br/product/366207309/22648772967"
 
@@ -50,8 +50,8 @@ async def main():
         app_id, app_secret = sys.argv[1].strip(), sys.argv[2].strip()
         origem = "argumentos da linha de comando"
     else:
-        app_id, app_secret = SHOPEE_APP_ID, SHOPEE_APP_SECRET
-        origem = "arquivo .env"
+        app_id, app_secret = credenciais()
+        origem = "a que os robôs usam"
 
     if not app_id or not app_secret:
         print("❌ Sem chaves para testar.")
