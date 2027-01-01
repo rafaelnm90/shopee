@@ -26,8 +26,9 @@ const UM_DIA = 24 * 60 * UM_MINUTO;
 /** Por quanto tempo vale a página que não vence logo, porque pode chegar uma de canal melhor, e a que não foi achada. */
 const VALIDADE = 30 * UM_DIA;
 const VALIDADE_DA_QUE_FALTA = 7 * UM_DIA;
-/** De quanto em quanto tempo o relógio vê se há o que cuidar, e quanto ele espera quando o site recusa, o que não dura. */
+/** De quanto em quanto tempo o relógio vê se há o que cuidar. */
 const DE_NOVO = 15 * UM_MINUTO;
+/** Quanto ele espera quando o site recusa, o que costuma durar pouco. Cada recusa seguida soma mais uma: quem não quer não é incomodado. */
 const PAUSA = 5 * UM_MINUTO;
 
 /** Como o site chama cada tipo, na ficha e no endereço da página. A busca às vezes chama um filme de série: vale o que a ficha diz. */
@@ -91,22 +92,23 @@ async function porNoItem(banco, id, link) {
 
 /**
  * A batida do relógio: cuida de um título da lista, dos que estão no Claro sem a página que vale hoje. Enquanto houver o que fazer, é um
- * por batida; senão, na gaveta fica desde quando ele descansa e, se foi o site que não respondeu, o porquê.
+ * por batida; senão, na gaveta fica desde quando ele descansa e, se foi o site que recusou, quantas vezes seguidas e o porquê.
  */
 export async function cuidarDoClaro(ambiente, guardadas, gaveta, agora) {
-  const { em = 0, porque } = (await lerJson(gaveta, "claro")) || {};
-  if (agora < em + (porque ? PAUSA : DE_NOVO)) return;
+  const { em = 0, recusas = 0 } = (await lerJson(gaveta, "claro")) || {};
+  if (agora < em + (recusas * PAUSA || DE_NOVO)) return;
   const { results: daLista } = await ambiente.BANCO.prepare(DA_LISTA).all();
   const { results: queValem } = await guardadas.prepare("SELECT titulo, link FROM no_claro WHERE ate > ?1").bind(agora).all();
   const aPagina = new Map(queValem.map(({ titulo, link }) => [titulo, link]));
   const faltam = daLista.filter(({ titulo, link }) => aPagina.get(titulo) !== link);
-  const descansar = (recusa) => gaveta.guardar("claro", JSON.stringify({ em: agora, porque: recusa }));
-  if (!faltam.length) return descansar();
+  const anotar = (como) => gaveta.guardar("claro", JSON.stringify(como));
+  if (!faltam.length) return anotar({ em: agora });
   // Um ao acaso: o título que o site nunca responder não segura os outros.
   const t = faltam[Math.floor(Math.random() * faltam.length)];
   try {
     await porNoItem(ambiente.BANCO, t.id, await paginaNoClaro(ambiente, guardadas, t.titulo, t, agora));
+    if (recusas) await anotar({});
   } catch (erro) {
-    await descansar(erro.message);
+    await anotar({ em: agora, recusas: recusas + 1, porque: erro.message });
   }
 }

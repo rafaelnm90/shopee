@@ -203,19 +203,33 @@ test("a mudança que a pessoa faz enquanto o site responde não se perde", async
   assert.equal((await daLista())["serie-70523"], naPagina(1002004, "series-programa-de-tv/dark"));
 });
 
-test("quando o site recusa, o relógio espera cinco minutos, e o título que nunca responde não segura os outros", async (t) => {
-  await guardar(filme(1, "Duna"), serie(2, "Dark", 2017));
+test("quando o site recusa, o relógio espera cinco minutos, e a cada recusa seguida, cinco a mais", async () => {
+  await guardar(filme(1, "Duna"), filme(2, "Matrix", { ano: 1999 }), serie(3, "Dark", 2017));
+  /** Os minutos em que ele pergunta ao site. */
+  const pergunta = async (de, ate) => {
+    const quando = [];
+    for (let minuto = de; minuto <= ate; minuto++) {
+      const antes = procurados.length;
+      await relogio(minuto);
+      if (procurados.length > antes) quando.push(minuto);
+    }
+    return quando;
+  };
   antesDeResponder = () => [403, {}];
-  for (const minuto of [0, 1, 4]) await relogio(minuto);
-  assert.equal(procurados.length, 1);
+  assert.deepEqual(await pergunta(0, 49), [0, 5, 15, 30]);
   const { valor } = await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'claro'").first();
-  assert.deepEqual(JSON.parse(valor), { em: AS_OITO, porque: "o Claro respondeu 403" });
+  assert.deepEqual(JSON.parse(valor), { em: AS_OITO + 30 * UM_MINUTO, recusas: 4, porque: "o Claro respondeu 403" });
+  antesDeResponder = () => (procurados.length > 5 ? [403, {}] : null);
+  assert.deepEqual(await pergunta(50, 60), [50, 51, 56], "depois de uma resposta, a conta recomeça");
+});
+
+test("o título que nunca responde não segura os outros", async (t) => {
+  await guardar(filme(1, "Duna"), serie(2, "Dark", 2017));
   antesDeResponder = () => (procurados.at(-1) === "Duna" ? [500, {}] : null);
   const sorte = t.mock.method(Math, "random", () => 0);
-  await relogio(5);
-  assert.equal(procurados.length, 2);
+  await relogio(0);
   sorte.mock.mockImplementation(() => 0.99);
-  await relogio(10);
+  await relogio(5);
   assert.deepEqual(await daLista(), { "filme-1": undefined, "serie-2": naPagina(1002004, "series-programa-de-tv/dark") });
 });
 
