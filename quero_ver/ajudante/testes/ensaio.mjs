@@ -548,10 +548,10 @@ async function dormirATv() {
 /** Quantas vezes a TV já respondeu ao celular que lhe pediu para abrir algo. */
 const respostasDaTv = () => Number(celular.shell("logcat -d -s QueroVer | grep -c 'ao abrir, a TV disse'; true"));
 const tocaNaTv = (titulo) => () => tv.shell("dumpsys media_session | grep -o 'description=[^,]*'; true").split("\n").find((d) => d.includes(titulo));
-/** Como o tocador da TV está, pelo que ele diz ao Android dela: {estado, ponto}, o número do estado e os segundos de vídeo. */
+/** Como o tocador da TV está, pelo que ele diz ao Android dela: {estado, ponto}, o número do estado e os milissegundos de vídeo. */
 function noTocador() {
   const [, estado, ponto] = tv.shell("dumpsys media_session").split("package=quero.ver.tocador")[1]?.match(/state=PlaybackState \{state=(?:\w+\()?(\d)\)?, position=(\d+)/) || [];
-  return { estado: Number(estado), ponto: Number(ponto) / 1000 };
+  return { estado: Number(estado), ponto: Number(ponto) };
 }
 const EM_PAUSA = 2;
 const TOCANDO = 3;
@@ -817,20 +817,21 @@ if (ligou && TRECHO === "tempo") {
     conferir("o cartão tem as teclas, inteiras", temAsTeclas(["Voltar", "Dar play", "Avançar"]), celular.escrito());
     const { ponto } = noTocador();
     tocarSeguido(await rolarAte(/^Avançar$/, 60), 3);
-    await ate("os três toques seguidos no avançar chegaram", () => noTocador().ponto === ponto + 90, 30);
+    await ate("os três toques seguidos no avançar chegaram", () => noTocador().ponto === ponto + 90_000, 30);
     await tocarRolando(/^Voltar$/, 60);
-    await ate("e o do voltar", () => noTocador().ponto === ponto + 60, 30);
+    await ate("e o do voltar", () => noTocador().ponto === ponto + 60_000, 30);
     conferir("sem tirar da pausa", noTocador().estado === EM_PAUSA);
   });
 
   await parte("a TV que não diz em que aplicativo está tem uma tecla só para pausar e tocar", async () => {
-    // O serviço do controle das Google TVs de hoje só diz o nome dele (servidor/tv.js). O da TV emulada é mais antigo, e ainda diz o resto.
+    // O serviço do controle das Google TVs de hoje só diz o nome dele (servidor/tv.js), e o Cast quase nunca diz algo. A TV emulada é mais
+    // antiga, e ainda conta o resto.
     const comoVeio = casa.mundo.ouvir;
     casa.mundo.ouvir = (caminho, corpo) => {
       if (caminho !== "/api/ajudante/olhou") return corpo;
       const dito = JSON.parse(corpo);
-      for (const olhada of dito.olhadas) if (olhada.app) olhada.app = "com.google.android.tv.remote.service";
-      return JSON.stringify(dito);
+      const olhadas = dito.olhadas.map(({ em, tv: nome, tipo, erro, ligada }) => ({ em, tv: nome, tipo, erro, ligada, app: ligada ? "com.google.android.tv.remote.service" : "" }));
+      return JSON.stringify({ ...dito, olhadas });
     };
     try {
       await abrirOAjudante();
@@ -902,11 +903,11 @@ if (ligou && TRECHO === "tempo") {
     const { ponto } = noTocador();
     celular.foto("em pausa, no aviso");
     tocarSeguido(await celular.achar(/^Voltar$/, 20), 2);
-    const voltou = Math.max(0, ponto - 60);
+    const voltou = Math.max(0, ponto - 60_000);
     await ate("os dois toques no voltar chegaram", () => noTocador().ponto === voltou, 30);
     celular.shell("cmd statusbar collapse");
     await abrirOAjudante();
-    await rolarAte(`Em pausa, em ${minutos(voltou * 1000)}.`, 60);
+    await rolarAte(`Em pausa, em ${minutos(voltou)}.`, 60);
     celular.foto("em pausa, no cartão");
     conferir("em pausa, o vídeo não anda", noTocador().ponto === voltou, ponto);
     await tocarRolando(/^Dar play$/);
