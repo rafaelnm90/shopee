@@ -1286,3 +1286,36 @@ def test_a_copia_leve_e_menor_e_leva_o_som(tmp_path):
     assert videos.tamanho_do_quadro(str(leve)) == (540, 960) and videos.tem_audio(str(leve))
     assert abs(videos.duracao(str(leve)) - 2) < 0.2 and leve.stat().st_size < grande.stat().st_size
     assert not videos.copia_leve(str(tmp_path / "sumiu.mp4"), str(tmp_path / "nada.mp4"))
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="sem o ffmpeg")
+@pytest.mark.parametrize("ritmo, filtro, nasceu", [
+    (24, "", True),                                         # como a ferramenta de IA o fez
+    (24, "fps=30", True),                                   # posto em 30 pelo editor, com um quadro repetido a cada cinco
+    (30, "", False),                                        # a câmera do celular
+    (25, "fps=30", False),                                  # outra câmera, a 25: o repetido vem a cada seis
+    (30, "tpad=stop_mode=clone:stop_duration=3", False)])   # o filmado que acaba parado
+def test_o_video_que_nasceu_a_24_quadros_por_segundo_e_o_de_ia(tmp_path, ritmo, filtro, nasceu):
+    # Os feitos por IA da fonte iam como filmados, sem o Rótulo de IA e sem cada detalhe comparado com o anúncio.
+    arquivo = str(tmp_path / "video.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=216x384:rate={ritmo}:duration=5",
+                    "-vf", filtro or "null", "-fps_mode", "passthrough", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", arquivo],
+                   check=True)
+    assert videos.nasceu_a_24(arquivo) is nasceu
+
+
+def test_o_arquivo_que_nao_abre_nao_diz_que_nasceu_a_24(tmp_path):
+    (tmp_path / "ruim.mp4").write_bytes(b"nada")
+    assert videos.nasceu_a_24(str(tmp_path / "ruim.mp4")) is False
+
+
+@pytest.mark.parametrize("saltos, nasceu", [
+    ([5] * 20, True), ([6, 4] * 10, True),              # o gabinete de 01/01/2027, que perdeu quadros em outro editor
+    ([5] * 12 + [18] + [5] * 12, True),                 # com uma cena parada no meio
+    ([6] * 20, False), ([3, 3, 3, 25] * 5, False), ([5] * 3 + [60], False), ([], False)])
+def test_o_repetido_a_cada_cinco_quadros_diz_que_o_video_nasceu_a_24(saltos, nasceu):
+    np = pytest.importorskip("numpy")
+    muda = np.full(sum(saltos) + 12, 3.0)
+    for lugar in np.cumsum([4, *saltos]) if saltos else []:
+        muda[lugar] = 0.05
+    assert videos._repete_como_24(muda) is nasceu

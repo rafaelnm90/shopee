@@ -11,7 +11,9 @@ Tudo é medido no arquivo, sem a IA, antes de ela e a edição serem gastas (por
 (assistente_shopee_video), os rascunhos do robô (robo_shopee_video) e a busca da madrugada (videos_dos_campeoes). O vídeo que o Rafael
 escolhe (o de um produto que ele pediu e o que volta de outro dia) não passa por aqui. DECISOES.md, Shopee Vídeo.
 
-    python3 defeitos_da_origem.py [QUANTOS]     quantos dos próximos vídeos da fonte seriam pulados, só os números
+    python3 defeitos_da_origem.py [QUANTOS]             quantos dos próximos vídeos da fonte seriam pulados, só os números
+    python3 defeitos_da_origem.py "ritmo [QUANTOS]"     quantos nasceram a 24 quadros por segundo, como os feitos por IA, com uma folha
+                                                        de cada um num caso, para o Claude ver
 """
 import logging
 import os
@@ -88,5 +90,40 @@ def contar(quantos=40):
     return 0
 
 
+def ver_o_ritmo(quantos=40):
+    """
+    No servidor, para o Claude: dos próximos vídeos da fonte, do pack e da busca dos campeões, quais nasceram a 24 quadros por segundo
+    (videos.nasceu_a_24), cada um com uma folha de quadros num caso (casos_robo), para ele olhar se são mesmo feitos por IA. No log, só
+    números.
+    """
+    import casos_robo
+    import encurta_video
+    import pack_de_videos
+    import videos_dos_campeoes
+
+    def da_pasta(pasta):
+        nomes = [os.path.join(pasta, nome) for nome in os.listdir(pasta)] if os.path.isdir(pasta) else []
+        return sorted(nomes, key=os.path.getmtime, reverse=True)
+    destino = casos_robo.guardar(None, "ritmo", "amostra", "os vídeos que nasceram a 24 quadros por segundo, para o Claude ver")
+    if not destino:
+        print("O caso não abriu")
+        return 1
+    contas = []
+    for nome, arquivos in (("fonte", [arquivo for arquivo, _link in encurta_video._candidatos()]),
+                           ("pack", da_pasta(pack_de_videos.PASTA)), ("campeoes", da_pasta(videos_dos_campeoes.PASTA))):
+        vistos = [arquivo for arquivo in arquivos if arquivo and arquivo.lower().endswith(".mp4") and os.path.exists(arquivo)][:quantos]
+        a_24 = 0
+        for numero, arquivo in enumerate(vistos, 1):
+            nasceu = videos.nasceu_a_24(arquivo)
+            a_24 += nasceu
+            videos.folha_de_quadros(arquivo, os.path.join(destino, f"{nome}_{numero:02d}_{'24' if nasceu else '30'}.jpg"), quantos=5,
+                                    largura=180)
+        contas.append(f"{nome}: {a_24} de {len(vistos)}")
+    print(f"Nasceram a 24 quadros por segundo: {'; '.join(contas)}")
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(contar(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 40))
+    pedido = "".join(sys.argv[1:2]).split()
+    numeros = [int(parte) for parte in pedido if parte.isdigit()][:1]
+    sys.exit((ver_o_ritmo if "ritmo" in pedido else contar)(*numeros))

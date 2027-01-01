@@ -1638,6 +1638,48 @@ def marca_de_ia(caminho):
     return any(all(parte in dados for parte in marca) for marca in (CREDENCIAL_DE_IA, ROTULO_AIGC, (DO_COMERCIAL.encode(),)))
 
 
+# A ferramenta de IA faz o vídeo a 24 quadros por segundo, e o celular grava a 30. O editor por onde ele passa o põe numa linha de 30: ou
+# sem repetir nada, e a média continua 24, ou com um quadro repetido a cada cinco. O de câmera, a 25, repete um a cada seis. Medido em
+# 01/01/2027 em 29 vídeos da fonte, olhados um a um: 12 dos 14 feitos por IA nasceram a 24, e nenhum dos 15 filmados.
+RITMO_DE_24, REPETE_A_CADA = (23.4, 24.6), (4.7, 5.3)
+# O quadro repetido muda até esta parte do que mudam os dois vizinhos, que precisam se mexer; o salto maior entre dois repetidos é um
+# corte ou uma cena parada. Juntos, os trechos nesse ritmo precisam dar pelo menos esta parte do vídeo.
+QUADRO_REPETIDO, VIZINHO_SE_MEXE, MAIOR_SALTO, PARTE_NO_RITMO = 0.25, 0.3, 7, 0.3
+SEGUNDOS_DO_RITMO = 30
+
+
+def nasceu_a_24(caminho, timeout=90):
+    """O vídeo nasceu a 24 quadros por segundo, como os que uma IA faz? Sem a medida, não. O mesmo arquivo é medido uma vez só."""
+    return medida_uma_vez("ritmo de 24", caminho, lambda: _ritmo_de_24(caminho, timeout)) is True
+
+
+def _ritmo_de_24(caminho, timeout):
+    import numpy
+    try:
+        ritmo = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of",
+                                "csv=p=0", caminho], capture_output=True, text=True, timeout=timeout).stdout
+        cima, baixo = ritmo.strip().strip(",").split("/")
+        if RITMO_DE_24[0] <= int(cima) / int(baixo) <= RITMO_DE_24[1]:
+            return True
+        feito = subprocess.run(["ffmpeg", "-v", "error", "-t", str(SEGUNDOS_DO_RITMO), "-i", caminho, "-an", "-fps_mode", "passthrough",
+                                "-vf", "scale=72:128:flags=area,format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=timeout)
+    except (OSError, ValueError, ZeroDivisionError, subprocess.SubprocessError):
+        return None
+    quadros = numpy.frombuffer(feito.stdout[:len(feito.stdout) // (72 * 128) * 72 * 128], numpy.uint8).reshape(-1, 72 * 128)
+    if len(quadros) < 4:
+        return False
+    return _repete_como_24(numpy.abs(numpy.diff(quadros.astype(numpy.int16), axis=0)).mean(axis=1))
+
+
+def _repete_como_24(muda):
+    """Os quadros repetidos no meio do movimento vêm, em média, a cada cinco? muda: o quanto cada quadro é diferente do anterior."""
+    import numpy
+    vizinhos = numpy.minimum(muda[:-2], muda[2:])
+    saltos = numpy.diff(numpy.flatnonzero((muda[1:-1] <= QUADRO_REPETIDO * vizinhos) & (vizinhos >= VIZINHO_SE_MEXE)))
+    saltos = saltos[saltos <= MAIOR_SALTO]
+    return bool(saltos.sum() >= PARTE_NO_RITMO * len(muda) and REPETE_A_CADA[0] <= saltos.mean() <= REPETE_A_CADA[1])
+
+
 def com_a_marca_do_comercial(origem, destino):
     """O vídeo de origem em destino, sem refazer, com a marca do nosso comercial gravada nele (marca_de_ia). True quando saiu."""
     try:
