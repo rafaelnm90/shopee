@@ -1552,6 +1552,11 @@ def barra_na_tela(xml):
                 None)
 
 
+def nova_guia_na_frente(xml):
+    """A página de Nova guia do Chrome (a caixa de busca e as notícias) está na frente?"""
+    return any(no["id"] == CAIXA_DA_NOVA_GUIA and no["caixa"][1] >= 0 for no in _nos(xml))
+
+
 # As guias abertas no Chrome do celular, pelo número do botão das guias na barra dele (item 112 do lembrete de
 # 30/11/2026): nas telas das aulas, o número subiu de 2 para 5 no dia, sempre quando a noite voltou à aula 7 do curso 5
 # pela lista, e o passo que deixa a guia aberta não aparece nas telas. Cada subida vai ao registro com o passo em que
@@ -4941,6 +4946,10 @@ VOLTAS_DO_LINK = 3
 ESQUEMAS_ABERTOS = ("http://", "https://")
 SEM_O_MENU = "o menu do link não abriu"
 NAO_E_PAGINA = "não é uma página da internet"
+# O endereço que a professora escreveu errado ("http://d/...", sem o nome de um site) abria a página de Nova guia do Chrome, e o robô lia
+# as notícias dela como se fossem a página do link (as aulas 6 e 8 do curso 28, 01/01/2027).
+LINK_QUEBRADO = "endereço quebrado: não leva a um site, nunca aberto"
+SEM_A_PAGINA_DO_LINK = "a página do link não ficou aberta: a Nova guia do Chrome na frente"
 # Os links que nunca são abertos, em curso nenhum, porque pedem algo à conta do Rafael: ficam só anotados, com o porquê
 # (as regras dos sites dos cursos, 25/12/2026: DECISOES.md, Trabalho com o Claude). O convite de grupo abria o Telegram
 # dele no celular, na janela de entrar, e a tela não mostrava nada da aula (a 1ª do curso 8, 31/12/2026). A página do
@@ -5640,6 +5649,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
         if info["folhas"]:
             # Sem a janela por cima, a página do link ainda pode estar carregando.
             tela, app = _pagina_do_link_pronta(d, pausa, pronta)
+        if nova_guia_na_frente(tela):
+            info["problema"] = SEM_A_PAGINA_DO_LINK
     if app == PACOTE_DO_CHROME:
         info["baixou"] = _link_virou_download(d, tela)
         if not info["baixou"] and not info["nao_veio"] and lista_de_transferencias(tela):
@@ -5658,7 +5669,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     info["app"] = "chrome" if app == PACOTE_DO_CHROME else "outro app"
     desenhado = app == PACOTE_DO_CHROME and bool(DOCUMENTO_DESENHADO.match(endereco))
     guia = app == PACOTE_DO_CHROME and bool(GUIA_DA_AULA.match(endereco))
-    if info["baixou"] or info["nao_veio"]:
+    if info["baixou"] or info["nao_veio"] or info["problema"]:
         telas = 0
     elif desenhado:
         telas = TELAS_DO_DOCUMENTO
@@ -5668,7 +5679,7 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
         telas = TELAS_DO_LINK
     else:
         telas = 1
-    if app == PACOTE_DO_CHROME and not info["baixou"] and not info["nao_veio"]:
+    if app == PACOTE_DO_CHROME and not info["baixou"] and not info["nao_veio"] and not info["problema"]:
         tela, info["fechados"] = _fechar_os_avisos(d, tela, pausa)
         info["avisos"] = len(info["fechados"])
     textos, anterior, chegou_ao_fim, tela_numero, mapa_esperado = [], None, False, 0, False
@@ -5771,7 +5782,7 @@ def nunca_aberto(endereco):
 
 def resumo_do_link(item):
     """O que o link deu, em palavras fixas e números (o texto da aula e o registro)."""
-    if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA, *(porque for _forma, porque in NUNCA_ABERTOS)):
+    if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA, LINK_QUEBRADO, *(porque for _forma, porque in NUNCA_ABERTOS)):
         return item["problema"]
     if item.get("ja_lido"):
         return ja_lido_em_palavras(item["ja_lido"])
@@ -5980,6 +5991,8 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
             item["problema"] = NAO_E_PAGINA
+        elif not endereco_de_site(endereco):
+            item["problema"] = LINK_QUEBRADO
         elif nunca_aberto(endereco):
             item["problema"] = nunca_aberto(endereco)
         elif ja_lido(endereco):

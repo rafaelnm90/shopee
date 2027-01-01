@@ -4123,6 +4123,35 @@ def test_a_pagina_do_link_sem_texto_na_leitura_da_tela_e_lida_na_foto(bm, monkey
         assert "2 tela(s), 2 linha(s), texto lido na foto em 2 tela(s)" in arquivo.read()
 
 
+NOVA_GUIA = ('<hierarchy><node class="android.widget.FrameLayout" package="com.android.chrome" bounds="[0,0][1080,2460]">'
+             '<node text="Pesquise no Google ou digite um URL" resource-id="com.android.chrome:id/search_box_text" '
+             'class="android.widget.EditText" package="com.android.chrome" bounds="[100,560][760,740]" />'
+             '<node text="Uma notícia qualquer" resource-id="" class="android.widget.TextView" package="com.android.chrome" '
+             'bounds="[60,1300][760,1500]" /></node></hierarchy>')
+
+
+def test_a_pagina_de_nova_guia_nunca_e_lida_como_a_pagina_do_link(bm, monkeypatch, tmp_path):
+    # As aulas 6 e 8 do curso 28 (01/01/2027): a guia do link fechou sozinha, e o robô leu seis telas das notícias da Nova guia do Chrome.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "_pagina_do_link_pronta", lambda d, pausa, pronta=None: (NOVA_GUIA, CHROME))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    _pasta, link, texto = _o_link_da_aula(tmp_path)
+    assert ok and (link["telas"], link["problema"]) == (0, cursos_robo.SEM_A_PAGINA_DO_LINK)
+    assert "notícia" not in texto and site.toques_fora == []
+
+
+def test_o_endereco_quebrado_na_pagina_fica_so_anotado(monkeypatch, tmp_path):
+    # O link escrito errado pela professora, o "http://d/..." sem o nome de um site, com o endereço certo dentro dele: nunca é aberto.
+    abertos = []
+    monkeypatch.setattr(cursos_robo, "abrir_o_link", lambda d, endereco, *resto: abertos.append(endereco) or {"telas": 1, "linhas": 1})
+    quebrado = "http://d/1abc%20https:/docs.exemplo.com/document/d/1abc?tab=t.1"
+    feitos, porque = cursos_robo._abrir_os_links(None, str(tmp_path), [("", quebrado), ("aqui", "https://exemplo.com/aula")],
+                                                 lambda s: None, lambda: "")
+    assert abertos == ["https://exemplo.com/aula"] and porque == ""
+    assert feitos[0]["problema"] == cursos_robo.LINK_QUEBRADO == cursos_robo.resumo_do_link(feitos[0])
+
+
 def _o_link_da_aula(tmp_path):
     (pasta,) = os.listdir(tmp_path / "aulas")
     pasta = os.path.join(tmp_path / "aulas", pasta)
