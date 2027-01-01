@@ -106,7 +106,8 @@ def guardar(de_quem, video, foto, produto, argumentos, respostas, feito, painel=
             "argumentos": {chave: valor for chave, valor in argumentos.items() if chave not in ("anotar", "outras_fotos")},
             "anotado": _sem_os_bytes(argumentos.get("anotar")), "respostas": list(respostas), "feito": list(feito),
             "fala": videos.fala_lembrada(video), "por_baixo_da_voz": _por_baixo_da_voz(video, pasta),
-            "roteiro": narracao_shopee_video.legendas_do_roteiro(video), "painel": painel or {},
+            "roteiro": narracao_shopee_video.legendas_do_roteiro(video),
+            "fala_escrita": narracao_shopee_video.escrita_do_roteiro(video), "painel": painel or {},
         }
         with open(os.path.join(pasta, DADOS), "w", encoding="utf-8") as arquivo:
             json.dump(dados, arquivo, ensure_ascii=False, default=str)

@@ -928,9 +928,128 @@ def _revisada(escrita):
     return cena, incomodo, [parte._replace(fala=fala) for parte, fala in zip(partes, faladas)]
 
 
-def roteiro_do_tamanho(video, nome, duracao, palavras):
-    """O texto da narração do vídeo, de até `palavras` palavras (escrever_a_fala e montar_a_fala)."""
-    return texto_da_fala(montar_a_fala(escrever_a_fala(video, nome, duracao, palavras), nome, palavras, duracao))
+# No vídeo curto não cabem todas as frases, e a conferência tira outras: as que sobram às vezes não se ligam. Foi assim em 4 dos 9 vídeos
+# narrados de 01/01/2027 ("Imagina guardar comida na geladeira e ficar tudo misturado. O material liso facilita a limpeza no dia a dia."; e,
+# sozinha, "O papel alumínio também encaixa direitinho na mesma caixa."). Antes de a voz ler, a IA lê a fala como ela ficou e a liga, com as
+# regras de sempre; sem todas as frases certas, vai a de antes. Decisão do Claude pela P449 1 (01/01/2027): DECISOES.md, Shopee Vídeo.
+PROCESSO_DA_LIGACAO = "edição do vídeo: fala da narração ligada"
+JA_LIGAVA, LIGADA, FICOU_COMO_ESTAVA = "já ligava", "ligada", "ficou como estava"
+# Quantas palavras a frase nova pode ter a mais que a que ela substitui: a fala foi medida para caber no vídeo.
+FOLGA_DA_LIGACAO = 2
+PROMPT_DA_LIGACAO = """Uma voz vai ler estas frases, nesta ordem, por cima de um vídeo do produto "{nome}". Quem fala é uma amiga que mostra
+um achado para a outra:
+{frases}
+{sairam}
+Leia tudo de uma vez, como quem ouve. A frase seguinte responde à de antes? Uma cena da casa seguida de uma qualidade do produto que não muda
+nada naquela cena está solta. "Também", "além disso" e "e ainda", sem nada antes, também.
+
+Se uma frase já puxa a outra, responda só {{"liga": true}}.
+Se não, reescreva {quantas} e responda só {{"liga": false, "frases": [{{"numero": 1, "frase": "..."}}]}}:
+- cada uma continua falando da mesma coisa que a do número dela, porque é dita na hora em que aquilo aparece no vídeo;
+- {historia};
+- com o tamanho da que substitui, até {folga} palavras a mais, em português certo, nas palavras simples de quem conversa em casa;
+- nada que não esteja nestas frases ou no nome do produto: nem medida, nem material, nem resultado;
+- sem saúde, sem resultado no corpo, sem dizer que dura, que é seguro ou que não estraga, sem preço, sem marca e sem "comprei" ou "usei";
+- sem cor e sem "aqui", "ali", "esta" ou "essa" na frase que não tinha;
+- sem a chamada para tocar no produto, que vem depois, pronta."""
+_A_HISTORIA = ("a 1ª é uma cena do dia da outra que este produto resolve, e as seguintes contam como ele a resolve",
+               "sozinha, ela se entende e diz no que o produto ajuda a outra")
+
+
+def _por_que_a_ligacao_nao_serve(antes, novas, nome):
+    """O porquê fixo de as frases novas não valerem no lugar das de antes ([Parte], sem a chamada), ou ""."""
+    if len(novas) != len(antes) or not all(novas):
+        return "outra quantidade de frases"
+    if len({tuple(frase.casefold().split()[:2]) for frase in novas}) < len(novas):
+        return "duas começam igual"
+    for parte, nova in zip(antes, novas):
+        # "Esses são lisos, passa uma água e pronto": a que começa pelo produto vale aqui, porque responde à cena de antes.
+        if por_que_a_voz_nao_diz(nova, nome) not in ("", SO_DESCREVE, por_que_a_voz_nao_diz(parte.fala, nome)):
+            return "uma frase que a voz não diz"
+        if contar_palavras(nova) > contar_palavras(parte.fala) + FOLGA_DA_LIGACAO:
+            return "uma frase comprida demais"
+        if _APONTA.search(nova) and not _APONTA.search(parte.fala):
+            return "aponta para a tela na hora errada"
+    return ""
+
+
+def ligar_a_fala(fala, escrita, nome, diario=None):
+    """
+    A fala montada (montar_a_fala) com uma frase puxando a outra: a IA a lê como ela ficou, com as frases da escrita que não couberam, e, se ela
+    não se liga, reescreve cada uma falando da mesma coisa (PROMPT_DA_LIGACAO). Sem a resposta ou com uma frase que não serve, fica a de antes.
+    diario, quando vem, ganha (a fala de antes, a nova ou "", o porquê), para as amostras e o caderno da edição.
+    """
+    import api_gemini
+    import edicao_video
+    antes, chamada = [parte for parte in fala if parte.fala != CHAMADA_DA_VOZ], [parte for parte in fala if parte.fala == CHAMADA_DA_VOZ]
+    if not antes:
+        return fala
+    ditas = {parte.fala for parte in antes}
+    sairam = [frase for frase in (escrita[0], escrita[1], *(parte.fala for parte in escrita[2]))
+              if frase and frase not in ditas and por_que_a_voz_nao_diz(frase, nome) not in PROIBIDAS]
+    uma_so = len(antes) == 1
+    pedido = PROMPT_DA_LIGACAO.format(
+        nome=nome or "o produto do vídeo", frases="\n".join(f"{n}. {parte.fala}" for n, parte in enumerate(antes, 1)),
+        sairam=("\nEstas ficaram de fora porque não cabiam, e só ajudam a entender o que ela queria contar: " + " ".join(sairam) + "\n"
+                if sairam else ""),
+        quantas="a frase" if uma_so else f"as {len(antes)} frases, uma para cada número,", historia=_A_HISTORIA[uma_so],
+        folga=FOLGA_DA_LIGACAO)
+    try:
+        dados = edicao_video._json_do_texto(asyncio.run(api_gemini.gerar_texto_gemini(pedido)) or "")
+    except Exception:
+        dados = None
+    if not dados or not isinstance(dados.get("liga"), bool):
+        como, porque, novas = FICOU_COMO_ESTAVA, "sem a resposta da IA", []
+    elif dados["liga"]:
+        como, porque, novas = JA_LIGAVA, "", []
+    else:
+        itens = [item for item in dados.get("frases") or [] if isinstance(item, dict)]
+        por_numero = {str(item.get("numero")): _sem_a_chamada(item.get("frase")) for item in itens}
+        novas = [por_numero.get(str(n), "") for n in range(1, len(antes) + 1)] if len(itens) == len(antes) else []
+        porque = _por_que_a_ligacao_nao_serve(antes, novas, nome)
+        como = FICOU_COMO_ESTAVA if porque else LIGADA
+    registro_processos.registrar("shopee_video", PROCESSO_DA_LIGACAO, como, porque, ok=None)
+    if diario is not None:
+        diario.append((texto_da_fala(antes), " ".join(novas), porque or como))
+    return [*(parte._replace(fala=nova) for parte, nova in zip(antes, novas)), *chamada] if como == LIGADA else fala
+
+
+# As falas que a voz disse em 01/01/2027, para a prova (video_ia.yml, textos-amostras com "fala"): as soltas e as que já se ligavam.
+FALAS_SOLTAS = (
+    ("Kit de potes com travas", ("Imagina guardar comida na geladeira e ficar tudo misturado.", "O material liso facilita a limpeza no dia a dia.")),
+    ("Cortador de papel filme", ("O papel alumínio também encaixa direitinho na mesma caixa.",)),
+    ("Relógio de pulso masculino", ("Sabe aquele encontro em que você quer passar uma impressão bem boa?",
+                                    "Com esse visor você confere tudo só de bater o olho rápido.")),
+    ("Copo térmico com canudo", ("Sempre que você sai de casa, quer levar sua bebida preferida.",
+                                 "Só que carregar aquele copo pesado e grande na bolsa é ruim.", "A cor vermelha destaca bastante.",
+                                 "Você pendura o enfeite na cordinha.", "A alça ajuda a carregar.", "Fica lindo em cima da mesa.")))
+FALAS_LIGADAS = (
+    ("Mini processador de alho", ("Eu não sabia que dava pra picar o alho tão rápido.", "É só jogar os dentes de alho dentro e tampar tudo.")),
+    ("Carimbo de rolinho", ("Olha esse rolinho que carimba linhas inteiras num instante.", "Aí é só pegar o lápis e colorir do seu jeito.")),
+    ("Kit de calcinhas", ("Imagina abrir a gaveta de manhã com pressa pra se vestir.",
+                          "Você procura uma calcinha básica e só acha cor que não combina.",
+                          "Subindo mais na cintura, ela casa bem com saia e calça.")))
+
+
+def prova_da_ligacao():
+    """No log, o que a IA faz com as falas fixas da prova (ligar_a_fala): as soltas que ela liga e as boas que ela deixa como estão."""
+    ligadas = iguais = 0
+    for falas, soltas in ((FALAS_SOLTAS, True), (FALAS_LIGADAS, False)):
+        for nome, frases in falas:
+            diario, fala = [], [*map(Parte, frases), Parte(CHAMADA_DA_VOZ)]
+            ligar_a_fala(fala, ("", "", []), nome, diario)
+            _antes, nova, porque = diario[0]
+            ligadas += soltas and porque == LIGADA
+            iguais += not soltas and porque == JA_LIGAVA
+            print(f"Ligação ({nome}, {'solta' if soltas else 'boa'}): {porque}{': ' + nova if nova else ''}")
+    print(f"Amostra da ligação: {ligadas} de {len(FALAS_SOLTAS)} soltas ligadas e {iguais} de {len(FALAS_LIGADAS)} boas como estavam")
+    return 0
+
+
+def roteiro_do_tamanho(video, nome, duracao, palavras, diario=None):
+    """O texto da narração do vídeo, de até `palavras` palavras (escrever_a_fala, montar_a_fala e ligar_a_fala, que enche o diario)."""
+    escrita = escrever_a_fala(video, nome, duracao, palavras)
+    return texto_da_fala(ligar_a_fala(montar_a_fala(escrita, nome, palavras, duracao), escrita, nome, diario))
 
 
 def _candidatos():
@@ -973,18 +1092,20 @@ def escolher_videos():
     return escolhidos
 
 
-def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas=None):
+def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas=None, diario=None):
     """
     (fala, [(rótulo, wav, segundos, velocidade)], "") das vozes que cabem no vídeo: a fala da IA, em [Parte]; se nem na
     VELOCIDADE_MAXIMA ela cabe, a mesma com menos frases (1 vez). (None, [], porquê) sem a fala: SEM_A_FALA_DA_IA ou
-    FALA_QUE_NAO_CABE.
+    FALA_QUE_NAO_CABE. diario, quando vem, ganha todas as frases que a IA escreveu e, depois, o da ligação delas (ligar_a_fala).
     """
     palavras = palavras_que_cabem(duracao)
     escrita = escrever_a_fala(video, nome, duracao, palavras)
     if etapas:
         etapas.feita("fala da IA")
+    if diario is not None:
+        diario.append([escrita[0], escrita[1], *(parte.fala for parte in escrita[2])])
     for _tentativa in range(2):
-        fala = montar_a_fala(escrita, nome, palavras, duracao)
+        fala = ligar_a_fala(montar_a_fala(escrita, nome, palavras, duracao), escrita, nome, diario)
         lida = texto_da_fala(fala)
         if contar_palavras(lida) < MINIMO_DE_PALAVRAS:
             return None, [], SEM_A_FALA_DA_IA
@@ -1085,16 +1206,16 @@ _roteiros = OrderedDict()
 _trava_dos_roteiros = threading.Lock()
 
 
-def guardar_o_roteiro(narrado, fala, segundos, tempos=None):
+def guardar_o_roteiro(narrado, fala, segundos, tempos=None, diario=None):
     """
     Guarda o que a voz leu (fala) e em quantos segundos no vídeo narrado, para legendas_do_roteiro; com tempos, o
-    (início, fim) de cada frase da voz espalhada (espalhar_a_voz).
+    (início, fim) de cada frase da voz espalhada (espalhar_a_voz); com o diario de _falas_que_cabem, o que a IA escreveu.
     """
     marca = videos.marca_do_arquivo(narrado)
     if marca is None or not fala:
         return
     with _trava_dos_roteiros:
-        _roteiros[marca] = (fala, segundos, tuple(tempos or ()))
+        _roteiros[marca] = (fala, segundos, tuple(tempos or ()), tuple(diario or ()))
         while len(_roteiros) > ROTEIROS_GUARDADOS:
             _roteiros.popitem(last=False)
 
@@ -1107,7 +1228,7 @@ def legendas_do_roteiro(video):
     """
     marca = videos.marca_do_arquivo(video)
     with _trava_dos_roteiros:
-        fala, segundos, tempos = _roteiros.get(marca, ("", 0.0, ())) if marca is not None else ("", 0.0, ())
+        fala, segundos, tempos, _diario = _roteiros.get(marca, ("", 0.0, (), ())) if marca is not None else ("", 0.0, (), ())
     frases = frases_da_fala(fala)
     if frases and len(tempos) == len(frases):
         return [(round(COMECO_DA_VOZ + comeco, 2), round(COMECO_DA_VOZ + fim, 2), frase)
@@ -1121,6 +1242,13 @@ def legendas_do_roteiro(video):
     return legendas
 
 
+def escrita_do_roteiro(video):
+    """O que a IA escreveu para a voz deste vídeo e a ligação das frases, para o caderno da edição; [] no que não foi narrado aqui."""
+    marca = videos.marca_do_arquivo(video)
+    with _trava_dos_roteiros:
+        return list(_roteiros[marca][3]) if marca is not None and marca in _roteiros else []
+
+
 def _narrar(video, nome, duracao, mudo, destino, pasta):
     """(porquê, detalhe): "" e os números da fala com o vídeo narrado em destino; senão, o porquê fixo e ""."""
     etapas = registro_processos.Etapas()
@@ -1132,7 +1260,8 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     if not vozes:
         return SEM_A_VOZ_NO_SERVIDOR, ""
     etapas.feita("abrir a voz")
-    fala, gravadas, porque = _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas)
+    diario = []
+    fala, gravadas, porque = _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas, diario)
     if not fala:
         return porque, ""
     _rotulo, wav, segundos, velocidade = gravadas[0]
@@ -1144,7 +1273,7 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     if not misturar_para_postar(video, wav, destino, duracao, mudo):
         return MISTURA_QUE_FALHOU, ""
     lida = texto_da_fala(fala)
-    guardar_o_roteiro(destino, lida, fim_da_voz, tempos)
+    guardar_o_roteiro(destino, lida, fim_da_voz, tempos, diario)
     # O tempo de cada palavra da nossa voz, ouvido enquanto a IA escreve os textos da edição: o texto já se sabe, e o modelo
     # leve basta numa voz limpa.
     threading.Thread(target=videos.palavras_faladas, args=(destino, videos.MODELO_DA_FALA_LIMPA), daemon=True).start()

@@ -270,10 +270,11 @@ def _com_respostas(monkeypatch, respostas):
 
 
 def _da_fala(monkeypatch, revisar=lambda lugares: None):
-    """O que vai ao registro; revisar: a revisão da IA, aqui sem mexer em nada, como a conferência com a imagem."""
+    """O que vai ao registro; revisar: a revisão da IA, aqui sem mexer em nada, como a conferência com a imagem e a ligação das frases."""
     anotados = []
     monkeypatch.setattr(edicao_video, "revisar_lugares", revisar)
     monkeypatch.setattr(narracao, "_com_a_imagem", lambda video, nome, escrita, duracao: escrita)
+    monkeypatch.setattr(narracao, "ligar_a_fala", lambda fala, *_: fala)
     monkeypatch.setattr(registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
                         anotados.append((processo, resultado, detalhe, ok)))
     return anotados
@@ -394,6 +395,100 @@ def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):
     assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 24.0, 55) == "" and len(pedidos) == 1
 
 
+# --- As frases que sobram, ligadas uma na outra (01/01/2027) ---
+
+DOS_POTES = [narracao.Parte("Imagina guardar comida na geladeira e ficar tudo misturado."),
+             narracao.Parte("O material liso facilita a limpeza no dia a dia.", 4, 9, True), narracao.Parte(CHAMADA)]
+ESCRITA_DOS_POTES = (DOS_POTES[0].fala, "Você abre três potes até achar o arroz.",
+                     [DOS_POTES[1], narracao.Parte("Ele massageia e garante bem-estar.")])
+
+
+def _ligando(monkeypatch, resposta, fala=DOS_POTES, escrita=ESCRITA_DOS_POTES, nome="Kit 10 Marmitas"):
+    """(a fala de ligar_a_fala, os pedidos à IA, o que foi ao registro, o diário), com a IA respondendo `resposta`."""
+    import json
+
+    import api_gemini
+    pedidos, anotados, diario = [], [], []
+
+    async def gerar(pedido, **_):
+        pedidos.append(pedido)
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta if resposta is None or isinstance(resposta, str) else json.dumps(resposta)
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    monkeypatch.setattr(registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
+                        anotados.append((processo, resultado, detalhe, ok)))
+    return narracao.ligar_a_fala(fala, escrita, nome, diario), pedidos, anotados, diario
+
+
+def _novas(*frases):
+    return {"liga": False, "frases": [{"numero": n, "frase": frase} for n, frase in enumerate(frases, 1)]}
+
+
+def test_as_frases_que_sobram_soltas_sao_ligadas_antes_de_a_voz_ler(monkeypatch):
+    # A narração de um vídeo de 01/01/2027: no meio, caiu a frase que ligava a geladeira bagunçada ao pote.
+    novas = ("Sabe quando a geladeira enche de pote difícil de limpar?", "Esses são lisos, passa uma água e pronto.")
+    fala, pedidos, anotados, diario = _ligando(monkeypatch, _novas(*novas))
+    assert [parte.fala for parte in fala] == [*novas, CHAMADA] and narracao.texto_da_fala(fala).endswith(CHAMADA)
+    assert (fala[1].de, fala[1].ate, fala[1].so_ali) == (4, 9, True)                # cada uma segue na hora da imagem dela
+    assert anotados == [(narracao.PROCESSO_DA_LIGACAO, narracao.LIGADA, "", None)]
+    assert diario == [(" ".join(parte.fala for parte in DOS_POTES[:2]), " ".join(novas), narracao.LIGADA)]
+    # A IA lê a fala como ela ficou e a frase que não coube; a proibida e a chamada, nunca.
+    assert "1. Imagina guardar" in pedidos[0] and "2. O material liso" in pedidos[0] and "Você abre três potes" in pedidos[0]
+    assert "massageia" not in pedidos[0] and CHAMADA not in pedidos[0] and "reescreva as 2 frases" in pedidos[0]
+
+
+def test_a_fala_que_ja_se_liga_e_a_que_a_ia_nao_acerta_ficam_como_estavam(monkeypatch):
+    boa = "Sabe quando a geladeira enche de pote difícil de limpar?"
+    casos = (({"liga": True}, narracao.JA_LIGAVA, ""), (None, narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
+             (RuntimeError("fora"), narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
+             ('{"liga": fal', narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
+             (_novas(boa), narracao.FICOU_COMO_ESTAVA, "outra quantidade de frases"),
+             (_novas(boa, ""), narracao.FICOU_COMO_ESTAVA, "outra quantidade de frases"),
+             (_novas(boa, "Sabe quando você limpa tudo num instante?"), narracao.FICOU_COMO_ESTAVA, "duas começam igual"),
+             (_novas(boa, "Eles duram a vida toda e nunca quebram."), narracao.FICOU_COMO_ESTAVA, "uma frase que a voz não diz"),
+             (_novas(boa, "Esses são lisos, então é só passar uma água rapidinho na pia e pronto, acabou a louça."),
+              narracao.FICOU_COMO_ESTAVA, "uma frase comprida demais"),
+             (_novas(boa, "Aqui é tudo liso, passa uma água e pronto."), narracao.FICOU_COMO_ESTAVA, "aponta para a tela na hora errada"))
+    for resposta, como, porque in casos:
+        fala, _pedidos, anotados, diario = _ligando(monkeypatch, resposta)
+        assert fala == DOS_POTES and anotados == [(narracao.PROCESSO_DA_LIGACAO, como, porque, None)], resposta
+        assert diario[0][2] == (porque or como)
+    # Sem frase nenhuma além da chamada, não há o que ligar.
+    assert _ligando(monkeypatch, {"liga": True}, fala=[])[:3] == ([], [], [])
+
+
+def test_a_frase_que_sobra_sozinha_se_entende_sem_as_outras(monkeypatch):
+    sozinha = [narracao.Parte("O papel alumínio também encaixa direitinho na mesma caixa.", 2, 8), narracao.Parte(CHAMADA)]
+    fala, pedidos, _anotados, _diario = _ligando(monkeypatch, _novas("Até o papel alumínio encaixa direitinho nesta caixa."),
+                                                 fala=sozinha, escrita=("", "", [sozinha[0]]), nome="Cortador de papel filme")
+    assert "Se não, reescreva a frase e responda" in pedidos[0] and "sozinha, ela se entende" in pedidos[0] and "ficaram de fora" not in pedidos[0]
+    assert [parte.fala for parte in fala] == [sozinha[0].fala, CHAMADA]              # "nesta" aponta para a tela: fica a de antes
+    fala = _ligando(monkeypatch, _novas("Até o papel alumínio encaixa direitinho na mesma caixa."), fala=sozinha, escrita=("", "", []))[0]
+    assert fala[0].fala.startswith("Até o papel") and fala[0].de == 2
+
+
+def test_a_prova_diz_as_soltas_que_a_ia_liga_e_as_boas_que_ela_deixa(monkeypatch, capsys):
+    import json
+    import re
+
+    import api_gemini
+
+    async def gerar(pedido, **_):
+        frases = re.findall(r"^\d+\. (.+)$", pedido, re.M)
+        if "processador" in pedido or "rolinho" in pedido:
+            return '{"liga": true}'
+        return json.dumps(_novas(*(f"{'ABCDEFGH'[n]} {frase.split(' ', 1)[1]}" for n, frase in enumerate(frases))))
+
+    monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    monkeypatch.setattr(registro_processos, "registrar", lambda *_a, **_k: None)
+    assert edicao_video.main(["textos-amostras", "fala"]) == 0
+    log = capsys.readouterr().out
+    assert "Amostra da ligação: 4 de 4 soltas ligadas e 2 de 3 boas como estavam" in log
+    assert "Ligação (Mini processador de alho, boa): já ligava" in log and "Ligação (Cortador de papel filme, solta): ligada: A papel" in log
+
+
 def test_o_wav_tem_a_duracao_do_som(tmp_path):
     destino = str(tmp_path / "voz.wav")
     assert narracao.gravar_wav([0.0] * 12000, 24000, destino) == 0.5
@@ -422,7 +517,7 @@ def test_escolhe_so_videos_sem_fala_com_o_produto(monkeypatch, tmp_path):
 
 
 def test_a_fala_longa_demais_perde_frases_sem_outro_pedido_a_ia(monkeypatch, tmp_path):
-    pedidos = []
+    pedidos, diario = [], []
 
     def escrever(video, nome, duracao, palavras):
         pedidos.append(palavras)
@@ -435,9 +530,12 @@ def test_a_fala_longa_demais_perde_frases_sem_outro_pedido_a_ia(monkeypatch, tmp
     monkeypatch.setattr(narracao, "escrever_a_fala", escrever)
     monkeypatch.setattr(narracao, "falar", falar)
     fala, gravadas, porque = narracao._falas_que_cabem(None, [("mulher", "pf_dora"), ("homem", "pm_alex")], "v.mp4",
-                                                       "Chinelo", 16.0, str(tmp_path))
+                                                       "Chinelo", 16.0, str(tmp_path), None, diario)
     assert len(pedidos) == 1 and porque == ""
     assert narracao.texto_da_fala(fala) == " ".join((CENA, INCOMODO, BOAS[0], CHAMADA))
+    # O diário do caderno: tudo o que a IA escreveu e, em cada tentativa, a fala que ficou.
+    assert diario[0] == [CENA, INCOMODO, *BOAS] and len(diario) == 3
+    assert diario[2][0] == " ".join((CENA, INCOMODO, BOAS[0])) and len(diario[1][0]) > len(diario[2][0])
     assert [rotulo for rotulo, _wav, _segundos, _v in gravadas] == ["mulher", "homem"]
     assert all(os.path.exists(wav) and segundos <= 15.0 for _rotulo, wav, segundos, _v in gravadas)
 
@@ -660,8 +758,11 @@ def test_o_texto_que_a_voz_leu_fica_guardado_para_a_legenda_do_video_narrado(mon
     for n in range(narracao.ROTEIROS_GUARDADOS + 3):
         arquivo = str(tmp_path / f"n{n}.mp4")
         open(arquivo, "wb").write(b"n")
-        narracao.guardar_o_roteiro(arquivo, "Uma fala.", 2.0)
+        narracao.guardar_o_roteiro(arquivo, "Uma fala.", 2.0, None, [[CENA, INCOMODO], (CENA, "", "já ligava")])
     assert len(narracao._roteiros) == narracao.ROTEIROS_GUARDADOS
+    # O que a IA escreveu vai ao caderno da edição, para eu ver a frase que caiu; o vídeo que não foi narrado aqui não tem.
+    assert narracao.escrita_do_roteiro(arquivo) == [[CENA, INCOMODO], (CENA, "", "já ligava")]
+    assert narracao.escrita_do_roteiro(destino) == [] == narracao.escrita_do_roteiro("nao_existe.mp4")
 
 
 def test_a_voz_que_falha_devolve_a_vez_e_o_video_vai_como_antes(monkeypatch, tmp_path):
@@ -763,7 +864,7 @@ class _Kokoro:
 def test_so_a_voz_de_mulher_narra_o_video_que_vai_ao_ar(monkeypatch, tmp_path):
     vozes_pedidas = []
 
-    def falas(kokoro, vozes, video, nome, duracao, pasta, etapas=None):
+    def falas(kokoro, vozes, video, nome, duracao, pasta, etapas=None, diario=None):
         vozes_pedidas.append(vozes)
         return [Parte("uma fala " * 6)], [("mulher", "f.wav", 8.4, 1.05)], ""
 

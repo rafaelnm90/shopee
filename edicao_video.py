@@ -7295,8 +7295,9 @@ def fazer_as_amostras_dos_textos():
         feitas[-1]["leitor"] = {"conta": getattr(do_criador, "conta", "sem o leitor"), "achados": do_criador}
         if narracao.DURACAO_MINIMA <= duracao <= narracao.DURACAO_MAXIMA and narracao.sem_fala(arquivo):
             comeco = time.monotonic()
-            fala = narracao.roteiro_do_tamanho(arquivo, nome, duracao, narracao.palavras_que_cabem(duracao))
-            feitas[-1]["voz"] = {"fala": fala, "duracao": round(duracao, 1), "segundos": round(time.monotonic() - comeco, 1),
+            ligacao = []
+            fala = narracao.roteiro_do_tamanho(arquivo, nome, duracao, narracao.palavras_que_cabem(duracao), ligacao)
+            feitas[-1]["voz"] = {"fala": fala, "ligacao": ligacao, "duracao": round(duracao, 1), "segundos": round(time.monotonic() - comeco, 1),
                                  "comercial": [frase for frase, _porque in narracao.frases_que_nao_servem(fala, nome)]}
             # Os textos curtos dos dois estilos, com o que a IA viu em cada momento e o porquê de cada um que não vai para a tela.
             feitas[-1]["estilos"] = {}
@@ -7392,7 +7393,8 @@ def main(argumentos):
     import logging
     if argumentos[:1] == ["textos-amostras"]:
         logging.disable(logging.CRITICAL)
-        provas = {"revisao": prova_da_revisao, "leitura": prova_de_quem_le}
+        import narracao_shopee_video
+        provas = {"revisao": prova_da_revisao, "leitura": prova_de_quem_le, "fala": narracao_shopee_video.prova_da_ligacao}
         return provas.get("".join(argumentos[1:2]), fazer_as_amostras_dos_textos)()
     print(__doc__)
     return 2

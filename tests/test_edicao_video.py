@@ -5893,7 +5893,7 @@ def test_as_amostras_dos_textos_mostram_cada_opcao_e_o_porque(monkeypatch, tmp_p
     monkeypatch.setattr(edicao_video, "AMOSTRAS_DOS_TEXTOS", 3)
     # Do vídeo sem fala, vai também o que a narração por voz de IA diria.
     monkeypatch.setattr(narracao, "sem_fala", lambda arquivo: arquivo.endswith("2.mp4"))
-    monkeypatch.setattr(narracao, "roteiro_do_tamanho", lambda video, nome, duracao, palavras: (
+    monkeypatch.setattr(narracao, "roteiro_do_tamanho", lambda video, nome, duracao, palavras, diario=None: (
         "Que frio na madrugada! Ela traz praticidade. Toque no produto aqui embaixo."))
 
     def dos_momentos(video, estilo, nome, duracao, frase, na_cena, marcas, emojis, diario):
