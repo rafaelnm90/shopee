@@ -230,7 +230,8 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
   tragédia, política, sexo, ofensa a um grupo ou palavrão pesado, o meme ganha antes uma edição que o torne permitido
   (pedido dele, 18h53): cortar a parte ruim, tirar o palavrão do meio, deixar a criança fora do quadro, usar só a imagem,
   sem o som, ou só o som, sem a imagem. Só o que não tem jeito nenhum fica de fora, e nenhum pelo nome do arquivo: ver e
-  ouvir antes. Com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os pontos zerarem.
+  ouvir antes. Trecho de TV, filme ou série, com cautela (19h31): no máximo 1 vídeo por dia, nunca em dois seguidos nem
+  num produto que é campeão de venda. Com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os pontos zerarem.
   O humor sem o pacote segue.
 
 43. **O som do vídeo do amigo era conversa de fundo, e a comparação da piada era uma marca.** No massageador (21/12), a
