@@ -348,6 +348,9 @@ describe("no celular", { concurrency: 4 }, () => {
     await tudoSalvo(pagina);
     await pagina.evaluate(() => navigator.serviceWorker.ready);
     await elo("Catálogos").click();
+    // Com os pedidos interceptados, o Chromium instala a versão de novo a cada recarga e segura a página até ela entrar, o que às vezes
+    // não acontece nunca. O Chrome de quem usa não faz isso: daqui em diante, aqui também não.
+    await c.contexto.unrouteAll();
 
     publicar("segunda");
     await pagina.reload();
