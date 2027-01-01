@@ -453,6 +453,29 @@ def test_a_comparacao_sem_resposta_ou_sem_detalhe_fica_vazia(monkeypatch):
     assert ap.em_palavras({}) == ""
 
 
+def test_a_segunda_olhada_separa_o_outro_produto_da_luz_e_do_angulo(monkeypatch):
+    # 01/01/2027: a comparação achou 9 dos 10 vídeos de outro produto da amostra, e também "a mão está mexendo nos lápis".
+    pedidos = _ia_que_compara(monkeypatch, """{"pontos": [{"ponto": 1, "o_que_e": "imagem", "porque": "só a mão"},
+        {"ponto": 2, "o_que_e": "outro produto", "porque": "três botões no  vídeo e um na foto"}, {"ponto": 3, "o_que_e": "igual"}]}""")
+    quadros, diferentes = [_imagem((n, n, n)) for n in range(3)], ["a mão mexe nos lápis", "os botões", "a alça"]
+    assert rodar(ap.segunda_olhada(quadros, _imagem(formato="PNG"), "Ralador", diferentes)) == [
+        ("os botões", "três botões no vídeo e um na foto")]
+    ((prompt, imagens),) = pedidos
+    assert "1. a mão mexe nos lápis\n2. os botões\n3. a alça\n" in prompt and "As 3 primeiras imagens" in prompt and '"Ralador"' in prompt
+    assert [dados for dados, _ in imagens[:3]] == quadros and imagens[3][0][:2] == b"\xff\xd8"
+    # Nada de outro produto: nenhum ponto. Sem a resposta dela, None, para quem chama não tomar a falta por um vídeo certo.
+    _ia_que_compara(monkeypatch, '{"pontos": [{"ponto": 1, "o_que_e": "imagem"}]}', None, "não sei", '{"pontos": "nenhum"}', '{"pontos": [')
+    assert rodar(ap.segunda_olhada(quadros, _imagem(), "Ralador", ["a mão"])) == []
+    for _ in range(4):
+        assert rodar(ap.segunda_olhada(quadros, _imagem(), "Ralador", ["a mão"])) is None
+
+
+def test_o_video_da_fonte_e_olhado_desde_o_comeco():
+    # O editado começa pela foto do anúncio, que não conta; o da fonte já abre no produto, e o começo dele também é conferido.
+    assert ap._tempos_dos_quadros(20)[0] > 3.5 and len(ap._tempos_dos_quadros(20)) == ap.QUADROS_DO_VIDEO
+    assert ap._tempos_dos_quadros(20, 8, False) == [1.25, 3.75, 6.25, 8.75, 11.25, 13.75, 16.25, 18.75]
+
+
 def test_a_comparacao_diz_em_que_segundo_o_produto_aparece_de_perto(monkeypatch):
     # Quem lê o recurso tem pouco tempo: o texto diz onde olhar. Sem o segundo do quadro, ou com um número que a IA inventou, não diz.
     quadros = [ap.Quadro.no_segundo(_imagem((n, n, n)), 4 * n) for n in range(1, 4)]

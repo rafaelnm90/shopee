@@ -252,28 +252,24 @@ essas peças), só um acessório dele, ou um vídeo em que o produto da foto nã
 Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum", \
 "mudou": null quando confere; senão, uma destas palavras: "cor", "estampa", "modelo", "peça", "detalhe", "acessório", \
 "não aparece" ou "outro produto", """ + replicas.NO_JSON + """}}"""
-# O pedido da conferência em teste: a amostra (amostras_da_conferencia) mostra o que a IA responde a ele ao lado do que está valendo, nos
-# mesmos vídeos. None sem teste.
-CONFERENCIA_EM_TESTE = """Você confere um vídeo de afiliado da Shopee antes de ele ir para a Shopee Vídeo.
-A imagem que vai junto com o vídeo é a foto do anúncio do produto do link: "{nome}".
-A Shopee pune quando o produto anexado não é o produto mostrado no vídeo.
-Assista ao vídeo inteiro, compare com a foto e diga se o vídeo mostra o mesmo produto do anúncio: \
-o mesmo item, da mesma cor e estampa da foto. \
-Outro produto do mesmo tipo com outro formato ou modelo, o mesmo produto em outra cor ou estampa, o mesmo \
-corpo com outra peça que muda o que ele faz (o disco de uma serra, a lâmina, o bico: a IA que faz vídeos troca \
-essas peças), só um acessório dele, ou um vídeo em que o produto da foto não aparece, não confere. """ \
-    + DETALHES_QUE_A_IA_MUDA + " " \
-    + VARIAS_CORES_NA_FOTO + " " \
-    + SO_O_QUE_SE_VE + " " \
-    + replicas.NO_PEDIDO + """
-Compare antes de decidir: olhe o produto de perto no vídeo e na foto, parte por parte, e só depois diga se confere.
-Responda só com um JSON, nesta ordem: {{"no_video": "como o produto é no vídeo: o formato e, de cada parte que se vê (alças, tampa, cabo, \
-puxadores, botões, costuras, pés), a cor e o tipo, e as letras ou a etiqueta que houver", "na_foto": "as mesmas partes, na mesma ordem, \
-como são na foto do anúncio", "muda_entre_as_cenas": true se o próprio vídeo mostra modelos diferentes do produto de uma cena para outra, \
-"diferencas": ["cada parte que se vê nos dois e não é igual, com o que cada um mostra; lista vazia sem nenhuma"], \
-"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum", \
-"mudou": null quando confere; senão, uma destas palavras: "cor", "estampa", "modelo", "peça", "detalhe", "acessório", \
-"não aparece" ou "outro produto", """ + replicas.NO_JSON + """}}"""
+# O pedido da conferência em teste, com os quadros grandes no lugar do vídeo: a amostra (amostras_da_conferencia) mostra o que a IA responde
+# a ele ao lado do que está valendo, nos mesmos vídeos. None sem teste.
+CONFERENCIA_EM_TESTE = """Você confere um vídeo de afiliado antes de ele ir para a Shopee Vídeo. A Shopee pune quando o produto anexado \
+não é o mesmo item do vídeo, e o de outro modelo, de outra cor ou com uma peça trocada não é o mesmo item. Os vídeos feitos por IA trocam \
+essas peças sem ninguém pedir.
+As {quadros} primeiras imagens são quadros do vídeo, na ordem dele. A última é a foto do anúncio anexado: "{nome}".
+Olhe só o produto, nunca a pessoa, o cenário nem as letras postas por cima do vídeo, e compare parte por parte antes de decidir:
+- "partes": de 4 a 8 partes do produto que se veem bem nos quadros e na foto (o corpo, a tampa, a alça ou o cabo, os pés ou as rodas, os \
+botões e as telas, as peças, a costura ou a estampa, o logotipo e as letras). De cada uma: "no_video" e "na_foto", o que cada um mostra, \
+com o formato, a cor e o número de peças, e "e": "igual", "outra" (não é a mesma peça) ou "imagem" (só muda pela luz, pelo ângulo, pelo \
+foco, pelo uso ou pela arrumação).
+- "entre_as_cenas": o que muda no próprio produto de um quadro para outro, como o modelo ou uma peça; "" quando nada muda.
+- "confere": true quando é o mesmo item, sem nenhuma parte "outra" e sem mudar entre as cenas; senão, false.
+Quando a foto ou o nome do anúncio tem mais de uma cor ou estampa, o vídeo de uma delas é do mesmo produto. No kit de peças do mesmo tipo, \
+o vídeo de uma delas também.
+Responda só com um JSON: {{"partes": [{{"parte": "...", "no_video": "...", "na_foto": "...", "e": "igual"}}], "entre_as_cenas": "", \
+"confere": true, "motivo": "uma frase curta"}}"""
+QUADROS_EM_TESTE, LARGURA_EM_TESTE = 8, 720
 # O que mudou em cada recusa, para o checkup contar (só a palavra fixa): em 26/12/2026, a conferência recusou mais da metade dos
 # vídeos do dia, e não havia como saber se pela cor, pelo modelo ou por engano da IA.
 PROCESSO_DO_QUE_MUDOU = "conferência da IA: o que mudou"
@@ -4376,22 +4372,31 @@ def _para_a_amostra(maximo):
 
 
 async def _as_respostas(arquivo, foto, nome):
-    """O que a IA responde, ao mesmo tempo, ao pedido de hoje, ao em teste e à comparação dos quadros (apelacoes.comparar)."""
-    async def pedido(texto):
-        if not texto:
-            return None
-        return _json_da_ia(await api_gemini.analisar_video_gemini(arquivo, texto.format(nome=nome), imagens=[(foto, "image/jpeg")]))
+    """
+    O que a IA responde à comparação dos quadros com a foto do anúncio (apelacoes.comparar), à segunda olhada do que ela achou diferente
+    (apelacoes.segunda_olhada) e ao pedido em teste, com mais quadros, maiores.
+    """
+    async def comparar():
+        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, arquivo, editado=False)
+        comparacao = await apelacoes.comparar(quadros, foto, nome) if quadros else {}
+        diferentes = comparacao.get("diferentes") or []
+        return comparacao, await apelacoes.segunda_olhada(quadros, foto, nome, diferentes) if diferentes else []
 
-    quadros = await asyncio.to_thread(apelacoes.quadros_do_video, arquivo)
-    hoje, em_teste, comparacao = await asyncio.gather(pedido(PROMPT_PRODUTO_COM_FOTO), pedido(CONFERENCIA_EM_TESTE),
-                                                      apelacoes.comparar(quadros, foto, nome) if quadros else asyncio.sleep(0, {}))
-    return {"hoje": hoje, "em_teste": em_teste, "comparacao": comparacao}
+    async def em_teste():
+        quadros = await asyncio.to_thread(apelacoes.quadros_do_video, arquivo, QUADROS_EM_TESTE, LARGURA_EM_TESTE, False)
+        if not quadros or not CONFERENCIA_EM_TESTE:
+            return None
+        pedido = CONFERENCIA_EM_TESTE.format(quadros=len(quadros), nome=nome)
+        return _json_da_ia(await api_gemini.gerar_texto_gemini(pedido, imagens=[(imagem, "image/jpeg") for imagem in
+                                                                               [*quadros, apelacoes._em_jpeg(foto)]]))
+    (comparacao, segunda), teste = await asyncio.gather(comparar(), em_teste())
+    return {"comparacao": comparacao, "segunda": segunda, "em_teste": teste}
 
 
 def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
     """
-    No servidor: o que a IA responde à conferência do produto, uma vez cada, ao pedido de hoje, ao em teste (CONFERENCIA_EM_TESTE) e à
-    comparação dos quadros com a foto do anúncio, nos cadernos guardados e nos próximos vídeos da fonte do robô, num caso do Claude
+    No servidor: o que a IA responde à comparação dos quadros com a foto do anúncio, à segunda olhada do que não bate e ao pedido em teste
+    (CONFERENCIA_EM_TESTE), uma vez cada, nos cadernos guardados e nos próximos vídeos da fonte do robô, num caso do Claude
     (casos_robo) com uma folha de quadros de cada vídeo e a foto do anúncio. Nada muda na fila nem vai a ninguém, e o log só tem
     números. Cada vídeo é guardado logo que acaba: com o servidor cheio, eles levam minutos, e o que passa do tempo da ação ainda deixa
     os de antes.
@@ -4410,13 +4415,10 @@ def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
         with open(os.path.join(pasta, "conferencia.json"), "w", encoding="utf-8") as saida:
             json.dump(feitas, saida, ensure_ascii=False, indent=1)
 
-    def conta(qual):
-        respostas = [amostra[qual] for amostra in feitas]
-        return (f"{sum((resposta or {}).get('confere') is True for resposta in respostas)} conferem e "
-                f"{sum(not resposta for resposta in respostas)} sem resposta")
-    print(f"Conferência de {len(feitas)} vídeo(s): hoje, {conta('hoje')}; em teste, {conta('em_teste') if CONFERENCIA_EM_TESTE else 'nada'}; "
-          f"pelos quadros, {sum(bool(amostra['comparacao'].get('diferentes')) for amostra in feitas)} com algo que não bate com a foto e "
-          f"{sum(not amostra['comparacao'] for amostra in feitas)} sem a comparação")
+    print(f"Conferência de {len(feitas)} vídeo(s): pelos quadros, {sum(bool(a['comparacao'].get('diferentes')) for a in feitas)} com algo que "
+          f"não bate, e, na segunda olhada, {sum(bool(a['segunda']) for a in feitas)} de outro produto; em teste, "
+          f"{sum((a['em_teste'] or {}).get('confere') is False for a in feitas)} de outro produto; sem resposta: "
+          f"{sum(not a['comparacao'] for a in feitas)}, {sum(a['segunda'] is None for a in feitas)} e {sum(not a['em_teste'] for a in feitas)}")
     return 0 if feitas else 1
 
 
