@@ -252,6 +252,28 @@ essas peças), só um acessório dele, ou um vídeo em que o produto da foto nã
 Responda só com um JSON: {{"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum", \
 "mudou": null quando confere; senão, uma destas palavras: "cor", "estampa", "modelo", "peça", "detalhe", "acessório", \
 "não aparece" ou "outro produto", """ + replicas.NO_JSON + """}}"""
+# O pedido da conferência em teste: a amostra (amostras_da_conferencia) mostra o que a IA responde a ele ao lado do que está valendo, nos
+# mesmos vídeos. None sem teste.
+CONFERENCIA_EM_TESTE = """Você confere um vídeo de afiliado da Shopee antes de ele ir para a Shopee Vídeo.
+A imagem que vai junto com o vídeo é a foto do anúncio do produto do link: "{nome}".
+A Shopee pune quando o produto anexado não é o produto mostrado no vídeo.
+Assista ao vídeo inteiro, compare com a foto e diga se o vídeo mostra o mesmo produto do anúncio: \
+o mesmo item, da mesma cor e estampa da foto. \
+Outro produto do mesmo tipo com outro formato ou modelo, o mesmo produto em outra cor ou estampa, o mesmo \
+corpo com outra peça que muda o que ele faz (o disco de uma serra, a lâmina, o bico: a IA que faz vídeos troca \
+essas peças), só um acessório dele, ou um vídeo em que o produto da foto não aparece, não confere. """ \
+    + DETALHES_QUE_A_IA_MUDA + " " \
+    + VARIAS_CORES_NA_FOTO + " " \
+    + SO_O_QUE_SE_VE + " " \
+    + replicas.NO_PEDIDO + """
+Compare antes de decidir: olhe o produto de perto no vídeo e na foto, parte por parte, e só depois diga se confere.
+Responda só com um JSON, nesta ordem: {{"no_video": "como o produto é no vídeo: o formato e, de cada parte que se vê (alças, tampa, cabo, \
+puxadores, botões, costuras, pés), a cor e o tipo, e as letras ou a etiqueta que houver", "na_foto": "as mesmas partes, na mesma ordem, \
+como são na foto do anúncio", "muda_entre_as_cenas": true se o próprio vídeo mostra modelos diferentes do produto de uma cena para outra, \
+"diferencas": ["cada parte que se vê nos dois e não é igual, com o que cada um mostra; lista vazia sem nenhuma"], \
+"confere": true ou false, "motivo": "uma frase curta, com o detalhe que mudou, se algum", \
+"mudou": null quando confere; senão, uma destas palavras: "cor", "estampa", "modelo", "peça", "detalhe", "acessório", \
+"não aparece" ou "outro produto", """ + replicas.NO_JSON + """}}"""
 # O que mudou em cada recusa, para o checkup contar (só a palavra fixa): em 26/12/2026, a conferência recusou mais da metade dos
 # vídeos do dia, e não havia como saber se pela cor, pelo modelo ou por engano da IA.
 PROCESSO_DO_QUE_MUDOU = "conferência da IA: o que mudou"
@@ -4331,50 +4353,69 @@ def codigo_de_saida(resultado):
 AMOSTRAS_DA_CONFERENCIA = 10
 
 
+def _para_a_amostra(maximo):
+    """(arquivo, foto do anúncio, nome, de onde) dos cadernos guardados (caderno_da_edicao) e de até maximo próximos vídeos da fonte."""
+    import caderno_da_edicao as caderno        # a edição importa o assistente, que o postador importa
+    for marca in caderno.novos(datetime.min, caderno.GUARDADOS):
+        pasta = os.path.join(caderno.PASTA, marca)
+        try:
+            with open(os.path.join(pasta, caderno.DADOS), encoding="utf-8") as dados, open(os.path.join(pasta, caderno.FOTO), "rb") as foto:
+                yield os.path.join(pasta, caderno.VIDEO), foto.read(), json.load(dados).get("produto") or "", marca
+        except (OSError, ValueError):
+            continue
+    fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte") or assistente.FONTE_PADRAO
+    for _id, arquivo, link, _legenda in assistente.candidatos_nao_usados(fonte):
+        if maximo <= 0:
+            return
+        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
+            continue
+        anuncio = anuncio_do_produto({"arquivo": arquivo, "link": link})
+        if anuncio.get("foto"):
+            maximo -= 1
+            yield arquivo, anuncio["foto"], anuncio.get("nome") or "", "fonte"
+
+
+async def _as_respostas(arquivo, foto, nome):
+    """O que a IA responde, ao mesmo tempo, ao pedido de hoje, ao em teste e à comparação dos quadros (apelacoes.comparar)."""
+    async def pedido(texto):
+        if not texto:
+            return None
+        return _json_da_ia(await api_gemini.analisar_video_gemini(arquivo, texto.format(nome=nome), imagens=[(foto, "image/jpeg")]))
+
+    quadros = await asyncio.to_thread(apelacoes.quadros_do_video, arquivo)
+    hoje, em_teste, comparacao = await asyncio.gather(pedido(PROMPT_PRODUTO_COM_FOTO), pedido(CONFERENCIA_EM_TESTE),
+                                                      apelacoes.comparar(quadros, foto, nome) if quadros else asyncio.sleep(0, {}))
+    return {"hoje": hoje, "em_teste": em_teste, "comparacao": comparacao}
+
+
 def amostras_da_conferencia(maximo=AMOSTRAS_DA_CONFERENCIA):
     """
-    No servidor: a conferência do produto (ia_confere_produto) e a das diretrizes (com o título,
-    assistente.textos_do_video) nos próximos vídeos da fonte do robô, num caso do Claude (casos_robo) com uma folha de
-    quadros de cada vídeo, a foto do anúncio, o que a IA viu, se ela o disse feito por IA e a comparação dos quadros
-    (apelacoes_shopee_video.comparar). Nada muda na fila nem vai a ninguém, e o log só tem números. Cada vídeo é guardado
-    logo que acaba: com o servidor cheio, eles levam minutos, e o que passa do tempo da ação ainda deixa os de antes.
+    No servidor: o que a IA responde à conferência do produto, uma vez cada, ao pedido de hoje, ao em teste (CONFERENCIA_EM_TESTE) e à
+    comparação dos quadros com a foto do anúncio, nos cadernos guardados e nos próximos vídeos da fonte do robô, num caso do Claude
+    (casos_robo) com uma folha de quadros de cada vídeo e a foto do anúncio. Nada muda na fila nem vai a ninguém, e o log só tem
+    números. Cada vídeo é guardado logo que acaba: com o servidor cheio, eles levam minutos, e o que passa do tempo da ação ainda deixa
+    os de antes.
     """
-    fonte = (db.ler_config("shopee_video", {}) or {}).get("fonte") or assistente.FONTE_PADRAO
     pasta = casos_robo.guardar(None, "conferencia", "amostra", "a conferência do produto, para o Claude ver")
     if not pasta:
         print("O caso não abriu")
         return 1
     feitas = []
-    for _id, arquivo, link, _legenda in assistente.candidatos_nao_usados(fonte):
-        if len(feitas) >= maximo:
-            break
-        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
-            continue
-        video = {"arquivo": arquivo, "link": link}
-        anuncio = anuncio_do_produto(video)
-        if not anuncio.get("foto"):
-            continue
-        vistos, numero = [], len(feitas) + 1
-        confere, motivo = ia_confere_produto(video, vistos, avisar=False)
-        textos = asyncio.run(assistente.textos_do_video(arquivo, anuncio.get("nome") or "")) or {}
-        quadros = apelacoes.quadros_do_video(arquivo)
-        comparacao = asyncio.run(apelacoes.comparar(quadros, anuncio["foto"], anuncio.get("nome") or "")) if quadros else {}
-        feitas.append({"produto": anuncio.get("nome"), "confere": confere, "motivo": motivo, "vistos": vistos,
-                       "titulo": textos.get("titulo"), "violacao": textos["motivo"] if textos.get("violacao") else "",
-                       "feito_por_ia": bool(textos.get("feito_por_ia")), "sinal_ia": textos.get("sinal_ia") or "",
-                       "comparacao": comparacao})
+    for arquivo, foto, nome, de_onde in _para_a_amostra(maximo):
+        numero = len(feitas) + 1
+        feitas.append({"produto": nome, "de_onde": de_onde, **asyncio.run(_as_respostas(arquivo, foto, nome))})
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"video_{numero}.jpg"), quantos=8, largura=300)
         with open(os.path.join(pasta, f"anuncio_{numero}.jpg"), "wb") as saida:
-            saida.write(anuncio["foto"])
+            saida.write(foto)
         with open(os.path.join(pasta, "conferencia.json"), "w", encoding="utf-8") as saida:
             json.dump(feitas, saida, ensure_ascii=False, indent=1)
-    outros = sum(amostra["motivo"].startswith(MOTIVO_OUTRO_PRODUTO) for amostra in feitas)
-    conferem = sum(amostra["confere"] for amostra in feitas)
-    print(f"Conferência: {conferem} de {len(feitas)} vídeo(s) com o produto do anúncio, {outros} com outro produto, "
-          f"{len(feitas) - conferem - outros} sem resposta; "
-          f"{sum(bool(amostra['violacao']) for amostra in feitas)} contra as diretrizes; "
-          f"{sum(amostra['feito_por_ia'] for amostra in feitas)} feito(s) por IA; pelos quadros, "
-          f"{sum(bool(amostra['comparacao'].get('diferentes')) for amostra in feitas)} com algo que não bate com a foto, "
+
+    def conta(qual):
+        respostas = [amostra[qual] for amostra in feitas]
+        return (f"{sum((resposta or {}).get('confere') is True for resposta in respostas)} conferem e "
+                f"{sum(not resposta for resposta in respostas)} sem resposta")
+    print(f"Conferência de {len(feitas)} vídeo(s): hoje, {conta('hoje')}; em teste, {conta('em_teste') if CONFERENCIA_EM_TESTE else 'nada'}; "
+          f"pelos quadros, {sum(bool(amostra['comparacao'].get('diferentes')) for amostra in feitas)} com algo que não bate com a foto e "
           f"{sum(not amostra['comparacao'] for amostra in feitas)} sem a comparação")
     return 0 if feitas else 1
 

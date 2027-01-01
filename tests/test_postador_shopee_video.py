@@ -3980,10 +3980,16 @@ def test_ajudante_que_nao_instala_guarda_a_tela_e_tira_so_a_janela_da_instalacao
 # --- As amostras da conferência do produto (video_ia.yml, "conferencia-amostras") ---
 
 def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeypatch, tmp_path, capsys):
-    # A mudança no pedido da conferência é vista antes de ir ao ar: os próximos vídeos da fonte, com a foto do anúncio e
-    # o que a IA viu em cada um, no caso do Claude; no log, só números.
-    pasta, fonte = tmp_path / "caso", []
+    # A mudança no pedido da conferência é vista antes de ir ao ar: o pedido de hoje e o em teste, nos cadernos guardados e nos próximos
+    # vídeos da fonte, com a foto do anúncio e a comparação dos quadros, no caso do Claude; no log, só números.
+    import caderno_da_edicao as caderno
+    pasta, fonte, guardado = tmp_path / "caso", [], tmp_path / "cadernos" / "20270101-113743-assistente"
     pasta.mkdir()
+    guardado.mkdir(parents=True)
+    (guardado / caderno.DADOS).write_text(json.dumps({"produto": "Ralador Segredo"}), encoding="utf-8")
+    (guardado / caderno.VIDEO).write_bytes(b"video")
+    (guardado / caderno.FOTO).write_bytes(b"foto do ralador")
+    monkeypatch.setattr(caderno, "PASTA", str(tmp_path / "cadernos"))
     for numero in range(6):
         (tmp_path / f"{numero}.mp4").write_bytes(b"video")
         fonte.append((str(numero), str(tmp_path / f"{numero}.mp4"),
@@ -3995,43 +4001,33 @@ def test_as_amostras_da_conferencia_mostram_o_que_a_ia_viu_em_cada_video(monkeyp
     folhas = []
     monkeypatch.setattr(ps.videos, "folha_de_quadros",
                         lambda arquivo, destino, **mais: folhas.append(os.path.basename(destino)))
-    # A comparação dos quadros com a foto do anúncio: o 3º não abre.
+    # A comparação dos quadros com a foto do anúncio: o 3º da fonte não abre.
     monkeypatch.setattr(ps.apelacoes, "quadros_do_video",
                         lambda arquivo: [] if arquivo.endswith("4.mp4") else [os.path.basename(arquivo).encode()])
 
     async def comparar(quadros, foto, nome):
-        assert (foto, nome) == (b"foto", "Manta Segredo")
         return {"iguais": ["azul"], "diferentes": ["a franja"] if quadros == [b"3.mp4"] else []}
     monkeypatch.setattr(ps.apelacoes, "comparar", comparar)
-    respostas = {"0": (True, "a IA confere 2 vezes"), "3": (False, f"{ps.MOTIVO_OUTRO_PRODUTO} (1ª vez)"),
-                 "4": (False, "a IA não respondeu à conferência (1ª vez): parado")}
 
-    def conferir(video, vistos, avisar=True):
-        assert avisar is False
+    async def analisar(arquivo, prompt, imagens=None):
         # O vídeo de antes já está guardado: a amostra cortada pelo tempo da ação não perde o que fez (28/12/2026, às 5h48).
         assert not folhas or len(json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))) == len(folhas)
-        vistos.append("a manta azul")
-        return respostas[video["link"][-1]]
-
-    async def textos(arquivo, nome=""):
-        # O 2º fica contra as diretrizes, e o 3º, sem a resposta da IA.
-        numero = os.path.basename(arquivo)[0]
-        return {"0": {"titulo": "Manta", "violacao": False, "motivo": "", "feito_por_ia": True, "sinal_ia": "seis dedos"},
-                "3": {"titulo": "", "violacao": True, "motivo": "produto proibido"}}.get(numero)
-
-    monkeypatch.setattr(ps, "ia_confere_produto", conferir)
-    monkeypatch.setattr(ps.assistente, "textos_do_video", textos)
-    # O sem link e o sem a foto do anúncio ficam de fora, e a conta para no máximo.
+        assert imagens == [(b"foto do ralador" if "Ralador" in prompt else b"foto", "image/jpeg")]
+        if arquivo.endswith("4.mp4"):
+            return None
+        return json.dumps({"confere": not (prompt.startswith("EM TESTE") and "Ralador" in prompt)})
+    monkeypatch.setattr(ps.api_gemini, "analisar_video_gemini", analisar)
+    monkeypatch.setattr(ps, "CONFERENCIA_EM_TESTE", "EM TESTE: {nome}")
+    # O sem link e o sem a foto do anúncio ficam de fora, e a conta da fonte para no máximo.
     assert ps.amostras_da_conferencia(maximo=3) == 0
     guardadas = json.loads((pasta / "conferencia.json").read_text(encoding="utf-8"))
-    assert [(amostra["confere"], amostra["vistos"]) for amostra in guardadas] == [
-        (True, ["a manta azul"]), (False, ["a manta azul"]), (False, ["a manta azul"])]
-    assert folhas == ["video_1.jpg", "video_2.jpg", "video_3.jpg"]
-    assert (pasta / "anuncio_3.jpg").read_bytes() == b"foto"
+    assert [(amostra["de_onde"], amostra["hoje"], amostra["em_teste"]) for amostra in guardadas] == [
+        ("20270101-113743-assistente", {"confere": True}, {"confere": False}), ("fonte", {"confere": True}, {"confere": True}),
+        ("fonte", {"confere": True}, {"confere": True}), ("fonte", None, None)]
+    assert folhas == ["video_1.jpg", "video_2.jpg", "video_3.jpg", "video_4.jpg"]
+    assert (pasta / "anuncio_1.jpg").read_bytes() == b"foto do ralador" and (pasta / "anuncio_4.jpg").read_bytes() == b"foto"
     log = capsys.readouterr().out
-    assert [amostra["violacao"] for amostra in guardadas] == ["", "produto proibido", ""]
-    assert "1 de 3 vídeo(s) com o produto do anúncio, 1 com outro produto, 1 sem resposta; 1 contra as diretrizes" in log
-    assert [(amostra["feito_por_ia"], amostra["sinal_ia"]) for amostra in guardadas] == [(True, "seis dedos"), (False, ""), (False, "")]
-    assert [amostra["comparacao"].get("diferentes") for amostra in guardadas] == [[], ["a franja"], None]
-    assert "1 feito(s) por IA; pelos quadros, 1 com algo que não bate com a foto, 1 sem a comparação" in log
+    assert ("Conferência de 4 vídeo(s): hoje, 3 conferem e 1 sem resposta; em teste, 2 conferem e 1 sem resposta; "
+            "pelos quadros, 1 com algo que não bate com a foto e 1 sem a comparação") in log
     assert "Segredo" not in log
+
