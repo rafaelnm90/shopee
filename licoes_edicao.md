@@ -226,9 +226,12 @@ O kit do humor (todo grátis, nada de terceiros sem licença):
   a 86% da altura). O produto fica na tela na maior parte do vídeo (no exemplo, uns 11 s de 16 s), e a piada é de quem
   se reconhece nela ("EU NO 1º DIA DE ACADEMIA"), nunca de quem compra.
 - Os memes do pacote: nenhum descartado (Rafael, 01/01/2027), também filme, TV, famoso, desenho e jogo; sem limite de
-  duração. O número de cada um usado vai na ficha do vídeo, e o que der problema sai, só ele. Presos, até o Rafael soltar
-  pelo número: criança, arma, tragédia, política, sexo, ofensa a um grupo e palavrão pesado. Com os pontos da Saúde em 6
-  ou mais (a faixa da suspensão), nenhum meme do pacote até os pontos zerarem. O humor sem o pacote segue.
+  duração. O número de cada um usado vai na ficha do vídeo, e o que der problema sai, só ele. Com criança, arma,
+  tragédia, política, sexo, ofensa a um grupo ou palavrão pesado, o meme ganha antes uma edição que o torne permitido
+  (pedido dele, 18h53): cortar a parte ruim, tirar o palavrão do meio, deixar a criança fora do quadro, usar só a imagem,
+  sem o som, ou só o som, sem a imagem. Só o que não tem jeito nenhum fica de fora, e nenhum pelo nome do arquivo: ver e
+  ouvir antes. Com os pontos da Saúde em 6 ou mais (a faixa da suspensão), nenhum meme do pacote até os pontos zerarem.
+  O humor sem o pacote segue.
 
 43. **O som do vídeo do amigo era conversa de fundo, e a comparação da piada era uma marca.** No massageador (21/12), a
     fala do vídeo não tinha nada com o produto e trazia uma frase que podia soar como piada com o corpo de alguém. O som
