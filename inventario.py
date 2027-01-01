@@ -341,7 +341,7 @@ async def _consultar_api(consulta, variaveis=None):
     """Resposta (dict) da API de afiliado, ou o motivo (texto) de não ter dado certo."""
     import aiohttp
     import api_shopee
-    if not (api_shopee.SHOPEE_APP_ID and api_shopee.SHOPEE_APP_SECRET):
+    if not all(api_shopee.credenciais()):
         return "sem as chaves da API"
     payload = {"query": consulta}
     if variaveis:

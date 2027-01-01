@@ -23,6 +23,9 @@ copiar e senha escondida):
   baixa os vídeos da Shopee Vídeo para o Baixador enquanto a Shopee bloqueia o servidor. A
   tela ensina a criar a conta e a chave; a que ele manda é conferida, guardada (servico_apify)
   e testada na hora com o último vídeo pedido ao Baixador.
+- Chave da Shopee 🔑 (01/01/2027, 19h54: "Mas não seria mais seguro mudar?"): a chave da API de
+  afiliado, que cria os links e lê as vendas. A tela ensina a criar outra no site do afiliado; a
+  que ele manda é testada criando um link, guardada (chave_shopee) e vale em todos os robôs na hora.
 Os dados são do Rafael e vêm pelo próprio bot (botões Editar) ou, cifrados com a
 chave do servidor, pelo Claude (avisar.yml, acao=acesso: `guardar`), na chave
 "acessos_servidor" das configurações: o repositório é público, então nada disso
@@ -45,6 +48,8 @@ from aiogram.fsm.state import StatesGroup, State
 from aiogram.types import KeyboardButton
 from teclados import montar_teclado
 
+import api_shopee
+import chave_shopee
 import db
 import edicao_claude
 import mudancas_rafael
@@ -85,6 +90,8 @@ SEM_O_CURSO = "<i>não cadastrado (mande ao Claude na conversa)</i>"
 CHAVE_DO_BAIXADOR = "Chave do Baixador 🔑"
 TIRAR_A_CHAVE_DO_BAIXADOR = "Tirar a Chave do Baixador 🗑️"
 PROCESSO_DA_CHAVE = "Baixador: chave da Apify"
+CHAVE_DA_SHOPEE = "Chave da Shopee 🔑"
+PROCESSO_DA_SHOPEE = "Shopee: chave da API trocada"
 # Tratado no bot_mestre, junto do botão Opções do Servidor ⚙️, dono daquele teclado.
 VOLTAR = "Voltar às Opções do Servidor 🔙"
 
@@ -106,6 +113,7 @@ class AcessosFluxo(StatesGroup):
     aguardando_oracle_senha = State()
     aguardando_backup_onde = State()
     aguardando_chave_do_baixador = State()
+    aguardando_chave_da_shopee = State()
     aguardando_curso_escolha = State()
     aguardando_curso_remocao = State()
     aguardando_curso_nome = State()
@@ -193,7 +201,7 @@ def teclado_painel():
     return montar_teclado([
         [KeyboardButton(text="Editar Tailscale ✏️"), KeyboardButton(text="Editar Oracle ✏️")],
         [KeyboardButton(text=EDITAR_BACKUP)],
-        [KeyboardButton(text=CHAVE_DO_BAIXADOR)],
+        [KeyboardButton(text=CHAVE_DA_SHOPEE), KeyboardButton(text=CHAVE_DO_BAIXADOR)],
         [KeyboardButton(text=ADICIONAR_CURSO)],
         [KeyboardButton(text=EDITAR_CURSO), KeyboardButton(text=REMOVER_CURSO)],
         [KeyboardButton(text=VOLTAR)],
@@ -249,6 +257,8 @@ def texto_painel(acessos, cursos=None):
         f"🔑 <b>Senha:</b> {senha_oracle}\n\n"
         "💾 <b>Cópia do backup (a que chega aqui todo dia):</b>\n"
         f"🔑 <b>Onde está a senha:</b> {onde_backup}\n\n"
+        "🛒 <b>Shopee (a chave que cria os seus links e lê as suas vendas):</b>\n"
+        f"🔑 <b>Chave:</b> {situacao_da_chave_da_shopee()}\n\n"
         "📥 <b>Baixador (a conta grátis da Apify, que baixa os vídeos da Shopee Vídeo):</b>\n"
         f"🔑 <b>Chave:</b> {situacao_da_chave_do_baixador()}\n\n"
         "🎓 <b>Curso que o robô grava (aulas para o Claude estudar):</b>\n"
@@ -261,13 +271,24 @@ def texto_painel(acessos, cursos=None):
     )
 
 
+def _dia_e_hora(quando):
+    """O "AAAA-MM-DD HH:MM" do banco como "01/01 às 21:40"."""
+    dia, hora = quando.split(" ")
+    _ano, mes, data = dia.split("-")
+    return f"{data}/{mes} às {hora}"
+
+
+def situacao_da_chave_da_shopee():
+    """A linha da chave da Shopee no painel e na tela dela: quando foi trocada, nunca a chave."""
+    quando = chave_shopee.guardada_em()
+    return f"trocada em {_dia_e_hora(quando)}" if quando else "a de sempre, guardada no servidor"
+
+
 def situacao_da_chave_do_baixador():
     """A linha da chave da Apify no painel e na tela dela: quando foi guardada, nunca a chave."""
     quando = servico_apify.guardada_em()
     if quando:
-        dia, hora = quando.split(" ")
-        ano, mes, data = dia.split("-")
-        return f"guardada em {data}/{mes} às {hora}"
+        return f"guardada em {_dia_e_hora(quando)}"
     if servico_apify.chave_apify():
         return "guardada no servidor"
     return f"<i>não cadastrada (toque em {CHAVE_DO_BAIXADOR})</i>"
@@ -355,6 +376,30 @@ async def pedir_chave_do_baixador(message: types.Message, state: FSMContext):
         reply_markup=montar_teclado(([[KeyboardButton(text=TIRAR_A_CHAVE_DO_BAIXADOR)]] if tem_chave else [])
                                     + [[KeyboardButton(text="Cancelar ❌")]]))
     await state.set_state(AcessosFluxo.aguardando_chave_do_baixador)
+
+
+@router.message(F.text == CHAVE_DA_SHOPEE, StateFilter("*"))
+async def pedir_chave_da_shopee(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    await state.clear()
+    chave_shopee.abrir_a_troca()
+    minutos = round(chave_shopee.JANELA_DA_TROCA.total_seconds() / 60)
+    await message.answer(
+        f"🔑 <b>Chave da Shopee:</b> {situacao_da_chave_da_shopee()}\n\n"
+        "É com ela que os robôs criam os seus links de afiliado e leem as suas vendas. Trocando, a de antes para de "
+        "valer na hora.\n\n"
+        "<b>Como trocar (uns 2 minutos)</b>\n"
+        f"1. No navegador, abra {chave_shopee.PAGINA} e entre na sua conta de afiliado, se ele pedir.\n"
+        "2. A página mostra o <b>AppID</b> (só números) e a <b>Senha</b>. Embaixo da senha, toque em <b>Redefinir</b> e "
+        "confirme.\n"
+        "3. Copie a senha nova inteira.\n"
+        "4. Volte aqui e mande a senha. Se o AppID também mudou, mande os dois na mesma mensagem.\n\n"
+        "Eu apago a sua mensagem, testo a chave criando um link, e todos os robôs passam a usar na hora.\n\n"
+        f"<i>Pelos próximos {minutos} minutos, os posts que precisarem de um link esperam a chave nova, para nenhum sair "
+        "sem a sua comissão. Se só quis olhar, toque em Cancelar ❌: nada muda.</i>",
+        parse_mode="HTML", disable_web_page_preview=True,
+        reply_markup=montar_teclado([[KeyboardButton(text="Cancelar ❌")]]))
+    await state.set_state(AcessosFluxo.aguardando_chave_da_shopee)
 
 
 def teclado_dos_cursos(cursos):
@@ -568,6 +613,56 @@ async def salvar_chave_do_baixador(message: types.Message, state: FSMContext):
     await message.answer(texto_do_teste(resumo))
     # O Claude segue daqui: o anúncio da volta do Baixador e os convites ou, sem o vídeo, a causa (P452 3).
     await asyncio.to_thread(edicao_claude.chamar_o_claude, mudancas_rafael.ACAO_DA_RESPOSTA)
+
+
+# O que dizer da chave da Shopee que não foi guardada, por situação (chave_shopee.conferir).
+SHOPEE_NAO_GUARDADA = {
+    chave_shopee.RECUSADA: ("⚠️ A Shopee recusou essa chave. Confira se copiou a senha inteira, sem espaço no meio, e "
+                            "mande de novo."),
+    chave_shopee.SEM_RESPOSTA: ("⚠️ A Shopee não respondeu agora, e não guardei a chave. Mande de novo daqui a 1 "
+                                "minuto."),
+}
+
+
+@router.message(AcessosFluxo.aguardando_chave_da_shopee)
+async def salvar_chave_da_shopee(message: types.Message, state: FSMContext):
+    if not _admin(message): return
+    app_id, senha = chave_shopee.no_texto(message.text)
+    if not senha:
+        await message.answer("⚠️ Isso não parece a senha da API: ela é um texto só, comprido, com letras e números. Copie "
+                             "a senha inteira no site e mande aqui, ou toque em Cancelar.")
+        return
+    try:
+        await message.delete()
+        apagada = "Apaguei a sua mensagem com a senha."
+    except Exception as e:
+        logger.warning(f"⚠️ Acessos: não consegui apagar a mensagem da chave da Shopee ({type(e).__name__}).")
+        apagada = "⚠️ Não consegui apagar a sua mensagem com a senha: apague-a você, por favor."
+
+    async def nao_guardei(situacao, aviso):
+        registro_processos.registrar("bot_mestre", PROCESSO_DA_SHOPEE, "não guardada", situacao, ok=False)
+        await message.answer(f"{aviso} {apagada}")
+
+    de_agora, senha_de_agora = api_shopee.credenciais()
+    app_id = app_id or de_agora
+    if (app_id, senha) == (de_agora, senha_de_agora):
+        await nao_guardei("a mesma de antes", "⚠️ Essa é a senha que os robôs já usam. No site, toque em Redefinir e mande a "
+                                              "nova.")
+        return
+    situacao = await chave_shopee.conferir(app_id, senha)
+    if situacao != chave_shopee.VALE:
+        await nao_guardei(situacao, SHOPEE_NAO_GUARDADA[situacao])
+        return
+    if app_id != de_agora and not await chave_shopee.da_mesma_conta(app_id, senha):
+        await nao_guardei("outra conta", "⚠️ Essa chave funciona, mas não achei nela os seus pedidos: parece ser de outra conta "
+                                         "de afiliado, e a comissão iria para ela. Não guardei. Confira se entrou na sua conta.")
+        return
+    chave_shopee.guardar(app_id, senha)
+    registro_processos.registrar("bot_mestre", PROCESSO_DA_SHOPEE, "guardada e testada", ok=True)
+    logger.info("✅ Acessos: chave da Shopee trocada.")
+    await message.answer(f"✅ <b>Chave nova no ar.</b> Criei um link de teste com ela, e todos os robôs já a usam. {apagada}\n\n"
+                         "A de antes não vale mais, nem para quem tiver uma cópia dela.", parse_mode="HTML")
+    await mostrar_painel(message, state)
 
 
 def _curso_escolhido(dados):

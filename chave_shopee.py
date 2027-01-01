@@ -1,0 +1,92 @@
+"""
+A chave da API de afiliado da Shopee (o AppID e a senha), trocada pelo Rafael sem mexer no servidor (01/01/2027, 19h54: "Mas não seria
+mais seguro mudar?"): o link de uma aula abriu a página dela, e a troca deixa a de antes sem valor.
+
+Ele cria a nova no site do afiliado e a manda pelo bot (Opções do Servidor → Acessos do Servidor 🔐 → Chave da Shopee 🔑, no
+painel_acessos). Ela é testada criando um link, fica no banco (CHAVE_CONFIG) e vale em todos os robôs na hora, sem reiniciar, antes da do
+.env (api_shopee.credenciais). Enquanto a tela está aberta, o link que a Shopee recusar pela chave espera a nova em vez de sair sem a
+marcação dele (troca_aberta). Ela nunca vai a log, a registro nem a uma mensagem. DECISOES.md, Monitor, deploy e servidor.
+"""
+import asyncio
+import re
+import time
+from datetime import datetime, timedelta
+
+import api_shopee
+import db
+
+CHAVE_CONFIG = "shopee_api"
+PAGINA = "https://affiliate.shopee.com.br/open_api"
+# Por quanto tempo os links esperam a chave nova depois de a tela abrir.
+JANELA_DA_TROCA = timedelta(minutes=20)
+# Um produto qualquer, só para provar que a chave cria links (o mesmo do testar_chaves.py e do cadastro de parceiro).
+LINK_DO_TESTE = "https://shopee.com.br/product/366207309/22648772967"
+VALE, RECUSADA, SEM_RESPOSTA = "vale", "recusada", "sem resposta"
+# A senha nova pode levar uns segundos para valer do lado da Shopee: a recusada é testada de novo, depois destas esperas.
+ESPERAS_DO_TESTE = (4, 8)
+# A senha da API é um texto só, com letras e números; o AppID, só números.
+_SENHA = re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,64}(?![A-Za-z0-9])")
+_APP_ID = re.compile(r"(?<![A-Za-z0-9])\d{8,16}(?![A-Za-z0-9])")
+
+
+def no_texto(texto):
+    """(o AppID, a senha) dentro do texto que o Rafael mandou, cada um "" quando não está nele."""
+    senha, app_id = _SENHA.search(texto or ""), _APP_ID.search(texto or "")
+    return app_id.group(0) if app_id else "", senha.group(0) if senha else ""
+
+
+def guardada():
+    """(o AppID, a senha) que o Rafael mandou pelo bot, ou None sem eles."""
+    dados = db.ler_config(CHAVE_CONFIG, {}) or {}
+    return (dados["app_id"], dados["senha"]) if dados.get("app_id") and dados.get("senha") else None
+
+
+def guardada_em():
+    """Quando a chave do bot foi guardada ("AAAA-MM-DD HH:MM"), ou "" sem ela."""
+    return (db.ler_config(CHAVE_CONFIG, {}) or {}).get("guardada_em") or ""
+
+
+def guardar(app_id, senha, agora=None):
+    """Guarda a chave nova e fecha a troca: dali em diante, todo robô assina com ela."""
+    def alterar(dados):
+        dados.update(app_id=app_id, senha=senha, guardada_em=(agora or datetime.now()).strftime("%Y-%m-%d %H:%M"))
+        dados.pop("aberta_em", None)
+    db.atualizar_config(CHAVE_CONFIG, alterar)
+
+
+def abrir_a_troca(agora=None):
+    """A tela abriu: a chave de agora pode parar de valer a qualquer momento, e os links passam a esperar a nova."""
+    momento = (agora or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+    db.atualizar_config(CHAVE_CONFIG, lambda dados: dados.update(aberta_em=momento))
+
+
+def troca_aberta(agora=None):
+    """O Rafael abriu a tela há menos de JANELA_DA_TROCA e a chave nova ainda não chegou?"""
+    quando = (db.ler_config(CHAVE_CONFIG, {}) or {}).get("aberta_em")
+    return bool(quando) and (agora or datetime.now()) - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < JANELA_DA_TROCA
+
+
+async def conferir(app_id, senha):
+    """A chave cria um link de afiliado? VALE, RECUSADA ou SEM_RESPOSTA, quando não deu para saber."""
+    for espera in (0, *ESPERAS_DO_TESTE):
+        if espera:
+            await asyncio.sleep(espera)
+        ok, motivo = await api_shopee.testar_chaves_afiliado(LINK_DO_TESTE, app_id, senha)
+        if ok:
+            return VALE
+        if motivo.startswith(api_shopee.SEM_FALAR) or motivo.startswith(api_shopee.RESPOSTA_ESTRANHA) and "HTTP 40" not in motivo:
+            return SEM_RESPOSTA
+    return RECUSADA
+
+
+async def da_mesma_conta(app_id, senha, agora=None):
+    """
+    O AppID novo é da mesma conta de afiliado? Os pedidos do último mês dela têm de estar entre os que o bot já conhece: a chave de outra
+    conta criaria os links no nome de outra pessoa, e a comissão iria para ela.
+    """
+    fim = int(agora or time.time())
+    dados = await api_shopee.consultar_com(app_id, senha, f"query {{ conversionReport(purchaseTimeStart: {fim - 30 * 86400}, "
+                                                          f"purchaseTimeEnd: {fim}, limit: 100) {{ nodes {{ orders {{ orderId }} }} }} }}")
+    pedidos = {str(pedido.get("orderId") or "") for no in ((dados or {}).get("conversionReport") or {}).get("nodes") or []
+               for pedido in no.get("orders") or []} - {""}
+    return bool(pedidos & set(db.ler_config("banco_pedidos", {}) or {}))

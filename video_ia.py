@@ -188,7 +188,7 @@ def erro_da_api(erros):
     """O erro que a API devolveu, para o log público: o código e a mensagem dela sem números nem sequências longas."""
     primeiro = erros[0] if isinstance(erros, list) and erros and isinstance(erros[0], dict) else {}
     mensagem = re.sub(r"[0-9A-Fa-f]{16,}|\d+", "#", " ".join(str(primeiro.get("message") or "").split()))[:120]
-    return f"{api_shopee.rotulo_do_codigo(api_shopee._codigo_do_erro(erros))}: {mensagem or 'sem mensagem'}"
+    return f"{api_shopee.rotulo_do_codigo(api_shopee.codigo_do_erro(erros))}: {mensagem or 'sem mensagem'}"
 
 
 async def pedir_lista(argumentos, extra=""):
@@ -213,7 +213,7 @@ async def _pedir_a_api(consulta, raiz):
         except Exception as e:
             return [], f"sem resposta ({type(e).__name__})", None
         erros = (dados or {}).get("errors")
-        if (erros and api_shopee._codigo_do_erro(erros) == api_shopee.CODIGO_DO_ERRO_DE_SISTEMA
+        if (erros and api_shopee.codigo_do_erro(erros) == api_shopee.CODIGO_DO_ERRO_DE_SISTEMA
                 and tentativa < TENTATIVAS_DA_SONDA):
             await asyncio.sleep(api_shopee.ESPERA_NO_ERRO_DE_SISTEMA * tentativa)
             continue

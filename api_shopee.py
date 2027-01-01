@@ -2,9 +2,9 @@
 Cliente da API de afiliados da Shopee (GraphQL): converte links em links de
 afiliado, busca ofertas e testa chaves.
 
-As credenciais padrão vêm do .env (SHOPEE_APP_ID e SHOPEE_APP_SECRET). As
-funções aceitam app_id/app_secret de outro afiliado: é assim que os links dos
-parceiros saem no nome deles.
+As credenciais padrão são as que o Rafael manda pelo bot (chave_shopee.py); sem elas,
+as do .env (SHOPEE_APP_ID e SHOPEE_APP_SECRET): credenciais(). As funções aceitam
+app_id/app_secret de outro afiliado: é assim que os links dos parceiros saem no nome deles.
 """
 import asyncio
 import os
@@ -26,6 +26,33 @@ SHOPEE_APP_ID = os.getenv('SHOPEE_APP_ID')
 SHOPEE_APP_SECRET = os.getenv('SHOPEE_APP_SECRET')
 
 logger = logging.getLogger("API_Shopee")
+# A última chave do bot que este robô leu: se o banco falhar numa leitura, ela segue valendo (a do .env pode já ter sido trocada).
+_ultima_lida = None
+
+
+def credenciais():
+    """
+    (o AppID, a senha) da conta do Rafael, lidos a cada pedido: a chave trocada pelo bot (Acessos do Servidor 🔐 → Chave da Shopee 🔑)
+    vale em todos os robôs na hora, sem reiniciar. Sem ela, a do .env.
+    """
+    global _ultima_lida
+    try:
+        # Importado aqui: o db troca o sqlite3 do processo, e as ferramentas que só testam chaves não precisam dele.
+        import chave_shopee
+        _ultima_lida = chave_shopee.guardada()
+    except Exception as e:
+        logger.error(f"❌ [API Shopee] Não li a chave guardada no banco: {type(e).__name__}")
+    return _ultima_lida or (SHOPEE_APP_ID, SHOPEE_APP_SECRET)
+
+
+def _a_troca_esta_aberta():
+    """O Rafael está trocando a chave agora (chave_shopee.troca_aberta)? Na dúvida, não."""
+    try:
+        import chave_shopee
+        return chave_shopee.troca_aberta()
+    except Exception:
+        return False
+
 
 def gerar_headers_e_payload(payload_dict, app_id=None, app_secret=None):
     """
@@ -33,11 +60,12 @@ def gerar_headers_e_payload(payload_dict, app_id=None, app_secret=None):
     payload + secret. Devolve (headers, payload_json); envie exatamente esse
     payload_json, porque a assinatura vale só para ele.
 
-    Sem app_id/app_secret usa as chaves do .env; com eles, assina em nome de
-    outro afiliado (parceiros).
+    Sem app_id/app_secret usa as da conta do Rafael (credenciais); com eles, assina
+    em nome de outro afiliado (parceiros).
     """
-    app_id = app_id or SHOPEE_APP_ID
-    app_secret = app_secret or SHOPEE_APP_SECRET
+    if not (app_id and app_secret):
+        dele_id, dele_senha = credenciais()
+        app_id, app_secret = app_id or dele_id, app_secret or dele_senha
 
     timestamp = int(time.time())
     payload_json = json.dumps(payload_dict, separators=(',', ':'))
@@ -183,6 +211,10 @@ ORIGEM_SEM_CONVERSAO = "Link sem conversão"
 # Esperas antes da 2ª e da 3ª tentativa: a API da Shopee às vezes cai por um instante, e
 # desistir na primeira falha mandaria o post com o link de outra pessoa.
 PAUSAS_ENTRE_TENTATIVAS = (2, 5)
+# Os códigos com que a API diz que não reconhece a chave (a senha trocada, o AppID errado): o dela e os da web. Com o Rafael trocando a
+# chave agora, o pedido recusado por ela espera a nova, de ESPERA_DA_TROCA em ESPERA_DA_TROCA segundos, enquanto a troca está aberta.
+CODIGOS_DA_CHAVE = ("10020", "401", "403")
+ESPERA_DA_TROCA = 15
 
 
 def _registrar_sem_conversao(motivo, sub_id, parceiro, pagina="?"):
@@ -264,8 +296,8 @@ async def converter_link_shopee(link_original, sub_id_nicho="geral", app_id=None
 
     Com app_id/app_secret, o link sai no nome do parceiro.
     """
-    cred_id = app_id or SHOPEE_APP_ID
-    cred_secret = app_secret or SHOPEE_APP_SECRET
+    dele_id, dele_senha = credenciais()
+    cred_id, cred_secret = app_id or dele_id, app_secret or dele_senha
     sub_ids = etiquetas(sub_id_nicho)
     sub_id_limpo = "-".join(sub_ids)
 
@@ -294,7 +326,9 @@ async def converter_link_shopee(link_original, sub_id_nicho="geral", app_id=None
         }
     }
 
-    for tentativa, pausa in enumerate((0,) + tuple(PAUSAS_ENTRE_TENTATIVAS)):
+    pausas, tentativa = [0, *PAUSAS_ENTRE_TENTATIVAS], -1
+    while pausas:
+        pausa, tentativa = pausas.pop(0), tentativa + 1
         if pausa:
             await asyncio.sleep(pausa)
         # A assinatura leva a hora: cada tentativa assina de novo.
@@ -310,6 +344,8 @@ async def converter_link_shopee(link_original, sub_id_nicho="geral", app_id=None
         except Exception as e:
             logger.error(f"❌ [API Shopee] Erro de comunicação com o servidor (tentativa {tentativa + 1}): {e}")
             motivo = (f"sem resposta da API ({type(e).__name__})", "sem_resposta", type(e).__name__)
+        if not pausas and not app_id and str(motivo[2]) in CODIGOS_DA_CHAVE and _a_troca_esta_aberta():
+            pausas.append(ESPERA_DA_TROCA)
     return falhou(motivo, link_processar)
 
 # A busca de ofertas que a API nega (o garimpo, o buscador e o robô da Shopee Vídeo a usam): o
@@ -344,7 +380,7 @@ def rotulo_do_codigo(codigo):
 RESULTADO_DO_ERRO_DE_SISTEMA = rotulo_do_codigo(CODIGO_DO_ERRO_DE_SISTEMA)
 
 
-def _codigo_do_erro(erros):
+def codigo_do_erro(erros):
     """O código do 1º erro que a API devolveu, só os dígitos ("" sem código)."""
     primeiro = erros[0] if isinstance(erros, list) and erros and isinstance(erros[0], dict) else {}
     return re.sub(r"\D", "", str((primeiro.get("extensions") or {}).get("code") or ""))[:8]
@@ -355,7 +391,7 @@ def _quem_pediu():
 
 
 def _registrar_busca_negada(erros):
-    codigo = _codigo_do_erro(erros)
+    codigo = codigo_do_erro(erros)
     quem = _quem_pediu()
     try:
         # Importado aqui, como o utils no link sem conversão: as ferramentas que só testam as
@@ -589,8 +625,8 @@ async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_prox
     Shopee: a lista de produtos (nodes), ou lista vazia em qualquer erro (BuscaNegada com negada_levanta).
     Com com_a_proxima, (a lista, se a API diz que há outra página).
     """
-    cred_id = app_id or SHOPEE_APP_ID
-    cred_secret = app_secret or SHOPEE_APP_SECRET
+    dele_id, dele_senha = credenciais()
+    cred_id, cred_secret = app_id or dele_id, app_secret or dele_senha
 
     def devolver(nodes, continua=False):
         return (nodes, continua) if com_a_proxima else nodes
@@ -610,13 +646,17 @@ async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_prox
                         return devolver(_sem_ofertas(negada_levanta, f"status {response.status}"))
                     dados = await response.json()
             erros = dados.get("errors")
-            if (erros and _codigo_do_erro(erros) == CODIGO_DO_ERRO_DE_SISTEMA
-                    and tentativa < TENTATIVAS_NO_ERRO_DE_SISTEMA):
+            codigo = codigo_do_erro(erros) if erros else ""
+            if codigo == CODIGO_DO_ERRO_DE_SISTEMA and tentativa < TENTATIVAS_NO_ERRO_DE_SISTEMA:
                 logger.warning("⚠️ [API Shopee] Erro de sistema da Shopee na busca de ofertas: tento de novo.")
                 await asyncio.sleep(ESPERA_NO_ERRO_DE_SISTEMA * tentativa)
                 continue
+            if (codigo in CODIGOS_DA_CHAVE and tentativa < TENTATIVAS_NO_ERRO_DE_SISTEMA and not app_id
+                    and _a_troca_esta_aberta()):
+                await asyncio.sleep(ESPERA_DA_TROCA)
+                continue
             if erros:
-                if _codigo_do_erro(erros) == CODIGO_DO_ERRO_DE_SISTEMA:
+                if codigo_do_erro(erros) == CODIGO_DO_ERRO_DE_SISTEMA:
                     # O erro de sistema da própria Shopee que não passou em nenhuma tentativa é dela e passa
                     # sozinho, e quem pediu já trata a busca sem resposta: aviso, não erro (o checkup cobrava
                     # todo dia um erro que não é nosso). O registro continua contando cada um.
@@ -625,7 +665,7 @@ async def _pedir_ofertas(payload, app_id, app_secret, negada_levanta, com_a_prox
                 else:
                     logger.error(f"❌ [API Shopee] A API negou o rastreio: {erros[0].get('message')}")
                 _registrar_busca_negada(erros)
-                return devolver(_sem_ofertas(negada_levanta, rotulo_do_codigo(_codigo_do_erro(erros))))
+                return devolver(_sem_ofertas(negada_levanta, rotulo_do_codigo(codigo_do_erro(erros))))
             if tentativa > 1:
                 _registrar_nova_tentativa(tentativa)
             lista = dados.get("data", {}).get("productOfferV2", {})
@@ -673,7 +713,7 @@ async def _consultar_um_produto(loja, item, campos):
     O anúncio loja/item na API de afiliado, com os campos pedidos: (True, o nó) quando ela respondeu, com o nó None
     quando ela não acha o produto, e (False, None) quando a consulta não deu certo (rede, chave, limite).
     """
-    if not (SHOPEE_APP_ID and SHOPEE_APP_SECRET):
+    if not all(credenciais()):
         return False, None
     # Números direto na consulta: declarar a variável como Int64 dá "wrong type". Sem a loja (o relatório de
     # vendas só dá o id do produto), a consulta vai só pelo id.
@@ -769,9 +809,14 @@ async def situacao_do_anuncio(item):
 
 async def _consultar(consulta):
     """O "data" da resposta da API de afiliado a uma consulta escrita inteira, ou None quando ela não dá certo."""
-    if not (SHOPEE_APP_ID and SHOPEE_APP_SECRET):
+    if not all(credenciais()):
         return None
-    headers, corpo = gerar_headers_e_payload({"query": consulta})
+    return await consultar_com(None, None, consulta)
+
+
+async def consultar_com(app_id, app_secret, consulta):
+    """O _consultar com uma chave dada (a que ainda vai ser guardada, no chave_shopee), ou com a da conta do Rafael, sem ela."""
+    headers, corpo = gerar_headers_e_payload({"query": consulta}, app_id, app_secret)
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post("https://open-api.affiliate.shopee.com.br/graphql",
@@ -895,6 +940,10 @@ async def dados_do_produto(link):
     return no or None
 
 
+# O começo do motivo quando a API não chegou a julgar a chave.
+SEM_FALAR, RESPOSTA_ESTRANHA = "Não consegui falar com a Shopee", "Resposta inesperada"
+
+
 async def testar_chaves_afiliado(link_teste, app_id, app_secret):
     """
     Testa um par App ID + Secret convertendo `link_teste` e devolve (ok, motivo).
@@ -929,7 +978,7 @@ async def testar_chaves_afiliado(link_teste, app_id, app_secret):
                     return False, motivo
 
                 logger.error(f"❌ [API Shopee] Resposta inesperada no teste: {dados}")
-                return False, f"Resposta inesperada (HTTP {response.status})."
+                return False, f"{RESPOSTA_ESTRANHA} (HTTP {response.status})."
     except Exception as e:
         logger.error(f"❌ [API Shopee] Erro de rede no teste de chaves: {e}")
-        return False, f"Não consegui falar com a Shopee: {e}"
+        return False, f"{SEM_FALAR}: {e}"
