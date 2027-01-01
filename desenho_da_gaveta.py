@@ -15,13 +15,12 @@ import numpy as np
 import desenho_dos_estilos as base
 from desenho_da_porta import _com_o_relevo, _dentro, _ouro
 from desenho_do_comercial import ruido
+from desenho_em_planos import DA_TELA, FOCO, MEIO_X, MEIO_Y, por
 
 LARGURA, ALTURA, E = base.LARGURA, base.ALTURA, base.E
 REVELACAO = 1.22                        # s, como em desenho_da_cena
 MEIO_DA_FRASE, LARGA_DO_TEXTO = 500, 488                # a frase na almofada, acima do puxador
-# As medidas são as da tela menor, 720x1280. No mundo da cena, a mesma unidade: o x para a direita, o y para cima e o z para a câmera,
-# com a origem no meio da tela, na frente da gaveta fechada.
-FOCO, MEIO_X, MEIO_Y = 1150.0, 360.0, 640.0
+# As medidas são as da tela menor, 720x1280; no mundo da cena (desenho_em_planos.py), a origem fica na frente da gaveta fechada.
 FRENTE = (46, 262, 674, 902)            # x0, y0, x1, y1 da frente da gaveta fechada, na tela
 DE_CIMA, DE_BAIXO = (46, -378, 674, 236), (46, 928, 674, 1568)          # as gavetas vizinhas, cortadas pela tela
 MOLDURA = 46                            # a largura da moldura da frente, em volta da almofada, onde vai a frase
@@ -33,7 +32,6 @@ ANTES = 0.14                            # quantos s antes da revelação ela com
 PARA = 0.88                             # em que parte da revelação ela para, toda aberta
 NOGUEIRA = (112, 72, 46)
 FORRO = (196, 186, 170)                 # o de dentro sem a cor do produto
-PERTO = 30.0                            # nada é desenhado a menos disto da câmera
 
 
 def forro(cor):
@@ -72,7 +70,7 @@ class Gaveta:
         self.puxador, self.da_sombra = self._o_puxador()
         self.fechada = self._a_cena(None, 0.0, self._a_camera(0.0), self.frente)
 
-    # --- A câmera e os planos ---
+    # --- A câmera ---
 
     def _a_camera(self, quanto):
         """(onde ela está, para a frente, para cima): de 0, na frente do móvel, a 1, em cima da gaveta aberta."""
@@ -81,48 +79,6 @@ class Gaveta:
         longe = FOCO + (self.longe - FOCO) * quanto
         return alvo + longe * np.array([0.0, math.sin(sobe), math.cos(sobe)]), \
             np.array([0.0, -math.sin(sobe), -math.cos(sobe)]), np.array([0.0, math.cos(sobe), -math.sin(sobe)])
-
-    @staticmethod
-    def _na_camera(ponto, camera):
-        onde, frente, cima = camera
-        d = np.asarray(ponto, float) - onde
-        return np.array([d[0], -float(d @ cima), float(d @ frente)])
-
-    def _plano(self, camera, origem, para_u, para_v):
-        """A matriz que leva o ponto (u, v) do plano, na medida da cena, ao px do vídeo."""
-        _onde, frente, cima = camera
-        coluna = lambda v: np.array([v[0], -float(np.dot(v, cima)), float(np.dot(v, frente))])
-        k = np.array([[FOCO * E, 0, MEIO_X * E], [0, FOCO * E, MEIO_Y * E], [0, 0, 1.0]])
-        return k @ np.stack([coluna(np.asarray(para_u, float)), coluna(np.asarray(para_v, float)), self._na_camera(origem, camera)], 1)
-
-    def _recorte(self, camera, cantos):
-        """A parte da tela que o quadrilátero cobre (0 a 1), cortado no que passa por trás da câmera; None fora dela."""
-        pontos, dentro = [self._na_camera(c, camera) for c in cantos], []
-        for a, b in zip(pontos, pontos[1:] + pontos[:1]):
-            if a[2] >= PERTO:
-                dentro.append(a)
-            if (a[2] >= PERTO) != (b[2] >= PERTO):
-                dentro.append(a + (b - a) * ((PERTO - a[2]) / (b[2] - a[2])))
-        if len(dentro) < 3:
-            return None
-        na_tela = np.array([(MEIO_X + FOCO * p[0] / p[2], MEIO_Y + FOCO * p[1] / p[2]) for p in dentro]) * E
-        mascara = np.zeros((ALTURA, LARGURA), np.uint8)
-        cv2.fillPoly(mascara, [np.round(np.clip(na_tela, -60000, 60000) * 16).astype(np.int32)], 255, cv2.LINE_AA, 4)
-        onde = np.flatnonzero(mascara.any(1))
-        return None if not len(onde) else (mascara, onde[0], onde[-1] + 1)
-
-    def _por(self, tela, camera, desenho, da_medida, origem, para_u, para_v, cantos, tapa=None, borda=cv2.BORDER_REPLICATE):
-        """Põe o desenho (px → medida da cena por da_medida) no plano, só dentro dos cantos."""
-        recorte = self._recorte(camera, cantos)
-        if recorte is None:
-            return
-        mascara, a, b = recorte
-        muda = np.array([[1, 0, 0], [0, 1, -a], [0, 0, 1.0]]) @ self._plano(camera, origem, para_u, para_v) @ da_medida
-        cor = cv2.warpPerspective(desenho, muda, (LARGURA, b - a), flags=cv2.INTER_LINEAR, borderMode=borda)
-        quanto = mascara[a:b].astype(np.float32) / 255
-        if tapa is not None:
-            quanto = quanto * cv2.warpPerspective(tapa, muda, (LARGURA, b - a), flags=cv2.INTER_LINEAR)
-        tela[a:b] += (cor.astype(np.float32) - tela[a:b]) * quanto[..., None]
 
     # --- As peças ---
 
@@ -193,22 +149,20 @@ class Gaveta:
 
     def _a_cena(self, imagem, saiu, camera, frente):
         """O móvel, a gaveta aberta em `saiu` (medida da cena) e o vídeo no fundo dela."""
-        # O que está de frente usa a medida da tela: o px do desenho é o x para a direita e o y para baixo.
-        da_tela = np.array([[1 / E, 0, 0], [0, 1 / E, 0], [0, 0, 1.0]])
         deitado, em_pe = (0, 0, 1), (0, -1, 0)
         tela = np.zeros((ALTURA, LARGURA, 3), np.float32)
         atras, costas = -GROSSA, saiu - GROSSA
         m, d = self.meia, self.meio_de_dentro
-        self._por(tela, camera, self._o_movel_com_a_sombra(saiu), da_tela, (-MEIO_X, MEIO_Y, atras), (1, 0, 0), em_pe,
-                  [(-900, 1200, atras), (900, 1200, atras), (900, -2400, atras), (-900, -2400, atras)], borda=cv2.BORDER_REFLECT_101)
+        por(tela, camera, self._o_movel_com_a_sombra(saiu), DA_TELA, (-MEIO_X, MEIO_Y, atras), (1, 0, 0), em_pe,
+            [(-900, 1200, atras), (900, 1200, atras), (900, -2400, atras), (-900, -2400, atras)], borda=cv2.BORDER_REFLECT_101)
         alto_do_lado = self.alto - LADO_MAIS_BAIXO
         if costas > atras + 0.5:
             if imagem is not None:
                 comeca = costas - self.comprida
                 medida = np.array([[2 * d / LARGURA, 0, 0], [0, self.comprida / ALTURA, 0], [0, 0, 1.0]])
-                self._por(tela, camera, imagem, medida, (-d, self.fundo, comeca), (1, 0, 0), deitado,
-                          [(-d, self.fundo, max(atras, comeca)), (d, self.fundo, max(atras, comeca)), (d, self.fundo, costas),
-                           (-d, self.fundo, costas)])
+                por(tela, camera, imagem, medida, (-d, self.fundo, comeca), (1, 0, 0), deitado,
+                    [(-d, self.fundo, max(atras, comeca)), (d, self.fundo, max(atras, comeca)), (d, self.fundo, costas),
+                     (-d, self.fundo, costas)])
             # Os lados, forrados por dentro, escuros no fundo e perto do móvel; em cima deles, a madeira.
             fundo, perto = np.mgrid[0:64, 0:64].astype(np.float32) / 63
             pano = self.forro * (0.34 + 0.56 * (1 - fundo) ** 0.8 * (0.35 + 0.65 * base.curva(0, 0.5, perto)))[..., None]
@@ -217,30 +171,30 @@ class Gaveta:
             medida = np.array([[(costas - atras) / 63, 0, 0], [0, alta / 63, 0], [0, 0, 1.0]])
             madeira = np.full((4, 4, 3), np.clip(np.float32(NOGUEIRA) * 1.28, 0, 255).astype(np.uint8), np.uint8)
             for lado in (-1, 1):
-                self._por(tela, camera, pano, medida, (lado * d, alto_do_lado, atras), deitado, em_pe,
-                          [(lado * d, alto_do_lado, atras), (lado * d, alto_do_lado, costas), (lado * d, self.fundo, costas),
-                           (lado * d, self.fundo, atras)])
-                self._por(tela, camera, madeira, np.eye(3), (0, alto_do_lado, 0), (1, 0, 0), deitado,
-                          [(lado * d, alto_do_lado, atras), (lado * m, alto_do_lado, atras), (lado * m, alto_do_lado, costas),
-                           (lado * d, alto_do_lado, costas)])
+                por(tela, camera, pano, medida, (lado * d, alto_do_lado, atras), deitado, em_pe,
+                    [(lado * d, alto_do_lado, atras), (lado * d, alto_do_lado, costas), (lado * d, self.fundo, costas),
+                     (lado * d, self.fundo, atras)])
+                por(tela, camera, madeira, np.eye(3), (0, alto_do_lado, 0), (1, 0, 0), deitado,
+                    [(lado * d, alto_do_lado, atras), (lado * m, alto_do_lado, atras), (lado * m, alto_do_lado, costas),
+                     (lado * d, alto_do_lado, costas)])
             if camera[0][2] < costas:
                 avesso = np.full((4, 4, 3), np.clip(np.float32(NOGUEIRA) * 0.72, 0, 255).astype(np.uint8), np.uint8)
-                self._por(tela, camera, avesso, np.eye(3), (0, 0, costas), (1, 0, 0), em_pe,
-                          [(-m, self.alto, costas), (m, self.alto, costas), (m, self.fundo, costas), (-m, self.fundo, costas)])
-        self._por(tela, camera, self.topo, da_tela, (-MEIO_X, self.alto, costas), (1, 0, 0), deitado,
-                  [(-m, self.alto, costas), (m, self.alto, costas), (m, self.alto, saiu), (-m, self.alto, saiu)])
+                por(tela, camera, avesso, np.eye(3), (0, 0, costas), (1, 0, 0), em_pe,
+                    [(-m, self.alto, costas), (m, self.alto, costas), (m, self.fundo, costas), (-m, self.fundo, costas)])
+        por(tela, camera, self.topo, DA_TELA, (-MEIO_X, self.alto, costas), (1, 0, 0), deitado,
+            [(-m, self.alto, costas), (m, self.alto, costas), (m, self.alto, saiu), (-m, self.alto, saiu)])
         if camera[0][2] > saiu:
-            self._por(tela, camera, frente, da_tela, (-MEIO_X, MEIO_Y, saiu), (1, 0, 0), em_pe,
-                      [(-m, self.alto, saiu), (m, self.alto, saiu), (m, self.pe, saiu), (-m, self.pe, saiu)])
+            por(tela, camera, frente, DA_TELA, (-MEIO_X, MEIO_Y, saiu), (1, 0, 0), em_pe,
+                [(-m, self.alto, saiu), (m, self.alto, saiu), (m, self.pe, saiu), (-m, self.pe, saiu)])
             if camera[0][2] > saiu + SALTA + 4:
-                fora, (cx, cy, comprido, _meia) = saiu + SALTA, PUXADOR
+                fora, (cx, cy, comprido, _) = saiu + SALTA, PUXADOR
                 latao = np.full((4, 4, 3), np.uint8((206, 160, 84)), np.uint8)
                 y = MEIO_Y - cy
                 for onde in (cx - comprido / 2 + 26 - MEIO_X, cx + comprido / 2 - 26 - MEIO_X):     # os dois pés, da madeira à barra
-                    self._por(tela, camera, latao, np.eye(3), (0, y, 0), (1, 0, 0), deitado,
-                              [(onde - 5.5, y, saiu), (onde + 5.5, y, saiu), (onde + 5.5, y, fora), (onde - 5.5, y, fora)])
-                self._por(tela, camera, self.puxador, da_tela, (-MEIO_X, MEIO_Y, fora), (1, 0, 0), em_pe,
-                          [(-m, self.alto, fora), (m, self.alto, fora), (m, self.pe, fora), (-m, self.pe, fora)], self.da_sombra)
+                    por(tela, camera, latao, np.eye(3), (0, y, 0), (1, 0, 0), deitado,
+                        [(onde - 5.5, y, saiu), (onde + 5.5, y, saiu), (onde + 5.5, y, fora), (onde - 5.5, y, fora)])
+                por(tela, camera, self.puxador, DA_TELA, (-MEIO_X, MEIO_Y, fora), (1, 0, 0), em_pe,
+                    [(-m, self.alto, fora), (m, self.alto, fora), (m, self.pe, fora), (-m, self.pe, fora)], self.da_sombra)
         return tela
 
     def _com_a_luz(self, imagem, saiu, acaba):

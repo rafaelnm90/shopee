@@ -260,11 +260,12 @@ def test_cada_cena_esconde_a_imagem_mostra_a_frase_e_acaba_no_1o_quadro_do_video
         assert numpy.polyfit(do_video, dela, 1)[0] < 0.1 if claras else dela.mean() < 0.62 * do_video.mean(), nome
         # No holofote, a frase sobe, e o meio da tela fica com o produto, que a luz achou; na caixa e no livro, com o selo; no
         # tecido, com o zíper; na folhinha, com o calendário; no cadarço, com o laço; no paletó, com o botão; nos faróis, com a moto; e, no
-        # teclado, com ele. A barra da busca fica um pouco acima do meio, e o balão da conversa, mais, com o da resposta embaixo.
+        # teclado, com ele. A barra da busca fica um pouco acima do meio, e o balão da conversa, mais, com o da resposta embaixo. Na
+        # geladeira, a frase desce, embaixo do desenho da criança.
         alto = {"holofote": slice(190, 430), "caixa": slice(190, 430), "seda": slice(190, 430), "livro": slice(380, 600),
                 "ziper": slice(230, 470), "folhinha": slice(190, 440), "cadarco": slice(190, 430), "paleto": slice(190, 430),
                 "farois": slice(190, 430), "teclado": slice(190, 430), "busca": slice(400, 610),
-                "conversa": slice(300, 500)}.get(nome, slice(430, 640))
+                "conversa": slice(300, 500), "geladeira": slice(540, 720)}.get(nome, slice(430, 640))
         r, g, b = (com_a_frase[alto, 60:660, k] for k in range(3))
         dourado = (r > 215) & (g > 180) & (r - b > 45)
         assert dourado.mean() > 0.02, nome
@@ -1425,6 +1426,10 @@ def test_a_gota_as_batidas_da_palmilha_e_o_vento_soam_na_hora_deles():
     corre, para = forca_de("gaveta", "anull"), desenho_da_gaveta.PARA * desenho_da_gaveta.REVELACAO
     grave = forca_de("gaveta", "lowpass=f=160")
     assert corre(0.20, 0.3) > 4 * corre(para - 0.14, 0.06) and grave(para - 0.05, 0.08) > 3 * grave(para - 0.16, 0.08)
+    # Na geladeira, a borracha desgruda antes, a parte mais forte, e a porta corre depois.
+    import desenho_da_geladeira
+    porta = forca_de("geladeira", "anull")
+    assert porta(-desenho_da_geladeira.ANTES, 0.10) > 3 * porta(-0.03, 0.05) and porta(0.20, 0.2) > 2 * porta(1.0, 0.2)
 
 
 def test_o_ventilador_so_liga_no_que_faz_vento_com_pas_e_grade(banco):
@@ -1492,6 +1497,7 @@ def test_a_gaveta_se_abre_e_o_video_esta_dentro_dela(tmp_path):
     numpy = pytest.importorskip("numpy")
     pytest.importorskip("cv2")
     import desenho_da_gaveta as desenho
+    import desenho_em_planos
     cena, revela = _desenho(tmp_path, "gaveta", cor=[40, 150, 130])
     dela, inteira = cena.gaveta, _no_tempo(cena, 99).astype(float)
     # Fechada até quase a revelação; depois, ela só sai, e a câmera só sobe.
@@ -1499,12 +1505,56 @@ def test_a_gaveta_se_abre_e_o_video_esta_dentro_dela(tmp_path):
     andou = [dela._andou(revela + parte * desenho.REVELACAO) for parte in (0.0, 0.2, 0.4, 0.6, desenho.PARA, 1.0)]
     assert andou == sorted(andou) and andou[-1][0] == andou[-2][0] == 1 and andou[-1][1] == 1
     # De cima, o fundo dela é a tela inteira: o vídeo chega ao lugar dele sem um pulo.
-    canto = dela._na_camera((-dela.meio_de_dentro, dela.fundo, dela.sai - desenho.GROSSA - dela.comprida), dela._a_camera(1.0))
+    canto = desenho_em_planos.na_camera((-dela.meio_de_dentro, dela.fundo, dela.sai - desenho.GROSSA - dela.comprida), dela._a_camera(1.0))
     assert abs(desenho.MEIO_X + desenho.FOCO * canto[0] / canto[2]) < 1 and abs(desenho.MEIO_Y + desenho.FOCO * canto[1] / canto[2]) < 1
     longe = [numpy.abs(_no_tempo(cena, revela + parte * desenho.REVELACAO).astype(float) - inteira).mean() for parte in (0.0, 0.7, 0.9, 0.995)]
     assert longe == sorted(longe, reverse=True) and longe[-1] < 4, longe
     # O forro dos lados vai na cor do produto, e no produto branco ele é de linho.
     assert desenho.forro([40, 150, 130])[1] > desenho.forro([40, 150, 130])[0] + 60 and desenho.forro([250, 250, 250]) == desenho.FORRO
+
+
+def test_a_geladeira_so_se_abre_no_que_vai_nela(banco):
+    """A geladeira (01/01/2027): no pote, na marmita, na garrafa e no organizador dela; nunca na bolsa térmica nem no climatizador."""
+    for nome in ("Kit 10 Marmitas Potes 800ml com Travas", "Kit Potes Herméticos", "Cesto Organizador de Geladeira com Gaveta",
+                 "Forma de Gelo com Tampa", "Porta Ovos 24", "Mini Geladeira Portátil 4L"):
+        assert cena_da_frase.de_geladeira(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "geladeira", nome
+    # Na garrafa de água, a da água vem antes pelas palavras, e a da geladeira, quando a IA a escolhe.
+    for nome in ("Garrafa de Água 1 Litro com Canudo", "Squeeze Academia 700ml", "Jarra de Vidro com Tampa 1,5L"):
+        assert cena_da_frase.de_geladeira(nome, "Olha isso") and cena_da_frase.pelas_palavras(nome, "Olha isso") == "agua", nome
+    assert cena_da_frase.de_geladeira("Garrafão Térmico 5 Litros Água Gelada Suco Café", "Olha isso")
+    for nome in ("Bolsa Térmica Marmita", "Mochila Térmica Bag Freezer", "Caixa Térmica Cooler 12L Porta Latas", "Abridor de Garrafas",
+                 "Garrafa Térmica para Café", "Climatizador de Ar Frio Refrigerador", "Ímã de Geladeira Decorativo", "Borracha para Geladeira",
+                 "Pote de Ração", "Kit Mochila Lancheira Garrafa", "Panela"):
+        assert not cena_da_frase.de_geladeira(nome, "Olha isso"), nome
+    # Na própria geladeira, ela vem antes das outras que a IA deu, e nunca em dois vídeos seguidos.
+    textos = {"cenas": ["luz", "foco"], "gancho": SEM_BUSCA, "por_cima": []}
+    for nome, vem in (("Mini Geladeira Portátil", ["geladeira", "luz", "geladeira", "foco"]), ("Panela", ["luz", "foco", "luz", "foco"])):
+        db.salvar_config(cena_da_frase.CHAVE, {})
+        assert [cena_da_frase.escolher(textos, nome) for _ in range(4)] == vem, nome
+    assert "geladeira" in cena_da_frase.TAPAM_TUDO and '\"geladeira\"' in edicao_video.prompt_dos_textos("Marmita")
+
+
+def test_a_porta_da_geladeira_se_abre_para_quem_olha_e_o_video_esta_la_dentro(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import desenho_da_geladeira as desenho
+    import desenho_em_planos
+    cena, revela = _desenho(tmp_path, "geladeira", cor=[40, 150, 130])
+    dela, inteira = cena.geladeira, _no_tempo(cena, 99).astype(float)
+    # A borracha segura; ela desgruda com um tranco, e a porta só abre, até passar da beirada da tela.
+    graus = [desenho.abriu(t) for t in (-desenho.ANTES, -0.06, 0.1, 0.3, 0.5, desenho.ABRE_ATE * desenho.REVELACAO)]
+    assert graus[0] == 0 and abs(graus[1] - desenho.DESCOLA) < 0.01 and graus == sorted(graus) and abs(graus[-1] - desenho.ABERTA) < 0.01
+    # Ela abre para fora: a beirada do puxador cresce na tela.
+    alta = lambda t: int((_no_tempo(cena, t)[:, 600:640].astype(float).std(axis=1) > 0).sum())
+    assert numpy.abs(_no_tempo(cena, revela - 0.5) - _no_tempo(cena, revela - desenho.ANTES - 0.02)).mean() < 1.5 and alta(revela) > 0
+    # Lá dentro, no fim, o fundo é a tela inteira: o vídeo chega ao lugar dele sem um pulo.
+    camera = dela._a_camera(revela + desenho.REVELACAO)
+    canto = desenho_em_planos.na_camera((-dela.meia, dela.teto, -desenho.FUNDURA), camera)
+    assert abs(desenho.MEIO_X + desenho.FOCO * canto[0] / canto[2]) < 1 and abs(desenho.MEIO_Y + desenho.FOCO * canto[1] / canto[2]) < 1
+    longe = [numpy.abs(_no_tempo(cena, revela + parte * desenho.REVELACAO).astype(float) - inteira).mean() for parte in (0.0, 0.5, 0.8, 0.995)]
+    assert longe == sorted(longe, reverse=True) and longe[-1] < 4, longe
+    # O esmalte vai na cor do produto, escuro o bastante para o dourado; no produto branco, o azul.
+    assert max(desenho.esmalte([40, 250, 130])) <= desenho.FUNDO_DA_COR + 1 and desenho.esmalte([250, 250, 250]) == desenho.ESMALTE
 
 
 def test_a_mao_limpa_o_vidro_de_cima_para_baixo(tmp_path):
@@ -1982,8 +2032,12 @@ def test_a_persiana_e_os_azulejos_so_vao_no_que_e_da_casa(banco):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "lencol", nome
         assert {cena_da_frase.escolher({"gancho": "Olha isso"}, nome) for _ in range(4)} == {"lencol", "persiana"}, nome
     db.salvar_config(cena_da_frase.CHAVE, {})
-    for nome in ("Porta Temperos Giratório", "Kit Potes Herméticos", "Lixeira de Pia", "Organizador de Geladeira"):
+    for nome in ("Porta Temperos Giratório", "Escorredor de Louça", "Lixeira de Pia"):
         assert cena_da_frase.pelas_palavras(nome, "Olha isso") == "azulejo", nome
+    # No que vai na geladeira, eles se revezam com a porta dela (01/01/2027).
+    for nome in ("Kit Potes Herméticos", "Organizador de Geladeira"):
+        db.salvar_config(cena_da_frase.CHAVE, {})
+        assert {cena_da_frase.escolher({"gancho": "Olha isso"}, nome) for _ in range(4)} == {"geladeira", "azulejo"}, nome
     sorteadas = {cena_da_frase.escolher({"gancho": SEM_BUSCA}, "Chaveiro") for _ in range(60)}
     assert not sorteadas & {"persiana", "azulejo"} and len(sorteadas) >= 5
     # Quem vê o vídeo é a IA: a que ela escolhe vai, também com o texto de quem gravou atrás da frase, que as duas tapam.

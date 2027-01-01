@@ -3,18 +3,18 @@
 Os sons da persiana que sobe, dos azulejos que viram, do tecido que o vento leva, dos fogos de artifício, da onda na areia, da viseira do
 capacete, da lousa, da porta, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do
 cadarço, do paletó, do papel de seda, do plástico cortado, do farol que acende, do teclado, da barra de busca, da conversa, da capa do caderno,
-do lençol do móvel, das lâmpadas do camarim, da gota na água, da palmilha que bate no chão, do ventilador que liga e da gaveta que se abre
+do lençol do móvel, das lâmpadas do camarim, da gota na água, da palmilha que bate no chão, do ventilador que liga, da gaveta e da geladeira
 (cena_da_frase.py). Os três primeiros, o da porta, o do paletó e o do lençol, montados com pancadinhas gravadas de madeira, louça, vidro,
 pano e trinco, livres (CC0): os pacotes do Kenney que vêm no `game-sound-effects@0.2.5`, do npm; o do teclado, o da busca, o da conversa,
-o do caderno, o da água, o do ventilador e o da gaveta, com teclas, toques, bolhas, folha, livro, pingo, respingo, um botão, um trinco e
-madeira gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm; os outros são feitos aqui, do zero. Cada pancada cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a
-maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla, o balão ou a capa se mexe no desenho (desenho_da_cena._com_a_persiana e
+o do caderno, o da água, o do ventilador, o da gaveta e o da geladeira, com teclas, toques, bolhas, folha, livro, pingo, respingo, um botão,
+um trinco, vidro e madeira gravados, livres também (CC0): o `sfx-brain-kit@1.0.1`, do npm; os outros são feitos aqui, do zero. Cada pancada
+cai na hora em que a lâmina, o azulejo, o pano, o fogo, a água, a viseira, o apagador, a maçaneta, a folha, o ponteiro, a mão, o nó, o botão, a luz, a tecla, o balão ou a capa se mexe no desenho (desenho_da_cena._com_a_persiana e
 _com_os_azulejos; desenho_do_tecido; desenho_dos_fogos.FOGOS; desenho_da_onda.Onda.frente; desenho_da_viseira.Viseira.quanto_abriu;
 desenho_da_conversa.ENTRA, LIDO e DIGITA; desenho_da_lousa.PASSADAS; desenho_da_porta.ANTES; desenho_das_nuvens.BRANCO;
 desenho_da_folhinha.PASSO; desenho_do_mostrador.TIQUE; desenho_do_foco.ACHOU; desenho_do_vapor.PASSADA; desenho_do_cadarco.PUXA;
 desenho_do_paleto.DESABOTOA; desenho_da_seda.PAPEL; desenho_do_plastico.CORTA; desenho_do_farol.LANTERNINHA_EM; cena_da_frase.batidas_do_teclado,
 que o som lê de lá; desenho_do_caderno.VIRA; desenho_do_camarim.ANTES e PASSO; desenho_da_palmilha.BATE e PASSO; desenho_do_ventilador.LIGA
-e DEPRESSA e desenho_da_gaveta.ANTES e PARA, que o som lê de lá): mudou o tempo lá, muda aqui.
+e DEPRESSA, desenho_da_gaveta.ANTES e PARA, e desenho_da_geladeira.abriu, que o som lê de lá): mudou o tempo lá, muda aqui.
 Saem em WAV mono de 48 kHz, e a midia/estilos/sons os guarda em FLAC; nenhum robô importa este arquivo.
 
 Uso: python3 .claude/scripts/gerar_sons_das_aberturas.py PASTA_DO_PACOTE PASTA PASTA_DAS_TECLAS [SÓ_ESTE]
@@ -777,16 +777,50 @@ def gaveta(pacote):
     return som * np.clip((t - t[0]) / 0.01, 0, 1) * np.clip((t[-1] - t) / 0.08, 0, 1)
 
 
+ANTES_DA_GELADEIRA = 0.30                       # s do som antes da revelação: a borracha que desgruda
+
+
+def geladeira(pacote):
+    """A borracha que desgruda, a luz que liga, o ar que a porta empurra, as garrafas que se tocam nela e o ar frio que escorre."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    import desenho_da_geladeira as desenho
+
+    dura = ANTES_DA_GELADEIRA + desenho.REVELACAO + 0.10
+    t = np.arange(int(dura * R)) / R - ANTES_DA_GELADEIRA
+    som, desgruda = np.zeros(len(t)), ANTES_DA_GELADEIRA - desenho.ANTES
+    s = np.arange(int(0.20 * R)) / R
+    # A ventosa da borracha: um puxão curto de ar e o baque macio da porta que solta.
+    por(som, _no_pico(filtrado(SORTE.standard_normal(len(s)), 170, 1500)) * np.exp(-((s - 0.036) / 0.026) ** 2), desgruda, 0.90)
+    por(som, np.sin(2 * np.pi * (78 * s + 1.3 * (1 - np.exp(-s / 0.030)))) * np.exp(-s / 0.042), desgruda + 0.034, 0.85)
+    # O ar que ela empurra, pelo mesmo andar do desenho.
+    corre = _no_pico(np.gradient(np.array([desenho.abriu(float(u)) for u in t[::240]]))).clip(0)
+    corre = np.interp(t, t[::240], corre) * (t > -0.05)
+    som += _no_pico(filtrado(SORTE.standard_normal(len(t)), 120, 720)) * corre ** 1.2 * 0.46
+    som += _no_pico(filtrado(SORTE.standard_normal(len(t)), 700, 2600)) * corre ** 1.8 * 0.15
+    # A luz liga, e as garrafas da porta balançam.
+    por(som, curta(gravado(pacote, "mechanical", "mechanical-switch-light"), 0.07), ANTES_DA_GELADEIRA + 0.05, 0.20)
+    vidro = gravado(pacote, "foley", "foley-glass-touch")
+    for segundo, tom, volume in ((0.20, 1.00, 0.36), (0.285, 1.19, 0.24), (0.40, 0.92, 0.15)):
+        por(som, curta(no_tom(vidro, tom), 0.34, 0.20), ANTES_DA_GELADEIRA + segundo, volume)
+    # O motor, baixinho, e o ar frio que escorre.
+    aberta = np.clip(t / 0.25, 0, 1)
+    som += (np.sin(2 * np.pi * 60 * t) + 0.6 * np.sin(2 * np.pi * 120 * t + 0.7) + 0.25 * np.sin(2 * np.pi * 180 * t)) * aberta * 0.055
+    frio = np.clip((t - 0.10) / 0.35, 0, 1) * np.clip((desenho.REVELACAO - t) / 0.55, 0, 1)
+    som += _no_pico(filtrado(SORTE.standard_normal(len(t)), 2400, 8500)) * frio * 0.13
+    return som * np.clip((t - t[0]) / 0.01, 0, 1) * np.clip((t[-1] - t) / 0.16, 0, 1)
+
+
 def main(pacote, pasta, das_teclas="", so_este=""):
     for nome, faz in (("persiana", persiana), ("azulejo", azulejo), ("tecido", tecido), ("fogos", fogos), ("onda", onda),
                       ("viseira", viseira), ("lousa", lousa), ("porta", porta), ("nuvens", nuvens), ("folhinha", folhinha),
                       ("mostrador", mostrador), ("foco", foco), ("vapor", vapor), ("cadarco", cadarco), ("paleto", paleto),
                       ("seda", seda), ("plastico", plastico), ("farol", farol), ("teclado", teclado), ("caderno", caderno),
                       ("lencol", lencol), ("busca", busca), ("conversa", conversa), ("camarim", camarim), ("agua", agua),
-                      ("palmilha", palmilha), ("ventilador", ventilador), ("gaveta", gaveta)):
+                      ("palmilha", palmilha), ("ventilador", ventilador), ("gaveta", gaveta),
+                      ("geladeira", geladeira)):
         if so_este not in ("", nome):
             continue
-        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua, ventilador, gaveta) else pacote)
+        som = faz(das_teclas if faz in (teclado, caderno, busca, conversa, agua, ventilador, gaveta, geladeira) else pacote)
         pontos = (som / np.abs(som).max() * 0.89 * 32767).astype(np.int16)
         with wave.open(os.path.join(pasta, nome + ".wav"), "wb") as arquivo:
             arquivo.setnchannels(1)
