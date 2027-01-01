@@ -374,6 +374,18 @@ def test_o_curso_que_acaba_na_suspensao_diz_que_os_videos_esperam_a_conta(bm, mo
     assert not sv.ler_config()["robo_pausado"] and sv.robo.ler_estado()["treino_depois_da_suspensao"]
 
 
+def test_com_as_aulas_todas_gravadas_o_robo_volta_sozinho_e_o_aviso_diz_isso(bm, monkeypatch):
+    sv = _painel(bm)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_EM_ANDAMENTO", True)
+    monkeypatch.setattr(sv.cursos_robo, "CURSO_O_DIA_TODO", True)
+    sv.alterar_config(robo_pausado=True, robo_pausa_motivo=sv.cursos_robo.MOTIVO_DA_PAUSA, pausado_pelo_curso_em="2026-12-04 10:00:00")
+    assert sv.pausa_do_curso() == "" and sv.ler_config()["robo_pausado"]
+    sv.cursos_robo._anotar(aulas_acabaram_em="2027-01-03 05:10:00")
+    aviso = sv.pausa_do_curso()
+    assert "As aulas dos cursos estão todas gravadas" in aviso and "Curso terminado" not in aviso
+    assert not sv.ler_config()["robo_pausado"] and sv.pausa_do_curso() == ""
+
+
 def test_a_pausa_no_meio_do_curso_volta_sozinha_no_fim(bm, Msg, Est, monkeypatch):
     # Pedido do Rafael (07/12/2026): retomado no meio do curso e pausado de novo por ele, o robô volta a postar sozinho
     # quando o curso termina (a pausa dele de antes do curso continua valendo no fim).

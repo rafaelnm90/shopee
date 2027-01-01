@@ -1491,6 +1491,24 @@ def test_a_vez_segue_nos_cursos_guardados_depois_dos_outros_e_le_a_lista_que_fal
     assert not cursos_robo._aula_da_plataforma_nova()
 
 
+def test_sem_nada_por_gravar_o_dia_volta_ao_robo_sem_esperar_o_claude(vez, monkeypatch):
+    # P332 1 ("Após finalizar o curso aí voltamos ao normal com o robo"): de 28 a 31/12/2026, o crédito do Claude acabou, e o celular ficou
+    # parado com as aulas todas gravadas.
+    monkeypatch.setattr(cursos_robo, "CURSO_O_DIA_TODO", True)
+    _com_as_entradas({"32": ENTRADAS["32"]})
+    cursos_guardados.guardar_a_lista(32, _aulas(nova.VIDEO, nova.VIDEO))
+    # A aula que não abriu hoje fica para a vez seguinte: o dia continua sendo do curso.
+    gravar = cursos_guardados.gravar_a_aula_da_vez
+    monkeypatch.setattr(cursos_guardados, "gravar_a_aula_da_vez", lambda d, numero, indice, destino, pausa=None, **outros: (
+        (True, False, cursos_robo.OUTRA_PAGINA) if indice == 2 else gravar(d, numero, indice, destino, pausa)))
+    assert "1 aula(s) gravada(s)" in vez() and cursos_robo.curso_o_dia_todo() and not cursos_robo.aulas_acabaram()
+    monkeypatch.setattr(cursos_guardados, "gravar_a_aula_da_vez", gravar)
+    assert "nenhuma aula por gravar" in vez() and cursos_robo.aulas_acabaram() and not cursos_robo.curso_o_dia_todo()
+    # A que o Claude manda refazer não tira o dia do robô: ela é gravada de madrugada.
+    cursos_robo.conferir_as_aulas(32, [1], vistas=False)
+    assert cursos_guardados.aula_por_gravar() == (32, 1) and not cursos_robo.curso_o_dia_todo() and cursos_robo.em_andamento()
+
+
 def test_a_vez_nao_passa_na_frente_da_plataforma_nova(vez, monkeypatch):
     _com_as_entradas()
     cursos_guardados.guardar_a_lista(32, _aulas(nova.VIDEO))

@@ -7354,16 +7354,26 @@ CURSO_EM_ANDAMENTO = True
 # Shopee Vídeo fica pausado (MOTIVO_DA_PAUSA), com o assistente mandando os vídeos para o Rafael postar à mão. A gravação
 # vai em vezes de até TEMPO_DA_VEZ desde que a vez começou, abaixo do limite da unidade da noite (o painel liga a
 # seguinte na volta do agendador), e a aula que não cabe no resto da vez espera a seguinte. Terminado o curso
-# (CURSO_EM_ANDAMENTO = False), o robô volta sozinho, como antes.
+# (CURSO_EM_ANDAMENTO = False), o robô volta sozinho, como antes; e, sem nada mais para gravar nem para ler, também, sem esperar o
+# Claude (aulas_acabaram).
 CURSO_O_DIA_TODO = True
 MOTIVO_DA_PAUSA = "o celular só no curso"
 TEMPO_DA_VEZ = 6 * 3600
 _comeco_da_vez = None
 
 
+def aulas_acabaram():
+    """
+    Uma vez acabou sem nada para gravar, conferir nem ler no celular ("aulas_acabaram_em", no estado da noite)? O dia volta ao robô ("Após
+    finalizar o curso aí voltamos ao normal com o robo", P332 1), mesmo sem o Claude: ele vê as aulas guardadas no servidor, e a que
+    ele mandar refazer é gravada de madrugada.
+    """
+    return bool(estado_da_noite().get("aulas_acabaram_em"))
+
+
 def curso_o_dia_todo():
-    """O celular está só no curso, o dia todo, com o robô pausado (P332 1)?"""
-    return CURSO_EM_ANDAMENTO and CURSO_O_DIA_TODO
+    """O celular está só no curso, o dia todo, com o robô pausado (P332 1), e ainda há aula por gravar (aulas_acabaram)?"""
+    return CURSO_EM_ANDAMENTO and CURSO_O_DIA_TODO and not aulas_acabaram()
 
 
 # As aulas que a plataforma só libera depois do fim do curso: as 12 do curso 30 que abrem em 23/01/2027, às 10h53. O Rafael, em 31/12/2026,
@@ -9805,6 +9815,10 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
               + (f", {videos_gravados} vídeo(s) do YouTube gravado(s)" if videos_gravados else "")
               + f"; parou: {parada}")
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)
+    if motivo == SEM_AULA_POR_GRAVAR and not pular and not videos_pulados and curso_o_dia_todo():
+        # Nada ficou para a vez seguinte (a aula que não abriu hoje está em `pular`): o dia volta ao robô.
+        _anotar(aulas_acabaram_em=_texto(_agora()))
+        registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "as aulas acabaram", "o dia volta ao robô", ok=True)
     # A vez que não gravou nem guardou nada (a aula da vez não coube nem no começo dela) espera a volta de sempre:
     # ligada a cada minuto, ela pararia a cada minuto do mesmo jeito. A que parou pelo código novo, não: a seguinte já
     # começa com ele. A que parou para a Saúde do dia também não: a seguinte começa logo depois da leitura (P348 2).
