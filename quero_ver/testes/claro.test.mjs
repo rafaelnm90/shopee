@@ -209,6 +209,8 @@ test("com o site fora do ar, o relógio espera uma hora, e o título que nunca r
   antesDeResponder = () => [503, {}];
   for (const minuto of [0, 1, 30, 59]) await relogio(minuto);
   assert.equal(procurados.length, 1);
+  const { valor } = await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'claro'").first();
+  assert.deepEqual(JSON.parse(valor), { olharEm: AS_OITO + UMA_HORA, porque: "o Claro respondeu 503" });
   antesDeResponder = () => (procurados.at(-1) === "Duna" ? [500, {}] : null);
   const sorte = t.mock.method(Math, "random", () => 0);
   await relogio(60);
