@@ -237,6 +237,17 @@ def test_a_repeticao_sabe_da_nossa_musica_que_vai_por_baixo_da_narracao(edicao, 
     assert videos.fundo_da_voz(f"{prefixo}.mp4") == (musica, 16.154, -14.0, True)
 
 
+def test_a_repeticao_do_video_narrado_tem_a_legenda_do_texto_que_a_voz_leu(edicao, repetir, monkeypatch, tmp_path):
+    # Sem isso, a repetição do vídeo narrado saía sem legenda (o do relógio, 01/01/2027): o texto só existia na memória do servidor.
+    import narracao_shopee_video as narracao
+    frases = [(0.4, 4.1, "Sabe aquele encontro?"), (5.2, 8.8, "Com esse visor você confere tudo.")]
+    monkeypatch.setattr(narracao, "legendas_do_roteiro", lambda video: frases)
+    prefixo = _levado(edicao, tmp_path)
+    monkeypatch.setattr(narracao, "legendas_do_roteiro", lambda video: [])
+    repetir.repetir(prefixo, str(tmp_path / "de_novo.mp4"))
+    assert narracao.legendas_do_roteiro("v.mp4") == frases
+
+
 def test_o_pedido_que_o_conserto_faz_a_mais_fica_sem_resposta_e_aparece(repetir):
     respostas = repetir.Respostas([{"quem": "a.um", "resposta": "1"}, {"quem": "a.dois", "resposta": None},
                                    {"quem": "a.um", "resposta": "2"}])
