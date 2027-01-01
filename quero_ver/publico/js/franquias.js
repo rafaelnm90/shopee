@@ -64,6 +64,7 @@ const FRANQUIAS = `
   The Boys: s76479 ~s152483 s205715 ~s259878
   Stranger Things: s66732 ~s224263
   O Conto da Aia: s69478 s287527
+  The Chosen: s85077 ~f1192396 ~!s292323 ~f1822888 f1487395
   Yellowstone: s73586 ~(s118357 s157744) ~s290856 ~s299167 ~!s225891
   Power: s54650 s97890 ~s124394 ~s119845 ~s324645
   Filhos da Anarquia: s1409 s76231

@@ -151,6 +151,9 @@ export function diaMarcado(data, agora = Date.now()) {
 
 /** Quando algo sai, numa frase: "hoje" ou "em 07/01". */
 export const noDia = (data) => (data === hoje() ? "hoje" : `em ${diaMarcado(data)}`);
+/** O mesmo em poucas letras: "em março" ou, do outro ano em diante, "em 2029". */
+export const noMes = (data) => (data.slice(0, 4) > hoje().slice(0, 4) ? `em ${data.slice(0, 4)}`
+  : `em ${new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR", { month: "long" })}`);
 
 /** A hora como se fala: "às 22h35", "à 1h". */
 export function asHoras(ms) {

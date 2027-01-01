@@ -395,6 +395,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   no sorteio, uma divisa separa as placas dos dois. Nas caixinhas e na busca, só a etiqueta do que ele assina é colorida. Nos ajustes, o que
   ele acende ou apaga só muda de lugar na vez seguinte: quem errou o toque desfaz ali mesmo. Quem ainda não disse o que assina vê todos
   iguais.
+- 01/01/2027, num vídeo da ordem de uma série: "lançaram no cinema (…) alguns episódios da série (…). Não faz sentido". O TMDB guarda como
+  filme cada temporada, e cada punhado de episódios, que os cinemas passam antes da TV. Em qualquer franquia, esse filme sai da ordem: o
+  nome dele diz a temporada, ou é o dela, pouco antes de ela chegar à TV. O que não passa na série, como um especial ou um final feito para
+  o cinema, fica. Na fita de quem ainda vai estrear, a ordem diz o mês, no lugar de "sem streaming".
 
 ## Onde fica cada coisa
 

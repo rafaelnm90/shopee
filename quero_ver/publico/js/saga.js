@@ -17,7 +17,7 @@ import { casasDe, comoTitulo, depoisDe, ehAnime, ehCurta, emDias, estreiaDe, fal
  * Quando esta conta mudou pela última vez: o que os celulares guardaram antes disto é conferido de novo. Mexeu nas tabelas, ou em como a
  * ordem fica guardada, muda aqui.
  */
-export const SAGAS_DESDE = Date.UTC(2027, 0, 1, 17, 28);
+export const SAGAS_DESDE = Date.UTC(2027, 0, 1, 19, 34);
 
 /** A tabela das franquias conhece o que estreia até este dia. */
 const TABELA_ATE = "2026-12-31";
@@ -63,6 +63,10 @@ const NOMES_DELA = 2;
 const DIAS_SEM_VOTOS = 60;
 /** Quantos dias separam a obra montada como filme da mesma montada como série. */
 const MESMA_OBRA = 400;
+/** Como o filme que é só um pedaço da série diz qual: "Season 3 Finale". */
+const PEDACO = /\b(?:season|temporada) ?(\d+)\b|\b(?:season|series) (?:finale|premiere)\b/;
+/** Quantos dias antes da TV o cinema passa uma temporada, no mais cedo e no mais tarde. O filme que só depois virou uma vem bem antes. */
+const ANTES_DA_TV = [200, -7];
 /** De quantos títulos da saga de um anime, além da primeira série, o elenco serve de prova para as versões com atores. */
 const DA_SAGA = 3;
 
@@ -94,16 +98,20 @@ function raizesDe(nomes) {
 /** O nome de uma coleção do TMDB sem o que diz que ela é uma: "Harry Potter: Coleção" é de "Harry Potter". */
 const semColecao = (nome) => nome.replace(/\([^)]*\)/g, " ").replace(/[\s:-]*\b(collection|coleção|coletânea|saga|trilogia|franquia)\b/gi, " ").trim();
 
-/** Se o nome começa por esta raiz. A de uma palavra só pede um sinal ou um número em seguida: "Dark Matter" não é de "Dark". */
-function continua(nome, raiz) {
+/**
+ * O que este nome tem depois desta raiz, em partes. Null, ele não continua o nome dela. A raiz de uma palavra só pede um sinal ou um número
+ * em seguida: "Dark Matter" não é de "Dark".
+ */
+function depoisDaRaiz(nome, raiz) {
   const [partes, palavras] = [emPartes(semMarca(nome)), emPartes(semMarca(raiz)).filter(ehPalavra)];
   let i = 0;
   for (const palavra of palavras) {
     while (i < partes.length && !ehPalavra(partes[i])) i++;
-    if (partes[i++] !== palavra) return false;
+    if (partes[i++] !== palavra) return null;
   }
-  return palavras.length > 1 || !/^\p{L}/u.test(partes[i] || "");
+  return palavras.length > 1 || !/^\p{L}/u.test(partes[i] || "") ? partes.slice(i) : null;
 }
+const continua = (nome, raiz) => Boolean(depoisDaRaiz(nome, raiz));
 
 const comprido = (nome) => nome.length > 2;
 
@@ -151,6 +159,31 @@ function mesmosPersonagens(a, b) {
   });
   const pontos = pontosDe(iguais, a, b);
   return pontos > 0 && pontos + parecidos.length >= PONTOS;
+}
+
+/**
+ * Se este filme é só a série no cinema: uns episódios ou uma temporada dela, que o TMDB guarda como filme porque os cinemas passaram antes
+ * da TV. Ele diz isso depois do nome dela ("Farol do Norte: Season 4"), ou tem o nome da temporada que a TV passou em seguida.
+ */
+function soASerie({ item }, serie) {
+  const emPalavras = (partes) => partes.filter(ehPalavra).join(" ").replace(/^(the|a|o) /, "");
+  const temporadas = (serie.item.seasons || []).filter((s) => s.season_number > 0 && s.episode_count);
+  const emSeguida = temporadas.filter(({ air_date: dia }) => {
+    const [cedo, tarde] = ANTES_DA_TV.map((dias) => dia && depoisDe(dia, -dias));
+    return dia && estreiaDe(item) >= cedo && estreiaDe(item) <= tarde;
+  });
+  const restos = nomesDoItem(item).flatMap((nome) => nomesDoItem(serie.item).map((dela) => emPalavras(depoisDaRaiz(nome, dela) || []))).filter(Boolean);
+  return restos.some((resto) => {
+    const [pedaco, qual] = resto.match(PEDACO) || [];
+    return pedaco ? !qual || temporadas.some((s) => s.season_number === Number(qual)) : emSeguida.some((s) => emPalavras(emPartes(s.name || "")) === resto);
+  });
+}
+
+/** Os filmes destes que são só uma série deles no cinema, com os que a passam em partes: "Farol do Norte: A Grande Onda Part 1". */
+function daSerieNoCinema(titulos) {
+  const [series, filmes] = ["serie", "filme"].map((tipo) => titulos.filter((t) => t.tipo === tipo));
+  const nomes = filmes.filter((filme) => series.some((serie) => soASerie(filme, serie))).flatMap(({ item }) => nomesDoItem(item));
+  return filmes.filter(({ item }) => nomesDoItem(item).some((nome) => nomes.some((inteiro) => continua(nome, inteiro))));
 }
 
 /** Se um dos nomes dos dois é o mesmo: aí não é uma continuação, e sim a história contada de novo, ou outra. */
@@ -436,7 +469,10 @@ export function criarSagas({ pedir, resumir, lingua, tabelaAte = TABELA_ATE }) {
    * costuma ser uma história inteira: a ordem é a mesma, e dá para ver um sem os outros.
    */
   return async function sagaDe(item, tipo, sinal) {
-    const { antes, depois, ate: dia, deNovo, inteiras } = (await achar(comoTitulo(tipo)(item), sinal)) || { antes: [], depois: [] };
+    const pedido = comoTitulo(tipo)(item);
+    const { ate: dia, deNovo, inteiras, ...emVoltaDele } = (await achar(pedido, sinal)) || { antes: [], depois: [] };
+    const repetem = new Set(daSerieNoCinema([...emVoltaDele.antes, pedido, ...emVoltaDele.depois]));
+    const [antes, depois] = [emVoltaDele.antes, emVoltaDele.depois].map((titulos) => titulos.filter((t) => !repetem.has(t)));
     const outro = (t, ate) => ({ ...resumir(t), ...(t.opcional && { opcional: true }), ...(t.outraVersao && { outraVersao: true }), ...(ate && { ate }) });
     return {
       antes: await Promise.all(antes.map(async (t) => outro(t, !t.opcional && t.tipo === "serie" && (await ateOnde(t, dia, sinal))))),

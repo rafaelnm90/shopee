@@ -292,6 +292,7 @@ test("a ordem de assistir pelo TMDB: antes, só o que faz falta, com o streaming
   const { antes: doMatrix } = (await fonte.sequencias([t("filme-624860")])).get("filme-624860");
   assert.deepEqual(doMatrix[0], { id: "filme-603", tmdb: 603, tipo: "filme", titulo: "Matrix", ano: 1999, poster: "/poster603.jpg", em: ["hbomax"] });
   assert.deepEqual([doMatrix[2].em, doMatrix[2].semOnde], [undefined, undefined], "o que só se aluga não está em streaming, mas está em algum lugar");
+  assert.deepEqual((await fonte.naOrdem(t("filme-624860"))).depois.map((f) => [f.ano, f.sai]), [[2099, "2099-01-01"]], "o que ainda vai estrear diz quando");
   const { antes: comCurta } = await doTmdb({ mudar: { 604: { 6: 9 } } }).fonte.naOrdem(t("filme-624860"));
   assert.deepEqual(comCurta.map((f) => f.duracao), [undefined, 9, undefined], "o curta diz quanto dura, para a capa dele não dizer que é um filme");
 

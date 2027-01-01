@@ -6,7 +6,7 @@
  * enquanto ele não responde, e na fonte que não tem um, valem os de antes, que o título já sabe.
  */
 
-import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
+import { avisar, h, icone, noMes, plural, trocarFilhos } from "./base.js";
 import { comecou, mesmoEpisodio, sigla } from "./episodios.js";
 import { semLugar, vistoNaOrdem } from "./filtros.js";
 import { adicionarTodos, editar, estado, naLista, pularNaOrdem, pulou } from "./nucleo.js";
@@ -23,8 +23,8 @@ export function criarOrdemDaFicha({ aoChegar }) {
   /** A ordem de cada título pedida nesta abertura do app, null até chegar. A que falhou sai daqui, e a ficha seguinte pede de novo. */
   const ordens = new Map();
   /**
-   * O que as prateleiras de agora dizem de cada um, pelo id: {este, lugar, versao, visto, pulado, comecado, ate, semOnde}. A `versao` é a
-   * marca de quem está em Outras versões.
+   * O que as prateleiras de agora dizem de cada um, pelo id: {este, lugar, versao, visto, pulado, comecado, ate, semOnde, sai}. A `versao`
+   * é a marca de quem está em Outras versões.
    */
   let marcas = new Map();
   // Sem a conta de até onde a prateleira passou: "2 de 4" embaixo do "1º" diria outra coisa.
@@ -37,9 +37,9 @@ export function criarOrdemDaFicha({ aoChegar }) {
 
   /** A fita colada na capa: o lugar na ordem e o que falta ver dele. A deste acende, e a do que a pessoa já viu é verde. */
   function fitaDe(outro) {
-    const { lugar, este, visto, pulado, versao, comecado, ate, semOnde } = marcas.get(outro.id);
-    const oQue = este ? "este" : visto ? "visto" : pulado ? "pulado" : outro.ano > new Date().getFullYear() ? `em ${outro.ano}`
-      : !lugar && !versao ? "opcional" : semOnde ? "sem streaming" : ate ? `até ${sigla(outro, ate)}` : comecado && "vendo";
+    const { lugar, este, visto, pulado, versao, comecado, ate, semOnde, sai } = marcas.get(outro.id);
+    const oQue = este ? "este" : visto ? "visto" : pulado ? "pulado" : sai ? noMes(sai) : !lugar && !versao ? "opcional"
+      : semOnde ? "sem streaming" : ate ? `até ${sigla(outro, ate)}` : comecado && "vendo";
     const texto = [lugar && `${lugar}º`, oQue].filter(Boolean).join(" · ");
     return texto && { texto, cor: este ? "" : visto ? "visto" : "apagado" };
   }
@@ -102,15 +102,15 @@ export function criarOrdemDaFicha({ aoChegar }) {
   }
 
   /** Um dos outros da saga, com o que a pessoa já fez dele. */
-  function inteiro({ ate, semOnde, opcional, outraVersao, ...f }) {
+  function inteiro({ ate, semOnde, sai, opcional, outraVersao, ...f }) {
     const titulo = { tipo: "filme", generos: t.generos, ...f };
     const daLista = naLista(titulo);
     const outro = { ...(daLista || titulo), ate };
-    return { ...outro, opcional, visto: vistoNaOrdem(outro), pulado: pulou(outro), semOnde: daLista ? semLugar(daLista) : semOnde };
+    return { ...outro, opcional, visto: vistoNaOrdem(outro), pulado: pulou(outro), semOnde: daLista ? semLugar(daLista) : semOnde, sai };
   }
 
   const ehVersao = (f) => f.outraVersao && f.opcional;
-  const cartoesDe = (titulos) => titulos.map(({ este, opcional, visto, pulado, semOnde, ate, ...f }) => f);
+  const cartoesDe = (titulos) => titulos.map(({ este, opcional, visto, pulado, semOnde, sai, ate, ...f }) => f);
   const dizer = (pe, dito, ...botoes) => trocarFilhos(pe, [dito.length > 0 && h("p", { class: "apoio" }, dito), ...botoes].filter(Boolean));
 
   return {

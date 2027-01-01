@@ -308,14 +308,18 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     ]));
   }
 
-  /** Um dos outros da mesma história, com o que o sorteio e a prateleira da ficha usam: `em` são os streamings, e `semOnde` é que nem para alugar. */
+  /**
+   * Um dos outros da mesma história, com o que o sorteio e a prateleira da ficha usam: `em` são os streamings, `semOnde` é que nem para
+   * alugar, e `sai` é o dia da estreia que ainda vem.
+   */
   function naOrdemDeVer({ item, tipo }) {
-    const { id, tmdb, titulo, ano, poster } = resumoDoItem(item, tipo);
+    const { id, tmdb, titulo, ano, poster, estreia } = resumoDoItem(item, tipo);
     const onde = item["watch/providers"] && ondeNoBrasil(item["watch/providers"]);
     const em = onde ? ondeVer({ onde }).map((s) => s.s) : [];
     return {
       id, tmdb, tipo, titulo, ano, poster,
       ...(ehCurta({ tipo, item }) && { duracao: item.runtime }), ...(em.length && { em }), ...(onde && semLugar({ onde }) && { semOnde: true }),
+      ...(estreia > hoje() && { sai: estreia }),
     };
   }
 

@@ -267,6 +267,37 @@ test("sem tabela, a coleção de um filme vem inteira, com a série que a contin
   assert.equal(serra.perguntas.length, quantas, "os da mesma coleção já estão montados");
 });
 
+test("os episódios da série que passaram no cinema não entram na ordem, e o filme de verdade dela fica", async () => {
+  const temporada = (season_number, name, air_date, episode_count = 8) => ({ season_number, name, air_date, episode_count });
+  const filme = (nome, dia) => [`Farol do Norte: ${nome}`, dia, { credits: FAMILIA }];
+  const farol = tmdbCom({
+    s1: ["Farol do Norte", "2019-04-21", { aggregate_credits: FAMILIA, seasons: [
+      temporada(0, "Especiais", "2019-01-01"), temporada(1, "Temporada 1", "2019-04-21"), temporada(3, "Temporada 3", "2022-12-11"), temporada(4, "Temporada 4", "2024-06-02"),
+      temporada(5, "A Grande Onda", "2025-06-15"), temporada(6, "O Nevoeiro", "2026-06-15"), temporada(7, "Temporada 7", "2027-03-31", 0),
+    ] }],
+    f2: filme("Season 3 - Episodes 1 & 2", "2022-11-18"), f3: filme("Season 3 Finale", "2023-02-02"), f4: filme("Season 4", "2024-02-01"), f5: filme("Grande Onda", "2025-03-27"),
+    f6: filme("Grande Onda Part 1", "2025-03-28"), f7: filme("The Series Finale", "2025-07-01"), f8: filme("Noite de Natal", "2023-12-12"), f9: filme("O Nevoeiro", "2025-07-15"),
+    f10: filme("Season 7 Premiere", "2027-03-31"), f11: filme("A Última Luz", "2026-08-01"),
+  }, { 9: ["f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11"] });
+  const [natal, nevoeiro, luz, setima] = ["Noite de Natal", "O Nevoeiro", "A Última Luz", "Season 7 Premiere"].map((nome) => `Farol do Norte: ${nome}`);
+  assert.deepEqual(await farol.ordem("s1"), [[], [natal, nevoeiro, luz, setima]], "o filme que só virou temporada um ano depois fica, e o da que a série ainda não tem também");
+  assert.deepEqual((await farol.ordem("f4")).map((lado) => lado.map((nome) => nome.replace(/ até .*/, ""))), [["Farol do Norte", natal], [nevoeiro, luz, setima]], "a ficha de um deles continua com a ordem");
+
+  // O filme com o nome da própria série, e a temporada que veio sem nome, não dizem que um é o outro.
+  const ilha = tmdbCom({
+    s1: ["Ilha do Sul", "2019-04-21", { aggregate_credits: FAMILIA, seasons: [temporada(1, "", "2019-04-21"), temporada(2, null, "2021-04-21")] }],
+    f2: ["Ilha do Sul", "2021-03-01", { credits: FAMILIA }], f3: ["Ilha do Sul: O Resgate", "2021-03-02", { credits: FAMILIA }],
+  }, { 9: ["f2", "f3"] });
+  assert.deepEqual(await ilha.ordem("f3"), [["Ilha do Sul até T1 E8", "Ilha do Sul"], []]);
+
+  // O que parece "Season 2" pode ser o nome da própria história, com o número da continuação.
+  const caca = tmdbCom({
+    s1: ["Open Season", "2001-01-01", { aggregate_credits: FAMILIA, status: "Ended", last_air_date: "2002-03-01", seasons: [temporada(1, "Temporada 1", "2001-01-01"), temporada(2, "Temporada 2", "2002-01-01")] }],
+    f2: ["Open Season 2", "2003-01-01", { credits: FAMILIA }],
+  });
+  assert.deepEqual(await caca.ordem("s1"), [[], ["Open Season 2"]]);
+});
+
 test("a novidade que continua uma franquia da tabela segue a linha dela, e ninguém precisa da novidade", async () => {
   const bb = tmdbCom({
     s1396: ["Química", "2008-01-20", { aggregate_credits: FAMILIA, status: "Ended", last_air_date: "2013-09-29" }], s60059: ["Advogado", "2015-02-08", { status: "Ended", last_air_date: "2022-08-15" }],

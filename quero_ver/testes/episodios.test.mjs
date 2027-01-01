@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { ErroDaFonte, diaMarcado } from "../publico/js/base.js";
+import { ErroDaFonte, diaMarcado, hoje, noMes } from "../publico/js/base.js";
 import { criarEpisodioAleatorio } from "../publico/js/episodio_aleatorio.js";
 import { andamento, anotar, ateEste, chegouA, comEpisodios, comecou, daTemporada, emDia, numeroDo, paraSortear, pulados, sigla } from "../publico/js/episodios.js";
 import { oQueFalta } from "../publico/js/filtros.js";
@@ -332,6 +332,8 @@ test("o dia do próximo episódio leva o ano só quando está longe", () => {
   const natal = new Date("2026-12-25T12:00:00").getTime();
   assert.equal(diaMarcado("2027-01-07", natal), "07/01");
   assert.equal(diaMarcado("2027-09-01", natal), "01/09/2027");
+  const ano = Number(hoje().slice(0, 4));
+  assert.deepEqual([noMes(`${ano}-03-10`), noMes(`${ano + 1}-01-01`)], ["em março", `em ${ano + 1}`]);
 });
 
 /* Decisão do Rafael: README.md, marcar o que foi visto. */
