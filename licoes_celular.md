@@ -541,6 +541,14 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     vídeo fica preso no alto, por cima da lista que desce, então só se toca no que está embaixo dele. Com o vídeo tocando, os botões do player
     aparecem na leitura uns 150 px fora do lugar: pausar antes de tocar em qualquer um. **Regra:** antes de pôr um curso novo na fila, ler a
     lista dele pelo explorar uma vez: a página pode ser outra, mesmo num site já conhecido.
+94. **A página conhecida só no alto (31/12, das 21h16 às 21h50).** O leitor do visual antigo foi escrito com as fotos do alto da página, e a
+    lista de 114 aulas saiu recusada: com a página descida, o vídeo saía da leitura da tela, e era por ele que o robô sabia em que site
+    estava. Vieram juntos mais três enganos: o nome curto do módulo fica na linha do "Início", e não na de baixo (a aula ficava com o próprio
+    nome como o módulo); a aula que não é vídeo vem sem a miniatura, sem as setas, com outra aba aberta e com o anexo sem botão; e, tocada uma
+    linha da lista, o vídeo troca, mas a página fica onde estava, com o nome da aula nova lá em cima. **Regra:** antes de escrever o leitor de
+    uma página, fotografar o alto, o meio e o pé dela, e uma página de cada tipo (curta, comprida, com vídeo e sem). O que identifica a página
+    tem de estar na tela em qualquer altura dela (aqui, a faixa presa no alto, com o menu e a porcentagem do curso). E a leitura que falha no
+    meio nunca vale como inteira: ela diz o que faltou.
 
 ## O que deu certo e vale repetir
 

@@ -1713,6 +1713,7 @@ def test_gravar_no_explorar_guarda_quadros_e_fala_para_o_claude_e_o_log_so_tem_n
     monkeypatch.setattr(ps.cursos_robo, "numeros", lambda arquivo: dict(medidos))
     monkeypatch.setattr(ps.cursos_robo, "para_o_claude", lambda arquivo, pasta: (4, 37))
     monkeypatch.setattr(ps.casos_robo, "guardar", guardar)
+    monkeypatch.setattr(ps.cursos_robo, "volume_de_midia", lambda d: (6, 15))
     celular = types.SimpleNamespace(serial="celular:5555")
     assert ps.separar_passos("abrir:chrome; gravar:20") == [("abrir", "chrome"), ("gravar", "20")]
     assert ps.fazer_passo(celular, "gravar", "20") == (
@@ -1747,6 +1748,41 @@ def test_gravar_no_explorar_guarda_quadros_e_fala_para_o_claude_e_o_log_so_tem_n
     # A gravação que não sai para no motivo fixo do gravador.
     monkeypatch.setattr(ps.cursos_robo, "gravar", lambda alvo, segundos, destino: (False, "a gravação não saiu"))
     assert ps.fazer_passo(celular, "gravar", "20") == (False, "a gravação não saiu")
+
+
+def test_com_o_celular_mudo_o_volume_so_sobe_com_o_gravador_ligado(monkeypatch, tmp_path):
+    # 31/12/2026: o tutorial do TikTok toca com o celular mudo, e o volume em 0 daria uma gravação sem som. O volume sobe só depois do
+    # gravador, que cala o alto-falante, e volta a 0 antes de ele parar: o quarto do Rafael não ouve nada.
+    import types
+    feito, volume = [], [0]
+
+    class Gravador:
+        def __init__(self, alvo, destino, segundos, abrir=None):
+            feito.append(("liga", volume[0], segundos))
+            with open(destino, "wb") as arquivo:
+                arquivo.write(b"gravacao")
+
+        def rodando(self):
+            return True
+
+        def parar(self, espera=30):
+            feito.append(("para", volume[0]))
+            return True, "gravado"
+
+    def mudar(d, alvo):
+        volume[0] = alvo
+        return alvo, 15
+    monkeypatch.setattr(ps.cursos_robo, "GravacaoEmFundo", Gravador)
+    monkeypatch.setattr(ps.cursos_robo, "volume_de_midia", lambda d: (volume[0], 15))
+    monkeypatch.setattr(ps.cursos_robo, "mudar_o_volume", mudar)
+    monkeypatch.setattr(ps.cursos_robo, "estado_da_noite", lambda: {"volume_antes": 6})
+    monkeypatch.setattr(ps.cursos_robo.time, "sleep", lambda s: feito.append(("espera", volume[0], s)))
+    monkeypatch.setattr(ps.cursos_robo, "numeros", lambda arquivo: {"segundos": 40, "tem_som": True, "som": -18.0, "brilho": 90})
+    monkeypatch.setattr(ps.cursos_robo, "para_o_claude", lambda arquivo, pasta: (4, 37))
+    monkeypatch.setattr(ps.casos_robo, "guardar", lambda *a, **k: str(tmp_path))
+    ok, _texto = ps.fazer_passo(types.SimpleNamespace(serial="celular:5555"), "gravar", "40")
+    assert ok and [linha[:2] for linha in feito] == [("liga", 0), ("espera", 0), ("espera", 8), ("para", 0)]
+    assert feito[2][2] == 40 and volume == [0]
 
 
 def test_todo_passo_que_o_explorar_faz_esta_na_lista_dos_aceitos():

@@ -360,6 +360,11 @@ AVISO_DA_VOLTA_NA_SUSPENSAO = ("▶️ <b>Curso terminado.</b> O robô da Shopee
                                "Shopee mudou alguma tela nesse tempo, e depois os vídeos voltam.")
 
 
+CURSO_TERMINADO = "<b>Curso terminado.</b>"
+# O celular acabou de gravar tudo, e o Claude ainda vê as aulas que estão no servidor (cursos_robo.aulas_acabaram).
+AULAS_GRAVADAS = "<b>As aulas dos cursos estão todas gravadas.</b>"
+
+
 def pausa_no_meio_do_curso(config):
     """
     A pausa do Rafael (sem motivo) feita no meio do curso o dia todo: ele retomou o robô depois de o curso começar
@@ -398,9 +403,9 @@ def pausa_do_curso(agora=None):
         alterar_config(robo_pausado=False, robo_pausa_motivo="", pausado_pelo_curso_em="", robo_retomado_em=momento)
         robo.treinar_na_volta()
         logger.info("▶️ [Robô Shopee Vídeo] O curso terminou: o robô voltou.")
-        if robo.suspensa(config, agora):
-            return AVISO_DA_VOLTA_NA_SUSPENSAO.format(quando=robo.quando_acaba(robo.suspenso_ate(config)))
-        return AVISO_DA_VOLTA_DO_CURSO
+        aviso = (AVISO_DA_VOLTA_NA_SUSPENSAO.format(quando=robo.quando_acaba(robo.suspenso_ate(config))) if robo.suspensa(config, agora)
+                 else AVISO_DA_VOLTA_DO_CURSO)
+        return aviso.replace(CURSO_TERMINADO, AULAS_GRAVADAS) if cursos_robo.CURSO_EM_ANDAMENTO else aviso
     return ""
 
 
