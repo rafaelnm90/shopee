@@ -10398,7 +10398,7 @@ def test_os_videos_do_youtube_guardados_cifrados_e_conferidos(bm):
     assert len(cursos_robo.videos_recomendados()) == 1
 
 
-def test_o_tutorial_do_tiktok_entra_na_lista_e_a_vez_so_grava_os_do_youtube(bm):
+def test_o_tutorial_do_tiktok_entra_na_lista_e_a_vez_o_grava(bm):
     # A aula 5 do curso 38 indica 20 tutoriais, 13 deles no TikTok (28/12/2026): a lista só aceitava os 7 primeiros cursos e o YouTube.
     from cryptography.fernet import Fernet
     cursos_robo.guardar_a_lista(38, [{"modulo": "AULAS", "nome": f"Aula {numero}", "segundos": 60} for numero in range(1, 11)])
@@ -10406,8 +10406,9 @@ def test_o_tutorial_do_tiktok_entra_na_lista_e_a_vez_so_grava_os_do_youtube(bm):
     tiktok = {"endereco": "https://www.tiktok.com/@um.editor_br/video/7340706678914092294", "aulas": ["38:5"]}
     youtube = {"endereco": "https://www.youtube.com/watch?v=abcdefghijk", "aulas": ["38:5"]}
     assert cursos_robo.guardar_os_videos(_lista_cifrada(chave, [tiktok, youtube, dict(tiktok, endereco=tiktok["endereco"][:-1] + "9")]), chave) == 3
-    # A vez pula os do TikTok, que o Claude vê pelo explorar, e a lista só com eles não a liga.
-    assert cursos_robo.video_por_gravar() == (2, youtube) and cursos_robo.video_por_gravar(pular=(2,)) is None
+    # A vez grava os do TikTok na ordem da lista, como os do YouTube (31/12/2026), e a lista só com eles a liga.
+    assert cursos_robo.video_por_gravar() == (1, tiktok) and cursos_robo.video_por_gravar(pular=(1,)) == (2, youtube)
+    assert cursos_robo.video_por_gravar(pular=(1, 2))[0] == 3
     for endereco in ("https://www.tiktok.com/@um.editor_br", "https://exemplo.com/@um/video/7340706678914092294",
                      "https://www.tiktok.com/@um/video/7340706678914092294/../../x"):
         with pytest.raises(cursos_robo.VideosRecusados, match="nem do TikTok"):
@@ -10515,6 +10516,8 @@ def test_o_endereco_do_video_pede_o_comeco_menos_no_short():
     assert comeco("https://www.youtube.com/watch?v=abcdefghijk") == "https://www.youtube.com/watch?v=abcdefghijk&t=1s"
     assert comeco("https://youtube.com/shorts/ABCDEFGHIJK") == "https://youtube.com/shorts/ABCDEFGHIJK"
     assert comeco("https://youtu.be/abcdefghijk?t=30") == "https://youtu.be/abcdefghijk?t=30"
+    tiktok = "https://www.tiktok.com/@um.editor_br/video/7340706678914092294"
+    assert comeco(tiktok) == tiktok
 
 
 TELA_DO_YOUTUBE = (
@@ -10580,16 +10583,16 @@ def test_o_video_abre_pelo_endereco_com_o_comeco_e_espera_o_player(monkeypatch):
     escritos, calados = [], []
     monkeypatch.setattr(cursos_robo, "calar_o_celular", lambda d: (calados.append(d), (0, 15))[1])
     monkeypatch.setattr(cursos_robo, "escrever_o_endereco",
-                        lambda d, endereco, pausa: (escritos.append(endereco), (True, "", ""))[1])
+                        lambda d, endereco, pausa, enter=True: (escritos.append((endereco, enter)), (True, "", ""))[1])
     telas = iter(["<hierarchy/>", TELA_DO_YOUTUBE])
     celular = type("Celular", (), {"dump_hierarchy": lambda self: next(telas)})()
     assert cursos_robo.abrir_o_video(celular, "https://youtu.be/abcdefghijk", lambda s: None) == (
         cursos_robo.COM_VIDEO, "")
-    assert escritos == ["https://youtu.be/abcdefghijk?t=1s"] and calados == [celular]
+    assert escritos == [("https://youtu.be/abcdefghijk?t=1s", True)] and calados == [celular]
     vazio = type("Celular", (), {"dump_hierarchy": lambda self: "<hierarchy/>"})()
     assert cursos_robo.abrir_o_video(vazio, "https://youtu.be/abcdefghijk", lambda s: None) == (
         None, cursos_robo.SEM_O_PLAYER_DO_YOUTUBE)
-    monkeypatch.setattr(cursos_robo, "escrever_o_endereco", lambda d, endereco, pausa: (False, "sem a barra", ""))
+    monkeypatch.setattr(cursos_robo, "escrever_o_endereco", lambda d, endereco, pausa, enter=True: (False, "sem a barra", ""))
     assert cursos_robo.abrir_o_video(vazio, "https://youtu.be/abcdefghijk", lambda s: None) == (None, "sem a barra")
     # O vídeo começa sozinho: sem o celular mudo, nada é escrito.
     escritos.clear()
@@ -10659,6 +10662,167 @@ def test_gravar_o_video_liga_as_pecas_do_youtube(monkeypatch):
     assert pedidos["caixa_do_video"] is cursos_robo.caixa_do_youtube and pedidos["duracao"] is None
     # Só o aviso de som: sem a tela cheia, sem o Reiniciar e sem a conferência da página do curso.
     assert not {"deitar", "endireitar", "reiniciar", "na_aula_certa"} & set(pedidos)
+
+
+# A página de 31/12/2026: o vídeo com o aviso de som no alto dele; o convite do aplicativo tampa a página, com o
+# "Continuar na web" em cima do "Abrir aplicativo"; e a do fim do vídeo, só com o botão de repetir, que não é texto.
+TELA_DO_TIKTOK = (
+    '<hierarchy><node class="android.widget.FrameLayout" bounds="[0,0][1080,2520]">'
+    '<node class="android.webkit.WebView" bounds="[0,267][1080,2394]">'
+    '<node class="android.view.View" bounds="[750,290][1015,398]" content-desc="" text="Abrir aplicativo" clickable="true"/>'
+    '<node class="android.view.View" resource-id="sharing-main-video-el" bounds="[0,267][1080,1889]" clickable="false">'
+    '<node class="android.widget.TextView" text="Cancelar silenciamento" bounds="[133,456][540,550]" clickable="false"/></node>'
+    '<node class="android.widget.TextView" text="Aprenda a Cancelar silenciamento no seu vídeo" bounds="[28,1498][892,1592]"/>'
+    '<node class="android.widget.TextView" text="Cancelar silenciamento" bounds="[28,2100][500,2200]" clickable="true"/>'
+    '</node></node></hierarchy>')
+TELA_DO_TIKTOK_SEM_AVISO = TELA_DO_TIKTOK.replace("Cancelar silenciamento", "", 1)
+TELA_DO_TIKTOK_COM_O_CONVITE = TELA_DO_TIKTOK.replace(
+    '<node class="android.widget.TextView" text="Aprenda',
+    '<node class="android.widget.TextView" text="Continuar na web" bounds="[761,330][1018,372]" clickable="false"/>'
+    '<node class="android.widget.TextView" text="Aprenda')
+ENDERECO_DE_UM_TIKTOK = "https://www.tiktok.com/@um.editor_br/video/7340706678914092294"
+
+
+def test_os_toques_no_tiktok_sao_so_o_convite_e_o_aviso_de_som():
+    assert cursos_robo.caixa_do_tiktok(TELA_DO_TIKTOK) == [0, 267, 1080, 1889]
+    assert cursos_robo.toque_do_tiktok(TELA_DO_TIKTOK) == ("Cancelar silenciamento", (336, 503))
+    # Com o convite por cima, primeiro ele sai, pelo "Continuar na web", nunca pelo "Abrir aplicativo" de baixo.
+    assert cursos_robo.toque_do_tiktok(TELA_DO_TIKTOK_COM_O_CONVITE) == ("Continuar na web", (889, 351))
+    # O texto do post que fala dele e o igual fora do vídeo não são o aviso, nem com a página sem o vídeo.
+    assert cursos_robo.toque_do_tiktok(TELA_DO_TIKTOK_SEM_AVISO) is None
+    assert cursos_robo.toque_do_tiktok(TELA_DO_TIKTOK.replace("sharing-main-video-el", "outro")) is None
+
+
+class TiktokNoCelular(AulaNoCelular):
+    """
+    O tutorial do TikTok de mentira no Chrome: com o Enter, a página vem em `demora` s, e o vídeo toca sozinho, mudo e uma vez
+    só; sem o som, não há a sessão de mídia do Chrome, e no fim ela some.
+    """
+
+    def __init__(self, relogio, dura=45, demora=4, convite=False, **opcoes):
+        super().__init__(relogio, dura=dura, **opcoes)
+        self.demora, self.convite, self.aberta_em, self.com_som, self.toques = demora, convite, None, False, []
+
+    def shell(self, partes):
+        if partes == ["input", "keyevent", "KEYCODE_ENTER"]:
+            self.eventos.append("enter")
+            self.aberta_em = self.relogio()
+        return super().shell(partes)
+
+    def _no_ar(self):
+        """Há quantos segundos o vídeo começou, ou None antes da página."""
+        if self.aberta_em is None or self.relogio() - self.aberta_em < self.demora:
+            return None
+        return self.relogio() - self.aberta_em - self.demora
+
+    def _midia(self):
+        posicao = self._no_ar()
+        if posicao is None or not self.com_som or posicao >= self.dura:
+            return SEM_SESSOES
+        return _sessao_do_chrome(2 if self.pausada else 3, posicao)
+
+    def dump_hierarchy(self):
+        posicao = self._no_ar()
+        if posicao is None:
+            return "<hierarchy/>"
+        if self.convite:
+            return TELA_DO_TIKTOK_COM_O_CONVITE
+        return TELA_DO_TIKTOK_SEM_AVISO if self.com_som or posicao >= self.dura else TELA_DO_TIKTOK
+
+    def click(self, x, y):
+        self.toques.append((x, y))
+        if (x, y) == (889, 351):
+            self.convite = False
+        elif (x, y) == (336, 503) and self._no_ar() < self.dura:
+            self.com_som = True
+
+
+def _gravar_o_tiktok(celular, tmp_path, tempo, monkeypatch):
+    """O tutorial gravado pelo gravar_o_video, com o endereço de mentira: (o resultado, a gravação, os gravadores)."""
+    original, gravadores = cursos_robo.GravacaoEmFundo, []
+    destino = str(tmp_path / "tiktok.mkv")
+
+    def gravacao(*args, **opcoes):
+        celular.eventos.append("gravador ligou")
+        return original(*args, **opcoes)
+    monkeypatch.setattr(cursos_robo, "GravacaoEmFundo", gravacao)
+
+    def escrever(d, endereco, pausa, enter=True):
+        celular.eventos.append(f"escrito {endereco[-6:]}")
+        if enter:
+            cursos_robo.dar_o_enter(d)
+        return True, "", ""
+    monkeypatch.setattr(cursos_robo, "escrever_o_endereco", escrever)
+
+    def abrir(comando, **opcoes):
+        processo = ProcessoDoGravador(comando, **opcoes)
+        gravadores.append(processo)
+        return processo
+
+    def pausa(segundos):
+        tempo[0] += segundos
+    feito = cursos_robo.gravar_o_video(celular, "celular:5555", destino, ENDERECO_DE_UM_TIKTOK, pausa=pausa,
+                                       relogio=lambda: tempo[0], abrir=abrir, madrugada=lambda: True)
+    return feito, destino, gravadores
+
+
+def test_o_tutorial_do_tiktok_abre_com_o_gravador_ligado(bm, tmp_path, monkeypatch):
+    # 31/12/2026: o vídeo do TikTok toca uma vez só e para; gravado depois de aberto, já tinha acabado, e as três
+    # gravações do teste saíram mudas. O endereço fica escrito antes, e o Enter vem com o gravador já gravando.
+    tempo = [0.0]
+    celular = TiktokNoCelular(lambda: tempo[0], volume=2)
+    feito, destino, _gravadores = _gravar_o_tiktok(celular, tmp_path, tempo, monkeypatch)
+    assert feito == (True, True, "o vídeo parou")
+    assert celular.eventos[:5] == ["volume 0", "escrito 092294", "gravador ligou", "volume 8", "enter"]
+    # Só o aviso de som, uma vez, e logo que a página abre: o vídeo passa mudo só nos primeiros segundos.
+    assert celular.toques == [(336, 503)]
+    assert os.path.exists(destino) and tempo[0] < 45 + 60
+
+
+def test_o_convite_do_aplicativo_do_tiktok_sai_antes_do_aviso_de_som(bm, tmp_path, monkeypatch):
+    tempo = [0.0]
+    celular = TiktokNoCelular(lambda: tempo[0], volume=2, convite=True)
+    feito, _destino, _gravadores = _gravar_o_tiktok(celular, tmp_path, tempo, monkeypatch)
+    assert feito == (True, True, "o vídeo parou") and celular.toques == [(889, 351), (336, 503)]
+    # A página que não abre não toca em nada, e a que nunca liga o som não conta como gravada.
+    tempo = [0.0]
+    sem_pagina = TiktokNoCelular(lambda: tempo[0], volume=2, demora=10_000)
+    feito, _destino, _gravadores = _gravar_o_tiktok(sem_pagina, tmp_path, tempo, monkeypatch)
+    assert feito == (False, False, f"a aula não abriu ({cursos_robo.SEM_O_VIDEO_DO_TIKTOK})") and sem_pagina.toques == []
+    tempo = [0.0]
+    sem_som = TiktokNoCelular(lambda: tempo[0], volume=2, dura=0)
+    feito, _destino, _gravadores = _gravar_o_tiktok(sem_som, tmp_path, tempo, monkeypatch)
+    assert feito == (True, False, cursos_robo.NAO_TOCOU)
+
+
+def test_o_endereco_so_escrito_fica_sem_o_enter(monkeypatch):
+    # O Enter do tutorial do TikTok vem só com o gravador ligado; nos outros, logo depois de escrito, como sempre.
+    monkeypatch.setattr(cursos_robo, "trazer_o_chrome", lambda d, pausa: "")
+    monkeypatch.setattr(cursos_robo, "_fechar_a_folha_do_chrome", lambda d, pausa: "<hierarchy/>")
+    monkeypatch.setattr(cursos_robo, "barra_na_tela", lambda tela: {"id": "url_bar", "caixa": [0, 0, 100, 50]})
+    monkeypatch.setattr(cursos_robo, "pausar_o_que_toca", lambda d, pausa: True)
+    edicao = iter([False, True] * 2)
+    monkeypatch.setattr(cursos_robo, "barra_em_edicao", lambda tela: next(edicao))
+    monkeypatch.setattr(cursos_robo, "escrever_na_barra", lambda d, endereco, pausa: (True, ""))
+
+    class Celular:
+        def __init__(self):
+            self.teclas = []
+
+        def dump_hierarchy(self):
+            return "<hierarchy/>"
+
+        def click(self, x, y):
+            pass
+
+        def shell(self, partes):
+            self.teclas.append(partes[-1])
+            return type("Saida", (), {"output": ""})()
+    celular = Celular()
+    assert cursos_robo.escrever_o_endereco(celular, ENDERECO_DE_UM_TIKTOK, lambda s: None, enter=False)[0]
+    assert celular.teclas == []
+    assert cursos_robo.escrever_o_endereco(celular, ENDERECO_DE_UM_TIKTOK, lambda s: None)[0]
+    assert celular.teclas == ["KEYCODE_ENTER"]
 
 
 def test_o_passo_de_antes_do_gravador_roda_com_ele_desligado(bm, tmp_path, monkeypatch):

@@ -549,6 +549,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     uma página, fotografar o alto, o meio e o pé dela, e uma página de cada tipo (curta, comprida, com vídeo e sem). O que identifica a página
     tem de estar na tela em qualquer altura dela (aqui, a faixa presa no alto, com o menu e a porcentagem do curso). E a leitura que falha no
     meio nunca vale como inteira: ela diz o que faltou.
+95. **O vídeo que toca uma vez só (31/12, das 20h12 às 23h33).** Três gravações de um tutorial do TikTok saíram mudas, com a tela parada no fim:
+    a página toca o vídeo sozinha, uma vez, mudo até o toque no aviso de som, e para, com um botão de repetir que é só desenho. O registro do
+    Chrome, guardado no caso, mostrou a hora em que o som parou: antes de o gravador ligar. **Regra:** o que começa sozinho é aberto só com o
+    gravador já ligado (o endereço escrito antes, o Enter depois), e, na gravação que sai muda, a hora do som no registro do aplicativo vem
+    antes de qualquer outro palpite.
 
 ## O que deu certo e vale repetir
 
