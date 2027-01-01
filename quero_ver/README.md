@@ -299,10 +299,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   juntas. No Sorteio automático, o toque que a acorda é o que começa ou continua; entre um episódio e outro, ninguém acende a TV.
 - 27/12/2026, quando a TV só apareceu depois de o celular trocar de Wi-Fi: "em uma casa pode ter mais de uma rede. E seria interessante
   adicionar junto ao nome a rede na qual foi conectada", e "cada TV vai estar numa rede diferente, numa casa diferente, até numa cidade
-  diferente". Por isso o nome do Wi-Fi fica embaixo do nome de cada TV, e quem o diz é ela, para o celular não ter de pedir a permissão de
-  localização. Na que não sabe dizer, ele escreve. As que não foram achadas ficam embaixo, em Suas outras TVs, só com o nome e o Wi-Fi,
-  sem erro nenhum. Quando não acha nenhuma, o ajudante tenta também as do outro Wi-Fi da casa, porque às vezes de um se chega ao outro, e,
-  se o celular acabou de sair do Wi-Fi de uma, o recado diz para qual passar.
+  diferente". Por isso o nome do Wi-Fi fica embaixo do nome de cada TV, ~~e quem o diz é ela, para o celular não ter de pedir a permissão
+  de localização. Na que não sabe dizer, ele escreve~~ (mudou em 01/01/2027, abaixo). As que não foram achadas ficam embaixo, em Suas
+  outras TVs, só com o nome e o Wi-Fi, sem erro nenhum. Quando não acha nenhuma, o ajudante tenta também as do outro Wi-Fi da casa, porque
+  às vezes de um se chega ao outro, e, se o celular acabou de sair do Wi-Fi de uma, o recado diz para qual passar.
 - 27/12/2026, ainda sobre não ter de marcar nada: na LG também não precisa de toque. Com ela num streaming e o celular no mesmo Wi-Fi, o
   ajudante fotografa a tela de tempo em tempo e, quando lê o nome de algo da lista que falta ver, conta e marca sozinho. O nome só aparece
   no começo do vídeo, na pausa e entre um episódio e o outro. Por isso, até saber o que é, vai uma foto a cada 10 segundos, cada vez menos
@@ -404,6 +404,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   filme cada temporada, e cada punhado de episódios, que os cinemas passam antes da TV. Em qualquer franquia, esse filme sai da ordem: o
   nome dele diz a temporada, ou é o dela, pouco antes de ela chegar à TV. O que não passa na série, como um especial ou um final feito para
   o cinema, fica. Na fita de quem ainda vai estrear, a ordem diz o mês, no lugar de "sem streaming".
+- 01/01/2027, com a Fire TV mostrando o nome do Wi-Fi dela e as outras duas pedindo para ele escrever: "não está sendo colocado o nome do
+  wifi [...] de forma automática". A Google TV e a LG dele não contam em qual estão. Por isso, da versão 18 do ajudante em diante, quando a
+  TV não diz, quem diz é o celular, no momento em que ela responde. O Android trata esse nome como localização: o ajudante pede a permissão
+  uma vez, nos Ajustes do celular, diz para que é e só lê o nome. Vale primeiro o que a TV conta, depois o que ele escreveu e, por último, o
+  do celular. Com todas já com nome, ele não pede nada. E a Google TV com o Ver em tempo real ligado conta o dela sem permissão nenhuma.
 
 ## Onde fica cada coisa
 
@@ -504,9 +509,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
   `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em `tv/`,
   que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca, e a foto da tela; a Google TV e a Fire TV, também o
-  título, a pausa e o ponto, nos streamings que os dizem. E, de hora em hora, em qual Wi-Fi está, menos a Samsung e a Google TV que não o
-  souber dizer. A `Android.java` é o que essas duas têm em comum: a TV vista pela depuração da rede, na porta 5555, só com os comandos que
-  já vêm nela. A Google TV só fala por ela depois que a pessoa a liga; antes disso, e quando ela não atende, valem o controle e o Cast.
+  título, a pausa e o ponto, nos streamings que os dizem. E, de hora em hora, em qual Wi-Fi está; da que não diz, como a Samsung, vale o do
+  celular, que o Android conta a quem tem a permissão de localização (`Wifi.java`). A `Android.java` é o que essas duas têm em comum: a TV
+  vista pela depuração da rede, na porta 5555, só com os comandos que já vêm nela. A Google TV só fala por ela depois que a pessoa a liga;
+  antes disso, e quando ela não atende, valem o controle e o Cast.
   Nos streamings que não dizem o título, a `AFundo.java` lê nas duas o som, as partes do aplicativo e o que está escrito na tela dele.
   Todas recebem o pausar e o play, cada uma do seu jeito. Essas duas também acordam e abrem um episódio pelo endereço dele: a Google TV
   o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e manda abrir nele. Na LG, ele faz

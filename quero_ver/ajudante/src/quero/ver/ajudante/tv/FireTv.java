@@ -18,16 +18,6 @@ import org.json.JSONObject;
 final class FireTv extends Android {
     private static final String QUEM_E = "getprop ro.serialno; settings get global device_name";
 
-    /**
-     * O nome do Wi-Fi em todos os lugares em que o Android o escreve, um por linha: a Amazon o esconde em alguns. Das redes guardadas na
-     * TV, só vale a de agora, que se acha pelo número dela.
-     */
-    private static final String EM_QUE_REDE = "w=$(dumpsys wifi | grep -E 'mWifiInfo SSID: |mNetworkInfo |ID: [0-9]+ SSID: '); n=$(echo \"$w\" | grep -m1 -oE 'Net ID: [0-9]+'); "
-            + "(echo \"$w\" | grep -E 'mWifiInfo|mNetworkInfo'; [ \"$n\" ] && echo \"$w\" | grep -m1 \"${n#Net } SSID: \"; dumpsys netstats | grep -m1 'iface=wlan'; "
-            + "dumpsys connectivity | grep -m1 'NetworkAgentInfo.*WIFI') 2>/dev/null | grep -oE '( SSID: | extra: |networkId=)(\"[^\"]*\"|[^\",][^,]*)'";
-    /** O nome vem entre aspas. Sem elas, só vale o do primeiro lugar, que, na TV fora de um Wi-Fi, é um aviso entre < e >. */
-    private static final List<Pattern> NOME_DO_WIFI = List.of(Pattern.compile("[:=] ?\"(.+)\"$", Pattern.MULTILINE), Pattern.compile("^ SSID: ([^<\"].*)$", Pattern.MULTILINE));
-
     /** As telas de aplicativo que abrem um endereço, "pacote/tela", cada uma numa linha, no meio de outras. */
     private static final String QUEM_ABRE = "cmd package query-activities --brief -a android.intent.action.VIEW -d '%s'";
     private static final Pattern TELA = Pattern.compile("^ *([\\w.]+/[\\w.$]+)$", Pattern.MULTILINE);
@@ -83,13 +73,7 @@ final class FireTv extends Android {
     @Override public Map<String, Object> olhar(JSONObject leituras) throws IOException {
         try (Adb adb = entrar(null)) {
             Map<String, Object> vista = mostrar(adb, leituras);
-            aprenderWifi(() -> {
-                String disse = adb.rodar(EM_QUE_REDE);
-                String nome = nomeDoWifi(disse);
-                // O que ela escreveu em cada lugar conta ao servidor onde o nome está escondido.
-                if (nome.isEmpty()) vista.put("rede", disse.trim());
-                return nome;
-            });
+            aprenderWifi(adb, vista);
             return vista;
         } catch (JSONException e) {
             throw new IOException(e);
@@ -102,14 +86,6 @@ final class FireTv extends Android {
         } catch (JSONException e) {
             throw new IOException(e);
         }
-    }
-
-    /** O nome do Wi-Fi no que ela escreveu, do primeiro lugar em que não o escondeu, ou vazio. */
-    private static String nomeDoWifi(String disse) {
-        for (Pattern como : NOME_DO_WIFI) {
-            for (Matcher nome = como.matcher(disse); nome.find();) if (!escondido(nome.group(1))) return nome.group(1);
-        }
-        return "";
     }
 
     /**

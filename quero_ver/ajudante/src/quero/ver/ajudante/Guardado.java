@@ -88,10 +88,13 @@ final class Guardado {
         return apelido.isEmpty() ? tv.optString("nome") : apelido;
     }
 
-    /** O nome do Wi-Fi em que a TV está: o que ela contou ou, da que não conta, o que a pessoa escreveu. Vazio é não saber. */
+    /**
+     * O nome do Wi-Fi em que a TV está: o que ela contou, o que a pessoa escreveu ou, sem nenhum dos dois, o daquele em que o celular
+     * estava quando ela lhe respondeu. Vazio é não saber.
+     */
     static String wifi(JSONObject tv) {
-        String dela = tv.optString("wifi");
-        return dela.isEmpty() ? tv.optString("meuWifi") : dela;
+        for (String campo : new String[] {"wifi", "meuWifi", "wifiDoCelular"}) if (!tv.optString(campo).isEmpty()) return tv.optString(campo);
+        return "";
     }
 
     /** Se ela vai contar o nome do Wi-Fi quando ele a encontrar: a que já ouviu a pergunta e não contou não conta mais. */

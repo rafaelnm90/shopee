@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   O ajudante do Quero Ver: um aplicativo pequeno, que olha pela rede de casa o que a TV está mostrando e conta ao servidor do
-  Quero Ver, que marca sozinho o que a pessoa viu (servidor/ajudante.js). Não lê nada do celular: nem as notificações, nem a
-  tela, nem os outros aplicativos.
+  Quero Ver, que marca sozinho o que a pessoa viu (servidor/ajudante.js). Do celular, só lê o nome do Wi-Fi, e se ela deixar: nem as
+  notificações, nem a tela, nem os outros aplicativos.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="quero.ver.ajudante">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Achar o Wi-Fi de casa, onde a TV está. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Anotar sozinho em qual Wi-Fi está a TV que não sabe dizer. O nome dele é uma pista de onde o celular está, e o Android só o
+         conta a quem a pessoa deixa ver a localização exata, que tem de ser pedida junto com a outra. O lugar, ele nunca pergunta. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Continuar olhando a TV com o celular bloqueado, com um aviso à vista. O tipo do serviço, o de quem fala com outro
          aparelho, pede uma destas permissões de rede. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

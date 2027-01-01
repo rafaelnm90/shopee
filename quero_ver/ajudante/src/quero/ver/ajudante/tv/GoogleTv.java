@@ -182,6 +182,7 @@ final class GoogleTv extends Android {
         vista.put("depurou", false);
         try (Adb adb = entrar(null)) {
             Map<String, Object> dela = mostrar(adb, leituras);
+            aprenderWifi(adb, dela);
             cru.put("depuracao", new JSONObject((String) dela.remove("cru")));
             // Sem ninguém na frente, como numa troca de tela, fica o que o controle disse.
             if (dela.get("app").equals("")) dela.remove("app");
@@ -238,7 +239,8 @@ final class GoogleTv extends Android {
             throw new FaltaPreparar(e.toString());
         }
         try (Adb adb = entrar(null)) {
-            ficha.put("depura", true);
+            // O nome do Wi-Fi, que o Cast dela pode não contar, ela agora sabe dizer: a pergunta vai já na olhada seguinte.
+            ficha.put("depura", true).put("wifiEm", 0);
             return adb.rodar(NAO_ESQUECER + "; " + COMO_E).trim();
         } catch (JSONException e) {
             throw new IOException(e);

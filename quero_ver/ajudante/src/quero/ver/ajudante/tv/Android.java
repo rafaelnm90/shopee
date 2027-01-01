@@ -42,6 +42,16 @@ abstract class Android extends Tv {
     /** Tocando ou correndo, para a frente ou para trás: nos três, o ponto anda sozinho, na velocidade que ela diz. */
     private static final Set<Integer> TOCANDO = Set.of(3, 4, 5);
 
+    /**
+     * O nome do Wi-Fi em todos os lugares em que o Android o escreve, um por linha: a Fire TV o esconde em alguns. Das redes guardadas na
+     * TV, só vale a de agora, que se acha pelo número dela.
+     */
+    private static final String EM_QUE_REDE = "w=$(dumpsys wifi | grep -E 'mWifiInfo SSID: |mNetworkInfo |ID: [0-9]+ SSID: '); n=$(echo \"$w\" | grep -m1 -oE 'Net ID: [0-9]+'); "
+            + "(echo \"$w\" | grep -E 'mWifiInfo|mNetworkInfo'; [ \"$n\" ] && echo \"$w\" | grep -m1 \"${n#Net } SSID: \"; dumpsys netstats | grep -m1 'iface=wlan'; "
+            + "dumpsys connectivity | grep -m1 'NetworkAgentInfo.*WIFI') 2>/dev/null | grep -oE '( SSID: | extra: |networkId=)(\"[^\"]*\"|[^\",][^,]*)'";
+    /** O nome vem entre aspas. Sem elas, só vale o do primeiro lugar, que, na TV fora de um Wi-Fi, é um aviso entre < e >. */
+    private static final List<Pattern> NOME_DO_WIFI = List.of(Pattern.compile("[:=] ?\"(.+)\"$", Pattern.MULTILINE), Pattern.compile("^ SSID: ([^<\"].*)$", Pattern.MULTILINE));
+
     private static final String APERTAR = "input keyevent ";
     /** As teclas do controle, pelo nome que o Android dá a cada uma. */
     private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEYCODE_MEDIA_PLAY", Tecla.PAUSAR, "KEYCODE_MEDIA_PAUSE", Tecla.TROCAR, "KEYCODE_MEDIA_PLAY_PAUSE",
@@ -103,6 +113,24 @@ abstract class Android extends Tv {
         if (pedidas == null || !Boolean.TRUE.equals(vista.get("ligada"))) return vista;
         if (!vista.containsKey("titulo") || AFundo.sempre(pedidas)) vista.put("aFundo", AFundo.ler(adb, app, pedidas));
         return vista;
+    }
+
+    /** Pergunta em qual Wi-Fi ela está. Sem achar o nome, o que ela escreveu em cada lugar conta ao servidor onde ele está escondido. */
+    protected final void aprenderWifi(Adb adb, Map<String, Object> vista) {
+        aprenderWifi(() -> {
+            String disse = adb.rodar(EM_QUE_REDE);
+            String nome = nomeDoWifi(disse);
+            if (nome.isEmpty()) vista.put("rede", disse.trim());
+            return nome;
+        });
+    }
+
+    /** O nome do Wi-Fi no que ela escreveu, do primeiro lugar em que não o escondeu, ou vazio. */
+    private static String nomeDoWifi(String disse) {
+        for (Pattern como : NOME_DO_WIFI) {
+            for (Matcher nome = como.matcher(disse); nome.find();) if (!escondido(nome.group(1))) return nome.group(1);
+        }
+        return "";
     }
 
     /**

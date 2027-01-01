@@ -231,6 +231,9 @@ final class Vigia {
         String antes = ficha.toString();
         Map<String, Object> vista = Tv.de(ficha, wifi, identidade).olhar(guardado.leituras());
         if (deLonge) ficha.put("deOnde", wifi.endereco);
+        // Da que não conta em qual Wi-Fi está, vale o do celular, que é o que a pessoa conhece pelo nome.
+        String nome = ficha.optString("wifi").isEmpty() ? wifi.nome() : "";
+        if (!nome.isEmpty()) ficha.put("wifiDoCelular", nome);
         if (!ficha.toString().equals(antes)) guardado.aprender(ficha);
         return vista;
     }

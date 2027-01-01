@@ -799,6 +799,56 @@ if (ligou && TRECHO === "tvs") {
 }
 
 if (ligou && TRECHO === "tempo") {
+  /** O que está guardado neste `campo` da ficha da TV. */
+  const naFicha = (campo) => celular.shell(`run-as ${AJUDANTE} cat shared_prefs/ajudante.xml`).replaceAll("&quot;", '"').match(new RegExp(`"${campo}":"([^"]+)"`))?.[1];
+  const naFrente = () => celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity");
+  /** Toca no Nome do Wi-Fi, nos Ajustes do celular, e espera a pergunta do Android, que a `resposta` responde. */
+  const pedirONome = async (resposta) => {
+    await tocarRolando(/^Nome do Wi-Fi$/);
+    await celular.achar(/^(Não permitir|Manter)/, 20);
+    dizer("a pergunta:", celular.escrito());
+    celular.foto("a pergunta da localização");
+    await resposta();
+    await esperar(2500);
+  };
+  const seguiuNoAjudante = (quem) => conferir(`${quem} fica no ajudante`, naFrente().includes(AJUDANTE), naFrente());
+  await parte("o nome do Wi-Fi, para quem não dá a permissão de localização", async () => {
+    celular.shell("cmd location set-location-enabled false");
+    await abrirOAjudante();
+    await celular.achar(/^Toque para pôr o nome do Wi-Fi$/);
+    await pedirONome(() => celular.shell("input keyevent BACK"));
+    seguiuNoAjudante("quem fecha a pergunta");
+    for (const vez of [1, 2]) {
+      await pedirONome(() => celular.tocar(/^Não permitir/));
+      seguiuNoAjudante(`quem diz não ${vez}`);
+    }
+    // Depois do segundo não, o Android não pergunta mais.
+    await tocarRolando(/^Nome do Wi-Fi$/);
+    await ate("as informações do ajudante abriram", () => naFrente().includes("com.android.settings") && naFrente(), 20);
+    celular.foto("as informações do ajudante");
+  });
+  await parte("o nome do Wi-Fi que a TV não conta: o celular conta, com a permissão de localização", async () => {
+    for (const qual of ["FINE", "COARSE"]) celular.shell(`pm clear-permission-flags ${AJUDANTE} android.permission.ACCESS_${qual}_LOCATION user-set user-fixed`);
+    await abrirOAjudante();
+    await pedirONome(async () => {
+      await celular.tocar(/^Aproximad[ao]$/);
+      await celular.tocar(/^Durante o uso do app$/);
+    });
+    await rolarAte(/^Você deixou só a localização aproximada/);
+    celular.foto("só a aproximada");
+    await pedirONome(() => celular.tocarEm(celular.tela().find((no) => no.classe === "Button" && /exat|precis/i.test(no.texto))));
+    await rolarAte(/^Ligue a localização do celular: /);
+    celular.foto("falta ligar a localização");
+    conferir("com ela desligada, o nome não vem", !naFicha("wifiDoCelular"));
+    celular.shell("cmd location set-location-enabled true");
+    await abrirOAjudante();
+    await ate("o cartão tem o nome do Wi-Fi", () => /\| Wi-Fi AndroidWifi \|/.test(celular.escrito()) && celular.escrito(), 40);
+    celular.foto("o nome do Wi-Fi no cartão");
+    conferir("quem o contou foi o celular", naFicha("wifiDoCelular") === "AndroidWifi" && !naFicha("wifi"), naFicha("wifi"));
+    await rolarAte(/^Nome do Wi-Fi permitido$/);
+    celular.foto("o nome do Wi-Fi permitido");
+  });
+
   await parte("sem a leitura, as teclas do cartão chegam à TV pelo controle dela", async () => {
     tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --es mais Segredos --ei posicao 600 --ei duracao 3000");
     await abrirOAjudante();
@@ -885,6 +935,7 @@ if (ligou && TRECHO === "tempo") {
     const { valor: crus } = await casa.banco.prepare("SELECT valor FROM segredos WHERE nome = 'tv-cru'").first();
     dizer("o que a TV respondeu:", JSON.parse(crus).at(-1));
     conferir("sem o convite no cartão", /\| Pausar \|/.test(celular.escrito()) && !/Ver em tempo real/.test(celular.escrito()), celular.escrito());
+    conferir("ela mesma já conta em qual Wi-Fi está", naFicha("wifi") === "AndroidWifi", naFicha("wifi"));
   });
 
   if (lendo) await parte("as teclas do aviso e do cartão chegam à TV, e a conta vai junto", async () => {

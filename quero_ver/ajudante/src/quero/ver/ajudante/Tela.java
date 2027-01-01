@@ -53,6 +53,9 @@ import quero.ver.ajudante.tv.Tv;
 public final class Tela extends Activity {
     private static final int AVISOS = 1;
     private static final int BATERIA = 2;
+    private static final int LOCALIZACAO = 3;
+    /** O não do Android que chega antes disso é dele mesmo: ninguém chegou a ler a pergunta. */
+    private static final int NEM_PERGUNTOU = 2000;
     private static final int OLHAR_DE_NOVO = 5000;
     /** Por quanto tempo o que uma TV contou serve de começo para a tela refeita, até a resposta de agora chegar. */
     private static final int AINDA_VALE = 5 * 60_000;
@@ -85,6 +88,9 @@ public final class Tela extends Activity {
     /** O convite que veio do Quero Ver e a pessoa ainda não aceitou. */
     private Uri convite;
     private boolean pediuPermissoes;
+    /** Quando ele pediu o nome do Wi-Fi ao Android, e se este ainda perguntaria de novo a quem dissesse não. */
+    private long pediuOWifi;
+    private boolean aindaPergunta;
     private boolean saiu;
     /** O que a tela de agora faz quando a pessoa volta a ela. Null é a que fica como estava. */
     private Runnable aoVoltar;
@@ -202,7 +208,7 @@ public final class Tela extends Activity {
 
     private void apresentar() {
         String casa = casaDe(convite);
-        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. No Fire TV e na Google TV com a depuração ligada, leio também o que está escrito na tela dos streamings. Na LG, com um streaming aberto, leio o nome numa foto da tela. Não leio nada do seu celular.");
+        limpar("Eu marco sozinho o que você vê na TV", "Pela rede de casa, sem instalar nada na TV, vejo que aplicativo está aberto nela e, nos que contam, o que está tocando. No Fire TV e na Google TV com a depuração ligada, leio também o que está escrito na tela dos streamings. Na LG, com um streaming aberto, leio o nome numa foto da tela. Do seu celular, só o nome do Wi-Fi, se você deixar.");
         texto("O que a TV mostra vai só para o seu Quero Ver: " + Uri.parse(casa).getHost() + ".");
         botao("Ligar", () -> {
             int desta = ocupar("Ligando ao Quero Ver…", null);
@@ -449,7 +455,14 @@ public final class Tela extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int qual, String[] quais, int[] respostas) {
-        pedirBateria();
+        if (qual != LOCALIZACAO) {
+            pedirBateria();
+            return;
+        }
+        // Depois do segundo não, o Android recusa sem perguntar: só nas informações do ajudante dá para mudar de ideia. Quem fechou a
+        // pergunta sem responder demorou mais, e o toque a mais, com ela já aberta, vem sem resposta nenhuma.
+        boolean recusou = respostas.length > 0 && !Wifi.permitido(this) && !aindaPergunta && !perguntaDeNovo();
+        if (recusou && SystemClock.elapsedRealtime() - pediuOWifi < NEM_PERGUNTOU) informacoes();
     }
 
     @SuppressWarnings("BatteryLife") // Sem isso, o Android o faz dormir no meio do filme.
@@ -539,6 +552,10 @@ public final class Tela extends Activity {
             faltam += ajuste(cartao, comInicio, "Início automático ligado", "Início automático", "Os celulares " + Build.BRAND + " fecham os aplicativos que não conhecem. Na lista que abrir, ligue a chave do ajudante.", this::inicioAutomatico);
         faltam += ajuste(cartao, podeTrocar, "Atualização automática permitida", "Atualização automática",
                 (nova == null ? "" : "Saiu uma versão nova. ") + "Na tela que abrir, ligue a chave. É uma vez só.", () -> configurar(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
+        // Com o nome de todos já escrito, ou contado pelas TVs, não falta nada.
+        boolean contaOWifi = Wifi.contaONome(this);
+        if (contaOWifi || guardado.asQueOlha().stream().anyMatch(tv -> Guardado.wifi(tv).isEmpty() && !Guardado.vaiContarOWifi(tv)))
+            faltam += ajuste(cartao, contaOWifi, "Nome do Wi-Fi permitido", "Nome do Wi-Fi", oQueFaltaAoWifi(), this::nomeDoWifi);
 
         conta.setText(faltam == 0 ? "Tudo certo. Para conferir um deles no celular, toque nele." : faltam == 1 ? "Falta um. Toque nele para abrir no celular." : "Faltam " + faltam + ". Toque em cada um para abrir no celular.");
         if (parado == null && comInicio) return;
@@ -577,6 +594,30 @@ public final class Tela extends Activity {
         }
         nasConfiguracoes = true;
         startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+    }
+
+    private boolean perguntaDeNovo() {
+        return shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION);
+    }
+
+    private String oQueFaltaAoWifi() {
+        if (Wifi.permitido(this)) return "Ligue a localização do celular: sem ela, o Android não me conta o nome.";
+        if (Wifi.soPorPerto(this)) return "Você deixou só a localização aproximada, e o Android só conta o nome com a exata. Toque para mudar.";
+        return "Para eu anotar sozinho em qual Wi-Fi cada TV fica. O Android trata isso como localização: quando ele perguntar, permita durante o uso do app. Só leio o nome.";
+    }
+
+    /** O que falta para o Android contar o nome do Wi-Fi: a permissão ou a localização do celular ligada. */
+    private void nomeDoWifi() {
+        if (!Wifi.permitido(this)) {
+            aindaPergunta = perguntaDeNovo();
+            pediuOWifi = SystemClock.elapsedRealtime();
+            requestPermissions(Wifi.PERMISSOES, LOCALIZACAO);
+        } else if (Wifi.contaONome(this)) {
+            informacoes();
+        } else {
+            nasConfiguracoes = true;
+            startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        }
     }
 
     /**
@@ -661,7 +702,9 @@ public final class Tela extends Activity {
     /** O nome que a pessoa quer para uma TV e, da que não conta em que Wi-Fi está, o dele. Quem não quer mais a TV a tira por aqui. */
     private void mudar(JSONObject tv) {
         JSONObject agora = guardado.guardada(tv);
-        String doWifi = agora == null ? "" : agora.optString("wifi");
+        // O nome que a pessoa mesma escreveu, ela troca aqui. O que a TV ou o celular contaram, não.
+        boolean escreveu = !tv.optString("meuWifi").isEmpty();
+        String doWifi = agora == null || (escreveu && agora.optString("wifi").isEmpty()) ? "" : Guardado.wifi(agora);
         limpar("Que nome você quer para ela?", null);
         EditText nome = lugar("Nome da TV", 24, MAIOR_NOME);
         // O dela na rede, que volta a valer se a pessoa apagar o seu.
@@ -669,12 +712,17 @@ public final class Tela extends Activity {
         nome.setText(Guardado.nome(tv));
         nome.selectAll();
         if (doWifi.isEmpty()) {
-            texto("Em qual Wi-Fi ela fica? " + (Guardado.vaiContarOWifi(tv) ? "Anoto sozinho quando a encontrar, ou escreva aqui." : "Escreva o nome como aparece no celular."));
+            boolean vaiSaber = Guardado.vaiContarOWifi(tv) || Wifi.contaONome(this);
+            texto("Em qual Wi-Fi ela fica? " + (vaiSaber ? "Anoto sozinho quando a encontrar, ou escreva aqui." : "Escreva o nome como aparece no celular" + (escreveu ? "." : ", ou deixe que eu anote sozinho.")));
             EditText wifi = lugar("Nome do Wi-Fi", 20, MAIOR_WIFI);
             wifi.setHint("Nome do Wi-Fi");
             wifi.setText(tv.optString("meuWifi"));
             nome.setImeOptions(EditorInfo.IME_ACTION_NEXT);
             pronto(nome, wifi, () -> chamar(tv, nome, wifi.getText().toString()));
+            if (!vaiSaber && !escreveu) leve("Anotar sozinho", () -> {
+                chamar(tv, nome, "");
+                nomeDoWifi();
+            });
         } else {
             texto("Ela está no Wi-Fi " + doWifi + ".");
             pronto(nome, nome, () -> chamar(tv, nome, tv.optString("meuWifi")));

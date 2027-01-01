@@ -49,6 +49,8 @@ final class Cartao extends LinearLayout {
     private JSONObject tv;
     /** Se ele não a achou, ou nem a procura: ela fica à parte, só com o nome e o Wi-Fi. */
     private boolean longe;
+    /** Se ela já respondeu nesta tela: é então que o celular conta em qual Wi-Fi os dois estão. */
+    private boolean respondeu;
     /** A do sinal dela, que vem do servidor: assim, trocar uma não pede outra versão daqui. */
     private String cor = APAGADO;
 
@@ -99,7 +101,7 @@ final class Cartao extends LinearLayout {
         dizer("Vendo como ela está…");
     }
 
-    /** A ficha dela como ficou depois de uma olhada, que pode ter descoberto o nome do Wi-Fi. Da que não o conta, só a pessoa sabe. */
+    /** A ficha dela como ficou depois de uma olhada, que pode ter descoberto o nome do Wi-Fi. */
     void aprendeu(JSONObject ficha) {
         tv = ficha;
         porOWifi();
@@ -115,7 +117,9 @@ final class Cartao extends LinearLayout {
         String oQue = qual.isEmpty() ? "Toque para pôr o nome do Wi-Fi" : "Wi-Fi " + qual;
         if (procurada()) comOSinal(wifi, oQue);
         else wifi.setText(oQue);
-        wifi.setVisibility(qual.isEmpty() && Guardado.vaiContarOWifi(tv) ? GONE : VISIBLE);
+        // O que ele ainda vai saber sozinho, por ela ou pelo celular, a pessoa não precisa escrever.
+        boolean vaiSaber = Guardado.vaiContarOWifi(tv) || (!respondeu && Wifi.contaONome(getContext()));
+        wifi.setVisibility(qual.isEmpty() && vaiSaber ? GONE : VISIBLE);
     }
 
     boolean longe() {
@@ -153,6 +157,7 @@ final class Cartao extends LinearLayout {
             return;
         }
         longe = false;
+        respondeu = true;
         porOWifi();
         trocar(dizeres, agora.toString(), () -> {
             TextView estado = pecas.letras("", 16, 600, agora.optBoolean("ativa") ? R.color.texto : R.color.apoio);

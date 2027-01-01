@@ -511,6 +511,17 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await celular.olhar(), { ligada: false });
   }));
 
+  test("a Google TV que não conta pelo Cast em qual Wi-Fi está conta pela depuração, já na olhada seguinte a ela ser ligada", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
+    await celular.olhar();
+    assert.equal(celular.ficha().wifi, undefined);
+    await celular.depurar();
+    await celular.olhar();
+    assert.equal(celular.ficha().wifi, "Casa 2G");
+    // Sem nome também por ali, fica o que ela já tinha dito, e o servidor recebe onde ele foi procurado.
+    Object.assign(tv.depuracao, { wifi: "", mostra: { info: "XXX" } });
+    assert.deepEqual(await celular.wifi(), ["Casa 2G", "SSID: XXX\n extra: (none)"]);
+  }));
+
   test("na Google TV com a depuração, o Cast só completa o que é do mesmo título", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
     const { depuracao } = tv;
     await celular.depurar();
