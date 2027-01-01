@@ -587,6 +587,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     prova foi feita fora do celular: uma fala gravada, baixada ao mesmo volume, foi ouvida inteira pelo reconhecimento, e até a -69.
     Antes de culpar o volume do celular ou o gravador, abaixar uma fala conhecida ao mesmo nível e ver se ela é ouvida. O vídeo
     recomendado com o som da página ligado e sem voz fica guardado e é lido pelas legendas da tela (`cursos_robo.sem_voz_na_pagina`).
+103. **O zero pode não ser um número (01/01/2027, 8h02).** Na Saúde do Vídeo, com a conta sem ponto nenhum no trimestre novo, a Shopee troca o
+    número por um traço, com uma frase embaixo que diz que ele apareceria ali. O robô esperava um número, não o achava e dava a página por
+    pela metade. **Regra:** o campo que um dia zera, some ou troca de texto sozinho (os pontos no 1º dia do trimestre, um contador vazio, uma
+    lista sem nada) precisa da tela desse dia na leitura. Antes de a data chegar, perguntar o que a tela mostra quando não há nada a mostrar,
+    e, sem saber, deixar o caso com a tela guardado, como o que trouxe esta (`pontos_de_penalidade`, `SEM_PONTOS`).
 
 ## O que deu certo e vale repetir
 

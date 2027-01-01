@@ -3057,15 +3057,29 @@ def punicoes_na_tela(xml):
 def pontos_de_penalidade(xml):
     """
     O número logo depois de "Ponto de Penalidade" na Saúde do Vídeo, ou None. Com a seção "Status
-    da Saúde do Vídeo" na tela (a Account Health), o dela: a aba Live tem os pontos das lives.
+    da Saúde do Vídeo" na tela (a Account Health), o dela: a aba Live tem os pontos das lives. Sem
+    ponto nenhum no trimestre, a Shopee põe um traço no lugar do número, com a frase SEM_PONTOS: 0.
     """
     elementos = [el for el in ps.elementos(xml) if el["texto"].strip()]
     inicio = next((i for i, el in enumerate(elementos) if STATUS_DO_VIDEO in ps._normal(el["texto"])), 0)
     for i, el in enumerate(elementos[inicio:], inicio):
         if "ponto de penalidade" in el["texto"].casefold():
-            seguinte = next((e["texto"].strip() for e in elementos[i + 1:i + 3] if e["texto"].strip().isdigit()), None)
-            return int(seguinte) if seguinte else None
+            perto = [e["texto"].strip() for e in elementos[i + 1:i + 3]]
+            seguinte = next((texto for texto in perto if texto.isdigit()), None)
+            if seguinte:
+                return int(seguinte)
+            return 0 if _com_o_traco(perto) and any(SEM_PONTOS in ps._normal(e["texto"]) for e in elementos[i + 1:]) else None
     return None
+
+
+# A Saúde do Vídeo no começo do trimestre, com a conta sem ponto nenhum (1/01/2027, 8h02): "-" no lugar do número e, embaixo, "O ponto
+# de penalidade seria exibido aqui caso haja alguma atualização no seu acesso de publicação de vídeo."
+SEM_PONTOS = "seria exibido aqui"
+TRACOS = {"-", "–", "—", "−"}
+
+
+def _com_o_traco(textos):
+    return any(texto in TRACOS for texto in textos)
 
 
 def _postado_como_no_removido(texto):
@@ -3811,10 +3825,11 @@ def _esperar_a_saude(d):
     """
     Relê a Saúde do Vídeo, que carrega pela rede (os títulos antes do número), até aparecerem os
     Vídeos de Violação e o número do Ponto de Penalidade. Aberta na aba Live (a Account Health),
-    toca uma vez na aba Vídeo. Devolve a tela com os Vídeos de Violação (com o número, se ele
-    chegou a tempo), ou None.
+    toca uma vez na aba Vídeo. O traço no lugar do número (sem ponto nenhum, pontos_de_penalidade)
+    só vale em duas leituras seguidas: ele pode ser o lugar do número que a rede ainda traz. Devolve
+    a tela com os Vídeos de Violação (com o número, se ele chegou a tempo), ou None.
     """
-    vista, trocou = None, False
+    vista, trocou, com_o_traco = None, False, False
     voltas = max(1, ESPERA_DA_SAUDE // 3)
     for volta in range(voltas + 1):
         xml = tela(d)
@@ -3824,8 +3839,9 @@ def _esperar_a_saude(d):
             d.click(*ps._centro(aba))
             trocou = True
         elif tem(xml, VIDEOS_DE_VIOLACAO):
-            vista = xml
-            if pontos_de_penalidade(xml) is not None:
+            vista, pontos, antes = xml, pontos_de_penalidade(xml), com_o_traco
+            com_o_traco = pontos == 0 and _com_o_traco(el["texto"].strip() for el in ps.elementos(xml))
+            if pontos is not None and (antes or not com_o_traco):
                 return xml
         if volta < voltas:
             pausa(3)

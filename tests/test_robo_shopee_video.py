@@ -7949,6 +7949,46 @@ def test_saude_espera_o_numero_e_pela_metade_nao_tira_conclusao(avisos, ia_da_ap
     assert robo.passo_do_motivo(robo.MOTIVO_SEM_OS_PONTOS) == "ler os pontos de penalidade"
 
 
+def test_saude_sem_ponto_nenhum_mostra_um_traco(monkeypatch, avisos, ia_da_apelacao):
+    # Em 1/01/2027, às 8h02, com os pontos zerados pelo trimestre novo, a Saúde trazia "-" no lugar do número, e a leitura parava.
+    frase = _no("O ponto de penalidade seria exibido aqui caso haja alguma atualização no seu acesso de publicação de vídeo.",
+                caixa=(60, 800, 1020, 900), clicavel=False)
+    traco = _no("-", caixa=(510, 690, 570, 750), clicavel=False)
+    com_8 = TELAS_DA_SAUDE_NOVA["saude"]
+    onde = com_8.index(PONTOS_DA_SAUDE_NOVA)
+    zerada = com_8[:onde] + [traco, frase] + com_8[onde + 1:]
+    assert robo.pontos_de_penalidade(_xml(*zerada)) == 0
+    # Sem a frase, o traço não diz nada: a página ainda pode estar carregando.
+    assert robo.pontos_de_penalidade(_xml(*[n for n in zerada if n != frase])) is None
+    _postado_pelo_robo()
+    agora = momento("2026-10-24 10:00")
+    monkeypatch.setitem(TELAS_DA_SAUDE_NOVA, "saude", zerada)
+    assert robo.rodada(saude=True, d=AppDaSaudeNova(), agora=agora) == "saúde lida: 3 punição(ões) em 30 dias, 2 nova(s)"
+    estado = robo.ler_estado()
+    assert estado["saude_pontos"] == 0 and estado["saude_lida_em"] == "2026-10-24 10:00:00"
+    # Os pontos zeram, e o bloqueio continua até a data dele.
+    assert robo.ler_config()["robo_suspenso_ate"] == "2026-10-26 19:04:26"
+
+
+def test_o_traco_que_ainda_e_o_lugar_do_numero_espera_o_numero(monkeypatch, avisos, ia_da_apelacao):
+    frase = _no("O ponto de penalidade seria exibido aqui caso haja alguma atualização.", caixa=(60, 800, 1020, 900), clicavel=False)
+    traco = _no("-", caixa=(510, 690, 570, 750), clicavel=False)
+    com_8 = TELAS_DA_SAUDE_NOVA["saude"]
+    onde = com_8.index(PONTOS_DA_SAUDE_NOVA)
+
+    class ChegandoDepois(AppDaSaudeNova):
+        leituras = 0
+
+        def _nos(self):
+            if self.atual != "saude":
+                return super()._nos()
+            self.leituras += 1
+            return com_8[:onde] + [traco, frase] + com_8[onde + 1:] if self.leituras == 1 else com_8
+    _postado_pelo_robo()
+    robo.rodada(saude=True, d=ChegandoDepois(), agora=momento("2026-10-24 10:00"))
+    assert robo.ler_estado()["saude_pontos"] == 8
+
+
 def test_saude_que_nao_abre_nao_pausa_pelo_aviso_antigo_se_o_postar_abre(monkeypatch, avisos, caminho_do_rascunho,
                                                                           conta_suspensa):
     # O recurso aceito tira a suspensão, mas o aviso antigo fica nas Notificações. Sem a
