@@ -852,6 +852,8 @@ test("a sequência guardada: ausente é não saber, vazia é não haver nada ant
   assert.deepEqual(de({ antes: [{ id: "filme-1", tmdb: 1, titulo: "Um", ano: 1999, poster: "/um.jpg", nota: 9 }, { titulo: "Sem id" }, null] }), { antes: [{ id: "filme-1", tmdb: 1, titulo: "Um", ano: 1999, poster: "/um.jpg" }] });
   const serie = { id: "serie-7", tmdb: 7, tipo: "serie", titulo: "Esferas", ate: { temporada: 2, episodio: 9 }, em: ["hbomax", "x-oldflix"], semOnde: true };
   assert.deepEqual(de({ antes: [serie], em: 5 }), { antes: [serie], em: 5 });
+  const daLista = [{ id: "filme-1" }, { id: "serie-7", ate: serie.ate }];
+  assert.deepEqual(de({ antes: daLista, em: 5 }), { antes: daLista, em: 5 }, "na guarda da nuvem, quem também está na lista é só um número");
   assert.deepEqual([de({ antes: [serie], deNovo: true }).deNovo, de({ antes: [serie], deNovo: "sim" }).deNovo], [true, undefined]);
   assert.deepEqual(de({ antes: [{ ...serie, tipo: "outro", ate: { temporada: 0, episodio: 9 }, em: ["<b>", 7], semOnde: "sim" }], em: "ontem" }), { antes: [{ id: "serie-7", tmdb: 7, titulo: "Esferas" }] });
   assert.equal(de({ antes: Array(150).fill(serie) }).antes.length, 100);

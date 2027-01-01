@@ -35,7 +35,7 @@ const emQuais = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === "string"
 
 /**
  * Um dos que vêm antes: um filme ou, com o `tipo`, uma série, em que `ate` é o episódio que basta ter visto; sem ele, ela inteira. O
- * `semOnde` diz que ele não está nem para alugar.
+ * `semOnde` diz que ele não está nem para alugar. Na guarda da nuvem, de quem também está na lista só vêm o id e o `ate` (guarda.js).
  */
 const anterior = (f) => semVazios({
   id: id(f?.id), tmdb: numero(f?.tmdb), tipo: f?.tipo === "serie" ? f.tipo : null, titulo: texto(200)(f?.titulo), ano: numero(f?.ano), poster: imagem(f?.poster),
@@ -50,7 +50,7 @@ const MAIS_ANTES = 100;
  * os outros quem conta a história outra vez, desde o começo (`deNovo`), e quem é de uma saga de histórias inteiras (`inteiras`).
  */
 const sequencia = (v) => (Array.isArray(v?.antes) ? {
-  antes: v.antes.map(anterior).filter((f) => f.id && f.titulo).slice(0, MAIS_ANTES),
+  antes: v.antes.map(anterior).filter((f) => f.id).slice(0, MAIS_ANTES),
   ...semVazios({ deNovo: simOuNao(v.deNovo), inteiras: simOuNao(v.inteiras), em: numero(v.em) }),
 } : null);
 

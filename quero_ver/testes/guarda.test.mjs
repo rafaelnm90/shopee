@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { guardaDaNuvem, guardaDoClaude } from "../publico/js/guarda.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { montar } from "../servidor/index.js";
-import { guardarItem } from "../servidor/lista.js";
+import { atualizarItem, guardarItem, lerItem } from "../servidor/lista.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 
 globalThis.window ??= { addEventListener() {} };
@@ -177,6 +177,13 @@ test("na ordem de cada título, quem também está na lista é guardado só como
   const novo = await casa.celular();
   await novo.guarda.recomecar();
   assert.deepEqual([deVolta(novo.visto), deVolta((await casa.celular(a.loja)).visto)], [inteira, inteira]);
+
+  // O servidor também mexe nos títulos, com o que a TV mostrou ou com a página nova de um streaming, e a ordem fica inteira.
+  const noBanco = () => lerItem(casa.banco, "titulos/filme-4");
+  await guardarItem(casa.banco, "titulos/filme-4", { ...(await noBanco()), estado: "visto" }, Date.now() + 1);
+  await atualizarItem(casa.banco, "titulos/filme-4", JSON.stringify(await noBanco()), { ...(await noBanco()), ano: 2004 });
+  await novo.guarda.sincronizar();
+  assert.deepEqual([(await noBanco()).sequencia, deVolta(novo.visto), novo.visto.titulos.find((t) => t.id === "filme-4").ano], [guardado(), inteira, 2004]);
 
   // Quem sai da lista leva junto o que se sabia dele: a ordem vem sem ele e sem a hora em que foi aprendida, para o app perguntar de novo.
   a.guarda.apagar("filme-1");
