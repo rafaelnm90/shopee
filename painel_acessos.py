@@ -624,6 +624,8 @@ SHOPEE_NAO_GUARDADA = {
 }
 
 
+# A chave colada depois de o painel voltar sozinho ao Painel Inicial (15 min parado) é a mesma resposta.
+@router.message(StateFilter(None, AcessosFluxo.menu), F.chat.type == "private", F.text.func(chave_shopee.chegou_fora_da_tela))
 @router.message(AcessosFluxo.aguardando_chave_da_shopee)
 async def salvar_chave_da_shopee(message: types.Message, state: FSMContext):
     if not _admin(message): return

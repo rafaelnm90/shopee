@@ -206,6 +206,19 @@ def test_o_dado_de_acesso_da_conversa_com_o_bot_nunca_entra_no_pacote(monkeypatc
     assert conta.baixados == [] and os.listdir(oc.PASTA) == ["canais.md"]           # nem a imagem dela
 
 
+def test_a_chave_colada_sozinha_na_conversa_com_o_bot_nunca_entra_no_pacote(monkeypatch):
+    # A mensagem com a chave que o bot não conseguiu apagar: sem a palavra "senha" ao lado, ela passava pelo filtro e ia ao pacote.
+    monkeypatch.setattr(oc.videos, "quadros", _quadros_falsos)
+    chaves = ["AB12" * 8, "é essa aqui " + "cd34" * 8, "AQ." + "Ab_9-" * 9, "12345678901\n" + "EF56" * 8]
+    link = "https://shopee.com.br/produto-i.1.2?sp_atk=" + "ab12" * 8
+    conta = Conta({BOT: [_msg(9 - i, texto) for i, texto in enumerate([*chaves, link, "O código do vídeo é 20270101-120128"])]})
+    oc.pedir()
+    rodar(oc.atender(conta))
+    texto = _canais_md()
+    assert texto.count(oc.FORA_DO_PACOTE) == len(chaves) and not any(pedaco in texto for pedaco in ("AB12", "cd34", "Ab_9", "EF56"))
+    assert "produto-i.1.2" in texto and "20270101-120128" in texto
+
+
 def test_os_passos_do_assistente_entram_no_pacote_e_o_email_de_um_login_nao(monkeypatch):
     # O "(a 1ª chave)" dos passos de cada vídeo escondia a mensagem inteira, como se fosse uma chave de acesso.
     import re

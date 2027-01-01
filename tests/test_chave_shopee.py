@@ -158,7 +158,7 @@ def test_a_tela_ensina_a_trocar_e_segura_os_links(tela, Msg, Est):
     msg, est = Msg(tela.CHAVE_DA_SHOPEE), Est()
     rodar(tela.pedir_chave_da_shopee(msg, est))
     texto = msg.saidas[-1]
-    assert chave_shopee.PAGINA in texto and "Redefinir" in texto and "a de sempre" in texto and "20 minutos" in texto
+    assert chave_shopee.PAGINA in texto and "Redefinir" in texto and "a de sempre" in texto and "60 minutos" in texto
     assert rodar(est.get_state()) == tela.AcessosFluxo.aguardando_chave_da_shopee.state and chave_shopee.troca_aberta()
     botoes = [b.text for linha in tela.teclado_painel().keyboard for b in linha]
     assert tela.CHAVE_DA_SHOPEE in botoes and "a de sempre" in tela.texto_painel(tela.ler_acessos())
@@ -171,6 +171,42 @@ def test_a_chave_boa_e_testada_guardada_e_a_mensagem_apagada(tela, api, Msg, Est
     assert chave_shopee.guardada() == ("11111111111", NOVA) and msg.apagada and not chave_shopee.troca_aberta()
     assert "Chave nova no ar" in msg.saidas[0] and "trocada em" in msg.saidas[-1]
     assert not any(NOVA in saida for saida in msg.saidas) and _registro() == ("guardada e testada", "", 1)
+
+
+def _quem_recebe(bm, texto, estado):
+    """O nome da função que o bot chama para um texto do Rafael no privado, na ordem em que ele procura: o bot_mestre e os painéis."""
+    from types import SimpleNamespace
+    msg = SimpleNamespace(text=texto, caption=None, photo=None, video=None, document=None, animation=None, audio=None, voice=None,
+                          contact=None, sticker=None, media_group_id=None, message_thread_id=None, reply_to_message=None,
+                          message_id=1, content_type="text", new_chat_members=None, left_chat_member=None, entities=None,
+                          chat=SimpleNamespace(id=bm.ADMIN_ID, type="private"), from_user=SimpleNamespace(id=bm.ADMIN_ID, is_bot=False))
+    for router in (bm.dp, *bm.dp.sub_routers):
+        for handler in router.message.handlers:
+            if rodar(handler.check(msg, raw_state=estado, state=None, bot=None, event_from_user=msg.from_user))[0]:
+                return handler.callback.__name__
+    return ""
+
+
+def test_a_chave_colada_depois_de_o_painel_voltar_sozinho_tambem_vale(bm, tela, api, Msg, Est):
+    """
+    Com 15 min parado, o painel volta ao Painel Inicial, e o login no site do afiliado, com código, pode passar disso: a chave colada
+    ficava sem resposta na conversa, com a de antes já sem valer.
+    """
+    assert _quem_recebe(bm, NOVA, None) == ""                                     # sem a tela aberta antes, é um texto qualquer
+    chave_shopee.abrir_a_troca(datetime.now() - timedelta(minutes=40))
+    for estado in (None, tela.AcessosFluxo.menu.state, tela.AcessosFluxo.aguardando_chave_da_shopee.state):
+        for texto in (NOVA, f"AppID 99999999999\nSenha {NOVA}"):
+            assert _quem_recebe(bm, texto, estado) == "salvar_chave_da_shopee", (estado, texto[:5])
+    assert _quem_recebe(bm, "bom dia", None) == _quem_recebe(bm, f"https://shopee.com.br/x?y={NOVA}", None) == ""
+    # Ela é testada, guardada e apagada como na tela, e a tela deixa de esperar.
+    api.valem = {"11111111111": NOVA}
+    msg = Msg(NOVA)
+    rodar(tela.salvar_chave_da_shopee(msg, Est()))
+    assert chave_shopee.guardada() == ("11111111111", NOVA) and msg.apagada and "Chave nova no ar" in msg.saidas[0]
+    assert not chave_shopee.chegou_fora_da_tela(OUTRA)
+    # A tela de ontem não conta: um código qualquer colado na conversa não vira a chave.
+    chave_shopee.abrir_a_troca(datetime.now() - chave_shopee.ACEITA_FORA_DA_TELA - timedelta(seconds=1))
+    assert _quem_recebe(bm, OUTRA, None) == ""
 
 
 def test_a_senha_que_a_shopee_ainda_nao_conhece_e_testada_de_novo(api):

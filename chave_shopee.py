@@ -5,7 +5,8 @@ mais seguro mudar?"): o link de uma aula abriu a página dela, e a troca deixa a
 Ele cria a nova no site do afiliado e a manda pelo bot (Opções do Servidor → Acessos do Servidor 🔐 → Chave da Shopee 🔑, no
 painel_acessos). Ela é testada criando um link, fica no banco (CHAVE_CONFIG) e vale em todos os robôs na hora, sem reiniciar, antes da do
 .env (api_shopee.credenciais). Enquanto a tela está aberta, o link que a Shopee recusar pela chave espera a nova em vez de sair sem a
-marcação dele (troca_aberta). Ela nunca vai a log, a registro nem a uma mensagem. DECISOES.md, Monitor, deploy e servidor.
+marcação dele (troca_aberta), e a colada depois de o painel voltar sozinho ao Painel Inicial também vale (chegou_fora_da_tela). Ela nunca
+vai a log, a registro nem a uma mensagem. DECISOES.md, Monitor, deploy e servidor.
 """
 import asyncio
 import re
@@ -17,8 +18,11 @@ import db
 
 CHAVE_CONFIG = "shopee_api"
 PAGINA = "https://affiliate.shopee.com.br/open_api"
-# Por quanto tempo os links esperam a chave nova depois de a tela abrir.
-JANELA_DA_TROCA = timedelta(minutes=20)
+# Por quanto tempo os links esperam a chave nova depois de a tela abrir. O site do afiliado pode pedir o login e um código.
+JANELA_DA_TROCA = timedelta(minutes=60)
+# Por quanto tempo a chave mandada fora da tela ainda é aceita: o painel volta sozinho ao Painel Inicial com 15 min parado, e a chave colada
+# depois disso ficava sem resposta na conversa, com a de antes já sem valer.
+ACEITA_FORA_DA_TELA = timedelta(hours=24)
 # Um produto qualquer, só para provar que a chave cria links (o mesmo do testar_chaves.py e do cadastro de parceiro).
 LINK_DO_TESTE = "https://shopee.com.br/product/366207309/22648772967"
 VALE, RECUSADA, SEM_RESPOSTA = "vale", "recusada", "sem resposta"
@@ -60,10 +64,20 @@ def abrir_a_troca(agora=None):
     db.atualizar_config(CHAVE_CONFIG, lambda dados: dados.update(aberta_em=momento))
 
 
+def _aberta_ha_menos_de(prazo, agora=None):
+    quando = (db.ler_config(CHAVE_CONFIG, {}) or {}).get("aberta_em")
+    return bool(quando) and (agora or datetime.now()) - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < prazo
+
+
 def troca_aberta(agora=None):
     """O Rafael abriu a tela há menos de JANELA_DA_TROCA e a chave nova ainda não chegou?"""
-    quando = (db.ler_config(CHAVE_CONFIG, {}) or {}).get("aberta_em")
-    return bool(quando) and (agora or datetime.now()) - datetime.strptime(quando, "%Y-%m-%d %H:%M:%S") < JANELA_DA_TROCA
+    return _aberta_ha_menos_de(JANELA_DA_TROCA, agora)
+
+
+def chegou_fora_da_tela(texto, agora=None):
+    """O texto mandado fora da tela é a chave nova? Só com a tela aberta há pouco e sem a chave ter chegado, e nunca um link."""
+    texto = texto or ""
+    return len(texto) <= 300 and "://" not in texto and bool(no_texto(texto)[1]) and _aberta_ha_menos_de(ACEITA_FORA_DA_TELA, agora)
 
 
 async def conferir(app_id, senha):
