@@ -31,7 +31,7 @@ def _video(caminho, tamanho="360x640"):
 
 def _fichas(pasta, *nomes, **respostas):
     """A revisão dos vídeos da pasta (fichas.json), respondida agora: todas as perguntas ou só as de respostas."""
-    ficha = respostas or {qual: f"Vi no vídeo pronto: {pergunta}" for qual, pergunta in edicao_claude.PERGUNTAS_DA_FICHA.items()}
+    ficha = respostas or {qual: f"palmilha: vi no vídeo pronto, {pergunta}" for qual, pergunta in edicao_claude.PERGUNTAS_DA_FICHA.items()}
     (pasta / edicao_claude.ARQUIVO_DAS_FICHAS).write_text(json.dumps({nome: ficha for nome in nomes}), encoding="utf-8")
 
 
@@ -311,7 +311,7 @@ def test_linha_de_comando(tmp_path, chave, capsys, monkeypatch):
     assert "1 editado(s)" in capsys.readouterr().out
     assert edicao_claude.main(["receber", str(volta)]) == 0
     assert capsys.readouterr().out.strip() == ("Editados recebidos: 1; recusados: 0; sem quem espere: 0; o Claude não "
-                                               "pôde fazer: 0; opções da edição: 0.")
+                                               "pôde fazer: 0; opções da edição: 1.")    # o nome da abertura
     assert edicao_claude.main(["contar"]) == 0 and capsys.readouterr().out.strip() == "0"
     # Sem a chave no ambiente do Claude, nem lê nem cifra.
     monkeypatch.delenv(registro_privado.VARIAVEL_CHAVE)
@@ -627,11 +627,16 @@ def test_sem_a_revisao_do_proprio_video_o_pacote_nao_fecha(tmp_path, chave, monk
     _fichas(editados, "mudanca_a")
     codigo, saida = cifrar()
     assert codigo == 1 and "mudanca_b: sem resposta em abertura, produto" in saida and "mudanca_a:" not in saida
-    fichas = {nome: {qual: f"Vi: {pergunta}" for qual, pergunta in edicao_claude.PERGUNTAS_DA_FICHA.items()} for nome in ("mudanca_a", "mudanca_b")}
+    fichas = {nome: {qual: f"luz: {pergunta}" for qual, pergunta in edicao_claude.PERGUNTAS_DA_FICHA.items()} for nome in ("mudanca_a", "mudanca_b")}
     fichas["mudanca_b"]["som"] = "ok"
     (editados / "fichas.json").write_text(json.dumps(fichas), encoding="utf-8")
     codigo, saida = cifrar()
     assert codigo == 1 and "mudanca_b: sem resposta em som" in saida
+    # A abertura é dita pelo nome, que vai com o vídeo para a comparação das visualizações.
+    fichas["mudanca_b"].update(som="a voz, as emendas e a última palavra, ouvidas", abertura="Tem tudo a ver com o produto.")
+    (editados / "fichas.json").write_text(json.dumps(fichas), encoding="utf-8")
+    codigo, saida = cifrar()
+    assert codigo == 1 and "mudanca_b: a abertura não começa pelo nome dela" in saida
     # Com todas, o pacote sai; a ficha fica com o Claude.
     _fichas(editados, "mudanca_a", "mudanca_b")
     assert cifrar()[0] == 0
@@ -672,10 +677,15 @@ def test_o_claude_tira_a_chamada_do_robo_do_video_em_que_a_voz_ja_a_faz(tmp_path
     # O meme do pack, para as contas separarem os vídeos com e sem ele (26/12/2026).
     assert edicao_claude.com_memes("fonte_a") and not edicao_claude.com_memes("fonte_b")
     assert edicao_claude.miniatura_em("fonte_b") == edicao_claude.miniatura_em("ninguem_espera") == 0.0
-    # Devolvido de novo sem a escolha, o vídeo volta a ter a chamada.
+    # Devolvido de novo sem a escolha, o vídeo volta a ter a chamada. O nome da abertura, que a ficha diz, vai com ele.
     (editados / "opcoes.json").unlink()
+    _video(editados / "mudanca_c.mp4")
+    _fichas(editados, "fonte_a", "mudanca_c")
+    assert edicao_claude.abertura("fonte_a") == ""
+    assert edicao_claude._opcoes_da_pasta(str(editados), ["fonte_a", "fonte_b", "mudanca_c"]) == {"fonte_a": {"abertura": "palmilha"}}
     edicao_claude.receber(edicao_claude.cifrar_editados(str(editados), chave.decode("ascii"))[0], agora=AGORA)
     assert not edicao_claude.sem_a_chamada("fonte_a")
+    assert [edicao_claude.abertura(nome) for nome in ("fonte_a", "fonte_b", "ninguem_espera")] == ["palmilha", "", ""]
 
 
 def test_o_video_de_ia_do_robo_nao_acaba_pelo_aviso_e_segue_com_o_prazo(tmp_path, chave):

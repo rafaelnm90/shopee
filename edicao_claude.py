@@ -51,7 +51,7 @@ A miniatura vai em todo vídeo, e os textos dão lugar a ela (pedido do Rafael, 
 nos dois cantos de cima (onde_a_miniatura_nao_cabe), nem com uma opção que ele não conhece (opcoes_que_nao_servem).
 E cada vídeo leva a ficha da revisão dele, respondida depois de pronto (fichas.json, PERGUNTAS_DA_FICHA; pedido do Rafael, 01/01/2027: a
 abertura tem a ver com o produto ou com a frase, nova quando nenhuma das prontas tem, e todo vídeo do Claude é analisado): sem ela, o pacote
-não fecha.
+não fecha. O nome da abertura, que a ficha diz, vai com o vídeo, para a comparação das visualizações de cada uma (abertura).
 
 A espera (LIGADA) está ligada desde o teste de ponta a ponta de 20/12/2026 (P424 1): desligada, os vídeos vão com a
 edição de hoje, sem esperar.
@@ -199,10 +199,11 @@ ARQUIVO_DOS_AVISOS = "avisos.json"
 # O que o Claude escolhe do que o robô põe por cima do corpo dele: SEM_A_CHAMADA, a caixa vermelha do fim, e MINIATURA_EM,
 # o segundo do corpo em que a miniatura entra (até MINIATURA_NO_MAXIMO_EM; edicao_video.MINIATURA_EM).
 ARQUIVO_DAS_OPCOES = "opcoes.json"
-# A revisão de cada vídeo, que o Claude escreve depois de ver o pronto inteiro; fica com ele, não vai no pacote.
+# A revisão de cada vídeo, que o Claude escreve depois de ver o pronto inteiro; fica com ele, e só o nome da abertura vai no pacote.
 ARQUIVO_DAS_FICHAS = "fichas.json"
 PERGUNTAS_DA_FICHA = {
-    "abertura": "o que ela tem a ver com este produto ou com a frase, vista sem ler nada? Se nenhuma das prontas tem, criar uma nova",
+    "abertura": "o nome dela, dois-pontos e o que ela tem a ver com este produto ou com a frase, vista sem ler nada (palmilha: ...; sem "
+                "abertura, nenhuma: ...)? Se nenhuma das prontas tem, criar uma nova",
     "produto": "o que foi comparado, peça por peça, com a foto do anúncio?",
     "textos": "o que foi lido no tamanho real, e nada tapa nada (busca, cartão, ícones, seta, miniatura)?",
     "som": "começo, emendas, última palavra e o volume da abertura contra o do resto: o que foi medido ou ouvido?",
@@ -211,6 +212,9 @@ PERGUNTAS_DA_FICHA = {
 }
 COPIA = "copia"                         # no vídeo que só vai para comparar (o "antes" de uma mudança): o que ele é, no lugar das respostas
 MENOR_RESPOSTA = 15                     # letras: menos que isso não é uma resposta
+# O nome da abertura, no começo da resposta da ficha, vai com o vídeo (ABERTURA, nas opções dele), para a comparação das visualizações de
+# cada uma (01/01/2027; assistente_shopee_video, coluna cena).
+NOME_DA_ABERTURA, ABERTURA = re.compile(r"\s*([a-zà-ú_]{2,20})\s*:\s*\S", re.I), "abertura"
 SEM_A_CHAMADA, MINIATURA_EM, MINIATURA_NO_MAXIMO_EM = "sem_a_chamada", "miniatura_em", 6.0
 SOM_DA_CAPA = "som_da_capa"         # o som do corpo já traz, no começo, o da capa (edicao_video, som_da_abertura)
 # As letras embaixo da miniatura são as impressas no produto (a capa de um livro), e não as da edição: o Claude viu, e ela vai por cima.
@@ -643,6 +647,17 @@ def com_memes(ident):
     return bool(_opcoes_do_editado(ident).get(COM_MEMES))
 
 
+def abertura(ident):
+    """O nome da abertura da frase do corpo do Claude (a ficha dele); "" sem ela."""
+    return str(_opcoes_do_editado(ident).get(ABERTURA) or "")
+
+
+def _nome_da_abertura(resposta):
+    """O nome da abertura no começo da resposta da ficha ("palmilha: o próprio chinelo"); "" sem ele."""
+    achado = NOME_DA_ABERTURA.match(str(resposta or ""))
+    return achado[1].lower() if achado else ""
+
+
 def cifrado(agora=None):
     """O pacote dos que esperam, cifrado com a chave do servidor (a do registro_privado); "" sem nenhum."""
     import registro_privado   # aqui dentro: o robô não precisa dele para guardar
@@ -734,7 +749,8 @@ def _opcoes_certas(opcoes):
         espera = quais.get(MINIATURA_EM)
         certa = {**{escolha: True for escolha in (SEM_A_CHAMADA, SOM_DA_CAPA, LETRAS_DO_PRODUTO, COM_MEMES) if quais.get(escolha) is True},
                  **({MINIATURA_EM: round(float(espera), 2)} if isinstance(espera, (int, float))
-                    and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM else {})}
+                    and not isinstance(espera, bool) and 0 < espera <= MINIATURA_NO_MAXIMO_EM else {}),
+                 **({ABERTURA: quais[ABERTURA]} if _nome_da_abertura(f"{quais.get(ABERTURA)}: x") == quais.get(ABERTURA) else {})}
         if certa:
             certas[str(nome)] = certa
     return certas
@@ -988,17 +1004,34 @@ def abrir(texto_cifrado, valor_chave, destino):
     return nomes, numero
 
 
+def _as_fichas(pasta):
+    """O fichas.json da pasta dos editados: {nome: respostas}; None sem um que se leia."""
+    try:
+        with open(os.path.join(pasta, ARQUIVO_DAS_FICHAS), encoding="utf-8") as arquivo:
+            fichas = json.load(arquivo)
+    except (OSError, ValueError):
+        return None
+    return {nome: ficha for nome, ficha in fichas.items() if isinstance(ficha, dict)} if isinstance(fichas, dict) else None
+
+
 def _opcoes_da_pasta(pasta, nomes):
-    """O opcoes.json da pasta dos editados, conferido (opcoes_que_nao_servem): ValueError com o que não serve; {} sem ele."""
-    caminho = os.path.join(pasta, ARQUIVO_DAS_OPCOES)
-    if not os.path.isfile(caminho):
-        return {}
-    with open(caminho, encoding="utf-8") as arquivo:
-        pedidas = json.load(arquivo)
-    erros = opcoes_que_nao_servem(pedidas, nomes)
-    if erros:
-        raise ValueError(f"{ARQUIVO_DAS_OPCOES}: " + "; ".join(erros))
-    return _opcoes_certas(pedidas)
+    """
+    O opcoes.json da pasta dos editados, conferido (opcoes_que_nao_servem), com a abertura que a ficha de cada vídeo diz: ValueError com o
+    que não serve; {} sem nada.
+    """
+    caminho, pedidas = os.path.join(pasta, ARQUIVO_DAS_OPCOES), {}
+    if os.path.isfile(caminho):
+        with open(caminho, encoding="utf-8") as arquivo:
+            pedidas = json.load(arquivo)
+        erros = opcoes_que_nao_servem(pedidas, nomes)
+        if erros:
+            raise ValueError(f"{ARQUIVO_DAS_OPCOES}: " + "; ".join(erros))
+    opcoes = _opcoes_certas(pedidas)
+    for nome, ficha in (_as_fichas(pasta) or {}).items():
+        qual = _nome_da_abertura(ficha.get(ABERTURA))
+        if qual and nome in nomes and not nome.startswith(DE_UMA_MUDANCA):
+            opcoes.setdefault(nome, {})[ABERTURA] = qual
+    return opcoes
 
 
 def cifrar_editados(pasta, valor_chave):
@@ -1039,28 +1072,26 @@ def fichas_que_faltam(pasta, nomes):
     """
     if not nomes:
         return []
-    caminho = os.path.join(pasta, ARQUIVO_DAS_FICHAS)
-    try:
-        with open(caminho, encoding="utf-8") as arquivo:
-            fichas = json.load(arquivo)
-    except (OSError, ValueError):
-        fichas = None
-    if not isinstance(fichas, dict):
+    caminho, fichas = os.path.join(pasta, ARQUIVO_DAS_FICHAS), _as_fichas(pasta)
+    if fichas is None:
         return [f"não há um {ARQUIVO_DAS_FICHAS} que se leia na pasta"]
     faltam = []
     for nome in nomes:
-        ficha = fichas.get(nome) if isinstance(fichas.get(nome), dict) else {}
+        ficha = fichas.get(nome) or {}
         perguntas = (COPIA,) if COPIA in ficha else tuple(PERGUNTAS_DA_FICHA)
         vazias = [qual for qual in perguntas if len(str(ficha.get(qual) or "").strip()) < MENOR_RESPOSTA]
         if vazias:
             faltam.append(f"{nome}: sem resposta em {', '.join(vazias)}")
+        elif COPIA not in ficha and not _nome_da_abertura(ficha[ABERTURA]):
+            faltam.append(f"{nome}: a abertura não começa pelo nome dela e dois-pontos")
         elif os.path.getmtime(caminho) < os.path.getmtime(os.path.join(pasta, f"{nome}.mp4")):
             faltam.append(f"{nome}: o vídeo mudou depois da revisão; ver de novo e salvar a ficha")
     return faltam
 
 
 # O vídeo mandado solto ao bot e o de uma mudança vão sem as peças do robô por cima (editor_pelo_bot, mudancas_rafael).
-SEM_AS_PECAS_DO_ROBO = ("rafael_", "amigo_", "mudanca_")
+DE_UMA_MUDANCA = "mudanca_"
+SEM_AS_PECAS_DO_ROBO = ("rafael_", "amigo_", DE_UMA_MUDANCA)
 
 
 def onde_a_miniatura_nao_cabe(pasta, nomes, opcoes):

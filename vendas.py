@@ -984,10 +984,11 @@ def _parte_dos_posts(pedidos, agora):
 TITULO_DAS_VISUALIZACOES = "# Visualizações dos vídeos do Perfil (a leitura de cada manhã, P457 1)"
 
 
-def texto_das_visualizacoes(ultima, semanas, estilos):
+def texto_das_visualizacoes(ultima, semanas, estilos, aberturas=(), assuntos=()):
     """
-    ultima: a última leitura (visualizacoes_shopee_video.ultima_leitura_da_grade); semanas e estilos: as medianas por semana
-    do post e por estilo da edição (medianas_por_semana e medianas_por_estilo).
+    ultima: a última leitura (visualizacoes_shopee_video.ultima_leitura_da_grade); semanas, estilos, aberturas e assuntos: as
+    medianas por semana do post, por estilo da edição, por abertura da frase do começo e pelo que ela mostra, o produto, o lugar
+    dele ou a frase (medianas_por_semana e medianas_por_estilo).
     """
     if not ultima:
         return f"{TITULO_DAS_VISUALIZACOES}\n\nNenhuma leitura ainda.\n"
@@ -1003,6 +1004,10 @@ def texto_das_visualizacoes(ultima, semanas, estilos):
         "Nenhum vídeo novo desde a 1ª leitura."]
     texto += ["", "Por estilo da edição, os que o modo assistente mandou:", ""]
     texto += _tabela(("estilo", *colunas), linhas(estilos, str)) if estilos else ["Nenhum achado no Perfil ainda."]
+    for titulo, coluna, partes in (("Pelo que a abertura da frase mostra", "a abertura mostra", assuntos),
+                                   ("Por abertura da frase", "abertura", aberturas)):
+        if partes:
+            texto += ["", f"{titulo}, desde 01/01/2027:", "", *_tabela((coluna, *colunas), linhas(partes, str))]
     return "\n".join(texto) + "\n"
 
 
@@ -1047,11 +1052,14 @@ def _parte_das_visualizacoes():
     try:
         with contextlib.redirect_stdout(sys.stderr):
             import assistente_shopee_video
+            import cena_da_frase
             import robo_shopee_video
             import visualizacoes_shopee_video as visualizacoes
+            vistos = assistente_shopee_video.vistos_por_estilo()
             return texto_das_visualizacoes(
                 visualizacoes.ultima_leitura_da_grade(), visualizacoes.medianas_por_semana(visualizacoes.videos_da_grade()),
-                visualizacoes.medianas_por_estilo(assistente_shopee_video.vistos_por_estilo())) + texto_da_grade(
+                visualizacoes.medianas_por_estilo(vistos), visualizacoes.medianas_por_estilo(vistos, "cena"),
+                visualizacoes.medianas_por_estilo(vistos, "cena", lambda cena: cena_da_frase.DE_QUE_FALA.get(cena, cena))) + texto_da_grade(
                     visualizacoes.grade_na_ordem(robo_shopee_video.marcas_dos_posts())) + texto_da_conta(
                         visualizacoes.conta_dos_produtos())
     except Exception as e:

@@ -371,16 +371,16 @@ def _medianas(videos):
     return idades
 
 
-def medianas_por_estilo(videos):
+def medianas_por_estilo(videos, campo="estilo", nome=str):
     """
-    Por estilo da edição, os vídeos do modo assistente que foram ao ar e a mediana de visualizações em cada idade:
-    [(estilo, quantos, {dias: (lidos, mediana ou None)})], do que tem mais vídeos para o que tem menos. videos:
-    [{"postado_em", "estilo", "vistas"}].
+    Por estilo da edição (ou por outro campo, com o nome que se dá a ele), os vídeos do modo assistente que foram ao ar e a mediana de
+    visualizações em cada idade: [(estilo, quantos, {dias: (lidos, mediana ou None)})], do que tem mais vídeos para o que tem menos.
+    videos: [{"postado_em", "estilo", "cena", "vistas"}].
     """
     estilos = {}
     for video in videos:
-        if video.get("estilo"):
-            estilos.setdefault(video["estilo"], []).append(video)
+        if video.get(campo):
+            estilos.setdefault(nome(video[campo]), []).append(video)
     return [(estilo, len(grupo), _medianas(grupo))
             for estilo, grupo in sorted(estilos.items(), key=lambda par: (-len(par[1]), par[0]))]
 

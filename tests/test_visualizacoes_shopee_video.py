@@ -233,3 +233,8 @@ def test_as_visualizacoes_por_semana_e_por_estilo():
     assert vsv.medianas_por_semana(videos) == [("2026-12-07", 2, {1: (2, 40), 3: (2, 100)}),
                                                ("2026-12-14", 2, {1: (2, 40), 3: (0, None)})]
     assert vsv.medianas_por_estilo(videos) == [("zoeira", 2, {1: (2, 40), 3: (2, 100)}), ("normal", 1, {1: (1, 10), 3: (0, None)})]
+    # Do mesmo jeito, pela abertura da frase, e pelo que ela mostra (01/01/2027).
+    com_a_cena = [dict(video, cena=cena) for video, cena in zip(videos, ("onda", "vapor", "ziper", ""))]
+    assert [(cena, quantos) for cena, quantos, _idades in vsv.medianas_por_estilo(com_a_cena, "cena")] == [("onda", 1), ("vapor", 1), ("ziper", 1)]
+    assert vsv.medianas_por_estilo(com_a_cena, "cena", lambda cena: "produto" if cena == "ziper" else "lugar") == [
+        ("lugar", 2, {1: (2, 40), 3: (2, 100)}), ("produto", 1, {1: (1, 10), 3: (0, None)})]

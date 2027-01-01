@@ -71,8 +71,8 @@ def test_o_video_do_claude_vai_com_o_link_os_textos_e_os_botoes(base):
 
 def test_o_video_com_meme_conta_num_estilo_a_parte(base):
     """Os memes do pack são medidos contra a edição do Claude sem eles (pedido do Rafael, 26/12, 0h49: "que com isso reverta em vendas")."""
-    assert rodar(vpp.mandar(base.bot, 7, dict(DADOS, com_memes=True, nota="É a amostra do Flow."), agora=AGORA)) == vpp.MANDADO
-    assert consultar("SELECT estilo FROM shopee_video_enviados")[0] == asv.EDICAO_DO_CLAUDE_COM_MEMES
+    assert rodar(vpp.mandar(base.bot, 7, dict(DADOS, com_memes=True, abertura="palmilha", nota="É a amostra do Flow."), agora=AGORA)) == vpp.MANDADO
+    assert consultar("SELECT estilo, cena FROM shopee_video_enviados") == (asv.EDICAO_DO_CLAUDE_COM_MEMES, "palmilha")
     assert "É a amostra do Flow." in base.mensagens[0][1]
     chave = asv.chave_do_envio("claude:20261226010500")
     assert asv.marcar_postado(chave, AGORA) == (asv.MARCADO, False)
