@@ -1220,6 +1220,32 @@ def test_a_aula_de_mesmo_nome_e_tocada_no_modulo_dela(varios):
         assert site.modulos_tocados == []
 
 
+# O módulo vazio ("em breve") no meio do curso: tem número no site, e nenhuma aula dele entra na lista guardada.
+COM_UM_VAZIO = COM_O_MESMO_NOME[:3] + [("Em breve", [])] + [("Módulo 30", [("Bem Vinda", 120, nova.VIDEO), ("Aula 30.2", 60, nova.VIDEO)])]
+
+
+@pytest.mark.parametrize("varios", [False, True])
+def test_a_aula_depois_de_um_modulo_vazio_e_achada_pelo_nome_do_modulo(varios):
+    """1/01/2027, 4h: as 5 aulas do último módulo do curso 29 não abriam, porque a lista guardada não conta o módulo vazio de antes dele."""
+    aula = {"modulo": "Módulo 30", "nome": "Bem Vinda", "tipo": nova.VIDEO, "segundos": 120}
+    site = Plataforma(COM_UM_VAZIO, aberta=(0, 1), varios=varios)
+    assert nova._tocar_na_lista(site, aula, lambda s: None, 4) == (True, "") and site.aberta == (4, 0)
+    assert site.modulos_tocados == [4] and not site.proibidos
+    # Com o módulo dela já aberto, nada é tocado além da aula.
+    if varios:
+        site = Plataforma(COM_UM_VAZIO, varios=True)
+        _abrir_todos(site)
+        assert nova._tocar_na_lista(site, aula, lambda s: None, 4) == (True, "") and site.aberta == (4, 0)
+        assert site.modulos_tocados == []
+
+
+def test_o_modulo_que_o_site_nao_mostra_nao_e_tocado():
+    site = Plataforma(COM_O_MESMO_NOME, aberta=(0, 1))
+    aula = {"modulo": "Módulo 9", "nome": "Bem Vinda", "tipo": nova.VIDEO}
+    assert nova._tocar_na_lista(site, aula, lambda s: None, 3) == (False, nova.SEM_A_AULA_NA_LISTA)
+    assert site.aberta == (0, 1) and site.modulos_tocados == []
+
+
 def test_os_modulos_fechados_abrem_numa_descida_so():
     site = Plataforma(FORMACAO, varios=True)
     lista, porque = nova.ler_a_lista(site, lambda s: None)

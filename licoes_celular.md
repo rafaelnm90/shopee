@@ -567,6 +567,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     gravações mostraram que o Próximo conteúdo passa também de um módulo ao seguinte, no mesmo tempo. **Regra:** antes de rolar uma lista,
     ver se a aula está a poucos passos de outra já conhecida, a da tela ou a de endereço guardado (`AULAS_PELO_PROXIMO`); e medir o ritmo
     de uma volta longa nos primeiros minutos, pelos números guardados, e não pela estimativa.
+99. **O módulo vazio conta no site, e a lista guardada não o tem (01/01/2027, 4h).** As 5 aulas do último módulo de um curso da plataforma
+    nova não abriam pela lista do player: o robô contava a ordem dos módulos pelas aulas guardadas, e um módulo "em breve", sem nenhuma
+    aula, empurrava o número do último. Ele abria o módulo vazio, não achava a aula e desistia, depois de uns 5 minutos de rolagem. Nem a
+    gravação as abriria. **Regra:** achar a coisa na tela pelo nome dela, e usar a ordem só para separar duas de mesmo nome
+    (`_a_ordem_no_site`); o teste com uma lista de mentira leva também o item vazio no meio.
 
 ## O que deu certo e vale repetir
 

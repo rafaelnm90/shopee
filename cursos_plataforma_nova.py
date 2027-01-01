@@ -1975,23 +1975,40 @@ def _linha_inteira(xml, caixa):
     return max(alto, perfil["caixa"][3] if perfil else 0) <= caixa[1] and caixa[3] <= pe
 
 
+def _a_ordem_no_site(aula, ordem, nomes):
+    """
+    A ordem do módulo da aula na lista do site, pelo nome do botão dele entre os já vistos ({ordem: nome}): a da lista guardada (`ordem`)
+    não conta o módulo vazio, que no site também tem número (1/01/2027: o módulo 30 do curso 29 é o 31º de lá, e as 5 aulas dele não
+    abriam nem para gravar). None sem o botão dele à vista ainda.
+    """
+    nome = _normal(aula.get("modulo") or "")
+    return min((la for la, visto in nomes.items() if la >= ordem and _normal(visto) == nome), default=None)
+
+
 def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
     """
     A aula aberta pelo toque no título dela na lista do player: a página rolada do alto até a linha inteira à vista; sem
     ela até o fim, o módulo dela aberto (o acordeão fechado) e a lista de novo. (True, "") com a página da aula.
     A linha de mesmo nome num outro módulo não é a dela: no curso 25, quatro módulos começam por uma "Bem Vinda", e o toque na 1ª à vista
-    abria a errada (31/12/2026, na conferência das repetidas).
+    abria a errada (31/12/2026, na conferência das repetidas). O módulo é o do nome dela no site
+    (_a_ordem_no_site), da ordem dele na lista guardada, ordem_do_modulo, em diante.
     """
+    nomes, com_aulas, dela = {}, set(), None
     for vez in range(2):
         if not subir_ao_alto(d, pausa):
             return False, "a página do player não voltou ao alto"
         antes, passados, ultimo = None, set(), None
         for _ in range(VOLTAS_DA_LISTA):
             xml = d.dump_hierarchy()
-            das_aulas, ultimo = _com_o_modulo(_itens_da_tela(xml), passados, ultimo)
+            itens = _itens_da_tela(xml)
+            nomes.update({item["ordem"]: item["nome"] for tipo, item in itens if tipo == "m"})
+            if ordem_do_modulo:
+                dela = _a_ordem_no_site(aula, ordem_do_modulo, nomes)
+            das_aulas, ultimo = _com_o_modulo(itens, passados, ultimo)
+            com_aulas.update(ordem for ordem, _item in das_aulas)
             linha = next((item for ordem, item in das_aulas
                           if _normal(item["nome"]) == _normal(aula["nome"]) and _linha_inteira(xml, item["caixa"])
-                          and (ordem is None or ordem_do_modulo is None or ordem == ordem_do_modulo)), None)
+                          and (ordem is None or ordem_do_modulo is None or ordem == dela)), None)
             if linha:
                 if not _tocar(d, xml, linha["centro"]):
                     return False, "a linha da aula fora do lugar livre"
@@ -2002,7 +2019,8 @@ def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
                 break
             antes = retrato
             _rolar(d, pausa, xml=xml)
-        if vez or not ordem_do_modulo or not _abrir_o_modulo(d, pausa, ordem_do_modulo):
+        # O módulo que já mostrou aulas está aberto: o toque nele o fecharia.
+        if vez or not dela or (dela not in com_aulas and not _abrir_o_modulo(d, pausa, dela)):
             break
     return False, SEM_A_AULA_NA_LISTA
 
