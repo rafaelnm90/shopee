@@ -45,7 +45,7 @@ from typing import Callable, Dict, Any, Awaitable
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import KeyboardButton, FSInputFile, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.exceptions import (TelegramBadRequest, TelegramEntityTooLarge, TelegramForbiddenError, TelegramNetworkError,
-                                TelegramRetryAfter)
+                                TelegramRetryAfter, TelegramServerError)
 import subprocess
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from api_gemini import (gerar_texto_gemini, analisar_video_gemini, MODELOS_CASCATA_GEMINI, clientes_das_chaves, GRATIS,
@@ -2809,7 +2809,7 @@ async def mandar_ao_canal(envio, chat, texto, topico=None, na_faxina=False, de_a
     desde = time.time()
     try:
         return await com_espera_do_telegram(envio)
-    except TelegramNetworkError as erro:
+    except (TelegramNetworkError, TelegramServerError) as erro:
         numero = await chegou_ao_canal.procurar(chat, texto, desde, topico, na_faxina) if falha_de_rede(erro) else None
         if not numero:
             raise
@@ -16710,11 +16710,12 @@ ESPERA_DA_REDE_DO_CLONE_MIN = 10
 
 def falha_de_rede(erro):
     """
-    A falha do envio ao Telegram que passa com o tempo (a rede, a conexão fechada no deploy). O arquivo acima do
+    A falha do envio ao Telegram que passa com o tempo: a rede, a conexão fechada no deploy e o erro do próprio servidor
+    dele (5xx), que em 31/12/2026, às 22h13, tirou um vídeo do Viral da fila sem ele ter saído. O arquivo acima do
     limite da Bot API (TelegramEntityTooLarge, que o aiogram põe entre os erros de rede) nunca passa: tentar de novo
     só manda o mesmo arquivo grande outra vez.
     """
-    return isinstance(erro, TelegramNetworkError) and not isinstance(erro, TelegramEntityTooLarge)
+    return isinstance(erro, (TelegramNetworkError, TelegramServerError)) and not isinstance(erro, TelegramEntityTooLarge)
 
 
 # Quantas vezes o Viral toca no celular de quem está no canal: um vídeo a cada HORAS_ENTRE_TOQUES, dentro da
