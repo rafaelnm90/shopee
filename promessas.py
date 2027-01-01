@@ -137,8 +137,9 @@ _PEDE_PROVA = tuple(tuple(re.compile(padrao, re.I) for padrao in padroes) for pa
      r"\b(?:kits?|combos?|conjuntos?|jogos?|pares|sets?|trio|dupla|dois|duas|tr[êe]s|quatro|cinco|seis)\b"
      r"|\b(?:[2-9]|[1-9]\d{1,2}) ?(?!(?:ml|cm|mm|kg|gr?|mg|mah|gb|hz|litros?|gramas?|watts?|volts?|polegadas?|metros?|andares|camadas"
      r"|bocas|velocidades|divis\w*|anos|meses|horas?|em)\b)(?:x\b|[a-zç]{2,})", _NUNCA),
-    # A garrafa virada um segundo não prova que ela não vaza na bolsa: "Não vaza nada dentro da bolsa" (26/12/2026).
-    (r"\b(?:n[ãa]o|sem|nem) (?:\w+ ){0,2}vaz(?:a|am|ar|amentos?)\b|" + _QUEIXA + r"vaz(?:a|am|ando)\b",
+    # A garrafa virada um segundo não prova que ela não vaza na bolsa: "Não vaza nada dentro da bolsa" (26/12/2026); nem o pote vazio na
+    # mão: "Trava firme e nada vaza" (01/01/2027).
+    (r"\b(?:n[ãa]o|nunca|nada|sem|nem) (?:\w+ ){0,2}vaz(?:a|am|ar|amentos?)\b|" + _QUEIXA + r"vaz(?:a|am|ando)\b",
      r"vaz|veda|herm[ée]tic|imperme", _NUNCA),
     # A bateria do relógio e o defeito que o dos outros teria: "Chega de relógio que descarrega rápido" (27/12/2026).
     (_QUEIXA + r"descarreg\w*|\b(?:n[ãa]o|nunca|sem) (?:\w+ )?descarreg\w*|\b(?:chega|cansad[oa]) d[eoa] (?:\w+ ){0,5}bateria\b",
