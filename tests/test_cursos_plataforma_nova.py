@@ -1010,6 +1010,7 @@ class Plataforma:
     def __init__(self, modulos, aberta=(0, 0), varios=False):
         self.modulos, self.aberta, self.aberto = modulos, aberta, aberta[0]
         self.rolagem, self.toques, self.proibidos, self.dedos = 0, [], [], []
+        self.seguidas = 0                       # quantas vezes o Próximo conteúdo foi tocado
         # O acordeão da plataforma de verdade deixa vários módulos abertos (varios); o outro fecha o de antes.
         self.varios, self.abertos, self.modulos_tocados = varios, {aberta[0]}, []
 
@@ -1021,6 +1022,11 @@ class Plataforma:
 
     def _titulo(self):
         return self.modulos[self.aberta[0]][1][self.aberta[1]][0]
+
+    def _seguinte(self):
+        """Para onde o Próximo conteúdo leva: a aula seguinte ou, na última do módulo, a 1ª do módulo seguinte; None na última de todas."""
+        todas = [(m, a) for m, (_nome, aulas) in enumerate(self.modulos) for a in range(len(aulas))]
+        return next(iter(todas[todas.index(self.aberta) + 1:]), None)
 
     def _pagina(self):
         itens = [("Button", (879, 42, 1039, 147), "A", "", True, ("perfil",))]
@@ -1039,7 +1045,7 @@ class Plataforma:
         y += 357
         itens.append(("Button", (42, y, 333, y + 108), "Concluir", "", True, ("proibido",)))
         y += 189
-        if a + 1 < len(self.modulos[m][1]):
+        if self._seguinte():
             itens.append(("View", (42, y, 1039, y + 108), "", "Próximo conteúdo", True, ("proximo",)))
         y += 189
         for i, (nome, aulas) in enumerate(self.modulos):
@@ -1089,7 +1095,10 @@ class Plataforma:
                 self.aberta, self.aberto, self.rolagem = (acao[1], acao[2]), acao[1], 0
                 self.abertos.add(acao[1])
             elif acao[0] == "proximo":
-                self.aberta, self.rolagem = (self.aberta[0], self.aberta[1] + 1), 0
+                self.aberta, self.rolagem = self._seguinte(), 0
+                self.aberto = self.aberta[0]
+                self.abertos.add(self.aberto)
+                self.seguidas += 1
             return
 
     def swipe_points(self, pontos, tempo=None):
@@ -1330,6 +1339,59 @@ def test_a_aula_de_outro_modulo_abre_pela_lista_e_a_seguinte_pelo_proximo(bm):
     assert nova.ir_para_a_aula(site, 21, 2, lambda s: None) == (True, "")
     assert site.aberta == (0, 1)
     assert not site.proibidos
+
+
+def _curso_21(modulos, com_endereco=()):
+    """O curso 21 com a lista guardada e o endereço só das aulas com_endereco (os números delas); o player na tela, na 1ª aula."""
+    _mapa_com_a_lista(modulos)
+    for numero in com_endereco:
+        nova.anotar_a_aula_aberta(21, numero, f"https://app/m/curso/p/{numero}")
+    return Plataforma(modulos)
+
+
+def test_a_aula_pouco_depois_da_que_esta_na_tela_abre_andando_pelo_proximo(bm):
+    # 01/01/2027, às 2h29: na conferência das repetidas, a aula depois de um documento era procurada na lista inteira do player, uns
+    # 5 minutos cada uma. O Próximo conteúdo passa por ele, também de um módulo ao seguinte, em segundos.
+    site = _curso_21(FORMACAO)
+    site.aberta = (0, 10)
+    assert nova.ir_para_a_aula(site, 21, 15, lambda s: None) == (True, "")
+    assert site.aberta == (1, 2) and site.seguidas == 4 and site.rolagem == 0
+    # Nada da lista foi tocado: nem o botão de um módulo, nem a linha de uma aula.
+    assert site.modulos_tocados == [] and len(site.toques) == 4 and not site.proibidos
+
+
+def test_sem_nenhuma_perto_na_tela_o_robo_parte_da_de_antes_com_endereco(bm, monkeypatch):
+    site, abertas = _curso_21(FORMACAO, com_endereco=(3, 13, 14)), []
+    monkeypatch.setattr(nova, "_pelo_endereco", lambda d, aula, pausa: abertas.append(aula["nome"]) or _aberta_pelo_endereco(d, aula, pausa))
+    # A 17 não tem endereço: a mais perto de antes dela que tem é a 14, a três passos.
+    assert nova.ir_para_a_aula(site, 21, 17, lambda s: None) == (True, "")
+    assert abertas == ["Aula 2.2"] and site.aberta == (1, 4) and site.seguidas == 3 and site.modulos_tocados == []
+
+
+def test_a_aula_longe_de_todas_as_conhecidas_ainda_abre_pela_lista(bm):
+    site = _curso_21(FORMACAO)
+    assert nova.ir_para_a_aula(site, 21, 2 + nova.AULAS_PELO_PROXIMO, lambda s: None) == (True, "")
+    assert site.aberta == (0, 1 + nova.AULAS_PELO_PROXIMO) and site.seguidas == 0 and len(site.toques) == 1
+
+
+def test_o_proximo_que_nao_leva_a_aula_deixa_para_a_lista(bm):
+    # O Próximo conteúdo que pula uma aula da lista (a que a plataforma ainda não liberou) não serve, e a lista decide.
+    class QuePula(Plataforma):
+        def _seguinte(self):
+            return (0, 3) if self.aberta == (0, 1) else super()._seguinte()
+    site = _curso_21(FORMACAO)
+    site = QuePula(FORMACAO)
+    assert nova.ir_para_a_aula(site, 21, 3, lambda s: None) == (True, "")
+    assert site.aberta == (0, 2) and site.seguidas == 2 and not site.proibidos
+
+
+def test_o_endereco_das_aulas_do_meio_do_caminho_fica_guardado(bm, monkeypatch):
+    # O documento que fica entre duas repetidas não é conferido, mas é guardado depois: com o endereço, ele abre direto na vez dele.
+    site = _curso_21(MODULOS)
+    monkeypatch.setattr(nova, "endereco_na_barra", lambda xml: f"https://app/m/curso/p/{site.aberta[0]}{site.aberta[1]}")
+    assert nova.ir_para_a_aula(site, 21, 5, lambda s: None) == (True, "")
+    assert [aula.get("endereco") for aula in cursos_robo.lista_do_curso(21)] == [
+        None, "https://app/m/curso/p/01", "https://app/m/curso/p/02", "https://app/m/curso/p/10", None]
 
 
 def test_o_play_e_tocado_uma_vez_e_o_video_que_ja_toca_segue_sem_toque(monkeypatch):

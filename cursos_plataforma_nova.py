@@ -2052,12 +2052,39 @@ def _do_curso(xml, lista):
     return any(aula_na_tela(xml, aula) for aula in lista)
 
 
+# Até quantas aulas antes da pedida o robô anda pelo Próximo conteúdo, uma a uma, no lugar de procurá-la na lista do player. Na conferência
+# das repetidas (01/01/2027, às 2h29), a que vinha depois de um documento ou de uma aula já gravada era procurada na lista inteira, de 354
+# aulas, uns 5 minutos cada uma; o Próximo conteúdo leva uns 10 segundos por aula.
+AULAS_PELO_PROXIMO = 6
+
+
+def _de_antes(lista, indice, serve):
+    """O número da aula mais perto, entre as AULAS_PELO_PROXIMO de antes da `indice`, que serve(aula); None sem nenhuma."""
+    return next((antes for antes in range(indice - 1, max(0, indice - 1 - AULAS_PELO_PROXIMO), -1) if serve(lista[antes - 1])), None)
+
+
+def _andar_ate_a_aula(d, numero, de, ate, pausa):
+    """
+    Da aula `de` da lista, já na tela, até a `ate`, uma a uma pelo Próximo conteúdo, cada uma conferida pela página dela. O endereço das que
+    ficam no meio (o documento, a publicação) é guardado de passagem, para a vez delas. (True, "") com a `ate` na tela; (False, o porquê).
+    """
+    lista = cursos_robo.lista_do_curso(numero)
+    for indice in range(de + 1, ate + 1):
+        aberta, porque = _pelo_proximo(d, lista[indice - 1], pausa)
+        if not aberta:
+            return False, porque
+        if indice < ate and not lista[indice - 1].get("endereco"):
+            anotar_a_aula_aberta(numero, indice, endereco_na_barra(d.dump_hierarchy()))
+    return True, ""
+
+
 def ir_para_a_aula(d, numero, indice, pausa):
     """
     A aula `indice` (de 1 em diante) da lista do curso novo aberta no player, com o celular mudo (quem chama o cala):
-    a que já está na tela; pelo Próximo conteúdo da aula de antes na tela; pelo endereço guardado dela; ou pela lista
-    do player do curso, aberto antes pela lista de compras e o Assista quando a tela não é a de uma aula dele (no curso
-    em que os cartões são só imagens, pela escolha do módulo da página Conteúdos). (True,
+    a que já está na tela; pelo Próximo conteúdo da aula de antes na tela; pelo endereço guardado dela; pelo Próximo
+    conteúdo, uma a uma, desde uma das AULAS_PELO_PROXIMO de antes dela, a que está na tela ou a de endereço guardado; ou
+    pela lista do player do curso, aberto antes pela lista de compras e o Assista quando a tela não é a de uma aula dele
+    (no curso em que os cartões são só imagens, pela escolha do módulo da página Conteúdos). (True,
     "") com ela na tela e a página no alto (o vídeo à vista); (False, o porquê fixo) sem ela.
     """
     lista = cursos_robo.lista_do_curso(numero)
@@ -2070,10 +2097,17 @@ def ir_para_a_aula(d, numero, indice, pausa):
         sair_da_tela_cheia(d, pausa)
         xml = d.dump_hierarchy()
     aberta, porque = aula_na_tela(xml, aula), ""
-    if not aberta and indice > 1 and aula_na_tela(xml, lista[indice - 2]):
+    na_tela = None if aberta else _de_antes(lista, indice, lambda de_antes: aula_na_tela(xml, de_antes))
+    if na_tela == indice - 1:
         aberta, porque = _pelo_proximo(d, aula, pausa)
     if not aberta and aula.get("endereco"):
         aberta, porque = _pelo_endereco(d, aula, pausa)
+    if not aberta and na_tela and na_tela < indice - 1:
+        aberta, porque = _andar_ate_a_aula(d, numero, na_tela, indice, pausa)
+    if not aberta:
+        antes = _de_antes(lista, indice, lambda de_antes: de_antes.get("endereco"))
+        if antes and _pelo_endereco(d, lista[antes - 1], pausa)[0]:
+            aberta, porque = _andar_ate_a_aula(d, numero, antes, indice, pausa)
     if not aberta and curso(numero).get("pela_escolha"):
         porque = abrir_o_player(d, numero, pausa)
         if porque != SO_OS_CARTOES:

@@ -562,6 +562,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     escrita só até 1:22 e de 2:22 em diante: o reconhecimento de voz pulou duas janelas de 30 s seguidas, com a professora falando. A
     legenda que ela pôs no próprio vídeo mostrou a falta. **Regra:** o vão de 20 s ou mais é ouvido de novo, sozinho
     (`videos.fala_em_trechos`); ao ler uma aula, o vão que sobra é conferido nas telas antes do check.
+98. **O caminho longo entre duas aulas vizinhas (01/01/2027, 2h29).** Na conferência das repetidas, a aula que vem depois de um documento
+    era procurada na lista inteira do player, de 354 aulas, uns 5 minutos por vez, com ela a um toque de distância. Os horários das
+    gravações mostraram que o Próximo conteúdo passa também de um módulo ao seguinte, no mesmo tempo. **Regra:** antes de rolar uma lista,
+    ver se a aula está a poucos passos de outra já conhecida, a da tela ou a de endereço guardado (`AULAS_PELO_PROXIMO`); e medir o ritmo
+    de uma volta longa nos primeiros minutos, pelos números guardados, e não pela estimativa.
 
 ## O que deu certo e vale repetir
 
