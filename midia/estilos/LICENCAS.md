@@ -11,7 +11,7 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `letras/Caprasimo-Regular.ttf` | a letra Caprasimo (as fotos dos canais) | The Caprasimo Project Authors (docrepair-fonts/caprasimo-fonts) | SIL Open Font License 1.1 |
 | `letras/Poppins-ExtraBold.ttf` | a letra Poppins | The Poppins Project Authors (itfoundry/Poppins) | SIL Open Font License 1.1 |
 | `letras/LuckiestGuy-Regular.ttf` | a letra Luckiest Guy | Astigmatic (google/fonts) | Apache License 2.0 |
-| `letras/PlayfairDisplay-Italic.ttf` | a letra Playfair Display, inclinada (a frase do começo) | The Playfair Display Project Authors (clauseggers/Playfair-Display) | SIL Open Font License 1.1 |
+| `letras/SerifaDaFrase-Italic.ttf` | a letra Playfair Display, inclinada, com os números na altura das maiúsculas (a frase do começo); com outro nome, como a licença pede da letra mudada | The Playfair Display Project Authors (clauseggers/Playfair-Display) | SIL Open Font License 1.1 |
 | `letras/Montserrat-SemiBold.ttf` | a letra Montserrat, só no peso 600 e com as letras do latim | The Montserrat Project Authors (JulietaUla/Montserrat) | SIL Open Font License 1.1 |
 | `emojis/*.png` | os emojis Noto, do Google | googlefonts/noto-emoji, pelo pacote `@iconify-json/noto` | Apache License 2.0 |
 | `tecido.npz` e `lencol.npz` | o movimento do pano ao vento e o do lençol puxado do móvel | calculado por nós (`.claude/scripts/gerar_tecido.py`) | nosso |
@@ -23,6 +23,7 @@ Tudo aqui é livre para uso comercial. Usado por `estilos_da_edicao.py`, `desenh
 | `sons/fogos.flac`, `sons/onda.flac`, `sons/viseira.flac`, `sons/lousa.flac`, `sons/nuvens.flac`, `sons/folhinha.flac`, `sons/mostrador.flac`, `sons/camarim.flac`, `sons/foco.flac`, `sons/vapor.flac`, `sons/cadarco.flac`, `sons/seda.flac`, `sons/plastico.flac` e `sons/farol.flac` | os sons dos fogos, da onda, da viseira, da lousa, das nuvens, do calendário, do mostrador do relógio, da câmera que acha o foco, do vidro que a mão limpa, do cadarço, do papel de seda, do plástico cortado e do farol que acende | feitos por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nossos |
 | `sons/agua.flac` | o som da abertura da água | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com o pingo e o respingo gravados do `sfx-brain-kit` 1.0.1, do npm; o ar e a marola, feitos do zero | CC0 1.0 |
 | `sons/palmilha.flac` | o som da abertura da palmilha | feito por nós, do zero (`.claude/scripts/gerar_sons_das_aberturas.py`) | nosso |
+| `sons/ventilador.flac` | o som da abertura do ventilador | montado por nós (`.claude/scripts/gerar_sons_das_aberturas.py`) com o clique gravado do `sfx-brain-kit` 1.0.1, do npm; o motor, o vento e a rajada, feitos do zero | CC0 1.0 |
 | `sons/*.flac` (os outros) | os sons | feitos por nós, do zero (`.claude/scripts/gerar_sons_de_humor.py`) | nossos |
 
 Os textos das licenças: `letras/OFL.txt` (SIL Open Font License 1.1) e `APACHE-2.0.txt` (Apache License 2.0). Os emojis
