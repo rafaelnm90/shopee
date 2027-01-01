@@ -3073,6 +3073,9 @@ def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, t
     ("https://api.whatsapp.com/send?phone=1", " (conversa do WhatsApp: nunca aberta)"),
     ("https://forms.gle/abc", " (formulário: nunca aberto)"), ("https://docs.google.com/document/d/abc/edit", ""),
     ("https://painel.exemplo.com/join/affiliate/abc", " (cadastro de afiliado: nunca aberto)"), ("https://exemplo.com/affiliate", ""),
+    ("https://affiliate.shopee.com.br/open_api", " (a página da conta de afiliado dele: nunca aberta)"),
+    ("https://help.shopee.com.br/portal/webform/abc", " (formulário: nunca aberto)"),
+    ("https://help.shopee.com.br/portal/10/article/1", ""), ("https://s.shopee.com.br/abc", ""),
     ("https://drive.google.com/file/d/abc/view", ""), ("", "")])
 def test_so_fica_sem_abrir_o_que_pede_algo_a_conta_dele(endereco, porque):
     assert nova.porque_nao_abrir(endereco) == porque

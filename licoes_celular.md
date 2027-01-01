@@ -615,6 +615,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     duas vezes seguidas fica para a vez seguinte, com as outras andando (`AULAS_DEIXADAS`): só duas aulas diferentes sem abrir, uma depois
     da outra, param a vez, porque aí é o site.
 
+108. **O link da aula abre com as contas do Rafael já entradas (01/01/2027, 15h20).** O texto de uma aula levava ao site do afiliado da Shopee, e o
+    robô o abriu como qualquer página: no Chrome do Motorola ele já abre na conta do Rafael, com o que é só dele à vista. As cópias foram
+    apagadas no mesmo dia. **Regra:** "só para ver" não vale para uma página da conta dele. O link que leva a uma delas fica só anotado
+    (`NUNCA_ABERTOS`), e a barra de endereço é conferida depois de abrir, porque o link curto só diz aonde vai depois de chegar.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

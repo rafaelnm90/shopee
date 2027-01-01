@@ -4141,6 +4141,28 @@ def test_a_pagina_de_nova_guia_nunca_e_lida_como_a_pagina_do_link(bm, monkeypatc
     assert "notícia" not in texto and site.toques_fora == []
 
 
+@pytest.mark.parametrize("barra, porque", [
+    ("affiliate.shopee.com.br/open_api", cursos_robo.SITE_DO_AFILIADO_DELE),
+    ("https://affiliate.shopee.com.br", cursos_robo.SITE_DO_AFILIADO_DELE), ("docs.google.com/forms/d/abc", "formulário: nunca aberto"),
+    ("exemplo.com/affiliate.shopee.com.br", "")])
+def test_o_link_curto_que_acaba_na_conta_dele_nao_e_lido_nem_fotografado(bm, monkeypatch, tmp_path, barra, porque):
+    # 01/01/2027, às 15h20: o link de uma aula abriu a página da chave da API da Shopee, já na conta do Rafael.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    pagina = ('<hierarchy><node class="android.widget.FrameLayout" package="com.android.chrome" bounds="[0,0][1080,2460]">'
+              f'<node text="{barra}" resource-id="com.android.chrome:id/url_bar" class="android.widget.EditText" '
+              'package="com.android.chrome" bounds="[211,120][691,267]" />'
+              '<node text="" resource-id="" class="android.webkit.WebView" package="com.android.chrome" bounds="[0,267][1080,2394]">'
+              '<node text="Senha: 1234" resource-id="" class="android.widget.TextView" package="com.android.chrome" '
+              'bounds="[60,1300][760,1500]" /></node></node></hierarchy>')
+    monkeypatch.setattr(cursos_robo, "_pagina_do_link_pronta", lambda d, pausa, pronta=None: (pagina, CHROME))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
+    ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    pasta, link, texto = _o_link_da_aula(tmp_path)
+    fotos = [nome for nome in os.listdir(pasta) if nome.startswith("link_01_tela")]
+    assert ok and link["problema"] == porque and site.toques_fora == []
+    assert (bool(fotos), "Senha" in texto) == (not porque, not porque)
+
+
 def test_o_endereco_quebrado_na_pagina_fica_so_anotado(monkeypatch, tmp_path):
     # O link escrito errado pela professora, o "http://d/..." sem o nome de um site, com o endereço certo dentro dele: nunca é aberto.
     abertos = []
@@ -4767,7 +4789,8 @@ def test_o_link_que_nao_e_pagina_da_internet_so_fica_anotado(bm, monkeypatch, tm
 
 @pytest.mark.parametrize("endereco, porque", [
     ("https://t.me/+grupo", "convite de grupo: nunca aberto"), ("https://forms.gle/abc", "formulário: nunca aberto"),
-    ("https://api.whatsapp.com/send?phone=1", "conversa do WhatsApp: nunca aberta")])
+    ("https://api.whatsapp.com/send?phone=1", "conversa do WhatsApp: nunca aberta"),
+    ("https://affiliate.shopee.com.br/open_api", "a página da conta de afiliado dele: nunca aberta")])
 def test_o_link_que_pede_algo_a_conta_dele_so_fica_anotado(bm, monkeypatch, tmp_path, endereco, porque):
     # A 1ª aula do curso 8 (31/12/2026) só tem dois convites de grupo, e o robô abriu o Telegram do Rafael nos dois.
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))

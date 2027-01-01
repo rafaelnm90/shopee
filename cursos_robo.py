@@ -4953,11 +4953,15 @@ SEM_A_PAGINA_DO_LINK = "a página do link não ficou aberta: a Nova guia do Chro
 # Os links que nunca são abertos, em curso nenhum, porque pedem algo à conta do Rafael: ficam só anotados, com o porquê
 # (as regras dos sites dos cursos, 25/12/2026: DECISOES.md, Trabalho com o Claude). O convite de grupo abria o Telegram
 # dele no celular, na janela de entrar, e a tela não mostrava nada da aula (a 1ª do curso 8, 31/12/2026). A página do
-# cadastro de afiliado manda um código ao e-mail dele cada vez que abre (27/12/2026).
+# cadastro de afiliado manda um código ao e-mail dele cada vez que abre (27/12/2026). O site do afiliado da Shopee abre já na
+# conta dele, com o que é só dele à vista, como a chave da API (01/01/2027).
+SITE_DO_AFILIADO_DELE = "a página da conta de afiliado dele: nunca aberta"
 NUNCA_ABERTOS = (
     (re.compile(r"^https?://(?:t\.me|telegram\.me|chat\.whatsapp\.com)/", re.I), "convite de grupo: nunca aberto"),
     (re.compile(r"^https?://(?:wa\.me|(?:api|web)\.whatsapp\.com)/", re.I), "conversa do WhatsApp: nunca aberta"),
-    (re.compile(r"^https?://(?:forms\.gle|docs\.google\.com/forms)/", re.I), "formulário: nunca aberto"),
+    (re.compile(r"^https?://(?:forms\.gle|docs\.google\.com/forms|help\.shopee\.[a-z.]+/portal/webform)/", re.I),
+     "formulário: nunca aberto"),
+    (re.compile(r"^https?://(?:[\w-]+\.)*affiliate\.shopee\.[a-z.]+(?:[/?#:]|$)", re.I), SITE_DO_AFILIADO_DELE),
     (re.compile(r"^https?://[^/]+/(?:\S*/)?join/affiliate(?:/|$)", re.I), "cadastro de afiliado: nunca aberto"))
 NAO_VOLTOU = "a aula não voltou depois do link"
 # O link que só baixa um arquivo (a imagem do checklist do dia, os prints de um fluxo, em 09/12/2026): o Chrome baixa e
@@ -5649,8 +5653,9 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
         if info["folhas"]:
             # Sem a janela por cima, a página do link ainda pode estar carregando.
             tela, app = _pagina_do_link_pronta(d, pausa, pronta)
-        if nova_guia_na_frente(tela):
-            info["problema"] = SEM_A_PAGINA_DO_LINK
+        # O link curto que acaba num dos NUNCA_ABERTOS: nada da página dele é lido nem fotografado.
+        info["problema"] = (SEM_A_PAGINA_DO_LINK if nova_guia_na_frente(tela)
+                            else nunca_aberto("https://" + re.sub(r"^https?://", "", texto_da_barra(tela) or "")))
     if app == PACOTE_DO_CHROME:
         info["baixou"] = _link_virou_download(d, tela)
         if not info["baixou"] and not info["nao_veio"] and lista_de_transferencias(tela):
