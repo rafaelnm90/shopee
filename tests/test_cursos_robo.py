@@ -4838,6 +4838,34 @@ def test_aula_guardada_so_com_a_fala_e_as_telas_e_o_video_sai(monkeypatch, tmp_p
     assert pedidos[-1] is None
 
 
+def test_o_tutorial_sem_voz_na_pagina_fica_guardado(monkeypatch, tmp_path):
+    # Em 1/01/2027, às 7h20, um tutorial do TikTok só com uma música bem baixa (-66,9) foi recusado como mudo, e a vez parou nele. A aula
+    # de um curso com os mesmos números segue recusada: o player dela não deixou gravar.
+    medidos = {"segundos": 95, "tem_som": True, "som": -66.9, "brilho": 120}
+    calados = [[0, 7], [76, 95]]
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    monkeypatch.setattr(cursos_robo, "numeros", lambda arquivo: dict(medidos))
+    monkeypatch.setattr(cursos_robo, "aula_para_o_claude", lambda *_a, **_k: (47, 0, 47))
+    monkeypatch.setattr(cursos_robo, "guardar_os_segundos", lambda *_a: 1.9)
+    monkeypatch.setattr(cursos_robo, "trechos_sem_som", lambda arquivo, segundos: calados)
+
+    def guardada(curso):
+        video = tmp_path / "aula.mkv"
+        video.write_bytes(b"video")
+        _pasta, info = cursos_robo.guardar_a_aula(str(video), curso, 7, "o vídeo parou", _br("2027-01-01 07:20"))
+        return info["problema"], info.get("sem_voz")
+    assert guardada(99) == ("", True)
+    assert guardada(4) == (cursos_robo.SOM_MUDO, None)
+    # Sem som nenhum, ou calado na maior parte, o som da página não ligou: o vídeo volta à fila.
+    medidos["som"] = None
+    assert guardada(99) == (cursos_robo.SOM_MUDO, None)
+    medidos["som"], calados = -66.9, [[0, 60], [76, 95]]
+    assert guardada(99) == (cursos_robo.SOM_MUDO, None)
+    # A fala ouvida não muda nada, e a imagem preta continua recusada.
+    medidos["brilho"] = 0
+    assert guardada(99) == (cursos_robo.IMAGEM_PRETA, None)
+
+
 # A tela do Chrome com a videoaula: o lugar do player inteiro, abaixo do alto da página.
 TELA_COM_O_PLAYER = ('<hierarchy><node bounds="[0,0][1080,2400]" class="android.widget.FrameLayout">'
                      '<node bounds="[0,267][1080,2290]" class="android.webkit.WebView">'
@@ -10437,6 +10465,17 @@ def test_o_tutorial_do_tiktok_entra_na_lista_e_a_vez_o_grava(bm):
                      "https://www.tiktok.com/@um/video/7340706678914092294/../../x"):
         with pytest.raises(cursos_robo.VideosRecusados, match="nem do TikTok"):
             cursos_robo.guardar_os_videos(_lista_cifrada(chave, [dict(tiktok, endereco=endereco)]), chave)
+
+
+def test_o_video_que_o_claude_ja_viu_sai_da_fila(bm):
+    # Em 1/01/2027, o tutorial sem voz, lido pelas telas da gravação recusada, seguia na fila e parava a vez.
+    _videos_na_lista(["https://youtu.be/abcdefghijk", "https://youtube.com/shorts/ABCDEFGHIJK"])
+    assert cursos_robo.video_por_gravar()[0] == 1
+    assert cursos_robo.conferir_os_videos([1]) == 1
+    assert cursos_robo.video_por_gravar()[0] == 2
+    # O refazer o devolve à fila.
+    assert cursos_robo.conferir_os_videos([1], vistas=False) == 1
+    assert cursos_robo.video_por_gravar()[0] == 1
 
 
 def test_comando_youtube_do_workflow_so_com_a_contagem(bm, monkeypatch, capsys):
