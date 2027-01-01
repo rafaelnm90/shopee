@@ -603,6 +603,10 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     mexendo, ela nunca saía, e a leitura foi às 200 telas do limite, 17 minutos parada na 2ª página. **Regra:** esperar a tela parar só serve
     com um limite curto, e o que dá para ler por fora do celular se lê por fora: do documento do Google, o robô guarda as 3 primeiras telas,
     e o Claude lê o documento inteiro, com todas as guias, pelo endereço.
+106. **O link quebrado não dá erro: o Chrome abre a Nova guia (01/01/2027, 13h50).** Na página de duas aulas havia um link escrito errado, sem site
+    nenhum no endereço. O Chrome não mostrou página de erro: ficou na Nova guia, e o robô leu seis telas de atalhos e notícias como se fossem
+    a página do link. **Regra:** o endereço é conferido antes de abrir, e o que não leva a um site fica só anotado. A Nova guia na frente
+    depois de abrir um link quer dizer que ele não levou a lugar nenhum, e nada dela é lido nem guardado (`nova_guia_na_frente`).
 
 ## O que deu certo e vale repetir
 
