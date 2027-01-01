@@ -210,12 +210,28 @@ def test_o_produto_da_festa_que_passou_nao_vai_para_a_gaveta(fonte, monkeypatch)
     # Em 28/12/2026, a gaveta guardou uns potes de Natal: contando só um quinto do valor, eles vinham logo depois dos 3 melhores, que
     # ficam para o Rafael, e antes deles na ordem do amigo.
     import robo_shopee_video as robo
-    monkeypatch.setattr(robo, "so_da_festa_que_passou", lambda produtos, agora=None: {"1"})
+    monkeypatch.setattr(robo, "so_da_festa_que_passou", lambda produtos, agora=None, so_guardadas=False: {"1"})
     ordem = [video["id"] for video in rodar(asv.na_ordem_do_amigo(agora=_as("06:00", 28)))]
     assert ordem[-1] == "a" and set(ordem) == {"a", "b", "c", "d", "e"}
     foram = [rodar(asv.preparar_para_a_gaveta(BotDoGrupo(), 42, _as("06:10", 28))) for _ in range(4)]
     assert foram == [asv.NA_GAVETA] * 3 + [asv.NENHUM_PARA_O_AMIGO]
     assert "a" not in [envio["video_id"] for envio in gaveta.ler()["prontos"]]
+
+
+def test_a_gaveta_espera_a_ia_sem_pressa(fonte, monkeypatch):
+    # De 27 a 31/12/2026, a pergunta à IA que esperava a cota do minuto passava dos 40 s da escolha, e a gaveta ficava sem vídeo na volta.
+    import time
+    import registro_processos as rp
+    import robo_shopee_video as robo
+
+    def devagar(produtos, agora=None, so_guardadas=False):
+        time.sleep(0 if so_guardadas else 0.3)
+        return set()
+    monkeypatch.setattr(robo, "so_da_festa_que_passou", devagar)
+    monkeypatch.setattr(asv, "ESPERA_DOS_BONUS", 0.05)
+    assert rodar(asv.preparar_para_a_gaveta(BotDoGrupo(), 42, _as("06:10", 28))) == asv.NA_GAVETA
+    anotados = [linha[2:4] for linha in rp.sequencia("shopee_video", asv.PROCESSO_DA_ESCOLHA, "2000-01-01 00:00:00")]
+    assert anotados and not any(asv.SEM_A_IA_A_TEMPO in detalhe or resultado == asv.O_MAIS_NOVO for resultado, detalhe in anotados)
 
 
 def test_o_video_da_festa_sai_da_gaveta_quando_ela_passa():

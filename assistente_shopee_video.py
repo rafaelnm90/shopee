@@ -576,8 +576,14 @@ def _proximos_videos(fonte=FONTE_PADRAO, pular=(), para_outro=False):
 # Decisão do Claude pela P449 1 (22/12/2026): DECISOES.md, Shopee Vídeo.
 PROCESSO_DA_ESCOLHA = "assistente: escolha do vídeo"
 O_QUE_PAGA_MAIS, O_MAIS_NOVO, O_CAMPEAO_DO_DIA = "o de maior valor pelas vendas", "o mais novo", "o campeão do dia"
+SEM_A_IA_A_TEMPO = "; sem a resposta da IA a tempo"
 CONSULTAS_JUNTAS = 5
-ESPERA_DA_ESCOLHA = 40              # s
+ESPERA_DA_ESCOLHA = 40              # s, pelas ofertas da API
+# As perguntas à IA sobre os produtos (a data que vem, a festa que passou e o clima) têm o tempo delas: dentro dos 40 s, com a IA
+# demorando, a escolha inteira caía no mais novo (7 das 16 que os checkups de 27 a 31/12/2026 contaram), e a gaveta ficava sem vídeo.
+# Sem a resposta a tempo, valem só as já guardadas, e a ordem sai pelo que cada um paga e vende; o trabalho sem pressa espera a cota do
+# minuto.
+ESPERA_DOS_BONUS, ESPERA_SEM_PRESSA = 30, 10 * 60      # s
 # O link de vídeo, o sem oferta e o de produto postado há menos de 7 dias não servem agora: a escolha passa por eles, até
 # este tanto da fila, para olhar as 10 opções do robô. A oferta de cada link vale por OFERTA_GUARDADA segundos.
 OLHADOS_NA_ESCOLHA = 30
@@ -585,13 +591,15 @@ OFERTA_GUARDADA = 3 * 3600
 _ofertas_vistas = {}
 
 
-async def na_ordem_do_valor(fonte=FONTE_PADRAO, agora=None, para_outro=False):
+async def na_ordem_do_valor(fonte=FONTE_PADRAO, agora=None, para_outro=False, sem_pressa=False):
     """
     Os próximos vídeos da fonte na ordem em que o Rafael os recebe, o que paga e vende mais primeiro, cada um com a
-    "escolha" (linha_da_escolha); [] com um só ou sem o que comparar: vai o mais novo (proximo_video).
+    "escolha" (linha_da_escolha); [] com um só ou sem o que comparar: vai o mais novo (proximo_video). sem_pressa: ninguém
+    está esperando o vídeo (ESPERA_SEM_PRESSA).
     """
     try:
-        return await asyncio.wait_for(_ordenar_pelo_valor(fonte, agora, para_outro), ESPERA_DA_ESCOLHA)
+        opcoes, olhados = await asyncio.wait_for(_opcoes_da_escolha(fonte, agora, para_outro), ESPERA_DA_ESCOLHA)
+        return await _ordenar_pelo_valor(opcoes, olhados, agora, ESPERA_SEM_PRESSA if sem_pressa else ESPERA_DOS_BONUS)
     except Exception as e:
         porque = "a API demorou" if isinstance(e, asyncio.TimeoutError) else f"erro ({type(e).__name__})"
         registro_processos.registrar("shopee_video", PROCESSO_DA_ESCOLHA, O_MAIS_NOVO, porque, ok=False)
@@ -604,13 +612,13 @@ FICAM_PARA_O_RAFAEL = 3
 PROCESSO_DA_ESCOLHA_DO_AMIGO = "grupo dos amigos: escolha do vídeo"
 
 
-async def na_ordem_do_amigo(fonte=FONTE_PADRAO, agora=None):
+async def na_ordem_do_amigo(fonte=FONTE_PADRAO, agora=None, sem_pressa=False):
     """
     Os próximos vídeos da fonte na ordem em que um amigo do grupo os recebe: os que pagam pelo menos o mínimo por venda, na ordem do
     valor, com os FICAM_PARA_O_RAFAEL melhores no fim deles, e depois os que pagam menos; [] sem o que comparar. O que só serve para
     a festa que já passou é o último de todos: em 28/12/2026, uns potes de Natal vinham antes dos 3 melhores.
     """
-    todos = await na_ordem_do_valor(fonte, agora, para_outro=True)
+    todos = await na_ordem_do_valor(fonte, agora, para_outro=True, sem_pressa=sem_pressa)
     passados = [video for video in todos if video["escolha"].get("passou")]
     ordem = [video for video in todos if not video["escolha"].get("passou")]
     pagam = [video for video in ordem if not video["escolha"]["pouco"]]
@@ -637,11 +645,12 @@ async def _oferta_do_link(link, vez):
     return _ofertas_vistas[link][1]
 
 
-async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
+async def _opcoes_da_escolha(fonte, agora, para_outro=False):
+    """([as opções da escolha entre os próximos vídeos da fonte, com a oferta de cada um], quantos foram olhados); ([], 0) com um só."""
     import robo_shopee_video as robo
     fila = list(itertools.islice(_proximos_videos(fonte, para_outro=para_outro), OLHADOS_NA_ESCOLHA))
     if len(fila) < 2:
-        return []
+        return [], 0
     presos = await asyncio.to_thread(produtos_ja_postados, agora)
     vez, opcoes, olhados = asyncio.Semaphore(CONSULTAS_JUNTAS), [], 0
     while olhados < len(fila) and len(opcoes) < robo.VIDEOS_NA_ESCOLHA:
@@ -652,13 +661,23 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
                    for posicao, (video, produto) in enumerate(zip(parte, ofertas), olhados + 1)
                    if isinstance(produto, dict) and str(produto.get("item") or "") not in presos]
         olhados += len(parte)
-    opcoes = opcoes[:robo.VIDEOS_NA_ESCOLHA]
     if not opcoes:
         registro_processos.registrar("shopee_video", PROCESSO_DA_ESCOLHA, O_MAIS_NOVO,
                                      f"nenhum dos {olhados} com oferta e fora dos 7 dias", ok=None)
+    return opcoes[:robo.VIDEOS_NA_ESCOLHA], olhados
+
+
+async def _ordenar_pelo_valor(opcoes, olhados, agora, espera=ESPERA_DOS_BONUS):
+    """As opções (_opcoes_da_escolha) na ordem em que o Rafael as recebe; espera: quantos segundos pelas perguntas à IA."""
+    import robo_shopee_video as robo
+    if not opcoes:
         return []
-    pagam, _epoca = await asyncio.to_thread(
-        robo.com_os_bonus, [opcao for opcao in opcoes if opcao["valor"] >= robo.MINIMO_POR_VENDA], agora)
+    que_pagam, da_ia = [opcao for opcao in opcoes if opcao["valor"] >= robo.MINIMO_POR_VENDA], ""
+    try:
+        pagam, _epoca = await asyncio.wait_for(asyncio.to_thread(robo.com_os_bonus, que_pagam, agora), espera)
+    except asyncio.TimeoutError:
+        da_ia = SEM_A_IA_A_TEMPO
+        pagam, _epoca = await asyncio.to_thread(robo.com_os_bonus, que_pagam, agora, so_guardadas=True)
     # Um por dia, o vídeo do produto que já vendeu pelos vídeos dele ganha a escolha (videos_dos_campeoes.com_o_do_dia).
     ordem = videos_dos_campeoes.com_o_do_dia(robo.na_ordem_da_escolha(pagam), agora) + robo.na_ordem_da_escolha(
         [opcao for opcao in opcoes if opcao["valor"] < robo.MINIMO_POR_VENDA])
@@ -671,7 +690,7 @@ async def _ordenar_pelo_valor(fonte, agora, para_outro=False):
         f"do mínimo; vale {robo.peso_dos_vendidos(primeiro['vendas'])}x"
         + ("" if primeiro["nota"] >= robo.NOTA_DA_ESCOLHA else ", sem nota boa")
         + (f"; com lugar nos destaques: {com_lugar} de {len(contados)} contado(s)" if contados else "")
-        + vendas_dele.contagem_dos_caros(opcoes, primeiro), ok=True)
+        + vendas_dele.contagem_dos_caros(opcoes, primeiro) + da_ia, ok=True)
     return [dict(opcao["video"], escolha=dict(
         {campo: opcao.get(campo) for campo in ("valor", "preco", "vendas", "nota", "epoca", "mais_vendido", "tendencia", "cupom", "campeao",
                                                "clima", "do_dia", "destaques")},
@@ -2499,7 +2518,7 @@ async def preparar_para_a_gaveta(bot, admin_id, agora=None, fonte=FONTE_PADRAO):
     """
     amigo = {"id": gaveta.DONO, "mencao": gaveta.QUEM, "grupo": None, "gaveta": True}
     de_fora = gaveta.de_fora()
-    for video in await na_ordem_do_amigo(fonte, agora):
+    for video in await na_ordem_do_amigo(fonte, agora, sem_pressa=True):
         if video["escolha"]["pouco"] or video["escolha"].get("passou") or video["id"] in de_fora:
             continue
         with tempfile.TemporaryDirectory() as pasta:

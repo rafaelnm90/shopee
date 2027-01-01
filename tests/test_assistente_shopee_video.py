@@ -958,18 +958,40 @@ def test_a_escolha_que_demora_nao_segura_o_video(monkeypatch):
     bot = _com_edicao(monkeypatch, [], [])
     oferta = {"item": "1", "preco": 30.0, "comissao": 10.0, "vendas": 2000, "nota": 4.7}
     _ofertas_da_fila(monkeypatch, {"novo": oferta, "velho": dict(oferta, item="2", preco=300.0)})
-    certa = asv._ordenar_pelo_valor
+    certa = asv._opcoes_da_escolha
 
     async def lenta(*pedido):
         await asv.asyncio.sleep(5)
         return await certa(*pedido)
 
-    monkeypatch.setattr(asv, "_ordenar_pelo_valor", lenta)
+    monkeypatch.setattr(asv, "_opcoes_da_escolha", lenta)
     monkeypatch.setattr(asv, "ESPERA_DA_ESCOLHA", 0.01)
     assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
     assert consultar("SELECT item FROM shopee_video_enviados WHERE status = 'enviado'") == ("1",)
     assert rp.sequencia("shopee_video", asv.PROCESSO_DA_ESCOLHA, "2000-01-01 00:00:00")[-1][2:4] == (
         asv.O_MAIS_NOVO, "a API demorou")
+
+
+def test_a_ia_que_demora_nao_tira_a_escolha_pelo_valor(monkeypatch):
+    # De 27 a 31/12/2026, a escolha caiu no mais novo em 7 das 16 vezes: a pergunta à IA sobre a época passava do tempo dela.
+    import time
+    import registro_processos as rp
+    import robo_shopee_video as robo
+    bot = _com_edicao(monkeypatch, [], [])
+    oferta = {"item": "1", "preco": 30.0, "comissao": 10.0, "vendas": 2000, "nota": 4.7}
+    _ofertas_da_fila(monkeypatch, {"novo": oferta, "velho": dict(oferta, item="2", preco=300.0)})
+    perguntas = []
+
+    def devagar(produtos, agora=None, so_guardadas=False):
+        perguntas.append(so_guardadas)
+        time.sleep(0 if so_guardadas else 0.5)
+        return set()
+    monkeypatch.setattr(robo, "so_da_festa_que_passou", devagar)
+    monkeypatch.setattr(asv, "ESPERA_DOS_BONUS", 0.05)
+    assert rodar(asv.preparar_e_enviar(bot, 42)) == "postagem mandada no seu privado"
+    assert consultar("SELECT item FROM shopee_video_enviados WHERE status = 'enviado'") == ("2",)
+    resultado, detalhe = rp.sequencia("shopee_video", asv.PROCESSO_DA_ESCOLHA, "2000-01-01 00:00:00")[-1][2:4]
+    assert resultado == asv.O_QUE_PAGA_MAIS and detalhe.endswith(asv.SEM_A_IA_A_TEMPO) and perguntas[:2] == [False, True]
 
 
 def test_o_produto_dos_ultimos_7_dias_so_espera_e_nao_sai_da_fonte(monkeypatch):
