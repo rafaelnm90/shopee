@@ -34,6 +34,7 @@ Passos, separados por ponto e vírgula:
                      sem escrever nem enviar nada, e guarda num caso o painel dos comentários
     tocar:TEXTO      toca no botão com esse texto ou descrição (tocar:@id pelo id); no Google Flow, o
                      Gerar só com "0 créditos de IA" na tela (a imagem do modo Imagem, que não gasta)
+    tocar-se:TEXTO   o mesmo toque, só quando o texto está na tela (a janela que às vezes aparece); sem ele, a sequência segue
     xy:X,Y           toca nesse ponto da tela
     toque:X,Y        o mesmo toque, com quatro fotos da tela logo depois dele, num caso (os botões de um player somem em uns 3 s)
     tecla:0          uma tecla do player de vídeo aberto no Chrome (0, inicio, esquerda ou f), com as mesmas quatro fotos
@@ -3359,9 +3360,14 @@ def tecla_no_player(d, argumento):
     return _com_as_fotos(d, f"tecla {argumento.lower()} apertada")
 
 
+# O toque no aviso que nem sempre aparece: em 31/12/2026, a página de um tutorial do TikTok abriu uma vez com a janela do "Continuar na web" e
+# outra sem ela, e o tocar que não acha para a sequência inteira.
+TOCAR_SE_HOUVER = "tocar-se"
+
+
 def separar_passos(texto):
     """Lista de (nome, argumento). Passo desconhecido vira ValueError antes de tocar em qualquer coisa."""
-    conhecidos = {"abrir", "fechar", "tocar", "xy", "toque", "tecla", "voltar", "inicio", "rolar", "arrastar", "aumentar", "esperar",
+    conhecidos = {"abrir", "fechar", "tocar", TOCAR_SE_HOUVER, "xy", "toque", "tecla", "voltar", "inicio", "rolar", "arrastar", "aumentar", "esperar",
                   "escrever", "pagina-inicial",
                   "link", "video", "foto", "titulo", "comentario", "ia", "curtir", "produto", "conferir",
                   "postar", "print", "copiado", "legenda", "colar", "caso", "tela", "gravar", "entrar", "volume",
@@ -3774,13 +3780,13 @@ def fazer_passo(d, nome, argumento):
         abrir_pagina_inicial(d)
         time.sleep(SEGUNDOS_DA_PAGINA)
         return True, "página inicial aberta pelo link"
-    if nome == "tocar":
+    if nome in ("tocar", TOCAR_SE_HOUVER):
         if eh_alvo_proibido(argumento):
             return False, RECUSA
         tela = d.dump_hierarchy()
         ponto = achar(tela, argumento)
         if not ponto:
-            return False, "não achei na tela"
+            return (True, "não está na tela: segue") if nome == TOCAR_SE_HOUVER else (False, "não achei na tela")
         x, y = ponto
         if proibido_no_ponto(tela, x, y):
             return False, RECUSA
@@ -3989,13 +3995,13 @@ PAUSA_DA_ESPERA = 15
 
 
 # De madrugada, fora do Horário do Robô, o explorar mexe só no Chrome do curso (P294 1, 22/11/2026), enquanto o
-# curso não termina (cursos_robo.CURSO_EM_ANDAMENTO) e até as 3h45 (cursos_robo.na_madrugada): o 1º passo abre o
+# curso não termina (cursos_robo.em_andamento) e até as 3h45 (cursos_robo.na_madrugada): o 1º passo abre o
 # curso ou o Chrome, só estes passos valem, e os que mexem no que está na tela conferem antes que o Chrome está na
 # frente. A Shopee continua sem ser aberta de madrugada, como desde 18/10, e o celular fica mudo enquanto isso.
 PASSOS_DA_MADRUGADA = {"abrir", "entrar", "gravar", "volume", "midia", "caso", "esperar", "tela", "xy", "toque", "tecla", "tocar",
-                       "rolar", "arrastar", "aumentar", "voltar", "inicio", "curso"}
+                       TOCAR_SE_HOUVER, "rolar", "arrastar", "aumentar", "voltar", "inicio", "curso"}
 APPS_DA_MADRUGADA = {"curso", "chrome"}
-MEXEM_NA_TELA = {"entrar", "xy", "toque", "tecla", "tocar", "rolar", "arrastar", "aumentar", "voltar"}
+MEXEM_NA_TELA = {"entrar", "xy", "toque", "tecla", "tocar", TOCAR_SE_HOUVER, "rolar", "arrastar", "aumentar", "voltar"}
 
 
 def recusa_da_madrugada(passos, agora=None):
@@ -4003,7 +4009,7 @@ def recusa_da_madrugada(passos, agora=None):
     Fora do Horário do Robô: por que o explorar não pode mexer no celular agora (P294 1). None quando pode, na
     madrugada do curso, com o 1º passo abrindo o curso ou o Chrome e só os passos dele.
     """
-    if not cursos_robo.CURSO_EM_ANDAMENTO:
+    if not cursos_robo.em_andamento(agora):
         return "sem curso por gravar"
     if not cursos_robo.na_madrugada(db.ler_config(CHAVE_PAINEL, {}) or {}, agora):
         return "fora da madrugada do curso (até as 3h45)"

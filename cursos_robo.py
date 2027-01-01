@@ -1700,7 +1700,7 @@ def menu_do_curso(d, pausa=None):
     que o ligar_o_menu deu ("" com o curso terminado ou a chave MENU_PARA_O_CURSO desligada).
     """
     import celular_robo   # aqui dentro: o celular_robo traz o adb, que o explorar já carrega
-    if not (CURSO_EM_ANDAMENTO and celular_robo.MENU_PARA_O_CURSO):
+    if not (celular_robo.MENU_PARA_O_CURSO and em_andamento()):
         return ""
     feito = celular_robo.ligar_o_menu(d)
     if feito not in (celular_robo.MENU_LIGADO, celular_robo.MENU_JA_LIGADO):
@@ -2071,6 +2071,12 @@ ORDEM_DOS_CURSOS = (4, 5, 1, 2, 6, 7, 3, 8, 9)
 # Os dois que não estavam na lista de Turmas e só apareceram no carrossel do pé da página inicial (31/12/2026, no "olhar todos os cursos,
 # mas todos mesmo" do Rafael): enquanto não têm a lista das aulas, a vez passa por eles, para o curso seguinte não parar.
 CURSOS_ACHADOS_DEPOIS = (8, 9)
+# O vídeo que um deles repete dos outros cursos do site: 65 dos 70 do curso 8 têm o mesmo nome e a mesma duração, segundo por segundo, de
+# uma aula que o Claude já viu. Ele não é gravado de novo (a regra de 31/12/2026, 16h00: a repetida só fica de fora com a duração igual
+# no segundo); a página dela é guardada, porque os comentários são de outras alunas (a de 16h24: ver tudo em todos os cursos).
+# DECISOES.md, Trabalho com o Claude.
+REPETIDA = "repetida"
+SO_A_PAGINA = "só a página, vídeo já visto"
 # Os cursos da plataforma nova (P403 1 e P418 2), depois destes, no mesmo mapa e com os números daqui, na ordem da P403 1:
 # os 4 bônus (a mentoria em grupo, o canal de vídeos e os 2 e-books), a formação antiga e o curso guardado 1. Depois deles, os 5
 # produtos da plataforma nova que repetem cursos daqui (P432: todos menos os 2 de criptomoedas), de 27 a 31
@@ -2140,6 +2146,32 @@ def proxima_aula(mapa=None, pular=()):
         for numero, aula in enumerate(lista, 1):
             if not aula.get("gravada_em") and not aula.get("vista_em") and (posicao, numero) not in pular:
                 return posicao, numero
+    return None
+
+
+def _palavras_do_nome(nome):
+    """As palavras do nome da aula em ordem alfabética, sem acento nem pontuação: a data no começo ou no fim dá no mesmo."""
+    sem_acento = unicodedata.normalize("NFKD", nome or "").encode("ascii", "ignore").decode().lower()
+    return sorted(re.findall(r"[a-z0-9]+", sem_acento))
+
+
+def repetida_de(posicao, numero, mapa=None):
+    """
+    A aula de outro curso do site que é o mesmo vídeo desta, (curso, número), ou None: as mesmas palavras no nome, a mesma duração no
+    segundo e o check do Claude. Só nos CURSOS_ACHADOS_DEPOIS, e nunca na que ele mandou gravar (MANDADA_REFAZER).
+    """
+    if posicao not in CURSOS_ACHADOS_DEPOIS:
+        return None
+    mapa = mapa or mapa_das_aulas()
+    aula = lista_do_curso(posicao, mapa)[int(numero) - 1]
+    if not aula.get("segundos") or aula.get(MANDADA_REFAZER):
+        return None
+    nome = _palavras_do_nome(aula["nome"])
+    for curso in ORDEM_DOS_CURSOS:
+        for outra, vista in enumerate(lista_do_curso(curso, mapa) if curso not in CURSOS_ACHADOS_DEPOIS else (), 1):
+            if (vista.get("vista_em") and vista.get("segundos") == aula["segundos"]
+                    and _palavras_do_nome(vista.get("nome")) == nome):
+                return curso, outra
     return None
 
 
@@ -2270,10 +2302,11 @@ def _a_aula(curso, numero, mudar):
         mudar(lista[int(numero) - 1])
 
 
-def anotar_a_aula_gravada(posicao, numero, agora=None, sem_video=False):
+def anotar_a_aula_gravada(posicao, numero, agora=None, sem_video=False, repetida=None):
     """
     A aula da lista do curso guardada inteira (gravada ou, sem vídeo, com a página e o documento): espera a conferência
-    do Claude, e a noite segue para a seguinte.
+    do Claude, e a noite segue para a seguinte. repetida: a aula já vista que é o mesmo vídeo (repetida_de), que fica
+    anotada nela.
     """
     if int(posicao) == CURSO_DO_YOUTUBE:
         anotar_o_video_gravado(numero, agora)
@@ -2284,6 +2317,8 @@ def anotar_a_aula_gravada(posicao, numero, agora=None, sem_video=False):
         aula["gravada_em"] = momento
         if sem_video:
             aula["sem_video"] = momento
+        if repetida:
+            aula[REPETIDA] = "%d:%d" % repetida
     _mudar_o_curso(posicao, lambda curso: _a_aula(curso, numero, marcar))
 
 
@@ -2324,7 +2359,7 @@ def conferir_as_aulas(posicao, numeros, vistas=True, agora=None):
                 aula.pop(MANDADA_REFAZER, None)
             else:
                 # A repetida de outro curso (cursos_plataforma_nova.FORA) também volta à fila quando é mandada gravar.
-                for chave in ("gravada_em", "sem_video", "vista_em", "fora"):
+                for chave in ("gravada_em", "sem_video", "vista_em", "fora", REPETIDA):
                     aula.pop(chave, None)
                 aula[MANDADA_REFAZER] = True
             mudadas += 1
@@ -3092,7 +3127,7 @@ def _tocar_na_aba_modulos(d, tela, pausa, vez=0):
     return True
 
 
-MARCAS_DA_AULA = ("gravada_em", "sem_video", "vista_em", MARCA_DA_REGRAVACAO)
+MARCAS_DA_AULA = ("gravada_em", "sem_video", "vista_em", MARCA_DA_REGRAVACAO, REPETIDA)
 
 
 def guardar_a_lista(posicao, lista, agora=None):
@@ -3826,9 +3861,11 @@ def _gravar_no_explorar(d, posicao, numero, pausa):
     GRAVACAO_DO_TESTE s, com o começo e o fim conferidos pela duração da lista; guardada como a aula 0 do curso 0, com
     a fala e as folhas de quadros. O som da aula vai só ao servidor, e antes e depois o celular fica mudo; o robô que
     pede o celular para o teste, como para a noite, e a gravação sai sem ser lida. A tela do teste que não gravou vai
-    ao Claude pelos casos. De madrugada, quem grava é a noite. O log diz só números e palavras fixas.
+    ao Claude pelos casos. De madrugada, quem grava é a noite; com o curso o dia todo, só até as 3h45. O log diz só
+    números e palavras fixas.
     """
-    if _madrugada_agora():
+    momento = _agora()
+    if (momento.hour, momento.minute) < FIM_DA_NOITE if curso_o_dia_todo() else _madrugada_agora():
         return False, "de madrugada, quem grava as aulas é a noite"
     lista = lista_do_curso(posicao)
     if not lista:
@@ -4883,6 +4920,15 @@ VOLTAS_DO_LINK = 3
 ESQUEMAS_ABERTOS = ("http://", "https://")
 SEM_O_MENU = "o menu do link não abriu"
 NAO_E_PAGINA = "não é uma página da internet"
+# Os links que nunca são abertos, em curso nenhum, porque pedem algo à conta do Rafael: ficam só anotados, com o porquê
+# (as regras dos sites dos cursos, 25/12/2026: DECISOES.md, Trabalho com o Claude). O convite de grupo abria o Telegram
+# dele no celular, na janela de entrar, e a tela não mostrava nada da aula (a 1ª do curso 8, 31/12/2026). A página do
+# cadastro de afiliado manda um código ao e-mail dele cada vez que abre (27/12/2026).
+NUNCA_ABERTOS = (
+    (re.compile(r"^https?://(?:t\.me|telegram\.me|chat\.whatsapp\.com)/", re.I), "convite de grupo: nunca aberto"),
+    (re.compile(r"^https?://(?:wa\.me|(?:api|web)\.whatsapp\.com)/", re.I), "conversa do WhatsApp: nunca aberta"),
+    (re.compile(r"^https?://(?:forms\.gle|docs\.google\.com/forms)/", re.I), "formulário: nunca aberto"),
+    (re.compile(r"^https?://[^/]+/(?:\S*/)?join/affiliate(?:/|$)", re.I), "cadastro de afiliado: nunca aberto"))
 NAO_VOLTOU = "a aula não voltou depois do link"
 # O link que só baixa um arquivo (a imagem do checklist do dia, os prints de um fluxo, em 09/12/2026): o Chrome baixa e
 # mostra a lista de Transferências dele, ou fica na aula, e não há página para ler; a leitura pela foto guardava só a
@@ -5540,8 +5586,8 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     Fechar (ou o "Agora não" da propaganda do app) e o Aceitar dos avisos que a tampam são tocados (P305 1) e, no mapa
     mental, conferido a cada tela, o Continuar da propaganda do app que só a foto mostra e os botões do próprio mapa
     (_ler_o_mapa_que_chegou, P306 1); nada é escrito (pedido do Rafael de 26/11/2026:
-    nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o Telegram, o YouTube) fica com uma
-    tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
+    nunca dados de cartão ou pessoais, nunca a compra). O link que abre outro app (o endereço curto que leva a ele) fica
+    com uma tela dele, sem rolar e sem toque. O que tocar é pausado, e o arquivo que o link baixar vem ao servidor, como o
     documento da aula. e_a_aula diz se uma tela é a da aula, para onde o robô volta: sem ele, a da plataforma de antes.
     {"telas", "linhas", "pela_foto", "app", "avisos", "fechados", "mapa", "documento", "voltou", "problema"}:
     pela_foto, as telas sem texto à leitura da tela, lidas na foto (MARCA_DA_FOTO); fechados, os rótulos tocados nos
@@ -5695,9 +5741,14 @@ def abrir_o_link(d, endereco, pasta, numero, pausa, vigiar, e_a_aula=None):
     return info
 
 
+def nunca_aberto(endereco):
+    """O porquê de o link nunca ser aberto (NUNCA_ABERTOS), ou ""."""
+    return next((porque for forma, porque in NUNCA_ABERTOS if forma.match(endereco or "")), "")
+
+
 def resumo_do_link(item):
     """O que o link deu, em palavras fixas e números (o texto da aula e o registro)."""
-    if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA):
+    if item.get("problema") in (SEM_O_MENU, NAO_E_PAGINA, *(porque for _forma, porque in NUNCA_ABERTOS)):
         return item["problema"]
     if item.get("ja_lido"):
         return ja_lido_em_palavras(item["ja_lido"])
@@ -5866,7 +5917,8 @@ def _anotar_o_link_ja_lido(pasta, numero, endereco, lido):
 def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=None):
     """
     Cada endereço achado na aula aberto uma vez (abrir_o_link), na ordem da página, até LINKS_POR_AULA; o que não é
-    uma página da internet (um e-mail, um telefone) só fica anotado. A aula que não volta depois de um link não para os
+    uma página da internet (um e-mail, um telefone) e o que pede algo à conta do Rafael (nunca_aberto: o convite de
+    grupo, a conversa, o formulário) só ficam anotados. A aula que não volta depois de um link não para os
     outros (cada um abre pelo endereço; a noite abre a aula de novo pela lista). Para quando vigiar() diz o porquê. Com
     memoria=True, o link já lido noutra aula (links_lidos) não abre: o link_NN.txt diz onde o texto está; o guia da
     aula só com a leitura que chegou ao fim. (os links com o que cada um deu, o porquê de parar ou "").
@@ -5889,6 +5941,8 @@ def _abrir_os_links(d, pasta, achados, pausa, vigiar, memoria=False, e_a_aula=No
             item["problema"] = SEM_O_MENU
         elif not endereco.lower().startswith(ESQUEMAS_ABERTOS):
             item["problema"] = NAO_E_PAGINA
+        elif nunca_aberto(endereco):
+            item["problema"] = nunca_aberto(endereco)
         elif ja_lido(endereco):
             item["ja_lido"] = ja_lido(endereco)
             _anotar_o_link_ja_lido(pasta, len(resultado) + 1, endereco, item["ja_lido"])
@@ -7312,6 +7366,29 @@ def curso_o_dia_todo():
     return CURSO_EM_ANDAMENTO and CURSO_O_DIA_TODO
 
 
+# As aulas que a plataforma só libera depois do fim do curso: as 12 do curso 30 que abrem em 23/01/2027, às 10h53. O Rafael, em 31/12/2026,
+# às 16h00: "Automatize isso (...) vamos mudar para dia 24-1, pra ter certeza que abriu. No dia 24-1, você vai automaticamente" (DECISOES.md,
+# Trabalho com o Claude). Mesmo com o curso terminado, a madrugada da 0h às 3h45 volta a ser dele enquanto faltar uma delas, sem parar as
+# postagens do dia; a que não couber numa madrugada fica para a seguinte.
+ABREM_DEPOIS_DO_CURSO = ("2027-01-24 00:00:00", "2027-02-01 00:00:00")
+
+
+def aula_que_abriu(agora=None):
+    """Nos dias de ABREM_DEPOIS_DO_CURSO, falta gravar alguma aula que a plataforma soltou depois (PRESA_ATE, dos cursos da plataforma nova)?"""
+    momento, (desde, ate) = _texto(_agora(agora)), ABREM_DEPOIS_DO_CURSO
+    if not desde <= momento < ate:
+        return False
+    import cursos_plataforma_nova as nova   # aqui dentro: ela importa este módulo
+    mapa = mapa_das_aulas()
+    return any(aula.get(nova.PRESA_ATE) and not nova.presa(aula, agora) and not aula.get("gravada_em") and not aula.get("vista_em")
+               for numero in nova.ORDEM for aula in lista_do_curso(numero, mapa))
+
+
+def em_andamento(agora=None):
+    """A madrugada é do curso: ele não terminou (CURSO_EM_ANDAMENTO) ou falta gravar uma aula que só abriu depois (aula_que_abriu)."""
+    return CURSO_EM_ANDAMENTO or aula_que_abriu(agora)
+
+
 # A aula da vez só começa se cabe no resto da madrugada, com a duração da lista e a FOLGA_DA_AULA (abrir a aula antes e
 # guardar a página dela depois, em segundos): a que para às 3h45 fica pela metade (P295 1), e o site guarda onde ela
 # parou.
@@ -7328,14 +7405,14 @@ def _texto(momento):
     return momento.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def horario_do_robo(inicio, fim):
+def horario_do_robo(inicio, fim, agora=None):
     """
-    (início, fim) do Horário do Robô que vale agora, em horas: o do painel e, enquanto o curso não termina, sem a
+    (início, fim) do Horário do Robô que vale agora, em horas: o do painel e, enquanto o curso não termina (em_andamento), sem a
     madrugada, que é do curso (o robô começa às HORA_DO_ROBO_NO_CURSO). Terminado o curso, volta o do painel, como o
     Dia Todo. Escolha do Rafael (P296 1, 23/11/2026): DECISOES.md, Trabalho com o Claude.
     """
     inicio, fim = int(inicio), int(fim)
-    if CURSO_EM_ANDAMENTO and inicio < HORA_DO_ROBO_NO_CURSO < fim:
+    if inicio < HORA_DO_ROBO_NO_CURSO < fim and em_andamento(agora):
         return HORA_DO_ROBO_NO_CURSO, fim
     return inicio, fim
 
@@ -7349,7 +7426,7 @@ def na_madrugada(config, agora=None):
     if curso_o_dia_todo():
         return True
     momento = _agora(agora)
-    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22))
+    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22), momento)
     if inicio <= 0 and fim >= 24:
         return False
     minutos = momento.hour * 60 + momento.minute
@@ -7389,7 +7466,7 @@ def resto_da_madrugada(config, agora=None):
         return max(0, TEMPO_DA_VEZ - int((momento - _comeco_da_vez).total_seconds()))
     if not na_madrugada(config, momento):
         return 0
-    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22))
+    inicio, fim = horario_do_robo(config.get("robo_inicio", 8), config.get("robo_fim", 22), momento)
     segundos = momento.hour * 3600 + momento.minute * 60 + momento.second
     if segundos >= fim * 3600:
         return 24 * 3600 - segundos + _fim_da_madrugada(inicio) * 60
@@ -8941,7 +9018,7 @@ def pode_comecar_a_noite(agora=None):
     (P403 1), e nunca com o celular pedido entre as aulas (P348 2): a vez seguinte espera a leitura do robô, e a do
     explorar do Claude, também uns minutos depois dela (explorar_ha_pouco).
     """
-    return (CURSO_EM_ANDAMENTO and not pedido_entre_as_aulas() and not explorar_ha_pouco(agora)
+    return (em_andamento(agora) and not pedido_entre_as_aulas() and not explorar_ha_pouco(agora)
             and na_madrugada(db.ler_config("shopee_video", {}) or {}, agora)
             and disco_usado() < LIMITE_DO_DISCO
             and (video_por_gravar() is not None or aula_por_gravar() is not None
@@ -9257,6 +9334,20 @@ def _guardar_a_pagina_da_videoaula(d, posicao, numero, pausa, vigiar):
     return "", (posicao, numero) if na_aula(d, posicao, numero, pausa) else None
 
 
+def _guardar_so_a_pagina(d, posicao, numero, pausa, vigiar, ja_aberta=False):
+    """
+    A videoaula já vista noutro curso do site (repetida_de), sem gravar o vídeo: aberta como a da vez, com o celular mudo e sem o
+    gravador, pausada, e a página dela guardada. (ficou guardada ou não tinha nada escrito?, os números dela, o porquê de não ter ficado).
+    """
+    tipo, porque = abrir_a_aula_da_vez(d, posicao, numero, pausa, vigiar, ja_aberta=ja_aberta)
+    if not tipo:
+        return False, {}, porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
+    pausar_o_que_toca(d, pausa)
+    pasta, info = guardar_a_aula_sem_video(d, posicao, numero, pausa, vigiar, tipo=PAGINA_DA_VIDEOAULA)
+    pronta = bool(pasta) or info["problema"] == PAGINA_VAZIA
+    return pronta, info, "" if pronta else info["problema"]
+
+
 def _aula_de_antes_na_tela(d, posicao, numero, aberta, pausa, vigiar=None):
     """
     Antes da gravação, com o celular mudo e sem o gravador: a da vez (da 2ª em diante) abre pelo Próximo da de antes,
@@ -9332,7 +9423,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
     trava = trava or celular_robo.trava
     conectado = conectado or celular_robo.conectado
     reconectar = reconectar or celular_robo.reconectar_sozinho
-    if not CURSO_EM_ANDAMENTO:
+    if not em_andamento():
         return "sem curso por gravar"
     # Começada esta vez, o painel para de ligar outra (vez_seguinte_logo).
     _anotar(seguinte_logo=False, explorar_acabou_em="")
@@ -9366,7 +9457,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
         print(f"aulas de fora dos cursos novos: não foram remarcadas ({type(e).__name__})")
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
-    gravadas = metade = falhas = sem_video = sem_player = videos_gravados = 0
+    gravadas = metade = falhas = sem_video = sem_player = videos_gravados = repetidas = 0
     motivo = SEM_AULA_POR_GRAVAR
     aberta, pular, com_caso, voltas, videos_pulados, listas_lidas = None, set(), False, 0, set(), set()
     try:
@@ -9453,7 +9544,8 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 break
             posicao, numero = da_vez
             segundos = video[1].get("segundos") if video else lista_do_curso(posicao)[numero - 1].get("segundos")
-            fora = aula_fora_da_madrugada(segundos)
+            repetida = repetida_de(posicao, numero)
+            fora = aula_fora_da_madrugada(None if repetida else segundos)
             if fora:
                 motivo = fora
                 break
@@ -9542,6 +9634,11 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                         guias.contar(d, NA_AULA_DE_ANTES, posicao, numero)
                         if not aberta:
                             fim = porque if porque in PARADAS_DA_AULA else f"a aula não abriu ({porque})"
+                        elif repetida:
+                            guardada, info, fim = _guardar_so_a_pagina(d, posicao, numero, pausa, vigiar,
+                                                                       ja_aberta=aberta == (posicao, numero))
+                            aberta_na_gravacao = bool(info)
+                            aberta = (posicao, numero) if guardada and na_aula(d, posicao, numero, pausa) else None
                         else:
                             destino = os.path.join(PASTA_DAS_GRAVACOES, f"{_agora():%Y%m%d-%H%M%S}.mkv")
                             ja_aberta = aberta == (posicao, numero)
@@ -9612,6 +9709,15 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 videos_pulados.add(numero)
                 anotar_a_tentativa_do_video(numero)
                 continue
+            if guardada and repetida:
+                anotar_a_aula_gravada(posicao, numero, sem_video=True, repetida=repetida)
+                sem_video, repetidas = sem_video + 1, repetidas + 1
+                falhas = sem_player = 0
+                deu = "sem nada escrito embaixo" if info["problema"] else descrever_a_aula_guardada(info)
+                registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, SO_A_PAGINA,
+                                             f"{qual_aula(posicao, numero)}: o vídeo é o da aula {repetida[1]} do curso "
+                                             f"{repetida[0]}; {deu}", ok=True)
+                continue
             if guardada:
                 # Um documento ou um texto, guardado com a página (pedidos do Rafael de 23/11/2026:
                 # DECISOES.md, Trabalho com o Claude).
@@ -9676,6 +9782,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
         parada = f"{parada} (quem pediu: {estado_da_noite().get('pedido_por') or '?'})"
     resumo = (f"{gravadas} aula(s) gravada(s), {ajudante.guardadas} guardada(s), {metade} pela metade, "
               f"{sem_video} sem vídeo guardada(s)"
+              + (f", {repetidas} dela(s) com o vídeo já visto noutro curso" if repetidas else "")
               + (f", {videos_gravados} vídeo(s) do YouTube gravado(s)" if videos_gravados else "")
               + f"; parou: {parada}")
     registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_NOITE, "concluída", resumo, ok=not ajudante.problema)

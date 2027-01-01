@@ -2435,7 +2435,7 @@ class SiteDoCurso(CelularDoVolume):
     O dedo segurado num link da página abre o menu do Chrome, com o endereço no alto e o "Copiar endereço do link", que
     o põe na área de transferência (enderecos: o endereço de cada link pelo texto; sem_a_copia: o menu sem a cópia). O
     endereço aberto pelo Android (am start) abre a página do link numa guia nova (em duas telas: a 2ª depois de rolar),
-    ou o app do Telegram (o link do t.me, com app_do_telegram), e a tecla voltar fecha a guia (o Chrome sai da frente)
+    ou o app do Telegram (o endereço curto, com app_do_telegram), e a tecla voltar fecha a guia (o Chrome sai da frente)
     ou sai do app (links_abertos: os endereços abertos; toques_longos: onde o dedo foi segurado). carregando: em
     quantas leituras da tela a página do link mostra só a tela de carregamento do site. avisos_no_link: a página do
     link abre tampada pela propaganda do app e pelo aviso de cookies ("cookies") ou por um Aceitar sem cookie
@@ -3073,7 +3073,7 @@ class SiteDoCurso(CelularDoVolume):
             elif self.link_baixa_vazio:
                 self.na_frente, self.transferencias = CHROME, True
                 self.baixados.append(("/sdcard/Download/.pending-1700-pagina.bin", 0))
-            elif self.app_do_telegram and "t.me/" in endereco:
+            elif self.app_do_telegram and "curto.exemplo.com/" in endereco:
                 self.na_frente = TELEGRAM
             else:
                 self.folha_aberta = self.folha_no_link
@@ -3128,7 +3128,7 @@ class SiteDoCurso(CelularDoVolume):
 
 
 # Os endereços dos links das páginas de mentira (domínios inventados) e o app do Telegram.
-ENDERECOS_DOS_LINKS = {"Clique aqui e entre no grupo": "https://t.me/+grupoDeTeste",
+ENDERECOS_DOS_LINKS = {"Clique aqui e entre no grupo": "https://curto.exemplo.com/grupoDeTeste",
                        "Planilha de apoio": "https://docs.exemplo.com/planilha-de-apoio"}
 TELEGRAM = "org.telegram.messenger"
 
@@ -3855,11 +3855,11 @@ def test_o_link_de_dentro_do_documento_da_aula_e_aberto_como_o_da_pagina(bm, mon
     site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
     site.conteudo_do_pdf = _pdf_com_links(b"https://docs.exemplo.pro/d/dia01",
                                           b"http://quebrado/https:/docs.exemplo.pro/d/dia01",
-                                          b"https://t.me/+grupoDeTeste")
+                                          b"https://curto.exemplo.com/grupoDeTeste")
     assert cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA) == (
         True, "aula sem vídeo guardada: 1 tela(s), 5 linha(s), 1 link(s) e 2 do documento (2 aberto(s)), "
               "1 quebrado(s) no documento, documento de 2 KB, sem comentário (a aba não apareceu)")
-    assert site.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+    assert site.links_abertos == ["https://curto.exemplo.com/grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
     assert site.toques_fora == [] and site.na_frente == CHROME
     (pasta,) = os.listdir(tmp_path / "aulas")
     pasta = os.path.join(tmp_path / "aulas", pasta)
@@ -3867,7 +3867,7 @@ def test_o_link_de_dentro_do_documento_da_aula_e_aberto_como_o_da_pagina(bm, mon
         texto = arquivo.read()
     assert ("\nLinks do documento da aula:\n- link do documento 1: https://docs.exemplo.pro/d/dia01\n"
             "- link do documento 2: http://quebrado/https:/docs.exemplo.pro/d/dia01"
-            f"{cursos_robo.ENDERECO_QUEBRADO}\n- link do documento 3: https://t.me/+grupoDeTeste\n") in texto
+            f"{cursos_robo.ENDERECO_QUEBRADO}\n- link do documento 3: https://curto.exemplo.com/grupoDeTeste\n") in texto
     with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
         assert arquivo.read().startswith("https://docs.exemplo.pro/d/dia01\n")
     with open(os.path.join(pasta, "aula.json"), encoding="utf-8") as arquivo:
@@ -3890,7 +3890,7 @@ def test_o_link_ja_lido_inteiro_noutra_aula_nao_e_lido_de_novo(bm, monkeypatch, 
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", raiz)
     primeira = _aula_de_documento_com_links()
     pasta, info = cursos_robo.guardar_a_aula_sem_video(primeira, 5, 7, **SEM_ESPERA)
-    assert primeira.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+    assert primeira.links_abertos == ["https://curto.exemplo.com/grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
     assert (info["links_abertos"], info["links_ja_lidos"]) == (2, 0)
     memoria = db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {})
     assert len(memoria) == 2 and {(lido["curso"], lido["aula"]) for lido in memoria.values()} == {(5, 7)}
@@ -3911,13 +3911,13 @@ def test_o_link_ja_lido_inteiro_noutra_aula_nao_e_lido_de_novo(bm, monkeypatch, 
     # O teste de dia (a aula 0 do curso 0) lê todos os links, sem a memória.
     teste = _aula_de_documento_com_links()
     assert cursos_robo.curso_no_explorar(teste, "guardar", **SEM_ESPERA)[0]
-    assert teste.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+    assert teste.links_abertos == ["https://curto.exemplo.com/grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
     # A aula que leu o link mandada refazer lê de novo, e a que só apontou para ela também.
     cursos_robo.conferir_as_aulas(5, [7], vistas=False)
     assert db.ler_config(cursos_robo.CHAVE_DOS_LINKS_LIDOS, {}) == {}
     refeita = _aula_de_documento_com_links()
     cursos_robo.guardar_a_aula_sem_video(refeita, 5, 9, **SEM_ESPERA)
-    assert refeita.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
+    assert refeita.links_abertos == ["https://curto.exemplo.com/grupoDeTeste", "https://docs.exemplo.pro/d/dia01"]
 
 
 def test_a_memoria_dos_links_guarda_so_a_leitura_que_chegou_ao_fim_e_vale_7_dias(bm, tmp_path):
@@ -3980,7 +3980,7 @@ def test_o_endereco_do_link_vem_do_menu_do_chrome_sem_abrir_a_pagina():
     # dedo segurado no link abre o menu do Chrome, e o "Copiar endereço do link" o põe na área de transferência.
     site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True)
     site.copiado = "o que estava copiado antes"
-    assert cursos_robo.endereco_do_link(site, (414, 1942), SEM_ESPERA["pausa"]) == "https://t.me/+grupoDeTeste"
+    assert cursos_robo.endereco_do_link(site, (414, 1942), SEM_ESPERA["pausa"]) == "https://curto.exemplo.com/grupoDeTeste"
     assert site.menu_do_link is None and site.voltas_da_pagina == 0 and site.links_abertos == []
     # O dedo fica mais que o toque longo mais lento da acessibilidade do Android (1,5 s): o padrão do uiautomator2,
     # 0,5 s, não abriria o menu com ele.
@@ -4008,27 +4008,27 @@ def test_a_pagina_do_link_e_guardada_sem_tocar_em_nada_e_a_aula_volta(bm, monkey
     ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
     (pasta,) = os.listdir(tmp_path / "aulas")
     pasta = os.path.join(tmp_path / "aulas", pasta)
-    assert ok and site.links_abertos == ["https://t.me/+grupoDeTeste"] and site.toques_fora == []
+    assert ok and site.links_abertos == ["https://curto.exemplo.com/grupoDeTeste"] and site.toques_fora == []
     assert site.pagina_do_link is None and site.na_frente == CHROME and site.barra_em_foco is False
     with open(os.path.join(pasta, "link_01.txt"), encoding="utf-8") as arquivo:
         texto = arquivo.read()
-    assert texto.startswith("https://t.me/+grupoDeTeste\n")
+    assert texto.startswith("https://curto.exemplo.com/grupoDeTeste\n")
     assert "Texto do começo da página" in texto and "Rodapé da página" in texto
     # Só o que é da página: sem as notificações e a barra de status do celular, nem a barra do Chrome.
     pagina = texto.split("\n\n", 1)[1]
-    assert "Notificação" not in pagina and "Bateria" not in pagina and "t.me/+grupoDeTeste" not in pagina
+    assert "Notificação" not in pagina and "Bateria" not in pagina and "curto.exemplo.com/grupoDeTeste" not in pagina
     assert {"link_01_tela_01.jpg", "link_01_tela_02.jpg"} <= set(os.listdir(pasta))
     with open(os.path.join(pasta, "links.json"), encoding="utf-8") as arquivo:
         (link,) = json.load(arquivo)
     assert (link["texto"], link["telas"], link["app"], link["voltou"], link["problema"]) == (
         "Clique aqui e entre no grupo", 2, "chrome", True, "")
     with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
-        assert "Clique aqui e entre no grupo: https://t.me/+grupoDeTeste; 2 tela(s)" in arquivo.read()
+        assert "Clique aqui e entre no grupo: https://curto.exemplo.com/grupoDeTeste; 2 tela(s)" in arquivo.read()
 
 
 def test_o_link_que_abre_o_telegram_fica_com_uma_tela_dele_sem_nenhum_toque(bm, monkeypatch, tmp_path):
-    # O link do grupo que abre o app do Telegram: uma tela dele, sem rolar e sem tocar em nada (nunca o "Entrar no
-    # grupo" por conta própria), e a tecla voltar devolve o Chrome com a aula.
+    # O endereço curto que leva ao app do Telegram (o convite escrito por inteiro nem é aberto): uma tela dele, sem rolar
+    # e sem tocar em nada (nunca o "Entrar no grupo" por conta própria), e a tecla voltar devolve o Chrome com a aula.
     monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
     site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, app_do_telegram=True)
     ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
@@ -4134,7 +4134,7 @@ def test_o_link_que_so_baixa_um_arquivo_traz_o_arquivo_sem_ler_a_lista_de_transf
     with open(os.path.join(pasta, "texto.txt"), encoding="utf-8") as arquivo:
         assert cursos_robo.SO_BAIXOU in arquivo.read()
     # O arquivo que veio conta como o link lido inteiro: a aula seguinte com o mesmo link não o baixa de novo.
-    assert cursos_robo._lido_inteiro({**link, "endereco": "https://t.me/+grupoDeTeste"})
+    assert cursos_robo._lido_inteiro({**link, "endereco": "https://curto.exemplo.com/grupoDeTeste"})
 
 
 def test_o_link_tomado_por_download_sem_nada_chegar_anota_o_que_estava_na_pasta_e_a_frente(bm, monkeypatch, tmp_path):
@@ -4396,7 +4396,7 @@ def test_o_documento_do_google_do_link_e_lido_na_foto_ate_o_fim(bm, monkeypatch,
                         lambda caminho: f"Parte {site.tela_do_link + 1} do documento" if site.no_documento else "")
     ok, _resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
     assert ok and site.avisos_fechados == ["AGORA NÃO"] and site.toques_fora == [] and site.na_frente == CHROME
-    assert site.links_abertos == ["https://t.me/+grupoDeTeste", "https://docs.google.com/document/d/teste/edit"]
+    assert site.links_abertos == ["https://curto.exemplo.com/grupoDeTeste", "https://docs.google.com/document/d/teste/edit"]
     (pasta,) = os.listdir(tmp_path / "aulas")
     pasta = os.path.join(tmp_path / "aulas", pasta)
     with open(os.path.join(pasta, "link_02.txt"), encoding="utf-8") as arquivo:
@@ -4706,6 +4706,21 @@ def test_o_link_que_nao_e_pagina_da_internet_so_fica_anotado(bm, monkeypatch, tm
     with open(os.path.join(tmp_path / "aulas", pasta, "links.json"), encoding="utf-8") as arquivo:
         assert json.load(arquivo)[0]["problema"] == cursos_robo.NAO_E_PAGINA
     assert site.links_abertos == []
+
+
+@pytest.mark.parametrize("endereco, porque", [
+    ("https://t.me/+grupo", "convite de grupo: nunca aberto"), ("https://forms.gle/abc", "formulário: nunca aberto"),
+    ("https://api.whatsapp.com/send?phone=1", "conversa do WhatsApp: nunca aberta")])
+def test_o_link_que_pede_algo_a_conta_dele_so_fica_anotado(bm, monkeypatch, tmp_path, endereco, porque):
+    # A 1ª aula do curso 8 (31/12/2026) só tem dois convites de grupo, e o robô abriu o Telegram do Rafael nos dois.
+    monkeypatch.setattr(cursos_robo, "PASTA_DAS_AULAS", str(tmp_path / "aulas"))
+    site = SiteDoCurso([AULA_DE_DOCUMENTO], no_alto=True, app_do_telegram=True,
+                       enderecos={"Clique aqui e entre no grupo": endereco})
+    ok, resumo = cursos_robo.curso_no_explorar(site, "guardar", **SEM_ESPERA)
+    assert ok and "1 link(s) (0 aberto(s))" in resumo and site.links_abertos == [] and site.na_frente == CHROME
+    (pasta,) = os.listdir(tmp_path / "aulas")
+    with open(os.path.join(tmp_path / "aulas", pasta, "texto.txt"), encoding="utf-8") as arquivo:
+        assert f"- Clique aqui e entre no grupo: {endereco}; {porque}\n" in arquivo.read()
 
 
 def test_o_mesmo_endereco_achado_duas_vezes_abre_uma_vez_so(monkeypatch, tmp_path):
@@ -7444,6 +7459,31 @@ def test_o_curso_achado_depois_so_entra_na_fila_com_a_lista(bm, monkeypatch):
     assert cursos_robo.guardar_a_primeira_aula(8, AULAS_DO_SITE[0][2])
 
 
+def test_a_aula_repetida_e_a_de_mesmo_nome_e_mesma_duracao_no_segundo_ja_vista(bm, monkeypatch):
+    # O curso 8 (31/12/2026) repete 65 vídeos dos outros cursos do site; a data muda de lugar no nome de um deles.
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 8, 9))
+    aulas = [("Aula um", 300, "https://escola.exemplo.pro/m/lessons/aaa111"),
+             ("01.04.2026 - Como vender mais", 7340, "https://escola.exemplo.pro/m/lessons/bbb222"),
+             ("Boas-vindas", None, "https://escola.exemplo.pro/m/lessons/ccc333"),
+             ("Aula quatro", 120, "https://escola.exemplo.pro/m/lessons/ddd444")]
+    _lista_no_mapa(4, aulas)
+    _lista_no_mapa(8, [("AULA UM.", 300, aulas[0][2]), ("Como vender mais - 01.04.2026", 7340, aulas[1][2]),
+                       ("Boas vindas", None, aulas[2][2]), ("Aula quatro", 121, aulas[3][2])])
+    # Sem o check, nenhuma é tomada por já vista.
+    assert [cursos_robo.repetida_de(8, numero) for numero in (1, 2, 3, 4)] == [None] * 4
+    cursos_robo.conferir_as_aulas(4, range(1, 5))
+    # A página de texto e a de 1 s a mais seguem como novas; o curso de sempre nunca é repetido.
+    assert [cursos_robo.repetida_de(8, numero) for numero in (1, 2, 3, 4)] == [(4, 1), (4, 2), None, None]
+    assert cursos_robo.repetida_de(4, 1) is None and cursos_robo.repetida_de(cursos_robo.CURSO_DO_YOUTUBE, 1) is None
+    # A que o Claude manda gravar vai inteira, e a lista lida de novo não perde a marca da que já teve a página guardada.
+    cursos_robo.conferir_as_aulas(8, [1], vistas=False)
+    assert cursos_robo.repetida_de(8, 1) is None
+    cursos_robo.anotar_a_aula_gravada(8, 2, sem_video=True, repetida=(4, 2))
+    lista = cursos_robo.lista_do_curso(8)
+    cursos_robo.guardar_a_lista(8, [{chave: aula[chave] for chave in ("modulo", "nome", "segundos")} for aula in lista])
+    assert cursos_robo.lista_do_curso(8)[1][cursos_robo.REPETIDA] == "4:2"
+
+
 def test_as_regravacoes_esperam_a_lista_de_todo_curso_e_o_curso_em_andamento(bm, monkeypatch):
     monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 5))
     monkeypatch.setattr(cursos_robo, "REGRAVAR_DEPOIS_DO_CURSO", {4: "1-2"})
@@ -8544,6 +8584,47 @@ def test_a_noite_guarda_tambem_a_pagina_de_cada_videoaula(noite_do_curso):
     assert site.links_abertos == ["https://docs.exemplo.com/planilha-de-apoio"] * 3 and site.toques_fora == []
 
 
+def _curso_que_repete(monkeypatch):
+    """O curso 8, de três videoaulas, com a 1ª e a 3ª iguais às do curso 4, que o Claude já viu; a 2ª é nova."""
+    monkeypatch.setattr(cursos_robo, "ORDEM_DOS_CURSOS", (4, 8))
+    aulas, modulos = [aula for aula in AULAS_DA_LISTA if aula is not AULA_DE_DOCUMENTO], [("Comece por aqui", 3)]
+    _lista_no_mapa(4, aulas, modulos, retomada=2)
+    cursos_robo.conferir_as_aulas(4, (1, 3))
+    _lista_no_mapa(8, aulas, modulos, retomada=2)
+    cursos_robo.conferir_as_aulas(4, (2,))
+    cursos_robo._mudar_o_curso(4, lambda curso: cursos_robo._a_aula(curso, 2, lambda aula: aula.update(segundos=599)))
+    return _curso_da_noite(aulas, modulos, retomada=2, texto_na_videoaula=True)
+
+
+def test_o_video_ja_visto_noutro_curso_nao_e_gravado_de_novo_e_a_pagina_dele_e_guardada(noite_do_curso, monkeypatch):
+    site = _curso_que_repete(monkeypatch)
+    resumo = noite_do_curso(site, AjudanteNaHora())
+    assert resumo.startswith("1 aula(s) gravada(s), 1 guardada(s), 0 pela metade, 2 sem vídeo guardada(s), 2 dela(s) com "
+                             "o vídeo já visto noutro curso; parou: ")
+    assert noite_do_curso.gravadas == ["Aula dois"]
+    # A página das três vai ao Claude, com o texto e os links, e o que ficou na lista diz de que aula é o vídeo.
+    assert [nome[-8:] for nome in sorted(os.listdir(cursos_robo.PASTA_DAS_AULAS))] == ["c08-a001", "c08-a002", "c08-a003"]
+    assert [aula.get(cursos_robo.REPETIDA) for aula in cursos_robo.lista_do_curso(8)] == ["4:1", None, "4:3"]
+    assert [(linha[0], linha[1].split(";")[0]) for linha in _registro_das_aulas() if linha[0] == cursos_robo.SO_A_PAGINA] == [
+        (cursos_robo.SO_A_PAGINA, "curso 8, aula 1: o vídeo é o da aula 1 do curso 4"),
+        (cursos_robo.SO_A_PAGINA, "curso 8, aula 3: o vídeo é o da aula 3 do curso 4")]
+    assert site.toques_fora == [] and site.volumes_das_telas == [0] * 9
+
+
+def test_o_robo_que_pede_o_celular_na_pagina_da_repetida_a_deixa_na_fila(noite_do_curso, monkeypatch):
+    site, pedidos = _curso_que_repete(monkeypatch), []
+    guardar = cursos_robo.guardar_a_aula_sem_video
+
+    def cortada(d, posicao, numero, pausa, vigiar=None, tipo=None):
+        pedidos.append(numero)
+        return guardar(d, posicao, numero, pausa, vigiar, tipo=tipo)
+    monkeypatch.setattr(cursos_robo, "guardar_a_aula_sem_video", cortada)
+    monkeypatch.setattr(cursos_robo, "pediram_o_celular", lambda inicio: bool(pedidos))
+    resumo = noite_do_curso(site, AjudanteNaHora())
+    assert resumo.startswith("0 aula(s) gravada(s)") and "parou: o robô pediu o celular" in resumo
+    assert cursos_robo.proxima_aula() == (8, 1) and os.listdir(cursos_robo.PASTA_DAS_AULAS) == []
+
+
 def test_o_robo_que_pede_o_celular_na_pagina_da_videoaula_para_a_noite_com_a_aula_gravada(noite_do_curso, monkeypatch):
     # Pedido o celular enquanto a página é lida, a noite para, e a aula gravada inteira vale (a página pela metade sai).
     _lista_no_mapa(4)
@@ -9031,6 +9112,17 @@ def test_o_teste_de_dia_recusa_a_madrugada_o_curso_sem_lista_e_a_aula_sem_video(
     assert teste_de_dia(site) == (False, "de madrugada, quem grava as aulas é a noite")
     assert not cursos_robo.curso_no_explorar(site, "gravar:12", **SEM_ESPERA)[0]
     assert not cursos_robo.curso_no_explorar(site, "gravar:12:1", **SEM_ESPERA)[0]
+
+
+def test_o_teste_de_dia_com_o_curso_o_dia_todo_so_recusa_a_madrugada_de_verdade(teste_de_dia, monkeypatch, relogio):
+    # 31/12/2026: com o celular no curso o dia todo, toda hora contava como madrugada, e o teste nunca gravava.
+    _lista_no_mapa(4)
+    monkeypatch.setattr(cursos_robo, "curso_o_dia_todo", lambda *a: True)
+    monkeypatch.setattr(cursos_robo, "_madrugada_agora", lambda: True)
+    relogio("20:45")
+    assert teste_de_dia(_curso_da_noite())[1].startswith("aula 1 do curso 4 gravada inteira")
+    relogio("02:10")
+    assert teste_de_dia(_curso_da_noite()) == (False, "de madrugada, quem grava as aulas é a noite")
 
 
 def test_o_robo_que_pede_o_celular_no_teste_de_dia_tem_o_celular_na_hora(teste_de_dia):

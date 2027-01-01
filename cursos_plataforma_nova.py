@@ -2559,20 +2559,12 @@ def passo_no_explorar(d, partes, pausa):
 TELAS_DA_PUBLICACAO = 40
 SEM_O_TEXTO = "a página da publicação não mostrou texto"
 LINK = re.compile(r"https?://\S+")
-CONVITE_DE_GRUPO = re.compile(r"^https?://(?:t\.me|telegram\.me|chat\.whatsapp\.com)/", re.I)
-CONVITE_NAO_ABERTO = " (convite de grupo: nunca aberto)"
 # Os links do texto da aula, também os que só têm nome ("... CLIQUE AQUI"), que levam ao que ela pede: o livro, a planilha,
 # o site. A leitura só via o endereço escrito por extenso, e nenhum era aberto. Pedido do Rafael, vendo no celular a aula que
 # manda ler um livro (25/12/2026, às 16h13): "ela pede pra ler o livro , eu acredito q ela disponibilizou, pode ler o livro"
 # (DECISOES.md, Trabalho com o Claude). Cada um é aberto como na plataforma de antes, só para ver (cursos_robo.abrir_o_link),
-# antes do play. Nunca são abertos os que pedem algo à conta dele (o convite de grupo, a conversa do WhatsApp e o formulário)
-# nem outra aula da própria plataforma.
-CONVERSA_DO_WHATSAPP = re.compile(r"^https?://(?:wa\.me|(?:api|web)\.whatsapp\.com)/", re.I)
-FORMULARIO = re.compile(r"^https?://(?:forms\.gle|docs\.google\.com/forms)/", re.I)
-# O convite para vender o próprio curso: a página dele manda um código ao e-mail do Rafael cada vez que abre (27/12/2026).
-CADASTRO_DE_AFILIADO = re.compile(r"^https?://[^/]+/(?:\S*/)?join/affiliate(?:/|$)", re.I)
-NUNCA_ABERTOS = ((CONVITE_DE_GRUPO, CONVITE_NAO_ABERTO), (CONVERSA_DO_WHATSAPP, " (conversa do WhatsApp: nunca aberta)"),
-                 (FORMULARIO, " (formulário: nunca aberto)"), (CADASTRO_DE_AFILIADO, " (cadastro de afiliado: nunca aberto)"))
+# antes do play. Nunca são abertos os que pedem algo à conta dele (cursos_robo.NUNCA_ABERTOS: o convite de grupo, a conversa
+# do WhatsApp, o formulário e o cadastro de afiliado) nem outra aula da própria plataforma.
 OUTRA_AULA_DO_SITE = " (outra aula da plataforma: não aberta)"
 CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "EditText")
 
@@ -2729,10 +2721,11 @@ def aula_na_frente(xml):
 
 
 def porque_nao_abrir(endereco):
-    """O porquê de o link ficar só anotado (NUNCA_ABERTOS, a outra aula do site), ou ""."""
+    """O porquê de o link ficar só anotado (cursos_robo.NUNCA_ABERTOS, a outra aula do site), ou ""."""
     if CAMINHO_DA_AULA.fullmatch(cursos_robo._sem_o_https(endereco or "")):
         return OUTRA_AULA_DO_SITE
-    return next((porque for forma, porque in NUNCA_ABERTOS if forma.match(endereco or "")), "")
+    porque = cursos_robo.nunca_aberto(endereco)
+    return f" ({porque})" if porque else ""
 
 
 def _abrir_os_links_da_aula(d, pasta, links, pausa, vigiar, numero, indice, momento, na_aula=aula_na_frente):

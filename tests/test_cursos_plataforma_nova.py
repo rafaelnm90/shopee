@@ -1615,6 +1615,45 @@ def test_o_painel_liga_a_vez_para_ler_a_lista_do_curso_seguinte(bm, monkeypatch)
     assert nova.aula_por_gravar() is None and cursos_robo.pode_comecar_a_noite()
 
 
+def test_a_aula_que_so_abre_depois_do_curso_acorda_a_madrugada_sozinha(bm, monkeypatch):
+    """
+    Pedido do Rafael (31/12/2026, 16h00): com o curso terminado, as aulas que a plataforma só solta em 23/01 são gravadas sozinhas na
+    madrugada de 24/01, sem parar as postagens do dia.
+    """
+    from datetime import datetime
+    import time_machine
+    monkeypatch.setattr(cursos_robo, "CURSO_EM_ANDAMENTO", False)
+    monkeypatch.setattr(cursos_robo, "aula_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "curso_sem_a_lista", lambda mapa=None: None)
+    monkeypatch.setattr(cursos_robo, "video_por_gravar", lambda pular=(): None)
+    monkeypatch.setattr(cursos_robo, "disco_usado", lambda caminho=None: 20)
+    bm.db.salvar_config("shopee_video", {"robo_inicio": 0, "robo_fim": 24})
+    vista = {"modulo": "M", "nome": "Um", "segundos": 300, "tipo": nova.VIDEO, "gravada_em": "2026-12-30 10:00:00",
+             "vista_em": "2026-12-30 12:00:00"}
+    abre = {"modulo": "M", "nome": "Dois", "segundos": None, "tipo": nova.VIDEO, nova.PRESA_ATE: "2027-01-23 10:55:00"}
+    bm.db.salvar_config(cursos_robo.CHAVE_DO_MAPA, {"cursos": {
+        str(numero): {"produto": f"Curso {numero}", "lista": [vista, abre] if numero == 30 else [vista]} for numero in nova.ORDEM}})
+
+    def em(momento):
+        return time_machine.travel(datetime.strptime(momento, "%Y-%m-%d %H:%M").replace(tzinfo=bm.fuso_horario), tick=False)
+    for momento, grava in (("2027-01-10 01:00", False), ("2027-01-23 23:30", False), ("2027-01-24 00:05", True), ("2027-01-24 03:50", False),
+                           ("2027-01-24 15:00", False), ("2027-01-25 01:00", True), ("2027-02-01 01:00", False)):
+        with em(momento):
+            assert cursos_robo.pode_comecar_a_noite() is grava, momento
+            assert not cursos_robo.curso_o_dia_todo()
+    # Enquanto falta uma delas, o robô começa às 4h, como em todo curso; o resto do dia é dele, e nos outros dias, o dia todo.
+    for momento, horario in (("2027-01-20 15:00", (0, 24)), ("2027-01-24 15:00", (4, 24))):
+        with em(momento):
+            assert cursos_robo.horario_do_robo(0, 24) == horario, momento
+    # A do explorar do Claude, para ver o site, também só nessas madrugadas.
+    with em("2027-01-24 01:00"):
+        assert cursos_robo.em_andamento() and nova.aula_por_gravar() == (30, 2)
+    # Gravada, a madrugada seguinte volta a ser do robô.
+    cursos_robo._mudar_o_curso(30, lambda dados: dados["lista"][1].update(gravada_em="2027-01-24 02:10:00"))
+    with em("2027-01-25 01:00"):
+        assert not cursos_robo.pode_comecar_a_noite() and cursos_robo.horario_do_robo(0, 24) == (0, 24)
+
+
 def test_a_lista_do_curso_seguinte_espera_as_aulas_que_faltam_do_curso_da_vez(bm):
     _curso_22_sem_a_lista()
     nova.guardar_a_lista(21, [{"modulo": "Começo", "nome": "Aula um", "segundos": 60, "tipo": nova.VIDEO},
@@ -2164,7 +2203,7 @@ def test_a_publicacao_e_guardada_com_as_telas_o_texto_e_o_convite_so_anotado(bm,
     assert pasta and info["tipo"] == cursos_robo.SEM_VIDEO and info["telas"] == len(site.fotos) >= 2
     texto = open(os.path.join(pasta, "texto.txt"), encoding="utf-8").read()
     assert "Um parágrafo da publicação." in texto and "O fim do texto." in texto and "Concluir" not in texto
-    assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto
+    assert "https://t.me/+convite (convite de grupo: nunca aberto)" in texto
     assert json.load(open(os.path.join(pasta, "aula.json"), encoding="utf-8"))["links"] == 1
 
 
@@ -2615,7 +2654,7 @@ def test_o_texto_embaixo_do_video_vai_ao_claude_e_a_pagina_volta_ao_player(bm, m
     assert texto.startswith("Copie e mande para quem comentou:\nOi! Obrigada por comentar")
     # Nada do que toda página tem: o título, o módulo, a data, os botões e o tempo do player.
     assert not any(fixo in texto for fixo in ("Aula um", "Conteúdo 1", "Publicado", "Próximo", "Concluir", "0:00"))
-    assert "https://t.me/+convite" + nova.CONVITE_NAO_ABERTO in texto and len(fotos) >= 2
+    assert "https://t.me/+convite (convite de grupo: nunca aberto)" in texto and len(fotos) >= 2
     info = json.load(open(pastas / pasta / "aula.json", encoding="utf-8"))
     assert info["tipo"] == cursos_robo.PAGINA_DA_VIDEOAULA and (info["curso"], info["aula"]) == (21, 1)
     # De volta ao alto, na mesma aula, sem tocar em nada.
@@ -2754,7 +2793,7 @@ def test_o_clique_aqui_de_cada_tela_e_segurado_mesmo_sozinho_nela(monkeypatch, t
 
 
 @pytest.mark.parametrize("endereco, porque", [
-    ("https://t.me/+abc", nova.CONVITE_NAO_ABERTO), ("https://wa.me/5511?text=oi", " (conversa do WhatsApp: nunca aberta)"),
+    ("https://t.me/+abc", " (convite de grupo: nunca aberto)"), ("https://wa.me/5511?text=oi", " (conversa do WhatsApp: nunca aberta)"),
     ("https://api.whatsapp.com/send?phone=1", " (conversa do WhatsApp: nunca aberta)"),
     ("https://forms.gle/abc", " (formulário: nunca aberto)"), ("https://docs.google.com/document/d/abc/edit", ""),
     ("https://painel.exemplo.com/join/affiliate/abc", " (cadastro de afiliado: nunca aberto)"), ("https://exemplo.com/affiliate", ""),

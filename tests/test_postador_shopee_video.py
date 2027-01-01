@@ -511,6 +511,20 @@ def test_passo_desconhecido_nao_toca_em_nada(capsys):
     assert aparelho.comandos == [] and "passo desconhecido: publicar" in capsys.readouterr().out
 
 
+def test_o_tocar_se_houver_segue_sem_a_janela_e_toca_com_ela(capsys):
+    """31/12/2026, 20h: a página de um tutorial abriu uma vez com a janela "Continuar na web" e outra sem ela."""
+    aparelho = Aparelho()
+    assert ps.explorar("tocar-se:Continuar na web; voltar", aparelho) is True
+    assert aparelho.toques == [] and aparelho.teclas == ["back"]
+    assert "não está na tela: segue" in capsys.readouterr().out
+    com_ela = Aparelho(TELA_EU.replace("</hierarchy>", '<node text="Continuar na web" class="android.widget.TextView" '
+                                       'bounds="[400,300][600,340]" clickable="true" /></hierarchy>'))
+    assert ps.explorar("tocar-se:Continuar na web; voltar", com_ela) is True
+    assert com_ela.toques == [(500, 320)]
+    # O que nunca é tocado continua recusado, também assim.
+    assert ps.explorar("tocar-se:Postar; voltar", Aparelho()) is False
+
+
 def test_para_no_primeiro_passo_que_falha(capsys):
     aparelho = Aparelho()
     assert ps.explorar("tocar:Botão que não existe; voltar", aparelho) is False
