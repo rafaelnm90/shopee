@@ -365,6 +365,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   página dele no Brasil, e em outros países sabia: o código do título é o mesmo em todos. Por isso a página que falta aqui sai da de
   outro país, a que mais deles dão, com o endereço daqui. Ela só completa o Abrir: dizer que o título está no streaming continua com o
   TMDB e com o que a API diz do Brasil.
+- Da mesma pergunta: no Claro tv+, que essa API não cobre, o Abrir caía sempre na tela inicial. Por isso o servidor acha a página pela busca
+  do próprio site. O Claro tem uma página para cada canal que passa o filme, e ela vence: vale a do canal que vem para todos, depois a dos
+  canais da TV, a dos vendidos à parte e, por último, a da loja, que é de alugar. Dos que ele quer ver, o servidor cuida com o app fechado e
+  troca a página quando ela vence. Sem nenhuma, o Abrir vai à busca do Claro com o nome escrito, que também vai copiado.
 
 ## Onde fica cada coisa
 
@@ -375,6 +379,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/episodios_novos.js`: a conferência diária das séries que ainda podem ter episódio, uma a cada batida do relógio, a
   partir das 10h de Brasília, e de novo às 22h a que solta à noite o do dia: o que saiu entra na lista, e, se não havia mais nada
   dela para ver, o celular avisa.
+- `servidor/claro.js`: a página de um título no Claro tv+, pela busca do site de lá. A que foi achada fica na tabela `no_claro` até vencer,
+  e o relógio a põe nos títulos da lista, um por minuto.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
 - `servidor/ajudante.js`: o ajudante que olha as TVs, pelo lado de quem sabe das coisas: o que a pessoa foi ver, o que responder
   a cada olhada e os avisos que ele mostra.
@@ -520,6 +526,15 @@ Os endereços dos episódios ficam no navegador por 7 dias ou, da série que aca
 isso dá umas 500 consultas por mês, contra umas 2.000 de quando o título que não está em lugar nenhum era perguntado a cada 4 dias; com mais
 de 500 títulos guardados, os prazos crescem com eles. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e
 o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
+
+As páginas do Claro tv+ saem da busca do site dele, que responde a qualquer visitante. O `robots.txt` de lá não fecha nada aos robôs e pede 5
+segundos entre um pedido e outro, e os termos de uso não falam deles (vistos em 01/01/2027). São dois pedidos por título, o da busca e o das
+fichas do que ela achou, e, no filme, mais um, para o prazo das versões dele. Só o endereço fica guardado, por um mês ou até a página vencer;
+a que não existe, por uma semana. O relógio cuida de um título por minuto e, sem nada a fazer, olha a lista de novo em 15. A busca pede os
+parâmetros também num cabeçalho, o `x-querystring`, mostra o nome às vezes em inglês e às vezes chama um filme de série; o nome certo, o tipo,
+o ano e os canais estão nas fichas, e o prazo, nos detalhes delas. Dos 18 títulos de uma lista de verdade, ela achou 16, e os outros dois, que lá têm outro nome ou não aparecem na busca, foram para o `paginas.js`. Alguns que
+o TMDB diz estar na assinatura, lá só se alugam. O site aponta o aplicativo do Claro no Android como o dono desses endereços
+(`/.well-known/assetlinks.json`), mas só um celular com ele mostra aonde cada um leva.
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o

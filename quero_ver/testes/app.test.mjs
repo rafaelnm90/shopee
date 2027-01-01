@@ -1758,6 +1758,83 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("no Claro tv+, o Abrir cai na página do título que está na tela, e a dos da lista o servidor já deixa pronta", async (casa, abrir) => {
+    const { mundo } = casa;
+    mundo.mudar = { 157336: { 8: [484] }, 27205: { 8: [], 9: [484] }, 346698: { 8: [484] }, 1184918: { 8: [484] }, 129: { 8: [484] }, 496243: { 8: [484] } };
+    const doClaro = (id, title, ano) => ({ id, title, type: "movie", ano, canais: [{ name: "HBO", hasLive: true }] });
+    let chegar;
+    mundo.claro = new Promise((pronto) => (chegar = () => pronto([
+      doClaro(3001, "Interestelar", 2014), doClaro(3002, "A Origem", 2010), doClaro(3003, "Robô Selvagem", 2024), doClaro(3004, "A Viagem de Chihiro", 2001),
+      doClaro(3005, "Parasita", 2019),
+    ])));
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, contexto, botao, elo } = c;
+    await contexto.route("https://www.clarotvmais.com.br/**", (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
+    await primeiraVez(c, { assina: ["Claro tv+"] });
+    const pedidos = () => mundo.pedidos.filter((p) => p.startsWith("GET /api/claro/")).map((p) => decodeURIComponent(p.slice("GET /api/claro/".length)));
+    const daBusca = async (nome) => {
+      await pagina.getByRole("searchbox").fill(nome);
+      await elo(new RegExp(`^${nome}`)).first().click();
+      await pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
+    };
+    const linha = pagina.locator(".onde li", { hasText: "Claro tv+" });
+    const naPagina = async (id, nome) => assert.equal(await elo(`Abrir ${nome} em Claro tv+`).getAttribute("href"), `https://www.clarotvmais.com.br/filme/${id}`);
+
+    await daBusca("Interestelar");
+    await linha.getByText("Você assina · achando a página…").waitFor();
+    // A procura nos outros lugares acaba antes, e o Claro continua sendo esperado.
+    await pagina.waitForTimeout(700);
+    assert.match(await linha.innerText(), /achando a página…/);
+    chegar();
+    await linha.getByText("Você assina", { exact: true }).waitFor();
+    await naPagina("interestelar/3001", "Interestelar");
+    await botao("Voltar").click();
+    await daBusca("A Origem");
+    await linha.getByText("Para alugar ou comprar", { exact: true }).waitFor();
+    await naPagina("a-origem/3002", "A Origem");
+    await botao("Voltar").click();
+    // Este não está lá com o nome dele: o Abrir vai à busca, com o nome escrito e também copiado.
+    await daBusca("Barbie");
+    await linha.getByText("Você assina · abre na busca").waitFor();
+    await pagina.getByText("O nome também vai copiado: se a busca do Claro tv+ abrir vazia, é só colar.").waitFor();
+    assert.equal(await elo("Abrir Barbie em Claro tv+").getAttribute("href"), "https://www.clarotvmais.com.br/busca?q=Barbie");
+    await c.fiscalizar("ficha que abre na busca do Claro");
+    const [janela] = await Promise.all([contexto.waitForEvent("page"), elo("Abrir Barbie em Claro tv+").click()]);
+    await janela.close();
+    assert.equal(await pagina.evaluate(() => navigator.clipboard.readText()), "Barbie");
+    await botao("Voltar").click();
+    // O que já foi visto não é pedido de novo.
+    await daBusca("Interestelar");
+    await naPagina("interestelar/3001", "Interestelar");
+    assert.deepEqual(pedidos(), ["movie/157336?nome=Interestelar&original=Interstellar&ano=2014", "movie/27205?nome=A+Origem&original=Inception&ano=2010", "movie/346698?nome=Barbie&original=Barbie&ano=2023"]);
+    await botao("Quero ver", pagina.locator("#ficha")).first().click();
+    await botao("Voltar").click();
+
+    // Com o app aberto ou fechado, o servidor acha a página dos que estão na lista, e ela vem com eles.
+    await porNaLista(c, "Robô Selvagem", "A Viagem de Chihiro");
+    await tudoSalvo(pagina);
+    for (let minuto = 0; minuto < 2; minuto++) await mundo.relogio(Date.now() + minuto * 60_000);
+    await pagina.reload();
+    for (const [nome, id] of [["Robô Selvagem", "robo-selvagem/3003"], ["A Viagem de Chihiro", "a-viagem-de-chihiro/3004"], ["Interestelar", "interestelar/3001"]]) {
+      await elo(new RegExp(`^${nome},`), pagina.getByRole("list", { name: "Para ver" })).click();
+      await linha.getByText("Você assina", { exact: true }).waitFor();
+      await naPagina(id, nome);
+      await botao("Voltar").click();
+    }
+    assert.equal(pedidos().length, 3);
+
+    // No sorteio, a do que saiu e o servidor ainda não procurou vem na hora.
+    await porNaLista(c, "Parasita");
+    await elo("Sortear").click();
+    await pagina.locator("[aria-label=Sorteio]").getByLabel("Gênero", { exact: true }).selectOption({ label: "Comédia" });
+    await pagina.getByText("1 título no sorteio", { exact: true }).waitFor();
+    await botao("Sortear").click();
+    await pagina.locator('a[href="https://www.clarotvmais.com.br/filme/parasita/3005"]').waitFor();
+    assert.equal(await elo("Abrir Claro tv+").getAttribute("href"), "https://www.clarotvmais.com.br/filme/parasita/3005");
+    assert.equal(pedidos().length, 4);
+    await c.fechar();
+  });
+
   naCasa("com a chave dos links diretos, o Abrir cai na página do que já estava na lista e do que sai no sorteio", async (casa, abrir) => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, contexto, botao, elo } = c;

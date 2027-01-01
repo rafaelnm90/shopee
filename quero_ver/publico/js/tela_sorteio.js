@@ -19,7 +19,7 @@ import { cartazesDaFita, daParaVer, escolhasDeAno, filtrar, jaEstreou, lugaresDe
 import { generosDe } from "./generos.js";
 import { abrirMistura, botaoDoAutomatico } from "./mistura_na_tela.js";
 import { desistirDaTv, naTv, recadoDaTv } from "./na_tv.js";
-import { acharPaginas, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, temporadaDe } from "./nucleo.js";
+import { acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, temporadaDe } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, chaveDoAleatorio, conhecidos, eloParaVer, explicar, lembrar, letreiro, ondeFicou, quandoSai, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
 import { mesmoTopico } from "./titulo.js";
@@ -430,7 +430,7 @@ export function criarTelaSorteio() {
   function saiuEste(t) {
     sairam.add(t.id);
     guardarOsQueSairam(sairam);
-    acharPaginas([t]);
+    acharPaginasDeste(t);
     botao.hidden = false;
     botao.lastChild.textContent = "Sortear outro";
   }
@@ -618,7 +618,7 @@ export function criarTelaSorteio() {
       if (aleatorio) doAcaso.tirar(saiu[0]);
       perguntarPor(saiu[0]);
       // Com a página achada enquanto a fita corre, o Abrir já aparece indo direto a ela.
-      acharPaginas([saiu[0]]);
+      acharPaginasDeste(saiu[0]);
       topo.escrever({ nome: "Hoje tem...", baixo: "Procurando na prateleira" });
       await correr(titulos, aindaVale);
       if (!aindaVale()) return;

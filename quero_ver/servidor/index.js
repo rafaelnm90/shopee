@@ -25,6 +25,7 @@ import { TABELAS_DAS_LEITURAS, anotarADepuracao } from "./a_fundo.js";
 import { TABELAS_DO_AJUDANTE, abriu, ajudanteDo, ajudantes, comoVai, convidar, desligar, foiVerNaTv, ligar, olhou, sair, tocou } from "./ajudante.js";
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
+import { TABELAS_DO_CLARO, cuidarDoClaro, paginaNoClaro } from "./claro.js";
 import { chegouOEndereco } from "./entrega.js";
 import { conferirEpisodios } from "./episodios_novos.js";
 import { lerAFoto, verATela } from "./foto.js";
@@ -87,6 +88,7 @@ const TABELAS = [
   ...TABELAS_DOS_AVISOS,
   ...TABELAS_DO_AJUDANTE,
   ...TABELAS_DAS_LEITURAS,
+  ...TABELAS_DO_CLARO,
   ...TABELAS_DAS_SINOPSES,
 ];
 
@@ -433,6 +435,17 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   return responder({ desde, parados });
 }
 
+/** A página de um título ("movie/438631") no Claro tv+, que o app pede pelo nome, com o original, e pelo ano: {link}. */
+async function noClaro(titulo, busca, ambiente) {
+  const quem = { nome: busca.get("nome"), original: busca.get("original"), ano: Number(busca.get("ano")) };
+  if (!quem.nome || !quem.ano) throw new Recusa(400, "pedido");
+  const link = await paginaNoClaro(ambiente, comum(ambiente), titulo, quem).catch((erro) => {
+    console.error("página do Claro não achada:", erro.message);
+    throw new Recusa(502, "fora");
+  });
+  return responder({ link });
+}
+
 /** A sinopse em português de um título ("tv/711"): no GET, a que já está guardada; no POST, a que a IA escreve com os artigos que o celular leu. */
 async function sinopse(pedido, titulo, ambiente) {
   const banco = comum(ambiente);
@@ -582,6 +595,8 @@ async function atender(pedido, ambiente, aplicativo) {
   if (titulo) return links(titulo, { falta: (url.searchParams.get("falta") || "").split(",").filter(Boolean), video: pede("video"), estreia: pede("estreia") }, ambiente);
   const serie = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/(tv\/\d{1,9})\/episodios$/)?.[1];
   if (serie) return linksDosEpisodios(serie, pede("acabou"), ambiente);
+  const doClaro = pedido.method === "GET" && url.pathname.match(/^\/api\/claro\/((?:movie|tv)\/\d{1,9})$/)?.[1];
+  if (doClaro) return noClaro(doClaro, url.searchParams, ambiente);
   throw new Recusa(404, "sumiu");
 }
 
@@ -604,5 +619,6 @@ export const montar = (arquivos, aplicativo = null) => ({
     await prepararBanco(banco);
     await mandarAvisos(banco, gaveta, scheduledTime);
     await conferirEpisodios(banco, gaveta, async (caminho, params) => (await comAChaveDele(ambiente, caminho, new URLSearchParams(params))).json(), scheduledTime);
+    await cuidarDoClaro(ambiente, comum(ambiente), gaveta, scheduledTime);
   },
 });

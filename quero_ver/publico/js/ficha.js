@@ -11,7 +11,7 @@ import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
-import { acharPaginas, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
+import { acharPaginasDeste, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
 import { contando, depoisDaTv, duvidaDe, naTv } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
 import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, prateleira } from "./pecas.js";
@@ -57,7 +57,7 @@ export function criarFicha(raiz, { aoFechar }) {
     const meu = id;
     relogio = setTimeout(() => {
       const t = meu === id && doTitulo();
-      if (t) acharPaginas([t]);
+      if (t) acharPaginasDeste(t);
     }, estado.fonte?.automatica || estado.titulos.has(meu) ? 0 : TEMPO_DE_PASSAR);
   }
 
@@ -139,8 +139,9 @@ export function criarFicha(raiz, { aoFechar }) {
     else if (t.onde) partes.push(h("p", null, t.estreia > hoje() ? `Ainda não estreou: sai ${noDia(t.estreia)}.` : "Não está em nenhum streaming do Brasil agora."));
     else if (situacao === "carregando") partes.push(h("p", { class: "apoio" }, "Conferindo os streamings…"));
     else partes.push(h("p", { class: "apoio" }, vendoOnde(t) ? "Vendo onde está…" : "Ainda não sei onde está."));
-    if (!procurandoPagina(t) && (lista.length ? lista : pagos).some((s) => caminhoNoServico(s, nomeLaFora(t))?.como === "inicio"))
-      partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
+    const caminhos = procurandoPagina(t) ? [] : (lista.length ? lista : pagos).map((s) => caminhoNoServico(s, nomeLaFora(t)));
+    if (caminhos.some((c) => c?.como === "inicio")) partes.push(h("p", { class: "apoio" }, "Onde abre na tela inicial, o nome vai copiado: é só colar na busca."));
+    else if (caminhos.some((c) => c?.colar)) partes.push(h("p", { class: "apoio" }, "O nome também vai copiado: se a busca do Claro tv+ abrir vazia, é só colar."));
     if (lista.length && pagos.length) partes.push(h("p", { class: "apoio" }, `Para alugar ou comprar: ${pagos.map((s) => s.nome).join(", ")}.`));
     const tv = naTv(t);
     const parou = t.tipo === "filme" && ondeParou(t);

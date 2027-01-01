@@ -79,7 +79,9 @@ test("a página de um título em cada streaming: a de outro país vira a daqui, 
     ["hbomax", "https://www.netflix.com/title/70136120", null],
     ["disney", "https://www.disneyplus.com/pt-br/franchise/os-simpsons", null],
     ["claro", "https://www.clarotvmais.com.br/filme/duna/2386254", "https://www.clarotvmais.com.br/filme/duna/2386254"],
+    ["claro", "https://www.clarotvmais.com.br/series-programa-de-tv/dark/1002004?canal=x", "https://www.clarotvmais.com.br/series-programa-de-tv/dark/1002004"],
     ["claro", "https://www.clarotvmais.com.br/filmes/duna", null],
+    ["claro", "https://www.clarotvmais.com.br/busca?q=duna", null],
     ["mercadoplay", "https://play.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef/player?origin=x", "https://play.mercadolivre.com.br/assistir/salt/ef36c8856e794d1d907223580502cdef"],
     // Cada país tem o próprio site, e o código, que é o título, é o mesmo em todos.
     ["mercadoplay", "https://play.mercadolibre.com.mx/ver/agente-salt/ef36c8856e794d1d907223580502cdef", "https://play.mercadolivre.com.br/assistir/agente-salt/ef36c8856e794d1d907223580502cdef"],
@@ -106,6 +108,8 @@ test("o Abrir vai à página do título; sem ela, à busca do streaming; sem bus
   assert.deepEqual(caminhoNoServico({ s: "hbomax", canal: "Prime Video" }, "Duna"), { href: "https://www.primevideo.com/search?phrase=Duna", como: "busca" });
   // O site do NetMovies escreve o nome da busca com hífen no lugar do espaço e _ no lugar da barra.
   assert.deepEqual(caminhoNoServico({ s: "x-netmovies" }, "Fahrenheit 9/11"), { href: "https://www.netmovies.com.br/search/Fahrenheit-9_11", como: "busca" });
+  // O site do Claro aceita o nome no endereço, mas o aplicativo pode abrir a busca vazia: ele também vai copiado.
+  assert.deepEqual(caminhoNoServico({ s: "claro" }, "Duna & Cia"), { href: "https://www.clarotvmais.com.br/busca?q=Duna%20%26%20Cia", como: "busca", colar: true });
   assert.deepEqual(caminhoNoServico({ s: "x-oldflix" }, "Duna"), { href: "https://oldflix.com.br/", como: "inicio" });
   assert.equal(caminhoNoServico({ s: "x-ninguem-conhece" }, "Duna"), null, "sem saber o endereço, não há para onde abrir");
   assert.deepEqual(caminhoNoServico({ s: "x-ninguem-conhece", canal: "Apple TV" }, "Duna"), { href: "https://tv.apple.com/br/search?term=Duna", como: "busca" });
@@ -125,6 +129,19 @@ test("as páginas conferidas valem para o nome em português e para o original, 
   assert.equal(paginaConferida(servicoPeloNome("HBO Max Amazon Channel"), { tipo: "filme", titulo: "Conclave" }), null, "o canal do Prime Video não abre na HBO Max");
   const noMercado = paginaConferida(servicoPeloNome("Mercado Play"), { tipo: "filme", titulo: "Um Príncipe em Nova York", original: "Coming to America", ano: 1988 });
   assert.equal(noMercado, "https://play.mercadolivre.com.br/assistir/um-principe-em-nova-york/e1e7c8907eda47bfbecba388a4544c50");
+  // No Claro, esta série se chama como o primeiro livro, e a busca de lá não a acha pelo nome daqui.
+  const noClaro = paginaConferida(servicoPeloNome("Claro tv+"), { tipo: "serie", titulo: "Harry Potter", original: "Harry Potter", ano: 2026 });
+  assert.equal(noClaro, "https://www.clarotvmais.com.br/series-programa-de-tv/harry-potter-e-a-pedra-filosofal/1017748440");
+});
+
+test("a página do Claro tv+ é pedida com o nome, o original e o ano, e só vale a que é de um título de lá", async () => {
+  const pedidos = [];
+  let link = "https://www.clarotvmais.com.br/filme/duna/2002";
+  const { fonte } = doTmdb({ porClaro: async ({ tipo, tmdb, titulo, original, ano }) => (pedidos.push([tipo, tmdb, titulo, original, ano]), link) });
+  const duna = { id: "filme-438631", tipo: "filme", tmdb: 438631, titulo: "Duna", original: "Dune", ano: 2021 };
+  assert.equal(await fonte.noClaro(duna), link);
+  assert.deepEqual(pedidos, [["filme", 438631, "Duna", "Dune", 2021]]);
+  for (link of [null, "https://www.clarotvmais.com.br/", "https://claro.exemplo.invalid/filme/duna/2002"]) assert.equal(await fonte.noClaro(duna), null);
 });
 
 test("o ano separa a refilmagem da obra com o mesmo nome", () => {

@@ -280,6 +280,16 @@ const CONFERIDAS = {
       "oz/79bae9458817400ebfd6acfe6e8c0ea0": [1997, "Oz"],
     },
   },
+  // Os que a busca do Claro, por onde o servidor acha os outros, não devolve, ou chama pelo nome da temporada. Estes não vencem.
+  claro: {
+    casa: "https://www.clarotvmais.com.br/",
+    filme: {
+      "filme/as-aventuras-de-tintim/1710624": [2011, "The Adventures of Tintin", "As Aventuras de Tintim"],
+    },
+    serie: {
+      "series-programa-de-tv/harry-potter-e-a-pedra-filosofal/1017748440": [2026, "Harry Potter"],
+    },
+  },
 };
 
 /** As obras da tabela, uma por página: {s, tipo, ano, nomes, endereco}. */

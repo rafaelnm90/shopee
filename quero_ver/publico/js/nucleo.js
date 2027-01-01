@@ -548,7 +548,11 @@ export function comPaginas(t) {
   return { ...t, ...comOsDosLinks(onde, { deGraca, naAssinatura }), deGracaAte, paginasEm: em };
 }
 
-export const procurandoPagina = (t) => procurando.has(t.id);
+/** Os títulos de que a página do Claro tv+ está sendo pedida, e os de que ela já foi, nesta abertura do app. */
+const pedindoNoClaro = new Set();
+const jaPedidosNoClaro = new Set();
+
+export const procurandoPagina = (t) => procurando.has(t.id) || pedindoNoClaro.has(t.id);
 
 /** O que o servidor diz dos links diretos. Com uma chave nova, o que foi procurado antes dela é procurado de novo. */
 export function ligarLinks(links) {
@@ -586,7 +590,7 @@ export async function acharPaginas(titulos) {
       procurando.delete(t.id);
       if (!achadas) continue;
       const { links = {}, faltou, deGraca, naAssinatura, deGracaAte } = achadas.get(t.id) || {};
-      paginas.set(t.id, { links: { ...linksDe(t), ...links }, em: faltou ? undefined : Date.now(), deGraca, naAssinatura, deGracaAte });
+      paginas.set(t.id, { links: { ...paginas.get(t.id)?.links, ...linksDe(t), ...links }, em: faltou ? undefined : Date.now(), deGraca, naAssinatura, deGracaAte });
       if (estado.titulos.has(t.id) && !(faltou && !Object.keys(links).length)) guardar(comPaginas(estado.titulos.get(t.id)), { sozinho: true });
     }
     mudou();
@@ -594,6 +598,26 @@ export async function acharPaginas(titulos) {
     if (!achadas) return;
   }
 }
+
+/** Pede ao servidor a página do Claro tv+ de um título que ainda está sem ela. */
+async function pedirNoClaro(titulo) {
+  const t = comPaginas(titulo);
+  const falta = [...ondeVer(t), ...ondeAlugar(t)].some((s) => quemAbre(s) === "claro" && !s.link);
+  if (!estado.fonte?.noClaro || !t.tmdb || !falta || pedindoNoClaro.has(t.id) || jaPedidosNoClaro.has(t.id)) return;
+  pedindoNoClaro.add(t.id);
+  mudou();
+  const claro = await estado.fonte.noClaro(t).then((link) => (jaPedidosNoClaro.add(t.id), link), () => null);
+  pedindoNoClaro.delete(t.id);
+  if (claro) {
+    const deAntes = paginas.get(t.id);
+    paginas.set(t.id, { ...deAntes, links: { ...deAntes?.links, claro } });
+    if (estado.titulos.has(t.id)) guardar(comPaginas(estado.titulos.get(t.id)), { sozinho: true });
+  }
+  mudou();
+}
+
+/** As páginas do título que está na tela. A do Claro é só dele: da lista, quem cuida dela é o servidor (servidor/claro.js). */
+export const acharPaginasDeste = (t) => Promise.all([acharPaginas([t]), pedirNoClaro(t)]);
 
 /** As páginas do que a pessoa quer ver, para já estarem prontas quando ela escolher. */
 export const acharPaginasDaLista = () => acharPaginas(lista().filter((t) => t.estado === "quero"));

@@ -10,7 +10,8 @@ import { normalizar } from "./base.js";
 
 /**
  * A ordem é a dos botões quando ainda não se sabe o que a pessoa assina. `artigo` é o que vai antes do nome numa frase.
- * `busca` recebe o título já codificado; o serviço que não aceita o nome no endereço da busca abre no `inicio`.
+ * `busca` recebe o título já codificado; o serviço que não aceita o nome no endereço da busca abre no `inicio`. `colar` é o que aceita no
+ * site, mas pode abrir no aplicativo sem ele: o nome também vai copiado.
  */
 export const SERVICOS = [
   { id: "netflix", nome: "Netflix", artigo: "a", cor: "#c11119", tinta: "#ffffff", casa: /netflix/i, busca: (t) => `https://www.netflix.com/search?q=${t}` },
@@ -22,7 +23,7 @@ export const SERVICOS = [
   { id: "paramount", nome: "Paramount+", artigo: "o", cor: "#0b57e0", tinta: "#ffffff", casa: /^paramount/i, inicio: "https://www.paramountplus.com/br/search/" },
   { id: "crunchyroll", nome: "Crunchyroll", artigo: "a", cor: "#f47521", tinta: "#1c0a00", casa: /crunchyroll/i, busca: (t) => `https://www.crunchyroll.com/pt-br/search?q=${t}` },
   { id: "telecine", nome: "Telecine", artigo: "o", cor: "#8c1230", tinta: "#ffffff", casa: /telecine/i, busca: (t) => `https://globoplay.globo.com/busca/?q=${t}` },
-  { id: "claro", nome: "Claro tv+", artigo: "o", cor: "#c8201a", tinta: "#ffffff", casa: /^claro/i, inicio: "https://www.clarotvmais.com.br/" },
+  { id: "claro", nome: "Claro tv+", artigo: "o", cor: "#c8201a", tinta: "#ffffff", casa: /^claro/i, busca: (t) => `https://www.clarotvmais.com.br/busca?q=${t}`, colar: true },
   { id: "mubi", nome: "MUBI", artigo: "a", cor: "#f2efe6", tinta: "#001489", casa: /^mubi/i, inicio: "https://mubi.com/pt/br" },
   { id: "looke", nome: "Looke", artigo: "o", cor: "#5b2a86", tinta: "#ffffff", casa: /^looke/i, inicio: "https://www.looke.com.br/" },
   { id: "mercadoplay", nome: "Mercado Play", artigo: "o", cor: "#ffe600", tinta: "#23285f", casa: /^mercado ?play/i, inicio: "https://play.mercadolivre.com.br/" },
@@ -168,8 +169,8 @@ const PAGINAS = {
     endereco: ([, qual]) => `https://mubi.com/pt/br/films/${qual}`, exemplo: "https://mubi.com/pt/br/films/NOME",
   },
   claro: {
-    site: /(^|\.)clarotvmais\.com\.br$/, titulo: /^\/(filme\/[\w~-]+\/\d+)(?=\/|$)/,
-    endereco: ([, qual]) => `https://www.clarotvmais.com.br/${qual}`, exemplo: "https://www.clarotvmais.com.br/filme/NOME/NÚMERO",
+    site: /(^|\.)clarotvmais\.com\.br$/, titulo: /^\/((?:filme|series-programa-de-tv)\/[\w~-]+\/\d+)(?=\/|$)/,
+    endereco: ([, qual]) => `https://www.clarotvmais.com.br/${qual}`, exemplo: "https://www.clarotvmais.com.br/filme/NOME/NÚMERO (ou /series-programa-de-tv/)",
   },
   mercadoplay: {
     // Cada país tem o próprio site, e em espanhol o assistir é ver. O título é o código do fim: o nome pode vir em outra língua.
@@ -226,7 +227,7 @@ export const buscaNoJustWatch = (titulo) => `https://www.justwatch.com/br/busca?
 export function caminhoNoServico(servico, titulo) {
   if (servico.link) return { href: servico.link, como: "pagina" };
   const quem = quemAbre(servico);
-  const { busca, inicio } = POR_ID.get(quem) || OUTROS[quem] || {};
-  if (busca) return { href: busca(encodeURIComponent(titulo)), como: "busca" };
+  const { busca, inicio, colar } = POR_ID.get(quem) || OUTROS[quem] || {};
+  if (busca) return { href: busca(encodeURIComponent(titulo)), como: "busca", ...(colar && { colar }) };
   return inicio ? { href: inicio, como: "inicio" } : null;
 }
