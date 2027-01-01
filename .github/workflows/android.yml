@@ -52,8 +52,9 @@ jobs:
   android:
     runs-on: ubuntu-latest
     # O explorar espera até 15 min o robô soltar o celular (ESPERA_DO_CELULAR), e a lista de um curso longo leva uns
-    # 12 min: os dois juntos passavam dos 25 min (24/11/2026).
-    timeout-minutes: 50
+    # 12 min. A ligação que acaba antes não para o explorar: ele segue no servidor até o último passo, com o celular
+    # ocupado e sem dizer aqui o que fez (01/01/2027, três listas lidas que pareciam perdidas).
+    timeout-minutes: 95
     steps:
       - name: Baixar o código (só para o ajudante do celular)
         if: inputs.acao == 'instalar-ajudante'
@@ -78,10 +79,12 @@ jobs:
           host: ${{ secrets.ORACLE_HOST }}
           username: ${{ secrets.ORACLE_USER }}
           key: ${{ secrets.ORACLE_SSH_KEY }}
-          command_timeout: 45m
+          command_timeout: 90m
           envs: PASSOS,TS_KEY,APK_B64
           script: |
             cd ~/shopee
+            # Cada passo aparece aqui na hora em que acaba, e não só quando o Python enche a saída.
+            export PYTHONUNBUFFERED=1
             if [ "${{ inputs.acao }}" = "explorar" ]; then
               venv/bin/python3 postador_shopee_video.py --explorar "$PASSOS"
             elif [ "${{ inputs.acao }}" = "explorar-celular" ]; then

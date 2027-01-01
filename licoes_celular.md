@@ -592,6 +592,11 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     pela metade. **Regra:** o campo que um dia zera, some ou troca de texto sozinho (os pontos no 1º dia do trimestre, um contador vazio, uma
     lista sem nada) precisa da tela desse dia na leitura. Antes de a data chegar, perguntar o que a tela mostra quando não há nada a mostrar,
     e, sem saber, deixar o caso com a tela guardado, como o que trouxe esta (`pontos_de_penalidade`, `SEM_PONTOS`).
+104. **A ligação que acaba não para o que está rodando no servidor (01/01/2027, 9h25).** O explorar passou dos 45 min da ligação do GitHub, e o log
+    acabou em erro, sem dizer nada das listas de dois cursos. Elas tinham sido lidas e guardadas: o programa seguiu sozinho até o último passo, com
+    o celular ocupado, e a leitura seguinte repetiu as duas. **Regra:** antes de repetir um passo comprido que acabou por tempo, ver no mapa a hora
+    em que cada coisa foi guardada (`lista_em`), e se o celular ainda está com ele. Desde então, a ligação espera 90 min, e cada passo aparece no
+    log na hora em que acaba.
 
 ## O que deu certo e vale repetir
 
