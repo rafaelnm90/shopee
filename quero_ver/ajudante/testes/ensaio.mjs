@@ -521,6 +521,15 @@ function temAsTeclas(teclas) {
   const lugares = teclas.map((tecla) => tela.find(({ texto }) => texto === tecla));
   return lugares.every((no) => no && Math.abs(no.direita - no.esquerda - (no.embaixo - no.alto)) <= 2);
 }
+/** O mesmo no cartão da TV, rolando até a linha delas caber na tela: a que o cartão cortasse não ficaria inteira em lugar nenhum. */
+async function oCartaoTemAsTeclas(teclas) {
+  await rolarAte(/^Ver em tempo real$/, 60);
+  for (let vez = 0; vez < 4 && !temAsTeclas(teclas); vez++) {
+    celular.shell("input swipe 500 1100 500 1400 600");
+    await esperar(800);
+  }
+  return temAsTeclas(teclas);
+}
 /** O aviso do que passa na TV, nos dois temas do celular, aberto e fechado. */
 async function conferirAsTeclas(aviso, teclas) {
   for (const [tema, noite] of [["escuro", "yes"], ["claro", "no"]]) {
@@ -820,13 +829,7 @@ if (ligou && TRECHO === "tempo") {
   const naFicha = (campo) => celular.shell(`run-as ${AJUDANTE} cat shared_prefs/ajudante.xml`).replaceAll("&quot;", '"').match(new RegExp(`"${campo}":"([^"]+)"`))?.[1];
   const naFrente = () => celular.shell("dumpsys activity activities | grep -m1 -i topResumedActivity");
   /** O que se toca na pergunta do Android, pelo nome que ele dá a cada coisa: os dizeres mudam de um Android para outro. */
-  const naPergunta = async (qual) => {
-    for (const fim = Date.now() + 20_000; Date.now() < fim; await esperar(700)) {
-      const no = celular.tela().find(({ id }) => qual.test(id));
-      if (no) return no;
-    }
-    throw new Error(`a pergunta do Android não mostrou ${qual}`);
-  };
+  const naPergunta = (qual) => celular.achar(({ id }) => qual.test(id), 20);
   const responder = async (qual) => celular.tocarEm(await naPergunta(qual));
   const NAO = /permission_(deny|no_upgrade)/;
   const SIM = /permission_allow_foreground/;
@@ -891,10 +894,9 @@ if (ligou && TRECHO === "tempo") {
       await ate(`a TV voltou a tocar (${vez})`, () => noTocador().estado === TOCANDO, 30);
     }
     await esperar(6000);
-    // O que fica embaixo delas: com ele à vista, a linha inteira está na tela.
-    await rolarAte(/^Ver em tempo real$/, 60);
+    const inteiras = await oCartaoTemAsTeclas(["Voltar", "Dar play", "Avançar"]);
     celular.foto("as teclas no cartão");
-    conferir("o cartão tem as teclas, inteiras", temAsTeclas(["Voltar", "Dar play", "Avançar"]), celular.escrito());
+    conferir("o cartão tem as teclas, inteiras", inteiras, celular.escrito());
     const { ponto } = noTocador();
     tocarSeguido(await rolarAte(/^Avançar$/, 60), 3);
     await ate("os três toques seguidos no avançar chegaram", () => noTocador().ponto === ponto + 90_000, 30);
@@ -918,9 +920,9 @@ if (ligou && TRECHO === "tempo") {
       await tocarRolando(/^Pausar ou dar play$/, 60);
       await ate("a TV voltou a tocar", () => noTocador().estado === TOCANDO, 30);
       await esperar(6000);
-      await rolarAte(/^Ver em tempo real$/, 60);
+      const inteiras = await oCartaoTemAsTeclas(["Voltar", "Pausar ou dar play", "Avançar"]);
       celular.foto("a tecla que pausa e toca");
-      conferir("o cartão tem as teclas, inteiras", temAsTeclas(["Voltar", "Pausar ou dar play", "Avançar"]), celular.escrito());
+      conferir("o cartão tem as teclas, inteiras", inteiras, celular.escrito());
       await tocarRolando(/^Pausar ou dar play$/, 60);
       await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
     } finally {
@@ -965,7 +967,10 @@ if (ligou && TRECHO === "tempo") {
     const { valor: crus } = await casa.banco.prepare("SELECT valor FROM segredos WHERE nome = 'tv-cru'").first();
     dizer("o que a TV respondeu:", JSON.parse(crus).at(-1));
     conferir("sem o convite no cartão", /\| Pausar \|/.test(celular.escrito()) && !/Ver em tempo real/.test(celular.escrito()), celular.escrito());
-    conferir("ela mesma já conta em qual Wi-Fi está", naFicha("wifi") === "AndroidWifi", naFicha("wifi"));
+    // A TV emulada do Android 13 em diante fica no cabo: não tem nome a contar, e o que o celular pôs continua ali.
+    const estado = tv.shell("cmd wifi status | grep connected");
+    const dela = estado.includes("not connected") ? undefined : "AndroidWifi";
+    conferir(`no cartão, o nome do Wi-Fi (${estado})`, naFicha("wifi") === dela && /\| Wi-Fi AndroidWifi \|/.test(celular.escrito()), naFicha("wifi"), celular.escrito());
   });
 
   if (lendo) await parte("as teclas do aviso e do cartão chegam à TV, e a conta vai junto", async () => {

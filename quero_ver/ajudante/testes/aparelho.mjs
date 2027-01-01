@@ -5,6 +5,11 @@ import { execFileSync } from "node:child_process";
 const comecou = Date.now();
 export const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 export const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou) / 1000)}s]`, ...o);
+/**
+ * O que tampa a tela sem ninguém pedir, e por onde se sai: o Android conta que algo dele demorou, porque a máquina emprestada às vezes se
+ * atrasa, e que, sem a localização, o celular perdido não se acha.
+ */
+const RECADOS = [[/não está respondendo$|isn't responding$/, /^(Aguarde|Wait)$/], [/^Sem acesso ao local$/, /^Fechar$/]];
 
 /** O aparelho, pelo nome que o adb lhe dá. */
 export function aparelho(nome) {
@@ -29,17 +34,16 @@ export function aparelho(nome) {
     }
   }
   const escrito = () => tela().map((no) => no.texto).filter(Boolean).join(" | ").slice(0, 1500);
-  /** Espera aparecer `oQue`, um pedaço do texto ou uma expressão, e devolve o lugar. */
+  /** Espera aparecer `oQue`, um pedaço do texto, uma expressão ou a função que o reconhece, e devolve o lugar. */
   async function achar(oQue, segundos = 40) {
+    const serve = typeof oQue === "function" ? oQue : ({ texto }) => (oQue instanceof RegExp ? oQue.test(texto) : texto.includes(oQue));
     for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {
       const agora = tela();
-      const no = agora.find(({ texto }) => (oQue instanceof RegExp ? oQue.test(texto) : texto.includes(oQue)));
+      const no = agora.find(serve);
       if (no) return no;
-      // A máquina emprestada às vezes se atrasa, e o Android tampa a tela para dizer que algo dele demorou.
-      if (agora.some(({ texto }) => /não está respondendo$|isn't responding$/.test(texto))) {
-        const espere = agora.find(({ texto }) => /^(Aguarde|Wait)$/.test(texto));
-        if (espere) await tocarEm(espere);
-      }
+      const [, saida] = RECADOS.find(([recado]) => agora.some(({ texto }) => recado.test(texto))) || [];
+      const sair = saida && agora.find(({ texto }) => saida.test(texto));
+      if (sair) await tocarEm(sair);
     }
     throw new Error(`${nome}: não apareceu ${oQue}`);
   }
