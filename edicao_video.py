@@ -4500,14 +4500,21 @@ def _falas(bruto):
     return falas
 
 
+def _segundos_da_ia(tempo):
+    """O tempo que a IA escreveu, em segundos: 5, 5.2, "5.2" ou "00:05" (minutos e segundos)."""
+    minutos, _dois_pontos, segundos = str(tempo).rpartition(":")
+    return float(segundos) + 60 * float(minutos or 0)
+
+
 def _trecho_da_fala(trecho):
     """(início, fim, texto) de um trecho da fala que a IA deu, se ele é certo: com o começo antes do fim e o
-    texto com as letras do português (o trecho com letra de outra língua sai); senão, None."""
+    texto com as letras do português (o trecho com letra de outra língua sai); senão, None. O começo vale também com o
+    nome que ela às vezes dá ao campo, "comeco"."""
     if not isinstance(trecho, dict):
         return None
     try:
-        inicio, fim = float(trecho.get("inicio")), float(trecho.get("fim"))
-    except (TypeError, ValueError):
+        inicio, fim = _segundos_da_ia(trecho.get("inicio", trecho.get("comeco"))), _segundos_da_ia(trecho.get("fim"))
+    except ValueError:
         return None
     texto = _so_letras(str(trecho.get("texto") or ""), 10 ** 6)
     if texto and fim > inicio >= 0 and not letras_fora_do_portugues(texto):
@@ -4607,8 +4614,11 @@ def _conferir_a_fala(video, textos):
 # pedidos de cima digam que canto não conta: num pedido com muitas tarefas, a IA escreveu o que ouviu. Por isso, todo
 # vídeo que fica com legendas passa por uma pergunta só sobre isso (PROMPT_DA_LETRA_CANTADA): só canto, as legendas
 # saem; canto e fala juntos, ficam só as da fala que essa resposta escreve (sem elas, nenhuma: na dúvida, a letra não
-# entra); sem canto, ficam como estão. Sem a resposta, ficam como estão, e o registro diz por quê.
+# entra); sem canto, ficam como estão. Sem a resposta, ficam como estão, e o registro diz por quê. A fala dessa resposta só
+# entra quando repete PARTE_DA_FALA das palavras da 1ª escuta: no vídeo do gabinete de 01/01/2027, de voz enrolada, a 1ª
+# ouviu três frases, e esta, um pedaço de uma; a legenda pela metade, ou do que ninguém entendeu, é pior do que nenhuma.
 # Pedido do Rafael (20/12/2026): DECISOES.md, Shopee Vídeo.
+PARTE_DA_FALA = 0.5
 PROCESSO_DA_LETRA_CANTADA = "edição do vídeo: letra cantada"
 SO_A_LETRA, LETRA_E_FALA, SEM_LETRA, LETRA_SEM_RESPOSTA = "só canto", "canto e fala", "sem canto", "sem resposta"
 PROMPT_DA_LETRA_CANTADA = (
@@ -4618,8 +4628,9 @@ PROMPT_DA_LETRA_CANTADA = (
     "\"fala\": true quando alguém fala no vídeo (conversando, explicando, mostrando o produto ou narrando), com a voz "
     "de quem aparece ou de quem narra sem aparecer; false quando ninguém fala. A letra cantada nunca é fala.\n"
     "Com canto e fala juntos, escreva as legendas só do que é falado, nunca da letra cantada, com a ortografia e a "
-    "acentuação certas: \"legendas\", a lista dos trechos na ordem, cada um com o começo e o fim em segundos desde o "
-    "começo do vídeo e o texto falado, palavra por palavra. Nos outros casos, \"legendas\": [].\n"
+    "acentuação certas: \"legendas\", a lista dos trechos na ordem, com todas as frases faladas do começo ao fim, cada um "
+    "com \"inicio\" e \"fim\", em segundos desde o começo do vídeo, e \"texto\", o que é falado, palavra por palavra. Nos "
+    "outros casos, \"legendas\": [].\n"
     "Responda só com um JSON, como {\"canto\": false, \"fala\": true, \"legendas\": []}."
 )
 
@@ -4627,8 +4638,8 @@ PROMPT_DA_LETRA_CANTADA = (
 def _sem_a_letra_cantada(video, textos):
     """
     O vídeo que fica com legendas da fala, conferido pela pergunta da letra cantada (PROMPT_DA_LETRA_CANTADA): só
-    canto, nenhuma legenda (e textos["so_canto"], para o porquê de legendas_da_fala); canto e fala, só as da fala; sem
-    canto ou sem a resposta, como estão. Muda textos e o devolve.
+    canto, nenhuma legenda (e textos["so_canto"], para o porquê de legendas_da_fala); canto e fala, só as da fala, quando
+    as duas escutas ouvem a mesma coisa (PARTE_DA_FALA); sem canto ou sem a resposta, como estão. Muda textos e o devolve.
     """
     legendas = textos.get("legendas")
     if not legendas or textos.get("legenda_no_video"):
@@ -4643,12 +4654,18 @@ def _sem_a_letra_cantada(video, textos):
         registro_processos.registrar("shopee_video", PROCESSO_DA_LETRA_CANTADA, SEM_LETRA, trechos, ok=True)
         return textos
     so_da_fala = (_legendas(dados.get("legendas")) or []) if fala else []
+    antes, agora = ([_palavra_simples(palavra) for _inicio, _fim, texto, *_tempos in lista for palavra in texto.split()]
+                    for lista in (legendas, so_da_fala))
+    iguais = len(_pares_com_o_som(antes, agora))
+    if iguais < PARTE_DA_FALA * len(antes):
+        so_da_fala = []
     textos["legendas"] = so_da_fala
     textos["com_canto"] = True
     if not so_da_fala:
         textos["so_canto"] = True
     registro_processos.registrar("shopee_video", PROCESSO_DA_LETRA_CANTADA, LETRA_E_FALA if fala else SO_A_LETRA,
-                                 f"{trechos}; {len(so_da_fala)} só da fala", ok=True)
+                                 f"{trechos}; {len(so_da_fala)} só da fala"
+                                 + (f", {iguais} de {len(antes)} palavra(s) iguais nas duas escutas" if fala else ""), ok=True)
     return textos
 
 
@@ -4657,6 +4674,9 @@ def _sem_a_letra_cantada(video, textos):
 # 1ª frase inteira. Por isso, as palavras de conteúdo que o reconhecimento de voz do servidor ouviu e a legenda não tem
 # (o_que_nao_bate) vão a uma pergunta só sobre elas (PROMPT_DA_LEGENDA_CONFERIDA), e a legenda nova só entra quando não
 # deixa mais palavras de fora do que a de antes: o reconhecimento também erra, e quem decide é a IA, ouvindo de novo. O
+# ponto em que as duas soam igual (MESMO_SOM) não vai à pergunta: ali quem errou foi o reconhecimento, e a IA, com o texto
+# dele na frente, copiava o erro (no vídeo do carregador de 01/01/2027, "que praticidade" virou "aqui para a cidade", e
+# "retráteis", "retrátas"); na resposta, a palavra copiada dele que soa como a de antes também volta à de antes. O
 # vídeo em que alguém canta fica de fora: nele, o reconhecimento ouve a letra da música, que nunca entra (20/12). O
 # registro diz como ficou, só com números. A legenda diz exatamente o que a voz diz: DECISOES.md, Shopee Vídeo.
 PROCESSO_DA_LEGENDA_CONFERIDA = "edição do vídeo: legenda conferida com a voz"
@@ -4665,6 +4685,7 @@ LEGENDA_MANTIDA, LEGENDA_SEM_RESPOSTA = "a de antes ficou", "sem resposta"
 LEGENDA_DO_ROTEIRO = "o texto da nossa narração"
 LETRAS_DE_CONTEUDO = 4          # a palavra ouvida com menos letras não conta: é a que o reconhecimento mais erra
 PARECIDA = 0.6                  # "comforto" e "conforto", "adquiro" e "adquire o": a mesma palavra, ouvida de outro jeito
+MESMO_SOM = 0.7                 # "que praticidade" e "aqui para a cidade": as mesmas letras, separadas noutras palavras
 MAXIMO_DE_PONTOS = 6
 PROMPT_DA_LEGENDA_CONFERIDA = (
     "Ouça a fala do vídeo do começo ao fim, com atenção a cada palavra.\n"
@@ -4686,6 +4707,13 @@ def _palavra_simples(palavra):
     return "".join(_pedacos_da_palavra(palavra))
 
 
+def _soam_igual(umas, outras):
+    """True quando as duas listas de palavras, com as letras juntas, soam como a mesma coisa (MESMO_SOM)."""
+    import difflib
+    juntas = ["".join(map(_palavra_simples, palavras)) for palavras in (umas, outras)]
+    return all(juntas) and difflib.SequenceMatcher(None, *juntas, autojunk=False).ratio() >= MESMO_SOM
+
+
 def _fora_da_legenda(ouvidas, escritas):
     """As palavras de conteúdo ouvidas que não têm nenhuma parecida entre as escritas (sozinha ou com a vizinha)."""
     import difflib
@@ -4705,8 +4733,9 @@ def o_que_nao_bate(legendas, palavras):
     """
     [(o que a legenda diz, o que o servidor ouviu, quantas palavras de conteúdo ficaram de fora)] em cada ponto em que
     a legenda da IA ([(início, fim, texto)]) troca ou pula uma palavra de conteúdo que o reconhecimento de voz ouviu
-    ([(início, fim, palavra)]). O ponto com número de um dos lados ("100%" e "cem por cento") fica de fora, como a
-    palavra que só a legenda tem: o reconhecimento perde palavras, e a legenda não erra por ter uma a mais.
+    ([(início, fim, palavra)]). O ponto com número de um dos lados ("100%" e "cem por cento") fica de fora, como o que soa
+    igual (_soam_igual) e a palavra que só a legenda tem: o reconhecimento perde palavras, e a legenda não erra por ter
+    uma a mais.
     """
     import difflib
     escritas = [palavra for _inicio, _fim, texto, *_tempos in legendas for palavra in texto.split()]
@@ -4721,7 +4750,7 @@ def o_que_nao_bate(legendas, palavras):
         if any(letra.isdigit() for palavra in na_legenda + no_som for letra in palavra):
             continue
         fora = _fora_da_legenda(no_som, na_legenda)
-        if fora:
+        if fora and not _soam_igual(na_legenda, no_som):
             pontos.append((" ".join(na_legenda), " ".join(no_som), len(fora)))
     return pontos
 
@@ -4817,11 +4846,36 @@ def _conferir_com_o_som(video, textos):
     return textos
 
 
+def _sem_copiar_o_reconhecimento(novas, antes, palavras):
+    """
+    A legenda nova ([(início, fim, texto)]) com as palavras da de antes de volta onde a IA só copiou o que o servidor ouviu
+    (palavras) e as duas soam igual (_soam_igual): ali quem errou foi o reconhecimento de voz.
+    """
+    import difflib
+    escritas = [(n, palavra) for n, (_inicio, _fim, texto) in enumerate(novas) for palavra in texto.split()]
+    de_antes = [palavra for _inicio, _fim, texto, *_tempos in antes for palavra in texto.split()]
+    ouvidas = {_palavra_simples(palavra) for _inicio, _fim, palavra in palavras}
+    certas = [[] for _ in novas]
+    for tipo, de, ate, da_nova, ate_a_nova in difflib.SequenceMatcher(
+            None, [_palavra_simples(palavra) for palavra in de_antes],
+            [_palavra_simples(palavra) for _n, palavra in escritas], autojunk=False).get_opcodes():
+        trecho = escritas[da_nova:ate_a_nova]
+        copiou = (tipo == "replace" and all(_palavra_simples(palavra) in ouvidas for _n, palavra in trecho)
+                  and _soam_igual(de_antes[de:ate], [palavra for _n, palavra in trecho]))
+        if copiou:
+            certas[trecho[0][0]].extend(de_antes[de:ate])
+        else:
+            for n, palavra in trecho:
+                certas[n].append(palavra)
+    return [(inicio, fim, " ".join(ficam)) for (inicio, fim, _texto), ficam in zip(novas, certas) if ficam]
+
+
 def _corrigir_os_pontos(video, textos, palavras):
     """
     Onde uma palavra de conteúdo ouvida (palavras: [(início, fim, palavra)]) ficou de fora da legenda (o_que_nao_bate), a
-    IA ouve de novo e escreve a fala inteira (PROMPT_DA_LEGENDA_CONFERIDA), e a legenda nova entra quando não deixa mais
-    palavras de fora do que a de antes. Muda textos.
+    IA ouve de novo e escreve a fala inteira (PROMPT_DA_LEGENDA_CONFERIDA), e a legenda nova, sem o que ela só copiou do
+    reconhecimento (_sem_copiar_o_reconhecimento), entra quando não deixa mais palavras de fora do que a de antes. Muda
+    textos.
     """
     legendas = textos["legendas"]
     pontos = o_que_nao_bate(legendas, palavras)
@@ -4839,6 +4893,7 @@ def _corrigir_os_pontos(video, textos, palavras):
     if not novas:
         registro_processos.registrar("shopee_video", PROCESSO_DA_LEGENDA_CONFERIDA, LEGENDA_SEM_RESPOSTA, antes)
         return
+    novas = _sem_copiar_o_reconhecimento(novas, legendas, palavras)
     agora = sum(quantas for *_ponto, quantas in o_que_nao_bate(novas, palavras))
     corrigiu = agora <= fora
     if corrigiu:
