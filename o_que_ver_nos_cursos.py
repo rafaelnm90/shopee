@@ -78,7 +78,7 @@ PLATAFORMAS = {
             "texto": (TEM, "embaixo dos botões da aula"),
             "links": (TEM, "no texto, também os que só têm nome"),
             "anexos": (TEM, "os cartões da parte Anexos, com o Baixar"),
-            "documento": (TEM, "o leitor de páginas do site"),
+            "documento": (TEM, "o leitor de páginas do site ou uma imagem larga no lugar dele"),
             "comentarios": (TEM, "depois do Próximo conteúdo"),
             "respostas": (TEM, "o botão 1 resposta de cada comentário"),
             "slides": (NAO_TEM, "nenhum nas aulas vistas"),

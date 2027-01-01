@@ -9083,6 +9083,10 @@ SOBRA_DA_GRAVACAO = 30 * 60
 SOBRAS_APAGADAS = "sobras da gravação apagadas"
 # Quantas aulas que não abrem, seguidas, fazem a noite parar (o site fora, o login que caiu): a seguinte tenta de novo.
 FALHAS_SEGUIDAS = 2
+# Nos cursos dos outros sites, cada aula abre pelo endereço dela: a que não abre FALHAS_SEGUIDAS vezes fica para a vez seguinte,
+# e a vez segue para a próxima. Só com AULAS_DEIXADAS assim, seguidas, ela para (o site fora, o login que caiu). Em 01/01/2027,
+# uma página que o robô não conhecia prendeu o celular nela por uma hora, com 27 aulas esperando depois dela.
+AULAS_DEIXADAS = 2
 # A videoaula que abre e cujo player não chega (o player preto de 03/12/2026) fica para a noite seguinte, e a noite
 # segue pelo Próximo dela; só SEM_O_PLAYER_SEGUIDAS delas, seguidas, fazem a vez parar (o site sem os vídeos).
 SEM_O_PLAYER_SEGUIDAS = 3
@@ -9622,7 +9626,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
         print(f"aulas de fora dos cursos novos: não foram remarcadas ({type(e).__name__})")
     ajudante = ajudante or FilaDoAjudante()
     guias = ContaDasGuias()
-    gravadas = metade = falhas = sem_video = sem_player = videos_gravados = repetidas = 0
+    gravadas = metade = falhas = deixadas = sem_video = sem_player = videos_gravados = repetidas = 0
     motivo = SEM_AULA_POR_GRAVAR
     aberta, pular, com_caso, voltas, videos_pulados, listas_lidas = None, set(), False, 0, set(), set()
     try:
@@ -9852,7 +9856,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                     videos_gravados += 1
                 else:
                     gravadas += 1
-                falhas = sem_player = 0
+                falhas = sem_player = deixadas = 0
                 ajudante.mandar(destino, posicao, numero, fim)
                 if parar_depois:
                     motivo = parar_depois
@@ -9877,7 +9881,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
             if guardada and repetida:
                 anotar_a_aula_gravada(posicao, numero, sem_video=True, repetida=repetida)
                 sem_video, repetidas = sem_video + 1, repetidas + 1
-                falhas = sem_player = 0
+                falhas = sem_player = deixadas = 0
                 deu = "sem nada escrito embaixo" if info["problema"] else descrever_a_aula_guardada(info)
                 registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, SO_A_PAGINA,
                                              f"{qual_aula(posicao, numero)}: o vídeo é o da aula {repetida[1]} do curso "
@@ -9888,7 +9892,7 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 # DECISOES.md, Trabalho com o Claude).
                 anotar_a_aula_gravada(posicao, numero, sem_video=True)
                 sem_video += 1
-                falhas = sem_player = 0
+                falhas = sem_player = deixadas = 0
                 registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_AULA, "guardada sem vídeo",
                                              f"{qual_aula(posicao, numero)}: {descrever_a_aula_guardada(info)}",
                                              ok=True)
@@ -9934,8 +9938,12 @@ def noite(conectar=None, pausa=None, ajudante=None, trava=None, conectado=None, 
                 continue
             falhas += 1
             if falhas >= FALHAS_SEGUIDAS:
-                motivo = fim
-                break
+                deixadas += 1
+                if not nova or fim.startswith(LIGACAO_CAIU) or deixadas >= AULAS_DEIXADAS:
+                    motivo = fim
+                    break
+                pular.add((posicao, numero))
+                falhas = 0
     finally:
         soltar_o_sinal()
         ajudante.acabar()

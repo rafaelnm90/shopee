@@ -608,6 +608,13 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     a página do link. **Regra:** o endereço é conferido antes de abrir, e o que não leva a um site fica só anotado. A Nova guia na frente
     depois de abrir um link quer dizer que ele não levou a lugar nenhum, e nada dela é lido nem guardado (`nova_guia_na_frente`).
 
+107. **A mesma aula não prende o celular (01/01/2027, 16h08).** Na lista, a folha do dia do curso 30 tem o rótulo de documento, e a página dela
+    mostra uma imagem do professor no lugar do leitor de PDF. O robô esperou o leitor, desistiu duas vezes, parou e começou de novo pela
+    mesma aula, por uma hora, com 27 esperando depois dela. **Regra:** o rótulo da lista diz o tipo do arquivo, e não como a página o mostra:
+    sem o leitor, a imagem larga da página é o documento, guardada com a foto de cada tela (`imagem_no_lugar_do_pdf`). E a aula que não abre
+    duas vezes seguidas fica para a vez seguinte, com as outras andando (`AULAS_DEIXADAS`): só duas aulas diferentes sem abrir, uma depois
+    da outra, param a vez, porque aí é o site.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando
