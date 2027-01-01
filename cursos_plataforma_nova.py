@@ -61,8 +61,8 @@ ASSISTA = "Assista"
 PROXIMO_CONTEUDO = "Próximo conteúdo"
 # Os botões da IA da plataforma (o resumo, o mapa mental, os insights) e a bolha da conversa com o suporte, que fica
 # por cima do canto de baixo do player do vídeo em pé (mapa de 19/12/2026, o canal de vídeos), também nunca.
-PROIBIDOS = ("Concluir", "Baixar agora!", "Entrar", "Abrir conversa", "Crie um resumo", "Crie um mapa mental",
-             "Gere os principais insights", "Ajuda", "Sair da conta")
+SUGESTOES_DA_IA = ("Crie um resumo", "Crie um mapa mental", "Gere os principais insights")
+PROIBIDOS = ("Concluir", "Baixar agora!", "Entrar", "Abrir conversa", *SUGESTOES_DA_IA, "Ajuda", "Sair da conta")
 # O botão do aviso do app no alto da página inicial vem com mais texto ("android logo Baixar agora!"): este pedaço basta.
 PROIBIDOS_NO_MEIO = ("Baixar agora",)
 
@@ -1234,19 +1234,21 @@ SEM_O_PRODUTO_ESCOLHIDO = "o curso sem o produto escolhido"
 # ela): um AlertDialog com o Baixar agora! (nunca tocado), o "Não mostrar novamente" e o Close, que esconde a página da
 # leitura da tela. Ela sai pelo Close, como o Fechar das propagandas de app nas páginas dos links, até
 # FECHADAS_POR_ESPERA vezes em cada espera.
+# A janela da IA do site sai do mesmo jeito, sem nada tocado nem escrito nela. Ela abre quando um toque cai no balão que a IA põe, de vez
+# em quando, por cima do Próximo conteúdo (1/01/2027, 4h16: a aula seguinte à conferida não abriu, nem nenhuma das outras, com ela na tela).
 ROTULOS_DO_CLOSE = ("Close", "Fechar")
 FECHADAS_POR_ESPERA = 2
-JANELA_DO_APP_FECHADA = "janela do app fechada"
+JANELA_DO_APP_FECHADA, JANELA_DA_IA_FECHADA = "janela do app fechada", "janela da IA fechada"
 
 
-def fechar_da_janela_do_app(xml):
-    """O ponto do Close da janela do app por cima da página (o AlertDialog com o Baixar agora!); None sem ela."""
+def _fechar_da_janela(xml, e_dela):
+    """O ponto do Close da janela (o AlertDialog) por cima da página que tem um texto em que e_dela(texto) vale; None sem ela."""
     nos = cursos_robo._nos(xml)
     for janela in nos:
         if janela["classe"] != "AlertDialog":
             continue
         dentro = [no for no in nos if no is not janela and _dentro(_centro(no["caixa"]), janela["caixa"])]
-        if not any(pedaco in (no["texto"] or no["descricao"]) for no in dentro for pedaco in PROIBIDOS_NO_MEIO):
+        if not any(e_dela((no["texto"] or no["descricao"]).strip()) for no in dentro):
             continue
         for no in dentro:
             if no["classe"] == "Button" and (no["texto"] or no["descricao"]).strip() in ROTULOS_DO_CLOSE:
@@ -1254,20 +1256,37 @@ def fechar_da_janela_do_app(xml):
     return None
 
 
+def fechar_da_janela_do_app(xml):
+    """O ponto do Close da janela do app por cima da página (o AlertDialog com o Baixar agora!); None sem ela."""
+    return _fechar_da_janela(xml, lambda texto: any(pedaco in texto for pedaco in PROIBIDOS_NO_MEIO))
+
+
+def fechar_da_janela_da_ia(xml):
+    """O ponto do Fechar da janela da IA do site por cima da aula (o AlertDialog com as SUGESTOES_DA_IA); None sem ela."""
+    return _fechar_da_janela(xml, lambda texto: texto in SUGESTOES_DA_IA)
+
+
+def _tirar_a_janela(d, xml):
+    """A janela do app ou a da IA por cima da página fechada pelo Close dela, com o registro. True se havia uma e foi tocada."""
+    for achar, fechada in ((fechar_da_janela_do_app, JANELA_DO_APP_FECHADA), (fechar_da_janela_da_ia, JANELA_DA_IA_FECHADA)):
+        if _tocar(d, xml, achar(xml)):
+            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, fechada, "pelo Close, por cima da página da plataforma nova",
+                                         ok=True)
+            return True
+    return False
+
+
 def _esperar(d, pausa, achou, espera=ESPERA_DA_PAGINA):
     """
-    A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela). A janela do app que
-    tampa a página sai pelo Close no meio da espera (fechar_da_janela_do_app).
+    A tela lida de tempos em tempos até achou(tela) dar algo; (o que deu ou None, a última tela). A janela do app ou a da IA que
+    tampa a página sai pelo Close no meio da espera (_tirar_a_janela).
     """
     xml, fechadas = "", 0
     for _ in range(max(1, espera // cursos_robo.PASSO_DA_ESPERA)):
         pausa(cursos_robo.PASSO_DA_ESPERA)
         xml = d.dump_hierarchy()
-        fechar = fechar_da_janela_do_app(xml) if fechadas < FECHADAS_POR_ESPERA else None
-        if fechar and _tocar(d, xml, fechar):
+        if fechadas < FECHADAS_POR_ESPERA and _tirar_a_janela(d, xml):
             fechadas += 1
-            registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DA_TELA, JANELA_DO_APP_FECHADA,
-                                         "pelo Close, por cima da página da plataforma nova", ok=True)
             continue
         achado = achou(xml)
         if achado:
@@ -2025,10 +2044,26 @@ def _tocar_na_lista(d, aula, pausa, ordem_do_modulo=None):
     return False, SEM_A_AULA_NA_LISTA
 
 
+# Onde o Próximo conteúdo é tocado, em partes da largura dele: o meio e, com outro botão por cima do meio (o balão da IA), ao lado dele.
+PARTES_DO_PROXIMO = (0.5, 0.15, 0.3, 0.7, 0.85)
+
+
+def _ponto_descoberto(xml, no):
+    """O ponto do botão (PARTES_DO_PROXIMO) livre e sem outro botão por cima, o que vem depois dele na árvore; None sem nenhum."""
+    nos = cursos_robo._nos(xml)
+    por_cima = [outro["caixa"] for outro in nos[nos.index(no) + 1:] if outro["clicavel"]]
+    x1, _y1, x2, _y2 = no["caixa"]
+    for parte in PARTES_DO_PROXIMO:
+        ponto = (round(x1 + (x2 - x1) * parte), _centro(no["caixa"])[1])
+        if ponto_livre(xml, ponto) and not any(_dentro(ponto, caixa) for caixa in por_cima):
+            return ponto
+    return None
+
+
 def _pelo_proximo(d, aula, pausa):
     """
-    A aula aberta pelo Próximo conteúdo da aula de antes, na tela: a página rolada até ele inteiro à vista. (True, "")
-    com a página da aula; (False, o porquê) sem ela.
+    A aula aberta pelo Próximo conteúdo da aula de antes, na tela: a página rolada até ele inteiro à vista, e o toque fora do balão da
+    IA que às vezes fica por cima dele (_ponto_descoberto). (True, "") com a página da aula; (False, o porquê) sem ela.
     """
     antes = None
     for _ in range(VOLTAS_DA_LISTA):
@@ -2036,7 +2071,7 @@ def _pelo_proximo(d, aula, pausa):
         proximo = next((no for no in cursos_robo._nos(xml) if no["clicavel"]
                         and PROXIMO_CONTEUDO in (no["texto"].strip(), no["descricao"].strip())), None)
         if proximo and _linha_inteira(xml, proximo["caixa"]):
-            if not _tocar(d, xml, _centro(proximo["caixa"])):
+            if not _tocar(d, xml, _ponto_descoberto(xml, proximo)):
                 return False, "o Próximo conteúdo fora do lugar livre"
             achado, _xml = _esperar(d, pausa, lambda tela: aula_na_tela(tela, aula))
             return (True, "") if achado else (False, OUTRA_AULA)
@@ -2113,6 +2148,9 @@ def ir_para_a_aula(d, numero, indice, pausa):
     if em_tela_cheia(xml):
         # A tela cheia que sobrou de uma vez que caiu no meio do vídeo: sem ela, a página volta, com a lista.
         sair_da_tela_cheia(d, pausa)
+        xml = d.dump_hierarchy()
+    if _tirar_a_janela(d, xml):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
         xml = d.dump_hierarchy()
     aberta, porque = aula_na_tela(xml, aula), ""
     na_tela = None if aberta else _de_antes(lista, indice, lambda de_antes: aula_na_tela(xml, de_antes))

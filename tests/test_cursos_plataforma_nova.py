@@ -1375,6 +1375,74 @@ def _curso_21(modulos, com_endereco=()):
     return Plataforma(modulos)
 
 
+JANELA_DA_IA = _xml([
+    PAGINA, BARRA,
+    _no("AlertDialog", (0, ALTO, 1080, PE)),
+    _no("Button", (28, 303, 126, 400), "Fechar", clicavel=True),
+    _no("TextView", (105, 886, 976, 1109), "Olá! Como posso ajudar?"),
+    _no("Button", (105, 1345, 976, 1464), "Crie um resumo", clicavel=True),
+    _no("Button", (105, 1464, 976, 1582), "Crie um mapa mental", clicavel=True),
+    _no("EditText", (84, 2209, 871, 2285), clicavel=True)])
+
+
+class PlataformaComBalao(Plataforma):
+    """A página com o balão da IA por cima do Próximo conteúdo, do meio até a direita; o toque nele abre a janela da IA por cima de tudo."""
+    def __init__(self, *opcoes, janela=False, **outras):
+        super().__init__(*opcoes, **outras)
+        self.janela, self.escritos = janela, 0
+
+    def _balao(self):
+        proximo = next((caixa for _c, caixa, _t, _d, _k, acao in self._na_tela() if acao == ("proximo",)), None)
+        return (401, proximo[1] - 8, 1039, proximo[3] + 17) if proximo else None
+
+    def dump_hierarchy(self):
+        if self.janela:
+            return JANELA_DA_IA
+        balao = self._balao()
+        por_cima = [_no("Button", balao, "Posso ajudar com esta aula?", clicavel=True),
+                    _no("Button", (957, balao[1] + 10, 1019, balao[1] + 72), descricao="Dispensar", clicavel=True)] if balao else []
+        return _xml([PAGINA, BARRA] + [(c, caixa, t, d, k, "") for c, caixa, t, d, k, _a in self._na_tela()] + por_cima)
+
+    def click(self, x, y):
+        balao = self._balao()
+        if self.janela:
+            self.escritos += (x, y) != (77, 351)
+            self.janela = False
+        elif balao and balao[0] <= x <= balao[2] and balao[1] <= y <= balao[3]:
+            self.janela = True
+        else:
+            super().click(x, y)
+
+
+def test_o_proximo_com_o_balao_da_ia_por_cima_e_tocado_ao_lado_dele(bm):
+    # 1/01/2027, 4h16, no meio da conferência das repetidas: o toque no meio do Próximo caiu no balão, a janela da IA cobriu a aula, e
+    # nenhuma outra abriu.
+    _mapa_com_a_lista()
+    site = PlataformaComBalao(MODULOS)
+    assert nova.ir_para_a_aula(site, 21, 2, lambda s: None) == (True, "")
+    assert site.aberta == (0, 1) and site.seguidas == 1 and not site.janela
+    # Coberto de ponta a ponta, não há onde tocar; sem balão, é no meio.
+    largura = _no("View", (42, 2025, 1039, 2136), descricao="Próximo conteúdo", clicavel=True)
+    def ponto(*por_cima):
+        tela = _xml([PAGINA, largura, *por_cima])
+        return nova._ponto_descoberto(tela, next(no for no in cursos_robo._nos(tela) if no["clicavel"]))
+    assert ponto() == (540, 2080)
+    assert ponto(_no("Button", (401, 2017, 1039, 2153), "Posso ajudar?", clicavel=True)) == (192, 2080)
+    assert ponto(_no("Button", (0, 2017, 1080, 2153), "Posso ajudar?", clicavel=True)) is None
+
+
+def test_a_janela_da_ia_por_cima_da_aula_sai_pelo_fechar(bm):
+    assert nova.fechar_da_janela_da_ia(JANELA_DA_IA) == (77, 351)
+    assert nova.fechar_da_janela_do_app(JANELA_DA_IA) is None and nova.fechar_da_janela_da_ia(JANELA_DO_APP) is None
+    assert nova.fechar_da_janela_da_ia(Plataforma(MODULOS).dump_hierarchy()) is None
+    _mapa_com_a_lista()
+    site = PlataformaComBalao(MODULOS, janela=True)
+    assert nova.ir_para_a_aula(site, 21, 2, lambda s: None) == (True, "")
+    assert site.aberta == (0, 1) and not site.escritos
+    linhas = registro_processos.sequencia(cursos_robo.REGISTRO_DO_CURSO, cursos_robo.PROCESSO_DA_TELA, "2000-01-01")
+    assert [resultado for _m, _p, resultado, _d, _o in linhas] == [nova.JANELA_DA_IA_FECHADA]
+
+
 def test_a_aula_pouco_depois_da_que_esta_na_tela_abre_andando_pelo_proximo(bm):
     # 01/01/2027, às 2h29: na conferência das repetidas, a aula depois de um documento era procurada na lista inteira do player, uns
     # 5 minutos cada uma. O Próximo conteúdo passa por ele, também de um módulo ao seguinte, em segundos.
