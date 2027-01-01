@@ -119,16 +119,19 @@ MODULO_DA_ABA = re.compile(r"(?P<nome>.+) \d+/(?P<total>\d+)")
 # O visual antigo do 1º site (o curso 40, casos de 31/12/2026, das 19h59 às 20h22): a página da aula vem sem os ids lesson__... O "Início"
 # leva de volta ao produto, com o módulo e o nome da aula logo embaixo dele; as abas e os módulos da lista são só textos; as setas das
 # vizinhas, dos dois lados do vídeo, não aparecem na leitura da tela; e o vídeo fica preso no alto, por cima da lista que desce.
-CAMINHO_DO_ANTIGO, TODOS_OS_MODULOS, MINIATURA = "Início", "Ver todos os módulos", "thumbnail"
+CAMINHO_DO_ANTIGO, TODOS_OS_MODULOS, TITULO_DOS_MODULOS, MINIATURA = "Início", "Ver todos os módulos", "Módulos", "thumbnail"
+ID_DO_MENU_DO_ANTIGO, PARTE_DO_CURSO = "options-menu", re.compile(r"\d{1,3}%")
 CONTA_DO_MODULO = re.compile(r"\d+/(?P<total>\d+)")
 SETA_DO_ANTIGO = (40, 10)              # px: o meio da seta fica a 40 da borda da página e 10 abaixo do meio do vídeo
 COLUNA_DAS_AULAS = (0.4, 0.6)          # da largura da página: onde começa o nome da aula na lista, à direita da miniatura dela
-FOLGA_DO_MODULO, VAO_DA_LISTA = 35, 120        # px: em volta do nome do módulo na linha dele, e dela até a miniatura da 1ª aula
+DESVIO_DA_CAIXINHA = 15                # px: a caixinha de vista fica no meio da altura do nome da aula, com ou sem a miniatura
+FOLGA_DO_MODULO, VAO_DA_LISTA = 35, 160        # px: em volta do nome do módulo na linha dele, e dela até a caixinha da 1ª aula
 ALTURA_DO_MODULO = 80       # px: o botão do módulo tem uns 118; cortado no alto ou no pé da página, ele espera a rolagem
 ALTURA_DA_LINHA = 60        # px: a linha de uma aula, embaixo do módulo aberto, tem uns 108; menor, está cortada
 TEMPO_DO_PLAYER = re.compile(r"(?P<resta>-)?(?:(?:\d+):)?\d{1,2}:\d{2}")
 # O nome do anexo, com o tipo na frente e o tamanho no fim ("PDF Guia.pdf 0.11 MB"): só estes vêm ao servidor. O compactado nunca.
 ANEXO = re.compile(r".+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g)\s+[\d.,]+\s*[KMG]?B", re.I)
+VAO_DO_TAMANHO = 20         # px: no visual antigo, do nome do anexo até o tamanho dele, na linha de baixo
 # Na aba Materiais do 2º site (28/12/2026, a aula 4 do curso 38), o nome e o tamanho ("PDF - 431.91 KB") são dois textos, e o Download, um
 # botão sem texto na ponta da linha deles.
 BAIXAR_DO_QUADRO, MEIA_LINHA_DO_MATERIAL, TAMANHO_DO_MATERIAL = "Download", 60, re.compile(r"\w+ - [\d.,]+ [KMG]?B", re.I)
@@ -180,12 +183,28 @@ def _tocar(d, xml, ponto):
 
 
 def _do_antigo(nos):
-    """A página é a de uma aula no visual antigo do 1º site (CAMINHO_DO_ANTIGO), em qualquer altura dela?"""
-    textos = {_texto(no) for no in nos}
-    if SAIR_DA_TELA_CHEIA in textos or any(no["id"] == ID_DA_AULA for no in nos):
-        return False
-    return (TODOS_OS_MODULOS in textos or any(no["id"].startswith(INICIO_DO_ID_DA_BARRA) for no in nos)
-            or bool({CAMINHO_DO_ANTIGO, ABA_DO_TEXTO, ABA_DAS_AULAS} <= textos))
+    """
+    A página é a de uma aula no visual antigo do 1º site, em qualquer altura dela? O que está sempre à vista é a faixa presa no alto, com o
+    menu e quanto do curso já foi feito ("9%"): o vídeo, as abas e o Início saem da leitura da tela com a página descida (31/12/2026, às
+    21h30, a lista do curso 40). A página inicial do curso tem a mesma faixa e o título Módulos.
+    """
+    menu = next((no["caixa"] for no in nos if no["id"] == ID_DO_MENU_DO_ANTIGO), None)
+    textos = [no for no in nos if no["classe"] == "TextView"]
+    return (bool(menu) and any(PARTE_DO_CURSO.fullmatch(_texto(no)) and menu[1] <= cursos_robo._centro(no["caixa"])[1] <= menu[3]
+                               for no in textos)
+            and not any(_texto(no) in (SAIR_DA_TELA_CHEIA, TITULO_DOS_MODULOS) for no in textos))
+
+
+def _linhas_do_antigo(nos):
+    """
+    Os nomes das aulas à vista na lista do visual antigo (os nós), de cima para baixo: o texto na mesma altura da caixinha de vista da
+    linha. A aula que não é vídeo não tem a miniatura.
+    """
+    pagina = next(no["caixa"] for no in nos if no["classe"] == "WebView")
+    meios = [cursos_robo._centro(no["caixa"])[1] for no in nos if no["classe"] == "CheckBox"]
+    return [no for no in nos if no["classe"] == "TextView" and _texto(no)
+            and COLUNA_DAS_AULAS[0] <= (no["caixa"][0] - pagina[0]) / (pagina[2] - pagina[0]) <= COLUNA_DAS_AULAS[1]
+            and any(abs(meio - cursos_robo._centro(no["caixa"])[1]) <= DESVIO_DA_CAIXINHA for meio in meios)]
 
 
 def _livres_do_video(xml):
@@ -247,7 +266,7 @@ def pagina_de_aula(xml):
 def aula_na_pagina(xml):
     """
     {"modulo", "nome"} da aula aberta, com a página no alto: no 1º site, os dois textos do quadro dos dados (no visual antigo, os dois
-    embaixo do Início); no 2º, os dois textos logo embaixo do Voltar. None sem a página de uma aula ou com ela descida.
+    depois do Início); no 2º, os dois textos logo embaixo do Voltar. None sem a página de uma aula ou com ela descida.
     """
     nos = _nos(xml)
     lugar = next((lugar for lugar, no in enumerate(nos) if no["id"] == ID_DOS_DADOS), None)
@@ -262,9 +281,15 @@ def aula_na_pagina(xml):
         return {"modulo": _texto(textos[0]), "nome": _texto(textos[1])}
     inicio = _rotulado(nos, CAMINHO_DO_ANTIGO) if _do_antigo(nos) else None
     if inicio:
-        textos = sorted((no["caixa"][1], _texto(no)) for no in nos if no["classe"] == "TextView" and _texto(no)
-                        and no["caixa"][1] >= inicio["caixa"][3] and abs(no["caixa"][0] - inicio["caixa"][0]) <= 5)[:2]
-        return {"modulo": textos[0][1], "nome": textos[1][1]} if len(textos) == 2 else None
+        # O módulo vem na linha do Início, à direita dele, ou, quando não cabe ali, na de baixo; o nome da aula, logo depois. Sem olhar à
+        # direita, a aula de um módulo de nome curto ficava com o próprio nome como o módulo (31/12/2026, às 21h16).
+        textos = [no for no in nos if no["classe"] == "TextView" and _texto(no)]
+        ao_lado = [_texto(no) for no in textos if no["caixa"][0] > inicio["caixa"][2]
+                   and no["caixa"][1] <= cursos_robo._centro(inicio["caixa"])[1] <= no["caixa"][3]]
+        embaixo = [texto for _y, texto in sorted((no["caixa"][1], _texto(no)) for no in textos if no["caixa"][1] >= inicio["caixa"][3]
+                                                 and abs(no["caixa"][0] - inicio["caixa"][0]) <= 5)]
+        achados = ao_lado[:1] + embaixo
+        return {"modulo": achados[0], "nome": achados[1]} if len(achados) >= 2 else None
     voltar = _rotulado(nos, VOLTAR)
     if not voltar or not _na_barra_de_baixo(nos):
         return None
@@ -311,15 +336,24 @@ def _com_as_vizinhas(xml):
 def anexos_na_tela(xml):
     """
     Os anexos da aula que vêm ao servidor, como os da plataforma nova: no 1º site, o texto do botão tem o nome do arquivo, o tipo e o
-    tamanho; no do quadro fechado, na aba Materiais, o botão Download fica na ponta da linha do nome, com o tamanho embaixo dele. O
-    compactado nunca vem.
+    tamanho; no visual antigo dele, são só dois textos, o nome e, embaixo, o tamanho, sem botão; no do quadro fechado, na aba Materiais,
+    o botão Download fica na ponta da linha do nome, com o tamanho embaixo dele. O compactado nunca vem.
     """
     nos, achados = _nos(xml), []
     barra = min((no["caixa"][1] for no in _na_barra_de_baixo(nos)), default=None)
+    botoes = [no["caixa"] for no in nos if no["classe"] == "Button"]
+
+    def vem(nome):
+        return bool(nova.ANEXO_QUE_VEM.fullmatch(nome)) and not nome.lower().endswith(".zip")
     for no in nos:
+        ponto, nome = cursos_robo._centro(no["caixa"]), _texto(no)
+        if no["classe"] == "TextView" and nova.ARQUIVO_ANEXO.fullmatch(nome) and not any(nova._dentro(ponto, caixa) for caixa in botoes):
+            tamanho = next((_texto(outro) for outro in nos if nova.TAMANHO_DO_ANEXO.fullmatch(_texto(outro))
+                            and abs(outro["caixa"][0] - no["caixa"][0]) <= 5 and 0 <= outro["caixa"][1] - no["caixa"][3] <= VAO_DO_TAMANHO), None)
+            if tamanho:
+                achados.append((nome, vem(nome), ponto, f"{nome} {tamanho}"))
         if no["classe"] != "Button":
             continue
-        ponto = cursos_robo._centro(no["caixa"])
         if ANEXO.fullmatch(_texto(no)):
             achados.append((_texto(no), True, ponto, _texto(no)))
         elif no["descricao"].strip() == BAIXAR_DO_QUADRO and (barra is None or ponto[1] < barra - 20):
@@ -327,7 +361,7 @@ def anexos_na_tela(xml):
                      and abs(cursos_robo._centro(outro["caixa"])[1] - ponto[1]) <= MEIA_LINHA_DO_MATERIAL]
             nome = next((texto for texto in linha if nova.ARQUIVO_ANEXO.fullmatch(texto)), None)
             if nome:
-                achados.append((nome, bool(nova.ANEXO_QUE_VEM.fullmatch(nome)) and not nome.lower().endswith(".zip"), ponto,
+                achados.append((nome, vem(nome), ponto,
                                 " ".join([nome, *(f"({texto})" for texto in linha if TAMANHO_DO_MATERIAL.fullmatch(texto))])))
     return achados
 
@@ -394,8 +428,10 @@ def endereco_na_barra(xml):
 OUTRA_AULA = nova.OUTRA_AULA
 SEM_A_PAGINA = "a página da aula não chegou"
 SEM_O_LOGIN = "o site pediu o login, e ele não passou"
+AULA_DA_LISTA_FECHADA = "uma aula tocada na lista não abriu"
 SEM_AS_ENTRADAS = "sem as entradas do curso (cursos_robo.yml, entradas)"
 VEZES_NO_ENDERECO = 3
+VEZES_DO_ENDERECO_NOVO = 4  # olhadas na barra, no visual antigo, até o endereço da aula da linha tocada aparecer
 ESPERA_DO_PLAYER = 12       # s, pelo player e pela duração dele, que chegam depois da página
 SEM_O_ALTO = "a página não voltou ao alto da aula"
 
@@ -640,14 +676,11 @@ def aulas_da_aba(xml, de_cima=""):
         em_cima = [nome for nome, _total, caixa in modulos if caixa[3] - 10 <= y1]
         return em_cima[-1] if em_cima else de_cima
     if _do_antigo(_nos(xml)):
-        livres, largura = _livres_do_video(xml), pagina[2] - pagina[0]
-        inteiras = [no["caixa"] for no in livres if no["classe"] == "Image" and _texto(no) == MINIATURA and no["caixa"][3] < pagina[3]]
-        for no in livres:
-            ponto = cursos_robo._centro(no["caixa"])
-            if (no["classe"] == "TextView" and _texto(no) and COLUNA_DAS_AULAS[0] <= (no["caixa"][0] - pagina[0]) / largura <= COLUNA_DAS_AULAS[1]
-                    and any(caixa[2] <= no["caixa"][0] and caixa[1] <= ponto[1] <= caixa[3] for caixa in inteiras)):
-                achadas.append((do_modulo(no["caixa"][1]), _texto(no), ponto))
-        return achadas
+        # A cortada pelo vídeo ou pelo pé da página espera a rolagem: a leitura da tela pode dar só um pedaço da linha dela.
+        quadro = quadro_do_video(xml)
+        alto = quadro[3] if quadro else pagina[1]
+        return [(do_modulo(no["caixa"][1]), _texto(no), cursos_robo._centro(no["caixa"])) for no in _linhas_do_antigo(_nos(xml))
+                if no["caixa"][1] > alto and no["caixa"][3] < pagina[3]]
     for no in _nos(xml):
         x1, y1, x2, y2 = no["caixa"]
         linha = no["classe"] == "View" and no["clicavel"] and no["descricao"].strip() and x2 - x1 >= 0.9 * (pagina[2] - pagina[0])
@@ -659,7 +692,8 @@ def aulas_da_aba(xml, de_cima=""):
 def _modulo_aberto(xml, caixa):
     """Há a linha de uma aula, mesmo cortada, logo embaixo do botão (caixa) do módulo?"""
     if _do_antigo(_nos(xml)):
-        return any(no["classe"] == "Image" and _texto(no) == MINIATURA and 0 <= no["caixa"][1] - caixa[3] <= VAO_DA_LISTA for no in _nos(xml))
+        return any(0 <= no["caixa"][1] - caixa[3] <= VAO_DA_LISTA for no in _nos(xml)
+                   if no["classe"] == "CheckBox" or no["classe"] == "Image" and _texto(no) == MINIATURA)
     return any(no["classe"] == "View" and no["clicavel"] and no["descricao"].strip() and abs(no["caixa"][1] - caixa[3]) <= 10
                for no in _nos(xml))
 
@@ -679,10 +713,37 @@ def _aba(xml, nome):
                                     if _do_antigo(nos) else None)
 
 
-def abrir_a_aula_que_falta(d, pausa, aulas, tocadas, linhas):
+def _a_aula_tocada(d, numero, pausa, modulo, antes, antigo):
+    """
+    A página da aula da linha tocada na aba, com o nome dela à vista, ou "". antes: (a aula, o endereço) da página de onde o toque saiu. No
+    visual antigo, o vídeo troca, e a página fica na altura em que estava, com o nome da aula nova lá em cima (31/12/2026, às 21h50): ela
+    abre de novo pelo endereço novo da barra.
+    """
+    def chegou(tela):
+        agora = aula_na_pagina(tela)
+        return agora and nova._normal(agora["modulo"]) == nova._normal(modulo) and (agora, endereco_na_barra(tela)) != antes
+    achada, xml = (None, "") if antigo else _esperar(d, pausa, chegou)
+    for _ in range(VEZES_DO_ENDERECO_NOVO if antigo else 0):
+        pausa(cursos_robo.PASSO_DA_ESPERA)
+        xml = _com_a_barra(d, pausa, d.dump_hierarchy())
+        endereco = endereco_na_barra(xml)
+        if not chegou(xml) and endereco not in ("", antes[1]):
+            cursos_robo.pausar_o_que_toca(d, pausa)
+            abrir_o_endereco(d, numero, endereco, pausa)
+            xml = d.dump_hierarchy()
+        achada = chegou(xml)
+        if achada:
+            break
+    if achada:
+        cursos_robo.pausar_o_que_toca(d, pausa)
+    return xml if achada else ""
+
+
+def abrir_a_aula_que_falta(d, numero, pausa, aulas, tocadas, linhas):
     """
     Pela aba Aulas do 1º site, a 1ª aula que falta em `aulas`, no 1º módulo que diz ter mais aulas do que as lidas dele: (a tela dela, [])
-    ou, sem nenhuma por abrir, ("", os módulos do curso como a aba os mostra, [(nome, quantas aulas)]). No 2º site, sem essa aba, ("", []).
+    ou, sem nenhuma por abrir, ("", os módulos do curso como a aba os mostra, [(nome, quantas aulas)]). A que não abriu, ("", None): sem
+    ela e sem a conta dos módulos, a lista valeria como inteira. No 2º site, sem essa aba, ("", []).
     tocadas guarda as linhas já tocadas, para nenhuma voltar, e linhas, os nomes de cada módulo aberto, na ordem da tela.
 
     O botão da aula seguinte não passa por cima de um módulo vazio, e a aula sem vídeo nem o tem: em 26/12/2026, à 0h08, a lista do curso
@@ -710,20 +771,15 @@ def abrir_a_aula_que_falta(d, pausa, aulas, tocadas, linhas):
         de_cima = a_vista[-1][0] if a_vista else de_cima
         if a_tocar and _tocar(d, xml, a_tocar[1]):
             tocadas.add(a_tocar[0])
-
-            def chegou(tela, modulo=a_tocar[0][0]):
-                agora = aula_na_pagina(tela)
-                return agora and nova._normal(agora["modulo"]) == modulo and (agora, endereco_na_barra(tela)) != antes
-            achada, xml = _esperar(d, pausa, chegou)
-            if achada:
-                cursos_robo.pausar_o_que_toca(d, pausa)
-            return (xml if achada else ""), []
+            tela = _a_aula_tocada(d, numero, pausa, a_tocar[0][0], antes, _do_antigo(_nos(xml)))
+            return tela, [] if tela else None
         retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
         no_fim = retrato == retrato_de_antes
         # O botão sem lugar embaixo dele espera a rolagem: se o módulo já veio aberto (o da aula da página), o toque o fecharia.
+        lugar = VAO_DA_LISTA if _do_antigo(_nos(xml)) else nova.FOLGA_DA_BORDA
         fechado = next(((nome, caixa) for nome, _total, caixa in a_vista if nome in faltam and nome not in abertos
                         and not _modulo_aberto(xml, caixa) and caixa[3] - caixa[1] >= ALTURA_DO_MODULO
-                        and (caixa[3] <= pe - nova.FOLGA_DA_BORDA or no_fim)), None)
+                        and (caixa[3] <= pe - lugar or no_fim)), None)
         if fechado and _tocar(d, xml, cursos_robo._centro(fechado[1])):
             abertos.add(fechado[0])
             pausa(cursos_robo.PASSO_DA_ESPERA)
@@ -758,7 +814,8 @@ def andar(d, numero, entrada, pausa, duracoes=None):
     """
     As aulas do curso da entrada, da 1ª à última: a página da entrada aberta, o botão da aula de antes até onde ele leva e o da seguinte,
     e, no 1º site, as aulas que os botões não alcançam pela aba Aulas (abrir_a_aula_que_falta), na ordem dela. duracoes: {nome normalizado:
-    segundos}, do site cujo player não diz o tempo. ([aula], "", os módulos da aba, [(nome, quantas aulas)]) ou ([], o porquê fixo, []).
+    segundos}, do site cujo player não diz o tempo. ([aula], "", os módulos da aba, [(nome, quantas aulas)]) ou (as lidas até ali, o porquê
+    fixo, []).
     """
     porque = abrir_o_endereco(d, numero, entrada, pausa)
     if porque:
@@ -779,8 +836,10 @@ def andar(d, numero, entrada, pausa, duracoes=None):
                 aulas[ja_lida:] = aulas[comeco:] + aulas[ja_lida:comeco]
             xml = ""
         if not xml:
-            xml, modulos = abrir_a_aula_que_falta(d, pausa, aulas, tocadas, linhas)
+            xml, modulos = abrir_a_aula_que_falta(d, numero, pausa, aulas, tocadas, linhas)
             comeco = len(aulas)
+            if modulos is None:
+                return aulas, AULA_DA_LISTA_FECHADA, []
     return _na_ordem_da_aba(aulas, modulos, linhas), "", modulos
 
 
@@ -835,6 +894,8 @@ def preparar_a_lista(d, numero, pausa):
         esperadas = esperadas or total or 0
         aulas, porque, modulos = andar(d, numero, entrada, pausa, {**lidas, **duracoes})
         if porque or not aulas:
+            if aulas:
+                nova.guardar_a_lista_sem_bater(numero, lista + aulas)
             return False, f"a lista do curso {numero} não foi lida (a entrada {vez}: {porque or 'nenhuma aula'})"
         contas[tuple(modulos)] = sum(total for _nome, total in modulos)
         ja = {(aula["modulo"], aula["nome"]) for aula in lista}

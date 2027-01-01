@@ -137,8 +137,16 @@ def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=Tru
 
 
 # --- As telas do 1º site no visual antigo (o curso 40, casos de 31/12/2026, das 19h59 às 20h22): sem os ids, com o vídeo preso no alto ---
-def _tela_antiga(aula, posicao=0, descida=0, player=True, cheia=False, no_texto=False, modulos=(), tocando=False):
-    """modulos: [(nome, quantas aulas, os nomes delas quando ele está aberto)], como no _tela_das_abas."""
+CABE_NA_LINHA_DO_INICIO = 25     # letras do nome do módulo: o mais comprido desce para a linha de baixo
+
+
+def _tela_antiga(aula, posicao=0, descida=0, player=True, cheia=False, no_texto=False, modulos=(), tocando=False, sem_miniatura=(),
+                 com_a_barra=None):
+    """
+    modulos: [(nome, quantas aulas, os nomes delas quando ele está aberto)], como no _tela_das_abas. sem_miniatura: os nomes das aulas
+    que não são vídeo. com_a_barra: a do endereço à vista; sem dizer, só com a página no alto.
+    """
+    com_a_barra = not descida if com_a_barra is None else com_a_barra
     if cheia:
         return _xml([_no("WebView", (0, 0, 2400, 1080)), _no("View", (0, 0, 2400, 1080), rid="vimeo"),
                      _no("SeekBar", (110, 980, 1300, 1030), clicavel=True, rid="plyr-seek-1233")])
@@ -153,6 +161,7 @@ def _tela_antiga(aula, posicao=0, descida=0, player=True, cheia=False, no_texto=
             nos.append(_no(classe, (x1, y1, x2, y2), texto, descricao, clicavel, rid))
     por("Button", (7, 288, 585, 414), "O curso", clicavel=True, desce=False)
     por("TextView", (816, 324, 924, 377), "9%", desce=False)
+    por("Button", (942, 295, 1050, 414), clicavel=True, rid="options-menu", desce=False)
     if aula.get("segundos") and player:
         por("View", (0, 435, LARGURA, 1062), desce=False)
         por("View", (21, 456, 1060, 1041), rid="vimeo", desce=False)
@@ -167,8 +176,9 @@ def _tela_antiga(aula, posicao=0, descida=0, player=True, cheia=False, no_texto=
         por("ToggleButton", (960, 941 + fora, 1047, 1028 + fora), "Modo Tela Cheia", clicavel=True, desce=False)
     por("View", (42, 1112, 131, 1159), descricao="Início", clicavel=True)
     por("TextView", (42, 1112, 131, 1159), "Início")
-    por("TextView", (42, 1170, 627, 1227), aula["modulo"])
-    por("TextView", (42, 1227, 682, 1387), aula["nome"])
+    na_linha = len(aula["modulo"]) <= CABE_NA_LINHA_DO_INICIO
+    por("TextView", (207, 1107, 661, 1164) if na_linha else (42, 1164, 682, 1227), aula["modulo"])
+    por("TextView", (42, 1170 if na_linha else 1227, 682, 1387), aula["nome"])
     por("TextView", (63, 1427, 178, 1571), "Aulas")
     por("TextView", (236, 1427, 420, 1571), "Conteúdo")
     if no_texto:
@@ -176,11 +186,19 @@ def _tela_antiga(aula, posicao=0, descida=0, player=True, cheia=False, no_texto=
         for texto in aula.get("textos", ()):
             por("TextView", (42, y, 1039, y + 120), texto)
             y += 160
+        if aula.get("anexos"):
+            por("TextView", (84, y, 997, y + 50), "ANEXOS")
+        for arquivo, tamanho in aula.get("anexos", ()):
+            por("TextView", (84, y + 79, 252, y + 229), arquivo.rsplit(".", 1)[-1].upper())
+            por("TextView", (294, y + 105, 929, y + 150), arquivo)
+            por("TextView", (294, y + 152, 955, y + 208), tamanho)
+            y += 180
+        y += 80
         por("TextView", (399, y, 811, y + 58), "Copyright © 2023 O Site.")
         por("View", (105, y + 105, 685, y + 163), descricao="Meus Cursos", clicavel=True)
         por("TextView", (105, y + 180, 685, y + 238), "Ajuda & Suporte")
         por("TextView", (175, y + 260, 685, y + 310), "Mudar para painel do produtor")
-        return _xml(nos + ([] if descida else [_barra(aula["endereco"])]))
+        return _xml(nos + ([_barra(aula["endereco"])] if com_a_barra else []))
     por("TextView", (126, 1616, 546, 1668), "Ver todos os módulos")
     y = 1758
     for nome, total, abertas in modulos:
@@ -189,11 +207,15 @@ def _tela_antiga(aula, posicao=0, descida=0, player=True, cheia=False, no_texto=
         y += 126
         for da_lista in abertas:
             por("CheckBox", (49, y + 68, 105, y + 126), clicavel=True)
-            por("Image", (126, y, 462, y + 191), "thumbnail")
+            if da_lista not in sem_miniatura:
+                por("Image", (126, y, 462, y + 191), "thumbnail")
             por("TextView", (483, y + 28, 1050, y + 160), da_lista)
             y += 252
         y += 10
-    return _xml(nos + ([] if descida else [_barra(aula["endereco"])]))
+    por("TextView", (399, y + 60, 811, y + 118), "Copyright © 2023 O Site.")
+    por("View", (105, y + 165, 685, y + 223), descricao="Meus Cursos", clicavel=True)
+    por("TextView", (105, y + 240, 685, y + 298), "Ajuda & Suporte")
+    return _xml(nos + ([_barra(aula["endereco"])] if com_a_barra else []))
 
 
 # --- As telas do 2º site (o quadro fechado do player e a barra de baixo) ---
@@ -485,8 +507,12 @@ class Site:
 
 
 class SiteAntigo(Site):
-    """O 1º site no visual antigo: as setas das vizinhas não estão na leitura da tela, e o vídeo da aula nova começa sozinho."""
-    ALTURA_DA_LISTA = 6000
+    """
+    O 1º site no visual antigo: as setas das vizinhas não estão na leitura da tela; o vídeo da aula nova começa sozinho, e ele sai da tela
+    quando a página desce muito; a aula sem vídeo abre na aba Conteúdo, sem as setas; e, tocada a linha de uma aula, a página fica na
+    altura em que estava, sem a barra do endereço, que um puxão curto para baixo traz.
+    """
+    ALTURA_DA_LISTA, O_VIDEO_SAI = 12000, 4000
 
     def __init__(self, aulas, aberta=0, **outros):
         self.no_texto = False
@@ -494,13 +520,14 @@ class SiteAntigo(Site):
 
     def ir(self, indice):
         super().ir(indice)
-        self.no_texto = False
+        self.no_texto, self.com_a_barra = not self.aula["segundos"], True
         self.abertos_na_aba = {aula["modulo"].capitalize() for aula in self.aulas}      # a lista vem com todos os módulos abertos
 
     def dump_hierarchy(self):
         self.leituras += 1
-        return _tela_antiga(self.aula, self.posicao, self.descida, self.leituras > self.atraso, self.cheia, self.no_texto,
-                            self.modulos_da_aba(), self.tocando)
+        com_o_player = self.leituras > self.atraso and self.descida < self.O_VIDEO_SAI
+        return _tela_antiga(self.aula, self.posicao, self.descida, com_o_player, self.cheia, self.no_texto, self.modulos_da_aba(),
+                            self.tocando, [aula["nome"] for aula in self.aulas if not aula["segundos"]], self.com_a_barra)
 
     def click(self, x, y):
         self.toques.append((x, y))
@@ -525,7 +552,10 @@ class SiteAntigo(Site):
             if rotulo in ("Aulas", "Conteúdo"):
                 self.no_texto = rotulo == "Conteúdo"
             elif rotulo in [aula["nome"] for aula in self.aulas]:
+                descida, com_a_barra = self.descida, self.com_a_barra
                 self.ir(next(i for i, aula in enumerate(self.aulas) if aula["nome"] == rotulo))
+                # A página da aula sem vídeo, sem a lista, é curta: ela não fica tão descida.
+                self.descida, self.com_a_barra = descida if self.aula["segundos"] else min(descida, 100), com_a_barra
 
     def swipe_points(self, pontos, tempo=None):
         self.arrastos.append(pontos)
@@ -533,6 +563,7 @@ class SiteAntigo(Site):
         if anda < 0 and not self.descida:
             self.recarregada += 1
         self.descida = max(0, min(self.descida + anda, self.ALTURA_DA_LISTA))
+        self.com_a_barra = anda < 0 or not self.descida
 
 
 @pytest.fixture
@@ -888,12 +919,13 @@ def test_o_modulo_depois_do_vazio_entra_na_lista_pela_aba_das_aulas(site):
     assert modulos == [("Comece aqui", 2), ("Os documentos", 1), ("Ainda sem aulas", 0), ("O módulo do fim", 3)]
 
 
-def _do_curso_antigo(vezes=(3, 5, 2), sem_video=()):
+def _do_curso_antigo(vezes=(3, 5, 2), sem_video=(), compridos=()):
     aulas = []
     for m, quantas in enumerate(vezes, 1):
+        modulo = f"Módulo {m}" + (" de nome comprido demais para a linha" if m in compridos else "")
         for a in range(1, quantas + 1):
             nome = f"Aula {m}.{a}"
-            aulas.append({"modulo": f"Módulo {m}", "nome": nome, "segundos": None if nome in sem_video else 60 * m + a,
+            aulas.append({"modulo": modulo, "nome": nome, "segundos": None if nome in sem_video else 60 * m + a,
                           "endereco": f"https://site.exemplo.com/course/premium/1?mod={m}&lesson={a}&sec=9", "textos": [f"O texto da {nome}."]})
     return aulas
 
@@ -932,6 +964,47 @@ def test_a_lista_do_visual_antigo_sai_das_setas_e_bate_com_a_conta(site, sem_set
     assert [(a["modulo"], a["nome"], a["endereco"], a["segundos"]) for a in lista] == [
         (a["modulo"], a["nome"], a["endereco"], a["segundos"]) for a in d.aulas]
     assert not d.proibidos and not d.tocando
+
+
+def test_a_lista_do_visual_antigo_vai_ate_o_pe_da_pagina(site):
+    """
+    31/12/2026, às 21h30: a lista do curso 40 não bateu (114 aulas andadas, e a conta em 23). Com a página descida, o vídeo sai da tela, e a
+    lista deixava de ser reconhecida depois dos dois primeiros módulos; a aula que não é vídeo, que vem sem a miniatura e abre na outra aba,
+    parava as setas; e a de um módulo de nome curto, que fica na linha do Início, tinha o próprio nome como o módulo.
+    """
+    aulas = _do_curso_antigo((3, 20, 7, 8, 2), sem_video=("Aula 3.7", "Aula 5.1", "Aula 5.2"), compridos=(1, 4))
+    aulas[29]["anexos"] = [("A lista de sites.pdf", "0.03 MB")]
+    d = SiteAntigo(aulas, aberta=1, vazios={30: "Vazio"}, atraso=1)
+    _com_as_entradas({"40": {"guardado": 2, "entradas": [aulas[1]["endereco"]], "aulas": 0, "paginas": [], "duracoes": {}}})
+    lida, detalhe = cursos_guardados.preparar_a_lista(d, 40, _nada)
+    assert lida, detalhe
+    lista = cursos_robo.lista_do_curso(40)
+    assert [(a["modulo"], a["nome"], a["endereco"], a.get("segundos")) for a in lista] == [
+        (a["modulo"], a["nome"], a["endereco"], a["segundos"]) for a in aulas]
+    assert [a["nome"] for a in lista if a["tipo"] == cursos_guardados.DOCUMENTO] == ["Aula 3.7"]
+    assert not d.proibidos and not d.tocando and d.recarregada == 0
+
+
+def test_o_anexo_do_visual_antigo_sao_so_textos():
+    """31/12/2026, às 22h04: a aula que é um PDF, no curso 40, tem o nome e o tamanho dele sem botão nenhum na leitura da tela."""
+    aula = dict(_do_curso_antigo()[0], segundos=None, textos=[], anexos=[("A lista de sites.pdf", "0.03 MB"), ("O pacote.zip", "4.1 MB")])
+    assert cursos_guardados.anexos_na_tela(_tela_antiga(aula, no_texto=True)) == [
+        ("A lista de sites.pdf", True, (611, 1727), "A lista de sites.pdf 0.03 MB"), ("O pacote.zip", False, (611, 1907), "O pacote.zip 4.1 MB")]
+    d = SiteAntigo([aula])
+    assert cursos_guardados._tocar(d, d.dump_hierarchy(), (611, 1727)) and d.toques == [(611, 1727)]
+
+
+@pytest.mark.parametrize("tela", ["antiga", "das abas"])
+def test_a_aula_da_lista_que_nao_abre_recusa_a_leitura(site, monkeypatch, tela):
+    """Sem a conta dos módulos, a lista sem a aula que não abriu valeria como inteira: o curso 40 não diz em lugar nenhum quantas tem."""
+    aulas = _do_curso_antigo((2, 3), sem_video=("Aula 2.2",))
+    d = SiteAntigo(aulas, aberta=0, atraso=1) if tela == "antiga" else site(aulas, _tela_das_abas)
+    monkeypatch.setattr(type(d), "ir", lambda self, indice, ir=type(d).ir: ir(self, indice) if aulas[indice]["nome"] != "Aula 2.3" else None)
+    _com_as_entradas({"40": {"guardado": 2, "entradas": [aulas[0]["endereco"]], "aulas": 0, "paginas": [], "duracoes": {}}})
+    lida, detalhe = cursos_guardados.preparar_a_lista(d, 40, _nada)
+    assert not lida and cursos_guardados.AULA_DA_LISTA_FECHADA in detalhe and not cursos_robo.lista_do_curso(40)
+    parada = cursos_robo.mapa_das_aulas()["cursos"]["40"]["lista_sem_bater"]["lista"]
+    assert [a["nome"] for a in parada] == ["Aula 1.1", "Aula 1.2", "Aula 2.1", "Aula 2.2"]
 
 
 def _do_modulo(modulo, nomes):
