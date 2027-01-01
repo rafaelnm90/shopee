@@ -111,7 +111,7 @@ const { wifi } = JSON.parse(readFileSync(join(conhecido, "fire-127.0.0.1.json"),
 dizer("está no Wi-Fi", wifi);
 assert.equal(wifi, "AndroidWifi");
 // A Fire TV esconde o nome em alguns dos lugares em que o Android o escreve: o ajudante o procura em todos, e cada um conta.
-const fonte = readFileSync(new URL("../src/quero/ver/ajudante/tv/FireTv.java", import.meta.url), "utf8");
+const fonte = readFileSync(new URL("../src/quero/ver/ajudante/tv/Android.java", import.meta.url), "utf8");
 const emQueRede = new Function(`return ${fonte.match(/ EM_QUE_REDE = ([^]*?);\n/)[1]}`)();
 const lugares = tv.shell(emQueRede).split("\n").map((linha) => linha.trim());
 dizer("onde ela escreve o nome dele:", JSON.stringify(lugares));
