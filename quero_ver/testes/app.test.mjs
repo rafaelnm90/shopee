@@ -1768,6 +1768,7 @@ describe("no celular", { concurrency: 4 }, () => {
       await elo(new RegExp(`^${nome}`)).first().click();
       await pagina.locator("#ficha").getByRole("heading", { name: nome, exact: true }).waitFor();
       await pagina.locator(".onde li", { hasText: "Apple TV" }).waitFor();
+      await pagina.waitForFunction(() => !document.querySelector(".onde").innerText.includes("achando a página"));
       return pagina.locator(".onde li").evaluateAll((linhas) => linhas.map((li) => [li.querySelector("strong").innerText, li.querySelector(".apoio").innerText, li.querySelector("a").matches(".aceso")]));
     };
     // Na loja, mesmo com a página do título, o botão não acende: há onde ver sem pagar à parte.
@@ -1913,6 +1914,123 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Sortear").click();
     await pagina.getByText("2 títulos no sorteio", { exact: true }).waitFor();
     await pagina.getByText("2 títulos ficam de fora: não estão nos seus streamings.", { exact: true }).waitFor();
+    await c.fechar();
+  });
+
+  /* Decisão do Rafael: README.md, 01/01/2027, a página do Claro sem o botão de assistir. */
+  naCasa("no sorteio dos streamings, o que só está no Claro tv+ é conferido antes de sair, e o que não dá para ver lá dá a vez a outro", async (casa, abrir) => {
+    const { mundo } = casa;
+    const [LOOKE, ABERTO] = [{ name: "Looke" }, { name: "Claro Video", isFree: true }];
+    /** Os que, dos streamings dela, o TMDB só põe no Claro, na ordem em que este acaso os tira. Lá, Barbie só se aluga. */
+    const [LA_LA_LAND, ROBO, HEREDITARIO, BARBIE, INTERESTELAR, CHIHIRO, PARASITA] = [313369, 1184918, 493922, 346698, 157336, 129, 496243];
+    mundo.claro = [[LA_LA_LAND, "La La Land: Cantando Estações", 2016, LOOKE], [ROBO, "Robô Selvagem", 2024, LOOKE], [BARBIE, "Barbie", 2023], [INTERESTELAR, "Interestelar", 2014, LOOKE], [PARASITA, "Parasita", 2019, ABERTO]]
+      .map(([id, title, ano, ...canais]) => ({ id, title, type: "movie", ano, canais }));
+    // A busca de lá não acha Hereditário, A Viagem de Chihiro nem Fleabag.
+    const [DARK, FLEABAG] = [70523, 67070];
+    mundo.claro.push({ id: DARK, title: "Dark", type: "tvshow", ano: 2017, canais: [LOOKE] });
+    mundo.mudar = Object.fromEntries([...mundo.claro.map(({ id }) => id), HEREDITARIO, CHIHIRO, FLEABAG].map((n) => [n, { 8: [484], 9: [] }]));
+    mundo.mudar[BARBIE] = { 8: [484, 8], 9: [] };
+    const perguntou = () => mundo.pedidos.filter((p) => p.startsWith("GET /api/claro/")).map((p) => Number(p.match(/(?:movie|tv)\/(\d+)/)[1]));
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c, { assina: ["Claro tv+", "HBO Max"] });
+    await elo("Sortear").click();
+    await botao("Dos streamings").click();
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const placas = sorteio.getByRole("group", { name: "Streaming" });
+    await botao("Claro tv+", placas).click();
+    await pagina.evaluate(() => (Math.random = () => 0.999));
+    const avisos = async () => (await sorteio.locator(".na-ordem:visible").allInnerTexts()).join(" | ");
+    const oAbrir = () => sorteio.locator(".acoes-do-sorteio a", { hasText: "Abrir" }).evaluate((a) => `${a.innerText.trim()}, ${a.matches(".aceso") ? "aceso" : "apagado"}`);
+    const escolher = async (tipo, quantos) => {
+      await sorteio.getByLabel("Tipo", { exact: true }).selectOption({ label: tipo });
+      await pagina.getByText(quantos).waitFor();
+    };
+    const doAno = async (ano, quantos) => {
+      await sorteio.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: ano });
+      await pagina.getByText(quantos).waitFor();
+    };
+    const sortear = async () => {
+      await botao(/^Sortear/).click();
+      await botao("Sortear outro").and(pagina.locator(":enabled")).waitFor();
+    };
+
+    // Ela voltou à lista antes de o sorteio perguntar ao Claro: a resposta que chega não mexe mais no letreiro.
+    await escolher("Filmes", /^7 títulos /);
+    let soltar;
+    await c.contexto.route(`**/api/tmdb/movie/${LA_LA_LAND}?*`, async (rota) => (await new Promise((pronto) => (soltar = pronto)), rota.continue()), { times: 1 });
+    await botao("Sortear").click();
+    while (!soltar) await pagina.waitForTimeout(20);
+    await botao("Da minha lista").click();
+    const daListaVazia = await c.letreiro();
+    const respondeu = pagina.waitForResponse("**/api/claro/**");
+    soltar();
+    await respondeu;
+    await pagina.waitForTimeout(200);
+    assert.equal(await c.letreiro(), daListaVazia);
+    await botao("Dos streamings").click();
+
+    // O sorteio espera três respostas. O seguinte sai como o TMDB diz, e o porquê chega depois.
+    await escolher("Filmes", /^7 títulos /);
+    await sortear();
+    assert.match(await c.letreiro(), /^Hoje tem INTERESTELAR 2014 /);
+    await sorteio.getByText("No Claro tv+, só com o canal Looke no plano.", { exact: true }).waitFor();
+    assert.equal(await oAbrir(), "Abrir Claro tv+, apagado");
+    assert.deepEqual(perguntou(), [LA_LA_LAND, ROBO, HEREDITARIO, BARBIE, INTERESTELAR]);
+    // O que a busca de lá não acha também dá a vez a outro.
+    await sortear();
+    assert.equal(await c.letreiro(), "Hoje tem PARASITA 2019 · Filme · 2h13 · Claro tv+");
+    assert.deepEqual(perguntou().slice(5), [CHIHIRO, PARASITA]);
+    assert.deepEqual([await avisos(), await oAbrir()], ["", "Abrir Claro tv+, aceso"]);
+
+    // Sem um que dê para ver lá, sai o primeiro, com o porquê.
+    await escolher("Séries", /^2 títulos /);
+    await sortear();
+    assert.match(await c.letreiro(), /^Hoje tem FLEABAG /);
+    assert.match(await avisos(), /A busca do Claro tv\+ não achou este\. Ele pode ter saído de lá\./);
+    assert.equal(await oAbrir(), "Abrir Claro tv+, apagado");
+    await escolher("Filmes", /^7 títulos /);
+    await doAno("2023", /^1 título /);
+    await sortear();
+    assert.match(await c.letreiro(), /^Hoje tem BARBIE .* Netflix$/);
+    assert.deepEqual([await avisos(), await oAbrir()], ["No Claro tv+, só para alugar ou comprar.", "Abrir Netflix, apagado"]);
+
+    // O que está também na HBO Max sai por ela, sem aviso, mesmo que o Claro só o alugue ou nem o ache, e também quando isso já se sabe.
+    for (const n of [BARBIE, HEREDITARIO]) mundo.mudar[n] = { 8: [484, 1899], 9: [] };
+    await pagina.evaluate(() => localStorage.removeItem("quero-ver:sorteio"));
+    await pagina.reload();
+    await botao("Dos streamings").click();
+    await pagina.evaluate(() => (Math.random = () => 0));
+    await escolher("Filmes", /^\d+ títulos nos seus streamings/);
+    for (const [ano, quantos, numero, saiu] of [["2023", /^7 títulos /, BARBIE, /^Hoje tem BARBIE 2023 .* HBO Max$/], ["2018", /^1 título /, HEREDITARIO, /^Hoje tem HEREDITÁRIO 2018 .* HBO Max$/]]) {
+      await doAno(ano, quantos);
+      const respondeu = pagina.waitForResponse(`**/api/claro/movie/${numero}?*`);
+      await sortear();
+      await respondeu;
+      assert.match(await c.letreiro(), saiu);
+      assert.doesNotMatch(await avisos(), /Claro/);
+    }
+    await sortear();
+    assert.match(await c.letreiro(), /^Hoje tem HEREDITÁRIO 2018 .* HBO Max$/);
+    // Quem sorteia de um streaming que não assina quer ver nele: o Abrir acende.
+    await botao("Netflix", placas).click();
+    await doAno("Qualquer ano", /^\d+ títulos na Netflix/);
+    await sortear();
+    assert.match(await c.letreiro(), / Netflix$/);
+    assert.equal(await oAbrir(), "Abrir Netflix, aceso");
+
+    // O catálogo do Claro avisa que boa parte dele é assim; o dos outros, não.
+    await elo("Catálogos").click();
+    await botao("Claro tv+", pagina.locator("[aria-label=Catálogos]").getByRole("group", { name: "Streaming" })).click();
+    const doClaro = pagina.locator("[aria-label=Catálogos]").getByText(/^Boa parte daqui é de canais que a Claro vende à parte/);
+    await doClaro.waitFor();
+    await c.fiscalizar("o catálogo do Claro com o aviso");
+    await pagina.locator("#busca-catalogos").fill("du");
+    await doClaro.waitFor({ state: "hidden" });
+    await botao("Limpar a busca", pagina.locator("[aria-label=Catálogos]")).click();
+    await doClaro.waitFor();
+    await botao("Netflix", pagina.locator("[aria-label=Catálogos]").getByRole("group", { name: "Streaming" })).click();
+    await doClaro.waitFor({ state: "hidden" });
     await c.fechar();
   });
 

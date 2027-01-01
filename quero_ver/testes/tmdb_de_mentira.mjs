@@ -236,10 +236,8 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   const caminho = url.pathname.replace(/^\/tmdb\//, "");
   const p = url.searchParams;
   if (p.get("api_key") !== "chave-de-mentira-para-o-teste") return [401, { status_code: 7 }];
-  const achar = (lado, id) => {
-    const t = [...ACERVO, ...SO_NA_BUSCA].find((x) => x[1] === lado && x[0] === Number(id));
-    return t && mudar[t[0]] ? Object.assign([...t], mudar[t[0]]) : t;
-  };
+  const comoEsta = (t) => (t && mudar[t[0]] ? Object.assign([...t], mudar[t[0]]) : t);
+  const achar = (lado, id) => comoEsta([...ACERVO, ...SO_NA_BUSCA].find((x) => x[1] === lado && x[0] === Number(id)));
   const comONome = () => {
     const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     return [...TITULOS, ...SO_NA_BUSCA].filter((t) => limpo(`${t[2]} ${t[3]}`).includes(limpo(p.get("query"))));
@@ -259,7 +257,7 @@ export function responderTmdb(url, { mudar = {} } = {}) {
     const algum = (nome, tem) => !numeros(nome).length || numeros(nome).some((n) => tem.includes(n));
     const entre = (nome, valor) => valor >= (p.get(`${nome}.gte`) || valor) && valor <= (p.get(`${nome}.lte`) || valor);
     // Como o de verdade: o streaming, em que o título pode estar só para alugar, é um filtro, e ter assinatura em algum lugar, outro.
-    const todos = ACERVO.filter((t) => t[1] === casa[1] && algum("with_watch_providers", [...t[8], ...t[9]]) && (!p.get("with_watch_monetization_types") || t[8].length) && algum("with_genres", t[5])
+    const todos = ACERVO.map(comoEsta).filter((t) => t[1] === casa[1] && algum("with_watch_providers", [...t[8], ...t[9]]) && (!p.get("with_watch_monetization_types") || t[8].length) && algum("with_genres", t[5])
       && algum("with_keywords", (PALAVRAS[t[0] % 10_000_000] || []).map((k) => k.id))
       && entre(casa[1] === "movie" ? "primary_release_date" : "first_air_date", t[4])
       && t[7] >= Number(p.get("vote_average.gte") || 0)

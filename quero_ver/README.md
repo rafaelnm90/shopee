@@ -376,7 +376,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 01/01/2027, num vídeo em que a página do Claro tv+ abre no aplicativo sem o botão de assistir: lá, o filme é do canal HBO, que a Claro
   vende à parte, e o TMDB põe na assinatura do Claro também o que é de um canal desses e o que só se aluga. Por isso o servidor guarda, com
   a página, o que ela pede. A linha do Claro diz "Só com o canal HBO no plano", depois do que ele assina e sem acender o Abrir, e o que lá
-  só se aluga vai com as lojas. Nenhum dos dois conta como dele: nem no sorteio da lista, nem nos filtros dela, nem na TV.
+  só se aluga vai com as lojas. Nenhum dos dois conta como dele: nem no sorteio da lista, nem nos filtros dela, nem na TV. No sorteio dos
+  streamings, o que só está no Claro é perguntado a ele antes de sair: o que não dá para ver lá dá a vez a outro e, sem outro, sai com o
+  porquê escrito. Entre os streamings dele, o resultado aponta para o que tem a página do título. O catálogo do Claro avisa que boa parte
+  dele é de canais à parte ou só se aluga.
 
 ## Onde fica cada coisa
 
@@ -538,11 +541,12 @@ o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 s
 As páginas do Claro tv+ saem da busca do site dele, que responde a qualquer visitante. O `robots.txt` de lá não fecha nada aos robôs e pede
 5 segundos entre um pedido e outro, e os termos de uso não falam deles (vistos em 01/01/2027). São dois pedidos por título, o da busca e o
 das fichas do que ela achou, e, no filme, mais um, para o prazo das versões dele. Só o endereço e o que ele pede ficam guardados, por um mês
-ou até a página vencer; a que não existe, por uma semana. O relógio cuida de um título por minuto e, sem nada a fazer, olha a lista de novo em 15. De vez
-em quando o site recusa um pedido do Worker (403), que sai de um endereço dividido com os Workers dos outros, e aceita o seguinte: o
-relógio volta em 5 minutos, e em 5 a mais a cada recusa seguida. O porquê fica na gaveta `claro`, nos `segredos`. A busca pede os
-parâmetros também num cabeçalho, o `x-querystring`, mostra o nome às vezes em inglês e às vezes chama um filme de série; o nome certo, o
-tipo, o ano e os canais estão nas fichas, e o prazo, nos detalhes delas. Dos 18 títulos de uma lista de verdade, ela achou 16, e os outros
+ou até a página vencer; a que não existe, por uma semana. O relógio cuida de um título por minuto e, sem nada a fazer, olha a lista de novo
+em 15. Fora dela, só se pergunta pelo título que a pessoa abriu ou que saiu no sorteio, um de cada vez. De vez em quando o site recusa um
+pedido do Worker (403), que sai de um endereço dividido com os Workers dos outros, e aceita o seguinte: o relógio volta em 5 minutos, e em 5
+a mais a cada recusa seguida. O porquê fica na gaveta `claro`, nos `segredos`. A busca pede os parâmetros também num cabeçalho, o
+`x-querystring`, mostra o nome às vezes em inglês e às vezes chama um filme de série; o nome certo, o tipo, o ano e os canais estão nas
+fichas, e o prazo, nos detalhes delas. Dos 18 títulos de uma lista de verdade, ela achou 16, e os outros
 dois, que lá têm outro nome ou não aparecem na busca, são pedidos pelo número (`PELO_NUMERO`). O site aponta o aplicativo do Claro no
 Android como o dono desses endereços (`/.well-known/assetlinks.json`), e, no celular com ele, o endereço abre a página do título.
 
@@ -550,7 +554,8 @@ O que cada título pede está nos canais da ficha. Vem para todos o que é `isFr
 Telecine, Premiere e Combate são [vendidos à parte](https://www.claro.com.br/now/), e os outros contam como do pacote, que muda de plano
 para plano. Os que só existem no site, como Looke, Darkflix, Universal+ e Belas Artes A La Carte, também se pagam à parte, e, sem canal
 nenhum, só há a loja. De 14 títulos ao acaso dos que o TMDB põe na assinatura do Claro, 2 vinham no plano, 7 eram de um canal à parte, 3 só
-se alugavam, e 2 a busca não achou (01/01/2027). A tabela `no_claro`, a de antes de se guardar o que cada um pede, ficou no banco sem uso.
+se alugavam, e 2 a busca não achou (01/01/2027). Por isso o sorteio dos streamings espera a resposta de até 3 títulos, uns 2 segundos cada
+um, e o que o site não respondeu sai como o TMDB diz. A tabela `no_claro`, a de antes de se guardar o que cada um pede, ficou no banco sem uso.
 
 A sinopse em português: os [termos do TMDB](https://themoviedb.org/api-terms-of-use) guardam para ele as traduções e o uso dos
 textos dele com IA. Então nenhum texto do TMDB vai à IA, nem o nome do título: só o trecho de um artigo da Wikipédia, que o

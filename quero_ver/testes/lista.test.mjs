@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ErroDaFonte, duracao, idDoNome, linhaCurta } from "../publico/js/base.js";
-import { achadosDeAntes, cartazesDaFita, contar, daParaVer, eDela, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, lugaresDe, ondeAlugar, ondeVer, oQueFalta, oQueTemNaLista, ordenar, parteDaLista, pelaData, porGosto, porNomeParecido, sortear, sortearConhecido } from "../publico/js/filtros.js";
+import { achadosDeAntes, cartazesDaFita, contar, daParaVer, eDela, escolhasDeAno, filtrar, jaAchados, jaEstreou, lugarDo, lugaresDe, melhorLugar, ondeAlugar, ondeVer, oQueFalta, oQueTemNaLista, ordenar, parteDaLista, pelaData, porGosto, porNomeParecido, soNoClaro, sortear, sortearConhecido } from "../publico/js/filtros.js";
 import * as nucleo from "../publico/js/nucleo.js";
 import { capaOriginal, conhecerCapas, nomeNoBrasil } from "../publico/js/originais.js";
 import { mesmaObra, semOsDe, semRepetirObra, tituloConferido } from "../publico/js/titulo.js";
@@ -107,13 +107,16 @@ test("a página do Claro tv+ do título que está na tela vem com o que ela pede
   const ficha = (n, pede) => ({ ...duna, id: `filme-${n}`, tmdb: n, titulo: `Filme ${n}`, onde: { assinatura: [{ s: "claro", nome: "Claro tv+", ...(pede && { pede }) }] } });
   estado.fonte = { paginas: async () => new Map(), noClaro: async () => respostas.shift() };
   const aSaber = async (t) => (await nucleo.acharPaginasDeste(t), nucleo.comPaginas(t).onde.assinatura);
+  const oQueSeSabe = (t) => [nucleo.faltaPerguntarAoClaro(t), nucleo.sumiuDoClaro(t)];
   nucleo.adicionar(ficha(11));
+  assert.deepEqual([ficha(11), ficha(13)].map(oQueSeSabe), [[true, false], [true, false]]);
   assert.deepEqual(await aSaber(ficha(11)), [{ s: "claro", nome: "Claro tv+", link: LINK, pede: "HBO" }]);
   assert.deepEqual(guardados.get("filme-11").onde.assinatura, [{ s: "claro", nome: "Claro tv+", link: LINK, pede: "HBO" }]);
   const comTudo = ficha(14, "HBO");
   assert.deepEqual(nucleo.comPaginas(comTudo).onde, comTudo.onde, "o que já veio com o título vale sem perguntar");
   assert.deepEqual(await aSaber(ficha(12, "HBO")), [{ s: "claro", nome: "Claro tv+", link: LINK }], "o canal passou a vir no plano");
   assert.deepEqual(await aSaber(ficha(13)), [{ s: "claro", nome: "Claro tv+" }], "não achou: fica como estava");
+  assert.deepEqual([ficha(11), ficha(13)].map(oQueSeSabe), [[false, false], [false, true]]);
 
   // As páginas dos outros streamings podem chegar depois da do Claro.
   respostas.push({ link: LINK, pede: "Looke" });
@@ -424,6 +427,21 @@ test("os streamings da pessoa vêm primeiro no onde assistir", () => {
 });
 
 /* Decisão do Rafael: README.md, 01/01/2027, a página do Claro sem o botão de assistir. */
+test("o melhor lugar é o que tem a página do título, e o Claro que não o acha só serve quando não há outro", () => {
+  const [claro, hbo, apple] = [{ s: "claro" }, { s: "hbomax" }, { s: "apple", link: "https://tv.apple.com/a" }];
+  const melhor = (assinatura, ids, semClaro) => melhorLugar({ onde: { assinatura } }, ids, semClaro);
+  const meus = ["claro", "hbomax"];
+  const comPagina = { ...hbo, link: "https://play.hbomax.com/movie/1" };
+  assert.equal(melhor([claro, hbo, apple], meus), claro, "sem página nenhuma, a ordem do TMDB; a loja que ela não tem não passa na frente");
+  assert.equal(melhor([claro, comPagina], meus), comPagina);
+  assert.equal(melhor([claro, hbo], meus, true), hbo);
+  assert.equal(melhor([claro, apple], meus, true), claro);
+  assert.equal(melhor([{ ...claro, pede: "HBO", link: "https://www.clarotvmais.com.br/filme/a/1" }, hbo], meus), hbo, "o canal à parte não é dela, nem com a página");
+  assert.equal(melhor([apple], meus), apple);
+  assert.equal(melhor([], meus), undefined);
+});
+
+/* Decisão do Rafael: README.md, 01/01/2027, a página do Claro sem o botão de assistir. */
 test("o que no Claro tv+ é de um canal vendido à parte não é da pessoa, e o que lá só se aluga vai com as lojas", () => {
   const noClaro = (pede, mais = {}) => ({ id: "filme-11", tmdb: 11, tipo: "filme", titulo: `O Farol ${pede}`, estado: "quero", onde: { assinatura: [{ s: "claro", nome: "Claro tv+", ...(pede && { pede }) }, ...(mais.assinatura || [])], aluguel: mais.aluguel } });
   const [doPlano, daHbo, daLoja] = [noClaro(), noClaro("HBO"), noClaro("loja")];
@@ -441,6 +459,13 @@ test("o que no Claro tv+ é de um canal vendido à parte não é da pessoa, e o 
   assert.deepEqual(oQueTemNaLista(daLista).servicos.map(({ id, quantos }) => [id, quantos]), [["claro", 1], ["hbomax", 1]]);
   assert.deepEqual([eDela(doPlano.onde.assinatura[0], meus), eDela(doPlano.onde.assinatura[0], []), eDela(daHbo.onde.assinatura[0], meus)], [true, false, false]);
   assert.deepEqual(tituloConferido(JSON.parse(JSON.stringify(daHbo))).onde.assinatura, [{ s: "claro", nome: "Claro tv+", pede: "HBO" }], "e volta da guarda");
+
+  // Só se espera a resposta do Claro pelo que, dos streamings do sorteio, está só nele, peça ele alguma coisa ou não.
+  const naPluto = { ...doPlano, deGraca: [{ s: "pluto", nome: "Pluto TV" }] };
+  assert.deepEqual([doPlano, daHbo, daLoja, nosDois, naPluto].map((t) => [["claro"], meus, ["claro", "pluto"]].map((escolhidos) => soNoClaro(t, escolhidos))), [
+    [true, true, true], [true, true, true], [true, true, true], [true, false, true], [true, true, false],
+  ]);
+  assert.deepEqual([soNoClaro(nosDois, ["hbomax"]), soNoClaro(doPlano, ["netflix"]), soNoClaro({ titulo: "sem ficha" }, meus)], [false, false, false]);
 });
 
 test("o sorteio passa por todos antes de repetir, e os últimos a sair esperam mais um pouco", () => {

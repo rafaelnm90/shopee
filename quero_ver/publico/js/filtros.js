@@ -46,6 +46,19 @@ const semMaisNada = (t) => ondeVer(t).filter((s) => !s.pede);
 /** Os ids deles. Quem o app só conhece da ordem de outro título os traz em `em`. */
 export const lugaresDe = (t) => (t.onde ? semMaisNada(t).map((s) => s.s) : t.em || []);
 
+/** Dos streamings `ids`, o título só está no Claro, onde o TMDB não separa o que vem no plano do que pede mais alguma coisa. */
+export function soNoClaro(t, ids) {
+  const aqui = [...(t.onde?.assinatura || []), ...ondeVer(t)].filter(({ s }) => ids.includes(s));
+  return aqui.length > 0 && aqui.every(({ s }) => s === "claro");
+}
+
+/** Onde ver o título, dos streamings `ids`: o que tem a página dele. O Claro que não o acha, `semClaro`, só serve sem outro. */
+export function melhorLugar(t, ids, semClaro = false) {
+  const lugares = ondeVer(t, ids);
+  const dela = lugares.filter((s) => eDela(s, ids) && !(semClaro && s.s === "claro"));
+  return dela.find((s) => s.link) || dela[0] || lugares[0];
+}
+
 /** Onde está um achado da busca: "aqui" (num dos streamings `ids`), "outros", "fora" (só aluguel, ou em nenhum) ou "sem-saber". */
 export const lugarDo = (t, ids) => (estaNosMeus(t, ids) ? "aqui" : ondeVer(t).length ? "outros" : t.onde ? "fora" : "sem-saber");
 

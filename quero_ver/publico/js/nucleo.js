@@ -527,8 +527,9 @@ function comOsDosLinks(onde, { deGraca = [], naAssinatura = [] }) {
   };
 }
 
-/** O que o título pede à parte no Claro tv+, o nome do canal ou "loja"; e o onde assistir com isso no lugar dele. */
-const pedeNoClaro = (t) => t.onde?.assinatura?.find(({ pede }) => pede)?.pede;
+/** O que o título pede à parte no Claro tv+, o nome do canal ou "loja". */
+export const pedeNoClaro = (t) => t.onde?.assinatura?.find(({ pede }) => pede)?.pede;
+/** O onde assistir com isso no lugar do Claro. */
 const comOClaro = (onde, pede) => (onde?.assinatura ? { ...onde, assinatura: onde.assinatura.map(({ pede: _, ...s }) => (s.s === "claro" && pede ? { ...s, pede } : s)) } : onde);
 
 /** O onde assistir com o endereço que `achar` der a cada streaming. */
@@ -622,6 +623,14 @@ async function pedirNoClaro(titulo) {
   }
   mudou();
 }
+
+/** O título com o que o Claro diz dele, que o servidor pergunta agora se ainda não se sabe. */
+export const saberDoClaro = (t) => pedirNoClaro(t).then(() => comPaginas(t));
+
+const paginaDoClaro = (t) => comPaginas(t).onde?.assinatura?.find(({ s, link }) => s === "claro" && link);
+/** Se ainda falta perguntar ao Claro sobre o título; e se ele já respondeu, mas a busca de lá não acha o que o TMDB diz que está lá. */
+export const faltaPerguntarAoClaro = (t) => !paginaDoClaro(t) && !jaPedidosNoClaro.has(t.id);
+export const sumiuDoClaro = (t) => !paginaDoClaro(t) && jaPedidosNoClaro.has(t.id);
 
 /** As páginas do título que está na tela. A do Claro é só dele: da lista, quem cuida dela é o servidor (servidor/claro.js). */
 export const acharPaginasDeste = (t) => Promise.all([acharPaginas([t]), pedirNoClaro(t)]);

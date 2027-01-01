@@ -31,6 +31,9 @@ export function criarTelaCatalogos() {
       desenharTopo();
     },
   });
+  /** O catálogo que o TMDB diz ser do Claro tem também o que não vem no plano, e só a ficha de cada um, que pergunta a ele, sabe qual é. */
+  const doClaro = h("p", { class: "na-ordem apoio", hidden: true }, "Boa parte daqui é de canais que a Claro vende à parte, como HBO e Telecine, ou só se aluga. A ficha de cada título diz.");
+  const arrumarODoClaro = () => (doClaro.hidden = busca.aberta() || !estado.fonte?.automatica || trilho.ids().join() !== "claro");
   const grid = grade(cartaoDoCatalogo, { rotulo: "Títulos do catálogo" });
   const pe = h("div", { class: "pe-do-catalogo" });
 
@@ -69,15 +72,17 @@ export function criarTelaCatalogos() {
     // Os streamings continuam à vista: tocar em outro mostra o que há com esse nome nele.
     aoAbrir(aberta) {
       for (const parte of [topo.el, filtros, grid.el, pe]) parte.hidden = aberta;
+      arrumarODoClaro();
       if (!aberta) entrar();
     },
   });
   const el = h("section", { class: "tela", "aria-label": "Catálogos" },
-    topo.el, h("div", { class: "cabeceira" }, busca.formulario), trilho.el, busca.el, filtros, grid.el, pe);
+    topo.el, h("div", { class: "cabeceira" }, busca.formulario), trilho.el, busca.el, filtros, doClaro, grid.el, pe);
 
   function desenharTopo() {
     // Antes de a lista chegar não se sabe quais são os streamings da pessoa, e o do trilho é um qualquer.
     topo.escrever({ nome: estado.pronto ? trilho.nome() : "Catálogos", baixo: [nomeDoRecorte(filtro.tipo), filtro.genero].filter(Boolean).join(" · ") });
+    arrumarODoClaro();
   }
 
   function recomecar() {

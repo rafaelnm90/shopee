@@ -15,11 +15,11 @@ import { caixinha } from "./capa.js";
 import { nomeLaFora } from "./em_portugues.js";
 import { criarEpisodioAleatorio } from "./episodio_aleatorio.js";
 import { andamento, ateEste, comecou, emDia, mesmoEpisodio, paraSortear, quemViu, sigla } from "./episodios.js";
-import { cartazesDaFita, daParaVer, eDela, escolhasDeAno, filtrar, jaEstreou, lugaresDe, oQueFalta, oQueTemNaLista, ondeVer, semLugar, sortearConhecido } from "./filtros.js";
+import { cartazesDaFita, daParaVer, eDela, escolhasDeAno, filtrar, jaEstreou, lugaresDe, melhorLugar, oQueFalta, oQueTemNaLista, semLugar, soNoClaro, sortearConhecido } from "./filtros.js";
 import { generosDe } from "./generos.js";
 import { abrirMistura, botaoDoAutomatico } from "./mistura_na_tela.js";
 import { desistirDaTv, naTv, recadoDaTv } from "./na_tv.js";
-import { acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, temporadaDe } from "./nucleo.js";
+import { acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, faltaPerguntarAoClaro, lista, marcarEpisodios, marcarVisto, naLista, pedeNoClaro, procurandoPagina, pularNaOrdem, pulou, saberDoClaro, sumiuDoClaro, temporadaDe } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, chaveDoAleatorio, conhecidos, eloParaVer, explicar, lembrar, letreiro, ondeFicou, quandoSai, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
 import { mesmoTopico } from "./titulo.js";
@@ -32,6 +32,8 @@ const TEMPOS = [["", "Qualquer duração"], ["30", "Até 30 min"], ["60", "Até 
 const NOTAS = [["", "Qualquer nota"], ["6", "Nota 6 ou mais"], ["7", "Nota 7 ou mais"], ["8", "Nota 8 ou mais"]];
 /** Quantas vezes o sorteio procura um título que a pessoa ainda não tenha e que ainda não tenha saído. */
 const TENTATIVAS = 4;
+/** Quantas vezes um sorteio espera o Claro dizer se o que saiu vem no plano. Lá, quase tudo é de um canal à parte, e a resposta demora. */
+const PERGUNTAS_AO_CLARO = 3;
 /** Quantas caixinhas passam pela moldura até a sorteada, e quantas a fita mostra de cada lado dela. */
 const PASSAM = 22;
 const AO_LADO = 4;
@@ -347,8 +349,24 @@ export function criarTelaSorteio() {
   /** Onde ver o indicado: no streaming de que se sorteia ou, sem ele, no melhor para a pessoa. */
   function ondeVerO(t) {
     const doTrilho = daLista() ? [] : trilho.ids();
-    const primeiro = ondeVer(t, doTrilho)[0];
-    return primeiro && eDela(primeiro, doTrilho) ? primeiro : ondeVer(t, estado.ajustes.meus)[0];
+    const [noTrilho, nosMeus] = [doTrilho, estado.ajustes.meus].map((ids) => melhorLugar(t, ids, sumiuDoClaro(t)));
+    return noTrilho && eDela(noTrilho, doTrilho) ? noTrilho : nosMeus;
+  }
+
+  /** Se basta abrir o lugar: é um streaming dela ou deste sorteio, e não pede mais nada. Sem ela dizer quais tem, são todos. */
+  function bastaAbrir(t, { s, pede }) {
+    const ids = daLista() ? estado.ajustes.meus : [...estado.ajustes.meus, ...trilho.ids()];
+    return !pede && (!ids.length || ids.includes(s)) && !(s === "claro" && sumiuDoClaro(t));
+  }
+
+  /** Por que não dá para ver em casa o que saiu e está no Claro, quando nem o `melhor` lugar dele basta. */
+  function avisoDoClaro(t, melhor) {
+    if (melhor && bastaAbrir(t, melhor)) return null;
+    const pede = pedeNoClaro(t);
+    const porque = pede === "loja" ? "No Claro tv+, só para alugar ou comprar."
+      : pede ? `No Claro tv+, só com o canal ${pede} no plano.`
+      : sumiuDoClaro(t) && "A busca do Claro tv+ não achou este. Ele pode ter saído de lá.";
+    return porque && h("p", { class: "na-ordem apoio" }, porque);
   }
 
   const eloDaFicha = (t) => h("a", { class: "elo", href: `#t-${t.id}` }, t.titulo);
@@ -415,7 +433,7 @@ export function criarTelaSorteio() {
     porOVamos(naTela);
     const abrir = (classe, rotulo) => caminho && eloParaVer(t, melhor, { ...caminho, episodio: sorteado }, classe, rotulo, icone("abrir"));
     return naTela ? [seguirDaqui(t, episodio), abrir("botao", "Abrir no celular")]
-      : [abrir("botao aceso", `Abrir ${melhor?.nome}`), seguirDaqui(t, episodio), !temAjudante() && naTvEste(t, sorteado)];
+      : [abrir(melhor && bastaAbrir(t, melhor) ? "botao aceso" : "botao", `Abrir ${melhor?.nome}`), seguirDaqui(t, episodio), !temAjudante() && naTvEste(t, sorteado)];
   }
 
   /** Na série que saiu, o sorteio automático começa por ela, e o botão dele sai lá de baixo e vem para junto dos outros. */
@@ -468,6 +486,7 @@ export function criarTelaSorteio() {
     const soASerie = !jaViu && !temAjudante() && doAcaso.semEndereco() && !procurandoPagina(t) && comoAbre[caminho?.como];
     aviso.replaceChildren(...[
       h("p", { class: "na-ordem" }, jaViu ? `Você já viu o ${qual}.` : oSorteado),
+      avisoDoClaro(t, melhor),
       soASerie && h("p", { class: "na-ordem apoio" }, soASerie),
     ].filter(Boolean));
     doAcaso.procurar();
@@ -517,6 +536,7 @@ export function criarTelaSorteio() {
     aviso.replaceChildren(...[
       explicacao.length && h("p", { class: "na-ordem" }, explicacao),
       foraDaqui.length && h("p", { class: "na-ordem apoio" }, semAlcance(foraDaqui)),
+      avisoDoClaro(t, melhor),
       soNaEntrada && h("p", { class: "na-ordem apoio" }, "O nome vai copiado: é só colar na busca."),
     ].filter(Boolean));
   }
@@ -574,12 +594,25 @@ export function criarTelaSorteio() {
     throw new ErroDaFonte("nada");
   }
 
-  /** O sorteado com o que ainda falta saber para valer: o que vem antes dele e, no do streaming, a ficha. */
-  async function conhecer(t) {
+  /** Se dá mesmo para ver, nos streamings escolhidos, o que saiu deles. */
+  const daParaVerLa = (t) => !t.onde || (serve(t) && !(soNoClaro(t, trilho.ids()) && sumiuDoClaro(t)));
+
+  /**
+   * O sorteado com o que ainda falta saber para valer: o que vem antes dele e, no do streaming, a ficha. O `sorteio` que está correndo
+   * espera ainda umas `perguntas` ao Claro, e guarda de `reserva` um que só está lá e não dá para ver.
+   */
+  async function conhecer(t, sorteio) {
     if (!daLista()) {
       perguntados.add(t.id);
-      const ficha = { ...t, ...(await estado.fonte.detalhar(t, { sinal: catalogo.parar.signal }).catch(() => null)) };
-      return juntarAoConhecido(aleatorio ? ficha : await comSequencia(ficha));
+      let ficha = comPaginas({ ...t, ...(await estado.fonte.detalhar(t, { sinal: catalogo.parar.signal }).catch(() => null)) });
+      const soLa = soNoClaro(ficha, trilho.ids());
+      if (soLa && faltaPerguntarAoClaro(ficha) && sorteio.perguntas-- > 0) {
+        topo.escrever({ nome: "Um instante", baixo: "Vendo se vem no plano do Claro" });
+        ficha = await saberDoClaro(ficha);
+      }
+      const inteira = juntarAoConhecido(aleatorio ? ficha : await comSequencia(ficha));
+      if (soLa && !daParaVerLa(inteira)) sorteio.reserva ||= inteira;
+      return inteira;
     }
     if (!aleatorio && faltaASequencia(t)) {
       topo.escrever({ nome: "Um instante", baixo: "Vendo o que vem antes dele" });
@@ -592,6 +625,7 @@ export function criarTelaSorteio() {
     if (girando) return;
     const minha = ++vez;
     const aindaVale = () => minha === vez;
+    const sorteio = { perguntas: PERGUNTAS_AO_CLARO, reserva: null };
     girando = botao.disabled = true;
     // Ela preferiu outro: o de antes, se ainda esperava a TV, não abre mais nela. O lugar do Vamos assistir fica, para nada pular.
     if (saiu[naMoldura]) desistirDaTv(saiu[naMoldura]);
@@ -608,10 +642,19 @@ export function criarTelaSorteio() {
       let titulos;
       let sorteado = null;
       for (let i = 0; !sorteado; i++) {
-        if (i === TENTATIVAS) throw new ErroDaFonte("nada");
+        if (i === TENTATIVAS) {
+          if (!sorteio.reserva) throw new ErroDaFonte("nada");
+          sorteado = sorteio.reserva;
+          break;
+        }
         titulos = daLista() ? candidatos() : await doCatalogo();
         if (!aindaVale()) return;
-        sorteado = await sortearConhecido(titulos, sairam, { quem: (t) => indicadoPor(t).id, conhecer, vale: (t) => daLista() || !t.onde || serve(t), tentativas: TENTATIVAS });
+        sorteado = await sortearConhecido(titulos, sairam, {
+          quem: (t) => indicadoPor(t).id,
+          conhecer: (t) => conhecer(t, sorteio),
+          vale: (t) => daLista() || daParaVerLa(t),
+          tentativas: TENTATIVAS,
+        });
         if (!aindaVale()) return;
       }
       saiu = [...faltaAntes(sorteado).antes, sorteado].map(juntarAoConhecido);
