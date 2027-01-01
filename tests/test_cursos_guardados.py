@@ -1291,6 +1291,17 @@ def test_a_pagina_sem_texto_nem_anexo_nao_fica_guardada(site, paginas, tmp_path)
     assert guardadas == []
 
 
+def test_a_pagina_vazia_nao_para_a_leitura_das_seguintes_no_explorar(monkeypatch):
+    # Em 01/01/2027, doze páginas pedidas de uma vez pararam na 2ª, uma aula sem nada escrito: o passo que falha encerra os seguintes.
+    casos = []
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda *_a, **_k: casos.append(1))
+    monkeypatch.setattr(cursos_guardados, "guardar_a_aula_sem_video", lambda *_a: (None, {"problema": cursos_guardados.SEM_O_TEXTO}))
+    assert cursos_guardados._pagina_no_explorar(None, 33, 3, _nada) == (True, "página da aula 3 do curso 33: nada escrito nela além do nome")
+    monkeypatch.setattr(cursos_guardados, "guardar_a_aula_sem_video", lambda *_a: (None, {"problema": "a aula não abriu (outra)"}))
+    feito, porque = cursos_guardados._pagina_no_explorar(None, 33, 3, _nada)
+    assert not feito and porque.endswith("não ficou guardada (a aula não abriu (outra))") and len(casos) == 1
+
+
 # --- A gravação ---
 def _gravador(monkeypatch, d, depois_do_play=True):
     """O gravar_a_aula de mentira: confere a aula antes e depois do play, como o de verdade, e anota o que recebeu."""
