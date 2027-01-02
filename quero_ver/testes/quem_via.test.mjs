@@ -150,16 +150,32 @@ test("quem diz que o episódio é outro disse que é ela: no lugar do Não sou e
   assert.deepEqual([await vistosDe(PARQUE), (await olhar(42, naTv(42))).fixo?.titulo], [{ 2: "5" }, "Parque T2 E6 na TV"]);
 });
 
-test("quem disse o que ia ver não é negado: nem no filme seguinte da mesma TV, nem quando volta a ele depois de parar", async () => {
+/* Decisão do Rafael: README.md, a TV com outra pessoa. */
+test("o que ela disse que ia ver não se nega, e o que veio depois na mesma TV, sim, também quando volta a ele depois de parar", async () => {
   await porNaLista(DUNA, MATRIX);
   const botoesDo = ({ fixo }) => [fixo.titulo, fixo.botoes.map(([nome]) => nome)];
   await foiVer(DUNA);
-  await acompanhar(0, 154, (m) => tocando(NA_HBO, "Duna", m, 155), { sessao: 0 });
-  assert.deepEqual(botoesDo(await acompanhar(155, 180, (m) => tocando(NA_HBO, "Matrix", m - 154, 136))), ["Matrix na TV", ["Parar"]]);
+  assert.deepEqual(botoesDo(await acompanhar(0, 154, (m) => tocando(NA_HBO, "Duna", m, 155), { sessao: 0 })), ["Duna na TV", ["Parar"]]);
+  assert.deepEqual(botoesDo(await acompanhar(155, 180, (m) => tocando(NA_HBO, "Matrix", m - 154, 136))), ["Matrix na TV", ["Não sou eu"]]);
   await acompanhar(181, 220, DESLIGADA);
   const { avisos: [parou] } = await olhar(221, DESLIGADA);
-  assert.deepEqual([parou.titulo, parou.botoes], ["Matrix parou em 27 min", []]);
-  assert.deepEqual(botoesDo(await olhar(230, tocando(NA_HBO, "Matrix", 26, 136))), ["Matrix na TV", ["Parar"]]);
+  assert.deepEqual([parou.titulo, parou.botoes.map(([nome]) => nome)], ["Matrix parou em 27 min", ["Não era eu"]], "quem sai da TV por meia hora ainda é ela");
+  assert.deepEqual(botoesDo(await olhar(230, tocando(NA_HBO, "Matrix", 26, 136))), ["Matrix na TV", ["Não sou eu"]]);
+});
+
+test("outra pessoa trocou o que ela via: o Não sou eu tira da lista o que foi marcado dali em diante, e o Sou eu o põe de volta", async () => {
+  await porNaLista(DUNA, PARQUE);
+  const noEpisodio = (m) => tocando(NA_HBO, `Parque: T1:E${1 + Math.floor((m - 30) / 20)}`, ((m - 30) % 20) + 1, 20);
+  await foiVer(DUNA);
+  const { avisos } = await acompanhar(0, 75, (m) => (m < 30 ? tocando(NA_HBO, "Duna", m + 1, 155) : noEpisodio(m)), { sessao: 0, versao: 20 });
+  assert.deepEqual(avisos, [[50, "Parque T1 E1 visto"], [70, "Parque T1 E2 visto"]]);
+  const { naTv: { negar } } = await oApp();
+  await responder(negar.n, "nao");
+  const { fixo, cartoes: [{ botoes }] } = await olhar(76, noEpisodio(76), { versao: 20 });
+  assert.deepEqual([await vistosDe(PARQUE), fixo, (await oApp()).parou[DUNA.id].visto / UM_MINUTO], [null, null, 30], "Duna continua onde ela o deixou");
+  await tocar(77, botoes.find(({ rotulo }) => rotulo === "Sou eu").toque);
+  assert.deepEqual(await vistosDe(PARQUE), { 1: "1-2" });
+  assert.deepEqual((await olhar(78, noEpisodio(78), { versao: 20 })).fixo.botoes.map(([nome]) => nome), ["Encerrar"], "ela já disse");
 });
 
 test("quem nunca disse que era ela continua podendo dizer que não é quando a TV volta ao mesmo, e o que ela tinha parado antes fica", async () => {

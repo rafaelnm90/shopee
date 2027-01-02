@@ -23,7 +23,7 @@ export const naoEraEu = (vez) => ["Não era eu", `nao-${vez}`];
  * Marca como vistas as `partes` de um título. Devolve o aviso para o celular, numa lista: um Desfazer para todas, ou nenhum aviso se já
  * estavam marcadas. O último é o `vendo` de onde elas vêm, se for dele que se marca sozinho.
  */
-export async function marcar(banco, gaveta, t, partes, agora, { presumo, em: vez, peloRelogio } = {}) {
+export async function marcar(banco, gaveta, t, partes, agora, { presumo, emendou, em: vez, peloRelogio } = {}) {
   if (!partes.length) return [];
   const id = `titulos/${t.id}`;
   const naLista = await lerItem(banco, id);
@@ -36,7 +36,7 @@ export async function marcar(banco, gaveta, t, partes, agora, { presumo, em: vez
   const marcas = (await lerJson(gaveta, "marcas")) || [];
   // O número nunca se repete: o Desfazer de um aviso antigo, ainda na tela do celular, não pode mexer em outro título.
   const n = Math.max(agora, (marcas.at(-1)?.n || 0) + 1);
-  const destas = (episodios.length ? episodios : [undefined]).map((episodio) => ({ n, id, episodio, entrou: !naLista, ...(presumo && { vez }) }));
+  const destas = (episodios.length ? episodios : [undefined]).map((episodio) => ({ n, id, episodio, entrou: !naLista, ...((presumo || emendou) && { vez }) }));
   await gaveta.guardar("marcas", JSON.stringify([...marcas, ...destas].slice(-MARCAS_GUARDADAS)));
   return [{
     id: `marca-${n}`,

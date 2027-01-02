@@ -433,8 +433,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 02/01/2027, com o print do cartão de uma TV em que outra pessoa via algo: "a tv está ligada e assistindo isso mas não sou eu, como
   proceder?" Não havia nada a fazer, porque aquilo não estava na lista dele, mas o cartão não dizia. Por isso ele diz sempre se o que passa
   na TV conta e, quando não conta, o porquê: não está na lista, já foi visto ou é outra a TV que se acompanha. No que conta como dele sem
-  ele ter dito nada, o Não sou eu está ali mesmo, e na dúvida também as outras respostas. Depois dele, o cartão diz que não conta mais, e o
-  Sou eu desfaz o toque errado, com o que tinha sido marcado.
+  ele ter dito nada, o Não sou eu está ali mesmo, e na dúvida também as outras respostas. Isso vale para o que entra na TV depois do que
+  ele disse que ia ver: o controle pode ter mudado de mão. Depois do Não sou eu, o cartão diz que não conta mais, e o Sou eu desfaz o
+  toque errado, com o que tinha sido marcado.
 - 02/01/2027: "tem como fazer uma programação de time para desligar incluindo desligar a tv?" Por isso, da versão 21 do ajudante em diante,
   o cartão de cada TV ligada tem o timer: de 15 minutos a 2 horas, agora ou, na que conta o que passa, no fim do episódio ou do filme. No
   Sorteio automático, esse vira o último. Quem a desliga é o celular, pelo Wi-Fi da casa: ele fica acordado até a hora, com um aviso em que

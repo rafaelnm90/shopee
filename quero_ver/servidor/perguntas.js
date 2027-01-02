@@ -7,7 +7,9 @@ import { emFrase, oEpisodio, sigla } from "../publico/js/episodios.js";
 import { deQuandoAQuando, emBrasilia } from "./brasilia.js";
 import { lerItem } from "./lista.js";
 import { desmarcar, marcar, porVer } from "./marcas.js";
-import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, naoEraEla, ondeEle, ouvirDeNovo, parouEm, seguiuNele, semResposta, viuAlgoNele } from "./quem_via.js";
+import {
+  calar, eEla, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, naoEraEla, ninguemDisse, ondeEle, ouvirDeNovo, parouEm, seguiuNele, semResposta, viuAlgoNele,
+} from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 
 const AGORA = [["Sou eu", "sou"], ["Outra coisa", "outra"], ["Não sou eu", "nao"]];
@@ -18,9 +20,10 @@ const AINDA = [["Estava", "era"], ["Não estava", "nao"]];
 const comOutra = (respostas, porque) => respostas.filter(([, resposta]) => resposta !== "outra" || porque === "lugar");
 
 /**
- * Do que conta como dela sem ela ter dito nada, a única resposta que falta, {n, respostas}: que não é ela. Null é que não há o que negar.
+ * Do que conta como dela sem ela ter dito nada, a única resposta que falta, {n, respostas}: que não é ela. Vale também para o que veio na
+ * TV depois do que ela disse que via: o controle pode ter mudado de mão. Null é que não há o que negar.
  */
-export const podeNaoSer = ({ em, presumo, duvida }) => (presumo && !duvida ? { n: em, respostas: [["Não sou eu", "nao"]] } : null);
+export const podeNaoSer = (vendo) => (ninguemDisse(vendo) && !vendo.duvida ? { n: vendo.em, respostas: [["Não sou eu", "nao"]] } : null);
 
 /** Os botões da pergunta `n` num aviso do ajudante. */
 export const botoesDe = ({ n, respostas }) => respostas.map(([rotulo, resposta]) => [rotulo, `${resposta}-${n}`]);
@@ -154,7 +157,7 @@ async function naoSouEu(banco, gaveta, quemVia, vendo, vez, agora) {
   const marcas = (await lerJson(gaveta, "marcas")) || [];
   const dessa = marcas.filter((marca) => marca.vez === vez);
   await desmarcar(banco, gaveta, marcas, dessa, agora);
-  if (vendo?.em !== vez || !vendo.presumo) return dessa.length > 0;
+  if (vendo?.em !== vez || !ninguemDisse(vendo)) return dessa.length > 0;
   naoEraEla(quemVia, vendo);
   vendo.negada = dessa.map(({ episodio = {} }) => episodio);
   for (const oQue of [vendo.t.id, vendo.aberto]) calar(quemVia, vendo.tv, oQue, agora);
@@ -177,7 +180,7 @@ export async function souEuSim(banco, gaveta, tv, agora = Date.now()) {
   if (vendo?.negada && vendo.tv === tv) {
     const { negada, fim, ...volta } = vendo;
     const respondida = volta.duvida && (await respondeuNaHora(banco, gaveta, quemVia, volta, { resposta: "sou" }, agora));
-    Object.assign(volta, { presumo: false, sinal: agora });
+    eEla(volta, agora);
     avisos.push(...(respondida || (await marcar(banco, gaveta, volta.t, negada, agora, volta))));
     await gaveta.guardar("vendo", JSON.stringify(volta));
   }
@@ -224,7 +227,7 @@ async function respondeuNaHora(banco, gaveta, quemVia, vendo, { resposta, marcou
   // O Sou eu ao palpite diz que é ela, e não o que viu: o que deu tempo de acabar segue esperando a resposta.
   const falta = resposta === "sou" && faltaOEpisodio(vendo);
   if (falta) quemVia.passou[t.id] = semResposta(vendo);
-  Object.assign(vendo, { duvida: null, presumo: false, sinal: agora });
+  eEla(vendo, agora);
   // Quem não viu até o fim não parou onde a TV parou.
   if (marcou === "parte") vendo.fim = "acabou";
   return marcou || falta ? [] : marcar(banco, gaveta, t, duvida.partes, agora);

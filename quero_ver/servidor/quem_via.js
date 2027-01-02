@@ -128,10 +128,20 @@ export function ondeEle({ servicos, aberto }) {
   return (certo.length ? certo : servicos).map(({ s, nome }) => noServico(s, nome)).join(" ou ") || "no streaming";
 }
 
+/**
+ * Se ela nunca disse que é ela que vê o que se acompanha: o que a TV disse sozinha (`presumo`) ou o que veio nela depois do que ela disse
+ * que via (`emendou`).
+ */
+export const ninguemDisse = ({ presumo, emendou }) => Boolean(presumo || emendou);
+/** Agora ela disse. */
+export const eEla = (vendo, agora) => Object.assign(vendo, { duvida: null, presumo: false, emendou: false, sinal: agora });
+
 /** O ponto da fila em que ela para, com `visto` já passado da parte de número `i`, ou null se a fila acabou antes. */
-function lugarEm({ partes, servicos, aberto, tv, peloNome, sinal, certoEm, presumo }, i, visto) {
+function lugarEm(vendo, i, visto) {
+  const { partes, servicos, aberto, tv, peloNome, sinal, certoEm } = vendo;
   if (!partes[i]) return null;
   const { temporada, episodio } = partes[i - 1] || {};
+  const presumo = ninguemDisse(vendo);
   return { ...partes[i], visto, ...(episodio && { depoisDe: { temporada, episodio } }), servicos, aberto, tv, dizONome: Boolean(peloNome), sinal, em: certoEm, ...(presumo && { presumo }) };
 }
 
@@ -183,7 +193,7 @@ export function daquiEmDiante(quemVia, vendo, agora) {
   const { t, duvida } = vendo;
   const guardada = duvida?.porque === "lugar" ? duvida.antes : duvida && semResposta(vendo);
   if (guardada?.partes.length) quemVia.passou[t.id] = { ...guardada, seguinte: null };
-  Object.assign(vendo, { duvida: null, presumo: false, sinal: agora });
+  eEla(vendo, agora);
 }
 
 /**

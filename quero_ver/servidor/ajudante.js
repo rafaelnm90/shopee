@@ -28,8 +28,8 @@ import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from ".
 import { lembrarDosTirados, porNoAlto, tirarOuPor } from "./no_alto.js";
 import { SOU_EU_SIM, botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu, souEuSim } from "./perguntas.js";
 import {
-  abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ondeParou, ouvirOSilencio,
-  saiuDosOutros, seguiuNele, soOLugar,
+  abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ninguemDisse, ondeFicou, ondeParou,
+  ouvirOSilencio, saiuDosOutros, seguiuNele, soOLugar,
 } from "./quem_via.js";
 import { iguais, lerJson, marcaDo, sortear } from "./segredos.js";
 import {
@@ -257,9 +257,10 @@ const oFixoDaProcura = ({ apelido }, { n, s, nome }) =>
   fixo(`${apelido} ${noServico(s, nome)}`, "Quando aparecer na tela algo da sua lista que falta ver, eu conto e marco sozinho.", { botoes: [["Não sou eu", `nao-${n}`]], abrir: DIZER.abrir });
 
 /** Ela parou no meio, e a TV não voltou. */
-function avisosDeQueParou({ em, t, partes, parte, marcada, duvida, presumo, visto }) {
+function avisosDeQueParou(vendo) {
+  const { em, t, partes, parte, marcada, duvida, visto } = vendo;
   if (!partes[parte] || marcada || duvida || visto < UM_MINUTO) return [];
-  return [{ id: "parou", titulo: `${comNome(t, partes[parte])} parou em ${minutos(visto)}`, texto: "Quando você voltar a ver, continuo daí.", botoes: presumo ? [naoEraEu(em)] : [], abrir: `#t-${t.id}` }];
+  return [{ id: "parou", titulo: `${comNome(t, partes[parte])} parou em ${minutos(visto)}`, texto: "Quando você voltar a ver, continuo daí.", botoes: ninguemDisse(vendo) ? [naoEraEu(em)] : [], abrir: `#t-${t.id}` }];
 }
 
 /**
@@ -394,11 +395,11 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, timers, agora) {
   const { achado, ultima } = await oQuePassa(banco, quemVia, vendo, rodada);
   const trocou = achado && podeTrocar(vendo, ultima, em);
   if (trocou) {
-    // Quem estava vendo e passou para outro título na mesma TV continua sendo ela.
+    // Quem estava vendo e passou para outro título na mesma TV continua sendo ela, mas deste ninguém disse nada, e dá para negar.
     const elaMesma = emAndamento(vendo) && !vendo.duvida && vendo.tv === ultima.tv && !demorou(vendo, em);
     if (emAndamento(vendo)) avisar(await acabar(banco, gaveta, quemVia, vendo, agora));
     const { presumo } = elaMesma ? vendo : achado;
-    vendo = { ...comecar(quemVia, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora), ...semOToque(vendo), ...(presumo && { presumo }) };
+    vendo = { ...comecar(quemVia, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora), ...semOToque(vendo), ...(presumo && { presumo }), ...(elaMesma && { emendou: true }) };
     // O tempo em que a TV já estava nele, sem dizer o que era, está explicado.
     const nele = seguiuNele(quemVia, ultima, servicoDa(ultima));
     if (nele) disseOQueVe(quemVia, nele.n, em - (ultima.posicao ?? 0));
