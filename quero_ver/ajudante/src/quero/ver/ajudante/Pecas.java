@@ -1,10 +1,16 @@
 package quero.ver.ajudante;
 
 import android.content.Context;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
+import java.util.List;
 import java.util.Map;
 import quero.ver.ajudante.tv.Tecla;
 
@@ -57,6 +63,59 @@ final class Pecas {
         peca.setTypeface(contexto.getResources().getFont(R.font.archivo));
         peca.setFontVariationSettings("'wght' " + peso);
         peca.setLineSpacing(0, 1.15f);
+    }
+
+    /** Um passo a passo num cartão, com o número de cada passo em destaque. Entre asteriscos vêm os nomes que a pessoa procura na TV. */
+    LinearLayout passos(List<String> quais) {
+        LinearLayout cartao = cartao();
+        for (String qual : quais) {
+            TextView numero = letras(String.valueOf(cartao.getChildCount() + 1), 16, 800, R.color.tinta);
+            numero.setGravity(Gravity.CENTER);
+            numero.setMinWidth(dp(30));
+            numero.setMinHeight(dp(30));
+            numero.setBackgroundResource(R.drawable.numero);
+            LinearLayout passo = new LinearLayout(contexto);
+            passo.addView(numero);
+            passo.addView(letras(comOsNomes(qual), 18, 500, R.color.apoio), aoLado());
+            por(cartao, passo, cartao.getChildCount() == 0 ? 0 : 18);
+        }
+        return cartao;
+    }
+
+    /** O que ele espera, com a roda que gira ao lado. */
+    LinearLayout espera(String dizeres) {
+        LinearLayout espera = new LinearLayout(contexto);
+        espera.setGravity(Gravity.CENTER_VERTICAL);
+        espera.addView(new ProgressBar(contexto), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        espera.addView(letras(dizeres, 17, 600, R.color.ciano), aoLado());
+        return espera;
+    }
+
+    /** O lugar das letras ao lado de um sinal: o resto da linha. */
+    private LinearLayout.LayoutParams aoLado() {
+        LinearLayout.LayoutParams lugar = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        lugar.setMarginStart(dp(14));
+        return lugar;
+    }
+
+    private CharSequence comOsNomes(String passo) {
+        SpannableStringBuilder frase = new SpannableStringBuilder();
+        boolean nome = false;
+        for (String pedaco : passo.split("\\*")) {
+            int onde = frase.length();
+            frase.append(pedaco);
+            if (nome) frase.setSpan(new ForegroundColorSpan(contexto.getColor(R.color.texto)), onde, frase.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            nome = !nome;
+        }
+        return frase;
+    }
+
+    /** Uma coluna com o fundo de cartão. */
+    LinearLayout cartao() {
+        LinearLayout cartao = coluna();
+        cartao.setBackgroundResource(R.drawable.cartao);
+        cartao.setPadding(dp(16), dp(18), dp(16), dp(18));
+        return cartao;
     }
 
     /** Uma coluna: o que entra nela fica embaixo do que já está. */

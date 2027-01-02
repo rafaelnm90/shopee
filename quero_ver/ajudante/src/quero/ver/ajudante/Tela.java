@@ -57,6 +57,8 @@ public final class Tela extends Activity {
     /** O não do Android que chega antes disso é dele mesmo: ninguém chegou a ler a pergunta. */
     private static final int NEM_PERGUNTOU = 2000;
     private static final int OLHAR_DE_NOVO = 5000;
+    /** De quanto em quanto tempo ele olha se a pessoa já ligou a depuração da TV. */
+    private static final int JA_LIGOU = 2500;
     /** Por quanto tempo o que uma TV contou serve de começo para a tela refeita, até a resposta de agora chegar. */
     private static final int AINDA_VALE = 5 * 60_000;
     /** O tempo que a chave de uma TV leva para correr de um lado ao outro. */
@@ -67,6 +69,13 @@ public final class Tela extends Activity {
     /** O roteador é um aparelho da rede, e está em todas. */
     private static final int SO_O_ROTEADOR = 1;
     private static final String DESISTIU = "";
+    /** Com os nomes dos menus dele em português. */
+    private static final List<String> NO_FIRE_TV = List.of(
+            "Abra *Configurações*, a engrenagem no fim da fila de aplicativos.",
+            "Entre em *Meu Fire TV*. Nas TVs que já vêm com ele, é *Dispositivo e software*.",
+            "Entre em *Sobre* e aperte *7 vezes* o botão do meio do controle em cima do nome dele, o primeiro da lista.",
+            "Volte uma tela e entre em *Opções para desenvolvimento*.",
+            "Aperte em *Depuração ADB*. Embaixo dela, tem de ficar escrito *Ativado*.");
     /** Onde o convite que ainda não foi aceito fica, para a tela que é refeita. */
     private static final String CONVITE = "convite";
     private static final String SEM_INTERNET = "Sem internet para falar com o Quero Ver.";
@@ -244,8 +253,9 @@ public final class Tela extends Activity {
             Procura procura = new Procura(wifi, guardado.identidade());
             List<JSONObject> tvs = procura.procurar(wifi.endereco);
             contar(procura);
-            naTela(desta, () -> achadas(tvs, procura.aparelhos() <= SO_O_ROTEADOR));
-        }, falhou -> naTela(desta, () -> achadas(List.of(), false)));
+            String doWifi = wifi.nome();
+            naTela(desta, () -> achadas(tvs, () -> naoAchei(tvs, doWifi, procura.aparelhos() <= SO_O_ROTEADOR)));
+        }, falhou -> naTela(desta, () -> naoAchei(List.of(), "", false)));
     }
 
     /** Conta ao servidor o que uma procura viu na rede, só em números: é por eles que se descobre por que uma TV não apareceu. */
@@ -259,19 +269,101 @@ public final class Tela extends Activity {
         deixarVoltar();
     }
 
-    private void achadas(List<JSONObject> tvs, boolean redeVazia) {
-        boolean nenhumaNova = tvs.stream().allMatch(tv -> guardado.guardada(tv) != null);
-        if (nenhumaNova) limpar(tvs.isEmpty() ? "Não achei a TV" : "Não achei outra TV", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela. Conheço as TVs com Google TV e Android TV, as da LG de 2014 em diante, as da Samsung de 2016 em diante e o Fire TV.");
-        else limpar(tvs.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(tvs) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
-        if (nenhumaNova && redeVazia) texto("Neste Wi-Fi, não vejo nenhum aparelho além do roteador. A TV pode estar desligada ou em outra rede, como a de visitantes.");
-        if (nenhumaNova) texto("No Fire TV, ligue antes a Depuração ADB, em Configurações, Meu Fire TV, Opções para desenvolvimento.");
-        for (JSONObject tv : tvs) {
-            JSONObject guardada = guardado.guardada(tv);
-            botao(guardada == null ? tv.optString("nome") : Guardado.nome(guardada) + " (já ligada)", () -> ligar(tv));
+    /** As TVs que uma procura achou, as novas primeiro. Sem nenhuma nova, a tela é a do `semNova`. */
+    private void achadas(List<JSONObject> tvs, Runnable semNova) {
+        List<JSONObject> novas = new ArrayList<>(tvs);
+        novas.removeIf(tv -> guardado.guardada(tv) != null);
+        if (novas.isEmpty()) {
+            semNova.run();
+            return;
         }
+        if (novas.stream().allMatch(Tela::fechada)) {
+            preparar(novas, null);
+            return;
+        }
+        limpar(novas.size() == 1 ? "Achei a sua TV" : "Qual é a sua TV?", "Toque nela e olhe para a tela da TV: " + (daGoogle(novas) ? "vai aparecer um código." : "ela pode perguntar se aceita este celular."));
+        for (JSONObject tv : novas) {
+            if (fechada(tv)) botao(tv.optString("nome"), () -> preparar(List.of(tv), () -> achadas(tvs, semNova)));
+            else botao(tv.optString("nome"), () -> ligar(tv));
+        }
+        porAsLigadas(tvs);
         leve("Procurar de novo", this::procurar);
         leve("Digitar o endereço da TV", this::pedirEndereco);
         deixarVoltar();
+    }
+
+    /** As que o celular já tem: a que o esqueceu precisa ser ligada de novo. */
+    private void porAsLigadas(List<JSONObject> tvs) {
+        for (JSONObject tv : tvs) {
+            JSONObject guardada = guardado.guardada(tv);
+            if (guardada != null) leve(Guardado.nome(guardada) + " (já ligada)", () -> ligar(tv));
+        }
+    }
+
+    private void naoAchei(List<JSONObject> ligadas, String doWifi, boolean redeVazia) {
+        limpar(ligadas.isEmpty() ? "Não achei a TV" : "Não achei outra TV", "Confira se ela está ligada e no mesmo Wi-Fi que o celular" + (doWifi.isEmpty() ? "." : ", o " + doWifi + "."));
+        if (redeVazia) texto("Neste Wi-Fi, não vejo nenhum aparelho além do roteador. A TV pode estar desligada ou em outra rede, como a de visitantes.");
+        botao("Procurar de novo", this::procurar);
+        eUmFireTv(List.of(), () -> naoAchei(ligadas, doWifi, redeVazia));
+        porAsLigadas(ligadas);
+        leve("Digitar o endereço da TV", this::pedirEndereco);
+        deixarVoltar();
+        texto("Conheço as TVs com Google TV ou Android TV, o Fire TV, as LG de 2014 em diante e as Samsung de 2016 em diante.");
+    }
+
+    /** O Fire TV com a depuração desligada pode não aparecer na procura, e a pessoa precisa saber o que falta. */
+    private void eUmFireTv(List<JSONObject> onde, Runnable volta) {
+        LinearLayout cartao = pecas.cartao();
+        pecas.por(cartao, pecas.letras("É um Fire TV?", 20, 700, R.color.texto), 0);
+        pecas.por(cartao, pecas.letras("Ele só me responde com a Depuração ADB ligada, uma opção dele que se liga uma vez só.", 17, 450, R.color.apoio), 6);
+        pecas.por(cartao, pecas.botao("Mostrar como ligar", 17, R.color.texto, R.drawable.botao_do_cartao, () -> preparar(onde, volta)), 14);
+        por(cartao, 26);
+    }
+
+    private static boolean fechada(JSONObject tv) {
+        return tv.optBoolean("fechada");
+    }
+
+    /**
+     * Como ligar a opção sem a qual o Fire TV não atende. Com algum achado, ele percebe quando a pessoa liga; sem nenhum, é ela quem diz. O
+     * Voltar leva à `volta`, e null é aonde ele leva quem procura uma TV.
+     */
+    private void preparar(List<JSONObject> fireTvs, Runnable volta) {
+        boolean achei = !fireTvs.isEmpty();
+        String titulo = !achei ? "Ligue uma opção no Fire TV" : fireTvs.size() == 1 ? "Achei um Fire TV" : "Achei " + fireTvs.size() + " Fire TV";
+        limpar(titulo, (achei ? "Falta ligar uma opção nele, a Depuração ADB." : "Sem a Depuração ADB, ele não me responde.") + " É uma vez só, com o controle da TV:");
+        por(pecas.passos(NO_FIRE_TV), 18);
+        // A pessoa segue os passos com o controle na mão, e a tela com eles não pode apagar.
+        coluna.setKeepScreenOn(true);
+        if (achei) esperarADepuracao(fireTvs, false, this::ligar);
+        else botao("Já liguei", this::procurar);
+        texto("Se em Sobre está escrito Vega OS, essa opção não existe, e não consigo ver o que passa nele.");
+        if (achei) leve("Procurar de novo", this::procurar);
+        if (volta == null) deixarVoltar();
+        else voltarPara(volta);
+        if (achei) aoVoltar = () -> preparar(fireTvs, volta);
+    }
+
+    /**
+     * Diz que espera a pessoa ligar a depuração numa destas TVs e olha de tempo em tempo se ela já ligou, para seguir com a que for. Com a
+     * que `falhou` agora há pouco, só segue depois de a ver fechada: a porta dela pode estar aberta sem que ninguém atenda ali.
+     */
+    private void esperarADepuracao(List<JSONObject> tvs, boolean falhou, Consumer<JSONObject> seguir) {
+        por(pecas.espera("Quando você ligar, eu percebo e sigo sozinho."), 22);
+        verSeLigou(vez, tvs, falhou, seguir);
+    }
+
+    private void verSeLigou(int desta, List<JSONObject> tvs, boolean soSeFechar, Consumer<JSONObject> seguir) {
+        trabalhar(() -> {
+            Wifi wifi = Wifi.agora(this);
+            JSONObject aberta = null;
+            for (JSONObject tv : tvs) if (aberta == null && wifi != null && new Procura(wifi, guardado.identidade()).comDepuracao(tv)) aberta = tv;
+            JSONObject qual = aberta;
+            naTela(desta, () -> {
+                if (qual != null && !soSeFechar) seguir.accept(qual);
+                else depois(desta, JA_LIGOU, () -> verSeLigou(desta, tvs, soSeFechar && (qual != null || wifi == null), seguir));
+            });
+        }, falhou -> naTela(desta, () -> depois(desta, JA_LIGOU, () -> verSeLigou(desta, tvs, soSeFechar, seguir))));
     }
 
     /** Quem já tem uma TV pode desistir de pôr outra. */
@@ -296,8 +388,8 @@ public final class Tela extends Activity {
                 Procura procura = new Procura(wifi, guardado.identidade());
                 List<JSONObject> tvs = procura.em(endereco);
                 contar(procura);
-                naTela(desta, () -> respondeu(tvs, procura.aparelhos() > 0));
-            }, falhou -> naTela(desta, () -> respondeu(List.of(), false)));
+                naTela(desta, () -> achadas(tvs, () -> semTvEm(endereco, tvs, procura.aparelhos() > 0)));
+            }, falhou -> naTela(desta, () -> semTvEm(endereco, List.of(), false)));
         });
         campo.setKeyListener(DigitsKeyListener.getInstance("0123456789.,"));
         campo.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -307,14 +399,13 @@ public final class Tela extends Activity {
         deixarVoltar();
     }
 
-    private void respondeu(List<JSONObject> tvs, boolean temAlguem) {
-        if (!tvs.isEmpty()) {
-            achadas(tvs, false);
-            return;
-        }
-        if (temAlguem) limpar("Há um aparelho aí, mas ele não atende como TV", "Confira se o endereço é mesmo o da TV. No Fire TV, a Depuração ADB tem de estar ligada; na LG, o LG Connect Apps, nos ajustes de rede.");
+    private void semTvEm(String endereco, List<JSONObject> ligadas, boolean temAlguem) {
+        if (!ligadas.isEmpty()) limpar("Esta já está ligada", "É a TV que atende nesse endereço.");
+        else if (temAlguem) limpar("Há um aparelho aí, mas ele não atende como TV", "Confira se o endereço é mesmo o da TV. Na LG, o LG Connect Apps tem de estar ligado, nos ajustes de rede.");
         else limpar("Ninguém respondeu nesse endereço", "Confira o endereço na tela da TV e se ela está ligada, no mesmo Wi-Fi que o celular.");
         botao("Digitar de novo", this::pedirEndereco);
+        if (ligadas.isEmpty() && temAlguem) eUmFireTv(List.of(new JSONObject(Map.of("tipo", "fire", "nome", "Fire TV", "endereco", endereco))), () -> semTvEm(endereco, ligadas, temAlguem));
+        porAsLigadas(ligadas);
         leve("Procurar de novo", this::procurar);
         deixarVoltar();
     }
@@ -334,13 +425,14 @@ public final class Tela extends Activity {
             if (wifi == null) throw new IOException("sem Wi-Fi");
             boolean ligou = Tv.de(tv, wifi, guardado.identidade()).ligar(pessoa(desta, digitado));
             if (ligou) {
+                tv.remove("fechada");
                 guardado.guardarTv(tv.put("deOnde", wifi.endereco));
                 Despertar.marcar(this, Despertar.SOZINHO);
             }
             // Quem desistiu de digitar o código volta à procura; o não na tela da TV pode ter sido sem querer.
             naTela(desta, ligou || google ? this::continuar : () -> naoLigou(tv, "A TV não aceitou", "Quando ela perguntar, escolha com o controle dela a resposta que permite.", "Tentar de novo"));
         }, falhou -> naTela(desta, () -> {
-            if (falhou instanceof Tv.FaltaPreparar) naoLigou(tv, "Falta um ajuste na TV", falhou.getMessage(), "Já liguei");
+            if (falhou instanceof Tv.FaltaPreparar) preparar(List.of(tv), null);
             else if (google) naoLigou(tv, "A TV não aceitou", "O código pode ter saído da tela dela. Vamos pedir outro.", "Pedir outro código");
             else naoLigou(tv, "A TV não respondeu", "Confira se ela está ligada e se o celular está no mesmo Wi-Fi que ela.", "Tentar de novo");
         }));
@@ -842,9 +934,15 @@ public final class Tela extends Activity {
      * `agora` é o que esta tela mostra dele.
      */
     private void ajustar(JSONObject tv, JSONObject ajuste, JSONObject agora) {
-        limpar(agora.optString("titulo"), agora.optString("texto"));
-        // A pessoa segue os passos com o controle na mão, e a tela com eles não pode apagar.
+        limpar(agora.optString("titulo"), null);
+        paragrafos(agora.optString("texto"));
         coluna.setKeepScreenOn(true);
+        boolean fechada = agora == ajuste.optJSONObject("fechada");
+        // Da TV que disse não, a porta está aberta: quando tentar de novo, é a pessoa quem diz.
+        if (agora == ajuste || fechada) {
+            esperarADepuracao(List.of(tv), fechada, ela -> depurar(ela, ajuste));
+            aoVoltar = () -> ajustar(tv, ajuste, agora);
+        }
         boolean deu = agora == ajuste.optJSONObject("aceitou");
         botao(agora.optString("rotulo"), deu ? this::continuar : () -> depurar(tv, ajuste));
         // Quando deu certo, o próprio botão já volta.
@@ -970,6 +1068,25 @@ public final class Tela extends Activity {
         TextView texto = pecas.letras(dizeres, 17, 450, R.color.apoio);
         texto.setLineSpacing(0, 1.25f);
         por(texto, 12);
+    }
+
+    /** Um texto do servidor de vários parágrafos. Os numerados, "1. …", são um passo a passo. */
+    private void paragrafos(String dizeres) {
+        List<String> passos = new ArrayList<>();
+        for (String paragrafo : dizeres.split("\n\n")) {
+            if (paragrafo.matches("\\d\\. .*")) {
+                passos.add(paragrafo.substring(3));
+                continue;
+            }
+            acabarOsPassos(passos);
+            texto(paragrafo);
+        }
+        acabarOsPassos(passos);
+    }
+
+    private void acabarOsPassos(List<String> passos) {
+        if (!passos.isEmpty()) por(pecas.passos(passos), 18);
+        passos.clear();
     }
 
     private void botao(String rotulo, Runnable acao) {

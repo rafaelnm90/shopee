@@ -143,7 +143,7 @@ function secaoDoAjudante() {
     h("summary", null, "O que cada TV conta a ele"),
     h("ul", { class: "por-tv" }, [
       ["Google TV e Android TV", "Contam o que está tocando, em que minuto está e se está em pausa. Para isso, você liga uma opção nela uma vez só: no ajudante, toque em Ver em tempo real, e ele mostra os passos."],
-      ["Fire TV", "Conta o que está tocando. Alguns streamings, como o Claro tv+, escondem isso, e o ajudante lê o que está escrito na tela. Se ele não reconhecer o filme ou o episódio, pause por uns segundos, para o nome aparecer, e abra o ajudante."],
+      ["Fire TV", "Conta o que está tocando. Antes, você liga uma opção nele uma vez só, a Depuração ADB: no ajudante, toque em Pôr outra TV, e ele mostra os passos. Alguns streamings, como o Claro tv+, escondem o que passa, e o ajudante lê o que está escrito na tela. Se ele não reconhecer o filme ou o episódio, pause por uns segundos, para o nome aparecer, e abra o ajudante."],
       ["LG, de 2014 em diante", "Só conta que streaming está aberto. Com ele aberto, o ajudante fotografa a tela de tempo em tempo e, quando aparece o nome de algo da sua lista, conta e marca sozinho. As fotos não ficam guardadas. Se não for você vendo, toque em Não sou eu, no aviso."],
       ["Samsung, de 2016 em diante", "Só conta que streaming está aberto. Toque em Vamos assistir antes de começar."],
       ["Sorteio automático na TV", "É na Google TV e no Fire TV: acaba um episódio, e ele abre sozinho o de outra série. A chave fica no Sortear e nos seus tópicos."],

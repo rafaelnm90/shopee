@@ -524,11 +524,20 @@ test("a Google TV que não conta tudo tem o botão Ver em tempo real, com o que 
   assert.equal(botao.rotulo, "Ver em tempo real");
   const { titulo, texto: passos, rotulo, ...depois } = botao.depurar;
   assert.deepEqual([titulo, rotulo, Object.keys(depois)], ["Ligue uma opção na TV, uma vez só", "Já liguei", ["aceitou", "recusou", "fechada", "sumiu"]]);
-  for (const passo of ["Configurações", "Todas as configurações", "Sistema", "Sobre", "Build do SO do Android TV", "OK 7 vezes", "Opções do desenvolvedor", "Depuração USB"]) assert.ok(passos.includes(passo), passo);
+  const NOMES = ["Configurações", "Todas as configurações", "Sistema", "Sobre", "Build do SO do Android TV", "OK 7 vezes", "Opções do desenvolvedor", "Depuração USB"];
+  for (const nome of NOMES) assert.ok(passos.includes(nome), nome);
+  assert.ok(!passos.includes("*"), "esta versão mostraria os asteriscos");
+  assert.match(passos, /toque em Já liguei e olhe para a TV/);
   for (const tela of Object.values(depois)) assert.ok(tela.titulo && tela.texto && tela.rotulo);
 
   assert.deepEqual(await cartao(1, { ...SO_O_CONTROLE, depurou: false }), ["Ela deixou de me contar em tempo real o que mostra. Toque em Ver em tempo real para ligar de novo.", botao]);
   for (const [i, tv] of [{ ...NA_NETFLIX, depurou: true }, { ...SO_O_CONTROLE, tipo: "lg" }, DESLIGADA, { erro: "sem resposta" }].entries()) assert.equal((await cartao(2 + i, tv))[1], undefined, JSON.stringify(tv));
+  // A que destaca os nomes percebe sozinha que a opção foi ligada.
+  const { depurar: { texto: destacados, ...resto } } = (await cartao(8, SO_O_CONTROLE, { versao: 19 }))[1];
+  assert.deepEqual([resto.titulo, resto.rotulo, Object.keys(resto)], [titulo, rotulo, Object.keys({ titulo, rotulo, ...depois })]);
+  for (const nome of NOMES) assert.ok(destacados.includes(`*${nome}*`), nome);
+  assert.deepEqual(destacados.match(/^\d(?=\. )/gm), ["1", "2", "3", "4", "5", "6"]);
+  assert.doesNotMatch(destacados, /Já liguei/);
   const [daDe14, semBotao] = await cartao(9, SO_O_CONTROLE, { versao: 14 });
   assert.match(daDe14, /Toque em Vamos assistir no Quero Ver: eu abro nela, conto o tempo e marco\.$/);
   assert.equal(semBotao, undefined);

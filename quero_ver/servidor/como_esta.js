@@ -6,7 +6,7 @@
 import { sigla } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { UM_MINUTO, desligou } from "./contagem.js";
-import { SE_VOLTAR, VER_EM_TEMPO_REAL, controleNoCartao, podeVerEmTempoReal } from "./controle.js";
+import { SE_VOLTAR, controleNoCartao, podeVerEmTempoReal, verEmTempoReal } from "./controle.js";
 import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
 import { botoesDoCartao, comoEstaAMistura } from "./mistura.js";
@@ -210,7 +210,7 @@ function botoesDa(olhada, acompanhado) {
   return [
     ...daMistura(olhada, acompanhado),
     sabe && acompanhado.duvida && naFicha("Responder no Quero Ver", acompanhado.t),
-    podeVerEmTempoReal(olhada) && VER_EM_TEMPO_REAL,
+    podeVerEmTempoReal(olhada) && verEmTempoReal(olhada),
     naoConta && olhada.tipo === "lg" && lerNaTela(sabe ? "Conferir na tela da TV" : "Ler o nome na tela da TV"),
     naoConta && !sabe && DIZER,
     sabe && soImagina(acompanhado) && naFicha("É outro episódio", acompanhado.t),

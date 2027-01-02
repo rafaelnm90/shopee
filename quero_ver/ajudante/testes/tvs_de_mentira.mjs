@@ -452,3 +452,32 @@ export async function abrirFire(endereco) {
   });
   return atender(tv, endereco, [[servidor, 5555]]);
 }
+
+/** Um aparelho que só atende no DIAL, onde diz se tem um aplicativo: só tem este. O que se pediu a ele fica nos `pedidos`. */
+export function abrirDial(endereco, { aplicativo }) {
+  const pedidos = [];
+  const servidor = http.createServer(({ method, url }, resposta) => {
+    pedidos.push(`${method} ${url}`);
+    const tem = url === `/apps/${aplicativo}`;
+    resposta.writeHead(tem ? 200 : 404, { "content-type": "application/xml" }).end(tem ? `<?xml version="1.0"?><service xmlns="urn:dial-multiscreen-org:schemas:dial" dialVer="2.1"><name>${aplicativo}</name><state>stopped</state></service>` : "");
+  });
+  return atender({ pedidos }, endereco, [[servidor, 8009]]);
+}
+
+/** O Fire TV com a depuração desligada. O `ligarADepuracao` faz o que a pessoa faria nos ajustes dele, e devolve a TV de depois. */
+export async function abrirFireFechado(endereco) {
+  const tv = await abrirDial(endereco, { aplicativo: "FireTVRemote" });
+  const { fechar } = tv;
+  tv.ligarADepuracao = async () => {
+    const aberta = await abrirFire(endereco);
+    tv.fechar = () => {
+      aberta.fechar();
+      fechar();
+    };
+    return aberta;
+  };
+  return tv;
+}
+
+/** Um aparelho que aceita a ligação nesta porta e não diz nada. */
+export const abrirCalado = (endereco, { porta }) => atender({}, endereco, [[net.createServer(), porta]]);

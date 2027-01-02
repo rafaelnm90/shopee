@@ -37,10 +37,10 @@ public abstract class Tv {
         }
     }
 
-    /** Antes de ligar o celular a ela, a pessoa tem de mexer nos ajustes da TV. A mensagem é para ela ler. */
+    /** Antes de ligar o celular a ela, a pessoa tem de mexer nos ajustes da TV. A mensagem é o que ela respondeu. */
     public static final class FaltaPreparar extends IOException {
-        FaltaPreparar(String oQueFazer) {
-            super(oQueFazer);
+        FaltaPreparar(String oQueDisse) {
+            super(oQueDisse);
         }
     }
 
@@ -97,14 +97,27 @@ public abstract class Tv {
         }
     }
 
+    /** Pede uma página a quem atendeu nesta ligação. A `versao` é a da regra: pela 1.0, a resposta vem inteira, e não aos pedaços. */
+    private static DataInputStream pedir(Socket ligacao, String caminho, String versao) throws IOException {
+        String pedido = "GET " + caminho + " HTTP/" + versao + "\r\nHost: " + ligacao.getInetAddress().getHostAddress() + ":" + ligacao.getPort() + "\r\nConnection: close\r\n\r\n";
+        ligacao.getOutputStream().write(pedido.getBytes(StandardCharsets.US_ASCII));
+        return new DataInputStream(new BufferedInputStream(ligacao.getInputStream()));
+    }
+
+    private static boolean achou(DataInputStream resposta) throws IOException {
+        return Conversa.linha(resposta).matches("HTTP/1\\.\\d 200\\b.*");
+    }
+
+    /** Se quem atendeu nesta ligação tem esta página. */
+    protected static boolean tem(Socket ligacao, String caminho) throws IOException {
+        return achou(pedir(ligacao, caminho, "1.1"));
+    }
+
     /** Uma página que a TV serve nesta ligação, que se fecha no fim. Null é a que ela não tem. */
     protected static byte[] pagina(Socket ligacao, String caminho) throws IOException {
         try (Socket tv = ligacao) {
-            // Pela versão antiga da regra, a resposta vem inteira, e não aos pedaços.
-            String pedido = "GET " + caminho + " HTTP/1.0\r\nHost: " + tv.getInetAddress().getHostAddress() + ":" + tv.getPort() + "\r\nConnection: close\r\n\r\n";
-            tv.getOutputStream().write(pedido.getBytes(StandardCharsets.US_ASCII));
-            DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
-            boolean tem = Conversa.linha(entrada).matches("HTTP/1\\.\\d 200\\b.*");
+            DataInputStream entrada = pedir(tv, caminho, "1.0");
+            boolean tem = achou(entrada);
             int tamanho = MAIOR_PAGINA;
             for (String linha = Conversa.linha(entrada); !linha.isEmpty(); linha = Conversa.linha(entrada))
                 if (linha.toLowerCase(Locale.ROOT).matches("content-length: *\\d{1,7}")) tamanho = Math.min(tamanho, Integer.parseInt(linha.replaceAll("\\D", "")));

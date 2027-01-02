@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { compilar } from "./compilar.mjs";
-import { abrirFire, abrirGoogle, abrirGoogleComDepuracao, abrirGoogleConhecida, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
+import { abrirCalado, abrirDial, abrirFire, abrirFireFechado, abrirGoogle, abrirGoogleComDepuracao, abrirGoogleConhecida, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 describe("as outras marcas", { concurrency: 4 }, () => {
   let classes;
@@ -26,8 +26,8 @@ describe("as outras marcas", { concurrency: 4 }, () => {
 
   /**
    * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, apertar, depurar,
-   * foto, ficha, mudarFicha, wifi, atende, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de todos os da mesma.
-   * O `relato` do celular é o da última procura, e o `cru`, o da última olhada.
+   * foto, ficha, mudarFicha, wifi, atende, comDepuracao, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de
+   * todos os da mesma. O `relato` do celular é o da última procura, e o `cru`, o da última olhada.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -81,6 +81,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
         return [celular.ficha().wifi, disse];
       },
       atende: async (qual = tipo, onde = endereco) => (await rodar("atende", qual, onde)).escrito.trim(),
+      comDepuracao: async () => (await rodar("com-depuracao", endereco)).escrito.trim(),
       procurar: () => daProcura("procurar", `${rede}.1`),
       em: (onde = endereco) => daProcura("em", onde),
       endereco,
@@ -591,6 +592,7 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     const achada = [{ tipo: "google", nome: "TV da sala", id: "AA:BB:CC:DD:EE:FF", endereco: celular.endereco }];
     assert.deepEqual(await celular.em(), achada);
     assert.deepEqual(await celular.procurar(), achada);
+    assert.deepEqual([celular.relato.portas.fire, celular.relato.dial, celular.relato.fireTvs], [1, 1, 0], "o Cast dela atende na porta do DIAL");
     assert.equal(tv.depuracao.perguntou, 0);
   }));
 
@@ -659,7 +661,33 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.equal(tv.perguntou, 3);
   }));
 
-  test("a Fire TV com a depuração desligada diz como ligar", com("fire", null, {}, async (tv, celular) => {
-    assert.match(await celular.ligar(), /FaltaPreparar: Com o controle do Fire TV:\n1\. Abra Configurações .*\n.*7 vezes .*\n.*ligue a Depuração ADB\./);
+  test("o Fire TV com a depuração desligada é reconhecido na rede, sem nada mudar na tela dele, e ligado quando ela é ligada", com("fire", abrirFireFechado, { rede: "127.0.11" }, async (tv, celular) => {
+    const fechada = { tipo: "fire", nome: "Fire TV", id: "", endereco: celular.endereco, fechada: true };
+    assert.deepEqual(await celular.procurar(), [fechada]);
+    assert.deepEqual([celular.relato.portas.fire, celular.relato.dial, celular.relato.fireTvs], [0, 1, 1]);
+    assert.deepEqual(await celular.em(), [fechada]);
+    assert.deepEqual([...new Set(tv.pedidos)], ["GET /apps/FireTVRemote"], "um POST abriria algo nele");
+    assert.match(await celular.ligar(), /FaltaPreparar/);
+    assert.equal(await celular.comDepuracao(), "false");
+    const aberta = await tv.ligarADepuracao();
+    assert.equal(await celular.comDepuracao(), "true");
+    assert.equal(aberta.perguntou, 0, "olhar se ela já foi ligada não faz pergunta nenhuma na tela");
+    // Já não há dúvida de que é um Fire TV, e não um celular.
+    assert.deepEqual(await celular.procurar(), [{ tipo: "fire", nome: "Fire TV", id: "", endereco: celular.endereco }]);
+    assert.match(await celular.ligar(), /ligada/);
+    assert.deepEqual(await celular.procurar(), [{ tipo: "fire", nome: "Fire TV do quarto", id: "FIRE123", endereco: celular.endereco }]);
+  }));
+
+  test("quem atende na porta do Fire TV e não é um não conta, nem o que se cala faz esperar", com("fire", abrirCalado, { rede: "127.0.12", porta: 8009 }, async (calado, celular) => {
+    const outro = await abrirDial("127.0.12.200", { aplicativo: "YouTube" });
+    try {
+      const em = Date.now();
+      assert.deepEqual(await celular.procurar(), []);
+      assert.ok(Date.now() - em < 15_000);
+      assert.deepEqual([celular.relato.dial, celular.relato.fireTvs], [2, 0]);
+      assert.equal(outro.pedidos.length, 1);
+    } finally {
+      outro.fechar();
+    }
   }));
 });

@@ -416,6 +416,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   só saem as séries que a TV pode passar, e dali em diante ela segue sozinha. O Escolher as séries mostra quais entram e por que as outras
   não. Desligar no meio, na chave, no recado ou na ficha, não corta o que ele está vendo: o episódio conta até o fim, e nenhum outro abre
   depois dele. O Encerrar do aviso do ajudante continua acabando com tudo.
+- 01/01/2027, num vídeo em que o ajudante não achava um Fire TV novo: "Pq não reconhece?". A Depuração ADB dele estava desligada, e a tela
+  só dizia isso em letra pequena, no fim do texto. Por isso, da versão 19 do ajudante em diante, ele reconhece também o Fire TV que está
+  assim e diz o que falta, com os passos numerados e os nomes dos menus em destaque. Enquanto a pessoa os segue, ele olha a TV a cada
+  poucos segundos e, quando a opção é ligada, continua sozinho. Os passos do Ver em tempo real, da Google TV, são iguais. Sem nenhuma TV
+  nova, a tela pergunta se ela é um Fire TV. Depois de um não na tela da TV, quem tenta de novo é a pessoa.
 
 ## Onde fica cada coisa
 
@@ -515,7 +520,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `publico/sw.js`: o funcionamento sem internet, e quem mostra o aviso e recebe o toque nele com o app fechado.
 - `ajudante/`: o aplicativo de Android, em Java, sem o Android Studio: o `montar.sh` o monta em segundos. Só olha as TVs, conta ao
   servidor e mostra os avisos que vêm prontos de lá, para quase nada exigir uma versão nova dele. Quando há uma, a
-  `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Cada marca de TV é uma classe em `tv/`,
+  `Atualizacao.java` a busca no servidor e pede ao Android que a ponha no lugar da antiga. Quem acha as TVs da casa é a `Procura.java`: ela
+  pergunta na rede, bate na porta delas em cada endereço e reconhece o Fire TV que ainda está com a depuração desligada, para a tela dizer
+  como ligar. O que cada procura viu fica, só em números, na gaveta `tv-procuras`, nos `segredos`. Cada marca de TV é uma classe em `tv/`,
   que diz o que ela conta: todas, o aplicativo da frente; a LG, também se ele toca, e a foto da tela; a Google TV e a Fire TV, também o
   título, a pausa e o ponto, nos streamings que os dizem. E, de hora em hora, em qual Wi-Fi está; da que não diz, como a Samsung, vale o do
   celular, que o Android conta a quem tem a permissão de localização (`Wifi.java`). A `Android.java` é o que essas duas têm em comum: a TV
@@ -646,6 +653,12 @@ tocador que chegou ao fim fica "parado", com o ponto no último segundo, e é as
 Depuração USB ligada; umas poucas só têm a depuração por Wi-Fi, com um código, que o ajudante ainda não sabe usar. O item que se aperta 7
 vezes é o Build do SO do Android TV: no da versão, que fica perto dele, abre uma brincadeira do Android. Uma marca pode trocar os nomes
 dos menus, e por isso os passos do botão trazem os outros. O que cada aplicativo conta nela está na gaveta `tv-cru`, nos `segredos`.
+
+O Fire TV com a depuração desligada ainda atende na porta 8009, a do DIAL, também dormindo, e diz quais aplicativos tem: 200 para o que
+conhece e 404 para os outros ([Amazon](https://developer.amazon.com/docs/fire-tv/dial-integration.html)). O ajudante pergunta pelo
+`FireTVRemote`, o que recebe o controle do celular ([pyfiretvremote](https://pypi.org/project/pyfiretvremote/)), sempre com um GET: um POST o
+abriria na tela. Até 01/01/2027, isso só foi visto com TVs de mentira: o `fireTvs` da gaveta `tv-procuras` diz quantos de verdade
+responderam assim. Os que vêm com o Vega OS, que não é um Android, não têm essa opção, e não há como ler o que passa neles.
 
 Na semana da estreia de uma série, o TMDB pode ainda não saber dela no Brasil: a do Harry Potter apareceu sem streaming no dia
 em que entrou na HBO Max. Por isso vale o streaming da emissora (`EMISSORAS`, no `tmdb.js`), com um aviso na ficha, até o TMDB

@@ -13,8 +13,12 @@ import { emEspera, inteiro, mostrando, naoDizOnde, texto } from "./tv.js";
 
 const CONTROLA = 15;
 const DESENHA = 17;
-/** Se o ajudante desta versão `controla`, apertando as teclas e lendo a Google TV pela depuração, e se `desenha` cada uma delas. */
-export const oQueSabe = (versao) => ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA });
+const ENSINA = 19;
+/**
+ * O que o ajudante desta versão faz: `controla`, apertando as teclas e lendo a Google TV pela depuração, `desenha` cada uma delas e
+ * `ensina` a ligar a depuração, com os passos num cartão, os nomes que a pessoa procura na TV em destaque e a espera até ela ligar.
+ */
+export const oQueSabe = (versao) => ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA, ensina: versao >= ENSINA });
 
 const MAIS_TECLAS = 20;
 /** As que dizem como a TV deve ficar, como o ajudante as chama, com o rótulo e o que o botão em letras diz enquanto ela não atende. */
@@ -109,7 +113,8 @@ export const podeVerEmTempoReal = ({ tipo, controla, depurou }) => Boolean(tipo 
 
 /**
  * O botão que ensina a ligá-la, {rotulo, depurar}, com o que a tela do ajudante diz antes e depois de tentar (Tela.java): `aceitou`,
- * `recusou`, `fechada`, a TV que não abriu a porta, e `sumiu`, a que não respondeu. Cada marca chama os itens de um jeito.
+ * `recusou`, `fechada`, a TV que não abriu a porta, e `sumiu`, a que não respondeu. Cada marca chama os itens de um jeito. Entre
+ * asteriscos vêm os nomes que a pessoa procura na TV.
  */
 export const VER_EM_TEMPO_REAL = {
   rotulo: "Ver em tempo real",
@@ -117,10 +122,13 @@ export const VER_EM_TEMPO_REAL = {
     titulo: "Ligue uma opção na TV, uma vez só",
     texto: [
       "Com ela, esta TV me conta o que está aberto, em que minuto está e se está em pausa. Com o controle da TV:",
-      "1. Na tela inicial, abra Configurações, a engrenagem do alto, e Todas as configurações, se aparecer. Entre em Sistema ou em Preferências do dispositivo.",
-      "2. Entre em Sobre, desça até Build do SO do Android TV e aperte OK 7 vezes, até ela dizer que você é um desenvolvedor. Se o nome for outro, é o que tem Build ou Compilação, e não o da Versão.",
-      "3. Volte uma tela, entre em Opções do desenvolvedor, ligue a Depuração USB e confirme.",
-      "Depois, toque em Já liguei e olhe para a TV, que vai perguntar se permite.",
+      "1. Na tela inicial, abra *Configurações*, a engrenagem do alto. Se aparecer *Todas as configurações*, entre nela.",
+      "2. Entre em *Sistema* ou em *Preferências do dispositivo*, o que houver.",
+      "3. Entre em *Sobre* e desça até *Build do SO do Android TV*. Se o nome for outro, é o que tem *Build* ou *Compilação*, e não o da Versão.",
+      "4. Aperte *OK 7 vezes* nele, até a TV dizer que você é um desenvolvedor.",
+      "5. Volte uma tela e entre em *Opções do desenvolvedor*.",
+      "6. Ligue a *Depuração USB* e confirme.",
+      "Depois, olhe para a TV, que vai perguntar se permite.",
     ].join("\n\n"),
     rotulo: "Já liguei",
     aceitou: { titulo: "Pronto!", texto: "Agora esta TV me conta em tempo real o que está aberto, em que minuto está e se está em pausa. Você não precisa fazer isso de novo.", rotulo: "Ver as TVs" },
@@ -137,3 +145,8 @@ export const VER_EM_TEMPO_REAL = {
     sumiu: { titulo: "Não achei a TV", texto: "Ligue a TV, com o celular no mesmo Wi-Fi dela, e tente de novo.", rotulo: "Tentar de novo" },
   },
 };
+
+const { depurar } = VER_EM_TEMPO_REAL;
+const SEM_DESTAQUE = { ...VER_EM_TEMPO_REAL, depurar: { ...depurar, texto: depurar.texto.replaceAll("*", "").replace("Depois, olhe", "Depois, toque em Já liguei e olhe") } };
+/** O mesmo botão como o ajudante desta TV o sabe mostrar. */
+export const verEmTempoReal = ({ ensina }) => (ensina ? VER_EM_TEMPO_REAL : SEM_DESTAQUE);

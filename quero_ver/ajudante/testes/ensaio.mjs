@@ -2,16 +2,16 @@
  * O caminho do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar, ligar e
  * digitar o código. Daí ele segue por um de três trechos, porque inteiro levaria mais de meia hora:
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, acordar a TV com o toque, pôr também uma LG de mentira, ler o nome
- *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, ler o que está escrito na
- *   tela de uma Fire TV de mentira e passar uma mistura nela, tirar as duas e desligar o ajudante;
+ *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, pôr um Fire TV de mentira
+ *   que está com a depuração desligada, ler o que está escrito na tela dele e passar uma mistura nele, tirar as duas e desligar o ajudante;
  * - "tempo": apertar as teclas do controle da TV no aviso e no cartão, também na que não diz em que aplicativo está, ligar a leitura em
- *   tempo real dela, respondendo à pergunta que ela faz, deixar a TV passar uma mistura sozinha, com uma pausa mais comprida que o
- *   episódio, e ligar de novo a que esqueceu o celular;
+ *   tempo real dela, que ele percebe sozinho, respondendo à pergunta que ela faz, deixar a TV passar uma mistura sozinha, com uma pausa
+ *   mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
- * Para o "tempo", a depuração da TV atende na porta 5555 desta máquina.
+ * A porta 5555 desta máquina tem de estar livre: no "tempo", é por ela que a depuração da TV passa a atender quando a pessoa a liga.
  *
  * Uso: TRECHO=tvs node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o
  * adb lhes dá e, os outros, as versões 101 a 104 dele, com a mesma assinatura: o servidor trata as antigas de outro jeito, e estas
@@ -21,6 +21,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import net from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { PRONTOS, versaoPronta } from "../../ferramentas/empacotar.mjs";
@@ -29,7 +30,7 @@ import { minutos } from "../../servidor/vendo.js";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
 import { aparelho, dizer, esperar } from "./aparelho.mjs";
-import { abrirFire, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
+import { abrirFireFechado, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 const { _android } = createRequire(import.meta.url)("playwright");
 const [, , CELULAR, TV, APK, ...SEGUINTES] = process.argv;
@@ -620,7 +621,7 @@ if (ligou && TRECHO === "tvs") {
     const { texto: aDeAntes } = await celular.achar(/ \(já ligada\)$/, 5);
     celular.foto("as TVs da casa");
     // O endereço já vem com o começo, que é o mesmo do celular.
-    await celular.tocar(/^Digitar o endereço da TV$/);
+    await tocarRolando(/^Digitar o endereço da TV$/);
     await celular.achar("Qual é o endereço da TV?");
     celular.shell("input text 2");
     celular.foto("o endereço da TV");
@@ -756,20 +757,30 @@ if (ligou && TRECHO === "tvs") {
   };
 
   let fire;
-  await parte("a Fire TV num aplicativo que não conta o que toca: o ajudante lê a tela dela", async () => {
-    // A depuração da TV emulada já ocupa a porta das Fire TV no endereço de dentro desta máquina: esta atende no da rede.
+  await parte("o Fire TV com a depuração desligada: o celular o reconhece, mostra os passos e segue sozinho quando ela é ligada", async () => {
+    // As outras TVs estão no endereço de dentro desta máquina: este fica no da rede.
     const endereco = Object.values(networkInterfaces()).flat().find((rede) => rede.family === "IPv4" && !rede.internal).address;
-    fire = await abrirFire(endereco);
+    const fechado = await abrirFireFechado(endereco);
+    await abrirOAjudante();
+    await tocarRolando(/^Pôr outra TV$/);
+    await tocarRolando(/^Digitar o endereço da TV$/, 90);
+    await celular.achar("Qual é o endereço da TV?");
+    celular.shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${"KEYCODE_DEL ".repeat(15)}; input text ${endereco}`);
+    await celular.tocar(/^Pronto$/);
+    await celular.achar("Achei um Fire TV", 40);
+    await esperar(6000);
+    celular.foto("os passos no Fire TV");
+    conferir("ele espera a pessoa", celular.escrito().includes("Quando você ligar, eu percebo e sigo sozinho."), celular.escrito());
+    fire = await fechado.ligarADepuracao();
+    await celular.achar("Tudo ligado", 40);
+    conferir("e a TV entrou sem nenhum toque", celular.escrito().includes("Fire TV"), celular.escrito());
+  });
+
+  if (fire) await parte("a Fire TV num aplicativo que não conta o que toca: o ajudante lê a tela dela", async () => {
     Object.assign(fire, { app: "br.com.claro.now.smarttvclient", som: "started", escrito: [["nome", "Dark"], ["qual", "T1 E2"], ["passou", "12:00"], ["total", "50:00"]] });
     const dark = { id: "serie-70523", tmdb: 70523, tipo: "serie", titulo: "Dark", duracao: 50, porTemporada: [[1, 10]], estado: "quero", adicionado: 1, onde: { assinatura: [{ s: "claro", nome: "Claro tv+" }] } };
     await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${dark.id}`, dados: dark, mudou: Date.now() }] });
     await abrirOAjudante();
-    await tocarRolando(/^Pôr outra TV$/);
-    await celular.tocar(/^Digitar o endereço da TV$/, 90);
-    await celular.achar("Qual é o endereço da TV?");
-    celular.shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${"KEYCODE_DEL ".repeat(15)}; input text ${endereco}`);
-    await celular.tocar(/^Pronto$/);
-    await celular.tocar(/^Fire TV/, 40);
     await rolarAte("Fire TV ativo agora, no Claro tv+.", 90);
     await conferirSinal("Fire TV ativo agora", "#5ff2a6");
     await rolarAte("Vendo: Dark T1 E2", 90);
@@ -950,8 +961,18 @@ if (ligou && TRECHO === "tempo") {
     await abrirOAjudante();
     await tocarRolando(/^Ver em tempo real$/, 60);
     await celular.achar(VER_EM_TEMPO_REAL.depurar.titulo);
+    await esperar(6000);
     celular.foto("os passos na TV");
-    await tocarRolando(/^Já liguei$/);
+    conferir("ele espera a pessoa", celular.escrito().includes("Quando você ligar, eu percebo e sigo sozinho."), celular.escrito());
+    // Uma porta aberta em que ninguém responde ainda não é a TV: ele diz que não deu, e não fica insistindo.
+    const calada = net.createServer().listen(5555, "127.0.0.1");
+    await celular.achar(VER_EM_TEMPO_REAL.depurar.fechada.titulo, 60);
+    await esperar(8000);
+    conferir("com a porta aberta e calada, ele só tenta de novo quando algo mudar", celular.escrito().includes(VER_EM_TEMPO_REAL.depurar.fechada.titulo), celular.escrito());
+    celular.foto("a TV ainda não deixou");
+    calada.close();
+    await esperar(6000);
+    tv.adb("emu", "redir", "add", "tcp:5555:5555");
     let perguntas = 0;
     await ate("o celular diz que deu certo", async () => {
       const naTela = tv.tela();
@@ -1061,7 +1082,7 @@ if (ligou && TRECHO === "tempo") {
     await rolarAte("A TV esqueceu este celular. Toque em Pôr outra TV e escolha esta de novo.", 60);
     celular.foto("a TV esqueceu o celular");
     await tocarRolando(/^Pôr outra TV$/);
-    await celular.tocar(/ \(já ligada\)$/, 90);
+    await tocarRolando(/ \(já ligada\)$/, 90);
     await celular.achar("Digite o código da TV");
     celular.shell(`input text ${await oCodigo()}`);
     await celular.tocar(/^Pronto$/);

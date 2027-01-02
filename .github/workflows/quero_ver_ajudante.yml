@@ -38,21 +38,22 @@ jobs:
         run: |
           set -eu
           bash quero_ver/ajudante/testes/preparar.sh "$IMAGEM_DO_CELULAR" "$IMAGEM_DA_TV"
-          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM_DA_TV" tv_1080p 5554 -memory 2560 -cores 2 & TV=$!
+          # Cada emulador atende a depuração dele na porta seguinte à sua. A 5555, a das TVs, fica livre para o roteiro.
+          bash quero_ver/ajudante/testes/emulador.sh tv "$IMAGEM_DA_TV" tv_1080p 5560 -memory 2560 -cores 2 & TV=$!
           bash quero_ver/ajudante/testes/emulador.sh celular "$IMAGEM_DO_CELULAR" pixel_7 5556 -memory 4096 -cores 2 -change-locale pt-BR & CELULAR=$!
           wait $TV; wait $CELULAR
       - name: Abrir as portas da TV para o celular e montar o ajudante
         run: |
           set -eu
           # Sem a depuração pela rede, a TV fecha a pergunta por não ver um cabo USB. Isto derruba as portas já abertas.
-          adb -s emulator-5554 tcpip 5555
+          adb -s emulator-5560 tcpip 5555
           sleep 3
-          adb -s emulator-5554 wait-for-device
+          adb -s emulator-5560 wait-for-device
           # O celular emulado vê esta máquina como 10.0.2.2, e as portas dela levam à TV.
-          adb -s emulator-5554 forward tcp:6467 tcp:6467
-          adb -s emulator-5554 forward tcp:8009 tcp:8009
+          adb -s emulator-5560 forward tcp:6467 tcp:6467
+          adb -s emulator-5560 forward tcp:8009 tcp:8009
           # A dos comandos atende pelo endereço de rede da TV, e não pelo de dentro dela.
-          adb -s emulator-5554 emu redir add tcp:6466:6466
+          adb -s emulator-5560 emu redir add tcp:6466:6466
           bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -3
           # Quatro versões com a mesma assinatura: ele se troca sozinho pela seguinte. Na prova da troca, a segunda pede uma permissão que a
           # primeira não pedia, a do nome do Wi-Fi.
@@ -67,7 +68,7 @@ jobs:
           echo "NODE_PATH=$HOME/pw/node_modules" >> "$GITHUB_ENV"
           sleep 30
       - name: O caminho inteiro, de baixar a desligar
-        run: node quero_ver/ajudante/testes/ensaio.mjs emulator-5556 emulator-5554 ajudante-{101..104}.apk
+        run: node quero_ver/ajudante/testes/ensaio.mjs emulator-5556 emulator-5560 ajudante-{101..104}.apk
 
   outras-marcas:
     runs-on: ubuntu-latest

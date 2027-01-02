@@ -266,11 +266,14 @@ export async function anotarNoDiario(gaveta, brutas, olhadas) {
 }
 
 /**
- * O que uma procura do ajudante viu na rede, só em números: as TVs de cada marca que `responderam`, as `portas` delas abertas e os
- * `aparelhos` que há. É daqui que se descobre por que uma TV não apareceu.
+ * O que uma procura do ajudante viu na rede, só em números: as TVs de cada marca que `responderam`, as `portas` delas abertas, os
+ * aparelhos que atendem na porta do `dial`, os `fireTvs` que há entre eles, também os que estão com a depuração desligada, e os
+ * `aparelhos` da rede. É daqui que se descobre por que uma TV não apareceu.
  */
-export async function anotarProcura(gaveta, { responderam, portas, aparelhos }, agora = Date.now()) {
-  const quantas = (o) => TIPOS.map((tipo) => inteiro(o?.[tipo]) ?? 0);
+export async function anotarProcura(gaveta, { responderam, portas, dial, fireTvs, aparelhos }, agora = Date.now()) {
+  const quantos = (n) => inteiro(n) ?? 0;
+  const deCada = (o) => TIPOS.map((tipo) => quantos(o?.[tipo]));
   const antes = (await lerJson(gaveta, "tv-procuras")) || [];
-  await gaveta.guardar("tv-procuras", JSON.stringify([...antes, { em: agora, responderam: quantas(responderam), portas: quantas(portas), aparelhos: inteiro(aparelhos) ?? 0 }].slice(-PROCURAS_GUARDADAS)));
+  const esta = { em: agora, responderam: deCada(responderam), portas: deCada(portas), dial: quantos(dial), fireTvs: quantos(fireTvs), aparelhos: quantos(aparelhos) };
+  await gaveta.guardar("tv-procuras", JSON.stringify([...antes, esta].slice(-PROCURAS_GUARDADAS)));
 }

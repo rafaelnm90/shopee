@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O número de cada passo de um passo a passo. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="@color/amarelo" /><corners android:radius="16dp" /></shape>

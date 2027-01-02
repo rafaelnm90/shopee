@@ -2,6 +2,7 @@ package quero.ver.ajudante.tv;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,16 @@ import org.json.JSONObject;
  * Vega, não são Android, e não respondem.
  */
 final class FireTv extends Android {
+    /** O da que não disse o dela. */
+    static final String NOME = "Fire TV";
+    /**
+     * A porta do DIAL, por onde um celular abre um aplicativo na TV. O Fire TV atende nela também dormindo e com a depuração desligada, e
+     * só ele tem ali o aplicativo que recebe o controle do celular. Perguntar se a TV o tem não abre nada nela
+     * (https://developer.amazon.com/docs/fire-tv/dial-integration.html e https://pypi.org/project/pyfiretvremote/).
+     */
+    static final int DIAL = 8009;
+    private static final String DO_CONTROLE = "/apps/FireTVRemote";
+
     private static final String QUEM_E = "getprop ro.serialno; settings get global device_name";
 
     /** As telas de aplicativo que abrem um endereço, "pacote/tela", cada uma numa linha, no meio de outras. */
@@ -36,12 +47,22 @@ final class FireTv extends Android {
         super(rede, identidade, ficha);
     }
 
-    /** O nome e o número dela, que ela só diz a quem já conhece: das outras, o número fica para quando a pessoa a ligar. */
+    /** Se quem atendeu nesta ligação, com a porta do DIAL, é um Fire TV. */
+    static boolean ehUm(Socket ligacao) throws IOException {
+        return tem(ligacao, DO_CONTROLE);
+    }
+
+    /**
+     * O nome e o número dela, que ela só diz a quem já conhece: das outras, o número fica para quando a pessoa a ligar. O da que está com a
+     * depuração desligada é null.
+     */
     static String[] nomeEId(Rede rede, Identidade identidade, String endereco) throws IOException, JSONException {
         try {
             return new FireTv(rede, identidade, new JSONObject().put("endereco", endereco)).quemE();
-        } catch (NaoConhece | ConnectException e) {
-            return new String[] {"Fire TV", ""};
+        } catch (NaoConhece e) {
+            return new String[] {NOME, ""};
+        } catch (ConnectException e) {
+            return new String[] {NOME, null};
         }
     }
 
@@ -49,7 +70,7 @@ final class FireTv extends Android {
         try (Adb adb = entrar(null)) {
             String[] linhas = (adb.rodar(QUEM_E) + "\n\n").split("\n", -1);
             String nome = linhas[1].trim();
-            return new String[] {nome.isEmpty() || nome.equals("null") ? "Fire TV" : nome, linhas[0].trim()};
+            return new String[] {nome.isEmpty() || nome.equals("null") ? NOME : nome, linhas[0].trim()};
         }
     }
 
@@ -60,11 +81,7 @@ final class FireTv extends Android {
             ficha.put("nome", nomeEId[0]).put("id", nomeEId[1]);
             return true;
         } catch (ConnectException e) {
-            throw new FaltaPreparar("Com o controle do Fire TV:\n"
-                    + "1. Abra Configurações e entre em Meu Fire TV. Nas TVs que já vêm com ele, é Dispositivo e software.\n"
-                    + "2. Entre em Sobre e aperte 7 vezes o botão do meio em cima do nome dele, o primeiro da lista.\n"
-                    + "3. Volte uma tela, entre em Opções para desenvolvimento e ligue a Depuração ADB.\n"
-                    + "Se em Sobre está escrito Vega OS, essa opção não existe, e não consigo ver o que passa nela.");
+            throw new FaltaPreparar(e.toString());
         } catch (JSONException e) {
             throw new IOException(e);
         }

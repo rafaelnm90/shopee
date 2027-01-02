@@ -14,12 +14,12 @@ import org.json.JSONObject;
 
 /**
  * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele, os
- * dois com o relato do que viram na última linha, `atende TIPO ENDERECO` diz se alguém atende nele por ela, `ligar TIPO ENDERECO` pede o
- * código no teclado, `olhar TIPO ENDERECO [LEITURAS]` mostra o que a TV conta, com as leituras a fundo que o servidor pediria,
- * `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor mandaria (Tv.java) e mostra o que ela respondeu, `apertar TIPO ENDERECO TECLA
- * [VEZES]` aperta uma tecla do controle, com o nome da Tecla.java, `depurar TIPO ENDERECO` liga o celular à depuração dela, `foto TIPO
- * ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO` mostra só o que o Google Cast dela conta. A identidade do celular fica
- * no arquivo identidade.p12 da pasta em que ele roda.
+ * dois com o relato do que viram na última linha, `atende TIPO ENDERECO` diz se alguém atende nele por ela, `com-depuracao ENDERECO`, se
+ * a depuração de quem está nele já foi ligada, `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO [LEITURAS]` mostra o
+ * que a TV conta, com as leituras a fundo que o servidor pediria, `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor mandaria
+ * (Tv.java) e mostra o que ela respondeu, `apertar TIPO ENDERECO TECLA [VEZES]` aperta uma tecla do controle, com o nome da Tecla.java,
+ * `depurar TIPO ENDERECO` liga o celular à depuração dela, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO`
+ * mostra só o que o Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -42,6 +42,10 @@ public final class Olhar {
         }
         if (args[0].equals("atende")) {
             System.out.println(new Procura(REDE, identidade).atende(new JSONObject().put("tipo", args[1]).put("endereco", args[2])));
+            return;
+        }
+        if (args[0].equals("com-depuracao")) {
+            System.out.println(new Procura(REDE, identidade).comDepuracao(new JSONObject().put("endereco", args[1])));
             return;
         }
         if (args[0].equals("cast")) {

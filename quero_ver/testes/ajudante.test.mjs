@@ -818,12 +818,12 @@ test("guarda, só em números, o que cada procura viu na rede, para descobrir po
     relogio(minuto);
     assert.equal((await ajudante("procurou", corpo)).status, 200);
   };
-  await procurou(0, { responderam: { google: 1 }, portas: { lg: 2, samsung: 1, fire: "duas" }, aparelhos: 9, endereco: "192.168.0.7" });
+  await procurou(0, { responderam: { google: 1 }, portas: { lg: 2, samsung: 1, fire: "duas" }, dial: 3, fireTvs: 1, aparelhos: 9, endereco: "192.168.0.7" });
   await procurou(1, { portas: { fire: -1 } });
   const ler = async () => JSON.parse((await ambiente.BANCO.prepare("SELECT valor FROM segredos WHERE nome = 'tv-procuras'").first()).valor);
   assert.deepEqual(await ler(), [
-    { em: as(0), responderam: [1, 0, 0, 0], portas: [0, 2, 1, 0], aparelhos: 9 },
-    { em: as(1), responderam: [0, 0, 0, 0], portas: [0, 0, 0, 0], aparelhos: 0 },
+    { em: as(0), responderam: [1, 0, 0, 0], portas: [0, 2, 1, 0], dial: 3, fireTvs: 1, aparelhos: 9 },
+    { em: as(1), responderam: [0, 0, 0, 0], portas: [0, 0, 0, 0], dial: 0, fireTvs: 0, aparelhos: 0 },
   ]);
   for (let n = 2; n < 25; n++) await procurou(n, {});
   assert.deepEqual([(await ler()).length, (await ler()).at(-1).em], [20, as(24)]);
