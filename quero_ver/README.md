@@ -355,7 +355,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   29 minutos do que tem 24. Nos comerciais a conta espera. A pausa nunca é o fim, por mais perto dele que seja, e o sorteio espera por ela
   até 4 horas; o episódio que acaba antes do tempo da ficha, ou passa dele, vale pelo que a TV mostra.
 - Também nele: "às vezes até ter um controle [da] TV por aqui também [...] via uma notificação no topo e eu pausar, dar play, ou entrar
-  aqui dentro também [...] e tudo mais". Por isso o Pausar e o Dar play ficam no aviso do alto do celular e no cartão de cada TV, no
+  aqui dentro também [...] e tudo mais". Por isso o Pausar e o Dar play ficam nas notificações do celular e no cartão de cada TV, no
   ajudante, nas quatro marcas, e os botões do sorteio automático (Pular, Próximo ou Continuar, e Encerrar), nos mesmos dois lugares. Na
   TV que não conta se está em pausa, vale o que a pessoa mandou por ali, e ele avisa que não fica sabendo do play dado pelo controle
   dela. Ao lado do Pausar, o Parar do aviso confundiria: ele se chama Encerrar.
@@ -397,11 +397,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   ele acende ou apaga só muda de lugar na vez seguinte: quem errou o toque desfaz ali mesmo. Quem ainda não disse o que assina vê todos
   iguais.
 - Na mesma mensagem: "botões igual do controle mesmo, uma setinha [...] do play, 2 traços do pause, um para passar para frente, um para
-  voltar para trás". Por isso, da versão 17 do ajudante em diante, o cartão da TV e o aviso do alto do celular têm as três teclas em
-  desenho, com a do meio em destaque, também no aviso fechado, onde os botões em letras não aparecem. O voltar e o avançar andam o que o
-  aplicativo da TV andaria com o controle dela, e os toques seguidos vão juntos. Na Google TV que não diz nem em que aplicativo está, a do
-  meio é uma só para pausar e tocar. Elas vão do celular direto à TV: uma resposta do servidor que falta não as tira do cartão, e só a
-  segunda seguida diz que a internet caiu.
+  voltar para trás". Por isso, da versão 17 do ajudante em diante, o cartão da TV e as notificações do celular têm as três teclas em
+  desenho, com a do meio em destaque. O voltar e o avançar andam o que o aplicativo da TV andaria com o controle dela, e os toques seguidos
+  vão juntos. Na Google TV que não diz nem em que aplicativo está, a do meio é uma só para pausar e tocar. Elas vão do celular direto à TV:
+  uma resposta do servidor que falta não as tira do cartão, e só a segunda seguida diz que a internet caiu.
 - 01/01/2027, num vídeo da ordem de uma série: "lançaram no cinema (…) alguns episódios da série (…). Não faz sentido". O TMDB guarda como
   filme cada temporada, e cada punhado de episódios, que os cinemas passam antes da TV. Em qualquer franquia, esse filme sai da ordem: o
   nome dele diz a temporada, ou é o dela, pouco antes de ela chegar à TV. O que não passa na série, como um especial ou um final feito para
@@ -565,13 +564,15 @@ O mesmo código (`publico/`) abre de dois jeitos:
   vista pela depuração da rede, na porta 5555, só com os comandos que já vêm nela. A Google TV só fala por ela depois que a pessoa a liga;
   antes disso, e quando ela não atende, valem o controle e o Cast.
   Nos streamings que não dizem o título, a `AFundo.java` lê nas duas o som, as partes do aplicativo e o que está escrito na tela dele.
-  Todas recebem o pausar e o play, cada uma do seu jeito. Essas duas também acordam e abrem um episódio pelo endereço dele: a Google TV
-  o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e manda abrir nele. Na LG, ele faz
-  os pedidos que o servidor escreve, de uma lista curta que ele mesmo confere. Na tela do ajudante (`Tela.java`), cada TV é um
-  `Cartao.java`, que mostra o que o servidor manda, e o `Cartoes.java` os separa, as de perto e as outras. O `quero_ver_ajudante.yml`, no
-  GitHub, confere a Google TV com uma TV e um celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só
-  com TVs de mentira escritas pelo protocolo delas. O `quero_ver_menus_da_tv.yml` anda pelos menus de TVs emuladas, em português, e
-  confere cada nome que os passos do Ver em tempo real dizem. Em `pronto/` fica a versão assinada, a que vai para os celulares.
+  Todas recebem o pausar e o play e se desligam na hora do timer, cada uma do seu jeito. Essas duas também acordam e abrem um episódio
+  pelo endereço dele: a Google TV o recebe pelo controle; na Fire TV, o ajudante pergunta que aplicativos o abrem, sem os navegadores, e
+  manda abrir nele. Na LG, ele faz os pedidos que o servidor escreve, de uma lista curta que ele mesmo confere. Na tela do ajudante
+  (`Tela.java`), cada TV é um `Cartao.java`, que mostra o que o servidor manda, e o `Cartoes.java` os separa, as de perto e as outras. O
+  `Olheiro.java` é o serviço que olha as TVs com ela fechada, enquanto há o que acompanhar ou o controle no alto das notificações, que é o
+  do `Controle.java`: para o Android, um tocador de música, com as teclas da TV. O `quero_ver_ajudante.yml`, no GitHub, confere a Google
+  TV com uma TV e um celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas
+  pelo protocolo delas. O `quero_ver_menus_da_tv.yml` anda pelos menus de TVs emuladas, em português, e confere cada nome que os passos do
+  Ver em tempo real dizem. Em `pronto/` fica a versão assinada, a que vai para os celulares.
 - `ferramentas/`: o carimbo da versão, o pacote da Cloudflare (`empacotar.mjs`), a versão nova do ajudante (`ajudante.mjs`), a
   pasta da versão do Claude e os ícones.
 

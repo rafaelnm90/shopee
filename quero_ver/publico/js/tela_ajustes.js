@@ -144,10 +144,11 @@ function secaoDoAjudante() {
     h("ul", { class: "por-tv" }, [
       ["Google TV e Android TV", "Contam o que está tocando, em que minuto está e se está em pausa. Para isso, você liga uma opção nela uma vez só: no ajudante, toque em Ver em tempo real, e ele mostra os passos."],
       ["Fire TV", "Conta o que está tocando. Antes, você liga uma opção nele uma vez só, a Depuração ADB: no ajudante, toque em Pôr outra TV, e ele mostra os passos. Alguns streamings, como o Claro tv+, escondem o que passa, e o ajudante lê o que está escrito na tela. Se ele não reconhecer o filme ou o episódio, pause por uns segundos, para o nome aparecer, e abra o ajudante."],
-      ["LG, de 2014 em diante", "Só conta que streaming está aberto. Com ele aberto, o ajudante fotografa a tela de tempo em tempo e, quando aparece o nome de algo da sua lista, conta e marca sozinho. As fotos não ficam guardadas. Se não for você vendo, toque em Não sou eu, no aviso."],
+      ["LG, de 2014 em diante", "Só conta que streaming está aberto. Com ele aberto, o ajudante fotografa a tela de tempo em tempo e, quando aparece o nome de algo da sua lista, conta e marca sozinho. As fotos não ficam guardadas. Se não for você vendo, toque em Não sou eu, nas notificações."],
       ["Samsung, de 2016 em diante", "Só conta que streaming está aberto. Toque em Vamos assistir antes de começar."],
       ["Sorteio automático na TV", "É na Google TV e no Fire TV: acaba um episódio, e ele abre sozinho o de outra série. A chave fica no Sortear e nos seus tópicos."],
-      ["O controle da TV", "Voltar, pausar, dar o play e avançar: as teclas ficam no ajudante e no aviso do alto do celular, e valem para todas elas."],
+      ["O controle da TV", "Voltar, pausar, dar o play e avançar, em qualquer uma delas. Com a TV em uso, as teclas ficam no alto das notificações do celular, e o X as tira dali. No ajudante, estão no cartão de cada TV."],
+      ["Timer para desligar", "No ajudante, no cartão da TV: ela desliga na hora que você escolher ou quando acabar o que está vendo. Quem a desliga é o celular: até lá, deixe-o ligado e no Wi-Fi dela."],
       ["Mais de uma", "No ajudante, você dá um nome a cada TV e escolhe quais ele olha."],
     ].map(([qual, conta]) => h("li", null, h("strong", null, qual), h("span", { class: "apoio" }, conta)))));
 
@@ -180,7 +181,7 @@ function secaoDoAjudante() {
           : daqui.versao >= TROCA_SOZINHO ? "Saiu uma versão nova do ajudante. Para ele se atualizar já, é só abri-lo. Se não der certo, instale por cima."
             : "Saiu uma versão nova do ajudante. É só instalar por cima. Dela em diante, ele se atualiza sozinho."),
         baixar("Atualizar o ajudante", daqui.versao && daqui.versao < TROCA_SOZINHO ? "botao forte" : "botao")),
-      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e, quando acaba um filme ou um episódio da sua lista, marca sozinho, sem você avisar. Se era outra pessoa vendo, toque em Não sou eu, no aviso ou aqui. Só pergunta quando a TV não diz o nome do que passa. O que ela mostra fica só no seu Quero Ver."),
+      h("p", { class: "apoio" }, "O ajudante é um aplicativo pequeno, só para o celular: na TV não se instala nada. Ele vê, pela rede de casa, o que está aberto nela e, quando acaba um filme ou um episódio da sua lista, marca sozinho, sem você avisar. Se era outra pessoa vendo, toque em Não sou eu, nas notificações ou aqui. Só pergunta quando a TV não diz o nome do que passa. O que ela mostra fica só no seu Quero Ver."),
       asTvs,
       !daqui && versao && ligados.length > 0 && h("p", null, "Para pôr o ajudante também neste celular:"),
       !daqui && versao && comoPor(),
