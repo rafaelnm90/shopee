@@ -28,12 +28,16 @@ vira na espiral, com a imagem no lugar da folha (desenho_do_caderno.py); e, na f
 produto e os três pontinhos da resposta, que é a imagem (desenho_da_conversa.py); e, no que é de beleza, o espelho de camarim, em que as
 lâmpadas acendem, e a câmera entra nele (desenho_do_camarim.py); e, no que é de piscina ou de água, a água vista de cima, em que cai uma
 gota, e a imagem aparece nos anéis dela (desenho_da_agua.py); e, no calçado aberto, a palmilha dele, que bate no chão e sai andando
-(desenho_da_palmilha.py); e, no ventilador, ele liga, o vento leva as letras, e a câmera passa pela grade (desenho_do_ventilador.py). O
-último quadro é o 1º do vídeo, para um emendar no outro.
+(desenho_da_palmilha.py); no ventilador, ele liga, o vento leva as letras, e a câmera passa pela grade (desenho_do_ventilador.py); no que
+guarda em gaveta, ela se abre, e o vídeo está dentro dela (desenho_da_gaveta.py); no que vai na geladeira, a porta dela se abre, e a
+câmera entra (desenho_da_geladeira.py); no climatizador, as aletas viram com a frase, e a câmera passa por elas
+(desenho_do_climatizador.py); e, no que corta ou cozinha, a faca raspa a tábua com os legumes e deixa a imagem atrás dela
+(desenho_da_tabua.py). O último quadro é o 1º do vídeo, para um emendar no outro.
 
 O plano (JSON): {"quadro": o PNG do 1º quadro, no tamanho do vídeo, "cena": uma de CENAS, "cor": [r, g, b], "centro": [x, y] do produto,
 "frase": {"cima", "linhas", "forte"}, "revela": s, "duracao": s e, do que é cada produto, "carro": true (o farol do que é de carro),
-"piscina": true (a água com os azulejos dela) e "dedo": true (a palmilha com a tira em V)}. Os tempos e os tamanhos são os do molde que o
+"piscina": true (a água com os azulejos dela), "dedo": true (a palmilha com a tira em V) e "so_de_ar": true (o ar-condicionado, sem o
+tanque de água do climatizador)}. Os tempos e os tamanhos são os do molde que o
 Rafael aprovou (24/12/2026, P463 1): DECISOES.md, Trabalho com o Claude. As medidas são as da tela de 720x1280 e viram px do vídeo na hora
 de desenhar (E): a frase sai nítida no tamanho do vídeo, e o que é macio (as dobras da cortina, a luz do holofote, o escuro) é feito na tela
 menor e aumentado, sem diferença e em menos da metade do tempo.
@@ -59,11 +63,15 @@ import desenho_da_agua
 import desenho_da_busca
 import desenho_da_conversa
 import desenho_da_folhinha
+import desenho_da_gaveta
+import desenho_da_geladeira
+import desenho_do_climatizador
 import desenho_da_lousa
 import desenho_da_onda
 import desenho_da_palmilha
 import desenho_da_porta
 import desenho_da_seda
+import desenho_da_tabua
 import desenho_da_viseira
 import desenho_das_nuvens
 import desenho_do_cadarco
@@ -87,13 +95,17 @@ ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA = "ziper", "persiana", "a
 GIZ, PORTA, NUVENS, FOLHINHA, MOSTRADOR, FOCO = "lousa", "porta", "nuvens", "folhinha", "mostrador", "foco"
 VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL = "vapor", "cadarco", "paleto", "seda", "plastico", "farois"
 TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM = "teclado", "caderno", "lencol", "busca", "conversa", "camarim"
-AGUA, PALMILHA, VENTILADOR = "agua", "palmilha", "ventilador"
+AGUA, PALMILHA, VENTILADOR, GAVETA = "agua", "palmilha", "ventilador", "gaveta"
+GELADEIRA = "geladeira"
+CLIMATIZADOR = "climatizador"
+TABUA = "tabua"
 CENAS = (LUZ, CORTINA, EMBACADO, HOLOFOTE, CORTE, CAIXA, LIVRO, ZIPER, PERSIANA, AZULEJO, TECIDO, FOGOS, ONDA, VISEIRA, GIZ, PORTA, NUVENS,
          FOLHINHA, MOSTRADOR, FOCO, VAPOR, CADARCO, PALETO, SEDA, PLASTICO, FAROL, TECLADO, CADERNO, LENCOL, BUSCA, CONVERSA, CAMARIM,
-         AGUA, PALMILHA, VENTILADOR)
+         AGUA, PALMILHA, VENTILADOR, GAVETA, GELADEIRA, CLIMATIZADOR, TABUA)
 # Quanto dura a revelação de cada uma, em segundos.
 REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.66, CAIXA: 0.90, LIVRO: 1.10, ZIPER: 1.00,
-             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: desenho_do_tecido.VOO[desenho_do_tecido.VENTO], FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
+             PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: desenho_do_tecido.VOO[desenho_do_tecido.VENTO],
+             FOGOS: desenho_dos_fogos.REVELACAO, ONDA: desenho_da_onda.REVELACAO,
              VISEIRA: desenho_da_viseira.REVELACAO, GIZ: desenho_da_lousa.REVELACAO, PORTA: desenho_da_porta.REVELACAO,
              NUVENS: desenho_das_nuvens.REVELACAO, FOLHINHA: desenho_da_folhinha.REVELACAO,
              MOSTRADOR: desenho_do_mostrador.REVELACAO, FOCO: desenho_do_foco.REVELACAO, VAPOR: desenho_do_vapor.REVELACAO,
@@ -101,13 +113,16 @@ REVELACAO = {LUZ: 0.30, CORTINA: 0.62, EMBACADO: 0.50, HOLOFOTE: 0.50, CORTE: 0.
              PLASTICO: desenho_do_plastico.REVELACAO, FAROL: desenho_do_farol.REVELACAO, TECLADO: desenho_do_teclado.REVELACAO,
              CADERNO: desenho_do_caderno.REVELACAO, LENCOL: desenho_do_tecido.VOO[desenho_do_tecido.PUXADO],
              BUSCA: desenho_da_busca.REVELACAO, CONVERSA: desenho_da_conversa.REVELACAO, CAMARIM: desenho_do_camarim.REVELACAO,
-             AGUA: desenho_da_agua.REVELACAO, PALMILHA: desenho_da_palmilha.REVELACAO, VENTILADOR: desenho_do_ventilador.REVELACAO}
+             AGUA: desenho_da_agua.REVELACAO, PALMILHA: desenho_da_palmilha.REVELACAO, VENTILADOR: desenho_do_ventilador.REVELACAO,
+             GAVETA: desenho_da_gaveta.REVELACAO, GELADEIRA: desenho_da_geladeira.REVELACAO,
+             CLIMATIZADOR: desenho_do_climatizador.REVELACAO, TABUA: desenho_da_tabua.REVELACAO}
 # A câmera chega um pouco mais perto e volta ao lugar no fim, sem nenhum pulo na emenda com o vídeo.
 CAMERA_LONGE = {LUZ: 1.05, CORTINA: 1.05, EMBACADO: 1.10, HOLOFOTE: 1.05, CORTE: 1.05, CAIXA: 1.05, LIVRO: 1.05, ZIPER: 1.05,
                 PERSIANA: 1.05, AZULEJO: 1.05, TECIDO: 1.05, FOGOS: 1.05, ONDA: 1.05, VISEIRA: 1.05,
                 GIZ: 1.05, PORTA: 1.05, NUVENS: 1.05, FOLHINHA: 1.05, MOSTRADOR: 1.03, FOCO: 1.04, VAPOR: 1.05, CADARCO: 1.05,
                 PALETO: 1.05, SEDA: 1.05, PLASTICO: 1.05, FAROL: 1.05, TECLADO: 1.05, CADERNO: 1.05, LENCOL: 1.05,
-                BUSCA: 1.03, CONVERSA: 1.03, CAMARIM: 1.03, AGUA: 1.04, PALMILHA: 1.04, VENTILADOR: 1.04}
+                BUSCA: 1.03, CONVERSA: 1.03, CAMARIM: 1.03, AGUA: 1.04, PALMILHA: 1.04, VENTILADOR: 1.04, GAVETA: 1.04, GELADEIRA: 1.04,
+                CLIMATIZADOR: 1.04, TABUA: 1.04}
 
 # --- A frase ---
 
@@ -136,6 +151,10 @@ MEIO_NA_CONVERSA = 340                  # o dela no balão: o da resposta fica e
 # dentro dos riscos dos minutos; e a do paletó, a de dentro da gola.
 LARGURA_DA_FRASE, LARGURA_NO_LIVRO, LARGURA_NA_PORTA, LARGURA_NO_MOSTRADOR, LARGURA_NO_PALETO = 580, 528, 482, 474, 440
 LARGURA_NO_CAMARIM = 452                # dentro do vidro do espelho
+# A frase nunca encosta na seta vermelha do app, que entra com ela ainda na tela: a parte forte que desceria até ela sobe, com esta folga
+# (px). Com o Rótulo de IA, a seta fica mais alta, e a frase de três linhas encostava nela, conforme a cena, em até 22 de 43 frases de
+# verdade (medido em 01/01/2027).
+FOLGA_DA_SETA = 8
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
 LETRA_DE_CIMA = 21
@@ -262,6 +281,19 @@ class Frase:
             self._por("resposta", _com_as_sombras(mascara, letra_dela, ((2.4, 2, 0.6), (13, 3, 0.7)), sombra),
                       E * (self.ate - LETRA_DA_RESPOSTA * 0.26) - linha_de_base)
             self._digitada(frase["resposta"], letra, larga_dela, E * (self.ate - LETRA_DA_RESPOSTA * 0.26), E * LETRA_DA_RESPOSTA)
+
+    def sobre_a_seta(self, seta):
+        """Quantos px a frase tem de subir para a parte forte não encostar na seta do app (x1, y1, x2, y2, na tela menor); 0 sem encostar."""
+        if not seta:
+            return 0
+        x1, y1, x2, y2 = seta
+        letras = np.asarray(self.mascara_forte) > 90
+        x = self._x_de(letras.shape[1])
+        na_coluna = letras[:, max(0, round(E * (x1 - FOLGA_DA_SETA) - x)):max(0, round(E * (x2 + FOLGA_DA_SETA) - x))]
+        linhas = np.flatnonzero(na_coluna.any(axis=1))
+        if not len(linhas) or (self.y_da_forte + linhas[0]) / E >= y2:
+            return 0
+        return max(0, math.ceil((self.y_da_forte + linhas[-1]) / E - (y1 - FOLGA_DA_SETA)))
 
     def _digitada(self, texto, letra, largura, linha_de_base, alta):
         x = (LARGURA - math.ceil(largura)) / 2 if self.esquerda is None else E * self.esquerda
@@ -1130,18 +1162,24 @@ class Cena:
         # No holofote, a frase sobe: o lugar dela no meio da tela é o do produto, que a luz vai achar. Na caixa e no livro, o do
         # selo dourado; no tecido, o do zíper; na viseira, o da estrada; na porta, o da maçaneta; na folhinha, o do calendário; no
         # cadarço, o do laço; no paletó, o do botão; na garagem, o do farol; no mostrador, ela vai no meio do anel; na câmera sem foco,
-        # os cantos do leitor ficam em volta dela, acima da seta; na palmilha, ela vai na placa lisa; e, no ventilador, na frente da
-        # grade, em cima da tampa do meio.
+        # os cantos do leitor ficam em volta dela, acima da seta; na palmilha, ela vai na placa lisa; no ventilador, na frente da
+        # grade, em cima da tampa do meio; na gaveta, acima do puxador; na geladeira, embaixo do desenho da
+        # criança; no climatizador, nas aletas; e, na tábua, entre os legumes.
         meio = {HOLOFOTE: MEIO_NO_ALTO, CAIXA: MEIO_NA_CAIXA, SEDA: MEIO_NA_CAIXA, LIVRO: MEIO_NO_LIVRO, ZIPER: MEIO_NO_ZIPER,
                 VISEIRA: MEIO_NA_VISEIRA, PORTA: MEIO_NA_PORTA, FOLHINHA: MEIO_NA_FOLHINHA, MOSTRADOR: MEIO_NO_MOSTRADOR,
                 FOCO: MEIO_NO_FOCO, CADARCO: MEIO_NO_CADARCO, PALETO: MEIO_NO_PALETO,
                 FAROL: MEIO_NO_FAROL, TECLADO: MEIO_NO_TECLADO, BUSCA: MEIO_NA_BUSCA,
                 CONVERSA: MEIO_NA_CONVERSA, PALMILHA: desenho_da_palmilha.MEIO_DA_FRASE,
-                VENTILADOR: desenho_do_ventilador.MEIO_DA_FRASE}.get(self.cena, MEIO_DA_FRASE)
+                VENTILADOR: desenho_do_ventilador.MEIO_DA_FRASE, GAVETA: desenho_da_gaveta.MEIO_DA_FRASE,
+                GELADEIRA: desenho_da_geladeira.MEIO_DA_FRASE,
+                CLIMATIZADOR: desenho_do_climatizador.MEIO_DA_FRASE, TABUA: desenho_da_tabua.MEIO_DA_FRASE}.get(self.cena, MEIO_DA_FRASE)
         larga = {LIVRO: LARGURA_NO_LIVRO, CADERNO: LARGURA_NO_LIVRO, PORTA: LARGURA_NA_PORTA, MOSTRADOR: LARGURA_NO_MOSTRADOR,
                  PALETO: LARGURA_NO_PALETO, CAMARIM: LARGURA_NO_CAMARIM, BUSCA: desenho_da_busca.LARGA_DO_TEXTO,
                  CONVERSA: desenho_da_conversa.LARGA_DO_TEXTO, PALMILHA: desenho_da_palmilha.LARGA_DO_TEXTO,
-                 VENTILADOR: desenho_do_ventilador.LARGA_DO_TEXTO}.get(self.cena, LARGURA_DA_FRASE)
+                 VENTILADOR: desenho_do_ventilador.LARGA_DO_TEXTO, GAVETA: desenho_da_gaveta.LARGA_DO_TEXTO,
+                 GELADEIRA: desenho_da_geladeira.LARGA_DO_TEXTO,
+                 CLIMATIZADOR: desenho_do_climatizador.LARGA_DO_TEXTO,
+                 TABUA: desenho_da_tabua.LARGA_DO_TEXTO}.get(self.cena, LARGURA_DA_FRASE)
         # Na barra de busca, as linhas começam depois da lupa, com a miúda em cima da barra.
         na_barra = {"esquerda": desenho_da_busca.DO_TEXTO, "respiro": RESPIRO_NA_BUSCA,
                     "menores": desenho_da_busca.MENORES} if self.cena == BUSCA else {}
@@ -1155,6 +1193,9 @@ class Cena:
             na_barra["esquerda"] = (desenho_da_conversa.DIREITA - desenho_da_conversa.FOLGA_DOS_LADOS
                                     - max(linha["larga"] for linha in medida.digitadas))
         self.frase = Frase(partes, self.revela, meio, larga, tinta, **na_barra)
+        sobe = self.frase.sobre_a_seta(plano.get("seta"))
+        if sobe:
+            self.frase = Frase(partes, self.revela, meio - sobe, larga, tinta, **na_barra)
         self.fogos = desenho_dos_fogos.Fogos(self.revela, E * self.frase.de, E * self.frase.ate) if self.cena == FOGOS else None
         self.onda = desenho_da_onda.Onda(self.revela) if self.cena == ONDA else None
         self.viseira = desenho_da_viseira.Viseira(self.revela, self.quadro) if self.cena == VISEIRA else None
@@ -1176,6 +1217,11 @@ class Cena:
         self.palmilha = desenho_da_palmilha.Palmilha(self.revela, plano.get("cor"), bool(plano.get("dedo"))) \
             if self.cena == PALMILHA else None
         self.ventilador = desenho_do_ventilador.Ventilador(self.revela, plano.get("cor")) if self.cena == VENTILADOR else None
+        self.gaveta = desenho_da_gaveta.Gaveta(self.revela, plano.get("cor")) if self.cena == GAVETA else None
+        self.geladeira = desenho_da_geladeira.Geladeira(self.revela, plano.get("cor")) if self.cena == GELADEIRA else None
+        self.climatizador = desenho_do_climatizador.Climatizador(self.revela, plano.get("cor"), not plano.get("so_de_ar")) \
+            if self.cena == CLIMATIZADOR else None
+        self.tabua = desenho_da_tabua.Tabua(self.revela, plano.get("cor")) if self.cena == TABUA else None
         self.caderno = desenho_do_caderno.Caderno(self.revela, desenho_do_caderno.tom_da_capa(plano.get("cor"))) \
             if self.cena == CADERNO else None
         # O giz, o teclado e a barra de busca escrevem a frase já pronta, antes do brilho que passa por ela nas outras.
@@ -1282,11 +1328,14 @@ class Cena:
                 tampa = self.tampa.copy()
                 self.frase.no_quadro(tampa, t, fica=True)
                 pronta = _com_a_caixa(pronta, tampa, da_caixa)
-        elif self.cena in (VAPOR, PLASTICO, FAROL, CAMARIM, AGUA, PALMILHA, VENTILADOR):
+        elif self.cena in (VAPOR, PLASTICO, FAROL, CAMARIM, AGUA, PALMILHA, VENTILADOR, GAVETA, GELADEIRA,
+                           CLIMATIZADOR, TABUA):
             # A frase vai no vidro, e a mão a limpa junto com o vapor; no plástico, a lâmina a corta com ele; na garagem, a luz do farol
             # a cobre; no espelho, a imagem toma o lugar dela; na água, ela boia, e o anel da gota a leva; na palmilha, sai andando com ela;
-            # e, no ventilador, o vento leva as letras, uma a uma.
-            por_cima = self.vapor or self.plastico or self.farol or self.camarim or self.agua or self.palmilha or self.ventilador
+            # no ventilador, o vento leva as letras, uma a uma; na gaveta, ela vai com a frente dela; na geladeira, com a porta; no
+            # climatizador, com as aletas; e, na tábua, a faca passa por cima dela.
+            por_cima = self.vapor or self.plastico or self.farol or self.camarim or self.agua or self.palmilha or self.ventilador \
+                or self.gaveta or self.geladeira or self.climatizador or self.tabua
             pronta = por_cima.no_tempo(imagem, lambda onde: self.frase.no_quadro(onde, min(t, self.revela), fica=True), t)
         else:
             tapa = np.clip(_aumentada(self.no_escuro, perto), 0, 255).astype(np.uint8)

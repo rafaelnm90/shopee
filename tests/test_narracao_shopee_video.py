@@ -394,6 +394,60 @@ def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):
     assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 24.0, 55) == "" and len(pedidos) == 1
 
 
+# --- A fala que começa direto numa parte, e a amostra que põe a do ar ao lado da nova (01/01/2027) ---
+
+POTES = "Imagina guardar comida na geladeira e ficar tudo misturado."
+
+
+def test_a_frase_que_e_a_1a_coisa_dita_perde_o_tambem_e_o_e():
+    comprida = "Imagina chegar em casa com a compra do mês inteira e não achar lugar pra nada na geladeira da cozinha de casa."
+    aluminio = narracao.Parte("O papel alumínio também encaixa direitinho na mesma caixa.", 1, 6)
+    fala = narracao.montar_a_fala((comprida, "", [aluminio]), "Cortador de papel filme", narracao.palavras_que_cabem(8.5), 8.5)
+    assert [parte.fala for parte in fala] == ["O papel alumínio encaixa direitinho na mesma caixa.", CHAMADA]
+    assert (fala[0].de, fala[0].ate) == (1, 6)
+    # Com a cena antes, a frase fica como a IA a escreveu.
+    curta = narracao.montar_a_fala((POTES, "", [aluminio]), "Cortador de papel filme", 27, 12.0)
+    assert [parte.fala for parte in curta] == [POTES, aluminio.fala, CHAMADA]
+    for veio, vai in (("E a gaveta volta a fechar sem esforço.", "A gaveta volta a fechar sem esforço."),
+                      ("Aí é só pegar o lápis e colorir do seu jeito.", "É só pegar o lápis e colorir do seu jeito."),
+                      ("Além disso, cabe na bolsa da escola.", "Cabe na bolsa da escola."), ("Ela cabe na bolsa da escola.",) * 2):
+        assert narracao._sem_nada_antes(narracao.Parte(veio, 2, 5), "Kit") == narracao.Parte(vai, 2, 5)
+
+
+def test_a_amostra_poe_a_fala_do_ar_ao_lado_da_do_ramo_e_o_log_so_tem_numeros(monkeypatch, tmp_path, capsys):
+    import json
+    import types
+
+    import casos_robo
+    for nome in ("a.mp4", "b.mp4", "com_fala.mp4"):
+        (tmp_path / nome).write_bytes(b"v")
+    escritas = {"a.mp4": (POTES, "", [narracao.Parte("Cada comida fica no pote dela, e você acha de primeira.", 1, 4)]), "b.mp4": ("", "", [])}
+    no_ar = types.SimpleNamespace(escrever_a_fala=lambda *_a: (CENA, "", [narracao.Parte("Cabe na bolsa da escola.", 1, 4)]),
+                                  montar_a_fala=narracao.montar_a_fala, texto_da_fala=narracao.texto_da_fala)
+    monkeypatch.setattr(narracao, "_a_do_ar", lambda: no_ar)
+    monkeypatch.setattr(casos_robo, "guardar", lambda *_a: str(tmp_path))
+    monkeypatch.setattr(narracao, "_candidatos", lambda: [(n, str(tmp_path / nome), "link", "") for n, nome in
+                                                          enumerate(("com_fala.mp4", "a.mp4", "b.mp4", "a.mp4"))])
+    monkeypatch.setattr(narracao, "_produto", lambda link: ("Kit 10 Marmitas", b"foto", "anuncio"))
+    monkeypatch.setattr(narracao, "sem_fala", lambda arquivo: "com_fala" not in arquivo)
+    monkeypatch.setattr(narracao, "escrever_a_fala", lambda arquivo, *_a: escritas[os.path.basename(arquivo)])
+    monkeypatch.setattr(videos, "duracao", lambda arquivo: 12.0)
+    monkeypatch.setattr(videos, "folha_de_quadros", lambda *_a: None)
+    assert edicao_video.main(["textos-amostras", "voz:2"]) == 0
+    assert capsys.readouterr().out == "Fala da narração: 2 vídeo(s); no ar: 2 com a fala; agora: 1 com a fala\n"
+    falas = json.loads((tmp_path / "falas.json").read_text(encoding="utf-8"))
+    assert falas[0]["no ar"]["fala"].startswith(CENA) and falas[0]["agora"]["fala"].startswith(POTES) and len(falas) == 2
+    assert falas[0]["agora"]["escrita"]["partes"][0]["de"] == 1
+
+
+def test_o_modulo_do_ar_e_o_da_pasta_do_projeto_quando_a_amostra_roda_num_ramo(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    assert narracao._a_do_ar() is None
+    shutil.copy(narracao.__file__, tmp_path / "narracao_shopee_video.py")
+    no_ar = narracao._a_do_ar()
+    assert no_ar is not narracao and no_ar.texto_da_fala([no_ar.Parte("Oi.")]) == "Oi."
+
+
 def test_o_wav_tem_a_duracao_do_som(tmp_path):
     destino = str(tmp_path / "voz.wav")
     assert narracao.gravar_wav([0.0] * 12000, 24000, destino) == 0.5
@@ -422,7 +476,7 @@ def test_escolhe_so_videos_sem_fala_com_o_produto(monkeypatch, tmp_path):
 
 
 def test_a_fala_longa_demais_perde_frases_sem_outro_pedido_a_ia(monkeypatch, tmp_path):
-    pedidos = []
+    pedidos, diario = [], []
 
     def escrever(video, nome, duracao, palavras):
         pedidos.append(palavras)
@@ -435,9 +489,11 @@ def test_a_fala_longa_demais_perde_frases_sem_outro_pedido_a_ia(monkeypatch, tmp
     monkeypatch.setattr(narracao, "escrever_a_fala", escrever)
     monkeypatch.setattr(narracao, "falar", falar)
     fala, gravadas, porque = narracao._falas_que_cabem(None, [("mulher", "pf_dora"), ("homem", "pm_alex")], "v.mp4",
-                                                       "Chinelo", 16.0, str(tmp_path))
+                                                       "Chinelo", 16.0, str(tmp_path), None, diario)
     assert len(pedidos) == 1 and porque == ""
     assert narracao.texto_da_fala(fala) == " ".join((CENA, INCOMODO, BOAS[0], CHAMADA))
+    # O diário do caderno: tudo o que a IA escreveu, também o que não coube.
+    assert [parte["fala"] for parte in diario[0]["partes"]] == BOAS and diario[0]["cena"] == CENA and len(diario) == 1
     assert [rotulo for rotulo, _wav, _segundos, _v in gravadas] == ["mulher", "homem"]
     assert all(os.path.exists(wav) and segundos <= 15.0 for _rotulo, wav, segundos, _v in gravadas)
 
@@ -660,8 +716,11 @@ def test_o_texto_que_a_voz_leu_fica_guardado_para_a_legenda_do_video_narrado(mon
     for n in range(narracao.ROTEIROS_GUARDADOS + 3):
         arquivo = str(tmp_path / f"n{n}.mp4")
         open(arquivo, "wb").write(b"n")
-        narracao.guardar_o_roteiro(arquivo, "Uma fala.", 2.0)
+        narracao.guardar_o_roteiro(arquivo, "Uma fala.", 2.0, None, [{"cena": CENA, "partes": []}])
     assert len(narracao._roteiros) == narracao.ROTEIROS_GUARDADOS
+    # O que a IA escreveu vai ao caderno da edição, para eu ver a frase que caiu; o vídeo que não foi narrado aqui não tem.
+    assert narracao.escrita_do_roteiro(arquivo) == [{"cena": CENA, "partes": []}]
+    assert narracao.escrita_do_roteiro(destino) == [] == narracao.escrita_do_roteiro("nao_existe.mp4")
 
 
 def test_a_voz_que_falha_devolve_a_vez_e_o_video_vai_como_antes(monkeypatch, tmp_path):
@@ -763,7 +822,7 @@ class _Kokoro:
 def test_so_a_voz_de_mulher_narra_o_video_que_vai_ao_ar(monkeypatch, tmp_path):
     vozes_pedidas = []
 
-    def falas(kokoro, vozes, video, nome, duracao, pasta, etapas=None):
+    def falas(kokoro, vozes, video, nome, duracao, pasta, etapas=None, diario=None):
         vozes_pedidas.append(vozes)
         return [Parte("uma fala " * 6)], [("mulher", "f.wav", 8.4, 1.05)], ""
 

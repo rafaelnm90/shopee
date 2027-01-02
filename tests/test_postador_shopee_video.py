@@ -3870,11 +3870,15 @@ def test_passo_da_saude_no_explorar_le_e_recorre_como_o_robo(monkeypatch):
     monkeypatch.setattr(robo, "ler_saude", lambda d: (1, 3, 8))
     assert ps.separar_passos("saude; voltar") == [("saude", ""), ("voltar", "")]
     assert ps.fazer_passo(None, "saude", "") == (True, "Saúde lida: 1 punição(ões) nova(s), 3 na lista, 8 ponto(s)")
+    # A leitura certa entra no histórico: o resumo das 22h de 01/01/2027 só tinha a parada da manhã, já resolvida por aqui.
+    no_historico = lambda: [(t["acao"], t["resultado"]) for t in robo.tentativas_desde("")]   # noqa: E731
+    assert no_historico() == [("saude", "saúde lida")]
 
     def parou(d):
         raise robo.Parada(robo.MOTIVO_SEM_OS_PONTOS)
     monkeypatch.setattr(robo, "ler_saude", parou)
     assert ps.fazer_passo(None, "saude", "") == (False, robo.MOTIVO_SEM_OS_PONTOS)
+    assert no_historico() == [("saude", "saúde lida")]
     assert ps.recusa_da_madrugada([("saude", "")])
 
 

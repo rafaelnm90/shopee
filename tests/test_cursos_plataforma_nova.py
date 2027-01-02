@@ -965,12 +965,17 @@ def test_a_pagina_lida_nao_volta_a_cortada_volta_e_a_que_nao_abre_so_duas_vezes(
         assert nova.paginas_por_ler(21) == falta
 
 
-def test_o_botao_novo_da_plataforma_vai_aos_casos_sem_o_nome_no_registro(bm, monkeypatch):
+def test_o_botao_novo_da_plataforma_vai_aos_casos_sem_o_nome_no_registro(bm, monkeypatch, tmp_path):
     _escolher(21, 1)
     nova.guardar_a_lista(21, [{"modulo": "Módulo do Curso", "nome": f"Aula número {n}", "segundos": 60, "tipo": nova.VIDEO}
                               for n in range(1, 6)])
     casos = []
-    monkeypatch.setattr(cursos_robo, "guardar_o_caso", lambda d, motivo, *outros: casos.append((motivo, *outros)))
+    (tmp_path / "caso").mkdir()
+
+    def guardar(d, motivo, *outros):
+        casos.append((motivo, *outros))
+        return str(tmp_path / "caso")
+    monkeypatch.setattr(cursos_robo, "guardar_o_caso", guardar)
 
     def pagina(*botoes):
         return _xml([PAGINA, BARRA] + [("Button", (42, 700 + 90 * i, 700, 780 + 90 * i), texto, "", True, "")
@@ -980,8 +985,12 @@ def test_o_botao_novo_da_plataforma_vai_aos_casos_sem_o_nome_no_registro(bm, mon
     assert nova.ver_o_que_mudou(None, 21, 1, [pagina(*comum, "Fulana de Tal"), pagina("Transcrição")]) == 0
     assert nova.ver_o_que_mudou(None, 21, 2, [pagina(*comum, "Transcrição")]) == 0
     assert nova.ver_o_que_mudou(None, 21, 2, [pagina(*comum, "Transcrição")]) == 0      # a mesma aula, de novo
-    assert casos == [] and nova.ver_o_que_mudou(None, 21, 3, [pagina(*comum, "Transcrição")]) == 1
+    com_o_botao = pagina(*comum, "Transcrição")
+    assert casos == [] and nova.ver_o_que_mudou(None, 21, 3, [pagina(*comum), com_o_botao, pagina("Legendas")]) == 1
     assert casos == [("algo novo na plataforma B: transcricao", "algo novo", "ler a página da aula")]
+    # No caso, a tela em que ele apareceu: a do celular, nessa hora, já é a do fim da página (02/01/2027, às 1h31).
+    assert [(arquivo.name, arquivo.read_text(encoding="utf-8")) for arquivo in (tmp_path / "caso").iterdir()] == [
+        ("tela_do_novo_01.xml", com_o_botao)]
     # Cada um avisa uma vez só, e a falha daqui nunca custa a aula.
     assert nova.ver_o_que_mudou(None, 21, 4, [pagina("Transcrição")]) == 0 and len(casos) == 1
     assert nova.ver_o_que_mudou(None, 21, 5, [None]) == 0

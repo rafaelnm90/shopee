@@ -64,7 +64,7 @@ IDIOMA = "pt-br"
 VOZES = (("mulher", "pf_dora"), ("homem", "pm_alex"))
 FRASE_DO_TESTE = "Teste da voz para os vídeos da Shopee."
 
-AMOSTRAS = 3
+AMOSTRAS, AMOSTRAS_DA_FALA = 3, 6
 # Quantos vídeos da fonte o robô olha até achar as 3 amostras (cada um passa pelo reconhecimento de voz).
 VIDEOS_OLHADOS = 20
 DURACAO_MINIMA, DURACAO_MAXIMA = 6.0, 45.0
@@ -388,8 +388,19 @@ def montar_a_fala(escrita, nome, palavras, duracao, so_as_boas=False):
             outra = [*faladas, *_na_hora(abre, todas, palavras, duracao), Parte(CHAMADA_DA_VOZ)]
             fala = max(fala, outra, key=lambda uma: _quanto_enche(uma, duracao))
         if len(fala) > len(abre) + 1:
-            return fala
+            return fala if abre else [_sem_nada_antes(fala[0], nome), *fala[1:]]
     return []
+
+
+# A fala que começa direto numa parte não diz "E a gaveta volta a fechar" nem "O papel alumínio também encaixa" (01/01/2027).
+_SOBRA_SEM_NADA_ANTES = re.compile(r"^(?:e|a[íi]|depois|al[ée]m disso),?\s+|\btamb[ée]m\s+", re.I)
+
+
+def _sem_nada_antes(parte, nome):
+    """A parte que é a 1ª coisa dita, sem o "também" e o "e" que sobram; como veio, quando sem eles a voz não a diria."""
+    frase = _SOBRA_SEM_NADA_ANTES.sub("", parte.fala)
+    frase = frase[:1].upper() + frase[1:]
+    return parte if por_que_a_voz_nao_diz(frase, nome) not in ("", por_que_a_voz_nao_diz(parte.fala, nome)) else parte._replace(fala=frase)
 
 
 def texto_da_fala(fala):
@@ -928,9 +939,66 @@ def _revisada(escrita):
     return cena, incomodo, [parte._replace(fala=fala) for parte, fala in zip(partes, faladas)]
 
 
-def roteiro_do_tamanho(video, nome, duracao, palavras):
-    """O texto da narração do vídeo, de até `palavras` palavras (escrever_a_fala e montar_a_fala)."""
-    return texto_da_fala(montar_a_fala(escrever_a_fala(video, nome, duracao, palavras), nome, palavras, duracao))
+def roteiro_do_tamanho(video, nome, duracao, palavras, diario=None):
+    """O texto da narração do vídeo, de até `palavras` palavras (escrever_a_fala e montar_a_fala). diario ganha o que a IA escreveu."""
+    escrita = escrever_a_fala(video, nome, duracao, palavras)
+    if diario is not None:
+        diario.append(_para_o_caderno(escrita))
+    return texto_da_fala(montar_a_fala(escrita, nome, palavras, duracao))
+
+
+def _para_o_caderno(escrita):
+    """A escrita (frases_da_resposta) em JSON, para o caderno da edição e as amostras."""
+    cena, incomodo, partes = escrita
+    return {"cena": cena, "incomodo": incomodo, "partes": [parte._asdict() for parte in partes]}
+
+
+def _a_do_ar():
+    """Este módulo como está no ar (a pasta do projeto), quando a amostra roda com o código de um ramo, na .ensaio; senão, None."""
+    no_ar = os.path.abspath(os.path.basename(__file__))
+    if no_ar == os.path.abspath(__file__) or not os.path.exists(no_ar):
+        return None
+    receita = importlib.util.spec_from_file_location("narracao_no_ar", no_ar)
+    modulo = importlib.util.module_from_spec(receita)
+    receita.loader.exec_module(modulo)
+    return modulo
+
+
+def amostras_da_fala(quantas=""):
+    """
+    No servidor (video_ia.yml, textos-amostras com "voz" ou "voz:N"): a fala dos próximos N vídeos sem fala da fonte, num caso do Claude
+    (casos_robo): a do código que está no ar (_a_do_ar) e a deste, uma ao lado da outra. Nada é narrado nem mandado a ninguém, e o log só
+    tem números.
+    """
+    import casos_robo
+    pasta = casos_robo.guardar(None, "voz", "amostra", "a fala da narração, para o Claude ver")
+    if not pasta:
+        print("O caso não abriu")
+        return 1
+    versoes = [(rotulo, modulo) for rotulo, modulo in (("no ar", _a_do_ar()), ("agora", sys.modules[__name__])) if modulo]
+    feitas = []
+    for _id, arquivo, link, _legenda in _candidatos():
+        if len(feitas) >= int(quantas or AMOSTRAS_DA_FALA):
+            break
+        if not arquivo or not link or not os.path.exists(arquivo) or not arquivo.lower().endswith(".mp4"):
+            continue
+        duracao = videos.duracao(arquivo)
+        produto = _produto(link) if DURACAO_MINIMA <= duracao <= DURACAO_MAXIMA and sem_fala(arquivo) else None
+        if not produto:
+            continue
+        nome, palavras = produto[0], palavras_que_cabem(duracao)
+        feita = {"produto": nome, "duracao": round(duracao, 1)}
+        for rotulo, modulo in versoes:
+            escrita = modulo.escrever_a_fala(arquivo, nome, duracao, palavras)
+            feita[rotulo] = {"fala": modulo.texto_da_fala(modulo.montar_a_fala(escrita, nome, palavras, duracao)),
+                             "escrita": _para_o_caderno(escrita)}
+        feitas.append(feita)
+        videos.folha_de_quadros(arquivo, os.path.join(pasta, f"voz_{len(feitas)}.jpg"))
+    with open(os.path.join(pasta, "falas.json"), "w", encoding="utf-8") as saida:
+        json.dump(feitas, saida, ensure_ascii=False, indent=1)
+    print(f"Fala da narração: {len(feitas)} vídeo(s); " + "; ".join(
+        f"{rotulo}: {sum(1 for feita in feitas if feita[rotulo]['fala'])} com a fala" for rotulo, _modulo in versoes))
+    return 0 if feitas else 1
 
 
 def _candidatos():
@@ -973,16 +1041,18 @@ def escolher_videos():
     return escolhidos
 
 
-def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas=None):
+def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas=None, diario=None):
     """
     (fala, [(rótulo, wav, segundos, velocidade)], "") das vozes que cabem no vídeo: a fala da IA, em [Parte]; se nem na
     VELOCIDADE_MAXIMA ela cabe, a mesma com menos frases (1 vez). (None, [], porquê) sem a fala: SEM_A_FALA_DA_IA ou
-    FALA_QUE_NAO_CABE.
+    FALA_QUE_NAO_CABE. diario, quando vem, ganha o que a IA escreveu (_para_o_caderno).
     """
     palavras = palavras_que_cabem(duracao)
     escrita = escrever_a_fala(video, nome, duracao, palavras)
     if etapas:
         etapas.feita("fala da IA")
+    if diario is not None:
+        diario.append(_para_o_caderno(escrita))
     for _tentativa in range(2):
         fala = montar_a_fala(escrita, nome, palavras, duracao)
         lida = texto_da_fala(fala)
@@ -1085,16 +1155,16 @@ _roteiros = OrderedDict()
 _trava_dos_roteiros = threading.Lock()
 
 
-def guardar_o_roteiro(narrado, fala, segundos, tempos=None):
+def guardar_o_roteiro(narrado, fala, segundos, tempos=None, diario=None):
     """
     Guarda o que a voz leu (fala) e em quantos segundos no vídeo narrado, para legendas_do_roteiro; com tempos, o
-    (início, fim) de cada frase da voz espalhada (espalhar_a_voz).
+    (início, fim) de cada frase da voz espalhada (espalhar_a_voz); com o diario de _falas_que_cabem, o que a IA escreveu.
     """
     marca = videos.marca_do_arquivo(narrado)
     if marca is None or not fala:
         return
     with _trava_dos_roteiros:
-        _roteiros[marca] = (fala, segundos, tuple(tempos or ()))
+        _roteiros[marca] = (fala, segundos, tuple(tempos or ()), tuple(diario or ()))
         while len(_roteiros) > ROTEIROS_GUARDADOS:
             _roteiros.popitem(last=False)
 
@@ -1107,7 +1177,7 @@ def legendas_do_roteiro(video):
     """
     marca = videos.marca_do_arquivo(video)
     with _trava_dos_roteiros:
-        fala, segundos, tempos = _roteiros.get(marca, ("", 0.0, ())) if marca is not None else ("", 0.0, ())
+        fala, segundos, tempos, _diario = _roteiros.get(marca, ("", 0.0, (), ())) if marca is not None else ("", 0.0, (), ())
     frases = frases_da_fala(fala)
     if frases and len(tempos) == len(frases):
         return [(round(COMECO_DA_VOZ + comeco, 2), round(COMECO_DA_VOZ + fim, 2), frase)
@@ -1121,6 +1191,13 @@ def legendas_do_roteiro(video):
     return legendas
 
 
+def escrita_do_roteiro(video):
+    """O que a IA escreveu para a voz deste vídeo (_para_o_caderno), para o caderno da edição; [] no que não foi narrado aqui."""
+    marca = videos.marca_do_arquivo(video)
+    with _trava_dos_roteiros:
+        return list(_roteiros[marca][3]) if marca is not None and marca in _roteiros else []
+
+
 def _narrar(video, nome, duracao, mudo, destino, pasta):
     """(porquê, detalhe): "" e os números da fala com o vídeo narrado em destino; senão, o porquê fixo e ""."""
     etapas = registro_processos.Etapas()
@@ -1132,7 +1209,8 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     if not vozes:
         return SEM_A_VOZ_NO_SERVIDOR, ""
     etapas.feita("abrir a voz")
-    fala, gravadas, porque = _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas)
+    diario = []
+    fala, gravadas, porque = _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas, diario)
     if not fala:
         return porque, ""
     _rotulo, wav, segundos, velocidade = gravadas[0]
@@ -1144,7 +1222,7 @@ def _narrar(video, nome, duracao, mudo, destino, pasta):
     if not misturar_para_postar(video, wav, destino, duracao, mudo):
         return MISTURA_QUE_FALHOU, ""
     lida = texto_da_fala(fala)
-    guardar_o_roteiro(destino, lida, fim_da_voz, tempos)
+    guardar_o_roteiro(destino, lida, fim_da_voz, tempos, diario)
     # O tempo de cada palavra da nossa voz, ouvido enquanto a IA escreve os textos da edição: o texto já se sabe, e o modelo
     # leve basta numa voz limpa.
     threading.Thread(target=videos.palavras_faladas, args=(destino, videos.MODELO_DA_FALA_LIMPA), daemon=True).start()

@@ -147,3 +147,8 @@
 225095 Treinamentos gravados
 225097 Emissor de NFS-e Shopee: Registro para emissão de nota fiscal
 225110 Solicitação e adição de IDs enviados por compradores durante a live
+225322 Como funciona o modelo fiscal para Afiliados PJ na Shopee
+225323 O que preciso fazer para garantir o pagamento das minhas comissões?
+225324 Como preencher seus dados de empresa, nota fiscal e pagamento
+225325 Como acompanhar o status do seu cadastro de pagamento e nota fiscal
+225326 Perguntas frequentes sobre o modelo fiscal para Afiliados PJ e o emissor automático de notas fiscais

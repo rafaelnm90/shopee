@@ -25,6 +25,9 @@ name: Aulas do curso (gravadas pelo celular do robô, cifradas)
 #             se cada um tem link, login e senha (sim ou não); o número, o nome e o site de
 #             cada um vão cifrados com a chave do servidor, que só o Claude abre, e o login e a
 #             senha nunca saem (pergunta do Rafael, 13/12/2026).
+#   endereco  só lê: o endereço da aula de "aulas" (CURSO:AULA, ex.: 4:15), cifrado com a chave do
+#             servidor, para o Claude mandar ao Rafael a página que ele pede (01/01/2027).
+#             Disparada de um ramo, com o código dele.
 #   youtube   guarda no servidor a lista dos vídeos do YouTube que as aulas recomendam (P349 1
 #             e P350 1), que o Claude manda em "aulas" cifrada com a chave do servidor: o
 #             endereço de cada vídeo e as aulas que o recomendam; o log diz só quantos.
@@ -51,7 +54,7 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, youtube, entradas, notas, ajudante, espiar]
+        options: [exportar, apagar, conferir, refazer, segundos, checar, guardados, endereco, youtube, entradas, notas, ajudante, espiar]
         default: exportar
       aulas:
         description: "Conferir ou refazer: CURSO:AULAS (ex.: 4:15,16;5:2-35); segundos: CURSO:AULA:SEGUNDOS (ex.: 4:10:750-765,790); checar: AAAA-MM-DD ou vazio; youtube ou entradas: o texto cifrado; notas: NOME:o texto cifrado"
@@ -100,14 +103,17 @@ jobs:
             exit 0
           fi
 
-          if [ "$ACAO" = "espiar" ]; then
+          if [ "$ACAO" = "espiar" ] || [ "$ACAO" = "endereco" ]; then
+            # O espiar não tem número; o endereco, só CURSO:AULA.
+            PEDIDO=$ACAO
+            if [ "$ACAO" = "endereco" ]; then PEDIDO="endereco '$(printf '%s' "$AULAS" | tr -dc '0-9:')'"; fi
             if [ "$RAMO" = main ]; then
-              servidor "espiar"
+              servidor "$PEDIDO"
             else
               RAMO=$(printf '%s' "$RAMO" | tr -dc 'A-Za-z0-9/_.-')
               ssh -i ~/.ssh/servidor -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
                 -o LogLevel=ERROR "$USUARIO@$HOST" "cd ~/shopee && rm -rf .espiar && mkdir .espiar && git fetch -q origin '$RAMO' \
-                && git archive FETCH_HEAD | tar -x -C .espiar && venv/bin/python3 .espiar/cursos_robo.py aulas espiar; \
+                && git archive FETCH_HEAD | tar -x -C .espiar && venv/bin/python3 .espiar/cursos_robo.py aulas $PEDIDO; \
                 feito=\$?; rm -rf .espiar; exit \$feito"
             fi
             exit 0

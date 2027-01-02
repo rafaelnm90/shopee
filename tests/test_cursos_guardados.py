@@ -44,8 +44,43 @@ def _tempo(segundos):
 
 
 # --- As telas do 1º site (as abas, os ids lesson__...) ---
+NOME_QUE_CABE_NA_LINHA = 30      # letras: o nome mais comprido fica sozinho na linha, com o "há 9 meses" na de baixo
+
+
+def _dos_comentarios(comentarios, abertas, y):
+    """
+    Os comentários da aba deles, com as medidas da do Motorola (02/01/2027, às 4h39): ([os argumentos do por], onde o último acaba).
+    comentarios: [(quem, quando, texto, as respostas dele)], com as respostas [(quem, quando, texto)] só à vista com o botão já tocado
+    (abertas, os ids deles).
+    """
+    nos = []
+    for vez, (quem, quando, texto, *resto) in enumerate(comentarios):
+        respostas, botao = resto[0] if resto else (), f"headlessui-disclosure-button-v-0-{4 + 2 * vez}"
+        if len(quem) > NOME_QUE_CABE_NA_LINHA:
+            nos.append(("TextView", (168, y, 861, y + 47), quem))
+            hora, y = 168, y + 65
+        else:
+            hora = 168 + 17 * len(quem) + 18 if quem else 189
+            nos.append(("TextView", (168, y + 3, hora - 18, y + 50), quem))
+        nos += [("TextView", (hora, y, hora + 168, y + 55), quando), ("TextView", (168, y + 58, 1039, y + 113), texto),
+                ("Button", (147, y + 111, 343, y + 187), "Responder", "", True)]
+        y += 187
+        if respostas:
+            rotulo = f"{len(respostas)} comentário{'s' if len(respostas) > 1 else ''}"
+            nos.append(("Button", (147, y - 13, 430, y + 63), rotulo, "", True, botao))
+            y += 63
+        for de_quem, desde, resposta in respostas if botao in abertas else ():
+            hora = 252 + 17 * len(de_quem) + 18
+            nos += [("Image", (168, y + 18, 231, y + 84), "foto.png"), ("TextView", (252, y + 76, hora - 18, y + 123), de_quem),
+                    ("TextView", (hora, y + 73, hora + 168, y + 128), desde), ("TextView", (252, y + 8, 1039, y + 65), "Produtor"),
+                    ("TextView", (252, y + 131, 1039, y + 186), resposta), ("Button", (231, y + 184, 427, y + 260), "Responder", "", True)]
+            y += 260
+        y += 37
+    return nos, y - 37
+
+
 def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=True, cheia=False, na_aba_das_aulas=False,
-                   modulos=(), na_aba_dos_comentarios=False):
+                   modulos=(), na_aba_dos_comentarios=False, abertas=()):
     """
     A página da aula do 1º site com `descida` px já rolados. aula: {"modulo", "nome", "segundos", "endereco", "textos", "anexos",
     "links"}; a sem "segundos" não tem o player. modulos: a lista da aba Aulas, [(nome, quantas aulas, os nomes delas quando ele está
@@ -90,8 +125,8 @@ def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=Tru
     fora_do_texto = na_aba_das_aulas or na_aba_dos_comentarios
     por("View", (165, meio + 233, 378, meio + 362), descricao="Conteúdo" if fora_do_texto else "Current page: Conteúdo", clicavel=True)
     if "comentarios" in aula:
-        # A 3ª aba, que só alguns produtos têm: a conta só aparece com ela aberta (a do Motorola de 31/12/2026, às 17h01).
-        aberta = f"Current page: Comentários {len(aula['comentarios'])}"
+        # A 3ª aba, que só alguns produtos têm: a conta, com as respostas, só aparece com ela aberta (a do Motorola de 31/12/2026, às 17h01).
+        aberta = f"Current page: Comentários {sum(1 + len(c[3]) if len(c) > 3 else 1 for c in aula['comentarios'])}"
         por("View", (375, meio + 233, 708, meio + 362), descricao=aberta if na_aba_dos_comentarios else "Comentários", clicavel=True)
     por("TextView", (189, meio + 270, 417, meio + 317), "Current page: ")
     por("View", (952, meio + 233, 1039, meio + 362), rid="lesson__actions")
@@ -112,13 +147,8 @@ def _tela_das_abas(aula, tem_antes, tem_depois, posicao=0, descida=0, player=Tru
         por("TextView", (42, y, 147, y + 197), "R")
         por("EditText", (168, y, 1039, y + 99), clicavel=True)
         por("Button", (829, y + 115, 1039, y + 197), "Comentar", clicavel=True)
-        y += 260
-        for quem, quando, texto in aula["comentarios"]:
-            por("TextView", (168, y, 700, y + 46), quem)
-            por("TextView", (720, y, 1000, y + 46), quando)
-            por("TextView", (168, y + 60, 1039, y + 200), texto)
-            por("Button", (168, y + 210, 400, y + 260), "Responder", clicavel=True)
-            y += 700
+        for linha in _dos_comentarios(aula["comentarios"], abertas, meio + 637)[0]:
+            por(*linha)
     else:
         por("View", (42, y - 32, 1039, y + 2400), rid="lesson__tab__content__description")
         for texto in aula.get("textos", ()):
@@ -369,7 +399,7 @@ class Site:
     def __init__(self, aulas, tela, aberta=0, atraso=0, barra=True, abre_em=0, vazios=()):
         # vazios: {a posição da 1ª aula depois dele: o nome do módulo sem aulas}, que o botão da seguinte não atravessa.
         self.vazios, self.na_aba, self.abertos_na_aba, self.a_mais = dict(vazios), False, set(), 0
-        self.nos_comentarios = False
+        self.nos_comentarios, self.respostas_abertas, self.surdos = False, set(), set()     # surdos: os botões que não pegam o 1º toque
         self.sem_anterior = set()     # as aulas em que o botão da de antes não leva a nenhuma (a página que não chega a tempo)
         self.aulas, self.tela, self.atraso, self.barra, self.abre_em = aulas, tela, atraso, barra, abre_em
         self.toques, self.teclas, self.arrastos, self.abertas, self.proibidos = [], [], [], [], []
@@ -407,7 +437,7 @@ class Site:
             return _tela_do_produto(MODULOS_DO_PRODUTO, self.modulos_abertos, self.em_lista, self.descida)
         if self.tela is _tela_das_abas:
             return _tela_das_abas(self.aula, self.tem_vizinha(-1), self.tem_vizinha(1), self.posicao, self.descida, chegou,
-                                  self.cheia, self.na_aba, self.modulos_da_aba(), self.nos_comentarios)
+                                  self.cheia, self.na_aba, self.modulos_da_aba(), self.nos_comentarios, self.respostas_abertas)
         if self.cheia:
             caixa = (0, 0, 2400, 1080) if self.deitada else (0, 120, 1080, 2520)
             return _xml([_no("WebView", caixa), _no("View", caixa, rid="site-player-embed")])
@@ -449,6 +479,11 @@ class Site:
                 self.modulos_abertos ^= {numero}      # tocado de novo, o módulo fecha
         elif self.tela is _tela_das_abas and rotulo in ("Aulas", "Conteúdo", "Comentários"):
             self.na_aba, self.nos_comentarios = rotulo == "Aulas", rotulo == "Comentários"
+        elif self.nos_comentarios and no["id"].startswith("headlessui-disclosure-button"):
+            if no["id"] in self.surdos:
+                self.surdos.remove(no["id"])
+            else:
+                self.respostas_abertas ^= {no["id"]}      # tocado de novo, o botão as esconde
         elif no["id"].startswith("headlessui-disclosure-button"):
             nome = rotulo.rsplit(" ", 1)[0]
             self.abertos_na_aba ^= {nome}
@@ -498,7 +533,14 @@ class Site:
         elif anda < 0 and not self.descida:
             self.recarregada += 1  # no alto, o Chrome recarrega a página
         else:
-            self.descida = max(0, min(self.descida + anda, 3000))
+            self.descida = max(0, min(self.descida + anda, self.ate_onde_desce()))
+
+    def ate_onde_desce(self):
+        """Quanto a página desce: nos comentários, até 69 px depois do último, como no Motorola."""
+        if not self.nos_comentarios:
+            return 3000
+        meio = 876 if self.aula.get("segundos") else 393
+        return max(0, _dos_comentarios(self.aula["comentarios"], self.respostas_abertas, meio + 637)[1] + 69 - PE)
 
     def press(self, tecla):
         self.teclas.append(tecla)
@@ -1200,6 +1242,44 @@ def test_a_aba_dos_comentarios_do_site_das_abas_tambem_e_lida(site, paginas):
     # O endereço que um aluno escreveu não é um link da aula, nada proibido foi tocado e o Chrome não recarregou a página.
     assert not any("de-aluno" in endereco for _texto, endereco in paginas["links"])
     assert d.proibidos == [] and d.recarregada == 0 and not d.nos_comentarios
+
+
+RESPONDIDOS = [
+    ("", "há 9 meses", "Estou gostando", [("Dona do Curso", "há 9 meses", "Que bom que gostou")]),
+    ("PESSOA DE NOME MUITO COMPRIDO MESMO", "há cerca de 1 ano", "Já comprei o meu", [("Dona do Curso", "há 9 meses", "Bom estudo")]),
+    ("Pessoa Três", "há 9 meses", "Amei"),
+    ("Pessoa Quatro", "há 9 meses", "Serve para quem começa agora?",
+     [("Dona do Curso", "há 8 meses", "Serve sim"), ("Pessoa Cinco", "há 8 meses", "Eu comecei do zero")]),
+    ("Pessoa Seis", "há 10 meses", "Faz duas semanas que posto todo dia", [("Dona do Curso", "há 9 meses", "Continue assim")])]
+
+
+@pytest.mark.parametrize("com_video", (False, True))
+def test_as_respostas_escondidas_embaixo_de_cada_comentario_sao_abertas_uma_vez(site, paginas, com_video):
+    # Em 02/01/2027, à 1h31, a aula 5 do curso 34 dizia 17 comentários, e a leitura trouxe 9: as respostas ficam atrás do "1 comentário".
+    onde = next(i for i, aula in enumerate(AULAS_DAS_ABAS) if bool(aula.get("segundos")) == com_video)
+    aulas = [{**aula, "comentarios": RESPONDIDOS if i == onde else []} for i, aula in enumerate(AULAS_DAS_ABAS)]
+    d = _com_a_lista(site, aulas, _tela_das_abas, 33)
+    d.surdos = {"headlessui-disclosure-button-v-0-6"}      # este só abre no segundo toque
+    pasta, info = cursos_guardados.guardar_a_aula_sem_video(d, 33, onde + 1, _nada)
+    texto = _texto_guardado(pasta)
+    assert info["comentarios"] == info["comentarios_no_site"] == 10
+    assert "\n".join([
+        "Comentário, há 9 meses", "Estou gostando", "Resposta, há 9 meses", "Produtor", "Que bom que gostou",
+        "Comentário, há cerca de 1 ano", "Já comprei o meu", "Resposta, há 9 meses", "Produtor", "Bom estudo",
+        "Comentário, há 9 meses", "Amei", "Comentário, há 9 meses", "Serve para quem começa agora?",
+        "Resposta, há 8 meses", "Produtor", "Serve sim", "Resposta, há 8 meses", "Produtor", "Eu comecei do zero",
+        "Comentário, há 10 meses", "Faz duas semanas que posto todo dia", "Resposta, há 9 meses", "Produtor", "Continue assim"]) in texto
+    for fora in ("Pessoa", "PESSOA", "Dona do Curso", "Responder", "Comentar\n", "1 comentário"):
+        assert fora not in texto, fora
+    assert len(d.respostas_abertas) == 4 and d.proibidos == [] and d.recarregada == 0 and not d.nos_comentarios
+
+
+def test_o_nome_cortado_no_pe_da_tela_nao_entra_no_texto():
+    # O nome comprido à vista no pé da página, com o "há 9 meses" dele já fora dela: sem a hora, ele parecia mais uma linha do texto.
+    aula = {**AULAS_DAS_ABAS[0], "comentarios": [comentario[:3] for comentario in (*RESPONDIDOS[2:], RESPONDIDOS[0], RESPONDIDOS[1])]}
+    tela = next(tela for tela in (_tela_das_abas(aula, False, True, descida=d, na_aba_dos_comentarios=True) for d in range(0, 900, 5))
+                if "PESSOA DE NOME" in tela and "cerca de 1 ano" not in tela)
+    assert cursos_guardados.textos_da_pagina(tela, na_aba_dos_comentarios=True)[-2:] == ["Comentário, há 9 meses", "Estou gostando"]
 
 
 def test_a_aba_dos_comentarios_vazia_so_diz_a_conta(site, paginas):

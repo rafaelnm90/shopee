@@ -620,6 +620,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     apagadas no mesmo dia. **Regra:** "só para ver" não vale para uma página da conta dele. O link que leva a uma delas fica só anotado
     (`NUNCA_ABERTOS`), e a barra de endereço é conferida depois de abrir, porque o link curto só diz aonde vai depois de chegar.
 
+109. **O botão que quase não se vê (02/01/2027, 1h31).** Num site de curso, as respostas de cada comentário ficam atrás de um "1 comentário"
+    escrito quase na cor do fundo: na foto ele mal aparece, e a leitura trouxe 9 dos 17 que a página dizia ter. Quem o achou foi o olho do
+    robô para o rótulo fora da lista da plataforma. **Regra:** a conta que o site mostra é comparada com o que foi lido, e a diferença diz
+    que há algo escondido, antes de a aula ganhar o check. O botão que abre e fecha é tocado uma vez, pelo id dele, com a tela de depois
+    provando que abriu, e o do pé da página espera a rolagem, porque ali não dá para ver.
+
 ## O que deu certo e vale repetir
 
 7. **O toque pelo texto exato aguenta o botão que mudou de lugar.** Os toques pelo rótulo seguiram funcionando quando

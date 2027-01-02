@@ -2354,17 +2354,18 @@ DEFEITOS_DO_PLANO = (DOIS_TEXTOS, LINHA_NA_OUTRA, FORA_DO_LUGAR, RAPIDO, EMOJI_N
 RAPIDO_PARA_LER = 0.12              # s: nem um piscar
 
 
-def defeitos_do_plano(plano):
+def defeitos_do_plano(plano, onde=None):
     """
     Os defeitos que os números do plano já mostram, sem desenhar; [] sem nenhum: dois textos juntos, uma linha encostada
     na outra (o acento), texto fora da faixa dele (_faixa) ou do que o app mostra, texto que mal aparece e emoji por
-    cima de palavra. Pedido do Rafael (23/12/2026, 22h11): DECISOES.md, Trabalho com o Claude.
+    cima de palavra. onde, uma lista, ganha de que lado e por quantos px cada texto passou do lugar dele, para o registro.
+    Pedido do Rafael (23/12/2026, 22h11): DECISOES.md, Trabalho com o Claude.
     """
     letra, textos, achados = plano["letra"], plano["textos"], set()
     da_chamada, volta = plano.get("chamada") or (math.inf, math.inf)
     entradas = [min(p["t"] for linha in texto["linhas"] for p in linha["palavras"]) for texto in textos]
     caixas = []
-    for texto, entrada, seguinte in zip(textos, entradas, entradas[1:] + [plano["duracao"] + 9]):
+    for n, (texto, entrada, seguinte) in enumerate(zip(textos, entradas, entradas[1:] + [plano["duracao"] + 9]), 1):
         if texto["fim"] > seguinte + 0.02 or entrada < volta - 0.1 and texto["fim"] > da_chamada + 0.1:
             achados.add(DOIS_TEXTOS)
         if texto["fim"] - entrada < RAPIDO_PARA_LER:
@@ -2376,8 +2377,12 @@ def defeitos_do_plano(plano):
             meia = _largura(frase, letra, linha["tam"]) / 2 + linha["tam"] * CONTORNO_POR_TAMANHO
             if pe_de_antes is not None and alto < pe_de_antes - 1.5:
                 achados.add(LINHA_NA_OUTRA)
-            if alto < topo - 20 or pe > base + 8 or meia > (texto.get("coluna") or _coluna(letra)) / 2 + 12:
+            passou, lado = max((topo - 20 - alto, "acima"), (pe - base - 8, "abaixo"),
+                               (meia - (texto.get("coluna") or _coluna(letra)) / 2 - 12, "dos lados"))
+            if passou > 0:
                 achados.add(FORA_DO_LUGAR)
+                if onde is not None:
+                    onde.append(f"o texto {n} de {len(textos)} passa {math.ceil(passou)} px {lado}")
             pe_de_antes = pe
         caixas.append((entrada, texto["fim"], pe_de_antes))
     for emoji in plano.get("emojis") or ():
@@ -2478,7 +2483,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
     comeco = time.monotonic()
     duracao = videos.duracao(video)
     porque = porque_nao_serve(video, textos, duracao)
-    plano, marcas, na_ia = None, {}, 0.0
+    plano, marcas, na_ia, onde = None, {}, 0.0, []
     if not porque:
         textos = dict(textos, ao_lado_dela=_ao_lado_dela(escolhas))
         legendas, _sem = edicao_video.legendas_da_fala(textos)
@@ -2496,7 +2501,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
         plano = plano_do_video(video, estilo, nome, textos, legendas, duracao, marcas,
                                com_legenda=escolhas.get("legenda", True), com_musica=escolhas.get("musica", True),
                                musica=musica, cor=cor)
-        porque = ", ".join(defeitos_do_plano(plano)) if plano else "nenhum texto para o estilo"
+        porque = ", ".join(defeitos_do_plano(plano, onde)) if plano else "nenhum texto para o estilo"
     if not porque:
         with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(destino))) as pasta:
             mudo, pronto = os.path.join(pasta, "mudo.mp4"), os.path.join(pasta, "pronto.mp4")
@@ -2509,7 +2514,7 @@ def _corpo(video, estilo, nome, textos, destino, escolhas, musica, cor):
     falhou = porque in FALHAS_DO_ESTILO or porque.split(", ")[0] in DEFEITOS_DO_PLANO
     registro_processos.registrar("shopee_video", PROCESSO, NOMES[estilo] if not porque else
                                  NAO_SAIU if falhou else NORMAL_NO_LUGAR,
-                                 porque or f"{duracao:.0f} s de vídeo em {gasto:.0f} s, {na_ia:.0f} s da IA",
+                                 "; ".join([porque, *onde]) if porque else f"{duracao:.0f} s de vídeo em {gasto:.0f} s, {na_ia:.0f} s da IA",
                                  ok=not porque or (False if falhou else None))
     return porque, plano
 

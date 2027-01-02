@@ -1043,3 +1043,14 @@ primeiros 1,5 s, a seta a partir de 2,5 s, a miniatura no alto à direita e a ch
     - atrás da frase, o fundo fica calmo e um pouco mais escuro: os fios de luz da água passavam por cima das letras;
     - o som da abertura é medido à parte do resto: a música dela saía 7 LU mais alta, e a média do vídeo inteiro escondia;
     - a ficha de seis perguntas é respondida com o vídeo pronto na frente, e o pacote não fecha sem ela.
+118. **A abertura é ouvida no alto-falante do celular (01/01/2027).** A música abafada da capa e da frase é só grave, e o alto-falante de um celular
+    quase não toca abaixo de uns 400 Hz. Cinco dos 13 vídeos do estoque começavam quase mudos nele, com o volume inteiro dizendo que estava tudo certo:
+    - medir a abertura duas vezes, no som inteiro (no máximo 3 LU acima do resto) e só no que o celular toca (de 6 LU abaixo a 2 acima);
+    - a abertura que cai no comecinho da música, antes de ela encher, começa compassos inteiros mais adiante; a que já está na parte cheia
+      só sobe de volume;
+    - refeito só o som, a imagem é comparada com a de antes: num deles, a miniatura tinha entrado meio segundo depois.
+119. **O painel de vidro em cima de um vídeo do produto (01/01/2027).** O primeiro foi num carregador de carro, com a voz de quem gravou:
+    - ele diz o que a voz não diz (a carga, a luz), com fatos que estão no nome do anúncio; repetir a fala deixa a tela com a mesma coisa duas vezes;
+    - ele entra quando a imagem deixa aquele canto livre: no começo, tapava a ponta do cabo que a voz estava mostrando;
+    - os sons dele ficam uns 9 dB abaixo da voz, e o som do próprio vídeo segue por baixo, sem corte;
+    - os últimos 3 quadros da origem já eram a mistura com a cena seguinte: o fim da origem é olhado quadro a quadro.

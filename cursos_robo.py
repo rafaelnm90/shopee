@@ -683,6 +683,19 @@ def resumo_dos_guardados(valor_chave=None):
     return linhas, cifrado
 
 
+def endereco_cifrado(qual, valor_chave=None):
+    """
+    O endereço da aula qual (CURSO:AULA, os números da lista, como "4:15"), cifrado com a chave do servidor e sem chave de acesso dentro,
+    para o Claude mandar ao Rafael a página que ele pede (pedido de 01/01/2027, às 22h21); "" sem a aula no mapa ou sem o endereço dela.
+    """
+    import registro_privado
+    from cryptography.fernet import Fernet
+    curso, _, aula = (qual or "").partition(":")
+    lista = ((mapa_das_aulas()["cursos"].get(curso) or {}).get("lista") or []) if aula.isdigit() else []
+    endereco = sem_a_chave_de_acesso(lista[int(aula) - 1].get("endereco")) if lista and 0 < int(aula) <= len(lista) else ""
+    return Fernet(valor_chave or registro_privado.chave()).encrypt(endereco.encode()).decode() if endereco else ""
+
+
 def abrir_o_curso(d, numero=None):
     """
     Abre no Chrome do celular o link do curso que o robô grava ou, com o número, o do curso N da lista dos guardados
@@ -10454,6 +10467,10 @@ def _aulas(argumentos):
         print("\n".join(linhas))
         print(f"números, nomes e sites, cifrados para o Claude: {cifrado}")
         return 0
+    if argumentos[:1] == ["endereco"] and len(argumentos) == 2:
+        cifrado = endereco_cifrado(argumentos[1])
+        print(f"endereço da aula, cifrado para o Claude: {cifrado}" if cifrado else "Sem essa aula no mapa, ou sem o endereço dela.")
+        return 0 if cifrado else 2
     if argumentos[:1] == ["cifrado"] and len(argumentos) <= 2:
         print(cifrado_das_aulas(argumentos[1] if len(argumentos) == 2 else None))
         return 0
@@ -10487,7 +10504,7 @@ def _aulas(argumentos):
         return 0
     print("uso: cursos_robo.py aulas contar | ultima | tem-lista | cifrado [ATE] | apagar ATE | ler ARQUIVO PASTA | "
           "vistas AULAS | refazer AULAS (AULAS: 4:15,16;5:2-35) | segundos PEDIDO (PEDIDO: 4:10:750-765,790) | "
-          "checar [AAAA-MM-DD] | guardados | espiar | youtube CIFRADO | entradas CIFRADO | notas NOME CIFRADO")
+          "checar [AAAA-MM-DD] | guardados | endereco AULA | espiar | youtube CIFRADO | entradas CIFRADO | notas NOME CIFRADO")
     return 2
 
 

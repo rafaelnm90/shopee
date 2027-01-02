@@ -99,7 +99,12 @@ PARTE_A_VISTA = 0.95        # do player, para a página contar como no alto
 TRECHO_DO_ID_DA_ABA, DESCRICAO = "-trigger-", "Descrição"
 TITULO_DOS_COMENTARIOS = "Comentários"
 ABA_COM_A_CONTA = re.compile(rf"(?:Current page: )?{TITULO_DOS_COMENTARIOS}(?: (?P<quantos>\d+))?")
-PALAVRAS_DE_UM_NOME = 5     # a linha até este tamanho, logo antes de "há 2 dias", é o nome de quem comentou
+# Embaixo de cada comentário dessa aba, o "1 comentário", quase da cor do fundo, esconde as respostas: em 02/01/2027, à 1h31, a aula 5 do
+# curso 34 dizia 17, e só 9 foram lidos. Tocado, ele as abre logo embaixo, mais à direita; tocado de novo, as esconde.
+BOTAO_DAS_RESPOSTAS = re.compile(r"\d+ comentários?")
+FOLGA_DA_RESPOSTA = 60      # px embaixo do botão, para ver a resposta abrir: o último comentário da página tem 69
+RECUO_DA_RESPOSTA = 220     # px: o nome e a hora da resposta começam em 252, e os do comentário, em 168 (em 189, sem o nome)
+VEZES_NAS_RESPOSTAS = 2     # toques num botão que não abriu nada
 TOCAR_O_VIDEO, ENTRAR_NA_TELA_CHEIA, SAIR_DA_TELA_CHEIA = "Play", ("Entrar em Tela Cheia", "Modo Tela Cheia"), "Sair da Tela Cheia"
 ABA_DO_TEXTO, ANEXOS = "Conteúdo", "Anexos"
 # O diálogo de um curso do 1º site (o cartão tocado) e a página do produto do 2º abrem a aula pelo botão deles. A página do produto diz
@@ -588,7 +593,7 @@ def ler_as_duracoes(d, numero, endereco, pausa):
             _tocar(d, xml, fechados[0][1])
             pausa(cursos_robo.PASSO_DA_ESPERA)
             continue
-        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        retrato = _retrato(xml)
         if retrato == antes:
             break
         antes = retrato
@@ -773,7 +778,7 @@ def abrir_a_aula_que_falta(d, numero, pausa, aulas, tocadas, linhas):
             tocadas.add(a_tocar[0])
             tela = _a_aula_tocada(d, numero, pausa, a_tocar[0][0], antes, _do_antigo(_nos(xml)))
             return tela, [] if tela else None
-        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        retrato = _retrato(xml)
         no_fim = retrato == retrato_de_antes
         # O botão sem lugar embaixo dele espera a rolagem: se o módulo já veio aberto (o da aula da página), o toque o fecharia.
         lugar = VAO_DA_LISTA if _do_antigo(_nos(xml)) else nova.FOLGA_DA_BORDA
@@ -1004,25 +1009,55 @@ FIXO_DA_PAGINA = re.compile(r"Current page:.*|Aulas|Conteúdo|Anexos|Voltar|List
                             r"|\+ \d+|Informações da aula|-?(?:\d+:)?\d{1,2}:\d{2}|\w|•|⏤|—|\d+ Curtidas?|\s*"
                             # No visual antigo, o caminho, o andamento e o pé do site.
                             rf"|{CAMINHO_DO_ANTIGO}|{TODOS_OS_MODULOS}|\d+%|Copyright ©.*|Meus Cursos|Ajuda & Suporte|Mudar para .*produtor", re.I)
-QUANDO_COMENTOU = re.compile(r"(?:há )?(?:um|uma|\d+) (?:ano|mês|mes|semana|dia|hora|minuto|segundo)(?:s|es)?(?: atrás)?|agora", re.I)
-DE_UM_COMENTARIO = "Comentário, há"
+QUANDO_COMENTOU = re.compile(r"(?:há )?(?:(?:cerca|mais|menos) de |quase )?(?:um|uma|\d+) (?:ano|mês|mes|semana|dia|hora|minuto|segundo)"
+                             r"(?:s|es)?(?: atrás)?|agora", re.I)
+DE_UM_COMENTARIO, DE_UMA_RESPOSTA = "Comentário, há", "Resposta, há"
+MESMA_LINHA, VAO_ATE_A_HORA = 15, 30        # px: entre os meios do nome e do "há 2 dias", e do nome comprido até ele, na linha de baixo
 CLASSES_SEM_TEXTO = ("Button", "ToggleButton", "Image", "ImageView", "EditText", "CheckBox", "SeekBar", "ProgressBar")
 SEM_O_TEXTO = nova.SEM_O_TEXTO
 
 
-def textos_da_pagina(xml):
+def _nomes_dos_comentarios(nos):
+    """
+    {posição do nó: o que vai no lugar dele} na aba Comentários do site das abas: o "há 2 dias" diz se é um comentário ou uma resposta,
+    que começa mais à direita, e o nome de quem escreveu sai (""). Na leitura da tela, o nome vem depois dos botões do comentário de cima
+    e antes do "há 2 dias" dele: na mesma linha ou, o comprido, na de cima (e, no pé da tela, sem a hora à vista).
+    """
+    trocas, antes, depois_do_botao = {}, None, False
+    for i, no in enumerate(nos):
+        texto = _texto(no)
+        if not texto or no["classe"] in CLASSES_SEM_TEXTO:
+            depois_do_botao = depois_do_botao or bool(texto)
+            continue
+        if not QUANDO_COMENTOU.fullmatch(texto):
+            if depois_do_botao:
+                trocas[i] = ""
+            antes = i
+            continue
+        x1, y1, _x2, _y2 = no["caixa"]
+        nome = nos[antes]["caixa"] if antes is not None else None
+        if nome and (nome[2] <= x1 + 5 and abs(nome[1] + nome[3] - y1 - no["caixa"][3]) <= 2 * MESMA_LINHA
+                     or abs(nome[0] - x1) <= 5 and 0 <= y1 - nome[3] <= VAO_ATE_A_HORA):
+            trocas[antes], x1 = "", nome[0]
+        trocas[i] = f"{DE_UMA_RESPOSTA if x1 >= RECUO_DA_RESPOSTA else DE_UM_COMENTARIO} {texto.removeprefix('há ')}"
+        antes, depois_do_botao = None, False
+    return trocas
+
+
+def textos_da_pagina(xml, na_aba_dos_comentarios=False):
     """
     Os textos da página na tela, na ordem: sem os botões (e, com eles, os nomes de quem comentou), sem o player e sem o que toda página
-    tem. O "4 meses" de um comentário diz onde ele começa.
+    tem. O "4 meses" de um comentário diz onde ele começa. Na aba Comentários, sem os nomes, que lá são textos (_nomes_dos_comentarios).
     """
     nos, player, aba = _nos(xml), quadro_do_video(xml), aba_dos_comentarios(xml)[0]
+    trocas = _nomes_dos_comentarios(nos) if na_aba_dos_comentarios else {}
     # O nome da aba Comentários não é texto da página: no outro site, essa palavra separa o texto da aula dos comentários.
     fora = [caixa for caixa in (player, aba and aba["caixa"]) if caixa]
     textos, nos_comentarios = [], False
-    for no in nos:
+    for i, no in enumerate(nos):
         if no["classe"] in CLASSES_SEM_TEXTO or any(nova._dentro(cursos_robo._centro(no["caixa"]), caixa) for caixa in fora):
             continue
-        for valor in (_texto(no), " ".join(no["descricao"].split())):
+        for valor in (trocas.get(i, _texto(no)), " ".join(no["descricao"].split())):
             if QUANDO_COMENTOU.fullmatch(valor):
                 valor = f"{DE_UM_COMENTARIO} {valor.removeprefix('há ')}"
             elif not valor or FIXO_DA_PAGINA.fullmatch(valor):
@@ -1094,29 +1129,64 @@ def aba_dos_comentarios(xml):
     return None, None
 
 
+def _abrir_as_respostas(d, xml, pausa, tocados, folga=FOLGA_DA_RESPOSTA):
+    """
+    As respostas dos comentários à vista, abertas uma a uma, só para ler: o "1 comentário" embaixo de cada um, pelo id dele (tocados,
+    {id: vezes}), porque o toque seguinte as esconderia. O que não mudou nada na tela é tocado mais uma vez, e o botão perto demais do pé
+    da página, onde não dá para ver isso, espera a rolagem (folga). Devolve a tela com elas abertas.
+    """
+    while True:
+        pe = (_caixa_da_pagina(xml) or (0, 0, 0, 0))[3]
+        botao = next((no for no in _nos(xml) if no["classe"] == "Button" and TRECHO_DO_ID_DO_MODULO in no["id"]
+                      and tocados.get(no["id"], 0) < VEZES_NAS_RESPOSTAS and no["caixa"][3] + folga <= pe
+                      and BOTAO_DAS_RESPOSTAS.fullmatch(_texto(no))), None)
+        if not botao:
+            return xml
+        tocou = _tocar(d, xml, cursos_robo._centro(botao["caixa"]))
+        pausa(1)
+        depois = d.dump_hierarchy()
+        abriu = not folga or _retrato(depois) != _retrato(xml)
+        tocados[botao["id"]] = VEZES_NAS_RESPOSTAS if abriu or not tocou else tocados.get(botao["id"], 0) + 1
+        xml = depois
+
+
+def _retrato(xml):
+    """O que a tela da página mostra, para saber se ela mudou."""
+    return [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+
+
 def _ler_a_aba_dos_comentarios(d, pasta, pausa, lidas):
     """
-    Os comentários do site das abas, lidos antes do texto da aula, com a página no alto: (as linhas, quantos o site diz, as telas). Só
-    lendo: o campo, o Comentar e o Responder nunca são tocados, e a linha do nome de quem comentou, logo antes do "há 2 dias", não
-    fica. No fim, a página volta ao alto e à aba do texto. Sem a aba, ([], None, 0).
+    Os comentários do site das abas, com as respostas abertas, lidos antes do texto da aula, com a página no alto: (as linhas, quantos o
+    site diz, as telas). Só lendo: o campo, o Comentar e o Responder nunca são tocados, e o nome de quem escreveu não fica. No fim, a
+    página volta ao alto e à aba do texto. Sem a aba, ([], None, 0).
     """
     xml = d.dump_hierarchy()
     aba, _quantos = aba_dos_comentarios(xml)
     if not aba or not _tocar(d, xml, cursos_robo._centro(aba["caixa"])):
         return [], None, 0
     pausa(cursos_robo.PASSO_DA_ESPERA)
-    textos, ditos, telas, antes = [], None, 0, None
+    textos, ditos, telas, antes, tocados = [], None, 0, None, {}
     for _ in range(TELAS_DA_PAGINA):
         xml = d.dump_hierarchy()
-        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
         ditos = aba_dos_comentarios(xml)[1] if ditos is None else ditos
-        if not ditos or retrato == antes:
+        if not ditos:
             break
+        xml = _abrir_as_respostas(d, xml, pausa, tocados)
+        retrato = _retrato(xml)
+        if retrato == antes:
+            # A página não anda mais: o botão do último comentário pode estar no pé dela, onde a resposta só aparece depois da rolagem.
+            vezes = dict(tocados)
+            _abrir_as_respostas(d, xml, pausa, tocados, folga=0)
+            if tocados == vezes:
+                break
+            _rolar(d, pausa)
+            continue
         antes, telas = retrato, telas + 1
         if lidas is not None:
             lidas.append(xml)
         cursos_robo.guardar_a_tela(d, os.path.join(pasta, f"comentarios_{telas:02d}.jpg"))
-        textos = cursos_robo.juntar_os_textos(textos, textos_da_pagina(xml))
+        textos = cursos_robo.juntar_os_textos(textos, textos_da_pagina(xml, na_aba_dos_comentarios=True))
         _rolar(d, pausa)
     for _ in range(telas):
         # Com as abas à vista, a página está no alto: puxada dali, o Chrome a recarregaria.
@@ -1125,12 +1195,8 @@ def _ler_a_aba_dos_comentarios(d, pasta, pausa, lidas):
         _rolar(d, pausa, para_cima=True)
     _ir_ao_texto(d, pausa)
     # Antes do 1º comentário fica o que é da página: o módulo e o nome da aula.
-    primeiro = next((i for i, linha in enumerate(textos) if linha.startswith(DE_UM_COMENTARIO)), None)
-    if primeiro is None:
-        return textos, ditos, telas
-    linhas = textos[primeiro:]
-    return [linha for linha, seguinte in zip(linhas, linhas[1:] + [""]) if not seguinte.startswith(DE_UM_COMENTARIO)
-            or linha.startswith(DE_UM_COMENTARIO) or len(linha.split()) > PALAVRAS_DE_UM_NOME], ditos, telas
+    primeiro = next((i for i, linha in enumerate(textos) if linha.startswith(DE_UM_COMENTARIO)), 0)
+    return textos[primeiro:], ditos, telas
 
 
 def _rolar(d, pausa, para_cima=False):
@@ -1151,7 +1217,7 @@ def _ler_a_pagina(d, pasta, pausa, lidas=None):
     telas = 0
     for _ in range(TELAS_DA_PAGINA):
         xml = d.dump_hierarchy()
-        retrato = [(no["classe"], no["texto"], no["descricao"], no["caixa"]) for no in _nos(xml)]
+        retrato = _retrato(xml)
         if retrato == antes:
             break
         antes = retrato
@@ -1230,7 +1296,8 @@ def guardar_a_aula_sem_video(d, numero, indice, pausa=None, agora=None, vigiar=N
     nova._escrever_o_texto(pasta, textos or [SEM_O_TEXTO], links, abertos, anexos)
     info = {"curso": int(numero), "aula": int(indice), "gravada_em": cursos_robo._texto(momento), "tipo": tipo, "problema": "",
             "telas": telas, "linhas": len(textos), **nova._numeros_dos_links(links, abertos),
-            "comentarios": sum(1 for linha in textos if linha.startswith(DE_UM_COMENTARIO)), "comentarios_no_site": ditos or 0,
+            "comentarios": sum(1 for linha in textos if linha.startswith((DE_UM_COMENTARIO, DE_UMA_RESPOSTA))),
+            "comentarios_no_site": ditos or 0,
             **nova.numeros_dos_anexos(anexos)}
     with open(os.path.join(pasta, "aula.json"), "w", encoding="utf-8") as saida:
         json.dump(info, saida, ensure_ascii=False, indent=1)

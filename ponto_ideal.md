@@ -33,7 +33,8 @@ e não vira código.
 | Viral e Central: o que o post diz, quantos convites saem e quando toca | Em teste até 14/01/2027 | visualizações por post, cliques por visualização, quem entra e sai | comparar as mudanças de 31/12 com os 7 dias de antes; até lá, parado |
 | Grupo Público | Espera o Rafael | conferência de segunda | a chave do Baixador e uma conta para os Autorais |
 | Edição dos vídeos (Normal, Zoeira e Dinâmico) | Quase | cada vídeo visto inteiro | 10 vídeos seguidos sem erro |
-| Aberturas da frase (35) | Criando mais, por pedido do Rafael (01/01/2027) | as mesmas folhas dos vídeos e as visualizações por tipo de abertura | uma abertura que tenha a ver com cada tipo de produto que aparece na fila |
-| Robô da Shopee Vídeo (escolha, postagem, comentários) | Volta em 02/01/2027 | registro, Saúde e visualizações | 7 dias postando sem parada nem erro |
+| Aberturas da frase (39) | Criando mais, por pedido do Rafael (01/01/2027) | as mesmas folhas dos vídeos e as visualizações por tipo de abertura | uma abertura que tenha a ver com cada tipo de produto que aparece na fila |
+| Robô da Shopee Vídeo (escolha, postagem, comentários) | Volta quando os cursos acabarem (P485 2, perto de 03/01/2027) | registro, Saúde e visualizações | 7 dias postando sem parada nem erro |
 | Cursos | Assistindo | a tabela de cada curso | a última aula vista |
+| Aba Vendas: a leitura, o relatório do dia e as respostas (P488 2) | Começa em 02/01/2027 | o que ele acha de cada relatório e o que volta de cada resposta | 7 relatórios seguidos sem ele precisar corrigir |
 | Carrosséis | Não começou | | depois dos cursos |

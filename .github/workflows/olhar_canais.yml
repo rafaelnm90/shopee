@@ -13,6 +13,10 @@ name: Olhar os canais e grupos (cifrado)
 #   vendidos  os vídeos dos canais dele que são dos produtos que mais venderam pela Shopee Vídeo;
 #   cursos  os grupos do Telegram das aulas em que o Rafael deixou a conta entrar (grupos_dos_cursos.py, P486 2): com "dados",
 #           o pedido cifrado (rotinas.py cifrar, o JSON com "convites", "desde" e "trazer"); vazio, só o que chegou de novo;
+#   aba     a aba Vendas do Telegram dele (aba_vendas.py, pedido de 02/01/2027): o que chegou em cada grupo e canal dela desde a última
+#           leitura, para o relatório do dia no privado; com "horas", a mesma janela de novo;
+#   responder  a resposta a até 2 perguntas por dia dos grupos da aba, pela conta dele (P488 2): "dados" = o texto cifrado (rotinas.py
+#           cifrar, o JSON com "respostas"); não monta pacote, e o log diz só quantas saíram e por que as outras não;
 #   apagar  depois de lido: apaga o pacote no servidor e o ramo.
 #
 # O repositório e os logs do Actions são públicos: o arquivo só abre com a chave do servidor, e aqui
@@ -23,13 +27,13 @@ on:
       acao:
         description: "O que fazer"
         type: choice
-        options: [olhar, radar, vistas, grupos, busca, fontes, fontes-fora, vendidos, cursos, apagar]
+        options: [olhar, radar, vistas, grupos, busca, fontes, fontes-fora, vendidos, cursos, aba, responder, apagar]
         default: olhar
       horas:
-        description: "Quantas horas para trás (vazio: 3 no olhar, 24 no radar; no máximo 48)"
+        description: "Quantas horas para trás (vazio: 3 no olhar, 24 no radar, desde a última leitura na aba; no máximo 48)"
         required: false
       dados:
-        description: "cursos: o pedido cifrado do Claude (vazio: só o que chegou de novo nos grupos)"
+        description: "cursos: o pedido cifrado do Claude (vazio: só o que chegou de novo nos grupos); responder: as respostas cifradas"
         required: false
 
 permissions:
@@ -79,10 +83,11 @@ jobs:
             exit 0
           fi
 
-          # Ao comando do servidor só vão o número das horas ou, nos cursos, as letras de um texto cifrado.
+          # Ao comando do servidor só vão o número das horas ou, nos cursos e nas respostas, as letras de um texto cifrado.
           QUANTAS=$(printf '%s' "$HORAS" | tr -dc '0-9' | cut -c1-2)
-          if [ "$ACAO" = "cursos" ]; then QUANTAS=$(printf '%s' "$DADOS" | tr -dc 'A-Za-z0-9_=-'); fi
+          case "$ACAO" in cursos|responder) QUANTAS=$(printf '%s' "$DADOS" | tr -dc 'A-Za-z0-9_=-') ;; esac
           servidor "$ACAO $QUANTAS"
+          if [ "$ACAO" = "responder" ]; then exit 0; fi       # não há pacote para trazer
           git checkout -q --orphan olhar-canais
           cat > README.md <<'FIM'
           # Os canais e grupos, para o Claude ver (cifrado)

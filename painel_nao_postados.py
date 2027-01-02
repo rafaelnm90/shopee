@@ -552,19 +552,21 @@ def do_claude(dados):
             if textos.get("nome"):
                 passos["nomes"] = [textos["nome"]]
             nao_postados.mudar(seguros[chave]["id_unico"], passos=passos)
+    trocados = 0
     for chave, nome in (dados.get("refeitos") or {}).items():
         refeito = os.path.join(mudancas_rafael.PASTA_DOS_VIDEOS, os.path.basename(nome))
         if chave in seguros and seguros[chave]["estado"] == BAIXADO and os.path.exists(refeito):
             shutil.copy(refeito, nao_postados.arquivo(chave))
             seguros[chave]["passos"]["refeito"] = True
             nao_postados.mudar(seguros[chave]["id_unico"], passos=seguros[chave]["passos"])
+            trocados += 1
     mandar = dados.get("mandar") or []
     vao = [chave for chave, video in seguros.items() if video["estado"] == BAIXADO and (mandar == "todos" or chave in mandar)]
     for chave in vao:
         nao_postados.mudar(seguros[chave]["id_unico"], estado=LIBERADO)
     if mandar == "todos":
         nao_postados.mudar_o_pedido(segurar=False)
-    return len(vao), len(dados.get("de_lado") or {}), len(dados.get("textos") or {})
+    return len(vao), len(dados.get("de_lado") or {}), len(dados.get("textos") or {}), trocados
 
 
 def main(argumentos):
@@ -589,11 +591,11 @@ def main(argumentos):
 
     import registro_privado
     try:
-        vao, de_lado, textos = do_claude(json.loads(Fernet(registro_privado.chave()).decrypt(argumentos[1].strip().encode())))
+        vao, de_lado, textos, trocados = do_claude(json.loads(Fernet(registro_privado.chave()).decrypt(argumentos[1].strip().encode())))
     except (InvalidToken, ValueError) as erro:
         print(f"❌ Falhou: o texto cifrado não abriu ({type(erro).__name__})")
         return 1
-    print(f"✅ {vao} liberado(s), {de_lado} de lado, {textos} com outro texto")
+    print(f"✅ {vao} liberado(s), {de_lado} de lado, {textos} com outro texto, {trocados} com o arquivo trocado")
     return 0
 
 

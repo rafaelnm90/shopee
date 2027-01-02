@@ -1717,9 +1717,9 @@ def tentativas_desde(desde):
     """As tentativas a partir de desde ("AAAA-MM-DD HH:MM:SS"), da mais nova para a mais velha."""
     with db.conexao() as con:
         _criar_tabela_tentativas(con)
-        linhas = con.execute("SELECT momento, acao, resultado, passo, motivo, produto FROM shopee_video_tentativas "
-                             "WHERE momento >= ? ORDER BY id DESC", (desde,)).fetchall()
-    return [dict(zip(("momento", "acao", "resultado", "passo", "motivo", "produto"), linha)) for linha in linhas]
+        linhas = con.execute("SELECT momento, acao, resultado, passo, motivo, produto, COALESCE(video, '') "
+                             "FROM shopee_video_tentativas WHERE momento >= ? ORDER BY id DESC", (desde,)).fetchall()
+    return [dict(zip(("momento", "acao", "resultado", "passo", "motivo", "produto", "video"), linha)) for linha in linhas]
 
 
 def _ultimas_24h(agora=None):
@@ -1825,22 +1825,48 @@ def texto_da_fila(config=None, agora=None):
     return "\n".join(linhas)
 
 
+# A parada que já deu certo depois, no resumo das 22h: a contagem é das últimas 24 h, e a leitura da Saúde que parou às 8h02 de
+# 01/01/2027 e saiu às 8h47 chegou à noite como "1 parou", sem dizer que já estava resolvida (pergunta do Rafael: DECISOES.md,
+# Shopee Vídeo).
+DERAM_CERTO = ("salvo", "postado", "apagado", "treino ok", "saúde lida", "respondido", "comentado", "curtido", "descurtido",
+               "refeito", "pronto")
+
+
+def deu_certo_depois(lista, k):
+    """
+    A hora ("08:47") em que o que parou na tentativa k da lista (da mais nova para a mais velha) deu certo depois, ou "": a mesma
+    tarefa e, quando a tentativa é de um vídeo ou de um produto, com o mesmo vídeo ou o mesmo produto.
+    """
+    parada = lista[k]
+    de_quem = next((campo for campo in ("video", "produto") if parada[campo]), "acao")
+    certa = next((t for t in reversed(lista[:k]) if t["resultado"] in DERAM_CERTO and t["acao"] == parada["acao"]
+                  and t[de_quem] == parada[de_quem]), None)
+    return certa["momento"][11:16] if certa else ""
+
+
 def texto_resumo(agora=None):
     """
-    O resumo das 22h: o que o robô fez nas últimas 24 h e onde parou. None sem nenhuma tentativa e no dia em que ele só leu a
-    Saúde do Vídeo (a pausa do curso) e nada espera a aprovação: não há o que contar.
+    O resumo das 22h: o que o robô fez nas últimas 24 h, onde parou e o que já deu certo depois (deu_certo_depois). None sem
+    nenhuma tentativa e no dia em que ele só leu a Saúde do Vídeo (a pausa do curso) e nada espera a aprovação: não há o que
+    contar.
     """
     lista = _ultimas_24h(agora)
     if not lista or (all(t["resultado"] == "saúde lida" for t in lista) and not esperando_aprovacao()):
         return None
     problemas = {}
-    for t in lista:
+    for k, t in enumerate(lista):
         if t["resultado"] in ("pulado", "parou", "erro", "verificação", "sem vídeo", "treino parou"):
-            problemas[t["passo"] or "outro"] = problemas.get(t["passo"] or "outro", 0) + 1
+            problemas.setdefault(t["passo"] or "outro", []).append((t["momento"][11:16], deu_certo_depois(lista, k)))
     linhas = ["🤖 <b>Resumo do Robô da Shopee Vídeo</b> (últimas 24 h)", "", _contagem(lista)]
     if problemas:
         linhas += ["", "<b>Onde parou</b>"]
-        linhas += [f"• {html.escape(passo)}: {n}×" for passo, n in sorted(problemas.items(), key=lambda p: -p[1])]
+    for passo, vezes in sorted(problemas.items(), key=lambda p: -len(p[1])):
+        certas = [certa for _parou, certa in vezes if certa]
+        if certas and len(vezes) == 1:
+            como = f"parou às {vezes[0][0]}, deu certo às {certas[0]} ✅"
+        else:
+            como = f"{len(vezes)}×" + (f", {len(certas)} {'deram' if len(certas) > 1 else 'deu'} certo depois ✅" if certas else "")
+        linhas.append(f"• {html.escape(passo)}: {como}")
     linhas += ["", f"📝 Esperando a sua aprovação: <b>{len(esperando_aprovacao())}</b>",
                "Detalhes: Robô Automático 🤖 → Histórico do Robô 📋."]
     return "\n".join(linhas)

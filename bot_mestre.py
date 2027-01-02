@@ -8542,7 +8542,7 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1, foto=None, visto=
         "pessoa costuma levar mais de um (roupa de cama, meia, pote, toalha), pode sugerir isso, como \"Leve um para cada "
         "quarto\". Fale como gente, sem palavra difícil. PROIBIDO citar qualquer valor, porcentagem, desconto, frete ou "
         f"prazo. Hoje é {rotinas.epoca_do_ano(datetime.now(fuso_horario))}: nada de outra época do ano (a aula nas férias, o frio no "
-        "calor). A data é só para não errar: não cite as férias nem a estação, a não ser que o produto seja mesmo dela (a boia, "
+        "calor, a festa que já passou). A data é só para não errar: não cite as férias nem a estação, a não ser que o produto seja mesmo dela (a boia, "
         "o biquíni, o ventilador). Não prometa saúde, nem que dura, não estraga ou não machuca, nem o resultado no corpo de quem "
         "usa: no produto de cabelo ou de pele, fale do momento de usar (\"Aquele cuidado antes de dormir\"), e não do que ele "
         "faria (o cabelo mais forte, a pele sem manchas).\n"
@@ -8556,7 +8556,9 @@ async def textos_do_achadinho(anuncio, topicos=(), da_busca=1, foto=None, visto=
     # O "Linha 1:" que a IA às vezes repete não vai ao post.
     linhas = [re.sub(r"^(?:linha\s*[1-4]\s*[:.)-]|[12][.)](?=\s*\D))\s*", "", linha.strip(), flags=re.IGNORECASE).strip('"')
               for linha in str(texto_gerado or "").splitlines() if linha.strip()]
-    serve = linhas and len(linhas[0]) <= 60 and not promessas.promessa(linhas[0], anuncio)
+    # A festa que já passou ou ainda está longe também não: em 01/01/2027, a de uma luz de cortina disse "Deixe sua casa com a cara do
+    # Natal". Decisão do Claude pela P449 1: DECISOES.md, Grupo Público e Achadinhos.
+    serve = linhas and len(linhas[0]) <= 60 and not promessas.promessa(linhas[0], anuncio) and not epocas.festa_fora_da_hora(linhas[0])
     gancho = linhas[0] if serve else random.choice(ABERTURAS_ACHADINHO)
     numero = re.match(r"\d+", linhas[2]) if linha_do_topico and len(linhas) > 2 else None
     if visto is not None and imagens and len(linhas) >= da_marca and not SEM_MARCA_NA_FOTO.match(linhas[da_marca - 1]):
