@@ -497,7 +497,7 @@ export function seletor({ rotulo, opcoes, valor = "", filtra = true, aoMudar }) 
     campo.value = novo;
     marcar();
   };
-  return { el, oferecer, escolher, valor: () => campo.value };
+  return { el, oferecer, escolher, valor: () => campo.value, nome: () => campo.selectedOptions[0].textContent };
 }
 
 /** Umas poucas escolhas lado a lado; a acesa é a que vale. */

@@ -467,7 +467,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - o que vai sair do streaming tem o último dia na capa ("Até 28/02", numa fita rosa) e na linha dele no Onde assistir, a partir de dois
     meses antes, e no sorteio. No último mês, ele aparece também na prateleira Saindo do ar da tela inicial, o primeiro a sair na frente.
     O aviso no celular vem uma vez com dias de sobra (uma semana no filme, um mês na série) e outra no último dia, e junta os que houver.
-    O título que continua noutro streaming da pessoa não sai: ele só conta como de saída quando acaba em todos.
+    O título que continua noutro streaming da pessoa não sai: ele só conta como de saída quando acaba em todos;
+  - os filtros do Sortear ficam num botão só, que diz quais estão valendo ("Filmes · Anos 90 · Só nos meus streamings") e acende quando
+    algum deixa títulos de fora. O toque abre a folha com todos, que conta quantos sobram a cada escolha e tem o Tirar os filtros.
 
 ## Onde fica cada coisa
 
@@ -548,6 +550,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
     os mesmos atores nos mesmos papéis continuam a história, e os mesmos personagens com outros atores a contam de novo. O
     `item_tmdb.js` lê o que o TMDB responde, para os três, e o `ordem_na_tela.js` faz as duas prateleiras da ficha, Na ordem e Outras
     versões.
+  - `filtros_do_sorteio.js`: o botão dos filtros do Sortear e a folha que ele abre.
   - `por_streaming.js`: o que só a API dos links sabe do título em cada streaming: até quando ele fica lá e se há português.
   - `filtros.js`: filtro, ordem, gosto e sorteio, o que falta ver antes de um título, e o que as pesquisas do Claude já acharam
     para cada escolha.

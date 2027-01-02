@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { deMadrugada } from "../servidor/perguntas.js";
 import { abrirCasa } from "./casa.mjs";
-import { SENHA, abrirCelular, chromium, daVez, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
+import { SENHA, abrirCelular, chromium, daVez, filtrarSorteio, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
 import { CHAVE_DOS_LINKS } from "./tmdb_de_mentira.mjs";
 
 const UM_MINUTO = 60_000;
@@ -1024,10 +1024,9 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await voltarDepoisDe(pagina, 0);
     await elo("Sortear").click();
     // Os filtros do Sortear valem para ela também.
-    const tipo = sorteio.getByLabel("Tipo", { exact: true });
-    await tipo.selectOption({ label: "Filmes" });
+    await filtrarSorteio(c, { Tipo: "Filmes" });
     assert.equal(await chaveEm(sorteio).count(), 0, "filme não tem episódio atrás do outro");
-    await tipo.selectOption({ label: "Filme e série" });
+    await filtrarSorteio(c, { Tipo: "Filme e série" });
     // A sorte tira o primeiro que entrou na lista: o filme. Por ele a TV não começa, e a chave volta ao começo do sorteio.
     await pagina.evaluate(() => (Math.random = () => 0));
     await botao("Sitcom", sorteio).click();
@@ -1037,10 +1036,9 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await chaveEm(sorteio).click();
     await sorteio.getByText("2 séries no sorteio").waitFor();
     assert.equal(await botao("Vamos assistir", sorteio).count(), 0);
-    const ano = sorteio.getByLabel("Ano de lançamento", { exact: true });
-    await ano.selectOption({ label: "2018" });
+    await filtrarSorteio(c, { "Ano de lançamento": "2018" });
     await sorteio.getByText("1 série no sorteio").waitFor();
-    await ano.selectOption({ label: "Qualquer ano" });
+    await filtrarSorteio(c, { "Ano de lançamento": "Qualquer ano" });
     assert.ok(await ligada(sorteio));
 
     await botao("Sortear", sorteio).click();
@@ -1063,13 +1061,12 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal(await botao(/^Dark/, tela).count(), 0, "a que saiu não se apaga");
     await botao("Pronto", tela).click();
     // De volta ao começo do sorteio, nenhuma está na frente.
-    const tempo = sorteio.getByLabel("Duração", { exact: true });
-    await tempo.selectOption({ label: "Até 1h40" });
+    await filtrarSorteio(c, { Duração: "Até 1h40" });
     await sorteio.getByText("2 séries no sorteio").waitFor();
     await botao("Escolher as séries", sorteio).click();
     await tela.getByText("Quando um episódio acaba na TV, sorteio outra série de Sitcom").waitFor();
     await botao("Pronto", tela).click();
-    await tempo.selectOption({ label: "Qualquer duração" });
+    await filtrarSorteio(c, { Duração: "Qualquer duração" });
     for (let vez = 0; vez < 2; vez++) {
       await botao(vez ? "Sortear outro" : "Sortear", sorteio).click();
       await seguinte.waitFor();

@@ -5,7 +5,7 @@ import { after, before, describe, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { DA_IA, abrirCasa } from "./casa.mjs";
-import { CHAVE, SENHA, abrirCelular, chromium, daVez, escolherStreamings, irAoStreaming, oferecerInstalar, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
+import { CHAVE, SENHA, abrirCelular, chromium, daVez, escolherStreamings, filtrarSorteio, irAoStreaming, oferecerInstalar, porNaLista, primeiraVez, tudoSalvo, voltarDepoisDe } from "./celular.mjs";
 import { CHAVE_DOS_LINKS, haDias } from "./tmdb_de_mentira.mjs";
 
 const UM_DIA = 86_400_000;
@@ -687,7 +687,7 @@ describe("no celular", { concurrency: 4 }, () => {
       sairam.add(await pagina.locator(".letreiro:visible h1").getAttribute("aria-label"));
     }
     assert.equal(sairam.size, 3);
-    await pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo").selectOption({ label: "Filmes" });
+    await filtrarSorteio(c, { Tipo: "Filmes" });
     await pagina.getByText("1 título no sorteio").waitFor();
     await botao("Sortear").click();
     await pagina.getByRole("heading", { name: "A Origem", exact: true }).waitFor();
@@ -728,11 +728,14 @@ describe("no celular", { concurrency: 4 }, () => {
     await porNaLista(c, "Dark");
     await elo("Sortear").click();
     const sorteio = pagina.locator("[aria-label=Sorteio]");
-    const escolher = (campo, opcao) => sorteio.getByLabel(campo, { exact: true }).selectOption({ label: opcao });
+    const escolher = (campo, opcao) => filtrarSorteio(c, { [campo]: opcao });
     const conta = (texto) => sorteio.getByText(texto, { exact: true }).waitFor();
     await conta("1 título no sorteio");
     await c.fiscalizar("sortear da lista");
-    assert.ok(await sorteio.getByLabel("Nota").isHidden(), "a nota é só do catálogo");
+    await botao(/^Filtros/).click();
+    assert.ok(await pagina.getByRole("dialog", { name: "Filtros" }).getByLabel("Nota").isHidden(), "a nota é só do catálogo");
+    await c.fiscalizar("os filtros do sorteio da lista");
+    await botao("Pronto").click();
     await botao("Dos streamings").click();
     await conta("91 títulos nos seus streamings");
     await c.fiscalizar("sortear dos streamings");
@@ -793,9 +796,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Dos streamings").click();
     const sorteio = pagina.locator("[aria-label=Sorteio]");
     const naPlaca = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
-    await sorteio.getByLabel("Tipo", { exact: true }).selectOption({ label: "Filmes" });
-    await sorteio.getByLabel("Gênero", { exact: true }).selectOption({ label: "Aventura" });
-    await sorteio.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2024" });
+    await filtrarSorteio(c, { Tipo: "Filmes", Gênero: "Aventura", "Ano de lançamento": "2024" });
     await sorteio.getByText("7 títulos nos seus streamings").waitFor();
     // A sorte que tira o primeiro do catálogo: Duna: Parte Dois, nos dois streamings. A primeira está só na HBO Max.
     await pagina.evaluate(() => (Math.random = () => 0));
@@ -827,7 +828,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Sortear").click();
     await botao("Dos streamings").click();
     const sorteio = pagina.locator("[aria-label=Sorteio]");
-    for (const [campo, opcao] of [["Tipo", "Filmes"], ["Gênero", "Aventura"], ["Ano de lançamento", "2024"]]) await sorteio.getByLabel(campo, { exact: true }).selectOption({ label: opcao });
+    await filtrarSorteio(c, { Tipo: "Filmes", Gênero: "Aventura", "Ano de lançamento": "2024" });
     await sorteio.getByText("7 títulos na Netflix").waitFor();
     await pagina.evaluate(() => (Math.random = () => 0));
     await botao("Sortear").click();
@@ -982,7 +983,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Minha lista").click();
     await porNaLista(c, "Duna: Parte Dois");
     await elo("Sortear").click();
-    await sorteio.getByLabel("Onde ver", { exact: true }).selectOption({ label: "Só nos meus streamings" });
+    await filtrarSorteio(c, { "Onde ver": "Só nos meus streamings" });
     await sorteio.getByText("1 título no sorteio").waitFor();
     await botao("Sortear").click();
     await naPlaca("Duna: Parte Dois");
@@ -1181,7 +1182,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await porNaLista(c, "Matrix", "Matrix Reloaded", "Matrix Revolutions", "Matrix Resurrections");
     await elo("Sortear").click();
     // O ano deixa só o último da sequência no sorteio: os de antes seguram a vez dele do mesmo jeito.
-    await pagina.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2021" });
+    await filtrarSorteio(c, { "Ano de lançamento": "2021" });
     await pagina.getByText("1 título no sorteio").waitFor();
     await botao("Sortear").click();
     await naPlaca("Matrix");
@@ -1252,7 +1253,7 @@ describe("no celular", { concurrency: 4 }, () => {
     // No sorteio: pular o que vem antes, ou ver assim mesmo. Na ficha, cada um tem a volta.
     await porNaLista(c, "Matrix Resurrections");
     await elo("Sortear").click();
-    await pagina.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2021" });
+    await filtrarSorteio(c, { "Ano de lançamento": "2021" });
     await botao("Sortear").click();
     await naPlaca("Matrix Reloaded");
     await botao("Ver o que saiu mesmo assim").click();
@@ -1297,7 +1298,7 @@ describe("no celular", { concurrency: 4 }, () => {
 
     // No sorteio, ela espera os filmes, e a tela diz que não precisa.
     await elo("Sortear").click();
-    await pagina.locator("[aria-label=Sorteio]").getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2024" });
+    await filtrarSorteio(c, { "Ano de lançamento": "2024" });
     await botao("Sortear").click();
     // São duas de 2024, e o outro sorteio nunca repete a que acabou de sair.
     const daVezNaPlaca = pagina.getByRole("heading", { name: /^(Varinhas|Rick and Morty: O Anime)$/ });
@@ -1354,7 +1355,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await primeiraVez(c);
     await porNaLista(c, "Bigodes", "Bigodes: O Filme", "O Novo Bigodes");
     await elo("Sortear").click();
-    await pagina.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "1995" });
+    await filtrarSorteio(c, { "Ano de lançamento": "1995" });
     await botao("Sortear").click();
     await naPlaca("Bigodes");
     await pagina.getByText("Saiu O Novo Bigodes, mas este vem antes, mesmo fora dos filtros.").waitFor();
@@ -1419,7 +1420,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await primeiraVez(c);
     await porNaLista(c, "Esferas", "Esferas: A Última Luz");
     await elo("Sortear").click();
-    await pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo", { exact: true }).selectOption({ label: "Filmes" });
+    await filtrarSorteio(c, { Tipo: "Filmes" });
     await botao("Sortear").click();
     await naPlaca("Esferas");
     await pagina.getByText("Saiu Esferas: A Última Luz, mas este vem antes, mesmo fora dos filtros. Comece pelo T1 E1, “Piloto”, e vá até o T2 E9.").waitFor();
@@ -1709,7 +1710,7 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await c.cartazes("Já vi"), ["Fleabag"]);
     await elo("Sortear").click();
     await botao("Sortear outro").waitFor();
-    await pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo", { exact: true }).selectOption({ label: "Séries" });
+    await filtrarSorteio(c, { Tipo: "Séries" });
     await pagina.getByText("Você está em dia").waitFor();
     await c.fiscalizar("em dia no sorteio");
     await c.fechar();
@@ -1859,14 +1860,61 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("os filtros do Sortear ficam num botão só, que diz quais estão valendo; a folha conta quantos títulos sobram e tira todos", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Dark", "Matrix");
+    await elo("Sortear").click();
+    const filtros = botao(/^Filtros/);
+    const folha = pagina.getByRole("dialog", { name: "Filtros" });
+    const valem = async () => [await filtros.locator(".apoio").innerText(), (await filtros.getAttribute("class")).includes("filtrando")];
+    const sobram = (texto) => folha.getByRole("status").getByText(texto, { exact: true }).waitFor();
+    const deSaida = ["Filme e série · Só nos meus streamings", false];
+    await pagina.getByText("3 títulos no sorteio").waitFor();
+    assert.deepEqual(await valem(), deSaida);
+
+    await filtros.click();
+    await sobram("3 títulos no sorteio");
+    assert.equal(await botao("Tirar os filtros", folha).count(), 0);
+    await folha.getByLabel("Tipo", { exact: true }).selectOption({ label: "Filmes" });
+    await sobram("2 títulos no sorteio");
+    await folha.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: "2021" });
+    await sobram("1 título no sorteio");
+    await c.fiscalizar("a folha dos filtros do sorteio");
+    // O gesto de voltar do celular fecha a folha, e o que foi escolhido fica.
+    await pagina.keyboard.press("Escape");
+    await folha.waitFor({ state: "hidden" });
+    assert.deepEqual(await valem(), ["Filmes · 2021 · Só nos meus streamings", true]);
+    await c.fiscalizar("o Sortear com os filtros valendo");
+    await botao("Dos streamings").click();
+    assert.deepEqual(await valem(), ["Filmes · 2021", true], "o onde ver é só da lista");
+    await botao("Da minha lista").click();
+    await filtros.click();
+    await botao("Tirar os filtros", folha).click();
+    await sobram("3 títulos no sorteio");
+    await botao("Pronto", folha).click();
+    assert.deepEqual(await valem(), deSaida);
+
+    await filtrarSorteio(c, { Duração: "Até 30 min" });
+    await pagina.getByText("Nada com esses filtros").waitFor();
+    await c.fiscalizar("nada com esses filtros");
+    await botao("Mudar os filtros").click();
+    await sobram("Nada no sorteio");
+    await botao("Pronto", folha).click();
+    await botao("Tirar os filtros").click();
+    await pagina.getByText("3 títulos no sorteio").waitFor();
+    assert.deepEqual(await valem(), deSaida);
+    await c.fechar();
+  });
+
   naCasa("mudar o filtro com a fita correndo começa de novo, sem mostrar o que ia sair", async (casa, abrir) => {
     const c = await abrir({ movimento: true });
     const { pagina, botao, elo } = c;
     await primeiraVez(c);
     await porNaLista(c, "Matrix Resurrections", "Dark");
     await elo("Sortear").click();
-    const tipo = pagina.locator("[aria-label=Sorteio]").getByLabel("Tipo");
-    await tipo.selectOption({ label: "Filmes" });
+    await filtrarSorteio(c, { Tipo: "Filmes" });
     await botao("Sortear").click();
     await pagina.locator(".letreiro.correndo").waitFor();
     await pagina.evaluate(() => {
@@ -1874,7 +1922,7 @@ describe("no celular", { concurrency: 4 }, () => {
       const aviso = document.querySelector("[aria-label=Sorteio] [role=status]");
       new MutationObserver(() => aviso.textContent && window.recados.push(aviso.textContent)).observe(aviso, { childList: true, subtree: true });
     });
-    await tipo.selectOption({ label: "Séries" });
+    await filtrarSorteio(c, { Tipo: "Séries" });
     await pagina.getByText("1 título no sorteio").waitFor();
     assert.ok(await botao("Sortear").isEnabled());
     // O tempo de a fita antiga chegar ao fim, com a volta até o filme que vem antes.
@@ -2123,7 +2171,7 @@ describe("no celular", { concurrency: 4 }, () => {
     // No sorteio, a do que saiu e o servidor ainda não procurou vem na hora.
     await porNaLista(c, "Parasita");
     await elo("Sortear").click();
-    await pagina.locator("[aria-label=Sorteio]").getByLabel("Gênero", { exact: true }).selectOption({ label: "Comédia" });
+    await filtrarSorteio(c, { Gênero: "Comédia" });
     await pagina.getByText("1 título no sorteio", { exact: true }).waitFor();
     await botao("Sortear").click();
     await pagina.locator('a[href="https://www.clarotvmais.com.br/filme/parasita/3005"]').waitFor();
@@ -2203,11 +2251,11 @@ describe("no celular", { concurrency: 4 }, () => {
     const avisos = async () => (await sorteio.locator(".na-ordem:visible").allInnerTexts()).join(" | ");
     const oAbrir = () => sorteio.locator(".acoes-do-sorteio a", { hasText: "Abrir" }).evaluate((a) => `${a.innerText.trim()}, ${a.matches(".aceso") ? "aceso" : "apagado"}`);
     const escolher = async (tipo, quantos) => {
-      await sorteio.getByLabel("Tipo", { exact: true }).selectOption({ label: tipo });
+      await filtrarSorteio(c, { Tipo: tipo });
       await pagina.getByText(quantos).waitFor();
     };
     const doAno = async (ano, quantos) => {
-      await sorteio.getByLabel("Ano de lançamento", { exact: true }).selectOption({ label: ano });
+      await filtrarSorteio(c, { "Ano de lançamento": ano });
       await pagina.getByText(quantos).waitFor();
     };
     const sortear = async () => {

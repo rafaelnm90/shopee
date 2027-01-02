@@ -17,21 +17,19 @@ import { criarEpisodioAleatorio } from "./episodio_aleatorio.js";
 import { andamento, ateEste, comecou, emDia, mesmoEpisodio, paraSortear, quemViu, sigla } from "./episodios.js";
 import { pedeNoClaro } from "./ficha_nova.js";
 import { cartazesDaFita, daParaVer, eDela, escolhasDeAno, filtrar, jaEstreou, lugaresDe, melhorLugar, oQueFalta, oQueTemNaLista, semLugar, soNoClaro, sortearConhecido } from "./filtros.js";
+import { TIPOS, criarFiltrosDoSorteio } from "./filtros_do_sorteio.js";
 import { generosDe } from "./generos.js";
 import { montarMistura, podeEntrar } from "./mistura.js";
 import { abrirAsSeries, automaticoLigado, chaveDoAutomatico, comecarNaTv, faltaNaTv, ligarAutomatico, passandoSozinha, recadoDoQueFalta } from "./mistura_na_tela.js";
 import { desistirDaTv, naTv, recadoDaTv } from "./na_tv.js";
 import { acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, faltaPerguntarAoClaro, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, saberDoClaro, sumiuDoClaro, temporadaDe } from "./nucleo.js";
-import { botaoJaVi, botaoQuero, chaveDoAleatorio, conhecidos, eloParaVer, explicar, lembrar, letreiro, ondeFicou, quandoSai, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
+import { botaoJaVi, botaoQuero, chaveDoAleatorio, conhecidos, eloParaVer, explicar, lembrar, letreiro, ondeFicou, quandoSai, recado, segmentos, viEpisodio } from "./pecas.js";
 import { ateQuandoAqui } from "./por_streaming.js";
 import { caminhoNoServico, noServico } from "./servicos.js";
 import { doTopico } from "./topicos.js";
 import { criarTrilhoDeTopicos, escolherTitulos } from "./topicos_na_tela.js";
 import { criarTrilho } from "./trilho.js";
 
-const TIPOS = [["", "Filme e série"], ["filme", "Filmes"], ["serie", "Séries"]];
-const TEMPOS = [["", "Qualquer duração"], ["30", "Até 30 min"], ["60", "Até 1 hora"], ["100", "Até 1h40"], ["130", "Até 2h10"]];
-const NOTAS = [["", "Qualquer nota"], ["6", "Nota 6 ou mais"], ["7", "Nota 7 ou mais"], ["8", "Nota 8 ou mais"]];
 /** Quantas vezes o sorteio procura um título que a pessoa ainda não tenha e que ainda não tenha saído. */
 const TENTATIVAS = 4;
 /** Quantas vezes um sorteio espera o Claro dizer se o que saiu vem no plano. Lá, quase tudo é de um canal à parte, e a resposta demora. */
@@ -103,22 +101,16 @@ export function criarTelaSorteio() {
   /** O Vamos assistir do que saiu ou, no lugar dele, como ele vai na TV. */
   const vamos = h("div", { class: "vamos", hidden: true });
 
-  const mudar = (campo) => (valor) => {
-    filtro[campo] = valor;
-    voltarAoComeco();
-  };
   const fontes = segmentos({ rotulo: "Sortear de onde", opcoes: [["lista", "Da minha lista"], ["streaming", "Dos streamings"]], valor: "lista", aoMudar: (v) => {
     deOnde = v;
     voltarAoComeco();
   } });
-  const tipo = seletor({ rotulo: "Tipo", opcoes: TIPOS, aoMudar: mudar("tipo") });
-  const genero = seletor({ rotulo: "Gênero", opcoes: [["", "Qualquer gênero"]], aoMudar: mudar("genero") });
-  const ano = seletor({ rotulo: "Ano de lançamento", opcoes: [["", "Qualquer ano"]], aoMudar: mudar("anos") });
-  const nota = seletor({ rotulo: "Nota", opcoes: NOTAS, aoMudar: mudar("nota") });
-  const tempo = seletor({ rotulo: "Duração", opcoes: TEMPOS, aoMudar: mudar("ate") });
-  const lugares = seletor({ rotulo: "Onde ver", opcoes: [["", "Só nos meus streamings"]], aoMudar: mudar("lugares") });
+  const filtros = criarFiltrosDoSorteio({ filtro, aoMudar: voltarAoComeco });
   const trilho = criarTrilho({ aoEscolher: voltarAoComeco, aoSaber: () => desenhar() });
-  const topicos = criarTrilhoDeTopicos({ escolhe: true, aoEscolher: mudar("topico") });
+  const topicos = criarTrilhoDeTopicos({ escolhe: true, aoEscolher: (topico) => {
+    filtro.topico = topico;
+    voltarAoComeco();
+  } });
   const chaveDaTv = chaveDoAutomatico({ topico: () => filtro.topico, aoMudar: mudouOAutomatico });
   const falta = recadoDoQueFalta();
   const comoSegue = h("p", { class: "apoio" }, "Toque em Sortear e depois em Vamos assistir: dali em diante, a TV segue sozinha.");
@@ -134,10 +126,9 @@ export function criarTelaSorteio() {
   } });
   /** Quantos ficam de fora por não estarem nos streamings dela: logo embaixo de onde ela muda isso. */
   const deFora = h("p", { class: "na-ordem apoio", hidden: true });
-  const asChaves = h("div", { class: "do-sorteio" }, automatico, chave.el,
-    h("div", { class: "filtros-do-sorteio" }, tipo.el, genero.el, ano.el, nota.el, tempo.el, lugares.el), deFora);
+  const asChaves = h("div", { class: "do-sorteio" }, automatico, chave.el, filtros.el, deFora);
   const el = h("section", { class: "tela", "aria-label": "Sorteio" },
-    topo.el, fita, h("div", { class: "comando" }, vamos, botao), daTv.el, aviso, doQueSaiu, acoes, fontes.el, topicos.el, trilho.el, asChaves);
+    topo.el, fita, h("div", { class: "comando" }, vamos, botao), daTv.el, aviso, doQueSaiu, acoes, fontes.el, topicos.el, trilho.el, asChaves, filtros.folha);
 
   const daLista = () => deOnde === "lista";
   const queroVer = () => lista().filter((t) => t.estado === "quero");
@@ -254,24 +245,31 @@ export function criarTelaSorteio() {
       deOnde = "lista";
       fontes.marcar(deOnde);
     }
-    trilho.el.hidden = nota.el.hidden = daLista();
+    trilho.el.hidden = daLista();
     topicos.el.hidden = !daLista() || !lista().length;
     filtro.topico = topicos.oferecer(filtro.topico);
-    lugares.el.hidden = !daLista();
-    tipo.oferecer(soSeries() ? TIPOS.slice(-1) : TIPOS, filtro.tipo);
+    filtros.mostrar({ nota: !daLista(), lugares: daLista() });
+    // Com uma das chaves, só há séries; o tipo que ela tinha escolhido volta quando a chave se desliga.
+    filtros.oferecer("tipo", soSeries() ? TIPOS.slice(-1) : TIPOS);
     // Dentro do Claude não se sabem os episódios de série nenhuma.
     chave.el.hidden = estado.noClaude;
     // A TV só passa sozinha o que está nos streamings da pessoa.
-    filtro.lugares = lugares.oferecer([["", estado.ajustes.meus.length ? "Só nos meus streamings" : "Só nos streamings"], ...(noAutomatico() ? [] : [["tudo", "Em qualquer lugar"]])], filtro.lugares);
+    filtro.lugares = filtros.oferecer("lugares", [["", estado.ajustes.meus.length ? "Só nos meus streamings" : "Só nos streamings"], ...(noAutomatico() ? [] : [["tudo", "Em qualquer lugar"]])]);
     const tem = daLista() ? oQueTemNaLista(paraVer()) : { generos: generosDe(oTipo()), anos: null };
-    filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...tem.generos.map((g) => [g, g])], filtro.genero);
-    filtro.anos = ano.oferecer(escolhasDeAno(tem.anos), filtro.anos);
+    filtro.genero = filtros.oferecer("genero", [["", "Qualquer gênero"], ...tem.generos.map((g) => [g, g])]);
+    filtro.anos = filtros.oferecer("anos", escolhasDeAno(tem.anos));
   }
 
   function sortearDeQualquerLugar() {
-    lugares.escolher("tudo");
-    mudar("lugares")("tudo");
+    filtros.escolher("lugares", "tudo");
+    voltarAoComeco();
   }
+
+  /** Quando nada passa pelos filtros: o que fazer, com as duas saídas à mão. */
+  const nadaComEsses = (dica) => recado("Nada com esses filtros", dica, ["Mudar os filtros", filtros.abrir], ["Tirar os filtros", () => {
+    filtros.tirar();
+    voltarAoComeco();
+  }]);
 
   function desligarAChave() {
     chave.marcar((aleatorio = false));
@@ -315,7 +313,7 @@ export function criarTelaSorteio() {
       return { titulos, conta: "Nada no sorteio", vazio: semLugar
         ? recado("Nada nos seus streamings", `O que ${topico ? `há em ${topico}` : "você quer ver"} não está ${nosSeus}.`, ["Sortear de qualquer lugar", sortearDeQualquerLugar])
         : paraVer().length
-        ? recado("Nada com esses filtros", "Mude os filtros aqui embaixo para voltar a sortear.")
+        ? nadaComEsses("Escolha outros para voltar a sortear.")
         : aleatorio && doSorteio().some((t) => t.tipo === "filme")
         ? recado("Nenhum episódio para sortear", `O que há para ver ${topico ? `em ${topico}` : "na sua lista"} é filme.`, ["Desligar o episódio aleatório", desligarAChave])
         : topico ? recado(doTopico(topico).length ? `Nada para ver em ${topico}` : `${topico} ainda está vazio`,
@@ -331,7 +329,7 @@ export function criarTelaSorteio() {
     if (total) return { titulos: itens, conta: `${quantos(total)} ${trilho.em()}` };
     if (total === undefined) return { titulos: [], conta: "Contando os títulos…" };
     return { titulos: [], conta: "Nada no sorteio", vazio: trilho.acompanhado()
-      ? recado("Nada com esses filtros", "Mude os filtros aqui embaixo ou escolha outro streaming.")
+      ? nadaComEsses("Escolha outros ou, aqui embaixo, outro streaming.")
       : recado("Sem catálogo aqui", "O TMDB, de onde vêm os catálogos, não acompanha esse streaming.") };
   }
 
@@ -343,6 +341,7 @@ export function criarTelaSorteio() {
     const { titulos, conta, nota: osDeFora, vazio } = noSorteio();
     deFora.hidden = !osDeFora;
     deFora.textContent = osDeFora || "";
+    filtros.escrever(conta);
     daTv.mostrar(passando());
     if (saiu.length) return doAcaso.qual() ? mostrarEpisodio() : mostrarResultado();
     arrumarOAutomatico(false);
@@ -786,8 +785,8 @@ export function criarTelaSorteio() {
       deOnde = "lista";
       fontes.marcar(deOnde);
       chave.marcar((aleatorio = false));
-      Object.assign(filtro, { topico, tipo: "", genero: "", anos: "", ate: "", lugares: "" });
-      for (const seletor of [tipo, genero, ano, tempo, lugares]) seletor.escolher("");
+      filtros.tirar();
+      filtro.topico = topico;
       voltarAoComeco();
       girarAoEntrar = true;
     },

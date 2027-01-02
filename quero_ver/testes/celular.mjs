@@ -87,6 +87,14 @@ export async function escolherStreamings({ pagina, botao }, assina) {
   await pagina.locator("#porta").waitFor({ state: "hidden" });
 }
 
+/** Escolhe nos filtros do Sortear, {Tipo: "Filmes"}, e volta para ele. */
+export async function filtrarSorteio({ pagina, botao }, escolhas) {
+  await botao(/^Filtros/).click();
+  const folha = pagina.getByRole("dialog", { name: "Filtros" });
+  for (const [campo, label] of Object.entries(escolhas)) await folha.getByLabel(campo, { exact: true }).selectOption({ label });
+  await botao("Pronto", folha).click();
+}
+
 /** Procura e põe na lista pela busca, com a tela da lista aberta. */
 export async function porNaLista({ pagina, botao }, ...nomes) {
   for (const nome of nomes) {

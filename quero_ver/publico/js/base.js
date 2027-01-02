@@ -42,6 +42,7 @@ const TRACOS = {
   voltar: "M14.5 5 7.5 12l7 7",
   antes: "M20 12H5M11 6l-6 6 6 6",
   depois: "M4 12h15M13 6l6 6-6 6",
+  entrar: "M9.5 5l7 7-7 7",
   fechar: "M6 6l12 12M18 6 6 18",
   abrir: "M13 5h6v6M19 5l-8.5 8.5M17 14v5H5V7h5",
   tocar: "M8 5.5v13l10.5-6.5z",
