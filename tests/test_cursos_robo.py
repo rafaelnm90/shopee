@@ -330,6 +330,21 @@ def test_guardados_diz_so_numeros_no_log_e_os_nomes_e_sites_cifrados(bm, capsys,
     assert "Alfa" not in saida and "exemplo" not in saida and "segredo" not in saida
 
 
+def test_o_endereco_de_uma_aula_sai_cifrado_e_sem_a_chave_de_acesso(monkeypatch, capsys):
+    from cryptography.fernet import Fernet
+    chave = Fernet.generate_key()
+    lista = [{"nome": "A", "endereco": "https://site.exemplo/aula/1"}, {"nome": "B", "endereco": "https://site.exemplo/aula/2?token=abc&v=1"},
+             {"nome": "C"}]
+    monkeypatch.setattr(cursos_robo, "mapa_das_aulas", lambda: {"cursos": {"37": {"lista": lista}}})
+    abrir = lambda qual: Fernet(chave).decrypt(cursos_robo.endereco_cifrado(qual, chave).encode()).decode()
+    assert abrir("37:1") == "https://site.exemplo/aula/1" and abrir("37:2") == "https://site.exemplo/aula/2?token=…&v=1"
+    # A aula sem o endereço, a que não existe e o pedido torto.
+    assert {cursos_robo.endereco_cifrado(qual, chave) for qual in ("37:3", "37:4", "37:0", "38:1", "37", "", "a:b")} == {""}
+    monkeypatch.setattr(cursos_robo, "endereco_cifrado", lambda qual: "gAAA" if qual == "37:1" else "")
+    assert cursos_robo._aulas(["endereco", "37:1"]) == 0 and cursos_robo._aulas(["endereco", "37:9"]) == 2
+    assert "gAAA" in (log := capsys.readouterr().out) and "site.exemplo" not in log
+
+
 def test_campos_do_login_so_na_pagina_de_login():
     assert cursos_robo.campos_do_login(TELA_DO_LOGIN) == ((540, 750), (540, 890))
     assert cursos_robo.campos_do_login(TELA_DO_CURSO) is None
