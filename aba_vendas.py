@@ -53,6 +53,7 @@ FOTOS_POR_CONVERSA, FOTOS_DO_PACOTE, MAIS_VISTAS = 12, 48, 3
 AUDIOS_DO_PACOTE = 20 * 1024 * 1024
 LETRAS_DE_UM_AVISO = 200        # o vídeo de um canal com menos do que isso escrito é mais um post de oferta
 LETRAS_DE_UMA_REPETIDA = 25     # o "bom dia" e o "obrigada" aparecem em todo grupo e não são propaganda
+VEZES_DE_UMA_PERGUNTA = 3       # quem não é respondido pergunta de novo, às vezes em outro grupo; mais do que isso é anúncio
 GERAL = 1                       # o número do tópico geral, que as mensagens dele não trazem
 QUEM = ("administrador", "membro")
 
@@ -162,32 +163,43 @@ def e_oferta(mensagem, canal):
                 or (getattr(mensagem, "video", None) and (com_link or canal and len(texto) < LETRAS_DE_UM_AVISO)))
 
 
+def _manda(mensagem, administradores):
+    """Se quem escreveu manda no lugar: o próprio canal ou um administrador."""
+    quem = getattr(mensagem, "sender_id", None)
+    return quem is None or quem < 0 or quem in administradores
+
+
 def separar(mensagens, administradores, repetidas, canal):
     """
     As mensagens de uma conversa em (as que servem, na ordem do tempo; as ofertas; quantas de propaganda). Propaganda é o que vem de bot, o
-    que se repete e o convite de quem não manda no lugar; a pergunta fica, também com um link dentro.
+    que se repete e o convite de quem não manda no lugar. A pergunta fica, também com um link dentro, e a resposta a alguém, também quando
+    é o endereço do lugar certo.
     """
     servem, ofertas, propaganda = [], [], 0
     respondidas = {grupos_dos_cursos.responde(m) for m in mensagens}
     for m in reversed(mensagens):
-        quem, marca = getattr(m, "sender_id", None), _marca(_escrito(m))
-        manda = canal or quem is None or quem < 0 or quem in administradores
-        if getattr(getattr(m, "sender", None), "bot", False) or repetidas[marca] > 1 or (CONVITE.search(_escrito(m)) and not manda):
+        marca, responde = _marca(_escrito(m)), grupos_dos_cursos.responde(m)
+        repetida = repetidas[marca] > (VEZES_DE_UMA_PERGUNTA if e_pergunta(m) else 1)
+        convite = CONVITE.search(_escrito(m)) and not (canal or _manda(m, administradores))
+        if getattr(getattr(m, "sender", None), "bot", False) or ((repetida or convite) and not responde):
             propaganda += 1
-        elif e_oferta(m, canal) and (canal or not e_pergunta(m)):
+        elif e_oferta(m, canal) and (canal or not (responde or e_pergunta(m))):
             ofertas.append(m)
         elif marca or getattr(m, "voice", None) or (getattr(m, "photo", None) and (m.id in respondidas or not canal)):
             servem.append(m)
     return servem, ofertas, propaganda
 
 
-def _sem_resposta(mensagens):
-    """Os números das perguntas que ninguém respondeu, nem embaixo delas nem logo depois, no mesmo tópico."""
+def _sem_resposta(mensagens, administradores):
+    """
+    Os números das perguntas dos membros que ninguém respondeu, nem embaixo delas nem logo depois, no mesmo tópico. A de quem manda no
+    lugar ("Já garantiu o seu?") é jeito de anunciar.
+    """
     import olhar_canais
     respondidas = {grupos_dos_cursos.responde(m) for m in mensagens}
     abertas = set()
     for n, m in enumerate(mensagens):
-        if not e_pergunta(m) or m.id in respondidas:
+        if not e_pergunta(m) or m.id in respondidas or _manda(m, administradores):
             continue
         if not any(olhar_canais._topico(outra) == olhar_canais._topico(m) and outra.date - m.date < timedelta(minutes=30)
                    and getattr(outra, "sender_id", None) != getattr(m, "sender_id", None) and not e_pergunta(outra)
@@ -266,7 +278,7 @@ async def _em_texto(client, dialogo, numero, lida, pasta, sobras):
                                                              sobras["audios"])
         sobras["audios"] -= gastos
     eu = getattr(await client.get_me(), "id", None)
-    abertas = _sem_resposta(servem) if not getattr(entidade, "broadcast", False) else set()
+    abertas = _sem_resposta(servem, administradores) if not getattr(entidade, "broadcast", False) else set()
     partes = []
     for m in servem:
         quem = grupos_dos_cursos._quem(m, eu, administradores, membros_vistos, QUEM)

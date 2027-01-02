@@ -261,6 +261,20 @@ def test_a_pergunta_mostra_quem_respondeu_sem_o_nome_de_ninguem():
     assert db.ler_config(oc.CHAVE)["contas"]["perguntas"] == 1
 
 
+def test_a_pergunta_repetida_e_a_resposta_com_o_endereco_ficam():
+    """Medido em 1.793 mensagens de verdade (02/01/2027): quem não é respondido pergunta de novo, e a resposta leva ao lugar certo."""
+    duvida, anuncio = "Alguém usou a IA para fazer carrossel com as fotos?", "Resgate o meu código nas configurações em 48 horas"
+    conversa = [_msg(1, duvida), _msg(2, duvida, horas=0.9), _msg(3, "Está no grupo de avisos: https://t.me/+avisos", de=BIA, responde=2),
+                _msg(4, "Já garantiu o seu presente de Natal?", de=DONA), _msg(5, "Entra no meu? https://t.me/+meu", de=BIA),
+                *(_msg(n, anuncio, de=n) for n in range(10, 14)), *(_msg(n, "Quer ganhar dinheiro dormindo? Pergunte-me como", de=7)
+                                                                    for n in range(20, 24))]
+    _ler(Conta([_grupo(CONVERSA, "Conversa")], {CONVERSA: conversa}))
+    texto = _aba_md()
+    assert texto.count(duvida) == 2 and "Está no grupo de avisos" in texto and "presente de Natal?" in texto
+    assert "Resgate o meu código" not in texto and "dormindo" not in texto and "Entra no meu?" not in texto
+    assert "(pergunta sem resposta)" not in texto, "a repetida foi respondida logo depois, e a de quem manda é anúncio"
+
+
 def test_dentro_de_um_topico_a_resposta_aponta_a_pergunta():
     """No fórum, o número da mensagem respondida e o do tópico vêm no mesmo lugar: o tópico nunca conta como resposta."""
     assert grupos_dos_cursos.responde(_msg(5, "oi", topico=7)) is None
@@ -355,9 +369,9 @@ def test_a_resposta_so_sai_em_grupo_da_aba(privado):
     assert not conta.mandadas and not privado
 
 
-@pytest.mark.parametrize("texto", ["", "x" * 601, "olha em https://ajuda.com", "veja www.site.com", "está em t.me/canal", "https://s.shopee.com.br/abc",
-                                   "me chama que eu explico", "fala com @alguem", "no meu canal tem vídeo", "entra no nosso grupo",
-                                   "te explico no privado"])
+@pytest.mark.parametrize("texto", ["", "x" * 601, "olha em https://ajuda.com", "veja www.site.com", "está em t.me/canal",
+                                   "https://s.shopee.com.br/abc", "me chama que eu explico", "fala com @alguem", "no meu canal tem vídeo",
+                                   "entra no nosso grupo", "te explico no privado"])
 def test_o_link_e_a_propaganda_nunca_vao_numa_resposta(texto, privado):
     assert av.nao_serve(texto)
     conta = Conta([_grupo(CONVERSA, "Conversa")], {CONVERSA: [_msg(5, "alguém?")]})
