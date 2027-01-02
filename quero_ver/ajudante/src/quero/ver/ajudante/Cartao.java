@@ -122,6 +122,18 @@ final class Cartao extends LinearLayout {
         wifi.setVisibility(qual.isEmpty() && vaiSaber ? GONE : VISIBLE);
     }
 
+    boolean respondeu() {
+        return respondeu;
+    }
+
+    /** A olhada que diria como a TV ficou não teve resposta: a tecla que a esperava volta a valer. */
+    void soltar() {
+        for (int i = 0; i < controle.getChildCount(); i++) {
+            controle.getChildAt(i).setEnabled(true);
+            controle.getChildAt(i).setAlpha(1);
+        }
+    }
+
     boolean longe() {
         return longe;
     }

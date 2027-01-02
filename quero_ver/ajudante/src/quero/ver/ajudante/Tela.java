@@ -121,6 +121,8 @@ public final class Tela extends Activity {
     private final Map<String, JSONObject> contaram = new HashMap<>();
     private String semNenhuma = "";
     private long contaramEm;
+    /** Quantas olhadas seguidas ficaram sem a resposta do servidor. */
+    private int semResposta;
 
     static boolean aberta() {
         return naFrente != null;
@@ -875,6 +877,12 @@ public final class Tela extends Activity {
             }
             JSONArray agora = resposta == null ? null : resposta.optJSONArray("cartoes");
             List<Cartao> olhadas = cartoes.olhadas();
+            // Uma resposta que falta pode ser só um soluço da internet: os cartões ficam como estavam, com as teclas, que vão direto à TV.
+            semResposta = agora == null ? semResposta + 1 : 0;
+            if (semResposta == 1 && olhadas.stream().anyMatch(Cartao::respondeu)) {
+                olhadas.forEach(Cartao::soltar);
+                return;
+            }
             contaram.clear();
             contaramEm = SystemClock.elapsedRealtime();
             for (int i = 0; i < olhadas.size(); i++) {

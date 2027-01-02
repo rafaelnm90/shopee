@@ -38,6 +38,8 @@ export function aparelho(nome) {
   async function achar(oQue, segundos = 40) {
     const serve = typeof oQue === "function" ? oQue : ({ texto }) => (oQue instanceof RegExp ? oQue.test(texto) : texto.includes(oQue));
     for (const ate = Date.now() + segundos * 1000; Date.now() < ate; await esperar(700)) {
+      // O servidor de mentira roda neste mesmo programa, que fica parado enquanto lê a tela: antes disso, a vez é de quem espera por ele.
+      await esperar(100);
       const agora = tela();
       const no = agora.find(serve);
       if (no) return no;

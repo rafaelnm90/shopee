@@ -308,6 +308,12 @@ async function instalar() {
   return false;
 }
 
+/** As últimas linhas do registro de um aparelho que `serve` aceita e `sobra` não, separadas aqui: o grep dele às vezes cai no meio. */
+function doRegistro(qual, serve, sobra, quantas) {
+  const linhas = qual.adb("logcat", "-d", "-v", "time").toString().split("\n");
+  return linhas.filter((linha) => serve.test(linha) && !sobra.test(linha)).slice(-quantas).map((linha) => linha.slice(0, 260)).join("\n");
+}
+
 /** O que o Android fez com as telas do ajudante: quando as criou, as refez e as fechou. */
 const daTela = () => celular.shell("logcat -b events -d -v time | grep -E 'wm_.*quero.ver.ajudante' | tail -30 | cut -c1-200");
 
@@ -329,9 +335,9 @@ async function parte(nome, fazer) {
     dizer("na TV:", tv.escrito());
     dizer("avisos:", avisos().join(" | "));
     dizer("redes:", redes());
-    dizer("no registro:\n" + celular.shell("logcat -d -v time -t 6000 | grep -E 'QueroVer|PackageInstaller|quero.ver.ajudante|[EF]/AndroidRuntime' | grep -v 'adbd\\|dumpsys\\|uiautomator' | tail -60 | cut -c1-260"));
+    dizer("no registro:\n" + doRegistro(celular, /QueroVer|PackageInstaller|quero\.ver\.ajudante|[EF]\/AndroidRuntime/, /adbd|dumpsys|uiautomator|AccessibilityNodeInfoDumper/, 60));
     dizer("o que o Android fez com as telas dele:\n" + daTela());
-    dizer("no registro da TV:\n" + tv.shell("logcat -d -v time -t 6000 | grep -iE 'remote|uinput|PowerManager|keycode|quero.ver' | grep -v 'uiautomator\\|dumpsys' | tail -120 | cut -c1-260"));
+    dizer("no registro da TV:\n" + doRegistro(tv, /remote|uinput|PowerManager|keycode|quero\.ver/i, /uiautomator|dumpsys/, 120));
     celular.foto("celular parou");
     tv.foto("tv parou");
     celular.shell("cmd statusbar collapse; input keyevent WAKEUP; wm dismiss-keyguard");
@@ -343,6 +349,8 @@ await parte("baixar e instalar pelo Chrome", async () => {
   tunel();
   dizer("Android", celular.shell("getprop ro.build.version.release"), "e", tv.shell("getprop ro.build.version.release"), "|", celular.shell("getprop persist.sys.locale"));
   dizer("Chrome", celular.shell("dumpsys package com.android.chrome | grep -m1 versionName"), "|", await ligarOWifi());
+  // O registro de cada um guarda pouco, e o que se quer saber dele, quando algo falha, é de minutos antes.
+  for (const qual of [celular, tv]) qual.adb("logcat", "-G", "8M");
   tv.adb("install", "-r", "tocador.apk");
 
   /* O Quero Ver no Chrome do celular. O Playwright só o deixa pronto: com ele, a página se acha sempre à vista, e não perceberia a volta de outro aplicativo. */
@@ -536,7 +544,8 @@ function temAsTeclas(teclas) {
 /** O mesmo no cartão da TV, rolando até a linha delas caber na tela: a que o cartão cortasse não ficaria inteira em lugar nenhum. */
 async function oCartaoTemAsTeclas(teclas) {
   await rolarAte(/^Ver em tempo real$/, 60);
-  for (let vez = 0; vez < 4 && !temAsTeclas(teclas); vez++) {
+  for (let vez = 0; vez < 4; vez++) {
+    if (temAsTeclas(teclas)) return true;
     celular.shell("input swipe 500 1100 500 1400 600");
     await esperar(800);
   }
@@ -927,6 +936,24 @@ if (ligou && TRECHO === "tempo") {
     await tocarRolando(/^Voltar$/, 60);
     await ate("e o do voltar", () => noTocador().ponto === ponto + 60_000, 30);
     conferir("sem tirar da pausa", noTocador().estado === EM_PAUSA);
+  });
+
+  await parte("a resposta do servidor que falta uma vez não tira as teclas do cartão", async () => {
+    await abrirOAjudante();
+    await rolarAte(/^Dar play$/, 60);
+    const olhadas = () => casa.mundo.pedidos.filter((pedido) => pedido === "POST /api/ajudante/olhou").length;
+    const antes = olhadas();
+    casa.mundo.fora = true;
+    try {
+      await ate("uma olhada ficou sem resposta", () => olhadas() > antes, 30, 200);
+      await esperar(500);
+      const tela = celular.tela();
+      conferir("as teclas continuam lá", tela.some(({ texto }) => texto === "Dar play"), tela.map(({ texto }) => texto).filter(Boolean).join(" | "));
+      await celular.achar("Sem internet para falar com o Quero Ver.", 60);
+    } finally {
+      casa.mundo.fora = false;
+    }
+    await rolarAte(/^Dar play$/, 60);
   });
 
   await parte("a TV que não diz em que aplicativo está tem uma tecla só para pausar e tocar", async () => {
