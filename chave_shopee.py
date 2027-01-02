@@ -122,10 +122,10 @@ async def onde_vale():
                ("a busca de ofertas responde com ela", sim(await api_shopee.buscar_ofertas_shopee("garrafa", 5))),
                ("o relatório de vendas vem com ela, da mesma conta", sim(await da_mesma_conta(app_id, senha)))]
     if all(de_antes) and de_antes != (app_id, senha):
-        lugares.append(("a de antes, no .env, ainda vale", sim(await conferir(*de_antes) != RECUSADA)))
+        lugares.append(("a de antes, no .env, ainda vale", sim(await conferir(de_antes[0], de_antes[1]) != RECUSADA)))
     with db.conexao() as conexao:
         parceiros = [linha for linha in conexao.execute("SELECT app_id, app_secret FROM parceiros").fetchall() if all(linha)]
-    valem = [await conferir(*linha) == VALE for linha in parceiros]
+    valem = [await conferir(do_parceiro, a_senha) == VALE for do_parceiro, a_senha in parceiros]
     lugares.append(("parceiros com a chave deles", f"{len(parceiros)}, e valem {sum(valem)}"))
     lugares.append(("parceiros com a sua chave de antes", str(sum(tuple(linha) == de_antes for linha in parceiros))))
     return lugares
