@@ -625,6 +625,12 @@ Cada lição: o que aconteceu, como foi resolvido e a regra para as próximas.
     robô para o rótulo fora da lista da plataforma. **Regra:** a conta que o site mostra é comparada com o que foi lido, e a diferença diz
     que há algo escondido, antes de a aula ganhar o check. O botão que abre e fecha é tocado uma vez, pelo id dele, com a tela de depois
     provando que abriu, e o do pé da página espera a rolagem, porque ali não dá para ver.
+110. **A página que some da leitura e continua na foto (02/01/2027, 8h56).** No mesmo site, com as respostas abertas, os comentários passaram de duas
+    telas, e dali em diante a leitura veio vazia, com a foto certa: 10 comentários à vista, 6 lidos. A caixa de fora da página tem a altura de uma
+    tela, e os comentários passam dela: quando a rolagem tira a caixa da tela, o Android dá como invisível tudo o que está dentro. O texto das aulas,
+    que acaba antes disso, veio inteiro. **Regra:** página vazia na leitura depois de uma rolagem, com a foto cheia, não é o fim da página: o resto se
+    lê nas fotos. E a lista só carrega 10 comentários no celular: os outros, só com o site no modo computador, que se testa com a gravação parada,
+    porque ele pode valer para o site inteiro.
 
 ## O que deu certo e vale repetir
 
