@@ -211,6 +211,32 @@ def test_a_frase_mais_comprida_em_duas_falas_cabe_em_cada_cena(cena, tmp_path):
     assert feita.frase.de >= 140 and feita.frase.ate <= embaixo, (cena, feita.frase.de, feita.frase.ate)
 
 
+@pytest.mark.parametrize("cena", cena_da_frase.CENAS)
+def test_a_frase_nunca_encosta_na_seta_do_app(cena, tmp_path):
+    """
+    A seta entra aos 2,5 s, com a frase ainda na tela, e sobe 40 px com o Rótulo de IA: na geladeira, no climatizador e na tábua, a perna do
+    "g" de "organizado" ficava em cima dela (medido em 01/01/2027).
+    """
+    numpy = pytest.importorskip("numpy")
+    x1, y1, x2, y2 = seta = edicao_video.caixa_das_setinhas(edicao_video.SUBIDA_COM_O_ROTULO_DE_IA)
+    frase = cena_da_frase.partes_da_frase("POV: você tem o quarto de criança organizado")
+    feita, _revela = _desenho(tmp_path, cena, frase=frase, seta=list(seta))
+    letras = numpy.asarray(feita.frase.mascara_forte) > 90
+    linhas, colunas = numpy.nonzero(letras)
+    y, x = (linhas + feita.frase.y_da_forte) / videos.ESCALA, (colunas + feita.frase._x_de(letras.shape[1])) / videos.ESCALA
+    assert not ((x > x1) & (x < x2) & (y > y1) & (y < y2)).any() and feita.frase.de >= 140
+
+
+def test_a_frase_so_sobe_quando_encostaria_na_seta(tmp_path):
+    frase = cena_da_frase.partes_da_frase("POV: você tem o quarto de criança organizado")
+    alta = edicao_video.caixa_das_setinhas(edicao_video.SUBIDA_COM_O_ROTULO_DE_IA)
+    no_lugar = _desenho(tmp_path, "geladeira", frase=frase)[0].frase.de
+    assert no_lugar - 60 < _desenho(tmp_path, "geladeira", frase=frase, seta=list(alta))[0].frase.de < no_lugar - 20
+    # A que não chega nela, e a seta toda acima da frase, não mudam nada.
+    curta = {seta: _desenho(tmp_path, "geladeira", seta=seta)[0].frase.de for seta in (None, tuple(alta), (69, 100, 234, 200))}
+    assert len(set(curta.values())) == 1
+
+
 def test_por_que_o_video_vai_sem_a_cena():
     porque = cena_da_frase.por_que_nao
     textos = {"gancho": FRASE, "lugar": "alto"}
@@ -2364,6 +2390,23 @@ def test_o_comeco_baixinho_da_musica_nao_deixa_buraco_no_video(tmp_path):
     assert max(buraco[3:5]) < -40 and min(corrido[:9]) > -32
     assert antes == pytest.approx(1.5, abs=0.02) and depois == pytest.approx(1.5 + batida, abs=0.02)
     assert corrido[6:12] == pytest.approx(buraco[6:12], abs=0.5)        # da batida em diante, o vídeo é o mesmo
+
+
+def test_a_cena_sabe_onde_a_seta_do_app_fica(monkeypatch, tmp_path, banco):
+    """A seta sobe com o Rótulo de IA, e a cena recebe o lugar dela, também no Editar ✏️; no vídeo sem a seta, nenhum (01/01/2027)."""
+    lugares = []
+    _de_mentira(monkeypatch, None)
+    monkeypatch.setattr(edicao_video, "editar_2", lambda *a, **k: ("", {"textos": [], "legendas": 0}))
+    monkeypatch.setattr(edicao_video, "_a_cena_da_frase",
+                        lambda *a, seta="não veio", **k: lugares.append(seta) or dict(CENA, cena="luz", frase=FRASE))
+    destino, anotado = str(tmp_path / "r.mp4"), {}
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vestido")
+    edicao_video.editar_para_postar("v.mp4", b"foto", destino, "Vestido", rotulo_de_ia=True, anotar=anotado)
+    edicao_video.refazer_para_postar("v.mp4", b"foto", destino, anotado["refazer"])
+    alta = edicao_video.caixa_das_setinhas(edicao_video.SUBIDA_COM_O_ROTULO_DE_IA)
+    assert lugares == [edicao_video.caixa_das_setinhas(0), alta, alta]
+    escolhas = dict(edicao_video.escolhas_do_painel(), setinhas=False)
+    assert edicao_video._lugar_da_seta(escolhas, True) is None
 
 
 def test_a_edicao_escolhe_o_som_da_foto_do_comeco(monkeypatch, tmp_path, banco):

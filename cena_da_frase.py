@@ -1130,13 +1130,14 @@ def desenhar(plano, destino, espera=LIMITE_DO_DESENHO):
     return ""
 
 
-def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=0.0, nome="", tira=None):
+def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=0.0, nome="", tira=None, seta=None):
     """
     A cena pronta na pasta, para o videos.com_foto_e_miniatura: {"video", "som", "segundos", "revela", "cena", "frase"}, ou o
     porquê fixo (texto) de ela não sair. quadro: o 1º quadro do vídeo na tela (PNG); cor: a do produto (RGB); centro: onde o
     produto está (px de 720x1280); base: a música da cena (_comando_do_som); da_foto: os segundos da foto do começo, que o som
     da cena cobre também, antes dela ("desde_a_foto"); nome: o do produto, que diz se o farol é o de um carro (de_carro) e se a água é a de
-    uma piscina (de_piscina), e se o aparelho é um ar-condicionado (so_de_ar); tira: a do calçado aberto, pela IA (de_dedo).
+    uma piscina (de_piscina), e se o aparelho é um ar-condicionado (so_de_ar); tira: a do calçado aberto, pela IA (de_dedo); seta: o lugar da
+    seta vermelha do app (x1, y1, x2, y2, em px de 720x1280), em que a frase nunca encosta.
     """
     if not quadro_serve(quadro):
         return QUADRO_RUIM
@@ -1148,7 +1149,7 @@ def fazer(quadro, frase, cena, pasta, cor=None, centro=None, base=None, da_foto=
     do_que_e = {FAROL: ("carro", de_carro(nome, frase)), AGUA: ("piscina", de_piscina(nome, frase)),
                 PALMILHA: ("dedo", de_dedo(nome, tira)), CLIMATIZADOR: ("so_de_ar", so_de_ar(nome))}.get(cena, ("", False))
     porque = desenhar({"quadro": caminho, "cena": cena, "cor": list(cor) if cor else None, "centro": list(centro) if centro else None,
-                       "frase": partes_da_frase(frase), "revela": revela, "duracao": duracao,
+                       "frase": partes_da_frase(frase), "revela": revela, "duracao": duracao, "seta": list(seta) if seta else None,
                        **({do_que_e[0]: True} if do_que_e[1] else {})}, video)
     if porque:
         return porque

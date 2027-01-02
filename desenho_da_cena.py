@@ -151,6 +151,10 @@ MEIO_NA_CONVERSA = 340                  # o dela no balão: o da resposta fica e
 # dentro dos riscos dos minutos; e a do paletó, a de dentro da gola.
 LARGURA_DA_FRASE, LARGURA_NO_LIVRO, LARGURA_NA_PORTA, LARGURA_NO_MOSTRADOR, LARGURA_NO_PALETO = 580, 528, 482, 474, 440
 LARGURA_NO_CAMARIM = 452                # dentro do vidro do espelho
+# A frase nunca encosta na seta vermelha do app, que entra com ela ainda na tela: a parte forte que desceria até ela sobe, com esta folga
+# (px). Com o Rótulo de IA, a seta fica mais alta, e a frase de três linhas encostava nela, conforme a cena, em até 22 de 43 frases de
+# verdade (medido em 01/01/2027).
+FOLGA_DA_SETA = 8
 LETRA_DA_FORTE, MENOR_DA_FORTE = 100, 58
 LETRA_DO_MEIO, MENOR_DO_MEIO = 55, 42
 LETRA_DE_CIMA = 21
@@ -277,6 +281,19 @@ class Frase:
             self._por("resposta", _com_as_sombras(mascara, letra_dela, ((2.4, 2, 0.6), (13, 3, 0.7)), sombra),
                       E * (self.ate - LETRA_DA_RESPOSTA * 0.26) - linha_de_base)
             self._digitada(frase["resposta"], letra, larga_dela, E * (self.ate - LETRA_DA_RESPOSTA * 0.26), E * LETRA_DA_RESPOSTA)
+
+    def sobre_a_seta(self, seta):
+        """Quantos px a frase tem de subir para a parte forte não encostar na seta do app (x1, y1, x2, y2, na tela menor); 0 sem encostar."""
+        if not seta:
+            return 0
+        x1, y1, x2, y2 = seta
+        letras = np.asarray(self.mascara_forte) > 90
+        x = self._x_de(letras.shape[1])
+        na_coluna = letras[:, max(0, round(E * (x1 - FOLGA_DA_SETA) - x)):max(0, round(E * (x2 + FOLGA_DA_SETA) - x))]
+        linhas = np.flatnonzero(na_coluna.any(axis=1))
+        if not len(linhas) or (self.y_da_forte + linhas[0]) / E >= y2:
+            return 0
+        return max(0, math.ceil((self.y_da_forte + linhas[-1]) / E - (y1 - FOLGA_DA_SETA)))
 
     def _digitada(self, texto, letra, largura, linha_de_base, alta):
         x = (LARGURA - math.ceil(largura)) / 2 if self.esquerda is None else E * self.esquerda
@@ -1176,6 +1193,9 @@ class Cena:
             na_barra["esquerda"] = (desenho_da_conversa.DIREITA - desenho_da_conversa.FOLGA_DOS_LADOS
                                     - max(linha["larga"] for linha in medida.digitadas))
         self.frase = Frase(partes, self.revela, meio, larga, tinta, **na_barra)
+        sobe = self.frase.sobre_a_seta(plano.get("seta"))
+        if sobe:
+            self.frase = Frase(partes, self.revela, meio - sobe, larga, tinta, **na_barra)
         self.fogos = desenho_dos_fogos.Fogos(self.revela, E * self.frase.de, E * self.frase.ate) if self.cena == FOGOS else None
         self.onda = desenho_da_onda.Onda(self.revela) if self.cena == ONDA else None
         self.viseira = desenho_da_viseira.Viseira(self.revela, self.quadro) if self.cena == VISEIRA else None

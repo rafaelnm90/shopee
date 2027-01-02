@@ -6026,12 +6026,18 @@ def _so_a_voz(video):
     return estilos_da_edicao.sem_nada_por_baixo(video, _palavras_do_som(video))
 
 
-def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, plano=None, qual="", da_foto=None):
+def _lugar_da_seta(escolhas, rotulo_de_ia):
+    """A caixa da seta vermelha no vídeo que vai com ela (caixa_das_setinhas), já com a subida do Rótulo de IA; None no que vai sem."""
+    return caixa_das_setinhas(SUBIDA_COM_O_ROTULO_DE_IA if rotulo_de_ia else 0) if escolhas["setinhas"] else None
+
+
+def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, plano=None, qual="", da_foto=None, seta=None):
     """
     A cena da frase do começo do vídeo (cena_da_frase.fazer), na pasta; None, com o porquê no registro, quando ela não sai, e
     a frase volta ao lugar dela, por cima do vídeo. musica: a nossa que vai nele por baixo da fala; mudo: a nossa toca do
     começo ao fim dele, e a cena leva só o som da revelação; plano: o do estilo, quando o corpo é dele; qual: a cena já
-    escolhida (o Editar ✏️); da_foto: os segundos da foto do começo, que o som dela cobre também (sem eles, SEGUNDOS_DA_FOTO).
+    escolhida (o Editar ✏️); da_foto: os segundos da foto do começo, que o som dela cobre também (sem eles, SEGUNDOS_DA_FOTO);
+    seta: o lugar da seta (_lugar_da_seta), em que a frase nunca encosta.
     """
     import estilos_da_edicao
     try:
@@ -6043,7 +6049,7 @@ def _a_cena_da_frase(video, textos, produto, cor, pasta, musica="", mudo=False, 
         da_foto = 0.0 if mudo else SEGUNDOS_DA_FOTO if da_foto is None else da_foto
         base = None if mudo else _musica_da_cena(video, textos, musica, plano, da_foto + duracao, pasta)
         feita = cena_da_frase.fazer(quadro, frase, cena, pasta, cor=cor, centro=onde, base=base, da_foto=da_foto if base else 0.0,
-                                    nome=produto, tira=textos.get("tira"))
+                                    nome=produto, tira=textos.get("tira"), seta=seta)
     except Exception as e:
         logger.warning(f"⚠️ [Edição] A cena da frase deu erro: {type(e).__name__}")
         feita = cena_da_frase.SEM_O_DESENHO
@@ -6467,7 +6473,8 @@ def editar_para_postar(video, foto, destino, produto="", avisos=False, outras_fo
     etapas.feita("capa")
     if vai_a_cena:
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
-        cena = _a_cena_da_frase(video, textos, produto, cor, pasta_da_cena, baixinha, bool(musica), plano)
+        cena = _a_cena_da_frase(video, textos, produto, cor, pasta_da_cena, baixinha, bool(musica), plano,
+                                seta=_lugar_da_seta(escolhas, rotulo_de_ia))
         etapas.feita("cena")
     # A foto do começo com som (_som_da_foto): o da cena já a cobre, e a nossa música, quando é o som do vídeo, também.
     som_da_abertura = videos.NO_CORPO if corpo_da_skill and som_da_capa else None
@@ -6741,7 +6748,7 @@ def refazer_para_postar(video, foto, destino, guardado, outras_fotos=(), lado=No
     if (guardado or {}).get("cena") and textos.get("gancho") and not da_skill and not avisos:
         pasta_da_cena = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
         cena = _a_cena_da_frase(video, textos, "", cor, pasta_da_cena, baixinha, mudo=bool(musica), qual=guardado["cena"],
-                                da_foto=segundos)
+                                da_foto=segundos, seta=_lugar_da_seta(escolhas, (guardado or {}).get("rotulo_de_ia")))
     som_da_abertura = videos.NO_CORPO if da_skill and guardado.get("som_da_capa") else None
     if textos and not cena and not musica and not da_skill:
         pasta_da_cena = pasta_da_cena or tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(destino)))
