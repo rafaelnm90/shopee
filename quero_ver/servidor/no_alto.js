@@ -6,7 +6,7 @@
 
 import { noServico } from "../publico/js/servicos.js";
 import { ondeVai } from "./como_esta.js";
-import { EM_TEMPO_REAL, MESMA_VEZ, UM_MINUTO, acabouNoRelogio } from "./contagem.js";
+import { DO_CELULAR, EM_TEMPO_REAL, MESMA_VEZ, UM_MINUTO, acabouNoRelogio } from "./contagem.js";
 import { TIRAR, aDaVez, asTres, naTela, tirarDaqui } from "./controle.js";
 import { quandoDesliga } from "./desligar.js";
 import { noControle } from "./mistura.js";
@@ -21,7 +21,7 @@ import { emEspera, mostrando, naoDizOnde, nomeDoServico, servicoDa } from "./tv.
 const SEM_TOCAR = 60;
 const SERA_QUE_DESLIGOU = 15;
 const APAGADA = 5 * 60;
-/** Com uma TV dela por perto, ele logo aparece: o ajudante não dorme mais que isto. */
+/** Com uma TV que pode estar na mesma casa, o ajudante não dorme mais que isto (o PERTO do Vigia.java): ligada, ele logo aparece. */
 const PERTO = 5 * 60;
 /** Quem volta à tela inicial pode estar só trocando de aplicativo, e a TV em pausa põe a de descanso por cima: por este tempo, ele continua lá. */
 const TROCANDO_DE_APLICATIVO = 5 * UM_MINUTO;
@@ -129,7 +129,7 @@ export function porNoAlto(resposta, vez) {
   const jaDiz = controle && teclas && !acabouNoRelogio(vendo);
   const comOsDois = { ...resposta, controle, fixo: resposta.fixo && !jaDiz ? aviso : null };
   if (resposta.espera) return comOsDois;
-  if (!controle) return { ...comOsDois, dormir: rodada.some(({ erro }) => !erro) ? Math.min(resposta.dormir, PERTO) : resposta.dormir };
+  if (!controle) return { ...comOsDois, dormir: rodada.some(({ erro }) => !DO_CELULAR.includes(erro)) ? Math.min(resposta.dormir, PERTO) : resposta.dormir };
   const { tocando } = rodada.find(({ tv }) => tv === controle.tv);
   return { ...comOsDois, espera: tocando ? EM_TEMPO_REAL : SEM_TOCAR, apagada: APAGADA };
 }

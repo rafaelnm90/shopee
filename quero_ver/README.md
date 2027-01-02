@@ -164,9 +164,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   e, com os controles do vídeo na tela, o nome, o episódio e o ponto. O nome some com eles: dali em diante, vale o tempo em que o
   aplicativo toca. Um cartaz do catálogo ou um horário da grade dos canais não valem.
 - 26/12/2026: "para ele pegar o filme ou a série de forma automática, o aplicativo do ajudante [tem que] estar aberto?" Não: fechado,
-  ele acorda sozinho de 15 em 15 minutos, com alguma demora quando o celular está quieto. Mas há celulares, como os da Xiaomi, que
-  fecham à força o aplicativo que não conhecem e apagam a hora marcada. Aberto de novo, ele a marca outra vez, e, se ficou parado
-  por mais de 45 minutos além dela, diz por quanto tempo e que ajuste falta no celular. Com o celular desligado, não conta.
+  ele acorda sozinho de 15 em 15 minutos e, da versão 21 em diante, de 5 em 5 no Wi-Fi de uma TV dele, com alguma demora quando o
+  celular está quieto. Mas há celulares, como os da Xiaomi, que fecham à força o aplicativo que não conhecem e apagam a hora marcada.
+  Aberto de novo, ele a marca outra vez, e, se ficou parado por mais de 45 minutos além dela, diz por quanto tempo e que ajuste falta
+  no celular. Com o celular desligado, não conta.
 - 26/12/2026, com o print do sorteio no Dragon Ball Super: Beerus: "em anime tem muito isso, temos séries na qual tem uma série
   segunda que seria continuação da outra [...] e além [também] filmes, que são continuações das séries, teria como colocar isso?
   Se tiver filmes e séries colocar a ordem correta?" e, com o Duna, "sempre [que] tiver filme, série, desenho misturado de uma
@@ -425,10 +426,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   assim, aqui na notificação, e ficasse sempre em cima, fixado, para eu poder dar pause ou não". Por isso, da versão 21 do ajudante em
   diante, elas ficam no lugar que o Android guarda, no alto de todas, para quem está tocando algo. Quem as esconde com o dedo as tem de
   volta quando acende a tela. Aparecem com qualquer TV dele em uso, também no que não é da lista, com o nome do que passa, onde e, na TV
-  que conta, a barra; no que ele vê da lista, com a imagem do título. Saem quando a TV desliga. Ela pode estar com outra pessoa: ali mesmo
-  há o Não sou eu, que para a conta, e o Tirar daqui, que só tira as teclas, e um botão no cartão da TV as põe de volta. No celular da
-  Xiaomi, as setas são as de trocar de música do próprio Android: pelo que contam os donos deles, as que o aplicativo desenha não aparecem
-  ali ao lado do play.
+  que conta, a barra; no que ele vê da lista, com a imagem do título. Com o Vamos assistir ou o ajudante aberto, é na hora; na TV que ele
+  liga sem passar por aqui, em uns 5 minutos. Saem quando a TV desliga. Ela pode estar com outra pessoa: ali mesmo há o Não sou eu, que
+  para a conta, e o Tirar daqui, que só tira as teclas, e um botão no cartão da TV as põe de volta. No celular da Xiaomi, as setas são as
+  de trocar de música do próprio Android: pelo que contam os donos deles, as que o aplicativo desenha não aparecem ali ao lado do play.
 - 02/01/2027, com o print do cartão de uma TV em que outra pessoa via algo: "a tv está ligada e assistindo isso mas não sou eu, como
   proceder?" Não havia nada a fazer, porque aquilo não estava na lista dele, mas o cartão não dizia. Por isso ele diz sempre se o que passa
   na TV conta e, quando não conta, o porquê: não está na lista, já foi visto ou é outra a TV que se acompanha. No que conta como dele sem

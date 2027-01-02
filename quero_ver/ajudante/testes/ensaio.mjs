@@ -1278,6 +1278,17 @@ if (ligou && TRECHO === "alto") {
     await rolarAte(/^Desliguei (às|à) \d+h\d\d, como você pediu\.$/, 60);
     celular.foto("a TV desligada pelo timer");
   });
+  await parte("com a TV fora da rede, como fica a maioria das desligadas, ele volta a olhar em 5 minutos", async () => {
+    const marcada = () => Number(celular.shell(`run-as ${AJUDANTE} cat shared_prefs/ajudante.xml`).match(/name="hora" value="(\d+)"/)?.[1]) / 1000;
+    /** Daqui a quantos segundos ele acorda. A hora que deixa marcada e o uptime contam desde que o celular ligou. */
+    const falta = () => Math.round(marcada() - parseFloat(celular.shell("cat /proc/uptime")));
+    celular.shell("input keyevent HOME");
+    tv.adb("emu", "redir", "del", "tcp:6466");
+    const antes = marcada();
+    aHoraMarcada();
+    await ate("a hora seguinte é logo", () => marcada() !== antes && falta() > 200 && falta() <= 300 && `em ${falta()} s`, 60);
+    tv.adb("emu", "redir", "add", "tcp:6466:6466");
+  });
 }
 
 if (ligou && TRECHO === "versoes") {

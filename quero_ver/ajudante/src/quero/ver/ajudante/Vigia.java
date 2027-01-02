@@ -36,7 +36,7 @@ final class Vigia {
     private static final long PROCURAR_SOZINHO = 6 * 60 * UM_MINUTO;
     /** E de quanto em quanto tenta, do mesmo Wi-Fi, as que parecem estar em outro. */
     private static final long TENTAR_AS_DE_LONGE = 2 * UM_MINUTO;
-    /** Com uma TV por perto, mesmo desligada, a hora marcada volta logo, em segundos: o controle dela aparece quando a pessoa a ligar. */
+    /** Com uma TV que pode estar nesta casa, a hora marcada volta logo, em segundos: ligada, o controle dela não demora a aparecer. */
     private static final int PERTO = 5 * 60;
     private static final int MAIS_OLHADAS = 500;
     /** Os erros que o servidor conhece pelo nome (SEM_TV, no servidor/ajudante.js). */
@@ -75,7 +75,7 @@ final class Vigia {
             long olhou = SystemClock.elapsedRealtime();
             Long sessao = guardado.sessao();
             List<JSONObject> rodada = asTvs(contexto, guardado, tvs, sozinho);
-            if (sozinho && rodada.stream().noneMatch(Vigia::ligada)) return rodada.stream().allMatch(vista -> vista.has("erro")) ? null : new JSONObject().put("dormir", PERTO);
+            if (sozinho && rodada.stream().noneMatch(Vigia::ligada)) return rodada.stream().anyMatch(Vigia::podeSerDaqui) ? new JSONObject().put("dormir", PERTO) : null;
             porMandar.addAll(rodada);
             while (porMandar.size() > MAIS_OLHADAS) porMandar.remove(0);
             List<JSONObject> apertadas = List.copyOf(teclas);
@@ -188,6 +188,11 @@ final class Vigia {
 
     private static boolean ligada(JSONObject vista) {
         return !vista.has("erro") && vista.optBoolean("ligada", true);
+    }
+
+    /** Se ela pode estar nesta casa. A que não responde, quase sempre, está só desligada: muitas saem da rede junto. */
+    private static boolean podeSerDaqui(JSONObject vista) {
+        return !List.of(SEM_WIFI, OUTRO_WIFI, NAO_CONHECE).contains(vista.optString("erro"));
     }
 
     /** O que cada TV mostra agora, todas com a mesma hora: é por ela que o servidor sabe que são da mesma rodada. */

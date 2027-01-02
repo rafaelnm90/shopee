@@ -167,7 +167,8 @@ test("a TV desligada o tira na hora, e a que não respondeu, só na segunda vez 
   const falhou = await ver(1, { erro: "sem resposta" }, jaEstava(SALA));
   assert.deepEqual([falhou.controle, falhou.fixo, falhou.espera], [undefined, undefined, 15], "fica tudo como está, e o celular pergunta de novo logo");
   const sumiu = await ver(1.25, { erro: "sem resposta" }, jaEstava(SALA, true));
-  assert.deepEqual([sumiu.controle, sumiu.dormir], [null, 900], "sem nenhuma TV por perto, ele dorme o de sempre");
+  assert.deepEqual([sumiu.controle, sumiu.dormir], [null, 300], "a que saiu da rede, quase sempre, está só desligada: ele logo olha de novo");
+  for (const erro of ["outro-wifi", "sem-wifi"]) assert.equal((await ver(1.5, { erro })).dormir, 900, "longe de todas, ele dorme o de sempre");
   await ver(2, tocando(NO_YOUTUBE, "Receita de bolo", 5, 12));
   const apagada = await ver(3, DESLIGADA, jaEstava(SALA));
   assert.deepEqual([apagada.controle, apagada.fixo, apagada.dormir], [null, null, 300]);
