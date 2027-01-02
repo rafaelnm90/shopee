@@ -1075,7 +1075,7 @@ def _comando_do_som(cena, revela, duracao, destino, base=None, desde=0.0):
         elif abs(segue) > 0.5:
             filtro += (f",volume=eval=frame:volume='pow(10\\,{segue:.2f}*min(1\\,max(0\\,(t-{revela:.3f})/"
                        f"{max(0.1, duracao - revela):.3f}))/20)'")
-        filtros += [filtro + "[musica]", videos.abafar_ate(revela, "[musica]", "[base]")]
+        filtros += [filtro + "[musica]", videos.abafar_ate(revela, "[musica]", "[base]", base["arquivo"])]
         vozes += "[base]"
     filtros.append(f"{vozes}amix=inputs={2 if base else 1}:normalize=0:duration=longest,apad=whole_dur={inteiro:.3f},"
                    f"atrim=0:{inteiro:.3f},alimiter=limit={videos.PICO_DO_SOM}:level=disabled[som]")

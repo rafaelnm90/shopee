@@ -4,6 +4,7 @@ escolha da cena, os desenhos, o som e o lugar dela entre a capa e o vídeo. Pedi
 """
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -2250,8 +2251,12 @@ def test_a_cena_vai_entre_a_capa_e_o_video_e_o_que_e_do_video_espera_por_ela():
 
 def test_a_musica_do_video_mudo_vai_abafada_ate_a_imagem_se_revelar():
     _c, filtro = _comando(cena=CENA, com_audio=False, musica="musica_calma.m4a", total=20.0)
-    assert "lowpass=f=480" in filtro and "(t-3.000)" in filtro and "adelay=1500|1500[da_cena]" in filtro
-    assert "[abrindo][da_cena]amix" in filtro
+    assert f"lowpass=f={videos.CORTE_DO_ABAFADO}" in filtro and "(t-3.000)" in filtro and "adelay=1500|1500[da_cena]" in filtro
+    assert "[abrindo][da_cena]amix" in filtro and f"volume='{videos.VOLUME_DO_ABAFADO:.3f}*(1-" in filtro
+    # A música que quase não tem grave vai mais alta na parte abafada.
+    mais = videos.VOLUME_DO_ABAFADO * videos.MAIS_NO_ABAFADO["musica_fofa.m4a"]
+    _c, filtro = _comando(cena=CENA, com_audio=False, musica="midia/musica_fofa.m4a", total=20.0)
+    assert f"volume='{mais:.3f}*(1-" in filtro
     # A cena que ficou sem o som dela não cala a música.
     _c, filtro = _comando(cena=dict(CENA, som=None), com_audio=False, musica="musica_calma.m4a", total=20.0)
     assert "[abrindo]anull[a]" in filtro
@@ -2656,6 +2661,33 @@ def test_a_abertura_mais_comprida_cabe_na_parte_cheia_de_cada_musica_nossa():
         assert comeca - videos.ABERTURA_MAIS_LONGA >= cheia - 0.001
         assert comeca / compasso == pytest.approx(round(comeca / compasso), abs=0.01), musica
     assert videos.comeco_depois_da_abertura("outra.m4a") == 0.0
+
+
+@SEM_FFMPEG
+def test_a_abertura_da_para_ouvir_no_alto_falante_do_celular_em_cada_musica_nossa(tmp_path):
+    # 01/01/2027: abafada abaixo de 480 Hz, a abertura tocava de 7 a 15 LU abaixo do resto no alto-falante de um celular, que quase
+    # não toca abaixo de uns 400 Hz. Agora, no máximo 8,5 abaixo nele e nunca mais de 3 acima num fone de ouvido.
+    from concurrent.futures import ThreadPoolExecutor
+    pasta = os.path.join(os.path.dirname(os.path.abspath(videos.__file__)), "midia")
+    celular = "highpass=f=420:p=2,"
+
+    def volume(som, de, ate, antes=""):
+        saida = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", som, "-af", f"atrim={de}:{ate},{antes}ebur128", "-f", "null",
+                                "-"], capture_output=True, text=True).stderr
+        return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", saida)[-1])
+
+    def medir(musica):
+        arquivo, som = os.path.join(pasta, musica), str(tmp_path / f"{musica}.wav")
+        comeca = videos.comeco_depois_da_abertura(arquivo) - 3.6
+        filtro = (f"[0:a]aresample=44100,aformat=channel_layouts=stereo,atrim={comeca:.3f}:{comeca + 13.6:.3f},asetpts=PTS-STARTPTS[m];"
+                  + videos.abafar_ate(3.6, "[m]", "[s]", arquivo))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", arquivo, "-filter_complex", filtro, "-map", "[s]", som], check=True)
+        return musica, volume(som, 0, 3.5) - volume(som, 3.8, 13.6), volume(som, 0, 3.5, celular) - volume(som, 3.8, 13.6, celular)
+
+    with ThreadPoolExecutor(4) as varias:
+        medidas = list(varias.map(medir, sorted(videos.MUSICA_CHEIA)))
+    assert [m for m, inteiro, _celular in medidas if inteiro > 3.0] == []
+    assert [(m, round(no_celular, 1)) for m, _inteiro, no_celular in medidas if no_celular < -8.5] == []
 
 
 def test_com_alguem_falando_a_abertura_leva_a_musica_do_video_sem_a_voz(monkeypatch, banco, tmp_path):

@@ -507,17 +507,25 @@ def _fora_dos_trechos(trechos):
 
 
 # A música que "abre": até um instante, só os graves dela, como de trás de uma porta; dali em diante, inteira (a cena da
-# frase do começo, cena_da_frase.py).
-CORTE_DO_ABAFADO, VOLUME_DO_ABAFADO = 480, 1.25         # Hz e vezes
+# frase do começo, cena_da_frase.py). O alto-falante de um celular quase não toca abaixo de uns 400 Hz: com o corte em 480 Hz, os 3
+# primeiros segundos do vídeo iam de 7 a 15 LU abaixo do resto nele, quase mudos (medido nas 11 músicas em 01/01/2027). Com ele em
+# 700 Hz, um pouco mais alta, a abertura fica de 2 a 8 abaixo: continua abafada, e dá para ouvir.
+CORTE_DO_ABAFADO, VOLUME_DO_ABAFADO = 700, 1.4          # Hz e vezes
+# As nossas que ainda perdem mais, porque quase tudo nelas fica acima do corte: o chiado da bateria e o som fininho.
+MAIS_NO_ABAFADO = {"musica_animada.m4a": 1.3, "musica_energia.m4a": 1.25, "musica_fofa.m4a": 1.25}       # vezes
 ABRIR_EM = 0.14                                         # s
 
 
-def abafar_ate(desde, entrada, saida):
-    """Os filtros que levam o som da entrada ("[a]") à saída ("[b]"): abafado até o segundo desde e aberto depois."""
+def abafar_ate(desde, entrada, saida, musica=""):
+    """
+    Os filtros que levam o som da entrada ("[a]") à saída ("[b]"): abafado até o segundo desde e aberto depois. musica: o arquivo
+    dele, para o volume da parte abafada das nossas (MAIS_NO_ABAFADO).
+    """
+    volume = VOLUME_DO_ABAFADO * MAIS_NO_ABAFADO.get(os.path.basename(musica or ""), 1.0)
     aberto, marca = f"min(1\\,max(0\\,(t-{desde:.3f})/{ABRIR_EM}))", saida.strip("[]")
     return (f"{entrada}asplit=2[{marca}_a][{marca}_b];[{marca}_a]volume=eval=frame:volume='{aberto}'[{marca}_c];"
             f"[{marca}_b]lowpass=f={CORTE_DO_ABAFADO},lowpass=f={CORTE_DO_ABAFADO},"
-            f"volume=eval=frame:volume='{VOLUME_DO_ABAFADO}*(1-{aberto})'[{marca}_d];"
+            f"volume=eval=frame:volume='{volume:.3f}*(1-{aberto})'[{marca}_d];"
             f"[{marca}_c][{marca}_d]amix=inputs=2:normalize=0:duration=first{saida}")
 
 
@@ -674,7 +682,7 @@ def comando_foto_e_miniatura(foto, video, destino, segundos, miniatura, centro, 
                    f"afade=t=out:st={max(0.0, total - SAIDA_DA_MUSICA):.3f}:d={SAIDA_DA_MUSICA}{'[inteira]' if cena else '[a]'}")
         if cena:
             # A música vai abafada na capa e na cena, e abre no instante em que a imagem se revela.
-            filtro += ";" + abafar_ate(segundos + float(cena["revela"]), "[inteira]", "[abrindo]") + (
+            filtro += ";" + abafar_ate(segundos + float(cena["revela"]), "[inteira]", "[abrindo]", musica) + (
                 f";[abrindo][da_cena]amix=inputs=2:normalize=0:duration=first,alimiter=limit={PICO_DO_SOM}:level=disabled[a]"
                 if cena.get("som") else ";[abrindo]anull[a]")
         saida += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
