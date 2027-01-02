@@ -4,7 +4,7 @@ estão dentro dessa aba [...] aprendendo e em certas situações as vezes até r
 
 A aba é uma pasta do próprio Telegram: o grupo ou o canal que ele põe nela entra na leitura seguinte, e o que ele tira sai, sem lista
 nenhuma no código. A conta principal lê, só lendo e sem marcar nada como lido, o que chegou em cada um desde a última leitura; na primeira,
-desde a marca de "Mensagens não lidas" do aplicativo (pedido dele, 0h20). Fica de fora o que enche e não ensina: os bots, a mesma propaganda
+desde a marca de "Mensagens não lidas" do aplicativo (pedido dele, 0h15). Fica de fora o que enche e não ensina: os bots, a mesma propaganda
 repetida, o convite de outro grupo e o post de oferta, que só é contado, com os mais vistos. O que fica é a conversa de gente, com a
 resposta ao lado da pergunta, e os avisos de quem manda no lugar. As conversas com pessoas que estiverem na aba não são lidas. Os canais e
 grupos do próprio Rafael já vêm no olhar, e os dos cursos, no grupos_dos_cursos.
