@@ -1,5 +1,7 @@
 package quero.ver.ajudante;
 
+import static java.util.Map.entry;
+
 import android.content.Context;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -7,17 +9,24 @@ import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import quero.ver.ajudante.tv.Tecla;
 
 /** As peças de que a tela do ajudante é feita, com as cores e a letra do Quero Ver. */
 final class Pecas {
-    private static final Map<Tecla, Integer> DESENHOS = Map.of(Tecla.VOLTAR, R.drawable.voltar, Tecla.TOCAR, R.drawable.tocar, Tecla.PAUSAR, R.drawable.pausar,
-            Tecla.TROCAR, R.drawable.trocar, Tecla.ADIANTAR, R.drawable.adiantar);
+    /** O das quatro setas é um só, que se vira. */
+    private static final Map<Tecla, Integer> DESENHOS = Map.ofEntries(entry(Tecla.VOLTAR, R.drawable.voltar), entry(Tecla.TOCAR, R.drawable.tocar), entry(Tecla.PAUSAR, R.drawable.pausar),
+            entry(Tecla.TROCAR, R.drawable.trocar), entry(Tecla.ADIANTAR, R.drawable.adiantar), entry(Tecla.CIMA, R.drawable.cima), entry(Tecla.BAIXO, R.drawable.cima),
+            entry(Tecla.ESQUERDA, R.drawable.cima), entry(Tecla.DIREITA, R.drawable.cima), entry(Tecla.SAIR, R.drawable.sair), entry(Tecla.INICIO, R.drawable.inicio),
+            entry(Tecla.MAIS, R.drawable.mais), entry(Tecla.MENOS, R.drawable.menos), entry(Tecla.MUDO, R.drawable.mudo), entry(Tecla.LIGAR, R.drawable.ligar));
 
     private final Context contexto;
 
@@ -54,6 +63,29 @@ final class Pecas {
         botao.setStateListAnimator(null);
         botao.setOnClickListener(ela -> acao.run());
         return botao;
+    }
+
+    /** Uma chave de ligar e desligar com o nome dela ao lado, de uma ponta à outra da linha. */
+    Switch chave(String rotulo, boolean ligada, Consumer<Boolean> acao) {
+        Switch chave = new Switch(contexto);
+        vestir(chave, rotulo, 18, 650, R.color.texto);
+        chave.setMinHeight(dp(48));
+        chave.setSwitchPadding(dp(14));
+        chave.setChecked(ligada);
+        chave.setOnCheckedChangeListener((ela, agora) -> acao.accept(agora));
+        return chave;
+    }
+
+    /** Uma tecla do controle da TV, só com o desenho, a tantos dp da beirada do fundo. O rótulo é para quem não vê a tela. */
+    ImageButton tecla(Tecla qual, String rotulo, int cor, int fundo, int folga) {
+        ImageButton tecla = new ImageButton(contexto);
+        tecla.setImageResource(desenhoDa(qual));
+        tecla.setImageTintList(contexto.getColorStateList(cor));
+        tecla.setBackgroundResource(fundo);
+        tecla.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        tecla.setPadding(dp(folga), dp(folga), dp(folga), dp(folga));
+        tecla.setContentDescription(rotulo);
+        return tecla;
     }
 
     private void vestir(TextView peca, CharSequence dizeres, int tamanho, int peso, int cor) {

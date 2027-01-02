@@ -13,7 +13,6 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageButton;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Switch;
@@ -200,14 +199,7 @@ final class Cartao extends LinearLayout {
         Tecla tecla = Tecla.de(qual.optString("tecla"));
         if (tecla == null) return;
         boolean doMeio = !tecla.anda();
-        ImageButton botao = new ImageButton(getContext());
-        botao.setImageResource(Pecas.desenhoDa(tecla));
-        botao.setImageTintList(getContext().getColorStateList(doMeio ? R.color.tinta : R.color.texto));
-        botao.setBackgroundResource(doMeio ? R.drawable.controle_aceso : R.drawable.controle);
-        botao.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int folga = pecas.dp(doMeio ? 18 : 15);
-        botao.setPadding(folga, folga, folga, folga);
-        botao.setContentDescription(qual.optString("rotulo"));
+        ImageButton botao = pecas.tecla(tecla, qual.optString("rotulo"), doMeio ? R.color.tinta : R.color.texto, doMeio ? R.drawable.controle_aceso : R.drawable.controle, doMeio ? 18 : 15);
         botao.setOnClickListener(ele -> {
             ele.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             if (doMeio) {

@@ -174,14 +174,14 @@ final class Vigia {
     }
 
     /**
-     * As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, o que a pessoa lhes deu, o do Wi-Fi delas e, das que o
-     * contam, os aplicativos que têm, {código: nome}, para ele saber qual abrir.
+     * As TVs, como o servidor as recebe: o nome na rede, por que ele as reconhece, o que a pessoa lhes deu, o do Wi-Fi delas, se é para
+     * perguntar antes de marcar o que passa nelas e, das que o contam, os aplicativos que têm, {código: nome}, para ele saber qual abrir.
      */
     private static JSONArray quais(List<JSONObject> tvs) throws JSONException {
         JSONArray quais = new JSONArray();
         for (JSONObject tv : tvs) {
             JSONObject esta = new JSONObject().put("tv", tv.optString("nome")).put("tipo", tv.optString("tipo")).put("apelido", tv.optString("apelido"));
-            quais.put(esta.put("wifi", Guardado.wifi(tv)).put("aplicativos", tv.optJSONObject("aplicativos")));
+            quais.put(esta.put("wifi", Guardado.wifi(tv)).put("perguntar", tv.optBoolean("perguntar")).put("aplicativos", tv.optJSONObject("aplicativos")));
         }
         return quais;
     }
@@ -353,14 +353,24 @@ final class Vigia {
             for (JSONObject tv : guardado.asQueOlha()) {
                 if (wifi == null || !tv.optString("nome").equals(nome)) continue;
                 Tv.de(tv, wifi, guardado.identidade()).apertar(tecla, vezes);
-                if (tecla.daPausa()) teclas.add(new JSONObject().put("tv", nome).put("acao", tecla.nome()).put("em", System.currentTimeMillis()));
-                if (tecla == Tecla.TROCAR && !pausadas.remove(nome)) pausadas.add(nome);
+                apertou(nome, tecla);
                 return true;
             }
-        } catch (IOException | GeneralSecurityException | JSONException e) {
+        } catch (IOException | GeneralSecurityException e) {
             Log.w(REGISTRO, "a TV não atendeu à tecla: " + e);
         }
         return false;
+    }
+
+    /** Uma tecla que já foi à TV, pelo cartão, pelas notificações ou pelo controle inteiro. */
+    static void apertou(String nome, Tecla tecla) {
+        if (tecla == Tecla.TROCAR && !pausadas.remove(nome)) pausadas.add(nome);
+        if (!tecla.daPausa()) return;
+        try {
+            teclas.add(new JSONObject().put("tv", nome).put("acao", tecla.nome()).put("em", System.currentTimeMillis()));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Se a TV pode estar nesta casa com outro endereço: a que não respondeu no dela ou, sem nenhuma outra ligada, a que parece de outra rede, porque o roteador pode ser novo. */

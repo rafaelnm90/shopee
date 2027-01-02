@@ -32,6 +32,7 @@ import { disseAoDesligar } from "./desligar.js";
 import { chegouOEndereco } from "./entrega.js";
 import { conferirEpisodios } from "./episodios_novos.js";
 import { lerAFoto, verATela } from "./foto.js";
+import { oVolume } from "./infravermelho.js";
 import { comecarMistura, seguirMistura, soEste } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
 import { cuidarDasSaidas } from "./saidas.js";
@@ -557,6 +558,9 @@ async function atender(pedido, ambiente, aplicativo) {
       await exigirAjudante(pedido, banco);
       await disseAoDesligar(banco, segredos(banco), await corpoDo(pedido));
       return responder({ ok: true });
+    case "POST /api/ajudante/volume":
+      await exigirAjudante(pedido, banco);
+      return responder(await oVolume(banco, await corpoDo(pedido)));
     case "POST /api/ajudante/depurou":
       await exigirAjudante(pedido, banco);
       await anotarADepuracao(banco, await corpoDo(pedido));

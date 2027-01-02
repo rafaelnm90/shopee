@@ -483,7 +483,17 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - do que vai para Já vi, o app pergunta se ele gostou: num recado da tela inicial e, quando quem marcou foi o ajudante, no aviso do
     celular. É só do último que ele viu, por três dias, e a resposta ou o X encerram: marcar vários de uma vez não vira um questionário.
     O Gostei e o Não gostei ficam também na ficha do que ele viu ou começou. As sugestões saem primeiro do que ele gostou e fogem do que
-    se parece com o que não gostou. O sorteio não muda: quem escolheu o que está na lista foi ele.
+    se parece com o que não gostou. O sorteio não muda: quem escolheu o que está na lista foi ele;
+  - da versão 22 do ajudante em diante, o cartão de cada TV abre o controle remoto inteiro dela, para quando o de verdade some: ligar e
+    desligar, as setas em volta do OK, voltar, início, o volume e as teclas do vídeo, numa tela só. Com o dedo parado, as setas e o volume
+    se repetem, e os botões de volume do celular mexem no da TV. O Fire TV não tem volume, que é da TV em que ele está: aí quem mexe é o
+    infravermelho do celular, como no controle do próprio Fire TV. A marca da TV, o Fire TV às vezes sabe; quando não, a pessoa toca nas da
+    lista até o volume subir, e a que valeu fica guardada. A LG desligada só volta pelo botão dela, e por isso não tem o controle.
+- No mesmo dia: "e como faria no caso do programa q foi visto mas q não era eu q estava vendo a tv cadastrada". O Não sou eu, no cartão e
+  nas notificações, resolve o que está passando, e o Não era eu, o que já foi marcado. Para a TV que mais gente usa, da versão 22 do
+  ajudante em diante, os ajustes de cada uma têm a chave Perguntar antes de marcar, desligada de início. Com ela, o que passa ali só vai
+  para Já vi depois de ele dizer que era ele, na hora ou no fim. O que ele mesmo põe pelo Vamos assistir continua marcando sozinho, com os
+  episódios seguintes, e o Sou eu vale até o título mudar. Quem toca em Não sou eu fica sabendo dela no cartão.
 
 ## Onde fica cada coisa
 
@@ -520,6 +530,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   em tempo real, com os passos para a pessoa ligar a depuração da Google TV e o que dizer conforme o que acontecer.
 - `servidor/no_alto.js`: o controle da TV no alto das notificações do celular, da versão 21 do ajudante em diante: de que TV ele é, o que
   mostra, se a pessoa o tirou dali e de quanto em quanto tempo olhar só por causa dele.
+- `servidor/infravermelho.js`: o volume da TV em que um Fire TV está encaixado: os toques do infravermelho de cada marca, com a fonte dos
+  códigos, e qual delas a TV parece ser. Marca nova entra aqui, sem outra versão do ajudante.
 - `servidor/desligar.js`: o timer que desliga a TV, também da 21 em diante: as opções no cartão dela, quando mandar o celular desligá-la e o
   que dizer antes e depois. O de cada TV fica na gaveta `desligar` dos `segredos`.
 - `servidor/a_fundo.js`: o aplicativo da Fire TV, ou da Google TV com a depuração ligada, que não conta o que toca. O que o ajudante deve
@@ -614,7 +626,9 @@ O mesmo código (`publico/`) abre de dois jeitos:
   manda abrir nele. Na LG, ele faz os pedidos que o servidor escreve, de uma lista curta que ele mesmo confere. Na tela do ajudante
   (`Tela.java`), cada TV é um `Cartao.java`, que mostra o que o servidor manda, e o `Cartoes.java` os separa, as de perto e as outras. O
   `Olheiro.java` é o serviço que olha as TVs com ela fechada, enquanto há o que acompanhar ou o controle no alto das notificações, que é o
-  do `Controle.java`: para o Android, um tocador de música, com as teclas da TV. O `quero_ver_ajudante.yml`, no GitHub, confere a Google
+  do `Controle.java`: para o Android, um tocador de música, com as teclas da TV. O controle remoto inteiro é o `ControleRemoto.java`: a
+  conversa com a TV fica aberta enquanto ele está à vista (`tv/Toques.java`), para cada toque chegar na hora, e o volume da TV em que um
+  Fire TV está vai pelo `Volume.java`, o infravermelho do celular. O `quero_ver_ajudante.yml`, no GitHub, confere a Google
   TV com uma TV e um celular emulados, e a Fire TV com a depuração de um Android emulado; a LG e a Samsung, só com TVs de mentira escritas
   pelo protocolo delas. O `quero_ver_menus_da_tv.yml` anda pelos menus de TVs emuladas, em português, e confere cada nome que os passos do
   Ver em tempo real dizem. Em `pronto/` fica a versão assinada, a que vai para os celulares.

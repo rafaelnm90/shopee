@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O OK do controle, amarelo como o botão principal do Quero Ver. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#40150f38">
+    <item>
+        <shape android:shape="oval"><solid android:color="@color/amarelo" /></shape>
+    </item>
+</ripple>

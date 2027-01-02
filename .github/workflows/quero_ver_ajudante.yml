@@ -74,6 +74,9 @@ jobs:
           sleep 30
       - name: O caminho inteiro, de baixar a desligar
         run: node quero_ver/ajudante/testes/ensaio.mjs emulator-5556 emulator-5560 ajudante-{101..104}.apk
+      - name: O que os emuladores disseram, quando algo falha
+        if: failure()
+        run: for qual in celular tv; do echo "== $qual"; tail -n 60 "$qual.txt" || true; done
 
   outras-marcas:
     runs-on: ubuntu-latest

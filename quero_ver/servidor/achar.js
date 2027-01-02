@@ -67,7 +67,8 @@ function semDuvida(t, olhada, nele) {
 /**
  * Se o que a TV diz é mesmo o título `id`, da lista, e falta vê-lo: ele pronto para acompanhar ou, em uma palavra, por que não conta. Vale
  * quando o streaming é um dos dele ou quando o tempo do vídeo é o do filme. O que ela mesma via nesta TV há pouco, e parou no meio, é com
- * certeza ela de novo; o `presumo` é que ninguém disse que era ela.
+ * certeza ela de novo; o `presumo` é que ninguém disse que era ela. Na TV em que ela quer dizer se é ela, `perguntar`, só não há dúvida do
+ * que ela já disse há pouco que via.
  */
 async function conferir(banco, quemVia, olhada, id) {
   if (calado(quemVia, olhada, id)) return "calado";
@@ -82,7 +83,7 @@ async function conferir(banco, quemVia, olhada, id) {
   if (aberto && servicos.length && !nele && !doTempoDele(t, olhada)) return "outro";
   const parou = quemVia.parou[id];
   const elaDeNovo = parou?.tv === olhada.tv && olhada.em - parou.sinal < SEM_SINAL;
-  const certo = elaDeNovo || semDuvida(t, olhada, nele);
+  const certo = olhada.perguntar ? elaDeNovo && !parou.presumo : elaDeNovo || semDuvida(t, olhada, nele);
   if (!certo && esperaResposta(quemVia, id)) return "espera";
   return {
     t, servicos, partes: filaDe(t, primeiro, tempoLa(t, aberto, ms)), porque: certo ? null : "nome", presumo: certo && (!elaDeNovo || Boolean(parou.presumo)),

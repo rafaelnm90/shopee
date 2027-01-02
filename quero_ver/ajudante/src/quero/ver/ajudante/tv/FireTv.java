@@ -43,6 +43,18 @@ final class FireTv extends Android {
     private static final String INICIO = "input keyevent KEYCODE_HOME";
     /** O que há nos ajustes do HDMI-CEC dela: é por eles que se descobre por que a TV continuou acesa. */
     private static final String AJUSTES_DO_CEC = "cmd settings list global | grep -i -E 'hdmi|cec'";
+    /**
+     * Por onde sai o som do que ela toca: pelo alto-falante, na TV que já vem com o Fire TV dentro, e pelo cabo, no aparelho encaixado em
+     * outra TV, que é quem tem o volume.
+     */
+    private static final String POR_ONDE_SAI_O_SOM = "dumpsys audio | grep -A 15 -F -e '- STREAM_MUSIC:' | grep -m1 'Devices: '";
+    private static final Pattern PELO_CABO = Pattern.compile("\\bhdmi\\b");
+    /**
+     * O que a TV do outro lado do cabo disse de si, nos três lugares em que um Android pode ter guardado: no que manda na imagem, no da
+     * tela e no do HDMI-CEC. Cada versão tem uns, e nenhuma tem todos.
+     */
+    private static final String EM_QUAL_TV = "dumpsys SurfaceFlinger | grep -m3 -i -E 'pnpId|displayName'; echo '#'; dumpsys display | grep -m1 -o -E 'DeviceProductInfo\\{[^}]*\\}'; echo '#'; "
+            + "dumpsys hdmi_control | grep -i -E 'vendor|display_name|osd' | head -12";
     /** Os endereços que um aplicativo diz que abre. */
     private static final String O_QUE_ABRE = "dumpsys package -f %s | grep -E '^ +(Scheme|Authority|Path): '";
 
@@ -105,6 +117,55 @@ final class FireTv extends Android {
             teclar(adb, tecla, vezes);
         } catch (JSONException e) {
             throw new IOException(e);
+        }
+    }
+
+    @Override Remoto remoto() throws IOException {
+        Adb adb = entrar(null);
+        try {
+            String porOnde = adb.rodar(POR_ONDE_SAI_O_SOM);
+            return new Controle(adb, !porOnde.isEmpty() && !PELO_CABO.matcher(porOnde).find());
+        } catch (IOException e) {
+            adb.close();
+            throw e;
+        }
+    }
+
+    @Override public String emQualTv() throws IOException {
+        try (Adb adb = entrar(null)) {
+            return adb.rodar(EM_QUAL_TV);
+        }
+    }
+
+    private static final class Controle extends Remoto {
+        private final Adb adb;
+        private final boolean temVolume;
+
+        Controle(Adb adb, boolean temVolume) {
+            this.adb = adb;
+            this.temVolume = temVolume;
+        }
+
+        @Override boolean temVolume() {
+            return temVolume;
+        }
+
+        @Override void apertar(List<Tecla> teclas) throws IOException {
+            List<Tecla> juntas = new ArrayList<>(teclas);
+            // Esta não se junta às outras: a que liga e desliga ao mesmo tempo só vai depois de se ver como ela está.
+            int ligar = juntas.indexOf(Tecla.LIGAR);
+            if (ligar < 0) {
+                Android.apertar(adb, juntas);
+                return;
+            }
+            if (ligar > 0) Android.apertar(adb, juntas.subList(0, ligar));
+            if (DORMINDO.contains(forca(adb.rodar(QUE_FORCA)))) acordar(adb, true);
+            else dormir(adb);
+            if (ligar < juntas.size() - 1) apertar(juntas.subList(ligar + 1, juntas.size()));
+        }
+
+        @Override public void close() throws IOException {
+            adb.close();
         }
     }
 

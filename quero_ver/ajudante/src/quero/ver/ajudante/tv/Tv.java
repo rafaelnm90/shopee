@@ -173,8 +173,19 @@ public abstract class Tv {
      */
     public abstract Map<String, Object> olhar(JSONObject leituras) throws IOException;
 
-    /** Aperta esta tecla do controle remoto dela, tantas vezes seguidas. */
+    /** Aperta esta tecla do controle remoto dela, tantas vezes seguidas, e fica sabendo, da que conta, se o vídeo atendeu. */
     public abstract void apertar(Tecla tecla, int vezes) throws IOException;
+
+    /** O controle remoto inteiro dela, com a conversa já aberta. */
+    abstract Remoto remoto() throws IOException;
+
+    /**
+     * O que ela sabe da TV em que está encaixada, da que é só um aparelho: é por isso que o servidor descobre a marca da outra, que é quem
+     * tem o volume (servidor/infravermelho.js). As que são uma TV não dizem nada.
+     */
+    public String emQualTv() throws IOException {
+        return "";
+    }
 
     /**
      * Desliga a TV, como a pessoa pediu no timer, e devolve o que ela respondeu. Em quase todas, o que desliga também liga: a que já está

@@ -1,11 +1,13 @@
 /**
- * O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está em FORCA, NA_FRENTE, SESSAO, SOM, ABRE e WIFI, o nome
- * do Wi-Fi em cada lugar em que ele aparece: {info, rede, salvo, trafego, agente, sinal}. O que não vier nele não aparece.
+ * O dumpsys da Fire TV de mentira: escreve como o de um Android 9, com o que está em FORCA, NA_FRENTE, SESSAO, SOM, SAIDA, ABRE, WIFI, o
+ * nome do Wi-Fi em cada lugar em que ele aparece: {info, rede, salvo, trafego, agente, sinal}, e ENCAIXADA, o que ela sabe da TV do outro
+ * lado do cabo, {imagem, tela, cec}. O que não vier neles não aparece.
  */
 import { readFileSync } from "node:fs";
 
-const { ABRE, FORCA, NA_FRENTE, SESSAO, SOM } = process.env;
+const { ABRE, FORCA, NA_FRENTE, SAIDA, SESSAO, SOM } = process.env;
 const wifi = JSON.parse(process.env.WIFI);
+const { imagem, tela, cec } = JSON.parse(process.env.ENCAIXADA);
 /** A rede como ela mesma se escreve. Fora de um Wi-Fi, vem sem o nome. */
 const redeDoWifi = (extra) => `[type: WIFI[], state: ${extra ? "CONNECTED/CONNECTED" : "DISCONNECTED/DISCONNECTED"}, reason: (unspecified), extra: ${extra || "(none)"}, failover: false, available: true, roaming: false]`;
 const ligadaHa = Math.round(readFileSync("/proc/uptime", "utf8").split(" ")[0] * 1000);
@@ -53,7 +55,14 @@ Record for full_user=0
   Sessions Stack - have ${SESSAO ? 2 : 0} sessions:
 ${SESSAO ? sessao({ app: "com.outra.musica", tocando: true, posicao: 10, ha: 0, titulo: "Outra coisa, null, null" }) + sessao(JSON.parse(SESSAO)) : ""}Audio playback (lastly played comes first)
 `,
-  audio: () => `PlaybackActivityMonitor dump time: 8:01:12 PM
+  audio: () => `${SAIDA ? ["RING", "MUSIC", "ALARM"].map((qual) => `- STREAM_${qual}:
+   Muted: false
+   Min: 0
+   Max: 15
+   Current: 2 (speaker): 15, 400 (hdmi): 15, 40000000 (default): 15
+   Devices: ${qual === "MUSIC" ? SAIDA : "speaker"}
+`).join("") : ""}
+PlaybackActivityMonitor dump time: 8:01:12 PM
 
   playback listeners:
 
@@ -62,6 +71,16 @@ ${SESSAO ? sessao({ app: "com.outra.musica", tocando: true, posicao: 10, ha: 0, 
 ${SOM ? `  AudioPlaybackConfiguration piid:127 type:android.media.AudioTrack u/pid:10057/4242 state:${SOM} attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n` : ""}
   ducked players piids:
 `,
+  SurfaceFlinger: () => `Display identification data:
+${imagem ? `Display 1 (HWC display 0): port=0 pnpId=${imagem} displayName="TV"\n` : ""}
+`,
+  display: () => `DISPLAY MANAGER (dumpsys display)
+  Display Devices: size=1
+    DisplayDeviceInfo{"HDMI Screen": uniqueId="local:0", 1920 x 1080, modeId 1${tela ? `, deviceProductInfo DeviceProductInfo{name=TV, manufacturerPnpId=${tela}, productId=1, modelYear=null, manufactureDate=ManufactureDate{week=1, year=2020}, relativeAddress=null}` : ""}, state ON}
+`,
+  hdmi_control: () => `HDMI_CONTROL
+  mHdmiControlEnabled: true
+${cec ? `  CEC: logical_address: 0x00 device_type: 0 vendor_id: ${cec} display_name: TV power_status: 0 physical_address: 0x0000 port_id: 0\n` : ""}`,
   package: () => `Activity Resolver Table:
   Schemes:
 ${Object.entries(JSON.parse(ABRE || "{}")).filter(([, telas]) => telas.some((tela) => tela.startsWith(`${process.argv[4]}/`))).map(([comeco, [tela]]) => {

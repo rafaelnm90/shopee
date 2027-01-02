@@ -6,7 +6,7 @@
 import { sigla } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { UM_MINUTO, desligou } from "./contagem.js";
-import { SE_VOLTAR, comoNoAviso, controleNoCartao, podeVerEmTempoReal, porDeVolta, verEmTempoReal } from "./controle.js";
+import { SE_VOLTAR, comoNoAviso, controleNoCartao, controleRemoto, podeVerEmTempoReal, porDeVolta, verEmTempoReal } from "./controle.js";
 import { comoDesligou, foiOTimer, timerNoCartao } from "./desligar.js";
 import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
@@ -149,8 +149,11 @@ const NAO_CONTA = {
   espera: "Falta você dizer, no Quero Ver, se era você que estava vendo este.",
   calado: "Você disse que não é você, então não conto nem marco nada.",
 };
+/** Quem acabou de dizer que não é ele pode querer que ninguém conte nada desta TV sem ele dizer. */
+const SE_MAIS_GENTE_USA = " Mais gente usa esta TV? Toque no nome dela e ligue Perguntar antes de marcar.";
+const semContar = ({ naoConta, remoto, perguntar }) => `${NAO_CONTA[naoConta] || ""}${naoConta === "calado" && remoto && !perguntar ? SE_MAIS_GENTE_USA : ""}`;
 /** Enquanto se acompanha algo numa TV, o que passa nas outras não conta: `sigo` é o nome da que vale. */
-const porqueNaoConta = ({ naoConta, sigo }) => (sigo ? `Agora só conto o que passa na outra TV: ${sigo}.` : NAO_CONTA[naoConta] || "");
+const porqueNaoConta = (olhada) => (olhada.sigo ? `Agora só conto o que passa na outra TV: ${olhada.sigo}.` : semContar(olhada));
 
 /** O nome do que toca e, se couber, a linha de baixo dele: na HBO Max, o nome da série daquele episódio, e, no YouTube, o do canal. */
 const MAIOR_NOME = 80;
@@ -191,6 +194,9 @@ function oQueEspera(vendo) {
   return jaLa ? `Ponha ${oQue}: ${MARCO_SOZINHO}` : `Para ver ${oQue}, entre ${onde} com o controle: ${MARCO_SOZINHO}`;
 }
 
+/** O que ele faz quando acha na TV algo da lista. */
+export const comoConto = (perguntar) => (perguntar ? "pergunto se é você" : "conto e marco sozinho");
+
 /** Se esta TV está num streaming e nunca vai dizer o que passa nele, nem em pausa. */
 const nuncaConta = (olhada) => soOAplicativo(olhada) && Boolean(soOLugar({ ...olhada, tocando: null }));
 
@@ -203,7 +209,7 @@ function dica(olhada) {
   if (olhada.aFundo && olhada.tocando !== null) {
     return olhada.tocando ? "Se for um filme ou série da sua lista, pause por uns segundos: o nome aparece na tela, e eu leio." : "Em pausa. Não li na tela o nome de nada da sua lista.";
   }
-  if (olhada.procura) return "Olho a tela dela de tempo em tempo: quando aparecer algo da sua lista que falta ver, eu conto e marco sozinho.";
+  if (olhada.procura) return `Olho a tela dela de tempo em tempo: quando aparecer algo da sua lista que falta ver, eu ${comoConto(olhada.perguntar)}.`;
   return nuncaConta(olhada) ? "Ela não me conta o nome do que está passando. Diga no Quero Ver o que é, e eu marco sozinho quando acabar." : "";
 }
 
@@ -309,13 +315,13 @@ function cartaoDa(olhada, acompanhado) {
   const longe = !sabePorque && (naoAchada(olhada) || olhada.erro === "sem-wifi");
   const comEstado = { ativa: ["emUso", "emEspera"].includes(sinal), cor: SINAIS[sinal].cor, estado };
   if (olhada.erro || olhada.ligada === false) {
-    const apagada = desligada ? { texto: ondeParouNela(acompanhado), botoes: daMistura(olhada, acompanhado) } : comoDesligou(olhada);
-    return { ...comEstado, vendo: "", foi: null, ...apagada, ...(longe && { longe }) };
+    const { texto, botoes } = desligada ? { texto: ondeParouNela(acompanhado), botoes: daMistura(olhada, acompanhado) } : comoDesligou(olhada);
+    return { ...comEstado, vendo: "", foi: null, texto, botoes: [...controleRemoto(olhada), ...botoes], ...(longe && { longe }) };
   }
   // O que passa agora vale mais que o que ele espera voltar.
-  const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || NAO_CONTA[olhada.naoConta] || dica(olhada) };
+  const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || semContar(olhada) || dica(olhada) };
   const { botoes: doTimer = [], ...destaque } = olhada.desliga ? timerNoCartao(olhada, acompanhado) : {};
-  return { ...comEstado, ...passa, ...destaque, ...controleNoCartao(olhada, acompanhado, [...botoesDa(olhada, acompanhado), ...doTimer]) };
+  return { ...comEstado, ...passa, ...destaque, ...controleNoCartao(olhada, acompanhado, [...controleRemoto(olhada), ...botoesDa(olhada, acompanhado), ...doTimer]) };
 }
 
 /**

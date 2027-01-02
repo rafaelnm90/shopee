@@ -9,18 +9,21 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.json.JSONObject;
 
 /**
- * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele, os
- * dois com o relato do que viram na última linha, `atende TIPO ENDERECO` diz se alguém atende nele por ela, `com-depuracao ENDERECO`, se
- * a depuração de quem está nele já foi ligada, `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO [LEITURAS]` mostra o
+ * As TVs do ajudante fora do celular, para os testes: `procurar MEU_ENDERECO` acha as da rede, `em ENDERECO`, a que atende nele, os dois
+ * com o relato do que viram na última linha, `atende TIPO ENDERECO` diz se alguém atende nele por ela, `com-depuracao ENDERECO`, se a
+ * depuração de quem está nele já foi ligada, `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO [LEITURAS]` mostra o
  * que a TV conta, com as leituras a fundo que o servidor pediria, `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor mandaria
  * (Tv.java) e mostra o que ela respondeu, `apertar TIPO ENDERECO TECLA [VEZES]` aperta uma tecla do controle, com o nome da Tecla.java,
- * `desligar TIPO ENDERECO` a desliga e mostra o que ela respondeu, `depurar TIPO ENDERECO` liga o celular à depuração dela, `foto TIPO
- * ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO` mostra só o que o Google Cast dela conta. A identidade do celular fica no
- * arquivo identidade.p12 da pasta em que ele roda.
+ * `remoto TIPO ENDERECO PASSO...` fica com o controle inteiro dela na mão, em que cada passo é uma tecla, `repetir:TECLA`, a do dedo que
+ * continua nela, ou `esperar:MILÉSIMOS`, e escreve se ela atende e o que foi até ela, `em-qual-tv TIPO ENDERECO` mostra o que ela sabe da
+ * TV em que está encaixada, `desligar TIPO ENDERECO` a desliga e mostra o que ela respondeu, `depurar TIPO ENDERECO` liga o celular à
+ * depuração dela, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO` mostra só o que o Google Cast dela conta. A
+ * identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -68,6 +71,14 @@ public final class Olhar {
             tv.apertar(Tecla.de(args[3]), args.length > 4 ? Integer.parseInt(args[4]) : 1);
             return;
         }
+        if (args[0].equals("remoto")) {
+            usarOControle(tv, List.of(args).subList(3, args.length));
+            return;
+        }
+        if (args[0].equals("em-qual-tv")) {
+            System.out.print(tv.emQualTv());
+            return;
+        }
         if (args[0].equals("desligar")) {
             System.out.println(tv.desligar());
             return;
@@ -105,5 +116,30 @@ public final class Olhar {
         boolean ligou = tv.ligar(pessoa);
         if (ligou) Files.write(guardada.toPath(), ficha.toString().getBytes(StandardCharsets.UTF_8));
         System.out.println(ligou ? "ligada " + ficha : "desistiu");
+    }
+
+    private static void usarOControle(Tv tv, List<String> passos) throws InterruptedException {
+        Toques toques = new Toques(() -> tv, new Toques.Ouvinte() {
+            @Override public void atende(boolean temVolume) {
+                System.out.println(temVolume ? "atende" : "atende, sem o volume");
+            }
+
+            @Override public void foram(List<Tecla> teclas) {
+                for (Tecla tecla : teclas) System.out.println("foi " + tecla.nome());
+            }
+
+            @Override public void naoAtende(Exception porque) {
+                System.out.println("não atende: " + porque);
+            }
+        });
+        for (String passo : passos) {
+            String[] partes = passo.split(":");
+            if (partes[0].equals("esperar")) Thread.sleep(Long.parseLong(partes[1]));
+            else if (partes[0].equals("repetir")) toques.repetir(Tecla.de(partes[1]));
+            else toques.tocar(Tecla.de(passo));
+        }
+        toques.close();
+        // O que já estava a caminho ainda vai.
+        Thread.sleep(1500);
     }
 }

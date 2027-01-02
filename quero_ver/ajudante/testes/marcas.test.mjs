@@ -26,8 +26,9 @@ describe("as outras marcas", { concurrency: 4 }, () => {
 
   /**
    * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, apertar,
-   * desligar, depurar, foto, ficha, mudarFicha, wifi, atende, comDepuracao, procurar, em}. A `rede` é o começo do endereço: quem procura
-   * bate na porta de todos os da mesma. O `relato` do celular é o da última procura, e o `cru`, o da última olhada.
+   * controlar, emQualTv, desligar, depurar, foto, ficha, mudarFicha, wifi, atende, comDepuracao, procurar, em}. A `rede` é o começo do
+   * endereço: quem procura bate na porta de todos os da mesma. O `relato` do celular é o da última procura, e o `cru`, o da última
+   * olhada.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -63,6 +64,16 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       },
       /** Aperta uma tecla do controle na TV (Tecla.java), tantas `vezes`, e devolve o erro da que não atendeu. */
       apertar: async (tecla, vezes = 1) => (await rodar("apertar", tipo, endereco, tecla, String(vezes))).erro,
+      /** Usa o controle inteiro da TV, com os passos do Olhar.java, e devolve o que ele disse dela. O que foi entregue fica no `foram`. */
+      controlar: async (...passos) => {
+        const { escrito, erro } = await rodar("remoto", tipo, endereco, ...passos);
+        assert.equal(erro, "");
+        const linhas = escrito.split("\n").filter(Boolean);
+        celular.foram = linhas.filter((linha) => linha.startsWith("foi ")).map((linha) => linha.slice(4));
+        return linhas.filter((linha) => !linha.startsWith("foi "));
+      },
+      /** O que ela sabe da TV em que está encaixada. */
+      emQualTv: async () => (await rodar("em-qual-tv", tipo, endereco)).escrito,
       /** Desliga a TV e devolve o que ela respondeu, ou o erro. */
       desligar: async () => {
         const { escrito, erro } = await rodar("desligar", tipo, endereco);
@@ -483,6 +494,119 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await apertar("trocar", tocando, ["PLAY_PAUSE"]), [["PLAY_PAUSE"], false], "a que troca vai uma vez só");
     tv.chaves.length = 0;
     assert.match(await celular.apertar("pausar"), /NaoConhece/);
+  }));
+
+  /** As do controle inteiro, na ordem em que cada TV as recebe aqui. */
+  const TODAS = ["cima", "baixo", "esquerda", "direita", "ok", "sair", "inicio", "mais", "menos", "mudo", "voltar", "adiantar"];
+  const ANDROID = [19, 20, 21, 22, 23, 4, 3, 24, 25, 164, 89, 90];
+
+  for (const nova of [true, false]) {
+    test(`o controle inteiro da LG${nova ? "" : " antiga"}, que continua depois de a conversa cair`, com("lg", abrirLg, { nova }, async (tv, celular) => {
+      await celular.ligar();
+      assert.deepEqual(await celular.controlar(...TODAS, "tocar", "pausar", "esperar:4000"), ["atende"]);
+      assert.deepEqual(tv.botoes.splice(0), ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "HOME", "VOLUMEUP", "VOLUMEDOWN", "MUTE", "REWIND", "FASTFORWARD", "PLAY", "PAUSE"]);
+      tv.aoTocar = (tecla) => tecla === "UP" && tv.cortar();
+      assert.deepEqual(await celular.controlar("cima", "esperar:800", "baixo", "esperar:1500"), ["atende", "atende"]);
+      assert.deepEqual(tv.botoes.splice(0), ["UP", "DOWN"]);
+      assert.deepEqual(await celular.controlar("ligar", "esperar:800"), ["atende"]);
+      assert.equal(tv.ligada, "Active Standby");
+      tv.semControle = true;
+      assert.deepEqual(await celular.controlar("cima", "esperar:800"), Array(2).fill("não atende: java.io.IOException: a TV não tem controle pela rede"));
+      tv.chaves.clear();
+      assert.match((await celular.controlar("esperar:800"))[0], /^não atende: .*NaoConhece/);
+      assert.deepEqual(tv.botoes, []);
+    }));
+
+    test(`o controle inteiro da Samsung${nova ? "" : " antiga"}`, com("samsung", abrirSamsung, { nova }, async (tv, celular) => {
+      await celular.ligar();
+      assert.deepEqual(await celular.controlar(...TODAS, "tocar", "pausar", "esperar:4000"), ["atende"]);
+      assert.deepEqual(tv.teclas.splice(0), ["KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_ENTER", "KEY_RETURN", "KEY_HOME", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_MUTE", "KEY_REWIND",
+        "KEY_FF", "KEY_PLAY", "KEY_PAUSE"]);
+      tv.aoTocar = (tecla) => tecla === "KEY_UP" && tv.cortar();
+      assert.deepEqual(await celular.controlar("cima", "esperar:800", "baixo", "esperar:1500"), ["atende", "atende"]);
+      assert.deepEqual(tv.teclas.splice(0), ["KEY_UP", "KEY_DOWN"]);
+      if (nova) {
+        assert.deepEqual(await celular.controlar("ligar", "esperar:800", "ligar", "esperar:800"), ["atende"]);
+        assert.deepEqual([tv.teclas.splice(0), tv.ligada], [["KEY_POWER", "KEY_POWER"], "on"]);
+        // A que vira um quadro só se desliga com a tecla segurada, e com um toque se liga.
+        tv.quadro = true;
+        assert.deepEqual(await celular.controlar("ligar", "esperar:4000", "ligar", "esperar:800"), ["atende"]);
+        assert.deepEqual([tv.teclas.splice(0), tv.ligada], [["KEY_POWER segurada", "KEY_POWER"], "on"]);
+      }
+      celular.mudarFicha({ id: "a de casa" });
+      assert.match((await celular.controlar("cima", "esperar:800"))[0], /quem atende neste endereço é outra TV/);
+      assert.deepEqual(tv.teclas, []);
+    }));
+  }
+
+  test("o controle inteiro da Google TV vai pelo controle dela, também com a depuração ligada", com("google", abrirGoogleComDepuracao, {}, async (tv, celular) => {
+    await celular.depurar();
+    assert.deepEqual(await celular.controlar(...TODAS, "trocar", "esperar:4000"), ["atende"]);
+    assert.deepEqual([tv.mandou.splice(0), tv.depuracao.teclas], [[...ANDROID, 85].map((n) => `tecla ${n}`), []]);
+    tv.aoTocar = (tecla) => tecla === 19 && tv.cortar();
+    assert.deepEqual(await celular.controlar("cima", "esperar:800", "baixo", "esperar:1500"), ["atende", "atende"]);
+    assert.deepEqual(tv.mandou.splice(0), ["tecla 19", "tecla 20"]);
+    // A desligada que ainda responde se liga, e a que fecha a conversa ao se desligar não recebe a mesma tecla outra vez.
+    tv.ligada = false;
+    assert.deepEqual(await celular.controlar("ligar", "esperar:1200"), ["atende"]);
+    assert.deepEqual([tv.mandou.splice(0), tv.ligada], [["tecla 26"], true]);
+    tv.tecla = "some";
+    assert.deepEqual((await celular.controlar("ligar", "esperar:800", "cima", "esperar:1500")), ["atende", "atende"]);
+    assert.deepEqual([tv.mandou.splice(0), tv.ligada], [["tecla 26", "tecla 19"], false]);
+  }));
+
+  test("o controle inteiro da Fire TV: os toques que chegam enquanto um vai seguem num comando só", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    const teclas = () => tv.teclas.splice(0).map((juntas) => juntas.replaceAll("KEYCODE_", ""));
+    assert.deepEqual(await celular.controlar(...TODAS, "trocar", "esperar:1500"), ["atende, sem o volume"]);
+    assert.deepEqual(teclas(), ["DPAD_UP DPAD_DOWN DPAD_LEFT DPAD_RIGHT DPAD_CENTER BACK HOME VOLUME_UP VOLUME_DOWN VOLUME_MUTE MEDIA_REWIND MEDIA_FAST_FORWARD MEDIA_PLAY_PAUSE"]);
+    // Com o dedo na tecla, a seguinte só vai depois de a TV atender à de antes, e nenhuma se junta.
+    await celular.controlar("esperar:800", "cima", "repetir:cima", "repetir:cima", "esperar:800", "repetir:cima", "esperar:800");
+    assert.deepEqual(teclas(), ["DPAD_UP", "DPAD_UP"]);
+    tv.aoTocar = (tecla) => tecla === "KEYCODE_DPAD_UP" && tv.cortar();
+    assert.deepEqual(await celular.controlar("esperar:800", "baixo", "esperar:800", "cima", "esperar:2500"), ["atende, sem o volume", "atende, sem o volume", "não atende: java.io.EOFException"]);
+    assert.deepEqual(teclas(), ["DPAD_DOWN", "DPAD_UP", "DPAD_UP"], "a que derruba a conversa duas vezes não vai uma terceira");
+    assert.deepEqual(celular.foram, ["baixo"]);
+    tv.aoTocar = null;
+    // A de ligar e desligar vê antes como ela está, e não se mistura às que foram dadas antes e depois dela.
+    await celular.controlar("cima", "ligar", "baixo", "esperar:3500");
+    assert.deepEqual([teclas(), tv.forca], [["DPAD_UP", "SLEEP", "DPAD_DOWN"], "Asleep"]);
+    await celular.controlar("ligar", "esperar:7000");
+    assert.deepEqual([teclas(), tv.forca], [["WAKEUP", "HOME"], "Awake"]);
+    // Quem toca e já sai do controle não perde o toque.
+    await celular.controlar("esperar:800", "inicio");
+    assert.deepEqual(teclas(), ["HOME"]);
+  }));
+
+  test("o volume é da Fire TV quando o som sai dela mesma, e da outra TV quando sai pelo cabo ou ela não diz", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    for (const [saida, disse] of [["speaker", "atende"], ["hdmi_arc", "atende"], ["bt_a2dp", "atende"], ["hdmi", "atende, sem o volume"], ["hdmi(400)", "atende, sem o volume"], ["", "atende, sem o volume"]]) {
+      tv.saida = saida;
+      assert.deepEqual(await celular.controlar("esperar:800"), [disse], saida);
+    }
+  }));
+
+  test("o que a Fire TV sabe da TV em que está encaixada, nos lugares que a versão dela tem", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    assert.equal(await celular.emQualTv(), "#\n#\n");
+    tv.encaixada = { imagem: "SAM", tela: "SAM", cec: 240 };
+    const disse = (await celular.emQualTv()).split("#\n");
+    assert.match(disse[0], /^Display 1 \(HWC display 0\): port=0 pnpId=SAM displayName="TV"\n$/);
+    assert.match(disse[1], /^DeviceProductInfo\{name=TV, manufacturerPnpId=SAM, productId=1, modelYear=null, manufactureDate=ManufactureDate\{week=1, year=2020\}\n$/);
+    assert.match(disse[2], /^ +CEC: logical_address: 0x00 device_type: 0 vendor_id: 240 display_name: TV /);
+  }));
+
+  test("a LG, que é a própria TV, não está encaixada em nenhuma", com("lg", abrirLg, {}, async (tv, celular) => {
+    assert.equal(await celular.emQualTv(), "");
+  }));
+
+  test("o controle da TV que não atende espera por ela, e volta a valer quando ela atende", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
+    celular.mudarFicha({ endereco: "127.0.0.250" });
+    const disse = await celular.controlar("cima", "esperar:5000");
+    assert.ok(disse.length >= 2 && disse.length <= 4, disse.join("\n"));
+    for (const linha of disse) assert.match(linha, /^não atende: java\.net\.ConnectException/);
+    celular.mudarFicha({ endereco: celular.endereco });
+    assert.deepEqual([await celular.controlar("baixo", "esperar:1000"), tv.mandou], [["atende"], ["tecla 20"]], "o que se tocou antes não sobra para depois");
   }));
 
   // O mesmo pedido que desliga quase todas também as liga: a que já está desligada não pode receber nenhum.

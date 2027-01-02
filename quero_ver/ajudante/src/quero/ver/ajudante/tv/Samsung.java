@@ -1,5 +1,7 @@
 package quero.ver.ajudante.tv;
 
+import static java.util.Map.entry;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -38,7 +40,10 @@ final class Samsung extends Tv {
     /** Esta também liga. Na TV que vira um quadro na parede, um toque só a põe nele, e ela se desliga com a tecla segurada este tanto. */
     private static final String LIGAR = "KEY_POWER";
     private static final int SEGURAR = 3000;
-    private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEY_PLAY", Tecla.PAUSAR, "KEY_PAUSE", Tecla.VOLTAR, "KEY_REWIND", Tecla.ADIANTAR, "KEY_FF");
+    private static final Map<Tecla, String> TECLAS = Map.ofEntries(entry(Tecla.TOCAR, "KEY_PLAY"), entry(Tecla.PAUSAR, "KEY_PAUSE"), entry(Tecla.VOLTAR, "KEY_REWIND"),
+            entry(Tecla.ADIANTAR, "KEY_FF"), entry(Tecla.CIMA, "KEY_UP"), entry(Tecla.BAIXO, "KEY_DOWN"), entry(Tecla.ESQUERDA, "KEY_LEFT"), entry(Tecla.DIREITA, "KEY_RIGHT"),
+            entry(Tecla.OK, "KEY_ENTER"), entry(Tecla.SAIR, "KEY_RETURN"), entry(Tecla.INICIO, "KEY_HOME"), entry(Tecla.MAIS, "KEY_VOLUP"), entry(Tecla.MENOS, "KEY_VOLDOWN"),
+            entry(Tecla.MUDO, "KEY_MUTE"));
     /** Quanto a conversa continua depois de uma tecla: fechada na mesma hora, ela leva a tecla junto. */
     private static final int ESPERA_DA_TECLA = 1000;
     private static final int MAIS_RECADOS = 20;
@@ -122,18 +127,70 @@ final class Samsung extends Tv {
             if (!ligada(quem)) return JA_DESLIGADA;
             try (Conversa conversa = conversar()) {
                 entrar(conversa);
-                if (quem.optString("FrameTVSupport").equals("true")) {
-                    teclar(conversa, "Press", LIGAR);
-                    esperar(SEGURAR);
-                    teclar(conversa, "Release", LIGAR);
-                } else {
-                    teclar(conversa, "Click", LIGAR);
-                }
+                ligarOuDesligar(conversa, quem);
                 esperar(ESPERA_DA_TECLA);
             }
             return MANDEI_DESLIGAR;
         } catch (JSONException e) {
             throw new IOException(e);
+        }
+    }
+
+    /** Desliga a que está ligada e liga a outra, com a mesma tecla. */
+    private static void ligarOuDesligar(Conversa conversa, JSONObject quem) throws IOException, JSONException {
+        if (ligada(quem) && quem.optString("FrameTVSupport").equals("true")) {
+            teclar(conversa, "Press", LIGAR);
+            esperar(SEGURAR);
+            teclar(conversa, "Release", LIGAR);
+        } else {
+            teclar(conversa, "Click", LIGAR);
+        }
+    }
+
+    @Override Remoto remoto() throws IOException {
+        try {
+            conferirQuemE(numero(aparelho()));
+            Conversa conversa = conversar();
+            try {
+                entrar(conversa);
+                conversa.esperar(0);
+                return new Controle(conversa);
+            } catch (IOException | JSONException e) {
+                conversa.close();
+                throw e;
+            }
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    private final class Controle extends Remoto {
+        private final Conversa conversa;
+
+        Controle(Conversa conversa) {
+            this.conversa = conversa;
+            ouvir(conversa::ouvir);
+        }
+
+        @Override void apertar(List<Tecla> teclas) throws IOException {
+            try {
+                for (int i = 0; i < teclas.size(); i++) {
+                    if (i > 0) esperar(ENTRE_TOQUES);
+                    if (teclas.get(i) == Tecla.LIGAR) ligarOuDesligar(conversa, aparelho());
+                    else if (TECLAS.containsKey(teclas.get(i))) teclar(conversa, "Click", TECLAS.get(teclas.get(i)));
+                }
+            } catch (JSONException e) {
+                throw new IOException(e);
+            }
+        }
+
+        /** A última tecla pode ser de agora mesmo, e iria embora com a conversa. */
+        @Override public void close() throws IOException {
+            try {
+                if (!caiu()) esperar(ESPERA_DA_TECLA);
+            } finally {
+                conversa.close();
+            }
         }
     }
 

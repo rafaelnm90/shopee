@@ -64,11 +64,18 @@ final class Conversa implements Closeable {
     }
 
     void mandar(JSONObject recado) throws IOException {
-        mandar(TEXTO, recado.toString().getBytes(StandardCharsets.UTF_8));
+        mandar(recado.toString());
     }
 
-    /** O que vai para a TV vai embaralhado com quatro bytes sorteados, como a regra do WebSocket pede de quem liga. */
-    private void mandar(int tipo, byte[] corpo) throws IOException {
+    void mandar(String texto) throws IOException {
+        mandar(TEXTO, texto.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * O que vai para a TV vai embaralhado com quatro bytes sorteados, como a regra do WebSocket pede de quem liga. Um de cada vez: quem
+     * lê o que ela manda também responde aos sinais dela.
+     */
+    private synchronized void mandar(int tipo, byte[] corpo) throws IOException {
         ByteArrayOutputStream quadro = new ByteArrayOutputStream();
         quadro.write(0x80 | tipo);
         if (corpo.length < 126) {
@@ -90,6 +97,11 @@ final class Conversa implements Closeable {
 
     /** O próximo recado da TV. */
     JSONObject receber() throws IOException, JSONException {
+        return new JSONObject(ouvir());
+    }
+
+    /** O mesmo, sem entendê-lo. */
+    String ouvir() throws IOException {
         ByteArrayOutputStream recado = new ByteArrayOutputStream();
         while (true) {
             int cabeca = entrada.readUnsignedByte();
@@ -104,11 +116,11 @@ final class Conversa implements Closeable {
             if (tipo == PING) mandar(PONG, corpo);
             if (tipo != TEXTO && tipo != CONTINUA) continue;
             recado.write(corpo);
-            if ((cabeca & 0x80) != 0) return new JSONObject(new String(recado.toByteArray(), StandardCharsets.UTF_8));
+            if ((cabeca & 0x80) != 0) return new String(recado.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 
-    /** Quanto esperar pelo próximo recado: a pergunta que ela faz na tela leva o tempo da pessoa. */
+    /** Quanto esperar pelo próximo recado, ou 0 para esperar sem fim: a pergunta que ela faz na tela leva o tempo da pessoa. */
     void esperar(int milesimos) throws IOException {
         tv.setSoTimeout(milesimos);
     }

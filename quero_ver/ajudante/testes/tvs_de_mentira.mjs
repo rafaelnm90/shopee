@@ -38,8 +38,8 @@ function quadro(tipo, corpo, ultimo = true) {
   return Buffer.concat([Buffer.from([(ultimo ? 0x80 : 0) | tipo]), tamanho, bytes]);
 }
 
-/** Atende uma conversa por WebSocket. `aoOuvir` recebe cada recado; o que volta manda recados e encerra. */
-function conversar(pedido, ligacao, aoOuvir) {
+/** Atende uma conversa por WebSocket. `aoOuvir` recebe cada recado, já lido pelo `ler`; o que volta manda recados e encerra. */
+function conversar(pedido, ligacao, aoOuvir, ler = JSON.parse) {
   ligacao.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash("sha1").update(pedido.headers["sec-websocket-key"] + SAL).digest("base64")}\r\n\r\n`);
   const conversa = {
     /** Os recados compridos vão em dois pedaços, com um ping no meio, como a regra deixa. */
@@ -65,7 +65,7 @@ function conversar(pedido, ligacao, aoOuvir) {
       const tipo = guardado[0] & 15;
       guardado = guardado.subarray(onde + 4 + tamanho);
       if (tipo === PONG) conversa.pongs++;
-      if (tipo === TEXTO) aoOuvir(JSON.parse(corpo));
+      if (tipo === TEXTO) aoOuvir(ler(corpo.toString()));
     }
   });
   ligacao.on("error", () => {});
@@ -74,7 +74,10 @@ function conversar(pedido, ligacao, aoOuvir) {
 
 const ouvir = (servidor, porta, endereco) => new Promise((pronto, falhou) => servidor.once("error", falhou).listen(porta, endereco, () => pronto(servidor)));
 
-/** O que toda TV daqui tem em comum: atender em `portas`, [[servidor, porta]], e fechar tudo no fim. */
+/**
+ * O que toda TV daqui tem em comum: atender em `portas`, [[servidor, porta]], cortar as ligações que estão abertas, sem deixar de
+ * atender, e fechar tudo no fim. As que têm controle avisam de cada tecla ao `aoTocar`, se o teste puser um.
+ */
 async function atender(tv, endereco, portas) {
   const abertas = new Set();
   for (const [servidor, porta] of portas) {
@@ -84,8 +87,11 @@ async function atender(tv, endereco, portas) {
     });
     await ouvir(servidor, porta, endereco);
   }
-  tv.fechar = () => {
+  tv.cortar = () => {
     for (const ligacao of abertas) ligacao.destroy();
+  };
+  tv.fechar = () => {
+    tv.cortar();
     for (const [servidor] of portas) servidor.close();
   };
   return tv;
@@ -98,12 +104,14 @@ async function atender(tv, endereco, portas) {
  * ajudante pergunta. A `foto` são os bytes da que ela tira da tela, null na que não tira, e a `fotoEm`, o endereço em que diz que ela
  * está, no lugar do certo. O `wifi` é o nome do em que ela está, vazio na que está no cabo e null na que não sabe dizer. O que o celular
  * mandou abrir ou fechar fica no `mandou`, [serviço, dados]. As teclas do controle só valem com um vídeo aberto, e as de voltar e de
- * avançar ficam nos `pulos`. O pedido que a desliga também a liga, e o `aoDesligar` diz se ela "responde", fica "muda", "some" da rede ou
- * o "recusa".
+ * avançar ficam nos `pulos`. As do controle inteiro chegam por outra conversa, num endereço só daquela vez, e ficam nos `botoes`; a que não
+ * tem esse controle é a `semControle`. O pedido que a desliga também a liga, e o `aoDesligar` diz se ela "responde", fica "muda", "some" da
+ * rede ou o "recusa".
  */
 export async function abrirLg(endereco, { nova = true } = {}) {
-  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, foto: null, fotoEm: "", fotos: 0, wifi: "Casa 2G", mandou: [], pulos: [], aoDesligar: "responde", aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
+  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, foto: null, fotoEm: "", fotos: 0, wifi: "Casa 2G", mandou: [], pulos: [], botoes: [], semControle: false, aoDesligar: "responde", aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
   let caminhoDaFoto;
+  let caminhoDosBotoes;
   /** Cada foto fica num endereço só dela. */
   const fotografar = () => {
     if (!tv.foto) return null;
@@ -116,7 +124,13 @@ export async function abrirLg(endereco, { nova = true } = {}) {
     resposta.end(url === caminhoDaFoto ? tv.foto : "");
   };
   const servidor = nova ? https.createServer(certificado(), paginas) : http.createServer(paginas);
+  const botao = (texto) => {
+    const nome = texto.match(/^type:button\nname:(\w+)\n\n$/)?.[1];
+    tv.botoes.push(nome);
+    tv.aoTocar?.(nome);
+  };
   servidor.on("upgrade", (pedido, ligacao) => {
+    if (pedido.url === caminhoDosBotoes) return conversar(pedido, ligacao, botao, String);
     let entrou = false;
     const certo = (id, payload) => conversa.mandar({ type: "response", id, payload: { returnValue: true, ...payload } });
     const erro = (id, dizeres) => conversa.mandar({ type: "error", id, error: dizeres, payload: {} });
@@ -134,6 +148,9 @@ export async function abrirLg(endereco, { nova = true } = {}) {
       "com.webos.service.tvpower/power/getPowerState": () => nova && { state: tv.ligada, processing: tv.andamento },
       "com.webos.media/getForegroundAppInfo": () => nova && { foregroundAppInfo: tv.tocando ? [{ appId: tv.app, playState: tv.tocando, type: "media" }] : [] },
       "tv/executeOneShot": fotografar,
+      "com.webos.service.networkinput/getPointerInputSocket": () => !tv.semControle && {
+        socketPath: `${nova ? "wss" : "ws"}://${endereco}:${nova ? 3001 : 3000}${(caminhoDosBotoes = `/resources/${randomBytes(8).toString("hex")}/netinput.pointer.sock`)}`,
+      },
       "media.controls/play": () => tv.tocando && ((tv.tocando = "playing"), {}),
       "media.controls/pause": () => tv.tocando && ((tv.tocando = "paused"), {}),
       "media.controls/rewind": () => tv.tocando && (tv.pulos.push("voltou"), {}),
@@ -192,8 +209,9 @@ export async function abrirSamsung(endereco, { nova = true } = {}) {
       if (Cmd === "Press") return (segurou = Date.now());
       const segurada = Cmd === "Release" && Date.now() - segurou >= SEGURADA;
       tv.teclas.push(segurada ? `${DataOfCmd} segurada` : DataOfCmd);
+      tv.aoTocar?.(DataOfCmd);
       if (DataOfCmd !== "KEY_POWER") return;
-      if (tv.quadro && !segurada) tv.arte = true;
+      if (tv.quadro && !segurada && tv.ligada === "on") tv.arte = true;
       else tv.ligada = tv.ligada === "on" ? "standby" : "on";
     };
     const conversa = conversar(pedido, ligacao, ({ method, params }) => {
@@ -300,8 +318,10 @@ export async function abrirGoogleConhecida(endereco) {
           ligacao.write(noControle({ 2: { 1: 639 } }));
         } else if (campo >> 3 === 2) comoEsta();
         else if (campo >> 3 === 10 && Date.now() >= teclado) {
-          tv.mandou.push(`tecla ${veio[3]}`);
-          if (veio[3] !== 26 || tv.tecla === "muda") continue;
+          const tecla = (veio[3] & 127) | (veio[3] & 128 && veio[4] << 7);
+          tv.mandou.push(`tecla ${tecla}`);
+          tv.aoTocar?.(tecla);
+          if (tecla !== 26 || tv.tecla === "muda") continue;
           if (tv.tecla !== "teima") tv.ligada = !tv.ligada;
           if (tv.tecla === "some") ligacao.destroy();
           else setTimeout(comoEsta, 50);
@@ -378,15 +398,22 @@ function lerChave(texto) {
  */
 const ondeDizOWifi = ({ wifi, mostra }) => (wifi ? { info: wifi, ...Object.fromEntries(["rede", "salvo", "trafego", "agente", "sinal"].map((onde) => [onde, `"${wifi}"`])), ...mostra } : mostra);
 
+/** O nome que o Android dá a cada tecla que o celular manda pelo número (https://developer.android.com/reference/android/view/KeyEvent). */
+const NOMES = {
+  3: "HOME", 4: "BACK", 19: "DPAD_UP", 20: "DPAD_DOWN", 21: "DPAD_LEFT", 22: "DPAD_RIGHT", 23: "DPAD_CENTER", 24: "VOLUME_UP", 25: "VOLUME_DOWN", 85: "MEDIA_PLAY_PAUSE", 89: "MEDIA_REWIND",
+  90: "MEDIA_FAST_FORWARD", 126: "MEDIA_PLAY", 127: "MEDIA_PAUSE", 164: "VOLUME_MUTE",
+};
 /** Quanto o vídeo anda com cada uma destas teclas, em milissegundos. */
 const PULOS = { KEYCODE_MEDIA_REWIND: -10_000, KEYCODE_MEDIA_FAST_FORWARD: 10_000 };
 
 /**
- * As teclas de um comando nela, com um espaço entre uma e outra. A de ligar também desliga, uma troca o tocar pelo pausar, e a que não
- * está no `atende` não faz nada.
+ * As teclas de um comando nela, com um espaço entre uma e outra, que ela anota pelo nome. A de ligar também desliga, uma troca o tocar pelo
+ * pausar, e a que não está no `atende` não faz nada.
  */
-function apertar(tv, teclas) {
+function apertar(tv, apertadas) {
+  const teclas = apertadas.replace(/\b\d+\b/g, (numero) => `KEYCODE_${NOMES[numero]}`);
   tv.teclas.push(teclas);
+  tv.aoTocar?.(teclas);
   for (const tecla of teclas.split(" ").filter((qual) => tv.atende.includes(qual))) {
     if (!tecla.startsWith("KEYCODE_MEDIA")) tv.forca = tecla === "KEYCODE_SLEEP" || (tecla === "KEYCODE_POWER" && tv.forca === "Awake") ? "Asleep" : "Awake";
     else if (tv.sessao && PULOS[tecla]) tv.sessao.posicao += PULOS[tecla];
@@ -395,16 +422,17 @@ function apertar(tv, teclas) {
 }
 
 /**
- * A Fire TV: {forca, app, sessao, som, escrito, abre, wifi, mostra, atende, cec, some, aceita, marcada}. Roda de verdade o comando que o
- * celular manda, com os programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O `som` é o estado do que
- * o aplicativo toca, o `escrito`, o que há na tela, o `wifi`, o nome do em que ela está, o `mostra`, o que ela põe no lugar dele em alguns
+ * A Fire TV: {forca, app, sessao, som, saida, encaixada, escrito, abre, wifi, mostra, atende, cec, some, aceita, marcada}. Roda de
+ * verdade o comando que o celular manda, com os programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O
+ * `som` é o estado do que o aplicativo toca, a `saida`, por onde ele sai, a `encaixada`, o que ela sabe da TV do outro lado do cabo
+ * (fire/dumpsys.mjs), o `escrito`, o que há na tela, o `wifi`, o nome do em que ela está, o `mostra`, o que ela põe no lugar dele em alguns
  * dos lugares em que o escreve, o `atende`, as teclas a que ela obedece, o `cec`, o ajuste do HDMI-CEC dela, o `some`, se ela sai da rede
  * ao dormir, e o `abre`, os endereços que cada aplicativo abre, {começo do endereço: [telas]}. O que o celular mandou abrir fica no
  * `abriu`, as teclas que apertou, nas `teclas`, as de um comando juntas, e o que mudou nos ajustes dela, no `ajustou`. A `marcada` recebe a
  * vez da pergunta e diz se a pessoa marcou a caixinha de lembrar do celular.
  */
 export async function abrirFire(endereco) {
-  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, wifi: "Casa 2G", mostra: {}, cec: "1", some: false, atende: ["KEYCODE_WAKEUP", "KEYCODE_SLEEP", "KEYCODE_POWER", "KEYCODE_MEDIA_PLAY", "KEYCODE_MEDIA_PAUSE", "KEYCODE_MEDIA_PLAY_PAUSE", ...Object.keys(PULOS)], abriu: [], teclas: [], ajustou: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
+  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", saida: "hdmi", encaixada: {}, escrito: null, pagina: "", abre: null, wifi: "Casa 2G", mostra: {}, cec: "1", some: false, atende: ["KEYCODE_WAKEUP", "KEYCODE_SLEEP", "KEYCODE_POWER", "KEYCODE_MEDIA_PLAY", "KEYCODE_MEDIA_PAUSE", "KEYCODE_MEDIA_PLAY_PAUSE", ...Object.keys(PULOS)], abriu: [], teclas: [], ajustou: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
   const servidor = net.createServer((ligacao) => {
     let guardado = Buffer.alloc(0);
     let entrou = false;
@@ -442,7 +470,7 @@ export async function abrirFire(endereco) {
       const comando = corpo.toString().replace(/^shell:|\0$/g, "");
       const { PATH } = process.env;
       const emLetras = (o) => (o ? JSON.stringify(o) : "");
-      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, WIFI: JSON.stringify(ondeDizOWifi(tv)), ABRE: emLetras(tv.abre), CEC: tv.cec };
+      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SAIDA: tv.saida, ENCAIXADA: JSON.stringify(tv.encaixada), SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, WIFI: JSON.stringify(ondeDizOWifi(tv)), ABRE: emLetras(tv.abre), CEC: tv.cec };
       execFile("sh", ["-c", comando], { env }, (_, escrito) => {
         if (comando.includes("uiautomator")) tv.pagina &&= "acordada";
         if (comando.startsWith("am start ")) tv.abriu.push(comando.match(/ -d '(.*)' -n '(.*)'$/).slice(1));

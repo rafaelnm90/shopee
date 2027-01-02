@@ -88,14 +88,16 @@ export const episodios = (...lista) => lista.map(([temporada, episodio]) => ({ t
 
 /**
  * O ajudante olha a TV agora. Sem a `sessao`, ele acordou sozinho. Com uma lista, são as TVs da casa, cada uma com o nome dela em `tv`. As
- * `teclas` são as que ela apertou por ele, [[tv, acao, minuto]], e o `noAlto`, a TV do controle que está no alto das notificações.
+ * `teclas` são as que ela apertou por ele, [[tv, acao, minuto]], o `noAlto`, a TV do controle que está no alto das notificações, e o
+ * `perguntar`, os nomes das que têm a chave de perguntar antes de marcar ligada.
  */
-export async function olhar(minuto, tv, { sessao = null, versao = 3, teclas = [], noAlto } = {}) {
+export async function olhar(minuto, tv, { sessao = null, versao = 3, teclas = [], noAlto, perguntar } = {}) {
   relogio(minuto);
   const olhadas = [tv].flat().map((uma) => ({ em: as(minuto), ...uma }));
   // Até a versão 3, ele só conhecia uma TV, e o nome dela vinha fora da olhada.
   const apertadas = teclas.map(([nome, acao, em]) => ({ tv: nome, acao, em: as(em) }));
-  const { status, dados } = await ajudante("olhou", { versao, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), teclas: apertadas, noAlto, olhadas });
+  const tvs = perguntar && olhadas.map(({ tv: nome, tipo }) => ({ tv: nome ?? SALA.tv, tipo: tipo ?? SALA.tipo, perguntar: perguntar.includes(nome ?? SALA.tv) }));
+  const { status, dados } = await ajudante("olhou", { versao, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), teclas: apertadas, noAlto, tvs, olhadas });
   assert.equal(status, 200);
   return dados;
 }

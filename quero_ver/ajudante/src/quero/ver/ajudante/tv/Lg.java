@@ -1,7 +1,10 @@
 package quero.ver.ajudante.tv;
 
+import static java.util.Map.entry;
+
 import java.io.EOFException;
 import java.io.IOException;
+import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
@@ -38,6 +41,12 @@ final class Lg extends Tv {
     private static final String TOCAR = "media.controls/play";
     private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, TOCAR, Tecla.PAUSAR, "media.controls/pause",
             Tecla.VOLTAR, "media.controls/rewind", Tecla.ADIANTAR, "media.controls/fastForward");
+    /** O controle remoto inteiro dela, com o ponteiro, é outra conversa, no endereço que ela responde a isto. */
+    private static final String DO_CONTROLE = "com.webos.service.networkinput/getPointerInputSocket";
+    private static final String BOTAO = "type:button\nname:%s\n\n";
+    private static final Map<Tecla, String> BOTOES = Map.ofEntries(entry(Tecla.CIMA, "UP"), entry(Tecla.BAIXO, "DOWN"), entry(Tecla.ESQUERDA, "LEFT"), entry(Tecla.DIREITA, "RIGHT"),
+            entry(Tecla.OK, "ENTER"), entry(Tecla.SAIR, "BACK"), entry(Tecla.INICIO, "HOME"), entry(Tecla.MAIS, "VOLUMEUP"), entry(Tecla.MENOS, "VOLUMEDOWN"), entry(Tecla.MUDO, "MUTE"),
+            entry(Tecla.TOCAR, "PLAY"), entry(Tecla.PAUSAR, "PAUSE"), entry(Tecla.VOLTAR, "REWIND"), entry(Tecla.ADIANTAR, "FASTFORWARD"));
     /** A segunda é a das mais antigas. */
     private static final List<String> EM_QUE_REDE = List.of("com.webos.service.connectionmanager/getStatus", "com.webos.service.connectionmanager/getstatus");
     /**
@@ -160,13 +169,19 @@ final class Lg extends Tv {
 
     /** A resposta dela a um pedido, como veio. */
     private JSONObject pedir(Conversa conversa, String oQue, JSONObject dados) throws IOException, JSONException {
-        int id = ++pedidos;
-        conversa.mandar(new JSONObject().put("id", id).put("type", "request").put("uri", "ssap://" + oQue).put("payload", dados));
+        int id = mandarOPedido(conversa, oQue, dados);
         for (int i = 0; i < MAIS_RECADOS; i++) {
             JSONObject veio = conversa.receber();
             if (veio.optInt("id") == id) return veio;
         }
         throw new IOException("sem resposta para " + oQue);
+    }
+
+    /** Manda um pedido a ela e devolve o número dele, com que a resposta vem. */
+    private int mandarOPedido(Conversa conversa, String oQue, JSONObject dados) throws IOException, JSONException {
+        int id = ++pedidos;
+        conversa.mandar(new JSONObject().put("id", id).put("type", "request").put("uri", "ssap://" + oQue).put("payload", dados));
+        return id;
     }
 
     /** O que ela responde a uma pergunta. Null é a que esta TV não sabe responder. */
@@ -268,6 +283,59 @@ final class Lg extends Tv {
         }
     }
 
+    @Override Remoto remoto() throws IOException {
+        Conversa conversa = conversar();
+        try {
+            entrar(conversa, null);
+            JSONObject onde = perguntar(conversa, DO_CONTROLE);
+            if (onde == null) throw new IOException("a TV não tem controle pela rede");
+            return new Controle(conversa, outraConversa(URI.create(onde.getString("socketPath"))));
+        } catch (JSONException | IllegalArgumentException e) {
+            conversa.close();
+            throw new IOException(e);
+        } catch (IOException e) {
+            conversa.close();
+            throw e;
+        }
+    }
+
+    /** As duas conversas do controle dela: a das teclas só dura enquanto dura a outra, que também é por onde ela se liga e desliga. */
+    private final class Controle extends Remoto {
+        private final Conversa principal;
+        private final Conversa dasTeclas;
+
+        Controle(Conversa principal, Conversa dasTeclas) throws IOException {
+            this.principal = principal;
+            this.dasTeclas = dasTeclas;
+            for (Conversa qual : new Conversa[] {principal, dasTeclas}) {
+                qual.esperar(0);
+                ouvir(qual::ouvir);
+            }
+        }
+
+        @Override void apertar(List<Tecla> teclas) throws IOException {
+            for (int i = 0; i < teclas.size(); i++) {
+                if (i > 0) esperar(ENTRE_TOQUES);
+                Tecla tecla = teclas.get(i);
+                if (BOTOES.containsKey(tecla)) dasTeclas.mandar(String.format(BOTAO, BOTOES.get(tecla)));
+                else if (tecla == Tecla.LIGAR) desligarOuLigar();
+            }
+        }
+
+        private void desligarOuLigar() throws IOException {
+            try {
+                mandarOPedido(principal, DESLIGAR, new JSONObject());
+            } catch (JSONException e) {
+                throw new IOException(e);
+            }
+        }
+
+        @Override public void close() throws IOException {
+            dasTeclas.close();
+            principal.close();
+        }
+    }
+
     @Override public String desligar() throws IOException {
         try (Conversa conversa = conversar()) {
             entrar(conversa, null);
@@ -306,16 +374,29 @@ final class Lg extends Tv {
         }
     }
 
-    /** Do endereço de uma página dela, só valem a porta e o caminho: em que lugar da rede ela está, o celular já sabe. */
     private byte[] paginaDela(URI qual) throws IOException {
+        return peloEndereco(qual, Tv::pagina);
+    }
+
+    private Conversa outraConversa(URI qual) throws IOException {
+        return peloEndereco(qual, Conversa::new);
+    }
+
+    /** O que se faz com quem atendeu num endereço que ela deu. */
+    private interface Atendeu<T> {
+        T em(Socket ligacao, String caminho) throws IOException;
+    }
+
+    /** Do endereço que ela dá, só valem a porta e o caminho: em que lugar da rede ela está, o celular já sabe. */
+    private <T> T peloEndereco(URI qual, Atendeu<T> atendeu) throws IOException {
         String caminho = qual.getRawPath() + (qual.getRawQuery() == null ? "" : "?" + qual.getRawQuery());
-        boolean cifrada = "https".equals(qual.getScheme());
+        boolean cifrada = List.of("https", "wss").contains(qual.getScheme());
         int porta = qual.getPort() > 0 ? qual.getPort() : cifrada ? CIFRADA : SIMPLES;
         try {
-            return pagina(cifrada ? identidade.ligar(rede, endereco, porta) : ligacaoAberta(porta), caminho);
+            return atendeu.em(cifrada ? identidade.ligar(rede, endereco, porta) : ligacaoAberta(porta), caminho);
         } catch (IOException e) {
             // A que só atende numa das portas pode dar o endereço da outra.
-            return pagina(cifrada ? ligacaoAberta(SIMPLES) : identidade.ligar(rede, endereco, CIFRADA), caminho);
+            return atendeu.em(cifrada ? ligacaoAberta(SIMPLES) : identidade.ligar(rede, endereco, CIFRADA), caminho);
         }
     }
 

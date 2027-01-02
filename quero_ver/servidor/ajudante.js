@@ -15,9 +15,9 @@ import { noServico } from "../publico/js/servicos.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 import { MAIOR_LEITURA, anotarOQueAbriu, faltaADuracao, lerAFundo, oQueLer } from "./a_fundo.js";
 import { descobrir, retomar } from "./achar.js";
-import { DIZER, cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
+import { DIZER, cartoesDa, comoConto, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import {
-  EM_TEMPO_REAL, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, acabouNoRelogio, calouAgora, comoAcabou, contaEmTempoReal, desligou, oTempo, ouvirSeDesligou, passar, saiu, tvDaVez,
+  EM_TEMPO_REAL, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, acabouNoRelogio, calouAgora, comoAcabou, contaEmTempoReal, desligou, novaDuvida, oTempo, ouvirSeDesligou, passar, saiu, tvDaVez,
 } from "./contagem.js";
 import { DEVOLVER, TIRAR, comAsTeclas, comOControle, esquecerATecla, oQueSabe, podeVerEmTempoReal, poeNoAlto, rotuloDoParar } from "./controle.js";
 import { DO_TIMER, algumCorre, apagaram, comOsTimers, ehOUltimo, guardarTimers, mexerNoTimer, osTimers, passarTimers, quandoDesliga } from "./desligar.js";
@@ -254,8 +254,8 @@ function oFixo(vendo) {
 }
 
 /** O aviso de enquanto as fotos da LG ainda não dizem o que passa nela (lg.js). O `nele` é o do `ficou` (quem_via.js). */
-const oFixoDaProcura = ({ apelido }, { n, s, nome }) =>
-  fixo(`${apelido} ${noServico(s, nome)}`, "Quando aparecer na tela algo da sua lista que falta ver, eu conto e marco sozinho.", { botoes: [["Não sou eu", `nao-${n}`]], abrir: DIZER.abrir });
+const oFixoDaProcura = ({ apelido, perguntar }, { n, s, nome }) =>
+  fixo(`${apelido} ${noServico(s, nome)}`, `Quando aparecer na tela algo da sua lista que falta ver, eu ${comoConto(perguntar)}.`, { botoes: [["Não sou eu", `nao-${n}`]], abrir: DIZER.abrir });
 
 /** Ela parou no meio, e a TV não voltou. */
 function avisosDeQueParou(vendo) {
@@ -266,13 +266,13 @@ function avisosDeQueParou(vendo) {
 
 /**
  * O ajudante olhou as TVs: {versao, celular, sessao, parado, tvs, teclas, noAlto, olhadas}, a versão dele, o nome do celular, a hora do
- * Vamos assistir que o chamou (null quando ele acordou sozinho), a última vez em que o celular não o deixou acordar, {de, ate}, as TVs que
- * a pessoa quer que ele olhe agora, {tv, tipo, apelido, wifi, aplicativos}, os da LG em {código: nome}, as teclas que ela apertou por ele
- * (controle.js) e as olhadas na ordem, com as que ficaram sem internet para mandar. O `noAlto`, e o que vem na resposta por ele, é do
- * controle do alto das notificações (no_alto.js). Cada olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm fora
- * delas, e as que têm a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a pessoa lhe deu é
- * o `apelido`, e o `wifi`, o nome do Wi-Fi em que ela está, quando se sabe. As versões até a 4 não mandam as `tvs`, e valem as da última
- * rodada.
+ * Vamos assistir que o chamou (null quando ele acordou sozinho), a última vez em que o celular não o deixou acordar, {de, ate}, as TVs
+ * que a pessoa quer que ele olhe agora, {tv, tipo, apelido, wifi, aplicativos, perguntar}, os da LG em {código: nome}, as teclas que ela
+ * apertou por ele (controle.js) e as olhadas na ordem, com as que ficaram sem internet para mandar. O `noAlto`, e o que vem na resposta
+ * por ele, é do controle do alto das notificações (no_alto.js). Cada olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões
+ * até a 3 vêm fora delas, e as que têm a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que
+ * a pessoa lhe deu é o `apelido`, o `wifi`, o nome do Wi-Fi em que ela está, quando se sabe, e o `perguntar`, se é para só marcar o que
+ * passar nela depois de a pessoa dizer que era ela. As versões até a 4 não mandam as `tvs`, e valem as da última rodada.
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
  * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o que abrir numa TV, se houver (`abrirNaTv`: {tv, link, aplicativos,
@@ -296,9 +296,9 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
   const fichas = new Map(daVez.map((o) => [o.tv, o]));
   for (const olhada of olhadas) {
     const { tv: nome, tipo: marca } = olhada;
-    const { apelido, wifi, aplicativos } = fichas.get(nome) || {};
+    const { apelido, wifi, aplicativos, perguntar } = fichas.get(nome) || {};
     const naLg = mexeNaLg(marca, versao);
-    Object.assign(olhada, { abre: abreSozinha(marca, versao), ...oQueSabe(versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome, wifi });
+    Object.assign(olhada, { abre: abreSozinha(marca, versao), ...oQueSabe(versao), fotografa: naLg, aplicativos: naLg ? aplicativos : null, apelido: apelido || nome, wifi, perguntar });
   }
   const longe = deOndeSaiu(diario, rodada);
   const vizinhas = rodada.length > 1 ? await aprenderVizinhas(gaveta, diario, rodadas) : {};
@@ -324,7 +324,8 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
 }
 
 /** Uma das TVs que a pessoa quer que ele olhe, conferida. */
-const aFicha = (o) => ({ tv: texto(o?.tv, 80), tipo: texto(o?.tipo, 20), apelido: texto(o?.apelido, 40), wifi: texto(o?.wifi, 40), aplicativos: osAplicativos(o?.aplicativos) });
+const aFicha = (o) =>
+  ({ tv: texto(o?.tv, 80), tipo: texto(o?.tipo, 20), apelido: texto(o?.apelido, 40), wifi: texto(o?.wifi, 40), aplicativos: osAplicativos(o?.aplicativos), perguntar: o?.perguntar === true });
 
 /** Os aplicativos que uma TV diz que tem, conferidos: {código: nome}. */
 function osAplicativos(brutos) {
@@ -387,6 +388,9 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, timers, agora) {
   ouvirOSilencio(quemVia, rodadas.flat());
   lembrarDoEscrito(quemVia, rodadas.flat());
   lembrarDosTirados(quemVia, rodada);
+  // Ela ligou a chave com algo já na TV: o que contava sem ninguém ter dito nada também passa a esperar a resposta.
+  const queremSaber = rodada.some(({ tv, perguntar }) => perguntar && tv === vendo?.tv);
+  if (queremSaber && emAndamento(vendo) && ninguemDisse(vendo) && !vendo.duvida) Object.assign(vendo, { duvida: { ...novaDuvida("nome", em), de: vendo.em }, presumo: false, emendou: false });
   const avisos = [...(vendo?.avisos || []), ...(deMadrugada(agora) ? [] : quemVia.deManha.splice(0))];
   const avisar = (novos) => (vendo.presumo && deMadrugada(agora) ? quemVia.deManha : avisos).push(...novos);
   // O que passa agora, depois de muito tempo sem ninguém olhar a TV, já é outra vez.
@@ -397,7 +401,7 @@ async function acompanhar(banco, gaveta, quem, sessao, rodadas, timers, agora) {
   const trocou = achado && podeTrocar(vendo, ultima, em);
   if (trocou) {
     // Quem estava vendo e passou para outro título na mesma TV continua sendo ela, mas deste ninguém disse nada, e dá para negar.
-    const elaMesma = emAndamento(vendo) && !vendo.duvida && vendo.tv === ultima.tv && !demorou(vendo, em);
+    const elaMesma = emAndamento(vendo) && !vendo.duvida && vendo.tv === ultima.tv && !ultima.perguntar && !demorou(vendo, em);
     if (emAndamento(vendo)) avisar(await acabar(banco, gaveta, quemVia, vendo, agora));
     const { presumo } = elaMesma ? vendo : achado;
     vendo = { ...comecar(quemVia, { ...achado, ...(elaMesma && { porque: null, sinal: vendo.sinal }), em }, agora), ...semOToque(vendo), ...(presumo && { presumo }), ...(elaMesma && { emendou: true }) };

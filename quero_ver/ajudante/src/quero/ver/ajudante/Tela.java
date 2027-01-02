@@ -18,6 +18,7 @@ import android.text.InputType;
 import android.text.format.DateUtils;
 import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -108,6 +109,8 @@ public final class Tela extends Activity {
     /** Se foi o Quero Ver que a abriu, e a pessoa não saiu dela desde então: para voltar a ele, basta sair da frente. */
     private boolean chamada;
     private boolean nasConfiguracoes;
+    /** O controle remoto que está na tela, ou null. */
+    private ControleRemoto naMao;
     /** A versão nova do ajudante, quando há uma. */
     private Atualizacao nova;
     /** Se a tela de agora é a de sempre, com tudo ligado, em que ele pode se trocar sem atrapalhar a pessoa. */
@@ -141,7 +144,7 @@ public final class Tela extends Activity {
         rolagem = new ScrollView(this);
         rolagem.setFillViewport(true);
         coluna = pecas.coluna();
-        coluna.setPadding(pecas.dp(24), pecas.dp(48), pecas.dp(24), pecas.dp(32));
+        folgar(48, 32);
         rolagem.addView(coluna);
         setContentView(rolagem);
         chegou(getIntent(), antes);
@@ -186,6 +189,15 @@ public final class Tela extends Activity {
     @Override public void onBackPressed() {
         if (paraTras == null) super.onBackPressed();
         else paraTras.run();
+    }
+
+    @Override public boolean onKeyDown(int qual, KeyEvent toque) {
+        return (naMao != null && naMao.doCelular(qual, toque.getRepeatCount() > 0)) || super.onKeyDown(qual, toque);
+    }
+
+    /** O soltar do botão que já foi à TV também não é do volume do celular. */
+    @Override public boolean onKeyUp(int qual, KeyEvent toque) {
+        return (naMao != null && ControleRemoto.ehDoVolume(qual)) || super.onKeyUp(qual, toque);
     }
 
     /** O `antes` é o que a tela guardou, quando ela é refeita: o Android faz isso ao trocar as cores do celular ou fechar o aplicativo. */
@@ -484,10 +496,12 @@ public final class Tela extends Activity {
         leve("Cancelar", paraTras);
     }
 
-    /** Um lugar para digitar um código e o botão Pronto, que o entrega. */
+    /** Um lugar para digitar um código, com o teclado já aberto, e o botão Pronto, que o entrega. */
     private EditText campo(String oQue, int tamanho, Consumer<String> aoAcabar) {
         EditText campo = lugar(oQue, tamanho);
-        pronto(campo, campo, () -> aoAcabar.accept(campo.getText().toString()));
+        pronto(campo, () -> aoAcabar.accept(campo.getText().toString()));
+        campo.requestFocus();
+        campo.post(() -> getSystemService(InputMethodManager.class).showSoftInput(campo, 0));
         return campo;
     }
 
@@ -509,15 +523,13 @@ public final class Tela extends Activity {
         return lugar;
     }
 
-    /** O botão Pronto. O do teclado, no `ultimo` lugar de digitar, faz o mesmo. A pessoa já começa a escrever no `primeiro`. */
-    private void pronto(EditText primeiro, EditText ultimo, Runnable acao) {
+    /** O botão Pronto. O do teclado, no `ultimo` lugar de digitar, faz o mesmo. */
+    private void pronto(EditText ultimo, Runnable acao) {
         ultimo.setOnEditorActionListener((lugar, qual, tecla) -> {
             acao.run();
             return true;
         });
         botao("Pronto", acao);
-        primeiro.requestFocus();
-        primeiro.post(() -> getSystemService(InputMethodManager.class).showSoftInput(primeiro, 0));
     }
 
     /* As permissões, uma depois da outra. */
@@ -598,7 +610,7 @@ public final class Tela extends Activity {
         cartoes.arrumar();
         por(cartoes, 0);
         contarAsTvs(vez, cartoes);
-        texto("Só procuro as TVs com a chave ligada. Para trocar o nome de uma, toque nele.");
+        texto("Só procuro as TVs com a chave ligada. Toque no nome de uma para trocá-lo e ver os ajustes dela.");
         ajustes(podeTrocar);
         if (podeTrocar && tentouANova()) {
             texto("Saiu uma versão nova, mas ela não foi instalada. Se o celular não deixar, baixe-a no Quero Ver, em Ajustes.");
@@ -793,34 +805,44 @@ public final class Tela extends Activity {
         Olheiro.ja();
     }
 
-    /** O nome que a pessoa quer para uma TV e, da que não conta em que Wi-Fi está, o dele. Quem não quer mais a TV a tira por aqui. */
+    /**
+     * Os ajustes de uma TV: o nome que a pessoa quer para ela, o do Wi-Fi, da que não conta em qual está, e a chave de quem a divide com
+     * mais gente. Quem não a quer mais a tira por aqui. O teclado só abre no toque num nome: aberto de saída, ele taparia o resto.
+     */
     private void mudar(JSONObject tv) {
         JSONObject agora = guardado.guardada(tv);
         // O nome que a pessoa mesma escreveu, ela troca aqui. O que a TV ou o celular contaram, não.
         boolean escreveu = !tv.optString("meuWifi").isEmpty();
         String doWifi = agora == null || (escreveu && agora.optString("wifi").isEmpty()) ? "" : Guardado.wifi(agora);
-        limpar("Que nome você quer para ela?", null);
+        limpar("Ajustes desta TV", "O nome que você quer para ela:");
         EditText nome = lugar("Nome da TV", 24, MAIOR_NOME);
         // O dela na rede, que volta a valer se a pessoa apagar o seu.
         nome.setHint(tv.optString("nome"));
         nome.setText(Guardado.nome(tv));
-        nome.selectAll();
+        nome.setSelectAllOnFocus(true);
+        EditText wifi = null;
+        boolean vaiSaber = Guardado.vaiContarOWifi(tv) || Wifi.contaONome(this);
         if (doWifi.isEmpty()) {
-            boolean vaiSaber = Guardado.vaiContarOWifi(tv) || Wifi.contaONome(this);
             texto("Em qual Wi-Fi ela fica? " + (vaiSaber ? "Anoto sozinho quando a encontrar, ou escreva aqui." : "Escreva o nome como aparece no celular" + (escreveu ? "." : ", ou deixe que eu anote sozinho.")));
-            EditText wifi = lugar("Nome do Wi-Fi", 20, MAIOR_WIFI);
+            wifi = lugar("Nome do Wi-Fi", 20, MAIOR_WIFI);
             wifi.setHint("Nome do Wi-Fi");
             wifi.setText(tv.optString("meuWifi"));
+            wifi.setSelectAllOnFocus(true);
             nome.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-            pronto(nome, wifi, () -> chamar(tv, nome, wifi.getText().toString()));
-            if (!vaiSaber && !escreveu) leve("Anotar sozinho", () -> {
-                chamar(tv, nome, "");
-                nomeDoWifi();
-            });
         } else {
             texto("Ela está no Wi-Fi " + doWifi + ".");
-            pronto(nome, nome, () -> chamar(tv, nome, tv.optString("meuWifi")));
         }
+        LinearLayout perguntar = pecas.cartao();
+        pecas.por(perguntar, pecas.chave("Perguntar antes de marcar", agora != null && agora.optBoolean("perguntar"), ligada -> guardado.perguntarAntes(tv, ligada)), 0);
+        pecas.por(perguntar, pecas.letras("Para a TV que mais gente usa: o que passar nela só vai para Já vi depois que você disser que era você. O que você puser pelo Vamos assistir, eu marco sozinho.",
+                16, 450, R.color.apoio), 6);
+        por(perguntar, 24);
+        EditText doLugar = wifi;
+        pronto(wifi == null ? nome : wifi, () -> chamar(tv, nome, doLugar == null ? tv.optString("meuWifi") : doLugar.getText().toString()));
+        if (wifi != null && !vaiSaber && !escreveu) leve("Anotar o Wi-Fi sozinho", () -> {
+            chamar(tv, nome, "");
+            nomeDoWifi();
+        });
         leve("Tirar esta TV", () -> tirar(tv));
         voltarPara(this::continuar);
     }
@@ -926,8 +948,8 @@ public final class Tela extends Activity {
     }
 
     /**
-     * O que faz um botão do servidor: ler o nome na tela desta TV, ligar a depuração dela, mostrar uma página de opções ou abrir um lugar
-     * do Quero Ver.
+     * O que faz um botão do servidor: mostrar o controle remoto desta TV, ler o nome na tela dela, ligar a depuração dela, mostrar uma
+     * página de opções ou abrir um lugar do Quero Ver.
      */
     private void fazer(JSONObject tv, JSONObject botao) {
         // Na volta, o que os cartões diziam já não vale.
@@ -935,10 +957,78 @@ public final class Tela extends Activity {
         JSONObject leitura = botao.optJSONObject("ler");
         JSONObject ajuste = botao.optJSONObject("depurar");
         JSONObject pagina = botao.optJSONObject("escolher");
-        if (leitura != null) lerNaTela(tv, leitura);
+        if (botao.optBoolean("remoto")) controle(tv);
+        else if (leitura != null) lerNaTela(tv, leitura);
         else if (ajuste != null) ajustar(tv, ajuste, ajuste);
         else if (pagina != null) escolher(pagina, this::continuar);
         else abrir(guardado.casa() + "/" + botao.optString("abrir"));
+    }
+
+    /** O controle remoto inteiro de uma TV. Sem o letreiro em cima, ele cabe todo na tela, e ninguém a rola para achar uma tecla. */
+    private void controle(JSONObject tv) {
+        esvaziar();
+        folgar(16, 20);
+        naMao = new ControleRemoto(this, pecas, tv, titulo(Guardado.nome(tv)), () -> volume(tv));
+        por(naMao, 0);
+        paraTras = this::continuar;
+        leve("Fechar o controle", this::continuar);
+    }
+
+    /** Os jeitos de mexer no volume da TV em que este Fire TV está encaixado, que só o servidor sabe. */
+    private void volume(JSONObject tv) {
+        int desta = ocupar("Um instante…", null);
+        voltarPara(() -> controle(tv));
+        trabalhar(() -> {
+            JSONArray jeitos = Volume.jeitos(this, tv).getJSONArray("jeitos");
+            naTela(desta, () -> escolherOVolume(tv, jeitos));
+        }, falhou -> naTela(desta, () -> {
+            limpar("Sem internet", "Não consegui falar com o Quero Ver. Confira a internet do celular.");
+            botao("Tentar de novo", () -> volume(tv));
+            voltarPara(() -> controle(tv));
+        }));
+    }
+
+    /** Cada toque já mexe no volume pelo jeito tocado, e o que fica valendo é o último: a pessoa para quando ele subir. */
+    private void escolherOVolume(JSONObject tv, JSONArray jeitos) {
+        boolean temRaio = Volume.temRaio(this);
+        limpar("O volume da TV", temRaio ? "O volume é da TV em que o Fire TV está, e não dele. Aponte o celular para ela e toque na marca: se o volume subir, pronto. Se não subir, tente as outras."
+                : "O volume é da TV em que o Fire TV está, e não dele, e este celular não tem infravermelho para falar com ela. Toque abaixo para ver se ela deixa o Fire TV mexer. Se não subir, o volume fica no controle dela.");
+        JSONObject ficha = guardado.guardada(tv);
+        JSONObject escolhido = ficha == null ? null : ficha.optJSONObject("volume");
+        String qual = escolhido == null ? "" : escolhido.optString("nome");
+        LinearLayout lista = pecas.lista();
+        List<TextView> linhas = new ArrayList<>();
+        for (int i = 0; i < jeitos.length(); i++) {
+            JSONObject jeito = jeitos.optJSONObject(i);
+            TextView linha = pecas.opcao(jeito.optString("nome"), () -> {});
+            linha.setOnClickListener(ela -> {
+                linhas.forEach(outra -> marcar(outra, outra == ela));
+                guardado.guardarVolume(tv, jeito);
+                testarOVolume(tv, jeito);
+            });
+            marcar(linha, jeito.optString("nome").equals(qual));
+            linhas.add(linha);
+            pecas.por(lista, linha, 0);
+        }
+        por(lista, 18);
+        botao("Voltar ao controle", () -> controle(tv));
+        paraTras = () -> controle(tv);
+    }
+
+    private static void marcar(TextView linha, boolean escolhida) {
+        linha.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, escolhida ? R.drawable.feito : 0, 0);
+        linha.setSelected(escolhida);
+    }
+
+    /** Um toque para cima no volume, por este jeito. O servidor fica sabendo qual foi: é como se descobre o que vale para cada TV. */
+    private void testarOVolume(JSONObject tv, JSONObject jeito) {
+        Volume peloRaio = Volume.de(this, jeito);
+        if (peloRaio != null) peloRaio.mandar(Tecla.MAIS, false);
+        else trabalhar(() -> {
+            Wifi wifi = Wifi.agora(this);
+            if (wifi != null) Tv.de(guardado.guardada(tv), wifi, guardado.identidade()).apertar(Tecla.MAIS, 1);
+        }, falhou -> {});
+        trabalhar(() -> Casa.pedir(guardado.casa(), guardado.passe(), "volume", new JSONObject().put("tv", tv.optString("nome")).put("escolheu", jeito.optString("nome"))), falhou -> {});
     }
 
     /**
@@ -1076,24 +1166,40 @@ public final class Tela extends Activity {
 
     /* As peças. */
 
-    private void limpar(String titulo, String dizeres) {
+    /** Acaba com a tela de agora. O que vem depois começa do zero. */
+    private void esvaziar() {
+        folgar(48, 32);
         vez++;
         aoVoltar = null;
         paraTras = null;
         naDeSempre = false;
+        naMao = null;
         if (coluna.hasFocus()) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(coluna.getWindowToken(), 0);
         rolagem.scrollTo(0, 0);
         coluna.removeAllViews();
         coluna.setKeepScreenOn(false);
+    }
+
+    private void limpar(String titulo, String dizeres) {
+        esvaziar();
         TextView marca = pecas.letras("Quero Ver", 24, 400, R.color.aceso);
         marca.setTypeface(getResources().getFont(R.font.neon));
         marca.setShadowLayer(pecas.dp(9), 0, 0, 0xCC00B7FF);
         por(marca, 0);
-        TextView topo = pecas.letras(titulo, 27, 750, R.color.texto);
-        topo.setFontVariationSettings("'wght' 750, 'wdth' 88");
-        if (Build.VERSION.SDK_INT >= 28) topo.setAccessibilityHeading(true);
-        por(topo, 36);
+        por(titulo(titulo), 36);
         if (dizeres != null) texto(dizeres);
+    }
+
+    /** O espaço vazio no alto e no pé da tela. */
+    private void folgar(int acima, int embaixo) {
+        coluna.setPadding(pecas.dp(24), pecas.dp(acima), pecas.dp(24), pecas.dp(embaixo));
+    }
+
+    private TextView titulo(String qual) {
+        TextView titulo = pecas.letras(qual, 27, 750, R.color.texto);
+        titulo.setFontVariationSettings("'wght' 750, 'wdth' 88");
+        if (Build.VERSION.SDK_INT >= 28) titulo.setAccessibilityHeading(true);
+        return titulo;
     }
 
     /** Uma tela de espera. Devolve a vez dela. */

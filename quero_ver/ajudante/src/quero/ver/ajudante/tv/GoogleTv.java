@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
 import org.json.JSONException;
@@ -53,13 +54,7 @@ final class GoogleTv extends Android {
     private static final int ABRIR = 90;
     /** O que este controle diz saber fazer: ping, botões, texto, ligar, volume e links. É o "texto" que faz a TV dizer o aplicativo da frente. */
     private static final int RECURSOS = 1 | 2 | 4 | 32 | 64 | 512;
-    /** As teclas do controle remoto, pelo número que o Android dá a cada uma, e o toque curto. */
-    private static final Map<Tecla, Integer> TECLAS = Map.of(Tecla.TOCAR, 126, Tecla.PAUSAR, 127, Tecla.TROCAR, 85, Tecla.VOLTAR, 89, Tecla.ADIANTAR, 90);
-    /**
-     * A de ligar e desligar: a que só acorda, a TV ignora. Vai apenas à que acabou de dizer como está, como faz o Home Assistant
-     * (https://pypi.org/project/homeassistant/, androidtv_remote).
-     */
-    private static final int LIGAR = 26;
+    /** O toque curto, com o começo e o fim num recado só. */
     private static final int UM_TOQUE = 3;
 
     /** E os da conversa do código. */
@@ -76,6 +71,8 @@ final class GoogleTv extends Android {
     private static final Mensagem SEIS_HEXA = new Mensagem().com(1, 3).com(2, 6);
 
     private static final int ESPERA_DA_TV = 10_000;
+    /** A TV dá sinal de que continua ali de cinco em cinco segundos: a que fica calada por três vezes isto já não está. */
+    private static final int ENTRE_SINAIS = 15_000;
     /** A TV monta um teclado para cada controle que se liga a ela, e a tecla que chega antes de ele ficar pronto se perde. */
     private static final int MONTANDO_O_TECLADO = 500;
     /** Quanto o controle continua ligado depois de um pedido, para ela o atender antes de ele sumir. */
@@ -223,7 +220,7 @@ final class GoogleTv extends Android {
                 }
             }
             Map<String, Object> vista = new LinkedHashMap<>();
-            peloControle(vista, Collections.nCopies(vezes, toque(TECLAS.get(tecla))), false);
+            peloControle(vista, Collections.nCopies(vezes, toque(tecla)), false);
             if (!ligada(vista)) throw new IOException(CONTINUA_DESLIGADA);
         } catch (JSONException e) {
             throw new IOException(e);
@@ -263,12 +260,91 @@ final class GoogleTv extends Android {
 
     @Override public String desligar() throws IOException {
         Map<String, Object> vista = new LinkedHashMap<>();
-        peloControle(vista, List.of(toque(LIGAR)), false);
+        peloControle(vista, List.of(toque(Tecla.LIGAR)), false);
         return ligada(vista) ? MANDEI_DESLIGAR : JA_DESLIGADA;
     }
 
-    private static Mensagem toque(int qual) {
-        return new Mensagem().com(TECLA, new Mensagem().com(1, qual).com(2, UM_TOQUE));
+    /**
+     * Um toque nesta tecla. Da TV desligada, a única que ela não ignora é a de ligar e desligar, e por isso esta só vai à que acabou de
+     * dizer como está, como faz o Home Assistant (https://pypi.org/project/homeassistant/, androidtv_remote).
+     */
+    private static Mensagem toque(Tecla tecla) {
+        return new Mensagem().com(TECLA, new Mensagem().com(1, TECLAS.get(tecla)).com(2, UM_TOQUE));
+    }
+
+    /** Pelo controle também na que tem a depuração ligada: cada toque chega na hora. */
+    @Override Remoto remoto() throws IOException {
+        Controle controle = null;
+        try {
+            controle = new Controle();
+            while (!controle.receber().tem(LIGADA)) continue;
+            controle.tv.setSoTimeout(ENTRE_SINAIS);
+            controle.ouvir(controle::receber);
+            return controle;
+        } catch (IOException e) {
+            if (controle != null) controle.close();
+            throw porqueRecusou(e);
+        }
+    }
+
+    /** A que não conhece este celular recusa o certificado dele. Outra TV também recusa, e não é esta que o esqueceu. */
+    private IOException porqueRecusou(IOException erro) throws IOException {
+        if (!(erro instanceof SSLException)) return erro;
+        conferirQuemE(nomeEId(rede, identidade, endereco)[1]);
+        return new NaoConhece(erro);
+    }
+
+    /** A ligação com o controle dela, que responde sozinha ao que ela pergunta a quem se liga. */
+    private final class Controle extends Remoto {
+        final SSLSocket tv = identidade.ligar(rede, endereco, COMANDOS);
+        private final DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
+        private long recursos = RECURSOS;
+        /** Quando o teclado que ela monta para este controle fica pronto. */
+        private volatile long teclado = agora();
+
+        Controle() throws IOException {}
+
+        /** O próximo recado dela, já respondido, se pedia resposta. */
+        Mensagem receber() throws IOException {
+            Mensagem veio = Mensagem.receber(entrada);
+            if (veio.tem(CONFIGURAR)) {
+                recursos &= veio.dentro(CONFIGURAR).inteiro(1);
+                Mensagem quem = new Mensagem().com(3, 1).com(4, "1").com(5, "atvremote").com(6, "1.0.0");
+                mandar(new Mensagem().com(CONFIGURAR, new Mensagem().com(1, recursos).com(2, quem)));
+            } else if (veio.tem(ATIVAR)) {
+                mandar(new Mensagem().com(ATIVAR, new Mensagem().com(1, recursos)));
+                teclado = agora() + MONTANDO_O_TECLADO;
+            } else if (veio.tem(PING)) {
+                mandar(new Mensagem().com(PONG, new Mensagem().com(1, veio.dentro(PING).inteiro(1))));
+            }
+            return veio;
+        }
+
+        /** Um recado de cada vez: quem ouve a TV também responde a ela. */
+        synchronized void mandar(Mensagem recado) throws IOException {
+            tv.getOutputStream().write(recado.comTamanho());
+        }
+
+        /** Manda estes recados, com a espera do teclado antes da primeira tecla e, entre uma e a seguinte, o vão de um dedo. */
+        void mandar(List<Mensagem> recados) throws IOException {
+            if (recados.get(0).tem(TECLA)) esperar(Math.max(0, teclado - agora()));
+            for (int i = 0; i < recados.size(); i++) {
+                if (i > 0) esperar(ENTRE_TOQUES);
+                mandar(recados.get(i));
+            }
+        }
+
+        @Override void apertar(List<Tecla> teclas) throws IOException {
+            mandar(teclas.stream().map(GoogleTv::toque).collect(Collectors.toList()));
+        }
+
+        @Override public void close() throws IOException {
+            tv.close();
+        }
+    }
+
+    private static long agora() {
+        return System.nanoTime() / 1_000_000;
     }
 
     /**
@@ -278,61 +354,42 @@ final class GoogleTv extends Android {
      */
     private void peloControle(Map<String, Object> vista, List<Mensagem> pedidos, boolean acordar) throws IOException {
         boolean acordou = false;
-        try (SSLSocket tv = identidade.ligar(rede, endereco, COMANDOS)) {
-            DataInputStream entrada = new DataInputStream(new BufferedInputStream(tv.getInputStream()));
-            long recursos = RECURSOS;
+        try (Controle controle = new Controle()) {
             while (!vista.containsKey("ligada") || (pedidos.isEmpty() && ligada(vista) && !vista.containsKey("app"))) {
-                Mensagem veio = Mensagem.receber(entrada);
-                Mensagem resposta = new Mensagem();
+                Mensagem veio = controle.receber();
                 if (veio.tem(CONFIGURAR)) {
-                    recursos &= veio.dentro(CONFIGURAR).inteiro(1);
                     // A marca, o modelo e a versão do serviço dela.
                     Mensagem dela = veio.dentro(CONFIGURAR).dentro(2);
                     vista.put("modelo", String.join(" ", dela.texto(2), dela.texto(1), dela.texto(6)).trim());
-                    Mensagem quem = new Mensagem().com(3, 1).com(4, "1").com(5, "atvremote").com(6, "1.0.0");
-                    resposta.com(CONFIGURAR, new Mensagem().com(1, recursos).com(2, quem));
-                } else if (veio.tem(ATIVAR)) {
-                    resposta.com(ATIVAR, new Mensagem().com(1, recursos));
-                } else if (veio.tem(PING)) {
-                    resposta.com(PONG, new Mensagem().com(1, veio.dentro(PING).inteiro(1)));
                 } else if (veio.tem(LIGADA)) {
                     boolean ligada = veio.dentro(LIGADA).inteiro(1) != 0;
                     if (!ligada && acordar && !acordou) {
-                        esperar(MONTANDO_O_TECLADO);
-                        resposta = toque(LIGAR);
-                        tv.setSoTimeout(ESPERA_DA_TV);
+                        controle.apertar(List.of(Tecla.LIGAR));
+                        controle.tv.setSoTimeout(ESPERA_DA_TV);
                         acordou = true;
                     } else vista.put("ligada", ligada);
                 } else if (veio.tem(NA_FRENTE)) {
                     vista.put("app", veio.dentro(NA_FRENTE).dentro(1).texto(12));
                 }
-                byte[] volta = resposta.comTamanho();
-                if (volta.length > 1) tv.getOutputStream().write(volta);
             }
             if (pedidos.isEmpty() || !ligada(vista)) return;
             if (acordou) esperar(ACORDANDO);
-            else if (pedidos.get(0).tem(TECLA)) esperar(MONTANDO_O_TECLADO);
-            for (Mensagem pedido : pedidos) {
-                tv.getOutputStream().write(pedido.comTamanho());
-                if (pedidos.size() > 1) esperar(ENTRE_TOQUES);
-            }
-            tv.setSoTimeout(ESPERA_DO_PEDIDO);
-            ouvirAteOFim(entrada);
+            controle.mandar(pedidos);
+            controle.tv.setSoTimeout(ESPERA_DO_PEDIDO);
+            ouvirAteOFim(controle);
         } catch (SocketTimeoutException e) {
             // A que não acordou com a tecla se cala, e há a que só diz o aplicativo quando ele muda: o que ela contou até aqui já serve.
             if (acordou) vista.putIfAbsent("ligada", false);
             if (!vista.containsKey("ligada")) throw e;
         } catch (SSLException e) {
-            // Outra TV também recusa este celular, e não é esta que o esqueceu.
-            conferirQuemE(nomeEId(rede, identidade, endereco)[1]);
-            throw new NaoConhece(e);
+            throw porqueRecusou(e);
         }
     }
 
     /** Fica na conversa até ela se calar ou, se o pedido foi para se desligar, até fechar a ligação. */
-    private static void ouvirAteOFim(DataInputStream entrada) {
+    private static void ouvirAteOFim(Controle controle) {
         try {
-            while (true) Mensagem.receber(entrada);
+            while (true) controle.receber();
         } catch (IOException e) {
             // O pedido já está com ela.
         }

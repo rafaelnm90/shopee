@@ -3,14 +3,15 @@
  * digitar o código. Daí ele segue por um de quatro trechos, porque inteiro levaria mais de uma hora:
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, acordar a TV com o toque, pôr também uma LG de mentira, ler o nome
  *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, pôr um Fire TV de mentira
- *   que está com a depuração desligada, ler o que está escrito na tela dele e passar uma mistura nele, tirar as duas e desligar o ajudante;
+ *   que está com a depuração desligada, ler o que está escrito na tela dele, usar o controle remoto dele, passar uma mistura nele, tirar as
+ *   duas e desligar o ajudante;
  * - "tempo": apertar as teclas do controle da TV no alto das notificações e no cartão, também na que não diz em que aplicativo está, ligar
  *   a leitura em tempo real dela, que ele percebe sozinho, respondendo à pergunta que ela faz, deixar a TV passar uma mistura sozinha, com
  *   uma pausa mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
  * - "alto": ver o controle da TV aparecer sozinho no alto das notificações, tirá-lo de lá e pô-lo de volta, deixá-lo em pausa por mais
  *   tempo do que o Android guarda um tocador parado, usá-lo na tela bloqueada e desligar a TV pelo timer, com o celular dormindo;
- * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
- *   aplicativo assinado, o da pasta pronto/.
+ * - "versoes": usar o controle remoto inteiro da TV, ligar a chave de perguntar antes de marcar, trocar-se três vezes por uma versão nova,
+ *   ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
  *
  * A porta 5555 desta máquina tem de estar livre: no "tempo", é por ela que a depuração da TV passa a atender quando a pessoa a liga.
@@ -40,7 +41,7 @@ const PORTA = 8787;
 const AJUDANTE = "quero.ver.ajudante";
 const { TRECHO } = process.env;
 if (!["tvs", "tempo", "alto", "versoes"].includes(TRECHO)) throw new Error("falta dizer o TRECHO: tvs, tempo, alto ou versoes");
-const NO_NOME = "Que nome você quer para ela?";
+const NOS_DA_TV = "Ajustes desta TV";
 const PORTA_DO_CHROME = 9333;
 const celular = aparelho(CELULAR);
 /** O mesmo celular, com a gaveta aberta ou a tela bloqueada: a barra do controle da TV, que fica nelas, anda sem parar. */
@@ -557,14 +558,16 @@ async function abrirOAjudante() {
 /** Troca o nome de uma TV na tela do ajudante e, da que não conta em qual Wi-Fi está, diz qual é o `wifi`. */
 async function darNome(tv, nome, wifi) {
   await tocarRolando(tv);
-  await celular.achar(NO_NOME);
-  celular.foto("o nome da TV");
-  // O de antes vem escolhido: o que se digita fica no lugar dele.
+  await celular.achar(NOS_DA_TV);
+  celular.foto("os ajustes da TV");
+  await celular.tocar("Nome da TV");
+  await esperar(1500);
+  // O de antes fica escolhido no toque: o que se digita vai no lugar dele.
   celular.shell(`input text ${nome}`);
-  // O Enter do teclado passa ao lugar seguinte.
+  // O Enter do teclado passa ao lugar seguinte e, no último, vale pelo Pronto.
   if (wifi) celular.shell(`input keyevent ENTER; input text ${wifi}`);
   celular.foto("os nomes escritos");
-  await celular.tocar(/^Pronto$/);
+  celular.shell("input keyevent ENTER");
   await celular.achar(new RegExp(`^${nome}$`));
   if (wifi) await celular.achar(`Wi-Fi ${wifi}`);
   await ate("o servidor sabe o nome", async () => (await ajudante()).tv.includes(nome) && nome, 20);
@@ -818,8 +821,8 @@ if (ligou && TRECHO === "tvs") {
 
     // O voltar do celular leva à tela de antes. Com o teclado aberto, o primeiro só o fecha.
     await tocarRolando(/^Quarto$/);
-    await celular.achar(NO_NOME);
-    for (let vez = 0; vez < 2 && celular.escrito().includes(NO_NOME); vez++) {
+    await celular.tocar("Nome da TV");
+    for (let vez = 0; vez < 2 && celular.escrito().includes(NOS_DA_TV); vez++) {
       celular.shell("input keyevent BACK");
       await esperar(1500);
     }
@@ -830,7 +833,7 @@ if (ligou && TRECHO === "tvs") {
   const tirarTv = async (nome) => {
     await abrirOAjudante();
     await tocarRolando(new RegExp(`^${nome}$`));
-    await celular.tocar(/^Tirar esta TV$/);
+    await tocarRolando(/^Tirar esta TV$/);
     await celular.achar("Tirar esta TV?");
     celular.foto(`tirar ${nome}`);
     await celular.tocar(new RegExp(`^Tirar ${nome}$`));
@@ -883,6 +886,29 @@ if (ligou && TRECHO === "tvs") {
     await tocarNoAlto(botaoDoAlto("Não sou eu"));
     await ate("quem não era ela não conta mais", async () => (await dono("GET", "ajudante")).naTv === null && !noAlto() && "nada na TV, nem no alto", 40);
     celular.shell("cmd statusbar collapse");
+  });
+
+  // O celular emulado não tem infravermelho. Decisão do Rafael: README.md, o controle remoto inteiro no celular.
+  if (fire) await parte("o controle remoto do Fire TV: as teclas vão por ele, e o volume, que é da TV, tem a página dele", async () => {
+    const antes = fire.teclas.length;
+    const foram = () => fire.teclas.slice(antes).join(", ");
+    await abrirOAjudante();
+    await rolarAte("Fire TV ativo agora", 60);
+    await tocarRolando(/^Controle remoto$/);
+    await celular.achar(/^Pode usar\.$/, 40);
+    await celular.tocar("Para baixo");
+    await celular.tocar("OK");
+    await ate("as teclas chegaram a ele", () => foram() === "KEYCODE_DPAD_DOWN, KEYCODE_DPAD_CENTER" && foram(), 20, 500);
+    celular.foto("o controle remoto do Fire TV");
+    await celular.tocar(/^O volume não mexe\? Toque aqui\.$/);
+    await celular.achar("O volume da TV");
+    await celular.tocar(/^Pelo próprio Fire TV$/);
+    await ate("a do volume também", () => foram().endsWith("KEYCODE_VOLUME_UP") && foram(), 20, 500);
+    celular.foto("o volume da TV do Fire TV");
+    await celular.tocar(/^Voltar ao controle$/);
+    await celular.achar(/^Pode usar\.$/, 40);
+    await tocarRolando(/^Fechar o controle$/);
+    await celular.achar("Tudo ligado");
   });
 
   if (fire) await parte("a mistura na Fire TV: cada episódio no aplicativo dele, e o que ela não abre aparece na hora", async () => {
@@ -1068,14 +1094,20 @@ if (ligou && TRECHO === "tempo") {
     celular.foto("os passos na TV");
     await rolarAte("Quando você ligar, eu percebo e sigo sozinho.");
     // Uma porta aberta em que ninguém responde ainda não é a TV: ele diz que não deu, e não fica insistindo.
-    const calada = net.createServer().listen(5555, "127.0.0.1");
+    const ligacoes = [];
+    const calada = net.createServer((ligacao) => ligacoes.push(ligacao.on("error", () => {}))).listen(5555, "127.0.0.1");
     await celular.achar(VER_EM_TEMPO_REAL.depurar.fechada.titulo, 60);
     await esperar(8000);
     conferir("com a porta aberta e calada, ele só tenta de novo quando algo mudar", celular.escrito().includes(VER_EM_TEMPO_REAL.depurar.fechada.titulo), celular.escrito());
     celular.foto("a TV ainda não deixou");
     calada.close();
+    for (const ligacao of ligacoes) ligacao.destroy();
     await esperar(6000);
-    tv.adb("emu", "redir", "add", "tcp:5555:5555");
+    // Com alguma ligação de antes ainda nela, o emulador não a pega, e é só na resposta que ele o diz.
+    await ate("a porta da TV abriu", () => {
+      const disse = String(tv.adb("emu", "redir", "add", "tcp:5555:5555"));
+      return String(tv.adb("emu", "redir", "list")).match(/.*tcp:5555 .*/)?.[0] || dizer("ainda não:", disse);
+    }, 90);
     let perguntas = 0;
     const deuCerto = ate("o celular diz que deu certo", async () => {
       const naTela = tv.tela();
@@ -1095,10 +1127,7 @@ if (ligou && TRECHO === "tempo") {
       if (perguntas > 1) await tv.tocarEm(caixinha);
       await tv.tocarEm(sim);
     }, 180);
-    await deuCerto.catch((erro) => {
-      dizer("a porta, na TV emulada:", String(tv.adb("emu", "redir", "list")), "| do celular:", celular.shell("nc -z -w 3 10.0.2.2 5555 && echo aberta || echo fechada"));
-      throw erro;
-    });
+    await deuCerto;
     conferir("com a caixinha marcada, ela não pergunta mais", perguntas === 2, perguntas);
     celular.foto("a leitura ligada");
     conferir("a TV não vai esquecer o celular", tv.shell("settings get global adb_allowed_connection_time") === "0");
@@ -1340,6 +1369,86 @@ if (ligou && TRECHO === "versoes") {
     celular.foto("a pergunta do Android");
     await celular.tocar(resposta);
   };
+
+  // Decisão do Rafael: README.md, o controle remoto inteiro no celular.
+  await parte("o controle remoto inteiro: as setas, o OK, o play, o volume, o voltar, o início e o ligar chegam à TV", async () => {
+    const receita = () => tv.shell("input keyevent WAKEUP; am start -n quero.ver.tocador/.Tocador --es titulo 'Receita de bolo' --ei posicao 600 --ei duracao 6000");
+    const noTocadorDela = () => /quero\.ver\.tocador/.test(tv.shell("dumpsys activity activities | grep -m1 -i topResumedActivity; true"));
+    const chegaram = () => [...tv.shell("logcat -d -s tocador:I").matchAll(/KEYCODE_(\w+)/g)].map(([, tecla]) => tecla);
+    receita();
+    await abrirOAjudante();
+    await tocarRolando(/^Controle remoto$/, 60);
+    await celular.achar("Pode usar. Os botões de volume do celular também mexem no da TV.", 40);
+    celular.foto("o controle remoto");
+    const naTela = celular.escrito();
+    conferir("cabe inteiro na tela", ["Ligar ou desligar a TV", "Para cima", "OK", "Início", "Tirar ou pôr o som", "Pausar ou dar play", "Fechar o controle"].every((tecla) => naTela.includes(tecla)), naTela);
+
+    tv.adb("logcat", "-c");
+    const setas = { "Para cima": "DPAD_UP", "Para a direita": "DPAD_RIGHT", "Para baixo": "DPAD_DOWN", "Para a esquerda": "DPAD_LEFT", OK: "DPAD_CENTER" };
+    for (const rotulo of Object.keys(setas)) await celular.tocar(rotulo);
+    await ate("as setas e o OK chegaram, uma vez cada", () => chegaram().join() === Object.values(setas).join() && chegaram().join(), 20);
+    const { x, y } = await celular.achar("Para baixo");
+    celular.shell(`input swipe ${x} ${y} ${x} ${y} 1600`);
+    await esperar(2500);
+    const repetidas = chegaram().length - Object.keys(setas).length;
+    conferir("com o dedo parado, a seta se repete, e para com ele", repetidas >= 3 && repetidas <= 12, repetidas);
+
+    await celular.tocar("Pausar ou dar play");
+    await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 20);
+    const volume = (qual) => Number(qual.shell("cmd media_session volume --stream 3 --get").match(/volume is (\d+)/)?.[1]);
+    tv.shell("cmd media_session volume --stream 3 --set 5");
+    const doCelular = volume(celular);
+    await celular.tocar("Aumentar o volume");
+    await ate("o volume da TV subiu", () => volume(tv) > 5 && volume(tv), 20);
+    const subiu = volume(tv);
+    celular.shell("input keyevent VOLUME_DOWN");
+    await ate("e desceu com o botão do celular", () => volume(tv) < subiu && volume(tv), 20);
+    conferir("o do celular ficou como estava", volume(celular) === doCelular, doCelular, volume(celular));
+
+    await celular.tocar(/^Início$/);
+    await ate("o Início leva à tela inicial da TV", () => !noTocadorDela() && "fora do tocador", 20);
+    receita();
+    await ate("de novo no tocador", () => noTocadorDela() && "nele", 20);
+    await celular.tocar(/^Voltar$/);
+    await ate("o Voltar sai dele", () => !noTocadorDela() && "fora do tocador", 20);
+
+    await celular.tocar("Ligar ou desligar a TV");
+    await ate("a TV se desligou", dormiu, 30);
+    await esperar(5000);
+    await celular.tocar("Ligar ou desligar a TV");
+    await ate("e ligou de novo", () => !dormiu() && "ligada", 30);
+    celular.foto("depois de ligar a TV");
+    await tocarRolando(/^Fechar o controle$/);
+    await celular.achar("Tudo ligado");
+  });
+
+  // Decisão do Rafael: README.md, na TV que mais gente usa, ele pergunta antes de marcar.
+  await parte("com a chave Perguntar antes de marcar, o que passa na TV espera ela dizer que é ela", async () => {
+    fecharOTocador();
+    await abrirOAjudante();
+    const aTv = chaves()[0].texto.replace("Olhar para ", "");
+    const mudarAChave = async (ligada) => {
+      await tocarRolando(aTv);
+      await celular.achar(NOS_DA_TV);
+      await tocarRolando("Perguntar antes de marcar");
+      conferir(`a chave ficou ${ligada ? "ligada" : "desligada"}`, chaves()[0].marcado === ligada);
+      celular.foto("os ajustes desta TV");
+      await tocarRolando(/^Pronto$/);
+      await celular.achar("Tudo ligado");
+    };
+    await mudarAChave(true);
+    tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
+    await ate("perguntou", temAviso(/^Duna na TV\?: É você que está vendo\?/), 90);
+    await rolarAte(/^Sou eu$/, 60);
+    celular.foto("a pergunta no cartão");
+    await tocarNoAviso(/^Duna na TV\?/, /^Sou eu$/);
+    await ate("contando", contando("Duna"), 60);
+    celular.shell("cmd statusbar collapse");
+    await cancelarODuna();
+    fecharOTocador();
+    await abrirOAjudante();
+    await mudarAChave(false);
+  });
 
   const podeSeTrocar = await parte("a permissão de se atualizar, e a versão nova que entra sozinha quando ele é aberto", async () => {
     await abrirOAjudante();

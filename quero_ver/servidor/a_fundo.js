@@ -180,6 +180,8 @@ const anotarDaTv = (banco, oQue, { tv, disse }, agora) => guardarLeitura(banco, 
 export const anotarADepuracao = (banco, disse, agora = Date.now()) => anotarDaTv(banco, "depuração", disse, agora);
 /** O que uma TV respondeu quando o celular a mandou desligar, ou por que não deu. */
 export const anotarODesligar = (banco, disse, agora) => anotarDaTv(banco, "desligar", disse, agora);
+/** O que um Fire TV sabe da TV em que está encaixado ou, com o `escolheu`, o jeito de mexer no volume dela que a pessoa escolheu. */
+export const anotarOVolume = (banco, { tv, disse, escolheu }, agora) => anotarDaTv(banco, escolheu ? "volume escolhido" : "volume", { tv, disse: escolheu || disse }, agora);
 
 /** Guarda a leitura no lugar da de antes da mesma tela, que é a que só muda nos números. */
 export async function guardarLeitura(banco, { app, em, ...leitura }) {

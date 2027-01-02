@@ -1,5 +1,7 @@
 package quero.ver.ajudante.tv;
 
+import static java.util.Map.entry;
+
 import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -8,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -59,9 +62,13 @@ abstract class Android extends Tv {
             Pattern.compile("^ SSID: ([^<\"].*)$", Pattern.MULTILINE));
 
     private static final String APERTAR = "input keyevent ";
-    /** As teclas do controle, pelo nome que o Android dá a cada uma. */
-    private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEYCODE_MEDIA_PLAY", Tecla.PAUSAR, "KEYCODE_MEDIA_PAUSE", Tecla.TROCAR, "KEYCODE_MEDIA_PLAY_PAUSE",
-            Tecla.VOLTAR, "KEYCODE_MEDIA_REWIND", Tecla.ADIANTAR, "KEYCODE_MEDIA_FAST_FORWARD");
+    /**
+     * As teclas do controle, pelo número que o Android dá a cada uma, que é o mesmo pela depuração e pelo controle da Google TV. A de ligar
+     * também desliga.
+     */
+    protected static final Map<Tecla, Integer> TECLAS = Map.ofEntries(entry(Tecla.TOCAR, 126), entry(Tecla.PAUSAR, 127), entry(Tecla.TROCAR, 85), entry(Tecla.VOLTAR, 89),
+            entry(Tecla.ADIANTAR, 90), entry(Tecla.CIMA, 19), entry(Tecla.BAIXO, 20), entry(Tecla.ESQUERDA, 21), entry(Tecla.DIREITA, 22), entry(Tecla.OK, 23), entry(Tecla.SAIR, 4),
+            entry(Tecla.INICIO, 3), entry(Tecla.MAIS, 24), entry(Tecla.MENOS, 25), entry(Tecla.MUDO, 164), entry(Tecla.LIGAR, 26));
     /** Quantas vezes se confere se ela atendeu a uma tecla, antes de tentar a que troca uma coisa pela outra. */
     protected static final int CONFERIDAS = 3;
 
@@ -148,14 +155,19 @@ abstract class Android extends Tv {
      * como estava, e ela vai em seguida. No que não diz se toca, a que troca poderia desfazer o pedido, e não vai.
      */
     protected static void teclar(Adb adb, Tecla tecla, int vezes) throws IOException, JSONException {
-        adb.rodar(APERTAR + String.join(" ", Collections.nCopies(vezes, TECLAS.get(tecla))));
+        apertar(adb, Collections.nCopies(vezes, tecla));
         for (int vez = 0; vez < CONFERIDAS; vez++) {
             esperar(ATENDER);
             if (!tecla.daPausa()) return;
             Object tocando = contar(adb.rodar(O_QUE_MOSTRA)).get("tocando");
             if (tocando == null || tocando.equals(tecla == Tecla.TOCAR)) return;
         }
-        adb.rodar(APERTAR + TECLAS.get(Tecla.TROCAR));
+        apertar(adb, List.of(Tecla.TROCAR));
+    }
+
+    /** Aperta estas teclas, uma depois da outra, num comando só: nos Android antigos, cada comando destes demora a começar. */
+    protected static void apertar(Adb adb, List<Tecla> teclas) throws IOException {
+        adb.rodar(APERTAR + teclas.stream().map(tecla -> String.valueOf(TECLAS.get(tecla))).collect(Collectors.joining(" ")));
     }
 
     /** "Awake", acordada; "Dreaming", na tela de descanso; "Asleep" e "Dozing", dormindo. Vazio é não ter dito. */

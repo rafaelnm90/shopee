@@ -1,8 +1,8 @@
 /**
  * O controle da TV no ajudante (README.md, Decisões do Rafael), no cartão de cada TV e no aviso que fica no celular: da versão 17 em
  * diante, as teclas de voltar, pausar ou tocar e avançar, com os desenhos do controle remoto, e, nas 15 e 16, só o Pausar e o Dar play, em
- * letras. Da 21 em diante, as do aviso ficam no alto das notificações (no_alto.js). E o convite para a Google TV contar em tempo real o que
- * mostra (GoogleTv.java).
+ * letras. Da 21 em diante, as do aviso ficam no alto das notificações (no_alto.js), e, da 22, o cartão abre o controle remoto inteiro
+ * (ControleRemoto.java). E o convite para a Google TV contar em tempo real o que mostra (GoogleTv.java).
  *
  * A tecla vai direto do celular à TV, e daqui só se sabe dela na olhada seguinte. A TV que conta se está em pausa já diz no que deu. Da
  * que não conta, vale o que a pessoa mandou, até a TV mostrar outra coisa: a gaveta `teclas` guarda a última de cada uma, {tv: {acao,
@@ -16,12 +16,14 @@ const CONTROLA = 15;
 const DESENHA = 17;
 const ENSINA = 19;
 const NO_ALTO = 21;
+const REMOTO = 22;
 /**
  * O que o ajudante desta versão faz: `controla`, apertando as teclas e lendo a Google TV pela depuração, `desenha` cada uma delas, `ensina`
- * a ligar a depuração, com os passos num cartão, os nomes que a pessoa procura na TV em destaque e a espera até ela ligar, e `desliga` a
- * TV.
+ * a ligar a depuração, com os passos num cartão, os nomes que a pessoa procura na TV em destaque e a espera até ela ligar, `desliga` a TV,
+ * tem o controle `remoto` inteiro e, na página de cada TV, a chave de perguntar antes de marcar.
  */
-export const oQueSabe = (versao) => ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA, ensina: versao >= ENSINA, desliga: versao >= NO_ALTO });
+export const oQueSabe = (versao) =>
+  ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA, ensina: versao >= ENSINA, desliga: versao >= NO_ALTO, remoto: versao >= REMOTO });
 /** Se ele põe as teclas no alto das notificações do celular. */
 export const poeNoAlto = (versao) => versao >= NO_ALTO;
 
@@ -107,6 +109,12 @@ export function controleNoCartao(olhada, acompanhado, botoes) {
   const tecla = nela || emAlgo ? aDaVez(olhada.tocando === false) : "trocar";
   return olhada.desenha ? { controle: asTres(tecla), botoes } : { botoes: [{ ...DA_PAUSA[tecla], tecla }, ...botoes] };
 }
+
+/**
+ * O botão que abre o controle remoto desta TV: [{rotulo, remoto}], ou nada, se ela não atende. Desligada, a LG só volta pelo botão dela; as
+ * outras que ainda respondem, ele liga.
+ */
+export const controleRemoto = ({ remoto, erro, ligada, tipo }) => (remoto && !erro && (ligada !== false || tipo !== "lg") ? [{ rotulo: "Controle remoto", remoto: true }] : []);
 
 /**
  * O botão do cartão que faz o mesmo que o de um aviso, [rótulo, ação]: {rotulo, toque, aviso, fazendo}. O toque tira da tela o `aviso` que

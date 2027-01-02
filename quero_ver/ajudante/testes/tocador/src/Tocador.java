@@ -13,6 +13,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
+import android.view.KeyEvent;
 import android.webkit.WebView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -21,7 +23,8 @@ import android.widget.TextView;
  * Toca o que vier no pedido, com o `titulo` e o `mais` escritos na tela, e diz ao Android o que é, com a `posicao` e a `duracao` em
  * segundos e a `pausa`. Como o tocador de um streaming, atende às teclas de pausar, de tocar, de voltar e de avançar e, no fim do vídeo,
  * para nele. O `calado`, como o aplicativo de alguns, não diz nada, nem atende a elas, e o que é uma `pagina` da internet por dentro, como
- * o de outros, escreve nela. Aberto por um endereço, https://tocador.example/ver?titulo=…&duracao=…, toca desde o começo.
+ * o de outros, escreve nela. Aberto por um endereço, https://tocador.example/ver?titulo=…&duracao=…, toca desde o começo. As teclas do
+ * controle que chegam a ele ficam no registro da TV.
  */
 public final class Tocador extends Activity {
     /** Quanto ele anda a cada toque no voltar ou no avançar. */
@@ -98,6 +101,11 @@ public final class Tocador extends Activity {
         tocando = false;
         ponto = pedido.getIntExtra("posicao", 60) * 1000L;
         ficar(pedido.getBooleanExtra("pausa", false) ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent tecla) {
+        if (tecla.getAction() == KeyEvent.ACTION_DOWN) Log.i("tocador", KeyEvent.keyCodeToString(tecla.getKeyCode()));
+        return super.dispatchKeyEvent(tecla);
     }
 
     /** Anda este tanto no vídeo, e continua tocando ou em pausa, como estava. */

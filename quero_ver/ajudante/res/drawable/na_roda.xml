@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Uma seta da roda do controle: só se vê o fundo dela com o dedo em cima. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#406be9ff">
+    <item android:id="@android:id/mask">
+        <shape android:shape="oval"><solid android:color="#ffffff" /></shape>
+    </item>
+</ripple>
