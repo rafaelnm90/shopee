@@ -305,6 +305,22 @@ async function conferirNaGaveta(nome, botoes) {
   celular.shell("cmd statusbar collapse");
 }
 
+/**
+ * O celular que acabou de ligar ainda arruma a casa por uns minutos: antes disso, os toques se perdem, e o Android diz que a barra dele não
+ * responde. Devolve quanto trabalho ele tem quando sossega, pela conta do próprio sistema.
+ */
+async function esperarSossegar() {
+  const carga = () => Number(celular.shell("cut -d' ' -f1 /proc/loadavg"));
+  for (const fim = Date.now() + 240_000; Date.now() < fim; await esperar(5000)) {
+    const aguarde = celular.tela().find(({ texto }) => /^(Aguarde|Wait)$/.test(texto));
+    if (aguarde) {
+      dizer("o Android se atrasou:", celular.escrito());
+      await celular.tocarEm(aguarde);
+    } else if (carga() < 4) break;
+  }
+  return carga();
+}
+
 /** O Chrome novo em folha faz as perguntas dele antes de mostrar a primeira página. Os avisos, quem já o usa já respondeu. */
 async function estrearOChrome() {
   celular.shell("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS");
@@ -402,6 +418,7 @@ await parte("baixar e instalar pelo Chrome", async () => {
   for (const qual of [celular, tv]) qual.adb("logcat", "-G", "8M");
   tv.adb("install", "-r", "tocador.apk");
   celular.adb("push", "leitor.apk", LEITOR);
+  dizer("o celular sossegou com", await esperarSossegar());
   const lido = gaveta.escrito();
   if (!lido) throw new Error(`o leitor não leu: ${celular.shell(`${gaveta.ler} /sdcard/tela.xml 2>&1; true`)}`);
   conferir("o leitor da gaveta lê o mesmo que o do Android", [lido, gaveta.escrito()].includes(celular.escrito()), lido);
@@ -833,6 +850,8 @@ if (ligou && TRECHO === "tvs") {
     await celular.achar("Qual é o endereço da TV?");
     celular.shell(`input keyevent KEYCODE_MOVE_END; input keyevent ${"KEYCODE_DEL ".repeat(15)}; input text ${endereco}`);
     await celular.tocar(/^Pronto$/);
+    // Quem responde pelo Fire TV é este mesmo Node, que fica preso enquanto lê a tela do celular.
+    await esperar(12_000);
     await celular.achar("Achei um Fire TV", 40);
     await esperar(6000);
     celular.foto("os passos no Fire TV");
@@ -1137,7 +1156,7 @@ if (ligou && TRECHO === "tempo") {
     conferir("começou", (await dono("PUT", "mistura", { em, topico: "Desenho", fila })).ok);
     chamarOAjudante(em);
     await ate("a TV abriu o primeiro", tocaNaTv("Rick and Morty"), 60);
-    await ate("contando", oAlto(/^Rick and Morty T1 E1, Tocador de teste · Depois: Pingu T1 E1$/), 60);
+    await ate("contando", oAlto(/^Rick and Morty T1 E1, Depois: Pingu T1 E1$/), 60);
     await tocarNoAlto(DO_MEIO);
     await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
     celular.foto("a mistura em pausa");
