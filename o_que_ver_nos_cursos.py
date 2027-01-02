@@ -118,7 +118,7 @@ PLATAFORMAS = {
         "rotulos": ("current page: conteudo", "current page: aulas", "current page: comentarios N", "comentarios", "comentarios N",
                     "comentar", "responder", "N comentario", "N comentarios", "inicio", "meus cursos",
                     "aulas", "conteudo", "instagram", "home", "settings", "pip",
-                    "mute", "unmute", "entrar em tela cheia", "sair da tela cheia", "ativar legendas", "desativar legendas", "mais",
+                    "mute", "unmute", "modo tela cheia", "entrar em tela cheia", "sair da tela cheia", "ativar legendas", "desativar legendas", "mais",
                     "voltar", "fechar", "buscar", "play", "pause", "acessar", "retomar", "baixar", "download", "proxima aula",
                     "aula anterior", "anterior", "proximo"),
     },

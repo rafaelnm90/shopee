@@ -45,7 +45,8 @@ from registro_admins import conversas_do_rafael
 logger = logging.getLogger(__name__)
 
 NOME = "vendas"                 # o nome da aba, sem contar maiúscula nem emoji
-# {"lida_ate": {id da conversa: o número da última mensagem lida}, "respostas": [{"em", "conversa", "mensagem", "nossa"}], "parado_ate"}
+# {"lida_ate": {id da conversa: o número da última mensagem lida}, "topicos_inteiros": se o começo dos grupos de tópicos já foi lido com
+# todos eles, "respostas": [{"em", "conversa", "mensagem", "nossa"}], "parado_ate"}
 CHAVE = "aba_vendas"
 MENSAGENS_POR_CONVERSA, ESPERA_ENTRE_CONVERSAS = 1500, 0.5      # s, para o Telegram não mandar esperar
 LETRAS_DA_MENSAGEM, LETRAS_POR_CONVERSA, LETRAS_DO_PACOTE = 900, 20000, 160000
@@ -61,7 +62,8 @@ PERGUNTA = re.compile(r"\?|^(?:como|qual|quais|quanto|quando|onde|por ?que|pq|al
                       re.IGNORECASE)
 CONVITE = re.compile(r"(?:t|telegram)\.me/|chat\.whatsapp\.com|wa\.me/", re.IGNORECASE)
 LINK = re.compile(r"https?://\S+|\bwww\.\S+|\b(?:t|telegram|wa)\.me/\S+", re.IGNORECASE)
-PRECO = re.compile(r"R\$\s*\d|\b\d+\s*%|\bcupo(?:m|ns)\b|\bfrete\b|\bpor apenas\b", re.IGNORECASE)
+PRECO = re.compile(r"R\$\s*\d|\b\d{1,3}(?:\.\d{3})*,\d{2}\b|\bde \d[\d.,]* por \d|\b\d+\s*%|\bcupo(?:m|ns)\b|\bfrete\b|\bpor apenas\b",
+                   re.IGNORECASE)
 PALAVRA = re.compile(r"[^\W\d_]{2,}")
 TAMANHO_DA_MENSAGEM = 4000      # letras de cada mensagem do relatório; o Telegram aceita 4096
 
@@ -172,8 +174,8 @@ def _manda(mensagem, administradores):
 def separar(mensagens, administradores, repetidas, canal):
     """
     As mensagens de uma conversa em (as que servem, na ordem do tempo; as ofertas; quantas de propaganda). Propaganda é o que vem de bot, o
-    que se repete e o convite de quem não manda no lugar. A pergunta fica, também com um link dentro, e a resposta a alguém, também quando
-    é o endereço do lugar certo.
+    que se repete, o convite de quem não manda no lugar e a foto que quem manda põe sem escrever nada, como as artes de um pacote. A
+    pergunta de um membro fica, também com um link dentro, e a resposta a alguém, também quando é o endereço do lugar certo.
     """
     servem, ofertas, propaganda = [], [], 0
     respondidas = {grupos_dos_cursos.responde(m) for m in mensagens}
@@ -183,10 +185,12 @@ def separar(mensagens, administradores, repetidas, canal):
         convite = CONVITE.search(_escrito(m)) and not (canal or _manda(m, administradores))
         if getattr(getattr(m, "sender", None), "bot", False) or ((repetida or convite) and not responde):
             propaganda += 1
-        elif e_oferta(m, canal) and (canal or not (responde or e_pergunta(m))):
+        elif e_oferta(m, canal) and (canal or not (responde or e_pergunta(m) and not _manda(m, administradores))):
             ofertas.append(m)
-        elif marca or getattr(m, "voice", None) or (getattr(m, "photo", None) and (m.id in respondidas or not canal)):
+        elif marca or getattr(m, "voice", None) or (getattr(m, "photo", None) and (m.id in respondidas or not _manda(m, administradores))):
             servem.append(m)
+        elif getattr(m, "photo", None):
+            propaganda += 1
     return servem, ofertas, propaganda
 
 
@@ -223,20 +227,30 @@ async def _marca_das_nao_lidas(client, dialogo):
 
 
 async def _por_ler(client, dialogo, lida_ate, horas, agora):
-    """As mensagens por ler da conversa, da mais nova para a mais velha: desde a última leitura, a marca do aplicativo ou as horas pedidas."""
+    """
+    (as mensagens por ler da conversa, da mais nova para a mais velha; quantos avisos do próprio Telegram, como quem entrou e quem saiu):
+    desde a última leitura, a marca do aplicativo ou as horas pedidas.
+    """
     import olhar_canais
-    if horas:
-        return await olhar_canais._mensagens(client, dialogo.entity, agora - timedelta(hours=horas), MENSAGENS_POR_CONVERSA)
-    ate, por_topico = (lida_ate, {}) if lida_ate else await _marca_das_nao_lidas(client, dialogo)
-    return [m async for m in client.iter_messages(dialogo.entity, limit=MENSAGENS_POR_CONVERSA, min_id=ate)
-            if getattr(m, "action", None) is None and (not por_topico or m.id > por_topico.get(olhar_canais._topico(m) or GERAL, math.inf))]
+    ate, por_topico = (0, {}) if horas else (lida_ate, {}) if lida_ate else await _marca_das_nao_lidas(client, dialogo)
+    mensagens, avisos = [], 0
+    async for m in client.iter_messages(dialogo.entity, limit=MENSAGENS_POR_CONVERSA, min_id=ate):
+        if horas and m.date < agora - timedelta(hours=horas):
+            break
+        if getattr(m, "action", None) is not None:
+            avisos += 1
+        elif not por_topico or m.id > por_topico.get(olhar_canais._topico(m) or GERAL, math.inf):
+            mensagens.append(m)
+    return mensagens, avisos
 
 
-def _anotar_a_leitura(ate):
+def _anotar_a_leitura(ate, desde_onde_parou):
     """Guarda até onde cada conversa foi lida; a leitura de uma janela antiga nunca volta a marca."""
     def por(guardado):
         lida_ate = guardado.setdefault("lida_ate", {})
         lida_ate.update({chat_id: max(numero, lida_ate.get(chat_id, 0)) for chat_id, numero in ate.items()})
+        if desde_onde_parou:
+            guardado["topicos_inteiros"] = True
     db.atualizar_config(CHAVE, por, {})
 
 
@@ -265,7 +279,7 @@ def _as_mais_vistas(ofertas):
 async def _em_texto(client, dialogo, numero, lida, pasta, sobras):
     """Uma conversa no texto do pacote, com as fotos e os áudios dela na pasta: (o texto, contagens)."""
     import olhar_canais
-    mensagens, servem, ofertas, propaganda, administradores = lida
+    mensagens, avisos, servem, ofertas, propaganda, administradores = lida
     entidade, apelido = dialogo.entity, f"aba_{numero}"
     membros = await olhar_canais._membros(client, entidade)
     topicos, membros_vistos, folhas, trazidos = await grupos_dos_cursos._topicos(client, entidade), {}, [], {}
@@ -294,7 +308,8 @@ async def _em_texto(client, dialogo, numero, lida, pasta, sobras):
               f"{len(mensagens)} mensagem(ns)" + (f", de {dialogo.unread_count} não lidas" if dialogo.unread_count > len(mensagens) else "")
               + f": {len(servem)} de gente ou aviso, {len(ofertas)} de oferta"
               + (f" (cada uma vista por {statistics.median(vistas):g}, na mediana)" if vistas else "")
-              + f", {propaganda} de propaganda" + (f"; as {fora} mais velhas não couberam" if fora else ""),
+              + f", {propaganda} de propaganda" + (f", {avisos} aviso(s) do Telegram" if avisos else "")
+              + (f", em {len(topicos)} tópico(s)" if topicos else "") + (f"; as {fora} mais velhas não couberam" if fora else ""),
               *_as_mais_vistas(ofertas), *([f"Imagens: {', '.join(folhas)}"] if folhas else [])]
     return "\n".join(cabeca + partes) + "\n", {"imagens": len(folhas), "arquivos": len(trazidos), "perguntas": len(abertas)}
 
@@ -309,28 +324,31 @@ async def ler(client, horas, pasta):
     contas = {"conversas": 0, "mensagens": 0, "de_gente": 0, "perguntas": 0, "propaganda": 0, "imagens": 0, "arquivos": 0,
               "sem_abrir": 0, "de_outro": 0, "pessoas": 0}
     conversas, contas["pessoas"] = await conversas_da_aba(client)
-    lida_ate, de_outro = (db.ler_config(CHAVE, {}) or {}).get("lida_ate") or {}, de_outra_leitura()
+    guardado, de_outro = db.ler_config(CHAVE, {}) or {}, de_outra_leitura()
+    lida_ate = guardado.get("lida_ate") or {}
     brutas, sem_abrir, ate = [], [], {}
     for dialogo in conversas:
         if str(dialogo.id) in de_outro:
             contas["de_outro"] += 1
             continue
+        # A 1ª leitura, de 02/01, só viu a 1ª página dos tópicos de cada grupo: a seguinte recomeça neles pela marca do aplicativo.
+        do_comeco = getattr(dialogo.entity, "forum", False) and not guardado.get("topicos_inteiros")
         try:
-            mensagens = await _por_ler(client, dialogo, lida_ate.get(str(dialogo.id)), horas, agora)
+            mensagens, avisos = await _por_ler(client, dialogo, None if do_comeco else lida_ate.get(str(dialogo.id)), horas, agora)
         except Exception as erro:       # a conversa que não abre não derruba as outras
             logger.info(f"Aba Vendas: uma conversa não abriu ({type(erro).__name__}).")
             sem_abrir.append(dialogo.name)
             continue
-        brutas.append((dialogo, mensagens))
+        brutas.append((dialogo, mensagens, avisos))
         ate[str(dialogo.id)] = max([dialogo.dialog.top_message, *(m.id for m in mensagens)])
         await asyncio.sleep(ESPERA_ENTRE_CONVERSAS)
-    repetidas = contar_as_repetidas(mensagens for _dialogo, mensagens in brutas)
+    repetidas = contar_as_repetidas(mensagens for _dialogo, mensagens, _avisos in brutas)
     lidas = []
-    for dialogo, mensagens in brutas:
+    for dialogo, mensagens, avisos in brutas:
         canal = bool(getattr(dialogo.entity, "broadcast", False))
         administradores = set() if canal or not mensagens else await convites_nos_grupos._administradores(client, dialogo.entity)
-        lidas.append((dialogo, (mensagens, *separar(mensagens, administradores, repetidas, canal), administradores)))
-    lidas.sort(key=lambda lida: -len(lida[1][1]))
+        lidas.append((dialogo, (mensagens, avisos, *separar(mensagens, administradores, repetidas, canal), administradores)))
+    lidas.sort(key=lambda lida: -len(lida[1][2]))
     partes, sobras = [], {"letras": LETRAS_DO_PACOTE, "fotos": FOTOS_DO_PACOTE, "audios": AUDIOS_DO_PACOTE}
     for numero, (dialogo, lida) in enumerate(lidas, 1):
         try:
@@ -343,15 +361,15 @@ async def ler(client, horas, pasta):
         partes.append(texto)
         contas["conversas"] += 1
         contas["mensagens"] += len(lida[0])
-        contas["de_gente"] += len(lida[1])
-        contas["propaganda"] += lida[3]
+        contas["de_gente"] += len(lida[2])
+        contas["propaganda"] += lida[4]
         contas.update({chave: contas[chave] + quantos for chave, quantos in da_conversa.items()})
         await asyncio.sleep(ESPERA_ENTRE_CONVERSAS)
     contas["sem_abrir"] = len(sem_abrir)
     fim = [f"Não abriram: {', '.join(map(str, sem_abrir))}"] if sem_abrir else []
     with open(os.path.join(pasta, "aba.md"), "w", encoding="utf-8") as arquivo:
         arquivo.write(f"# A aba Vendas, até {olhar_canais._hora(agora)}\n\n" + "\n".join(partes + fim) + "\n")
-    _anotar_a_leitura(ate)
+    _anotar_a_leitura(ate, not horas)
     return contas
 
 

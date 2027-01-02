@@ -36,7 +36,7 @@ NAO_ENTROU = "pede mais um passo no aplicativo"
 SEM_SOM_PARA_SEMPRE = datetime.fromtimestamp(2 ** 31 - 1, tz=timezone.utc)     # o "para sempre" do próprio Telegram
 ESPERA_ENTRE_GRUPOS = 2         # s
 
-MENSAGENS_POR_GRUPO = 4000
+MENSAGENS_POR_GRUPO, PAGINAS_DE_TOPICOS = 4000, 10
 FOTOS_POR_GRUPO, FOTOS_POR_FOLHA, FOTOS_POR_LINHA, LARGURA_DA_FOTO = 120, 6, 3, 460
 TAMANHO_DO_ARQUIVO, TAMANHO_DO_AUDIO = 12 * 1024 * 1024, 8 * 1024 * 1024
 TAMANHO_DO_PACOTE = 60 * 1024 * 1024    # cifrado, cresce um terço, e o GitHub recusa arquivo de mais de 100 MB
@@ -187,14 +187,28 @@ def _enquete(mensagem):
 
 
 async def os_topicos(client, conversa):
-    """Os tópicos do grupo de fórum, como o Telegram os dá; [] no que não é ou não deixa ver."""
+    """
+    Os tópicos do grupo de fórum, como o Telegram os dá: uma página por vez, às vezes com menos do que se pede, e o total à parte. [] no que
+    não é um fórum ou não deixa ver.
+    """
     if not getattr(conversa, "forum", False):
         return []
     from telethon.tl.functions.messages import GetForumTopicsRequest
+    achados, depois_de = {}, {"offset_date": None, "offset_id": 0, "offset_topic": 0}
     try:
-        return (await client(GetForumTopicsRequest(peer=conversa, offset_date=None, offset_id=0, offset_topic=0, limit=100))).topics
-    except Exception:       # sem eles, a leitura mostra o número do tópico
-        return []
+        for _pagina in range(PAGINAS_DE_TOPICOS):
+            resposta = await client(GetForumTopicsRequest(peer=conversa, limit=100, **depois_de))
+            novos = [topico for topico in resposta.topics if topico.id not in achados]
+            achados.update({topico.id: topico for topico in novos})
+            ultimo = next((topico for topico in reversed(novos) if getattr(topico, "top_message", None)), None)     # o apagado só tem o número
+            if ultimo is None or len(achados) >= resposta.count:
+                break
+            datas = {m.id: getattr(m, "date", None) for m in resposta.messages}
+            depois_de = {"offset_date": ultimo.date if resposta.order_by_create_date else datas.get(ultimo.top_message),
+                         "offset_id": ultimo.top_message, "offset_topic": ultimo.id}
+    except Exception:       # com os que já vieram; sem nenhum, a leitura mostra o número do tópico
+        logger.info("Os tópicos de um grupo não vieram todos.")
+    return list(achados.values())
 
 
 async def _topicos(client, conversa):
