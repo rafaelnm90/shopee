@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- As teclas no aviso, com o celular no tema escuro. A tela do ajudante é escura sempre, e não muda. -->
-<resources>
-    <color name="tecla">#f8f6ff</color>
-    <color name="fundo_do_meio">#d3f9ff</color>
-    <color name="tecla_do_meio">#150f38</color>
-</resources>

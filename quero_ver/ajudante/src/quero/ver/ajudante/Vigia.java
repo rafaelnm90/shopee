@@ -1,12 +1,14 @@
 package quero.ver.ajudante;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.Log;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -34,6 +36,8 @@ final class Vigia {
     private static final long PROCURAR_SOZINHO = 6 * 60 * UM_MINUTO;
     /** E de quanto em quanto tenta, do mesmo Wi-Fi, as que parecem estar em outro. */
     private static final long TENTAR_AS_DE_LONGE = 2 * UM_MINUTO;
+    /** Com uma TV por perto, mesmo desligada, a hora marcada volta logo, em segundos: o controle dela aparece quando a pessoa a ligar. */
+    private static final int PERTO = 5 * 60;
     private static final int MAIS_OLHADAS = 500;
     /** Os erros que o servidor conhece pelo nome (SEM_TV, no servidor/ajudante.js). */
     private static final String SEM_WIFI = "sem-wifi";
@@ -46,6 +50,8 @@ final class Vigia {
     private static final List<JSONObject> porMandar = new ArrayList<>();
     /** O tocar e o pausar que a pessoa apertou numa TV pelo ajudante, {tv, acao, em}, e o servidor ainda não sabe. */
     private static final List<JSONObject> teclas = new CopyOnWriteArrayList<>();
+    /** As TVs que não dizem se tocam e que a pessoa pausou por aqui, pelo nome. */
+    private static final Set<String> pausadas = ConcurrentHashMap.newKeySet();
     /** Quantos toques de cada tecla de cada TV ainda não foram a ela. */
     private static final Map<String, Integer> porApertar = new ConcurrentHashMap<>();
     /** As TVs de que ele está tirando uma foto porque o servidor pediu, pela chave delas: uma de cada vez. */
@@ -59,36 +65,42 @@ final class Vigia {
     /**
      * Olha as TVs que a pessoa quer que ele olhe e devolve a resposta do servidor, ou null se ela não chegou. Sem nenhuma, só conta
      * isso a ele. `sozinho` é a hora marcada, sem ninguém ter avisado que ia ver nada: com todas desligadas ou longe, não há o que
-     * contar.
+     * contar. A resposta leva também a hora em que ele `olhou`, a do SystemClock.elapsedRealtime.
      */
     static synchronized JSONObject olhar(Context contexto, boolean sozinho) {
         Guardado guardado = new Guardado(contexto);
         List<JSONObject> tvs = guardado.asQueOlha();
         if (!guardado.ligado()) return null;
         try {
+            long olhou = SystemClock.elapsedRealtime();
+            Long sessao = guardado.sessao();
             List<JSONObject> rodada = asTvs(contexto, guardado, tvs, sozinho);
-            if (sozinho && rodada.stream().noneMatch(Vigia::ligada)) return null;
+            if (sozinho && rodada.stream().noneMatch(Vigia::ligada)) return rodada.stream().allMatch(vista -> vista.has("erro")) ? null : new JSONObject().put("dormir", PERTO);
             porMandar.addAll(rodada);
             while (porMandar.size() > MAIS_OLHADAS) porMandar.remove(0);
             List<JSONObject> apertadas = List.copyOf(teclas);
             JSONObject corpo = new JSONObject()
                     .put("versao", guardado.versao())
                     .put("celular", guardado.celular())
-                    .put("sessao", guardado.sessao() == null ? JSONObject.NULL : guardado.sessao())
+                    .put("sessao", sessao == null ? JSONObject.NULL : sessao)
                     .put("parado", guardado.parado())
                     .put("tvs", quais(tvs))
                     .put("teclas", new JSONArray(apertadas))
+                    .put("noAlto", Olheiro.oDoAlto())
                     .put("olhadas", new JSONArray(porMandar));
-            JSONObject resposta = Casa.pedir(guardado.casa(), guardado.passe(), "olhou", corpo);
+            JSONObject resposta = Casa.pedir(guardado.casa(), guardado.passe(), "olhou", corpo).put("olhou", olhou);
             porMandar.clear();
             teclas.removeAll(apertadas);
             if (resposta.has("aFundo")) guardado.guardarLeituras(resposta.getJSONObject("aFundo"));
-            // Sem o aviso fixo, acabou o que ele acompanhava: dali em diante, só o que a TV contar sozinha.
-            if (resposta.isNull("fixo")) guardado.guardarSessao(null);
-            else if (Olheiro.olhando) Avisos.mudarFixo(contexto, resposta.getJSONObject("fixo"));
+            // Acabou o que ele acompanhava: dali em diante, só o que a TV contar sozinha. O toque dado enquanto ele olhava ainda vale.
+            if (!Despertar.acompanha(resposta) && Objects.equals(sessao, guardado.sessao())) guardado.guardarSessao(null);
             Avisos.mostrar(contexto, resposta.optJSONArray("avisos"));
+            esquecerAsPausas(tvs, resposta.getJSONArray("cartoes"));
+            Olheiro.chegou(resposta);
             JSONObject paraAbrir = resposta.optJSONObject("abrirNaTv");
             if (paraAbrir != null && paraAbrir.optInt("tv") < tvs.size()) abrir(contexto, guardado, tvs.get(paraAbrir.optInt("tv")), paraAbrir);
+            JSONObject paraDesligar = resposta.optJSONObject("desligarTv");
+            if (paraDesligar != null && paraDesligar.optInt("tv") < tvs.size()) desligar(contexto, guardado, tvs.get(paraDesligar.optInt("tv")));
             JSONObject paraVer = resposta.optJSONObject("fotografar");
             // Da hora marcada, sem o serviço de pé, o Android poderia parar tudo no meio da foto: ela vem na olhada seguinte.
             if (paraVer != null && !sozinho && paraVer.optInt("tv") < tvs.size()) fotografar(contexto, tvs.get(paraVer.optInt("tv")), paraVer.optInt("daqui"));
@@ -277,6 +289,27 @@ final class Vigia {
     }
 
     /**
+     * Chegou a hora do timer: desliga a TV e conta ao servidor o que ela disse ou, no `erro`, por que não deu. Se ela se apagou mesmo, quem
+     * vê é a olhada seguinte.
+     */
+    private static void desligar(Context contexto, Guardado guardado, JSONObject tv) throws JSONException {
+        JSONObject como = new JSONObject().put("tv", tv.optString("nome"));
+        try {
+            Wifi wifi = Wifi.agora(contexto);
+            if (wifi == null) throw new IOException("sem Wi-Fi");
+            como.put("disse", Tv.de(tv, wifi, guardado.identidade()).desligar());
+        } catch (IOException | GeneralSecurityException e) {
+            como.put("erro", e.toString());
+        }
+        Log.i(REGISTRO, "ao desligar a TV: " + como);
+        try {
+            Casa.pedir(guardado.casa(), guardado.passe(), "desligou", como);
+        } catch (IOException e) {
+            Log.w(REGISTRO, "não contei como foi: " + e);
+        }
+    }
+
+    /**
      * O toque da pessoa numa tecla desta TV, pelo nome dela na rede. Os que chegam enquanto um vai à TV, como os de quem avança um bom
      * pedaço, vão juntos em seguida. Devolve se foi este que falou com ela: o que já foi com os outros não tem mais o que fazer.
      */
@@ -288,6 +321,19 @@ final class Vigia {
             if (vezes == null) return false;
             if (!mandar(contexto, nome, tecla, tecla.anda() ? vezes : 1)) Avisos.deRelance(contexto, "A TV não atendeu. Use o controle dela.");
             return true;
+        }
+    }
+
+    /** Se a TV que não diz se toca está em pausa por uma tecla daqui. */
+    static boolean pausou(String nome) {
+        return pausadas.contains(nome);
+    }
+
+    /** Da TV que voltou a dizer se toca, ou que já não está em nada, não há mais o que lembrar. Os `cartoes` estão na ordem delas. */
+    private static void esquecerAsPausas(List<JSONObject> tvs, JSONArray cartoes) {
+        for (int i = 0; i < tvs.size(); i++) {
+            JSONObject cartao = cartoes.optJSONObject(i);
+            if (cartao == null || !cartao.optString("controle").contains(Tecla.TROCAR.nome())) pausadas.remove(tvs.get(i).optString("nome"));
         }
     }
 
@@ -303,6 +349,7 @@ final class Vigia {
                 if (wifi == null || !tv.optString("nome").equals(nome)) continue;
                 Tv.de(tv, wifi, guardado.identidade()).apertar(tecla, vezes);
                 if (tecla.daPausa()) teclas.add(new JSONObject().put("tv", nome).put("acao", tecla.nome()).put("em", System.currentTimeMillis()));
+                if (tecla == Tecla.TROCAR && !pausadas.remove(nome)) pausadas.add(nome);
                 return true;
             }
         } catch (IOException | GeneralSecurityException | JSONException e) {

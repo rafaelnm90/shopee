@@ -110,6 +110,27 @@ final class Pecas {
         return frase;
     }
 
+    /** Uma lista de opções num cartão só, uma por linha. */
+    LinearLayout lista() {
+        LinearLayout lista = coluna();
+        lista.setBackgroundResource(R.drawable.cartao);
+        lista.setPadding(dp(16), dp(4), dp(16), dp(4));
+        lista.setDividerDrawable(contexto.getDrawable(R.drawable.risca));
+        lista.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        return lista;
+    }
+
+    /** Uma linha da lista, com a seta de que se pode tocar nela. */
+    TextView opcao(String rotulo, Runnable acao) {
+        TextView opcao = letras(rotulo, 18, 600, R.color.texto);
+        opcao.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.seta, 0);
+        opcao.setGravity(Gravity.CENTER_VERTICAL);
+        opcao.setMinHeight(dp(52));
+        opcao.setBackgroundResource(R.drawable.toque);
+        opcao.setOnClickListener(ela -> acao.run());
+        return opcao;
+    }
+
     /** Uma coluna com o fundo de cartão. */
     LinearLayout cartao() {
         LinearLayout cartao = coluna();

@@ -13,33 +13,6 @@
     <!-- Só no sinal de que um ajuste está feito: a cor do sinal de cada TV vem do servidor. -->
     <color name="verde">#5ff2a6</color>
 
-    <!-- As teclas no aviso, que fica sobre o fundo claro do Android. As do fundo escuro estão em values-night. -->
-    <color name="tecla">#150f38</color>
-    <color name="fundo_do_meio">#17134a</color>
-    <color name="tecla_do_meio">#f8f6ff</color>
-
-    <!-- As letras são as dos outros avisos, que o Android já clareia e escurece. -->
-    <style name="TituloDoAviso">
-        <item name="android:textAppearance">@android:style/TextAppearance.Material.Notification.Title</item>
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-    <style name="TextoDoAviso" parent="TituloDoAviso">
-        <item name="android:textAppearance">@android:style/TextAppearance.Material.Notification</item>
-    </style>
-    <!-- Só aparece a que o servidor mandar. -->
-    <style name="TeclaDoAviso">
-        <item name="android:visibility">gone</item>
-        <item name="android:background">@drawable/tecla_do_aviso</item>
-        <item name="android:tint">@color/tecla</item>
-        <item name="android:scaleType">fitCenter</item>
-    </style>
-    <style name="TeclaDoAviso.DoMeio">
-        <item name="android:background">@drawable/tecla_do_meio</item>
-        <item name="android:tint">@color/tecla_do_meio</item>
-    </style>
-
     <style name="Locadora" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/parede</item>
         <item name="android:statusBarColor">@color/parede</item>

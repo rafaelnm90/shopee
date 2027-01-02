@@ -45,7 +45,7 @@ final class Atualizacao {
     static void porTras(Context contexto) {
         Guardado guardado = new Guardado(contexto);
         long intervalo = guardado.deTeste() ? PROCURAR_NOS_TESTES : PROCURAR;
-        if (Tela.aberta() || Olheiro.olhando || System.currentTimeMillis() - guardado.procurouVersaoEm() < intervalo) return;
+        if (Tela.aberta() || Olheiro.acompanhando() || System.currentTimeMillis() - guardado.procurouVersaoEm() < intervalo) return;
         try {
             Atualizacao nova = procurar(guardado);
             if (nova == null || nova.versao <= guardado.versaoTentada()) return;

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- No aviso, as setas só têm o desenho: o redondo aparece com o dedo em cima. -->
-<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#406b62d9">
-    <item android:id="@android:id/mask">
-        <shape android:shape="oval"><solid android:color="#ffffff" /></shape>
-    </item>
-</ripple>

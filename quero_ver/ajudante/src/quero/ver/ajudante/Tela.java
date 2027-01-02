@@ -573,7 +573,7 @@ public final class Tela extends Activity {
 
     private void pronto() {
         boolean podeTrocar = Atualizacao.pode(this);
-        if (nova != null && podeTrocar && !tentouANova() && !Olheiro.olhando) {
+        if (nova != null && podeTrocar && !tentouANova() && !Olheiro.acompanhando()) {
             trocarPelaNova();
             return;
         }
@@ -790,7 +790,7 @@ public final class Tela extends Activity {
     /** Quem está olhando olha já, que a TV pode ser a que a pessoa via. E, sem nenhuma para olhar, ele tinha parado de acordar sozinho. */
     private void mudaramAsTvs() {
         Despertar.marcar(this, Despertar.SOZINHO);
-        if (Olheiro.olhando) Olheiro.acordar(this);
+        Olheiro.ja();
     }
 
     /** O nome que a pessoa quer para uma TV e, da que não conta em que Wi-Fi está, o dele. Quem não quer mais a TV a tira por aqui. */
@@ -847,7 +847,7 @@ public final class Tela extends Activity {
         String casa = guardado.casa();
         String passe = guardado.passe();
         guardado.desligar();
-        if (Olheiro.olhando) Olheiro.acordar(this);
+        Olheiro.ja();
         trabalhar(() -> Casa.pedir(casa, passe, "sair", new JSONObject()), falhou -> {});
         continuar();
     }
@@ -925,15 +925,47 @@ public final class Tela extends Activity {
         semNenhuma = "";
     }
 
-    /** O que faz um botão do servidor: ler o nome na tela desta TV, ligar a depuração dela ou abrir um lugar do Quero Ver. */
+    /**
+     * O que faz um botão do servidor: ler o nome na tela desta TV, ligar a depuração dela, mostrar uma página de opções ou abrir um lugar
+     * do Quero Ver.
+     */
     private void fazer(JSONObject tv, JSONObject botao) {
         // Na volta, o que os cartões diziam já não vale.
         esquecer();
         JSONObject leitura = botao.optJSONObject("ler");
         JSONObject ajuste = botao.optJSONObject("depurar");
+        JSONObject pagina = botao.optJSONObject("escolher");
         if (leitura != null) lerNaTela(tv, leitura);
         else if (ajuste != null) ajustar(tv, ajuste, ajuste);
+        else if (pagina != null) escolher(pagina, this::continuar);
         else abrir(guardado.casa() + "/" + botao.optString("abrir"));
+    }
+
+    /**
+     * Uma página de opções, {titulo, texto, opcoes}. Cada opção é um botão do servidor: as que têm um `toque` ficam numa lista, e a
+     * escolhida faz isso e volta às TVs; a que tem o que `escolher` leva a outra página, de que se volta a esta. O Voltar leva à `volta`.
+     */
+    private void escolher(JSONObject pagina, Runnable volta) {
+        limpar(pagina.optString("titulo"), null);
+        paragrafos(pagina.optString("texto"));
+        JSONArray opcoes = pagina.optJSONArray("opcoes");
+        LinearLayout lista = pecas.lista();
+        if (opcoes.length() > 0) por(lista, 18);
+        for (int i = 0; i < opcoes.length(); i++) {
+            JSONObject opcao = opcoes.optJSONObject(i);
+            JSONObject outra = opcao.optJSONObject("escolher");
+            if (outra == null) pecas.por(lista, pecas.opcao(opcao.optString("rotulo"), () -> escolheu(opcao)), 0);
+            else leve(opcao.optString("rotulo"), () -> escolher(outra, () -> escolher(pagina, volta)));
+        }
+        voltarPara(volta);
+    }
+
+    private void escolheu(JSONObject opcao) {
+        int desta = ocupar(opcao.optString("fazendo"), null);
+        trabalhar(() -> {
+            Despertar.tocou(this, opcao.optString("aviso"), opcao.optString("toque"));
+            naTela(desta, this::continuar);
+        }, falhou -> {});
     }
 
     /**

@@ -57,12 +57,12 @@ public final class Despertar extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 switch (oQue) {
-                    case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); olharJa(contexto); break;
+                    case BOTAO: tocou(contexto, pedido.getData().getSchemeSpecificPart(), pedido.getData().getFragment()); Olheiro.ja(); break;
                     case TECLA: apertou(contexto, pedido.getData().getSchemeSpecificPart(), Tecla.de(pedido.getData().getFragment())); break;
                     case TROCOU: comoFoiATroca(contexto, pedido); break;
                     case Intent.ACTION_BOOT_COMPLETED: ligou(contexto); break;
                     case Intent.ACTION_MY_PACKAGE_REPLACED: estreou(contexto); break;
-                    default: if (new Guardado(contexto).pronto() && !vendo(olhar(contexto, true))) Atualizacao.porTras(contexto);
+                    default: naHora(contexto);
                 }
             } finally {
                 if (ainda != null) ainda.finish();
@@ -75,17 +75,30 @@ public final class Despertar extends BroadcastReceiver {
         // Antes de olhar: aconteça o que acontecer, há uma próxima vez.
         marcar(contexto, SOZINHO);
         JSONObject resposta = Vigia.olhar(contexto, sozinho);
-        if (vendo(resposta)) {
-            if (!Olheiro.olhando && !Olheiro.acordar(contexto)) marcar(contexto, resposta.optInt("espera"));
+        if (segue(resposta)) {
+            // Sem o Olheiro de pé, não há onde pôr o controle da TV, e só por ele não vale voltar antes.
+            if (!Olheiro.olhando() && !Olheiro.comecar(contexto, resposta) && acompanha(resposta)) marcar(contexto, resposta.optInt("espera"));
         } else if (resposta != null) {
             marcar(contexto, resposta.optInt("dormir", SOZINHO));
         }
         return resposta;
     }
 
-    /** Se há alguém vendo algo que ele acompanha. */
-    private static boolean vendo(JSONObject resposta) {
+    /** Se é para seguir olhando: a pessoa vê algo ou uma TV está em uso, e o controle dela fica no alto. */
+    static boolean segue(JSONObject resposta) {
         return resposta != null && resposta.optInt("espera") > 0;
+    }
+
+    /** Se é porque há algo que ele acompanha, e não só pelo controle. */
+    static boolean acompanha(JSONObject resposta) {
+        return segue(resposta) && !resposta.has("apagada");
+    }
+
+    /** A hora marcada. Com o Olheiro de turno, quem olha é ele, que dormia com a tela do celular apagada. */
+    private static void naHora(Context contexto) {
+        if (!new Guardado(contexto).pronto()) return;
+        boolean acompanha = Olheiro.ja() ? Olheiro.acompanhando() : acompanha(olhar(contexto, true));
+        if (!acompanha) Atualizacao.porTras(contexto);
     }
 
     /** O celular ligou. O que se reinicia de madrugada só o diz quando a pessoa o desbloqueia: as horas até ali não são de ninguém. */
@@ -118,8 +131,8 @@ public final class Despertar extends BroadcastReceiver {
     }
 
     /**
-     * O toque num botão de um aviso, ou no do cartão de uma TV que faz o mesmo: quem sabe o que fazer com ele é o servidor. O aviso só sai
-     * da tela quando o toque chega lá, e o que ele muda aparece na olhada de depois.
+     * O toque num botão de um aviso ou do controle da TV, ou no do cartão dela que faz o mesmo: quem sabe o que fazer com ele é o servidor.
+     * O aviso só sai da tela quando o toque chega lá, e o que ele muda aparece na olhada de depois.
      */
     static void tocou(Context contexto, String id, String acao) {
         Guardado guardado = new Guardado(contexto);
@@ -133,14 +146,9 @@ public final class Despertar extends BroadcastReceiver {
         }
     }
 
-    /** O toque numa tecla da TV. O aviso fica, e muda com a olhada: ela já diz como a TV ficou. */
-    private static void apertou(Context contexto, String tv, Tecla tecla) {
+    /** O toque numa tecla da TV. A olhada de depois já diz como ela ficou. */
+    static void apertou(Context contexto, String tv, Tecla tecla) {
         Avisos.deRelance(contexto, tecla.fazendo);
-        if (Vigia.apertar(contexto, tv, tecla)) olharJa(contexto);
-    }
-
-    /** O aviso que fica enquanto ele olha muda com a olhada, que já sabe do toque: a próxima podia demorar um minuto. */
-    private static void olharJa(Context contexto) {
-        if (Olheiro.olhando) Olheiro.acordar(contexto);
+        if (Vigia.apertar(contexto, tv, tecla)) Olheiro.ja();
     }
 }

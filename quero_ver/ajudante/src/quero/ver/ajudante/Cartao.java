@@ -161,7 +161,7 @@ final class Cartao extends LinearLayout {
         dizer(!olhada() ? "Não olho para ela." : wifi.getVisibility() == GONE ? "Ainda não sei o nome do Wi-Fi dela. Anoto sozinho quando a encontrar." : "");
     }
 
-    /** Como ela está agora: {ativa, cor, estado, vendo, foi, texto, controle, botoes, longe}. */
+    /** Como ela está agora: {ativa, cor, estado, vendo, foi, texto, destaque, controle, botoes, longe}. */
     void mostrar(JSONObject agora) {
         cor = agora.optString("cor", APAGADO);
         if (agora.optBoolean("longe")) {
@@ -178,6 +178,7 @@ final class Cartao extends LinearLayout {
             if (!agora.optString("vendo").isEmpty()) pecas.por(dizeres, pecas.letras(colorir(VENDO, getContext().getColor(R.color.apoio), agora.optString("vendo")), 20, 700, R.color.texto), 10);
             if (!agora.isNull("foi")) porABarra(agora.optInt("foi"));
             if (!agora.optString("texto").isEmpty()) pecas.por(dizeres, pecas.letras(agora.optString("texto"), 16, 450, R.color.apoio), 8);
+            if (!agora.optString("destaque").isEmpty()) pecas.por(dizeres, pecas.letras(agora.optString("destaque"), 16, 600, R.color.amarelo), 8);
         });
         JSONArray teclas = agora.optJSONArray("controle");
         trocar(controle, String.valueOf(teclas), () -> {

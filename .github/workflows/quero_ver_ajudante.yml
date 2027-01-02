@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trecho: [tvs, tempo, versoes]
+        trecho: [tvs, tempo, alto, versoes]
         tv: ["system-images;android-33;android-tv;x86"]
         # A Google TV de fábrica, com outro Android: é nela que a leitura mais importa.
         include: [{ trecho: tempo, tv: "system-images;android-34;google-tv;x86" }]

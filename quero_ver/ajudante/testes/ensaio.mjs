@@ -1,12 +1,14 @@
 /**
  * O caminho do ajudante, com um celular e uma Google TV emulados e o Quero Ver do testes/casa.mjs: baixar, instalar, ligar e
- * digitar o código. Daí ele segue por um de três trechos, porque inteiro levaria mais de meia hora:
+ * digitar o código. Daí ele segue por um de quatro trechos, porque inteiro levaria mais de uma hora:
  * - "tvs": ver um filme curto na TV com o celular bloqueado, desfazer, acordar a TV com o toque, pôr também uma LG de mentira, ler o nome
  *   do que passa nela numa foto da tela, abrir um filme nela, dar um nome a ela, desligá-la e ligá-la pela chave, pôr um Fire TV de mentira
  *   que está com a depuração desligada, ler o que está escrito na tela dele e passar uma mistura nele, tirar as duas e desligar o ajudante;
- * - "tempo": apertar as teclas do controle da TV no aviso e no cartão, também na que não diz em que aplicativo está, ligar a leitura em
- *   tempo real dela, que ele percebe sozinho, respondendo à pergunta que ela faz, deixar a TV passar uma mistura sozinha, com uma pausa
- *   mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
+ * - "tempo": apertar as teclas do controle da TV no alto das notificações e no cartão, também na que não diz em que aplicativo está, ligar
+ *   a leitura em tempo real dela, que ele percebe sozinho, respondendo à pergunta que ela faz, deixar a TV passar uma mistura sozinha, com
+ *   uma pausa mais comprida que o episódio, e ligar de novo a que esqueceu o celular;
+ * - "alto": ver o controle da TV aparecer sozinho no alto das notificações, tirá-lo de lá e pô-lo de volta, deixá-lo em pausa por mais
+ *   tempo do que o Android guarda um tocador parado, usá-lo na tela bloqueada e desligar a TV pelo timer, com o celular dormindo;
  * - "versoes": trocar-se três vezes por uma versão nova, ser fechado à força e voltar a acordar, reiniciar e, no fim, abrir o
  *   aplicativo assinado, o da pasta pronto/.
  * Quem liga os dois e abre as portas entre eles é o quero_ver_ajudante.yml.
@@ -37,7 +39,7 @@ const [, , CELULAR, TV, APK, ...SEGUINTES] = process.argv;
 const PORTA = 8787;
 const AJUDANTE = "quero.ver.ajudante";
 const { TRECHO } = process.env;
-if (!["tvs", "tempo", "versoes"].includes(TRECHO)) throw new Error("falta dizer o TRECHO: tvs, tempo ou versoes");
+if (!["tvs", "tempo", "alto", "versoes"].includes(TRECHO)) throw new Error("falta dizer o TRECHO: tvs, tempo, alto ou versoes");
 const NO_NOME = "Que nome você quer para ela?";
 const PORTA_DO_CHROME = 9333;
 const celular = aparelho(CELULAR);
@@ -59,6 +61,25 @@ async function ate(oQue, funcao, segundos, deQuantoEmQuanto = 3000) {
 const avisos = () => celular.shell("dumpsys notification --noredact").split(/NotificationRecord\(/).slice(1).filter((r) => r.includes(`pkg=${AJUDANTE}`))
   .map((r) => [r.match(/android\.title=\w+ \((.*)\)/)?.[1], r.match(/android\.text=\w+ \((.*)\)/)?.[1]].join(": "));
 const temAviso = (qual) => () => avisos().find((a) => qual.test(a));
+/** O número do estado de um tocador, no Android. */
+const EM_PAUSA = 2;
+const TOCANDO = 3;
+/**
+ * O controle da TV no alto das notificações, como o Android o conhece, ou null: {dizeres, tocando, ponto}. Os `dizeres` são o título e a
+ * linha de baixo, "Duna, TV da sala, na HBO Max", e o `ponto`, os milésimos de segundo do vídeo na última olhada.
+ */
+function noAlto() {
+  const [, dele] = celular.shell("dumpsys media_session").split(`package=${AJUDANTE}`);
+  if (!dele) return null;
+  const [, estado, ponto] = dele.match(/state=PlaybackState \{state=(?:\w+\()?(\d)\)?, position=(-?\d+)/) || [];
+  const dizeres = dele.match(/metadata:.*description=(.*), null/)?.[1].replaceAll("\u00a0", " ");
+  return { dizeres, tocando: Number(estado) === TOCANDO, ponto: Number(ponto) };
+}
+/** Se ele diz isto, tocando ou, com o `tocando` false, em pausa. */
+const oAlto = (qual, tocando = true) => () => {
+  const controle = noAlto();
+  return controle && qual.test(controle.dizeres) && controle.tocando === tocando && JSON.stringify(controle);
+};
 /** A tela que está na frente no celular. No meio de uma troca de tela, o Android não diz nenhuma: aí se pergunta de novo. */
 async function naFrente() {
   for (let vez = 1; ; vez++) {
@@ -258,6 +279,30 @@ async function tocarNoAviso(aviso, qual) {
   await celular.tocar(qual, 20);
 }
 
+/* O controle do alto, na gaveta e na tela bloqueada: é o tocador de música do Android, com os nomes que ele dá a cada lugar. */
+const NO_ALTO = ({ id }) => id === "com.android.systemui:id/header_title";
+const DO_MEIO = ({ id }) => id === "com.android.systemui:id/actionPlayPause";
+/** Um dos outros botões dele, pelo nome. Ao que pausa e toca, quem dá o nome é o Android. */
+const botaoDoAlto = (nome) => ({ texto, id }) => texto === nome && id.startsWith("com.android.systemui:id/action");
+/** Abre a gaveta e toca neste botão do controle. */
+async function tocarNoAlto(qual) {
+  await abrirAGaveta(NO_ALTO);
+  await celular.tocar(qual, 20);
+}
+/** Ele aberto na gaveta, nos dois temas do celular: os botões todos à vista, e ele acima dos avisos de qualquer aplicativo. */
+async function conferirNaGaveta(nome, botoes) {
+  for (const [tema, noite] of [["escuro", "yes"], ["claro", "no"]]) {
+    celular.shell(`cmd uimode night ${noite}`);
+    const titulo = await abrirAGaveta(NO_ALTO);
+    celular.foto(`o controle no alto, no tema ${tema}`);
+    const tela = celular.tela();
+    conferir(`o controle no tema ${tema}`, titulo.texto === nome && [DO_MEIO, ...botoes.map(botaoDoAlto)].every((qual) => tela.some(qual)), celular.escrito());
+    const outros = tela.filter(({ id }) => id === "android:id/title");
+    conferir("ele está acima dos avisos", outros.every(({ alto }) => alto > titulo.embaixo), outros.map(({ texto }) => texto).join(" | "));
+  }
+  celular.shell("cmd statusbar collapse");
+}
+
 /** O Chrome novo em folha faz as perguntas dele antes de mostrar a primeira página. Os avisos, quem já o usa já respondeu. */
 async function estrearOChrome() {
   celular.shell("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS");
@@ -330,6 +375,8 @@ async function parte(nome, fazer) {
     falhas++;
     dizer("PAROU:", erro);
     dizer("no celular:", celular.escrito());
+    dizer("cada coisa nele:", celular.tela().filter(({ texto }) => texto).map(({ texto, id }) => `${id.split("/").at(-1)}=${texto}`).join(" | ").slice(0, 3000));
+    dizer("no alto dele:", JSON.stringify(noAlto()));
     dizer("na página:", portaDoChrome(), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
     dizer("no servidor:", JSON.stringify(await dono("GET", "ajudante").catch(String)));
     dizer("na TV:", tv.escrito());
@@ -429,8 +476,14 @@ const ligou = await parte("ligar: o convite, a TV, o código e as permissões", 
   celular.foto("ajustes ligado");
 });
 
-/** A TV emulada conta pelo Cast o que passa em qualquer aplicativo, também sem a leitura ligada. A de verdade, só nos que deixam. */
-const CONTANDO = /^Duna na TV: .*Marco sozinho quando acabar/;
+/**
+ * Se ele conta este título, que toca na TV: quem o diz é o servidor, e o controle do alto mostra o mesmo. A TV emulada conta pelo Cast o
+ * que passa em qualquer aplicativo, também sem a leitura ligada. A de verdade, só nos que deixam.
+ */
+const contando = (nome) => async () => {
+  const { naTv } = await dono("GET", "ajudante");
+  return naTv?.nela && [naTv.titulo, naTv.episodio].filter(Boolean).join(" ") === nome && oAlto(new RegExp(`^${nome}, `))();
+};
 /** A página do Duna na HBO Max sai do Wikidata, que daqui é o de verdade: se ele não responder, quem o põe na TV é a pessoa. */
 const CHAMADO = /^Duna: .*(está abrindo a página do filme na HBO Max|Entre na HBO Max com o controle)/;
 const vendo = ligou && TRECHO === "tvs" && await parte("o Vamos assistir", async () => {
@@ -443,12 +496,12 @@ const vendo = ligou && TRECHO === "tvs" && await parte("o Vamos assistir", async
   conferir("o Chrome segue na frente", /chrome/.test(segue), segue);
   await ate("o ajudante começou", temAviso(CHAMADO), 60);
   tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Duna --ei posicao 0 --ei duracao 360");
-  await ate("contando", temAviso(CONTANDO), 90);
+  await ate("contando", contando("Duna"), 90);
   dizer("na ficha:", (await acharNaPagina(/\d min de 6 min\. Marco sozinho quando acabar/, 150)).texto);
   celular.foto("ficha contando");
   celular.shell("cmd statusbar expand-notifications");
   await esperar(2000);
-  celular.foto("aviso fixo");
+  celular.foto("o controle no alto");
   celular.shell("cmd statusbar collapse");
 });
 
@@ -551,28 +604,19 @@ async function oCartaoTemAsTeclas(teclas) {
   }
   return temAsTeclas(teclas);
 }
-/** O aviso do que passa na TV, nos dois temas do celular, aberto e fechado. */
-async function conferirAsTeclas(aviso, teclas) {
-  for (const [tema, noite] of [["escuro", "yes"], ["claro", "no"]]) {
-    celular.shell(`cmd uimode night ${noite}`);
-    await abrirAGaveta(aviso);
-    for (const vez of [1, 2]) {
-      const tela = celular.tela();
-      const aberto = tela.some(({ texto }) => texto === "Encerrar");
-      const jeito = `no tema ${tema}, ${aberto ? "aberto" : "fechado"}`;
-      celular.foto(`o aviso ${jeito}`);
-      conferir(`o aviso ${jeito} tem as teclas`, temAsTeclas(teclas), celular.escrito());
-      const dobra = tela.find(({ id }) => id === "android:id/expand_button");
-      if (vez === 1 && dobra) await celular.tocarEm(dobra);
-    }
-  }
+/** A pessoa toca em Cancelar na ficha do Duna: ele para de o contar, e o controle sai do alto, porque o que passa na TV já não é dela. */
+async function cancelarODuna() {
+  await dono("PUT", "vendo", { t: null, id: "filme-438631" });
+  await ate("parou de contar", () => !noAlto() && "nada no alto", 60);
 }
 /** O tocador fechado de vez não conta mais o que tocava. */
 const fecharOTocador = () => tv.shell("am force-stop quero.ver.tocador; input keyevent HOME");
-/** A TV emulada dorme, e o controle dela já sabe. */
+/** Se a TV emulada está dormindo. */
+const dormiu = () => tv.shell("dumpsys power | grep -m1 mWakefulness=").match(/Asleep|Dozing/)?.[0];
+/** Ela dorme, e o controle dela já sabe. */
 async function dormirATv() {
   tv.shell("input keyevent SLEEP");
-  await ate("a TV dormiu", () => tv.shell("dumpsys power | grep -m1 mWakefulness=").match(/Asleep|Dozing/)?.[0], 30);
+  await ate("a TV dormiu", dormiu, 30);
   await esperar(3000);
 }
 /** Quantas vezes a TV já respondeu ao celular que lhe pediu para abrir algo. */
@@ -583,8 +627,6 @@ function noTocador() {
   const [, estado, ponto] = tv.shell("dumpsys media_session").split("package=quero.ver.tocador")[1]?.match(/state=PlaybackState \{state=(?:\w+\()?(\d)\)?, position=(\d+)/) || [];
   return { estado: Number(estado), ponto: Number(ponto) };
 }
-const EM_PAUSA = 2;
-const TOCANDO = 3;
 /** Uma imagem com só este desenho, em branco, no fundo preto. */
 const imagem = (desenho) => execFileSync("convert", ["-size", "1280x720", "xc:black", "-fill", "white", "-draw", desenho, "jpg:-"]);
 
@@ -614,9 +656,8 @@ if (ligou && TRECHO === "tvs") {
     deixarAbrir();
     await vamosAssistir("netflix", "Netflix", oEnderecoDe("Duna", 360));
     await ate("ela acordou e abriu", tocaNaTv("Duna"), 60);
-    await ate("contando", temAviso(CONTANDO), 60);
-    await tocarNoAviso("Duna na TV", /^Encerrar$/);
-    celular.shell("cmd statusbar collapse");
+    await ate("contando", contando("Duna"), 60);
+    await cancelarODuna();
   });
 
   let lg;
@@ -704,15 +745,15 @@ if (ligou && TRECHO === "tvs") {
     await ate("espera a pessoa escolher o perfil", temAviso(/^Duna: .* está na Netflix\. Escolha o seu perfil nela, e eu abro o filme em seguida\.$/), 60);
     celular.foto("a LG na escolha do perfil");
     lg.foto = imagem("point 0,0");
-    await ate("contando", temAviso(/^Duna na TV: Começou agora\./), 60);
+    await ate("contando", contando("Duna"), 60);
     // A tela continua a dizer o que passa: sem ninguém tocar em nada, a conta para no catálogo e passa a outro da lista.
     lg.foto = imagem("rectangle 60,60 600,120");
     casa.mundo.ia = () => "Início\nSéries\nFilmes\nMinha lista";
     await ate("a conta parou no catálogo", temAviso(/^Duna na TV: (Esperando começar na Netflix|Parado em )/), 60);
     casa.mundo.ia = () => "BoJack Horseman\nT1:E4 O nome do episódio\n01:00\n-24:00";
-    await ate("e passou ao que a pessoa pôs com o controle", temAviso(/^BoJack Horseman T1 E4 na TV: /), 60);
-    celular.foto("a LG em outro da lista");
-    await tocarNoAviso("BoJack Horseman T1 E4 na TV", /^(Encerrar|Não sou eu)$/);
+    await ate("e passou ao que a pessoa pôs com o controle", contando("BoJack Horseman T1 E4"), 60);
+    await tocarNoAlto(botaoDoAlto("Não sou eu"));
+    await ate("quem não era ela não tem o controle", () => !noAlto() && "nada no alto", 40);
     celular.shell("cmd statusbar collapse");
     // Na antena não há o que fotografar: daqui em diante, o assunto são as outras TVs.
     lg.app = "com.webos.app.livetv";
@@ -794,7 +835,7 @@ if (ligou && TRECHO === "tvs") {
     await conferirSinal("Fire TV ativo agora", "#5ff2a6");
     await rolarAte("Vendo: Dark T1 E2", 90);
     celular.foto("o que ele leu na Fire TV");
-    await ate("conta sem perguntar", temAviso(/^Dark T1 E2 na TV: .*Marco sozinho quando acabar/), 60);
+    await ate("conta sem perguntar", contando("Dark T1 E2"), 60);
     dizer("no Quero Ver:", JSON.stringify((await dono("GET", "ajudante")).naTv));
     // Os controles somem da tela, e ele continua contando.
     fire.escrito = [["marca", "claro"]];
@@ -804,8 +845,8 @@ if (ligou && TRECHO === "tvs") {
       return ligados[0].noticia > sumiram + 10_000 && /T1 E2/.test(naTv?.episodio) && JSON.stringify(naTv);
     }, 120);
     conferir("e o cartão ainda diz o que passa", /Vendo: Dark T1 E2/.test(celular.escrito()), celular.escrito());
-    await tocarNoAviso("Dark T1 E2 na TV", /^Não sou eu$/);
-    await ate("quem não era ela não conta mais", async () => (await dono("GET", "ajudante")).naTv === null && "nada na TV", 30);
+    await tocarNoAlto(botaoDoAlto("Não sou eu"));
+    await ate("quem não era ela não conta mais", async () => (await dono("GET", "ajudante")).naTv === null && !noAlto() && "nada na TV, nem no alto", 40);
     celular.shell("cmd statusbar collapse");
   });
 
@@ -826,7 +867,7 @@ if (ligou && TRECHO === "tvs") {
     fire.app = "com.hbo.hbonow";
     await ate("espera ele tocar", temAviso(/^Rick and Morty T1 E2 na TV: Abrindo na HBO Max\.$/), 40);
     fire.som = "started";
-    await ate("contando", temAviso(/^Rick and Morty T1 E2 na TV: Começou agora\./), 60);
+    await ate("contando", oAlto(/^Rick and Morty T1 E2, Depois: Pingu T1 E2$/), 60);
     await ate("o seguinte, que ela não abre, aparece na hora", temAviso(/^Pingu T1 E2 na TV: A TV não abriu sozinha\./), 200);
     conferir("o navegador dela ficou de fora", fire.abriu.length === 1, JSON.stringify(fire.abriu));
     await tocarNoAviso("Pingu T1 E2 na TV", /^Encerrar$/);
@@ -1035,22 +1076,21 @@ if (ligou && TRECHO === "tempo") {
     conferir(`no cartão, o nome do Wi-Fi (${estado})`, naFicha("wifi") === dela && noCartao, naFicha("wifi"), celular.escrito());
   });
 
-  if (lendo) await parte("as teclas do aviso e do cartão chegam à TV, e a conta vai junto", async () => {
+  if (lendo) await parte("as teclas do alto e do cartão chegam à TV, e a conta vai junto", async () => {
     deixarAbrir();
     await vamosAssistir("netflix", "Netflix", oEnderecoDe("Duna", 360));
-    await ate("a TV conta em que minuto está", temAviso(/^Duna na TV: 1 min de 6 min\. Marco sozinho quando acabar\.$/), 150);
-    await conferirAsTeclas("Duna na TV", ["Voltar", "Pausar", "Avançar"]);
-    await tocarNoAviso("Duna na TV", /^Pausar$/);
-    const ditos = new Set();
-    await ate("o aviso diz que ela pausou", () => {
-      avisos().forEach((aviso) => ditos.add(aviso));
-      return temAviso(/^Duna na TV: Em pausa, em \d min\. Volto a contar quando você der o play\.$/)();
-    }, 40, 100);
-    conferir("do toque até ali, ele não piscou", ![...ditos].some((aviso) => /Começando/.test(aviso)), [...ditos].join(" | "));
-    conferir("a TV pausou", noTocador().estado === EM_PAUSA);
+    await ate("contando", contando("Duna"), 60);
+    await ate("o controle segue o ponto da TV", () => noAlto().ponto > 60_000 && noAlto().ponto, 90);
+    await conferirNaGaveta("Duna", ["Voltar", "Avançar", "Tirar daqui"]);
+    await tocarNoAlto(DO_MEIO);
+    conferir("o controle muda na hora", oAlto(/^Duna, /, false)(), JSON.stringify(noAlto()));
+    await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30, 100);
+    const ditos = [];
+    for (const fim = Date.now() + 8000; Date.now() < fim; await esperar(200)) ditos.push(noAlto().tocando);
+    conferir("nem a olhada de depois do toque o faz piscar", !ditos.includes(true), ditos.join());
     const { ponto } = noTocador();
-    celular.foto("em pausa, no aviso");
-    tocarSeguido(await celular.achar(/^Voltar$/, 20), 2);
+    celular.foto("em pausa, no alto");
+    tocarSeguido(await celular.achar(botaoDoAlto("Voltar"), 20), 2);
     const voltou = Math.max(0, ponto - 60_000);
     await ate("os dois toques no voltar chegaram", () => noTocador().ponto === voltou, 30);
     celular.shell("cmd statusbar collapse");
@@ -1061,9 +1101,7 @@ if (ligou && TRECHO === "tempo") {
     await tocarRolando(/^Dar play$/);
     await ate("a TV voltou a tocar", () => noTocador().estado === TOCANDO, 30);
     await ate("o cartão também", () => /\| Pausar \|/.test(celular.escrito()) && !/Dar play/.test(celular.escrito()), 40);
-    await tocarNoAviso("Duna na TV", /^Encerrar$/);
-    await ate("encerrou", () => !avisos().some((a) => /^Duna/.test(a)), 30);
-    celular.shell("cmd statusbar collapse");
+    await cancelarODuna();
   });
 
   // Decisão do Rafael: README.md, o Sorteio automático só passa ao seguinte quando o episódio acaba de verdade.
@@ -1079,8 +1117,8 @@ if (ligou && TRECHO === "tempo") {
     conferir("começou", (await dono("PUT", "mistura", { em, topico: "Desenho", fila })).ok);
     chamarOAjudante(em);
     await ate("a TV abriu o primeiro", tocaNaTv("Rick and Morty"), 60);
-    await ate("contando", temAviso(/^Rick and Morty T1 E1 na TV: .*Depois: Pingu T1 E1\.$/), 60);
-    await tocarNoAviso("Rick and Morty T1 E1 na TV", /^Pausar$/);
+    await ate("contando", oAlto(/^Rick and Morty T1 E1, Depois: Pingu T1 E1$/), 60);
+    await tocarNoAlto(DO_MEIO);
     await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
     celular.foto("a mistura em pausa");
     celular.shell("cmd statusbar collapse; input keyevent SLEEP");
@@ -1096,8 +1134,9 @@ if (ligou && TRECHO === "tempo") {
     await abrirOAjudante();
     await rolarAte(/Depois: BoJack Horseman T1 E1\.$/, 60);
     celular.foto("a mistura no cartão");
-    await tocarRolando(/^Pular$/);
-    await ate("o Pular do cartão abriu o terceiro", tocaNaTv("BoJack Horseman"), 60);
+    await tocarNoAlto(botaoDoAlto("Pular"));
+    await ate("o Pular do alto abriu o terceiro", tocaNaTv("BoJack Horseman"), 60);
+    celular.shell("cmd statusbar collapse");
     await ate("acabou", temAviso(/^O sorteio automático de Desenho acabou:/), 180);
     conferir("marcou os que viu até o fim, e não o que pulou", (await vistos()) === "1, nada, 1", await vistos());
   });
@@ -1116,6 +1155,116 @@ if (ligou && TRECHO === "tempo") {
     await celular.achar("Tudo ligado");
     await rolarAte(/^Ver em tempo real$/, 60);
     celular.foto("ligada de novo");
+  });
+}
+
+/**
+ * A hora marcada, sem esperar por ela. O comando só volta quando o ajudante acaba, e ele fala com o servidor, que é este mesmo programa:
+ * esperar pelo comando aqui deixaria os dois parados.
+ */
+const aHoraMarcada = (qual = `${AJUDANTE}.HORA`, mais = "") => celular.shell(`nohup su 0 am broadcast ${mais} -a ${qual} -n ${AJUDANTE}/.Despertar > /dev/null 2>&1 &`);
+
+if (ligou && TRECHO === "alto") {
+  const VIDEO = "Receita de bolo";
+  // Parada, a TV emulada põe a tela de descanso e, depois, se apaga.
+  tv.shell("settings put system screen_off_timeout 86400000; settings put secure sleep_timeout -1; settings put secure screensaver_enabled 0");
+
+  await parte("o controle aparece sozinho no alto com a TV em uso, também no que não é da lista", async () => {
+    celular.shell("input keyevent HOME");
+    conferir("com a TV na tela inicial, nada", !noAlto());
+    tv.shell(`am start -n quero.ver.tocador/.Tocador --es titulo '${VIDEO}' --ei posicao 600 --ei duracao 6000`);
+    await esperar(3000);
+    aHoraMarcada();
+    await ate("apareceu", oAlto(/^Receita de bolo, /), 60);
+    await ate("com o ponto do vídeo", () => noAlto().ponto > 600_000 && noAlto().ponto, 60);
+    await conferirNaGaveta(VIDEO, ["Voltar", "Avançar", "Tirar daqui"]);
+    conferir("e sem nenhum outro aviso dele", avisos().length === 1, avisos().join(" | "));
+  });
+
+  // O Android esconde o tocador de quem passa o dedo nele para o lado, sem contar isso ao aplicativo.
+  await parte("quem passa o dedo nele o tem de volta quando acende a tela do celular", async () => {
+    const { y } = await abrirAGaveta(NO_ALTO);
+    celular.shell(`input swipe 900 ${y} 100 ${y} 250`);
+    await esperar(2000);
+    dizer("depois do dedo, ele", celular.tela().some(NO_ALTO) ? "continua lá" : "sumiu");
+    celular.foto("depois de passar o dedo nele");
+    celular.shell("cmd statusbar collapse; sleep 1; input keyevent SLEEP; sleep 3; input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 1; cmd statusbar expand-notifications");
+    await celular.achar(NO_ALTO, 20);
+    conferir("ele está lá", oAlto(/^Receita de bolo, /)(), JSON.stringify(noAlto()));
+    celular.foto("de volta com a tela acesa");
+    celular.shell("cmd statusbar collapse");
+  });
+
+  await parte("tirá-lo dali, e pô-lo de volta pelo cartão da TV", async () => {
+    await tocarNoAlto(botaoDoAlto("Tirar daqui"));
+    await ate("saiu do alto", () => !noAlto() && "nada no alto", 40);
+    conferir("a TV segue tocando", noTocador().estado === TOCANDO);
+    celular.shell("cmd statusbar collapse");
+    aHoraMarcada();
+    await esperar(8000);
+    conferir("e ele não volta sozinho", !noAlto());
+    await abrirOAjudante();
+    await tocarRolando(/^Pôr os botões nas notificações$/, 60);
+    await ate("voltou", oAlto(/^Receita de bolo, /), 40);
+  });
+
+  // O Android tira do alto o tocador que passa dez minutos em pausa. Decisão do Rafael: README.md, o controle da TV fica sempre lá.
+  await parte("em pausa por mais de dez minutos, com o celular largado, ele continua no alto", async () => {
+    await tocarNoAlto(DO_MEIO);
+    await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
+    await ate("o controle também", oAlto(/^Receita de bolo, /, false), 20);
+    celular.shell("cmd statusbar collapse; input keyevent SLEEP");
+    await esperar(11 * 60_000);
+    conferir("ele ainda existe", oAlto(/^Receita de bolo, /, false)(), JSON.stringify(noAlto()));
+    celular.shell("input keyevent WAKEUP");
+    await esperar(3000);
+    celular.foto("na tela bloqueada");
+    conferir("está na tela bloqueada", celular.tela().some(NO_ALTO), celular.escrito());
+    celular.shell("wm dismiss-keyguard");
+    await esperar(1500);
+    await abrirAGaveta(NO_ALTO);
+    celular.foto("depois de onze minutos em pausa");
+    await tocarNoAlto(DO_MEIO);
+    await ate("a tecla dele ainda vale", () => noTocador().estado === TOCANDO, 30);
+    celular.shell("cmd statusbar collapse");
+  });
+
+  const DESLIGA = /: desliga (às|à) \d+h\d\d: /;
+  /** Programa a TV para daqui a 15 minutos, na tela do ajudante. Para o servidor, são dois: ninguém espera tanto. */
+  async function programar() {
+    const comoVeio = casa.mundo.ouvir;
+    casa.mundo.ouvir = (caminho, corpo) => (caminho === "/api/ajudante/tocou" ? String(corpo).replace("desligar-15-", "desligar-2-") : corpo);
+    try {
+      await abrirOAjudante();
+      await tocarRolando(/^Timer para desligar a TV$/, 60);
+      await celular.achar("Quando desligar a TV?");
+      celular.foto("quando desligar a TV");
+      await tocarRolando(/^Em 15 minutos$/);
+      await rolarAte(/^Desliga (às|à) \d+h\d\d\.$/, 60);
+    } finally {
+      casa.mundo.ouvir = comoVeio;
+    }
+  }
+  await parte("o timer, e o Não desligar", async () => {
+    await programar();
+    celular.foto("a hora de desligar no cartão");
+    await ate("o aviso diz a hora", temAviso(DESLIGA), 30);
+    conferir("o controle do alto também", /, Desliga (às|à) \d+h\d\d\. /.test(noAlto()?.dizeres), noAlto()?.dizeres);
+    await tocarNoAviso(/: desliga (às|à) /, /^Não desligar$/);
+    await ate("desistiu", () => !avisos().some((aviso) => DESLIGA.test(aviso)) && "sem a hora", 40);
+    celular.shell("cmd statusbar collapse");
+  });
+  await parte("na hora do timer, o celular que dorme acorda e desliga a TV", async () => {
+    await programar();
+    celular.shell("input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable all > /dev/null; dumpsys deviceidle force-idle");
+    dizer("dormindo:", celular.shell("dumpsys deviceidle get deep; dumpsys power | grep -m1 mWakefulness="));
+    await ate("a TV se desligou", dormiu, 240);
+    await ate("o controle saiu do alto", () => !noAlto() && "nada no alto", 60);
+    conferir("e nenhum aviso ficou", avisos().length === 0, avisos().join(" | "));
+    celular.shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard");
+    await abrirOAjudante();
+    await rolarAte(/^Desliguei (às|à) \d+h\d\d, como você pediu\.$/, 60);
+    celular.foto("a TV desligada pelo timer");
   });
 }
 
@@ -1190,9 +1339,7 @@ if (ligou && TRECHO === "versoes") {
       sairVersao();
       // O Android também só troca de novo sem perguntar meio minuto depois da última vez.
       await esperar(40_000);
-      // A hora marcada. O comando só volta quando o ajudante acaba, e ele fala com o servidor, que é este mesmo programa: esperar pelo
-      // comando aqui deixaria os dois parados.
-      celular.shell(`nohup su 0 am broadcast -a ${AJUDANTE}.HORA -n ${AJUDANTE}/.Despertar > /dev/null 2>&1 &`);
+      aHoraMarcada();
       await ate("trocou-se", entrou, 60);
       await ate("o Quero Ver sabe qual é a versão", oServidorSabe, 60);
       conferir("sem aviso nenhum", !avisos().some((a) => /[Aa]judante/.test(a)), avisos().join(" | "));
@@ -1212,7 +1359,7 @@ if (ligou && TRECHO === "versoes") {
     // Esperar uma noite não dá: a hora em que ele devia ter acordado passa a ser de três horas antes de o celular ligar.
     const acordarAtrasado = (porque) => {
       celular.shell(`input keyevent HOME; am force-stop ${AJUDANTE}; run-as ${AJUDANTE} sed -i 's/name="hora" value="[0-9]*"/name="hora" value="-10800000"/' shared_prefs/ajudante.xml`);
-      celular.shell(`nohup su 0 am broadcast --include-stopped-packages -a ${porque} -n ${AJUDANTE}/.Despertar > /dev/null 2>&1 &`);
+      aHoraMarcada(porque, "--include-stopped-packages");
     };
     // O celular que se reinicia de madrugada só avisa os aplicativos quando a pessoa o desbloqueia.
     acordarAtrasado("android.intent.action.BOOT_COMPLETED");
@@ -1245,6 +1392,7 @@ if (ligou && TRECHO === "versoes") {
     dizer("no Wi-Fi:", await ligarOWifi());
     tv.shell("am start -n quero.ver.tocador/.Tocador --es titulo Dark --ei posicao 0 --ei duracao 3000");
     await ate("olhou sozinho depois de reiniciar", async () => (await ajudante()).noticia > noticia, 240);
+    await ate("e o controle da TV está no alto", oAlto(/^Dark, /), 60);
   });
 }
 
