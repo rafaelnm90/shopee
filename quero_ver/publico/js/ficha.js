@@ -15,7 +15,7 @@ import { acharPaginasDeste, comPaginas, comoVaiASinopse, completar, esquecerAQue
 import { contando, depoisDaTv, naTv, oQueOferece } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
 import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, opcoesDeStreaming, prateleira } from "./pecas.js";
-import { ateQuandoAqui } from "./por_streaming.js";
+import { COMO_SE_OUVE, ateQuandoAqui, somAqui } from "./por_streaming.js";
 import { ASSINA, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
 import { criarTopicosDaFicha } from "./topicos_na_tela.js";
 
@@ -135,20 +135,20 @@ export function criarFicha(raiz, { aoFechar }) {
       const [vez, como] = gratis.has(s.s) ? [0, "De graça"] : eDela(s, meus) ? [0, ASSINA]
         : s.pede ? [1, naLoja ? `Com o canal ${s.pede} no plano, aluguel ou compra` : `Só com o canal ${s.pede} no plano`]
         : [1, naLoja ? "Por assinatura, aluguel ou compra" : "Por assinatura"];
-      return { s, vez, texto: [como, s.canal && `canal dentro do ${s.canal}`].filter(Boolean).join(", "), sai: ateQuandoAqui(t, s) };
+      return { s, vez, texto: [como, s.canal && `canal dentro do ${s.canal}`].filter(Boolean).join(", "), som: COMO_SE_OUVE[somAqui(t, s)], sai: ateQuandoAqui(t, s) };
     };
     const soNaLoja = lojas.filter((s) => !streamings.some(oMesmo(s)));
     return [...streamings.map(noStreaming), ...soNaLoja.map((s) => ({ s, vez: 2, texto: "Para alugar ou comprar" }))].sort((a, b) => a.vez - b.vez);
   }
 
   /** A linha de um lugar. O Abrir do melhor jeito de ver `acende`, se cai na página do título. */
-  function linhaDoServico(t, { s, texto, sai }, acende) {
+  function linhaDoServico(t, { s, texto, som, sai }, acende) {
     const dados = dadosDoServico(s.s, s.nome);
     const caminho = caminhoNoServico(s, nomeLaFora(t));
     const direto = caminho?.como === "pagina";
     const aonde = !direto && procurandoPagina(t) && exemploDaPagina(s) ? "achando a página…" : AONDE_ABRE[caminho?.como];
     return h("li", null, marcaDoServico(s),
-      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, texto, aonde && " · ", aonde && h("span", null, aonde)),
+      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, [texto, som].filter(Boolean).join(" · "), aonde && " · ", aonde && h("span", null, aonde)),
         sai && h("span", { class: "sai" }, `Fica ${ateODia(sai)}`)),
       caminho && eloParaVer(t, s, caminho, direto && acende ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }

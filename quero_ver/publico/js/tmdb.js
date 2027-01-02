@@ -95,6 +95,7 @@ function resumoDoItem(item, tipo) {
     tipo,
     titulo: (filme ? item.title : item.name) || "",
     original: (filme ? item.original_title : item.original_name) || "",
+    idioma: item.original_language || null,
     ano: Number(estreia.slice(0, 4)) || null,
     estreia,
     sinopse: item.overview || "",

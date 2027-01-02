@@ -11,6 +11,7 @@ import { NOS_LINKS, doServico, dadosDoServico, noServico } from "../publico/js/s
 import { tituloConferido } from "../publico/js/titulo.js";
 import { avisarCelulares } from "./avisos.js";
 import { aQueHoras, emBrasilia } from "./brasilia.js";
+import { sobramPoucas } from "./cota.js";
 import { atualizarItem, lerItem } from "./lista.js";
 import { lerJson } from "./segredos.js";
 
@@ -26,8 +27,6 @@ const VALIDADE_DO_QUE_SAI = 7 * UM_DIA;
 const COM_O_SOM_DESDE = Date.UTC(2027, 0, 2, 14, 0);
 /** Sem nada a fazer, ou com a API parada, a batida só olha de novo depois disto. */
 const DE_NOVO = 15 * 60 * 1000;
-/** Com tantas perguntas feitas no último mês, as que sobram ficam para o Abrir e para confirmar o que está para sair. */
-const CABEM = 800;
 /** Com quantos dias de sobra o aviso sai: um filme cabe numa noite, e uma série, não. */
 const ANTES = { filme: 7, serie: 30 };
 /** Quantos nomes o aviso diz de cada streaming. */
@@ -83,8 +82,8 @@ async function cuidarDeUm(banco, guardadas, perguntar, agora) {
   }
   const faltam = daLista.map((item) => ({ ...item, porque: porquePerguntar(resposta.get(item.titulo), meus, agora) })).filter(({ porque }) => porque);
   if (!faltam.length) return false;
-  const { quantas } = await guardadas.prepare("SELECT COUNT(*) AS quantas FROM links WHERE em > ?1").bind(agora - VALIDADE).first();
-  const t = algum(quantas < CABEM ? faltam : faltam.filter(({ porque }) => porque === "vai sair"));
+  // Com poucas perguntas sobrando, só se confirma o que está para sair.
+  const t = algum((await sobramPoucas(guardadas, agora)) ? faltam.filter(({ porque }) => porque === "vai sair") : faltam);
   if (!t) return false;
   await porNoItem(banco, t.id, porStreaming(await perguntar(t.titulo)));
   return true;

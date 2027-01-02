@@ -231,9 +231,11 @@ const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso 
 const SINOPSE_EM_INGLES = "An important family agrees to look after the most dangerous planet in the universe, the only one that makes the most valuable substance there is.";
 const PESSOAS = ["Denis Villeneuve", "Timothée Chalamet", "Rebecca Ferguson", "Zendaya", "Oscar Isaac", "Jason Momoa", "Stellan Skarsgård", "Josh Brolin", "Javier Bardem"];
 
+/** Os feitos em português: Cidade de Deus e Ainda Estou Aqui. */
+const DAQUI = [598, 1000837];
 const resumo = ([id, lado, nome, original, estreia, generos, , nota, , , , votos], i) => ({
   id, overview: nome === "Fleabag" ? "" : SINOPSE, vote_average: nota, vote_count: votos ?? 9000 - i, popularity: 900 - i * 7, genre_ids: generos,
-  poster_path: `/poster${id}.jpg`, backdrop_path: `/fundo${id}.jpg`, original_language: /[\u3040-\u30ff]/.test(original) ? "ja" : "en",
+  poster_path: `/poster${id}.jpg`, backdrop_path: `/fundo${id}.jpg`, original_language: DAQUI.includes(id % 10_000_000) ? "pt" : /[\u3040-\u30ff]/.test(original) ? "ja" : "en",
   ...(lado === "movie" ? { title: nome, original_title: original, release_date: estreia } : { name: nome, original_name: original, first_air_date: estreia }),
 });
 const provedor = (id) => ({ provider_id: id, provider_name: PROVEDORES[id], logo_path: `/logo${id}.jpg`, display_priority: id % 50, display_priorities: { BR: id % 50 } });

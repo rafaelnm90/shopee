@@ -204,6 +204,9 @@ export const NOS_LINKS = {
   crunchyroll: "crunchyroll", mubi: "mubi", mercadoplay: "mercadoplay", plutotv: "pluto", plex: "x-plex",
 };
 
+/** Se ela cobre este streaming: dos outros, como o Claro tv+, ninguém diz se o título é dublado. */
+export const estaNosLinks = (id) => Object.values(NOS_LINKS).includes(id);
+
 /** Os que publicam no Brasil um Top 10 deles, pela lista da mesma API. */
 export const COM_TOP_10 = ["netflix", "prime", "hbomax", "disney", "apple", "paramount", "globoplay", "crunchyroll"];
 

@@ -144,9 +144,14 @@ test("a resposta vale um mês; a do que sai logo, uma semana; e a de antes de se
 test("com a cota do mês quase no fim, só o que vai sair logo é confirmado", async () => {
   await guardar([filme(1, "Duna"), filme(2, "Matrix", { porStreaming: { hbomax: { ate: fimDo(9) } } })]);
   await deAntes("movie/2", -8, ["hbo", fimDo(9)]);
-  for (let i = 0; i < 800; i++) await deAntes(`movie/${1000 + i}`, -3);
+  const feitas = (quantas, dia) => ambiente.BANCO.prepare("INSERT INTO perguntas (dia, quantas) VALUES (?1, ?2) ON CONFLICT (dia) DO UPDATE SET quantas = ?2")
+    .bind(new Date(as("12:00", dia)).toISOString().slice(0, 10), quantas).run();
+  await feitas(800, -3);
   await bater(3, "12:01");
   assert.deepEqual(perguntados, ["movie/2"]);
+  await feitas(700, -3);
+  await bater(3, "12:31");
+  assert.deepEqual(perguntados, ["movie/2", "movie/1"]);
 });
 
 test("com a API parada, ele espera um quarto de hora, e o que ela não responde não segura os outros", async () => {

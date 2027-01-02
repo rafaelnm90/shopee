@@ -22,10 +22,10 @@ import { generosDe } from "./generos.js";
 import { montarMistura, podeEntrar } from "./mistura.js";
 import { abrirAsSeries, automaticoLigado, chaveDoAutomatico, comecarNaTv, faltaNaTv, ligarAutomatico, passandoSozinha, recadoDoQueFalta } from "./mistura_na_tela.js";
 import { desistirDaTv, naTv, recadoDaTv } from "./na_tv.js";
-import { acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, faltaPerguntarAoClaro, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, saberDoClaro, sumiuDoClaro, temporadaDe } from "./nucleo.js";
+import { acharPaginas, acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, faltaPerguntarAoClaro, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, saberDoClaro, sumiuDoClaro, temporadaDe } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, chaveDoAleatorio, conhecidos, eloParaVer, explicar, lembrar, letreiro, ondeFicou, quandoSai, recado, segmentos, viEpisodio } from "./pecas.js";
-import { ateQuandoAqui } from "./por_streaming.js";
-import { caminhoNoServico, noServico } from "./servicos.js";
+import { COMO_SE_OUVE, ateQuandoAqui, emPortuguesNos, somAqui } from "./por_streaming.js";
+import { caminhoNoServico, estaNosLinks, noServico } from "./servicos.js";
 import { doTopico } from "./topicos.js";
 import { criarTrilhoDeTopicos, escolherTitulos } from "./topicos_na_tela.js";
 import { criarTrilho } from "./trilho.js";
@@ -34,6 +34,13 @@ import { criarTrilho } from "./trilho.js";
 const TENTATIVAS = 4;
 /** Quantas vezes um sorteio espera o Claro dizer se o que saiu vem no plano. Lá, quase tudo é de um canal à parte, e a resposta demora. */
 const PERGUNTAS_AO_CLARO = 3;
+/** Quantas vezes ele pergunta se o que saiu é dublado: cada uma sai das mil que a API dos links dá por mês. */
+const PERGUNTAS_DO_AUDIO = 4;
+/** O que dizer quando o sorteio não achou nenhum. */
+const SEM_NENHUM = {
+  nada: "O que saiu com esses filtros já está na sua lista. Sorteie de novo ou mude os filtros.",
+  dublado: "Nenhum dos que saíram agora é dublado. Sorteie de novo ou mude os filtros.",
+};
 /** Quantas caixinhas passam pela moldura até a sorteada, e quantas a fita mostra de cada lado dela. */
 const PASSAM = 22;
 const AO_LADO = 4;
@@ -66,7 +73,7 @@ export function criarTelaSorteio() {
   const topo = letreiro({ maximo: 3, altura: 36 });
   // Com a altura já reservada, a fita não pula quando o nome sorteado aparece.
   topo.el.classList.add("alto");
-  const filtro = { topico: "", tipo: "", genero: "", anos: "", ate: "", nota: "", lugares: "" };
+  const filtro = { topico: "", tipo: "", genero: "", anos: "", ate: "", nota: "", audio: "", lugares: "" };
   /** A pessoa ligou a chave do episódio aleatório. Ela começa sempre desligada. */
   let aleatorio = false;
   /** O sorteio automático das escolhas de agora, {chave, mistura}. Ele se guarda porque cada série gasta uma consulta dos links. */
@@ -153,10 +160,20 @@ export function criarTelaSorteio() {
   const oTipo = () => (soSeries() ? "serie" : filtro.tipo);
   /** O que vale nos dois: o tipo, o gênero, os anos e o tempo. */
   const escolhas = () => ({ tipo: oTipo(), genero: filtro.genero, anos: filtro.anos, ate: Number(filtro.ate) });
+  /**
+   * Se ela ouviria em português, nos streamings deste sorteio, o que ele indica por este: antes da continuação dublada, pode vir um só
+   * legendado. Null é não se saber.
+   */
+  function dublado(t) {
+    const indicado = indicadoPor(t);
+    const ids = daLista() ? (filtro.lugares === "tudo" ? [] : estado.ajustes.meus) : trilho.ids();
+    return emPortuguesNos(naLista(indicado) || comPaginas({ ...conhecidos.get(indicado.id), ...indicado }), ids);
+  }
+  const noAudio = (t) => !filtro.audio || dublado(t) === true;
   const comOsFiltros = () => filtrar(paraVer(), escolhas());
-  const candidatos = () => comOsFiltros().filter(alcanca);
+  const candidatos = () => comOsFiltros().filter((t) => alcanca(t) && noAudio(t));
   /** Tudo o que ela quer ver e os filtros deixam, também o que hoje não dá: o sorteio automático diz por que cada um fica de fora. */
-  const comAsEscolhas = () => filtrar(doSorteio(), escolhas());
+  const comAsEscolhas = () => filtrar(doSorteio(), escolhas()).filter(noAudio);
   /** O que a TV passa sozinha e saiu daqui: do tópico escolhido ou, sem ele, da lista inteira. */
   const passando = () => (daLista() ? passandoSozinha(filtro.topico) : null);
   /** Se há episódio para a TV passar sozinha, ou a chave para desligar. Quem põe nela é o ajudante, que não existe dentro do Claude. */
@@ -184,7 +201,8 @@ export function criarTelaSorteio() {
 
   /** Abre o catálogo da escolha de agora, se ele ainda não estiver aberto. */
   function abrirCatalogo() {
-    const escolha = { ids: trilho.ids(), ...escolhas(), nota: Number(filtro.nota) };
+    // Do streaming que a API dos links não cobre não sairia nenhum dublado.
+    const escolha = { ids: trilho.ids().filter((id) => !filtro.audio || estaNosLinks(id)), ...escolhas(), nota: Number(filtro.nota) };
     const chave = JSON.stringify(escolha);
     if (catalogo?.chave === chave) return;
     catalogo?.parar.abort();
@@ -248,7 +266,10 @@ export function criarTelaSorteio() {
     trilho.el.hidden = daLista();
     topicos.el.hidden = !daLista() || !lista().length;
     filtro.topico = topicos.oferecer(filtro.topico);
-    filtros.mostrar({ nota: !daLista(), lugares: daLista() });
+    const { links } = estado;
+    const temDublado = daLista() ? paraVer().some(dublado) : Boolean(links && !links.parados && !links.poucas) && trilho.ids().some(estaNosLinks);
+    filtros.mostrar({ nota: !daLista(), lugares: daLista(), audio: temDublado });
+    if (!temDublado) filtros.escolher("audio", "");
     // Com uma das chaves, só há séries; o tipo que ela tinha escolhido volta quando a chave se desliga.
     filtros.oferecer("tipo", soSeries() ? TIPOS.slice(-1) : TIPOS);
     // Dentro do Claude não se sabem os episódios de série nenhuma.
@@ -296,21 +317,29 @@ export function criarTelaSorteio() {
 
   /** "7 títulos" ou, no sorteio de episódios, "5 séries". */
   const quantos = (n) => (soSeries() ? plural(n, "série", "séries") : plural(n, "título", "títulos"));
+  /** Quantos ficam de fora e por quê, no singular e no plural. */
+  const ficamDeFora = (n, um, varios) => n > 0 && `${quantos(n)} ${n > 1 ? `ficam de fora: ${varios}` : `fica de fora: ${um}`}.`;
+  /** O catálogo não diz quem é dublado: a conta do letreiro é de todos os que os outros filtros deixam. */
+  function sobreOAudio() {
+    const mudos = trilho.acompanhados().filter((id) => !estaNosLinks(id)).map((id) => noServico(id, trilho.nomeDo(id)));
+    return ["Se é dublado, eu confiro na hora.", mudos.length && `O que só está ${mudos.join(" ou ")} fica de fora: lá, não dá para saber.`].filter(Boolean).join(" ");
+  }
 
   /** O que há para sortear agora: os títulos que enchem a fita, o que o letreiro diz deles, o que ficou de fora e, sem nenhum, o recado. */
   function noSorteio() {
     if (daLista()) {
-      const titulos = candidatos();
+      const alcancados = comOsFiltros().filter(alcanca);
+      const titulos = alcancados.filter(noAudio);
       const { topico } = filtro;
       if (noAutomatico()) return titulos.length ? { titulos, conta: `${quantos(titulos.length)} no sorteio` } : { titulos, conta: "Nada no sorteio", vazio: recado(
         "Nenhuma série para a TV passar", "Veja por que cada uma ficou de fora ou desligue o sorteio automático.", ["Ver as séries", verAsSeries], ["Desligar", desligarOAutomatico]) };
-      const semLugar = comOsFiltros().length - titulos.length;
+      const semLugar = comOsFiltros().length - alcancados.length;
+      const semSaber = filtro.audio ? alcancados.filter((t) => dublado(t) === null).length : 0;
       const nosSeus = estado.ajustes.meus.length ? "nos seus streamings" : "em streaming nenhum";
-      if (titulos.length) return {
-        titulos, conta: `${quantos(titulos.length)} ${topico ? `em ${topico}` : "no sorteio"}`,
-        nota: semLugar && `${quantos(semLugar)} ${semLugar > 1 ? "ficam de fora: não estão" : "fica de fora: não está"} ${nosSeus}.`,
-      };
-      return { titulos, conta: "Nada no sorteio", vazio: semLugar
+      const [e, sao] = soSeries() ? ["é dublada", "são dubladas"] : ["é dublado", "são dublados"];
+      const nota = [ficamDeFora(semLugar, `não está ${nosSeus}`, `não estão ${nosSeus}`), ficamDeFora(semSaber, `não sei se ${e}`, `não sei se ${sao}`)].filter(Boolean).join(" ");
+      if (titulos.length) return { titulos, conta: `${quantos(titulos.length)} ${topico ? `em ${topico}` : "no sorteio"}`, nota };
+      return { titulos, conta: "Nada no sorteio", vazio: semLugar && !alcancados.length
         ? recado("Nada nos seus streamings", `O que ${topico ? `há em ${topico}` : "você quer ver"} não está ${nosSeus}.`, ["Sortear de qualquer lugar", sortearDeQualquerLugar])
         : paraVer().length
         ? nadaComEsses("Escolha outros para voltar a sortear.")
@@ -326,9 +355,9 @@ export function criarTelaSorteio() {
     }
     const { total, itens = [], erro } = catalogo;
     if (erro) return { titulos: [], conta: trilho.nome(), vazio: recado("", explicar(erro), ["Tentar de novo", tentarDeNovo]) };
-    if (total) return { titulos: itens, conta: `${quantos(total)} ${trilho.em()}` };
+    if (total) return { titulos: itens, conta: `${quantos(total)} ${trilho.em()}`, nota: filtro.audio && sobreOAudio() };
     if (total === undefined) return { titulos: [], conta: "Contando os títulos…" };
-    return { titulos: [], conta: "Nada no sorteio", vazio: trilho.acompanhado()
+    return { titulos: [], conta: "Nada no sorteio", vazio: trilho.acompanhados().length
       ? nadaComEsses("Escolha outros ou, aqui embaixo, outro streaming.")
       : recado("Sem catálogo aqui", "O TMDB, de onde vêm os catálogos, não acompanha esse streaming.") };
   }
@@ -423,10 +452,15 @@ export function criarTelaSorteio() {
     return porque && h("p", { class: "na-ordem apoio" }, porque);
   }
 
-  /** Até quando o que saiu fica no lugar em que ele abre, se está para sair. */
-  function avisoDaSaida(t, melhor) {
-    const sai = melhor && ateQuandoAqui(t, melhor);
-    return sai && h("p", { class: "na-ordem apoio" }, `Fica ${noServico(melhor.s, melhor.nome)} ${ateODia(sai)}.`);
+  /** Como se ouve o que saiu no lugar em que ele abre, a não ser que ela já tenha pedido os dublados e ele seja, e até quando fica lá. */
+  function avisoDoLugar(t, melhor) {
+    if (!melhor) return null;
+    const la = noServico(melhor.s, melhor.nome);
+    const ouve = somAqui(t, melhor);
+    const som = !(filtro.audio && ouve === "dublado") && COMO_SE_OUVE[ouve];
+    const sai = ateQuandoAqui(t, melhor);
+    const frases = [som && `${som} ${la}.`, sai && `Fica ${som ? "lá" : la} ${ateODia(sai)}.`].filter(Boolean);
+    return frases.length > 0 && h("p", { class: "na-ordem apoio" }, frases.join(" "));
   }
 
   const eloDaFicha = (t) => h("a", { class: "elo", href: `#t-${t.id}` }, t.titulo);
@@ -564,7 +598,7 @@ export function criarTelaSorteio() {
     aviso.replaceChildren(...[
       h("p", { class: "na-ordem" }, jaViu ? `Você já viu o ${qual}.` : oSorteado),
       depoisDeste(como),
-      avisoDaSaida(t, melhor),
+      avisoDoLugar(t, melhor),
       avisoDoClaro(t, melhor),
       soASerie && h("p", { class: "na-ordem apoio" }, soASerie),
     ].filter(Boolean));
@@ -618,7 +652,7 @@ export function criarTelaSorteio() {
       explicacao.length && h("p", { class: "na-ordem" }, explicacao),
       depoisDeste(como),
       foraDaqui.length && h("p", { class: "na-ordem apoio" }, semAlcance(foraDaqui)),
-      avisoDaSaida(t, melhor),
+      avisoDoLugar(t, melhor),
       avisoDoClaro(t, melhor),
       soNaEntrada && h("p", { class: "na-ordem apoio" }, "O nome vai copiado: é só colar na busca."),
     ].filter(Boolean));
@@ -680,6 +714,19 @@ export function criarTelaSorteio() {
   /** Se dá mesmo para ver, nos streamings escolhidos, o que saiu deles. */
   const daParaVerLa = (t) => !t.onde || (serve(t) && !(soNoClaro(t, trilho.ids()) && sumiuDoClaro(t)));
 
+  /** O que saiu, já sabendo como se ouve o que o sorteio indica por ele, quando ela só quer os dublados. Quem diz é a API dos links. */
+  async function comOAudio(t, sorteio) {
+    if (!filtro.audio || dublado(t) !== null) return t;
+    topo.escrever({ nome: "Um instante", baixo: "Vendo se é dublado" });
+    let indicado = indicadoPor(t);
+    // De quem só vem antes na ordem, o app ainda não abriu a ficha, e ela pode bastar: o feito em português não precisa de dublagem.
+    if (indicado.id !== t.id) indicado = juntarAoConhecido({ ...indicado, ...(await estado.fonte.detalhar(indicado, { sinal: catalogo.parar.signal }).catch(() => null)) });
+    if (dublado(t) !== null) return t;
+    if (!sorteio.doAudio--) throw new ErroDaFonte("dublado");
+    await acharPaginas([indicado]);
+    return comPaginas(t);
+  }
+
   /**
    * O sorteado com o que ainda falta saber para valer: o que vem antes dele e, no do streaming, a ficha. O `sorteio` que está correndo
    * espera ainda umas `perguntas` ao Claro, e guarda de `reserva` um que só está lá e não dá para ver. Este dá a vez a outro sem esperar
@@ -696,7 +743,7 @@ export function criarTelaSorteio() {
         ficha = await saberDoClaro(ficha);
       }
       const inteira = async () => juntarAoConhecido(await comOrdem);
-      if (!soLa || daParaVerLa(ficha)) return inteira();
+      if (!soLa || daParaVerLa(ficha)) return comOAudio(await inteira(), sorteio);
       sorteio.reserva ||= inteira();
       return ficha;
     }
@@ -718,7 +765,7 @@ export function criarTelaSorteio() {
     if (girando) return;
     const minha = ++vez;
     const aindaVale = () => minha === vez;
-    const sorteio = { perguntas: PERGUNTAS_AO_CLARO, reserva: null };
+    const sorteio = { perguntas: PERGUNTAS_AO_CLARO, doAudio: PERGUNTAS_DO_AUDIO, reserva: null };
     girando = botao.disabled = true;
     // Ela preferiu outro: o de antes, se ainda esperava a TV, não abre mais nela. O lugar do Vamos assistir fica, para nada pular.
     if (saiu[naMoldura]) desistirDaTv(saiu[naMoldura]);
@@ -736,7 +783,7 @@ export function criarTelaSorteio() {
       let sorteado = null;
       for (let i = 0; !sorteado; i++) {
         if (i === TENTATIVAS) {
-          if (!sorteio.reserva) throw new ErroDaFonte("nada");
+          if (!sorteio.reserva) throw new ErroDaFonte(filtro.audio ? "dublado" : "nada");
           sorteado = await sorteio.reserva;
           if (!aindaVale()) return;
           break;
@@ -746,7 +793,7 @@ export function criarTelaSorteio() {
         sorteado = await sortearConhecido(titulos, sairam, {
           quem: (t) => indicadoPor(t).id,
           conhecer: (t) => conhecer(t, sorteio),
-          vale: (t) => (daLista() ? !noAutomatico() || aMistura().podeSair(t) : daParaVerLa(t)),
+          vale: (t) => noAudio(t) && (daLista() ? !noAutomatico() || aMistura().podeSair(t) : daParaVerLa(t)),
           tentativas: TENTATIVAS,
         });
         if (!aindaVale()) return;
@@ -765,7 +812,7 @@ export function criarTelaSorteio() {
       if (!aindaVale()) return;
       girando = botao.disabled = false;
       saiu = [];
-      falha = recado("", erro.porque || (erro.motivo === "nada" ? "O que saiu com esses filtros já está na sua lista. Sorteie de novo ou mude os filtros." : explicar(erro)),
+      falha = recado("", erro.porque || SEM_NENHUM[erro.motivo] || explicar(erro),
         ...(erro.nosAjustes ? [["Abrir os ajustes", "#ajustes"]] : []));
       desenhar();
     }

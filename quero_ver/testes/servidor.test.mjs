@@ -265,7 +265,7 @@ test("os links diretos: só com a chave certa, e cada título é perguntado uma 
   assert.equal((await dono("GET", "/api/estado")).dados.links, null);
   const guardada = await dono("PUT", "/api/links/chave", { chave: ` ${CHAVE_DOS_LINKS}\n` });
   assert.ok(guardada.dados.desde > 0 && guardada.dados.parados === null);
-  assert.deepEqual((await dono("GET", "/api/estado")).dados.links, guardada.dados);
+  assert.deepEqual((await dono("GET", "/api/estado")).dados.links, { ...guardada.dados, poucas: false });
 
   perguntas = [];
   assert.deepEqual((await dono("GET", "/api/links/movie/900002")).dados.opcoes, FAROL, "o alugar e o comprar na mesma página viram um só");
@@ -277,6 +277,11 @@ test("os links diretos: só com a chave certa, e cada título é perguntado uma 
   assert.deepEqual((await dono("GET", "/api/links/tv/1")).dados.opcoes, [], "o que a API não conhece também fica guardado");
   assert.deepEqual((await dono("GET", "/api/links/tv/1")).dados.opcoes, []);
   assert.equal(perguntas.length, 2);
+  const contadas = await ambiente.BANCO.prepare("SELECT SUM(quantas) AS quantas FROM perguntas").first();
+  // A prova da chave certa, e as duas; a da chave recusada não gasta.
+  assert.equal(contadas.quantas, 3, "a que a API não conhece também sai da cota");
+  await ambiente.BANCO.prepare("UPDATE perguntas SET quantas = 800").run();
+  assert.equal((await dono("GET", "/api/estado")).dados.links.poucas, true);
   for (const torto of ["person/1", "movie/x", "movie/1/images", "movie/", "movie/1234567890"]) assert.equal((await dono("GET", `/api/links/${torto}`)).status, 404, torto);
   assert.equal(perguntas.length, 2);
 });

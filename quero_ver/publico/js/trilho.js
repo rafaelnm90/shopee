@@ -98,9 +98,9 @@ export function criarTrilho({ aoEscolher, aoSaber }) {
     em: () => (todosOsMeus() ? "nos seus streamings" : noServico(escolhido, nomeDo(escolhido))),
     /** "da Netflix", "dos seus streamings". */
     de: () => (todosOsMeus() ? "dos seus streamings" : doServico(escolhido, nomeDo(escolhido))),
-    /** Há streaming que o TMDB não acompanha: dele não vem catálogo nenhum. */
-    acompanhado() {
-      return this.ids().some((id) => servicos.some((s) => s.s === id));
+    /** Os deles que o TMDB acompanha: dos outros não vem catálogo nenhum. */
+    acompanhados() {
+      return this.ids().filter((id) => servicos.some((s) => s.s === id));
     },
   };
 }

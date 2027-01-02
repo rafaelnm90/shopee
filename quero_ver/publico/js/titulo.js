@@ -95,6 +95,8 @@ const CAMPOS = {
   tipo: (v) => (v === "serie" ? "serie" : "filme"),
   titulo: texto(200),
   original: texto(200),
+  // A língua em que ele foi feito, com o código de duas letras: "pt", "en", "ja".
+  idioma: (v) => (/^[a-z]{2}$/.test(v) ? v : null),
   ano: numero,
   estreia: data,
   sinopse: texto(2000),

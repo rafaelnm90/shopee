@@ -9,6 +9,7 @@ import { telaPorCima } from "./por_cima.js";
 
 export const TIPOS = [["", "Filme e série"], ["filme", "Filmes"], ["serie", "Séries"]];
 const TEMPOS = [["", "Qualquer duração"], ["30", "Até 30 min"], ["60", "Até 1 hora"], ["100", "Até 1h40"], ["130", "Até 2h10"]];
+const AUDIOS = [["", "Qualquer áudio"], ["dublado", "Só dublados"]];
 const NOTAS = [["", "Qualquer nota"], ["6", "Nota 6 ou mais"], ["7", "Nota 7 ou mais"], ["8", "Nota 8 ou mais"]];
 
 /** O nome de cada filtro e o que ele oferece de saída, na ordem da folha. A primeira opção, vazia, não filtra nada. */
@@ -18,6 +19,7 @@ const CAMPOS = {
   anos: ["Ano de lançamento", [["", "Qualquer ano"]]],
   nota: ["Nota", NOTAS],
   ate: ["Duração", TEMPOS],
+  audio: ["Áudio", AUDIOS],
   lugares: ["Onde ver", [["", "Só nos meus streamings"]]],
 };
 const TODOS = Object.keys(CAMPOS);
@@ -68,7 +70,7 @@ export function criarFiltrosDoSorteio({ filtro, aoMudar }) {
   /** Diz no botão o que está valendo e, com a folha aberta, quantos títulos sobraram: fechada, quem diz é o letreiro. */
   function escrever(nova) {
     conta = nova;
-    valendo.textContent = aVista().filter((campo) => filtro[campo] || SEMPRE.includes(campo)).map((campo) => seletores[campo].nome()).join(" · ");
+    valendo.textContent = aVista().filter((campo) => filtro[campo] || SEMPRE.includes(campo)).map((campo) => seletores[campo].nome()).join("\u00a0· ");
     el.classList.toggle("filtrando", filtra());
     limpar.hidden = !filtra();
     sobraram.textContent = folha.open ? conta : "";

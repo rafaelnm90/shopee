@@ -5,6 +5,7 @@
  */
 
 import { fonteTmdb } from "../publico/js/tmdb.js";
+import { sobramPoucas } from "./cota.js";
 
 export const TABELAS_DO_TOP_10 = ["CREATE TABLE IF NOT EXISTS top10 (servico TEXT PRIMARY KEY, listas TEXT NOT NULL, em INTEGER NOT NULL)"];
 
@@ -29,12 +30,13 @@ function osDez(resposta) {
 
 /**
  * {filmes, series, em}: cada lista com os títulos como nos catálogos do TMDB e o `lugar` de cada um; vazia é o streaming que não publica uma.
- * `aosLinks` faz a pergunta à API, e `perguntar`, ao TMDB. Sem resposta nova, vale a de antes, com a data dela.
+ * `aosLinks` faz a pergunta à API, e `perguntar`, ao TMDB. Sem resposta nova, ou com poucas perguntas sobrando, vale a de antes, com a data
+ * dela.
  */
 export async function top10(banco, servico, { aosLinks, perguntar, agora = Date.now() }) {
   const linha = await banco.prepare("SELECT listas, em FROM top10 WHERE servico = ?1").bind(servico).first();
   const deAntes = linha && { ...JSON.parse(linha.listas), em: linha.em };
-  if (deAntes?.em > agora - VALIDADE) return deAntes;
+  if (deAntes && (deAntes.em > agora - VALIDADE || (await sobramPoucas(banco, agora)))) return deAntes;
   try {
     const { filmes, series } = osDez(await aosLinks());
     const titulos = await fonteTmdb({ perguntar }).resumir([...filmes, ...series]);

@@ -181,7 +181,8 @@ test("a busca do TMDB traz filme e série, sem pessoas, uma página por vez", as
   const { fonte } = doTmdb();
   const { itens, temMais } = await fonte.buscar("du");
   assert.deepEqual(itens.map((t) => t.id), ["filme-438631", "filme-693134"]);
-  assert.deepEqual([itens[0].titulo, itens[0].original, itens[0].ano, itens[0].poster], ["Duna", "Dune", 2021, "/poster438631.jpg"]);
+  assert.deepEqual([itens[0].titulo, itens[0].original, itens[0].idioma, itens[0].ano, itens[0].poster], ["Duna", "Dune", "en", 2021, "/poster438631.jpg"]);
+  assert.equal((await fonte.detalhar({ id: "filme-598" })).idioma, "pt");
   assert.equal(temMais, false);
   const paginas = [await fonte.buscar("the"), await fonte.buscar("the", { pagina: 2 })];
   assert.deepEqual(paginas.map((p) => [p.itens.length, p.temMais]), [[4, true], [3, false]]);

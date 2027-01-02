@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 
+import { TABELAS_DA_COTA } from "../servidor/cota.js";
 import { TABELAS_DO_TOP_10, top10 } from "../servidor/top10.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
 
@@ -11,9 +12,12 @@ const NOMES = { "movie/603": "Matrix", "movie/438631": "Duna", "movie/693134": "
 
 let banco;
 let perguntas;
-beforeEach(async () => {
+async function bancoNovo() {
   banco = bancoDeMentira();
-  for (const tabela of TABELAS_DO_TOP_10) await banco.prepare(tabela).run();
+  for (const tabela of [...TABELAS_DO_TOP_10, ...TABELAS_DA_COTA, "CREATE TABLE links (titulo TEXT, opcoes TEXT, em INTEGER)"]) await banco.prepare(tabela).run();
+}
+beforeEach(async () => {
+  await bancoNovo();
   perguntas = [];
 });
 
@@ -46,8 +50,7 @@ test("do que a API manda só entra título, uma vez cada, e no máximo dez; o qu
   await pedir(async () => daApi(...muitos, "tv/70523"), OITO + 21 * UMA_HORA);
   assert.deepEqual(perguntas, [...muitos.slice(0, 10), "tv/70523"]);
   for (const nada of [{}, null, "texto"]) {
-    banco = bancoDeMentira();
-    for (const tabela of TABELAS_DO_TOP_10) await banco.prepare(tabela).run();
+    await bancoNovo();
     assert.deepEqual(await pedir(async () => nada), { filmes: [], series: [], em: OITO }, "quem não publica um Top 10");
   }
 });
@@ -65,6 +68,15 @@ test("a lista vale por quase um dia, e a que não veio deixa a de antes, com a d
   assert.deepEqual(await pedir(async () => daApi("movie/603"), depois, { perguntar: caiu }), primeira, "sem o TMDB, a ordem sozinha não serve");
   assert.deepEqual(await pedir(async () => daApi("movie/603"), depois), { filmes: ["1 Matrix"], series: [], em: depois });
   assert.deepEqual(await pedir(async () => daApi("movie/438631"), depois + UMA_HORA), { filmes: ["1 Matrix"], series: [], em: depois });
+});
+
+test("com poucas perguntas sobrando no mês, a lista de antes continua valendo, e só a que nunca veio é pedida", async () => {
+  const primeira = await pedir(async () => daApi("movie/438631"));
+  await banco.prepare("INSERT INTO perguntas (dia, quantas) VALUES ('2027-01-02', 800)").run();
+  const amanha = OITO + 30 * UMA_HORA;
+  assert.deepEqual(await pedir(async () => daApi("movie/603"), amanha), primeira);
+  await banco.prepare("DELETE FROM top10").run();
+  assert.deepEqual((await pedir(async () => daApi("movie/603"), amanha)).filmes, ["1 Matrix"]);
 });
 
 test("sem lista nenhuma guardada, a falha é contada a quem pediu", async () => {

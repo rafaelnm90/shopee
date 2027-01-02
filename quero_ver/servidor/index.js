@@ -26,6 +26,7 @@ import { TABELAS_DO_AJUDANTE, abriu, ajudanteDo, ajudantes, comoVai, convidar, d
 import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { TABELAS_DO_CLARO, cuidarDoClaro, paginaNoClaro } from "./claro.js";
+import { TABELAS_DA_COTA, contarPergunta, sobramPoucas } from "./cota.js";
 import { conferirALista } from "./conferencia.js";
 import { disseAoDesligar } from "./desligar.js";
 import { chegouOEndereco } from "./entrega.js";
@@ -98,6 +99,7 @@ const TABELAS = [
   ...TABELAS_DO_CLARO,
   ...TABELAS_DAS_SINOPSES,
   ...TABELAS_DO_TOP_10,
+  ...TABELAS_DA_COTA,
 ];
 
 /** Onde ficam as chaves, os links e as sinopses: no banco de quem convidou a pessoa ou, sem convite de ninguém, no dela mesma. */
@@ -293,12 +295,12 @@ async function guardarChave(pedido, ambiente) {
 
 /* As páginas dos títulos nos streamings. Na gaveta dos segredos, `links` é {chave, desde} e `links-pausa`, {porque, ate}. */
 
-/** O que o app precisa saber dos links: desde quando há chave e por que eles estão parados. Sem chave, null. */
-async function estadoDosLinks(gaveta) {
+/** O que o app precisa saber dos links: desde quando há chave, por que estão parados e se sobram `poucas` perguntas. Sem chave, null. */
+async function estadoDosLinks(gaveta, banco) {
   const guardada = await lerJson(gaveta, "links");
   if (!guardada) return null;
   const pausa = await lerJson(gaveta, "links-pausa");
-  return { desde: guardada.desde, parados: pausa?.ate > Date.now() ? pausa.porque : null };
+  return { desde: guardada.desde, parados: pausa?.ate > Date.now() ? pausa.porque : null, poucas: await sobramPoucas(banco) };
 }
 
 /**
@@ -321,6 +323,7 @@ async function perguntarAosLinks(ambiente, chave, caminho, espera = ESPERA_DOS_L
     await new Promise((segue) => setTimeout(segue, ambiente.FOLGA ?? FOLGA_DOS_LINKS));
     resposta = await pedir();
   }
+  if (resposta.ok || resposta.status === 404) await contarPergunta(comum(ambiente));
   if (resposta.status === 404) return null;
   if (resposta.ok) return resposta;
   // A documentação não diz o número de cada recusa: o motivo que vem escrito desempata.
@@ -508,7 +511,7 @@ async function atender(pedido, ambiente, aplicativo) {
         temSenha,
         pedeConvite: !temSenha && Boolean(ambiente.CONVITE),
         temChave: Boolean(await chaves.ler("tmdb")),
-        links: await estadoDosLinks(chaves),
+        links: await estadoDosLinks(chaves, comum(ambiente)),
         emprestadas: Boolean(ambiente.COMUM),
       });
     }

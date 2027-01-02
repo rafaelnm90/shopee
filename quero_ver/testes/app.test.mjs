@@ -42,6 +42,9 @@ async function conferirOnde(pagina, esperadas, porque) {
   assert.deepEqual(vistas, esperadas, porque);
 }
 
+/** O texto sem as quebras de linha nem os espaços que não se partem. */
+const emUmaLinha = (texto) => texto.replace(/\s+/g, " ");
+
 /** O dia de `n` dias atrás como o app o escreve: "25/12". */
 const diaEMes = (n) => haDias(n).split("-").slice(1).reverse().join("/");
 
@@ -1620,6 +1623,143 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("cada streaming diz se o título é dublado, e o sorteio da lista pode trazer só os dublados", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const ficha = pagina.locator("#ficha .onde");
+    /** O servidor soube da API como se ouve um título em cada streaming. */
+    const ouve = (id, sons) => casa.banco.prepare("UPDATE itens SET dados = json_set(dados, '$.porStreaming', json(?2)), ordem = (SELECT MAX(ordem) + 1 FROM itens), mudou = mudou + 1 WHERE id = ?1")
+      .bind(`titulos/${id}`, JSON.stringify(Object.fromEntries(Object.entries(sons).map(([s, som]) => [s, { som }])))).run();
+    const noLugar = async (nome, lugar) => {
+      await elo(new RegExp(`^${nome},`)).first().click();
+      const dito = emUmaLinha(await ficha.locator("li", { hasText: lugar }).locator(".apoio").first().innerText());
+      await c.fiscalizar(`a ficha de ${nome} com o áudio`);
+      await botao("Voltar").click();
+      return dito;
+    };
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max", "Globoplay"] });
+    await porNaLista(c, "Duna", "Dark", "Matrix", "Cidade de Deus");
+    await tudoSalvo(pagina);
+    await elo("Sortear").click();
+    await botao(/^Filtros/).click();
+    const folha = pagina.getByRole("dialog", { name: "Filtros" });
+    await folha.getByLabel("Tipo", { exact: true }).waitFor();
+    // O feito aqui já se ouve em português, com ou sem a API.
+    assert.equal(await folha.getByLabel("Áudio", { exact: true }).isVisible(), true);
+    await botao("Pronto", folha).click();
+    await filtrarSorteio(c, { Áudio: "Só dublados" });
+    await sorteio.getByText("1 título no sorteio").waitFor();
+    await sorteio.getByText("3 títulos ficam de fora: não sei se são dublados.", { exact: true }).waitFor();
+
+    await ouve("filme-438631", { hbomax: "dublado" });
+    await ouve("serie-70523", { netflix: "legendado" });
+    await ouve("filme-598", { globoplay: "dublado", netflix: "legendado" });
+    await pagina.reload();
+    await elo("Minha lista").click();
+    assert.equal(await noLugar("Duna", "HBO Max"), "Você assina · Dublado");
+    assert.equal(await noLugar("Dark", "Netflix"), "Você assina · Só legendado");
+    assert.equal(await noLugar("Cidade de Deus", "Globoplay"), "Você assina · abre na busca", "ele já foi feito em português");
+
+    await elo("Sortear").click();
+    await filtrarSorteio(c, { Áudio: "Só dublados" });
+    await sorteio.getByText("2 títulos no sorteio").waitFor();
+    await sorteio.getByText("1 título fica de fora: não sei se é dublado.", { exact: true }).waitFor();
+    assert.equal(emUmaLinha(await botao(/^Filtros/).locator(".apoio").innerText()), "Filme e série · Só dublados · Só nos meus streamings");
+    await c.fiscalizar("o sorteio só dos dublados");
+    await filtrarSorteio(c, { Tipo: "Séries" });
+    await sorteio.getByText("Nada com esses filtros").waitFor();
+    await botao("Tirar os filtros", sorteio).click();
+
+    // Sem o filtro, o que saiu diz como ele se ouve no lugar em que abre.
+    await filtrarSorteio(c, { Tipo: "Séries" });
+    await botao("Sortear", sorteio).click();
+    await sorteio.getByText("Só legendado na Netflix.", { exact: true }).waitFor();
+    assert.match(await c.letreiro(), /^Hoje tem DARK /);
+    await c.fiscalizar("o que saiu, com o áudio");
+
+    // A continuação dublada não entra enquanto o que vem antes dela é só legendado: é ele que o sorteio mandaria ver.
+    await elo("Minha lista").click();
+    await porNaLista(c, "Duna: Parte Dois");
+    await tudoSalvo(pagina);
+    await ouve("filme-693134", { hbomax: "dublado" });
+    await pagina.reload();
+    await elo("Sortear").click();
+    await filtrarSorteio(c, { Áudio: "Só dublados" });
+    await sorteio.getByText("3 títulos no sorteio").waitFor();
+    await ouve("filme-438631", { hbomax: "legendado" });
+    await pagina.reload();
+    await elo("Sortear").click();
+    await filtrarSorteio(c, { Áudio: "Só dublados" });
+    await sorteio.getByText("1 título no sorteio").waitFor();
+    await sorteio.getByText("1 título fica de fora: não sei se é dublado.", { exact: true }).waitFor();
+    await c.fechar();
+  });
+
+  naCasa("no sorteio dos streamings, o dublado é conferido na hora: quem não é dá a vez, e um sorteio só faz algumas perguntas", async (casa, abrir) => {
+    // De 2024, na HBO Max, ficam só duas continuações, as duas da Duna.
+    casa.mundo.mudar = Object.fromEntries([2, 3, 4, 5, 6].map((volta) => [volta * 10_000_000 + 693134, { 8: [] }]));
+    const c = await abrir();
+    const { pagina, botao, elo, contexto } = c;
+    const sorteio = pagina.locator("[aria-label=Sorteio]");
+    const perguntados = [];
+    let som = () => "legendado";
+    await contexto.route("**/api/links/movie/*", (rota) => {
+      const [, id] = rota.request().url().match(/movie\/(\d+)/);
+      perguntados.push(id);
+      return rota.fulfill({ json: { opcoes: [{ servico: "hbo", tipo: "subscription", video: null, som: som(id), link: "https://play.hbomax.com/movie/33333333-2222-3333-4444-555555555555" }], ate: Date.now() + 1e9 } });
+    });
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max", "Claro tv+"] });
+    await elo("Sortear").click();
+    await botao("Dos streamings").click();
+    await botao(/^Filtros/).click();
+    assert.equal(await pagina.getByRole("dialog", { name: "Filtros" }).getByLabel("Áudio", { exact: true }).isVisible(), false, "sem a chave dos links, ninguém sabe");
+    await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
+    await pagina.reload();
+    await elo("Sortear").click();
+    await botao("Dos streamings").click();
+    await filtrarSorteio(c, { Tipo: "Filmes", Áudio: "Só dublados" });
+    await sorteio.getByText("Se é dublado, eu confiro na hora. O que só está no Claro tv+ fica de fora: lá, não dá para saber.", { exact: true }).waitFor();
+    await c.fiscalizar("o sorteio dos streamings só com os dublados");
+
+    const sortear = async () => {
+      const antes = perguntados.length;
+      await botao(/^Sortear( outro)?$/, sorteio).click();
+      await botao(/^Sortear( outro)?$/, sorteio).and(pagina.locator(":enabled")).waitFor();
+      return perguntados.slice(antes);
+    };
+    await botao("HBO Max", sorteio).click();
+    await sorteio.getByText("Se é dublado, eu confiro na hora.", { exact: true }).waitFor();
+    const quatro = await sortear();
+    await sorteio.getByText("Nenhum dos que saíram agora é dublado. Sorteie de novo ou mude os filtros.").waitFor();
+    assert.equal(new Set(quatro).size, 4, "cada um é perguntado uma vez, e o sorteio para no quarto");
+    som = () => (perguntados.length % 2 ? "legendado" : "dublado");
+    await sortear();
+    assert.match(await c.letreiro(), /^(Hoje tem|Antes, veja) /);
+    assert.equal(await sorteio.getByText(/^(Dublado|Só legendado)/).count(), 0, "ela já pediu os dublados");
+
+    // Numa franquia, o que conta é o som do que o sorteio manda ver antes.
+    for (const [umDublado, esperado] of [["693134", "O QUE VER HOJE? "], ["438631", "Antes, veja DUNA "]]) {
+      som = (id) => (id === umDublado ? "dublado" : "legendado");
+      await pagina.reload();
+      await elo("Sortear").click();
+      await botao("Dos streamings").click();
+      await botao("HBO Max", sorteio).click();
+      await filtrarSorteio(c, { Tipo: "Filmes", Áudio: "Só dublados", "Ano de lançamento": "2024" });
+      assert.deepEqual([...new Set(await sortear())], ["438631"]);
+      assert.ok((await c.letreiro()).startsWith(esperado), await c.letreiro());
+    }
+
+    // Com poucas perguntas sobrando no mês, elas ficam para o Abrir e para a TV.
+    await casa.banco.prepare("INSERT INTO perguntas (dia, quantas) VALUES (?1, 800) ON CONFLICT (dia) DO UPDATE SET quantas = 800").bind(haDias(0)).run();
+    await pagina.reload();
+    await elo("Sortear").click();
+    await botao("Dos streamings").click();
+    await botao(/^Filtros/).click();
+    assert.equal(await pagina.getByRole("dialog", { name: "Filtros" }).getByLabel("Áudio", { exact: true }).isVisible(), false);
+    await c.fechar();
+  });
+
   naCasa("no alto da ficha, do que o título trata e o trailer: a história comprida abre no Ler tudo, e a curta não tem o que abrir", async (casa, abrir) => {
     casa.mundo.mudar[438631] = { sinopse: "Uma frase comprida conta o começo da história deste filme. ".repeat(8).trim() };
     casa.mundo.mudar[603] = { sinopse: "Uma história curta.", semTrailer: true };
@@ -1672,6 +1812,8 @@ describe("no celular", { concurrency: 4 }, () => {
     const ficha = pagina.locator("#ficha");
     const verTudo = async (nome) => {
       await elo(new RegExp(`^${nome},`)).click();
+      // A ficha nova troca os elementos de lugar quando chega, e o clique do mouse que começa antes e acaba depois dela se perde.
+      await ficha.locator(".creditos").waitFor();
       await botao("Ver os episódios").click();
       for (const qual of ["Temporada 1", "Temporada 2"]) {
         await ficha.getByLabel("Temporada").selectOption(qual);
@@ -1868,7 +2010,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Sortear").click();
     const filtros = botao(/^Filtros/);
     const folha = pagina.getByRole("dialog", { name: "Filtros" });
-    const valem = async () => [await filtros.locator(".apoio").innerText(), (await filtros.getAttribute("class")).includes("filtrando")];
+    const valem = async () => [emUmaLinha(await filtros.locator(".apoio").innerText()), (await filtros.getAttribute("class")).includes("filtrando")];
     const sobram = (texto) => folha.getByRole("status").getByText(texto, { exact: true }).waitFor();
     const deSaida = ["Filme e série · Só nos meus streamings", false];
     await pagina.getByText("3 títulos no sorteio").waitFor();

@@ -469,7 +469,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
     O aviso no celular vem uma vez com dias de sobra (uma semana no filme, um mês na série) e outra no último dia, e junta os que houver.
     O título que continua noutro streaming da pessoa não sai: ele só conta como de saída quando acaba em todos;
   - os filtros do Sortear ficam num botão só, que diz quais estão valendo ("Filmes · Anos 90 · Só nos meus streamings") e acende quando
-    algum deixa títulos de fora. O toque abre a folha com todos, que conta quantos sobram a cada escolha e tem o Tirar os filtros.
+    algum deixa títulos de fora. O toque abre a folha com todos, que conta quantos sobram a cada escolha e tem o Tirar os filtros;
+  - na ficha, cada streaming diz se o título é "Dublado" ou "Só legendado", quando a API dos links sabe; no que já foi feito em português,
+    nada. O Sortear ganha o filtro "Só dublados", em que os feitos em português também entram. Numa franquia, vale o som do que ele manda
+    ver antes: a continuação dublada de um só legendado não sai. Na lista, ele diz quantos ficam de fora por não se saber; no catálogo,
+    pergunta na hora pelo que saiu, no máximo quatro vezes por sorteio. Do que só está no Claro tv+, no NetMovies ou no YouTube, que a API
+    não cobre, não dá para saber.
 
 ## Onde fica cada coisa
 
@@ -484,6 +489,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   streamings ele está hoje e, às 10h, o aviso do que chegou aos da pessoa.
 - `servidor/saidas.js`: até quando cada título da lista fica no que a pessoa assina, e se lá ele está em português, pela API dos links: um a
   cada batida, do meio-dia em diante. Depois das dez, o aviso do que está para sair.
+- `servidor/cota.js`: a conta das perguntas feitas à API dos links, por dia, e se sobram poucas no mês.
 - `servidor/claro.js`: a página de um título no Claro tv+ e o que ele pede à parte lá, pela busca do site. O que foi achado fica na tabela
   `do_claro` até vencer, e o relógio o põe nos títulos da lista, um por minuto.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
@@ -654,8 +660,9 @@ o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 s
 A mesma resposta diz o último dia do título em cada streaming (`expiresOn`) e as línguas do som e da legenda. Na HBO Max, a data vem até
 meses antes, às 23h59 de Brasília; a Crunchyroll diz o ano 9998, que é nunca; e a Pluto TV e o Globoplay não dizem nada (datas de 490
 títulos, lidas em 02/01/2027). Como ela muda quando o streaming renova, o servidor pergunta de novo, uma vez por mês, pelos títulos da lista
-que estão no que a pessoa assina (uns 120 dos 418 daquele dia) e, toda semana, pelos que saem no mês. Com 800 títulos perguntados nos
-últimos 30 dias, só por estes.
+que estão no que a pessoa assina (uns 120 dos 418 daquele dia) e, toda semana, pelos que saem no mês. Cada pergunta
+feita à API, de qualquer parte do app, entra na conta do dia (`servidor/cota.js`). Com 800 nos últimos 30 dias, o servidor só pergunta
+pelos que saem no mês, o Top 10 mostra a lista que já tem, e o Só dublados some do sorteio dos streamings: o resto fica para o Abrir e a TV.
 
 O Top 10 sai da mesma API: uma consulta por streaming traz a lista dos filmes e a das séries, na ordem que ele publica. No Brasil, pela
 [lista dela](https://docs.movieofthenight.com/guide/countries-and-services), publicam a Netflix, o Prime Video, a HBO Max, o Disney+, a

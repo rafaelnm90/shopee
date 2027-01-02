@@ -8,6 +8,8 @@ import { NOS_LINKS } from "./servicos.js";
 
 /** Do melhor para o pior: com o som em português, só com a legenda nele, e sem um nem outro. */
 export const JEITOS_DE_OUVIR = ["dublado", "legendado", "nenhum"];
+/** O que o app escreve de cada um, sem partir no fim da linha. Do último, só o que a API garante: as legendas dela vêm incompletas. */
+export const COMO_SE_OUVE = { dublado: "Dublado", legendado: "Só\u00a0legendado", nenhum: "Sem\u00a0dublagem" };
 
 const UM_DIA = 24 * 60 * 60 * 1000;
 /** A data de mais longe ainda costuma mudar, quando o streaming renova o título: ela não aparece. */
@@ -42,6 +44,16 @@ export function porStreaming(opcoes) {
 
 /** O que se sabe do título num lugar dele. O canal dentro de outro streaming não é o mesmo lugar, e dele a API diz à parte. */
 const nesteLugar = (t, { s, canal }) => (!canal && t.porStreaming?.[s]) || {};
+
+/** Como se ouve o título neste lugar. Null é não se saber, ou ele já ser falado em português: desse, "dublado" não diz nada. */
+export const somAqui = (t, lugar) => (t.idioma && t.idioma !== "pt" && nesteLugar(t, lugar).som) || null;
+
+/** Se o título se ouve em português num dos streamings `ids` ou, sem nenhum, em qualquer um. Null é não se saber. */
+export function emPortuguesNos(t, ids) {
+  if (t.idioma === "pt") return true;
+  const sons = ondeVer(t).filter((lugar) => !ids.length || eDela(lugar, ids)).map((lugar) => nesteLugar(t, lugar).som);
+  return sons.includes("dublado") || (sons.length && sons.every(Boolean) ? false : null);
+}
 
 /** Até quando o título fica neste lugar, em ms; null quando ele fica, ou a data ainda está longe. A que passou é a de quem renovou. */
 export function ateQuandoAqui(t, lugar, agora = Date.now()) {

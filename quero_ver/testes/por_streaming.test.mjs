@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ateQuando, ateQuandoAqui, comoSeOuve, porStreaming, vaoSair } from "../publico/js/por_streaming.js";
+import { ateQuando, ateQuandoAqui, comoSeOuve, emPortuguesNos, porStreaming, somAqui, vaoSair } from "../publico/js/por_streaming.js";
 import { tituloConferido } from "../publico/js/titulo.js";
 
 const UM_DIA = 24 * 60 * 60 * 1000;
@@ -30,6 +30,36 @@ test("de cada streaming conhecido fica o que a API diz, e o de dois jeitos no me
   assert.deepEqual(de(["hbo", "subscription", 5, "legendado"], ["hbo", "subscription", 9, "dublado"]), { hbomax: { ate: 9, som: "dublado" } });
   assert.deepEqual(de(["hbo", "subscription", 5, "nenhum"], ["hbo", "subscription", null, "legendado"]), { hbomax: { som: "legendado" } }, "um deles fica");
   for (const nada of [[], [["prime", "rent", 5, "dublado"]], [["prime", "buy", 5]], [["outro", "subscription", 5]], [["hbo", "subscription"]]]) assert.equal(de(...nada), null);
+});
+
+/** Um título nos dois, com o `som` que a API diz de cada um. */
+const comSons = (idioma, sons) => ({ idioma, onde: { assinatura: [HBO, NETFLIX] }, porStreaming: Object.fromEntries(Object.entries(sons).map(([s, som]) => [s, { som }])) });
+
+test("cada lugar diz como se ouve o título, a não ser o que já foi feito em português", () => {
+  const t = comSons("en", { hbomax: "legendado" });
+  assert.equal(somAqui(t, HBO), "legendado");
+  assert.equal(somAqui(t, NETFLIX), null);
+  assert.equal(somAqui(t, { ...HBO, canal: "Prime Video" }), null, "o canal dele no Prime é outro lugar");
+  assert.equal(somAqui(comSons("pt", { hbomax: "dublado" }), HBO), null);
+  assert.equal(somAqui(comSons(undefined, { hbomax: "dublado" }), HBO), null, "sem a língua dele, ele pode ser daqui");
+});
+
+test("em português nos streamings dela: sim, não ou sem saber", () => {
+  const [D, L] = ["dublado", "legendado"];
+  for (const [certo, sons, ids] of [
+    [true, { hbomax: D }, ["hbomax"]],
+    [true, { hbomax: L, netflix: D }, ["hbomax", "netflix"]],
+    [false, { hbomax: L, netflix: D }, ["hbomax"]],
+    [false, { hbomax: "nenhum", netflix: L }, []],
+    [true, { netflix: D }, []],
+    [null, { netflix: D }, ["hbomax"]],
+    [null, { hbomax: L }, ["hbomax", "netflix"]],
+    [null, {}, []],
+    [null, { hbomax: D }, ["globoplay"]],
+  ]) assert.equal(emPortuguesNos(comSons("en", sons), ids), certo, JSON.stringify([sons, ids]));
+  assert.equal(emPortuguesNos(comSons("pt", {}), ["hbomax"]), true, "o feito aqui dispensa a dublagem");
+  assert.equal(emPortuguesNos(comSons(undefined, { hbomax: D }), ["hbomax"]), true);
+  assert.equal(emPortuguesNos({ ...comSons("en", { hbomax: D }), onde: { assinatura: [{ ...HBO, pede: "HBO" }] } }, ["hbomax"]), null, "o canal à parte não é dela");
 });
 
 test("a data aparece dois meses antes, e a que passou é a de quem renovou", () => {

@@ -196,7 +196,7 @@ export function criarTelaCatalogos() {
     if (!itens.length) {
       const quem = trilho.todosOsMeus() ? "Os seus streamings não têm" : `${trilho.nome()} não tem`;
       // Dizer que o streaming "não tem título" enganaria quem assina um que o TMDB não acompanha.
-      if (!trilho.acompanhado())
+      if (!trilho.acompanhados().length)
         return [recado(`${quem} catálogo aqui`, "O TMDB, de onde vêm os catálogos, não acompanha esse streaming. Os títulos dele você acha pelo nome, na lupa.")];
       return [recado("Nada por aqui", `${quem} título com esses filtros.`)];
     }
