@@ -140,7 +140,7 @@ O vídeo tem {segundos} segundos.{trocas}
 Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", do jeito que a gente
 fala em casa. Não é comercial nem descrição de anúncio.
 
-Escreva frases curtas, de até {por_frase} palavras cada:
+Escreva frases curtas, de até {por_frase} palavras cada{mais_curtas}:
 1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda. É uma cena de verdade, do dia dela, que se entende na
 primeira vez: nunca a brincadeira de dentro de um brinquedo (para um avião de brinquedo, a cena é a criança em casa sem ter o que
 fazer, e não o embarque do voo), nem uma piada que precisa de explicação. Escolha uma que sirva para o vídeo inteiro: cada coisa
@@ -151,7 +151,8 @@ ao fim dele. Em cada uma, nesta ordem: em "de" e "ate", de que segundo a que seg
 o que está na imagem; em "muda", no que aquilo ajuda a outra no dia dela; e, em "fala", o que a amiga diz nessa hora. A outra já
 está vendo a imagem: a "fala" conta o que muda, e nunca descreve. Nada de "tem", "traz", "mostra" ou "aparece" na "fala".
 Cada "fala" responde à "cena" por conta própria: no vídeo curto só cabe uma delas, e qualquer uma, dita logo depois da cena e
-sem as outras, tem de fazer sentido. Por isso, nenhuma começa com "E", "Aí", "Depois" ou "Também".
+sem as outras, tem de fazer sentido. Por isso, nenhuma começa com "E", "Aí", "Depois" ou "Também", nem com um verbo sem dono
+("Evita", "Deixa", "Ajuda"): diga quem faz aquilo.
 
 Um exemplo do jeito de falar, de outro produto ({produto_do_exemplo}):
 {exemplo}
@@ -189,35 +190,42 @@ Responda só com um JSON:
 # Decisão do Claude pela P449 1 (01/01/2027): DECISOES.md, Shopee Vídeo.
 # (o produto, a cena, o incômodo, ((o que a imagem mostra, no que ajuda, o que a amiga diz), ...))
 EXEMPLOS_DA_VOZ = (
-    ("um organizador de gaveta", "Sabe aquela gaveta que você abre e já desiste?", "Você procura a colher e acha até vela de aniversário.",
-     (("seis divisórias", "acha a colher sem procurar", "Cada coisa fica no seu canto, e você acha de primeira."),
-      ("a mão muda uma divisória de lugar", "guarda o que é comprido", "Dá pra mudar os espaços, e até a concha cabe."),
-      ("a gaveta fecha", "não emperra mais", "Tudo arrumado, ela fecha sem a ajuda do joelho."))),
-    ("um escorredor de louça que abre em cima da pia", "Toda vez que você lava louça, falta lugar pra secar.",
+    ("um organizador de gaveta", "Sabe aquela gaveta que você abre e já desiste?",
+     "Você procura a colher e acha abridor e até vela de aniversário.",
+     (("seis divisórias", "acha a colher sem procurar", "Aqui cada coisa fica no seu canto, e você acha de primeira."),
+      ("a mão muda uma divisória de lugar", "guarda o que é comprido", "Os espaços mudam de tamanho, e até a concha cabe deitada."),
+      ("a gaveta fecha", "não emperra mais", "Com tudo no lugar, ela fecha sem ninguém empurrar com o joelho."))),
+    ("um escorredor de louça que abre em cima da pia", "Toda vez que você lava a louça, falta lugar pra secar.",
      "O prato fica empilhado no pano, pingando na pia inteira.",
-     (("as barras abrem por cima da cuba", "a pia não fica molhada", "Esse abre em cima da pia, e nada pinga fora."),
-      ("uma mão põe pratos, copos e folhas", "resolve mais de uma coisa", "Cabe o prato, o copo e ainda a salada."),
-      ("ele é enrolado e guardado", "não ocupa lugar", "Você enrola, guarda, e a pia volta a ter espaço."))),
-    ("uma luz sem fio com sensor", "Quem nunca andou pela casa no escuro, de madrugada?", "Você não quer acender a luz e acordar todo mundo.",
-     (("a luz acende quando a mão passa", "não procura o interruptor no escuro", "Essa acende sozinha quando você passa por ela."),
+     (("as barras abrem por cima da cuba", "a pia não fica molhada", "Esse abre em cima da pia, e a água cai no ralo."),
+      ("uma mão põe pratos, copos e folhas", "resolve mais de uma coisa", "O prato, o copo e até a salada secam juntos."),
+      ("ele é enrolado e guardado", "não ocupa lugar", "Você enrola, guarda na gaveta, e a pia volta a ter espaço."))),
+    ("uma luz sem fio com sensor", "Quem nunca bateu o dedinho andando no escuro de madrugada?",
+     "Você não quer acender a luz do quarto e acordar todo mundo.",
+     (("a luz acende quando a mão passa", "não procura o interruptor no escuro",
+       "Essa acende sozinha quando você passa e apaga quando você sai."),
       ("ela é colada na parede", "ilumina o caminho", "Colada no corredor, ela clareia o caminho até o banheiro."),
       ("ela ilumina o armário", "acha a roupa cedo", "Até a blusa no armário você acha sem acordar ninguém."))),
-    ("uma escova que tira pelo de sofá", "Se você tem bichinho, já sabe como fica o sofá.", "A visita levanta com a calça cheia de pelo.",
-     (("a escova passa no sofá", "limpa rápido", "Passa uma vez, e olha o tanto que vem."),
-      ("um botão solta o pelo", "não suja a mão", "Um aperto no botão, e o pelo vai pro lixo."),
-      ("ela limpa a cama e o carro", "uma só resolve a casa toda", "Vai no sofá, na cama e até no carro."))),
-    ("uma garrafa de água com as horas marcadas", "Olha o que eu achei pra quem esquece de beber água.", "Quando você lembra do copo, já é de noite.",
-     (("as horas marcadas na garrafa", "sabe se está bebendo pouco", "Você bate o olho e sabe quanto falta beber."),
+    ("uma escova que tira pelo de sofá", "Se você tem bichinho em casa, já sabe como fica o sofá.",
+     "A visita senta e levanta com a calça cheia de pelo.",
+     (("a escova passa no sofá", "limpa rápido", "Você passa uma vez, e olha o tanto de pelo que vem."),
+      ("um botão solta o pelo", "não suja a mão", "Um aperto no botão, e o pelo vai pro lixo sem grudar."),
+      ("ela limpa a cama e o carro", "uma só resolve a casa toda", "Ela limpa o sofá, a cama e até o banco do carro."))),
+    ("uma garrafa de água com as horas marcadas", "Olha o que eu achei pra quem esquece de beber água.",
+     "O copo fica longe, e, quando você lembra, já é de noite.",
+     (("as horas marcadas na garrafa", "sabe se está bebendo pouco", "Você bate o olho e já sabe quanto falta beber."),
       ("o canudo na tampa", "bebe sem parar o que faz", "Pelo canudo, dá pra beber até com a mão ocupada."),
-      ("a alça", "leva pra todo lado", "Pendurada na bolsa, ela fica sempre na sua frente."))),
-    ("um varal de chão com rodinhas", "Imagina lavar tudo, chover e não ter onde pendurar.", "Vira camiseta na cadeira e toalha na porta.",
-     (("as abas abrem dos dois lados", "pendura roupa grande", "Com as duas abas abertas, cabe até o lençol."),
+      ("a alça", "leva pra todo lado", "Pendurada na bolsa, ela fica na sua frente o dia inteiro."))),
+    ("um varal de chão com rodinhas", "Imagina lavar a roupa, começar a chover e não ter onde pendurar.",
+     "Vira camiseta na cadeira, meia no box e toalha na porta.",
+     (("as abas abrem dos dois lados", "pendura roupa grande", "Com as duas abas abertas, sobra lugar até pro lençol."),
       ("ele anda nas rodinhas", "muda de lugar sem carregar", "Abriu o sol, você empurra ele até a janela."),
-      ("ele fica fechado atrás da porta", "não atrapalha a passagem", "Ele mora atrás da porta até a próxima chuva."))),
-    ("um jogo de potes que encaixam", "Eu não sabia que dava pra guardar pote assim.", "Em casa, a tampa sempre some na hora da janta.",
-     (("um pote entra no outro", "libera o armário", "Um entra no outro, e sobra espaço no armário."),
-      ("a tampa fecha com quatro travas", "não perde a tampa", "Cada um já fica com a tampa dele."),
-      ("os potes na geladeira", "acha a comida sem abrir nada", "Na geladeira, você acha a sobra sem abrir nada."))),
+      ("ele fica fechado atrás da porta", "não atrapalha a passagem", "Ele mora atrás da porta e só sai quando a chuva aparece."))),
+    ("um jogo de potes que encaixam", "Eu não sabia que dava pra guardar pote desse jeito.",
+     "Em casa, a tampa sempre some na hora de guardar a comida.",
+     (("um pote entra no outro", "libera o armário", "Um entra dentro do outro, e sobra espaço no armário."),
+      ("a tampa fecha com quatro travas", "não perde a tampa", "Cada um já fica com a tampa dele, e nenhuma se perde."),
+      ("os potes na geladeira", "acha a comida sem abrir nada", "Na geladeira, você acha a sobra sem abrir um por um."))),
 )
 
 # O fim do pedido quando, da fala de antes, serve menos do que o vídeo pede (escrever_a_fala).
@@ -814,8 +822,10 @@ def pedir_a_fala(video, nome, duracao, palavras, exemplo, antes=None):
     trocas = estilos_da_edicao.pedido_das_trocas(video, duracao, "Use esses segundos em \"de\" e \"ate\".")
     # Além das partes, a fala tem a cena, o incômodo e a chamada.
     partes = max(1, frases_que_cabem(palavras) - 3) + PARTES_A_MAIS
+    mais_curtas = ", mais curtas do que as do exemplo, porque o vídeo é curto" if palavras_por_frase(palavras) < PALAVRAS_DA_FRASE else ""
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), partes=partes,
-                                      por_frase=palavras_por_frase(palavras), produto_do_exemplo=exemplo[0], exemplo=exemplo[1],
+                                      por_frase=palavras_por_frase(palavras), mais_curtas=mais_curtas,
+                                      produto_do_exemplo=exemplo[0], exemplo=exemplo[1],
                                       trocas=f" {trocas}" if trocas else "",
                                       diretrizes=assistente.ler_diretrizes())
     if antes:

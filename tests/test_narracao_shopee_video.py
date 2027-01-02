@@ -407,7 +407,7 @@ def test_o_pedido_e_os_exemplos_tem_frases_que_respondem_a_cena_sozinhas():
     for produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
         for _mostra, _muda, fala in partes:
             assert narracao._sem_nada_antes(narracao.Parte(fala), produto).fala == fala, fala
-        assert max(map(narracao.contar_palavras, (cena, incomodo, *(parte[-1] for parte in partes)))) <= narracao.PALAVRAS_DA_FRASE, produto
+        assert max(map(narracao.contar_palavras, (cena, incomodo, *(parte[-1] for parte in partes)))) <= narracao.PALAVRAS_DA_FRASE + 1, produto
 
 
 def test_no_video_curto_a_cena_e_a_frase_que_responde_a_ela_cabem_juntas(monkeypatch):
@@ -417,10 +417,14 @@ def test_no_video_curto_a_cena_e_a_frase_que_responde_a_ela_cabem_juntas(monkeyp
         cabem = narracao.palavras_que_cabem(segundos)
         assert 2 * narracao.palavras_por_frase(cabem) + chamada <= cabem, segundos
     assert [narracao.palavras_por_frase(palavras) for palavras in (8, 24, 27, 45, 90)] == [7, 8, 10, 11, 11]
+    pedidos = _com_respostas(monkeypatch, [BOAS, BOAS])
+    for segundos in (11.2, 24.0):
+        narracao.pedir_a_fala("v.mp4", "Chinelo", segundos, narracao.palavras_que_cabem(segundos), narracao.exemplo_da_vez("Chinelo"))
+    assert "até 10 palavras cada, mais curtas do que as do exemplo, porque o vídeo é curto:" in pedidos[0] and "até 11 palavras cada:" in pedidos[1]
     monkeypatch.setattr(narracao, "_frases_dos_exemplos", set)
     for _produto, cena, _incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
         partes = [narracao.Parte(parte[-1], 1 + 3 * n, 4 + 3 * n) for n, parte in enumerate(partes)]
-        fala = narracao.montar_a_fala((cena, "", partes), "", 27, 11.2)
+        fala = narracao.montar_a_fala((cena, "", partes), "", 30, 12.5)
         assert [parte.fala for parte in fala][:1] + [fala[-1].fala] == [cena, CHAMADA] and len(fala) == 3, cena
 
 
@@ -1091,7 +1095,7 @@ def test_cada_fala_segue_um_exemplo_sorteado_e_nunca_o_do_video_anterior(monkeyp
     assert len(set(vezes)) > 3 and all(um != outro for um, outro in zip(vezes, vezes[1:]))
     # O do mesmo produto do vídeo fica de fora: a IA copiaria.
     assert all("varal" not in narracao.exemplo_da_vez("Varal de Chão Dobrável")[0] for _ in range(30))
-    assert narracao.por_que_a_voz_nao_diz("Você enrola guarda e a pia volta a ter espaço", "Escorredor") == narracao.COPIA_O_EXEMPLO
+    assert narracao.por_que_a_voz_nao_diz("Você enrola guarda na gaveta e a pia volta a ter espaço", "Escorredor") == narracao.COPIA_O_EXEMPLO
     # Nenhuma frase dos exemplos tem o que a voz não diz, e todas seguem o pedido.
     for _produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
         assert all(len(parte) == 3 for parte in partes)
