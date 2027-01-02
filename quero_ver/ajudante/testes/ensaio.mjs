@@ -990,7 +990,7 @@ if (ligou && TRECHO === "tempo") {
     await celular.achar(VER_EM_TEMPO_REAL.depurar.titulo);
     await esperar(6000);
     celular.foto("os passos na TV");
-    conferir("ele espera a pessoa", celular.escrito().includes("Quando você ligar, eu percebo e sigo sozinho."), celular.escrito());
+    await rolarAte("Quando você ligar, eu percebo e sigo sozinho.");
     // Uma porta aberta em que ninguém responde ainda não é a TV: ele diz que não deu, e não fica insistindo.
     const calada = net.createServer().listen(5555, "127.0.0.1");
     await celular.achar(VER_EM_TEMPO_REAL.depurar.fechada.titulo, 60);
