@@ -243,6 +243,7 @@ DIZ_QUE_COMPROU = "diz que comprou ou usou"
 TOM_DE_COMERCIAL = "tem palavra de comercial"
 SO_DESCREVE = "só descreve o que a imagem já mostra"
 COPIA_O_EXEMPLO = "copia o exemplo do pedido"
+NAO_SE_DIZ = "a voz não diz isso"
 PROIBIDAS = (promessas.PROMETE_SAUDE, promessas.PROMETE_NO_CORPO, promessas.PROMETE_COM_PRAZO, promessas.PROMETE_DEMAIS,
              promessas.ENGANA_ALGUEM, promessas.AFIRMA_SEM_PROVA, FALA_DA_MARCA, FALA_DE_PRECO, DIZ_QUE_COMPROU, COPIA_O_EXEMPLO)
 _NAO_DIZ = (
@@ -312,10 +313,11 @@ def frases_da_fala(texto):
 
 
 def _frases_dos_exemplos():
-    """As frases dos EXEMPLOS_DA_VOZ, sem acento nem pontuação: a fala do vídeo nunca é uma delas."""
+    """As frases dos EXEMPLOS_DA_VOZ e dos EXEMPLOS_DA_LIGACAO, sem acento nem pontuação: a fala do vídeo nunca é uma delas."""
     import edicao_video
     return {" ".join(edicao_video._sem_acento(frase)) for _produto_dele, cena, incomodo, partes in EXEMPLOS_DA_VOZ
-            for frase in (cena, incomodo, *(parte[-1] for parte in partes))}
+            for frase in (cena, incomodo, *(parte[-1] for parte in partes))} | {
+                " ".join(edicao_video._sem_acento(frase)) for exemplo in EXEMPLOS_DA_LIGACAO for frase in exemplo}
 
 
 def por_que_a_voz_nao_diz(frase, nome=""):
@@ -928,116 +930,173 @@ def _revisada(escrita):
     return cena, incomodo, [parte._replace(fala=fala) for parte, fala in zip(partes, faladas)]
 
 
-# No vídeo curto não cabem todas as frases, e a conferência tira outras: as que sobram às vezes não se ligam. Foi assim em 4 dos 9 vídeos
-# narrados de 01/01/2027 ("Imagina guardar comida na geladeira e ficar tudo misturado. O material liso facilita a limpeza no dia a dia."; e,
-# sozinha, "O papel alumínio também encaixa direitinho na mesma caixa."). Antes de a voz ler, a IA lê a fala como ela ficou e a liga, com as
-# regras de sempre; sem todas as frases certas, vai a de antes. Decisão do Claude pela P449 1 (01/01/2027): DECISOES.md, Shopee Vídeo.
+# No vídeo curto não cabem todas as frases, e a conferência tira outras: a que sobra às vezes não responde à cena do começo. Foi assim em 4
+# dos 9 vídeos narrados de 01/01/2027 ("Imagina guardar comida na geladeira e ficar tudo misturado. O material liso facilita a limpeza no dia
+# a dia."; e, sozinha, "O papel alumínio também encaixa direitinho na mesma caixa."). Antes de a voz ler, a IA lê a fala como ela ficou e
+# troca só a cena, que não depende da imagem: as outras já foram conferidas com ela e não mudam. Com a IA reescrevendo todas, a prova das
+# 21h13 ligou 2 das 4 soltas. Decisão do Claude pela P449 1 (01/01/2027): DECISOES.md, Shopee Vídeo.
 PROCESSO_DA_LIGACAO = "edição do vídeo: fala da narração ligada"
 JA_LIGAVA, LIGADA, FICOU_COMO_ESTAVA = "já ligava", "ligada", "ficou como estava"
-# Quantas palavras a frase nova pode ter a mais que a que ela substitui: a fala foi medida para caber no vídeo.
+# Quantas palavras a cena nova pode ter a mais que a de antes: a fala foi medida para caber no vídeo.
 FOLGA_DA_LIGACAO = 2
-PROMPT_DA_LIGACAO = """Uma voz vai ler estas frases, nesta ordem, por cima de um vídeo do produto "{nome}". Quem fala é uma amiga que mostra
-um achado para a outra:
-{frases}
-{sairam}
-Leia tudo de uma vez, como quem ouve. A frase seguinte responde à de antes? Uma cena da casa seguida de uma qualidade do produto que não muda
-nada naquela cena está solta. "Também", "além disso" e "e ainda", sem nada antes, também.
+PROMPT_DA_CENA = """Uma voz lê isto por cima de um vídeo do produto "{nome}". Quem fala é uma amiga que mostra um achado para a outra.
 
-Se uma frase já puxa a outra, responda só {{"liga": true}}.
-Se não, reescreva {quantas} e responda só {{"liga": false, "frases": [{{"numero": 1, "frase": "..."}}]}}:
-- cada uma continua falando da mesma coisa que a do número dela, porque é dita na hora em que aquilo aparece no vídeo;
-- {historia};
-- com o tamanho da que substitui, até {folga} palavras a mais, em português certo, nas palavras simples de quem conversa em casa;
-- nada que não esteja nestas frases ou no nome do produto: nem medida, nem material, nem resultado;
-- sem saúde, sem resultado no corpo, sem dizer que dura, que é seguro ou que não estraga, sem preço, sem marca e sem "comprei" ou "usei";
-- sem cor e sem "aqui", "ali", "esta" ou "essa" na frase que não tinha;
-- sem a chamada para tocar no produto, que vem depois, pronta."""
-_A_HISTORIA = ("a 1ª é uma cena do dia da outra que este produto resolve, e as seguintes contam como ele a resolve",
-               "sozinha, ela se entende e diz no que o produto ajuda a outra")
+CENA: {antes}
+DEPOIS, e isto não muda:
+{depois}
+
+A CENA é um momento do dia da outra. Ela só serve quando a frase 1 é a resposta dela: quem ouve a cena já está precisando do que a frase 1
+conta. Em outros produtos, com a mesma frase 1 e só a cena trocada:
+{exemplos}
+
+Responda nesta ordem:
+- "precisa": do que a outra está precisando na CENA, em poucas palavras;
+- "resolve": o que a frase 1 resolve, em poucas palavras;
+- "liga": true, se as duas coisas são a mesma; false, se não são;
+- "cena": "" quando liga; quando não liga, outra cena, em que a outra está precisando do que está em "resolve".
+
+A outra cena:
+- acontece de verdade no dia dela, em casa, na rua ou no trabalho, e se entende na primeira vez;
+- {tamanho}, com até {maximo} palavras no total, nas palavras simples de quem conversa, em português certo;
+- não fala do produto nem do que ele tem ou faz, e não repete as palavras das frases de DEPOIS;
+- sem saúde nem corpo, sem preço, sem marca, sem cor, sem "aqui", "ali" ou "essa", e sem "comprei" ou "usei".
+{de_novo}
+Responda só com um JSON: {{"precisa": "...", "resolve": "...", "liga": true, "cena": ""}}"""
+# Sem a cena, que não coube, a fala começa por uma frase da imagem.
+PROMPT_DA_PRIMEIRA = """Uma voz lê isto por cima de um vídeo do produto "{nome}". Quem fala é uma amiga que mostra um achado para a outra.
+
+{depois}
+
+Nada é dito antes da frase 1: a outra ainda não sabe do que se trata. Ela só serve quando se entende sozinha e já diz no que o produto ajuda.
+"Também", "além disso" e "e ainda", sem nada antes, sobram.
+
+Responda nesta ordem:
+- "liga": true, se a frase 1 serve assim; false, se não serve;
+- "cena": "" quando serve; quando não serve, a frase 1 dita de outro jeito.
+
+O outro jeito:
+- fala da mesma coisa que ela, porque é dito na hora em que aquilo aparece no vídeo, e não acrescenta nada que não esteja nela ou no nome do
+produto;
+- uma frase só, com até {maximo} palavras, nas palavras simples de quem conversa, em português certo;
+- sem saúde nem corpo, sem preço, sem marca, sem "aqui", "ali" ou "essa" quando ela não tinha, e sem "comprei" ou "usei".
+{de_novo}
+Responda só com um JSON: {{"liga": true, "cena": ""}}"""
+_DE_NOVO = '\nVocê já respondeu uma vez, com "{nova}", e ela não serve: {porque}. Escreva outra.\n'
+# (a cena que não liga, a que liga, a frase 1, igual nas duas), de outros produtos.
+EXEMPLOS_DA_LIGACAO = (
+    ("Sabe quando você sai de casa atrasada?", "Sabe quando você procura o carregador e acha tudo, menos ele?",
+     "Cada coisa tem o bolso dela, e você acha de primeira."),
+    ("Toda vez que chega visita, falta lugar no sofá.", "Toda vez que chega visita, você repara no sofá sem graça.",
+     "Uma cor viva já muda a cara da sala."))
 
 
-def _por_que_a_ligacao_nao_serve(antes, novas, nome):
-    """O porquê fixo de as frases novas não valerem no lugar das de antes ([Parte], sem a chamada), ou ""."""
-    if len(novas) != len(antes) or not all(novas):
-        return "outra quantidade de frases"
-    if len({tuple(frase.casefold().split()[:2]) for frase in novas}) < len(novas):
-        return "duas começam igual"
-    for parte, nova in zip(antes, novas):
-        # "Esses são lisos, passa uma água e pronto": a que começa pelo produto vale aqui, porque responde à cena de antes.
-        if por_que_a_voz_nao_diz(nova, nome) not in ("", SO_DESCREVE, por_que_a_voz_nao_diz(parte.fala, nome)):
-            return "uma frase que a voz não diz"
-        if contar_palavras(nova) > contar_palavras(parte.fala) + FOLGA_DA_LIGACAO:
-            return "uma frase comprida demais"
-        if _APONTA.search(nova) and not _APONTA.search(parte.fala):
-            return "aponta para a tela na hora errada"
+def _por_que_a_cena_nao_serve(nova, antes, depois, nome, da_imagem):
+    """
+    O porquê fixo de a cena nova não valer no lugar das frases de antes ([Parte]), com as de depois ([Parte]), ou "". da_imagem: ela troca a
+    frase que é dita na hora da imagem dela, e não a cena.
+    """
+    frases, de_antes = frases_da_fala(nova), texto_da_fala(antes)
+    if not frases:
+        return "sem a frase nova"
+    # A frase da imagem pode só descrever, e a que já era assim antes também.
+    aceitas = {"", SO_DESCREVE, por_que_a_voz_nao_diz(de_antes, nome)} - set(PROIBIDAS) if da_imagem else {""}
+    nao_diz = [porque for porque in (por_que_a_voz_nao_diz(frase, nome) for frase in frases) if porque not in aceitas]
+    if nao_diz:
+        return f"{NAO_SE_DIZ}: {nao_diz[0]}"
+    if contar_palavras(nova) > contar_palavras(de_antes) + FOLGA_DA_LIGACAO:
+        return f"passa de {contar_palavras(de_antes) + FOLGA_DA_LIGACAO} palavras"
+    if _APONTA.search(nova) and not (da_imagem and _APONTA.search(de_antes)):
+        return "aponta para a tela na hora errada"
+    if tuple(nova.casefold().split()[:2]) in {tuple(parte.fala.casefold().split()[:2]) for parte in depois}:
+        return "começa igual a outra frase"
     return ""
 
 
 def ligar_a_fala(fala, escrita, nome, diario=None):
     """
-    A fala montada (montar_a_fala) com uma frase puxando a outra: a IA a lê como ela ficou, com as frases da escrita que não couberam, e, se ela
-    não se liga, reescreve cada uma falando da mesma coisa (PROMPT_DA_LIGACAO). Sem a resposta ou com uma frase que não serve, fica a de antes.
+    A fala montada (montar_a_fala) com a cena do começo levando ao que vem depois: a IA a lê como ela ficou e, se a 1ª frase de depois não
+    responde à cena, escreve outra (PROMPT_DA_CENA); na fala que ficou sem a cena, a 1ª frase é que tem de se entender sozinha
+    (PROMPT_DA_PRIMEIRA). A que não serve é pedida mais uma vez, com o porquê. Sem a resposta ou sem uma que sirva, fica a fala de antes.
     diario, quando vem, ganha (a fala de antes, a nova ou "", o porquê), para as amostras e o caderno da edição.
     """
+    faladas, chamada = [parte for parte in fala if parte.fala != CHAMADA_DA_VOZ], [parte for parte in fala if parte.fala == CHAMADA_DA_VOZ]
+    da_cena = 0
+    while da_cena < len(faladas) and faladas[da_cena].fala in escrita[:2]:
+        da_cena += 1
+    antes, depois = faladas[:da_cena or 1], faladas[da_cena or 1:]
+    if not faladas or da_cena and not depois:
+        return fala
+    molde, listadas = (PROMPT_DA_CENA, depois) if da_cena else (PROMPT_DA_PRIMEIRA, faladas)
+    como, porque, nova, de_novo = FICOU_COMO_ESTAVA, "sem a resposta da IA", "", ""
+    for _tentativa in range(2):
+        dados = _ia_da_ligacao(molde.format(
+            nome=nome or "o produto do vídeo", antes=texto_da_fala(antes), de_novo=de_novo,
+            depois="\n".join(f"{n}. {parte.fala}" for n, parte in enumerate(listadas, 1)),
+            exemplos="\n".join(f'- não liga: "{solta}" e, depois, "{frase}"\n- liga: "{ligada}" e, depois, "{frase}"'
+                               for solta, ligada, frase in EXEMPLOS_DA_LIGACAO),
+            tamanho="uma frase só" if len(antes) == 1 else "uma ou duas frases",
+            maximo=contar_palavras(texto_da_fala(antes)) + FOLGA_DA_LIGACAO))
+        if not dados:
+            break
+        if dados["liga"]:
+            como, porque = JA_LIGAVA, ""
+            break
+        nova = _sem_a_chamada(dados.get("cena"))
+        porque = _por_que_a_cena_nao_serve(nova, antes, depois, nome, not da_cena)
+        if not porque:
+            como = LIGADA
+            break
+        de_novo = _DE_NOVO.format(nova=nova, porque=porque)
+    ligada = fala
+    if como == LIGADA:
+        revisada = _revisada((nova, "", []))[0]
+        nova = nova if _por_que_a_cena_nao_serve(revisada, antes, depois, nome, not da_cena) else revisada
+        ligada = [Parte(nova) if da_cena else antes[0]._replace(fala=nova), *depois, *chamada]
+    registro_processos.registrar("shopee_video", PROCESSO_DA_LIGACAO, como, porque, ok=None)
+    if diario is not None:
+        sem_a_chamada = [parte for parte in ligada if parte.fala != CHAMADA_DA_VOZ]
+        diario.append((texto_da_fala(faladas), texto_da_fala(sem_a_chamada) if como == LIGADA else nova, porque or como))
+    return ligada
+
+
+def _ia_da_ligacao(pedido):
+    """O JSON da resposta, com o "liga" certo, ou None."""
     import api_gemini
     import edicao_video
-    antes, chamada = [parte for parte in fala if parte.fala != CHAMADA_DA_VOZ], [parte for parte in fala if parte.fala == CHAMADA_DA_VOZ]
-    if not antes:
-        return fala
-    ditas = {parte.fala for parte in antes}
-    sairam = [frase for frase in (escrita[0], escrita[1], *(parte.fala for parte in escrita[2]))
-              if frase and frase not in ditas and por_que_a_voz_nao_diz(frase, nome) not in PROIBIDAS]
-    uma_so = len(antes) == 1
-    pedido = PROMPT_DA_LIGACAO.format(
-        nome=nome or "o produto do vídeo", frases="\n".join(f"{n}. {parte.fala}" for n, parte in enumerate(antes, 1)),
-        sairam=("\nEstas ficaram de fora porque não cabiam, e só ajudam a entender o que ela queria contar: " + " ".join(sairam) + "\n"
-                if sairam else ""),
-        quantas="a frase" if uma_so else f"as {len(antes)} frases, uma para cada número,", historia=_A_HISTORIA[uma_so],
-        folga=FOLGA_DA_LIGACAO)
     try:
         dados = edicao_video._json_do_texto(asyncio.run(api_gemini.gerar_texto_gemini(pedido)) or "")
     except Exception:
-        dados = None
-    if not dados or not isinstance(dados.get("liga"), bool):
-        como, porque, novas = FICOU_COMO_ESTAVA, "sem a resposta da IA", []
-    elif dados["liga"]:
-        como, porque, novas = JA_LIGAVA, "", []
-    else:
-        itens = [item for item in dados.get("frases") or [] if isinstance(item, dict)]
-        por_numero = {str(item.get("numero")): _sem_a_chamada(item.get("frase")) for item in itens}
-        novas = [por_numero.get(str(n), "") for n in range(1, len(antes) + 1)] if len(itens) == len(antes) else []
-        porque = _por_que_a_ligacao_nao_serve(antes, novas, nome)
-        como = FICOU_COMO_ESTAVA if porque else LIGADA
-    registro_processos.registrar("shopee_video", PROCESSO_DA_LIGACAO, como, porque, ok=None)
-    if diario is not None:
-        diario.append((texto_da_fala(antes), " ".join(novas), porque or como))
-    return [*(parte._replace(fala=nova) for parte, nova in zip(antes, novas)), *chamada] if como == LIGADA else fala
+        return None
+    return dados if dados and isinstance(dados.get("liga"), bool) else None
 
 
-# As falas que a voz disse em 01/01/2027, para a prova (video_ia.yml, textos-amostras com "fala"): as soltas e as que já se ligavam.
+# As falas que a voz disse em 01/01/2027, para a prova (video_ia.yml, textos-amostras com "fala"): (o produto, a cena e o incômodo, as frases
+# da imagem). As soltas e as que já se ligavam.
 FALAS_SOLTAS = (
-    ("Kit de potes com travas", ("Imagina guardar comida na geladeira e ficar tudo misturado.", "O material liso facilita a limpeza no dia a dia.")),
-    ("Cortador de papel filme", ("O papel alumínio também encaixa direitinho na mesma caixa.",)),
-    ("Relógio de pulso masculino", ("Sabe aquele encontro em que você quer passar uma impressão bem boa?",
-                                    "Com esse visor você confere tudo só de bater o olho rápido.")),
+    ("Kit de potes com travas", ("Imagina guardar comida na geladeira e ficar tudo misturado.",),
+     ("O material liso facilita a limpeza no dia a dia.",)),
+    ("Cortador de papel filme", (), ("O papel alumínio também encaixa direitinho na mesma caixa.",)),
+    ("Relógio de pulso masculino", ("Sabe aquele encontro em que você quer passar uma impressão bem boa?",),
+     ("Com esse visor você confere tudo só de bater o olho rápido.",)),
     ("Copo térmico com canudo", ("Sempre que você sai de casa, quer levar sua bebida preferida.",
-                                 "Só que carregar aquele copo pesado e grande na bolsa é ruim.", "A cor vermelha destaca bastante.",
-                                 "Você pendura o enfeite na cordinha.", "A alça ajuda a carregar.", "Fica lindo em cima da mesa.")))
+                                 "Só que carregar aquele copo pesado e grande na bolsa é ruim."),
+     ("A cor vermelha destaca bastante.", "Você pendura o enfeite na cordinha.", "A alça ajuda a carregar.", "Fica lindo em cima da mesa.")))
 FALAS_LIGADAS = (
-    ("Mini processador de alho", ("Eu não sabia que dava pra picar o alho tão rápido.", "É só jogar os dentes de alho dentro e tampar tudo.")),
-    ("Carimbo de rolinho", ("Olha esse rolinho que carimba linhas inteiras num instante.", "Aí é só pegar o lápis e colorir do seu jeito.")),
-    ("Kit de calcinhas", ("Imagina abrir a gaveta de manhã com pressa pra se vestir.",
-                          "Você procura uma calcinha básica e só acha cor que não combina.",
-                          "Subindo mais na cintura, ela casa bem com saia e calça.")))
+    ("Mini processador de alho", ("Eu não sabia que dava pra picar o alho tão rápido.",),
+     ("É só jogar os dentes de alho dentro e tampar tudo.",)),
+    ("Carimbo de rolinho", ("Olha esse rolinho que carimba linhas inteiras num instante.",),
+     ("Aí é só pegar o lápis e colorir do seu jeito.",)),
+    ("Lápis de cor triangular", ("Se você estuda todos os dias, já sabe como enjoam os lápis comuns.",),
+     ("Olha que lindeza essas cores organizadas na lata.",)))
 
 
 def prova_da_ligacao():
     """No log, o que a IA faz com as falas fixas da prova (ligar_a_fala): as soltas que ela liga e as boas que ela deixa como estão."""
     ligadas = iguais = 0
     for falas, soltas in ((FALAS_SOLTAS, True), (FALAS_LIGADAS, False)):
-        for nome, frases in falas:
-            diario, fala = [], [*map(Parte, frases), Parte(CHAMADA_DA_VOZ)]
-            ligar_a_fala(fala, ("", "", []), nome, diario)
+        for nome, cena, frases in falas:
+            diario = []
+            ligar_a_fala([*map(Parte, (*cena, *frases)), Parte(CHAMADA_DA_VOZ)], (*cena, "", "")[:2] + ([],), nome, diario)
             _antes, nova, porque = diario[0]
             ligadas += soltas and porque == LIGADA
             iguais += not soltas and porque == JA_LIGAVA

@@ -395,16 +395,17 @@ def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):
     assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 24.0, 55) == "" and len(pedidos) == 1
 
 
-# --- As frases que sobram, ligadas uma na outra (01/01/2027) ---
+# --- A cena do começo leva ao que sobrou da fala (01/01/2027) ---
 
 DOS_POTES = [narracao.Parte("Imagina guardar comida na geladeira e ficar tudo misturado."),
              narracao.Parte("O material liso facilita a limpeza no dia a dia.", 4, 9, True), narracao.Parte(CHAMADA)]
-ESCRITA_DOS_POTES = (DOS_POTES[0].fala, "Você abre três potes até achar o arroz.",
-                     [DOS_POTES[1], narracao.Parte("Ele massageia e garante bem-estar.")])
+ESCRITA_DOS_POTES = (DOS_POTES[0].fala, "Você abre três potes até achar o arroz.", [DOS_POTES[1]])
+SOZINHA = [narracao.Parte("O papel alumínio também encaixa direitinho na mesma caixa.", 2, 8), narracao.Parte(CHAMADA)]
+BOA_CENA = "Sabe quando a gordura do pote não sai nem com esponja?"
 
 
-def _ligando(monkeypatch, resposta, fala=DOS_POTES, escrita=ESCRITA_DOS_POTES, nome="Kit 10 Marmitas"):
-    """(a fala de ligar_a_fala, os pedidos à IA, o que foi ao registro, o diário), com a IA respondendo `resposta`."""
+def _ligando(monkeypatch, *respostas, fala=DOS_POTES, escrita=ESCRITA_DOS_POTES, nome="Kit 10 Marmitas"):
+    """(a fala de ligar_a_fala, os pedidos à IA, o que foi ao registro, o diário), com a IA dando uma resposta por pedido."""
     import json
 
     import api_gemini
@@ -412,81 +413,114 @@ def _ligando(monkeypatch, resposta, fala=DOS_POTES, escrita=ESCRITA_DOS_POTES, n
 
     async def gerar(pedido, **_):
         pedidos.append(pedido)
+        resposta = respostas[len(pedidos) - 1]
         if isinstance(resposta, Exception):
             raise resposta
         return resposta if resposta is None or isinstance(resposta, str) else json.dumps(resposta)
 
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    monkeypatch.setattr(narracao, "_revisada", lambda escrita: escrita)
     monkeypatch.setattr(registro_processos, "registrar", lambda robo, processo, resultado, detalhe="", ok=True, **_:
                         anotados.append((processo, resultado, detalhe, ok)))
     return narracao.ligar_a_fala(fala, escrita, nome, diario), pedidos, anotados, diario
 
 
-def _novas(*frases):
-    return {"liga": False, "frases": [{"numero": n, "frase": frase} for n, frase in enumerate(frases, 1)]}
+def _cena(texto):
+    return {"precisa": "achar a comida", "resolve": "lavar sem esforço", "liga": False, "cena": texto}
 
 
-def test_as_frases_que_sobram_soltas_sao_ligadas_antes_de_a_voz_ler(monkeypatch):
-    # A narração de um vídeo de 01/01/2027: no meio, caiu a frase que ligava a geladeira bagunçada ao pote.
-    novas = ("Sabe quando a geladeira enche de pote difícil de limpar?", "Esses são lisos, passa uma água e pronto.")
-    fala, pedidos, anotados, diario = _ligando(monkeypatch, _novas(*novas))
-    assert [parte.fala for parte in fala] == [*novas, CHAMADA] and narracao.texto_da_fala(fala).endswith(CHAMADA)
-    assert (fala[1].de, fala[1].ate, fala[1].so_ali) == (4, 9, True)                # cada uma segue na hora da imagem dela
+def test_a_cena_que_nao_leva_ao_resto_da_lugar_a_outra_antes_de_a_voz_ler(monkeypatch):
+    # A narração de um vídeo de 01/01/2027: caiu a frase que ligava a geladeira bagunçada ao pote.
+    fala, pedidos, anotados, diario = _ligando(monkeypatch, _cena(BOA_CENA))
+    # A frase da imagem, já conferida com ela, não muda: nem o texto, nem a hora.
+    assert fala == [narracao.Parte(BOA_CENA), *DOS_POTES[1:]] and narracao.texto_da_fala(fala).endswith(CHAMADA)
     assert anotados == [(narracao.PROCESSO_DA_LIGACAO, narracao.LIGADA, "", None)]
-    assert diario == [(" ".join(parte.fala for parte in DOS_POTES[:2]), " ".join(novas), narracao.LIGADA)]
-    # A IA lê a fala como ela ficou e a frase que não coube; a proibida e a chamada, nunca.
-    assert "1. Imagina guardar" in pedidos[0] and "2. O material liso" in pedidos[0] and "Você abre três potes" in pedidos[0]
-    assert "massageia" not in pedidos[0] and CHAMADA not in pedidos[0] and "reescreva as 2 frases" in pedidos[0]
+    assert diario == [(" ".join(parte.fala for parte in DOS_POTES[:2]), f"{BOA_CENA} {DOS_POTES[1].fala}", narracao.LIGADA)]
+    assert "CENA: Imagina guardar comida na geladeira e ficar tudo misturado." in pedidos[0]
+    assert "\n1. O material liso facilita a limpeza no dia a dia.\n" in pedidos[0] and "\n2." not in pedidos[0]
+    assert CHAMADA not in pedidos[0] and "- uma frase só, com até 11 palavras" in pedidos[0] and len(pedidos) == 1
+    # Com o incômodo também na fala, os dois dão lugar à cena nova, em até duas frases.
+    inteira = [DOS_POTES[0], narracao.Parte(ESCRITA_DOS_POTES[1]), *DOS_POTES[1:]]
+    fala, pedidos, *_ = _ligando(monkeypatch, _cena(BOA_CENA), fala=inteira)
+    assert fala == [narracao.Parte(BOA_CENA), *DOS_POTES[1:]] and "uma ou duas frases, com até 19 palavras" in pedidos[0]
 
 
 def test_a_fala_que_ja_se_liga_e_a_que_a_ia_nao_acerta_ficam_como_estavam(monkeypatch):
-    boa = "Sabe quando a geladeira enche de pote difícil de limpar?"
-    casos = (({"liga": True}, narracao.JA_LIGAVA, ""), (None, narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
-             (RuntimeError("fora"), narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
-             ('{"liga": fal', narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
-             (_novas(boa), narracao.FICOU_COMO_ESTAVA, "outra quantidade de frases"),
-             (_novas(boa, ""), narracao.FICOU_COMO_ESTAVA, "outra quantidade de frases"),
-             (_novas(boa, "Sabe quando você limpa tudo num instante?"), narracao.FICOU_COMO_ESTAVA, "duas começam igual"),
-             (_novas(boa, "Eles duram a vida toda e nunca quebram."), narracao.FICOU_COMO_ESTAVA, "uma frase que a voz não diz"),
-             (_novas(boa, "Esses são lisos, então é só passar uma água rapidinho na pia e pronto, acabou a louça."),
-              narracao.FICOU_COMO_ESTAVA, "uma frase comprida demais"),
-             (_novas(boa, "Aqui é tudo liso, passa uma água e pronto."), narracao.FICOU_COMO_ESTAVA, "aponta para a tela na hora errada"))
-    for resposta, como, porque in casos:
-        fala, _pedidos, anotados, diario = _ligando(monkeypatch, resposta)
+    for resposta, como, porque in (
+            ({"liga": True}, narracao.JA_LIGAVA, ""), (None, narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
+            (RuntimeError("fora"), narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
+            ('{"liga": fal', narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA"),
+            ({"liga": "talvez"}, narracao.FICOU_COMO_ESTAVA, "sem a resposta da IA")):
+        fala, pedidos, anotados, diario = _ligando(monkeypatch, resposta)
         assert fala == DOS_POTES and anotados == [(narracao.PROCESSO_DA_LIGACAO, como, porque, None)], resposta
-        assert diario[0][2] == (porque or como)
+        assert diario[0][2] == (porque or como) and len(pedidos) == 1
     # Sem frase nenhuma além da chamada, não há o que ligar.
-    assert _ligando(monkeypatch, {"liga": True}, fala=[])[:3] == ([], [], [])
+    assert _ligando(monkeypatch, fala=[])[:3] == ([], [], [])
+
+
+@pytest.mark.parametrize("cena, porque", [
+    ("", "sem a frase nova"), (CHAMADA, "sem a frase nova"),
+    ("Sabe quando o pote some justo na hora de guardar a comida que sobrou?", "passa de 11 palavras"),
+    ("Sabe quando a comida daqui fica com essa cor marrom?", "aponta para a tela na hora errada"),
+    ("O material velho junta gordura no pote.", "começa igual a outra frase"),
+    ("Comprei e nunca mais sofri com a louça.", f"{narracao.NAO_SE_DIZ}: {narracao.DIZ_QUE_COMPROU}"),
+    (narracao.EXEMPLOS_DA_LIGACAO[1][1], f"{narracao.NAO_SE_DIZ}: {narracao.COPIA_O_EXEMPLO}")])
+def test_a_cena_que_nao_serve_e_pedida_mais_uma_vez_com_o_porque(monkeypatch, cena, porque):
+    fala, pedidos, anotados, _diario = _ligando(monkeypatch, _cena(cena), _cena(BOA_CENA))
+    assert fala[0].fala == BOA_CENA and anotados[0][1] == narracao.LIGADA
+    assert "Você já respondeu uma vez" not in pedidos[0] and f"e ela não serve: {porque}. Escreva outra." in pedidos[1]
+    # Errando de novo, fica a de antes, e o registro diz por quê.
+    fala, pedidos, anotados, diario = _ligando(monkeypatch, _cena(cena), _cena(cena))
+    assert fala == DOS_POTES and len(pedidos) == 2 and diario[0][2] == porque
+    assert anotados == [(narracao.PROCESSO_DA_LIGACAO, narracao.FICOU_COMO_ESTAVA, porque, None)]
 
 
 def test_a_frase_que_sobra_sozinha_se_entende_sem_as_outras(monkeypatch):
-    sozinha = [narracao.Parte("O papel alumínio também encaixa direitinho na mesma caixa.", 2, 8), narracao.Parte(CHAMADA)]
-    fala, pedidos, _anotados, _diario = _ligando(monkeypatch, _novas("Até o papel alumínio encaixa direitinho nesta caixa."),
-                                                 fala=sozinha, escrita=("", "", [sozinha[0]]), nome="Cortador de papel filme")
-    assert "Se não, reescreva a frase e responda" in pedidos[0] and "sozinha, ela se entende" in pedidos[0] and "ficaram de fora" not in pedidos[0]
-    assert [parte.fala for parte in fala] == [sozinha[0].fala, CHAMADA]              # "nesta" aponta para a tela: fica a de antes
-    fala = _ligando(monkeypatch, _novas("Até o papel alumínio encaixa direitinho na mesma caixa."), fala=sozinha, escrita=("", "", []))[0]
-    assert fala[0].fala.startswith("Até o papel") and fala[0].de == 2
+    dela = {"fala": SOZINHA, "escrita": ("", "", [SOZINHA[0]]), "nome": "Cortador de papel filme"}
+    fala, pedidos, *_ = _ligando(monkeypatch, _cena("Cabe nesta caixa até o papel alumínio."),
+                                 _cena("Até o papel alumínio encaixa direitinho na mesma caixa."), **dela)
+    # "nesta" aponta para a tela, e a frase de antes não apontava; a outra serve, na mesma hora.
+    assert fala == [narracao.Parte("Até o papel alumínio encaixa direitinho na mesma caixa.", 2, 8), SOZINHA[1]]
+    assert "Nada é dito antes da frase 1" in pedidos[0] and "CENA:" not in pedidos[0] and "aponta para a tela" in pedidos[1]
+    # A frase da imagem pode começar pelo produto, o que na cena não vale.
+    fala = _ligando(monkeypatch, _cena("A caixa é de papel filme e de papel alumínio."), **dela)[0]
+    assert fala[0].fala == "A caixa é de papel filme e de papel alumínio."
+
+
+def test_a_cena_nova_passa_pela_revisao_e_so_fica_revisada_se_ainda_serve(monkeypatch):
+    errada, certa = "Sabe quando a gordura do pote não saem nem com esponja?", BOA_CENA
+    for revisada, fica in ((certa, certa), ("Comprei um pote novo.", errada)):
+        import json
+
+        import api_gemini
+
+        async def gerar(pedido, **_):
+            return json.dumps(_cena(errada))
+        monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+        monkeypatch.setattr(narracao, "_revisada", lambda escrita, outra=revisada: (outra, "", []))
+        monkeypatch.setattr(registro_processos, "registrar", lambda *_a, **_k: None)
+        assert narracao.ligar_a_fala(DOS_POTES, ESCRITA_DOS_POTES, "Kit")[0].fala == fica
 
 
 def test_a_prova_diz_as_soltas_que_a_ia_liga_e_as_boas_que_ela_deixa(monkeypatch, capsys):
     import json
-    import re
 
     import api_gemini
 
     async def gerar(pedido, **_):
-        frases = re.findall(r"^\d+\. (.+)$", pedido, re.M)
         if "processador" in pedido or "rolinho" in pedido:
             return '{"liga": true}'
-        return json.dumps(_novas(*(f"{'ABCDEFGH'[n]} {frase.split(' ', 1)[1]}" for n, frase in enumerate(frases))))
+        return json.dumps(_cena("Mesmo o papel alumínio cabe." if "papel filme" in pedido else "Quem nunca passou por isso?"))
 
     monkeypatch.setattr(api_gemini, "gerar_texto_gemini", gerar)
+    monkeypatch.setattr(narracao, "_revisada", lambda escrita: escrita)
     monkeypatch.setattr(registro_processos, "registrar", lambda *_a, **_k: None)
     assert edicao_video.main(["textos-amostras", "fala"]) == 0
     log = capsys.readouterr().out
     assert "Amostra da ligação: 4 de 4 soltas ligadas e 2 de 3 boas como estavam" in log
-    assert "Ligação (Mini processador de alho, boa): já ligava" in log and "Ligação (Cortador de papel filme, solta): ligada: A papel" in log
+    assert "Ligação (Mini processador de alho, boa): já ligava\n" in log
+    assert "Ligação (Cortador de papel filme, solta): ligada: Mesmo o papel alumínio cabe.\n" in log
+    assert "Ligação (Copo térmico com canudo, solta): ligada: Quem nunca passou por isso? A cor vermelha destaca bastante." in log
 
 
 def test_o_wav_tem_a_duracao_do_som(tmp_path):
