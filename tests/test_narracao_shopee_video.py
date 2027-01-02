@@ -404,9 +404,24 @@ def test_o_pedido_e_os_exemplos_tem_frases_que_respondem_a_cena_sozinhas():
     # ensinavam assim: "E a gaveta volta a fechar, sem ninguém empurrar com o joelho", "Depois é só apertar aqui".
     pedido = narracao.PROMPT_DO_ROTEIRO
     assert 'Cada "fala" responde à "cena" por conta própria' in pedido and "sirva para o vídeo inteiro" in pedido
-    for produto, _cena, _incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
+    for produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
         for _mostra, _muda, fala in partes:
             assert narracao._sem_nada_antes(narracao.Parte(fala), produto).fala == fala, fala
+        assert max(map(narracao.contar_palavras, (cena, incomodo, *(parte[-1] for parte in partes)))) <= narracao.PALAVRAS_DA_FRASE, produto
+
+
+def test_no_video_curto_a_cena_e_a_frase_que_responde_a_ela_cabem_juntas(monkeypatch):
+    # Num vídeo de 11,2 s, com 27 palavras, a IA escreveu frases de 12 a 15 (01/01/2027): nem a cena nem a resposta couberam, e ele foi sem a voz.
+    chamada = narracao.contar_palavras(CHAMADA)
+    for segundos in (9.0, 10.2, 11.2, 13.0):
+        cabem = narracao.palavras_que_cabem(segundos)
+        assert 2 * narracao.palavras_por_frase(cabem) + chamada <= cabem, segundos
+    assert [narracao.palavras_por_frase(palavras) for palavras in (8, 24, 27, 45, 90)] == [7, 8, 10, 11, 11]
+    monkeypatch.setattr(narracao, "_frases_dos_exemplos", set)
+    for _produto, cena, _incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
+        partes = [narracao.Parte(parte[-1], 1 + 3 * n, 4 + 3 * n) for n, parte in enumerate(partes)]
+        fala = narracao.montar_a_fala((cena, "", partes), "", 27, 11.2)
+        assert [parte.fala for parte in fala][:1] + [fala[-1].fala] == [cena, CHAMADA] and len(fala) == 3, cena
 
 
 def test_a_frase_que_e_a_1a_coisa_dita_perde_o_tambem_e_o_e():
@@ -1076,7 +1091,7 @@ def test_cada_fala_segue_um_exemplo_sorteado_e_nunca_o_do_video_anterior(monkeyp
     assert len(set(vezes)) > 3 and all(um != outro for um, outro in zip(vezes, vezes[1:]))
     # O do mesmo produto do vídeo fica de fora: a IA copiaria.
     assert all("varal" not in narracao.exemplo_da_vez("Varal de Chão Dobrável")[0] for _ in range(30))
-    assert narracao.por_que_a_voz_nao_diz("Você enrola e guarda na gaveta e a pia volta a ter espaço", "Escorredor") == narracao.COPIA_O_EXEMPLO
+    assert narracao.por_que_a_voz_nao_diz("Você enrola guarda e a pia volta a ter espaço", "Escorredor") == narracao.COPIA_O_EXEMPLO
     # Nenhuma frase dos exemplos tem o que a voz não diz, e todas seguem o pedido.
     for _produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
         assert all(len(parte) == 3 for parte in partes)
