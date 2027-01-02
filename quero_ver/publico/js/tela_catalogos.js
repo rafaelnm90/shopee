@@ -10,6 +10,7 @@ import { jaAchados } from "./filtros.js";
 import { generosDe } from "./generos.js";
 import { estado, lista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDoCatalogo, explicar, grade, letreiro, nomeDoRecorte, recado, segmentos, seletor, semFonte } from "./pecas.js";
+import { DO_CLARO } from "./servicos.js";
 import { semOsDe } from "./titulo.js";
 import { criarTrilho } from "./trilho.js";
 
@@ -31,8 +32,7 @@ export function criarTelaCatalogos() {
       desenharTopo();
     },
   });
-  /** O catálogo que o TMDB diz ser do Claro tem também o que não vem no plano, e só a ficha de cada um, que pergunta a ele, sabe qual é. */
-  const doClaro = h("p", { class: "na-ordem apoio", hidden: true }, "Boa parte daqui é de canais que a Claro vende à parte, como HBO e Telecine, ou só se aluga. A ficha de cada título diz.");
+  const doClaro = h("p", { class: "na-ordem apoio", hidden: true }, DO_CLARO);
   const arrumarODoClaro = () => (doClaro.hidden = busca.aberta() || !estado.fonte?.automatica || trilho.ids().join() !== "claro");
   const grid = grade(cartaoDoCatalogo, { rotulo: "Títulos do catálogo" });
   const pe = h("div", { class: "pe-do-catalogo" });

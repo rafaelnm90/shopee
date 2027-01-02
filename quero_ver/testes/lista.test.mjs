@@ -410,6 +410,10 @@ test("os filtros da lista", () => {
   assert.deepEqual(pelaData(naParte("espera")).map((t) => t.titulo), ["Em janeiro", "Em março", "Sem data"]);
   assert.deepEqual(naParte("visto").map((t) => t.titulo), ["Visto"]);
   assert.deepEqual(nomes({ genero: "Mistério" }), ["Dark"]);
+  const comGeneros = (titulo, original, ...generos) => ({ ...duna, id: titulo, titulo, original, generos });
+  const desenhos = [comGeneros("Doraemon", "ドラえもん", "Animação", "Comédia"), comGeneros("Pingu", "Pingu", "Animação", "Comédia"), comGeneros("Farol", "Farol", "Animação")];
+  const juntos = (filtro) => filtrar(desenhos, filtro).map((t) => t.titulo);
+  assert.deepEqual([juntos({ genero: ["Animação", "Comédia"] }), juntos({ genero: [] }), juntos({ genero: ["Animação"], anime: true })], [["Doraemon", "Pingu"], ["Doraemon", "Pingu", "Farol"], ["Doraemon"]]);
   assert.deepEqual(nomes({ texto: "DUNÁ" }), ["Duna"]);
   assert.deepEqual(nomes({ texto: "dune" }), ["Duna", "Visto"]);
   assert.deepEqual(filtrar([{ ...duna, duracao: undefined }], { ate: 200 }), [], "sem duração conhecida, fica fora do filtro de tempo");

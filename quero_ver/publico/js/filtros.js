@@ -71,10 +71,13 @@ export const parteDaLista = (t) => (t.estado === "quero" && emDia(t) ? "espera" 
 /** As séries que esperam episódio, a do mais próximo primeiro; no fim, as que ainda não têm data para ele. */
 export const pelaData = (titulos) => [...titulos].sort((a, b) => (a.proximoEm || "9999").localeCompare(b.proximoEm || "9999") || porNome(a, b));
 
+/** Se o nome original está escrito em japonês. */
+const emJapones = ({ original }) => /[\u3040-\u30ff\u3400-\u9fff]/.test(original || "");
+
 /**
- * `filtro`: {topico, tipo, genero, servico, anos, ate, texto}, tudo opcional. O servico pode ser um id ou "meus"; `anos`
- * é uma das escolhasDeAno; o `ate` é o tempo máximo em minutos (o do episódio, em série). O título sem ano ou sem duração
- * conhecida fica de fora do filtro dele.
+ * `filtro`: {topico, tipo, genero, anime, servico, anos, ate, texto}, tudo opcional. O genero pode ser vários, que valem juntos; o servico,
+ * um id ou "meus"; `anos` é um começo e um fim, como nas escolhasDeAno; e o `ate` é o tempo máximo em minutos (o do episódio, em série). O
+ * título sem ano ou sem duração conhecida fica de fora do filtro dele.
  */
 export function filtrar(titulos, filtro, meus = []) {
   const texto = normalizar(filtro.texto);
@@ -82,7 +85,8 @@ export function filtrar(titulos, filtro, meus = []) {
   return titulos.filter((t) => {
     if (filtro.topico && !estaNoTopico(t, filtro.topico)) return false;
     if (filtro.tipo && filtro.tipo !== "tudo" && t.tipo !== filtro.tipo) return false;
-    if (filtro.genero && !(t.generos || []).includes(filtro.genero)) return false;
+    if (filtro.genero && ![filtro.genero].flat().every((g) => (t.generos || []).includes(g))) return false;
+    if (filtro.anime && !emJapones(t)) return false;
     if (filtro.servico === "meus" && !estaNosMeus(t, meus)) return false;
     if (filtro.servico && filtro.servico !== "meus" && !semMaisNada(t).some((s) => s.s === filtro.servico)) return false;
     if (filtro.anos && !(t.ano >= doAno && t.ano <= aoAno)) return false;

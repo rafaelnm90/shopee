@@ -673,11 +673,31 @@ test("o catálogo de um streaming não traz o filme que nele só se aluga, mesmo
     .map(({ itens }) => itens.some((t) => t.titulo.startsWith("Parasita")));
   // Ele é do Prime Video, e no Claro e na Apple só se aluga.
   assert.deepEqual([await tem("prime"), await tem("claro"), await tem("apple")], [[true, true], [false, false], [false, false]]);
-  assert.deepEqual(await fonte.catalogo({ ids: ["google"], tipo: "filme" }), { itens: [], temMais: false }, "o que só tem a loja não tem catálogo");
+  assert.deepEqual(await fonte.catalogo({ ids: ["google"], tipo: "filme" }), { itens: [], temMais: false, total: 0 }, "o que só tem a loja não tem catálogo");
   const pedidosAos = (lado) => new Set(pedidos.filter((x) => x.caminho === `discover/${lado}`).flatMap((x) => x.p.with_watch_providers.split("|")));
   assert.ok(["2", "3", "10", "167"].every((loja) => !pedidosAos("movie").has(loja)));
   await fonte.catalogo({ ids: ["claro"], tipo: "serie" });
   assert.deepEqual([...pedidosAos("tv")].sort(), ["167", "484"], "as séries do Claro video são todas por assinatura");
+});
+
+/* Decisão do Rafael: README.md, 02/01/2027, a lupa que entende "anos 90". */
+test("um pedaço do catálogo: a época, os gêneros juntos, o que fica de fora, o anime e quantos são", async () => {
+  const { fonte, pedidos } = doTmdb();
+  /** Os nomes que vêm, sem as cópias do catálogo de mentira, que repete cada título sete vezes. */
+  const pedaco = async (escolhas) => {
+    const { itens, total } = await fonte.catalogo({ tipo: "filme", ...escolhas });
+    return [[...new Set(itens.map((t) => t.titulo.replace(/ \d$/, "")))], total];
+  };
+  const anos = "2010-2019";
+  assert.deepEqual(await pedaco({ ids: ["hbomax"], anos }), [["A Origem"], 7]);
+  assert.deepEqual(await pedaco({ sem: ["hbomax"], anos }), [["Parasita", "Interestelar"], 14], "em qualquer streaming, menos naquele");
+  assert.deepEqual(await pedaco({ genero: ["Comédia", "Suspense"] }), [["Parasita"], 7], "os dois gêneros valem juntos");
+  assert.deepEqual(await pedaco({ genero: ["Animação"] }), [["A Viagem de Chihiro", "Robô Selvagem"], 14]);
+  assert.deepEqual(await pedaco({ genero: ["Animação"], anime: true }), [["A Viagem de Chihiro"], 7]);
+  assert.deepEqual(await pedaco({ genero: ["Comédia", "Novela"] }), [[], 0], "não há filme de novela");
+  assert.equal((await fonte.catalogo({ tipo: "tudo", anos })).total, 21 + 21, "os filmes e as séries");
+  const foraDasSeries = async (genero) => (await fonte.catalogo({ tipo: "serie", genero }), pedidos.at(-1).p.without_genres || null);
+  assert.deepEqual([await foraDasSeries([]), await foraDasSeries(["Drama"])], ["10763,10767", null], "as entrevistas e os jornais só saem de quem não disse o gênero");
 });
 
 test("o sorteio de um streaming conta o catálogo inteiro, e todo título dele pode sair", async () => {

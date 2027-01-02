@@ -11,6 +11,8 @@ import { normalizar } from "./base.js";
 /** Os dois grupos de streaming, onde eles aparecem juntos: os da pessoa na frente e em destaque (README.md, Decisões do Rafael). */
 export const ASSINA = "Você assina";
 export const NAO_ASSINA = "Você não assina";
+/** O catálogo que o TMDB diz ser do Claro tem também o que não vem no plano, e só a ficha de cada um, que pergunta a ele, sabe qual é. */
+export const DO_CLARO = "Boa parte daqui é de canais que a Claro vende à parte, como HBO e Telecine, ou só se aluga. A ficha de cada título diz.";
 
 /**
  * A ordem é a dos botões quando ainda não se sabe o que a pessoa assina. `artigo` é o que vai antes do nome numa frase.

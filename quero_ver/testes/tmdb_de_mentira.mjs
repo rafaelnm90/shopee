@@ -14,8 +14,9 @@ const PROVEDORES = {
 };
 
 /**
- * [id, tipo, nome, original, estreia, gêneros, minutos ou temporadas, nota, assinatura, aluguel, classificação]. O teste que muda um filme
- * pode pôr nele o `noBrasil`, os minutos que a tradução para o português diz, que no TMDB são outro dado.
+ * [id, tipo, nome, original, estreia, gêneros, minutos ou temporadas, nota, assinatura, aluguel, classificação] e, no que pouca gente viu,
+ * quantos votos tem. O teste que muda um filme pode pôr nele o `noBrasil`, os minutos que a tradução para o português diz, que no TMDB são
+ * outro dado.
  */
 const TITULOS = [
   [438631, "movie", "Duna", "Dune", "2021-09-16", [878, 12], 155, 7.8, [1899, 1825], [2, 3, 10], "14"],
@@ -75,6 +76,8 @@ function episodiosDaSerie(obra) {
 
 /** Só aparecem na busca, para não mudar a ordem dos catálogos. */
 const SO_NA_BUSCA = [
+  [530915, "movie", "1917", "1917", "2019-12-25", [10752, 18, 28], 119, 8.0, [307], [2], "14"],
+  [900021, "movie", "Guerra", "Guerra", "2015-03-01", [10752], 80, 5.0, [8], [], "14", 40],
   [603, "movie", "Matrix", "The Matrix", "1999-03-31", [28, 878], 136, 8.2, [1899], [2], "14"],
   [604, "movie", "Matrix Reloaded", "The Matrix Reloaded", "2003-05-15", [28, 878], 138, 7.1, [1899], [2], "14"],
   [605, "movie", "Matrix Revolutions", "The Matrix Revolutions", "2003-11-05", [28, 878], 129, 6.7, [], [2, 3], "14"],
@@ -217,8 +220,8 @@ const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso 
 const SINOPSE_EM_INGLES = "An important family agrees to look after the most dangerous planet in the universe, the only one that makes the most valuable substance there is.";
 const PESSOAS = ["Denis Villeneuve", "Timothée Chalamet", "Rebecca Ferguson", "Zendaya", "Oscar Isaac", "Jason Momoa", "Stellan Skarsgård", "Josh Brolin", "Javier Bardem"];
 
-const resumo = ([id, lado, nome, original, estreia, generos, , nota], i) => ({
-  id, overview: nome === "Fleabag" ? "" : SINOPSE, vote_average: nota, vote_count: 9000 - i, popularity: 900 - i * 7, genre_ids: generos,
+const resumo = ([id, lado, nome, original, estreia, generos, , nota, , , , votos], i) => ({
+  id, overview: nome === "Fleabag" ? "" : SINOPSE, vote_average: nota, vote_count: votos ?? 9000 - i, popularity: 900 - i * 7, genre_ids: generos,
   poster_path: `/poster${id}.jpg`, backdrop_path: `/fundo${id}.jpg`, original_language: /[\u3040-\u30ff]/.test(original) ? "ja" : "en",
   ...(lado === "movie" ? { title: nome, original_title: original, release_date: estreia } : { name: nome, original_name: original, first_air_date: estreia }),
 });
@@ -253,11 +256,13 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   }
   if (/^watch\/providers\/(movie|tv)$/.test(caminho)) return [200, { results: Object.keys(PROVEDORES).map((id) => provedor(Number(id))) }];
   if ((casa = caminho.match(/^discover\/(movie|tv)$/))) {
-    const numeros = (nome) => (p.get(nome) || "").split("|").filter(Boolean).map(Number);
-    const algum = (nome, tem) => !numeros(nome).length || numeros(nome).some((n) => tem.includes(n));
+    // A vírgula pede todos, e a barra, qualquer um deles.
+    const serve = (pedido, tem) => pedido.split(",").every((um) => um.split("|").some((n) => tem.includes(Number(n))));
+    const algum = (nome, tem) => !p.get(nome) || serve(p.get(nome), tem);
     const entre = (nome, valor) => valor >= (p.get(`${nome}.gte`) || valor) && valor <= (p.get(`${nome}.lte`) || valor);
     // Como o de verdade: o streaming, em que o título pode estar só para alugar, é um filtro, e ter assinatura em algum lugar, outro.
     const todos = ACERVO.map(comoEsta).filter((t) => t[1] === casa[1] && algum("with_watch_providers", [...t[8], ...t[9]]) && (!p.get("with_watch_monetization_types") || t[8].length) && algum("with_genres", t[5])
+      && !(p.get("without_watch_providers") && serve(p.get("without_watch_providers"), [...t[8], ...t[9]])) && [null, resumo(t, 0).original_language].includes(p.get("with_original_language"))
       && algum("with_keywords", (PALAVRAS[t[0] % 10_000_000] || []).map((k) => k.id))
       && entre(casa[1] === "movie" ? "primary_release_date" : "first_air_date", t[4])
       && t[7] >= Number(p.get("vote_average.gte") || 0)

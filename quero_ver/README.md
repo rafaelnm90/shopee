@@ -427,6 +427,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   na TV conta e, quando não conta, o porquê: não está na lista, já foi visto ou é outra a TV que se acompanha. No que conta como dele sem
   ele ter dito nada, o Não sou eu está ali mesmo, e na dúvida também as outras respostas. Depois dele, o cartão diz que não conta mais, e o
   Sou eu desfaz o toque errado, com o que tinha sido marcado.
+- 02/01/2027: "na aba de pesquisa eu gostaria de pesquisar, por exemplo, anos 90, e aí aparecer apenas filmes dos anos 90, etc". A lupa só
+  achava os que têm "anos 90" no nome. Por isso ela entende a época, o gênero, o tipo e o streaming, juntos ou não: "1994", "comédias dos
+  anos 80", "séries de terror na Netflix", "melhores filmes de 2010 para cá". Sem dizer o tipo, são filmes, e as séries estão num toque,
+  como os que têm aquilo no nome. Na frente vêm os da lista dele; depois, os dos streamings dele, à parte os que só o Claro tem, e os dos
+  outros. O texto só é lido assim quando toda palavra tem um sentido destes: "Anos Incríveis" continua sendo um nome, e o filme que se chama
+  só "1917" ou "Fantasia" aparece antes dos outros. Dentro do Claude, a lupa continua só pelo nome.
 
 ## Onde fica cada coisa
 
@@ -507,6 +513,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
     sumir, nos ajustes; a fila deles aparece na tela inicial, na estante, no sorteio e na ficha.
   - `busca.js`: a lupa, a mesma na tela inicial e nos catálogos. Dentro do Claude, a procura vem em duas partes: os nomes na
     frente e o onde depois; o que a pessoa pôs na lista antes do onde chegar, o `nucleo.js` pergunta depois.
+  - `recorte.js` e `recorte_na_tela.js`: a lupa quando o texto é um pedaço do catálogo, e não um nome. O primeiro lê a época, o gênero, o
+    tipo e o streaming; o segundo os procura, com um grupo para cada lugar.
   - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras e as sugestões
     (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
   - `pecas.js`, `capa.js`, `streamings.js`, `trilho.js` e `por_cima.js`: o que as telas dividem, como o letreiro, a prateleira, a

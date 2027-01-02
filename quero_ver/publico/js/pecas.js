@@ -21,6 +21,20 @@ export function lembrar(t) {
   return t;
 }
 
+/** Por quanto tempo vale a resposta do TMDB sobre onde um título está: quem procura vê o mesmo título em várias buscas. */
+const VALIDADE_DO_ONDE = 60 * 60 * 1000;
+
+/** O onde de um título no TMDB, que pede uma pergunta para cada um; null quando ela não responde. */
+export async function perguntarOnde(t, sinal) {
+  const jaSabe = conhecidos.get(t.id);
+  if (jaSabe?.onde && Date.now() - (jaSabe.ondeEm || 0) < VALIDADE_DO_ONDE) return jaSabe;
+  try {
+    return lembrar({ ...t, onde: await estado.fonte.ondeAssistir(t, { sinal }), ondeEm: Date.now() });
+  } catch {
+    return null;
+  }
+}
+
 const EXPLICACOES = {
   rede: "Sem internet agora. A sua lista continua aqui.",
   chave: "O TMDB não aceitou a chave. Confira em Ajustes.",
@@ -199,7 +213,7 @@ function emQuePe(t) {
 export const cartaoDaComecada = caixinhaDaLista(() => "", (t) => h("span", { class: "placa apagada" }, h("span", null, emQuePe(t))), emQuePe);
 
 /** Se a pessoa já viu o título da lista ou, da série que ainda vai ter episódio, tudo o que saiu. */
-const jaViu = (item) => Boolean(item) && ["visto", "espera"].includes(parteDaLista(item));
+export const jaViu = (item) => Boolean(item) && ["visto", "espera"].includes(parteDaLista(item));
 
 /**
  * O botão de pôr e tirar da lista: "+" quando está fora, aceso quando está dentro. O do que a pessoa já viu é verde e só abre a ficha:
@@ -351,6 +365,31 @@ export function grade(criar, { classe = "grade", rotulo } = {}) {
     },
     atualizar() {
       for (const cartao of cartoes.values()) cartao.atualizar();
+    },
+  };
+}
+
+/**
+ * Um grupo de resultados da lupa, que some quando não tem o que mostrar: o nome e quantos são, o que há para `dizer` dele, as linhas e, se
+ * há mais do que elas, o botão que traz as outras ([nome, ação]).
+ */
+export function grupoDeLinhas(linha) {
+  const titulo = h("h2");
+  const nota = h("div", { class: "situacao" });
+  const linhas = grade(linha, { classe: "linhas" });
+  let trazer = null;
+  const botao = h("button", { type: "button", class: "botao", onclick: () => trazer() });
+  const el = h("section", { class: "grupo", hidden: true }, titulo, nota, linhas.el, botao);
+  return {
+    el,
+    mostrar({ nome = "", quantos = 0, dizer = [], titulos = [], mais = null }) {
+      el.hidden = !titulos.length && !dizer.length;
+      titulo.replaceChildren(nome, ...(quantos ? [" ", h("em", null, quantos.toLocaleString("pt-BR"))] : []));
+      trocarFilhos(nota, dizer);
+      linhas.el.setAttribute("aria-label", nome);
+      linhas.mostrar(titulos);
+      botao.hidden = !mais;
+      if (mais) [botao.textContent, trazer] = mais;
     },
   };
 }

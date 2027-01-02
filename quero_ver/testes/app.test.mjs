@@ -2744,6 +2744,154 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  /* Decisão do Rafael: README.md, 02/01/2027, a lupa que entende "anos 90". */
+  naCasa("a lupa entende uma época: os da lista, os de cada lugar, e as séries num toque", async (casa, abrir) => {
+    casa.mundo.mudar[157336] = { 8: [484, 531] };
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao } = c;
+    const linhas = (grupo) => pagina.getByRole("list", { name: grupo, exact: true }).locator(".linha strong").allInnerTexts();
+    const titulo = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    const copias = (nome, de = 2) => Array.from({ length: 8 - de }, (_, i) => `${nome} ${i + de}`);
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max", "Claro tv+"] });
+    await porNaLista(c, "A Origem");
+    const campo = pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" });
+    await campo.fill("anos 2010");
+    await titulo("Filmes dos anos 2010");
+    await titulo("Nos seus streamings 7");
+    assert.deepEqual([await linhas("Na sua lista"), await linhas("Nos seus streamings")], [["A Origem"], copias("A Origem")], "o que já está na lista aparece só no grupo dela");
+    assert.deepEqual(await linhas("Só no Claro tv+"), ["Interestelar"]);
+    await pagina.getByLabel("Minha lista", { exact: true }).getByText("Boa parte daqui é de canais que a Claro vende à parte").waitFor();
+    assert.equal((await linhas("Em outros streamings")).length, 10);
+    await pagina.locator(".linha", { hasText: "Parasita" }).first().getByText("Prime Video").waitFor();
+    await c.fiscalizar("a lupa com uma época");
+    await botao("Mais em outros streamings").click();
+    await pagina.waitForFunction(() => document.querySelectorAll('[aria-label="Em outros streamings"] .linha').length === 13);
+    assert.deepEqual([(await linhas("Em outros streamings")).sort(), await botao("Mais em outros streamings").count()], [["Parasita", ...copias("Parasita"), ...copias("Interestelar")].sort(), 0]);
+    await botao("Pôr A Origem 2 na lista").click();
+    await botao("Tirar A Origem 2 da lista").waitFor();
+    assert.deepEqual(await linhas("Nos seus streamings"), copias("A Origem"), "posto na lista, continua no lugar");
+
+    await botao("Séries").click();
+    await titulo("Séries dos anos 2010");
+    await titulo("Nos seus streamings 14");
+    assert.ok((await linhas("Nos seus streamings")).every((nome) => /^(Succession|Dark)/.test(nome)));
+    assert.equal(await pagina.getByRole("heading", { name: /^Na sua lista/ }).count(), 0, "a lista não tem série dessa época");
+    await botao("Com esse nome").click();
+    await pagina.getByText('Nada com o nome "anos 2010".').waitFor();
+    assert.equal(await pagina.getByRole("heading", { name: "Séries dos anos 2010" }).count(), 0);
+    await campo.fill("anos 2000");
+    await titulo("Séries dos anos 2000");
+    await campo.pressSequentially(" zz");
+    await pagina.getByText('Nada com o nome "anos 2000 zz".').waitFor();
+    assert.equal(await botao("Com esse nome").count(), 0, "o que virou um nome não tem mais o que escolher");
+    await botao("Limpar a busca").click();
+
+    // Com a lista cheia deles: os que faltam ver na frente, uns poucos à vista, e nada repetido nos streamings.
+    await pagina.evaluate(async () => {
+      const nucleo = await import("/js/nucleo.js");
+      const { itens } = await nucleo.estado.fonte.catalogo({ tipo: "filme", ids: ["hbomax"], anos: "2010-2019" });
+      for (const t of itens) if (!nucleo.naLista(t)) nucleo.adicionar(t);
+      nucleo.marcarVisto(nucleo.lista().find((t) => t.titulo === "A Origem"));
+    });
+    await campo.fill("anos 2010");
+    await titulo("Filmes dos anos 2010");
+    await titulo("Na sua lista 7");
+    assert.equal((await linhas("Na sua lista")).length, 6);
+    await pagina.getByText("Todos os que há aqui já estão na sua lista.").waitFor();
+    await botao("Mais 1 da sua lista").click();
+    assert.equal((await linhas("Na sua lista")).at(-1), "A Origem", "o que já foi visto fica no fim");
+    await campo.fill("melhores filmes");
+    await titulo("Os melhores filmes");
+    await titulo("Na sua lista 7");
+    assert.equal((await linhas("Na sua lista")).length, 6, "outra busca começa com a lista recolhida");
+    await c.fechar();
+  });
+
+  naCasa("quem muda o texto antes da resposta vê só os do último, e nenhum erro", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina } = c;
+    await primeiraVez(c, { assina: ["HBO Max"] });
+    let segurados = 0;
+    await pagina.route(/discover\/movie.*gte=2010/, async (rota) => {
+      segurados++;
+      await new Promise((pronto) => setTimeout(pronto, 1500));
+      await rota.continue().catch(() => {});
+    });
+    const campo = pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" });
+    const naHbo = pagina.getByRole("list", { name: "Na HBO Max", exact: true }).locator(".linha strong");
+    await campo.fill("anos 2010");
+    await pagina.getByText("Procurando…").waitFor();
+    await pagina.waitForFunction(() => document.querySelector(".busca.procurando"));
+    await campo.fill("anos 2020");
+    await pagina.waitForTimeout(150);
+    assert.equal(await pagina.getByRole("button", { name: "Tentar de novo" }).count(), 0, "a busca largada não é uma falha");
+    await naHbo.first().waitFor();
+    await pagina.waitForTimeout(1600);
+    assert.ok(segurados > 0);
+    assert.ok((await naHbo.allInnerTexts()).every((nome) => /^(Duna|Barbie)/.test(nome)));
+    assert.equal(await pagina.getByRole("button", { name: "Tentar de novo" }).count(), 0);
+    await c.fechar();
+  });
+
+  naCasa("a lupa com um ano ou gênero que também dá nome a filme, com um streaming no texto e sem internet", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao } = c;
+    const linhas = (grupo) => pagina.getByRole("list", { name: grupo, exact: true }).locator(".linha strong").allInnerTexts();
+    const titulo = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    await primeiraVez(c, { assina: ["Netflix"] });
+    await porNaLista(c, "Dark");
+    const campo = pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" });
+    await campo.fill("1917");
+    await titulo("Com esse nome");
+    await titulo("Filmes de 1917");
+    assert.deepEqual(await linhas("Com esse nome"), ["1917"]);
+    await pagina.getByText("Não achei filmes de 1917.").waitFor();
+    await campo.fill("guerra");
+    await pagina.getByText("Não achei filmes de guerra.").first().waitFor();
+    assert.equal(await pagina.getByRole("heading", { name: "Com esse nome" }).count(), 0, "o filme de mesmo nome que quase ninguém viu não passa na frente");
+    await campo.fill("séries de crime na hbo");
+    await pagina.getByText("Não achei séries de crime na HBO Max.").waitFor();
+    await campo.fill("séries de drama na netflix");
+    await titulo("Na Netflix 14");
+    assert.deepEqual(await linhas("Na sua lista"), ["Dark"]);
+    assert.equal(await pagina.getByRole("heading", { name: "Em outros streamings" }).count(), 0, "o texto já disse onde");
+
+    casa.mundo.fora = true;
+    await campo.fill("séries de drama");
+    await pagina.getByText("Sem internet agora.").waitFor();
+    assert.deepEqual(await linhas("Na sua lista"), ["Dark"], "a lista está no celular");
+    casa.mundo.fora = false;
+    await botao("Tentar de novo").click();
+    await pagina.getByRole("heading", { name: /^Na Netflix \d+$/ }).waitFor();
+    await pagina.getByText("Sem internet agora.").waitFor({ state: "hidden" });
+    await c.fechar();
+  });
+
+  naCasa("a lupa dos catálogos com uma época: o streaming escolhido, e tocar em outro procura nele", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    const linhas = (grupo) => pagina.getByRole("list", { name: grupo, exact: true }).locator(".linha strong").allInnerTexts();
+    const titulo = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+    casa.mundo.mudar[157336] = { 8: [484, 531] };
+    await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+    await porNaLista(c, "A Origem");
+    await elo("Catálogos").click();
+    await pagina.getByRole("searchbox", { name: "Buscar nos seus streamings" }).fill("anos 2010");
+    await titulo("Nos seus streamings 7");
+    assert.equal((await linhas("Nos seus streamings"))[0], "A Origem", "aqui o que já está na lista vem junto, com a marca dele");
+    await botao("Tirar A Origem da lista").waitFor();
+    await botao("Netflix").click();
+    await titulo("Em outros streamings 21");
+    assert.deepEqual([await linhas("Na Netflix"), await pagina.getByText("Não achei filmes dos anos 2010.").count()], [[], 1]);
+    await botao("Claro tv+").click();
+    await titulo("No Claro tv+ 1");
+    await pagina.getByText("Boa parte daqui é de canais que a Claro vende à parte").locator("visible=true").waitFor();
+    await botao("HBO Max").click();
+    await titulo("Na HBO Max 7");
+    await c.fiscalizar("a lupa do catálogo com uma época");
+    await c.fechar();
+  });
+
   naCasa("sem a chave do TMDB, dá para cadastrar à mão e pôr a chave depois", async (casa, abrir) => {
     const c = await abrir();
     const { pagina, botao, elo } = c;

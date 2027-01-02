@@ -1,6 +1,7 @@
 /**
  * A lupa: a busca pelo nome. A da tela inicial procura em todos os streamings; a dos catálogos mostra primeiro o que está
- * no streaming escolhido, e os outros embaixo. É por ela também que a pessoa cadastra à mão o que não existe na fonte.
+ * no streaming escolhido, e os outros embaixo. É por ela também que a pessoa cadastra à mão o que não existe na fonte. Quando o
+ * texto não é um nome, e sim um pedaço do catálogo ("anos 90"), quem responde é o recorte_na_tela.js.
  *
  * Com o TMDB, procura enquanto a pessoa digita. Com o Claude, cada pesquisa demora e gasta do limite dela: o que ele já
  * achou antes aparece na hora, e a pesquisa nova só sai de um toque.
@@ -9,7 +10,8 @@
 import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
 import { achadosDeAntes, filtrar, lugarDo, porNomeParecido } from "./filtros.js";
 import { adicionarAMao, estado, lista, naLista, procurarNaLupa, saberOnde, vendoOnde } from "./nucleo.js";
-import { conhecidos, explicar, grade, lembrar, linhaDeResultado, opcoesDeStreaming, segmentos, semFonte } from "./pecas.js";
+import { explicar, grupoDeLinhas, linhaDeResultado, opcoesDeStreaming, perguntarOnde, segmentos, semFonte } from "./pecas.js";
+import { criarRecorteNaTela } from "./recorte_na_tela.js";
 import { dadosDoServico } from "./servicos.js";
 import { semRepetirObra } from "./titulo.js";
 
@@ -20,22 +22,9 @@ const DA_LISTA = 6;
 const DE_ANTES = 12;
 /** Quanto a busca dos catálogos espera saber onde está cada título, antes de separar os que já se sabe. */
 const ESPERA_DO_ONDE = 4000;
-/** Por quanto tempo vale a resposta do TMDB sobre onde um título está: quem digita vê o mesmo título em várias buscas. */
-const VALIDADE_DO_ONDE = 60 * 60 * 1000;
 /** Onde a guarda deixa o que a busca do Claude achou, ao lado dos catálogos dele, e quantos títulos cabem ali. */
 const GAVETA = "busca";
 const NA_GAVETA = 100;
-
-/** O onde de um título no TMDB, que pede uma pergunta para cada um; null quando ela não responde. */
-async function perguntarOnde(t, sinal) {
-  const jaSabe = conhecidos.get(t.id);
-  if (jaSabe?.onde && Date.now() - (jaSabe.ondeEm || 0) < VALIDADE_DO_ONDE) return jaSabe;
-  try {
-    return lembrar({ ...t, onde: await estado.fonte.ondeAssistir(t, { sinal }), ondeEm: Date.now() });
-  } catch {
-    return null;
-  }
-}
 
 /** O que a pesquisa do Claude achou vale para as próximas buscas, para os catálogos e para as sugestões. */
 async function guardarAchados(novos) {
@@ -93,15 +82,12 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     // Nos catálogos, quem diz que ainda não se sabe é o nome do grupo.
     semOnde: (novo) => (escopo() ? "" : vendoOnde(novo) ? "Vendo onde está…" : "Ainda não sei onde está"),
   });
-  const grupos = Array.from({ length: 4 }, () => {
-    const titulo = h("h2");
-    const nada = h("div", { class: "situacao" });
-    const linhas = grade(linha, { classe: "linhas" });
-    return { el: h("section", { class: "grupo", hidden: true }, titulo, nada, linhas.el), titulo, nada, linhas };
-  });
+  const grupos = Array.from({ length: 4 }, () => grupoDeLinhas(linha));
   const mais = h("button", { type: "button", class: "botao", onclick: trazerMais }, "Mais resultados");
   const aMao = h("div");
-  const el = h("div", { class: "achados", hidden: true }, convite, situacao, grupos.map((g) => g.el), h("div", { class: "pe-da-busca" }, mais, aMao));
+  const peloNome = h("div", { class: "achados" }, convite, situacao, grupos.map((g) => g.el), h("div", { class: "pe-da-busca" }, mais, aMao));
+  const doRecorte = criarRecorteNaTela({ escopo, linha, aoAndar: arrumarALupa, aoEscolher: procurar });
+  const el = h("div", { hidden: true }, doRecorte.el, peloNome);
 
   let relogio = null;
   let pedido = null;
@@ -165,17 +151,18 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     grupos.forEach((grupo, i) => {
       const [titulo, titulos] = quais[i] || ["", []];
       const nadaAqui = !i && escopo() && respondido && !vazio && !titulos.length;
-      grupo.el.hidden = !titulos.length && !nadaAqui;
-      grupo.titulo.textContent = titulo;
-      grupo.nada.replaceChildren(...(nadaAqui ? [frase(`Nada com esse nome ${escopo().em}.`), ...conferirAqui()] : []));
-      grupo.linhas.el.setAttribute("aria-label", titulo);
-      grupo.linhas.mostrar(titulos);
+      grupo.mostrar({ nome: titulo, titulos, dizer: nadaAqui ? [frase(`Nada com esse nome ${escopo().em}.`), ...conferirAqui()] : [] });
     });
     const convida = parado && !respondido && !fonte.automatica && nome.length >= MENOR_BUSCA;
     convite.replaceChildren(...(convida ? [h("button", { type: "button", class: "botao forte largo", onclick: procurar }, icone("busca"), `Procurar "${nome}" com o Claude`)] : []));
     dizer(oQueDizer({ vazio, respondido }));
-    formulario.classList.toggle("procurando", andamento);
+    arrumarALupa();
     mais.hidden = !temMais || andamento;
+  }
+
+  /** A lupa pulsa enquanto falta resposta. */
+  function arrumarALupa() {
+    formulario.classList.toggle("procurando", doRecorte.valendo() ? doRecorte.andando() : andamento);
   }
 
   /** Só troca a situação quando ela muda: o leitor de tela lê de novo o que é trocado ali. */
@@ -257,6 +244,9 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
   async function procurar() {
     const { fonte } = estado;
     const nome = texto();
+    peloNome.hidden = doRecorte.procurar();
+    arrumarALupa();
+    if (peloNome.hidden) return;
     if (!fonte || nome.length < MENOR_BUSCA || (procurado === nome && (andamento || valeAqui()))) return;
     largar();
     const meu = (pedido = new AbortController());
@@ -343,7 +333,8 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     largar();
     // Até a resposta nova chegar, ficam os que ainda servem: a tela não pisca a cada letra.
     itens = nome ? filtrar(itens, { texto: nome }) : [];
-    if (!nome) return;
+    if (!nome) return doRecorte.fechar();
+    peloNome.hidden = doRecorte.ler(nome);
     olharOQueTem();
     oferecerAMao();
     desenhar();
@@ -362,7 +353,9 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     if (dica !== campo.placeholder) rolagem = 0;
     campo.placeholder = dica;
     campo.setAttribute("aria-label", dica);
-    if (!el.hidden) desenhar();
+    if (el.hidden) return;
+    desenhar();
+    doRecorte.aoMudar();
   }
 
   campo.addEventListener("input", aoDigitar);
@@ -389,6 +382,7 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     procurarPor(nome) {
       campo.value = nome;
       aoDigitar();
+      doRecorte.peloNome();
       if (estado.fonte?.automatica) procurar();
     },
     aoMudar() {
@@ -401,6 +395,7 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
       // O que está na lista pode ter ganhado o onde agora.
       daLista = daLista.map((t) => estado.titulos.get(t.id) || t);
       desenhar();
+      doRecorte.aoMudar();
     },
   };
 }
