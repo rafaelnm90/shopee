@@ -710,9 +710,14 @@ describe("com o ajudante", { concurrency: 3 }, () => {
   }, { tela: [360, 640] }));
 
   test("o streaming que ficou aberto na TV sem toque nenhum espera ela dizer o que viu, ou que não era ela", () => noCelular(async (c, casa) => {
-    const { pagina, botao } = c;
+    const { pagina, botao, elo } = c;
     casa.mundo.mudar[900005] = { 8: [119] };
-    await porNaLista(c, "Duna", "Dark", "Hereditário", "Estreia do Mês que Vem");
+    await porNaLista(c, "Duna", "Dark", "Hereditário", "Estreia do Mês que Vem", "Barbie");
+    await elo(/^Barbie,/).click();
+    await botao("Já vi", pagina.locator("#ficha")).click();
+    await botao("Voltar").click();
+    const gostou = pagina.locator(".novidades", { hasText: "Gostou?" });
+    await gostou.getByText("Você viu Barbie. Gostou?").waitFor();
     const ajudante = await ligar(c, casa);
     const cedo = Date.now() - 10 * 60 * UM_MINUTO;
     // Dez minutos não dão para ver nada, e o filme que vai para o Prime Video ainda não estreou. O da Apple TV é alugado.
@@ -725,7 +730,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     const daApple = pagina.locator(".novidades").getByText(/^A TV ficou na Apple TV .*\. O que você viu\?$/);
     const daHbo = pagina.locator(".novidades").getByText(/^A TV ficou na HBO Max .*\. O que você viu\?$/);
     await daApple.waitFor();
-    assert.deepEqual([await daHbo.count(), await pagina.locator("#pergunta").isHidden()], [0, true]);
+    assert.deepEqual([await daHbo.count(), await pagina.locator("#pergunta").isHidden(), await gostou.count()], [0, true, 0]);
     await c.fiscalizar("a lista, com o que falta dizer");
     await botao("Não era eu").click();
     await daHbo.waitFor();
@@ -745,6 +750,8 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao("Pronto", escolha).click();
     await pagina.getByText("Duna foi para Já vi.").waitFor();
     await daHbo.waitFor({ state: "hidden" });
+    // Se ela gostou, só depois de dizer tudo o que a TV não soube, e do último que viu.
+    await gostou.getByText("Você viu Duna. Gostou?").waitFor();
     await c.restam("prime");
   }));
 

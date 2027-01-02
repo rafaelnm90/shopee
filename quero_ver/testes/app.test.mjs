@@ -493,6 +493,103 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  /* Decisão do Rafael: README.md, 02/01/2027, Gostei e Não gostei. */
+  naCasa("Gostei e Não gostei, na ficha do que ela viu: as sugestões mudam na hora, e o mesmo toque de novo tira", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Fleabag");
+    const ficha = pagina.locator("#ficha");
+    /** O tipo de cada sugestão. O TMDB de mentira recomenda outros filmes a quem viu um filme, e outras séries a quem viu uma série. */
+    const sugeridos = () => pagina.locator('ul[aria-label="Você também pode gostar"] a').evaluateAll((elos) => elos.map((e) => e.hash.match(/filme|serie/)[0]));
+    const ate = async (quais) => {
+      await pagina.waitForFunction(([filmes, series]) => {
+        const tipos = [...document.querySelectorAll('ul[aria-label="Você também pode gostar"] a')].map((e) => e.hash.match(/filme|serie/)[0]);
+        return tipos.length > 3 && tipos.includes("filme") === filmes && tipos.includes("serie") === series;
+      }, quais);
+      return sugeridos();
+    };
+    await ate([true, true]);
+    await elo(/^Duna,/).click();
+    await ficha.locator(".creditos").waitFor();
+    assert.equal(await botao("Gostei", ficha).count(), 0, "só se pergunta do que ela viu");
+    await botao("Já vi", ficha).click();
+    await botao("Não gostei", ficha).click();
+    await pagina.getByText("Vou sugerir menos títulos como Duna.").waitFor();
+    const aceso = (nome) => botao(nome, ficha).getAttribute("aria-pressed");
+    assert.deepEqual([await aceso("Gostei"), await aceso("Não gostei")], ["false", "true"]);
+    await c.fiscalizar("a ficha com o Não gostei");
+    await botao("Voltar").click();
+    await ate([false, true]);
+
+    await elo(/^Duna,/).first().click();
+    await ficha.locator(".creditos").waitFor();
+    await botao("Gostei", ficha).click();
+    await pagina.getByText("Vou sugerir mais títulos como Duna.").waitFor();
+    assert.deepEqual([await aceso("Gostei"), await aceso("Não gostei")], ["true", "false"]);
+    await botao("Voltar").click();
+    const tipos = await ate([true, true]);
+    assert.deepEqual(tipos.slice(0, 3), ["filme", "filme", "filme"]);
+    await pagina.getByText("Porque você gostou de Duna.").waitFor();
+    await c.fiscalizar("as sugestões pelo que ela gostou");
+
+    await elo(/^Duna,/).first().click();
+    await ficha.locator(".creditos").waitFor();
+    await botao("Gostei", ficha).click();
+    assert.deepEqual([await aceso("Gostei"), await aceso("Não gostei")], ["false", "false"]);
+    await botao("Voltar").click();
+    await pagina.getByText("Porque você gostou de Duna.").waitFor({ state: "hidden" });
+    // Da série que ela ainda está vendo também: não precisa chegar ao fim para saber.
+    await elo(/^Fleabag,/).first().click();
+    await ficha.locator(".creditos").waitFor();
+    assert.equal(await botao("Gostei", ficha).count(), 0);
+    await botao("Vi este", ficha).click();
+    await botao("Gostei", ficha).waitFor();
+    await c.fechar();
+  });
+
+  naCasa("a tela inicial pergunta se ela gostou do último que viu: a resposta ou o X encerram, e ninguém pergunta dos de antes", async (casa, abrir) => {
+    const c = await abrir({ tela: [360, 640] });
+    const { pagina, botao, elo } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Barbie", "Fleabag");
+    const ficha = pagina.locator("#ficha");
+    const pergunta = pagina.locator(".novidades", { hasText: "Gostou?" });
+    const jaViu = async (nome) => {
+      await elo(nome).first().click();
+      await ficha.locator(".creditos").waitFor();
+      await botao("Já vi", ficha).click();
+      await botao("Voltar").click();
+    };
+    await jaViu(/^Duna,/);
+    await jaViu(/^Barbie,/);
+    await pergunta.getByText("Você viu Barbie. Gostou?").waitFor();
+    await c.fiscalizar("a pergunta do que ela achou");
+    await botao("Agora não", pergunta).click();
+    await pergunta.waitFor({ state: "hidden" });
+    await tudoSalvo(pagina);
+    await pagina.reload();
+    await elo(/^Fleabag,/).first().waitFor();
+    assert.equal(await pergunta.count(), 0, "nem do Barbie de novo, nem da Duna, que ela viu antes");
+
+    await elo(/^Fleabag,/).first().click();
+    await ficha.locator(".creditos").waitFor();
+    await botao("Já vi tudo", ficha).click();
+    await botao("Voltar").click();
+    await pergunta.getByText("Você terminou Fleabag. Gostou?").waitFor();
+    await botao("Gostei", pergunta).click();
+    await pergunta.waitFor({ state: "hidden" });
+    await pagina.getByText("Vou sugerir mais títulos como Fleabag.").waitFor();
+    await botao("Desfazer", pagina.locator("#aviso")).click();
+    await pergunta.getByText("Você terminou Fleabag. Gostou?").waitFor();
+    await botao("Não gostei", pergunta).click();
+    await pergunta.waitFor({ state: "hidden" });
+    await elo(/^Fleabag,/).first().click();
+    await ficha.locator(".creditos").waitFor();
+    assert.equal(await botao("Não gostei", ficha).getAttribute("aria-pressed"), "true");
+    await c.fechar();
+  });
+
   naCasa("as setas passam a prateleira, que diz em que caixinha está", async (casa, abrir) => {
     const c = await abrir({ movimento: true });
     const { pagina, botao } = c;
@@ -1874,14 +1971,15 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Vi este").click();
     await botao("Já vi tudo").click();
     await pagina.getByText(`Estreia da Semana fica na lista. O próximo episódio sai em ${diaEMes(-5)}.`).waitFor();
-    assert.deepEqual(await acesos(), [["Na lista", "true"], ["Já vi tudo", "true"]]);
+    const semDizer = [["Gostei", "false"], ["Não gostei", "false"]];
+    assert.deepEqual(await acesos(), [["Na lista", "true"], ["Já vi tudo", "true"], ...semDizer]);
     await daVez(pagina, `Você viu os 2 episódios O próximo sai em ${diaEMes(-5)}. Quando ele sair, ela volta sozinha para Assistindo, no alto da lista.`);
     assert.equal(await botao("Vou ver na TV").count(), 0, "não há o que ver agora");
     await c.fiscalizar("a série vista até onde vai");
 
     await botao("Já vi tudo").click();
     await pagina.getByText("Estreia da Semana: episódios desmarcados.").waitFor();
-    assert.deepEqual(await acesos(), [["Na lista", "true"], ["Já vi tudo", "false"]]);
+    assert.deepEqual(await acesos(), [["Na lista", "true"], ["Já vi tudo", "false"], ...semDizer]);
     await daVez(pagina, "O próximo é o T1 E2");
     await botao("Desfazer").click();
     await daVez(pagina, "Você viu os 2 episódios");

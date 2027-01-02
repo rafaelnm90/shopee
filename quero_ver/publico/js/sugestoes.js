@@ -1,18 +1,22 @@
 /**
  * A prateleira "Você também pode gostar": o que combina com a lista da pessoa e ainda não está nela. Com o TMDB, são os
- * recomendados a partir dos últimos que ela guardou, buscados uma vez por dia. Com o Claude, aparecem na hora os títulos
- * que ele já achou nos catálogos, os do gosto dela primeiro, e um toque pede uma leva escolhida para ela.
+ * recomendados a partir do que ela gostou e dos últimos que guardou, buscados uma vez por dia e a cada vez que ela diz do que
+ * gostou. Com o Claude, aparecem na hora os títulos que ele já achou nos catálogos, os do gosto dela primeiro, e um toque pede
+ * uma leva escolhida para ela.
  * Com a lista ainda vazia, a prateleira mostra o que os streamings da pessoa têm.
  */
 
-import { ErroDaFonte, h, plural, trocarFilhos } from "./base.js";
+import { ErroDaFonte, h, juntos, plural, trocarFilhos } from "./base.js";
 import { jaAchados, ordenar, porGosto } from "./filtros.js";
+import { NAO_GOSTOU, palpiteiros, peso, queGostou } from "./gosto.js";
 import { estado, lista, naLista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDoCatalogo, convite, explicar, prateleira } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { semRepetirObra } from "./titulo.js";
 
 const NA_PRATELEIRA = 20;
+/** De quantos dos que ela gostou o pé da prateleira diz o nome. */
+const NOMES_NO_PE = 3;
 const UM_DIA = 24 * 60 * 60 * 1000;
 /** Onde a guarda deixa as sugestões, ao lado dos catálogos do Claude. */
 const GAVETA = "sugestoes";
@@ -25,12 +29,15 @@ export function criarSugestoes() {
   let andamento = "";
   let recado = "";
   let pedido = null;
-  /** De que situação saiu o que está na tela: mudou a fonte ou o que a pessoa assina, a prateleira começa de novo. */
+  /** De que situação saiu o que está na tela: mudou a fonte, o que a pessoa assina ou do que ela gostou, a prateleira começa de novo. */
   let vista = "";
   let vez = 0;
 
   const meus = () => estado.ajustes.meus;
-  const situacao = () => [estado.pronto, estado.procurandoFonte, estado.fonte?.nome, ...meus()].join("|");
+  /** Os da lista que o TMDB conhece, de que saem as sugestões dele. */
+  const doTmdbNaLista = () => lista().filter((t) => t.tmdb);
+  const comPeso = (titulos) => titulos.map((t) => `${t.id} ${peso(t)}`);
+  const situacao = () => [estado.pronto, estado.procurandoFonte, estado.fonte?.nome, ...meus(), ...comPeso(lista().filter((t) => peso(t) !== 1)).sort()].join("|");
   const recentes = () => ordenar(lista(), "recentes");
 
   function desenhar() {
@@ -45,10 +52,11 @@ export function criarSugestoes() {
     const titulo = temLista ? "Você também pode gostar" : meus().length ? "Nos seus streamings" : "Em alta nos streamings";
     caixas.mostrar(itens, { titulo, contagem: itens.length ? `— ${itens.length}` : "", vazia });
     pedir.hidden = !doClaude || !temLista || Boolean(andamento);
+    const gostou = estado.fonte?.automatica && itens.length ? queGostou(doTmdbNaLista()).slice(0, NOMES_NO_PE).map((t) => t.titulo) : [];
     trocarFilhos(caixas.pe, andamento && doClaude ? [
       h("p", { class: "apoio pesquisando", role: "status" }, andamento),
       h("button", { type: "button", class: "botao", onclick: () => pedido?.abort() }, "Parar"),
-    ] : recado ? [h("p", { class: "apoio", role: "status" }, recado)] : []);
+    ] : recado ? [h("p", { class: "apoio", role: "status" }, recado)] : gostou.length ? [h("p", { class: "apoio" }, `Porque você gostou de ${juntos(gostou)}.`)] : []);
   }
 
   function mostrar(novos) {
@@ -58,8 +66,8 @@ export function criarSugestoes() {
 
   /** As de hoje, do TMDB. As de ontem ficam na tela até elas chegarem. */
   async function doTmdb(minha, guardada) {
-    const titulos = recentes();
-    const chave = [...titulos.slice(0, 6).map((t) => t.id), ...meus()].join();
+    const titulos = palpiteiros(doTmdbNaLista());
+    const chave = [...comPeso(titulos), ...meus()].join();
     if (guardada?.itens?.length) mostrar(guardada.itens);
     if (guardada?.chave === chave && Date.now() - guardada.em < UM_DIA) return;
     andamento = "Procurando";
@@ -67,7 +75,7 @@ export function criarSugestoes() {
     try {
       pedido = new AbortController();
       const opcoes = { sinal: pedido.signal };
-      const achados = titulos.some((t) => t.tmdb)
+      const achados = titulos.some((t) => t.gostou !== NAO_GOSTOU)
         ? await estado.fonte.sugerir({ titulos, meus: meus(), jaTem: naLista }, opcoes)
         : (await estado.fonte.catalogo({ ids: meus() }, opcoes)).itens;
       if (minha !== vez) return;

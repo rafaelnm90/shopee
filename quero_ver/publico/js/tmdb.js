@@ -10,6 +10,7 @@ import { ErroDaFonte, esperar, hoje } from "./base.js";
 import { achadosPeloNome, emPortugues, naoSeLe } from "./em_portugues.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
+import { peso } from "./gosto.js";
 import { ehCurta, naEstreia } from "./item_tmdb.js";
 import { deQuemE, oMaisParecido, paraOferecer, pedacosDe, pessoasAchadas, podeEstarErrado, quemEla, temConhecido, trabalhosDe } from "./pessoas.js";
 import { porStreaming } from "./por_streaming.js";
@@ -23,8 +24,7 @@ const INGLES = "en-US";
 const PAIS = "BR";
 const CAMINHO = { filme: "movie", serie: "tv" };
 
-/** As sugestões: quantos títulos da pessoa dão palpite e quantos palpites têm o streaming conferido. */
-const PALPITEIROS = 6;
+/** Quantas sugestões vêm, com o streaming conferido. */
 const PALPITES = 20;
 const SEQUENCIAS_POR_VEZ = 20;
 
@@ -717,18 +717,21 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     },
 
     /**
-     * Títulos para o gosto da pessoa: os que o TMDB recomenda a quem viu os últimos que ela guardou (`titulos`, os mais
-     * recentes primeiro). O recomendado por mais de um pesa mais, e os que estão num streaming dela vêm na frente.
+     * Títulos para o gosto da pessoa: os que o TMDB recomenda a quem viu estes `titulos` (os palpiteiros do gosto.js). O recomendado por
+     * mais de um pesa mais, o parecido com o que ela não gostou sai, e os que estão num streaming dela vêm na frente.
      */
     async sugerir({ titulos, meus, jaTem }, { sinal } = {}) {
-      const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).slice(0, PALPITEIROS)
-        .map(async (t) => (await pedir(`${CAMINHO[t.tipo]}/${t.tmdb}/recommendations`, { language: LINGUA, page: 1 }, sinal)).results.map((i) => recomendado(i, t.tipo))));
+      const respostas = await Promise.allSettled(titulos.filter((t) => t.tmdb).map(async (t) => {
+        const { results } = await pedir(`${CAMINHO[t.tipo]}/${t.tmdb}/recommendations`, { language: LINGUA, page: 1 }, sinal);
+        return results.map((i, lugar) => [recomendado(i, t.tipo), peso(t) * (2 - lugar / results.length)]);
+      }));
       const falhou = respostas.find((r) => r.status === "rejected");
       if (falhou && respostas.every((r) => r.status === "rejected")) throw falhou.reason;
-      const pesos = new Map();
-      for (const { value: recomendados = [] } of respostas)
-        recomendados.forEach((t, lugar) => t.poster && !jaTem(t) && pesos.set(t.id, { t, peso: (pesos.get(t.id)?.peso || 0) + 2 - lugar / recomendados.length }));
-      const palpites = await queSeLeem([...pesos.values()].sort((a, b) => b.peso - a.peso).slice(0, PALPITES).map(({ t }) => t), sinal);
+      const pontos = new Map();
+      for (const [t, ponto] of respostas.flatMap((r) => r.value || []))
+        if (t.poster && !jaTem(t)) pontos.set(t.id, { t, ponto: (pontos.get(t.id)?.ponto || 0) + ponto });
+      const quais = [...pontos.values()].filter(({ ponto }) => ponto > 0).sort((a, b) => b.ponto - a.ponto).slice(0, PALPITES);
+      const palpites = await queSeLeem(quais.map(({ t }) => t), sinal);
       await Promise.all(palpites.map(async (t) => (t.onde = await this.ondeAssistir(t, { sinal }).catch(() => null))));
       const nosMeus = (t) => ondeVer(t).some((s) => meus.includes(s.s));
       return [...palpites.filter(nosMeus), ...palpites.filter((t) => !nosMeus(t))];

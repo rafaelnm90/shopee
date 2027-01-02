@@ -479,7 +479,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
     streamings da pessoa, e no fim os que não estão em nenhum. Com uma ou duas letras erradas, também serve, e "filmes do Tarantino" e
     "séries com Wagner Moura" já dizem o tipo. A visita de um ou dois episódios, a entrevista e a cena de arquivo não contam como
     trabalho. O texto que é mais nome de título, como "Elvis", traz os títulos, com as pessoas de mesmo nome a um toque; o que vem do
-    Compartilhar é sempre o nome de um título.
+    Compartilhar é sempre o nome de um título;
+  - do que vai para Já vi, o app pergunta se ele gostou: num recado da tela inicial e, quando quem marcou foi o ajudante, no aviso do
+    celular. É só do último que ele viu, por três dias, e a resposta ou o X encerram: marcar vários de uma vez não vira um questionário.
+    O Gostei e o Não gostei ficam também na ficha do que ele viu ou começou. As sugestões saem primeiro do que ele gostou e fogem do que
+    se parece com o que não gostou. O sorteio não muda: quem escolheu o que está na lista foi ele.
 
 ## Onde fica cada coisa
 
@@ -565,6 +569,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `por_streaming.js`: o que só a API dos links sabe do título em cada streaming: até quando ele fica lá e se há português.
   - `filtros.js`: filtro, ordem, gosto e sorteio, o que falta ver antes de um título, e o que as pesquisas do Claude já acharam
     para cada escolha.
+  - `gosto.js`: do que a pessoa gostou: quando perguntar e de que títulos saem as sugestões.
   - `topicos.js` e `topicos_na_tela.js`: os grupos que a pessoa faz dentro da lista. O nome fica em cada título e, para o vazio não
     sumir, nos ajustes; a fila deles aparece na tela inicial, na estante, no sorteio e na ficha.
   - `busca.js`: a lupa, a mesma na tela inicial e nos catálogos. Dentro do Claude, a procura vem em duas partes: os nomes na

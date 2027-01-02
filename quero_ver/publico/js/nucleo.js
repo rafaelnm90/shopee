@@ -219,6 +219,13 @@ export function marcarVisto(t) {
   return () => (antes ? guardar(antes) : tirar(item.id));
 }
 
+/** Guarda o que a pessoa achou de um título da lista (gosto.js). O mesmo toque de novo tira. Devolve como desfazer. */
+export function dizerSeGostou(t, disse) {
+  const antes = naLista(t);
+  guardar({ ...antes, gostou: antes.gostou === disse ? null : disse });
+  return () => guardar({ ...(naLista(t) || antes), gostou: antes.gostou });
+}
+
 /**
  * Marca episódios de uma série como vistos ou, com `viu` falso, como por ver. Quem marca um episódio está vendo a série:
  * ela entra na lista, se não estava, e vai para Já vi quando acaba. Devolve {entrou, acabou, voltou, desfazer}.
@@ -636,7 +643,7 @@ export async function casarComTmdb() {
   for (const t of lista().filter((x) => !x.tmdb)) {
     const achado = (await estado.fonte.buscar(t.titulo)).itens.find((a) => mesmaObra(t, a));
     if (!achado) continue;
-    const daPessoa = { estado: t.estado, adicionado: t.adicionado, vistoEm: t.vistoEm, topicos: t.topicos, foraDeOrdem: t.foraDeOrdem };
+    const daPessoa = { estado: t.estado, adicionado: t.adicionado, vistoEm: t.vistoEm, topicos: t.topicos, foraDeOrdem: t.foraDeOrdem, gostou: t.gostou };
     tirar(t.id);
     if (!estado.titulos.has(achado.id)) guardar({ ...achado, ...daPessoa });
     await completar(achado.id).catch(() => {});

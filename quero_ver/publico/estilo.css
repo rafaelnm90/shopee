@@ -406,6 +406,10 @@ option { background: var(--mesa); color: var(--texto); }
 
 .novidades { margin: 8px 0 14px; padding: 10px 14px; border-left: 4px solid var(--amarelo); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); }
 .novidades .botoes { margin: 10px 0 4px; }
+/* A pergunta que se deixa para lá no X do canto. */
+.novidades:has(> .agora-nao) { position: relative; }
+.novidades:has(> .agora-nao) > p { padding-right: 40px; }
+.agora-nao { position: absolute; top: 0; right: 0; }
 .estante > .filtros { margin-bottom: 14px; }
 .lema { padding: 6px 0 4px; color: var(--amarelo); font-size: 13px; font-weight: 720; letter-spacing: .13em; text-align: center; text-transform: uppercase; }
 

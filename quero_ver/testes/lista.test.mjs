@@ -306,13 +306,29 @@ test("a cópia de segurança volta inteira, sem repetir o que já está na lista
 });
 
 test("os títulos trazidos do Claude viram os do TMDB, com o que a pessoa já tinha marcado", async () => {
-  nucleo.marcarVisto({ id: "claude-duna-2021", tipo: "filme", titulo: "Duna", ano: 2021, foraDeOrdem: true });
+  nucleo.marcarVisto({ id: "claude-duna-2021", tipo: "filme", titulo: "Duna", ano: 2021, foraDeOrdem: true, gostou: "sim" });
   nucleo.adicionar({ id: "manual-fita", tipo: "filme", titulo: "Fita do casamento" });
   estado.fonte = { nome: "tmdb", buscar: async (nome) => ({ itens: nome === "Duna" ? [{ ...duna, id: "filme-9", ano: 1984, tmdb: 9 }, duna] : [] }), detalhar: async (t) => ({ ...t, completo: true }) };
   assert.equal(await nucleo.casarComTmdb(), 1);
   assert.deepEqual(nucleo.lista().map((t) => [t.id, t.estado]).sort(), [["filme-438631", "visto"], ["manual-fita", "quero"]]);
   assert.ok(!guardados.has("claude-duna-2021"));
-  assert.equal(guardados.get("filme-438631").foraDeOrdem, true);
+  assert.deepEqual([guardados.get("filme-438631").foraDeOrdem, guardados.get("filme-438631").gostou], [true, "sim"]);
+});
+
+test("o Gostei fica no título, o mesmo toque de novo tira, e o Desfazer volta ao que era", () => {
+  nucleo.marcarVisto(duna);
+  const gostou = () => guardados.get(duna.id).gostou;
+  const desfazer = nucleo.dizerSeGostou(duna, "sim");
+  assert.equal(gostou(), "sim");
+  desfazer();
+  assert.equal(gostou(), undefined);
+  nucleo.dizerSeGostou(duna, "nao");
+  const trocou = nucleo.dizerSeGostou(duna, "sim");
+  assert.equal(gostou(), "sim");
+  trocou();
+  assert.equal(gostou(), "nao");
+  nucleo.dizerSeGostou(duna, "nao");
+  assert.deepEqual([gostou(), guardados.get(duna.id).estado], [undefined, "visto"]);
 });
 
 test("o título pulado na ordem fica guardado, vai na cópia de segurança, e volta a contar quando a pessoa o põe na lista", () => {
@@ -395,6 +411,8 @@ test("as sugestões vêm do que mais combina com a lista para o que menos combin
   const ordem = porGosto([de("comedia", 9, "Comédia"), de("terror", 6, "Terror"), de("drama", 7, "Drama"), de("sem", null)], lista).map((t) => t.id);
   assert.deepEqual(ordem, ["terror", "drama", "comedia", "sem"]);
   assert.deepEqual(porGosto([de("fraco", 5), de("bom", 9)], []).map((t) => t.id), ["bom", "fraco"], "com a lista vazia, pela nota");
+  const comGosto = (gostou) => porGosto([de("comedia", 7, "Comédia"), de("terror", 7, "Terror")], [{ generos: ["Comédia"] }, { generos: ["Terror"], gostou }]).map((t) => t.id);
+  assert.deepEqual([comGosto("sim"), comGosto("nao")], [["terror", "comedia"], ["comedia", "terror"]], "o que ela achou de cada um pesa no gênero dele");
 });
 
 test("os filtros da lista", () => {

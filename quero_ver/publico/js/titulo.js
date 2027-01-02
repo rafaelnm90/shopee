@@ -5,6 +5,7 @@
 
 import { normalizar, umaLinha } from "./base.js";
 import { NOMES_DOS_GENEROS } from "./generos.js";
+import { AGORA_NAO, GOSTOU, NAO_GOSTOU } from "./gosto.js";
 import { paginaNoServico } from "./servicos.js";
 import { ARTIGO } from "./wikipedia.js";
 
@@ -142,6 +143,8 @@ const CAMPOS = {
   sequencia,
   // A pessoa quis ver este sem ver antes o que vem antes dele.
   foraDeOrdem: simOuNao,
+  // O que ela achou dele (gosto.js).
+  gostou: (v) => ([GOSTOU, NAO_GOSTOU, AGORA_NAO].includes(v) ? v : null),
   completo: simOuNao,
   estado: (v) => (v === "visto" ? "visto" : "quero"),
   adicionado: numero,

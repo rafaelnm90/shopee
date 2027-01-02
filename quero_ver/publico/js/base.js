@@ -51,6 +51,8 @@ const TRACOS = {
   olho: "M2.8 12S6.5 6 12 6s9.2 6 9.2 6-3.7 6-9.2 6-9.2-6-9.2-6ZM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z",
   lapis: "m5 19 .8-4L16 4.8l3.2 3.2L9 18.2zM13.6 7.2l3.2 3.2",
   girar: "M5 12a7 7 0 0 1 12.2-4.7L19.5 9M19.5 4.5V9H15M19 12a7 7 0 0 1-12.2 4.7L4.5 15M4.5 19.5V15H9",
+  gostei: "M4 10.5h3.5v9H4zM7.5 11l4-7.5c1.5 0 2.4 1.1 2.1 2.5l-.8 3.5h5.4c1.3 0 2.2 1.2 1.9 2.4l-1.5 6c-.3 1-1.1 1.6-2.1 1.6h-9",
+  "nao-gostei": "M4 13.5h3.5v-9H4zM7.5 13l4 7.5c1.5 0 2.4-1.1 2.1-2.5l-.8-3.5h5.4c1.3 0 2.2-1.2 1.9-2.4l-1.5-6c-.3-1-1.1-1.6-2.1-1.6h-9",
 };
 
 /** Ícone de traço, na cor do texto. O dado do sorteio tem pintas cheias, por isso é desenhado à parte. */
@@ -78,6 +80,9 @@ export function icone(nome) {
 }
 
 export const maiuscula = (frase) => frase.charAt(0).toUpperCase() + frase.slice(1);
+
+/** Os nomes numa frase: "A", "A e B", "A, B e C". */
+export const juntos = (nomes) => [nomes.slice(0, -1).join(", "), nomes.at(-1)].filter(Boolean).join(" e ");
 
 /** Texto sem acento, sem pontuação e em minúsculas, para comparar nomes ("Ação!" e "acao" são iguais). */
 export function normalizar(texto) {

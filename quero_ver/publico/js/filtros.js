@@ -2,6 +2,7 @@
 
 import { hoje, normalizar } from "./base.js";
 import { chegouA, comecou, emDia } from "./episodios.js";
+import { peso } from "./gosto.js";
 import { semRepetir } from "./servicos.js";
 import { estaNoTopico, semOsDe, semRepetirObra } from "./titulo.js";
 
@@ -172,11 +173,11 @@ export function porNomeParecido(titulos, texto) {
   return titulos.map((t) => [distancia(t), t]).filter(([d]) => d < 9).sort(([a], [b]) => a - b).map(([, t]) => t);
 }
 
-/** Do que mais combina com a lista para o que menos combina: pesam os gêneros que a pessoa mais guarda e, um pouco, a nota. */
+/** Do que mais combina com a lista para o que menos combina: pesam os gêneros do que a pessoa guarda, se ela gostou e, um pouco, a nota. */
 export function porGosto(candidatos, titulos) {
-  const peso = new Map();
-  for (const t of titulos) for (const g of t.generos || []) peso.set(g, (peso.get(g) || 0) + 1 / titulos.length);
-  const gosto = ({ generos = [], nota }) => generos.reduce((soma, g) => soma + (peso.get(g) || 0), 0) / (generos.length || 1) + (nota || 6) / 20;
+  const doGenero = new Map();
+  for (const t of titulos) for (const g of t.generos || []) doGenero.set(g, (doGenero.get(g) || 0) + peso(t) / titulos.length);
+  const gosto = ({ generos = [], nota }) => generos.reduce((soma, g) => soma + (doGenero.get(g) || 0), 0) / (generos.length || 1) + (nota || 6) / 20;
   return candidatos.map((t) => [gosto(t), t]).sort(([a], [b]) => b - a).map(([, t]) => t);
 }
 

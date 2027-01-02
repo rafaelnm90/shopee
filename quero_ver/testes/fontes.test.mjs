@@ -802,6 +802,21 @@ test("as sugestões do TMDB: as mais recomendadas, com as dos streamings da pess
   await assert.rejects(doTmdb().fonte.sugerir({ titulos: [{ id: "filme-1", tipo: "filme", tmdb: 1 }], meus: [], jaTem: () => false }), { motivo: "sumiu" });
 });
 
+test("as sugestões do TMDB: o parecido com o que ela gostou vem na frente, e o parecido com o que não gostou sai", async () => {
+  // O TMDB de mentira recomenda outros filmes a quem viu um filme, e outras séries a quem viu uma série.
+  const tipos = async (duna, dark) => {
+    const titulos = [{ tipo: "filme", tmdb: 438631, gostou: duna }, { tipo: "serie", tmdb: 70523, gostou: dark }];
+    return (await doTmdb().fonte.sugerir({ titulos, meus: [], jaTem: () => false })).map((t) => t.tipo);
+  };
+  assert.deepEqual((await tipos()).slice(0, 4), ["filme", "serie", "filme", "serie"]);
+  const [filmes, series] = [await tipos("sim"), await tipos(null, "sim")];
+  assert.deepEqual([filmes.indexOf("serie"), filmes.lastIndexOf("filme"), series.indexOf("filme"), series.lastIndexOf("serie")], [8, 7, 8, 7]);
+  assert.deepEqual([new Set(await tipos(null, "nao")), new Set(await tipos("nao", "sim"))], [new Set(["filme"]), new Set(["serie"])]);
+  assert.deepEqual(new Set(await tipos("agora-nao", "agora-nao")), new Set(["filme", "serie"]));
+  const doisFilmes = [{ tipo: "filme", tmdb: 438631, gostou: "sim" }, { tipo: "filme", tmdb: 27205, gostou: "nao" }];
+  assert.deepEqual(await doTmdb().fonte.sugerir({ titulos: doisFilmes, meus: [], jaTem: (t) => doisFilmes.some(({ tmdb }) => tmdb === t.tmdb) }), [], "o que se parece com um e com o outro também sai");
+});
+
 test("pedidos demais de uma vez: espera e tenta de novo uma vez", async () => {
   const { fonte, pedidos } = doTmdb({ antes: (vez) => {
     if (vez === 1) throw new ErroDaFonte("devagar");
@@ -846,6 +861,9 @@ test("a pesquisa do Claude: o que chegou antes da queda vale, e cada erro vira u
   assert.ok(chamadas[0].pedido.includes("no máximo 4 pesquisas ao todo"), "o pedido tem teto de pesquisas: a espera é delas");
   await boa.sugerir({ titulos: [{ titulo: 'Ela disse "oi"' }, { titulo: "Dark" }], servicos: ["Netflix"] });
   assert.ok(chamadas[1].pedido.includes('["Ela disse \\"oi\\"","Dark"]') && chamadas[1].pedido.includes("no Brasil hoje: Netflix."));
+  assert.ok(!chamadas[1].pedido.includes("gostou"));
+  await boa.sugerir({ titulos: [{ titulo: "Duna", gostou: "sim" }, { titulo: "Dark", gostou: "nao" }, { titulo: "Matrix", gostou: "agora-nao" }], servicos: [] });
+  assert.match(chamadas[2].pedido, /\["Duna","Dark","Matrix"\]\nDestas ela gostou, .*: \["Duna"\]\nDestas ela não gostou, .*: \["Dark"\]\n\nSugira /);
 
   const caiu = await comClaude(async () => {
     throw Object.assign(new Error(""), { code: "rate_limited", text: '{"titulos":[{"titulo":"Duna"},{"titulo":"Da' });

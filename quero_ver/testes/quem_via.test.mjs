@@ -48,7 +48,7 @@ test("três filmes seguidos sem ninguém dizer nada: cada um vai para Já vi qua
   assert.deepEqual((await oApp()).passou, [], "não há o que perguntar");
 
   const { avisos } = await olhar(UM_DIA, NO_INICIO);
-  assert.deepEqual(avisos.map(({ titulo, botoes }) => [titulo, botoes.map(([nome]) => nome)]), [["Matrix foi para Já vi", ["Não era eu"]], ["O Senhor dos Anéis foi para Já vi", ["Não era eu"]]]);
+  assert.deepEqual(avisos.map(({ titulo, botoes }) => [titulo, botoes.map(([nome]) => nome)]), [["Matrix foi para Já vi", ["Não era eu", "Gostei", "Não gostei"]], ["O Senhor dos Anéis foi para Já vi", ["Não era eu", "Gostei", "Não gostei"]]]);
   assert.deepEqual((await olhar(UM_DIA + 1, NO_INICIO)).avisos, [], "uma vez só");
   // O filme do meio da noite, com outro visto depois dele.
   await tocar(UM_DIA + 2, acaoDe(avisos[0], "Não era eu"));
@@ -236,7 +236,7 @@ test("o que pode ser outro título de mesmo nome não vai para a lista: o celula
   ]);
   assert.deepEqual(passou[0].respostas, [["Era eu", "era"], ["Não era eu", "nao"]]);
   const [marcou, ...mais] = await tocar(UM_DIA + 5, `era-${passou[0].n}`);
-  assert.deepEqual([marcou.titulo, marcou.botoes.map(([nome]) => nome), mais], ["Duna foi para Já vi", ["Desfazer"], []], "o que ele marcou com o toque já vem na resposta");
+  assert.deepEqual([marcou.titulo, marcou.botoes.map(([nome]) => nome), mais], ["Duna foi para Já vi", ["Desfazer", "Gostei", "Não gostei"], []], "o que ele marcou com o toque já vem na resposta");
   await responder(passou[1].n, "era");
   await responder(passou[2].n, "nao");
   assert.deepEqual(await estadosDe(DUNA, MATRIX, ANEIS), ["visto", "visto", "quero"]);

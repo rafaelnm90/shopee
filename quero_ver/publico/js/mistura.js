@@ -3,7 +3,7 @@
  * fora, e o sorteio da fila. Quem a faz andar é o servidor (servidor/mistura.js; README.md, Decisões do Rafael).
  */
 
-import { esperar } from "./base.js";
+import { esperar, juntos } from "./base.js";
 import { andamento, daTemporada, episodiosDe, mesmoEpisodio, paraSortear, quemViu, sigla } from "./episodios.js";
 import { daParaVer, oQueFalta, ondeVer, sortear } from "./filtros.js";
 import { assina, estado, naLista, pulou, temporadaDe } from "./nucleo.js";
@@ -32,7 +32,7 @@ export const nosDela = (lugares) => lugares.filter(({ s }) => assina(s)).sort((a
 export const queATvAbre = (lugares) => nosDela(lugares).filter(({ s }) => ABREM_NA_TV.includes(s));
 
 /** "na Netflix", "na HBO Max e no Disney+". */
-const emQuais = (lugares) => lugares.map(({ s, nome }) => noServico(s, nome)).join(", ").replace(/, ([^,]*)$/, " e $1");
+const emQuais = (lugares) => juntos(lugares.map(({ s, nome }) => noServico(s, nome)));
 
 /** O que a pessoa tem para ver antes desta série, na ordem da franquia, se ela já pode ver: a lista e os streamings são os dela. */
 const vemAntes = (t) => oQueFalta(t, { achar: naLista, pulou, serve: (f) => Boolean(naLista(f)) && daParaVer(f, estado.ajustes.meus) }).antes[0];

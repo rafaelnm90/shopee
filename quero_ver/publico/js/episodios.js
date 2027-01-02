@@ -9,6 +9,8 @@
  * fica nos `vistos` e também nos `soltos` do título, em faixas do mesmo jeito: conta como visto, e a ordem dela na série não muda.
  */
 
+import { juntos } from "./base.js";
+
 /** De quanto do tempo dele em diante um filme, ou um episódio, conta como visto até o fim. */
 export const PARTE_VISTA = 0.8;
 /** Quantos episódios seguidos o app e o servidor contam de uma vez, no máximo. */
@@ -173,5 +175,5 @@ export function emFrase(t, episodios) {
   const lugares = episodios.map((e) => todos.findIndex((outro) => mesmoEpisodio(outro, e)));
   const siglas = episodios.map((e) => sigla(t, e));
   if (siglas.length > 2 && lugares.every((lugar, i) => lugar === lugares[0] + i)) return `${siglas[0]} a ${siglas.at(-1)}`;
-  return [siglas.slice(0, -1).join(", "), siglas.at(-1)].filter(Boolean).join(" e ");
+  return juntos(siglas);
 }

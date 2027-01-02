@@ -14,7 +14,9 @@ import { eDela, ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginasDeste, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
 import { contando, depoisDaTv, naTv, oQueOferece } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
-import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, opcoesDeStreaming, prateleira } from "./pecas.js";
+import {
+  ateOnde, botaoJaVi, botaoQuero, botoesDoGosto, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, jaViu, lembrar, marcaDoServico, opcoesDeStreaming, prateleira,
+} from "./pecas.js";
 import { COMO_SE_OUVE, ateQuandoAqui, somAqui } from "./por_streaming.js";
 import { ASSINA, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
 import { criarTopicosDaFicha } from "./topicos_na_tela.js";
@@ -285,6 +287,12 @@ export function criarFicha(raiz, { aoFechar }) {
     return eloDeFora(href, "o-trailer", h("span", null, icone("tocar"), t.trailer ? "Trailer" : "Buscar trailer"));
   }
 
+  /** Do que ela já viu, nem que seja uma parte da série: se gostou. */
+  function oGosto(t) {
+    const item = naLista(t);
+    return (jaViu(item) || (item && comecou(item))) && botoesDoGosto(item);
+  }
+
   function corpo(t) {
     const chegou = novidadeDe(t);
     const outroNome = t.original && normalizar(t.original) !== normalizar(t.titulo) ? t.original : "";
@@ -302,7 +310,7 @@ export function criarFicha(raiz, { aoFechar }) {
           [nomeDoTipo(t), t.ano, tamanho].filter(Boolean).map((dado) => h("span", { class: "dado" }, String(dado))),
           t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao))),
       aSinopse(t),
-      h("div", { class: "ficha-acoes" }, botaoQuero(t, { destaque: true }), botaoJaVi(t)),
+      h("div", { class: "ficha-acoes" }, botaoQuero(t, { destaque: true }), botaoJaVi(t), oGosto(t)),
       topicos.el,
       chegou && h("p", { class: "novidades" }, `Chegou ${noServico(chegou.s, ondeVer(t).find((s) => s.s === chegou.s)?.nome)} em ${quando(chegou.em)}.`),
       situacao && !["carregando", "pesquisando"].includes(situacao) && h("p", { class: "apoio", role: "status" }, situacao),

@@ -1,13 +1,17 @@
 /**
  * O que o ajudante marca na lista da pessoa, o aviso de cada marca e o Desfazer dele. O que ninguém disse que era ela tem, no lugar, o Não
- * era eu, que tira tudo o que foi marcado na mesma `vez`: a hora em que ele achou aquilo na TV (perguntas.js).
+ * era eu, que tira tudo o que foi marcado na mesma `vez`: a hora em que ele achou aquilo na TV (perguntas.js). O aviso do que acabou de vez
+ * pergunta também se ela gostou.
  */
 
 import { comEpisodios, comoVisto, emFrase, oEpisodio, quemViu, sigla } from "../publico/js/episodios.js";
+import { GOSTOU, NAO_GOSTOU } from "../publico/js/gosto.js";
 import { guardarItem, lerItem } from "./lista.js";
 import { lerJson } from "./segredos.js";
 
 const MARCAS_GUARDADAS = 40;
+/** O que cada botão do aviso diz do título. */
+export const DO_GOSTO = { gostei: GOSTOU, naogostei: NAO_GOSTOU };
 
 export const comNome = (t, parte) => (parte?.episodio ? `${t.titulo} ${sigla(t, parte)}` : t.titulo);
 
@@ -38,13 +42,21 @@ export async function marcar(banco, gaveta, t, partes, agora, { presumo, emendou
   const n = Math.max(agora, (marcas.at(-1)?.n || 0) + 1);
   const destas = (episodios.length ? episodios : [undefined]).map((episodio) => ({ n, id, episodio, entrou: !naLista, ...((presumo || emendou) && { vez }) }));
   await gaveta.guardar("marcas", JSON.stringify([...marcas, ...destas].slice(-MARCAS_GUARDADAS)));
+  const perguntar = marcado.estado === "visto" && !marcado.gostou;
   return [{
     id: `marca-${n}`,
     titulo: marcado.estado === "visto" ? `${episodios.length ? `${ficha.titulo} acabou e` : ficha.titulo} foi para Já vi` : `${ficha.titulo} ${emFrase(ficha, novas)} ${novas.length > 1 ? "vistos" : "visto"}`,
     texto: peloRelogio ? "Marquei pelo relógio: esta TV não me conta se está em pausa. Se ainda não acabou, desfaça aqui." : "Marquei sozinho, pelo que passou na TV.",
-    botoes: [presumo ? naoEraEu(vez) : ["Desfazer", `desfazer-${n}`]],
+    botoes: [presumo ? naoEraEu(vez) : ["Desfazer", `desfazer-${n}`], ...(perguntar ? [["Gostei", `gostei-${n}`], ["Não gostei", `naogostei-${n}`]] : [])],
     abrir: `#t-${t.id}`,
   }];
+}
+
+/** Guarda o que ela achou do título da marca `n`, dito no aviso dela. */
+export async function dizerSeGostou(banco, gaveta, n, disse, agora) {
+  const marca = ((await lerJson(gaveta, "marcas")) || []).find((m) => m.n === n);
+  const t = marca && (await lerItem(banco, marca.id));
+  if (t) await guardarItem(banco, marca.id, { ...t, gostou: disse }, agora);
 }
 
 /** Tira da lista o que estas `marcas` do ajudante puseram nela, e o título volta como estava. As que `saem` são de um título só. */

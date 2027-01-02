@@ -23,7 +23,7 @@ import { DEVOLVER, TIRAR, comAsTeclas, comOControle, esquecerATecla, oQueSabe, p
 import { DO_TIMER, algumCorre, apagaram, comOsTimers, ehOUltimo, guardarTimers, mexerNoTimer, osTimers, passarTimers, quandoDesliga } from "./desligar.js";
 import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, podeAcordar, respostaPerdida } from "./entrega.js";
 import { aprenderAAbrir, comATela, faltaEspiar, oDeAntes, pedidosPara, procurarNaTela, quandoFotografar, seguirATela } from "./lg.js";
-import { comNome, desmarcar, marcar, naoEraEu } from "./marcas.js";
+import { DO_GOSTO, comNome, desmarcar, dizerSeGostou, marcar, naoEraEu } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
 import { lembrarDosTirados, porNoAlto, tirarOuPor } from "./no_alto.js";
 import { SOU_EU_SIM, botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu, souEuSim } from "./perguntas.js";
@@ -225,6 +225,7 @@ export async function tocou(banco, gaveta, { acao }, agora = Date.now()) {
   else if (["parar", "chega"].includes(qual)) await parar(gaveta, agora);
   else if (qual === "segue") await seguirMistura(banco, gaveta, { vez: Number(n) }, agora);
   else if (qual === "desfazer") await desfazer(banco, gaveta, Number(n), agora);
+  else if (DO_GOSTO[qual]) await dizerSeGostou(banco, gaveta, Number(n), DO_GOSTO[qual], agora);
   else return (await respondeu(banco, gaveta, { n: Number(n), resposta: qual }, agora)) || [];
   return [];
 }

@@ -251,6 +251,44 @@ test("na série, marca cada episódio na hora dele, e a que acaba vai para Já v
   assert.deepEqual([estado, vistos], ["visto", { 1: "1-2", 2: "1" }]);
 });
 
+/* Decisão do Rafael: README.md, 02/01/2027, Gostei e Não gostei. */
+test("o aviso do que acabou de vez pergunta também se ela gostou, e o toque fica guardado no título", async () => {
+  await porNaLista(DUNA, DARK);
+  const rotulos = ({ botoes }) => botoes.map(([nome]) => nome);
+  /** O primeiro aviso que sai com a TV neste lugar desde a hora em que ela foi ver. */
+  const marcaDe = async (inicio, tv) => {
+    for (let minuto = inicio; minuto < inicio + 200; minuto++) {
+      const { avisos } = await olhar(minuto, tv, { sessao: inicio });
+      if (avisos.length) return avisos[0];
+    }
+    return assert.fail("não marcou");
+  };
+  await foiVer(DUNA);
+  const doFilme = await marcaDe(0, NA_HBO);
+  assert.deepEqual([doFilme.titulo, rotulos(doFilme)], ["Duna foi para Já vi", ["Desfazer", "Gostei", "Não gostei"]]);
+  const { vistoEm } = await daLista(DUNA);
+  assert.deepEqual(await tocar(200, acaoDe(doFilme, "Gostei")), []);
+  const duna = await daLista(DUNA);
+  assert.deepEqual([duna.gostou, duna.estado, duna.vistoEm], ["sim", "visto", vistoEm]);
+
+  // Do episódio, só no fim da série, e a marca que ela desfez não guarda mais nada.
+  await foiVer(DARK, { em: 1000, partes: episodios([1, 1], [1, 2]) });
+  const doEpisodio = await marcaDe(1000, NA_NETFLIX);
+  assert.deepEqual([doEpisodio.titulo, rotulos(doEpisodio)], ["Dark T1 E1 visto", ["Desfazer"]]);
+  await foiVer(await daLista(DARK), { em: 2000, partes: episodios([2, 1]) });
+  await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${DARK.id}`, dados: { ...DARK, vistos: { 1: "1-2" } }, mudou: as(2000) }] });
+  const daSerie = await marcaDe(2000, NA_NETFLIX);
+  assert.deepEqual([daSerie.titulo, rotulos(daSerie)], ["Dark acabou e foi para Já vi", ["Desfazer", "Gostei", "Não gostei"]]);
+  await tocar(2200, acaoDe(daSerie, "Desfazer"));
+  await tocar(2201, acaoDe(daSerie, "Não gostei"));
+  assert.deepEqual([(await daLista(DARK)).estado, (await daLista(DARK)).gostou], ["quero", undefined]);
+
+  // Quem já disse não ouve de novo.
+  await dono("POST", "trocar", { desde: 0, mudancas: [{ id: `titulos/${DUNA.id}`, dados: { ...duna, estado: "quero", vistoEm: null }, mudou: as(3000) }] });
+  await foiVer(DUNA, { em: 3000 });
+  assert.deepEqual(rotulos(await marcaDe(3000, NA_HBO)), ["Desfazer"]);
+});
+
 /* Decisão do Rafael: README.md, o episódio aleatório. */
 test("o episódio que ela vê ao acaso é marcado sem mudar o próximo da série, também o que o streaming emenda nele", async () => {
   const serie = { ...DARK, porTemporada: [[1, 6], [2, 6]], vistos: { 1: "1" } };

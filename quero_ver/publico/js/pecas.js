@@ -5,7 +5,8 @@ import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./
 import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia, pulados, sigla } from "./episodios.js";
 import { eDela, ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
-import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
+import { GOSTOU, NAO_GOSTOU } from "./gosto.js";
+import { adicionar, dizerSeGostou, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
 import { ateQuando } from "./por_streaming.js";
 import { ASSINA, NAO_ASSINA, SERVICOS, dadosDoServico } from "./servicos.js";
 import { foiVer } from "./vendo.js";
@@ -13,7 +14,7 @@ import { foiVer } from "./vendo.js";
 /** Os títulos que já passaram pela tela, para a ficha abrir na hora, também a do que não está na lista. */
 export const conhecidos = new Map();
 /** O que é da pessoa, e não da obra, só a lista sabe: aqui, ficaria valendo depois de ela desfazer ou tirar o título. */
-const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos", "soltos", "topicos", "foraDeOrdem"];
+const DA_PESSOA = ["estado", "adicionado", "vistoEm", "vistos", "soltos", "topicos", "foraDeOrdem", "gostou"];
 
 export function lembrar(t) {
   const daObra = Object.fromEntries(Object.entries(t).filter(([campo]) => !DA_PESSOA.includes(campo)));
@@ -284,6 +285,16 @@ export function botaoJaVi(t) {
   };
   return h("button", { type: "button", class: viu ? "botao visto" : "botao", "aria-pressed": String(viu), onclick: aoTocar }, icone(viu ? "feito" : "olho"), t.porTemporada ? "Já vi tudo" : "Já vi");
 }
+
+/** Gostei e Não gostei, para um título da lista. O aceso é o que ela já disse, e o toque nele tira. */
+export const botoesDoGosto = (t) => [[GOSTOU, "gostei", "Gostei", "mais"], [NAO_GOSTOU, "nao-gostei", "Não gostei", "menos"]].map(([disse, desenho, rotulo, quanto]) => {
+  const aceso = t.gostou === disse;
+  const aoTocar = () => {
+    const desfazer = dizerSeGostou(t, disse);
+    if (!aceso) avisar(`Vou sugerir ${quanto} títulos como ${t.titulo}.`, ["Desfazer", desfazer]);
+  };
+  return h("button", { type: "button", class: aceso ? "botao aceso" : "botao", "aria-pressed": String(aceso), onclick: aoTocar }, icone(desenho), rotulo);
+});
 
 /** O que dizer depois de marcar episódios: a série que acabou, a que entrou na lista ou o que foi marcado (`feito`). */
 export function avisarEpisodios(t, { entrou, acabou, voltou, desfazer }, feito = "") {
