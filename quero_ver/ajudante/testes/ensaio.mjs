@@ -770,7 +770,7 @@ if (ligou && TRECHO === "tvs") {
     await celular.achar("Achei um Fire TV", 40);
     await esperar(6000);
     celular.foto("os passos no Fire TV");
-    conferir("ele espera a pessoa", celular.escrito().includes("Quando você ligar, eu percebo e sigo sozinho."), celular.escrito());
+    await rolarAte("Quando você ligar, eu percebo e sigo sozinho.");
     fire = await fechado.ligarADepuracao();
     await celular.achar("Tudo ligado", 40);
     conferir("e a TV entrou sem nenhum toque", celular.escrito().includes("Fire TV"), celular.escrito());
