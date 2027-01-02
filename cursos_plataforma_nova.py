@@ -3100,24 +3100,39 @@ def _pasta_da_aula(numero, indice, momento):
 PROCESSO_DO_QUE_MUDOU = "algo novo na plataforma"
 
 
+def _guardar_as_telas_do_novo(pasta, novos, telas):
+    """
+    No caso, a forma da 1ª tela em que cada rótulo novo apareceu: [(a tela, os rótulos dela)]. A tela do celular na hora do caso é a
+    última da página, quase sempre sem ele (02/01/2027, às 1h31: o botão dos comentários da aula 5 do curso 34, com a tela já no fim).
+    """
+    import os
+    faltam, guardadas = set(novos), 0
+    for xml, rotulos in telas:
+        if pasta and faltam & rotulos:
+            faltam -= rotulos
+            guardadas += 1
+            with open(os.path.join(pasta, f"tela_do_novo_{guardadas:02d}.xml"), "w", encoding="utf-8") as saida:
+                saida.write(xml)
+
+
 def ver_o_que_mudou(d, numero, indice, telas, nos_da_pagina=None):
     """
-    Os botões e as abas que a plataforma passou a mostrar, nas telas lidas da página desta aula (o_que_ver_nos_cursos.algo_novo). A tela vai aos
-    casos com os rótulos, para o Claude abrir e ver o que é, e o registro diz só a letra da plataforma e quantos. A falha aqui nunca
-    custa a aula. Devolve quantos são novos.
+    Os botões e as abas que a plataforma passou a mostrar, nas telas lidas da página desta aula (o_que_ver_nos_cursos.algo_novo). As
+    telas em que apareceram vão aos casos com os rótulos, para o Claude ver o que são, e o registro diz só a letra da plataforma e
+    quantos. A falha aqui nunca custa a aula. Devolve quantos são novos.
     """
     try:
         lista = cursos_robo.lista_do_curso(numero)
         nomes = {aula.get(chave) or "" for aula in lista for chave in ("modulo", "nome")}
-        vistos = set()
-        for xml in telas:
-            vistos |= o_que_ver_nos_cursos.rotulos((nos_da_pagina or _nos_da_pagina)(xml), nomes)
+        por_tela = [o_que_ver_nos_cursos.rotulos((nos_da_pagina or _nos_da_pagina)(xml), nomes) for xml in telas]
         letra = o_que_ver_nos_cursos.plataforma_do_curso(numero)
-        novos = o_que_ver_nos_cursos.algo_novo(letra, f"{numero}:{indice}", vistos)
+        novos = o_que_ver_nos_cursos.algo_novo(letra, f"{numero}:{indice}", set().union(*por_tela))
         if novos:
             registro_processos.registrar(REGISTRO_DO_CURSO, PROCESSO_DO_QUE_MUDOU, "botão ou aba",
                                          f"plataforma {letra}: {len(novos)}, {cursos_robo.qual_aula(numero, indice)}", ok=None)
-            cursos_robo.guardar_o_caso(d, f"algo novo na plataforma {letra}: {'; '.join(novos)}", "algo novo", "ler a página da aula")
+            pasta = cursos_robo.guardar_o_caso(d, f"algo novo na plataforma {letra}: {'; '.join(novos)}", "algo novo",
+                                               "ler a página da aula")
+            _guardar_as_telas_do_novo(pasta, novos, zip(telas, por_tela))
         return len(novos)
     except Exception as e:
         print(f"o que mudou na plataforma: não foi visto ({type(e).__name__})")
