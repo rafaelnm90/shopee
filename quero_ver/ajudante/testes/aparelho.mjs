@@ -11,14 +11,21 @@ export const dizer = (...o) => console.log(`[${Math.round((Date.now() - comecou)
  */
 const RECADOS = [[/não está respondendo$|isn't responding$/, /^(Aguarde|Wait)$/], [/^Sem acesso ao local$/, /^Fechar$/]];
 
-/** O aparelho, pelo nome que o adb lhe dá. */
-export function aparelho(nome) {
+/** Onde fica, no aparelho, o leitor.apk, o da pasta leitor/. */
+export const LEITOR = "/data/local/tmp/leitor.apk";
+
+/**
+ * O aparelho, pelo nome que o adb lhe dá. O Android só lê a tela parada: a que `mexe` sem parar, como a da gaveta com um tocador, quem lê é
+ * o LEITOR, que o roteiro tem de pôr lá antes.
+ */
+export function aparelho(nome, { mexe = false } = {}) {
+  const ler = mexe ? `CLASSPATH=/system/framework/uiautomator.jar:${LEITOR} app_process /system/bin quero.ver.leitor.Leitor` : "uiautomator dump";
   const adb = (...args) => execFileSync("adb", ["-s", nome, ...args], { maxBuffer: 64e6, timeout: 60_000 });
   const shell = (comando) => adb("shell", comando).toString().trim();
   /** O que está escrito na tela, com o meio (x, y) e os lados de cada coisa: [{texto, classe, id, marcado, focado, x, y, esquerda…}]. */
   function tela() {
     try {
-      const xml = shell("uiautomator dump /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml");
+      const xml = shell(`${ler} /sdcard/tela.xml > /dev/null 2>&1; cat /sdcard/tela.xml; rm -f /sdcard/tela.xml`);
       return [...xml.matchAll(/<node [^>]*>/g)].map(([no]) => {
         // Uma das TVs emuladas põe marcas de direção, que não se veem, em volta de tudo o que escreve.
         const de = (campo) => (no.match(new RegExp(` ${campo}="([^"]*)"`))?.[1] || "").replace(/&#10;|&#160;|\u00a0/g, " ").replace(/[\u200e\u200f]/g, "").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
@@ -72,5 +79,5 @@ export function aparelho(nome) {
     const pequena = execFileSync("convert", ["png:-", "-resize", "1200x1200", "-quality", "60", "jpg:-"], { input: adb("exec-out", "screencap", "-p"), maxBuffer: 64e6 });
     console.log(`FOTO ${titulo.replace(/[^\p{L}\d]+/gu, "_")} ${pequena.toString("base64")}`);
   }
-  return { nome, adb, shell, tela, escrito, achar, tocar, tocarEm, pontosDaCor, foto };
+  return { nome, adb, shell, ler, tela, escrito, achar, tocar, tocarEm, pontosDaCor, foto };
 }

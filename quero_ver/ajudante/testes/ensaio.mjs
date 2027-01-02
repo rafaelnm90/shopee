@@ -17,7 +17,7 @@
  *
  * Uso: TRECHO=tvs node ensaio.mjs CELULAR TV AJUDANTE.apk SEGUNDO.apk TERCEIRO.apk QUARTO.apk, os dois primeiros pelo nome que o
  * adb lhes dá e, os outros, as versões 101 a 104 dele, com a mesma assinatura: o servidor trata as antigas de outro jeito, e estas
- * são sempre mais novas que a de verdade.
+ * são sempre mais novas que a de verdade. O tocador.apk e o leitor.apk, das pastas daqui, ficam na pasta de onde se roda.
  */
 
 import { execFileSync } from "node:child_process";
@@ -31,7 +31,7 @@ import { VER_EM_TEMPO_REAL } from "../../servidor/controle.js";
 import { minutos } from "../../servidor/vendo.js";
 import { abrirCasa } from "../../testes/casa.mjs";
 import { SENHA, primeiraVez } from "../../testes/celular.mjs";
-import { aparelho, dizer, esperar } from "./aparelho.mjs";
+import { LEITOR, aparelho, dizer, esperar } from "./aparelho.mjs";
 import { abrirFireFechado, abrirLg, abrirSamsung } from "./tvs_de_mentira.mjs";
 
 const { _android } = createRequire(import.meta.url)("playwright");
@@ -43,6 +43,8 @@ if (!["tvs", "tempo", "alto", "versoes"].includes(TRECHO)) throw new Error("falt
 const NO_NOME = "Que nome você quer para ela?";
 const PORTA_DO_CHROME = 9333;
 const celular = aparelho(CELULAR);
+/** O mesmo celular, com a gaveta aberta ou a tela bloqueada: a barra do controle da TV, que fica nelas, anda sem parar. */
+const gaveta = aparelho(CELULAR, { mexe: true });
 const tv = aparelho(TV);
 let falhas = 0;
 function conferir(oQue, certo, ...mais) {
@@ -250,10 +252,10 @@ async function abrirAGaveta(aviso, vezes = 3) {
   celular.shell("cmd statusbar collapse; sleep 1; cmd statusbar expand-notifications");
   await esperar(2500);
   try {
-    return await celular.achar(aviso, 12);
+    return await gaveta.achar(aviso, 12);
   } catch (erro) {
     if (vezes === 1) throw erro;
-    dizer("a gaveta veio sem o aviso:", celular.escrito());
+    dizer("a gaveta veio sem o aviso:", gaveta.escrito());
     if (vezes === 2) {
       dizer("os avisos, para o Android:\n" + contaDosAvisos());
       celular.shell("am crash com.android.systemui");
@@ -269,14 +271,14 @@ async function abrirAGaveta(aviso, vezes = 3) {
  */
 async function tocarNoAviso(aviso, qual) {
   let lugar = await abrirAGaveta(aviso);
-  dizer("avisos:", celular.escrito());
+  dizer("avisos:", gaveta.escrito());
   celular.foto("avisos");
-  for (let vez = 1; vez <= 2 && !celular.tela().some((no) => qual.test(no.texto)); vez++) {
-    if (vez > 1) lugar = await celular.achar(aviso, 12);
+  for (let vez = 1; vez <= 2 && !gaveta.tela().some((no) => qual.test(no.texto)); vez++) {
+    if (vez > 1) lugar = await gaveta.achar(aviso, 12);
     celular.shell(`input swipe ${lugar.x} ${lugar.y} ${lugar.x} ${lugar.y + 500} 300`);
     await esperar(2000);
   }
-  await celular.tocar(qual, 20);
+  await gaveta.tocar(qual, 20);
 }
 
 /* O controle do alto, na gaveta e na tela bloqueada: é o tocador de música do Android, com os nomes que ele dá a cada lugar. */
@@ -287,7 +289,7 @@ const botaoDoAlto = (nome) => ({ texto, id }) => texto === nome && id.startsWith
 /** Abre a gaveta e toca neste botão do controle. */
 async function tocarNoAlto(qual) {
   await abrirAGaveta(NO_ALTO);
-  await celular.tocar(qual, 20);
+  await gaveta.tocar(qual, 20);
 }
 /** Ele aberto na gaveta, nos dois temas do celular: os botões todos à vista, e ele acima dos avisos de qualquer aplicativo. */
 async function conferirNaGaveta(nome, botoes) {
@@ -295,8 +297,8 @@ async function conferirNaGaveta(nome, botoes) {
     celular.shell(`cmd uimode night ${noite}`);
     const titulo = await abrirAGaveta(NO_ALTO);
     celular.foto(`o controle no alto, no tema ${tema}`);
-    const tela = celular.tela();
-    conferir(`o controle no tema ${tema}`, titulo.texto === nome && [DO_MEIO, ...botoes.map(botaoDoAlto)].every((qual) => tela.some(qual)), celular.escrito());
+    const tela = gaveta.tela();
+    conferir(`o controle no tema ${tema}`, titulo.texto === nome && [DO_MEIO, ...botoes.map(botaoDoAlto)].every((qual) => tela.some(qual)), gaveta.escrito());
     const outros = tela.filter(({ id }) => id === "android:id/title");
     conferir("ele está acima dos avisos", outros.every(({ alto }) => alto > titulo.embaixo), outros.map(({ texto }) => texto).join(" | "));
   }
@@ -374,8 +376,7 @@ async function parte(nome, fazer) {
   } catch (erro) {
     falhas++;
     dizer("PAROU:", erro);
-    dizer("no celular:", celular.escrito());
-    dizer("cada coisa nele:", celular.tela().filter(({ texto }) => texto).map(({ texto, id }) => `${id.split("/").at(-1)}=${texto}`).join(" | ").slice(0, 3000));
+    dizer("no celular:", gaveta.tela().filter(({ texto }) => texto).map(({ texto, id }) => `${id.split("/").at(-1)}=${texto}`).join(" | ").slice(0, 3000));
     dizer("no alto dele:", JSON.stringify(noAlto()));
     dizer("na página:", portaDoChrome(), await naPagina(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900)).catch((e) => `${e} ${e.cause}`));
     dizer("no servidor:", JSON.stringify(await dono("GET", "ajudante").catch(String)));
@@ -399,6 +400,10 @@ await parte("baixar e instalar pelo Chrome", async () => {
   // O registro de cada um guarda pouco, e o que se quer saber dele, quando algo falha, é de minutos antes.
   for (const qual of [celular, tv]) qual.adb("logcat", "-G", "8M");
   tv.adb("install", "-r", "tocador.apk");
+  celular.adb("push", "leitor.apk", LEITOR);
+  const lido = gaveta.escrito();
+  if (!lido) throw new Error(`o leitor não leu: ${celular.shell(`${gaveta.ler} /sdcard/tela.xml 2>&1; true`)}`);
+  conferir("o leitor da gaveta lê o mesmo que o do Android", [lido, gaveta.escrito()].includes(celular.escrito()), lido);
 
   /* O Quero Ver no Chrome do celular. O Playwright só o deixa pronto: com ele, a página se acha sempre à vista, e não perceberia a volta de outro aplicativo. */
   await estrearOChrome();
@@ -1090,7 +1095,7 @@ if (ligou && TRECHO === "tempo") {
     conferir("nem a olhada de depois do toque o faz piscar", !ditos.includes(true), ditos.join());
     const { ponto } = noTocador();
     celular.foto("em pausa, no alto");
-    tocarSeguido(await celular.achar(botaoDoAlto("Voltar"), 20), 2);
+    tocarSeguido(await gaveta.achar(botaoDoAlto("Voltar"), 20), 2);
     const voltou = Math.max(0, ponto - 60_000);
     await ate("os dois toques no voltar chegaram", () => noTocador().ponto === voltou, 30);
     celular.shell("cmd statusbar collapse");
@@ -1186,10 +1191,10 @@ if (ligou && TRECHO === "alto") {
     const { y } = await abrirAGaveta(NO_ALTO);
     celular.shell(`input swipe 900 ${y} 100 ${y} 250`);
     await esperar(2000);
-    dizer("depois do dedo, ele", celular.tela().some(NO_ALTO) ? "continua lá" : "sumiu");
+    dizer("depois do dedo, ele", gaveta.tela().some(NO_ALTO) ? "continua lá" : "sumiu");
     celular.foto("depois de passar o dedo nele");
     celular.shell("cmd statusbar collapse; sleep 1; input keyevent SLEEP; sleep 3; input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 1; cmd statusbar expand-notifications");
-    await celular.achar(NO_ALTO, 20);
+    await gaveta.achar(NO_ALTO, 20);
     conferir("ele está lá", oAlto(/^Receita de bolo, /)(), JSON.stringify(noAlto()));
     celular.foto("de volta com a tela acesa");
     celular.shell("cmd statusbar collapse");
@@ -1219,7 +1224,7 @@ if (ligou && TRECHO === "alto") {
     celular.shell("input keyevent WAKEUP");
     await esperar(3000);
     celular.foto("na tela bloqueada");
-    conferir("está na tela bloqueada", celular.tela().some(NO_ALTO), celular.escrito());
+    conferir("está na tela bloqueada", gaveta.tela().some(NO_ALTO), gaveta.escrito());
     celular.shell("wm dismiss-keyguard");
     await esperar(1500);
     await abrirAGaveta(NO_ALTO);

@@ -55,6 +55,7 @@ jobs:
           # A dos comandos atende pelo endereço de rede da TV, e não pelo de dentro dela.
           adb -s emulator-5560 emu redir add tcp:6466:6466
           bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/tocador tocador.apk 2>&1 | tail -3
+          bash quero_ver/ajudante/montar.sh quero_ver/ajudante/testes/leitor leitor.apk 2>&1 | tail -3
           # Quatro versões com a mesma assinatura: ele se troca sozinho pela seguinte. Na prova da troca, a segunda pede uma permissão que a
           # primeira não pedia, a do nome do Wi-Fi.
           cp -r quero_ver/ajudante sem-permissao

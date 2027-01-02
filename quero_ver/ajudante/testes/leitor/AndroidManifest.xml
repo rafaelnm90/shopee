@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O leitor de tela dos testes, que não se instala: o app_process do Android o roda de onde estiver. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="quero.ver.leitor">
+    <application android:label="Leitor de tela dos testes" />
+</manifest>

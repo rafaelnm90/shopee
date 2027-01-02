@@ -1,6 +1,6 @@
 #!/bin/bash
-# Monta um aplicativo de Android sem Gradle, com as ferramentas do Android SDK: o ajudante, desta pasta, ou o tocador dos
-# testes. Uso: bash montar.sh PASTA SAIDA.apk [VERSAO]
+# Monta um aplicativo de Android sem Gradle, com as ferramentas do Android SDK: o ajudante, desta pasta, ou o tocador e o leitor
+# dos testes. Uso: bash montar.sh PASTA SAIDA.apk [VERSAO]
 #
 # No GitHub, as ferramentas são as do SDK que já vem na máquina. Fora dele, as do apt (aapt2, apksigner, zipalign), com o
 # android.jar em ANDROID_JAR, o framework-res.apk do pacote android-framework-res em ANDROID_RES e o r8.jar, que tem o d8, em
