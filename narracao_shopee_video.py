@@ -64,7 +64,7 @@ IDIOMA = "pt-br"
 VOZES = (("mulher", "pf_dora"), ("homem", "pm_alex"))
 FRASE_DO_TESTE = "Teste da voz para os vídeos da Shopee."
 
-AMOSTRAS, AMOSTRAS_DA_FALA = 3, 8
+AMOSTRAS, AMOSTRAS_DA_FALA = 3, 6
 # Quantos vídeos da fonte o robô olha até achar as 3 amostras (cada um passa pelo reconhecimento de voz).
 VIDEOS_OLHADOS = 20
 DURACAO_MINIMA, DURACAO_MAXIMA = 6.0, 45.0
@@ -143,15 +143,15 @@ fala em casa. Não é comercial nem descrição de anúncio.
 Escreva frases curtas, de umas {por_frase} palavras cada:
 1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda. É uma cena de verdade, do dia dela, que se entende na
 primeira vez: nunca a brincadeira de dentro de um brinquedo (para um avião de brinquedo, a cena é a criança em casa sem ter o que
-fazer, e não o embarque do voo), nem uma piada que precisa de explicação;
+fazer, e não o embarque do voo), nem uma piada que precisa de explicação. Escolha uma que sirva para o vídeo inteiro: cada coisa
+que ele mostra ajuda nessa mesma cena;
 2. "incomodo", o problema: o que chateia nessa cena, sem exagerar e sem dizer "o problema é";
 3. "partes", a solução: {partes} partes, cada uma de uma coisa diferente que o vídeo mostra, na ordem em que aparece, do começo
 ao fim dele. Em cada uma, nesta ordem: em "de" e "ate", de que segundo a que segundo do vídeo aquilo fica na tela; em "mostra",
-o que está na imagem; em "muda", no que aquilo ajuda a outra no dia dela; em "momento", a hora do dia dela em que falta
-justamente isso, numa frase como a da "cena" e sem falar do produto; em "fala", o que a amiga diz nessa hora, e que é a resposta
-do "momento"; e, em "responde", true quando a "fala" também é a resposta da "cena" do começo, e false quando não é. A outra já
-está vendo a imagem: a "fala" conta o que muda, e nunca descreve. Nada de "tem", "traz", "mostra" ou "aparece" na "fala". Num
-vídeo curto não cabem todas as partes, e a voz pode abrir com o "momento" de uma delas no lugar da "cena".
+o que está na imagem; em "muda", no que aquilo ajuda a outra no dia dela; e, em "fala", o que a amiga diz nessa hora. A outra já
+está vendo a imagem: a "fala" conta o que muda, e nunca descreve. Nada de "tem", "traz", "mostra" ou "aparece" na "fala".
+Cada "fala" responde à "cena" por conta própria: no vídeo curto só cabe uma delas, e qualquer uma, dita logo depois da cena e
+sem as outras, tem de fazer sentido. Por isso, nenhuma começa com "E", "Aí", "Depois" ou "Também".
 
 Um exemplo do jeito de falar, de outro produto ({produto_do_exemplo}):
 {exemplo}
@@ -177,78 +177,68 @@ Diretrizes da Shopee Vídeo:
 {diretrizes}
 
 Responda só com um JSON:
-{{"cena": "...", "incomodo": "...", "partes": [{{"de": 0, "ate": 0, "mostra": "...", "muda": "...", "momento": "...", "fala": "...",
-"responde": true}}]}}"""
+{{"cena": "...", "incomodo": "...", "partes": [{{"de": 0, "ate": 0, "mostra": "...", "muda": "...", "fala": "..."}}]}}"""
 
 # O jeito de falar, num exemplo inteiro por pedido: só com as regras, a fala saía como anúncio ("a palmilha texturizada acomoda
 # bem os pés a cada passo dado"). O servidor sorteia o exemplo, nunca o do vídeo anterior nem o de um produto parecido com o
 # do vídeo: com o mesmo em todo pedido, as quatro falas das amostras de 24/12/2026 começaram com "Sabe aquele".
-# (o produto, a cena, o incômodo, ((o que a imagem mostra, no que ajuda, o momento em que falta isso, o que a amiga diz, se responde à cena),
-# ...))
+# Cada frase responde à cena do exemplo sozinha, sem as outras: até 01/01/2027, elas vinham emendadas ("E a gaveta volta a fechar",
+# "Depois é só apertar aqui"), a IA escrevia do mesmo jeito, e, no vídeo curto, caía a que respondia à cena: 4 dos 9 vídeos narrados
+# daquele dia saíram com uma frase solta ("Imagina guardar comida na geladeira e ficar tudo misturado. O material liso facilita a
+# limpeza no dia a dia.").
+# Decisão do Claude pela P449 1 (01/01/2027): DECISOES.md, Shopee Vídeo.
+# (o produto, a cena, o incômodo, ((o que a imagem mostra, no que ajuda, o que a amiga diz), ...))
 EXEMPLOS_DA_VOZ = (
     ("um organizador de gaveta", "Sabe aquela gaveta que você abre e já desiste?",
      "Você procura a colher e acha o abridor, o pregador e até a vela de aniversário.",
-     (("seis divisórias", "acha a colher sem procurar", "Quem nunca revirou a gaveta inteira atrás de uma colher?",
-       "Aqui cada coisa fica no seu canto, e você acha de primeira.", True),
-      ("a mão muda uma divisória de lugar", "guarda o que é comprido", "A concha nunca cabe em gaveta nenhuma.",
-       "Dá pra mudar o tamanho dos espaços, então cabe até a concha.", False),
-      ("a gaveta fecha", "não emperra mais", "Toda casa tem uma gaveta que só fecha no empurrão.",
-       "E a gaveta volta a fechar, sem ninguém empurrar com o joelho.", True))),
+     (("seis divisórias", "acha a colher sem procurar", "Aqui cada coisa fica no seu canto, e você acha de primeira."),
+      ("a mão muda uma divisória de lugar", "guarda o que é comprido",
+       "Dá pra mudar o tamanho dos espaços, e nem a concha fica solta no meio."),
+      ("a gaveta fecha", "não emperra mais", "Com tudo no lugar, ela fecha sem ninguém empurrar com o joelho."))),
     ("um escorredor de louça que abre em cima da pia", "Toda vez que você lava a louça, falta lugar pra secar.",
-     "Aí o prato fica empilhado no pano, pingando na pia inteira.",
-     (("as barras abrem por cima da cuba", "a pia não fica molhada", "Você seca a pia, e ela já está molhada de novo.",
-       "Esse abre em cima da própria pia, e a água já cai no ralo.", True),
-      ("uma mão põe pratos, copos e folhas", "resolve mais de uma coisa", "Louça de um lado, salada do outro, e a pia acabou.",
-       "Vai o prato, vai o copo e ainda a salada que você acabou de lavar.", True),
-      ("ele é enrolado e guardado", "não ocupa lugar", "Numa cozinha pequena, não sobra lugar pra mais nada.",
-       "Secou tudo, é só enrolar e guardar na gaveta.", False))),
-    ("uma luz sem fio com sensor", "Quem nunca bateu o dedinho na quina da cama de madrugada?",
+     "O prato fica empilhado no pano, pingando na pia inteira.",
+     (("as barras abrem por cima da cuba", "a pia não fica molhada",
+       "Esse abre em cima da própria pia, e a água já cai no ralo."),
+      ("uma mão põe pratos, copos e folhas", "resolve mais de uma coisa",
+       "Cabe o prato, o copo e ainda a salada que você acabou de lavar."),
+      ("ele é enrolado e guardado", "não ocupa lugar", "Você enrola e guarda na gaveta, e a pia volta a ter espaço."))),
+    ("uma luz sem fio com sensor", "Quem nunca andou no escuro de madrugada com medo de bater o dedinho?",
      "Você não quer acender a luz do quarto e acordar todo mundo.",
-     (("a luz acende quando a mão passa", "não procura o interruptor no escuro", "Achar o interruptor no escuro é uma briga toda noite.",
-       "Essa acende sozinha quando você passa e apaga quando você sai.", True),
-      ("ela é colada na parede", "não precisa de eletricista", "Você quer mais uma luz em casa, mas não quer furar a parede.",
-       "É só colar na parede, sem furo e sem fio aparecendo.", False),
-      ("ela ilumina o armário", "acha a roupa cedo", "De manhã cedo, você sempre pega a blusa errada.",
-       "No armário, então, acabou a caça à blusa no escuro.", False))),
+     (("a luz acende quando a mão passa", "não procura o interruptor no escuro",
+       "Essa acende sozinha quando você passa e apaga quando você sai."),
+      ("ela é colada na parede", "ilumina o caminho", "É só colar no corredor, que o caminho até o banheiro fica claro."),
+      ("ela ilumina o armário", "acha a roupa cedo", "Até a blusa no armário você acha sem acordar ninguém."))),
     ("uma escova que tira pelo de sofá", "Se você tem bichinho em casa, já sabe como fica o sofá.",
      "A visita senta e levanta com a calça cheia de pelo.",
-     (("a escova passa no sofá", "limpa rápido", "Você limpa o sofá, e no dia seguinte tem pelo de novo.",
-       "Passa uma vez, e olha o tanto de pelo que vem.", True),
-      ("um botão solta o pelo", "não suja a mão", "Tirar o pelo da escova com a mão dá uma agonia.",
-       "Depois é só apertar aqui, que ela solta tudo no lixo.", False),
-      ("ela limpa a cama e o carro", "uma só resolve a casa toda", "O pelo nunca fica só no sofá, né?",
-       "Vai no sofá, na cama e até no banco do carro.", True))),
+     (("a escova passa no sofá", "limpa rápido", "Passa uma vez, e olha o tanto de pelo que vem."),
+      ("um botão solta o pelo", "não suja a mão", "Um aperto no botão, e o pelo vai pro lixo sem grudar na mão."),
+      ("ela limpa a cama e o carro", "uma só resolve a casa toda", "Vai no sofá, na cama e até no banco do carro."))),
     ("uma garrafa de água com as horas marcadas", "Olha o que eu achei pra quem esquece de beber água.",
      "O copo fica longe, e, quando você lembra, já é de noite.",
-     (("as horas marcadas na garrafa", "sabe se está bebendo pouco", "Chega a noite, e você nem sabe quanta água bebeu.",
-       "Você bate o olho e já sabe quanto falta beber até o almoço.", True),
-      ("o canudo na tampa", "bebe sem parar o que faz", "No meio da correria, ninguém para pra abrir garrafa.",
-       "Pelo canudo, dá pra beber até com a mão ocupada.", False),
-      ("a alça", "leva pra todo lado", "Garrafa grande nunca cabe dentro da bolsa.", "E, com essa alça, ela vai pendurada na bolsa.", False))),
+     (("as horas marcadas na garrafa", "sabe se está bebendo pouco",
+       "Você bate o olho e já sabe quanto falta beber até o almoço."),
+      ("o canudo na tampa", "bebe sem parar o que faz", "Pelo canudo, dá pra beber sem parar o que está fazendo."),
+      ("a alça", "leva pra todo lado", "Pendurada na bolsa, ela fica na sua frente o dia inteiro."))),
     ("um varal de chão com rodinhas", "Imagina lavar a roupa, começar a chover e não ter onde pendurar.",
      "Vira camiseta na cadeira, meia no box e toalha na porta.",
-     (("as abas abrem dos dois lados", "pendura roupa grande", "Lençol lavado sempre toma o varal inteiro.",
-       "Com as duas abas abertas, sobra lugar até pro lençol.", True),
-      ("ele anda nas rodinhas", "muda de lugar sem carregar", "O sol muda de lugar, e a roupa fica na sombra.",
-       "Abriu o sol, você empurra ele até a janela.", False),
-      ("ele fica fechado atrás da porta", "não atrapalha a passagem", "Varal aberto no meio da sala atrapalha todo mundo.",
-       "Secou, é só fechar, que ele some atrás da porta.", False))),
+     (("as abas abrem dos dois lados", "pendura roupa grande", "Com as duas abas abertas, sobra lugar até pro lençol."),
+      ("ele anda nas rodinhas", "muda de lugar sem carregar", "Abriu o sol, você empurra ele até a janela."),
+      ("ele fica fechado atrás da porta", "não atrapalha a passagem",
+       "Ele mora atrás da porta e só sai de lá quando a chuva aparece."))),
     ("um jogo de potes que encaixam", "Eu não sabia que dava pra guardar pote desse jeito.",
      "Em casa, a tampa sempre some bem na hora de guardar a comida.",
-     (("um pote entra no outro", "libera o armário", "Você abre o armário, e cai pote pra todo lado.",
-       "Um entra dentro do outro, e sobra espaço no armário.", True),
-      ("a tampa fecha com quatro travas", "fecha sem força", "Tampa frouxa na mochila é molho derramado na certa.",
-       "A tampa fecha dos quatro lados, e você ouve o clique.", False),
-      ("os potes na geladeira", "acha a comida sem abrir nada", "Sabe quando você abre três potes até achar o arroz?",
-       "Na geladeira, você acha a sobra do almoço sem abrir um por um.", False))),
+     (("um pote entra no outro", "libera o armário", "Um entra dentro do outro, e sobra espaço no armário."),
+      ("a tampa fecha com quatro travas", "não perde a tampa", "Cada um já fica com a tampa dele, e ninguém caça nada na hora da janta."),
+      ("os potes na geladeira", "acha a comida sem abrir nada",
+       "Na geladeira, você acha a sobra do almoço sem abrir um por um."))),
 )
 
 # O fim do pedido quando, da fala de antes, serve menos do que o vídeo pede (escrever_a_fala).
 PEDIDO_DE_NOVO = """
 
 Você já escreveu uma vez, e a fala ficou curta: servem {servem} palavras, e cabem {palavras}.{silencios}{erradas}
-Escreva tudo de novo, com {partes} partes diferentes: cada "fala" conta o que muda no dia da outra, ou um momento em que o
-produto ajuda, sem descrever a imagem, sem repetir e sem inventar nada."""
+Escreva tudo de novo, com {partes} partes diferentes: cada "fala" responde à "cena" e conta o que muda no dia da outra, ou um
+momento em que o produto ajuda, sem descrever a imagem, sem repetir e sem inventar nada."""
 
 # --- O que a voz não diz ---
 # O pedido já proíbe, e mesmo assim a narração de uma amostra de 24/12/2026 disse que o chinelo "massageia e garante bem-estar",
@@ -296,9 +286,8 @@ _APONTA = re.compile(r"\b(?:aqui|ali|ness[ea]s?|nest[ea]s?|cor(?:es)?|bran[cq]\w
                      re.I)
 
 # Uma parte da fala: o que a voz diz, de que segundo a que segundo aquilo fica na tela (None sem a resposta da IA) e se ela só faz
-# sentido com aquilo na tela (_com_a_imagem), como a que aponta (_APONTA); o momento do dia da outra em que falta aquilo, que abre a fala
-# quando ela é a 1ª e não responde à cena (responde False; None sem a resposta da IA).
-Parte = namedtuple("Parte", "fala de ate so_ali momento responde", defaults=(None, None, False, "", None))
+# sentido com aquilo na tela (_com_a_imagem), como a que aponta (_APONTA).
+Parte = namedtuple("Parte", "fala de ate so_ali", defaults=(None, None, False))
 PROCESSO_DA_FALA = "edição do vídeo: fala da narração"
 FALA_CERTA, FALA_ESCOLHIDA, FALA_REFEITA = "todas servem", "sem as que não servem", "pedida de novo"
 
@@ -335,7 +324,7 @@ def _frases_dos_exemplos():
     """As frases dos EXEMPLOS_DA_VOZ, sem acento nem pontuação: a fala do vídeo nunca é uma delas."""
     import edicao_video
     return {" ".join(edicao_video._sem_acento(frase)) for _produto_dele, cena, incomodo, partes in EXEMPLOS_DA_VOZ
-            for frase in (cena, incomodo, *(dita for parte in partes for dita in parte[2:4]))}
+            for frase in (cena, incomodo, *(parte[-1] for parte in partes))}
 
 
 def por_que_a_voz_nao_diz(frase, nome=""):
@@ -388,51 +377,32 @@ def _na_hora(abre, partes, palavras, duracao):
     return ditas
 
 
-# A fala sem nada antes não começa por "E a gaveta volta a fechar" nem por "O papel alumínio também encaixa".
-_SOBRA_SEM_NADA_ANTES = re.compile(r"^(?:e|a[íi]|depois|al[ée]m disso),?\s+|\btamb[ée]m\s+", re.I)
-
-
 def montar_a_fala(escrita, nome, palavras, duracao, so_as_boas=False):
     """
     A fala do vídeo de `duracao` s, com até `palavras` palavras (e a FOLGA_DAS_PALAVRAS), em [Parte], das frases que a IA
     escreveu (escrita: frases_da_resposta), na ordem delas e com a CHAMADA_DA_VOZ no fim: a cena, o incômodo e as partes que
     servem, cada uma na hora dela (_na_hora). As que só soam mal entram quando as boas não bastam (_basta; menos com
-    so_as_boas); as PROIBIDAS, nunca. No vídeo curto, em que não caberia nenhuma parte, saem o incômodo e, depois, a cena. Quando a 1ª
-    parte que sobra não responde à cena, a fala abre com o momento dela (_pelo_momento). [] sem uma parte que sirva.
+    so_as_boas); as PROIBIDAS, nunca. No vídeo curto, em que não caberia nenhuma parte, saem o incômodo e, depois, a cena. []
+    sem uma parte que sirva.
     """
     cena, incomodo, partes = escrita
     conferidas = [(parte, por_que_a_voz_nao_diz(parte.fala, nome)) for parte in partes]
-    todas = [parte for parte, porque in conferidas if porque not in PROIBIDAS]
     boas = [parte for parte, porque in conferidas if not porque]
-
-    def montada(abre, das_boas, de_todas):
-        faladas = [Parte(frase) for frase in abre]
-        fala = [*faladas, *_na_hora(abre, das_boas, palavras, duracao), Parte(CHAMADA_DA_VOZ)]
-        if not so_as_boas and not _basta(fala, palavras, duracao):
-            outra = [*faladas, *_na_hora(abre, de_todas, palavras, duracao), Parte(CHAMADA_DA_VOZ)]
-            fala = max(fala, outra, key=lambda uma: _quanto_enche(uma, duracao))
-        return fala if len(fala) > len(abre) + 1 else []
-
+    todas = [parte for parte, porque in conferidas if porque not in PROIBIDAS]
     for abre in ([cena, incomodo], [cena], []):
         abre = [frase for frase in abre if frase and por_que_a_voz_nao_diz(frase, nome) not in PROIBIDAS]
-        fala = montada(abre, boas, todas)
-        if not fala:
-            continue
-        primeira = fala[len(abre)]
-        if abre and primeira.responde is not False:
-            return fala
-        # A cena fala de uma coisa e a 1ª frase, de outra, ou nenhuma cena coube: a fala abre com o momento em que falta o que a frase traz.
-        resto = todas[todas.index(primeira):]
-        com_o_dela = montada([primeira.momento], [parte for parte in resto if parte in boas], resto) if _abre_bem(primeira, nome) else []
-        if com_o_dela and com_o_dela[1] == primeira:
-            return com_o_dela
-        return fala if abre else [_sem_nada_antes(primeira, nome), *fala[1:]]
+        faladas = [Parte(frase) for frase in abre]
+        fala = [*faladas, *_na_hora(abre, boas, palavras, duracao), Parte(CHAMADA_DA_VOZ)]
+        if not so_as_boas and not _basta(fala, palavras, duracao):
+            outra = [*faladas, *_na_hora(abre, todas, palavras, duracao), Parte(CHAMADA_DA_VOZ)]
+            fala = max(fala, outra, key=lambda uma: _quanto_enche(uma, duracao))
+        if len(fala) > len(abre) + 1:
+            return fala if abre else [_sem_nada_antes(fala[0], nome), *fala[1:]]
     return []
 
 
-def _abre_bem(parte, nome):
-    """O momento da parte serve para abrir a fala: a voz o diz e ele não aponta para a tela, que ainda mostra outra coisa."""
-    return bool(parte.momento) and not por_que_a_voz_nao_diz(parte.momento, nome) and not _APONTA.search(parte.momento)
+# A fala que começa direto numa parte não diz "E a gaveta volta a fechar" nem "O papel alumínio também encaixa" (01/01/2027).
+_SOBRA_SEM_NADA_ANTES = re.compile(r"^(?:e|a[íi]|depois|al[ée]m disso),?\s+|\btamb[ée]m\s+", re.I)
 
 
 def _sem_nada_antes(parte, nome):
@@ -794,8 +764,7 @@ def frases_da_resposta(resposta):
     if dados:
         brutas = dados.get("partes") if isinstance(dados.get("partes"), list) else []
         brutas = [bruta if isinstance(bruta, dict) else {"fala": bruta} for bruta in brutas]
-        partes = [Parte(_sem_a_chamada(bruta.get("fala")), _segundo(bruta.get("de")), _segundo(bruta.get("ate")), False,
-                        _sem_a_chamada(bruta.get("momento")), bruta["responde"] if isinstance(bruta.get("responde"), bool) else None)
+        partes = [Parte(_sem_a_chamada(bruta.get("fala")), _segundo(bruta.get("de")), _segundo(bruta.get("ate")))
                   for bruta in brutas]
         cena, incomodo = _sem_a_chamada(dados.get("cena")), _sem_a_chamada(dados.get("incomodo"))
     else:
@@ -835,8 +804,7 @@ def exemplo_da_vez(nome=""):
     escolhido = db.atualizar_config(CHAVE_DA_VEZ, sortear) or random.choice(servem or EXEMPLOS_DA_VOZ)[0]
     produto, cena, incomodo, partes = next(exemplo for exemplo in EXEMPLOS_DA_VOZ if exemplo[0] == escolhido)
     return produto, json.dumps({"cena": cena, "incomodo": incomodo,
-                                "partes": [{"de": 8 + 5 * i, "ate": 13 + 5 * i,
-                                            **dict(zip(("mostra", "muda", "momento", "fala", "responde"), parte))}
+                                "partes": [{"de": 8 + 5 * i, "ate": 13 + 5 * i, **dict(zip(("mostra", "muda", "fala"), parte))}
                                            for i, parte in enumerate(partes)]}, ensure_ascii=False)
 
 
@@ -919,17 +887,16 @@ def escrever_a_fala(video, nome, duracao, palavras):
 PROCESSO_DA_IMAGEM = "edição do vídeo: fala conferida com a imagem"
 PROMPT_DA_IMAGEM = (
     "As imagens são de um vídeo do produto \"{nome}\", narrado por uma amiga que mostra um achado para a outra. Cada uma tem um "
-    "número em cima e mostra dois momentos seguidos, enquanto ela diz a frase daquele número. As frases:\n{frases}\n\n"
+    "número em cima e mostra dois momentos seguidos, enquanto ela diz a frase daquele número.{comeco} As frases:\n{frases}\n\n"
     "Faça um número de cada vez. Primeiro, em \"na_imagem\", diga o que se vê na imagem dele: o item, a cor, a parte do produto e "
     "o que a mão ou a pessoa faz. Só depois compare com a frase. \"combina\": false quando ela fala de um item, uma cor, uma parte "
     "ou uma ação que não está em \"na_imagem\"; true quando está, e também quando fala do produto inteiro ou do dia a dia. "
     "\"so_ali\": true quando ela só faz sentido com aquilo na tela (fala de um item do kit, de uma cor ou de um movimento); false "
     "quando serve em qualquer hora do vídeo. Quando \"combina\" for false, escreva em \"outra\" a frase certa para essa imagem, do "
-    "mesmo tamanho e no mesmo jeito de falar, que conte no que aquilo ajuda a outra no dia dela, sem descrever a imagem e sem "
-    "prometer saúde, resultado no corpo ou que o produto dura; sem preço nem marca; e, em \"momento\", a hora do dia dela em que falta "
-    "justamente isso, numa frase curta que a \"outra\" responde, sem falar do produto.\n\nResponda só com um JSON: {{\"textos\": "
-    "[{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"so_ali\": true ou false, \"outra\": \"\", "
-    "\"momento\": \"\"}}]}}, com um item para cada número.")
+    "mesmo tamanho e no mesmo jeito de falar, que{responde} conte no que aquilo ajuda a outra no dia dela, sem descrever a imagem e sem "
+    "prometer saúde, resultado no corpo ou que o produto dura; sem preço nem marca.\n\nResponda só com um JSON: {{\"textos\": "
+    "[{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"so_ali\": true ou false, \"outra\": \"\"}}]}}, com um item "
+    "para cada número.")
 
 
 def _com_a_imagem(video, nome, escrita, duracao):
@@ -945,7 +912,10 @@ def _com_a_imagem(video, nome, escrita, duracao):
         return escrita
     frases = "\n".join(f'{i}. "{parte.fala}"' for i, parte in enumerate(com_hora, 1))
     respostas = estilos_da_edicao.ver_as_imagens(video, [(parte.de, parte.ate) for parte in com_hora], duracao,
-                                                 PROMPT_DA_IMAGEM.format(nome=nome or "o produto do vídeo", frases=frases))
+                                                 PROMPT_DA_IMAGEM.format(
+                                                     nome=nome or "o produto do vídeo", frases=frases,
+                                                     comeco=f' Ela começa a conversa assim: "{cena}"' if cena else "",
+                                                     responde=" responda a esse começo, mesmo sem as outras frases, e" if cena else ""))
     if not respostas:
         registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, "sem a conferência",
                                      "sem os quadros" if respostas is None else "sem a resposta da IA", ok=None)
@@ -959,9 +929,7 @@ def _com_a_imagem(video, nome, escrita, duracao):
             continue
         outra = _sem_a_chamada(resposta.get("outra"))
         if outra and not por_que_a_voz_nao_diz(outra, nome) and outra not in (feita.fala for feita in (*partes, *certas)):
-            # A cena não foi escrita para a frase nova: sendo a 1ª, ela abre com o momento dela.
-            momento = _sem_a_chamada(resposta.get("momento"))
-            certas.append(parte._replace(fala=outra, so_ali=True, momento=momento, responde=False if momento else None))
+            certas.append(parte._replace(fala=outra, so_ali=True))
             trocadas += 1
         else:
             tiradas += 1
@@ -977,29 +945,10 @@ def _revisada(escrita):
     """
     import edicao_video
     cena, incomodo, partes = escrita
-    frases = [{"fala": frase} for frase in (cena, incomodo, *(frase for parte in partes for frase in (parte.fala, parte.momento)))]
+    frases = [{"fala": frase} for frase in (cena, incomodo, *(parte.fala for parte in partes))]
     edicao_video.revisar_lugares([(frase, "fala", len(frase["fala"]) + 12) for frase in frases if frase["fala"]])
-    cena, incomodo, *das_partes = (frase["fala"] for frase in frases)
-    return cena, incomodo, [parte._replace(fala=fala, momento=momento)
-                            for parte, fala, momento in zip(partes, das_partes[::2], das_partes[1::2])]
-
-
-# Como a fala abre, no registro: pela cena do vídeo inteiro, pelo momento da 1ª frase que sobrou (montar_a_fala) ou por uma frase da imagem.
-# Em 4 dos 9 vídeos narrados de 01/01/2027, a 1ª frase que sobrou não respondia à cena ("Imagina guardar comida na geladeira e ficar tudo
-# misturado. O material liso facilita a limpeza no dia a dia."). Pedir à IA que ligasse a fala depois de montada não deu certo: na prova da
-# noite, ela ligou 2 das 4 soltas e, noutra versão, 1, estragando 2 das 3 boas. Agora cada parte nasce com o momento dela, no mesmo pedido.
-# Decisão do Claude pela P449 1 (01/01/2027): DECISOES.md, Shopee Vídeo.
-PROCESSO_DO_COMECO = "edição do vídeo: começo da narração"
-PELA_CENA, PELO_MOMENTO, SEM_A_CENA = "pela cena", "pelo momento da 1ª frase", "sem a cena"
-
-
-def como_abre(fala, escrita):
-    """PELA_CENA, PELO_MOMENTO ou SEM_A_CENA, da fala montada (montar_a_fala) com a escrita (frases_da_resposta)."""
-    cena, incomodo, partes = escrita
-    primeira = fala[0].fala if fala else ""
-    if primeira and primeira in (cena, incomodo):
-        return PELA_CENA
-    return PELO_MOMENTO if primeira and primeira in {parte.momento for parte in partes} else SEM_A_CENA
+    cena, incomodo, *faladas = (frase["fala"] for frase in frases)
+    return cena, incomodo, [parte._replace(fala=fala) for parte, fala in zip(partes, faladas)]
 
 
 def roteiro_do_tamanho(video, nome, duracao, palavras, diario=None):
@@ -1016,17 +965,29 @@ def _para_o_caderno(escrita):
     return {"cena": cena, "incomodo": incomodo, "partes": [parte._asdict() for parte in partes]}
 
 
+def _a_do_ar():
+    """Este módulo como está no ar (a pasta do projeto), quando a amostra roda com o código de um ramo, na .ensaio; senão, None."""
+    no_ar = os.path.abspath(os.path.basename(__file__))
+    if no_ar == os.path.abspath(__file__) or not os.path.exists(no_ar):
+        return None
+    receita = importlib.util.spec_from_file_location("narracao_no_ar", no_ar)
+    modulo = importlib.util.module_from_spec(receita)
+    receita.loader.exec_module(modulo)
+    return modulo
+
+
 def amostras_da_fala(quantas=""):
     """
     No servidor (video_ia.yml, textos-amostras com "voz" ou "voz:N"): a fala dos próximos N vídeos sem fala da fonte, num caso do Claude
-    (casos_robo), como ela era montada até 01/01/2027 e como é agora, com a mesma resposta da IA. Nada é narrado nem mandado a ninguém, e o
-    log só tem números.
+    (casos_robo): a do código que está no ar (_a_do_ar) e a deste, uma ao lado da outra. Nada é narrado nem mandado a ninguém, e o log só
+    tem números.
     """
     import casos_robo
     pasta = casos_robo.guardar(None, "voz", "amostra", "a fala da narração, para o Claude ver")
     if not pasta:
         print("O caso não abriu")
         return 1
+    versoes = [(rotulo, modulo) for rotulo, modulo in (("no ar", _a_do_ar()), ("agora", sys.modules[__name__])) if modulo]
     feitas = []
     for _id, arquivo, link, _legenda in _candidatos():
         if len(feitas) >= int(quantas or AMOSTRAS_DA_FALA):
@@ -1038,18 +999,17 @@ def amostras_da_fala(quantas=""):
         if not produto:
             continue
         nome, palavras = produto[0], palavras_que_cabem(duracao)
-        escrita = escrever_a_fala(arquivo, nome, duracao, palavras)
-        sem_os_momentos = (*escrita[:2], [parte._replace(momento="", responde=None) for parte in escrita[2]])
-        agora = montar_a_fala(escrita, nome, palavras, duracao)
-        feitas.append({"produto": nome, "duracao": round(duracao, 1), "escrita": _para_o_caderno(escrita),
-                       "antes": texto_da_fala(montar_a_fala(sem_os_momentos, nome, palavras, duracao)), "agora": texto_da_fala(agora),
-                       "abre": como_abre(agora, escrita) if agora else "sem a fala"})
+        feita = {"produto": nome, "duracao": round(duracao, 1)}
+        for rotulo, modulo in versoes:
+            escrita = modulo.escrever_a_fala(arquivo, nome, duracao, palavras)
+            feita[rotulo] = {"fala": modulo.texto_da_fala(modulo.montar_a_fala(escrita, nome, palavras, duracao)),
+                             "escrita": _para_o_caderno(escrita)}
+        feitas.append(feita)
         videos.folha_de_quadros(arquivo, os.path.join(pasta, f"voz_{len(feitas)}.jpg"))
     with open(os.path.join(pasta, "falas.json"), "w", encoding="utf-8") as saida:
         json.dump(feitas, saida, ensure_ascii=False, indent=1)
-    abrem = [feita["abre"] for feita in feitas]
-    print(f"Fala da narração: {len(feitas)} vídeo(s); " + "; ".join(f"{como}: {abrem.count(como)}" for como in sorted(set(abrem)))
-          + f"; mudaram: {sum(feita['antes'] != feita['agora'] for feita in feitas)}")
+    print(f"Fala da narração: {len(feitas)} vídeo(s); " + "; ".join(
+        f"{rotulo}: {sum(1 for feita in feitas if feita[rotulo]['fala'])} com a fala" for rotulo, _modulo in versoes))
     return 0 if feitas else 1
 
 
@@ -1122,7 +1082,6 @@ def _falas_que_cabem(kokoro, vozes, video, nome, duracao, pasta, etapas=None, di
                 segundos = falar(kokoro, lida, voz, wav, velocidade)
             gravadas.append((rotulo, wav, segundos, velocidade))
         else:
-            registro_processos.registrar("shopee_video", PROCESSO_DO_COMECO, como_abre(fala, escrita), ok=None)
             return fala, gravadas, ""
         # A fala não coube nem lida mais rápido: vai com menos frases, na medida do que coube.
         cabe = tempo_para_a_voz(duracao) * VELOCIDADE_MAXIMA

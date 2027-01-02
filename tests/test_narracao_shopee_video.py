@@ -394,118 +394,79 @@ def test_com_frases_que_bastam_a_ia_nao_e_chamada_de_novo(monkeypatch):
     assert narracao.roteiro_do_tamanho("v.mp4", "Chinelo", 24.0, 55) == "" and len(pedidos) == 1
 
 
-# --- A fala abre com uma cena que a 1ª frase responde (01/01/2027) ---
+# --- Cada frase da voz responde à cena do começo (01/01/2027) ---
 
 POTES = "Imagina guardar comida na geladeira e ficar tudo misturado."
-DE_LAVAR = "Sabe quando a gordura do pote não sai nem com esponja?"
-LISO = narracao.Parte("Esse é liso, você passa uma água e pronto.", 4, 9, False, DE_LAVAR, False)
-NO_LUGAR = narracao.Parte("Cada comida fica no pote dela, e você acha de primeira.", 1, 4, False, "Você abre três potes até achar o arroz.", True)
 
 
-def _falas(escrita, duracao=12.0, nome="Kit 10 Marmitas"):
-    return [parte.fala for parte in narracao.montar_a_fala(escrita, nome, narracao.palavras_que_cabem(duracao), duracao)]
+def test_o_pedido_e_os_exemplos_tem_frases_que_respondem_a_cena_sozinhas():
+    # Num vídeo de 01/01/2027, caiu a frase que respondia à geladeira bagunçada, e a voz emendou nela a da louça. Os exemplos do pedido
+    # ensinavam assim: "E a gaveta volta a fechar, sem ninguém empurrar com o joelho", "Depois é só apertar aqui".
+    pedido = narracao.PROMPT_DO_ROTEIRO
+    assert 'Cada "fala" responde à "cena" por conta própria' in pedido and "sirva para o vídeo inteiro" in pedido
+    for produto, _cena, _incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
+        for _mostra, _muda, fala in partes:
+            assert narracao._sem_nada_antes(narracao.Parte(fala), produto).fala == fala, fala
 
 
-def test_a_fala_abre_com_a_cena_so_quando_a_1a_frase_responde_a_ela():
-    # A narração de um vídeo de 01/01/2027: caiu a frase que respondia à geladeira bagunçada, e a voz emendou nela a da louça.
-    assert _falas((POTES, "", [NO_LUGAR, LISO]))[:2] == [POTES, NO_LUGAR.fala]
-    fala = narracao.montar_a_fala((POTES, "", [LISO]), "Kit 10 Marmitas", 27, 12.0)
-    assert fala == [narracao.Parte(DE_LAVAR), LISO, narracao.Parte(CHAMADA)]            # a frase da imagem segue na hora dela
-    # Com o incômodo também, os dois saem: eles são da cena de antes.
-    assert _falas((POTES, "Você abre três potes até achar o arroz.", [LISO]), 20.0) == [DE_LAVAR, LISO.fala, CHAMADA]
-    # A resposta da IA sem o "responde" e sem o "momento" monta a fala como antes.
-    assert _falas((POTES, "", [LISO._replace(momento="", responde=None)])) == [POTES, LISO.fala, CHAMADA]
-
-
-@pytest.mark.parametrize("momento", [
-    "", "Comprei um pote que nunca fica limpo.", "Sabe quando o pote daqui fica com essa cor laranja?",
-    "Você quer um pote que dure a vida inteira.", "Esse é liso de lavar em qualquer pia."])
-def test_o_momento_que_a_voz_nao_diz_deixa_a_cena_onde_estava(momento):
-    # Vazio, com "comprei", apontando para a tela, com promessa ou começando como a própria frase.
-    if "vida inteira" in momento:
-        assert narracao.por_que_a_voz_nao_diz(momento, "Kit 10 Marmitas") in narracao.PROIBIDAS
-    assert _falas((POTES, "", [LISO._replace(momento=momento)])) == [POTES, LISO.fala, CHAMADA]
-
-
-def test_no_video_curto_sem_lugar_para_a_cena_a_1a_frase_se_entende_sozinha():
-    comprida = "Imagina chegar em casa com a compra do mês inteira e não achar lugar pra nada na geladeira."
-    dela = narracao.Parte("O papel alumínio também encaixa direitinho na mesma caixa.", 1, 6, False, "O alumínio sempre rasga torto.", False)
-    # O momento, mais curto do que a cena, cabe.
-    assert _falas((comprida, "", [dela]), 9.0, "Cortador de papel filme") == [dela.momento, dela.fala, CHAMADA]
-    assert narracao.como_abre([narracao.Parte(dela.momento), dela], (comprida, "", [dela])) == narracao.PELO_MOMENTO
-    assert narracao.como_abre([dela], (comprida, "", [dela])) == narracao.como_abre([], ("", "", [])) == narracao.SEM_A_CENA
-    # Sem ele, a frase vai sozinha, sem o "também", que não tem nada antes.
-    sozinha = _falas((comprida, "", [dela._replace(momento="")]), 9.0, "Cortador de papel filme")
-    assert sozinha == ["O papel alumínio encaixa direitinho na mesma caixa.", CHAMADA]
+def test_a_frase_que_e_a_1a_coisa_dita_perde_o_tambem_e_o_e():
+    comprida = "Imagina chegar em casa com a compra do mês inteira e não achar lugar pra nada na geladeira da cozinha de casa."
+    aluminio = narracao.Parte("O papel alumínio também encaixa direitinho na mesma caixa.", 1, 6)
+    fala = narracao.montar_a_fala((comprida, "", [aluminio]), "Cortador de papel filme", narracao.palavras_que_cabem(8.5), 8.5)
+    assert [parte.fala for parte in fala] == ["O papel alumínio encaixa direitinho na mesma caixa.", CHAMADA]
+    assert (fala[0].de, fala[0].ate) == (1, 6)
+    # Com a cena antes, a frase fica como a IA a escreveu.
+    curta = narracao.montar_a_fala((POTES, "", [aluminio]), "Cortador de papel filme", 27, 12.0)
+    assert [parte.fala for parte in curta] == [POTES, aluminio.fala, CHAMADA]
     for veio, vai in (("E a gaveta volta a fechar sem esforço.", "A gaveta volta a fechar sem esforço."),
                       ("Aí é só pegar o lápis e colorir do seu jeito.", "É só pegar o lápis e colorir do seu jeito."),
                       ("Além disso, cabe na bolsa da escola.", "Cabe na bolsa da escola."), ("Ela cabe na bolsa da escola.",) * 2):
         assert narracao._sem_nada_antes(narracao.Parte(veio, 2, 5), "Kit") == narracao.Parte(vai, 2, 5)
 
 
-def test_a_resposta_da_ia_traz_o_momento_de_cada_parte_e_se_ela_responde_a_cena():
-    import json
-    resposta = json.dumps({"cena": POTES, "incomodo": "", "partes": [
-        {"de": 4, "ate": 9, "mostra": "a mão passa no pote", "muda": "lava rápido", "momento": "Sabe quando a gordura do pote não sai nem com esponja",
-         "fala": LISO.fala, "responde": False},
-        {"fala": NO_LUGAR.fala, "momento": None, "responde": "sim"}, "Cabe na bolsa da escola."]})
-    _cena, _incomodo, partes = narracao.frases_da_resposta(resposta)
-    assert partes[0] == LISO._replace(momento="Sabe quando a gordura do pote não sai nem com esponja.")
-    assert [(parte.momento, parte.responde) for parte in partes[1:]] == [("", None)] * 2
-
-
-def test_os_exemplos_do_pedido_tem_o_momento_de_cada_frase(monkeypatch):
-    import json
-    for produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
-        assert partes[0][-1] is True and {parte[-1] for parte in partes} == {True, False}, produto
-        comecos = [tuple(frase.casefold().split()[:2]) for parte in partes for frase in parte[2:4]] + [tuple(cena.casefold().split()[:2])]
-        assert len(set(comecos)) == len(comecos), produto
-        for _mostra, _muda, momento, fala, _responde in partes:
-            assert narracao.contar_palavras(momento) <= 13 and not narracao._APONTA.search(momento), momento
-            # Do exemplo, a voz não diz nada; fora isso, tudo nele é o que ela diria.
-            assert {narracao.por_que_a_voz_nao_diz(frase, produto) for frase in (momento, fala)} == {narracao.COPIA_O_EXEMPLO}, momento
-    monkeypatch.setattr(narracao, "_frases_dos_exemplos", lambda: set())
-    frases = [frase for _p, _c, _i, partes in narracao.EXEMPLOS_DA_VOZ for parte in partes for frase in parte[2:4]]
-    assert {narracao.por_que_a_voz_nao_diz(frase) for frase in frases} == {""}
-    _produto, exemplo = narracao.exemplo_da_vez("Chinelo")
-    assert set(json.loads(exemplo)["partes"][0]) == {"de", "ate", "mostra", "muda", "momento", "fala", "responde"}
-
-
-def test_a_frase_trocada_pela_imagem_ganha_o_momento_dela(monkeypatch):
+@pytest.mark.parametrize("cena", [POTES, ""])
+def test_a_frase_trocada_pela_imagem_tambem_responde_a_cena(monkeypatch, cena):
     import estilos_da_edicao
     monkeypatch.setattr(registro_processos, "registrar", lambda *_a, **_k: None)
-    respostas = {"1": {"combina": False, "outra": "Você passa uma água e já pode guardar.", "momento": DE_LAVAR},
-                 "2": {"combina": False, "outra": "Um cabe dentro do outro no armário."}, "3": {"combina": True}}
-    monkeypatch.setattr(estilos_da_edicao, "ver_as_imagens", lambda *_a: respostas)
-    partes = [NO_LUGAR, LISO, LISO._replace(fala="Cabe na bolsa da escola.", de=9, ate=12)]
-    _cena, _incomodo, certas = narracao._com_a_imagem("v.mp4", "Kit", (POTES, "", partes), 14.0)
-    # A cena não foi escrita para a frase nova: com o momento, ela abre com ele; sem ele, a fala é montada como antes.
-    assert [(parte.fala, parte.momento, parte.responde) for parte in certas] == [
-        ("Você passa uma água e já pode guardar.", DE_LAVAR, False), ("Um cabe dentro do outro no armário.", "", None),
-        ("Cabe na bolsa da escola.", LISO.momento, False)]
+    pedidos = []
+    monkeypatch.setattr(estilos_da_edicao, "ver_as_imagens", lambda _v, _t, _d, pedido: pedidos.append(pedido) or {"1": {"combina": True}})
+    narracao._com_a_imagem("v.mp4", "Kit", (cena, "", [narracao.Parte("Cabe na bolsa da escola.", 1, 4)]), 12.0)
+    assert (f'Ela começa a conversa assim: "{POTES}"' in pedidos[0]) == ("que responda a esse começo" in pedidos[0]) == bool(cena)
+    assert '"textos": [{"numero": 1' in pedidos[0] and "  " not in pedidos[0]
 
 
-def test_a_amostra_da_fala_guarda_o_antes_e_o_agora_e_o_log_so_tem_numeros(monkeypatch, tmp_path, capsys):
+def test_a_amostra_poe_a_fala_do_ar_ao_lado_da_do_ramo_e_o_log_so_tem_numeros(monkeypatch, tmp_path, capsys):
     import json
+    import types
 
     import casos_robo
-    escritas = {"a.mp4": (POTES, "", [LISO]), "b.mp4": (POTES, "", [NO_LUGAR]), "c.mp4": ("", "", [])}
-    for nome in (*escritas, "com_fala.mp4"):
+    for nome in ("a.mp4", "b.mp4", "com_fala.mp4"):
         (tmp_path / nome).write_bytes(b"v")
+    escritas = {"a.mp4": (POTES, "", [narracao.Parte("Cada comida fica no pote dela, e você acha de primeira.", 1, 4)]), "b.mp4": ("", "", [])}
+    no_ar = types.SimpleNamespace(escrever_a_fala=lambda *_a: (CENA, "", [narracao.Parte("Cabe na bolsa da escola.", 1, 4)]),
+                                  montar_a_fala=narracao.montar_a_fala, texto_da_fala=narracao.texto_da_fala)
+    monkeypatch.setattr(narracao, "_a_do_ar", lambda: no_ar)
     monkeypatch.setattr(casos_robo, "guardar", lambda *_a: str(tmp_path))
     monkeypatch.setattr(narracao, "_candidatos", lambda: [(n, str(tmp_path / nome), "link", "") for n, nome in
-                                                          enumerate(("com_fala.mp4", *escritas, "a.mp4"))])
+                                                          enumerate(("com_fala.mp4", "a.mp4", "b.mp4", "a.mp4"))])
     monkeypatch.setattr(narracao, "_produto", lambda link: ("Kit 10 Marmitas", b"foto", "anuncio"))
     monkeypatch.setattr(narracao, "sem_fala", lambda arquivo: "com_fala" not in arquivo)
     monkeypatch.setattr(narracao, "escrever_a_fala", lambda arquivo, *_a: escritas[os.path.basename(arquivo)])
     monkeypatch.setattr(videos, "duracao", lambda arquivo: 12.0)
     monkeypatch.setattr(videos, "folha_de_quadros", lambda *_a: None)
-    assert edicao_video.main(["textos-amostras", "voz:3"]) == 0
-    log = capsys.readouterr().out
-    assert log == "Fala da narração: 3 vídeo(s); pela cena: 1; pelo momento da 1ª frase: 1; sem a fala: 1; mudaram: 1\n"
+    assert edicao_video.main(["textos-amostras", "voz:2"]) == 0
+    assert capsys.readouterr().out == "Fala da narração: 2 vídeo(s); no ar: 2 com a fala; agora: 1 com a fala\n"
     falas = json.loads((tmp_path / "falas.json").read_text(encoding="utf-8"))
-    assert falas[0]["antes"] == f"{POTES} {LISO.fala} {CHAMADA}" and falas[0]["agora"] == f"{DE_LAVAR} {LISO.fala} {CHAMADA}"
-    assert falas[0]["escrita"]["partes"][0]["momento"] == DE_LAVAR and falas[2]["agora"] == ""
+    assert falas[0]["no ar"]["fala"].startswith(CENA) and falas[0]["agora"]["fala"].startswith(POTES) and len(falas) == 2
+    assert falas[0]["agora"]["escrita"]["partes"][0]["de"] == 1
+
+
+def test_o_modulo_do_ar_e_o_da_pasta_do_projeto_quando_a_amostra_roda_num_ramo(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    assert narracao._a_do_ar() is None
+    shutil.copy(narracao.__file__, tmp_path / "narracao_shopee_video.py")
+    no_ar = narracao._a_do_ar()
+    assert no_ar is not narracao and no_ar.texto_da_fala([no_ar.Parte("Oi.")]) == "Oi."
 
 
 def test_o_wav_tem_a_duracao_do_som(tmp_path):
@@ -536,8 +497,7 @@ def test_escolhe_so_videos_sem_fala_com_o_produto(monkeypatch, tmp_path):
 
 
 def test_a_fala_longa_demais_perde_frases_sem_outro_pedido_a_ia(monkeypatch, tmp_path):
-    pedidos, diario, anotados = [], [], []
-    monkeypatch.setattr(registro_processos, "registrar", lambda _robo, processo, resultado, *_a, **_k: anotados.append((processo, resultado)))
+    pedidos, diario = [], []
 
     def escrever(video, nome, duracao, palavras):
         pedidos.append(palavras)
@@ -553,9 +513,8 @@ def test_a_fala_longa_demais_perde_frases_sem_outro_pedido_a_ia(monkeypatch, tmp
                                                        "Chinelo", 16.0, str(tmp_path), None, diario)
     assert len(pedidos) == 1 and porque == ""
     assert narracao.texto_da_fala(fala) == " ".join((CENA, INCOMODO, BOAS[0], CHAMADA))
-    # O diário do caderno: tudo o que a IA escreveu, também o que não coube; e o registro diz como a fala abriu.
+    # O diário do caderno: tudo o que a IA escreveu, também o que não coube.
     assert [parte["fala"] for parte in diario[0]["partes"]] == BOAS and diario[0]["cena"] == CENA and len(diario) == 1
-    assert anotados == [(narracao.PROCESSO_DO_COMECO, narracao.PELA_CENA)]
     assert [rotulo for rotulo, _wav, _segundos, _v in gravadas] == ["mulher", "homem"]
     assert all(os.path.exists(wav) and segundos <= 15.0 for _rotulo, wav, segundos, _v in gravadas)
 
@@ -1117,11 +1076,11 @@ def test_cada_fala_segue_um_exemplo_sorteado_e_nunca_o_do_video_anterior(monkeyp
     assert len(set(vezes)) > 3 and all(um != outro for um, outro in zip(vezes, vezes[1:]))
     # O do mesmo produto do vídeo fica de fora: a IA copiaria.
     assert all("varal" not in narracao.exemplo_da_vez("Varal de Chão Dobrável")[0] for _ in range(30))
-    assert narracao.por_que_a_voz_nao_diz("Secou tudo é só enrolar e guardar na gaveta", "Escorredor") == narracao.COPIA_O_EXEMPLO
+    assert narracao.por_que_a_voz_nao_diz("Você enrola e guarda na gaveta e a pia volta a ter espaço", "Escorredor") == narracao.COPIA_O_EXEMPLO
     # Nenhuma frase dos exemplos tem o que a voz não diz, e todas seguem o pedido.
     for _produto, cena, incomodo, partes in narracao.EXEMPLOS_DA_VOZ:
-        assert all(len(parte) == 5 for parte in partes)
-        for frase in (cena, incomodo, *(dita for parte in partes for dita in parte[2:4])):
+        assert all(len(parte) == 3 for parte in partes)
+        for frase in (cena, incomodo, *(parte[-1] for parte in partes)):
             monkeypatch.setattr(narracao, "_frases_dos_exemplos", set)
             assert narracao.por_que_a_voz_nao_diz(frase) == "", frase
             assert 4 <= narracao.contar_palavras(frase) <= 16 and frase[-1] in ".?", frase
