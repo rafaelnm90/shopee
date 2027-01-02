@@ -219,7 +219,7 @@ export const jaPassa = ({ mistura: { vez }, certoEm, entregue, abrir }) => Boole
 export function comoEstaAMistura(vendo) {
   const { mistura: { fila, vez, pergunta }, noticia, semTv, achada, longe, abrir, entregue, certo, certoEm, visto, partes: [{ ms }] } = vendo;
   const item = oItem(vendo);
-  const depois = fila[vez + 1] ? ` Depois: ${fila[vez + 1].nome}.` : " É o último da fila.";
+  const depois = vendo.ultimo ? "" : fila[vez + 1] ? ` Depois: ${fila[vez + 1].nome}.` : " É o último da fila.";
   if (pergunta === "sinal") return `Faz mais de 4 horas que você não mexe em nada. Toque em Continuar, e abro ${nomeDele(vendo)} na TV.`;
   if (pergunta === "saiu") return `A TV não estava mais no episódio quando ele acabou. Toque em Continuar, e abro ${nomeDele(vendo)} ${onde(item)}.`;
   if (!noticia) return vez ? `Abrindo ${onde(item)}.` : "Procurando a sua TV…";
@@ -264,7 +264,8 @@ export const botoesDoCartao = (vendo) => osBotoes(vendo).map((botao) => comoNoAv
 /** O que muda com ela no controle do alto das notificações (no_alto.js): a linha de baixo diz o que vem depois, e um botão passa a ele. */
 export function noControle(vendo) {
   const seguinte = vendo.mistura.fila[vendo.mistura.vez + 1];
-  return { texto: seguinte ? `Depois: ${seguinte.nome}` : "É o último da fila", abrir: "#lista", pular: [rotuloDoSeguir(vendo), SEGUIR] };
+  const depois = seguinte ? `Depois: ${seguinte.nome}` : "É o último da fila";
+  return { ...(!vendo.ultimo && { texto: depois }), abrir: "#lista", outros: [{ desenho: "pular", rotulo: rotuloDoSeguir(vendo), acao: SEGUIR }] };
 }
 
 /** O aviso que fica no celular. O toque nele abre o app na lista, que diz o mesmo no alto. */

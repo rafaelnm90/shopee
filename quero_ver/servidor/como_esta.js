@@ -6,7 +6,8 @@
 import { sigla } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { UM_MINUTO, desligou } from "./contagem.js";
-import { SE_VOLTAR, comoNoAviso, controleNoCartao, podeVerEmTempoReal, verEmTempoReal } from "./controle.js";
+import { SE_VOLTAR, comoNoAviso, controleNoCartao, podeVerEmTempoReal, porDeVolta, verEmTempoReal } from "./controle.js";
+import { comoDesligou, foiOTimer, timerNoCartao } from "./desligar.js";
 import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
 import { botoesDoCartao, comoEstaAMistura } from "./mistura.js";
@@ -208,7 +209,7 @@ function dica(olhada) {
 
 /*
  * Os botões da tela do ajudante: {rotulo, abrir}, que abre este lugar do Quero Ver, {rotulo, ler}, que lê o nome na foto da tela da TV
- * (foto.js), com o {titulo, texto} de enquanto ele lê, os do controle.js e os do sorteio automático (mistura.js).
+ * (foto.js), com o {titulo, texto} de enquanto ele lê, os do controle.js, o do timer (desligar.js) e os do sorteio automático (mistura.js).
  */
 export const DIZER = { rotulo: "Dizer o que estou vendo", abrir: "#na-tv" };
 export const naFicha = (rotulo, t) => ({ rotulo, abrir: `#t-${t.id}` });
@@ -245,14 +246,15 @@ function deOutraPessoa({ controla, tv, naoConta, procura }, vendo) {
 }
 
 /**
- * O que ela pode fazer além do controle da TV: passar ao seguinte do sorteio, dizer se é ela, acertar o episódio que a TV não disse e, na
- * que não conta, ligar o que a faz contar, dizer o que vê ou deixar ler.
+ * O que ela pode fazer além do controle da TV: passar ao seguinte do sorteio, dizer se é ela, acertar o episódio que a TV não disse, pôr de
+ * volta nas notificações o controle que tirou e, na que não conta, ligar o que a faz contar, dizer o que vê ou deixar ler.
  */
 function botoesDa(olhada, acompanhado) {
   const naoConta = nuncaConta(olhada);
   const nela = oQueAcompanha(acompanhado);
   const sabe = Boolean(nela?.vendo);
   const temDizer = naoConta && !sabe;
+  const tirou = olhada.semControle && olhada.naoConta !== "calado" && !emEspera(olhada);
   return [
     ...daMistura(olhada, acompanhado),
     ...(nela && acompanhado.duvida ? respostasDela(olhada, acompanhado, temDizer) : []),
@@ -261,6 +263,7 @@ function botoesDa(olhada, acompanhado) {
     temDizer && DIZER,
     sabe && soImagina(acompanhado) && naFicha("É outro episódio", acompanhado.t),
     ...deOutraPessoa(olhada, nela && acompanhado),
+    tirou && porDeVolta(olhada.tv),
   ].filter(Boolean);
 }
 
@@ -293,23 +296,26 @@ function ondeParouNela({ t, partes, parte, duvida, marcada, visto }) {
 }
 
 /**
- * O cartão desta TV na tela do ajudante: {ativa, cor, estado, vendo, foi, texto, controle, botoes}. A `cor` é a do sinal; nas versões até
- * a 13, o da `ativa` é verde, e o das outras, cinza. O `vendo` é o nome do que passa nela, vazio quando não se sabe, o `foi`, quanto dele
- * já passou, de 0 a 100, ou null, e o `texto`, o resto que há para dizer. O da que não foi achada, e não é a que a pessoa acabou de
- * desligar, traz o `longe`. O `acompanhado` é o que ele acompanha nesta TV, se for nela.
+ * O cartão desta TV na tela do ajudante: {ativa, cor, estado, vendo, foi, texto, controle, destaque, botoes}. A `cor` é a do sinal; nas
+ * versões até a 13, o da `ativa` é verde, e o das outras, cinza. O `vendo` é o nome do que passa nela, vazio quando não se sabe, o `foi`,
+ * quanto dele já passou, de 0 a 100, ou null, o `texto`, o resto que há para dizer, e o `destaque`, a hora em que ela desliga. O da que não
+ * foi achada, e não é a que a pessoa acabou de desligar, traz o `longe`. O `acompanhado` é o que ele acompanha nesta TV, se for nela.
  */
 function cartaoDa(olhada, acompanhado) {
   const desligada = Boolean(acompanhado) && desligou(acompanhado);
-  // A que a pessoa via e se apagou não responde mais, e ele sabe por quê.
-  const { sinal, estado } = desligada && olhada.erro ? daDesligada(olhada.tipo, acompanhado.semResposta) : { sinal: sinalDa(olhada), estado: estadoDa(olhada) };
-  const longe = !desligada && (naoAchada(olhada) || olhada.erro === "sem-wifi");
+  // A que a pessoa via e se apagou, ou a que o timer desligou, não responde mais, e ele sabe por quê.
+  const sabePorque = Boolean(olhada.erro) && (desligada || foiOTimer(olhada));
+  const { sinal, estado } = sabePorque ? daDesligada(olhada.tipo, !desligada || acompanhado.semResposta) : { sinal: sinalDa(olhada), estado: estadoDa(olhada) };
+  const longe = !sabePorque && (naoAchada(olhada) || olhada.erro === "sem-wifi");
   const comEstado = { ativa: ["emUso", "emEspera"].includes(sinal), cor: SINAIS[sinal].cor, estado };
   if (olhada.erro || olhada.ligada === false) {
-    return { ...comEstado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: desligada ? daMistura(olhada, acompanhado) : [], ...(longe && { longe }) };
+    const apagada = desligada ? { texto: ondeParouNela(acompanhado), botoes: daMistura(olhada, acompanhado) } : comoDesligou(olhada);
+    return { ...comEstado, vendo: "", foi: null, ...apagada, ...(longe && { longe }) };
   }
   // O que passa agora vale mais que o que ele espera voltar.
   const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || NAO_CONTA[olhada.naoConta] || dica(olhada) };
-  return { ...comEstado, ...passa, ...controleNoCartao(olhada, acompanhado, botoesDa(olhada, acompanhado)) };
+  const { botoes: doTimer = [], ...destaque } = olhada.desliga ? timerNoCartao(olhada, acompanhado) : {};
+  return { ...comEstado, ...passa, ...destaque, ...controleNoCartao(olhada, acompanhado, [...botoesDa(olhada, acompanhado), ...doTimer]) };
 }
 
 /**

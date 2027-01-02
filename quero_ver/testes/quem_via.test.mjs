@@ -215,8 +215,8 @@ test("o que pode ser outro título de mesmo nome não vai para a lista: o celula
   assert.equal(agora, null);
   assert.deepEqual(passou.map((p) => [p.t.titulo, p.episodios, p.texto, p.aberto]), [
     ["Duna", [], "Passou na TV ontem, das 20h12 às 22h35.", null],
-    ["Matrix", [], "Passou na TV de ontem, às 22h36, até hoje, às 0h51.", null],
-    ["O Senhor dos Anéis", [], "Passou na TV das 0h52 às 3h29.", null],
+    ["Matrix", [], "Passou na TV de ontem, às 22h36, até hoje, à 0h51.", null],
+    ["O Senhor dos Anéis", [], "Passou na TV da 0h52 às 3h29.", null],
   ]);
   assert.deepEqual(passou[0].respostas, [["Era eu", "era"], ["Não era eu", "nao"]]);
   const [marcou, ...mais] = await tocar(UM_DIA + 5, `era-${passou[0].n}`);
@@ -424,7 +424,7 @@ test("na LG, quatro horas depois do último sinal dela, ele segue contando, mas 
   assert.deepEqual([fixo.titulo, fixo.texto], ["Parque T2 E3 na TV?", "Já faz mais de 4 horas. Ainda é você que está vendo? Já guardei T2 E1 e T2 E2, e pergunto no fim."]);
   assert.deepEqual(fixo.botoes.map(([nome]) => nome), ["Sou eu", "Não sou eu"]);
   const [aviso] = (await acompanhar(291, 293, DESLIGADA), (await oApp()).passou);
-  assert.deepEqual([aviso.pergunta, aviso.texto, aviso.respostas], ["Você ainda estava vendo Parque?", "A TV seguiu na HBO Max das 0h08 às 0h50.", [["Estava", "era"], ["Não estava", "nao"]]]);
+  assert.deepEqual([aviso.pergunta, aviso.texto, aviso.respostas], ["Você ainda estava vendo Parque?", "A TV seguiu na HBO Max da 0h08 à 0h50.", [["Estava", "era"], ["Não estava", "nao"]]]);
   await responder(aviso.n, "nao");
   assert.deepEqual(await vistosDe(PARQUE), { 1: "1-13" });
   const voltou = await acompanhar(UM_DIA, UM_DIA + ESCOLHER, NA_LG);
@@ -766,7 +766,7 @@ test("de quando a quando, na hora de Brasília e nas palavras de quem lê", () =
     deQuandoAQuando(hora(24, 19), hora(24, 21, 30), agora),
     deQuandoAQuando(hora(23, 23), hora(24, 1), agora),
     deQuandoAQuando(hora(25, 22, 58), hora(25, 22, 58), agora),
-  ], ["das 0h10 à 1h20", "da 1h às 3h", "ontem, das 21h05 às 22h58", "de ontem, às 23h10, até hoje, à 1h20", "em 24/12, das 19h às 21h30", "de 23/12, às 23h, até 24/12, à 1h", "ontem, às 22h58"]);
+  ], ["da 0h10 à 1h20", "da 1h às 3h", "ontem, das 21h05 às 22h58", "de ontem, às 23h10, até hoje, à 1h20", "em 24/12, das 19h às 21h30", "de 23/12, às 23h, até 24/12, à 1h", "ontem, às 22h58"]);
 });
 
 test("a TV que abre o YouTube não diz nada dos filmes e das séries da lista", async () => {

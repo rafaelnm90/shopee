@@ -14,10 +14,10 @@ function dia(ms, agora) {
   return oDia(ms) === oDia(agora) ? "hoje" : oDia(ms) === oDia(agora - UM_DIA) ? "ontem" : `${numero}/${mes}`;
 }
 
-/** A hora com o "às" ou o "das" na frente, que na uma é "à" e "da": "às 22h35", "à 1h". */
+/** A hora com o "às" ou o "das" na frente, que na uma e na zero hora é "à" e "da": "às 22h35", "à 1h", "à 0h10". */
 function hora(ms, [umas, uma]) {
   const [horas, minutos] = emBrasilia(ms).toISOString().slice(11, 16).split(":");
-  return `${Number(horas) === 1 ? uma : umas} ${Number(horas)}h${minutos === "00" ? "" : minutos}`;
+  return `${Number(horas) < 2 ? uma : umas} ${Number(horas)}h${minutos === "00" ? "" : minutos}`;
 }
 
 /** Desde quando algo está acontecendo: "desde as 21h05" ou "desde ontem, às 23h". */

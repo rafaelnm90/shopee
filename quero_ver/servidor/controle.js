@@ -17,10 +17,11 @@ const DESENHA = 17;
 const ENSINA = 19;
 const NO_ALTO = 21;
 /**
- * O que o ajudante desta versão faz: `controla`, apertando as teclas e lendo a Google TV pela depuração, `desenha` cada uma delas e
- * `ensina` a ligar a depuração, com os passos num cartão, os nomes que a pessoa procura na TV em destaque e a espera até ela ligar.
+ * O que o ajudante desta versão faz: `controla`, apertando as teclas e lendo a Google TV pela depuração, `desenha` cada uma delas, `ensina`
+ * a ligar a depuração, com os passos num cartão, os nomes que a pessoa procura na TV em destaque e a espera até ela ligar, e `desliga` a
+ * TV.
  */
-export const oQueSabe = (versao) => ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA, ensina: versao >= ENSINA });
+export const oQueSabe = (versao) => ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA, ensina: versao >= ENSINA, desliga: versao >= NO_ALTO });
 /** Se ele põe as teclas no alto das notificações do celular. */
 export const poeNoAlto = (versao) => versao >= NO_ALTO;
 
@@ -112,6 +113,15 @@ export function controleNoCartao(olhada, acompanhado, botoes) {
  * perguntava a mesma coisa, se ele ainda estiver lá.
  */
 export const comoNoAviso = ([rotulo, toque], aviso = "") => ({ rotulo, toque, aviso, fazendo: "Um instante…" });
+
+/*
+ * No alto das notificações (no_alto.js) ele não sai com o dedo, e a TV pode estar com outra pessoa: um botão ali mesmo o tira e outro, no
+ * cartão dela, o põe de volta. As ações dos dois levam o nome da TV no fim.
+ */
+export const TIRAR = "tirar";
+export const DEVOLVER = "devolver";
+export const tirarDaqui = (tv) => ({ desenho: TIRAR, rotulo: "Tirar daqui", acao: `${TIRAR}-${tv}` });
+export const porDeVolta = (tv) => comoNoAviso(["Pôr os botões nas notificações", `${DEVOLVER}-${tv}`]);
 
 /** O que se diz da TV que a pessoa pausou por aqui e que, com o play dado pelo controle dela, não conta que voltou. */
 export const SE_VOLTAR = "Para voltar, dê o play no ajudante: se for pelo controle da TV, eu não fico sabendo.";

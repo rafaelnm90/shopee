@@ -155,11 +155,11 @@ export const noDia = (data) => (data === hoje() ? "hoje" : `em ${diaMarcado(data
 export const noMes = (data) => (data.slice(0, 4) > hoje().slice(0, 4) ? `em ${data.slice(0, 4)}`
   : `em ${new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR", { month: "long" })}`);
 
-/** A hora como se fala: "às 22h35", "à 1h". */
+/** A hora como se fala: "às 22h35", "à 1h", "à 0h10". */
 export function asHoras(ms) {
   const quando = new Date(ms);
   const minutos = quando.getMinutes();
-  return `${quando.getHours() === 1 ? "à" : "às"} ${quando.getHours()}h${minutos ? String(minutos).padStart(2, "0") : ""}`;
+  return `${quando.getHours() < 2 ? "à" : "às"} ${quando.getHours()}h${minutos ? String(minutos).padStart(2, "0") : ""}`;
 }
 
 /** Quando algo foi feito, numa frase: "hoje, às 22h35" ou "em 24/12". */

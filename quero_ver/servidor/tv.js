@@ -54,6 +54,8 @@ const TELA_INICIAL = /launcher|dream|backdrop|screensaver|^com\.webos\.app\.home
 const EM_DESCANSO = /"forca":"Dreaming"/;
 /** E que o vídeo do aplicativo da frente parou, porque acabou ou porque a pessoa saiu dele: nem toca, nem está em pausa. */
 const PAROU = /state=PlaybackState \{state=(?:\w+\()?[01]\b/;
+/** E que o HDMI-CEC dela está desligado: a TV em que o Fire TV está encaixado não se apaga com ele. */
+const SEM_CEC = /"cec":"0"/;
 /** O que ela mostra sem ser streaming: essas duas, os ajustes, os canais, as entradas, a loja, a música e as partes da própria LG. */
 const NAO_E_STREAMING = /launcher|dream|backdrop|screensaver|settings|setup|systemui|vending|venezia|katniss|tvcenter|playtv|tvinput|livetv|livechannels|\.tvx|android\.tv$|\.tv\.tvplayer|music|spotify|^com\.webos\.app\./i;
 
@@ -64,15 +66,15 @@ const simOuNao = (v) => (typeof v === "boolean" ? v : null);
 /**
  * Uma olhada numa TV, conferida. Toda TV diz se está ligada e o aplicativo aberto, pelo código (`app`) ou pelo nome (`nome`);
  * algumas contam também o que está tocando: `titulo`, `mais` (a linha de baixo), o episódio, a `posicao` e a `duracao`, em ms, e se ele
- * `parou`. A que está na tela de descanso, com um aplicativo atrás, `descansa`, e a Google TV em que a pessoa já ligou a depuração diz se
- * ela atendeu desta vez, em `depurou`.
+ * `parou`. A que está na tela de descanso, com um aplicativo atrás, `descansa`, a vista pela depuração diz se está `semCec`, e a Google TV
+ * em que a pessoa já a ligou, se ela atendeu desta vez, em `depurou`.
  */
 export function olhadaCerta(o) {
   const olhada = {
     em: o.em, tv: texto(o.tv, 80), tipo: texto(o.tipo, 20), app: texto(o.app, 100), nome: texto(o.nome, 100), ligada: simOuNao(o.ligada), tocando: simOuNao(o.tocando),
     titulo: texto(o.titulo, 200), mais: texto(o.mais, 200), temporada: inteiro(o.temporada), episodio: inteiro(o.episodio),
     posicao: inteiro(o.posicao), duracao: inteiro(o.duracao), erro: texto(o.erro, 200), ...(o.rede && { rede: texto(o.rede, 1500) }),
-    ...(EM_DESCANSO.test(o.cru) && { descansa: true }), ...(PAROU.test(o.cru) && { parou: true }),
+    ...(EM_DESCANSO.test(o.cru) && { descansa: true }), ...(PAROU.test(o.cru) && { parou: true }), ...(SEM_CEC.test(o.cru) && { semCec: true }),
     ...(typeof o.depurou === "boolean" && { depurou: o.depurou }),
   };
   // A Google TV conta o que tocou por último, que pode estar em pausa atrás do aplicativo da frente.

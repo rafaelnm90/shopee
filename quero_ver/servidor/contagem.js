@@ -22,7 +22,7 @@ export const SEM_SINAL = 4 * 60 * UM_MINUTO;
 /** A TV desligada quase nunca diz que está: só deixa de responder. Uma olhada sem resposta pode ser o Wi-Fi; tantas seguidas, não. */
 const CALADAS = 2;
 /** Os erros que são do celular, e não dela. */
-const DO_CELULAR = ["sem-wifi", "outro-wifi", "nao-conhece"];
+export const DO_CELULAR = ["sem-wifi", "outro-wifi", "nao-conhece"];
 /** De quantos em quantos episódios a fila cresce. */
 const SEGUIDOS = 5;
 /** Na mistura, a TV que não diz o ponto passa ao seguinte só este tanto depois do fim: mostrar os créditos é melhor do que cortar o final. */

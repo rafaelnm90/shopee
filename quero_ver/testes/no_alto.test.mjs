@@ -19,13 +19,16 @@ const NO_YOUTUBE = { ligada: true, app: "com.google.android.youtube.tv" };
 const comFoto = (t) => ({ ...t, fundo: "/deitada.jpg", poster: "/capa.jpg" });
 const teclas = (daVez, rotulo) => [{ tecla: "voltar", rotulo: "Voltar" }, { tecla: daVez, rotulo }, { tecla: "adiantar", rotulo: "Avançar" }];
 const [PAUSAR, TOCAR, TROCAR] = [teclas("pausar", "Pausar"), teclas("tocar", "Dar play"), teclas("trocar", "Pausar ou dar play")];
+const TIRAR = { desenho: "tirar", rotulo: "Tirar daqui", acao: `tirar-${SALA.tv}` };
+const rotulosDe = (botoes) => botoes.map(({ rotulo }) => rotulo);
+const noCartao = ({ cartoes: [{ botoes }] }, rotulo) => botoes.find((botao) => botao.rotulo === rotulo)?.toque;
 
 /* Decisão do Rafael: README.md, o controle da TV sempre no alto das notificações. */
 test("com a TV em uso, o controle fica no alto também com o que não é da lista: o nome do que passa, a TV, as teclas e o ponto", async () => {
   const bolo = (minuto, resto) => tocando(NO_YOUTUBE, "Receita de bolo", minuto, 12, resto);
   const veio = await ver(0, bolo(3));
   assert.deepEqual(veio.controle, {
-    tv: SALA.tv, titulo: "Receita de bolo", texto: "TV da sala, no YouTube", teclas: PAUSAR, posicao: 3 * UM_MINUTO, duracao: 12 * UM_MINUTO, capa: null, abrir: "", pular: null,
+    tv: SALA.tv, titulo: "Receita de bolo", texto: "TV da sala, no YouTube", teclas: PAUSAR, posicao: 3 * UM_MINUTO, duracao: 12 * UM_MINUTO, capa: null, abrir: "", outros: [TIRAR],
   });
   // Nada é contado, e não há outro aviso. Com a tela do celular apagada, ninguém vê o controle.
   assert.deepEqual([veio.fixo, veio.espera, veio.apagada], [null, 20, 300]);
@@ -58,7 +61,8 @@ test("do título que se acompanha, ele tem a imagem, o ponto e a ficha, e o avis
   await porNaLista(comFoto(DUNA), { ...DARK, poster: "/dark.jpg" });
   const naTv = await ver(0, tocando(NA_HBO, "Duna", 10, 155));
   assert.deepEqual(naTv.controle, {
-    tv: SALA.tv, titulo: "Duna", texto: "TV da sala, na HBO Max", teclas: PAUSAR, posicao: 10 * UM_MINUTO, duracao: 155 * UM_MINUTO, capa: "https://image.tmdb.org/t/p/w780/deitada.jpg", abrir: `#t-${DUNA.id}`, pular: null,
+    tv: SALA.tv, titulo: "Duna", texto: "TV da sala, na HBO Max", teclas: PAUSAR, posicao: 10 * UM_MINUTO, duracao: 155 * UM_MINUTO, capa: "https://image.tmdb.org/t/p/w780/deitada.jpg", abrir: `#t-${DUNA.id}`,
+    outros: [{ desenho: "nao-sou-eu", rotulo: "Não sou eu", acao: `nao-${as(0)}` }, TIRAR],
   });
   // O que se acompanha pede a própria espera, que vale também com a tela apagada.
   assert.deepEqual([naTv.fixo, naTv.espera, naTv.apagada], [null, 20, undefined]);
@@ -90,11 +94,55 @@ test("depois do Não sou eu, o controle sai do alto: a TV está com outra pessoa
   const naTv = (minuto) => tocando(NA_HBO, "Duna", 10 + minuto, 155);
   const conta = await ver(0, naTv(0));
   assert.equal(conta.controle.titulo, "Duna");
-  await tocar(1, conta.cartoes[0].botoes.find(({ rotulo }) => rotulo === "Não sou eu").toque);
+  const [{ rotulo, acao }] = conta.controle.outros;
+  assert.deepEqual([rotulo, acao], ["Não sou eu", noCartao(conta, "Não sou eu")], "o mesmo botão no controle e no cartão");
+  await tocar(1, acao);
   const calada = await ver(1.1, naTv(1.1), jaEstava(SALA));
   assert.deepEqual([calada.controle, calada.fixo], [null, null]);
-  await tocar(2, calada.cartoes[0].botoes.find(({ rotulo }) => rotulo === "Sou eu").toque);
+  // Ligada de novo logo depois, no mesmo filme, ela ainda é de quem está vendo.
+  await ver(1.3, DESLIGADA);
+  assert.equal((await ver(1.5, naTv(1.5))).controle, null);
+  await tocar(2, noCartao(calada, "Sou eu"));
   assert.equal((await ver(2.1, naTv(2.1))).controle.titulo, "Duna");
+});
+
+test("o botão de tirar tira só o controle, até a TV desligar, a pessoa o pôr de volta pelo cartão ou ir ver algo", async () => {
+  const bolo = tocando(NO_YOUTUBE, "Receita de bolo", 3, 200);
+  await tocar(1, (await ver(0, bolo)).controle.outros[0].acao);
+  const sem = await ver(1, bolo, jaEstava(SALA));
+  assert.deepEqual([sem.controle, sem.fixo, sem.espera, sem.dormir], [null, null, null, 300]);
+  for (let minuto = 6; minuto <= 96; minuto += 5) assert.equal((await ver(minuto, bolo)).controle, null, `${minuto} minutos depois`);
+  // No menu dela não há controle para pôr de volta.
+  assert.equal(noCartao(await ver(97, NO_INICIO), "Pôr os botões nas notificações"), undefined);
+  await tocar(98, noCartao(await ver(98, bolo), "Pôr os botões nas notificações"));
+  const devolvido = await ver(98.1, bolo);
+  assert.deepEqual([devolvido.controle.titulo, rotulosDe(devolvido.cartoes[0].botoes).includes("Pôr os botões nas notificações")], ["Receita de bolo", false]);
+
+  await tocar(99, TIRAR.acao);
+  await ver(99.1, DESLIGADA);
+  assert.ok((await ver(100, bolo)).controle, "a TV desligou, e quem a ligou de novo pode ser ela");
+
+  await tocar(101, TIRAR.acao);
+  await foiVer(DUNA, { em: 102 });
+  assert.equal((await ver(102, tocando(NA_HBO, "Duna", 1, 155), { sessao: 102 })).controle.titulo, "Duna");
+  // Do que se acompanha, sem o controle, fica o aviso comum, com o que ela pode fazer: a conta segue.
+  await tocar(103, TIRAR.acao);
+  const contando = await ver(103, tocando(NA_HBO, "Duna", 2, 155), { sessao: 102, ...jaEstava(SALA) });
+  assert.deepEqual([contando.controle, contando.fixo.titulo, contando.fixo.controle, contando.fixo.botoes, contando.espera], [null, "Duna na TV", undefined, [["Encerrar", "parar"]], 20]);
+});
+
+test("tirado o controle, quem diz que não é ela não tem o que pôr de volta: o Sou eu traz os dois", async () => {
+  await porNaLista(DUNA);
+  const naTv = (minuto) => tocando(NA_HBO, "Duna", 20 + minuto, 155);
+  const [naoSouEu] = (await ver(0, naTv(0))).controle.outros;
+  await tocar(1, TIRAR.acao);
+  const botoes = (resposta) => rotulosDe(resposta.cartoes[0].botoes).filter((rotulo) => /sou eu|^Pôr/i.test(rotulo));
+  assert.deepEqual(botoes(await ver(1, naTv(1))), ["Não sou eu", "Pôr os botões nas notificações"]);
+  await tocar(2, naoSouEu.acao);
+  const calada = await ver(2, naTv(2));
+  assert.deepEqual(botoes(calada), ["Sou eu"]);
+  await tocar(3, noCartao(calada, "Sou eu"));
+  assert.equal((await ver(3, naTv(3))).controle.titulo, "Duna");
 });
 
 test("na tela inicial ele só fica se já estava, e por uns minutos: pode ser só a troca de um aplicativo por outro", async () => {
@@ -155,9 +203,8 @@ test("no sorteio automático, ele diz o que vem depois e passa ao seguinte; quan
   await ver(0, { ...NO_INICIO, depurou: true }, { sessao: 0 });
   const { controle, fixo } = await ver(1, naTv(1), { sessao: 0 });
   assert.deepEqual([controle.titulo, controle.texto, controle.abrir, fixo], ["Dark T1 E1", "Depois: Dark T1 E2", "#lista", null]);
-  const [rotulo, acao] = controle.pular;
-  assert.equal(rotulo, "Pular");
-  await tocar(2, acao);
+  assert.deepEqual(controle.outros, [{ desenho: "pular", rotulo: "Pular", acao: "parar" }, TIRAR]);
+  await tocar(2, controle.outros[0].acao);
   await ver(2, naTv(2), { sessao: 0 });
   const noUltimo = await ver(3, naTv(0.5), { sessao: 0 });
   assert.deepEqual([noUltimo.controle?.titulo, noUltimo.controle?.texto], ["Dark T1 E2", "É o último da fila"]);

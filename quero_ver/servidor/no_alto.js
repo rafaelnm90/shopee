@@ -7,8 +7,11 @@
 import { noServico } from "../publico/js/servicos.js";
 import { ondeVai } from "./como_esta.js";
 import { EM_TEMPO_REAL, MESMA_VEZ, UM_MINUTO, acabouNoRelogio } from "./contagem.js";
-import { aDaVez, asTres, naTela } from "./controle.js";
+import { TIRAR, aDaVez, asTres, naTela, tirarDaqui } from "./controle.js";
+import { quandoDesliga } from "./desligar.js";
 import { noControle } from "./mistura.js";
+import { botoesDe, podeNaoSer } from "./perguntas.js";
+import { O_CONTROLE, calado, calar, guardarQuemVia, lerQuemVia, ouvirDeNovo } from "./quem_via.js";
 import { emEspera, mostrando, naoDizOnde, nomeDoServico, servicoDa } from "./tv.js";
 
 /**
@@ -42,29 +45,53 @@ function aonde(olhada) {
 }
 const maiuscula = (frase) => frase.charAt(0).toUpperCase() + frase.slice(1);
 
+/** O toque no botão que o tira dali ou no que o põe de volta. Sem este, ele só volta quando ela for ver algo ou ligar a TV de novo. */
+export async function tirarOuPor(gaveta, qual, tv, agora) {
+  const quemVia = await lerQuemVia(gaveta, agora);
+  if (qual === TIRAR) calar(quemVia, tv, O_CONTROLE, agora);
+  else ouvirDeNovo(quemVia, tv, O_CONTROLE);
+  await guardarQuemVia(gaveta, quemVia);
+}
+/** Anota, em cada TV da `rodada`, se ela o tirou: `semControle`. Isso vale até a TV desligar. */
+export function lembrarDosTirados(quemVia, rodada) {
+  for (const olhada of rodada) {
+    if (olhada.ligada === false) ouvirDeNovo(quemVia, olhada.tv, O_CONTROLE);
+    olhada.semControle = !olhada.erro && calado(quemVia, olhada, O_CONTROLE);
+  }
+}
+
+/** Do que conta como dela sem ela ter dito nada, o botão que nega: a TV pode estar com outra pessoa. */
+const naoSouEu = (vendo) => {
+  const pergunta = vendo && podeNaoSer(vendo);
+  return pergunta ? botoesDe(pergunta).map(([rotulo, acao]) => ({ desenho: "nao-sou-eu", rotulo, acao })) : [];
+};
+
 /**
- * O que ele mostra desta TV, {tv, titulo, texto, teclas, posicao, duracao, capa, abrir, pular}: o nome do que passa nela ou, sem saber, o
- * dela; as teclas, com a do meio dizendo se toca; o ponto e a duração, em ms, ou null; a imagem do título da lista; o lugar do Quero Ver que
- * o toque abre, vazio para a tela do próprio ajudante; e, no sorteio automático, o botão que passa ao seguinte, [rótulo, ação]. O `cartao` é
- * o dela na tela do ajudante (como_esta.js), e o `vendo`, o que se acompanha, se estiver nela.
+ * O que ele mostra desta TV, {tv, titulo, texto, teclas, outros, posicao, duracao, capa, abrir}: o nome do que passa nela ou, sem saber, o
+ * dela; a hora em que ela desliga, se houver, e onde está; as teclas, com a do meio dizendo se toca; os `outros` botões, {desenho, rotulo,
+ * acao}, o que passa ao seguinte do sorteio automático, o Não sou eu e o que tira o controle dali; o ponto e a duração, em ms, ou null; a
+ * imagem do título da lista; e o lugar do Quero Ver que o toque abre, vazio para a tela do próprio ajudante. O `cartao` é o dela na tela do
+ * ajudante (como_esta.js), e o `vendo`, o que se acompanha, se estiver nela.
  */
 function oQueMostra(olhada, cartao, vendo) {
-  const { tv, apelido, tocando, parou } = olhada;
+  const { tv, apelido, tocando, parou, timer } = olhada;
   const calada = naoDizOnde(olhada);
   // Do que é só um palpite, o cartão não diz o nome.
   const sabe = Boolean(vendo && cartao.vendo);
   const daVez = sabe && !vendo.marcada ? vendo.partes[vendo.parte] : null;
   const emPausa = vendo ? vendo.emPausa : tocando === false || parou || emEspera(olhada);
+  const lugar = (cartao.vendo ? [apelido, aonde(olhada)].filter(Boolean).join(", ") : maiuscula(aonde(olhada))) || (calada ? "Ligada agora" : "Em uso");
+  const { texto = lugar, outros = [], ...doSorteio } = (sabe && vendo.mistura && noControle(vendo)) || {};
   return {
     tv,
     titulo: cartao.vendo || apelido,
-    texto: (cartao.vendo ? [apelido, aonde(olhada)].filter(Boolean).join(", ") : maiuscula(aonde(olhada))) || (calada ? "Ligada agora" : "Em uso"),
+    texto: [quandoDesliga(timer, vendo), texto].filter(Boolean).join(" "),
     teclas: asTres(calada && !vendo ? "trocar" : aDaVez(emPausa)),
+    outros: [...outros, ...naoSouEu(vendo), tirarDaqui(tv)],
     ...(daVez ? { posicao: vendo.visto, duracao: daVez.ms } : sabe ? { posicao: null, duracao: null } : ondeVai(olhada)),
     capa: sabe ? aImagem(vendo.t) : null,
     abrir: sabe ? `#t-${vendo.t.id}` : "",
-    pular: null,
-    ...(sabe && vendo.mistura && noControle(vendo)),
+    ...doSorteio,
   };
 }
 
@@ -76,9 +103,9 @@ function oQueMostra(olhada, cartao, vendo) {
 function oControle({ rodada, cartoes, vendo, onde, diario, tinha }) {
   const desta = (olhada, acompanhado) => oQueMostra(olhada, cartoes[rodada.indexOf(olhada)], acompanhado);
   const acompanhada = vendo && naTela(vendo) && rodada.find(({ tv, erro }) => tv === onde && !erro);
-  if (acompanhada) return desta(acompanhada, vendo);
+  if (acompanhada) return acompanhada.semControle ? null : desta(acompanhada, vendo);
   // Da TV em que ela disse que não é ela, o controle é de quem está vendo.
-  const dela = rodada.filter(({ naoConta }) => naoConta !== "calado");
+  const dela = rodada.filter(({ naoConta, semControle }) => naoConta !== "calado" && !semControle);
   const antes = dela.find(({ tv }) => tv === tinha?.tv);
   // A TV que não respondeu uma vez pode ter só perdido o pedido.
   if (antes?.erro && !tinha.calou) return undefined;
@@ -99,8 +126,8 @@ export function porNoAlto(resposta, vez) {
   const controle = oControle(vez);
   if (controle === undefined) return { ...resposta, fixo: undefined, espera: resposta.espera ?? SERA_QUE_DESLIGOU };
   const { controle: teclas, ...aviso } = resposta.fixo || {};
-  const daPessoa = resposta.fixo && !(teclas && !acabouNoRelogio(vendo)) ? aviso : null;
-  const comOsDois = { ...resposta, controle, fixo: daPessoa };
+  const jaDiz = controle && teclas && !acabouNoRelogio(vendo);
+  const comOsDois = { ...resposta, controle, fixo: resposta.fixo && !jaDiz ? aviso : null };
   if (resposta.espera) return comOsDois;
   if (!controle) return { ...comOsDois, dormir: rodada.some(({ erro }) => !erro) ? Math.min(resposta.dormir, PERTO) : resposta.dormir };
   const { tocando } = rodada.find(({ tv }) => tv === controle.tv);

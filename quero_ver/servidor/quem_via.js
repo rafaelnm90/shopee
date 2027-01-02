@@ -14,7 +14,8 @@
  *   ate, adivinhar, sabido, sabeAte, fechado}, o `desde` é quando a TV entrou nele pela última vez, e só há com ela ainda ali, o
  *   `adivinhar` é que ainda se pode perguntar se é o que ela tinha parado nele, o `sabido`, quanto desse tempo as fotos da tela já
  *   disseram o que era, até a hora `sabeAte`, e o `fechado`, que dali em diante ela disse o que via;
- * - `calados`: o que ela já disse que não era com ela, por TV, e até que horas ninguém pergunta;
+ * - `calados`: o que ela já disse que não era com ela, por TV, e até que horas ninguém pergunta. O controle da TV que ela tirou do alto das
+ *   notificações (no_alto.js) fica aqui também;
  * - `contam`: os aplicativos em que a TV vista pela depuração já disse se algo tocava: {em, caladaEm}, a última vez e a primeira
  *   olhada depois dela sem dizer nada;
  * - `nada`: quantas vezes seguidas ela disse, de um streaming com canais ao vivo, que não viu nele nada da lista;
@@ -202,6 +203,9 @@ export function ondeParou({ parou }, vendo, agora) {
 
 const chaveDe = (tv, oQue) => `${tv}|${oQue}`;
 
+/** O nome do controle entre os `calados`. */
+export const O_CONTROLE = "controle";
+
 /** Enquanto esta TV continuar nisto, um título ou um streaming, ninguém pergunta se é ela. */
 export const calar = ({ calados }, tv, oQue, em) => Object.assign(calados, { [chaveDe(tv, oQue)]: em + MESMA_VEZ });
 
@@ -212,14 +216,15 @@ export function calado(quemVia, { tv, em }, oQue) {
   return true;
 }
 
-/** Ela voltou atrás no que disse desta TV: do que passar nela, já se pode contar e perguntar. */
-export function ouvirDeNovo({ calados }, tv) {
-  for (const chave of Object.keys(calados)) if (chave.slice(0, chave.lastIndexOf("|")) === tv) delete calados[chave];
+/** Ela voltou atrás no que disse desta TV, ou só neste `oQue`: do que passar nela, já se pode contar e perguntar. */
+export function ouvirDeNovo({ calados }, tv, oQue) {
+  const esta = (chave) => (oQue ? chave === chaveDe(tv, oQue) : chave.slice(0, chave.lastIndexOf("|")) === tv);
+  for (const chave of Object.keys(calados)) if (esta(chave)) delete calados[chave];
 }
 
-/** Ela disse que vai ver: do título e dos streamings dele, em qualquer TV, já se pode perguntar. */
+/** Ela disse que vai ver: do título e dos streamings dele, em qualquer TV, já se pode perguntar, e o controle volta ao alto. */
 export function descalar({ calados, nada }, { t, servicos }) {
-  const dele = [t.id, ...servicos.map(({ s }) => s)];
+  const dele = [t.id, O_CONTROLE, ...servicos.map(({ s }) => s)];
   for (const chave of Object.keys(calados)) if (dele.includes(chave.split("|").at(-1))) delete calados[chave];
   for (const s of dele) delete nada[s];
 }

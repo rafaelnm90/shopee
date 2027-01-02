@@ -422,11 +422,23 @@ O mesmo código (`publico/`) abre de dois jeitos:
   assim e diz o que falta, com os passos numerados e os nomes dos menus em destaque. Enquanto a pessoa os segue, ele olha a TV a cada
   poucos segundos e, quando a opção é ligada, continua sozinho. Os passos do Ver em tempo real, da Google TV, são iguais. Sem nenhuma TV
   nova, a tela pergunta se ela é um Fire TV. Depois de um não na tela da TV, quem tenta de novo é a pessoa.
+- 01/01/2027, num vídeo com as três teclas do cartão da TV e as notificações do celular abertas: "eu gostaria que tivesse esse símbolo
+  assim, aqui na notificação, e ficasse sempre em cima, fixado, para eu poder dar pause ou não". Por isso, da versão 21 do ajudante em
+  diante, elas ficam no lugar que o Android guarda, no alto de todas, para quem está tocando algo, e o dedo não as tira. Aparecem com
+  qualquer TV dele em uso, também no que não é da lista, com o nome do que passa, onde e, na TV que conta, a barra; no que ele vê da lista,
+  com a imagem do título. Saem quando a TV desliga. Ela pode estar com outra pessoa: ali mesmo há o Não sou eu, que para a conta, e o Tirar
+  daqui, que só tira as teclas, e um botão no cartão da TV as põe de volta.
 - 02/01/2027, com o print do cartão de uma TV em que outra pessoa via algo: "a tv está ligada e assistindo isso mas não sou eu, como
   proceder?" Não havia nada a fazer, porque aquilo não estava na lista dele, mas o cartão não dizia. Por isso ele diz sempre se o que passa
   na TV conta e, quando não conta, o porquê: não está na lista, já foi visto ou é outra a TV que se acompanha. No que conta como dele sem
   ele ter dito nada, o Não sou eu está ali mesmo, e na dúvida também as outras respostas. Depois dele, o cartão diz que não conta mais, e o
   Sou eu desfaz o toque errado, com o que tinha sido marcado.
+- 02/01/2027: "tem como fazer uma programação de time para desligar incluindo desligar a tv?" Por isso, da versão 21 do ajudante em diante,
+  o cartão de cada TV ligada tem o timer: de 15 minutos a 2 horas, agora ou, na que conta o que passa, no fim do episódio ou do filme. No
+  Sorteio automático, esse vira o último. Quem a desliga é o celular, pelo Wi-Fi da casa: ele fica acordado até a hora, com um aviso em que
+  dá para pedir mais 15 minutos ou desistir, e pede três vezes à que não atende. Enquanto o timer corre, nenhum aviso do ajudante toca: quem
+  o programou pode ter dormido. O que passava conta até ali. O Fire TV é um aparelho encaixado na TV, e ela só apaga junto com o HDMI-CEC
+  ligado nos dois: a tela diz isso e como se liga.
 - 02/01/2027: "na aba de pesquisa eu gostaria de pesquisar, por exemplo, anos 90, e aí aparecer apenas filmes dos anos 90, etc". A lupa só
   achava os que têm "anos 90" no nome. Por isso ela entende a época, o gênero, o tipo e o streaming, juntos ou não: "1994", "comédias dos
   anos 80", "séries de terror na Netflix", "melhores filmes de 2010 para cá". Sem dizer o tipo, são filmes, e as séries estão num toque,
@@ -469,12 +481,15 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - `servidor/controle.js`: as teclas do controle da TV, no aviso e no cartão, o que vale na que não conta se está em pausa, e o botão Ver
   em tempo real, com os passos para a pessoa ligar a depuração da Google TV e o que dizer conforme o que acontecer.
 - `servidor/no_alto.js`: o controle da TV no alto das notificações do celular, da versão 21 do ajudante em diante: de que TV ele é, o que
-  mostra e de quanto em quanto tempo olhar só por causa dele.
+  mostra, se a pessoa o tirou dali e de quanto em quanto tempo olhar só por causa dele.
+- `servidor/desligar.js`: o timer que desliga a TV, também da 21 em diante: as opções no cartão dela, quando mandar o celular desligá-la e o
+  que dizer antes e depois. O de cada TV fica na gaveta `desligar` dos `segredos`.
 - `servidor/a_fundo.js`: o aplicativo da Fire TV, ou da Google TV com a depuração ligada, que não conta o que toca. O que o ajudante deve
   ler nele e o que se tira disso; no que conta o ponto, mas não de quanto é o vídeo, a tela em pausa o diz. As leituras ficam na tabela
   `leituras`, para aprender como cada aplicativo se mostra, com o que ela respondeu quando se quis abrir um episódio nela: na linha
   `abrir em <site>`, o aplicativo que o abriu ou os endereços que o do streaming abre. E, na linha `depuração de <TV>`, o que a Google TV
-  disse quando a pessoa ligou a leitura: a marca, o modelo e os aplicativos que tem, ou por que não deu.
+  disse quando a pessoa ligou a leitura: a marca, o modelo e os aplicativos que tem, ou por que não deu. Na `desligar de <TV>`, o que ela
+  respondeu ao timer.
 - `servidor/foto.js`: a TV que nunca conta o que toca, como a LG. O nome sai de uma foto da tela dela: a IA copia o que está escrito, e
   este código, com o que o `a_fundo.js` sabe de nomes e tempos na tela, acha o título da lista e o ponto. Na foto que o servidor pede
   sozinho, ele diz também em que parte do streaming a TV está: o perfil, o menu, a página de um título ou o vídeo. A foto não fica

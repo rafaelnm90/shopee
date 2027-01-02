@@ -27,6 +27,7 @@ import { entregar } from "./arquivos.js";
 import { TABELAS_DOS_AVISOS, chaveDosAvisos, lembrarCelular, mandarAvisos, marcarAvisos, responderAviso, testarAviso } from "./avisos.js";
 import { TABELAS_DO_CLARO, cuidarDoClaro, paginaNoClaro } from "./claro.js";
 import { conferirALista } from "./conferencia.js";
+import { disseAoDesligar } from "./desligar.js";
 import { chegouOEndereco } from "./entrega.js";
 import { conferirEpisodios } from "./episodios_novos.js";
 import { lerAFoto, verATela } from "./foto.js";
@@ -538,6 +539,10 @@ async function atender(pedido, ambiente, aplicativo) {
     case "POST /api/ajudante/abriu":
       await exigirAjudante(pedido, banco);
       await abriu(banco, segredos(banco), await corpoDo(pedido));
+      return responder({ ok: true });
+    case "POST /api/ajudante/desligou":
+      await exigirAjudante(pedido, banco);
+      await disseAoDesligar(banco, segredos(banco), await corpoDo(pedido));
       return responder({ ok: true });
     case "POST /api/ajudante/depurou":
       await exigirAjudante(pedido, banco);

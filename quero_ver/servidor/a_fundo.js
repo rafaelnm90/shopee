@@ -175,8 +175,11 @@ export function anotarOQueAbriu(banco, { link, disse, volta }, agora = Date.now(
   return guardarLeitura(banco, { em: agora, app: `abrir em ${onde}`, link, disse });
 }
 
+const anotarDaTv = (banco, oQue, { tv, disse }, agora) => guardarLeitura(banco, { em: agora, app: `${oQue} de ${texto(tv, 80)}`, disse: texto(disse, MAIOR_LEITURA) });
 /** O que a Google TV disse de si quando a pessoa ligou a depuração dela, a marca, o modelo e os aplicativos que tem, ou por que não deu. */
-export const anotarADepuracao = (banco, { tv, disse }, agora = Date.now()) => guardarLeitura(banco, { em: agora, app: `depuração de ${texto(tv, 80)}`, disse: texto(disse, MAIOR_LEITURA) });
+export const anotarADepuracao = (banco, disse, agora = Date.now()) => anotarDaTv(banco, "depuração", disse, agora);
+/** O que uma TV respondeu quando o celular a mandou desligar, ou por que não deu. */
+export const anotarODesligar = (banco, disse, agora) => anotarDaTv(banco, "desligar", disse, agora);
 
 /** Guarda a leitura no lugar da de antes da mesma tela, que é a que só muda nos números. */
 export async function guardarLeitura(banco, { app, em, ...leitura }) {
