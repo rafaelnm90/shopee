@@ -60,8 +60,8 @@ name: Vídeo de IA (Shopee Vídeo)
 # jeito: nos casos, com o código do ramo. Com "revisao" em "quais", só a prova da revisão dos textos, com frases fixas do
 # código (edicao_video.prova_da_revisao): dois pedidos de texto, e o log diz o que a IA achou de cada uma.
 # Com "leitura", a prova de quem lê as frases do começo (edicao_video.prova_de_quem_le), também com frases fixas: rodar antes e
-# depois de mudar esse pedido, e, no empate, fica o de hoje (ponto_ideal.md). Com "fala", a da voz de IA
-# (narracao_shopee_video.prova_da_ligacao): se as frases soltas saem ligadas e se as boas ficam como estavam.
+# depois de mudar esse pedido, e, no empate, fica o de hoje (ponto_ideal.md). Com "voz" ou "voz:N", a
+# fala da narração dos próximos N vídeos sem fala (narracao_shopee_video.amostras_da_fala): como ela abria e como abre, nos casos.
 # "conferencia-amostras" faz a conferência do produto (a IA compara o vídeo com a foto do anúncio) nos vídeos dos cadernos da
 # edição e nos próximos da fonte (postador_shopee_video.amostras_da_conferencia), do mesmo jeito: nos casos, com o código do
 # ramo. Rodar logo depois das 5h, quando a cota grátis da IA volta: de tarde, ela gasta a dos vídeos do dia.
