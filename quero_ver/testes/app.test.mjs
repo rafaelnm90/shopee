@@ -852,7 +852,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await elo("Sortear").click();
     await diz("2 títulos no sorteio");
     assert.equal(await chave.getAttribute("aria-checked"), "false", "ela começa sempre desligada");
-    assert.equal(await botao("Sorteio automático na TV", sorteio).count(), 1, "há uma série para a TV passar sozinha");
+    assert.equal(await sorteio.getByRole("switch", { name: /^Sorteio automático na TV/ }).getAttribute("aria-checked"), "false", "e a de cima também");
     await chave.click();
     await diz("1 série no sorteio");
     assert.deepEqual(await sorteio.getByLabel("Tipo").locator("option").allInnerTexts(), ["Séries"]);

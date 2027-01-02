@@ -98,7 +98,7 @@ describe("dentro do Claude", { concurrency: 4 }, () => {
     await botao("Fita 2").click();
     assert.deepEqual((await c.cartazes("Títulos da lista")).sort(), ["Fita da formatura", "Fita do casamento"]);
     assert.equal(await pedidos(pagina), 0, "o tópico não gasta do limite do Claude");
-    assert.equal(await botao("Sorteio automático na TV").count(), 0);
+    assert.equal(await pagina.getByRole("switch", { name: /^Sorteio automático na TV/ }).count(), 0);
     await botao("Sortear", pagina.locator(".do-topico")).click();
     await elo("Ver a ficha").waitFor();
     assert.match(await c.letreiro(), /FITA/);

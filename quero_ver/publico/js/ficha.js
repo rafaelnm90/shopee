@@ -12,7 +12,7 @@ import { andamento, comecou, emDia } from "./episodios.js";
 import { criarEpisodios } from "./ficha_episodios.js";
 import { eDela, ondeAlugar, ondeDeGraca, ondeVer } from "./filtros.js";
 import { acharPaginasDeste, comPaginas, comoVaiASinopse, completar, esquecerAQueda, estado, faltaASinopse, lista, mudou, naLista, novidadeDe, procurandoPagina, procurarSinopse, temSinopse, vendoOnde } from "./nucleo.js";
-import { contando, depoisDaTv, duvidaDe, naTv } from "./na_tv.js";
+import { contando, depoisDaTv, naTv, oQueOferece } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
 import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, opcoesDeStreaming, prateleira } from "./pecas.js";
 import { ASSINA, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
@@ -300,7 +300,7 @@ export function criarFicha(raiz, { aoFechar }) {
   function desenharCorpo(t) {
     const { vistos, soltos, vistoEm, topicos: _, foraDeOrdem, sequencia, ...resto } = t || {};
     // Redesenha só quando algo desta ficha mudou: a pessoa pode estar no meio da leitura.
-    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(t) && comecou(t) && Boolean(andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), Boolean(t && contando(t)), t && duvidaDe(t), t?.tipo === "filme" && ondeParou(t), depoisDaTv(), Boolean(t) && comoVaiASinopse(t), Boolean(t) && coletanea(t, lista())]);
+    const agora = JSON.stringify([resto, naLista(t || { id })?.estado, Boolean(t) && comecou(t) && Boolean(andamento(t).proximo), Boolean(t) && emDia(t), situacao, Boolean(t) && procurandoPagina(t), Boolean(t) && vendoOnde(t), Boolean(estado.fonte), estado.ajustes.meus, frescas.has(id), t && oQueOferece(t), t?.tipo === "filme" && ondeParou(t), depoisDaTv(), Boolean(t) && comoVaiASinopse(t), Boolean(t) && coletanea(t, lista())]);
     if (agora === desenhada) {
       // O tempo que o ajudante conta anda sozinho, sem mexer no resto da ficha.
       const frase = raiz.querySelector(".contando p");

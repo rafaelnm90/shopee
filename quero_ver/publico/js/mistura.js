@@ -3,6 +3,7 @@
  * fora, e o sorteio da fila. Quem a faz andar é o servidor (servidor/mistura.js; README.md, Decisões do Rafael).
  */
 
+import { esperar } from "./base.js";
 import { andamento, daTemporada, episodiosDe, mesmoEpisodio, paraSortear, quemViu, sigla } from "./episodios.js";
 import { daParaVer, oQueFalta, ondeVer, sortear } from "./filtros.js";
 import { assina, estado, naLista, pulou, temporadaDe } from "./nucleo.js";
@@ -19,6 +20,11 @@ const MAIS_TEMPO = 12 * 60 * 60_000;
 export const MAIS_SERIES = 15;
 /** Quanto esperar pelos endereços dos episódios de uma série. */
 const ESPERA_DOS_ENDERECOS = 25_000;
+/** Com a pessoa já diante da TV: quanto esperar por quem falta responder, se estas tantas já podem passar, e pelo tempo dos episódios. */
+const ESPERA_AS_OUTRAS = 6_000;
+const JA_BASTAM = 3;
+const ESPERA_OS_TEMPOS = 2_500;
+const A_CADA = 100;
 
 /** Dos lugares em que um episódio está, os da pessoa. Primeiro o que não tem intervalos e o que já abre tocando. */
 export const nosDela = (lugares) => lugares.filter(({ s }) => assina(s)).sort((a, b) => a.deGraca - b.deGraca || !a.video - !b.video);
@@ -49,6 +55,9 @@ function porqueNao(t, aoAcaso) {
   return antes ? { porque: `Antes dela vem ${antes.titulo}, que você ainda não viu.` } : null;
 }
 
+/** Se o título ainda pode entrar, pelo que se sabe dele sem perguntar a ninguém. O filme, que não tem episódio, nunca entra. */
+export const podeEntrar = (t, aoAcaso) => !porqueNao(t, aoAcaso);
+
 function embaralhar(lista, sorte = Math.random) {
   const outra = [...lista];
   for (let i = outra.length - 1; i > 0; i--) {
@@ -59,13 +68,12 @@ function embaralhar(lista, sorte = Math.random) {
 }
 
 /**
- * De quais séries se sorteia: {series, de}, a `primeira`, que a pessoa já sorteou, na frente. Quando mais que MAIS_SERIES podem entrar,
- * vão só essas tantas, ao acaso, e o `de` diz entre quantas elas saíram.
+ * De quais séries se sorteia: {series, de}. Quando mais que MAIS_SERIES podem entrar, vão só essas tantas, ao acaso, e o `de` diz entre
+ * quantas elas saíram.
  */
-export function escolherSeries(todas, { primeira, aoAcaso, sorte } = {}) {
-  const naFrente = (series) => (primeira ? [primeira, ...series.filter(({ id }) => id !== primeira.id)] : series);
+export function escolherSeries(todas, { aoAcaso, sorte } = {}) {
   const podem = todas.filter((t) => !porqueNao(t, aoAcaso));
-  return podem.length > MAIS_SERIES ? { series: naFrente(embaralhar(podem, sorte)).slice(0, MAIS_SERIES), de: podem.length } : { series: naFrente(todas), de: 0 };
+  return podem.length > MAIS_SERIES ? { series: embaralhar(podem, sorte).slice(0, MAIS_SERIES), de: podem.length } : { series: todas, de: 0 };
 }
 
 /**
@@ -90,19 +98,24 @@ export function podemPassar(t, abre) {
 export const podemSair = (t, abre, sorte) =>
   embaralhar(paraSortear(t).map((e) => ({ ...e, lugar: queATvAbre(abre(e))[0] })).filter((e) => e.lugar), sorte);
 
+/** O que da série pode passar, na ordem e ao acaso, sem o que a pessoa já viu dela até agora. O `abre` é como no podemPassar. */
+const oQuePassa = (t, abre) => ({ t, abre, naOrdem: podemPassar(t, abre), soltos: podemSair(t, abre) });
+
 /** Do motivo de a API dos links não ter respondido ao que dizer. */
 const SEM_RESPOSTA = {
   cota: { porque: "As consultas grátis do mês aos links acabaram. Elas voltam sozinhas." },
   chave: { porque: "Falta a chave dos links diretos, que é quem diz o endereço dos episódios.", nosAjustes: true },
 };
 
-/** Pergunta onde abrem os episódios da série, e devolve o que pode passar de cada jeito, {naOrdem, soltos}, ou {porque, nosAjustes}. */
+/**
+ * Pergunta onde abrem os episódios da série, e devolve o que pode passar de cada jeito, {naOrdem, soltos}, ou {porque, nosAjustes,
+ * falhou}, quando a resposta não veio: dali a pouco ela pode vir.
+ */
 export async function comoEntra(t) {
   try {
-    const abre = await estado.fonte.enderecosDosEpisodios(t, { sinal: AbortSignal.timeout(ESPERA_DOS_ENDERECOS) });
-    return { naOrdem: podemPassar(t, abre), soltos: podemSair(t, abre) };
+    return oQuePassa(t, await estado.fonte.enderecosDosEpisodios(t, { sinal: AbortSignal.timeout(ESPERA_DOS_ENDERECOS) }));
   } catch (erro) {
-    return SEM_RESPOSTA[erro.motivo] || { porque: "Não consegui perguntar onde estão os episódios. Volte e tente de novo." };
+    return { falhou: true, ...(SEM_RESPOSTA[erro.motivo] || { porque: "Não consegui perguntar onde estão os episódios. Tente de novo." }) };
   }
 }
 
@@ -120,10 +133,11 @@ export function nestaMistura(t, { resposta, aoAcaso, primeiro } = {}) {
   return { t, episodios: este ? [este, ...episodios.filter((e) => e !== este)] : episodios };
 }
 
-/** Pede já o tempo dos episódios que cabem na fila: no toque em Começar, não dá para esperar por ele. */
+/** Pede o tempo dos episódios que cabem na fila, e diz se já se sabe o de todos. */
 export function pedirOsTempos(series) {
   const deCada = Math.ceil(MAIS_NA_FILA / series.length);
-  for (const { t, episodios } of series) for (const temporada of new Set(episodios.slice(0, deCada).map((e) => e.temporada))) temporadaDe(t, temporada);
+  const quais = ({ episodios }) => [...new Set(episodios.slice(0, deCada).map((e) => e.temporada))];
+  return series.flatMap((serie) => quais(serie).map((temporada) => temporadaDe(serie.t, temporada))).every(Boolean);
 }
 
 /**
@@ -145,4 +159,83 @@ export function sortearFila(series, { primeira, sorte } = {}) {
     fila.push({ id: t.id, ...este, ...tempo, nome: `${t.titulo} ${sigla(t, este)}`, servico: { s, nome: dadosDoServico(s).nome }, link, video });
   }
   return fila;
+}
+
+/**
+ * O sorteio automático que a pessoa está montando: destas `todas`, as séries que entram, o que os links responderam de cada uma e as
+ * que ela apagou. Vale para o sorteio na ordem ou `aoAcaso`, e o `aoSaber`, de quem estiver olhando, é chamado a cada resposta.
+ */
+export function montarMistura(todas, { aoAcaso = false } = {}) {
+  const { series: escolhidas, de } = escolherSeries(todas, { aoAcaso });
+  const respostas = new Map();
+  const perguntas = new Map();
+  const apagadas = new Set();
+  /** A que saiu no sorteio, {id, episodio}: a TV começa por ela. */
+  let primeira = null;
+
+  /** As que entram, ou não, como estão agora na lista, com a que saiu na frente. */
+  function series() {
+    const ids = new Set([...(primeira ? [primeira.id] : []), ...escolhidas.map(({ id }) => id)]);
+    const daqui = [...ids].map((id) => estado.titulos.get(id)).filter(Boolean);
+    return de ? daqui.slice(0, MAIS_SERIES) : daqui;
+  }
+
+  function comoFica(t) {
+    const antes = respostas.get(t.id);
+    // O que ela viu depois de a resposta chegar já não passa.
+    if (antes?.abre && antes.t !== t) respostas.set(t.id, oQuePassa(t, antes.abre));
+    return nestaMistura(t, { resposta: respostas.get(t.id), aoAcaso, primeiro: t.id === primeira?.id && primeira.episodio });
+  }
+
+  /** Pergunta pela série, se ela ainda pode entrar e ninguém sabe onde ela abre, e devolve como ela fica. */
+  async function perguntar(t) {
+    const antes = comoFica(t);
+    if (!antes || antes.falhou) {
+      if (!perguntas.has(t.id)) perguntas.set(t.id, comoEntra(t).then((resposta) => {
+        respostas.set(t.id, resposta);
+        perguntas.delete(t.id);
+        mistura.aoSaber?.(t);
+      }));
+      await perguntas.get(t.id);
+    }
+    return comoFica(t);
+  }
+  const perguntarTodas = () => series().forEach(perguntar);
+  /** Pergunta já pelas que faltam e pelo tempo dos episódios delas: no Vamos assistir, a pessoa pode apagar o celular logo depois. */
+  async function adiantar() {
+    const faltam = series().filter(({ id }) => !respostas.has(id));
+    if (!faltam.length) return;
+    await Promise.all(faltam.map(perguntar));
+    pedirOsTempos(acesas());
+  }
+
+  const acesas = () => series().map(comoFica).filter((serie) => serie?.episodios && !apagadas.has(serie.t.id));
+
+  /** A fila, com a TV já à espera: quem demora a responder fica de fora, se outras já bastam, e o episódio sem tempo leva o da série. */
+  async function fila() {
+    perguntarTodas();
+    const asOutras = Date.now() + ESPERA_AS_OUTRAS;
+    while (!series().every(comoFica) && (Date.now() < asOutras || acesas().length < JA_BASTAM)) await esperar(A_CADA);
+    const entram = acesas();
+    const osTempos = Date.now() + ESPERA_OS_TEMPOS;
+    while (!pedirOsTempos(entram) && Date.now() < osTempos) await esperar(A_CADA);
+    return sortearFila(entram, { primeira: primeira?.id });
+  }
+
+  /** Se ela pode sair no sorteio: nada do que já se sabe a deixa de fora, e a pessoa não a apagou. */
+  function podeSair(t) {
+    if (apagadas.has(t.id) || !podeEntrar(t, aoAcaso)) return false;
+    const como = respostas.has(t.id) ? comoFica(t) : {};
+    return !como.porque || como.falhou === true;
+  }
+
+  const mistura = {
+    de, series, comoFica, perguntar, perguntarTodas, adiantar, podeSair, fila, aoSaber: null,
+    primeira: () => primeira?.id,
+    /** O `t` que saiu no sorteio, e o episódio dele quando é ao acaso. Null é que ainda não saiu nenhum. */
+    comecarPor: (t, episodio) => (primeira = t && { id: t.id, episodio }),
+    apagada: ({ id }) => apagadas.has(id),
+    apagar: ({ id }, sim) => apagadas[sim ? "add" : "delete"](id),
+  };
+  return mistura;
 }

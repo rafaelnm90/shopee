@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { setTimeout as esperar } from "node:timers/promises";
 import { ErroDaFonte } from "../publico/js/base.js";
-import { ABREM_NA_TV, MAIS_SERIES, comoEntra, escolherSeries, nestaMistura, pedirOsTempos, podemPassar, podemSair, sortearFila } from "../publico/js/mistura.js";
+import { ABREM_NA_TV, MAIS_SERIES, comoEntra, escolherSeries, montarMistura, nestaMistura, pedirOsTempos, podeEntrar, podemPassar, podemSair, sortearFila } from "../publico/js/mistura.js";
 import { estado } from "../publico/js/nucleo.js";
 import { servicoDa } from "../servidor/tv.js";
 
@@ -90,7 +90,7 @@ test("a série que fica de fora diz por quê, e só pergunta aos links quando ai
   assert.deepEqual(await fora({ ...rick, vistos: { 1: "1" } }, () => em("netflix")), ["Não achei T1 E2 nos seus streamings.", false]);
   assert.deepEqual(await fora(rick, falha("cota")), ["As consultas grátis do mês aos links acabaram. Elas voltam sozinhas.", false]);
   assert.deepEqual(await fora(rick, falha("chave")), ["Falta a chave dos links diretos, que é quem diz o endereço dos episódios.", true]);
-  assert.deepEqual(await fora(rick, falha("rede")), ["Não consegui perguntar onde estão os episódios. Volte e tente de novo.", false]);
+  assert.deepEqual(await fora(rick, falha("rede")), ["Não consegui perguntar onde estão os episódios. Tente de novo.", false]);
   assert.equal(pedidos, 4);
   estado.fonte = { enderecosDosEpisodios: async () => em("hbomax") };
   estado.ajustes.meus = ["hbomax", "mercadoplay"];
@@ -114,13 +114,13 @@ test("na ordem, a série espera a que vem antes dela na franquia; ao acaso, ou j
   assert.equal(await porque(depois), undefined, "a de antes ela não tem como ver");
 });
 
-test("da lista inteira entra um punhado de séries ao acaso, só das que podem, e a que ela sorteou vai na frente", () => {
+test("da lista inteira entra um punhado de séries ao acaso, só das que podem; sendo poucas, vão todas, com o porquê das que não entram", () => {
   const muitas = Array.from({ length: 40 }, (_, i) => serie(100 + i, `Série ${i}`, [[1, 5]], [HBO]));
-  const { series, de } = escolherSeries([...muitas, bobs], { primeira: muitas[7] });
-  assert.deepEqual([series.length, de, series[0].id, new Set(series).size], [MAIS_SERIES, 40, "serie-107", MAIS_SERIES]);
+  const { series, de } = escolherSeries([...muitas, bobs]);
+  assert.deepEqual([series.length, de, new Set(series).size], [MAIS_SERIES, 40, MAIS_SERIES]);
   assert.ok(!series.includes(bobs), "a que não pode não toma o lugar de outra");
   assert.ok(new Set(Array.from({ length: 8 }, () => escolherSeries(muitas).series.map((t) => t.id).join())).size > 1, "ao acaso");
-  assert.deepEqual(escolherSeries([bobs, rick, bojack], { primeira: bojack }), { series: [bojack, bobs, rick], de: 0 }, "sendo poucas, vão todas, com o porquê das que não entram");
+  assert.deepEqual(escolherSeries([bobs, rick, bojack]), { series: [bobs, rick, bojack], de: 0 });
 });
 
 test("a fila começa pela série que ela sorteou, e a seguinte já é outra", async () => {
@@ -222,4 +222,144 @@ test("o tempo de cada um é o do episódio, com os intervalos de onde ele é de 
   estado.fonte = { enderecosDosEpisodios: async () => () => [{ s: "pluto", link: "https://pluto.exemplo/1", video: null, deGraca: true }] };
   const [deGraca] = sortearFila(await entram({ ...rick, duracao: 20, onde: { gratis: [{ s: "pluto", nome: "Pluto TV" }] } }));
   assert.deepEqual([deGraca.ms, deGraca.semIntervalos], [23 * UM_MINUTO, 20 * UM_MINUTO], "a TV que diz o ponto não conta os comerciais");
+});
+
+/* Decisão do Rafael: README.md, a chave do Sorteio automático na TV. */
+
+/** Põe as séries na lista e responde por cada uma quando o teste mandar: `chegar(id, abre)`, ou com um erro no lugar do `abre`. */
+function aosPoucos(...titulos) {
+  estado.titulos = new Map(titulos.map((t) => [t.id, t]));
+  const esperam = new Map();
+  const perguntadas = [];
+  estado.fonte = { enderecosDosEpisodios: (t) => (perguntadas.push(t.id), new Promise((chegou, falhou) => esperam.set(t.id, { chegou, falhou }))) };
+  const chegar = async (id, abre) => {
+    const { chegou, falhou } = esperam.get(id);
+    (abre instanceof Error ? falhou : chegou)(abre);
+    await esperar(0);
+  };
+  return { perguntadas, chegar };
+}
+
+test("no sorteio automático sai quem ainda pode entrar: a série que não está nos streamings, a que os links não têm e a que ela apagou, não", async () => {
+  const pingu = serie(2085, "Pingu", [[1, 26]], [HBO]);
+  const filme = { id: "filme-1", tipo: "filme", titulo: "Duna", estado: "quero", onde: { assinatura: [HBO] } };
+  const { perguntadas, chegar } = aosPoucos(rick, bojack, bobs, pingu);
+  assert.deepEqual([rick, bobs, filme].map((t) => podeEntrar(t)), [true, false, false]);
+  const mistura = montarMistura([rick, bojack, bobs, pingu]);
+  const saem = () => [rick, bojack, bobs, pingu].filter(mistura.podeSair).map((t) => t.titulo);
+  assert.deepEqual(saem(), ["Rick and Morty", "BoJack Horseman", "Pingu"], "de quem ainda não se sabe, ela pode sair");
+  // Só se pergunta pela que saiu, e uma vez só.
+  const duas = Promise.all([mistura.perguntar(rick), mistura.perguntar(rick)]);
+  await chegar(rick.id, em("disney"));
+  assert.deepEqual((await duas).map(({ porque }) => porque), Array(2).fill("Não achei T1 E1 nos seus streamings."));
+  assert.deepEqual([perguntadas, saem()], [[rick.id], ["BoJack Horseman", "Pingu"]]);
+  mistura.apagar(pingu, true);
+  assert.deepEqual([mistura.apagada(pingu), saem()], [true, ["BoJack Horseman"]]);
+  mistura.apagar(pingu, false);
+  // A resposta que não veio não diz nada dela: pode vir na próxima vez.
+  const semRede = mistura.perguntar(bojack);
+  await chegar(bojack.id, new ErroDaFonte("rede"));
+  assert.deepEqual([(await semRede).falhou, saem()], [true, ["BoJack Horseman", "Pingu"]]);
+  // Quem adianta as perguntas não insiste com ela: a pessoa é que tenta de novo.
+  mistura.adiantar();
+  assert.deepEqual(perguntadas, [rick.id, bojack.id, pingu.id]);
+  const deNovo = mistura.perguntar(bojack);
+  await chegar(bojack.id, em("netflix"));
+  assert.equal(quais((await deNovo).episodios), "T1 E1, T1 E2, T1 E3, T1 E4");
+  await mistura.perguntar(bojack);
+  assert.deepEqual(perguntadas, [rick.id, bojack.id, pingu.id, bojack.id]);
+  // O que ela viu depois de a resposta chegar não passa de novo.
+  estado.titulos.set(bojack.id, { ...bojack, vistos: { 1: "1-3" } });
+  assert.equal(quais(mistura.comoFica(estado.titulos.get(bojack.id)).episodios), "T1 E4");
+});
+
+test("a fila do sorteio automático começa pela que saiu, espera pouco por quem demora, e já foi perguntada antes do toque", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const passar = async (ms) => {
+    for (let i = 0; i < ms; i += 100) {
+      ctx.mock.timers.tick(100);
+      for (let j = 0; j < 8; j++) await null;
+    }
+  };
+  const de = (n) => serie(n, `Série ${n}`, [[1, 2]], [HBO]);
+  const quatro = [1, 2, 3, 4].map(de);
+  const perguntadas = [];
+  const respondem = new Map();
+  estado.titulos = new Map(quatro.map((t) => [t.id, t]));
+  const semDemora = async () => [{ minutos: 22 }, { minutos: 23 }];
+  estado.fonte = { enderecosDosEpisodios: (t) => (perguntadas.push(t.id), respondem.get(t.id) || new Promise(() => {})), temporada: () => new Promise(() => {}) };
+  for (const t of quatro.slice(0, 2)) respondem.set(t.id, Promise.resolve(em("hbomax")));
+  const mistura = montarMistura(quatro);
+  mistura.comecarPor(quatro[1]);
+  assert.equal(mistura.series()[0], quatro[1]);
+  mistura.adiantar();
+  mistura.adiantar();
+  await passar(100);
+  assert.deepEqual(perguntadas, [2, 1, 3, 4].map((n) => `serie-${n}`), "cada uma uma vez só");
+
+  // Duas já podem passar, e ainda é pouco: ela espera pela terceira, mas não pela última, que não responde.
+  let fila = null;
+  mistura.fila().then((pronta) => (fila = pronta));
+  await passar(9000);
+  assert.equal(fila, null);
+  let terceira;
+  respondem.set("serie-3", new Promise((chegou) => (terceira = chegou)));
+  const outra = montarMistura(quatro);
+  outra.comecarPor(quatro[2]);
+  outra.fila().then((pronta) => (fila = pronta));
+  await passar(1000);
+  terceira(em("hbomax"));
+  await passar(4000);
+  assert.equal(fila, null, "por pouco tempo, todas ainda podem entrar");
+  await passar(4000);
+  assert.deepEqual([fila[0].nome, new Set(fila.map(({ id }) => id))], ["Série 3 T1 E1", new Set(["serie-3", "serie-1", "serie-2"])], "nem o tempo dos episódios segura a fila");
+
+  // Com a resposta de todas e o tempo de cada episódio, ela sai na hora.
+  fila = null;
+  estado.fonte.temporada = semDemora;
+  const novas = [5, 6].map(de);
+  for (const t of novas) {
+    estado.titulos.set(t.id, t);
+    respondem.set(t.id, Promise.resolve(em("hbomax")));
+  }
+  const prontas = montarMistura(novas);
+  prontas.comecarPor(novas[0]);
+  prontas.adiantar();
+  await passar(100);
+  prontas.fila().then((pronta) => (fila = pronta));
+  await passar(0);
+  for (let i = 0; i < 20; i++) await null;
+  assert.deepEqual([fila.length, fila[0].nome, fila[0].ms], [4, "Série 5 T1 E1", 22 * UM_MINUTO]);
+  // Sem o tempo ainda, ela o espera um pouco. A que a pessoa apagou não vai.
+  const [setima, oitava] = [7, 8].map(de);
+  for (const t of [setima, oitava]) {
+    estado.titulos.set(t.id, t);
+    respondem.set(t.id, Promise.resolve(em("hbomax")));
+  }
+  let osTempos;
+  estado.fonte.temporada = () => new Promise((chegou) => (osTempos = () => chegou([{ minutos: 22 }, { minutos: 23 }])));
+  const comTempo = montarMistura([setima, oitava]);
+  comTempo.apagar(oitava, true);
+  fila = null;
+  comTempo.fila().then((pronta) => (fila = pronta));
+  await passar(2000);
+  assert.equal(fila, null);
+  osTempos();
+  await passar(200);
+  assert.deepEqual(fila.map(({ nome, ms }) => [nome, ms / UM_MINUTO]), [["Série 7 T1 E1", 22], ["Série 7 T1 E2", 23]]);
+  // Quem volta ao começo do Sortear já não tem nenhuma na frente.
+  prontas.comecarPor(null);
+  assert.equal(prontas.primeira(), undefined);
+});
+
+test("da lista com dezenas de séries, a fila leva a que saiu e mais umas tantas ao acaso, e só se pergunta por essas", async () => {
+  const muitas = Array.from({ length: 40 }, (_, i) => serie(100 + i, `Série ${i}`, [[1, 5]], [HBO]));
+  const { perguntadas } = aosPoucos(...muitas);
+  const mistura = montarMistura(muitas);
+  const fora = muitas.find((t) => !mistura.series().includes(t));
+  mistura.comecarPor(fora);
+  assert.deepEqual([mistura.de, mistura.series().length, mistura.series()[0]], [40, MAIS_SERIES, fora]);
+  mistura.adiantar();
+  assert.equal(new Set(perguntadas).size, MAIS_SERIES);
+  assert.ok(muitas.every(mistura.podeSair), "no sorteio, todas ainda podem sair");
 });

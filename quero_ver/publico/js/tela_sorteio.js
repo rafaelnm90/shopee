@@ -5,11 +5,11 @@
  * viu, a fita volta até ele, se este sorteio o alcança: as sagas são vistas na ordem, a não ser que ela peça a sorteada assim mesmo. E a
  * série começada continua do próximo episódio, a não ser que ela ligue a chave do episódio aleatório: aí não há ordem nenhuma, e da
  * série que sai, sai também um episódio. Com o ajudante, o que saiu só pede uma escolha: Vamos assistir, que já o põe na TV (na_tv.js), ou
- * Sortear outro. Da lista, o sorteio também segue sozinho na TV, uma série atrás da outra (mistura_na_tela.js), desde já ou começando pela
- * que saiu (README.md, Decisões do Rafael).
+ * Sortear outro. Com a chave do sorteio automático ligada (mistura_na_tela.js), só saem séries que a TV pode passar, e o Vamos assistir a
+ * deixa seguindo sozinha, uma série atrás da outra, a começar por esta (README.md, Decisões do Rafael).
  */
 
-import { naTvAgora, temAjudante } from "./ajudante.js";
+import { temAjudante } from "./ajudante.js";
 import { ErroDaFonte, avisar, duracao, esperar, h, hoje, icone, linhaCurta, plural, semMovimento, trocarFilhos } from "./base.js";
 import { caixinha } from "./capa.js";
 import { nomeLaFora } from "./em_portugues.js";
@@ -18,12 +18,12 @@ import { andamento, ateEste, comecou, emDia, mesmoEpisodio, paraSortear, quemViu
 import { pedeNoClaro } from "./ficha_nova.js";
 import { cartazesDaFita, daParaVer, eDela, escolhasDeAno, filtrar, jaEstreou, lugaresDe, melhorLugar, oQueFalta, oQueTemNaLista, semLugar, soNoClaro, sortearConhecido } from "./filtros.js";
 import { generosDe } from "./generos.js";
-import { abrirMistura, botaoDoAutomatico } from "./mistura_na_tela.js";
+import { montarMistura, podeEntrar } from "./mistura.js";
+import { abrirAsSeries, automaticoLigado, chaveDoAutomatico, comecarNaTv, faltaNaTv, ligarAutomatico, passandoSozinha, recadoDoQueFalta } from "./mistura_na_tela.js";
 import { desistirDaTv, naTv, recadoDaTv } from "./na_tv.js";
 import { acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, faltaPerguntarAoClaro, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, saberDoClaro, sumiuDoClaro, temporadaDe } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, chaveDoAleatorio, conhecidos, eloParaVer, explicar, lembrar, letreiro, ondeFicou, quandoSai, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
-import { mesmoTopico } from "./titulo.js";
 import { doTopico } from "./topicos.js";
 import { criarTrilhoDeTopicos, escolherTitulos } from "./topicos_na_tela.js";
 import { criarTrilho } from "./trilho.js";
@@ -70,6 +70,8 @@ export function criarTelaSorteio() {
   const filtro = { topico: "", tipo: "", genero: "", anos: "", ate: "", nota: "", lugares: "" };
   /** A pessoa ligou a chave do episódio aleatório. Ela começa sempre desligada. */
   let aleatorio = false;
+  /** O sorteio automático das escolhas de agora, {chave, mistura}. Ele se guarda porque cada série gasta uma consulta dos links. */
+  let montado = null;
   const doAcaso = criarEpisodioAleatorio(() => desenhar());
   /** De onde se sorteia: da "lista" ou do "streaming" escolhido no trilho. */
   let deOnde = "lista";
@@ -86,8 +88,8 @@ export function criarTelaSorteio() {
   let girarAoEntrar = false;
   /** O número do sorteio que vale: quem muda um filtro no meio dele começa de novo, e o que ainda ia chegar é ignorado. */
   let vez = 0;
-  /** O que deu errado no último sorteio: fica na tela até a pessoa tentar de novo, mesmo que a lista mude por trás. */
-  let falha = "";
+  /** O recado do que deu errado no último sorteio: fica na tela até a pessoa tentar de novo, mesmo que a lista mude por trás. */
+  let falha = null;
   let naFita = "";
   /** De quem a ficha já foi pedida neste sorteio. */
   const perguntados = new Set();
@@ -116,8 +118,14 @@ export function criarTelaSorteio() {
   const lugares = seletor({ rotulo: "Onde ver", opcoes: [["", "Só nos meus streamings"]], aoMudar: mudar("lugares") });
   const trilho = criarTrilho({ aoEscolher: voltarAoComeco, aoSaber: () => desenhar() });
   const topicos = criarTrilhoDeTopicos({ escolhe: true, aoEscolher: mudar("topico") });
-  const automatico = botaoDoAutomatico("Acaba um episódio, começa o de outra série", () => abrirMistura({ topico: filtro.topico, titulos: comAsEscolhas(), aleatorio }));
-  /** Enquanto a TV passa o que se sorteou daqui, no lugar do botão fica como ela vai. */
+  const chaveDaTv = chaveDoAutomatico({ topico: () => filtro.topico, aoMudar: mudouOAutomatico });
+  const falta = recadoDoQueFalta();
+  const comoSegue = h("p", { class: "apoio" }, "Toque em Sortear e depois em Vamos assistir: dali em diante, a TV segue sozinha.");
+  const asSeries = h("button", { type: "button", class: "botao", onclick: verAsSeries }, "Escolher as séries");
+  /** A chave do sorteio automático, com o que falta para ele. Ela fica com as outras ou, quando sai uma série, junto dela. */
+  const automatico = h("div", { class: "do-automatico" }, chaveDaTv.el, falta.el, comoSegue, asSeries);
+  const doQueSaiu = h("div", { class: "do-que-saiu" });
+  /** Como a TV vai, enquanto passa sozinha o que se sorteou daqui. */
   const daTv = recadoDaTv();
   const chave = chaveDoAleatorio({ aoMudar(ligada) {
     aleatorio = ligada;
@@ -125,10 +133,10 @@ export function criarTelaSorteio() {
   } });
   /** Quantos ficam de fora por não estarem nos streamings dela: logo embaixo de onde ela muda isso. */
   const deFora = h("p", { class: "na-ordem apoio", hidden: true });
+  const asChaves = h("div", { class: "do-sorteio" }, automatico, chave.el,
+    h("div", { class: "filtros-do-sorteio" }, tipo.el, genero.el, ano.el, nota.el, tempo.el, lugares.el), deFora);
   const el = h("section", { class: "tela", "aria-label": "Sorteio" },
-    topo.el, fita, h("div", { class: "comando" }, vamos, botao), daTv.el, aviso, acoes, fontes.el, topicos.el, trilho.el,
-    h("div", { class: "do-sorteio" }, automatico, chave.el,
-      h("div", { class: "filtros-do-sorteio" }, tipo.el, genero.el, ano.el, nota.el, tempo.el, lugares.el), deFora));
+    topo.el, fita, h("div", { class: "comando" }, vamos, botao), daTv.el, aviso, doQueSaiu, acoes, fontes.el, topicos.el, trilho.el, asChaves);
 
   const daLista = () => deOnde === "lista";
   const queroVer = () => lista().filter((t) => t.estado === "quero");
@@ -141,9 +149,16 @@ export function criarTelaSorteio() {
   const faltaAntes = (t) => (aleatorio ? { antes: [], fora: [] } : oQueFalta(t, { achar: naLista, pulou, serve }));
   /** O que cada um faz aparecer: a continuação, o primeiro da saga ainda por ver. */
   const indicadoPor = (t) => faltaAntes(t).antes[0] || t;
-  /** O que há para ver hoje: sem as séries em dia, até sair episódio novo, e sem o que ainda vai estrear. Com a chave, só séries. */
-  const paraVer = () => doSorteio().filter((t) => !emDia(t) && jaEstreou(indicadoPor(t)) && (!aleatorio || paraSortear(t).length > 0));
-  const oTipo = () => (aleatorio ? "serie" : filtro.tipo);
+  /** O sorteio é o automático: ele está ligado, e a TV pode passar. Sem isso, a tela diz o que falta, e o sorteio é o de sempre. */
+  const noAutomatico = () => daLista() && automaticoLigado(filtro.topico) && !faltaNaTv();
+  /** Com uma das chaves, só saem séries. */
+  const soSeries = () => aleatorio || noAutomatico();
+  /** O que há para ver hoje: sem as séries em dia, até sair episódio novo, sem o que vai estrear e, com uma chave, só o que ela deixa. */
+  function paraVer() {
+    const mistura = noAutomatico() ? aMistura() : null;
+    return doSorteio().filter((t) => !emDia(t) && jaEstreou(indicadoPor(t)) && (!aleatorio || paraSortear(t).length > 0) && (!mistura || mistura.podeSair(t)));
+  }
+  const oTipo = () => (soSeries() ? "serie" : filtro.tipo);
   /** O que vale nos dois: o tipo, o gênero, os anos e o tempo. */
   const escolhas = () => ({ tipo: oTipo(), genero: filtro.genero, anos: filtro.anos, ate: Number(filtro.ate) });
   const comOsFiltros = () => filtrar(paraVer(), escolhas());
@@ -151,12 +166,29 @@ export function criarTelaSorteio() {
   /** Tudo o que ela quer ver e os filtros deixam, também o que hoje não dá: o sorteio automático diz por que cada um fica de fora. */
   const comAsEscolhas = () => filtrar(doSorteio(), escolhas());
   /** O que a TV passa sozinha e saiu daqui: do tópico escolhido ou, sem ele, da lista inteira. */
-  const passando = () => {
-    const agora = daLista() ? naTvAgora() : null;
-    return agora?.mistura && mesmoTopico(agora.mistura.topico, filtro.topico) ? agora : null;
-  };
-  /** Se há episódio para a TV passar sozinha. Quem põe nela é o ajudante, que não existe dentro do Claude. */
-  const podeSeguirSozinho = () => daLista() && !estado.noClaude && !passando() && comAsEscolhas().some((t) => t.tipo === "serie" && !emDia(t));
+  const passando = () => (daLista() ? passandoSozinha(filtro.topico) : null);
+  /** Se há episódio para a TV passar sozinha, ou a chave para desligar. Quem põe nela é o ajudante, que não existe dentro do Claude. */
+  const temAutomatico = () => daLista() && !estado.noClaude && (automaticoLigado(filtro.topico) || comAsEscolhas().some((t) => t.tipo === "serie" && !emDia(t)));
+
+  function aMistura() {
+    const series = comAsEscolhas().filter((t) => t.tipo === "serie");
+    const chave = JSON.stringify([filtro.topico, aleatorio, series.map(({ id }) => id)]);
+    if (montado?.chave !== chave) montado = { chave, mistura: montarMistura(series, { aoAcaso: aleatorio }) };
+    return montado.mistura;
+  }
+
+  function verAsSeries() {
+    abrirAsSeries({ mistura: aMistura(), topico: filtro.topico, aleatorio, filmes: doSorteio().filter((t) => t.tipo === "filme").length });
+  }
+
+  /** A pessoa mexeu na chave: o que já saiu continua, a não ser que a TV não possa começar por ele. */
+  function mudouOAutomatico(ligada) {
+    const t = saiu.length ? naLista(saiu[naMoldura]) : null;
+    if (ligada) montado = null;
+    if (girando || (ligada && saiu.length && !(t && podeEntrar(t, aleatorio)))) return voltarAoComeco();
+    if (ligada && t && noAutomatico()) aMistura().perguntar(t).then(desenhar);
+    desenhar();
+  }
 
   /** Abre o catálogo da escolha de agora, se ele ainda não estiver aberto. */
   function abrirCatalogo() {
@@ -179,7 +211,7 @@ export function criarTelaSorteio() {
     vez++;
     saiu = [];
     doAcaso.esquecer();
-    falha = "";
+    falha = null;
     girando = botao.disabled = false;
     topo.el.classList.remove("correndo");
     for (const corrida of correia.getAnimations()) corrida.cancel();
@@ -225,10 +257,11 @@ export function criarTelaSorteio() {
     topicos.el.hidden = !daLista() || !lista().length;
     filtro.topico = topicos.oferecer(filtro.topico);
     lugares.el.hidden = !daLista();
-    tipo.oferecer(aleatorio ? TIPOS.slice(-1) : TIPOS, filtro.tipo);
+    tipo.oferecer(soSeries() ? TIPOS.slice(-1) : TIPOS, filtro.tipo);
     // Dentro do Claude não se sabem os episódios de série nenhuma.
     chave.el.hidden = estado.noClaude;
-    filtro.lugares = lugares.oferecer([["", estado.ajustes.meus.length ? "Só nos meus streamings" : "Só nos streamings"], ["tudo", "Em qualquer lugar"]], filtro.lugares);
+    // A TV só passa sozinha o que está nos streamings da pessoa.
+    filtro.lugares = lugares.oferecer([["", estado.ajustes.meus.length ? "Só nos meus streamings" : "Só nos streamings"], ...(noAutomatico() ? [] : [["tudo", "Em qualquer lugar"]])], filtro.lugares);
     const tem = daLista() ? oQueTemNaLista(paraVer()) : { generos: generosDe(oTipo()), anos: null };
     filtro.genero = genero.oferecer([["", "Qualquer gênero"], ...tem.generos.map((g) => [g, g])], filtro.genero);
     filtro.anos = ano.oferecer(escolhasDeAno(tem.anos), filtro.anos);
@@ -244,14 +277,34 @@ export function criarTelaSorteio() {
     voltarAoComeco();
   }
 
+  function desligarOAutomatico() {
+    ligarAutomatico(false, filtro.topico);
+    voltarAoComeco();
+  }
+
+  /** A chave do sorteio automático, e o que ela mostra embaixo. O `noQueSaiu` é se ela fica junto da série que saiu. */
+  function arrumarOAutomatico(noQueSaiu) {
+    const lugar = noQueSaiu ? doQueSaiu : asChaves;
+    // Fora do lugar dela só quando muda de um para o outro: a chave refeita embaixo do dedo perde o toque.
+    if (automatico.parentNode !== lugar) lugar.prepend(automatico);
+    if (!noQueSaiu) montado?.mistura.comecarPor(null);
+    automatico.hidden = !temAutomatico();
+    chaveDaTv.arrumar();
+    falta.mostrar(automaticoLigado(filtro.topico) ? faltaNaTv() : null);
+    asSeries.hidden = !noAutomatico() || Boolean(passando());
+    comoSegue.hidden = asSeries.hidden || saiu.length > 0;
+  }
+
   /** "7 títulos" ou, no sorteio de episódios, "5 séries". */
-  const quantos = (n) => (aleatorio ? plural(n, "série", "séries") : plural(n, "título", "títulos"));
+  const quantos = (n) => (soSeries() ? plural(n, "série", "séries") : plural(n, "título", "títulos"));
 
   /** O que há para sortear agora: os títulos que enchem a fita, o que o letreiro diz deles, o que ficou de fora e, sem nenhum, o recado. */
   function noSorteio() {
     if (daLista()) {
       const titulos = candidatos();
       const { topico } = filtro;
+      if (noAutomatico()) return titulos.length ? { titulos, conta: `${quantos(titulos.length)} no sorteio` } : { titulos, conta: "Nada no sorteio", vazio: recado(
+        "Nenhuma série para a TV passar", "Veja por que cada uma ficou de fora ou desligue o sorteio automático.", ["Ver as séries", verAsSeries], ["Desligar", desligarOAutomatico]) };
       const semLugar = comOsFiltros().length - titulos.length;
       const nosSeus = estado.ajustes.meus.length ? "nos seus streamings" : "em streaming nenhum";
       if (titulos.length) return {
@@ -290,12 +343,12 @@ export function criarTelaSorteio() {
     deFora.hidden = !osDeFora;
     deFora.textContent = osDeFora || "";
     daTv.mostrar(passando());
-    automatico.hidden = !podeSeguirSozinho();
     if (saiu.length) return doAcaso.qual() ? mostrarEpisodio() : mostrarResultado();
+    arrumarOAutomatico(false);
     porOVamos(null);
     topo.escrever({ nome: "O que ver hoje?", baixo: conta });
     acoes.replaceChildren();
-    aviso.replaceChildren(...[vazio || (falha && recado("", falha))].filter(Boolean));
+    aviso.replaceChildren(...[vazio || falha].filter(Boolean));
     botao.lastChild.textContent = "Sortear";
     botao.hidden = fita.hidden = Boolean(vazio);
     fita.classList.remove("parada");
@@ -420,29 +473,44 @@ export function criarTelaSorteio() {
   /** Como a TV está no título que saiu, ou o botão que o põe nela. Com ela passando o sorteio automático, isso já está no alto. */
   const naTvEste = (t, episodio, opcoes) => (passando()?.id === t.id ? null : naTv(t, episodio, opcoes));
 
+  /**
+   * Como a série que saiu entra no sorteio automático, com a TV começando por ela: {episodios}, {porque} ou, enquanto não se sabe,
+   * {esperando}. Null é que ele está desligado.
+   */
+  function noSorteioAutomatico(t, episodio) {
+    if (!noAutomatico()) return null;
+    const mistura = aMistura();
+    mistura.comecarPor(t, episodio);
+    const como = mistura.comoFica(naLista(t) || t) || { esperando: true };
+    if (como.episodios && !passando()) mistura.adiantar();
+    return como;
+  }
+
+  /** O que acontece depois deste episódio, ou por que a TV não segue sozinha a partir dele. */
+  function depoisDeste(como) {
+    if (!como || como.esperando || passando()) return null;
+    const porque = como.porque && `${como.porque[0].toLowerCase()}${como.porque.slice(1)}`;
+    return h("p", { class: "na-ordem apoio" }, porque ? `Ela não entra no sorteio automático: ${porque} O Vamos assistir abre só ela.` : "Quando acabar, a TV segue sozinha com outra série.");
+  }
+
   function porOVamos(el) {
     trocarFilhos(vamos, el ? [el] : []);
     vamos.hidden = !el;
   }
 
   /**
-   * Os botões de ver o que saiu, no `episodio` da vez ou, no `sorteado`, ao acaso. Com o ajudante, a escolha é só uma, Vamos assistir ou
-   * Sortear outro (README.md, Decisões do Rafael), e abrir no celular fica entre os menores; sem ele, é o da TV que fica.
+   * Os botões de ver o que saiu, no próximo episódio dela ou no `sorteado`, ao acaso. Com o ajudante, a escolha é só uma, Vamos assistir
+   * ou Sortear outro (README.md, Decisões do Rafael), e abrir no celular fica entre os menores; sem ele, é o da TV que fica. O `como` é o
+   * do noSorteioAutomatico.
    */
-  function paraVerEste(t, melhor, caminho, { episodio, sorteado }) {
-    const naTela = temAjudante() ? naTvEste(t, sorteado, { grande: true }) : null;
+  function paraVerEste(t, melhor, caminho, { sorteado, como }) {
+    const aoIr = como?.episodios && (() => comecarNaTv({ topico: filtro.topico, t, fila: aMistura().fila() }));
+    const naTela = temAjudante() ? naTvEste(t, sorteado, { grande: true, aoIr }) : null;
+    if (naTela && como?.esperando) naTela.disabled = true;
     porOVamos(naTela);
     const abrir = (classe, rotulo) => caminho && eloParaVer(t, melhor, { ...caminho, episodio: sorteado }, classe, rotulo, icone("abrir"));
-    return naTela ? [seguirDaqui(t, episodio), abrir("botao", "Abrir no celular")]
-      : [abrir(melhor && bastaAbrir(t, melhor) ? "botao aceso" : "botao", `Abrir ${melhor?.nome}`), seguirDaqui(t, episodio), !temAjudante() && naTvEste(t, sorteado)];
-  }
-
-  /** Na série que saiu, o sorteio automático começa por ela, e o botão dele sai lá de baixo e vem para junto dos outros. */
-  function seguirDaqui(t, episodio) {
-    if (!episodio || !podeSeguirSozinho()) return null;
-    automatico.hidden = true;
-    return botaoDoAutomatico("Começa por este e segue com outra série",
-      () => abrirMistura({ topico: filtro.topico, titulos: comAsEscolhas(), aleatorio, primeiro: { t: naLista(t), episodio } }));
+    return naTela || passando()?.id === t.id ? [abrir("botao", "Abrir no celular")]
+      : [abrir(melhor && bastaAbrir(t, melhor) ? "botao aceso" : "botao", `Abrir ${melhor?.nome}`), !temAjudante() && naTvEste(t, sorteado)];
   }
 
   /** O que se faz de todo título que sai: ele não volta logo, e a página dele no streaming vem para o Abrir ir direto. */
@@ -469,10 +537,12 @@ export function criarTelaSorteio() {
       mostrarEpisodio();
     };
     saiuEste(t);
+    arrumarOAutomatico(!jaViu);
+    const como = jaViu ? null : noSorteioAutomatico(t, episodio);
     topo.escrever({ cima: "Hoje tem", nome: t.titulo, baixo: emLinha([qual, duracao(sobre?.minutos || t.duracao), melhor?.nome]) });
     if (jaViu) porOVamos(null);
     acoes.replaceChildren(...[
-      ...(jaViu ? [] : paraVerEste(t, melhor, caminho, { episodio, sorteado: episodio })),
+      ...(jaViu ? [] : paraVerEste(t, melhor, caminho, { sorteado: episodio, como })),
       !jaViu && viEste(t, episodio),
       paraSortear(t).some((e) => !mesmoEpisodio(e, episodio)) && h("button", { type: "button", class: "botao", onclick: outro }, icone("dado"), "Outro episódio dela"),
       !daLista() && botaoQuero(t),
@@ -487,6 +557,7 @@ export function criarTelaSorteio() {
     const soASerie = !jaViu && !temAjudante() && doAcaso.semEndereco() && !procurandoPagina(t) && comoAbre[caminho?.como];
     aviso.replaceChildren(...[
       h("p", { class: "na-ordem" }, jaViu ? `Você já viu o ${qual}.` : oSorteado),
+      depoisDeste(como),
       avisoDoClaro(t, melhor),
       soASerie && h("p", { class: "na-ordem apoio" }, soASerie),
     ].filter(Boolean));
@@ -516,12 +587,14 @@ export function criarTelaSorteio() {
     const melhor = ondeVerO(t);
     const caminho = melhor && caminhoNoServico(melhor, nomeLaFora(t));
     const { proximo, sobre } = episodioDe(t);
+    arrumarOAutomatico(Boolean(proximo));
+    const como = proximo ? noSorteioAutomatico(t) : null;
     // Com as temporadas à vista já se sabe que é série, e a linha cabe inteira no letreiro.
     const daObra = proximo && comecou(t) ? [sigla(t, proximo), duracao(sobre?.minutos || t.duracao)] : linhaCurta(t, { comTipo: !t.temporadas }).split(" · ");
     topo.escrever({ cima: antes.length ? "Antes, veja" : "Hoje tem", nome: t.titulo, baixo: emLinha([...daObra, melhor?.nome]) });
     acoes.replaceChildren(
       ...[
-        ...paraVerEste(t, melhor, caminho, { episodio: proximo }),
+        ...paraVerEste(t, melhor, caminho, { como }),
         proximo && !(antes.length && !comecou(t)) && viEste(t, proximo),
         !daLista() && botaoQuero(t),
         // Quem já viu o que a lista ainda não sabe, ou não quer ver, diz aqui, e a fita anda para o seguinte.
@@ -536,6 +609,7 @@ export function criarTelaSorteio() {
     const soNaEntrada = !temAjudante() && caminho?.como === "inicio" && !procurandoPagina(t);
     aviso.replaceChildren(...[
       explicacao.length && h("p", { class: "na-ordem" }, explicacao),
+      depoisDeste(como),
       foraDaqui.length && h("p", { class: "na-ordem apoio" }, semAlcance(foraDaqui)),
       avisoDoClaro(t, melhor),
       soNaEntrada && h("p", { class: "na-ordem apoio" }, "O nome vai copiado: é só colar na busca."),
@@ -622,7 +696,14 @@ export function criarTelaSorteio() {
       topo.escrever({ nome: "Um instante", baixo: "Vendo o que vem antes dele" });
       await aprenderSequencias(t);
     }
-    return estado.titulos.get(t.id) || t;
+    const daqui = estado.titulos.get(t.id) || t;
+    if (noAutomatico()) {
+      topo.escrever({ nome: "Um instante", baixo: "Vendo se ela abre na TV" });
+      const resposta = await aMistura().perguntar(daqui);
+      // A que não veio para esta não viria para as outras: melhor dizer o que houve.
+      if (resposta.falhou) throw Object.assign(new ErroDaFonte("links"), resposta);
+    }
+    return daqui;
   }
 
   async function girar() {
@@ -635,7 +716,7 @@ export function criarTelaSorteio() {
     if (saiu[naMoldura]) desistirDaTv(saiu[naMoldura]);
     if (vamos.firstChild?.matches(".botao")) vamos.firstChild.disabled = true;
     else porOVamos(null);
-    falha = "";
+    falha = null;
     perguntados.clear();
     acoes.replaceChildren();
     aviso.replaceChildren();
@@ -657,7 +738,7 @@ export function criarTelaSorteio() {
         sorteado = await sortearConhecido(titulos, sairam, {
           quem: (t) => indicadoPor(t).id,
           conhecer: (t) => conhecer(t, sorteio),
-          vale: (t) => daLista() || daParaVerLa(t),
+          vale: (t) => (daLista() ? !noAutomatico() || aMistura().podeSair(t) : daParaVerLa(t)),
           tentativas: TENTATIVAS,
         });
         if (!aindaVale()) return;
@@ -676,7 +757,8 @@ export function criarTelaSorteio() {
       if (!aindaVale()) return;
       girando = botao.disabled = false;
       saiu = [];
-      falha = erro.motivo === "nada" ? "O que saiu com esses filtros já está na sua lista. Sorteie de novo ou mude os filtros." : explicar(erro);
+      falha = recado("", erro.porque || (erro.motivo === "nada" ? "O que saiu com esses filtros já está na sua lista. Sorteie de novo ou mude os filtros." : explicar(erro)),
+        ...(erro.nosAjustes ? [["Abrir os ajustes", "#ajustes"]] : []));
       desenhar();
     }
   }

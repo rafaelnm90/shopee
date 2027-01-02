@@ -216,13 +216,12 @@ export function trocarNaTv(t, partes, ja) {
 }
 
 /**
- * Começa uma mistura (mistura.js) na hora `em`: a `fila` são os episódios sorteados, na ordem, como o servidor/mistura.js os recebe.
- * A promessa traz o erro de quando ela não chegou lá.
+ * Começa uma mistura (mistura.js) na hora `em`, pelo título `t`. A `fila` é a promessa dos episódios sorteados, na ordem, como o
+ * servidor/mistura.js os recebe: a TV é achada enquanto isso. A promessa daqui traz o erro de quando ela não chegou lá.
  */
-export function misturarNaTv({ em, topico, fila }) {
-  const [{ id, nome }] = fila;
-  agora = { id, titulo: nome, episodio: "", texto: "Chamando o ajudante…", mistura: { topico, vez: 1, total: fila.length, seguir: "Pular", esperando: true } };
-  const foi = contar("PUT", "mistura", { em, topico, fila });
+export function misturarNaTv({ em, topico, t, fila }) {
+  agora = { id: t.id, titulo: t.titulo, episodio: "", texto: "Chamando o ajudante…", mistura: { topico, vez: 1, total: 1, seguir: "Pular", esperando: true } };
+  const foi = contar("PUT", "mistura", fila.then((quais) => ({ em, topico, fila: quais })));
   chamarOAjudante(em);
   mudou();
   return foi.catch((erro) => {
@@ -236,6 +235,14 @@ export function seguirNaTv(em = Date.now()) {
   agora = { ...agora, texto: "Avisando o ajudante…", mistura: { ...agora.mistura, esperando: true } };
   contar("PUT", "mistura", { em });
   chamarOAjudante(em);
+  mudou();
+  conferirAjudante();
+}
+
+/** Ela desligou a mistura: a TV acaba o episódio em que está, que segue contando, e o que ainda não começou não abre mais. */
+export function soEsteNaTv() {
+  agora = agora.comecou ? { ...agora, mistura: null } : null;
+  contar("PUT", "mistura", { soEste: true });
   mudou();
   conferirAjudante();
 }
@@ -264,9 +271,12 @@ export function responder({ n, resposta, marcou }) {
   contar("POST", "ajudante/era", { n, resposta, marcou });
 }
 
-/** Conta ao servidor o que ela disse, uma coisa depois da outra, mesmo que o app saia da tela logo depois. Quem quiser saber se chegou espera a promessa. */
+/**
+ * Conta ao servidor o que ela disse, uma coisa depois da outra, mesmo que o app saia da tela logo depois. O `corpo` pode ser uma
+ * promessa, e quem quiser saber se chegou espera a que esta devolve.
+ */
 function contar(metodo, caminho, corpo) {
-  const foi = indo.then(() => pedirAoServidor(metodo, caminho, { corpo, mesmoSaindo: true }));
+  const foi = indo.then(async () => pedirAoServidor(metodo, caminho, { corpo: await corpo, mesmoSaindo: true }));
   indo = foi.catch(() => {});
   return foi;
 }

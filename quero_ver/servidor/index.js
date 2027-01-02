@@ -30,7 +30,7 @@ import { conferirALista } from "./conferencia.js";
 import { chegouOEndereco } from "./entrega.js";
 import { conferirEpisodios } from "./episodios_novos.js";
 import { lerAFoto, verATela } from "./foto.js";
-import { comecarMistura, seguirMistura } from "./mistura.js";
+import { comecarMistura, seguirMistura, soEste } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 import { TABELAS_DAS_SINOPSES, escreverSinopse, sinopseGuardada } from "./sinopses.js";
@@ -571,7 +571,9 @@ async function atender(pedido, ambiente, aplicativo) {
       return responder({ ok: true });
     case "PUT /api/mistura": {
       const pedida = await corpoDo(pedido);
-      if (!(await (pedida.fila ? comecarMistura : seguirMistura)(banco, segredos(banco), pedida))) throw new Recusa(pedida.fila ? 400 : 409, "pedido");
+      const gaveta = segredos(banco);
+      const foi = pedida.soEste ? await soEste(gaveta) : await (pedida.fila ? comecarMistura : seguirMistura)(banco, gaveta, pedida);
+      if (!foi) throw new Recusa(pedida.fila ? 400 : 409, "pedido");
       return responder({ ok: true });
     }
     case "POST /api/senha": {

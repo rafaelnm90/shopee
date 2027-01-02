@@ -82,7 +82,9 @@ export function foiVer(titulo, { episodio, deGraca = false, agora = Date.now() }
   const t = naLista(titulo) || titulo;
   if (!temOQueVer(t)) return;
   // Ela desistiu da TV e abriu aqui: nenhuma TV toma para si, depois, o que já está sendo visto no celular.
-  if (vendo?.comAjudante && !naTvAgora()?.comecou) esquecer();
+  const naTv = naTvAgora();
+  if (vendo?.comAjudante && !naTv?.comecou) esquecer();
+  else if (naTv?.mistura && !naTv.comecou) pararNaTv();
   const este = episodio || andamento(t).proximo;
   const daVez = vendo?.partes[vendo.feitas];
   // Quem parou no meio e abriu o mesmo de novo segue contando do primeiro toque.
@@ -107,7 +109,7 @@ export function foiVerNaTv(titulo, { episodio, ja = 0, n, abrir, agora = Date.no
   acompanharNaTv({ ...vendo, n, ja, abrir });
 }
 
-/** Ela pediu uma mistura na TV, {topico, fila} (mistura.js), no lugar do que estivesse vendo nela: o de antes, o servidor encerra. */
+/** Ela pediu uma mistura na TV, {topico, t, fila} (misturarNaTv), no lugar do que estivesse vendo nela: o de antes, o servidor encerra. */
 export function misturar(mistura, agora = Date.now()) {
   if (vendo?.comAjudante) {
     guardar(null);

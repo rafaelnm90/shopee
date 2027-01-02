@@ -311,6 +311,62 @@ test("Parar, ou Pular o último, com a TV ainda abrindo o episódio: quando ele 
   assert.equal((await olhar(206, tocando(NA_HBO, "Rick and Morty", 2, 22))).fixo.titulo, "Rick and Morty T1 E3 na TV");
 });
 
+/* Decisão do Rafael: README.md, a chave do Sorteio automático na TV. */
+for (const [como, conta, pausa] of [["que conta tudo", "tudo"], ["que só diz o aplicativo", "aplicativo"], ["em pausa", "tudo", true]]) {
+  test(`desligado no meio, na TV ${como}: o episódio que está nela segue contando até o fim, e nenhum outro abre`, async () => {
+    const tv = tvQueToca({ conta });
+    await comecar();
+    const passar = async (de, ate, mostra = tv.mostra) => {
+      let veio;
+      for (let minuto = de; minuto <= ate; minuto++) {
+        veio = await olhar(minuto, mostra(minuto), { sessao: 0 });
+        if (veio.abrirNaTv) tv.abrir(veio.abrirNaTv.link, minuto);
+      }
+      return veio;
+    };
+    await passar(0, 10);
+    const parada = { ...tv.mostra(10), tocando: false };
+    if (pausa) await passar(11, 12, () => parada);
+    assert.deepEqual(await dono("PUT", "mistura", { soEste: true }), { ok: true });
+    const { naTv } = await dono("GET", "ajudante");
+    assert.deepEqual([naTv.titulo, naTv.episodio, naTv.mistura], ["Rick and Morty", "T1 E1", null]);
+    assert.equal(await vistosDe(RICK), 0);
+    const { fixo } = await passar(13, 14, pausa ? () => parada : undefined);
+    assert.deepEqual([fixo.titulo, fixo.botoes], ["Rick and Morty T1 E1 na TV", [["Parar", "parar"]]], "e daqui ela o encerra como a qualquer outro");
+    await passar(15, 60);
+    assert.deepEqual([await vistosDe(RICK), await vistosDe(BOJACK), tv.abertos.length], [1, 0, 1]);
+  });
+}
+
+test("desligado antes de a TV chegar ao episódio: o que ela já recebeu conta, e o que esperava por ela, ou pela pessoa, não abre mais", async () => {
+  const desligar = () => dono("PUT", "mistura", { soEste: true });
+  const naTela = async () => (await dono("GET", "ajudante")).naTv?.episodio ?? null;
+  // Ela recebeu o endereço e ainda não o mostrou.
+  await comecar();
+  assert.ok((await olhar(0, NO_INICIO, { sessao: 0 })).abrirNaTv);
+  await desligar();
+  assert.equal((await olhar(1, tocando(NA_HBO, "Rick and Morty", 1, 22))).fixo.titulo, "Rick and Morty T1 E1 na TV");
+  // Nenhuma TV respondeu.
+  await comecar(FILA, { em: 100 });
+  await olhar(100, DESLIGADA, { sessao: 100 });
+  await desligar();
+  assert.deepEqual([await naTela(), (await olhar(101, NO_INICIO, { sessao: 100 })).abrirNaTv], [null, null]);
+  // O episódio acabou com ela em outra coisa, e o seguinte espera o Continuar.
+  await comecar(FILA, { em: 200 });
+  await olhar(200, NO_INICIO, { sessao: 200 });
+  for (let minuto = 201; minuto <= 225; minuto++) await olhar(minuto, minuto < 222 ? NA_HBO : NO_YOUTUBE, { sessao: 200 });
+  assert.equal((await dono("GET", "ajudante")).naTv.mistura.seguir, "Continuar");
+  await desligar();
+  assert.deepEqual([await naTela(), (await olhar(226, NO_INICIO, { sessao: 200 })).abrirNaTv], [null, null]);
+  // Posto na TV por ela mesma, ele conta como qualquer outro.
+  assert.equal((await olhar(227, tocando(NA_NETFLIX, "BoJack Horseman", 1, 26))).fixo.titulo, "BoJack Horseman T1 E1 na TV");
+
+  assert.equal((await desligar()).erro, "pedido", "não há o que desligar");
+  await foiVer(DUNA, { em: 300 });
+  assert.equal((await desligar()).erro, "pedido", "o título que ela pôs por conta própria não é deste sorteio");
+  assert.equal((await dono("GET", "ajudante")).naTv.titulo, "Duna");
+});
+
 test("o relógio do servidor adiantado não deixa o Pular do aviso sem as olhadas do celular", async () => {
   await comecar();
   await olhar(0, NO_INICIO, { sessao: 0 });

@@ -22,7 +22,7 @@ import { comNome } from "./marcas.js";
 import { comecar, descalar, lerQuemVia, parouEm } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 import { daDesligada, inteiro, pedirParaLigar, semNenhumaTv, texto } from "./tv.js";
-import { acabar, emAndamento, estaNela, guardarOsDois, minutos, naoSeguir, quanto } from "./vendo.js";
+import { acabar, emAndamento, estaNela, guardarOsDois, minutos, naoSeguir, pararEste, quanto } from "./vendo.js";
 
 const MAIS_NA_FILA = 60;
 
@@ -121,6 +121,20 @@ export async function seguirMistura(banco, gaveta, { em, vez } = {}, agora = Dat
     if (estaNela(vendo)) naoSeguir(quemVia, vendo, agora);
   }
   await guardarOsDois(gaveta, { ...(seguinte ? noToque(seguinte) : vendo), avisos }, quemVia);
+  return true;
+}
+
+/**
+ * Ela desligou o sorteio automático: o episódio que está na TV, ou chegando a ela, segue contando até o fim, e nenhum outro entra depois.
+ * O que ainda esperava a TV, ou a própria pessoa, não abre mais. Devolve false quando não há mistura.
+ */
+export async function soEste(gaveta, agora = Date.now()) {
+  const vendo = await lerJson(gaveta, "vendo");
+  if (!emAndamento(vendo) || !vendo.mistura) return false;
+  if (estaNela(vendo) || (vendo.certoEm && vendo.emPausa)) {
+    delete vendo.mistura;
+    await gaveta.guardar("vendo", JSON.stringify(vendo));
+  } else await pararEste(gaveta, vendo, agora, false);
   return true;
 }
 

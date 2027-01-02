@@ -4,19 +4,26 @@
  */
 
 import { paraATv } from "./abrir_na_tv.js";
-import { abreNaTv, abrirAjudante, ajudantes, naTvAgora, pararNaTv, seguirNaTv, temAjudante } from "./ajudante.js";
+import { abreNaTv, abrirAjudante, ajudantes, naTvAgora, seguirNaTv, temAjudante } from "./ajudante.js";
 import { avisosAgora, ligarAvisos, podeOferecerAvisos } from "./avisos.js";
 import { asHoras, avisar, h, hoje, icone } from "./base.js";
 import { sigla } from "./episodios.js";
+import { ligarAutomatico } from "./mistura_na_tela.js";
 import { naLista } from "./nucleo.js";
 import { dizerOEpisodio, dizerOQueVe } from "./o_que_viu.js";
 import { recadoVivo } from "./pecas.js";
 import { cancelar, foiVerNaTv, responderDaTv, temOQueVer, vendoEste } from "./vendo.js";
 
-/** A pergunta de se é a pessoa que está vendo o que está na TV, se for este título: {n, respostas}. */
-export const duvidaDe = (t) => (naTvAgora()?.id === t.id ? naTvAgora().duvida : null);
+/** O que o ajudante diz deste título na TV. Null é que ele não está nela. */
+const agoraDe = (t) => (naTvAgora()?.id === t.id ? naTvAgora() : null);
+/** O que decide os botões do naTv de um título. Enquanto for igual, só anda a frase de como ele vai (contando). */
+export function oQueOferece(t) {
+  const { comecou, calado, mistura, duvida, negar } = agoraDe(t) || {};
+  return [...[contando(t), calado, mistura, t.porTemporada && comecou].map(Boolean), duvida, negar];
+}
 
-const naMistura = (t) => naTvAgora()?.id === t.id && Boolean(naTvAgora().mistura);
+/** O Parar do sorteio automático é o mesmo que desligar a chave dele. */
+const pararOSorteio = () => ligarAutomatico(false, naTvAgora().mistura.topico);
 
 /** Como está na TV, enquanto o ajudante não respondeu também: o de outro celular olha de tempo em tempo; o deste, calado, só abrindo-o. */
 function comoEsta({ texto, chamando, calado }) {
@@ -76,7 +83,7 @@ export const recadoDaTv = () => recadoVivo((naTv) => {
     automatico && comecou && h("p", { class: "apoio" }, `${automatico}: ${mistura.vez} de ${mistura.total}.`),
     mistura && h("div", { class: "botoes" },
       h("button", { type: "button", class: "botao", disabled: mistura.esperando, onclick: () => seguirNaTv() }, mistura.seguir),
-      h("button", { type: "button", class: "botao", onclick: () => pararNaTv() }, "Parar")),
+      h("button", { type: "button", class: "botao", onclick: pararOSorteio }, "Parar o sorteio")),
   ];
 });
 
@@ -84,30 +91,32 @@ export const recadoDaTv = () => recadoVivo((naTv) => {
  * Quem vê na TV não passa pelo Abrir: diz aqui, e o tempo conta do mesmo jeito. Com o ajudante, a TV que deixa já abre no que ela
  * escolheu. Contando, por aqui ou pelo Abrir, no lugar do botão fica como vai e, na série que já começou, o botão para a pessoa dizer que
  * o episódio não é aquele. O que ele achou sozinho tem o Não sou eu no lugar do Cancelar e, na dúvida, a pergunta. O `episodio` é o que
- * ela vai ver, quando não é o próximo dela, e `grande` é o botão do sorteio. Null é que não há o que marcar depois.
+ * ela vai ver, quando não é o próximo dela, `grande` é o botão do sorteio, e o `aoIr`, o que ele faz quando não é só pôr este na TV.
+ * Null é que não há o que marcar depois.
  */
-export function naTv(t, episodio, { grande = false } = {}) {
+export function naTv(t, episodio, { grande = false, aoIr } = {}) {
   const frase = contando(t);
-  const duvida = duvidaDe(t);
-  const agora = naTvAgora()?.id === t.id ? naTvAgora() : null;
-  if (duvida) return h("div", { class: "contando" }, h("p", { role: "status" }, frase), h("div", { class: "botoes" }, respostasDaTv(duvida)));
+  const agora = agoraDe(t);
+  if (agora?.duvida) return h("div", { class: "contando" }, h("p", { role: "status" }, frase), h("div", { class: "botoes" }, respostasDaTv(agora.duvida)));
+  const [rotulo, parar] = agora?.mistura ? ["Parar o sorteio", pararOSorteio] : ["Cancelar", () => cancelar(t)];
   if (frase) return h("div", { class: "contando" },
     h("p", { role: "status" }, frase),
     agora && chamarDeNovo(agora),
-    agora?.negar ? respostasDaTv(agora.negar) : h("button", { type: "button", class: "botao", onclick: () => cancelar(t) }, naMistura(t) ? "Parar o sorteio" : "Cancelar"),
+    agora?.negar ? respostasDaTv(agora.negar) : h("button", { type: "button", class: "botao", onclick: parar }, rotulo),
     t.porTemporada && (!agora || agora.comecou) && h("button", { type: "button", class: "botao", onclick: () => dizerOEpisodio(t) }, "É outro episódio"));
   if (!temOQueVer(t) || t.estreia > hoje()) return null;
   const vamos = temAjudante();
-  return h("button", { type: "button", class: `botao${vamos ? " aceso" : ""}${grande ? " grande" : ""}`, dados: { qual: `${t.id} ${episodio ? sigla(t, episodio) : ""}` }, onclick: async () => {
+  return h("button", { type: "button", class: `botao${vamos ? " aceso" : ""}${grande ? " grande" : ""}`, dados: { qual: `${t.id} ${episodio ? sigla(t, episodio) : ""}${aoIr ? " e segue" : ""}` }, onclick: async () => {
+    if (aoIr) return aoIr();
     if (!vamos && podeOferecerAvisos()) await ligarAvisos();
     foiVerNaTv(t, { episodio, abrir: vamos ? paraATv(t, episodio) : null });
   } }, icone("catalogos"), vamos ? "Vamos assistir" : "Vou ver na TV");
 }
 
-/** Ela não quer mais este: o que esperava uma TV e ainda não começou não abre mais nela. */
+/** Ela não quer mais este: o que esperava uma TV e ainda não começou, também com o sorteio automático, não abre mais nela. */
 export function desistirDaTv(t) {
-  const agora = naTvAgora();
-  if (agora?.id === t.id && !agora.comecou && !agora.mistura) cancelar(t);
+  const agora = agoraDe(t);
+  if (agora && !agora.comecou) cancelar(t);
 }
 
 /** O que acontece depois do Vamos assistir ou do Vou ver na TV, para quem ainda não tocou nele. */

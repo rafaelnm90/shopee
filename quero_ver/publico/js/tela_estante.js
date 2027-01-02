@@ -1,18 +1,17 @@
 /**
  * A estante: a lista inteira, ou só um tópico dela, em partes: o que há para ver, o que a pessoa está assistindo, as séries que esperam
- * episódio e o que ela já viu. Com um tópico escolhido, ela é a página dele: dali se sorteia só dele, também sem parar na TV, e se diz o
- * que é dele.
+ * episódio e o que ela já viu. Com um tópico escolhido, ela é a página dele: dali se sorteia só dele, também com o sorteio automático, e
+ * se diz o que é dele.
  */
 
-import { estaAssistindo, naTvAgora } from "./ajudante.js";
+import { estaAssistindo } from "./ajudante.js";
 import { h, icone } from "./base.js";
 import { ORDENS_DA_LISTA, contar, filtrar, oQueTemNaLista, ordenar, parteDaLista, pelaData } from "./filtros.js";
-import { abrirMistura, botaoDoAutomatico } from "./mistura_na_tela.js";
+import { automaticoLigado, chaveDoAutomatico, passandoSozinha } from "./mistura_na_tela.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista } from "./nucleo.js";
 import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, contagem, grade, recado, segmentos, seletor } from "./pecas.js";
 import { ASSINA, NAO_ASSINA } from "./servicos.js";
-import { mesmoTopico } from "./titulo.js";
 import { doTopico, paraOTopico } from "./topicos.js";
 import { criarTrilhoDeTopicos, escolherTitulos, mudarTopico } from "./topicos_na_tela.js";
 
@@ -41,8 +40,9 @@ export function criarTelaEstante({ aoVoltar, aoSortear }) {
   const topicos = criarTrilhoDeTopicos({ escolhe: true, aoEscolher: irAoTopico });
   const porTitulos = () => escolherTitulos(filtro.topico, desenhar);
   const sortear = h("button", { type: "button", class: "botao forte", onclick: () => aoSortear(filtro.topico) }, icone("dado"), "Sortear");
-  const automatico = botaoDoAutomatico("Acaba um episódio, começa o de outra série", () => abrirMistura({ topico: filtro.topico, titulos: doTopico(filtro.topico) }));
-  const doTopicoAberto = h("div", { class: "do-topico" }, sortear, h("button", { type: "button", class: "botao", onclick: porTitulos }, icone("mais"), "Pôr títulos"), automatico);
+  /** Ligada aqui, ela vale para o Sortear do lado. */
+  const automatico = chaveDoAutomatico({ topico: () => filtro.topico });
+  const doTopicoAberto = h("div", { class: "do-topico" }, sortear, h("button", { type: "button", class: "botao", onclick: porTitulos }, icone("mais"), "Pôr títulos"), automatico.el);
   const naTv = recadoDaTv();
   const parecem = h("p");
   /** O que entrou na lista há pouco e parece ser do tópico: nada entra nele sem a pessoa dizer. */
@@ -88,10 +88,10 @@ export function criarTelaEstante({ aoVoltar, aoSortear }) {
     doTopicoAberto.hidden = !dele.length;
     const paraVer = dele.filter(daParte("quero"));
     sortear.disabled = !paraVer.length;
-    const passando = topico && mesmoTopico(naTvAgora()?.mistura?.topico, topico) ? naTvAgora() : null;
-    naTv.mostrar(passando);
+    naTv.mostrar(topico ? passandoSozinha(topico) : null);
+    automatico.arrumar();
     // Quem põe na TV é o ajudante, que não existe dentro do Claude, e só séries têm um episódio atrás do outro.
-    automatico.hidden = estado.noClaude || Boolean(passando) || !paraVer.some((t) => t.tipo === "serie");
+    automatico.el.hidden = estado.noClaude || !(automaticoLigado(topico) || paraVer.some((t) => t.tipo === "serie"));
     const novos = dele.length ? paraOTopico(topico) : [];
     sugestao.hidden = !novos.length;
     parecem.textContent = novos.length > 1 ? `${novos.length} títulos da sua lista parecem ser daqui.` : novos.map((t) => `${t.titulo} parece ser daqui.`).join();

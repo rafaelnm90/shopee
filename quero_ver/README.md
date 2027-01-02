@@ -247,10 +247,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
 - 27/12/2026, noutro vídeo do Sortear: "eu assisto um episódio dele, aí em vez de ir [para o] segundo episódio ele aleatoriza de novo"
   e cai "em outra série", "dentro do mesmo aplicativo" ou "de outro", "e aí vai tocando, só que os episódios vão indo de forma
   automática, para não ter que colocar [na TV] de forma manual", "sempre na ordem". A TV já fazia isso a partir do tópico, com um botão
-  chamado Misturar na TV, e ele não o reconheceu. Por isso o nome é Sorteio automático na TV, o próprio botão diz o que faz, e ele fica
-  também no Sortear: antes de sair alguma coisa e na série que saiu, por onde a TV então começa. Vale para um tópico e para a lista
-  inteira, da qual entram 15 séries ao acaso de cada vez, porque os endereços dos episódios de cada uma gastam uma consulta da cota dos
-  links. Com o Episódio aleatório desligado, a série que vem depois de outra na franquia espera por ela, como no resto do sorteio.
+  chamado Misturar na TV, e ele não o reconheceu. Por isso o nome é Sorteio automático na TV, com o que ele faz escrito embaixo, e ~~o
+  botão~~ (virou uma chave em 01/01/2027, abaixo) fica também no Sortear: a TV começa pela série que saiu ali. Vale para um tópico e para
+  a lista inteira, da qual entram 15 séries ao acaso de cada vez, porque os endereços dos episódios de cada uma gastam uma consulta da
+  cota dos links. Com o Episódio aleatório desligado, a série que vem depois de outra na franquia espera por ela, como no resto do sorteio.
 - 27/12/2026, com dois sorteios em Os meus que saíram noutro streaming: "eu não tenho o Prime marcado, mas no sorteio ele me deu a do
   Prime [...] Não era pra vir". Dos streamings, no sorteio e nos Catálogos, só vem o que está neles por assinatura ou de graça. O TMDB
   juntava a isso o que ali só se aluga e outro streaming assina: as lojas dele ficam de fora do pedido (`LOJAS`, no `tmdb.js`), e o
@@ -284,7 +284,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   vão [ser] da mesma casa. [...] você não tem que falar sobre as que não achou, você tem que falar sobre as que achou e avisar quando não
   achar nenhuma". Por isso cada recado usa o nome da TV que respondeu, e a falta de todas é dita uma vez só, com o que fazer. Até começar,
   ninguém diz que um episódio está na TV, e quem volta ao app não lê o que ela fazia antes: espera a resposta. Quando a série que saiu não
-  pode passar no Sorteio automático, ele diz isso no alto, antes de a TV começar por outra.
+  pode passar no Sorteio automático, a tela diz isso, e por quê, ~~antes de a TV começar por outra~~ (desde 01/01/2027, só saem as que
+  podem).
 - 27/12/2026: "Eu quero as coisas acontecendo de forma automática, sem eu ter que ficar clicando [...]. Eu só quero ver o programa, não
   quero ficar marcando nada." Por isso o que a TV diz pelo nome, e está na lista, conta como dele e é marcado quando acaba, sem toque nem
   pergunta. Se era outra pessoa, um toque desfaz tudo o que foi marcado naquela vez, e ninguém conta aquilo enquanto a TV continuar nele:
@@ -409,6 +410,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   TV não diz, quem diz é o celular, no momento em que ela responde. O Android trata esse nome como localização: o ajudante pede a permissão
   uma vez, nos Ajustes do celular, diz para que é e só lê o nome. Vale primeiro o que a TV conta, depois o que ele escreveu e, por último, o
   do celular. Com todas já com nome, ele não pede nada. E a Google TV com o Ver em tempo real ligado conta o dela sem permissão nenhuma.
+- 01/01/2027, com o print do Sortear: "essa parte do sorteio automático, eu gostaria de ficar mais fácil o ativar e desativar [...] e
+  gostaria de deixar pré desativado". Ele era um botão azul, que parecia já ligado. Por isso é uma chave, como a do Episódio aleatório, no
+  Sortear e na página de cada tópico, e ela está sempre desligada quando o app abre. Ligada, o caminho é o mesmo, Sortear e Vamos assistir:
+  só saem as séries que a TV pode passar, e dali em diante ela segue sozinha. O Escolher as séries mostra quais entram e por que as outras
+  não. Desligar no meio, na chave, no recado ou na ficha, não corta o que ele está vendo: o episódio conta até o fim, e nenhum outro abre
+  depois dele. O Encerrar do aviso do ajudante continua acabando com tudo.
 
 ## Onde fica cada coisa
 
@@ -497,7 +504,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `na_tv.js` e `abrir_na_tv.js`: o que está na TV, nas telas do app: como vai a conta, a pergunta de se é ela, com o que cada resposta
     faz, e o botão de quem vai ver nela, que com o ajudante é o Vamos assistir. O segundo acha o que ela abre: o streaming e o endereço.
   - `mistura.js` e `mistura_na_tela.js`: o Sorteio automático na TV, que no código é a mistura: que séries a TV pode passar uma atrás da
-    outra, por que as outras ficam de fora, e o sorteio da fila, com o endereço de cada episódio.
+    outra, por que as outras ficam de fora, e o sorteio da fila, com o endereço de cada episódio. O segundo tem a chave que o liga e
+    desliga, a mesma em toda tela, e a tela das séries que entram.
   - `episodio_aleatorio.js`: o episódio que sai no sorteio com a chave ligada, e onde ele abre.
   - `instalar.js`: o convite para pôr o app na tela do celular, com o botão que o Chrome deixa ou, no iPhone, onde tocar.
   - `avisos.js`: os avisos no celular, por este lado: ligar, desligar, contar ao servidor o que ela foi ver e usar as respostas.
