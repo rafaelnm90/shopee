@@ -32,10 +32,11 @@ public final class Olheiro extends Service {
     /** O que trouxe a olhada que o fez começar, se foi uma. */
     private static volatile JSONObject deAntes;
 
-    private final BroadcastReceiver aoAcender = new BroadcastReceiver() {
+    private final BroadcastReceiver daTela = new BroadcastReceiver() {
         @Override public void onReceive(Context contexto, Intent pedido) {
-            controle.reaparecer();
-            ja();
+            // Com ela apagada, ninguém o vê mudar.
+            if (Intent.ACTION_SCREEN_OFF.equals(pedido.getAction())) controle.reaparecer();
+            else ja();
         }
     };
     private Controle controle;
@@ -121,11 +122,13 @@ public final class Olheiro extends Service {
         controle = new Controle(this);
         acordado = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "quero-ver:olheiro");
         acordado.setReferenceCounted(false);
-        registerReceiver(aoAcender, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        IntentFilter tela = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        tela.addAction(Intent.ACTION_SCREEN_OFF);
+        registerReceiver(daTela, tela);
     }
 
     @Override public void onDestroy() {
-        unregisterReceiver(aoAcender);
+        unregisterReceiver(daTela);
         controle.soltar();
         super.onDestroy();
     }

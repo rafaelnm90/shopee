@@ -41,6 +41,7 @@ final class Controle {
     private static final int DO_MEIO = 1;
     private static final long O_QUE_ATENDE = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_REWIND
             | PlaybackState.ACTION_FAST_FORWARD;
+    private static final long DE_TROCAR_DE_MUSICA = PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SKIP_TO_NEXT;
     /**
      * O Android tira do alto o tocador que passa dez minutos em pausa, e o esconde de quem passa o dedo nele para o lado. Volta a mostrá-lo
      * quando ele muda entre tocar e a pausa: em pausa, ele se renova de tanto em tanto tempo, dizendo por um instante que toca.
@@ -57,6 +58,11 @@ final class Controle {
 
     private final Context contexto;
     private final Handler principal = new Handler(Looper.getMainLooper());
+    /**
+     * As setas vão como botões próprios dele, com o desenho das do controle. Nos celulares da Xiaomi, que são também os Redmi e os POCO, só
+     * aparecem ao lado do play, pelo que contam os donos deles, os do Android, de trocar de música: as setas são esses.
+     */
+    private final boolean setasDoAndroid = "Xiaomi".equalsIgnoreCase(Build.MANUFACTURER);
     /** Null é ele não estar à vista. */
     private MediaSession sessao;
     private JSONObject este;
@@ -94,7 +100,7 @@ final class Controle {
         return aviso();
     }
 
-    /** A tela do celular acendeu: se a pessoa o escondeu com o dedo, ele está lá outra vez. */
+    /** A tela do celular apagou: se a pessoa o escondeu com o dedo, ele está lá quando ela a acender. */
     synchronized void reaparecer() {
         if (sessao != null) renovar();
     }
@@ -163,12 +169,11 @@ final class Controle {
         if (sessao != null) sessao.setPlaybackState(estado(tocando));
     }
 
-    /** As setas vão como botões próprios dele, com o desenho das do controle: as do Android são as de trocar de música. */
     private PlaybackState estado(boolean comoTocando) {
-        PlaybackState.Builder estado = new PlaybackState.Builder().setActions(O_QUE_ATENDE)
+        PlaybackState.Builder estado = new PlaybackState.Builder().setActions(setasDoAndroid ? O_QUE_ATENDE | DE_TROCAR_DE_MUSICA : O_QUE_ATENDE)
                 .setState(comoTocando ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, ponto, tocando ? 1 : 0, pontoEm);
         cadaBotao((desenho, rotulo, acao, tecla) -> {
-            if (tecla == null || tecla.anda()) estado.addCustomAction(acao, rotulo, desenho);
+            if (tecla == null || (tecla.anda() && !setasDoAndroid)) estado.addCustomAction(acao, rotulo, desenho);
         });
         return estado.build();
     }
@@ -212,6 +217,14 @@ final class Controle {
 
         @Override public void onFastForward() {
             atender(Tecla.ADIANTAR.nome());
+        }
+
+        @Override public void onSkipToPrevious() {
+            onRewind();
+        }
+
+        @Override public void onSkipToNext() {
+            onFastForward();
         }
 
         @Override public void onCustomAction(String acao, Bundle nada) {
