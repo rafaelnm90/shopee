@@ -2,6 +2,7 @@
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -691,11 +692,15 @@ def test_a_conta_do_plano_acha_o_defeito_antes_de_desenhar(som_do_video):
             def com(muda):
                 ruim = copy.deepcopy(bom)
                 muda(ruim)
-                return ee.defeitos_do_plano(ruim)
+                return ee.defeitos_do_plano(ruim, onde)
+            onde = []
             assert ee.DOIS_TEXTOS in com(lambda p: p["textos"][0].update(fim=p["textos"][0]["fim"] + 0.4))
+            assert onde == []
             assert ee.FORA_DO_LUGAR in com(lambda p: p["textos"][1]["linhas"][-1].update(y=690))
             assert ee.FORA_DO_LUGAR in com(lambda p: p["textos"][1]["linhas"][0]["palavras"].append(
                 {"texto": "comprida demais para caber", "t": 9.0, "forte": False}))
+            # De que lado e quanto: em 01/01/2027, o registro dizia só "texto fora do lugar dele", e o porquê não deu para achar.
+            assert re.fullmatch(r"o texto 2 de \d+ passa \d+ px abaixo", onde[0]) and onde[-1].endswith(" px dos lados"), onde
             assert com(lambda p: p["textos"][0].update(fim=0.05)) == [ee.RAPIDO]
             duas = next(i for i, t in enumerate(bom["textos"]) if len(t["linhas"]) > 1)
             assert ee.LINHA_NA_OUTRA in com(lambda p: p["textos"][duas]["linhas"][1].update(
@@ -711,14 +716,14 @@ def test_o_plano_com_defeito_vai_com_a_edicao_normal_e_conta_como_falha(som_do_v
     monkeypatch.setattr(ee, "porque_nao_serve", lambda *a: "")
     monkeypatch.setattr(ee, "marcas_da_ia", lambda *a, **k: {"textos": []})
     monkeypatch.setattr(ee, "plano_do_video", lambda *a, **k: {"com": "defeito"})
-    monkeypatch.setattr(ee, "defeitos_do_plano", lambda p: [ee.DOIS_TEXTOS, ee.RAPIDO])
+    monkeypatch.setattr(ee, "defeitos_do_plano", lambda p, onde: onde.append("o texto 2 de 3 passa 14 px acima") or [ee.DOIS_TEXTOS, ee.RAPIDO])
     monkeypatch.setattr(ee, "desenhar", lambda *a, **k: pytest.fail("não desenha o plano com defeito"))
     monkeypatch.setattr(edicao_video, "legendas_no_tempo", lambda v, legendas: (legendas, "", ""))
     porque, _plano = ee.corpo("v.mp4", ee.ZOEIRA, "Copo", {}, str(tmp_path / "s.mp4"))
     assert porque == f"{ee.DOIS_TEXTOS}, {ee.RAPIDO}"
     with db.conexao() as conexao:
-        assert tuple(conexao.execute("SELECT resultado, ok FROM registro_processos WHERE processo = ?",
-                                     (ee.PROCESSO,)).fetchone()) == (ee.NAO_SAIU, 0)
+        assert tuple(conexao.execute("SELECT resultado, ok, detalhe FROM registro_processos WHERE processo = ?", (ee.PROCESSO,)).fetchone()) \
+            == (ee.NAO_SAIU, 0, f"{porque}; o texto 2 de 3 passa 14 px acima")
 
 
 def test_o_acento_da_letra_de_quadrinho_nao_sai_cortado():
