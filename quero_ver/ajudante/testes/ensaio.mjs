@@ -501,8 +501,10 @@ async function conferirSinal(oQue, cor) {
   const quantos = celular.pontosDaCor(no, cor);
   conferir(`o sinal ${cor} em "${no.texto}"`, quantos > 200, quantos, "pontos");
 }
+/** Leva o celular à tela inicial e espera por ela. A tecla Início volta antes, e o que se abre logo em seguida o Android pode descartar. */
+const AO_INICIO = "am start -W -a android.intent.action.MAIN -c android.intent.category.HOME";
 /** O toque no Quero Ver chama o ajudante com a hora dele. */
-const chamarOAjudante = (em) => celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
+const chamarOAjudante = (em) => celular.shell(`input keyevent WAKEUP; wm dismiss-keyguard; ${AO_INICIO}; am start -a android.intent.action.VIEW -d 'quero-ver-ajudante://acompanhar?em=${em}'`);
 /** A pessoa quer ver o Duna, neste streaming e com este endereço, na TV que o abrir. */
 async function vamosAssistir(s, nome, link) {
   const em = Date.now();
@@ -580,7 +582,7 @@ if (ligou && TRECHO === "tvs") {
   await parte("a TV que se apaga, e o Encerrar no aviso", async () => {
     fecharOTocador();
     // Quem sai do Quero Ver e volta o encontra com o que mudou enquanto isso.
-    celular.shell("input keyevent HOME");
+    celular.shell(AO_INICIO);
     await chromeNaFrente();
     const antes = respostasDaTv();
     await tocarNaPagina(/^Vamos assistir$/);
@@ -1077,7 +1079,7 @@ if (ligou && TRECHO === "versoes") {
   const pedeALocalizacao = () => celular.shell(`dumpsys package ${AJUDANTE}`).includes("android.permission.ACCESS_FINE_LOCATION");
   /** Abre o ajudante, que acha a versão nova e diz que vai se trocar por ela. É tela de poucos segundos, e ler uma leva quase isso: ficam as fotos. */
   const abrirNaVersaoNova = async () => {
-    celular.shell(`input keyevent HOME; am start -n ${AJUDANTE}/.Tela`);
+    celular.shell(`${AO_INICIO}; am start -n ${AJUDANTE}/.Tela`);
     for (let vez = 1; vez <= 3; vez++) {
       await esperar(700);
       celular.foto(`atualizando ${vez}`);
