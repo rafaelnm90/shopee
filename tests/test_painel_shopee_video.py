@@ -1707,6 +1707,32 @@ def test_o_resumo_das_22h_nao_vai_no_dia_em_que_o_robo_so_leu_a_saude(bm):
     assert "1 saúde lida" in robo.texto_resumo() and "1 pulado" in robo.texto_resumo()
 
 
+def test_o_resumo_das_22h_diz_a_parada_que_ja_deu_certo_depois(bm):
+    # 01/01/2027: a Saúde parou às 8h02 e foi lida às 8h47, e o resumo só dizia "1 parou". "Me explique melhor", o Rafael pediu.
+    from datetime import datetime
+    robo = _painel(bm).robo
+    em = lambda hora: datetime.strptime(f"2027-01-01 {hora}", "%Y-%m-%d %H:%M")   # noqa: E731
+    sem_os_pontos = robo.MOTIVO_SEM_OS_PONTOS
+    robo.registrar_tentativa("saude", "parou", sem_os_pontos, agora=em("08:02"))
+    assert "ler os pontos de penalidade: 1×" in robo.texto_resumo(em("22:00"))
+    robo.registrar_tentativa("saude", "saúde lida", agora=em("08:47"))
+    resumo = robo.texto_resumo(em("22:00"))
+    assert "• ler os pontos de penalidade: parou às 08:02, deu certo às 08:47 ✅" in resumo and "1 saúde lida" in resumo
+    # No rascunho, só vale o mesmo vídeo: o de outro não resolve a parada deste.
+    nada_tocado = "o nome do produto do vídeo não está na página: nada tocado"
+    robo.registrar_tentativa("rascunho", "parou", nada_tocado, "Copo", agora=em("09:00"), video="a")
+    robo.registrar_tentativa("rascunho", "salvo", "", "Copo", agora=em("09:15"), video="b")
+    assert "• curtir o produto: 1×\n" in robo.texto_resumo(em("22:00"))
+    robo.registrar_tentativa("rascunho", "parou", nada_tocado, "Boné", agora=em("09:20"), video="c")
+    robo.registrar_tentativa("rascunho", "salvo", "", "Copo de outra loja", agora=em("09:30"), video="a")
+    assert "• curtir o produto: 2×, 1 deu certo depois ✅" in robo.texto_resumo(em("22:00"))
+    robo.registrar_tentativa("rascunho", "salvo", "", "Boné", agora=em("09:45"), video="c")
+    assert "• curtir o produto: 2×, 2 deram certo depois ✅" in robo.texto_resumo(em("22:00"))
+    # A que deu certo antes da parada não conta.
+    robo.registrar_tentativa("saude", "parou", sem_os_pontos, agora=em("21:00"))
+    assert "• ler os pontos de penalidade: 2×, 1 deu certo depois ✅" in robo.texto_resumo(em("22:00"))
+
+
 def test_fila_de_rascunhos_mostra_a_lista_no_menu_do_robo(bm, Msg, Est):
     # Pedido do Rafael (25/10): ver os rascunhos esperando aprovação e os aprovados.
     sv, est = _painel(bm), Est()

@@ -3604,7 +3604,8 @@ def saude_no_explorar(d):
     """
     O passo saude do explorar: a Saúde do Vídeo lida na hora, como na leitura do dia (robo_shopee_video.ler_saude), com o recurso de cada
     punição nova enviado e o aviso no privado do Rafael. Para a punição que chega depois da leitura da manhã, com o robô pausado pelo
-    curso: a de 26/12/2026 só seria vista no dia seguinte. No log, só os números.
+    curso: a de 26/12/2026 só seria vista no dia seguinte. A leitura certa entra no histórico das tentativas, para o resumo das 22h
+    dizer que a parada da manhã já foi resolvida. No log, só os números.
     """
     import robo_shopee_video as robo   # o robô importa este módulo: só aqui, na hora do passo
     try:
@@ -3613,6 +3614,7 @@ def saude_no_explorar(d):
         return False, "a Verificação da Shopee na tela"
     except robo.Parada as e:
         return False, str(e)
+    robo.registrar_tentativa("saude", "saúde lida")
     return True, f"Saúde lida: {novas} punição(ões) nova(s), {total} na lista, {pontos} ponto(s)"
 
 
