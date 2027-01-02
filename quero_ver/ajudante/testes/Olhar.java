@@ -18,8 +18,9 @@ import org.json.JSONObject;
  * a depuração de quem está nele já foi ligada, `ligar TIPO ENDERECO` pede o código no teclado, `olhar TIPO ENDERECO [LEITURAS]` mostra o
  * que a TV conta, com as leituras a fundo que o servidor pediria, `abrir TIPO ENDERECO PEDIDO` abre nela o que o servidor mandaria
  * (Tv.java) e mostra o que ela respondeu, `apertar TIPO ENDERECO TECLA [VEZES]` aperta uma tecla do controle, com o nome da Tecla.java,
- * `depurar TIPO ENDERECO` liga o celular à depuração dela, `foto TIPO ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO`
- * mostra só o que o Google Cast dela conta. A identidade do celular fica no arquivo identidade.p12 da pasta em que ele roda.
+ * `desligar TIPO ENDERECO` a desliga e mostra o que ela respondeu, `depurar TIPO ENDERECO` liga o celular à depuração dela, `foto TIPO
+ * ENDERECO ARQUIVO` guarda a foto da tela dela, e `cast ENDERECO` mostra só o que o Google Cast dela conta. A identidade do celular fica no
+ * arquivo identidade.p12 da pasta em que ele roda.
  */
 public final class Olhar {
     private static final Rede REDE = new Rede() {
@@ -65,6 +66,10 @@ public final class Olhar {
         }
         if (args[0].equals("apertar")) {
             tv.apertar(Tecla.de(args[3]), args.length > 4 ? Integer.parseInt(args[4]) : 1);
+            return;
+        }
+        if (args[0].equals("desligar")) {
+            System.out.println(tv.desligar());
             return;
         }
         if (args[0].equals("foto")) {

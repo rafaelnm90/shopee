@@ -58,6 +58,9 @@ public abstract class Tv {
     protected static final int ENTRE_TOQUES = 200;
     /** O que se responde ao servidor da que não acordou para abrir o que ele pediu. */
     protected static final String CONTINUA_DESLIGADA = "continua desligada";
+    /** E, ao desligar, da que já estava apagada e da que recebe o pedido sem dizer nada. */
+    protected static final String JA_DESLIGADA = "já estava desligada";
+    protected static final String MANDEI_DESLIGAR = "mandei desligar";
     /** Em bytes. A foto da tela, a maior página que se pede a uma TV, não chega perto disto. */
     private static final int MAIOR_PAGINA = 8 << 20;
 
@@ -172,6 +175,12 @@ public abstract class Tv {
 
     /** Aperta esta tecla do controle remoto dela, tantas vezes seguidas. */
     public abstract void apertar(Tecla tecla, int vezes) throws IOException;
+
+    /**
+     * Desliga a TV, como a pessoa pediu no timer, e devolve o que ela respondeu. Em quase todas, o que desliga também liga: a que já está
+     * desligada fica como está. Depois do pedido, ela pode sumir da rede sem responder, e isso não é um erro.
+     */
+    public abstract String desligar() throws IOException;
 
     /**
      * Liga o celular à depuração dela, com a ajuda da pessoa: é só por ali que a Google TV conta o ponto e a pausa. Devolve o que ela disse

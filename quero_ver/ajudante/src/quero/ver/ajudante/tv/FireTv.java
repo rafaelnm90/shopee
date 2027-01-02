@@ -36,10 +36,13 @@ final class FireTv extends Android {
     private static final String DE_NINGUEM = "https://quero-ver.invalid/";
     private static final String ABRIR = "am start -a android.intent.action.VIEW -d '%s' -n '%s'";
     private static final String ACORDAR = "input keyevent KEYCODE_WAKEUP";
-    /** Esta também desliga: só vai à que não atendeu à de acordar. */
+    private static final String DORMIR = "input keyevent KEYCODE_SLEEP";
+    /** Esta tanto liga quanto desliga: só vai à que não atendeu à de acordar ou à de dormir. */
     private static final String LIGAR = "input keyevent KEYCODE_POWER";
     /** É com esta que o Fire TV Stick acende a TV em que está encaixado e a passa para ele. */
     private static final String INICIO = "input keyevent KEYCODE_HOME";
+    /** O que há nos ajustes do HDMI-CEC dela: é por eles que se descobre por que a TV continuou acesa. */
+    private static final String AJUSTES_DO_CEC = "cmd settings list global | grep -i -E 'hdmi|cec'";
     /** Os endereços que um aplicativo diz que abre. */
     private static final String O_QUE_ABRE = "dumpsys package -f %s | grep -E '^ +(Scheme|Authority|Path): '";
 
@@ -136,18 +139,39 @@ final class FireTv extends Android {
         boolean dormia = DORMINDO.contains(como);
         if (dormia && !noToque) return false;
         if (!como.equals("Awake")) adb.rodar(ACORDAR);
-        if (dormia && aindaDorme(adb)) {
+        if (dormia && dorme(adb)) {
             adb.rodar(LIGAR);
-            if (aindaDorme(adb)) return false;
+            if (dorme(adb)) return false;
         }
         if (noToque) adb.rodar(INICIO);
         if (dormia) esperar(ACORDANDO);
         return true;
     }
 
-    private static boolean aindaDorme(Adb adb) throws IOException {
+    /** Se ela dorme, passado o tempo de atender à última tecla. */
+    private static boolean dorme(Adb adb) throws IOException {
         esperar(ATENDER);
         return DORMINDO.contains(forca(adb.rodar(QUE_FORCA)));
+    }
+
+    @Override public String desligar() throws IOException {
+        try (Adb adb = entrar(null)) {
+            if (DORMINDO.contains(forca(adb.rodar(QUE_FORCA)))) return JA_DESLIGADA;
+            return adb.rodar(AJUSTES_DO_CEC) + dormir(adb);
+        }
+    }
+
+    /** Manda-a dormir e diz no que deu. */
+    private static String dormir(Adb adb) {
+        try {
+            adb.rodar(DORMIR);
+            for (int vez = 0; vez < CONFERIDAS; vez++) if (dorme(adb)) return "dormiu";
+            adb.rodar(LIGAR);
+            return "a tecla de dormir não valeu, e foi a de ligar";
+        } catch (IOException e) {
+            // Dormindo, ela pode sair da rede.
+            return e.toString();
+        }
     }
 
     private static List<String> quemAbre(Adb adb, String link) throws IOException {

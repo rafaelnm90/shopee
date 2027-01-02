@@ -30,7 +30,7 @@ abstract class Android extends Tv {
     /** Cada Android diz de um jeito quem está na frente, e a resposta vem com uma linha para cada um dos que esta versão tem. */
     private static final String O_QUE_MOSTRA = QUE_FORCA + "; echo '#'; "
             + "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mInputMethodTarget|mInputMethodInputTarget|imeLayeringTarget|imeInputTarget'; echo '#'; "
-            + "dumpsys media_session; echo '#'; cat /proc/uptime";
+            + "dumpsys media_session; echo '#'; cat /proc/uptime; echo '#'; cmd settings get global hdmi_control_enabled 2>/dev/null";
 
     private static final Pattern FORCA = Pattern.compile("mWakefulness=(\\w+)");
     /** "u0 pacote/tela": o usuário da TV, o aplicativo e a tela dele. */
@@ -62,8 +62,8 @@ abstract class Android extends Tv {
     /** As teclas do controle, pelo nome que o Android dá a cada uma. */
     private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEYCODE_MEDIA_PLAY", Tecla.PAUSAR, "KEYCODE_MEDIA_PAUSE", Tecla.TROCAR, "KEYCODE_MEDIA_PLAY_PAUSE",
             Tecla.VOLTAR, "KEYCODE_MEDIA_REWIND", Tecla.ADIANTAR, "KEYCODE_MEDIA_FAST_FORWARD");
-    /** Quantas vezes se confere se o aplicativo atendeu, antes de tentar a que troca. */
-    private static final int CONFERIDAS = 3;
+    /** Quantas vezes se confere se ela atendeu a uma tecla, antes de tentar a que troca uma coisa pela outra. */
+    protected static final int CONFERIDAS = 3;
 
     private static final String MARQUE = "Ela está perguntando se permite a depuração. Com o controle dela, marque primeiro a caixinha Sempre permitir e só depois escolha OK ou Permitir.";
     private static final String FALTOU_MARCAR = "Ela aceitou só por esta vez, e está perguntando de novo. Desta vez, marque a caixinha Sempre permitir antes de aceitar.";
@@ -165,12 +165,12 @@ abstract class Android extends Tv {
     }
 
     /**
-     * O que ela mostra, tirado das quatro partes da resposta: a força, a frente, as sessões de mídia e há quanto tempo está ligada na
-     * tomada.
+     * O que ela mostra, tirado das cinco partes da resposta: a força, a frente, as sessões de mídia, há quanto tempo está ligada na tomada
+     * e se o HDMI-CEC dela está ligado, "1" ou "0": é com ele que a TV em que um Fire TV Stick está encaixado se apaga junto.
      */
     private static Map<String, Object> contar(String resposta) throws IOException, JSONException {
         String[] partes = resposta.split("(?m)^#$\n?", -1);
-        if (partes.length < 4) throw new IOException("a TV não respondeu tudo");
+        if (partes.length < 5) throw new IOException("a TV não respondeu tudo");
         Map<String, Object> vista = new LinkedHashMap<>();
         String como = forca(partes[0]);
         Matcher frente = NA_FRENTE.matcher(partes[1]);
@@ -178,7 +178,7 @@ abstract class Android extends Tv {
         String sessao = sessaoDe(app, partes[2]);
         vista.put("ligada", !DORMINDO.contains(como));
         vista.put("app", app);
-        vista.put("cru", new JSONObject().put("forca", como).put("frente", partes[1].trim()).put("sessao", sessao).toString());
+        vista.put("cru", new JSONObject().put("forca", como).put("frente", partes[1].trim()).put("sessao", sessao).put("cec", partes[4].trim()).toString());
         if (sessao == null) return vista;
         Matcher estado = COMO_ESTA.matcher(sessao);
         if (estado.find()) {

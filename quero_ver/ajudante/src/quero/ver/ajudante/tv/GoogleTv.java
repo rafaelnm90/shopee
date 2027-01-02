@@ -56,7 +56,7 @@ final class GoogleTv extends Android {
     /** As teclas do controle remoto, pelo número que o Android dá a cada uma, e o toque curto. */
     private static final Map<Tecla, Integer> TECLAS = Map.of(Tecla.TOCAR, 126, Tecla.PAUSAR, 127, Tecla.TROCAR, 85, Tecla.VOLTAR, 89, Tecla.ADIANTAR, 90);
     /**
-     * A de ligar e desligar: a que só acorda, a TV ignora. Vai apenas à que acabou de dizer que está desligada, como faz o Home Assistant
+     * A de ligar e desligar: a que só acorda, a TV ignora. Vai apenas à que acabou de dizer como está, como faz o Home Assistant
      * (https://pypi.org/project/homeassistant/, androidtv_remote).
      */
     private static final int LIGAR = 26;
@@ -261,6 +261,12 @@ final class GoogleTv extends Android {
         return ligada(vista) ? "pedi para abrir" : CONTINUA_DESLIGADA;
     }
 
+    @Override public String desligar() throws IOException {
+        Map<String, Object> vista = new LinkedHashMap<>();
+        peloControle(vista, List.of(toque(LIGAR)), false);
+        return ligada(vista) ? MANDEI_DESLIGAR : JA_DESLIGADA;
+    }
+
     private static Mensagem toque(int qual) {
         return new Mensagem().com(TECLA, new Mensagem().com(1, qual).com(2, UM_TOQUE));
     }
@@ -311,7 +317,7 @@ final class GoogleTv extends Android {
                 if (pedidos.size() > 1) esperar(ENTRE_TOQUES);
             }
             tv.setSoTimeout(ESPERA_DO_PEDIDO);
-            while (true) Mensagem.receber(entrada);
+            ouvirAteOFim(entrada);
         } catch (SocketTimeoutException e) {
             // A que não acordou com a tecla se cala, e há a que só diz o aplicativo quando ele muda: o que ela contou até aqui já serve.
             if (acordou) vista.putIfAbsent("ligada", false);
@@ -320,6 +326,15 @@ final class GoogleTv extends Android {
             // Outra TV também recusa este celular, e não é esta que o esqueceu.
             conferirQuemE(nomeEId(rede, identidade, endereco)[1]);
             throw new NaoConhece(e);
+        }
+    }
+
+    /** Fica na conversa até ela se calar ou, se o pedido foi para se desligar, até fechar a ligação. */
+    private static void ouvirAteOFim(DataInputStream entrada) {
+        try {
+            while (true) Mensagem.receber(entrada);
+        } catch (IOException e) {
+            // O pedido já está com ela.
         }
     }
 }

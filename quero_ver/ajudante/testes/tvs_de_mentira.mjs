@@ -98,10 +98,11 @@ async function atender(tv, endereco, portas) {
  * ajudante pergunta. A `foto` são os bytes da que ela tira da tela, null na que não tira, e a `fotoEm`, o endereço em que diz que ela
  * está, no lugar do certo. O `wifi` é o nome do em que ela está, vazio na que está no cabo e null na que não sabe dizer. O que o celular
  * mandou abrir ou fechar fica no `mandou`, [serviço, dados]. As teclas do controle só valem com um vídeo aberto, e as de voltar e de
- * avançar ficam nos `pulos`.
+ * avançar ficam nos `pulos`. O pedido que a desliga também a liga, e o `aoDesligar` diz se ela "responde", fica "muda", "some" da rede ou
+ * o "recusa".
  */
 export async function abrirLg(endereco, { nova = true } = {}) {
-  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, foto: null, fotoEm: "", fotos: 0, wifi: "Casa 2G", mandou: [], pulos: [], aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
+  const tv = { ligada: "Active", app: "netflix", tocando: "playing", aceita: true, demora: 50, chaves: new Set(), perguntou: 0, mais: {}, foto: null, fotoEm: "", fotos: 0, wifi: "Casa 2G", mandou: [], pulos: [], aoDesligar: "responde", aplicativos: [["netflix", "Netflix"], ["com.wbd.stream", "HBO Max"], ["com.webos.app.livetv", "Live TV"]] };
   let caminhoDaFoto;
   /** Cada foto fica num endereço só dela. */
   const fotografar = () => {
@@ -153,6 +154,11 @@ export async function abrirLg(endereco, { nova = true } = {}) {
         return tv.aceita === null || setTimeout(() => (tv.aceita ? aceitar(id, randomBytes(8).toString("hex")) : erro(id, "403 User rejected pairing")), tv.demora);
       }
       const qual = uri.replace("ssap://", "");
+      if (entrou && qual === "system/turnOff" && tv.aoDesligar !== "recusa") {
+        Object.assign(tv, tv.ligada === "Active" ? { ligada: "Active Standby", app: "" } : { ligada: "Active" });
+        if (tv.aoDesligar === "some") ligacao.destroy();
+        return tv.aoDesligar === "responde" && certo(id, {});
+      }
       if (entrou && qual.startsWith("system.launcher/")) tv.mandou.push([qual.split("/")[1], payload]);
       const resposta = entrou && (respostas[qual]?.(payload) || tv.mais[qual]);
       resposta ? certo(id, resposta) : erro(id, entrou ? "404 no such service or method" : "401 insufficient permissions");
@@ -163,16 +169,17 @@ export async function abrirLg(endereco, { nova = true } = {}) {
 }
 
 /**
- * A Samsung: {ligada, app, aceita, quieta}, e a `quieta` não manda recados que ninguém pediu. `nova` é a que conversa na porta cifrada, diz se está ligada e dá a lista dos aplicativos;
- * sem ela, a que faz tudo na porta aberta e só responde ligada. As teclas que o celular apertou ficam nas `teclas`.
+ * A Samsung: {ligada, app, aceita, quieta, quadro}, e a `quieta` não manda recados que ninguém pediu. `nova` é a que conversa na porta
+ * cifrada, diz se está ligada e dá a lista dos aplicativos; sem ela, a que faz tudo na porta aberta e só responde ligada. As teclas que o
+ * celular apertou ficam nas `teclas`. A de ligar e desligar, no `quadro`, só vale segurada, e um toque o põe na parede, em `arte`.
  */
 export async function abrirSamsung(endereco, { nova = true } = {}) {
-  const tv = { ligada: "on", app: "3201907018807", aceita: true, chave: "", perguntas: [], teclas: [], aplicativos: { "3201907018807": "Netflix", "3202301029760": "HBO Max", "111299001912": "YouTube", "org.tizen.browser": "Internet" } };
+  const tv = { ligada: "on", app: "3201907018807", aceita: true, chave: "", quadro: false, arte: false, perguntas: [], teclas: [], aplicativos: { "3201907018807": "Netflix", "3202301029760": "HBO Max", "111299001912": "YouTube", "org.tizen.browser": "Internet" } };
   const porHttp = (pedido, resposta) => {
     const caminho = new URL(pedido.url, "http://tv").pathname;
     tv.perguntas.push(caminho);
     const id = caminho.match(/^\/api\/v2\/applications\/(.+)$/)?.[1];
-    const aparelho = { id: "uuid:samsung-de-mentira", name: "[TV] Samsung da sala", type: "Samsung SmartTV", device: { duid: "uuid:samsung-de-mentira", name: "[TV] Samsung da sala", modelName: "QN65", ...(nova && { PowerState: tv.ligada }) } };
+    const aparelho = { id: "uuid:samsung-de-mentira", name: "[TV] Samsung da sala", type: "Samsung SmartTV", device: { duid: "uuid:samsung-de-mentira", name: "[TV] Samsung da sala", modelName: "QN65", ...(nova && { PowerState: tv.ligada, FrameTVSupport: String(tv.quadro) }) } };
     const corpo = id ? tv.aplicativos[id] && { id, name: tv.aplicativos[id], running: tv.app === id, version: "1.0", visible: tv.app === id } : caminho === "/api/v2/" && aparelho;
     resposta.writeHead(corpo ? 200 : 404, { "content-type": "application/json" });
     resposta.end(JSON.stringify(corpo || { code: 404, message: "Not found error.", status: 404 }));
@@ -180,8 +187,17 @@ export async function abrirSamsung(endereco, { nova = true } = {}) {
   const porConversa = (pedido, ligacao) => {
     const { pathname, searchParams } = new URL(pedido.url, "http://tv");
     if (pathname !== "/api/v2/channels/samsung.remote.control" || Buffer.from(searchParams.get("name"), "base64").toString() !== "Quero Ver") return ligacao.destroy();
+    let segurou = Infinity;
+    const teclar = ({ Cmd, DataOfCmd }) => {
+      if (Cmd === "Press") return (segurou = Date.now());
+      const segurada = Cmd === "Release" && Date.now() - segurou >= SEGURADA;
+      tv.teclas.push(segurada ? `${DataOfCmd} segurada` : DataOfCmd);
+      if (DataOfCmd !== "KEY_POWER") return;
+      if (tv.quadro && !segurada) tv.arte = true;
+      else tv.ligada = tv.ligada === "on" ? "standby" : "on";
+    };
     const conversa = conversar(pedido, ligacao, ({ method, params }) => {
-      if (method === "ms.remote.control" && params.TypeOfRemote === "SendRemoteKey" && params.Cmd === "Click") tv.teclas.push(params.DataOfCmd);
+      if (method === "ms.remote.control" && params.TypeOfRemote === "SendRemoteKey") teclar(params);
       if (method !== "ms.channel.emit" || params.event !== "ed.installedApp.get" || !nova) return;
       if (!tv.quieta) conversa.mandar({ event: "ed.edenTV.update", data: {} });
       conversa.mandar({ event: "ed.installedApp.get", from: "host", data: { data: Object.entries(tv.aplicativos).map(([appId, name]) => ({ appId, app_type: appId.startsWith("org.") ? 4 : 2, icon: "/opt/share/webappservice/icone.png", is_lock: 0, name })) } });
@@ -196,6 +212,8 @@ export async function abrirSamsung(endereco, { nova = true } = {}) {
   return atender(tv, endereco, [[aberta, 8001], ...(nova ? [[cifrada, 8002]] : [])]);
 }
 
+/** Por quanto tempo a Samsung que vira um quadro quer a tecla apertada para se desligar. */
+const SEGURADA = 2500;
 /** Quanto a Google TV leva para montar o teclado de cada controle que se liga a ela. A tecla que chega antes disso se perde. */
 const MONTANDO_O_TECLADO = 200;
 /** Como a Google TV se apresenta no certificado dela: o modelo, o nome e o número. */
@@ -255,7 +273,8 @@ const peloCast = (tv) => (ligacao) => {
 
 /**
  * A Google TV que já conhece o celular: {ligada, app, quieta, mandou, tecla, rede, cast}. Diz se está ligada e, sem a `quieta`, o
- * aplicativo da frente. Só atende à tecla de ligar e desligar, como a de verdade, e a `tecla` diz se ela "liga", "teima" ou fica "muda".
+ * aplicativo da frente. Só atende à tecla de ligar e desligar, como a de verdade, e a `tecla` diz se ela "liga", "teima", fica "muda" ou
+ * "some" da rede.
  * A `rede` é o que o Cast dela conta da rede em que está, null na que não conta nada, e o `cast`, o que ele conta do que toca (peloCast).
  * O que o celular mandou abrir ou apertar fica no `mandou`, em letras.
  */
@@ -283,8 +302,9 @@ export async function abrirGoogleConhecida(endereco) {
         else if (campo >> 3 === 10 && Date.now() >= teclado) {
           tv.mandou.push(`tecla ${veio[3]}`);
           if (veio[3] !== 26 || tv.tecla === "muda") continue;
-          if (tv.tecla === "liga") tv.ligada = !tv.ligada;
-          setTimeout(comoEsta, 50);
+          if (tv.tecla !== "teima") tv.ligada = !tv.ligada;
+          if (tv.tecla === "some") ligacao.destroy();
+          else setTimeout(comoEsta, 50);
         } else if (campo >> 3 === 90) tv.mandou.push(veio.subarray(5).toString());
       }
     });
@@ -368,22 +388,23 @@ const PULOS = { KEYCODE_MEDIA_REWIND: -10_000, KEYCODE_MEDIA_FAST_FORWARD: 10_00
 function apertar(tv, teclas) {
   tv.teclas.push(teclas);
   for (const tecla of teclas.split(" ").filter((qual) => tv.atende.includes(qual))) {
-    if (!tecla.startsWith("KEYCODE_MEDIA")) tv.forca = tecla === "KEYCODE_POWER" && tv.forca === "Awake" ? "Asleep" : "Awake";
+    if (!tecla.startsWith("KEYCODE_MEDIA")) tv.forca = tecla === "KEYCODE_SLEEP" || (tecla === "KEYCODE_POWER" && tv.forca === "Awake") ? "Asleep" : "Awake";
     else if (tv.sessao && PULOS[tecla]) tv.sessao.posicao += PULOS[tecla];
     else if (tv.sessao) tv.sessao = { ...tv.sessao, tocando: tecla.endsWith("PLAY_PAUSE") ? !tv.sessao.tocando : tecla.endsWith("PLAY") };
   }
 }
 
 /**
- * A Fire TV: {forca, app, sessao, som, escrito, abre, wifi, mostra, atende, aceita, marcada}. Roda de verdade o comando que o celular
- * manda, com os programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O `som` é o estado do que o
- * aplicativo toca, o `escrito`, o que há na tela, o `wifi`, o nome do em que ela está, o `mostra`, o que ela põe no lugar dele em alguns
- * dos lugares em que o escreve, o `atende`, as teclas que a acordam, e o `abre`, os endereços que cada aplicativo abre, {começo do
- * endereço: [telas]}. O que o celular mandou abrir fica no `abriu`, as teclas que apertou, nas `teclas`, as de um comando juntas, e o que
- * mudou nos ajustes dela, no `ajustou`. A `marcada` recebe a vez da pergunta e diz se a pessoa marcou a caixinha de lembrar do celular.
+ * A Fire TV: {forca, app, sessao, som, escrito, abre, wifi, mostra, atende, cec, some, aceita, marcada}. Roda de verdade o comando que o
+ * celular manda, com os programas da pasta fire no lugar dos do Android: o que eles escrevem sai desses campos. O `som` é o estado do que
+ * o aplicativo toca, o `escrito`, o que há na tela, o `wifi`, o nome do em que ela está, o `mostra`, o que ela põe no lugar dele em alguns
+ * dos lugares em que o escreve, o `atende`, as teclas a que ela obedece, o `cec`, o ajuste do HDMI-CEC dela, o `some`, se ela sai da rede
+ * ao dormir, e o `abre`, os endereços que cada aplicativo abre, {começo do endereço: [telas]}. O que o celular mandou abrir fica no
+ * `abriu`, as teclas que apertou, nas `teclas`, as de um comando juntas, e o que mudou nos ajustes dela, no `ajustou`. A `marcada` recebe a
+ * vez da pergunta e diz se a pessoa marcou a caixinha de lembrar do celular.
  */
 export async function abrirFire(endereco) {
-  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, wifi: "Casa 2G", mostra: {}, atende: ["KEYCODE_WAKEUP", "KEYCODE_POWER", "KEYCODE_MEDIA_PLAY", "KEYCODE_MEDIA_PAUSE", "KEYCODE_MEDIA_PLAY_PAUSE", ...Object.keys(PULOS)], abriu: [], teclas: [], ajustou: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
+  const tv = { forca: "Awake", app: "com.amazon.firebat", sessao: null, som: "", escrito: null, pagina: "", abre: null, wifi: "Casa 2G", mostra: {}, cec: "1", some: false, atende: ["KEYCODE_WAKEUP", "KEYCODE_SLEEP", "KEYCODE_POWER", "KEYCODE_MEDIA_PLAY", "KEYCODE_MEDIA_PAUSE", "KEYCODE_MEDIA_PLAY_PAUSE", ...Object.keys(PULOS)], abriu: [], teclas: [], ajustou: [], aceita: true, marcada: () => true, chaves: [], donos: [], perguntou: 0 };
   const servidor = net.createServer((ligacao) => {
     let guardado = Buffer.alloc(0);
     let entrou = false;
@@ -421,11 +442,12 @@ export async function abrirFire(endereco) {
       const comando = corpo.toString().replace(/^shell:|\0$/g, "");
       const { PATH } = process.env;
       const emLetras = (o) => (o ? JSON.stringify(o) : "");
-      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, WIFI: JSON.stringify(ondeDizOWifi(tv)), ABRE: emLetras(tv.abre) };
+      const env = { PATH: `${fileURLToPath(new URL("fire", import.meta.url))}:${PATH}`, FORCA: tv.forca, NA_FRENTE: tv.app, SOM: tv.som, SESSAO: emLetras(tv.sessao), ESCRITO: emLetras(tv.escrito), PAGINA: tv.pagina, WIFI: JSON.stringify(ondeDizOWifi(tv)), ABRE: emLetras(tv.abre), CEC: tv.cec };
       execFile("sh", ["-c", comando], { env }, (_, escrito) => {
         if (comando.includes("uiautomator")) tv.pagina &&= "acordada";
         if (comando.startsWith("am start ")) tv.abriu.push(comando.match(/ -d '(.*)' -n '(.*)'$/).slice(1));
         if (comando.startsWith("input keyevent ")) apertar(tv, comando.slice("input keyevent ".length));
+        if (tv.some && tv.forca === "Asleep") return ligacao.destroy();
         if (comando.startsWith("settings put ")) tv.ajustou.push(comando.match(/ put (.*?);/)[1]);
         // Um pedaço de cada vez, e o seguinte só depois do certo do celular. Os Android antigos acabam as linhas com dois sinais.
         const pedacos = escrito.replaceAll("\n", "\r\n").match(/[^]{1,1000}/g) || [];

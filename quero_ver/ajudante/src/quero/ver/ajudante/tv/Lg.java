@@ -1,6 +1,8 @@
 package quero.ver.ajudante.tv;
 
+import java.io.EOFException;
 import java.io.IOException;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +34,7 @@ final class Lg extends Tv {
     private static final String LIGADA = "com.webos.service.tvpower/power/getPowerState";
     private static final String APLICATIVOS = "com.webos.applicationManager/listLaunchPoints";
     private static final String FOTO = "tv/executeOneShot";
+    private static final String DESLIGAR = "system/turnOff";
     private static final String TOCAR = "media.controls/play";
     private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, TOCAR, Tecla.PAUSAR, "media.controls/pause",
             Tecla.VOLTAR, "media.controls/rewind", Tecla.ADIANTAR, "media.controls/fastForward");
@@ -46,6 +49,8 @@ final class Lg extends Tv {
             "com.webos.service.update/getCurrentSWInformation", "system/getSystemInfo", TOCAR);
 
     private static final int ESPERA_DA_TV = 10_000;
+    /** A que se desliga quase nunca chega a responder. */
+    private static final int ESPERA_DO_DESLIGAR = 2000;
     /** A pergunta fica dois minutos na tela da TV. */
     private static final int ESPERA_DO_SIM = 130_000;
     private static final int MAIS_RECADOS = 20;
@@ -189,8 +194,7 @@ final class Lg extends Tv {
             JSONObject forca = perguntar(conversa, LIGADA);
             JSONObject tocando = perguntar(conversa, TOCANDO);
             String app = naFrente == null ? "" : naFrente.optString("appId");
-            // As mais antigas não respondem se estão ligadas: desligada, nenhuma tem aplicativo na frente.
-            vista.put("ligada", forca == null ? !app.isEmpty() : ligada(forca));
+            vista.put("ligada", ligada(forca, app));
             vista.put("app", app);
             vista.put("cru", new JSONObject().put("frente", naFrente).put("forca", forca).put("tocando", tocando).toString());
             if (!app.isEmpty()) {
@@ -258,13 +262,33 @@ final class Lg extends Tv {
     @Override public void apertar(Tecla tecla, int vezes) throws IOException {
         try (Conversa conversa = conversar()) {
             entrar(conversa, null);
-            for (int vez = 0; vez < vezes; vez++) {
-                JSONObject veio = pedir(conversa, TECLAS.get(tecla));
-                if (veio.optString("type").equals("error")) throw new IOException(veio.toString());
+            for (int vez = 0; vez < vezes; vez++) mandar(conversa, TECLAS.get(tecla));
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    @Override public String desligar() throws IOException {
+        try (Conversa conversa = conversar()) {
+            entrar(conversa, null);
+            JSONObject naFrente = perguntar(conversa, NA_FRENTE);
+            if (!ligada(perguntar(conversa, LIGADA), naFrente == null ? "" : naFrente.optString("appId"))) return JA_DESLIGADA;
+            conversa.esperar(ESPERA_DO_DESLIGAR);
+            try {
+                return mandar(conversa, DESLIGAR);
+            } catch (EOFException | SocketException | SocketTimeoutException e) {
+                return e.toString();
             }
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    /** Um pedido que ela tem de atender, e a resposta. */
+    private String mandar(Conversa conversa, String oQue) throws IOException, JSONException {
+        JSONObject veio = pedir(conversa, oQue);
+        if (veio.optString("type").equals("error")) throw new IOException(veio.toString());
+        return veio.toString();
     }
 
     /** Ela guarda a foto numa página dela mesma e diz o endereço. */
@@ -295,8 +319,12 @@ final class Lg extends Tv {
         }
     }
 
-    /** "Active" também é o estado de quem já começou a se desligar, e aí o andamento diz para onde vai. */
-    private static boolean ligada(JSONObject forca) {
+    /**
+     * Se ela está ligada, pelo que respondeu disso e pelo `app` que está na frente: as mais antigas não respondem, e a desligada não tem
+     * nenhum. "Active" também é o estado de quem já começou a se desligar, e aí o andamento diz para onde vai.
+     */
+    private static boolean ligada(JSONObject forca, String app) {
+        if (forca == null) return !app.isEmpty();
         String andamento = forca.optString("processing").toLowerCase(Locale.ROOT);
         return !List.of("", "Power Off", "Suspend", "Active Standby").contains(forca.optString("state"))
                 && !andamento.contains("power off") && !andamento.contains("active standby") && !andamento.contains("suspend");

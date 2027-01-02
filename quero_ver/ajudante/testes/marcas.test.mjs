@@ -1,6 +1,6 @@
 /**
  * O ajudante contra as TVs de mentira da LG, da Samsung, da Fire TV e da Google TV: ligar, ouvir um não, ser esquecido, contar o que
- * mostram, abrir algo nelas, pausar e tocar. O código é o do aplicativo, compilado para fora do Android.
+ * mostram, abrir algo nelas, pausar, tocar e desligar. O código é o do aplicativo, compilado para fora do Android.
  *
  * Pede um javac e, no JSON_JAR, a org.json (https://repo1.maven.org/maven2/org/json/json/).
  */
@@ -25,9 +25,9 @@ describe("as outras marcas", { concurrency: 4 }, () => {
   after(() => rmSync(classes, { recursive: true }));
 
   /**
-   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, apertar, depurar,
-   * foto, ficha, mudarFicha, wifi, atende, comDepuracao, procurar, em}. A `rede` é o começo do endereço: quem procura bate na porta de
-   * todos os da mesma. O `relato` do celular é o da última procura, e o `cru`, o da última olhada.
+   * Uma TV num endereço só dela e um celular que fala com ela. A `funcao` recebe a TV e o celular: {ligar, olhar, abrir, apertar,
+   * desligar, depurar, foto, ficha, mudarFicha, wifi, atende, comDepuracao, procurar, em}. A `rede` é o começo do endereço: quem procura
+   * bate na porta de todos os da mesma. O `relato` do celular é o da última procura, e o `cru`, o da última olhada.
    */
   const com = (tipo, abrir, { rede = "127.0.0", ...opcoes }, funcao) => async () => {
     const endereco = `${rede}.${++ultimo}`;
@@ -63,6 +63,11 @@ describe("as outras marcas", { concurrency: 4 }, () => {
       },
       /** Aperta uma tecla do controle na TV (Tecla.java), tantas `vezes`, e devolve o erro da que não atendeu. */
       apertar: async (tecla, vezes = 1) => (await rodar("apertar", tipo, endereco, tecla, String(vezes))).erro,
+      /** Desliga a TV e devolve o que ela respondeu, ou o erro. */
+      desligar: async () => {
+        const { escrito, erro } = await rodar("desligar", tipo, endereco);
+        return escrito.trim() + erro;
+      },
       depurar: async () => {
         const { escrito, erro } = await rodar("depurar", tipo, endereco);
         return escrito.trim() + erro;
@@ -478,6 +483,86 @@ describe("as outras marcas", { concurrency: 4 }, () => {
     assert.deepEqual(await apertar("trocar", tocando, ["PLAY_PAUSE"]), [["PLAY_PAUSE"], false], "a que troca vai uma vez só");
     tv.chaves.length = 0;
     assert.match(await celular.apertar("pausar"), /NaoConhece/);
+  }));
+
+  // O mesmo pedido que desliga quase todas também as liga: a que já está desligada não pode receber nenhum.
+  for (const nova of [true, false]) {
+    test(`desligar a LG${nova ? "" : " antiga"}, que nem sempre responde`, com("lg", abrirLg, { nova }, async (tv, celular) => {
+      await celular.ligar();
+      assert.match(await celular.desligar(), /"type":"response"/);
+      assert.equal(tv.ligada, "Active Standby");
+      assert.equal(await celular.desligar(), "já estava desligada");
+      assert.equal(tv.ligada, "Active Standby");
+      for (const [aoDesligar, disse] of [["some", /^java\.(io\.EOF|net\.Socket)Exception/], ["muda", /^java\.net\.SocketTimeoutException/]]) {
+        Object.assign(tv, { ligada: "Active", app: "netflix", aoDesligar });
+        assert.match(await celular.desligar(), disse);
+        assert.equal(tv.ligada, "Active Standby", aoDesligar);
+      }
+      Object.assign(tv, { ligada: "Active", app: "netflix", aoDesligar: "recusa" });
+      assert.match(await celular.desligar(), /IOException: .*"type":"error"/);
+      tv.chaves.clear();
+      assert.match(await celular.desligar(), /NaoConhece/);
+      assert.equal(tv.ligada, "Active");
+    }));
+
+    test(`desligar a Samsung${nova ? "" : " antiga"}`, com("samsung", abrirSamsung, { nova }, async (tv, celular) => {
+      await celular.ligar();
+      assert.equal(await celular.desligar(), "mandei desligar");
+      assert.deepEqual([tv.teclas.splice(0), tv.ligada], [["KEY_POWER"], "standby"]);
+      if (nova) {
+        assert.equal(await celular.desligar(), "já estava desligada");
+        // A que vira um quadro na parede: um toque só a põe nele.
+        Object.assign(tv, { ligada: "on", quadro: true });
+        assert.equal(await celular.desligar(), "mandei desligar");
+        assert.deepEqual([tv.teclas.splice(0), tv.ligada, tv.arte], [["KEY_POWER segurada"], "standby", false]);
+        Object.assign(tv, { ligada: "on", aceita: false, chave: "outra" });
+        assert.match(await celular.desligar(), /NaoConhece/);
+      }
+      celular.mudarFicha({ id: "a de casa" });
+      assert.match(await celular.desligar(), /quem atende neste endereço é outra TV/);
+      assert.deepEqual(tv.teclas, []);
+    }));
+  }
+
+  test("desligar a Google TV pelo controle dela, também a que fecha a conversa ao se apagar", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {
+    for (const tecla of ["liga", "some"]) {
+      Object.assign(tv, { ligada: true, tecla });
+      assert.equal(await celular.desligar(), "mandei desligar", tecla);
+      assert.deepEqual([tv.mandou.splice(0), tv.ligada], [["tecla 26"], false]);
+      assert.equal(await celular.desligar(), "já estava desligada");
+      assert.deepEqual([tv.mandou, tv.ligada], [[], false]);
+    }
+  }));
+
+  test("desligar a Fire TV: dorme com a tecla que só faz isso, e a de ligar fica para a que não atendeu", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    const AJUSTES = "hdmi_control_auto_device_off_enabled=0\nhdmi_control_enabled=1\n";
+    /** Com a TV assim, as teclas que saem e o que ela responde, sem os ajustes do HDMI-CEC, que vão junto. */
+    const pedir = async (estado) => {
+      Object.assign(tv, { forca: "Awake", atende: ["KEYCODE_SLEEP", "KEYCODE_POWER"], some: false, teclas: [], ...estado });
+      const disse = await celular.desligar();
+      assert.equal(disse.startsWith(AJUSTES), tv.teclas.length > 0);
+      assert.ok(["Asleep", "Dozing"].includes(tv.forca));
+      return [tv.teclas.map((tecla) => tecla.replace("KEYCODE_", "")), disse.replace(AJUSTES, "")];
+    };
+    assert.deepEqual(await pedir({}), [["SLEEP"], "dormiu"]);
+    assert.deepEqual(await pedir({ forca: "Dreaming" }), [["SLEEP"], "dormiu"]);
+    for (const forca of ["Asleep", "Dozing"]) assert.deepEqual(await pedir({ forca }), [[], "já estava desligada"]);
+    assert.deepEqual(await pedir({ atende: ["KEYCODE_POWER"] }), [["SLEEP", "POWER"], "a tecla de dormir não valeu, e foi a de ligar"]);
+    const [teclas, disse] = await pedir({ some: true });
+    assert.deepEqual(teclas, ["SLEEP"]);
+    assert.match(disse, /^java\.(io|net)\.\w+Exception/);
+    Object.assign(tv, { some: false, chaves: [] });
+    assert.match(await celular.desligar(), /NaoConhece/);
+  }));
+
+  test("a Fire TV conta se o HDMI-CEC dela está ligado", com("fire", abrirFire, {}, async (tv, celular) => {
+    await celular.ligar();
+    for (const cec of ["1", "0"]) {
+      tv.cec = cec;
+      await celular.olhar();
+      assert.equal(celular.cru.cec, cec);
+    }
   }));
 
   test("a Google TV pelo controle dela", com("google", abrirGoogleConhecida, {}, async (tv, celular) => {

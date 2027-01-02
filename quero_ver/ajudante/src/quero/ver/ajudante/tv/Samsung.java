@@ -35,6 +35,9 @@ final class Samsung extends Tv {
     /** A pergunta fica meio minuto na tela da TV. */
     private static final int ESPERA_DO_SIM = 45_000;
     private static final int ESPERA_DA_LISTA = 8000;
+    /** Esta também liga. Na TV que vira um quadro na parede, um toque só a põe nele, e ela se desliga com a tecla segurada este tanto. */
+    private static final String LIGAR = "KEY_POWER";
+    private static final int SEGURAR = 3000;
     private static final Map<Tecla, String> TECLAS = Map.of(Tecla.TOCAR, "KEY_PLAY", Tecla.PAUSAR, "KEY_PAUSE", Tecla.VOLTAR, "KEY_REWIND", Tecla.ADIANTAR, "KEY_FF");
     /** Quanto a conversa continua depois de uma tecla: fechada na mesma hora, ela leva a tecla junto. */
     private static final int ESPERA_DA_TECLA = 1000;
@@ -99,12 +102,10 @@ final class Samsung extends Tv {
     @Override public void apertar(Tecla tecla, int vezes) throws IOException {
         try {
             conferirQuemE(numero(aparelho()));
-            JSONObject toque = new JSONObject().put("Cmd", "Click").put("DataOfCmd", TECLAS.get(tecla)).put("Option", "false").put("TypeOfRemote", "SendRemoteKey");
             try (Conversa conversa = conversar()) {
-                conversa.esperar(ESPERA_DA_LISTA);
-                if (esperar(conversa, "ms.channel.connect") == null) throw new NaoConhece(null);
+                entrar(conversa);
                 for (int vez = 0; vez < vezes; vez++) {
-                    conversa.mandar(new JSONObject().put("method", "ms.remote.control").put("params", toque));
+                    teclar(conversa, "Click", TECLAS.get(tecla));
                     esperar(ENTRE_TOQUES);
                 }
                 esperar(ESPERA_DA_TECLA);
@@ -112,6 +113,40 @@ final class Samsung extends Tv {
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    @Override public String desligar() throws IOException {
+        try {
+            JSONObject quem = aparelho();
+            conferirQuemE(numero(quem));
+            if (!ligada(quem)) return JA_DESLIGADA;
+            try (Conversa conversa = conversar()) {
+                entrar(conversa);
+                if (quem.optString("FrameTVSupport").equals("true")) {
+                    teclar(conversa, "Press", LIGAR);
+                    esperar(SEGURAR);
+                    teclar(conversa, "Release", LIGAR);
+                } else {
+                    teclar(conversa, "Click", LIGAR);
+                }
+                esperar(ESPERA_DA_TECLA);
+            }
+            return MANDEI_DESLIGAR;
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** O começo de uma conversa em que vão teclas. A que esqueceu este celular pergunta na tela dela, e ninguém está olhando para lá. */
+    private static void entrar(Conversa conversa) throws IOException, JSONException {
+        conversa.esperar(ESPERA_DA_LISTA);
+        if (esperar(conversa, "ms.channel.connect") == null) throw new NaoConhece(null);
+    }
+
+    /** O `como` é "Click", um toque, ou "Press" e "Release", o começo e o fim de um. */
+    private static void teclar(Conversa conversa, String como, String tecla) throws IOException, JSONException {
+        JSONObject toque = new JSONObject().put("Cmd", como).put("DataOfCmd", tecla).put("Option", "false").put("TypeOfRemote", "SendRemoteKey");
+        conversa.mandar(new JSONObject().put("method", "ms.remote.control").put("params", toque));
     }
 
     /** As de 2018 em diante só conversam na porta cifrada, e as mais antigas, só na outra. */
@@ -140,18 +175,21 @@ final class Samsung extends Tv {
         try {
             JSONObject quem = aparelho();
             conferirQuemE(numero(quem));
-            String forca = quem.optString("PowerState");
-            // As mais antigas não dizem como estão, e só respondem ligadas.
-            boolean ligada = forca.isEmpty() || forca.equals("on");
+            boolean ligada = ligada(quem);
             JSONObject app = ligada ? naTela() : null;
             vista.put("ligada", ligada);
             vista.put("app", app == null ? "" : app.optString("id"));
             vista.put("nome", app == null ? "" : app.optString("name"));
-            vista.put("cru", new JSONObject().put("forca", forca).put("aplicativo", app).put("perguntados", aplicativos().size()).toString());
+            vista.put("cru", new JSONObject().put("forca", quem.optString("PowerState")).put("aplicativo", app).put("perguntados", aplicativos().size()).toString());
             return vista;
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    /** As mais antigas não dizem como estão, e só respondem ligadas. */
+    private static boolean ligada(JSONObject aparelho) {
+        return List.of("", "on").contains(aparelho.optString("PowerState"));
     }
 
     private List<String> aplicativos() {
