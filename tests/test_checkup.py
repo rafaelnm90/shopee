@@ -446,6 +446,19 @@ def test_robo_agora_mostra_as_falhas_recentes_e_o_aprovado_que_passou_da_hora():
     assert "Postagem: pausada" in checkup.robo_agora(AGORA)[-1]
 
 
+def test_robo_agora_diz_os_horarios_do_modo_assistente():
+    # Em 02/01/2027, a conta voltava às 13h20, e os vídeos do Claude iam ficar longe dos do assistente: nenhum relatório
+    # dizia as horas que ele tinha sorteado.
+    import assistente_shopee_video as assistente
+    db.salvar_config(assistente.CHAVE_DIA, {"data": assistente.hoje(AGORA), "horarios": ["00:05", "23:59"], "feitos": 1,
+                                            "pontos": 0})
+    assert "Modo assistente, horários de hoje: 00:05, 23:59 | já passaram 1" in checkup.robo_agora(AGORA)
+    # O plano de ontem não conta como o de hoje.
+    db.salvar_config(assistente.CHAVE_DIA, {"data": assistente.hoje(AGORA - timedelta(days=1)), "horarios": ["13:40"],
+                                            "feitos": 1, "pontos": 0})
+    assert "Modo assistente, horários de hoje: o plano do dia ainda não saiu" in checkup.robo_agora(AGORA)
+
+
 def test_robo_agora_mostra_as_paradas_das_leituras_que_nao_viram_tentativa():
     # A vez da vitrine de 19/12/2026 parou às 08:08 e só apareceu nos casos: a retomada das 11h viu 0 paradas, porque
     # a vitrine, os mais vendidos e as campanhas não gravam tentativa, só o registro.
