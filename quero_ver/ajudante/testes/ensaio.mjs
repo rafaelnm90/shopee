@@ -698,14 +698,15 @@ if (ligou && TRECHO === "tvs") {
   await parte("com a chave da LG desligada, nem a foto que já estava marcada", async () => {
     await celular.achar(/^Olho a tela dela de tempo em tempo/);
     await celular.tocar(/^Olhar para TV LG$/);
-    await celular.achar("Não olho para ela.");
+    // O cartão da que ele não olha vai para baixo dos outros.
+    await rolarAte("Não olho para ela.");
     // A que já estava no meio acaba. A próxima viria em até 10 s.
     await esperar(3000);
     lg.conversa = null;
     await esperar(12_000);
     conferir("ninguém fala com a LG", lg.conversa === null);
-    await celular.tocarEm((await chavesParadas()).find((no) => !no.marcado));
-    await celular.achar(/^Olho a tela dela de tempo em tempo/);
+    await tocarRolando(/^Olhar para TV LG$/);
+    await rolarAte(/^Olho a tela dela de tempo em tempo/);
   });
 
   await parte("a LG não diz o nome do que passa: o ajudante o lê numa foto da tela dela", async () => {
@@ -770,27 +771,31 @@ if (ligou && TRECHO === "tvs") {
     await abrirOAjudante();
     await darNome(/^TV LG$/, "Quarto");
 
-    await celular.tocar(/^Olhar para Quarto$/);
-    await celular.achar("Não olho para ela.");
+    await tocarRolando(/^Olhar para Quarto$/);
+    await rolarAte("Não olho para ela.");
     await ate("o servidor sabe que ele não a olha", async () => (await olhadas()) && !/Quarto/.test(await olhadas()) && olhadas(), 20);
     celular.foto("uma TV com a chave desligada");
     lg.conversa = null;
     await esperar(12_000);
     conferir("ele não procura a LG", lg.conversa === null);
 
-    await celular.tocarEm((await chavesParadas()).find((no) => no.marcado));
-    await celular.achar("Não estou olhando nenhuma TV");
+    await tocarRolando(/^Olhar para (?!Quarto$)/);
+    await rolarAte("Não estou olhando nenhuma TV");
     await ate("o servidor sabe que ele não olha nenhuma", async () => (await olhadas()) === "" && "nenhuma", 20);
     celular.foto("todas com a chave desligada");
     // O Vamos assistir leva a esta tela, que diz por que ele não começa.
     chamarOAjudante(1);
     await celular.achar("Não estou olhando nenhuma TV");
-    for (const { texto } of chaves()) await celular.tocarEm((await chavesParadas()).find((no) => no.texto === texto));
-    await celular.achar("Tudo ligado");
-    conferir("as duas voltaram", chaves().length === 2 && chaves().every((no) => no.marcado));
+    for (const { texto } of chaves()) {
+      // A primeira que volta muda os cartões de lugar.
+      await chavesParadas();
+      await tocarRolando(new RegExp(`^${texto}$`));
+    }
+    await rolarAte("Tudo ligado");
+    await ate("as duas voltaram", async () => (await olhadas()).split(", ").length === 2 && olhadas(), 20);
 
     // O voltar do celular leva à tela de antes. Com o teclado aberto, o primeiro só o fecha.
-    await celular.tocar(/^Quarto$/);
+    await tocarRolando(/^Quarto$/);
     await celular.achar(NO_NOME);
     for (let vez = 0; vez < 2 && celular.escrito().includes(NO_NOME); vez++) {
       celular.shell("input keyevent BACK");
@@ -808,7 +813,8 @@ if (ligou && TRECHO === "tvs") {
     celular.foto(`tirar ${nome}`);
     await celular.tocar(new RegExp(`^Tirar ${nome}$`));
     await celular.achar("Tudo ligado");
-    conferir(`${nome} saiu`, !celular.escrito().includes(nome), celular.escrito());
+    // O cartão das outras pode falar desta até a olhada seguinte, e o servidor também só sabe com ela.
+    await ate(`${nome} saiu`, async () => !chaves().some(({ texto }) => texto === `Olhar para ${nome}`) && !(await ajudante()).tv.includes(nome) && (await ajudante()).tv, 20);
   };
 
   let fire;
