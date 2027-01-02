@@ -2347,18 +2347,31 @@ def paradas_fora_das_tentativas(horas, agora=None):
             for (nome, resultado), (quantas, primeira, ultima) in juntas.items()]
 
 
+def linha_do_assistente(agora):
+    """
+    Os horários que o modo assistente sorteou para hoje e quantos já passaram, para o Claude espalhar os vídeos que ele mesmo
+    manda ao Rafael longe destes. Só horas.
+    """
+    import assistente_shopee_video
+    estado = db.ler_config(assistente_shopee_video.CHAVE_DIA, {}) or {}
+    if estado.get("data") != assistente_shopee_video.hoje(agora):
+        return "Modo assistente, horários de hoje: o plano do dia ainda não saiu"
+    return (f"Modo assistente, horários de hoje: {', '.join(estado['horarios']) or 'nenhum'} | já passaram "
+            f"{assistente_shopee_video.vencidos(estado, agora)}")
+
+
 def robo_agora(agora=None):
     """
     As linhas do diagnóstico de hora em hora para a retomada do Claude (a cada 3 h): as
     paradas, os erros e os pulados do robô da Shopee Vídeo nas janelas de 3 h e 12 h, os
     aprovados que passaram da hora de ir ao ar e os postados que esperam a fila do Canal
-    Afiliados; e as respostas do Rafael às mudanças do Claude que ainda esperam (o "volta N",
-    P449 1). Só ações, passos fixos, horas e números.
+    Afiliados; os horários do modo assistente de hoje; e as respostas do Rafael às mudanças do
+    Claude que ainda esperam (o "volta N", P449 1). Só ações, passos fixos, horas e números.
     Pedido do Rafael: DECISOES.md, Trabalho com o Claude.
     """
     agora = _agora(agora)
     config = db.ler_config(CHAVE_CONFIG_SV, {}) or {}
-    linhas = [mudancas_rafael.linha_do_diagnostico()]
+    linhas = [mudancas_rafael.linha_do_diagnostico(), linha_do_assistente(agora)]
     for horas in JANELAS_DA_RETOMADA:
         recentes = tentativas_recentes(horas, agora)
         ruins = sum(qtd for _a, resultado, _p, qtd, *_h in recentes if resultado in RESULTADOS_RUINS)
