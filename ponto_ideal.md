@@ -34,6 +34,6 @@ e não vira código.
 | Grupo Público | Espera o Rafael | conferência de segunda | a chave do Baixador e uma conta para os Autorais |
 | Edição dos vídeos (Normal, Zoeira e Dinâmico) | Quase | cada vídeo visto inteiro | 10 vídeos seguidos sem erro |
 | Aberturas da frase (39) | Criando mais, por pedido do Rafael (01/01/2027) | as mesmas folhas dos vídeos e as visualizações por tipo de abertura | uma abertura que tenha a ver com cada tipo de produto que aparece na fila |
-| Robô da Shopee Vídeo (escolha, postagem, comentários) | Volta em 02/01/2027 | registro, Saúde e visualizações | 7 dias postando sem parada nem erro |
+| Robô da Shopee Vídeo (escolha, postagem, comentários) | Volta quando os cursos acabarem (P485 2, perto de 03/01/2027) | registro, Saúde e visualizações | 7 dias postando sem parada nem erro |
 | Cursos | Assistindo | a tabela de cada curso | a última aula vista |
 | Carrosséis | Não começou | | depois dos cursos |
