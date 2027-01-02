@@ -198,9 +198,20 @@ const NOS_EPISODIOS = {
 const nosStreamings = (lugares, pais = "br") => ({ [pais]: lugares.map(([id, type, link, videoLink, sai]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, ...(videoLink && { videoLink }), expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) });
 
 /** O que a API responde a GET /shows/movie%2F900002, e, com series_granularity=episode, o de cada episódio. A resposta de verdade traz bem mais do que o app usa. */
+/**
+ * O Top 10 de um streaming, como a API o manda: numa lista só, as séries e, depois, os filmes, cada lado na ordem dele, que aqui é a do
+ * catálogo de trás para a frente. Quem não publica um vem com a lista vazia.
+ */
+function oTop10(servico) {
+  const numero = { hbo: 1899, netflix: 8, crunchyroll: 283 }[servico];
+  const dez = (lado) => ACERVO.filter((t) => t[1] === lado && t[8].includes(numero)).slice(0, 10).reverse();
+  return [...dez("tv"), ...dez("movie")].map(([id, lado, nome]) => ({ itemType: "show", showType: lado === "tv" ? "series" : "movie", tmdbId: `${lado}/${id}`, title: nome, streamingOptions: {} }));
+}
+
 export function responderLinks(url, chave) {
   if (chave !== CHAVE_DOS_LINKS) return [401, { message: "Invalid API key" }];
   const titulo = decodeURIComponent(url.pathname.split("/shows/")[1] || "");
+  if (titulo === "top") return [200, url.searchParams.get("country") === "br" ? oTop10(url.searchParams.get("service")) : []];
   if (url.searchParams.get("series_granularity") !== "episode") {
     const deFora = url.searchParams.has("country") ? [] : DE_FORA[titulo] || [];
     if (!NOS_LINKS[titulo] && !deFora.length) return [404, { message: "Show not found" }];

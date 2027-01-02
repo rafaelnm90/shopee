@@ -16,6 +16,7 @@ import { dizerOQueVe, lugarDeAgora, lugarParaPerguntar, perguntarOQueViu } from 
 import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, recadoVivo } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
+import { criarTop10 } from "./top10_na_tela.js";
 import { criarTrilhoDeTopicos } from "./topicos_na_tela.js";
 import { perguntarPeloCelular, responderDaTv } from "./vendo.js";
 
@@ -56,11 +57,12 @@ export function criarTelaLista({ aoVerTudo }) {
   const paraVer = prateleira(cartaoDaLista, { nome: "Para ver", acao: verTudo("quero", "Ver tudo o que quero ver") });
   const esperando = prateleira(cartaoDaLista, { nome: "Esperando episódio novo", acao: verTudo("espera", "Ver tudo o que espera episódio novo") });
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
+  const top10 = criarTop10();
   const sugestoes = criarSugestoes();
   const topicos = criarTrilhoDeTopicos({ aoEscolher: (topico) => aoVerTudo("quero", topico) });
   paraVer.pe.append(topicos.el);
 
-  const minha = h("div", null, naTv.el, vendoAgora.el, faltaDizer.el, novidades, ofertaDeInstalar, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, naTv.el, vendoAgora.el, faltaDizer.el, novidades, ofertaDeInstalar, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, top10.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -129,6 +131,7 @@ export function criarTelaLista({ aoVerTudo }) {
     esperando.mostrar(espera, { contagem: `— ${espera.length}` });
     jaVi.el.hidden = !viu.length;
     jaVi.mostrar(viu.slice(0, NA_PRATELEIRA), { contagem: `— ${viu.length}`, quantosTem: viu.length });
+    top10.desenhar();
     sugestoes.aoMudar();
   }
 

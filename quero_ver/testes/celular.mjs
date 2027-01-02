@@ -54,7 +54,8 @@ export async function abrirCelular(navegador, casa, { tela = [393, 852], claude 
   await pagina.goto(casa.endereco + noCaminho);
   const celular = { pagina, contexto, erros };
   celular.botao = (nome, onde = pagina) => onde.getByRole("button", { name: nome, exact: typeof nome === "string" });
-  celular.elo = (nome, onde = pagina) => onde.getByRole("link", { name: nome, exact: typeof nome === "string" });
+  // O Top 10 repete títulos que estão nas outras prateleiras da mesma tela: quem testa o dele procura dentro dele.
+  celular.elo = (nome, onde = pagina) => onde.getByRole("link", { name: nome, exact: typeof nome === "string" }).and(pagina.locator(":not(.top-10 *)"));
   /** Os nomes das caixinhas de uma prateleira ou grade, na ordem. */
   celular.cartazes = async (rotulo) => {
     const lista = pagina.getByRole("list", { name: rotulo });

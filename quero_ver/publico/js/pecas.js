@@ -296,7 +296,8 @@ export const viEpisodio = (t, episodio) => avisarEpisodios(t, marcarEpisodios(t,
 
 /**
  * A caixinha do catálogo: abre a ficha, e a etiqueta da beirada põe na lista sem sair da tela. `fitaDe(t)`, quando vem, é o que a
- * fita colada na capa conta dele: {texto, cor}, com a cor "apagado" ou "visto"; sem ela, a fita acende.
+ * fita colada na capa conta dele: {texto, cor, dito}, com a cor "apagado", "visto" ou "no-top", que é o número do Top 10; sem ela, a fita
+ * acende. O `dito` é o que o leitor de tela ouve no lugar do texto.
  */
 export function cartaoDoCatalogo(t, fitaDe = null) {
   lembrar(t);
@@ -308,7 +309,7 @@ export function cartaoDoCatalogo(t, fitaDe = null) {
     t = novo;
     const fita = fitaDe?.(t);
     trocarFilhos(lugar, [caixa, fita && h("span", { class: ["selo", fita.cor].filter(Boolean).join(" ") }, fita.texto)].filter(Boolean));
-    elo.setAttribute("aria-label", emPalavras(t, fita?.texto));
+    elo.setAttribute("aria-label", emPalavras(t, fita?.dito || fita?.texto));
     botao.atualizar();
   };
   atualizar();

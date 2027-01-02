@@ -204,6 +204,9 @@ export const NOS_LINKS = {
   crunchyroll: "crunchyroll", mubi: "mubi", mercadoplay: "mercadoplay", plutotv: "pluto", plex: "x-plex",
 };
 
+/** Os que publicam no Brasil um Top 10 deles, pela lista da mesma API. */
+export const COM_TOP_10 = ["netflix", "prime", "hbomax", "disney", "apple", "paramount", "globoplay", "crunchyroll"];
+
 /** Quem abre o título: o canal assinado por dentro de outro streaming só abre no aplicativo desse outro. */
 export const quemAbre = ({ s, canal }) => ({ "Prime Video": "prime", "Apple TV": "apple" })[canal] || s;
 

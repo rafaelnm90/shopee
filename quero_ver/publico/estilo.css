@@ -331,6 +331,8 @@ option { background: var(--mesa); color: var(--texto); }
 .selo { position: absolute; left: 11%; bottom: 8px; max-width: 86%; padding: 4px 8px; background: var(--aceso); color: var(--tinta); font-size: 13px; font-weight: 760; font-stretch: 84%; line-height: 1.1; box-shadow: var(--brilho); }
 .selo.apagado { background: var(--tinta); color: var(--apoio); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
 .selo.visto { background: var(--verde); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
+/* O número do Top 10: grande, no pé da capa, com o contorno que o separa de qualquer pôster. */
+.selo.no-top { left: -5px; bottom: -3px; max-width: none; padding: 0; background: none; box-shadow: none; color: var(--amarelo); font-size: 84px; font-weight: 900; font-stretch: 62%; line-height: .74; letter-spacing: -.03em; paint-order: stroke fill; -webkit-text-stroke: 9px var(--tinta); }
 
 .por { display: grid; align-content: center; width: 100%; height: var(--beirada); padding: 0; border: 0; background: none; }
 .por span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 27px; border-radius: 3px; background: var(--vidro); font-size: 14px; font-weight: 700; font-stretch: 80%; line-height: 1; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .45), inset 0 0 0 1px rgb(255 255 255 / .16); }
@@ -345,6 +347,13 @@ option { background: var(--mesa); color: var(--texto); }
 .ver-tudo .icone { width: 19px; height: 19px; }
 
 /* A prateleira ainda sem nada: o lugar da primeira caixinha e o que fazer. */
+.top-10 .servicos { margin: 0; }
+.top-10 .segmentos { margin: 4px var(--margem) 14px; }
+/* O que vem depois não se mexe a cada toque: a linha de baixo guarda o lugar enquanto a lista não chega, e a frase, o de duas linhas. */
+.top-10 .sob-a-tabua[hidden] { display: flex !important; visibility: hidden; }
+.top-10 .pe-da-prateleira { min-height: 62px; align-content: start; padding-top: 12px; }
+/* Só há filmes ou só séries, e a etiqueta sai da frente da capa. */
+.top-10 .etiqueta { display: none; }
 .vaga { display: grid; }
 .vaga > * { width: auto; }
 .vagas { display: flex; gap: 16px; overflow: hidden; }

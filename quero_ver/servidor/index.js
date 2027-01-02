@@ -34,8 +34,9 @@ import { comecarMistura, seguirMistura, soEste } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 import { TABELAS_DAS_SINOPSES, escreverSinopse, sinopseGuardada } from "./sinopses.js";
+import { TABELAS_DO_TOP_10, top10 } from "./top10.js";
 import { anotarProcura } from "./tv.js";
-import { NOS_LINKS, paginaNoServico } from "../publico/js/servicos.js";
+import { COM_TOP_10, NOS_LINKS, paginaNoServico } from "../publico/js/servicos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
 /** A Streaming Availability API, do Movie of the Night. O plano grátis dá mil perguntas por mês e deixa guardar as respostas. */
@@ -93,6 +94,7 @@ const TABELAS = [
   ...TABELAS_DAS_LEITURAS,
   ...TABELAS_DO_CLARO,
   ...TABELAS_DAS_SINOPSES,
+  ...TABELAS_DO_TOP_10,
 ];
 
 /** Onde ficam as chaves, os links e as sinopses: no banco de quem convidou a pessoa ou, sem convite de ninguém, no dela mesma. */
@@ -234,9 +236,11 @@ function perguntarAoTmdb(ambiente, chave, caminho, params = new URLSearchParams(
   });
 }
 
+const chaveDoTmdb = (ambiente) => segredos(comum(ambiente)).ler("tmdb");
+
 /** A pergunta ao TMDB com a chave guardada, e a resposta dele quando é uma que serve. */
-async function comAChaveDele(ambiente, caminho, params) {
-  const chave = await segredos(comum(ambiente)).ler("tmdb");
+async function comAChaveDele(ambiente, caminho, params, guardada = chaveDoTmdb(ambiente)) {
+  const chave = await guardada;
   const semChave = () => new Recusa(424, ambiente.COMUM ? "chave-emprestada" : "chave");
   if (!chave) throw semChave();
   const resposta = await perguntarAoTmdb(ambiente, chave, caminho, params);
@@ -245,6 +249,12 @@ async function comAChaveDele(ambiente, caminho, params) {
   if (resposta.status === 429) throw new Recusa(429, "devagar");
   if (!resposta.ok) throw new Recusa(502, "fora");
   return resposta;
+}
+
+/** O `perguntar` de quem faz muitas perguntas de uma vez. A chave é lida uma só: o plano grátis deixa fazer 50 consultas ao banco. */
+function perguntador(ambiente) {
+  let chave;
+  return async (caminho, params) => (await comAChaveDele(ambiente, caminho, new URLSearchParams(params), (chave ??= chaveDoTmdb(ambiente)))).json();
 }
 
 async function tmdb(url, ambiente) {
@@ -289,14 +299,17 @@ async function estadoDosLinks(gaveta) {
 }
 
 /**
- * O que a API dos links responde sobre um título ("movie/2565"): ele inteiro, em todos os países, que gastam a mesma pergunta que um só;
- * ou, com os `episodios`, cada um deles no Brasil, porque a de todos seria grande demais. Null é o que ela não conhece.
+ * O endereço de um título ("movie/2565") na API dos links: ele inteiro, em todos os países, que gastam a mesma pergunta que um só; ou, com
+ * os `episodios`, cada um deles no Brasil, porque a de todos seria grande demais.
  */
-async function perguntarAosLinks(ambiente, chave, titulo, { episodios = false } = {}) {
-  const endereco = `${ambiente.LINKS || LINKS}/shows/${encodeURIComponent(titulo)}?series_granularity=${episodios ? "episode&country=br" : "show"}`;
+const naApi = (titulo, { episodios = false } = {}) => `${encodeURIComponent(titulo)}?series_granularity=${episodios ? "episode&country=br" : "show"}`;
+
+/** O que a API dos links responde. Null é o que ela não conhece. */
+async function perguntarAosLinks(ambiente, chave, caminho, espera = ESPERA_DOS_LINKS) {
+  const endereco = `${ambiente.LINKS || LINKS}/shows/${caminho}`;
   // O Worker não se apresenta sozinho, e há serviço que recusa quem chega sem User-Agent.
   const headers = { accept: "application/json", "user-agent": "lista-de-filmes/1.0", "x-api-key": chave };
-  const pedir = () => fetch(endereco, { headers, signal: AbortSignal.timeout(episodios ? ESPERA_DOS_EPISODIOS : ESPERA_DOS_LINKS) }).catch(() => {
+  const pedir = () => fetch(endereco, { headers, signal: AbortSignal.timeout(espera) }).catch(() => {
     throw new Recusa(502, "fora");
   });
   let resposta = await pedir();
@@ -352,7 +365,7 @@ function paginasDeFora(outros, daqui) {
  * ela não conhece.
  */
 async function paginasDoTitulo(ambiente, chave, titulo) {
-  const resposta = await perguntarAosLinks(ambiente, chave, titulo);
+  const resposta = await perguntarAosLinks(ambiente, chave, naApi(titulo));
   if (!resposta) return null;
   const dados = await resposta.json().catch(() => {
     throw new Recusa(502, "fora", resposta.status);
@@ -374,7 +387,7 @@ async function paginasDoTitulo(ambiente, chave, titulo) {
  * tempo os da série que `acabou`.
  */
 async function linksDosEpisodios(titulo, acabou, ambiente) {
-  const resposta = await comAChaveDosLinks(ambiente, (chave) => perguntarAosLinks(ambiente, chave, titulo, { episodios: true }));
+  const resposta = await comAChaveDosLinks(ambiente, (chave) => perguntarAosLinks(ambiente, chave, naApi(titulo, { episodios: true }), ESPERA_DOS_EPISODIOS));
   const validade = acabou ? VALIDADE_DOS_DA_QUE_ACABOU : VALIDADE_DOS_EPISODIOS;
   const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": `private, max-age=${validade}` });
   // Sem dizer que vai comprimida, o Worker a abriria.
@@ -423,7 +436,7 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   let parados = null;
   // O Poderoso Chefão serve de prova: se nem ele a API conhece, os endereços dela mudaram, e a chave não adiantaria nada. A
   // chave certa com as perguntas do mês acabadas também vale.
-  const prova = await perguntarAosLinks(ambiente, chave, "movie/238").catch((erro) => {
+  const prova = await perguntarAosLinks(ambiente, chave, naApi("movie/238")).catch((erro) => {
     if (erro.motivo !== "cota") throw erro.motivo === "chave" ? new Recusa(422, "chave") : erro;
     parados = "cota";
     return true;
@@ -434,6 +447,18 @@ async function guardarChaveDosLinks(pedido, ambiente) {
   await gaveta.guardar("links", JSON.stringify({ chave, desde }));
   await gaveta.guardar("links-pausa", JSON.stringify(parados && { porque: parados, ate: desde + PAUSA_DOS_LINKS }));
   return responder({ desde, parados });
+}
+
+/** O Top 10 de um streaming do app ("hbomax"). Sem o tipo, a API dá os filmes e as séries na mesma pergunta. */
+async function oTop10(servico, ambiente) {
+  const [nome] = Object.entries(NOS_LINKS).find(([, s]) => s === servico && COM_TOP_10.includes(s)) || [];
+  if (!nome) throw new Recusa(404, "sumiu");
+  const aosLinks = () => comAChaveDosLinks(ambiente, async (chave) => {
+    const resposta = await perguntarAosLinks(ambiente, chave, `top?country=br&service=${nome}`);
+    if (!resposta) throw new Recusa(502, "fora", 404);
+    return resposta.json();
+  });
+  return responder(await top10(comum(ambiente), servico, { aosLinks, perguntar: perguntador(ambiente) }));
 }
 
 /** A página de um título ("movie/438631") no Claro tv+ e o que ele pede lá, {link, pede}: o app diz o nome, com o original, e o ano. */
@@ -590,6 +615,8 @@ async function atender(pedido, ambiente, aplicativo) {
       return responder({ ok: true }, 200, { "set-cookie": cookieDo("", 0) });
   }
   if (pedido.method === "GET" && url.pathname.startsWith("/api/tmdb/")) return tmdb(url, ambiente);
+  const doTop = pedido.method === "GET" && url.pathname.match(/^\/api\/top10\/([a-z]{2,20})$/)?.[1];
+  if (doTop) return oTop10(doTop, ambiente);
   const semSinopse = ["GET", "POST"].includes(pedido.method) && url.pathname.match(/^\/api\/sinopses\/((?:movie|tv)\/\d{1,9})$/)?.[1];
   if (semSinopse) return sinopse(pedido, semSinopse, ambiente);
   const titulo = pedido.method === "GET" && url.pathname.match(/^\/api\/links\/((?:movie|tv)\/\d{1,9})$/)?.[1];
@@ -619,7 +646,7 @@ export const montar = (arquivos, aplicativo = null) => ({
     const { BANCO: banco } = ambiente;
     const gaveta = segredos(banco);
     await prepararBanco(banco);
-    const perguntar = async (caminho, params) => (await comAChaveDele(ambiente, caminho, new URLSearchParams(params))).json();
+    const perguntar = perguntador(ambiente);
     await mandarAvisos(banco, gaveta, scheduledTime);
     await conferirEpisodios(banco, gaveta, perguntar, scheduledTime);
     await conferirALista(banco, gaveta, perguntar, scheduledTime);

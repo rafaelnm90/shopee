@@ -8,7 +8,7 @@ import { arquivosDoApp } from "../ferramentas/empacotar.mjs";
 import { marcaDe } from "../ferramentas/versao.mjs";
 import { montar } from "../servidor/index.js";
 import { bancoDeMentira } from "./banco_de_mentira.mjs";
-import { CHAVE_DOS_LINKS, responderLinks } from "./tmdb_de_mentira.mjs";
+import { CHAVE_DOS_LINKS, responderLinks, responderTmdb } from "./tmdb_de_mentira.mjs";
 
 const CASA = "https://app.exemplo";
 const CHAVE = "chave-de-mentira-para-o-teste";
@@ -508,6 +508,46 @@ test("a chave certa com as perguntas do mês acabadas é guardada, e o app fica 
   recusas = [[404, { message: "Not found" }]];
   assert.deepEqual((await dono("PUT", "/api/links/chave", { chave: "outra-chave-com-o-endereco-mudado" })).dados, { erro: "fora", veio: 404 }, "nem o filme de prova ela conhece");
   assert.equal((await dono("GET", "/api/estado")).dados.links.parados, "cota", "sem conferir, a de antes continua");
+});
+
+test("o Top 10 de um streaming: uma pergunta para os dois lados, guardada para quem foi convidado também, e dentro das 50 consultas ao banco", async () => {
+  const dono = await comLinks();
+  await dono("PUT", "/api/chave", { chave: CHAVE });
+  const aoTmdb = globalThis.fetch;
+  globalThis.fetch = async (endereco, opcoes) => {
+    const resposta = await aoTmdb(endereco, opcoes);
+    return new URL(endereco).hostname === "api.themoviedb.org" ? new Response(JSON.stringify(responderTmdb(new URL(new URL(endereco).href.replace("/3/", "/tmdb/")))[1])) : resposta;
+  };
+  assert.equal((await aparelho()("GET", "/api/top10/hbomax")).status, 401);
+  for (const torto of ["mubi", "claro", "hbo", "HBOMAX", "hbomax/filmes", ""]) assert.equal((await dono("GET", `/api/top10/${torto}`)).status, 404, torto);
+  perguntas = [];
+  let consultas = 0;
+  const { prepare } = ambiente.BANCO;
+  ambiente.BANCO.prepare = (sql) => (consultas++, prepare(sql));
+  const { status, dados } = await dono("GET", "/api/top10/hbomax");
+  ambiente.BANCO.prepare = prepare;
+  assert.deepEqual([status, dados.filmes.length, dados.series.length], [200, 10, 10]);
+  assert.deepEqual(perguntas.filter(({ url }) => url.hostname === "api.movieofthenight.com").map(({ url }) => url.pathname + url.search), ["/v4/shows/top?country=br&service=hbo"]);
+  assert.ok(consultas < 10, `${consultas} consultas ao banco: com uma por título, um Top 10 cheio passaria das 50 do plano grátis da Cloudflare`);
+
+  const dela = { BANCO: bancoDeMentira(), COMUM: ambiente.BANCO, FOLGA: 0 };
+  const ela = aparelho(dela);
+  await ela("POST", "/api/comecar", { senha: "guaraná com pipoca" });
+  perguntas = [];
+  assert.deepEqual((await ela("GET", "/api/top10/hbomax")).dados, dados);
+  assert.deepEqual(perguntas, []);
+});
+
+test("sem a chave dos links, ou com a API fora do ar, o Top 10 não vem, e nada fica guardado", async () => {
+  const dono = aparelho();
+  await dono("POST", "/api/comecar", { senha: "pipoca doce" });
+  assert.deepEqual([await dono("GET", "/api/top10/netflix")].map(({ status, dados }) => [status, dados.erro]), [[424, "chave"]]);
+  await dono("PUT", "/api/links/chave", { chave: CHAVE_DOS_LINKS });
+  for (const [status, dados, erro] of [[500, {}, "fora"], [404, { message: "Not found" }, "fora"], [402, {}, "cota"]]) {
+    recusas = [[status, dados]];
+    assert.equal((await dono("GET", "/api/top10/netflix")).dados.erro, erro, status);
+  }
+  assert.equal(await ambiente.BANCO.prepare("SELECT * FROM top10").first(), null);
 });
 
 test("a sinopse em português: só para quem entrou, escrita uma vez, e a IA fora do ar não guarda nada", async () => {

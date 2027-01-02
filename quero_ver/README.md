@@ -433,6 +433,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   como os que têm aquilo no nome. Na frente vêm os da lista dele; depois, os dos streamings dele, à parte os que só o Claro tem, e os dos
   outros. O texto só é lido assim quando toda palavra tem um sentido destes: "Anos Incríveis" continua sendo um nome, e o filme que se chama
   só "1917" ou "Fantasia" aparece antes dos outros. Dentro do Claude, a lupa continua só pelo nome.
+- Na mesma mensagem: "uma faixa no qual mostra os filmes top 10 das plataformas de cada plataforma. Pode fazer o mesmo para série tbm". Por
+  isso a tela inicial tem a prateleira Top 10: um streaming por vez, os dele na frente, com Filmes e Séries num toque e o número na capa. A
+  ordem é a que o próprio streaming publica, pela API dos links. De quem ela não traz a lista, são os mais em alta nele pelo TMDB, e a
+  prateleira diz que não é a oficial.
 
 ## Onde fica cada coisa
 
@@ -479,6 +483,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   certeza ele, que já conta como dela, ou se é preciso perguntar; o que fica guardado até ela dizer que era ela, com o ponto em que parou
   em cada um; e as perguntas e o Não sou eu, no aviso do celular, no cartão da TV e no app, com o que cada resposta faz. As horas que ela
   lê saem do `brasilia.js`.
+- `servidor/top10.js`: o Top 10 que cada streaming publica, pela API dos links, com o nome e a capa do TMDB. Fica guardado por quase um dia.
 - `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, confere o que ela
   escreveu e guarda, com o endereço do artigo.
 - `servidor/ia.js`: o pedido à IA da Cloudflare, o mesmo para a sinopse e para a foto da TV.
@@ -515,8 +520,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
     frente e o onde depois; o que a pessoa pôs na lista antes do onde chegar, o `nucleo.js` pergunta depois.
   - `recorte.js` e `recorte_na_tela.js`: a lupa quando o texto é um pedaço do catálogo, e não um nome. O primeiro lê a época, o gênero, o
     tipo e o streaming; o segundo os procura, com um grupo para cada lugar.
-  - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras e as sugestões
-    (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
+  - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras, o Top 10 de cada streaming
+    (`top10_na_tela.js`) e as sugestões (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
   - `pecas.js`, `capa.js`, `streamings.js`, `trilho.js` e `por_cima.js`: o que as telas dividem, como o letreiro, a prateleira, a
     caixinha, a fila dos streamings e a lista que se abre por cima da tela para escolher.
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
@@ -602,6 +607,12 @@ Os endereços dos episódios ficam no navegador por 7 dias ou, da série que aca
 isso dá umas 500 consultas por mês, contra umas 2.000 de quando o título que não está em lugar nenhum era perguntado a cada 4 dias; com mais
 de 500 títulos guardados, os prazos crescem com eles. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e
 o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
+
+O Top 10 sai da mesma API: uma consulta por streaming traz a lista dos filmes e a das séries, na ordem que ele publica. No Brasil, pela
+[lista dela](https://docs.movieofthenight.com/guide/countries-and-services), publicam a Netflix, o Prime Video, a HBO Max, o Disney+, a
+Apple TV, a Crunchyroll, o Globoplay e o Paramount+; o Claro tv+ e o NetMovies ela não cobre. Algum dos dez pode não vir, quando a API não o
+reconhece. Cada lista só é pedida quando alguém olha, no máximo uma vez a cada 20 horas: olhando todo dia, são umas 110 consultas por mês
+nos três que o Rafael assina e umas 290 nos oito. A resposta tem uns 380 KB e gasta 1 ms do processador, 5 na primeira vez.
 
 As páginas do Claro tv+ saem da busca do site dele, que responde a qualquer visitante. O `robots.txt` de lá não fecha nada aos robôs e pede
 5 segundos entre um pedido e outro, e os termos de uso não falam deles (vistos em 01/01/2027). São dois pedidos por título, o da busca e o

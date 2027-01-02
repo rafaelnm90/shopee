@@ -215,6 +215,7 @@ const pedirLinks = (titulo, falta, sinal, { video, estreia } = {}) => pedirAoSer
 const pedirEpisodios = (n, sinal, { em, acabou }) => pedirAoServidor("GET", `links/tv/${n}/episodios`, { params: { em: em.join(","), acabou: acabou ? 1 : null }, sinal });
 /** A página do título no Claro tv+ e o que ele pede lá, {link, pede}, que o servidor acha pela busca do site (servidor/claro.js). */
 const pedirNoClaro = ({ tipo, tmdb, titulo, original, ano }, sinal) => pedirAoServidor("GET", `claro/${CAMINHO[tipo]}/${tmdb}`, { params: { nome: titulo, original, ano }, sinal });
+const pedirTop10 = (servico, sinal) => pedirAoServidor("GET", `top10/${servico}`, { sinal });
 /** A sinopse em português que o servidor já tem ou, com os `artigos`, a que ele escreve. */
 const pedirSinopse = async (titulo, artigos, sinal) => (await pedirAoServidor(artigos ? "POST" : "GET", `sinopses/${titulo}`, { corpo: artigos && { artigos }, sinal })).sinopse;
 
@@ -268,7 +269,7 @@ async function perguntarAoWikidata(consulta, sinal) {
   return resposta.json();
 }
 
-export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, porClaro = pedirNoClaro, porEpisodios = pedirEpisodios, porSinopse = pedirSinopse, lerArtigo, pausa = esperar, relogio = noCelular } = {}) {
+export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = perguntarAoWikidata, porLinks = pedirLinks, porClaro = pedirNoClaro, porEpisodios = pedirEpisodios, porSinopse = pedirSinopse, porTop10 = pedirTop10, lerArtigo, pausa = esperar, relogio = noCelular } = {}) {
   let provedores = null;
 
   async function pedir(caminho, params, sinal) {
@@ -291,6 +292,15 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return nome ? { ...t, titulo: nome } : t;
   }
   const queSeLeem = (titulos, sinal) => Promise.all(titulos.map((t) => queSeLe(t, sinal)));
+
+  /** Os títulos de uns ids ("filme-603"), como vêm nas listas do TMDB. O que ficou sem resposta não vem. */
+  async function resumir(ids, { sinal } = {}) {
+    const achados = await Promise.all(ids.map((id) => {
+      const [tipo, numero] = id.split("-");
+      return pedir(`${CAMINHO[tipo]}/${numero}`, { language: LINGUA }, sinal).then((item) => resumoDoItem(item, tipo), () => null);
+    }));
+    return queSeLeem(achados.filter(Boolean), sinal);
+  }
 
   /**
    * Os nomes de quem fez o título, para a ficha: {direcao, elenco}. Em português, o TMDB deixa em japonês o dublador que ele só sabe em
@@ -470,23 +480,24 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     automatica: true,
     fichasDesde: FICHAS_DESDE,
     servicos,
+    resumir,
+
+    /** O Top 10 que um streaming publica, {filmes, series, em}, com o `lugar` de cada título, que o servidor guarda (servidor/top10.js). */
+    top10: (servico, { sinal } = {}) => porTop10(servico, sinal),
 
     /**
      * Uma página dos títulos com o nome digitado. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. Os que
      * só o app chama assim vêm na frente da primeira.
      */
     async buscar(texto, { sinal, pagina = 1 } = {}) {
-      const [resposta, ...soDaqui] = await Promise.all([
+      const [resposta, soDaqui] = await Promise.all([
         pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: pagina }, sinal),
-        ...(pagina === 1 ? achadosPeloNome(texto) : []).map((id) => {
-          const [tipo, numero] = id.split("-");
-          return pedir(`${CAMINHO[tipo]}/${numero}`, { language: LINGUA }, sinal).then((item) => resumoDoItem(item, tipo), () => null);
-        }),
+        resumir(pagina === 1 ? achadosPeloNome(texto) : [], { sinal }),
       ]);
       const itens = (resposta.results || [])
         .filter((i) => i.media_type === "movie" || i.media_type === "tv")
         .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie"));
-      const novos = soDaqui.filter((t) => t && !itens.some(({ id }) => id === t.id));
+      const novos = soDaqui.filter((t) => !itens.some(({ id }) => id === t.id));
       return { itens: [...novos, ...(await queSeLeem(itens, sinal))], temMais: pagina < (resposta.total_pages || 0) };
     },
 

@@ -272,7 +272,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await botao("Sortear").click();
     await pagina.getByRole("heading", { name: "Dark" }).waitFor();
     await elo("Catálogos").click();
-    await pagina.getByText("Sem internet agora. A sua lista continua aqui.").waitFor();
+    await pagina.getByRole("region", { name: "Catálogos" }).getByText("Sem internet agora. A sua lista continua aqui.").waitFor();
     await pagina.goto(`${casa.endereco}/#ajustes`);
     await pagina.getByText("1 mudança espera para ser salva. Sem internet agora; o app salva sozinho quando ela voltar.").waitFor();
     casa.mundo.fora = false;
@@ -2157,7 +2157,7 @@ describe("no celular", { concurrency: 4 }, () => {
     const c = await abrir({ tela: [360, 640] });
     const { pagina, contexto, botao, elo } = c;
     const paginaDoFarol = "https://play.hbomax.com/movie/88888888-2222-3333-4444-555555555555";
-    const perguntas = () => casa.mundo.pedidos.filter((p) => p.includes("/links/shows/")).map((p) => decodeURIComponent(p.match(/shows\/([^?]+)/)[1]));
+    const perguntas = () => casa.mundo.pedidos.filter((p) => /\/links\/shows\/(?!top)/.test(p)).map((p) => decodeURIComponent(p.match(/shows\/([^?]+)/)[1]));
     await primeiraVez(c, { assina: ["HBO Max"] });
     await porNaLista(c, "O Farol Sumido");
     await elo(/^O Farol Sumido,/).click();
@@ -2429,7 +2429,7 @@ describe("no celular", { concurrency: 4 }, () => {
     }, 4 * UM_DIA);
     await pagina.reload();
     await pagina.getByText("Chegou no que você assina: Duna (Netflix)").waitFor();
-    assert.match(await pagina.locator(".selo").innerText(), /^chegou$/i);
+    assert.match(await c.elo(/^Duna,/).locator(".selo").innerText(), /^chegou$/i);
     assert.equal(await pagina.locator(".rodape").innerText(), "Netflix");
     await c.fechar();
   });
@@ -2745,7 +2745,174 @@ describe("no celular", { concurrency: 4 }, () => {
   });
 
   /* Decisão do Rafael: README.md, 02/01/2027, a lupa que entende "anos 90". */
-  naCasa("a lupa entende uma época: os da lista, os de cada lugar, e as séries num toque", async (casa, abrir) => {
+  /** A prateleira do Top 10: as placas, os números com os nomes e a frase de onde a lista veio. */
+const doTop10 = (pagina) => pagina.locator(".top-10").evaluate((el) => ({
+  placas: [...el.querySelectorAll(".servicos > *")].map((p) => p.textContent.replace("\u00a0", " ")),
+  acesas: [...el.querySelectorAll("[aria-pressed=true]:not(.por)")].map((b) => b.textContent),
+  titulos: [...el.querySelectorAll(".cartao")].map((a) => `${a.querySelector(".no-top").textContent} ${a.getAttribute("aria-label").split(",")[0]}`),
+  frase: [...el.querySelectorAll(".pe-da-prateleira p")].map((linha) => linha.textContent).join(" "),
+}));
+
+/** O app com a chave dos links guardada antes de a prateleira do Top 10 aparecer: até ali, a janela é baixa, e ela fica longe. */
+async function antesDoTop10(c, { assina }) {
+  const { pagina } = c;
+  await pagina.setViewportSize({ width: 375, height: 240 });
+  await primeiraVez(c, { assina });
+  await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
+  const faixa = pagina.getByRole("region", { name: "Top 10" });
+  await faixa.waitFor();
+  return { faixa, async verAFaixa() {
+    await pagina.setViewportSize({ width: 375, height: 740 });
+    await faixa.scrollIntoViewIfNeeded();
+  } };
+}
+
+naCasa("o Top 10 de cada streaming: a lista oficial só é pedida quando a prateleira aparece, e uma vez para os filmes e as séries", async (casa, abrir) => {
+  const c = await abrir();
+  const { pagina, elo } = c;
+  const pedidas = () => casa.mundo.pedidos.filter((p) => p.includes("/links/shows/top")).map((p) => p.match(/service=(\w+)/)[1]);
+  const perguntas = [];
+  pagina.on("request", (pedido) => pedido.url().includes("/api/top10/") && perguntas.push(pedido.url().split("/").at(-1)));
+  const { faixa, verAFaixa } = await antesDoTop10(c, { assina: ["Claro tv+", "HBO Max"] });
+  await tudoSalvo(pagina);
+  await pagina.waitForTimeout(300);
+  assert.deepEqual(pedidas(), []);
+
+  await verAFaixa();
+  await faixa.getByText("Top 10 oficial da HBO Max, conferido hoje.").waitFor();
+  await faixa.getByRole("button", { name: "Claro tv+" }).waitFor();
+  const filmes = await doTop10(pagina);
+  assert.deepEqual(filmes.placas, ["HBO Max", "Claro tv+", "Você não assina", "Netflix", "Prime Video", "Disney+", "Apple TV", "Paramount+", "Globoplay", "Crunchyroll"]);
+  assert.deepEqual(filmes.acesas, ["HBO Max", "Filmes"]);
+  assert.deepEqual([filmes.titulos.length, filmes.titulos[0], filmes.titulos[9]], [10, "1 Duna: Parte Dois 3", "10 Duna"], "na ordem que o streaming publica, e não na do catálogo");
+  assert.match(await faixa.getByRole("link", { name: /^Duna, 2021/ }).getAttribute("aria-label"), /10º lugar$/);
+  await c.fiscalizar();
+
+  await faixa.getByRole("button", { name: "Séries", exact: true }).click();
+  await faixa.getByRole("link", { name: /^Succession, / }).waitFor();
+  const series = await doTop10(pagina);
+  assert.deepEqual([series.titulos.length, series.titulos[9], series.frase], [10, "10 Succession", "Top 10 oficial da HBO Max, conferido hoje."]);
+  assert.deepEqual([pedidas(), perguntas], [["hbo"], ["hbomax"]], "as duas listas vêm na mesma pergunta");
+
+  // A que publica um só com séries, sete delas, e a que a fonte não conhece: os outros vêm do catálogo, e a prateleira diz.
+  await faixa.getByRole("button", { name: "Crunchyroll" }).click();
+  await faixa.getByText("Top 10 oficial da Crunchyroll, conferido hoje. Vieram 7 dos 10.").waitFor();
+  await faixa.getByRole("button", { name: "Filmes", exact: true }).click();
+  await faixa.getByText("Não achei filmes na Crunchyroll.").waitFor();
+  casa.mundo.mudar[157336] = { 8: [484, 531] };
+  await faixa.getByRole("button", { name: "Claro tv+" }).click();
+  await faixa.getByText("Não achei um Top 10 oficial do Claro tv+. Estes são os filmes mais em alta lá.").waitFor();
+  const doClaro = await doTop10(pagina);
+  assert.deepEqual(doClaro.titulos, ["1 Interestelar"]);
+  assert.match(doClaro.frase, /canais que a Claro vende à parte/);
+  await faixa.getByRole("button", { name: "Netflix" }).click();
+  await faixa.getByText("Top 10 oficial da Netflix, conferido hoje.").waitFor();
+  assert.deepEqual([(await doTop10(pagina)).acesas, pedidas()], [["Netflix", "Filmes"], ["hbo", "crunchyroll", "netflix"]]);
+
+  // A caixinha é a dos catálogos: põe na lista dali mesmo, e o toque abre a ficha.
+  const primeiro = faixa.locator("li").first();
+  const [nome] = (await primeiro.locator("a").getAttribute("aria-label")).split(",");
+  await primeiro.getByRole("button").click();
+  await pagina.getByText(`${nome} entrou na lista.`).waitFor();
+  await primeiro.getByText("Na lista").waitFor();
+  assert.deepEqual([(await doTop10(pagina)).acesas, pedidas().length], [["Netflix", "Filmes"], 3], "continua onde estava");
+  await primeiro.locator("a").click();
+  await pagina.locator("#ficha").getByRole("heading", { name: nome }).waitFor();
+  await elo("Minha lista").waitFor({ state: "attached" });
+});
+
+naCasa("o Top 10 que não veio dá lugar aos mais em alta, e é pedido de novo; sem internet, a prateleira diz e tenta outra vez", async (casa, abrir) => {
+  const c = await abrir();
+  const { pagina, elo } = c;
+  await c.contexto.route("**/api/top10/*", (rota) => rota.fulfill({ status: 502, json: { erro: "fora" } }));
+  casa.mundo.mudar[129] = { 8: [283] };
+  const { faixa, verAFaixa } = await antesDoTop10(c, { assina: ["Netflix"] });
+  await verAFaixa();
+  await faixa.getByText("O Top 10 da Netflix não veio agora. Estes são os filmes mais em alta lá.").waitFor();
+  const emAlta = (await doTop10(pagina)).titulos;
+  assert.deepEqual([emAlta.length, emAlta[0]], [10, "1 Duna: Parte Dois"]);
+
+  await c.contexto.unroute("**/api/top10/*");
+  await elo("Catálogos").click();
+  await pagina.getByRole("region", { name: "Catálogos" }).waitFor();
+  await elo("Minha lista").click();
+  await faixa.scrollIntoViewIfNeeded();
+  await faixa.getByText("Top 10 oficial da Netflix, conferido hoje.").waitFor();
+
+  await faixa.getByRole("button", { name: "Crunchyroll" }).click();
+  await faixa.getByText("O Top 10 da Crunchyroll não traz filmes agora. Estes são os filmes mais em alta lá.").waitFor();
+  assert.deepEqual((await doTop10(pagina)).titulos, ["1 A Viagem de Chihiro"]);
+
+  casa.mundo.fora = true;
+  await faixa.getByRole("button", { name: "HBO Max" }).click();
+  await faixa.getByRole("button", { name: "Tentar de novo" }).waitFor();
+  assert.deepEqual((await doTop10(pagina)).titulos, []);
+  casa.mundo.fora = false;
+  await faixa.getByRole("button", { name: "Tentar de novo" }).click();
+  await faixa.getByText("Top 10 oficial da HBO Max, conferido hoje.").waitFor();
+  assert.equal((await doTop10(pagina)).titulos.length, 10);
+
+  // Quem sai da tela sem tocar nele encontra a lista na volta.
+  casa.mundo.fora = true;
+  await faixa.getByRole("button", { name: "Globoplay" }).click();
+  await faixa.getByRole("button", { name: "Tentar de novo" }).waitFor();
+  casa.mundo.fora = false;
+  await elo("Catálogos").click();
+  await pagina.getByRole("region", { name: "Catálogos" }).waitFor();
+  await elo("Minha lista").click();
+  await faixa.getByRole("button", { name: "Tentar de novo" }).waitFor({ state: "hidden" });
+});
+
+naCasa("a lista do Top 10 que envelheceu é pedida de novo sem sumir da tela, e a que demorou não entra no lugar da que a pessoa foi ver", async (casa, abrir) => {
+  const c = await abrir();
+  const { pagina, contexto } = c;
+  /** Segura as respostas de um Top 10 até alguém soltar. Devolve o que as solta, que espera o app receber a primeira. */
+  const segurar = async (servico, mexer = (listas) => listas) => {
+    let soltar;
+    const preso = new Promise((ok) => (soltar = ok));
+    await contexto.route(`**/api/top10/${servico}`, async (rota) => {
+      await preso;
+      const resposta = await rota.fetch();
+      await rota.fulfill({ json: mexer(await resposta.json()) });
+    });
+    return async () => {
+      const chegou = pagina.waitForResponse(`**/api/top10/${servico}`);
+      soltar();
+      await (await chegou).finished();
+      await pagina.evaluate(() => new Promise((ok) => setTimeout(ok, 50)));
+    };
+  };
+  // O YouTube, de que o TMDB não tem o catálogo, não ganha placa.
+  const { faixa, verAFaixa } = await antesDoTop10(c, { assina: ["YouTube", "HBO Max", "Crunchyroll"] });
+  await verAFaixa();
+  await faixa.getByText("Top 10 oficial da HBO Max, conferido hoje.").waitFor();
+  assert.deepEqual((await doTop10(pagina)).placas.slice(0, 3), ["HBO Max", "Crunchyroll", "Você não assina"]);
+  // As séries, que a Crunchyroll também publica.
+  await faixa.getByRole("button", { name: "Séries", exact: true }).click();
+  await faixa.getByRole("link", { name: /^Succession, / }).waitFor();
+  const daHbo = await doTop10(pagina);
+
+  const soltarADaCrunchyroll = await segurar("crunchyroll");
+  await faixa.getByRole("button", { name: "Crunchyroll" }).click();
+  await faixa.locator(".vagas").waitFor();
+  await faixa.getByRole("button", { name: "HBO Max" }).click();
+  await faixa.getByText("Top 10 oficial da HBO Max, conferido hoje.").waitFor();
+  await soltarADaCrunchyroll();
+  assert.deepEqual(await doTop10(pagina), daHbo);
+
+  // Uma hora depois, com outra ordem: os de antes ficam à vista até ela chegar, e os números mudam junto.
+  const aoContrario = (titulos) => titulos.toReversed().map((t, i) => ({ ...t, lugar: i + 1 }));
+  const soltarADaHbo = await segurar("hbomax", ({ series, ...resto }) => ({ ...resto, series: aoContrario(series) }));
+  const pedida = pagina.waitForRequest("**/api/top10/hbomax");
+  await voltarDepoisDe(pagina, 61);
+  await pedida;
+  assert.deepEqual((await doTop10(pagina)).titulos, daHbo.titulos);
+  await soltarADaHbo();
+  const nomes = daHbo.titulos.map((titulo) => titulo.replace(/^\d+ /, ""));
+  assert.deepEqual((await doTop10(pagina)).titulos, nomes.toReversed().map((nome, i) => `${i + 1} ${nome}`));
+});
+
+naCasa("a lupa entende uma época: os da lista, os de cada lugar, e as séries num toque", async (casa, abrir) => {
     casa.mundo.mudar[157336] = { 8: [484, 531] };
     const c = await abrir({ tela: [360, 640] });
     const { pagina, botao } = c;

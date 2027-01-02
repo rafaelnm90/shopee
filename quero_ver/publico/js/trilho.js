@@ -10,16 +10,41 @@ import { NAO_ASSINA, SERVICOS, dadosDoServico, doServico, noServico } from "./se
 
 const NO_TRILHO = 10;
 
+/**
+ * As placas dos streamings numa fileira, uma acesa por vez: as dos da pessoa, com a cor de cada um no pé, e, depois da divisa, as dos que
+ * ela não assina. `fim` é o que mais vai na ponta.
+ */
+export function criarPlacas({ aoTocar, rotulo = "Streaming", fim = null }) {
+  const el = h("div", { class: "trilho servicos", role: "group", "aria-label": rotulo });
+  let desenhado = "";
+  const placa = (classe) => ([id, nome]) => {
+    const { cor, tinta } = id === "meus" ? { cor: "var(--anil)", tinta: "#fff" } : dadosDoServico(id);
+    return h("button", { type: "button", class: `placa-botao${classe}`, dados: { servico: id }, onclick: () => aoTocar(id), estilo: { "--cor": cor, "--tinta": tinta } }, nome);
+  };
+  return {
+    el,
+    /** `dela` e `deFora` são listas de [id, nome], e `acesa`, o id da que vale. */
+    mostrar(dela, deFora, acesa) {
+      // Só refaz as placas quando elas mudam: quem toca numa continua com o foco nela.
+      if (JSON.stringify([dela, deFora]) !== desenhado) {
+        desenhado = JSON.stringify([dela, deFora]);
+        const divisa = dela.length && deFora.length ? h("span", { class: "divisa-do-trilho" }, NAO_ASSINA.replace(" ", "\u00a0")) : null;
+        el.replaceChildren(...[...dela.map(placa(" minha")), divisa, ...deFora.map(placa(dela.length ? " de-fora" : "")), fim].filter(Boolean));
+      }
+      for (const botao of el.querySelectorAll("button")) botao.setAttribute("aria-pressed", String(botao.dataset.servico === acesa));
+    },
+  };
+}
+
 /** `aoEscolher` roda quando a pessoa toca em outro streaming; `aoSaber`, quando a fonte diz quais existem. */
 export function criarTrilho({ aoEscolher, aoSaber }) {
-  const el = h("div", { class: "trilho servicos", role: "group", "aria-label": "Streaming" });
   const outros = seletor({ rotulo: "Outros streamings", opcoes: [["", "Outros"]], aoMudar: (id) => id && escolher(id) });
+  const placas = criarPlacas({ aoTocar: escolher, fim: outros.el });
   /** Os streamings que a fonte conhece, na ordem dela; até ela responder, os da lista do app. */
   let servicos = SERVICOS.map((s) => ({ s: s.id, nome: s.nome }));
   let pediu = false;
   let escolhido = "";
   let tocou = false;
-  let desenhado = "";
 
   const meus = () => estado.ajustes.meus;
   const nomeDo = (id) => servicos.find((s) => s.s === id)?.nome || dadosDoServico(id, estado.ajustes.nomes?.[id]).nome;
@@ -38,19 +63,8 @@ export function criarTrilho({ aoEscolher, aoSaber }) {
     if (!tocou || (todosOsMeus() && doDono.length < 2)) escolhido = doDono.length > 1 ? "meus" : doDono[0] || servicos[0].s;
     const resto = servicos.map((s) => s.s).filter((s) => !doDono.includes(s));
     const cabem = Math.max(3, NO_TRILHO - doDono.length);
-    const placa = (classe) => ([id, nome]) => {
-      const { cor, tinta } = id === "meus" ? { cor: "var(--anil)", tinta: "#fff" } : dadosDoServico(id);
-      return h("button", { type: "button", class: `placa-botao${classe}`, dados: { servico: id }, onclick: () => escolher(id), estilo: { "--cor": cor, "--tinta": tinta } }, nome);
-    };
     const comNome = (ids) => ids.map((id) => [id, nomeDo(id)]);
-    const [dela, deFora] = [[...(doDono.length > 1 ? [["meus", "Os meus"]] : []), ...comNome(doDono)], comNome(resto.slice(0, cabem))];
-    // Só refaz as placas quando elas mudam: quem toca numa continua com o foco nela.
-    if (JSON.stringify([dela, deFora]) !== desenhado) {
-      desenhado = JSON.stringify([dela, deFora]);
-      const divisa = dela.length > 0 && h("span", { class: "divisa-do-trilho" }, NAO_ASSINA.replace(" ", "\u00a0"));
-      el.replaceChildren(...dela.map(placa(" minha")), ...[divisa].filter(Boolean), ...deFora.map(placa(dela.length ? " de-fora" : "")), outros.el);
-    }
-    for (const placa of el.querySelectorAll("button")) placa.setAttribute("aria-pressed", String(placa.dataset.servico === escolhido));
+    placas.mostrar([...(doDono.length > 1 ? [["meus", "Os meus"]] : []), ...comNome(doDono)], comNome(resto.slice(0, cabem)), escolhido);
     const nosOutros = resto.slice(cabem).sort((a, b) => nomeDo(a).localeCompare(nomeDo(b), "pt-BR"));
     outros.oferecer([["", "Outros"], ...nosOutros.map((id) => [id, nomeDo(id)])], escolhido);
     outros.el.hidden = !nosOutros.length;
@@ -69,7 +83,7 @@ export function criarTrilho({ aoEscolher, aoSaber }) {
   }
 
   return {
-    el,
+    el: placas.el,
     entrar() {
       pedirServicos();
       desenhar();
