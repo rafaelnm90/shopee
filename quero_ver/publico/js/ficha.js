@@ -43,6 +43,12 @@ export function criarFicha(raiz, { aoFechar }) {
   const parecidos = prateleira(cartaoDoCatalogo, { nome: "Parecidos", onde: "nos parecidos" });
   parecidos.el.classList.add("da-ficha", "parecidos");
   let desenhada = "";
+  /** Se a pessoa abriu a sinopse inteira nesta ficha. */
+  let lendo = false;
+  /** Com a sinopse fechada, o Ler tudo só aparece quando ela passa das linhas que cabem. */
+  const medida = new ResizeObserver(([{ target }]) => {
+    if (!lendo) target.nextElementSibling.hidden = target.scrollHeight <= target.clientHeight + 1;
+  });
 
   const doTitulo = () => {
     const daLista = estado.titulos.get(id);
@@ -230,8 +236,8 @@ export function criarFicha(raiz, { aoFechar }) {
 
   /**
    * A sinopse em português: a do TMDB ou a escrita para o app, a que saiu da Wikipédia, com o crédito e a licença dela, ou, no DVD que só
-   * junta episódios, o que ele é. Sem nenhuma, uma frase com o que se sabe do título: nada aparece em outra língua (README.md, Decisões
-   * do Rafael).
+   * junta episódios, o que ele é. Sem nenhuma, uma frase com o que se sabe do título: nada aparece em outra língua. Ela fica no alto da
+   * ficha, com o começo à vista e o Ler tudo para o resto (README.md, Decisões do Rafael).
    */
   function aSinopse(t) {
     const sobre = sobreOTitulo(t);
@@ -244,13 +250,36 @@ export function criarFicha(raiz, { aoFechar }) {
     const historia = doTmdb || achada?.texto || oQueE;
     const fatos = !historia && !procurando && soOsFatos(t);
     if (!historia && !fatos && !procurando && !sobre) return null;
-    return h("section", null,
-      h("h2", null, historia || procurando ? "Sinopse" : "Sobre"),
-      (historia || fatos) && h("p", { class: "sinopse" }, historia || fatos),
+    return h("section", { class: "do-que-trata" },
+      h("h2", { class: "so-leitor" }, historia || procurando ? "Sinopse" : "Sobre"),
+      sobre && h("p", { class: "apoio" }, sobre),
+      (historia || fatos) && oTexto(historia || fatos),
       procurando && h("p", { class: "apoio", role: "status" }, "Procurando a sinopse em português…"),
       fatos && h("p", { class: "apoio menor" }, "Ainda não achei a história em português."),
-      achada && h("p", { class: "apoio menor" }, "Resumo feito por IA a partir da ", eloDeFora(achada.artigo, "elo", "Wikipédia"), ", com a licença ", eloDeFora(LICENCA_DA_WIKIPEDIA, "elo", "CC BY-SA"), "."),
-      sobre && h("p", { class: "apoio" }, sobre));
+      achada && h("p", { class: "apoio menor" }, "Resumo de IA, a partir da ", eloDeFora(achada.artigo, "elo", "Wikipédia"), ", ", eloDeFora(LICENCA_DA_WIKIPEDIA, "elo", "CC BY-SA"), "."));
+  }
+
+  function oTexto(texto) {
+    const paragrafo = h("p", { class: "sinopse" }, texto);
+    const botao = h("button", { type: "button", class: "ler-tudo", onclick: () => {
+      lendo = !lendo;
+      arrumar();
+    } });
+    function arrumar() {
+      paragrafo.classList.toggle("inteira", lendo);
+      botao.textContent = lendo ? "Ler menos" : "Ler tudo";
+      botao.setAttribute("aria-expanded", String(lendo));
+    }
+    arrumar();
+    medida.disconnect();
+    medida.observe(paragrafo);
+    return [paragrafo, botao];
+  }
+
+  /** O trailer ou, de quem o TMDB não diz qual é, a busca por ele: o botão já diz qual dos dois vai abrir. */
+  function oTrailer(t) {
+    const href = t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${nomeLaFora(t)} ${t.ano || ""} trailer`)}`;
+    return eloDeFora(href, "o-trailer", h("span", null, icone("tocar"), t.trailer ? "Trailer" : "Buscar trailer"));
   }
 
   function corpo(t) {
@@ -262,12 +291,14 @@ export function criarFicha(raiz, { aoFechar }) {
       h("header", { class: "ficha-cabeca" },
         caixinha(t),
         h("div", { class: "ficha-nome" },
+          oTrailer(t),
           h("h1", { id: "ficha-nome", estilo: { "--cabe": `${(100 / maiorPalavra(t.titulo)).toFixed(1)}cqi` } }, t.titulo),
           outroNome && h("p", { class: "apoio" }, outroNome),
           t.nota && h("p", { class: "ficha-nota" }, h("strong", null, nota(t.nota)), ` no ${t.tmdb ? "TMDB" : "IMDb"}`)),
         h("p", { class: "ficha-beirada" },
           [nomeDoTipo(t), t.ano, tamanho].filter(Boolean).map((dado) => h("span", { class: "dado" }, String(dado))),
           t.classificacao && h("span", { class: "classificacao", dados: { idade: t.classificacao }, "aria-label": t.classificacao === "L" ? "Livre" : `${t.classificacao} anos` }, t.classificacao))),
+      aSinopse(t),
       h("div", { class: "ficha-acoes" }, botaoQuero(t, { destaque: true }), botaoJaVi(t)),
       topicos.el,
       chegou && h("p", { class: "novidades" }, `Chegou ${noServico(chegou.s, ondeVer(t).find((s) => s.s === chegou.s)?.nome)} em ${quando(chegou.em)}.`),
@@ -276,8 +307,6 @@ export function criarFicha(raiz, { aoFechar }) {
       episodios.el,
       ...ordem.els,
       pedidoAoClaude(t),
-      aSinopse(t),
-      h("section", null, eloDeFora(t.trailer ? `https://www.youtube.com/watch?v=${t.trailer}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${nomeLaFora(t)} ${t.ano || ""} trailer`)}`, "botao largo", icone("trailer"), t.trailer ? "Ver o trailer" : "Procurar o trailer")),
       creditos(t),
       parecidos.el,
     ];
@@ -335,6 +364,7 @@ export function criarFicha(raiz, { aoFechar }) {
       esquecerAQueda(id);
       situacao = "";
       desenhada = "";
+      lendo = false;
       raiz.hidden = false;
       carregar();
       desenhar();

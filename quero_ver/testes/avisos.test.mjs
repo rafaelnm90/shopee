@@ -502,7 +502,7 @@ describe("no celular", { concurrency: 3 }, () => {
     assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
 
     // Na semana seguinte, com o app aberto noutra tela.
-    await pagina.getByText("Próximo: T1 E3").click();
+    await elo(/^Estreia da Semana,.*, próximo: t1 e3$/).click();
     await botao("Vi este").click();
     await botao("Voltar").click();
     await elo("Sortear").click();

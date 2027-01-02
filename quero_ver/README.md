@@ -452,6 +452,14 @@ O mesmo código (`publico/`) abre de dois jeitos:
   isso a tela inicial tem a prateleira Top 10: um streaming por vez, os dele na frente, com Filmes e Séries num toque e o número na capa. A
   ordem é a que o próprio streaming publica, pela API dos links. De quem ela não traz a lista, são os mais em alta nele pelo TMDB, e a
   prateleira diz que não é a oficial.
+- 02/01/2027, da lista de doze melhorias que ele pediu para aprovar ou não: "Aprovo todos do 1 até o 12". As que já estão no app:
+  - a prateleira Assistindo tem o Continuar, com o episódio da vez ou o ponto do filme: num toque, sem passar pela ficha, ele abre na TV,
+    como no Vamos assistir, e o Cancelar, no rodapé, desfaz o toque sem querer. Sem o ajudante, abre no streaming do celular. Com a TV já
+    nele, a plaquinha diz isso;
+  - a etiqueta FILME ou SÉRIE fica na beirada de cima da capa, com mais da metade para fora: dentro dela, tampava o nome do título;
+  - o letreiro da tela inicial é pequeno, para caber mais prateleira na primeira tela. O das outras e o da entrada continuam grandes;
+  - do que o título trata e o trailer ficam no alto da ficha: o gênero, o começo da história, com o Ler tudo, e o botão do trailer em cima
+    da imagem, que diz quando só sabe buscar por ele.
 
 ## Onde fica cada coisa
 
@@ -545,6 +553,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - `episodios.js` e `ficha_episodios.js`: os episódios de cada série, qual é o próximo e a parte deles na ficha.
   - `vendo.js`, `pergunta.js` e `o_que_viu.js`: o que a pessoa foi ver e a que horas acaba; a pergunta de quando ela volta, e a do
     que passou na TV; e as telas onde ela conta o que viu num streaming que ficou aberto, o que está vendo nele e em que ponto está.
+  - `continuar.js`: a caixinha do que ela está assistindo, com o Continuar.
   - `na_tv.js` e `abrir_na_tv.js`: o que está na TV, nas telas do app: como vai a conta, a pergunta de se é ela, com o que cada resposta
     faz, e o botão de quem vai ver nela, que com o ajudante é o Vamos assistir. O segundo acha o que ela abre: o streaming e o endereço.
   - `mistura.js` e `mistura_na_tela.js`: o Sorteio automático na TV, que no código é a mistura: que séries a TV pode passar uma atrás da

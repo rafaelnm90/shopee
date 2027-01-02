@@ -889,7 +889,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await diz("“A Chegada”, que é o próximo da série mesmo.");
     await botao("Vi este episódio").click();
     await elo("Minha lista").click();
-    await pagina.getByText("Próximo: T1 E3").waitFor();
+    await pagina.getByText("Continuar T1 E3").waitFor();
 
     await tudoSalvo(pagina);
     await pagina.reload();
@@ -1488,16 +1488,16 @@ describe("no celular", { concurrency: 4 }, () => {
     assert.deepEqual(await c.cartazes("Títulos da lista"), ["Fleabag", "The Last of Us"]);
     assert.equal(await estante.locator(".cartao").count(), 2);
     await elo("Minha lista").click();
-    // A plaquinha só diz qual é o próximo: o toque nela abre a ficha, e marcar é lá dentro.
-    await elo(/^The Last of Us,.*, próximo: t2 e4$/).getByText("Próximo: T2 E4").click();
+    // O toque na capa abre a ficha, e marcar é lá dentro.
+    await elo(/^The Last of Us,.*, próximo: t2 e4$/).click();
     await daVez(pagina, "T2 E4 A Volta 52 min · Você viu 12 de 16");
     await botao("Vi este").click();
     await daVez(pagina, "T2 E5 Do Outro Lado");
     await botao("Voltar").click();
-    await pagina.getByText("Próximo: T2 E5").waitFor();
+    await pagina.getByText("Continuar T2 E5").waitFor();
     await tudoSalvo(pagina);
     await pagina.reload();
-    await pagina.getByText("Próximo: T2 E5").waitFor();
+    await pagina.getByText("Continuar T2 E5").waitFor();
 
     await elo("Sortear").click();
     await botao("Sortear").click();
@@ -1506,6 +1506,108 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fiscalizar("a série começada no sorteio");
     await botao("Vi este episódio").click();
     await pagina.getByText("Continue no T2 E6, “A Carta”.").waitFor();
+    await c.fechar();
+  });
+
+  /* Decisão do Rafael: README.md, as melhorias aprovadas em 02/01/2027. */
+  naCasa("sem o ajudante, o Continuar da prateleira abre o streaming da pessoa no celular; a série que não está em nenhum dela só diz qual é o próximo", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo, contexto } = c;
+    await primeiraVez(c);
+    await porNaLista(c, "The Last of Us", "Fleabag");
+    for (const nome of ["The Last of Us", "Fleabag"]) {
+      await elo(new RegExp(`^${nome},`)).first().click();
+      await botao("Vi este").click();
+      await botao("Voltar").click();
+    }
+    const assistindo = pagina.getByRole("region", { name: "Assistindo" });
+    await assistindo.getByText("Próximo: T1 E2", { exact: true }).waitFor();
+    const continuar = elo("Continuar The Last of Us, T1 E2");
+    assert.equal(await assistindo.locator(".continuar").count(), 1);
+    assert.match(await continuar.getAttribute("href"), /^https:\/\/play\.hbomax\.com\//);
+    await c.fiscalizar("a prateleira com o Continuar");
+
+    await contexto.route("https://play.hbomax.com/**", (rota) => rota.fulfill({ contentType: "text/html", body: "" }));
+    const [janela] = await Promise.all([contexto.waitForEvent("page"), continuar.click()]);
+    await janela.close();
+    assert.equal(await pagina.locator("#ficha").isHidden(), true, "ela não passa pela ficha");
+    await assistindo.getByText("Vendo agora").waitFor();
+    assert.equal(await continuar.count(), 0);
+    await voltarDepoisDe(pagina, 60);
+    await pagina.locator("#pergunta").getByText(/The Last of Us/).waitFor();
+    await c.fechar();
+  });
+
+  naCasa("a primeira tela é das prateleiras: o letreiro é pequeno, e a etiqueta fica na beirada da capa, sem tampar o nome dela nem ser cortada", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const conferirEtiquetas = async (onde) => {
+      const todas = await pagina.locator(`${onde} .etiqueta:visible`).evaluateAll((etiquetas) => etiquetas.map((el) => {
+        const [etiqueta, capa, corte] = [el, el.closest(".caixinha"), el.closest(".fileira, .fita") || document.body].map((parte) => parte.getBoundingClientRect());
+        return { dentro: etiqueta.bottom - capa.top, altura: etiqueta.height, sobra: etiqueta.top - corte.top };
+      }));
+      assert.ok(todas.length, onde);
+      for (const { dentro, altura, sobra } of todas) assert.ok(dentro > 0 && dentro < altura / 2 && sobra >= 0, `${onde}: ${JSON.stringify({ dentro, altura, sobra })}`);
+    };
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Dark");
+    const painel = await pagina.locator(".pequeno .letreiro-painel").boundingBox();
+    assert.ok(painel.width <= 236 && painel.height <= 72, JSON.stringify(painel));
+    await conferirEtiquetas('[aria-label="Minha lista"]');
+    await elo(/^Duna,/).first().click();
+    await pagina.locator("#ficha .creditos").waitFor();
+    await conferirEtiquetas("#ficha .ficha-cabeca");
+    await botao("Voltar").click();
+    await elo("Catálogos").click();
+    await pagina.locator('[aria-label="Catálogos"] .etiqueta').first().waitFor();
+    await conferirEtiquetas('[aria-label="Catálogos"]');
+    await elo("Sortear").click();
+    await botao("Sortear").click();
+    await pagina.locator(".fita.parada").waitFor();
+    await conferirEtiquetas(".fita.parada .escolhido");
+    await c.fechar();
+  });
+
+  naCasa("no alto da ficha, do que o título trata e o trailer: a história comprida abre no Ler tudo, e a curta não tem o que abrir", async (casa, abrir) => {
+    casa.mundo.mudar[438631] = { sinopse: "Uma frase comprida conta o começo da história deste filme. ".repeat(8).trim() };
+    casa.mundo.mudar[603] = { sinopse: "Uma história curta.", semTrailer: true };
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    const ficha = pagina.locator("#ficha");
+    const historia = ficha.locator(".sinopse");
+    const linhas = () => historia.evaluate((el) => [el.clientHeight, el.scrollHeight].map((altura) => Math.round(altura / parseFloat(getComputedStyle(el).lineHeight))));
+    const noAlto = async (alvo) => (await alvo.boundingBox()).y;
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Matrix");
+    await elo(/^Duna,/).first().click();
+    await historia.waitFor();
+    const [aparecem, todas] = await linhas();
+    assert.ok(aparecem === 3 && todas > 8, `${aparecem} de ${todas} linhas`);
+    const naLista = botao("Na lista", ficha);
+    assert.ok(await noAlto(historia) < await noAlto(naLista) && await noAlto(naLista) < 640, "do que ele trata vem antes dos botões, na primeira tela");
+    const trailer = elo("Trailer", ficha);
+    assert.ok(await noAlto(trailer) < 160);
+    assert.equal(await trailer.getAttribute("href"), "https://www.youtube.com/watch?v=8g18jFHCLXk");
+    await c.fiscalizar("o alto da ficha");
+
+    await botao("Ler tudo", ficha).click();
+    assert.deepEqual(await linhas(), [todas, todas]);
+    await c.fiscalizar("a ficha com a história inteira");
+    // O que muda na ficha não fecha o que a pessoa está lendo.
+    await naLista.click();
+    await botao("Quero ver", ficha).waitFor();
+    assert.deepEqual(await linhas(), [todas, todas]);
+    await botao("Ler menos", ficha).click();
+    assert.deepEqual(await linhas(), [3, todas]);
+    await botao("Ler tudo", ficha).click();
+    await botao("Voltar").click();
+
+    await elo(/^Matrix,/).first().click();
+    await ficha.getByText("Uma história curta.").waitFor();
+    await ficha.locator(".creditos").waitFor();
+    assert.equal(await ficha.getByRole("button", { name: /^Ler/ }).count(), 0);
+    assert.match(await elo("Buscar trailer", ficha).getAttribute("href"), /youtube\.com\/results\?search_query=Matrix%201999%20trailer$/);
+    await c.fiscalizar("a ficha com a história curta e sem trailer");
     await c.fechar();
   });
 
@@ -2300,7 +2402,7 @@ describe("no celular", { concurrency: 4 }, () => {
     await ficha.getByText(DA_IA).waitFor();
     assert.equal(trechos.length, 1);
     assert.match(trechos[0], /^Fleabag is a television series.+\n\nA woman runs a small café.+family\.$/s);
-    assert.match(await ficha.innerText(), /Resumo feito por IA a partir da Wikipédia, com a licença CC BY-SA\./);
+    assert.match(await ficha.innerText(), /Resumo de IA, a partir da Wikipédia, CC BY-SA\./);
     assert.deepEqual([await elo("Wikipédia", ficha).getAttribute("href"), await ficha.locator(".sinopse").getAttribute("lang")], ["https://en.wikipedia.org/wiki/Fleabag", null]);
     await c.fiscalizar("ficha com a sinopse da Wikipédia");
 
@@ -2508,7 +2610,7 @@ describe("no celular", { concurrency: 4 }, () => {
     const jaPedidos = casa.mundo.pedidos.length;
     await voltarDepoisDe(pagina, 24 * 60);
     await elo(/^Estreia do Mês que Vem,.* em HBO Max/).waitFor();
-    await pagina.getByText("Próximo: T1 E3").waitFor();
+    await pagina.getByText("Continuar T1 E3").waitFor();
     assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
     assert.deepEqual((await c.cartazes("Para ver")).sort(), ["Dark", "Estreia da Semana", "Estreia do Mês que Vem"]);
     assert.deepEqual(await c.cartazes("Já vi"), ["Duna"]);
@@ -2593,7 +2695,7 @@ describe("no celular", { concurrency: 4 }, () => {
 
     await sao("22:00");
     await voltarDepoisDe(pagina, 0);
-    await pagina.getByText("Próximo: T1 E3").waitFor();
+    await pagina.getByText("Continuar T1 E3").waitFor();
     assert.deepEqual(await c.cartazes("Assistindo"), ["Estreia da Semana"]);
     await c.fechar();
   });
@@ -2756,7 +2858,7 @@ const doTop10 = (pagina) => pagina.locator(".top-10").evaluate((el) => ({
 /** O app com a chave dos links guardada antes de a prateleira do Top 10 aparecer: até ali, a janela é baixa, e ela fica longe. */
 async function antesDoTop10(c, { assina }) {
   const { pagina } = c;
-  await pagina.setViewportSize({ width: 375, height: 240 });
+  await pagina.setViewportSize({ width: 375, height: 160 });
   await primeiraVez(c, { assina });
   await pagina.evaluate((chave) => fetch("/api/links/chave", { method: "PUT", body: JSON.stringify({ chave }) }), CHAVE_DOS_LINKS);
   const faixa = pagina.getByRole("region", { name: "Top 10" });

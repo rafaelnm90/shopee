@@ -229,6 +229,42 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     assert.equal(await pagina.locator("#pergunta").isHidden(), true);
   }));
 
+  /* Decisão do Rafael: README.md, as melhorias aprovadas em 02/01/2027. */
+  test("o Continuar da prateleira põe na TV o episódio da vez, sem passar pela ficha, e o Cancelar desfaz o toque sem querer", () => noCelular(async (c, casa) => {
+    const { pagina, botao, elo } = c;
+    await porNaLista(c, "Dark");
+    const ajudante = await ligar(c, casa);
+    await ajudante.olhar(Date.now(), 0, 0, NO_INICIO, null);
+    await voltarDepoisDe(pagina, 0);
+    await elo(/^Dark,/).click();
+    await botao("Vi este").click();
+    await botao("Voltar").click();
+    const assistindo = pagina.getByRole("region", { name: "Assistindo" });
+    const continuar = botao("Continuar Dark, T1 E2, na TV");
+    await continuar.waitFor();
+    await c.fiscalizar("a prateleira com o Continuar na TV");
+
+    await continuar.click();
+    assert.equal((await c.chamada()).onde, "acompanhar");
+    await pagina.locator("#aviso").getByText("Pondo Dark T1 E2 na TV.").waitFor();
+    await assistindo.getByText("Esperando a TV").waitFor();
+    assert.deepEqual([await continuar.count(), await pagina.locator("#ficha").isHidden()], [0, true]);
+    await c.temOEndereco(1);
+    await botao("Cancelar", pagina.locator("#aviso")).click();
+    await continuar.waitFor();
+
+    await continuar.click();
+    const em = Number((await c.chamada()).dados.em);
+    await c.temOEndereco(2);
+    const { fixo, abrirNaTv } = await ajudante.olhar(em, 0, 0, NO_INICIO);
+    assert.match(abrirNaTv.link, /^https:\/\/www\.netflix\.com\/title\//);
+    assert.match(fixo.titulo, /^Dark/);
+    await ajudante.olhar(em, 1, 2, { ...NA_NETFLIX, tocando: true, titulo: "Dark: T1 E2", posicao: UM_MINUTO, duracao: 52 * UM_MINUTO });
+    await voltarDepoisDe(pagina, 2);
+    await assistindo.getByText("Na TV agora").waitFor();
+    await c.fiscalizar("a prateleira com o que está na TV");
+  }));
+
   test("com o app à vista, o que o ajudante marca, desfaz ou acha sozinho aparece sem a pessoa fazer nada", () => noCelular(async (c, casa) => {
     const { pagina, botao, elo } = c;
     await porNaLista(c, "Duna");
@@ -342,7 +378,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await elo("Ver tudo o que estou assistindo").click();
     await botao("Assistindo 2").waitFor();
     assert.deepEqual(await c.cartazes("Assistindo"), ["Duna", "Dark"]);
-    await pagina.locator(".estante").getByText("Parou: 1h02").waitFor();
+    await botao("Continuar Duna, 1h02, na TV").waitFor();
   }, { tela: [360, 640] }));
 
   test("na série, diz o episódio; o Cancelar para o ajudante, também no que ele achou sozinho", () => noCelular(async (c, casa) => {
@@ -663,7 +699,7 @@ describe("com o ajudante", { concurrency: 3 }, () => {
     await botao("Pronto", escolha).click();
     await escolha.waitFor({ state: "hidden" });
     await pagina.getByText("Marquei o que você viu.").waitFor();
-    await pagina.getByText("Próximo: T1 E4").waitFor();
+    await pagina.getByText("Continuar T1 E4").waitFor();
     assert.deepEqual(await c.cartazes("Já vi"), ["Cidade de Deus", "Robô Selvagem"]);
     await botao("Desfazer", pagina.locator("#aviso")).click();
     await elo(/^Dark,/).first().click();

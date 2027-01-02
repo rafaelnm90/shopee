@@ -8,12 +8,13 @@ import { estaAssistindo, naTvAgora, temAjudante } from "./ajudante.js";
 import { podeOferecerAvisos, recusarAvisos } from "./avisos.js";
 import { h, icone, plural } from "./base.js";
 import { criarBusca } from "./busca.js";
+import { cartaoDaComecada } from "./continuar.js";
 import { ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { comoInstalar, instalar, recusarInstalar } from "./instalar.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
 import { dizerOQueVe, lugarDeAgora, lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
-import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, convite, letreiro, prateleira, recadoVivo } from "./pecas.js";
+import { caixinhasVazias, cartaoDaLista, convite, letreiro, prateleira, recadoVivo } from "./pecas.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
 import { criarTop10 } from "./top10_na_tela.js";
@@ -24,8 +25,8 @@ const NA_PRATELEIRA = 24;
 
 /** `aoVerTudo` abre a estante numa das partes dela (PARTES, na tela_estante.js) e, com um tópico, só no que é dele. */
 export function criarTelaLista({ aoVerTudo }) {
-  const topo = letreiro();
-  topo.el.classList.add("da-casa");
+  const topo = letreiro({ maior: 12.7 });
+  topo.el.classList.add("da-casa", "pequeno");
   const naTv = recadoDaTv();
   /** O que falta ela dizer da TV que só conta o streaming: o que está vendo nele agora e o que viu enquanto ele ficou aberto. */
   const perguntaDaTv = (pergunta, aoEscolher, naoEu) => recadoVivo((lugar) => [

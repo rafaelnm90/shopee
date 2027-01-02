@@ -6,11 +6,12 @@
 
 import { estaAssistindo } from "./ajudante.js";
 import { h, icone } from "./base.js";
+import { cartaoDaComecada } from "./continuar.js";
 import { ORDENS_DA_LISTA, contar, filtrar, oQueTemNaLista, ordenar, parteDaLista, pelaData } from "./filtros.js";
 import { automaticoLigado, chaveDoAutomatico, passandoSozinha } from "./mistura_na_tela.js";
 import { recadoDaTv } from "./na_tv.js";
 import { estado, lista } from "./nucleo.js";
-import { caixinhasVazias, cartaoDaComecada, cartaoDaLista, contagem, grade, recado, segmentos, seletor } from "./pecas.js";
+import { caixinhasVazias, cartaoDaLista, contagem, grade, recado, segmentos, seletor } from "./pecas.js";
 import { ASSINA, NAO_ASSINA } from "./servicos.js";
 import { doTopico, paraOTopico } from "./topicos.js";
 import { criarTrilhoDeTopicos, escolherTitulos, mudarTopico } from "./topicos_na_tela.js";

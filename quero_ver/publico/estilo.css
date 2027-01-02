@@ -116,6 +116,10 @@ button:disabled { opacity: .45; cursor: default; }
 .letreiro-nome span + span { animation-delay: .07s; }
 .letreiro-menor { font: 400 18px/1.35 Neon, Archivo, sans-serif; letter-spacing: .06em; color: var(--aceso); text-shadow: 0 0 4px var(--ciano), 0 0 15px #00b7ff; text-wrap: balance; }
 .da-casa .letreiro-menor { letter-spacing: .2em; margin-right: -.2em; text-transform: uppercase; }
+/* O da tela inicial é pequeno: quem abre o app quer ver as prateleiras (README.md, Decisões do Rafael). */
+.letreiro.pequeno { max-width: 236px; margin-bottom: 12px; }
+.pequeno .letreiro-painel { padding: 6px 14px 5px; border-width: 2px; border-radius: 13px; }
+.pequeno .letreiro-menor { font-size: 13px; line-height: 1.2; }
 /* O tubo pisca antes de firmar. */
 @keyframes acender { 0% { opacity: .15; } 30% { opacity: .9; } 45% { opacity: .3; } 65% { opacity: 1; } }
 
@@ -280,13 +284,14 @@ option { background: var(--mesa); color: var(--texto); }
 .quadro img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .caixinha .quadro { border-radius: 0 5px 5px 0; }
 .caixinha .quadro::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(255 255 255 / .34), rgb(255 255 255 / .05) 2.5%, transparent 5%), linear-gradient(112deg, rgb(255 255 255 / .17), rgb(255 255 255 / .03) 26%, transparent 27%); }
-.etiqueta { position: absolute; right: -4px; top: 6cqw; padding: .28em .55em .18em; border-radius: 2px; background: var(--amarelo); color: var(--tinta); font-size: max(9.5px, 7cqw); font-weight: 800; letter-spacing: .07em; line-height: 1.1; text-transform: uppercase; box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
+/* Presa na beirada de cima, com mais da metade para fora: o nome, no alto do pôster, fica à vista (README.md, Decisões do Rafael). */
+.etiqueta { position: absolute; right: 6px; top: -.86em; padding: .28em .55em .18em; border-radius: 2px; background: var(--amarelo); color: var(--tinta); font-size: max(9.5px, 7cqw); font-weight: 800; letter-spacing: .07em; line-height: 1.1; text-transform: uppercase; box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
 .etiqueta.serie { background: var(--ciano); }
 
 /* A prateleira: as caixinhas em pé na tábua e, na beirada, a etiqueta de cada uma. */
 
 .prateleira { margin: 14px calc(var(--margem) * -1) 34px; }
-.prateleira-cabeca { display: flex; align-items: end; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 var(--margem); margin-bottom: 10px; }
+.prateleira-cabeca { display: flex; align-items: end; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 var(--margem); margin-bottom: 1px; }
 .prateleira h2 em, .grupo h2 em { font-style: normal; color: var(--amarelo); }
 .setas { display: flex; gap: 8px; flex: none; }
 .seta { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--fio); border-radius: 50%; background: var(--anil); }
@@ -295,7 +300,8 @@ option { background: var(--mesa); color: var(--texto); }
   position: relative;
   gap: 16px;
   margin: 0;
-  padding: 6px var(--margem) 0;
+  /* O que rola para o lado corta também o que passa do alto: o espaço é o da etiqueta, com a caixinha levantada no toque. */
+  padding: 15px var(--margem) 0;
   scroll-snap-type: x proximity;
   scroll-padding: 0 var(--margem);
   background: var(--madeira) 0 100% / 100% var(--beirada) no-repeat;
@@ -334,11 +340,16 @@ option { background: var(--mesa); color: var(--texto); }
 /* O número do Top 10: grande, no pé da capa, com o contorno que o separa de qualquer pôster. */
 .selo.no-top { left: -5px; bottom: -3px; max-width: none; padding: 0; background: none; box-shadow: none; color: var(--amarelo); font-size: 84px; font-weight: 900; font-stretch: 62%; line-height: .74; letter-spacing: -.03em; paint-order: stroke fill; -webkit-text-stroke: 9px var(--tinta); }
 
-.por { display: grid; align-content: center; width: 100%; height: var(--beirada); padding: 0; border: 0; background: none; }
-.por span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 27px; border-radius: 3px; background: var(--vidro); font-size: 14px; font-weight: 700; font-stretch: 80%; line-height: 1; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .45), inset 0 0 0 1px rgb(255 255 255 / .16); }
+.por { container-type: inline-size; display: grid; align-content: center; width: 100%; height: var(--beirada); padding: 0; border: 0; background: none; text-decoration: none; }
+.por > span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 27px; border-radius: 3px; background: var(--vidro); font-size: 14px; font-weight: 700; font-stretch: 80%; line-height: 1; white-space: nowrap; box-shadow: 0 1px 3px rgb(0 0 0 / .45), inset 0 0 0 1px rgb(255 255 255 / .16); }
 .por .icone { width: 15px; height: 15px; stroke-width: 3; }
-.por[aria-pressed="true"] span { background: var(--aceso); color: var(--tinta); box-shadow: var(--brilho); }
-.por.visto span { background: var(--verde); color: var(--tinta); box-shadow: var(--brilho-verde); }
+.por[aria-pressed="true"] > span { background: var(--aceso); color: var(--tinta); box-shadow: var(--brilho); }
+.por.visto > span { background: var(--verde); color: var(--tinta); box-shadow: var(--brilho-verde); }
+/* O Continuar do que a pessoa está assistindo. Na estante, a caixinha é estreita: fica só o ponto em que ela está. */
+.continuar > span { gap: 5px; height: 30px; background: var(--aceso); color: var(--tinta); font-size: 15px; font-weight: 760; box-shadow: 0 0 12px rgb(0 183 255 / .55); }
+.continuar .icone, .o-trailer .icone { fill: currentColor; }
+.continuar .icone { width: 16px; height: 16px; stroke-width: 2; }
+@container (max-width: 130px) { .continuar .palavra { display: none; } }
 
 .sob-a-tabua { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px var(--margem) 0; }
 .posicao { color: var(--apoio); font-size: 13px; font-weight: 680; letter-spacing: .13em; text-transform: uppercase; }
@@ -443,14 +454,14 @@ option { background: var(--mesa); color: var(--texto); }
   --caixa: 150px;
   --passo: calc(var(--caixa) + 16px);
   position: relative;
-  height: calc(var(--caixa) * 1.335 + 14px + var(--beirada));
+  height: calc(var(--caixa) * 1.335 + 19px + var(--beirada));
   margin: 0 calc(var(--margem) * -1);
   overflow: hidden;
   pointer-events: none;
   background: var(--madeira) 0 100% / 100% var(--beirada) no-repeat;
 }
-.fita::after { content: ""; position: absolute; left: 50%; top: 4px; width: calc(var(--caixa) + 20px); height: calc(var(--caixa) * 1.335 + 20px); transform: translateX(-50%); border: 3px solid var(--aceso); border-radius: 10px; box-shadow: 0 0 5px var(--ciano), 0 0 20px #00b7ff, inset 0 0 12px rgb(0 183 255 / .5); }
-.fita-trilho { position: relative; left: 50%; display: flex; gap: 16px; width: max-content; padding: 14px 0 0; will-change: transform; }
+.fita::after { content: ""; position: absolute; left: 50%; top: 4px; width: calc(var(--caixa) + 20px); height: calc(var(--caixa) * 1.335 + 25px); transform: translateX(-50%); border: 3px solid var(--aceso); border-radius: 10px; box-shadow: 0 0 5px var(--ciano), 0 0 20px #00b7ff, inset 0 0 12px rgb(0 183 255 / .5); }
+.fita-trilho { position: relative; left: 50%; display: flex; gap: 16px; width: max-content; padding: 19px 0 0; will-change: transform; }
 .fita-item { display: block; width: var(--caixa); flex: none; transition: opacity .35s, transform .35s; }
 .fita.parada .fita-item { opacity: .25; transform: scale(.94); }
 .fita.parada .escolhido { opacity: 1; transform: none; pointer-events: auto; }
@@ -502,7 +513,11 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-fundo img { display: block; width: 100%; height: 100%; object-fit: cover; mask-image: linear-gradient(#000 40%, transparent); }
 .ficha-cabeca { position: relative; display: grid; grid-template-columns: 146px 1fr; gap: 0 18px; align-items: end; }
 .ficha-cabeca .caixinha { box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 10px 0 26px -4px rgb(0 0 0 / .8); }
-.ficha-nome { container-type: inline-size; min-width: 0; padding-bottom: 14px; }
+.ficha-nome { container-type: inline-size; align-self: stretch; display: flex; flex-direction: column; justify-content: end; min-width: 0; padding-bottom: 14px; }
+/* O trailer em cima da imagem, na beirada da direita. O nome comprido empurra o botão para cima, em vez de passar por ele. */
+.o-trailer { align-self: end; display: grid; align-content: center; min-height: 44px; margin: -24px 0 auto; text-decoration: none; }
+.o-trailer span { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px 0 11px; border: 1px solid rgb(255 255 255 / .55); border-radius: 99px; background: rgb(10 8 32 / .72); font-size: 15px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.o-trailer .icone { width: 17px; height: 17px; }
 /* No `--cabe`, a palavra mais comprida do nome cabe inteira numa linha: "Superpoderosas:" não quebra no meio. */
 .ficha-cabeca h1 { font-size: max(17px, min(clamp(28px, 8.4vw, 44px), var(--cabe))); font-weight: 800; font-stretch: 68%; line-height: 1.02; }
 .ficha-nota { padding-top: 6px; }
@@ -521,7 +536,11 @@ option { background: var(--mesa); color: var(--texto); }
 .ficha-corpo section { display: grid; gap: 10px; }
 .ficha-corpo h2 { color: var(--ciano); font-size: 15px; font-weight: 760; font-stretch: 100%; letter-spacing: .13em; text-transform: uppercase; }
 .ficha-corpo h3 { margin: 10px 0 0; color: var(--apoio); font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+/* Do que o título trata, no alto da ficha: o começo da história, e o resto no Ler tudo. */
+.ficha-corpo .do-que-trata { gap: 6px; }
 .sinopse { font-size: 17px; line-height: 1.5; }
+.do-que-trata .sinopse:not(.inteira) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.ler-tudo { justify-self: start; min-height: 44px; margin: -12px 0 -14px; padding: 0; border: 0; background: none; color: var(--aceso); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 /* O tempo contando do que a pessoa foi ver, no lugar do Vou ver na TV. */
 .contando { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-left: 4px solid var(--ciano); border-radius: 0 var(--raio) var(--raio) 0; background: var(--mesa); text-align: left; }
 .contando p { flex: 1 1 100%; }

@@ -1,6 +1,5 @@
 /** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
-import { ondeParou } from "./ajudante.js";
 import { ErroDaFonte, avisar, diaMarcado, duracao, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { nomeLaFora } from "./em_portugues.js";
@@ -171,12 +170,14 @@ const desenhoDo = (t) => `${t.poster || ""}|${t.titulo}|${t.tipo}|${(t.generos |
 
 /**
  * A caixinha de uma prateleira da lista. O toque, em qualquer lugar dela, abre a ficha. `fitaDe(t)` diz o que vai colado na capa,
- * `beiradaDe(t)` faz a plaquinha de baixo, e `ditoDe(t)` é o que o leitor de tela ouve a mais.
+ * `beiradaDe(t)` faz a plaquinha de baixo, e `ditoDe(t)` é o que o leitor de tela ouve a mais. Quando o `botaoDe(t)` devolve um botão, é
+ * ele que fica no lugar da plaquinha, e só a capa abre a ficha.
  */
-const caixinhaDaLista = (fitaDe, beiradaDe, ditoDe = fitaDe) => (t) => {
+export const caixinhaDaLista = (fitaDe, beiradaDe, ditoDe = fitaDe, botaoDe = () => null) => (t) => {
   const lugar = h("span", { class: "lugar" });
   const rodape = h("span", { class: "rodape" });
   const elo = h("a", { class: "cartao" }, lugar, rodape);
+  const el = h("li", null, elo);
   let desenhado = "";
   const atualizar = (novo) => {
     lembrar(novo);
@@ -188,29 +189,21 @@ const caixinhaDaLista = (fitaDe, beiradaDe, ditoDe = fitaDe) => (t) => {
       desenhado = desenho;
       lugar.replaceChildren(caixinha(novo), ...(selo ? [h("span", { class: selo === SEM_DATA ? "selo apagado" : "selo" }, selo)] : []));
     }
-    rodape.replaceChildren(beiradaDe(novo));
+    const botao = botaoDe(novo);
+    rodape.hidden = Boolean(botao);
+    rodape.replaceChildren(...(botao ? [] : [beiradaDe(novo)]));
+    trocarFilhos(el, botao ? [elo, botao] : [elo]);
   };
   atualizar(t);
-  return { el: h("li", null, elo), atualizar };
+  return { el, atualizar };
 };
 
 /** A da lista mostra em que streaming o título está. */
 export const cartaoDaLista = caixinhaDaLista(seloDo, rodapeDoCartaz);
 
-const emMinutos = (ms) => duracao(Math.max(1, Math.round(ms / 60_000)));
+export const emMinutos = (ms) => duracao(Math.max(1, Math.round(ms / 60_000)));
 /** Até onde a pessoa foi no filme, ou no episódio, em que parou (ondeParou, no ajudante.js): "Parou em 1h01 de 2h35". */
 export const ateOnde = ({ visto, ms }) => `Parou em ${emMinutos(visto)} de ${emMinutos(ms)}`;
-
-/**
- * A do que a pessoa começou diz em que ponto do filme, ou em qual episódio, ela parou ou, sem isso, qual é o próximo da série. Só diz:
- * marcar é na ficha, porque aqui bastaria um toque sem querer.
- */
-function emQuePe(t) {
-  const parou = ondeParou(t);
-  if (!parou) return `Próximo: ${sigla(t, andamento(t).proximo)}`;
-  return `Parou: ${parou.episodio ? sigla(t, parou) : emMinutos(parou.visto)}`;
-}
-export const cartaoDaComecada = caixinhaDaLista(() => "", (t) => h("span", { class: "placa apagada" }, h("span", null, emQuePe(t))), emQuePe);
 
 /** Se a pessoa já viu o título da lista ou, da série que ainda vai ter episódio, tudo o que saiu. */
 export const jaViu = (item) => Boolean(item) && ["visto", "espera"].includes(parteDaLista(item));
