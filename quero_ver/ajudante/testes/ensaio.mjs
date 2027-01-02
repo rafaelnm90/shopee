@@ -410,6 +410,8 @@ await parte("baixar e instalar pelo Chrome", async () => {
   const contexto = await (await _android.devices()).find((d) => d.serial() === CELULAR).launchBrowser();
   const pagina = contexto.pages()[0] || (await contexto.newPage());
   pagina.setDefaultTimeout(30_000);
+  // O Chrome do Android 16 já tem outra guia, e a que fica atrás dela não recebe toque nenhum.
+  await pagina.bringToFront();
   await pagina.goto(casa.endereco);
   const botao = (nome) => pagina.getByRole("button", { name: nome, exact: typeof nome === "string" });
   const elo = (nome) => pagina.getByRole("link", { name: nome, exact: typeof nome === "string" });
@@ -1403,9 +1405,10 @@ if (ligou && TRECHO === "versoes") {
   });
 
   await parte("reiniciado, o celular volta a olhar sem ninguém abrir nada", async () => {
-    const { noticia } = await ajudante();
     celular.adb("reboot");
     await esperar(20_000);
+    // A olhada que estava a caminho quando ele se apagou também chega, e não é dele ligado de novo.
+    const { noticia } = await ajudante();
     await ate("reiniciou", () => {
       try {
         return celular.shell("getprop sys.boot_completed") === "1";
