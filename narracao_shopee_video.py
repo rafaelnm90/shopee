@@ -140,19 +140,15 @@ O vídeo tem {segundos} segundos.{trocas}
 Quem fala é uma amiga que mostra um achado para a outra, numa conversa: palavras simples, "você", "pra", do jeito que a gente
 fala em casa. Não é comercial nem descrição de anúncio.
 
-Escreva frases curtas, de até {por_frase} palavras cada{mais_curtas}:
+Escreva frases curtas, de umas {por_frase} palavras cada:
 1. "cena", o gancho: uma cena que a outra vive e em que este produto ajuda. É uma cena de verdade, do dia dela, que se entende na
 primeira vez: nunca a brincadeira de dentro de um brinquedo (para um avião de brinquedo, a cena é a criança em casa sem ter o que
-fazer, e não o embarque do voo), nem uma piada que precisa de explicação. Escolha uma que sirva para o vídeo inteiro: cada coisa
-que ele mostra ajuda nessa mesma cena;
+fazer, e não o embarque do voo), nem uma piada que precisa de explicação;
 2. "incomodo", o problema: o que chateia nessa cena, sem exagerar e sem dizer "o problema é";
 3. "partes", a solução: {partes} partes, cada uma de uma coisa diferente que o vídeo mostra, na ordem em que aparece, do começo
 ao fim dele. Em cada uma, nesta ordem: em "de" e "ate", de que segundo a que segundo do vídeo aquilo fica na tela; em "mostra",
 o que está na imagem; em "muda", no que aquilo ajuda a outra no dia dela; e, em "fala", o que a amiga diz nessa hora. A outra já
 está vendo a imagem: a "fala" conta o que muda, e nunca descreve. Nada de "tem", "traz", "mostra" ou "aparece" na "fala".
-Cada "fala" responde à "cena" por conta própria: no vídeo curto só cabe uma delas, e qualquer uma, dita logo depois da cena e
-sem as outras, tem de fazer sentido. Por isso, nenhuma começa com "E", "Aí", "Depois" ou "Também", nem com um verbo sem dono
-("Evita", "Deixa", "Ajuda"): diga quem faz aquilo.
 
 Um exemplo do jeito de falar, de outro produto ({produto_do_exemplo}):
 {exemplo}
@@ -183,57 +179,57 @@ Responda só com um JSON:
 # O jeito de falar, num exemplo inteiro por pedido: só com as regras, a fala saía como anúncio ("a palmilha texturizada acomoda
 # bem os pés a cada passo dado"). O servidor sorteia o exemplo, nunca o do vídeo anterior nem o de um produto parecido com o
 # do vídeo: com o mesmo em todo pedido, as quatro falas das amostras de 24/12/2026 começaram com "Sabe aquele".
-# Cada frase responde à cena do exemplo sozinha, sem as outras: até 01/01/2027, elas vinham emendadas ("E a gaveta volta a fechar",
-# "Depois é só apertar aqui"), a IA escrevia do mesmo jeito, e, no vídeo curto, caía a que respondia à cena: 4 dos 9 vídeos narrados
-# daquele dia saíram com uma frase solta ("Imagina guardar comida na geladeira e ficar tudo misturado. O material liso facilita a
-# limpeza no dia a dia.").
-# Decisão do Claude pela P449 1 (01/01/2027): DECISOES.md, Shopee Vídeo.
 # (o produto, a cena, o incômodo, ((o que a imagem mostra, no que ajuda, o que a amiga diz), ...))
 EXEMPLOS_DA_VOZ = (
     ("um organizador de gaveta", "Sabe aquela gaveta que você abre e já desiste?",
-     "Você procura a colher e acha abridor e até vela de aniversário.",
+     "Você procura a colher e acha o abridor, o pregador e até a vela de aniversário.",
      (("seis divisórias", "acha a colher sem procurar", "Aqui cada coisa fica no seu canto, e você acha de primeira."),
-      ("a mão muda uma divisória de lugar", "guarda o que é comprido", "Os espaços mudam de tamanho, e até a concha cabe deitada."),
-      ("a gaveta fecha", "não emperra mais", "Com tudo no lugar, ela fecha sem ninguém empurrar com o joelho."))),
+      ("a mão muda uma divisória de lugar", "guarda o que é comprido",
+       "Dá pra mudar o tamanho dos espaços, então cabe até a concha."),
+      ("a gaveta fecha", "não emperra mais", "E a gaveta volta a fechar, sem ninguém empurrar com o joelho."))),
     ("um escorredor de louça que abre em cima da pia", "Toda vez que você lava a louça, falta lugar pra secar.",
-     "O prato fica empilhado no pano, pingando na pia inteira.",
-     (("as barras abrem por cima da cuba", "a pia não fica molhada", "Esse abre em cima da pia, e a água cai no ralo."),
-      ("uma mão põe pratos, copos e folhas", "resolve mais de uma coisa", "O prato, o copo e até a salada secam juntos."),
-      ("ele é enrolado e guardado", "não ocupa lugar", "Você enrola, guarda na gaveta, e a pia volta a ter espaço."))),
-    ("uma luz sem fio com sensor", "Quem nunca bateu o dedinho andando no escuro de madrugada?",
+     "Aí o prato fica empilhado no pano, pingando na pia inteira.",
+     (("as barras abrem por cima da cuba", "a pia não fica molhada",
+       "Esse abre em cima da própria pia, e a água já cai no ralo."),
+      ("uma mão põe pratos, copos e folhas", "resolve mais de uma coisa",
+       "Vai o prato, vai o copo e ainda a salada que você acabou de lavar."),
+      ("ele é enrolado e guardado", "não ocupa lugar", "Secou tudo, é só enrolar e guardar na gaveta."))),
+    ("uma luz sem fio com sensor", "Quem nunca bateu o dedinho na quina da cama de madrugada?",
      "Você não quer acender a luz do quarto e acordar todo mundo.",
      (("a luz acende quando a mão passa", "não procura o interruptor no escuro",
        "Essa acende sozinha quando você passa e apaga quando você sai."),
-      ("ela é colada na parede", "ilumina o caminho", "Colada no corredor, ela clareia o caminho até o banheiro."),
-      ("ela ilumina o armário", "acha a roupa cedo", "Até a blusa no armário você acha sem acordar ninguém."))),
+      ("ela é colada na parede", "não precisa de eletricista", "É só colar na parede, sem furo e sem fio aparecendo."),
+      ("ela ilumina o armário", "acha a roupa cedo", "No armário, então, acabou a caça à blusa no escuro."))),
     ("uma escova que tira pelo de sofá", "Se você tem bichinho em casa, já sabe como fica o sofá.",
      "A visita senta e levanta com a calça cheia de pelo.",
-     (("a escova passa no sofá", "limpa rápido", "Você passa uma vez, e olha o tanto de pelo que vem."),
-      ("um botão solta o pelo", "não suja a mão", "Um aperto no botão, e o pelo vai pro lixo sem grudar."),
-      ("ela limpa a cama e o carro", "uma só resolve a casa toda", "Ela limpa o sofá, a cama e até o banco do carro."))),
+     (("a escova passa no sofá", "limpa rápido", "Passa uma vez, e olha o tanto de pelo que vem."),
+      ("um botão solta o pelo", "não suja a mão", "Depois é só apertar aqui, que ela solta tudo no lixo."),
+      ("ela limpa a cama e o carro", "uma só resolve a casa toda", "Vai no sofá, na cama e até no banco do carro."))),
     ("uma garrafa de água com as horas marcadas", "Olha o que eu achei pra quem esquece de beber água.",
      "O copo fica longe, e, quando você lembra, já é de noite.",
-     (("as horas marcadas na garrafa", "sabe se está bebendo pouco", "Você bate o olho e já sabe quanto falta beber."),
+     (("as horas marcadas na garrafa", "sabe se está bebendo pouco",
+       "Você bate o olho e já sabe quanto falta beber até o almoço."),
       ("o canudo na tampa", "bebe sem parar o que faz", "Pelo canudo, dá pra beber até com a mão ocupada."),
-      ("a alça", "leva pra todo lado", "Pendurada na bolsa, ela fica na sua frente o dia inteiro."))),
+      ("a alça", "leva pra todo lado", "E, com essa alça, ela vai pendurada na bolsa."))),
     ("um varal de chão com rodinhas", "Imagina lavar a roupa, começar a chover e não ter onde pendurar.",
      "Vira camiseta na cadeira, meia no box e toalha na porta.",
      (("as abas abrem dos dois lados", "pendura roupa grande", "Com as duas abas abertas, sobra lugar até pro lençol."),
       ("ele anda nas rodinhas", "muda de lugar sem carregar", "Abriu o sol, você empurra ele até a janela."),
-      ("ele fica fechado atrás da porta", "não atrapalha a passagem", "Ele mora atrás da porta e só sai quando a chuva aparece."))),
+      ("ele fica fechado atrás da porta", "não atrapalha a passagem", "Secou, é só fechar, que ele some atrás da porta."))),
     ("um jogo de potes que encaixam", "Eu não sabia que dava pra guardar pote desse jeito.",
-     "Em casa, a tampa sempre some na hora de guardar a comida.",
+     "Em casa, a tampa sempre some bem na hora de guardar a comida.",
      (("um pote entra no outro", "libera o armário", "Um entra dentro do outro, e sobra espaço no armário."),
-      ("a tampa fecha com quatro travas", "não perde a tampa", "Cada um já fica com a tampa dele, e nenhuma se perde."),
-      ("os potes na geladeira", "acha a comida sem abrir nada", "Na geladeira, você acha a sobra sem abrir um por um."))),
+      ("a tampa fecha com quatro travas", "fecha sem força", "A tampa fecha dos quatro lados, e você ouve o clique."),
+      ("os potes na geladeira", "acha a comida sem abrir nada",
+       "Na geladeira, você acha a sobra do almoço sem abrir um por um."))),
 )
 
 # O fim do pedido quando, da fala de antes, serve menos do que o vídeo pede (escrever_a_fala).
 PEDIDO_DE_NOVO = """
 
 Você já escreveu uma vez, e a fala ficou curta: servem {servem} palavras, e cabem {palavras}.{silencios}{erradas}
-Escreva tudo de novo, com {partes} partes diferentes: cada "fala" responde à "cena" e conta o que muda no dia da outra, ou um
-momento em que o produto ajuda, sem descrever a imagem, sem repetir e sem inventar nada."""
+Escreva tudo de novo, com {partes} partes diferentes: cada "fala" conta o que muda no dia da outra, ou um momento em que o
+produto ajuda, sem descrever a imagem, sem repetir e sem inventar nada."""
 
 # --- O que a voz não diz ---
 # O pedido já proíbe, e mesmo assim a narração de uma amostra de 24/12/2026 disse que o chinelo "massageia e garante bem-estar",
@@ -449,14 +445,6 @@ def _basta(fala, palavras, duracao):
 def frases_que_cabem(palavras):
     """Em quantas frases a IA escreve a fala de `palavras` palavras."""
     return max(MINIMO_DE_FRASES, round(palavras / PALAVRAS_DA_FRASE))
-
-
-def palavras_por_frase(palavras):
-    """
-    Até quantas palavras a IA põe em cada frase da fala de `palavras` palavras: PALAVRAS_DA_FRASE ou, no vídeo curto, menos, para a cena e
-    a frase que responde a ela caberem juntas antes da chamada (com uma de folga, que ela costuma passar do pedido).
-    """
-    return min(PALAVRAS_DA_FRASE, max(7, (palavras - contar_palavras(CHAMADA_DA_VOZ)) // 2 - 1))
 
 
 def palavras_que_cabem(duracao):
@@ -822,10 +810,8 @@ def pedir_a_fala(video, nome, duracao, palavras, exemplo, antes=None):
     trocas = estilos_da_edicao.pedido_das_trocas(video, duracao, "Use esses segundos em \"de\" e \"ate\".")
     # Além das partes, a fala tem a cena, o incômodo e a chamada.
     partes = max(1, frases_que_cabem(palavras) - 3) + PARTES_A_MAIS
-    mais_curtas = ", mais curtas do que as do exemplo, porque o vídeo é curto" if palavras_por_frase(palavras) < PALAVRAS_DA_FRASE else ""
     pedido = PROMPT_DO_ROTEIRO.format(nome=nome or "o produto do vídeo", segundos=int(round(duracao)), partes=partes,
-                                      por_frase=palavras_por_frase(palavras), mais_curtas=mais_curtas,
-                                      produto_do_exemplo=exemplo[0], exemplo=exemplo[1],
+                                      por_frase=PALAVRAS_DA_FRASE, produto_do_exemplo=exemplo[0], exemplo=exemplo[1],
                                       trocas=f" {trocas}" if trocas else "",
                                       diretrizes=assistente.ler_diretrizes())
     if antes:
@@ -892,13 +878,13 @@ def escrever_a_fala(video, nome, duracao, palavras):
 PROCESSO_DA_IMAGEM = "edição do vídeo: fala conferida com a imagem"
 PROMPT_DA_IMAGEM = (
     "As imagens são de um vídeo do produto \"{nome}\", narrado por uma amiga que mostra um achado para a outra. Cada uma tem um "
-    "número em cima e mostra dois momentos seguidos, enquanto ela diz a frase daquele número.{comeco} As frases:\n{frases}\n\n"
+    "número em cima e mostra dois momentos seguidos, enquanto ela diz a frase daquele número. As frases:\n{frases}\n\n"
     "Faça um número de cada vez. Primeiro, em \"na_imagem\", diga o que se vê na imagem dele: o item, a cor, a parte do produto e "
     "o que a mão ou a pessoa faz. Só depois compare com a frase. \"combina\": false quando ela fala de um item, uma cor, uma parte "
     "ou uma ação que não está em \"na_imagem\"; true quando está, e também quando fala do produto inteiro ou do dia a dia. "
     "\"so_ali\": true quando ela só faz sentido com aquilo na tela (fala de um item do kit, de uma cor ou de um movimento); false "
     "quando serve em qualquer hora do vídeo. Quando \"combina\" for false, escreva em \"outra\" a frase certa para essa imagem, do "
-    "mesmo tamanho e no mesmo jeito de falar, que{responde} conte no que aquilo ajuda a outra no dia dela, sem descrever a imagem e sem "
+    "mesmo tamanho e no mesmo jeito de falar, que conte no que aquilo ajuda a outra no dia dela, sem descrever a imagem e sem "
     "prometer saúde, resultado no corpo ou que o produto dura; sem preço nem marca.\n\nResponda só com um JSON: {{\"textos\": "
     "[{{\"numero\": 1, \"na_imagem\": \"...\", \"combina\": true ou false, \"so_ali\": true ou false, \"outra\": \"\"}}]}}, com um item "
     "para cada número.")
@@ -917,10 +903,7 @@ def _com_a_imagem(video, nome, escrita, duracao):
         return escrita
     frases = "\n".join(f'{i}. "{parte.fala}"' for i, parte in enumerate(com_hora, 1))
     respostas = estilos_da_edicao.ver_as_imagens(video, [(parte.de, parte.ate) for parte in com_hora], duracao,
-                                                 PROMPT_DA_IMAGEM.format(
-                                                     nome=nome or "o produto do vídeo", frases=frases,
-                                                     comeco=f' Ela começa a conversa assim: "{cena}"' if cena else "",
-                                                     responde=" responda a esse começo, mesmo sem as outras frases, e" if cena else ""))
+                                                 PROMPT_DA_IMAGEM.format(nome=nome or "o produto do vídeo", frases=frases))
     if not respostas:
         registro_processos.registrar("shopee_video", PROCESSO_DA_IMAGEM, "sem a conferência",
                                      "sem os quadros" if respostas is None else "sem a resposta da IA", ok=None)
