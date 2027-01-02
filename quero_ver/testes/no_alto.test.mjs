@@ -42,6 +42,8 @@ test("com a TV em uso, o controle fica no alto também com o que não é da list
   // A que só diz que está ligada pode estar em qualquer coisa: uma tecla só pausa e toca.
   const calada = await ver(8, SO_O_CONTROLE);
   assert.deepEqual([calada.controle.titulo, calada.controle.texto, calada.controle.teclas, calada.espera], ["TV da sala", "Ligada agora", TROCAR, 60]);
+  // Nos ajustes dela não há o que pausar.
+  assert.equal((await ver(9, { ligada: true, app: "com.android.tv.settings" })).controle, null);
 });
 
 test("as versões até a 20 continuam como eram: nada do controle do alto, e o celular dorme com o que não é da lista", async () => {
@@ -83,6 +85,18 @@ test("o aviso comum só vem quando diz o que o controle não diz: uma pergunta o
   assert.deepEqual([noutra.controle.titulo, noutra.controle.abrir, noutra.fixo.titulo], ["Receita de bolo", "", "Duna"]);
 });
 
+test("depois do Não sou eu, o controle sai do alto: a TV está com outra pessoa", async () => {
+  await porNaLista(DUNA);
+  const naTv = (minuto) => tocando(NA_HBO, "Duna", 10 + minuto, 155);
+  const conta = await ver(0, naTv(0));
+  assert.equal(conta.controle.titulo, "Duna");
+  await tocar(1, conta.cartoes[0].botoes.find(({ rotulo }) => rotulo === "Não sou eu").toque);
+  const calada = await ver(1.1, naTv(1.1), jaEstava(SALA));
+  assert.deepEqual([calada.controle, calada.fixo], [null, null]);
+  await tocar(2, calada.cartoes[0].botoes.find(({ rotulo }) => rotulo === "Sou eu").toque);
+  assert.equal((await ver(2.1, naTv(2.1))).controle.titulo, "Duna");
+});
+
 test("na tela inicial ele só fica se já estava, e por uns minutos: pode ser só a troca de um aplicativo por outro", async () => {
   const semNada = await ver(0, NO_INICIO);
   assert.deepEqual([semNada.controle, semNada.dormir], [null, 300], "com uma TV por perto, ele logo olha de novo");
@@ -96,7 +110,7 @@ test("na tela inicial ele só fica se já estava, e por uns minutos: pode ser s�
   const descanso = { ...QUARTO, ligada: true, app: "com.netflix.ninja", tocando: false, titulo: "Farol", cru: '{"forca":"Dreaming"}' };
   await ver(20, [descanso]);
   const parada = await ver(50, [descanso], jaEstava(QUARTO));
-  assert.deepEqual([parada.controle?.tv, parada.controle?.teclas], [QUARTO.tv, TOCAR]);
+  assert.deepEqual([parada.controle?.tv, parada.controle?.teclas, parada.controle?.texto], [QUARTO.tv, TOCAR, "TV do quarto, na tela de descanso"]);
   assert.equal((await ver(61, [descanso], jaEstava(QUARTO))).controle, null, "quarenta minutos depois, ninguém volta a ela");
 });
 

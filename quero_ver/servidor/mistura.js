@@ -15,7 +15,7 @@ import { tituloConferido } from "../publico/js/titulo.js";
 import {
   CREDITOS, EM_TEMPO_REAL, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, acabouNoRelogio, calouAgora, comoAcabou, contaEmTempoReal, desligou, nosCreditos, oTempo, podeTerAcabado,
 } from "./contagem.js";
-import { SE_VOLTAR, comOControle, rotuloDoParar } from "./controle.js";
+import { SE_VOLTAR, comOControle, comoNoAviso, rotuloDoParar } from "./controle.js";
 import { ESPERA_ABRIR, aindaNaoEEle, endereco, entregar, estaAbrindo, podeAcordar } from "./entrega.js";
 import { lerItem } from "./lista.js";
 import { comNome } from "./marcas.js";
@@ -258,11 +258,8 @@ function rotuloDoSeguir(vendo) {
 /** Os botões dela, [rótulo, ação]: o que mexe na TV e o que a encerra. */
 const osBotoes = (vendo) => [[rotuloDoSeguir(vendo), SEGUIR], [rotuloDoParar(vendo.controla), PARAR]];
 
-/**
- * Os mesmos no cartão da TV, na tela do ajudante, {rotulo, toque, aviso, fazendo}: o texto dele manda tocar em um deles. O toque responde
- * também à pergunta do `aviso`, que assim sai da tela.
- */
-export const botoesDoCartao = (vendo) => osBotoes(vendo).map(([rotulo, toque]) => ({ rotulo, toque, aviso: "mistura", fazendo: "Um instante…" }));
+/** Os mesmos no cartão da TV, na tela do ajudante (comoNoAviso, no controle.js): o texto dele manda tocar em um deles. */
+export const botoesDoCartao = (vendo) => osBotoes(vendo).map((botao) => comoNoAviso(botao, "mistura"));
 
 /** O que muda com ela no controle do alto das notificações (no_alto.js): a linha de baixo diz o que vem depois, e um botão passa a ele. */
 export function noControle(vendo) {

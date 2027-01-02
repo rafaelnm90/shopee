@@ -6,11 +6,11 @@
 import { sigla } from "../publico/js/episodios.js";
 import { noServico } from "../publico/js/servicos.js";
 import { UM_MINUTO, desligou } from "./contagem.js";
-import { SE_VOLTAR, controleNoCartao, podeVerEmTempoReal, verEmTempoReal } from "./controle.js";
+import { SE_VOLTAR, comoNoAviso, controleNoCartao, podeVerEmTempoReal, verEmTempoReal } from "./controle.js";
 import { estaAbrindo } from "./entrega.js";
 import { comNome } from "./marcas.js";
 import { botoesDoCartao, comoEstaAMistura } from "./mistura.js";
-import { perguntaDeAgora } from "./perguntas.js";
+import { SOU_EU_SIM, botoesDe, faltaOEpisodio, perguntaDeAgora, podeNaoSer } from "./perguntas.js";
 import { ondeEle, soOLugar } from "./quem_via.js";
 import { daDesligada, emEspera, foraDosStreamings, naoAchada, naoDizOnde, nomeDoServico, pedirParaLigar, porqueSemTv, semNenhumaTv, servicoDa, soOAplicativo } from "./tv.js";
 import { minutos, quanto } from "./vendo.js";
@@ -137,14 +137,33 @@ function oPonto(olhada) {
   return emPausa ? "Em pausa." : "";
 }
 
+/**
+ * Por que o que a TV diz que toca não conta (README.md, Decisões do Rafael): pode ser outra pessoa vendo, e quem olha o cartão precisa
+ * saber que não tem nada a fazer. As chaves são as do achar.js.
+ */
+const NAO_CONTA = {
+  fora: "Não achei este nome na sua lista, então não conto nem marco nada.",
+  visto: "Você já viu este, então não marco nada.",
+  outro: "Tem o nome de um da sua lista, mas parece outro vídeo. Não conto nem marco nada.",
+  espera: "Falta você dizer, no Quero Ver, se era você que estava vendo este.",
+  calado: "Você disse que não é você, então não conto nem marco nada.",
+};
+/** Enquanto se acompanha algo numa TV, o que passa nas outras não conta: `sigo` é o nome da que vale. */
+const porqueNaoConta = ({ naoConta, sigo }) => (sigo ? `Agora só conto o que passa na outra TV: ${sigo}.` : NAO_CONTA[naoConta] || "");
+
+/** O nome do que toca e, se couber, a linha de baixo dele: na HBO Max, o nome da série daquele episódio, e, no YouTube, o do canal. */
+const MAIOR_NOME = 80;
+function oNomeNela({ titulo, mais, temporada, episodio }) {
+  const nome = `${titulo}${temporada && episodio ? ` T${temporada} E${episodio}` : ""}`;
+  const inteiro = `${nome} (${mais})`;
+  return mais && mais !== titulo && inteiro.length <= MAIOR_NOME ? inteiro : nome;
+}
+
 /** O que a própria TV conta que toca, ou null. */
 function oQueElaConta(olhada) {
-  const { titulo, temporada, episodio, posicao, duracao } = olhada;
-  if (!titulo) return null;
+  if (!olhada.titulo) return null;
   return {
-    vendo: `${titulo}${temporada && episodio ? ` T${temporada} E${episodio}` : ""}`,
-    foi: sabeQuanto(olhada) ? porCento(posicao, duracao) : null,
-    texto: oPonto(olhada),
+    vendo: oNomeNela(olhada), foi: sabeQuanto(olhada) ? porCento(olhada.posicao, olhada.duracao) : null, texto: [oPonto(olhada), porqueNaoConta(olhada)].filter(Boolean).join(" "),
   };
 }
 
@@ -202,20 +221,46 @@ export const lerNaTela = (rotulo) => ({
 const daMistura = (olhada, acompanhado) => (olhada.controla && acompanhado?.mistura ? botoesDoCartao(acompanhado) : []);
 
 /**
- * O que ela pode fazer além do controle da TV: passar ao seguinte do sorteio, responder se é ela, acertar o episódio que a TV não disse e,
- * na que não conta, ligar o que a faz contar, dizer o que vê ou deixar ler.
+ * As respostas à pergunta de quem está vendo, sem a pessoa sair dali. Em qual episódio ela está, só o app tem como perguntar, e a outra
+ * coisa que ela vê, ela diz no `DIZER`, se ele já estiver no cartão. As versões que não sabem responder abrem a ficha.
+ */
+function respostasDela(olhada, vendo, temDizer) {
+  const noApp = naFicha("Responder no Quero Ver", vendo.t);
+  if (!olhada.controla) return vendo.duvida.porque === "lugar" ? [] : [noApp];
+  const { n, respostas } = perguntaDeAgora(vendo);
+  const soNoApp = faltaOEpisodio(vendo);
+  const daqui = respostas.filter(([, resposta]) => !(soNoApp && resposta === "sou") && !(temDizer && resposta === "outra"));
+  return [...(soNoApp ? [noApp] : []), ...botoesDe({ n, respostas: daqui }).map((botao) => comoNoAviso(botao, `era-${n}`))];
+}
+
+/**
+ * O que nega, com o nome da TV em que outra pessoa pode estar: o Não sou eu do que conta, ou vai contar, como dela sem ela ter dito nada e,
+ * depois dele, o Sou eu, para o toque errado.
+ */
+function deOutraPessoa({ controla, tv, naoConta, procura }, vendo) {
+  if (!controla) return [];
+  if (naoConta === "calado") return [comoNoAviso(["Sou eu", `${SOU_EU_SIM}-${tv}`])];
+  const pergunta = procura ? { n: procura, respostas: [["Não sou eu", "nao"]] } : vendo && podeNaoSer(vendo);
+  return pergunta ? botoesDe(pergunta).map((botao) => comoNoAviso(botao)) : [];
+}
+
+/**
+ * O que ela pode fazer além do controle da TV: passar ao seguinte do sorteio, dizer se é ela, acertar o episódio que a TV não disse e, na
+ * que não conta, ligar o que a faz contar, dizer o que vê ou deixar ler.
  */
 function botoesDa(olhada, acompanhado) {
   const naoConta = nuncaConta(olhada);
   const nela = oQueAcompanha(acompanhado);
   const sabe = Boolean(nela?.vendo);
+  const temDizer = naoConta && !sabe;
   return [
     ...daMistura(olhada, acompanhado),
-    sabe && acompanhado.duvida && naFicha("Responder no Quero Ver", acompanhado.t),
+    ...(nela && acompanhado.duvida ? respostasDela(olhada, acompanhado, temDizer) : []),
     podeVerEmTempoReal(olhada) && verEmTempoReal(olhada),
     naoConta && olhada.tipo === "lg" && lerNaTela(sabe ? "Conferir na tela da TV" : "Ler o nome na tela da TV"),
-    naoConta && !sabe && DIZER,
+    temDizer && DIZER,
     sabe && soImagina(acompanhado) && naFicha("É outro episódio", acompanhado.t),
+    ...deOutraPessoa(olhada, nela && acompanhado),
   ].filter(Boolean);
 }
 
@@ -263,7 +308,7 @@ function cartaoDa(olhada, acompanhado) {
     return { ...comEstado, vendo: "", foi: null, texto: desligada ? ondeParouNela(acompanhado) : "", botoes: desligada ? daMistura(olhada, acompanhado) : [], ...(longe && { longe }) };
   }
   // O que passa agora vale mais que o que ele espera voltar.
-  const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || dica(olhada) };
+  const passa = oQueAcompanha(acompanhado) || oQueElaConta(olhada) || { vendo: "", foi: null, texto: oQueEspera(acompanhado) || NAO_CONTA[olhada.naoConta] || dica(olhada) };
   return { ...comEstado, ...passa, ...controleNoCartao(olhada, acompanhado, botoesDa(olhada, acompanhado)) };
 }
 
@@ -272,7 +317,9 @@ function cartaoDa(olhada, acompanhado) {
  * só: à parte, para a versão que o `separa`, ou no primeiro cartão.
  */
 export function cartoesDa(rodada, acompanhado, onde, separa) {
-  const cartoes = rodada.map((olhada) => cartaoDa(olhada, olhada.tv === onde ? acompanhado : null));
+  const dele = rodada.find(({ tv }) => acompanhado && tv === onde);
+  const sigo = dele && (dele.apelido || dele.tv);
+  const cartoes = rodada.map((olhada) => (olhada === dele ? cartaoDa(olhada, acompanhado) : cartaoDa({ ...olhada, sigo }, null)));
   const nenhuma = cartoes.length && cartoes.every(({ longe }) => longe) ? semNenhumaTv(rodada[0].erro, "", rodada[0].longe) : "";
   if (nenhuma && !separa && rodada.every(naoAchada)) cartoes[0].texto = nenhuma;
   return { cartoes, nenhuma };

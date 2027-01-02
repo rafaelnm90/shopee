@@ -29,7 +29,7 @@ const aImagem = ({ fundo, poster }) => (fundo ? `${IMAGENS}w780${fundo}` : poste
 
 /** Se a TV está em uso: num aplicativo, também no menu dele ou com o vídeo parado, ou sem dizer em qual. */
 const emUso = (olhada) =>
-  !olhada.erro && olhada.ligada !== false && !emEspera(olhada) && (naoDizOnde(olhada) || mostrando({ ...olhada, tocando: null, noMenu: false }));
+  !olhada.erro && olhada.ligada !== false && !emEspera(olhada) && mostrando({ ...olhada, tocando: null, noMenu: false });
 
 /** Há quanto tempo a TV conta o mesmo, pelo `diario` (anotarNoDiario). */
 const haQuanto = ({ tv, em }, diario) => em - (diario.findLast((linha) => linha.tv === tv)?.em ?? -Infinity);
@@ -77,10 +77,12 @@ function oControle({ rodada, cartoes, vendo, onde, diario, tinha }) {
   const desta = (olhada, acompanhado) => oQueMostra(olhada, cartoes[rodada.indexOf(olhada)], acompanhado);
   const acompanhada = vendo && naTela(vendo) && rodada.find(({ tv, erro }) => tv === onde && !erro);
   if (acompanhada) return desta(acompanhada, vendo);
-  const antes = rodada.find(({ tv }) => tv === tinha?.tv);
+  // Da TV em que ela disse que não é ela, o controle é de quem está vendo.
+  const dela = rodada.filter(({ naoConta }) => naoConta !== "calado");
+  const antes = dela.find(({ tv }) => tv === tinha?.tv);
   // A TV que não respondeu uma vez pode ter só perdido o pedido.
   if (antes?.erro && !tinha.calou) return undefined;
-  const usadas = rodada.filter(emUso);
+  const usadas = dela.filter(emUso);
   const esta = usadas.find((olhada) => olhada === antes) || usadas.find(({ tocando }) => tocando) || usadas[0];
   if (esta) return desta(esta);
   const atras = antes?.descansa && antes.tocando === false ? MESMA_VEZ : TROCANDO_DE_APLICATIVO;

@@ -99,8 +99,11 @@ test("o nome lido com o vídeo em pausa vale para quando ele voltar a tocar, a n
 
 test("o que já foi visto, com o nome na tela, não vira pergunta", async () => {
   await porNaLista({ ...DUNA, onde: { assinatura: [CLARO] }, estado: "visto" });
-  await seguir(0, 40, (m) => lendo("started", "Duna", `0:${String(m).padStart(2, "0")}:00`, "2:35:00"));
-  await olhar(41, DESLIGADA);
+  const { cartoes } = await seguir(0, 40, (m) => lendo("started", "Duna", `0:${String(m).padStart(2, "0")}:00`, "2:35:00"));
+  assert.equal(cartoes[0].texto, "40 min de 2h35. Você já viu este, então não marco nada.");
+  // Os controles do vídeo somem da tela, e o nome lido continua valendo.
+  assert.equal((await olhar(41, lendo("started"))).cartoes[0].texto, "Você já viu este, então não marco nada.");
+  await olhar(42, DESLIGADA);
   await olhar(70, DESLIGADA);
   assert.deepEqual((await dono("GET", "ajudante")).ficou, []);
 });

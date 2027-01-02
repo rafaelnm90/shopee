@@ -546,7 +546,7 @@ test("a Google TV que não conta tudo tem o botão Ver em tempo real, com o que 
 test("com a leitura ligada, o cartão diz o aplicativo e o canal que estão na tela, como a Claro tv+", async () => {
   const claro = { ...SALA, ligada: true, app: "br.com.claro.now.smarttvclient", depurou: true };
   const cartao = async (minuto, resto) => (({ estado, vendo, texto }) => [estado, vendo, texto])((await olhar(minuto, [{ ...claro, ...resto }], { versao: 15 })).cartoes[0]);
-  assert.deepEqual(await cartao(0, { titulo: "Warner Channel", tocando: true }), ["TV ativa agora, no Claro tv+.", "Warner Channel", ""]);
+  assert.deepEqual(await cartao(0, { titulo: "Warner Channel", tocando: true }), ["TV ativa agora, no Claro tv+.", "Warner Channel", "Não achei este nome na sua lista, então não conto nem marco nada."]);
   assert.deepEqual((await cartao(1, {})).slice(0, 2), ["TV ativa agora, no Claro tv+.", ""], "sem dizer o canal, ao menos o aplicativo");
   for (const app of ["br.com.claro.tvmais", "com.claro.tv", "br.com.clarotvmais", "br.com.netcombo.now"]) assert.equal((await cartao(2, { app }))[0], "TV ativa agora, no Claro tv+.", app);
 });

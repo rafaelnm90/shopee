@@ -4,7 +4,7 @@
  * palpite, ou pode ser outro título de mesmo nome, espera a resposta (perguntas.js).
  *
  * As duas procuras devolvem o título pronto para acompanhar, {t, servicos, partes, porque, presumo, sinal, nele, ponto} (comecar, no
- * quem_via.js), ou null.
+ * quem_via.js), ou null, e a olhada fica com o porquê de o que passa nela não contar, para o cartão da TV o dizer (como_esta.js).
  */
 
 import { COM_INTERVALOS, TEMPO_COMUM, andamento, oEpisodio, quemViu } from "../publico/js/episodios.js";
@@ -65,31 +65,45 @@ function semDuvida(t, olhada, nele) {
 }
 
 /**
- * O título da lista que a TV diz estar tocando. Vale quando o streaming é um dos dele ou quando o tempo do vídeo é o do filme. O que
- * ela mesma via nesta TV há pouco, e parou no meio, é com certeza ela de novo; o `presumo` é que ninguém disse que era ela.
+ * Se o que a TV diz é mesmo o título `id`, da lista, e falta vê-lo: ele pronto para acompanhar ou, em uma palavra, por que não conta. Vale
+ * quando o streaming é um dos dele ou quando o tempo do vídeo é o do filme. O que ela mesma via nesta TV há pouco, e parou no meio, é com
+ * certeza ela de novo; o `presumo` é que ninguém disse que era ela.
+ */
+async function conferir(banco, quemVia, olhada, id) {
+  if (calado(quemVia, olhada, id)) return "calado";
+  const t = await daLista(banco, id);
+  const primeiro = t && oQueFalta(quemVia, t, episodioDa(olhada, t));
+  if (!primeiro) return "visto";
+  const ms = tempoNaTv(t, olhada.duracao);
+  if (!ms) return "outro";
+  const servicos = ondeVer(t, []).map(({ s, nome }) => ({ s, nome }));
+  const aberto = servicoDa(olhada);
+  const nele = servicos.some(({ s }) => s === aberto);
+  if (aberto && servicos.length && !nele && !doTempoDele(t, olhada)) return "outro";
+  const parou = quemVia.parou[id];
+  const elaDeNovo = parou?.tv === olhada.tv && olhada.em - parou.sinal < SEM_SINAL;
+  const certo = elaDeNovo || semDuvida(t, olhada, nele);
+  if (!certo && esperaResposta(quemVia, id)) return "espera";
+  return {
+    t, servicos, partes: filaDe(t, primeiro, tempoLa(t, aberto, ms)), porque: certo ? null : "nome", presumo: certo && (!elaDeNovo || Boolean(parou.presumo)),
+    sinal: elaDeNovo ? parou.sinal : olhada.em, ponto: olhada.ponto,
+  };
+}
+
+/**
+ * O título da lista que a TV diz estar tocando. Sem nenhum, a olhada fica com o `naoConta`: "fora" da lista, já "visto", "outro" vídeo de
+ * mesmo nome, o que "espera" a resposta dela sobre a vez de antes ou o "calado", que ela disse que não era com ela. O que está em pausa
+ * ainda não começa, mas a pessoa já precisa saber se vai contar.
  */
 export async function descobrir(banco, quemVia, olhada) {
-  if (!oQueToca(olhada) || !mostrando(olhada)) return null;
+  if (!oQueToca(olhada) || !mostrando({ ...olhada, tocando: null })) return null;
+  let naoConta;
   for (const { id } of doMaisPerto((await nomesDaLista(banco)).filter((linha) => ehEste(linha, olhada)), olhada)) {
-    if (calado(quemVia, olhada, id)) continue;
-    const t = await daLista(banco, id);
-    const primeiro = t && oQueFalta(quemVia, t, episodioDa(olhada, t));
-    if (!primeiro) continue;
-    const ms = tempoNaTv(t, olhada.duracao);
-    if (!ms) continue;
-    const servicos = ondeVer(t, []).map(({ s, nome }) => ({ s, nome }));
-    const aberto = servicoDa(olhada);
-    const nele = servicos.some(({ s }) => s === aberto);
-    if (aberto && servicos.length && !nele && !doTempoDele(t, olhada)) continue;
-    const parou = quemVia.parou[id];
-    const elaDeNovo = parou?.tv === olhada.tv && olhada.em - parou.sinal < SEM_SINAL;
-    const certo = elaDeNovo || semDuvida(t, olhada, nele);
-    if (!certo && esperaResposta(quemVia, id)) continue;
-    return {
-      t, servicos, partes: filaDe(t, primeiro, tempoLa(t, aberto, ms)), porque: certo ? null : "nome", presumo: certo && (!elaDeNovo || Boolean(parou.presumo)),
-      sinal: elaDeNovo ? parou.sinal : olhada.em, ponto: olhada.ponto,
-    };
+    const achado = await conferir(banco, quemVia, olhada, id);
+    if (achado.t) return mostrando(olhada) ? achado : null;
+    naoConta ??= achado;
   }
+  olhada.naoConta = naoConta || "fora";
   return null;
 }
 
@@ -100,7 +114,8 @@ export async function descobrir(banco, quemVia, olhada) {
  */
 export async function retomar(banco, quemVia, olhada) {
   const s = soOLugar(olhada);
-  const nele = s && !calado(quemVia, olhada, s) ? jaEscolheu(quemVia, olhada, s) : null;
+  if (s && calado(quemVia, olhada, s)) olhada.naoConta = "calado";
+  const nele = s && !olhada.naoConta ? jaEscolheu(quemVia, olhada, s) : null;
   if (!nele || olhada.tela?.fora || olhada.tela?.acaba > olhada.em) return null;
   const ali = ({ aberto, servicos }) => (aberto === undefined ? servicos.some((servico) => servico.s === s) : aberto === s);
   const pontos = [quemVia.parou, Object.fromEntries(Object.entries(quemVia.passou).map(([id, { seguinte }]) => [id, seguinte]))]

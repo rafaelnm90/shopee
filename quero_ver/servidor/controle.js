@@ -107,6 +107,12 @@ export function controleNoCartao(olhada, acompanhado, botoes) {
   return olhada.desenha ? { controle: asTres(tecla), botoes } : { botoes: [{ ...DA_PAUSA[tecla], tecla }, ...botoes] };
 }
 
+/**
+ * O botão do cartão que faz o mesmo que o de um aviso, [rótulo, ação]: {rotulo, toque, aviso, fazendo}. O toque tira da tela o `aviso` que
+ * perguntava a mesma coisa, se ele ainda estiver lá.
+ */
+export const comoNoAviso = ([rotulo, toque], aviso = "") => ({ rotulo, toque, aviso, fazendo: "Um instante…" });
+
 /** O que se diz da TV que a pessoa pausou por aqui e que, com o play dado pelo controle dela, não conta que voltou. */
 export const SE_VOLTAR = "Para voltar, dê o play no ajudante: se for pelo controle da TV, eu não fico sabendo.";
 

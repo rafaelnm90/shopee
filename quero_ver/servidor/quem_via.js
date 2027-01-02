@@ -212,6 +212,11 @@ export function calado(quemVia, { tv, em }, oQue) {
   return true;
 }
 
+/** Ela voltou atrás no que disse desta TV: do que passar nela, já se pode contar e perguntar. */
+export function ouvirDeNovo({ calados }, tv) {
+  for (const chave of Object.keys(calados)) if (chave.slice(0, chave.lastIndexOf("|")) === tv) delete calados[chave];
+}
+
 /** Ela disse que vai ver: do título e dos streamings dele, em qualquer TV, já se pode perguntar. */
 export function descalar({ calados, nada }, { t, servicos }) {
   const dele = [t.id, ...servicos.map(({ s }) => s)];

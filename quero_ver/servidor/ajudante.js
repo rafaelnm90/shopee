@@ -23,7 +23,7 @@ import { aprenderAAbrir, comATela, faltaEspiar, oDeAntes, pedidosPara, procurarN
 import { comNome, desmarcar, marcar, naoEraEu } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
 import { porNoAlto } from "./no_alto.js";
-import { botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu } from "./perguntas.js";
+import { SOU_EU_SIM, botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu, souEuSim } from "./perguntas.js";
 import {
   abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ondeParou, ouvirOSilencio,
   saiuDosOutros, seguiuNele, soOLugar,
@@ -213,8 +213,10 @@ async function desfazer(banco, gaveta, n, agora) {
 
 /** O toque num botão dos avisos que o ajudante mostra. Devolve os avisos que ele traz; os do que ainda está na TV saem na próxima olhada. */
 export async function tocou(banco, gaveta, { acao }, agora = Date.now()) {
-  const [, qual, n] = String(acao).match(/^([a-z]+)(?:-(\d+))?$/) || [];
+  // O número da pergunta, da marca ou da vez; no Sou eu do cartão, o nome da TV.
+  const [, qual, n] = String(acao).match(/^([a-z]+)(?:-(.+))?$/s) || [];
   if (qual === "parar" && (await seguirMistura(banco, gaveta, {}, agora))) return [];
+  if (qual === SOU_EU_SIM) return souEuSim(banco, gaveta, n, agora);
   if (["parar", "chega"].includes(qual)) await parar(gaveta, agora);
   else if (qual === "segue") await seguirMistura(banco, gaveta, { vez: Number(n) }, agora);
   else if (qual === "desfazer") await desfazer(banco, gaveta, Number(n), agora);
@@ -459,7 +461,7 @@ function semNadaParaContar(quemVia, rodada) {
   const naTela = procurarNaTela(quemVia, rodada);
   if (naTela) {
     const { olhada, nele, daqui, cada } = naTela;
-    olhada.procura = true;
+    olhada.procura = nele.n;
     return { fixo: oFixoDaProcura(olhada, nele), espera: cada, fotografar: { tv: rodada.indexOf(olhada), daqui } };
   }
   const podeComecar = ({ aFundo, fotografa, erro, ligada }) => aFundo || (fotografa && !erro && ligada !== false);
@@ -486,11 +488,17 @@ async function oQuePassa(banco, quemVia, vendo, rodada) {
   const ultima = tvDaVez(seguindo ? vendo : null, rodada);
   // O que ela disse que ia ver, ou o que já se sabe que está na TV, vale mais que o que estava escrito nela antes disso.
   const comONome = (olhada) => comOEscrito(quemVia, olhada, vendo?.em ?? 0);
+  const descobrirNela = async (olhada) => {
+    const inteira = comONome(olhada);
+    const achado = await descobrir(banco, quemVia, inteira);
+    olhada.naoConta = inteira.naoConta;
+    return achado;
+  };
   // O palpite que a TV confirma pelo nome deixa de ser um.
   const jaSabe = seguindo && vendo.duvida?.porque !== "lugar" && ehEste(vendo.t, comONome(ultima));
-  if (seguindo) return { achado: jaSabe ? null : await descobrir(banco, quemVia, comONome(ultima)), ultima };
+  if (seguindo) return { achado: jaSabe ? null : await descobrirNela(ultima), ultima };
   let achado = null;
-  for (const olhada of rodada) achado ||= await descobrir(banco, quemVia, comONome(olhada));
+  for (const olhada of rodada) achado ||= await descobrirNela(olhada);
   for (const olhada of rodada) achado ||= await retomar(banco, quemVia, olhada);
   return { achado, ultima };
 }

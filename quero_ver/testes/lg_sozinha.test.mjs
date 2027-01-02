@@ -297,6 +297,21 @@ test("Não sou eu: ninguém fotografa nem pergunta mais nada enquanto ela contin
   assert.equal((await passar(140, 142, () => doDark("T1 Ep.1", 5))).fixos.at(-1)[1], "Dark T1 E1 na TV");
 });
 
+test("o Não sou eu do cartão da LG faz o mesmo que o do aviso, e o Sou eu que vem no lugar dele traz as fotos de volta", async () => {
+  await porNaLista(DARK);
+  const ver = (minuto) => olhar(minuto, NA_HBO, 20);
+  const botoes = ({ cartoes: [cartao] }) => cartao.botoes.map(({ rotulo }) => rotulo);
+  const toqueDe = ({ cartoes: [cartao] }, qual) => cartao.botoes.find(({ rotulo }) => rotulo === qual).toque;
+  await ver(0);
+  const procurando = await ver(0.1);
+  assert.deepEqual(botoes(procurando), ["Ler o nome na tela da TV", "Dizer o que estou vendo", "Não sou eu"]);
+  await tocar(0.2, toqueDe(procurando, "Não sou eu"));
+  const calada = await ver(0.3);
+  assert.deepEqual([calada.fotografar, calada.cartoes[0].texto, botoes(calada).at(-1)], [undefined, "Você disse que não é você, então não conto nem marco nada.", "Sou eu"]);
+  await tocar(0.4, toqueDe(calada, "Sou eu"));
+  assert.ok((await ver(0.5)).fotografar);
+});
+
 test("fora dos streamings, no YouTube, com a TV desligada ou com o ajudante de antes, nada de foto", async () => {
   await porNaLista(DARK);
   const { fixo, fotografar, dormir } = await olhar(0, NA_ANTENA);

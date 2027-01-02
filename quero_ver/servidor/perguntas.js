@@ -7,7 +7,7 @@ import { emFrase, oEpisodio, sigla } from "../publico/js/episodios.js";
 import { deQuandoAQuando, emBrasilia } from "./brasilia.js";
 import { lerItem } from "./lista.js";
 import { desmarcar, marcar, porVer } from "./marcas.js";
-import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, naoEraEla, ondeEle, parouEm, seguiuNele, semResposta, viuAlgoNele } from "./quem_via.js";
+import { calar, encerrar, errouOPalpite, guardarQuemVia, lerQuemVia, naoEraEla, ondeEle, ouvirDeNovo, parouEm, seguiuNele, semResposta, viuAlgoNele } from "./quem_via.js";
 import { lerJson } from "./segredos.js";
 
 const AGORA = [["Sou eu", "sou"], ["Outra coisa", "outra"], ["Não sou eu", "nao"]];
@@ -156,9 +156,33 @@ async function naoSouEu(banco, gaveta, quemVia, vendo, vez, agora) {
   await desmarcar(banco, gaveta, marcas, dessa, agora);
   if (vendo?.em !== vez || !vendo.presumo) return dessa.length > 0;
   naoEraEla(quemVia, vendo);
+  vendo.negada = dessa.map(({ episodio = {} }) => episodio);
   for (const oQue of [vendo.t.id, vendo.aberto]) calar(quemVia, vendo.tv, oQue, agora);
   await gaveta.guardar("vendo", JSON.stringify(vendo));
   return true;
+}
+
+/** A ação do Sou eu que volta atrás no Não sou eu, com o nome da TV. */
+export const SOU_EU_SIM = "ouvir";
+
+/**
+ * O Não sou eu desta `tv` foi um toque errado. O que se acompanhava nela segue de onde estava, com o que tinha saído da lista, e agora foi
+ * ela quem disse que é ela; do que veio depois, já se pode contar. Devolve os avisos do que foi marcado de novo.
+ */
+export async function souEuSim(banco, gaveta, tv, agora = Date.now()) {
+  const quemVia = await lerQuemVia(gaveta, agora);
+  ouvirDeNovo(quemVia, tv);
+  const vendo = await lerJson(gaveta, "vendo");
+  const avisos = [];
+  if (vendo?.negada && vendo.tv === tv) {
+    const { negada, fim, ...volta } = vendo;
+    const respondida = volta.duvida && (await respondeuNaHora(banco, gaveta, quemVia, volta, { resposta: "sou" }, agora));
+    Object.assign(volta, { presumo: false, sinal: agora });
+    avisos.push(...(respondida || (await marcar(banco, gaveta, volta.t, negada, agora, volta))));
+    await gaveta.guardar("vendo", JSON.stringify(volta));
+  }
+  await guardarQuemVia(gaveta, quemVia);
+  return avisos;
 }
 
 /** O que passou não era aquilo, ou não era ela. Se ela viu outra coisa, fica o tempo da TV naquele `lugar`, para ela dizer o quê. */
@@ -185,7 +209,10 @@ async function respondeuNaHora(banco, gaveta, quemVia, vendo, { resposta, marcou
     naoEraIsso(quemVia, { t, porque: duvida.porque }, resposta, duvida.nele && { ...duvida.nele, ate: certoEm, adivinhar: undefined });
     // A resposta é sobre agora: o que passou noutro dia ainda espera a dele.
     if (duvida.antes) quemVia.passou[t.id] = duvida.antes;
-    if (resposta === "nao") for (const oQue of [t.id, aberto]) calar(quemVia, tv, oQue, agora);
+    if (resposta === "nao") {
+      for (const oQue of [t.id, aberto]) calar(quemVia, tv, oQue, agora);
+      vendo.negada = [];
+    }
     return [];
   }
   if (resposta === "era" && !vendo.saiuEm) {

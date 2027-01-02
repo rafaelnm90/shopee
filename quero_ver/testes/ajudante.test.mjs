@@ -14,6 +14,8 @@ import {
 const COM_O_CONTROLE = "está ligada. Entre na HBO Max com o controle e ponha o filme: eu conto e marco sozinho.";
 /** Os sinais das TVs na tela do ajudante. Decisão do Rafael: README.md, as cores da bolinha. */
 const [VERDE, AMARELO, VERMELHO, CINZA] = ["#5ff2a6", "#ffe04a", "#ff4d4d", "#bdb8f0"];
+/** O que o cartão diz do que passa na TV e a pessoa não pôs na lista. */
+const FORA_DA_LISTA = "Não achei este nome na sua lista, então não conto nem marco nada.";
 
 test("liga pelo convite, que vale uma vez e por 15 minutos; só ele conta o que a TV mostra, e a senha nova o desliga", async () => {
   assert.deepEqual((await dono("GET", "ajudante")).ligados, [{ nome: "Celular da Ana", tv: "", tipo: "", versao: 0, desde: OITO, noticia: 0, abre: false, abreUm: false }]);
@@ -745,16 +747,20 @@ test("diz se a TV está ativa e em que streaming, para a tela do ajudante", asyn
 test("diz o que está sendo visto na TV: o que ela conta ou, sem isso, o que o ajudante acompanha nela", async () => {
   const cartao = async (minuto, tv, opcoes) => (({ vendo, foi, texto }) => [vendo, foi, texto])((await olhar(minuto, tv, opcoes)).cartoes[0]);
   // O que ela conta, também do que não está na lista.
-  assert.deepEqual(await cartao(0, tocando({ ...NA_HBO, nome: "Max" }, "Farol", 40, 100)), ["Farol", 40, "40 min de 1h40."]);
-  assert.deepEqual(await cartao(0, { ...tocando(NA_NETFLIX, "Farol", 1, 50, { temporada: 2, episodio: 3 }), tocando: false }), ["Farol T2 E3", 2, "Em pausa. 1 min de 50 min."]);
-  assert.deepEqual(await cartao(0, { ...NA_HBO, tocando: true, titulo: "Jornal", posicao: null, duracao: null }), ["Jornal", null, ""]);
+  assert.deepEqual(await cartao(0, tocando({ ...NA_HBO, nome: "Max" }, "Farol", 40, 100)), ["Farol", 40, `40 min de 1h40. ${FORA_DA_LISTA}`]);
+  assert.deepEqual(await cartao(0, { ...tocando(NA_NETFLIX, "Farol", 1, 50, { temporada: 2, episodio: 3 }), tocando: false }), ["Farol T2 E3", 2, `Em pausa. 1 min de 50 min. ${FORA_DA_LISTA}`]);
+  assert.deepEqual(await cartao(0, { ...NA_HBO, tocando: true, titulo: "Jornal", posicao: null, duracao: null }), ["Jornal", null, FORA_DA_LISTA]);
   // Sem a duração, o ponto. O canal ao vivo pode contar as horas de outro jeito, e o dele não quer dizer nada.
   const semDuracao = (posicao, tocando = true) => cartao(0, { ...NA_HBO, tocando, titulo: "Farol", posicao, duracao: null });
-  assert.deepEqual(await semDuracao(11 * UM_MINUTO), ["Farol", null, "Está em 11 min."]);
-  assert.deepEqual(await semDuracao(11 * UM_MINUTO, false), ["Farol", null, "Em pausa, em 11 min."]);
-  assert.deepEqual(await semDuracao(20_000, false), ["Farol", null, "Em pausa."]);
-  assert.deepEqual(await semDuracao(Date.UTC(2027, 0, 1)), ["Farol", null, ""]);
-  assert.equal((await olhar(0, tocando(NA_HBO, "Farol", 40, 100))).naTv, "🟢 TV ativa agora, na HBO Max.\nVendo: Farol\n40 min de 1h40.", "as versões até a 8 têm um lugar só para tudo");
+  assert.deepEqual(await semDuracao(11 * UM_MINUTO), ["Farol", null, `Está em 11 min. ${FORA_DA_LISTA}`]);
+  assert.deepEqual(await semDuracao(11 * UM_MINUTO, false), ["Farol", null, `Em pausa, em 11 min. ${FORA_DA_LISTA}`]);
+  assert.deepEqual(await semDuracao(20_000, false), ["Farol", null, `Em pausa. ${FORA_DA_LISTA}`]);
+  assert.deepEqual(await semDuracao(Date.UTC(2027, 0, 1)), ["Farol", null, FORA_DA_LISTA]);
+  assert.equal((await olhar(0, tocando(NA_HBO, "Farol", 40, 100))).naTv, `🟢 TV ativa agora, na HBO Max.\nVendo: Farol\n40 min de 1h40. ${FORA_DA_LISTA}`, "as versões até a 8 têm um lugar só para tudo");
+  // A HBO Max dá o nome do episódio e, embaixo, o da série.
+  const comLinha = async (mais, resto) => (await cartao(0, { ...NA_HBO, tocando: true, titulo: "A Ponte", mais, ...resto }))[0];
+  assert.deepEqual([await comLinha("Ilha Deserta"), await comLinha("A Ponte"), await comLinha("Ilha", { temporada: 1, episodio: 2 })], ["A Ponte (Ilha Deserta)", "A Ponte", "A Ponte T1 E2 (Ilha)"]);
+  assert.equal(await comLinha("Um canal de nome tão comprido que não cabe na linha de ninguém, nem na do celular deitado"), "A Ponte");
 
   // A LG só conta o aplicativo: o nome vem do que a pessoa disse que ia ver.
   const lg = (tv) => [{ tv: "TV da varanda", tipo: "lg", ...tv }];
@@ -772,6 +778,101 @@ test("diz o que está sendo visto na TV: o que ela conta ou, sem isso, o que o a
   ]);
   assert.equal(naTv, "🟢 TV ativa agora, na HBO Max.\nVendo: Duna\n31 min de 2h35. Marco sozinho quando acabar.");
   assert.deepEqual(await cartao(35, NO_MENU), ["", null, "Duna: parado em 32 min. Volto a contar quando a TV estiver na HBO Max."], "o que ela deixou não é o que está na tela");
+});
+
+/* Decisão do Rafael: README.md, o cartão diz se o que passa na TV conta, e o Não sou eu está nele. */
+test("o que passa na TV e não conta vem com o porquê, tocando ou em pausa, para quem não é a pessoa que vê não precisar fazer nada", async () => {
+  const texto = async (minuto, tvs) => (await olhar(minuto, tvs, { versao: 20 })).cartoes.map((cartao) => cartao.texto);
+  const naSala = (titulo, minuto, total, resto) => ({ ...SALA, ...tocando(NA_HBO, titulo, minuto, total, resto) });
+  const outraDuna = { ...DARK, id: "serie-99", tmdb: 99, titulo: "Duna", original: "Duna", duracao: 20 };
+  await porNaLista({ ...DUNA, estado: "visto" }, outraDuna, { ...DARK, titulo: "Parque", onde: { assinatura: [HBO] }, porTemporada: [[1, 2]], vistos: { 1: "1" } });
+  assert.deepEqual(await texto(0, [naSala("Duna", 10, 155)]), ["10 min de 2h35. Você já viu este, então não marco nada."], "dos dois de mesmo nome, vale o de tempo mais perto");
+  assert.deepEqual(await texto(1, [naSala("Duna", 10, 155, { tocando: false })]), ["Em pausa. 10 min de 2h35. Você já viu este, então não marco nada."]);
+  assert.deepEqual(await texto(2, [naSala("Parque", 10, 50, { temporada: 1, episodio: 1 })]), ["10 min de 50 min. Você já viu este, então não marco nada."]);
+  assert.deepEqual(await texto(3, [naSala("Parque", 1, 3)]), ["1 min de 3 min. Tem o nome de um da sua lista, mas parece outro vídeo. Não conto nem marco nada."], "o trailer dela");
+  assert.deepEqual(await texto(4, [naSala("Parque", 10, 50, { tocando: false })]), ["Em pausa. 10 min de 50 min."], "este ainda conta, quando voltar a tocar");
+
+  // Enquanto se acompanha uma TV, o que passa na outra não conta.
+  const [daLista, daOutra] = [naSala("Parque", 10, 50), { ...QUARTO, ...tocando(NA_NETFLIX, "Farol", 30, 100) }];
+  assert.deepEqual(await texto(5, [daOutra, daLista]), ["30 min de 1h40. Agora só conto o que passa na outra TV: TV da sala.", "10 min de 50 min. Marco sozinho quando acabar."]);
+  // Com o nome que a pessoa deu a ela.
+  const { dados } = await ajudante("olhou", { versao: 20, tvs: [{ tv: SALA.tv, tipo: SALA.tipo, apelido: "Varanda" }], olhadas: [daOutra, daLista].map((tv) => ({ em: as(5.5), ...tv })) });
+  assert.match(dados.cartoes[0].texto, /só conto o que passa na outra TV: Varanda\.$/);
+  // A outra que só está ligada não tem o que explicar.
+  assert.deepEqual((await texto(6, [{ ...QUARTO, ...NA_HBO }, daLista]))[0], "");
+});
+
+test("o Não sou eu está no cartão do que conta como dela; depois dele, o cartão diz que não conta, e o Sou eu desfaz o toque errado", async () => {
+  await porNaLista({ ...DARK, titulo: "Parque", onde: { assinatura: [HBO] }, porTemporada: [[1, 5]] });
+  const naTv = (minuto) => [{ ...SALA, ...tocando(NA_HBO, `Parque: T1:E${1 + Math.floor(minuto / 50)}`, minuto % 50, 50) }];
+  const oCartao = async (minuto, versao = 20) => (({ vendo, texto, botoes }) => ({ vendo, texto, botoes: botoes.filter(({ depurar }) => !depurar) }))((await olhar(minuto, naTv(minuto), { versao })).cartoes[0]);
+  const vistos = async () => (await daLista(DARK)).vistos;
+  const { avisos } = await acompanhar(0, 109, naTv, { versao: 20 });
+  assert.deepEqual([avisos.map(([, titulo]) => titulo), await vistos()], [["Parque T1 E1 visto", "Parque T1 E2 visto"], { 1: "1-2" }]);
+  const conta = await oCartao(110);
+  const [naoSouEu] = conta.botoes;
+  assert.deepEqual([conta.vendo, conta.texto, conta.botoes.length, naoSouEu.rotulo, naoSouEu.fazendo], ["Parque T1 E3", "10 min de 50 min. Marco sozinho quando acabar.", 1, "Não sou eu", "Um instante…"]);
+  assert.deepEqual((await oCartao(110.1, 14)).botoes, [], "até a 14, o ajudante não sabe o que fazer com ele");
+
+  await tocar(111, naoSouEu.toque);
+  const depois = await oCartao(111.1);
+  const [souEu] = depois.botoes;
+  assert.deepEqual([depois.vendo, depois.texto, depois.botoes.length, souEu.rotulo], ["Parque: T1:E3", "11 min de 50 min. Você disse que não é você, então não conto nem marco nada.", 1, "Sou eu"]);
+  assert.equal(await vistos(), undefined);
+
+  // O toque errado: volta o que tinha sido marcado, e a conta segue. Agora foi ela quem disse que é ela.
+  assert.deepEqual((await tocar(113, souEu.toque)).map(({ titulo }) => titulo), ["Parque T1 E1 e T1 E2 vistos"]);
+  const voltou = await oCartao(113.1);
+  assert.deepEqual([voltou.vendo, voltou.texto, voltou.botoes, await vistos()], ["Parque T1 E3", "13 min de 50 min. Marco sozinho quando acabar.", [], { 1: "1-2" }]);
+  assert.deepEqual((await acompanhar(114, 151, naTv, { versao: 20 })).avisos.map(([, titulo]) => titulo), ["Parque T1 E3 visto"]);
+});
+
+test("o Sou eu vale só na TV dele: a outra, em que ela também disse que não era, continua sem contar", async () => {
+  await porNaLista(DUNA, { ...DARK, titulo: "Parque", onde: { assinatura: [HBO] }, porTemporada: [[1, 5]] });
+  const naSala = (minuto) => ({ ...SALA, ...tocando(NA_HBO, "Duna", 10 + minuto, 155) });
+  const noQuarto = (minuto) => ({ ...QUARTO, ...tocando(NA_HBO, "Parque: T1:E1", 5 + minuto, 50) });
+  const cartao = async (minuto, tvs, qual = 0) => (({ texto, botoes }) => ({ texto, dela: botoes.find(({ rotulo }) => /sou eu$/i.test(rotulo)) }))((await olhar(minuto, tvs, { versao: 20 })).cartoes[qual]);
+  await tocar(1, (await cartao(0, [naSala(0)])).dela.toque);
+  await tocar(3, (await cartao(2, [noQuarto(2)])).dela.toque);
+  const nasDuas = (minuto) => [naSala(minuto), noQuarto(minuto)];
+  const calada = await cartao(4, nasDuas(4));
+  assert.equal(calada.dela.rotulo, "Sou eu");
+  await tocar(5, calada.dela.toque);
+  assert.match((await cartao(6, nasDuas(6))).texto, /^16 min de 2h35\. Marco sozinho/);
+  await dono("PUT", "vendo", { em: as(7), t: null });
+  const aOutra = await cartao(8, [noQuarto(8)]);
+  assert.deepEqual([aOutra.texto, aOutra.dela.rotulo], ["13 min de 50 min. Você disse que não é você, então não conto nem marco nada.", "Sou eu"]);
+});
+
+test("na dúvida, as respostas estão no cartão; o episódio, quem pergunta é o app; e o Sou eu depois do Não sou eu já é a resposta", async () => {
+  await porNaLista(DUNA);
+  const rotulos = ({ cartoes: [{ botoes }] }) => botoes.filter(({ depurar }) => !depurar).map(({ rotulo, abrir }) => [rotulo, ...(abrir ? [abrir] : [])]);
+  const toqueDe = ({ cartoes: [{ botoes }] }, qual) => botoes.find(({ rotulo }) => rotulo === qual).toque;
+  // O tempo não é o do filme: pode ser outro de mesmo nome.
+  const naTv = (minuto) => [{ ...SALA, ...tocando(NA_HBO, "Duna", minuto, 135) }];
+  const duvida = await olhar(10, naTv(10), { versao: 20 });
+  assert.deepEqual([duvida.cartoes[0].texto, rotulos(duvida)], ["É você que está vendo? Sem resposta, guardo o que passar e pergunto no fim.", [["Sou eu"], ["Não sou eu"]]]);
+  await tocar(11, toqueDe(duvida, "Não sou eu"));
+  const calado = await olhar(12, naTv(12), { versao: 20 });
+  assert.deepEqual(rotulos(calado), [["Sou eu"]]);
+  assert.deepEqual(await tocar(13, toqueDe(calado, "Sou eu")), []);
+  const voltou = await olhar(14, naTv(14), { versao: 20 });
+  assert.deepEqual([voltou.cartoes[0].texto, rotulos(voltou), voltou.fixo.titulo], ["14 min de 2h15. Marco sozinho quando acabar.", [], "Duna na TV"]);
+  await dono("PUT", "vendo", { em: as(15), t: null });
+
+  // Na TV que só diz o streaming, a série pode já estar noutro episódio, e o que ela vê em vez disso, ela diz no Quero Ver.
+  const serie = { ...DARK, titulo: "Parque", onde: { assinatura: [HBO] }, porTemporada: [[1, 5]] };
+  await porNaLista(serie);
+  await foiVer(serie, { em: 100, partes: episodios([1, 1], [1, 2], [1, 3]) });
+  const naLg = [{ tv: "TV da varanda", tipo: "lg", ligada: true, app: "com.wbd.stream", nome: "HBO Max" }];
+  await acompanhar(100, 110, naLg, { sessao: 100, versao: 10 });
+  await acompanhar(111, 155, [{ ...naLg[0], ligada: false }], { versao: 10 });
+  const palpite = async (minuto) => rotulos(await olhar(minuto, naLg, { versao: 20 })).map(([rotulo]) => rotulo);
+  await olhar(700, naLg, { versao: 10 });
+  await olhar(713, naLg, { versao: 10 });
+  assert.deepEqual(await palpite(714), ["Sou eu", "Não sou eu", "Ler o nome na tela da TV", "Dizer o que estou vendo"]);
+  await acompanhar(715, 770, naLg, { versao: 10 });
+  assert.deepEqual(await palpite(771), ["Responder no Quero Ver", "Não sou eu", "Ler o nome na tela da TV", "Dizer o que estou vendo"]);
 });
 
 test("o que é só um palpite vem como pergunta, e ninguém afirma que é o que passa na TV", async () => {

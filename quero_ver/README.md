@@ -422,6 +422,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   assim e diz o que falta, com os passos numerados e os nomes dos menus em destaque. Enquanto a pessoa os segue, ele olha a TV a cada
   poucos segundos e, quando a opção é ligada, continua sozinho. Os passos do Ver em tempo real, da Google TV, são iguais. Sem nenhuma TV
   nova, a tela pergunta se ela é um Fire TV. Depois de um não na tela da TV, quem tenta de novo é a pessoa.
+- 02/01/2027, com o print do cartão de uma TV em que outra pessoa via algo: "a tv está ligada e assistindo isso mas não sou eu, como
+  proceder?" Não havia nada a fazer, porque aquilo não estava na lista dele, mas o cartão não dizia. Por isso ele diz sempre se o que passa
+  na TV conta e, quando não conta, o porquê: não está na lista, já foi visto ou é outra a TV que se acompanha. No que conta como dele sem
+  ele ter dito nada, o Não sou eu está ali mesmo, e na dúvida também as outras respostas. Depois dele, o cartão diz que não conta mais, e o
+  Sou eu desfaz o toque errado, com o que tinha sido marcado.
 
 ## Onde fica cada coisa
 
@@ -453,6 +458,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   cartão de cada TV na tela dele.
 - `servidor/controle.js`: as teclas do controle da TV, no aviso e no cartão, o que vale na que não conta se está em pausa, e o botão Ver
   em tempo real, com os passos para a pessoa ligar a depuração da Google TV e o que dizer conforme o que acontecer.
+- `servidor/no_alto.js`: o controle da TV no alto das notificações do celular, da versão 21 do ajudante em diante: de que TV ele é, o que
+  mostra e de quanto em quanto tempo olhar só por causa dele.
 - `servidor/a_fundo.js`: o aplicativo da Fire TV, ou da Google TV com a depuração ligada, que não conta o que toca. O que o ajudante deve
   ler nele e o que se tira disso; no que conta o ponto, mas não de quanto é o vídeo, a tela em pausa o diz. As leituras ficam na tabela
   `leituras`, para aprender como cada aplicativo se mostra, com o que ela respondeu quando se quis abrir um episódio nela: na linha
@@ -464,8 +471,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   guardada; o que estava escrito nela, sim, nas `leituras`, menos a legenda.
 - `servidor/achar.js`, `quem_via.js` e `perguntas.js`: o que passa na TV sem ela ter avisado. Que título da lista é aquele, e se é com
   certeza ele, que já conta como dela, ou se é preciso perguntar; o que fica guardado até ela dizer que era ela, com o ponto em que parou
-  em cada um; e as perguntas e o Não sou eu, no aviso do celular e no app, com o que cada resposta faz. As horas que ela lê saem do
-  `brasilia.js`.
+  em cada um; e as perguntas e o Não sou eu, no aviso do celular, no cartão da TV e no app, com o que cada resposta faz. As horas que ela
+  lê saem do `brasilia.js`.
 - `servidor/sinopses.js`: a sinopse em português do título que o TMDB só tem em inglês. Pede à IA da Cloudflare, confere o que ela
   escreveu e guarda, com o endereço do artigo.
 - `servidor/ia.js`: o pedido à IA da Cloudflare, o mesmo para a sinopse e para a foto da TV.
