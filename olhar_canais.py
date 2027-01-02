@@ -16,7 +16,8 @@ outros, em que a conta já está, mandam vídeo com link da Shopee, e se os rob�
 acontece com cada grupo da lista do Espião e que canais abertos, dos que a busca do Telegram mostra, mandam vídeo com link,
 lidos sem entrar em nenhum. Os vendidos trazem os vídeos dos canais dele que são dos produtos que mais venderam pela Shopee
 Vídeo, para o Claude ver o que os fez vender. Os cursos são os grupos do Telegram das aulas em que o Rafael deixou a conta entrar
-(grupos_dos_cursos.py, P486 2).
+(grupos_dos_cursos.py, P486 2). A aba é a pasta Vendas do Telegram dele, lida todo dia para o relatório no privado, e a
+resposta a uma pergunta de lá, pela conta dele, sai por aqui também (aba_vendas.py, P488 2).
 
 Quem lê é a conta principal, dentro do divulgacao_canal: uma sessão do Telethon não pode estar em dois processos. O
 olhar_canais.yml deixa o pedido no banco (CHAVE), o laço da conta (loop_da_conta) o atende em poucos segundos, só
@@ -28,6 +29,8 @@ a chave do registro_privado, e no log vão só as contagens.
     python3 olhar_canais.py olhar [HORAS] | radar [HORAS] | vistas | grupos | busca | fontes | fontes-fora | vendidos
                                                              pede e espera ficar pronto (no servidor)
     python3 olhar_canais.py cursos [TEXTO_CIFRADO]           os grupos dos cursos: o pedido cifrado do Claude ou só o que há de novo
+    python3 olhar_canais.py aba [HORAS]                      a aba Vendas: o que chegou desde a última leitura, ou nas últimas HORAS
+    python3 olhar_canais.py responder TEXTO_CIFRADO          as respostas do Claude nos grupos da aba, pela conta do Rafael (P488 2)
     python3 olhar_canais.py cifrado                          o último pacote, cifrado (no servidor)
     python3 olhar_canais.py apagar                           apaga o último pacote (no servidor)
     python3 olhar_canais.py ler ARQUIVO PASTA                abre no scratchpad do Claude
@@ -47,6 +50,7 @@ from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import Fernet, InvalidToken
 
+import aba_vendas
 import caderno_da_edicao
 import convites_nos_grupos
 import db
@@ -70,7 +74,7 @@ PROCESSO = "olhar do Claude"
 CHAVE = "olhar_canais"
 PASTA = os.path.expanduser("~/shopee_video/olhar")
 OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES = "olhar", "radar", "vistas", "grupos", "busca", "fontes"
-FONTES_DE_FORA, VENDIDOS, CURSOS = "fontes-fora", "vendidos", "cursos"
+FONTES_DE_FORA, VENDIDOS, CURSOS, ABA, RESPONDER = "fontes-fora", "vendidos", "cursos", "aba", "responder"
 TIPOS = (OLHAR, RADAR, VISTAS, GRUPOS, BUSCA, FONTES, FONTES_DE_FORA, VENDIDOS)
 PEDIDO, PRONTO, FALHOU = "pedido", "pronto", "falhou"
 
@@ -200,7 +204,8 @@ def _pedido_da_vez():
 def _fechar(numero, estado, **mais):
     def mudar(atual):
         if (atual or {}).get("id") == numero:
-            atual.pop("convites", None)         # o convite de um grupo não fica guardado depois de usado
+            for usado in ("convites", "respostas"):     # o convite e o texto de uma resposta não ficam guardados depois de usados
+                atual.pop(usado, None)
             atual.update({"estado": estado, "pronto_em": _agora().isoformat(timespec="seconds"), **mais})
         return atual
     db.atualizar_config(CHAVE, mudar, {})
@@ -1128,29 +1133,39 @@ async def vendidos(client, _horas, pasta):
     return contas
 
 
+async def _montar_o_pacote(client, pedido, tipo):
+    """A leitura pedida na PASTA, no lugar da anterior, só quando ela acaba inteira. Devolve as contagens."""
+    provisoria = PASTA + ".parcial"
+    shutil.rmtree(provisoria, ignore_errors=True)
+    os.makedirs(provisoria)
+    ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca,
+           FONTES: fontes, FONTES_DE_FORA: fontes_de_fora, VENDIDOS: vendidos}.get(tipo, olhar)
+    try:
+        if tipo == CURSOS:
+            contas = await grupos_dos_cursos.ler(client, pedido, provisoria)
+        elif tipo == ABA:
+            contas = await aba_vendas.ler(client, pedido.get("desde_horas"), provisoria)
+        else:
+            contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
+        shutil.rmtree(PASTA, ignore_errors=True)
+        os.replace(provisoria, PASTA)
+    finally:
+        shutil.rmtree(provisoria, ignore_errors=True)
+    return contas
+
+
 async def atender(client):
     """Atende o pedido que espera, se houver um. Devolve o estado dele, ou None sem pedido."""
     pedido = _pedido_da_vez()
     if not pedido:
         return None
-    provisoria = PASTA + ".parcial"
-    shutil.rmtree(provisoria, ignore_errors=True)
-    os.makedirs(provisoria)
     tipo = pedido.get("tipo") or OLHAR
     try:
-        ler = {RADAR: radar, VISTAS: vistas, GRUPOS: grupos, BUSCA: busca,
-               FONTES: fontes, FONTES_DE_FORA: fontes_de_fora, VENDIDOS: vendidos}.get(tipo, olhar)
-        if tipo == CURSOS:
-            contas = await grupos_dos_cursos.ler(client, pedido, provisoria)
-        else:
-            contas = await ler(client, int(pedido.get("horas") or HORAS_PADRAO), provisoria)
+        contas = await (aba_vendas.responder(client, pedido["respostas"]) if tipo == RESPONDER else _montar_o_pacote(client, pedido, tipo))
     except Exception as erro:
-        shutil.rmtree(provisoria, ignore_errors=True)
         _fechar(pedido["id"], FALHOU, motivo=type(erro).__name__)
         registro_processos.registrar(ROBO, PROCESSO, "falhou", f"{tipo}: {type(erro).__name__}", ok=False)
         return FALHOU
-    shutil.rmtree(PASTA, ignore_errors=True)
-    os.replace(provisoria, PASTA)
     _fechar(pedido["id"], PRONTO, contas=contas)
     registro_processos.registrar(ROBO, PROCESSO, "pronto", f"{tipo}: {contagens(contas)}", ok=True)
     return PRONTO
@@ -1185,6 +1200,13 @@ def contagens(contas):
              "fontes_novas": "que manda(m) vídeo com link e os robôs não capturam",
              "fontes_da_lista": "grupo(s) na lista do Espião", "mandam": "que manda(m) vídeo com link",
              "de_fora": "em que a conta não está", "abertos": "canal(is) aberto(s) fora da lista com vídeo com link",
+             "de_gente": "de gente conversando ou de aviso", "perguntas": "pergunta(s) sem resposta", "propaganda": "de propaganda, fora",
+             "de_outro": "que outra leitura já traz", "pessoas": "com uma pessoa, sem ler",
+             aba_vendas.RESPONDIDAS: "resposta(s) no grupo", aba_vendas.JA_RESPONDERAM: "que alguém já respondeu",
+             aba_vendas.VELHAS: "de antes de ontem", aba_vendas.SUMIDAS: "com a pergunta apagada",
+             aba_vendas.DO_DIA: "além do limite do dia", aba_vendas.FORA_DA_ABA: "fora da aba",
+             aba_vendas.NAO_SERVEM: "com link, propaganda ou tamanho errado", aba_vendas.PARADAS: "na parada do Telegram",
+             aba_vendas.RECUSADAS: "que o Telegram recusou",
              "suspeitas": "para olhar primeiro", "separadas": "separada(s) pela IA", "sem_ia": "lote(s) sem a IA",
              "sem_quadros": "vídeo(s) sem os quadros", "sem_abrir": "sem abrir"}
     return ", ".join(f"{contas[chave]} {nome}" for chave, nome in nomes.items() if chave in (contas or {}))
@@ -1232,7 +1254,7 @@ def _ler(caminho, destino):
 
 
 def _pedir_e_esperar(tipo, horas, **mais):
-    demorados = (FONTES_DE_FORA, RADAR, CURSOS)
+    demorados = (FONTES_DE_FORA, RADAR, CURSOS, ABA)
     pedido = esperar(pedir(tipo, horas, **mais), LIMITE_DA_ESPERA_DE_FORA if tipo in demorados else LIMITE_DA_ESPERA)
     if pedido is None:
         print("A conta principal não atendeu a tempo (o divulgacao_canal está no ar?).")
@@ -1255,9 +1277,26 @@ def _pedir_os_cursos(texto_cifrado):
     return _pedir_e_esperar(CURSOS, HORAS_PADRAO, **mais)
 
 
+def _responder(texto_cifrado):
+    """As respostas do Claude nos grupos da aba, pela conta principal (P488 2)."""
+    import registro_privado
+    try:
+        respostas = aba_vendas.abrir_as_respostas(texto_cifrado, registro_privado.chave())
+    except aba_vendas.PedidoRecusado as erro:
+        print(f"❌ Recusado: {erro}")
+        return 1
+    return _pedir_e_esperar(RESPONDER, HORAS_PADRAO, respostas=respostas)
+
+
 def main(argumentos):
     if argumentos and argumentos[0] == CURSOS and len(argumentos) <= 2:
         return _pedir_os_cursos(argumentos[1] if len(argumentos) == 2 else "")
+    if argumentos and argumentos[0] == RESPONDER and len(argumentos) == 2:
+        return _responder(argumentos[1])
+    if argumentos and argumentos[0] == ABA and len(argumentos) <= 2:
+        # Sem as horas, cada conversa é lida desde a última vez; com elas, a mesma janela é lida de novo (o pacote que se perdeu).
+        horas = int(argumentos[1]) if len(argumentos) == 2 and argumentos[1].isdigit() else 0
+        return _pedir_e_esperar(ABA, HORAS_PADRAO, desde_horas=min(horas, HORAS_MAXIMAS))
     if argumentos and argumentos[0] in TIPOS and len(argumentos) <= 2:
         padrao = HORAS_DO_RADAR if argumentos[0] == RADAR else HORAS_PADRAO
         horas = argumentos[1] if len(argumentos) == 2 else ""

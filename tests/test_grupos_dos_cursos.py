@@ -294,5 +294,5 @@ def test_o_log_publico_do_pedido_dos_cursos_so_tem_contagens(monkeypatch, capsys
 def test_o_workflow_so_leva_ao_servidor_as_letras_de_um_texto_cifrado():
     with open(os.path.join(os.path.dirname(oc.__file__), ".github/workflows/olhar_canais.yml"), encoding="utf-8") as arquivo:
         texto = arquivo.read()
-    assert "vendidos, cursos, apagar]" in texto and "tr -dc 'A-Za-z0-9_=-'" in texto
+    assert "vendidos, cursos, " in texto and "tr -dc 'A-Za-z0-9_=-'" in texto
     assert set(_cifrado({"desde": "2026-12-07"})) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_=-")

@@ -148,14 +148,25 @@ async def mandar_a_capa(client, conversa, pasta, numero, estado=ENTROU):
 
 # --- A leitura ---
 
-def _quem(mensagem, eu, de_quem_ensina, alunas):
-    """Quem falou, sem o nome: "quem ensina" (o canal e os administradores), "Rafael" ou "aluna N", o mesmo número no grupo inteiro."""
+def _quem(mensagem, eu, de_quem_ensina, alunas, palavras=("quem ensina", "aluna")):
+    """
+    Quem falou, sem o nome: "quem ensina" (o canal e os administradores), "Rafael" ou "aluna N", o mesmo número no grupo inteiro. palavras:
+    as duas, em outro lugar que não o de um curso (aba_vendas).
+    """
     quem = getattr(mensagem, "sender_id", None)
     if quem == eu:
         return "Rafael"
     if quem is None or quem < 0 or quem in de_quem_ensina:
-        return "quem ensina"
-    return f"aluna {alunas.setdefault(quem, len(alunas) + 1)}"
+        return palavras[0]
+    return f"{palavras[1]} {alunas.setdefault(quem, len(alunas) + 1)}"
+
+
+def responde(mensagem):
+    """O número da mensagem a que esta responde, também dentro de um tópico; None na que não responde a nenhuma."""
+    resposta = getattr(mensagem, "reply_to", None)
+    if getattr(resposta, "forum_topic", False) and not getattr(resposta, "reply_to_top_id", None):
+        return None         # a marca só diz em que tópico ela está
+    return getattr(resposta, "reply_to_msg_id", None)
 
 
 def _links(mensagem):
@@ -175,16 +186,20 @@ def _enquete(mensagem):
                                      [enquete.question] + [opcao.text for opcao in enquete.answers])
 
 
-async def _topicos(client, conversa):
-    """{id do tópico: nome} do grupo de fórum; vazio no que não é ou não deixa ver."""
+async def os_topicos(client, conversa):
+    """Os tópicos do grupo de fórum, como o Telegram os dá; [] no que não é ou não deixa ver."""
     if not getattr(conversa, "forum", False):
-        return {}
+        return []
     from telethon.tl.functions.messages import GetForumTopicsRequest
     try:
-        resposta = await client(GetForumTopicsRequest(peer=conversa, offset_date=None, offset_id=0, offset_topic=0, limit=100))
-        return {topico.id: getattr(topico, "title", "") for topico in resposta.topics}
-    except Exception:       # sem os nomes, a leitura mostra o número do tópico
-        return {}
+        return (await client(GetForumTopicsRequest(peer=conversa, offset_date=None, offset_id=0, offset_topic=0, limit=100))).topics
+    except Exception:       # sem eles, a leitura mostra o número do tópico
+        return []
+
+
+async def _topicos(client, conversa):
+    """{id do tópico: nome} do grupo de fórum."""
+    return {topico.id: getattr(topico, "title", "") for topico in await os_topicos(client, conversa)}
 
 
 async def _fotos(client, mensagens, pasta, apelido):
@@ -203,6 +218,22 @@ async def _fotos(client, mensagens, pasta, apelido):
                                    LARGURA_DA_FOTO, FOTOS_POR_LINHA):
             folhas.append(nome)
     return folhas
+
+
+def em_linhas(mensagem, quem, topicos, trazidos, letras=None, antes=""):
+    """
+    A mensagem nas linhas do pacote: o número, a hora, quem falou, o tópico, a mídia e a quem responde; o texto, até `letras`; e os
+    endereços por trás das palavras e dos botões. topicos: {id: nome}; trazidos: {id da mensagem: o arquivo dela no pacote}.
+    """
+    import olhar_canais
+    topico, a_quem = olhar_canais._topico(mensagem), responde(mensagem)
+    arquivo = getattr(getattr(mensagem, "file", None), "name", None)
+    cabeca = [f"{antes}#{mensagem.id} {olhar_canais._hora(mensagem.date)}", quem, topicos.get(topico, f"tópico {topico}") if topico else "",
+              olhar_canais._da_midia(mensagem) + (f" ({arquivo})" if arquivo else ""), _enquete(mensagem),
+              f"veio em {trazidos[mensagem.id]}" if mensagem.id in trazidos else "", f"responde a #{a_quem}" if a_quem else ""]
+    texto, links = (getattr(mensagem, "message", None) or "").strip(), _links(mensagem)
+    return ["\n" + " | ".join(parte for parte in cabeca if parte), *([texto[:letras]] if texto else []),
+            *(["links: " + " ".join(links)] if links else [])]
 
 
 def _vem_inteiro(mensagem, pedidos):
@@ -254,16 +285,7 @@ async def ler_um(client, conversa, numero, desde, pasta, pedidos=(), sobra=TAMAN
     fixadas = await olhar_canais._fixadas(client, conversa, {m.id for m in mensagens})
     das_fixadas = {m.id for m in fixadas}
     for m in [*reversed(fixadas), *pedidas, *reversed(mensagens)]:
-        topico = olhar_canais._topico(m)
-        responde = getattr(getattr(m, "reply_to", None), "reply_to_msg_id", None) if not topico else None
-        arquivo = getattr(getattr(m, "file", None), "name", None)
-        cabeca = [("Fixada: " if m.id in das_fixadas else "") + f"#{m.id} {olhar_canais._hora(m.date)}", _quem(m, eu, de_quem_ensina, alunas),
-                  nomes.get(topico, f"tópico {topico}") if topico else "",
-                  olhar_canais._da_midia(m) + (f" ({arquivo})" if arquivo else ""), _enquete(m),
-                  f"veio em {trazidos[m.id]}" if m.id in trazidos else "", f"responde a #{responde}" if responde else ""]
-        linhas.append("\n" + " | ".join(parte for parte in cabeca if parte))
-        linhas += [m.message.strip()] if (getattr(m, "message", None) or "").strip() else []
-        linhas += ["links: " + " ".join(_links(m))] if _links(m) else []
+        linhas += em_linhas(m, _quem(m, eu, de_quem_ensina, alunas), nomes, trazidos, antes="Fixada: " if m.id in das_fixadas else "")
     return "\n".join(linhas) + "\n", {"mensagens": len(mensagens), "imagens": len(folhas) + len(capas), "arquivos": len(trazidos)}, gastos
 
 
